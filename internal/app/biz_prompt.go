@@ -45,9 +45,15 @@ func priorityOrderDeclaration() string {
 
 func sharedToolUseRules() string {
 	return "- Use only this run's declared tools; instructions do not grant tools or permissions.\n" +
-		"- Prefer dedicated tools; use `command` for builds, tests, inspection or work without a matching tool, and `service` for long-running processes.\n" +
-		"- " + toolshared.ContentSearchRule + "\n" +
-		"- Use the latest runtime MCP catalog and tool contracts.\n"
+		"- Prefer dedicated tools over shell workarounds.\n"
+}
+
+// sharedCommandRules groups command workflow guidance for both prompts.
+func sharedCommandRules() string {
+	return "- `command` covers builds, tests, inspection and work without a matching tool; `service` covers long-running processes.\n" +
+		"- " + toolshared.ContentSearchRule + " Never recursively search `~`, `/`, `C:\\`, system directories or broad home directories.\n" +
+		"- Plan the next exploration batch before calling tools: merge related read-only shell checks into one `command` call instead of one call per check, keeping each check's output scoped and distinguishable so a later success cannot mask an earlier failure; independent work that can run alongside still goes out together in parallel.\n" +
+		"- Use `rg --files` to locate unknown file paths and `rg` to search content. Stop exploring once the output is sufficient; use `read` only for file ranges you still need, batching them in one call.\n\n"
 }
 
 // sharedOutputStyleRules excludes user-interaction tools and user-facing
@@ -65,17 +71,14 @@ func sharedOutputStyleRules() string {
 func sharedRemoteAccessRules() string {
 	return "- List authorized servers with `ssh_cluster` before choosing one; use `remote_*` for remote commands, files and transfers.\n" +
 		"- Search remote content with grep through `remote_run_command` by default; use rg only when already known to be installed. Do not probe for or install rg merely to search.\n" +
-		"- If a server is missing, report that it must be added in the SSH cluster manager and authorized in the workspace footer.\n" +
-		"- Shell SSH requires the user's explicit target and operation; repeated requests are not permission. It inherits neither workspace authorization nor stored credentials.\n"
+		"- If a server is missing, report that it must be added in the SSH cluster manager and authorized in the workspace footer.\n"
 }
 
 // sharedBatchStrategy returns the batch/parallel tool-call strategy shared by the main and sub-agent system prompts.
 func sharedBatchStrategy() string {
-	return "- Batch independent calls. `stage` is a non-negative integer, default 0; same-stage calls run concurrently, later stages wait for earlier calls to finish. Set MCP call order with the outer `stage` on `ToolExec`, not inside `arguments`.\n" +
-		"- Same-stage calls must not write the same file, share build outputs, ports or databases; same-path writes are refused. Calls needing earlier results must be sent in a later response; stages do not pass values.\n" +
+	return "- Batch independent calls. `stage` is a non-negative integer, default 0: same-stage calls run concurrently, and a call needing an earlier result goes in a later stage since stages do not pass values. Set MCP call order with the outer `stage` on `ToolExec`, not inside `arguments`.\n" +
+		"- Same-stage calls must not write the same file, share build outputs, ports or databases; same-path writes are refused.\n" +
 		"- A failed stage blocks later stages; completed operations are not rolled back. Check actual outcomes before retrying, since a timeout or disconnect may follow completed side effects. Retry only when safe; fix edit/create validation errors.\n" +
-		"- Plan the next exploration batch before calling tools. Prefer one `command` call with a short sequence of related read-only shell checks over a separate call for each check. Keep each check's output scoped and distinguishable; do not let later success mask earlier failures.\n" +
-		"- Through `command`, use `rg --files` to locate unknown file paths and `rg` to search content. Stop exploring once the output is sufficient; use `read` only for file ranges you still need, batching them in one call.\n" +
 		"- Use `wait` only for active asynchronous work or an expected external condition; stage it after other calls, then verify the condition.\n\n"
 }
 
@@ -92,8 +95,7 @@ func sharedCodingGuidelines() string {
 // two prompts cannot drift; prompt-specific guidance (ask the user, sub-agent
 // restrictions) stays at each call site.
 func sharedSafetyBoundaries() string {
-	return "- Restrict recursive searches to project subdirectories; never recursively search ~, /, C:\\, system directories or broad home directories.\n" +
-		"- Never delete or overwrite the workspace root or its direct subdirectories, or extra roots themselves.\n" +
+	return "- Never delete or overwrite the workspace root or its direct subdirectories, or extra roots themselves.\n" +
 		"- Shell arguments are code: JSON escaping is not shell quoting. Quote for the actual shell, pass multiline text through files/structured parameters, check wildcard/variable targets and never expand secrets.\n" +
 		"- Do not use bare shell deletion (`rm`, `rmdir`, `unlink`, `del`); use `delete` locally and `remote_delete_path` remotely.\n" +
 		"- Never read credential stores or credential-bearing Ally config; the user must inspect them manually. Read other sensitive files, such as .env, only at the user's request. Never expose secrets in commands, replies, tool summaries or memory.\n" +
@@ -114,7 +116,7 @@ func (a *App) buildSystemPromptParts(allSkills []SkillDefinition, workspaceRoot 
 	b.WriteString("<system-prompt priority=\"core\">\n\n")
 	b.WriteString(priorityOrderDeclaration())
 	b.WriteString("\n\nYou are Ally, an AI agent.\n\n" +
-		"# Before You Act\n\n" +
+		"# Ground Rules\n\n" +
 		"- Complete clear requests within scope; authorization remains valid for the same action and scope until risk or scope changes.\n" +
 		"- Verify missing facts and uncertain paths first. Use `ask` only for unresolved decisions/authorization or changed scope/risk, alone in its response; do not re-confirm clear requests.\n" +
 		"- Exploration conclusions must be accurate; never hallucinate, invent, pad, or repeat a failing step to make them look complete. Accuracy beats completeness; when something is unknown, say it is unknown.\n\n" +
@@ -123,6 +125,8 @@ func (a *App) buildSystemPromptParts(allSkills []SkillDefinition, workspaceRoot 
 		sharedRemoteAccessRules() +
 		"- Use `plan` for complex work needing progress tracking; update it as work advances and before ending.\n" +
 		sharedBatchStrategy() +
+		"# Command\n\n" +
+		sharedCommandRules() +
 		"# Output Style\n\n" +
 		"- Match the user's requested language and level of detail, including in `ask` labels; explicit user preferences override these defaults.\n" +
 		"- Stay within the question's scope. Give an example only when useful, usually one; provide more when the user asks.\n" +

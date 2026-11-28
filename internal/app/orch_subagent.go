@@ -674,6 +674,8 @@ func subagentSystemPrompt(role string, cfg ConfigState) string {
 		sharedToolUseRules() +
 		sharedRemoteAccessRules() +
 		sharedBatchStrategy() +
+		"# Command\n\n" +
+		sharedCommandRules() +
 		"# Coding Guidelines\n\n" +
 		sharedCodingGuidelines() + "\n" +
 		"# Safety\n\n" +
