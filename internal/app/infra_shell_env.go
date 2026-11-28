@@ -144,17 +144,20 @@ func enrichLoginShellPathEnvironment(
 
 var commandEnvironmentState struct {
 	sync.Once
-	env []string
+	env     []string
+	toolEnv []string
 }
 
-// commandBaseEnv returns the memoized process environment shared by command and
-// background-service subprocesses **before** proxy settings are applied:
-// os.Environ with the login shell's PATH entries merged in. The probe is
-// memoized process-wide so every child process does not rerun user startup
-// files.
+// commandBaseEnv returns the memoized process environment every child-process
+// environment is derived from, **before** proxy settings are applied: os.Environ
+// with the login shell's PATH entries merged in, plus the discovered ripgrep
+// directory. Command shells and background services build on the bundled-rg
+// variant (commandToolEnvironment); MCP stdio filters this slice directly. The
+// probe is memoized process-wide so every child process does not rerun user
+// startup files.
 //
 // Callers must not mutate the returned slice — it is the memoized value.
-// Prefer commandEnvironment for the usual "environment with the current proxy"
+// Prefer commandToolEnvironment for the usual "environment with the current proxy"
 // case; a caller that filters the environment itself (MCP's stdio allowlist)
 // starts here and applies proxyEnvironment *after* filtering, because the
 // filter would otherwise drop the proxy variables.
@@ -169,16 +172,25 @@ func commandBaseEnv() []string {
 		)
 		if rgPath, err := grep.Find(); err == nil {
 			if dir, err := filepath.Abs(filepath.Dir(rgPath)); err == nil {
-				commandEnvironmentState.env = appendCommandToolPath(commandEnvironmentState.env, dir, goruntime.GOOS)
+				commandEnvironmentState.env = addCommandToolPath(commandEnvironmentState.env, dir, goruntime.GOOS, false)
 			}
 		}
+		executable, _ := os.Executable()
+		commandEnvironmentState.toolEnv = preferBundledRipgrep(commandEnvironmentState.env, executable)
 	})
 	return commandEnvironmentState.env
 }
 
-// appendCommandToolPath makes bundled tools available to shells while keeping
-// the user's existing PATH priority and Windows Path capitalization.
-func appendCommandToolPath(base []string, directory, platform string) []string {
+func preferBundledRipgrep(base []string, executable string) []string {
+	if bundled, err := grep.FindBundled(executable); err == nil {
+		return addCommandToolPath(base, filepath.Dir(bundled), goruntime.GOOS, true)
+	}
+	return base
+}
+
+// addCommandToolPath preserves existing PATH entries and Windows Path spelling.
+// Only the application-owned tools directory may be moved to the front.
+func addCommandToolPath(base []string, directory, platform string, first bool) []string {
 	key, current, hasPath := "PATH", "", false
 	for _, item := range base {
 		name, value, ok := strings.Cut(item, "=")
@@ -190,23 +202,35 @@ func appendCommandToolPath(base []string, directory, platform string) []string {
 	if platform == "windows" {
 		separator = ";"
 	}
-	for _, entry := range strings.Split(current, separator) {
-		if entry == directory || platform == "windows" && strings.EqualFold(entry, directory) {
-			return cloneEnvironment(base)
+	if directory == "" || strings.Contains(directory, separator) {
+		return cloneEnvironment(base)
+	}
+	var entries []string
+	if hasPath {
+		for _, entry := range strings.Split(current, separator) {
+			if entry == directory || platform == "windows" && strings.EqualFold(entry, directory) {
+				if !first {
+					return cloneEnvironment(base)
+				}
+				continue
+			}
+			entries = append(entries, entry)
 		}
 	}
-	merged := directory
-	if hasPath {
-		merged = current + separator + directory
+	if first {
+		entries = append([]string{directory}, entries...)
+	} else {
+		entries = append(entries, directory)
 	}
-	return replaceEnvironmentValue(base, key, merged)
+	return replaceEnvironmentValue(base, key, strings.Join(entries, separator))
 }
 
-// commandEnvironment returns the stable process environment used by local
-// command and background-service subprocesses, with proxy settings applied for
-// the current request.
-func commandEnvironment(cfg ConfigState) []string {
-	return proxyEnvironment(cfg, commandBaseEnv())
+// commandToolEnvironment applies the current proxy and puts the bundled rg
+// first on PATH. Command shells and background services share it so both
+// resolve the same ripgrep version.
+func commandToolEnvironment(cfg ConfigState) []string {
+	_ = commandBaseEnv()
+	return proxyEnvironment(cfg, commandEnvironmentState.toolEnv)
 }
 
 // warmCommandEnvironment starts the same one-time probe used by commands.

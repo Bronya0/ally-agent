@@ -1002,10 +1002,10 @@ func TestMcpStdioFilterEnvKeepsOnlyBaselineVariables(t *testing.T) {
 
 func TestMcpStdioEnvUsesSharedCommandEnvironment(t *testing.T) {
 	// stdio 服务端的 PATH 必须与 command / 后台服务子进程同源：登录 shell 的
-	// PATH 增强只在 commandEnvironment 里做过一次（从 Dock 启动时父进程的 PATH
+	// PATH 增强只在 commandBaseEnv 里做过一次（从 Dock 启动时父进程的 PATH
 	// 很短，配置里写的 npx / node 会「命令找不到」）。
 	cfg := ConfigState{}
-	want, ok := mcpTestEnvValue(commandEnvironment(cfg), "PATH")
+	want, ok := mcpTestEnvValue(commandBaseEnv(), "PATH")
 	if !ok {
 		t.Fatal("共享环境里应当有 PATH")
 	}

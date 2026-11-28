@@ -610,9 +610,13 @@ def op_run(payload):
         if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
             return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
         # 远端只支持 Linux；旧 Python 没有 waitid，用有界 /proc 状态读取，
-        # 不扫描进程表，也不按进程名匹配。
-        with open("/proc/%d/stat" % proc.pid, "rb") as status:
-            state = status.read(4096).rsplit(b")", 1)[1].strip()[:1]
+        # 不扫描进程表，也不按进程名匹配。没有 /proc 的宿主（本地测试跑在
+        # macOS）退回 poll：代价是 shell 被 reap，清理阶段靠 ESRCH 兜住。
+        try:
+            with open("/proc/%d/stat" % proc.pid, "rb") as status:
+                state = status.read(4096).rsplit(b")", 1)[1].strip()[:1]
+        except (IOError, OSError, IndexError):
+            return proc.poll() is not None
         return state in (b"Z", b"X")
     def stop_command():
         if os.name == "nt":
@@ -632,7 +636,9 @@ def op_run(payload):
             else:
                 proc.terminate()
         except OSError as exc:
-            if exc.errno == errno.ESRCH:
+            # ESRCH：组已经不在了；EPERM：这个组不属于我们（PID 被复用）。
+            # 两种都没有可清理的东西，不能让清理失败盖住真正的错误。
+            if exc.errno in (errno.ESRCH, errno.EPERM):
                 return
             raise
         # 给 TERM 半秒收尾，再清理剩余进程；不能因 shell 已退出而跳过。
@@ -643,7 +649,7 @@ def op_run(payload):
             else:
                 proc.kill()
         except OSError as exc:
-            if exc.errno != errno.ESRCH:
+            if exc.errno not in (errno.ESRCH, errno.EPERM):
                 raise
     out = bytearray()
     log_file = [None]

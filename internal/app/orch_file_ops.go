@@ -601,7 +601,7 @@ func (a *App) runCommandWithTimer(parent context.Context, cfg ConfigState, req C
 	argv := append([]string{shell.path}, shell.args...)
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	cmd.Dir = cwd
-	cmd.Env = commandEnvironment(cfg)
+	cmd.Env = commandToolEnvironment(cfg)
 	buf := &limitedBuffer{limit: maxToolOutput, tail: newRollingBuffer(maxToolOutput)}
 	// 完整输出延迟落盘：仅在内存缓冲首次溢出时创建工作区 .tmp/command-logs 下的 spill 文件，
 	// 把已缓冲前缀写入后继续边跑边写；未截断的小输出全程不碰磁盘。

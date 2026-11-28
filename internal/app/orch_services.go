@@ -216,7 +216,7 @@ func (a *App) startServiceWithConfigLocked(parent context.Context, cfg ConfigSta
 	argv := append([]string{shell.path}, shell.args...)
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	cmd.Dir = cwd
-	cmd.Env = commandEnvironment(cfg)
+	cmd.Env = commandToolEnvironment(cfg)
 
 	buf := newRollingBuffer(serviceOutputLimit)
 	// Own the reader ends: exec.Cmd.Wait closes StdoutPipe/StderrPipe before

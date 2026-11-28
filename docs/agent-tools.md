@@ -32,9 +32,20 @@ flowchart LR
 | 结果信封与模型视图 | `internal/app/infra_result.go` |
 | 批次策略 | `internal/app/orch_batch_policy.go` |
 
-本地内容搜索统一通过 `command` 执行 `rg`；内置 `grep` 已移除。本地命令和后台服务在执行前拒绝 `grep` / `egrep` / `fgrep`，返回 `E_COMMAND_BLOCKED`。英文用法由 `ContentSearchRule` 与 `ContentSearchGuidance` 提供，主对话和子代理共用定位与批量读取规则。远端通过 `remote_run_command` 默认使用 `grep`；仅在已知服务器安装了 `rg` 时使用它，不为搜索额外探测或安装。命令环境追加已发现的 ripgrep 所在目录，保持用户 PATH 的原有优先级。
+本地内容搜索统一通过 `command` 执行 `rg`；内置 `grep` 已移除。本地命令和后台服务在执行前拒绝 `grep` / `egrep` / `fgrep`，返回 `E_COMMAND_BLOCKED`。英文用法由 `ContentSearchRule` 与 `ContentSearchGuidance` 提供，主对话和子代理共用定位与批量读取规则。远端通过 `remote_run_command` 默认使用 `grep`；仅在已知服务器安装了 `rg` 时使用它，不为搜索额外探测或安装。本地 `command` 与后台 `service` 都优先使用 Ally 可执行文件旁的 `tools/rg`（Windows 为 `tools/rg.exe`）：有可执行的随包版才把该目录置于命令的 `PATH` 最前，否则保持原有顺序并回退到系统版。不会修改系统 `PATH`。
 
 本地 `command` 每次在主工作区根目录启动 shell，根目录下直接执行命令即可；进入子目录用 `cd`，切目录只影响本次调用。工具没有 `cwd` 参数，围栏解析相对目标也以工作区根为基准。
+
+搜索时传相对路径，尽量限到相关子目录。输出匹配行用 `-n --heading`，显示行号且不在每行重复路径；只列路径不用这两个参数。
+
+```bash
+rg --files 目录/ | rg -i -F -- '关键词'            # 按路径筛关键词
+rg -n --heading -F -- '要找的文字' 目录/             # 查原文
+rg -n --heading -- 'func \(a \*App\) \w+' 目录/     # 查正则
+rg -l -F -- '要找的文字' 目录/                        # 只列有匹配的文件
+```
+
+`--` 防止以 `-` 开头的模式被当成选项。用管道筛文件列表能保留默认忽略规则；`-g` 适合明确指定路径 glob。`-g` 能让被 ignore 的单个文件重新参与匹配，但整个目录被排除的（如 `node_modules`）仍进不来——目录在遍历时已剪枝，实测连 `-g 'ignored/*.go'` 也拿不到；只有 `-g '*'` 这类万能 glob 会连目录一起放开。
 
 ## 二、声明层：schema 是静态的、共享的、strict 的
 

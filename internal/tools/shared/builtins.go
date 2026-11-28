@@ -81,11 +81,12 @@ const (
 	// RemoteTransferFileLimit is shared by the transfer schema and runtime.
 	RemoteTransferFileLimit = 20
 	// ContentSearchRule is shared by the main/child prompts and command guidance.
-	ContentSearchRule = "Use rg through command for fast local content search, including every content filter in a pipeline; local grep, egrep and fgrep commands and find/sed/awk search pipelines are forbidden."
+	ContentSearchRule = "Use rg through command for fast local content search, including every content filter in a pipeline; local grep, egrep and fgrep commands and find/sed/awk search pipelines are forbidden." +
+		" Scope searches with relative paths from the command's working directory. Use -n --heading to show matching lines with line numbers and one path header per file. Omit both flags when only listing paths."
 	// ContentSearchGuidance also supplies the runtime rejection's next step.
 	ContentSearchGuidance = ContentSearchRule +
-		" Scope searches to relevant paths, including tests when needed. Use --files to list candidate files and -g for path globs." +
-		" Use -n for line numbers, -F for literal text, -i to ignore case, -C for surrounding context, and -l to list files with matches." +
+		" Limit searches to relevant paths, including tests when needed. Use --files to list candidates and -g for path globs. To filter by path name, pipe the file list into rg -i -F -- 'keyword'; it inherits whatever --files already respected." +
+		" Quote patterns and put -- before them. Use -F for literal text, -i to ignore case, -C for surrounding context, and -l to list only paths with matches." +
 		" Combine related patterns with regex alternation or repeated -e. Use --count-matches for occurrence counts. Narrow paths or patterns if output is truncated; -m limits matching lines per file, not globally." +
 		" An rg exit code of 1 means no matches, not an error. In a sequence, do not let it skip checks that do not depend on a match."
 	// MaxModelToolOutput bounds the raw tool output that reaches model context
