@@ -70,6 +70,11 @@ func TestFetchSaveToRequiresCompleteSuccessfulResponseAndConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := func(endpoint, fields string) toolResult {
+		// Same host requests are rate limited by one second; this test is about
+		// saveTo validation, so start every request with no host history.
+		a.httpRateMu.Lock()
+		clear(a.httpLastHost)
+		a.httpRateMu.Unlock()
 		return a.executeTool(t.Context(), cfg, "download", "fetch", []byte(fmt.Sprintf(`{"url":%q,%s}`, server.URL+endpoint, fields)))
 	}
 	for _, tc := range []struct{ endpoint, fields, code string }{
@@ -1960,21 +1965,15 @@ func TestRenamePathRejectsSymlinkParentOutsideWorkspace(t *testing.T) {
 func TestRunCommandInvalidatesWorkspaceMapCache(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeToolTestFile(t, root, "go.mod", "module example\n")
+	writeTestFile(t, root, "original-dir/source.txt", "hello\n")
 	app := newIsolatedTestApp(t)
 	cfg := ConfigState{Workspace: root}
 
 	first := app.workspaceMapContext(cfg)
-	mustNotContain(t, first, "generated.txt")
+	mustContain(t, first, "original-dir/")
+	mustNotContain(t, first, "generated-dir/")
 
-	command := "printf 'hello\\n' > generated.txt"
-	if runtime.GOOS == "windows" {
-		// Use PowerShell syntax only when bash is not available.
-		if _, bashName := findWindowsBash(""); bashName == "" {
-			command = "Set-Content -Path generated.txt -Value hello"
-		}
-	}
-	args, err := json.Marshal(CommandRequest{Command: command})
+	args, err := json.Marshal(CommandRequest{Command: "mkdir generated-dir"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1983,7 +1982,7 @@ func TestRunCommandInvalidatesWorkspaceMapCache(t *testing.T) {
 		t.Fatalf("expected command to succeed, got %#v", result)
 	}
 	refreshed := app.workspaceMapContext(cfg)
-	mustContain(t, refreshed, "generated.txt")
+	mustContain(t, refreshed, "generated-dir/")
 }
 
 // TestRunCommandNoKeywordBlocking 锁定“无关键词拦截”：旧白名单里的命令

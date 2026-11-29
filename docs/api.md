@@ -160,7 +160,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 |------|------|
 | `status` | `running` / `compacting` / `done` / `error` / `cancelled`；结束状态在本进程记录，重启后无记录回落 `done`（仅表示当前空闲） |
 | `runId` / `error` | 当前或最近一次 run ID / 最近运行错误（无记录时为空） |
-| `result` | 后端历史中最近一条有正文、且不带工具调用的 assistant 消息；没有回答时为空。运行中可能是上一轮或当前已保存的中间结果；只有结合 `status` 才能判断是否完成 |
+| `result` | 后端历史中最近的答复正文。单独发送的答复和与成功的 `suggest` 同轮发送的答复都可以读取。没有答复时为空。运行中读取最近已保存的结果，当前运行进度见 `status` |
 | `updatedAt` | 快照更新时间（毫秒） |
 
 ### `GET /api/v1/sessions/{id}/messages` — 获取完整消息快照
@@ -421,6 +421,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 
 返回 `ContextBreakdown`，含总量、系统提示词、工具、消息、测量值和分类估算。
 `mcpCatalog` 是会话上下文中已注入的 MCP 目录 Token 估算，按需查询的 Schema 计入 `toolResults`。旧字段 `mcpToolSchemas` 保留为 0。查询不提前冻结配置。
+`workspaceHandoff` 是本会话可发送的上次会话交接 Token 估算，计入 `estimated`。首轮捕获的交接在同一主工作区且预算足够时发送。成功压缩并保存改写后的历史、删除来源会话或因上下文溢出丢弃交接后，该字段省略。
 不存在返回 404。
 
 ### `POST /api/v1/sessions/{id}/compact/fast` — 本地快速压缩

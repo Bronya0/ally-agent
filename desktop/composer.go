@@ -1515,6 +1515,7 @@ func (a *desktop) contextUsage(c *ui.Context, t *conversation) {
 				})
 				a.contextToolSchemas(c, st)
 				contextPart(c, locales.Text("MCP 工具池"), b.MCPCatalog, a.secondaryInk())
+				a.contextWorkspaceHandoff(c, st)
 				contextPart(c, locales.Text("用户提问"), b.UserMessages, a.secondaryInk())
 				contextPart(c, locales.Text("AI 回复"), b.AssistantMsgs, a.secondaryInk())
 				a.contextToolUsage(c, st)

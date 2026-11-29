@@ -2,11 +2,14 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -49,7 +52,8 @@ func handoffTestRunner(t *testing.T, a *App) (ConfigState, func(*App, ConfigStat
 		if result.stop == "tool_calls" {
 			fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"suggest-1","type":"function","function":{"name":"suggest","arguments":"{\"items\":[\"private-suggest-data\"]}"}}]}}]}`+"\n\n")
 		}
-		fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":%q}]}\n\ndata: [DONE]\n\n", result.stop)
+		fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":%q}]}\n\n", result.stop)
+		fmt.Fprint(w, `data: {"choices":[],"usage":{"prompt_tokens":12000,"completion_tokens":40,"total_tokens":12040}}`+"\n\n", sseDone)
 	}))
 	t.Cleanup(server.Close)
 	cfg := a.config.Clone()
@@ -115,12 +119,14 @@ func TestWorkspaceHandoffLatestPair(t *testing.T) {
 	if len(wire) < 2 || wire[len(wire)-1].Content != current.Message {
 		t.Fatal("handoff displaced the current user input")
 	}
-	count := 0
+	count, handoffTokens, handoffText := 0, 0, ""
 	for _, m := range wire {
 		if !strings.Contains(m.Content, question) {
 			continue
 		}
 		count++
+		handoffTokens = messageTokens(m)
+		handoffText = m.Content
 		var record struct {
 			CompletedAt time.Time
 			Question    string
@@ -137,8 +143,199 @@ func TestWorkspaceHandoffLatestPair(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("handoff count = %d, want 1", count)
 	}
+	if anchor := b.contextAnchorFor(current.SessionID); anchor.tokens != 12040 {
+		t.Fatalf("provider measurement was not recorded: %+v", anchor)
+	}
+	bd := b.GetContextBreakdown(current.SessionID, cfg.Workspace)
+	want := bd.SystemPrompt + bd.ToolSchemas + bd.MCPCatalog + handoffTokens + bd.UserMessages + bd.AssistantMsgs + bd.ToolResults + bd.Reasoning
+	if bd.WorkspaceHandoff != handoffTokens || bd.Estimated != want {
+		t.Fatalf("the session's handoff must count in its context: %+v", bd)
+	}
 	current.Message = "follow-up in existing session"
-	assertNoHandoffText(t, run(b, cfg, current, handoffTestResult{"another reply", "stop"}), question, reply)
+	follow := run(b, cfg, current, handoffTestResult{"another reply", "stop"})
+	seen := 0
+	for _, m := range follow {
+		if m.Content == handoffText {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("follow-up requests carry the session handoff %d times, want 1", seen)
+	}
+	if bd := b.GetContextBreakdown(current.SessionID, cfg.Workspace); bd.WorkspaceHandoff != handoffTokens {
+		t.Fatalf("follow-up lost the handoff accounting: %+v", bd)
+	}
+	c := newAppState(a.AppDataDir())
+	c.initialized, c.sessionsDir, c.historiesDir = true, a.sessionsDir, a.historiesDir
+	seen = 0
+	for _, m := range run(c, cfg, current, handoffTestResult{"third reply", "stop"}) {
+		if m.Content == handoffText {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("a restarted session sent its handoff %d times, want 1", seen)
+	}
+}
+
+func TestCapturedWorkspaceHandoffRespectsSourceAndWorkspace(t *testing.T) {
+	for _, mode := range []string{"deleted source", "different workspace", "legacy record"} {
+		t.Run(mode, func(t *testing.T) {
+			a := newIsolatedChatTestApp(t)
+			cfg, run := handoffTestRunner(t, a)
+			const question, answer = "source handoff question", "source handoff answer"
+			run(a, cfg, ChatRequest{SessionID: "source", Message: question}, handoffTestResult{answer, "stop"})
+			req := ChatRequest{SessionID: "destination", Message: "first destination question"}
+			wire := run(a, cfg, req, handoffTestResult{"destination answer", "stop"})
+			if len(wire) < 2 || !strings.Contains(wire[len(wire)-2].Content, question) {
+				t.Fatal("destination did not receive the source handoff")
+			}
+			path := a.sessionHandoffPath(req.SessionID)
+			switch mode {
+			case "deleted source":
+				if err := a.DeleteSession("source"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("source deletion kept the derived handoff: %v", err)
+				}
+			case "different workspace":
+				cfg.Workspace = t.TempDir()
+			case "legacy record":
+				data, err := json.Marshal(map[string]string{"content": wire[len(wire)-2].Content})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			b := newAppState(a.AppDataDir())
+			b.initialized, b.sessionsDir, b.historiesDir = true, a.sessionsDir, a.historiesDir
+			b.config = cfg.Clone()
+			if bd := b.GetContextBreakdown(req.SessionID, cfg.Workspace); bd.WorkspaceHandoff != 0 {
+				t.Fatalf("preview counted a stale handoff: %d tokens", bd.WorkspaceHandoff)
+			}
+			req.Message = "continue the destination session"
+			assertNoHandoffText(t, run(b, cfg, req, handoffTestResult{"done", "stop"}), question, answer)
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("continuing kept the stale handoff file: %v", err)
+			}
+		})
+	}
+}
+
+func TestWorkspaceHandoffBreakdownFollowsRequestBudget(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	cfg, run := handoffTestRunner(t, a)
+	cfg.DisabledContext = append(cfg.DisabledContext, "skills", "mcp_catalog")
+	cfg.ContextWindow = 1_000_000
+	const question = "source question for the budget test"
+	run(a, cfg, ChatRequest{SessionID: "source", Message: question}, handoffTestResult{"source answer", "stop"})
+
+	cfg.CustomPrompt = "x"
+	systemBytes := 0
+	for _, message := range a.buildSystemContextMessages("", cfg, nil) {
+		systemBytes += len(message.Content)
+	}
+	// Leave room for the system context, but too little for the handoff.
+	cfg.CustomPrompt = strings.Repeat("x", AutomaticContextBudgetBytes-systemBytes+1-5)
+	req := ChatRequest{SessionID: "destination", Message: "destination question"}
+	wire := run(a, cfg, req, handoffTestResult{"done", "stop"})
+	assertNoHandoffText(t, wire, question)
+	if _, err := os.Stat(a.sessionHandoffPath(req.SessionID)); err != nil {
+		t.Fatalf("setup did not capture the handoff: %v", err)
+	}
+	if bd := a.GetContextBreakdown(req.SessionID, cfg.Workspace); bd.WorkspaceHandoff != 0 {
+		t.Fatalf("breakdown counted an omitted handoff: %d tokens", bd.WorkspaceHandoff)
+	}
+
+	b := newAppState(a.AppDataDir())
+	b.initialized, b.sessionsDir, b.historiesDir = true, a.sessionsDir, a.historiesDir
+	b.config = cfg.Clone()
+	if bd := b.GetContextBreakdown(req.SessionID, cfg.Workspace); bd.WorkspaceHandoff != 0 {
+		t.Fatalf("restored breakdown counted an omitted handoff: %d tokens", bd.WorkspaceHandoff)
+	}
+}
+
+func TestWorkspaceHandoffCompactionLifecycle(t *testing.T) {
+	for _, tc := range []struct {
+		mode        string
+		wantCleared bool
+	}{
+		{"manual fast", true},
+		{"manual summary", true},
+		{"automatic fast", true},
+		{"fast no-op", false},
+		{"summary failure", false},
+		{"cancelled fast", false},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			a := newIsolatedChatTestApp(t)
+			cfg, run := handoffTestRunner(t, a)
+			const question = "source question captured before compaction"
+			run(a, cfg, ChatRequest{SessionID: "source", Message: question}, handoffTestResult{"source answer", "stop"})
+			req := ChatRequest{SessionID: "destination", Message: "new task"}
+			run(a, cfg, req, handoffTestResult{"first answer", "stop"})
+			if bd := a.GetContextBreakdown(req.SessionID, cfg.Workspace); bd.WorkspaceHandoff == 0 {
+				t.Fatal("the session must have a handoff before compaction")
+			}
+			if tc.mode != "fast no-op" {
+				if err := a.saveHistory(req.SessionID, fastCompactFixture()); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			switch tc.mode {
+			case "manual fast", "fast no-op":
+				result, err := a.FastCompactSession(req.SessionID)
+				if err != nil || result["changed"] != tc.wantCleared {
+					t.Fatalf("unexpected fast compaction result: %v, %v", result, err)
+				}
+			case "manual summary", "summary failure":
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if tc.mode == "summary failure" {
+						http.Error(w, "summary rejected", http.StatusBadRequest)
+						return
+					}
+					w.Header().Set("Content-Type", "text/event-stream")
+					fmt.Fprint(w, sseChatChunk("compacted task"), sseChatFinishChunk("stop"), sseDone)
+				}))
+				defer server.Close()
+				summaryConfig := cfg.Clone()
+				summaryConfig.BaseURL = server.URL
+				result, err := a.CompactSession(req.SessionID, "", summaryConfig)
+				if tc.wantCleared && (err != nil || result["tier"] != "summary") || !tc.wantCleared && err == nil {
+					t.Fatalf("unexpected summary compaction result: %v, %v", result, err)
+				}
+			case "automatic fast":
+				cfg.AutoCompactMethod = autoCompactMethodRecent
+				cfg.CompactThresholdMode, cfg.CompactThresholdTokens = CompactThresholdModeTokens, 1
+				events := &compactEventRecorder{}
+				a.events = events
+				req.Message = "continue after automatic compaction"
+				wire := run(a, cfg, req, handoffTestResult{"done", "stop"})
+				if payloads := events.payloads("run:compacted"); len(payloads) != 1 || !strings.Contains(payloads[0], `"tier":"fast"`) {
+					t.Fatalf("expected fast compaction before sending the request: %v", payloads)
+				}
+				assertNoHandoffText(t, wire, question)
+			case "cancelled fast":
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+				if _, err := a.compactSessionWithMode(ctx, req.SessionID, "", ConfigState{}, true); !errors.Is(err, context.Canceled) {
+					t.Fatalf("cancelled compaction returned %v", err)
+				}
+			}
+			_, err := os.Stat(a.sessionHandoffPath(req.SessionID))
+			if tc.wantCleared && !errors.Is(err, os.ErrNotExist) || !tc.wantCleared && err != nil {
+				t.Fatalf("handoff file state after %s: %v", tc.mode, err)
+			}
+			if bd := a.GetContextBreakdown(req.SessionID, cfg.Workspace); (bd.WorkspaceHandoff == 0) != tc.wantCleared {
+				t.Fatalf("breakdown counted %d handoff tokens after %s", bd.WorkspaceHandoff, tc.mode)
+			}
+		})
+	}
 }
 
 func TestWorkspaceHandoffSkipsUnusableSource(t *testing.T) {
@@ -168,6 +365,9 @@ func TestWorkspaceHandoffSkipsUnusableSource(t *testing.T) {
 			destination := ChatRequest{SessionID: "destination", Message: "new input"}
 			wire := run(a, cfg, destination, handoffTestResult{"new reply", "stop"})
 			assertNoHandoffText(t, wire, question, reply, source.Message, "partial reply data")
+			if bd := a.GetContextBreakdown(destination.SessionID, cfg.Workspace); bd.WorkspaceHandoff != 0 {
+				t.Fatalf("an omitted handoff should not appear in the breakdown: %+v", bd)
+			}
 			if mode == "disabled" {
 				next := run(a, old, ChatRequest{SessionID: "reenabled", Message: "reenabled input"}, handoffTestResult{"ok", "stop"})
 				assertNoHandoffText(t, next, question, reply, destination.Message, "new reply")
@@ -182,6 +382,7 @@ func TestWorkspaceHandoffOverflowKeepsTurnRetryBudget(t *testing.T) {
 	const previous = "previous question for overflow test"
 	run(a, cfg, ChatRequest{SessionID: "source", Message: previous}, handoffTestResult{"prior answer", "stop"})
 
+	req := ChatRequest{SessionID: "destination", Message: "current request"}
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := requests.Add(1)
@@ -193,6 +394,23 @@ func TestWorkspaceHandoffOverflowKeepsTurnRetryBudget(t *testing.T) {
 		}
 		if strings.Contains(string(body), previous) != (n == 1) {
 			t.Errorf("request %d: handoff must be present only before overflow recovery", n)
+		}
+		var wire struct {
+			Messages []openai.ChatCompletionMessage
+		}
+		if err := json.Unmarshal(body, &wire); err != nil {
+			t.Error(err)
+		}
+		var wantHandoff int
+		for _, m := range wire.Messages {
+			if strings.Contains(m.Content, previous) {
+				wantHandoff += messageTokens(m)
+			}
+		}
+		bd := a.GetContextBreakdown(req.SessionID, cfg.Workspace)
+		wantTotal := bd.SystemPrompt + bd.ToolSchemas + bd.MCPCatalog + estimateTokensFromText(req.Message) + wantHandoff
+		if bd.WorkspaceHandoff != wantHandoff || bd.Total != wantTotal || bd.Estimated != wantTotal {
+			t.Errorf("request %d: handoff estimate = %d, total = %d; got %+v", n, wantHandoff, wantTotal, bd)
 		}
 		if n == 1 {
 			w.Header().Set("Content-Type", "application/json")
@@ -208,9 +426,14 @@ func TestWorkspaceHandoffOverflowKeepsTurnRetryBudget(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg.BaseURL, cfg.LLMRetries = server.URL, 1
-	req := ChatRequest{SessionID: "destination", Message: "current request"}
 	a.runChat(t.Context(), "destination-run", req, cfg)
 	if got := a.sessionRunOutcomes[req.SessionID]; got.Status != "done" || requests.Load() != 3 {
 		t.Fatalf("dropping the handoff consumed the retry: status=%+v requests=%d", got, requests.Load())
+	}
+	if bd := a.GetContextBreakdown(req.SessionID, cfg.Workspace); bd.WorkspaceHandoff != 0 {
+		t.Fatalf("an overflow-rejected handoff should not remain in the breakdown: %+v", bd)
+	}
+	if _, err := os.Stat(a.sessionHandoffPath(req.SessionID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an overflow-rejected handoff must not come back on the next turn: %v", err)
 	}
 }

@@ -121,9 +121,20 @@ func (a *App) prepareFastCompactHistory(ctx context.Context, sessionID string, h
 		after = before
 	}
 	prefix := a.getContextBreakdown(sessionID, "")
-	candidate.result["tokensBefore"] = prefix.SystemPrompt + prefix.ToolSchemas + before.Total
-	candidate.result["tokensAfter"] = prefix.SystemPrompt + prefix.ToolSchemas + after.Total
-	return candidate, nil
+	// Same basis as commitFastCompactHistory: the request also carries the
+	// workspace handoff and, before the first catalog message, the pending
+	// catalog. Compaction drops the handoff, so only the before figure has it.
+	beforeTotal := prefix.SystemPrompt + prefix.ToolSchemas + prefix.WorkspaceHandoff + before.Total
+	if before.MCPCatalog == 0 {
+		beforeTotal += prefix.MCPCatalog
+	}
+	afterTotal := prefix.SystemPrompt + prefix.ToolSchemas + after.Total
+	if after.MCPCatalog == 0 {
+		afterTotal += prefix.MCPCatalog
+	}
+	candidate.result["tokensBefore"] = beforeTotal
+	candidate.result["tokensAfter"] = afterTotal
+	return candidate, ctx.Err()
 }
 
 // Pure projection shared by explicit compaction and persistence. It does not
@@ -291,7 +302,7 @@ func (a *App) commitFastCompactHistory(sessionID string, history []openai.ChatCo
 	}
 	prefixBefore := a.getContextBreakdown(sessionID, "")
 	before := computeLiveBreakdown(history)
-	beforeTotal := prefixBefore.SystemPrompt + prefixBefore.ToolSchemas + before.Total
+	beforeTotal := prefixBefore.SystemPrompt + prefixBefore.ToolSchemas + prefixBefore.WorkspaceHandoff + before.Total
 	if before.MCPCatalog == 0 {
 		beforeTotal += prefixBefore.MCPCatalog
 	}
@@ -301,14 +312,13 @@ func (a *App) commitFastCompactHistory(sessionID string, history []openai.ChatCo
 	// count stays unchanged. The next request establishes a new prefix baseline.
 	a.clearContextAnchor(sessionID)
 	a.invalidateSessionContextLock(sessionID)
-	a.refreshSessionPromptPrefix(sessionID)
 	if candidate.tailStart < len(candidate.history) {
 		m := candidate.history[candidate.tailStart]
 		a.mu.Lock()
 		a.historyCacheStateLocked(sessionID).task = &historyTaskBoundary{Start: candidate.tailStart, Key: historyTaskKey(m)}
 		a.mu.Unlock()
 	}
-	a.saveHistory(sessionID, candidate.history)
+	a.saveCompactedHistory(sessionID, candidate.history)
 	// Save recalculates the same live message categories for a running session.
 	after := computeLiveBreakdown(candidate.history)
 	a.mu.Lock()

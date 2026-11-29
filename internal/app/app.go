@@ -81,18 +81,14 @@ const (
 	maxWaitSeconds     = toolshared.MaxWaitSeconds
 	// Response-size bounds shared with the built-in tool schemas: the schema is
 	// the contract the model reads, so both sides read one definition.
-	maxHTTPBodyBytes    = toolshared.MaxHTTPBodyBytes
-	defaultHTTPMaxBody  = toolshared.DefaultHTTPMaxBody
-	defaultWebFetchBody = toolshared.DefaultWebFetchBody
-	maxHTTPJSONPreview  = 24 * 1024
-	httpRateDelay       = 1 * time.Second
-	defaultHTTPUA       = "AllyAgent/1.0 (+user-controlled desktop app)"
-	workspaceMapDepth   = 3
-	workspaceMapLimit   = 320
-	// workspaceMapMaxFileSize 是 rg 扫描的单文件体积上限：超过的文件不进 map
-	// （生成物/媒体/数据集挤占 320 条配额且模型 read 不动）。rg 的
-	// --max-filesize 参数和头部说明文字都引用这个值，改一处即可同步。
-	workspaceMapMaxFileSize          = 1024 * 1024
+	maxHTTPBodyBytes                 = toolshared.MaxHTTPBodyBytes
+	defaultHTTPMaxBody               = toolshared.DefaultHTTPMaxBody
+	defaultWebFetchBody              = toolshared.DefaultWebFetchBody
+	maxHTTPJSONPreview               = 24 * 1024
+	httpRateDelay                    = 1 * time.Second
+	defaultHTTPUA                    = "AllyAgent/1.0 (+user-controlled desktop app)"
+	workspaceMapDepth                = 3
+	workspaceMapLimit                = 320
 	workspaceMapTTL                  = 30 * time.Second
 	workspacePathIndexTTL            = 10 * time.Minute
 	workspacePathTruncatedRefreshTTL = 60 * time.Minute
@@ -274,7 +270,7 @@ type App struct {
 
 	// sessionWorkspaces records the workspace each session's runs actually
 	// used (sessionID → workspace), written by StartChat. It is the first
-	// priority in sessionContextConfig: KB/temp sessions have no session-index
+	// priority in sessionContextConfig: temp sessions have no session-index
 	// entry before their first completed run, so the index-only resolution
 	// silently counted them against the persisted chat workspace (the previous
 	// chat Tab) and the footer showed that Tab's stats. Guarded by mu.
@@ -457,7 +453,7 @@ func newAppState(dataDir string) *App {
 		plans:              map[string][]PlanStep{},
 		planRevisions:      map[string]int64{},
 		// sessionWorkspaces 记录每个会话 run 实际使用的 workspace（见
-		// StartChat 的写入点）：KB/temp 会话在首次 run 完成前没有会话索引
+		// StartChat 的写入点）：临时工作区会话在首次 run 完成前没有会话索引
 		// 条目，sessionContextConfig 若只回退 a.config 会把上下文统计算到
 		// 上一个 chat Tab 的工作区上。run 路径写入后它成为内存级第一优先。
 		sessionWorkspaces:    map[string]string{},
@@ -827,10 +823,8 @@ type FileEntry struct {
 	// Symlink marks symlink entries. WalkDir never follows links, so these
 	// render as leaves; the UI uses the flag to label them honestly.
 	Symlink bool `json:"symlink,omitempty"`
-	// MoreFiles marks the per-directory overflow placeholder of model-facing
-	// listings (mirroring the workspace map): the entry renders as "+N more
-	// files" and its Path is a non-resolvable "parent/+more" marker. Only
-	// set when ModelFacing is true; the UI explorer never sees it.
+	// MoreFiles marks the "+N more files" placeholder in model-facing listings.
+	// Its Path is a non-resolvable "parent/+more" marker.
 	MoreFiles int `json:"moreFiles,omitempty"`
 }
 
@@ -2067,15 +2061,8 @@ func (a *App) releaseSession(sessionID string, deleteHistory bool) error {
 	}
 	a.subRunsMu.Unlock()
 
-	if deleteHistory && a.historiesDir != "" {
-		for _, diskPath := range a.historyDiskPaths(sessionID) {
-			if err := os.Remove(diskPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-		}
-	}
 	if deleteHistory {
-		if err := a.deleteSessionSnapshot(sessionID); err != nil {
+		if err := a.deleteSessionRecords(sessionID); err != nil {
 			return err
 		}
 		// Generated images and persisted reference-image copies live in a
@@ -2240,8 +2227,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	defer finishPerf()
 	sessionID := req.SessionID
 	cfg.responsesPromptCacheKey = openAIResponsesPromptCacheKey(sessionID)
-	// Knowledge-base runs mark their sources/ subtree read-only for every
-	// tool call in this run; sub-agents inherit the policy via ctx.
 	// end records how this run finished (see runOutcome). Interrupted runs
 	// (ESC/cancel, provider errors, stop reasons, step limits) fall through to
 	// the same checkpoint save, so work completed before the interruption
@@ -2285,6 +2270,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 
 	var handoff string
 	handoff, finish.handoffPath = a.beginWorkspaceHandoff(req, cfg, runID, !sessionStarted)
+	handoffEstimate := estimateTokensFromText(handoff)
 	if len(req.Messages) == 0 {
 		finish.handoffQuestion = req.Message
 	}
@@ -2323,18 +2309,33 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	breakdownAcc := newLiveBreakdownAccumulator(messages)
 
 	a.syncCommandContext(sessionID, messages)
+	handoffAvailable := func() bool {
+		_, err := os.Stat(a.sessionHandoffPath(sessionID))
+		return err == nil
+	}
 	syncBreakdown := func(msgs []openai.ChatCompletionMessage, resetAcc bool) ContextBreakdown {
 		if resetAcc {
 			a.syncCommandContext(sessionID, msgs)
 			breakdownAcc.reset(msgs)
+			if handoff != "" && !handoffAvailable() {
+				handoff = ""
+			}
 		}
 		b := breakdownAcc.update(msgs)
 		b.ToolSchemas = toolSchemaTokens
-		b.SystemPrompt, _ = a.sessionPrefixBreakdown(sessionID, cfg, nil)
+		b.SystemPrompt, _, _ = a.sessionPrefixBreakdown(sessionID, cfg, nil)
+		b.hasRequestContext = true
+		if handoff != "" && automaticContextFits(ctx, msgs, len(handoff)) {
+			b.WorkspaceHandoff = handoffEstimate
+		}
 		a.finalizeSessionBreakdown(sessionID, &b, msgs)
 		a.mu.Lock()
+		previous := a.liveBreakdown[sessionID]
 		a.liveBreakdown[sessionID] = b
 		a.mu.Unlock()
+		if previous.WorkspaceHandoff != b.WorkspaceHandoff {
+			a.emit("run:context", map[string]any{"runId": runID, "sessionId": sessionID})
+		}
 		return b
 	}
 
@@ -2374,19 +2375,17 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// instead of pre-reserving a fixed reply budget. The threshold is
 		// configurable via Settings → General (default ratio, 60%); legacy config
 		// without the field migrates to the default through mergeConfig.
-		usedTokens := bd.Total
 		compactThreshold := compactThresholdLimit(cfg)
-		if usedTokens > compactThreshold {
+		if bd.Total > compactThreshold {
 			// compactRunHistory selects the configured threshold strategy. A local
 			// rewrite is accepted only when its estimate drops below half;
 			// otherwise it falls back to a full summary before sending the request.
-			if newMessages, payload, compactErr := a.compactRunHistory(ctx, cfg, sessionID, compactReasonThreshold, req, messages, usedTokens); compactErr == nil {
+			if newMessages, payload, compactErr := a.compactRunHistory(ctx, cfg, sessionID, compactReasonThreshold, req, messages, bd.Total); compactErr == nil {
 				tools = a.buildToolsForSession(sessionID, cfg)
 				ctx = withBuiltinToolAvailability(ctx, tools)
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
 				messages = a.ensureMcpCatalog(ctx, cfg, newMessages)
 				bd = syncBreakdown(messages, true)
-				usedTokens = bd.Total
 				a.emit("run:compacted", payload)
 			} else if !isCompactSkip(compactErr) {
 				failure := map[string]any{"sessionId": sessionID, "error": compactErr.Error()}
@@ -2436,7 +2435,16 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// 计入基线会让下一轮（历史照常增长、催报已消失）在重叠段上撞出一次假漂移。
 			// 指纹的职责是盯住"持久化的那段被谁改了"，一次性消息按定义不在其列。
 			a.noteRequestPrefix(sessionID, contextLockLaneChat, cfg, messages, tools)
-			wireCtx, wireMessages := withWorkspaceHandoff(ctx, requestMessages, handoff)
+			wireCtx, wireMessages := ctx, requestMessages
+			if bd.WorkspaceHandoff > 0 {
+				// Source deletion can remove the captured handoff between requests.
+				if handoffAvailable() {
+					wireCtx, wireMessages = withWorkspaceHandoff(ctx, requestMessages, handoff)
+				} else {
+					handoff = ""
+					bd = syncBreakdown(messages, false)
+				}
+			}
 			modelResp, err = a.streamModelResponse(perfReason(wireCtx, requestTrigger), cfg, cfg.Model, wireMessages, tools, func(event modelStreamEvent) {
 				if event.ContentDelta != "" || event.ReasoningDelta != "" {
 					emittedEvents = true
@@ -2483,10 +2491,10 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				end = runOutcome{kind: "cancelled", message: "已取消"}
 				return
 			}
-			if len(wireMessages) > len(requestMessages) && shouldRecoverContextOverflow(err, emittedEvents, false) {
-				// Drop the optional handoff once before touching history. Sending
-				// the original request does not spend a transient retry.
+			if bd.WorkspaceHandoff > 0 && shouldRecoverContextOverflow(err, emittedEvents, false) {
 				handoff = ""
+				a.dropSessionWorkspaceHandoff(sessionID)
+				bd = syncBreakdown(messages, false)
 				requestTrigger = "workspace_handoff_omitted"
 				turnAttempt--
 				continue
@@ -2498,6 +2506,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					a.reasoningStash.clearReasoningScope(reasoningReplayScope(cfg))
 					messages = stripReasoningContent(messages)
 					requestMessages = messages
+					bd = syncBreakdown(messages, true)
 					a.emit("run:retry", map[string]any{"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1, "reason": "reasoning signature cleared after provider 400"})
 					continue
 				}
@@ -2508,6 +2517,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					requestTrigger = "history_recovery"
 					messages = repaired
 					requestMessages = messages
+					bd = syncBreakdown(messages, true)
 					a.emit("run:retry", map[string]any{"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1, "reason": "context sanitized after provider 400"})
 					continue
 				}
@@ -2521,7 +2531,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			if shouldRecoverContextOverflow(err, emittedEvents, overflowCompacted) {
 				overflowCompacted = true
 				requestTrigger = "overflow_recovery"
-				newMessages, payload, compactErr := a.compactRunHistory(ctx, cfg, sessionID, compactReasonOverflow, req, messages, usedTokens)
+				newMessages, payload, compactErr := a.compactRunHistory(ctx, cfg, sessionID, compactReasonOverflow, req, messages, bd.Total)
 				if compactErr != nil {
 					end = runOutcome{kind: "error", message: fmt.Sprintf("%v；上下文超出模型窗口且压缩失败(%v)，请删除部分历史或改用窗口更大的模型后重试", err, compactErr)}
 					return
@@ -2531,7 +2541,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
 				messages = a.ensureMcpCatalog(ctx, cfg, newMessages)
 				requestMessages = messages
-				syncBreakdown(messages, true)
+				bd = syncBreakdown(messages, true)
 				a.emit("run:compacted", payload)
 				continue
 			}
@@ -3123,7 +3133,7 @@ func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name 
 				err = codedToolError("E_BAD_RENDER_HTML", fmt.Errorf("title exceeds %d character limit", toolshared.MaxRenderHTMLTitleChars))
 			default:
 				data = map[string]any{
-					"rendered": true,
+					"accepted": true,
 					"length":   htmlLength,
 					"title":    req.Title,
 				}

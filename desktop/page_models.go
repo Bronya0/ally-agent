@@ -466,8 +466,7 @@ func (a *desktop) chatModelDialog(c *ui.Context) {
 				ui.Column(c).Gap(gapTight).Children(func() {
 					fieldLabelRequired(c, "Model")
 					ui.Row(c).Gap(gapField).Children(func() {
-						// Mirrors the Vue editor's Model n-select (filterable + tag): one
-						// searchable field that lists the models fetched from the provider
+						// One searchable field that lists the models fetched from the provider
 						// and still accepts a hand-typed id.
 						uikit.ComboboxField(c.Key("model-id"), a.modelDraft.Model, a.modelDraftOptions(), "Model ID", modelIDPlaceholder(a.modelDraft.APIFormat), func(value string) { a.modelDraft.Model = value }, a.secondaryInk()).Grow(1)
 						flatBusy(c, locales.Text("拉取模型"), a.modelForm.FetchBusy, a.modelForm.FetchBusy || a.modelSaving).OnClick(func() { a.fetchModelList() })

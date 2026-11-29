@@ -417,6 +417,15 @@ func compactThresholdLimit(cfg ConfigState) int {
 	return int(float64(maxCtx) * clampCompactThreshold(cfg.CompactThreshold))
 }
 
+// Save the rewritten history before discarding the workspace handoff. The
+// previous history on disk may still need it if the write fails.
+func (a *App) saveCompactedHistory(sessionID string, history []openai.ChatCompletionMessage) {
+	if err := a.saveHistory(sessionID, history); err == nil {
+		a.dropSessionWorkspaceHandoff(sessionID)
+	}
+	a.refreshSessionPromptPrefix(sessionID)
+}
+
 // compactHistory summarizes the given history with the model and replaces it
 // with the summary. tokensBefore is the total context tokens before compaction.
 func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, instruction string, history []openai.ChatCompletionMessage, tokensBefore int) (map[string]any, error) {
@@ -456,6 +465,9 @@ func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, in
 	// visible in the footer total and in the token dashboard, which is where a user
 	// looks for what a compaction actually cost.
 	a.recordLLMUsage(cfg.Model, cfg.Workspace, usage, fallbackOutput)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	// Replace history cleanly with just the compacted summary as a clean start.
 	newHistory := []openai.ChatCompletionMessage{
@@ -475,8 +487,7 @@ func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, in
 	// nothing: the history rewrite above already broke the provider cache. Dropping
 	// them here is what makes AGENTS.md / CODEGRAPH.md / LESSONS.md / USER.md edits
 	// made during the conversation visible to its next request.
-	a.refreshSessionPromptPrefix(sessionID)
-	a.saveHistory(sessionID, newHistory)
+	a.saveCompactedHistory(sessionID, newHistory)
 	// The summary replaced the previous turns, so the next request must
 	// establish a fresh prefix baseline.
 	a.invalidateSessionContextLock(sessionID)

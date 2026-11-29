@@ -16006,11 +16006,11 @@ func (msgs Messages) Ui4ccf58316761() string {
 	return Catalog.Format(msgs.locale, "ui_4ccf58316761", nil)
 }
 
-// Ui27af972b8ace says "Loads directories, file sizes and detected stacks, without file contents."
+// Ui27af972b8ace says "Loads only the workspace root path and its subdirectories."
 // in the language the app shows.
 func Ui27af972b8ace() string { return In(i18n.Locale()).Ui27af972b8ace() }
 
-// Ui27af972b8ace says "Loads directories, file sizes and detected stacks, without file contents."
+// Ui27af972b8ace says "Loads only the workspace root path and its subdirectories."
 // in the language of msgs.
 func (msgs Messages) Ui27af972b8ace() string {
 	return Catalog.Format(msgs.locale, "ui_27af972b8ace", nil)
@@ -16516,11 +16516,11 @@ func (msgs Messages) UiContextWorkspaceHandoff() string {
 	return Catalog.Format(msgs.locale, "ui_context_workspace_handoff", nil)
 }
 
-// UiContextWorkspaceHandoffNote says "On the first turn of a new conversation, include the previous completed question and answer from the same workspace."
+// UiContextWorkspaceHandoffNote says "A new conversation references the previous completed question and answer from the same workspace until its first succ…"
 // in the language the app shows.
 func UiContextWorkspaceHandoffNote() string { return In(i18n.Locale()).UiContextWorkspaceHandoffNote() }
 
-// UiContextWorkspaceHandoffNote says "On the first turn of a new conversation, include the previous completed question and answer from the same workspace."
+// UiContextWorkspaceHandoffNote says "A new conversation references the previous completed question and answer from the same workspace until its first succ…"
 // in the language of msgs.
 func (msgs Messages) UiContextWorkspaceHandoffNote() string {
 	return Catalog.Format(msgs.locale, "ui_context_workspace_handoff_note", nil)

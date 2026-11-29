@@ -38,7 +38,7 @@ Download a Windows, macOS or Linux package from [GitHub Releases](https://github
 - Multiple API Keys with priority-based failover and recovery after cooldown. View provider reasoning fields or configure tags such as `reasoning_content`, `think` and `sink`.
 - Attach images for vision models and preview generated images in chat. On Windows, configure a speech transcription model and hold a shortcut to dictate into the composer.
 - Save chat history and compact long conversations using a model-generated summary or local trimming. Track usage trends in the Token dashboard.
-- The session system prompt, workspace file map and tool set are frozen on the first request, so reusing a stable prefix can reach up to a 99.9% prompt cache hit rate.
+- The session system prompt, workspace directory tree and tool set are frozen on the first request, so reusing a stable prefix can reach up to a 99.9% prompt cache hit rate.
 
 ### Tools and extensions
 

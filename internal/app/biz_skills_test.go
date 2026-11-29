@@ -52,6 +52,37 @@ func TestSkillToggleUsesThePromptSnapshot(t *testing.T) {
 	}
 }
 
+func TestSkillListingFollowsSessionToolAvailability(t *testing.T) {
+	redirectAppStateDir(t)
+	a := newIsolatedToolTestApp(t)
+	const name = "availability-fixture-skill"
+	skills := []SkillDefinition{{Name: name, Description: "fixture skill", Source: "project"}}
+	on := a.config.Clone()
+	off := on.Clone()
+	off.DisabledTools = []string{"skill"}
+
+	preview := a.systemPromptPartsForBreakdown("existing", off, skills)
+	if strings.Contains(joinSystemPromptParts(preview), name) {
+		t.Fatal("preview advertises a skill without its loader")
+	}
+	check := func(sessionID string, cfg ConfigState, available bool) {
+		t.Helper()
+		prompt := a.sessionSystemPrompt(sessionID, cfg, skills)
+		ctx := withBuiltinToolAvailability(t.Context(), a.buildToolsForSession(sessionID, cfg))
+		toolAvailable := !builtinToolDisabled(ctx, cfg, "skill")
+		if strings.Contains(prompt, name) != available || toolAvailable != available {
+			t.Fatalf("skill listing and tool must agree for %s (available=%t)", sessionID, available)
+		}
+		if got := len(a.sessionSkills[sessionID]); (got != 0) != available {
+			t.Fatalf("unexpected frozen skill count %d for %s", got, sessionID)
+		}
+	}
+	check("existing", on, true)
+	check("new", off, false)
+	a.refreshSessionPromptPrefix("existing")
+	check("existing", off, true)
+}
+
 func TestManualSkillRefreshReadsDiskBeforeTTL(t *testing.T) {
 	redirectAppStateDir(t)
 	a := newIsolatedToolTestApp(t)

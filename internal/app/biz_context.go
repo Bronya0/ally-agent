@@ -132,6 +132,7 @@ type ContextBreakdown struct {
 	ToolSchemaParts   []ContextBreakdownPart `json:"toolSchemaParts,omitempty"`
 	MCPToolSchemas    int                    `json:"mcpToolSchemas"` // Deprecated wire field.
 	MCPCatalog        int                    `json:"mcpCatalog"`
+	WorkspaceHandoff  int                    `json:"workspaceHandoff,omitempty"`
 	UserMessages      int                    `json:"userMessages"`
 	AssistantMsgs     int                    `json:"assistantMsgs"`
 	ToolResults       int                    `json:"toolResults"`
@@ -150,6 +151,9 @@ type ContextBreakdown struct {
 	// TrailingTokens estimates the conversation messages added after the
 	// measured request.
 	TrailingTokens int `json:"trailingTokens,omitempty"`
+
+	mcpCatalogBytes   int
+	hasRequestContext bool
 }
 
 // WorkspaceTokenUsage is the cumulative input/output token usage for a workspace.
@@ -161,7 +165,7 @@ type WorkspaceTokenUsage struct {
 // GetContextBreakdown returns detailed token usage breakdown for a session.
 // workspaceHint is an optional override from the caller (the frontend passes
 // the active Tab's workspace). It wins over the in-memory run record and the
-// session index: KB/temp sessions have neither before their first run, and
+// session index: temp sessions have neither before their first run, and
 // the footer polls breakdowns right at tab-switch time — before any request
 // has been made. An empty hint keeps the session-based resolution.
 func (a *App) GetContextBreakdown(sessionID, workspaceHint string) ContextBreakdown {
@@ -352,7 +356,7 @@ func estimateToolSchemas(tools []openai.Tool) toolSchemaStats {
 // after that request are estimated on top (pi: estimateContextTokens,
 // packages/ai/src/utils/estimate.ts).
 func finalizeContextBreakdownTotal(result *ContextBreakdown) {
-	result.Estimated = result.SystemPrompt + result.ToolSchemas + result.MCPCatalog + result.UserMessages + result.AssistantMsgs + result.ToolResults + result.Reasoning
+	result.Estimated = result.SystemPrompt + result.ToolSchemas + result.MCPCatalog + result.WorkspaceHandoff + result.UserMessages + result.AssistantMsgs + result.ToolResults + result.Reasoning
 	result.Total = result.Estimated
 	if result.MeasuredTokens > 0 {
 		result.Total = result.MeasuredTokens + result.TrailingTokens
@@ -415,7 +419,7 @@ const sessionWorkspaceOverridesTTL = 2 * time.Second
 
 // sessionContextConfig resolves the config a request for this session would
 // actually use. The footer breakdown used to sample a.config (the active
-// Tab's workspace), so a session running in a background Tab — or a KB/temp
+// Tab's workspace), so a session running in a background Tab — or a temp
 // Tab whose workspace never claims config.workspace — was counted against
 // the wrong workspace's AGENTS.md / CODEGRAPH / lessons / workspace map.
 // Resolution order mirrors StartChat's effectiveConfig:
@@ -438,7 +442,7 @@ func (a *App) sessionContextConfig(sessionID string, workspaceHint string) Confi
 
 	// The UI hint wins over both the in-memory run record and the session
 	// index: the frontend knows the Tab's exact workspace even before the
-	// session's first run (KB/temp sessions have no index entry yet).
+	// session's first run (temp sessions have no index entry yet).
 	if hint := strings.TrimSpace(workspaceHint); hint != "" {
 		if override, ok := a.lookupSessionWorkspaceOverride(sessionID); ok {
 			cfg.ExtraRoots = cloneStringSlice(override.extraRoots)
@@ -533,17 +537,19 @@ func (a *App) peekSessionWorkspaceMap(sessionID string, cfg ConfigState) string 
 // run loop adds it to the auto-compaction trigger, because the live message
 // breakdown only covers the conversation. Both therefore agree on what the
 // request carries before the first provider measurement arrives.
-func (a *App) sessionPrefixBreakdown(sessionID string, cfg ConfigState, allSkills []SkillDefinition) (int, []ContextBreakdownPart) {
+func (a *App) sessionPrefixBreakdown(sessionID string, cfg ConfigState, allSkills []SkillDefinition) (int, []ContextBreakdownPart, int) {
 	cfg = a.contextSettingsForSession(sessionID, cfg, false)
 	if cached, ok := a.frozenPrefixTokenStats(sessionID); ok {
-		return cached.system, append([]ContextBreakdownPart(nil), cached.parts...)
+		return cached.system, append([]ContextBreakdownPart(nil), cached.parts...), cached.systemBytes
 	}
 	if allSkills == nil {
 		allSkills = a.listCachedSkillsForConfig(cfg)
 	}
 	parts := []ContextBreakdownPart{}
 	total := 0
+	bytes := 0
 	appendPart := func(label, content string) {
+		bytes += len(content)
 		tokens := estimateTokensFromText(content)
 		if tokens <= 0 {
 			return
@@ -565,7 +571,7 @@ func (a *App) sessionPrefixBreakdown(sessionID string, cfg ConfigState, allSkill
 	// frozen its map yet is counted from the live map without freezing it — the
 	// actual request will freeze its own copy when it runs.
 	appendPart(workspaceMapPartLabel, a.peekSessionWorkspaceMap(sessionID, cfg))
-	return total, parts
+	return total, parts, bytes
 }
 
 // Estimates of immutable request snapshots; identity checks prevent stale
@@ -575,6 +581,7 @@ type frozenPrefixStats struct {
 	workspaceMap string
 	toolset      []openai.Tool
 	system       int
+	systemBytes  int
 	parts        []ContextBreakdownPart
 	tools        int
 	toolParts    []ContextBreakdownPart
@@ -599,6 +606,7 @@ func (a *App) frozenPrefixTokenStats(sessionID string) (frozenPrefixStats, bool)
 	}
 	next := frozenPrefixStats{prompt: prompt, workspaceMap: workspaceMap, toolset: toolset}
 	for _, part := range prompt {
+		next.systemBytes += len(part.content)
 		tokens := estimateTokensFromText(part.content)
 		if tokens > 0 {
 			next.system += tokens
@@ -607,6 +615,7 @@ func (a *App) frozenPrefixTokenStats(sessionID string) (frozenPrefixStats, bool)
 	}
 	if tokens := estimateTokensFromText(workspaceMap); tokens > 0 {
 		next.system += tokens
+		next.systemBytes += len(workspaceMap)
 		next.parts = append(next.parts, ContextBreakdownPart{Label: workspaceMapPartLabel, Tokens: tokens})
 	}
 	schemas := estimateToolSchemas(toolset)
@@ -626,11 +635,11 @@ func (a *App) frozenPrefixTokenStats(sessionID string) (frozenPrefixStats, bool)
 	return next, true
 }
 
-// pendingMcpCatalogTokens estimates the catalog a conversation that carries
+// pendingMcpCatalog returns the catalog a conversation that carries
 // none yet is about to get. The catalog goes out once per conversation, so
 // history is the authority whenever it holds a copy; this answers the empty case
-// only. A session with nothing to send — no server, ToolExec off — reports 0.
-func (a *App) pendingMcpCatalogTokens(sessionID string) int {
+// only. A session with nothing to send returns an empty string.
+func (a *App) pendingMcpCatalog(sessionID string) string {
 	// The request path checks availability against the session's frozen settings
 	// snapshot. A direct caller carries the loading and disabled-tool lists, and
 	// builtinToolDisabled takes that path when no snapshot is injected.
@@ -643,9 +652,9 @@ func (a *App) pendingMcpCatalogTokens(sessionID string) int {
 	a.mu.Unlock()
 	content := a.mcpCatalogFor(context.Background(), cfg)
 	if content == emptyMcpCatalog {
-		return 0
+		return ""
 	}
-	return estimateTokensFromText(content)
+	return content
 }
 
 // getContextBreakdown computes token estimates from the real session state.
@@ -654,15 +663,18 @@ func (a *App) pendingMcpCatalogTokens(sessionID string) int {
 // resolution; see GetContextBreakdown.
 func (a *App) getContextBreakdown(sessionID string, workspaceHint string) ContextBreakdown {
 	result := ContextBreakdown{}
+	var cfg ConfigState
+	var systemBytes int
 	if cached, ok := a.frozenPrefixTokenStats(sessionID); ok {
 		// Frozen requests do not need config/index/skill resolution on footer reads.
 		result.SystemPrompt = cached.system
 		result.SystemPromptParts = append([]ContextBreakdownPart(nil), cached.parts...)
 		result.ToolSchemas = cached.tools
 		result.ToolSchemaParts = append([]ContextBreakdownPart(nil), cached.toolParts...)
+		systemBytes = cached.systemBytes
 	} else {
-		cfg := a.contextSettingsForSession(sessionID, a.sessionContextConfig(sessionID, workspaceHint), false)
-		result.SystemPrompt, result.SystemPromptParts = a.sessionPrefixBreakdown(sessionID, cfg, nil)
+		cfg = a.contextSettingsForSession(sessionID, a.sessionContextConfig(sessionID, workspaceHint), false)
+		result.SystemPrompt, result.SystemPromptParts, systemBytes = a.sessionPrefixBreakdown(sessionID, cfg, nil)
 		schemas := estimateToolSchemas(a.sessionToolsetForBreakdown(sessionID, cfg))
 		result.ToolSchemas = schemas.total
 		result.ToolSchemaParts = append([]ContextBreakdownPart(nil), schemas.parts...)
@@ -679,8 +691,25 @@ func (a *App) getContextBreakdown(sessionID string, workspaceHint string) Contex
 	// holds the one catalog the conversation was given, and a config change does
 	// not send another. Only a conversation without one gets the pending pool.
 	result.MCPCatalog = live.MCPCatalog
+	catalogBytes := live.mcpCatalogBytes
 	if result.MCPCatalog == 0 {
-		result.MCPCatalog = a.pendingMcpCatalogTokens(sessionID)
+		catalog := a.pendingMcpCatalog(sessionID)
+		result.MCPCatalog = estimateTokensFromText(catalog)
+		catalogBytes = len(catalog)
+	}
+	if record := a.loadSessionHandoffRecord(sessionID); record.Content != "" {
+		fits := systemBytes+catalogBytes+len(record.Content) <= AutomaticContextBudgetBytes
+		if live.hasRequestContext {
+			fits = live.WorkspaceHandoff > 0
+		}
+		if fits {
+			if cfg.Workspace == "" {
+				cfg = a.contextSettingsForSession(sessionID, a.sessionContextConfig(sessionID, workspaceHint), false)
+			}
+			if cfg.ContextEnabled(workspaceHandoffContext) {
+				result.WorkspaceHandoff = estimateTokensFromText(record.contentForWorkspace(cfg.Workspace))
+			}
+		}
 	}
 	result.UserMessages = live.UserMessages
 	result.AssistantMsgs = live.AssistantMsgs
@@ -768,6 +797,7 @@ func (acc *liveBreakdownAccumulator) addMessage(message openai.ChatCompletionMes
 	case openai.ChatMessageRoleUser:
 		if isMcpCatalogMessage(message) {
 			result.MCPCatalog += tokens
+			result.mcpCatalogBytes += len(message.Content)
 		} else {
 			result.UserMessages += tokens
 		}
@@ -1367,14 +1397,19 @@ func (a *App) sessionSystemPrompt(sessionID string, cfg ConfigState, allSkills [
 	return joinSystemPromptParts(a.sessionSystemPromptParts(sessionID, cfg, allSkills))
 }
 
+func skillsForSystemPrompt(cfg ConfigState, skills []SkillDefinition) []SkillDefinition {
+	if !cfg.ContextEnabled("skills") || builtinToolDisabled(context.Background(), cfg, "skill") {
+		return nil
+	}
+	return skills
+}
+
 // sessionSystemPromptParts freezes the system prompt parts per session (the
 // request path joins them into the single system message). See
 // sessionSystemPrompts on App for the rationale.
 func (a *App) sessionSystemPromptParts(sessionID string, cfg ConfigState, allSkills []SkillDefinition) []systemPromptPart {
 	cfg = a.contextSettingsForSession(sessionID, cfg, true)
-	if !cfg.ContextEnabled("skills") {
-		allSkills = nil
-	}
+	allSkills = skillsForSystemPrompt(cfg, allSkills)
 	if strings.TrimSpace(sessionID) == "" {
 		return a.buildSystemPromptParts(allSkills, cfg.Workspace, cfg.ExtraRoots, cfg.CustomPrompt, cfg.GitBashPath, cfg.DisabledContext)
 	}
@@ -1452,7 +1487,7 @@ func (a *App) systemPromptPartsForBreakdown(sessionID string, cfg ConfigState, s
 			return frozen
 		}
 	}
-	return a.buildSystemPromptParts(skills, cfg.Workspace, cfg.ExtraRoots, cfg.CustomPrompt, cfg.GitBashPath, cfg.DisabledContext)
+	return a.buildSystemPromptParts(skillsForSystemPrompt(cfg, skills), cfg.Workspace, cfg.ExtraRoots, cfg.CustomPrompt, cfg.GitBashPath, cfg.DisabledContext)
 }
 
 func (a *App) loadSessionHistoryCopy(sessionID string) []openai.ChatCompletionMessage {
@@ -1567,18 +1602,19 @@ func (a *App) appendWorkspaceMapMessage(messages []openai.ChatCompletionMessage,
 	return messages
 }
 
-// maxAttachmentImageBytes 是单张图片附件的字节上限，前后端同一个数（前端
-// frontend/src/App.vue 的 MAX_MODEL_IMAGE_BYTES）：超过 256KB 的图在界面上先被重编码成
-// 2048px 的 JPEG，因此判定的对象是**重编码之后的图片字节**而不是原图（一张 30MB 的
-// 截图压到 1MB 就正常发送），也不算 base64 膨胀（传输必然膨胀，与图片本身无关）。两侧
+// maxAttachmentImageBytes 是单张图片附件的字节上限，与 desktop 的 maxModelImageBytes
+// 同一个数：超过 256KB 的图在界面上先被重编码成长边 1568px 的 JPEG，因此判定的对象是
+// **重编码之后的图片字节**而不是原图（一张 30MB 的截图压到 1MB 就正常发送），也不算
+// base64 膨胀（传输必然膨胀，与图片本身无关）。两侧
 // 口径必须一致：界面按“图片本体字节”判、后端按 data URL 长度判，就会出现界面收下、后端
 // 悄悄丢图的静默分歧。它不是静默过滤器：超限时图片不进请求，但 attachmentImageState 会把
 // 这件事写进模型可见的附件文本。
 const maxAttachmentImageBytes = 5 * 1024 * 1024
 
 // attachmentImageDataURLBytes 返回 data URL 里图片本体的解码字节数（base64 → 字节，
-// 扣掉填充）。与前端 App.vue 的 dataUrlByteLength 同一个算法，所以两侧的 5MB 判定逐字节
-// 一致；没有逗号的输入按整串算（只有畸形输入会走到，误差不超过头部长度）。
+// 扣掉填充）。与界面重编码时比较的图片字节是同一个量，所以 5MB 判定逐字节一致，不会因为
+// base64 膨胀出现界面收下、后端丢图；没有逗号的输入按整串算（只有畸形输入会走到，误差
+// 不超过头部长度）。
 func attachmentImageDataURLBytes(dataURL string) int {
 	payload := dataURL
 	if idx := strings.IndexByte(payload, ','); idx >= 0 {

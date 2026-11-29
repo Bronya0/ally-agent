@@ -229,7 +229,7 @@ func chatToolsUncached() []openai.Tool {
 		functionTool("delete", "Delete files or directories in the workspace. Strictly prohibited from deleting drive roots, level 1 and level 2 system backbone directories (e.g. /etc, /var, /usr, /home/*, C:\\Windows, C:\\Users/*), or protected system targets (e.g. /dev, /proc, /sys, /etc/shadow, /var/local/libs)."+deleteBatchNote(), map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"paths":     deletePathsSchema("Workspace-relative or authorized path to delete. Paths outside the workspace are refused."),
+				"paths":     deletePathsSchema("Workspace-relative path or absolute path inside an authorized root."),
 				"recursive": map[string]any{"type": "boolean", "description": "Required when deleting a directory; applies to every path in the call."},
 			},
 			"required": []string{"paths"},
@@ -247,7 +247,7 @@ func chatToolsUncached() []openai.Tool {
 			}},
 			"required": []string{"query"},
 		}),
-		functionTool("ToolExec", "Execute an MCP tool from the latest catalog by exact server_id.tool_name ID. If available, use ToolSearch when you need its schema. Put only the remote arguments in arguments. Use distinct stages for dependent calls.", map[string]any{
+		functionTool("ToolExec", "Execute an MCP tool from the latest catalog by exact server_id.tool_name ID. If available, use ToolSearch when you need its schema. Put only the remote arguments in arguments. Use the outer stage to order calls with known arguments. When you need a result first, wait for it and make the next call in a new response.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"name":      map[string]any{"type": "string", "minLength": 1},
@@ -255,7 +255,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"name", "arguments"},
 		}),
-		functionTool("command", "Run a shell command or related shell sequence. Keep writes and cleanup out of exploration sequences. Each call starts in the primary workspace root. Prefer relative paths or the command's own directory option. Use cd with a relative subdirectory only when the command needs to run from there. Directory changes last only for that call. Windows uses Git Bash when available, otherwise PowerShell; macOS/Linux use bash. "+ContentSearchGuidance+" Keep temporary files, logs and other outputs in the workspace or active session extra roots; reading an external path does not authorize writing to it. Use delete for unmanaged shell deletion; managed contexts such as git rm, docker rm and kubectl delete follow their own rules. Follow a rejection reason instead of retrying unchanged. "+modelOutputNote+" If the result reports promotion to a background service, use service read/stop/restart with its returned id; never duplicate an active process. Commands that touch the same files or bind the same port need distinct stages.", map[string]any{
+		functionTool("command", "Run a shell command or related shell sequence. Keep writes and cleanup out of exploration sequences. Each call starts in the primary workspace root. Prefer relative paths or the command's own directory option. Use cd with a relative subdirectory only when the command needs to run from there. Directory changes last only for that call. Windows uses Git Bash when available, otherwise PowerShell; macOS/Linux use bash. "+ContentSearchGuidance+" Keep temporary files, logs and other outputs in the workspace or active session extra roots; reading an external path does not authorize writing to it. Use delete for unmanaged shell deletion; managed contexts such as git rm, docker rm and kubectl delete follow their own rules. Follow a rejection reason instead of retrying unchanged. "+modelOutputNote+" If the result reports promotion to a background service, use its returned id with service read/stop/restart when available. Never duplicate an active process. Commands that touch the same files or bind the same port need distinct stages.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"command": map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Shell command to run."},
@@ -332,7 +332,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"action"},
 		}),
-		functionTool("fetch", "Fetch a URL or make an HTTP request. Successful HTML GET responses are automatically extracted as readable text and links when possible, keeping status, final URL, headers and the redirect chain; other responses are returned directly.", map[string]any{
+		functionTool("fetch", "Fetch a URL or make an HTTP request. The result shows HTTP status and the final URL if it changed. Successful HTML GET responses may return readable text and links. Other responses show available body previews, download details, and selected response headers.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"method":             map[string]any{"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9!#$%&'*+.^_`|~-]*$", "description": "HTTP method token. Default GET; normalized to uppercase before sending."},
@@ -450,7 +450,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"expression"},
 		}),
-		functionTool("render_html", fmt.Sprintf("Request an inline HTML preview in the desktop chat WebView. The tool result does not confirm that the preview opened. Use self-contained HTML; ECharts (`echarts`) is bundled and needs an explicit container height. Do not fetch external assets. Max %d characters.", MaxRenderHTMLCharacters), map[string]any{
+		functionTool("render_html", fmt.Sprintf("Submit self-contained HTML for an inline preview in desktop chat. Success acknowledges receipt of the HTML. Rendering happens separately in the desktop client. ECharts (`echarts`) is bundled and needs an explicit container height. Do not fetch external assets. Max %d characters.", MaxRenderHTMLCharacters), map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"html": map[string]any{
@@ -504,7 +504,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"skill"},
 		}),
-		functionTool("suggest", "Offer next steps after answering or completing work: 1–4, most useful first, written as the user's own next message. It ends the run and must be the only tool call, so write the reply first and never deliver the answer through it.", map[string]any{
+		functionTool("suggest", "Offer 1–4 next steps in the user's voice, most useful first. Write the final reply in normal text, then include suggest as the only tool call in the same response. A successful call ends the run.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"items": map[string]any{
@@ -563,7 +563,7 @@ func functionTool(name, description string, parameters map[string]any) openai.To
 		// The full scheduling rules are stated once in the prompt's batch
 		// strategy; this repeats only the ordering fact the model needs while
 		// filling the parameter. One clause, because it lands on every declaration.
-		"description": "Execution order: lower stages run first; same-stage calls may run in parallel.",
+		"description": "Execution order for calls with known arguments. Lower stages run first. Same-stage calls may run in parallel.",
 	}
 
 	if example := builtinToolExamples[name]; example != "" {
@@ -605,7 +605,7 @@ func batchReadFilesSchema(pathDescription string) map[string]any {
 // sshAliasSchema selects only the server. Remote file paths are separate
 // absolute paths; commands choose their directory explicitly with cd.
 func sshAliasSchema() map[string]any {
-	return map[string]any{"type": "string", "minLength": 1, "pattern": `.*\S.*`, "description": "Required on every call: the alias exactly as ssh_cluster returned it."}
+	return map[string]any{"type": "string", "minLength": 1, "pattern": `.*\S.*`, "description": "Required on every call. Use the exact server alias from ssh_cluster or the alias supplied for this task."}
 }
 
 // commandTimeoutSchema bounds the shell tools' timeout (command,
@@ -624,7 +624,7 @@ func httpTimeoutSchema() map[string]any {
 // pre-validation promise, the per-path result and the absent case are one policy,
 // so the wording is written once and appended by both declarations.
 func deleteBatchNote() string {
-	return fmt.Sprintf(" One call may delete at most %d paths. All paths are validated before deletion; one refused path aborts the batch. Results report each path. Duplicate paths and a directory listed with its children are de-duplicated, deepest first. Missing paths return an `absent` result and need no retry.", DeletePathListLimit)
+	return fmt.Sprintf(" One call may delete at most %d paths. Preflight checks every path before deletion and aborts the batch if any path is refused. Results report each path. Duplicate targets share one deletion. Children are processed before their listed parent. Missing paths return an `absent` result and need no retry.", DeletePathListLimit)
 }
 
 // deletePathsSchema is the batch spelling both delete tools declare, built once

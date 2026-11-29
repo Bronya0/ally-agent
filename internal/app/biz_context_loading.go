@@ -16,9 +16,9 @@ var contextLoadingOptions = []ContextLoadingOption{
 	{"code_graph", "代码图谱", "加载 CODEGRAPH.md 的项目导航。"},
 	{"custom_prompt", "自定义提示词", "加载设置中的自定义提示词。"},
 	{"skills", "技能清单", "加载已启用技能的元数据，正文按需加载。"},
-	{"workspace_map", "工作区结构", "加载目录、文件大小及技术栈，不包含文件正文。"},
+	{"workspace_map", "工作区结构", "仅加载工作区根路径和子目录。"},
 	{"mcp_catalog", "MCP 工具清单", "加载 MCP 工具目录，完整定义仍按需查询；不改变连接与工具执行权限。"},
-	{workspaceHandoffContext, "上次会话交接", "新会话首轮参考同一工作区上次正常完成的问答。"},
+	{workspaceHandoffContext, "上次会话交接", "新会话在首次成功压缩前参考同一工作区上次正常完成的问答。"},
 }
 
 func ContextLoadingOptions() []ContextLoadingOption { return slices.Clone(contextLoadingOptions) }

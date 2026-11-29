@@ -246,10 +246,9 @@ func formatLogArgs(args []any) string {
 	return b.String()
 }
 
-// LogFrontendError is a Wails binding: the frontend routes uncaught errors
-// (window.onerror, unhandledrejection, Vue errorHandler) here so they land in
-// the same error log as backend errors. It never fails — a reporting problem
-// must not crash the UI.
+// LogFrontendError records an error that plugin web content reports, so it
+// lands in the same error log as backend errors. It never fails — a reporting
+// problem must not crash the UI.
 func (a *App) LogFrontendError(message string, stack string) error {
 	a.mu.Lock()
 	l := a.errorLogger

@@ -512,7 +512,7 @@ func (a *desktop) fileTreeRow(c *ui.Context, path string, p palette) {
 			a.deleteFileEntry(entry)
 		}
 		if entry.Dir {
-			// Mirror the Vue explorer: a directory row can refresh just itself.
+			// A directory row refreshes just itself, not the whole tree.
 			if m.Item(locales.Text("刷新")).Chosen() {
 				a.refreshFolder(path)
 			}
@@ -537,8 +537,8 @@ func (a *desktop) openFilePrompt(dir bool, parent string) {
 	a.filesF.PromptErr = ""
 }
 
-// openRenamePrompt targets the right-clicked node itself: the Vue explorer
-// renames that row, never whichever document happens to be open.
+// openRenamePrompt targets the right-clicked node itself, never whichever
+// document happens to be open.
 func (a *desktop) openRenamePrompt(path string) {
 	a.filesF.NewOpen = true
 	a.filesF.NewDir = false
@@ -776,7 +776,7 @@ func (a *desktop) fileBranchOpen(path string) bool {
 }
 
 // refreshFolder reloads one directory in place and keeps the tree expanded,
-// the way the Vue explorer refreshes a single node instead of the whole tree.
+// instead of rebuilding the whole tree.
 func (a *desktop) refreshFolder(path string) {
 	if a.filesF.Search.Query != "" {
 		a.refreshFiles()

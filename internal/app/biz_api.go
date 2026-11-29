@@ -138,7 +138,7 @@ func generateApiToken() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
-// ── 服务生命周期（Wails 绑定） ──
+// ── 服务生命周期 ──
 
 // GetApiServiceState 返回当前服务状态与设置，供设置页渲染。
 func (a *App) GetApiServiceState() (ApiServiceState, error) {
@@ -878,16 +878,20 @@ func (a *App) apiHandleSessionResult(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(stringValue(message["role"])) != openai.ChatMessageRoleAssistant {
 			continue
 		}
-		if calls, _ := message["toolCalls"].([]map[string]any); len(calls) > 0 {
-			continue
-		}
 		if done, exists := message["done"].(bool); exists && !done {
 			continue
 		}
-		if content := strings.TrimSpace(stringValue(message["content"])); content != "" {
-			result = content
-			break
+		content := strings.TrimSpace(stringValue(message["content"]))
+		if content == "" {
+			continue
 		}
+		if calls, _ := message["toolCalls"].([]map[string]any); len(calls) > 0 {
+			if i+1 == len(snapshot.Messages) || !a.apiSuggestSucceeded(sessionID, calls, snapshot.Messages[i+1]) {
+				continue
+			}
+		}
+		result = content
+		break
 	}
 	apiWriteOK(w, map[string]any{
 		"sessionId": snapshot.ID,
@@ -897,6 +901,25 @@ func (a *App) apiHandleSessionResult(w http.ResponseWriter, r *http.Request) {
 		"result":    result,
 		"updatedAt": snapshot.UpdatedAt,
 	})
+}
+
+// A successful sole suggest call ends a run with the answer in the same message.
+// Match its result before treating the accompanying text as a completed reply.
+func (a *App) apiSuggestSucceeded(sessionID string, calls []map[string]any, next map[string]any) bool {
+	if len(calls) != 1 || normalizeToolName(stringValue(calls[0]["name"])) != "suggest" || stringValue(next["role"]) != openai.ChatMessageRoleTool {
+		return false
+	}
+	id := stringValue(calls[0]["id"])
+	if id == "" || stringValue(next["toolCallId"]) != id {
+		return false
+	}
+	result := openai.ChatCompletionMessage{ToolCallID: id, Content: stringValue(next["content"])}
+	statuses := a.reasoningStash.toolStatuses(openAIResponsesPromptCacheKey(sessionID))
+	if failed, known := statuses[toolStatusIdentity(result)]; known {
+		return !failed
+	}
+	// Older histories can carry the formatted tool result without the status ledger.
+	return strings.HasPrefix(result.Content, suggestResultPrefix)
 }
 
 // ── 模型 ──

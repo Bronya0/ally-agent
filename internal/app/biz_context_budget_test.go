@@ -50,6 +50,27 @@ func TestAutomaticContextBudgetChecksTheWireBeforeCallingProvider(t *testing.T) 
 	}
 }
 
+func TestWorkspaceHandoffFitsOnlyInRemainingBudget(t *testing.T) {
+	ctx := t.Context()
+	catalog := mcpCatalogContent("catalog", true)
+	handoff := "previous conversation"
+	messages := []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleSystem, Content: strings.Repeat("x", AutomaticContextBudgetBytes-len(catalog)-len(handoff))},
+		{Role: openai.ChatMessageRoleUser, Content: catalog},
+		{Role: openai.ChatMessageRoleUser, Content: "current task"},
+	}
+	if !automaticContextFits(ctx, messages, len(handoff)) {
+		t.Fatal("handoff exactly filling the remaining budget should fit")
+	}
+	wireCtx, wire := withWorkspaceHandoff(ctx, messages, handoff)
+	if err := validateAutomaticContext(wireCtx, wire); err != nil {
+		t.Fatalf("preflight and request guard disagree: %v", err)
+	}
+	if automaticContextFits(ctx, messages, len(handoff)+1) {
+		t.Fatal("handoff exceeding the remaining budget must not displace the MCP catalog")
+	}
+}
+
 func TestAutomaticContextSourceBuildersStayBoundedAndDetectable(t *testing.T) {
 	home, root := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)

@@ -328,6 +328,7 @@ func TestAutoCompactRecentRefreshesPrefixAndPreservesCurrentReports(t *testing.T
 	a.modelHistoryCodec = nil
 	cfg := a.config.Clone()
 	writeTestFile(t, cfg.Workspace, "AGENTS.md", "rule-v1")
+	writeTestFile(t, cfg.Workspace, "original-dir/source.txt", "existing")
 	const sid = "auto"
 	history := fastCompactFixture()
 	previous := history[:20]
@@ -346,7 +347,7 @@ func TestAutoCompactRecentRefreshesPrefixAndPreservesCurrentReports(t *testing.T
 	prefix := a.buildSystemContextMessages(sid, cfg, nil)
 	request := append(cloneChatMessages(prefix), history...)
 	writeTestFile(t, cfg.Workspace, "AGENTS.md", "rule-v2")
-	writeTestFile(t, cfg.Workspace, "new-file.txt", "new")
+	writeTestFile(t, cfg.Workspace, "new-dir/file.txt", "new")
 	compacted, payload, err := a.compactRunHistory(context.Background(), cfg, sid, compactReasonThreshold, ChatRequest{Message: history[20].Content}, request, 50000)
 	if err != nil || payload["tier"] != "fast" {
 		t.Fatalf("local compaction failed: %v %v", payload, err)
@@ -355,7 +356,7 @@ func TestAutoCompactRecentRefreshesPrefixAndPreservesCurrentReports(t *testing.T
 	if prefixCount != len(prefix) || !strings.Contains(compacted[0].Content, "rule-v2") || strings.Contains(compacted[0].Content, "rule-v1") {
 		t.Fatal("local compaction reused stale project instructions")
 	}
-	if !strings.Contains(compacted[1].Content, "new-file.txt") {
+	if prefixCount != 2 || !strings.Contains(compacted[1].Content, "new-dir/") {
 		t.Fatal("local compaction reused the stale workspace map cache")
 	}
 	if !reflect.DeepEqual(compacted[prefixCount+1:], history[20:]) {

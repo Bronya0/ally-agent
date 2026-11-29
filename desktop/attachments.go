@@ -36,14 +36,13 @@ const maxModelImageBytes = 5 * 1024 * 1024
 const maxOriginalImageBytes = 64 * 1024 * 1024
 const maxAttachmentImageCacheSessions = 2
 
-// Limits for a picture that goes to a model. The Vue build did this in App.vue's
-// encodeModelImage (2048px, JPEG quality 0.7); the native build has no frontend
-// to do it, so the cap lives here. 2048 is more than a provider charges for:
-// anything past 1568 on the long edge is downscaled by the provider anyway, and
+// Limits for a picture that goes to a model. Encoding happens here because a
+// native build has no web frontend to do it. 2048 is more than a provider charges
+// for: anything past 1568 on the long edge is downscaled by the provider anyway, and
 // a 2048px screenshot is tiled into several blocks and billed for each.
 const (
 	modelImageMaxEdge = 1568
-	// modelImageJPEGQuality matches the Vue build's 0.7.
+	// modelImageJPEGQuality: 0.7 keeps a re-encoded screenshot readable.
 	modelImageJPEGQuality = 70
 	// modelImagePassthroughBytes: under this, a picture already in a model-native
 	// format is sent untouched, so a small icon is not re-compressed for nothing.
@@ -230,8 +229,8 @@ func prepareImageData(result preparedAttachment, data []byte) preparedAttachment
 
 // opaqueOnWhite scales src to fit edge and flattens it onto white. JPEG has no
 // alpha channel and Go's encoder writes a transparent pixel as black, so a
-// transparent PNG (an icon, a screenshot with rounded corners) reached the model
-// as a dark block; the Vue build filled white before drawing for that reason.
+// transparent PNG (an icon, a screenshot with rounded corners) would reach the
+// model as a dark block.
 func opaqueOnWhite(src image.Image, edge int) image.Image {
 	scaled := resizeImage(src, edge)
 	b := scaled.Bounds()

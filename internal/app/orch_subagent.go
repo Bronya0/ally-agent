@@ -700,19 +700,12 @@ func (a *App) buildSubagentEnv(cfg ConfigState) string {
 	var b strings.Builder
 	b.WriteString("Workspace: " + cfg.Workspace + "\n")
 
-	var entries ListFilesResult
-	var err error
 	if cfg.ContextEnabled("workspace_map") {
-		entries, err = a.listFilesWithConfig(cfg, ListFilesRequest{MaxDepth: 2, Limit: 60, ModelFacing: true})
-	}
-	if err == nil && len(entries.Entries) > 0 {
-		b.WriteString("\n## Project files\n")
-		for _, e := range entries.Entries {
-			tag := ""
-			if e.Dir {
-				tag = "/"
+		if root, err := workspaceRoot(cfg); err == nil {
+			if tree := buildWorkspaceDirectoryTree(root, 2, 60); tree != "" {
+				b.WriteString("\n## Project directories\n")
+				b.WriteString(tree)
 			}
-			b.WriteString(e.Path + tag + "\n")
 		}
 	}
 	if lessons := optionalContext(cfg, "project_lessons", func() string { return projectLessonsPromptPart(cfg.Workspace) }); lessons != "" {

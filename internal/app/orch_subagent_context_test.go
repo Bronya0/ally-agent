@@ -3,45 +3,61 @@
 package app
 
 import (
-	"context"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
 
-func TestSubagentCleanContextKeepsInstructions(t *testing.T) {
+func TestSubagentWorkspaceContext(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	redirectAppStateDir(t)
 	workspace := t.TempDir()
-	if err := os.WriteFile(filepath.Join(workspace, "AGENTS.md"), []byte("project rule"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(workspace, "CODEGRAPH.md"), []byte("# Code Graph\n\n- entry: internal/main.go\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	harness := newSubagentReportHarness(t, subagentTextReply("Done."))
-	a := newIsolatedTestApp(t)
-	a.stats = nil
-	cfg := subagentReportBaseConfig(harness.server.URL, workspace)
-	cfg.CustomPrompt = "custom rule"
-	_, err := a.executeDelegate(context.Background(), cfg, "test", AgentDelegateRequest{Task: "Check", Role: "reviewer", CleanContext: true, MaxSteps: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var contents string
-	for _, message := range harness.recorded()[0].Messages {
-		contents += message.Content
-	}
-	for _, want := range []string{"project rule", "custom rule"} {
-		if !strings.Contains(contents, want) {
-			t.Fatalf("clean context lost %q: %s", want, contents)
-		}
-	}
-	for _, banned := range []string{"## Project files", "Project Code Graph", "internal/main.go"} {
-		if strings.Contains(contents, banned) {
-			t.Fatalf("clean context must skip %q: %s", banned, contents)
-		}
+	writeTestFile(t, workspace, "AGENTS.md", "project rule")
+	writeTestFile(t, workspace, "CODEGRAPH.md", "# Code Graph\n\n- entry: internal/main.go\n")
+	writeTestFile(t, workspace, "source-dir/workspace-file.go", "package source\n")
+	for _, tc := range []struct {
+		name       string
+		clean      bool
+		disableMap bool
+	}{
+		{name: "default"},
+		{name: "clean", clean: true},
+		{name: "map disabled", disableMap: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			harness := newSubagentReportHarness(t, subagentTextReply("Done."))
+			a := newIsolatedTestApp(t)
+			a.stats = nil
+			cfg := subagentReportBaseConfig(harness.server.URL, workspace)
+			cfg.CustomPrompt = "custom rule"
+			if tc.disableMap {
+				cfg.DisabledContext = []string{"workspace_map"}
+			}
+			_, err := a.executeDelegate(t.Context(), cfg, "test", AgentDelegateRequest{Task: "Check", Role: "reviewer", CleanContext: tc.clean, MaxSteps: 2})
+			if err != nil {
+				t.Fatal(err)
+			}
+			requests := harness.recorded()
+			if len(requests) != 1 {
+				t.Fatalf("got %d model requests, want 1", len(requests))
+			}
+			var contents strings.Builder
+			for _, message := range requests[0].Messages {
+				contents.WriteString(message.Content)
+			}
+			prompt := contents.String()
+			mustContain(t, prompt, "project rule")
+			mustContain(t, prompt, "custom rule")
+			mustNotContain(t, prompt, "workspace-file.go")
+			if got, want := strings.Contains(prompt, "source-dir/"), !tc.clean && !tc.disableMap; got != want {
+				t.Fatalf("directory presence = %t, want %t", got, want)
+			}
+			if got := strings.Contains(prompt, "internal/main.go"); got == tc.clean {
+				t.Fatalf("code graph presence = %t for cleanContext = %t", got, tc.clean)
+			}
+		})
 	}
 }
 

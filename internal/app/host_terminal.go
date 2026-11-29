@@ -16,7 +16,7 @@ import (
 
 // OpenWorkspaceTerminalAt opens a system terminal whose working directory is
 // the given workspace root (the persisted chat workspace when req.Workspace is
-// empty). Mirrors OpenWorkspacePathInFileManagerAt so KB/temp Tabs open their
+// empty). Mirrors OpenWorkspacePathInFileManagerAt so temp Tabs open their
 // own directory instead of the shared chat workspace.
 func (a *App) OpenWorkspaceTerminalAt(req WorkspacePathRequest) error {
 	if err := a.ensureInitialized(); err != nil {

@@ -339,7 +339,7 @@ type emitCadence struct {
 const (
 	// runStreamInterval 是流式文本事件（正文 + 思考计数）的节流窗口。纯时间制：
 	// 第一个字节立即 flush，之后按窗口合并。64ms ≈ 15 FPS，打字机效果足够顺，
-	// 同时把 IPC 压到低位（Wails 事件是一次 JS 调用）。
+	// 同时把事件量压到低位（每次事件都会触发一次界面刷新）。
 	runStreamInterval = 64 * time.Millisecond
 	// streamReasoningInterval 是思考增量自己的窗口，比正文宽：思考只驱动一个
 	// "思考中"标签与一个估算 token 数，不需要正文那样的 15FPS，而长回合里它

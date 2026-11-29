@@ -144,6 +144,59 @@ func TestAPIResultAndMessagesUnpackFastCompaction(t *testing.T) {
 	}
 }
 
+func TestAPIResultKeepsReplyWithSuccessfulSuggest(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	const id = "suggest-result"
+	if err := a.SaveSessionIndex(SessionIndexEntry{ID: id, Workspace: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+
+	suggest := func(callID, reply, args string) []openai.ChatCompletionMessage {
+		result := a.executeTool(t.Context(), a.config, id, "suggest", []byte(args))
+		toolMessage := openai.ChatCompletionMessage{Role: "tool", ToolCallID: callID, Content: compactToolResultForModel("suggest", result, "")}
+		a.reasoningStash.recordToolStatus(openAIResponsesPromptCacheKey(id), toolMessage, result)
+		return []openai.ChatCompletionMessage{
+			{Role: "assistant", Content: reply, ToolCalls: []openai.ToolCall{{
+				ID: callID, Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "suggest", Arguments: args},
+			}}},
+			toolMessage,
+		}
+	}
+	history := []openai.ChatCompletionMessage{
+		{Role: "user", Content: "first question"},
+		{Role: "assistant", Content: "previous answer"},
+		{Role: "user", Content: "second question"},
+	}
+	history = append(history, suggest("completed", "current answer", `{"items":["1. Check the result"]}`)...)
+	if err := a.saveHistory(id, history); err != nil {
+		t.Fatal(err)
+	}
+	handler := a.apiMux()
+	checkReply := func() {
+		t.Helper()
+		rec, payload := apiRequest(t, handler, "GET", "/api/v1/sessions/"+id+"/result", "", "")
+		if data := apiRequireOK(t, rec, payload); data["status"] != "done" || data["result"] != "current answer" {
+			t.Fatalf("unexpected completed result: %v", data)
+		}
+	}
+	checkReply()
+
+	history = append(history,
+		openai.ChatCompletionMessage{Role: "user", Content: "unanswered follow-up"},
+		openai.ChatCompletionMessage{Role: "assistant", Content: "checking the file", ToolCalls: []openai.ToolCall{{
+			ID: "inspect", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "read", Arguments: `{"files":[{"path":"app.go"}]}`},
+		}}},
+		openai.ChatCompletionMessage{Role: "tool", ToolCallID: "inspect", Content: "source text"},
+	)
+	history = append(history, suggest("failed", "incomplete reply", `{"items":[]}`)...)
+	if err := a.saveHistory(id, history); err != nil {
+		t.Fatal(err)
+	}
+	checkReply()
+	a.reasoningStash.clearSession(id)
+	checkReply()
+}
+
 func TestAPIResultKeepsConcurrentTurnAndHistoryTogether(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	const id = "concurrent-result"

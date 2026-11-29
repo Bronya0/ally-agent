@@ -11,6 +11,10 @@ import (
 
 const contextToolListHeight float32 = 144
 
+func (a *desktop) contextWorkspaceHandoff(c *ui.Context, st *chatUI) {
+	contextPart(c, locales.UiContextWorkspaceHandoff(), st.Breakdown.WorkspaceHandoff, a.secondaryInk())
+}
+
 func (a *desktop) contextToolSchemas(c *ui.Context, st *chatUI) {
 	b := st.Breakdown
 	if len(b.ToolSchemaParts) == 0 {

@@ -511,13 +511,38 @@ func (a *App) SaveSessionIndex(entry SessionIndexEntry) error {
 	return a.writeSessionIndexLocked(replaceSessionIndexEntry(entries, entry))
 }
 
-func (a *App) deleteSessionSnapshot(sessionID string) error {
-	if strings.TrimSpace(sessionID) == "" || a.sessionsDir == "" {
-		return nil
-	}
+func (a *App) deleteSessionRecords(sessionID string) error {
+	// Skipped handoff records are logged after sessionMu is released: the error
+	// logger takes a.mu, and nothing holding a.mu takes sessionMu. The logging
+	// defer is registered first, so it runs after the unlock defer.
+	var unreadable []string
+	defer func() {
+		for _, path := range unreadable {
+			a.logAppError("skip unreadable workspace handoff", "path", path)
+		}
+	}()
 
 	a.sessionMu.Lock()
 	defer a.sessionMu.Unlock()
+
+	// Clean up the derived copies before deleting their source history.
+	if a.sessionsDir != "" {
+		skipped, err := a.deleteSessionWorkspaceHandoffsLocked(sessionID)
+		unreadable = skipped
+		if err != nil {
+			return err
+		}
+	}
+	if a.historiesDir != "" {
+		for _, path := range a.historyDiskPaths(sessionID) {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	if a.sessionsDir == "" {
+		return nil
+	}
 	a.sessionIndexRevision++
 	if path := a.sessionSnapshotPath(sessionID); path != "" {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

@@ -236,6 +236,8 @@ func compactToolResultForModel(name string, result toolResult, fullJSON string) 
 
 }
 
+const suggestResultPrefix = "// suggest | count="
+
 func compactToolDataForModel(name string, result toolResult, fullJSON string) string {
 	if name == "image_generate" || name == "image_edit" {
 		var image GeneratedImage
@@ -251,18 +253,17 @@ func compactToolDataForModel(name string, result toolResult, fullJSON string) st
 	switch name {
 	case "render_html":
 		var r struct {
-			Rendered bool
-			Length   int
-			Title    string
+			Length int
+			Title  string
 		}
 		if decodeToolData(result.Data, &r) {
-			return fmt.Sprintf("// render_html | rendered=%t | length=%d | title=%q", r.Rendered, r.Length, r.Title)
+			return fmt.Sprintf("// render_html | accepted=true | length=%d | title=%q", r.Length, r.Title)
 		}
 		return modelFallbackResult(name, result.Data, fullJSON)
 	case "suggest":
 		var r struct{ Items []string }
 		if decodeToolData(result.Data, &r) {
-			return modelResultBody(fmt.Sprintf("// suggest | count=%d", len(r.Items)), strings.Join(r.Items, "\n"))
+			return modelResultBody(suggestResultPrefix+strconv.Itoa(len(r.Items)), strings.Join(r.Items, "\n"))
 		}
 		return modelFallbackResult(name, result.Data, fullJSON)
 	case "remote_transfer":

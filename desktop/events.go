@@ -118,6 +118,10 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		// surface for its progress and nothing to report.
 		return
 	}
+	if name == "run:context" {
+		a.refreshSessionFooter(t)
+		return
+	}
 	ui := t.uiState()
 	// A retry notice is about the attempt that just failed; it stays up only while
 	// the run waits for the next one. Every other event that reaches this tab
@@ -745,7 +749,7 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	}
 	if (name == "sub:done" || name == "sub:error") && a.core != nil && a.win != nil {
 		// The backend keeps the full report; pull it once so the expanded card
-		// shows the same text the Vue version did.
+		// can show it.
 		backend.GoSafe("subagent run refresh", func() {
 			runs := a.core.GetSubagents()
 			a.win.Update(func() {

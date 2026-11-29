@@ -34,8 +34,8 @@ const gitStatusCacheTTL = 2 * time.Second
 // GetGitStatus returns the Git status of a workspace. An empty workspace keeps
 // the previous behavior (the active config workspace); callers pass an explicit
 // one when the directory they display is not the persisted chat workspace —
-// KB and temp tabs never write config.workspace, so the composer footer must
-// ask for the Tab's own directory instead.
+// temp tabs never write config.workspace, so the composer footer must ask for
+// the Tab's own directory instead.
 func (a *App) GetGitStatus(workspace string) GitStatus {
 	workspacePath := strings.TrimSpace(workspace)
 	if workspacePath == "" {
@@ -432,8 +432,7 @@ func (a *App) invalidateGitStatus(workspace string) {
 // GetGitDiff renders the diff of the repository containing the given workspace
 // (empty = active config workspace) and, optionally, of a repository
 // subdirectory inside it. The explicit workspace keeps the diff modal aligned
-// with the Tab that opened it: a KB root or a temp dir is not the persisted
-// chat workspace.
+// with the Tab that opened it: a temp dir is not the persisted chat workspace.
 func (a *App) GetGitDiff(workspace string, repoPath string) GitDiffResult {
 	a.mu.Lock()
 	cfg := cloneConfig(a.config)

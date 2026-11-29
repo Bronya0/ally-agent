@@ -16,9 +16,9 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// uiPrefs mirrors the localStorage preferences the Vue app kept: appearance,
-// rail geometry, section folding and the welcome-page avatar. It lives next to
-// the agent data so both builds share the same machine.
+// uiPrefs holds the UI preferences that survive restarts: appearance, rail
+// geometry, section folding and the welcome-page avatar. It lives next to the
+// agent data directory.
 type uiPrefs struct {
 	Appearance         string   `json:"appearance,omitempty"`
 	Palette            int      `json:"palette"`

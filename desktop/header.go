@@ -701,8 +701,8 @@ func (a *desktop) updateDialog(c *ui.Context) {
 	_ = backend.UpdateDownloadResult{}
 }
 
-// togglePetals is a small decorative switch kept from the Vue welcome page:
-// clicking the avatar or wordmark turns the falling-petal overlay on or off.
+// togglePetals is a small decorative switch on the welcome page: clicking the
+// avatar or wordmark turns the falling-petal overlay on or off.
 func (a *desktop) togglePetals() {
 	a.petals = !a.petals
 }

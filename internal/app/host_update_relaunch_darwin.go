@@ -89,8 +89,8 @@ func startUpdateRelaunchHelper(appDir string) error {
 	return nil
 }
 
-// RunUpdateRelaunchHelper handles the detached macOS relaunch mode before
-// Wails starts. Paths are passed as argv entries, never interpolated into a
+// RunUpdateRelaunchHelper handles the detached macOS relaunch mode before the
+// window starts. Paths are passed as argv entries, never interpolated into a
 // shell command, so installation-directory characters cannot execute code.
 func RunUpdateRelaunchHelper(args []string) (bool, error) {
 	if len(args) == 0 || args[0] != updateRelaunchHelperArg {

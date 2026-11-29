@@ -142,15 +142,15 @@ func TestSessionToolsetFreezeSurvivesMcpDrift(t *testing.T) {
 // (changed) live map must not alter what the session's requests embed.
 func TestSessionWorkspaceMapFreezeSurvivesMapDrift(t *testing.T) {
 	tmp := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tmp, "a.txt"), []byte("hello"), 0o644); err != nil {
+	if err := os.Mkdir(filepath.Join(tmp, "source-dir"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	app := &App{workspaceCaches: newWorkspaceCacheHolder()}
 	cfg := ConfigState{Workspace: tmp}
 
 	frozen := app.sessionWorkspaceMap("sess", cfg)
-	if !strings.Contains(frozen, "a.txt") {
-		t.Fatalf("frozen workspace map must list the workspace file, got: %q", frozen)
+	if !strings.Contains(frozen, "source-dir/") {
+		t.Fatalf("frozen workspace map must list the directory, got: %q", frozen)
 	}
 
 	// Simulate the live map changing (rebuild produced different bytes).
