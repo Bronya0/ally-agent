@@ -233,6 +233,20 @@ func commandToolEnvironment(cfg ConfigState) []string {
 	return proxyEnvironment(cfg, commandEnvironmentState.toolEnv)
 }
 
+// Git Bash's MSYS tools must use UTF-8 even if the parent environment has a
+// conflicting locale. This environment is local to the command process.
+func gitBashLocaleEnvironment(env []string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, item := range env {
+		key, _, ok := strings.Cut(item, "=")
+		if ok && strings.EqualFold(key, "LC_ALL") {
+			continue
+		}
+		out = append(out, item)
+	}
+	return append(out, "LC_ALL=C.UTF-8")
+}
+
 // warmCommandEnvironment starts the same one-time probe used by commands.
 // Startup calls this asynchronously so a slow user profile cannot block the
 // window, while the first command still waits for the shared sync.Once if

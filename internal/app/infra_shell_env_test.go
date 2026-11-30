@@ -19,6 +19,24 @@ import (
 	"time"
 )
 
+func TestGitBashLocaleEnvironment(t *testing.T) {
+	for _, tc := range []struct {
+		env  []string
+		want string
+	}{
+		{[]string{"PATH=x"}, "C.UTF-8"},
+		{[]string{"LANG="}, "C.UTF-8"},
+		{[]string{"LANG=zh_CN.GBK"}, "C.UTF-8"},
+		{[]string{"LC_ALL=C", "LANG="}, "C.UTF-8"},
+	} {
+		got := gitBashLocaleEnvironment(tc.env)
+		value, _ := environmentValue(got, "LC_ALL")
+		if value != tc.want {
+			t.Fatalf("env %v: LC_ALL=%q, want %q", tc.env, value, tc.want)
+		}
+	}
+}
+
 func TestProbeLoginShellPathUsesLoginShellAndAbsoluteEnv(t *testing.T) {
 	var gotFile string
 	var gotArgs []string

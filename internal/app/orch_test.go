@@ -2308,6 +2308,62 @@ func TestRunCommandWithGitBashResolvesWindowsToolchainAndShellExpansion(t *testi
 	}
 }
 
+func TestRunCommandGitBashChinesePathOutput(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows Git Bash behavior")
+	}
+	if bashPath, _ := findWindowsBash(""); bashPath == "" {
+		t.Skip("Git Bash is not installed")
+	}
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "项目文档"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	app := newIsolatedTestApp(t)
+	for _, tc := range []struct {
+		command, want string
+		exit          int
+	}{
+		{`ls -ld -- '项目文档'`, "项目文档", 0},
+		{`ls -ld -- '项目文档/不存在'`, "项目文档/不存在", 2},
+	} {
+		result, err := app.runCommandWithConfig(context.Background(), ConfigState{Workspace: root}, CommandRequest{Command: tc.command})
+		if err != nil || result.ExitCode != tc.exit || !strings.Contains(result.Output, tc.want) {
+			t.Fatalf("%s: exit=%d output=%q error=%v", tc.command, result.ExitCode, result.Output, err)
+		}
+	}
+}
+
+func TestGitBashMissingLocaleChineseError(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows Git Bash behavior")
+	}
+	bash, _ := findWindowsBash("")
+	if bash == "" {
+		t.Skip("Git Bash is not installed")
+	}
+	var env []string
+	for _, item := range os.Environ() {
+		name, _, _ := strings.Cut(item, "=")
+		if name != "LANG" && !strings.HasPrefix(name, "LC_") {
+			env = append(env, item)
+		}
+	}
+	for _, locale := range []string{"", "LC_ALL=C"} {
+		processEnv := append([]string(nil), env...)
+		if locale != "" {
+			processEnv = append(processEnv, locale)
+		}
+		cmd := exec.Command(bash, "-c", `printf '正常：项目文档\n'; ls -ld -- '项目文档/不存在' 2>&1`)
+		cmd.Dir = t.TempDir()
+		cmd.Env = gitBashLocaleEnvironment(processEnv)
+		output, err := cmd.CombinedOutput()
+		if err == nil || !utf8.Valid(output) || !strings.Contains(string(output), "项目文档/不存在") || !strings.Contains(string(output), "正常：项目文档") {
+			t.Fatalf("locale %q: unexpected command output: %q, err=%v", locale, output, err)
+		}
+	}
+}
+
 func writeToolTestFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(rel))
