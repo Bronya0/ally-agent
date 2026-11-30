@@ -36,6 +36,26 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// UiProjectConclusions says "Document project conclusions"
+// in the language the app shows.
+func UiProjectConclusions() string { return In(i18n.Locale()).UiProjectConclusions() }
+
+// UiProjectConclusions says "Document project conclusions"
+// in the language of msgs.
+func (msgs Messages) UiProjectConclusions() string {
+	return Catalog.Format(msgs.locale, "ui_project_conclusions", nil)
+}
+
+// UiProjectConclusionsPrompt says "Review this round and identify confirmed conclusions that are significant or useful for future reference, such as dep…"
+// in the language the app shows.
+func UiProjectConclusionsPrompt() string { return In(i18n.Locale()).UiProjectConclusionsPrompt() }
+
+// UiProjectConclusionsPrompt says "Review this round and identify confirmed conclusions that are significant or useful for future reference, such as dep…"
+// in the language of msgs.
+func (msgs Messages) UiProjectConclusionsPrompt() string {
+	return Catalog.Format(msgs.locale, "ui_project_conclusions_prompt", nil)
+}
+
 // Ui1c87b4613673 says "Plan snapshot"
 // in the language the app shows.
 func Ui1c87b4613673() string { return In(i18n.Locale()).Ui1c87b4613673() }

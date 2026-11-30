@@ -541,8 +541,8 @@ func (a *desktop) roundStatsRow(c *ui.Context, t *conversation, i int, stat *rou
 				})
 			}
 		}, a.secondaryInk())
-		mutedIconAction(c, t.roundKey("remember", i), locales.Text("记住这次对话的长期记忆"), "book", 22, func() {
-			a.send(t, locales.Text(projectMemoryPrompt)+"\n\nLocal date for this memory update: "+time.Now().Format("2006-01-02")+".")
+		mutedIconAction(c, t.roundKey("document-conclusions", i), locales.Text("记录项目结论"), "book", 22, func() {
+			a.send(t, locales.Text(projectConclusionsPrompt))
 		})
 	})
 }
@@ -554,7 +554,10 @@ var quickMessages = []struct{ label, prompt string }{
 	{"代码审查", "请审查当前工作区最近的改动，指出真实缺陷与回归风险。"},
 	{"保持代码整洁", "请把这轮改动收拾整洁：删掉调试残留、死代码和多余注释，统一命名与结构，不要顺手改无关代码。"},
 	{"记录教训", "请总结这一轮里容易踩坑的地方，并更新 LESSONS.md。"},
+	{"记录项目结论", projectConclusionsPrompt},
 }
+
+const projectConclusionsPrompt = "请回顾本轮对话，筛选重大或具有长期参考价值的已确认结论，例如部署环境和方式、测试方式、联调手段、今日主干测试任务。先查看项目现有文档和组织方式，将适用内容补充到合适的项目文档中；必要时新建文档，并在合适的现有入口添加指向具体文档或章节的引用，方便以后查找。区分长期有效的信息与有日期的阶段性任务，不要把猜测写成事实，不要记录凭据或其他秘密。若没有值得记录的内容，请说明，无需创建文档。完成后列出更新的文件及引用位置。"
 
 const projectMemoryPrompt = "请把这次对话里值得长期记住的项目事实、约定与踩坑写进项目记忆（~/.ally_agent/memories/project-knowledge/），只写可复用的事实。"
 

@@ -1646,6 +1646,8 @@ var sourceKeys = map[string]string{
 	"原生":        "ui_palette_native",
 	"玫瑰":        "ui_palette_rose",
 	"青瓷":        "ui_palette_teal",
+	"记录项目结论":    "ui_project_conclusions",
+	"请回顾本轮对话，筛选重大或具有长期参考价值的已确认结论，例如部署环境和方式、测试方式、联调手段、今日主干测试任务。先查看项目现有文档和组织方式，将适用内容补充到合适的项目文档中；必要时新建文档，并在合适的现有入口添加指向具体文档或章节的引用，方便以后查找。区分长期有效的信息与有日期的阶段性任务，不要把猜测写成事实，不要记录凭据或其他秘密。若没有值得记录的内容，请说明，无需创建文档。完成后列出更新的文件及引用位置。": "ui_project_conclusions_prompt",
 	"为这个会话设置一个容易识别的名称。": "ui_session_rename_hint",
 	"会话名称":             "ui_session_rename_name",
 	"重命名会话":            "ui_session_rename_title",
