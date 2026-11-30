@@ -602,13 +602,19 @@ def op_run(payload):
         if devnull_f is not None:
             devnull_f.close()
         raise
+    waitid_available = [hasattr(os, "waitid") and hasattr(os, "WNOWAIT")]
     def command_exited():
         if not new_session:
             return proc.poll() is not None
         # 清理前不 reap shell：即使它先退出，PID/PGID 也仍由本次调用占有，
         # 可安全清理存活子进程，不会误杀复用了相同 ID 的其他任务。
-        if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
-            return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+        if waitid_available[0]:
+            try:
+                return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+            except OSError as exc:
+                if exc.errno != errno.ENOSYS:
+                    raise
+                waitid_available[0] = False
         # 远端只支持 Linux；旧 Python 没有 waitid，用有界 /proc 状态读取，
         # 不扫描进程表，也不按进程名匹配。没有 /proc 的宿主（本地测试跑在
         # macOS）退回 poll：代价是 shell 被 reap，清理阶段靠 ESRCH 兜住。

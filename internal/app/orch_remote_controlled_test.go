@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -76,6 +77,26 @@ func TestRemoteRunControlledOpenStdin(t *testing.T) {
 	}, home)
 	data := controlledRemoteResult(t, done, output)
 	if data["exitCode"] != float64(0) || !strings.Contains(data["output"].(string), "ally-controlled") {
+		t.Fatalf("command result: %+v", data)
+	}
+}
+
+func TestRemoteRunWaitidNotImplemented(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX process handling")
+	}
+	home := t.TempDir()
+	// Simulate a Python runtime that exposes waitid but whose kernel returns ENOSYS.
+	module := "import os, errno\ndef unavailable(*args):\n    raise OSError(errno.ENOSYS, 'not implemented')\nos.waitid = unavailable\n"
+	if err := os.WriteFile(filepath.Join(home, "sitecustomize.py"), []byte(module), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PYTHONPATH", home)
+	_, done, output := startControlledRemoteHelper(t, map[string]any{
+		"op": "run", "command": "echo ally-waitid-fallback", "timeoutSeconds": 2,
+	}, home)
+	data := controlledRemoteResult(t, done, output)
+	if data["exitCode"] != float64(0) || !strings.Contains(data["output"].(string), "ally-waitid-fallback") {
 		t.Fatalf("command result: %+v", data)
 	}
 }
