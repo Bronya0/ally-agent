@@ -105,6 +105,7 @@ type desktop struct {
 	pluginIndex           memoOf[uint64, pluginModeIndex]
 	previews              previewPool
 	mermaidFullscreen     *mermaidFullscreen
+	mermaidThemes         map[string]bool
 	previewRequests       []previewRequest
 	previewTimer          *time.Timer
 	previewGeneration     uint64

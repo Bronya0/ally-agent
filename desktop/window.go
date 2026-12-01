@@ -25,17 +25,17 @@ func (a *desktop) view(c *ui.Context) {
 	a.syncVoiceRecordable()
 	a.globalShortcuts(c)
 	a.flushNotices(c, time.Now())
-	if a.mermaidFullscreen != nil {
-		if a.page == "chat" && a.current() == a.mermaidFullscreen.conversation {
-			a.mermaidFullscreenView(c)
-			return
-		}
+	if a.mermaidFullscreen != nil && (a.page != "chat" || a.current() != a.mermaidFullscreen.conversation) {
 		a.mermaidFullscreen = nil
 	}
 	width, _ := c.Size()
 	p := a.currentPalette()
 	ui.Column(c).Fill().Background(p.bg).Selectable().Children(func() {
 		a.headerBar(c)
+		if a.mermaidFullscreen != nil {
+			a.mermaidFullscreenView(c)
+			return
+		}
 		content := func() {
 			ui.Column(c.Key("page-content")).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Children(func() {
 				if !a.ready {

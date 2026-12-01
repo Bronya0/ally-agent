@@ -508,6 +508,11 @@ func (a *desktop) previewViewSized(c *ui.Context, req previewRequest, fullscreen
 
 func (a *desktop) releaseSessionHTMLPreviews(sessionID string) {
 	prefix := sessionID + ":"
+	for key := range a.mermaidThemes {
+		if strings.HasPrefix(key, prefix) {
+			delete(a.mermaidThemes, key)
+		}
+	}
 	if a.mermaidFullscreen != nil && strings.HasPrefix(a.mermaidFullscreen.request.Key, prefix) {
 		a.mermaidFullscreen = nil
 	}
@@ -524,6 +529,7 @@ func (a *desktop) releaseSessionHTMLPreviews(sessionID string) {
 
 func (a *desktop) releaseAllHTMLPreviews() {
 	a.mermaidFullscreen = nil
+	a.mermaidThemes = nil
 	a.previewGeneration++
 	if a.previewTimer != nil {
 		a.previewTimer.Stop()

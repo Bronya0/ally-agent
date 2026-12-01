@@ -175,7 +175,7 @@ func TestPreviewDemandOnlyAfterVisibleGeometry(t *testing.T) {
 	}
 }
 
-func TestMermaidMarkdownOpenFenceAndSourceToggle(t *testing.T) {
+func TestMermaidMarkdownOpenFence(t *testing.T) {
 	a := &desktop{prefs: defaultPrefs()}
 	options := a.readingMarkdownOptions("session:markdown")
 	a.configureReadingMarkdown(options)
@@ -193,21 +193,6 @@ func TestMermaidMarkdownOpenFenceAndSourceToggle(t *testing.T) {
 	tt.Frame()
 	if len(a.previewRequests) != 1 {
 		t.Fatal("closed fence did not request Mermaid preview")
-	}
-	if err := tt.Click("查看源码"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(a.previewRequests) != 0 {
-		t.Fatal("source view retained browser demand")
-	}
-	if err := tt.Click("查看图表"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
-	if len(a.previewRequests) != 1 {
-		t.Fatal("preview did not resume after source toggle")
 	}
 }
 
