@@ -279,7 +279,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"action"},
 		}),
-		functionTool("wait", "Pause the current agent run for a short, cancellable delay. To wait after preceding operations, assign a later stage; wait has no implicit ordering. A delay does not verify readiness; check the expected condition afterward.", map[string]any{
+		functionTool("wait", "Pause the current agent run for a short, cancellable delay. Use between checks for foreground monitoring. To wait after preceding operations, assign a later stage; wait has no implicit ordering. A delay does not verify readiness; check the expected condition afterward.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxWaitSeconds, "description": "Delay in whole seconds, from 1 to 3600."},
@@ -319,7 +319,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"questions"},
 		}),
-		functionTool("scheduled_task", "Create, list, or delete persistent tasks that survive Ally restarts. Recurring schedules resume at startup without catching up missed runs. Supports future RFC3339 one-shot times, durations, or five-field cron; past-due one-shots are marked missed. For agent-created tasks, create only when the user explicitly requests scheduled or recurring automation. For create, provide exactly one of `instruction` or `command`. Instructions run with fresh context on the model active at creation; commands run in the workspace through command safety checks and are stopped on timeout (at most 600 seconds) instead of becoming background services.", map[string]any{
+		functionTool("scheduled_task", "Create, list, or delete persistent tasks that survive Ally restarts. Recurring schedules resume at startup without catching up missed runs. Supports future RFC3339 one-shot times, durations, or five-field cron; past-due one-shots are marked missed. For agent-created tasks, create only when the user explicitly requests scheduled or recurring automation intended to run unattended; use `wait` for foreground monitoring. For create, provide exactly one of `instruction` or `command`. Instructions run with fresh context on the model active at creation; commands run in the workspace through command safety checks and are stopped on timeout (at most 600 seconds) instead of becoming background services.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"includeFinished": map[string]any{"type": "boolean", "description": fmt.Sprintf("For action=list: include finished tasks (default false). By default, only running tasks and tasks with a next run are eligible. Either way, at most %d rows are returned; count and truncated describe omissions.", MaxScheduledTaskListRows)},

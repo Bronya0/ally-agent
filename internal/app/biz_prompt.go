@@ -129,6 +129,7 @@ func (a *App) buildSystemPromptParts(allSkills []SkillDefinition, workspaceRoot 
 		sharedToolUseRules() +
 		sharedRemoteAccessRules() +
 		"- When `plan` is available, use it for complex work and update it as work advances and before ending.\n" +
+		"- Infer whether timed work is foreground or unattended. For foreground monitoring, use `wait` between checks, not `scheduled_task`; if `wait` is unavailable, explain. Ask if the distinction matters and is unclear.\n" +
 		sharedBatchStrategy() +
 		"# Command\n\n" +
 		sharedCommandRules() +
