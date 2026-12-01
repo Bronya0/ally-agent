@@ -1636,6 +1636,8 @@ var sourceKeys = map[string]string{
 	"连接与配置": "ui_headless_connect",
 	"无头模式不打开窗口，自动启用 API，不修改桌面 API 设置。请在终端运行：": "ui_headless_intro",
 	"启动无头模式": "ui_headless_start",
+	"全屏":     "ui_mermaid_fullscreen",
+	"还原":     "ui_mermaid_restore",
 	"侧边栅常驻左侧；顶部菜单隐藏左侧栅，用 Logo 旁的按钮打开菜单。": "ui_nav_note",
 	"导航栅":       "ui_nav_position",
 	"侧边栅":       "ui_nav_sidebar",

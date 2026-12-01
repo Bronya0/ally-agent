@@ -36,6 +36,26 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// UiMermaidFullscreen says "Full screen"
+// in the language the app shows.
+func UiMermaidFullscreen() string { return In(i18n.Locale()).UiMermaidFullscreen() }
+
+// UiMermaidFullscreen says "Full screen"
+// in the language of msgs.
+func (msgs Messages) UiMermaidFullscreen() string {
+	return Catalog.Format(msgs.locale, "ui_mermaid_fullscreen", nil)
+}
+
+// UiMermaidRestore says "Restore"
+// in the language the app shows.
+func UiMermaidRestore() string { return In(i18n.Locale()).UiMermaidRestore() }
+
+// UiMermaidRestore says "Restore"
+// in the language of msgs.
+func (msgs Messages) UiMermaidRestore() string {
+	return Catalog.Format(msgs.locale, "ui_mermaid_restore", nil)
+}
+
 // UiProjectConclusions says "Document project conclusions"
 // in the language the app shows.
 func UiProjectConclusions() string { return In(i18n.Locale()).UiProjectConclusions() }

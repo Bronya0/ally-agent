@@ -26,17 +26,32 @@ var mermaidScript = sync.OnceValue(func() string {
 	return strings.ReplaceAll(string(data), "</script", `<\/script`)
 })
 
+type mermaidFullscreen struct {
+	request      previewRequest
+	conversation *conversation
+}
+
+func (a *desktop) mermaidFullscreenView(c *ui.Context) {
+	p := a.mermaidFullscreen
+	ui.Column(c.Key("mermaid-fullscreen")).Fill().Padding(padPage).Gap(gapField).Background(c.Theme().Surface).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "mermaid").TextColor(a.secondaryInk())
+			ui.Spacer(c)
+			flat(c, locales.Text("还原")).OnClick(func() { a.mermaidFullscreen = nil })
+		})
+		a.previewViewSized(c, p.request, true)
+	})
+}
+
 func mermaidDocument(source string, dark bool) string {
-	theme, bg, ink := "default", "#ffffff", "#303642"
-	variables := "{}"
+	theme, bg, ink := "redux", "#ffffff", "#303642"
 	if dark {
-		theme, bg, ink = "base", "#1b1b1b", "#c9c9cc"
-		variables = `{darkMode:true,background:"#1b1b1b",primaryColor:"#263d63",primaryTextColor:"#e2e8f0",primaryBorderColor:"#7da7e0",secondaryColor:"#28564a",secondaryTextColor:"#e2e8f0",tertiaryColor:"#644b2c",tertiaryTextColor:"#e2e8f0",lineColor:"#9cacc4",textColor:"#e2e8f0",mainBkg:"#263d63",nodeBorder:"#7da7e0",clusterBkg:"#252d3a",clusterBorder:"#657c9d",edgeLabelBackground:"#252d3a",actorBkg:"#263d63",actorTextColor:"#e2e8f0",actorBorder:"#7da7e0",signalColor:"#b6c6df",signalTextColor:"#e2e8f0"}`
+		theme, bg, ink = "redux-dark", "#1b1b1b", "#c9c9cc"
 	}
 	encoded, _ := json.Marshal(source)
 	errorText, _ := json.Marshal(locales.Text("图表渲染失败，请检查 Mermaid 语法：\n"))
 	return `<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"><style>html{color-scheme:` + map[bool]string{true: "dark", false: "light"}[dark] + `}body{margin:16px;background:` + bg + `;color:` + ink + `;font-family:'Microsoft YaHei',sans-serif}#diagram{display:flex;justify-content:center;min-height:120px}svg{max-width:100%;height:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body><div id="diagram" role="img" aria-label="` + html.EscapeString(locales.Text("Mermaid 图表")) + `"></div><pre id="error" role="alert" hidden></pre><script>` + mermaidScript() + `</script><script>
-mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'` + theme + `',themeVariables:` + variables + `,flowchart:{htmlLabels:false},suppressErrorRendering:true,maxTextSize:100000});
+mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'` + theme + `',flowchart:{htmlLabels:false},suppressErrorRendering:true,maxTextSize:100000});
 (async()=>{try{const result=await mermaid.render('ally-diagram',` + string(encoded) + `);document.getElementById('diagram').innerHTML=result.svg;}catch(error){document.getElementById('diagram').remove();const out=document.getElementById('error');out.hidden=false;out.textContent=` + string(errorText) + `+String(error.message||error);}finally{window.__allyPreviewReady?.();}})();
 </script></body></html>`
 }
@@ -58,6 +73,13 @@ func (a *desktop) mermaidView(c *ui.Context, block *markdown.CodeBlockView, scop
 				label = locales.Text("查看图表")
 			}
 			flat(c, label).OnClick(func() { *source = !*source })
+			flat(c, locales.Text("全屏")).OnClick(func() {
+				a.mermaidFullscreen = &mermaidFullscreen{request: previewRequest{Key: key, Kind: "mermaid", Source: block.Code(), Dark: a.currentPalette().dark}, conversation: a.current()}
+			})
+			flat(c, locales.Text("在浏览器打开")).OnClick(func() {
+				code, dark := block.Code(), a.currentPalette().dark
+				a.job(func() error { return a.core.OpenHTMLPreview("", mermaidDocument(code, dark)) })
+			})
 			entry := a.previews.entries[key]
 			ready := false
 			if entry != nil && entry.request.Source == block.Code() && entry.request.Dark == a.currentPalette().dark && entry.surface != nil && !entry.surface.IsDestroyed() {

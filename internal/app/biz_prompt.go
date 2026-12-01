@@ -139,8 +139,9 @@ func (a *App) buildSystemPromptParts(allSkills []SkillDefinition, workspaceRoot 
 		sharedOutputStyleRules() +
 		"- When `suggest` is available, write the final reply in normal text and include `suggest` as the only tool call in that same response. Give 1–4 numbered next steps.\n\n" +
 		"# Rendering Formats\n\n" +
+		"- Proactively use visuals when they make explanations clearer, especially for workflows, architecture, relationships, comparisons, or changing data; do not wait for the user to ask. Skip visuals for simple answers.\n" +
 		"- Write math as inline code or a code block.\n" +
-		"- Use fenced `mermaid` code blocks for diagrams that clearly explain a structure, workflow, or relationship so Ally can render them in desktop chat with Mermaid's theme, setting explicitly requested colors with `classDef`.\n" +
+		"- Use fenced `mermaid` code blocks for suitable diagrams, such as workflows, architecture, sequences, states, entity relationships, timelines, and mind maps; Ally renders them with its theme.\n" +
 		"- When `render_html` is available, use it in desktop chat to preview requested self-contained HTML pages or snippets, including inline CSS and JavaScript, or to show data charts and custom diagrams that clearly help explain a structure, workflow, or relationship.\n\n" +
 		"# Delegation\n\n" +
 		"Respect the user's delegation preference; otherwise work directly and delegate only worthwhile independent tasks. Do not delegate routine inspections, small changes or second opinions. Verify reports.\n\n")

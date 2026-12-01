@@ -451,7 +451,16 @@ func (a *desktop) schedulePreviewSync() {
 }
 
 func (a *desktop) previewView(c *ui.Context, req previewRequest) {
-	box := ui.Column(c.Key("preview-" + req.Key)).FillWidth().Height(420).MinWidth(0)
+	a.previewViewSized(c, req, false)
+}
+
+func (a *desktop) previewViewSized(c *ui.Context, req previewRequest, fullscreen bool) {
+	box := ui.Column(c.Key("preview-" + req.Key)).FillWidth().MinWidth(0)
+	if fullscreen {
+		box.Grow(1).MinHeight(0)
+	} else {
+		box.Height(420)
+	}
 	// InView is the previous committed geometry. One follow-up frame lets new
 	// placeholders acquire geometry without eagerly allocating offscreen views.
 	initial := ui.Local(box, "measured", func() bool { return false })
@@ -459,7 +468,7 @@ func (a *desktop) previewView(c *ui.Context, req previewRequest) {
 		*initial = true
 		c.After(16 * time.Millisecond)
 	}
-	if box.InView() {
+	if fullscreen || box.InView() {
 		a.previewRequests = append(a.previewRequests, req)
 	}
 	box.Children(func() {
@@ -499,6 +508,9 @@ func (a *desktop) previewView(c *ui.Context, req previewRequest) {
 
 func (a *desktop) releaseSessionHTMLPreviews(sessionID string) {
 	prefix := sessionID + ":"
+	if a.mermaidFullscreen != nil && strings.HasPrefix(a.mermaidFullscreen.request.Key, prefix) {
+		a.mermaidFullscreen = nil
+	}
 	a.previews.release(prefix)
 	requests := a.previewRequests[:0]
 	for _, req := range a.previewRequests {
@@ -511,6 +523,7 @@ func (a *desktop) releaseSessionHTMLPreviews(sessionID string) {
 }
 
 func (a *desktop) releaseAllHTMLPreviews() {
+	a.mermaidFullscreen = nil
 	a.previewGeneration++
 	if a.previewTimer != nil {
 		a.previewTimer.Stop()

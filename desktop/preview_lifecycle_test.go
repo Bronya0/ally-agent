@@ -149,13 +149,6 @@ func TestMermaidDocumentEscapesSourceAndUsesLocalEngine(t *testing.T) {
 				t.Fatalf("missing %s", required)
 			}
 		}
-		theme := "default"
-		if dark {
-			theme = "base"
-		}
-		if !strings.Contains(doc, "theme:'"+theme+"'") {
-			t.Fatal("wrong Mermaid theme")
-		}
 	}
 }
 

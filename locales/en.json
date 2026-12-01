@@ -1,4 +1,6 @@
 {
+  "ui_mermaid_fullscreen": "Full screen",
+  "ui_mermaid_restore": "Restore",
   "ui_project_conclusions": "Document project conclusions",
   "ui_project_conclusions_prompt": "Review this round and identify confirmed conclusions that are significant or useful for future reference, such as deployment environments and methods, testing methods, integration procedures, and today’s mainline testing tasks. Inspect the existing project documentation and its organization first. Add relevant information to suitable project documents, creating a document if needed, and add links to the specific document or section from an appropriate existing entry point. Distinguish lasting information from dated, time-limited tasks. Do not present assumptions as facts or record credentials or other secrets. If nothing merits documentation, say so without creating a document. List the updated files and reference locations when finished.",
   "ui_1c87b4613673": "Plan snapshot",

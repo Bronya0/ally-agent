@@ -158,6 +158,10 @@ func (a *desktop) globalShortcuts(c *ui.Context) {
 	// registration: the window keeps only the first handler of a chord, so a
 	// separate Escape here would swallow the cancel.
 	c.OnShortcut(0, ui.KeyEscape, func() {
+		if a.mermaidFullscreen != nil {
+			a.mermaidFullscreen = nil
+			return
+		}
 		if t := a.current(); t != nil && a.page == "chat" && t.uiState().Search.Open {
 			a.closeChatSearch(t)
 			return
