@@ -866,7 +866,7 @@ func (a *App) streamModelResponse(ctx context.Context, cfg ConfigState, model st
 	// Empty successful responses are retried by callers before their normal
 	// accounting path. Preserve any provider-reported spend for that attempt.
 	if err == nil && result != nil && result.Usage != nil && emptyModelResponseError(result) != nil {
-		a.recordLLMUsage(model, cfg.Workspace, result.Usage, 0)
+		a.recordLLMUsageContext(ctx, model, cfg.Workspace, result.Usage, 0)
 	}
 	return result, err
 }

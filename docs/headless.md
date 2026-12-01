@@ -126,6 +126,11 @@ MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔�
 `tool:error`、`run:done`、`run:error`。按 payload 的 `sessionId` /
 `runId` 在客户端分流；这是全实例事件流。
 
+`run:stream` 的 `content` 是回答正文增量，`reasoning` 是供应商返回的思考文本增量，
+`reasoningLen` 是该批思考文本的 UTF-8 字节数。字段可能省略；客户端分别按事件顺序
+拼接增量。只有供应商实际提供可读思考内容时才有 `reasoning`，不保证每个模型都返回。
+思考内容不会作为持久历史保存；断线超过事件回放范围后不能完整恢复。
+
 SSE 消息示例：
 
 ```text

@@ -290,7 +290,7 @@ func TestRecordSubagentUsageKeepsTheLatestContext(t *testing.T) {
 	workspace := t.TempDir()
 	run := &SubagentRun{ID: "sub-ctx"}
 
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{PromptTokens: 1200, CompletionTokens: 30},
 	})
 	if run.ContextTokens != 1200 || run.InputTokens != 1200 || run.OutputTokens != 30 || run.TotalTokens != 1230 {
@@ -299,7 +299,7 @@ func TestRecordSubagentUsageKeepsTheLatestContext(t *testing.T) {
 	}
 
 	// 第二轮上下文变大：累计输入继续涨，上下文只反映这一轮。
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{PromptTokens: 4000, CompletionTokens: 10},
 	})
 	if run.ContextTokens != 4000 {
@@ -310,7 +310,7 @@ func TestRecordSubagentUsageKeepsTheLatestContext(t *testing.T) {
 	}
 
 	// 服务商漏报 prompt tokens 的一轮不清空上下文。
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{CompletionTokens: 7},
 	})
 	if run.ContextTokens != 4000 {
@@ -327,10 +327,10 @@ func TestRecordSubagentUsageAccumulatesCacheSplit(t *testing.T) {
 	workspace := t.TempDir()
 	run := &SubagentRun{ID: "sub-cache"}
 
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{PromptTokens: 1000, CompletionTokens: 20, CacheHitTokens: 800, CacheMissTokens: 200},
 	})
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{PromptTokens: 2000, CompletionTokens: 30, CacheHitTokens: 1800, CacheMissTokens: 200},
 	})
 	if run.CacheHitTokens != 2600 || run.CacheMissTokens != 400 {
@@ -338,7 +338,7 @@ func TestRecordSubagentUsageAccumulatesCacheSplit(t *testing.T) {
 	}
 
 	// 一轮没报缓存（两个桶都是 0）不能把前两步攒下的数改写成全命中或全未命中。
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{PromptTokens: 3000, CompletionTokens: 10},
 	})
 	if run.CacheHitTokens != 2600 || run.CacheMissTokens != 400 {

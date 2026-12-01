@@ -223,7 +223,7 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 		if usage == nil || usage.CompletionTokens <= 0 {
 			fallbackOutput = estimateCompletionTokens(partial.Content, partial.Reasoning, partial.ToolCalls)
 		}
-		a.recordLLMUsage(model, cfg.Workspace, usage, fallbackOutput)
+		a.recordLLMUsageContext(ctx, model, cfg.Workspace, usage, fallbackOutput)
 		// 适配器只重试"尚未产出任何输出"的失败(与 streamOpenAIChat /
 		// streamOpenAIResponses 的重试守卫一致):无输出则重试不会造成
 		// 重复;已经产生内容的中断交给上层 runChat 做整轮重试,避免把

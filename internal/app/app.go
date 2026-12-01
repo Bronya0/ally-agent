@@ -2213,6 +2213,7 @@ func (a *App) stripSessionReasoning(sessionID string) {
 }
 
 func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg ConfigState) {
+	ctx = withUsageIdentity(ctx, req.SessionID, runID)
 	// One redial attempt per turn for MCP servers whose connection was lost.
 	// It is non-blocking and coalesced per server, so a run never waits on a
 	// dial, and a tool call that already failed is never re-sent on its behalf.
@@ -2426,6 +2427,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			toolBatchID = fmt.Sprintf("%d", step)
 			emittedEvents := false
 			streamDeltas := newRunStreamDeltaEmitter(runID, sessionID, a.emitMap())
+			// Only the headless network API consumes reasoning text. Desktop
+			// keeps its existing length-only events and avoids buffering it.
+			_, streamDeltas.includeReasoning = a.events.(*networkEventSink)
 			toolProgress = newToolCallProgressTracker()
 			// 前缀冻结核：发之前与同一泳道上一次的指纹对一次，任何"改掉了已经发出去的
 			// 那段"都会留下一条可定位的记录（见 biz_context_lock.go）。只记录，不改请求
@@ -2591,7 +2595,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		}
 		// One entry point for both accounting sinks: the footer running total and the
 		// token dashboard consume this same event (see recordLLMUsage).
-		a.recordLLMUsage(cfg.Model, cfg.Workspace, modelResp.Usage, fallbackOutput)
+		a.recordLLMUsageContext(ctx, cfg.Model, cfg.Workspace, modelResp.Usage, fallbackOutput)
 		if stopErr := modelResponseStopError(cfg, modelResp); stopErr != nil {
 			if content != "" || reasoning != "" {
 				messages = append(messages, openai.ChatCompletionMessage{

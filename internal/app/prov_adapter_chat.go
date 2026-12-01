@@ -169,7 +169,7 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 	defer func() {
 		noteRunModelUsage(ctx, usage, result)
 		if err != nil && usage != nil {
-			a.recordLLMUsage(streamReq.Model, cfg.Workspace, usage, 0)
+			a.recordLLMUsageContext(ctx, streamReq.Model, cfg.Workspace, usage, 0)
 		}
 	}()
 	// The terminator watcher is owned by the caller and therefore survives this

@@ -405,14 +405,42 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 
 ## 上下文与统计
 
+### `GET /api/v1/settings`、`PUT /api/v1/settings` — 实例运行设置
+
+GET 查询，PUT 只修改提供的字段，返回更新后的设置；`null`、未知字段和无效值返回 400。可以将 GET 结果原样传回 PUT：只读 `proxyHasCredentials` 会被忽略。代理 URL 含用户名或密码时，GET 不返回 `proxyUrl`，并将 `proxyHasCredentials` 设为 `true`；省略 `proxyUrl` 保留已有凭据，显式传入新 URL 则替换原值，空字符串清除。手动模式需要有效代理地址。
+
+| 字段 | 含义 |
+|------|------|
+| `proxyMode`、`proxyUrl`、`proxyNoProxy` | 代理模式 `off` / `system` / `manual`、代理地址和例外地址。变更复用现有代理连接刷新及 MCP 重连流程。 |
+| `userAgent` | 出站请求的 User-Agent；空字符串使用默认值。 |
+| `sendSessionIdHeader`、`sendXSessionIdHeader` | 是否发送对应的会话亲和请求头，布尔值。 |
+| `llmRetries` | 模型请求重试次数，0 表示使用默认值 6，范围 0–10。 |
+| `toolConcurrency` | 单次工具批次的并发上限，范围 1–16；不限制并发会话数。 |
+| `autoValidationPython`、`autoValidationGo`、`autoValidationJavaScript`、`autoValidationTypeScript`、`autoValidationVue`、`autoValidationJava`、`autoValidationJson`、`autoValidationYaml`、`autoValidationXml` | 各语言文件写入后的自动校验开关，布尔值。 |
+| `autoUpdate` | 桌面端自动下载更新的偏好，布尔值。无头模式不运行桌面更新检查或自动安装流程。 |
+
+设置保存在实例配置中；已启动的模型调用或任务沿用它启动时取得的配置。上下文加载、全局提示词和自动压缩仍通过下面的 `/context/settings` 管理。
+
 ### `GET /api/v1/context/settings` — 查询自动加载选择
 
-返回 `options[]`（`id`、`label`、`description`、`enabled`）、`disabledContext`、`disabledTools`、`customPrompt`。
+返回 `options[]`（`id`、`label`、`description`、`enabled`）、`disabledContext`、`disabledTools`、`customPrompt`，以及下表中的自动压缩设置。
 不返回模型密钥、SSH 凭据或完整系统提示词。
 
 ### `PUT /api/v1/context/settings` — 修改上下文设置
 
-请求可选字段：`disabledContext: string[]`、`disabledTools: string[]`、`customPrompt: string`，至少提供一个。
+请求可选字段包括 `disabledContext: string[]`、`disabledTools: string[]`、`customPrompt: string`，以及以下自动压缩设置。GET 查询、PUT 修改：
+
+| 字段 | 可选值 / 范围 | 说明 |
+|------|---------------|------|
+| `autoCompactMethod` | `recent` / `summary` | 达到阈值时优先本地快速压缩或使用模型总结；默认 `recent`。快速压缩效果不足时回退总结；供应商上下文溢出恢复使用总结。 |
+| `compactThresholdMode` | `ratio` / `tokens` | 按模型上下文窗口比例或固定 Token 数触发。 |
+| `compactThreshold` | 0.2–0.95 | 比例阈值，仅 `ratio` 模式生效。 |
+| `compactThresholdTokens` | 1–10000000 | Token 阈值，仅 `tokens` 模式生效；默认 300000。 |
+| `compactTimeoutSeconds` | 30–3600 | 模型总结压缩超时秒数；默认 180。 |
+
+例如 `{"autoCompactMethod":"summary","compactThresholdMode":"tokens","compactThresholdTokens":120000,"compactTimeoutSeconds":240}`。未提供的压缩字段保留原值，非法值返回 400；两个阈值分别保存，切换模式不会清除另一个。自动压缩配置用于后续启动的回合，运行中的回合继续使用启动时的配置。
+
+更新时至少提供一个可编辑字段。
 未提供字段保留；显式 `[]` 清空禁用项，空字符串清空自定义提示词，`null` 和未知字段/名称返回 400。GET 返回的只读 `options` 可以原样回传，保存时忽略，不计入至少一个可编辑字段的要求。
 核心文件与命令工具不能被禁用，复用现有规范化规则。
 选择对新会话生效，现有会话保持首次请求的选择，压缩重建也沿用该选择；快照在内存中，释放后清理。
@@ -424,6 +452,14 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 `workspaceHandoff` 是本会话可发送的上次会话交接 Token 估算，计入 `estimated`。首轮捕获的交接在同一主工作区且预算足够时发送。成功压缩并保存改写后的历史、删除来源会话或因上下文溢出丢弃交接后，该字段省略。
 不存在返回 404。
 
+### `GET /api/v1/sessions/{id}/usage` — 查询会话和任务用量
+
+返回 `sessionId`、`sessionUsage` 和 `context`。`sessionUsage` 是该会话已记录的模型用量汇总；`context` 与 `/context` 的当前上下文统计相同。可带 `?runId=<runId>`，额外返回 `runId` 和 `runUsage`，按发送消息时返回的运行 ID 统计该次任务。未知 runId 返回零用量，不表示任务一定存在。
+
+用量包括 `inputTokens`、`outputTokens`、`totalTokens`、`cacheHitTokens`、`cacheMissTokens`、`cacheWriteTokens`、`requests`、`avgPerRequest` 和 `cacheHitRate`。包含归属于该会话或运行的主代理、子代理及模型总结压缩；手动压缩归入会话，不归入某次运行。缓存写入属于未命中的一部分，不应重复加到总量。供应商未提供输入、缓存命中或缓存写入用量时无法补出；未提供输出用量时可能使用估算，未提供缓存未命中数量时会依据输入与命中数推算。
+
+该接口复用统计页面的有界异步记录：只包含升级后带会话身份的记录，历史旧记录不可按会话追溯；最多保留最近 90 天且受记录数量上限约束，高负载时队列可能丢弃统计。启动时统计数据后台加载，刚启动时查询可能尚未完整。它适合用量观测，不作为计费账本或完整审计记录。
+
 ### `POST /api/v1/sessions/{id}/compact/fast` — 本地快速压缩
 
 无需请求体，复用本地快速压缩，不调用模型；运行或压缩中返回 409，不存在返回 404。
@@ -431,7 +467,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 
 ### `GET /api/v1/stats/tokens` — 查询 Token 统计
 
-返回现有统计汇总、每日和工作区统计；统计模块未初始化返回 503。
+直接返回 Token 统计页面使用的数据：`summaryToday`、`summary7Days`、`summaryMonth`、`daily`（最近 30 天）、`monthDaily`、`workspaceWeek`、`workspaceMonth`、`modelWeek` 和 `modelMonth`。`summary7Days` 是含今天的最近 7 天；`workspaceWeek` 和 `modelWeek` 按本周（周一至今）统计。统计模块未初始化返回 503。
 
 ## 技能刷新与 MCP 重连
 

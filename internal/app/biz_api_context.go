@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
+	"time"
 
 	toolshared "ally-dev/internal/tools/shared"
 )
@@ -69,6 +71,54 @@ func (a *App) apiHandleTokenStats(w http.ResponseWriter, r *http.Request) {
 	apiWriteOK(w, result)
 }
 
+// Usage shares the bounded dashboard recorder. Aggregation only happens on
+// request; model turns keep using its existing non-blocking queue.
+func (a *App) apiHandleSessionUsage(w http.ResponseWriter, r *http.Request) {
+	snapshot, err := a.LoadSession(r.PathValue("id"))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			apiWriteError(w, http.StatusNotFound, "session not found")
+		} else {
+			apiWriteError(w, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+	if a.stats == nil {
+		apiWriteError(w, http.StatusServiceUnavailable, "stats not initialized")
+		return
+	}
+	runID := strings.TrimSpace(r.URL.Query().Get("runId"))
+	if r.URL.Query().Has("runId") && (runID == "" || len(runID) > 256) {
+		apiWriteError(w, http.StatusBadRequest, "runId must be non-empty and at most 256 bytes")
+		return
+	}
+	a.stats.drainQueue()
+	var sessionRecords, runRecords []statsRecord
+	cutoff := time.Now().AddDate(0, 0, -(statsRetentionDays - 1)).Format("2006-01-02")
+	a.stats.mu.Lock()
+	for date, records := range a.stats.days {
+		if date < cutoff {
+			continue
+		}
+		for _, record := range records {
+			if record.SessionID != snapshot.ID {
+				continue
+			}
+			sessionRecords = append(sessionRecords, record)
+			if runID != "" && record.RunID == runID {
+				runRecords = append(runRecords, record)
+			}
+		}
+	}
+	a.stats.mu.Unlock()
+	out := map[string]any{"sessionId": snapshot.ID, "sessionUsage": summarizeStatsRecords(sessionRecords), "context": a.GetContextBreakdown(snapshot.ID, snapshot.Workspace)}
+	if runID != "" {
+		out["runId"] = runID
+		out["runUsage"] = summarizeStatsRecords(runRecords)
+	}
+	apiWriteOK(w, out)
+}
+
 func (a *App) apiHandleRefreshSkills(w http.ResponseWriter, r *http.Request) {
 	state, err := a.RefreshSkillState()
 	if err != nil {
@@ -96,7 +146,14 @@ func (a *App) apiHandleContextSettings(w http.ResponseWriter, r *http.Request) {
 	for _, option := range ContextLoadingOptions() {
 		options = append(options, map[string]any{"id": option.ID, "label": option.Label, "description": option.Description, "enabled": cfg.ContextEnabled(option.ID)})
 	}
-	apiWriteOK(w, map[string]any{"options": options, "disabledContext": append([]string{}, cfg.DisabledContext...), "disabledTools": append([]string{}, cfg.DisabledTools...), "customPrompt": cfg.CustomPrompt})
+	apiWriteOK(w, map[string]any{
+		"options": options, "disabledContext": append([]string{}, cfg.DisabledContext...), "disabledTools": append([]string{}, cfg.DisabledTools...), "customPrompt": cfg.CustomPrompt,
+		"autoCompactMethod":      normalizeAutoCompactMethod(cfg.AutoCompactMethod),
+		"compactThresholdMode":   normalizeCompactThresholdMode(cfg.CompactThresholdMode),
+		"compactThreshold":       clampCompactThreshold(cfg.CompactThreshold),
+		"compactThresholdTokens": clampCompactThresholdTokens(cfg.CompactThresholdTokens),
+		"compactTimeoutSeconds":  clampCompactTimeoutSeconds(cfg.CompactTimeoutSeconds),
+	})
 }
 
 func (a *App) apiHandlePutContextSettings(w http.ResponseWriter, r *http.Request) {
@@ -112,6 +169,9 @@ func (a *App) apiHandlePutContextSettings(w http.ResponseWriter, r *http.Request
 	}
 	var disabledContext, disabledTools []string
 	var prompt string
+	var autoCompactMethod, compactThresholdMode string
+	var compactThreshold float64
+	var compactThresholdTokens, compactTimeoutSeconds int
 	for key, raw := range body {
 		var err error
 		if string(raw) == "null" {
@@ -124,6 +184,16 @@ func (a *App) apiHandlePutContextSettings(w http.ResponseWriter, r *http.Request
 				err = json.Unmarshal(raw, &disabledTools)
 			case "customPrompt":
 				err = json.Unmarshal(raw, &prompt)
+			case "autoCompactMethod":
+				err = json.Unmarshal(raw, &autoCompactMethod)
+			case "compactThresholdMode":
+				err = json.Unmarshal(raw, &compactThresholdMode)
+			case "compactThreshold":
+				err = json.Unmarshal(raw, &compactThreshold)
+			case "compactThresholdTokens":
+				err = json.Unmarshal(raw, &compactThresholdTokens)
+			case "compactTimeoutSeconds":
+				err = json.Unmarshal(raw, &compactTimeoutSeconds)
 			default:
 				err = errors.New("unknown context setting: " + key)
 			}
@@ -132,6 +202,26 @@ func (a *App) apiHandlePutContextSettings(w http.ResponseWriter, r *http.Request
 			apiWriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+	}
+	if _, ok := body["autoCompactMethod"]; ok && autoCompactMethod != autoCompactMethodRecent && autoCompactMethod != autoCompactMethodSummary {
+		apiWriteError(w, http.StatusBadRequest, "autoCompactMethod must be recent or summary")
+		return
+	}
+	if _, ok := body["compactThresholdMode"]; ok && compactThresholdMode != CompactThresholdModeRatio && compactThresholdMode != CompactThresholdModeTokens {
+		apiWriteError(w, http.StatusBadRequest, "compactThresholdMode must be ratio or tokens")
+		return
+	}
+	if _, ok := body["compactThreshold"]; ok && (compactThreshold < 0.2 || compactThreshold > 0.95) {
+		apiWriteError(w, http.StatusBadRequest, "compactThreshold must be between 0.2 and 0.95")
+		return
+	}
+	if _, ok := body["compactThresholdTokens"]; ok && (compactThresholdTokens < 1 || compactThresholdTokens > MaxCompactThresholdTokens) {
+		apiWriteError(w, http.StatusBadRequest, "compactThresholdTokens must be between 1 and 10000000")
+		return
+	}
+	if _, ok := body["compactTimeoutSeconds"]; ok && (compactTimeoutSeconds < 30 || compactTimeoutSeconds > maxCompactTimeoutSeconds) {
+		apiWriteError(w, http.StatusBadRequest, "compactTimeoutSeconds must be between 30 and 3600")
+		return
 	}
 	known := map[string]bool{}
 	for _, option := range ContextLoadingOptions() {
@@ -158,6 +248,21 @@ func (a *App) apiHandlePutContextSettings(w http.ResponseWriter, r *http.Request
 		}
 		if _, ok := body["customPrompt"]; ok {
 			cfg.CustomPrompt = prompt
+		}
+		if _, ok := body["autoCompactMethod"]; ok {
+			cfg.AutoCompactMethod = autoCompactMethod
+		}
+		if _, ok := body["compactThresholdMode"]; ok {
+			cfg.CompactThresholdMode = compactThresholdMode
+		}
+		if _, ok := body["compactThreshold"]; ok {
+			cfg.CompactThreshold = compactThreshold
+		}
+		if _, ok := body["compactThresholdTokens"]; ok {
+			cfg.CompactThresholdTokens = compactThresholdTokens
+		}
+		if _, ok := body["compactTimeoutSeconds"]; ok {
+			cfg.CompactTimeoutSeconds = compactTimeoutSeconds
 		}
 		return nil
 	})

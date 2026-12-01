@@ -37,8 +37,7 @@ type toolCallProgressEvent struct {
 // 窗口起点是"这个桶上一次真的被发出去"的时刻：被顺手带走的桶也从这一刻重新
 // 计时（见 emitPending），否则一个总被别人带走的桶会永远停在零值窗口上。
 //
-// 思考只上报字符数、不上报正文：界面只显示一个"思考中"标签与估算 token 数，
-// 传全文是纯 IPC 浪费。计数用 len()（UTF-8 字节数）而不是 rune 数——前端按
+// 桌面只上报思考长度；无头网络事件可选收集正文。计数用 len()（UTF-8 字节数）而不是 rune 数——前端按
 // "计数 / 3"估 token，对 ASCII 正好，对 CJK 也落在合理区间；换成 rune 数会让
 // 中文思考的估算低到三分之一。
 type textDeltaCoalescer struct {
@@ -49,6 +48,8 @@ type textDeltaCoalescer struct {
 	reasoningThrottle emitThrottle
 	content           strings.Builder
 	reasoning         int
+	reasoningText     strings.Builder
+	includeReasoning  bool
 	payload           func(content string, reasoningLen int) map[string]any
 	emit              func(string, map[string]any)
 }
@@ -112,6 +113,9 @@ func (e *textDeltaCoalescer) add(contentDelta, reasoningDelta string) {
 	}
 	if reasoningDelta != "" {
 		e.reasoning += len(reasoningDelta)
+		if e.includeReasoning {
+			e.reasoningText.WriteString(reasoningDelta)
+		}
 	}
 	now := time.Now()
 	// 只有真正有待发内容的那一部分参与判窗：空桶不参与，否则它会把另一部分提前
@@ -154,7 +158,12 @@ func (e *textDeltaCoalescer) emitPending(now time.Time) {
 	if reasoningLen > 0 {
 		e.reasoningThrottle.force(now)
 	}
-	e.emit(e.event, e.payload(content, reasoningLen))
+	payload := e.payload(content, reasoningLen)
+	if e.includeReasoning && reasoningLen > 0 {
+		payload["reasoning"] = e.reasoningText.String()
+		e.reasoningText.Reset()
+	}
+	e.emit(e.event, payload)
 }
 
 // modelToolCallEventGate prevents provider adapters from cloning and

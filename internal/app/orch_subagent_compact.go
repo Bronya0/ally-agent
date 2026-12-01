@@ -101,7 +101,7 @@ func (c *subagentCompaction) compact(a *App, ctx context.Context, cfg ConfigStat
 	}
 	*messages = a.ensureMcpCatalog(ctx, cfg, next)
 	c.breakdown.reset(nil)
-	a.recordSubagentUsage(run, cfg.Model, cfg.Workspace, &modelStreamResult{Content: summary, Usage: usage})
+	a.recordSubagentUsage(ctx, run, cfg.Model, cfg.Workspace, &modelStreamResult{Content: summary, Usage: usage})
 	a.subRunsMu.Lock()
 	run.ContextTokens = c.tokens(*messages)
 	payload := subagentEventPayload(run, map[string]any{"id": run.ID, "sessionId": run.SessionID, "reason": reason, "ok": true})

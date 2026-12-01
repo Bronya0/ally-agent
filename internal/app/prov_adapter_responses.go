@@ -84,7 +84,7 @@ func (a *App) openAIResponsesStreamAttempt(ctx context.Context, cfg ConfigState,
 	defer func() {
 		noteRunModelUsage(ctx, stream.observedUsage, result)
 		if err != nil && stream.observedUsage != nil {
-			a.recordLLMUsage(string(body.Model), cfg.Workspace, stream.observedUsage, 0)
+			a.recordLLMUsageContext(ctx, string(body.Model), cfg.Workspace, stream.observedUsage, 0)
 		}
 	}()
 	stream.callIDs = toolcall.NewCallIDFoundry()

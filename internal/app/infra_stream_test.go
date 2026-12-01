@@ -101,6 +101,33 @@ func TestCarriedReasoningRestartsItsWindow(t *testing.T) {
 	}
 }
 
+func TestRunStreamReasoningIsOptional(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		var got []map[string]any
+		emitter := newRunStreamDeltaEmitter("run", "session", func(_ string, payload map[string]any) {
+			got = append(got, payload)
+		})
+		emitter.includeReasoning = enabled
+		emitter.addReasoning("思考")
+		emitter.addReasoning("继续")
+		emitter.flush()
+		var combined strings.Builder
+		var length int
+		for _, event := range got {
+			length += event["reasoningLen"].(int)
+			if text, ok := event["reasoning"].(string); ok {
+				combined.WriteString(text)
+			}
+		}
+		if length != len("思考继续") {
+			t.Fatalf("enabled=%v: incorrect byte count %d", enabled, length)
+		}
+		if enabled && combined.String() != "思考继续" || !enabled && combined.Len() != 0 {
+			t.Fatalf("enabled=%v: unexpected reasoning %q", enabled, combined.String())
+		}
+	}
+}
+
 // TestCompactDeltaEmitterCoalescesThinking 锁定压缩流的事件形状：与主对话共用
 // textDeltaCoalescer（首字节立即、窗口内合并、flush 收尾），思考只上报字符数而不是
 // 正文，sessionId 必须保留（前端靠它把增量路由回会话的压缩气泡）。

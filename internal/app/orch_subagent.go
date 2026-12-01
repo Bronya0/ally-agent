@@ -226,7 +226,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 				if stopErr := modelResponseStopError(cfg, modelResp); stopErr != nil {
 					err = stopErr
 					terminal = true // Never execute or publish a provider-rejected turn.
-					a.recordSubagentUsage(run, model, cfg.Workspace, modelResp)
+					a.recordSubagentUsage(ctx, run, model, cfg.Workspace, modelResp)
 				} else {
 					err = emptyModelResponseError(modelResp)
 				}
@@ -261,7 +261,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 
 		// One turn's usage: the run-local totals the inline card shows and the
 		// workspace counters the footer reads are both booked by that single call.
-		a.recordSubagentUsage(run, model, cfg.Workspace, modelResp)
+		a.recordSubagentUsage(ctx, run, model, cfg.Workspace, modelResp)
 
 		preparedToolCalls, toolExecutionArgs := prepareToolCallsForExecution(modelResp.ToolCalls)
 		assistantMessage := openai.ChatCompletionMessage{
@@ -522,7 +522,7 @@ func (a *App) forceSubagentFinalReport(ctx context.Context, cfg ConfigState, mes
 		if err != nil {
 			return lastText, err
 		}
-		a.recordSubagentUsage(run, cfg.Model, cfg.Workspace, resp)
+		a.recordSubagentUsage(ctx, run, cfg.Model, cfg.Workspace, resp)
 		if stopErr := modelResponseStopError(cfg, resp); stopErr != nil {
 			return lastText, stopErr
 		}
@@ -566,7 +566,7 @@ func subagentEventPayload(run *SubagentRun, fields map[string]any) map[string]an
 // inline card shows and the workspace-wide counters the footer and the dashboard
 // read both come from here, so a turn cannot land in one sink and be missed in
 // the other — a sub-agent spends the same workspace's tokens as its parent.
-func (a *App) recordSubagentUsage(run *SubagentRun, model, workspace string, resp *modelStreamResult) {
+func (a *App) recordSubagentUsage(ctx context.Context, run *SubagentRun, model, workspace string, resp *modelStreamResult) {
 	fallbackOutput := 0
 	if resp.Usage == nil || resp.Usage.CompletionTokens <= 0 {
 		fallbackOutput = estimateCompletionTokens(resp.Content, resp.Reasoning, resp.ToolCalls)
@@ -587,7 +587,7 @@ func (a *App) recordSubagentUsage(run *SubagentRun, model, workspace string, res
 		}
 		a.subRunsMu.Unlock()
 	}
-	a.recordLLMUsage(model, workspace, resp.Usage, fallbackOutput)
+	a.recordLLMUsageContext(ctx, model, workspace, resp.Usage, fallbackOutput)
 }
 
 // subagentBudgetStartNotice announces the tool-call budget at task start.

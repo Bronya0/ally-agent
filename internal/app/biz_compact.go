@@ -202,6 +202,7 @@ func (a *App) FastCompactSession(sessionID string) (map[string]any, error) {
 }
 
 func (a *App) compactSessionWithMode(parent context.Context, sessionID, instruction string, overlay ConfigState, fast bool) (map[string]any, error) {
+	parent = withUsageIdentity(parent, sessionID, "")
 	if err := a.ensureInitialized(); err != nil {
 		return nil, err
 	}
@@ -464,7 +465,7 @@ func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, in
 	// the same accounting entry point as the chat loop and sub-agents: its cost is
 	// visible in the footer total and in the token dashboard, which is where a user
 	// looks for what a compaction actually cost.
-	a.recordLLMUsage(cfg.Model, cfg.Workspace, usage, fallbackOutput)
+	a.recordLLMUsageContext(ctx, cfg.Model, cfg.Workspace, usage, fallbackOutput)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

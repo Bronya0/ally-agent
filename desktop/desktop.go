@@ -331,7 +331,6 @@ func Run() {
 	}
 	a.loadPrefs()
 	a.pet.lastActivity = time.Now()
-	a.loadReleaseNotes()
 	mygo.App.WhenReady(func() {
 		a.versionLabel = "Ally Native"
 		if v := strings.TrimSpace(mygo.App.Version()); v != "" {
@@ -376,11 +375,6 @@ func Run() {
 		a.win.OnRestore(func() {
 			a.syncPluginHostVisibility(a.mainWindowHidden)
 		})
-		a.pluginHost = pluginhost.New(a.core, a.win, func(message, kind string) {
-			if !a.closing {
-				a.queueNotice(message, kind)
-			}
-		})
 		mygo.App.OnDidBecomeActive(mygo.ClearNotifications)
 		// Clicking the Dock icon reopens the app. The close button hides the window
 		// rather than quitting, so without this the icon does nothing and the tray
@@ -396,22 +390,6 @@ func Run() {
 		// Match the retained title-bar pixel and suppress the DWM outline before
 		// showing the window, so its first visible frame already has the right colors.
 		configureWindowFrame(a.win, a.currentPalette().headerColor())
-		a.startAutoAppearance()
-		if icon, err := resources.Assets.ReadFile("icon.png"); err == nil {
-			if err := configureWindowIcon(a.win, icon); err != nil {
-				log.Printf("window icon unavailable: %v", err)
-			}
-			if trayIcon, template, err := systemTrayIcon(); err == nil {
-				if err := a.createSystemTray(trayIcon, template); err != nil {
-					log.Printf("system tray unavailable: %v", err)
-				}
-			} else {
-				log.Printf("system tray icon unavailable: %v", err)
-			}
-		} else {
-			log.Printf("system tray icon unavailable: %v", err)
-		}
-		a.win.OnReadyToShow(a.showMainWindow)
 		a.core.SetNativeWindow(a.win)
 		if len(os.Args) > 1 && os.Args[1] == "--smoke" {
 			time.AfterFunc(4*time.Second, func() { a.win.Update(func() { log.Print("native window startup verified"); a.shutdown() }) })
@@ -444,85 +422,124 @@ func Run() {
 			e.PreventDefault()
 			a.shutdown()
 		})
-		prefs := a.prefs
-		go func() {
-			if logger, _, err := backend.InitErrorLogger(); err == nil {
-				a.core.SetErrorLogger(logger)
-			}
-			avatarPath := filepath.Join(a.core.AppDataDir(), "native-avatar")
-			_, avatarErr := os.Stat(avatarPath)
-			var customAvatar *ui.Bitmap
-			if prefs.Avatar == "custom" {
-				customAvatar = a.loadCustomAvatar()
-			}
-			avatarStyle := prefs.Avatar
-			avatarPoses := decodeAvatarStyle(avatarStyle)
-			err := a.core.StartNative(context.Background(), a.onEvent)
-			if err != nil {
-				a.win.Update(func() { a.startupError = locales.Text("启动失败：") + err.Error() })
+		a.win.OnReadyToShow(func() {
+			a.showMainWindow()
+			if a.closing || a.quitReady {
 				return
 			}
-			cfg, err := a.core.GetConfig()
-			if err != nil {
-				a.win.Update(func() { a.startupError = locales.Text("读取配置失败：") + err.Error() })
-				return
-			}
-			autostart, autostartInitialized, autostartErr := initializeAutostart(a.core, prefs.AutostartInitialized)
-			sessions, _ := a.core.ListSessionIndex()
-			workspace := startupWorkspace(prefs.RecentWorkspaces, sessions, cfg.Workspace)
-			skills, _ := a.core.ListSkills()
-			tools := a.core.ListTools()
-			servers := a.core.GetMcpServers()
-			plugins, pluginErr := a.core.ListPlugins()
-			a.win.Update(func() {
-				a.config = cfg
-				a.configDraft = cfg.Clone()
-				a.autostartValue = autostart
-				if autostartInitialized && !a.prefs.AutostartInitialized {
-					a.prefs.AutostartInitialized = true
-					a.savePrefs()
+			a.loadReleaseNotes()
+			a.pluginHost = pluginhost.New(a.core, a.win, func(message, kind string) {
+				if !a.closing {
+					a.queueNotice(message, kind)
 				}
-				if autostartErr != nil {
-					a.notifyError(locales.Text("初始化开机自启失败：") + autostartErr.Error())
-				}
-				a.syncNativeAppearance()
-				a.customAvatar = customAvatar
-				a.customAvatarAvailable = avatarErr == nil
-				a.avatarStyle, a.avatarPoses = avatarStyle, avatarPoses
-				a.plugins = plugins
-				a.pluginsRevision++
-				if pluginErr != nil {
-					a.notifyError(locales.Text("插件列表加载失败：") + pluginErr.Error())
-				}
-				a.skills = skills
-				a.toolInventory = tools
-				a.builtinToolCount = enabledBuiltinToolCount(tools)
-				a.refreshMCPInventory()
-				a.setMCPServers(servers)
-				a.sessions, a.sessRev = sessions, a.sessRev+1
-				for _, tab := range a.tabs {
-					a.loadWorkspaceInputHistory(tab)
-				}
-				a.syncSettingsForm()
-				a.ready = true
-				// Voice warm-up needs the platform recorder; elsewhere it can only fail. The
-				// device scan is skipped until dictation is actually enabled: it is a COM
-				// enumeration, and a user who never opens voice settings should not pay for it.
-				if voiceInputSupported() && a.prefs.VoiceInputEnabled {
-					a.refreshVoiceInputDevices()
-					a.configureVoiceInput()
-				}
-				if a.prefs.Pet.Enabled {
-					a.openPet()
-				}
-				a.newConversation(workspace)
-				a.maybeShowReleaseNotes()
-				if a.installedRelease() {
-					go a.core.ConfirmUpdateStartup()
-				}
-				a.scheduleUpdateCheck(10 * time.Second)
 			})
-		}()
+			a.startAutoAppearance()
+			if icon, err := resources.Assets.ReadFile("icon.png"); err == nil {
+				if err := configureWindowIcon(a.win, icon); err != nil {
+					log.Printf("window icon unavailable: %v", err)
+				}
+				if trayIcon, template, err := systemTrayIcon(); err == nil {
+					if err := a.createSystemTray(trayIcon, template); err != nil {
+						log.Printf("system tray unavailable: %v", err)
+					}
+				} else {
+					log.Printf("system tray icon unavailable: %v", err)
+				}
+			} else {
+				log.Printf("system tray icon unavailable: %v", err)
+			}
+			prefs := a.prefs
+			a.avatarStyle = prefs.Avatar
+			avatarLoadID := a.avatarLoadID
+			go func() {
+				var customAvatar *ui.Bitmap
+				if prefs.Avatar == "custom" {
+					customAvatar = a.loadCustomAvatar()
+				}
+				poses := decodeAvatarStyle(prefs.Avatar)
+				a.win.Update(func() {
+					if a.closing || avatarLoadID != a.avatarLoadID {
+						releaseAvatarPoses(poses)
+						if customAvatar != nil {
+							customAvatar.ReleasePixels()
+						}
+						return
+					}
+					a.customAvatar, a.avatarPoses = customAvatar, poses
+					a.invalidatePet()
+				})
+			}()
+			go func() {
+				if logger, _, err := backend.InitErrorLogger(); err == nil {
+					a.core.SetErrorLogger(logger)
+				}
+				avatarPath := filepath.Join(a.core.AppDataDir(), "native-avatar")
+				_, avatarErr := os.Stat(avatarPath)
+				err := a.core.StartNative(context.Background(), a.onEvent)
+				if err != nil {
+					a.win.Update(func() { a.startupError = locales.Text("启动失败：") + err.Error() })
+					return
+				}
+				cfg, err := a.core.GetConfig()
+				if err != nil {
+					a.win.Update(func() { a.startupError = locales.Text("读取配置失败：") + err.Error() })
+					return
+				}
+				autostart, autostartInitialized, autostartErr := initializeAutostart(a.core, prefs.AutostartInitialized)
+				sessions, _ := a.core.ListSessionIndex()
+				workspace := startupWorkspace(prefs.RecentWorkspaces, sessions, cfg.Workspace)
+				skills, _ := a.core.ListSkills()
+				tools := a.core.ListTools()
+				servers := a.core.GetMcpServers()
+				plugins, pluginErr := a.core.ListPlugins()
+				a.win.Update(func() {
+					a.config = cfg
+					a.configDraft = cfg.Clone()
+					a.autostartValue = autostart
+					if autostartInitialized && !a.prefs.AutostartInitialized {
+						a.prefs.AutostartInitialized = true
+						a.savePrefs()
+					}
+					if autostartErr != nil {
+						a.notifyError(locales.Text("初始化开机自启失败：") + autostartErr.Error())
+					}
+					a.syncNativeAppearance()
+					a.customAvatarAvailable = avatarErr == nil
+					a.plugins = plugins
+					a.pluginsRevision++
+					if pluginErr != nil {
+						a.notifyError(locales.Text("插件列表加载失败：") + pluginErr.Error())
+					}
+					a.skills = skills
+					a.toolInventory = tools
+					a.builtinToolCount = enabledBuiltinToolCount(tools)
+					a.refreshMCPInventory()
+					a.setMCPServers(servers)
+					a.sessions, a.sessRev = sessions, a.sessRev+1
+					for _, tab := range a.tabs {
+						a.loadWorkspaceInputHistory(tab)
+					}
+					a.syncSettingsForm()
+					a.ready = true
+					// Voice warm-up needs the platform recorder; elsewhere it can only fail. The
+					// device scan is skipped until dictation is actually enabled: it is a COM
+					// enumeration, and a user who never opens voice settings should not pay for it.
+					if voiceInputSupported() && a.prefs.VoiceInputEnabled {
+						a.refreshVoiceInputDevices()
+						a.configureVoiceInput()
+					}
+					if a.prefs.Pet.Enabled {
+						a.openPet()
+					}
+					a.newConversation(workspace)
+					a.maybeShowReleaseNotes()
+					if a.installedRelease() {
+						go a.core.ConfirmUpdateStartup()
+					}
+					a.scheduleUpdateCheck(10 * time.Second)
+				})
+			}()
+		})
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

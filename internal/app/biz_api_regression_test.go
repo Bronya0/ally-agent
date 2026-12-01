@@ -87,6 +87,44 @@ func TestAPIContextSettingsRoundTripIgnoresOptions(t *testing.T) {
 	}
 }
 
+func TestAPIContextSettingsConfigureAutoCompaction(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	h := a.apiMux()
+	body := `{"autoCompactMethod":"summary","compactThresholdMode":"tokens","compactThreshold":0.7,"compactThresholdTokens":82000,"compactTimeoutSeconds":240}`
+	rec, payload := apiRequest(t, h, "PUT", "/api/v1/context/settings", "", body)
+	apiRequireOK(t, rec, payload)
+	rec, payload = apiRequest(t, h, "GET", "/api/v1/context/settings", "", "")
+	got := apiRequireOK(t, rec, payload)
+	if got["autoCompactMethod"] != "summary" || got["compactThresholdMode"] != "tokens" || got["compactThreshold"] != 0.7 || got["compactThresholdTokens"] != float64(82000) || got["compactTimeoutSeconds"] != float64(240) {
+		t.Fatalf("unexpected settings: %v", got)
+	}
+	stored, err := readConfigFile(a.configPath)
+	if err != nil || stored.AutoCompactMethod != "summary" || compactThresholdLimit(stored) != 82000 || compactionTimeout(stored).Seconds() != 240 {
+		t.Fatalf("settings did not persist or reach compaction: %+v, %v", stored, err)
+	}
+	rec, payload = apiRequest(t, h, "PUT", "/api/v1/context/settings", "", `{"compactThresholdMode":"ratio"}`)
+	apiRequireOK(t, rec, payload)
+	cfg, _ := a.getConfig()
+	if cfg.AutoCompactMethod != "summary" || cfg.CompactThresholdTokens != 82000 || cfg.CompactThreshold != 0.7 {
+		t.Fatalf("partial update changed other settings: %+v", cfg)
+	}
+	for _, body := range []string{
+		`{"autoCompactMethod":"other"}`, `{"autoCompactMethod":null}`, `{"compactThresholdMode":"other"}`,
+		`{"compactThreshold":0.19}`, `{"compactThreshold":0.96}`, `{"compactThresholdTokens":0}`,
+		`{"compactThresholdTokens":10000001}`, `{"compactTimeoutSeconds":29}`, `{"compactTimeoutSeconds":3601}`,
+		`{"autoCompactMethod":"recent","compactTimeoutSeconds":null}`,
+	} {
+		rec, _ := apiRequest(t, h, "PUT", "/api/v1/context/settings", "", body)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("accepted %s: %d", body, rec.Code)
+		}
+	}
+	cfg, _ = a.getConfig()
+	if cfg.AutoCompactMethod != "summary" || cfg.CompactTimeoutSeconds != 240 {
+		t.Fatal("invalid request changed configuration")
+	}
+}
+
 func TestAPIHeadlessSkillsUseRuntimeWorkspaceAndRefresh(t *testing.T) {
 	redirectAppStateDir(t)
 	a := newIsolatedChatTestApp(t)
