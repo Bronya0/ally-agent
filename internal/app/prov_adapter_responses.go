@@ -547,9 +547,11 @@ func buildOpenAIResponsesRequest(cfg ConfigState, model string, messages []legac
 	instructions, inputItems := buildOpenAIResponsesInput(messages, replay)
 	cacheKey := promptCacheKeyForRequest(cfg, apiFormatOpenAIResponses, model)
 	body := legacyopenai.CreateResponseRequest{
-		Model:           model,
-		Input:           inputItems,
-		MaxOutputTokens: clampResponsesMaxOutputTokens(cfg.MaxTokens),
+		Model: model,
+		Input: inputItems,
+	}
+	if normalizeTokenParam(cfg.TokenParam) != tokenParamOmit {
+		body.MaxOutputTokens = clampResponsesMaxOutputTokens(cfg.MaxTokens)
 	}
 	// Keep the existing implicit-cache wire shape and provider-default retention.
 	// The tested ChatGPT subscription model rejects both prompt_cache_options

@@ -505,9 +505,15 @@ func (a *desktop) chatModelDialog(c *ui.Context) {
 					uikit.ComboboxField(c.Key("reasoning-tag"), a.modelDraft.ReasoningTag, []string{"reasoning_content", "reasoning", "think", "thinking", "thought", "reason"}, locales.Text("推理标签"), "", func(value string) { a.modelDraft.ReasoningTag = value }, a.secondaryInk()).FillWidth()
 				})
 			})
-			if a.modelDraft.APIFormat == backend.APIFormatOpenAIChat {
+			if a.modelDraft.APIFormat == backend.APIFormatOpenAIChat || a.modelDraft.APIFormat == backend.APIFormatOpenAIResponses {
 				fieldLabel(c, locales.Text("Token 参数"))
-				localizedSelect(c.Key("token-param"), &a.modelDraft.TokenParam, []string{"auto", "max_tokens", "max_completion_tokens"}, a.secondaryInk()).Label(locales.Text("Token 参数")).FillWidth()
+				options := []uikit.Option{{Value: "auto", Label: "auto"}, {Value: "omit", Label: locales.Text("由上游决定（不发送输出上限）")}}
+				if a.modelDraft.APIFormat == backend.APIFormatOpenAIChat {
+					options = append(options, uikit.Option{Value: "max_tokens", Label: "max_tokens"}, uikit.Option{Value: "max_completion_tokens", Label: "max_completion_tokens"})
+				} else if a.modelDraft.TokenParam == "max_tokens" || a.modelDraft.TokenParam == "max_completion_tokens" {
+					options = append(options, uikit.Option{Value: a.modelDraft.TokenParam, Label: a.modelDraft.TokenParam})
+				}
+				uikit.SelectField(c.Key("token-param"), &a.modelDraft.TokenParam, options, a.secondaryInk()).Label(locales.Text("Token 参数")).FillWidth()
 			}
 			ui.Grid(c.Key("model-effort-context")).ColumnTracks(ui.Fr(1), ui.Fr(1)).FillWidth().Gap(gapSection).Children(func() {
 				ui.Column(c).Gap(gapTight).Children(func() {

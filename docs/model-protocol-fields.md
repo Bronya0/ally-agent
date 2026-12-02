@@ -23,7 +23,7 @@
 | `messages` | 系统提示、历史与当前输入；内部消息经适配后发送 |
 | `stream:true` | SDK 流式接口补入 |
 | `stream_options.include_usage:true` | 默认请求流尾用量；端点明确拒绝时重试一次不带该字段，并记住兼容结果 |
-| `max_tokens` / `max_completion_tokens` | 按 Token 参数设置与模型选择二者之一，不同时发送 |
+| `max_tokens` / `max_completion_tokens` | 按 Token 参数设置与模型选择二者之一，不同时发送；选择 `omit` 时均不发送 |
 | `reasoning_effort` | `reasoningWireForAdapter` 映射后非空时发送；auto 省略 |
 | `tools` | 有工具时发送；函数包含 `type:function`、`function.name`、非空 `description`、`parameters`；当前普通函数未主动开启 strict |
 | `prompt_cache_key` | 按[缓存键规则](#cache)发送 |
@@ -45,7 +45,7 @@
 | `input` | 输入数组，包含所需历史 | 必须为数组，携带完整所需上下文 |
 | `instructions` | 系统提示非空时发送 | 同左；输入条目的 system 角色另转换成 developer |
 | `stream:true` | 发送 | 强制发送 |
-| `max_output_tokens` | 发送经下限校正的配置输出上限 | 兼容层删除，不发送 |
+| `max_output_tokens` | 发送经下限校正的配置输出上限；选择 `omit` 时不发送 | 兼容层删除，不发送 |
 | `reasoning.effort` | 统一映射非空时发送；auto 省略 | 同左 |
 | `tools` | 有函数工具时发送 | 函数/custom 工具封装在 `ally` namespace 中；回放的 function_call 补相同 namespace |
 | 函数工具 `type/name/parameters/description` | type 为 function；description 非空时发送 | namespace 内同样处理 |

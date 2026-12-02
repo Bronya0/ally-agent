@@ -109,6 +109,8 @@ func NormalizeImportedModel(model ModelConfig) ModelConfig {
 
 func importedTokenParam(value string) string {
 	switch separatorToUnderscoreReplacer.Replace(strings.ToLower(strings.TrimSpace(value))) {
+	case tokenParamOmit:
+		return tokenParamOmit
 	case "max_completion_token", "completion_tokens", "completion", tokenParamMaxCompletionTokens:
 		return tokenParamMaxCompletionTokens
 	case "max_token", "tokens", "legacy", tokenParamMaxTokens:

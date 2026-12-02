@@ -7,7 +7,7 @@ import (
 )
 
 func TestModelEditorPreservesExplicitTokenParameter(t *testing.T) {
-	for _, param := range []string{"auto", "max_tokens", "max_completion_tokens"} {
+	for _, param := range []string{"auto", "max_tokens", "max_completion_tokens", "omit"} {
 		model := backend.ModelConfig{ProviderName: "custom", Model: "gpt-5", BaseURL: "https://example.invalid/v1", TokenParam: param, MaxTokens: 8192, ContextWindow: 128000}
 		a := &desktop{config: backend.ConfigState{Models: []backend.ModelConfig{model}}}
 		a.editModel(0)

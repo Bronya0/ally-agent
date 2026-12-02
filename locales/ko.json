@@ -1850,5 +1850,6 @@
   "ui_context_tool_call_tokens": "호출",
   "ui_context_tool_result_tokens": "결과",
   "ui_context_unknown_tool": "알 수 없는 도구",
-  "ui_context_tool_usage_note": "현재 컨텍스트 추정치. 호출에는 인수가 포함되며 AI 응답에 합산됩니다"
+  "ui_context_tool_usage_note": "현재 컨텍스트 추정치. 호출에는 인수가 포함되며 AI 응답에 합산됩니다",
+  "ui_3af3c2e081f9": "상위 서비스 기본값 사용 (출력 제한 미전송)"
 }

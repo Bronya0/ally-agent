@@ -1850,5 +1850,6 @@
   "ui_context_tool_call_tokens": "呼出",
   "ui_context_tool_result_tokens": "結果",
   "ui_context_unknown_tool": "不明なツール",
-  "ui_context_tool_usage_note": "現在のコンテキストの推定値。呼出には引数を含み、AI の返信に計上"
+  "ui_context_tool_usage_note": "現在のコンテキストの推定値。呼出には引数を含み、AI の返信に計上",
+  "ui_3af3c2e081f9": "上流の既定値を使用（出力上限を送信しない）"
 }

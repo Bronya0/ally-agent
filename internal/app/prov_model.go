@@ -2284,6 +2284,7 @@ const (
 	defaultOpenAIResponsesURL     = openAIOfficialAPIBaseURL
 	defaultAnthropicMessagesURL   = "https://api.anthropic.com"
 	tokenParamAuto                = "auto"
+	tokenParamOmit                = "omit"
 	tokenParamMaxTokens           = "max_tokens"
 	tokenParamMaxCompletionTokens = "max_completion_tokens"
 	reasoningEffortAuto           = "auto"
@@ -2497,6 +2498,8 @@ func normalizeTokenParam(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case tokenParamMaxCompletionTokens:
 		return tokenParamMaxCompletionTokens
+	case tokenParamOmit:
+		return tokenParamOmit
 	case tokenParamMaxTokens:
 		return tokenParamMaxTokens
 	default:

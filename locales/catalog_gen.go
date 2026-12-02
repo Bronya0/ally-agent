@@ -16645,3 +16645,13 @@ func UiContextToolUsageNote() string { return In(i18n.Locale()).UiContextToolUsa
 func (msgs Messages) UiContextToolUsageNote() string {
 	return Catalog.Format(msgs.locale, "ui_context_tool_usage_note", nil)
 }
+
+// Ui3af3c2e081f9 says "Use upstream default (omit output limit)"
+// in the language the app shows.
+func Ui3af3c2e081f9() string { return In(i18n.Locale()).Ui3af3c2e081f9() }
+
+// Ui3af3c2e081f9 says "Use upstream default (omit output limit)"
+// in the language of msgs.
+func (msgs Messages) Ui3af3c2e081f9() string {
+	return Catalog.Format(msgs.locale, "ui_3af3c2e081f9", nil)
+}

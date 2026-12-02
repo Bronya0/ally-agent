@@ -1850,5 +1850,6 @@
   "ui_context_tool_call_tokens": "调用",
   "ui_context_tool_result_tokens": "结果",
   "ui_context_unknown_tool": "未知工具",
-  "ui_context_tool_usage_note": "当前上下文估算；调用含参数，计入 AI 回复"
+  "ui_context_tool_usage_note": "当前上下文估算；调用含参数，计入 AI 回复",
+  "ui_3af3c2e081f9": "由上游决定（不发送输出上限）"
 }

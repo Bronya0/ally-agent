@@ -527,8 +527,8 @@ type ModelConfig struct {
 	// TokenParam selects which token-limit field the OpenAI Chat adapter
 	// sends: "auto"/"max_tokens" -> max_tokens (broadest compatibility),
 	// "max_completion_tokens" -> max_completion_tokens (official OpenAI
-	// o-series / newer GPT models that reject the legacy field). Ignored by
-	// the Responses and Anthropic adapters.
+	// o-series / newer GPT models that reject the legacy field). "omit" lets
+	// Chat and Responses use the upstream default. Anthropic always sends a limit.
 	TokenParam string `json:"tokenParam,omitempty"`
 	// ReasoningEffort selects the thinking-strength level sent to the
 	// provider: "" / "auto" sends nothing and keeps the provider default;

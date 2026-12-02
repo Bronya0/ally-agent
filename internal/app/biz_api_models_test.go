@@ -44,7 +44,7 @@ func TestAPIModelsPatchPreservesRedactedAndOmittedFields(t *testing.T) {
 	if !reflect.DeepEqual(a.config.Models[0], original) {
 		t.Fatal("redacted round trip changed omitted fields or credentials")
 	}
-	for _, tokenParam := range []string{"max_completion_tokens", "auto", "max_tokens"} {
+	for _, tokenParam := range []string{"max_completion_tokens", "auto", "max_tokens", "omit"} {
 		body, _ := json.Marshal(map[string]any{"index": 0, "model": map[string]any{"tokenParam": tokenParam, "maxTokens": 0, "visionCapable": false}})
 		rec, payload = apiRequest(t, h, "POST", "/api/v1/models", "", string(body))
 		apiRequireOK(t, rec, payload)

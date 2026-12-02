@@ -76,7 +76,9 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 	// o-series and newer models (which reject max_tokens with a 400 error),
 	// and uses max_tokens for other models. Explicit "max_tokens" or
 	// "max_completion_tokens" overrides auto-detection.
-	if shouldUseMaxCompletionTokens(cfg.TokenParam, model) {
+	if normalizeTokenParam(cfg.TokenParam) == tokenParamOmit {
+		// Let the upstream choose its output limit.
+	} else if shouldUseMaxCompletionTokens(cfg.TokenParam, model) {
 		streamReq.MaxCompletionTokens = cfg.MaxTokens
 	} else {
 		streamReq.MaxTokens = cfg.MaxTokens
