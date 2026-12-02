@@ -732,7 +732,7 @@ func revealPickerRow(row ui.Element, previous *string, identity string) {
 
 func (a *desktop) composerStatusRow(c *ui.Context, t *conversation) {
 	st := t.uiState()
-	ui.Row(c).Height(18).Gap(gapField).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().MinWidth(0).Height(18).Gap(gapField).AlignItems(ui.Center).Children(func() {
 		switch {
 		case st.Retry != nil:
 			a.retryBanner(c, st.Retry)
@@ -752,7 +752,6 @@ func (a *desktop) composerStatusRow(c *ui.Context, t *conversation) {
 			a.runSpinner(c)
 			a.thinkingTokensLine(c, (st.ThinkingBytes+3)/4)
 		}
-		ui.Spacer(c)
 	})
 }
 
@@ -811,9 +810,9 @@ func thinkingBarHeight(elapsed time.Duration, index int) float32 {
 
 func (a *desktop) retryBanner(c *ui.Context, info *retryInfo) {
 	p := a.currentPalette()
-	iconGlyph(c, "refresh", 13).TextColor(c.Theme().Warning)
+	ui.Spinner(c).Size(13, 13).TextColor(c.Theme().Warning).Label(locales.Text("请求重试中"))
 	msg := fmt.Sprintf(locales.Text("重试中 %d/%d：%s"), info.Attempt, info.MaxAttempts, info.Error)
-	uikit.Tooltip(c, ui.Text(c, msg).FontSize(fsTiny).TextColor(c.Theme().Warning).Grow(1).MinWidth(0).SingleLine(), msg)
+	uikit.Tooltip(c, ui.Text(c, msg).FontSize(fsTiny).TextColor(c.Theme().Warning).Basis(0).Grow(1).MinWidth(0).SingleLine(), msg)
 	if info.TotalKeys > 1 {
 		ui.Text(c, fmt.Sprintf(locales.Text("第 %d/%d 个 Key 失败"), info.KeyIndex+1, info.TotalKeys)).FontSize(fsTiny).TextColor(p.muted).Shrink(0)
 	}
