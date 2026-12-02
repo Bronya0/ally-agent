@@ -400,7 +400,7 @@ func previewAutoplayAllowed(media bool) bool {
 }
 
 func (a *desktop) newNativePreview(autoplay bool, background string) (*nativePreview, error) {
-	page := mygo.PageOptions{PinchZoom: true, Untrusted: true}
+	page := mygo.PageOptions{PinchZoom: true, ZoomControl: true, Untrusted: true}
 	// WebView2 freezes this policy at its first page, even if that page is
 	// not a media preview. Other platforms only allow it for media players.
 	if previewAutoplayAllowed(autoplay) {

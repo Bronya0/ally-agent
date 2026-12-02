@@ -1993,7 +1993,7 @@ func (a *desktop) toolListBody(c *ui.Context, index int, result map[string]any) 
 		fieldNote(c, resultText(result), a.secondaryInk())
 		return
 	}
-	ui.Column(c).Key(fmt.Sprintf("tool-list-%d", index)).Gap(1).Children(func() {
+	ui.Column(c.Key(fmt.Sprintf("tool-list-%d", index))).Gap(1).Children(func() {
 		for _, item := range entries {
 			m, ok := item.(map[string]any)
 			if !ok {
@@ -2187,7 +2187,7 @@ func (a *desktop) subagentRow(c *ui.Context, t *conversation, index int, m map[s
 			prefix = "├─"
 		}
 	}
-	ui.Row(c).Key("sub-line-" + subID).FillWidth().MinWidth(0).Gap(gapInline).Children(func() {
+	ui.Row(c.Key("sub-line-" + subID)).FillWidth().MinWidth(0).Gap(gapInline).Children(func() {
 		// The junction sits on the card's title line, like the one in a tool
 		// group sits on its first text line.
 		ui.Box(c).Shrink(0).AlignSelf(ui.Start).Padding(11, 0).Children(func() {

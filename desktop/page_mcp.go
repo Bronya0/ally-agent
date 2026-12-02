@@ -426,7 +426,7 @@ func mcpTransportLabel(entry mcpServerEntry, status map[string]any) string {
 }
 
 func (a *desktop) mcpToolChecklist(c *ui.Context, name string, entry mcpServerEntry, docOf func() *mcpConfigDoc, status map[string]any) {
-	ui.Column(c).Key("mcp-tools-"+name).FillWidth().Padding(8, 10).Gap(2).Background(c.Theme().Background).Radius(radiusSmall).Children(func() {
+	ui.Column(c.Key("mcp-tools-"+name)).FillWidth().Padding(8, 10).Gap(2).Background(c.Theme().Background).Radius(radiusSmall).Children(func() {
 		fieldNote(c, locales.Text("勾选的工具注入模型上下文，取消勾选即停用；对端新增工具默认启用；下一会话生效，不触发重连。"), a.secondaryInk())
 		for _, item := range list(status, "tools") {
 			m, ok := item.(map[string]any)

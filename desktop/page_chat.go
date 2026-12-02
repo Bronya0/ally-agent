@@ -393,7 +393,7 @@ func (a *desktop) userMessage(c *ui.Context, t *conversation, i int, m map[strin
 // collapsiblePrompt keeps very long questions readable: the first lines show,
 // the rest expands on demand.
 func (a *desktop) collapsiblePrompt(c *ui.Context, t *conversation, i int, content string) {
-	v := ui.Column(c).Key(t.transcriptKey("prompt", i)).Gap(gapInline)
+	v := ui.Column(c.Key(t.transcriptKey("prompt", i))).Gap(gapInline)
 	// The counts and the collapsed preview change only with the content, so a
 	// pasted log is cut, split and joined once per message instead of on every
 	// frame the bubble is visible.
@@ -703,7 +703,7 @@ func (a *desktop) welcomeView(c *ui.Context, t *conversation) {
 	default:
 		greeting = locales.Text("晚上好")
 	}
-	ui.Column(c).Key("welcome").Padding(36, 0, 12).Gap(gapPage).Children(func() {
+	ui.Column(c.Key("welcome")).Padding(36, 0, 12).Gap(gapPage).Children(func() {
 		ui.Row(c).Gap(22).AlignItems(ui.Start).Children(func() {
 			ui.Column(c).Width(170).AlignItems(ui.Center).Gap(gapSection).Children(func() {
 				img := ui.Column(c.Key("welcome-avatar")).Size(150, 150).Center().Label(locales.Text("欢迎页头像"))
@@ -731,7 +731,7 @@ func (a *desktop) welcomeView(c *ui.Context, t *conversation) {
 					rows[0][3] = locales.Text("自动检测")
 				}
 				for i, row := range rows {
-					ui.Row(c).Key(fmt.Sprintf("welcome-row-%d", i)).MinHeight(40).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key(fmt.Sprintf("welcome-row-%d", i))).MinHeight(40).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).AlignItems(ui.Center).Children(func() {
 						for j := 0; j < 2; j++ {
 							labelWidth := float32(64)
 							if j == 1 {
@@ -915,7 +915,7 @@ func (a *desktop) planPanel(c *ui.Context, t *conversation) {
 	// arrow's progress and the expanded state assistive technology reads, so this
 	// only supplies the look of the header and the step list.
 	open := !st.PlanCollapsed
-	ui.Column(c).Key("plan-"+t.ID).FillWidth().Border(1, c.Theme().Border).Radius(radiusCard).Background(c.Theme().Surface).Children(func() {
+	ui.Column(c.Key("plan-"+t.ID)).FillWidth().Border(1, c.Theme().Border).Radius(radiusCard).Background(c.Theme().Surface).Children(func() {
 		parts := ui.CollapsibleBase(c, &open)
 		parts.Trigger.FillWidth().Height(30).Padding(0, 10).Cursor(ui.CursorPointer).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(gapField).Children(func() {
@@ -945,7 +945,7 @@ func (a *desktop) planPanel(c *ui.Context, t *conversation) {
 			// user's own scrolling.
 			scroll.Children(func() {
 				for n, step := range steps {
-					row := ui.Row(c).Key(fmt.Sprintf("plan-step-%d", n)).AlignItems(ui.Center).Padding(2, 8).Gap(gapField)
+					row := ui.Row(c.Key(fmt.Sprintf("plan-step-%d", n))).AlignItems(ui.Center).Padding(2, 8).Gap(gapField)
 					if autoScroll && n == target {
 						row.ScrollIntoView()
 					}

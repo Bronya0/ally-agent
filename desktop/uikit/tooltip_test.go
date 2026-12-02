@@ -48,6 +48,30 @@ func TestTooltipAppearsOnRight(t *testing.T) {
 	}
 }
 
+func TestDisabledButtonShowsTooltipWithoutClicking(t *testing.T) {
+	clicked := false
+	tt := chineseTester(func(c *ui.Context) {
+		ui.Column(c).Padding(20).Children(func() {
+			Tooltip(c, ui.ButtonBase(c.Key("disabled")).Size(80, 32).Label("操作").Disabled(true), "请等待").OnClick(func() { clicked = true })
+		})
+	}, 300, 160)
+	r, ok := tt.Find("操作")
+	if !ok {
+		t.Fatal("button missing")
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Advance(700 * time.Millisecond)
+	if _, ok := tt.Find("请等待"); !ok {
+		t.Fatal("disabled button tooltip missing")
+	}
+	if err := tt.Click("操作"); err != nil {
+		t.Fatal(err)
+	}
+	if clicked {
+		t.Fatal("disabled button was activated")
+	}
+}
+
 func TestTooltipPlacement(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

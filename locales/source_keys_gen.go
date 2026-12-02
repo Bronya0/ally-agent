@@ -1662,4 +1662,5 @@ var sourceKeys = map[string]string{
 	"前往 GitHub 点 Star": "ui_support_star_action",
 	"喜欢 Ally 的话，欢迎点个 Star，让更多人发现它。谢谢你！": "ui_support_star_description",
 	"在 GitHub 点个 Star": "ui_support_star_title",
+	"请等待当前任务完成":        "ui_wait_current_task",
 }

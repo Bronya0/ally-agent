@@ -87,7 +87,7 @@ func (a *desktop) rail(c *ui.Context) {
 	if !a.prefs.RailExpanded {
 		rail := ui.Column(c).Width(widthRailCollapsed).Shrink(0).Background(p.chromeColor()).BorderWidth(0, 1, 0, 0).BorderColor(p.line).Padding(4, railPadH).Gap(railModeGap).AlignItems(ui.Center)
 		rail.Children(func() {
-			ui.Scroll(c).Key("rail-modes").FillWidth().Grow(1).MinHeight(0).Children(func() {
+			ui.Scroll(c.Key("rail-modes")).FillWidth().Grow(1).MinHeight(0).Children(func() {
 				ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(railModeGap).Children(func() { a.railModes(c, false) })
 			})
 			railToggleButton(c, "rail-open", locales.Text("展开侧边栏（显示菜单名）"), "expand", func() {
@@ -216,7 +216,7 @@ func (a *desktop) railGroupButton(c *ui.Context, expanded bool, head backend.Plu
 }
 
 func (a *desktop) railWorkspaces(c *ui.Context) {
-	ui.Column(c).Key("rail-workspaces").FillWidth().Shrink(1).MinHeight(24).Children(func() {
+	ui.Column(c.Key("rail-workspaces")).FillWidth().Shrink(1).MinHeight(24).Children(func() {
 		a.railSectionHeader(c, "rail-ws", locales.Text("工作区"), "folderopen", a.prefs.RailWorkspaceOpen, locales.Text("添加工作区"), func() {
 			a.prefs.RailWorkspaceOpen = !a.prefs.RailWorkspaceOpen
 			if !a.prefs.RailWorkspaceOpen {
@@ -370,7 +370,7 @@ func (a *desktop) workspaceSessionIDs(root string) []string {
 
 func (a *desktop) railSessions(c *ui.Context) {
 	p := a.currentPalette()
-	ui.Column(c).Key("rail-sessions").FillWidth().Grow(1).MinHeight(24).Gap(3).Children(func() {
+	ui.Column(c.Key("rail-sessions")).FillWidth().Grow(1).MinHeight(24).Gap(3).Children(func() {
 		a.railSectionHeader(c, "rail-sess", locales.Text("历史会话"), "history", a.prefs.RailSessionsOpen, locales.Text("新建会话"), func() {
 			a.prefs.RailSessionsOpen = !a.prefs.RailSessionsOpen
 			if !a.prefs.RailSessionsOpen {

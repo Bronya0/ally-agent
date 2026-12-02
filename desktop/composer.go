@@ -36,13 +36,10 @@ func (a *desktop) composer(c *ui.Context, t *conversation) {
 	}
 	box := ui.Column(c.Key("composer")).Shrink(0).Padding(6, 20, 8).Gap(gapInline)
 	box.Children(func() {
-		if st.Retry != nil {
-			a.retryBanner(c, st.Retry)
-		}
 		// Keep the slot alive while closing so run completion does not enlarge
 		// the transcript in one frame. Include its gap in the reveal; cancel
 		// the parent's gap so the closed slot leaves no extra space.
-		uikit.Reveal(c.Key(t.ID+"-composer-status"), t.Busy || st.CompactBusy, func() {
+		uikit.Reveal(c.Key(t.ID+"-composer-status"), t.Busy || st.CompactBusy || st.Retry != nil, func() {
 			ui.Column(c).FillWidth().Padding(0, 0, gapInline).Children(func() {
 				a.composerStatusRow(c, t)
 			})
@@ -81,13 +78,14 @@ func (a *desktop) composer(c *ui.Context, t *conversation) {
 		}
 		a.composerInfoBar(c, t)
 	})
-	if st.CmdOpen {
+	switch {
+	case st.SessionsOpen:
+		a.sessionsMenu(c, t, box)
+	case st.CmdOpen:
 		a.commandMenu(c, t, box)
-	}
-	if st.Mention.Open {
+	case st.Mention.Open:
 		a.mentionMenu(c, t, box)
 	}
-	a.sessionsMenu(c, t, box)
 }
 
 func (a *desktop) cancelConversation(t *conversation) {
@@ -525,8 +523,8 @@ func (a *desktop) commandMenu(c *ui.Context, t *conversation, anchor ui.Element)
 		}
 	}
 	p := a.currentPalette()
-	composerPopover(c.Key(t.ID+"-cmd-menu"), anchor, &st.CmdOpen, locales.Text("指令面板"), 360, func(panel ui.Element) {
-		selected := ui.Local(panel, "selected-row", func() string { return "" })
+	composerPopover(c, anchor, &st.CmdOpen, locales.Text("指令面板"), 360, func(panel ui.Element) {
+		selected := ui.Local(panel, "command-selected-row", func() string { return "" })
 		ui.Row(c).Padding(gapInline, padCard).Gap(gapField).Children(func() {
 			ui.Text(c, fmt.Sprintf(locales.Text("指令 %d · 技能 %d"), builtin, skills)).FontSize(fsTiny).TextColor(a.secondaryInk())
 			ui.Spacer(c)
@@ -559,8 +557,8 @@ func (a *desktop) commandMenu(c *ui.Context, t *conversation, anchor ui.Element)
 
 func (a *desktop) mentionMenu(c *ui.Context, t *conversation, anchor ui.Element) {
 	st := t.uiState()
-	composerPopover(c.Key(t.ID+"-mention-menu"), anchor, &st.Mention.Open, locales.Text("文件引用面板"), 240, func(panel ui.Element) {
-		selected := ui.Local(panel, "selected-row", func() string { return "" })
+	composerPopover(c, anchor, &st.Mention.Open, locales.Text("文件引用面板"), 240, func(panel ui.Element) {
+		selected := ui.Local(panel, "mention-selected-row", func() string { return "" })
 		ui.Row(c).Padding(gapInline, padCard).Children(func() {
 			ui.Text(c, locales.Text("@ 文件和目录")).FontSize(fsTiny).TextColor(a.secondaryInk())
 			ui.Spacer(c)
@@ -645,8 +643,8 @@ func (a *desktop) sessionsMenu(c *ui.Context, t *conversation, anchor ui.Element
 	// the index in range keeps exactly one row selected.
 	st.SessionsIndex = max(0, min(st.SessionsIndex, len(sessions)-1))
 	p := a.currentPalette()
-	composerPopover(c.Key(t.ID+"-sessions-menu"), anchor, &st.SessionsOpen, locales.Text("历史会话面板"), 360, func(panel ui.Element) {
-		selection := ui.Local(panel, "selected-row", func() string { return "" })
+	composerPopover(c, anchor, &st.SessionsOpen, locales.Text("历史会话面板"), 360, func(panel ui.Element) {
+		selection := ui.Local(panel, "session-selected-row", func() string { return "" })
 		ui.Row(c).Padding(gapInline, padCard).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, fmt.Sprintf(locales.Text("会话 (%d)"), total)).FontSize(fsTiny).TextColor(a.secondaryInk())
 			ui.Spacer(c)
@@ -736,6 +734,8 @@ func (a *desktop) composerStatusRow(c *ui.Context, t *conversation) {
 	st := t.uiState()
 	ui.Row(c).Height(18).Gap(gapField).AlignItems(ui.Center).Children(func() {
 		switch {
+		case st.Retry != nil:
+			a.retryBanner(c, st.Retry)
 		case st.CompactBusy:
 			// A compaction owns this row exactly like a run does, with the same
 			// spinner and the same thinking label once the summarising model thinks.
@@ -811,15 +811,12 @@ func thinkingBarHeight(elapsed time.Duration, index int) float32 {
 
 func (a *desktop) retryBanner(c *ui.Context, info *retryInfo) {
 	p := a.currentPalette()
-	ui.Row(c).FillWidth().Padding(5, 10).Gap(gapField).Radius(radiusSmall).AlignItems(ui.Center).
-		Background(ui.RGBA(217, 164, 65, 0.10)).Children(func() {
-		iconGlyph(c, "refresh", 13).TextColor(c.Theme().Warning)
-		msg := fmt.Sprintf(locales.Text("重试中 %d/%d：%s"), info.Attempt, info.MaxAttempts, info.Error)
-		uikit.Tooltip(c, ui.Text(c, msg).FontSize(fsTiny).TextColor(c.Theme().Warning).Grow(1).MinWidth(0).SingleLine(), msg)
-		if info.TotalKeys > 1 {
-			ui.Text(c, fmt.Sprintf(locales.Text("第 %d/%d 个 Key 失败"), info.KeyIndex+1, info.TotalKeys)).FontSize(fsTiny).TextColor(p.muted).Shrink(0)
-		}
-	})
+	iconGlyph(c, "refresh", 13).TextColor(c.Theme().Warning)
+	msg := fmt.Sprintf(locales.Text("重试中 %d/%d：%s"), info.Attempt, info.MaxAttempts, info.Error)
+	uikit.Tooltip(c, ui.Text(c, msg).FontSize(fsTiny).TextColor(c.Theme().Warning).Grow(1).MinWidth(0).SingleLine(), msg)
+	if info.TotalKeys > 1 {
+		ui.Text(c, fmt.Sprintf(locales.Text("第 %d/%d 个 Key 失败"), info.KeyIndex+1, info.TotalKeys)).FontSize(fsTiny).TextColor(p.muted).Shrink(0)
+	}
 }
 
 func (a *desktop) composerInfoBar(c *ui.Context, t *conversation) {
@@ -1556,6 +1553,9 @@ func contextCompactButton(c *ui.Context, key, label string, primary, disabled bo
 	// 对齐 main 的 .context-compact-btn：透明底 + 1px 边框，字号 12，前两个主操作走
 	// 主题高亮色；圆角与边框透明度跟其它按钮同一套 token。
 	t := c.Theme()
+	if disabled {
+		tip += "\n" + locales.Text("请等待当前任务完成")
+	}
 	b := uikit.Tooltip(c, ui.ButtonBase(c.Key(key)).Grow(1).Basis(0).MinWidth(0).Height(28).Padding(2, 4).Radius(radiusControl).
 		Border(1, surfaceBorder(c)).Center().Label(label), tip).Cursor(ui.CursorPointer).Disabled(disabled)
 	color := uikit.SecondaryInk(c, ink)

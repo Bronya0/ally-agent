@@ -108,7 +108,7 @@ func TestRailKeepsItsColumnAcrossStates(t *testing.T) {
 			c.DisableAnimations()
 			ui.Column(c).Fill().Children(func() {
 				a.headerBar(c)
-				content := func() { ui.Column(c).Key("page-content").Grow(1).MinHeight(0).Fill() }
+				content := func() { ui.Column(c.Key("page-content")).Grow(1).MinHeight(0).Fill() }
 				if a.prefs.RailExpanded {
 					ui.Split(c, &a.prefs.RailWidth, func() { a.rail(c) }, content).Grow(1).MinHeight(0).FillWidth()
 				} else {

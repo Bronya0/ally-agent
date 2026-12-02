@@ -1,4 +1,5 @@
 {
+  "ui_wait_current_task": "Wait for the current task to finish",
   "ui_mermaid_fullscreen": "Full screen",
   "ui_mermaid_restore": "Restore",
   "ui_project_conclusions": "Document project conclusions",

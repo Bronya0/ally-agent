@@ -181,7 +181,7 @@ func (a *desktop) pluginsPageBody(c *ui.Context) {
 // under the toolbar, no panel around it.
 func (a *desktop) pluginEmptyState(c *ui.Context) {
 	th := c.Theme()
-	ui.Column(c).Key("plugin-empty").Fill().Center().Gap(gapField).
+	ui.Column(c.Key("plugin-empty")).Fill().Center().Gap(gapField).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			// One radial wash behind the copy, centred on the block, so the empty
 			// page has depth without an edge to it.

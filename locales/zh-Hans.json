@@ -1,4 +1,5 @@
 {
+  "ui_wait_current_task": "请等待当前任务完成",
   "ui_mermaid_fullscreen": "全屏",
   "ui_mermaid_restore": "还原",
   "ui_project_conclusions": "记录项目结论",

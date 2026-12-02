@@ -36,6 +36,16 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// UiWaitCurrentTask says "Wait for the current task to finish"
+// in the language the app shows.
+func UiWaitCurrentTask() string { return In(i18n.Locale()).UiWaitCurrentTask() }
+
+// UiWaitCurrentTask says "Wait for the current task to finish"
+// in the language of msgs.
+func (msgs Messages) UiWaitCurrentTask() string {
+	return Catalog.Format(msgs.locale, "ui_wait_current_task", nil)
+}
+
 // UiMermaidFullscreen says "Full screen"
 // in the language the app shows.
 func UiMermaidFullscreen() string { return In(i18n.Locale()).UiMermaidFullscreen() }

@@ -106,4 +106,12 @@ func TestTabCompletedCommandRemainsClickable(t *testing.T) {
 	if !conv.uiState().SessionsOpen {
 		t.Fatal("clicking the completed /sessions command did not open the session picker")
 	}
+	tester.Frame()
+	if _, ok := tester.Find("历史会话面板"); !ok {
+		t.Fatal("session picker is not visible after switching from the command picker")
+	}
+	tester.Key(0, ui.KeyEscape)
+	if conv.uiState().SessionsOpen || !tester.Focused("消息输入框") {
+		t.Fatal("Escape should close the session picker and retain input focus")
+	}
 }
