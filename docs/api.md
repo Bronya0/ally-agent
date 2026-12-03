@@ -414,7 +414,7 @@ GET 查询，PUT 只修改提供的字段，返回更新后的设置；`null`、
 | `proxyMode`、`proxyUrl`、`proxyNoProxy` | 代理模式 `off` / `system` / `manual`、代理地址和例外地址。变更复用现有代理连接刷新及 MCP 重连流程。 |
 | `userAgent` | 出站请求的 User-Agent；空字符串使用默认值。 |
 | `sendSessionIdHeader`、`sendXSessionIdHeader` | 是否发送对应的会话亲和请求头，布尔值。 |
-| `llmRetries` | 模型请求重试次数，0 表示使用默认值 6，范围 0–10。 |
+| `llmRetries` | 模型请求重试次数，0 表示不重试，默认 6 次，范围 0–10。 |
 | `toolConcurrency` | 单次工具批次的并发上限，范围 1–16；不限制并发会话数。 |
 | `autoValidationPython`、`autoValidationGo`、`autoValidationJavaScript`、`autoValidationTypeScript`、`autoValidationVue`、`autoValidationJava`、`autoValidationJson`、`autoValidationYaml`、`autoValidationXml` | 各语言文件写入后的自动校验开关，布尔值。 |
 | `autoUpdate` | 桌面端自动下载更新的偏好，布尔值。无头模式不运行桌面更新检查或自动安装流程。 |
