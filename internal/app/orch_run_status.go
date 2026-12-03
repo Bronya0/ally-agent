@@ -23,7 +23,7 @@ func appendRunStatus(messages []openai.ChatCompletionMessage, step, used int, cf
 	if budget > 0 {
 		status += fmt.Sprintf(" Tool-call rounds remaining: %d / %d.", remaining, budget)
 	}
-	status += " Plan and adjust tool use according to the task, for example by retrieving only the output needed. Preserve task quality and obtain necessary evidence; avoid unnecessary context growth."
+	status += " Plan appropriately and optimize tool use according to the task, for example by retrieving only the output needed. Preserve task quality and obtain necessary evidence; avoid unnecessary context growth."
 	return append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: status})
 }
 
