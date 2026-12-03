@@ -175,7 +175,8 @@ func (a *App) streamSubagentModelResponse(ctx context.Context, cfg ConfigState, 
 		incoming, scanned = participant.board.Read(participant.name)
 		request = blackboardRequestMessages(*messages, incoming)
 	}
-	response, err := a.streamModelResponse(ctx, cfg, model, request, tools, onEvent)
+	wireRequest := appendSubagentRunStatus(ctx, request)
+	response, err := a.streamModelResponse(ctx, cfg, model, wireRequest, tools, onEvent)
 	if connected && err == nil && modelResponseStopError(cfg, response) == nil && emptyModelResponseError(response) == nil {
 		*messages = request
 		participant.board.Ack(participant.name, scanned)

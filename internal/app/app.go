@@ -2449,6 +2449,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					bd = syncBreakdown(messages, false)
 				}
 			}
+			wireMessages = appendRunStatus(wireMessages, step, bd.Total, cfg, 0, 0)
 			modelResp, err = a.streamModelResponse(perfReason(wireCtx, requestTrigger), cfg, cfg.Model, wireMessages, tools, func(event modelStreamEvent) {
 				if event.ContentDelta != "" || event.ReasoningDelta != "" {
 					emittedEvents = true

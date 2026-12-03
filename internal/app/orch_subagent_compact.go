@@ -53,10 +53,14 @@ func (c *subagentCompaction) prepareTurn(a *App, ctx context.Context, cfg Config
 	}
 }
 
-func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigState, run *SubagentRun, messages *[]openai.ChatCompletionMessage, tools []openai.Tool, resumeNotice string) (*modelStreamResult, bool, error) {
+func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigState, run *SubagentRun, messages *[]openai.ChatCompletionMessage, tools []openai.Tool, resumeNotice string, step, budget int) (*modelStreamResult, bool, error) {
 	for {
 		emitted := false
-		resp, err := a.streamSubagentModelResponse(ctx, cfg, cfg.Model, messages, tools, func(event modelStreamEvent) {
+		requestCtx := ctx
+		if runStatusDue(step) {
+			requestCtx = withSubagentRunStatus(ctx, step, c.tokens(*messages), cfg, budget)
+		}
+		resp, err := a.streamSubagentModelResponse(requestCtx, cfg, cfg.Model, messages, tools, func(event modelStreamEvent) {
 			if event.ContentDelta != "" || event.ReasoningDelta != "" || len(event.ToolCalls) > 0 || event.Image != nil {
 				emitted = true
 			}

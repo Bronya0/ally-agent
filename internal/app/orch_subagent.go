@@ -220,7 +220,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 				reason = "turn_retry"
 			}
 			var emitted bool
-			modelResp, emitted, err = compaction.streamTurn(a, perfReason(ctx, reason), cfg, run, &messages, tools, notice)
+			modelResp, emitted, err = compaction.streamTurn(a, perfReason(ctx, reason), cfg, run, &messages, tools, notice, step, budget)
 			terminal := false
 			if err == nil {
 				if stopErr := modelResponseStopError(cfg, modelResp); stopErr != nil {
@@ -518,7 +518,7 @@ func (a *App) forceSubagentFinalReport(ctx context.Context, cfg ConfigState, mes
 	var lastText string
 	for attempt := 0; attempt < maxForcedReportTurns; attempt++ {
 		compaction.prepareTurn(a, ctx, cfg, run, &messages, notice)
-		resp, _, err := compaction.streamTurn(a, perfReason(ctx, "subagent_final_report"), cfg, run, &messages, tools, notice)
+		resp, _, err := compaction.streamTurn(a, perfReason(ctx, "subagent_final_report"), cfg, run, &messages, tools, notice, 0, 0)
 		if err != nil {
 			return lastText, err
 		}
