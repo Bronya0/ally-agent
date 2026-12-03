@@ -64,6 +64,7 @@ func defaultConfigState() ConfigState {
 	// （见 ConfigState 的注释），一条模型都没有时就是空的。前端"未配置模型"
 	// 的占位显示由 utils/config.mjs 的 placeholderModel 提供，不进配置。
 	cfg := ConfigState{
+		LLMRetries:            defaultLLMRetries,
 		ToolConcurrency:       defaultToolConcurrency,
 		AllowPrivateNetwork:   boolPtr(true),
 		SendSessionIDHeader:   boolPtr(true),

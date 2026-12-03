@@ -628,7 +628,7 @@ type ConfigState struct {
 	// an open page that gets hidden back to a visible one; no other
 	// behavior keys off this list.
 	HiddenModes     []string `json:"hiddenModes,omitempty"`
-	LLMRetries      int      `json:"llmRetries,omitempty"`
+	LLMRetries      int      `json:"llmRetries"`
 	ToolConcurrency int      `json:"toolConcurrency"`
 	// AutoValidation* are nil for legacy configs (treated as disabled).
 	// Post-write checks only run for languages the user explicitly enabled
@@ -2462,6 +2462,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 						"attempt":     event.Retry.Attempt,
 						"maxAttempts": event.Retry.MaxAttempts,
 						"error":       event.Retry.Error,
+						"httpStatus":  event.Retry.HTTPStatus,
 						"waitMs":      event.Retry.WaitMS,
 						"keyIndex":    event.Retry.KeyIndex,
 						"totalKeys":   event.Retry.TotalKeys,
@@ -2496,15 +2497,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				end = runOutcome{kind: "cancelled", message: "已取消"}
 				return
 			}
-			if bd.WorkspaceHandoff > 0 && shouldRecoverContextOverflow(err, emittedEvents, false) {
-				handoff = ""
-				a.dropSessionWorkspaceHandoff(sessionID)
-				bd = syncBreakdown(messages, false)
-				requestTrigger = "workspace_handoff_omitted"
-				turnAttempt--
-				continue
-			}
-			if isProvider400Error(err) && !sanitizedThisStep {
+			if maxTurnRetries > 0 && isProvider400Error(err) && !sanitizedThisStep {
 				sanitizedThisStep = true
 				if isAnthropicSignatureRejectionError(err) {
 					requestTrigger = "signature_recovery"
@@ -2512,7 +2505,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					messages = stripReasoningContent(messages)
 					requestMessages = messages
 					bd = syncBreakdown(messages, true)
-					a.emit("run:retry", map[string]any{"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1, "reason": "reasoning signature cleared after provider 400"})
+					a.emit("run:retry", map[string]any{"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1, "httpStatus": retryHTTPStatus(err), "reason": "reasoning signature cleared after provider 400"})
 					continue
 				}
 				// 修复只清洗历史：开头的系统段是这份请求自己的（见
@@ -2523,7 +2516,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					messages = repaired
 					requestMessages = messages
 					bd = syncBreakdown(messages, true)
-					a.emit("run:retry", map[string]any{"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1, "reason": "context sanitized after provider 400"})
+					a.emit("run:retry", map[string]any{"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1, "httpStatus": retryHTTPStatus(err), "reason": "context sanitized after provider 400"})
 					continue
 				}
 			}
@@ -2533,7 +2526,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// reason="overflow" + willRetry)，压缩后请求不再超窗、run 得以继续。
 			// 压缩本身也失败时(压缩请求用同一份历史、同一个模型，超窗时它同样会
 			// 失败)把两条原因一起报出来，用户才知道只能删历史自救。
-			if shouldRecoverContextOverflow(err, emittedEvents, overflowCompacted) {
+			if maxTurnRetries > 0 && shouldRecoverContextOverflow(err, emittedEvents, overflowCompacted) {
 				overflowCompacted = true
 				requestTrigger = "overflow_recovery"
 				newMessages, payload, compactErr := a.compactRunHistory(ctx, cfg, sessionID, compactReasonOverflow, req, messages, bd.Total)
@@ -2569,7 +2562,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			requestTrigger = "turn_retry"
 			a.emit("run:retry", map[string]any{
 				"runId": runID, "sessionId": sessionID, "attempt": turnAttempt + 1,
-				"maxAttempts": maxTurnRetries, "error": err.Error(), "waitMs": wait,
+				"maxAttempts": maxTurnRetries, "error": err.Error(), "httpStatus": retryHTTPStatus(err), "waitMs": wait,
 				"reason": "stream_interrupted", "discardCurrentResponse": true,
 			})
 			if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {

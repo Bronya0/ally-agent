@@ -93,7 +93,7 @@ func TestNativeSettingsRoundTripExplicitClears(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.LLMRetries != 0 || effectiveLLMRetries(loaded) != defaultLLMRetries || loaded.BackgroundOpacity != 0 ||
+	if loaded.LLMRetries != 0 || effectiveLLMRetries(loaded) != 0 || loaded.BackgroundOpacity != 0 ||
 		loaded.CustomPrompt != "" || len(loaded.HiddenModes) != 0 || *loaded.AutoValidationGo || *loaded.AutoUpdate {
 		t.Fatalf("explicit zero, false, empty string or collection did not survive reload: %+v", loaded)
 	}

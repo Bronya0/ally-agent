@@ -135,10 +135,7 @@ func TestShouldFailoverKey(t *testing.T) {
 		{"rate limit", errors.New("429 too many requests"), true},
 		{"5xx", errors.New("502 Bad Gateway"), true},
 		{"network reset", errors.New("connection reset by peer"), true},
-		// 400 是“这份请求本身不合法”，换 key 改变不了它：带类型化状态码的 400 一直是
-		// 不切换的（classifyLLMError → Deterministic400），中继只在文案里转述 400 时
-		// 曾分到 unknown 而误切换/盲重试。两侧现在同判，不再看状态码是怎么传进来的。
-		{"plain 400", errors.New("400 Bad Request"), false},
+		{"plain 400", errors.New("400 Bad Request"), true},
 		{"anthropic permission_error", errors.New("permission_error: invalid permissions"), true},
 		{"cloudflare access denied", errors.New("error code: 1020 access denied"), true},
 		{"openai invalid_request_error", errors.New("invalid_request_error: bad request"), true},
@@ -295,8 +292,7 @@ func TestIsAuthKeyErrorRateLimitNotAuth(t *testing.T) {
 }
 
 // TestShouldRetryLLMErrorDefaultRetry 验证反转后的重试策略:未知/新式中转
-// 文案默认重试(此前白名单漏配会直接中断整个会话),只有确定性失败
-// (取消、认证/计费、上下文超长、模型不存在)不重试。
+// 文案和 HTTP 错误默认重试，取消与上下文超长仍由各自流程处理。
 func TestShouldRetryLLMErrorDefaultRetry(t *testing.T) {
 	// 真实踩坑案例:中转限流/过载文案不在任何旧白名单关键词里。
 	retryable := []string{
@@ -306,6 +302,11 @@ func TestShouldRetryLLMErrorDefaultRetry(t *testing.T) {
 		"error, status code: 529, message: overloaded_error",
 		"upstream weird relay error: something odd happened", // 未知文案默认重试
 		"error, status code: 503, message: service unavailable",
+		"error, status code: 401, message: invalid api key",
+		"error, status code: 402, message: insufficient quota",
+		"error, status code: 403, message: forbidden",
+		"error, status code: 404, message: model not found",
+		`responses request failed: 400 Bad Request: {"error":{"type":"invalid_request_error"}}`,
 	}
 	for _, msg := range retryable {
 		if !shouldRetryLLMError(errors.New(msg)) {
@@ -314,15 +315,7 @@ func TestShouldRetryLLMErrorDefaultRetry(t *testing.T) {
 	}
 	fatal := []string{
 		"context deadline exceeded",
-		"error, status code: 401, message: invalid api key",
-		"error, status code: 402, message: insufficient quota",
 		"error, status code: 400, message: This model's maximum context length is 128000 tokens. However, you requested 200000 tokens",
-		"error, status code: 404, message: The model 'gpt-x' does not exist",
-		"error, status code: 404, message: model not found",
-		// 状态码被中继转述进文案的 400（真实案例：DeepSeek Responses 网关的
-		// "The reasoning_text in the thinking mode must be passed back"）：确定性
-		// 失败，重发同一份请求只会再拿一个同样的 400。
-		`responses request failed: 400 Bad Request: {"error":{"type":"invalid_request_error"}}`,
 	}
 	for _, msg := range fatal {
 		if shouldRetryLLMError(errors.New(msg)) {

@@ -216,6 +216,7 @@ type retryInfo struct {
 	Attempt     int
 	MaxAttempts int
 	Error       string
+	HTTPStatus  int
 	KeyIndex    int
 	TotalKeys   int
 }

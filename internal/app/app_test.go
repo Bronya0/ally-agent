@@ -393,6 +393,7 @@ func TestRunChatRetriesEmptyResponseAfterToolError(t *testing.T) {
 
 	app := newModelTestApp(t)
 	app.initialized = true
+	app.config.LLMRetries = 1
 	app.stats = nil
 	recorder := &runEventRecorder{done: make(chan struct{}, 1)}
 	app.events = recorder

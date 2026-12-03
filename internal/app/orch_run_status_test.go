@@ -35,6 +35,7 @@ func TestSubagentPeriodicStatusSurvivesOverflow(t *testing.T) {
 	a.stats = nil
 	cfg := subagentReportBaseConfig(h.server.URL, t.TempDir())
 	cfg.ContextWindow = 200000
+	cfg.LLMRetries = 1
 	result, err := a.executeDelegate(t.Context(), cfg, "parent", AgentDelegateRequest{Task: "test", CleanContext: true, MaxSteps: 10, tools: []openai.Tool{subagentReportTool("unknown_tool")}})
 	if err != nil || result == nil || result.Summary != "finished" {
 		t.Fatalf("result=%+v err=%v", result, err)

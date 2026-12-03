@@ -375,8 +375,7 @@ func TestWorkspaceHandoffSkipsUnusableSource(t *testing.T) {
 		})
 	}
 }
-
-func TestWorkspaceHandoffOverflowKeepsTurnRetryBudget(t *testing.T) {
+func TestWorkspaceHandoffOverflowUsesCompaction(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	cfg, run := handoffTestRunner(t, a)
 	const previous = "previous question for overflow test"
@@ -395,45 +394,22 @@ func TestWorkspaceHandoffOverflowKeepsTurnRetryBudget(t *testing.T) {
 		if strings.Contains(string(body), previous) != (n == 1) {
 			t.Errorf("request %d: handoff must be present only before overflow recovery", n)
 		}
-		var wire struct {
-			Messages []openai.ChatCompletionMessage
-		}
-		if err := json.Unmarshal(body, &wire); err != nil {
-			t.Error(err)
-		}
-		var wantHandoff int
-		for _, m := range wire.Messages {
-			if strings.Contains(m.Content, previous) {
-				wantHandoff += messageTokens(m)
-			}
-		}
-		bd := a.GetContextBreakdown(req.SessionID, cfg.Workspace)
-		wantTotal := bd.SystemPrompt + bd.ToolSchemas + bd.MCPCatalog + estimateTokensFromText(req.Message) + wantHandoff
-		if bd.WorkspaceHandoff != wantHandoff || bd.Total != wantTotal || bd.Estimated != wantTotal {
-			t.Errorf("request %d: handoff estimate = %d, total = %d; got %+v", n, wantHandoff, wantTotal, bd)
-		}
+
 		if n == 1 {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
 			fmt.Fprint(w, `{"error":{"message":"context length exceeded","code":"context_length_exceeded"}}`)
 			return
 		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		if n == 3 {
-			fmt.Fprint(w, sseChatChunk("recovered answer"))
-		}
-		fmt.Fprint(w, sseChatFinishChunk("stop"), sseDone)
+		t.Errorf("unexpected request after compaction failed")
 	}))
 	defer server.Close()
 	cfg.BaseURL, cfg.LLMRetries = server.URL, 1
 	a.runChat(t.Context(), "destination-run", req, cfg)
-	if got := a.sessionRunOutcomes[req.SessionID]; got.Status != "done" || requests.Load() != 3 {
-		t.Fatalf("dropping the handoff consumed the retry: status=%+v requests=%d", got, requests.Load())
+	if got := a.sessionRunOutcomes[req.SessionID]; got.Status != "error" || !strings.Contains(got.Error, "history is too short to compact") || requests.Load() != 1 {
+		t.Fatalf("expected compaction failure without dropping handoff: status=%+v requests=%d", got, requests.Load())
 	}
-	if bd := a.GetContextBreakdown(req.SessionID, cfg.Workspace); bd.WorkspaceHandoff != 0 {
-		t.Fatalf("an overflow-rejected handoff should not remain in the breakdown: %+v", bd)
-	}
-	if _, err := os.Stat(a.sessionHandoffPath(req.SessionID)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("an overflow-rejected handoff must not come back on the next turn: %v", err)
+	if _, err := os.Stat(a.sessionHandoffPath(req.SessionID)); err != nil {
+		t.Fatalf("failed compaction must preserve the handoff: %v", err)
 	}
 }

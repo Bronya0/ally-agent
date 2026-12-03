@@ -327,7 +327,7 @@ func (a *desktop) settingsGeneralContent(c *ui.Context, selected int) {
 	}
 	if selected == 3 {
 		a.settingsCard(c, "settings-execution", locales.Text("请求与执行"), locales.Text("控制请求失败后的重试，以及同时运行的工具数量。"), func() {
-			a.settingsRow(c, "llm-retries-row", locales.Text("LLM 请求重试次数"), locales.Text("0 表示使用默认值 6；最多 10 次。"), settingsNumberWidth, func() ui.Element {
+			a.settingsRow(c, "llm-retries-row", locales.Text("LLM 请求重试次数"), locales.Text("0 表示不重试；默认 6 次，最多 10 次。"), settingsNumberWidth, func() ui.Element {
 				return uikit.NumberInput(c, "llm-retries", locales.Text("LLM 请求重试次数"), &a.settings.Retries, 0, 10, 1, a.secondaryInk())
 			})
 			a.settingsRow(c, "tool-concurrency-row", locales.Text("工具执行并发度"), locales.Text("同时执行的工具数，范围 1–16，默认 4。"), settingsNumberWidth, func() ui.Element {

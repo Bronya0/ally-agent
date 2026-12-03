@@ -220,6 +220,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			Attempt:     int(num(p, "attempt")),
 			MaxAttempts: int(num(p, "maxAttempts")),
 			Error:       str(p, "error"),
+			HTTPStatus:  int(num(p, "httpStatus")),
 			KeyIndex:    int(num(p, "keyIndex")),
 			TotalKeys:   int(num(p, "totalKeys")),
 		}

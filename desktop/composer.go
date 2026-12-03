@@ -810,6 +810,9 @@ func thinkingBarHeight(elapsed time.Duration, index int) float32 {
 
 func (a *desktop) retryBanner(c *ui.Context, info *retryInfo) {
 	p := a.currentPalette()
+	if info.HTTPStatus >= 400 && info.HTTPStatus <= 599 {
+		ui.Text(c, fmt.Sprint(info.HTTPStatus)).FontSize(fsTiny).TextColor(c.Theme().Warning).Shrink(0)
+	}
 	ui.Spinner(c).Size(13, 13).TextColor(c.Theme().Warning).Label(locales.Text("请求重试中"))
 	msg := fmt.Sprintf(locales.Text("重试中 %d/%d：%s"), info.Attempt, info.MaxAttempts, info.Error)
 	uikit.Tooltip(c, ui.Text(c, msg).FontSize(fsTiny).TextColor(c.Theme().Warning).Basis(0).Grow(1).MinWidth(0).SingleLine(), msg)

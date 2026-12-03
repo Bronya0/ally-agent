@@ -300,10 +300,11 @@ type modelRetryInfo struct {
 	MaxAttempts int // 最大重试次数(不含首次)。所有路径统一取自"LLM 请求
 	// 重试次数"设置(effectiveLLMRetries):单 key 适配器内退避重试、
 	// 多 key 故障转移、runChat 流中断整轮重试共用同一预算。
-	Error     string // 触发重试的错误信息
-	WaitMS    int    // 重试前等待毫秒数
-	KeyIndex  int    // 失败/切换涉及的 key 序号(0 基),0 表示未知(单 key 或适配器内重试)
-	TotalKeys int    // key 池总数,0 表示未知
+	Error      string // 触发重试的错误信息
+	HTTPStatus int    // 实际 HTTP 响应状态码；没有响应时为 0
+	WaitMS     int    // 重试前等待毫秒数
+	KeyIndex   int    // 失败/切换涉及的 key 序号(0 基),0 表示未知(单 key 或适配器内重试)
+	TotalKeys  int    // key 池总数,0 表示未知
 }
 
 // llmErrorKind 是 LLM 请求错误的语义分类，单一定义点。适配器拿到 HTTP 状态
@@ -386,6 +387,31 @@ func providerHTTPStatusCode(err error) (int, bool) {
 	return 0, false
 }
 
+// responseHTTPError preserves the status for Responses and OAuth errors while
+// leaving their existing error chains and classification unchanged.
+type responseHTTPError struct {
+	inner  error
+	status int
+}
+
+func (e *responseHTTPError) Error() string { return e.inner.Error() }
+func (e *responseHTTPError) Unwrap() error { return e.inner }
+
+func retryHTTPStatus(err error) int {
+	var responseErr *responseHTTPError
+	if errors.As(err, &responseErr) && responseErr.status >= 400 && responseErr.status <= 599 {
+		return responseErr.status
+	}
+	var apiErr *legacyopenai.APIError
+	if errors.As(err, &apiErr) && apiErr.HTTPStatusCode >= 400 && apiErr.HTTPStatusCode <= 599 {
+		return apiErr.HTTPStatusCode
+	}
+	if status, ok := providerHTTPStatusCode(err); ok && status >= 400 && status <= 599 {
+		return status
+	}
+	return 0
+}
+
 // classifyLLMError 把错误归入 llmErrorKind。typed 状态码优先；状态码不可得
 // 时才走关键词匹配（provider/中继文案不可控，关键词表只作为最终兑底保留，
 // 且只在这一处存在）。context 取消/超时返回 Unknown——它是调用层的控制流，
@@ -419,7 +445,7 @@ func classifyLLMError(err error) llmErrorKind {
 		case status == 429:
 			// OpenAI and Moonshot (Kimi) return HTTP 429 for account balance/quota exhaustion
 			// (insufficient_quota, exceeded_current_quota_error, insufficient balance).
-			// Such errors are fatal account issues, not transient rate limits, and must not be retried.
+			// Classify billing separately for key cooldown and failover.
 			if llmErrorTextMatchesAny(msg, llmBillingMarkers) {
 				return llmErrorKindBilling
 			}
@@ -428,8 +454,7 @@ func classifyLLMError(err error) llmErrorKind {
 			// 400 的细分必须在 typed 分支里完成：关键词阶段在本分支之后，而这里
 			// 会 return，否则上下文超长/模型不存在永远分不到自己的枚举（注释曾
 			// 说交给关键词阶段补充，实际上走不到）。重试策略不受影响——
-			// shouldRetryLLMError 对这三种都返回 false；但 overflow 恢复与
-			// sanitize 以外的处理依赖这个细分。
+			// 上下文超长由压缩恢复，其余 HTTP 错误按重试预算处理。
 			if llmContextTooLongPattern.MatchString(msg) {
 				return llmErrorKindContextTooLong
 			}
@@ -506,10 +531,7 @@ var (
 		"model not found", "no such model", "does not exist", "not_found",
 		"status code: 404", "404 not found",
 	}
-	// 中继把状态码转述进文案、类型化错误丢失时的 400 判据。isProvider400Error 与
-	// classifyLLMError 共用这一份，避免"认得出 400、却不认它是确定性失败"的分叉：
-	// 只剩文案的 400 曾被归入 unknown 按瞬时错误盲重试 LLMRetries 次，每次都把
-	// 整份上下文再发一遍，而同一个 400 不会因为重发而消失。
+	// 中继只在文案中提供状态码时，使用同一判据识别 400，供上下文修复使用。
 	llmHTTP400TextMarkers = []string{
 		"status code: 400", "400 bad request",
 	}
@@ -539,11 +561,7 @@ var llmContextTooLongPattern = regexp.MustCompile(strings.Join([]string{
 	`input length`,                                          // 旧表
 }, "|"))
 
-// shouldRetryLLMError 判断错误是否值得重试。
-// 策略是"默认重试 + 明确排除确定性失败":中转/服务商的瞬时错误文案千奇百怪
-// ("Rate exceeded"、"Service temporarily overloaded"、...),白名单每遇到一个
-// 新文案就漏一个、直接中断整个会话;分类错误的代价只是多等几次有上限的退避。
-// 分类本身已收敛到 classifyLLMError 的单一枚举。
+// shouldRetryLLMError 默认重试上游错误；取消、上下文超长和本地永久错误除外。
 func shouldRetryLLMError(err error) bool {
 	if isPermanentChatGPTError(err) {
 		return false
@@ -571,16 +589,9 @@ func shouldRetryLLMError(err error) bool {
 		// 情形(网络抖动/中转自定义文案/未知错误)默认按瞬时错误重试。
 		msg := strings.ToLower(err.Error())
 		return !llmErrorTextMatchesAny(msg, llmAbortTextMarkers)
-	case llmErrorKindRateLimited:
+	case llmErrorKindRateLimited, llmErrorKindAuth, llmErrorKindBilling, llmErrorKindModelNotFound, llmErrorKindDeterministic400:
 		return true
-	case llmErrorKindAuth, llmErrorKindBilling, llmErrorKindContextTooLong, llmErrorKindModelNotFound:
-		return false
-	case llmErrorKindDeterministic400:
-		// 400 可能是可修复的上下文毒化(runChat sanitize 路径接管),不能
-		// 简单当作 "确定性失败不重试" 也不当瞬时错误盲重——交由调用方
-		// sanitize 决定;此处按不可直接重试处理,与旧行为一致(旧实现的
-		// 400 文案不在任何重试/非重试清单里,默认重试过,但 sanitize 优先
-		// 于重试且不占预算,行为不变)。
+	case llmErrorKindContextTooLong:
 		return false
 	}
 	return false
@@ -597,7 +608,7 @@ func emptyModelResponseError(result *modelStreamResult) error {
 }
 
 // isAuthKeyError 判断错误是否属于认证/配额类(key 本身失效):这类错误重试同一
-// key 无意义,应切换或直接失败(配 key 池的长冷却)。
+// key 优先切换到下一个可用 key（配 key 池的长冷却）。
 //
 // 判定完全交给 classifyLLMError 的单一枚举(HTTP 状态码优先,provider 文案关键词
 // 兜底),这里只做“该分类是否 key 级故障”的映射:认证与计费是,限流/未知不是。
@@ -620,8 +631,7 @@ func isAuthKeyError(err error) bool {
 }
 
 // shouldFailoverKey 判断错误是否值得切换到下一个 key。包含瞬时错误
-// (429/5xx/网络)以及认证/配额类错误(401/403/invalid api key/quota)——
-// 后者重试同一 key 无意义,但多 key 场景下应立即切换。
+// (429/5xx/网络)、认证/配额和其他可重试的上游错误。
 func shouldFailoverKey(err error) bool {
 	return isAuthKeyError(err) || shouldRetryLLMError(err)
 }
@@ -752,6 +762,7 @@ func emitLLMRetryEventForKey(onEvent func(modelStreamEvent), attempt, maxAttempt
 		Attempt:     attempt,
 		MaxAttempts: maxAttempts,
 		Error:       err.Error(),
+		HTTPStatus:  retryHTTPStatus(err),
 		WaitMS:      int(wait.Milliseconds()),
 		KeyIndex:    keyIndex,
 		TotalKeys:   totalKeys,
@@ -765,7 +776,7 @@ func effectiveLLMRetries(cfg ConfigState) int {
 	if cfg.noAdapterRetry {
 		return 0
 	}
-	if cfg.LLMRetries > 0 {
+	if cfg.LLMRetries >= 0 {
 		return cfg.LLMRetries
 	}
 	return defaultLLMRetries

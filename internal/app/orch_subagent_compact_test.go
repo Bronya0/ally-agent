@@ -42,6 +42,7 @@ func TestSubagentCompactsAndContinuesWithoutResettingBudget(t *testing.T) {
 			a.stats = nil
 			a.saveHistory(parentID, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: parentText}})
 			cfg := subagentReportBaseConfig(h.server.URL, workspace)
+			cfg.LLMRetries = 1
 			cfg.CompactThresholdMode, cfg.CompactThresholdTokens = CompactThresholdModeTokens, 50_000
 			tools := []openai.Tool{subagentReportTool("create")}
 			result, err := a.executeDelegate(t.Context(), cfg, parentID, AgentDelegateRequest{Task: task, CleanContext: true, MaxSteps: tc.budget, tools: tools})

@@ -181,7 +181,7 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 	// the {finish_reason, [DONE]} check and be persisted as a complete turn.
 	streamDone.reset()
 	stream, err := client.CreateChatCompletionStream(ctx, streamReq)
-	if err != nil && isStreamOptionsRejectedError(err) {
+	if err != nil && cfg.LLMRetries > 0 && isStreamOptionsRejectedError(err) {
 		noteRunModelUsage(ctx, nil, nil)
 		chatStreamOptionsUnsupported(cfg, streamReq.Model, true)
 		streamReq.StreamOptions = nil

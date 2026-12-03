@@ -85,7 +85,7 @@
   "ui_f668c4be5fa7": "%[1]s (keep the latest part)",
   "ui_4af12974a423": "%[1]v items",
   "ui_984d80f82945": "(no output)",
-  "ui_6a45e4a14a95": "0 means use the default value of 6; maximum 10 times.",
+  "ui_6a45e4a14a95": "0 disables retries; the default is 6, with a maximum of 10.",
   "ui_0c878380d35c": "07:00–17:59 light, 18:00–06:59 dark.",
   "ui_12f48e4a62e1": "@ Files and Directories",
   "ui_16a2008008a3": "AI Reply",

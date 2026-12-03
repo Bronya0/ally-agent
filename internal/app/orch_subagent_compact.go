@@ -61,7 +61,7 @@ func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigS
 				emitted = true
 			}
 		})
-		if !shouldRecoverContextOverflow(err, emitted, c.recovered) {
+		if effectiveLLMRetries(cfg) == 0 || !shouldRecoverContextOverflow(err, emitted, c.recovered) {
 			if err == nil && resp != nil && resp.Usage != nil && resp.Usage.PromptTokens > 0 && modelResponseStopError(cfg, resp) == nil {
 				c.anchor = contextAnchor{covered: conversationMessageCount(*messages), tokens: resp.Usage.PromptTokens}
 			}

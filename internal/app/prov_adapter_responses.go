@@ -739,6 +739,7 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 		if cfg.AuthType == authChatGPTOAuth {
 			failure = chatGPTResponseError(resp, raw)
 		}
+		failure = &responseHTTPError{inner: failure, status: resp.StatusCode}
 		// The provider's own advice rides along as retryAfterError; the message is
 		// unchanged, so classification (retryable / not) is unaffected.
 		if d := retryAfterCap.get(); d > 0 {
