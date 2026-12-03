@@ -950,6 +950,9 @@ func legacySessionSnapshot(sessionID string, history []openai.ChatCompletionMess
 		}
 		if entries, ok := decodeFastCompactHistory(message); ok {
 			for _, entry := range entries {
+				if isRunStatusNotice(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}) {
+					continue
+				}
 				if entry.Role == openai.ChatMessageRoleUser || entry.Role == openai.ChatMessageRoleAssistant {
 					messages = append(messages, map[string]any{"role": entry.Role, "content": entry.Content, "done": true})
 				} else if entry.Role == "tool_call" {

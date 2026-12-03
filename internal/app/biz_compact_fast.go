@@ -71,7 +71,7 @@ func locateHistoryUser(messages []openai.ChatCompletionMessage, ordinal int, exp
 	for i, m := range messages {
 		if entries, ok := decodeFastCompactHistory(m); ok {
 			for j, entry := range entries {
-				if entry.Role != openai.ChatMessageRoleUser {
+				if entry.Role != openai.ChatMessageRoleUser || isRunStatusNotice(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}) {
 					continue
 				}
 				if match(entry.Content) {
@@ -82,7 +82,7 @@ func locateHistoryUser(messages []openai.ChatCompletionMessage, ordinal int, exp
 				}
 				seen++
 			}
-		} else if m.Role == openai.ChatMessageRoleUser {
+		} else if m.Role == openai.ChatMessageRoleUser && !isRunStatusNotice(m) {
 			if match(textFromMessage(m)) {
 				messageIndex, entryIndex = i, -1
 				if expected == "" {
@@ -176,7 +176,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 				return nil, err
 			}
 		}
-		if isMcpCatalogMessage(m) {
+		if isMcpCatalogMessage(m) || isRunStatusNotice(m) {
 			continue
 		}
 		if isFastCompactHistory(m) {

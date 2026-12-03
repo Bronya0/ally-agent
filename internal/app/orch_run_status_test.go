@@ -126,3 +126,38 @@ func TestSubagentStatusPreservesLiveRequestPrefix(t *testing.T) {
 		t.Fatalf("notices=%d", notices)
 	}
 }
+
+func TestRunStatusIsNotAUserTurnDuringDeletionOrCompaction(t *testing.T) {
+	notice := appendRunStatus(nil, 5, 50000, ConfigState{}, 0, 0)[0]
+	history := []openai.ChatCompletionMessage{
+		{Role: "user", Content: "first"},
+		{Role: "assistant", Content: "answer"},
+		notice,
+		{Role: "user", Content: "second"},
+	}
+	if i, j := locateHistoryUser(history, 1, ""); i != 3 || j != -1 {
+		t.Fatalf("uncompressed user target = (%d,%d)", i, j)
+	}
+	packed := encodeFastCompactHistory([]fastCompactEntry{{Role: "user", Content: "first"}, {Role: notice.Role, Content: notice.Content}, {Role: "user", Content: "second"}})
+	if i, j := locateHistoryUser([]openai.ChatCompletionMessage{packed}, 1, ""); i != 0 || j != 2 {
+		t.Fatalf("compacted user target = (%d,%d)", i, j)
+	}
+	snapshot := legacySessionSnapshot("session", []openai.ChatCompletionMessage{packed})
+	if len(snapshot.Messages) != 2 || snapshot.Messages[0]["content"] != "first" || snapshot.Messages[1]["content"] != "second" {
+		t.Fatalf("visible history = %+v", snapshot.Messages)
+	}
+	a := newIsolatedChatTestApp(t)
+	candidate, err := a.projectFastCompactHistory(t.Context(), "session", history)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range candidate.history {
+		if entries, ok := decodeFastCompactHistory(m); ok {
+			for _, entry := range entries {
+				if entry.Content == notice.Content {
+					t.Fatal("compaction retained an obsolete status notice")
+				}
+			}
+		}
+	}
+}
