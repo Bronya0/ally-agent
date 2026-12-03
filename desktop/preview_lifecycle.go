@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 )
 
 const maxLivePreviews = 4
+
+const previewRetention = 10 * time.Second
 
 type previewRequest struct {
 	Key, Kind, Source string
@@ -31,9 +34,10 @@ type previewSurface interface {
 }
 
 type previewEntry struct {
-	request previewRequest
-	surface previewSurface
-	err     error
+	request     previewRequest
+	surface     previewSurface
+	err         error
+	retainUntil time.Time
 }
 
 type previewPool struct{ entries map[string]*previewEntry }
@@ -80,40 +84,58 @@ func previewDeferred(requests []previewRequest, key string) bool {
 	return true
 }
 
-func (p *previewPool) matches(targets []previewRequest) bool {
-	if len(targets) != len(p.entries) {
-		return false
-	}
+func (p *previewPool) matches(targets []previewRequest, now time.Time) bool {
 	for _, req := range targets {
 		entry := p.entries[req.Key]
-		if !entry.matches(req) {
+		if !entry.matches(req) || !entry.retainUntil.IsZero() {
+			return false
+		}
+	}
+	for key, entry := range p.entries {
+		visible := false
+		for _, req := range targets {
+			if req.Key == key {
+				visible = true
+				break
+			}
+		}
+		if !visible && (entry.retainUntil.IsZero() || !now.Before(entry.retainUntil)) {
 			return false
 		}
 	}
 	return true
 }
 
-// Runs only outside view construction, on the UI thread. Reuse retained views
-// without reloading; transfer outgoing views to incoming blocks before destroying
-// surplus instances. No hidden/idle pool survives when previews leave the view.
-func (p *previewPool) sync(targets []previewRequest, create func() (previewSurface, error)) {
-	next := make(map[string]*previewEntry, len(targets))
+// Visible previews take priority. Keep recently hidden pages only in unused
+// slots; if a new preview needs a slot, reuse the oldest hidden surface.
+func (p *previewPool) sync(targets []previewRequest, now time.Time, create func() (previewSurface, error)) time.Time {
 	wanted := make(map[string]bool, len(targets))
 	for _, req := range targets {
 		wanted[req.Key] = true
 	}
-	var spare []previewSurface
+	var hidden []*previewEntry
 	for key, entry := range p.entries {
-		if entry.surface == nil || entry.surface.IsDestroyed() {
-			continue
-		}
 		if !wanted[key] {
+			if entry.retainUntil.IsZero() {
+				entry.retainUntil = now.Add(previewRetention)
+			}
+			hidden = append(hidden, entry)
+		}
+	}
+	sort.Slice(hidden, func(i, j int) bool { return hidden[i].retainUntil.After(hidden[j].retainUntil) })
+	next := make(map[string]*previewEntry, maxLivePreviews)
+	var spare []previewSurface
+	for i, entry := range hidden {
+		if i < maxLivePreviews-len(targets) && now.Before(entry.retainUntil) {
+			next[entry.request.Key] = entry
+		} else if entry.surface != nil && !entry.surface.IsDestroyed() {
 			spare = append(spare, entry.surface)
 		}
 	}
 	for _, req := range targets {
 		entry := p.entries[req.Key]
 		if entry.matches(req) {
+			entry.retainUntil = time.Time{}
 			next[req.Key] = entry
 			continue
 		}
@@ -137,6 +159,13 @@ func (p *previewPool) sync(targets []previewRequest, create func() (previewSurfa
 		surface.Destroy()
 	}
 	p.entries = next
+	var expiry time.Time
+	for _, entry := range next {
+		if !entry.retainUntil.IsZero() && (expiry.IsZero() || entry.retainUntil.Before(expiry)) {
+			expiry = entry.retainUntil
+		}
+	}
+	return expiry
 }
 
 func (p *previewPool) retry(req previewRequest) {
@@ -427,25 +456,38 @@ func (a *desktop) newNativePreview(autoplay bool, background string) (*nativePre
 }
 
 func (a *desktop) schedulePreviewSync() {
-	if a.win == nil || a.closing || a.mainWindowHidden || a.win.IsMinimized() || a.previewTimer != nil {
+	if a.win == nil || a.closing || a.mainWindowHidden || a.win.IsMinimized() {
 		return
 	}
-	if a.previews.matches(previewTargets(a.previewRequests)) {
-		return
+	now := time.Now()
+	if !a.previews.matches(previewTargets(a.previewRequests), now) {
+		a.schedulePreviewSyncAt(now.Add(120 * time.Millisecond))
 	}
+}
+
+func (a *desktop) schedulePreviewSyncAt(deadline time.Time) {
+	if a.previewTimer != nil {
+		if !deadline.Before(a.previewTimerDeadline) {
+			return
+		}
+		a.previewTimer.Stop()
+	}
+	a.previewTimerDeadline = deadline
 	generation, win := a.previewGeneration, a.win
-	// Coalesce multi-pass builds and rapid scrolling; never create/destroy a
-	// native surface during construction or use a Context from the timer.
-	a.previewTimer = time.AfterFunc(120*time.Millisecond, func() {
+	a.previewTimer = time.AfterFunc(max(time.Until(deadline), 0), func() {
 		win.Update(func() {
-			if generation != a.previewGeneration || a.closing {
+			if generation != a.previewGeneration || a.closing || a.previewTimerDeadline != deadline {
 				return
 			}
 			a.previewTimer = nil
+			a.previewTimerDeadline = time.Time{}
 			if a.mainWindowHidden || a.win.IsMinimized() {
 				return
 			}
-			a.previews.sync(previewTargets(a.previewRequests), a.newPreviewSurface)
+			expiry := a.previews.sync(previewTargets(a.previewRequests), time.Now(), a.newPreviewSurface)
+			if !expiry.IsZero() {
+				a.schedulePreviewSyncAt(expiry)
+			}
 		})
 	})
 }
@@ -535,6 +577,7 @@ func (a *desktop) releaseAllHTMLPreviews() {
 		a.previewTimer.Stop()
 		a.previewTimer = nil
 	}
+	a.previewTimerDeadline = time.Time{}
 	a.previewRequests = nil
 	a.previews.release("")
 }

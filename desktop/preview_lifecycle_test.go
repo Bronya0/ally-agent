@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakePreviewSurface struct {
@@ -21,7 +22,7 @@ func (p *fakePreviewSurface) IsDestroyed() bool        { return p.destroys > 0 }
 func (p *fakePreviewSurface) Native() ui.NativeWebView { return nil }
 func (p *fakePreviewSurface) Status() (bool, error)    { return true, nil }
 
-func TestPreviewLifecycleRetainsTransfersAndDestroys(t *testing.T) {
+func TestPreviewRetentionAndCapacity(t *testing.T) {
 	var pool previewPool
 	var created []*fakePreviewSurface
 	create := func() (previewSurface, error) {
@@ -29,73 +30,58 @@ func TestPreviewLifecycleRetainsTransfersAndDestroys(t *testing.T) {
 		created = append(created, p)
 		return p, nil
 	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	first := previewRequest{Key: "session:1", Kind: "mermaid", Source: "flowchart TD; A-->B"}
-	second := previewRequest{Key: "session:2", Kind: "html", Source: "<p>chart</p>"}
-	pool.sync([]previewRequest{first}, create)
-	pool.sync([]previewRequest{first}, create)
+	pool.sync([]previewRequest{first}, now, create)
+	expiry := pool.sync(nil, now, create)
+	if expiry != now.Add(previewRetention) || created[0].destroys != 0 {
+		t.Fatal("offscreen preview was not retained until its deadline")
+	}
+	pool.sync([]previewRequest{first}, now.Add(time.Second), create)
 	if len(created) != 1 || created[0].loads != 1 {
-		t.Fatal("unchanged preview recreated/reloaded")
+		t.Fatal("returning preview was recreated or reloaded")
 	}
-	first.Source = "flowchart TD; B-->C"
-	pool.sync([]previewRequest{first}, create)
+	updated := first
+	updated.Source = "flowchart TD; B-->C"
+	pool.sync([]previewRequest{updated}, now.Add(time.Second), create)
 	if len(created) != 1 || created[0].loads != 2 {
-		t.Fatal("updated content did not reuse surface")
-	}
-	pool.sync([]previewRequest{second}, create)
-	if len(created) != 1 || created[0].request != second || created[0].destroys != 0 {
-		t.Fatal("outgoing surface was not transferred")
-	}
-	pool.sync([]previewRequest{first, second}, create)
-	if len(created) != 2 {
-		t.Fatal("simultaneous previews did not get separate surfaces")
+		t.Fatal("changed content did not reload its existing surface")
 	}
 	pool.release("other:")
-	if len(pool.entries) != 2 {
-		t.Fatal("released unrelated session")
+	if len(pool.entries) != 1 {
+		t.Fatal("unrelated session release removed a preview")
 	}
-	pool.release("session:")
-	for _, p := range created {
-		if p.destroys != 1 {
-			t.Fatal("session close did not destroy exactly once")
-		}
+	pool.sync(nil, now.Add(2*time.Second), create)
+	pool.sync(nil, now.Add(2*time.Second+previewRetention), create)
+	if len(pool.entries) != 0 || created[0].destroys != 1 {
+		t.Fatal("expired preview was not destroyed")
 	}
-	pool.sync(nil, create)
-	if len(pool.entries) != 0 {
-		t.Fatal("idle pool retained surfaces")
-	}
-}
 
-func TestPreviewBudgetStableAndLeavingViewDestroys(t *testing.T) {
-	var pool previewPool
 	var requests []previewRequest
-	for i := 0; i < 10; i++ {
-		requests = append(requests, previewRequest{Key: fmt.Sprint(i), Source: "chart"})
+	for i := 0; i < maxLivePreviews; i++ {
+		requests = append(requests, previewRequest{Key: fmt.Sprint(i)})
 	}
-	requests = append(requests[:1], requests...)
-	targets := previewTargets(requests)
+	targets := previewTargets(append(append([]previewRequest{requests[0]}, requests...), previewRequest{Key: "overflow"}))
 	if len(targets) != maxLivePreviews {
-		t.Fatal("wrong preview budget")
+		t.Fatal("preview target limit or deduplication failed")
 	}
-	created := 0
-	var surfaces []*fakePreviewSurface
-	create := func() (previewSurface, error) {
-		created++
-		p := &fakePreviewSurface{}
-		surfaces = append(surfaces, p)
-		return p, nil
+	pool.sync(targets, now, create)
+	if !pool.matches(targets, now) {
+		t.Fatal("stable visible previews triggered reconciliation")
 	}
-	pool.sync(targets, create)
-	if !pool.matches(previewTargets(requests)) {
-		t.Fatal("capped demands would cause reconciliation loop")
+	pool.sync(requests[1:], now.Add(time.Second), create)
+	replacement := previewRequest{Key: "replacement"}
+	pool.sync(append(requests[1:], replacement), now.Add(2*time.Second), create)
+	if len(created) != 1+maxLivePreviews || len(pool.entries) != maxLivePreviews {
+		t.Fatal("new visible preview failed to reuse a retained slot")
 	}
-	pool.sync(targets, create)
-	if created != maxLivePreviews {
-		t.Fatal("visible overflow churned surfaces")
+	if pool.entries[replacement.Key].surface != created[1] || created[1].loads != 2 {
+		t.Fatal("offscreen surface was not transferred to visible preview")
 	}
-	pool.sync(nil, create)
-	for _, p := range surfaces {
-		if p.destroys != 1 {
-			t.Fatal("hidden preview not destroyed")
+	pool.release("")
+	for _, surface := range created {
+		if surface.destroys != 1 {
+			t.Fatal("release did not destroy each surface exactly once")
 		}
 	}
 }
@@ -127,11 +113,11 @@ func TestPreviewCreationFailureDoesNotRetryEveryFrame(t *testing.T) {
 	targets := []previewRequest{{Key: "failed"}}
 	attempts := 0
 	create := func() (previewSurface, error) { attempts++; return nil, errors.New("unavailable") }
-	pool.sync(targets, create)
-	if !pool.matches(targets) {
+	pool.sync(targets, time.Now(), create)
+	if !pool.matches(targets, time.Now()) {
 		t.Fatal("creation failure schedules unbounded retries")
 	}
-	pool.sync(targets, create)
+	pool.sync(targets, time.Now(), create)
 	if attempts != 1 {
 		t.Fatal("failed preview retried without user action")
 	}

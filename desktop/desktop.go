@@ -108,6 +108,7 @@ type desktop struct {
 	mermaidThemes         map[string]bool
 	previewRequests       []previewRequest
 	previewTimer          *time.Timer
+	previewTimerDeadline  time.Time
 	previewGeneration     uint64
 	memoryReleasedAt      time.Time
 	customAvatar          *ui.Bitmap
