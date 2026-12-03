@@ -353,7 +353,7 @@ type toolGroupSummaryKey struct {
 	index, windowEnd int
 }
 
-const toolGroupPreviewLimit = 3
+const toolGroupPreviewLimit = 4
 
 type toolGroupSummary struct {
 	latest                                      [toolGroupPreviewLimit]int
@@ -469,7 +469,10 @@ func appendToolGroupSummary(s *toolGroupSummary, t *conversation, windowEnd int)
 }
 
 func summarizeToolGroup(t *conversation, index, windowEnd int) toolGroupSummary {
-	s := toolGroupSummary{end: index, lastStatus: "pending", latest: [toolGroupPreviewLimit]int{-1, -1, -1}}
+	s := toolGroupSummary{end: index, lastStatus: "pending"}
+	for i := range s.latest {
+		s.latest[i] = -1
+	}
 	appendToolGroupSummary(&s, t, windowEnd)
 	return s
 }
@@ -648,7 +651,8 @@ func (a *desktop) toolActivityGroupCard(c *ui.Context, t *conversation, index in
 				toolStatusIcon(c, groupStatus)
 			})
 			shown := false
-			for _, latest := range summary.latest {
+			for i := len(summary.latest) - 1; i >= 0; i-- {
+				latest := summary.latest[i]
 				if latest < index {
 					continue
 				}

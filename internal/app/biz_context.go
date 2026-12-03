@@ -1741,6 +1741,12 @@ func buildAttachmentTextContext(text string, attachments []AttachmentInput) stri
 		b.WriteString("\n")
 	}
 	for _, att := range attachments {
+		if classifyAttachmentImage(att) == attachmentImageSent {
+			b.WriteString("Image inputs follow in the same order as the files marked sent as image input.\n")
+			break
+		}
+	}
+	for _, att := range attachments {
 		if strings.TrimSpace(att.Text) == "" {
 			continue
 		}

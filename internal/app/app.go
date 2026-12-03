@@ -1047,6 +1047,7 @@ type AskSubmittedAnswer struct {
 	SelectedOptionIDs []string `json:"selectedOptionIds"`
 	CustomText        string   `json:"customText,omitempty"`
 	Images            []string `json:"images,omitempty"`
+	ImageNames        []string `json:"imageNames,omitempty"`
 }
 
 type AskSubmitRequest struct {
@@ -1069,6 +1070,7 @@ type AskResolvedAnswer struct {
 	Selections []AskResolvedSelection `json:"selections"`
 	ImageCount int                    `json:"imageCount,omitempty"`
 	Images     []string               `json:"-"`
+	ImageNames []string               `json:"imageNames,omitempty"`
 }
 
 type AskResult struct {
@@ -3542,6 +3544,10 @@ func resolveAskSubmission(askID string, req AskRequest, submitted []AskSubmitted
 			resolved.Images = append(resolved.Images, image)
 		}
 		resolved.ImageCount = len(resolved.Images)
+		if len(submittedAnswer.ImageNames) != 0 && len(submittedAnswer.ImageNames) != len(resolved.Images) {
+			return AskResult{}, codedToolError("E_BAD_ASK_ANSWER", errors.New("image names must match images"))
+		}
+		resolved.ImageNames = append([]string(nil), submittedAnswer.ImageNames...)
 		selected := map[string]bool{}
 		for _, optionID := range submittedAnswer.SelectedOptionIDs {
 			if selected[optionID] {

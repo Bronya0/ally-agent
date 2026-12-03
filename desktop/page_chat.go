@@ -1063,11 +1063,24 @@ func (a *desktop) askComposer(c *ui.Context, t *conversation) {
 			txt := st.AskCustomTxt[q.ID]
 			input := uikit.Area(c.Key("ask-custom-text-"+wkey), &txt).Label(locales.Text("自定义回复")).Placeholder(locales.Text("自定义回复")).Height(70).
 				OnChange(func() { st.AskCustomTxt[q.ID] = txt })
-			paste := func() bool { return a.pasteAskImage(c, t, q.ID) }
+			services := c.Services()
+			paste := func() bool {
+				taken, name := a.pasteAskImage(services, t, q.ID)
+				if name != "" {
+					st.AskPasteText, st.AskPasteQuestion = name, q.ID
+				}
+				return taken
+			}
 			input.OnPaste(func(string) bool { return paste() })
 			input.OnTextKey(func(k ui.TextKey) bool {
 				return k.Key == ui.KeyV && k.Mods == ui.Cmd && paste()
 			})
+			if st.AskPasteText != "" && st.AskPasteQuestion == q.ID {
+				start, end := input.TextSelection()
+				input.ReplaceText(start, end, st.AskPasteText)
+				st.AskCustomTxt[q.ID] = txt
+				st.AskPasteText, st.AskPasteQuestion = "", ""
+			}
 			ui.Row(c).Gap(gapInline).Wrap().Children(func() {
 				for i, item := range st.AskImages[q.ID] {
 					i, item := i, item
@@ -1075,7 +1088,7 @@ func (a *desktop) askComposer(c *ui.Context, t *conversation) {
 						if bitmap := st.AskImageBitmaps[item.input.ID]; bitmap != nil {
 							ui.Image(c, bitmap).Size(36, 32).Shrink(0).Fit(ui.Contain)
 						}
-						ui.Text(c, fmt.Sprintf(locales.Text("图片 %d"), i+1)).FontSize(fsSmall)
+						ui.Text(c, item.input.Name).FontSize(fsSmall)
 						dangerIconAction(c, "ask-remove-"+item.input.ID, locales.Text("移除图片"), "close", 20, func() {
 							images := st.AskImages[q.ID]
 							st.AskImages[q.ID] = append(images[:i], images[i+1:]...)
@@ -1126,6 +1139,7 @@ func (a *desktop) submitAsk(t *conversation) {
 		answer.CustomText = strings.TrimSpace(st.AskCustomTxt[q.ID])
 		for _, image := range st.AskImages[q.ID] {
 			answer.Images = append(answer.Images, image.input.DataURL)
+			answer.ImageNames = append(answer.ImageNames, image.input.Name)
 		}
 		answer.SelectedOptionIDs = append(answer.SelectedOptionIDs, st.AskSelected[q.ID]...)
 		req.Answers = append(req.Answers, answer)
@@ -1140,10 +1154,10 @@ func (a *desktop) submitAsk(t *conversation) {
 	})
 }
 
-func (a *desktop) pasteAskImage(c *ui.Context, t *conversation, questionID string) bool {
-	data := clipboardImage(c)
+func (a *desktop) pasteAskImage(services ui.Services, t *conversation, questionID string) (bool, string) {
+	data := clipboardImage(services)
 	if len(data) == 0 {
-		return false
+		return false, ""
 	}
 	st := t.uiState()
 	count := st.AskImageLoading
@@ -1152,12 +1166,14 @@ func (a *desktop) pasteAskImage(c *ui.Context, t *conversation, questionID strin
 	}
 	if count >= maxAttachments {
 		a.notify(locales.Text("每条消息最多添加 8 个附件"))
-		return true
+		return true, ""
 	}
 	st.AskImageLoading++
+	st.AskImageNext++
+	name := fmt.Sprintf("img-%d.png", st.AskImageNext)
 	askID := t.AskID
 	go func() {
-		input := backend.AttachmentInput{ID: uuid.NewString(), Name: locales.Text("剪贴板图片.png"), Type: "image/png", Kind: "image", Size: int64(len(data))}
+		input := backend.AttachmentInput{ID: uuid.NewString(), Name: name, Type: "image/png", Kind: "image", Size: int64(len(data))}
 		prepared := prepareImageData(preparedAttachment{input: input}, data)
 		a.win.Update(func() {
 			if t.AskID != askID || a.closing {
@@ -1177,7 +1193,7 @@ func (a *desktop) pasteAskImage(c *ui.Context, t *conversation, questionID strin
 			}
 		})
 	}()
-	return true
+	return true, name
 }
 
 // Welcome detection shares the append-aware transcript index.

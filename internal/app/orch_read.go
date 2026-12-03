@@ -513,7 +513,11 @@ func collectReadImages(name string, result *toolResult) []readImageCandidate {
 		var out []readImageCandidate
 		for _, answer := range r.Answers {
 			for i, image := range answer.Images {
-				out = append(out, readImageCandidate{Path: fmt.Sprintf("Answer to %s (%s), image %d", answer.QuestionID, answer.Question, i+1), DataURL: image})
+				label := fmt.Sprintf("image %d", i+1)
+				if i < len(answer.ImageNames) && strings.TrimSpace(answer.ImageNames[i]) != "" {
+					label = answer.ImageNames[i]
+				}
+				out = append(out, readImageCandidate{Path: fmt.Sprintf("Answer to %s (%s), %s", answer.QuestionID, answer.Question, label), DataURL: image})
 			}
 		}
 		return out

@@ -253,6 +253,9 @@ type chatUI struct {
 	AskImages            map[string][]preparedAttachment
 	AskImageBitmaps      map[string]*ui.Bitmap
 	AskImageLoading      int
+	AskImageNext         int
+	AskPasteText         string
+	AskPasteQuestion     string
 	AskSubmitted         bool
 	PlanCollapsed        bool
 	CmdOpen              bool
@@ -281,6 +284,7 @@ type chatUI struct {
 	Search               chatSearch
 	DraftCaret           int
 	RestoreCaret         bool
+	PasteImageText       string
 	Follow               bool
 	FollowPending        bool
 	// FollowBottom is the end a wheel asked to come back to. An answer that

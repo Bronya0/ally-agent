@@ -117,10 +117,20 @@ func (a *desktop) cancelConversation(t *conversation) {
 
 func (a *desktop) composerKeys(c *ui.Context, t *conversation, input ui.Element) {
 	st := t.uiState()
+	services := c.Services()
 
 	// macOS delivers Cmd+V as the Edit menu's paste command rather than a key
 	// the input sees, so an image paste is taken here as well as below.
-	input.OnPaste(func(string) bool { return a.pasteImageFromClipboard(c, t) })
+	input.OnPaste(func(string) bool {
+		taken, name := a.pasteImageFromClipboard(services, t)
+		st.PasteImageText = name
+		return taken
+	})
+	if st.PasteImageText != "" {
+		start, end := input.TextSelection()
+		input.ReplaceText(start, end, st.PasteImageText)
+		st.PasteImageText = ""
+	}
 
 	selectionStart, selectionEnd := input.TextSelection()
 	composing := input.Composing()
@@ -158,7 +168,8 @@ func (a *desktop) composerKeys(c *ui.Context, t *conversation, input ui.Element)
 		if k.Key == ui.KeyV && k.Mods == ui.Cmd && !composing {
 			// Windows and Linux report the paste as a key; macOS as the command
 			// taken by OnPaste above.
-			if a.pasteImageFromClipboard(c, t) {
+			if taken, name := a.pasteImageFromClipboard(services, t); taken {
+				st.PasteImageText = name
 				return true
 			}
 		}

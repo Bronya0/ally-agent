@@ -23,6 +23,23 @@ func TestAskCustomAnswerRemainsEditable(t *testing.T) {
 	}
 }
 
+func TestAskPasteInsertsImageNameAtCaret(t *testing.T) {
+	conv := &conversation{AskID: "request", Questions: []backend.AskQuestion{{ID: "q1", Question: "选择"}}}
+	a := &desktop{}
+	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.askComposer(c, conv) }, 800, 500)
+	if err := tt.Click("自定义回复"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("前后")
+	tt.Key(0, ui.KeyLeft)
+	tt.SetClipboardData(clipboardPNG(t))
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Frame()
+	if got := conv.uiState().AskCustomTxt["q1"]; got != "前img-1.png后" {
+		t.Fatalf("custom answer = %q", got)
+	}
+}
+
 // A new run takes the reader to the newest message, even from far up the
 // history: what it streams lands at the end.
 func TestNewRunLeavesOlderHistoryPage(t *testing.T) {

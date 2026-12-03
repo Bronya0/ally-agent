@@ -204,6 +204,9 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.AskImages = map[string][]preparedAttachment{}
 		ui.AskImageBitmaps = nil
 		ui.AskImageLoading = 0
+		ui.AskImageNext = 0
+		ui.AskPasteText = ""
+		ui.AskPasteQuestion = ""
 		ui.AskSubmitted = false
 		t.Status = locales.Text("等待你的回答")
 	case "ask:closed":

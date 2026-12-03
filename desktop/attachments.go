@@ -323,8 +323,8 @@ func (a *desktop) dropAttachments(t *conversation, paths []string) {
 // none. A screenshot lands on the pasteboard as TIFF, which the platform reader
 // converts; reading through the view's services keeps the Tester's clipboard
 // working and never touches the real one in tests.
-func clipboardImage(c *ui.Context) []byte {
-	for _, item := range c.Services().ReadClipboardData(transfer.PNG).Items() {
+func clipboardImage(services ui.Services) []byte {
+	for _, item := range services.ReadClipboardData(transfer.PNG).Items() {
 		if data, err := item.Read(transfer.PNG); err == nil && len(data) > 0 {
 			return data
 		}
@@ -345,33 +345,50 @@ func canAddAttachments(t *conversation, closing bool) bool {
 // attachment and reports whether it took the paste, leaving pastes without an
 // image to the editor. Windows and Linux report Cmd+V as a key the input sees,
 // macOS as the Edit menu's paste command, so both routes call this.
-func (a *desktop) pasteImageFromClipboard(c *ui.Context, t *conversation) bool {
+func (a *desktop) pasteImageFromClipboard(services ui.Services, t *conversation) (bool, string) {
 	if t == nil || a.closing {
-		return false
+		return false, ""
 	}
-	data := clipboardImage(c)
+	data := clipboardImage(services)
 	if len(data) == 0 {
-		return false
+		return false, ""
 	}
 	if t.AttachmentLoading {
 		a.notify(locales.Text("附件仍在准备，请稍后重新粘贴图片"))
-		return true
+		return true, ""
 	}
-	a.pasteAttachment(t, data)
-	return true
+	if len(t.PendingAttachments) >= maxAttachments {
+		a.notify(locales.Text("每条消息最多添加 8 个附件"))
+		return true, ""
+	}
+	return true, a.pasteAttachment(t, data)
 }
 
-func (a *desktop) pasteAttachment(t *conversation, data []byte) {
+func (a *desktop) pasteAttachment(t *conversation, data []byte) string {
 	if !canAddAttachments(t, a.closing) {
-		return
+		return ""
 	}
 	t.AttachmentLoading = true
+	name := nextPastedImageName(t.PendingAttachments)
 	go func() {
-		input := backend.AttachmentInput{ID: uuid.NewString(), Name: locales.Text("剪贴板图片.png"), Type: "image/png", Kind: "image", Size: int64(len(data))}
+		input := backend.AttachmentInput{ID: uuid.NewString(), Name: name, Type: "image/png", Kind: "image", Size: int64(len(data))}
 		prepared := prepareImageData(preparedAttachment{input: input}, data)
 		a.win.Update(func() { a.finishAttachments(t, []preparedAttachment{prepared}, 1) })
 	}()
+	return name
 }
+
+func nextPastedImageName(attachments []backend.AttachmentInput) string {
+	for n := 1; ; n++ {
+		name := fmt.Sprintf("img-%d.png", n)
+		if !slices.ContainsFunc(attachments, func(att backend.AttachmentInput) bool {
+			return strings.EqualFold(att.Name, name)
+		}) {
+			return name
+		}
+	}
+}
+
 func (a *desktop) finishAttachments(t *conversation, prepared []preparedAttachment, count int) {
 	t.AttachmentLoading = false
 	if a.closing {

@@ -251,6 +251,23 @@ func TestAppendUserMessageWithAttachmentsKeepsImageUnderCap(t *testing.T) {
 	}
 }
 
+func TestImageAttachmentNamesMatchModelInputOrder(t *testing.T) {
+	first := attachmentDataURLForBytes(12)
+	second := attachmentDataURLForBytes(24)
+	messages := appendUserMessageWithAttachments(nil, "compare img-1.png and img-2.png", []AttachmentInput{
+		{Name: "img-1.png", Kind: "image", Type: "image/png", DataURL: first},
+		{Name: "img-2.png", Kind: "image", Type: "image/png", DataURL: second},
+	})
+	parts := messages[0].MultiContent
+	if len(parts) != 3 || parts[1].ImageURL == nil || parts[2].ImageURL == nil || parts[1].ImageURL.URL != first || parts[2].ImageURL.URL != second {
+		t.Fatalf("image inputs do not preserve attachment order: %#v", parts)
+	}
+	text := parts[0].Text
+	if strings.Count(text, "img-1.png") != 2 || strings.Count(text, "img-2.png") != 2 || !strings.Contains(text, "same order") {
+		t.Fatalf("model input does not identify the images and their order: %q", text)
+	}
+}
+
 // TestAppendUserMessageWithAttachmentsReportsImageOverCap covers the other half of
 // the contract: past maxAttachmentImageBytes the image is left out of the request,
 // but the model-facing attachment text must say so — a silent drop is exactly the

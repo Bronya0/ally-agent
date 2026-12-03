@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestGroupHeaderShowsLastThreeCallsInOrder(t *testing.T) {
+func TestGroupHeaderShowsLatestFourCallsFirst(t *testing.T) {
 	a := &desktop{}
 	longPurpose := strings.Repeat("检查文件末尾内容", 12)
 	const prefix = "目的："
@@ -42,13 +42,13 @@ func TestGroupHeaderShowsLastThreeCallsInOrder(t *testing.T) {
 			t.Fatalf("group header purposes = %q, want %q", got, want)
 		}
 	}
-	check("测试项目", "检查消息渲染", longPurpose)
+	check(longPurpose, "检查消息渲染", "测试项目", "查看目录结构")
 	conv.Messages[3]["purpose"] = prefix + "更新后的命令说明"
 	tt.Frame()
-	check("测试项目", "检查消息渲染", "更新后的命令说明")
+	check("更新后的命令说明", "检查消息渲染", "测试项目", "查看目录结构")
 	conv.Messages = append(conv.Messages, makeCall("third-command", "command", "执行最后验证"), makeCall("fourth-command", "command", "确认测试结果"))
 	tt.Frame()
-	check("更新后的命令说明", "执行最后验证", "确认测试结果")
+	check("确认测试结果", "执行最后验证", "更新后的命令说明", "检查消息渲染")
 }
 
 func TestPurposeGroupDisclosesCallsBeforeFilesAndOutput(t *testing.T) {
