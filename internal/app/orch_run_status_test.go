@@ -2,13 +2,14 @@
 package app
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
 	openai "github.com/sashabaranov/go-openai"
 )
 
-func TestRunStatusCadenceAndHistoryIsolation(t *testing.T) {
+func TestRunStatusCadence(t *testing.T) {
 	history := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "task"}}
 	cfg := ConfigState{ContextWindow: 200000, CompactThresholdMode: "tokens", CompactThresholdTokens: 120000}
 	for _, step := range []int{0, 1, 4, 5, 6, 10} {
@@ -26,7 +27,7 @@ func TestRunStatusCadenceAndHistoryIsolation(t *testing.T) {
 	}
 }
 
-func TestSubagentPeriodicStatusSurvivesOverflowWithoutPersisting(t *testing.T) {
+func TestSubagentPeriodicStatusSurvivesOverflow(t *testing.T) {
 	toolReply := subagentToolCallReply("unknown_tool", `{}`)
 	replies := []string{toolReply, toolReply, toolReply, toolReply, toolReply, overflowLengthError, subagentTextReply("compacted work"), toolReply, subagentTextReply("finished")}
 	h := newSubagentReportHarness(t, replies...)
@@ -45,24 +46,24 @@ func TestSubagentPeriodicStatusSurvivesOverflowWithoutPersisting(t *testing.T) {
 	for i, request := range requests {
 		var statuses []string
 		for _, message := range request.Messages {
-			if strings.HasPrefix(message.Content, "[Status note — no reply needed]") {
+			if isRunStatusNotice(message) {
 				statuses = append(statuses, message.Content)
 			}
 		}
-		want := i == 5 || i == 7
+		want := i == 5 || i == 6 || i == 7 || i == 8
 		if (len(statuses) == 1) != want || len(statuses) > 1 {
 			t.Fatalf("request %d: statuses=%v", i, statuses)
 		}
-		if want && !strings.Contains(statuses[0], "remaining: 5 / 10") {
+		if want && i != 6 && !strings.Contains(statuses[0], "remaining: 5 / 10") {
 			t.Fatalf("request %d: %v", i, statuses)
 		}
 	}
 }
 
-func TestMainRunPeriodicStatusIsTransient(t *testing.T) {
+func TestMainRunPeriodicStatusPreservesRequestPrefix(t *testing.T) {
 	toolReply := subagentToolCallReply("unknown_tool", `{}`)
 	h := newSubagentReportHarness(t, toolReply, toolReply, toolReply, toolReply, toolReply, toolReply, subagentTextReply("finished"))
-	a, recorder := runOverflowSession(t, h.server.URL, "status-main")
+	_, recorder := runOverflowSession(t, h.server.URL, "status-main")
 	if got := recorder.endStatus(); got != "run:done" {
 		t.Fatalf("run status = %q", got)
 	}
@@ -73,17 +74,55 @@ func TestMainRunPeriodicStatusIsTransient(t *testing.T) {
 	for i, request := range requests {
 		count := 0
 		for _, m := range request.Messages {
-			if strings.HasPrefix(m.Content, "[Status note — no reply needed]") {
+			if isRunStatusNotice(m) {
 				count++
 			}
 		}
-		if (count == 1) != (i == 5) || count > 1 {
+		if (count == 1) != (i >= 5) || count > 1 {
 			t.Fatalf("request %d has %d status messages", i, count)
 		}
 	}
-	for _, m := range a.loadSessionHistoryCopy("status-main") {
-		if strings.HasPrefix(m.Content, "[Status note — no reply needed]") {
-			t.Fatal("status persisted in main history")
+	for i := 1; i < len(requests); i++ {
+		prev, next := requests[i-1].Messages, requests[i].Messages
+		if len(next) < len(prev) || !reflect.DeepEqual(prev, next[:len(prev)]) {
+			t.Fatalf("request %d changed previous request prefix", i+1)
 		}
+	}
+	snapshot := legacySessionSnapshot("status-main", requests[6].Messages)
+	for _, m := range snapshot.Messages {
+		if content, _ := m["content"].(string); strings.Contains(content, "[Status note — no reply needed]") {
+			t.Fatal("status appeared in session display")
+		}
+	}
+}
+
+func TestSubagentStatusPreservesLiveRequestPrefix(t *testing.T) {
+	toolReply := subagentToolCallReply("unknown_tool", `{}`)
+	h := newSubagentReportHarness(t, toolReply, toolReply, toolReply, toolReply, toolReply, toolReply, subagentTextReply("finished"))
+	a := newIsolatedTestApp(t)
+	a.stats = nil
+	cfg := subagentReportBaseConfig(h.server.URL, t.TempDir())
+	result, err := a.executeDelegate(t.Context(), cfg, "parent", AgentDelegateRequest{Task: "test", CleanContext: true, MaxSteps: 10, tools: []openai.Tool{subagentReportTool("unknown_tool")}})
+	if err != nil || result == nil || result.Summary != "finished" {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	requests := h.recorded()
+	if len(requests) != 7 {
+		t.Fatalf("requests=%d", len(requests))
+	}
+	for i := 1; i < len(requests); i++ {
+		prev, next := requests[i-1].Messages, requests[i].Messages
+		if len(next) < len(prev) || !reflect.DeepEqual(prev, next[:len(prev)]) {
+			t.Fatalf("request %d changed previous request's prefix", i+1)
+		}
+	}
+	var notices int
+	for _, m := range requests[6].Messages {
+		if isRunStatusNotice(m) {
+			notices++
+		}
+	}
+	if notices != 1 {
+		t.Fatalf("notices=%d", notices)
 	}
 }

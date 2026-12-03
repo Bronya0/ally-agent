@@ -202,6 +202,9 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 		}
 
 		compaction.prepareTurn(a, ctx, cfg, run, &messages, notice)
+		if runStatusDue(step) {
+			messages = appendRunStatus(messages, step, compaction.tokens(messages), cfg, budget-step, budget)
+		}
 
 		// Retry transient LLM errors (429/5xx/network) at the sub-agent loop
 		// level. Streaming-adapter retries only cover connection setup and

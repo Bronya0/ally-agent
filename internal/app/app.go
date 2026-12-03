@@ -2399,6 +2399,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 		}
 
+		messages = appendRunStatus(messages, step, bd.Total, cfg, 0, 0)
 		requestMessages := messages
 		requestTrigger := "agent_step"
 		if planChecked {
@@ -2449,7 +2450,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					bd = syncBreakdown(messages, false)
 				}
 			}
-			wireMessages = appendRunStatus(wireMessages, step, bd.Total, cfg, 0, 0)
 			modelResp, err = a.streamModelResponse(perfReason(wireCtx, requestTrigger), cfg, cfg.Model, wireMessages, tools, func(event modelStreamEvent) {
 				if event.ContentDelta != "" || event.ReasoningDelta != "" {
 					emittedEvents = true
@@ -2545,8 +2545,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				ctx = withBuiltinToolAvailability(ctx, tools)
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
 				messages = a.ensureMcpCatalog(ctx, cfg, newMessages)
-				requestMessages = messages
 				bd = syncBreakdown(messages, true)
+				messages = appendRunStatus(messages, step, bd.Total, cfg, 0, 0)
+				requestMessages = messages
 				a.emit("run:compacted", payload)
 				continue
 			}

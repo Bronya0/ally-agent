@@ -945,7 +945,7 @@ func (a *App) legacySessionIndexEntry(sessionID string) SessionIndexEntry {
 func legacySessionSnapshot(sessionID string, history []openai.ChatCompletionMessage) SessionSnapshot {
 	messages := make([]map[string]any, 0, len(history))
 	for _, message := range history {
-		if message.Role == openai.ChatMessageRoleSystem {
+		if message.Role == openai.ChatMessageRoleSystem || isRunStatusNotice(message) {
 			continue
 		}
 		if entries, ok := decodeFastCompactHistory(message); ok {

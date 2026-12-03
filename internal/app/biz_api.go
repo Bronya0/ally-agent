@@ -575,7 +575,7 @@ func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (SessionSn
 	if len(history) > 0 {
 		snapshot.Messages = make([]map[string]any, 0, len(history))
 		for _, message := range history {
-			if message.Role == openai.ChatMessageRoleSystem {
+			if message.Role == openai.ChatMessageRoleSystem || isRunStatusNotice(message) {
 				continue
 			}
 			if _, packed := decodeFastCompactHistory(message); packed {

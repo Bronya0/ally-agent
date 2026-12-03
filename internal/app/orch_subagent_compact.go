@@ -56,11 +56,7 @@ func (c *subagentCompaction) prepareTurn(a *App, ctx context.Context, cfg Config
 func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigState, run *SubagentRun, messages *[]openai.ChatCompletionMessage, tools []openai.Tool, resumeNotice string, step, budget int) (*modelStreamResult, bool, error) {
 	for {
 		emitted := false
-		requestCtx := ctx
-		if runStatusDue(step) {
-			requestCtx = withSubagentRunStatus(ctx, step, c.tokens(*messages), cfg, budget)
-		}
-		resp, err := a.streamSubagentModelResponse(requestCtx, cfg, cfg.Model, messages, tools, func(event modelStreamEvent) {
+		resp, err := a.streamSubagentModelResponse(ctx, cfg, cfg.Model, messages, tools, func(event modelStreamEvent) {
 			if event.ContentDelta != "" || event.ReasoningDelta != "" || len(event.ToolCalls) > 0 || event.Image != nil {
 				emitted = true
 			}
@@ -74,6 +70,9 @@ func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigS
 		c.recovered = true
 		if compactErr := c.compact(a, ctx, cfg, run, messages, resumeNotice, compactReasonOverflow, c.tokens(*messages)); compactErr != nil {
 			return nil, false, fmt.Errorf("%w; context overflow compaction failed: %v", err, compactErr)
+		}
+		if runStatusDue(step) {
+			*messages = appendRunStatus(*messages, step, c.tokens(*messages), cfg, budget-step, budget)
 		}
 		ctx = perfReason(ctx, "overflow_recovery")
 	}
