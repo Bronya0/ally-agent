@@ -85,6 +85,7 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 	// "关闭思考" comes from offPlan above (see anthropicOffPlanFor).
 	thinkingEnabled := configureAnthropicThinking(&params, model, cfg.ReasoningEffort, cfg.MaxTokens, offPlan)
 
+	ctx = withModelRetryBudget(ctx, cfg)
 	maxRetries := effectiveLLMRetries(cfg)
 	var assistant strings.Builder
 	var reasoning strings.Builder
@@ -229,9 +230,13 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 		// 重复;已经产生内容的中断交给上层 runChat 做整轮重试,避免把
 		// 半截输出拼进下一次请求。
 		if assistant.Len() == 0 && reasoning.Len() == 0 && len(toolCalls) == 0 &&
-			ctx.Err() == nil && attempt < maxRetries && shouldRetryLLMError(streamErr) {
-			wait := llmRetryDelayForError(attempt+1, streamErr)
-			emitLLMRetryEvent(onEvent, attempt+1, maxRetries, streamErr, wait)
+			ctx.Err() == nil && attempt < maxRetries && shouldRetryLLMError(streamErr) && !deferRetryForRecovery(ctx, streamErr) {
+			retryNum, retryMax, ok := takeModelRetry(ctx)
+			if !ok {
+				return nil, streamErr
+			}
+			wait := llmRetryDelayForError(retryNum, streamErr)
+			emitLLMRetryEvent(onEvent, retryNum, retryMax, streamErr, wait)
 			if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {
 				return nil, waitErr
 			}

@@ -47,3 +47,52 @@ func TestRetryEventDoesNotGuessHTTPStatus(t *testing.T) {
 		t.Fatalf("retry event = %+v; want no HTTP status", got)
 	}
 }
+
+func TestProviderStatusTakesPrecedenceOverErrorText(t *testing.T) {
+	for _, err := range []error{
+		&openai.APIError{HTTPStatusCode: http.StatusUnauthorized, Message: "rate limit"},
+		&responseHTTPError{inner: errors.New("rate limit"), status: http.StatusUnauthorized},
+	} {
+		if got := classifyLLMError(err); got != llmErrorKindAuth {
+			t.Fatalf("classify %v = %v, want auth", err, got)
+		}
+	}
+}
+
+func TestChatGPTRetriesHTTPFailuresButKeepsAccountErrorsPermanent(t *testing.T) {
+	for _, status := range []int{400, 401, 403} {
+		err := &chatGPTRequestError{status: status, message: fmt.Sprintf("HTTP %d", status)}
+		if !shouldRetryLLMError(err) {
+			t.Fatalf("HTTP %d should be retried", status)
+		}
+	}
+	if shouldRetryLLMError(&chatGPTRequestError{status: 403, code: "subscription_sharing_user_not_eligible", message: "not eligible"}) {
+		t.Fatal("account ineligibility should remain permanent")
+	}
+}
+
+func TestMultiKeyRetryEventBeforeWait(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprint(w, `{"error":{"message":"invalid api key"}}`)
+	}))
+	defer server.Close()
+	a := newModelTestApp(t)
+	var retries int
+	a.retryWait = func(context.Context, time.Duration) error {
+		if retries != 1 {
+			t.Errorf("retry event count during wait = %d, want 1", retries)
+		}
+		return nil
+	}
+	cfg := ConfigState{APIFormat: apiFormatOpenAIChat, BaseURL: server.URL, APIKeys: []string{"one", "two"}, LLMRetries: 1}
+	_, _ = a.streamModelResponse(context.Background(), cfg, "test-model", []openai.ChatCompletionMessage{{Role: "user", Content: "hi"}}, nil, func(event modelStreamEvent) {
+		if event.Retry != nil {
+			retries++
+		}
+	})
+	if retries != 1 {
+		t.Fatalf("retry events = %d, want 1", retries)
+	}
+}

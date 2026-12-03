@@ -54,6 +54,7 @@ func (c *subagentCompaction) prepareTurn(a *App, ctx context.Context, cfg Config
 }
 
 func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigState, run *SubagentRun, messages *[]openai.ChatCompletionMessage, tools []openai.Tool, resumeNotice string, step, budget int) (*modelStreamResult, bool, error) {
+	ctx = withModelRetryBudget(ctx, cfg)
 	for {
 		emitted := false
 		resp, err := a.streamSubagentModelResponse(ctx, cfg, cfg.Model, messages, tools, func(event modelStreamEvent) {
@@ -61,14 +62,16 @@ func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigS
 				emitted = true
 			}
 		})
-		if effectiveLLMRetries(cfg) == 0 || !shouldRecoverContextOverflow(err, emitted, c.recovered) {
+		if !hasModelRetry(ctx) || !shouldRecoverContextOverflow(err, emitted, c.recovered) {
 			if err == nil && resp != nil && resp.Usage != nil && resp.Usage.PromptTokens > 0 && modelResponseStopError(cfg, resp) == nil {
 				c.anchor = contextAnchor{covered: conversationMessageCount(*messages), tokens: resp.Usage.PromptTokens}
 			}
 			return resp, emitted, err
 		}
 		c.recovered = true
-		if compactErr := c.compact(a, ctx, cfg, run, messages, resumeNotice, compactReasonOverflow, c.tokens(*messages)); compactErr != nil {
+		takeModelRetry(ctx)
+		compactCtx := context.WithValue(ctx, modelRetryBudgetKey{}, (*modelRetryBudget)(nil))
+		if compactErr := c.compact(a, compactCtx, cfg, run, messages, resumeNotice, compactReasonOverflow, c.tokens(*messages)); compactErr != nil {
 			return nil, false, fmt.Errorf("%w; context overflow compaction failed: %v", err, compactErr)
 		}
 		if runStatusDue(step) {

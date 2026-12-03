@@ -9,6 +9,7 @@ package app
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	toolshared "ally-dev/internal/tools/shared"
@@ -76,6 +77,11 @@ func sanitizeRequestMessages(messages []openai.ChatCompletionMessage) []openai.C
 	out := make([]openai.ChatCompletionMessage, 0, len(messages))
 	out = append(out, messages[:head]...)
 	return append(out, sanitizeHistoryMessages(messages[head:])...)
+}
+
+func repairRequestMessages(messages []openai.ChatCompletionMessage) ([]openai.ChatCompletionMessage, bool) {
+	repaired := sanitizeRequestMessages(messages)
+	return repaired, !reflect.DeepEqual(repaired, messages)
 }
 
 // sanitizeHistoryMessagesForDisk is the persistence variant: images are not

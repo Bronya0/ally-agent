@@ -376,6 +376,14 @@ func isUpstreamError(err error) bool {
 // providerHTTPStatusCode 从常见 provider SDK 错误类型中提取 HTTP 状态码，
 // 同时消除 isProvider400Error / 分类函数里三份重复的 errors.As 链。
 func providerHTTPStatusCode(err error) (int, bool) {
+	var responseErr *responseHTTPError
+	if errors.As(err, &responseErr) && responseErr.status > 0 {
+		return responseErr.status, true
+	}
+	var apiErr *legacyopenai.APIError
+	if errors.As(err, &apiErr) && apiErr.HTTPStatusCode > 0 {
+		return apiErr.HTTPStatusCode, true
+	}
 	var legacyReqErr *legacyopenai.RequestError
 	if errors.As(err, &legacyReqErr) {
 		return legacyReqErr.HTTPStatusCode, true
@@ -387,8 +395,7 @@ func providerHTTPStatusCode(err error) (int, bool) {
 	return 0, false
 }
 
-// responseHTTPError preserves the status for Responses and OAuth errors while
-// leaving their existing error chains and classification unchanged.
+// responseHTTPError preserves the actual status for Responses and OAuth errors.
 type responseHTTPError struct {
 	inner  error
 	status int
@@ -398,18 +405,40 @@ func (e *responseHTTPError) Error() string { return e.inner.Error() }
 func (e *responseHTTPError) Unwrap() error { return e.inner }
 
 func retryHTTPStatus(err error) int {
-	var responseErr *responseHTTPError
-	if errors.As(err, &responseErr) && responseErr.status >= 400 && responseErr.status <= 599 {
-		return responseErr.status
-	}
-	var apiErr *legacyopenai.APIError
-	if errors.As(err, &apiErr) && apiErr.HTTPStatusCode >= 400 && apiErr.HTTPStatusCode <= 599 {
-		return apiErr.HTTPStatusCode
-	}
 	if status, ok := providerHTTPStatusCode(err); ok && status >= 400 && status <= 599 {
 		return status
 	}
 	return 0
+}
+
+type modelRetryBudget struct{ max, used int }
+type modelRetryBudgetKey struct{}
+type modelRetryRecoveryKey struct{}
+
+func deferRetryForRecovery(ctx context.Context, err error) bool {
+	repairHistory, enabled := ctx.Value(modelRetryRecoveryKey{}).(func() bool)
+	return enabled && isProvider400Error(err) && (isAnthropicSignatureRejectionError(err) || repairHistory())
+}
+
+func withModelRetryBudget(ctx context.Context, cfg ConfigState) context.Context {
+	if b, _ := ctx.Value(modelRetryBudgetKey{}).(*modelRetryBudget); b != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, modelRetryBudgetKey{}, &modelRetryBudget{max: effectiveLLMRetries(cfg)})
+}
+
+func takeModelRetry(ctx context.Context) (int, int, bool) {
+	b, _ := ctx.Value(modelRetryBudgetKey{}).(*modelRetryBudget)
+	if b == nil || b.used >= b.max {
+		return 0, 0, false
+	}
+	b.used++
+	return b.used, b.max, true
+}
+
+func hasModelRetry(ctx context.Context) bool {
+	b, _ := ctx.Value(modelRetryBudgetKey{}).(*modelRetryBudget)
+	return b != nil && b.used < b.max
 }
 
 // classifyLLMError 把错误归入 llmErrorKind。typed 状态码优先；状态码不可得
@@ -870,6 +899,7 @@ func (a *App) streamModelTextWithUsage(ctx context.Context, cfg ConfigState, mod
 }
 
 func (a *App) streamModelResponse(ctx context.Context, cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, onEvent func(modelStreamEvent)) (*modelStreamResult, error) {
+	ctx = withModelRetryBudget(ctx, cfg)
 	if err := validateAutomaticContext(ctx, messages); err != nil {
 		return nil, err
 	}
@@ -943,7 +973,7 @@ func (a *App) streamModelResponseInner(ctx context.Context, cfg ConfigState, mod
 	}
 	retries := 0
 	probedAllCooling := false
-	// 防御性迭代上限:正常路径请求次数 ≤ 首次 + N 次重试 + 1 次探测;
+	// 防御性迭代上限:实际重试由共享预算约束；这里也限制纯等待轮次。
 	// 余量容纳并发调用延长冷却导致的少量纯等待轮次,杜绝无限循环。
 	maxIterations := llmRetries + 2*len(keys) + 2
 	for iter := 0; iter < maxIterations; iter++ {
@@ -997,7 +1027,7 @@ func (a *App) streamModelResponseInner(ctx context.Context, cfg ConfigState, mod
 		// 但失败记录必须留下——否则这一轮与后续的 run 级重试都会从同一个坏 key
 		// 开始，健康 key 一次都轮不到（表现为“配了多 key 却一直失败”）。
 		// 瞬时针冷却 ≤10s，到期后该 key 自动回到候选；auth/配额才走 30min。
-		failover := shouldFailoverKey(err)
+		failover := shouldFailoverKey(err) && !deferRetryForRecovery(ctx, err)
 		if failover {
 			cooldown := keyTransientCooldownDuration
 			if isAuthKeyError(err) {
@@ -1009,27 +1039,29 @@ func (a *App) streamModelResponseInner(ctx context.Context, cfg ConfigState, mod
 			return nil, err
 		}
 		if isProbe {
-			// 探测失败不算用户设置语义内的重试,不发重试事件;是否继续
-			// 由下一轮的冷却分支决定(等待冷却或终止)。
-			continue
+			wait, ok := a.earliestCooldownWait(cfg, keys)
+			if startedAllCooling || !ok || wait > keyTransientCooldownDuration {
+				break
+			}
 		}
-		if retries >= llmRetries {
-			// 预算用尽:最后的失败不再发"重试"事件,失败由 run:error
-			// 呈现——与单 key 适配器路径的语义一致。
+		retryNum, retryMax, ok := takeModelRetry(ctx)
+		if !ok {
 			break
 		}
-		retries++
+		retries = retryNum
 		wait := time.Duration(0)
 		if !probedAllCooling {
 			// 瞬时错误(429/5xx/网络):切换前短暂退避,避免多个 key 同时
 			// 打向同一故障端点。全部冷却后的等待由上面的冷却分支承担,
 			// 不再叠加退避。
 			wait = llmRetryDelayForError(retries, err)
+		}
+		emitLLMRetryEventForKey(onEvent, retries, retryMax, err, wait, idx, len(keys))
+		if wait > 0 {
 			if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {
 				return nil, waitErr
 			}
 		}
-		emitLLMRetryEventForKey(onEvent, retries, llmRetries, err, wait, idx, len(keys))
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("all API keys are cooling down, try again later")

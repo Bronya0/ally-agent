@@ -2418,12 +2418,14 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		var toolProgress *toolCallProgressTracker
 		var toolBatchID string
 		var err error
-		// 轮次重试预算统一取自"LLM 请求重试次数"设置(单一来源):流式输出
-		// 中断(已产出内容,适配器/多 key 循环不敢重试防重复输出)或空响应
-		// 时整轮重来。pre-stream 失败已在 streamModelResponse 内部用同一
-		// 预算重试过,这里不再叠加,避免 (N+1)×(N+1) 组合爆炸。
+		// 一步内的适配器重试、换 key、上下文恢复和整轮重试共用预算。
 		maxTurnRetries := effectiveLLMRetries(cfg)
-		for turnAttempt := 0; ; turnAttempt++ {
+		retryCtx := withModelRetryBudget(ctx, cfg)
+		retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, func() bool {
+			_, changed := repairRequestMessages(messages)
+			return changed
+		})
+		for {
 			toolCalls = []openai.ToolCall{}
 			toolBatchID = fmt.Sprintf("%d", step)
 			emittedEvents := false
@@ -2440,11 +2442,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// 计入基线会让下一轮（历史照常增长、催报已消失）在重叠段上撞出一次假漂移。
 			// 指纹的职责是盯住"持久化的那段被谁改了"，一次性消息按定义不在其列。
 			a.noteRequestPrefix(sessionID, contextLockLaneChat, cfg, messages, tools)
-			wireCtx, wireMessages := ctx, requestMessages
+			wireCtx, wireMessages := retryCtx, requestMessages
 			if bd.WorkspaceHandoff > 0 {
 				// Source deletion can remove the captured handoff between requests.
 				if handoffAvailable() {
-					wireCtx, wireMessages = withWorkspaceHandoff(ctx, requestMessages, handoff)
+					wireCtx, wireMessages = withWorkspaceHandoff(retryCtx, requestMessages, handoff)
 				} else {
 					handoff = ""
 					bd = syncBreakdown(messages, false)
@@ -2497,9 +2499,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				end = runOutcome{kind: "cancelled", message: "已取消"}
 				return
 			}
-			if maxTurnRetries > 0 && isProvider400Error(err) && !sanitizedThisStep {
+			if hasModelRetry(retryCtx) && isProvider400Error(err) && !sanitizedThisStep {
 				sanitizedThisStep = true
 				if isAnthropicSignatureRejectionError(err) {
+					takeModelRetry(retryCtx)
+					retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, nil)
 					requestTrigger = "signature_recovery"
 					a.reasoningStash.clearReasoningScope(reasoningReplayScope(cfg))
 					messages = stripReasoningContent(messages)
@@ -2510,8 +2514,10 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				}
 				// 修复只清洗历史：开头的系统段是这份请求自己的（见
 				// sanitizeRequestMessages），丢了它整轮就没有任何规则可依。
-				repaired := sanitizeRequestMessages(messages)
-				if len(repaired) < len(messages) {
+				repaired, changed := repairRequestMessages(messages)
+				if changed {
+					takeModelRetry(retryCtx)
+					retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, nil)
 					requestTrigger = "history_recovery"
 					messages = repaired
 					requestMessages = messages
@@ -2526,7 +2532,8 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// reason="overflow" + willRetry)，压缩后请求不再超窗、run 得以继续。
 			// 压缩本身也失败时(压缩请求用同一份历史、同一个模型，超窗时它同样会
 			// 失败)把两条原因一起报出来，用户才知道只能删历史自救。
-			if maxTurnRetries > 0 && shouldRecoverContextOverflow(err, emittedEvents, overflowCompacted) {
+			if hasModelRetry(retryCtx) && shouldRecoverContextOverflow(err, emittedEvents, overflowCompacted) {
+				takeModelRetry(retryCtx)
 				overflowCompacted = true
 				requestTrigger = "overflow_recovery"
 				newMessages, payload, compactErr := a.compactRunHistory(ctx, cfg, sessionID, compactReasonOverflow, req, messages, bd.Total)
@@ -2536,6 +2543,8 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				}
 				tools = a.buildToolsForSession(sessionID, cfg)
 				ctx = withBuiltinToolAvailability(ctx, tools)
+				retryCtx = context.WithValue(ctx, modelRetryBudgetKey{}, retryCtx.Value(modelRetryBudgetKey{}))
+				retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, nil)
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
 				messages = a.ensureMcpCatalog(ctx, cfg, newMessages)
 				bd = syncBreakdown(messages, true)
@@ -2544,11 +2553,8 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				a.emit("run:compacted", payload)
 				continue
 			}
-			// 轮次重试只接管内层无法重试的场景:流中断(已发射事件,内层重试会
-			// 造成重复输出)或空响应(errEmptyModelResponse,内层重试逻辑不覆盖)。
-			// pre-stream 失败已在 streamModelResponse 内部按同一预算退避重试过,
-			// 这里直接失败,避免同一请求被两层循环重复重试。
-			if turnAttempt >= maxTurnRetries || !retryModelTurn(err, emittedEvents) {
+			// 轮次重试接管流中断或空响应，继续消耗同一份预算。
+			if !hasModelRetry(retryCtx) || !retryModelTurn(err, emittedEvents) {
 				// 上游模型服务的报错带来源标记，界面据此提示"这是服务方返回的错误"，
 				// 与 Ally 自身的报错区分开(见 upstreamError)。
 				end = runOutcome{kind: "error", message: err.Error()}
@@ -2557,11 +2563,12 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				}
 				return
 			}
-			wait := llmRetryDelayForError(turnAttempt+1, err)
+			retryNum, _, _ := takeModelRetry(retryCtx)
+			wait := llmRetryDelayForError(retryNum, err)
 			notePerfRetry(ctx, err, wait)
 			requestTrigger = "turn_retry"
 			a.emit("run:retry", map[string]any{
-				"runId": runID, "sessionId": sessionID, "attempt": turnAttempt + 1,
+				"runId": runID, "sessionId": sessionID, "attempt": retryNum,
 				"maxAttempts": maxTurnRetries, "error": err.Error(), "httpStatus": retryHTTPStatus(err), "waitMs": wait,
 				"reason": "stream_interrupted", "discardCurrentResponse": true,
 			})

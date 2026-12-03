@@ -21,7 +21,7 @@ func isPermanentChatGPTError(err error) bool {
 	if !errors.As(err, &e) {
 		return false
 	}
-	return (e.status >= 400 && e.status < 500 && e.status != 429) || slices.Contains([]string{
+	return slices.Contains([]string{
 		"subscription_sharing_user_not_eligible", "subscription_sharing_usage_limit_exceeded",
 		"subscription_sharing_unsupported_capability", "subscription_sharing_route_not_supported",
 		"subscription_sharing_invalid_user", "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context",

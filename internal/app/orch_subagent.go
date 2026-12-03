@@ -214,7 +214,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 		// Match the main loop: pre-output failures already exhausted the
 		// adapter/key-pool budget, including OAuth. Retry only interrupted
 		// output or a successful but empty response here.
-		maxRetries := effectiveLLMRetries(cfg)
+		retryCtx := withModelRetryBudget(ctx, cfg)
 		var modelResp *modelStreamResult
 		var err error
 		for attempt := 0; ; attempt++ {
@@ -223,7 +223,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 				reason = "turn_retry"
 			}
 			var emitted bool
-			modelResp, emitted, err = compaction.streamTurn(a, perfReason(ctx, reason), cfg, run, &messages, tools, notice, step, budget)
+			modelResp, emitted, err = compaction.streamTurn(a, perfReason(retryCtx, reason), cfg, run, &messages, tools, notice, step, budget)
 			terminal := false
 			if err == nil {
 				if stopErr := modelResponseStopError(cfg, modelResp); stopErr != nil {
@@ -240,8 +240,9 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 			if ctx.Err() != nil {
 				return a.cancelSubagentRun(run, sessionID, step), ctx.Err()
 			}
-			if !terminal && attempt < maxRetries && retryModelTurn(err, emitted) {
-				wait := llmRetryDelayForError(attempt+1, err)
+			if !terminal && hasModelRetry(retryCtx) && retryModelTurn(err, emitted) {
+				retryNum, _, _ := takeModelRetry(retryCtx)
+				wait := llmRetryDelayForError(retryNum, err)
 				notePerfRetry(ctx, err, wait)
 				if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {
 					return a.cancelSubagentRun(run, sessionID, step), waitErr
