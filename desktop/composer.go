@@ -778,7 +778,10 @@ func (a *desktop) thinkingTokensLine(c *ui.Context, count int) {
 // runSpinner draws a continuous, staggered wave in a fixed 15x16 box.
 // Only painting is scheduled; messages and layout are not rebuilt per frame.
 func (a *desktop) runSpinner(c *ui.Context) {
-	color := a.secondaryInk()
+	statusWave(c, a.secondaryInk())
+}
+
+func statusWave(c *ui.Context, color ui.Color) {
 	reduced := uikit.StillMotion(c)
 	ui.Box(c).Width(15).Height(16).Draw(func(p *ui.Painter, r ui.Rect) {
 		if !reduced {
@@ -821,11 +824,12 @@ func thinkingBarHeight(elapsed time.Duration, index int) float32 {
 
 func (a *desktop) retryBanner(c *ui.Context, info *retryInfo) {
 	p := a.currentPalette()
+	statusWave(c, c.Theme().Warning)
+	errText := info.Error
 	if info.HTTPStatus >= 400 && info.HTTPStatus <= 599 {
-		ui.Text(c, fmt.Sprint(info.HTTPStatus)).FontSize(fsTiny).TextColor(c.Theme().Warning).Shrink(0)
+		errText = fmt.Sprintf("%d %s", info.HTTPStatus, errText)
 	}
-	ui.Spinner(c).Size(13, 13).TextColor(c.Theme().Warning).Label(locales.Text("请求重试中"))
-	msg := fmt.Sprintf(locales.Text("重试中 %d/%d：%s"), info.Attempt, info.MaxAttempts, info.Error)
+	msg := fmt.Sprintf(locales.Text("重试中 %d/%d：%s"), info.Attempt, info.MaxAttempts, errText)
 	uikit.Tooltip(c, ui.Text(c, msg).FontSize(fsTiny).TextColor(c.Theme().Warning).Basis(0).Grow(1).MinWidth(0).SingleLine(), msg)
 	if info.TotalKeys > 1 {
 		ui.Text(c, fmt.Sprintf(locales.Text("第 %d/%d 个 Key 失败"), info.KeyIndex+1, info.TotalKeys)).FontSize(fsTiny).TextColor(p.muted).Shrink(0)
