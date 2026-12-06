@@ -59,31 +59,8 @@ func toolHistoryMetadataFor(call openai.ToolCall, field string, result toolResul
 	}
 	var headers []string
 	if result.OK {
-		switch normalizeToolName(call.Function.Name) {
-		case "read", "remote_read":
-			var r BatchReadResult
-			if decodeToolHistoryData(result.Data, &r) {
-				for _, missing := range r.Missing {
-					headers = append(headers, firstToolHistoryLine(renderReadResultForModel(BatchReadResult{Missing: []ReadPathStatus{missing}})))
-				}
-				for _, file := range r.Files {
-					file.Content = ""
-					headers = append(headers, firstToolHistoryLine(renderReadResultForModel(BatchReadResult{Files: []BatchReadResultItem{file}})))
-				}
-			}
-		case "edit", "remote_edit":
-			var r MultiEditResult
-			if decodeToolHistoryData(result.Data, &r) {
-				// This formatter puts all metadata before its body. Construct the
-				// header-only projection from the typed result, never its text.
-				r.Summary, r.Validation, r.Warnings = "", "", nil
-				text := renderMultiEditResultForModel(r)
-				for line := range strings.SplitSeq(text, "\n") {
-					if strings.HasPrefix(line, "// edit |") {
-						headers = append(headers, line)
-					}
-				}
-			}
+		if spec, ok := toolSpecs[normalizeToolName(call.Function.Name)]; ok && spec.historyHeaders != nil {
+			headers = spec.historyHeaders(&result)
 		}
 	}
 	if len(headers) == 0 {

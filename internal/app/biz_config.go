@@ -797,6 +797,9 @@ func (a *App) saveSettingsConfig(update func(*ConfigState) error) error {
 
 func (a *App) TestModelConnection(model ModelConfig) error {
 	cfg := a.configForModelEntry(model)
+	// 连接测试只报告第一次响应。默认的重试预算会把一个确定性 400 退避成
+	// 半分钟才报错，用户看到的是「点了没反应」；配错 key/地址该立刻说清楚。
+	cfg.LLMRetries = 0
 	if cfg.Model == "" {
 		return errors.New("model is required")
 	}

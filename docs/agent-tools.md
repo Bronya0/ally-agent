@@ -25,11 +25,12 @@ flowchart LR
 | schema 查找（按工具名） | `builtins.go:98` `BuiltinSchema` |
 | 内置工具集组装 | `biz_mcp.go` 的 `buildToolsForSession` 和 `buildToolsForConfig` |
 | MCP 注册、目录与调用 | `biz_mcp.go` 和 `biz_mcp_registry.go` |
-| 分发 | `app.go:2375` `executeTool` |
-| 参数契约（宽容解码 + schema 闸门） | `app.go:2399` `decodeJSON` + `internal/tools/schemautil/validate.go` + `internal/tools/toolcall/` |
+| 分发（前缀校验 + 查表） | `app.go` 的 `executeTool` |
+| 工具清单（执行体 / 模型正文 / 摘要 / 历史卡片头） | `internal/app/tool_specs.go` 的 `toolSpecs`；执行体在 `tool_exec_specs.go` |
+| 参数契约（宽容解码 + schema 闸门） | `decodeToolArguments`（各执行体调用）+ `internal/tools/schemautil/validate.go` + `internal/tools/toolcall/` |
 | 编排（绑定 `*App` 状态） | `internal/app/orch_*.go` |
 | 纯算法 | `internal/tools/<name>/` |
-| 结果信封与模型视图 | `internal/app/infra_result.go` |
+| 结果信封 | `internal/app/infra_result.go`；模型正文与摘要见 `tool_specs.go` |
 | 批次策略 | `internal/app/orch_batch_policy.go` |
 
 本地内容搜索统一通过 `command` 执行 `rg`；内置 `grep` 已移除。本地命令和后台服务在执行前拒绝 `grep` / `egrep` / `fgrep`，返回 `E_COMMAND_BLOCKED`。英文用法由 `ContentSearchRule` 与 `ContentSearchGuidance` 提供，主对话和子代理共用定位与批量读取规则。远端通过 `remote_run_command` 默认使用 `grep`；仅在已知服务器安装了 `rg` 时使用它，不为搜索额外探测或安装。本地 `command` 与后台 `service` 都优先使用 Ally 可执行文件旁的 `tools/rg`（Windows 为 `tools/rg.exe`）：有可执行的随包版才把该目录置于命令的 `PATH` 最前，否则保持原有顺序并回退到系统版。不会修改系统 `PATH`。
@@ -76,7 +77,7 @@ func functionTool(name, desc string, params map[string]any) openai.Tool {  // :4
 
 运行时消息携带按服务器和工具名排序的 MCP 目录。「上下文加载 → MCP 工具清单」开启且 ToolExec 可用时，目录在同一会话只发送一次；目录变更不追加，成功压缩移除旧目录后才补新目录。关闭清单不停止连接、不改变工具权限；目录和系统前缀共用自动加载总预算，超限拒发而不静默隐藏工具。用 `ToolSearch({"query":["github.search_repositories","mysql.list_tables"]})` 一次取回多项完整定义。`query` 的每一项要么是精确的 `server_id.tool_name`，要么是服务器 ID，后者展开该服务器下全部工具；结果按传入顺序返回。没有模糊匹配，不确定名字就看目录。每项独立返回结果或错误，查询全程读取本地注册表。已知参数时可以直接用 `ToolExec({"name":"mysql.list_tables","arguments":{}})`。执行时检查目标是否仍可用，并按当前服务端 InputSchema 校验。工具名区分大小写，服务器 ID 中的点转义为 `%2E`。
 
-## 三、分发层：`executeTool` 是唯一入口（`app.go:2375`）
+## 三、分发层：`executeTool` 是唯一入口
 
 主循环、子代理、计划任务三条路径都调用它，因此所有公共契约在这里收口：
 
@@ -86,27 +87,26 @@ defer func(){ if r := recover(); r != nil {       // ① handler panic → E_TOO
 name = normalizeToolName(name)                     // ② 小写 + 别名/弃用名归一
 if toolcall.IsTruncatedArguments(string(args)) {   // ③ 流式截断参数一律不执行
     return toolErrorResult(codedToolError("E_TRUNCATED_ARGS", ...)) }
-switch name {
-case "fetch": ...  /* 工具分支以实际注册清单为准 */
-case "skill": ...
-case "toolsearch", "toolexec": ...               // ④ 按 MCP 注册表定位目标
-default:
-    err = fmt.Errorf("unknown tool: %s", name)
-}
+spec, ok := toolSpecs[name]                        // ④ 按工具名查一次表
+if !ok || spec.execute == nil {
+    return toolErrorResult(fmt.Errorf("unknown tool: %s", name)) }
+data, argWarnings, err := spec.execute(a, toolCall{ctx: ctx, cfg: cfg, sessionID: sessionID, name: name, args: args})
 if err != nil { return toolErrorResult(err) }
-return toolResult{OK: true, Data: data, Warnings: argWarnings}   // app.go:2797
+return toolResult{OK: true, Data: data, Warnings: argWarnings}
 ```
+
+表是一项工具的全部知识：执行体、给模型看的正文、界面摘要、历史卡片头都在同一个条目里，按工具名分发不再散在多份 switch。新增工具时漏登记会直接让 `TestEveryBuiltinToolHasOneTableEntry` 红掉。
 
 要点：
 
 - **① panic 隔离**：循环跑在独立 goroutine 里，一次 handler panic 逃逸就会带走整个应用；文件变更阶段 panic 还会带着悬空 `tool_calls` 进入 deferred 检查点落盘。这里统一转成工具错误，循环继续。
 - **② 归一化收在一处**（`NormalizeName`）：历史会话里的旧工具名靠别名映射继续可用；不要在别处用排除式补丁（`!= 'specal_case'`）替代归一。
 - **③ 截断参数的唯一契约**是 `toolcall.TruncatedArgumentsMarker`。
-- **④ MCP 调用**按实时注册表检查目标权限，历史目录和已查询的 Schema 供模型参考。
+- **④ MCP 调用**在 `toolexec` 的执行体里按实时注册表检查目标权限，历史目录和已查询的 Schema 供模型参考。
 
-## 四、参数契约：`decodeJSON` + schema 闸门 + `toolcall` 包
+## 四、参数契约：`decodeToolArguments` + schema 闸门 + `toolcall` 包
 
-`decodeJSON`（`app.go:2399`）是「宽容解码、严格报错」的示范：
+`decodeToolArguments`（每个工具的执行体调用它）是「宽容解码、严格报错」的示范：
 
 | 情况 | 处理 |
 |---|---|
@@ -116,7 +116,7 @@ return toolResult{OK: true, Data: data, Warnings: argWarnings}   // app.go:2797
 | 类型 / schema 错 | 失败报错，且**不能**误标成截断（历史上这个混淆让老的 `oldString` 调用看起来像耗尽了 max_tokens） |
 | 参数是截断标记 | `E_TRUNCATED_ARGS` 直接拒绝执行 |
 
-**schema 闸门**（`app.go:2399` 内 → `schemautil.ValidateArgs`，`internal/tools/schemautil/validate.go`）：内置工具的入参在解码后按它自己的 schema 校验一次，支持 `type` / `required` / `additionalProperties` / `items` / `min–maxItems` / `min–maxLength`（按字符）/ `pattern` / `enum` / `const` / `minimum` / `maximum` / `anyOf` / `oneOf` / `allOf` / `not`，报告带路径（`changes[0].newText`）且一次列多个问题。两条约定：**`null` 等于「没提供」**（跳过类型检查，也不再满足 `required`），未被声明用到的关键字忽略不拒。它针对「模型看到的就是它要遵守的」这件事——同名规则不再一处写在提示词、一处写在 handler：
+**schema 闸门**（`decodeToolArguments` 内 → `schemautil.ValidateArgs`，`internal/tools/schemautil/validate.go`）：内置工具的入参在解码后按它自己的 schema 校验一次，支持 `type` / `required` / `additionalProperties` / `items` / `min–maxItems` / `min–maxLength`（按字符）/ `pattern` / `enum` / `const` / `minimum` / `maximum` / `anyOf` / `oneOf` / `allOf` / `not`，报告带路径（`changes[0].newText`）且一次列多个问题。两条约定：**`null` 等于「没提供」**（跳过类型检查，也不再满足 `required`），未被声明用到的关键字忽略不拒。它针对「模型看到的就是它要遵守的」这件事——同名规则不再一处写在提示词、一处写在 handler：
 
 - `ToolExec` 的外层参数按内置工具契约校验。嵌套的 `arguments` 保留原样，按服务端原始 JSON Schema 校验。
 - 每条声明必须能过闸才能存在：`TestEveryBuiltinSchemaIsEnforceable`（strict object + pattern 可编译）、`TestExecuteToolGatesEveryBuiltinTool`（25 个名字逐个验闸）守住。
@@ -186,7 +186,7 @@ type toolResult struct {                       // infra_result.go:19
 
 `injectEnvelopeWarnings` 把参数警告合并进 `data.warnings`，解析失败就退化成追加一行纯文本——**通知必须送达模型**。
 
-`toolResultSummary`（`infra_result.go:60`）是给人看的短摘要（如 `3 files · +12 -4`、`exit 0 (2s)`），子代理卡片用它展示进度（`orch_subagent.go:333`）。时长统一走 `FormatDurationMS` 的整秒格式，卡片、摘要与任务中心读同一个数。
+`toolResultSummary`（`tool_specs.go`）是给人看的短摘要（如 `3 files · +12 -4`、`exit 0 (2s)`），子代理卡片用它展示进度（`orch_subagent.go:333`）。时长统一走 `FormatDurationMS` 的整秒格式，卡片、摘要与任务中心读同一个数。
 
 ## 七、批次策略：按 stage 调度
 
@@ -219,9 +219,9 @@ type toolResult struct {                       // infra_result.go:19
 
 ## 九、建议阅读顺序
 
-1. `app.go:2375-2798` —— 分发 + `decodeJSON`
+1. `app.go` 的 `executeTool` —— 前缀校验 + 查表；`tool_specs.go` / `tool_exec_specs.go` —— 工具清单与执行体
 2. `internal/tools/toolcall/toolcall.go` 全文（179 行，规则最集中）
-3. `infra_result.go:19-48`、`178-1213` —— 信封 + 模型视图
+3. `infra_result.go` 的信封与各工具格式化函数，`tool_specs.go` 的模型正文/摘要投影
 4. `orch_batch_policy.go` 全文 —— 批次策略
 5. `orch_fence.go` 全文 —— 安全围栏
 6. `builtins.go:117-512` + `514-763` —— schema 生成与 strict 化

@@ -10,6 +10,7 @@ package shared
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 
@@ -136,6 +137,14 @@ var builtinSchemaCache = struct {
 // callers must not mutate it.
 func BuiltinSchema(name string) (map[string]any, bool) {
 	name = NormalizeName(name)
+	if name == "http_request" {
+		name = "fetch"
+	}
+	schema, ok := declaredSchemas()[name]
+	return schema, ok
+}
+
+func declaredSchemas() map[string]map[string]any {
 	builtinSchemaCache.once.Do(func() {
 		byName := make(map[string]map[string]any)
 		for _, tool := range chatToolsUncached() {
@@ -150,11 +159,21 @@ func BuiltinSchema(name string) (map[string]any, bool) {
 		}
 		builtinSchemaCache.byName = byName
 	})
-	if name == "http_request" {
-		name = "fetch"
+	return builtinSchemaCache.byName
+}
+
+// DeclaredNames lists every built-in tool name that has a declaration, sorted.
+// It includes the names Builtins() withholds from the model-facing list
+// (web_fetch, list_files): the API and UI still execute them, so anything that
+// switches on tool names must cover them too.
+func DeclaredNames() []string {
+	byName := declaredSchemas()
+	names := make([]string, 0, len(byName))
+	for name := range byName {
+		names = append(names, name)
 	}
-	schema, ok := builtinSchemaCache.byName[name]
-	return schema, ok
+	sort.Strings(names)
+	return names
 }
 
 func chatToolsUncached() []openai.Tool {

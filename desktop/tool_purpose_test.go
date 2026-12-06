@@ -241,11 +241,13 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 	emit("tool:update", "second", "read", `{"purpose":"检查后续配置","files":[]}`, false)
 	tt.Frame()
 	texts := tt.Texts()
-	first := slices.Index(texts, "检查配置入口")
-	second := slices.Index(texts, "检查后续配置")
 	command := slices.Index(texts, groupPurposeFallbacks[3])
-	if first < 0 || second <= first || command <= second {
-		t.Fatalf("descriptions did not follow call order after out-of-order updates: %v", texts)
+	second := slices.Index(texts, "检查后续配置")
+	first := slices.Index(texts, "检查配置入口")
+	// 折叠行按最新调用在前（见 TestGroupHeaderNamesTheCallsThatFit）：命令是最后
+	// 加入的，排在首位；second 的补全更新没有改动它的原始位置，仍在 first 前面。
+	if first < 0 || second < 0 || command < 0 || !(command < second && second < first) {
+		t.Fatalf("descriptions did not follow newest-call-first order: %v", texts)
 	}
 	emit("tool:start", "last", "read", `{"purpose":"读取最终配置`)
 	tt.Frame()
@@ -254,7 +256,14 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 	}
 	emit("tool:update", "last", "read", `{"purpose":"读取最终配置","files":[]}`, false)
 	tt.Frame()
-	if tt.HasText("检查配置入口") || !tt.HasText("读取最终配置") {
-		t.Fatal("ready fourth call did not replace the oldest description")
+	// 折叠行最多列 toolGroupVisibleLimit 条：第四条还在容量内，第一条不会被挤掉。
+	if !tt.HasText("检查配置入口") || !tt.HasText("读取最终配置") {
+		t.Fatalf("fourth call should still fit the folded row: %v", tt.Texts())
+	}
+	emit("tool:update", "fifth", "read", `{"purpose":"检查尾部配置","files":[]}`, false)
+	tt.Frame()
+	// 第五条进来时，最旧的一条（检查配置入口）退出折叠行。
+	if tt.HasText("检查配置入口") || !tt.HasText("检查尾部配置") {
+		t.Fatalf("newest call did not evict the oldest description: %v", tt.Texts())
 	}
 }
