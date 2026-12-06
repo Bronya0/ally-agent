@@ -2,6 +2,7 @@ package desktop
 
 import (
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	"context"
 	"errors"
 	"fmt"
@@ -65,44 +66,76 @@ func TestHiddenWorkspaceStaysHiddenAfterSessionIndexChanges(t *testing.T) {
 	}
 }
 
-func TestRailWorkspaceClickAlwaysAddsTab(t *testing.T) {
+// A workspace's row folds its sessions open and shut; the plus beside it is
+// what opens a session there, so clicking the row never spawns tabs.
+func TestRailWorkspaceGroupFoldsAndOpensSession(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "project")
-	other := filepath.Join(t.TempDir(), "other")
-	a := &desktop{prefs: defaultPrefs(), page: "chat", tabs: []*conversation{
-		{ID: "first", Workspace: root}, {ID: "second", Workspace: other},
-	}, active: 1}
+	a := &desktop{prefs: defaultPrefs(), page: "models"}
+	a.prefs.RailExpanded = true
+	a.prefs.RecentWorkspaces = []string{root}
+	a.sessions = []backend.SessionIndexEntry{{ID: "s1", Workspace: root, Title: "first"}}
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(240).Children(func() { a.railWorkspaceRow(c, root, "project", root) })
-	}, 300, 100)
-	for i := 0; i < 2; i++ {
-		if err := tt.Click("project"); err != nil {
-			t.Fatal(err)
-		}
-		if len(a.tabs) != 3+i || a.active != len(a.tabs)-1 || a.current().Workspace != root {
-			t.Fatalf("click %d did not add a workspace tab: tabs=%d active=%d", i, len(a.tabs), a.active)
-		}
-		if a.tabs[0].ID != "first" || a.tabs[1].ID != "second" || a.current().ID == a.tabs[0].ID {
-			t.Fatal("opening a workspace changed existing tab order or reused a session")
-		}
+		ui.Column(c).Width(240).Children(func() { a.railBody(c, &a.prefs.RailWidth) })
+	}, 300, 600)
+	label := workspaceLabel(root)
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.tabs) != 0 {
+		t.Fatalf("clicking a workspace row opened a tab: %d", len(a.tabs))
+	}
+	if !a.railGroupOpen(root) {
+		t.Fatal("clicking the row did not fold the workspace open")
+	}
+	if _, ok := tt.Find("first"); !ok {
+		t.Fatalf("an open workspace shows no sessions: %v", tt.Texts())
+	}
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	if a.railGroupOpen(root) {
+		t.Fatal("the second click did not fold the workspace shut")
+	}
+	if _, ok := tt.Find("first"); ok {
+		t.Fatal("a folded workspace still lists its sessions")
+	}
+	// The plus beside the name is what opens a session in that workspace.
+	row, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("missing workspace row: %v", tt.Texts())
+	}
+	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+	if err := tt.Click("新建会话"); err != nil {
+		t.Fatalf("the workspace's new-session action: %v", err)
+	}
+	if len(a.tabs) != 1 || !sameWorkspace(a.current().Workspace, root) {
+		t.Fatalf("new session opened elsewhere: tabs=%d", len(a.tabs))
 	}
 }
 
-func TestRailWorkspaceOrderDoesNotFollowVisits(t *testing.T) {
+// The tree lists workspaces in visit order, the workspace looked at last first,
+// and a query narrows it by workspace name or session title.
+func TestRailTreeKeepsVisitOrderAndFilters(t *testing.T) {
 	root := t.TempDir()
 	alpha, zeta := filepath.Join(root, "alpha"), filepath.Join(root, "zeta")
 	a := &desktop{prefs: defaultPrefs(), tabs: []*conversation{{ID: "a", Workspace: alpha}, {ID: "z", Workspace: zeta}}}
 	a.activateTab(0)
 	a.activateTab(1)
-	want := []string{alpha, zeta}
-	if got := railWorkspacesMatching(a.workspaceHistoryRoots(), ""); !reflect.DeepEqual(got, want) {
-		t.Fatalf("initial order=%v, want %v", got, want)
+	workspaceRows := func() []string {
+		var roots []string
+		for _, group := range a.railGroups(a.railTreeKey()).groups {
+			roots = append(roots, group.root)
+		}
+		return roots
 	}
-	a.activateTab(0)
-	if got := railWorkspacesMatching(a.workspaceHistoryRoots(), ""); !reflect.DeepEqual(got, want) {
-		t.Fatalf("switching workspace reordered rows: %v", got)
+	if got := workspaceRows(); !reflect.DeepEqual(got, []string{zeta, alpha}) {
+		t.Fatalf("tree order=%v, want the last visit first", got)
 	}
-	if got := railWorkspacesMatching(a.workspaceHistoryRoots(), "ZET"); !reflect.DeepEqual(got, []string{zeta}) {
-		t.Fatalf("filtered rows=%v", got)
+	a.railWSSearch = railSearchState{open: true, query: "ZET"}
+	groups := a.railGroups(a.railTreeKey()).groups
+	if len(groups) != 1 || !sameWorkspace(groups[0].root, zeta) || !groups[0].open {
+		t.Fatalf("filtered groups=%v", groups)
 	}
 }
 
@@ -125,7 +158,7 @@ func TestWorkspaceMenuIncludesEmptyOpenedWorkspaceAndUpdatesOrder(t *testing.T) 
 	}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).Children(func() {
-			a.workspaceHistoryMenu(c.Key("add"), func(b ui.Element) { b.Size(30, 30).Label("add") })
+			a.workspaceHistoryMenu(c.Key("add"), ui.AnchorBottomRight, ui.AnchorTopRight, func(b ui.Element) { b.Size(30, 30).Label("add") })
 		})
 	}, 700, 500)
 	if err := tt.Click("add"); err != nil {
@@ -270,5 +303,91 @@ func TestDeletedWorkspaceStaysOutWhileItsTabIsOpen(t *testing.T) {
 	a.activateTab(a.active)
 	if got := a.workspaceHistoryRoots(); len(got) != 1 {
 		t.Fatalf("adding the workspace again left %v", got)
+	}
+}
+
+// A workspace with more sessions than its window holds lists them all: the window
+// scrolls inside instead of hiding the rest behind a row of its own.
+func TestRailSessionListScrollsInsideItsWindow(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{prefs: defaultPrefs()}
+	a.prefs.RailWidth, a.prefs.RailExpanded, a.prefs.RailWorkspaceOpen = 230, true, true
+	a.prefs.RecentWorkspaces = []string{root}
+	a.prefs.RailGroupOpen = map[string]bool{workspaceKey(root): true}
+	const total = 12
+	for i := 0; i < total; i++ {
+		a.sessions = append(a.sessions, backend.SessionIndexEntry{ID: fmt.Sprint(i), Workspace: root, Title: fmt.Sprintf("s%02d", i)})
+	}
+	groups := a.railGroups(a.railTreeKey()).groups
+	if len(groups) != 1 || len(groups[0].sessions) != total {
+		t.Fatalf("the group lists %d of %d sessions", len(groups), total)
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { a.railBody(c, &a.prefs.RailWidth) })
+	}, 400, 700)
+	tt.SetPreferences(ui.Preferences{TextScale: 1})
+	tt.Frame()
+	// The window holds four rows, not the whole list: the last session waits below,
+	// and scrolling the list brings it in.
+	last := fmt.Sprintf("s%02d", total-1)
+	if r, ok := tt.Find(last); ok && r.H > 0 {
+		t.Fatalf("the whole list shows at once: %v", r)
+	}
+	first, ok := tt.Find("s00")
+	if !ok {
+		t.Fatal("the list shows no sessions")
+	}
+	for i := 0; i < total; i++ {
+		if r, ok := tt.Find(last); ok && r.H > 0 {
+			return
+		}
+		tt.Scroll(first.X+10, first.Y+first.H/2, 0, railSessionRowHeight)
+		tt.Advance(100 * time.Millisecond)
+	}
+	t.Fatal("the list does not scroll to its last session")
+}
+
+// Opening a session shows the group it belongs to, even when that workspace was
+// folded shut the last time the tree was used.
+func TestRailOpensTheGroupOfTheOpenSession(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{prefs: defaultPrefs(), tabs: []*conversation{{ID: "s", Workspace: root}}}
+	a.prefs.RailGroupOpen = map[string]bool{workspaceKey(root): false}
+	a.activateTab(0)
+	if !a.railGroupOpen(root) {
+		t.Fatal("opening a session left its workspace folded")
+	}
+}
+
+// A workspace row's delete action floats over the row that folds it on a press.
+// The press has to reach the action alone: deleting history must not also fold
+// the group it was listing.
+func TestRailWorkspaceDeleteDoesNotFoldTheGroup(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{prefs: defaultPrefs()}
+	a.prefs.RailWidth, a.prefs.RailExpanded, a.prefs.RailWorkspaceOpen = 230, true, true
+	a.prefs.RecentWorkspaces = []string{root}
+	a.prefs.RailGroupOpen = map[string]bool{workspaceKey(root): true}
+	a.sessions = []backend.SessionIndexEntry{{ID: "one", Workspace: root, Title: "one"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(a.theme())
+		ui.Column(c).Fill().Children(func() { a.railBody(c, &a.prefs.RailWidth) })
+	}, 500, 700)
+	tt.SetPreferences(ui.Preferences{TextScale: 1})
+	tt.Frame()
+	row, ok := tt.Find(workspaceLabel(root))
+	if !ok {
+		t.Fatalf("no workspace row: %v", tt.Texts())
+	}
+	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+	del, ok := tt.Find(locales.Text(workspaceDeleteHint))
+	if !ok {
+		t.Fatalf("the row has no delete action: %v", tt.Texts())
+	}
+	tt.ClickAt(del.X+del.W/2, del.Y+del.H/2)
+	tt.Frame()
+	if open, ok := a.prefs.RailGroupOpen[workspaceKey(root)]; ok && !open {
+		t.Fatal("the delete action folded the group")
 	}
 }

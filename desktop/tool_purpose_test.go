@@ -10,9 +10,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestGroupHeaderShowsLatestFourCallsFirst(t *testing.T) {
+// The folded row names the newest calls first, and only as many as it has room
+// for: a wide window lists a whole run, a narrow one keeps the newest alone rather
+// than squeezing every name into an ellipsis.
+func TestGroupHeaderNamesTheCallsThatFit(t *testing.T) {
 	a := &desktop{}
-	longPurpose := strings.Repeat("检查文件末尾内容", 12)
 	const prefix = "目的："
 	makeCall := func(id, name, purpose string) map[string]any {
 		m := groupCommand(id, name, "success")
@@ -23,32 +25,31 @@ func TestGroupHeaderShowsLatestFourCallsFirst(t *testing.T) {
 		makeCall("old-list", "list", "查看目录结构"),
 		makeCall("first-command", "command", "测试项目"),
 		makeCall("read", "read", "检查消息渲染"),
-		makeCall("second-command", "command", longPurpose),
+		makeCall("second-command", "command", "更新后的命令说明"),
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		ui.Column(c).FillWidth().Padding(24).Children(func() { a.toolActivityGroupCard(c, conv, 0) })
-	}, 900, 500)
-	check := func(want ...string) {
-		t.Helper()
+	labels := func(width int) []string {
+		tt := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(a.theme())
+			c.DisableAnimations()
+			ui.Column(c).FillWidth().Padding(24).Children(func() { a.toolActivityGroupCard(c, conv, 0) })
+		}, width, 500)
+		// The row sizes itself from the frame before, so it needs two to settle.
+		tt.Frame()
+		tt.Frame()
 		var got []string
 		for _, text := range tt.Texts() {
 			if purpose, ok := strings.CutPrefix(text, prefix); ok {
 				got = append(got, purpose)
 			}
 		}
-		if !slices.Equal(got, want) {
-			t.Fatalf("group header purposes = %q, want %q", got, want)
-		}
+		return got
 	}
-	check(longPurpose, "检查消息渲染", "测试项目", "查看目录结构")
-	conv.Messages[3]["purpose"] = prefix + "更新后的命令说明"
-	tt.Frame()
-	check("更新后的命令说明", "检查消息渲染", "测试项目", "查看目录结构")
-	conv.Messages = append(conv.Messages, makeCall("third-command", "command", "执行最后验证"), makeCall("fourth-command", "command", "确认测试结果"))
-	tt.Frame()
-	check("确认测试结果", "执行最后验证", "更新后的命令说明", "检查消息渲染")
+	if got := labels(900); !slices.Equal(got, []string{"更新后的命令说明", "检查消息渲染", "测试项目", "查看目录结构"}) {
+		t.Fatalf("a wide row names %q", got)
+	}
+	if got := labels(240); !slices.Equal(got, []string{"更新后的命令说明"}) {
+		t.Fatalf("a narrow row names %q", got)
+	}
 }
 
 func TestPurposeGroupDisclosesCallsBeforeFilesAndOutput(t *testing.T) {

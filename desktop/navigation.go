@@ -42,6 +42,9 @@ func navItem(c *ui.Context, id, label, iconName string, expanded, active bool, t
 	return navItemOn(c, ui.ButtonBase(c.Key(id)), label, iconName, expanded, active, trailing, ink...)
 }
 
+// navItemOn draws one sidebar entry. The active entry wears the accent tint and
+// keeps its label in the primary ink: an accent label on a warm tint read as a
+// warning colour, and the rail's labels are content, not actions.
 func navItemOn(c *ui.Context, b ui.Element, label, iconName string, expanded, active bool, trailing func(), ink ...ui.Color) ui.Element {
 	t := c.Theme()
 	b.Height(heightRailItem).Justify(ui.Start).
@@ -56,9 +59,10 @@ func navItemOn(c *ui.Context, b ui.Element, label, iconName string, expanded, ac
 		uikit.RightTooltip(c, b, label)
 	}
 	fill, color := ui.Transparent, uikit.SecondaryInk(c, ink)
+	iconColor := color
 	switch {
 	case active:
-		fill, color = t.Accent.Alpha(0.09), t.Accent
+		fill, color, iconColor = t.Accent.Alpha(0.09), t.Text, t.Accent
 	case b.Hovered():
 		fill, color = t.SurfaceHover, t.Text
 	}
@@ -66,12 +70,12 @@ func navItemOn(c *ui.Context, b ui.Element, label, iconName string, expanded, ac
 	return b.Children(func() {
 		if !expanded {
 			ui.Row(c).Size(heightRailItemCollapsed, heightRailItemCollapsed).Shrink(0).Center().Radius(radiusRailBadge).Children(func() {
-				railIcon(c, iconName, sizeRailIconCollapsed).TextColor(color)
+				railIcon(c, iconName, sizeRailIconCollapsed).TextColor(iconColor)
 			})
 			return
 		}
 		ui.Row(c).FillWidth().Padding(0, railContentInset()).Gap(10).AlignItems(ui.Center).Children(func() {
-			railIcon(c, iconName, sizeRailIcon).TextColor(color)
+			railIcon(c, iconName, sizeRailIcon).TextColor(iconColor)
 			text := ui.Text(c, label).FontSize(fontRailLabel).TextColor(color).SingleLine()
 			if active {
 				text.FontWeight(600)

@@ -20,19 +20,22 @@ import (
 // geometry, section folding and the welcome-page avatar. It lives next to the
 // agent data directory.
 type uiPrefs struct {
-	Appearance         string   `json:"appearance,omitempty"`
-	Palette            int      `json:"palette"`
-	TopNavigation      bool     `json:"topNavigation,omitempty"`
-	RailExpanded       bool     `json:"railExpanded"`
-	RailWidth          float32  `json:"railWidth"`
-	RailWorkspaceOpen  bool     `json:"railWorkspaceOpen"`
-	RailSessionsOpen   bool     `json:"railSessionsOpen"`
-	Avatar             string   `json:"avatar"`
-	RecentModels       []string `json:"recentModels"`
-	RecentWorkspaces   []string `json:"recentWorkspaces,omitempty"`
-	TreeWidth          float32  `json:"treeWidth"`
-	SeenReleaseNotes   string   `json:"seenReleaseNotes"`
-	DismissedUpdateTag string   `json:"dismissedUpdateTag"`
+	Appearance        string  `json:"appearance,omitempty"`
+	Palette           int     `json:"palette"`
+	TopNavigation     bool    `json:"topNavigation,omitempty"`
+	RailExpanded      bool    `json:"railExpanded"`
+	RailWidth         float32 `json:"railWidth"`
+	RailWorkspaceOpen bool    `json:"railWorkspaceOpen"`
+	// RailGroupOpen remembers which workspaces show their sessions in the rail's
+	// tree. A workspace without an entry follows the current one: only the
+	// workspace in use is open, so a long history stays a short list.
+	RailGroupOpen      map[string]bool `json:"railGroupOpen,omitempty"`
+	Avatar             string          `json:"avatar"`
+	RecentModels       []string        `json:"recentModels"`
+	RecentWorkspaces   []string        `json:"recentWorkspaces,omitempty"`
+	TreeWidth          float32         `json:"treeWidth"`
+	SeenReleaseNotes   string          `json:"seenReleaseNotes"`
+	DismissedUpdateTag string          `json:"dismissedUpdateTag"`
 	// AutostartInitialized gates the one-time default, not the current OS state.
 	AutostartInitialized bool   `json:"autostartInitialized"`
 	VoiceInputEnabled    bool   `json:"voiceInputEnabled,omitempty"`
@@ -52,7 +55,7 @@ type uiPrefs struct {
 }
 
 func defaultPrefs() uiPrefs {
-	return uiPrefs{Appearance: "dark", Palette: defaultPalette, RailWidth: 220, RailWorkspaceOpen: true, RailSessionsOpen: true, Avatar: "whale", TreeWidth: 270, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
+	return uiPrefs{Appearance: "dark", Palette: defaultPalette, RailWidth: 220, RailWorkspaceOpen: true, Avatar: "whale", TreeWidth: 270, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
 }
 
 var prefsMu sync.Mutex

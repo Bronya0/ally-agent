@@ -886,11 +886,11 @@ func (msgs Messages) Ui984d80f82945() string {
 	return Catalog.Format(msgs.locale, "ui_984d80f82945", nil)
 }
 
-// Ui6a45e4a14a95 says "0 means use the default value of 6; maximum 10 times."
+// Ui6a45e4a14a95 says "0 disables retries; the default is 6, with a maximum of 10."
 // in the language the app shows.
 func Ui6a45e4a14a95() string { return In(i18n.Locale()).Ui6a45e4a14a95() }
 
-// Ui6a45e4a14a95 says "0 means use the default value of 6; maximum 10 times."
+// Ui6a45e4a14a95 says "0 disables retries; the default is 6, with a maximum of 10."
 // in the language of msgs.
 func (msgs Messages) Ui6a45e4a14a95() string {
 	return Catalog.Format(msgs.locale, "ui_6a45e4a14a95", nil)

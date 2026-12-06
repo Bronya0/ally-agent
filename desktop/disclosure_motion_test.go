@@ -207,56 +207,54 @@ func TestDetailsAnimateAndRespectReducedMotion(t *testing.T) {
 	}
 }
 
-func TestRailSectionsAnimateWithoutDisplacingBottom(t *testing.T) {
-	for _, reduced := range []bool{false, true} {
-		a := &desktop{prefs: defaultPrefs()}
-		a.prefs.RailExpanded, a.prefs.RailWorkspaceOpen, a.prefs.RailSessionsOpen = true, true, true
-		a.prefs.RecentWorkspaces = []string{`C:\work\one`, `C:\work\two`, `C:\work\three`}
-		for i := 0; i < 40; i++ {
-			a.sessions = append(a.sessions, backend.SessionIndexEntry{ID: fmt.Sprint(i), Title: fmt.Sprintf("history-%02d", i)})
-		}
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Children(func() { a.railBody(c, &a.prefs.RailWidth) })
-		}, 400, 850)
-		tt.SetPreferences(ui.Preferences{ReduceMotion: reduced, TextScale: 1})
-		tt.Frame()
-		start, _ := tt.Find("历史会话")
-		bottom, _ := tt.Find("收起侧边栏")
-		a.prefs.RailWorkspaceOpen = false
-		tt.Frame()
-		tt.Advance(100 * time.Millisecond)
-		mid, _ := tt.Find("历史会话")
-		tt.Advance(200 * time.Millisecond)
-		end, _ := tt.Find("历史会话")
-		if end.Y >= start.Y {
-			t.Fatalf("reduced=%t: workspace list did not collapse: %v -> %v", reduced, start, end)
-		}
-		if reduced && mid.Y != end.Y {
-			t.Fatalf("reduced motion continued: %v -> %v", mid, end)
-		}
-		if !reduced && (mid.Y >= start.Y || mid.Y <= end.Y) {
-			t.Fatalf("no intermediate rail position: %v -> %v -> %v", start, mid, end)
-		}
-		a.prefs.RailSessionsOpen = false
-		tt.Frame()
-		tt.Advance(300 * time.Millisecond)
-		a.prefs.RailSessionsOpen, a.prefs.RailWorkspaceOpen = true, true
-		tt.Frame()
-		tt.Advance(300 * time.Millisecond)
-		first, ok := tt.Find("history-00")
-		if !ok {
-			t.Fatal("session list did not reopen")
-		}
-		tt.Scroll(first.X+10, first.Y+first.H/2, 0, 120)
-		tt.Advance(50 * time.Millisecond)
-		scrolled, _ := tt.Find("history-00")
-		if scrolled.Y >= first.Y {
-			t.Fatalf("reopened session list did not scroll: %v -> %v", first, scrolled)
-		}
-		after, _ := tt.Find("收起侧边栏")
-		if bottom != after {
-			t.Fatalf("rail toggle moved: %v -> %v", bottom, after)
-		}
+// The rail's footer stays where it is while the tree folds away and comes back:
+// nothing below the tree may be displaced, and the rows are built again only
+// when the section opens.
+func TestRailTreeFoldsWithoutDisplacingBottom(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	a.prefs.RailExpanded, a.prefs.RailWorkspaceOpen = true, true
+	root := `C:\work\one`
+	a.prefs.RecentWorkspaces = []string{root, `C:\work\two`}
+	a.prefs.RailGroupOpen = map[string]bool{workspaceKey(root): true}
+	for i := 0; i < 40; i++ {
+		a.sessions = append(a.sessions, backend.SessionIndexEntry{ID: fmt.Sprint(i), Title: fmt.Sprintf("history-%02d", i), Workspace: root})
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { a.railBody(c, &a.prefs.RailWidth) })
+	}, 400, 850)
+	tt.SetPreferences(ui.Preferences{TextScale: 1})
+	tt.Frame()
+	bottom, ok := tt.Find("收起侧边栏")
+	if !ok {
+		t.Fatal("missing rail footer")
+	}
+	first, ok := tt.Find("history-00")
+	if !ok || first.H == 0 {
+		t.Fatalf("the open workspace shows no sessions: %v", first)
+	}
+	a.prefs.RailWorkspaceOpen = false
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if folded, ok := tt.Find("history-00"); ok && folded.H > 0 {
+		t.Fatalf("the folded tree still draws sessions: %v", folded)
+	}
+	if after, ok := tt.Find("收起侧边栏"); !ok || after.Y != bottom.Y {
+		t.Fatalf("folding the tree moved the footer: %v -> %v", bottom, after)
+	}
+	a.prefs.RailWorkspaceOpen = true
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	back, ok := tt.Find("history-00")
+	if !ok || back.H == 0 {
+		t.Fatal("the sessions did not come back")
+	}
+	tt.Scroll(back.X+10, back.Y+back.H/2, 0, 120)
+	tt.Advance(50 * time.Millisecond)
+	if scrolled, _ := tt.Find("history-00"); scrolled.Y >= back.Y {
+		t.Fatalf("the tree did not scroll: %v -> %v", back, scrolled)
+	}
+	if after, _ := tt.Find("收起侧边栏"); after.Y != bottom.Y {
+		t.Fatalf("scrolling moved the footer: %v -> %v", bottom, after)
 	}
 }
 

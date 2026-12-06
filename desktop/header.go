@@ -220,7 +220,7 @@ func (a *desktop) workspaceTabs(c *ui.Context) {
 				// The plus closes the strip, right where the tabs end: it asks for
 				// another workspace and opens the same history the header's add
 				// button does — one menu, built by whichever entry opened it.
-				a.workspaceHistoryMenu(c.Key("tabs-workspace-add"), func(b ui.Element) {
+				a.workspaceHistoryMenu(c.Key("tabs-workspace-add"), ui.AnchorBottomRight, ui.AnchorTopRight, func(b ui.Element) {
 					uikit.IconButtonOn(c, b.Disabled(!a.ready), locales.Text("打开工作区历史"), iconImage("plus"), 26, 26*uikit.IconGlyphScale, uikit.IconQuiet, a.secondaryInk())
 				}).AlignSelf(ui.Center).MarginStart(4)
 			})
@@ -384,12 +384,20 @@ func moveOpenConversationTabToIndex(tabs []*conversation, positions []tabPositio
 // menu and the rail's workspace rows both land on this one function.
 func (a *desktop) openWorkspaceEntry(workspace string) { a.newConversation(workspace) }
 
+// workspaceAddTrigger styles the workspace entry: the header's first button and
+// the folded rail's own draw the same glyph and open the same menu.
+func (a *desktop) workspaceAddTrigger(c *ui.Context, b ui.Element) {
+	addButtonOn(c, b.Disabled(!a.ready), locales.Text("添加工作区"), "addfolder", 30)
+}
+
 // Both workspace entries share the same menu builder. Their open flags belong
 // to the controls, not global desktop state; MenuBase handles outside presses.
-func (a *desktop) workspaceHistoryMenu(c *ui.Context, trigger func(ui.Element)) ui.Element {
+// at and self place the panel for the entry that opens it: the header's button
+// drops it below, the folded rail opens it to the right.
+func (a *desktop) workspaceHistoryMenu(c *ui.Context, at, self ui.Anchor, trigger func(ui.Element)) ui.Element {
 	return uikit.MenuButton(c, nil, uikit.MenuOptions{
 		Width: 300, MaxHeightPercent: 85, Label: locales.Text("工作区历史菜单"),
-		At: ui.AnchorBottomRight, Self: ui.AnchorTopRight, Gap: 6,
+		At: at, Self: self, Gap: 6,
 	}, trigger, func(m ui.MenuParts) {
 		// The two entries that create a workspace stay on top while the history
 		// under them scrolls.
@@ -405,6 +413,14 @@ func (a *desktop) workspaceHistoryMenu(c *ui.Context, trigger func(ui.Element)) 
 			item := uikit.MenuItem(c, m, root, filepath.Base(root), uikit.MenuItemOptions{Icon: iconImage("folderopen"), FontSize: fsSmall}, a.secondaryInk()).
 				Label(locales.Text("打开工作区 ")+root).Height(32).Padding(0, 9)
 			uikit.Tooltip(c, item, root).OnClick(func() { a.openWorkspaceEntry(root) })
+			// The history entry carries the rail's own delete action: both lists
+			// remove the same record, so neither should be the only way to do it.
+			item.Children(func() {
+				del := dangerIconAction(c, "ws-history-del-"+root, locales.Text(workspaceDeleteHint), "close", 18, func() {
+					a.removeWorkspaceHistory(root)
+				})
+				railHoverAction(c, item, del, false)
+			})
 		}
 		if len(roots) == 0 {
 			muted(c, locales.Text("无历史记录"), fsSmall, a.secondaryInk()).Padding(padRow)
@@ -415,8 +431,8 @@ func (a *desktop) workspaceHistoryMenu(c *ui.Context, trigger func(ui.Element)) 
 // headerActions draws the workspace history, explorer and window actions.
 func (a *desktop) headerActions(c *ui.Context) {
 	p := a.currentPalette()
-	a.workspaceHistoryMenu(c.Key("workspace-add"), func(b ui.Element) {
-		addButtonOn(c, b.Disabled(!a.ready), locales.Text("添加工作区"), "addfolder", 30)
+	a.workspaceHistoryMenu(c.Key("workspace-add"), ui.AnchorBottomRight, ui.AnchorTopRight, func(b ui.Element) {
+		a.workspaceAddTrigger(c, b)
 	})
 
 	pageOK := a.page == "chat" || strings.HasPrefix(a.page, "plugin:")

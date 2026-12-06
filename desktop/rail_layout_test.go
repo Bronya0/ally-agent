@@ -80,9 +80,9 @@ func TestRailIconsShareOneColumn(t *testing.T) {
 			}
 			boxes[expanded] = button
 		}
-		// The entry keeps its left edge, its height and its place down the rail;
-		// only its width changes, since one state has no label to show.
-		if boxes[true].X != boxes[false].X || boxes[true].Y != boxes[false].Y || boxes[true].H != boxes[false].H {
+		// Collapsing turns the row into a square badge on the same column; the
+		// pitch follows the row height, so only the left edge has to match.
+		if boxes[true].X != boxes[false].X {
 			t.Fatalf("page=%s: entry moved between states: collapsed %v, expanded %v", page, boxes[false], boxes[true])
 		}
 	}
@@ -138,23 +138,25 @@ func TestRailKeepsItsColumnAcrossStates(t *testing.T) {
 	}
 }
 
-// Revealing the reserved delete slot must keep the title stable, and the
-// revealed action must still target only the intended workspace.
+// Revealing the floating action bar must keep the workspace's name in place,
+// and the revealed delete must still target only that workspace.
 func TestWorkspaceDeleteRevealsWithoutMovingTitle(t *testing.T) {
 	root := t.TempDir()
-	a := &desktop{sessions: []backend.SessionIndexEntry{{ID: "history", Workspace: root}}}
+	a := &desktop{prefs: defaultPrefs(), sessions: []backend.SessionIndexEntry{{ID: "history", Workspace: root}}}
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(a.theme())
-		ui.Column(c).Width(240).Children(func() { a.railWorkspaceRow(c, root, "workspace", root) })
+		ui.Column(c).Width(240).Children(func() {
+			a.railWorkspaceGroupRow(c, railGroup{root: root}, a.currentPalette())
+		})
 	}, 300, 90)
-	title, _ := tt.Find("workspace")
+	title, _ := tt.Find(workspaceLabel(root))
 	_, ok := tt.Find(workspaceDeleteHint)
 	if !ok {
 		t.Fatal("missing reserved delete slot")
 	}
 	tt.Move(title.X+10, title.Y+title.H/2)
 	tt.Advance(200 * time.Millisecond)
-	after, _ := tt.Find("workspace")
+	after, _ := tt.Find(workspaceLabel(root))
 	if title != after {
 		t.Fatalf("delete reveal moved title: %v -> %v", title, after)
 	}
@@ -167,7 +169,7 @@ func TestWorkspaceDeleteRevealsWithoutMovingTitle(t *testing.T) {
 }
 
 func TestRailSectionTitlesUseAvailableSpace(t *testing.T) {
-	titles := []string{"工作区", "历史会话"}
+	titles := []string{"工作区"}
 	for _, width := range []float32{160, 200, 340} {
 		a := &desktop{prefs: defaultPrefs()}
 		a.prefs.RailWidth = width
@@ -199,7 +201,7 @@ func TestExpandedRailToggleStaysAtBottom(t *testing.T) {
 		for _, sectionsOpen := range []bool{false, true} {
 			a := &desktop{prefs: defaultPrefs()}
 			a.prefs.RailExpanded = true
-			a.prefs.RailWorkspaceOpen, a.prefs.RailSessionsOpen = sectionsOpen, sectionsOpen
+			a.prefs.RailWorkspaceOpen = sectionsOpen
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(a.theme())
 				c.DisableAnimations()
@@ -221,7 +223,7 @@ func TestExpandedRailToggleStaysAtBottom(t *testing.T) {
 // every row on every frame, nor push the collapse button off the rail.
 func TestRailSessionsBuildRowsInView(t *testing.T) {
 	a := &desktop{prefs: defaultPrefs(), page: "chat", tabs: []*conversation{{ID: "s0", Workspace: "/work/alpha"}}}
-	a.prefs.RailExpanded, a.prefs.RailSessionsOpen = true, true
+	a.prefs.RailExpanded = true
 	for i := range 80 {
 		a.sessions = append(a.sessions, backend.SessionIndexEntry{ID: fmt.Sprint("s", i), Title: fmt.Sprint("session ", i), Workspace: "/work/alpha", UpdatedAt: 1700000000, MessageCount: 3})
 	}

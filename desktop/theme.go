@@ -60,7 +60,7 @@ const (
 	heightControl  float32 = 28
 	heightRow      float32 = 26
 	heightTabRow   float32 = 32
-	heightRailItem float32 = 32
+	heightRailItem float32 = 30
 	// widthRailCollapsed holds the selected square on the same left edge as an
 	// expanded row, so the tinted block does not step sideways when the rail
 	// collapses: 45 - 1 border - 4 padding leaves 40, and (40-32)/2 = 4 puts the
@@ -69,15 +69,14 @@ const (
 	railDividerWidth   float32 = 1
 	// railPadH is the collapsed rail's horizontal padding.
 	railPadH float32 = 2
-	// heightRailItemCollapsed is the side of a collapsed entry. It equals the
-	// expanded row's height on purpose: the two states then share one row pitch,
-	// so the entries stay at the same heights instead of drifting down the rail.
-	// Both sides take this one token, so a selected entry is a square.
-	heightRailItemCollapsed float32 = heightRailItem
+	// heightRailItemCollapsed is the side of a collapsed entry: a square badge,
+	// not a row. It stays smaller than the expanded row on purpose, so the badge
+	// keeps the collapsed rail 45 wide and its icon on the same column.
+	heightRailItemCollapsed float32 = 32
 	// Both states draw the same 20, centred in a square as tall as a row: the icon
 	// keeps its size (a 20 glyph in a 32 square reads as a badge, not a speck) and
 	// its height, so collapsing only turns the row into that square.
-	sizeRailIcon          float32 = 20
+	sizeRailIcon          float32 = 19
 	sizeRailIconCollapsed float32 = 20
 	sizeRailToggleIcon    float32 = 16
 	// 折叠三角按角色分档，同一个角色里不再出现第二个尺寸：
@@ -88,9 +87,9 @@ const (
 	sizeCaretRow       float32 = 11
 	sizeCaretInline    float32 = 10
 	sizeCaretBlock     float32 = 13
-	// fontRailLabel 是唯一偏出字号刻度的值：侧栏窄，13 在收起态会挤掉图标，
-	// 12 又偏小；其余字号一律取 uikit 的 Font*。
-	fontRailLabel float32 = 12.5
+	// fontRailLabel 是侧栏自己的字号：比正文小一点，又比 13 好读；其余字号一律取
+	// uikit 的 Font*。
+	fontRailLabel float32 = 13.5
 	// logoFontSize fits the collapsed rail's whole 45 wide column, and leaves room
 	// beside the 12 DIP inset of an expanded rail at its minimum width.
 	logoFontSize    float32 = 16

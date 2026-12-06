@@ -519,6 +519,33 @@ func cachedToolGroupSummary(memo *memoOf[toolGroupSummaryKey, toolGroupSummary],
 // list and command calls. The head message decides the wording; entries load
 // their output only when opened. a11yLabel prefixes the hidden control label
 // so the header stays findable by tests and assistive tooling.
+// groupHeaderTailWidth leaves room in a folded row for its caret and the gap
+// before it, so a name never runs under the fold's own control. The assumed
+// width is what the row uses before it has been laid out once.
+const (
+	groupHeaderTailWidth    float32 = 28
+	groupHeaderAssumedWidth float32 = 520
+	// groupHeaderChipWidth holds room for the chip reporting a trimmed run, which
+	// shares the row with the entries.
+	groupHeaderChipWidth float32 = 84
+)
+
+// groupHeaderEntryWidth is the room one entry in a folded run asks for: its icon,
+// the gap after it, and its purpose. Widths are counted by script — a wide letter
+// takes a full body size, a narrow one about half — so the row fills up with short
+// names and stops early for long ones, without laying anything out first.
+func groupHeaderEntryWidth(label string) float32 {
+	width := float32(20) // the icon and the gap before the label
+	for _, r := range label {
+		if r < 0x2e80 {
+			width += fsTool * 0.58
+			continue
+		}
+		width += fsTool
+	}
+	return width + gapSection
+}
+
 func (a *desktop) toolActivityGroupCard(c *ui.Context, t *conversation, index int) {
 	if index < 0 || index >= len(t.Messages) || !isFoldableToolGroupItem(t.Messages[index]) {
 		return
@@ -650,6 +677,23 @@ func (a *desktop) toolActivityGroupCard(c *ui.Context, t *conversation, index in
 			ui.Box(c).Absolute().Left(-16).Top(0).Width(16).HeightPercent(100).Center().Children(func() {
 				toolStatusIcon(c, groupStatus)
 			})
+			// The row names only as many entries as it has room for: a wide window
+			// lists several, a narrow one keeps the newest alone. Nothing is squeezed
+			// into an ellipsis just to make room for one more.
+			budget := row.Bounds().W - groupHeaderTailWidth
+			if row.Bounds().W <= 0 {
+				// The first frame has no width to measure from: start as a card of
+				// ordinary width would, so the row does not paint one entry and then
+				// grow a few more a frame later.
+				budget = groupHeaderAssumedWidth - groupHeaderTailWidth
+			}
+			if trimmed == end-index {
+				// The chip that reports the trimmed run shares the row: its room comes
+				// off the top, or an entry would squeeze it into an ellipsis.
+				budget -= groupHeaderChipWidth
+			}
+			used := float32(0)
+			memo := memoAt[memoOf[groupPurposeKey, string]](row, "purpose")
 			shown := false
 			for i := len(summary.latest) - 1; i >= 0; i-- {
 				latest := summary.latest[i]
@@ -659,12 +703,6 @@ func (a *desktop) toolActivityGroupCard(c *ui.Context, t *conversation, index in
 				m := t.Messages[latest]
 				name := readGrepGroupName(m)
 				category := toolGroupCategory(name)
-				preview := ui.Row(c.Key(latest)).MinWidth(0).Shrink(1).Gap(gapTight).AlignItems(ui.Center)
-				if shown {
-					preview.Padding(0, 0, 0, gapSection-gapTight)
-				}
-				shown = true
-				memo := memoAt[memoOf[groupPurposeKey, string]](preview, "purpose")
 				purposeKey := groupPurposeKey{str(m, "args"), str(m, "purpose"), str(m, "purposeField"), name, toolState(m)}
 				label := memo.get(purposeKey, func(key groupPurposeKey) string {
 					if purpose := toolPurpose(m, nil); purpose != "" {
@@ -684,6 +722,22 @@ func (a *desktop) toolActivityGroupCard(c *ui.Context, t *conversation, index in
 					}
 					return locales.Text(groupPurposeFallbacks[category])
 				})
+				if shown {
+					need := groupHeaderEntryWidth(label)
+					if budget <= 0 || used+need > budget {
+						break
+					}
+					used += need
+				} else {
+					used = groupHeaderEntryWidth(label)
+				}
+				preview := ui.Row(c.Key(latest)).MinWidth(0).Shrink(1).Gap(gapTight).AlignItems(ui.Center)
+				if shown {
+					preview.Padding(0, 0, 0, gapSection-gapTight)
+				}
+				shown = true
+				// A call that joins the run fades in: the row gains it without jumping.
+				uikit.Appear(c, preview, uikit.DisclosureDuration)
 				preview.Children(func() {
 					disclosureIcon(c, groupToolIcons[category], a.currentPalette().accent)
 					if label != "" {
@@ -1169,10 +1223,12 @@ func (a *desktop) toolCard(c *ui.Context, t *conversation, index int, m map[stri
 				// The facts stay on the left; the reason hangs at the row's right edge,
 				// where it can be skipped without breaking the sentence before it.
 				ui.Box(c).Grow(1).MinWidth(12)
-				// The reason keeps its full sentence; the target is what gets clipped.
-				label := ui.Text(c.Key(key+"-purpose"), purpose).FontSize(fsAux).TextColor(a.secondaryInk()).LineHeight(1.4).SingleLine().MinWidth(0).Shrink(0)
+				// The reason reads at the size and ink of a folded group's description:
+				// every card shows it the same way, and at that size it has to be able
+				// to give way instead of pushing past the row's end.
+				label := ui.Text(c.Key(key+"-purpose"), purpose).FontSize(fsTool).TextColor(a.secondaryInk()).LineHeight(1.4).SingleLine().MinWidth(0).Shrink(1)
 				if isMCP {
-					label.MaxWidthPercent(45).Shrink(1)
+					label.MaxWidthPercent(45)
 				}
 				uikit.Tooltip(c, label, purpose)
 			}

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	"github.com/egoist/mygo/ui"
 	"testing"
 )
@@ -33,7 +34,7 @@ func TestWorkspaceMenuOpensToLeftAndDistinguishesSameNames(t *testing.T) {
 	a := &desktop{sessions: []backend.SessionIndexEntry{{Workspace: "C:/work/cam"}, {Workspace: "C:/other/cam"}, {Workspace: "C:/work/cam"}}}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).Absolute().Left(500).Top(10).Children(func() {
-			a.workspaceHistoryMenu(c.Key("add"), func(b ui.Element) { b.Size(30, 30).Label("add") })
+			a.workspaceHistoryMenu(c.Key("add"), ui.AnchorBottomRight, ui.AnchorTopRight, func(b ui.Element) { b.Size(30, 30).Label("add") })
 		})
 	}, 600, 500)
 	if err := tt.Click("add"); err != nil {
@@ -58,6 +59,36 @@ func TestWorkspaceMenuOpensToLeftAndDistinguishesSameNames(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("临时工作区") || len(a.tabs) != 1 || a.tabs[0].Workspace != "C:/other/cam" {
 		t.Fatal("history selected wrong path or did not close")
+	}
+}
+
+// The history rows carry the rail's delete action. The row itself opens the
+// workspace, so the press on its delete button must reach that button alone.
+func TestWorkspaceMenuDeleteDoesNotOpenTheWorkspace(t *testing.T) {
+	a := &desktop{sessions: []backend.SessionIndexEntry{{Workspace: "C:/work/cam"}}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Absolute().Left(500).Top(10).Children(func() {
+			a.workspaceHistoryMenu(c.Key("add"), ui.AnchorBottomRight, ui.AnchorTopRight, func(b ui.Element) { b.Size(30, 30).Label("add") })
+		})
+	}, 600, 500)
+	if err := tt.Click("add"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	row, ok := tt.Find("打开工作区 C:/work/cam")
+	if !ok {
+		t.Fatalf("missing row: %v", tt.Texts())
+	}
+	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+	del, ok := tt.Find(locales.Text(workspaceDeleteHint))
+	if !ok {
+		t.Fatalf("history row has no delete action: %v", tt.Texts())
+	}
+	tt.ClickAt(del.X+del.W/2, del.Y+del.H/2)
+	tt.Frame()
+	if len(a.tabs) != 0 {
+		t.Fatalf("the delete action opened the workspace: %v", a.tabs)
 	}
 }
 

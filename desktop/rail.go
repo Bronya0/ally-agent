@@ -19,17 +19,57 @@ type modeItem struct {
 
 // railModeGap is the distance between two rail entries, shared by both states:
 // with one row pitch the entries keep their heights when the rail collapses.
-const railModeGap float32 = 7
+const railModeGap float32 = 2
+
+// railTreeIndent steps a session row in under its workspace's name: the same
+// column a page's label takes, so the tree and the page list share one grid.
+const railTreeIndent float32 = sizeRailIcon + 10
+
+// railSessionRowHeight is one session row in the rail, and railSessionBlockRows
+// is how many of them one workspace shows before its list scrolls.
+// is how much of the tree one workspace's list may take before it scrolls on its
+// own: less than half, so a busy workspace keeps its neighbours on screen.
+const (
+	railSessionRowHeight float32 = 30
+	railSessionBlockRows         = 4
+)
+
+// railMenuMinWidth keeps a group's popup from shrinking to the width of its
+// longest label: it hugs the entries, no wider.
+const railMenuMinWidth float32 = 132
 
 var baseModes = []modeItem{
 	{"chat", "Agent", "chat"},
-	{"skills", "技能", "skills"},
-	{"mcp", "MCP", "mcp"},
 	{"models", "模型", "models"},
 	{"ssh", "SSH", "ssh"},
+	{"skills", "技能", "skills"},
+	{"mcp", "MCP", "mcp"},
+	{"plugins", "插件", "plugins"},
 	{"tasks", "任务", "tasks"},
 	{"stats", "Token", "stats"},
-	{"plugins", "插件", "plugins"},
+}
+
+// railPrimaryModes keep rows of their own: the pages opened during a working
+// day. The rest open from a menu, so the rail does not grow a row per page.
+var railPrimaryModes = []string{"models", "ssh"}
+
+// railModeGroups names the menus the remaining pages open from. The split is by
+// what a page is for: what the app can do, and what it has been doing.
+var railModeGroups = []struct {
+	id, label, icon string
+	modes           []string
+}{
+	{"ability", "能力", "grid", []string{"skills", "mcp", "plugins"}},
+	{"run", "运行", "clock", []string{"tasks", "stats"}},
+}
+
+func modeByID(id string) (modeItem, bool) {
+	for _, mode := range baseModes {
+		if mode.id == id {
+			return mode, true
+		}
+	}
+	return modeItem{}, false
 }
 
 func (a *desktop) modeHidden(id string) bool {
@@ -102,15 +142,13 @@ func (a *desktop) rail(c *ui.Context) {
 
 func (a *desktop) railBody(c *ui.Context, width *float32) {
 	p := a.currentPalette()
-	// The vertical padding matches the collapsed rail's 4, and the gap their shared
-	// railModeGap: one row pitch in both states keeps the entries at the same
-	// heights, so collapsing does not scroll them.
-	rail := ui.Column(c).Width(*width).FillHeight().Shrink(0).Background(p.chromeColor()).BorderWidth(0, 1, 0, 0).BorderColor(p.line).Padding(4, 6).Gap(railModeGap)
+	// The split this rail sits in draws the line between it and the page, so the rail
+	// adds none of its own: two borders side by side read as one thick rule.
+	rail := ui.Column(c).Width(*width).FillHeight().Shrink(0).Background(p.chromeColor()).Padding(4, 6).Gap(railModeGap)
 	rail.Children(func() {
 		a.railModes(c, true)
 		ui.Column(c).Grow(1).MinHeight(0).Gap(gapInline).Children(func() {
 			a.railWorkspaces(c)
-			a.railSessions(c)
 		})
 		ui.Row(c).Shrink(0).Gap(gapTight).AlignItems(ui.Center).Children(func() {
 			railToggleButton(c, "rail-close", locales.Text("收起侧边栏"), "collapse", func() {
@@ -121,46 +159,180 @@ func (a *desktop) railBody(c *ui.Context, width *float32) {
 	})
 }
 
+// railModes draws the rail's entries: the page in use, the pages opened all
+// day, one menu per group, and settings last. Hidden modes leave the list and
+// its menus; the plugin pages ride along with the plugins entry.
 func (a *desktop) railModes(c *ui.Context, expanded bool) {
-	plugins := a.pluginModes()
-	for _, mode := range baseModes {
-		if mode.id == "plugins" {
-			// Plugin entries sit right before the plugin manager, matching the
-			// original rail order.
-			for _, i := range plugins.top {
-				item := a.plugins[i]
-				a.railModeButton(c, expanded, item.Mode, pluginTitle(item), "plugins", false)
-			}
-			for _, group := range plugins.groups {
-				if len(group) == 0 {
-					continue
-				}
-				head := a.plugins[group[0]]
-				title := pluginTitle(head)
-				if head.Group != nil && head.Group.Title != "" {
-					title = head.Group.Title
-				}
-				active := false
-				for _, i := range group {
-					if a.plugins[i].Mode == a.page {
-						active = true
-					}
-				}
-				a.railGroupButton(c, expanded, head, title, group, active)
-			}
-		}
-		if a.modeHidden(mode.id) {
+	a.railMenuTick()
+	pluginPage := strings.HasPrefix(a.page, "plugin:")
+	a.railModeButton(c, expanded, "chat", locales.Text("Agent"), "chat", a.page == "chat" && !pluginPage)
+	for _, id := range railPrimaryModes {
+		mode, ok := modeByID(id)
+		if !ok || a.modeHidden(id) {
 			continue
 		}
-		active := a.page == mode.id
-		if mode.id == "chat" && strings.HasPrefix(a.page, "plugin:") {
-			active = false
-		}
-		a.railModeButton(c, expanded, mode.id, locales.Text(mode.label), mode.icon, active)
+		a.railModeButton(c, expanded, mode.id, locales.Text(mode.label), mode.icon, a.page == mode.id)
+	}
+	plugins := a.pluginModes()
+	for _, group := range railModeGroups {
+		a.railModeGroupButton(c, expanded, group.id, group.label, group.icon, group.modes, plugins)
 	}
 	// The settings entry is always last and never hidden.
-	active := a.page == "settings"
-	a.railModeButton(c, expanded, "settings", locales.Text("设置"), "settings", active)
+	a.railModeButton(c, expanded, "settings", locales.Text("设置"), "settings", a.page == "settings")
+	// The folded rail has no tree, so the workspace history comes along as one more
+	// entry, dressed and behaving like the ones above it: same square, same ink.
+	if !expanded {
+		// The slot keeps the entry's place in the column whatever the popup layer
+		// does with the element it wraps: the rail must not size itself to that.
+		ui.Box(c.Key("rail-ws-menu")).Size(heightRailItemCollapsed, heightRailItemCollapsed).Shrink(0).Children(func() {
+			a.workspaceHistoryMenu(c, ui.AnchorTopRight, ui.AnchorTopLeft, func(b ui.Element) {
+				navItemOn(c, b, locales.Text("打开工作区历史"), "folderopen", false, false, nil, a.secondaryInk())
+			})
+		})
+	}
+}
+
+// railModeGroupButton opens one group's pages in the app's own menu panel: a
+// page of the group being shown carries the accent tint on the entry itself.
+func (a *desktop) railModeGroupButton(c *ui.Context, expanded bool, id, label, iconName string, modes []string, plugins pluginModeIndex) {
+	visible := make([]modeItem, 0, len(modes))
+	active := false
+	for _, modeID := range modes {
+		if a.modeHidden(modeID) {
+			continue
+		}
+		mode, ok := modeByID(modeID)
+		if !ok {
+			continue
+		}
+		visible = append(visible, mode)
+		if a.page == modeID {
+			active = true
+		}
+	}
+	if len(visible) == 0 {
+		return
+	}
+	for _, i := range plugins.top {
+		if a.plugins[i].Mode == a.page {
+			active = true
+		}
+	}
+	for _, group := range plugins.groups {
+		for _, i := range group {
+			if a.plugins[i].Mode == a.page {
+				active = true
+			}
+		}
+	}
+	flag := a.railMenuFlag(id)
+	*flag = a.railMenu == id && a.railMenuBlock != id
+	if *flag {
+		a.railMenuForced = true
+	}
+	root := uikit.MenuButton(c.Key("nav-group-"+id), flag, uikit.MenuOptions{
+		MinWidth: railMenuMinWidth, Label: locales.Text(label),
+		At: ui.AnchorTopRight, Self: ui.AnchorTopLeft,
+		OnPanel: func(panel ui.Element) {
+			if panel.Hovered() {
+				a.railMenuWant = id
+			}
+		},
+	}, func(b ui.Element) {
+		navItemOn(c, b, locales.Text(label), iconName, expanded, active, func() {
+			iconGlyph(c, "chevron", sizeCaretInline).Shrink(0)
+		}, a.secondaryInk())
+		// The pointer opens the menu, so the entry never waits for a click; it
+		// also keeps the menu open on the way into the panel.
+		if b.Hovered() || b.FocusWithin() {
+			if a.railMenuBlock != id {
+				a.railMenuWant = id
+			}
+		} else if a.railMenuBlock == id {
+			a.railMenuBlock = ""
+		}
+	}, func(m ui.MenuParts) {
+		for _, mode := range visible {
+			mode := mode
+			uikit.MenuItem(c, m, "nav-"+mode.id, locales.Text(mode.label), uikit.MenuItemOptions{Choice: true, Selected: a.page == mode.id, Icon: iconImage(mode.icon), FontSize: fsSmall}, a.secondaryInk()).OnClick(func() {
+				a.closeRailMenu(id)
+				a.changePage(mode.id)
+			})
+			if mode.id == "plugins" {
+				a.railPluginItems(c, m, plugins, id)
+			}
+		}
+	})
+	if expanded {
+		root.FillWidth()
+	}
+}
+
+// railMenuFlag is the stable open flag MyGo's menu reads for one group entry.
+func (a *desktop) railMenuFlag(id string) *bool {
+	if a.railMenuFlags == nil {
+		a.railMenuFlags = map[string]*bool{}
+	}
+	if flag, ok := a.railMenuFlags[id]; ok {
+		return flag
+	}
+	flag := new(bool)
+	a.railMenuFlags[id] = flag
+	return flag
+}
+
+// railMenuTick applies the hover seen last frame: a group the pointer still
+// holds stays open, anything else closes. A menu MyGo closed by itself (Escape,
+// a picked entry, a click elsewhere) stays shut until the pointer leaves.
+func (a *desktop) railMenuTick() {
+	if a.railMenu != "" && a.railMenuForced && !*a.railMenuFlag(a.railMenu) {
+		a.railMenuBlock = a.railMenu
+		a.railMenuWant = ""
+	}
+	a.railMenu = a.railMenuWant
+	a.railMenuWant = ""
+	a.railMenuForced = false
+}
+
+// closeRailMenu shuts a group's menu and keeps it shut while the pointer stays
+// on the entry that opened it.
+func (a *desktop) closeRailMenu(id string) {
+	a.railMenuBlock = id
+	a.railMenuWant = ""
+	*a.railMenuFlag(id) = false
+}
+
+// railPluginItems lists the pages enabled plugins add under the plugins entry: a
+// plugin that belongs to a group opens from its group's submenu.
+func (a *desktop) railPluginItems(c *ui.Context, m ui.MenuParts, plugins pluginModeIndex, menu string) {
+	for _, i := range plugins.top {
+		item := a.plugins[i]
+		uikit.MenuItem(c, m, "nav-plugin-"+item.Mode, pluginTitle(item), uikit.MenuItemOptions{Choice: true, Selected: a.page == item.Mode}, a.secondaryInk()).OnClick(func() {
+			a.closeRailMenu(menu)
+			a.changePage(item.Mode)
+		})
+	}
+	for _, group := range plugins.groups {
+		if len(group) == 0 {
+			continue
+		}
+		head := a.plugins[group[0]]
+		title := pluginTitle(head)
+		if head.Group != nil && head.Group.Title != "" {
+			title = head.Group.Title
+		}
+		// A group is a caption and its pages, not a submenu: a submenu is a
+		// second panel the pointer has to cross, and a menu that follows the
+		// pointer closes on the way.
+		muted(c, title, fsTiny, a.secondaryInk()).Padding(6, 10)
+		for _, i := range group {
+			item := a.plugins[i]
+			uikit.MenuItem(c, m, "nav-plugin-"+item.Mode, pluginTitle(item), uikit.MenuItemOptions{Choice: true, Selected: a.page == item.Mode}, a.secondaryInk()).OnClick(func() {
+				a.closeRailMenu(menu)
+				a.changePage(item.Mode)
+			})
+		}
+	}
 }
 
 func pluginTitle(p backend.PluginInfo) string {
@@ -179,7 +351,7 @@ func (a *desktop) railModeButton(c *ui.Context, expanded bool, id, label, iconNa
 		show := row.Hovered() || row.FocusWithin()
 		row.Children(func() {
 			railNavigationButton(c, "nav-"+id, label, iconName, expanded, active, nil, a.secondaryInk()).Grow(1).MinWidth(0).Padding(0, 28, 0, 0).OnClick(func() { a.changePage(id) })
-			ui.Box(c.Key("agent-new-slot")).Absolute().Right(4).Top(3).Size(26, 26).Children(func() {
+			ui.Box(c.Key("agent-new-slot")).Absolute().Right(4).Top((heightRailItem-26)/2).Size(26, 26).Children(func() {
 				b := iconAction(c, "agent-new-session", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
 				opacity := float32(0)
 				if show {
@@ -195,29 +367,15 @@ func (a *desktop) railModeButton(c *ui.Context, expanded bool, id, label, iconNa
 	})
 }
 
-// railGroupButton opens the group's pages in the app's own menu panel, the same
-// one the composer selectors use: the current page carries the accent tint.
-func (a *desktop) railGroupButton(c *ui.Context, expanded bool, head backend.PluginInfo, title string, group []int, active bool) {
-	root := uikit.MenuButton(c.Key("nav-group-"+head.ID), nil, uikit.MenuOptions{Width: 210}, func(b ui.Element) {
-		navItemOn(c, b, title, "plugins", expanded, active, func() {
-			iconGlyph(c, "chevrondown", sizeCaretInline).Shrink(0)
-		}, a.secondaryInk())
-	}, func(m ui.MenuParts) {
-		for _, i := range group {
-			item := a.plugins[i]
-			uikit.MenuItem(c, m, item.ID, pluginTitle(item), uikit.MenuItemOptions{Choice: true, Selected: item.Mode == a.page}, a.secondaryInk()).OnClick(func() {
-				a.changePage(item.Mode)
-			})
-		}
-	})
-	if expanded {
-		root.FillWidth()
-	}
-}
-
+// railWorkspaces draws the workspace tree: every workspace holds its sessions
+// under it, so one place answers "where was that conversation" instead of a
+// second list that could only ever show the workspace in use.
 func (a *desktop) railWorkspaces(c *ui.Context) {
-	ui.Column(c.Key("rail-workspaces")).FillWidth().Shrink(1).MinHeight(24).Children(func() {
-		a.railSectionHeader(c, "rail-ws", locales.Text("工作区"), "folderopen", a.prefs.RailWorkspaceOpen, locales.Text("添加工作区"), func() {
+	p := a.currentPalette()
+	// A little air between the page list and the tree: they are different kinds
+	// of thing, and the gap is what says so.
+	ui.Column(c.Key("rail-workspaces")).FillWidth().Grow(1).MinHeight(24).Margin(10, 0, 0, 0).Children(func() {
+		a.railSectionHeader(c, "rail-ws", locales.Text("工作区"), a.prefs.RailWorkspaceOpen, locales.Text("添加工作区"), func() {
 			a.prefs.RailWorkspaceOpen = !a.prefs.RailWorkspaceOpen
 			if !a.prefs.RailWorkspaceOpen {
 				a.railWSSearch = railSearchState{}
@@ -230,37 +388,24 @@ func (a *desktop) railWorkspaces(c *ui.Context) {
 				a.savePrefs()
 			}
 		})
-		uikit.Reveal(c.Key("rail-workspaces-reveal"), a.prefs.RailWorkspaceOpen, func() {
-			ui.Column(c).FillWidth().Padding(3, 0, 0).Children(func() {
-				a.railSearchField(c, "rail-ws-search", locales.Text("工作区"), &a.railWSSearch)
-				query := strings.TrimSpace(a.railWSSearch.query)
-				scroll := ui.Scroll(c.Key("workspace-items")).FillWidth().MaxHeight(180).MinHeight(0)
-				key := railWorkspaceFilterKey{a.sessRev, a.workspaceVisitsRev, query}
-				roots := memoAt[memoOf[railWorkspaceFilterKey, []string]](scroll, "workspace-rows").get(key, func(railWorkspaceFilterKey) []string {
-					return railWorkspacesMatching(a.workspaceHistoryRoots(), query)
-				})
-				scroll.Children(func() {
-					shown := 0
-					temporary := locales.Text("临时工作区")
-					if query == "" || strings.Contains(strings.ToLower(temporary), strings.ToLower(query)) {
-						a.railWorkspaceRow(c, "", temporary, locales.Text("在系统临时目录创建沙箱，随标签页关闭自动删除"))
-						shown++
-					}
-					for _, root := range roots {
-						root := root
-						a.railWorkspaceRow(c, root, workspaceLabel(root), root)
-						shown++
-					}
-					if shown == 0 {
-						note := locales.Text("无历史记录")
-						if query != "" {
-							note = locales.Text("无匹配结果")
-						}
-						ui.Text(c, note).FontSize(fsSmall).TextColor(a.secondaryInk()).Padding(0, railContentInset())
-					}
-				})
-			})
-		}).Shrink(1)
+		// The tree fills whatever the rail has left, and is built only while the
+		// section is open: a folded section holds no rows at all.
+		if !a.prefs.RailWorkspaceOpen {
+			return
+		}
+		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Padding(3, 0, 0).Children(func() {
+			a.railSearchField(c, "rail-ws-search", locales.Text("工作区或会话"), &a.railWSSearch)
+			key := a.railTreeKey()
+			// A new tree — another visit order or another query — starts at the top,
+			// and the lists it held are dropped with it. Folding one workspace open
+			// is not a new tree, so its neighbours keep the place they had.
+			identity := railListIdentity{visits: key.visits, query: key.query}
+			if !a.railListSet || a.railListKey != identity {
+				a.railSessionLists, a.railListKey, a.railListSet = nil, identity, true
+			}
+			tree := ui.Scroll(c.Key("workspace-tree")).FillWidth().Grow(1).MinHeight(0).Label(locales.Text("工作区会话"))
+			tree.Children(func() { a.railTreeContent(c, key, p) })
+		})
 	})
 }
 
@@ -268,36 +413,271 @@ func (a *desktop) railWorkspaces(c *ui.Context) {
 // removes the workspace's persisted sessions.
 const workspaceDeleteHint = "删除该工作区的全部会话"
 
-func (a *desktop) railWorkspaceRow(c *ui.Context, root, label, tip string) {
-	p := a.currentPalette()
+// railTree is the tree as the rail draws it: the temporary workspace, one block
+// per workspace in visit order, and the note to show when there is nothing to
+// list.
+type railTree struct {
+	temporary bool
+	groups    []railGroup
+	note      string
+}
+
+// railGroup is one workspace in the tree: its own row and the sessions under it,
+// narrowed to what a query matched.
+type railGroup struct {
+	root     string
+	open     bool
+	sessions []backend.SessionIndexEntry
+}
+
+// railListIdentity names the tree the rail holds: another visit order or another
+// query replaces it as a whole. Folding one workspace open is not a change of
+// tree, so the lists keep their place.
+type railListIdentity struct {
+	visits uint64
+	query  string
+}
+
+// railTreeKey names every input the tree depends on, so it is rebuilt when one of
+// them changes and not on every frame.
+type railTreeKey struct {
+	sessions, visits, groups uint64
+	current, open            string
+	query                    string
+}
+
+func (a *desktop) railTreeKey() railTreeKey {
+	current, open := "", ""
+	if t := a.current(); t != nil {
+		current, open = workspaceKey(t.Workspace), t.ID
+	}
+	return railTreeKey{
+		sessions: a.sessRev, visits: a.workspaceVisitsRev, groups: a.railGroupsRev,
+		current: current, open: open, query: strings.ToLower(strings.TrimSpace(a.railWSSearch.query)),
+	}
+}
+
+// railGroups collects the workspaces the tree lists, in visit order, each with the
+// sessions it shows: a query narrows both, and a workspace nothing matched drops
+// out. It runs once per change of the tree's inputs.
+func (a *desktop) railGroups(key railTreeKey) railTree {
+	return a.railTreeMemo.get(key, func(railTreeKey) railTree {
+		roots := a.workspaceHistoryRoots()
+		tree := railTree{temporary: key.query == "" || strings.Contains(strings.ToLower(locales.Text("临时工作区")), key.query)}
+		for _, root := range roots {
+			all := a.workspaceSessionEntries(root)
+			byName := key.query != "" && railWorkspaceMatches(root, key.query)
+			sessions := all
+			if key.query != "" && !byName {
+				sessions = a.sessionsMatching(root, key.query, all)
+			}
+			if key.query != "" && !byName && len(sessions) == 0 {
+				continue
+			}
+			tree.groups = append(tree.groups, railGroup{root: root, open: key.query != "" || a.railGroupOpen(root), sessions: sessions})
+		}
+		switch {
+		case len(roots) == 0 && key.query == "":
+			tree.note = locales.Text("无历史记录")
+		case len(tree.groups) == 0 && !tree.temporary:
+			tree.note = locales.Text("无匹配结果")
+		}
+		return tree
+	})
+}
+
+func railWorkspaceMatches(root, query string) bool {
+	return strings.Contains(strings.ToLower(workspaceLabel(root)), query) || strings.Contains(strings.ToLower(root), query)
+}
+
+// railTreeContent draws the tree: the temporary workspace, then each workspace's
+// own row and, while it is open, the sessions under it.
+func (a *desktop) railTreeContent(c *ui.Context, key railTreeKey, p palette) {
+	tree := a.railGroups(key)
+	ui.Column(c).FillWidth().Children(func() {
+		if tree.temporary {
+			a.railTemporaryWorkspaceRow(c, p)
+		}
+		for _, group := range tree.groups {
+			a.railWorkspaceGroupRow(c, group, p)
+			if group.open {
+				a.railSessions(c, group, p)
+			}
+		}
+		if tree.note != "" {
+			ui.Text(c, tree.note).FontSize(fsSmall).TextColor(a.secondaryInk()).Padding(0, railContentInset())
+		}
+	})
+}
+
+// railSessions draws one workspace's sessions as a list of their own: it holds
+// four rows and scrolls inside for the rest, and the wheel carries on to the tree
+// at its end, so the rail still reads as one column. A fixed window is what keeps
+// one busy workspace from pushing its neighbours out of sight.
+func (a *desktop) railSessions(c *ui.Context, group railGroup, p palette) {
+	t := a.current()
+	ui.List(c.Key("rail-sessions-"+workspaceKey(group.root)), a.railSessionListState(group.root), len(group.sessions), func(i int) {
+		a.railSessionRow(c, t, group.sessions[i], p)
+	}).FillWidth().MinHeight(0).MaxHeight(railSessionBlockHeight()).Label(workspaceLabel(group.root))
+}
+
+// railSessionListState keeps one workspace's sessions where the reader left them,
+// so folding a neighbour open does not send the list back to its start.
+func (a *desktop) railSessionListState(root string) *ui.ListState {
+	key := workspaceKey(root)
+	if a.railSessionLists == nil {
+		a.railSessionLists = map[string]*ui.ListState{}
+	}
+	state, ok := a.railSessionLists[key]
+	if !ok {
+		state = &ui.ListState{}
+		a.railSessionLists[key] = state
+	}
+	return state
+}
+
+// railSessionBlockHeight is the window one workspace's sessions get: four rows,
+// the same in a short rail and a tall one, so every workspace always shows as much
+// of itself as its neighbour.
+func railSessionBlockHeight() float32 {
+	return railSessionRowHeight * railSessionBlockRows
+}
+
+// railGroupOpen reports whether a workspace shows its sessions: the choice made
+// for it, else whether it is the workspace in use.
+func (a *desktop) railGroupOpen(root string) bool {
+	if open, ok := a.prefs.RailGroupOpen[workspaceKey(root)]; ok {
+		return open
+	}
+	if t := a.current(); t != nil {
+		return sameWorkspace(t.Workspace, root)
+	}
+	return false
+}
+
+// toggleRailGroup folds one workspace open or shut and remembers the choice, so
+// the next start shows the tree the way it was left.
+func (a *desktop) toggleRailGroup(root string) {
+	a.setRailGroupOpen(root, !a.railGroupOpen(root))
+}
+
+// setRailGroupOpen records whether one workspace shows its sessions, keeping the
+// record to the workspaces the rail still lists so it cannot grow with every
+// folder ever opened.
+func (a *desktop) setRailGroupOpen(root string, open bool) {
+	key := workspaceKey(root)
+	if key == "" {
+		return
+	}
+	if a.prefs.RailGroupOpen == nil {
+		a.prefs.RailGroupOpen = map[string]bool{}
+	}
+	a.prefs.RailGroupOpen[key] = open
+	if len(a.prefs.RailGroupOpen) > maxRecentWorkspaces {
+		kept := make(map[string]bool, len(a.prefs.RailGroupOpen))
+		for _, listed := range a.workspaceHistoryRoots() {
+			if open, ok := a.prefs.RailGroupOpen[workspaceKey(listed)]; ok {
+				kept[workspaceKey(listed)] = open
+			}
+		}
+		a.prefs.RailGroupOpen = kept
+	}
+	a.railGroupsRev++
+	a.savePrefs()
+}
+
+// revealRailGroup opens the group holding the conversation on screen: switching
+// to a session should show the tree it belongs to, even when that workspace was
+// folded shut the last time the app ran.
+func (a *desktop) revealRailGroup(root string) {
+	key := workspaceKey(root)
+	if key == "" || a.prefs.RailGroupOpen[key] {
+		return
+	}
+	a.setRailGroupOpen(root, true)
+}
+
+// railWorkspaceGroupRow draws a workspace's own row: a folder and the name, the
+// actions floating over the row's end while the pointer is on it.
+func (a *desktop) railWorkspaceGroupRow(c *ui.Context, group railGroup, p palette) {
+	row := group.root
 	active := false
-	if t := a.current(); t != nil && strings.EqualFold(t.Workspace, root) {
+	if t := a.current(); t != nil && sameWorkspace(t.Workspace, row) {
 		active = true
 	}
-	row := ui.Row(c.Key("rail-ws-"+root)).Height(26).Radius(6).Padding(0, railContentInset()).Gap(gapInline).AlignItems(ui.Center)
-	// The focused row carries its accent in the text alone: a filled block behind
-	// it competes with the session list's own focus one section below.
+	el := ui.Row(c.Key("rail-ws-"+row)).Height(railSessionRowHeight).Radius(radiusControl).Padding(0, railContentInset()).Gap(gapInline).AlignItems(ui.Center)
+	// The workspace in use is named in the primary ink. The tint belongs to the
+	// session that is actually open, one level down.
 	fill := ui.Transparent
-	ink := a.secondaryInk()
-	if active {
-		ink = c.Theme().Accent
-	} else if row.Hovered() {
+	if el.Hovered() {
+		fill = p.hover
+	}
+	el.Background(fadeColor(el, "fill", fill))
+	uikit.RightTooltip(c, el, row)
+	el.Children(func() {
+		btn := ui.ButtonBase(c.Key("rail-ws-btn-" + row)).Grow(1).MinWidth(0).Height(28).Gap(10).Justify(ui.Start).Label(workspaceLabel(row)).Cursor(ui.CursorPointer)
+		btn.OnClick(func() { a.toggleRailGroup(row) })
+		btn.Children(func() {
+			// A folder, open or shut, says both "this is a workspace" and whether its
+			// sessions are showing: the row no longer needs a triangle beside it.
+			folder := "folder"
+			if group.open {
+				folder = "folderopen"
+			}
+			// The icon takes the navigation's column, so every name in the rail
+			// starts on one line whatever it belongs to.
+			ui.Box(c).Size(sizeRailIcon, sizeRailIcon).Shrink(0).Center().Children(func() {
+				iconGlyph(c, folder, sizeRailIcon).TextColor(a.secondaryInk())
+			})
+			name := ui.Text(c, workspaceLabel(row)).FontSize(fontRailLabel).TextColor(c.Theme().Text).SingleLine().MinWidth(0).Shrink(1)
+			if active {
+				name.FontWeight(600)
+			}
+		})
+		railRowActions(c, el, p, railSessionRowHeight, func() {
+			open := tightIconAction(c, "rail-ws-new-"+row, locales.Text("新建会话"), "plus", 18, func() {
+				a.openWorkspaceEntry(row)
+			})
+			railHoverAction(c, el, open, false)
+			del := tightDangerIconAction(c, "rail-ws-del-"+row, locales.Text(workspaceDeleteHint), "close", 18, func() {
+				a.removeWorkspaceHistory(row)
+			})
+			railHoverAction(c, el, del, false)
+		})
+	})
+}
+
+// railRowActions floats a row's hover actions over its right end. They are
+// placed absolutely, so a hidden action costs the title no width: the name uses
+// the whole row, and the actions cover its end only while the pointer is there.
+func railRowActions(c *ui.Context, row ui.Element, p palette, height float32, build func()) {
+	bar := ui.Row(c).Absolute().Right(railContentInset()-2).Top((height-22)/2).Height(22).Radius(4).Padding(0, 2).Gap(2).AlignItems(ui.Center)
+	fill := ui.Transparent
+	if row.Hovered() || row.FocusWithin() {
+		fill = p.hover
+	}
+	bar.Background(fadeColor(bar, "bg", fill))
+	bar.Children(build)
+}
+
+// railTemporaryWorkspaceRow offers a fresh sandbox: its sessions live and die
+// with the tabs, so it never holds a tree of its own.
+func (a *desktop) railTemporaryWorkspaceRow(c *ui.Context, p palette) {
+	label := locales.Text("临时")
+	row := ui.Row(c.Key("rail-ws-temporary")).Height(railSessionRowHeight).Radius(radiusControl).Padding(0, railContentInset()).Gap(gapInline).AlignItems(ui.Center)
+	fill := ui.Transparent
+	if row.Hovered() {
 		fill = p.hover
 	}
 	row.Background(fadeColor(row, "fill", fill))
-	uikit.RightTooltip(c, row, tip)
+	uikit.RightTooltip(c, row, locales.Text("在系统临时目录创建沙箱，随标签页关闭自动删除"))
 	row.Children(func() {
-		btn := ui.ButtonBase(c.Key("rail-ws-btn-" + root)).Grow(1).Height(24).Justify(ui.Start).Label(label).Cursor(ui.CursorPointer)
-		btn.OnClick(func() {
-			a.openWorkspaceEntry(root)
+		btn := ui.ButtonBase(c.Key("rail-ws-temporary-btn")).Grow(1).Height(28).Gap(10).Justify(ui.Start).Label(label).Cursor(ui.CursorPointer)
+		btn.OnClick(func() { a.openWorkspaceEntry("") })
+		btn.Children(func() {
+			iconGlyph(c, "folderopen", sizeRailIcon).Shrink(0).TextColor(a.secondaryInk())
+			ui.Text(c, label).FontSize(fontRailLabel).TextColor(a.secondaryInk()).SingleLine()
 		})
-		btn.Children(func() { ui.Text(c, label).FontSize(fsSmall).TextColor(ink).SingleLine() })
-		if root != "" {
-			b := dangerIconAction(c, "rail-ws-del-"+root, locales.Text(workspaceDeleteHint), "close", 18, func() {
-				a.removeWorkspaceHistory(root)
-			})
-			railHoverAction(c, row, b, false)
-		}
 	})
 }
 
@@ -368,66 +748,20 @@ func (a *desktop) workspaceSessionIDs(root string) []string {
 	return ids
 }
 
-func (a *desktop) railSessions(c *ui.Context) {
-	p := a.currentPalette()
-	ui.Column(c.Key("rail-sessions")).FillWidth().Grow(1).MinHeight(24).Gap(3).Children(func() {
-		a.railSectionHeader(c, "rail-sess", locales.Text("历史会话"), "history", a.prefs.RailSessionsOpen, locales.Text("新建会话"), func() {
-			a.prefs.RailSessionsOpen = !a.prefs.RailSessionsOpen
-			if !a.prefs.RailSessionsOpen {
-				a.railSessSearch = railSearchState{}
-			}
-			a.savePrefs()
-		}, func() { a.newSession() }, a.railSessSearch.open, func() {
-			a.railSessSearch = railSearchToggle(a.railSessSearch)
-			if a.railSessSearch.open && !a.prefs.RailSessionsOpen {
-				a.prefs.RailSessionsOpen = true
-				a.savePrefs()
-			}
-		})
-		uikit.FadeReveal(c.Key("rail-sessions-content"), a.prefs.RailSessionsOpen, func() {
-			a.railSearchField(c, "rail-sess-search", locales.Text("历史会话"), &a.railSessSearch)
-			t := a.current()
-			workspace := ""
-			if t != nil {
-				workspace = t.Workspace
-			}
-			all := a.workspaceSessionEntries(workspace)
-			entries := a.railSessionsMatching(workspace, all)
-			if len(entries) == 0 {
-				note := locales.Text("当前工作区暂无历史会话")
-				if strings.TrimSpace(a.railSessSearch.query) != "" {
-					note = locales.Text("无匹配结果")
-				}
-				ui.Text(c, note).FontSize(fsSmall).TextColor(a.secondaryInk()).Padding(0, railContentInset())
-				return
-			}
-			// Another workspace's sessions, or another query, replace these rows
-			// as a whole: start the list afresh at its top.
-			root := workspaceKey(workspace)
-			query := strings.TrimSpace(a.railSessSearch.query)
-			if a.railListRoot != root || a.railListQuery != query {
-				a.railListRoot, a.railListQuery, a.railList = root, query, ui.ListState{}
-			}
-			a.railList.Key = func(row int) any { return entries[row].ID }
-			// The list builds the rows in view only: the rail's cost follows the
-			// window, not the number of sessions kept.
-			ui.List(c.Key("session-items"), &a.railList, len(entries), func(i int) {
-				a.railSessionRow(c, t, entries[i], p)
-			}).FillWidth().Grow(1).MinHeight(0).Label(locales.Text("历史会话"))
-		}).Grow(1).MinHeight(0).Shrink(1)
-	})
-}
-
 // railSessionRow draws one session of the rail. p is the palette the caller
-// already resolved, so a row pays no lookup of its own.
+// already resolved, so a row pays no lookup of its own. Sessions sit one step
+// right of their workspace's row: the tree reads by indentation alone.
 func (a *desktop) railSessionRow(c *ui.Context, t *conversation, entry backend.SessionIndexEntry, p palette) {
 	busy := entry.ID == sessionBusyID(a, entry.ID)
 	active := t != nil && t.ID == entry.ID
-	row := ui.Row(c).Height(30).Radius(6).Padding(0, railContentInset()).AlignItems(ui.Center).Gap(gapInline)
+	// The indent steps the row in under its workspace's name; the end keeps only
+	// the rail's own inset, so a title uses the row rather than stopping at a
+	// mirror of the indent that nothing draws in.
+	row := ui.Row(c).Height(railSessionRowHeight).Radius(radiusControl).Padding(0, railContentInset(), 0, railContentInset()+railTreeIndent).AlignItems(ui.Center).Gap(gapInline)
 	fill := ui.Transparent
-	ink := a.secondaryInk()
 	if active {
-		ink = c.Theme().Accent
+		// One selected pill, the same tint the page list gives its entry.
+		fill = c.Theme().Accent.Alpha(0.09)
 	} else if row.Hovered() {
 		fill = p.hover
 	}
@@ -444,16 +778,17 @@ func (a *desktop) railSessionRow(c *ui.Context, t *conversation, entry backend.S
 			// FillWidth 把按钮的内容宽真正交给标题：不填满时 Text 拿不到一个确定的宽度，
 			// 省略号比可用空间提前许多就落下了。
 			ui.Row(c).FillWidth().MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(fsSmall).TextColor(ink).SingleLine().MinWidth(0).Shrink(1)
+				titleText := ui.Text(c, title).FontSize(fontRailLabel).TextColor(c.Theme().Text).SingleLine().MinWidth(0).Shrink(1)
+				if active {
+					titleText.FontWeight(600)
+				}
 				if busy {
 					ui.Box(c).Size(5, 5).Shrink(0).Radius(3).Background(p.accent)
 				}
 			})
 		})
-		// 两个悬停操作挤成一组：它们每帧都占着行尾，命中区补到 22 DIP 等于永久
-		// 吃掉标题三四个字。方块只留图标那一块。
-		actions := ui.Row(c).Shrink(0).Gap(2).AlignItems(ui.Center)
-		actions.Children(func() {
+		// 悬停操作浮在行尾，不占标题的地方：没悬停时标题能用满整行。
+		railRowActions(c, row, p, railSessionRowHeight, func() {
 			rename := tightIconAction(c, "rail-sess-rename-"+entry.ID, locales.Text("重命名会话"), "edit", 18, func() {
 				a.openSessionRename(entry.ID, title)
 			})
@@ -537,17 +872,28 @@ func (a *desktop) petalsOverlay(c *ui.Context) {
 	})
 }
 
-// Section headers reuse the navigation layout and ink. The add action is a
-// sibling, so it never toggles the section when pressed.
-func (a *desktop) railSectionHeader(c *ui.Context, id, label, icon string, open bool, tip string, toggle, add func(), searchOpen bool, search func()) {
+// Section headers reuse the navigation row's height: the name, its caret, then
+// the actions. A section is not a folder, so it carries no icon and starts at the
+// rail's own edge; the folders below it are the tree. The caret sits beside the
+// name it folds; at the row's end it read as one more action. The add action is a
+// sibling, so it never toggles the section.
+func (a *desktop) railSectionHeader(c *ui.Context, id, label string, open bool, tip string, toggle, add func(), searchOpen bool, search func()) {
 	ui.Row(c.Key(id + "-header")).FillWidth().Height(heightRailItem).Children(func() {
-		navItem(c, id+"-toggle", label, icon, true, false, func() {
+		btn := ui.ButtonBase(c.Key(id+"-toggle")).Grow(1).MinWidth(0).Height(heightControl+4).Padding(0, railContentInset()).Gap(6).Justify(ui.Start).Radius(radiusControl).Label(label).Cursor(ui.CursorPointer)
+		btn.OnClick(toggle)
+		fill := ui.Transparent
+		if btn.Hovered() {
+			fill = c.Theme().SurfaceHover
+		}
+		btn.Background(fadeColor(btn, "fill", fill))
+		btn.Children(func() {
+			ui.Text(c, label).FontSize(fontRailLabel).TextColor(a.secondaryInk()).SingleLine()
 			arrow := "chevron"
 			if open {
 				arrow = "chevrondown"
 			}
 			iconGlyph(c, arrow, sizeCaretInline).Shrink(0).TextColor(a.secondaryInk())
-		}, a.secondaryInk()).Grow(1).MinWidth(0).OnClick(toggle)
+		})
 		tone := uikit.IconQuiet
 		if searchOpen {
 			tone = uikit.IconAccentOn
@@ -590,30 +936,6 @@ func (a *desktop) railSearchField(c *ui.Context, id, label string, s *railSearch
 	field.Margin(0, 0, 3, 0)
 }
 
-type railWorkspaceFilterKey struct {
-	sessions, visits uint64
-	query            string
-}
-
-// railWorkspacesMatching keeps a stable name/path order independent of visits.
-func railWorkspacesMatching(roots []string, query string) []string {
-	query = strings.ToLower(strings.TrimSpace(query))
-	out := make([]string, 0, len(roots))
-	for _, root := range roots {
-		if strings.Contains(strings.ToLower(workspaceLabel(root)), query) || strings.Contains(strings.ToLower(root), query) {
-			out = append(out, root)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		left, right := strings.ToLower(workspaceLabel(out[i])), strings.ToLower(workspaceLabel(out[j]))
-		if left != right {
-			return left < right
-		}
-		return workspaceKey(out[i]) < workspaceKey(out[j])
-	})
-	return out
-}
-
 // railSessionFilterKey is a query and the rows it filters: the scan runs once
 // per change of either, not on every frame.
 type railSessionFilterKey struct {
@@ -622,9 +944,8 @@ type railSessionFilterKey struct {
 	query     string
 }
 
-// railSessionsMatching keeps the sessions whose title holds the section's query.
-func (a *desktop) railSessionsMatching(workspace string, entries []backend.SessionIndexEntry) []backend.SessionIndexEntry {
-	query := strings.ToLower(strings.TrimSpace(a.railSessSearch.query))
+// sessionsMatching keeps the sessions whose title holds the tree's query.
+func (a *desktop) sessionsMatching(workspace, query string, entries []backend.SessionIndexEntry) []backend.SessionIndexEntry {
 	if query == "" {
 		return entries
 	}

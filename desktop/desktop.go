@@ -288,17 +288,28 @@ type desktop struct {
 	// history of the workspace in use looked like it had not worked. Adding the
 	// workspace again clears the mark, and it lives no longer than the window.
 	hiddenWorkspaces map[string]bool
-	// The session rail draws the rows in view through a list, so their place
-	// survives sessions coming and going. Another workspace's sessions replace
-	// them as a whole, and the list starts afresh.
-	railList      ui.ListState
-	railListRoot  string
-	railListQuery string
-	// The rail's two sections filter in place. Each query lives here so it
-	// survives rebuilt rows, and the scan of the sessions runs once per query.
+	// The rail's tree draws each workspace's sessions through a list of its own, so
+	// a busy workspace scrolls inside while its neighbours keep their place.
+	railSessionLists map[string]*ui.ListState
+	railListKey      railListIdentity
+	railListSet      bool
+	// The rail's tree filters in place: the query lives here so it survives
+	// rebuilt rows, and the scan of the sessions runs once per query.
 	railWSSearch   railSearchState
-	railSessSearch railSearchState
 	railSessFilter memoOf[railSessionFilterKey, []backend.SessionIndexEntry]
+	// railTreeMemo rebuilds the tree only when its inputs change;
+	// railGroupsRev counts the user folding one workspace open or shut.
+	railTreeMemo  memoOf[railTreeKey, railTree]
+	railGroupsRev uint64
+
+	// railMenu is the mode-group flyout the pointer holds open: the group id, the
+	// hover seen this frame (applied next frame), the group a click closed, and
+	// whether this frame asked MyGo to show it.
+	railMenu       string
+	railMenuWant   string
+	railMenuBlock  string
+	railMenuForced bool
+	railMenuFlags  map[string]*bool
 
 	// holdPlace asks the transcript list to keep its place for one layout: a
 	// fold clicked in a row changes its height, and following the end would

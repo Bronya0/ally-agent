@@ -451,6 +451,7 @@ func (a *desktop) activateTab(index int) {
 	}
 	a.active = index
 	a.rememberWorkspace(next.Workspace)
+	a.revealRailGroup(next.Workspace)
 	a.selectFileTree(next.Workspace)
 	a.ensureSSHWorkspaceLoaded(next.Workspace)
 	a.touchAttachmentImageCache(next.ID)

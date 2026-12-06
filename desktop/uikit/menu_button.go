@@ -4,11 +4,15 @@ import "github.com/egoist/mygo/ui"
 
 // MenuOptions styles a MenuBase popup without replacing its input, focus,
 // scrolling or submenu behavior. Zero anchors keep MyGo's default placement.
+// A zero Width lets the panel take its content's width, held open by MinWidth.
 type MenuOptions struct {
-	Width, MaxHeight, MaxHeightPercent float32
-	At, Self                           ui.Anchor
-	Gap                                float32
-	Label                              string
+	Width, MinWidth, MaxHeight, MaxHeightPercent float32
+	At, Self                                     ui.Anchor
+	Gap                                          float32
+	Label                                        string
+	// OnPanel sees the open panel every frame. A menu the pointer opens uses it
+	// to know the pointer is still inside, which the trigger cannot tell.
+	OnPanel func(panel ui.Element)
 }
 
 // MenuButton owns an optional local open flag on its stable wrapper. The
@@ -43,6 +47,9 @@ func MenuButton(c *ui.Context, open *bool, o MenuOptions, trigger func(ui.Elemen
 				}
 			}
 			build(m)
+			if o.OnPanel != nil {
+				o.OnPanel(panel)
+			}
 		})
 	})
 	return root
@@ -61,8 +68,14 @@ func MenuPanel(c *ui.Context, panel ui.Element, o MenuOptions) {
 	if height == 0 {
 		height = 420
 	}
-	panel.Width(o.Width).MaxWidthPercent(90).MaxHeight(height).Padding(MenuPanelPadding).
+	panel.MaxWidthPercent(90).MaxHeight(height).Padding(MenuPanelPadding).
 		Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(RadiusCard)
+	if o.Width > 0 {
+		panel.Width(o.Width)
+	}
+	if o.MinWidth > 0 {
+		panel.MinWidth(o.MinWidth)
+	}
 	if o.MaxHeightPercent > 0 {
 		panel.MaxHeightPercent(o.MaxHeightPercent)
 	}
