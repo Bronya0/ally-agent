@@ -15,6 +15,10 @@ const (
 	ThinkingCycle      = 1300 * time.Millisecond
 	ThinkingStagger    = 208 * time.Millisecond
 	TabReorderDuration = 190 * time.Millisecond
+	// PushDuration is how long a row takes to make room for an entry that
+	// joined it: the new entry's width opens from nothing, and the entries
+	// after it move aside with it.
+	PushDuration = 300 * time.Millisecond
 )
 
 // Reveal keeps a stable clipping parent during closing, like MyGo's native
@@ -82,16 +86,6 @@ func FadeReveal(c *ui.Context, open bool, build func()) ui.Element {
 // the user asked for reduced motion, or this frame runs with animations off.
 func StillMotion(c *ui.Context) bool {
 	return c.Preferences().ReduceMotion || c.Instant()
-}
-
-// Appear fades an element in as it first shows, so whatever joins a row between
-// frames arrives instead of blinking in. MyGo plays it as the element enters the
-// tree: it runs once, and a later frame that rebuilds the row leaves it settled.
-func Appear(c *ui.Context, e ui.Element, d time.Duration) ui.Element {
-	if StillMotion(c) {
-		return e
-	}
-	return e.Transition(ui.ElementTransition{Duration: d, Ease: ui.EaseOut, Enter: &ui.Motion{Opacity: 0}})
 }
 
 // HoverFade shows e at opacity as the pointer asks, over HoverDuration. It

@@ -776,9 +776,10 @@ func (a *desktop) railSessionRow(c *ui.Context, t *conversation, entry backend.S
 		btn.OnClick(func() { a.openSession(entry.ID) })
 		btn.Children(func() {
 			// FillWidth 把按钮的内容宽真正交给标题：不填满时 Text 拿不到一个确定的宽度，
-			// 省略号比可用空间提前许多就落下了。
+			// 省略号比可用空间提前许多就落下了。标题吃掉余量，运行状态灯就落在行尾：
+			// 每个会话的灯都在同一列，而不是跟着标题长短跑。
 			ui.Row(c).FillWidth().MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-				titleText := ui.Text(c, title).FontSize(fontRailLabel).TextColor(c.Theme().Text).SingleLine().MinWidth(0).Shrink(1)
+				titleText := ui.Text(c, title).FontSize(fontRailLabel).TextColor(c.Theme().Text).SingleLine().MinWidth(0).Shrink(1).Grow(1)
 				if active {
 					titleText.FontWeight(600)
 				}

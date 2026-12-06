@@ -140,7 +140,20 @@ func (a *desktop) globalShortcuts(c *ui.Context) {
 		}
 		a.newConversation(root)
 	})
-	c.OnShortcut(ui.Cmd, ui.KeyW, func() { a.closeWorkspaceTab(a.active) })
+	// Cmd+W closes the tab in front. A running tab is never torn down: that press
+	// does nothing, as it always did. With one tab left there is nothing to close,
+	// so the window goes through its own close path, which keeps the tray
+	// preference and the unsaved-file check in the way.
+	c.OnShortcut(ui.Cmd, ui.KeyW, func() {
+		switch {
+		case len(a.tabs) > 1:
+			if t := a.current(); t != nil && !t.Busy {
+				a.closeWorkspaceTab(a.active)
+			}
+		case a.win != nil:
+			a.win.Close()
+		}
+	})
 	// Find in the transcript, as Ctrl+F finds in an editor. While the file panel
 	// shows an editor, that editor owns the key: its bar is built over the code,
 	// where the transcript search would open behind the document unseen.

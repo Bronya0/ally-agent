@@ -353,7 +353,85 @@ type toolGroupSummaryKey struct {
 	index, windowEnd int
 }
 
-const toolGroupPreviewLimit = 4
+const (
+	// toolGroupVisibleLimit is how many entries a folded row names at once.
+	toolGroupVisibleLimit = 4
+	// toolGroupPreviewLimit keeps one more as the row's tail: it waits at no
+	// width and closes while a newer call opens.
+	toolGroupPreviewLimit = toolGroupVisibleLimit + 1
+)
+
+// headerPush moves an entry's slot between no width and its own width. The row
+// lays the slot out every frame, so the entries beside it and the caret ride
+// the visible content instead of jumping to the final layout first.
+type headerPush struct {
+	width  float32
+	label  string
+	from   float32
+	to     float32
+	start  time.Time
+	moving bool
+}
+
+// headerSlotWidth is the width an entry takes in the row: its left padding, the
+// disclosure icon, and the label at the row's font.
+func headerSlotWidth(c *ui.Context, leftPad float32, label string) float32 {
+	w := leftPad + 15
+	if label != "" {
+		text, _ := c.MeasureText(0, ui.Span{Text: label, Size: fsTool, Font: appFontFamily})
+		w += gapTight + text
+	}
+	return w
+}
+
+// progress is the share of its own width the slot takes at now, without asking
+// for a frame.
+func (p *headerPush) progress(now time.Time) float32 {
+	if !p.moving {
+		return p.to
+	}
+	t := float32(now.Sub(p.start)) / float32(uikit.PushDuration)
+	if t >= 1 {
+		return p.to
+	}
+	if t < 0 {
+		t = 0
+	}
+	u := 1 - t
+	return p.to - (p.to-p.from)*u*u*u
+}
+
+func (p *headerPush) step(c *ui.Context, now time.Time) float32 {
+	if !p.moving {
+		return p.to
+	}
+	if uikit.StillMotion(c) {
+		p.moving = false
+		p.from = p.to
+		return p.to
+	}
+	progress := p.progress(now)
+	if progress == p.to {
+		p.moving = false
+		p.from = p.to
+		return p.to
+	}
+	c.AnimationFrame()
+	return progress
+}
+
+// startClose turns a slot around from where it is now: a listed entry closes
+// from the width it already has, and one that a burst caught while still
+// opening closes from its current share instead of growing to full width first.
+func (p *headerPush) startClose(now time.Time, laidOut float32) {
+	from := float32(1)
+	if p.moving {
+		from = p.progress(now)
+	} else {
+		p.width = laidOut
+	}
+	p.start, p.from, p.to, p.moving = now, from, 0, true
+}
 
 type toolGroupSummary struct {
 	latest                                      [toolGroupPreviewLimit]int
@@ -692,9 +770,14 @@ func (a *desktop) toolActivityGroupCard(c *ui.Context, t *conversation, index in
 				// off the top, or an entry would squeeze it into an ellipsis.
 				budget -= groupHeaderChipWidth
 			}
+			// A row that already laid itself out means the entries are on screen; a
+			// call joining them then opens its slot, while a new group settles.
+			existing := row.Bounds().W > 0
+			now := c.Now()
 			used := float32(0)
+			previews := 0
+			head := true
 			memo := memoAt[memoOf[groupPurposeKey, string]](row, "purpose")
-			shown := false
 			for i := len(summary.latest) - 1; i >= 0; i-- {
 				latest := summary.latest[i]
 				if latest < index {
@@ -722,28 +805,67 @@ func (a *desktop) toolActivityGroupCard(c *ui.Context, t *conversation, index in
 					}
 					return locales.Text(groupPurposeFallbacks[category])
 				})
-				if shown {
+				tail := previews >= toolGroupVisibleLimit
+				if !tail {
 					need := groupHeaderEntryWidth(label)
-					if budget <= 0 || used+need > budget {
-						break
+					if previews == 0 {
+						used = need
+					} else if budget <= 0 || used+need > budget {
+						tail = true
+					} else {
+						used += need
 					}
-					used += need
-				} else {
-					used = groupHeaderEntryWidth(label)
 				}
-				preview := ui.Row(c.Key(latest)).MinWidth(0).Shrink(1).Gap(gapTight).AlignItems(ui.Center)
-				if shown {
-					preview.Padding(0, 0, 0, gapSection-gapTight)
+				// The joining call opens its slot and the tail closes its own on the
+				// same clock. Both widths are real layout, so the entries between them
+				// move with the text and the caret stays on the queue's right edge.
+				leftPad := float32(0)
+				if previews > 0 {
+					leftPad = gapSection - gapTight
 				}
-				shown = true
-				// A call that joins the run fades in: the row gains it without jumping.
-				uikit.Appear(c, preview, uikit.DisclosureDuration)
-				preview.Children(func() {
-					disclosureIcon(c, groupToolIcons[category], a.currentPalette().accent)
-					if label != "" {
-						uikit.Tooltip(c, ui.Text(c, label).FontSize(fsTool).TextColor(a.secondaryInk()).LineHeight(1.4).SingleLine().MinWidth(0).Shrink(1), label)
+				slot := ui.Row(c.Key(latest)).Clip().Gap(gapTight).AlignItems(ui.Center)
+				if leftPad > 0 {
+					slot.Padding(0, 0, 0, leftPad)
+				}
+				state := ui.Local(slot, "push", func() headerPush {
+					start := headerPush{from: 1, to: 1}
+					switch {
+					case tail:
+						start.from, start.to = 0, 0
+					case head && existing:
+						start.label = label
+						start.width = headerSlotWidth(c, leftPad, label)
+						start.start, start.from, start.to, start.moving = now, 0, 1, true
 					}
+					return start
 				})
+				if state.moving && !tail && state.label != label {
+					state.label = label
+					state.width = headerSlotWidth(c, leftPad, label)
+				}
+				if tail && state.to == 1 {
+					state.startClose(now, slot.Bounds().W)
+				}
+				moving := tail || state.moving
+				progress := state.step(c, now)
+				if moving {
+					slot.Width(progress * state.width)
+				}
+				if !moving || progress > 0 {
+					slot.Children(func() {
+						disclosureIcon(c, groupToolIcons[category], a.currentPalette().accent)
+						if label != "" {
+							// While a slot moves it keeps the text at its own width and
+							// clips it, so characters leave or arrive one by one.
+							text := ui.Text(c, label).FontSize(fsTool).TextColor(a.secondaryInk()).LineHeight(1.4).SingleLine()
+							if !moving {
+								uikit.Tooltip(c, text.MinWidth(0).Shrink(1), label)
+							}
+						}
+					})
+				}
+				head = false
+				previews++
 			}
 			if trimmed == end-index {
 				// Nothing in this run kept its body, so opening it shows excerpts; the

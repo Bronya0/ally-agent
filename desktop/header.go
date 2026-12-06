@@ -59,7 +59,9 @@ func (a *desktop) headerBar(c *ui.Context) {
 	}
 	logoInset = max(float32(0), logoInset-bar.Left)
 	if bar.Left > 0 && !a.prefs.TopNavigation {
-		logoInset, logoAlign = 0, ui.Center
+		// macOS 隐藏标题栏：红绿灯是左边缘，logo 跟它们保持固定距离，不在
+		// 侧栏那一列里居中，否则侧栏宽度一变它就跟着漂。
+		logoInset, logoAlign = headerTrafficLightGap, ui.Start
 	}
 	tabsStart := bar.Left + leading
 	row := ui.Row(c).Height(max(headerBarHeight, bar.Height)).Shrink(0).Background(p.headerColor()).
