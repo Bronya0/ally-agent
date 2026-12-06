@@ -2413,6 +2413,14 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			requestMessages = append(append(make([]openai.ChatCompletionMessage, 0, len(messages)+1), messages...), *planCheckRequest)
 			planCheckRequest = nil
 		}
+		// Tail-appended on a copy as well: the hint is actionable exactly while
+		// the quota holds, so the persisted history never accumulates stale
+		// copies of it. It rides the run status rhythm instead of every request.
+		if microcompactNoticeDue(step) {
+			if notice := microcompactNotice(messages, tools); notice != "" {
+				requestMessages = append(append(make([]openai.ChatCompletionMessage, 0, len(requestMessages)+1), requestMessages...), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice})
+			}
+		}
 
 		toolCalls := []openai.ToolCall{}
 		var modelResp *modelStreamResult
@@ -2720,6 +2728,12 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				a.rememberCommandContext(sessionID, c.ID, o.modelJSON)
 			}
 			outcomes[idx] = o
+			// A successful microcompact is applied right after the batch appends
+			// its results; emitting now would show a placeholder that means
+			// nothing to the user. Its card appears with the real receipt.
+			if normalizeToolName(c.Function.Name) == microcompactName && r.OK {
+				return
+			}
 			emitOutcome(o)
 		}
 		a.executeStagedToolBatch(ctx, toolCfg, toolCalls, toolConflicts, executeCall, publishCall, a.executeLocalEditToolBatch)
@@ -2747,11 +2761,51 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			messages = append(messages, openai.ChatCompletionMessage{
 				Role:       openai.ChatMessageRoleTool,
 				ToolCallID: o.callID,
-				Content:    o.modelJSON,
+				Content:    toolResultContentForModel(o.modelJSON, o.callID),
 			})
 			call := toolCalls[o.index]
 			meta := toolHistoryMetadataFor(call, toolPurposeFields(ctx)[normalizeToolName(call.Function.Name)], o.result, o.modelJSON)
 			a.reasoningStash.recordToolStatus(reasoningReplayScope(cfg), messages[len(messages)-1], o.result, meta)
+		}
+		// The batch's results are in the live slice now, so a microcompact call
+		// in this batch can see and rewrite them. Only calls that actually ran
+		// and passed validation may touch history: a refused call (bad
+		// arguments, a batch conflict, a disabled tool) must leave it as is.
+		microcompactCalls := make([]openai.ToolCall, 0, 1)
+		for i := range outcomes {
+			if normalizeToolName(outcomes[i].name) == microcompactName && outcomes[i].result.OK {
+				microcompactCalls = append(microcompactCalls, toolCalls[outcomes[i].index])
+			}
+		}
+		var microcompactApplied microcompactApplyResult
+		messages, microcompactApplied = a.applyMicrocompact(messages, microcompactCalls)
+		if microcompactApplied.receipt != "" {
+			// The rewrite invalidates both the provider measurement and the
+			// incrementally accumulated counts; rebuild them from the live
+			// messages so the meter moves with the cleared results.
+			a.clearContextAnchor(sessionID)
+			a.invalidateSessionContextLock(sessionID)
+			syncBreakdown(messages, true)
+			for i := range outcomes {
+				if normalizeToolName(outcomes[i].name) != microcompactName || !outcomes[i].result.OK {
+					continue
+				}
+				outcomes[i].json = microcompactApplied.receipt
+				outcomes[i].modelJSON = microcompactApplied.receipt
+				emitOutcome(outcomes[i])
+			}
+			if len(microcompactApplied.dropped) > 0 {
+				// The collapsed turns left the history: their signatures and
+				// encrypted reasoning can never be matched again.
+				a.reasoningStash.dropTurns(reasoningReplayScope(cfg), microcompactApplied.dropped)
+			}
+			if len(microcompactApplied.trimmed) > 0 {
+				trims := make([]map[string]any, 0, len(microcompactApplied.trimmed))
+				for _, trim := range microcompactApplied.trimmed {
+					trims = append(trims, map[string]any{"toolCallId": trim.ID, "reason": trim.Reason})
+				}
+				a.emit("tool:trimmed", map[string]any{"sessionId": sessionID, "trims": trims})
+			}
 		}
 		// Inject image files read by this tool batch into multimodal model
 		// context (read of a .png/.jpg/... returns a base64 DataURL). The

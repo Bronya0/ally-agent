@@ -77,6 +77,7 @@ func init() {
 		"suggest":        {execute: execSuggest, model: modelBodySuggest},
 		"ask":            {execute: execAsk, model: modelBodyAsk, summary: summaryAsk},
 		"plan":           {execute: execPlan, model: modelBodyPlan},
+		"microcompact":   {execute: execMicrocompact, model: modelBodyMicrocompact},
 		"skill":          {execute: execSkill, model: modelBodySkill},
 		"subagent":       {execute: execSubagent, model: modelBodySubagent},
 		"scheduled_task": {execute: execScheduledTask, model: modelBodyScheduledTask, summary: summaryScheduledTask},
@@ -310,6 +311,14 @@ func modelBodyPlan(name string, result *toolResult, fullJSON string) string {
 		return modelFallbackResult(name, result.Data, fullJSON)
 	}
 	return renderPlanResultForModel(r.Action, r.Plan, r.Revision)
+}
+
+// modelBodyMicrocompact is the body for a context that never applies the trims,
+// such as a direct call outside the run loop. Inside a run the loop overwrites
+// this message with the real receipt in the same turn, so the model never reads
+// the placeholder.
+func modelBodyMicrocompact(name string, result *toolResult, fullJSON string) string {
+	return "microcompact: queued; nothing was cleared in this context."
 }
 
 func modelBodySubagent(name string, result *toolResult, fullJSON string) string {

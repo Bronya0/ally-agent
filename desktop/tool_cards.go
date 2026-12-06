@@ -62,6 +62,7 @@ var toolTable = map[string]toolDescriptor{
 	"wait":               {"Wait", false, true},
 	"image_generate":     {"Image Generation", true, true},
 	"image_edit":         {"Image Edit", true, true},
+	"microcompact":       {"MicroCompact", true, false},
 }
 
 // Keep the server identity consistent across independent SSH cards.
@@ -172,6 +173,8 @@ func toolActionLabel(base, state string) string {
 		running, done = "Reading", "Read"
 	case "List":
 		running, done = "Listing", "Listed"
+	case "MicroCompact":
+		running, done = "MicroCompacting", "MicroCompacted"
 	default:
 		return base
 	}
@@ -1046,6 +1049,16 @@ func (a *desktop) toolGroupCommandDetail(c *ui.Context, t *conversation, entry t
 }
 
 func (a *desktop) toolCard(c *ui.Context, t *conversation, index int, m map[string]any) {
+	if reason := str(m, "trimmedReason"); reason != "" {
+		// A cleared result keeps its row so the transcript still shows where it
+		// sat, but it costs one muted line instead of the whole payload.
+		row := ui.Row(c.Key("tool-" + toolCardKey(t, index, m))).FillWidth().MinWidth(0).Gap(gapInline).AlignItems(ui.Center)
+		row.Children(func() {
+			ui.Text(c, locales.Text("已清理")).FontSize(fsTool).TextColor(a.secondaryInk()).Shrink(0)
+			uikit.Tooltip(c, ui.Text(c, short(reason, 120)).FontSize(fsTool).TextColor(a.secondaryInk()).SingleLine().MinWidth(0).Shrink(1), reason)
+		})
+		return
+	}
 	name := str(m, "name")
 	if name == "" {
 		name = str(m, "toolName")
@@ -1063,7 +1076,7 @@ func (a *desktop) toolCard(c *ui.Context, t *conversation, index int, m map[stri
 			operation = "Ran"
 		}
 	}
-	if name == "edit" || name == "remote_edit" || name == "create" || name == "remote_create_file" {
+	if name == "edit" || name == "remote_edit" || name == "create" || name == "remote_create_file" || name == "microcompact" {
 		operation = toolActionLabel(operation, state)
 	}
 	container := ui.Column(c.Key("tool-" + toolCardKey(t, index, m))).FillWidth().MinWidth(0).Gap(2)
@@ -1147,6 +1160,13 @@ func (a *desktop) toolCard(c *ui.Context, t *conversation, index int, m map[stri
 		}
 	}
 	result := toolResult(m)
+	if name == "microcompact" {
+		if n := microcompactClearedCount(m, args); n > 0 {
+			summary = fmt.Sprintf("%d items", n)
+		} else {
+			summary = ""
+		}
+	}
 	if name == "delete" || name == "remote_delete_path" {
 		if counted := deleteBatchSummary(result); counted != "" {
 			summary = counted
@@ -1679,10 +1699,34 @@ func parseToolArgs(raw string) map[string]any {
 // count stands on its own, the paths and files it covers are listed inside.
 func summaryTakesParens(name string) bool {
 	switch name {
-	case "delete", "remote_delete_path", "remote_transfer":
+	case "delete", "remote_delete_path", "remote_transfer", "microcompact":
 		return false
 	}
 	return true
+}
+
+// microcompactClearedCount reports how many results the call cleared. The
+// receipt is authoritative once the call returns — it counts what was actually
+// replaced, not what was asked for — so a running card falls back to the
+// request's own list, and a half-streamed one shows nothing rather than a
+// number that is still growing.
+func microcompactClearedCount(m, args map[string]any) int {
+	if body := str(m, "body"); body != "" {
+		if i := strings.Index(body, "cleared="); i >= 0 {
+			n := 0
+			for _, r := range body[i+len("cleared="):] {
+				if r < '0' || r > '9' {
+					break
+				}
+				n = n*10 + int(r-'0')
+			}
+			return n
+		}
+	}
+	if _, partial := args["_raw"]; partial {
+		return 0
+	}
+	return len(list(args, "trims"))
 }
 
 // deleteBatchSummary counts what the batch actually removed. Files and

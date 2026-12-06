@@ -179,9 +179,10 @@ func sanitizeHistoryMessagesWithOrigins(messages []openai.ChatCompletionMessage,
 			}
 		}
 		if m.Role == openai.ChatMessageRoleTool && omitResult {
-			// Explicit compaction excerpts and durable generated-image metadata
-			// remain useful after restart; raw read/command output does not.
-			if !strings.HasPrefix(m.Content, fastCompactToolMarker) && !isGeneratedImageHistory(m.Content) {
+			// Explicit compaction excerpts, microcompact conclusions, and durable
+			// generated-image metadata remain useful after restart; raw
+			// read/command output does not.
+			if !strings.HasPrefix(m.Content, fastCompactToolMarker) && !strings.HasPrefix(m.Content, microcompactMarkerPrefix) && !isGeneratedImageHistory(m.Content) {
 				m.Content = toolResultPlaceholder
 			}
 		}

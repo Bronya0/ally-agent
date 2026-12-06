@@ -190,6 +190,8 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		}
 	case "tool:start", "tool:update", "tool:result", "tool:error":
 		a.applyToolEvent(t, name, p)
+	case "tool:trimmed":
+		a.applyToolTrimmed(t, p)
 	case "ask:ready":
 		ui.ThinkingBytes = 0
 		t.AskID = str(p, "askId")
@@ -401,6 +403,39 @@ func lastContentIndex(messages []map[string]any) int {
 		}
 	}
 	return -1
+}
+
+func (a *desktop) applyToolTrimmed(t *conversation, p map[string]any) {
+	items, _ := p["trims"].([]any)
+	changed := false
+	for _, item := range items {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		id := str(entry, "toolCallId")
+		reason := str(entry, "reason")
+		if id == "" || reason == "" {
+			continue
+		}
+		index := t.toolCallIndex(id)
+		if index < 0 {
+			continue
+		}
+		m := t.Messages[index]
+		before := groupItem(m)
+		m["trimmedReason"] = reason
+		m["body"] = ""
+		t.toolRev++
+		recordToolGroupChange(t, index, before, m)
+		t.markHistoryAt(index)
+		changed = true
+	}
+	if changed {
+		// The cleared results are no longer in the next request: move the meter
+		// with them instead of waiting for the run to end.
+		a.refreshSessionFooter(t)
+	}
 }
 
 func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any) {

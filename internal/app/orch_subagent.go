@@ -760,6 +760,9 @@ var subagentBlockedTools = map[string]bool{
 	"plan":           true,
 	"skill":          true,
 	"scheduled_task": true,
+	// microcompact rewrites the parent chat's live history; a sub-agent has no
+	// such history to edit and its loop never applies the queued trims.
+	"microcompact": true,
 	// These address the visible user or the main session's chat UI. A sub-agent
 	// has neither: the call would either do something the user cannot see or
 	// speak past the parent that owns the conversation.

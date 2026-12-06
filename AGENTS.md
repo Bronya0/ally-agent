@@ -47,6 +47,13 @@
 - 连接生命周期、启动超时、单次调用超时分别管理。断线按现有规则恢复；已发出的调用可能已完成副作用，不能无条件重放；工具自身的业务错误不等于传输故障。
 - 内置工具关闭后同时停止注入与执行，返回 `E_TOOL_DISABLED`。执行检查复用 `withBuiltinToolAvailability` 的本轮清单；本地 read/edit/create/delete/command 核心工具不能被无效配置关闭。
 
+## 微压缩（microcompact）
+
+- 模型用 `microcompact` 把花掉的工具结果换成一行结论；是否花掉由模型判断，宿主只强制配额（距上次清理 ≥10 条结果，按历史数，重启后规则不变）。
+- 提示 tail-append 到请求副本（step 0 与每 10 步各一次），不进持久化历史；候选按体积降序取前 20 条直接给 `tool_call_id`。应用发生在整批结果 append 之后，所以它能搭车清掉同批结果；先全量校验再写，被拒的调用历史字节不变。子代理禁用该工具。
+- 一轮 assistant 的所有 call 都清掉时整轮折叠：就地改写（清空 `ToolCalls`/`ReasoningContent`，结论写进 `Content`），只删紧随其后的 tool 消息，并按 call id 用 `dropTurns` 清掉 reasoning 账本那一轮。绝不删 assistant 消息或改角色——Responses 的 `responsesMessageKey` 按 assistant 序号匹配，序号一移，后面每轮的 encrypted reasoning 会静默失配。仍有活 call 的轮次只换结果正文，保留思维链与入参。
+- 桌面端 `tool:trimmed` 把被清的结果折成一行「已清理」，并立刻重算上下文估算（不依赖下一次模型返回）；卡片显示 `MicroCompacting/MicroCompacted n items`，`n` 以回执的 `cleared=` 为准。
+
 ## 模型与配置文件
 
 - 模型增删改选走后端统一配置事务；身份 = 供应商 + 模型 ID + 适用的 OAuth 账号。沿统一展开/归一化入口处理，不另抄字段表。
