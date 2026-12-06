@@ -14,13 +14,13 @@ func TestMicrocompactClearedCountPrefersTheReceipt(t *testing.T) {
 	}{
 		{
 			name: "receipt wins over the request",
-			m:    map[string]any{"body": "// microcompact | cleared=11 | turns=11 | freed=42979 | context=20155"},
+			m:    map[string]any{"body": "// micro_compact | cleared=11 | turns=11 | freed=42979 | context=20155"},
 			args: map[string]any{"trims": []any{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
 			want: 11,
 		},
 		{
 			name: "a refused call reports nothing cleared",
-			m:    map[string]any{"body": `// microcompact | cleared=0 | note="nothing cleared: 3 of 10 results since the last clear, 7 more needed"`},
+			m:    map[string]any{"body": `// micro_compact | cleared=0 | note="nothing cleared: 3 of 10 results since the last clear, 7 more needed"`},
 			args: map[string]any{"trims": []any{1, 2, 3}},
 			want: 0,
 		},

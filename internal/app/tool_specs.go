@@ -73,10 +73,14 @@ func init() {
 		"render_html":  {execute: execRenderHTML, model: modelBodyRenderHTML},
 
 		// 能力类
-		"calculate":      {execute: execCalculate, model: modelBodyCalculate, summary: summaryCalculate},
-		"suggest":        {execute: execSuggest, model: modelBodySuggest},
-		"ask":            {execute: execAsk, model: modelBodyAsk, summary: summaryAsk},
-		"plan":           {execute: execPlan, model: modelBodyPlan},
+		"calculate":     {execute: execCalculate, model: modelBodyCalculate, summary: summaryCalculate},
+		"suggest":       {execute: execSuggest, model: modelBodySuggest},
+		"ask":           {execute: execAsk, model: modelBodyAsk, summary: summaryAsk},
+		"plan":          {execute: execPlan, model: modelBodyPlan},
+		"micro_compact": {execute: execMicrocompact, model: modelBodyMicrocompact},
+
+		// 改名之前的历史调用：模型照着旧历史发出的旧名字仍要能执行，
+		// 否则它会拿到一个「不存在的工具」错误。
 		"microcompact":   {execute: execMicrocompact, model: modelBodyMicrocompact},
 		"skill":          {execute: execSkill, model: modelBodySkill},
 		"subagent":       {execute: execSubagent, model: modelBodySubagent},

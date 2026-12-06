@@ -35,17 +35,26 @@ import (
 // results are cleared one by one and the turn keeps its reasoning and its
 // arguments.
 const (
-	microcompactName         = "microcompact"
+	microcompactName = "micro_compact"
+	// microcompactLegacyName is the spelling this tool shipped under first.
+	// Histories written before the rename still carry it, and a model that
+	// copies a name out of its own history keeps sending it, so every place
+	// that recognises the tool accepts both.
+	microcompactLegacyName   = "microcompact"
 	microcompactMarkerPrefix = "[trimmed: "
 	microcompactMarkerSuffix = "]"
 	// microcompactTurnMarker opens the conclusion block a collapsed turn leaves
 	// behind. It is the only way to tell a collapsed turn from an ordinary
 	// assistant message, which is what the quota counter reads.
 	microcompactTurnMarker = "[trimmed tool calls]"
-	// microcompactQuota is the number of tool results produced since the last
-	// clear before another clear is allowed. It is counted from the history, so
-	// nothing has to be persisted and a restarted session keeps the same rule.
-	microcompactQuota = 10
+	// microcompactQuota is the one rhythm of this tool, and it paces two things
+	// at once: how many tool results must have been produced since the last
+	// clear before another clear is allowed, and how many model requests pass
+	// between two hints. Both are deliberately the same number — a hint that
+	// arrives faster than the quota can be met only names ids the model has not
+	// read yet. The count comes from the history, so nothing has to be persisted
+	// and a restarted session keeps the same rule.
+	microcompactQuota = 20
 	// microcompactMaxTrims bounds one call: a batch larger than this is a sign
 	// the model is guessing ids rather than reading them.
 	microcompactMaxTrims = 32
@@ -62,6 +71,15 @@ type microcompactTrim struct {
 
 type microcompactArgs struct {
 	Trims []microcompactTrim `json:"trims"`
+}
+
+// isMicrocompactTool reports whether a call name is this tool under either
+// spelling. Dispatch, batch policy and the apply pass all go through it: a call
+// that runs but is not recognised by the apply pass would keep its
+// "queued; nothing was cleared" result forever.
+func isMicrocompactTool(name string) bool {
+	n := normalizeToolName(name)
+	return n == microcompactName || n == microcompactLegacyName
 }
 
 // isTrimmedResult reports whether a tool message already carries a reason.
@@ -203,11 +221,11 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 	return out
 }
 
-// microcompactNoticeDue fires on every tenth step, plus the first step of a new
-// question, which is when the previous task's tool work is most likely spent.
-// The hint stays out of the history the way a run status does not: a stale one
-// would have the model clear what it cannot.
-func microcompactNoticeDue(step int) bool { return step == 0 || step%10 == 0 }
+// microcompactNoticeDue fires every microcompactQuota-th step, plus the first
+// step of a new question, which is when the previous task's tool work is most
+// likely spent. The hint stays out of the history the way a run status does
+// not: a stale one would have the model clear what it cannot.
+func microcompactNoticeDue(step int) bool { return step == 0 || step%microcompactQuota == 0 }
 
 // microcompactNotice is the request-time hint: it names the results worth
 // clearing and states that clearing costs no extra round, because the call can
@@ -223,8 +241,8 @@ func microcompactNotice(messages []openai.ChatCompletionMessage, tools []openai.
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString(turnNoticeMarker("microcompact") + "available\n")
-	b.WriteString("Call microcompact in the same batch as your next tool calls — no extra round. Clearing a whole turn also drops its reasoning and arguments. Cleared results are gone; re-run the tool if you need them.\n")
+	b.WriteString(turnNoticeMarker(microcompactName) + "available\n")
+	b.WriteString("Call " + microcompactName + " in the same batch as your next tool calls — no extra round. Clearing a whole turn also drops its reasoning and arguments. Cleared results are gone; re-run the tool if you need them.\n")
 	b.WriteString("Clearable now, biggest first:\n")
 	for _, c := range microcompactCandidates(messages, microcompactNoticeLimit) {
 		fmt.Fprintf(&b, "- %s %s ~%d\n", c.id, c.tool, c.tokens)
@@ -284,7 +302,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	myCallID := ""
 	var trims []microcompactTrim
 	for _, c := range calls {
-		if normalizeToolName(c.Function.Name) != microcompactName {
+		if !isMicrocompactTool(c.Function.Name) {
 			continue
 		}
 		myCallID = c.ID

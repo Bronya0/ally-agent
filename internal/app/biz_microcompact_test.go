@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	openai "github.com/sashabaranov/go-openai"
+
+	toolshared "ally-dev/internal/tools/shared"
 )
 
 // microcompactCall builds the pending microcompact call that names ids.
@@ -25,7 +27,7 @@ func microcompactCall(ids ...string) openai.ToolCall {
 		trimJSON += `{"id":"` + id + `","reason":"conclusion ` + id + `"}`
 	}
 	trimJSON += `]}`
-	return openai.ToolCall{ID: "call_mc", Function: openai.FunctionCall{Name: "microcompact", Arguments: trimJSON}}
+	return openai.ToolCall{ID: "call_mc", Function: openai.FunctionCall{Name: microcompactName, Arguments: trimJSON}}
 }
 
 // appendMicrocompactTurn closes a history with the pending call and its result.
@@ -353,9 +355,9 @@ func TestMicrocompactNoticeStaysSilentWhenItCannotHelp(t *testing.T) {
 }
 
 func TestMicrocompactNoticeRidesTheRunStatusRhythm(t *testing.T) {
-	// A new question starts at step 0; after that the hint fires every tenth
-	// step only.
-	due := map[int]bool{0: true, 1: false, 5: false, 9: false, 10: true, 11: false, 20: true}
+	// A new question starts at step 0; after that the hint fires every
+	// microcompactQuota-th step only.
+	due := map[int]bool{0: true, 1: false, 5: false, 10: false, 19: false, 20: true, 21: false, 40: true}
 	for step, want := range due {
 		if got := microcompactNoticeDue(step); got != want {
 			t.Fatalf("step %d: due = %v, want %v", step, got, want)
@@ -382,4 +384,44 @@ func TestDropTurnsRemovesOnlyTheClearedTurns(t *testing.T) {
 	if payload.turnForAny([]string{"c2"}) == nil {
 		t.Fatal("a live turn lost its replay payload")
 	}
+}
+
+// The tool ships as micro_compact. The pre-rename spelling must stay out of the
+// advertised list, yet a call sent under it still has to run and still has to be
+// applied — a model that copies a name out of its own history would otherwise
+// keep a "queued" result that never turns into a receipt.
+func TestMicrocompactRenameKeepsTheLegacySpelling(t *testing.T) {
+	if !toolshared.IsBuiltinTool(microcompactName) {
+		t.Fatalf("%q is not registered as a builtin", microcompactName)
+	}
+	if toolshared.IsBuiltinTool(microcompactLegacyName) {
+		t.Fatalf("%q must no longer be advertised in the tool list", microcompactLegacyName)
+	}
+	if !isMicrocompactTool(microcompactLegacyName) || !isMicrocompactTool("Micro_Compact") {
+		t.Fatal("both spellings must be recognised")
+	}
+
+	messages, _ := microcompactHistory(20)
+	legacy := openai.ToolCall{ID: "call_legacy", Function: openai.FunctionCall{
+		Name:      microcompactLegacyName,
+		Arguments: `{"trims":[{"id":"call_0","reason":"legacy conclusion"}]}`,
+	}}
+	messages = append(messages,
+		openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{legacy}},
+		openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, ToolCallID: "call_legacy", Content: "queued"},
+	)
+
+	got, applied := (&App{}).applyMicrocompact(messages, []openai.ToolCall{legacy})
+	if len(applied.trimmed) != 1 || applied.trimmed[0].ID != "call_0" {
+		t.Fatalf("the legacy call was not applied: %+v", applied)
+	}
+	for _, m := range got {
+		if m.Role == openai.ChatMessageRoleTool && m.ToolCallID == "call_legacy" {
+			if !strings.Contains(m.Content, "cleared=1") {
+				t.Fatalf("the legacy result kept a placeholder: %q", m.Content)
+			}
+			return
+		}
+	}
+	t.Fatal("the legacy result vanished")
 }

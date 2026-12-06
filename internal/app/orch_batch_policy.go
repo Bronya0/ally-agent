@@ -160,7 +160,7 @@ func detectToolBatchConflicts(cfg ConfigState, calls []openai.ToolCall, purposeF
 	// design; only a second microcompact is rejected.
 	firstMicrocompact := -1
 	for i, call := range calls {
-		if normalizeToolName(call.Function.Name) != microcompactName {
+		if !isMicrocompactTool(call.Function.Name) {
 			continue
 		}
 		if firstMicrocompact < 0 {

@@ -62,7 +62,7 @@ var toolTable = map[string]toolDescriptor{
 	"wait":               {"Wait", false, true},
 	"image_generate":     {"Image Generation", true, true},
 	"image_edit":         {"Image Edit", true, true},
-	"microcompact":       {"MicroCompact", true, false},
+	"micro_compact":      {"MicroCompact", true, false},
 }
 
 // Keep the server identity consistent across independent SSH cards.
@@ -101,6 +101,10 @@ func toolKind(name string) string {
 		return "edit"
 	case "start_service", "stop_service", "list_services":
 		return "service"
+	// The tool shipped as `microcompact` first; sessions saved before the rename
+	// still carry that name, and every card rule keys on the current one.
+	case "microcompact":
+		return "micro_compact"
 	}
 	return name
 }
@@ -1076,7 +1080,7 @@ func (a *desktop) toolCard(c *ui.Context, t *conversation, index int, m map[stri
 			operation = "Ran"
 		}
 	}
-	if name == "edit" || name == "remote_edit" || name == "create" || name == "remote_create_file" || name == "microcompact" {
+	if name == "edit" || name == "remote_edit" || name == "create" || name == "remote_create_file" || name == "micro_compact" {
 		operation = toolActionLabel(operation, state)
 	}
 	container := ui.Column(c.Key("tool-" + toolCardKey(t, index, m))).FillWidth().MinWidth(0).Gap(2)
@@ -1160,7 +1164,7 @@ func (a *desktop) toolCard(c *ui.Context, t *conversation, index int, m map[stri
 		}
 	}
 	result := toolResult(m)
-	if name == "microcompact" {
+	if name == "micro_compact" {
 		if n := microcompactClearedCount(m, args); n > 0 {
 			summary = fmt.Sprintf("%d items", n)
 		} else {
@@ -1699,7 +1703,7 @@ func parseToolArgs(raw string) map[string]any {
 // count stands on its own, the paths and files it covers are listed inside.
 func summaryTakesParens(name string) bool {
 	switch name {
-	case "delete", "remote_delete_path", "remote_transfer", "microcompact":
+	case "delete", "remote_delete_path", "remote_transfer", "micro_compact":
 		return false
 	}
 	return true

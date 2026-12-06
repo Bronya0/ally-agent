@@ -505,7 +505,7 @@ func chatToolsUncached() []openai.Tool {
 				},
 			},
 		}),
-		functionTool("microcompact", "Replace spent tool results with a one-line conclusion to free context. Call it in the same batch as your other tool calls — no extra round. Use the `tool_call_id=…` at the end of a result's first line, and send every id in one call: the provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. The run tells you when a clear is allowed.", map[string]any{
+		functionTool("micro_compact", "Replace spent tool results with a one-line conclusion to free context. Call it in the same batch as your other tool calls — no extra round. Use the `tool_call_id=…` at the end of a result's first line, and send every id in one call: the provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. The run tells you when a clear is allowed.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"trims": map[string]any{
@@ -586,7 +586,7 @@ var builtinToolExamples = map[string]string{
 	"render_html":        `{"html":"<div id=\"chart\" style=\"width:100%;height:350px;\"></div><script>const c=echarts.init(document.getElementById('chart'),'dark');c.setOption({title:{text:'Metrics'},xAxis:{data:['Mon','Tue','Wed','Thu','Fri']},yAxis:{},series:[{type:'bar',data:[12,34,56,78,90]}]});</script>"}`,
 	"screenshot":         `list: {"action":"list"}; a window by id: {"windowId":131076}; by unique title: {"windowTitle":"ally-agent"}; region: {"region":{"x":0,"y":0,"width":1280,"height":800}}`,
 	"plan":               `start: {"steps":["Inspect code","Run tests"]}; report progress: {"finish":"Inspect code"}; read: {}`,
-	"microcompact":       `{"trims":[{"id":"call_ab12","reason":"package.json has no test script; only the build config matters"}]}`,
+	"micro_compact":      `{"trims":[{"id":"call_ab12","reason":"package.json has no test script; only the build config matters"}]}`,
 }
 
 // modelOutputNote is the command schema's account of what the model receives.

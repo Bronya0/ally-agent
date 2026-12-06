@@ -2731,7 +2731,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// A successful microcompact is applied right after the batch appends
 			// its results; emitting now would show a placeholder that means
 			// nothing to the user. Its card appears with the real receipt.
-			if normalizeToolName(c.Function.Name) == microcompactName && r.OK {
+			if isMicrocompactTool(c.Function.Name) && r.OK {
 				return
 			}
 			emitOutcome(o)
@@ -2773,7 +2773,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// arguments, a batch conflict, a disabled tool) must leave it as is.
 		microcompactCalls := make([]openai.ToolCall, 0, 1)
 		for i := range outcomes {
-			if normalizeToolName(outcomes[i].name) == microcompactName && outcomes[i].result.OK {
+			if isMicrocompactTool(outcomes[i].name) && outcomes[i].result.OK {
 				microcompactCalls = append(microcompactCalls, toolCalls[outcomes[i].index])
 			}
 		}
@@ -2787,7 +2787,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			a.invalidateSessionContextLock(sessionID)
 			syncBreakdown(messages, true)
 			for i := range outcomes {
-				if normalizeToolName(outcomes[i].name) != microcompactName || !outcomes[i].result.OK {
+				if !isMicrocompactTool(outcomes[i].name) || !outcomes[i].result.OK {
 					continue
 				}
 				outcomes[i].json = microcompactApplied.receipt
