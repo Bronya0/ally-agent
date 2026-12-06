@@ -145,6 +145,16 @@ func (a *desktop) savePrefs(notice ...string) <-chan error {
 	p.RecentModels = append([]string(nil), p.RecentModels...)
 	p.RecentWorkspaces = append([]string(nil), p.RecentWorkspaces...)
 	p.Pet = p.Pet.clone()
+	// RailGroupOpen is the one remaining reference field, and the rail rewrites it
+	// on the main thread (setRailGroupOpen) while this snapshot is marshalled off
+	// it. Copy it here or the encoder races the writer on the same map.
+	if p.RailGroupOpen != nil {
+		open := make(map[string]bool, len(p.RailGroupOpen))
+		for k, v := range p.RailGroupOpen {
+			open[k] = v
+		}
+		p.RailGroupOpen = open
+	}
 	previous := a.prefsSaveTail
 	done := make(chan struct{})
 	a.prefsSaveTail = done
