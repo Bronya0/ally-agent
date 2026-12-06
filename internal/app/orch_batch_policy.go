@@ -153,6 +153,22 @@ func detectToolBatchConflicts(cfg ConfigState, calls []openai.ToolCall, purposeF
 		}
 		conflicts[i] = codedToolError("E_PLAN_BATCH_CONFLICT", fmt.Errorf("a stage accepts one plan write, and another plan write (toolCallIndex %d) comes earlier in this stage; this call was skipped, and that earlier call may itself have been refused — read its result before sending this update in a later response", firstPlanWrite))
 	}
+	// One microcompact per batch. The run applies a batch's trims through a single
+	// receipt written over one call id, so a second call would have its trims
+	// dropped silently and keep a "queued; nothing was cleared" result the model
+	// cannot tell apart from a real refusal. It rides along with other tools by
+	// design; only a second microcompact is rejected.
+	firstMicrocompact := -1
+	for i, call := range calls {
+		if normalizeToolName(call.Function.Name) != microcompactName {
+			continue
+		}
+		if firstMicrocompact < 0 {
+			firstMicrocompact = i
+			continue
+		}
+		conflicts[i] = codedToolError("E_MICROCOMPACT_BATCH_CONFLICT", fmt.Errorf("one response carries one microcompact; toolCallIndex %d already clears this batch's spent results. This call was skipped — send every id in that one call instead", firstMicrocompact))
+	}
 	// Deduplicate calls with semantically identical arguments within the same batch.
 	// Models occasionally emit two or more tool calls that mean the same thing but
 	// differ in JSON serialization: field order ({"url":"X","method":"GET"} vs
