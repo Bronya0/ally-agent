@@ -8,11 +8,12 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -47,21 +48,34 @@ const (
 	// behind. It is the only way to tell a collapsed turn from an ordinary
 	// assistant message, which is what the quota counter reads.
 	microcompactTurnMarker = "[trimmed tool calls]"
-	// microcompactQuota is the one rhythm of this tool, and it paces two things
-	// at once: how many tool results must have been produced since the last
-	// clear before another clear is allowed, and how many model requests pass
-	// between two hints. Both are deliberately the same number — a hint that
-	// arrives faster than the quota can be met only names ids the model has not
-	// read yet. The count comes from the history, so nothing has to be persisted
-	// and a restarted session keeps the same rule.
+	// microcompactQuota is how many tool results must have been produced since
+	// the last clear before another clear is allowed. The count comes from the
+	// history, so nothing has to be persisted and a restarted session keeps the
+	// same rule.
 	microcompactQuota = 20
+	// microcompactNoticeInterval is how many model requests pass between two
+	// hints. It stays above the quota: a hint that arrives faster than the quota
+	// can be met only names ids the model has not read yet.
+	microcompactNoticeInterval = 40
 	// microcompactMaxTrims bounds one call: a batch larger than this is a sign
 	// the model is guessing ids rather than reading them.
 	microcompactMaxTrims = 32
+	// microcompactMaxReason bounds one conclusion. The declaration no longer
+	// carries it, because a single over-long reason used to cost the whole call
+	// its other ids; this is the per-entry limit instead.
+	microcompactMaxReason = 300
 	// microcompactNoticeLimit is how many results the hint names. The model has
 	// to be able to copy ids without scanning the history, and a longer list
 	// only invites it to clear what it has not read.
 	microcompactNoticeLimit = 20
+	// microcompactIDField is the field that carries the short id a result is
+	// addressed by. It is always the last field of the header line, so reading
+	// it back never has to guess where a quoted value ends.
+	microcompactIDField = "id="
+	// microcompactLegacyIDField is the field older histories carry: the raw
+	// provider tool_call_id. Those results stay addressable, they just cost
+	// ~29 characters each instead of ~3.
+	microcompactLegacyIDField = "tool_call_id="
 )
 
 type microcompactTrim struct {
@@ -116,21 +130,156 @@ func microcompactCost(m openai.ChatCompletionMessage) int {
 	return total
 }
 
-// toolResultContentForModel merges the call's id into the result text the model
-// sees. The provider pairs the message by that id, but the id otherwise never
-// reaches the model's context, leaving microcompact nothing to name a result by.
-// The id rides the result's own // tool | k=v header line, so every result keeps
-// one shape whether or not it carries an id, and no extra line is spent.
-func toolResultContentForModel(content, callID string) string {
-	if callID == "" {
+// ── 短 id ────────────────────────────────────────────────────
+
+// A result is addressed by a short id rather than by the provider's
+// tool_call_id: that id never reaches the model's context any other way, and
+// copying a 29-character random string is where a clear goes wrong. The short id
+// is the tool's first letter plus a base-36 ordinal, so it stays readable
+// ("r1", "c2", "e3") and the ordinal keeps it unique across the history.
+//
+// The ordinal is derived from the history instead of a persisted counter:
+// max+1 is always above every id the model can still see, and an id that left
+// the history (collapse, auto-compaction) may be handed out again without
+// ambiguity, because nothing that survives can still be addressed by it.
+
+// microcompactIDPrefix is the leading letter of a short id: the first letter of
+// the tool name, or "x" when the name has none.
+func microcompactIDPrefix(name string) string {
+	for _, r := range normalizeToolName(name) {
+		switch {
+		case r >= 'a' && r <= 'z':
+			return string(r)
+		case r >= 'A' && r <= 'Z':
+			return strings.ToLower(string(r))
+		}
+	}
+	return "x"
+}
+
+// microcompactMintID builds the short id for one result.
+func microcompactMintID(name string, ordinal int) string {
+	return microcompactIDPrefix(name) + strconv.FormatInt(int64(ordinal), 36)
+}
+
+// microcompactIDOrdinal reads the ordinal back out of a short id this build
+// minted. A legacy provider id fails the parse and is ignored, so old
+// histories never push the counter into a long one.
+func microcompactIDOrdinal(id string) (int, bool) {
+	if len(id) < 2 {
+		return 0, false
+	}
+	switch c := id[0]; {
+	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
+	default:
+		return 0, false
+	}
+	n, err := strconv.ParseInt(id[1:], 36, 64)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return int(n), true
+}
+
+// microcompactNextOrdinal returns one past the highest ordinal in use, so the
+// caller's next result cannot collide with one the model can still name.
+func microcompactNextOrdinal(messages []openai.ChatCompletionMessage) int {
+	highest := 0
+	for _, m := range messages {
+		if m.Role != openai.ChatMessageRoleTool {
+			continue
+		}
+		if n, ok := microcompactIDOrdinal(microcompactShortID(m.Content)); ok && n > highest {
+			highest = n
+		}
+	}
+	return highest + 1
+}
+
+// microcompactIDCharsetOK keeps a quoted header value that happens to end in
+// "id=…" from being read as an address. Minted ids are always [A-Za-z0-9_-]; a
+// stray quote or space is not.
+func microcompactIDCharsetOK(id string) bool {
+	if id == "" {
+		return false
+	}
+	for _, r := range id {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// microcompactProviderIDOK accepts the id an older build copied from the
+// provider, punctuation included: a gateway is free to put ":" or "." inside
+// one, and refusing those would silently make the result unaddressable.
+// Whitespace or a quote means the field is prose, not an id.
+func microcompactProviderIDOK(id string) bool {
+	if id == "" {
+		return false
+	}
+	for _, r := range id {
+		if unicode.IsSpace(r) || r == '"' || r == '\'' {
+			return false
+		}
+	}
+	return true
+}
+
+// microcompactHeaderField reads one field off a result's header line. Only the
+// header line is inspected and only its last field is accepted, because that is
+// where both id fields are written — a body that mentions "id=t3" is a log line,
+// not an address.
+func microcompactHeaderField(content, key string) (string, bool) {
+	line := content
+	if i := strings.IndexByte(line, '\n'); i >= 0 {
+		line = line[:i]
+	}
+	if !strings.HasPrefix(line, "// ") {
+		return "", false
+	}
+	fields := strings.Split(strings.TrimPrefix(line, "// "), " | ")
+	return strings.CutPrefix(strings.TrimSpace(fields[len(fields)-1]), key)
+}
+
+// microcompactShortID returns the short id this result carries, or "".
+func microcompactShortID(content string) string {
+	id, ok := microcompactHeaderField(content, microcompactIDField)
+	if !ok || !microcompactIDCharsetOK(id) {
+		return ""
+	}
+	return id
+}
+
+// microcompactLegacyID returns the raw provider id an older result carries, or
+// "". Those results stay addressable after the upgrade.
+func microcompactLegacyID(content string) string {
+	id, ok := microcompactHeaderField(content, microcompactLegacyIDField)
+	if !ok || !microcompactProviderIDOK(id) {
+		return ""
+	}
+	return id
+}
+
+// toolResultContentForModel merges the id the model addresses this result by
+// into the result text. The provider pairs the message by its own
+// tool_call_id, but that id never reaches the model's context, leaving
+// microcompact nothing to name a result by. The short id rides the result's own
+// // tool | k=v header line, so every result keeps one shape whether or not it
+// carries an id, and no extra line is spent.
+func toolResultContentForModel(content, id string) string {
+	if id == "" {
 		return content
 	}
-	field := " | tool_call_id=" + callID
+	field := " | " + microcompactIDField + id
 	switch {
 	case content == "":
-		return "// tool_call_id=" + callID
+		return "// " + microcompactIDField + id
 	case !strings.HasPrefix(content, "// "):
-		return "// tool_call_id=" + callID + "\n\n" + content
+		return "// " + microcompactIDField + id + "\n\n" + content
 	}
 	if i := strings.IndexByte(content, '\n'); i >= 0 {
 		return content[:i] + field + content[i:]
@@ -141,10 +290,10 @@ func toolResultContentForModel(content, callID string) string {
 // microcompactReceipt is the line this call writes over its own queued result.
 // It keeps the // tool | k=v shape of every other result, so the card header and
 // the model read one format instead of a bare sentence.
-func microcompactReceipt(callID, fields string) string {
+func microcompactReceipt(id, fields string) string {
 	line := "// " + microcompactName + " | " + fields
-	if callID != "" {
-		line += " | tool_call_id=" + callID
+	if id != "" {
+		line += " | " + microcompactIDField + id
 	}
 	return line
 }
@@ -195,9 +344,19 @@ type microcompactCandidate struct {
 // microcompactCandidates returns the largest clearable results, biggest first.
 // A model that has to scan the whole history for ids does not act; a short list
 // it can copy from does.
+//
+// The size is what clearing the result actually frees, not what its own body
+// weighs. Collapsing a turn also drops that turn's reasoning and call
+// arguments, so a 50-token result behind an 8000-token thinking block has to
+// rank by the block — otherwise the most profitable clear in the history never
+// reaches the list, and the model can never ask for it. The turn's overhead is
+// split across the results of that turn still clearable, so one turn is not
+// counted once per result.
 func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) []microcompactCandidate {
 	names := map[string]string{}
-	for _, m := range messages {
+	overhead := map[string]int{}
+	for i := range messages {
+		m := messages[i]
 		if m.Role != openai.ChatMessageRoleAssistant {
 			continue
 		}
@@ -206,13 +365,70 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 				names[id] = normalizeToolName(call.Function.Name)
 			}
 		}
+		// Only a turn that can actually collapse frees its reasoning: a
+		// multimodal or legacy function-call message keeps its parts, and a call
+		// whose result is not directly behind it would be left an orphan.
+		if len(m.ToolCalls) == 0 || m.FunctionCall != nil || len(m.MultiContent) > 0 {
+			continue
+		}
+		behind := map[string]bool{}
+		clearable := 0
+		for j := i + 1; j < len(messages) && messages[j].Role == openai.ChatMessageRoleTool; j++ {
+			id := messages[j].ToolCallID
+			if id == "" {
+				continue
+			}
+			behind[id] = true
+			if !isTrimmedResult(messages[j]) {
+				clearable++
+			}
+		}
+		collapsible := clearable > 0
+		for _, call := range m.ToolCalls {
+			if id := strings.TrimSpace(call.ID); id == "" || !behind[id] {
+				collapsible = false
+				break
+			}
+		}
+		if !collapsible {
+			continue
+		}
+		total := estimateTokensFromText(m.ReasoningContent)
+		for _, call := range m.ToolCalls {
+			total += estimateTokensFromText(call.Function.Name) + estimateTokensFromText(call.Function.Arguments)
+		}
+		share := total / clearable
+		if share <= 0 {
+			continue
+		}
+		for j := i + 1; j < len(messages) && messages[j].Role == openai.ChatMessageRoleTool; j++ {
+			id := messages[j].ToolCallID
+			if id == "" || isTrimmedResult(messages[j]) {
+				continue
+			}
+			overhead[id] += share
+		}
 	}
+
 	var out []microcompactCandidate
 	for _, m := range messages {
 		if m.Role != openai.ChatMessageRoleTool || m.ToolCallID == "" || isTrimmedResult(m) {
 			continue
 		}
-		out = append(out, microcompactCandidate{id: m.ToolCallID, tool: names[m.ToolCallID], tokens: microcompactCost(m)})
+		// A result the model cannot name is not a candidate: a disk-restored
+		// placeholder carries no id, and offering it would only invite a miss.
+		id := microcompactShortID(m.Content)
+		if id == "" {
+			id = microcompactLegacyID(m.Content)
+		}
+		if id == "" {
+			continue
+		}
+		out = append(out, microcompactCandidate{
+			id:     id,
+			tool:   names[m.ToolCallID],
+			tokens: microcompactCost(m) + overhead[m.ToolCallID],
+		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].tokens > out[j].tokens })
 	if len(out) > limit {
@@ -221,17 +437,20 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 	return out
 }
 
-// microcompactNoticeDue fires every microcompactQuota-th step, plus the first
-// step of a new question, which is when the previous task's tool work is most
-// likely spent. The hint stays out of the history the way a run status does
-// not: a stale one would have the model clear what it cannot.
-func microcompactNoticeDue(step int) bool { return step == 0 || step%microcompactQuota == 0 }
+// microcompactNoticeDue fires every microcompactNoticeInterval-th step and stays
+// silent on a new question's first step: someone who just asked something wants the
+// answer in that request, not a clear riding on it. The hint stays out of the
+// history the way a run status does not: a stale one would have the model clear
+// what it cannot.
+func microcompactNoticeDue(step int) bool {
+	return step > 0 && step%microcompactNoticeInterval == 0
+}
 
 // microcompactNotice is the request-time hint: it names the results worth
 // clearing and states that clearing costs no extra round, because the call can
 // ride along in a batch the model was going to issue anyway. It returns "" while
-// a clear is not allowed or the tool is missing from the run's frozen list, so
-// the caller appends nothing.
+// a clear is not allowed, the tool is missing from the run's frozen list, or
+// nothing carries an id to name, so the caller appends nothing.
 //
 // The hint is tail-appended to the request only. A clear is actionable exactly
 // while the quota holds, so persisting it would leave stale copies behind and
@@ -240,14 +459,58 @@ func microcompactNotice(messages []openai.ChatCompletionMessage, tools []openai.
 	if !toolsContainBuiltin(tools, microcompactName) || !microcompactAvailable(messages) {
 		return ""
 	}
+	candidates := microcompactCandidates(messages, microcompactNoticeLimit)
+	if len(candidates) == 0 {
+		// A restored history fills the quota with placeholder results that carry
+		// no id, so the hint would say a clear is allowed and name nothing.
+		return ""
+	}
 	var b strings.Builder
 	b.WriteString(turnNoticeMarker(microcompactName) + "available\n")
 	b.WriteString("Call " + microcompactName + " in the same batch as your next tool calls — no extra round. Clearing a whole turn also drops its reasoning and arguments. Cleared results are gone; re-run the tool if you need them.\n")
-	b.WriteString("Clearable now, biggest first:\n")
-	for _, c := range microcompactCandidates(messages, microcompactNoticeLimit) {
+	b.WriteString("Clearable now, biggest first (size includes the reasoning a whole-turn clear frees):\n")
+	for _, c := range candidates {
 		fmt.Fprintf(&b, "- %s %s ~%d\n", c.id, c.tool, c.tokens)
 	}
 	return b.String()
+}
+
+// microcompactValidTrims keeps the entries a clear can act on and says why the
+// rest were dropped. One unusable entry must not cost the call its other ids:
+// the model names results by copying a short id out of a result header, and a
+// single miss would otherwise throw away the whole batch — including the clears
+// it got right.
+func microcompactValidTrims(trims []microcompactTrim) (valid []microcompactTrim, rejected []string) {
+	seen := make(map[string]bool, len(trims))
+	for _, trim := range trims {
+		id := strings.TrimSpace(trim.ID)
+		reason := strings.TrimSpace(trim.Reason)
+		switch {
+		case id == "":
+			rejected = append(rejected, "an entry with an empty id")
+		case reason == "":
+			rejected = append(rejected, id+": reason is empty")
+		case utf8.RuneCountInString(reason) > microcompactMaxReason:
+			rejected = append(rejected, fmt.Sprintf("%s: reason longer than %d characters", id, microcompactMaxReason))
+		case seen[id]:
+			rejected = append(rejected, id+": appears twice in one call")
+		default:
+			seen[id] = true
+			valid = append(valid, microcompactTrim{ID: id, Reason: reason})
+		}
+	}
+	return valid, rejected
+}
+
+// microcompactUnknownNote names the ids nothing matched. Three examples show the
+// shape; the count in front of them still has to be the real total, or the model
+// reads a smaller number than it got wrong.
+func microcompactUnknownNote(ids []string, total int) string {
+	note := strings.Join(ids, ", ")
+	if total > len(ids) {
+		note += fmt.Sprintf(" and %d more", total-len(ids))
+	}
+	return note
 }
 
 // execMicrocompact only validates the request shape. The history it has to edit
@@ -261,26 +524,19 @@ func execMicrocompact(a *App, call toolCall) (any, []string, error) {
 		return nil, warnings, err
 	}
 	if len(req.Trims) == 0 {
-		return nil, warnings, codedToolError("E_MICROCOMPACT_EMPTY", fmt.Errorf("trims is empty; pass at least one tool_call_id to clear"))
+		return nil, warnings, codedToolError("E_MICROCOMPACT_EMPTY", fmt.Errorf("trims is empty; pass at least one id to clear"))
 	}
 	if len(req.Trims) > microcompactMaxTrims {
 		return nil, warnings, codedToolError("E_MICROCOMPACT_TOO_MANY", fmt.Errorf("%d trims exceeds the %d limit", len(req.Trims), microcompactMaxTrims))
 	}
-	seen := make(map[string]bool, len(req.Trims))
-	for _, trim := range req.Trims {
-		id := strings.TrimSpace(trim.ID)
-		if id == "" {
-			return nil, warnings, codedToolError("E_MICROCOMPACT_BAD_ID", fmt.Errorf("a trim carries an empty id"))
-		}
-		if strings.TrimSpace(trim.Reason) == "" {
-			return nil, warnings, codedToolError("E_MICROCOMPACT_REASON", fmt.Errorf("reason is empty for %s; write the conclusion that replaces the result", id))
-		}
-		if seen[id] {
-			return nil, warnings, codedToolError("E_MICROCOMPACT_DUPLICATE", fmt.Errorf("%s appears twice in one call", id))
-		}
-		seen[id] = true
+	valid, rejected := microcompactValidTrims(req.Trims)
+	if len(valid) == 0 {
+		return nil, warnings, codedToolError("E_MICROCOMPACT_EMPTY", fmt.Errorf("no usable trim: %s", strings.Join(rejected, "; ")))
 	}
-	return map[string]any{"status": "queued", "count": len(req.Trims)}, warnings, nil
+	if len(rejected) > 0 {
+		warnings = append(warnings, "skipped "+strconv.Itoa(len(rejected))+" unusable trim(s): "+strings.Join(rejected, "; "))
+	}
+	return map[string]any{"status": "queued", "count": len(valid)}, warnings, nil
 }
 
 // microcompactApplyResult reports what one applied call did: the receipt text
@@ -296,23 +552,40 @@ type microcompactApplyResult struct {
 
 // applyMicrocompact replaces the requested tool results in the live message
 // slice and rewrites the microcompact call's own result with what happened.
-// Every check runs before the first write: a rejected call leaves the history
-// byte-identical.
+// Ids the model got wrong are dropped from the batch instead of refusing it:
+// every check still runs before the first write, so an id nothing matches
+// leaves the history byte-identical.
 func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls []openai.ToolCall) (out []openai.ChatCompletionMessage, applied microcompactApplyResult) {
 	myCallID := ""
-	var trims []microcompactTrim
+	var raw []microcompactTrim
 	for _, c := range calls {
 		if !isMicrocompactTool(c.Function.Name) {
 			continue
 		}
 		myCallID = c.ID
+		// Read the payload with the decoder the executor ran: a stringified trims
+		// array is repaired there and queued, so it has to apply here too instead
+		// of reporting "nothing to clear" behind a queued result.
 		var args microcompactArgs
-		if err := json.Unmarshal([]byte(c.Function.Arguments), &args); err == nil {
-			trims = args.Trims
+		if err, _ := decodeToolArguments(c.Function.Name, []byte(c.Function.Arguments), &args); err == nil {
+			raw = args.Trims
 		}
 	}
 	if myCallID == "" {
 		return messages, applied
+	}
+
+	// The receipt overwrites this call's own result, so its id has to be read
+	// back before the first write.
+	myID := ""
+	for i := range messages {
+		if messages[i].Role == openai.ChatMessageRoleTool && messages[i].ToolCallID == myCallID {
+			myID = microcompactShortID(messages[i].Content)
+			if myID == "" {
+				myID = microcompactLegacyID(messages[i].Content)
+			}
+			break
+		}
 	}
 
 	writeReceipt := func(list []openai.ChatCompletionMessage, text string) {
@@ -328,23 +601,36 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		return messages, applied
 	}
 
-	if len(trims) == 0 {
-		return receipt(microcompactReceipt(myCallID, `cleared=0 | note="nothing to clear"`))
+	if len(raw) == 0 {
+		return receipt(microcompactReceipt(myID, `cleared=0 | note="nothing to clear"`))
 	}
 	if since := microcompactCountSinceLastTrim(messages); since < microcompactQuota {
-		return receipt(microcompactReceipt(myCallID, fmt.Sprintf(
+		return receipt(microcompactReceipt(myID, fmt.Sprintf(
 			`cleared=0 | note="nothing cleared: %d of %d results since the last clear, %d more needed"`,
 			since, microcompactQuota, microcompactQuota-since)))
+	}
+
+	valid, rejected := microcompactValidTrims(raw)
+	if len(valid) == 0 {
+		return receipt(microcompactReceipt(myID, "cleared=0 | note="+strconv.Quote(
+			"nothing cleared: "+strings.Join(rejected, "; "))))
 	}
 
 	// Index both clearable results and the ones a previous call already cleared,
 	// so re-sending a cleared id is a no-op instead of an error.
 	clearable := make(map[string]int, len(messages))
 	already := make(map[string]string, len(messages))
+	nameable := make(map[string]string, len(messages))
 	for i := range messages {
 		m := messages[i]
 		if m.Role != openai.ChatMessageRoleTool || m.ToolCallID == "" || m.ToolCallID == myCallID {
 			continue
+		}
+		if id := microcompactShortID(m.Content); id != "" {
+			nameable[id] = m.ToolCallID
+		}
+		if id := microcompactLegacyID(m.Content); id != "" {
+			nameable[id] = m.ToolCallID
 		}
 		if isTrimmedResult(m) {
 			already[m.ToolCallID] = trimmedReasonOf(m.Content)
@@ -352,27 +638,43 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		}
 		clearable[m.ToolCallID] = i
 	}
-	var missing []string
-	for _, trim := range trims {
-		id := strings.TrimSpace(trim.ID)
-		if _, ok := clearable[id]; ok {
-			continue
-		}
-		if _, ok := already[id]; ok {
-			continue
-		}
-		if len(missing) < 3 {
-			missing = append(missing, id)
-		}
-	}
-	if len(missing) > 0 {
-		return receipt(microcompactReceipt(myCallID, "cleared=0 | note="+strconv.Quote(
-			"nothing cleared: no result matches "+strings.Join(missing, ", ")+"; use the tool_call_id on the result's first line")))
-	}
 
-	requested := make(map[string]string, len(trims))
-	for _, trim := range trims {
-		requested[strings.TrimSpace(trim.ID)] = strings.TrimSpace(trim.Reason)
+	// Resolve what the model sent onto the real tool_call ids. An id nothing
+	// matches is dropped from the batch and reported, never a reason to refuse
+	// the ids that do match.
+	requested := make(map[string]string, len(valid))
+	accepted := make([]microcompactTrim, 0, len(valid))
+	var unknown []string
+	unknownTotal := 0
+	for _, trim := range valid {
+		real, ok := nameable[trim.ID]
+		if !ok {
+			// A model that copied a raw tool_call_id out of an older history is
+			// still understood; anything else has no result behind it.
+			real = trim.ID
+		}
+		if _, ok := clearable[real]; !ok {
+			if _, ok := already[real]; !ok {
+				unknownTotal++
+				if len(unknown) < 3 {
+					unknown = append(unknown, trim.ID)
+				}
+				continue
+			}
+		}
+		if _, dup := requested[real]; dup {
+			continue
+		}
+		requested[real] = trim.Reason
+		accepted = append(accepted, microcompactTrim{ID: real, Reason: trim.Reason})
+	}
+	if len(accepted) == 0 {
+		note := "nothing cleared: " + strings.Join(rejected, "; ")
+		if unknownTotal > 0 {
+			note = "nothing cleared: no result matches " + microcompactUnknownNote(unknown, unknownTotal) +
+				"; use the id at the end of a result's first line"
+		}
+		return receipt(microcompactReceipt(myID, "cleared=0 | note="+strconv.Quote(note)))
 	}
 
 	// Plan first, write second. A turn collapses only when every call it
@@ -381,7 +683,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	// history beyond the request.
 	collapse := make(map[int][]string)
 	collapseIDs := make(map[int][]string)
-	covered := make(map[string]bool, len(trims))
+	covered := make(map[string]bool, len(accepted))
 	for i := range messages {
 		m := messages[i]
 		if m.Role != openai.ChatMessageRoleAssistant || len(m.ToolCalls) == 0 {
@@ -464,8 +766,8 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		applied.dropped = append(applied.dropped, collapseIDs[i]...)
 	}
 
-	for _, trim := range trims {
-		id := strings.TrimSpace(trim.ID)
+	for _, trim := range accepted {
+		id := trim.ID
 		reason := requested[id]
 		if covered[id] {
 			cleared++
@@ -502,7 +804,14 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	if skipped > 0 {
 		fields += fmt.Sprintf(" | already=%d", skipped)
 	}
-	applied.receipt = microcompactReceipt(myCallID, fields)
+	if unknownTotal > 0 {
+		fields += " | unknown=" + strconv.Itoa(unknownTotal) + " | note=" + strconv.Quote(
+			"no result matches "+microcompactUnknownNote(unknown, unknownTotal)+"; use the id at the end of a result's first line")
+	}
+	if len(rejected) > 0 {
+		fields += " | skipped=" + strconv.Itoa(len(rejected))
+	}
+	applied.receipt = microcompactReceipt(myID, fields)
 	writeReceipt(out, applied.receipt)
 	return out, applied
 }

@@ -109,6 +109,25 @@ func hasToolResult(messages []openai.ChatCompletionMessage, id string) bool {
 	return false
 }
 
+// assertOnlyReceiptChanged requires that nothing but the microcompact call's own
+// result was rewritten. The count check comes first because the apply pass only
+// ever drops messages: with the count intact, comparing by position really does
+// compare the same message twice, and a shifted pair cannot pass.
+func assertOnlyReceiptChanged(t *testing.T, before, after []openai.ChatCompletionMessage) {
+	t.Helper()
+	if len(after) != len(before) {
+		t.Fatalf("the message count changed: %d -> %d", len(before), len(after))
+	}
+	for i := range after {
+		if after[i].Role == openai.ChatMessageRoleTool && after[i].ToolCallID == "call_mc" {
+			continue
+		}
+		if after[i].Content != before[i].Content {
+			t.Fatalf("message %d changed: %q -> %q", i, before[i].Content, after[i].Content)
+		}
+	}
+}
+
 // assertToolPairing enforces the invariant every provider validates: a tool
 // result answers a call declared by an assistant message, and no call is left
 // unanswered.
@@ -248,22 +267,9 @@ func TestMicrocompactCollapsedTurnRestartsTheQuota(t *testing.T) {
 
 func TestMicrocompactUnknownIDLeavesHistoryUntouched(t *testing.T) {
 	messages, calls := microcompactHistory(20, "call_nope")
-	original := make([]string, len(messages))
-	for i := range messages {
-		original[i] = messages[i].Content
-	}
+	before := append([]openai.ChatCompletionMessage(nil), messages...)
 	got, _ := (&App{}).applyMicrocompact(messages, calls)
-	if len(got) != len(original) {
-		t.Fatalf("a rejected call changed the message count: %d -> %d", len(original), len(got))
-	}
-	for i := range got {
-		if got[i].Role == openai.ChatMessageRoleTool && got[i].ToolCallID == "call_mc" {
-			continue
-		}
-		if got[i].Content != original[i] {
-			t.Fatalf("message %d changed after a rejected call", i)
-		}
-	}
+	assertOnlyReceiptChanged(t, before, got)
 	if receipt := lastToolContent(got); !strings.Contains(receipt, "no result matches") {
 		t.Fatalf("unexpected receipt: %q", receipt)
 	}
@@ -273,23 +279,23 @@ func TestMicrocompactUsesTheIDShownOnTheResult(t *testing.T) {
 	// The model names a result by the id on its first line; the provider-level
 	// id never reaches its context any other way.
 	body := "// read | path=\"a.go\"\n\nfile body line"
-	content := toolResultContentForModel(body, "call_7")
+	content := toolResultContentForModel(body, "r7")
 	first, rest, _ := strings.Cut(content, "\n")
-	if first != "// read | path=\"a.go\" | tool_call_id=call_7" {
+	if first != "// read | path=\"a.go\" | id=r7" {
 		t.Fatalf("id was not merged into the first line: %q", first)
 	}
-	if strings.Contains(rest, "tool_call_id") {
+	if strings.Contains(rest, "id=") {
 		t.Fatalf("the id was repeated below the first line: %q", content)
 	}
 	// Merging must not add a line: the result reads the same with or without it.
 	if got, want := strings.Count(content, "\n"), strings.Count(body, "\n"); got != want {
 		t.Fatalf("merging the id changed the line count: %d -> %d", want, got)
 	}
-	if loose := toolResultContentForModel("loose body", "call_9"); loose != "// tool_call_id=call_9\n\nloose body" {
+	if loose := toolResultContentForModel("loose body", "r9"); loose != "// id=r9\n\nloose body" {
 		t.Fatalf("a header-less result got no header: %q", loose)
 	}
 
-	messages, calls := microcompactHistory(20, "call_7")
+	messages, calls := microcompactHistory(20, "r7")
 	messages[15].Content = content
 	got, applied := (&App{}).applyMicrocompact(messages, calls)
 	if len(applied.trimmed) != 1 || applied.trimmed[0].ID != "call_7" {
@@ -299,7 +305,7 @@ func TestMicrocompactUsesTheIDShownOnTheResult(t *testing.T) {
 		t.Fatal("the addressed result survived the clear")
 	}
 	turns := collapsedTurns(got)
-	if len(turns) != 1 || !strings.Contains(turns[0].Content, "conclusion call_7") {
+	if len(turns) != 1 || !strings.Contains(turns[0].Content, "conclusion r7") {
 		t.Fatalf("the conclusion did not land on the turn that declared call_7: %+v", turns)
 	}
 }
@@ -309,14 +315,19 @@ func microcompactNoticeTools() []openai.Tool {
 }
 
 // microcompactSizedHistory builds `results` single-call turns whose result size
-// grows with the index, so the largest candidate is predictable.
+// grows with the index, so the largest candidate is predictable. Every result
+// carries the short id the hint names it by.
 func microcompactSizedHistory(results int) []openai.ChatCompletionMessage {
 	messages := make([]openai.ChatCompletionMessage, 0, results*2)
 	for i := 0; i < results; i++ {
 		id := fmt.Sprintf("call_%d", i)
 		messages = append(messages,
 			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{{ID: id, Function: openai.FunctionCall{Name: "read", Arguments: "{}"}}}},
-			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, ToolCallID: id, Content: strings.Repeat("x", 20*(i+1))},
+			openai.ChatCompletionMessage{
+				Role:       openai.ChatMessageRoleTool,
+				ToolCallID: id,
+				Content:    toolResultContentForModel(strings.Repeat("x", 20*(i+1)), microcompactMintID("read", i+1)),
+			},
 		)
 	}
 	return messages
@@ -329,19 +340,195 @@ func TestMicrocompactNoticeNamesTheLargestClearableResults(t *testing.T) {
 	if notice == "" {
 		t.Fatal("a clear is allowed above the quota, so the hint must appear")
 	}
-	if strings.Contains(notice, "call_0") {
+	if strings.Contains(notice, "- r1 ") {
 		t.Fatalf("an already cleared result was offered again: %q", notice)
 	}
 	// The twenty biggest clearable results, biggest first.
-	biggest, smallest := strings.Index(notice, "call_21"), strings.Index(notice, "call_2")
+	biggest, smallest := strings.Index(notice, "- rm "), strings.Index(notice, "- r3 ")
 	if biggest < 0 || smallest < 0 || biggest > smallest {
 		t.Fatalf("candidates are not ordered biggest first: %q", notice)
 	}
-	if strings.Contains(notice, "call_1 ") {
+	if strings.Contains(notice, "- r2 ") {
 		t.Fatalf("more candidates than the limit were listed: %q", notice)
 	}
 	if !strings.Contains(notice, "read") {
 		t.Fatalf("the hint lost the tool name: %q", notice)
+	}
+}
+
+// The ranking has to weigh what clearing frees, not what the result body
+// weighs: collapsing a turn also drops its reasoning, so a tiny result behind a
+// huge thinking block outranks a large result behind none. Ranking by body
+// alone would keep the most profitable clear out of the hint forever.
+func TestMicrocompactNoticeRanksByWhatClearingFrees(t *testing.T) {
+	thinking := strings.Repeat("weighing the options ", 400)
+	body := strings.Repeat("x", 4000)
+	messages := []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleAssistant, ReasoningContent: thinking, ToolCalls: []openai.ToolCall{
+			{ID: "call_small", Function: openai.FunctionCall{Name: "read", Arguments: "{}"}},
+		}},
+		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_small", Content: toolResultContentForModel("tiny", microcompactMintID("read", 1))},
+		{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{
+			{ID: "call_big", Function: openai.FunctionCall{Name: "command", Arguments: "{}"}},
+		}},
+		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_big", Content: toolResultContentForModel(body, microcompactMintID("command", 2))},
+	}
+	got := microcompactCandidates(messages, microcompactNoticeLimit)
+	if len(got) != 2 {
+		t.Fatalf("expected both results as candidates, got %+v", got)
+	}
+	if got[0].id != "r1" {
+		t.Fatalf("the result behind the thinking block must rank first, got %+v", got)
+	}
+	if got[0].tokens <= got[1].tokens {
+		t.Fatalf("the reasoning must be counted into the candidate: %+v", got)
+	}
+}
+
+// A turn that cannot collapse frees nothing but its result body, so its
+// reasoning must not inflate the ranking.
+func TestMicrocompactNoticeSkipsOverheadATurnCannotFree(t *testing.T) {
+	thinking := strings.Repeat("weighing the options ", 400)
+	body := strings.Repeat("x", 4000)
+	messages := []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleAssistant, ReasoningContent: thinking, ToolCalls: []openai.ToolCall{
+			{ID: "call_multimodal", Function: openai.FunctionCall{Name: "read", Arguments: "{}"}},
+		}, MultiContent: []openai.ChatMessagePart{{Type: openai.ChatMessagePartTypeText, Text: "look"}}},
+		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_multimodal", Content: toolResultContentForModel("tiny", microcompactMintID("read", 1))},
+		{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{
+			{ID: "call_big", Function: openai.FunctionCall{Name: "command", Arguments: "{}"}},
+		}},
+		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_big", Content: toolResultContentForModel(body, microcompactMintID("command", 2))},
+	}
+	got := microcompactCandidates(messages, microcompactNoticeLimit)
+	if len(got) != 2 || got[0].id != "c2" {
+		t.Fatalf("a turn that keeps its parts frees no reasoning, got %+v", got)
+	}
+}
+
+// One id the model got wrong must not cost the call the ids it got right: the
+// short ids are short enough to guess, and a single miss would otherwise throw
+// away the whole batch.
+func TestMicrocompactClearsTheIDsItGotRight(t *testing.T) {
+	messages, calls := microcompactHistory(20, "call_0", "call_nope", "call_1")
+	got, applied := (&App{}).applyMicrocompact(messages, calls)
+	if len(applied.trimmed) != 2 {
+		t.Fatalf("the two matching ids must still be cleared: %+v", applied.trimmed)
+	}
+	if !hasToolResult(got, "call_2") {
+		t.Fatal("a result nobody named must survive")
+	}
+	if receipt := lastToolContent(got); !strings.Contains(receipt, "cleared=2") || !strings.Contains(receipt, "unknown=1") {
+		t.Fatalf("the receipt must report what was skipped: %q", receipt)
+	}
+	assertToolPairing(t, got)
+}
+
+// A batch where nothing matches still leaves the history byte-identical.
+// The executor repairs a stringified trims array and queues the call, so the
+// apply pass has to read it with the same decoder — otherwise the receipt says
+// "nothing to clear" right behind a queued result.
+func TestMicrocompactAppliesAStringifiedTrimList(t *testing.T) {
+	messages, calls := microcompactHistory(20)
+	calls[0].Function.Arguments = `{"trims":"[{\"id\":\"call_0\",\"reason\":\"not needed\"}]"}`
+	messages[len(messages)-2].ToolCalls = []openai.ToolCall{calls[0]}
+	got, applied := (&App{}).applyMicrocompact(messages, calls)
+	if len(applied.trimmed) != 1 || applied.trimmed[0].ID != "call_0" {
+		t.Fatalf("a repaired trim list must still clear: %+v", applied)
+	}
+	if receipt := lastToolContent(got); !strings.Contains(receipt, "cleared=1") {
+		t.Fatalf("unexpected receipt: %q", receipt)
+	}
+	assertToolPairing(t, got)
+}
+
+func TestMicrocompactAllUnknownIDsLeaveHistoryUntouched(t *testing.T) {
+	messages, calls := microcompactHistory(20, "call_nope", "call_nada")
+	before := append([]openai.ChatCompletionMessage(nil), messages...)
+	got, _ := (&App{}).applyMicrocompact(messages, calls)
+	assertOnlyReceiptChanged(t, before, got)
+}
+
+// The receipt states how many ids missed, so it has to count every one even
+// though the note only lists three examples.
+func TestMicrocompactReceiptCountsEveryUnknownID(t *testing.T) {
+	messages, calls := microcompactHistory(20, "call_0", "call_x1", "call_x2", "call_x3", "call_x4", "call_x5")
+	got, applied := (&App{}).applyMicrocompact(messages, calls)
+	if len(applied.trimmed) != 1 {
+		t.Fatalf("only the matching id may be cleared: %+v", applied.trimmed)
+	}
+	receipt := lastToolContent(got)
+	if !strings.Contains(receipt, "unknown=5") {
+		t.Fatalf("the receipt must count every unmatched id: %q", receipt)
+	}
+	if !strings.Contains(receipt, "and 2 more") {
+		t.Fatalf("the note must say how many ids it did not list: %q", receipt)
+	}
+}
+
+// A single unusable entry is dropped, not a reason to refuse the call.
+func TestMicrocompactDropsUnusableEntriesInsteadOfRefusing(t *testing.T) {
+	trims := []microcompactTrim{
+		{ID: "call_0", Reason: "kept"},
+		{ID: "  ", Reason: "empty id"},
+		{ID: "call_1", Reason: "   "},
+		{ID: "call_2", Reason: strings.Repeat("x", microcompactMaxReason+1)},
+		{ID: "call_0", Reason: "duplicate"},
+	}
+	valid, rejected := microcompactValidTrims(trims)
+	if len(valid) != 1 || valid[0].ID != "call_0" {
+		t.Fatalf("only the usable entry must survive: %+v", valid)
+	}
+	if len(rejected) != 4 {
+		t.Fatalf("every dropped entry must be reported: %+v", rejected)
+	}
+}
+
+func TestMicrocompactShortIDsAreUniqueAndReadable(t *testing.T) {
+	if got := microcompactMintID("read", 1); got != "r1" {
+		t.Fatalf("short id = %q, want r1", got)
+	}
+	if got := microcompactMintID("command", 10); got != "ca" {
+		t.Fatalf("short id = %q, want ca", got)
+	}
+	if got := microcompactMintID("mcp__github__issues", 3); got != "m3" {
+		t.Fatalf("short id = %q, want m3", got)
+	}
+	if got := microcompactMintID("  ", 5); got != "x5" {
+		t.Fatalf("a nameless call must still get an id, got %q", got)
+	}
+
+	messages := microcompactSizedHistory(22)
+	if next := microcompactNextOrdinal(messages); next != 23 {
+		t.Fatalf("the next ordinal must continue past every id in the history, got %d", next)
+	}
+	// A provider id is far too long to be a base-36 ordinal, so an old history
+	// never pushes the counter into a long one.
+	legacy := "// read | path=\"a.go\" | tool_call_id=toolu_01ABCdefGHIjklMNOpqrSTUvWx"
+	if id := microcompactLegacyID(legacy); id != "toolu_01ABCdefGHIjklMNOpqrSTUvWx" {
+		t.Fatalf("legacy id not readable: %q", id)
+	}
+	if id := microcompactShortID(legacy); id != "" {
+		t.Fatalf("a legacy header must not read as a short id: %q", id)
+	}
+	if _, ok := microcompactIDOrdinal("toolu_01ABCdefGHIjklMNOpqrSTUvWx"); ok {
+		t.Fatal("a provider id must not be read as an ordinal")
+	}
+	// A body that merely mentions an id is a log line, not an address.
+	if id := microcompactShortID("// read | path=\"a.go\"\n\nlog line id=r1 here"); id != "" {
+		t.Fatalf("a body must not be read as an address: %q", id)
+	}
+	if id := microcompactShortID("plain body id=r1"); id != "" {
+		t.Fatalf("a header-less body must not be read as an address: %q", id)
+	}
+	// A gateway is free to put punctuation in a provider id; refusing it would
+	// silently make an upgraded session's result unaddressable.
+	punctuated := "// read | path=\"a.go\" | tool_call_id=call:01.ab/cd"
+	if id := microcompactLegacyID(punctuated); id != "call:01.ab/cd" {
+		t.Fatalf("a punctuated provider id must stay addressable: %q", id)
+	}
+	if id := microcompactLegacyID("// read | path=\"a.go\" | tool_call_id=two words"); id != "" {
+		t.Fatalf("a value with whitespace is prose, not an id: %q", id)
 	}
 }
 
@@ -352,12 +539,23 @@ func TestMicrocompactNoticeStaysSilentWhenItCannotHelp(t *testing.T) {
 	if notice := microcompactNotice(microcompactSizedHistory(22), nil); notice != "" {
 		t.Fatalf("a run without the tool must not be told to call it: %q", notice)
 	}
+	// A restarted session replays its tool output as placeholders. They fill the
+	// quota but carry no id, so the hint has nothing to name.
+	restored := microcompactSizedHistory(20)
+	for i := range restored {
+		if restored[i].Role == openai.ChatMessageRoleTool {
+			restored[i].Content = toolResultPlaceholder
+		}
+	}
+	if notice := microcompactNotice(restored, microcompactNoticeTools()); notice != "" {
+		t.Fatalf("a hint that can name nothing must stay silent: %q", notice)
+	}
 }
 
 func TestMicrocompactNoticeRidesTheRunStatusRhythm(t *testing.T) {
-	// A new question starts at step 0; after that the hint fires every
-	// microcompactQuota-th step only.
-	due := map[int]bool{0: true, 1: false, 5: false, 10: false, 19: false, 20: true, 21: false, 40: true}
+	// A new question's first step stays silent; after that the hint fires every
+	// microcompactNoticeInterval-th step only.
+	due := map[int]bool{0: false, 1: false, 10: false, 20: false, 21: false, 39: false, 40: true, 41: false, 79: false, 80: true}
 	for step, want := range due {
 		if got := microcompactNoticeDue(step); got != want {
 			t.Fatalf("step %d: due = %v, want %v", step, got, want)

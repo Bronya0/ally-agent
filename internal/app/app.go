@@ -2757,12 +2757,19 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// Read-image injection messages now persist for the whole session
 		// (memory only; the disk copy flattens them in saveHistory), so the
 		// model keeps seeing images it read and the prefix stays stable.
+		//
+		// Each result carries the short id microcompact addresses it by. The
+		// ordinal continues past every id the model can still see, so a result
+		// that left the history may be handed the same id again without
+		// ambiguity.
+		nextOrdinal := microcompactNextOrdinal(messages)
 		for _, o := range outcomes {
 			messages = append(messages, openai.ChatCompletionMessage{
 				Role:       openai.ChatMessageRoleTool,
 				ToolCallID: o.callID,
-				Content:    toolResultContentForModel(o.modelJSON, o.callID),
+				Content:    toolResultContentForModel(o.modelJSON, microcompactMintID(o.name, nextOrdinal)),
 			})
+			nextOrdinal++
 			call := toolCalls[o.index]
 			meta := toolHistoryMetadataFor(call, toolPurposeFields(ctx)[normalizeToolName(call.Function.Name)], o.result, o.modelJSON)
 			a.reasoningStash.recordToolStatus(reasoningReplayScope(cfg), messages[len(messages)-1], o.result, meta)
