@@ -107,7 +107,7 @@ func TestContextToolUsageFallbackAndIsolation(t *testing.T) {
 	if again.ToolUsage[0].ResultTokens < 0 || again.ToolSchemaParts[0].Tokens < 0 {
 		t.Fatal("caller mutated cached statistics")
 	}
-	if _, ok := app.sessionToolsets[sid]; ok {
+	if app.sessionRequestPrefixes[sid] != nil {
 		t.Fatal("statistics preview froze the session toolset")
 	}
 }

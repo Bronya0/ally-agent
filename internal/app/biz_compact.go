@@ -326,7 +326,10 @@ func (a *App) compactRunHistory(ctx context.Context, cfg ConfigState, sessionID,
 		return nil, nil, err
 	}
 	if candidate != nil {
-		result := a.commitFastCompactHistory(sessionID, h, candidate)
+		result, err := a.commitFastCompactHistory(sessionID, h, candidate)
+		if err != nil {
+			return nil, nil, err
+		}
 		a.clearCompactFailures(sessionID)
 		compacted := a.loadSessionHistoryCopy(sessionID)
 		messages := a.buildSystemContextMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
@@ -418,13 +421,29 @@ func compactThresholdLimit(cfg ConfigState) int {
 	return int(float64(maxCtx) * clampCompactThreshold(cfg.CompactThreshold))
 }
 
-// Save the rewritten history before discarding the workspace handoff. The
-// previous history on disk may still need it if the write fails.
-func (a *App) saveCompactedHistory(sessionID string, history []openai.ChatCompletionMessage) {
-	if err := a.saveHistory(sessionID, history); err == nil {
-		a.dropSessionWorkspaceHandoff(sessionID)
+// Publish the rewrite only after it replaces the persisted history. A failed
+// write leaves the previous conversation, replay state and handoff usable.
+func (a *App) saveCompactedHistory(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, replayOffset int, commitReplay func()) error {
+	inMemory, origins := sanitizeHistoryMessagesWithOrigins(history, historyProfileMemory)
+	task = projectHistoryTask(task, history, inMemory, origins)
+	if a.historiesDir != "" {
+		disk := sanitizeHistoryMessagesForDisk(inMemory)
+		payload := a.modelHistoryPayloadForStorage(sessionID, disk, inMemory, task, replayOffset)
+		if err := a.writeSessionHistory(sessionID, payload); err != nil {
+			return fmt.Errorf("save compacted history: %w", err)
+		}
 	}
+
+	commitReplay()
+	breakdown := computeLiveBreakdown(inMemory)
+	a.mu.Lock()
+	delete(a.contextAnchors, sessionID)
+	a.invalidateSessionContextLockLocked(sessionID)
+	a.publishHistoryLocked(sessionID, inMemory, task, breakdown)
+	a.mu.Unlock()
+	a.dropSessionWorkspaceHandoff(sessionID)
 	a.refreshSessionPromptPrefix(sessionID)
+	return nil
 }
 
 // compactHistory summarizes the given history with the model and replaces it
@@ -475,23 +494,11 @@ func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, in
 		{Role: openai.ChatMessageRoleUser, Content: fullSummary},
 	}
 
-	// The conversation was replaced by the summary: the provider measurement
-	// covered turns that no longer exist.
-	a.clearContextAnchor(sessionID)
-	// The per-turn reasoning ledger followed those turns into history: every
-	// entry is now unmatched dead weight, and clearing it here is the ledger's
-	// single bounding path (appendTurn never trims, to keep the request
-	// prefix — and with it the provider prompt cache — byte-stable).
-	a.reasoningStash.clearSession(sessionID)
-	// The prefix snapshots (system prompt, workspace map, tool schemas) are the last
-	// thing frozen per session, and this is the one moment rebuilding them costs
-	// nothing: the history rewrite above already broke the provider cache. Dropping
-	// them here is what makes AGENTS.md / CODEGRAPH.md / LESSONS.md / USER.md edits
-	// made during the conversation visible to its next request.
-	a.saveCompactedHistory(sessionID, newHistory)
-	// The summary replaced the previous turns, so the next request must
-	// establish a fresh prefix baseline.
-	a.invalidateSessionContextLock(sessionID)
+	if err := a.saveCompactedHistory(sessionID, newHistory, nil, 0, func() {
+		a.reasoningStash.clearSession(sessionID)
+	}); err != nil {
+		return nil, err
+	}
 
 	tokensAfter := a.getContextBreakdown(sessionID, "").Total
 	if tokensAfter <= 0 {

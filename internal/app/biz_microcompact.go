@@ -43,9 +43,7 @@ const (
 	microcompactLegacyName   = "microcompact"
 	microcompactMarkerPrefix = "[trimmed: "
 	microcompactMarkerSuffix = "]"
-	// microcompactTurnMarker opens the conclusion block a collapsed turn leaves
-	// behind. It is the only way to tell a collapsed turn from an ordinary
-	// assistant message, which is what the quota counter reads.
+	// microcompactTurnMarker opens the conclusion block a collapsed turn leaves behind.
 	microcompactTurnMarker = "[trimmed tool calls]"
 	// microcompactQuota is the shared tool-result threshold for both cleanup
 	// and its task-start reminder.
@@ -88,12 +86,6 @@ func isMicrocompactTool(name string) bool {
 // isTrimmedResult reports whether a tool message already carries a reason.
 func isTrimmedResult(m openai.ChatCompletionMessage) bool {
 	return m.Role == openai.ChatMessageRoleTool && strings.HasPrefix(m.Content, microcompactMarkerPrefix)
-}
-
-// isCollapsedTurn reports whether an assistant message is the conclusion block
-// left behind by a turn whose tool calls were all cleared.
-func isCollapsedTurn(m openai.ChatCompletionMessage) bool {
-	return m.Role == openai.ChatMessageRoleAssistant && len(m.ToolCalls) == 0 && strings.Contains(m.Content, microcompactTurnMarker)
 }
 
 // trimmedReasonOf returns the conclusion an already cleared result carries.
@@ -270,34 +262,57 @@ func toolResultContentForModel(content, id string) string {
 	return content + field
 }
 
-// microcompactReceipt is the line this call writes over its own queued result.
-// It keeps the // tool | k=v shape of every other result, so the card header and
-// the model read one format instead of a bare sentence.
-func microcompactReceipt(id, fields string) string {
-	line := "// " + microcompactName + " | " + fields
-	if id != "" {
-		line += " | " + microcompactIDField + id
+// The receipt records the operation at the batch that performed the clear,
+// regardless of where the cleared results were in history.
+const microcompactReceiptPrefix = "// " + microcompactName + " | cleared="
+
+func microcompactReceipt(fields string) string {
+	return "// " + microcompactName + " | " + fields
+}
+
+func isSuccessfulMicrocompactReceipt(content string) bool {
+	fields, ok := strings.CutPrefix(content, microcompactReceiptPrefix)
+	if !ok {
+		return false
 	}
-	return line
+	number, _, _ := strings.Cut(fields, " | ")
+	cleared, err := strconv.Atoi(number)
+	return err == nil && cleared > 0
 }
 
-// microcompactCountSinceLastTrim counts tool results produced after the last
-// cleared one. A collapsed turn is a clear point too: its results are gone, so
-// the counter has to restart behind it.
-func microcompactCountSinceLastTrim(messages []openai.ChatCompletionMessage) int {
-	count, _ := microcompactRecentResults(messages, "")
-	return count
+func countsForMicrocompactQuota(content string) bool {
+	return !strings.HasPrefix(content, microcompactReceiptPrefix) && microcompactShortID(content) != ""
 }
 
-// Count back to the latest clear point or the newest result present when we
-// last offered cleanup. If that result left history, only the clear point applies.
+// Count back to the latest successful clear or the result present when we
+// last offered cleanup. Results from the batch that cleared history precede
+// the operation even if they follow its receipt in provider call order.
 func microcompactRecentResults(messages []openai.ChatCompletionMessage, noticeAfter string) (count int, newest string) {
+	batchCount := 0
 	for i := len(messages) - 1; i >= 0; i-- {
 		m := messages[i]
-		if isTrimmedResult(m) || isCollapsedTurn(m) {
-			break
+		if m.Role != openai.ChatMessageRoleTool {
+			batchCount = 0
+			if entries, ok := decodeFastCompactHistory(m); ok {
+				for j := len(entries) - 1; j >= 0; j-- {
+					e := entries[j]
+					if e.CleanupReset || (e.CleanupResult && noticeAfter != "" && e.ToolCallID == noticeAfter) {
+						return count, newest
+					}
+					if e.CleanupResult {
+						count++
+						if newest == "" {
+							newest = e.ToolCallID
+						}
+					}
+				}
+			}
+			continue
 		}
-		if m.Role != openai.ChatMessageRoleTool || microcompactShortID(m.Content) == "" {
+		if isSuccessfulMicrocompactReceipt(m.Content) {
+			return count - batchCount, newest
+		}
+		if !countsForMicrocompactQuota(m.Content) {
 			continue
 		}
 		if noticeAfter != "" && m.ToolCallID == noticeAfter {
@@ -307,8 +322,17 @@ func microcompactRecentResults(messages []openai.ChatCompletionMessage, noticeAf
 			newest = m.ToolCallID
 		}
 		count++
+		batchCount++
 	}
 	return count, newest
+}
+
+func isMicrocompactCandidate(m openai.ChatCompletionMessage) bool {
+	if m.Role != openai.ChatMessageRoleTool || m.ToolCallID == "" || !countsForMicrocompactQuota(m.Content) {
+		return false
+	}
+	// A disk placeholder exposes an ID but carries no original output to clear.
+	return !strings.HasPrefix(m.Content, "// id=") || !strings.HasSuffix(m.Content, "\n\n"+toolResultPlaceholder)
 }
 
 // toolsContainBuiltin reports whether the frozen list the run sends still
@@ -368,7 +392,7 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 				continue
 			}
 			behind[id] = true
-			if !isTrimmedResult(messages[j]) {
+			if isMicrocompactCandidate(messages[j]) {
 				clearable++
 			}
 		}
@@ -392,7 +416,7 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 		}
 		for j := i + 1; j < len(messages) && messages[j].Role == openai.ChatMessageRoleTool; j++ {
 			id := messages[j].ToolCallID
-			if id == "" || isTrimmedResult(messages[j]) {
+			if !isMicrocompactCandidate(messages[j]) {
 				continue
 			}
 			overhead[id] += share
@@ -402,7 +426,7 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 	addresses := microcompactAddresses(messages)
 	var out []microcompactCandidate
 	for _, m := range messages {
-		if m.Role != openai.ChatMessageRoleTool || m.ToolCallID == "" || isTrimmedResult(m) {
+		if !isMicrocompactCandidate(m) {
 			continue
 		}
 		id := microcompactShortID(m.Content)
@@ -557,16 +581,6 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		return messages, applied
 	}
 
-	// The receipt overwrites this call's own result, so its id has to be read
-	// back before the first write.
-	myID := ""
-	for i := range messages {
-		if messages[i].Role == openai.ChatMessageRoleTool && messages[i].ToolCallID == myCallID {
-			myID = microcompactShortID(messages[i].Content)
-			break
-		}
-	}
-
 	writeReceipt := func(list []openai.ChatCompletionMessage, text string) {
 		for i := range list {
 			if list[i].Role == openai.ChatMessageRoleTool && list[i].ToolCallID == myCallID {
@@ -581,17 +595,17 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	}
 
 	if len(raw) == 0 {
-		return receipt(microcompactReceipt(myID, `cleared=0 | note="nothing to clear"`))
+		return receipt(microcompactReceipt(`cleared=0 | note="nothing to clear"`))
 	}
-	if since := microcompactCountSinceLastTrim(messages); since < microcompactQuota {
-		return receipt(microcompactReceipt(myID, fmt.Sprintf(
+	if since, _ := microcompactRecentResults(messages, ""); since < microcompactQuota {
+		return receipt(microcompactReceipt(fmt.Sprintf(
 			`cleared=0 | note="nothing cleared: %d of %d results since the last clear, %d more needed"`,
 			since, microcompactQuota, microcompactQuota-since)))
 	}
 
 	valid, rejected := microcompactValidTrims(raw)
 	if len(valid) == 0 {
-		return receipt(microcompactReceipt(myID, "cleared=0 | note="+strconv.Quote(
+		return receipt(microcompactReceipt("cleared=0 | note=" + strconv.Quote(
 			"nothing cleared: "+strings.Join(rejected, "; "))))
 	}
 
@@ -609,7 +623,9 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 			already[m.ToolCallID] = trimmedReasonOf(m.Content)
 			continue
 		}
-		clearable[m.ToolCallID] = i
+		if isMicrocompactCandidate(m) {
+			clearable[m.ToolCallID] = i
+		}
 	}
 
 	// Resolve what the model sent onto the real tool_call ids. An id nothing
@@ -640,7 +656,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 			note = "nothing cleared: no result matches " + microcompactUnknownNote(unknown, unknownTotal) +
 				"; use the id at the end of a result's first line"
 		}
-		return receipt(microcompactReceipt(myID, "cleared=0 | note="+strconv.Quote(note)))
+		return receipt(microcompactReceipt("cleared=0 | note=" + strconv.Quote(note)))
 	}
 
 	// Plan first, write second. A turn collapses only when every call it
@@ -769,7 +785,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	if len(rejected) > 0 {
 		fields += " | skipped=" + strconv.Itoa(len(rejected))
 	}
-	applied.receipt = microcompactReceipt(myID, fields)
+	applied.receipt = microcompactReceipt(fields)
 	writeReceipt(out, applied.receipt)
 	return out, applied
 }

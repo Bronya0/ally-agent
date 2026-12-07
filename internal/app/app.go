@@ -233,39 +233,8 @@ type App struct {
 	mcpRestartMu  sync.Mutex
 	plans         map[string][]PlanStep // sessionID → the plan's steps
 	planRevisions map[string]int64
-	// sessionWorkspaceMaps freezes the workspace map bytes per session
-	// (sessionID → map text) so the request prefix stays byte-stable across
-	// runs and provider prompt cache survive; guarded by mu (declared in
-	// biz_workspace.go with the workspace cache fields). A successful compaction
-	// drops it (refreshSessionPromptPrefix).
-	sessionWorkspaceMaps map[string]string
-
-	// sessionSystemPrompts freezes the system prompt parts per session
-	// (sessionID → parts; joined into the system message at request time). The
-	// prompt embeds live disk sources (memory index, project lessons, AGENTS.md,
-	// CODEGRAPH.md, skill listing) that can change mid-conversation when the
-	// agent itself writes them (e.g. recording a lesson after fixing a pitfall);
-	// rebuilding per run would silently invalidate the entire prompt-cache
-	// prefix on every such write. Freezing at the session's first request makes
-	// the prefix byte-stable for the session lifetime; changes take effect in new
-	// sessions — or immediately after a compaction, which drops this snapshot
-	// (refreshSessionPromptPrefix) because it rewrote the history anyway. Guarded
-	// by mu.
-	sessionSystemPrompts map[string][]systemPromptPart
-	// Skill loading uses the same definitions frozen with the prompt metadata.
-	sessionSkills map[string][]SkillDefinition
-
-	// frozenTurnNotices records, per session, the turn-notice states frozen into
-	// sessionSystemPrompts: what the model was told in the system prompt (kind id → state).
-	// Same lifecycle as that snapshot (refreshSessionPromptPrefix drops both).
-	// Guarded by mu.
-	frozenTurnNotices map[string]map[string]string
-
-	// sessionToolsets freezes the protocol built-in tool schemas at the first
-	// request. The live MCP catalog travels in runtime messages. Successful
-	// compaction drops the snapshot through refreshSessionPromptPrefix.
-	// Guarded by mu.
-	sessionToolsets map[string][]openai.Tool
+	// Request prefix snapshots are released as a unit and rebuilt after compaction.
+	sessionRequestPrefixes map[string]*sessionRequestPrefix
 
 	// sessionWorkspaces records the workspace each session's runs actually
 	// used (sessionID → workspace), written by StartChat. It is the first
@@ -379,7 +348,6 @@ type App struct {
 	// liveBreakdown caches the full token-count breakdown for active sessions.
 	// Updated by runChat each agent step. Maps sessionID → ContextBreakdown.
 	liveBreakdown      map[string]ContextBreakdown
-	frozenPrefixStats  map[string]frozenPrefixStats
 	historyCacheStates map[string]*historyCacheState
 
 	// contextAnchors holds each session's provider-reported context size: the
@@ -455,38 +423,34 @@ func newAppState(dataDir string) *App {
 		// StartChat 的写入点）：临时工作区会话在首次 run 完成前没有会话索引
 		// 条目，sessionContextConfig 若只回退 a.config 会把上下文统计算到
 		// 上一个 chat Tab 的工作区上。run 路径写入后它成为内存级第一优先。
-		sessionWorkspaces:    map[string]string{},
-		sessionExtraRoots:    map[string][]string{},
-		sessionModelConfigs:  map[string]sessionModelConfig{},
-		sessionRunOutcomes:   map[string]sessionRunOutcome{},
-		sessionSystemPrompts: map[string][]systemPromptPart{},
-		frozenTurnNotices:    map[string]map[string]string{},
-		sessionToolsets:      map[string][]openai.Tool{},
-		pendingAsks:          map[string]*pendingAsk{},
-		sshCredentials:       newSSHCredentialCache(),
-		sshPool:              sshclient.NewPool(),
-		sshClusters:          map[string]SSHServerNode{},
-		sshWorkspaceAllowed:  map[string]map[string]bool{},
-		subRuns:              map[string]*SubagentRun{},
-		subSem:               make(chan struct{}, 4),
-		gitStatusCache:       map[string]gitStatusCacheEntry{},
-		gitStatusInFlight:    map[string]chan struct{}{},
-		gitStatusEpoch:       map[string]uint64{},
-		gitRepoDiscovery:     map[string]gitRepoDiscoveryEntry{},
-		skillCache:           map[string]skillListCacheEntry{},
-		skillScans:           map[string]chan struct{}{},
-		workspaceCaches:      newWorkspaceCacheHolder(),
-		httpLastHost:         map[string]time.Time{},
-		liveBreakdown:        map[string]ContextBreakdown{},
-		frozenPrefixStats:    map[string]frozenPrefixStats{},
-		historyCacheStates:   map[string]*historyCacheState{},
-		contextAnchors:       map[string]contextAnchor{},
-		workspaceTokenUsage:  map[string]WorkspaceTokenUsage{},
-		services:             map[string]*managedService{},
-		keyCooldowns:         map[string]time.Time{},
-		stats:                newStatsRecorder(filepath.Join(dataDir, statsSubDir)),
-		reasoningStash:       newReasoningStash(),
-		modelHistoryCodec:    newModelHistoryCodec(),
+		sessionWorkspaces:   map[string]string{},
+		sessionExtraRoots:   map[string][]string{},
+		sessionModelConfigs: map[string]sessionModelConfig{},
+		sessionRunOutcomes:  map[string]sessionRunOutcome{},
+		pendingAsks:         map[string]*pendingAsk{},
+		sshCredentials:      newSSHCredentialCache(),
+		sshPool:             sshclient.NewPool(),
+		sshClusters:         map[string]SSHServerNode{},
+		sshWorkspaceAllowed: map[string]map[string]bool{},
+		subRuns:             map[string]*SubagentRun{},
+		subSem:              make(chan struct{}, 4),
+		gitStatusCache:      map[string]gitStatusCacheEntry{},
+		gitStatusInFlight:   map[string]chan struct{}{},
+		gitStatusEpoch:      map[string]uint64{},
+		gitRepoDiscovery:    map[string]gitRepoDiscoveryEntry{},
+		skillCache:          map[string]skillListCacheEntry{},
+		skillScans:          map[string]chan struct{}{},
+		workspaceCaches:     newWorkspaceCacheHolder(),
+		httpLastHost:        map[string]time.Time{},
+		liveBreakdown:       map[string]ContextBreakdown{},
+		historyCacheStates:  map[string]*historyCacheState{},
+		contextAnchors:      map[string]contextAnchor{},
+		workspaceTokenUsage: map[string]WorkspaceTokenUsage{},
+		services:            map[string]*managedService{},
+		keyCooldowns:        map[string]time.Time{},
+		stats:               newStatsRecorder(filepath.Join(dataDir, statsSubDir)),
+		reasoningStash:      newReasoningStash(),
+		modelHistoryCodec:   newModelHistoryCodec(),
 	}
 	return a
 }
@@ -609,7 +573,7 @@ type ConfigState struct {
 	DisabledSkills []string       `json:"disabledSkills,omitempty"`
 	// DisabledTools lists built-in tools the user turned off in Settings →
 	// General → Context loading. Disabled names are dropped from the tool
-	// schemas injected for NEW sessions (sessionToolsets freezes a session's
+	// schemas injected for NEW sessions (the session prefix freezes a session's
 	// set at its first request, so existing sessions keep what they were
 	// frozen with); MCP tools are never covered by this list. The local
 	// read/edit/create/delete/command core is protected: the Settings UI
@@ -1801,10 +1765,6 @@ type runFinish struct {
 	started   time.Time
 	syncIndex bool
 
-	contextTokens    int
-	contextWindow    int
-	compactThreshold int
-
 	handoffPath     string
 	handoffQuestion string
 	handoffReply    string
@@ -1825,12 +1785,8 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 	if len(inputs) > 0 && outcome.kind == "done" {
 		outcome.kind, outcome.message = "error", "run ended before processing queued messages"
 	}
-	// Use the same execution time and usage for the saved notice and the end event.
 	durationMS := time.Since(f.started).Milliseconds()
 	usage := snapshotRunModelUsage(f.ctx)
-	if outcome.kind == "done" && usage != nil && usage.calls > 0 {
-		messages = append(messages, f.statusNotice(usage, durationMS))
-	}
 	// History: the final version on success, the checkpoint save otherwise.
 	var historyErr, indexErr error
 	if outcome.kind == "done" || len(sanitizeHistoryMessages(messages)) > 0 {
@@ -2042,15 +1998,11 @@ func (a *App) releaseSession(sessionID string, deleteHistory bool) error {
 	delete(a.histories, sessionID)
 	delete(a.liveCommandContext, sessionID)
 	delete(a.historyCacheStates, sessionID)
-	delete(a.frozenPrefixStats, sessionID)
 	delete(a.plans, sessionID)
 	delete(a.planRevisions, sessionID)
 	delete(a.liveBreakdown, sessionID)
-	delete(a.sessionWorkspaceMaps, sessionID)
-	delete(a.sessionSystemPrompts, sessionID)
+	delete(a.sessionRequestPrefixes, sessionID)
 	delete(a.sessionContextSettings, sessionID)
-	delete(a.sessionSkills, sessionID)
-	delete(a.sessionToolsets, sessionID)
 	delete(a.sessionWorkspaces, sessionID)
 	delete(a.sessionExtraRoots, sessionID)
 	delete(a.sessionModelConfigs, sessionID)
@@ -2262,7 +2214,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	finish := runFinish{
 		ctx: ctx, runID: runID, sessionID: sessionID, workspace: cfg.Workspace,
 		started: startTime, syncIndex: req.syncSessionIndex,
-		contextWindow: cfg.ContextWindow, compactThreshold: compactThresholdLimit(cfg),
 	}
 	defer func() {
 		closeBlackboard() // The synchronous tool/child execution barrier has drained.
@@ -2353,7 +2304,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	}
 	completeRun := func(content string) {
 		finish.handoffReply = content
-		finish.contextTokens = syncBreakdown(messages, false).Total
 		end = runOutcome{kind: "done"}
 	}
 
@@ -2776,12 +2726,16 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// ambiguity.
 		nextOrdinal := microcompactNextOrdinal(messages)
 		for _, o := range outcomes {
+			content := o.modelJSON
+			if !isMicrocompactTool(o.name) {
+				content = toolResultContentForModel(content, microcompactMintID(o.name, nextOrdinal))
+				nextOrdinal++
+			}
 			messages = append(messages, openai.ChatCompletionMessage{
 				Role:       openai.ChatMessageRoleTool,
 				ToolCallID: o.callID,
-				Content:    toolResultContentForModel(o.modelJSON, microcompactMintID(o.name, nextOrdinal)),
+				Content:    content,
 			})
-			nextOrdinal++
 			call := toolCalls[o.index]
 			meta := toolHistoryMetadataFor(call, toolPurposeFields(ctx)[normalizeToolName(call.Function.Name)], o.result, o.modelJSON)
 			a.reasoningStash.recordToolStatus(reasoningReplayScope(cfg), messages[len(messages)-1], o.result, meta)

@@ -60,12 +60,8 @@ func (s *reasoningStash) hasOldCompactReasoning(sessionID string, history []open
 // Old native items are removed as a unit with their protocol calls. Only the
 // untouched task can replay signed/encrypted data. Rebase its assistant ordinal
 // after the old assistants became user-role historical reference records.
-func (s *reasoningStash) retainFastCompactTail(sessionID string, history, compacted []openai.ChatCompletionMessage, cutoff int) bool {
+func (s *reasoningStash) retainFastCompactTail(sessionID string, history, compacted []openai.ChatCompletionMessage, cutoff, tailStart int) bool {
 	if s == nil || cutoff <= 0 {
-		return false
-	}
-	tailStart := len(compacted) - (len(history) - cutoff)
-	if tailStart < 0 {
 		return false
 	}
 	callIDs := map[string]bool{}
@@ -77,9 +73,11 @@ func (s *reasoningStash) retainFastCompactTail(sessionID string, history, compac
 			newOrdinal++
 		}
 	}
+	nextIndex := tailStart
 	for i, m := range history {
-		if i >= cutoff {
-			next := compacted[tailStart+i-cutoff]
+		if i >= cutoff && !isMcpCatalogMessage(m) {
+			next := compacted[nextIndex]
+			nextIndex++
 			if m.Role == openai.ChatMessageRoleAssistant {
 				for _, call := range m.ToolCalls {
 					callIDs[call.ID] = true

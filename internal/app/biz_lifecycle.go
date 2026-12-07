@@ -24,21 +24,24 @@ type runtimeLifecycle struct {
 	cancel          context.CancelFunc
 }
 
+const runtimeLockFileName = "runtime.lock"
+
 // acquireRuntimeLock excludes all hosts from concurrently writing one data directory.
 func (a *App) acquireRuntimeLock() error {
 	if a.runtime.lock != nil {
 		return nil
 	}
-	if err := os.MkdirAll(appDataDir(), 0700); err != nil {
+	dir := a.AppDataDir()
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	lock := flock.New(filepath.Join(appDataDir(), "runtime.lock"))
+	lock := flock.New(filepath.Join(dir, runtimeLockFileName))
 	locked, err := lock.TryLock()
 	if err != nil {
 		return err
 	}
 	if !locked {
-		return fmt.Errorf("data directory already in use: %s", appDataDir())
+		return fmt.Errorf("data directory already in use: %s", dir)
 	}
 
 	a.runtime.lock = lock
@@ -50,17 +53,19 @@ func (a *App) startRuntime(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	prelocked := a.runtime.lock != nil
 	if err := a.acquireRuntimeLock(); err != nil {
 		return err
 	}
-	lock := a.runtime.lock
 	ctx, cancel := context.WithCancel(ctx)
 	a.runtime.cancel = cancel
 	a.ctx = ctx
 	if err := a.ensureInitialized(); err != nil {
 		cancel()
-		_ = lock.Unlock()
-		a.runtime.lock = nil
+		if !prelocked {
+			_ = a.runtime.lock.Unlock()
+			a.runtime.lock = nil
+		}
 		return err
 	}
 	// Warm the one-time POSIX login-shell PATH probe without delaying the UI.

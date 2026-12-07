@@ -352,7 +352,9 @@ func (a *App) sessionWorkspaceMap(sessionID string, cfg ConfigState) string {
 		return ""
 	}
 	a.mu.Lock()
-	if content, ok := a.sessionWorkspaceMaps[sessionID]; ok {
+	prefix := a.requestPrefixLocked(sessionID)
+	if prefix.workspaceMapReady {
+		content := prefix.workspaceMap
 		a.mu.Unlock()
 		return content
 	}
@@ -368,14 +370,13 @@ func (a *App) sessionWorkspaceMap(sessionID string, cfg ConfigState) string {
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if frozen, ok := a.sessionWorkspaceMaps[sessionID]; ok {
-		return frozen
+	if a.sessionRequestPrefixes[sessionID] == prefix {
+		if prefix.workspaceMapReady {
+			return prefix.workspaceMap
+		}
+		prefix.workspaceMap = content
+		prefix.workspaceMapReady = true
 	}
-	if a.sessionWorkspaceMaps == nil {
-		a.sessionWorkspaceMaps = map[string]string{}
-	}
-	// An empty first scan is a snapshot too.
-	a.sessionWorkspaceMaps[sessionID] = content
 	return content
 }
 

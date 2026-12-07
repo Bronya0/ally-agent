@@ -34,7 +34,7 @@ func microcompactCall(ids ...string) openai.ToolCall {
 func appendMicrocompactTurn(messages []openai.ChatCompletionMessage, call openai.ToolCall) []openai.ChatCompletionMessage {
 	return append(messages,
 		openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{call}},
-		openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, ToolCallID: call.ID, Content: toolResultContentForModel("microcompact: queued 1 result(s)", microcompactMintID(call.Function.Name, microcompactNextOrdinal(messages)))},
+		openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, ToolCallID: call.ID, Content: "microcompact: queued 1 result(s)"},
 	)
 }
 
@@ -87,6 +87,10 @@ func lastToolContent(messages []openai.ChatCompletionMessage) string {
 		}
 	}
 	return ""
+}
+
+func isCollapsedTurn(m openai.ChatCompletionMessage) bool {
+	return m.Role == openai.ChatMessageRoleAssistant && len(m.ToolCalls) == 0 && strings.Contains(m.Content, microcompactTurnMarker)
 }
 
 // collapsedTurns returns the assistant messages left behind by collapsed turns.
@@ -244,18 +248,53 @@ func TestMicrocompactCollapsesATurnOnceEveryCallIsCleared(t *testing.T) {
 	assertToolPairing(t, got)
 }
 
-func TestMicrocompactCollapsedTurnRestartsTheQuota(t *testing.T) {
-	messages, calls := microcompactHistory(microcompactQuota, microcompactMintID("read", microcompactQuota))
-	if microcompactCountSinceLastTrim(messages) < microcompactQuota {
-		t.Fatal("fixture should start above the quota")
+func TestMicrocompactQuotaRestartsAtSuccessfulBatch(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	messages, calls := microcompactHistory(microcompactQuota, "r1")
+	// This sibling result follows the receipt in wire order but preceded the clear.
+	const siblingID = "call_sibling"
+	messages[len(messages)-2].ToolCalls = append(messages[len(messages)-2].ToolCalls, openai.ToolCall{ID: siblingID, Function: openai.FunctionCall{Name: "read", Arguments: "{}"}})
+	messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, ToolCallID: siblingID, Content: toolResultContentForModel("more output", microcompactMintID("read", microcompactQuota+1))})
+	got, applied := a.applyMicrocompact(messages, calls)
+	if applied.collapse != 1 || !hasToolResult(got, siblingID) {
+		t.Fatalf("first cleanup did not clear only the oldest result: %+v", applied)
 	}
-	got, applied := (&App{}).applyMicrocompact(messages, calls)
-	if applied.collapse != 1 {
-		t.Fatalf("expected one collapsed turn, got %d", applied.collapse)
+	if err := a.saveHistory("cleared", got); err != nil {
+		t.Fatal(err)
 	}
-	// Only the microcompact receipt itself sits behind the new clear point.
-	if n := microcompactCountSinceLastTrim(got); n != 1 {
-		t.Fatalf("quota did not restart behind the collapsed turn: %d results counted", n)
+	reloaded, _ := a.readHistoryFromDisk("cleared")
+	for label, history := range map[string][]openai.ChatCompletionMessage{"live": got, "saved": reloaded} {
+		if n, _ := microcompactRecentResults(history, ""); n != 0 {
+			t.Fatalf("%s: counted %d results after the successful cleanup batch", label, n)
+		}
+	}
+	second := microcompactCall("r2")
+	second.ID = "call_mc_second"
+	_, applied = a.applyMicrocompact(appendMicrocompactTurn(got, second), []openai.ToolCall{second})
+	if len(applied.trimmed) != 0 {
+		t.Fatalf("repeated cleanup cleared another result without new work: %s", applied.receipt)
+	}
+}
+
+func TestMicrocompactSavedPlaceholdersCountWithoutOfferingClears(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	const session = "reopened"
+	old := []openai.ChatCompletionMessage{{Role: "user", Content: "older task"}}
+	old = append(old, microcompactSizedHistory(microcompactQuota-1)...)
+	old = append(old, openai.ChatCompletionMessage{Role: "assistant", Content: "answer"}, openai.ChatCompletionMessage{Role: "user", Content: "current task"})
+	old = append(old, microcompactSizedHistory(microcompactQuota)[2*(microcompactQuota-1):]...)
+	if err := a.saveHistory(session, old); err != nil {
+		t.Fatal(err)
+	}
+	history, _ := a.readHistoryFromDisk(session)
+	if n, _ := microcompactRecentResults(history, ""); n != microcompactQuota {
+		t.Fatalf("reopened session counted %d results, want %d", n, microcompactQuota)
+	}
+	if next := microcompactNextOrdinal(history); next != microcompactQuota+1 {
+		t.Fatalf("reopened session will reuse an address: next ordinal is %d", next)
+	}
+	if candidates := microcompactCandidates(history, microcompactNoticeLimit); len(candidates) != 0 {
+		t.Fatalf("clearing was offered for omitted output: %+v", candidates)
 	}
 }
 

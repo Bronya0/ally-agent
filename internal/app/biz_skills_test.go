@@ -9,12 +9,17 @@ package app
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/gofrs/flock"
 )
 
 func TestSkillToggleUsesThePromptSnapshot(t *testing.T) {
@@ -73,7 +78,7 @@ func TestSkillListingFollowsSessionToolAvailability(t *testing.T) {
 		if strings.Contains(prompt, name) != available || toolAvailable != available {
 			t.Fatalf("skill listing and tool must agree for %s (available=%t)", sessionID, available)
 		}
-		if got := len(a.sessionSkills[sessionID]); (got != 0) != available {
+		if got := len(a.sessionRequestPrefixes[sessionID].skills); (got != 0) != available {
 			t.Fatalf("unexpected frozen skill count %d for %s", got, sessionID)
 		}
 	}
@@ -509,6 +514,40 @@ func TestSaveSkillWritesUserSkillAndListsIt(t *testing.T) {
 	}
 	if sk.Dir != filepath.Dir(path) {
 		t.Fatalf("dir = %q, want %q", sk.Dir, filepath.Dir(path))
+	}
+}
+
+func TestSaveUserSkillUsesSharedDirectoryLock(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	root := filepath.Join(home, agentsSkillsSubdir)
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lock := flock.New(filepath.Join(root, ".ally-write.lock"))
+	locked, err := lock.TryLock()
+	if err != nil || !locked {
+		t.Fatalf("hold user skill lock = %v, %v", locked, err)
+	}
+	t.Cleanup(func() { _ = lock.Unlock() })
+
+	a := newIsolatedChatTestApp(t)
+	draft := SkillDraft{Name: "shared-user-skill", Description: "shared save", Content: "example"}
+	path := filepath.Join(root, draft.Name, "SKILL.md")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Millisecond)
+	defer cancel()
+	if _, err := a.saveSkill(ctx, draft); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("save while locked returned %v, want a deadline error", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("blocked save changed the destination: %v", err)
+	}
+	if err := lock.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.SaveSkill(draft); err != nil || got != path {
+		t.Fatalf("retry returned %q, %v, want %q", got, err, path)
 	}
 }
 

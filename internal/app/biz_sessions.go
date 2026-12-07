@@ -1137,23 +1137,33 @@ func (a *App) saveHistory(sessionID string, messages []openai.ChatCompletionMess
 	breakdown := computeLiveBreakdown(inMemory)
 	a.finalizeSessionBreakdown(sessionID, &breakdown, inMemory)
 	a.mu.Lock()
-	state := a.historyCacheStateLocked(sessionID)
-	if state.task != nil {
-		boundary := *state.task
+	var task *historyTaskBoundary
+	if previous := a.historyCacheStateLocked(sessionID).task; previous != nil {
+		boundary := *previous
 		boundary.Start += leadingSystemCount(messages)
-		state.task = projectHistoryTask(resolveHistoryTask(&boundary, messages), messages, inMemory, origins)
+		task = projectHistoryTask(resolveHistoryTask(&boundary, messages), messages, inMemory, origins)
 	}
-	state.revision++
-	a.histories[sessionID] = cloneChatMessages(inMemory)
-	a.liveBreakdown[sessionID] = breakdown
+	a.publishHistoryLocked(sessionID, inMemory, task, breakdown)
 	a.mu.Unlock()
 
 	if a.historiesDir == "" {
 		return nil
 	}
 	disk := sanitizeHistoryMessagesForDisk(inMemory)
+	return a.writeSessionHistory(sessionID, a.modelHistoryForStorage(sessionID, disk, inMemory))
+}
+
+func (a *App) publishHistoryLocked(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, breakdown ContextBreakdown) {
+	state := a.historyCacheStateLocked(sessionID)
+	state.task = task
+	state.revision++
+	a.histories[sessionID] = cloneChatMessages(history)
+	a.liveBreakdown[sessionID] = breakdown
+}
+
+func (a *App) writeSessionHistory(sessionID string, payload any) error {
 	paths := a.historyDiskPaths(sessionID)
-	if err := writeCompressedHistoryPayload(paths[0], a.modelHistoryForStorage(sessionID, disk, inMemory)); err != nil {
+	if err := writeCompressedHistoryPayload(paths[0], payload); err != nil {
 		log.Printf("saveHistory: failed to write %s: %v", paths[0], err)
 		return err
 	}

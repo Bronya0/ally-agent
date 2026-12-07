@@ -2,7 +2,6 @@
 package app
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -62,7 +61,7 @@ func TestSubagentPeriodicStatusSurvivesOverflow(t *testing.T) {
 	}
 }
 
-func TestMainRunSavesOneUsageNoticeForNextRun(t *testing.T) {
+func TestMainRunReportsUsageOutsideModelHistory(t *testing.T) {
 	const usageChunk = `data: {"choices":[],"usage":{"prompt_tokens":12000,"completion_tokens":500,"prompt_tokens_details":{"cached_tokens":9000}}}` + "\n\n"
 	toolReply := strings.TrimSuffix(subagentToolCallReply("unknown_tool", `{}`), sseDone) + usageChunk + sseDone
 	answer := strings.TrimSuffix(subagentTextReply("finished"), sseDone) + usageChunk + sseDone
@@ -83,24 +82,12 @@ func TestMainRunSavesOneUsageNoticeForNextRun(t *testing.T) {
 		t.Fatalf("first run usage = %v", done)
 	}
 	history, _ := a.readHistoryFromDisk(session)
-	var notices []openai.ChatCompletionMessage
+	if len(history) == 0 || history[len(history)-1].Role != openai.ChatMessageRoleAssistant || history[len(history)-1].Content != "finished" {
+		t.Fatalf("saved history did not end with the finished answer: %+v", history)
+	}
 	for _, m := range history {
 		if isRunStatusNotice(m) {
-			notices = append(notices, m)
-		}
-	}
-	if len(notices) != 1 || !reflect.DeepEqual(history[len(history)-1], notices[0]) {
-		t.Fatalf("expected one saved notice at the end of the run, got %v", notices)
-	}
-	for _, value := range []string{"12.5k/200.0k", "120.0k", "72.0k", "3.0k", "75.0%", "54.0k", "18.0k", fmt.Sprintf("%.1fs", float64(done["durationMs"].(int64))/1000)} {
-		if !strings.Contains(notices[0].Content, value) {
-			t.Fatalf("missing usage value %s in %q", value, notices[0].Content)
-		}
-	}
-	for _, m := range legacySessionSnapshot(session, history).Messages {
-		content, _ := m["content"].(string)
-		if content == notices[0].Content {
-			t.Fatal("status appeared in session display")
+			t.Fatal("run usage entered the persisted model history")
 		}
 	}
 	a.runChat(t.Context(), "second-run", ChatRequest{SessionID: session, Message: "second question"}, cfg)
@@ -108,10 +95,10 @@ func TestMainRunSavesOneUsageNoticeForNextRun(t *testing.T) {
 	if len(requests) != 7 {
 		t.Fatalf("requests = %d, want 7", len(requests))
 	}
-	for i, request := range requests[:6] {
+	for i, request := range requests {
 		for _, m := range request.Messages {
 			if isRunStatusNotice(m) {
-				t.Fatalf("request %d sent status before the run ended", i+1)
+				t.Fatalf("request %d sent run usage as a conversation message", i+1)
 			}
 		}
 		if i > 0 {
@@ -122,8 +109,8 @@ func TestMainRunSavesOneUsageNoticeForNextRun(t *testing.T) {
 		}
 	}
 	next := requests[6].Messages
-	if len(next) < 2 || next[len(next)-2].Content != notices[0].Content || next[len(next)-1].Content != "second question" {
-		t.Fatalf("next request did not replay the saved notice before the next question: %+v", next)
+	if len(next) < 2 || next[len(next)-2].Content != "finished" || next[len(next)-1].Content != "second question" {
+		t.Fatalf("next request did not continue from the previous answer: %+v", next)
 	}
 }
 

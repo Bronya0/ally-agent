@@ -1386,6 +1386,22 @@ func outsideBoundaryError(roots []string, p string, cause error) error {
 	return codedToolError("E_PATH_OUTSIDE", fmt.Errorf("安全围栏已拦截：路径不在工作区、会话附加根目录或 ~/.ally_agent 内。\n检测到的目标：%s\n原因：%v\n处理方式：改用工作区内的相对路径；确实要写这个目录，请用户在会话级附加工作区里加入它（只对本次会话有效），或先用工作区 .tmp/ 下的路径。\n可写范围：\n%s", p, cause, formatAllowedRoots(roots)))
 }
 
+// The live lock belongs to the original file even if a write replaces it.
+func isRuntimeLockPath(p string) bool {
+	if !samePath(filepath.Base(p), runtimeLockFileName) {
+		return false
+	}
+	dir, err := filepath.Abs(appDataDir())
+	if err != nil {
+		return false
+	}
+	if samePath(filepath.Dir(p), dir) {
+		return true
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	return err == nil && samePath(filepath.Dir(p), resolved)
+}
+
 func resolveWritableFilePath(roots []string, p string) (string, error) {
 	abs, err := resolveBoundaryPath(roots, p)
 	if err != nil {
@@ -1401,6 +1417,9 @@ func resolveWritableFilePath(roots []string, p string) (string, error) {
 	}
 	if !insideWriteRoot(roots, resolved) {
 		return "", codedToolError("E_PATH_OUTSIDE", fmt.Errorf("path resolves outside workspace or ~/.ally_agent: %s\n可写范围：%s", p, formatAllowedRoots(roots)))
+	}
+	if isRuntimeLockPath(abs) || isRuntimeLockPath(resolved) {
+		return "", codedToolError("E_PROTECTED_PATH", errors.New("cannot modify the Ally runtime lock file"))
 	}
 	if info == nil || info.Mode()&os.ModeSymlink == 0 {
 		return abs, nil
@@ -1443,6 +1462,9 @@ func resolveDeleteTarget(roots []string, p string) (string, os.FileInfo, error) 
 	}
 	if !insideWriteRoot(roots, resolved) {
 		return "", nil, codedToolError("E_PATH_OUTSIDE", fmt.Errorf("path resolves outside workspace or ~/.ally_agent: %s\n可写范围：%s", p, formatAllowedRoots(roots)))
+	}
+	if isRuntimeLockPath(abs) || (checkPath == abs && isRuntimeLockPath(resolved)) {
+		return "", nil, codedToolError("E_PROTECTED_PATH", errors.New("cannot modify the Ally runtime lock file"))
 	}
 	return abs, info, nil
 }

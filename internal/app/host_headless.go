@@ -37,6 +37,10 @@ func RunHeadless(args []string) int {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	a := NewApp()
+	if err := a.acquireRuntimeLock(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	if logger, _, logErr := InitErrorLogger(); logErr == nil {
 		a.SetErrorLogger(logger)
 	}

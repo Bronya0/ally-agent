@@ -73,14 +73,24 @@ func TestServerOptionsEnvironmentAndDefaults(t *testing.T) {
 }
 
 func TestRuntimeDataDirectoryLock(t *testing.T) {
-	a := newApiTestApp(t)
-	t.Setenv("ALLY_DATA_DIR", t.TempDir())
+	dir := t.TempDir()
+	otherDir := t.TempDir()
+	t.Setenv("ALLY_DATA_DIR", otherDir)
+	a := newAppState(dir)
 	if err := a.acquireRuntimeLock(); err != nil {
 		t.Fatal(err)
 	}
-	b := NewApp()
+	t.Cleanup(func() { _ = a.stopRuntime(time.Second) })
+	b := newAppState(dir)
 	if err := b.acquireRuntimeLock(); err == nil {
-		t.Fatal("second process acquired same data directory")
+		t.Fatal("second runtime acquired the same data directory")
+	}
+	other := NewApp()
+	if err := other.acquireRuntimeLock(); err != nil {
+		t.Fatalf("independent data directory was blocked: %v", err)
+	}
+	if err := other.stopRuntime(time.Second); err != nil {
+		t.Fatal(err)
 	}
 	if err := a.stopRuntime(time.Second); err != nil {
 		t.Fatal(err)
@@ -93,9 +103,26 @@ func TestRuntimeDataDirectoryLock(t *testing.T) {
 	}
 }
 
+func TestRuntimeLockFileCannotBeChangedByFileTools(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ALLY_DATA_DIR", dir)
+	a := NewApp()
+	if err := a.acquireRuntimeLock(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.stopRuntime(time.Second) })
+	cfg := ConfigState{Workspace: t.TempDir()}
+	lockPath := filepath.Join(dir, runtimeLockFileName)
+	if _, err := a.createFileWithConfig(cfg, CreateFileRequest{Path: lockPath, Content: "replacement", Overwrite: true}); toolErrorCode(err) != "E_PROTECTED_PATH" {
+		t.Fatalf("overwrite lock error = %v, want E_PROTECTED_PATH", err)
+	}
+	if _, err := a.deletePathsWithConfig(cfg, []string{lockPath}, false); toolErrorCode(err) != "E_PROTECTED_PATH" {
+		t.Fatalf("delete lock error = %v, want E_PROTECTED_PATH", err)
+	}
+}
+
 func TestRuntimeShutdownTimeoutKeepsDirectoryLocked(t *testing.T) {
 	a := newApiTestApp(t)
-	t.Setenv("ALLY_DATA_DIR", t.TempDir())
 	if err := a.acquireRuntimeLock(); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +131,7 @@ func TestRuntimeShutdownTimeoutKeepsDirectoryLocked(t *testing.T) {
 	if err := a.stopRuntime(10 * time.Millisecond); err == nil || !strings.Contains(err.Error(), "checkpoints") {
 		t.Fatalf("expected bounded checkpoint failure: %v", err)
 	}
-	b := NewApp()
+	b := newAppState(a.AppDataDir())
 	if err := b.acquireRuntimeLock(); err == nil {
 		t.Fatal("released data lock while a task could still write")
 	}

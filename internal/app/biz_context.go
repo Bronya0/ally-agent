@@ -517,11 +517,12 @@ func (a *App) peekSessionWorkspaceMap(sessionID string, cfg ConfigState) string 
 		return a.workspaceMapContext(cfg)
 	}
 	a.mu.Lock()
-	frozen, ok := a.sessionWorkspaceMaps[sessionID]
-	a.mu.Unlock()
-	if ok {
+	if prefix := a.sessionRequestPrefixes[sessionID]; prefix != nil && prefix.workspaceMapReady {
+		frozen := prefix.workspaceMap
+		a.mu.Unlock()
 		return frozen
 	}
+	a.mu.Unlock()
 	content := a.workspaceMapContext(cfg)
 	if content == "" {
 		return ""
@@ -574,37 +575,55 @@ func (a *App) sessionPrefixBreakdown(sessionID string, cfg ConfigState, allSkill
 	return total, parts, bytes
 }
 
-// Estimates of immutable request snapshots; identity checks prevent stale
-// work from being published after compaction or session release.
-type frozenPrefixStats struct {
-	prompt       []systemPromptPart
-	workspaceMap string
-	toolset      []openai.Tool
-	system       int
-	systemBytes  int
-	parts        []ContextBreakdownPart
-	tools        int
-	toolParts    []ContextBreakdownPart
+// A compaction drops the whole prefix. Session loading settings live separately
+// because they survive compaction. Fields are guarded by App.mu and set once.
+type sessionRequestPrefix struct {
+	prompt            []systemPromptPart
+	skills            []SkillDefinition
+	turnNotices       map[string]string
+	workspaceMap      string
+	workspaceMapReady bool // an empty first scan is a snapshot too
+	tools             []openai.Tool
+	stats             *frozenPrefixStats
 }
 
-func sameSliceSource[T any](a, b []T) bool {
-	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+// The caller holds App.mu. Preview paths only look up existing snapshots.
+func (a *App) requestPrefixLocked(sessionID string) *sessionRequestPrefix {
+	prefix := a.sessionRequestPrefixes[sessionID]
+	if prefix == nil {
+		if a.sessionRequestPrefixes == nil {
+			a.sessionRequestPrefixes = make(map[string]*sessionRequestPrefix)
+		}
+		prefix = &sessionRequestPrefix{}
+		a.sessionRequestPrefixes[sessionID] = prefix
+	}
+	return prefix
+}
+
+type frozenPrefixStats struct {
+	system      int
+	systemBytes int
+	parts       []ContextBreakdownPart
+	tools       int
+	toolParts   []ContextBreakdownPart
 }
 
 func (a *App) frozenPrefixTokenStats(sessionID string) (frozenPrefixStats, bool) {
 	a.mu.Lock()
-	prompt, hasPrompt := a.sessionSystemPrompts[sessionID]
-	workspaceMap, hasMap := a.sessionWorkspaceMaps[sessionID]
-	toolset, hasTools := a.sessionToolsets[sessionID]
-	cached, hit := a.frozenPrefixStats[sessionID]
-	a.mu.Unlock()
-	if !hasPrompt || !hasMap || !hasTools {
+	prefix := a.sessionRequestPrefixes[sessionID]
+	if prefix == nil || prefix.prompt == nil || !prefix.workspaceMapReady || prefix.tools == nil {
+		a.mu.Unlock()
 		return frozenPrefixStats{}, false
 	}
-	if hit && sameSliceSource(cached.prompt, prompt) && cached.workspaceMap == workspaceMap && sameSliceSource(cached.toolset, toolset) {
+	if prefix.stats != nil {
+		cached := *prefix.stats
+		a.mu.Unlock()
 		return cached, true
 	}
-	next := frozenPrefixStats{prompt: prompt, workspaceMap: workspaceMap, toolset: toolset}
+	prompt, workspaceMap, toolset := prefix.prompt, prefix.workspaceMap, prefix.tools
+	a.mu.Unlock()
+
+	var next frozenPrefixStats
 	for _, part := range prompt {
 		next.systemBytes += len(part.content)
 		tokens := estimateTokensFromText(part.content)
@@ -622,16 +641,10 @@ func (a *App) frozenPrefixTokenStats(sessionID string) (frozenPrefixStats, bool)
 	next.tools, next.toolParts = schemas.total, schemas.parts
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	currentPrompt, p := a.sessionSystemPrompts[sessionID]
-	currentMap, m := a.sessionWorkspaceMaps[sessionID]
-	currentTools, t := a.sessionToolsets[sessionID]
-	if !p || !m || !t || !sameSliceSource(prompt, currentPrompt) || workspaceMap != currentMap || !sameSliceSource(toolset, currentTools) {
+	if a.sessionRequestPrefixes[sessionID] != prefix {
 		return frozenPrefixStats{}, false
 	}
-	if a.frozenPrefixStats == nil {
-		a.frozenPrefixStats = map[string]frozenPrefixStats{}
-	}
-	a.frozenPrefixStats[sessionID] = next
+	prefix.stats = &next
 	return next, true
 }
 
@@ -1405,8 +1418,7 @@ func skillsForSystemPrompt(cfg ConfigState, skills []SkillDefinition) []SkillDef
 }
 
 // sessionSystemPromptParts freezes the system prompt parts per session (the
-// request path joins them into the single system message). See
-// sessionSystemPrompts on App for the rationale.
+// request path joins them into the single system message).
 func (a *App) sessionSystemPromptParts(sessionID string, cfg ConfigState, allSkills []SkillDefinition) []systemPromptPart {
 	cfg = a.contextSettingsForSession(sessionID, cfg, true)
 	allSkills = skillsForSystemPrompt(cfg, allSkills)
@@ -1414,9 +1426,11 @@ func (a *App) sessionSystemPromptParts(sessionID string, cfg ConfigState, allSki
 		return a.buildSystemPromptParts(allSkills, cfg.Workspace, cfg.ExtraRoots, cfg.CustomPrompt, cfg.GitBashPath, cfg.DisabledContext)
 	}
 	a.mu.Lock()
-	if frozen, ok := a.sessionSystemPrompts[sessionID]; ok {
+	prefix := a.requestPrefixLocked(sessionID)
+	if prefix.prompt != nil {
+		parts := prefix.prompt
 		a.mu.Unlock()
-		return frozen
+		return parts
 	}
 	a.mu.Unlock()
 
@@ -1424,26 +1438,16 @@ func (a *App) sessionSystemPromptParts(sessionID string, cfg ConfigState, allSki
 	if len(parts) == 0 {
 		return nil
 	}
-
 	a.mu.Lock()
-	// A concurrent first caller must not replace the prompt/skill pair.
-	if frozen, ok := a.sessionSystemPrompts[sessionID]; ok {
-		a.mu.Unlock()
-		return frozen
+	defer a.mu.Unlock()
+	if a.sessionRequestPrefixes[sessionID] == prefix {
+		if prefix.prompt != nil {
+			return prefix.prompt
+		}
+		prefix.prompt = parts
+		prefix.skills = cloneSkillDefinitions(allSkills)
+		prefix.turnNotices = turnNoticeBaseline(cfg)
 	}
-	if a.sessionSystemPrompts == nil {
-		a.sessionSystemPrompts = map[string][]systemPromptPart{}
-	}
-	a.sessionSystemPrompts[sessionID] = parts
-	if a.sessionSkills == nil {
-		a.sessionSkills = map[string][]SkillDefinition{}
-	}
-	a.sessionSkills[sessionID] = cloneSkillDefinitions(allSkills)
-	if a.frozenTurnNotices == nil {
-		a.frozenTurnNotices = map[string]map[string]string{}
-	}
-	a.frozenTurnNotices[sessionID] = turnNoticeBaseline(cfg)
-	a.mu.Unlock()
 	return parts
 }
 
@@ -1453,19 +1457,13 @@ func (a *App) sessionSystemPromptParts(sessionID string, cfg ConfigState, allSki
 // it rewrote the history, so the provider prompt cache is already broken at that
 // point, while refreshing anywhere else would invalidate the whole prefix in the
 // middle of a conversation. The effect is that AGENTS.md / CODEGRAPH.md / LESSONS.md /
-// USER.md / MCP changes made during a session take effect at its first compaction
-// instead of waiting for a new session (see sessionSystemPrompts on App).
+// USER.md changes made during a session take effect at its first compaction.
 func (a *App) refreshSessionPromptPrefix(sessionID string) {
 	if strings.TrimSpace(sessionID) == "" {
 		return
 	}
 	a.mu.Lock()
-	delete(a.frozenPrefixStats, sessionID)
-	delete(a.sessionSystemPrompts, sessionID)
-	delete(a.sessionSkills, sessionID)
-	delete(a.frozenTurnNotices, sessionID)
-	delete(a.sessionWorkspaceMaps, sessionID)
-	delete(a.sessionToolsets, sessionID)
+	delete(a.sessionRequestPrefixes, sessionID)
 	a.mu.Unlock()
 	// A fresh snapshot must not reuse the workspace map's short-lived live cache.
 	if a.workspaceCaches != nil {
@@ -1481,11 +1479,12 @@ func (a *App) systemPromptPartsForBreakdown(sessionID string, cfg ConfigState, s
 	cfg = a.contextSettingsForSession(sessionID, cfg, false)
 	if strings.TrimSpace(sessionID) != "" {
 		a.mu.Lock()
-		frozen, ok := a.sessionSystemPrompts[sessionID]
-		a.mu.Unlock()
-		if ok {
-			return frozen
+		if prefix := a.sessionRequestPrefixes[sessionID]; prefix != nil && prefix.prompt != nil {
+			parts := prefix.prompt
+			a.mu.Unlock()
+			return parts
 		}
+		a.mu.Unlock()
 	}
 	return a.buildSystemPromptParts(skillsForSystemPrompt(cfg, skills), cfg.Workspace, cfg.ExtraRoots, cfg.CustomPrompt, cfg.GitBashPath, cfg.DisabledContext)
 }

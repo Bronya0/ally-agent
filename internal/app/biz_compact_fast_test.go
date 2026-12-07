@@ -186,21 +186,54 @@ func TestFastCompactDoesNotGrowPlainHistory(t *testing.T) {
 func TestFastCompactDropsOpaqueOldReasoningWithoutVisibleSummary(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedChatTestApp(t)
-	a.modelHistoryCodec = nil
-	history := []openai.ChatCompletionMessage{{Role: "user", Content: "first"}, {Role: "assistant", Content: "done"}, {Role: "user", Content: "next"}, {Role: "assistant", Content: "ok"}}
-	cfg := ConfigState{Model: "m", APIFormat: apiFormatOpenAIResponses, responsesPromptCacheKey: openAIResponsesPromptCacheKey("opaque")}
+	block, err := aes.NewCipher(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.modelHistoryCodec = &modelHistoryCodec{protector: oauthTestProtector{gcm}}
+	const sid = "opaque"
+	history := []openai.ChatCompletionMessage{
+		{Role: "user", Content: "first"}, {Role: "assistant", Content: "done"},
+		{Role: "user", Content: "next"},
+		{Role: "user", Content: mcpCatalogContent("lookup", true)},
+		{Role: "assistant", Content: "ok"},
+	}
+	cfg := ConfigState{Model: "m", APIFormat: apiFormatOpenAIResponses, responsesPromptCacheKey: openAIResponsesPromptCacheKey(sid)}
 	key := reasoningReplayKey(cfg, "m")
 	a.reasoningStash.appendResponses(key, responsesMessageKey(0, history[1]), []json.RawMessage{json.RawMessage(`{"type":"reasoning","id":"rs_old","encrypted_content":"opaque","summary":[]}`), json.RawMessage(`{"type":"message","id":"msg_old"}`)})
-	a.reasoningStash.appendResponses(key, responsesMessageKey(1, history[3]), []json.RawMessage{json.RawMessage(`{"type":"message","id":"msg_recent"}`)})
-	a.saveHistory("opaque", history)
-	result, err := a.FastCompactSession("opaque")
+	a.reasoningStash.appendResponses(key, responsesMessageKey(1, history[4]), []json.RawMessage{json.RawMessage(`{"type":"message","id":"msg_recent"}`)})
+	if err := a.saveHistory(sid, history); err != nil {
+		t.Fatal(err)
+	}
+	result, err := a.FastCompactSession(sid)
 	if err != nil || result["changed"] != true {
 		t.Fatal("invisible old reasoning was not compacted")
 	}
-	after := a.loadSessionHistoryCopy("opaque")
+	after := a.loadSessionHistoryCopy(sid)
 	payload := a.reasoningStash.get(key)
+	if len(after) != 3 || after[1].Content != "next" || after[2].Content != "ok" {
+		t.Fatalf("current task or its answer was changed: %+v", after)
+	}
 	if len(payload.responsesNative) != 1 || len(payload.nativeResponses(0, after[2])) != 1 {
 		t.Fatal("opaque old reasoning survived or recent replay was lost")
+	}
+
+	restarted := newIsolatedChatTestApp(t)
+	restarted.historiesDir = a.historiesDir
+	restarted.modelHistoryCodec = a.modelHistoryCodec
+	loaded := restarted.loadSessionHistoryCopy(sid)
+	if !reflect.DeepEqual(loaded, after) {
+		t.Fatalf("restart restored a different history: %+v", loaded)
+	}
+	if replay := restarted.reasoningStash.get(key); replay == nil || len(replay.responsesNative) != 1 || len(replay.nativeResponses(0, loaded[2])) != 1 {
+		t.Fatal("restart did not restore the retained Responses replay")
+	}
+	if task := restarted.historyTaskFor(sid, loaded); task == nil || task.Start != 1 {
+		t.Fatalf("restart restored task boundary %+v, want start=1", task)
 	}
 }
 

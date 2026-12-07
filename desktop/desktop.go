@@ -338,6 +338,10 @@ func Run() {
 		return
 	}
 	mygo.App.SetName("Ally Native")
+	if err := a.core.LockNativeDataDirectory(); err != nil {
+		log.Print(err)
+		return
+	}
 	// The menu is the macOS one: a menu accelerator is handled before the window
 	// sees the press, so Cmd+W had to move off Close Window. Elsewhere MyGo's
 	// default menu stays installed instead of being replaced by nil.

@@ -13,6 +13,7 @@ package app
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ import (
 	"ally-dev/internal/builtin_skills"
 	"ally-dev/internal/tools/shared"
 
+	"github.com/gofrs/flock"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -364,7 +366,12 @@ func (a *App) handleSkillToolCall(cfg ConfigState, sessionID, skillName, skillAr
 		return nil, errors.New("skill is required")
 	}
 	a.mu.Lock()
-	skills, frozen := a.sessionSkills[sessionID]
+	prefix := a.sessionRequestPrefixes[sessionID]
+	frozen := prefix != nil && prefix.prompt != nil
+	var skills []SkillDefinition
+	if frozen {
+		skills = prefix.skills
+	}
 	a.mu.Unlock()
 	if !frozen {
 		skills = a.listCachedSkillsForConfig(cfg)
@@ -707,6 +714,12 @@ var skillNamePattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}._-]*$`)
 // visible to the very next ListSkills call (panel refresh, slash command, and
 // the model-facing skill listing).
 func (a *App) SaveSkill(draft SkillDraft) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return a.saveSkill(ctx, draft)
+}
+
+func (a *App) saveSkill(ctx context.Context, draft SkillDraft) (string, error) {
 	name := strings.TrimSpace(draft.Name)
 	if err := validateSkillName(name); err != nil {
 		return "", err
@@ -732,6 +745,22 @@ func (a *App) SaveSkill(draft SkillDraft) (string, error) {
 	root, err := a.skillWriteRoot(draft.Target)
 	if err != nil {
 		return "", err
+	}
+	// Different data directories can still share the same home. Serialize the
+	// name check and publication under the shared user root.
+	if !strings.EqualFold(strings.TrimSpace(draft.Target), skillTargetProject) {
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			return "", err
+		}
+		lock := flock.New(filepath.Join(root, ".ally-write.lock"))
+		_, err := lock.TryLockContext(ctx, 25*time.Millisecond)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return "", fmt.Errorf("user skills directory is busy; retry saving the skill: %w", err)
+		}
+		if err != nil {
+			return "", fmt.Errorf("lock user skills directory: %w", err)
+		}
+		defer lock.Unlock()
 	}
 	path := filepath.Join(root, name, "SKILL.md")
 	if _, err := os.Stat(path); err == nil {

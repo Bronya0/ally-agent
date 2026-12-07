@@ -302,8 +302,9 @@ func (m workspaceHandoffMarker) content(history []openai.ChatCompletionMessage) 
 		return ""
 	}
 	replyAt := len(history) - 1
-	// A visible final answer can be followed by the terminal suggest result.
-	for replyAt >= 0 && history[replyAt].Role == openai.ChatMessageRoleTool {
+	// A final answer can be followed by the terminal suggest result or a
+	// runtime usage notice written by an older build.
+	for replyAt >= 0 && (history[replyAt].Role == openai.ChatMessageRoleTool || isRunStatusNotice(history[replyAt])) {
 		replyAt--
 	}
 	if replyAt < 1 || history[replyAt].Role != openai.ChatMessageRoleAssistant {
