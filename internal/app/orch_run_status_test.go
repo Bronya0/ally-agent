@@ -2,6 +2,7 @@
 package app
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -61,39 +62,68 @@ func TestSubagentPeriodicStatusSurvivesOverflow(t *testing.T) {
 	}
 }
 
-func TestMainRunPeriodicStatusPreservesRequestPrefix(t *testing.T) {
-	toolReply := subagentToolCallReply("unknown_tool", `{}`)
-	h := newSubagentReportHarness(t, toolReply, toolReply, toolReply, toolReply, toolReply, toolReply, subagentTextReply("finished"))
-	_, recorder := runOverflowSession(t, h.server.URL, "status-main")
-	if got := recorder.endStatus(); got != "run:done" {
-		t.Fatalf("run status = %q", got)
+func TestMainRunSavesOneUsageNoticeForNextRun(t *testing.T) {
+	const usageChunk = `data: {"choices":[],"usage":{"prompt_tokens":12000,"completion_tokens":500,"prompt_tokens_details":{"cached_tokens":9000}}}` + "\n\n"
+	toolReply := strings.TrimSuffix(subagentToolCallReply("unknown_tool", `{}`), sseDone) + usageChunk + sseDone
+	answer := strings.TrimSuffix(subagentTextReply("finished"), sseDone) + usageChunk + sseDone
+	h := newSubagentReportHarness(t, toolReply, toolReply, toolReply, toolReply, toolReply, answer, subagentTextReply("second answer"))
+	a := newIsolatedChatTestApp(t)
+	a.stats = nil
+	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
+	cfg.ContextWindow = 200_000
+	const session = "status-main"
+	var done map[string]any
+	a.events = nativeEventSink{send: func(name string, payload any) {
+		if name == "run:done" {
+			done = payload.(map[string]any)
+		}
+	}}
+	a.runChat(t.Context(), "first-run", ChatRequest{SessionID: session, Message: "first question"}, cfg)
+	if done["modelRequests"] != 6 || done["inputTokens"] != 72_000 || done["outputTokens"] != 3_000 || done["cacheHit"] != 54_000 || done["cacheMiss"] != 18_000 {
+		t.Fatalf("first run usage = %v", done)
 	}
+	history, _ := a.readHistoryFromDisk(session)
+	var notices []openai.ChatCompletionMessage
+	for _, m := range history {
+		if isRunStatusNotice(m) {
+			notices = append(notices, m)
+		}
+	}
+	if len(notices) != 1 || !reflect.DeepEqual(history[len(history)-1], notices[0]) {
+		t.Fatalf("expected one saved notice at the end of the run, got %v", notices)
+	}
+	for _, value := range []string{"12.5k/200.0k", "120.0k", "72.0k", "3.0k", "75.0%", "54.0k", "18.0k", fmt.Sprintf("%.1fs", float64(done["durationMs"].(int64))/1000)} {
+		if !strings.Contains(notices[0].Content, value) {
+			t.Fatalf("missing usage value %s in %q", value, notices[0].Content)
+		}
+	}
+	for _, m := range legacySessionSnapshot(session, history).Messages {
+		content, _ := m["content"].(string)
+		if content == notices[0].Content {
+			t.Fatal("status appeared in session display")
+		}
+	}
+	a.runChat(t.Context(), "second-run", ChatRequest{SessionID: session, Message: "second question"}, cfg)
 	requests := h.recorded()
 	if len(requests) != 7 {
 		t.Fatalf("requests = %d, want 7", len(requests))
 	}
-	for i, request := range requests {
-		count := 0
+	for i, request := range requests[:6] {
 		for _, m := range request.Messages {
 			if isRunStatusNotice(m) {
-				count++
+				t.Fatalf("request %d sent status before the run ended", i+1)
 			}
 		}
-		if (count == 1) != (i >= 5) || count > 1 {
-			t.Fatalf("request %d has %d status messages", i, count)
+		if i > 0 {
+			prev := requests[i-1].Messages
+			if len(request.Messages) < len(prev) || !reflect.DeepEqual(prev, request.Messages[:len(prev)]) {
+				t.Fatalf("request %d changed previous request prefix", i+1)
+			}
 		}
 	}
-	for i := 1; i < len(requests); i++ {
-		prev, next := requests[i-1].Messages, requests[i].Messages
-		if len(next) < len(prev) || !reflect.DeepEqual(prev, next[:len(prev)]) {
-			t.Fatalf("request %d changed previous request prefix", i+1)
-		}
-	}
-	snapshot := legacySessionSnapshot("status-main", requests[6].Messages)
-	for _, m := range snapshot.Messages {
-		if content, _ := m["content"].(string); strings.Contains(content, "[Status note — no reply needed]") {
-			t.Fatal("status appeared in session display")
-		}
+	next := requests[6].Messages
+	if len(next) < 2 || next[len(next)-2].Content != notices[0].Content || next[len(next)-1].Content != "second question" {
+		t.Fatalf("next request did not replay the saved notice before the next question: %+v", next)
 	}
 }
 

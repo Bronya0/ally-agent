@@ -1236,11 +1236,12 @@ func writeCompressedHistoryPayload(diskPath string, payload any) error {
 // A per-session load ticket and revision. Release drops the ticket, so an
 // older disk load cannot resurrect a released/deleted session.
 type historyCacheState struct {
-	task              *historyTaskBoundary
-	revision          uint64
-	loading           chan struct{}
-	breakdown         *ContextBreakdown
-	breakdownRevision uint64
+	microcompactNoticeAfter string // Latest tool call ID when cleanup was last offered.
+	task                    *historyTaskBoundary
+	revision                uint64
+	loading                 chan struct{}
+	breakdown               *ContextBreakdown
+	breakdownRevision       uint64
 }
 
 // Caller holds a.mu.

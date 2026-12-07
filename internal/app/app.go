@@ -1801,6 +1801,10 @@ type runFinish struct {
 	started   time.Time
 	syncIndex bool
 
+	contextTokens    int
+	contextWindow    int
+	compactThreshold int
+
 	handoffPath     string
 	handoffQuestion string
 	handoffReply    string
@@ -1820,6 +1824,12 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 	}
 	if len(inputs) > 0 && outcome.kind == "done" {
 		outcome.kind, outcome.message = "error", "run ended before processing queued messages"
+	}
+	// Use the same execution time and usage for the saved notice and the end event.
+	durationMS := time.Since(f.started).Milliseconds()
+	usage := snapshotRunModelUsage(f.ctx)
+	if outcome.kind == "done" && usage != nil && usage.calls > 0 {
+		messages = append(messages, f.statusNotice(usage, durationMS))
 	}
 	// History: the final version on success, the checkpoint save otherwise.
 	var historyErr, indexErr error
@@ -1845,7 +1855,7 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 	}
 	// These stay in order: record the result, announce it, then free the run.
 	a.recordRunOutcome(f.runID, f.sessionID, outcome)
-	a.emitRunEnd(f, outcome)
+	a.emitRunEnd(f, outcome, durationMS, usage)
 	a.clearLiveCommandContext(f.sessionID)
 	a.releaseRun(f.runID)
 	// The usage sample belongs to this run: write it now instead of waiting for
@@ -1882,7 +1892,7 @@ func (a *App) clearLiveCommandContext(sessionID string) {
 }
 
 // emitRunEnd sends run:done or run:error with this run's duration and usage.
-func (a *App) emitRunEnd(f runFinish, outcome runOutcome) {
+func (a *App) emitRunEnd(f runFinish, outcome runOutcome, durationMS int64, usage *modelRunUsageTotals) {
 	payload := make(map[string]any, len(outcome.extra)+6)
 	for key, value := range outcome.extra {
 		payload[key] = value
@@ -1891,11 +1901,11 @@ func (a *App) emitRunEnd(f runFinish, outcome runOutcome) {
 	payload["status"] = outcome.kind
 	payload["sessionId"] = f.sessionID
 	payload["workspace"] = f.workspace
-	payload["durationMs"] = time.Since(f.started).Milliseconds()
+	payload["durationMs"] = durationMS
 	if outcome.message != "" {
 		payload["error"] = outcome.message
 	}
-	publishRunModelUsage(f.ctx, payload)
+	usage.publish(payload)
 	a.emit(outcome.event(), payload)
 }
 
@@ -2252,6 +2262,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	finish := runFinish{
 		ctx: ctx, runID: runID, sessionID: sessionID, workspace: cfg.Workspace,
 		started: startTime, syncIndex: req.syncSessionIndex,
+		contextWindow: cfg.ContextWindow, compactThreshold: compactThresholdLimit(cfg),
 	}
 	defer func() {
 		closeBlackboard() // The synchronous tool/child execution barrier has drained.
@@ -2340,6 +2351,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		}
 		return b
 	}
+	completeRun := func(content string) {
+		finish.handoffReply = content
+		finish.contextTokens = syncBreakdown(messages, false).Total
+		end = runOutcome{kind: "done"}
+	}
 
 	for step := 0; step < maxAgentSteps; step++ {
 		sanitizedThisStep := false
@@ -2400,7 +2416,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 		}
 
-		messages = appendRunStatus(messages, step, bd.Total, cfg, 0, 0)
 		requestMessages := messages
 		requestTrigger := "agent_step"
 		if planChecked {
@@ -2413,11 +2428,10 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			requestMessages = append(append(make([]openai.ChatCompletionMessage, 0, len(messages)+1), messages...), *planCheckRequest)
 			planCheckRequest = nil
 		}
-		// Tail-appended on a copy as well: the hint is actionable exactly while
-		// the quota holds, so the persisted history never accumulates stale
-		// copies of it. It rides the run status rhythm instead of every request.
-		if microcompactNoticeDue(step) {
-			if notice := microcompactNotice(messages, tools); notice != "" {
+		// Use the history and tools after the auto-compaction check. This
+		// first-request offer stays out of the conversation history.
+		if step == 0 {
+			if notice := a.microcompactNotice(sessionID, messages, tools); notice != "" {
 				requestMessages = append(append(make([]openai.ChatCompletionMessage, 0, len(requestMessages)+1), requestMessages...), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice})
 			}
 		}
@@ -2557,7 +2571,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
 				messages = a.ensureMcpCatalog(ctx, cfg, newMessages)
 				bd = syncBreakdown(messages, true)
-				messages = appendRunStatus(messages, step, bd.Total, cfg, 0, 0)
 				requestMessages = messages
 				a.emit("run:compacted", payload)
 				continue
@@ -2652,8 +2665,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			if !a.closeRunInputIfEmpty(runID) {
 				continue
 			}
-			finish.handoffReply = content
-			end = runOutcome{kind: "done"}
+			completeRun(content)
 			return
 		}
 
@@ -2848,8 +2860,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			if !a.closeRunInputIfEmpty(runID) {
 				continue
 			}
-			finish.handoffReply = content
-			end = runOutcome{kind: "done"}
+			completeRun(content)
 			return
 		}
 	}

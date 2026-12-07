@@ -505,7 +505,7 @@ func chatToolsUncached() []openai.Tool {
 				},
 			},
 		}),
-		functionTool("micro_compact", "Replace spent tool results with a one-line conclusion to free context. Call it in the same batch as your other tool calls — no extra round. Use the `id=…` at the end of a result's first line, and send every id in one call: the provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. The run tells you when a clear is allowed. An id that matches nothing is skipped and reported; the ids that do match are still cleared.", map[string]any{
+		functionTool("micro_compact", "Replace spent tool results with a one-line conclusion to free context. Use it when earlier results are no longer useful. You can batch it with independent tool calls. Use the `id=…` at the end of a result's first line, and send every id in one call: the provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. Cleanup is available once the tool-result quota is met. An id that matches nothing is skipped and reported; the ids that do match are still cleared.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"trims": map[string]any{
