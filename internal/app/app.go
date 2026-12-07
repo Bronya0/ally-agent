@@ -2378,12 +2378,10 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			requestMessages = append(append(make([]openai.ChatCompletionMessage, 0, len(messages)+1), messages...), *planCheckRequest)
 			planCheckRequest = nil
 		}
-		// Use the history and tools after the auto-compaction check. This
-		// first-request offer stays out of the conversation history.
-		if step == 0 {
-			if notice := a.microcompactNotice(sessionID, messages, tools); notice != "" {
-				requestMessages = append(append(make([]openai.ChatCompletionMessage, 0, len(requestMessages)+1), requestMessages...), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice})
-			}
+		// Use the history and tools after the auto-compaction check. The
+		// reminder applies to this request only.
+		if notice := a.microcompactNotice(sessionID, messages, tools); notice != "" {
+			requestMessages = append(append(make([]openai.ChatCompletionMessage, 0, len(requestMessages)+1), requestMessages...), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice})
 		}
 
 		toolCalls := []openai.ToolCall{}

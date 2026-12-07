@@ -63,6 +63,8 @@ const (
 	rowReadGroup
 	// rowCommandGroup: the same mixed tool run when it starts with a command.
 	rowCommandGroup
+	// rowSSHCommandGroup: consecutive SSH commands targeting one node.
+	rowSSHCommandGroup
 )
 
 // transcriptRows answers "who draws what" in one pass over the messages, so a
@@ -82,6 +84,9 @@ type transcriptRows struct {
 	children map[string][]int
 	// nested marks the sub-agent rows a parent's tool card already draws.
 	nested map[int]bool
+	// SSH heads carry the group range. Followers and calls awaiting arguments have a zero group.
+	sshCommands map[int]sshCommandGroup
+	sshTail     int // active group head plus one, or zero between groups
 }
 
 // newTranscriptRows collects the rows that belong to another row. A sub-agent
@@ -143,8 +148,10 @@ func (r *transcriptRows) attachTail(start int) {
 			parent = r.agents[str(m, "subId")]
 		}
 		if parent == "" {
+			r.attachSSHCommand(i, m)
 			continue
 		}
+		r.sshTail = 0
 		if r.children == nil {
 			r.children, r.nested = map[string][]int{}, map[int]bool{}
 		}
@@ -197,6 +204,52 @@ func (r *transcriptRows) foldsInto(i int) bool {
 	return isFoldableToolGroupItem(prev) && isFoldableToolGroupItem(m)
 }
 
+// An empty assistant record is invisible even between two tool batches.
+func emptyAssistantRow(m map[string]any) bool {
+	_, welcome := m["welcome"]
+	return !welcome && str(m, "content") == "" && messageAttachmentCount(m) == 0
+}
+
+func (r *transcriptRows) attachSSHCommand(i int, m map[string]any) {
+	switch str(m, "role") {
+	case "assistant":
+		if !emptyAssistantRow(m) {
+			r.sshTail = 0
+		}
+		return
+	case "user", "notice", "subagent":
+		r.sshTail = 0
+		return
+	}
+	if !isToolRecord(m) || readGrepGroupName(m) != "remote_run_command" || isMCPDisplayTool(m) {
+		r.sshTail = 0
+		return
+	}
+	if r.sshCommands == nil {
+		r.sshCommands = make(map[int]sshCommandGroup)
+	}
+	if sshCommandAwaitingArgs(m) {
+		// Defer the row until its node is known. A temporary standalone
+		// tree would disappear when the completed call joins its neighbor.
+		r.sshCommands[i] = sshCommandGroup{}
+		r.sshTail = 0
+		return
+	}
+	alias := sshCommandAlias(m)
+	if head := r.sshTail - 1; head >= 0 && alias != "" {
+		group := r.sshCommands[head]
+		if group.alias == alias {
+			group.end = i + 1
+			group.count++
+			r.sshCommands[head] = group
+			r.sshCommands[i] = sshCommandGroup{}
+			return
+		}
+	}
+	r.sshCommands[i] = sshCommandGroup{alias: alias, count: 1, end: i + 1}
+	r.sshTail = i + 1
+}
+
 // kindAt reports how message i appears: a run of folded tool calls keeps one
 // group card, on its head, so every other member of the run draws nothing.
 func (r *transcriptRows) kindAt(i int) rowKind {
@@ -206,17 +259,19 @@ func (r *transcriptRows) kindAt(i int) rowKind {
 	}
 	switch role := str(m, "role"); {
 	case role == "assistant":
-		if _, ok := m["welcome"]; ok {
-			return rowPlain
-		}
-		// assistantMessage draws nothing without text and without attachments.
-		if str(m, "content") == "" && messageAttachmentCount(m) == 0 {
+		if emptyAssistantRow(m) {
 			return rowSkipped
 		}
 		return rowPlain
 	case role == "user", role == "notice", role == "subagent":
 		return rowPlain
 	case isToolRecord(m):
+		if group, ok := r.sshCommands[i]; ok {
+			if group.count == 0 {
+				return rowSkipped
+			}
+			return rowSSHCommandGroup
+		}
 		if r.foldsInto(i) {
 			return rowSkipped
 		}

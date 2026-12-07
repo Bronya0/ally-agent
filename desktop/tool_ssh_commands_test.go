@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package desktop
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestSSHCommandGroupHistory(t *testing.T) {
+	a := &desktop{}
+	first := groupCommand("first", "remote_run_command", "success")
+	first["args"] = `{"alias":"one"}`
+	conv := &conversation{ID: "ssh", Messages: []map[string]any{first, {"role": "assistant"}}}
+	check := func(want ...int) {
+		t.Helper()
+		if got := conv.blockStarts(); !slices.Equal(got, want) {
+			t.Fatalf("history starts: got %v, want %v", got, want)
+		}
+	}
+	emit := func(event, id, args string, streaming bool) {
+		a.applyToolEvent(conv, event, map[string]any{"toolCallId": id, "name": "remote_run_command", "args": args, "argsStreaming": streaming})
+	}
+	check(0, 2)
+	emit("tool:start", "second", ``, true)
+	check(0, 3)
+	emit("tool:update", "second", `{"alias":"on`, true)
+	check(0, 3)
+	emit("tool:update", "second", `{"alias":"one"}`, true)
+	check(0, 3)
+	emit("tool:update", "second", `{"alias":"one"}`, false)
+	check(0, 3)
+	if group := conv.cachedTranscriptRows().sshCommands[0]; group.count != 2 || group.end != 3 {
+		t.Fatalf("finalized command did not join the existing tree: %+v", group)
+	}
+
+	emit("tool:start", "other", `{"alias":"two`, true)
+	check(0, 4)
+	emit("tool:update", "other", `{"alias":"two"}`, false)
+	check(0, 3, 4)
+	emit("tool:start", "same-again", `{"alias":"one"}`, false)
+	conv.Messages = append(conv.Messages, map[string]any{"role": "assistant", "content": "正文"})
+	emit("tool:start", "after-prose", `{"alias":"one"}`, false)
+	check(0, 3, 4, 5, 6, 7)
+}
+
+func TestSSHCommandGroupRevealsUnresolvedTerminalCall(t *testing.T) {
+	a := &desktop{}
+	for _, cancelled := range []bool{false, true} {
+		conv := &conversation{ID: "incomplete-ssh"}
+		a.applyToolEvent(conv, "tool:start", map[string]any{"toolCallId": "incomplete", "name": "remote_run_command", "args": `{"command":`, "argsStreaming": true})
+		if got := conv.blockStarts(); !slices.Equal(got, []int{1}) {
+			t.Fatalf("unfinished call opened a temporary tree: %v", got)
+		}
+		if cancelled {
+			settleRunningToolMessages(conv, "cancelled", "cancelled")
+		} else {
+			a.applyToolEvent(conv, "tool:update", map[string]any{"toolCallId": "incomplete", "args": `{}`, "argsStreaming": false})
+		}
+		if got := conv.blockStarts(); !slices.Equal(got, []int{0, 1}) {
+			t.Fatalf("unresolved call disappeared after finalization: %v", got)
+		}
+		if cancelled && toolState(conv.Messages[0]) != "cancelled" {
+			t.Fatal("interrupted call lost its cancellation status")
+		}
+	}
+}
+
+func TestSSHCommandTreeDisclosure(t *testing.T) {
+	a := &desktop{}
+	command := "printf " + strings.Repeat("x", 130) + "\nprintf end"
+	purpose := "检查节点服务状态\n" + strings.Repeat("然后检查日志。", 22)
+	first := groupCommand("first", "remote_run_command", "success")
+	args, err := json.Marshal(map[string]string{"alias": "one", "command": command, "purpose": purpose})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first["args"], first["durationMs"] = string(args), 2000
+	second := groupCommand("second", "remote_run_command", "error")
+	second["args"] = `{"target":"one","command":"echo second"}`
+	second["result"].(map[string]any)["exitCode"] = 7
+	conv := &conversation{ID: "ssh-tree", Messages: []map[string]any{first, second}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(a.theme())
+		c.DisableAnimations()
+		ui.Column(c).FillWidth().Children(func() {
+			rows := conv.cachedTranscriptRows()
+			for i := range conv.Messages {
+				a.messageRow(c, conv, i, rows)
+			}
+		})
+	}, 680, 480)
+	for _, text := range []string{purpose, "echo second", "exit 0", "exit 7", "2s"} {
+		if !tt.HasText(text) {
+			t.Fatalf("default-open tree is missing %q", text)
+		}
+	}
+	if tt.HasText("printf end") || tt.HasText("OUTPUT-first") {
+		t.Fatal("command details should start collapsed")
+	}
+	if err := tt.Click("命令结果 first"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("printf end") || !tt.HasText("OUTPUT-first") || !tt.HasText("exit 0") {
+		t.Fatalf("expanded command details: %v", tt.Texts())
+	}
+	if err := tt.Click("SSH Ran 2 commands · one"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText(purpose) || tt.HasText("echo second") || tt.HasText("OUTPUT-first") {
+		t.Fatal("collapsed tree still draws its commands")
+	}
+	if _, ok := tt.Find(toolStatusLabel("error")); !ok {
+		t.Fatal("collapsed SSH tree header is missing its status dot")
+	}
+}

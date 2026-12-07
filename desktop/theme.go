@@ -427,12 +427,16 @@ var (
 
 // ---- Icons ---------------------------------------------------------------
 
+// sshGlyph 是 SSH 的标志：一块终端屏，右下连着一个远端节点。侧边栏、菜单和
+// 托盘里的 SSH 条目共用这一份路径。
+var sshGlyph = `<g stroke-width="1.9"><rect x="2.5" y="2.5" width="19" height="11.5" rx="2.5"/><path d="m7 6 2.5 2.5L7 11m6 0h4M12 14v4a2 2 0 0 0 2 2h3"/><circle cx="19.5" cy="20" r="2.5"/></g>`
+
 var iconPaths = map[string]string{
 	"chat":        `<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/>`,
 	"skills":      `<path d="m9 15-2 2a4 4 0 0 1-5-5l4-4a4 4 0 0 1 5 0m2 1 2-2a4 4 0 0 1 5 5l-4 4a4 4 0 0 1-5 0M8 16l8-8"/>`,
 	"mcp":         `<rect x="4" y="3" width="16" height="16" rx="2"/><path d="M4 15h16M8 7v3m8-3v3M8 22h8"/>`,
 	"models":      `<rect x="8" y="2" width="8" height="5" rx="1"/><path d="M12 7v5M4 12h16M4 12v4m8-4v4m8-4v4"/><rect x="1" y="16" width="6" height="5" rx="1"/><rect x="9" y="16" width="6" height="5" rx="1"/><rect x="17" y="16" width="6" height="5" rx="1"/>`,
-	"ssh":         `<path d="M4 16v-4a8 8 0 0 1 16 0v4M4 12H2v7h5v-7zm16 0h2v7h-5v-7zM17 21h-5"/>`,
+	"ssh":         sshGlyph,
 	"stats":       `<path d="M3 3v18h19M7 16v-5m5 5V6m5 10V9"/>`,
 	"tasks":       `<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 3v18M12 7h5m-5 4h5m-5 4h3"/>`,
 	"plugins":     `<path d="M10 3h4v3a2 2 0 1 0 4 0h3v4h-3a2 2 0 1 0 0 4h3v4h-4a2 2 0 1 0-4 0H6v-4a2 2 0 1 0 0-4H3V6h4a2 2 0 1 0 3-3z"/>`,
@@ -455,6 +459,7 @@ var iconPaths = map[string]string{
 	"send":        `<path d="m4 13 8-8 8 8M12 5v16"/>`,
 	"attachment":  `<path d="M8 12l6-6a4 4 0 0 1 6 6l-8 8a6 6 0 0 1-8-8l8-8M7 15l8-8"/>`,
 	"terminal":    `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>`,
+	"purify":      `<path stroke-width="2" d="M8.5 5.5c-1.5 3-6 6.6-6 10a6 6 0 0 0 12 0c0-3.4-4.5-7-6-10z"/><path fill="currentColor" stroke="none" d="M18 1.5Q18.7 5.3 22.5 6Q18.7 6.7 18 10.5Q17.3 6.7 13.5 6Q17.3 5.3 18 1.5z"/>`,
 	"trash":       `<path d="M4 7h16M9 7V4h6v3m-8 0 1 14h8l1-14M10 11v6m4-6v6"/>`,
 	"edit":        `<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>`,
 	"refresh":     `<path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/>`,

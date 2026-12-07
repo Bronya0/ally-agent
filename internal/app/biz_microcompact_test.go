@@ -613,10 +613,10 @@ func TestMicrocompactNoticeWaitsForAnotherInterval(t *testing.T) {
 	}
 }
 
-func TestMainRunOffersMicrocompactOnlyAtTaskStart(t *testing.T) {
+func TestMainRunOffersMicrocompactAtTheIntervalMidTask(t *testing.T) {
 	firstTool := sseChatToolCallChunk("first_call", "unknown_tool", "{}") + sseChatFinishChunk("tool_calls") + sseDone
 	secondTool := sseChatToolCallChunk("second_call", "unknown_tool", "{}") + sseChatFinishChunk("tool_calls") + sseDone
-	h := newSubagentReportHarness(t, firstTool, subagentTextReply("first answer"), secondTool, subagentTextReply("second answer"), subagentTextReply("third answer"))
+	h := newSubagentReportHarness(t, firstTool, secondTool, subagentTextReply("first answer"), subagentTextReply("second answer"))
 	a := newIsolatedChatTestApp(t)
 	a.stats = nil
 	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
@@ -629,13 +629,12 @@ func TestMainRunOffersMicrocompactOnlyAtTaskStart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The first run reaches the reminder interval mid-task. The next run should
-	// offer cleanup, and the model can continue its task without accepting.
+	// The first tool result completes the interval. The next request should
+	// offer cleanup, then the model can keep working without accepting.
 	a.runChat(t.Context(), "first-run", ChatRequest{SessionID: session, Message: "first task"}, cfg)
 	a.runChat(t.Context(), "second-run", ChatRequest{SessionID: session, Message: "second task"}, cfg)
-	a.runChat(t.Context(), "third-run", ChatRequest{SessionID: session, Message: "third task"}, cfg)
 	requests := h.recorded()
-	want := []int{0, 0, 1, 0, 0}
+	want := []int{0, 1, 0, 0}
 	if len(requests) != len(want) {
 		t.Fatalf("model requests = %d, want %d", len(requests), len(want))
 	}

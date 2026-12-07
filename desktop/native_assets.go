@@ -12,7 +12,9 @@ import (
 
 var originalRailIcons = func() map[string]*ui.SVG {
 	result := map[string]*ui.SVG{}
-	for _, name := range []string{"chat", "skills", "mcp", "models", "ssh", "tasks", "stats", "plugins", "settings", "history", "github", "folderopen"} {
+	// ssh 不在表里：它用 theme.go 里自绘的 sshGlyph，和对话里的 SSH 命令分组
+	// 同一个形状。
+	for _, name := range []string{"chat", "skills", "mcp", "models", "tasks", "stats", "plugins", "settings", "history", "github", "folderopen"} {
 		directory := "antd"
 		switch name {
 		case "skills", "models", "tasks", "plugins", "folderopen":

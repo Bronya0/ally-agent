@@ -73,8 +73,14 @@ func TestCommandGroupsStopAtRemoteAndProse(t *testing.T) {
 		if n != 2 {
 			t.Fatalf("merged across nonfoldable message: %v", tt.Texts())
 		}
-		if str(mid, "name") == "remote_run_command" && !tt.HasText("OUTPUT-remote") {
-			t.Fatal("remote command was folded")
+		if str(mid, "name") == "remote_run_command" {
+			if err := tt.Click("命令结果 remote"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !tt.HasText("OUTPUT-remote") {
+				t.Fatal("SSH command did not open its output")
+			}
 		}
 	}
 }

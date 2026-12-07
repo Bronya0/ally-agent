@@ -259,6 +259,8 @@ func (a *desktop) messageRow(c *ui.Context, t *conversation, i int, rows *transc
 		switch kind {
 		case rowReadGroup, rowCommandGroup:
 			a.toolActivityGroupCard(c, t, i)
+		case rowSSHCommandGroup:
+			a.sshCommandTree(c, t, i, rows)
 		default:
 			a.messageBody(c, t, i, m, role)
 		}

@@ -177,8 +177,6 @@ func toolActionLabel(base, state string) string {
 		running, done = "Reading", "Read"
 	case "List":
 		running, done = "Listing", "Listed"
-	case "MicroCompact":
-		running, done = "MicroCompacting", "MicroCompacted"
 	default:
 		return base
 	}
@@ -759,9 +757,7 @@ func (a *desktop) toolActivityGroupCard(c *ui.Context, t *conversation, index in
 	container.Children(func() {
 		row := ui.ButtonBase(c.Key(key + "-header")).FillWidth().Height(24).Gap(gapTight).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).Label(rowLabel)
 		row.Children(func() {
-			ui.Box(c).Absolute().Left(-16).Top(0).Width(16).HeightPercent(100).Center().Children(func() {
-				toolStatusIcon(c, groupStatus)
-			})
+			toolStatusGutter(c, groupStatus)
 			// The row names only as many entries as it has room for: a wide window
 			// lists several, a narrow one keeps the newest alone. Nothing is squeezed
 			// into an ellipsis just to make room for one more.
@@ -1080,7 +1076,9 @@ func (a *desktop) toolCard(c *ui.Context, t *conversation, index int, m map[stri
 			operation = "Ran"
 		}
 	}
-	if name == "edit" || name == "remote_edit" || name == "create" || name == "remote_create_file" || name == "micro_compact" {
+	// micro_compact keeps its plain name: the card counts what it cleared, and
+	// the status mark already says whether the call is still running.
+	if name == "edit" || name == "remote_edit" || name == "create" || name == "remote_create_file" {
 		operation = toolActionLabel(operation, state)
 	}
 	container := ui.Column(c.Key("tool-" + toolCardKey(t, index, m))).FillWidth().MinWidth(0).Gap(2)
@@ -1232,7 +1230,7 @@ func (a *desktop) toolCard(c *ui.Context, t *conversation, index int, m map[stri
 		}
 		row.Hidden(name == "suggest").Children(func() {
 			if name != "subagent" {
-				ui.Box(c).Absolute().Left(-16).Top(0).Width(16).HeightPercent(100).Center().Children(func() { toolStatusIcon(c, state) })
+				toolStatusGutter(c, state)
 			}
 			if isSSH {
 				ui.Text(c.Key(key+"-ssh"), "SSH").FontSize(fsTool).TextColor(p.accent).Shrink(0).LineHeight(1.4).NoWrap()
@@ -1243,6 +1241,9 @@ func (a *desktop) toolCard(c *ui.Context, t *conversation, index int, m map[stri
 				uikit.Tooltip(c, label, operation)
 			} else {
 				color := p.accent
+				if name == "micro_compact" {
+					disclosureIcon(c.Key(key+"-purify"), "purify", color)
+				}
 				if name == "delete" || name == "remote_delete_path" {
 					color = c.Theme().Danger
 				}
@@ -1611,6 +1612,12 @@ func toolStatusLabel(state string) string {
 		return locales.Text("已取消")
 	}
 	return locales.Text("等待中")
+}
+
+func toolStatusGutter(c *ui.Context, state string) {
+	ui.Box(c).Absolute().Left(-16).Top(0).Width(16).HeightPercent(100).Center().Children(func() {
+		toolStatusIcon(c, state)
+	})
 }
 
 func toolStatusIcon(c *ui.Context, state string) {

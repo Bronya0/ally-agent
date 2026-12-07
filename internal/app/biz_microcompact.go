@@ -446,8 +446,8 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 	return out
 }
 
-// microcompactNotice offers results from earlier tasks for optional cleanup.
-// The run adds it to the first request only and keeps it out of history.
+// microcompactNotice offers optional cleanup when a full interval of tool
+// results has accumulated. The run adds it to the current request only.
 func (a *App) microcompactNotice(sessionID string, messages []openai.ChatCompletionMessage, tools []openai.Tool) string {
 	if !toolsContainBuiltin(tools, microcompactName) {
 		return ""
@@ -473,7 +473,7 @@ func (a *App) microcompactNotice(sessionID string, messages []openai.ChatComplet
 func formatMicrocompactNotice(candidates []microcompactCandidate) string {
 	var b strings.Builder
 	b.WriteString(turnNoticeMarker(microcompactName) + "available\n")
-	b.WriteString("At the start of this task, decide whether any of these old tool results are no longer useful. Keep anything you may still need. If cleanup is worthwhile, call " + microcompactName + " with the spent results and a short conclusion for each. You can batch it with independent tool calls. Otherwise, proceed with the user's task.\n")
+	b.WriteString("Decide whether any of these tool results are no longer useful. Keep anything you may still need. If cleanup is worthwhile, call " + microcompactName + " with the spent results and a short conclusion for each. You can batch it with independent tool calls. Otherwise, proceed with the user's task.\n")
 	b.WriteString("Clearable now, biggest first (size includes the reasoning a whole-turn clear frees):\n")
 	for _, c := range candidates {
 		fmt.Fprintf(&b, "- %s %s ~%d\n", c.id, c.tool, c.tokens)

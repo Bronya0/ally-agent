@@ -371,6 +371,10 @@ func settleRunningToolMessages(t *conversation, status, reason string) {
 			continue
 		}
 		before := groupItem(call)
+		if readGrepGroupName(call) == "remote_run_command" && sshCommandAwaitingArgs(call) {
+			delete(call, "argsStreaming")
+			t.markHistoryAt(index)
+		}
 		call["status"], call["toolState"] = "success", "tool:result"
 		if status == "error" || status == "cancelled" {
 			call["status"], call["error"] = status, reason
@@ -456,17 +460,25 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		t.Messages = append(t.Messages, m)
 		index = len(t.Messages) - 1
 	}
-	// Ownership also depends on the tool kind and a sub-agent result's ID,
-	// both of which can arrive after this row has already been rendered.
-	beforeKind := toolKind(str(m, "name"))
+	// Tool kind, SSH target and sub-agent identity can arrive after the
+	// transcript has already decided which rows open a block.
+	beforeKind := readGrepGroupName(m)
+	beforeAlias := ""
+	beforeAwaitingSSHArgs := false
+	if beforeKind == "remote_run_command" {
+		beforeAlias = sshCommandAlias(m)
+		beforeAwaitingSSHArgs = sshCommandAwaitingArgs(m)
+	}
 	beforeAgent := ""
 	if beforeKind == "subagent" {
 		beforeAgent = str(toolResult(m), "agentId")
 	}
 	defer func() {
 		recordToolGroupChange(t, index, beforeGroup, m)
-		afterKind := toolKind(str(m, "name"))
-		if beforeKind != afterKind || ((beforeKind == "subagent" || afterKind == "subagent") && beforeAgent != str(toolResult(m), "agentId")) {
+		afterKind := readGrepGroupName(m)
+		if beforeKind != afterKind ||
+			(afterKind == "subagent" && beforeAgent != str(toolResult(m), "agentId")) ||
+			(afterKind == "remote_run_command" && (beforeAlias != sshCommandAlias(m) || beforeAwaitingSSHArgs != sshCommandAwaitingArgs(m))) {
 			t.markHistoryAt(index)
 		}
 	}()
