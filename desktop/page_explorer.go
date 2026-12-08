@@ -418,9 +418,17 @@ func (a *desktop) fileTreeRow(c *ui.Context, path string, p palette) {
 	entry, services, t := node.entry, c.Services(), c.Theme()
 	open := entry.Dir && a.fileOutline.Open.Has(path)
 	selected := a.fileChosenPath() == path
+	hidden := strings.HasPrefix(entry.Name, ".")
 	ink := t.Text
-	if p.dark && !selected {
-		ink = ui.Hex("#cccccc")
+	if p.dark {
+		switch {
+		case !hidden && selected:
+			ink = p.muted.Mix(p.text, 0.40)
+		case !hidden:
+			ink = p.muted.Mix(p.text, 0.25)
+		case !selected:
+			ink = ui.Hex("#cccccc") // Preserve the existing dotfile tone under row opacity.
+		}
 	}
 	row := ui.Row(c).FillWidth().Height(23).Gap(t.Space(0.5)).AlignItems(ui.Center).
 		PaddingStart(t.Space(1 + 4*float32(node.depth))).PaddingEnd(t.Space(2)).Radius(t.Radius)
@@ -433,7 +441,7 @@ func (a *desktop) fileTreeRow(c *ui.Context, path string, p palette) {
 			painter.Fill(r, tint, t.Radius)
 		})
 	}
-	if strings.HasPrefix(entry.Name, ".") {
+	if hidden {
 		row.Opacity(0.55)
 	}
 	uikit.Tooltip(c, row, path)

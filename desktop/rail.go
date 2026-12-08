@@ -624,6 +624,18 @@ func (a *desktop) revealRailGroup(root string) {
 	a.setRailGroupOpen(root, true)
 }
 
+// railTreeLabelInk keeps dark-mode history at the rail's secondary ink level,
+// with a small lift for the current workspace and session.
+func railTreeLabelInk(p palette, active bool) ui.Color {
+	if !p.dark {
+		return p.text
+	}
+	if active {
+		return p.muted.Mix(p.text, 0.30)
+	}
+	return p.muted
+}
+
 // railWorkspaceGroupRow draws a workspace's own row: a folder and the name, the
 // actions floating over the row's end while the pointer is on it.
 func (a *desktop) railWorkspaceGroupRow(c *ui.Context, group railGroup, p palette) {
@@ -633,8 +645,8 @@ func (a *desktop) railWorkspaceGroupRow(c *ui.Context, group railGroup, p palett
 		active = true
 	}
 	el := ui.Row(c.Key("rail-ws-"+row)).Height(railSessionRowHeight).Radius(radiusControl).Padding(0, railContentInset()).Gap(gapInline).AlignItems(ui.Center)
-	// The workspace in use is named in the primary ink. The tint belongs to the
-	// session that is actually open, one level down.
+	// Only the open session below has a selection fill. The current workspace
+	// is identified by its label.
 	fill := ui.Transparent
 	if el.Hovered() {
 		fill = p.hover
@@ -656,7 +668,7 @@ func (a *desktop) railWorkspaceGroupRow(c *ui.Context, group railGroup, p palett
 			ui.Box(c).Size(sizeRailIcon, sizeRailIcon).Shrink(0).Center().Children(func() {
 				iconGlyph(c, folder, sizeRailIcon).TextColor(a.secondaryInk())
 			})
-			name := ui.Text(c, workspaceLabel(row)).FontSize(fontRailLabel).TextColor(c.Theme().Text).SingleLine().MinWidth(0).Shrink(1)
+			name := ui.Text(c, workspaceLabel(row)).FontSize(fontRailLabel).TextColor(railTreeLabelInk(p, active)).SingleLine().MinWidth(0).Shrink(1)
 			if active {
 				name.FontWeight(600)
 			}
@@ -806,7 +818,7 @@ func (a *desktop) railSessionRow(c *ui.Context, t *conversation, entry backend.S
 			// 省略号比可用空间提前许多就落下了。标题吃掉余量，运行状态灯就落在行尾：
 			// 每个会话的灯都在同一列，而不是跟着标题长短跑。
 			ui.Row(c).FillWidth().MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-				titleText := ui.Text(c, title).FontSize(fontRailLabel).TextColor(c.Theme().Text).SingleLine().MinWidth(0).Shrink(1).Grow(1)
+				titleText := ui.Text(c, title).FontSize(fontRailLabel).TextColor(railTreeLabelInk(p, active)).SingleLine().MinWidth(0).Shrink(1).Grow(1)
 				if active {
 					titleText.FontWeight(600)
 				}
