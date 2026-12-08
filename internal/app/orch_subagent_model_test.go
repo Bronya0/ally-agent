@@ -58,7 +58,7 @@ func TestSubagentModelChatRouting(t *testing.T) {
 				if len(runs) != 0 {
 					t.Fatalf("a removed selection ran a delegate: %+v", runs[0])
 				}
-				result := a.executeTool(withSubagentModelForRun(context.Background(), cfg, choice), cfg, "chat", "subagent", []byte(`{"task":"Inspect the plan","role":"reviewer","maxSteps":1}`))
+				result := a.executeTool(withSubagentModelForRun(context.Background(), resolveSubagentModelForRun(cfg, choice)), cfg, "chat", "subagent", []byte(`{"task":"Inspect the plan","role":"reviewer","maxSteps":1}`))
 				if result.OK || result.ErrorCode != "E_SUBAGENT_MODEL" {
 					t.Fatalf("removed model result = %+v", result)
 				}

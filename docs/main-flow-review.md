@@ -54,7 +54,7 @@
 
 - [ ] TOOL-01 `fetch` 的 URL 校验、重定向、超时/取消、代理和内网访问开关；失败时不会把网络错误伪装成内容或无限重试。
 - [ ] TOOL-02 屏幕/窗口枚举与截图：权限拒绝、窗口关闭、无可用窗口、图像大小限制及多模态模型接收；结果和错误能在工具卡片中辨认。
-- [ ] TOOL-03 命令超时转后台服务、进程组停止、代码校验和工具重试；已启动的长任务不会被误认为已终止或被重复启动。
+- [ ] TOOL-03 命令同步等待、超时或取消时终止进程组、不自动转后台，以及代码校验和工具重试。
 
 自动化入口：`internal/app/orch_webfetch_test.go`、`internal/app/orch_screenshot_test.go`、`internal/tools/screenshot/screenshot_test.go`、`internal/app/host_command_context_test.go`、`internal/app/orch_services_stop_test.go`。
 

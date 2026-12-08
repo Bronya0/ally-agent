@@ -39,6 +39,14 @@ func (a *App) emit(name string, payload any) {
 	a.events.Emit(name, payload)
 }
 
+// The host chooses the event payload: headless clients consume reasoning text,
+// while the desktop only needs its length and avoids buffering the text.
+func (a *App) runStreamEmitter(runID, sessionID string) *textDeltaCoalescer {
+	emitter := newRunStreamDeltaEmitter(runID, sessionID, a.emitMap())
+	_, emitter.includeReasoning = a.events.(*networkEventSink)
+	return emitter
+}
+
 // fanoutEventSink 把同一事件串行投递给多个下游（桌面 Wails + 可选网络端）。
 // 下游 panic 被隔离（不打断 chat loop），慢消费由各下游自行保证不阻塞。
 // 用法：保留原 a.events（Wails），另挂网络 sink。

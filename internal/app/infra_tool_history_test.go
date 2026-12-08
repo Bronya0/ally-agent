@@ -58,10 +58,10 @@ func TestToolHistoryMetadataKeepsBatchEditsAndFailures(t *testing.T) {
 	if meta.Status != "error" {
 		t.Fatal("a nonzero command exit became success")
 	}
-	result = toolResult{OK: true, Data: CommandResult{PromotedToService: true}}
+	result = toolResult{OK: true, Data: CommandResult{Cancelled: true}}
 	meta = toolHistoryMetadataFor(call, "", result, compactToolResultForModel("command", result, ""))
-	if meta.Status != "success" {
-		t.Fatal("a completed service handoff was left running")
+	if meta.Status != "cancelled" {
+		t.Fatal("a cancelled command was not recorded as cancelled")
 	}
 }
 

@@ -166,6 +166,8 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 		spawnPayload["toolCallId"] = meta.toolCallID
 	}
 	a.emit("sub:spawn", spawnPayload)
+	// Child commands must not stream into the parent's subagent tool card.
+	ctx = context.WithValue(ctx, toolExecutionMetaContextKey{}, toolExecutionMeta{})
 
 	// Build messages for the sub-agent
 	messages := []openai.ChatCompletionMessage{
@@ -279,12 +281,11 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 		// workspace counters the footer reads are both booked by that single call.
 		a.recordSubagentUsage(ctx, run, model, cfg.Workspace, modelResp)
 
-		preparedToolCalls, toolExecutionArgs := prepareToolCallsForExecution(modelResp.ToolCalls)
 		assistantMessage := openai.ChatCompletionMessage{
 			Role:             openai.ChatMessageRoleAssistant,
 			Content:          a.interceptSubagentBlackboard(ctx, modelResp.Content),
 			ReasoningContent: modelResp.Reasoning,
-			ToolCalls:        preparedToolCalls,
+			ToolCalls:        prepareToolCallsForExecution(modelResp.ToolCalls),
 		}
 
 		if len(assistantMessage.ToolCalls) == 0 {
@@ -316,12 +317,10 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 		}
 
 		// Execute tool calls — parallel for non-file tools, ordered for file mutations
-		toolIDs := make([]string, len(assistantMessage.ToolCalls))
 		for i := range assistantMessage.ToolCalls {
 			if assistantMessage.ToolCalls[i].ID == "" {
 				assistantMessage.ToolCalls[i].ID = fmt.Sprintf("subcall_%s_%d", subID, i)
 			}
-			toolIDs[i] = assistantMessage.ToolCalls[i].ID
 		}
 		messages = append(messages, assistantMessage)
 		purposeFields := toolPurposeFields(ctx)
@@ -329,12 +328,11 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 
 		// Register the batch in call order. Publish activity only when the
 		// stage scheduler actually starts a call, not for queued/skipped calls.
-		for i, call := range assistantMessage.ToolCalls {
+		for _, call := range assistantMessage.ToolCalls {
 			name := call.Function.Name
 			args := call.Function.Arguments
-			cid := toolIDs[i]
 			a.subRunsMu.Lock()
-			run.ToolCalls = append(run.ToolCalls, SubToolEvent{ToolCallID: cid, Name: name, Args: truncateRunes(args, 4096), Status: "running"})
+			run.ToolCalls = append(run.ToolCalls, SubToolEvent{ToolCallID: call.ID, Name: name, Args: truncateRunes(args, 4096), Status: "running"})
 			if len(run.ToolCalls) > maxSubagentToolCalls {
 				run.ToolCalls = append([]SubToolEvent(nil), run.ToolCalls[len(run.ToolCalls)-maxSubagentToolCalls:]...)
 			}
@@ -372,14 +370,14 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 				a.subRunsMu.Lock()
 				for ti := range run.ToolCalls {
 					if run.ToolCalls[ti].ToolCallID == o.callID {
-						run.ToolCalls[ti].Status = "success"
+						run.ToolCalls[ti].Status = o.result.outcome().displayStatus()
 						run.ToolCalls[ti].Summary = truncateRunes(summary, 2048)
 						run.ToolCalls[ti].DurationMS = o.duration
 						break
 					}
 				}
 				a.subRunsMu.Unlock()
-				a.emit("sub:tool:result", map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": o.callID, "name": o.name, "summary": summary, "durationMs": o.duration})
+				a.emit("sub:tool:result", map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": o.callID, "name": o.name, "summary": summary, "outcome": o.result.outcome(), "durationMs": o.duration})
 			} else {
 				a.subRunsMu.Lock()
 				for ti := range run.ToolCalls {
@@ -388,41 +386,32 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 							run.ToolCalls = append(run.ToolCalls[:ti], run.ToolCalls[ti+1:]...)
 							break
 						}
-						run.ToolCalls[ti].Status = "error"
+						run.ToolCalls[ti].Status = o.result.outcome().displayStatus()
 						run.ToolCalls[ti].Summary = truncateRunes(o.result.Error, 2048)
 						run.ToolCalls[ti].DurationMS = o.duration
 						break
 					}
 				}
 				a.subRunsMu.Unlock()
-				a.emit("sub:tool:error", map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": o.callID, "name": o.name, "error": o.result.Error, "errorCode": o.result.ErrorCode, "durationMs": o.duration})
+				a.emit("sub:tool:error", map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": o.callID, "name": o.name, "error": o.result.Error, "errorCode": o.result.ErrorCode, "outcome": o.result.outcome(), "durationMs": o.duration})
 			}
 		}
 
-		executeSubCall := func(callCtx context.Context, idx int, c openai.ToolCall) toolResult {
+		executeSubCall := func(callCtx context.Context, _ int, c openai.ToolCall) toolResult {
 			emitSubStart(c)
-			executionArgs := c.Function.Arguments
-			if idx < len(toolExecutionArgs) && toolExecutionArgs[idx] != "" {
-				executionArgs = toolExecutionArgs[idx]
-			}
-			return a.executeTool(callCtx, cfg, sessionID, c.Function.Name, []byte(executionArgs))
+			return a.executeTool(callCtx, cfg, sessionID, c.Function.Name, []byte(c.Function.Arguments))
 		}
 		publishSubCall := func(idx int, c openai.ToolCall, r toolResult, duration int64) {
 			rj, _ := json.Marshal(r)
 			fullJSON := string(rj)
 			subOutcomes[idx] = subToolOutcome{
-				callID: toolIDs[idx], name: c.Function.Name, args: c.Function.Arguments,
+				callID: c.ID, name: c.Function.Name, args: c.Function.Arguments,
 				result: r, modelJSON: compactToolResultForModel(c.Function.Name, r, fullJSON), duration: duration,
 			}
+
 			emitSubOutcome(idx)
 		}
-		executeSubEditBatch := func(batchCtx context.Context, cfg ConfigState, calls []openai.ToolCall) []toolResult {
-			for _, call := range calls {
-				emitSubStart(call)
-			}
-			return a.executeLocalEditToolBatch(batchCtx, cfg, calls)
-		}
-		a.executeStagedToolBatch(ctx, cfg, assistantMessage.ToolCalls, toolConflicts, executeSubCall, publishSubCall, executeSubEditBatch)
+		a.executeStagedToolBatch(ctx, cfg, assistantMessage.ToolCalls, toolConflicts, executeSubCall, publishSubCall)
 
 		// Process outcomes in order. File tracking and the model-facing tool
 		// messages must stay ordered (filesRead/filesEdited are order-sensitive
@@ -804,6 +793,7 @@ func trackFileFromToolResult(name string, args string, result *toolResult, files
 	if result == nil || !result.OK {
 		return
 	}
+	name = normalizeToolName(name)
 	addPath := func(list *[]string, seen map[string]bool, p string) {
 		if p == "" || seen[p] {
 			return

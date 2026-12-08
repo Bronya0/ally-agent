@@ -46,7 +46,7 @@ const (
 	// microcompactTurnMarker opens the conclusion block a collapsed turn leaves behind.
 	microcompactTurnMarker = "[trimmed tool calls]"
 	// microcompactQuota is the shared tool-result threshold for both cleanup
-	// and its task-start reminder.
+	// and its per-request reminder.
 	microcompactQuota = 40
 	// microcompactMaxTrims bounds one call: a batch larger than this is a sign
 	// the model is guessing ids rather than reading them.
@@ -446,11 +446,11 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 	return out
 }
 
-// microcompactNotice offers optional cleanup when a full interval of tool
-// results has accumulated. The run adds it to the current request only.
-func (a *App) microcompactNotice(sessionID string, messages []openai.ChatCompletionMessage, tools []openai.Tool) string {
+// microcompactNotice prepares a transient reminder. Its checkpoint is committed
+// only after a model response succeeds, so rejected requests cannot consume it.
+func (a *App) microcompactNotice(sessionID string, messages []openai.ChatCompletionMessage, tools []openai.Tool) (string, string) {
 	if !toolsContainBuiltin(tools, microcompactName) {
-		return ""
+		return "", ""
 	}
 	a.mu.Lock()
 	state := a.historyCacheStateLocked(sessionID)
@@ -458,16 +458,22 @@ func (a *App) microcompactNotice(sessionID string, messages []openai.ChatComplet
 	a.mu.Unlock()
 	count, newest := microcompactRecentResults(messages, noticeAfter)
 	if count < microcompactQuota {
-		return ""
+		return "", ""
 	}
 	candidates := microcompactCandidates(messages, microcompactNoticeLimit)
 	if len(candidates) == 0 {
-		return ""
+		return "", ""
+	}
+	return formatMicrocompactNotice(candidates), newest
+}
+
+func (a *App) recordMicrocompactNotice(sessionID, after string) {
+	if after == "" {
+		return
 	}
 	a.mu.Lock()
-	state.microcompactNoticeAfter = newest
+	a.historyCacheStateLocked(sessionID).microcompactNoticeAfter = after
 	a.mu.Unlock()
-	return formatMicrocompactNotice(candidates)
 }
 
 func formatMicrocompactNotice(candidates []microcompactCandidate) string {

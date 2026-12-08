@@ -35,28 +35,7 @@ func toolHistoryPurpose(call openai.ToolCall, field string) string {
 }
 
 func toolHistoryMetadataFor(call openai.ToolCall, field string, result toolResult, formatted string) toolHistoryMetadata {
-	meta := toolHistoryMetadata{Purpose: toolHistoryPurpose(call, field), Status: "success"}
-	if !result.OK || !toolStageSucceeded(result) {
-		meta.Status = "error"
-	}
-	if result.ErrorCode == "E_CANCELLED" {
-		meta.Status = "cancelled"
-	}
-	if name := normalizeToolName(call.Function.Name); result.OK && (name == "command" || name == "remote_run_command") {
-		var command CommandResult
-		if decodeToolHistoryData(result.Data, &command) {
-			switch {
-			case command.Cancelled:
-				meta.Status = "cancelled"
-			case command.PromotedToService:
-				// The tool finished by handing execution to a service. Its
-				// historical card must not remain a permanently running tool.
-				meta.Status = "success"
-			case command.ExitCode != 0 || command.TimedOut:
-				meta.Status = "error"
-			}
-		}
-	}
+	meta := toolHistoryMetadata{Purpose: toolHistoryPurpose(call, field), Status: result.outcome().displayStatus()}
 	var headers []string
 	if result.OK {
 		if spec, ok := toolSpecs[normalizeToolName(call.Function.Name)]; ok && spec.historyHeaders != nil {
@@ -106,9 +85,5 @@ func boundedToolHistoryHeaders(headers []string) string {
 }
 
 func decodeToolHistoryData[T any](data any, target *T) bool {
-	if value, ok := data.(T); ok {
-		*target = value
-		return true
-	}
 	return decodeToolData(data, target)
 }

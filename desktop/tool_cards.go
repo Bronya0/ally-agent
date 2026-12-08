@@ -196,6 +196,19 @@ func toolState(m map[string]any) string {
 	if userCancelledMessage(m) || userCancelledMessage(toolResult(m)) {
 		return "cancelled"
 	}
+	stateResult := toolResult(m)
+	outcome := str(stateResult, "outcome")
+	if outcome == "" {
+		outcome = str(m, "outcome")
+	}
+	switch outcome {
+	case "succeeded":
+		return "success"
+	case "failed", "partial", "unknown":
+		return "error"
+	case "cancelled", "skipped":
+		return "cancelled"
+	}
 	status := strings.ToLower(str(m, "status"))
 	state := str(m, "toolState")
 	switch {
@@ -1932,6 +1945,9 @@ func unwrapToolResult(raw map[string]any) map[string]any {
 		// These are UI-owned maps. Merge envelope metadata in place instead of
 		// allocating and copying the entire payload on every render.
 		out := data
+		if outcome, ok := raw["outcome"]; ok {
+			out["outcome"] = outcome
+		}
 		for _, k := range []string{"error", "errorCode", "ok", "warnings"} {
 			if _, exists := out[k]; !exists && raw[k] != nil {
 				if k != "ok" || raw[k] == false {

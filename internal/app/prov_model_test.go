@@ -2367,12 +2367,15 @@ func responsesStreamTestCfg(serverURL string) ConfigState {
 // openai-responses.ts:973-980).
 func TestResponsesArgumentsDoneWithoutFieldKeepsAccumulated(t *testing.T) {
 	t.Parallel()
+	prefix := `{"expression":"` + strings.Repeat("1+", 1024)
+	want := prefix + `1"}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_a","name":"calculate","arguments":""}}`))
-		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":0,"delta":"{\"expression\":"}`))
-		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":0,"delta":"\"1+1\"}"}`))
+		delta, _ := json.Marshal(prefix)
+		fmt.Fprint(w, responsesSSEEvent(fmt.Sprintf(`{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":0,"delta":%s}`, delta)))
+		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":0,"delta":"1\"}"}`))
 		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.function_call_arguments.done","item_id":"fc_1","output_index":0}`))
 		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_a","name":"calculate"}}`))
 		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":3,"output_tokens":4}}}`))
@@ -2388,8 +2391,49 @@ func TestResponsesArgumentsDoneWithoutFieldKeepsAccumulated(t *testing.T) {
 	if len(result.ToolCalls) != 1 {
 		t.Fatalf("tool calls = %d, want 1", len(result.ToolCalls))
 	}
-	if got := result.ToolCalls[0].Function.Arguments; got != `{"expression":"1+1"}` {
-		t.Fatalf("arguments = %q, want the accumulated deltas %q", got, `{"expression":"1+1"}`)
+	if got := result.ToolCalls[0].Function.Arguments; got != want {
+		t.Fatalf("arguments = %q, want the accumulated deltas %q", got, want)
+	}
+}
+
+func TestAnthropicStreamKeepsBufferedToolArguments(t *testing.T) {
+	t.Parallel()
+	chunk := strings.Repeat("文", 512)
+	want := `{"text":"` + chunk + chunk + `"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		event := func(name, data string) {
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data)
+		}
+		event("message_start", `{"type":"message_start","message":{"id":"msg_1","usage":{"input_tokens":1}}}`)
+		for _, index := range []int{1, 3} {
+			event("content_block_start", fmt.Sprintf(`{"type":"content_block_start","index":%d,"content_block":{"type":"tool_use","id":"call_%d","name":"create","input":{}}}`, index, index))
+			for _, part := range []string{`{"text":"`, chunk, chunk, `"}`} {
+				delta, _ := json.Marshal(part)
+				event("content_block_delta", fmt.Sprintf(`{"type":"content_block_delta","index":%d,"delta":{"type":"input_json_delta","partial_json":%s}}`, index, delta))
+			}
+			event("content_block_stop", fmt.Sprintf(`{"type":"content_block_stop","index":%d}`, index))
+		}
+		event("message_delta", `{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":10}}`)
+		event("message_stop", `{"type":"message_stop"}`)
+	}))
+	defer server.Close()
+
+	a := newModelTestApp(t)
+	result, err := a.streamModelResponse(context.Background(), ConfigState{
+		APIFormat: apiFormatAnthropicMessages, BaseURL: server.URL,
+		APIKeys: []string{"test-key"}, MaxTokens: 4096,
+	}, "claude-test", []legacyopenai.ChatCompletionMessage{{Role: legacyopenai.ChatMessageRoleUser, Content: "create"}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.ToolCalls) != 2 {
+		t.Fatalf("tool calls = %d, want 2", len(result.ToolCalls))
+	}
+	for i, call := range result.ToolCalls {
+		if call.ID != fmt.Sprintf("call_%d", 2*i+1) || call.Function.Arguments != want {
+			t.Fatalf("tool %d lost its identity or buffered arguments", i)
+		}
 	}
 }
 
@@ -2402,7 +2446,9 @@ func TestResponsesArgumentsDoneFullValueStillWins(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_a","name":"calculate","arguments":""}}`))
-		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":0,"delta":"{\"expr"}`))
+		delta, _ := json.Marshal(`{"expression":"` + strings.Repeat("1+", 1024))
+		fmt.Fprint(w, responsesSSEEvent(fmt.Sprintf(`{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":0,"delta":%s}`, delta)))
+		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":0,"delta":"1\"}"}`))
 		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.function_call_arguments.done","item_id":"fc_1","output_index":0,"arguments":"{\"expression\":\"2+2\"}"}`))
 		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":3,"output_tokens":4}}}`))
 	}))

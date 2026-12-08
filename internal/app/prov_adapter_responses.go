@@ -116,6 +116,7 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 	// the captured reasoning items (see responseInputItemParamOfFunctionCall).
 	toolItemIDs := map[string]string{}
 	toolCalls := []legacyopenai.ToolCall{}
+	var argumentBuffers streamTextBuffers
 	toolIndexByOutput := map[int64]int{}
 	toolIndexByItemID := map[string]int{}
 	toolEventGate := newModelToolCallEventGate(func(event modelStreamEvent) {
@@ -206,7 +207,8 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 			}
 		case "response.function_call_arguments.delta":
 			idx := ensureResponsesToolCall(&toolCalls, toolIndexByOutput, toolIndexByItemID, int64(event.OutputIndex), event.ItemID)
-			toolCalls[idx].Function.Arguments += event.Delta
+			args := &toolCalls[idx].Function.Arguments
+			*args = argumentBuffers.append(idx, *args, event.Delta)
 			toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
 		case "response.function_call_arguments.done":
 			idx := ensureResponsesToolCall(&toolCalls, toolIndexByOutput, toolIndexByItemID, int64(event.OutputIndex), event.ItemID)

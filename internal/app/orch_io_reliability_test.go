@@ -11,9 +11,73 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	openai "github.com/sashabaranov/go-openai"
 )
+
+func TestForegroundCommandTimeoutTerminatesWithoutService(t *testing.T) {
+	a := newIsolatedTestApp(t)
+	t.Cleanup(a.stopAllServices)
+	cfg := ConfigState{Workspace: t.TempDir()}
+	cmd := "echo started; echo ready > ready.txt; sleep 5; echo unexpected > late.txt"
+	if commandShell(cmd, "").name == "powershell" {
+		cmd = "echo started; echo ready > ready.txt; Start-Sleep -Seconds 5; echo unexpected > late.txt"
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	timeout := make(chan time.Time, 1)
+	type completion struct {
+		result CommandResult
+		err    error
+	}
+	done := make(chan completion, 1)
+	go func() {
+		result, err := a.runCommandWithTimer(ctx, cfg, CommandRequest{Command: cmd}, timeout)
+		done <- completion{result, err}
+	}()
+	poll := time.NewTicker(5 * time.Millisecond)
+	defer poll.Stop()
+ready:
+	for {
+		select {
+		case finished := <-done:
+			t.Fatalf("command returned before the deadline: %+v", finished)
+		case <-ctx.Done():
+			t.Fatal("command did not start")
+		case <-poll.C:
+			if _, err := os.Stat(filepath.Join(cfg.Workspace, "ready.txt")); err == nil {
+				break ready
+			}
+		}
+	}
+	timeout <- time.Now()
+	select {
+	case finished := <-done:
+		r := finished.result
+		if finished.err != nil || !r.TimedOut || r.Cancelled || r.ExitCode == 0 || !strings.Contains(r.Output, "started") {
+			t.Fatalf("did not retain the terminal result and output: %+v", finished)
+		}
+	case <-ctx.Done():
+		t.Fatal("command did not terminate at the deadline")
+	}
+	if services := a.listServices().Services; len(services) != 0 {
+		t.Fatalf("timed-out command created a service: %+v", services)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Workspace, "late.txt")); !os.IsNotExist(err) {
+		t.Fatalf("command executed work after the deadline: %v", err)
+	}
+}
+
+// Exercise edits through the same scheduler and execution boundary as live runs.
+func (a *App) executeLocalEditToolBatch(ctx context.Context, cfg ConfigState, calls []openai.ToolCall) []toolResult {
+	results := make([]toolResult, len(calls))
+	a.executeStagedToolBatch(ctx, cfg, calls, detectToolBatchConflicts(cfg, calls),
+		func(ctx context.Context, _ int, call openai.ToolCall) toolResult {
+			return a.executeTool(ctx, cfg, "", call.Function.Name, []byte(call.Function.Arguments))
+		}, func(i int, _ openai.ToolCall, result toolResult, _ int64) { results[i] = result })
+	return results
+}
 
 func TestLocalEditStageIndependentFileCommits(t *testing.T) {
 	t.Parallel()
@@ -40,7 +104,7 @@ func TestLocalEditStageIndependentFileCommits(t *testing.T) {
 				func(ctx context.Context, i int, c openai.ToolCall) toolResult {
 					return a.executeTool(ctx, cfg, "test", c.Function.Name, []byte(c.Function.Arguments))
 				},
-				func(i int, _ openai.ToolCall, r toolResult, _ int64) { results[i] = r }, a.executeLocalEditToolBatch)
+				func(i int, _ openai.ToolCall, r toolResult, _ int64) { results[i] = r })
 			for i, p := range []string{"a.txt", "b.txt"} {
 				data, err := os.ReadFile(filepath.Join(cfg.Workspace, p))
 				if err != nil {
@@ -62,6 +126,82 @@ func TestLocalEditStageIndependentFileCommits(t *testing.T) {
 				if noMatch && p == "b.txt" && (results[i].OK || results[i].ErrorCode != "E_NO_MATCH") {
 					t.Fatalf("noMatch edit should fail independently: %#v", results[i])
 				}
+			}
+		})
+	}
+}
+
+func TestStagedEditsRespectRevokedExtraRoots(t *testing.T) {
+	a := newIsolatedToolTestApp(t)
+	extra := t.TempDir()
+	cfg := a.config
+	cfg.ExtraRoots = []string{extra}
+	calls := []openai.ToolCall{stagedCall("command", `{"command":"build"}`)}
+	for _, name := range []string{"a.txt", "b.txt"} {
+		path := filepath.Join(extra, name)
+		if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(map[string]any{"path": path, "changes": []TextChange{{OldText: "old", NewText: "new"}}, "stage": 1})
+		calls = append(calls, stagedCall("edit", string(raw)))
+	}
+	results := make([]toolResult, len(calls))
+	a.executeStagedToolBatch(t.Context(), cfg, calls, detectToolBatchConflicts(cfg, calls),
+		func(ctx context.Context, i int, c openai.ToolCall) toolResult {
+			if i == 0 {
+				a.publishSessionExtraRoots("session", nil)
+				return toolResult{OK: true}
+			}
+			return a.executeTool(ctx, cfg, "session", c.Function.Name, []byte(c.Function.Arguments))
+		}, func(i int, _ openai.ToolCall, r toolResult, _ int64) { results[i] = r })
+	for i, name := range []string{"a.txt", "b.txt"} {
+		if result := results[i+1]; result.OK || result.ErrorCode != "E_PATH_OUTSIDE" {
+			t.Errorf("revoked root still writable: %+v", result)
+		}
+		if data, err := os.ReadFile(filepath.Join(extra, name)); err != nil || string(data) != "old" {
+			t.Errorf("file changed after revocation: %q, %v", data, err)
+		}
+	}
+}
+
+func TestCancelledFileMutationsDoNotWriteAfterLock(t *testing.T) {
+	for _, name := range []string{"create", "delete"} {
+		t.Run(name, func(t *testing.T) {
+			a := newIsolatedToolTestApp(t)
+			path := filepath.Join(a.config.Workspace, "kept.txt")
+			if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			args := `{"path":"kept.txt","content":"overwritten","overwrite":true}`
+			if name == "delete" {
+				args = `{"paths":["kept.txt"],"recursive":false}`
+			}
+			parent, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ctx := &editCheckContext{Context: parent, checked: make(chan struct{})}
+			done := make(chan toolResult, 1)
+			a.fileOpsMu.Lock()
+			go func() { done <- a.executeTool(ctx, a.config, "session", name, []byte(args)) }()
+			select {
+			case <-ctx.checked:
+			case <-time.After(3 * time.Second):
+				cancel()
+				a.fileOpsMu.Unlock()
+				t.Fatal("tool did not reach cancellation check")
+			}
+			cancel()
+			a.fileOpsMu.Unlock()
+			var result toolResult
+			select {
+			case result = <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("cancelled tool did not finish")
+			}
+			if result.OK || result.ErrorCode != "E_CANCELLED" {
+				t.Errorf("cancelled %s returned %+v", name, result)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+				t.Errorf("cancelled %s changed file: %q, %v", name, data, err)
 			}
 		})
 	}

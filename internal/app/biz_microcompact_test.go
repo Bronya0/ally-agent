@@ -8,7 +8,11 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -568,7 +572,7 @@ func TestMicrocompactSkipsConflictingAddresses(t *testing.T) {
 func TestMicrocompactNoticeStaysSilentWhenItCannotHelp(t *testing.T) {
 	a := newIsolatedTestApp(t)
 	history := microcompactSizedHistory(microcompactQuota)
-	if notice := a.microcompactNotice("disabled", history, nil); notice != "" {
+	if notice, _ := a.microcompactNotice("disabled", history, nil); notice != "" {
 		t.Fatalf("a run without the tool must not be told to call it: %q", notice)
 	}
 	// Disk-restored placeholders fill the interval but have no ids to name.
@@ -577,7 +581,7 @@ func TestMicrocompactNoticeStaysSilentWhenItCannotHelp(t *testing.T) {
 			history[i].Content = toolResultPlaceholder
 		}
 	}
-	if notice := a.microcompactNotice("restored", history, microcompactNoticeTools()); notice != "" {
+	if notice, _ := a.microcompactNotice("restored", history, microcompactNoticeTools()); notice != "" {
 		t.Fatalf("a hint that can name nothing must stay silent: %q", notice)
 	}
 }
@@ -587,7 +591,7 @@ func TestMicrocompactIgnoresResultsWithoutShortIDs(t *testing.T) {
 	history := microcompactSizedHistory(microcompactQuota + 1)
 	history[1].Content = "// read | tool_call_id=call_0"
 	tools := microcompactNoticeTools()
-	if notice := a.microcompactNotice("old-results", history[:len(history)-2], tools); notice != "" {
+	if notice, _ := a.microcompactNotice("old-results", history[:len(history)-2], tools); notice != "" {
 		t.Fatal("old result counted toward the reminder quota")
 	}
 	call := microcompactCall("call_0", "r2")
@@ -602,13 +606,15 @@ func TestMicrocompactNoticeWaitsForAnotherInterval(t *testing.T) {
 	tools := microcompactNoticeTools()
 	history := microcompactSizedHistory(2 * microcompactQuota)
 	const session = "notice-interval"
-	if notice := a.microcompactNotice(session, history[:2*microcompactQuota], tools); notice == "" {
+	if notice, after := a.microcompactNotice(session, history[:2*microcompactQuota], tools); notice == "" {
 		t.Fatal("first interval did not offer cleanup")
+	} else {
+		a.recordMicrocompactNotice(session, after)
 	}
-	if notice := a.microcompactNotice(session, history[:len(history)-2], tools); notice != "" {
+	if notice, _ := a.microcompactNotice(session, history[:len(history)-2], tools); notice != "" {
 		t.Fatal("offered cleanup again before a full interval of new results")
 	}
-	if notice := a.microcompactNotice(session, history, tools); notice == "" {
+	if notice, _ := a.microcompactNotice(session, history, tools); notice == "" {
 		t.Fatal("new results did not make cleanup due again")
 	}
 }
@@ -658,6 +664,100 @@ func TestMainRunOffersMicrocompactAtTheIntervalMidTask(t *testing.T) {
 		if id, _, ok := parseTurnNotice(m); ok && id == microcompactName {
 			t.Fatal("microcompact notice entered the saved history")
 		}
+	}
+}
+
+func TestMicrocompactLegacyNameFollowsInjectedAvailability(t *testing.T) {
+	a := newIsolatedTestApp(t)
+	cfg := ConfigState{DisabledTools: []string{microcompactName}}
+	enabled := withBuiltinToolAvailability(t.Context(), microcompactNoticeTools())
+	for _, tc := range []struct {
+		name    string
+		ctx     context.Context
+		allowed bool
+	}{
+		{"existing", enabled, true},
+		{"fresh", withBuiltinToolAvailability(t.Context(), a.buildToolsForConfig(cfg)), false},
+		{"child", withBuiltinToolAvailability(enabled, a.subagentTools(ConfigState{})), false},
+		{"stateless", t.Context(), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := a.executeTool(tc.ctx, cfg, "legacy", microcompactLegacyName, []byte(microcompactCall("r1").Function.Arguments))
+			if result.OK != tc.allowed || (!tc.allowed && result.ErrorCode != "E_TOOL_DISABLED") {
+				t.Fatalf("allowed=%v, result=%+v", tc.allowed, result)
+			}
+		})
+	}
+}
+
+func TestMainRunMicrocompactNoticeSurvivesRejectedRequests(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		t.Run(fmt.Sprintf("retry=%v", retry), func(t *testing.T) {
+			h := &subagentReportHarness{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req subagentReportRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				h.mu.Lock()
+				h.sent = append(h.sent, req)
+				index := len(h.sent)
+				h.mu.Unlock()
+				if index == 1 {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusBadRequest)
+					fmt.Fprint(w, `{"error":{"message":"invalid signature for thinking block"}}`)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, subagentTextReply("done"))
+			}))
+			defer server.Close()
+			a := newIsolatedChatTestApp(t)
+			a.stats = nil
+			cfg := subagentReportBaseConfig(server.URL, a.config.Workspace)
+			cfg.ContextWindow = 200_000
+			if retry {
+				cfg.LLMRetries = 1
+			}
+			const session = "notice-recovery"
+			history := append([]openai.ChatCompletionMessage{{Role: "user", Content: "earlier task"}}, microcompactSizedHistory(microcompactQuota)...)
+			history = append(history, openai.ChatCompletionMessage{Role: "assistant", Content: "earlier answer"})
+			if err := a.saveHistory(session, history); err != nil {
+				t.Fatal(err)
+			}
+			a.runChat(t.Context(), "first", ChatRequest{SessionID: session, Message: "continue"}, cfg)
+			if !retry {
+				a.runChat(t.Context(), "resumed", ChatRequest{SessionID: session, Message: "try again"}, cfg)
+			}
+			a.runChat(t.Context(), "next", ChatRequest{SessionID: session, Message: "next task"}, cfg)
+			sent := h.recorded()
+			if len(sent) != 3 {
+				t.Fatalf("requests=%d, want rejected, accepted, next", len(sent))
+			}
+			for i, req := range sent {
+				notices := 0
+				for _, m := range req.Messages {
+					if id, _, ok := parseTurnNotice(m); ok && id == microcompactName {
+						notices++
+					}
+				}
+				want := 1
+				if i == 2 {
+					want = 0
+				}
+				if notices != want {
+					t.Errorf("request %d notices=%d, want %d", i, notices, want)
+				}
+			}
+			for _, m := range a.loadSessionHistoryCopy(session) {
+				if id, _, ok := parseTurnNotice(m); ok && id == microcompactName {
+					t.Fatal("transient reminder entered history")
+				}
+			}
+		})
 	}
 }
 

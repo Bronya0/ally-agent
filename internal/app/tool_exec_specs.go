@@ -82,7 +82,13 @@ func execCreate(a *App, call toolCall) (any, []string, error) {
 		return nil, warnings, err
 	}
 	var data any
-	a.withFileOpsLock(func() { data, err = a.createFileWithConfig(call.cfg, req) })
+	a.withFileOpsLock(func() {
+		if call.ctx.Err() != nil {
+			err = codedToolError("E_CANCELLED", call.ctx.Err())
+			return
+		}
+		data, err = a.createFileWithConfig(call.cfg, req)
+	})
 	if err != nil {
 		return data, warnings, err
 	}
@@ -103,7 +109,13 @@ func execDelete(a *App, call toolCall) (any, []string, error) {
 		return nil, warnings, err
 	}
 	var data any
-	a.withFileOpsLock(func() { data, err = a.deletePathsWithConfig(call.cfg, deletePaths, req.Recursive) })
+	a.withFileOpsLock(func() {
+		if call.ctx.Err() != nil {
+			err = codedToolError("E_CANCELLED", call.ctx.Err())
+			return
+		}
+		data, err = a.deletePathsWithConfig(call.cfg, deletePaths, req.Recursive)
+	})
 	if err != nil {
 		return data, warnings, err
 	}
@@ -119,9 +131,6 @@ func execCommand(a *App, call toolCall) (any, []string, error) {
 		return nil, warnings, err
 	}
 	data, err := a.runCommandWithConfig(call.ctx, call.cfg, req)
-	if err == nil {
-		a.invalidateWorkspaceMapCache(call.cfg)
-	}
 	return data, warnings, err
 }
 

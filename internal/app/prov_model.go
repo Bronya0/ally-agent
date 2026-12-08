@@ -2045,7 +2045,7 @@ func splitImageDataURL(value string) (string, string, bool) {
 // and every call stays pairable with its result.
 type toolCallAccumulator struct {
 	calls      []legacyopenai.ToolCall
-	argBuffers map[int]*strings.Builder
+	argBuffers streamTextBuffers
 	byIndex    map[int]int
 	byID       map[string]int
 	synthetic  map[int]bool
@@ -2246,30 +2246,7 @@ func (acc *toolCallAccumulator) appendArguments(slot int, fragment string) {
 	if fragment == "" || fragment == *current {
 		return
 	}
-	if *current == "" {
-		*current = fragment
-		return
-	}
-	// Keep small joins cheap. Larger streams can publish a string each time
-	// without copying the accumulated prefix or changing earlier snapshots.
-	const minBufferedArgs = 1024
-	size := len(*current) + len(fragment)
-	if size < minBufferedArgs {
-		*current += fragment
-		return
-	}
-	buf := acc.argBuffers[slot]
-	if buf == nil {
-		buf = new(strings.Builder)
-		buf.Grow(size)
-		buf.WriteString(*current)
-		if acc.argBuffers == nil {
-			acc.argBuffers = make(map[int]*strings.Builder)
-		}
-		acc.argBuffers[slot] = buf
-	}
-	buf.WriteString(fragment)
-	*current = buf.String()
+	*current = acc.argBuffers.append(slot, *current, fragment)
 }
 
 // nameContinues reports whether a fragment's tool name belongs to the call that

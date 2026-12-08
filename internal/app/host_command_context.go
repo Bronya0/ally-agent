@@ -73,7 +73,7 @@ func (a *App) syncCommandContext(sessionID string, messages []openai.ChatComplet
 	commands := map[string]bool{}
 	for _, m := range messages {
 		for _, call := range m.ToolCalls {
-			if call.Function.Name == "command" || call.Function.Name == "Bash" {
+			if name := normalizeToolName(call.Function.Name); name == "command" || name == "bash" {
 				commands[call.ID] = true
 			}
 		}

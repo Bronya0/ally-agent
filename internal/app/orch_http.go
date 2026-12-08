@@ -361,7 +361,9 @@ func (a *App) doHTTPRequest(parent context.Context, cfg ConfigState, req HTTPReq
 			if len(via) > 0 && via[len(via)-1] != nil && via[len(via)-1].URL != nil {
 				previousURL = via[len(via)-1].URL
 			}
-			sameOrigin := sameHTTPOrigin(previousURL, next.URL)
+			// A later same-origin hop at the destination must not restore the
+			// original credentials stripped by an earlier cross-origin redirect.
+			sameOrigin := sameHTTPOrigin(target, next.URL) && sameHTTPOrigin(previousURL, next.URL)
 			if !sameOrigin {
 				stripSensitiveRedirectHeaders(next.Header)
 			}

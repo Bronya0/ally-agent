@@ -767,7 +767,7 @@ func (m *scheduledTaskManager) runCommandTask(task ScheduledTask, ctx context.Co
 	result, runErr := m.app.runCommandWithTimer(ctx, cfg, CommandRequest{
 		Command: task.Command,
 		Timeout: timeout,
-	}, false, timeoutC)
+	}, timeoutC)
 	status := "completed"
 	summary := ""
 	errText := ""

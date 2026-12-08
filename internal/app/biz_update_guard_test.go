@@ -11,7 +11,7 @@ func TestUpdateBlocksAPIChat(t *testing.T) {
 		t.Run(operation, func(t *testing.T) {
 			a := &App{updateOperation: operation}
 			// The HTTP API uses this shared entry directly, without StartChat.
-			if _, err := a.startChatWithConfig(ChatRequest{}, ConfigState{}); err == nil || !strings.Contains(err.Error(), "update is being installed") {
+			if _, err := a.startChatWithConfig(ChatRequest{}, ConfigState{}, nil); err == nil || !strings.Contains(err.Error(), "update is being installed") {
 				t.Fatalf("expected update guard before task registration, got %v", err)
 			}
 		})

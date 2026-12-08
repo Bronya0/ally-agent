@@ -75,7 +75,7 @@ func functionTool(name, desc string, params map[string]any) openai.Tool {  // :4
 
 主会话首次请求固定内置工具集合。子代理和定时任务按各自获得的工具集合执行。MCP 启停与刷新保持协议工具声明稳定。管理器分页读取服务端的原始工具定义，连接恢复或收到列表变更通知后按服务器更新。
 
-运行时消息携带按服务器和工具名排序的 MCP 目录。「上下文加载 → MCP 工具清单」开启且 ToolExec 可用时，目录在同一会话只发送一次；目录变更不追加，成功压缩移除旧目录后才补新目录。关闭清单不停止连接、不改变工具权限；目录和系统前缀共用自动加载总预算，超限拒发而不静默隐藏工具。用 `ToolSearch({"query":["github.search_repositories","mysql.list_tables"]})` 一次取回多项完整定义。`query` 的每一项要么是精确的 `server_id.tool_name`，要么是服务器 ID，后者展开该服务器下全部工具；结果按传入顺序返回。没有模糊匹配，不确定名字就看目录。每项独立返回结果或错误，查询全程读取本地注册表。已知参数时可以直接用 `ToolExec({"name":"mysql.list_tables","arguments":{}})`。执行时检查目标是否仍可用，并按当前服务端 InputSchema 校验。工具名区分大小写，服务器 ID 中的点转义为 `%2E`。
+运行时消息携带按服务器和工具名排序的 MCP 目录。「上下文加载 → MCP 工具清单」开启且 ToolExec 可用时，目录在同一会话只发送一次；目录变更不追加，成功压缩移除旧目录后才补新目录。关闭清单不停止连接、不改变工具权限；目录和系统前缀共用自动加载总预算，超限拒发而不静默隐藏工具。用 `ToolSearch({"query":["github.search_repositories","mysql.list_tables"]})` 按需取完整定义。每项是精确 `server_id.tool_name` 或服务器 ID，后者展开该服务器已启用工具；按请求顺序分页，每页最多 20 项、64KiB JSON，`nextOffset` 非零时用相同 query 和该 offset 继续。单个超大定义返回明确错误，不截断 Schema。页面只复制本页定义；查询读取当前本地注册表，不固定跨页版本。没有模糊匹配，不确定名字就看目录。已知参数时可以直接用 `ToolExec({"name":"mysql.list_tables","arguments":{}})`。执行时检查目标是否仍可用，并按当前服务端 InputSchema 校验。工具名区分大小写，服务器 ID 中的点转义为 `%2E`。
 
 ## 三、分发层：`executeTool` 是唯一入口
 
@@ -158,6 +158,7 @@ return toolResult{OK: true, Data: data, Warnings: argWarnings}
 ```go
 type toolResult struct {                       // infra_result.go:19
     OK        bool   `json:"ok"`
+    Outcome   toolOutcomeState `json:"outcome,omitempty"`
     Data      any    `json:"data,omitempty"`
     Error     string `json:"error,omitempty"`
     ErrorCode string `json:"errorCode,omitempty"`
@@ -166,8 +167,10 @@ type toolResult struct {                       // infra_result.go:19
 }
 ```
 
-- **UI 通道**：`fullJSON` 进 `tool:result` / `tool:error` 事件（前端展示完整数据）。敏感凭据通过 `ssh_cluster` 安全资产池持久化并在模型侧严格脱敏，不再直接流经提示词历史。
+- **UI 通道**：结果进入 `tool:result` / `tool:error`，桌面在事件入口保留卡片所需的有界元数据。敏感凭据不进入 `ssh_cluster` 的模型摘要。
 - **模型通道**：`compactToolResultForModel`（`infra_result.go`）产出 `role=tool` 消息的 `Content`。
+
+`ok` 保留处理函数是否报错的兼容含义；`outcome` 表达操作结果：`succeeded`、`failed`、`partial`、`unknown`、`cancelled`、`skipped`。结构化业务失败（如 HTTP 404、命令非零退出、部分读失败）不再视为成功。阶段调度、历史状态和桌面卡片共用该结论。
 
 压缩是逐工具定制的——**给模型的视图和给人的视图本来就该不一样**：
 
@@ -176,15 +179,15 @@ type toolResult struct {                       // infra_result.go:19
 | `read` / `remote_read` | `// read | path | lines | total` 标签块，行号正文零转义；每次返回本次读取的有界正文，远端结果带节点别名 |
 | `read` 图片 | 内容转为后续 user 消息的图片输入，块里只留 `image="…"` 说明 |
 | 历史 `grep` 结果（仅保留显示） | `<ally-grep mode matched hits files next-offset>` 头 + `path:line: text` 行（count 模式为 `path: count=N`）；命中行文本按预算裁剪（`capGrepLineTexts`） |
-| `command` | `<ally-command exit timed-out promoted-to-service truncated reduced-from full>` 块，输出零转义落体；模型侧另有一条 12KB 预算（头 4KB + 尾 8KB，中间以省略标记替换，`reduced-from` 报裁剪前长度，尾部一行说清去哪里拿全量）；command 不回显（模型刚在参数里写过） |
+| `command` | 同步等待，`// command` 首行报告退出码、耗时及超时/取消状态；正文保留约 12 KiB，较大的完整输出写到有配额的本地日志，可用 `read` 读取。超时终止进程树，不转后台 |
 | `remote_run_command` | 命令结果首行带节点别名、退出码或信号、超时和取消。缺少退出回执时带 `remote-exit=unconfirmed`。有完整日志时标记 `log-location=local`，用本地 `read` 回看 |
 | `remote_transfer` | 按请求顺序报告每个文件的结果，区分已完成、失败与未执行。远端提交回执丢失时标记 `E_SSH_RESULT_UNKNOWN` |
 | `service` read/info | `<ally-svc-read>` / `<ally-svc>` 块（字节账目走属性），`list` 仍走 JSON |
 | `edit` / `create` | 自闭合属性标签；summary/validation 走属性，warnings 走尾部行（自由文本经 `neutralizeClosingMarkers` 中和标记形状） |
 | `delete` / `remote_delete_path` | `<ally-deleted deleted failed absent>` 块 + 每条路径一行 `<path value ok absent kind files dirs bytes error>`：单路径调用就是一个单槽批量，本地与远端同一份渲染（失败槽一眼可见，不用数行）。本来就不存在的路径报 `absent="true"`（`ok` 仍为 true，两个计数都不含它）——不报错、也不必重试 |
 | `fetch`（兼容历史 `http_request` / `web_fetch`） | `<ally-http>` / `<ally-fetch>` 块（砍 url/statusText 回显，链接作尾部行） |
-| `ToolExec` | 第三方无上限输出，统一夹到内置上限（`renderMcpResultForModel`） |
-| 任何失败 / 解码失败 | 回退 `fullJSON`（`marshalToolResultOrFallback`），永不因压缩丢信息 |
+| `ToolExec` | 在事件/历史 JSON 序列化前保留约 12KiB 预览，完整文本复用命令日志的大小配额和淘汰；超大错误同样有界并返回日志路径。MCP SDK 初次接收时的分配仍由 SDK 决定 |
+| 失败 | 保留错误代码、outcome 和有界诊断；需要完整文本时读取返回的日志路径 |
 
 正文或自由文本自带闭合标记形状时统一就地转义（`</ally-x` → `&lt;/ally-x`，收口在 `escapeClosingMarker`）：字面闭合标记只允许渲染器自己写的那一个，外部内容无法伪造块边界，也没有任何回退路径需要保 cap。转义在 cap 之后发生，极端对抗性内容（密集标记）最多膨胀约 1/3，测试按 1.5 倍上限覆盖。
 
@@ -197,7 +200,7 @@ type toolResult struct {                       // infra_result.go:19
 主循环与子代理共用 `orch_tool_stages.go` 的 `executeStagedToolBatch`。内置工具 schema 在 `functionTool` 统一声明可选非负整数 `stage`，省略为 0；调度器读取它，但不从执行参数中剥离。`ToolExec` 使用外层 `stage` 参与调度。嵌套的 `arguments.stage` 如有声明，按目标工具参数转发。
 
 - 同 stage 在配置的并发上限内执行；阶段按数字升序推进，数字允许不连续，与调用在响应中的排列顺序无关。
-- 当前阶段全部收尾后才能进入下一阶段。工具错误、命令非零退出、超时、取消或提升为后台服务都会阻断后续阶段；`E_DUPLICATE_TOOL_CALL` 通知本身不阻断，原始调用的成败仍然有效。
+- 当前阶段全部收尾后才能进入下一阶段。工具错误、部分失败、命令非零退出、超时或取消都会阻断后续阶段；`E_DUPLICATE_TOOL_CALL` 通知本身不阻断，原始调用的成败仍然有效。
 - 后续调用不执行，返回 `E_STAGE_BLOCKED`；若已有自己的冲突码，则保留原始原因。UI 隐藏纯跳过结果并移除占位卡片，模型仍收到配对结果。已完成的写入、安装和服务不回滚。
 - `wait` 是普通阶段调用，没有隐式排尾。例如修改放 stage 0，独立安装放 stage 1，启动服务放 stage 2，wait 放 stage 3，检查放 stage 4。
 - stage 不做结果插值。依赖前一步返回的服务 ID 等参数时，仍需分轮调用。

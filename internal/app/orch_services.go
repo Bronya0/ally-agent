@@ -78,16 +78,12 @@ const (
 )
 
 type managedService struct {
-	stopMu sync.Mutex
-	mu     sync.Mutex
-	info   ServiceInfo
-	cmd    *exec.Cmd
-	output *rollingBuffer
-	// cancel 只对 service start 启动的命令有意义（取消其 exec ctx）。
-	// 超时收编的服务没有自己的 ctx（进程归 command 路径的 cmd 所有，
-	// 且其 cmd.Cancel 已被置空以防误杀），停止一律走绑定身份的进程树
-	// 终止，因此 cancel 为 nil。
-	cancel    context.CancelFunc
+	stopMu    sync.Mutex
+	mu        sync.Mutex
+	info      ServiceInfo
+	cmd       *exec.Cmd
+	output    *rollingBuffer
+	cancel    context.CancelFunc // nil for restored service history
 	waitDone  chan struct{}
 	stopTree  func() error
 	stopError string // transient stop diagnostic; protected by mu
@@ -166,6 +162,9 @@ func (a *App) startServiceWithConfig(parent context.Context, cfg ConfigState, re
 // startServiceWithConfigLocked is the shared service startup path for callers
 // that already hold servicesStartMu, so restart can pair stop and start.
 func (a *App) startServiceWithConfigLocked(parent context.Context, cfg ConfigState, req StartServiceRequest) (ServiceInfo, error) {
+	if err := parent.Err(); err != nil {
+		return ServiceInfo{}, codedToolError("E_CANCELLED", err)
+	}
 	a.mu.Lock()
 	stopping := a.stopping
 	a.mu.Unlock()
@@ -291,22 +290,7 @@ func (a *App) startServiceWithConfigLocked(parent context.Context, cfg ConfigSta
 		drainTimer.Stop()
 		closeReaders()
 		// 所有管道已收尾。
-		service.mu.Lock()
-		service.updateOutputInfoLocked()
-		service.clearStopErrorLocked()
-		if service.info.Status != "stopped" {
-			service.info.StoppedAt = time.Now().Unix()
-			service.info.Status = "exited"
-			if waitErr != nil {
-				var exitErr *exec.ExitError
-				if errors.As(waitErr, &exitErr) {
-					service.info.ExitCode = exitErr.ExitCode()
-				} else {
-					service.info.Error = waitErr.Error()
-				}
-			}
-		}
-		service.mu.Unlock()
+		service.recordExit(waitErr)
 		cancel()
 		close(service.waitDone)
 		a.finalizeService(id, service)
@@ -470,6 +454,9 @@ func (a *App) restartServiceWithConfig(parent context.Context, cfg ConfigState, 
 	a.servicesStartMu.Lock()
 	defer a.servicesStartMu.Unlock()
 	for {
+		if err := parent.Err(); err != nil {
+			return ServiceInfo{}, codedToolError("E_CANCELLED", err)
+		}
 		a.servicesMu.Lock()
 		service := a.services[id]
 		a.servicesMu.Unlock()
@@ -492,6 +479,10 @@ func (a *App) restartServiceWithConfig(parent context.Context, cfg ConfigState, 
 			return ServiceInfo{}, codedToolError("E_SERVICE_NOT_FOUND", fmt.Errorf("no service with id %q in the current workspace; call service with action=list to see the ids that exist: %w", id, errServiceNotFound))
 		}
 
+		if err := parent.Err(); err != nil {
+			service.stopMu.Unlock()
+			return ServiceInfo{}, codedToolError("E_CANCELLED", err)
+		}
 		if _, err := a.stopServiceLocked(id, service); err != nil {
 			service.stopMu.Unlock()
 			return ServiceInfo{}, err
@@ -816,176 +807,21 @@ func (a *App) loadServiceHistory() error {
 	return nil
 }
 
-// ───────────────────────── Section 8b: Timed-out command promotion ─────────────────────────
-
-// errProcessAlreadyExited marks the promotion race where the command process
-// exited between the timeout firing and the registry takeover. The caller
-// falls back to the plain exit path instead of reporting an error.
-var errProcessAlreadyExited = errors.New("command process already exited")
-
-// promoteCommandParams bundles everything promoteTimedOutCommand needs to
-// adopt a running command process into the service registry without
-// restarting it (a restarted dev server would collide on its port).
-type promoteCommandParams struct {
-	cmd       *exec.Cmd
-	workspace string
-	command   string
-	cwd       string
-	startedAt time.Time
-	tee       *teeWriter
-	timeout   int
-	// waitDone 是 command 路径已经启动的 cmd.Wait 结果信道；收编成功后其
-	// 所有权移交给本函数（由 watchPromotedCommandExit 消费）。
-	waitDone <-chan error
-}
-
-// promoteTimedOutCommand adopts a still-running timed-out command into the
-// service registry: the original process keeps running, output is re-routed
-// into a rolling buffer (128 KiB recent tail), and the frontend sees it as a
-// normal service (service:update → task center). The caller stops touching
-// cmd/buf afterwards — ownership transfers here. cmd.Cancel is cleared so the
-// caller's deferred runCtx cancel cannot kill the adopted process.
-func (a *App) promoteTimedOutCommand(p promoteCommandParams) (ServiceInfo, error) {
-	a.servicesStartMu.Lock()
-	defer a.servicesStartMu.Unlock()
-	a.mu.Lock()
-	stopping := a.stopping
-	a.mu.Unlock()
-	if stopping {
-		return ServiceInfo{}, errors.New("application is shutting down")
-	}
-
-	if p.cmd == nil || p.cmd.Process == nil {
-		return ServiceInfo{}, errProcessAlreadyExited
-	}
-	// Already exited? cmd.Wait would have completed; ProcessState is only set
-	// after Wait returns, and our waiter goroutine still owns it at this point.
-	// isProcessAlive is the authoritative check for a live root process.
-	if !isProcessAlive(p.cmd.Process.Pid) {
-		return ServiceInfo{}, errProcessAlreadyExited
-	}
-
-	a.servicesMu.Lock()
-	activeCount := 0
-	for _, service := range a.services {
-		service.mu.Lock()
-		active := service.info.Status == "starting" || service.info.Status == "running"
-		service.mu.Unlock()
-		if active {
-			activeCount++
-		}
-	}
-	if activeCount >= maxActiveServices {
-		a.servicesMu.Unlock()
-		// Registry full: kill the tree and let the caller report a plain
-		// timeout. Better one dead command than a runaway service invisible
-		// to the task center.
-		_ = stopProcessTree(p.cmd.Process.Pid)
-		return ServiceInfo{}, codedToolError("E_SERVICE_LIMIT", fmt.Errorf("command timed out after %ds; service registry full (%d active), process tree killed — stop a service or raise the command timeout", p.timeout, maxActiveServices))
-	}
-	a.servicesMu.Unlock()
-
-	// 关键：收编即所有权移交。command 路径的 runCtx 在其 return 后会被
-	// defer cancel() 取消，而 cmd 仍挂在 exec.CommandContext(runCtx) 上——
-	// 置空 Cancel 让 os/exec 的 watchCtx 把进程放生（这是标准库文档支持的
-	// 用法）。停止服务走 stopService 的绑定身份的进程树终止，不依赖 cmd.Cancel。
-	// 本写入 happens-before 调用方 return（进而 happens-before cancel()），
-	// 与 watchCtx 的读取无竞态。
-	stopTree, err := serviceProcessStop(p.cmd.Process.Pid)
-	if err != nil {
-		return ServiceInfo{}, err
-	}
-	p.cmd.Cancel = nil
-
-	id := "svc_" + newID()
-	rolling := newRollingBuffer(serviceOutputLimit)
-	svc := &managedService{
-		info: ServiceInfo{
-			ID:             id,
-			Workspace:      filepath.ToSlash(p.workspace),
-			Name:           service.PromotedServiceName(p.command),
-			TimeoutSeconds: p.timeout,
-			Command:        p.command,
-			Cwd:            filepath.ToSlash(p.cwd),
-			PID:            p.cmd.Process.Pid,
-			Status:         "running",
-			StartedAt:      p.startedAt.Unix(),
-			Promoted:       true,
-		},
-		cmd:      p.cmd,
-		stopTree: stopTree,
-		output:   rolling,
-		waitDone: make(chan struct{}),
-	}
-
-	// 原子改道：把超时前已捕获的输出作为种子写进滚动缓冲，并切换写入目标
-	// （teeWriter.promoteTo）。任务中心预览与 service read 因此能看到启动日志
-	// （dev-server ready 行）而不是从空开始，切换点不丢字节也不重排。
-	p.tee.promoteTo(rolling)
-
-	a.servicesMu.Lock()
-	a.services[id] = svc
-	a.servicesMu.Unlock()
-	a.emitServiceUpdate(svc.snapshot())
-
-	// 接管退出链：command 路径的 waiter goroutine 把 cmd.Wait 结果交给我们，
-	// 我们负责把它翻译成服务的 exited 状态并 finalize。
-	a.watchPromotedCommandExit(svc, p.waitDone)
-	go func() {
-		<-svc.waitDone
-		a.finalizeService(id, svc)
-	}()
-
-	return svc.snapshot(), nil
-}
-
-// watchPromotedCommandExit lets the command path's cmd.Wait goroutine hand
-// the exit error to the promoted managedService without double-calling
-// cmd.Wait: it translates the raw wait error into the service exited state
-// and closes waitDone, which unblocks stopService waits and finalization.
-func (a *App) watchPromotedCommandExit(svc *managedService, waitDone <-chan error) {
-	go func() {
-		waitErr := <-waitDone
-		svc.mu.Lock()
-		svc.updateOutputInfoLocked()
-		svc.clearStopErrorLocked()
-		if svc.info.Status != "stopped" {
-			svc.info.StoppedAt = time.Now().Unix()
-			svc.info.Status = "exited"
-			if waitErr != nil {
-				var exitErr *exec.ExitError
-				if errors.As(waitErr, &exitErr) {
-					svc.info.ExitCode = exitErr.ExitCode()
-				} else {
-					svc.info.Error = waitErr.Error()
-				}
+func (s *managedService) recordExit(waitErr error) {
+	s.mu.Lock()
+	s.updateOutputInfoLocked()
+	s.clearStopErrorLocked()
+	if s.info.Status != "stopped" {
+		s.info.StoppedAt = time.Now().Unix()
+		s.info.Status = "exited"
+		if waitErr != nil {
+			var exitErr *exec.ExitError
+			if errors.As(waitErr, &exitErr) {
+				s.info.ExitCode = exitErr.ExitCode()
+			} else {
+				s.info.Error = waitErr.Error()
 			}
 		}
-		svc.mu.Unlock()
-		close(svc.waitDone)
-	}()
-}
-
-// promotedCommandResult builds the model-facing result for a command that was
-// promoted to a background service on timeout. The model must learn the new
-// service id and how to interact with it (read output, stop). A spill file from
-// before the promotion (output already past the in-memory cap) is reported too,
-// so the model does not mistake the truncated buffer for the complete output.
-func (a *App) promotedCommandResult(req CommandRequest, shell shellInvocation, cwd string, buf *limitedBuffer, timeout int, info ServiceInfo, outputFilePath string, outputFileSize int64) CommandResult {
-	result := CommandResult{
-		Command:           req.Command,
-		Cwd:               filepath.ToSlash(cwd),
-		Shell:             shell.name,
-		ShellPath:         shell.path,
-		Output:            commandOutputPreview(buf, outputFilePath),
-		ExitCode:          -1,
-		TimedOut:          true,
-		DurationMS:        int64(timeout) * 1000,
-		Truncated:         buf.truncated,
-		OutputFilePath:    outputFilePath,
-		OutputFileBytes:   outputFileSize,
-		PromotedToService: true,
 	}
-	result.Output += fmt.Sprintf("\n\n[命令在 %d 秒内未退出，已转为后台服务继续运行（未杀进程，端口/状态保持不变）]\n服务 ID: %s\n用 service 工具继续交互：action=read 查看输出（dev server ready 日志通常在尾部）、action=restart 重启、action=stop 停止、action=list 查看；任务中心面板也能看到该服务。若这本来就该是一次性命令，请 action=stop 停掉后自行修复超时问题。", timeout, info.ID)
-	return result
+	s.mu.Unlock()
 }

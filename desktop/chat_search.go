@@ -90,11 +90,11 @@ type chatSearch struct {
 	// messages it covered, the bytes before the last of them, and the bytes in all.
 	// A reply that keeps growing edits only its last message, so the frames during
 	// one stream rescan that message instead of the whole transcript.
-	scanCount  int
-	scanPrefix int
-	scanBytes  int
-	tailOnly   bool
-	appendOnly bool
+	scanCount      int
+	scanPrefix     int
+	scanBytes      int
+	tailOnly       bool
+	toolAppendOnly bool
 	// frameDoc and frameDocMessage are the document and message the block hook
 	// was last asked about, so the code-block hook that runs right after it can
 	// address the block's lines without parsing the message again.
@@ -223,9 +223,8 @@ func (a *desktop) chatSearchMatches(t *conversation) []chatSearchMatch {
 	if s.cacheKey != "" && s.lastQuery == chatSearchQueryKey(s) && time.Since(s.lastCompute) < chatSearchRestream {
 		return s.cache
 	}
-	s.cache, s.scanTruncated = a.chatSearchScan(t, s)
+	s.cache, s.scanTruncated = chatSearchScan(t.Messages, s)
 	s.cacheKey = key
-	s.byMessage = nil
 	s.byMessage = make(map[int]bool, len(s.cache))
 	for _, m := range s.cache {
 		s.byMessage[m.Message] = true
@@ -241,48 +240,31 @@ func (a *desktop) chatSearchMatches(t *conversation) []chatSearchMatch {
 // query is searched again.
 const chatSearchRestream = 150 * time.Millisecond
 
-// chatSearchScan answers a query over the transcript. A stream that keeps growing
-// edits only the last message, so when nothing else changed the earlier hits are
-// kept and one message is read again; any other change rescans everything.
-func (a *desktop) chatSearchScan(t *conversation, s *chatSearch) ([]chatSearchMatch, bool) {
+// chatSearchScan reuses matches for tool-only appends and scans only the last
+// message for streaming text. Other changes require a full bounded scan.
+func chatSearchScan(messages []map[string]any, s *chatSearch) ([]chatSearchMatch, bool) {
 	query := chatSearchQueryKey(s)
-	if s.appendOnly && !s.tailOnly && s.cacheKey != "" && s.lastQuery == query && !s.scanTruncated &&
-		s.scanCount <= len(t.Messages) && len(s.cache) < chatSearchMaxMatches {
-		out := append([]chatSearchMatch(nil), s.cache...)
-		prefix, total, truncated := s.scanPrefix, s.scanBytes, false
-		for i := s.scanCount; i < len(t.Messages); i++ {
-			prefix = total
-			if isToolRecord(t.Messages[i]) {
-				continue
-			}
-			content := messageDisplayContent(t.Messages[i])
-			if content == "" {
-				continue
-			}
-			out, truncated = chatSearchScanMessage(t.Messages[i], i, s, chatSearchMaxBytes-total, out)
-			total = prefix + min(len(content), chatSearchMaxBytes-prefix)
-			if truncated || len(out) >= chatSearchMaxMatches {
-				break
-			}
-		}
-		s.scanCount, s.scanPrefix, s.scanBytes, s.appendOnly = len(t.Messages), prefix, total, false
-		return out, truncated
+	if s.toolAppendOnly && !s.tailOnly && s.cacheKey != "" && s.lastQuery == query && s.scanCount <= len(messages) {
+		// Tool records are not searched. All previous bytes now precede the
+		// new tail; keep the matches and any existing truncation unchanged.
+		s.scanCount, s.scanPrefix, s.toolAppendOnly = len(messages), s.scanBytes, false
+		return s.cache, s.scanTruncated
 	}
 	if s.tailOnly && s.cacheKey != "" && s.lastQuery == query && !s.scanTruncated &&
-		s.scanCount == len(t.Messages) && s.scanCount > 0 {
-		out, truncated := chatSearchScanTail(t, s, s.scanCount-1)
-		s.scanBytes = s.scanPrefix + len(messageDisplayContent(t.Messages[s.scanCount-1]))
+		s.scanCount == len(messages) && s.scanCount > 0 {
+		out, truncated := chatSearchScanTail(messages, s, s.scanCount-1)
+		s.scanBytes = s.scanPrefix + len(messageDisplayContent(messages[s.scanCount-1]))
 		s.tailOnly = false
 		return out, truncated
 	}
-	out, truncated, prefix, total := chatSearchScanAll(t, s)
-	s.scanCount, s.scanPrefix, s.scanBytes, s.tailOnly, s.appendOnly = len(t.Messages), prefix, total, false, false
+	out, truncated, prefix, total := chatSearchScanAll(messages, s)
+	s.scanCount, s.scanPrefix, s.scanBytes, s.tailOnly, s.toolAppendOnly = len(messages), prefix, total, false, false
 	return out, truncated
 }
 
 // chatSearchScanTail keeps the hits of the messages before index last, which the
 // stream did not touch, and reads that one message again.
-func chatSearchScanTail(t *conversation, s *chatSearch, last int) ([]chatSearchMatch, bool) {
+func chatSearchScanTail(messages []map[string]any, s *chatSearch, last int) ([]chatSearchMatch, bool) {
 	out := make([]chatSearchMatch, 0, len(s.cache)+4)
 	for _, m := range s.cache {
 		if m.Message < last {
@@ -293,7 +275,7 @@ func chatSearchScanTail(t *conversation, s *chatSearch, last int) ([]chatSearchM
 	if budget <= 0 {
 		return out, true
 	}
-	matches, truncated := chatSearchScanMessage(t.Messages[last], last, s, budget, out)
+	matches, truncated := chatSearchScanMessage(messages[last], last, s, budget, out)
 	return matches, truncated
 }
 
@@ -326,22 +308,22 @@ func invalidateChatSearch(t *conversation) {
 	s.codeCache = nil
 	s.markdownCache = nil
 	// The shape may have changed, so the next scan starts from the beginning.
-	s.scanCount, s.scanPrefix, s.scanBytes, s.tailOnly, s.appendOnly = 0, 0, 0, false, false
+	s.scanCount, s.scanPrefix, s.scanBytes, s.tailOnly, s.toolAppendOnly = 0, 0, 0, false, false
 }
 
 // Tool records append without changing earlier searchable message content.
-func invalidateChatSearchAppend(t *conversation) {
+func invalidateChatSearchToolAppend(t *conversation) {
 	if t == nil || t.UI == nil {
 		return
 	}
 	s := &t.UI.Search
-	if s.tailOnly || (s.scanCount != len(t.Messages) && !s.appendOnly) {
+	if s.tailOnly || (s.scanCount != len(t.Messages) && !s.toolAppendOnly) {
 		invalidateChatSearch(t)
 		return
 	}
 	s.transcriptRevision++
 	s.frameKey, s.codeCache = "", nil
-	s.appendOnly = true
+	s.toolAppendOnly = true
 }
 
 // invalidateChatSearchTail is invalidateChatSearch for a reply that only grew its
@@ -413,7 +395,7 @@ func chatSearchCompute(t *conversation, s *chatSearch) []chatSearchMatch {
 // chatSearchComputeBounded is chatSearchScanAll without the byte accounting, for
 // callers that only want the hits.
 func chatSearchComputeBounded(t *conversation, s *chatSearch) ([]chatSearchMatch, bool) {
-	out, truncated, _, _ := chatSearchScanAll(t, s)
+	out, truncated, _, _ := chatSearchScanAll(t.Messages, s)
 	return out, truncated
 }
 
@@ -422,7 +404,7 @@ func chatSearchComputeBounded(t *conversation, s *chatSearch) ([]chatSearchMatch
 // later tail scan can stay inside the same budget. It never splits a message's
 // offsets: a visible result is always complete for its message, and later
 // messages may be outside the budget.
-func chatSearchScanAll(t *conversation, s *chatSearch) (out []chatSearchMatch, truncated bool, prefix, total int) {
+func chatSearchScanAll(messages []map[string]any, s *chatSearch) (out []chatSearchMatch, truncated bool, prefix, total int) {
 	s.candidateTruncated, s.highlightSkipped = false, false
 	if strings.TrimSpace(s.Query) == "" {
 		return nil, false, 0, 0
@@ -430,7 +412,7 @@ func chatSearchScanAll(t *conversation, s *chatSearch) (out []chatSearchMatch, t
 	if _, err := s.chatSearchPattern(); err != nil {
 		return nil, false, 0, 0
 	}
-	for i, m := range t.Messages {
+	for i, m := range messages {
 		prefix = total
 		if isToolRecord(m) {
 			continue

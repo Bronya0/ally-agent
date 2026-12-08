@@ -111,6 +111,7 @@ curl -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/questions"
 ```
 
 首次使用需先通过 API 配置模型并选择最近使用模型，或在发送消息时指定 `modelIndex`。
+发送消息时可用 `subagentModelIndex` 为本轮子代理选择模型，并在 `X-Subagent-Model-Identity` 中传入对应条目的 `identity`。省略时子代理跟随本轮主代理。详见[发送消息接口](api.md#post-apiv1sessionsidmessages--给会话发送消息)。
 MCP 配置通过 `PUT /api/v1/mcp/config` 注册并应用，业务扩展无需重新编译 Ally。
 未选择默认工作区时，MCP 仍会加载用户配置；stdio 子进程的默认工作目录是独立的空临时目录，退出时清理。
 这不是文件系统沙箱：MCP 进程仍拥有服务账户的文件权限。

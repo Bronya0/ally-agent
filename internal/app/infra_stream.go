@@ -25,6 +25,35 @@ type toolCallProgressEvent struct {
 	Payload map[string]any
 }
 
+// streamTextBuffers shares append-only storage across the protocol adapters.
+// Published strings stay immutable. An authoritative replacement resets the
+// buffer on the next delta instead of appending to the old value.
+type streamTextBuffers map[int]*strings.Builder
+
+func (buffers *streamTextBuffers) append(slot int, current, delta string) string {
+	if delta == "" {
+		return current
+	}
+	const minBufferedText = 1024
+	size := len(current) + len(delta)
+	if current == "" || size < minBufferedText {
+		delete(*buffers, slot)
+		return current + delta
+	}
+	buf := (*buffers)[slot]
+	if buf == nil || buf.String() != current {
+		buf = new(strings.Builder)
+		buf.Grow(size)
+		buf.WriteString(current)
+		if *buffers == nil {
+			*buffers = make(streamTextBuffers)
+		}
+		(*buffers)[slot] = buf
+	}
+	buf.WriteString(delta)
+	return buf.String()
+}
+
 // textDeltaCoalescer 把一个流式文本响应的增量合并成周期事件，档位取自
 // eventCadenceTable（就在本文件）。主对话（run:stream）与压缩总结
 // （compact:delta）共用它。

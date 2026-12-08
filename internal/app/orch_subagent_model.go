@@ -27,11 +27,11 @@ func missingSubagentModelError() error {
 
 // Resolve once against this run's model registry. An invalid selection only
 // affects delegations; the parent can still converse without a subagent.
-func withSubagentModelForRun(ctx context.Context, cfg ConfigState, selection *SubagentModelSelection) context.Context {
+func resolveSubagentModelForRun(cfg ConfigState, selection *SubagentModelSelection) *subagentModelForRun {
 	if selection == nil {
-		return ctx
+		return nil
 	}
-	resolved := subagentModelForRun{}
+	resolved := &subagentModelForRun{}
 	if index := exactModelIndex(cfg.Models, selection.Model); index >= 0 {
 		resolved.model = cfg.Models[index]
 		if selection.ReasoningEffort != "" {
@@ -40,7 +40,14 @@ func withSubagentModelForRun(ctx context.Context, cfg ConfigState, selection *Su
 	} else {
 		resolved.err = missingSubagentModelError()
 	}
-	return context.WithValue(ctx, subagentModelForRunKey{}, resolved)
+	return resolved
+}
+
+func withSubagentModelForRun(ctx context.Context, resolved *subagentModelForRun) context.Context {
+	if resolved == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, subagentModelForRunKey{}, *resolved)
 }
 
 // Keep live workspace grants and the parent's runtime settings. Replace only

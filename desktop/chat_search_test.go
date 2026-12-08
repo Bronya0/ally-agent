@@ -311,14 +311,16 @@ func TestChatSearchToolAppendsKeepResultsAndBudget(t *testing.T) {
 	a := &desktop{}
 	s := &conv.uiState().Search
 	s.Query = "needle"
-	if len(a.chatSearchMatches(conv)) != 1 {
+	first := a.chatSearchMatches(conv)
+	if len(first) != 1 {
 		t.Fatal("initial match missing")
 	}
 	for i := 0; i < 3; i++ {
 		a.applyToolEvent(conv, "tool:start", map[string]any{"toolCallId": fmt.Sprintf("tool-%d", i), "name": "read"})
 	}
 	s.lastCompute = time.Now().Add(-chatSearchRestream)
-	if len(a.chatSearchMatches(conv)) != 1 || s.scanCount != len(conv.Messages) || s.scanPrefix != len("needle") {
+	got := a.chatSearchMatches(conv)
+	if len(got) != 1 || &got[0] != &first[0] || s.scanCount != len(conv.Messages) || s.scanPrefix != len("needle") {
 		t.Fatal("tool appends lost the search cache or its byte accounting")
 	}
 	conv.Messages = append(conv.Messages, searchMessage("assistant", "needle again"))
@@ -326,6 +328,36 @@ func TestChatSearchToolAppendsKeepResultsAndBudget(t *testing.T) {
 	s.lastCompute = time.Now().Add(-chatSearchRestream)
 	if len(a.chatSearchMatches(conv)) != 2 {
 		t.Fatal("new searchable text was missed")
+	}
+}
+
+func TestChatSearchToolAppendPreservesPendingTextInvalidation(t *testing.T) {
+	for _, change := range []string{"tail", "history", "query"} {
+		t.Run(change, func(t *testing.T) {
+			conv := searchTranscript(searchMessage("user", "needle"), searchMessage("assistant", "needle"))
+			a, s := &desktop{}, &conv.uiState().Search
+			s.Query = "needle"
+			if len(a.chatSearchMatches(conv)) != 2 {
+				t.Fatal("initial matches missing")
+			}
+			want := 1
+			switch change {
+			case "tail":
+				conv.Messages[1]["content"] = "changed"
+				invalidateChatSearchTail(conv)
+			case "history":
+				conv.Messages[0]["content"] = "changed"
+				invalidateChatSearch(conv)
+			case "query":
+				s.Query = "absent"
+				want = 0
+			}
+			a.applyToolEvent(conv, "tool:start", map[string]any{"toolCallId": "read-later", "name": "read"})
+			s.lastCompute = time.Time{}
+			if got := a.chatSearchMatches(conv); len(got) != want {
+				t.Fatalf("tool append hid a pending %s change: got %d matches, want %d", change, len(got), want)
+			}
+		})
 	}
 }
 

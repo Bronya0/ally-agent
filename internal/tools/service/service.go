@@ -6,7 +6,7 @@
 // This file is part of ally-agent, licensed under the GNU General
 // Public License v3. See the LICENSE file for details.
 // Package service holds pure helpers for the service tool: a
-// thread-safe rolling output buffer and a long-running-command classifier.
+// thread-safe rolling output buffer.
 //
 // Nothing here may depend on App state, ConfigState, or *App receivers.
 // App-owned orchestration (process lifecycle, output streaming, service
@@ -14,7 +14,6 @@
 package service
 
 import (
-	"strings"
 	"sync"
 	"unicode/utf8"
 )
@@ -135,34 +134,4 @@ func AlignRuneStart(tail string) string {
 		}
 	}
 	return tail
-}
-
-// NormalizeCommand lower-cases the command and collapses runs of whitespace.
-// Used by the promoted-command service naming (command tools no longer
-// pre-classify: a command that outlives its timeout is promoted to a service
-// instead of being blocked or killed).
-func NormalizeCommand(command string) string {
-	return strings.ToLower(strings.Join(strings.Fields(command), " "))
-}
-
-// PromotedServiceName derives the display name for a service created by
-// promoting a timed-out command. It keeps the first two tokens of the command
-// (e.g. "npm run dev ..." → "npm run"), which is enough to recognize the
-// service in the task center without leaking a long command line into the
-// name field.
-func PromotedServiceName(command string) string {
-	fields := strings.Fields(NormalizeCommand(command))
-	if len(fields) == 0 {
-		return ""
-	}
-	if len(fields) == 1 {
-		return fields[0]
-	}
-	// 超时命令常带 shell 连接符（`sleep 6; go test`），第二个 token 若只剩
-	// `6;` 这种残尾，显示成服务名没有意义，直接砍掉。
-	second := strings.TrimRight(fields[1], ";&|<>")
-	if second == "" {
-		return fields[0]
-	}
-	return fields[0] + " " + second
 }

@@ -459,7 +459,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	}
 	beforeGroup := groupItem(m)
 	if m == nil {
-		invalidateChatSearchAppend(t)
+		invalidateChatSearchToolAppend(t)
 		m = map[string]any{"role": "tool_call", "toolCallId": id}
 		t.Messages = append(t.Messages, m)
 		index = len(t.Messages) - 1
@@ -486,7 +486,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 			t.markHistoryAt(index)
 		}
 	}()
-	for _, k := range []string{"name", "args", "result", "error", "errorCode", "durationMs", "mcpServer", "mcpTool", "purposeField", "argsStreaming"} {
+	for _, k := range []string{"name", "args", "result", "error", "errorCode", "outcome", "durationMs", "mcpServer", "mcpTool", "purposeField", "argsStreaming"} {
 		if v, ok := p[k]; ok {
 			if k == "args" {
 				delete(m, "createPreviewTrimmed")
@@ -509,6 +509,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	}
 	if name == "tool:error" {
 		delete(m, "argsStreaming")
+		delete(m, "result")
 		m["status"] = "error"
 		m["body"] = p["error"]
 	}
@@ -520,6 +521,9 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		m["status"] = "running"
 	}
 	normalizeToolMessage(m)
+	if name == "tool:result" || name == "tool:error" {
+		m["status"] = toolState(m)
+	}
 	if name == "tool:result" {
 		a.attachToolImage(t, m)
 	}
@@ -794,12 +798,14 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 			entry = map[string]any{"toolCallId": str(p, "toolCallId")}
 			tools = append(tools, entry)
 		}
-		for _, field := range []string{"name", "args", "summary", "error", "errorCode", "durationMs", "purposeField"} {
+		for _, field := range []string{"name", "args", "summary", "error", "errorCode", "durationMs", "purposeField", "outcome"} {
 			if v, ok := p[field]; ok {
 				entry[field] = v
 			}
 		}
 		entry["state"] = name
+		entry["toolState"] = strings.TrimPrefix(name, "sub:")
+		entry["status"] = toolState(entry)
 		row["toolCalls"] = tools
 	}
 	if (name == "sub:done" || name == "sub:error") && a.core != nil && a.win != nil {

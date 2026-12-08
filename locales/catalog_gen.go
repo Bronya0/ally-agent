@@ -4916,11 +4916,11 @@ func (msgs Messages) Ui03b7c7f1ce7f() string {
 	return Catalog.Format(msgs.locale, "ui_03b7c7f1ce7f", nil)
 }
 
-// Ui16e096e7531d says "command terminates the entire process group on cancellation; on timeout it is promoted to a background service and ke…"
+// Ui16e096e7531d says "A timeout or cancellation terminates the entire process group. Start a service explicitly to run in the background."
 // in the language the app shows.
 func Ui16e096e7531d() string { return In(i18n.Locale()).Ui16e096e7531d() }
 
-// Ui16e096e7531d says "command terminates the entire process group on cancellation; on timeout it is promoted to a background service and ke…"
+// Ui16e096e7531d says "A timeout or cancellation terminates the entire process group. Start a service explicitly to run in the background."
 // in the language of msgs.
 func (msgs Messages) Ui16e096e7531d() string {
 	return Catalog.Format(msgs.locale, "ui_16e096e7531d", nil)

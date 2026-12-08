@@ -45,6 +45,44 @@ func TestChatSearchLimitsRejectedRegexpCandidates(t *testing.T) {
 	}
 }
 
+func TestChatSearchBoundedPrefixSurvivesToolAppend(t *testing.T) {
+	for _, limit := range []string{"bytes", "matches", "candidates"} {
+		t.Run(limit, func(t *testing.T) {
+			content := "needle " + strings.Repeat("x", chatSearchMaxBytes)
+			query := chatSearch{Query: "needle"}
+			switch limit {
+			case "matches":
+				content = strings.Repeat("needle ", chatSearchMaxMatches+1)
+			case "candidates":
+				content = "a " + strings.Repeat("a", chatSearchMaxRegexCandidates+20)
+				query = chatSearch{Query: "a|$", Regexp: true, WholeWord: true}
+			}
+			conv := searchTranscript(searchMessage("assistant", content))
+			conv.uiState().Search = query
+			a, s := &desktop{}, &conv.uiState().Search
+			first := a.chatSearchMatches(conv)
+			if len(first) == 0 || (!s.scanTruncated && len(first) < chatSearchMaxMatches) {
+				t.Fatal("fixture did not reach a search limit with a retained match")
+			}
+			truncated, candidates := s.scanTruncated, s.candidateTruncated
+			a.applyToolEvent(conv, "tool:start", map[string]any{"toolCallId": "read-later", "name": "read"})
+			s.lastCompute = time.Time{}
+			got := a.chatSearchMatches(conv)
+			if len(got) != len(first) || &got[0] != &first[0] || s.scanTruncated != truncated || s.candidateTruncated != candidates {
+				t.Fatal("a non-searchable append rescanned or changed the bounded prefix")
+			}
+			conv.Messages[0]["content"] = "needle"
+			invalidateChatSearch(conv)
+			s.lastCompute = time.Time{}
+			s.Query, s.Regexp, s.WholeWord = "needle", false, false
+			got = a.chatSearchMatches(conv)
+			if len(got) != 1 || got[0].Message != 0 || s.scanTruncated || s.candidateTruncated {
+				t.Fatal("editing earlier text did not replace the bounded search")
+			}
+		})
+	}
+}
+
 func TestChatSearchLiteralFoldAndNonOverlappingRanges(t *testing.T) {
 	for _, tc := range []struct {
 		text, query string

@@ -20,6 +20,41 @@ import (
 	"time"
 )
 
+func TestRunStreamEmitterUsesHostPayload(t *testing.T) {
+	for _, headless := range []bool{false, true} {
+		sink, err := newNetworkEventSink("127.0.0.1:0", "", 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &App{events: sink}
+		if !headless {
+			// Capture the native payload through the same JSON boundary.
+			a.events = nativeEventSink{send: sink.Emit}
+		}
+		emitter := a.runStreamEmitter("run", "session")
+		emitter.addReasoning("思考")
+		emitter.flush()
+		events, _ := sink.ring.since(0)
+		if len(events) != 1 || events[0].Name != "run:stream" {
+			t.Fatalf("headless=%v: unexpected events: %+v", headless, events)
+		}
+		var payload struct {
+			RunID, SessionID string
+			ReasoningLen     int
+			Reasoning        *string
+		}
+		if err := json.Unmarshal(events[0].Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.RunID != "run" || payload.SessionID != "session" || payload.ReasoningLen != len("思考") {
+			t.Fatalf("headless=%v: lost routing or reasoning length: %+v", headless, payload)
+		}
+		if headless && (payload.Reasoning == nil || *payload.Reasoning != "思考") || !headless && payload.Reasoning != nil {
+			t.Fatalf("headless=%v: incorrect reasoning payload: %s", headless, events[0].Payload)
+		}
+	}
+}
+
 // ---- eventRing ----
 
 func TestEventRingAddAndSince(t *testing.T) {

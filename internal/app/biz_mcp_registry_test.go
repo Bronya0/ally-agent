@@ -263,12 +263,11 @@ func TestMcpToolSearchResolvesExactIDsAndServers(t *testing.T) {
 		if !res.OK {
 			t.Fatalf("search %s failed: %+v", raw, res)
 		}
-		payload, ok := res.Data.(map[string]any)
+		payload, ok := res.Data.(mcpSearchResult)
 		if !ok {
 			t.Fatalf("search %s returned %T", raw, res.Data)
 		}
-		tools, _ := payload["tools"].([]mcpSearchMatch)
-		return tools
+		return payload.Tools
 	}
 
 	// Exact IDs come back in the caller's order, each carrying its definition.
@@ -280,7 +279,7 @@ func TestMcpToolSearchResolvesExactIDsAndServers(t *testing.T) {
 		t.Fatalf("an exact hit must carry its definition: %+v", got[1])
 	}
 
-	// A bare server_id returns the whole group, not a page of it.
+	// This small server fits entirely in the first bounded page.
 	got = search(`{"query":["demo"]}`)
 	if len(got) != len(defs) || got[0].Name != "demo.compare" {
 		t.Fatalf("server_id returned %d of %d tools: %+v", len(got), len(defs), got)

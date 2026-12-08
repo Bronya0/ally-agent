@@ -197,7 +197,7 @@ func readCardSummary(name string, result map[string]any, forDisk bool) map[strin
 
 func readCardMetadata(result map[string]any, forDisk bool) map[string]any {
 	kept := make(map[string]any)
-	for _, key := range []string{"ok", "cancelled", "errorCode", "path", "startLine", "endLine", "totalLines", "emptyRange", "count", "hits", "truncated", "durationMs"} {
+	for _, key := range []string{"outcome", "ok", "cancelled", "errorCode", "path", "startLine", "endLine", "totalLines", "emptyRange", "count", "hits", "truncated", "durationMs"} {
 		switch value := result[key].(type) {
 		case string, bool, int, int64, float32, float64:
 			kept[key] = value

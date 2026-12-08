@@ -157,26 +157,39 @@ func (a *App) batchReadFilesWithContext(ctx context.Context, cfg ConfigState, re
 	}
 
 	results := make([]BatchReadResultItem, len(pending))
-	if len(pending) <= 1 {
-		// Fast path: 0 or 1 file — no goroutine overhead.
-		for i, p := range pending {
-			results[i] = a.batchReadOneWithContext(ctx, cfg, p.path, p.req)
+	var groups [][]int
+	positions := map[string]int{}
+	for i, p := range pending {
+		key := workspaceMapCacheKey(p.path)
+		if index, ok := positions[key]; ok {
+			groups[index] = append(groups[index], i)
+		} else {
+			positions[key] = len(groups)
+			groups = append(groups, []int{i})
 		}
-		return filteredBatchReadResult(results), nil
 	}
-	// Match the configured tool batch concurrency. Each result slot is written
-	// by exactly one goroutine, so no mutex is needed.
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, clampToolConcurrency(cfg.ToolConcurrency))
-	for i, p := range pending {
+	for _, indices := range groups {
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			for _, i := range indices {
+				results[i] = BatchReadResultItem{Req: pending[i].req, Path: pending[i].path, Error: ctx.Err().Error(), ErrorCode: "E_CANCELLED"}
+			}
+			continue
+		}
 		wg.Add(1)
-		sem <- struct{}{}
-		go func(idx int, path string, fileReq ReadFileRequest) {
+		work := func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			defer recoverTask("batch read")
-			results[idx] = a.batchReadOneWithContext(ctx, cfg, path, fileReq)
-		}(i, p.path, p.req)
+			a.batchReadGroup(ctx, cfg, pending, indices, results)
+		}
+		if len(groups) == 1 {
+			work()
+		} else {
+			go work()
+		}
 	}
 	wg.Wait()
 	return filteredBatchReadResult(results), nil
@@ -294,6 +307,23 @@ func (a *App) batchReadOneWithConfig(cfg ConfigState, path string, req ReadFileR
 }
 
 func (a *App) batchReadOneWithContext(ctx context.Context, cfg ConfigState, path string, req ReadFileRequest) BatchReadResultItem {
+	results := make([]BatchReadResultItem, 1)
+	a.batchReadGroup(ctx, cfg, []pendingReadItem{{path: path, req: req}}, []int{0}, results)
+	return results[0]
+}
+
+func (a *App) batchReadGroup(ctx context.Context, cfg ConfigState, pending []pendingReadItem, indices []int, results []BatchReadResultItem) {
+	var readErr error
+	defer func() {
+		if p := recover(); p != nil {
+			readErr = codedToolError("E_TOOL_PANIC", fmt.Errorf("read panic: %v", p))
+		}
+		if readErr != nil {
+			for _, i := range indices {
+				results[i] = BatchReadResultItem{Req: pending[i].req, Path: pending[i].path, Error: readErr.Error(), ErrorCode: batchReadErrorCode(readErr)}
+			}
+		}
+	}()
 	a.mu.Lock()
 	if a.fileReadSlots == nil {
 		a.fileReadSlots = make(chan struct{}, maxToolConcurrency)
@@ -304,16 +334,34 @@ func (a *App) batchReadOneWithContext(ctx context.Context, cfg ConfigState, path
 	case slots <- struct{}{}:
 		defer func() { <-slots }()
 	case <-ctx.Done():
-		return BatchReadResultItem{Path: path, Error: ctx.Err().Error(), ErrorCode: "E_CANCELLED"}
+		readErr = codedToolError("E_CANCELLED", ctx.Err())
+		return
 	}
 	if err := ctx.Err(); err != nil {
-		return BatchReadResultItem{Path: path, Error: err.Error(), ErrorCode: "E_CANCELLED"}
+		readErr = codedToolError("E_CANCELLED", err)
+		return
 	}
-	result, readErr := a.readFileWithConfig(cfg, req)
+	req := pending[indices[0]].req
+	for _, i := range indices {
+		if pending[i].req.StartLine < 0 {
+			req = pending[i].req
+			break
+		}
+	}
+	var snapshot readFileSnapshot
+	snapshot, readErr = a.loadReadFileSnapshot(cfg, req)
 	if readErr != nil {
-		return BatchReadResultItem{Req: req, Path: path, Error: readErr.Error(), ErrorCode: batchReadErrorCode(readErr)}
+		return
 	}
-	return batchReadResultItem(req, result)
+	for _, i := range indices {
+		item := pending[i]
+		result, err := snapshot(item.req)
+		if err != nil {
+			results[i] = BatchReadResultItem{Req: item.req, Path: item.path, Error: err.Error(), ErrorCode: batchReadErrorCode(err)}
+		} else {
+			results[i] = batchReadResultItem(item.req, result)
+		}
+	}
 }
 
 func batchReadResultItem(req ReadFileRequest, result ReadFileResult) BatchReadResultItem {
@@ -402,23 +450,35 @@ func (a *App) readImageWithConfig(cfg ConfigState, path string, req ReadFileRequ
 	}
 	name := filepath.Base(path)
 	notice := fmt.Sprintf("[Image: %s (%s, %d bytes)]", name, strings.ToUpper(strings.TrimPrefix(mime, "image/")), info.Size())
-	var dataURL string
+	var dataURL, sha256Hex string
 	switch {
 	case !injectableImageMime(mime):
 		notice += " (format not supported for image input)"
 	case info.Size() > maxReadImageBytes:
 		notice += " (too large to send as image input)"
 	default:
-		data, err := os.ReadFile(path)
+		file, err := os.Open(path)
 		if err != nil {
 			return ReadFileResult{}, err
 		}
-		dataURL = imageDataURL(mime, data)
+		data, err := io.ReadAll(io.LimitReader(file, maxReadImageBytes+1))
+		file.Close()
+		if err != nil {
+			return ReadFileResult{}, err
+		}
+		if len(data) > maxReadImageBytes {
+			notice += " (too large to send as image input)"
+		} else {
+			dataURL = imageDataURL(mime, data)
+			sha256Hex = read.HashBytes(data)
+		}
 	}
-	// Stream the hash without buffering an oversized image.
-	sha256Hex, err := read.HashFile(path)
-	if err != nil {
-		return ReadFileResult{}, err
+	if sha256Hex == "" {
+		// Unsupported/oversized images still use a bounded streaming hash.
+		sha256Hex, err = read.HashFile(path)
+		if err != nil {
+			return ReadFileResult{}, err
+		}
 	}
 	return ReadFileResult{
 		Path:          displayPathForConfig(cfg, path),
@@ -504,7 +564,7 @@ func collectReadImages(name string, result *toolResult) []readImageCandidate {
 	if result == nil || !result.OK || result.Data == nil {
 		return nil
 	}
-	switch name {
+	switch normalizeToolName(name) {
 	case "ask":
 		r, ok := result.Data.(AskResult)
 		if !ok {
@@ -566,10 +626,20 @@ func resolveReadFilePath(cfg ConfigState, requested string) (string, error) {
 	return path, nil
 }
 
+type readFileSnapshot func(ReadFileRequest) (ReadFileResult, error)
+
 func (a *App) readFileWithConfig(cfg ConfigState, req ReadFileRequest) (ReadFileResult, error) {
-	path, err := resolveReadFilePath(cfg, req.Path)
+	snapshot, err := a.loadReadFileSnapshot(cfg, req)
 	if err != nil {
 		return ReadFileResult{}, err
+	}
+	return snapshot(req)
+}
+
+func (a *App) loadReadFileSnapshot(cfg ConfigState, req ReadFileRequest) (readFileSnapshot, error) {
+	path, err := resolveReadFilePath(cfg, req.Path)
+	if err != nil {
+		return nil, err
 	}
 	// Detect images by content before the text read (which rejects binary).
 	// Only probe when the extension plausibly matches an image so non-image
@@ -582,16 +652,20 @@ func (a *App) readFileWithConfig(cfg ConfigState, req ReadFileRequest) (ReadFile
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
 		f, openErr := os.Open(path)
 		if openErr != nil {
-			return ReadFileResult{}, openErr
+			return nil, openErr
 		}
 		probe := make([]byte, 12)
 		n, readErr := f.Read(probe)
 		f.Close()
 		if readErr != nil && readErr != io.EOF {
-			return ReadFileResult{}, readErr
+			return nil, readErr
 		}
 		if mime := imageMimeFromHeader(probe[:n]); mime != "" {
-			return a.readImageWithConfig(cfg, path, req, mime)
+			result, err := a.readImageWithConfig(cfg, path, req, mime)
+			if err != nil {
+				return nil, err
+			}
+			return func(ReadFileRequest) (ReadFileResult, error) { return result, nil }, nil
 		}
 		// Fall through: not actually an image, treat as text.
 	}
@@ -600,7 +674,7 @@ func (a *App) readFileWithConfig(cfg ConfigState, req ReadFileRequest) (ReadFile
 	// Markdown with the anydoc skill and reads the converted output instead of
 	// receiving a generic E_BINARY_FILE failure.
 	if documentExtensionInRead(path) {
-		return ReadFileResult{}, codedToolError("E_DOCUMENT_UNSUPPORTED",
+		return nil, codedToolError("E_DOCUMENT_UNSUPPORTED",
 			fmt.Errorf("%s is an office/PDF document; read only supports plain text files. Convert it to Markdown first: load the anydoc skill (e.g. npx -y @firecrawl/anydoc %s -o converted.md), then read converted.md", filepath.Base(path), filepath.Base(path)))
 	}
 	data, info, err := readTextFile(path)
@@ -608,13 +682,23 @@ func (a *App) readFileWithConfig(cfg ConfigState, req ReadFileRequest) (ReadFile
 		if toolErrorCode(err) == "E_FILE_TOO_LARGE" && req.StartLine < 0 {
 			tail, size, tailErr := read.ReadTextTail(path)
 			if tailErr != nil {
-				return ReadFileResult{}, tailErr
+				return nil, tailErr
 			}
-			return buildReadOnlyTailResult(displayPathForConfig(cfg, path), tail, size, -req.StartLine), nil
+			return func(rangeReq ReadFileRequest) (ReadFileResult, error) {
+				if rangeReq.StartLine >= 0 {
+					return ReadFileResult{}, err
+				}
+				return buildReadOnlyTailResult(displayPathForConfig(cfg, path), tail, size, -rangeReq.StartLine), nil
+			}, nil
 		}
-		return ReadFileResult{}, err
+		return nil, err
 	}
-	return buildTextReadResult(displayPathForConfig(cfg, path), data, info.Size(), req)
+	text, ending, _ := normalizeText(data)
+	hash := read.HashBytes(data)
+	displayPath := displayPathForConfig(cfg, path)
+	return func(rangeReq ReadFileRequest) (ReadFileResult, error) {
+		return formatTextReadResult(displayPath, text, ending, hash, info.Size(), rangeReq)
+	}, nil
 }
 
 func buildReadOnlyTailResult(path string, data []byte, size int64, lines int) ReadFileResult {
@@ -634,6 +718,10 @@ func buildReadOnlyTailResult(path string, data []byte, size int64, lines int) Re
 // buildTextReadResult formats an already decoded text snapshot.
 func buildTextReadResult(path string, data []byte, size int64, req ReadFileRequest) (ReadFileResult, error) {
 	text, ending, _ := normalizeText(data)
+	return formatTextReadResult(path, text, ending, read.HashBytes(data), size, req)
+}
+
+func formatTextReadResult(path, text, ending, sha256Hex string, size int64, req ReadFileRequest) (ReadFileResult, error) {
 	preview, err := formatLineNumberReadPreviewRangeWithBudget(text, readRangeRequest{
 		StartLine:     req.StartLine,
 		EndLine:       req.EndLine,
@@ -644,7 +732,6 @@ func buildTextReadResult(path string, data []byte, size int64, req ReadFileReque
 	if err != nil {
 		return ReadFileResult{}, err
 	}
-	sha256Hex := read.HashBytes(data)
 	return ReadFileResult{
 		Path:                  path,
 		Content:               preview.Content,

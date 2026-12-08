@@ -8,7 +8,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -209,16 +208,20 @@ func TestHTTPRequestJSONBodyRawBytesForwardedExactly(t *testing.T) {
 
 func TestHTTPRequestRedirectStripsSensitiveHeadersAcrossOrigins(t *testing.T) {
 	t.Parallel()
-	received := make(chan http.Header, 1)
+	received := make(chan http.Header, 2)
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		received <- r.Header.Clone()
+		if r.URL.Path == "/redirect-again" {
+			http.Redirect(w, r, "/final", http.StatusFound)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	}))
 	defer target.Close()
 
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/final", http.StatusFound)
+		http.Redirect(w, r, target.URL+"/redirect-again", http.StatusFound)
 	}))
 	defer source.Close()
 
@@ -236,18 +239,20 @@ func TestHTTPRequestRedirectStripsSensitiveHeadersAcrossOrigins(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	headers := <-received
-	if got := headers.Get("Authorization"); got != "" {
-		t.Fatalf("expected Authorization to be stripped across origins, got %q", got)
-	}
-	if got := headers.Get("Cookie"); got != "" {
-		t.Fatalf("expected Cookie to be stripped across origins, got %q", got)
-	}
-	if got := headers.Get("X-Api-Key"); got != "" {
-		t.Fatalf("expected X-Api-Key to be stripped across origins, got %q", got)
-	}
-	if got := headers.Get("X-Test"); got != "keep-me" {
-		t.Fatalf("expected non-sensitive header to be preserved, got %q", got)
+	for range 2 {
+		headers := <-received
+		if got := headers.Get("Authorization"); got != "" {
+			t.Fatalf("expected Authorization to be stripped across origins, got %q", got)
+		}
+		if got := headers.Get("Cookie"); got != "" {
+			t.Fatalf("expected Cookie to be stripped across origins, got %q", got)
+		}
+		if got := headers.Get("X-Api-Key"); got != "" {
+			t.Fatalf("expected X-Api-Key to be stripped across origins, got %q", got)
+		}
+		if got := headers.Get("X-Test"); got != "keep-me" {
+			t.Fatalf("expected non-sensitive header to be preserved, got %q", got)
+		}
 	}
 }
 
@@ -812,8 +817,13 @@ func TestWaitToolSchemaAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	result := NewApp().executeTool(ctx, ConfigState{}, "session-1", "wait", []byte(`{"seconds":1,"reason":"service restart"}`))
-	if result.OK || result.ErrorCode != "E_WAIT_CANCELLED" {
-		t.Fatalf("expected cancelled wait, got %#v", result)
+	if result.OK || result.ErrorCode != "E_CANCELLED" {
+		t.Fatalf("expected cancellation before tool execution, got %#v", result)
+	}
+	// Once the handler runs, its cancellation retains the wait-specific code.
+	_, err := waitWithContext(ctx, WaitRequest{Seconds: 1, Reason: "service restart"})
+	if toolErrorCode(err) != "E_WAIT_CANCELLED" {
+		t.Fatalf("expected cancelled wait handler, got %v", err)
 	}
 }
 
@@ -2006,7 +2016,7 @@ func TestRunCommandNoKeywordBlocking(t *testing.T) {
 			continue
 		}
 		data, ok := result.Data.(CommandResult)
-		if !ok || data.PromotedToService {
+		if !ok || data.TimedOut || data.Cancelled || data.ExitCode != 0 {
 			t.Errorf("command %q should complete normally, got %#v", cmd, result.Data)
 		}
 	}
@@ -3707,26 +3717,30 @@ func TestExecuteToolEditRejectsTruncatedArguments(t *testing.T) {
 
 func TestPrepareToolCallsForExecutionRewritesInvalidJSONToMarker(t *testing.T) {
 	valid := `{"path":"sample.txt","changes":[{"oldText":"alpha","newText":"ALPHA"}]}`
-	prepared, executionArgs := prepareToolCallsForExecution([]openai.ToolCall{
+	calls := []openai.ToolCall{
 		{ID: "call_1", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "edit", Arguments: valid}},
 		{ID: "call_2", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "list_files"}},
 		{ID: "call_3", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "edit", Arguments: `{"path":"sample.txt","ver`}},
 		{ID: "call_4", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "read", Arguments: "   "}},
-	})
-	if len(prepared) != 4 || len(executionArgs) != 4 {
-		t.Fatalf("unexpected prepared result: %#v %#v", prepared, executionArgs)
 	}
-	if prepared[0].Function.Arguments != valid || executionArgs[0] != valid {
-		t.Fatalf("valid arguments must pass through unchanged: %q %q", prepared[0].Function.Arguments, executionArgs[0])
+	prepared := prepareToolCallsForExecution(calls)
+	if len(prepared) != 4 {
+		t.Fatalf("unexpected prepared result: %#v", prepared)
 	}
-	if prepared[1].Function.Arguments != "{}" || executionArgs[1] != "{}" {
-		t.Fatalf("empty arguments must normalize to {}: %q %q", prepared[1].Function.Arguments, executionArgs[1])
+	if prepared[0].Function.Arguments != valid {
+		t.Fatalf("valid arguments must pass through unchanged: %q", prepared[0].Function.Arguments)
 	}
-	if !toolcall.IsTruncatedArguments(prepared[2].Function.Arguments) || !toolcall.IsTruncatedArguments(executionArgs[2]) {
-		t.Fatalf("truncated arguments must use the marker on both paths: %q %q", prepared[2].Function.Arguments, executionArgs[2])
+	if prepared[1].Function.Arguments != "{}" {
+		t.Fatalf("empty arguments must normalize to {}: %q", prepared[1].Function.Arguments)
 	}
-	if prepared[3].Function.Arguments != "{}" || executionArgs[3] != "{}" {
-		t.Fatalf("whitespace-only arguments must normalize to {}: %q %q", prepared[3].Function.Arguments, executionArgs[3])
+	if !toolcall.IsTruncatedArguments(prepared[2].Function.Arguments) {
+		t.Fatalf("truncated arguments must use the marker: %q", prepared[2].Function.Arguments)
+	}
+	if prepared[3].Function.Arguments != "{}" {
+		t.Fatalf("whitespace-only arguments must normalize to {}: %q", prepared[3].Function.Arguments)
+	}
+	if calls[1].Function.Arguments != "" || toolcall.IsTruncatedArguments(calls[2].Function.Arguments) || calls[3].Function.Arguments != "   " {
+		t.Fatal("preparing calls mutated the provider's original snapshot")
 	}
 }
 
@@ -4176,57 +4190,7 @@ func TestCompactToolResultForModelNeutralizesRowBreaks(t *testing.T) {
 // list_files 路径自带闭合标记形状时统一就地转义（</ally-x → &lt;/ally-x），字面闭合
 // 标记只允许渲染器自己写的那一个；外部内容不能伪造块边界，且没有任何回退路径。
 
-// TestTeeWriterPromoteToPreservesAllOutput 锁定收编改道的原子性：promoteTo 在同一个
-// 临界区内把 primary 已捕获的输出作种子写进 sink 并切换目标，之后所有写入只进 sink。
-// 校验的是「服务侧缓冲」逐字节等于原始写入序列（种子 + 后续写入 = 全序列）：primary
-// 改道后并不清空（模型的截断报告还要读它），所以 primary + sink 的拼接天然重一份种子，
-// 不能拿它当无损判据。
-// 旧实现先 String() 快照、再置位 promoted，而 Write 是「判断后解锁、再写 primary」：
-// 并发写在解锁后才落到 primary、落在快照之后，这段日志就永远丢了。
-func TestTeeWriterPromoteToPreservesAllOutput(t *testing.T) {
-	const total = 20000
-	want := make([]byte, total)
-	for i := range want {
-		want[i] = byte(i)
-	}
-	primary := &limitedBuffer{limit: total + 1}
-	tw := &teeWriter{primary: primary}
-	var sink bytes.Buffer
-	// 先让写入侧跑出若干字节再改道：只有 primary 非空时种子路径才被覆盖，否则这个
-	// 测试会退化成空跑（改道抢在第一次写入之前，种子是空串）。
-	started := make(chan struct{})
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for i, b := range want {
-			_, _ = tw.Write([]byte{b})
-			if i == 1023 {
-				close(started)
-			}
-		}
-	}()
-	<-started
-	// 与写入并发改道：切换点落在任意位置都必须无损。
-	tw.promoteTo(&sink)
-	<-done
-
-	if got := sink.Bytes(); !bytes.Equal(got, want) {
-		t.Fatalf("promotion lost or reordered output: sink=%d want=%d", len(got), len(want))
-	}
-	if got := primary.String(); len(got) > len(want) || !bytes.HasPrefix(want, []byte(got)) {
-		t.Fatalf("primary must stay a prefix copy of the stream: primary=%d want=%d", len(got), len(want))
-	}
-	// 改道后写入只进 sink，primary 不再增长。
-	before := primary.Len()
-	_, _ = tw.Write([]byte("tail"))
-	if primary.Len() != before || !strings.HasSuffix(sink.String(), "tail") {
-		t.Fatalf("post-promotion write must go to the service buffer only: primary=%d sink=%q", primary.Len(), sink.String())
-	}
-}
-
-// TestFinalizeCommandSpillClosesFileAndReportsPath 锁定 spill 收尾契约（普通退出路径与
-// 超时收编路径共用）：关闭句柄（防 fd 泄漏）并把完整输出的落盘路径与体积回报给模型。
-// 全程在 TempDir 沙箱内，不碰真实磁盘路径。
+// TestFinalizeCommandSpill checks that completion closes the log and retains all output.
 func TestFinalizeCommandSpillClosesFileAndReportsPath(t *testing.T) {
 	buf := &limitedBuffer{limit: 8}
 	tw := &teeWriter{primary: buf, spillDir: t.TempDir()}

@@ -108,6 +108,7 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 	var stopReason string
 
 	for attempt := 0; attempt <= maxRetries; attempt++ {
+		var argumentBuffers, thinkingBuffers streamTextBuffers
 		assistant.Reset()
 		reasoning.Reset()
 		thinkingBlocks = thinkingBlocks[:0]
@@ -188,7 +189,8 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 					if delta.Thinking != "" {
 						reasoning.WriteString(delta.Thinking)
 						if idx, ok := blockThinkingIdx[ev.Index]; ok {
-							thinkingBlocks[idx].Thinking += delta.Thinking
+							text := &thinkingBlocks[idx].Thinking
+							*text = thinkingBuffers.append(idx, *text, delta.Thinking)
 						}
 						emitModelStreamEvent(onEvent, modelStreamEvent{ReasoningDelta: delta.Thinking})
 					}
@@ -203,7 +205,8 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 					}
 				case "input_json_delta":
 					if idx, ok := toolIndexByBlock[ev.Index]; ok {
-						toolCalls[idx].Function.Arguments += delta.PartialJSON
+						args := &toolCalls[idx].Function.Arguments
+						*args = argumentBuffers.append(idx, *args, delta.PartialJSON)
 						toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
 					}
 				}

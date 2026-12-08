@@ -193,9 +193,21 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 |------|------|------|------|
 | `message` | string | 是* | 消息文本；运行中排队追加 |
 | `attachments` | array | 否 | 空闲和运行中均接收；每项 `{name,type?,size?,kind?,dataUrl?,text?,filePath?}`，kind 为 image/text/file，图片使用 data URL |
-| `modelIndex` | int | 否 | 本回合使用 `GET /models` 的指定条目；缺省用最近使用模型，不更改全局模型选择；运行中携带此字段返回 409 |
+| `modelIndex` | int | 否 | 本轮主代理使用 `GET /models` 的指定条目，省略时使用最近使用模型 |
+| `subagentModelIndex` | int | 否 | 本轮子代理使用 `GET /models` 的指定条目及其思考强度，省略时跟随本轮主代理 |
 
 *带 `attachments` 时 `message` 可为空；否则必填。
+
+模型索引只在会话空闲时生效。显式传入 `modelIndex` 时，将对应条目的 `identity` 放入请求头 `X-Model-Identity`。显式传入 `subagentModelIndex` 时，将其条目的 `identity` 放入请求头 `X-Subagent-Model-Identity`。两项可独立传入，选择仅对本轮生效。
+
+例如，使用最近使用模型作为主代理，并为本轮子代理选择索引为 `1` 的模型。
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H "X-Subagent-Model-Identity: $SUBAGENT_IDENTITY" \
+  -d '{"message":"请让子代理复查方案","subagentModelIndex":1}' \
+  "$BASE/sessions/$SID/messages"
+```
 
 自动判断逻辑（与界面一致）：
 
@@ -206,7 +218,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 
 新回合的工作区与附加根目录取自该会话，不随用户当前打开的工作区变化。运行中可同时追加文本与附件，在下一步边界注入；压缩中不能启动新回合。会话必须先创建，不存在返回 404。
 
-错误：400 配置不完整（未配置模型/API Key/工作区）或消息为空；409 运行中排队失败（队列满）。
+主代理配置不完整、消息为空或模型索引非法时返回 400。模型身份缺失或过期、运行中指定模型或追加消息失败（如队列满）时返回 409。
 
 ### `POST /api/v1/sessions/{id}/cancel` — 终止会话当前运行
 
@@ -258,7 +270,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 | `models[].hasApiKey` / `apiKeyCount` | 密钥配置状态（**响应永不回传密钥明文**） |
 | `models[].customHeaderNames` | 该条目自定义请求头的键名列表（**只回传键名，永不回传值**，值可能携带网关凭据） |
 
-`identity` 是该条目**当前内容的指纹**（不含密钥本身）：任何字段被改过它都会变，旧 `identity` 一律返回 409。这是有意的破坏性变更：调用方要先 `GET /models` 取最新 `identity` 再写请求头。不带 `modelIndex` 的请求不受影响。
+`identity` 是条目当前配置的指纹，API Key 和密钥池不参与计算。按索引选用或编辑模型时，先用 `GET /models` 取得对应条目的最新 `identity`，再写入该操作要求的请求头。指纹不匹配时返回 409。
 
 ### `POST /api/v1/models` — 新建或更新模型配置
 

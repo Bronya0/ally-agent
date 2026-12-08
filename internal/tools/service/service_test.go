@@ -70,29 +70,6 @@ func BenchmarkRollingBufferSnapshot(b *testing.B) {
 	}
 }
 
-// TestPromotedServiceName 锁定晋升服务命名行为：取命令前两个 token，
-// 大小写归一，空白折叠；过短命令不越界。
-func TestPromotedServiceName(t *testing.T) {
-	cases := []struct {
-		command string
-		want    string
-	}{
-		{"npm run dev -- --host", "npm run"},
-		{"python manage.py runserver 0.0.0.0:8000", "python manage.py"},
-		{"  Vite  dev  ", "vite dev"},
-		{"go run .", "go run"},
-		{"sleep 6; echo done", "sleep 6"},
-		{"sleep", "sleep"},
-		{"", ""},
-		{"   ", ""},
-	}
-	for _, c := range cases {
-		if got := PromotedServiceName(c.command); got != c.want {
-			t.Errorf("PromotedServiceName(%q) = %q, want %q", c.command, got, c.want)
-		}
-	}
-}
-
 // TestTailStringKeepsRuneBoundaries 锁定截尾的字符边界契约：按字节切会让尾巴以
 // 半个多字节字符开头，进请求 JSON 时变成 U+FFFD（中文日志 3 字节/字，约 2/3 的
 // 切割点都落在字符中间）。非 UTF-8 输入（GBK 日志、二进制）必须原样返回字节。

@@ -1074,8 +1074,7 @@ type ServiceInfo struct {
 	OutputBytes     int64  `json:"outputBytes,omitempty"`
 	OutputTruncated bool   `json:"outputTruncated,omitempty"`
 	Error           string `json:"error,omitempty"`
-	// Promoted 标记该服务由超时命令收编而来（而非 service start 启动），
-	// 任务中心据此显示“超时转后台”徽标。
+	// Promoted and TimeoutSeconds are retained for older saved service records.
 	Promoted       bool `json:"promoted,omitempty"`
 	TimeoutSeconds int  `json:"timeoutSeconds,omitempty"`
 }
@@ -1115,9 +1114,6 @@ type CommandResult struct {
 	Cancelled       bool  `json:"cancelled"`
 	DurationMS      int64 `json:"durationMs"`
 	Truncated       bool  `json:"truncated"`
-	// PromotedToService 标记命令超时后已收编为后台服务：进程未死、端口未
-	// 释放，模型应改用 service 工具交互而不是重跑命令。
-	PromotedToService bool `json:"promotedToService,omitempty"`
 }
 
 type HTTPRequestToolRequest struct {
@@ -1621,12 +1617,12 @@ func (a *App) StartChat(req ChatRequest) (string, error) {
 		return "", err
 	}
 	cfg := a.effectiveConfig(req.Config)
-	return a.startChatWithConfig(req, cfg)
+	return a.startChatWithConfig(req, cfg, resolveSubagentModelForRun(cfg, req.SubagentModel))
 }
 
-// startChatWithConfig accepts a fully resolved config, including an API request's
-// model selection. Re-merging it would inherit empty fields from another model.
-func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState) (string, error) {
+// startChatWithConfig accepts the resolved main and optional subagent models.
+// Re-merging cfg would inherit empty fields from another model.
+func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *subagentModelForRun) (string, error) {
 	a.updateRunGate.RLock()
 	defer a.updateRunGate.RUnlock()
 	if a.updateBlocksRuns() {
@@ -1677,7 +1673,7 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState) (string, err
 		cancel()
 		return "", errSessionCompacting
 	}
-	ctx = withSubagentModelForRun(ctx, cfg, req.SubagentModel)
+	ctx = withSubagentModelForRun(ctx, subagent)
 	// Reserve the run before publishing its workspace/model so a rejected
 	// concurrent request cannot overwrite the active run's frozen context.
 	modelChanged := false
@@ -2371,28 +2367,19 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 		}
 
-		requestMessages := messages
 		requestTrigger := "agent_step"
 		if planChecked {
 			requestTrigger = "plan_check_followup"
 		}
-		if planCheckRequest != nil {
+		stepPlanCheck := planCheckRequest
+		planCheckRequest = nil
+		if stepPlanCheck != nil {
 			requestTrigger = "plan_check"
-			// Tail-appended on a copy: the host question is for this one request
-			// only, so the persisted history never carries it.
-			requestMessages = append(append(make([]openai.ChatCompletionMessage, 0, len(messages)+1), messages...), *planCheckRequest)
-			planCheckRequest = nil
-		}
-		// Use the history and tools after the auto-compaction check. The
-		// reminder applies to this request only.
-		if notice := a.microcompactNotice(sessionID, messages, tools); notice != "" {
-			requestMessages = append(append(make([]openai.ChatCompletionMessage, 0, len(requestMessages)+1), requestMessages...), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice})
 		}
 
-		toolCalls := []openai.ToolCall{}
 		var modelResp *modelStreamResult
 		var toolProgress *toolCallProgressTracker
-		var toolBatchID string
+		toolBatchID := fmt.Sprintf("%d", step)
 		var err error
 		// 一步内的适配器重试、换 key、上下文恢复和整轮重试共用预算。
 		maxTurnRetries := effectiveLLMRetries(cfg)
@@ -2402,13 +2389,21 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			return changed
 		})
 		for {
-			toolCalls = []openai.ToolCall{}
-			toolBatchID = fmt.Sprintf("%d", step)
+			// Rebuild transient notices from the current history after any recovery.
+			// Keep them through retries, but never append them to saved messages.
+			requestMessages := messages
+			notice, noticeAfter := a.microcompactNotice(sessionID, messages, tools)
+			if stepPlanCheck != nil || notice != "" {
+				requestMessages = append(make([]openai.ChatCompletionMessage, 0, len(messages)+2), messages...)
+				if stepPlanCheck != nil {
+					requestMessages = append(requestMessages, *stepPlanCheck)
+				}
+				if notice != "" {
+					requestMessages = append(requestMessages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice})
+				}
+			}
 			emittedEvents := false
-			streamDeltas := newRunStreamDeltaEmitter(runID, sessionID, a.emitMap())
-			// Only the headless network API consumes reasoning text. Desktop
-			// keeps its existing length-only events and avoids buffering it.
-			_, streamDeltas.includeReasoning = a.events.(*networkEventSink)
+			streamDeltas := a.runStreamEmitter(runID, sessionID)
 			toolProgress = newToolCallProgressTracker()
 			// 前缀冻结核：发之前与同一泳道上一次的指纹对一次，任何"改掉了已经发出去的
 			// 那段"都会留下一条可定位的记录（见 biz_context_lock.go）。只记录，不改请求
@@ -2454,8 +2449,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				if event.ToolCalls != nil {
 					emittedEvents = true
 					streamDeltas.flush()
-					toolCalls = cloneToolCalls(event.ToolCalls)
-					for _, toolEvent := range toolProgress.events(runID, sessionID, toolBatchID, toolCalls, toolEventMeta) {
+					for _, toolEvent := range toolProgress.events(runID, sessionID, toolBatchID, event.ToolCalls, toolEventMeta) {
 						a.emit(toolEvent.Name, toolEvent.Payload)
 					}
 				}
@@ -2468,6 +2462,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				err = emptyModelResponseError(modelResp)
 			}
 			if err == nil {
+				a.recordMicrocompactNotice(sessionID, noticeAfter)
 				break
 			}
 			if errors.Is(err, context.Canceled) {
@@ -2483,7 +2478,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					requestTrigger = "signature_recovery"
 					a.reasoningStash.clearReasoningScope(reasoningReplayScope(cfg))
 					messages = stripReasoningContent(messages)
-					requestMessages = messages
 					bd = syncBreakdown(messages, true)
 					a.emit("run:retry", map[string]any{"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1, "httpStatus": retryHTTPStatus(err), "reason": "reasoning signature cleared after provider 400"})
 					continue
@@ -2496,7 +2490,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, nil)
 					requestTrigger = "history_recovery"
 					messages = repaired
-					requestMessages = messages
 					bd = syncBreakdown(messages, true)
 					a.emit("run:retry", map[string]any{"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1, "httpStatus": retryHTTPStatus(err), "reason": "context sanitized after provider 400"})
 					continue
@@ -2524,7 +2517,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
 				messages = a.ensureMcpCatalog(ctx, cfg, newMessages)
 				bd = syncBreakdown(messages, true)
-				requestMessages = messages
 				a.emit("run:compacted", payload)
 				continue
 			}
@@ -2559,8 +2551,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// Keep the provider-facing history valid even when a streamed tool call
 		// ended mid-JSON: truncated arguments are rewritten to the explicit
 		// truncation marker for both replay and execution.
-		var toolExecutionArgs []string
-		toolCalls, toolExecutionArgs = prepareToolCallsForExecution(modelResp.ToolCalls)
+		toolCalls := prepareToolCallsForExecution(modelResp.ToolCalls)
 		if len(toolCalls) > 0 && toolProgress != nil {
 			for _, toolEvent := range toolProgress.forceEvents(runID, sessionID, toolBatchID, toolCalls, toolEventMeta) {
 				a.emit(toolEvent.Name, toolEvent.Payload)
@@ -2668,28 +2659,24 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			if o.result.OK {
 				a.emit("tool:result", mergeToolEventMeta(map[string]any{"runId": runID, "sessionId": sessionID, "toolBatchId": toolBatchID, "toolCallIndex": o.index, "toolCallId": o.callID, "name": o.name, "result": o.json, "durationMs": o.duration}, mcpExecEventMeta(o.name, toolCalls[o.index].Function.Arguments)))
 			} else {
-				a.emit("tool:error", mergeToolEventMeta(map[string]any{"runId": runID, "sessionId": sessionID, "toolBatchId": toolBatchID, "toolCallIndex": o.index, "toolCallId": o.callID, "name": o.name, "error": o.result.Error, "errorCode": o.result.ErrorCode, "durationMs": o.duration}, mcpExecEventMeta(o.name, toolCalls[o.index].Function.Arguments)))
+				a.emit("tool:error", mergeToolEventMeta(map[string]any{"runId": runID, "sessionId": sessionID, "toolBatchId": toolBatchID, "toolCallIndex": o.index, "toolCallId": o.callID, "name": o.name, "error": o.result.Error, "errorCode": o.result.ErrorCode, "outcome": o.result.outcome(), "durationMs": o.duration}, mcpExecEventMeta(o.name, toolCalls[o.index].Function.Arguments)))
 			}
 		}
 
 		executeCall := func(callCtx context.Context, idx int, c openai.ToolCall) toolResult {
-			executionArgs := c.Function.Arguments
-			if idx < len(toolExecutionArgs) && toolExecutionArgs[idx] != "" {
-				executionArgs = toolExecutionArgs[idx]
-			}
 			toolCtx := context.WithValue(callCtx, toolExecutionMetaContextKey{}, toolExecutionMeta{
 				runID: runID, sessionID: sessionID, toolBatchID: toolBatchID,
 				toolCallIndex: idx, toolCallID: c.ID, toolName: c.Function.Name, toolArgs: c.Function.Arguments,
 			})
 			toolCtx = withBlackboardReservation(toolCtx, blackboardNames[idx])
-			return a.executeTool(toolCtx, toolCfg, sessionID, c.Function.Name, []byte(executionArgs))
+			return a.executeTool(toolCtx, toolCfg, sessionID, c.Function.Name, []byte(c.Function.Arguments))
 		}
 		publishCall := func(idx int, c openai.ToolCall, r toolResult, duration int64) {
 			releaseBlackboardReservation(ctx, blackboardNames[idx])
 			rj, _ := json.Marshal(r)
 			fullJSON := string(rj)
 			o := toolOutcome{index: idx, callID: c.ID, name: c.Function.Name, result: r, json: fullJSON, modelJSON: compactToolResultForModel(c.Function.Name, r, fullJSON), duration: duration}
-			if c.Function.Name == "command" || c.Function.Name == "Bash" {
+			if name := normalizeToolName(c.Function.Name); name == "command" || name == "bash" {
 				a.rememberCommandContext(sessionID, c.ID, o.modelJSON)
 			}
 			outcomes[idx] = o
@@ -2701,7 +2688,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 			emitOutcome(o)
 		}
-		a.executeStagedToolBatch(ctx, toolCfg, toolCalls, toolConflicts, executeCall, publishCall, a.executeLocalEditToolBatch)
+		a.executeStagedToolBatch(ctx, toolCfg, toolCalls, toolConflicts, executeCall, publishCall)
 
 		// Did this batch do work the plan does not reflect? A batch that moved the
 		// plan answers that itself; only work done without a plan write leaves
@@ -2878,12 +2865,17 @@ func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name 
 		}
 	}()
 	// Normalize once at the boundary: lower-case and trim surrounding
-	// whitespace. There is no alias table behind it (shared.NormalizeName); MCP
-	// tools (mcp__*) pass through unchanged because their sanitized names are
-	// already lowercase.
+	// whitespace. The legacy microcompact spelling shares the canonical tool's
+	// availability and argument checks; it must not bypass a frozen tool list.
 	name = normalizeToolName(name)
+	if name == microcompactLegacyName {
+		name = microcompactName
+	}
 	if toolshared.IsBuiltinTool(name) && builtinToolDisabled(ctx, cfg, name) {
 		return toolErrorResult(codedToolError("E_TOOL_DISABLED", fmt.Errorf("工具 %q 已禁用，请勿再次调用该工具。", name)))
+	}
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(codedToolError("E_CANCELLED", err))
 	}
 
 	// 截断参数的 tool call 一律不执行：normalizeToolCalls 把流式截断的
@@ -2909,7 +2901,7 @@ func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name 
 	if err != nil {
 		return toolErrorResult(err)
 	}
-	return toolResult{OK: true, Data: data, Warnings: argWarnings}
+	return finishToolResult(toolResult{OK: true, Data: data, Warnings: argWarnings})
 }
 
 // normalizeSuggestItems trims, drops blanks, clips each item to the declared

@@ -7,12 +7,29 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	toolshared "ally-dev/internal/tools/shared"
+	"ally-dev/internal/tools/toolcall"
 	openai "github.com/sashabaranov/go-openai"
 )
+
+// prepareToolCallsForExecution keeps replay and execution on one normalized
+// copy. The marker makes truncated arguments valid JSON for providers while
+// refusing execution with E_TRUNCATED_ARGS until the model resends the call.
+func prepareToolCallsForExecution(calls []openai.ToolCall) []openai.ToolCall {
+	prepared := cloneToolCalls(calls)
+	for i := range prepared {
+		raw := toolcall.CleanArguments(prepared[i].Function.Arguments)
+		if strings.TrimSpace(raw) == "" {
+			raw = "{}"
+		}
+		prepared[i].Function.Arguments = toolcall.RepairTruncatedArguments(raw)
+	}
+	return prepared
+}
 
 // toolCallStage reads scheduling metadata without changing the tool arguments.
 // ToolExec uses its built-in envelope stage. Target arguments remain opaque.
@@ -46,41 +63,7 @@ func toolStageSucceeded(result toolResult) bool {
 	if result.ErrorCode == "E_DUPLICATE_TOOL_CALL" {
 		return true
 	}
-	if !result.OK {
-		return false
-	}
-	switch data := result.Data.(type) {
-	case CommandResult:
-		return data.ExitCode == 0 && !data.TimedOut && !data.Cancelled && !data.PromotedToService && !data.RemoteExitUnconfirmed
-	case *CommandResult:
-		return data != nil && toolStageSucceeded(toolResult{OK: true, Data: *data})
-	case AgentDelegateResult:
-		// A forced report closes the run, but does not establish that its task
-		// finished. Dependent stages must wait for the parent to inspect it.
-		return data.Status == "completed" && data.StopReason != "step_limit"
-	case *AgentDelegateResult:
-		return data != nil && toolStageSucceeded(toolResult{OK: true, Data: *data})
-	case DeletePathsResult:
-		return data.FailedCount == 0
-	case *DeletePathsResult:
-		return data != nil && data.FailedCount == 0
-	case RemoteTransferResult:
-		return data.FailedCount == 0 && data.SkippedCount == 0
-	case *RemoteTransferResult:
-		return data != nil && toolStageSucceeded(toolResult{OK: true, Data: *data})
-	case BatchReadResult:
-		if len(data.Missing) > 0 {
-			return false
-		}
-		for _, file := range data.Files {
-			if file.Error != "" {
-				return false
-			}
-		}
-	case *BatchReadResult:
-		return data != nil && toolStageSucceeded(toolResult{OK: true, Data: *data})
-	}
-	return true
+	return result.outcome() == toolSucceeded
 }
 
 // executeStagedToolBatch is the only scheduler for main and child agents.
@@ -92,7 +75,6 @@ func toolStageSucceeded(result toolResult) bool {
 func (a *App) executeStagedToolBatch(ctx context.Context, cfg ConfigState, calls []openai.ToolCall, conflicts map[int]error,
 	execute func(context.Context, int, openai.ToolCall) toolResult,
 	publish func(int, openai.ToolCall, toolResult, int64),
-	editBatch ...func(context.Context, ConfigState, []openai.ToolCall) []toolResult,
 ) {
 	groups := map[int64][]int{}
 	invalid := map[int]error{}
@@ -137,19 +119,6 @@ func (a *App) executeStagedToolBatch(ctx context.Context, cfg ConfigState, calls
 		results := make([]toolResult, len(indices))
 		durations := make([]int64, len(indices))
 		published := make([]bool, len(indices))
-		var editSlots []int
-		editPosition := map[int]int{}
-		if len(editBatch) > 0 {
-			for slot, index := range indices {
-				if normalizeToolName(calls[index].Function.Name) == "edit" && conflicts[index] == nil {
-					editPosition[slot] = len(editSlots)
-					editSlots = append(editSlots, index)
-				}
-			}
-		}
-		var editOnce sync.Once
-		var joined []toolResult
-		var editDuration int64
 		var wg sync.WaitGroup
 		for slot, index := range indices {
 			wg.Add(1)
@@ -164,30 +133,6 @@ func (a *App) executeStagedToolBatch(ctx context.Context, cfg ConfigState, calls
 				}()
 				if err := conflicts[index]; err != nil {
 					results[slot] = toolErrorResult(err)
-					return
-				}
-				if pos, ok := editPosition[slot]; ok && len(editSlots) > 1 {
-					editOnce.Do(func() {
-						joined = make([]toolResult, len(editSlots))
-						select {
-						case sem <- struct{}{}:
-							defer func() { <-sem }()
-						case <-ctx.Done():
-							for i := range joined {
-								joined[i] = toolErrorResult(codedToolError("E_CANCELLED", ctx.Err()))
-							}
-							return
-						}
-						batch := make([]openai.ToolCall, len(editSlots))
-						for i, index := range editSlots {
-							batch[i] = calls[index]
-						}
-						started := time.Now()
-						joined = editBatch[0](ctx, cfg, batch)
-						editDuration = time.Since(started).Milliseconds()
-					})
-					results[slot] = joined[pos]
-					durations[slot] = editDuration
 					return
 				}
 				select {

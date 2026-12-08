@@ -10,6 +10,20 @@ import (
 	"testing"
 )
 
+func TestServiceStartRejectsCancelledCaller(t *testing.T) {
+	a := newIsolatedToolTestApp(t)
+	t.Cleanup(a.stopAllServices)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := a.startServiceWithConfig(ctx, a.config, StartServiceRequest{Command: "echo should-not-start", Description: "test cancellation"})
+	if toolErrorCode(err) != "E_CANCELLED" {
+		t.Errorf("cancelled start returned %v", err)
+	}
+	if services := a.ListServices().Services; len(services) != 0 {
+		t.Fatalf("cancelled caller created services: %+v", services)
+	}
+}
+
 func TestServiceToolWorkspaceIsolation(t *testing.T) {
 	root := redirectAppStateDir(t)
 	workspaceA, workspaceB := filepath.Join(root, "a"), filepath.Join(root, "b")

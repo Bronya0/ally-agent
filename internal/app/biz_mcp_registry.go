@@ -190,7 +190,8 @@ func (t McpDiscoveredTool) validateArguments(args map[string]any) error {
 }
 
 type mcpSearchRequest struct {
-	Query []string `json:"query"`
+	Query  []string `json:"query"`
+	Offset int      `json:"offset,omitempty"`
 }
 
 type mcpExecRequest struct {
@@ -212,7 +213,7 @@ func mcpDefinitionMatch(tool McpDiscoveredTool) mcpSearchMatch {
 	}
 	return mcpSearchMatch{
 		Name:       mcpServerID(tool.ServerName) + "." + tool.Name,
-		Definition: deepCopyJSONValue(definition).(map[string]any),
+		Definition: definition,
 	}
 }
 
@@ -305,7 +306,7 @@ func (a *App) searchMcpTools(ctx context.Context, cfg ConfigState, req mcpSearch
 		}
 		return nil, codedToolError(code, errors.New(strings.Join(messages, "; ")))
 	}
-	return map[string]any{"tools": results}, nil
+	return pageMcpDefinitions(results, req.Offset)
 }
 
 func (a *App) execMcpTool(ctx context.Context, req mcpExecRequest) (any, error) {
@@ -322,9 +323,9 @@ func (a *App) execMcpTool(ctx context.Context, req mcpExecRequest) (any, error) 
 	}
 	result, err := manager.CallTool(ctx, server, name, args)
 	if err != nil {
-		return nil, err
+		return nil, retainToolTextError(toolWorkspace(ctx), err)
 	}
-	return map[string]any{"output": result}, nil
+	return retainToolTextOutput(toolWorkspace(ctx), result), nil
 }
 
 func (m *McpManager) toolCatalog(canSearch bool) string {

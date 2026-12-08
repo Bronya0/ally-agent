@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -257,8 +259,9 @@ func TestStagedBatchPublishesFileFailureBeforePeerFinishes(t *testing.T) {
 func TestToolStageSucceeded(t *testing.T) {
 	for _, data := range []any{
 		CommandResult{ExitCode: 1}, CommandResult{TimedOut: true}, CommandResult{Cancelled: true},
-		CommandResult{PromotedToService: true},
 		DeletePathsResult{FailedCount: 1}, BatchReadResult{Files: []BatchReadResultItem{{Error: "missing"}}},
+		HTTPRequestToolResult{Status: 500}, &HTTPRequestToolResult{Status: 404},
+		WebFetchResult{Status: 503}, &WebFetchResult{Status: 403},
 	} {
 		if toolStageSucceeded(toolResult{OK: true, Data: data}) {
 			t.Errorf("failure accepted: %+v", data)
@@ -266,6 +269,38 @@ func TestToolStageSucceeded(t *testing.T) {
 	}
 	if !toolStageSucceeded(toolResult{OK: true, Data: CommandResult{ExitCode: 0}}) {
 		t.Fatal("exit 0 rejected")
+	}
+}
+
+func TestHTTPFailureBlocksDependentStage(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusInternalServerError} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+				fmt.Fprint(w, "response detail")
+			}))
+			defer server.Close()
+			a := newIsolatedToolTestApp(t)
+			args, _ := json.Marshal(HTTPRequestToolRequest{Method: "GET", URL: server.URL})
+			calls := []openai.ToolCall{stagedCall("fetch", string(args)), stagedCall("command", `{"stage":1}`)}
+			results := make([]toolResult, 2)
+			nextRan := false
+			a.executeStagedToolBatch(t.Context(), a.config, calls, nil,
+				func(ctx context.Context, i int, call openai.ToolCall) toolResult {
+					if i == 1 {
+						nextRan = true
+						return toolResult{OK: true}
+					}
+					return a.executeTool(ctx, a.config, "http-stage", call.Function.Name, []byte(call.Function.Arguments))
+				}, func(i int, _ openai.ToolCall, result toolResult, _ int64) { results[i] = result })
+			response, ok := results[0].Data.(HTTPRequestToolResult)
+			if !results[0].OK || !ok || response.Status != status || response.Body != "response detail" {
+				t.Fatalf("HTTP response details lost: %+v", results[0])
+			}
+			if nextRan != (status == http.StatusOK) || (!nextRan && results[1].ErrorCode != "E_STAGE_BLOCKED") {
+				t.Fatalf("status=%d dependent ran=%v result=%+v", status, nextRan, results[1])
+			}
+		})
 	}
 }
 

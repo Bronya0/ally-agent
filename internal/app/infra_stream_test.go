@@ -14,6 +14,28 @@ import (
 	"time"
 )
 
+func TestStreamTextBuffersPreserveSnapshotsAndReplacements(t *testing.T) {
+	for _, replacement := range []string{"", "short", strings.Repeat("新", 600)} {
+		var buffers streamTextBuffers
+		prefix := strings.Repeat("a", 1536)
+		first := buffers.append(7, "", prefix)
+		published := buffers.append(7, first, "中")
+		other := buffers.append(13, "", strings.Repeat("b", 1200))
+		other = buffers.append(13, other, "文")
+		// These protocols append identical deltas too; Chat's duplicate
+		// suppression belongs to its accumulator, not the shared storage.
+		got := buffers.append(7, published, published)
+		if got != published+published || first != prefix || published != prefix+"中" || other != strings.Repeat("b", 1200)+"文" {
+			t.Fatal("buffering changed a snapshot, repeated delta or another slot")
+		}
+		got = buffers.append(7, replacement, "tail")
+		got = buffers.append(7, got, "end")
+		if got != replacement+"tailend" || published != prefix+"中" {
+			t.Fatal("a replacement reused stale data or changed a published snapshot")
+		}
+	}
+}
+
 // TestEmitThrottleWindowingAndForce locks the shared throttle primitive: the
 // window is empty on first use, small payloads bypass it, force re-bases the
 // window, and an event with no entry in eventCadenceTable is never throttled.

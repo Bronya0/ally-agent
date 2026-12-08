@@ -25,15 +25,50 @@ func modelIdentityToken(model ModelConfig) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func checkModelIdentity(r *http.Request, model ModelConfig) error {
-	supplied := strings.TrimSpace(r.Header.Get("X-Model-Identity"))
+const (
+	apiModelIdentityHeader         = "X-Model-Identity"
+	apiSubagentModelIdentityHeader = "X-Subagent-Model-Identity"
+)
+
+// Validate the entry in the same snapshot used to run the request.
+func apiModelAt(r *http.Request, models []ModelConfig, index int, identityHeader string) (ModelConfig, error) {
+	if index < 0 || index >= len(models) {
+		return ModelConfig{}, fmt.Errorf("model index out of range: %d", index)
+	}
+	model := models[index]
+	supplied := strings.TrimSpace(r.Header.Get(identityHeader))
 	if supplied == "" {
-		return fmt.Errorf("X-Model-Identity is required; use the identity from GET /models")
+		return ModelConfig{}, codedToolError("E_MODEL_IDENTITY", fmt.Errorf("%s is required; use the identity from GET /models", identityHeader))
 	}
 	if supplied != modelIdentityToken(model) {
-		return fmt.Errorf("model identity changed; refresh the model list")
+		return ModelConfig{}, codedToolError("E_MODEL_IDENTITY", fmt.Errorf("model identity changed; refresh the model list"))
 	}
-	return nil
+	return model, nil
+}
+
+func apiModelErrorStatus(err error) int {
+	if toolErrorCode(err) == "E_MODEL_IDENTITY" {
+		return http.StatusConflict
+	}
+	return http.StatusBadRequest
+}
+
+// apiModelConfig resolves only configured models; credentials never cross the API.
+func (a *App) apiModelConfig(r *http.Request, index *int) (ConfigState, error) {
+	cfg, err := a.getConfig()
+	if err != nil {
+		return ConfigState{}, err
+	}
+	if index == nil {
+		return expandLastUsedModel(cfg), nil
+	}
+	model, err := apiModelAt(r, cfg.Models, *index, apiModelIdentityHeader)
+	if err != nil {
+		return ConfigState{}, err
+	}
+	stripModelFields(&cfg)
+	applyModelEntry(&cfg, model)
+	return cfg, nil
 }
 
 // apiModelSummary 是模型条目的脱敏视图：绝不回传 apiKey / apiKeys 明文。
@@ -110,15 +145,12 @@ func (a *App) apiHandleSaveModel(w http.ResponseWriter, r *http.Request) {
 		inUse := false
 		if body.Index != nil {
 			index = *body.Index
-			if index < 0 || index >= len(cfg.Models) {
-				status = http.StatusBadRequest
-				return fmt.Errorf("model index out of range: %d", index)
-			}
-			if err := checkModelIdentity(r, cfg.Models[index]); err != nil {
-				status = http.StatusConflict
+			var err error
+			base, err = apiModelAt(r, cfg.Models, index, apiModelIdentityHeader)
+			if err != nil {
+				status = apiModelErrorStatus(err)
 				return err
 			}
-			base = cfg.Models[index]
 			inUse = cfg.LastUsedModel != nil && modelIndexByIdentity(cfg.Models, *cfg.LastUsedModel) == index
 		}
 		model, err := apiMergeModel(base, body.Model)
@@ -210,12 +242,8 @@ func (a *App) apiHandleDeleteModel(w http.ResponseWriter, r *http.Request) {
 	}
 	status := http.StatusInternalServerError
 	err = a.commitConfig(func(cfg *ConfigState) error {
-		if index >= len(cfg.Models) {
-			status = http.StatusBadRequest
-			return fmt.Errorf("model index out of range: %d", index)
-		}
-		if err := checkModelIdentity(r, cfg.Models[index]); err != nil {
-			status = http.StatusConflict
+		if _, err := apiModelAt(r, cfg.Models, index, apiModelIdentityHeader); err != nil {
+			status = apiModelErrorStatus(err)
 			return err
 		}
 		inUse := cfg.LastUsedModel != nil && modelIndexByIdentity(cfg.Models, *cfg.LastUsedModel) == index
@@ -246,14 +274,12 @@ func (a *App) apiHandleActivateModel(w http.ResponseWriter, r *http.Request) {
 	}
 	status := http.StatusBadRequest
 	if err := a.commitConfig(func(cfg *ConfigState) error {
-		if *body.Index < 0 || *body.Index >= len(cfg.Models) {
-			return fmt.Errorf("model index out of range: %d", *body.Index)
-		}
-		if err := checkModelIdentity(r, cfg.Models[*body.Index]); err != nil {
-			status = http.StatusConflict
+		model, err := apiModelAt(r, cfg.Models, *body.Index, apiModelIdentityHeader)
+		if err != nil {
+			status = apiModelErrorStatus(err)
 			return err
 		}
-		id := identityOfModel(cfg.Models[*body.Index])
+		id := identityOfModel(model)
 		cfg.LastUsedModel = &id
 		return nil
 	}); err != nil {

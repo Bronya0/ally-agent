@@ -17,8 +17,7 @@ import (
 // TestEveryBuiltinToolDeclaresItsResultProjection 兜住：新增内置工具必须在这张表
 // 里落一条，哪怕结论是「用原始 JSON」。执行体在 tool_exec_specs.go。
 //
-// 表用原始工具名做键，不做归一化：历史里可能躺着大小写或别名不同的调用
-// （replace_exact、http_request），它们各自一条，不共用命名规则。
+// 表用小写工具名做键；历史别名（replace_exact、http_request）保留各自投影。
 type toolSpec struct {
 	execute func(a *App, call toolCall) (data any, warnings []string, err error)
 	model   func(name string, result *toolResult, fullJSON string) string
@@ -587,7 +586,7 @@ func toolResultSummary(name string, result *toolResult) string {
 	if result == nil || result.Data == nil {
 		return ""
 	}
-	if spec, ok := toolSpecs[name]; ok && spec.summary != nil {
+	if spec, ok := toolSpecs[normalizeToolName(name)]; ok && spec.summary != nil {
 		return spec.summary(result)
 	}
 	return ""
@@ -596,6 +595,7 @@ func toolResultSummary(name string, result *toolResult) string {
 // compactToolDataForModel 是「结果数据 → 模型正文」的唯一入口：图片与 MCP 信封
 // 在表之前处理，其余查表，没登记的工具沿用原始 JSON。
 func compactToolDataForModel(name string, result toolResult, fullJSON string) string {
+	name = normalizeToolName(name)
 	// MCP tool output is third-party text with no producer-side cap; clamp it
 	// to the built-in bound so one runaway server cannot flood model context.
 	if isMcpToolFunctionName(name) || normalizeToolName(name) == mcpExecName {

@@ -19,11 +19,12 @@ import (
 )
 
 type toolResult struct {
-	OK        bool   `json:"ok"`
-	Data      any    `json:"data,omitempty"`
-	Error     string `json:"error,omitempty"`
-	ErrorCode string `json:"errorCode,omitempty"`
-	Details   any    `json:"details,omitempty"`
+	OK        bool             `json:"ok"`
+	Outcome   toolOutcomeState `json:"outcome,omitempty"`
+	Data      any              `json:"data,omitempty"`
+	Error     string           `json:"error,omitempty"`
+	ErrorCode string           `json:"errorCode,omitempty"`
+	Details   any              `json:"details,omitempty"`
 	// Warnings carries non-fatal notices (e.g. ignored unknown tool
 	// arguments) on successful results; error results never set it.
 	Warnings []string `json:"warnings,omitempty"`
@@ -41,7 +42,7 @@ func toolErrorResult(err error) toolResult {
 	if err == nil {
 		return toolResult{OK: true}
 	}
-	return toolResult{OK: false, Error: err.Error(), ErrorCode: toolErrorCode(err), Details: toolerrors.Details(err)}
+	return finishToolResult(toolResult{OK: false, Error: err.Error(), ErrorCode: toolErrorCode(err), Details: toolerrors.Details(err)})
 }
 
 func compactToolResultForModel(name string, result toolResult, fullJSON string) string {
@@ -54,6 +55,7 @@ func compactToolResultForModel(name string, result toolResult, fullJSON string) 
 		}
 		body, reduced := compactTextForModel(body, compactTextSpec{limit: maxModelToolOutput, head: modelToolHeadBytes, tail: modelToolTailBytes})
 		header := "// " + normalizeToolName(name)
+		header += " | outcome=" + string(result.outcome())
 		if result.ErrorCode != "" {
 			header += " | error=" + strconv.Quote(result.ErrorCode)
 		}
@@ -65,6 +67,13 @@ func compactToolResultForModel(name string, result toolResult, fullJSON string) 
 	out := compactToolDataForModel(name, result, fullJSON)
 	if !strings.HasPrefix(out, "// ") {
 		out = "// " + normalizeToolName(name) + "\n\n" + out
+	}
+	if state := result.outcome(); state != toolSucceeded {
+		i := strings.IndexByte(out, '\n')
+		if i < 0 {
+			i = len(out)
+		}
+		out = out[:i] + " | outcome=" + string(state) + out[i:]
 	}
 	if len(result.Warnings) > 0 {
 		i := strings.IndexByte(out, '\n')
@@ -648,9 +657,6 @@ func renderCommandResultForModel(r CommandResult) string {
 	if r.Cancelled {
 		b.WriteString(" | cancelled")
 	}
-	if r.PromotedToService {
-		b.WriteString(" | promoted-to-service")
-	}
 	if r.Truncated {
 		b.WriteString(" | truncated")
 	}
@@ -845,6 +851,9 @@ func renderServiceInfoResultForModel(r ServiceInfo) string {
 const mcpTruncationNote = "Output exceeded the model-context safety cap and was truncated (head+tail kept). Narrow the tool arguments or paginate via the server if it supports it."
 
 func renderMcpResultForModel(result toolResult, fullJSON string) string {
+	if data, ok := result.Data.(toolTextOutput); ok {
+		return renderToolTextOutput(data)
+	}
 	var r struct{ Output string }
 	if !decodeToolData(result.Data, &r) {
 		return "// mcp\n\n" + fullJSON
@@ -867,7 +876,18 @@ func neutralizeRowBreaks(v string) string {
 	return rowBreakReplacer.Replace(v)
 }
 
-func decodeToolData(data any, target any) bool {
+func decodeToolData[T any](data any, target *T) bool {
+	switch value := data.(type) {
+	case T:
+		*target = value
+		return true
+	case *T:
+		if value == nil {
+			return false
+		}
+		*target = *value
+		return true
+	}
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return false

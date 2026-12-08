@@ -453,26 +453,6 @@ func (a *App) apiHandleHealth(w http.ResponseWriter, r *http.Request) {
 	apiWriteOK(w, map[string]any{"service": "ally-api", "status": "ok"})
 }
 
-// apiModelConfig resolves only configured models; credentials never cross the API.
-func (a *App) apiModelConfig(r *http.Request, index *int) (ConfigState, error) {
-	cfg, err := a.getConfig()
-	if err != nil {
-		return ConfigState{}, err
-	}
-	if index == nil {
-		return expandLastUsedModel(cfg), nil
-	}
-	if *index < 0 || *index >= len(cfg.Models) {
-		return ConfigState{}, fmt.Errorf("model index out of range: %d", *index)
-	}
-	if err := checkModelIdentity(r, cfg.Models[*index]); err != nil {
-		return ConfigState{}, codedToolError("E_MODEL_IDENTITY", err)
-	}
-	stripModelFields(&cfg)
-	applyModelEntry(&cfg, cfg.Models[*index])
-	return cfg, nil
-}
-
 // apiHandleAIComplete is a tool-free, stateless call through the existing model
 // adapters. Its cancellation is scoped to this HTTP request.
 func (a *App) apiHandleAIComplete(w http.ResponseWriter, r *http.Request) {
@@ -495,11 +475,7 @@ func (a *App) apiHandleAIComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := a.apiModelConfig(r, body.ModelIndex)
 	if err != nil {
-		status := http.StatusBadRequest
-		if toolErrorCode(err) == "E_MODEL_IDENTITY" {
-			status = http.StatusConflict
-		}
-		apiWriteError(w, status, err.Error())
+		apiWriteError(w, apiModelErrorStatus(err), err.Error())
 		return
 	}
 	if strings.TrimSpace(cfg.Model) == "" {
@@ -757,9 +733,10 @@ func (a *App) apiHandleSessionStatus(w http.ResponseWriter, r *http.Request) {
 func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")
 	var body struct {
-		Message     string            `json:"message"`
-		Attachments []AttachmentInput `json:"attachments"`
-		ModelIndex  *int              `json:"modelIndex"`
+		Message            string            `json:"message"`
+		Attachments        []AttachmentInput `json:"attachments"`
+		ModelIndex         *int              `json:"modelIndex"`
+		SubagentModelIndex *int              `json:"subagentModelIndex"`
 	}
 	if err := apiDecodeBody(r, &body); err != nil {
 		apiWriteError(w, http.StatusBadRequest, err.Error())
@@ -775,6 +752,10 @@ func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 	if runID, running, _ := a.apiSessionRuntime(sessionID); running {
 		if body.ModelIndex != nil {
 			apiWriteError(w, http.StatusConflict, "modelIndex requires an idle session")
+			return
+		}
+		if body.SubagentModelIndex != nil {
+			apiWriteError(w, http.StatusConflict, "subagentModelIndex requires an idle session")
 			return
 		}
 		if message == "" && len(body.Attachments) == 0 {
@@ -794,12 +775,17 @@ func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := a.apiModelConfig(r, body.ModelIndex)
 	if err != nil {
-		status := http.StatusBadRequest
-		if toolErrorCode(err) == "E_MODEL_IDENTITY" {
-			status = http.StatusConflict
-		}
-		apiWriteError(w, status, err.Error())
+		apiWriteError(w, apiModelErrorStatus(err), err.Error())
 		return
+	}
+	var subagent *subagentModelForRun
+	if body.SubagentModelIndex != nil {
+		model, err := apiModelAt(r, cfg.Models, *body.SubagentModelIndex, apiSubagentModelIdentityHeader)
+		if err != nil {
+			apiWriteError(w, apiModelErrorStatus(err), "subagentModelIndex: "+err.Error())
+			return
+		}
+		subagent = &subagentModelForRun{model: model}
 	}
 	cfg.Workspace = snapshot.Workspace
 	cfg.ExtraRoots = cloneStringSlice(snapshot.ExtraRoots)
@@ -808,7 +794,7 @@ func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 		Message:          message,
 		Attachments:      body.Attachments,
 		syncSessionIndex: true,
-	}, cfg)
+	}, cfg, subagent)
 	if err != nil {
 		if errors.Is(err, errAppStopping) {
 			apiWriteError(w, http.StatusServiceUnavailable, err.Error())
