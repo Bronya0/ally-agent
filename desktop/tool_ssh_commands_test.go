@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"ally-dev/locales"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -79,10 +80,14 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 		t.Fatal(err)
 	}
 	first["args"], first["durationMs"] = string(args), 2000
-	second := groupCommand("second", "remote_run_command", "error")
+	// The tool can return successfully even when the remote process exits nonzero.
+	second := groupCommand("second", "remote_run_command", "success")
 	second["args"] = `{"target":"one","command":"echo second"}`
 	second["result"].(map[string]any)["exitCode"] = 7
-	conv := &conversation{ID: "ssh-tree", Messages: []map[string]any{first, second}}
+	timeout := groupCommand("timeout", "remote_run_command", "error")
+	timeout["args"] = `{"alias":"one","command":"echo timeout"}`
+	timeout["result"] = map[string]any{"exitCode": 137, "timedOut": true}
+	conv := &conversation{ID: "ssh-tree", Messages: []map[string]any{first, second, timeout}}
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
@@ -93,22 +98,33 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 			}
 		})
 	}, 680, 480)
-	for _, text := range []string{purpose, "echo second", "exit 0", "exit 7", "2s"} {
+	for _, text := range []string{purpose, "echo second", "exit 7", "2s", locales.Text("超时")} {
 		if !tt.HasText(text) {
 			t.Fatalf("default-open tree is missing %q", text)
 		}
 	}
-	if tt.HasText("printf end") || tt.HasText("OUTPUT-first") {
-		t.Fatal("command details should start collapsed")
+	statusDots := 0
+	for _, text := range tt.Texts() {
+		if text == toolStatusLabel("error") {
+			statusDots++
+		}
+	}
+	if statusDots != 1 {
+		t.Fatalf("only the group header should have an error dot, got %d", statusDots)
+	}
+	for _, text := range []string{"printf ", "OUTPUT-first", "exit 0", "exit 137", toolStatusLabel("success")} {
+		if tt.HasText(text) {
+			t.Fatalf("default-open tree shows redundant text %q", text)
+		}
 	}
 	if err := tt.Click("命令结果 first"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("printf end") || !tt.HasText("OUTPUT-first") || !tt.HasText("exit 0") {
+	if !tt.HasText("printf end") || !tt.HasText("OUTPUT-first") {
 		t.Fatalf("expanded command details: %v", tt.Texts())
 	}
-	if err := tt.Click("SSH Ran 2 commands · one"); err != nil {
+	if err := tt.Click("SSH Ran 3 commands · one"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

@@ -74,11 +74,12 @@ func (a *desktop) sshCommandTree(c *ui.Context, t *conversation, index int, rows
 		return group.status(rows, index)
 	})
 	tree.Children(func() {
-		title := fmt.Sprintf("SSH Ran %d commands", group.count)
-		if group.count == 1 {
-			title = "SSH Ran 1 command"
+		const prefix = "SSH Ran "
+		countText := "1 command"
+		if group.count != 1 {
+			countText = fmt.Sprintf("%d commands", group.count)
 		}
-		label := title
+		label := prefix + countText
 		if group.alias != "" {
 			label += " · " + group.alias
 		}
@@ -86,18 +87,15 @@ func (a *desktop) sshCommandTree(c *ui.Context, t *conversation, index int, rows
 			Height(24).Gap(gapTight).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer)
 		header.Children(func() {
 			toolStatusGutter(c, state)
-			accent := a.currentPalette().accent
-			ui.Text(c, title).FontSize(fsTool).TextColor(accent).LineHeight(1.4).Shrink(0).NoWrap()
+			ui.RichText(c,
+				ui.Span{Text: prefix, Color: a.currentPalette().accent},
+				ui.Span{Text: countText, Color: ink},
+			).FontSize(fsTool).LineHeight(1.4).Shrink(0).NoWrap()
 			if group.alias != "" {
 				alias := ui.Text(c, group.alias).FontSize(fsTool - 2).TextColor(ink).LineHeight(1.4).
 					SingleLine().MinWidth(0).MaxWidthPercent(24).Shrink(1)
 				uikit.Tooltip(c, alias, group.alias)
 			}
-			caret := "chevrondown"
-			if *collapsed {
-				caret = "chevron"
-			}
-			iconGlyph(c, caret, sizeCaretRow).Shrink(0).TextColor(ink).PassThrough()
 		})
 		if header.Clicked() {
 			*collapsed = !*collapsed
@@ -126,16 +124,20 @@ func (a *desktop) sshCommandBranch(c *ui.Context, t *conversation, index int, la
 	if command == "" {
 		command = str(m, "title")
 	}
-	preview := memoAt[textMemo](row, "command-preview").get(command, func(text string) string {
-		line, _, multiline := strings.Cut(text, "\n")
-		cut, truncated := cutRunes(strings.TrimSuffix(line, "\r"), 120)
-		if multiline || truncated {
-			return cut + "…"
+	purpose := toolPurpose(m, args)
+	summary := purpose
+	if purpose == "" {
+		summary = memoAt[textMemo](row, "command-preview").get(command, func(text string) string {
+			line, _, multiline := strings.Cut(text, "\n")
+			cut, truncated := cutRunes(strings.TrimSuffix(line, "\r"), 120)
+			if multiline || truncated {
+				return cut + "…"
+			}
+			return cut
+		})
+		if summary == "" {
+			summary = locales.Text("命令")
 		}
-		return cut
-	})
-	if preview == "" {
-		preview = locales.Text("命令")
 	}
 	open := memoAt[bool](row, "open")
 	state, result := toolState(m), toolResult(m)
@@ -149,18 +151,12 @@ func (a *desktop) sshCommandBranch(c *ui.Context, t *conversation, index int, la
 			button := ui.ButtonBase(c.Key(key+"-details")).Label(locales.Text("命令结果 ")+toolCardKey(t, index, m)).
 				FillWidth().MinWidth(0).Padding(1, 0).Gap(gapInline).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer)
 			button.Children(func() {
-				ui.Row(c.Key(key + "-summary")).Basis(0).Grow(1).MinWidth(0).Gap(gapInline).AlignItems(ui.Baseline).Children(func() {
-					if purpose := toolPurpose(m, args); purpose != "" {
-						ui.Text(c, purpose).FontSize(fsTool).LineHeight(1.4).MinWidth(0).MaxWidthPercent(70).Shrink(0)
-					}
-					ui.Text(c, preview).Font(monoFamily).FontSize(fsSmall).TextColor(ink).LineHeight(1.4).Shrink(1).MinWidth(0).SingleLine()
-				})
-				a.sshCommandOutcome(c, m, result, state)
-				caret := "chevron"
-				if *open {
-					caret = "chevrondown"
+				label := ui.Text(c.Key(key+"-summary"), summary).Basis(0).Grow(1).MinWidth(0).
+					FontSize(fsTool).TextColor(ink).LineHeight(1.4)
+				if purpose == "" {
+					label.Font(monoFamily).FontSize(fsSmall).SingleLine()
 				}
-				iconGlyph(c, caret, sizeCaretRow).Shrink(0).TextColor(ink)
+				a.sshCommandOutcome(c, m, result, state)
 			})
 			if button.Clicked() {
 				*open = !*open
@@ -177,10 +173,7 @@ func (a *desktop) sshCommandBranch(c *ui.Context, t *conversation, index int, la
 				if state == "running" || state == "pending" {
 					return
 				}
-				if state == "cancelled" {
-					cancelledResult(c, ink)
-				}
-				if warning := str(result, "outputWarning"); warning != "" {
+				if warning := str(result, "outputWarning"); state != "cancelled" && warning != "" {
 					toolWarning(c, warning, ink)
 				}
 				if state == "error" {
@@ -200,26 +193,29 @@ func (a *desktop) sshCommandBranch(c *ui.Context, t *conversation, index int, la
 	})
 }
 
-func (a *desktop) sshCommandOutcome(c *ui.Context, m, result map[string]any, state string) {
-	ink := a.secondaryInk()
-	exit := "exit —"
-	switch {
+func sshCommandIssue(result map[string]any) string {
+	switch signal := str(result, "exitSignal"); {
+	case boolOf(result, "timedOut"):
+		return locales.Text("超时")
 	case boolOf(result, "remoteExitUnconfirmed"):
-		exit = locales.Text("远端退出未确认")
-		ink = c.Theme().Danger
-	case str(result, "exitSignal") != "":
-		exit = "signal " + str(result, "exitSignal")
-		ink = c.Theme().Danger
-	case result["exitCode"] != nil:
-		exit = fmt.Sprintf("exit %v", result["exitCode"])
-		if num(result, "exitCode") != 0 {
-			ink = c.Theme().Danger
-		}
+		return locales.Text("远端退出未确认")
+	case signal != "":
+		return "signal " + signal
+	case num(result, "exitCode") != 0:
+		return fmt.Sprintf("exit %v", result["exitCode"])
+	default:
+		return ""
 	}
-	if boolOf(result, "timedOut") {
-		neutralChip(c, locales.Text("超时"))
+}
+
+func (a *desktop) sshCommandOutcome(c *ui.Context, m, result map[string]any, state string) {
+	issue := ""
+	if state == "success" || state == "error" {
+		issue = sshCommandIssue(result)
 	}
-	ui.Text(c, exit).Font(monoFamily).FontSize(fsSmall).TextColor(ink).Shrink(0).NoWrap()
+	if issue != "" {
+		ui.Text(c, issue).Font(monoFamily).FontSize(fsSmall).TextColor(c.Theme().Danger).Shrink(0).NoWrap()
+	}
 	ms := toolDuration(m, result)
 	if started, ok := m["startedAt"].(time.Time); ok && state == "running" {
 		ms = max(int64(1), c.Now().Sub(started).Milliseconds())
@@ -233,5 +229,7 @@ func (a *desktop) sshCommandOutcome(c *ui.Context, m, result map[string]any, sta
 		}
 	}
 	ui.Text(c, duration).Font(monoFamily).FontSize(fsSmall).TextColor(a.secondaryInk()).Shrink(0).NoWrap()
-	toolStatusIcon(c, state)
+	if issue == "" && state != "success" {
+		toolStatusIcon(c, state)
+	}
 }
