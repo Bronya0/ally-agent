@@ -101,7 +101,7 @@ func (a *desktop) cancelConversation(t *conversation) {
 		return
 	}
 	if t.Busy {
-		t.Status = locales.Text("正在取消…")
+		t.Status = ""
 		if t.RunID == "" {
 			t.CancelRequested = true
 		} else {

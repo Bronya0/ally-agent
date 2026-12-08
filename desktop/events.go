@@ -148,7 +148,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			id := t.RunID
 			t.CancelRequested = false
 			a.job(func() error { return a.core.CancelRun(id) })
-			t.Status = locales.Text("正在取消…")
+			t.Status = ""
 		}
 		ui.ThinkingBytes = 0
 		// send already requested the end. Preserve any manual scroll made
@@ -336,8 +336,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			if msg == "" {
 				msg = locales.Text("运行失败")
 			}
-			t.Status = msg
-			appendRunError(t, msg, str(p, "status"))
+			applyRunFailure(t, msg, str(p, "status"))
 		}
 		idx := lastContentIndex(t.Messages)
 		if idx >= 0 {
@@ -383,7 +382,12 @@ func settleRunningToolMessages(t *conversation, status, reason string) {
 	}
 }
 
-func appendRunError(t *conversation, msg, status string) {
+func applyRunFailure(t *conversation, msg, status string) {
+	if status == "cancelled" {
+		t.Status = ""
+		return
+	}
+	t.Status = msg
 	if hasErrorTail(t.Messages, msg) {
 		return
 	}
