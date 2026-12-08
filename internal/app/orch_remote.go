@@ -602,6 +602,9 @@ func (a *App) remoteRunCommand(ctx context.Context, req RemoteRunCommandRequest)
 	status, err := refreshHostKeyAndRetry(func() (sshclient.CommandStatus, error) {
 		return a.sshPool.Command(ctx, key, version, cfg, req.Command, shell, time.Duration(timeout)*time.Second, writer)
 	})
+	if errors.Is(err, sshclient.ErrCancelSignalWrite) {
+		a.logAppError("SSH command cancellation signal write failed", "alias", rt.Raw, "error", err.Error())
+	}
 	unknown := errors.Is(err, sshclient.ErrResultUnknown)
 	if err != nil && !status.Started && !unknown {
 		return CommandResult{}, remoteSSHError(fmt.Errorf("ssh %s: %w", rt.Host, err))

@@ -27,6 +27,8 @@ type CommandStatus struct {
 	Duration  time.Duration
 }
 
+var ErrCancelSignalWrite = errors.New("could not write SSH KILL request")
+
 type commandPlatform struct {
 	shell   string
 	timeout string
@@ -73,7 +75,7 @@ func (p *Pool) commandPlatform(ctx context.Context, entry *poolEntry) (commandPl
 		output := &limitedWriter{limit: 8192}
 		probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		status, err := p.execOnTransport(probeCtx, entry, command, output, io.Discard, false)
+		status, err := p.execOnTransport(probeCtx, entry, command, output, io.Discard, nil)
 		if err != nil {
 			if errors.Is(err, ErrResultUnknown) {
 				if probeCtx.Err() != nil {
@@ -157,51 +159,79 @@ func (w *lockedOutput) Write(data []byte) (int, error) {
 	return w.w.Write(data)
 }
 
-// Command sends exactly one noninteractive exec request for the user's command.
-// A confirmed remote exit, including a nonzero exit, is returned as status.
+// Command sends exactly one noninteractive exec request. Explicit cancellation
+// of a running command returns after the KILL write, not after an exit receipt.
 func (p *Pool) Command(ctx context.Context, key string, version uint64, cfg Config, command, shell string, timeout time.Duration, output io.Writer) (CommandStatus, error) {
 	status := CommandStatus{ExitCode: -1}
 	if strings.TrimSpace(command) == "" || strings.ContainsRune(command, 0) || timeout <= 0 {
 		return status, errors.New("SSH command requires non-empty text without NUL and a positive timeout")
 	}
-	err := p.withTransport(ctx, key, version, cfg, func(entry *poolEntry) error {
-		platform, err := p.commandPlatform(ctx, entry)
-		if err != nil {
+	if output == nil {
+		output = io.Discard
+	}
+	merged := &lockedOutput{w: output}
+	type outcome struct {
+		status CommandStatus
+		err    error
+	}
+	done := make(chan outcome, 1)
+	var once sync.Once
+	finish := func(status CommandStatus, err error) {
+		once.Do(func() { done <- outcome{status, err} })
+	}
+	// The worker keeps the pool lease until channel teardown, even when the
+	// caller has already moved on after writing KILL.
+	go func(status CommandStatus) {
+		err := p.withTransport(ctx, key, version, cfg, func(entry *poolEntry) error {
+			platform, err := p.commandPlatform(ctx, entry)
+			if err != nil {
+				return err
+			}
+			line, usedShell, err := platform.commandLine(command, shell, timeout)
+			if err != nil {
+				return err
+			}
+			started := time.Now()
+			runCtx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			status, err = p.execOnTransport(runCtx, entry, line, merged, merged, func(sendErr error) {
+				finish(CommandStatus{Started: true, Cancelled: true, ExitCode: -1, Shell: usedShell, Duration: time.Since(started)}, sendErr)
+			})
+			status.Duration = time.Since(started)
+			status.Shell = usedShell
 			return err
-		}
-		line, usedShell, err := platform.commandLine(command, shell, timeout)
-		if err != nil {
-			return err
-		}
-		if output == nil {
-			output = io.Discard
-		}
-		merged := &lockedOutput{w: output}
-		started := time.Now()
-		runCtx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		status, err = p.execOnTransport(runCtx, entry, line, merged, merged, true)
-		status.Duration = time.Since(started)
-		status.Shell = usedShell
-		return err
-	})
-	return status, err
+		})
+		finish(status, err)
+	}(status)
+	result := <-done
+	// The caller may now finalize its output log. Discard any bytes that
+	// arrive while the SSH channel is still being closed in the background.
+	merged.mu.Lock()
+	merged.w = io.Discard
+	merged.mu.Unlock()
+	return result.status, result.err
 }
 
-func (p *Pool) execOnTransport(ctx context.Context, entry *poolEntry, line string, stdout, stderr io.Writer, signalOnCancel bool) (CommandStatus, error) {
+func (p *Pool) execOnTransport(ctx context.Context, entry *poolEntry, line string, stdout, stderr io.Writer, onCancelWritten func(error)) (CommandStatus, error) {
 	status := CommandStatus{ExitCode: -1}
 	receipt := CommandStatus{ExitCode: -1}
 	var causeAtExit error
 	var accepted, exited atomic.Bool
 	var grace time.Duration
 	var interrupt func(ssh.Channel)
-	if signalOnCancel {
+	if onCancelWritten != nil {
 		grace = 400 * time.Millisecond
 		var once sync.Once
 		interrupt = func(ch ssh.Channel) {
 			if accepted.Load() && !exited.Load() {
 				once.Do(func() {
-					_, _ = ch.SendRequest("signal", false, ssh.Marshal(struct{ Signal string }{"KILL"}))
+					_, sendErr := ch.SendRequest("signal", false, ssh.Marshal(struct{ Signal string }{"KILL"}))
+					if ctx.Err() == context.Canceled {
+						if sendErr != nil {
+							sendErr = fmt.Errorf("%w: %w", ErrCancelSignalWrite, sendErr)
+						}
+						onCancelWritten(errors.Join(context.Cause(ctx), ErrResultUnknown, sendErr))
+					}
 				})
 			}
 		}

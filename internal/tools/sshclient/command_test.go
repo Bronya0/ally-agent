@@ -55,20 +55,18 @@ func newCommandTestPool(t *testing.T, handler func(ssh.Channel, <-chan *ssh.Requ
 
 func TestPoolCancelCommandKeepsOtherSessionAndTransport(t *testing.T) {
 	longStarted, peerStarted, finishPeer := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	signalSeen := make(chan struct{})
 	var signals atomic.Int32
 	pool, cfg, auth := newCommandTestPool(t, serveCommandFixture(func(line string, ch ssh.Channel, reqs <-chan *ssh.Request) {
 		if strings.Contains(line, "fixture-cancel") {
 			close(longStarted)
 			for req := range reqs {
 				var v struct{ Signal string }
-				if req.Type == "signal" && ssh.Unmarshal(req.Payload, &v) == nil && v.Signal == "KILL" {
-					signals.Add(1)
-					_, _ = ch.SendRequest("exit-signal", false, ssh.Marshal(struct {
-						Signal            string
-						Core              bool
-						Message, Language string
-					}{Signal: "KILL"}))
-					return
+				if req.Type == "signal" && !req.WantReply && ssh.Unmarshal(req.Payload, &v) == nil && v.Signal == "KILL" {
+					// Keep the channel open without a remote exit receipt.
+					if signals.Add(1) == 1 {
+						close(signalSeen)
+					}
 				}
 			}
 			return
@@ -112,8 +110,18 @@ func TestPoolCancelCommandKeepsOtherSessionAndTransport(t *testing.T) {
 		}
 	}
 	cancel()
-	got := <-longDone
-	if got.err != nil || !got.Started || !got.Exited || !got.Cancelled || got.Signal != "KILL" || signals.Load() != 1 {
+	var got outcome
+	select {
+	case got = <-longDone:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("cancel waited for the remote command channel to close")
+	}
+	select {
+	case <-signalSeen:
+	case <-ctx.Done():
+		t.Fatal("original command channel never received KILL")
+	}
+	if !got.Started || got.Exited || !got.Cancelled || !errors.Is(got.err, context.Canceled) || !errors.Is(got.err, ErrResultUnknown) || signals.Load() != 1 {
 		t.Fatalf("cancel outcome: %+v, %d signals", got, signals.Load())
 	}
 	close(finishPeer)
