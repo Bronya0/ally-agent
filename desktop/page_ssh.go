@@ -22,6 +22,12 @@ func (a *desktop) sshPageBody(c *ui.Context) {
 	if a.sshF.TestBusy == nil {
 		a.sshF.TestBusy = map[string]bool{}
 	}
+	ui.Row(c.Key("ssh-supported-platforms")).Gap(gapInline).AlignItems(ui.Center).Wrap().Children(func() {
+		ui.Text(c, locales.Text("支持的远端系统")).FontSize(fsSmall).Bold()
+		accentChip(c, "Linux")
+		accentChip(c, "macOS")
+		accentChip(c, "Windows")
+	})
 	ui.Row(c).Gap(gapField).AlignItems(ui.Center).Wrap().Children(func() {
 		uikit.Input(c.Key("ssh-search"), &a.sshF.Search).Placeholder(locales.Text("搜索")).Label(locales.Text("搜索 SSH 服务器")).Width(200)
 		ui.Spacer(c)

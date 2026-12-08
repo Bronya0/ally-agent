@@ -1496,6 +1496,16 @@ func (msgs Messages) Ui0fa1962dc9e5() string {
 	return Catalog.Format(msgs.locale, "ui_0fa1962dc9e5", nil)
 }
 
+// UiSshRemotePlatforms says "Supported remote systems"
+// in the language the app shows.
+func UiSshRemotePlatforms() string { return In(i18n.Locale()).UiSshRemotePlatforms() }
+
+// UiSshRemotePlatforms says "Supported remote systems"
+// in the language of msgs.
+func (msgs Messages) UiSshRemotePlatforms() string {
+	return Catalog.Format(msgs.locale, "ui_ssh_remote_platforms", nil)
+}
+
 // Ui38013d5034de says "SSH Authorization"
 // in the language the app shows.
 func Ui38013d5034de() string { return In(i18n.Locale()).Ui38013d5034de() }
