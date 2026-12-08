@@ -881,38 +881,61 @@ func (a *desktop) composerInfoBar(c *ui.Context, t *conversation) {
 }
 
 func (a *desktop) modelSelector(c *ui.Context, t *conversation) {
-	label := t.Model
-	if label == "" {
-		label = locales.Text("选择模型")
-	}
+	label := chatModelMenuLabel(t.Model)
 	st := t.uiState()
 	wasOpen := st.ModelOpen
 	uikit.MenuButton(c.Key("composer-model"), &st.ModelOpen, uikit.MenuOptions{Width: 340, MaxHeight: 520}, func(b ui.Element) {
-		b, text := uikit.ButtonOn(c, b, short(strings.ReplaceAll(label, " / ", " · "), 34), uikit.ButtonGhost, true, nil, uikit.ActionOptions{Disabled: t.Busy})
+		b, text := uikit.ButtonOn(c, b, short(label, 34), uikit.ButtonGhost, true, nil, uikit.ActionOptions{Disabled: t.Busy})
 		b.Padding(1, 6).MinWidth(0).Shrink(1).DimDisabled(false).TextColor(a.secondaryInk()).Background(ui.Transparent)
-		text.TextColor(a.secondaryInk())
+		text.TextColor(a.secondaryInk()).MinWidth(0).Shrink(1).Ellipsis("…")
+		tip := locales.Text("切换模型")
+		if t.SubagentModel != nil {
+			id := t.SubagentModel.Model
+			child := chatModelMenuLabel(modelLabel(id.ProviderName, id.Model))
+			tip = locales.Text("主代理") + " · " + label + "\n" + locales.Text("子代理") + " · " + child
+			b.Description(tip)
+			b.Children(func() { ui.Text(c, "↳").FontSize(fsSmall).TextColor(c.Theme().Accent).Shrink(0) })
+		}
 		if t.Busy {
 			b.Cursor(ui.CursorDefault)
-			uikit.Tooltip(c, b, locales.Text("运行中锁定：本轮结束后切换才生效"))
-		} else {
-			uikit.Tooltip(c, b, locales.Text("切换模型"))
+			locked := locales.Text("运行中锁定：本轮结束后切换才生效")
+			if t.SubagentModel != nil {
+				locked += "\n" + tip
+			}
+			tip = locked
 		}
+		uikit.Tooltip(c, b, tip)
 		if st.ModelOpen && !wasOpen {
 			st.ModelSearch = ""
+			st.ModelSection = 0
 		}
 	}, func(m ui.MenuParts) {
 		body := ui.Column(c).FillWidth()
 		hover := uikit.NewHoverMenus(body)
 		rows := map[string]ui.Element{}
 		body.Children(func() {
+			subagent := st.ModelSection == 1
 			query := strings.ToLower(strings.TrimSpace(st.ModelSearch))
 			models := a.config.Models
 			catalog := memoAt[modelMenuCatalog](body, "model-catalog")
 			catalog.refresh(models)
 			entries := catalog.entries
 			matches := func(i int) bool { return query == "" || strings.Contains(entries[i].search, query) }
+			selected := t.Model
 			recent := a.prefs.RecentModels
-			if len(recent) == 0 && a.config.LastUsedModel != nil {
+			if subagent {
+				selected = ""
+				recent = a.prefs.RecentSubagentModels
+				if t.SubagentModel != nil {
+					for _, entry := range entries {
+						if sameModelIdentity(entry.identity, t.SubagentModel.Model) {
+							selected = entry.option
+							break
+						}
+					}
+				}
+			}
+			if !subagent && len(recent) == 0 && a.config.LastUsedModel != nil {
 				for i := range models {
 					if sameModelIdentity(entries[i].identity, *a.config.LastUsedModel) {
 						recent = []string{entries[i].option}
@@ -920,19 +943,32 @@ func (a *desktop) modelSelector(c *ui.Context, t *conversation) {
 					}
 				}
 			}
-			if len(recent) == 0 && t.Model != "" {
-				recent = []string{t.Model}
+			if len(recent) == 0 && selected != "" {
+				recent = []string{selected}
 			}
 			if len(recent) > maxRecentModels {
 				recent = recent[:maxRecentModels]
 			}
 			modelItem := func(parts ui.MenuParts, i int, key, trailing string) ui.Element {
 				model, entry := models[i], entries[i]
-				item := uikit.MenuItem(c, parts, key, entry.name, uikit.MenuItemOptions{Choice: true, Selected: entry.option == t.Model, Trailing: trailing}, a.secondaryInk())
+				if model.OAuthAccountID != "" {
+					if trailing != "" {
+						trailing += " · "
+					}
+					trailing += model.OAuthAccountID
+				}
+				item := uikit.MenuItem(c, parts, key, entry.name, uikit.MenuItemOptions{Choice: true, Selected: entry.option == selected, Trailing: trailing}, a.secondaryInk())
 				if trailing != "" {
 					item.Label(entry.name + " " + trailing)
 				}
-				return item.OnClick(func() { st.ModelOpen = false; a.selectChatModel(t, model) })
+				return item.OnClick(func() {
+					st.ModelOpen = false
+					if subagent {
+						a.selectSubagentModel(t, model)
+					} else {
+						a.selectChatModel(t, model)
+					}
+				})
 			}
 			recentIdx := make([]int, 0, len(recent))
 			for _, identity := range recent {
@@ -946,7 +982,30 @@ func (a *desktop) modelSelector(c *ui.Context, t *conversation) {
 			// hold the top of the panel instead of scrolling away with it.
 			top := menuPinnedTop(c)
 			top.Children(func() {
+				m.Group(func(group ui.Element) {
+					group.Label(locales.Text("切换模型")).Gap(gapInline).Padding(0, 0, gapInline, 0)
+					sections := [...]struct{ mark, title string }{
+						{"◆", locales.Text("主代理")},
+						{"↳", locales.Text("子代理")},
+					}
+					for idx, section := range sections {
+						item := uikit.MenuItem(c, m, idx, section.mark+"  "+section.title, uikit.MenuItemOptions{
+							Choice: true, Selected: idx == st.ModelSection,
+						}, a.secondaryInk()).Label(section.title).KeepOpen().Basis(0).Grow(1).MinWidth(0)
+						hover.ClearOnHover(item)
+						if item.Clicked() && st.ModelSection != idx {
+							st.ModelSection = idx
+							hover.Reset()
+						}
+					}
+				})
+				if subagent {
+					a.subagentModelMenuHeader(c, m, t, selected, hover)
+				}
 				input := uikit.Input(c.Key("model-menu-search"), &st.ModelSearch).Placeholder(locales.Text("搜索模型或供应商")).Label(locales.Text("搜索模型或供应商")).FillWidth()
+				if subagent {
+					input.Margin(gapInline, 0, 0, 0)
+				}
 				hover.ClearOnHover(input)
 				if len(recentIdx) == 0 {
 					return
@@ -973,7 +1032,7 @@ func (a *desktop) modelSelector(c *ui.Context, t *conversation) {
 				}
 			}
 			for _, entry := range entries {
-				if entry.option == t.Model {
+				if entry.option == selected {
 					rank[entry.provider] = -1
 					break
 				}
@@ -1002,7 +1061,7 @@ func (a *desktop) modelSelector(c *ui.Context, t *conversation) {
 				hover.Item(c, provider, row)
 				hasActive := false
 				for _, i := range indices {
-					hasActive = hasActive || entries[i].option == t.Model
+					hasActive = hasActive || entries[i].option == selected
 				}
 				row.Children(func() {
 					name := ui.Text(c, provider).FontSize(fsSmall).SingleLine().Grow(1)
@@ -1085,13 +1144,7 @@ func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 	}
 	id := modelIdentity(model)
 	a.config.LastUsedModel = &id
-	recent := []string{t.Model}
-	for _, old := range a.prefs.RecentModels {
-		if old != t.Model && len(recent) < maxRecentModels {
-			recent = append(recent, old)
-		}
-	}
-	a.prefs.RecentModels = recent
+	a.prefs.RecentModels = rememberRecentModel(a.prefs.RecentModels, t.Model)
 	a.savePrefs()
 	if a.core == nil || a.win == nil {
 		return
@@ -1104,6 +1157,19 @@ func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 			}
 		})
 	}()
+}
+
+func rememberRecentModel(previous []string, option string) []string {
+	recent := []string{option}
+	for _, old := range previous {
+		if len(recent) == maxRecentModels {
+			break
+		}
+		if old != option {
+			recent = append(recent, old)
+		}
+	}
+	return recent
 }
 
 // reasoningSelector is the info bar's thinking-level trigger: compact while a

@@ -34,6 +34,7 @@ var buildTime string
 type conversation struct {
 	ID, Workspace, Title, Draft, RunID, Model, Status string
 	Reasoning                                         string
+	SubagentModel                                     *backend.SubagentModelSelection
 	ContextTokens                                     int
 	Messages                                          []map[string]any
 	Busy                                              bool
@@ -119,6 +120,7 @@ type desktop struct {
 	avatarLoadID          uint64
 	pet                   petRuntime
 	configSaveTail        chan struct{}
+	pendingSubagentModel  *subagentModelWrite
 	writeFailures         windowWriteFailures
 	prefsSaveTail         chan struct{}
 	prefsGeometryTimer    *time.Timer
@@ -722,6 +724,7 @@ func (a *desktop) freshConversation(workspace string) *conversation {
 	if t.Reasoning == "" {
 		t.Reasoning = "auto"
 	}
+	t.SubagentModel = a.subagentModelDefault()
 	a.loadWorkspaceInputHistory(t)
 	return t
 }
@@ -978,8 +981,11 @@ func (a *desktop) send(t *conversation, text string) bool {
 	t.Status = locales.Text("正在连接模型…")
 	followLatest(t)
 	a.persist(t)
+	// Resolve the subagent against the backend model list, not this window's possibly older copy.
+	cfg.Models = nil
+	req := backend.ChatRequest{SessionID: t.ID, Message: text, Attachments: attachments, Config: cfg, SubagentModel: t.SubagentModel}
 	go func() {
-		id, err := a.core.StartChat(backend.ChatRequest{SessionID: t.ID, Message: text, Attachments: attachments, Config: cfg})
+		id, err := a.core.StartChat(req)
 		a.win.Update(func() {
 			if err != nil {
 				t.Busy = false

@@ -34,6 +34,7 @@ func cloneConfig(cfg ConfigState) ConfigState {
 	cfg.SkippedUpdates = slices.Clone(cfg.SkippedUpdates)
 	cfg.VisionCapable = cloneConfigPointer(cfg.VisionCapable)
 	cfg.LastUsedModel = cloneConfigPointer(cfg.LastUsedModel)
+	cfg.LastSubagentModel = cloneConfigPointer(cfg.LastSubagentModel)
 	cfg.AllowPrivateNetwork = cloneConfigPointer(cfg.AllowPrivateNetwork)
 	cfg.SendSessionIDHeader = cloneConfigPointer(cfg.SendSessionIDHeader)
 	cfg.SendXSessionIDHeader = cloneConfigPointer(cfg.SendXSessionIDHeader)

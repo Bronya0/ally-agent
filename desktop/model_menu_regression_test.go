@@ -99,6 +99,7 @@ func TestModelMenuKeyboardSelectsProviderModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyHome)
+	tt.Key(0, ui.KeyDown) // Skip the main/subagent section controls.
 	tt.Key(0, ui.KeyEnter)
 	if !tt.HasText("a2") {
 		t.Fatal("keyboard did not enter the provider")

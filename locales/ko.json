@@ -1852,5 +1852,9 @@
   "ui_context_tool_result_tokens": "결과",
   "ui_context_unknown_tool": "알 수 없는 도구",
   "ui_context_tool_usage_note": "현재 컨텍스트 추정치. 호출에는 인수가 포함되며 AI 응답에 합산됩니다",
-  "ui_3af3c2e081f9": "상위 서비스 기본값 사용 (출력 제한 미전송)"
+  "ui_3af3c2e081f9": "상위 서비스 기본값 사용 (출력 제한 미전송)",
+  "ui_agent_model_main": "주 에이전트",
+  "ui_agent_model_follow": "주 에이전트 따르기",
+  "ui_agent_model_missing": "하위 에이전트 모델이 더 이상 없습니다. 다른 모델을 선택하거나 주 에이전트를 따르도록 설정하세요.",
+  "ui_agent_model_reasoning": "하위 에이전트 추론 강도"
 }

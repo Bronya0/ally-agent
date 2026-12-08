@@ -29,13 +29,14 @@ type uiPrefs struct {
 	// RailGroupOpen remembers which workspaces show their sessions in the rail's
 	// tree. A workspace without an entry follows the current one: only the
 	// workspace in use is open, so a long history stays a short list.
-	RailGroupOpen      map[string]bool `json:"railGroupOpen,omitempty"`
-	Avatar             string          `json:"avatar"`
-	RecentModels       []string        `json:"recentModels"`
-	RecentWorkspaces   []string        `json:"recentWorkspaces,omitempty"`
-	TreeWidth          float32         `json:"treeWidth"`
-	SeenReleaseNotes   string          `json:"seenReleaseNotes"`
-	DismissedUpdateTag string          `json:"dismissedUpdateTag"`
+	RailGroupOpen        map[string]bool `json:"railGroupOpen,omitempty"`
+	Avatar               string          `json:"avatar"`
+	RecentModels         []string        `json:"recentModels"`
+	RecentSubagentModels []string        `json:"recentSubagentModels,omitempty"`
+	RecentWorkspaces     []string        `json:"recentWorkspaces,omitempty"`
+	TreeWidth            float32         `json:"treeWidth"`
+	SeenReleaseNotes     string          `json:"seenReleaseNotes"`
+	DismissedUpdateTag   string          `json:"dismissedUpdateTag"`
 	// AutostartInitialized gates the one-time default, not the current OS state.
 	AutostartInitialized bool   `json:"autostartInitialized"`
 	VoiceInputEnabled    bool   `json:"voiceInputEnabled,omitempty"`
@@ -143,6 +144,7 @@ func (a *desktop) savePrefs(notice ...string) <-chan error {
 	}
 	p := a.prefs
 	p.RecentModels = append([]string(nil), p.RecentModels...)
+	p.RecentSubagentModels = append([]string(nil), p.RecentSubagentModels...)
 	p.RecentWorkspaces = append([]string(nil), p.RecentWorkspaces...)
 	p.Pet = p.Pet.clone()
 	// RailGroupOpen is the one remaining reference field, and the rail rewrites it
@@ -278,6 +280,7 @@ type chatUI struct {
 	SessionsIndex        int
 	ModelOpen            bool
 	ModelSearch          string
+	ModelSection         int
 	ContextOpen          bool
 	PromptPartsOpen      bool // the prompt's sections are detail: folded until the parent row is clicked
 	ToolSchemaPartsOpen  bool

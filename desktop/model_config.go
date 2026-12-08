@@ -197,15 +197,21 @@ func (a *desktop) updateModelLabels(before *backend.ModelIdentity, after backend
 	old := backend.ModelConfig{ProviderName: before.ProviderName, Model: before.Model, OAuthAccountID: before.OAuthAccountID}
 	oldLabel := modelOption(old)
 	newLabel := modelOption(after)
-	for _, t := range a.tabs {
+	update := func(t *conversation) {
 		if t.Model == oldLabel {
 			t.Model = newLabel
+		}
+		if t.SubagentModel != nil && sameModelIdentity(t.SubagentModel.Model, *before) {
+			next := *t.SubagentModel
+			next.Model = modelIdentity(after)
+			t.SubagentModel = &next
 		}
 	}
+	for _, t := range a.tabs {
+		update(t)
+	}
 	for _, t := range a.openSessions {
-		if t.Model == oldLabel {
-			t.Model = newLabel
-		}
+		update(t)
 	}
 }
 func (a *desktop) preparedModelDraft() (backend.ModelConfig, error) {

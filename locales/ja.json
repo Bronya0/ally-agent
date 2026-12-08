@@ -1852,5 +1852,9 @@
   "ui_context_tool_result_tokens": "結果",
   "ui_context_unknown_tool": "不明なツール",
   "ui_context_tool_usage_note": "現在のコンテキストの推定値。呼出には引数を含み、AI の返信に計上",
-  "ui_3af3c2e081f9": "上流の既定値を使用（出力上限を送信しない）"
+  "ui_3af3c2e081f9": "上流の既定値を使用（出力上限を送信しない）",
+  "ui_agent_model_main": "メインエージェント",
+  "ui_agent_model_follow": "メインエージェントに従う",
+  "ui_agent_model_missing": "サブエージェントのモデルが見つかりません。別のモデルを選ぶか、メインエージェントに従う設定に戻してください。",
+  "ui_agent_model_reasoning": "サブエージェントの推論強度"
 }

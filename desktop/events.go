@@ -732,7 +732,7 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	// "error" is deliberately absent: a sub:tool:error carries the failing
 	// tool's message, and copying it here marked the whole run failed while it
 	// was still working. Terminal events set the row's error explicitly below.
-	for _, k := range []string{"description", "profile", "status", "maxSteps", "startTime", "stopReason", "summary", "step"} {
+	for _, k := range []string{"description", "profile", "status", "maxSteps", "startTime", "stopReason", "summary", "step", "model", "providerName", "reasoningEffort", "independentModel"} {
 		if v, ok := p[k]; ok {
 			row[k] = v
 		}

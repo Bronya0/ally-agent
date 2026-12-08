@@ -26,9 +26,11 @@ import (
 // subagentReportRequest records the model route and the tools/messages that
 // must preserve their prefix across report turns.
 type subagentReportRequest struct {
-	Model    string                         `json:"model"`
-	Tools    []openai.Tool                  `json:"tools"`
-	Messages []openai.ChatCompletionMessage `json:"messages"`
+	Model           string                         `json:"model"`
+	ReasoningEffort string                         `json:"reasoning_effort"`
+	Authorization   string                         `json:"-"`
+	Tools           []openai.Tool                  `json:"tools"`
+	Messages        []openai.ChatCompletionMessage `json:"messages"`
 }
 
 // subagentReportHarness replays one scripted SSE reply per request and records
@@ -51,6 +53,7 @@ func newSubagentReportHarness(t *testing.T, replies ...string) *subagentReportHa
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		req.Authorization = r.Header.Get("Authorization")
 		h.mu.Lock()
 		index := len(h.sent)
 		h.sent = append(h.sent, req)

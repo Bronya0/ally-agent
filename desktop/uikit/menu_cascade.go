@@ -44,6 +44,12 @@ func (h *HoverMenus) ClearOnHover(row ui.Element) {
 	h.clear = h.clear || row.Hovered()
 }
 
+// Reset dismisses a child when the parent switches to a different list.
+func (h *HoverMenus) Reset() {
+	*h.state = hoverMenuState{}
+	h.hovered = ""
+}
+
 // Popup builds at most one child after all parent rows have been registered.
 func (h *HoverMenus) Popup(c *ui.Context, parent ui.Element, find func(string) ui.Element, o MenuOptions, build func(string, ui.MenuParts)) {
 	st := h.state

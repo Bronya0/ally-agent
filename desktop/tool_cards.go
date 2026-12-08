@@ -2413,6 +2413,11 @@ func (a *desktop) subagentRow(c *ui.Context, t *conversation, index int, m map[s
 		label = status
 	}
 	subID := str(m, "subId")
+	model, independent := str(m, "model"), boolOf(m, "independentModel")
+	var modelText string
+	if model != "" {
+		modelText = chatModelMenuLabel(modelLabel(str(m, "providerName"), model))
+	}
 	// The card hangs off the tool call that spawned it, so it carries the same
 	// "├─"/"└─" junction the grouped tool rows spell out; the card gives up that
 	// width instead of running edge to edge like the header above it.
@@ -2471,6 +2476,9 @@ func (a *desktop) subagentRow(c *ui.Context, t *conversation, index int, m map[s
 					ui.Text(c, fmtDur(ms)).Font(monoFamily).FontSize(fsTiny).TextColor(a.secondaryInk())
 				}
 			})
+			if independent && model != "" {
+				a.subagentCardLine(c, "subagent-model-"+subID, modelText)
+			}
 			a.subagentCardLine(c, "subagent-task-"+subID, task)
 			a.subagentCardLine(c, "subagent-latest-tool-"+subID, str(m, "latestTool"))
 			ui.Row(c).Gap(gapInline).Wrap().AlignItems(ui.Center).Children(func() {
@@ -2494,7 +2502,7 @@ func (a *desktop) subagentRow(c *ui.Context, t *conversation, index int, m map[s
 				}
 				ui.Spacer(c)
 				summary, errText := str(m, "summary"), str(m, "error")
-				hasReport := (status != "running" && summary != "") || errText != ""
+				hasReport := (status != "running" && summary != "") || errText != "" || model != ""
 				a.subagentBlackboardButton(c, t, m)
 				open := t.uiState().ToolOpen["sub-"+subID]
 				reportButton, _ := buttonParts(c, "sub-report-"+subID, "", btnSecondary, true, "")
@@ -2518,6 +2526,13 @@ func (a *desktop) subagentRow(c *ui.Context, t *conversation, index int, m map[s
 			uikit.Reveal(c.Key("sub-report-reveal"), t.uiState().ToolOpen["sub-"+subID], func() {
 				if !t.uiState().ToolOpen["sub-"+subID] {
 					return
+				}
+				if model != "" {
+					details := modelText
+					if level := str(m, "reasoningEffort"); level != "" {
+						details += " · " + locales.Text("思考强度") + " " + level
+					}
+					a.subagentCardLine(c, "subagent-model-details-"+subID, details)
 				}
 				if errText := str(m, "error"); errText != "" {
 					notice(c, "error", errText, a.secondaryInk())

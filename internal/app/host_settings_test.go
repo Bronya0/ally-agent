@@ -50,6 +50,10 @@ func TestNativeSettingsPreserveConcurrentConfigChanges(t *testing.T) {
 	if err := a.SaveNativeModel(model, &id); err != nil {
 		t.Fatal(err)
 	}
+	child := &SubagentModelSelection{Model: id, ReasoningEffort: "high"}
+	if err := a.SetNativeSubagentModel(child); err != nil {
+		t.Fatal(err)
+	}
 	if err := a.updateConfigAndPersist(func(cfg *ConfigState) {
 		cfg.DisabledSkills = []string{"later-skill"}
 		cfg.SkippedUpdates = []string{"v99"}
@@ -65,6 +69,7 @@ func TestNativeSettingsPreserveConcurrentConfigChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if stored.CustomPrompt != draft.CustomPrompt || stored.LLMRetries != 8 || stored.Models[0].ReasoningEffort != "max" ||
+		!reflect.DeepEqual(stored.LastSubagentModel, child) ||
 		!reflect.DeepEqual(stored.DisabledSkills, []string{"later-skill"}) || !reflect.DeepEqual(stored.SkippedUpdates, []string{"v99"}) || stored.UserAgent != "later-agent" {
 		t.Fatalf("native settings reverted another writer or lost an edit: %+v", stored)
 	}
@@ -190,6 +195,7 @@ func TestSettingsConfigCoversEveryEditableField(t *testing.T) {
 		"BaseURL": true, "APIKey": true, "APIKeys": true, "Model": true, "MaxTokens": true,
 		"ContextWindow": true, "TokenParam": true, "ReasoningTag": true, "VisionCapable": true,
 		"ReasoningEffort": true, "CustomHeaders": true, "ExtraRoots": true, "BackgroundImage": true,
+		"LastSubagentModel": true, // The chat model picker owns this default.
 	}
 	want, actual := reflect.ValueOf(expected), reflect.ValueOf(got)
 	for i := 0; i < want.NumField(); i++ {

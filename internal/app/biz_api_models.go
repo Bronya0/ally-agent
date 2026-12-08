@@ -136,7 +136,7 @@ func (a *App) apiHandleSaveModel(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if body.Index != nil {
-			cfg.Models[index] = model
+			replaceModelEntry(cfg, index, model)
 		} else {
 			index = len(cfg.Models)
 			cfg.Models = append(cfg.Models, model)

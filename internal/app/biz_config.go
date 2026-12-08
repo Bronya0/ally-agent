@@ -906,6 +906,29 @@ func modelEntryFromLegacyFields(legacy ConfigState) ModelConfig {
 	return entry
 }
 
+func sameModelIdentity(a, b ModelIdentity) bool {
+	return strings.EqualFold(strings.TrimSpace(a.ProviderName), strings.TrimSpace(b.ProviderName)) && strings.EqualFold(strings.TrimSpace(a.Model), strings.TrimSpace(b.Model)) && a.OAuthAccountID == b.OAuthAccountID
+}
+
+// replaceModelEntry keeps the saved subagent override attached to the entry
+// through identity changes in either the native editor or the API.
+func replaceModelEntry(cfg *ConfigState, index int, model ModelConfig) {
+	previous := identityOfModel(cfg.Models[index])
+	cfg.Models[index] = model
+	if selection := cfg.LastSubagentModel; selection != nil && sameModelIdentity(selection.Model, previous) {
+		selection.Model = identityOfModel(model)
+	}
+}
+
+func exactModelIndex(models []ModelConfig, id ModelIdentity) int {
+	for i, m := range models {
+		if sameModelIdentity(identityOfModel(m), id) {
+			return i
+		}
+	}
+	return -1
+}
+
 // modelIndexByIdentity 按身份定位 models[] 里的一条：先 provider + model 全匹配
 // （不区分大小写、忽略首尾空格），失败再退一步只按 model id 匹配——用户改了
 // provider 标签不该让"最近使用"失效。找不到返回 -1。

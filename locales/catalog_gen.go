@@ -16665,3 +16665,43 @@ func Ui3af3c2e081f9() string { return In(i18n.Locale()).Ui3af3c2e081f9() }
 func (msgs Messages) Ui3af3c2e081f9() string {
 	return Catalog.Format(msgs.locale, "ui_3af3c2e081f9", nil)
 }
+
+// UiAgentModelMain says "Main agent"
+// in the language the app shows.
+func UiAgentModelMain() string { return In(i18n.Locale()).UiAgentModelMain() }
+
+// UiAgentModelMain says "Main agent"
+// in the language of msgs.
+func (msgs Messages) UiAgentModelMain() string {
+	return Catalog.Format(msgs.locale, "ui_agent_model_main", nil)
+}
+
+// UiAgentModelFollow says "Follow main agent"
+// in the language the app shows.
+func UiAgentModelFollow() string { return In(i18n.Locale()).UiAgentModelFollow() }
+
+// UiAgentModelFollow says "Follow main agent"
+// in the language of msgs.
+func (msgs Messages) UiAgentModelFollow() string {
+	return Catalog.Format(msgs.locale, "ui_agent_model_follow", nil)
+}
+
+// UiAgentModelMissing says "The subagent model is no longer available. Select another model or follow the main agent."
+// in the language the app shows.
+func UiAgentModelMissing() string { return In(i18n.Locale()).UiAgentModelMissing() }
+
+// UiAgentModelMissing says "The subagent model is no longer available. Select another model or follow the main agent."
+// in the language of msgs.
+func (msgs Messages) UiAgentModelMissing() string {
+	return Catalog.Format(msgs.locale, "ui_agent_model_missing", nil)
+}
+
+// UiAgentModelReasoning says "Subagent reasoning effort"
+// in the language the app shows.
+func UiAgentModelReasoning() string { return In(i18n.Locale()).UiAgentModelReasoning() }
+
+// UiAgentModelReasoning says "Subagent reasoning effort"
+// in the language of msgs.
+func (msgs Messages) UiAgentModelReasoning() string {
+	return Catalog.Format(msgs.locale, "ui_agent_model_reasoning", nil)
+}

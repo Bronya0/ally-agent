@@ -1852,5 +1852,9 @@
   "ui_context_tool_result_tokens": "Result",
   "ui_context_unknown_tool": "Unknown tool",
   "ui_context_tool_usage_note": "Current context estimates; calls include arguments and count toward AI replies",
-  "ui_3af3c2e081f9": "Use upstream default (omit output limit)"
+  "ui_3af3c2e081f9": "Use upstream default (omit output limit)",
+  "ui_agent_model_main": "Main agent",
+  "ui_agent_model_follow": "Follow main agent",
+  "ui_agent_model_missing": "The subagent model is no longer available. Select another model or follow the main agent.",
+  "ui_agent_model_reasoning": "Subagent reasoning effort"
 }

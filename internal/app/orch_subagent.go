@@ -95,6 +95,10 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 	if strings.TrimSpace(req.Task) == "" {
 		return nil, errors.New("task is required")
 	}
+	cfg, independentModel, err := subagentRunConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
 	ctx, name, identityErr := startBlackboardDelegate(ctx)
 	if identityErr != nil {
 		return nil, codedToolError("E_BAD_ARGS", identityErr)
@@ -129,14 +133,18 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 	req.Role = strings.TrimSpace(req.Role)
 
 	run := &SubagentRun{
-		ID:          subID,
-		Name:        name,
-		SessionID:   sessionID,
-		Description: desc,
-		Profile:     "coder",
-		Role:        req.Role,
-		Status:      "running",
-		StartTime:   time.Now().UnixMilli(),
+		ID:               subID,
+		Name:             name,
+		SessionID:        sessionID,
+		Description:      desc,
+		Profile:          "coder",
+		Model:            model,
+		ProviderName:     cfg.ProviderName,
+		ReasoningEffort:  normalizeReasoningEffort(cfg.ReasoningEffort),
+		IndependentModel: independentModel,
+		Role:             req.Role,
+		Status:           "running",
+		StartTime:        time.Now().UnixMilli(),
 	}
 	a.subRunsMu.Lock()
 	a.subRuns[subID] = run
@@ -147,6 +155,10 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 	// (maxReasoningStashEntries) and its LRU evicts a live session instead.
 	defer a.reasoningStash.clearScope(subagentReasoningScope(subID))
 	spawnPayload := map[string]any{"id": subID, "name": name, "sessionId": sessionID, "description": desc, "profile": "coder", "role": req.Role, "startTime": run.StartTime, "maxSteps": budget}
+	spawnPayload["model"] = run.Model
+	spawnPayload["providerName"] = run.ProviderName
+	spawnPayload["reasoningEffort"] = run.ReasoningEffort
+	spawnPayload["independentModel"] = run.IndependentModel
 	if meta, ok := ctx.Value(toolExecutionMetaContextKey{}).(toolExecutionMeta); ok {
 		spawnPayload["runId"] = meta.runID
 		spawnPayload["toolBatchId"] = meta.toolBatchID

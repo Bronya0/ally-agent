@@ -13,7 +13,10 @@ func TestSubagentToolFailureDoesNotFailTheRun(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{ID: "sess"}
 	a.tabs = []*conversation{conv}
-	a.applySubagentEvent("sub:spawn", map[string]any{"id": "sub-1", "sessionId": "sess"})
+	a.applySubagentEvent("sub:spawn", map[string]any{
+		"id": "sub-1", "sessionId": "sess", "model": "worker", "providerName": "alternate",
+		"reasoningEffort": "high", "independentModel": true,
+	})
 	a.applySubagentEvent("sub:tool:error", map[string]any{
 		"id": "sub-1", "sessionId": "sess", "toolCallId": "call-1", "name": "read",
 		"error": "boom", "errorCode": "E_READ",
@@ -36,6 +39,10 @@ func TestSubagentToolFailureDoesNotFailTheRun(t *testing.T) {
 	a.applySubagentEvent("sub:done", map[string]any{"id": "sub-1", "sessionId": "sess", "status": "completed", "summary": "done"})
 	if got := str(conv.Messages[0], "status"); got != "success" {
 		t.Fatalf("clean finish reads %q", got)
+	}
+	stored := snapshot(conv).Messages[0]
+	if str(stored, "model") != "worker" || str(stored, "providerName") != "alternate" || str(stored, "reasoningEffort") != "high" || !boolOf(stored, "independentModel") {
+		t.Fatalf("saved card lost the run model: %+v", stored)
 	}
 }
 

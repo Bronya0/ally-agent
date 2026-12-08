@@ -564,8 +564,9 @@ type ConfigState struct {
 	// 模型/发送时写回，或由 /api/v1/models/activate 写入；身份在 models[] 里找不到
 	// （未配置 / 预设已删）等价于"没有模型"。计划任务的 LLM 委托不用它：任务在创建
 	// 时把自己的模型身份存进任务记录（见 ScheduledTask.Model）。
-	LastUsedModel  *ModelIdentity `json:"lastUsedModel,omitempty"`
-	DisabledSkills []string       `json:"disabledSkills,omitempty"`
+	LastUsedModel     *ModelIdentity          `json:"lastUsedModel,omitempty"`
+	LastSubagentModel *SubagentModelSelection `json:"lastSubagentModel,omitempty"`
+	DisabledSkills    []string                `json:"disabledSkills,omitempty"`
 	// DisabledTools lists built-in tools the user turned off in Settings →
 	// General → Context loading. Disabled names are dropped from the tool
 	// schemas injected for NEW sessions (the session prefix freezes a session's
@@ -743,11 +744,12 @@ type AttachmentInput struct {
 }
 
 type ChatRequest struct {
-	SessionID   string             `json:"sessionId"`
-	Message     string             `json:"message"`
-	Messages    []ChatMessageInput `json:"messages"`
-	Attachments []AttachmentInput  `json:"attachments,omitempty"`
-	Config      ConfigState        `json:"config"`
+	SessionID     string                  `json:"sessionId"`
+	Message       string                  `json:"message"`
+	Messages      []ChatMessageInput      `json:"messages"`
+	Attachments   []AttachmentInput       `json:"attachments,omitempty"`
+	Config        ConfigState             `json:"config"`
+	SubagentModel *SubagentModelSelection `json:"-"` // nil follows this run's main model.
 	// HTTP callers have no frontend to persist the session list metadata.
 	syncSessionIndex bool
 }
@@ -1507,6 +1509,10 @@ type SubagentRun struct {
 	SessionID                                string                    `json:"sessionId,omitempty"`
 	Description                              string                    `json:"description"`
 	Profile                                  string                    `json:"profile"`
+	Model                                    string                    `json:"model,omitempty"`
+	ProviderName                             string                    `json:"providerName,omitempty"`
+	ReasoningEffort                          string                    `json:"reasoningEffort,omitempty"`
+	IndependentModel                         bool                      `json:"independentModel,omitempty"`
 	Role                                     string                    `json:"role,omitempty"`
 	Status                                   string                    `json:"status"` // running, completed, failed
 	StopReason                               string                    `json:"stopReason,omitempty"`
@@ -1671,6 +1677,7 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState) (string, err
 		cancel()
 		return "", errSessionCompacting
 	}
+	ctx = withSubagentModelForRun(ctx, cfg, req.SubagentModel)
 	// Reserve the run before publishing its workspace/model so a rejected
 	// concurrent request cannot overwrite the active run's frozen context.
 	modelChanged := false
