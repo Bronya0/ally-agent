@@ -127,6 +127,11 @@ MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔�
 `tool:error`、`run:done`、`run:error`。按 payload 的 `sessionId` /
 `runId` 在客户端分流；这是全实例事件流。
 
+`ToolExec` 的超长错误在 `tool:error`（子代理为 `sub:tool:error`）中提供 `details`。
+成功保留日志时，`details.outputFilePath` 是 Ally 本机工作区中的日志路径，不是下载 URL；
+`details.outputFileIncomplete` 表示日志不完整。若错误预览使事件超过大小上限，
+事件可省略 `error` 并标记 `truncated: true`，仍保留可容纳的日志元数据。
+
 `run:stream` 的 `content` 是回答正文增量，`reasoning` 是供应商返回的思考文本增量，
 `reasoningLen` 是该批思考文本的 UTF-8 字节数。字段可能省略；客户端分别按事件顺序
 拼接增量。只有供应商实际提供可读思考内容时才有 `reasoning`，不保证每个模型都返回。

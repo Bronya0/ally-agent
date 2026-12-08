@@ -393,7 +393,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 					}
 				}
 				a.subRunsMu.Unlock()
-				a.emit("sub:tool:error", map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": o.callID, "name": o.name, "error": o.result.Error, "errorCode": o.result.ErrorCode, "outcome": o.result.outcome(), "durationMs": o.duration})
+				a.emitToolError("sub:tool:error", map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": o.callID, "name": o.name, "durationMs": o.duration}, o.result)
 			}
 		}
 

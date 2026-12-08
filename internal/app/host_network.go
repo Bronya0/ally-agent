@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -194,6 +195,20 @@ func (s *networkEventSink) Emit(name string, payload any) {
 	if err != nil {
 		log.Printf("network event sink: marshal payload for %q: %v", name, err)
 		return
+	}
+	if size := len(raw); size > maxNetworkPayloadBytes && (name == "tool:error" || name == "sub:tool:error") {
+		// JSON escaping can make a bounded error preview exceed the wire budget.
+		// Try omitting just the preview so clients can still locate its log.
+		if event, ok := payload.(map[string]any); ok {
+			if _, ok := event["details"].(toolTextLogInfo); ok {
+				metadata := maps.Clone(event)
+				delete(metadata, "error")
+				metadata["truncated"], metadata["size"] = true, size
+				if compact, err := json.Marshal(metadata); err == nil && len(compact) <= maxNetworkPayloadBytes {
+					raw = compact
+				}
+			}
+		}
 	}
 	if len(raw) > maxNetworkPayloadBytes {
 		// Keep routing fields for maps and structured events, without retaining

@@ -39,6 +39,17 @@ func (a *App) emit(name string, payload any) {
 	a.events.Emit(name, payload)
 }
 
+// Publish only the bounded log metadata, not arbitrary internal error details.
+func (a *App) emitToolError(name string, payload map[string]any, result toolResult) {
+	payload["error"] = result.Error
+	payload["errorCode"] = result.ErrorCode
+	payload["outcome"] = result.outcome()
+	if logInfo, ok := result.Details.(toolTextLogInfo); ok {
+		payload["details"] = logInfo
+	}
+	a.emit(name, payload)
+}
+
 // The host chooses the event payload: headless clients consume reasoning text,
 // while the desktop only needs its length and avoids buffering the text.
 func (a *App) runStreamEmitter(runID, sessionID string) *textDeltaCoalescer {

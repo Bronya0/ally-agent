@@ -12,8 +12,12 @@ import (
 	toolerrors "ally-dev/internal/tools/shared"
 )
 
-const maxMcpDefinitionPageBytes = 64 * 1024
-const maxMcpDefinitionPageItems = 20
+const (
+	maxMcpDefinitionPageBytes = 64 * 1024
+	maxMcpDefinitionPageItems = 20
+	// Reserve the envelope and pagination fields, not a separator before the first item.
+	mcpDefinitionPageContentBytes = maxMcpDefinitionPageBytes - 256
+)
 
 type mcpSearchResult struct {
 	Tools      []mcpSearchMatch `json:"tools"`
@@ -38,24 +42,32 @@ func pageMcpDefinitions(matches []mcpSearchMatch, offset int) (mcpSearchResult, 
 	if offset < 0 || offset > len(matches) {
 		return result, codedToolError("E_BAD_ARGS", errors.New("offset is outside the current tool list; restart with offset=0"))
 	}
-	used := 256 // reserve envelope, separators and pagination metadata
+	remaining := mcpDefinitionPageContentBytes
 	for i := offset; i < len(matches); i++ {
+		if len(result.Tools) == maxMcpDefinitionPageItems {
+			result.NextOffset = i
+			break
+		}
 		match := matches[i]
 		raw, err := json.Marshal(match)
 		if err != nil {
 			return result, err
 		}
-		if len(raw) > maxMcpDefinitionPageBytes-256 {
+		if len(raw) > mcpDefinitionPageContentBytes {
 			match.Definition = nil
 			match.Name = strings.Clone(utf8Prefix(match.Name, 512))
 			match.ErrorCode, match.Error = "E_MCP_SCHEMA_TOO_LARGE", "definition exceeds the 64 KiB page budget; narrow this tool's server-side schema"
 			raw, _ = json.Marshal(match)
 		}
-		if len(result.Tools) >= maxMcpDefinitionPageItems || used+len(raw)+1 > maxMcpDefinitionPageBytes {
+		cost := len(raw)
+		if len(result.Tools) > 0 {
+			cost++ // JSON comma between items
+		}
+		if cost > remaining {
 			result.NextOffset = i
 			break
 		}
-		used += len(raw) + 1
+		remaining -= cost
 		if match.Definition != nil {
 			match.Definition = deepCopyJSONValue(match.Definition).(map[string]any)
 		}
@@ -69,13 +81,17 @@ func retainToolTextError(workspace string, err error) error {
 		return err
 	}
 	r := retainToolTextOutput(workspace, err.Error())
-	preview := r.Output
-	r.Output = ""
-	return toolerrors.NewWithDetails(toolErrorCode(err), errors.New(preview), r)
+	return toolerrors.NewWithDetails(toolErrorCode(err), errors.New(r.Output), r.toolTextLogInfo)
 }
 
 type toolTextOutput struct {
-	Output               string `json:"output"`
+	Output string `json:"output"`
+	toolTextLogInfo
+}
+
+// toolTextLogInfo can be published separately without copying the preview or
+// exposing arbitrary error details from other tools.
+type toolTextLogInfo struct {
 	OutputFilePath       string `json:"outputFilePath,omitempty"`
 	OutputFileBytes      int64  `json:"outputFileBytes,omitempty"`
 	OutputFileIncomplete bool   `json:"outputFileIncomplete,omitempty"`
@@ -101,7 +117,9 @@ func retainToolTextOutput(workspace, output string) toolTextOutput {
 	buf := &limitedBuffer{limit: maxModelToolOutput, tail: newRollingBuffer(maxModelToolOutput)}
 	tw := &teeWriter{primary: buf, spillDir: filepath.Join(workspace, ".tmp", "command-logs")}
 	buf.onTruncate = tw.startSpill
-	_, _ = io.Copy(tw, strings.NewReader(output))
+	// Hide strings.Reader.WriteTo, which sends the whole string through a
+	// single []byte conversion when the destination isn't a StringWriter.
+	_, _ = io.Copy(tw, struct{ io.Reader }{strings.NewReader(output)})
 	r.OutputFilePath, r.OutputFileBytes = finalizeCommandSpill(tw, buf)
 	r.OutputWarning = commandLogWarning(tw, buf)
 	r.OutputFileIncomplete = r.OutputWarning != ""

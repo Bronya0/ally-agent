@@ -61,6 +61,32 @@ func TestMcpDefinitionPageBudgetAndIsolation(t *testing.T) {
 	}
 }
 
+func TestMcpDefinitionPageAdvancesAtByteBoundary(t *testing.T) {
+	match := mcpSearchMatch{Name: "server.boundary", Definition: map[string]any{"description": ""}}
+	raw, err := json.Marshal(match)
+	if err != nil {
+		t.Fatal(err)
+	}
+	description := strings.Repeat("x", mcpDefinitionPageContentBytes-len(raw))
+	match.Definition["description"] = description
+	matches := []mcpSearchMatch{{Name: "server.first"}, match}
+	first, err := pageMcpDefinitions(matches, 0)
+	if err != nil || len(first.Tools) != 1 || first.NextOffset != 1 {
+		t.Fatalf("first page: entries=%d next=%d err=%v", len(first.Tools), first.NextOffset, err)
+	}
+	page, err := pageMcpDefinitions(matches, first.NextOffset)
+	if err != nil || len(page.Tools) != 1 || page.NextOffset != 0 {
+		t.Fatalf("boundary item was not consumed: entries=%d next=%d err=%v", len(page.Tools), page.NextOffset, err)
+	}
+	if page.Tools[0].Definition["description"] != description {
+		t.Fatal("a definition that fits by itself was not returned intact")
+	}
+	raw, err = json.Marshal(finishToolResult(toolResult{OK: true, Data: page}))
+	if err != nil || len(raw) > maxMcpDefinitionPageBytes {
+		t.Fatalf("boundary page exceeds the JSON budget: bytes=%d err=%v", len(raw), err)
+	}
+}
+
 func TestRetainToolTextOutputAndError(t *testing.T) {
 	root := t.TempDir()
 	if got := retainToolTextOutput(root, "small"); got.Output != "small" || got.Truncated || got.OutputFilePath != "" {
@@ -84,7 +110,7 @@ func TestRetainToolTextOutputAndError(t *testing.T) {
 	if result.outcome() != toolFailed || result.ErrorCode != "E_MCP_CALL" || len(encoded) > 2*maxModelToolOutput {
 		t.Fatalf("error lost status or retained full payload: %d, %s", len(encoded), result.ErrorCode)
 	}
-	info, ok := result.Details.(toolTextOutput)
+	info, ok := result.Details.(toolTextLogInfo)
 	if !ok || info.OutputFilePath == "" {
 		t.Fatal("large error lost the full-result path")
 	}

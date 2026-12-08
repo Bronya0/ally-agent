@@ -2656,10 +2656,15 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// runId:toolBatchId:toolCallIndex, so out-of-order emits land
 		// correctly. messages append stays ordered below.
 		emitOutcome := func(o toolOutcome) {
+			payload := mergeToolEventMeta(map[string]any{
+				"runId": runID, "sessionId": sessionID, "toolBatchId": toolBatchID,
+				"toolCallIndex": o.index, "toolCallId": o.callID, "name": o.name, "durationMs": o.duration,
+			}, mcpExecEventMeta(o.name, toolCalls[o.index].Function.Arguments))
 			if o.result.OK {
-				a.emit("tool:result", mergeToolEventMeta(map[string]any{"runId": runID, "sessionId": sessionID, "toolBatchId": toolBatchID, "toolCallIndex": o.index, "toolCallId": o.callID, "name": o.name, "result": o.json, "durationMs": o.duration}, mcpExecEventMeta(o.name, toolCalls[o.index].Function.Arguments)))
+				payload["result"] = o.json
+				a.emit("tool:result", payload)
 			} else {
-				a.emit("tool:error", mergeToolEventMeta(map[string]any{"runId": runID, "sessionId": sessionID, "toolBatchId": toolBatchID, "toolCallIndex": o.index, "toolCallId": o.callID, "name": o.name, "error": o.result.Error, "errorCode": o.result.ErrorCode, "outcome": o.result.outcome(), "durationMs": o.duration}, mcpExecEventMeta(o.name, toolCalls[o.index].Function.Arguments)))
+				a.emitToolError("tool:error", payload, o.result)
 			}
 		}
 
