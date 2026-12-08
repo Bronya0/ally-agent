@@ -414,9 +414,16 @@ func summaryCommand(result *toolResult) string {
 	if json.Unmarshal(data, &r) != nil {
 		return ""
 	}
-	exit := "exit 0"
-	if r.ExitCode != 0 {
-		exit = fmt.Sprintf("exit %d", r.ExitCode)
+	exit := fmt.Sprintf("exit %d", r.ExitCode)
+	switch {
+	case r.RemoteExitUnconfirmed:
+		exit = "remote exit unconfirmed"
+	case r.TimedOut:
+		exit = "timed out"
+	case r.Cancelled:
+		exit = "cancelled"
+	case r.ExitSignal != "":
+		exit = "signal " + r.ExitSignal
 	}
 	if dur := FormatDurationMS(r.DurationMS); dur != "" {
 		return exit + " (" + dur + ")"

@@ -10,7 +10,6 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -155,37 +154,5 @@ func TestTaskNextRunVisibleAndSubagentReportsUnrestricted(t *testing.T) {
 	report := strings.Repeat("full report\n", 6000) + "FINAL_FINDING"
 	if !strings.Contains(renderSubagentResultForModel(AgentDelegateResult{Summary: report}), report) {
 		t.Fatal("subagent reports must remain unrestricted")
-	}
-}
-
-func TestRemoteCommandPreviewKeepsActualHeadAndTail(t *testing.T) {
-	t.Parallel()
-	py := pickRemoteHelperPython(t)
-	root := t.TempDir()
-	emitter := filepath.Join(root, "emit.py")
-	// One line also exercises the Windows readline path without relying on a
-	// particular shell's printf or console code page. Both boundaries split UTF-8.
-	source := "import sys\nout = getattr(sys.stdout, 'buffer', sys.stdout)\nout.write(b'COMMAND_START:' + b'\\xe4\\xb8\\xad' * 100000 + b':FINAL_ERROR\\n')\nout.flush()\nsys.exit(3)\n"
-	if err := os.WriteFile(emitter, []byte(source), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	script, err := buildRemoteScript(map[string]any{"op": "run", "cwd": remoteFixturePath(root, "."), "command": fmt.Sprintf(`"%s" "%s"`, py, emitter), "maxOutput": maxToolOutput, "timeoutSeconds": 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	response, err := runRemoteHelperScript(t, py, script)
-	if err != nil || !response.OK {
-		t.Fatalf("helper failed: err=%v response=%#v", err, response)
-	}
-	var result CommandResult
-	if err := json.Unmarshal(response.Data, &result); err != nil {
-		t.Fatal(err)
-	}
-	model := renderCommandResultForModel(result)
-	if result.ExitCode != 3 || !result.Truncated || !strings.Contains(model, "COMMAND_START") || !strings.Contains(model, "FINAL_ERROR") {
-		t.Fatalf("command preview must keep its actual boundaries: exit=%d truncated=%v", result.ExitCode, result.Truncated)
-	}
-	if len(result.Output) > maxToolOutput+128 || !utf8.ValidString(result.Output) || strings.ContainsRune(result.Output, '\uFFFD') {
-		t.Fatalf("bounded head/tail output must align UTF-8: bytes=%d", len(result.Output))
 	}
 }

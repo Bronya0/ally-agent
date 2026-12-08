@@ -636,6 +636,12 @@ func formatTruncatedLines(lines []int, omitted bool) string {
 func renderCommandResultForModel(r CommandResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "// command%s | exit=%d | duration=%dms", remoteAliasSegment(r.RemoteAlias), r.ExitCode, r.DurationMS)
+	if r.RemoteExitUnconfirmed {
+		b.WriteString(" | remote-exit=unconfirmed")
+	}
+	if r.ExitSignal != "" {
+		fmt.Fprintf(&b, " | signal=%q", r.ExitSignal)
+	}
 	if r.TimedOut {
 		b.WriteString(" | timed-out")
 	}
@@ -662,13 +668,20 @@ func renderCommandResultForModel(r CommandResult) string {
 			key = "partial"
 		}
 		fmt.Fprintf(&b, " | %s=%s", key, strconv.Quote(r.OutputFilePath))
+		if r.OutputFileLocal {
+			b.WriteString(" | log-location=local")
+		}
 	}
 	b.WriteString("\n\n" + output)
 	if r.OutputWarning != "" {
 		b.WriteString("\n\n" + r.OutputWarning)
 	}
 	if !r.OutputFileIncomplete && (reduced || r.OutputFilePath != "") {
-		b.WriteString("\n" + commandModelReducedNote(r.OutputFilePath))
+		if r.OutputFileLocal {
+			b.WriteString("\n[完整输出已保存在 Ally 本机。用 read 读取首行给出的路径，日志过大时用 tailLines。]")
+		} else {
+			b.WriteString("\n" + commandModelReducedNote(r.OutputFilePath))
+		}
 	}
 	return b.String()
 }

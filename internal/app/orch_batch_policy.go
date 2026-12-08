@@ -381,13 +381,15 @@ func dedupeMutationTargets(targets []fileMutationTarget) []fileMutationTarget {
 // 内部的重复/包含归一（planDeleteExecution）共用它，所以两个判据认的是同一个身份。
 func remoteMutationKey(target, remotePath string) string {
 	server := strings.TrimSpace(target)
-	cleanPath := path.Clean(strings.ReplaceAll(strings.TrimSpace(remotePath), "\\", "/"))
+	cleanPath, err := validateRemotePath(remotePath, true)
+	if err != nil {
+		cleanPath = path.Clean(strings.TrimSpace(remotePath))
+	}
+	if windowsRemotePath(cleanPath) {
+		cleanPath = strings.ToLower(cleanPath)
+	}
 	if rt, err := parseRemoteTarget(server); err == nil {
-		// Equivalent server endpoints and absolute paths must conflict.
 		server = sshCredentialKey(rt.Host, rt.Port)
-		if absolute, err := validateRemotePath(remotePath, true); err == nil {
-			cleanPath = absolute
-		}
 	}
 	return "remote:" + server + ":" + cleanPath
 }

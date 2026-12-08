@@ -179,7 +179,9 @@ func (a *desktop) sshCommandBranch(c *ui.Context, t *conversation, index int, la
 				}
 				if state == "cancelled" {
 					cancelledResult(c, ink)
-					return
+				}
+				if warning := str(result, "outputWarning"); warning != "" {
+					toolWarning(c, warning, ink)
 				}
 				if state == "error" {
 					for _, reason := range [...]string{str(result, "error"), str(m, "error"), str(m, "body")} {
@@ -201,8 +203,15 @@ func (a *desktop) sshCommandBranch(c *ui.Context, t *conversation, index int, la
 func (a *desktop) sshCommandOutcome(c *ui.Context, m, result map[string]any, state string) {
 	ink := a.secondaryInk()
 	exit := "exit —"
-	if code := result["exitCode"]; code != nil {
-		exit = fmt.Sprintf("exit %v", code)
+	switch {
+	case boolOf(result, "remoteExitUnconfirmed"):
+		exit = locales.Text("远端退出未确认")
+		ink = c.Theme().Danger
+	case str(result, "exitSignal") != "":
+		exit = "signal " + str(result, "exitSignal")
+		ink = c.Theme().Danger
+	case result["exitCode"] != nil:
+		exit = fmt.Sprintf("exit %v", result["exitCode"])
 		if num(result, "exitCode") != 0 {
 			ink = c.Theme().Danger
 		}

@@ -2,29 +2,20 @@
 package app
 
 import (
-	"bytes"
-	"compress/zlib"
 	"context"
-	"encoding/base64"
-	"encoding/json"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"ally-dev/internal/tools/pathutil"
 	toolshared "ally-dev/internal/tools/shared"
 	"ally-dev/internal/tools/sshclient"
 )
-
-const remoteTransferMarker = "ALLY_REMOTE_TRANSFER_JSON:"
-
-// Transfer mode uses raw file bytes on stdin/stdout and JSON on stderr.
-var remoteTransferPythonScript = strings.Replace(strings.Replace(remotePythonScript, "TRANSFER_MODE = False", "TRANSFER_MODE = True", 1), "__DELETE_SENSITIVE_TARGETS__", "[]", 1)
 
 type RemoteTransferFile struct {
 	LocalPath  string `json:"localPath"`
@@ -59,66 +50,9 @@ type RemoteTransferResult struct {
 }
 
 type remoteTransferStats struct {
-	TotalBytes int64  `json:"totalBytes"`
-	Mode       uint32 `json:"mode"`
-	ModTime    int64  `json:"modTime"`
-}
-
-func decodeRemoteTransferMarker(stderr []byte, out any) error {
-	markerBytes := []byte(remoteTransferMarker)
-	idx := bytes.LastIndex(stderr, markerBytes)
-	if idx < 0 {
-		msg := strings.TrimSpace(string(stderr))
-		if msg == "" {
-			return errors.New("remote transfer helper produced no response on stderr")
-		}
-		return fmt.Errorf("remote transfer failed: %s", msg)
-	}
-	line := bytes.TrimSpace(stderr[idx+len(markerBytes):])
-	if end := bytes.IndexByte(line, '\n'); end >= 0 {
-		line = line[:end]
-	}
-	var response remotePythonResponse
-	if err := json.Unmarshal(line, &response); err != nil {
-		return fmt.Errorf("parse remote transfer response: %w", err)
-	}
-	if !response.OK {
-		if response.Error == "" {
-			return errors.New("remote helper reported a transfer failure without an error message")
-		}
-		return remoteHelperError(response)
-	}
-	var stats struct {
-		TotalBytes *int64  `json:"totalBytes"`
-		Mode       *uint32 `json:"mode"`
-		ModTime    *int64  `json:"modTime"`
-	}
-	if err := json.Unmarshal(response.Data, &stats); err != nil {
-		return fmt.Errorf("invalid remote transfer statistics: %w", err)
-	}
-	if stats.TotalBytes == nil || *stats.TotalBytes < 0 || stats.Mode == nil || *stats.Mode > 0o777 || stats.ModTime == nil {
-		return errors.New("remote transfer response has missing or invalid statistics")
-	}
-	if out != nil {
-		return json.Unmarshal(response.Data, out)
-	}
-	return nil
-}
-
-func parseRemoteTransferError(host string, stderr []byte, err error) error {
-	msg := strings.TrimSpace(string(stderr))
-	if strings.Contains(msg, remoteTransferMarker) {
-		if markerErr := decodeRemoteTransferMarker(stderr, nil); markerErr != nil {
-			return fmt.Errorf("ssh transfer %s failed: %w: %w", host, markerErr, err)
-		}
-	}
-	if strings.Contains(msg, "python") && (strings.Contains(msg, "not found") || strings.Contains(msg, "No such file")) {
-		return fmt.Errorf("remote host %s has no python interpreter; remote_transfer needs python (install python3 or python, or add to PATH): %w", host, err)
-	}
-	if msg != "" {
-		return fmt.Errorf("ssh transfer %s failed: %w: %s", host, err, msg)
-	}
-	return fmt.Errorf("ssh transfer %s failed: %w", host, err)
+	TotalBytes int64
+	Mode       uint32
+	ModTime    int64
 }
 
 type remoteTransferFilePlan struct {
@@ -153,6 +87,9 @@ func planRemoteTransferFiles(workspace, action string, files []RemoteTransferFil
 			return nil, err
 		}
 		key := remotePath
+		if windowsRemotePath(key) {
+			key = strings.ToLower(key)
+		}
 		if action == "download" {
 			key = pathutil.CanonicalPath(localAbs)
 			if pathutil.IsWindows {
@@ -180,15 +117,7 @@ func (a *App) executeRemoteTransfer(ctx context.Context, req RemoteTransferReque
 	if err != nil {
 		return RemoteTransferResult{}, err
 	}
-	workspace := toolWorkspace(ctx)
-	if workspace == "" {
-		a.mu.Lock()
-		workspace = a.sessionWorkspaces[toolSessionID(ctx)]
-		if workspace == "" {
-			workspace = a.config.Workspace
-		}
-		a.mu.Unlock()
-	}
+	workspace := a.remoteLocalWorkspace(ctx)
 	if workspace == "" {
 		return RemoteTransferResult{}, errors.New("no workspace configured for local transfer")
 	}
@@ -196,10 +125,27 @@ func (a *App) executeRemoteTransfer(ctx context.Context, req RemoteTransferReque
 	if err != nil {
 		return RemoteTransferResult{}, err
 	}
-	result := runRemoteTransferBatch(ctx, req, plan, func(file remoteTransferFilePlan) (int64, error) {
-		return a.runRemoteTransferStream(ctx, rt, req.Action, workspace, file.localAbs, file.RemotePath, req.Overwrite)
+	var result RemoteTransferResult
+	err = a.withRemoteSFTP(ctx, rt, func(ioCtx context.Context, client *sshclient.SFTPClient) error {
+		result = runRemoteTransferBatch(ioCtx, req, plan, func(file remoteTransferFilePlan) (int64, error) {
+			return transferRemoteFile(ioCtx, req.Action, workspace, file.localAbs, file.RemotePath, req.Overwrite,
+				func(p remoteTransferSpec, src io.Reader, dst io.Writer) (remoteTransferStats, error) {
+					if req.Action == "upload" {
+						_, err := sftpWriteFile(ioCtx, client, p.path, src, remoteWriteOptions{
+							overwrite: req.Overwrite, mkdirs: true, size: p.TotalBytes,
+							mode: os.FileMode(p.Mode), mtime: time.Unix(p.ModTime, 0),
+						})
+						if err != nil {
+							return remoteTransferStats{}, err
+						}
+						return p.remoteTransferStats, nil
+					}
+					return sftpDownloadFile(ioCtx, client, p.path, dst)
+				})
+		})
+		return nil
 	})
-	return result, nil
+	return result, err
 }
 
 // Stop on the first error, retaining completed files and marking the rest skipped.
@@ -210,9 +156,9 @@ func runRemoteTransferBatch(ctx context.Context, req RemoteTransferRequest, plan
 	}
 	for i, file := range plan {
 		item := &result.Files[i]
-		if err := ctx.Err(); err != nil {
+		if err := remoteSSHError(context.Cause(ctx)); err != nil {
 			item.Error = fmt.Sprintf("not transferred: %v", err)
-			item.ErrorCode = "E_CANCELLED"
+			item.ErrorCode = toolErrorCode(err)
 			break
 		}
 		item.Skipped = false
@@ -220,11 +166,11 @@ func runRemoteTransferBatch(ctx context.Context, req RemoteTransferRequest, plan
 		var err error
 		item.TotalBytes, err = transfer(file)
 		if err != nil {
-			item.Error = err.Error()
-			item.ErrorCode = toolErrorCode(err)
-			if ctx.Err() != nil {
-				item.ErrorCode = "E_CANCELLED"
+			if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) && toolErrorCode(err) == "" {
+				err = errors.Join(cause, err)
 			}
+			err = remoteSSHError(err)
+			item.Error, item.ErrorCode = err.Error(), toolErrorCode(err)
 			result.FailedCount++
 			break
 		}
@@ -257,54 +203,27 @@ func resolveLocalTransferPath(workspace, localAbs string) (string, string, error
 	return workspace, filepath.Join(workspace, parentRel, filepath.Base(localAbs)), nil
 }
 
-var remoteTransferCompressedScriptOnce struct {
-	sync.Once
-	encoded string
+type remoteTransferSpec struct {
+	path string
+	remoteTransferStats
 }
 
-func getRemoteTransferCompressedScript() string {
-	remoteTransferCompressedScriptOnce.Do(func() {
-		var buf bytes.Buffer
-		zw := zlib.NewWriter(&buf)
-		_, _ = zw.Write([]byte(remoteTransferPythonScript))
-		_ = zw.Close()
-		remoteTransferCompressedScriptOnce.encoded = base64.StdEncoding.EncodeToString(buf.Bytes())
-	})
-	return remoteTransferCompressedScriptOnce.encoded
-}
+type remoteTransferStream func(remoteTransferSpec, io.Reader, io.Writer) (remoteTransferStats, error)
 
-type remoteTransferStream func(map[string]any, io.Reader, io.Writer) (remoteTransferStats, error)
-
-func (a *App) runRemoteTransferStream(ctx context.Context, rt remoteTarget, action, workspace, localAbs, remotePath string, overwrite bool) (int64, error) {
-	entry, _ := a.sshCredentials.lookup(sshCredentialKey(rt.Host, rt.Port))
-	if rt.credential != nil {
-		entry = *rt.credential
+func sftpDownloadFile(ctx context.Context, client *sshclient.SFTPClient, p string, destination io.Writer) (remoteTransferStats, error) {
+	file, info, err := sftpOpenRegular(client, p, false)
+	if err != nil {
+		return remoteTransferStats{}, err
 	}
-	sshConfig := a.remoteSSHConfig(rt, entry)
-	poolKey, poolVersion := a.remotePoolIdentity(rt, sshConfig)
-	return refreshHostKeyAndRetry(func() (int64, error) {
-		return transferRemoteFile(ctx, action, workspace, localAbs, remotePath, overwrite, func(payload map[string]any, stdin io.Reader, stdout io.Writer) (remoteTransferStats, error) {
-			raw, err := json.Marshal(payload)
-			if err != nil {
-				return remoteTransferStats{}, err
-			}
-			b64Payload := base64.RawURLEncoding.EncodeToString(raw)
-			remoteCmd := fmt.Sprintf(`sh -c 'boot="import base64, sys, zlib; code = zlib.decompress(base64.b64decode(sys.argv.pop(1))); exec(compile(code, \"<ally-transfer>\", \"exec\"))"; command -v python3 >/dev/null 2>&1 && exec python3 -u -c "$boot" "$@" ; command -v python2 >/dev/null 2>&1 && exec python2 -u -c "$boot" "$@" ; exec python -u -c "$boot" "$@"' -- %s %s`, getRemoteTransferCompressedScript(), b64Payload)
-			stderr, runErr := a.sshPool.RunStream(ctx, poolKey, poolVersion, sshConfig, remoteCmd, stdin, stdout)
-			if runErr != nil {
-				err := parseRemoteTransferError(rt.Host, stderr, runErr)
-				if errors.Is(runErr, sshclient.ErrStreamIdle) {
-					// Files that finished before the stall stay where they landed, so a
-					// blind retry of the whole batch would resend them.
-					err = codedToolError("E_TRANSFER_TIMEOUT", fmt.Errorf("%w; files that finished were kept, so retry only the remaining ones and check the link first", err))
-				}
-				return remoteTransferStats{}, err
-			}
-			var stats remoteTransferStats
-			err = decodeRemoteTransferMarker(stderr, &stats)
-			return stats, err
-		})
-	})
+	defer file.Close()
+	read, err := file.WriteTo(&remoteBoundedWriter{ctx: ctx, w: destination, left: info.Size()})
+	if err != nil {
+		return remoteTransferStats{}, sftpPathError(p, err)
+	}
+	if read != info.Size() {
+		return remoteTransferStats{}, fmt.Errorf("remote download source %s changed size: read %d, expected %d bytes", p, read, info.Size())
+	}
+	return remoteTransferStats{TotalBytes: read, Mode: uint32(info.Mode().Perm()), ModTime: info.ModTime().Unix()}, nil
 }
 
 func transferRemoteFile(ctx context.Context, action, workspace, localAbs, remotePath string, overwrite bool, run remoteTransferStream) (int64, error) {
@@ -317,7 +236,7 @@ func transferRemoteFile(ctx context.Context, action, workspace, localAbs, remote
 	if err != nil || localRel == "." || localRel == ".." || strings.HasPrefix(localRel, ".."+string(filepath.Separator)) {
 		return 0, codedToolError("E_PATH_OUTSIDE", errors.New("localPath must name a file inside the workspace"))
 	}
-	payload := map[string]any{"action": action, "remotePath": remotePath, "overwrite": overwrite}
+	payload := remoteTransferSpec{path: remotePath}
 	if blocked, reason := blockedSensitiveRead(localAbs); blocked {
 		return 0, codedToolError("E_PROTECTED_PATH", fmt.Errorf("%s rejected: %s", action, reason))
 	}
@@ -341,7 +260,10 @@ func transferRemoteFile(ctx context.Context, action, workspace, localAbs, remote
 		if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
 			return 0, errors.New("local source changed before transfer")
 		}
-		payload["totalBytes"], payload["mode"], payload["modTime"] = opened.Size(), uint32(opened.Mode().Perm()&^0o022), opened.ModTime().Unix()
+		payload.TotalBytes, payload.Mode, payload.ModTime = opened.Size(), uint32(opened.Mode().Perm()&^0o022), opened.ModTime().Unix()
+		if payload.Mode == 0 {
+			payload.Mode = 0o644
+		}
 		stats, err := run(payload, io.NewSectionReader(file, 0, opened.Size()), nil)
 		if err != nil {
 			return 0, err
@@ -364,7 +286,7 @@ func transferRemoteFile(ctx context.Context, action, workspace, localAbs, remote
 	if err := root.MkdirAll(filepath.Dir(localRel), 0o755); err != nil {
 		return 0, err
 	}
-	tmpPath := filepath.Join(filepath.Dir(localRel), fmt.Sprintf(".ally-tmp-%d-%d", os.Getpid(), time.Now().UnixNano()))
+	tmpPath := filepath.Join(filepath.Dir(localRel), ".ally-tmp-"+rand.Text())
 	file, err := root.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, err
@@ -403,6 +325,9 @@ func transferRemoteFile(ctx context.Context, action, workspace, localAbs, remote
 		if err := root.Chtimes(tmpPath, mtime, mtime); err != nil {
 			return 0, err
 		}
+	}
+	if err := context.Cause(ctx); err != nil {
+		return 0, err
 	}
 	if overwrite {
 		err = root.Rename(tmpPath, localRel)

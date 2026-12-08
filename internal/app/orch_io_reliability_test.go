@@ -174,7 +174,6 @@ func TestReadBatchKeepsExplicitSourceRangesWhole(t *testing.T) {
 func TestLargeLogTailLocalAndRemoteShareReadOnlyContract(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedToolTestApp(t)
-	py := pickRemoteHelperPython(t)
 	p := filepath.Join(a.config.Workspace, "big.log")
 	if err := os.WriteFile(p, []byte(strings.Repeat("log line\n", 4*1024*1024)+"FINAL_ERROR\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -183,26 +182,12 @@ func TestLargeLogTailLocalAndRemoteShareReadOnlyContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script, err := buildRemoteScript(map[string]any{"op": "read", "path": remoteFixturePath(a.config.Workspace, "big.log"), "maxBytes": maxReadFileBytes, "tailLines": 10})
-	if err != nil {
-		t.Fatal(err)
+	server, alias, remotePath := newSFTPTestApp(t)
+	result, err := server.remoteReadFile(t.Context(), RemoteReadFileRequest{Alias: alias, Files: []BatchReadFileRequest{{Path: remotePath(p), TailLines: 10}}})
+	if err != nil || len(result.Files) != 1 || result.Files[0].Error != "" {
+		t.Fatalf("remote tail: %+v, %v", result, err)
 	}
-	resp, err := runRemoteHelperScript(t, py, script)
-	if err != nil || !resp.OK {
-		t.Fatalf("remote tail: %v %s", err, resp.Error)
-	}
-	var wire remoteReadBatchItem
-	if err := json.Unmarshal(resp.Data, &wire.Data); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := decodeRemoteRawFile(wire.Data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	remote, err := buildRemoteReadResultItem(raw, BatchReadFileRequest{Path: "big.log", TailLines: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
+	remote := result.Files[0]
 	if local.Editable || remote.Editable || local.Content != remote.Content || !strings.Contains(remote.Content, "FINAL_ERROR") {
 		t.Fatalf("tail contract diverged: local=%#v remote=%#v", local, remote)
 	}
@@ -249,56 +234,5 @@ func TestCommandLogFailureKeepsTailAndReportsPartial(t *testing.T) {
 	model := renderCommandResultForModel(r)
 	if r.OutputWarning == "" || !strings.Contains(model, "FINAL_ERROR") || !strings.Contains(model, ` partial="`) || strings.Contains(model, ` full="`) {
 		t.Fatalf("dishonest or stale output: %s", model)
-	}
-}
-
-func TestRemoteReadRejectsNonAdvancingBatch(t *testing.T) {
-	t.Parallel()
-	a := newIsolatedToolTestApp(t)
-	attempts := 0
-	a.remoteReadBatchFn = func(_ context.Context, _ remoteTarget, paths []string) ([]remoteReadBatchItem, []string, error) {
-		attempts++
-		return nil, paths, nil
-	}
-	r, err := a.remoteReadFile(context.Background(), RemoteReadFileRequest{Alias: "example.invalid", Files: []BatchReadFileRequest{{Path: "/srv/app/a.txt"}, {Path: "/srv/app/b.txt"}}})
-	if err != nil || attempts != 1 || len(r.Files) != 2 {
-		t.Fatalf("non-advancing batch retried: calls=%d result=%#v err=%v", attempts, r, err)
-	}
-	for _, f := range r.Files {
-		if f.ErrorCode != "E_REMOTE_READ_PROTOCOL" {
-			t.Fatalf("missing protocol failure: %#v", f)
-		}
-	}
-}
-
-func TestRemoteCommandSavesRecoverableLog(t *testing.T) {
-	t.Parallel()
-	a := newIsolatedToolTestApp(t)
-	py := pickRemoteHelperPython(t)
-	command := "printf 'BEGIN\\n%0140000d\\nFINAL_ERROR\\n' 0"
-	if runtime.GOOS == "windows" {
-		command = "echo BEGIN & (for /L %i in (1,1,1400) do @echo " + strings.Repeat("x", 100) + ") & echo FINAL_ERROR"
-	}
-	script, err := buildRemoteScript(map[string]any{"op": "run", "command": command, "maxOutput": maxToolOutput, "timeoutSeconds": 10, "modelOutputBytes": maxModelToolOutput, "cwd": a.config.Workspace})
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := runRemoteHelperScript(t, py, script)
-	if err != nil || !resp.OK {
-		t.Fatalf("remote command: %v %s", err, resp.Error)
-	}
-	var r CommandResult
-	if err := json.Unmarshal(resp.Data, &r); err != nil {
-		t.Fatal(err)
-	}
-	if r.ExitCode != 0 || r.OutputFilePath == "" || r.OutputFileIncomplete {
-		t.Fatalf("no usable full log: %#v", r)
-	}
-	log, err := os.ReadFile(filepath.FromSlash(r.OutputFilePath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(log, []byte("BEGIN")) || !bytes.Contains(log, []byte("FINAL_ERROR")) || !strings.Contains(renderCommandResultForModel(r), "FINAL_ERROR") {
-		t.Fatal("real output missing from recovered log")
 	}
 }

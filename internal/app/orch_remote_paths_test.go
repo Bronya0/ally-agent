@@ -2,30 +2,9 @@ package app
 
 import (
 	"context"
-	"encoding/json"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
-
-// Helper fixtures run the remote Python script locally, including on Windows.
-// Convert fixture-relative names to native absolute paths before transport.
-func remoteFixturePath(directory, name string) string {
-	if !filepath.IsAbs(name) && !strings.HasPrefix(name, "/") {
-		name = filepath.Join(directory, name)
-	}
-	return filepath.ToSlash(name)
-}
-
-func remoteFixturePaths(directory string, names []string) []string {
-	paths := make([]string, len(names))
-	for i, name := range names {
-		paths[i] = remoteFixturePath(directory, name)
-	}
-	return paths
-}
 
 func TestParseRemoteServerTargets(t *testing.T) {
 	for _, tc := range []struct{ input, host, port string }{
@@ -66,44 +45,10 @@ func TestRemoteMutationIdentityIncludesServerAndAbsolutePath(t *testing.T) {
 	}
 }
 
-func TestRemoteCommandDirectoryDoesNotPersist(t *testing.T) {
-	t.Parallel()
-	py := pickRemoteHelperPython(t)
-	home := t.TempDir()
-	project := filepath.Join(t.TempDir(), "a project")
-	if err := os.Mkdir(project, 0700); err != nil {
-		t.Fatal(err)
-	}
-	change, current := "cd '"+project+"' && pwd", "pwd"
-	if runtime.GOOS == "windows" {
-		// Mirror the helper's process-directory behavior with the local shell.
-		change, current = `cd /d "`+project+`" && cd`, "cd"
-	}
-	for _, tc := range []struct{ command, want string }{{change, project}, {current, home}} {
-		script, err := buildRemoteScript(map[string]any{"op": "run", "command": tc.command})
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp, err := runRemoteHelperScript(t, py, script, home)
-		if err != nil || !resp.OK {
-			t.Fatalf("command failed: %+v %v", resp, err)
-		}
-		var data CommandResult
-		if err := json.Unmarshal(resp.Data, &data); err != nil {
-			t.Fatal(err)
-		}
-		got, err := filepath.EvalSymlinks(strings.TrimSpace(data.Output))
-		want, wantErr := filepath.EvalSymlinks(tc.want)
-		if err != nil || wantErr != nil || data.ExitCode != 0 || got != want {
-			t.Fatalf("directory got=%q want=%q: %+v %v", got, want, data, err)
-		}
-	}
-}
-
 func TestRemoteServerOnlyFileValidationPrecedesConnection(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedToolTestApp(t)
-	_, err := a.remoteWriteRaw(context.Background(), remoteTarget{Host: "example.invalid"}, "relative.txt", []byte("data"), true, false)
+	_, err := a.remoteCreateFile(context.Background(), RemoteCreateFileRequest{Alias: "example.invalid", Path: "relative.txt", Content: "data"})
 	if err == nil || !strings.Contains(err.Error(), "absolute") {
 		t.Fatalf("relative path reached transport: %v", err)
 	}

@@ -290,11 +290,6 @@ type App struct {
 	sshWorkspaceAllowedMu sync.RWMutex
 	sshWorkspaceAllowed   map[string]map[string]bool // workspace -> node ID -> allowed
 
-	// remoteReadBatchFn overrides the multi-file read_batch ssh session for
-	// tests; nil means the real remoteReadRawBatch implementation runs. See
-	// orch_remote.go.
-	remoteReadBatchFn func(ctx context.Context, rt remoteTarget, paths []string) ([]remoteReadBatchItem, []string, error)
-
 	subRuns   map[string]*SubagentRun // subId → run
 	subRunsMu sync.Mutex
 	subSem    chan struct{} // concurrency limiter (cap 4)
@@ -1098,15 +1093,18 @@ type CommandResult struct {
 	// RemoteAlias names the SSH host this result came from; empty for a local
 	// command. Remote and local commands share one renderer, so this is the
 	// only thing that lets a later replay say which machine produced the output.
-	RemoteAlias          string `json:"remoteAlias,omitempty"`
-	Command              string `json:"command"`
-	Cwd                  string `json:"cwd"`
-	Shell                string `json:"shell"`
-	ShellPath            string `json:"shellPath"`
-	Output               string `json:"output"`
-	OutputFilePath       string `json:"outputFilePath,omitempty"`
-	OutputFileIncomplete bool   `json:"outputFileIncomplete,omitempty"`
-	OutputWarning        string `json:"outputWarning,omitempty"`
+	RemoteAlias           string `json:"remoteAlias,omitempty"`
+	Command               string `json:"command"`
+	Cwd                   string `json:"cwd"`
+	Shell                 string `json:"shell"`
+	ShellPath             string `json:"shellPath"`
+	Output                string `json:"output"`
+	OutputFilePath        string `json:"outputFilePath,omitempty"`
+	OutputFileIncomplete  bool   `json:"outputFileIncomplete,omitempty"`
+	OutputWarning         string `json:"outputWarning,omitempty"`
+	OutputFileLocal       bool   `json:"outputFileLocal,omitempty"`
+	ExitSignal            string `json:"exitSignal,omitempty"`
+	RemoteExitUnconfirmed bool   `json:"remoteExitUnconfirmed,omitempty"`
 	// OutputFileBytes 是截断落盘文件的字节体积，让模型在读全量前能
 	// 自行判断是否分段读取。仅 OutputFilePath 非空时有意义。
 	OutputFileBytes int64 `json:"outputFileBytes,omitempty"`

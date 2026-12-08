@@ -2,7 +2,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -107,10 +106,10 @@ func TestEditUncertainCharactersLeaveSourceUntouched(t *testing.T) {
 	if err != nil || string(actual) != string(original) {
 		t.Fatalf("rejected edit committed part of the batch: %q %v", actual, err)
 	}
-	// The remote handler must reject during preparation, before needing SSH.
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, err = a.remoteEditOne(ctx, remoteTarget{Host: "example.invalid"}, req, remoteRawFile{Path: "/source.txt", Data: original})
+	_, err = applyRemoteEdit("example.invalid", req, remoteRawFile{Path: "/source.txt", Data: original}, func([]byte, string) error {
+		t.Fatal("unmatched remote edit reached publish")
+		return nil
+	})
 	if toolErrorCode(err) != "E_NO_MATCH" {
 		t.Fatalf("remote edit bypassed shared source validation: %v", err)
 	}

@@ -381,7 +381,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"url"},
 		}),
-		functionTool("remote_read", "Read one or more text files by absolute path on a remote SSH server: bounded line-numbered previews, with UTF-16 LE/BE transcoded. Follow continuation hints when truncated; copy only visible source text for edits, without line prefixes or truncation markers. Pass needed files in the files array to read in parallel.", map[string]any{
+		functionTool("remote_read", "Read one or more remote text files over SFTP using absolute paths. Returns bounded line-numbered previews with UTF-16 LE/BE transcoded. Follow continuation hints when truncated; copy only visible source text for edits, without line prefixes or truncation markers. Pass related paths in one files array.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"alias": sshAliasSchema(),
@@ -389,7 +389,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"alias", "files"},
 		}),
-		functionTool("remote_edit", "Edit one absolute-path file on the SSH server selected by alias, using the same changes contract as edit. "+editTextGuidance+" Writes preserve encoding and recheck the full hash on the host; patch through this tool rather than the shell.", map[string]any{
+		functionTool("remote_edit", "Edit one absolute-path file over SFTP, using the same changes contract as edit. "+editTextGuidance+" Preserves encoding, checks the original full hash before commit and publishes an atomic replacement. Requires posix-rename@openssh.com.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"alias":   sshAliasSchema(),
@@ -398,7 +398,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"alias", "path", "changes"},
 		}),
-		functionTool("remote_create_file", "Create a UTF-8 file and missing parents by absolute path on a remote SSH server. Directories are refused. With overwrite=true an existing file is replaced whole: everything not present in content is lost, nothing is backed up. Prefer remote_edit for changes to an existing file.", map[string]any{
+		functionTool("remote_create_file", "Create a UTF-8 file and missing parents by absolute path over SFTP. Directories are refused. With overwrite=true an existing file is replaced whole: everything not present in content is lost, nothing is backed up. Prefer remote_edit for changes to an existing file. Safe publication requires hardlink@openssh.com, or posix-rename@openssh.com with overwrite=true.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"alias":     sshAliasSchema(),
@@ -408,7 +408,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"alias", "path", "content", "overwrite"},
 		}),
-		functionTool("remote_delete_path", "Delete one or more absolute file or directory paths on a remote SSH server. Refuses filesystem roots and the protected system locations listed below; directories require recursive=true. Strictly prohibited from deleting filesystem roots, level 1 and level 2 system backbone directories (e.g. /etc, /var, /usr, /home/*), or protected system targets (e.g. /dev, /proc, /sys, /etc/shadow, /var/local/libs). Use remote deletion cautiously; it is destructive. Use this instead of bare deletion commands in remote_run_command."+deleteBatchNote(), map[string]any{
+		functionTool("remote_delete_path", "Delete one or more absolute paths over SFTP. Protected deletion is unavailable on Win32 OpenSSH because it cannot verify directory junctions over SFTP. Refuses filesystem roots and the protected system locations listed below; directories require recursive=true. Strictly prohibited from deleting filesystem roots, level 1 and level 2 system backbone directories (e.g. /etc, /var, /usr, /home/*), or protected system targets (e.g. /dev, /proc, /sys, /etc/shadow, /var/local/libs). Use remote deletion cautiously; it is destructive. Use this instead of bare deletion commands in remote_run_command."+deleteBatchNote(), map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"alias":     sshAliasSchema(),
@@ -417,17 +417,17 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"alias", "paths"},
 		}),
-		functionTool("remote_run_command", "Run a non-interactive shell command on a remote SSH server. Each call starts a fresh shell in the remote login user's home directory; use cd /absolute/path && command when needed. A cd does not persist between calls. Do not include bare deletion commands (rm, rmdir, unlink, del), even for temporary cleanup in a sequence. Use a separate remote_delete_path call for authorized deletion of absolute host paths; never pass container paths as host paths. Managed contexts such as git rm, docker rm and kubectl delete follow their own rules. There is no remote workspace directory boundary. A timeout kills the process group. Output keeps its real head and tail. A full log path is returned when the preview is reduced; inspect it with remote_read on the same alias, or filter it with a read-only remote command. Partial logs are explicitly marked; never rerun side effects merely to recover output.", map[string]any{
+		functionTool("remote_run_command", "Run a non-interactive shell command on a remote SSH server. Each call starts a fresh shell in the remote login user's home directory; use cd /absolute/path && command when needed. A cd does not persist between calls. Do not include bare deletion commands (rm, rmdir, unlink, del), even for temporary cleanup in a sequence. Use a separate remote_delete_path call for authorized deletion of absolute host paths; never pass container paths as host paths. Managed contexts such as git rm, docker rm and kubectl delete follow their own rules. There is no remote workspace directory boundary. A timeout or cancellation requests termination through the original SSH session. If remote-exit=unconfirmed appears, inspect the remote state before retrying. Output keeps its head and tail. When a log path is returned, use local read with tailLines as needed. Partial logs are marked.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"alias":   sshAliasSchema(),
 				"command": map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Shell command to run on the remote host."},
-				"shell":   map[string]any{"type": "string", "enum": []string{"/bin/bash", "/bin/sh", "/usr/bin/bash", "/usr/bin/sh", "/bin/zsh", "/usr/bin/zsh", ""}, "description": "Optional absolute path of the remote shell; an empty string means the helper chooses one itself. Omit to let the remote helper choose one (bash, then sh; cmd.exe on Windows)."},
-				"timeout": commandTimeoutSchema("On timeout, the remote process group is stopped."),
+				"shell":   map[string]any{"type": "string", "enum": []string{"/bin/bash", "/bin/sh", "/usr/bin/bash", "/usr/bin/sh", "/bin/zsh", "/usr/bin/zsh", ""}, "description": "Optional absolute shell path on Unix. The default is Bash or sh. On Windows omit shell to use the configured SSH login shell."},
+				"timeout": commandTimeoutSchema("Ally requests termination on timeout and reports whether SSH confirmed an exit."),
 			},
 			"required": []string{"alias", "command"},
 		}),
-		functionTool("remote_transfer", "Upload or download regular files between the local workspace and an SSH server using bounded-memory binary streaming. One call transfers up to 20 file mappings in order on the same server and in the same direction. Sources must be regular files; directories and symlinks cannot be transferred. Each mapping names the full destination file path, including its filename. The local workspace and credential fences are enforced. Stop on the first failure or cancellation and return one result identifying completed, failed, and unattempted files. Completed files are retained; the batch is not replayed. Failed or skipped transfers block later stages. Interrupted uploads may have completed remotely: inspect the destination before retrying.", map[string]any{
+		functionTool("remote_transfer", "Upload or download regular files between the local workspace and an SSH server over SFTP using bounded-memory binary streaming. One call transfers up to 20 file mappings in order on the same server and in the same direction. Sources must be regular files; directories and symlinks cannot be transferred. Each mapping names the full destination file path, including its filename. The local workspace and credential fences are enforced. Stop on the first failure or cancellation and return one result identifying completed, failed, and unattempted files. Completed files are retained; the batch is not replayed. Failed or skipped transfers block later stages. For E_SSH_RESULT_UNKNOWN, inspect the destination before retrying. Upload publication requires hardlink@openssh.com, or posix-rename@openssh.com with overwrite=true.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"alias":  sshAliasSchema(),
@@ -438,7 +438,7 @@ func chatToolsUncached() []openai.Tool {
 						"type": "object",
 						"properties": map[string]any{
 							"localPath":  map[string]any{"type": "string", "minLength": 1, "description": "Workspace-relative local source or destination file path, including its filename."},
-							"remotePath": map[string]any{"type": "string", "minLength": 1, "description": "Absolute remote source or destination file path, including its filename, e.g. /srv/app/config.json."},
+							"remotePath": map[string]any{"type": "string", "minLength": 1, "description": "Absolute remote source or destination file path, including its filename, e.g. /srv/app/config.json or C:/Users/me/app/config.json."},
 						},
 						"required": []string{"localPath", "remotePath"},
 					},

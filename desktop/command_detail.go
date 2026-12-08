@@ -52,11 +52,14 @@ func retainLocalCommandSummary(m map[string]any) {
 // Command cards and local-compaction excerpts use the same projection.
 func toolOutcomeSummary(result map[string]any) map[string]any {
 	summary := map[string]any{}
-	for _, key := range []string{"ok", "exitCode", "timedOut", "promotedToService", "cancelled", "durationMs", "elapsedMs", "errorCode"} {
+	for _, key := range []string{"ok", "exitCode", "exitSignal", "remoteExitUnconfirmed", "timedOut", "promotedToService", "cancelled", "durationMs", "elapsedMs", "errorCode"} {
 		switch value := result[key].(type) {
 		case string, bool, int, int64, float32, float64:
 			summary[key] = value
 		}
+	}
+	if text := str(result, "outputWarning"); text != "" {
+		summary["outputWarning"] = short(text, 720)
 	}
 	if text := str(result, "error"); text != "" {
 		summary["error"] = short(text, 300)

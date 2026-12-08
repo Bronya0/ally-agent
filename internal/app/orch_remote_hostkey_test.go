@@ -22,7 +22,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -30,14 +29,13 @@ import (
 	"ally-dev/internal/tools/sshclient"
 )
 
-// hostKeyTestServer 是只完成握手、不产出远端 helper JSON 的临时 SSH 服务器。
-// 指纹不匹配发生在握手阶段，所以驱动「换记录 + 重连」链路不需要远端真的跑 python。
+// SSH fixture with optional per-channel server behavior.
 type hostKeyTestServer struct {
 	port        string
 	connections atomic.Int32
 }
 
-func startHostKeyTestServer(t *testing.T, hostSigner ssh.Signer) *hostKeyTestServer {
+func startHostKeyTestServer(t *testing.T, hostSigner ssh.Signer, handlers ...func(ssh.Channel, <-chan *ssh.Request)) *hostKeyTestServer {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -58,13 +56,13 @@ func startHostKeyTestServer(t *testing.T, hostSigner ssh.Signer) *hostKeyTestSer
 				return
 			}
 			server.connections.Add(1)
-			go serveHostKeyTestConnection(conn, config)
+			go serveHostKeyTestConnection(conn, config, handlers...)
 		}
 	}()
 	return server
 }
 
-func serveHostKeyTestConnection(conn net.Conn, config *ssh.ServerConfig) {
+func serveHostKeyTestConnection(conn net.Conn, config *ssh.ServerConfig, handlers ...func(ssh.Channel, <-chan *ssh.Request)) {
 	serverConn, channels, requests, err := ssh.NewServerConn(conn, config)
 	if err != nil {
 		_ = conn.Close()
@@ -81,23 +79,40 @@ func serveHostKeyTestConnection(conn net.Conn, config *ssh.ServerConfig) {
 		if err != nil {
 			continue
 		}
-		go func(channel ssh.Channel, requests <-chan *ssh.Request) {
-			defer channel.Close()
-			for request := range requests {
-				if request.Type != "exec" {
-					_ = request.Reply(false, nil)
-					continue
-				}
-				_ = request.Reply(true, nil)
-				_, _ = io.ReadAll(channel)
-				// 故意不输出 helper 的 marker JSON：重试只要走到这里，就说明
-				// 记录替换已经生效、连接真的重新建立了。
-				_, _ = io.WriteString(channel, "no remote helper here")
-				_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{Status: 0}))
-				return
-			}
-		}(channel, channelRequests)
+		handle := serveTestExec
+		if len(handlers) > 0 {
+			handle = handlers[0]
+		}
+		go handle(channel, channelRequests)
 	}
+}
+
+func serveTestExec(ch ssh.Channel, reqs <-chan *ssh.Request) {
+	defer ch.Close()
+	for req := range reqs {
+		if req.Type != "exec" {
+			_ = req.Reply(false, nil)
+			continue
+		}
+		var args struct{ Command string }
+		_ = ssh.Unmarshal(req.Payload, &args)
+		_ = req.Reply(true, nil)
+		if strings.Contains(args.Command, "ally-shell:%s:%s") {
+			_, _ = io.WriteString(ch, "ally-shell:/bin/sh:\n")
+		} else {
+			_, _ = io.WriteString(ch, "test command output\n")
+		}
+		_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
+		return
+	}
+}
+
+func hostKeyTestRun(ctx context.Context, app *App, alias string) error {
+	result, err := app.remoteRunCommand(ctx, RemoteRunCommandRequest{Alias: alias, Command: "echo fixture", Timeout: 3})
+	if err == nil && (result.ExitCode != 0 || strings.TrimSpace(result.Output) != "test command output") {
+		return fmt.Errorf("did not run command on fixture: %+v", result)
+	}
+	return err
 }
 
 func hostKeyTestSigner(t *testing.T) ssh.Signer {
@@ -119,6 +134,7 @@ func hostKeyTestApp(t *testing.T, recordedKey ssh.PublicKey, address string) *Ap
 	t.Helper()
 	dir := t.TempDir()
 	app := NewApp()
+	t.Cleanup(app.sshPool.Close)
 	app.configPath = filepath.Join(dir, "config.json")
 	app.sshKnownHostsPath = filepath.Join(dir, "known_hosts")
 	if err := os.WriteFile(app.sshKnownHostsPath, []byte(knownhosts.Line([]string{address}, recordedKey)+"\n"), 0o600); err != nil {
@@ -188,8 +204,7 @@ func newHostKeyTestCall(t *testing.T, sessionID string) *hostKeyTestCall {
 func runRemoteCall(call *hostKeyTestCall) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		var out map[string]any
-		done <- call.app.invokeRemotePython(call.ctx, call.target, map[string]any{"op": "read"}, 10*time.Second, &out)
+		done <- hostKeyTestRun(call.ctx, call.app, call.target.Raw)
 	}()
 	return done
 }
@@ -205,11 +220,8 @@ func TestRemoteHostKeyChangeUpdatesRecordAndRetries(t *testing.T) {
 	if errors.As(err, &mismatch) {
 		t.Fatalf("host key mismatch was reported instead of being handled: %v", err)
 	}
-	if err == nil {
-		t.Fatal("expected the retry to fail on the fake remote helper output, got nil")
-	}
-	if !strings.Contains(err.Error(), "remote helper returned no JSON result") {
-		t.Fatalf("retry error = %v, want the remote-helper decode failure", err)
+	if err != nil {
+		t.Fatalf("command after host key refresh: %v", err)
 	}
 	if got := call.server.connections.Load(); got != 2 {
 		t.Errorf("server connections = %d, want 2 (initial attempt + automatic retry)", got)
@@ -281,11 +293,8 @@ func TestRemoteHostKeyChangeWithoutSessionAlsoUpdatesRecord(t *testing.T) {
 	if errors.As(err, &mismatch) {
 		t.Fatalf("host key mismatch was reported instead of being handled: %v", err)
 	}
-	if err == nil {
-		t.Fatal("expected the retry to fail on the fake remote helper output, got nil")
-	}
-	if !strings.Contains(err.Error(), "remote helper returned no JSON result") {
-		t.Fatalf("retry error = %v, want the remote-helper decode failure", err)
+	if err != nil {
+		t.Fatalf("command after host key refresh: %v", err)
 	}
 	if got := call.server.connections.Load(); got != 2 {
 		t.Errorf("server connections = %d, want 2 (a missing session must not change the policy)", got)
@@ -304,12 +313,9 @@ func TestRemoteCallsReuseSSHConnection(t *testing.T) {
 	app := hostKeyTestApp(t, signer.PublicKey(), address)
 	t.Cleanup(app.sshPool.Close)
 	app.sshCredentials.store(sshCredentialKey("127.0.0.1", server.port), sshAuthTypePassword, "pw", "")
-	rt := remoteTarget{Host: "127.0.0.1", Port: server.port}
 	for i := 0; i < 2; i++ {
-		var out map[string]any
-		err := app.invokeRemotePython(context.Background(), rt, map[string]any{"op": "read"}, 10*time.Second, &out)
-		if err == nil || !strings.Contains(err.Error(), "remote helper returned no JSON result") {
-			t.Fatalf("call %d: %v", i, err)
+		if err := hostKeyTestRun(context.Background(), app, address); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if got := server.connections.Load(); got != 1 {
@@ -350,13 +356,7 @@ func TestSSHNodeTestAndRemoteUseSamePassword(t *testing.T) {
 	if result := app.TestSSHServer(node); !result.OK {
 		t.Fatalf("node test failed: %s", result.Error)
 	}
-	rt, err := app.resolveAndAuthorizeRemoteTarget(context.Background(), "47")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out map[string]any
-	err = app.invokeRemotePython(context.Background(), rt, map[string]any{"op": "read"}, 10*time.Second, &out)
-	if err == nil || !strings.Contains(err.Error(), "remote helper returned no JSON result") {
-		t.Fatalf("remote tool did not reach server with same password: %v", err)
+	if err := hostKeyTestRun(context.Background(), app, "47"); err != nil {
+		t.Fatalf("remote tool did not use the same password: %v", err)
 	}
 }
