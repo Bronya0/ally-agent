@@ -9,8 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// railWithPlugins builds a rail holding the three built-in menus and the given
-// plugin pages, so a test can open one of them the way a click does.
+// railWithPlugins builds a rail with the built-in menus and given plugin pages.
 func railWithPlugins(t *testing.T, plugins ...backend.PluginInfo) (*desktop, *ui.Tester) {
 	t.Helper()
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), pluginsRevision: 1, plugins: plugins}
@@ -18,7 +17,7 @@ func railWithPlugins(t *testing.T, plugins ...backend.PluginInfo) (*desktop, *ui
 	tester := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).Fill().Children(func() { a.railBody(c, &a.prefs.RailWidth) })
+		ui.Column(c).Fill().Children(func() { a.rail(c) })
 	}, 420, 620)
 	tester.Frame()
 	return a, tester
@@ -29,8 +28,7 @@ func pluginPage(id, name string, group *backend.PluginGroup) backend.PluginInfo 
 		Menu: backend.PluginMenu{Title: name}}
 }
 
-// openRailGroup holds the pointer over a rail group entry until its flyout
-// shows: the menu follows the pointer, so a click is not what opens it.
+// openRailGroup opens the group flyout by hovering over its entry.
 func openRailGroup(t *testing.T, tester *ui.Tester, label string) {
 	t.Helper()
 	box, ok := tester.Find(label)
@@ -112,21 +110,73 @@ func TestRailGroupMenuFollowsThePointer(t *testing.T) {
 	}
 }
 
+func TestCollapsedRailGroupClickTogglesPopover(t *testing.T) {
+	a, tester := railWithPlugins(t)
+	a.prefs.RailExpanded = false
+	tester.Frame()
+	entry, ok := tester.Find(locales.Text("能力"))
+	if !ok {
+		t.Fatal("missing group trigger on the collapsed rail")
+	}
+	x, y := entry.X+entry.W/2, entry.Y+entry.H/2
+	item := locales.Text("技能")
+	openRailGroup(t, tester, locales.Text("能力"))
+	if !tester.HasText(item) {
+		t.Fatal("hovering did not show the menu before clicking")
+	}
+
+	tester.ClickAt(x, y)
+	tester.Move(350, 480)
+	tester.Frame()
+	if !tester.HasText(item) {
+		t.Fatal("the first click did not keep the preview open")
+	}
+
+	tester.Move(x, y)
+	tester.ClickAt(x, y)
+	tester.Frame()
+	tester.Frame()
+	if tester.HasText(item) {
+		t.Fatal("hover reopened the menu after the second click closed it")
+	}
+
+	tester.ClickAt(x, y)
+	tester.Frame()
+	if !tester.HasText(item) {
+		t.Fatal("another click did not reopen the menu without moving the pointer")
+	}
+	tester.ClickAt(350, 480)
+	tester.Frame()
+	if tester.HasText(item) {
+		t.Fatal("clicking outside did not close the clicked menu")
+	}
+}
+
 // A plugin that declares a group lists under that group's caption in the same
 // panel: the rail keeps one entry for all plugin pages.
 func TestPluginGroupSubmenuPicksPage(t *testing.T) {
 	group := backend.PluginGroup{Key: "tools", Title: "工具箱"}
 	a, tester := railWithPlugins(t, pluginPage("beta", "插件乙", &group), pluginPage("gamma", "插件丙", &group))
-	openRailGroup(t, tester, "能力")
+	a.prefs.RailExpanded = false
+	tester.Frame()
+	entry, ok := tester.Find(locales.Text("能力"))
+	if !ok {
+		t.Fatal("missing group trigger on the collapsed rail")
+	}
+	openRailGroup(t, tester, locales.Text("能力"))
 	if err := tester.Click("插件丙"); err != nil {
 		t.Fatalf("pick the plugin page: %v", err)
 	}
-	tester.Frame()
 	if a.page != "plugin:gamma" {
 		t.Fatalf("picked page=%q", a.page)
 	}
-	tester.Frame()
 	if tester.HasText("插件丙") {
 		t.Fatal("picking a page left the panel open")
+	}
+	// Moving onto the selected parent must open the menu without another
+	// input event, a forced frame, or advancing the tooltip clock.
+	tester.Move(entry.X+entry.W/2, entry.Y+entry.H/2)
+	if !tester.HasText("插件丙") {
+		t.Fatal("hovering the selected parent did not reopen its menu")
 	}
 }

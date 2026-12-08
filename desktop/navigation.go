@@ -39,12 +39,16 @@ func windowButton(c *ui.Context, id, tip, icon string, background ui.Color, clos
 // navItem is one sidebar entry: a 34px row when the rail is expanded, a square
 // badge when it is collapsed. Active entries get the accent tint and ink.
 func navItem(c *ui.Context, id, label, iconName string, expanded, active bool, trailing func(), ink ...ui.Color) ui.Element {
-	return navItemOn(c, ui.ButtonBase(c.Key(id)), label, iconName, expanded, active, trailing, ink...)
+	b := navItemOn(c, ui.ButtonBase(c.Key(id)), label, iconName, expanded, active, trailing, ink...)
+	if !expanded {
+		uikit.RightTooltip(c, b, label)
+	}
+	return b
 }
 
 // navItemOn draws one sidebar entry. The active entry wears the accent tint and
 // keeps its label in the primary ink: an accent label on a warm tint read as a
-// warning colour, and the rail's labels are content, not actions.
+// warning colour. Only callers without a hover-open menu add a tooltip.
 func navItemOn(c *ui.Context, b ui.Element, label, iconName string, expanded, active bool, trailing func(), ink ...ui.Color) ui.Element {
 	t := c.Theme()
 	b.Height(heightRailItem).Justify(ui.Start).
@@ -56,7 +60,6 @@ func navItemOn(c *ui.Context, b ui.Element, label, iconName string, expanded, ac
 		// tall, so an active entry reads as a square. Sizing both sides from one
 		// token keeps it that way whatever the rail width becomes.
 		b.Size(heightRailItemCollapsed, heightRailItemCollapsed).Center()
-		uikit.RightTooltip(c, b, label)
 	}
 	fill, color := ui.Transparent, uikit.SecondaryInk(c, ink)
 	iconColor := color

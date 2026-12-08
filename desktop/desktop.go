@@ -302,14 +302,11 @@ type desktop struct {
 	railTreeMemo  memoOf[railTreeKey, railTree]
 	railGroupsRev uint64
 
-	// railMenu is the mode-group flyout the pointer holds open: the group id, the
-	// hover seen this frame (applied next frame), the group a click closed, and
-	// whether this frame asked MyGo to show it.
-	railMenu       string
-	railMenuWant   string
-	railMenuBlock  string
-	railMenuForced bool
-	railMenuFlags  map[string]*bool
+	// The rail shows at most one flyout. A clicked group stays pinned; otherwise
+	// its hover target carries forward to the next build unless dismissed.
+	railMenu, railMenuWant, railMenuBlock string
+	railMenuPinned, railMenuPressed       string
+	railMenuFlags                         map[string]*bool
 
 	// holdPlace asks the transcript list to keep its place for one layout: a
 	// fold clicked in a row changes its height, and following the end would

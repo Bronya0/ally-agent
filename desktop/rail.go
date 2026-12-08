@@ -177,6 +177,12 @@ func (a *desktop) railModes(c *ui.Context, expanded bool) {
 	for _, group := range railModeGroups {
 		a.railModeGroupButton(c, expanded, group.id, group.label, group.icon, group.modes, plugins)
 	}
+	a.railMenuPressed = ""
+	if a.railMenuPinned == "" && a.railMenuWant != a.railMenu {
+		// Hover applies on the next build. A selected trigger keeps its tint,
+		// so it cannot rely on a hover animation to request that build.
+		c.Invalidate()
+	}
 	// The settings entry is always last and never hidden.
 	a.railModeButton(c, expanded, "settings", locales.Text("设置"), "settings", a.page == "settings")
 	// The folded rail has no tree, so the workspace history comes along as one more
@@ -186,7 +192,9 @@ func (a *desktop) railModes(c *ui.Context, expanded bool) {
 		// does with the element it wraps: the rail must not size itself to that.
 		ui.Box(c.Key("rail-ws-menu")).Size(heightRailItemCollapsed, heightRailItemCollapsed).Shrink(0).Children(func() {
 			a.workspaceHistoryMenu(c, ui.AnchorTopRight, ui.AnchorTopLeft, func(b ui.Element) {
-				navItemOn(c, b, locales.Text("打开工作区历史"), "folderopen", false, false, nil, a.secondaryInk())
+				label := locales.Text("打开工作区历史")
+				navItemOn(c, b, label, "folderopen", false, false, nil, a.secondaryInk())
+				uikit.RightTooltip(c, b, label)
 			})
 		})
 	}
@@ -211,6 +219,9 @@ func (a *desktop) railModeGroupButton(c *ui.Context, expanded bool, id, label, i
 		}
 	}
 	if len(visible) == 0 {
+		if a.railMenu == id {
+			a.closeRailMenu(id)
+		}
 		return
 	}
 	for _, i := range plugins.top {
@@ -226,10 +237,14 @@ func (a *desktop) railModeGroupButton(c *ui.Context, expanded bool, id, label, i
 		}
 	}
 	flag := a.railMenuFlag(id)
-	*flag = a.railMenu == id && a.railMenuBlock != id
-	if *flag {
-		a.railMenuForced = true
+	open := a.railMenu == id && a.railMenuBlock != id
+	if a.railMenuPressed == id {
+		// MenuBase toggles on primary press. A hover preview does not count
+		// as open for this toggle, so the first press pins rather than hides it.
+		open = a.railMenuPinned == id
 	}
+	*flag = open
+	triggerHovered := false
 	root := uikit.MenuButton(c.Key("nav-group-"+id), flag, uikit.MenuOptions{
 		MinWidth: railMenuMinWidth, Label: locales.Text(label),
 		At: ui.AnchorTopRight, Self: ui.AnchorTopLeft,
@@ -242,9 +257,13 @@ func (a *desktop) railModeGroupButton(c *ui.Context, expanded bool, id, label, i
 		navItemOn(c, b, locales.Text(label), iconName, expanded, active, func() {
 			iconGlyph(c, "chevron", sizeCaretInline).Shrink(0)
 		}, a.secondaryInk())
-		// The pointer opens the menu, so the entry never waits for a click; it
-		// also keeps the menu open on the way into the panel.
-		if b.Hovered() || b.FocusWithin() {
+		b.ObserveInput(func(ev ui.InputEvent) {
+			if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
+				a.railMenuPressed = id
+			}
+		})
+		triggerHovered = b.Hovered()
+		if triggerHovered {
 			if a.railMenuBlock != id {
 				a.railMenuWant = id
 			}
@@ -255,14 +274,25 @@ func (a *desktop) railModeGroupButton(c *ui.Context, expanded bool, id, label, i
 		for _, mode := range visible {
 			mode := mode
 			uikit.MenuItem(c, m, "nav-"+mode.id, locales.Text(mode.label), uikit.MenuItemOptions{Choice: true, Selected: a.page == mode.id, Icon: iconImage(mode.icon), FontSize: fsSmall}, a.secondaryInk()).OnClick(func() {
-				a.closeRailMenu(id)
 				a.changePage(mode.id)
 			})
 			if mode.id == "plugins" {
-				a.railPluginItems(c, m, plugins, id)
+				a.railPluginItems(c, m, plugins)
 			}
 		}
 	})
+	switch {
+	case !open && *flag:
+		a.railMenu, a.railMenuPinned = id, id
+		if a.railMenuBlock == id {
+			a.railMenuBlock = ""
+		}
+	case open && !*flag:
+		if triggerHovered {
+			a.railMenuBlock = id
+		}
+		a.closeRailMenu(id)
+	}
 	if expanded {
 		root.FillWidth()
 	}
@@ -281,34 +311,32 @@ func (a *desktop) railMenuFlag(id string) *bool {
 	return flag
 }
 
-// railMenuTick applies the hover seen last frame: a group the pointer still
-// holds stays open, anything else closes. A menu MyGo closed by itself (Escape,
-// a picked entry, a click elsewhere) stays shut until the pointer leaves.
+// railMenuTick applies the hover seen last frame unless a click pinned a group.
 func (a *desktop) railMenuTick() {
-	if a.railMenu != "" && a.railMenuForced && !*a.railMenuFlag(a.railMenu) {
-		a.railMenuBlock = a.railMenu
-		a.railMenuWant = ""
+	a.railMenu = a.railMenuPinned
+	if a.railMenu == "" {
+		a.railMenu = a.railMenuWant
 	}
-	a.railMenu = a.railMenuWant
 	a.railMenuWant = ""
-	a.railMenuForced = false
 }
 
-// closeRailMenu shuts a group's menu and keeps it shut while the pointer stays
-// on the entry that opened it.
+// closeRailMenu drops the pin and pending hover for the closed group.
 func (a *desktop) closeRailMenu(id string) {
-	a.railMenuBlock = id
-	a.railMenuWant = ""
+	if a.railMenuWant == id {
+		a.railMenuWant = ""
+	}
+	if a.railMenuPinned == id {
+		a.railMenuPinned = ""
+	}
 	*a.railMenuFlag(id) = false
 }
 
 // railPluginItems lists the pages enabled plugins add under the plugins entry: a
 // plugin that belongs to a group opens from its group's submenu.
-func (a *desktop) railPluginItems(c *ui.Context, m ui.MenuParts, plugins pluginModeIndex, menu string) {
+func (a *desktop) railPluginItems(c *ui.Context, m ui.MenuParts, plugins pluginModeIndex) {
 	for _, i := range plugins.top {
 		item := a.plugins[i]
 		uikit.MenuItem(c, m, "nav-plugin-"+item.Mode, pluginTitle(item), uikit.MenuItemOptions{Choice: true, Selected: a.page == item.Mode}, a.secondaryInk()).OnClick(func() {
-			a.closeRailMenu(menu)
 			a.changePage(item.Mode)
 		})
 	}
@@ -328,7 +356,6 @@ func (a *desktop) railPluginItems(c *ui.Context, m ui.MenuParts, plugins pluginM
 		for _, i := range group {
 			item := a.plugins[i]
 			uikit.MenuItem(c, m, "nav-plugin-"+item.Mode, pluginTitle(item), uikit.MenuItemOptions{Choice: true, Selected: a.page == item.Mode}, a.secondaryInk()).OnClick(func() {
-				a.closeRailMenu(menu)
 				a.changePage(item.Mode)
 			})
 		}
