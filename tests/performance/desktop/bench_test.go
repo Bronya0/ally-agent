@@ -139,16 +139,50 @@ func BenchmarkPerformanceSnapshotBuild(b *testing.B) {
 	}
 }
 
-func BenchmarkPerformanceRenderStablePage(b *testing.B) {
+// An idle retained tick is not the cost of a painted desktop frame. Active
+// chat and code updates below are measured separately.
+func BenchmarkPerformanceIdleChatTick(b *testing.B) {
 	for _, n := range performanceSizes(b) {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
 			conv := performanceTranscript(n, 96)
-			tt := performanceChatTester(conv)
+			tt := performanceChatTester(performanceChatHost(conv), conv)
+			defer tt.Close()
 			tt.Frame()
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				tt.Frame()
+			}
+		})
+	}
+}
+
+func BenchmarkPerformanceRenderChatTextDelta(b *testing.B) {
+	for _, n := range performanceSizes(b) {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			conv := performanceTranscript(n, 96)
+			a := performanceChatHost(conv)
+			conv.Busy = true
+			event := map[string]any{"sessionId": conv.ID, "content": "delta"}
+			a.applyEvent("run:delta", event)
+			tt := performanceChatTester(a, conv)
+			defer tt.Close()
+			tt.Frame()
+			last := len(conv.Messages) - 1
+			viewport, options := conv.mountedChatList(), conv.MD[last]
+			if viewport == nil || options == nil || !tt.HasText("delta") {
+				b.Fatal("streaming row not mounted")
+			}
+			event["content"] = " delta"
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				a.applyEvent("run:delta", event)
+				tt.Frame()
+			}
+			b.StopTimer()
+			if conv.mountedChatList() != viewport || conv.MD[last] != options || !tt.HasText("delta"+strings.Repeat(" delta", b.N)) {
+				b.Fatal("delta did not reach the retained Markdown view")
 			}
 		})
 	}
@@ -160,23 +194,43 @@ func BenchmarkPerformanceRenderOpenCodeStream(b *testing.B) {
 			var stream strings.Builder
 			stream.Grow(size + 32*1024)
 			stream.WriteString("```go\n" + strings.Repeat("var value = 123 // synthetic code\n", size/34))
-			source := stream.String()
+			source := ui.NewSignal(stream.String())
 			a := &desktop{prefs: defaultPrefs()}
-			options := a.readingMarkdownOptionsForSource(func() string { return source })
+			options := a.readingMarkdownOptions()
 			a.configureReadingMarkdown(options)
+			options.Reveal = &transcriptStreamReveal
+			// Follow the code block's source to reject a benchmark that only
+			// adds bytes to a builder without updating the retained view.
+			rendered := 0
+			options.CodeBlock = func(block *markdown.CodeBlockView) {
+				ui.Watch(func() int { return len(block.Code()) }, func(n, _ int) { rendered = n })
+				markdown.DefaultCodeBlock(block)
+			}
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(a.theme())
 				c.DisableAnimations()
-				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { markdown.View(source, options).FillWidth() })
+				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					markdown.Stream(source, false, options).Style(style.Width(style.Fill))
+				})
 			}, 1000, 700)
+			defer tt.Close()
 			tt.Frame()
+			before := rendered
+			if before == 0 {
+				b.Fatal("code block was not mounted")
+			}
+			const delta = "// appended\n"
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				stream.WriteString("// appended\n")
-				source = stream.String()
+				stream.WriteString(delta)
+				source.Set(stream.String())
 				tt.Frame()
+			}
+			b.StopTimer()
+			if rendered != before+b.N*len(delta) {
+				b.Fatalf("code view received %d of %d appended bytes", rendered-before, b.N*len(delta))
 			}
 		})
 	}

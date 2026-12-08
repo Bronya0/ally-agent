@@ -78,7 +78,6 @@ func (a *desktop) jumpToPreviousPrompt(t *conversation) {
 // and recycles the rows, so a row is only capped and centred like the composer.
 func (a *desktop) chatRowView(t *conversation, row chatRow) {
 	st := t.uiState()
-	st.built.cover(row)
 	ui.OnCleanup(func() {
 		if row.epoch != t.historyEpoch {
 			return
@@ -88,7 +87,10 @@ func (a *desktop) chatRowView(t *conversation, row chatRow) {
 			return
 		}
 		delete(t.MD, row.message)
-
+		st.Search.releaseRow(row.message)
+		if len(st.CommandDetails) > 0 {
+			t.releaseCommandDetailsForRow(row.message)
+		}
 	})
 	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatContentMaxWidth), style.AlignSelf(style.Center)).Children(func() {
 		if row.message == welcomeRow {

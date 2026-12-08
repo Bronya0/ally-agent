@@ -155,13 +155,13 @@ func releaseCommandDetails(t *conversation) {
 	st.CommandDetails = nil
 }
 
-// A command can be opened again from model context. Once its history page is
-// gone, release its duplicate output and close the child disclosure together,
-// so returning to the page cannot leave a spinner waiting for a dropped cache.
-func releaseCommandDetailsOutsideWindow(t *conversation, start, end int) {
+// Command details are loaded on demand from the model history, never cached
+// for every row a reader passed. Folded children share the visible card owner.
+func (t *conversation) releaseCommandDetailsForRow(owner int) {
 	st := t.uiState()
+	rows := t.cachedTranscriptRows()
 	for key, detail := range st.CommandDetails {
-		if detail == nil || detail.Index < start || detail.Index >= end {
+		if detail == nil || rows.toolOwner(detail.Index) == owner {
 			delete(st.CommandDetails, key)
 			delete(st.ToolOpen, key)
 		}

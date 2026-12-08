@@ -205,6 +205,7 @@ func replaceTranscript(t *conversation, summary string) {
 	st.PromptOpen = map[int]bool{}
 
 	st.ToolOpen = map[string]bool{}
+	st.toolExtra = nil
 	st.CommandDetails = nil
 	st.GroupOpen = map[string]bool{}
 	st.PendingPrompt = false

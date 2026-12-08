@@ -315,10 +315,6 @@ type chatUI struct {
 	WorkspaceHistory []string
 	Timeline         *transcriptTimeline
 	timelineRows     chatRowsKey
-	// built is the range of messages the last frame drew. Caches keyed by
-	// message are pruned to it, so a long conversation does not keep a parsed
-	// copy of every row it once showed.
-	built builtRange
 	// transcriptRows is the frame's ownership view. The transcript sets it for
 	// the duration of one render so a card does not rebuild it per child.
 	transcriptRows *transcriptRows

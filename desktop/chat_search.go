@@ -1392,3 +1392,16 @@ func (a *desktop) chatSearchCurrent(t *conversation) (chatSearchMatch, bool) {
 	}
 	return matches[min(max(s.Current, 0), len(matches)-1)], true
 }
+
+// releaseRow drops the projection and parser reference owned by the row that
+// went out of view; the bounded query's matches are not view-owned.
+func (s *chatSearch) releaseRow(message int) {
+	for key := range s.codeCache {
+		if key.Message == message {
+			delete(s.codeCache, key)
+		}
+	}
+	if s.frameDocMessage == message {
+		s.frameDoc = nil
+	}
+}

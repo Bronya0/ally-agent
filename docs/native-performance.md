@@ -1,19 +1,19 @@
 # 原生界面内存与渲染优化记录
 
-记录截至 2026-11-07、mygo 分支 `b1d8e343` 的已落地优化与维护边界；重点场景是一个 tab 从早到晚持续对话和执行任务，每条要点独立一行，具体上限以实现中的常量为准。
+记录长会话与后台任务的已落地优化和维护边界；渲染与性能套件按 MyGo `v1.0.0-beta.7` 更新。历史基准保留在文末，具体上限以实现中的常量为准。
 
 可重复执行的性能与存活内存套件见 [tests/performance/README.md](../tests/performance/README.md)，入口为 `python tests/performance/run.py`。覆盖超长会话、索引、搜索、工具结果、快照、离屏渲染和释放；固定运行一套完整测试，无模式或筛选选项；源码保留，统一报告和原始日志写入 `.tmp/performance/`。
 
 ## 渲染与缓存的基本边界
 
-- MyGo 每帧重建控件树，解析、切分、排序、格式化、JSON 编解码等派生工作应按数据变化执行，避免随帧重复执行；入口见 [tool_render_memo.go](../desktop/tool_render_memo.go)。
-- 控件派生数据优先用 `ui.Local`、`memoAt`、`memoOf` 保存单份最新结果，让缓存随控件生命周期释放，不新增按消息或源文本无限增长的全局缓存。
+- MyGo 1.0 保留已挂载的控件，按 Signal 更新属性和子树；解析、切分、排序、格式化、JSON 编解码等仍只应在真实输入变化时执行，不随绘制、滚动或无关更新重复执行。
+- 控件派生数据用挂载期局部状态或 `memoAt`、`memoOf` 保存单份最新结果，让缓存随控件生命周期释放，不新增按消息或源文本无限增长的全局缓存；入口见 [tool_render_memo.go](../desktop/tool_render_memo.go)。
 - 缓存键必须覆盖实际输入，包含文本来源、主题、语言、显示模式等影响结果的字段；不能只按长度、指针或“已计算”布尔值判断。
 - 列表派生结果使用 `indexedMemo` 逐项比较展示与筛选字段，同数量替换或修改记录也必须失效，不能把长度相同当成内容未变。
 - 缓存尽量保存索引、ID、计数和必要的展示数据，避免保存完整模型配置、消息 map、工具输出或历史副本。
-- UI 状态及其缓存只在主线程修改，后台任务通过 `Window.Update` 发布结果，不把 `ui.Context` 或 `ui.Element` 带入后台。
+- UI 状态及其缓存只在主线程修改，后台任务通过 `Window.Update` 发布结果，发布时更新对应 Signal 或片段；后台不读写控件。
 - 渲染期不读写磁盘、不发网络请求、不启动无条件后台任务，加载由已有事件或显式用户操作触发。
-- 优化时分清每帧、每事件和每请求开销，`sendSel` / `metal.send` 的绘制开销不能与每请求一次的 Marshal、工具清单克隆混算。
+- 优化时分清空闲 Tick、一次信号更新、滚动/绘制与每请求开销，不能把绘制和 Marshal、工具清单克隆混算。
 
 ## 主对话虚拟列表、索引与工具组
 
@@ -29,9 +29,9 @@
 - 已索引的空 assistant 收到首个 token 时用 `markHistoryAt` 失效，尚未索引的新行由长度键覆盖，避免流式首 token 无条件重建旧历史。
 - 删除或丢弃压缩预览时显式增加 `historyRev`，即使下一帧前又追加到原消息数量也不能命中过期索引。
 - 欢迎消息存在性随归属索引增量维护，避免追加一条工具消息就重新扫描整段历史，也不保留跨会话的全局欢迎缓存。
-- 正文用 `ui.List` 虚拟化：`chatRows` 给出一个回合块、回合统计行和欢迎卡组成的行序列，列表只建视口内外的几行，一帧的成本随屏幕而不是随历史长度增长；入口见 [chat_rows.go](../desktop/chat_rows.go)。
+- 正文用 `ui.List` 虚拟化：`chatRows` 给出一个回合块、回合统计行和欢迎卡组成的行序列，列表只挂载视口内外的几行，正文更新只发布对应行正文，不刷新整份行数据；入口见 [chat_rows.go](../desktop/chat_rows.go)。
 - 行号与消息号分开：`rowOfMessage` 负责跳转、搜索揭示和统计定位，折叠进其他行的消息落到它所属的块上，不能直接用消息下标当列表行。
-- `st.built` 记录上一帧建出的消息范围和欢迎卡，且必须在搜索揭示与提示跳转读过它之后才重置，否则它们永远以为行还没建。
+- 列表的 `Visible()` 提供上一帧的半开可见范围（不含 overscan）；提示跳转使用列表范围与有序提问索引，搜索按归属行交给列表滚动，不额外累计行范围或为每条旧消息保留控件引用。
 - 回合统计位置按整段历史一次性放置（`placeRoundStats`），按历史版本与回合数缓存；流式变化不重建，新增 suggest 后移动统计位置，删除或压缩后清理旧位置。
 - 分页落在回答和 suggest 之间时保留前一回合的统计，新增 suggest 后移动统计位置，删除或压缩后清理旧位置。
 - 工具组头部计数和状态保存标量摘要，稳定帧直接复用，工具事件更新使用 `toolRev`，历史拓扑或裁剪使用 `historyRev`；入口见 [tool_cards.go](../desktop/tool_cards.go)。
@@ -86,9 +86,7 @@
 - 流式缓冲绑定行号和当前原文，行号或原文不再对应时重建，取消摘要后继续正文不能把摘要缓冲接到原回答上。
 - 删除、压缩或替换历史时通过 `releaseStaleStream` 释放已退休的流式缓冲，不能一直等下一次回复才释放旧长文本。
 - 完整替换历史时成套清理 Markdown、流式、工具组日志、回合统计、提示导航、工具展开和命令详情，不保留旧行号对应的派生状态。
-- 主对话 code block 按消息源、语言和扩展设置缓存代码、行号等派生内容，未闭合的大代码围栏在源不变时也不重复取 Code；入口见 [markdown_theme.go](../desktop/markdown_theme.go)。
-- 源文本缓存只用于主对话即时展示的 `markdown.View`，没有源 getter 的通用 viewer 保留 `Code()` 行为，避免破坏 `markdown.Stream` 随帧显露内容的语义。
-- 主对话未闭合代码块保持增量的内层 Markdown 源，去除解析器为不完整末行添加的换行，闭合后恢复完整代码块；避免每次更新重新高亮整段代码。
+- 主对话流式内容使用 `markdown.Stream` 绑定行级正文与完成状态；保持同一行和 Markdown 视图，增量解析和代码块由 MyGo 负责，工具代码片段仍走各自的有界高亮缓存。入口见 [page_chat.go](../desktop/page_chat.go) 和 [chatview/timeline.go](../desktop/chatview/timeline.go)。
 - create 尾部、diff 行、命令预览和输出清理按来源字符串 memo，`tailLines` 从尾部扫描，不恢复成全文 Split 后再 Join；入口见 [tool_render_memo.go](../desktop/tool_render_memo.go)。
 - 代码高亮逐行使用 `strings.SplitSeq`，复用 tokenizer 的 token 切片，并合并同一行相邻同样式 span，减少临时行数组和 span 数量；入口见 [tool_resources.go](../desktop/tool_resources.go)。
 - 代码高亮共享缓存同时限制 32 项和约 256 KiB 的来源及 span 准入权重，超过预算的内容可绘制但不常驻，权重不是实际堆内存测量值。
@@ -101,9 +99,7 @@
 - 新工具记录只追加时通过 `invalidateChatSearchToolAppend` 标记，直接复用搜索结果、字节预算及截断状态，不再扫描或复制命中列表；查询变化或旧文本改动仍重新扫描。扫描核心只接收消息列表与搜索状态，不依赖桌面对象或完整会话。
 - 压缩预览位于末尾时走尾部搜索失效，若用户注入后预览位于中间则走完整失效，不能误把中间改动当成末尾追加。
 - 搜索 span/code 缓存只保留列表建出的行，关闭搜索、改变查询或重写消息时释放旧缓存，不随整天访问过的行积累。
-- 搜索的 `frameDoc` 只在当前构建共享，帧结束即清空，不让最后解析的文档额外常驻。
-- MyGo 会把已注册 Handle 绑定保留到窗口关闭，提示导航和搜索行复用离开视口的 Handle，不能每跳一段都新注册一批；入口见 [transcript_rows.go](../desktop/transcript_rows.go)。
-- 同一提示行的搜索和提问导航共用 Handle，回收时去重并清理旧映射，避免复用后滚动到另一条消息。
+- 搜索只暂存一个解析文档引用，对应行卸载或搜索重置时释放；跳转不再分配旧版 Handle 池。
 
 ## 工作区、文件预览与界面状态
 
@@ -121,15 +117,15 @@
 - 预览失败保留失败状态直到显式重试，异步加载和替换核对实例及 generation，不能每帧自动重建或发布过期结果。
 - 历史会话与底部选择面板使用原生浮层覆盖正文，再次点击入口关闭，不把面板放进正常布局挤压聊天区域；入口见 [composer.go](../desktop/composer.go)。
 - 聊天滚动容器占满正文，只有内容在内部限宽居中，避免大窗口滚动条跑到页面中间；入口见 [page_chat.go](../desktop/page_chat.go)。
-- 回复流式增长时列表用 `FollowAnimation = &ui.Smooth` 滑到新位置，只在“正在跟随 + 内容长高”时生效，程序滚动（`ScrollTo` / `ScrollToEnd`）和减少动效设置下直接到位；往上滚仍立刻停止跟随，回到底部恢复，`回到最新` 瞬间到位。
-- 折叠展开（工具卡 Show more、diff 展开、提问展开、子代理报告）先 `holdTranscriptPlace()`，由 `chatMessages` 在下一次布局调 `HoldPlace()` 并同步把 `st.Follow` 置 false：被点击那一行不动，代价是展开后不再跟随末尾并露出“回到最新”；入口见 [page_chat.go](../desktop/page_chat.go) 与 [chat_rows.go](../desktop/chat_rows.go)。
+- 聊天列表用 `.FollowEnd().FollowAnimation(ui.Smooth)` 贴底跟随流式增长；用户往上读历史时不强制滚动，减少动效由原生组件处理。「回到最新」显式跳到底部。
+- 折叠展开（工具卡 Show more、diff 展开、提问展开、子代理报告）先对已挂载的列表调用 `HoldPlace()` 保持视口；不再维护独立的 `Follow` 状态。入口见 [page_chat.go](../desktop/page_chat.go) 与 [chat_rows.go](../desktop/chat_rows.go)。
 - 最近工作区由访问记录维护并按最近访问展示，当前最多记录 100 个；不能用字母排序或扫描结果冒充最近访问；入口见 [workspace_history.go](../desktop/workspace_history.go)。
 
 ## 常驻引用、列表与其他页面
 
 - 未活跃且可重新加载的会话释放 Markdown 和附件图片派生缓存，`rememberSession` 只额外保留最近一个可丢弃历史对象，运行中任务、草稿和待处理附件不丢弃；入口见 [desktop.go](../desktop/desktop.go)。
 - 附件放大预览限制最长边 2400 像素，后台解码后直接持有缩放位图，不做 PNG 编码再解码；预览关闭后丢弃位图，聊天缩略图仍使用可重建的编码缓存。
-- 正文的 Markdown options、code hook、Handle 和搜索派生缓存按上一帧建出的行修剪，离开视口的消息释放控件配置；入口见 [chat_rows.go](../desktop/chat_rows.go)。
+- 虚拟行卸载时用 `ui.OnCleanup` 释放行级 Markdown 配置、搜索代码投影和按需加载的命令详情；折叠进工具组的命令按实际绘制归属行释放，避免缓存或迟到回调保留旧结果。入口见 [page_chat.go](../desktop/page_chat.go) 与 [command_detail.go](../desktop/command_detail.go)。
 - 关闭 tab、删除附件、模型、任务或队列元素时使用 `slices.Delete` 或显式清空尾槽，避免缩短切片后底层数组仍保留已删除大对象。
 - 对话删除确认、任务日志弹窗等的按钮、Escape 和背景关闭路径均清理目标对象或大正文，不能只在“关闭”按钮里释放；入口见 [page_chat.go](../desktop/page_chat.go) 与 [page_tasks.go](../desktop/page_tasks.go)。
 - 图片生成结果丢弃时释放旧预览图引用，语音模型重新加载时清理旧展示行；入口见 [page_image_playground.go](../desktop/page_image_playground.go) 与 [voice_models_io.go](../desktop/voice_models_io.go)。
@@ -147,7 +143,8 @@
 
 ## 已测收益与验证方式
 
-- 2026-11-07 的一次性基准运行于 Windows / i5-12600KF，以下数值描述构造样例的索引、帧或保留堆成本，不代表整个进程占用或用户真实全天操作结果。
+- MyGo 1.0 套件分别测空闲保留式 Tick、真实文本增量、原生代码块更新和滚动卸载；新结果见本次 `.tmp/performance/` 报告，不与旧每帧重建口径直接换算。
+- 以下是 2026-11-07 在 Windows / i5-12600KF 上按旧版实现测得的历史数据，描述构造样例的索引、帧或保留堆成本，不代表整个进程占用或用户真实全天操作结果。
 - 11 万条消息（5000 轮、每轮 20 个 read）追加索引：参考全历史归属扫描约 8.38 ms、432 B/op、3 allocs/op，增量约 813 ns、336 B/op、2 allocs/op。
 - 持续增长的 1 万条工具组主对话帧：该轮中间基线约 2.98 ms、975200 B/op、20367 allocs/op，优化后约 0.24–0.29 ms、14 KB/op、353–368 allocs/op；基线已含增量历史优化。
 - 稳定的未闭合约 90 KB 代码围栏帧：约 98840 B/op → 536 B/op，耗时约 1.346 ms → 1.322 ms，主要收益是分配减少。
@@ -159,5 +156,5 @@
 - 预览与工作区回归入口为 [workspace_preview_retention_test.go](../desktop/workspace_preview_retention_test.go)、[workspace_preview_lifecycle_test.go](../desktop/workspace_preview_lifecycle_test.go)、[preview_failure_test.go](../desktop/preview_failure_test.go)、[explorer_state_test.go](../desktop/explorer_state_test.go) 和 [workspace_history_test.go](../desktop/workspace_history_test.go)。
 - 后端落盘和协议回归入口为 [prov_protocol_regression_test.go](../internal/app/prov_protocol_regression_test.go)，须确认调用配对、显式压缩摘录、旧受保护历史恢复及运行中原始证据都保留正确行为。
 - 新功能至少核对稳定帧、追加、就地修改、折叠/展开、滚动与跳转、删除后同数量补回、压缩成功/失败、切 tab、迟到回调和关闭路径中受影响的情况。
-- 代码变更先跑对应行为回归，再执行 `python scripts/test.py`、`go tool mygo vet .` 和 `python scripts/build.py dev`，测试文件操作使用 `t.TempDir`，全套不设置全局 `ALLY_DATA_DIR`。
+- 按改动范围选取行为回归/UI 检查；性能套件变更通过 `python tests/performance/run.py` 完整验证。测试文件操作使用 `t.TempDir`，全套不设置全局 `ALLY_DATA_DIR`。
 - 当前未发现同范围内其他有明确收益且能低风险实施的瓶颈；模型所需的运行上下文、原生文字布局和绘制仍有必要成本，后续优化以测量证据为依据，不承诺理论上零优化空间。

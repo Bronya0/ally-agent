@@ -7,7 +7,7 @@
 - 文件预览每个工作区最多一个 WebView：同工作区切图片/视频复用；切工作区、切页面、隐藏/最小化不销毁页面；关闭预览、资源管理器或最后一个 tab 时销毁；退出统一释放，损坏实例可重建；播放状态按工作区隔离。
 - 模块路径保持 `ally-dev`。`desktop/` 可依赖 `internal/app`；工具与纯逻辑包不得反向依赖 app/desktop。app 内非 `host_*` 文件保持宿主中立，桌面适配放 `internal/app/host_*.go`。
 - 页面文件用 `page_*.go`，共享样式与组件收口在 `theme.go`、`widgets.go`，外观微调放 `desktop/uikit`。优先复用 MyGo 组件，不重实现选择、键盘导航、焦点、浮层与滚动。
-- UI 状态只在主线程修改；后台结果经 `Window.Update` 发布；不保存 Element、不把 Context 带进后台；动态控件用 `c.Key`。
+- UI 状态只在主线程修改；后台结果经 `Window.Update` 发布并更新对应 Signal/片段。Element 仅由挂载期所有者保存，不从后台操作；动态控件用稳定键。
 - 表单输入绑定持久状态；临时值或 map 值必须在控件事件回调中写回。可编辑下拉统一用 `uikit.ComboboxField` 的值与回调，输入、清空和选项选择都要验证。SSH 添加/编辑的连接测试使用当前表单，不回退到已保存节点。
 - 渲染期间不读写磁盘、不发网络请求、不启动无条件后台任务；素材通过 `resources` 包嵌入。
 - 测试读写在 `t.TempDir`，读用户目录的测试同时隔离 HOME 与 USERPROFILE；运行全套测试不要设置全局 `ALLY_DATA_DIR`。
@@ -89,7 +89,7 @@
 
 ## 渲染期与性能
 
-- MyGo 每帧重建整棵控件树：渲染函数里每多一次解析、切分或 Marshal 都会被帧数放大。派生数据挂 `ui.Local` + 结构体 memo 复用，不做全局无界缓存。优化前先分清“每帧”（如 `sendSel`）与“每请求”（如 `marshalPatchedChatRequest`），两者量级不能混算。
+- MyGo 1.0 保留已挂载的树，靠 Signal 触发属性或子树更新；绑定和绘制中不反复解析、切分或 Marshal。派生数据按实际输入用局部 memo 复用，卸载时释放行级缓存，不做全局无界缓存。优化前分清空闲 Tick、状态更新、滚动/绘制与每请求（如 `marshalPatchedChatRequest`）的开销。
 - 工具参数统一走 `toolArgsMemo`（同一条消息一帧内被卡片头与卡体各读一次，第二次必须命中）；工具结果在事件入口规范化为 map，渲染期只读结构体，不再 `json.Unmarshal`。
 - 渲染期不对整段输出做全文切分（`tailLines`、`stripBlankLines`、`commandPreviewText`）；确需重复时以来源字符串为键缓存，禁止无键缓存。
 - 折叠态不分配行结构、不保留派生缓存；折叠只减少每帧控件数与绘制调用，不减少消息数据内存——评估收益看控件数量。

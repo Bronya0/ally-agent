@@ -89,11 +89,13 @@ func performanceMetric(tb testing.TB, scenario string, values map[string]any) {
 	tb.Logf("PERF_METRIC %s", encoded)
 }
 
+func performanceChatHost(conv *conversation) *desktop {
+	return &desktop{prefs: defaultPrefs(), page: "chat", tabs: []*conversation{conv}}
+}
+
 // performanceChatTester draws the transcript the way the desktop does: the list
 // builds the rows in view, so the fixture must not page it.
-func performanceChatTester(conv *conversation) *ui.Tester {
-	a := &desktop{prefs: defaultPrefs(), page: "chat", tabs: []*conversation{conv}}
-	conv.uiState().Follow = false
+func performanceChatTester(a *desktop, conv *conversation) *ui.Tester {
 	return ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
