@@ -45,6 +45,7 @@ func (a *desktop) resetFileExplorer() {
 }
 
 func (a *desktop) searchFiles(query string) {
+	defer a.touchUI("file-tree")
 	query = strings.TrimSpace(query)
 	if query == "" {
 		a.resetFileSearch()
@@ -58,7 +59,7 @@ func (a *desktop) searchFiles(query string) {
 	s := &a.filesF.Search
 	a.rememberFileTree()
 	if s.Query == "" {
-		a.fileScroll = &ui.ScrollState{}
+		a.fileScroll = ui.NewScrollState()
 	}
 	if s.Cancel != nil {
 		s.Cancel()
@@ -88,7 +89,7 @@ func (a *desktop) searchFiles(query string) {
 			a.files, a.fileChildren = entries, children
 			a.resetFileOutline()
 			for path := range opened {
-				a.fileOutline.Open.Add(path)
+				a.expandedFiles().Add(path)
 			}
 			a.reindexFileTree()
 			s.Note = fmt.Sprintf(locales.Text("找到 %d 个文件"), len(result.Entries))

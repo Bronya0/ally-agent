@@ -17,18 +17,15 @@ func chatModelMenuLabel(option string) string {
 	return strings.ReplaceAll(option, " / ", " · ")
 }
 
-func (a *desktop) subagentModelMenuHeader(c *ui.Context, menu ui.MenuParts, t *conversation, selected string, hover *uikit.HoverMenus) {
-	follow := uikit.MenuItem(c, menu, "follow-main-model", locales.Text("跟随主代理"), uikit.MenuItemOptions{
+func (a *desktop) subagentModelMenuHeader(menu *ui.MenuParts, t *conversation, selected string, refresh func()) {
+	uikit.MenuItem(menu, "follow-main-model", locales.Text("跟随主代理"), uikit.MenuItemOptions{
 		Choice: true, Selected: t.SubagentModel == nil, Subtitle: chatModelMenuLabel(t.Model),
-	}, a.secondaryInk()).KeepOpen().OnClick(func() {
-		a.rememberSubagentModel(t, nil)
-	})
-	hover.ClearOnHover(follow)
+	}, a.secondaryInk()).KeepOpen().OnClick(func() { a.rememberSubagentModel(t, nil); refresh() })
 	if t.SubagentModel == nil {
 		return
 	}
 	if selected == "" {
-		fieldNote(c, locales.Text("子代理模型已不存在，请重新选择或切回跟随主代理"), c.Theme().Warning)
+		fieldNote(locales.Text("子代理模型已不存在，请重新选择或切回跟随主代理"), ui.Current().Theme().Warning)
 		return
 	}
 	selection := *t.SubagentModel
@@ -37,17 +34,16 @@ func (a *desktop) subagentModelMenuHeader(c *ui.Context, menu ui.MenuParts, t *c
 		level = "auto"
 	}
 	label := locales.Text("子代理思考强度")
-	c.Key("subagent-reasoning")
-	row := uikit.MenuItemOn(c, menu.SubmenuItem(), label, uikit.MenuItemOptions{Subtitle: chatModelMenuLabel(selected), Trailing: level}, a.secondaryInk())
-	row.Children(func() { iconGlyph(c, "chevron", sizeCaretInline).TextColor(a.secondaryInk()).Shrink(0) })
-	hover.ClearOnHover(row)
-	menu.Submenu(row, func(panel ui.Element) {
-		uikit.MenuPanel(c, panel, uikit.MenuOptions{Width: 160, MaxHeight: 320})
+	child := menu.Submenu()
+	uikit.MenuItemOn(child.Trigger.Key("subagent-reasoning"), label, uikit.MenuItemOptions{Subtitle: chatModelMenuLabel(selected), Trailing: level}, a.secondaryInk())
+	child.Popup(func(panel ui.Element) {
+		uikit.MenuPanel(panel, uikit.MenuOptions{Width: 160, MaxHeight: 320})
 		for _, option := range reasoningLevels {
-			uikit.MenuItem(c, menu, option, option, uikit.MenuItemOptions{Choice: true, Selected: level == option}, a.secondaryInk()).OnClick(func() {
+			uikit.MenuItem(child, option, option, uikit.MenuItemOptions{Choice: true, Selected: level == option}, a.secondaryInk()).OnClick(func() {
 				next := selection
 				next.ReasoningEffort = option
 				a.rememberSubagentModel(t, &next)
+				refresh()
 			})
 		}
 	})

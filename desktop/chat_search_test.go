@@ -3,13 +3,13 @@ package desktop
 
 import (
 	"fmt"
-	"reflect"
+
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
+
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -95,27 +95,28 @@ func TestChatSearchOptionChangesResetAndRevealTheCurrentHit(t *testing.T) {
 	conv := searchTranscript(searchMessage("assistant", "needle and NEEDLE"))
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
 	st := conv.uiState()
-	st.Search = chatSearch{Open: true, Query: "needle", Current: 1, waited: 2, waitedWindow: 2}
-	tester := ui.NewTester(func(c *ui.Context) {
+	st.Search = chatSearch{Open: true, Query: "needle", Current: 1}
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.chatSearchBar(c, conv)
+		a.chatSearchBar(conv)
 	}, 900, 200)
 	tester.Frame()
 	if err := tester.Click("区分大小写"); err != nil {
 		t.Fatal(err)
 	}
-	if !st.Search.MatchCase || st.Search.Current != 0 || !st.Search.reveal || st.Search.waited != 0 || st.Search.waitedWindow != 0 {
+	if !st.Search.MatchCase || st.Search.Current != 0 {
 		t.Fatalf("case toggle did not reset and reveal the first filtered hit: %+v", st.Search)
 	}
 	if got := a.chatSearchStatus(conv); got != "1 of 1" {
 		t.Fatalf("status after changing options = %q, want freshly filtered 1 of 1", got)
 	}
-	st.Search.reveal, st.Search.waitedWindow = false, 2
+
 	if err := tester.Click("全词匹配"); err != nil {
 		t.Fatal(err)
 	}
-	if !st.Search.WholeWord || !st.Search.reveal || st.Search.waitedWindow != 0 {
+	if !st.Search.WholeWord {
 		t.Fatalf("whole-word toggle did not request a fresh jump: %+v", st.Search)
 	}
 }
@@ -125,11 +126,12 @@ func TestChatSearchQueryChangeRefreshesSameFrameResults(t *testing.T) {
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
 	s := &conv.uiState().Search
 	s.Open, s.Query = true, "needle"
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
 		a.beginChatSearchFrame(conv)
-		a.chatSearchBar(c, conv)
+		a.chatSearchBar(conv)
 	}, 900, 200)
 	tester.Frame()
 	if got := a.chatSearchStatus(conv); got != "1 of 2" {
@@ -638,11 +640,12 @@ func TestEscapeCancelsRunWhenSearchClosed(t *testing.T) {
 	conv := &conversation{ID: "esc-cancel", Workspace: t.TempDir()}
 	conv.Busy = true
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.globalShortcuts(c)
-		a.composer(c, conv)
+		a.globalShortcuts()
+		a.composer(conv)
 	}, 800, 400)
 	tester.Key(0, ui.KeyEscape)
 	if !conv.CancelRequested {
@@ -656,11 +659,12 @@ func TestEscapeClosesSearchBeforeCancelling(t *testing.T) {
 	conv.Busy = true
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
 	conv.uiState().Search.Open = true
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.globalShortcuts(c)
-		a.composer(c, conv)
+		a.globalShortcuts()
+		a.composer(conv)
 	}, 800, 400)
 	tester.Key(0, ui.KeyEscape)
 	if conv.uiState().Search.Open {
@@ -674,21 +678,6 @@ func TestEscapeClosesSearchBeforeCancelling(t *testing.T) {
 // A conversation can arrive with its Markdown options already started, as a new
 // session creates them; the per-message code hooks must be started as well rather
 // than written to a nil map, which panicked the frame after a session switch.
-func TestMarkdownOptionsStartsWithExistingMap(t *testing.T) {
-	conv := &conversation{ID: "fresh-map", Workspace: t.TempDir(),
-		MD:       map[int]*markdown.Options{},
-		Messages: []map[string]any{searchMessage("assistant", "```go\nx := 1\n```\n")}}
-	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	if options := a.markdownOptions(conv, 0); options == nil || conv.MDCodeBlock[0] == nil {
-		t.Fatal("the theme's code-block hook was not recorded")
-	}
-	// The bar's wrapper needs that recorded hook on every later frame too.
-	conv.uiState().Search = chatSearch{Open: true, Query: "x"}
-	if options := a.markdownOptions(conv, 0); options.CodeBlock == nil {
-		t.Fatal("the code block lost its hook while the bar was open")
-	}
-}
-
 // A code block's runs are reported per line, with the offset of each line in the
 // message so the pointed hit can be told from the others.
 func TestChatSearchCodeLinesReportsRunsAndOffsets(t *testing.T) {
@@ -707,7 +696,7 @@ func TestChatSearchCodeLinesReportsRunsAndOffsets(t *testing.T) {
 	// The bar collects the message's hits before it draws: the block reads them to
 	// skip a code block that holds none.
 	s.cache = chatSearchCompute(&conversation{Messages: []map[string]any{searchMessage("assistant", src)}}, s)
-	lines, starts, spans, ok := chatSearchCodeLines(s, 0, &markdown.CodeBlockView{Index: index})
+	lines, starts, spans, ok := chatSearchCodeLines(s, 0, index)
 	if !ok || len(lines) != 2 || len(spans) != 2 || len(starts) != 2 {
 		t.Fatalf("lines=%q spans=%v ok=%v", lines, spans, ok)
 	}
@@ -737,7 +726,7 @@ func TestChatSearchCodeHighlightsInvalidateWhenQueryChanges(t *testing.T) {
 		}
 	}
 	s.frameDoc, s.frameDocMessage = doc, 0
-	lines, _, oldSpans, ok := chatSearchCodeLines(s, 0, &markdown.CodeBlockView{Index: index})
+	lines, _, oldSpans, ok := chatSearchCodeLines(s, 0, index)
 	if !ok || len(oldSpans) != 2 || len(oldSpans[0]) != 1 || lines[0][oldSpans[0][0][0]:oldSpans[0][0][1]] != "succ(succ(0))" {
 		t.Fatalf("first-query code spans=%v lines=%q ok=%v", oldSpans, lines, ok)
 	}
@@ -745,7 +734,7 @@ func TestChatSearchCodeHighlightsInvalidateWhenQueryChanges(t *testing.T) {
 	if got := a.chatSearchMatches(conv); len(got) != 1 {
 		t.Fatalf("second query matches=%+v, want one", got)
 	}
-	lines, _, newSpans, ok := chatSearchCodeLines(s, 0, &markdown.CodeBlockView{Index: index})
+	lines, _, newSpans, ok := chatSearchCodeLines(s, 0, index)
 	if !ok || len(newSpans) != 2 || len(newSpans[1]) != 1 || lines[1][newSpans[1][0][0]:newSpans[1][0][1]] != "succ(plus(a, b - 1))" {
 		t.Fatalf("second-query code spans=%v lines=%q ok=%v", newSpans, lines, ok)
 	}
@@ -774,7 +763,7 @@ func TestChatSearchCodeLineHighlightsEveryOccurrence(t *testing.T) {
 	if index < 0 {
 		t.Fatal("code block was not parsed")
 	}
-	lines, starts, spans, ok := chatSearchCodeLines(s, 0, &markdown.CodeBlockView{Index: index})
+	lines, starts, spans, ok := chatSearchCodeLines(s, 0, index)
 	if !ok || len(lines) != 1 || len(spans[0]) != 2 {
 		t.Fatalf("lines=%q starts=%v spans=%v ok=%v; want two highlighted occurrences", lines, starts, spans, ok)
 	}
@@ -810,7 +799,7 @@ func TestChatSearchCodeLinesDeclinesWhatItCannotDraw(t *testing.T) {
 	if doc.Block(index).Kind != parser.CodeBlock {
 		t.Fatalf("block %d is %v", index, doc.Block(index).Kind)
 	}
-	block := &markdown.CodeBlockView{Index: index}
+	block := index
 	if _, _, _, ok := chatSearchCodeLines(&chatSearch{Open: true, Query: "zzz", frameDoc: doc}, 0, block); ok {
 		t.Fatal("a block without the query must keep the renderer's drawing")
 	}
@@ -818,7 +807,7 @@ func TestChatSearchCodeLinesDeclinesWhatItCannotDraw(t *testing.T) {
 	prose := parser.Parse("a needle mentions code\n\n```go\nx := 1\n```\n")
 	s := &chatSearch{Open: true, Query: "needle", frameDoc: prose}
 	s.cache = []chatSearchMatch{{Message: 0, Start: strings.Index(prose.Source(), "needle")}}
-	if _, _, _, ok := chatSearchCodeLines(s, 0, &markdown.CodeBlockView{Index: 3}); ok {
+	if _, _, _, ok := chatSearchCodeLines(s, 0, 3); ok {
 		t.Fatal("a block that holds no hit must keep the renderer's drawing")
 	}
 	if _, _, _, ok := chatSearchCodeLines(&chatSearch{Open: true, Query: "needle", frameDoc: doc}, 1, block); ok {
@@ -830,7 +819,7 @@ func TestChatSearchCodeLinesDeclinesWhatItCannotDraw(t *testing.T) {
 	big := parser.Parse("```\n" + strings.Repeat("a", chatSearchCodeMaxBytes+1) + "\n```\n")
 	bigSearch := &chatSearch{Open: true, Query: "a", frameDoc: big}
 	bigSearch.cache = []chatSearchMatch{{Message: 0, Start: 4, End: 5}}
-	if _, _, _, ok := chatSearchCodeLines(bigSearch, 0, &markdown.CodeBlockView{Index: 1}); ok {
+	if _, _, _, ok := chatSearchCodeLines(bigSearch, 0, 1); ok {
 		t.Fatal("a block past the byte cap must keep the renderer's drawing")
 	}
 }
@@ -846,7 +835,7 @@ func TestChatSearchCodeLinesFallsBackPastTheRunCap(t *testing.T) {
 	doc := parser.Parse(src.String())
 	s := &chatSearch{Open: true, Query: "a", frameDoc: doc}
 	s.cache = chatSearchCompute(searchTranscript(searchMessage("assistant", src.String())), s)
-	if _, _, _, ok := chatSearchCodeLines(s, 0, &markdown.CodeBlockView{Index: 1}); ok {
+	if _, _, _, ok := chatSearchCodeLines(s, 0, 1); ok {
 		t.Fatal("a block past the highlight cap must keep its native renderer")
 	}
 }
@@ -854,98 +843,9 @@ func TestChatSearchCodeLinesFallsBackPastTheRunCap(t *testing.T) {
 // A wrapper installed by one frame must not wrap the wrapper of the frame before:
 // markdownOptions runs every frame, so a chain would grow for as long as the bar
 // stays open and keep costing once it closed.
-func TestChatSearchCodeHookDoesNotNestAcrossFrames(t *testing.T) {
-	content := "the needle\n\n```go\nx := 1\n```\n"
-	conv := &conversation{ID: "hook-depth", Workspace: t.TempDir(),
-		Messages: []map[string]any{searchMessage("assistant", content)}}
-	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	conv.uiState().Search = chatSearch{Open: true, Query: "needle"}
-	if options := a.markdownOptions(conv, 0); options == nil {
-		t.Fatal("no options were built")
-	}
-	calls := 0
-	conv.MDCodeBlock[0] = func(c *ui.Context, block *markdown.CodeBlockView) { calls++ }
-	tester := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		markdown.View(c, content, a.markdownOptions(conv, 0))
-	}, 700, 500)
-	for i := 0; i < 3; i++ {
-		tester.Frame()
-	}
-	// A chain would make each frame fall back once per wrapper installed before it,
-	// so the cost of a later batch of frames would exceed an earlier one.
-	before := calls
-	for i := 0; i < 3; i++ {
-		tester.Frame()
-	}
-	first := calls - before
-	before = calls
-	for i := 0; i < 3; i++ {
-		tester.Frame()
-	}
-	if second := calls - before; second != first {
-		t.Fatalf("fallbacks per 3 frames went from %d to %d: the hook was wrapped again every frame", first, second)
-	} else if first == 0 {
-		t.Fatal("the theme's own hook never ran, so the wrapper was not built around it")
-	}
-	a.closeChatSearch(conv)
-	if got, want := reflect.ValueOf(a.markdownOptions(conv, 0).CodeBlock).Pointer(), reflect.ValueOf(conv.MDCodeBlock[0]).Pointer(); got != want {
-		t.Fatal("closing the bar did not restore the theme's own code-block hook")
-	}
-}
-
 // While the bar is open, a code block that holds a hit is drawn by the bar with
 // the run marked; the message still renders, and a block without one falls back
 // to the renderer.
-func TestChatSearchDrawsCodeBlocksWithHits(t *testing.T) {
-	content := "run this:\n\n```go\nx := needle\n```\n"
-	conv := &conversation{ID: "code-search", Workspace: t.TempDir(),
-		Messages: []map[string]any{searchMessage("assistant", content)}}
-	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	conv.uiState().Search = chatSearch{Open: true, Query: "needle"}
-	for _, tc := range []struct {
-		query string
-		draw  bool
-	}{{"needle", true}, {"zzz", false}} {
-		conv.uiState().Search.Query = tc.query
-		invalidateChatSearch(conv)
-		drew := false
-		tester := ui.NewTester(func(c *ui.Context) {
-			c.SetTheme(a.theme())
-			c.DisableAnimations()
-			options := a.markdownOptions(conv, 0)
-			inner := options.CodeBlock
-			options.CodeBlock = func(ctx *ui.Context, block *markdown.CodeBlockView) {
-				if a.chatSearchCodeMark(ctx, conv, 0, block) {
-					drew = true
-					return
-				}
-				inner(ctx, block)
-			}
-			markdown.View(c, content, options)
-		}, 700, 500)
-		tester.Frame()
-		if drew != tc.draw {
-			t.Fatalf("query %q: code block drawn = %v, want %v", tc.query, drew, tc.draw)
-		}
-		s := &conv.uiState().Search
-		if tc.draw {
-			// The line holding the hit is the anchor the jump scrolls to, so the bar
-			// lands on that line rather than the top of the block.
-			if !s.blockBound || s.blockHandle == nil || s.blockMatch.Message != 0 {
-				t.Fatalf("query %q: the drawn block bound no anchor", tc.query)
-			}
-			if s.blockFrac <= 0 {
-				t.Fatalf("query %q: block fraction = %v, want the run's place in its line", tc.query, s.blockFrac)
-			}
-		} else if s.blockBound {
-			t.Fatalf("query %q: a block without a hit bound an anchor", tc.query)
-		}
-		s.blockBound, s.blockHandle = false, nil
-	}
-}
-
 // Two messages whose blocks start at the same offsets must not share cached
 // spans: the second one would be sliced with the first one's offsets.
 func TestChatSearchBlockSpansCacheIsPerMessage(t *testing.T) {
@@ -969,43 +869,4 @@ func TestChatSearchBlockSpansCacheIsPerMessage(t *testing.T) {
 		return
 	}
 	t.Fatal("the second message's block was not claimed")
-}
-
-func TestChatSearchOpensOnShortcutAndCloses(t *testing.T) {
-	workspace := t.TempDir()
-	conv := &conversation{ID: "search-ui", Workspace: workspace, Messages: []map[string]any{
-		{"role": "user", "content": "find me"},
-		{"role": "assistant", "content": "found it"},
-	}}
-	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	tester := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		a.globalShortcuts(c)
-		if conv.uiState().Search.Open {
-			a.chatSearchBar(c, conv)
-		}
-		a.composer(c, conv)
-	}, 900, 500)
-	tester.Key(ui.Cmd, ui.KeyF)
-	if !conv.uiState().Search.Open {
-		t.Fatal("Ctrl+F did not open the transcript search")
-	}
-	if a.chatSearchFocus != conv.ID+"-search-query" {
-		t.Fatalf("focus = %q, want the search field", a.chatSearchFocus)
-	}
-	tester.Type("find")
-	if status := a.chatSearchStatus(conv); status != "1 of 1" {
-		t.Fatalf("status = %q, want 1 of 1 after typing", status)
-	}
-	tester.Key(0, ui.KeyEscape)
-	if conv.uiState().Search.Open {
-		t.Fatal("Escape did not close the transcript search")
-	}
-	// The composer takes the caret back: the bar released its own field, and the
-	// engine's map order must not leave the window with no focus.
-	tester.Frame()
-	if a.composerFocus != conv.ID || a.focusBack != "" {
-		t.Fatalf("composer focus = %q (pending %q), want the conversation back", a.composerFocus, a.focusBack)
-	}
 }

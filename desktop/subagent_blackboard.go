@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -169,65 +170,81 @@ func toggleSubagentDetail(t *conversation, id string, blackboard bool) {
 	}
 	state := t.uiState().ToolOpen
 	state[key], state[other] = !state[key], false
+	for i, m := range t.Messages {
+		if str(m, "subId") == id {
+			t.refreshTranscriptTool(i, -1)
+			break
+		}
+	}
 }
 
-func (a *desktop) subagentBlackboardButton(c *ui.Context, t *conversation, row map[string]any) {
+func (a *desktop) subagentBlackboardButton(t *conversation, row map[string]any) {
 	label := str(row, "_blackboardLabel")
 	if label == "" {
 		return
 	}
 	id := str(row, "subId")
 	open := t.uiState().ToolOpen["sub-blackboard-"+id]
-	button, _ := buttonParts(c, "sub-blackboard-button-"+id, "", btnSecondary, true, "")
+	button, _ := buttonParts("sub-blackboard-button-"+id, "", btnSecondary, true, "")
 	button.Label(locales.Text("子代理黑板 ") + id).OnClick(func() { toggleSubagentDetail(t, id, true) }).Children(func() {
-		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(uikit.ButtonFontSmall).TextColor(a.secondaryInk())
+		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+
+			ui.Text(label).Style(s.FontSize(uikit.ButtonFontSmall), s.TextColor(a.secondaryInk()))
 			caret := "chevron"
 			if open {
 				caret = "chevrondown"
 			}
-			iconGlyph(c, caret, sizeCaretInline).Shrink(0)
+			iconGlyph(caret, sizeCaretInline).Style(s.NoShrink(true))
 		})
 	})
-	uikit.Tooltip(c, button, locales.Text(subagentBlackboardSemantics))
+	uikit.Tooltip(button, locales.Text(subagentBlackboardSemantics))
 }
 
-func (a *desktop) subagentBlackboardDetails(c *ui.Context, t *conversation, row map[string]any) {
+func (a *desktop) subagentBlackboardDetails(t *conversation, row map[string]any) {
 	if str(row, "_blackboardLabel") == "" {
 		return
 	}
 	id := str(row, "subId")
 	open := t.uiState().ToolOpen["sub-blackboard-"+id]
-	uikit.Reveal(c.Key("sub-blackboard-reveal-"+id), open, func() {
+
+	uikit.Reveal(open, func() {
 		if !open {
 			return
 		}
-		ui.Column(c).FillWidth().MinWidth(0).Gap(gapInline).Children(func() {
-			ui.Text(c, locales.Text(subagentBlackboardSemantics)).FontSize(fsTiny).TextColor(a.secondaryInk())
-			ui.Text(c, subagentBlackboardRetention()).FontSize(fsTiny).TextColor(a.secondaryInk())
-			ui.Scroll(c.Key("sub-blackboard-body-" + id)).FillWidth().MinWidth(0).MaxHeight(280).Shrink(0).Clip().Label(locales.Text("子代理黑板记录 ") + id).Children(func() {
-				ui.Column(c).FillWidth().MinWidth(0).Gap(gapInline).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapInline)).Children(func() {
+
+			ui.Text(locales.Text(subagentBlackboardSemantics)).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
+
+			ui.Text(subagentBlackboardRetention()).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
+			ui.ScrollView().Key("sub-blackboard-body-"+id).Style(s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(280), s.NoShrink(true)).Label(locales.Text("子代理黑板记录 ") + id).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapInline)).Children(func() {
 					entries, _ := row["blackboardEvents"].([]any)
+
 					for _, raw := range entries {
 						entry, ok := raw.(map[string]any)
 						if !ok {
 							continue
 						}
-						ui.Column(c.Key(str(entry, "_blackboardKey"))).FillWidth().MinWidth(0).Padding(8, 10).Gap(4).Background(c.Theme().Background).Radius(radiusSmall).Children(func() {
-							ui.Row(c).FillWidth().Gap(gapInline).Wrap().Children(func() {
-								ui.Text(c, str(entry, "_blackboardHeading")).FontSize(fsSmall).TextColor(a.secondaryInk())
-								ui.Spacer(c)
-								ui.Text(c, str(entry, "_blackboardTime")).Font(monoFamily).FontSize(fsTiny).TextColor(a.secondaryInk())
+						ui.Column().Key(str(entry, "_blackboardKey")).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(8, 10), s.Gap(4), s.Background(s.Palette.Background), s.Radius(radiusSmall)).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Gap(gapInline), s.Wrap(true)).Children(func() {
+
+								ui.Text(str(entry, "_blackboardHeading")).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
+								ui.Spacer()
+
+								ui.Text(str(entry, "_blackboardTime")).Style(s.Font(monoFamily), s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 							})
-							ui.Text(c, str(entry, "_blackboardRoute")).FontSize(fsTiny).TextColor(a.secondaryInk())
-							ui.Text(c, str(entry, "body")).FontSize(fsSmall).LineHeight(1.5).Selectable()
+
+							ui.Text(str(entry, "_blackboardRoute")).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
+							ui.Text(str(entry, "body")).Style(s.FontSize(fsSmall), s.LineHeight(1.5)).Selectable()
 							if boolOf(entry, "truncated") {
-								ui.Text(c, locales.Text("正文已截断，仅显示预览")).FontSize(fsTiny).TextColor(a.secondaryInk())
+
+								ui.Text(locales.Text("正文已截断，仅显示预览")).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 							}
 						})
 					}
 				})
 			})
 		})
-	})
+	}).Key("sub-blackboard-reveal-" + id)
+
 }

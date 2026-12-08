@@ -22,7 +22,7 @@ func TestExplorerSearchTreeAndReset(t *testing.T) {
 			defer cancel()
 			a := &desktop{explorer: true, fileRoot: workspaceKey(root), files: files, fileChildren: children}
 			for path := range opened {
-				a.fileOutline.Open.Add(path)
+				a.expandedFiles().Add(path)
 			}
 			a.reindexFileTree()
 			a.filesF.Search = explorerSearch{Input: "one", Query: "one", Busy: true, Cancel: cancel, Note: "old"}
@@ -31,13 +31,15 @@ func TestExplorerSearchTreeAndReset(t *testing.T) {
 			switch action {
 			case "close":
 				a.setExplorerOpen(false)
+
 				a.setExplorerOpen(true)
+
 			case "workspace":
 				a.prepareFileTree(t.TempDir())
 			case "clear":
 				a.searchFiles("")
 			}
-			if ctx.Err() == nil || a.fileEpoch <= epoch || a.filesF.Search.Input != "" || a.filesF.Search.Query != "" || a.filesF.Search.Busy || a.filesF.Search.Note != "" || len(a.files) != 0 || len(a.fileChildren) != 0 || a.fileOutline.Open.Len() != 0 {
+			if ctx.Err() == nil || a.fileEpoch <= epoch || a.filesF.Search.Input != "" || a.filesF.Search.Query != "" || a.filesF.Search.Busy || a.filesF.Search.Note != "" || len(a.files) != 0 || len(a.fileChildren) != 0 || a.expandedFiles().Len() != 0 {
 				t.Fatalf("search survived %s: %+v", action, a.filesF.Search)
 			}
 		})
@@ -47,11 +49,8 @@ func TestExplorerSearchTreeAndReset(t *testing.T) {
 func TestExplorerSearchTypingAndPanelReopen(t *testing.T) {
 	a := &desktop{explorer: true, prefs: defaultPrefs(), files: []backend.FileEntry{{Path: "normal.txt", Name: "normal.txt"}}}
 	a.reindexFileTree()
-	tt := ui.NewTester(func(c *ui.Context) {
-		if a.explorer {
-			a.fileTree(c)
-		}
-	}, 300, 500)
+	show := ui.NewSignal(true)
+	tt := ui.NewTester(func() { ui.Show(show, a.fileTree) }, 300, 500)
 	if err := tt.Click("搜索工作区文件"); err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +65,10 @@ func TestExplorerSearchTypingAndPanelReopen(t *testing.T) {
 		t.Fatal("help is not below the tree")
 	}
 	a.setExplorerOpen(false)
+	show.Set(false)
 	tt.Frame()
 	a.setExplorerOpen(true)
+	show.Set(true)
 	tt.Frame()
 	if a.filesF.Search.Input != "" {
 		t.Fatal("reopened input retained text")

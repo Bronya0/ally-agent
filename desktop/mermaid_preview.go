@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -31,15 +32,16 @@ type mermaidFullscreen struct {
 	conversation *conversation
 }
 
-func (a *desktop) mermaidFullscreenView(c *ui.Context) {
+func (a *desktop) mermaidFullscreenView() {
 	p := a.mermaidFullscreen
-	ui.Column(c.Key("mermaid-fullscreen")).Grow(1).FillWidth().MinHeight(0).Padding(padPage).Gap(gapField).Background(c.Theme().Surface).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "mermaid").TextColor(a.secondaryInk())
-			ui.Spacer(c)
-			flat(c, locales.Text("还原")).OnClick(func() { a.mermaidFullscreen = nil })
+	ui.Column().Key("mermaid-fullscreen").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(padPage), s.Gap(gapField), s.Background(s.Palette.Surface)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+
+			ui.Text("mermaid").Style(s.TextColor(a.secondaryInk()))
+			ui.Spacer()
+			flat(locales.Text("还原")).OnClick(func() { a.mermaidFullscreen = nil; a.publishRoute() })
 		})
-		a.previewViewSized(c, p.request, true)
+		a.previewViewSized(p.request, true)
 	})
 }
 
@@ -62,25 +64,28 @@ mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'base',themeV
 </script></body></html>`
 }
 
-func (a *desktop) mermaidView(c *ui.Context, block *markdown.CodeBlockView, scope string) {
-	if block.Open {
-		markdown.DefaultCodeBlock(c, block)
-		return
-	}
-	key := fmt.Sprintf("%s:%d", scope, block.Index)
+func (a *desktop) mermaidView(block *markdown.CodeBlockView, scope string) {
+	ui.Show(block.Open, func() { markdown.DefaultCodeBlock(block) })
+	ui.Show(func() bool { return !block.Open() }, func() { a.finishedMermaidView(block, scope) })
+}
+
+func (a *desktop) finishedMermaidView(block *markdown.CodeBlockView, scope string) {
+	key := fmt.Sprintf("%s:%d", scope, block.SourceLine())
 	dark := a.currentPalette().dark
 	if selected, ok := a.mermaidThemes[key]; ok {
 		dark = selected
 	}
-	ui.Column(c.Key("mermaid-" + key)).FillWidth().MinWidth(0).Gap(gapInline).Children(func() {
-		container := ui.Row(c.Key("toolbar")).FillWidth().Gap(gapInline).AlignItems(ui.Center)
+	ui.Column().Key("mermaid-"+key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapInline)).Children(func() {
+		container := ui.Row().Key("toolbar").Style(s.Width(s.Fill), s.Gap(gapInline), s.Align(s.Center))
 		container.Children(func() {
-			ui.Text(c, "mermaid").FontSize(fsSmall).TextColor(a.secondaryInk())
-			ui.Spacer(c)
-			flat(c, locales.Text("全屏")).OnClick(func() {
+
+			ui.Text("mermaid").Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
+			ui.Spacer()
+			flat(locales.Text("全屏")).OnClick(func() {
 				a.mermaidFullscreen = &mermaidFullscreen{request: previewRequest{Key: key, Kind: "mermaid", Source: block.Code(), Dark: dark}, conversation: a.current()}
+				a.publishRoute()
 			})
-			flat(c, locales.Text("在浏览器打开")).OnClick(func() {
+			flat(locales.Text("在浏览器打开")).OnClick(func() {
 				code := block.Code()
 				a.job(func() error { return a.core.OpenHTMLPreview("", mermaidDocument(code, dark)) })
 			})
@@ -89,12 +94,12 @@ func (a *desktop) mermaidView(c *ui.Context, block *markdown.CodeBlockView, scop
 			if entry != nil && entry.request.Source == block.Code() && entry.request.Dark == dark && entry.surface != nil && !entry.surface.IsDestroyed() {
 				ready, _ = entry.surface.Status()
 			}
-			flat(c, locales.Text("导出 SVG")).Disabled(!ready).OnClick(func() { a.exportMermaidSVG(key) })
+			flat(locales.Text("导出 SVG")).Disabled(!ready).OnClick(func() { a.exportMermaidSVG(key) })
 			label := "深色"
 			if dark {
 				label = "浅色"
 			}
-			flat(c, locales.Text(label)).OnClick(func() {
+			flat(locales.Text(label)).OnClick(func() {
 				if !dark == a.currentPalette().dark {
 					delete(a.mermaidThemes, key)
 					return
@@ -110,9 +115,9 @@ func (a *desktop) mermaidView(c *ui.Context, block *markdown.CodeBlockView, scop
 				}
 				a.mermaidThemes[key] = !dark
 			})
-			block.CopyButton(c)
+			block.CopyButton()
 		})
-		a.previewView(c, previewRequest{Key: key, Kind: "mermaid", Source: block.Code(), Dark: dark})
+		a.previewView(previewRequest{Key: key, Kind: "mermaid", Source: block.Code(), Dark: dark})
 	})
 }
 

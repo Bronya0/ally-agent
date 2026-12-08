@@ -14,8 +14,6 @@ import (
 	"maps"
 	"strconv"
 	"strings"
-
-	"github.com/egoist/mygo/ui"
 )
 
 const (
@@ -168,6 +166,7 @@ func (a *desktop) compactDelta(t *conversation, content string, reasoningLen int
 		row := t.Messages[index]
 		before := str(row, "content")
 		row["content"] = appendStreamChunk(st, index, before, content)
+		t.publishChatBody(index, false)
 		if before == "" {
 			t.markHistoryAt(index)
 		}
@@ -188,12 +187,13 @@ func compactThinkingTokens(st *chatUI) int {
 // just wrote to the history. Every per-index view cache has to go with it: the
 // old indices describe messages that no longer exist.
 func replaceTranscript(t *conversation, summary string) {
+	t.historyEpoch++
 	invalidateChatSearch(t)
 	t.Messages = []map[string]any{{"role": "assistant", "content": summary, transcriptSummaryFlag: true}}
 	prepareCompactionDisplay(t.Messages[0])
 	t.resetTranscriptLookup()
 	t.MD = nil
-	t.MDCodeBlock = nil
+
 	// The row set changed even when the old length was also 1; drop the cached
 	// ownership/block-starts answer instead of reusing it.
 	t.markHistory()
@@ -203,8 +203,7 @@ func replaceTranscript(t *conversation, summary string) {
 	st.Round = map[int]*roundStat{}
 	st.RoundAt = map[int]int{}
 	st.PromptOpen = map[int]bool{}
-	pruneTranscriptHandles(t, 0, 0)
-	st.PromptHandles = map[int]*ui.Handle{}
+
 	st.ToolOpen = map[string]bool{}
 	st.CommandDetails = nil
 	st.GroupOpen = map[string]bool{}

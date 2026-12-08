@@ -9,39 +9,35 @@ package desktop
 import (
 	"ally-dev/desktop/uikit"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // windowCloseHover is the platform-standard red for the close control.
-var windowCloseHover = ui.Hex("#e81123")
+var windowCloseHover = s.Hex("#e81123")
 
 // windowButton is a caption-bar control (minimize / maximize / close).
-func windowButton(c *ui.Context, id, tip, icon string, background ui.Color, close bool, action func(), ink ...ui.Color) ui.Element {
-	t := c.Theme()
-	b := uikit.Tooltip(c, ui.ButtonBase(c.Key(id)).Width(46).FillHeight().MinHeight(headerBarHeight).Shrink(0).Padding(0).Border(0, ui.Transparent).Radius(0).Center().Label(tip), tip).
-		Cursor(ui.CursorPointer).OnClick(action)
+func windowButton(id, tip, icon string, background s.Color, close bool, action func(), ink ...s.Color) ui.Element {
+	b := uikit.Tooltip(ui.ButtonBase().Key(id).Style(s.Width(46), s.Height(s.Fill), s.MinHeight(headerBarHeight), s.NoShrink(true), s.Padding(0), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Radius(0), s.Align(s.Center), s.Justify(s.Center)).Label(tip), tip).
+		Style(s.Cursor(s.CursorPointer)).OnClick(action)
 	// Caption controls must always paint an opaque surface. A transparent
 	// resting target can expose stale/native backing pixels during hover fades.
-	fill, color := background, uikit.SecondaryInk(c, ink)
-	if b.Hovered() {
-		fill, color = t.SurfaceHover, t.Text
-		if close {
-			fill, color = windowCloseHover, ui.Hex("#ffffff")
-		}
+	fill, color := s.Palette.SurfaceHover, s.Palette.Text
+	if close {
+		fill, color = windowCloseHover, s.Hex("#ffffff")
 	}
-	color = fadeColor(b, "caption-ink", color)
-	b.Background(fadeColor(b, "fill", fill)).TextColor(color).DrawOver(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, t.Border, 0)
+	b.Style(s.Background(background), s.TextColor(uikit.SecondaryInk(ink)), s.Hover(s.Background(fill), s.TextColor(color))).DrawOver(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, s.Palette.Border, 0)
 	})
-	return b.Children(func() { iconGlyph(c, icon, 17).TextColor(color) })
+	return b.Children(func() { iconGlyph(icon, 17) })
 }
 
 // navItem is one sidebar entry: a 34px row when the rail is expanded, a square
 // badge when it is collapsed. Active entries get the accent tint and ink.
-func navItem(c *ui.Context, id, label, iconName string, expanded, active bool, trailing func(), ink ...ui.Color) ui.Element {
-	b := navItemOn(c, ui.ButtonBase(c.Key(id)), label, iconName, expanded, active, trailing, ink...)
+func navItem(id, label, iconName string, expanded, active bool, trailing func(), ink ...s.Color) ui.Element {
+	b := navItemOn(ui.ButtonBase().Key(id), label, iconName, expanded, active, trailing, ink...)
 	if !expanded {
-		uikit.RightTooltip(c, b, label)
+		uikit.RightTooltip(b, label)
 	}
 	return b
 }
@@ -49,42 +45,49 @@ func navItem(c *ui.Context, id, label, iconName string, expanded, active bool, t
 // navItemOn draws one sidebar entry. The active entry wears the accent tint and
 // keeps its label in the primary ink: an accent label on a warm tint read as a
 // warning colour. Only callers without a hover-open menu add a tooltip.
-func navItemOn(c *ui.Context, b ui.Element, label, iconName string, expanded, active bool, trailing func(), ink ...ui.Color) ui.Element {
-	t := c.Theme()
-	b.Height(heightRailItem).Justify(ui.Start).
-		Radius(radiusControl).Label(label).Cursor(ui.CursorPointer)
+func navItemOn(b ui.Element, label, iconName string, expanded, active bool, trailing func(), ink ...s.Color) ui.Element {
+
+	b.Style(s.Height(heightRailItem)).Style(s.Justify(s.Start)).
+		Style(s.Radius(radiusControl)).Label(label).Style(s.Cursor(s.CursorPointer))
 	if expanded {
-		b.FillWidth()
+
+		b.Style(s.Width(s.Fill))
 	} else {
 		// A square badge, not a row: the collapsed rail is as wide as the entry is
 		// tall, so an active entry reads as a square. Sizing both sides from one
 		// token keeps it that way whatever the rail width becomes.
-		b.Size(heightRailItemCollapsed, heightRailItemCollapsed).Center()
+
+		b.Style(s.Width(heightRailItemCollapsed), s.Height(heightRailItemCollapsed)).Style(s.Align(s.Center), s.Justify(s.Center))
 	}
-	fill, color := ui.Transparent, uikit.SecondaryInk(c, ink)
+	fill, color := s.Transparent, uikit.SecondaryInk(ink)
 	iconColor := color
+
 	switch {
 	case active:
-		fill, color, iconColor = t.Accent.Alpha(0.09), t.Text, t.Accent
-	case b.Hovered():
-		fill, color = t.SurfaceHover, t.Text
+		fill, color, iconColor = s.Palette.Accent.Alpha(0.09), s.Palette.Text, s.Palette.Accent
+	default:
+		b.Style(s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 	}
-	b.Background(fadeColor(b, "fill", fill)).TextColor(color)
+
+	b.Style(s.Background(fill)).Style(s.TextColor(color))
 	return b.Children(func() {
 		if !expanded {
-			ui.Row(c).Size(heightRailItemCollapsed, heightRailItemCollapsed).Shrink(0).Center().Radius(radiusRailBadge).Children(func() {
-				railIcon(c, iconName, sizeRailIconCollapsed).TextColor(iconColor)
+			ui.Row().Style(s.Width(heightRailItemCollapsed), s.Height(heightRailItemCollapsed), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(radiusRailBadge)).Children(func() {
+				railIcon(iconName, sizeRailIconCollapsed).Style(s.TextColor(iconColor))
 			})
 			return
 		}
-		ui.Row(c).FillWidth().Padding(0, railContentInset()).Gap(10).AlignItems(ui.Center).Children(func() {
-			railIcon(c, iconName, sizeRailIcon).TextColor(iconColor)
-			text := ui.Text(c, label).FontSize(fontRailLabel).TextColor(color).SingleLine()
+
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, railContentInset()), s.Gap(10), s.Align(s.Center)).Children(func() {
+			railIcon(iconName, sizeRailIcon).Style(s.TextColor(iconColor))
+			text := ui.Text(label).Style(s.FontSize(fontRailLabel), s.TextColor(color), s.SingleLine(true))
 			if active {
-				text.FontWeight(600)
+
+				text.Style(s.FontWeight(600))
 			}
 			if trailing != nil {
-				text.Grow(1).MinWidth(0)
+
+				text.Style(s.Grow(1)).Style(s.MinWidth(0))
 				trailing()
 			}
 		})

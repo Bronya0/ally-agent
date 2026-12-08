@@ -9,10 +9,11 @@ import (
 
 func TestSessionRenameDialogEditsTitleAndCancels(t *testing.T) {
 	a := &desktop{sessionRename: sessionRenameState{Open: true, ID: "session-1", Title: "Old title"}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.sessionRenameDialog(c)
+		a.sessionRenameDialog()
 	}, 600, 300)
 	if err := tester.Click("会话名称"); err != nil {
 		t.Fatal(err)

@@ -9,6 +9,7 @@ package desktop
 import (
 	"ally-dev/desktop/uikit"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,8 +28,8 @@ const (
 // the kit's variant constants.
 
 // button builds every labelled button in the app.
-func button(c *ui.Context, key any, label string, kind buttonKind, small bool, icon string) ui.Element {
-	e, _ := buttonParts(c, key, label, kind, small, icon)
+func button(key any, label string, kind buttonKind, small bool, icon string) ui.Element {
+	e, _ := buttonParts(key, label, kind, small, icon)
 	return e
 }
 
@@ -59,12 +60,12 @@ func uikitVariant(kind buttonKind) uikit.ButtonVariant {
 // buttonParts builds that same button and also hands back its label, for the few
 // callers whose label colour is not the button's own (the context meter turns
 // amber and red as the model window fills).
-func buttonParts(c *ui.Context, key any, label string, kind buttonKind, small bool, icon string) (ui.Element, ui.Element) {
-	return uikit.Button(c, key, label, uikitVariant(kind), small, iconImage(icon))
+func buttonParts(key any, label string, kind buttonKind, small bool, icon string) (ui.Element, ui.Element) {
+	return uikit.Button(key, label, uikitVariant(kind), small, iconImage(icon))
 }
 
-func buttonWithState(c *ui.Context, label string, kind buttonKind, loading, disabled bool) ui.Element {
-	e, _ := uikit.ButtonWithOptions(c, nil, label, uikitVariant(kind), false, nil, uikit.ActionOptions{
+func buttonWithState(label string, kind buttonKind, loading, disabled bool) ui.Element {
+	e, _ := uikit.ButtonWithOptions(nil, label, uikitVariant(kind), false, nil, uikit.ActionOptions{
 		Loading:        loading,
 		LoadingOverlay: true,
 		Disabled:       disabled,
@@ -72,12 +73,12 @@ func buttonWithState(c *ui.Context, label string, kind buttonKind, loading, disa
 	return e
 }
 
-func flatBusy(c *ui.Context, label string, loading, disabled bool) ui.Element {
-	return buttonWithState(c, label, btnSecondary, loading, disabled)
+func flatBusy(label string, loading, disabled bool) ui.Element {
+	return buttonWithState(label, btnSecondary, loading, disabled)
 }
 
-func primaryBusy(c *ui.Context, label string, loading, disabled bool) ui.Element {
-	return buttonWithState(c, label, btnPrimary, loading, disabled)
+func primaryBusy(label string, loading, disabled bool) ui.Element {
+	return buttonWithState(label, btnPrimary, loading, disabled)
 }
 
 // iconTone picks how loud a square, label-less button may get.
@@ -97,26 +98,26 @@ const iconButtonMinHit float32 = 22
 
 // iconButtonSized is the only icon-button factory: same hover fill, radius and
 // fade as `button`, at whatever square size the owner needs.
-func iconButtonSized(c *ui.Context, id, tip, name string, size float32, tone iconTone, fn func()) ui.Element {
+func iconButtonSized(id, tip, name string, size float32, tone iconTone, fn func()) ui.Element {
 	if size < iconButtonMinHit {
-		return uikit.IconButtonSized(c, id, tip, iconImage(name), iconButtonMinHit, size*uikit.IconGlyphScale, uikitTone(tone), fn)
+		return uikit.IconButtonSized(id, tip, iconImage(name), iconButtonMinHit, size*uikit.IconGlyphScale, uikitTone(tone), fn)
 	}
-	return uikit.IconButton(c, id, tip, iconImage(name), size, uikitTone(tone), fn)
+	return uikit.IconButton(id, tip, iconImage(name), size, uikitTone(tone), fn)
 }
 
 // tightIconAction 用调用方给的方块尺寸画图标，不走 iconButtonMinHit 的命中区
 // 兜底。只给行内、悬停才露面、每帧都要把宽度让给标题的次要操作用：那些位置的
 // 方块本身就是留白，22 DIP 的命中区等于永久吃掉四个字。
-func tightIconAction(c *ui.Context, id, tip, name string, size float32, fn func()) ui.Element {
-	return tightIconActionTone(c, id, tip, name, size, iconNormal, fn)
+func tightIconAction(id, tip, name string, size float32, fn func()) ui.Element {
+	return tightIconActionTone(id, tip, name, size, iconNormal, fn)
 }
 
-func tightDangerIconAction(c *ui.Context, id, tip, name string, size float32, fn func()) ui.Element {
-	return tightIconActionTone(c, id, tip, name, size, iconDanger, fn)
+func tightDangerIconAction(id, tip, name string, size float32, fn func()) ui.Element {
+	return tightIconActionTone(id, tip, name, size, iconDanger, fn)
 }
 
-func tightIconActionTone(c *ui.Context, id, tip, name string, size float32, tone iconTone, fn func()) ui.Element {
-	return uikit.IconButtonSized(c, id, tip, iconImage(name), size, size*uikit.IconGlyphScale, uikitTone(tone), fn)
+func tightIconActionTone(id, tip, name string, size float32, tone iconTone, fn func()) ui.Element {
+	return uikit.IconButtonSized(id, tip, iconImage(name), size, size*uikit.IconGlyphScale, uikitTone(tone), fn)
 }
 
 func uikitTone(tone iconTone) uikit.IconTone {
@@ -140,26 +141,22 @@ func uikitTone(tone iconTone) uikit.IconTone {
 // box around the icon; only the stroke carries the state, and it holds the full
 // accent at rest (a washed-out tint disappeared next to the rest of the chrome)
 // before brightening under the pointer.
-func addButton(c *ui.Context, id, tip, name string, size float32, fn func()) ui.Element {
-	b := addButtonOn(c, ui.ButtonBase(c.Key(id)), tip, name, size)
+func addButton(id, tip, name string, size float32, fn func()) ui.Element {
+	b := addButtonOn(ui.ButtonBase().Key(id), tip, name, size)
 	if fn != nil {
 		b.OnClick(fn)
 	}
 	return b
 }
 
-func addButtonOn(c *ui.Context, trigger ui.Element, tip, name string, size float32) ui.Element {
-	t := c.Theme()
-	b := uikit.Tooltip(c, trigger.Size(size, size).Center().Radius(radiusControl).
-		Label(tip), tip).Cursor(ui.CursorPointer)
-	ink := t.Accent
-	switch {
-	case b.IsDisabled():
-		b.Opacity(0.45)
-	case b.Hovered():
-		ink = t.AccentHover
-	}
-	painted := fadeColor(b, "add-ink", ink)
-	b.Background(ui.Transparent).TextColor(painted)
-	return b.Children(func() { iconGlyph(c, name, size*0.6).TextColor(painted) })
+func addButtonOn(trigger ui.Element, tip, name string, size float32) ui.Element {
+
+	b := uikit.Tooltip(trigger.Style(s.Width(size), s.Height(size)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Radius(radiusControl)).
+		Label(tip), tip).Style(s.Cursor(s.CursorPointer))
+	ink := s.Palette.Accent
+	b.Style(s.Background(s.Transparent), s.TextColor(ink), s.Hover(s.TextColor(s.Palette.AccentHover)), s.Disabled(s.Opacity(0.45)))
+	return b.Children(func() {
+
+		iconGlyph(name, size*0.6)
+	})
 }

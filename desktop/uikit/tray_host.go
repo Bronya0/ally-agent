@@ -10,6 +10,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,7 @@ type TrayItem struct {
 	Key, Label                string
 	AccessibilityLabel        string
 	Icon                      *ui.SVG
-	StatusColor               ui.Color
+	StatusColor               s.Color
 	Checkable, Checked        bool
 	Disabled, SeparatorBefore bool
 	// NativeSeparatorBefore overrides SeparatorBefore for the Linux system menu.
@@ -43,7 +44,7 @@ type TrayOptions struct {
 	CanOpen func() bool
 	// ItemsForOpen snapshots dynamic content immediately before opening a flyout.
 	ItemsForOpen func() []TrayItem
-	Theme        func(*ui.Context) *ui.Theme
+	Theme        func() *ui.Theme
 	MaxWidth     float32
 	// Placement and Gap control MyGo's tray anchor. On Windows, use a
 	// CapturePosition returning nil to opt out of the default click anchor.
@@ -158,6 +159,7 @@ func (t *TrayHost) SetItems(items []TrayItem) error {
 	t.items = items
 	t.entries = menuEntries(items)
 	if t.popup != nil && t.popup.win != nil {
+
 		t.popup.win.Invalidate()
 	}
 	return nil
@@ -312,21 +314,27 @@ func (t *TrayHost) ToggleMenu() {
 		placement = *t.options.Placement
 	}
 	p.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: t.native, Placement: placement, Gap: t.options.Gap, Width: width, Height: height, FitContent: true, Focusable: true, Hidden: true,
-		Content: ui.View(func(c *ui.Context) {
+		Content: ui.View(func() {
+			c := ui.Current()
 			theme := t.baseTheme
 			if t.options.Theme != nil {
-				if custom := t.options.Theme(c); custom != nil {
+				if custom := t.options.Theme(); custom != nil {
 					theme = custom
 				}
 			}
 			c.SetTheme(theme.WithPreferences(c.Preferences()))
-			c.Root().Background(ui.Transparent)
-			choice := TrayMenu(c.Key("tray-menu"), &p.open, t.options.MenuLabel, t.entries, TrayMenuOptions{MaxWidth: t.options.MaxWidth})
-			if choice >= 0 {
+			c.Root().Style(s.Background(s.Transparent))
+
+			open := ui.NewSignal(p.open)
+			TrayMenu(open, t.options.MenuLabel, t.entries, func(choice int) {
 				t.finish(p, trayAction(t.items, choice))
-			} else if !p.open {
-				t.finish(p, nil)
-			}
+			}, TrayMenuOptions{MaxWidth: t.options.MaxWidth})
+			ui.Watch(open.Get, func(shown, _ bool) {
+				p.open = shown
+				if !shown {
+					t.finish(p, nil)
+				}
+			})
 		})})
 	p.win.OnClosed(func() {
 		p.open = false

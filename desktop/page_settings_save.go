@@ -143,7 +143,7 @@ func (a *desktop) saveSettings(notice ...string) {
 		if prefsResult != nil {
 			result.prefsErr = <-prefsResult
 		}
-		a.win.Update(func() {
+		a.updateRegions([]string{"settings"}, func() {
 			a.applySettingsSave(plan, result)
 			if err := result.err(); err != nil {
 				a.notifyError(locales.Text("保存设置失败：") + err.Error())
@@ -228,12 +228,12 @@ func (a *desktop) loadSettings() {
 		waitConfigWrite(previous)
 		cfg, err := a.core.GetConfig()
 		if err != nil {
-			a.win.Update(func() { a.notifyError(err.Error()) })
+			a.updateRegions([]string{"settings"}, func() { a.notifyError(err.Error()) })
 			return
 		}
 		api, _ := a.core.GetApiServiceState()
 		autostart, _ := a.core.GetAutostartEnabled()
-		a.win.Update(func() {
+		a.updateRegions([]string{"settings"}, func() {
 			if !a.applySettingsLoad(sequence, previous, cfg, autostart) {
 				return
 			}

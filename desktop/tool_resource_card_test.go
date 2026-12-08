@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,11 +21,12 @@ func TestResourceCardPutsShortFieldsOnOneLine(t *testing.T) {
 			"description": "主库，只在内网访问", "riskLevel": "high", "status": "approved",
 		}},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			a.toolResourceCards(c, "k", "ssh_cluster", result, false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			a.toolResourceCards("k", "ssh_cluster", result, false)
 		})
 	}, 700, 220)
 
@@ -59,12 +61,13 @@ func TestSSHServerCardsScrollInsideToolResult(t *testing.T) {
 			"description": "Test server", "status": "approved",
 		}
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Scroll(c).Fill().Padding(12).Children(func() {
-			a.toolResourceCards(c, "list", "ssh_cluster", map[string]any{"servers": servers}, false)
-			ui.Text(c, "Next message")
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			a.toolResourceCards("list", "ssh_cluster", map[string]any{"servers": servers}, false)
+			ui.Text("Next message")
 		})
 	}, 700, 420)
 
@@ -75,7 +78,7 @@ func TestSSHServerCardsScrollInsideToolResult(t *testing.T) {
 	if !ok {
 		t.Fatal("first server missing")
 	}
-	tt.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, 1000)
+	tt.Scroll(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2}, 0, 1000)
 	if err := tt.Click("server-6"); err != nil {
 		t.Fatalf("could not reach the last server by scrolling inside the list: %v", err)
 	}

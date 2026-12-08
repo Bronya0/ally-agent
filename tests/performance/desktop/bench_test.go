@@ -11,6 +11,7 @@ import (
 	"time"
 
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -163,10 +164,11 @@ func BenchmarkPerformanceRenderOpenCodeStream(b *testing.B) {
 			a := &desktop{prefs: defaultPrefs()}
 			options := a.readingMarkdownOptionsForSource(func() string { return source })
 			a.configureReadingMarkdown(options)
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.theme())
 				c.DisableAnimations()
-				ui.Scroll(c).Fill().Children(func() { markdown.View(c, source, options).FillWidth() })
+				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { markdown.View(source, options).FillWidth() })
 			}, 1000, 700)
 			tt.Frame()
 			b.ReportAllocs()

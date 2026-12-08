@@ -23,9 +23,10 @@ func TestSSHExportSelectedGroupsRoundTrip(t *testing.T) {
 	a.openSSHExport()
 	var name, content string
 	saves := 0
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		a.sshExportDialog(c, func(n, data string) { name, content = n, data; saves++ })
+		a.viewRegion("ssh",func(){ a.sshExportDialog(func(n, data string) { name, content = n, data; saves++ }) })
 	}, 900, 650, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	click := func(label string) {
 		t.Helper()

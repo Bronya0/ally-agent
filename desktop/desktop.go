@@ -42,7 +42,6 @@ type conversation struct {
 	CancelRequested                                   bool
 	Created                                           int64
 	SnapshotQueued                                    bool
-	Scroll                                            ui.ScrollState
 	PendingAttachments                                []backend.AttachmentInput
 	AttachmentLoading                                 bool
 	AttachmentImages                                  map[string]*ui.Bitmap
@@ -59,16 +58,15 @@ type conversation struct {
 	Answers   []string
 	Selected  []string
 	MD        map[int]*markdown.Options
-	// MDCodeBlock keeps the reading theme's own code-block hook per message: the
-	// find bar wraps it while it is open, and this is what it is restored to.
-	MDCodeBlock map[int]func(*ui.Context, *markdown.CodeBlockView)
-	Expanded    map[int]bool
-	UI          *chatUI
+
+	Expanded map[int]bool
+	UI       *chatUI
 	// historyStarts holds the transcript's block starts for historyRev, so a
 	// frame asks once per change instead of once per row. See blockStarts.
 	historyStarts memoOf[historyBlocksKey, []int]
 	historyRows   memoOf[historyKey, *transcriptRows]
 	historyRev    uint64
+	historyEpoch  uint64
 	toolRev       uint64
 	groupChanges  *toolGroupChanges
 	messageLookup transcriptLookup
@@ -92,52 +90,53 @@ type workspaceFile struct {
 	// parse and layout it already did.
 	MD *markdown.Options
 }
+
 type desktop struct {
-	contextToolsOpen      bool
-	builtinToolSearch     string
-	memoryDiagnosticBusy  bool
-	pluginHost            *pluginhost.Host
-	pluginThemePalette    pluginhost.Palette
-	pluginTheme           pluginhost.Theme
-	pluginThemeReady      bool
-	pluginSyncKey         pluginHostSyncKey
-	pluginSyncReady       bool
-	pluginsRevision       uint64
-	pluginIndex           memoOf[uint64, pluginModeIndex]
-	previews              previewPool
-	mermaidFullscreen     *mermaidFullscreen
-	mermaidThemes         map[string]bool
-	previewRequests       []previewRequest
-	previewTimer          *time.Timer
-	previewTimerDeadline  time.Time
-	previewGeneration     uint64
-	memoryReleasedAt      time.Time
-	customAvatar          *ui.Bitmap
-	customAvatarAvailable bool
-	customAvatarBusy      bool
-	avatarStyle           string
-	avatarPoses           map[string]*ui.Bitmap
-	avatarLoadID          uint64
-	pet                   petRuntime
-	configSaveTail        chan struct{}
-	pendingSubagentModel  *subagentModelWrite
-	writeFailures         windowWriteFailures
-	prefsSaveTail         chan struct{}
-	prefsGeometryTimer    *time.Timer
-	prefsPending          bool
-	committingSettings    bool
-	lastCompletionNotice  time.Time
-	completionNotices     map[string]bool
-	completionNoticeOrder []string
-	composerFocus         string
-	chatSearchFocus       string
-	// focusBack is a conversation waiting for the caret after the find bar closed.
-	// The bar and the composer both change focus in that frame, and the engine
-	// visits its focus bindings in map order, so the composer asks one frame later.
-	focusBack                               string
+	contextToolsOpen                        bool
+	builtinToolSearch                       string
+	memoryDiagnosticBusy                    bool
+	pluginHost                              *pluginhost.Host
+	pluginThemePalette                      pluginhost.Palette
+	pluginTheme                             pluginhost.Theme
+	pluginThemeReady                        bool
+	pluginSyncKey                           pluginHostSyncKey
+	pluginSyncReady                         bool
+	pluginsRevision                         uint64
+	pluginIndex                             memoOf[uint64, pluginModeIndex]
+	previews                                previewPool
+	mermaidFullscreen                       *mermaidFullscreen
+	mermaidThemes                           map[string]bool
+	previewRequests                         []previewRequest
+	previewTimer                            *time.Timer
+	previewTimerDeadline                    time.Time
+	previewGeneration                       uint64
+	memoryReleasedAt                        time.Time
+	customAvatar                            *ui.Bitmap
+	customAvatarAvailable                   bool
+	customAvatarBusy                        bool
+	avatarStyle                             string
+	avatarPoses                             map[string]*ui.Bitmap
+	avatarLoadID                            uint64
+	pet                                     petRuntime
+	configSaveTail                          chan struct{}
+	pendingSubagentModel                    *subagentModelWrite
+	writeFailures                           windowWriteFailures
+	prefsSaveTail                           chan struct{}
+	prefsGeometryTimer                      *time.Timer
+	prefsPending                            bool
+	committingSettings                      bool
+	lastCompletionNotice                    time.Time
+	completionNotices                       map[string]bool
+	completionNoticeOrder                   []string
+	focus                                   *ui.Signal[string]
 	welcomeMCP, welcomeSkills, welcomeTools bool
 	popupFlags                              map[string]*bool
-	notifications                           []ui.Toast
+	notifications                           []queuedNotice
+	noticeReady                             *ui.Signal[uint64]
+	surfaceOpen                             map[*bool]*ui.Signal[bool]
+	viewRevisions                           map[string]*ui.Signal[uint64]
+	route                                   *ui.Signal[desktopRoute]
+	viewPrefs                               viewPreferences
 	noticeDeadlines                         map[string]time.Time
 	noticeRecent                            map[string]time.Time
 	noticeSequence                          uint64
@@ -174,11 +173,9 @@ type desktop struct {
 	pluginDelete                            *backend.PluginInfo
 	pluginDeleteOpen, pluginPurge           bool
 	pluginGroupOpen                         map[string]bool
-	fileOutline                             ui.OutlineState[string]
-	fileOutlineReady                        bool
-	fileFocus                               int
-	fileChoice                              string
-	fileChoiceRows                          int
+	fileExpanded                            *ui.Set[string]
+	fileSelected                            *ui.Signal[string]
+	filesVersion                            *ui.Signal[uint64]
 	fileIndex                               explorerIndex
 	fileRoot                                string
 	fileChildren                            map[string][]backend.FileEntry
@@ -292,7 +289,7 @@ type desktop struct {
 	hiddenWorkspaces map[string]bool
 	// The rail's tree draws each workspace's sessions through a list of its own, so
 	// a busy workspace scrolls inside while its neighbours keep their place.
-	railSessionLists map[string]*ui.ListState
+	railSessionLists map[string]*ui.ScrollState
 	railListKey      railListIdentity
 	railListSet      bool
 	// The rail's tree filters in place: the query lives here so it survives
@@ -313,7 +310,6 @@ type desktop struct {
 	// holdPlace asks the transcript list to keep its place for one layout: a
 	// fold clicked in a row changes its height, and following the end would
 	// otherwise carry the row clicked up the screen.
-	holdPlace bool
 }
 
 // Run starts the native desktop host and its Agent runtime.
@@ -503,7 +499,7 @@ func Run() {
 				}
 				cfg, err := a.core.GetConfig()
 				if err != nil {
-					a.win.Update(func() { a.startupError = locales.Text("读取配置失败：") + err.Error() })
+					a.win.Update(func() { a.startupError = locales.Text("读取配置失败：") + err.Error(); a.publishRoute() })
 					return
 				}
 				autostart, autostartInitialized, autostartErr := initializeAutostart(a.core, prefs.AutostartInitialized)
@@ -542,6 +538,7 @@ func Run() {
 					}
 					a.syncSettingsForm()
 					a.ready = true
+					defer a.publishRoute()
 					// Voice warm-up needs the platform recorder; elsewhere it can only fail. The
 					// device scan is skipped until dictation is actually enabled: it is a COM
 					// enumeration, and a user who never opens voice settings should not pay for it.
@@ -668,6 +665,7 @@ func (a *desktop) current() *conversation {
 	return a.tabs[a.active]
 }
 func (a *desktop) newConversation(workspace string) {
+	defer a.publishRoute()
 	if a.page == "models" {
 		a.cancelOAuthWhenLeaving()
 	}
@@ -694,7 +692,7 @@ func (a *desktop) newConversation(workspace string) {
 	if len(a.tabs) > 0 {
 		a.core.RetryFailedMcpServers()
 	}
-	a.composerFocus = t.ID
+	a.focusValue().Set(t.ID)
 	a.tabs = append(a.tabs, t)
 	a.refreshNativeTray()
 	a.page = "chat"
@@ -739,7 +737,7 @@ func (a *desktop) rememberSession(t *conversation) {
 	}
 	if !t.Busy && len(t.PendingAttachments) == 0 {
 		t.MD = nil
-		t.MDCodeBlock = nil
+
 		a.releaseAttachmentImages(t)
 		a.forgetAttachmentImageCache(t.ID)
 	}
@@ -754,6 +752,7 @@ func (a *desktop) rememberSession(t *conversation) {
 }
 
 func (a *desktop) newSession() {
+	defer a.publishRoute()
 	if a.page == "models" {
 		a.cancelOAuthWhenLeaving()
 	}
@@ -768,7 +767,7 @@ func (a *desktop) newSession() {
 	a.core.RetryFailedMcpServers()
 	next.Model = t.Model
 	next.Reasoning = t.Reasoning
-	a.composerFocus = next.ID
+	a.focusValue().Set(next.ID)
 	keepInTabs := t.Busy || t.uiState().CompactBusy
 	if keepInTabs {
 		// Active sessions must stay in tabs: event dispatch routes their
@@ -826,11 +825,14 @@ func (a *desktop) queueNotice(message, kind string) {
 	a.noticeSequence++
 	deadline := now.Add(allyNoticeDuration)
 	a.noticeRecent[dedupeKey] = deadline
-	item := ui.Toast{ID: fmt.Sprintf("ally-notice-%d", a.noticeSequence), Title: message, Type: kind, Data: deadline}
+	item := queuedNotice{toast: ui.Toast{ID: fmt.Sprintf("ally-notice-%d", a.noticeSequence), Title: message, Type: kind}, deadline: deadline}
 	if len(a.notifications) >= 8 {
 		a.notifications = a.notifications[1:]
 	}
 	a.notifications = append(a.notifications, item)
+	if a.noticeReady != nil {
+		a.noticeReady.Set(a.noticeSequence)
+	}
 }
 
 func (a *desktop) fail(err error) {
@@ -896,9 +898,10 @@ func (a *desktop) inject(t *conversation, text string) bool {
 	invalidateChatSearch(t)
 	t.Messages = append(t.Messages, map[string]any{"role": "user", "content": display, "attachments": displayAttachments})
 	t.PendingAttachments = nil
+	defer t.publishActivity()
 	t.PendingAttachmentImages = nil
 	a.loadSentAttachmentImages(t, attachments)
-	t.Draft = ""
+	t.setDraft("")
 	t.Status = locales.Text("已追加，本轮继续执行…")
 	followLatest(t)
 	a.persist(t)
@@ -972,12 +975,14 @@ func (a *desktop) send(t *conversation, text string) bool {
 	invalidateChatSearch(t)
 	t.Messages = append(t.Messages, map[string]any{"role": "user", "content": display, "attachments": displayAttachments})
 	t.PendingAttachments = nil
+	defer t.publishActivity()
 	t.PendingAttachmentImages = nil
 	a.loadSentAttachmentImages(t, attachments)
 	t.Busy = true
+	defer a.touchUI("header")
 	t.trayOutcome = ""
 	a.refreshNativeTray()
-	t.Draft = ""
+	t.setDraft("")
 	t.Status = locales.Text("正在连接模型…")
 	followLatest(t)
 	a.persist(t)
@@ -989,12 +994,14 @@ func (a *desktop) send(t *conversation, text string) bool {
 		a.win.Update(func() {
 			if err != nil {
 				t.Busy = false
+				t.publishActivity()
 				t.trayOutcome = "error"
 				a.refreshNativeTray()
 				t.Status = err.Error()
 				a.notifyError(err.Error())
 				invalidateChatSearch(t)
 				t.Messages = append(t.Messages, map[string]any{"role": "assistant", "content": err.Error(), "error": true})
+				t.publishChatRows()
 				a.persist(t)
 			} else if t.Busy {
 				t.RunID = id
@@ -1267,7 +1274,7 @@ func (a *desktop) openSession(id string) {
 		a.win.Update(func() {
 			t := a.freshConversation(s.Workspace)
 			t.ID, t.Title, t.Created, t.Messages, t.ContextTokens = s.ID, s.Title, s.CreatedAt, s.Messages, s.ContextTokens
-			t.Draft = s.Draft
+			t.setDraft(s.Draft)
 			t.SnapshotQueued = true
 			for _, message := range t.Messages {
 				if str(message, "role") == "tool_call" || str(message, "toolCallId") != "" {
@@ -1288,14 +1295,9 @@ func (a *desktop) openSession(id string) {
 }
 
 func (a *desktop) showSession(next *conversation) {
+	defer a.publishRoute()
 	if a.page == "settings" {
 		a.commitSettingsOnLeave()
-	}
-	// A transcript restored from disk carries no offset, and a scroll container
-	// shows its start at 0. Park it at the newest message; a conversation the
-	// user left scrolled somewhere keeps that position.
-	if len(next.Messages) > 0 && next.uiState().Follow && next.Scroll.Y == 0 {
-		followLatest(next)
 	}
 	if a.page == "models" {
 		a.cancelOAuthWhenLeaving()
@@ -1552,7 +1554,7 @@ func (a *desktop) loadFileReplacing(root, path string, expected *workspaceFile, 
 			if kind.isPreviewOnly() {
 				newFile.Editor = emptyFileEditor()
 			} else {
-				newFile.Editor = &editor.State{Buffer: buffer, Font: ui.Font{Family: monoFamily, Size: fsEditor}, Label: locales.Text("文件编辑器"), NoScrollPastEnd: true}
+				newFile.Editor = &editor.State{Buffer: buffer, Font: editor.Font{Family: monoFamily, Size: fsEditor}, Label: locales.Text("文件编辑器"), NoScrollPastEnd: true}
 			}
 			if expected != nil && expected.Path == path && kind.hasMarkupToggle() {
 				newFile.MarkupPreview = expected.MarkupPreview
@@ -1577,6 +1579,10 @@ func (a *desktop) loadFileReplacing(root, path string, expected *workspaceFile, 
 				}
 			}
 			a.workspaceFiles[workspaceKey(root)] = newFile
+			if a.activeFile() == newFile {
+				a.syncFileRowChoice()
+				a.touchUI("active-file")
+			}
 			if !kind.isPreviewOnly() {
 				a.configureEditorAssist(root, newFile)
 				// Display the file before preparing completions and symbols. The
@@ -1677,6 +1683,7 @@ func (a *desktop) saveFile() {
 			file.Version = result.Version
 			if file.Editor.Buffer.String() == text {
 				file.Editor.Buffer.MarkSaved()
+				a.touchUI("active-file")
 			}
 			a.notify(locales.Text("文件已保存"))
 		})

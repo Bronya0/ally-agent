@@ -15,12 +15,9 @@ func tabShortcutComposer(t *testing.T, draft string) (*desktop, *ui.Tester) {
 		{ID: "second", Workspace: workspace},
 		{ID: "third", Workspace: workspace},
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		a.globalShortcuts(c)
-		ui.Column(c).Fill().Children(func() { a.composer(c, a.current()) })
-	}, 900, 400)
+	a.prefs = defaultPrefs()
+	tt := ui.NewTester(a.view, 900, 500)
+	t.Cleanup(tt.Close)
 	if err := tt.Click("消息输入框"); err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"ally-dev/desktop/uikit"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -174,29 +175,31 @@ func (a *desktop) mediaCommand(file *workspaceFile, command string) {
 	}()
 }
 
-func (a *desktop) workspaceMediaToolbar(c *ui.Context, file *workspaceFile) {
+func (a *desktop) workspaceMediaToolbar(file *workspaceFile) {
 	previous, next := a.mediaNeighbours(file)
-	localizedSelect(c.Key("media-mode"), &a.media.mode, mediaModes).Width(108).OnChange(func() { a.syncMediaOptions(file) })
+
+	localizedSelect(&a.media.mode, mediaModes).Style(style.Width(108)).OnChange(func() { a.syncMediaOptions(file) })
 	label := locales.Text("播放")
 	if a.workspaceMedia().playing {
 		label = locales.Text("暂停")
 	}
-	uikit.Tooltip(c, flat(c, label).OnClick(func() { a.toggleMediaPlayback(file) }), locales.Text("空格：播放/暂停；← →：切换同目录同类型媒体；图片每 5 秒切换"))
-	flat(c, locales.Text("上一个")).Disabled(previous == "").OnClick(func() { a.stepWorkspaceMedia(file, -1, false) })
-	flat(c, locales.Text("下一个")).Disabled(next == "").OnClick(func() { a.stepWorkspaceMedia(file, 1, false) })
+	uikit.Tooltip(flat(label).OnClick(func() { a.toggleMediaPlayback(file) }), locales.Text("空格：播放/暂停；← →：切换同目录同类型媒体；图片每 5 秒切换"))
+	flat(locales.Text("上一个")).Disabled(previous == "").OnClick(func() { a.stepWorkspaceMedia(file, -1, false) })
+	flat(locales.Text("下一个")).Disabled(next == "").OnClick(func() { a.stepWorkspaceMedia(file, 1, false) })
 	if workspaceFileKindForPath(file.Path) == workspaceFileImage {
 		label := locales.Text("画质增强：关")
 		if a.media.enhance {
 			label = locales.Text("画质增强：开")
 		}
-		uikit.Tooltip(c, flat(c, label).OnClick(func() { a.media.enhance = !a.media.enhance; a.syncMediaOptions(file) }), locales.Text("轻微减淡与锐化，仅影响预览"))
+		uikit.Tooltip(flat(label).OnClick(func() { a.media.enhance = !a.media.enhance; a.syncMediaOptions(file) }), locales.Text("轻微减淡与锐化，仅影响预览"))
 	}
 }
 
-func (a *desktop) workspaceMediaShortcuts(c *ui.Context, file *workspaceFile) {
-	c.OnShortcut(0, ui.KeyLeft, func() { a.stepWorkspaceMedia(file, -1, false) })
-	c.OnShortcut(0, ui.KeyRight, func() { a.stepWorkspaceMedia(file, 1, false) })
-	c.OnShortcut(0, ui.KeySpace, func() { a.toggleMediaPlayback(file) })
+func (a *desktop) workspaceMediaShortcuts(file *workspaceFile) {
+	ui.
+		Shortcut(0, ui.KeyLeft, func() { a.stepWorkspaceMedia(file, -1, false) })
+	ui.Shortcut(0, ui.KeyRight, func() { a.stepWorkspaceMedia(file, 1, false) })
+	ui.Shortcut(0, ui.KeySpace, func() { a.toggleMediaPlayback(file) })
 }
 
 func (a *desktop) toggleMediaPlayback(file *workspaceFile) {

@@ -8,44 +8,31 @@ package desktop
 
 import (
 	"ally-dev/desktop/uikit"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // surfaceBorder is the shared resting edge for panels, cards and chips: the same
 // line colour the dividers use, so every surface is one material and no edge is
 // brighter than the panel it sits on.
-func surfaceBorder(c *ui.Context) ui.Color {
-	return c.Theme().Border
+func surfaceBorder() s.Color {
+	return s.Palette.Border
 }
-func surfaceFill(c *ui.Context) ui.Color { return c.Theme().Surface }
+func surfaceFill() s.Color { return s.Palette.Surface }
 
 // Composer pickers share native dismissal and float above the input without
 // changing transcript layout. The whole composer anchor includes its trigger.
-func composerPopover(c *ui.Context, anchor ui.Element, open *bool, label string, height float32, build func(ui.Element)) {
-	ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
-		width := chatMaxWidth - 40
+func (a *desktop) composerPopover(anchor ui.Element, open *bool, label string, height float32, revision *ui.Signal[uint64], build func(ui.Element)) {
+	ui.PopoverBase(anchor, a.surfaceSignal(open), func(panel ui.Element) {
 		bounds := anchor.Bounds()
+		width := chatMaxWidth - 40
 		if bounds.W > 40 {
 			width = min(width, bounds.W-40)
 		}
-		popoverChrome(c, panel, width)
-		panel.Column().Label(label).Padding(0).Gap(gapTight).Height(height).MaxHeightPercent(85).Clip().KeepFocus().
-			AttachTo(anchor, ui.AnchorTopLeft, ui.AnchorBottomLeft).Left(20).Margin(0, 0, 6, 0).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.28)).Transition(uikit.PopupTransition())
-		// The header stays fixed while the list scrolls within available space.
-		if bounds.Y >= 110 {
-			panel.MaxHeight(bounds.Y - 10)
-		} else {
-			_, windowHeight := c.Size()
-			below := windowHeight - bounds.Y - bounds.H - 10
-			if below >= 110 {
-				panel.AttachTo(anchor, ui.AnchorBottomLeft, ui.AnchorTopLeft).Margin(6, 0, 0, 0).MaxHeight(below)
-			} else {
-				panel.AttachTo(anchor, ui.AnchorBottomLeft, ui.AnchorBottomLeft).Margin(0)
-			}
-		}
-		build(panel)
-	})
+		popoverChrome(panel, width)
+		panel.Label(label).KeepFocus().Style(s.Direction(s.Vertical), s.Padding(0), s.Gap(gapTight), s.Height(height), s.MaxHeight(s.Percent(85)), s.Overflow(s.Clip), uikit.PopupTransition())
+		ui.DynamicOn(revision.Get, func(uint64) { build(panel) })
+	}, ui.Placement{Side: ui.SideTop, Align: s.Center, Offset: 6})
 }
 
 // hoverRow paints the shared hover / selected tint on a row that already lays
@@ -53,15 +40,11 @@ func composerPopover(c *ui.Context, anchor ui.Element, open *bool, label string,
 // takes the accent tint the other one-of-N lists use: on the panel fill the
 // hover tint is barely a shade lighter, which read as "nothing is selected" in
 // a picker the arrow keys drive.
-func hoverRow(c *ui.Context, e ui.Element, selected bool) ui.Element {
-	fill := ui.Transparent
-	switch {
-	case selected:
-		fill = selectionFill(c.Theme().Accent)
-	case e.Hovered():
-		fill = c.Theme().SurfaceHover
+func hoverRow(e ui.Element, selected bool) ui.Element {
+	if selected {
+		return e.Style(s.Background(selectionFill(s.Palette.Accent)))
 	}
-	return e.Background(fadeColor(e, "row-fill", fill))
+	return e.Style(s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
 }
 
 // ---- Badges --------------------------------------------------------------
@@ -79,25 +62,25 @@ const (
 )
 
 // pillColor resolves a tone against the active theme.
-func pillColor(c *ui.Context, tone pillTone, ink ...ui.Color) ui.Color {
+func pillColor(tone pillTone, ink ...s.Color) s.Color {
 	switch tone {
 	case pillAccent:
-		return c.Theme().Accent
+		return s.Palette.Accent
 	case pillOK:
-		return toneColor(c, "ok", ink...)
+		return toneColor("ok", ink...)
 	case pillWarn:
-		return toneColor(c, "warn", ink...)
+		return toneColor("warn", ink...)
 	case pillDanger:
-		return toneColor(c, "error", ink...)
+		return toneColor("error", ink...)
 	case pillInfo:
-		return toneColor(c, "info", ink...)
+		return toneColor("info", ink...)
 	}
-	return uikit.SecondaryInk(c, ink)
+	return uikit.SecondaryInk(ink)
 }
 
 // pill is the single badge: a capsule tinted from its tone, so statuses read
 // the same on every page.
-func pill(c *ui.Context, text string, tone pillTone) ui.Element {
+func pill(text string, tone pillTone) ui.Element {
 	semantic := uikit.Default
 	switch tone {
 	case pillAccent:
@@ -111,30 +94,32 @@ func pill(c *ui.Context, text string, tone pillTone) ui.Element {
 	case pillInfo:
 		semantic = uikit.Info
 	}
-	return uikit.ColorTag(c, text, uikit.TagOptions{Tone: semantic, Small: true, Round: true, Borderless: true})
+	return uikit.ColorTag(text, uikit.TagOptions{Tone: semantic, Small: true, Round: true, Borderless: true})
 }
 
 // pillDot is the tiny state dot used next to a pill or a row label.
-func pillDot(c *ui.Context, tone pillTone) ui.Element {
-	return ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(pillDotColor(c, tone))
+func pillDot(tone pillTone) ui.Element {
+
+	return ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4), s.Background(pillDotColor(tone)))
 }
 
 // Indicators are small solid marks, not text: keep light-mode fills clear
 // instead of reusing the deeper ink required for readable status labels.
-func pillDotColor(c *ui.Context, tone pillTone) ui.Color {
+func pillDotColor(tone pillTone) s.Color {
+	c := ui.Current()
 	if c.Theme().Dark {
-		return pillColor(c, tone)
+		return pillColor(tone)
 	}
 	switch tone {
 	case pillOK:
-		return ui.Hex("#25a66b")
+		return s.Hex("#25a66b")
 	case pillWarn:
-		return ui.Hex("#dfa029")
+		return s.Hex("#dfa029")
 	case pillDanger:
-		return ui.Hex("#df5656")
+		return s.Hex("#df5656")
 	case pillAccent, pillInfo:
-		return c.Theme().Accent
+		return s.Palette.Accent
 	default:
-		return ui.Hex("#aab0bb")
+		return s.Hex("#aab0bb")
 	}
 }

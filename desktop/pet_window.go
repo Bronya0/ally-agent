@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,26 +37,27 @@ type petRuntime struct {
 	seenOrder                         []string
 }
 
-func (a *desktop) petSettings(c *ui.Context) {
-	a.settingsCard(c, "settings-pet", locales.Text("桌面宠物"), locales.Text("跟随欢迎页形象；拖动身体调整位置，单击头部摸摸头，右键打开菜单。"), func() {
-		a.settingsSwitch(c, "pet-enabled", locales.Text("显示桌面宠物"), "", &a.prefs.Pet.Enabled).OnChange(func() {
+func (a *desktop) petSettings() {
+	a.settingsCard("settings-pet", locales.Text("桌面宠物"), locales.Text("跟随欢迎页形象；拖动身体调整位置，单击头部摸摸头，右键打开菜单。"), func() {
+		a.settingsSwitch("pet-enabled", locales.Text("显示桌面宠物"), "", &a.prefs.Pet.Enabled).OnChange(func() {
 			a.setPetEnabled(a.prefs.Pet.Enabled)
 		})
 		if !a.prefs.Pet.Enabled {
 			return
 		}
 		chatterEnabled := !a.prefs.Pet.MuteChatter
-		a.settingsSwitch(c, "pet-chatter", locales.Text("闲时说话"), locales.Text("空闲时偶尔显示本地短句；右键可马上和宠物打招呼。"), &chatterEnabled).OnChange(func() {
+		a.settingsSwitch("pet-chatter", locales.Text("闲时说话"), locales.Text("空闲时偶尔显示本地短句；右键可马上和宠物打招呼。"), &chatterEnabled).OnChange(func() {
 			a.setPetChatter(chatterEnabled)
 		})
-		a.settingsRow(c, "pet-size-row", locales.Text("宠物大小"), "", settingsControlWidth, func() ui.Element {
-			return uikit.OptionGroup(c.Key("pet-size")).Children(func() {
+		a.settingsRow("pet-size-row", locales.Text("宠物大小"), "", settingsControlWidth, func() ui.Element {
+
+			return uikit.OptionGroup().Key("pet-size").Children(func() {
 				for _, option := range []struct {
 					size  int
 					label string
 				}{{140, locales.Text("小")}, {180, locales.Text("中")}, {230, locales.Text("大")}} {
 					option := option
-					choiceButton(c, fmt.Sprintf("pet-size-%d", option.size), option.label, a.prefs.Pet.Size == option.size, c.Theme().Accent).OnClick(func() {
+					choiceButton(fmt.Sprintf("pet-size-%d", option.size), option.label, a.prefs.Pet.Size == option.size, s.Palette.Accent).OnClick(func() {
 						a.setPetSize(option.size)
 					})
 				}
@@ -63,14 +65,17 @@ func (a *desktop) petSettings(c *ui.Context) {
 		})
 		score := a.prefs.Pet.Affection[a.prefs.Avatar].Points
 		stars := max(0, min(10, score/1000))
-		a.settingsRow(c, "pet-affection-row", locales.Text("好感度"), fmt.Sprintf(locales.Text("%.3f / 10 星 · 每天陪伴 +0.020，前三次摸头各 +0.005，前三个完成任务各 +0.010。"), float64(score)/1000), settingsControlWidth, func() ui.Element {
+		a.settingsRow("pet-affection-row", locales.Text("好感度"), fmt.Sprintf(locales.Text("%.3f / 10 星 · 每天陪伴 +0.020，前三次摸头各 +0.005，前三个完成任务各 +0.010。"), float64(score)/1000), settingsControlWidth, func() ui.Element {
 			// Keep the same glyph in both tones so filled and empty stars align.
-			return ui.Row(c).Gap(gapInline).Children(func() {
+			return ui.Row().Style(s.Gap(gapInline)).Children(func() {
+
 				if stars > 0 {
-					ui.Text(c, strings.Repeat("★", stars)).FontSize(fsGlyph).TextColor(c.Theme().Accent)
+					ui.Text(strings.Repeat("★", stars)).Style(s.FontSize(fsGlyph), s.TextColor(s.Palette.Accent))
 				}
+
 				if rest := 10 - stars; rest > 0 {
-					ui.Text(c, strings.Repeat("★", rest)).FontSize(fsGlyph).TextColor(a.secondaryInk())
+
+					ui.Text(strings.Repeat("★", rest)).Style(s.FontSize(fsGlyph), s.TextColor(a.secondaryInk()))
 				}
 			})
 		})
@@ -131,6 +136,7 @@ func (a *desktop) openPet() {
 		a.prefs.Pet.Enabled = false
 		a.savePrefs()
 		if a.win != nil {
+
 			a.win.Invalidate()
 		}
 	})
@@ -141,6 +147,7 @@ func (a *desktop) openPet() {
 
 func (a *desktop) setPetEnabled(enabled bool) {
 	a.prefs.Pet.Enabled = enabled
+	defer a.touchUI("settings")
 	if enabled {
 		a.openPet()
 	} else {
@@ -251,6 +258,7 @@ func (a *desktop) resetAvatarMotion() {
 
 func (a *desktop) invalidatePet() {
 	if a.pet.win != nil {
+
 		a.pet.win.Invalidate()
 	}
 }
@@ -259,6 +267,7 @@ func (a *desktop) invalidateAvatar() {
 	if a.prefs.Pet.Enabled {
 		a.invalidatePet()
 	} else if a.win != nil {
+
 		a.win.Invalidate()
 	}
 }
@@ -269,18 +278,17 @@ func (a *desktop) rewardPet(activity string, now time.Time) {
 	}
 }
 
-func (a *desktop) petView(c *ui.Context) {
-	c.Root().Background(ui.Transparent)
+func (a *desktop) petView() {
+	c := ui.Current()
+	c.Root().Style(s.Background(s.Transparent))
 	reduceMotion := c.Preferences().ReduceMotion
-	pet := ui.Column(c.Key("pet-character")).Fill().Label(locales.Text("桌面宠物")).Draw(func(p *ui.Painter, r ui.Rect) {
+	pet := ui.Column().Key("pet-character").Style(s.Width(s.Fill), s.Height(s.Fill)).Label(locales.Text("桌面宠物")).Draw(func(p *ui.Painter, r ui.Rect) {
 		a.paintAvatar(p, r, reduceMotion, a.avatarAnimationEnabled(avatarOnPet))
 	})
 	pet.ContextMenu(a.petContextMenu)
 	pet.Children(func() {
-		ui.ButtonBase(c.Key("pet-head")).FillWidth().Grow(2).Basis(0).
-			Cursor(ui.CursorPointer).Label(locales.Text("摸摸宠物的头")).OnClick(a.patPet)
-		ui.Box(c.Key("pet-body")).FillWidth().Grow(3).Basis(0).
-			Cursor(ui.CursorGrab).Label(locales.Text("拖动宠物位置")).DragWindow()
+		ui.ButtonBase().Key("pet-head").Style(s.Width(s.Fill), s.Grow(2), s.Basis(0), s.Cursor(s.CursorPointer)).Label(locales.Text("摸摸宠物的头")).OnClick(a.patPet)
+		ui.Box().Key("pet-body").Style(s.Width(s.Fill), s.Grow(3), s.Basis(0), s.Cursor(s.CursorGrab)).Label(locales.Text("拖动宠物位置")).DragWindow()
 	})
 }
 

@@ -354,7 +354,7 @@ func (a *desktop) fetchVoiceModelList() {
 	s.fetchBusy, s.fetchNote = true, locales.Text("拉取中…")
 	go func() {
 		models, err := a.core.FetchVoiceModelList(draft, s.includeAllModels)
-		a.win.Update(func() {
+		a.updateRegions([]string{"models"}, func() {
 			s.fetchBusy = false
 			if err != nil {
 				s.fetchNote = locales.Text("拉取模型列表失败：") + err.Error()
@@ -410,7 +410,7 @@ func (a *desktop) testVoiceEndpoint() {
 	shape := voiceEndpointShape(s.requestDraft())
 	go func() {
 		result, err := a.core.TestNativeVoiceEndpoint(draft)
-		a.win.Update(func() {
+		a.updateRegions([]string{"models"}, func() {
 			s.endpointBusy, s.endpointState = false, ""
 			if err != nil {
 				a.notifyError(locales.Text("Endpoint 检查失败：") + err.Error())
@@ -502,7 +502,7 @@ func (a *desktop) testVoiceModel() {
 		if err == nil {
 			err = recorder.Start()
 		}
-		a.win.Update(func() {
+		a.updateRegions([]string{"models"}, func() {
 			s.testBusy = false
 			if err != nil {
 				s.recordState = locales.Text("录音启动失败：") + err.Error()
@@ -520,7 +520,7 @@ func (a *desktop) testVoiceModel() {
 			s.levelWatchStop = levelWatchStop
 			go a.watchVoiceLevels(s, recorder, levelWatchStop)
 			s.recordTimer = time.AfterFunc(voiceCaptureMaxDuration, func() {
-				a.win.Update(func() {
+				a.updateRegions([]string{"models"}, func() {
 					if s.recording == recorder {
 						a.stopVoiceRecording()
 					}
@@ -576,7 +576,7 @@ func (a *desktop) stopVoiceRecording() {
 							continue
 						}
 						if text, ok := pending.Load().(string); ok {
-							a.win.Update(func() {
+							a.updateRegions([]string{"models"}, func() {
 								if !finished.Load() {
 									s.transcript = text
 								}
@@ -591,7 +591,7 @@ func (a *desktop) stopVoiceRecording() {
 			})
 		}
 		finished.Store(true)
-		a.win.Update(func() {
+		a.updateRegions([]string{"models"}, func() {
 			s.testBusy = false
 			if err != nil {
 				s.recordState = locales.Text("转写失败：") + err.Error()

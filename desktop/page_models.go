@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -39,7 +40,7 @@ var modelContextWindowPresets = []modelNumberPreset{
 	{label: "1M", value: 1_000_000},
 }
 
-func modelNumberCombobox(c *ui.Context, id, label string, input *string, value *float64, presets []modelNumberPreset, max int, ink ui.Color) error {
+func modelNumberCombobox(id, label string, input *string, value *float64, presets []modelNumberPreset, max int, ink style.Color) error {
 	options := make([]string, 0, len(presets))
 	for _, preset := range presets {
 		options = append(options, preset.label)
@@ -48,7 +49,8 @@ func modelNumberCombobox(c *ui.Context, id, label string, input *string, value *
 	if _, err := parseModelNumberInput(*input, max, label); err != nil {
 		status = uikit.FieldError
 	}
-	uikit.ComboboxFieldStatus(c.Key(id), *input, options, label, locales.Text("输入数字或选择常用值"), status, func(value string) { *input = value }, ink).FillWidth()
+
+	uikit.ComboboxFieldStatus(*input, options, label, locales.Text("输入数字或选择常用值"), status, func(value string) { *input = value }, ink).Key(id).Style(style.Width(style.Fill))
 	parsed, err := parseModelNumberInput(*input, max, label)
 	if err != nil {
 		return err
@@ -84,7 +86,7 @@ func applyCatalogModel(a *desktop, model modelCatalogModel) {
 
 // modelsPageBody is the model management surface: search/import/export/add,
 // two tabs, and provider-grouped card lists.
-func (a *desktop) modelsPageBody(c *ui.Context) {
+func (a *desktop) modelsPageBody() {
 	var list *indexedMemo[chatModelListKey, chatModelList]
 	if a.modelTab == "" {
 		a.modelTab = "对话模型"
@@ -98,14 +100,15 @@ func (a *desktop) modelsPageBody(c *ui.Context) {
 	if a.modelTabIdx != wantTab {
 		a.modelTabIdx = wantTab
 	}
-	ui.Row(c).Gap(gapField).AlignItems(ui.Center).Wrap().Children(func() {
-		search := uikit.Input(c.Key("model-search"), &a.modelSearch).Placeholder(locales.Text("搜索")).Label(locales.Text("搜索模型")).Width(200)
-		list = memoAt[indexedMemo[chatModelListKey, chatModelList]](search, "model-list")
-		ui.Spacer(c)
-		flat(c, locales.Text("导入")).OnClick(func() { a.importModels() })
-		flat(c, locales.Text("导出")).Disabled(len(a.config.Models) == 0 && (a.config.ImageGeneration == nil || len(a.config.ImageGeneration.Models) == 0) && len(a.config.VoiceModels) == 0).
+	ui.Row().Style(style.Gap(gapField), style.Align(style.Center), style.Wrap(true)).Children(func() {
+
+		uikit.Input(&a.modelSearch).Placeholder(locales.Text("搜索")).Key("model-search").Label(locales.Text("搜索模型")).Style(style.Width(200)).OnChange(func() { a.touchUI("model-results") })
+		list = new(indexedMemo[chatModelListKey, chatModelList])
+		ui.Spacer()
+		flat(locales.Text("导入")).OnClick(func() { a.importModels() })
+		flat(locales.Text("导出")).Disabled(len(a.config.Models) == 0 && (a.config.ImageGeneration == nil || len(a.config.ImageGeneration.Models) == 0) && len(a.config.VoiceModels) == 0).
 			OnClick(func() { a.exportModels() })
-		primary(c, locales.Text("添加")).OnClick(func() {
+		primary(locales.Text("添加")).OnClick(func() {
 			if a.modelTab == "语音模型" {
 				a.ensureVoiceModels()
 				a.voiceModels.open(-1)
@@ -117,11 +120,12 @@ func (a *desktop) modelsPageBody(c *ui.Context) {
 				return
 			}
 			a.editModel(-1)
-			a.modelForm.Open = true
+			a.setSurface(&a.modelForm.Open, true)
+			a.touchUI("models")
 		})
 	})
 	tabIndex := &a.modelTabIdx
-	if a.scrollTabs(c, "models-tabs", tabIndex, locales.Text("对话模型"), locales.Text("图片模型"), locales.Text("语音模型")) {
+	a.scrollTabs("models-tabs", tabIndex, func() {
 		if a.modelTab == "语音模型" && *tabIndex != 2 {
 			a.cancelVoiceRecording()
 		}
@@ -137,45 +141,48 @@ func (a *desktop) modelsPageBody(c *ui.Context) {
 			a.modelTab = "对话模型"
 			a.openChatModelEditorIfNeeded()
 		}
-	}
-	var chatModels chatModelList
-	provider := ""
-	if a.modelTab == "对话模型" {
-		recent := a.prefs.RecentModels
-		if len(recent) == 0 && a.config.LastUsedModel != nil {
-			for _, model := range a.config.Models {
-				if sameModelIdentity(modelIdentity(model), *a.config.LastUsedModel) {
-					recent = []string{modelOption(model)}
-					break
+		a.touchUI("models")
+	}, locales.Text("对话模型"), locales.Text("图片模型"), locales.Text("语音模型"))
+	a.viewRegion("model-results", func() {
+		var chatModels chatModelList
+		provider := ""
+		if a.modelTab == "对话模型" {
+			recent := a.prefs.RecentModels
+			if len(recent) == 0 && a.config.LastUsedModel != nil {
+				for _, model := range a.config.Models {
+					if sameModelIdentity(modelIdentity(model), *a.config.LastUsedModel) {
+						recent = []string{modelOption(model)}
+						break
+					}
 				}
 			}
+			chatModels = list.get(len(a.config.Models), a.modelSearch+"\x00"+strings.Join(recent, "\x00"),
+				func(i int) chatModelListKey { return chatModelListKeyFor(a.config.Models[i]) },
+				func() chatModelList { return buildChatModelList(a.config.Models, a.modelSearch, recent) })
+			provider = a.chatModelProviderTabs(chatModels.providers)
+		} else {
+			*list = indexedMemo[chatModelListKey, chatModelList]{}
 		}
-		chatModels = list.get(len(a.config.Models), a.modelSearch+"\x00"+strings.Join(recent, "\x00"),
-			func(i int) chatModelListKey { return chatModelListKeyFor(a.config.Models[i]) },
-			func() chatModelList { return buildChatModelList(a.config.Models, a.modelSearch, recent) })
-		provider = a.chatModelProviderTabs(c, chatModels.providers)
-	} else {
-		*list = indexedMemo[chatModelListKey, chatModelList]{}
-	}
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Gap(gapInline).Children(func() {
-			if a.modelTab == "语音模型" {
-				a.voiceModelsSection(c)
-			} else if a.modelTab == "图片模型" {
-				a.imageModelsSection(c)
-			} else {
-				a.chatModelsSection(c, a.config.Models, chatModels.indices, provider)
-			}
+		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.Column().Style(style.Gap(gapInline)).Children(func() {
+				if a.modelTab == "语音模型" {
+					a.voiceModelsSection()
+				} else if a.modelTab == "图片模型" {
+					a.imageModelsSection()
+				} else {
+					a.chatModelsSection(a.config.Models, chatModels.indices, provider)
+				}
+			})
 		})
 	})
 	if a.modelTab == "语音模型" {
-		a.voiceModelsDialog(c)
-		a.voiceRecorderDialog(c)
+		a.voiceModelsDialog()
+		a.voiceRecorderDialog()
 	} else if a.modelTab == "图片模型" {
-		a.imageModelDialog(c)
-		a.imageModelTestDialog(c)
+		a.imageModelDialog()
+		a.imageModelTestDialog()
 	} else {
-		a.chatModelDialog(c)
+		a.chatModelDialog()
 	}
 }
 
@@ -185,7 +192,7 @@ func (a *desktop) openChatModelEditorIfNeeded() {
 	}
 }
 
-func (a *desktop) chatModelProviderTabs(c *ui.Context, order []string) string {
+func (a *desktop) chatModelProviderTabs(order []string) string {
 	if len(order) == 0 {
 		return a.modelProvider
 	}
@@ -199,15 +206,16 @@ func (a *desktop) chatModelProviderTabs(c *ui.Context, order []string) string {
 	// order. Falling back to the first match here is display only: writing it back into
 	// a.modelProvider would silently replace the user's choice for good, and clearing the
 	// search could not restore it. Only a real tab click owns the selection.
-	if a.scrollSubTabs(c, "models-providers", &providerIndex, order...) {
+	a.scrollSubTabs("models-providers", &providerIndex, func() {
 		a.modelProvider = order[providerIndex]
-	}
+		a.touchUI("model-results")
+	}, order...)
 	return order[providerIndex]
 }
 
-func (a *desktop) chatModelsSection(c *ui.Context, models []backend.ModelConfig, indices []int, provider string) {
+func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int, provider string) {
 	if len(indices) == 0 {
-		emptyState(c, locales.Text("没有匹配的模型"), locales.Text("点击“添加”创建第一个模型。"), a.secondaryInk())
+		emptyState(locales.Text("没有匹配的模型"), locales.Text("点击“添加”创建第一个模型。"), a.secondaryInk())
 		return
 	}
 
@@ -222,41 +230,42 @@ func (a *desktop) chatModelsSection(c *ui.Context, models []backend.ModelConfig,
 		if name != provider {
 			continue
 		}
-		rowCard(c, "chat-model-"+modelOption(m), func() {
-			ui.Row(c).Gap(gapInline).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, modelTitle(m)).FontSize(fsBody).Bold()
-				neutralChip(c, apiFormatLabel(m.APIFormat))
+		rowCard("chat-model-"+modelOption(m), func() {
+			ui.Row().Style(style.Gap(gapInline), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				ui.Text(modelTitle(m)).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
+				neutralChip(apiFormatLabel(m.APIFormat))
 				if m.DisplayName != "" && m.DisplayName != m.Model {
-					neutralChip(c, m.Model)
+					neutralChip(m.Model)
 				}
-				ui.Spacer(c)
-				cardFlatBusy(c, locales.Text("测试"), a.modelForm.EntryTestBusy[modelOption(m)]).Disabled(a.modelSaving).OnClick(func() { a.testSavedModel(m) })
+				ui.Spacer()
+				cardFlatBusy(locales.Text("测试"), a.modelForm.EntryTestBusy[modelOption(m)]).Disabled(a.modelSaving).OnClick(func() { a.testSavedModel(m) })
 				if backend.IsDeepSeekOfficialEndpoint(m.BaseURL) {
 					id := modelIdentity(m)
-					cardFlatBusy(c, locales.Text("余额"), a.modelForm.EntryBalanceBusy[id]).Disabled(a.modelSaving).OnClick(func() { a.queryModelBalance(m) })
+					cardFlatBusy(locales.Text("余额"), a.modelForm.EntryBalanceBusy[id]).Disabled(a.modelSaving).OnClick(func() { a.queryModelBalance(m) })
 				}
-				cardFlat(c, locales.Text("复制")).Disabled(a.modelSaving).OnClick(func() { a.cloneModel(index) })
-				cardFlat(c, locales.Text("编辑")).Disabled(a.modelSaving).OnClick(func() {
+				cardFlat(locales.Text("复制")).Disabled(a.modelSaving).OnClick(func() { a.cloneModel(index) })
+				cardFlat(locales.Text("编辑")).Disabled(a.modelSaving).OnClick(func() {
 					for i, item := range a.config.Models {
 						if sameModelIdentity(modelIdentity(item), modelIdentity(m)) {
 							a.editModel(i)
 							break
 						}
 					}
-					a.modelForm.Open = true
+					a.setSurface(&a.modelForm.Open, true)
+					a.touchUI("models")
 				})
-				cardDanger(c, locales.Text("删除")).Disabled(a.modelSaving).OnClick(func() { a.deleteModel(m) })
+				cardDanger(locales.Text("删除")).Disabled(a.modelSaving).OnClick(func() { a.deleteModel(m) })
 			})
-			ui.Row(c).Gap(gapSection).Children(func() {
-				fieldNote(c, fmt.Sprintf("max %s · context %s", dashZero(m.MaxTokens), dashZero(m.ContextWindow)), a.secondaryInk())
+			ui.Row().Style(style.Gap(gapSection)).Children(func() {
+				fieldNote(fmt.Sprintf("max %s · context %s", dashZero(m.MaxTokens), dashZero(m.ContextWindow)), a.secondaryInk())
 			})
 			base := m.BaseURL
 			if base == "" {
 				base = locales.Text("未配置 Base URL")
 			}
-			fieldNote(c, base, a.secondaryInk())
+			fieldNote(base, a.secondaryInk())
 			if balance := a.modelForm.EntryBalance[modelIdentity(m)]; balance != "" {
-				fieldNote(c, locales.Text("余额")+" "+balance, a.secondaryInk())
+				fieldNote(locales.Text("余额")+" "+balance, a.secondaryInk())
 			}
 		})
 	}
@@ -284,12 +293,12 @@ func apiFormatLabel(format string) string {
 // value is never an alias the option list cannot display.
 var apiFormats = []string{backend.APIFormatOpenAIChat, backend.APIFormatOpenAIResponses, backend.APIFormatAnthropicMessages}
 
-func apiFormatSelect(c *ui.Context, value *string, ink ...ui.Color) ui.Element {
+func apiFormatSelect(value *string, ink ...style.Color) ui.Element {
 	items := make([]uikit.Option, len(apiFormats))
 	for i, format := range apiFormats {
 		items[i] = uikit.Option{Value: format, Label: apiFormatLabel(format)}
 	}
-	return uikit.SelectField(c, value, items, ink...)
+	return uikit.SelectField(value, items, ink...)
 }
 
 type chatModelListKey struct{ provider, display, model, base, option string }
@@ -348,7 +357,8 @@ func buildChatModelList(models []backend.ModelConfig, search string, recent []st
 
 // ---- Chat model editor ---------------------------------------------------
 
-func (a *desktop) chatModelDialog(c *ui.Context) {
+func (a *desktop) chatModelDialog() {
+	c := ui.Current()
 	open := a.modelForm.Open
 	if !open {
 		return
@@ -363,18 +373,20 @@ func (a *desktop) chatModelDialog(c *ui.Context) {
 	if a.modelForm.CloneMode {
 		title = locales.Text("复制模型")
 	}
-	formDialog(c, &a.modelForm.Open, widthModal, 740, title, "", func() {
-		fieldLabel(c, locales.Text("认证方式"))
+	a.formDialog(&a.modelForm.Open, widthModal, 740, title, "", func() {
+		fieldLabel(locales.Text("认证方式"))
 		auth := a.modelDraft.AuthType
 		authOptions := []uikit.Option{{Value: "api_key", Label: locales.Text("API Key 认证")}, {Value: "chatgpt_oauth", Label: locales.Text("ChatGPT 登录")}}
-		if uikit.SelectField(c.Key("model-auth"), &auth, authOptions, a.secondaryInk()).Label(locales.Text("认证方式")).FillWidth().Changed() {
+
+		uikit.SelectField(&auth, authOptions, a.secondaryInk()).Key("model-auth").Label(locales.Text("认证方式")).Style(style.Width(style.Fill)).OnChange(func() {
 			a.changeModelAuth(auth)
-		}
+		})
 		if a.modelForm.CloneMode {
-			fieldNote(c, fmt.Sprintf(locales.Text("从「%s」复制；API Key 需重新填写，Model ID 不能与原条目相同。"), a.modelForm.CloneSource), a.secondaryInk())
+			fieldNote(fmt.Sprintf(locales.Text("从「%s」复制；API Key 需重新填写，Model ID 不能与原条目相同。"), a.modelForm.CloneSource), a.secondaryInk())
 		}
+
 		if a.modelDraft.AuthType == "chatgpt_oauth" {
-			a.oauthPanel(c)
+			a.oauthPanel()
 			options := []string{}
 			if a.oauth != nil {
 				for _, m := range a.oauth.models {
@@ -384,14 +396,14 @@ func (a *desktop) chatModelDialog(c *ui.Context) {
 			if a.modelDraft.Model != "" && !containsString(options, a.modelDraft.Model) {
 				options = append(options, a.modelDraft.Model)
 			}
-			ui.Grid(c.Key("oauth-model-fields")).ColumnTracks(ui.Fr(1), ui.Fr(1)).FillWidth().Gap(gapSection).Children(func() {
-				ui.Column(c).Gap(gapTight).Children(func() {
-					fieldLabel(c, locales.Text("供应商名称"))
-					uikit.Input(c.Key("oauth-provider"), &a.modelDraft.ProviderName).Label(locales.Text("供应商名称")).FillWidth().Disabled(true)
+			ui.Box().Key("oauth-model-fields").Style(style.Columns(style.Tracks(style.Fr(1), style.Fr(1))), style.Width(style.Fill), style.Gap(gapSection)).Children(func() {
+				ui.Column().Style(style.Gap(gapTight)).Children(func() {
+					fieldLabel(locales.Text("供应商名称"))
+					uikit.Input(&a.modelDraft.ProviderName).Key("oauth-provider").Label(locales.Text("供应商名称")).Style(style.Width(style.Fill)).Disabled(true)
 				})
-				ui.Column(c).Gap(gapTight).Children(func() {
-					fieldLabelRequired(c, locales.Text("ChatGPT 模型"))
-					if uikit.Select(c.Key("oauth-model"), &a.modelDraft.Model, options, a.secondaryInk()).Label(locales.Text("ChatGPT 模型")).FillWidth().Disabled(a.modelSaving).Changed() {
+				ui.Column().Style(style.Gap(gapTight)).Children(func() {
+					fieldLabelRequired(locales.Text("ChatGPT 模型"))
+					uikit.Select(&a.modelDraft.Model, options, a.secondaryInk()).Key("oauth-model").Label(locales.Text("ChatGPT 模型")).Style(style.Width(style.Fill)).Disabled(a.modelSaving).OnChange(func() {
 						if a.oauth != nil {
 							for _, m := range a.oauth.models {
 								if m.Slug == a.modelDraft.Model {
@@ -400,23 +412,24 @@ func (a *desktop) chatModelDialog(c *ui.Context) {
 								}
 							}
 						}
-					}
+					})
 				})
-				ui.Column(c).Gap(gapTight).Children(func() {
-					fieldLabel(c, locales.Text("思考强度"))
-					localizedSelect(c.Key("oauth-reasoning"), &a.modelDraft.ReasoningEffort, reasoningLevels, a.secondaryInk()).Label(locales.Text("思考强度")).FillWidth()
+				ui.Column().Style(style.Gap(gapTight)).Children(func() {
+					fieldLabel(locales.Text("思考强度"))
+
+					localizedSelect(&a.modelDraft.ReasoningEffort, reasoningLevels, a.secondaryInk()).Label(locales.Text("思考强度")).Style(style.Width(style.Fill))
 				})
-				ui.Column(c).Gap(gapTight).Children(func() {
-					fieldLabel(c, locales.Text("上下文窗口"))
-					if err := modelNumberCombobox(c, "oauth-context-window", locales.Text("上下文窗口"), &a.modelForm.ContextInput, &a.modelContextWindow, modelContextWindowPresets, 10_000_000, a.secondaryInk()); err != nil {
-						inlineError(c, "oauth-context-window-error", err.Error())
+				ui.Column().Style(style.Gap(gapTight)).Children(func() {
+					fieldLabel(locales.Text("上下文窗口"))
+					if err := modelNumberCombobox("oauth-context-window", locales.Text("上下文窗口"), &a.modelForm.ContextInput, &a.modelContextWindow, modelContextWindowPresets, 10_000_000, a.secondaryInk()); err != nil {
+						inlineError("oauth-context-window-error", err.Error())
 					}
 				})
 			})
 		} else {
-			fieldLabel(c, locales.Text("供应商快速配置"))
+			fieldLabel(locales.Text("供应商快速配置"))
 			names := catalogProviderOptions()
-			uikit.ComboboxField(c.Key("model-provider-preset"), a.modelProviderPreset, names, locales.Text("供应商快速配置"), "", func(chosen string) {
+			uikit.ComboboxField(a.modelProviderPreset, names, locales.Text("供应商快速配置"), "", func(chosen string) {
 				a.modelProviderPreset = chosen
 				a.invalidateModelFetch()
 				if provider := findCatalogProviderByName(chosen); provider != nil {
@@ -434,14 +447,14 @@ func (a *desktop) chatModelDialog(c *ui.Context) {
 				} else {
 					a.modelProviderModel = ""
 				}
-			}, a.secondaryInk()).FillWidth()
+			}, a.secondaryInk()).Key("model-provider-preset").Style(style.Width(style.Fill))
 			if provider := findCatalogProviderByName(a.modelProviderPreset); provider != nil {
 				modelOptions := make([]string, 0, len(provider.Models))
 				for _, model := range provider.Models {
 					modelOptions = append(modelOptions, catalogModelLabel(model))
 				}
-				ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-					uikit.ComboboxField(c.Key("model-provider-model"), a.modelProviderModel, modelOptions, locales.Text("供应商模型"), "", func(chosenModel string) {
+				ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+					uikit.ComboboxField(a.modelProviderModel, modelOptions, locales.Text("供应商模型"), "", func(chosenModel string) {
 						a.modelProviderModel = chosenModel
 						if model := findCatalogModel(provider, chosenModel); model != nil {
 							applyCatalogModel(a, *model)
@@ -449,81 +462,85 @@ func (a *desktop) chatModelDialog(c *ui.Context) {
 							a.modelDraft.Model = chosenModel
 							a.modelDraft.DisplayName = ""
 						}
-					}, a.secondaryInk()).Grow(1)
+					}, a.secondaryInk()).Key("model-provider-model").Style(style.Grow(1))
 					if provider.Doc != "" {
-						services := c.Services()
-						flat(c, locales.Text("查看供应商文档")).OnClick(func() { services.OpenURL(provider.Doc) })
+
+						services := c
+						flat(locales.Text("查看供应商文档")).OnClick(func() { services.OpenURL(provider.Doc) })
 					}
 				})
-				fieldNote(c, fmt.Sprintf(locales.Text("已从内置目录填入 %s 的接口地址、格式和模型参数；API Key 仍需自行填写。"), provider.Name), a.secondaryInk())
+				fieldNote(fmt.Sprintf(locales.Text("已从内置目录填入 %s 的接口地址、格式和模型参数；API Key 仍需自行填写。"), provider.Name), a.secondaryInk())
 			}
-			ui.Grid(c.Key("model-main-fields")).ColumnTracks(ui.Fr(1), ui.Fr(1)).FillWidth().Gap(gapSection).Children(func() {
-				fieldRow(c, "provider-name", locales.Text("供应商名称"), &a.modelDraft.ProviderName, false)
-				ui.Column(c).Gap(gapTight).Children(func() {
-					fieldLabel(c, locales.Text("接口格式"))
-					apiFormatSelect(c.Key("api-format"), &a.modelDraft.APIFormat, a.secondaryInk()).Label(locales.Text("接口格式")).FillWidth()
+			ui.Box().Key("model-main-fields").Style(style.Columns(style.Tracks(style.Fr(1), style.Fr(1))), style.Width(style.Fill), style.Gap(gapSection)).Children(func() {
+				fieldRow("provider-name", locales.Text("供应商名称"), &a.modelDraft.ProviderName, false)
+				ui.Column().Style(style.Gap(gapTight)).Children(func() {
+					fieldLabel(locales.Text("接口格式"))
+
+					apiFormatSelect(&a.modelDraft.APIFormat, a.secondaryInk()).Label(locales.Text("接口格式")).Style(style.Width(style.Fill))
 				})
-				ui.Column(c).Gap(gapTight).Children(func() {
-					fieldLabelRequired(c, "Model")
-					ui.Row(c).Gap(gapField).Children(func() {
+				ui.Column().Style(style.Gap(gapTight)).Children(func() {
+					fieldLabelRequired("Model")
+					ui.Row().Style(style.Gap(gapField)).Children(func() {
 						// One searchable field that lists the models fetched from the provider
 						// and still accepts a hand-typed id.
-						uikit.ComboboxField(c.Key("model-id"), a.modelDraft.Model, a.modelDraftOptions(), "Model ID", modelIDPlaceholder(a.modelDraft.APIFormat), func(value string) { a.modelDraft.Model = value }, a.secondaryInk()).Grow(1)
-						flatBusy(c, locales.Text("拉取模型"), a.modelForm.FetchBusy, a.modelForm.FetchBusy || a.modelSaving).OnClick(func() { a.fetchModelList() })
+						uikit.ComboboxField(a.modelDraft.Model, a.modelDraftOptions(), "Model ID", modelIDPlaceholder(a.modelDraft.APIFormat), func(value string) { a.modelDraft.Model = value }, a.secondaryInk()).Key("model-id").Style(style.Grow(1))
+						flatBusy(locales.Text("拉取模型"), a.modelForm.FetchBusy, a.modelForm.FetchBusy || a.modelSaving).OnClick(func() { a.fetchModelList() })
 					})
 					if a.modelForm.FetchNote != "" {
-						inlineError(c, "model-fetch-note", a.modelForm.FetchNote)
+						inlineError("model-fetch-note", a.modelForm.FetchNote)
 					}
 				})
-				fieldRowRequired(c, "base-url", "Base URL", &a.modelDraft.BaseURL)
+				fieldRowRequired("base-url", "Base URL", &a.modelDraft.BaseURL)
 			})
-			fieldLabel(c, "API Keys")
+			fieldLabel("API Keys")
 			for i := range a.modelKeys {
 				i := i
-				ui.Row(c.Key(fmt.Sprintf("chat-key-%d-%d", a.modelForm.KeyEpoch, i))).Gap(gapTight).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprint(i+1)).FontSize(fsTiny).TextColor(a.secondaryInk()).Width(14)
-					uikit.PasswordInputInk(c, "password", fmt.Sprintf("API Key %d", i+1), &a.modelKeys[i], a.secondaryInk()).Grow(1)
+				ui.Row().Key(fmt.Sprintf("chat-key-%d-%d", a.modelForm.KeyEpoch, i)).Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+
+					ui.Text(fmt.Sprint(i+1)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Width(14))
+					uikit.PasswordInputInk("password", fmt.Sprintf("API Key %d", i+1), &a.modelKeys[i], a.secondaryInk()).Style(style.Grow(1))
 					if len(a.modelKeys) > 1 {
-						dangerIconAction(c, "remove-key-"+fmt.Sprint(i), locales.Text("移除密钥"), "close", 22, func() {
+						dangerIconAction("remove-key-"+fmt.Sprint(i), locales.Text("移除密钥"), "close", 22, func() {
 							a.modelKeys = append(a.modelKeys[:i], a.modelKeys[i+1:]...)
 							a.modelForm.KeyEpoch++
 						})
 					}
 				})
 			}
-			flat(c, locales.Text("＋ 添加 Key")).OnClick(func() { a.modelKeys = append(a.modelKeys, "") })
-			fieldNote(c, locales.Text("可留空（本地推理无需鉴权）。多个 Key 按顺序故障切换，只在尚未开始输出时切换。"), a.secondaryInk())
-			ui.Grid(c.Key("model-parameters")).ColumnTracks(ui.Fr(1), ui.Fr(1)).FillWidth().Gap(gapSection).Children(func() {
-				ui.Column(c).Gap(gapTight).Children(func() {
-					fieldLabel(c, "Max Tokens")
-					if err := modelNumberCombobox(c, "max-tokens", "Max Tokens", &a.modelForm.MaxTokensInput, &a.modelMaxTokens, modelMaxTokenPresets, 2_000_000, a.secondaryInk()); err != nil {
-						inlineError(c, "max-tokens-error", err.Error())
+			flat(locales.Text("＋ 添加 Key")).OnClick(func() { a.modelKeys = append(a.modelKeys, "") })
+			fieldNote(locales.Text("可留空（本地推理无需鉴权）。多个 Key 按顺序故障切换，只在尚未开始输出时切换。"), a.secondaryInk())
+			ui.Box().Key("model-parameters").Style(style.Columns(style.Tracks(style.Fr(1), style.Fr(1))), style.Width(style.Fill), style.Gap(gapSection)).Children(func() {
+				ui.Column().Style(style.Gap(gapTight)).Children(func() {
+					fieldLabel("Max Tokens")
+					if err := modelNumberCombobox("max-tokens", "Max Tokens", &a.modelForm.MaxTokensInput, &a.modelMaxTokens, modelMaxTokenPresets, 2_000_000, a.secondaryInk()); err != nil {
+						inlineError("max-tokens-error", err.Error())
 					}
 				})
-				ui.Column(c).Gap(gapTight).Children(func() {
-					fieldLabel(c, locales.Text("推理标签"))
-					uikit.ComboboxField(c.Key("reasoning-tag"), a.modelDraft.ReasoningTag, []string{"reasoning_content", "reasoning", "think", "thinking", "thought", "reason"}, locales.Text("推理标签"), "", func(value string) { a.modelDraft.ReasoningTag = value }, a.secondaryInk()).FillWidth()
+				ui.Column().Style(style.Gap(gapTight)).Children(func() {
+					fieldLabel(locales.Text("推理标签"))
+					uikit.ComboboxField(a.modelDraft.ReasoningTag, []string{"reasoning_content", "reasoning", "think", "thinking", "thought", "reason"}, locales.Text("推理标签"), "", func(value string) { a.modelDraft.ReasoningTag = value }, a.secondaryInk()).Key("reasoning-tag").Style(style.Width(style.Fill))
 				})
 			})
 			if a.modelDraft.APIFormat == backend.APIFormatOpenAIChat || a.modelDraft.APIFormat == backend.APIFormatOpenAIResponses {
-				fieldLabel(c, locales.Text("Token 参数"))
+				fieldLabel(locales.Text("Token 参数"))
 				options := []uikit.Option{{Value: "auto", Label: "auto"}, {Value: "omit", Label: locales.Text("由上游决定（不发送输出上限）")}}
 				if a.modelDraft.APIFormat == backend.APIFormatOpenAIChat {
 					options = append(options, uikit.Option{Value: "max_tokens", Label: "max_tokens"}, uikit.Option{Value: "max_completion_tokens", Label: "max_completion_tokens"})
 				} else if a.modelDraft.TokenParam == "max_tokens" || a.modelDraft.TokenParam == "max_completion_tokens" {
 					options = append(options, uikit.Option{Value: a.modelDraft.TokenParam, Label: a.modelDraft.TokenParam})
 				}
-				uikit.SelectField(c.Key("token-param"), &a.modelDraft.TokenParam, options, a.secondaryInk()).Label(locales.Text("Token 参数")).FillWidth()
+				uikit.SelectField(&a.modelDraft.TokenParam, options, a.secondaryInk()).Key("token-param").Label(locales.Text("Token 参数")).Style(style.Width(style.Fill))
 			}
-			ui.Grid(c.Key("model-effort-context")).ColumnTracks(ui.Fr(1), ui.Fr(1)).FillWidth().Gap(gapSection).Children(func() {
-				ui.Column(c).Gap(gapTight).Children(func() {
-					fieldLabel(c, locales.Text("思考强度"))
-					localizedSelect(c.Key("reasoning-effort"), &a.modelDraft.ReasoningEffort, reasoningLevels, a.secondaryInk()).Label(locales.Text("思考强度")).FillWidth()
+			ui.Box().Key("model-effort-context").Style(style.Columns(style.Tracks(style.Fr(1), style.Fr(1))), style.Width(style.Fill), style.Gap(gapSection)).Children(func() {
+				ui.Column().Style(style.Gap(gapTight)).Children(func() {
+					fieldLabel(locales.Text("思考强度"))
+
+					localizedSelect(&a.modelDraft.ReasoningEffort, reasoningLevels, a.secondaryInk()).Label(locales.Text("思考强度")).Style(style.Width(style.Fill))
 				})
-				ui.Column(c).Gap(gapTight).Children(func() {
-					fieldLabel(c, locales.Text("上下文窗口"))
-					if err := modelNumberCombobox(c, "context-window", locales.Text("上下文窗口"), &a.modelForm.ContextInput, &a.modelContextWindow, modelContextWindowPresets, 10_000_000, a.secondaryInk()); err != nil {
-						inlineError(c, "context-window-error", err.Error())
+				ui.Column().Style(style.Gap(gapTight)).Children(func() {
+					fieldLabel(locales.Text("上下文窗口"))
+					if err := modelNumberCombobox("context-window", locales.Text("上下文窗口"), &a.modelForm.ContextInput, &a.modelContextWindow, modelContextWindowPresets, 10_000_000, a.secondaryInk()); err != nil {
+						inlineError("context-window-error", err.Error())
 					}
 				})
 			})
@@ -532,21 +549,23 @@ func (a *desktop) chatModelDialog(c *ui.Context) {
 			if a.modelForm.AdvancedOpen {
 				advancedIcon = "chevrondown"
 			}
-			ui.Column(c.Key("model-advanced-group")).FillWidth().Children(func() {
-				disclosure(c, "model-advanced", advancedLabel, disclosureFlat, advancedIcon).AlignSelf(ui.Start).OnClick(func() { a.modelForm.AdvancedOpen = !a.modelForm.AdvancedOpen })
-				uikit.Reveal(c.Key("model-advanced-details"), a.modelForm.AdvancedOpen, func() {
-					ui.Column(c).FillWidth().Padding(16, 0, 0).Gap(16).Children(func() {
-						fieldLabel(c, locales.Text("自定义请求头（JSON）"))
-						textArea(c, "custom-headers", locales.Text("自定义请求头"), `{"X-Header": "value"}`, &a.modelHeaders, 90)
-						fieldNote(c, locales.Text("随该模型每个 API 请求发送，可覆盖 Authorization / User-Agent；传输层头会被忽略。"), a.secondaryInk())
+			ui.Column().Key("model-advanced-group").Style(style.Width(style.Fill)).Children(func() {
+				disclosure("model-advanced", advancedLabel, disclosureFlat, advancedIcon).Style(style.AlignSelf(style.Start)).OnClick(func() { a.modelForm.AdvancedOpen = !a.modelForm.AdvancedOpen })
+				uikit.Reveal(a.modelForm.AdvancedOpen, func() {
+
+					ui.Column().Style(style.Width(style.Fill), style.Gap(16)).Style(style.Padding(16, 0, 0)).Children(func() {
+						fieldLabel(locales.Text("自定义请求头（JSON）"))
+						textArea("custom-headers", locales.Text("自定义请求头"), `{"X-Header": "value"}`, &a.modelHeaders, 90)
+						fieldNote(locales.Text("随该模型每个 API 请求发送，可覆盖 Authorization / User-Agent；传输层头会被忽略。"), a.secondaryInk())
 					})
-				})
+				}).Key("model-advanced-details")
+
 			})
 		}
 	}, func() {
-		flatBusy(c, locales.Text("测试连接"), a.modelForm.TestBusy, a.modelForm.TestBusy || a.modelSaving).OnClick(func() { a.testModelDraft() })
-		flat(c, locales.Text("取消")).OnClick(func() { a.closeChatModelEditor() })
-		primaryBusy(c, map[bool]string{true: locales.Text("添加"), false: locales.Text("保存修改")}[a.modelEdit < 0], a.modelSaving, a.modelSaving || a.modelForm.TestBusy).OnClick(func() { a.saveModelDraft() })
+		flatBusy(locales.Text("测试连接"), a.modelForm.TestBusy, a.modelForm.TestBusy || a.modelSaving).OnClick(func() { a.testModelDraft() })
+		flat(locales.Text("取消")).OnClick(func() { a.closeChatModelEditor() })
+		primaryBusy(map[bool]string{true: locales.Text("添加"), false: locales.Text("保存修改")}[a.modelEdit < 0], a.modelSaving, a.modelSaving || a.modelForm.TestBusy).OnClick(func() { a.saveModelDraft() })
 	}, a.closeChatModelEditor)
 }
 
@@ -620,7 +639,7 @@ func (a *desktop) fetchModelList() {
 	rawHeaders := a.modelHeaders
 	go func() {
 		models, err := a.core.FetchModelList(base, key, headers)
-		a.win.Update(func() {
+		a.updateRegions([]string{"models"}, func() {
 			if a.modelForm.FetchSeq != seq {
 				return
 			}
@@ -689,7 +708,7 @@ func (a *desktop) runModelTest(m backend.ModelConfig, done func()) {
 	name := modelOption(m)
 	go func() {
 		err := a.core.TestModelConnection(m)
-		a.win.Update(func() {
+		a.updateRegions([]string{"models"}, func() {
 			done()
 			if err != nil {
 				a.notifyError(name + " · " + locales.Text("连接失败：") + err.Error())
@@ -715,7 +734,7 @@ func (a *desktop) queryModelBalance(m backend.ModelConfig) {
 	name := modelOption(m)
 	go func() {
 		balances, err := a.core.QueryModelBalance(m)
-		a.win.Update(func() {
+		a.updateRegions([]string{"models"}, func() {
 			delete(a.modelForm.EntryBalanceBusy, id)
 			if err != nil {
 				a.notifyError(name + " · " + locales.Text("查询余额失败：") + err.Error())
@@ -747,7 +766,7 @@ func formatModelBalance(balances []backend.ModelBalance) string {
 
 // ---- Image models -------------------------------------------------------
 
-func (a *desktop) imageModelsSection(c *ui.Context) {
+func (a *desktop) imageModelsSection() {
 	// Leaving the models page clears this state so the next visit rereads the
 	// config; the image tab must rebuild it here or the section renders nothing.
 	a.ensureImageModels()
@@ -755,50 +774,54 @@ func (a *desktop) imageModelsSection(c *ui.Context) {
 	if s == nil {
 		return
 	}
-	card(c, "image-defaults", func() {
-		ui.Row(c).Gap(gapField).AlignItems(ui.Center).Wrap().Children(func() {
-			if uikit.SwitchNative(c.Key("image-enabled"), &s.config.Enabled).Disabled(s.busy).Label(locales.Text("使用生图工具")).Changed() {
+	card("image-defaults", func() {
+		ui.Row().Style(style.Gap(gapField), style.Align(style.Center), style.Wrap(true)).Children(func() {
+
+			uikit.Switch(&s.config.Enabled, "").Key("image-enabled").Disabled(s.busy).Label(locales.Text("使用生图工具")).OnChange(func() {
 				a.applyImageConfig()
-			}
-			ui.Text(c, locales.Text("使用生图工具")).FontSize(fsSmall)
-			ui.Spacer(c)
-			fieldLabel(c, locales.Text("默认生图模型"))
-			if imageModelSelect(c.Key("image-generate"), &s.generate, s.options(false), a.secondaryInk()).Label(locales.Text("默认生图模型")).Width(220).Disabled(s.busy).Changed() {
+			})
+			ui.Text(locales.Text("使用生图工具")).Style(style.FontSize(fsSmall))
+			ui.Spacer()
+			fieldLabel(locales.Text("默认生图模型"))
+
+			imageModelSelect(&s.generate, s.options(false), a.secondaryInk()).Label(locales.Text("默认生图模型")).Style(style.Width(220)).Disabled(s.busy).OnChange(func() {
 				s.chooseDefault(s.generate, false)
 				a.applyImageConfig()
-			}
-			fieldLabel(c, locales.Text("默认编辑模型"))
-			if imageModelSelect(c.Key("image-edit"), &s.edit, s.options(true), a.secondaryInk()).Label(locales.Text("默认编辑模型")).Width(220).Disabled(s.busy).Changed() {
+			})
+			fieldLabel(locales.Text("默认编辑模型"))
+
+			imageModelSelect(&s.edit, s.options(true), a.secondaryInk()).Label(locales.Text("默认编辑模型")).Style(style.Width(220)).Disabled(s.busy).OnChange(func() {
 				s.chooseDefault(s.edit, true)
 				a.applyImageConfig()
-			}
-			cardFlat(c, locales.Text("测试")).Disabled(s.busy || s.config.GenerateModel == nil).OnClick(func() {
+			})
+			cardFlat(locales.Text("测试")).Disabled(s.busy || s.config.GenerateModel == nil).OnClick(func() {
 				if s.config.GenerateModel != nil {
 					s.test = &imageModelTest{model: *s.config.GenerateModel}
 					s.testOpen = true
 				}
 			})
 		})
-		fieldNote(c, locales.Text("供所有会话共用，原图与每次编辑结果保存在本地。MiniMax 仅支持文生图；工具列表变更在新会话生效。"), a.secondaryInk())
+		fieldNote(locales.Text("供所有会话共用，原图与每次编辑结果保存在本地。MiniMax 仅支持文生图；工具列表变更在新会话生效。"), a.secondaryInk())
 	})
 	models := a.filteredImageModels(s)
+
 	if len(models) == 0 {
-		emptyState(c, locales.Text("尚未配置生图模型"), locales.Text("点击“添加”创建第一个生图模型。"), a.secondaryInk())
+		emptyState(locales.Text("尚未配置生图模型"), locales.Text("点击“添加”创建第一个生图模型。"), a.secondaryInk())
 	} else {
 		for _, m := range models {
 			m := m
-			rowCard(c, "image-model-"+imageIdentityKey(m.ProviderName, m.Model), func() {
-				ui.Row(c).Gap(gapInline).AlignItems(ui.Center).Wrap().Children(func() {
-					ui.Text(c, m.Model).FontSize(fsBody).Bold()
-					neutralChip(c, imageProtocolLabel(m.Protocol))
+			rowCard("image-model-"+imageIdentityKey(m.ProviderName, m.Model), func() {
+				ui.Row().Style(style.Gap(gapInline), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					ui.Text(m.Model).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
+					neutralChip(imageProtocolLabel(m.Protocol))
 					if imageLabel(s.config.GenerateModel) == modelLabel(m.ProviderName, m.Model) {
-						accentChip(c, locales.Text("默认生图模型"))
+						accentChip(locales.Text("默认生图模型"))
 					}
 					if imageLabel(s.config.EditModel) == modelLabel(m.ProviderName, m.Model) {
-						accentChip(c, locales.Text("默认编辑模型"))
+						accentChip(locales.Text("默认编辑模型"))
 					}
-					ui.Spacer(c)
-					cardFlat(c, locales.Text("编辑")).Disabled(s.busy).OnClick(func() {
+					ui.Spacer()
+					cardFlat(locales.Text("编辑")).Disabled(s.busy).OnClick(func() {
 						for i, item := range s.config.Models {
 							if imageIdentityKey(item.ProviderName, item.Model) == imageIdentityKey(m.ProviderName, m.Model) {
 								s.openForm(i)
@@ -806,15 +829,15 @@ func (a *desktop) imageModelsSection(c *ui.Context) {
 							}
 						}
 					})
-					cardFlat(c, locales.Text("测试")).Disabled(s.busy).OnClick(func() {
+					cardFlat(locales.Text("测试")).Disabled(s.busy).OnClick(func() {
 						s.test = &imageModelTest{model: *imageIdentity(m)}
 						s.testOpen = true
 					})
-					cardDanger(c, locales.Text("删除")).Disabled(s.busy).OnClick(func() {
+					cardDanger(locales.Text("删除")).Disabled(s.busy).OnClick(func() {
 						a.deleteImageModel(m)
 					})
 				})
-				fieldNote(c, m.ProviderName+"  ·  "+m.BaseURL, a.secondaryInk())
+				fieldNote(m.ProviderName+"  ·  "+m.BaseURL, a.secondaryInk())
 			})
 		}
 	}
@@ -845,7 +868,7 @@ func imageProtocolLabel(protocol string) string {
 	return "OpenAI"
 }
 
-func (a *desktop) imageModelDialog(c *ui.Context) {
+func (a *desktop) imageModelDialog() {
 	s := a.imageModels
 	if s == nil || !s.formOpen {
 		return
@@ -854,18 +877,19 @@ func (a *desktop) imageModelDialog(c *ui.Context) {
 	if s.editing < 0 {
 		title = locales.Text("添加生图模型")
 	}
-	formDialog(c, &s.formOpen, widthModal, 620, title, "", func() {
-		fieldRowRequired(c, "image-provider", locales.Text("供应商名称"), &s.draft.ProviderName)
-		ui.Column(c).Gap(gapTight).Children(func() {
-			fieldLabelRequired(c, "Model")
+	a.formDialog(&s.formOpen, widthModal, 620, title, "", func() {
+		fieldRowRequired("image-provider", locales.Text("供应商名称"), &s.draft.ProviderName)
+		ui.Column().Style(style.Gap(gapTight)).Children(func() {
+			fieldLabelRequired("Model")
 			before := s.draft.Model
-			uikit.Input(c.Key("image-model-id"), &s.draft.Model).Label("Model").Placeholder("gpt-image-2 / grok-imagine-image / image-01").FillWidth()
+
+			uikit.Input(&s.draft.Model).Placeholder("gpt-image-2 / grok-imagine-image / image-01").Key("image-model-id").Label("Model").Style(style.Width(style.Fill))
 			if s.draft.Model != before && s.draft.Protocol == "" {
 				s.draft.Protocol = inferImageProtocolView(s.draft.Model)
 			}
 		})
-		ui.Column(c).Gap(gapTight).Children(func() {
-			fieldLabelRequired(c, locales.Text("生图协议"))
+		ui.Column().Style(style.Gap(gapTight)).Children(func() {
+			fieldLabelRequired(locales.Text("生图协议"))
 			// Values stay the three the backend validates; the labels say which
 			// service each one talks to, as the model cards already do.
 			protocols := []uikit.Option{
@@ -874,7 +898,7 @@ func (a *desktop) imageModelDialog(c *ui.Context) {
 				{Value: "minimax-images", Label: "MiniMax Images"},
 			}
 			beforeProtocol := s.draft.Protocol
-			uikit.SelectField(c.Key("image-protocol"), &s.draft.Protocol, protocols, a.secondaryInk()).Label(locales.Text("生图协议")).FillWidth()
+			uikit.SelectField(&s.draft.Protocol, protocols, a.secondaryInk()).Key("image-protocol").Label(locales.Text("生图协议")).Style(style.Width(style.Fill))
 			if s.draft.Protocol != beforeProtocol {
 				switch s.draft.Protocol {
 				case "openai-images":
@@ -886,39 +910,43 @@ func (a *desktop) imageModelDialog(c *ui.Context) {
 				}
 			}
 		})
-		fieldRowRequired(c, "image-base-url", "Base URL", &s.draft.BaseURL)
-		fieldLabel(c, "API Keys")
+		fieldRowRequired("image-base-url", "Base URL", &s.draft.BaseURL)
+		fieldLabel("API Keys")
+
 		for i := range s.draftKeys {
 			i := i
-			ui.Row(c.Key(fmt.Sprintf("image-key-%d-%d", s.keyEpoch, i))).Gap(gapTight).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprint(i+1)).FontSize(fsTiny).TextColor(a.secondaryInk()).Width(14)
-				uikit.PasswordInputInk(c, "password", fmt.Sprintf(locales.Text("图片 API Key %d"), i+1), &s.draftKeys[i], a.secondaryInk()).Grow(1)
+			ui.Row().Key(fmt.Sprintf("image-key-%d-%d", s.keyEpoch, i)).Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+
+				ui.Text(fmt.Sprint(i+1)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Width(14))
+				uikit.PasswordInputInk("password", fmt.Sprintf(locales.Text("图片 API Key %d"), i+1), &s.draftKeys[i], a.secondaryInk()).Style(style.Grow(1))
 				if len(s.draftKeys) > 1 {
-					dangerIconAction(c, "image-remove-key-"+fmt.Sprint(i), locales.Text("移除密钥"), "close", 22, func() {
+					dangerIconAction("image-remove-key-"+fmt.Sprint(i), locales.Text("移除密钥"), "close", 22, func() {
 						s.draftKeys = append(s.draftKeys[:i], s.draftKeys[i+1:]...)
 						s.keyEpoch++
 					})
 				}
 			})
 		}
-		flat(c, locales.Text("＋ 添加 Key")).OnClick(func() { s.draftKeys = append(s.draftKeys, "") })
-		fieldNote(c, locales.Text("可留空（本地推理无需鉴权）。多个 Key 按顺序故障切换，只在尚未开始输出时切换。"), a.secondaryInk())
+		flat(locales.Text("＋ 添加 Key")).OnClick(func() { s.draftKeys = append(s.draftKeys, "") })
+		fieldNote(locales.Text("可留空（本地推理无需鉴权）。多个 Key 按顺序故障切换，只在尚未开始输出时切换。"), a.secondaryInk())
 		advancedIcon := "chevron"
 		if s.advancedOpen {
 			advancedIcon = "chevrondown"
 		}
-		ui.Column(c.Key("image-advanced-group")).FillWidth().Children(func() {
-			disclosure(c, "image-advanced", locales.Text("高级设置"), disclosureFlat, advancedIcon).AlignSelf(ui.Start).OnClick(func() { s.advancedOpen = !s.advancedOpen })
-			uikit.Reveal(c.Key("image-advanced-details"), s.advancedOpen, func() {
-				ui.Column(c).FillWidth().Padding(16, 0, 0).Gap(16).Children(func() {
-					fieldLabel(c, locales.Text("自定义请求头（JSON）"))
-					textArea(c, "image-headers", locales.Text("自定义请求头"), `{"X-Header": "value"}`, &s.headers, 80)
+		ui.Column().Key("image-advanced-group").Style(style.Width(style.Fill)).Children(func() {
+			disclosure("image-advanced", locales.Text("高级设置"), disclosureFlat, advancedIcon).Style(style.AlignSelf(style.Start)).OnClick(func() { s.advancedOpen = !s.advancedOpen })
+			uikit.Reveal(s.advancedOpen, func() {
+
+				ui.Column().Style(style.Width(style.Fill), style.Gap(16)).Style(style.Padding(16, 0, 0)).Children(func() {
+					fieldLabel(locales.Text("自定义请求头（JSON）"))
+					textArea("image-headers", locales.Text("自定义请求头"), `{"X-Header": "value"}`, &s.headers, 80)
 				})
-			})
+			}).Key("image-advanced-details")
+
 		})
 	}, func() {
-		flat(c, locales.Text("取消")).OnClick(func() { s.formOpen = false })
-		primary(c, locales.Text("保存")).Disabled(s.busy).OnClick(func() { a.saveImageModelDraft() })
+		flat(locales.Text("取消")).OnClick(func() { s.formOpen = false })
+		primary(locales.Text("保存")).Disabled(s.busy).OnClick(func() { a.saveImageModelDraft() })
 	})
 }
 
@@ -968,7 +996,7 @@ func (a *desktop) deleteImageModel(m backend.ImageModelConfig) {
 	})
 }
 
-func (a *desktop) imageModelTestDialog(c *ui.Context) {
+func (a *desktop) imageModelTestDialog() {
 	s := a.imageModels
 	if s == nil || s.test == nil {
 		return
@@ -978,9 +1006,9 @@ func (a *desktop) imageModelTestDialog(c *ui.Context) {
 		return
 	}
 	t := s.test
-	dialog := modalCard(c, &s.testOpen, widthModalWide, func() {
-		modalTitle(c, locales.Text("测试"), modelLabel(t.model.ProviderName, t.model.Model))
-		textArea(c, "test-prompt", locales.Text("提示词"), locales.Text("描述要生成或编辑的图片…"), &t.prompt, 100)
+	a.modalCard(&s.testOpen, widthModalWide, func() {
+		modalTitle(locales.Text("测试"), modelLabel(t.model.ProviderName, t.model.Model))
+		textArea("test-prompt", locales.Text("提示词"), locales.Text("描述要生成或编辑的图片…"), &t.prompt, 100)
 		canEdit := false
 		for _, m := range s.config.Models {
 			if imageIdentityKey(m.ProviderName, m.Model) == imageIdentityKey(t.model.ProviderName, t.model.Model) {
@@ -988,62 +1016,64 @@ func (a *desktop) imageModelTestDialog(c *ui.Context) {
 				break
 			}
 		}
-		ui.Row(c).Gap(gapField).AlignItems(ui.Center).Wrap().Children(func() {
-			flat(c, locales.Text("添加参考图")).Disabled(t.busy || !canEdit || len(t.inputs) >= 5).OnClick(func() { a.chooseImageTestInputs(s, t) })
-			localizedSelect(c.Key("test-ratio"), &t.ratio, []string{"", "1:1", "3:2", "2:3"}, a.secondaryInk()).Label(locales.Text("比例")).Width(120).Disabled(t.busy)
+		ui.Row().Style(style.Gap(gapField), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			flat(locales.Text("添加参考图")).Disabled(t.busy || !canEdit || len(t.inputs) >= 5).OnClick(func() { a.chooseImageTestInputs(s, t) })
+
+			localizedSelect(&t.ratio, []string{"", "1:1", "3:2", "2:3"}, a.secondaryInk()).Label(locales.Text("比例")).Style(style.Width(120)).Disabled(t.busy)
 			if canEdit {
-				fieldNote(c, locales.Text("有参考图时使用图生图。最多 5 张 PNG/JPEG/WebP，合计 20 MiB。"), a.secondaryInk())
+				fieldNote(locales.Text("有参考图时使用图生图。最多 5 张 PNG/JPEG/WebP，合计 20 MiB。"), a.secondaryInk())
 			} else {
-				fieldNote(c, locales.Text("此模型仅支持文生图。"), a.secondaryInk())
+				fieldNote(locales.Text("此模型仅支持文生图。"), a.secondaryInk())
 			}
 		})
+
 		if len(t.inputs) > 0 {
-			ui.Row(c).Gap(gapField).Wrap().Children(func() {
+			ui.Row().Style(style.Gap(gapField), style.Wrap(true)).Children(func() {
 				for i, in := range t.inputs {
 					i, in := i, in
-					ui.Column(c.Key(fmt.Sprintf("test-input-%d", i))).Width(96).Gap(gapTight).Children(func() {
+					ui.Column().Key(fmt.Sprintf("test-input-%d", i)).Style(style.Width(96), style.Gap(gapTight)).Children(func() {
 						if in.preview != nil {
-							ui.Image(c, in.preview).Size(88, 88).Fit(ui.Contain)
+							ui.Image(in.preview).Fit(ui.Contain).Style(style.Width(88), style.Height(88))
 						}
-						dangerButton(c, locales.Text("删除")).Disabled(t.busy).OnClick(func() { t.inputs = slices.Delete(t.inputs, i, i+1) })
+						dangerButton(locales.Text("删除")).Disabled(t.busy).OnClick(func() { t.inputs = slices.Delete(t.inputs, i, i+1) })
 					})
 				}
 			})
 		}
-		inlineError(c, "test-err", t.err)
-		ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-			fieldNote(c, locales.Text("仅显示本次打开期间的结果，原图自动保存在本地。"), a.secondaryInk())
-			ui.Spacer(c)
+		inlineError("test-err", t.err)
+		ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+			fieldNote(locales.Text("仅显示本次打开期间的结果，原图自动保存在本地。"), a.secondaryInk())
+			ui.Spacer()
 			label := locales.Text("文生图")
 			if len(t.inputs) > 0 {
 				label = locales.Text("图生图")
 			}
-			primaryBusy(c, label, t.busy, t.busy || strings.TrimSpace(t.prompt) == "").OnClick(func() { a.runImageModelTest(s, t) })
+			primaryBusy(label, t.busy, t.busy || strings.TrimSpace(t.prompt) == "").OnClick(func() { a.runImageModelTest(s, t) })
 		})
+
 		for _, result := range t.results {
 			result := result
-			card(c, "test-result-"+result.meta.Ref, func() {
-				ui.Text(c, result.meta.Prompt).FontSize(fsSmall)
-				fieldNote(c, fmt.Sprintf("%s · %d × %d", fmtTime(result.meta.CreatedAt), result.meta.Width, result.meta.Height), a.secondaryInk())
+			card("test-result-"+result.meta.Ref, func() {
+				ui.Text(result.meta.Prompt).Style(style.FontSize(fsSmall))
+				fieldNote(fmt.Sprintf("%s · %d × %d", fmtTime(result.meta.CreatedAt), result.meta.Width, result.meta.Height), a.secondaryInk())
 				if result.preview != nil {
-					ui.Image(c, result.preview).Size(260, 260).Fit(ui.Contain).Radius(radiusSmall)
+					ui.Image(result.preview).Fit(ui.Contain).Style(style.Width(260), style.Height(260), style.Radius(radiusSmall))
 				}
 				ref := result.meta.Ref
-				cardFlat(c, locales.Text("下载原图")).OnClick(func() {
+				cardFlat(locales.Text("下载原图")).OnClick(func() {
 					a.job(func() error {
 						path, err := a.core.ExportGeneratedImage(ref)
 						if err == nil && path != "" {
-							a.win.Update(func() { a.notify(locales.Text("已导出：") + path) })
+							a.updateRegions([]string{"models"}, func() { a.notify(locales.Text("已导出：") + path) })
 						}
 						return err
 					})
 				})
 			})
 		}
-	})
-	if dialog.Dismissed() || !s.testOpen {
+	}, func() {
 		s.test = nil
-	}
+	})
 }
 
 // ---- Import / export ----------------------------------------------------
@@ -1074,12 +1104,12 @@ func (a *desktop) importModels() {
 			ImageEdit     *backend.ModelIdentity `json:"editModel"`
 		}
 		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			a.win.Update(func() { a.notify(locales.Text("无法导入，请选择有效的模型配置文件。")) })
+			a.updateRegions([]string{"models"}, func() { a.notify(locales.Text("无法导入，请选择有效的模型配置文件。")) })
 			return
 		}
 		if image {
 			if payload.Kind != "" && payload.Kind != "ally-image-models" {
-				a.win.Update(func() {
+				a.updateRegions([]string{"models"}, func() {
 					a.notify(locales.Text("这是对话模型配置文件，请切换到「对话模型」分类导入。"))
 				})
 				return
@@ -1087,10 +1117,10 @@ func (a *desktop) importModels() {
 			var models []backend.ImageModelConfig
 			raw, _ := json.Marshal(payload.Models)
 			if err := json.Unmarshal(raw, &models); err != nil {
-				a.win.Update(func() { a.notify(locales.Text("无法导入，请选择有效的 Ally 生图模型配置文件。")) })
+				a.updateRegions([]string{"models"}, func() { a.notify(locales.Text("无法导入，请选择有效的 Ally 生图模型配置文件。")) })
 				return
 			}
-			a.win.Update(func() {
+			a.updateRegions([]string{"models"}, func() {
 				a.ensureImageModels()
 				added, updated := 0, 0
 				for _, m := range models {
@@ -1114,7 +1144,7 @@ func (a *desktop) importModels() {
 			return
 		}
 		if payload.Kind != "" && payload.Kind != "ally-chat-models" {
-			a.win.Update(func() {
+			a.updateRegions([]string{"models"}, func() {
 				a.notify(locales.Text("这是生图模型配置文件，请切换到「图片模型」分类导入。"))
 			})
 			return
@@ -1122,14 +1152,14 @@ func (a *desktop) importModels() {
 		var models []backend.ModelConfig
 		raw, _ := json.Marshal(payload.Models)
 		if err := json.Unmarshal(raw, &models); err != nil {
-			a.win.Update(func() { a.notify(locales.Text("无法导入，请选择有效的 Ally 对话模型配置文件。")) })
+			a.updateRegions([]string{"models"}, func() { a.notify(locales.Text("无法导入，请选择有效的 Ally 对话模型配置文件。")) })
 			return
 		}
 		for i := range models {
 			models[i] = backend.NormalizeImportedModel(models[i])
 		}
 
-		a.win.Update(func() {
+		a.updateRegions([]string{"models"}, func() {
 			previous, done := a.configWriteSlot()
 			go func() {
 				defer close(done)
@@ -1140,7 +1170,7 @@ func (a *desktop) importModels() {
 				if err == nil {
 					fresh, err = a.core.GetConfig()
 				}
-				a.win.Update(func() {
+				a.updateRegions([]string{"models"}, func() {
 					if err != nil {
 						a.notifyError(err.Error())
 						return

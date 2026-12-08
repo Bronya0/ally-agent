@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"ally-dev/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -88,13 +89,14 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 	timeout["args"] = `{"alias":"one","command":"echo timeout"}`
 	timeout["result"] = map[string]any{"exitCode": 137, "timedOut": true}
 	conv := &conversation{ID: "ssh-tree", Messages: []map[string]any{first, second, timeout}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).FillWidth().Children(func() {
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			rows := conv.cachedTranscriptRows()
 			for i := range conv.Messages {
-				a.messageRow(c, conv, i, rows)
+				a.messageRow(conv, i, rows)
 			}
 		})
 	}, 680, 480)

@@ -5,138 +5,140 @@ import (
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
 	"strings"
-	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // view composes the window: header, mode rail and the active page. Every
 // sub-view is a method so a page can be read (and ported) on its own.
-func (a *desktop) view(c *ui.Context) {
-	clear(a.previewRequests)
-	a.previewRequests = a.previewRequests[:0]
-	defer a.schedulePreviewSync()
-	defer a.syncPluginHost()
+func (a *desktop) view() {
+	c := ui.Current()
+	a.route = ui.NewSignal(a.routeSnapshot())
+	a.viewPrefs = a.viewPrefsSnapshot()
 	c.SetTheme(a.theme())
-	// The keyboard hook runs on its own thread and must decide synchronously
-	// whether to swallow a key, so it reads this mirror of "recording can start
-	// here". Without it, pressing the shortcut on a non-chat page ate the keys
-	// and then did nothing.
-	a.syncVoiceRecordable()
-	a.globalShortcuts(c)
-	a.flushNotices(c, time.Now())
-	if a.mermaidFullscreen != nil && (a.page != "chat" || a.current() != a.mermaidFullscreen.conversation) {
-		a.mermaidFullscreen = nil
-	}
-	width, _ := c.Size()
-	p := a.currentPalette()
-	ui.Column(c).Fill().Background(p.bg).Selectable().Children(func() {
-		a.headerBar(c)
-		if a.mermaidFullscreen != nil {
-			a.mermaidFullscreenView(c)
-			return
-		}
+	ui.Watch(a.viewRevision("theme").Get, func(_, _ uint64) { c.SetTheme(a.theme()) })
+	ui.Show(func() bool { return a.route.Get().ready }, a.globalShortcuts)
+	a.mountNotices()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Selectable().Children(func() {
+		a.viewRegion("header", a.headerBar)
 		content := func() {
-			ui.Column(c.Key("page-content")).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Children(func() {
-				if !a.ready {
-					a.startupBody(c)
-					return
-				}
-				a.pageContent(c, width)
+			ui.Column().Key("page-content").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
+				ui.DynamicOn(a.route.Get, func(route desktopRoute) {
+					if !route.ready {
+						a.startupBody()
+						return
+					}
+					if route.fullscreen != nil {
+						a.mermaidFullscreenView()
+						return
+					}
+					if route.page == "chat" {
+						a.chatPage(c.Size().Peek().Width)
+						return
+					}
+					a.viewRegion(route.page, func() { a.pageContent(c.Size().Peek().Width) })
+				})
 			})
 		}
-		if a.prefs.TopNavigation {
-			content()
-		} else if a.prefs.RailExpanded {
-			ui.Split(c.Key("rail-split"), &a.prefs.RailWidth, func() { a.rail(c) }, content).
-				Grow(1).MinHeight(0).FillWidth().OnChange(func() {
-				a.prefs.RailWidth = max(160, min(360, a.prefs.RailWidth))
-				a.scheduleGeometryPrefsSave()
-			})
-		} else {
-			ui.Row(c.Key("collapsed-layout")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-				a.rail(c)
+		a.viewRegion("shell", func() {
+			if a.prefs.TopNavigation {
 				content()
-			})
-		}
+				return
+			}
+			sidebar := func() { a.viewRegion("rail", a.rail) }
+			if a.prefs.RailExpanded {
+				width, commit := uikit.Bind(&a.prefs.RailWidth)
+				ui.Split(width, sidebar, content).Limits(ui.SplitLimits{FirstMin: 160, FirstMax: 360}).Key("rail-split").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).OnChange(func() {
+					commit()
+					a.scheduleGeometryPrefsSave()
+					a.touchUI("header")
+				})
+			} else {
+				ui.Row().Key("collapsed-layout").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() { sidebar(); content() })
+			}
+		})
 	})
-	a.gitDiffDialog(c)
-	a.taskPopupDialog(c)
-	a.sshAuthDialog(c)
-	a.updateDialog(c)
-	a.releaseNotesDialog(c)
-	a.deleteUserMessageDialog(c)
-	a.sessionRenameDialog(c)
-	a.imagePreviewDialog(c)
-	a.petalsOverlay(c)
-	uikit.Messages(c)
+	a.viewRegion("git-diff", a.gitDiffDialog)
+	a.viewRegion("task-popup", a.taskPopupDialog)
+	a.viewRegion("ssh-auth", a.sshAuthDialog)
+	a.viewRegion("update-dialog", a.updateDialog)
+	a.viewRegion("release-notes", a.releaseNotesDialog)
+	a.viewRegion("delete-prompt", a.deleteUserMessageDialog)
+	a.viewRegion("session-rename", a.sessionRenameDialog)
+	a.viewRegion("image-preview", a.imagePreviewDialog)
+	a.viewRegion("petals", a.petalsOverlay)
+	uikit.Messages()
 }
 
 // Startup uses the final window shell, without a second logo or animated scene.
-func (a *desktop) startupBody(c *ui.Context) {
-	ui.Column(c.Key("startup-body")).Fill().Padding(padPage).Children(func() {
+func (a *desktop) startupBody() {
+	ui.Column().Key("startup-body").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(padPage)).Children(func() {
 		if a.startupError != "" {
-			notice(c, "error", a.startupError, a.secondaryInk())
+			notice("error", a.startupError, a.secondaryInk())
 		}
 	})
 }
 
-func (a *desktop) pageContent(c *ui.Context, width float32) {
+func (a *desktop) pageContent(width float32) {
 	switch {
 	case strings.HasPrefix(a.page, "plugin:"):
-		a.pluginPageBody(c)
+		a.pluginPageBody()
 	case a.page == "chat":
-		a.chatPage(c, width)
+		a.chatPage(width)
 	case a.page == "settings":
-		a.panelPage(c, locales.Text("设置"), locales.Text("离开设置页面时保存；API 设置需单独保存。"), nil, a.settingsPageBody)
+		a.panelPage(locales.Text("设置"), locales.Text("离开设置页面时保存；API 设置需单独保存。"), nil, a.settingsPageBody)
 	case a.page == "models":
-		a.panelPage(c, locales.Text("模型"), locales.Text("按 Provider 管理对话模型与生图模型"), nil, a.modelsPageBody)
+		a.panelPage(locales.Text("模型"), locales.Text("按 Provider 管理对话模型与生图模型"), nil, a.modelsPageBody)
 	case a.page == "mcp":
-		a.panelPage(c, locales.Text("MCP 工具池"), "", nil, a.mcpPageBody)
+		a.panelPage(locales.Text("MCP 工具池"), "", nil, a.mcpPageBody)
 	case a.page == "skills":
-		a.panelPage(c, locales.Text("技能"), "", func() { a.skillSourcesHelp(c) }, a.skillsPageBody)
+		a.panelPage(locales.Text("技能"), "", func() { a.skillSourcesHelp() }, a.skillsPageBody)
 	case a.page == "ssh":
-		a.panelPage(c, locales.Text("SSH 授权"),
+		a.panelPage(locales.Text("SSH 授权"),
 			locales.Text("添加服务器后，在对话底部勾选授权，模型即可使用 Ally 的 SSH 工具；密钥等凭据由 Ally 管理，不会传给模型。"),
 			nil, a.sshPageBody)
 	case a.page == "plugins":
-		a.panelPage(c, locales.Text("插件"), "", nil, a.pluginsPageBody)
+		a.panelPage(locales.Text("插件"), "", nil, a.pluginsPageBody)
 	case a.page == "tasks":
-		a.panelPage(c, locales.Text("任务"), "", nil, a.tasksPageBody)
+		a.panelPage(locales.Text("任务"), "", nil, a.tasksPageBody)
 	case a.page == "stats":
-		a.panelPage(c, "Token", "", nil, a.statsPageBody)
+		a.panelPage("Token", "", nil, a.statsPageBody)
 	default:
-		emptyState(c, locales.Text("页面不存在"), a.page, a.secondaryInk())
+		emptyState(locales.Text("页面不存在"), a.page, a.secondaryInk())
 	}
 }
 
 // panelPage is the standard full-height page shell: optional title header plus
 // a padded, scrollable body. Pages own their own toolbars so search fields and
 // action buttons stay next to the content they act on.
-func (a *desktop) panelPage(c *ui.Context, title, subtitle string, headerActions func(), body func(*ui.Context)) {
+func (a *desktop) panelPage(title, subtitle string, headerActions func(), body func()) {
 	fixed := a.page == "models" || a.page == "mcp" || a.page == "skills" || a.page == "ssh" || a.page == "tasks" || a.page == "settings" || a.page == "plugins"
+
 	if fixed {
-		ui.Column(c).Grow(1).MinHeight(0).Padding(padPage, padPage, padPage+8).Gap(gapSection).Children(func() {
+
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(gapSection)).Style(s.Padding(padPage, padPage, padPage+8)).Children(func() {
 			if title != "" {
-				pageHeader(c, title, subtitle, headerActions)
+				pageHeader(title, subtitle, headerActions)
 			}
-			body(c)
+			body()
 		})
 		return
 	}
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(padPage, padPage, padPage+8).Gap(gapSection).Children(func() {
+	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+
+		ui.Column().Style(s.Padding(padPage, padPage, padPage+8)).Style(s.Gap(gapSection)).Children(func() {
 			if title != "" {
-				pageHeader(c, title, subtitle, headerActions)
+				pageHeader(title, subtitle, headerActions)
 			}
-			body(c)
+			body()
 		})
 	})
 }
 
 // chatPage hosts the conversation column plus the optional explorer.
-func (a *desktop) chatPage(c *ui.Context, width float32) {
-	chat := func() { a.chatColumn(c, width) }
+func (a *desktop) chatPage(width float32) {
+	chat := func() { a.chatColumn(width) }
 	if !a.explorer || a.current() == nil {
 		chat()
 		return
@@ -146,34 +148,45 @@ func (a *desktop) chatPage(c *ui.Context, width float32) {
 	}
 	// Split sizes its first pane. RTL places that pane on the right; each
 	// pane restores the application's text direction before building content.
-	ui.Column(c.Key("explorer-layout")).Direction(ui.RightToLeft).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Split(c.Key("explorer-split"), &a.prefs.TreeWidth, func() {
-			ui.Column(c).Direction(ui.LeftToRight).Fill().Children(func() { a.fileTree(c) })
+	ui.Column().Key("explorer-layout").Direction(ui.RightToLeft).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+
+		widthValue, commit := uikit.Bind(&a.prefs.TreeWidth)
+		ui.Split(widthValue, func() {
+			ui.Column().Direction(ui.LeftToRight).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.viewRegion("file-tree", a.fileTree) })
 		}, func() {
-			ui.Column(c).Direction(ui.LeftToRight).Fill().MinWidth(0).Children(func() {
-				if file := a.activeFile(); file != nil {
-					a.fileEditor(c, file)
-				} else {
-					chat()
-				}
+			ui.Column().Direction(ui.LeftToRight).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+				a.viewRegion("active-file", func() {
+					if file := a.activeFile(); file != nil {
+						a.fileEditor(file)
+					} else {
+						chat()
+					}
+				})
 			})
-		}).Fill().OnChange(func() {
-			a.prefs.TreeWidth = max(150, min(600, a.prefs.TreeWidth))
+		}).Limits(ui.SplitLimits{FirstMin: 150, FirstMax: 600}).Key("explorer-split").
+			Style(s.Width(s.Fill), s.Height(s.Fill)).OnChange(func() {
+			commit()
 			a.scheduleGeometryPrefsSave()
 		})
 	})
 }
 
-func (a *desktop) chatColumn(c *ui.Context, width float32) {
+func (a *desktop) chatColumn(width float32) {
 	t := a.current()
 	if t == nil {
-		emptyState(c, locales.Text("还没有会话"), locales.Text("选择或创建一个工作区开始对话"), a.secondaryInk())
+		emptyState(locales.Text("还没有会话"), locales.Text("选择或创建一个工作区开始对话"), a.secondaryInk())
 		return
 	}
-	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		a.chatMessages(c, t, width)
-		ui.Column(c).FillWidth().MaxWidth(chatMaxWidth).AlignSelf(ui.Center).Shrink(0).Children(func() {
-			a.composer(c, t)
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+		a.chatMessages(t, width)
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(chatMaxWidth), s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
+			ui.DynamicOn(func() string { return t.activityValue().Get().ask }, func(ask string) {
+				if ask != "" && len(t.Questions) > 0 {
+					a.askComposer(t)
+				} else {
+					a.composer(t)
+				}
+			})
 		})
 	})
 }

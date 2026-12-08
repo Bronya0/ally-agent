@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,8 +29,8 @@ const motionFade = 140 * time.Millisecond
 // fadeColor animates a hover/focus colour on e. It needs a stable element key:
 // an element rebuilt without one smooths nothing, because the animation state
 // lives on the node, which is why interactive widgets are created with c.Key.
-func fadeColor(e ui.Element, key string, target ui.Color) ui.Color {
-	return e.AnimateColor(key, target, ui.Animation{Duration: motionFade, Ease: ui.EaseInOut})
+func fadeColor(e ui.Element, key string, target style.Color) style.Color {
+	return target
 }
 
 // ---- Design tokens -------------------------------------------------------
@@ -123,22 +124,22 @@ const (
 )
 
 // Semantic colours derived from the theme rather than fixed per page.
-func colLine(a *desktop) ui.Color { return a.currentPalette().line }
+func colLine(a *desktop) style.Color { return a.currentPalette().line }
 
 // secondaryInk is the tone of secondary text: timestamps, counts, captions.
 // It stays at the palette's muted while Theme.TextMuted carries the fainter
 // placeholder tone, so pass it down to leaf helpers that only see the context.
-func (a *desktop) secondaryInk() ui.Color { return a.currentPalette().muted }
-func colChrome(a *desktop) ui.Color       { return a.currentPalette().chromeColor() }
+func (a *desktop) secondaryInk() style.Color { return a.currentPalette().muted }
+func colChrome(a *desktop) style.Color       { return a.currentPalette().chromeColor() }
 
-func colDanger() ui.Color { return errCol }
+func colDanger() style.Color { return errCol }
 
 // ---- Selection -----------------------------------------------------------
 // One selected look for the whole desktop, so a page never assembles its own
 // "this one is chosen" styling. selectionFill and selectionEdge come from the
 // shared kit tokens; selectionInk is the accent every selected label uses.
 
-func selectionFill(tone ui.Color) ui.Color { return uikit.SelectedFill(tone) }
+func selectionFill(tone style.Color) style.Color { return uikit.SelectedFill(tone) }
 
 // palette keeps app-specific chrome and persisted palette metadata. Shared
 // surfaces and accents are supplied by uikit's built-in themes.
@@ -149,31 +150,31 @@ func selectionFill(tone ui.Color) ui.Color { return uikit.SelectedFill(tone) }
 type palette struct {
 	name                                                    string
 	dark                                                    bool
-	bg, panel, line, accent, accentText, text, muted, hover ui.Color
+	bg, panel, line, accent, accentText, text, muted, hover style.Color
 	// hint is what empty inputs show: muted faded toward the background, so an
 	// empty composer stops shouting. It rides Theme.TextMuted, the tone MyGo
 	// paints placeholders in; muted itself stays put for secondary text.
-	hint ui.Color
+	hint style.Color
 	// chrome is the header's neutral base before its accent tint. The rail,
 	// explorer and active workspace tab share the main content background.
-	chrome ui.Color
+	chrome style.Color
 	// header, when set, replaces the derived header tint in light mode.
-	header ui.Color
+	header style.Color
 	// Complete presets can supply literal website colors instead of derived tints.
-	wordmark, accentHover, accentPressed, selection ui.Color
+	wordmark, accentHover, accentPressed, selection style.Color
 }
 
 // chromeColor keeps both sidebars continuous with the main content surface.
-func (p palette) chromeColor() ui.Color {
+func (p palette) chromeColor() style.Color {
 	return p.bg
 }
 
-func (p palette) headerColor() ui.Color {
+func (p palette) headerColor() style.Color {
 	if p.dark {
 		// One fixed neutral charcoal for every dark palette. Keep it distinct
 		// from the background-filled active workspace tab, and keep window
 		// controls on the same surface.
-		return ui.Hex("#353535")
+		return style.Hex("#353535")
 	}
 	if p.header.A != 0 {
 		return p.header
@@ -229,11 +230,11 @@ var paletteThemeIDs = [...]uikit.ThemeID{
 	paletteIndigo: uikit.ThemeIndigo, paletteKhaki: uikit.ThemeKhaki, paletteCodex: uikit.ThemeCodex,
 }
 
-func builtinAccent(id uikit.ThemeID, dark bool) ui.Color {
+func builtinAccent(id uikit.ThemeID, dark bool) style.Color {
 	return uikit.BuiltinThemeColors(id, dark).Accent
 }
 
-var khakiChrome = ui.Hex("#faf8f4")
+var khakiChrome = style.Hex("#faf8f4")
 
 // paletteBlue and paletteLight select the dark/light app-specific bases.
 var palettes = []palette{
@@ -241,18 +242,18 @@ var palettes = []palette{
 	{name: "蓝色", dark: true, accent: builtinAccent(uikit.ThemeBlue, true)},
 	// paletteLight: light base surface; its accent is never used, lightAccents
 	// supplies it.
-	{name: "亮色", dark: false, accent: ui.Hex("#4d6bd8"), chrome: ui.Hex("#f9fafb")},
+	{name: "亮色", dark: false, accent: style.Hex("#4d6bd8"), chrome: style.Hex("#f9fafb")},
 	// paletteAmber
 	{name: "琥珀", dark: true, accent: builtinAccent(uikit.ThemeAmber, true)},
 	// paletteOcean: retired, kept so old preference files still decode.
-	{name: "海洋", dark: true, bg: ui.Hex("#151a1f"), panel: ui.Hex("#1a2027"), line: ui.Hex("#28323c"), accent: ui.Hex("#63b3d8"), accentText: ui.Hex("#0d1418"), text: ui.Hex("#c6d0d8"), muted: ui.Hex("#8896a2"), hover: ui.Hex("#222b34"), hint: ui.Hex("#5c686f")},
+	{name: "海洋", dark: true, bg: style.Hex("#151a1f"), panel: style.Hex("#1a2027"), line: style.Hex("#28323c"), accent: style.Hex("#63b3d8"), accentText: style.Hex("#0d1418"), text: style.Hex("#c6d0d8"), muted: style.Hex("#8896a2"), hover: style.Hex("#222b34"), hint: style.Hex("#5c686f")},
 	// paletteForest
 	{name: "森林", dark: true, accent: builtinAccent(uikit.ThemeForest, true)},
 	// paletteViolet
 	{name: "紫罗兰", dark: true, accent: builtinAccent(uikit.ThemeViolet, true)},
 	// Retired ID remains reserved for existing preference files.
-	{name: "青禾", dark: true, accent: ui.Hex("#9dbb9f")},
-	{name: "原生", dark: true, accent: builtinAccent(uikit.ThemeNative, true), header: ui.Hex("#e5ebf2")},
+	{name: "青禾", dark: true, accent: style.Hex("#9dbb9f")},
+	{name: "原生", dark: true, accent: builtinAccent(uikit.ThemeNative, true), header: style.Hex("#e5ebf2")},
 	{name: "青瓷", dark: true, accent: builtinAccent(uikit.ThemeTeal, true)},
 	{name: "玫瑰", dark: true, accent: builtinAccent(uikit.ThemeRose, true)},
 	{name: "靛蓝", dark: true, accent: builtinAccent(uikit.ThemeIndigo, true)},
@@ -263,14 +264,14 @@ var palettes = []palette{
 // lightAccents is the light-mode accent for the same indices. The dark pastels
 // read as washed-out grey-blue on a white surface, so each one has a saturated
 // counterpart. paletteLight owns the one in its row.
-var lightAccents = []ui.Color{
+var lightAccents = []style.Color{
 	builtinAccent(uikit.ThemeBlue, false), // blue
 	builtinAccent(uikit.ThemeBlue, false), // legacy light
 	builtinAccent(uikit.ThemeAmber, false),
-	ui.Hex("#126f91"), // ocean
+	style.Hex("#126f91"), // ocean
 	builtinAccent(uikit.ThemeForest, false),
 	builtinAccent(uikit.ThemeViolet, false),
-	ui.Hex("#25624a"), // meadow
+	style.Hex("#25624a"), // meadow
 	builtinAccent(uikit.ThemeNative, false),
 	builtinAccent(uikit.ThemeTeal, false),
 	builtinAccent(uikit.ThemeRose, false),
@@ -319,17 +320,17 @@ func (a *desktop) currentPalette() palette {
 
 // wordmarkGradientColor approximates the original silver → accent → cool
 // silver → silver gradient at a point across the four-letter wordmark.
-func wordmarkGradientColor(p palette, at float32) ui.Color {
+func wordmarkGradientColor(p palette, at float32) style.Color {
 	if p.wordmark.A != 0 {
 		return p.wordmark
 	}
-	silver := ui.Hex("#f8fafc")
-	coolSilver := ui.Hex("#d7dde8")
+	silver := style.Hex("#f8fafc")
+	coolSilver := style.Hex("#d7dde8")
 	if !p.dark {
 		// Keep the wordmark legible on the white header while retaining its
 		// silver-to-accent gradient.
-		silver = ui.Hex("#4d5868")
-		coolSilver = ui.Hex("#697487")
+		silver = style.Hex("#4d5868")
+		coolSilver = style.Hex("#697487")
 	}
 	switch {
 	case at <= 0.4:
@@ -372,8 +373,8 @@ func (a *desktop) theme() *ui.Theme {
 	t.ScrollbarWidth = 4
 	t.Scrollbar = p.text.Alpha(0.24)
 	t.Accent = p.accent
-	t.AccentHover = p.accent.Mix(ui.Hex("#ffffff"), 0.18)
-	t.AccentPressed = p.accent.Mix(ui.Hex("#000000"), 0.12)
+	t.AccentHover = p.accent.Mix(style.Hex("#ffffff"), 0.18)
+	t.AccentPressed = p.accent.Mix(style.Hex("#000000"), 0.12)
 	if !p.dark {
 		t.AccentHover = p.accent.Mix(p.text, 0.18)
 		t.AccentPressed = p.accent.Mix(p.text, 0.26)
@@ -411,18 +412,18 @@ func (a *desktop) theme() *ui.Theme {
 
 // Raw base colours used by the token presets above.
 var (
-	userBubbleDark = ui.Hex("#29292c")
-	bg             = ui.Hex("#1b1b1b")
-	panel          = ui.Hex("#212122")
-	panelAlt       = ui.Hex("#1f1f20")
-	line           = ui.Hex("#333335")
-	green          = ui.Hex("#8da5df")
-	hoverBg        = ui.Hex("#2b2b2e")
-	softText       = ui.Hex("#9a9a9f")
-	faint          = ui.Hex("#6f6f74")
-	okColor        = ui.Hex("#4ec87e")
-	warnCol        = ui.Hex("#d9a441")
-	errCol         = ui.Hex("#e85454")
+	userBubbleDark = style.Hex("#29292c")
+	bg             = style.Hex("#1b1b1b")
+	panel          = style.Hex("#212122")
+	panelAlt       = style.Hex("#1f1f20")
+	line           = style.Hex("#333335")
+	green          = style.Hex("#8da5df")
+	hoverBg        = style.Hex("#2b2b2e")
+	softText       = style.Hex("#9a9a9f")
+	faint          = style.Hex("#6f6f74")
+	okColor        = style.Hex("#4ec87e")
+	warnCol        = style.Hex("#d9a441")
+	errCol         = style.Hex("#e85454")
 )
 
 // ---- Icons ---------------------------------------------------------------

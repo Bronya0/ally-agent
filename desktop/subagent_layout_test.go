@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,13 +39,14 @@ func TestSubagentRowsLeaveNoBlankBand(t *testing.T) {
 
 	a := &desktop{prefs: defaultPrefs()}
 	conv := &conversation{ID: "subagent-band", Messages: messages}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).FillWidth().Padding(24).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(24)).Children(func() {
 			rows := newTranscriptRows(conv)
 			for i := range conv.Messages {
-				a.messageRow(c, conv, i, rows)
+				a.messageRow(conv, i, rows)
 			}
 		})
 	}, 700, 2400)

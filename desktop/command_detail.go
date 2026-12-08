@@ -4,6 +4,7 @@ package desktop
 import (
 	"ally-dev/locales"
 	"encoding/json"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"strings"
 )
@@ -111,27 +112,32 @@ func (a *desktop) loadCommandDetail(t *conversation, index int, key string) {
 	}()
 }
 
-func (a *desktop) commandDetailView(c *ui.Context, t *conversation, index int, key string, args, m map[string]any) {
+func (a *desktop) commandDetailView(t *conversation, index int, key string, args, m map[string]any) {
 	detail := t.uiState().CommandDetails[key]
+
 	if detail == nil || detail.Loading {
-		ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c).Size(12, 12)
-			ui.Text(c, locales.Text("正在读取上下文结果…")).FontSize(fsSmall).TextColor(a.secondaryInk())
+		ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
+			ui.Spinner().Style(s.Width(12), s.Height(12))
+
+			ui.Text(locales.Text("正在读取上下文结果…")).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
 		})
 		return
 	}
+
 	if detail.Error != "" {
-		ui.Text(c, detail.Error).FontSize(fsSmall).TextColor(a.secondaryInk())
-		flat(c, locales.Text("重试")).OnClick(func() { delete(t.uiState().CommandDetails, key); a.loadCommandDetail(t, index, key) })
+
+		ui.Text(detail.Error).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
+		flat(locales.Text("重试")).OnClick(func() { delete(t.uiState().CommandDetails, key); a.loadCommandDetail(t, index, key) })
 		return
 	}
-	a.toolBody(c, t, index, "command", args, detail.Result, m)
+	a.toolBody(t, index, "command", args, detail.Result, m)
 }
 
 func publishCommandDetail(t *conversation, sessionID, key string, detail *commandDetail, content string, err error) bool {
 	if t.ID != sessionID || !t.uiState().ToolOpen[key] || t.uiState().CommandDetails[key] != detail {
 		return false
 	}
+	defer t.refreshTranscriptTool(detail.Index, -1)
 	detail.Loading = false
 	if err != nil {
 		detail.Error = err.Error()

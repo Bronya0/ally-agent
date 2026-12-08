@@ -3,16 +3,19 @@ package uikit
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
 func TestContentAdaptersRenderAndEdit(t *testing.T) {
 	state := &editor.State{Buffer: editor.NewBuffer("first")}
-	tt := chineseTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			Markdown(c.Key("markdown"), "**说明**", nil)
-			CodeEditor(c.Key("editor"), state).Label("代码").Height(120).FillWidth()
+	tt := chineseTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+
+			Markdown("**说明**", nil)
+
+			CodeEditor(state).Label("代码").Style(s.Height(120), s.Width(s.Fill))
 		})
 	}, 400, 250)
 	if !tt.HasText("说明") {

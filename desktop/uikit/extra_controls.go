@@ -1,196 +1,206 @@
 package uikit
 
 import (
+	"slices"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // These adapters keep each native widget responsible for its own input,
 // focus, accessibility and virtualized rows. Only common typography or chrome
 // is added here; callers can still apply their own sizes and labels.
-func Autocomplete(c *ui.Context, value *string, suggestions []string) ui.Element {
-	return AutocompleteStatus(c, value, suggestions, FieldNormal)
+func Autocomplete(value *string, suggestions []string) ui.Element {
+	return AutocompleteStatus(value, suggestions, FieldNormal)
 }
 
 // AutocompleteStatus applies the shared validation state to autocomplete.
-func AutocompleteStatus(c *ui.Context, value *string, suggestions []string, status FieldStatus) ui.Element {
-	return InputChromeStatus(c, ui.Autocomplete(c, value, suggestions), status).Height(ControlHeight)
+func AutocompleteStatus(value *string, suggestions []string, status FieldStatus) ui.Element {
+	v, commit := Bind(value)
+	return InputChromeStatus(ui.Autocomplete(v, suggestions).OnChange(commit).Element, status).Style(s.Height(ControlHeight))
 }
 
-func DecimalInput(c *ui.Context, value *string, lo, hi, step string) ui.Element {
-	return ui.DecimalInput(c, value, lo, hi, step).FontSize(FontBody)
+func DecimalInput(value *string, lo, hi, step string) ui.Element {
+	v, commit := Bind(value)
+	return ui.DecimalInput(v, lo, hi, step).OnChange(commit).Style(s.FontSize(FontBody))
 }
 
-func DateInput(c *ui.Context, value *time.Time) ui.Element {
-	return ui.DateInput(c, value).FontSize(FontBody)
+func DateInput(value *time.Time) ui.Element {
+	v, commit := Bind(value)
+	return ui.DateInput(v).OnChange(commit).Style(s.FontSize(FontBody))
 }
 
-func TimeInput(c *ui.Context, value *time.Time) ui.Element {
-	return ui.TimeInput(c, value).FontSize(FontBody)
+func TimeInput(value *time.Time) ui.Element {
+	v, commit := Bind(value)
+	return ui.TimeInput(v).OnChange(commit).Style(s.FontSize(FontBody))
 }
 
-func TokenField(c *ui.Context, values *[]string, suggestions []string) ui.Element {
-	return TokenFieldStatus(c, values, suggestions, FieldNormal)
+func TokenField(values *[]string, suggestions []string) ui.Element {
+	return TokenFieldStatus(values, suggestions, FieldNormal)
 }
 
 // TokenFieldStatus applies the shared validation state without constraining
 // the field's height as its tokens wrap.
-func TokenFieldStatus(c *ui.Context, values *[]string, suggestions []string, status FieldStatus) ui.Element {
-	return InputChromeStatus(c, ui.TokenField(c, values, suggestions), status)
+func TokenFieldStatus(values *[]string, suggestions []string, status FieldStatus) ui.Element {
+	v := ui.NewSignalFunc(*values, slices.Equal[[]string, string])
+	field := ui.TokenField(v, suggestions)
+	return InputChromeStatus(field.Element.OnChange(func() { *values = v.Peek() }), status)
 }
 
-func EditableText(c *ui.Context, value *string) ui.Element {
-	return ui.EditableText(c, value).FontSize(FontBody)
+func EditableText(value *string) ui.Element {
+	v, commit := Bind(value)
+	return ui.EditableText(v).OnChange(commit).Style(s.FontSize(FontBody))
 }
 
-func Calendar(c *ui.Context, value *time.Time) ui.Element {
-	return ui.Calendar(c, value).FontSize(FontBody)
+func Calendar(value *time.Time) ui.Element {
+	v, commit := Bind(value)
+	return ui.Calendar(v).Element.OnChange(commit).Style(s.FontSize(FontBody))
 }
 
-func ColorPicker(c *ui.Context, value *ui.Color) ui.Element {
-	return ui.ColorPicker(c, value).FontSize(FontBody)
+func ColorPicker(value *s.Color) ui.Element {
+	v, commit := Bind(value)
+	return ui.ColorPicker(v).OnChange(commit).Style(s.FontSize(FontBody))
 }
 
-func ColorWell(c *ui.Context, value *ui.Color) ui.Element { return ui.ColorWell(c, value) }
-
-func StepSlider(c *ui.Context, value *float64, lo, hi, step float64) ui.Element {
-	return ui.StepSlider(c, value, lo, hi, step)
+func ColorWell(value *s.Color) ui.Element {
+	v, commit := Bind(value)
+	return ui.ColorWell(v).OnChange(commit)
 }
 
-func RangeSlider(c *ui.Context, low, high *float64, lo, hi, step float64) ui.Element {
-	return ui.RangeSlider(c, low, high, lo, hi, step)
+func StepSlider(value *float64, lo, hi, step float64) ui.Element {
+	v, commit := Bind(value)
+	return ui.StepSlider(v, lo, hi, step).OnChange(commit)
 }
 
-func Stepper(c *ui.Context, value *float64, lo, hi, step float64) ui.Element {
-	return ui.Stepper(c, value, lo, hi, step).FontSize(FontBody)
+func RangeSlider(low, high *float64, lo, hi, step float64) ui.Element {
+	l, saveLow := Bind(low)
+	h, saveHigh := Bind(high)
+	return ui.RangeSlider(l, h, lo, hi, step).OnChange(saveLow).OnChange(saveHigh)
 }
 
-func Rating(c *ui.Context, value *int, maximum int) ui.Element { return ui.Rating(c, value, maximum) }
-
-func Toggle(c *ui.Context, value *bool, label string) ui.Element {
-	return ui.Toggle(c, value, label).FontSize(FontBody)
+func Stepper(value *float64, lo, hi, step float64) ui.Element {
+	v, commit := Bind(value)
+	return ui.Stepper(v, lo, hi, step).OnChange(commit).Style(s.FontSize(FontBody))
 }
 
-func ToggleGroup(c *ui.Context, build func()) ui.Element { return ui.ToggleGroup(c, build) }
-func CheckboxGroup(c *ui.Context, label string, build func()) ui.Element {
-	return ui.CheckboxGroup(c, label, build).FontSize(FontBody)
-}
-func Radio[T comparable](c *ui.Context, selected *T, value T, label string) ui.Element {
-	return ui.Radio(c, selected, value, label).FontSize(FontBody)
-}
-func RadioGroup(c *ui.Context, build func()) ui.Element { return ui.RadioGroup(c, build) }
-
-func SplitButton(c *ui.Context, label string) ui.SplitButtonParts {
-	return ui.SplitButton(c, label)
-}
-func PrimarySplitButton(c *ui.Context, label string) ui.SplitButtonParts {
-	return ui.PrimarySplitButton(c, label)
+func Rating(value *int, maximum int) ui.Element {
+	v, commit := Bind(value)
+	return ui.Rating(v, maximum).OnChange(commit)
 }
 
-func Breadcrumbs(c *ui.Context, items []string, chosen *int) ui.Element {
-	return ui.Breadcrumbs(c, items, chosen).FontSize(FontBody)
+func Toggle(value *bool, label string) ui.Element {
+	v, commit := Bind(value)
+	return ui.Toggle(v, label).OnChange(commit).Style(s.FontSize(FontBody))
 }
 
-func BackButton(c *ui.Context, router *ui.Router) ui.Element    { return ui.BackButton(c, router) }
-func ForwardButton(c *ui.Context, router *ui.Router) ui.Element { return ui.ForwardButton(c, router) }
-func Toolbar(c *ui.Context, build func()) ui.Element            { return ui.Toolbar(c, build).FontSize(FontBody) }
+func ToggleGroup(build func()) ui.Element { return ui.ToggleGroup(build).Element }
+func CheckboxGroup(label string, build func()) ui.Element {
+	return ui.CheckboxGroup(label, build).Style(s.FontSize(FontBody))
+}
+func Radio[T comparable](selected *T, value T, label string) ui.Element {
+	v, commit := Bind(selected)
+	return ui.Radio(v, value, label).OnChange(commit).Style(s.FontSize(FontBody))
+}
+func RadioGroup(build func()) ui.Element { return ui.RadioGroup(build) }
 
-func Sidebar(c *ui.Context, selected *string, build func()) ui.Element {
-	return ui.Sidebar(c, selected, build).FontSize(FontBody)
+func SplitButton(label string) ui.SplitButtonParts {
+	return ui.SplitButton(label)
 }
-func SidebarItem(c *ui.Context, id string, icon *ui.SVG, label string) ui.Element {
-	return ui.SidebarItem(c, id, icon, label).FontSize(FontBody)
-}
-func SidebarSection(c *ui.Context, title string, open *bool, build func()) ui.Element {
-	return ui.SidebarSection(c, title, open, build).FontSize(FontBody)
+func PrimarySplitButton(label string) ui.SplitButtonParts {
+	return ui.PrimarySplitButton(label)
 }
 
-func Avatar(c *ui.Context, name string, image *ui.Bitmap) ui.Element {
-	return ui.Avatar(c, name, image)
+func Breadcrumbs(items []string, chosen *int) ui.Element {
+	return ui.Breadcrumbs(items, func(i int) { *chosen = i }).Style(s.FontSize(FontBody))
 }
-func Badge(c *ui.Context, text string) ui.Element { return ui.Badge(c, text).FontSize(FontTiny) }
-func Meter(c *ui.Context, value, lo, hi float64, levels *ui.MeterLevels) ui.Element {
-	return ui.Meter(c, value, lo, hi, levels)
+
+func BackButton(router *ui.Router) ui.Element    { return ui.BackButton(router) }
+func ForwardButton(router *ui.Router) ui.Element { return ui.ForwardButton(router) }
+func Toolbar(build func()) ui.Element            { return ui.Toolbar(build).Style(s.FontSize(FontBody)) }
+
+func Sidebar(selected *string, build func()) ui.Element {
+	v, commit := Bind(selected)
+	return ui.Sidebar(v, build).OnChange(commit).Style(s.FontSize(FontBody))
 }
-func Spinner(c *ui.Context) ui.Element { return ui.Spinner(c) }
-func PrimaryButton(c *ui.Context, label string) ui.Element {
-	return Action(c, label, ActionOptions{Tone: Primary, Style: Secondary})
+func SidebarItem(id string, icon *ui.SVG, label string) ui.Element {
+	return ui.SidebarItem(id, icon, label).Style(s.FontSize(FontBody))
 }
-func Link(c *ui.Context, label, url string) ui.Element {
-	return ui.Link(c, label, url).FontSize(FontBody)
+func SidebarSection(title string, open *bool, build func()) ui.Element {
+	v, commit := Bind(open)
+	ui.Watch(v.Get, func(bool, bool) { commit() })
+	return ui.SidebarSection(title, v, build).Style(s.FontSize(FontBody))
 }
-func Icon(c *ui.Context, icon *ui.SVG) ui.Element          { return ui.Icon(c, icon) }
-func Image(c *ui.Context, image ui.ImageSource) ui.Element { return ui.Image(c, image) }
-func RichText(c *ui.Context, spans ...ui.Span) ui.Element {
-	return ui.RichText(c, spans...).FontSize(FontBody)
+
+func Avatar(name string, image *ui.Bitmap) ui.Element {
+	return ui.Avatar(name, image)
 }
-func Video(c *ui.Context, player *ui.VideoPlayer) ui.Element { return ui.Video(c, player) }
+func Badge(text string) ui.Element { return ui.Badge(text).Style(s.FontSize(FontTiny)) }
+func Meter(value, lo, hi float64, levels *ui.MeterLevels) ui.Element {
+	return ui.Meter(value, lo, hi, levels)
+}
+func Spinner() ui.Element { return ui.Spinner() }
+func PrimaryButton(label string) ui.Element {
+	return Action(label, ActionOptions{Tone: Primary, Style: Secondary})
+}
+func Link(label, url string) ui.Element {
+	return ui.Link(label, url).Style(s.FontSize(FontBody))
+}
+func Icon(icon *ui.SVG) ui.Element                    { return ui.Icon(icon) }
+func Image[V ui.ImageValue](image V) *ui.ImageElement { return ui.Image(image) }
+func RichText(spans ...ui.Span) ui.Element {
+	return ui.Spans(spans).Style(s.FontSize(FontBody))
+}
+func Video(player *ui.VideoPlayer) ui.Element { return ui.Video(player).Element }
 
 // WebView only hosts a view supplied by the caller; creation and lifecycle
 // remain subject to the application's preview restrictions.
-func WebView(c *ui.Context, view ui.NativeWebView) ui.Element   { return ui.WebView(c, view) }
-func NativeView(c *ui.Context, view ui.PlatformView) ui.Element { return ui.NativeView(c, view) }
-func TextInputBuffer(c *ui.Context, value *ui.TextBuffer) ui.Element {
-	return TextInputBufferStatus(c, value, FieldNormal)
+func WebView(view ui.NativeWebView) ui.Element   { return ui.WebView(view) }
+func NativeView(view ui.PlatformView) ui.Element { return ui.NativeView(view) }
+func TextInputBuffer(value *ui.TextBuffer) ui.Element {
+	return TextInputBufferStatus(value, FieldNormal)
 }
-func TextInputBufferStatus(c *ui.Context, value *ui.TextBuffer, status FieldStatus) ui.Element {
-	return InputChromeStatus(c, ui.TextInputBuffer(c, value), status).Height(ControlHeight)
+func TextInputBufferStatus(value *ui.TextBuffer, status FieldStatus) ui.Element {
+	return InputChromeStatus(ui.TextInputBuffer(value).Element, status).Style(s.Height(ControlHeight))
 }
-func TextAreaBuffer(c *ui.Context, value *ui.TextBuffer) ui.Element {
-	return TextAreaBufferStatus(c, value, FieldNormal)
+func TextAreaBuffer(value *ui.TextBuffer) ui.Element {
+	return TextAreaBufferStatus(value, FieldNormal)
 }
-func TextAreaBufferStatus(c *ui.Context, value *ui.TextBuffer, status FieldStatus) ui.Element {
-	return InputChromeStatus(c, ui.TextAreaBuffer(c, value), status)
+func TextAreaBufferStatus(value *ui.TextBuffer, status FieldStatus) ui.Element {
+	return InputChromeStatus(ui.TextAreaBuffer(value).Element, status)
 }
-func Modal(c *ui.Context, open *bool, build func()) ui.Element { return ui.Modal(c, open, build) }
-func Popover(c *ui.Context, anchor ui.Element, open *bool, build func()) ui.Element {
-	return ui.Popover(c, anchor, open, build)
+func Modal(open *ui.Signal[bool], build func(ui.Element)) { ui.Dialog(open, build) }
+func Popover(anchor ui.Element, open *ui.Signal[bool], build func(ui.Element)) {
+	ui.Popover(anchor, open, build)
 }
-func PopoverMenuButton(c *ui.Context, label string, build func(*ui.Menu), options ...ui.PopoverMenuButtonOptions) ui.Element {
-	return ui.PopoverMenuButton(c, label, build, options...)
-}
-func AlertDialog(c *ui.Context, open *bool, title, message string, buttons ...string) int {
-	return ui.AlertDialog(c, open, title, message, buttons...)
+func AlertDialog(open *ui.Signal[bool], title, message string, buttons ...ui.AlertButton) {
+	ui.AlertDialog(open, title, message, buttons...)
 }
 
-func Accordion(c *ui.Context, build func()) ui.Element {
-	return ui.Accordion(c, build).FontSize(FontBody)
+func Accordion(build func()) ui.Element { return ui.Accordion(build).Style(s.FontSize(FontBody)) }
+func AccordionItem(label string, open *bool, build func()) ui.Element {
+	v, commit := Bind(open)
+	ui.Watch(v.Get, func(bool, bool) { commit() })
+	return ui.AccordionItem(label, v, build).Style(s.FontSize(FontBody))
 }
-func AccordionItem(c *ui.Context, title string, open *bool, build func()) ui.Element {
-	return ui.AccordionItem(c, title, open, build).FontSize(FontBody)
+func Collapsible(label string, open *bool, build func()) ui.Element {
+	v, commit := Bind(open)
+	ui.Watch(v.Get, func(bool, bool) { commit() })
+	return ui.Collapsible(label, v, build).Style(s.FontSize(FontBody))
 }
-func Collapsible(c *ui.Context, label string, open *bool, build func()) ui.Element {
-	return ui.Collapsible(c, label, open, build).FontSize(FontBody)
-}
-func Form(c *ui.Context, build func()) ui.Element { return ui.Form(c, build).FontSize(FontBody) }
-func Field(c *ui.Context, label string, build func()) ui.Element {
-	return ui.Field(c, label, build).FontSize(FontBody)
-}
-func Fieldset(c *ui.Context, legend string, build func()) ui.Element {
-	return ui.Fieldset(c, legend, build).FontSize(FontBody)
-}
-func FindBar(c *ui.Context, open *bool, query *string, matches int, current *int) ui.Element {
-	return ui.FindBar(c, open, query, matches, current).FontSize(FontBody)
+func Field(label string, build func()) ui.Element {
+	return ui.Field(label, build).Element.Style(s.FontSize(FontBody))
 }
 
-// List and table adapters leave their virtualized data model with MyGo.
-func List(c *ui.Context, state *ui.ListState, n int, row func(int)) ui.Element {
-	return ui.List(c, state, n, row).FontSize(FontBody)
+func List[T any, K comparable, V ui.ListValue[T]](items V, key func(T) K, row func(T, ui.ListRow)) *ui.ListElement[T, K] {
+	return ui.List(items, key, row).Style(s.FontSize(FontBody))
 }
-func Table(c *ui.Context, state *ui.ListState, columns []ui.TableColumn, n int, cell func(int, int)) ui.Element {
-	return ui.Table(c, state, columns, n, cell).FontSize(FontBody)
+func Table[T any, K comparable, V ui.ListValue[T]](items V, key func(T) K, columns []ui.TableColumn, cell func(T, int)) *ui.TableElement[T, K] {
+	return ui.Table(items, key, columns, cell).Style(s.FontSize(FontBody))
 }
-func GridView(c *ui.Context, state *ui.GridState, n int, minWidth, height float32, item func(int)) ui.Element {
-	return ui.GridView(c, state, n, minWidth, height, item).FontSize(FontBody)
+func GridView[T any, K comparable, V ui.ListValue[T]](items V, key func(T) K, minWidth, height float32, row func(T, ui.ListRow)) *ui.GridElement[T, K] {
+	return ui.GridView(items, key, row).CellSize(minWidth, height).Style(s.FontSize(FontBody))
 }
-func Tree(c *ui.Context, build func()) ui.Element { return ui.Tree(c, build).FontSize(FontBody) }
-func TreeItem(c *ui.Context, label string, open *bool, children func()) ui.Element {
-	return ui.TreeItem(c, label, open, children).FontSize(FontBody)
-}
-func Outline[K comparable](c *ui.Context, state *ui.OutlineState[K], roots []K, children func(K) []K, row func(K)) ui.Element {
-	return ui.Outline(c, state, roots, children, row).FontSize(FontBody)
-}
-func OutlineTable[K comparable](c *ui.Context, state *ui.OutlineState[K], columns []ui.TableColumn, roots []K, children func(K) []K, cell func(K, int)) ui.Element {
-	return ui.OutlineTable(c, state, columns, roots, children, cell).FontSize(FontBody)
+func Tree[T any, K comparable, V ui.ListValue[T]](roots V, key func(T) K, children func(T) []T, row func(T, ui.TreeRow)) *ui.TreeElement[T, K] {
+	return ui.Tree(roots, key, children, row).Style(s.FontSize(FontBody))
 }

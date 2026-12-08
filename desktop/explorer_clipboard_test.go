@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -21,11 +22,13 @@ func TestExplorerCopyFileClipboard(t *testing.T) {
 		},
 	}
 	a.reindexFileTree()
-	tt := ui.NewTester(func(c *ui.Context) { ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { a.fileTree(c) }) }, 300, 500)
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() { a.fileTree() })
+	}, 300, 500)
 	tt.Frame()
 	// The pointer rests on the row before the click, as it does for a user.
 	if folder, ok := tt.Find("folder"); ok {
-		tt.Move(folder.X+folder.W/2, folder.Y+folder.H/2)
+		tt.MoveTo(ui.Point{X: folder.X + folder.W/2, Y: folder.Y + folder.H/2})
 		tt.Frame()
 	}
 	if err := tt.Click("folder"); err != nil {
@@ -94,7 +97,9 @@ func TestExplorerPasteFileDestinations(t *testing.T) {
 				files: []backend.FileEntry{{Name: "target", Path: "target", Dir: true}},
 			}
 			a.reindexFileTree()
-			tt := ui.NewTester(func(c *ui.Context) { ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { a.fileTree(c) }) }, 300, 500)
+			tt := ui.NewTester(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() { a.fileTree() })
+			}, 300, 500)
 			data, err := transfer.FileData(source, directory)
 			if err != nil {
 				t.Fatal(err)
@@ -103,7 +108,7 @@ func TestExplorerPasteFileDestinations(t *testing.T) {
 			target := ""
 			switch action {
 			case "blank-menu":
-				tt.RightClickAt(100, 400)
+				tt.RightClickAt(ui.Point{X: 100, Y: 400})
 				if err := tt.Click("粘贴文件"); err != nil {
 					t.Fatal(err)
 				}
@@ -116,12 +121,12 @@ func TestExplorerPasteFileDestinations(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "blank-keyboard":
-				tt.ClickAt(100, 400)
+				tt.ClickAt(ui.Point{X: 100, Y: 400})
 				tt.Key(ui.Cmd, ui.KeyV)
 			case "folder-keyboard":
 				target = "target"
 				// The arrows move the tree's row onto the folder without reading it.
-				tt.ClickAt(100, 400)
+				tt.ClickAt(ui.Point{X: 100, Y: 400})
 				tt.Key(0, ui.KeyDown)
 				if a.fileChosenPath() != "target" {
 					t.Fatal("the folder did not receive the keyboard")

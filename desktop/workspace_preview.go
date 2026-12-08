@@ -16,6 +16,7 @@ import (
 
 	backend "ally-dev/internal/app"
 	"ally-dev/internal/documentpreview"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -90,7 +91,7 @@ func mediaPreviewHTML(name, source string, kind workspaceFileKind) string {
 }
 
 func emptyFileEditor() *editor.State {
-	return &editor.State{Buffer: editor.NewBuffer(""), Font: ui.Font{Family: nativeFontFamily(), Size: fsEditor}}
+	return &editor.State{Buffer: editor.NewBuffer(""), Font: editor.Font{Family: nativeFontFamily(), Size: fsEditor}}
 }
 
 func documentPreviewNote(doc *documentpreview.Document) string {
@@ -119,38 +120,44 @@ func documentHeadingSize(level int) float32 {
 
 // A Word preview draws the paragraphs the document package extracted: heading
 // levels and text, no markup, so it needs no web view.
-func (a *desktop) documentFilePreviewView(c *ui.Context, file *workspaceFile) {
+func (a *desktop) documentFilePreviewView(file *workspaceFile) {
 	doc := file.Document
-	ui.Column(c.Key("file-preview-document")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Column(c).Padding(gapSection, padPage).FillWidth().Children(func() {
-			fieldNote(c, documentPreviewNote(doc), a.secondaryInk())
+	ui.Column().Key("file-preview-document").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Padding(gapSection, padPage), s.Width(s.Fill)).Children(func() {
+			fieldNote(documentPreviewNote(doc), a.secondaryInk())
 		})
+
 		if doc == nil || len(doc.Paragraphs) == 0 {
-			ui.Box(c).Grow(1).MinHeight(0).Center().Children(func() {
-				emptyState(c, locales.Text("没有可预览的正文"), locales.Text("可用“系统打开”查看完整文档。"), a.secondaryInk())
+			ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				emptyState(locales.Text("没有可预览的正文"), locales.Text("可用“系统打开”查看完整文档。"), a.secondaryInk())
 			})
 			return
 		}
 		// The reader allows 2000 paragraphs, so build only the rows on screen.
-		ui.List(c.Key("file-preview-document-body"), nil, len(doc.Paragraphs), func(i int) {
+		ui.List(indexRows(len(doc.Paragraphs)), func(i int) int { return i }, func(i int, _ ui.ListRow) {
 			paragraph := doc.Paragraphs[i]
 			text := strings.TrimRight(paragraph.Text, " \t\r\n")
-			row := ui.Column(c.Key(i)).FillWidth().Padding(0, padPage, gapField, padPage)
+			row := ui.Column().Key(i).Style(s.Width(s.Fill), s.Padding(0, padPage, gapField, padPage))
 			if paragraph.Heading > 0 {
-				row.Padding(gapSection, padPage, gapField/2, padPage)
+
+				row.Style(s.Padding(gapSection, padPage, gapField/2, padPage))
 			}
 			row.Children(func() {
+
 				if text == "" {
-					ui.Box(c).Height(gapField)
+					ui.Box().Style(s.Height(gapField))
 					return
 				}
+
 				if paragraph.Heading > 0 {
-					ui.Text(c, text).FillWidth().LineHeight(1.3).FontSize(documentHeadingSize(paragraph.Heading)).Bold()
+
+					ui.Text(text).Style(s.Width(s.Fill), s.LineHeight(1.3), s.FontSize(documentHeadingSize(paragraph.Heading)), s.FontWeight(s.Bold))
 					return
 				}
-				ui.Text(c, text).FillWidth().LineHeight(1.6)
+				ui.Text(text).Style(s.Width(s.Fill), s.LineHeight(1.6))
 			})
-		}).Grow(1).MinHeight(0).FillWidth()
+		}).Key("file-preview-document-body").
+			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 	})
 }
 
@@ -309,6 +316,7 @@ func (a *desktop) toggleWorkspaceFileMarkupPreview(file *workspaceFile) {
 		return
 	}
 	file.MarkupPreview = !file.MarkupPreview
+	defer a.touchUI("active-file")
 	file.PreviewError = ""
 	if !file.MarkupPreview {
 		a.releaseFilePreview()
@@ -348,7 +356,8 @@ func markdownPreviewSource(box ui.Element, file *workspaceFile) string {
 		text    string
 	}
 	// The view runs every frame; the buffer only changes while the editor shows.
-	cache := ui.Local(box, "markdown-source", func() sourceCache { return sourceCache{} })
+
+	cache := new(func() sourceCache { return sourceCache{} }())
 	if cache == nil {
 		return ""
 	}
@@ -361,12 +370,13 @@ func markdownPreviewSource(box ui.Element, file *workspaceFile) string {
 
 // A markdown preview draws in the window: no web view, no HTML round trip, so
 // it keeps the app theme and works where WebView2 is missing.
-func (a *desktop) markdownFilePreviewView(c *ui.Context, file *workspaceFile) {
-	scroll := ui.Scroll(c.Key("file-preview-markdown")).Grow(1).MinHeight(0).FillWidth()
+func (a *desktop) markdownFilePreviewView(file *workspaceFile) {
+	scroll := ui.ScrollView().Key("file-preview-markdown").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 	source := markdownPreviewSource(scroll, file)
+
 	if len(source) > maxMarkupPreviewBytes {
-		ui.Box(c.Key("file-preview-markdown-limit")).Grow(1).MinHeight(0).Padding(padPage).Center().Children(func() {
-			fieldNote(c, locales.Text("Markdown 预览超过 2 MB 限制，可用“系统打开”查看全文。"), a.secondaryInk())
+		ui.Box().Key("file-preview-markdown-limit").Style(s.Grow(1), s.MinHeight(0), s.Padding(padPage), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			fieldNote(locales.Text("Markdown 预览超过 2 MB 限制，可用“系统打开”查看全文。"), a.secondaryInk())
 		})
 		return
 	}
@@ -375,8 +385,9 @@ func (a *desktop) markdownFilePreviewView(c *ui.Context, file *workspaceFile) {
 	}
 	a.configureReadingMarkdown(file.MD)
 	scroll.Children(func() {
-		ui.Column(c).FillWidth().Padding(padPage).Children(func() {
-			markdown.View(c.Key("file-preview-markdown-body"), source, file.MD).FillWidth().MinWidth(0)
+		ui.Column().Style(s.Width(s.Fill), s.Padding(padPage)).Children(func() {
+
+			markdown.View(source, file.MD).Key("file-preview-markdown-body").Style(s.Width(s.Fill)).Style(s.MinWidth(0))
 		})
 	})
 }
@@ -807,13 +818,13 @@ func (a *desktop) hideFilePreview() {
 	a.workspacePreview.cancelScheduled()
 }
 
-func (a *desktop) workspaceFilePreviewView(c *ui.Context, file *workspaceFile) {
+func (a *desktop) workspaceFilePreviewView(file *workspaceFile) {
 	switch workspaceFileKindForPath(file.Path) {
 	case workspaceFileMarkdown:
-		a.markdownFilePreviewView(c, file)
+		a.markdownFilePreviewView(file)
 		return
 	case workspaceFileDocument:
-		a.documentFilePreviewView(c, file)
+		a.documentFilePreviewView(file)
 		return
 	}
 	a.requestWorkspaceFilePreview(file)
@@ -822,18 +833,20 @@ func (a *desktop) workspaceFilePreviewView(c *ui.Context, file *workspaceFile) {
 	if surface == nil {
 		surface = a.workspacePreview.retainedImageFor(key)
 	}
+
 	if surface != nil {
 		if videoSurface, ok := surface.(*nativeVideoPreview); ok {
-			a.workspaceVideoView(c, file, videoSurface)
+			a.workspaceVideoView(file, videoSurface)
 			return
 		}
-		ui.WebView(c.Key("workspace-file-preview"), surface.Native()).Grow(1).MinHeight(0).Fill()
+		ui.WebView(surface.Native()).Key("workspace-file-preview").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Height(s.Fill))
 		return
 	}
-	ui.Box(c.Key("workspace-file-preview-loading")).Grow(1).MinHeight(0).Center().Children(func() {
-		ui.Column(c).AlignItems(ui.Center).Gap(gapField).Children(func() {
-			ui.Spinner(c.Key("workspace-file-preview-spinner")).Size(20, 20).TextColor(c.Theme().Accent)
-			ui.Text(c, locales.Text("正在加载预览…")).FontSize(fsSmall).TextColor(a.secondaryInk())
+	ui.Box().Key("workspace-file-preview-loading").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Align(s.Center), s.Gap(gapField)).Children(func() {
+			ui.Spinner().Key("workspace-file-preview-spinner").Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.Accent))
+
+			ui.Text(locales.Text("正在加载预览…")).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
 		})
 	})
 }

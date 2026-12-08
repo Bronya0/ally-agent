@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -41,16 +42,17 @@ func clipboardPNG(t *testing.T) transfer.Data {
 func pasteInto(t *testing.T, conv *conversation) *ui.Tester {
 	t.Helper()
 	a := &desktop{}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).Padding(12).Children(func() { a.composer(c, conv) })
+		ui.Column().Style(s.Padding(12)).Children(func() { a.composer(conv) })
 	}, 700, 400)
 	box, ok := tt.Find("消息输入框")
 	if !ok {
 		t.Fatalf("missing composer input: %v", tt.Texts())
 	}
-	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 	tt.Frame()
 	return tt
 }

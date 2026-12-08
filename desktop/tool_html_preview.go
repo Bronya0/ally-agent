@@ -4,7 +4,7 @@ package desktop
 import (
 	"ally-dev/resources"
 	"encoding/base64"
-	"github.com/egoist/mygo/ui"
+
 	"strings"
 )
 
@@ -16,7 +16,7 @@ func toolHTMLDocument(html string) string {
 
 // toolHTMLView takes the arguments the caller already decoded: this runs inside
 // the render pass, where decoding the same JSON again would repeat every frame.
-func (a *desktop) toolHTMLView(c *ui.Context, t *conversation, m map[string]any, args map[string]any) {
+func (a *desktop) toolHTMLView(t *conversation, m map[string]any, args map[string]any) {
 	html := str(args, "html")
 	if html == "" {
 		html = str(toolResult(m), "html")
@@ -24,5 +24,5 @@ func (a *desktop) toolHTMLView(c *ui.Context, t *conversation, m map[string]any,
 	if html == "" {
 		return
 	}
-	a.previewView(c, previewRequest{Key: t.ID + ":" + str(m, "toolCallId"), Kind: "html", Source: html})
+	a.previewView(previewRequest{Key: t.ID + ":" + str(m, "toolCallId"), Kind: "html", Source: html})
 }

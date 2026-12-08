@@ -4,6 +4,7 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"strings"
@@ -88,12 +89,13 @@ func TestPreviewRetentionAndCapacity(t *testing.T) {
 
 func TestPreviewOverflowShowsDeferredMessage(t *testing.T) {
 	a := &desktop{}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		a.previewRequests = nil
-		ui.Row(c).Fill().Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+
 			for i := 0; i <= maxLivePreviews; i++ {
-				ui.Column(c.Key(fmt.Sprint(i))).Width(150).Children(func() {
-					a.previewView(c, previewRequest{Key: fmt.Sprint(i)})
+				ui.Column().Key(fmt.Sprint(i)).Style(s.Width(150)).Children(func() {
+					a.previewView(previewRequest{Key: fmt.Sprint(i)})
 				})
 			}
 		})
@@ -140,21 +142,18 @@ func TestMermaidDocumentEscapesSourceAndUsesLocalEngine(t *testing.T) {
 
 func TestPreviewDemandOnlyAfterVisibleGeometry(t *testing.T) {
 	a := &desktop{}
-	show := true
+	show := ui.NewSignal(true)
 	req := previewRequest{Key: "session:visible", Kind: "mermaid", Source: "flowchart TD; A-->B"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.previewRequests = a.previewRequests[:0]
-		ui.Column(c).Fill().Children(func() {
-			if show {
-				a.previewView(c, req)
-			}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Show(show, func() { a.previewView(req) })
 		})
 	}, 800, 500)
 	tt.Frame()
 	if len(a.previewRequests) != 1 || a.previewRequests[0] != req {
 		t.Fatal("visible placeholder did not request preview")
 	}
-	show = false
+	show.Set(false)
 	tt.Frame()
 	if len(a.previewRequests) != 0 {
 		t.Fatal("hidden preview retained demand")
@@ -165,16 +164,15 @@ func TestMermaidMarkdownOpenFence(t *testing.T) {
 	a := &desktop{prefs: defaultPrefs()}
 	options := a.readingMarkdownOptions("session:markdown")
 	a.configureReadingMarkdown(options)
-	source := "```mermaid\nflowchart TD; A-->B\n"
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.previewRequests = a.previewRequests[:0]
-		ui.Column(c).Fill().Children(func() { markdown.View(c, source, options) })
+	source := ui.NewSignal("```mermaid\nflowchart TD; A-->B\n")
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { markdown.View(source, options) })
 	}, 800, 600)
 	tt.Frame()
 	if len(a.previewRequests) != 0 {
 		t.Fatal("open fence requested heavy renderer")
 	}
-	source += "```"
+	source.Set(source.Peek() + "```")
 	tt.Frame()
 	tt.Frame()
 	if len(a.previewRequests) != 1 {
@@ -184,14 +182,14 @@ func TestMermaidMarkdownOpenFence(t *testing.T) {
 
 func TestPreviewDemandFollowsScrollVisibility(t *testing.T) {
 	a := &desktop{}
-	var scroll ui.ScrollState
+
+	scroll := ui.NewScrollState()
 	req := previewRequest{Key: "session:scrolled", Kind: "mermaid", Source: "flowchart TD; A-->B"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.previewRequests = a.previewRequests[:0]
-		ui.Scroll(c).Fill().TrackScroll(&scroll).Children(func() {
-			ui.Column(c).FillWidth().Children(func() {
-				ui.Box(c).Height(900)
-				a.previewView(c, req)
+	tt := ui.NewTester(func() {
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(scroll).Children(func() {
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				ui.Box().Style(s.Height(900))
+				a.previewView(req)
 			})
 		})
 	}, 800, 500)
@@ -199,13 +197,13 @@ func TestPreviewDemandFollowsScrollVisibility(t *testing.T) {
 	if len(a.previewRequests) != 0 {
 		t.Fatal("offscreen block requested browser")
 	}
-	scroll.Y = 900
+	scroll.ScrollTo(0, 900)
 	tt.Frame()
 	tt.Frame()
 	if len(a.previewRequests) != 1 {
 		t.Fatal("scrolling into view did not request browser")
 	}
-	scroll.Y = 0
+	scroll.ScrollTo(0, 0)
 	tt.Frame()
 	tt.Frame()
 	if len(a.previewRequests) != 0 {
@@ -260,10 +258,10 @@ func TestPreviewLoadingKeepsFixedGeometry(t *testing.T) {
 	a := &desktop{}
 	req := previewRequest{Key: "loading"}
 	var bounds ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			a.previewView(c, req)
-			marker := ui.Box(c.Key("after")).Height(20)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.previewView(req)
+			marker := ui.Box().Key("after").Style(s.Height(20))
 			bounds = marker.Bounds()
 		})
 	}, 800, 600)

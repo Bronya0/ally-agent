@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -132,13 +133,14 @@ func TestPerformanceRenderScrollCaches(t *testing.T) {
 	st := conv.uiState()
 	st.Search.Open, st.Search.Query = true, "needle_marker"
 	rows := len(conv.chatRows())
+	// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 	seen := map[*ui.Handle]bool{}
 	window := 0
 	var warmed runtime.MemStats
 	for stop := 0; stop < cfg.Stops; stop++ {
 		// A prime step spreads the stops over the whole transcript, and the
 		// welcome card is never a stop: it holds no message to bound.
-		st.List.ScrollTo(1+(stop*337)%(rows-1), ui.Start)
+		st.List.ScrollTo(1+(stop*337)%(rows-1), style.Start)
 		// Pruning reads the range the frame before built, so a jump settles over a
 		// frame or two; the caches must match where it comes to rest.
 		previous := builtRange{}

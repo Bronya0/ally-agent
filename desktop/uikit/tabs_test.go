@@ -10,11 +10,10 @@ func TestTabStylesNavigationAndStableLayout(t *testing.T) {
 	for _, style := range []TabStyle{TabLine, TabSegmented} {
 		for _, secondary := range []bool{false, true} {
 			selected, changes := 0, 0
-			tt := chineseTester(func(c *ui.Context) {
-				ui.Column(c).Children(func() {
-					if TabsWithOptions(c.Key("tabs"), &selected, TabOptions{Style: style, Secondary: secondary}, "First", "Second", "Third").Changed() {
-						changes++
-					}
+			tt := chineseTester(func() {
+				ui.Column().Children(func() {
+
+					TabsWithOptions(&selected, TabOptions{Style: style, Secondary: secondary}, "First", "Second", "Third").OnChange(func() { changes++ })
 				})
 			}, 420, 100)
 			before, _ := tt.Find("Second")
@@ -42,10 +41,9 @@ func TestTabStylesNavigationAndStableLayout(t *testing.T) {
 
 func TestNativeTabsSelectionAndKeyboard(t *testing.T) {
 	selected, changes := 0, 0
-	tt := chineseTester(func(c *ui.Context) {
-		if TabsWithOptions(c.Key("tabs"), &selected, TabOptions{Style: TabNative}, "First", "Second", "Third").Changed() {
-			changes++
-		}
+	tt := chineseTester(func() {
+
+		TabsWithOptions(&selected, TabOptions{Style: TabNative}, "First", "Second", "Third").OnChange(func() { changes++ })
 	}, 420, 100)
 	if err := tt.Click("Second"); err != nil {
 		t.Fatal(err)

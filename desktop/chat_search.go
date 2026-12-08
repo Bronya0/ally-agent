@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
 	"fmt"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -27,22 +29,12 @@ type chatSearch struct {
 	WholeWord bool
 	Regexp    bool
 	// Current indexes the match the arrows and Enter selected.
-	Current int
-	// reveal asks the next frame to scroll the current match into view.
-	reveal bool
-	// handles anchor the messages that drew this frame, so a match can be
-	// scrolled to by its bounds; blockHandle anchors the block that holds the
-	// match the bar points at, which is closer than the message when a long
-	// message hides the hit below its own first screen.
-	handles     map[int]*ui.Handle
-	blockHandle *ui.Handle
-	// blockMatch is the hit blockHandle was bound for, so a handle left over from
-	// the previous hit never scrolls to the wrong place.
-	blockMatch chatSearchMatch
-	blockBound bool
-	// blockFrac is where the pointed run sits in its block, as a fraction of the
-	// block's text, so the scroll can reach the line without a per-line layout.
-	blockFrac float32
+	Current     int
+	reveal      bool // the selected mounted block may refine the row jump
+	visible     *ui.Signal[bool]
+	revision    *ui.Signal[uint64]
+	linkAnchors map[int]*ui.Signal[string]
+	frameBlock  int
 	// byMessage answers "does this message hold a hit" in constant time: the
 	// transcript asks it for every visible message on every frame.
 	byMessage map[int]bool
@@ -73,13 +65,8 @@ type chatSearch struct {
 	// transcriptRevision changes only at message mutation sites, keeping the
 	// unchanged-frame cache check constant-time.
 	transcriptRevision uint64
-	// waited counts the frames a reveal spent waiting for the layout of the hit it
-	// scrolls to, and waitedWindow those spent opening the page the hit is in. Both
-	// are bounded: a hit in a row the transcript does not draw would otherwise keep
-	// asking for frames forever.
-	waited, waitedWindow int
-	cache                []chatSearchMatch
-	cacheKey             string
+	cache              []chatSearchMatch
+	cacheKey           string
 	// scanTruncated means the synchronous scan hit its byte budget before the end
 	// of the transcript; the status must not present a partial search as complete.
 	scanTruncated    bool
@@ -123,14 +110,6 @@ const (
 	chatSearchMaxRegexCandidates = 8192
 )
 
-// chatSearchWaitFrames bounds how many frames a jump waits for the layout of the
-// row or block it scrolls to.
-const chatSearchWaitFrames = 3
-
-// chatSearchNextFrame is how soon the bar asks for the frame that lays out the
-// highlight it is about to scroll to.
-const chatSearchNextFrame = 8 * time.Millisecond
-
 // chatSearchCodeMaxBytes and chatSearchCodeMaxSpans bound the work a code block
 // drawn by the bar can ask of one frame: past them the block keeps the renderer's
 // own coloured drawing, and its hits stay findable without a mark.
@@ -147,12 +126,11 @@ func (a *desktop) openChatSearch(t *conversation) {
 	}
 	st := t.uiState()
 	st.CmdOpen, st.Mention.Open, st.SessionsOpen = false, false, false
+	a.publishComposerPickers(t)
 	st.Search.Open = true
-	a.chatSearchFocus = t.ID + "-search-query"
-	// The composer has to look unfocused now, or closing the bar could not give its
-	// focus back: the engine re-focuses a bound field when its value changes.
-	a.composerFocus, a.focusBack = "", ""
-	scheduleChatSearchReveal(&st.Search)
+	st.Search.openValue().Set(true)
+	a.focusValue().Set(t.ID + "-search-query")
+	a.updateChatSearch(t, true)
 }
 
 func (a *desktop) closeChatSearch(t *conversation) {
@@ -161,12 +139,8 @@ func (a *desktop) closeChatSearch(t *conversation) {
 	}
 	st := t.uiState()
 	s := &st.Search
-	s.Open = false
-	s.reveal, s.waited, s.waitedWindow = false, 0, 0
-	// The bar's per-frame caches describe a transcript that is no longer searched.
-	// Row handles stay for this page and are recycled as it changes; the engine
-	// keeps each registered binding until window close.
-	s.blockBound = false
+	s.Open, s.reveal = false, false
+	s.openValue().Set(false)
 	s.byMessage, s.cache, s.cacheKey = nil, nil, ""
 	s.codeCache = nil
 	s.markdownCache = nil
@@ -175,12 +149,8 @@ func (a *desktop) closeChatSearch(t *conversation) {
 	s.patternKey, s.pattern, s.patternErr = "", nil, nil
 	s.literal, s.literalPrefix, s.literalStarts, s.literalQuery = nil, nil, nil, ""
 	s.queryKey = memoOf[chatSearchQueryOptions, string]{}
-	a.chatSearchFocus = ""
-	// Both focus fields change in the frame the bar closes, and the engine walks
-	// them in map order: releasing the bar's field can clear the focus the composer
-	// was granted in the same pass. The composer asks for the caret again in the
-	// next frame, when that release is behind it.
-	a.composerFocus, a.focusBack = "", t.ID
+	a.updateChatSearch(t, false)
+	a.focusValue().Set(t.ID)
 }
 
 // chatSearchStep moves to the next or previous hit, round the ends.
@@ -198,11 +168,45 @@ func (a *desktop) chatSearchStep(t *conversation, delta int) {
 	} else {
 		s.Current = (s.Current + delta + len(matches)) % len(matches)
 	}
-	scheduleChatSearchReveal(s)
+	a.updateChatSearch(t, true)
 }
 
-func scheduleChatSearchReveal(s *chatSearch) {
-	s.reveal, s.waited, s.waitedWindow = true, 0, 0
+func (s *chatSearch) openValue() *ui.Signal[bool] {
+	if s.visible == nil {
+		s.visible = ui.NewSignal(s.Open)
+	}
+	return s.visible
+}
+
+func (s *chatSearch) changedValue() *ui.Signal[uint64] {
+	if s.revision == nil {
+		s.revision = ui.NewSignal(uint64(1))
+	}
+	return s.revision
+}
+
+// Unmatched rows keep their native Markdown mount as the query changes.
+func (s *chatSearch) messageRevision(message int) uint64 {
+	revision := s.changedValue().Get()
+	if s.Open && s.byMessage[message] {
+		return revision
+	}
+	return 0
+}
+
+func (a *desktop) updateChatSearch(t *conversation, jump bool) {
+	s := &t.uiState().Search
+	s.reveal = false
+	if s.Open {
+		if target, ok := a.chatSearchCurrent(t); jump && ok {
+			if row, list := t.rowOfMessage(target.Message), t.mountedChatList(); row >= 0 && list != nil {
+				s.reveal = true
+				list.HoldPlace()
+				list.ScrollTo(row, mygostyle.Start)
+			}
+		}
+	}
+	s.changedValue().Update(func(n uint64) uint64 { return n + 1 })
 }
 
 // chatSearchMatches returns the hits of the bar's query, memoised by the query
@@ -692,17 +696,23 @@ func (a *desktop) chatSearchStatus(t *conversation) string {
 }
 
 // chatSearchBar draws the bar above the transcript.
-func (a *desktop) chatSearchBar(c *ui.Context, t *conversation) {
+func (a *desktop) chatSearchBar(t *conversation) {
+	c := ui.Current()
 	s := &t.uiState().Search
 	th := c.Theme()
-	bar := ui.Row(c.Key(t.ID+"-search-bar")).Label(locales.Text("对话查找")).AlignItems(ui.Center).Gap(th.Space(1)).Wrap().
-		Padding(th.Space(1.5)).Background(th.Surface).Border(1, th.Border).Radius(th.Radius).
-		Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.18)).Shrink(0)
+
+	bar := ui.Row().Key(t.ID+"-search-bar").Label(locales.Text("对话查找")).Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(th.Space(1)), mygostyle.Wrap(true), mygostyle.Padding(th.Space(1.5)), mygostyle.Background(mygostyle.Palette.
+		Surface), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.
+		Border), mygostyle.Radius(th.Radius), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: 0, Color: mygostyle.RGBA(0, 0, 0, 0.18)}), mygostyle.NoShrink(true))
 	bar.Children(func() {
-		field := ui.TextInputBase(c.Key(t.ID+"-search-query"), &s.Query).
-			Width(th.Space(50)).MaxWidthPercent(100).MinWidth(80).Placeholder(locales.Text("在对话中查找")).Padding(th.Space(1), th.Space(2)).
-			Background(th.Background).Border(1, th.Border).Radius(th.Radius-2).FontSize(th.FontSize-1).
-			Label(locales.Text("在对话中查找")).FocusBind(&a.chatSearchFocus, t.ID+"-search-query")
+
+		query, commit := uikit.Bind(&s.Query)
+		field := ui.TextInputBase(query).Placeholder(locales.Text("在对话中查找"))
+		field.Key(t.ID+"-search-query").
+			Style(mygostyle.Width(th.Space(50)), mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.MinWidth(80), mygostyle.Padding(th.Space(1), th.Space(2)), mygostyle.Background(mygostyle.Palette.
+				Background), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.
+				Border), mygostyle.Radius(th.Radius-2), mygostyle.FontSize(th.FontSize-1)).
+			Label(locales.Text("在对话中查找")).FocusBind(a.focusValue(), t.ID+"-search-query")
 		field.OnTextKey(func(k ui.TextKey) bool {
 			switch k.Key {
 			case ui.KeyEscape:
@@ -718,45 +728,55 @@ func (a *desktop) chatSearchBar(c *ui.Context, t *conversation) {
 			}
 			return false
 		})
-		if field.Changed() {
+
+		field.OnChange(func() {
+			commit()
 			s.Current = 0
 			s.frameKey = ""
-			scheduleChatSearchReveal(s)
-		}
+			a.updateChatSearch(t, true)
+		})
 		toggle := func(on *bool, label, tip string) {
-			b := ui.ToggleBase(c, on).Cursor(ui.CursorPointer).Padding(th.Space(0.5), th.Space(1.5)).Radius(th.Radius - 2).Label(tip).Tooltip(tip).KeepFocus().MinWidth(0)
-			switch {
-			case *on:
-				b.Background(th.Accent.Alpha(0.2)).TextColor(th.Accent)
-			case b.Hovered():
-				// The pointer has to say a toggle is under it: a bare glyph in the
-				// bar looked like a label.
-				b.Background(th.Surface.Mix(th.Text, 0.10)).TextColor(th.Text)
-			default:
-				b.TextColor(a.secondaryInk())
-			}
-			b.Children(func() { ui.Text(c, label).FontSize(th.FontSize - 1) })
-			if b.Changed() {
+
+			value, commit := uikit.Bind(on)
+			b := ui.ToggleBase(value).Style(mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.Padding(th.Space(0.5), th.Space(1.5)), mygostyle.Radius(th.Radius-2), mygostyle.MinWidth(0)).Label(tip).Tooltip(tip).KeepFocus()
+			b.Style(mygostyle.TextColor(a.secondaryInk()), mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)), mygostyle.Dynamic(func() mygostyle.Attr {
+				if value.Get() {
+					return mygostyle.Of(mygostyle.Background(mygostyle.Palette.Accent.Alpha(0.2)), mygostyle.TextColor(mygostyle.Palette.Accent))
+				}
+				return mygostyle.Attr{}
+			}))
+			b.Children(func() { ui.Text(label).Style(mygostyle.FontSize(th.FontSize - 1)) })
+
+			b.OnChange(func() {
+				commit()
 				s.Current = 0
 				s.frameKey = ""
-				scheduleChatSearchReveal(s)
-			}
+				a.updateChatSearch(t, true)
+			})
 		}
 		toggle(&s.MatchCase, "Aa", locales.Text("区分大小写"))
 		toggle(&s.WholeWord, "ab", locales.Text("全词匹配"))
 		toggle(&s.Regexp, ".*", locales.Text("使用正则表达式"))
-		ui.Text(c, a.chatSearchStatus(t)).FontSize(th.FontSize - 2).TextColor(a.secondaryInk()).
-			FontFeatures("tnum").MinWidth(th.Space(16)).Role(ui.RoleStatus)
-		mutedIconAction(c, t.ID+"-search-prev", locales.Text("上一个匹配"), "arrowup", 24, func() { a.chatSearchStep(t, -1) }).Shrink(0)
-		mutedIconAction(c, t.ID+"-search-next", locales.Text("下一个匹配"), "arrowdown", 24, func() { a.chatSearchStep(t, 1) }).Shrink(0)
-		mutedIconAction(c, t.ID+"-search-close", locales.Text("关闭查找（Esc）"), "close", 24, func() { a.closeChatSearch(t) }).Shrink(0)
-		if hit, ok := a.chatSearchCurrent(t); ok && hit.Message >= 0 && hit.Message < len(t.Messages) {
-			before, match, after := chatSearchExcerpt(messageDisplayContent(t.Messages[hit.Message]), hit.Start, hit.End)
-			if match != "" {
-				ui.RichText(c, ui.Span{Text: before}, ui.Span{Text: match, Background: th.Accent, Color: th.Background, Radius: 3}, ui.Span{Text: after}).
-					FontSize(th.FontSize - 2).TextColor(a.secondaryInk()).MaxWidthPercent(100)
+
+		ui.Text(func() string { s.changedValue().Get(); return a.chatSearchStatus(t) }).Style(mygostyle.FontSize(th.FontSize-2), mygostyle.TextColor(a.secondaryInk()), mygostyle.FontFeatures("tnum"), mygostyle.MinWidth(th.Space(16))).Role(ui.RoleStatus)
+		mutedIconAction(t.ID+"-search-prev", locales.Text("上一个匹配"), "arrowup", 24, func() { a.chatSearchStep(t, -1) }).Style(mygostyle.NoShrink(true))
+		mutedIconAction(t.ID+"-search-next", locales.Text("下一个匹配"), "arrowdown", 24, func() { a.chatSearchStep(t, 1) }).Style(mygostyle.NoShrink(true))
+		mutedIconAction(t.ID+"-search-close", locales.Text("关闭查找（Esc）"), "close", 24, func() { a.closeChatSearch(t) }).Style(mygostyle.NoShrink(true))
+
+		ui.DynamicOn(s.changedValue().Get, func(uint64) {
+			if hit, ok := a.chatSearchCurrent(t); ok && hit.Message >= 0 && hit.Message < len(t.Messages) {
+				before, match, after := chatSearchExcerpt(messageDisplayContent(t.Messages[hit.Message]), hit.Start, hit.End)
+				if match != "" {
+
+					ui.RichText(func() {
+						ui.Text(before)
+						ui.Text(match).Style(mygostyle.Background(mygostyle.Palette.Accent), mygostyle.TextColor(mygostyle.Palette.Background), mygostyle.Radius(3))
+						ui.Text(after)
+					}).
+						Style(mygostyle.FontSize(th.FontSize-2), mygostyle.TextColor(a.secondaryInk()), mygostyle.MaxWidth(mygostyle.Percent(100)))
+				}
 			}
-		}
+		})
 	})
 }
 
@@ -825,20 +845,20 @@ func (a *desktop) beginChatSearchFrame(t *conversation) {
 // paragraph and heading blocks. List markers and quote indentation remain in the
 // native renderer; inline emphasis, code and links are rebuilt as rich text/link
 // children. Blocks containing unsupported inline objects are left untouched.
-func (a *desktop) chatSearchBlock(t *conversation, message int) func(c *ui.Context, doc *parser.Document, index int) bool {
-	return func(c *ui.Context, doc *parser.Document, index int) bool {
+func (a *desktop) chatSearchBlock(t *conversation, message int) func(doc *parser.Document, index int) bool {
+	return func(doc *parser.Document, index int) bool {
 		s := &t.uiState().Search
 		// The code-block hook of this message runs right after this one, so it can
 		// take the block's lines from the document instead of parsing again.
-		s.frameDoc, s.frameDocMessage = doc, message
+		s.frameDoc, s.frameDocMessage, s.frameBlock = doc, message, index
 		if doc.Block(index).Kind == parser.Table {
-			return a.chatSearchTable(c, t, message, doc, index)
+			return a.chatSearchTable(t, message, doc, index)
 		}
 		text, spans, sources, runs, base, ok := chatSearchBlockProjection(doc, index, message, s)
 		if !ok {
 			return false
 		}
-		a.chatSearchMark(c, t, message, doc.Block(index), text, spans, sources, runs, base)
+		a.chatSearchMark(t, message, doc.Block(index), text, spans, sources, runs, base)
 		return true
 	}
 }
@@ -943,11 +963,11 @@ func (s *chatSearch) syncCacheQuery() {
 // The text takes the Markdown theme's own font, size, line height and colour: a
 // block that measured differently would shift the transcript the moment the bar
 // opened, and the scroll that follows would look like a second, rigid jump.
-func (a *desktop) chatSearchMark(c *ui.Context, t *conversation, message int, block *parser.Block, text string, spans [][2]int, sources []int, runs []chatSearchMarkdownRun, base int) {
-	a.chatSearchMarkWeight(c, t, message, block, text, spans, sources, runs, base, 0)
+func (a *desktop) chatSearchMark(t *conversation, message int, block *parser.Block, text string, spans [][2]int, sources []int, runs []chatSearchMarkdownRun, base int) {
+	a.chatSearchMarkWeight(t, message, block, text, spans, sources, runs, base, 0)
 }
 
-func (a *desktop) chatSearchMarkWeight(c *ui.Context, t *conversation, message int, block *parser.Block, text string, spans [][2]int, sources []int, runs []chatSearchMarkdownRun, base, weightOverride int) {
+func (a *desktop) chatSearchMarkWeight(t *conversation, message int, block *parser.Block, text string, spans [][2]int, sources []int, runs []chatSearchMarkdownRun, base, weightOverride int) {
 	p := a.currentPalette()
 	current, hasCurrent := a.chatSearchCurrent(t)
 	size, weight, ink := a.chatSearchTextStyle(block)
@@ -963,13 +983,14 @@ func (a *desktop) chatSearchMarkWeight(c *ui.Context, t *conversation, message i
 		if messageOptions.Theme.CodeFont != "" {
 			codeFont = messageOptions.Theme.CodeFont
 		}
-		codeSize = messageOptions.Theme.FontSize * messageOptions.Theme.CodeSize
+		codeSize = messageOptions.Theme.FontSize * messageOptions.Theme.InlineCodeSize
 	}
-	pointed, pointedAt := -1, 0
-	view := ui.RichText(c).FillWidth().Font(nativeFontFamily()).FontSize(size).
-		LineHeight(readingLineHeight).TextColor(ink)
+	pointed := false
+
+	view := ui.RichText(func() {}).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Font(nativeFontFamily()), mygostyle.FontSize(size), mygostyle.LineHeight(readingLineHeight), mygostyle.TextColor(ink))
 	if weight > 0 {
-		view.FontWeight(weight)
+
+		view.Style(mygostyle.FontWeight(weight))
 	}
 	if block != nil && block.Kind == parser.Heading {
 		view.Role(ui.RoleHeading).Level(min(max(block.Level, 1), 6))
@@ -990,10 +1011,10 @@ func (a *desktop) chatSearchMarkWeight(c *ui.Context, t *conversation, message i
 				if left > at {
 					parts = append(parts, chatSearchStyledSpan(text[at:left], mapped, colors, codeFont, codeSize, ui.Span{}))
 				}
-				mark := ui.Span{Background: p.accent.Alpha(0.38)}
+				mark := ui.Span{Style: mygostyle.TextBackground(p.accent.Alpha(0.38))}
 				if hasCurrent && i < len(sources) && current.Start == sources[i] {
-					mark.Background, mark.Color = p.accent, c.Theme().Background
-					pointed, pointedAt = i, left
+					mark.Style = mygostyle.Of(mygostyle.TextBackground(p.accent), mygostyle.TextColor(mygostyle.Palette.Background))
+					pointed = true
 				}
 				parts = append(parts, chatSearchStyledSpan(text[left:right], mapped, colors, codeFont, codeSize, mark))
 				at = right
@@ -1005,77 +1026,67 @@ func (a *desktop) chatSearchMarkWeight(c *ui.Context, t *conversation, message i
 				continue
 			}
 			if mapped.link {
-				a.chatSearchLink(c, t, message, mapped.linkDest, mapped.linkPending, func() { ui.RichText(c, parts...) })
+				a.chatSearchLink(t, message, text[start:end], mapped.linkDest, mapped.linkPending, len(parts) > 1 || len(parts) == 1 && len(spans) == 1 && spans[0][0] <= start && spans[0][1] >= end)
 			} else {
-				ui.RichText(c, parts...)
+				ui.Spans(parts)
 			}
 		}
 	})
-	if pointed < 0 {
-		return
-	}
-	// Anchor the block that actually contains the selected visible run.
-	s := &t.uiState().Search
-	if s.blockHandle == nil {
-		s.blockHandle = &ui.Handle{}
-	}
-	s.blockMatch, s.blockBound = current, true
-	s.blockFrac = 0
-	if len(text) > 0 {
-		s.blockFrac = float32(pointedAt) / float32(len(text))
-	}
-	view.Bind(s.blockHandle)
-	if block != nil && block.Kind == parser.TableCell && s.reveal {
-		view.ScrollIntoView()
+	if pointed {
+		a.revealChatSearchBlock(t, view)
 	}
 }
 
-func (a *desktop) chatSearchLink(c *ui.Context, t *conversation, message int, dest string, pending bool, children func()) {
-	link := ui.Link(c, "", "")
-	if pending {
-		// A destination still being written is not clickable in the native renderer.
-	} else if strings.HasPrefix(dest, "#") {
-		if link.Clicked() && t.MD[message] != nil {
-			t.MD[message].Anchor = dest
-			t.MD[message].AnchorVersion++
-		}
-	} else if !strings.ContainsAny(dest, "\\\x00") && !strings.HasPrefix(dest, "//") {
-		if i := strings.IndexAny(dest, ":/?#"); i < 0 || dest[i] != ':' {
-			if c.Router() != nil {
-				link = ui.Link(c, "", dest)
+func (a *desktop) revealChatSearchBlock(t *conversation, view ui.Element) {
+	s := &t.uiState().Search
+	if s.reveal {
+		s.reveal = false
+		view.ScrollIntoView(ui.ScrollIntoViewOptions{Align: mygostyle.Start})
+	}
+}
+
+func (a *desktop) chatSearchLink(t *conversation, message int, text, dest string, pending, highlighted bool) {
+	attrs := []mygostyle.Attr{mygostyle.TextColor(a.readingColors().link)}
+	if highlighted {
+		attrs = append(attrs, mygostyle.TextBackground(a.currentPalette().accent.Alpha(0.38)))
+	}
+	if !pending {
+		if strings.HasPrefix(dest, "#") {
+			if anchor := t.uiState().Search.linkAnchors[message]; anchor != nil {
+				ui.Link(text, "").Style(attrs...).OnClick(func() { anchor.Set(dest) })
+				return
 			}
 		} else if ui.SafeToOpen(dest) {
-			link = ui.Link(c, "", dest)
+			ui.Link(text, dest).Style(attrs...)
+			return
 		}
 	}
-	link.TextColor(a.readingColors().link).Children(children)
+	ui.Text(text).Style(attrs...)
 }
 
 func chatSearchStyledSpan(text string, mapped chatSearchMarkdownRun, colors markdownColors, codeFont string, codeSize float32, mark ui.Span) ui.Span {
-	span := ui.Span{Text: text, Weight: 0}
+	var attrs []mygostyle.Attr
 	if mapped.bold {
-		span.Weight, span.Color = 600, colors.strong
+		attrs = append(attrs, mygostyle.FontWeight(600), mygostyle.TextColor(colors.strong))
 	}
-	span.Italic, span.Strikethrough = mapped.italic, mapped.strike
+	if mapped.italic {
+		attrs = append(attrs, mygostyle.Italic(true))
+	}
+	if mapped.strike {
+		attrs = append(attrs, mygostyle.Strikethrough(true))
+	}
 	if mapped.code {
-		span.Font, span.Size, span.Color = codeFont, codeSize, colors.code
-		span.Background = colors.codeBG
+		attrs = append(attrs, mygostyle.Font(codeFont), mygostyle.FontSize(codeSize), mygostyle.TextColor(colors.code), mygostyle.TextBackground(colors.codeBG))
 	}
 	if mapped.link {
-		span.Color, span.Underline = colors.link, true
+		attrs = append(attrs, mygostyle.TextColor(colors.link), mygostyle.Underline(true))
 	}
-	if mark.Background.A > 0 {
-		span.Background, span.Radius = mark.Background, mark.Radius
-		if mark.Color.A > 0 {
-			span.Color = mark.Color
-		}
-	}
-	return span
+	return ui.Span{Text: text, Style: mygostyle.Of(append(attrs, mark.Style)...)}
 }
 
 // chatSearchTextStyle mirrors the reading theme, so a replaced block measures as
 // the one it stands in for.
-func (a *desktop) chatSearchTextStyle(block *parser.Block) (size float32, weight int, ink ui.Color) {
+func (a *desktop) chatSearchTextStyle(block *parser.Block) (size float32, weight int, ink mygostyle.Color) {
 	colors := a.readingColors()
 	base, _ := readingSizes(a.config.MessageFontSize, a.config.CodeFontSize)
 	size, ink = base, colors.text
@@ -1101,13 +1112,15 @@ func (a *desktop) chatSearchTextStyle(block *parser.Block) (size float32, weight
 // Hit blocks retain token colours and the copy control. Their custom text runs
 // do not have the native code view's per-line Markdown selection map; closing the
 // search restores the full native code renderer.
-func (a *desktop) chatSearchCodeHook(t *conversation, message int, fallback func(*ui.Context, *markdown.CodeBlockView)) func(*ui.Context, *markdown.CodeBlockView) {
-	return func(c *ui.Context, block *markdown.CodeBlockView) {
-		if a.chatSearchCodeMark(c, t, message, block) {
+func (a *desktop) chatSearchCodeHook(t *conversation, message int, fallback func(*markdown.CodeBlockView)) func(*markdown.CodeBlockView) {
+	return func(block *markdown.CodeBlockView) {
+		if a.chatSearchCodeMark(t, message, block) {
 			return
 		}
 		if fallback != nil {
-			fallback(c, block)
+			fallback(block)
+		} else {
+			markdown.DefaultCodeBlock(block)
 		}
 	}
 }
@@ -1116,9 +1129,10 @@ func (a *desktop) chatSearchCodeHook(t *conversation, message int, fallback func
 // the block hook just saw, and reports whether it did. A block with no hit, one
 // too large to rescan every frame, or a query that does not compile keeps the
 // renderer's own drawing: the bar still finds and scrolls to those hits.
-func (a *desktop) chatSearchCodeMark(c *ui.Context, t *conversation, message int, block *markdown.CodeBlockView) bool {
+func (a *desktop) chatSearchCodeMark(t *conversation, message int, block *markdown.CodeBlockView) bool {
+	c := ui.Current()
 	s := &t.uiState().Search
-	lines, starts, spans, ok := chatSearchCodeLines(s, message, block)
+	lines, starts, spans, ok := chatSearchCodeLines(s, message, s.frameBlock)
 	if !ok {
 		return false
 	}
@@ -1136,8 +1150,8 @@ func (a *desktop) chatSearchCodeMark(c *ui.Context, t *conversation, message int
 	if hasCurrent && current.Message != message {
 		hasCurrent = false
 	}
-	box := ui.Column(c).Background(colors.panel).Border(1, colors.border).
-		Radius(c.Theme().Radius + 2).AlignSelf(ui.Stretch).Clip()
+
+	box := ui.Column().Style(mygostyle.Background(colors.panel), mygostyle.BorderWidth(1), mygostyle.BorderColor(colors.border), mygostyle.Radius(c.Theme().Radius+2), mygostyle.AlignSelf(mygostyle.Stretch), mygostyle.Overflow(mygostyle.Clip))
 	box.Role(ui.RoleGroup).Label(chatSearchCodeLabel(block.Language))
 	var tokenizer editor.Tokenizer
 	if language := editor.LanguageNamed(block.Language); language != nil && block.Language != "" {
@@ -1149,15 +1163,20 @@ func (a *desktop) chatSearchCodeMark(c *ui.Context, t *conversation, message int
 		plainToken = make([]editor.Token, 1)
 	}
 	box.Children(func() {
-		head := ui.Row(c).AlignItems(ui.Center).Padding(pad*0.35, pad*0.4, 0, pad)
+
+		head := ui.Row().Style(mygostyle.Align(mygostyle.Center), mygostyle.Padding(pad*0.35, pad*0.4, 0, pad))
 		head.Children(func() {
+
 			if block.Language != "" {
-				ui.Text(c, block.Language).FontSize(base * 0.8).TextColor(colors.muted).Unselectable()
+
+				ui.Text(block.Language).Style(mygostyle.FontSize(base*0.8), mygostyle.TextColor(colors.muted)).Unselectable()
 			}
-			ui.Spacer(c)
-			block.CopyButton(c)
+			ui.Spacer()
+			block.CopyButton()
 		})
-		ui.Column(c).Padding(pad*0.25, pad, pad, pad).Children(func() {
+
+		ui.Column().Style(mygostyle.Padding(pad*0.25, pad, pad, pad)).Children(func() {
+
 			for i, line := range lines {
 				parts := make([]ui.Span, 0, len(spans[i])*2+1)
 				tokens := []editor.Token(nil)
@@ -1170,9 +1189,9 @@ func (a *desktop) chatSearchCodeMark(c *ui.Context, t *conversation, message int
 					tokens = plainToken
 				}
 				at, pointedAt := 0, -1
-				appendSyntax := func(text string, color ui.Color, weight int, italic bool) {
+				appendSyntax := func(text string, color mygostyle.Color, weight int, italic bool) {
 					if text != "" {
-						parts = append(parts, ui.Span{Text: text, Color: color, Weight: weight, Italic: italic})
+						parts = append(parts, ui.Span{Text: text, Style: mygostyle.Of(mygostyle.TextColor(color), mygostyle.FontWeight(mygostyle.Weight(weight)), mygostyle.Italic(italic))})
 					}
 				}
 				for _, token := range tokens {
@@ -1194,9 +1213,9 @@ func (a *desktop) chatSearchCodeMark(c *ui.Context, t *conversation, message int
 							continue
 						}
 						appendSyntax(line[tokenAt:left], color, weight, italic)
-						run := ui.Span{Text: line[left:right], Background: p.accent.Alpha(0.38), Weight: weight, Italic: italic}
+						run := ui.Span{Text: line[left:right], Style: mygostyle.Of(mygostyle.TextBackground(p.accent.Alpha(0.38)), mygostyle.FontWeight(mygostyle.Weight(weight)), mygostyle.Italic(italic))}
 						if hasCurrent && current.Start == starts[i]+left {
-							run.Background, run.Color = p.accent, c.Theme().Background
+							run.Style = mygostyle.Of(mygostyle.TextBackground(p.accent), mygostyle.TextColor(mygostyle.Palette.Background), mygostyle.FontWeight(mygostyle.Weight(weight)), mygostyle.Italic(italic))
 							pointedAt = left
 						}
 						parts = append(parts, run)
@@ -1212,20 +1231,10 @@ func (a *desktop) chatSearchCodeMark(c *ui.Context, t *conversation, message int
 					// A blank line still holds the row: the block keeps its height.
 					parts = append(parts, ui.Span{Text: " "})
 				}
-				view := ui.RichText(c.Key(i), parts...).FillWidth().Font(codeFont).FontSize(codeSize).
-					LineHeight(readingCodeLineHeight).TextColor(colors.text)
+
+				view := ui.Spans(parts).Key(i).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Font(codeFont), mygostyle.FontSize(codeSize), mygostyle.LineHeight(readingCodeLineHeight), mygostyle.TextColor(colors.text))
 				if pointedAt >= 0 {
-					// Anchor the very line the hit is on, and how far into it the run sits:
-					// a jump then lands on the line instead of the top of the block.
-					if s.blockHandle == nil {
-						s.blockHandle = &ui.Handle{}
-					}
-					s.blockMatch, s.blockBound = current, true
-					s.blockFrac = 0
-					if len(line) > 0 {
-						s.blockFrac = float32(pointedAt) / float32(len(line))
-					}
-					view.Bind(s.blockHandle)
+					a.revealChatSearchBlock(t, view)
 				}
 			}
 		})
@@ -1246,24 +1255,24 @@ type chatSearchCode struct {
 // the bar should not redraw: no document, no query, no hit, or one too large to
 // rescan on every frame. The answer is memoised by the block's range, so the
 // frames of a still transcript render from the cache instead of rescanning.
-func chatSearchCodeLines(s *chatSearch, message int, block *markdown.CodeBlockView) (lines []string, starts []int, spans [][][2]int, ok bool) {
+func chatSearchCodeLines(s *chatSearch, message, index int) (lines []string, starts []int, spans [][][2]int, ok bool) {
 	doc := s.frameDoc
-	if s.frameDocMessage != message || doc == nil || block == nil || block.Index < 1 || block.Index >= doc.Len() {
+	if s.frameDocMessage != message || doc == nil || index < 1 || index >= doc.Len() {
 		return nil, nil, nil, false
 	}
 	if strings.TrimSpace(s.Query) == "" {
 		return nil, nil, nil, false
 	}
-	range0 := doc.Block(block.Index)
+	range0 := doc.Block(index)
 	if range0 == nil {
 		return nil, nil, nil, false
 	}
 	s.syncCacheQuery()
-	key := chatSearchCodeKey{chatSearchBlockKey: chatSearchBlockKey{Message: message, Start: range0.Start, End: range0.End}, Lines: doc.LineCount(block.Index)}
+	key := chatSearchCodeKey{chatSearchBlockKey: chatSearchBlockKey{Message: message, Start: range0.Start, End: range0.End}, Lines: doc.LineCount(index)}
 	if cached, hit := s.codeCache[key]; hit {
 		return cached.lines, cached.starts, cached.spans, cached.ok
 	}
-	cached := chatSearchCodeAt(doc, block.Index, s, message, range0.Start, range0.End)
+	cached := chatSearchCodeAt(doc, index, s, message, range0.Start, range0.End)
 	if s.codeCache == nil {
 		s.codeCache = map[chatSearchCodeKey]chatSearchCode{}
 	}
@@ -1382,84 +1391,4 @@ func (a *desktop) chatSearchCurrent(t *conversation) (chatSearchMatch, bool) {
 		return chatSearchMatch{}, false
 	}
 	return matches[min(max(s.Current, 0), len(matches)-1)], true
-}
-
-// chatSearchReveal scrolls the frame's current match into view, once the row
-// that holds it has bounds from the last frame. A jump is one scroll: the bar waits
-// for the layout it needs, bounded, and then scrolls to the best anchor it has.
-func (a *desktop) chatSearchReveal(c *ui.Context, t *conversation) {
-	st := t.uiState()
-	s := &st.Search
-	if !s.Open || !s.reveal {
-		return
-	}
-	matches := a.chatSearchMatches(t)
-	if len(matches) == 0 {
-		s.reveal = false
-		return
-	}
-	target := matches[min(max(s.Current, 0), len(matches)-1)]
-	if !st.built.holds(target.Message) {
-		// The list has not built this row: scroll to it and let the next frame
-		// lay out the block that holds the hit. This wait has its own budget, so
-		// reaching the row never eats the one the anchor needs.
-		if !a.awaitChatSearchFrame(c, &s.waitedWindow) {
-			a.endChatSearchJump(s)
-			return
-		}
-		if row := t.rowOfMessage(target.Message); row >= 0 {
-			st.List.ScrollTo(row, ui.Start)
-		}
-		return
-	}
-	viewport := t.Scroll.Bounds(c)
-	// The block that drew the hit is the precise anchor: a long reply hides the
-	// match far below its own first screen. It only counts when it was bound for
-	// this very hit, and only once a frame has laid it out.
-	if viewport.H > 0 && s.blockBound && s.blockMatch == target {
-		if bounds := s.blockHandle.Bounds(c); bounds.H > 0 {
-			a.scrollChatSearch(t, st, bounds.Y+bounds.H*s.blockFrac-viewport.Y-40)
-			return
-		}
-	}
-	// The window redraws only when something asks it to, so the wait asks for the
-	// frame that lays the anchor out instead of hanging on the next keystroke.
-	if a.awaitChatSearchFrame(c, &s.waited) {
-		return
-	}
-	a.endChatSearchJump(s)
-	if viewport.H <= 0 {
-		return
-	}
-	// A hit in a row the transcript folds away never gets a block anchor: the row
-	// itself is the closest the bar can get.
-	if handle := s.handles[target.Message]; handle != nil {
-		if bounds := handle.Bounds(c); bounds.H > 0 {
-			a.scrollChatSearch(t, st, bounds.Y-viewport.Y-40)
-		}
-	}
-}
-
-// awaitChatSearchFrame asks for the next frame while a jump still has frames to
-// spend waiting for layout, and reports whether it did.
-func (a *desktop) awaitChatSearchFrame(c *ui.Context, waited *int) bool {
-	if *waited >= chatSearchWaitFrames {
-		return false
-	}
-	*waited++
-	c.After(chatSearchNextFrame)
-	return true
-}
-
-// endChatSearchJump stops asking for frames for a jump that reached its limit.
-func (a *desktop) endChatSearchJump(s *chatSearch) {
-	s.reveal, s.waited, s.waitedWindow = false, 0, 0
-}
-
-// scrollChatSearch moves the transcript by delta, leaving the hit just below the
-// top edge, and ends the jump.
-func (a *desktop) scrollChatSearch(t *conversation, st *chatUI, delta float32) {
-	st.Follow = false
-	t.Scroll.Y = max(float32(0), t.Scroll.Y+delta)
-	a.endChatSearchJump(&st.Search)
 }

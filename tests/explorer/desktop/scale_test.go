@@ -9,6 +9,7 @@ import (
 	"time"
 
 	backend "ally-dev/internal/app"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,10 +30,11 @@ func onDemandTree(t *testing.T, rows int) (*desktop, *ui.Tester) {
 	}
 	a.fileChildren = map[string][]backend.FileEntry{"src": children}
 	a.reindexFileTree()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { a.fileTree(c) })
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() { a.fileTree() })
 	}, 320, 500)
 	tt.Frame()
 	return a, tt

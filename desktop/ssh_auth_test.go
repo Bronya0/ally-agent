@@ -29,7 +29,7 @@ func TestSSHAuthCanonicalID(t *testing.T) {
 	a.sshF.AuthWorkspace = t.TempDir()
 	// GetWorkspaceAllowedServers returns stable IDs, just as loadSSHAuth stores.
 	a.sshF.AuthDraft = map[string]bool{"node-id": true}
-	tt := ui.NewTester(func(c *ui.Context) { a.sshAuthDialog(c) }, 900, 700)
+	tt := ui.NewTester(func() { a.sshAuthDialog() }, 900, 700)
 	if err := tt.Click("dev"); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestSSHAuthLoadingCannotCommitOldDraft(t *testing.T) {
 		t.Fatal("an unready or mismatched draft changed grants")
 	}
 	a.sshF.AuthReady = false
-	tt := ui.NewTester(func(c *ui.Context) { a.sshAuthDialog(c) }, 900, 700)
+	tt := ui.NewTester(func() { a.sshAuthDialog() }, 900, 700)
 	if err := tt.Click("关闭 SSH 授权"); err != nil {
 		t.Fatal(err)
 	}

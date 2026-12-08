@@ -85,6 +85,7 @@ func (kind workspaceFileKind) hasMarkupToggle() bool {
 }
 
 func (a *desktop) setExplorerOpen(open bool) {
+	defer a.publishRoute()
 	if a.explorer == open {
 		return
 	}

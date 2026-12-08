@@ -3,6 +3,7 @@ package desktop
 import (
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"testing"
 )
@@ -32,9 +33,13 @@ func TestHistoryWorkspaceAlwaysCreatesNewTab(t *testing.T) {
 
 func TestWorkspaceMenuOpensToLeftAndDistinguishesSameNames(t *testing.T) {
 	a := &desktop{sessions: []backend.SessionIndexEntry{{Workspace: "C:/work/cam"}, {Workspace: "C:/other/cam"}, {Workspace: "C:/work/cam"}}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Absolute().Left(500).Top(10).Children(func() {
-			a.workspaceHistoryMenu(c.Key("add"), ui.AnchorBottomRight, ui.AnchorTopRight, func(b ui.Element) { b.Size(30, 30).Label("add") })
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Position(s.Absolute), s.Left(500), s.Top(10)).Children(func() {
+
+			a.workspaceHistoryMenu(s.AnchorBottomRight, s.AnchorTopRight, func(b ui.Element) {
+
+				b.Style(s.Width(30), s.Height(30)).Label("add")
+			})
 		})
 	}, 600, 500)
 	if err := tt.Click("add"); err != nil {
@@ -66,9 +71,13 @@ func TestWorkspaceMenuOpensToLeftAndDistinguishesSameNames(t *testing.T) {
 // workspace, so the press on its delete button must reach that button alone.
 func TestWorkspaceMenuDeleteDoesNotOpenTheWorkspace(t *testing.T) {
 	a := &desktop{sessions: []backend.SessionIndexEntry{{Workspace: "C:/work/cam"}}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Absolute().Left(500).Top(10).Children(func() {
-			a.workspaceHistoryMenu(c.Key("add"), ui.AnchorBottomRight, ui.AnchorTopRight, func(b ui.Element) { b.Size(30, 30).Label("add") })
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Position(s.Absolute), s.Left(500), s.Top(10)).Children(func() {
+
+			a.workspaceHistoryMenu(s.AnchorBottomRight, s.AnchorTopRight, func(b ui.Element) {
+
+				b.Style(s.Width(30), s.Height(30)).Label("add")
+			})
 		})
 	}, 600, 500)
 	if err := tt.Click("add"); err != nil {
@@ -79,13 +88,13 @@ func TestWorkspaceMenuDeleteDoesNotOpenTheWorkspace(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing row: %v", tt.Texts())
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	del, ok := tt.Find(locales.Text(workspaceDeleteHint))
 	if !ok {
 		t.Fatalf("history row has no delete action: %v", tt.Texts())
 	}
-	tt.ClickAt(del.X+del.W/2, del.Y+del.H/2)
+	tt.ClickAt(ui.Point{X: del.X + del.W/2, Y: del.Y + del.H/2})
 	tt.Frame()
 	if len(a.tabs) != 0 {
 		t.Fatalf("the delete action opened the workspace: %v", a.tabs)
@@ -104,10 +113,11 @@ func TestWorkspaceMenuSwitchesEntryWithoutTwoPanels(t *testing.T) {
 		tabs:     []*conversation{{ID: "first", Workspace: "work"}},
 		sessions: []backend.SessionIndexEntry{{Workspace: "work"}},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.headerBar(c)
+		a.headerBar()
 	}, 900, 120)
 
 	if err := tt.Click("打开工作区历史"); err != nil {

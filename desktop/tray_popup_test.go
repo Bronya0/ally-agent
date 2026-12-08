@@ -13,9 +13,10 @@ func TestDrawnTrayMenuSelectsProxyAndActions(t *testing.T) {
 		index int
 	}{{"跟随系统代理", 7}, {"project", 5}, {"打开主窗口", 2}} {
 		t.Run(tc.label, func(t *testing.T) {
-			open, choice := true, -1
+			open, choice := ui.NewSignal(true), -1
 			a := &desktop{ready: true, tabs: []*conversation{{ID: "tab", Workspace: "project"}}}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.DisableAnimations()
 				c.SetTheme(uikit.TrayMenuTheme(nativeFontFamily()).WithPreferences(c.Preferences()))
 				items := a.trayMenuItems()
@@ -26,9 +27,8 @@ func TestDrawnTrayMenuSelectsProxyAndActions(t *testing.T) {
 						entries[i].Children = append(entries[i].Children, uikit.TrayMenuEntry{Key: child.Key, Label: child.Label, AccessibilityLabel: child.AccessibilityLabel, Icon: child.Icon, StatusColor: child.StatusColor, Checkable: child.Checkable, Checked: child.Checked, Disabled: child.Disabled})
 					}
 				}
-				if got := uikit.TrayMenu(c.Key("tray-menu"), &open, "Ally", entries); got >= 0 {
-					choice = got
-				}
+
+				uikit.TrayMenu(open, "Ally", entries, func(got int) { choice = got })
 			}, 500, 300)
 			if tc.label == "跟随系统代理" {
 				if err := tt.Click("网络代理"); err != nil {
@@ -43,8 +43,8 @@ func TestDrawnTrayMenuSelectsProxyAndActions(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if open || choice != tc.index {
-				t.Fatalf("open=%v choice=%d, want false/%d", open, choice, tc.index)
+			if open.Peek() || choice != tc.index {
+				t.Fatalf("open=%v choice=%d, want false/%d", open.Peek(), choice, tc.index)
 			}
 		})
 	}

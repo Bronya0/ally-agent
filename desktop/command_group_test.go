@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"testing"
 )
@@ -17,13 +18,12 @@ func TestLocalCommandGroupPreservesCardsOnExpansion(t *testing.T) {
 		for i := 0; i < count; i++ {
 			conv.Messages = append(conv.Messages, groupCommand(fmt.Sprint(i), "command", "success"))
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(a.theme())
 			c.DisableAnimations()
-			ui.Column(c).FillWidth().Padding(20).Children(func() {
-				for i := range conv.Messages {
-					a.messageRow(c, conv, i, newTranscriptRows(conv))
-				}
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Children(func() {
+				a.chatMessages(conv, 0)
 			})
 		}, 700, 700)
 		title := "执行命令"
@@ -55,13 +55,12 @@ func TestCommandGroupsStopAtRemoteAndProse(t *testing.T) {
 	} {
 		a := &desktop{}
 		conv := &conversation{ID: "boundaries", Messages: []map[string]any{groupCommand("first", "Bash", "success"), mid, groupCommand("last", "command", "error")}}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(a.theme())
 			c.DisableAnimations()
-			ui.Column(c).FillWidth().Padding(20).Children(func() {
-				for i := range conv.Messages {
-					a.messageRow(c, conv, i, newTranscriptRows(conv))
-				}
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Children(func() {
+				a.chatMessages(conv, 0)
 			})
 		}, 700, 600)
 		n := 0
@@ -89,14 +88,12 @@ func TestCommandGroupStaysCollapsedThroughoutExecution(t *testing.T) {
 	a := &desktop{}
 	msg := groupCommand("live", "command", "pending")
 	conv := &conversation{ID: "lifecycle", Messages: []map[string]any{msg}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).FillWidth().Padding(20).Children(func() {
-			rows := newTranscriptRows(conv)
-			for i := range conv.Messages {
-				a.messageRow(c, conv, i, rows)
-			}
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Children(func() {
+			a.chatMessages(conv, 0)
 		})
 	}, 700, 700)
 	check := func(title string) {
@@ -108,6 +105,7 @@ func TestCommandGroupStaysCollapsedThroughoutExecution(t *testing.T) {
 	check("")
 	for _, state := range []string{"running", "success", "error", "cancelled"} {
 		msg["status"] = state
+		conv.refreshTranscriptTool(0, -1)
 		tt.Frame()
 		if state == "running" {
 			check("")
@@ -116,6 +114,8 @@ func TestCommandGroupStaysCollapsedThroughoutExecution(t *testing.T) {
 		}
 	}
 	conv.Messages = append(conv.Messages, groupCommand("next", "Bash", "running"))
+	conv.markHistoryAt(1)
+	conv.refreshTranscriptTool(0, -1)
 	tt.Frame()
 	check("执行命令")
 	// A live group can be expanded through its visible fallback description.
@@ -126,6 +126,7 @@ func TestCommandGroupStaysCollapsedThroughoutExecution(t *testing.T) {
 		t.Fatal("expanded group does not show live command")
 	}
 	conv.Messages[1]["status"] = "success"
+	conv.refreshTranscriptTool(1, -1)
 	tt.Frame()
 	if !tt.HasText("echo next") || tt.HasText("OUTPUT-next") {
 		t.Fatal("completion changed expanded group")
@@ -198,14 +199,12 @@ func TestReadsAndCommandsShareOneGroup(t *testing.T) {
 		mixedReadTool("mixed-read", "main.go"),
 		groupCommand("mixed-cmd", "command", "success"),
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).FillWidth().Padding(20).Children(func() {
-			rows := newTranscriptRows(conv)
-			for i := range conv.Messages {
-				a.messageRow(c, conv, i, rows)
-			}
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Children(func() {
+			a.chatMessages(conv, 0)
 		})
 	}, 700, 600)
 	if !tt.HasText("读取文件") || !tt.HasText("执行命令") {
@@ -223,6 +222,7 @@ func TestReadsAndCommandsShareOneGroup(t *testing.T) {
 	}
 	conv.uiState().ToolOpen["mixed-cmd"] = true
 	conv.uiState().CommandDetails = map[string]*commandDetail{"mixed-cmd": {Result: map[string]any{"stdout": "OUTPUT-mixed"}}}
+	conv.refreshTranscriptTool(1, -1)
 	tt.Frame()
 	if !tt.HasText("OUTPUT-mixed") {
 		t.Fatalf("expanded command output: %v", tt.Texts())

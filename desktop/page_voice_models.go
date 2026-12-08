@@ -9,34 +9,36 @@ import (
 
 	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *desktop) voiceModelsSection(c *ui.Context) {
+func (a *desktop) voiceModelsSection() {
 	a.ensureVoiceModels()
 	s := a.voiceModels
 	query := strings.ToLower(strings.TrimSpace(a.modelSearch))
 	count := 0
+
 	for i, m := range s.models {
 		if query != "" && !strings.Contains(strings.ToLower(m.Name+" "+m.Provider+" "+m.Endpoint+" "+m.Model), query) {
 			continue
 		}
 		count++
 		idx, m := i, m
-		rowCard(c, "voice-model-"+m.ID, func() {
-			ui.Row(c).Gap(gapInline).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, voiceModelLabel(m)).FontSize(fsBody).Bold()
-				neutralChip(c, backend.VoiceKindLabel(m.Kind))
-				neutralChip(c, backend.VoiceDeploymentLabel(m.Deployment))
-				neutralChip(c, backend.VoiceProtocolLabel(m.Protocol))
-				ui.Spacer(c)
-				cardFlat(c, locales.Text("编辑")).Disabled(s.busy).OnClick(func() { s.open(idx) })
-				cardDanger(c, locales.Text("删除")).Disabled(s.busy).OnClick(func() { a.deleteVoiceModel(idx) })
+		rowCard("voice-model-"+m.ID, func() {
+			ui.Row().Style(style.Gap(gapInline), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				ui.Text(voiceModelLabel(m)).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
+				neutralChip(backend.VoiceKindLabel(m.Kind))
+				neutralChip(backend.VoiceDeploymentLabel(m.Deployment))
+				neutralChip(backend.VoiceProtocolLabel(m.Protocol))
+				ui.Spacer()
+				cardFlat(locales.Text("编辑")).Disabled(s.busy).OnClick(func() { s.open(idx) })
+				cardDanger(locales.Text("删除")).Disabled(s.busy).OnClick(func() { a.deleteVoiceModel(idx) })
 			})
 			lines := s.rowLines(m)
-			fieldNote(c, lines.providerLine, a.secondaryInk())
+			fieldNote(lines.providerLine, a.secondaryInk())
 			if lines.modelLine != "" {
-				fieldNote(c, lines.modelLine, a.secondaryInk())
+				fieldNote(lines.modelLine, a.secondaryInk())
 			}
 		})
 	}
@@ -44,14 +46,14 @@ func (a *desktop) voiceModelsSection(c *ui.Context) {
 		// count only counts search hits, so it cannot answer "is anything configured?".
 		// A typo used to hide every row behind 尚未配置语音模型 and read as lost config.
 		if len(s.models) == 0 {
-			emptyState(c, locales.Text("尚未配置语音模型"), "", a.secondaryInk())
+			emptyState(locales.Text("尚未配置语音模型"), "", a.secondaryInk())
 		} else {
-			emptyState(c, locales.Text("没有匹配的语音模型"), locales.Text("清空上方搜索框可查看全部语音模型。"), a.secondaryInk())
+			emptyState(locales.Text("没有匹配的语音模型"), locales.Text("清空上方搜索框可查看全部语音模型。"), a.secondaryInk())
 		}
 	}
 }
 
-func (a *desktop) voiceModelsDialog(c *ui.Context) {
+func (a *desktop) voiceModelsDialog() {
 	a.ensureVoiceModels()
 	s := a.voiceModels
 	if !s.formOpen {
@@ -65,13 +67,14 @@ func (a *desktop) voiceModelsDialog(c *ui.Context) {
 	// so asking for it three times per frame was pure waste. The body and the footer
 	// are separate closures, so it has to live outside both.
 	verified := a.endpointVerified(s)
-	formDialog(c, &s.formOpen, widthModal, 680, title, "", func() {
+	a.formDialog(&s.formOpen, widthModal, 680, title, "", func() {
 		protocol, _ := backend.VoiceProtocolSpec(s.draft.Protocol)
-		ui.Row(c.Key("voice-kind-row")).Gap(gapField).AlignItems(ui.Center).Children(func() {
-			fieldLabel(c, locales.Text("类别"))
-			neutralChip(c, backend.VoiceKindLabel(s.draft.Kind))
+		ui.Row().Key("voice-kind-row").Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+			fieldLabel(locales.Text("类别"))
+			neutralChip(backend.VoiceKindLabel(s.draft.Kind))
 		})
-		uikit.SelectField(c.Key("voice-preset-select"), &s.preset, s.presetOptions, a.secondaryInk()).Label(locales.Text("服务预设")).FillWidth().OnChange(func() {
+
+		uikit.SelectField(&s.preset, s.presetOptions, a.secondaryInk()).Key("voice-preset-select").Label(locales.Text("服务预设")).Style(style.Width(style.Fill)).OnChange(func() {
 			preset, ok := backend.VoiceProviderPresetSpec(s.preset)
 			if !ok {
 				return
@@ -80,12 +83,13 @@ func (a *desktop) voiceModelsDialog(c *ui.Context) {
 			s.applyVoicePreset(preset, s.presetMode)
 			protocol, _ = backend.VoiceProtocolSpec(s.draft.Protocol)
 		})
+
 		if preset, ok := backend.VoiceProviderPresetSpec(s.preset); ok && len(preset.Modes) > 0 {
-			ui.Row(c.Key("voice-preset-modes")).Gap(gapInline).AlignItems(ui.Center).Children(func() {
-				fieldLabel(c, locales.Text("模式"))
+			ui.Row().Key("voice-preset-modes").Style(style.Gap(gapInline), style.Align(style.Center)).Children(func() {
+				fieldLabel(locales.Text("模式"))
 				for _, mode := range preset.Modes {
 					mode := mode
-					choiceButton(c, "voice-preset-mode-"+mode.ID, locales.Text(mode.Label), s.presetMode == mode.ID, c.Theme().Accent).OnClick(func() {
+					choiceButton("voice-preset-mode-"+mode.ID, locales.Text(mode.Label), s.presetMode == mode.ID, style.Palette.Accent).OnClick(func() {
 						s.presetMode = mode.ID
 						s.draft = preset.Apply(s.draft, mode.ID)
 						s.endpointState, s.endpointChecked = "", false
@@ -94,71 +98,74 @@ func (a *desktop) voiceModelsDialog(c *ui.Context) {
 				}
 			})
 		}
-		ui.Row(c.Key("voice-protocol-chip")).Gap(gapInline).AlignItems(ui.Center).Children(func() {
-			neutralChip(c, backend.VoiceProtocolLabel(s.draft.Protocol))
+		ui.Row().Key("voice-protocol-chip").Style(style.Gap(gapInline), style.Align(style.Center)).Children(func() {
+			neutralChip(backend.VoiceProtocolLabel(s.draft.Protocol))
 			if s.draft.Model != "" && protocol.Uses(backend.VoiceFieldModel) {
-				neutralChip(c, s.draft.Model)
+				neutralChip(s.draft.Model)
 			}
-			ui.Spacer(c)
-			fieldNote(c, locales.Text("只需填 API Key"), a.secondaryInk())
+			ui.Spacer()
+			fieldNote(locales.Text("只需填 API Key"), a.secondaryInk())
 		})
+
 		if s.draft.Endpoint != "" && !s.endpointEditing {
 			// A preset already points at the right route; editing is opt-in so the
 			// common path never risks a typo in the URL.
-			ui.Row(c.Key("voice-endpoint-readonly")).Gap(gapField).AlignItems(ui.Center).Children(func() {
-				fieldLabelRequired(c, "Endpoint")
-				ui.Text(c, s.draft.Endpoint).FontSize(fsTiny).TextColor(a.secondaryInk()).Selectable().Grow(1)
-				cardFlat(c, locales.Text("修改")).OnClick(func() { s.endpointEditing = true })
+			ui.Row().Key("voice-endpoint-readonly").Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+				fieldLabelRequired("Endpoint")
+
+				ui.Text(s.draft.Endpoint).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Grow(1)).Selectable()
+				cardFlat(locales.Text("修改")).OnClick(func() { s.endpointEditing = true })
 			})
 		} else {
-			fieldRowRequired(c, "voice-endpoint", "Endpoint", &s.draft.Endpoint)
+			fieldRowRequired("voice-endpoint", "Endpoint", &s.draft.Endpoint)
 		}
+
 		if protocol.Uses(backend.VoiceFieldModel) {
-			ui.Column(c).Gap(gapTight).Children(func() {
+			ui.Column().Style(style.Gap(gapTight)).Children(func() {
 				// The label is drawn for every route so the row keeps one shape; only
 				// the routes that need a name carry the marker.
 				if voiceModelNameRequired(s.draft) {
-					fieldLabelRequired(c, locales.Text("模型名"))
+					fieldLabelRequired(locales.Text("模型名"))
 				} else {
-					fieldLabel(c, locales.Text("模型名"))
+					fieldLabel(locales.Text("模型名"))
 				}
-				ui.Row(c.Key("voice-model-row")).Gap(gapField).AlignItems(ui.End).Children(func() {
-					uikit.ComboboxField(c.Key("voice-model"), s.draft.Model, s.modelOptions(), locales.Text("模型名"), locales.Text("拉取或手填模型名"), func(value string) { s.draft.Model = value }, a.secondaryInk()).Grow(1)
-					choiceButton(c, "voice-model-all", locales.Text("全部"), s.includeAllModels, c.Theme().Accent).OnClick(func() { s.includeAllModels = !s.includeAllModels })
-					flatBusy(c, locales.Text("拉取模型"), s.fetchBusy, s.fetchBusy || s.busy).OnClick(func() { a.fetchVoiceModelList() })
+				ui.Row().Key("voice-model-row").Style(style.Gap(gapField), style.Align(style.End)).Children(func() {
+					uikit.ComboboxField(s.draft.Model, s.modelOptions(), locales.Text("模型名"), locales.Text("拉取或手填模型名"), func(value string) { s.draft.Model = value }, a.secondaryInk()).Key("voice-model").Style(style.Grow(1))
+					choiceButton("voice-model-all", locales.Text("全部"), s.includeAllModels, style.Palette.Accent).OnClick(func() { s.includeAllModels = !s.includeAllModels })
+					flatBusy(locales.Text("拉取模型"), s.fetchBusy, s.fetchBusy || s.busy).OnClick(func() { a.fetchVoiceModelList() })
 				})
 				if s.fetchNote != "" {
-					fieldNote(c, s.fetchNote, a.secondaryInk())
+					fieldNote(s.fetchNote, a.secondaryInk())
 				}
 			})
 		}
 		if protocol.Uses(backend.VoiceFieldAPIKey) {
-			fieldRow(c, "voice-api-key", "API Key", &s.draft.APIKey, true)
+			fieldRow("voice-api-key", "API Key", &s.draft.APIKey, true)
 		}
-		fieldNote(c, locales.Text("Endpoint 检查不会上传录音；通过后可开始麦克风录音测试。"), a.secondaryInk())
+		fieldNote(locales.Text("Endpoint 检查不会上传录音；通过后可开始麦克风录音测试。"), a.secondaryInk())
 		if s.endpointState != "" {
-			fieldNote(c, s.endpointState, a.secondaryInk())
+			fieldNote(s.endpointState, a.secondaryInk())
 		}
 		if s.endpointChecked && !verified {
-			fieldNote(c, locales.Text("连接参数已修改，请重新测试 Endpoint。"), colDanger())
+			fieldNote(locales.Text("连接参数已修改，请重新测试 Endpoint。"), colDanger())
 		}
 	}, func() {
-		flatBusy(c, locales.Text("测试 Endpoint"), s.endpointBusy, s.busy || s.endpointBusy || s.testBusy).OnClick(func() { a.testVoiceEndpoint() })
-		primaryBusy(c, locales.Text("测试转写效果"), s.endpointBusy || s.testBusy, s.busy || s.endpointBusy || s.testBusy || !verified).OnClick(func() { a.openVoiceRecorder() })
-		flat(c, locales.Text("取消")).OnClick(func() { a.cancelVoiceRecording(); s.formOpen = false })
-		primaryBusy(c, map[bool]string{true: locales.Text("添加"), false: locales.Text("保存修改")}[s.editing < 0], s.busy, s.busy || s.endpointBusy || s.testBusy || s.recording != nil).OnClick(func() { a.saveVoiceModels() })
+		flatBusy(locales.Text("测试 Endpoint"), s.endpointBusy, s.busy || s.endpointBusy || s.testBusy).OnClick(func() { a.testVoiceEndpoint() })
+		primaryBusy(locales.Text("测试转写效果"), s.endpointBusy || s.testBusy, s.busy || s.endpointBusy || s.testBusy || !verified).OnClick(func() { a.openVoiceRecorder() })
+		flat(locales.Text("取消")).OnClick(func() { a.cancelVoiceRecording(); s.formOpen = false })
+		primaryBusy(map[bool]string{true: locales.Text("添加"), false: locales.Text("保存修改")}[s.editing < 0], s.busy, s.busy || s.endpointBusy || s.testBusy || s.recording != nil).OnClick(func() { a.saveVoiceModels() })
 	}, func() { a.cancelVoiceRecording() })
 }
 
-func (a *desktop) voiceRecorderDialog(c *ui.Context) {
+func (a *desktop) voiceRecorderDialog() {
 	s := a.voiceModels
 	if s == nil || !s.recorderOpen {
 		return
 	}
-	dialog := modalCard(c, &s.recorderOpen, widthModal, func() {
-		modalTitle(c, locales.Text("语音转写测试"), s.draft.Name+" · "+s.draft.Model)
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(gapSection).Children(func() {
-			ui.Box(c.Key("voice-recorder-mic")).Size(68, 68).Radius(34).Background(selectionFill(c.Theme().Accent)).Children(func() { iconGlyph(c, "microphone", 32).TextColor(c.Theme().Accent) })
+	a.modalCard(&s.recorderOpen, widthModal, func() {
+		modalTitle(locales.Text("语音转写测试"), s.draft.Name+" · "+s.draft.Model)
+		ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapSection)).Children(func() {
+			ui.Box().Key("voice-recorder-mic").Style(style.Width(68), style.Height(68), style.Radius(34), style.Background(selectionFill(style.Palette.Accent))).Children(func() { iconGlyph("microphone", 32).Style(style.TextColor(style.Palette.Accent)) })
 			status := locales.Text("准备录音")
 			if s.recording != nil {
 				// The elapsed second lives in an atomic, so the clock tick only repaints.
@@ -168,36 +175,36 @@ func (a *desktop) voiceRecorderDialog(c *ui.Context) {
 			} else if s.recordState != "" {
 				status = s.recordState
 			}
-			ui.Text(c, status).FontSize(fsBody).Bold()
-			voiceWaveform(c, s, a.currentPalette().accent, colLine(a))
-			fieldNote(c, locales.Text("点击开始后实时显示麦克风波形，最长录音 20 秒；停止后显示转写结果。"), a.secondaryInk())
+			ui.Text(status).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
+			voiceWaveform(s, a.currentPalette().accent, colLine(a))
+			fieldNote(locales.Text("点击开始后实时显示麦克风波形，最长录音 20 秒；停止后显示转写结果。"), a.secondaryInk())
 		})
+
 		if s.transcript != "" {
-			card(c, "voice-transcript-result", func() {
-				sectionTitle(c, locales.Text("识别结果"))
-				ui.Text(c, s.transcript).FontSize(fsBody).Selectable().Wrap()
+			card("voice-transcript-result", func() {
+				sectionTitle(locales.Text("识别结果"))
+				ui.Text(s.transcript).Style(style.FontSize(fsBody)).Selectable()
 			})
 		}
-		ui.Row(c).Gap(gapField).Justify(ui.End).Children(func() {
+		ui.Row().Style(style.Gap(gapField), style.Justify(style.End)).Children(func() {
 			if s.recording != nil {
-				primaryBusy(c, locales.Text("停止并转写"), s.testBusy, s.testBusy).OnClick(func() { a.stopVoiceRecording() })
+				primaryBusy(locales.Text("停止并转写"), s.testBusy, s.testBusy).OnClick(func() { a.stopVoiceRecording() })
 			} else if s.testBusy {
-				primaryBusy(c, locales.Text("正在处理…"), true, true)
+				primaryBusy(locales.Text("正在处理…"), true, true)
 			} else {
-				primary(c, locales.Text("开始录音")).Disabled(!a.endpointVerified(s)).OnClick(func() { a.testVoiceModel() })
+				primary(locales.Text("开始录音")).Disabled(!a.endpointVerified(s)).OnClick(func() { a.testVoiceModel() })
 			}
-			flat(c, locales.Text("关闭")).OnClick(func() { a.cancelVoiceRecording(); s.recorderOpen = false })
+			flat(locales.Text("关闭")).OnClick(func() { a.cancelVoiceRecording(); s.recorderOpen = false })
 		})
-	})
-	if dialog.Dismissed() {
+	}, func() {
 		a.cancelVoiceRecording()
 		s.recorderOpen = false
-	}
+	})
 }
 
-func voiceWaveform(c *ui.Context, s *voiceModelsState, accent, line ui.Color) {
+func voiceWaveform(s *voiceModelsState, accent, line style.Color) {
 	active := s.recording != nil
-	ui.Box(c.Key("voice-input-waveform")).FillWidth().Height(94).Radius(radiusCard).Background(c.Theme().Surface).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box().Key("voice-input-waveform").Style(style.Width(style.Fill), style.Height(94), style.Radius(radiusCard), style.Background(style.Palette.Surface)).Draw(func(p *ui.Painter, r ui.Rect) {
 		if active {
 			p.AnimationFrameRate(30)
 		}

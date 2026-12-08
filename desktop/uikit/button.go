@@ -6,9 +6,12 @@ package uikit
 // 什么都不做。调用点只说明"这是什么语气"，不碰颜色和间距，这样换主题或调整
 // 描边只需要改这一处。
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// ButtonVariant 是按钮的语气。
+)
 
-// ButtonVariant 是按钮的语气。
 type ButtonVariant int
 
 const (
@@ -43,21 +46,22 @@ const (
 // 走按钮本身配色的调用点（上下文用量条会随窗口填充度转黄、转红）。
 //
 // 图标可为 nil；有图标时画在标签前面，跟着文字一起变色。
-func Button(c *ui.Context, key any, label string, variant ButtonVariant, small bool, icon *ui.SVG) (ui.Element, ui.Element) {
-	return ButtonWithOptions(c, key, label, variant, small, icon, ActionOptions{})
+func Button(key any, label string, variant ButtonVariant, small bool, icon *ui.SVG) (ui.Element, ui.Element) {
+	return ButtonWithOptions(key, label, variant, small, icon, ActionOptions{})
 }
 
 // ButtonWithOptions preserves Button's app-wide styles while adding states
 // such as loading and disabled without each page composing its own control.
-func ButtonWithOptions(c *ui.Context, key any, label string, variant ButtonVariant, small bool, icon *ui.SVG, options ActionOptions) (ui.Element, ui.Element) {
+func ButtonWithOptions(key any, label string, variant ButtonVariant, small bool, icon *ui.SVG, options ActionOptions) (ui.Element, ui.Element) {
+	b := ui.ButtonBase()
 	if key != nil {
-		c = c.Key(key)
+		b.Key(key)
 	}
-	return ButtonOn(c, ui.ButtonBase(c), label, variant, small, icon, options)
+	return ButtonOn(b, label, variant, small, icon, options)
 }
 
 // ButtonOn shares Button's chrome with controls that own their trigger.
-func ButtonOn(c *ui.Context, trigger ui.Element, label string, variant ButtonVariant, small bool, icon *ui.SVG, options ActionOptions) (ui.Element, ui.Element) {
+func ButtonOn(trigger ui.Element, label string, variant ButtonVariant, small bool, icon *ui.SVG, options ActionOptions) (ui.Element, ui.Element) {
 	o := options
 	o.Style = Tertiary
 	o.Small = small
@@ -72,7 +76,7 @@ func ButtonOn(c *ui.Context, trigger ui.Element, label string, variant ButtonVar
 	case ButtonGhost:
 		o.Style = Quaternary
 	}
-	b, text := actionPartsOn(c, trigger, label, o)
+	b, text := actionPartsOn(trigger, label, o)
 	return b, text
 }
 
@@ -98,48 +102,38 @@ const IconGlyphScale float32 = 0.62
 
 // IconButton 是唯一无字方块按钮工厂：和 Button 同一套圆角、悬停渐变和
 // 图标缩放比例，尺寸由调用方定。
-func IconButton(c *ui.Context, id, tip string, icon *ui.SVG, size float32, tone IconTone, fn func(), ink ...ui.Color) ui.Element {
-	return IconButtonSized(c, id, tip, icon, size, size*IconGlyphScale, tone, fn, ink...)
+func IconButton(id, tip string, icon *ui.SVG, size float32, tone IconTone, fn func(), ink ...s.Color) ui.Element {
+	return IconButtonSized(id, tip, icon, size, size*IconGlyphScale, tone, fn, ink...)
 }
 
 // IconButtonSized 把命中方块和画出来的图标分开传：紧凑工具条上的关闭按钮要有
 // ≥22 DIP 的命中区，图标却仍该是原来的 11 DIP。
-func IconButtonSized(c *ui.Context, id, tip string, icon *ui.SVG, size, glyph float32, tone IconTone, fn func(), ink ...ui.Color) ui.Element {
-	return IconButtonOn(c, ui.ButtonBase(c.Key(id)).OnClick(fn), tip, icon, size, glyph, tone, ink...)
+func IconButtonSized(id, tip string, icon *ui.SVG, size, glyph float32, tone IconTone, fn func(), ink ...s.Color) ui.Element {
+	return IconButtonOn(ui.ButtonBase().Key(id).OnClick(fn), tip, icon, size, glyph, tone, ink...)
 }
 
 // IconButtonOn draws the same glyph and chrome on a MenuBase trigger.
-func IconButtonOn(c *ui.Context, trigger ui.Element, tip string, icon *ui.SVG, size, glyph float32, tone IconTone, ink ...ui.Color) ui.Element {
-	t := c.Theme()
-	muted := SecondaryInk(c, ink)
-	color, hoverColor := muted, t.Text
-	fill, hoverFill := ui.Transparent, t.SurfaceHover
+func IconButtonOn(trigger ui.Element, tip string, icon *ui.SVG, size, glyph float32, tone IconTone, ink ...s.Color) ui.Element {
+	muted := SecondaryInk(ink)
+	color, hoverColor := muted, s.Palette.Text
+	fill, hoverFill := s.Transparent, s.Palette.SurfaceHover
 	switch tone {
 	case IconNormal:
-		color, hoverColor = t.Text, t.Text
+		color, hoverColor = s.Palette.Text, s.Palette.Text
 	case IconDanger:
-		color, hoverColor = muted, t.Danger
-		hoverFill = t.Danger.Alpha(0.14)
+		color, hoverColor = muted, s.Palette.Danger
+		hoverFill = s.Palette.Danger.Alpha(0.14)
 	case IconAccent:
-		color, hoverColor, hoverFill = t.Accent.Alpha(0.55), t.Accent, ui.Transparent
+		color, hoverColor, hoverFill = s.Palette.Accent.Alpha(0.55), s.Palette.Accent, s.Transparent
 	case IconAccentOn:
-		color, hoverColor, hoverFill = t.Accent, t.AccentHover, ui.Transparent
+		color, hoverColor, hoverFill = s.Palette.Accent, s.Palette.AccentHover, s.Transparent
 	}
-	b := Tooltip(c, trigger.Size(size, size).Center().Radius(RadiusSmall).Label(tip), tip).Cursor(ui.CursorPointer)
-	if !b.IsDisabled() && b.Hovered() {
-		color = hoverColor
-		fill = hoverFill
-	}
-	color = fade(b, "label", color)
-	b.Background(fade(b, "fill", fill)).TextColor(color)
+
+	b := Tooltip(trigger.Style(s.Width(size), s.Height(size)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Radius(RadiusSmall)).Label(tip), tip).Style(s.Cursor(s.CursorPointer))
+
+	b.Style(s.Background(fill), s.TextColor(color), s.Hover(s.Background(hoverFill), s.TextColor(hoverColor)), colorTransition())
 	if icon != nil {
-		b.Children(func() {
-			e := ui.Icon(c, icon)
-			if e.Valid() {
-				e.Size(glyph, glyph)
-			}
-			e.TextColor(color)
-		})
+		b.Children(func() { ui.Icon(icon).Style(s.Width(glyph), s.Height(glyph)) })
 	}
 	return b
 }

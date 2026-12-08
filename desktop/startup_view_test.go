@@ -12,7 +12,7 @@ func TestStartupShellIsStatic(t *testing.T) {
 		a := &desktop{page: "chat", prefs: defaultPrefs()}
 		a.prefs.Appearance = appearance
 		builds := 0
-		tt := ui.NewTester(func(c *ui.Context) { builds++; a.view(c) }, 900, 620)
+		tt := ui.NewTester(func() { builds++; a.view() }, 900, 620)
 		before := append([]byte(nil), tt.Image().Pix...)
 		count := builds
 		tt.Advance(time.Second)
@@ -31,7 +31,7 @@ func TestStartupShellIsStatic(t *testing.T) {
 }
 func TestStartupFailureRemainsVisible(t *testing.T) {
 	a := &desktop{startupError: "启动失败：测试错误"}
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.startupBody(c) }, 600, 200)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.startupBody() }, 600, 200)
 	if _, ok := tt.Find(a.startupError); !ok {
 		t.Fatal("startup error was hidden")
 	}

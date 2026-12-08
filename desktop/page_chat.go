@@ -2,15 +2,17 @@
 package desktop
 
 import (
+	"ally-dev/desktop/chatview"
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
 	"fmt"
-	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/google/uuid"
@@ -18,254 +20,120 @@ import (
 
 // chatMessages is the conversation viewport: history, welcome card, plan
 // panel and the floating jump-to-bottom controls.
-func (a *desktop) chatMessages(c *ui.Context, t *conversation, width float32) {
+func (a *desktop) chatMessages(t *conversation, _ float32) {
 	st := t.uiState()
-	viewport := ui.Column(c.Key(t.ID + "-chat-viewport")).Grow(1).MinHeight(0).FillWidth()
-	shown := ui.Local(viewport, "scroll-restored", func() bool { return false })
-	if !*shown {
-		*shown = true
-		// A newly built viewport restores the list's row anchor. Adopting the
-		// old pixel offset would override it, especially after hidden growth.
-		t.Scroll.Y, st.LastScrollY = 0, 0
-		if st.Follow {
-			st.List.ScrollToEnd()
-		}
-	}
-	a.beginChatSearchFrame(t)
-	pruneTranscriptOutsideView(t, st)
-	// The welcome card's popovers live in the card: once the list scrolls it out
-	// of view they have no anchor, so they close with it instead of reopening
-	// when it comes back.
-	if st.built.ready && !st.built.welcome {
-		a.welcomeMCP, a.welcomeSkills, a.welcomeTools = false, false, false
-	}
-	rows := t.chatRows()
-	st.transcriptRows = t.cachedTranscriptRows()
-	defer func() {
-		st.transcriptRows = nil
-		// The search hooks share this document only within the current build.
-		st.Search.frameDoc = nil
-	}()
-	if st.PendingPrompt {
-		if row := t.rowOfMessage(st.PendingPromptIdx); row >= 0 {
-			st.Follow, st.FollowPending, st.FollowBottom = false, false, 0
-			st.List.ScrollTo(row, ui.Start)
-			st.PendingPrompt = false
-		}
-	}
-	a.chatSearchReveal(c, t)
-	// The reader scrolled up: the transcript stops following its end and keeps
-	// where it is. The input handler reports a wheel at once, as its step may
-	// arrive frames later; this catches the scroll bar and the keys too. A
-	// layout that shrank above the reader lowers the offset just as well, so a
-	// place the content no longer reaches is not a scroll either.
-	shrank := st.LastScrollY > t.Scroll.MaxY+2
-	// AtEnd includes the list's follow animation. Layout corrections while it
-	// follows can lower Y even as new tool rows increase MaxY; that is not input.
-	if !shrank && !st.List.AtEnd() && t.Scroll.Y < 1e8 && t.Scroll.Y < st.LastScrollY-2 && t.Scroll.Y < t.Scroll.MaxY-2 {
-		st.Follow, st.FollowPending, st.FollowBottom = false, false, 0
-	}
-	// Following resumes once the reader comes back down to the newest message.
-	// The wheel reports its intent at once, before its offset moves; the scroll
-	// bar and the keys only show up as a position that moved down a frame
-	// later, so both count. The step is more than a pixel: a wheel's snap to the
-	// end leaves the offset read by the next build a fraction below where the
-	// last layout put it, and that must not count as coming back down.
-	scrolledDown := t.Scroll.Y < 1e8 && t.Scroll.Y > st.LastScrollY+1
-	if t.Scroll.Y < 1e8 {
-		st.LastScrollY = t.Scroll.Y
-	}
-	// The wheel asked for the end it saw; the scroll bar and the keys only
-	// show up as a position that moved down to the end there is now.
-	requested := st.FollowPending && st.FollowBottom > 0 && t.Scroll.Y >= min(st.FollowBottom, t.Scroll.MaxY)-2
-	if requested || (scrolledDown && t.Scroll.Y >= t.Scroll.MaxY-2) {
-		st.Follow, st.FollowPending, st.FollowBottom = true, false, 0
-		if requested && t.Scroll.Y < t.Scroll.MaxY-2 {
-			// The answer grew while the wheel glided: catch up with the end it
-			// has now, not only with the end the wheel was heading for.
-			st.List.ScrollToEnd()
-		}
-	}
-	st.List.FollowEnd = st.Follow
-	// A reply follows its end by gliding, as chat apps scroll their streams.
-	st.List.FollowAnimation = &ui.Smooth
-	if a.holdPlace {
-		// A fold in a row changed its height: keep the place clicked for this
-		// layout. Reading a fold is looking at that row, so the transcript stops
-		// following its end as a manual scroll would, and the jump back shows.
-		st.List.HoldPlace()
-		st.Follow, st.FollowPending = false, false
-		a.holdPlace = false
-	}
-	// From here the frame builds the rows in view: the messages they cover are
-	// what the next frame prunes the caches to, so the range starts empty.
-	st.built = builtRange{}
-
-	viewport.Children(func() {
-		if st.Search.Open {
-			// The bar sits in the column above the viewport, capped and centred like
-			// the transcript, so it lines up with the messages it searches.
-			ui.Column(c).FillWidth().MaxWidth(chatMaxWidth).AlignSelf(ui.Center).Shrink(0).Padding(0, 20, 8).Children(func() {
-				a.chatSearchBar(c, t)
-			})
-		}
-		ui.List(c.Key(t.ID+"-messages"), &st.List, len(rows), func(i int) {
-			a.chatRowView(c, t, rows[i])
-		}).Label(locales.Text("聊天滚动区域")).TrackScroll(&t.Scroll).HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputScroll && ev.DY != 0 {
-				// A wheel's offset arrives frames after the notch, so the intent is
-				// kept here rather than read from where the list happens to be.
-				if ev.DY < 0 {
-					st.Follow, st.FollowPending, st.FollowBottom = false, false, 0
-				} else if !st.Follow {
-					// The end as it is now, not wherever it grows to before the
-					// wheel's glide arrives.
-					st.FollowPending, st.FollowBottom = true, t.Scroll.MaxY
-				}
+	feed := t.chatTimeline()
+	ui.Column().Key(t.ID+"-chat-viewport").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+		ui.Show(st.Search.openValue(), func() {
+			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatMaxWidth), style.AlignSelf(style.Center), style.NoShrink(true), style.Padding(0, 20, 8)).Children(func() { a.chatSearchBar(t) })
+		})
+		list := feed.Mount(func(row chatRow, _ ui.ListRow) { a.chatRowView(t, row) })
+		list.Key(t.ID + "-messages").Label(locales.Text("聊天滚动区域"))
+		list.Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(18, 20, 14), style.Gap(10))
+		if st.PendingPrompt {
+			if row := t.rowOfMessage(st.PendingPromptIdx); row >= 0 {
+				list.HoldPlace()
+				list.ScrollTo(row, style.Start)
+				st.PendingPrompt = false
 			}
-			return false
-		}).Grow(1).MinHeight(0).
-			// Same side inset as the composer box below, so the transcript and the
-			// input line up instead of the body showing a wider column.
-			Padding(18, 20, 14).Gap(10)
-		// The way back shows as soon as the transcript stops following it: a
-		// trackpad's nudge leaves the end by a few DIPs, and waiting for 40 left
-		// the reader with no button at all. The list's own end covers the jump
-		// that reached it without a wheel to report it, as a click in the scroll
-		// bar's track is one frame there; following a stream keeps the list at
-		// its end while the glide lags behind the content, so the end decides
-		// only when the app still believes it follows.
-		if (!st.Follow || !st.List.AtEnd()) && t.Scroll.Y < t.Scroll.MaxY-2 {
-			ui.Box(c).Absolute().Right(18).Bottom(12).Children(func() {
-				ui.Column(c).Gap(gapTight).Children(func() {
-					iconAction(c, "chat-jump-up", locales.Text("跳到上一条提问"), "arrowup", 28, func() {
-						a.jumpToPreviousPrompt(c, t)
-					})
-					iconAction(c, "chat-jump-down", locales.Text("回到最新"), "arrowdown", 28, func() {
-						followLatest(t)
-					})
-				})
-			})
 		}
-		if len(a.plans[t.ID]) > 0 {
-			// The transcript and the composer are capped and centred, so a panel pinned
-			// to the window edge never lines up with either. Same cap, same centre,
-			// same side inset as the composer box it sits directly above.
-			ui.Column(c).FillWidth().MaxWidth(chatMaxWidth).AlignSelf(ui.Center).Shrink(0).Padding(0, 20).Children(func() {
-				a.planPanel(c, t)
+		ui.Show(func() bool { return !list.AtEnd() }, func() {
+			ui.Column().Style(style.Position(style.Absolute), style.Right(18), style.Bottom(12), style.Gap(gapTight)).Children(func() {
+				iconAction("chat-jump-up", locales.Text("跳到上一条提问"), "arrowup", 28, func() { a.jumpToPreviousPrompt(t) })
+				iconAction("chat-jump-down", locales.Text("回到最新"), "arrowdown", 28, feed.FollowLatest)
 			})
+		})
+		if st.plan == nil {
+			st.plan = ui.NewSignal(int64(0))
 		}
+		ui.DynamicOn(st.plan.Get, func(int64) {
+			if len(a.plans[t.ID]) > 0 {
+				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatMaxWidth), style.AlignSelf(style.Center), style.NoShrink(true), style.Padding(0, 20)).Children(func() { a.planPanel(t) })
+			}
+		})
 	})
 }
 
-// jumpToPreviousPrompt scrolls to the prompt above the one in view, or to the
-// last one before the rows the list built.
-func (a *desktop) jumpToPreviousPrompt(c *ui.Context, t *conversation) {
-	st := t.uiState()
-	viewport := t.Scroll.Bounds(c)
-	if viewport.H <= 0 {
+// jumpToPreviousPrompt uses the collection's visible range and the existing
+// ordered prompt index. It doesn't keep a handle for each historical prompt.
+func (a *desktop) jumpToPreviousPrompt(t *conversation) {
+	list := t.mountedChatList()
+	if list == nil {
 		return
 	}
-	target := -1
-	targetY := float32(-math.MaxFloat32)
-	for index, handle := range st.PromptHandles {
-		if handle == nil {
-			continue
-		}
-		bounds := handle.Bounds(c)
-		if bounds.H <= 0 || bounds.Y >= viewport.Y-12 {
-			continue
-		}
-		if bounds.Y > targetY {
-			target, targetY = index, bounds.Y
-		}
+	first, _ := list.Visible()
+	rows := t.chatRows()
+	if first < 0 || first >= len(rows) {
+		return
 	}
-	if target < 0 {
-		// Nothing above is drawn: the rows the list has yet to build hold the
-		// previous prompt, and scrolling to its row builds it.
-		for i := st.built.lo - 1; i >= 0; i-- {
-			if str(t.Messages[i], "role") == "user" {
-				target = i
-				break
-			}
-		}
-	}
-	if row := t.rowOfMessage(target); row >= 0 {
-		st.Follow = false
-		st.List.ScrollTo(row, ui.Start)
+	prompts := t.cachedTranscriptRows().users
+	i, _ := slices.BinarySearch(prompts, rows[first].message)
+	if i > 0 {
+		list.ScrollTo(t.rowOfMessage(prompts[i-1]), style.Start)
 	}
 }
 
 // chatRowView draws one row of the transcript list: the welcome card, or a
 // message with the statistics of the round it ends. The list spaces, scrolls
 // and recycles the rows, so a row is only capped and centred like the composer.
-func (a *desktop) chatRowView(c *ui.Context, t *conversation, row chatRow) {
+func (a *desktop) chatRowView(t *conversation, row chatRow) {
 	st := t.uiState()
 	st.built.cover(row)
-	ui.Column(c).FillWidth().MaxWidth(chatContentMaxWidth).AlignSelf(ui.Center).Children(func() {
-		if row.message == welcomeRow {
-			a.welcomeView(c, t)
+	ui.OnCleanup(func() {
+		if row.epoch != t.historyEpoch {
 			return
 		}
-		a.messageRow(c, t, row.message, t.cachedTranscriptRows())
+		if row.message == welcomeRow {
+			a.welcomeMCP, a.welcomeSkills, a.welcomeTools = false, false, false
+			return
+		}
+		delete(t.MD, row.message)
+
+	})
+	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatContentMaxWidth), style.AlignSelf(style.Center)).Children(func() {
+		if row.message == welcomeRow {
+			a.welcomeView(t)
+			return
+		}
+		render := func() {
+			if row.epoch == t.historyEpoch && row.message >= 0 && row.message < len(t.Messages) {
+				a.messageRow(t, row.message, t.cachedTranscriptRows())
+			}
+		}
+		if row.message < len(t.Messages) {
+			m := t.Messages[row.message]
+			if isToolRecord(m) || str(m, "role") == "subagent" || str(m, "role") == "user" {
+				st.Timeline.Fragment(row, render)
+				return
+			}
+		}
+		render()
 	})
 }
 
-func (a *desktop) messageRow(c *ui.Context, t *conversation, i int, rows *transcriptRows) {
+func (a *desktop) messageRow(t *conversation, i int, rows *transcriptRows) {
 	m := t.Messages[i]
 	kind := rows.kindAt(i)
 	if kind == rowSkipped {
 		// Nothing draws here: rowKindAt decided it, and the container stays
 		// unbuilt because an empty one still costs the column its gap.
-		a.roundStatsIfAny(c, t, i, false)
+		a.roundStatsIfAny(t, i, false)
 		return
 	}
 	role := str(m, "role")
 	st := t.uiState()
-	row := ui.Column(c.Key(t.transcriptKey("message", i))).FillWidth().MinWidth(0).Gap(10)
-	if role == "user" {
-		if st.PromptHandles == nil {
-			st.PromptHandles = map[int]*ui.Handle{}
-		}
-		handle := st.PromptHandles[i]
-		if handle == nil {
-			handle = takeTranscriptHandle(st)
-			st.PromptHandles[i] = handle
-		}
-		row.Bind(handle)
-	}
-	if st.Search.Open {
-		// The bar needs the row's bounds to scroll a hit into view. A prompt row
-		// already carries the jump-to-prompt handle, and any other row takes a
-		// search handle on itself: extra wrappers on the row would change the
-		// subtree's shape, which resets the state of the widgets under it (a code
-		// block's sideways scroll, a selection).
-		if st.Search.handles == nil {
-			st.Search.handles = map[int]*ui.Handle{}
-		}
-		handle := st.Search.handles[i]
-		if role == "user" {
-			st.Search.handles[i] = st.PromptHandles[i]
-		} else {
-			if handle == nil {
-				handle = takeTranscriptHandle(st)
-				st.Search.handles[i] = handle
-			}
-			row.Bind(handle)
-		}
-	}
-	showStats := row.Hovered()
+	row := ui.Column().Key(t.transcriptKey("message", i)).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(10))
 	row.Children(func() {
 		switch kind {
 		case rowReadGroup, rowCommandGroup:
-			a.toolActivityGroupCard(c, t, i)
+			a.toolActivityGroupCard(t, i)
 		case rowSSHCommandGroup:
-			a.sshCommandTree(c, t, i, rows)
+			a.sshCommandTree(t, i, rows)
 		default:
-			a.messageBody(c, t, i, m, role)
+			a.messageBody(t, i, m, role)
 		}
 		if idx, ok := st.RoundAt[i]; ok {
-			a.roundStatsRow(c, t, idx, st.Round[idx], showStats)
+			a.roundStatsRow(t, idx, st.Round[idx], true)
 		}
 	})
 }
@@ -273,133 +141,124 @@ func (a *desktop) messageRow(c *ui.Context, t *conversation, i int, rows *transc
 // messageBody draws the message itself; its row, grouping and statistics belong
 // to messageRow. Precedence is by role first, exactly as the transcript always
 // resolved it: a tool record only draws as a card when no role claims it.
-func (a *desktop) messageBody(c *ui.Context, t *conversation, i int, m map[string]any, role string) {
+func (a *desktop) messageBody(t *conversation, i int, m map[string]any, role string) {
 	switch role {
 	case "user":
-		a.userMessage(c, t, i, m)
+		a.userMessage(t, i, m)
 	case "assistant":
 		if _, ok := m["welcome"]; ok {
-			a.welcomeView(c, t)
+			a.welcomeView(t)
 			return
 		}
-		a.assistantMessage(c, t, i, m)
+		a.assistantMessage(t, i, m)
 	case "notice":
 		tone := str(m, "tone")
 		if tone == "" {
 			tone = "warn"
 		}
-		notice(c, tone, str(m, "content"), a.secondaryInk())
+		notice(tone, str(m, "content"), a.secondaryInk())
 	case "subagent":
-		a.subagentRow(c, t, i, m, "")
+		a.subagentRow(t, i, m, "")
 	default:
 		if isToolRecord(m) {
-			a.toolCard(c, t, i, m)
+			a.toolCard(t, i, m)
 			return
 		}
 		if content := str(m, "content"); content != "" {
-			markdown.View(c, content, a.markdownOptions(t, i)).FillWidth()
+			markdown.View(content, a.markdownOptions(t, i)).Style(style.Width(style.Fill))
 		}
 	}
 }
 
 func (a *desktop) markdownOptions(t *conversation, i int) *markdown.Options {
-	// Both maps are filled in here: a conversation can arrive with its options
-	// already started (a new session creates them), and writing to a nil map
-	// panics on the very frame it is first drawn.
+	options := a.readingMarkdownOptions(t.transcriptKey("preview", i))
+	a.configureReadingMarkdown(options)
 	if t.MD == nil {
 		t.MD = map[int]*markdown.Options{}
 	}
-	if t.MDCodeBlock == nil {
-		t.MDCodeBlock = map[int]func(*ui.Context, *markdown.CodeBlockView){}
-	}
-	if t.MD[i] == nil {
-		t.MD[i] = a.readingMarkdownOptionsForSource(func() string {
-			if i < len(t.Messages) {
-				return messageDisplayContent(t.Messages[i])
-			}
-			return ""
-		}, fmt.Sprintf("%s:markdown:%d", t.ID, i))
-		t.MDCodeBlock[i] = t.MD[i].CodeBlock
-	}
-	if t.MD[i].Theme == nil {
-		t.MD[i].Theme = &markdown.Theme{}
-	}
-	a.configureReadingMarkdown(t.MD[i])
-	// While the find bar is open, the blocks that hold a hit draw their text with
-	// the matched runs marked; every other block and message is untouched. The
-	// code blocks are wrapped too, so a hit inside them is marked as well, and a
-	// block without one keeps the renderer's colouring. The wrapper always wraps
-	// the theme's own hook, never the wrapper a previous frame installed: this
-	// runs every frame, and a chain of them would grow for as long as the bar is
-	// open and stay after it closes.
+	t.MD[i] = options
 	if t.uiState().Search.Open && a.chatSearchMessageMatch(t, i) {
-		t.MD[i].Block = a.chatSearchBlock(t, i)
-		t.MD[i].CodeBlock = a.chatSearchCodeHook(t, i, t.MDCodeBlock[i])
-	} else {
-		t.MD[i].Block = nil
-		if base, ok := t.MDCodeBlock[i]; ok {
-			t.MD[i].CodeBlock = base
+		s := &t.uiState().Search
+		anchor := ui.NewSignal("")
+		if s.linkAnchors == nil {
+			s.linkAnchors = make(map[int]*ui.Signal[string])
 		}
+		s.linkAnchors[i] = anchor
+		ui.OnCleanup(func() {
+			if s.linkAnchors[i] == anchor {
+				delete(s.linkAnchors, i)
+			}
+		})
+		options.Anchor = anchor.Get
+		options.Block = a.chatSearchBlock(t, i)
+		options.CodeBlock = a.chatSearchCodeHook(t, i, nil)
 	}
-	return t.MD[i]
+	return options
 }
 
-// userMessage keeps prompts in a right-aligned bubble with hover actions below.
-func (a *desktop) userMessage(c *ui.Context, t *conversation, i int, m map[string]any) {
+func (a *desktop) userMessage(t *conversation, i int, m map[string]any) {
+	c := ui.Current()
 	content := str(m, "content")
 	p := a.currentPalette()
-	services := c.Services()
-	message := ui.Column(c.Key(t.transcriptKey("user-bubble", i))).Label(locales.Text("用户消息区域")).AlignSelf(ui.End).AlignItems(ui.End).MaxWidthPercent(85).MinWidth(0).Gap(gapTight)
+
+	services := c
+	message := ui.Column().Key(t.transcriptKey("user-bubble", i)).Label(locales.Text("用户消息区域")).Style(style.AlignSelf(style.End), style.Align(style.End), style.MaxWidth(style.Percent(85)), style.MinWidth(0), style.Gap(gapTight))
 	message.Children(func() {
 		background := p.accent.Alpha(0.10)
 		if p.dark {
 			background = userBubbleDark
 		}
-		ui.Column(c.Key("bubble")).Label(locales.Text("用户消息")).Selectable().MinWidth(0).MaxWidthPercent(100).Padding(10, 16).Radius(16).Background(background).Children(func() {
-			ui.Column(c).MinWidth(0).Gap(gapInline).Children(func() {
+
+		ui.Column().Key("bubble").Label(locales.Text("用户消息")).Selectable().Style(style.MinWidth(0), style.MaxWidth(style.Percent(100)), style.Padding(10, 16), style.Radius(16), style.Background(background)).Children(func() {
+			ui.Column().Style(style.MinWidth(0), style.Gap(gapInline)).Children(func() {
+
 				if str(m, "skill") != "" || str(m, "skillArgs") != "" {
-					ui.Row(c).AlignItems(ui.Center).Gap(gapInline).Children(func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(gapInline)).Children(func() {
 						if skill := str(m, "skill"); skill != "" {
-							accentChip(c, "/"+skill)
+							accentChip("/" + skill)
 						}
 						if args := str(m, "skillArgs"); args != "" && args != content {
-							ui.Text(c, args).FontSize(fsSmall).TextColor(a.secondaryInk())
+
+							ui.Text(args).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
 						}
 					})
 				}
-				a.collapsiblePrompt(c, t, i, content)
-				a.messageAttachments(c, t, m)
+				a.collapsiblePrompt(t, i, content)
+				a.messageAttachments(t, m)
 			})
 		})
 		// Keep the action row in the hover area and reserve its space so moving
 		// from the bubble to a button neither hides it nor shifts the transcript.
-		show := message.Hovered() || message.FocusWithin()
-		opacity := float32(0)
-		if show {
-			opacity = 1
+
+		show := hoverOrFocus(message)
+		opacity := func() float32 {
+			if show() {
+				return 1
+			}
+			return 0
 		}
-		actions := ui.Row(c.Key("actions")).Label(locales.Text("用户消息操作")).Height(26).Gap(gapTight).Shrink(0)
+		actions := ui.Row().Key("actions").Label(locales.Text("用户消息操作")).Style(style.Height(26), style.Gap(gapTight), style.NoShrink(true))
 		// IgnoreInput keeps an unseen button out of the pointer's way while a
 		// screen reader can still reach it, which Disabled takes away.
-		uikit.HoverFade(c, actions, opacity).Children(func() {
-			mutedIconAction(c, "copy", locales.Text("复制提问"), "copy", 26, func() {
+		uikit.HoverFade(actions, opacity).Children(func() {
+			mutedIconAction("copy", locales.Text("复制提问"), "copy", 26, func() {
 				services.WriteClipboard(content)
-			}).IgnoreInput(!show).Shrink(0)
-			dangerIconAction(c, "delete", locales.Text("删除该提问及之后"), "trash", 26, func() {
+			}).IgnoreInput(func() bool { return !show() }).Style(style.NoShrink(true))
+			dangerIconAction("delete", locales.Text("删除该提问及之后"), "trash", 26, func() {
 				a.requestDeleteUserMessage(t, i)
-			}).IgnoreInput(!show).Disabled(t.Busy).Shrink(0)
+			}).IgnoreInput(func() bool { return !show() }).Disabled(t.Busy).Style(style.NoShrink(true))
 		})
 	})
 }
 
 // collapsiblePrompt keeps very long questions readable: the first lines show,
 // the rest expands on demand.
-func (a *desktop) collapsiblePrompt(c *ui.Context, t *conversation, i int, content string) {
-	v := ui.Column(c.Key(t.transcriptKey("prompt", i))).Gap(gapInline)
+func (a *desktop) collapsiblePrompt(t *conversation, i int, content string) {
+	v := ui.Column().Key(t.transcriptKey("prompt", i)).Style(style.Gap(gapInline))
 	// The counts and the collapsed preview change only with the content, so a
 	// pasted log is cut, split and joined once per message instead of on every
 	// frame the bubble is visible.
-	counts := memoAt[promptCounts](v, "counts").get(content)
+	counts := new(promptCounts).get(content)
 	lines, runes, long := counts.lines, counts.runes, counts.long
 	st := t.uiState()
 	shown := content
@@ -411,14 +270,15 @@ func (a *desktop) collapsiblePrompt(c *ui.Context, t *conversation, i int, conte
 		// Markdown selection scope.
 		options := a.markdownOptions(t, i)
 		options.ShareSelection = true
-		markdown.View(c, shown, options).FillWidth()
+		markdown.View(shown, options).Style(style.Width(style.Fill))
 		if long {
 			labelText := fmt.Sprintf(locales.Text("展开完整提问（%d 行，%d 字）"), lines, runes)
 			if st.PromptOpen[i] {
 				labelText = locales.Text("收起提问")
 			}
-			button(c, nil, labelText, btnSecondary, false, "chat").AlignSelf(ui.Start).OnClick(func() {
+			button(nil, labelText, btnSecondary, false, "chat").Style(style.AlignSelf(style.Start)).OnClick(func() {
 				st.PromptOpen[i] = !st.PromptOpen[i]
+				st.Timeline.Refresh(t.chatRowAt(i))
 				a.holdTranscriptPlace()
 			})
 		}
@@ -457,14 +317,18 @@ func (p *promptCounts) get(content string) promptCounts {
 	return *p
 }
 
-func (a *desktop) assistantMessage(c *ui.Context, t *conversation, i int, m map[string]any) {
+// Display deltas as they arrive; pacing each word requests extra frames
+// even when the layout and input have nothing else to do.
+var transcriptStreamReveal = markdown.Reveal{Unit: markdown.AtOnce}
+
+func (a *desktop) assistantMessage(t *conversation, i int, m map[string]any) {
 	content := messageDisplayContent(m)
 	attachmentCount := messageAttachmentCount(m)
 	if content == "" && attachmentCount == 0 {
 		return
 	}
 	if attachmentCount > 0 {
-		a.messageAttachments(c, t, m)
+		a.messageAttachments(t, m)
 	}
 	if content == "" {
 		return
@@ -472,18 +336,33 @@ func (a *desktop) assistantMessage(c *ui.Context, t *conversation, i int, m map[
 	isError := m["error"] != nil
 	if isError {
 		if userCancelledMessage(m) {
-			cancelledResult(c, a.secondaryInk())
+			cancelledResult(a.secondaryInk())
 			return
 		}
-		notice(c, "error", content, a.secondaryInk())
+		notice("error", content, a.secondaryInk())
 		return
 	}
-	markdown.View(c.Key(t.transcriptKey("md", i)), content, a.markdownOptions(t, i)).FillWidth()
+	st := t.uiState()
+	var source *ui.Signal[chatview.Body]
+	if st.Stream != nil && st.Stream.row == i && st.Timeline != nil {
+		source = st.Timeline.Stream(t.chatRowAt(i), chatview.Body{Markdown: content})
+	}
+	ui.DynamicOn(func() uint64 { return st.Search.messageRevision(i) }, func(uint64) {
+		options := a.markdownOptions(t, i)
+		if source != nil {
+			options.Reveal = &transcriptStreamReveal
+			markdown.Stream(func() string { return source.Get().Markdown }, func() bool { return source.Get().Done }, options).
+				Style(style.Width(style.Fill)).Key(t.transcriptKey("md", i))
+		} else {
+			markdown.View(content, options).Style(style.Width(style.Fill)).Key(t.transcriptKey("md", i))
+		}
+	})
 	if suggestions, ok := m["suggestions"].([]any); ok && len(suggestions) > 0 {
-		ui.Row(c).Gap(gapInline).Wrap().Children(func() {
-			for n, s := range suggestions {
+		ui.Row().Style(style.Gap(gapInline), style.Wrap(true)).Children(func() {
+			for _, s := range suggestions {
 				text := fmt.Sprint(s)
-				suggestionButton(c.Key(fmt.Sprintf("suggest-%d-%d", i, n)), short(text, 40), a.secondaryInk()).OnClick(func() {
+
+				suggestionButton(short(text, 40), a.secondaryInk()).OnClick(func() {
 					a.send(t, text)
 				})
 			}
@@ -491,9 +370,10 @@ func (a *desktop) assistantMessage(c *ui.Context, t *conversation, i int, m map[
 	}
 }
 
-func (a *desktop) roundStatsRow(c *ui.Context, t *conversation, i int, stat *roundStat, show bool) {
+func (a *desktop) roundStatsRow(t *conversation, i int, stat *roundStat, show bool) {
+	c := ui.Current()
 	modelSeconds := float64(stat.ModelDurationMS) / 1000
-	row := ui.Row(c.Key(t.transcriptKey("round-stats", i))).FillWidth().Height(heightRow + 2).Gap(gapInline + 1).AlignItems(ui.Center)
+	row := ui.Row().Key(t.transcriptKey("round-stats", i)).Style(style.Width(style.Fill), style.Height(heightRow+2), style.Gap(gapInline+1), style.Align(style.Center))
 	// The controls fade in with the message row but never go inert. Removing
 	// them instead took away the button a panel is anchored to, and the panel
 	// lives in the window's overlay: it vanished the moment the pointer moved
@@ -501,49 +381,54 @@ func (a *desktop) roundStatsRow(c *ui.Context, t *conversation, i int, stat *rou
 	// footer of a round with nothing drawn above it, such as one that has not
 	// written its first token yet, unreachable; the row answers the pointer on
 	// its own so no click ever falls on dead controls.
-	if row.Hovered() {
-		show = true
-	}
+
 	visible := float32(0)
 	if show {
 		visible = 1
 	}
-	row.Opacity(visible)
+
+	row.Style(ui.LiveOpacity(visible))
 	row.Children(func() {
-		uikit.Tooltip(c, ui.Text(c, fmtDur(stat.DurationMS)).FontSize(fsSmall).TextColor(a.secondaryInk()), locales.Text("本轮耗时"))
+
+		uikit.Tooltip(ui.Text(fmtDur(stat.DurationMS)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), locales.Text("本轮耗时"))
+
 		if hit := stat.CacheHit + stat.CacheMiss; hit > 0 {
-			uikit.Tooltip(c, ui.Text(c, fmt.Sprintf("cache %.1f%%", float64(stat.CacheHit)*100/float64(hit))).FontSize(fsSmall).
-				TextColor(a.secondaryInk()), fmt.Sprintf("cache hit %d / miss %d", stat.CacheHit, stat.CacheMiss))
+
+			uikit.Tooltip(ui.Textf("cache %.1f%%", float64(stat.CacheHit)*100/float64(hit)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), fmt.Sprintf("cache hit %d / miss %d", stat.CacheHit, stat.CacheMiss))
 		}
+
 		if stat.InputTokens > 0 || stat.OutputTokens > 0 {
-			uikit.Tooltip(c, ui.Text(c, fmt.Sprintf("↑%s ↓%s", fmtK(stat.InputTokens), fmtK(stat.OutputTokens))).FontSize(fsSmall).
-				TextColor(a.secondaryInk()), fmt.Sprintf("input %d / output %d tokens", stat.InputTokens, stat.OutputTokens))
+
+			uikit.Tooltip(ui.Textf("↑%s ↓%s", fmtK(stat.InputTokens), fmtK(stat.OutputTokens)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), fmt.Sprintf("input %d / output %d tokens", stat.InputTokens, stat.OutputTokens))
 		}
+
 		if modelSeconds > 0 && stat.OutputTokens > 0 {
-			uikit.Tooltip(c, ui.Text(c, fmt.Sprintf("%d token/s", int(float64(stat.OutputTokens)/modelSeconds))).FontSize(fsSmall).TextColor(a.secondaryInk()), locales.Text("累计模型请求耗时内的平均输出速度，包含首 token 等待，不含工具执行时间"))
+
+			uikit.Tooltip(ui.Textf("%d token/s", int(float64(stat.OutputTokens)/modelSeconds)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), locales.Text("累计模型请求耗时内的平均输出速度，包含首 token 等待，不含工具执行时间"))
 		}
-		services := c.Services()
-		iconMenu(c, t.roundKey("export", i), locales.Text("导出"), "download", 22, 180, func(m ui.MenuParts) {
-			uikit.MenuItem(c, m, "answer", locales.Text("导出回答"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
+
+		services := c
+		iconMenu(t.roundKey("export", i), locales.Text("导出"), "download", 22, 180, func(m *ui.MenuParts) {
+			uikit.MenuItem(m, "answer", locales.Text("导出回答"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
 				a.exportText("ally-response.md", messageDisplayContent(t.Messages[i]))
 			})
-			uikit.MenuItem(c, m, "session", locales.Text("导出会话"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
+			uikit.MenuItem(m, "session", locales.Text("导出会话"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
 				a.exportText("ally-session.md", sessionMarkdown(t))
 			})
 		}, a.secondaryInk())
-		mutedIconAction(c, t.roundKey("copy-summary", i), locales.Text("复制总结"), "copy", 22, func() {
+		mutedIconAction(t.roundKey("copy-summary", i), locales.Text("复制总结"), "copy", 22, func() {
 			services.WriteClipboard(messageDisplayContent(t.Messages[i]))
 			c.Toast(locales.Text("已复制最终总结"))
 		})
-		iconMenu(c, t.roundKey("quick", i), locales.Text("快捷消息"), "list", 22, 180, func(m ui.MenuParts) {
+		iconMenu(t.roundKey("quick", i), locales.Text("快捷消息"), "list", 22, 180, func(m *ui.MenuParts) {
 			for _, item := range quickMessages {
 				item := item
-				uikit.MenuItem(c, m, item.label, locales.Text(item.label), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
+				uikit.MenuItem(m, item.label, locales.Text(item.label), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
 					a.send(t, locales.Text(item.prompt))
 				})
 			}
 		}, a.secondaryInk())
-		mutedIconAction(c, t.roundKey("document-conclusions", i), locales.Text("记录项目结论"), "book", 22, func() {
+		mutedIconAction(t.roundKey("document-conclusions", i), locales.Text("记录项目结论"), "book", 22, func() {
 			a.send(t, locales.Text(projectConclusionsPrompt))
 		})
 	})
@@ -593,6 +478,7 @@ func sessionMarkdown(t *conversation) string {
 }
 
 func (a *desktop) requestDeleteUserMessage(t *conversation, index int) {
+	defer a.touchUI("delete-prompt")
 	if t == nil || t.Busy || index < 0 || index >= len(t.Messages) || str(t.Messages[index], "role") != "user" {
 		return
 	}
@@ -612,7 +498,7 @@ func (a *desktop) requestDeleteUserMessage(t *conversation, index int) {
 	}
 }
 
-func (a *desktop) deleteUserMessageDialog(c *ui.Context) {
+func (a *desktop) deleteUserMessageDialog() {
 	d := a.deletePrompt
 	if d == nil {
 		return
@@ -626,13 +512,14 @@ func (a *desktop) deleteUserMessageDialog(c *ui.Context) {
 	if !d.Open {
 		return
 	}
-	modalCard(c, &d.Open, widthModalSmall, func() {
-		modalTitle(c, locales.Text("删除该提问及之后？"), "")
-		ui.Text(c, locales.Text("将删除此提问及之后的所有对话，并同步清理模型上下文。此操作不可恢复。")).
-			FontSize(fsSmall).TextColor(a.secondaryInk()).LineHeight(1.5).Selectable()
-		modalActions(c, func() {
-			flat(c, locales.Text("取消")).OnClick(func() { d.Open = false })
-			dangerButton(c, locales.Text("删除")).OnClick(func() { a.confirmDeleteUserMessage(d) })
+	a.modalCard(&d.Open, widthModalSmall, func() {
+		modalTitle(locales.Text("删除该提问及之后？"), "")
+
+		ui.Text(locales.Text("将删除此提问及之后的所有对话，并同步清理模型上下文。此操作不可恢复。")).
+			Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.LineHeight(1.5)).Selectable()
+		modalActions(func() {
+			flat(locales.Text("取消")).OnClick(func() { a.setSurface(&d.Open, false) })
+			dangerButton(locales.Text("删除")).OnClick(func() { a.confirmDeleteUserMessage(d) })
 		})
 	})
 }
@@ -641,7 +528,7 @@ func (a *desktop) confirmDeleteUserMessage(d *deletePromptState) {
 	if d == nil || !d.Open {
 		return
 	}
-	d.Open = false
+	a.setSurface(&d.Open, false)
 	t := d.Conversation
 	index := d.MessageIndex
 	if t == nil || t.Busy || index < 0 || index >= len(t.Messages) || str(t.Messages[index], "content") != d.Content {
@@ -672,11 +559,13 @@ func (a *desktop) confirmDeleteUserMessage(d *deletePromptState) {
 // the first row of the visible page would otherwise leave VisibleStart past
 // the shortened transcript and collapse the history window.
 func resetTranscriptAfterDelete(t *conversation, index int) {
+	t.historyEpoch++
+	defer t.publishChatRows()
 	t.resetTranscriptLookup()
 	t.markHistory()
 	t.groupChanges = nil
 	releaseStaleStream(t)
-	pruneTranscriptHandles(t, 0, index)
+
 	releaseCommandDetails(t)
 	rounds := t.uiState().Round
 	for k := range rounds {
@@ -689,7 +578,7 @@ func resetTranscriptAfterDelete(t *conversation, index int) {
 
 // ---- Welcome -------------------------------------------------------------
 
-func (a *desktop) welcomeView(c *ui.Context, t *conversation) {
+func (a *desktop) welcomeView(t *conversation) {
 	availableSkills := a.enabledSkillNames()
 	now := time.Now()
 	greeting := locales.Text("上午好")
@@ -705,25 +594,28 @@ func (a *desktop) welcomeView(c *ui.Context, t *conversation) {
 	default:
 		greeting = locales.Text("晚上好")
 	}
-	ui.Column(c.Key("welcome")).Padding(36, 0, 12).Gap(gapPage).Children(func() {
-		ui.Row(c).Gap(22).AlignItems(ui.Start).Children(func() {
-			ui.Column(c).Width(170).AlignItems(ui.Center).Gap(gapSection).Children(func() {
-				img := ui.Column(c.Key("welcome-avatar")).Size(150, 150).Center().Label(locales.Text("欢迎页头像"))
-				img.Children(func() { a.avatarDrawing(c) })
+
+	ui.Column().Key("welcome").Style(style.Padding(36, 0, 12)).Style(style.Gap(gapPage)).Children(func() {
+		ui.Row().Style(style.Gap(22), style.Align(style.Start)).Children(func() {
+			ui.Column().Style(style.Width(170), style.Align(style.Center), style.Gap(gapSection)).Children(func() {
+				img := ui.Column().Key("welcome-avatar").Style(style.Width(150), style.Height(150), style.Align(style.Center), style.Justify(style.Center)).Label(locales.Text("欢迎页头像"))
+				img.Children(func() { a.avatarDrawing() })
 				hint := locales.Text("点击头像：切换樱花特效")
 				if !a.prefs.Pet.Enabled {
 					hint = locales.Text("点击头像：摸摸头并切换樱花特效")
 				}
-				uikit.Tooltip(c, img.Cursor(ui.CursorPointer), hint)
-				if img.Clicked() {
+
+				uikit.Tooltip(img.Style(style.Cursor(style.CursorPointer)), hint)
+				img.OnClick(func() {
 					a.togglePetals()
 					if !a.prefs.Pet.Enabled {
 						a.patAvatar(time.Now())
 					}
-				}
-				ui.Text(c, a.versionLabel).FontSize(fsTiny).TextColor(a.secondaryInk())
+				})
+
+				ui.Text(a.versionLabel).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 			})
-			ui.Column(c).Grow(1).Border(1, surfaceBorder(c)).Radius(radiusCard).Children(func() {
+			ui.Column().Style(style.Grow(1), style.BorderWidth(1), style.BorderColor(surfaceBorder()), style.Radius(radiusCard)).Children(func() {
 				rows := [][4]string{
 					{locales.Text("工作区"), workspaceLabel(t.Workspace), "Bash", a.config.GitBashPath},
 					{locales.Text("模型"), strings.ReplaceAll(t.Model, " / ", " · "), locales.Text("MCP 工具池"), a.mcpPoolLabel()},
@@ -732,22 +624,25 @@ func (a *desktop) welcomeView(c *ui.Context, t *conversation) {
 				if rows[0][3] == "" {
 					rows[0][3] = locales.Text("自动检测")
 				}
+
 				for i, row := range rows {
-					ui.Row(c.Key(fmt.Sprintf("welcome-row-%d", i))).MinHeight(40).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).AlignItems(ui.Center).Children(func() {
+					ui.Row().Key(fmt.Sprintf("welcome-row-%d", i)).Style(style.MinHeight(40), style.BorderColor(style.Palette.Border), style.Align(style.Center), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 						for j := 0; j < 2; j++ {
 							labelWidth := float32(64)
 							if j == 1 {
 								labelWidth = 112
 							}
-							ui.Box(c).Width(labelWidth).MinHeight(40).Padding(10, 8).BorderWidth(0, 1, 0, 0).BorderColor(c.Theme().Border).Children(func() {
-								ui.Text(c, row[j*2]).FontSize(fsSmall).Bold()
+							ui.Box().Style(style.Width(labelWidth), style.MinHeight(40), style.Padding(10, 8), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+								ui.Text(row[j*2]).Style(style.FontSize(fsSmall), style.FontWeight(style.Bold))
 							})
 							value := row[j*2+1]
-							cell := ui.Box(c).MinHeight(40).Padding(10, 8).BorderWidth(0, 1, 0, 0).BorderColor(c.Theme().Border).Clip()
+							cell := ui.Box().Style(style.MinHeight(40), style.Padding(10, 8), style.BorderColor(style.Palette.Border), style.Overflow(style.Clip), style.BorderWidth(0, 1, 0, 0))
 							if j == 0 {
-								cell.Grow(1.4).Basis(0)
+
+								cell.Style(style.Grow(1.4)).Style(style.Basis(0))
 							} else {
-								cell.Grow(1).Basis(0)
+
+								cell.Style(style.Grow(1)).Style(style.Basis(0))
 							}
 							var open *bool
 							switch {
@@ -759,112 +654,102 @@ func (a *desktop) welcomeView(c *ui.Context, t *conversation) {
 								open = &a.welcomeTools
 							}
 							if open != nil {
-								cell.Cursor(ui.CursorPointer)
-								if cell.Clicked() {
-									*open = !*open
-								}
+
+								cell.Style(style.Cursor(style.CursorPointer))
+
+								cell.OnClick(func() {
+									next := !*open
+									for _, other := range []*bool{&a.welcomeMCP, &a.welcomeSkills, &a.welcomeTools} {
+										if other != open {
+											a.setSurface(other, false)
+										}
+									}
+									a.setSurface(open, next)
+								})
 							}
 
 							cell.Children(func() {
-								e := uikit.Tooltip(c, ui.Text(c, value).FontSize(fsSmall).SingleLine(), value)
+								e := uikit.Tooltip(ui.Text(value).Style(style.FontSize(fsSmall), style.SingleLine(true)), value)
 								if i == 2 || (i == 1 && j == 1) {
-									e.TextColor(c.Theme().Accent)
+									e.Style(style.TextColor(style.Palette.Accent))
 								}
 							})
 							if open != nil {
-								a.welcomePopover(c, t, cell, open, i, j)
+								a.welcomePopover(t, cell, open, i, j)
 							}
 						}
 					})
 				}
 			})
 		})
-		ui.Text(c, fmt.Sprintf(locales.Text("今天是 %d月%d日 %s，现在是 %02d:%02d。%s，我们把注意力放回眼前，先解决最重要的一件事。"),
-			now.Month(), now.Day(), []string{locales.Text("周日"), locales.Text("周一"), locales.Text("周二"), locales.Text("周三"), locales.Text("周四"), locales.Text("周五"), locales.Text("周六")}[now.Weekday()], now.Hour(), now.Minute(), greeting)).
-			FontSize(15).Bold().LineHeight(1.8)
+		ui.Textf(locales.Text("今天是 %d月%d日 %s，现在是 %02d:%02d。%s，我们把注意力放回眼前，先解决最重要的一件事。"),
+			now.Month(), now.Day(), []string{locales.Text("周日"), locales.Text("周一"), locales.Text("周二"), locales.Text("周三"), locales.Text("周四"), locales.Text("周五"), locales.Text("周六")}[now.Weekday()], now.Hour(), now.Minute(), greeting).
+			Style(style.FontSize(15), style.FontWeight(style.Bold), style.LineHeight(1.8))
 	})
 }
 
-func (a *desktop) welcomePopover(c *ui.Context, t *conversation, anchor ui.Element, open *bool, row, col int) {
-	if !*open {
-		return
-	}
-	bounds := anchor.Bounds()
-	// The overlay trigger must not intercept clicks outside the transcript
-	// viewport when the user scrolls the table partially or fully out of view.
-	viewport := t.Scroll.Bounds(c)
-	if viewport.W > 0 && viewport.H > 0 {
-		left, top := max(bounds.X, viewport.X), max(bounds.Y, viewport.Y)
-		right, bottom := min(bounds.X+bounds.W, viewport.X+viewport.W), min(bounds.Y+bounds.H, viewport.Y+viewport.H)
-		if right <= left || bottom <= top {
-			*open = false
-			return
+func (a *desktop) welcomePopover(t *conversation, anchor ui.Element, open *bool, row, col int) {
+	ui.Watch(anchor.InView(ui.InViewOptions{}).Get, func(in, prev bool) {
+		if !in && prev {
+			a.setSurface(open, false)
 		}
-		bounds = ui.Rect{X: left, Y: top, W: right - left, H: bottom - top}
-	}
-	// TrackScroll requests the end with MaxFloat32 while following. A popover
-	// attached inside that scroll can be placed at the sentinel instead of the
-	// visible cell. Anchor the native popover to the cell's committed window
-	// bounds so it keeps native dismissal without changing transcript following.
-	ui.Overlay(c, func() {
-		trigger := ui.ButtonBase(c.Key(fmt.Sprintf("welcome-popup-anchor-%d-%d", row, col))).Absolute().
-			Left(bounds.X).Top(bounds.Y).Size(bounds.W, bounds.H).Cursor(ui.CursorPointer).Label(locales.Text("关闭信息面板"))
-		trigger.OnClick(func() { *open = false })
-		popoverPanel(c, trigger, open, 320, func() {
-			title := locales.Text("MCP 工具池")
-			if row == 2 && col == 0 {
-				title = locales.Text("可用技能")
-			} else if row == 2 {
-				title = locales.Text("内置工具")
-			}
-			ui.Text(c, title).FontSize(fsSection).Bold().Padding(gapInline, padCard)
-			ui.Scroll(c).MaxHeight(260).Children(func() {
-				ui.Column(c).Gap(3).Padding(4, 10).Children(func() {
-					switch {
-					case row == 1:
-						a.mcpPoolTools(c)
-					case col == 0:
-						names := a.enabledSkillNames()
-						if len(names) == 0 {
-							fieldNote(c, locales.Text("当前没有可用技能"), a.secondaryInk())
-						}
-						for _, name := range names {
-							ui.Text(c, name).FontSize(fsSmall)
-						}
-					default:
-						shown := false
-						for _, tool := range a.toolInventory {
-							if tool.Source != "built-in" {
-								continue
-							}
-							shown = true
-							suffix := ""
-							if !tool.Enabled {
-								suffix = locales.Text("（已停用）")
-							}
-							ui.Text(c, tool.Name+suffix).FontSize(fsSmall)
-						}
-						if !shown {
-							fieldNote(c, locales.Text("暂无工具"), a.secondaryInk())
-						}
+	})
+	a.popoverPanel(anchor, open, 320, func() {
+		title := locales.Text("MCP 工具池")
+		if row == 2 && col == 0 {
+			title = locales.Text("可用技能")
+		} else if row == 2 {
+			title = locales.Text("内置工具")
+		}
+		ui.Text(title).Style(style.FontSize(fsSection), style.FontWeight(style.Bold), style.Padding(gapInline, padCard))
+		ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
+			ui.Column().Style(style.Gap(3), style.Padding(4, 10)).Children(func() {
+				switch {
+				case row == 1:
+					a.mcpPoolTools()
+				case col == 0:
+					names := a.enabledSkillNames()
+					if len(names) == 0 {
+						fieldNote(locales.Text("当前没有可用技能"), a.secondaryInk())
 					}
-				})
-			})
-			divider(c)
-			label, page := locales.Text("管理 MCP 服务"), "mcp"
-			if row == 2 && col == 0 {
-				label, page = locales.Text("管理技能"), "skills"
-			} else if row == 2 {
-				label, page = locales.Text("管理内置工具"), "settings"
-			}
-			popoverItem(c, fmt.Sprintf("welcome-manage-%d-%d", row, col), label, "", false, func() {
-				*open = false
-				a.changePage(page)
-				if row == 2 && col == 1 {
-					a.focusBuiltinToolsSettings()
+
+					for _, name := range names {
+						ui.Text(name).Style(style.FontSize(fsSmall))
+					}
+				default:
+					shown := false
+
+					for _, tool := range a.toolInventory {
+						if tool.Source != "built-in" {
+							continue
+						}
+						shown = true
+						suffix := ""
+						if !tool.Enabled {
+							suffix = locales.Text("（已停用）")
+						}
+						ui.Text(tool.Name + suffix).Style(style.FontSize(fsSmall))
+					}
+					if !shown {
+						fieldNote(locales.Text("暂无工具"), a.secondaryInk())
+					}
 				}
-			}, a.secondaryInk())
+			})
 		})
+		divider()
+		label, page := locales.Text("管理 MCP 服务"), "mcp"
+		if row == 2 && col == 0 {
+			label, page = locales.Text("管理技能"), "skills"
+		} else if row == 2 {
+			label, page = locales.Text("管理内置工具"), "settings"
+		}
+		popoverItem(fmt.Sprintf("welcome-manage-%d-%d", row, col), label, "", false, func() {
+			*open = false
+			a.changePage(page)
+			if row == 2 && col == 1 {
+				a.focusBuiltinToolsSettings()
+			}
+		}, a.secondaryInk())
 	})
 }
 
@@ -901,7 +786,7 @@ func mcpStatusText(status string) string {
 
 // ---- Plan panel ----------------------------------------------------------
 
-func (a *desktop) planPanel(c *ui.Context, t *conversation) {
+func (a *desktop) planPanel(t *conversation) {
 	steps := a.plans[t.ID]
 	if len(steps) == 0 {
 		return
@@ -916,22 +801,35 @@ func (a *desktop) planPanel(c *ui.Context, t *conversation) {
 	// The disclosure is MyGo's CollapsibleBase: it owns opening and closing, the
 	// arrow's progress and the expanded state assistive technology reads, so this
 	// only supplies the look of the header and the step list.
-	open := !st.PlanCollapsed
-	ui.Column(c.Key("plan-"+t.ID)).FillWidth().Border(1, c.Theme().Border).Radius(radiusCard).Background(c.Theme().Surface).Children(func() {
-		parts := ui.CollapsibleBase(c, &open)
-		parts.Trigger.FillWidth().Height(30).Padding(0, 10).Cursor(ui.CursorPointer).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(gapField).Children(func() {
-				ui.Text(c, "plan").FontSize(fsSmall).Bold().TextColor(a.secondaryInk())
-				ui.Text(c, fmt.Sprintf("%d/%d", done, len(steps))).FontSize(fsTiny).TextColor(a.secondaryInk())
-				ui.Spacer(c)
-				iconGlyph(c, "chevrondown", sizeCaretBlock).Rotate(-90 * (1 - parts.Progress()))
+	open := ui.NewSignal(!st.PlanCollapsed)
+	ui.Column().Key("plan-"+t.ID).Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(radiusCard), style.Background(style.Palette.Surface)).Children(func() {
+
+		parts := ui.CollapsibleBase(open)
+
+		parts.Trigger.Style(style.Width(style.Fill)).Style(style.Height(30)).Style(style.Padding(0, 10)).Style(style.Cursor(style.CursorPointer)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapField)).Children(func() {
+
+				ui.Text("plan").Style(style.FontSize(fsSmall), style.FontWeight(style.Bold), style.TextColor(a.secondaryInk()))
+
+				ui.Textf("%d/%d", done, len(steps)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
+				ui.Spacer()
+
+				iconGlyph("chevrondown", sizeCaretBlock).Style(style.Rotate(func() float32 {
+					if open.Get() {
+						return 0
+					}
+					return -90
+				}))
 			})
 		})
-		parts.Panel(func() {
-			scroll := ui.Scroll(c.Key("plan-scroll-"+t.ID)).MaxHeight(150).Padding(0, 6, 4).Gap(gapInline)
-			lastScrolledRevision := ui.Local(scroll, "auto-scroll-revision", func() int64 { return -1 })
+		parts.Panel(func(panel ui.Element) {
+			panel.Style(uikit.PopupTransition())
+
+			scroll := ui.ScrollView().Key("plan-scroll-"+t.ID).Style(style.MaxHeight(150), style.Gap(gapInline)).Style(style.Padding(0, 6, 4))
+
+			lastScrolledRevision := new(func() int64 { return -1 }())
 			revision := a.planRev[t.ID]
-			autoScroll := open && *lastScrolledRevision != revision
+			autoScroll := open.Peek() && *lastScrolledRevision != revision
 			if autoScroll {
 				*lastScrolledRevision = revision
 			}
@@ -946,48 +844,53 @@ func (a *desktop) planPanel(c *ui.Context, t *conversation) {
 			// it every frame, or again each time the panel reopens, would fight the
 			// user's own scrolling.
 			scroll.Children(func() {
+
 				for n, step := range steps {
-					row := ui.Row(c.Key(fmt.Sprintf("plan-step-%d", n))).AlignItems(ui.Center).Padding(2, 8).Gap(gapField)
+					row := ui.Row().Key(fmt.Sprintf("plan-step-%d", n)).Style(style.Align(style.Center), style.Padding(2, 8), style.Gap(gapField))
 					if autoScroll && n == target {
-						row.ScrollIntoView()
+
+						row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 					}
 					row.Children(func() {
-						a.planMark(c, step.Status)
-						ui.Text(c, fmt.Sprintf("%d.", n+1)).FontSize(fsTiny).TextColor(a.secondaryInk())
+						a.planMark(step.Status)
+
+						ui.Textf("%d.", n+1).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 						// Finished steps read as struck through, the way main's
 						// .plan-item.done .plan-title does.
 						finished := step.Status == "done"
-						titleColor := c.Theme().Text
+						titleColor := style.Palette.Text
 						if finished {
 							titleColor = a.secondaryInk()
 						}
-						ui.RichText(c, ui.Span{Text: step.Title, Size: fsSmall, Color: titleColor, Strikethrough: finished, DecorationColor: titleColor})
+						ui.RichText(func() {
+							ui.Text(step.Title).Style(style.FontSize(fsSmall), style.TextColor(titleColor), style.Strikethrough(finished), style.DecorationColor(titleColor))
+						})
 					})
 				}
 			})
 		})
-		if open != !st.PlanCollapsed {
-			st.PlanCollapsed = !open
-		}
+		parts.Trigger.OnChange(func() { st.PlanCollapsed = !open.Peek() })
 	})
 }
 
 // planMark is the step bullet. Every state occupies the same 9px square: the
 // glyphs ○ and ● have different ink sizes at one font size, so a pending step
 // read as a much bigger circle than a running one.
-func (a *desktop) planMark(c *ui.Context, status string) ui.Element {
+func (a *desktop) planMark(status string) ui.Element {
 	switch status {
 	case "done":
-		return iconGlyph(c, "check", 9).Shrink(0).TextColor(c.Theme().Success)
+		return iconGlyph("check", 9).Style(style.NoShrink(true), style.TextColor(style.Palette.Success))
 	case "in_progress":
-		return ui.Box(c).Size(9, 9).Shrink(0).Radius(5).Background(c.Theme().Accent)
+		return ui.Box().Style(style.Width(9), style.Height(9), style.NoShrink(true), style.Radius(5), style.Background(style.Palette.Accent))
 	}
-	return ui.Box(c).Size(9, 9).Shrink(0).Radius(5).Border(1, a.secondaryInk())
+
+	return ui.Box().Style(style.Width(9), style.Height(9), style.NoShrink(true), style.Radius(5), style.BorderWidth(1), style.BorderColor(a.secondaryInk()))
 }
 
 // ---- Ask form ------------------------------------------------------------
 
-func (a *desktop) askComposer(c *ui.Context, t *conversation) {
+func (a *desktop) askComposer(t *conversation) {
+	c := ui.Current()
 	st := t.uiState()
 	if len(t.Questions) == 0 {
 		return
@@ -1007,105 +910,106 @@ func (a *desktop) askComposer(c *ui.Context, t *conversation) {
 		}
 	}
 	p := a.currentPalette()
-	ui.Column(c).Shrink(0).Margin(0, 0, 8).Padding(14).Gap(gapSection).Border(1, c.Theme().Border).
-		Background(p.panel).Radius(radiusCard).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(gapField).Children(func() {
-			statusDot(c, "warn")
-			ui.Text(c, locales.Text("Ally 需要你的输入")).Bold().FontSize(fsBody)
-			neutralChip(c, fmt.Sprintf(locales.Text("%d 个问题"), len(t.Questions)))
-			ui.Spacer(c)
-			fieldNote(c, fmt.Sprintf(locales.Text("%d/%d 已回答"), answered, len(t.Questions)), a.secondaryInk())
-		})
-		ui.Row(c).Gap(gapInline).AlignItems(ui.Center).Children(func() {
-			iconAction(c, "ask-prev", locales.Text("上一题"), "chevron", 22, func() {
-				if st.AskIndex > 0 {
-					st.AskIndex--
+
+	ui.Column().Style(style.NoShrink(true), style.Padding(14), style.Gap(gapSection), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(p.panel), style.Radius(radiusCard)).Style(style.Margin(0, 0, 8)).
+		Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(gapField)).Children(func() {
+				statusDot("warn")
+				ui.Text(locales.Text("Ally 需要你的输入")).Style(style.FontWeight(style.Bold), style.FontSize(fsBody))
+				neutralChip(fmt.Sprintf(locales.Text("%d 个问题"), len(t.Questions)))
+				ui.Spacer()
+				fieldNote(fmt.Sprintf(locales.Text("%d/%d 已回答"), answered, len(t.Questions)), a.secondaryInk())
+			})
+			ui.Row().Style(style.Gap(gapInline), style.Align(style.Center)).Children(func() {
+				iconAction("ask-prev", locales.Text("上一题"), "chevron", 22, func() {
+					if st.AskIndex > 0 {
+						st.AskIndex--
+					}
+				}).Disabled(index == 0)
+				for n := range t.Questions {
+					n := n
+					choiceButton(fmt.Sprintf("ask-tab-%s-%d", t.AskID, n), fmt.Sprint(n+1), n == index, style.Palette.Accent).
+						OnClick(func() { st.AskIndex = n })
 				}
-			}).Disabled(index == 0)
-			for n := range t.Questions {
-				n := n
-				choiceButton(c, fmt.Sprintf("ask-tab-%s-%d", t.AskID, n), fmt.Sprint(n+1), n == index, c.Theme().Accent).
-					OnClick(func() { st.AskIndex = n })
-			}
-			iconAction(c, "ask-next", locales.Text("下一题"), "chevron", 22, func() {
-				if st.AskIndex < len(t.Questions)-1 {
-					st.AskIndex++
-				}
-			}).Disabled(index >= len(t.Questions)-1)
-		})
-		ui.Text(c, q.Question).FontSize(fsBody).Bold()
-		ui.Column(c).Gap(gapInline).Children(func() {
-			for _, opt := range q.Options {
-				opt := opt
-				checked := containsString(st.AskSelected[q.ID], opt.ID)
-				card := ui.Column(c.Key("ask-option-card-"+wkey+"-"+opt.ID)).FillWidth().Padding(8, 10).Gap(gapTight).
-					Radius(radiusSmall).Border(1, surfaceBorder(c)).Cursor(ui.CursorPointer)
-				if card.Hovered() {
-					card.Background(c.Theme().SurfaceHover)
-				}
-				if card.Clicked() {
-					checked = !checked
-					st.AskSelected[q.ID] = toggleString(st.AskSelected[q.ID], opt.ID, checked)
-				}
-				card.Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(gapInline).Children(func() {
-						box := uikit.Checkbox(c.Key("ask-opt-"+wkey+"-"+opt.ID), &checked, opt.Label)
-						box.OnChange(func() {
-							st.AskSelected[q.ID] = toggleString(st.AskSelected[q.ID], opt.ID, checked)
+				iconAction("ask-next", locales.Text("下一题"), "chevron", 22, func() {
+					if st.AskIndex < len(t.Questions)-1 {
+						st.AskIndex++
+					}
+				}).Disabled(index >= len(t.Questions)-1)
+			})
+			ui.Text(q.Question).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
+			ui.Column().Style(style.Gap(gapInline)).Children(func() {
+
+				for _, opt := range q.Options {
+					opt := opt
+					checked := containsString(st.AskSelected[q.ID], opt.ID)
+					card := ui.Column().Key("ask-option-card-"+wkey+"-"+opt.ID).Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(gapTight), style.Radius(radiusSmall), style.BorderWidth(1), style.BorderColor(surfaceBorder()), style.Cursor(style.CursorPointer))
+
+					card.Style(style.Hover(style.Background(style.Palette.SurfaceHover)))
+
+					card.OnClick(func() {
+						checked = !checked
+						st.AskSelected[q.ID] = toggleString(st.AskSelected[q.ID], opt.ID, checked)
+					})
+					card.Children(func() {
+						ui.Row().Style(style.Align(style.Center), style.Gap(gapInline)).Children(func() {
+
+							box := uikit.Checkbox(&checked, opt.Label).Key("ask-opt-" + wkey + "-" + opt.ID)
+							box.OnChange(func() {
+								st.AskSelected[q.ID] = toggleString(st.AskSelected[q.ID], opt.ID, checked)
+							})
+							if opt.Recommended {
+								accentChip(locales.Text("推荐"))
+							}
 						})
-						if opt.Recommended {
-							accentChip(c, locales.Text("推荐"))
+						if opt.Description != "" {
+
+							ui.Text(opt.Description).Style(style.PaddingStart(22), style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 						}
 					})
-					if opt.Description != "" {
-						ui.Text(c, opt.Description).PaddingStart(22).FontSize(fsTiny).TextColor(a.secondaryInk())
+				}
+				txt := st.AskCustomTxt[q.ID]
+				input := uikit.Area(&txt).Placeholder(locales.Text("自定义回复"))
+				input.Key("ask-custom-text-" + wkey).Label(locales.Text("自定义回复")).Style(style.Height(70)).
+					OnChange(func() { st.AskCustomTxt[q.ID] = txt })
+
+				services := c
+				paste := func() bool {
+					taken, name := a.pasteAskImage(services, t, q.ID)
+					if name != "" {
+						start, end := input.TextSelection()
+						input.ReplaceText(start, end, name)
+					}
+					return taken
+				}
+				input.OnPaste(func(string) bool { return paste() })
+				input.OnTextKey(func(k ui.TextKey) bool {
+					return k.Key == ui.KeyV && k.Mods == ui.Cmd && paste()
+				})
+				ui.Row().Style(style.Gap(gapInline), style.Wrap(true)).Children(func() {
+
+					for i, item := range st.AskImages[q.ID] {
+						i, item := i, item
+						ui.Row().Key(item.input.ID).Style(style.Align(style.Center), style.Gap(gapInline)).Children(func() {
+							if bitmap := st.AskImageBitmaps[item.input.ID]; bitmap != nil {
+								ui.Image(bitmap).Fit(ui.Contain).Style(style.Width(36), style.Height(32), style.NoShrink(true))
+							}
+							ui.Text(item.input.Name).Style(style.FontSize(fsSmall))
+							dangerIconAction("ask-remove-"+item.input.ID, locales.Text("移除图片"), "close", 20, func() {
+								images := st.AskImages[q.ID]
+								st.AskImages[q.ID] = append(images[:i], images[i+1:]...)
+								delete(st.AskImageBitmaps, item.input.ID)
+							})
+						})
 					}
 				})
-			}
-			txt := st.AskCustomTxt[q.ID]
-			input := uikit.Area(c.Key("ask-custom-text-"+wkey), &txt).Label(locales.Text("自定义回复")).Placeholder(locales.Text("自定义回复")).Height(70).
-				OnChange(func() { st.AskCustomTxt[q.ID] = txt })
-			services := c.Services()
-			paste := func() bool {
-				taken, name := a.pasteAskImage(services, t, q.ID)
-				if name != "" {
-					st.AskPasteText, st.AskPasteQuestion = name, q.ID
-				}
-				return taken
-			}
-			input.OnPaste(func(string) bool { return paste() })
-			input.OnTextKey(func(k ui.TextKey) bool {
-				return k.Key == ui.KeyV && k.Mods == ui.Cmd && paste()
 			})
-			if st.AskPasteText != "" && st.AskPasteQuestion == q.ID {
-				start, end := input.TextSelection()
-				input.ReplaceText(start, end, st.AskPasteText)
-				st.AskCustomTxt[q.ID] = txt
-				st.AskPasteText, st.AskPasteQuestion = "", ""
-			}
-			ui.Row(c).Gap(gapInline).Wrap().Children(func() {
-				for i, item := range st.AskImages[q.ID] {
-					i, item := i, item
-					ui.Row(c.Key(item.input.ID)).AlignItems(ui.Center).Gap(gapInline).Children(func() {
-						if bitmap := st.AskImageBitmaps[item.input.ID]; bitmap != nil {
-							ui.Image(c, bitmap).Size(36, 32).Shrink(0).Fit(ui.Contain)
-						}
-						ui.Text(c, item.input.Name).FontSize(fsSmall)
-						dangerIconAction(c, "ask-remove-"+item.input.ID, locales.Text("移除图片"), "close", 20, func() {
-							images := st.AskImages[q.ID]
-							st.AskImages[q.ID] = append(images[:i], images[i+1:]...)
-							delete(st.AskImageBitmaps, item.input.ID)
-						})
-					})
-				}
+			ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+				ui.Spacer()
+				disabled := answered < len(t.Questions) || st.AskSubmitted || st.AskImageLoading > 0
+				primary(locales.Text("提交回答")).Disabled(disabled).OnClick(func() { a.submitAsk(t) })
 			})
 		})
-		ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-			ui.Spacer(c)
-			disabled := answered < len(t.Questions) || st.AskSubmitted || st.AskImageLoading > 0
-			primary(c, locales.Text("提交回答")).Disabled(disabled).OnClick(func() { a.submitAsk(t) })
-		})
-	})
 }
 
 func containsString(items []string, v string) bool {
@@ -1156,7 +1060,7 @@ func (a *desktop) submitAsk(t *conversation) {
 	})
 }
 
-func (a *desktop) pasteAskImage(services ui.Services, t *conversation, questionID string) (bool, string) {
+func (a *desktop) pasteAskImage(services *ui.Context, t *conversation, questionID string) (bool, string) {
 	data := clipboardImage(services)
 	if len(data) == 0 {
 		return false, ""
@@ -1221,6 +1125,6 @@ func userCancelledMessage(m map[string]any) bool {
 	}
 	return false
 }
-func cancelledResult(c *ui.Context, ink ...ui.Color) {
-	ui.Text(c, locales.Text("用户已取消")).FontSize(fsSmall).TextColor(uikit.SecondaryInk(c, ink)).Selectable()
+func cancelledResult(ink ...style.Color) {
+	ui.Text(locales.Text("用户已取消")).Style(style.FontSize(fsSmall), style.TextColor(uikit.SecondaryInk(ink))).Selectable()
 }

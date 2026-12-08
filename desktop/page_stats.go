@@ -10,14 +10,15 @@ import (
 
 	backend "ally-dev/internal/app"
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 )
 
-var chartPalette = []ui.Color{
-	ui.Hex("#8da5df"), ui.Hex("#6fbf8f"), ui.Hex("#e0a458"), ui.Hex("#c98bd8"),
-	ui.Hex("#63b3d8"), ui.Hex("#e85454"), ui.Hex("#a0b46a"), ui.Hex("#d88bb0"),
-	ui.Hex("#7f9ad6"), ui.Hex("#bfa05f"),
+var chartPalette = []s.Color{
+	s.Hex("#8da5df"), s.Hex("#6fbf8f"), s.Hex("#e0a458"), s.Hex("#c98bd8"),
+	s.Hex("#63b3d8"), s.Hex("#e85454"), s.Hex("#a0b46a"), s.Hex("#d88bb0"),
+	s.Hex("#7f9ad6"), s.Hex("#bfa05f"),
 }
 
 // MyGo handles decimal rounding/grouping; only the token-specific unit choice
@@ -36,8 +37,8 @@ func statsExact(value int) string {
 	return i18n.FormatNumber("en", value, i18n.NumberOptions{Integer: true})
 }
 
-func statsTokens(c *ui.Context, value int) ui.Element {
-	return uikit.Tooltip(c, ui.Text(c, statsNumber(float64(value))).SingleLine(), statsExact(value)+" tokens")
+func statsTokens(value int) ui.Element {
+	return uikit.Tooltip(ui.Text(statsNumber(float64(value))).Style(s.SingleLine(true)), statsExact(value)+" tokens")
 }
 
 // loadStats refills the dashboard. It runs when the page opens, so the card
@@ -45,77 +46,81 @@ func statsTokens(c *ui.Context, value int) ui.Element {
 func (a *desktop) loadStats() {
 	go func() {
 		stats := a.core.GetTokenStats()
-		a.win.Update(func() {
+		a.updateRegions([]string{"stats"}, func() {
 			a.stats = stats
 			a.statsChart = buildStatsBars(stats.Daily)
 		})
 	}()
 }
 
-func (a *desktop) statsPageBody(c *ui.Context) {
+func (a *desktop) statsPageBody() {
 	if a.stats.Error != "" {
-		notice(c, "error", a.stats.Error, a.secondaryInk())
+		notice("error", a.stats.Error, a.secondaryInk())
 	}
 	empty := a.stats.SummaryMonth.TotalTokens == 0 && a.stats.Summary7Days.TotalTokens == 0 && a.stats.SummaryToday.TotalTokens == 0
 	if empty {
-		emptyState(c, locales.Text("暂无用量数据"), locales.Text("开始对话后，这里会显示 token 用量与缓存命中率。"), a.secondaryInk())
+		emptyState(locales.Text("暂无用量数据"), locales.Text("开始对话后，这里会显示 token 用量与缓存命中率。"), a.secondaryInk())
 		return
 	}
-	ui.Row(c.Key("stats-overview")).FillWidth().Wrap().AlignItems(ui.Stretch).Gap(gapSection).Children(func() {
-		a.statsSummaryCard(c, locales.Text("今日"), a.stats.SummaryToday)
-		a.statsSummaryCard(c, locales.Text("近 7 日"), a.stats.Summary7Days)
-		a.statsSummaryCard(c, locales.Text("本月"), a.stats.SummaryMonth)
+	ui.Row().Key("stats-overview").Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Stretch), s.Gap(gapSection)).Children(func() {
+		a.statsSummaryCard(locales.Text("今日"), a.stats.SummaryToday)
+		a.statsSummaryCard(locales.Text("近 7 日"), a.stats.Summary7Days)
+		a.statsSummaryCard(locales.Text("本月"), a.stats.SummaryMonth)
 	})
-	ui.Row(c.Key("stats-daily-panels")).FillWidth().Wrap().AlignItems(ui.Stretch).Gap(gapSection).Children(func() {
-		a.statsBars(c)
-		a.statsHeatmap(c)
+	ui.Row().Key("stats-daily-panels").Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Stretch), s.Gap(gapSection)).Children(func() {
+		a.statsBars()
+		a.statsHeatmap()
 	})
-	ui.Row(c.Key("stats-donuts")).FillWidth().Wrap().AlignItems(ui.Stretch).Gap(gapSection).Children(func() {
-		a.statsDonut(c, locales.Text("模型 · 近 7 日"), a.stats.ModelWeek)
-		a.statsDonut(c, locales.Text("模型 · 本月"), a.stats.ModelMonth)
-		a.statsDonut(c, locales.Text("工作区 · 近 7 日"), a.stats.WorkspaceWeek)
-		a.statsDonut(c, locales.Text("工作区 · 本月"), a.stats.WorkspaceMonth)
+	ui.Row().Key("stats-donuts").Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Stretch), s.Gap(gapSection)).Children(func() {
+		a.statsDonut(locales.Text("模型 · 近 7 日"), a.stats.ModelWeek)
+		a.statsDonut(locales.Text("模型 · 本月"), a.stats.ModelMonth)
+		a.statsDonut(locales.Text("工作区 · 近 7 日"), a.stats.WorkspaceWeek)
+		a.statsDonut(locales.Text("工作区 · 本月"), a.stats.WorkspaceMonth)
 	})
 }
 
-func (a *desktop) statsSummaryCard(c *ui.Context, title string, summary backend.TokenStatsSummary) {
-	card(c, "stats-summary-"+title, func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(fsSmall).TextColor(a.secondaryInk())
-			ui.Spacer(c)
-			uikit.Tooltip(c, ui.Text(c, statsNumber(float64(summary.Requests))+locales.Text(" 次请求")).FontSize(fsSmall).TextColor(a.secondaryInk()).NoWrap(), statsExact(summary.Requests)+locales.Text(" 次请求"))
+func (a *desktop) statsSummaryCard(title string, summary backend.TokenStatsSummary) {
+	card("stats-summary-"+title, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+
+			ui.Text(title).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
+			ui.Spacer()
+
+			uikit.Tooltip(ui.Text(statsNumber(float64(summary.Requests))+locales.Text(" 次请求")).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.NoWrap(true)), statsExact(summary.Requests)+locales.Text(" 次请求"))
 		})
-		ui.Row(c).Gap(gapField).AlignItems(ui.Baseline).Children(func() {
-			statsTokens(c, summary.TotalTokens).FontSize(fsDisplay).Bold()
-			fieldNote(c, "tokens", a.secondaryInk())
+		ui.Row().Style(s.Gap(gapField), s.Align(s.Baseline)).Children(func() {
+			statsTokens(summary.TotalTokens).Style(s.FontSize(fsDisplay), s.FontWeight(s.Bold))
+			fieldNote("tokens", a.secondaryInk())
 		})
-		ui.Row(c).FillWidth().Gap(gapSection).Wrap().Children(func() {
-			ui.Row(c).Gap(gapTight).Children(func() {
-				fieldNote(c, locales.Text("输入"), a.secondaryInk())
-				statsTokens(c, summary.InputTokens).FontSize(fsSmall)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(gapSection), s.Wrap(true)).Children(func() {
+			ui.Row().Style(s.Gap(gapTight)).Children(func() {
+				fieldNote(locales.Text("输入"), a.secondaryInk())
+				statsTokens(summary.InputTokens).Style(s.FontSize(fsSmall))
 			})
-			ui.Row(c).Gap(gapTight).Children(func() {
-				fieldNote(c, locales.Text("输出"), a.secondaryInk())
-				statsTokens(c, summary.OutputTokens).FontSize(fsSmall)
+			ui.Row().Style(s.Gap(gapTight)).Children(func() {
+				fieldNote(locales.Text("输出"), a.secondaryInk())
+				statsTokens(summary.OutputTokens).Style(s.FontSize(fsSmall))
 			})
 		})
-		ui.Row(c).Gap(gapTight).Children(func() {
-			fieldNote(c, locales.Text("单次平均"), a.secondaryInk())
-			statsTokens(c, summary.AvgPerRequest).FontSize(fsSmall).TextColor(a.secondaryInk())
+		ui.Row().Style(s.Gap(gapTight)).Children(func() {
+			fieldNote(locales.Text("单次平均"), a.secondaryInk())
+
+			statsTokens(summary.AvgPerRequest).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
 		})
-		ui.Row(c).FillWidth().Children(func() {
-			fieldNote(c, locales.Text("缓存命中"), a.secondaryInk())
-			ui.Spacer(c)
-			fieldNote(c, fmt.Sprintf("%.1f%%", summary.CacheHitRate*100), a.secondaryInk())
+		ui.Row().Style(s.Width(s.Fill)).Children(func() {
+			fieldNote(locales.Text("缓存命中"), a.secondaryInk())
+			ui.Spacer()
+			fieldNote(fmt.Sprintf("%.1f%%", summary.CacheHitRate*100), a.secondaryInk())
 		})
-		uikit.Tooltip(c, ui.Meter(c.Key("stats-cache-"+title), summary.CacheHitRate, 0, 1, nil).FillWidth().Height(4).Label(title+locales.Text("缓存命中率")), locales.Text("命中 ")+statsExact(summary.CacheHitTokens)+locales.Text(" / 未命中 ")+statsExact(summary.CacheMissTokens)+" tokens")
+		uikit.Tooltip(ui.Meter(summary.CacheHitRate, 0, 1, nil).Key("stats-cache-"+title).Style(s.Width(s.Fill), s.Height(4)).Label(title+locales.Text("缓存命中率")), locales.Text("命中 ")+statsExact(summary.CacheHitTokens)+locales.Text(" / 未命中 ")+statsExact(summary.CacheMissTokens)+" tokens")
 		if summary.CacheWriteTokens > 0 {
-			ui.Row(c).Gap(gapTight).Children(func() {
-				fieldNote(c, locales.Text("缓存写入"), a.secondaryInk())
-				statsTokens(c, summary.CacheWriteTokens).FontSize(fsSmall).TextColor(a.secondaryInk())
+			ui.Row().Style(s.Gap(gapTight)).Children(func() {
+				fieldNote(locales.Text("缓存写入"), a.secondaryInk())
+
+				statsTokens(summary.CacheWriteTokens).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
 			})
 		}
-	}).Basis(240).Grow(1).MinWidth(0).Label(title + locales.Text("用量概览"))
+	}).Style(s.Basis(240), s.Grow(1), s.MinWidth(0)).Label(title + locales.Text("用量概览"))
 }
 
 // statsBarsData is the 30-day chart's derived series. The page rebuilds the
@@ -152,17 +157,17 @@ func buildStatsBars(daily []backend.TokenDailyStat) statsBarsData {
 // a band scale places the bars and a linear scale their heights, so the axis
 // ticks, the bar geometry and the hover target come from the package instead of
 // being recomputed by hand against the plot box.
-func (a *desktop) statsBars(c *ui.Context) {
+func (a *desktop) statsBars() {
 	daily := a.stats.Daily
-	card(c, "stats-bars", func() {
-		ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-			sectionTitle(c, locales.Text("近 30 天用量"))
-			ui.Spacer(c)
-			legendSwatch(c, locales.Text("输入"), chartPalette[0])
-			legendSwatch(c, locales.Text("输出"), chartPalette[1])
+	card("stats-bars", func() {
+		ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
+			sectionTitle(locales.Text("近 30 天用量"))
+			ui.Spacer()
+			legendSwatch(locales.Text("输入"), chartPalette[0])
+			legendSwatch(locales.Text("输出"), chartPalette[1])
 		})
 		if len(daily) == 0 {
-			fieldNote(c, locales.Text("近 30 天暂无数据。"), a.secondaryInk())
+			fieldNote(locales.Text("近 30 天暂无数据。"), a.secondaryInk())
 			return
 		}
 		bars := a.statsChart
@@ -177,28 +182,30 @@ func (a *desktop) statsBars(c *ui.Context) {
 		y := chart.NewLinear(0, maxValue).Nice(4)
 		y.Format = statsNumber
 		ticks := y.Ticks(4)
-		theme := c.Theme()
-		chart.Plot(c.Key("stats-bars-plot"), chart.Axes{Left: ticks, Label: func(_ chart.Side, tick chart.Tick) {
-			ui.Text(c, tick.Label).FontSize(fsTiny).TextColor(a.secondaryInk()).NoWrap()
+
+		chart.Plot(chart.Axes{Left: ticks, Label: func(_ chart.Side, tick chart.Tick) {
+
+			ui.Text(tick.Label).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()), s.NoWrap(true))
 		}}, func(area ui.Element) {
 			area.Draw(func(p *ui.Painter, r ui.Rect) {
 				for _, tick := range ticks {
-					p.Line(r.X, chart.Y(r, tick.At), r.X+r.W, chart.Y(r, tick.At), 1, theme.Border)
+					p.Line(r.X, chart.Y(r, tick.At), r.X+r.W, chart.Y(r, tick.At), 1, s.Palette.Border)
 				}
 			})
 			for i := range daily {
 				tip := bars.tips[i]
 				// Stacked: input from zero, output on top of it.
-				uikit.Tooltip(c, chart.Rect(c, x.Band(i), y.Span(0, input[i])).Radius(2).Background(chartPalette[0]), tip)
-				uikit.Tooltip(c, chart.Rect(c, x.Band(i), y.Span(input[i], input[i]+output[i])).Radius(2).Background(chartPalette[1]), tip)
+				uikit.Tooltip(chart.Rect(x.Band(i), y.Span(0, input[i])).Style(s.Radius(2)).Style(s.Background(chartPalette[0])), tip)
+				uikit.Tooltip(chart.Rect(x.Band(i), y.Span(input[i], input[i]+output[i])).Style(s.Radius(2)).Style(s.Background(chartPalette[1])), tip)
 			}
-		}).Label(locales.Text("近30天用量图")).Height(200).Gap(gapInline)
-		ui.Row(c).FillWidth().Children(func() {
-			fieldNote(c, monthDay(daily[0].Date), a.secondaryInk())
-			ui.Spacer(c)
-			fieldNote(c, monthDay(daily[len(daily)-1].Date), a.secondaryInk())
+		}).Key("stats-bars-plot").
+			Label(locales.Text("近30天用量图")).Style(s.Height(200)).Style(s.Gap(gapInline))
+		ui.Row().Style(s.Width(s.Fill)).Children(func() {
+			fieldNote(monthDay(daily[0].Date), a.secondaryInk())
+			ui.Spacer()
+			fieldNote(monthDay(daily[len(daily)-1].Date), a.secondaryInk())
 		})
-	}).Basis(400).Grow(1).MinWidth(0)
+	}).Style(s.Basis(400), s.Grow(1), s.MinWidth(0))
 }
 
 func monthDay(date string) string {
@@ -208,10 +215,10 @@ func monthDay(date string) string {
 	return date
 }
 
-func legendSwatch(c *ui.Context, label string, color ui.Color) {
-	ui.Row(c).Gap(gapTight).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(8, 8).Radius(2).Background(color)
-		fieldNote(c, label)
+func legendSwatch(label string, color s.Color) {
+	ui.Row().Style(s.Gap(gapTight), s.Align(s.Center)).Children(func() {
+		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(2), s.Background(color))
+		fieldNote(label)
 	})
 }
 
@@ -231,12 +238,14 @@ type heatmapKey struct {
 }
 
 // statsHeatmap draws the current month as a 7-column weekday grid.
-func (a *desktop) statsHeatmap(c *ui.Context) {
-	card(c, "stats-heatmap", func() {
-		sectionTitle(c, locales.Text("当月热力图"))
-		ui.Grid(c).Columns(7).Gap(gapTight).Children(func() {
+func (a *desktop) statsHeatmap() {
+	c := ui.Current()
+	card("stats-heatmap", func() {
+		sectionTitle(locales.Text("当月热力图"))
+		ui.Box().Style(s.Columns(s.Repeat(7, s.Fr(1))), s.Gap(gapTight)).Children(func() {
 			for _, day := range []string{locales.Text("一"), locales.Text("二"), locales.Text("三"), locales.Text("四"), locales.Text("五"), locales.Text("六"), locales.Text("日")} {
-				ui.Text(c, day).FontSize(fsTiny).TextAlign(ui.Center).TextColor(a.secondaryInk())
+
+				ui.Text(day).Style(s.FontSize(fsTiny), s.TextAlign(s.Center), s.TextColor(a.secondaryInk()))
 			}
 		})
 		daily := a.stats.MonthDaily
@@ -256,8 +265,8 @@ func (a *desktop) statsHeatmap(c *ui.Context) {
 		offset := (int(first.Weekday()) + 6) % 7 // Monday-first
 		cells := offset + daysInMonth
 		rows := (cells + 6) / 7
-		grid := ui.Grid(c.Key("heatmap-grid")).Columns(7).Gap(gapTight)
-		days := memoAt[memoOf[heatmapKey, []heatmapDay]](grid, "days").get(key, func(heatmapKey) []heatmapDay {
+		grid := ui.Box().Key("heatmap-grid").Style(s.Columns(s.Repeat(7, s.Fr(1))), s.Gap(gapTight))
+		days := new(memoOf[heatmapKey, []heatmapDay]).get(key, func(heatmapKey) []heatmapDay {
 			byDay := make(map[string]int, len(daily))
 			maxValue := 1
 			for _, d := range daily {
@@ -285,21 +294,21 @@ func (a *desktop) statsHeatmap(c *ui.Context) {
 			for i := 0; i < rows*7; i++ {
 				day := i - offset + 1
 				if day < 1 || day > daysInMonth {
-					ui.Box(c).Height(26)
+					ui.Box().Style(s.Height(26))
 					continue
 				}
 				data := days[day-1]
-				fill := c.Theme().SurfaceHover
+				fill := s.Palette.SurfaceHover
 				if data.value > 0 {
 					fill = fill.Mix(c.Theme().Success, float32(0.15+0.45*data.ratio))
 				}
-				cell := ui.Box(c).Height(26).Radius(4).Background(fill).Center()
-				uikit.Tooltip(c, cell, data.tooltip)
-				cell.Children(func() { ui.Text(c, data.label).FontSize(fsTiny).TextColor(c.Theme().Text) })
+				cell := ui.Box().Style(s.Height(26), s.Radius(4), s.Background(fill), s.Align(s.Center), s.Justify(s.Center))
+				uikit.Tooltip(cell, data.tooltip)
+				cell.Children(func() { ui.Text(data.label).Style(s.FontSize(fsTiny), s.TextColor(s.Palette.Text)) })
 			}
 		})
-		fieldNote(c, locales.Text("色彩越明显，用量越高"), a.secondaryInk())
-	}).Basis(400).Grow(1).MinWidth(0)
+		fieldNote(locales.Text("色彩越明显，用量越高"), a.secondaryInk())
+	}).Style(s.Basis(400), s.Grow(1), s.MinWidth(0))
 }
 
 type statsDonutRow struct {
@@ -368,35 +377,42 @@ func statsDonutSector(key statsDonutSectorKey) *ui.Path {
 // statsDonut draws a ring with a legend: chart.Pie divides the circle, chart.Sector
 // gives each slice's path and chart.SliceAt says which slice is under the pointer,
 // so the ring is no longer painted as a fan of small quads.
-func (a *desktop) statsDonut(c *ui.Context, title string, stats []backend.TokenDimensionStat) {
-	card(c, "donut-"+title, func() {
-		heading := sectionTitle(c.Key("donut-heading"), title)
-		data := memoAt[indexedMemo[backend.TokenDimensionStat, statsDonutData]](heading, "donut-data").get(len(stats), "",
+func (a *desktop) statsDonut(title string, stats []backend.TokenDimensionStat) {
+	card("donut-"+title, func() {
+
+		sectionTitle(title)
+		data := new(indexedMemo[backend.TokenDimensionStat, statsDonutData]).get(len(stats), "",
 			func(i int) backend.TokenDimensionStat { return stats[i] },
 			func() statsDonutData { return buildStatsDonut(stats) })
 		if data.total == 0 || len(stats) == 0 {
-			fieldNote(c, locales.Text("该区间暂无数据。"), a.secondaryInk())
+			fieldNote(locales.Text("该区间暂无数据。"), a.secondaryInk())
 			return
 		}
 		slices := data.slices
-		ui.Row(c).Gap(gapSection).AlignItems(ui.Center).Children(func() {
-			box := ui.Box(c).Size(142, 142).Shrink(0).Center().Label(title + locales.Text("环形图"))
-			sectors := memoAt[[]statsDonutSectorMemo](box, "sectors")
+		ui.Row().Style(s.Gap(gapSection), s.Align(s.Center)).Children(func() {
+			box := ui.Box().Style(s.Width(142), s.Height(142), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Label(title + locales.Text("环形图"))
+			sectors := new([]statsDonutSectorMemo)
 			if len(*sectors) != len(slices) {
 				*sectors = make([]statsDonutSectorMemo, len(slices))
 			}
-			hover := -1
-			if px, py, over := box.PointerPosition(); over {
+			hover := ui.NewSignal(-1)
+			box.OnHover(func(in bool) {
+				if !in {
+					hover.Set(-1)
+				}
+			}).OnPointerMove(func(px, py float32) {
 				bounds := box.Bounds()
 				if i, ok := chart.SliceAt(slices, px-bounds.W/2, py-bounds.H/2, 47, 63); ok {
-					hover = i
+					hover.Set(i)
+				} else {
+					hover.Set(-1)
 				}
-			}
+			})
 			box.Draw(func(p *ui.Painter, r ui.Rect) {
 				cx, cy := r.X+r.W/2, r.Y+r.H/2
 				for i, slice := range slices {
 					outer := float32(63)
-					if i == hover {
+					if i == hover.Get() {
 						outer = 67
 					}
 					path := (*sectors)[i].get(statsDonutSectorKey{cx, cy, outer, slice}, statsDonutSector)
@@ -404,26 +420,33 @@ func (a *desktop) statsDonut(c *ui.Context, title string, stats []backend.TokenD
 				}
 			})
 			box.Children(func() {
-				ui.Column(c).Center().Gap(2).PassThrough().Children(func() {
-					ui.Text(c, data.totalLabel).FontSize(fsHeading).Bold()
-					fieldNote(c, "tokens", a.secondaryInk())
+				ui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(2)).PassThrough(true).Children(func() {
+					ui.Text(data.totalLabel).Style(s.FontSize(fsHeading), s.FontWeight(s.Bold))
+					fieldNote("tokens", a.secondaryInk())
 				})
 			})
-			if hover >= 0 {
-				uikit.Tooltip(c, box, data.rows[hover].hoverTip)
-			} else {
-				uikit.Tooltip(c, box, data.totalTip)
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(gapInline).Children(func() {
+			ui.TooltipBase(box, data.totalTip, func(panel ui.Element) {
+				ui.Text(func() string {
+					if i := hover.Get(); i >= 0 {
+						return data.rows[i].hoverTip
+					}
+					return data.totalTip
+				})
+			})
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(gapInline)).Children(func() {
+
 				for i, item := range data.rows {
-					uikit.Tooltip(c, ui.Row(c.Key(widgetKey(title, "stats-legend", i))).FillWidth().MinWidth(0).Gap(gapField).AlignItems(ui.Center), item.legendTip).Children(func() {
-						ui.Box(c).Size(8, 8).Shrink(0).Radius(2).Background(chartPalette[i%len(chartPalette)])
-						ui.Text(c, item.name).FontSize(fsTiny).SingleLine().Grow(1).MinWidth(0)
-						ui.Text(c, item.percent).FontSize(fsTiny).TextColor(a.secondaryInk()).Width(46).Shrink(0).TextAlign(ui.End).NoWrap()
-						ui.Text(c, item.value).Width(58).Shrink(0).TextAlign(ui.End).SingleLine().FontSize(fsTiny).TextColor(a.secondaryInk())
+					uikit.Tooltip(ui.Row().Key(widgetKey(title, "stats-legend", i)).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapField), s.Align(s.Center)), item.legendTip).Children(func() {
+
+						ui.Box().Style(s.Width(8), s.Height(8), s.NoShrink(true), s.Radius(2), s.Background(chartPalette[i%len(chartPalette)]))
+						ui.Text(item.name).Style(s.FontSize(fsTiny), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+
+						ui.Text(item.percent).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()), s.Width(46), s.NoShrink(true), s.TextAlign(s.End), s.NoWrap(true))
+
+						ui.Text(item.value).Style(s.Width(58), s.NoShrink(true), s.TextAlign(s.End), s.SingleLine(true), s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 					})
 				}
 			})
 		})
-	}).Basis(400).Grow(1).MinWidth(0)
+	}).Style(s.Basis(400), s.Grow(1), s.MinWidth(0))
 }

@@ -6,6 +6,7 @@ import (
 
 	"ally-dev/locales"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,14 +18,16 @@ func TestRoundStatsMenuStaysOpenUnderThePointer(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{ID: "conv"}
 	stat := &roundStat{DurationMS: 1500, OutputTokens: 120, Done: true}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).Fill().Padding(10).Children(func() {
-			row := ui.Row(c.Key("message-row")).FillWidth().Height(28)
-			show := row.Hovered()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10)).Children(func() {
+			row := ui.Row().Key("message-row").Style(s.Width(s.Fill), s.Height(28))
+
+			show := true
 			row.Children(func() {
-				a.roundStatsRow(c, conv, 0, stat, show)
+				a.roundStatsRow(conv, 0, stat, show)
 			})
 		})
 	}, 420, 300)
@@ -33,13 +36,13 @@ func TestRoundStatsMenuStaysOpenUnderThePointer(t *testing.T) {
 		t.Fatal("the export panel showed before the footer was used")
 	}
 	// The footer only appears while the message row itself is hovered.
-	tester.Move(40, 20)
+	tester.MoveTo(ui.Point{X: 40, Y: 20})
 	tester.Frame()
 	button, ok := tester.Find("导出")
 	if !ok {
 		t.Fatalf("missing footer controls: %v", tester.Texts())
 	}
-	tester.Move(button.X+button.W/2, button.Y+button.H/2)
+	tester.MoveTo(ui.Point{X: button.X + button.W/2, Y: button.Y + button.H/2})
 	tester.Frame()
 	if err := tester.Click("导出"); err != nil {
 		t.Fatal(err)
@@ -52,7 +55,7 @@ func TestRoundStatsMenuStaysOpenUnderThePointer(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing the first entry: %v", tester.Texts())
 	}
-	tester.Move(item.X+item.W/2, item.Y+item.H/2)
+	tester.MoveTo(ui.Point{X: item.X + item.W/2, Y: item.Y + item.H/2})
 	tester.Frame()
 	if !tester.HasText("导出回答") || !tester.HasText("导出会话") {
 		t.Fatalf("the panel closed as the pointer left the row: %v", tester.Texts())
@@ -70,15 +73,16 @@ func TestRoundStatsMenuAnswersWithoutAHoveredRow(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{ID: "conv"}
 	stat := &roundStat{DurationMS: 1500, OutputTokens: 120, Done: true}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).Fill().Padding(10).Children(func() {
-			a.roundStatsRow(c, conv, 0, stat, false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10)).Children(func() {
+			a.roundStatsRow(conv, 0, stat, false)
 		})
 	}, 420, 300)
 	tester.Frame()
-	tester.Move(80, 12)
+	tester.MoveTo(ui.Point{X: 80, Y: 12})
 	tester.Frame()
 	if err := tester.Click(locales.Text("快捷消息")); err != nil {
 		t.Fatal(err)

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -93,10 +94,11 @@ func performanceMetric(tb testing.TB, scenario string, values map[string]any) {
 func performanceChatTester(conv *conversation) *ui.Tester {
 	a := &desktop{prefs: defaultPrefs(), page: "chat", tabs: []*conversation{conv}}
 	conv.uiState().Follow = false
-	return ui.NewTester(func(c *ui.Context) {
+	return ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).Fill().Children(func() { a.chatMessages(c, conv, 1000) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.chatMessages(conv, 1000) })
 	}, 1000, 700)
 }
 

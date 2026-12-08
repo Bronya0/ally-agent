@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -131,6 +132,7 @@ func readPrefs(path string) uiPrefs {
 // savePrefs writes an owned snapshot asynchronously. Failures are reported
 // without blocking the UI and retained for the quit/update save barrier.
 func (a *desktop) savePrefs(notice ...string) <-chan error {
+	a.publishViewPrefs()
 	if a.prefsGeometryTimer != nil {
 		a.prefsGeometryTimer.Stop()
 		a.prefsGeometryTimer = nil
@@ -250,70 +252,69 @@ type mentionState struct {
 // chatUI is per-conversation, non-persisted UI state. Message content stays in
 // conversation.Messages; this only remembers what the reader expanded.
 type chatUI struct {
-	RoundAt              map[int]int
-	roundIndices         memoOf[roundIndexKey, []int]
-	chatRowsMemo         memoOf[chatRowsKey, []chatRow]
-	Round                map[int]*roundStat
-	PromptOpen           map[int]bool
-	PromptHandles        map[int]*ui.Handle
-	transcriptHandlePool []*ui.Handle
-	PendingPrompt        bool
-	PendingPromptIdx     int
-	ToolOpen             map[string]bool
-	CommandDetails       map[string]*commandDetail
-	GroupOpen            map[string]bool
-	AskIndex             int
-	AskSelected          map[string][]string
-	AskCustomTxt         map[string]string
-	AskImages            map[string][]preparedAttachment
-	AskImageBitmaps      map[string]*ui.Bitmap
-	AskImageLoading      int
-	AskImageNext         int
-	AskPasteText         string
-	AskPasteQuestion     string
-	AskSubmitted         bool
-	PlanCollapsed        bool
-	CmdOpen              bool
-	CmdIndex             int
-	Mention              mentionState
-	SessionsOpen         bool
-	SessionsIndex        int
-	ModelOpen            bool
-	ModelSearch          string
-	ModelSection         int
-	ContextOpen          bool
-	PromptPartsOpen      bool // the prompt's sections are detail: folded until the parent row is clicked
-	ToolSchemaPartsOpen  bool
-	ToolUsageOpen        bool
-	ExtraRootsOpen       bool
-	Retry                *retryInfo
-	Git                  backend.GitStatus
-	GitLoaded            bool
-	Usage                backend.WorkspaceTokenUsage
-	Breakdown            backend.ContextBreakdown
-	FooterLoaded         bool
-	FooterBusy           bool
-	FooterPending        bool
-	CompactNote          string
-	CompactBusy          bool
-	CompactThinking      int
-	Search               chatSearch
-	DraftCaret           int
-	RestoreCaret         bool
-	PasteImageText       string
-	Follow               bool
-	FollowPending        bool
-	// FollowBottom is the end a wheel asked to come back to. An answer that
-	// grows on the way moves the end further down; waiting for the new one
-	// would never arrive.
-	FollowBottom     float32
-	LastScrollY      float32
+	RoundAt      map[int]int
+	roundIndices memoOf[roundIndexKey, []int]
+	chatRowsMemo memoOf[chatRowsKey, []chatRow]
+	Round        map[int]*roundStat
+	PromptOpen   map[int]bool
+
+	PendingPrompt       bool
+	PendingPromptIdx    int
+	ToolOpen            map[string]bool
+	toolExtra           map[string]int
+	CommandDetails      map[string]*commandDetail
+	GroupOpen           map[string]bool
+	AskIndex            int
+	AskSelected         map[string][]string
+	AskCustomTxt        map[string]string
+	AskImages           map[string][]preparedAttachment
+	AskImageBitmaps     map[string]*ui.Bitmap
+	AskImageLoading     int
+	AskImageNext        int
+	AskPasteText        string
+	AskPasteQuestion    string
+	AskSubmitted        bool
+	PlanCollapsed       bool
+	CmdOpen             bool
+	CmdIndex            int
+	Mention             mentionState
+	SessionsOpen        bool
+	SessionsIndex       int
+	ModelOpen           bool
+	ModelSearch         string
+	ModelSection        int
+	ContextOpen         bool
+	PromptPartsOpen     bool // the prompt's sections are detail: folded until the parent row is clicked
+	ToolSchemaPartsOpen bool
+	ToolUsageOpen       bool
+	ExtraRootsOpen      bool
+	Retry               *retryInfo
+	Git                 backend.GitStatus
+	GitLoaded           bool
+	Usage               backend.WorkspaceTokenUsage
+	Breakdown           backend.ContextBreakdown
+	FooterLoaded        bool
+	FooterBusy          bool
+	FooterPending       bool
+	CompactNote         string
+	CompactBusy         bool
+	CompactThinking     int
+	Search              chatSearch
+	activity            *ui.Signal[chatActivity]
+	footer              *ui.Signal[uint64]
+	pickers             *ui.Signal[uint64]
+	plan                *ui.Signal[int64]
+
+	DraftValue       *ui.Signal[string]
+	DraftCaret       int
+	caretChange      *ui.Signal[uint64]
+	RestoreCaret     bool
+	PasteImageText   string
 	HistoryIndex     int
 	HistoryDraft     string
 	WorkspaceHistory []string
-	// List is the transcript's list: it builds only the rows in view and owns
-	// where they are scrolled.
-	List ui.ListState
+	Timeline         *transcriptTimeline
+	timelineRows     chatRowsKey
 	// built is the range of messages the last frame drew. Caches keyed by
 	// message are pruned to it, so a long conversation does not keep a parsed
 	// copy of every row it once showed.
@@ -335,22 +336,19 @@ type deletePromptState struct {
 }
 
 func newChatUI() chatUI {
+
 	return chatUI{
-		Round:           map[int]*roundStat{},
-		PromptOpen:      map[int]bool{},
-		PromptHandles:   map[int]*ui.Handle{},
+		Round:      map[int]*roundStat{},
+		PromptOpen: map[int]bool{},
+
 		ToolOpen:        map[string]bool{},
 		GroupOpen:       map[string]bool{},
 		AskSelected:     map[string][]string{},
 		AskCustomTxt:    map[string]string{},
 		AskImages:       map[string][]preparedAttachment{},
 		AskImageBitmaps: map[string]*ui.Bitmap{},
-		Follow:          true,
-		HistoryIndex:    -1,
-		// The transcript follows its own end: the list keeps the newest
-		// message in view as the conversation grows, and stops when the
-		// reader scrolls up.
-		List: ui.ListState{FollowEnd: true},
+
+		HistoryIndex: -1,
 	}
 }
 
@@ -651,7 +649,7 @@ type tasksForm struct {
 	LogRequestSeq    uint64
 	// LogScroll keeps the log dialog's place; it follows the newest line unless
 	// the reader scrolled up, so a running service does not yank them away.
-	LogScroll  ui.ScrollState
+	LogScroll  *ui.ScrollState
 	StopBusy   map[string]bool
 	DeleteBusy map[string]bool
 }
@@ -724,7 +722,7 @@ type fileUI struct {
 
 // Confirm helper ----------------------------------------------------------
 
-var _ = ui.Transparent
+var _ = s.Transparent
 
 func (a *desktop) prefsSaveResult(err error, notice []string) {
 	if err != nil {
@@ -734,4 +732,15 @@ func (a *desktop) prefsSaveResult(err error, notice []string) {
 	if len(notice) > 0 {
 		a.notifySuccess(notice[0])
 	}
+}
+
+func (st *chatUI) setToolGroupExtra(key string, n int) {
+	if n <= 0 {
+		delete(st.toolExtra, key)
+		return
+	}
+	if st.toolExtra == nil {
+		st.toolExtra = make(map[string]int)
+	}
+	st.toolExtra[key] = n
 }

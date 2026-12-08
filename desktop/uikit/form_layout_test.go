@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,11 +12,13 @@ func TestFormRowUsesAvailableWidth(t *testing.T) {
 	for _, width := range []float32{900, 580, 360, 260} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			value := "saved value"
-			tt := chineseTester(func(c *ui.Context) {
-				ui.Column(c).Width(width).Children(func() {
-					FormCard(c, "card", "Preferences", "", func() {
-						FormRow(c, "field", "Editable", "A description that wraps instead of crowding the input.", FormControlWidth, func() ui.Element {
-							return Input(c.Key("input"), &value).FillWidth()
+			tt := chineseTester(func() {
+
+				ui.Column().Style(s.Width(width)).Children(func() {
+					FormCard("card", "Preferences", "", func() {
+						FormRow("field", "Editable", "A description that wraps instead of crowding the input.", FormControlWidth, func() ui.Element {
+
+							return Input(&value).Style(s.Width(s.Fill))
 						})
 					})
 				})
@@ -50,11 +53,12 @@ func TestFormRowUsesAvailableWidth(t *testing.T) {
 
 func TestFormRowKeepsFocusAndTextAcrossWrap(t *testing.T) {
 	width, value := float32(900), ""
-	tt := chineseTester(func(c *ui.Context) {
-		ui.Column(c).Width(width).Children(func() {
-			FormCard(c, "card", "Preferences", "", func() {
-				FormRow(c, "field", "Editable", "", FormControlWidth, func() ui.Element {
-					return Input(c.Key("input"), &value).FillWidth()
+	tt := chineseTester(func() {
+		ui.Column().Style(s.Width(width)).Children(func() {
+			FormCard("card", "Preferences", "", func() {
+				FormRow("field", "Editable", "", FormControlWidth, func() ui.Element {
+
+					return Input(&value).Style(s.Width(s.Fill))
 				})
 			})
 		})
@@ -79,10 +83,10 @@ func TestFormRowKeepsFocusAndTextAcrossWrap(t *testing.T) {
 
 func TestFormRowLabelTogglesOnlyItsSwitch(t *testing.T) {
 	first, second := false, true
-	tt := chineseTester(func(c *ui.Context) {
-		FormCard(c, "card", "Preferences", "", func() {
-			FormRow(c, "first", "First switch", "", 40, func() ui.Element { return Switch(c, &first, "First switch") })
-			FormRow(c, "second", "Second switch", "", 40, func() ui.Element { return Switch(c, &second, "Second switch") })
+	tt := chineseTester(func() {
+		FormCard("card", "Preferences", "", func() {
+			FormRow("first", "First switch", "", 40, func() ui.Element { return Switch(&first, "First switch") })
+			FormRow("second", "Second switch", "", 40, func() ui.Element { return Switch(&second, "Second switch") })
 		})
 	}, 700, 400)
 	if err := tt.Click("First switch"); err != nil {

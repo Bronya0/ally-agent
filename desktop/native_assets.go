@@ -7,6 +7,7 @@ import (
 
 	"ally-dev/resources"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -148,9 +149,10 @@ var eyeArtwork = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg"
 
 // The welcome and pet windows use the same artwork and animation state. Only
 // one surface asks for animation frames; the other paints a fixed idle pose.
-func (a *desktop) avatarDrawing(c *ui.Context) ui.Element {
+func (a *desktop) avatarDrawing() ui.Element {
+	c := ui.Current()
 	reducedMotion := c.Preferences().ReduceMotion
-	return ui.Box(c.Key("welcome-avatar-art")).Size(140, 140).Draw(func(p *ui.Painter, r ui.Rect) {
+	return ui.Box().Key("welcome-avatar-art").Style(s.Width(140), s.Height(140)).Draw(func(p *ui.Painter, r ui.Rect) {
 		a.paintAvatar(p, r, reducedMotion, a.avatarAnimationEnabled(avatarOnWelcome))
 	})
 }

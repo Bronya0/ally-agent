@@ -12,6 +12,7 @@ import (
 	"time"
 
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,69 +24,56 @@ const maxRecentModels = 5
 
 // composer is the input area: menus, attachments, run status, the editor and
 // the info bar with model, reasoning, workspace and context controls.
-func (a *desktop) composer(c *ui.Context, t *conversation) {
+func (a *desktop) composer(t *conversation) {
+	c := ui.Current()
 	st := t.uiState()
 	p := a.currentPalette()
-	// A closed find bar hands the caret back here, once the engine no longer holds
-	// its field and the window can take it: both fields change in the closing frame,
-	// and the engine walks its focus bindings in map order, so granting the composer
-	// then can be undone by the bar's own release. An inactive window reads every
-	// focus binding as empty, so it must not be taken as the bar having let go.
-	if a.focusBack != "" && c.WindowActive() && ui.FocusedValue(c, &a.chatSearchFocus) == "" {
-		a.focusBack, a.composerFocus = "", a.focusBack
-	}
-	box := ui.Column(c.Key("composer")).Shrink(0).Padding(6, 20, 8).Gap(gapInline)
+	box := ui.Column().Key("composer").Style(style.NoShrink(true), style.Gap(gapInline)).Style(style.Padding(6, 20, 8))
 	box.Children(func() {
-		// Keep the slot alive while closing so run completion does not enlarge
-		// the transcript in one frame. Include its gap in the reveal; cancel
-		// the parent's gap so the closed slot leaves no extra space.
-		uikit.Reveal(c.Key(t.ID+"-composer-status"), t.Busy || st.CompactBusy || st.Retry != nil, func() {
-			ui.Column(c).FillWidth().Padding(0, 0, gapInline).Children(func() {
-				a.composerStatusRow(c, t)
-			})
-		}).Margin(0, 0, -gapInline)
-		if len(t.PendingAttachments) > 0 {
-			a.pendingAttachmentRow(c, t)
-		}
-		if a.prefs.VoiceInputEnabled {
-			a.voiceStatusRow(c)
-		}
-		ui.Row(c.Key("composer-input-row")).Gap(gapField).AlignItems(ui.End).Children(func() {
-			input := ui.TextAreaBase(c.Key(t.ID+"-draft"), &t.Draft).Label(locales.Text("消息输入框")).
-				FocusBind(&a.composerFocus, t.ID).
-				Placeholder(locales.Text(composerHint)).
-				MinHeight(58).MaxHeight(576).Lines(1, 24).Padding(c.Theme().Space(1.5), c.Theme().Space(2.5)).FontSize(fsBody).TextColor(c.Theme().Text).MinWidth(0).Radius(radiusControl).
-				Background(p.bg).Disabled(a.closing).Grow(1)
-			border := c.Theme().Border
-			if input.Focused() || input.FocusWithin() {
-				border = border.Mix(p.accent, 0.35)
+		activity := t.activityValue()
+		uikit.Reveal(func() bool { v := activity.Get(); return v.busy || v.compact || v.retry != nil }, func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, gapInline)).Children(func() { a.composerStatusRow(t) })
+		}).Key(t.ID + "-composer-status").Style(style.Margin(0, 0, -gapInline))
+		ui.DynamicOn(func() int { return activity.Get().attachments }, func(n int) {
+			if n > 0 {
+				a.pendingAttachmentRow(t)
 			}
-			input.Border(1, input.AnimateColor("composer-border", border, ui.Animation{Duration: motionFade, Ease: ui.EaseInOut}))
-			if paths := input.DroppedFiles(); len(paths) > 0 {
-				a.dropAttachments(t, paths)
-			}
-			if input.FileDragOver() {
-				input.Border(2, p.accent)
-			}
-			if st.RestoreCaret {
-				input.SetTextSelection(st.DraftCaret, st.DraftCaret)
-				st.RestoreCaret = false
-			}
-			a.composerKeys(c, t, input)
 		})
-		if t.AttachmentLoading {
-			a.composerSendRow(c, t)
+		if a.prefs.VoiceInputEnabled {
+			a.viewRegion("voice-status", a.voiceStatusRow)
 		}
-		a.composerInfoBar(c, t)
+
+		ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End)).Children(func() {
+
+			draft := t.draftValue()
+			input := ui.TextAreaBase(draft).Placeholder(locales.Text(composerHint)).Lines(1, 24)
+			input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).
+				Style(style.MinHeight(58), style.MaxHeight(576), style.Padding(c.Theme().Space(1.5), c.Theme().Space(2.5)), style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Radius(radiusControl), style.Background(p.bg), style.Grow(1), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Focused(style.BorderColor(p.accent))).Disabled(a.closing)
+			over := ui.NewSignal(false)
+			input.OnFileDrop(func(paths []string) { a.dropAttachments(t, paths) }).OnFileDragOver(over.Set).
+				Style(style.Dynamic(func() style.Attr {
+					if over.Get() {
+						return style.BorderColor(p.accent)
+					}
+					return style.Attr{}
+				}))
+			if st.caretChange == nil {
+				st.caretChange = ui.NewSignal(uint64(0))
+			}
+			ui.Watch(st.caretChange.Get, func(_, _ uint64) {
+				if st.RestoreCaret {
+					input.SetTextSelection(st.DraftCaret, st.DraftCaret)
+					st.RestoreCaret = false
+				}
+			})
+			a.composerKeys(t, input)
+		})
+		ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
+		ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBar(t) })
 	})
-	switch {
-	case st.SessionsOpen:
-		a.sessionsMenu(c, t, box)
-	case st.CmdOpen:
-		a.commandMenu(c, t, box)
-	case st.Mention.Open:
-		a.mentionMenu(c, t, box)
-	}
+	a.sessionsMenu(t, box)
+	a.commandMenu(t, box)
+	a.mentionMenu(t, box)
 }
 
 func (a *desktop) cancelConversation(t *conversation) {
@@ -93,6 +81,8 @@ func (a *desktop) cancelConversation(t *conversation) {
 		return
 	}
 	st := t.uiState()
+	defer a.publishComposerPickers(t)
+	defer t.publishActivity()
 
 	if st.CmdOpen || st.Mention.Open || st.SessionsOpen {
 		st.CmdOpen = false
@@ -115,26 +105,23 @@ func (a *desktop) cancelConversation(t *conversation) {
 	}
 }
 
-func (a *desktop) composerKeys(c *ui.Context, t *conversation, input ui.Element) {
+func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
+	c := ui.Current()
 	st := t.uiState()
-	services := c.Services()
 
-	// macOS delivers Cmd+V as the Edit menu's paste command rather than a key
-	// the input sees, so an image paste is taken here as well as below.
-	input.OnPaste(func(string) bool {
+	services := c
+
+	pasteImage := func() bool {
 		taken, name := a.pasteImageFromClipboard(services, t)
-		st.PasteImageText = name
+		if taken && name != "" {
+			start, end := input.TextSelection()
+			input.ReplaceText(start, end, name)
+		}
 		return taken
-	})
-	if st.PasteImageText != "" {
-		start, end := input.TextSelection()
-		input.ReplaceText(start, end, st.PasteImageText)
-		st.PasteImageText = ""
 	}
-
-	selectionStart, selectionEnd := input.TextSelection()
-	composing := input.Composing()
-	if input.Changed() {
+	input.OnPaste(func(string) bool { return pasteImage() })
+	input.OnChange(func() {
+		t.Draft = t.draftValue().Peek()
 		if st.HistoryIndex >= 0 {
 			history := inputHistory(t)
 			if st.HistoryIndex >= len(history) || t.Draft != history[st.HistoryIndex] {
@@ -142,8 +129,11 @@ func (a *desktop) composerKeys(c *ui.Context, t *conversation, input ui.Element)
 			}
 		}
 		a.updateComposerMenus(t)
-	}
+	})
 	input.OnTextKey(func(k ui.TextKey) bool {
+		defer a.publishComposerPickers(t)
+		selectionStart, selectionEnd := input.TextSelection()
+		composing := input.Composing()
 		// Even an empty native text editor consumes word-navigation arrows.
 		// Use the live editor text, not the possibly stale bound draft, and
 		// handle the tab shortcut before the editor takes it.
@@ -153,7 +143,7 @@ func (a *desktop) composerKeys(c *ui.Context, t *conversation, input ui.Element)
 				delta = -1
 			}
 			a.activateWorkspaceTab((a.active + len(a.tabs) + delta) % len(a.tabs))
-			a.composerFocus = a.current().ID
+			a.focusValue().Set(a.current().ID)
 			return true
 		}
 		if k.Key == ui.KeyEnter && k.Mods&ui.Ctrl != 0 && !composing {
@@ -161,15 +151,13 @@ func (a *desktop) composerKeys(c *ui.Context, t *conversation, input ui.Element)
 			start := max(0, min(len(runes), selectionStart))
 			end := max(start, min(len(runes), selectionEnd))
 			k.SetText(string(runes[:start]) + "\n" + string(runes[end:]))
-			st.DraftCaret = start + 1
-			st.RestoreCaret = true
+			st.moveDraftCaret(start + 1)
 			return true
 		}
 		if k.Key == ui.KeyV && k.Mods == ui.Cmd && !composing {
 			// Windows and Linux report the paste as a key; macOS as the command
 			// taken by OnPaste above.
-			if taken, name := a.pasteImageFromClipboard(services, t); taken {
-				st.PasteImageText = name
+			if pasteImage() {
 				return true
 			}
 		}
@@ -259,8 +247,7 @@ func (a *desktop) composerKeys(c *ui.Context, t *conversation, input ui.Element)
 				k.SetText(text)
 				// Recalling history puts the caret after the recalled text, so
 				// typing continues it instead of prepending to it.
-				st.DraftCaret = len([]rune(text))
-				st.RestoreCaret = true
+				st.moveDraftCaret(len([]rune(text)))
 				return true
 			}
 		}
@@ -293,6 +280,7 @@ func (a *desktop) composerKeys(c *ui.Context, t *conversation, input ui.Element)
 // updateComposerMenus derives the slash-command and @-mention menus from the
 // draft. Both are closed while another menu owns the input.
 func (a *desktop) updateComposerMenus(t *conversation) {
+	defer a.publishComposerPickers(t)
 	st := t.uiState()
 	if st.SessionsOpen {
 		st.CmdOpen = false
@@ -374,6 +362,7 @@ func (a *desktop) searchMentions(t *conversation, query string) {
 }
 
 func (a *desktop) applyMention(t *conversation) bool {
+	defer a.publishComposerPickers(t)
 	st := t.uiState()
 	if st.Mention.Index < 0 || st.Mention.Index >= len(st.Mention.Entries) {
 		return false
@@ -391,7 +380,7 @@ func (a *desktop) applyMention(t *conversation) bool {
 	if at < 0 {
 		return false
 	}
-	t.Draft = t.Draft[:at] + replacement + " "
+	t.setDraft(t.Draft[:at] + replacement + " ")
 	st.Mention.Open = false
 	return true
 }
@@ -467,24 +456,24 @@ func (a *desktop) selectedCommand(t *conversation) *slashCommand {
 }
 
 func (a *desktop) completeCommand(t *conversation) {
+	defer a.publishComposerPickers(t)
 	cmd := a.selectedCommand(t)
 	if cmd == nil {
 		return
 	}
 	st := t.uiState()
-	t.Draft = "/" + cmd.Label
+	t.setDraft("/" + cmd.Label)
 	if cmd.Skill != "" {
 		// A skill takes arguments, so completion leaves the space that starts them
 		// and hands the input back: typing a letter must not become /skillargs.
-		t.Draft += " "
+		t.setDraft(t.Draft + " ")
 		st.CmdOpen = false
 	} else {
 		// A built-in command runs as it stands: keep it whole and the menu open, so
 		// Enter or a click executes exactly what was completed.
 		st.CmdOpen = true
 	}
-	st.DraftCaret = len([]rune(t.Draft))
-	st.RestoreCaret = true
+	st.moveDraftCaret(len([]rune(t.Draft)))
 	st.CmdIndex = 0
 }
 
@@ -510,9 +499,10 @@ func (a *desktop) builtinCommandFor(t *conversation, text string) *slashCommand 
 }
 
 func (a *desktop) runCommand(t *conversation, cmd *slashCommand) {
+	defer a.publishComposerPickers(t)
 	st := t.uiState()
 	st.CmdOpen = false
-	t.Draft = ""
+	t.setDraft("")
 	if cmd.Action != nil {
 		cmd.Action()
 		return
@@ -522,85 +512,99 @@ func (a *desktop) runCommand(t *conversation, cmd *slashCommand) {
 	}
 }
 
-func (a *desktop) commandMenu(c *ui.Context, t *conversation, anchor ui.Element) {
-	items := a.filteredCommands(t)
+func (a *desktop) commandMenu(t *conversation, anchor ui.Element) {
 	st := t.uiState()
-	builtin, skills := 0, 0
-	for _, item := range items {
-		if item.Skill != "" {
-			skills++
-		} else {
-			builtin++
+	a.composerPopover(anchor, &st.CmdOpen, locales.Text("指令面板"), 360, t.pickerValue(), func(panel ui.Element) {
+
+		items := a.filteredCommands(t)
+		builtin, skills := 0, 0
+		for _, item := range items {
+			if item.Skill != "" {
+				skills++
+			} else {
+				builtin++
+			}
 		}
-	}
-	p := a.currentPalette()
-	composerPopover(c, anchor, &st.CmdOpen, locales.Text("指令面板"), 360, func(panel ui.Element) {
-		selected := ui.Local(panel, "command-selected-row", func() string { return "" })
-		ui.Row(c).Padding(gapInline, padCard).Gap(gapField).Children(func() {
-			ui.Text(c, fmt.Sprintf(locales.Text("指令 %d · 技能 %d"), builtin, skills)).FontSize(fsTiny).TextColor(a.secondaryInk())
-			ui.Spacer(c)
-			fieldNote(c, locales.Text("↑↓ 选择 · Enter 执行 · Tab 补全"), a.secondaryInk())
+		p := a.currentPalette()
+
+		selected := new(func() string { return "" }())
+		ui.Row().Style(style.Padding(gapInline, padCard), style.Gap(gapField)).Children(func() {
+
+			ui.Textf(locales.Text("指令 %d · 技能 %d"), builtin, skills).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
+			ui.Spacer()
+			fieldNote(locales.Text("↑↓ 选择 · Enter 执行 · Tab 补全"), a.secondaryInk())
 		})
-		ui.Scroll(c.Key("commands-list")).Label(locales.Text("指令列表")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(0, 4, 4).Gap(1).Children(func() {
+		ui.ScrollView().Key("commands-list").Label(locales.Text("指令列表")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+
+			ui.Column().Style(style.Padding(0, 4, 4)).Style(style.Gap(1)).Children(func() {
 				if len(items) == 0 {
-					fieldNote(c, locales.Text("无匹配指令"), a.secondaryInk())
+					fieldNote(locales.Text("无匹配指令"), a.secondaryInk())
 				}
+
 				for i, item := range items {
 					i, item := i, item
-					row := ui.Row(c.Key(fmt.Sprintf("cmd-%s-%d", item.Label, i))).Height(26).Padding(0, 10).Gap(gapField).Radius(radiusSmall).AlignItems(ui.Center)
-					hoverRow(c, row, i == st.CmdIndex)
+					row := ui.Row().Key(fmt.Sprintf("cmd-%s-%d", item.Label, i)).Style(style.Height(26), style.Padding(0, 10), style.Gap(gapField), style.Radius(radiusSmall), style.Align(style.Center))
+					hoverRow(row, i == st.CmdIndex)
 					if i == st.CmdIndex {
 						revealPickerRow(row, selected, item.Label)
 					}
 					row.Children(func() {
-						ui.Text(c, "/"+item.Label).Font(monoFamily).FontSize(fsSmall).TextColor(p.accent)
-						ui.Text(c, item.Desc).FontSize(fsTiny).TextColor(a.secondaryInk()).Grow(1).MinWidth(0).SingleLine()
+
+						ui.Text("/"+item.Label).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(p.accent))
+
+						ui.Text(item.Desc).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					})
-					if row.Clicked() {
+					row.OnClick(func() {
 						a.runCommand(t, &item)
-					}
+					})
 				}
 			})
 		})
 	})
 }
 
-func (a *desktop) mentionMenu(c *ui.Context, t *conversation, anchor ui.Element) {
+func (a *desktop) mentionMenu(t *conversation, anchor ui.Element) {
 	st := t.uiState()
-	composerPopover(c, anchor, &st.Mention.Open, locales.Text("文件引用面板"), 240, func(panel ui.Element) {
-		selected := ui.Local(panel, "mention-selected-row", func() string { return "" })
-		ui.Row(c).Padding(gapInline, padCard).Children(func() {
-			ui.Text(c, locales.Text("@ 文件和目录")).FontSize(fsTiny).TextColor(a.secondaryInk())
-			ui.Spacer(c)
-			ui.Text(c, st.Mention.Meta).FontSize(fsTiny).TextColor(a.secondaryInk())
+	a.composerPopover(anchor, &st.Mention.Open, locales.Text("文件引用面板"), 240, t.pickerValue(), func(panel ui.Element) {
+
+		selected := new(func() string { return "" }())
+		ui.Row().Style(style.Padding(gapInline, padCard)).Children(func() {
+
+			ui.Text(locales.Text("@ 文件和目录")).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
+			ui.Spacer()
+
+			ui.Text(st.Mention.Meta).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 		})
-		ui.Scroll(c.Key("mentions-list")).Label(locales.Text("文件引用列表")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(0, 4, 4).Gap(1).Children(func() {
+		ui.ScrollView().Key("mentions-list").Label(locales.Text("文件引用列表")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+
+			ui.Column().Style(style.Padding(0, 4, 4)).Style(style.Gap(1)).Children(func() {
 				if st.Mention.Loading && len(st.Mention.Entries) == 0 {
-					busyRow(c, locales.Text("索引中…"), a.secondaryInk())
+					busyRow(locales.Text("索引中…"), a.secondaryInk())
 				} else if len(st.Mention.Entries) == 0 {
-					fieldNote(c, locales.Text("没有匹配路径"), a.secondaryInk())
+					fieldNote(locales.Text("没有匹配路径"), a.secondaryInk())
 				}
+
 				for i, entry := range st.Mention.Entries {
 					i, entry := i, entry
 					mark := "."
 					if entry.Dir {
 						mark = "/"
 					}
-					row := ui.Row(c.Key(fmt.Sprintf("mention-%d-%s", i, entry.Path))).Height(24).Padding(0, 10).Gap(gapField).Radius(radiusSmall).AlignItems(ui.Center)
-					hoverRow(c, row, i == st.Mention.Index)
+					row := ui.Row().Key(fmt.Sprintf("mention-%d-%s", i, entry.Path)).Style(style.Height(24), style.Padding(0, 10), style.Gap(gapField), style.Radius(radiusSmall), style.Align(style.Center))
+					hoverRow(row, i == st.Mention.Index)
 					if i == st.Mention.Index {
 						revealPickerRow(row, selected, entry.Path)
 					}
 					row.Children(func() {
-						ui.Text(c, mark).Font(monoFamily).FontSize(fsSmall).TextColor(a.secondaryInk())
-						ui.Text(c, entry.Path).Font(monoFamily).FontSize(fsSmall).SingleLine()
+
+						ui.Text(mark).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+						ui.Text(entry.Path).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.SingleLine(true))
 					})
-					if row.Clicked() {
+
+					row.OnClick(func() {
 						st.Mention.Index = i
 						a.applyMention(t)
-					}
+					})
 				}
 			})
 		})
@@ -612,6 +616,7 @@ func (a *desktop) mentionMenu(c *ui.Context, t *conversation, anchor ui.Element)
 // the list never opens with nothing highlighted: the current session when the
 // list holds it, otherwise the newest one.
 func (a *desktop) openSessionsMenu(t *conversation) {
+	defer a.publishComposerPickers(t)
 	st := t.uiState()
 	st.CmdOpen = false
 	st.Mention.Open = false
@@ -626,10 +631,11 @@ func (a *desktop) openSessionsMenu(t *conversation) {
 	}
 	// The arrows and Enter for this panel arrive through the composer input, so
 	// opening the panel from its button hands the keyboard back to it.
-	a.composerFocus = t.ID
+	a.focusValue().Set(t.ID)
 }
 
 func (a *desktop) toggleSessionsMenu(t *conversation) {
+	defer a.publishComposerPickers(t)
 	if t.uiState().SessionsOpen {
 		t.uiState().SessionsOpen = false
 		return
@@ -641,31 +647,32 @@ func (a *desktop) toggleSessionsMenu(t *conversation) {
 // its composer, so the next keystroke is a message instead of dead input.
 func (a *desktop) chooseSession(id string) {
 	a.openSession(id)
-	a.composerFocus = id
+	a.focusValue().Set(id)
 }
 
-func (a *desktop) sessionsMenu(c *ui.Context, t *conversation, anchor ui.Element) {
+func (a *desktop) sessionsMenu(t *conversation, anchor ui.Element) {
 	st := t.uiState()
-	if !st.SessionsOpen {
-		return
-	}
-	sessions, total := a.workspaceSessions(t.Workspace)
-	// A background index refresh can shrink the list under an open panel; keeping
-	// the index in range keeps exactly one row selected.
-	st.SessionsIndex = max(0, min(st.SessionsIndex, len(sessions)-1))
-	p := a.currentPalette()
-	composerPopover(c, anchor, &st.SessionsOpen, locales.Text("历史会话面板"), 360, func(panel ui.Element) {
-		selection := ui.Local(panel, "session-selected-row", func() string { return "" })
-		ui.Row(c).Padding(gapInline, padCard).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, fmt.Sprintf(locales.Text("会话 (%d)"), total)).FontSize(fsTiny).TextColor(a.secondaryInk())
-			ui.Spacer(c)
-			fieldNote(c, locales.Text("↑↓ 选择 · Enter 打开"), a.secondaryInk())
-			iconAction(c, "sess-close", locales.Text("关闭"), "close", 20, func() { st.SessionsOpen = false })
+	a.composerPopover(anchor, &st.SessionsOpen, locales.Text("历史会话面板"), 360, t.pickerValue(), func(panel ui.Element) {
+
+		sessions, total := a.workspaceSessions(t.Workspace)
+		// A background index refresh can shrink the list under an open panel; keeping
+		// the index in range keeps exactly one row selected.
+		st.SessionsIndex = max(0, min(st.SessionsIndex, len(sessions)-1))
+		p := a.currentPalette()
+
+		selection := new(func() string { return "" }())
+		ui.Row().Style(style.Padding(gapInline, padCard), style.Align(style.Center)).Children(func() {
+
+			ui.Textf(locales.Text("会话 (%d)"), total).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
+			ui.Spacer()
+			fieldNote(locales.Text("↑↓ 选择 · Enter 打开"), a.secondaryInk())
+			iconAction("sess-close", locales.Text("关闭"), "close", 20, func() { a.setSurface(&st.SessionsOpen, false) })
 		})
-		ui.Scroll(c.Key("sessions-list")).Label(locales.Text("历史会话列表")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(0, 4, 4).Gap(1).Children(func() {
+		ui.ScrollView().Key("sessions-list").Label(locales.Text("历史会话列表")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+
+			ui.Column().Style(style.Padding(0, 4, 4)).Style(style.Gap(1)).Children(func() {
 				if len(sessions) == 0 {
-					fieldNote(c, locales.Text("当前工作区暂无历史会话"), a.secondaryInk())
+					fieldNote(locales.Text("当前工作区暂无历史会话"), a.secondaryInk())
 					other := 0
 					for _, s := range a.sessions {
 						if !sameWorkspace(s.Workspace, t.Workspace) {
@@ -673,58 +680,67 @@ func (a *desktop) sessionsMenu(c *ui.Context, t *conversation, anchor ui.Element
 						}
 					}
 					if other > 0 {
-						fieldNote(c, fmt.Sprintf(locales.Text("其他工作区还有 %d 个（切换工作区后可见）"), other), a.secondaryInk())
+						fieldNote(fmt.Sprintf(locales.Text("其他工作区还有 %d 个（切换工作区后可见）"), other), a.secondaryInk())
 					}
 				}
+
 				for i, s := range sessions {
 					i, s := i, s
 					busy := sessionBusyID(a, s.ID) != ""
 					selected := i == st.SessionsIndex
-					row := ui.Row(c.Key("sess-"+s.ID)).Height(28).Padding(0, padRow).Gap(gapField).Radius(radiusSmall).AlignItems(ui.Center)
-					row.Cursor(ui.CursorPointer)
-					hoverRow(c, row, selected)
+					row := ui.Row().Key("sess-"+s.ID).Style(style.Height(28), style.Padding(0, padRow), style.Gap(gapField), style.Radius(radiusSmall), style.Align(style.Center))
+
+					row.Style(style.Cursor(style.CursorPointer))
+					hoverRow(row, selected)
 					if selected {
 						revealPickerRow(row, selection, s.ID)
 					}
 					row.Children(func() {
 						// The rail reserves its width on every row, so selecting a row cannot
 						// shift the columns beside it.
-						rail := ui.Box(c).Width(3).Height(13).Shrink(0).Radius(2)
+						rail := ui.Box().Style(style.Width(3), style.Height(13), style.NoShrink(true), style.Radius(2))
 						if selected {
-							rail.Background(p.accent)
+
+							rail.Style(style.Background(p.accent))
 						}
 						// 序号/时间/条数是固定列：标题变长时只能标题让位，不能把它们挤成省略号。
-						ui.Text(c, fmt.Sprint(i+1)).Font(monoFamily).FontSize(fsTiny).TextColor(a.secondaryInk()).Shrink(0)
-						ui.Text(c, fmtTime(s.UpdatedAt)).FontSize(fsTiny).TextColor(a.secondaryInk()).Shrink(0)
-						ui.Text(c, fmt.Sprintf(locales.Text("%d条"), s.MessageCount)).FontSize(fsTiny).TextColor(a.secondaryInk()).Shrink(0)
+
+						ui.Text(fmt.Sprint(i+1)).Style(style.Font(monoFamily), style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
+
+						ui.Text(fmtTime(s.UpdatedAt)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
+
+						ui.Textf(locales.Text("%d条"), s.MessageCount).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
 						title := s.Title
 						if title == "" {
 							title = locales.Text("会话")
 						}
 						// 不预先按字数截：行到底能给多宽由布局算，工具行同一套写法。
-						label := ui.Text(c, title).FontSize(fsSmall).SingleLine().MinWidth(0).Shrink(1)
+						label := ui.Text(title).Style(style.FontSize(fsSmall), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 						if selected {
-							label.TextColor(p.accent).FontWeight(600)
+
+							label.Style(style.TextColor(p.accent)).Style(style.FontWeight(600))
 						}
-						uikit.Tooltip(c, label, title)
+						uikit.Tooltip(label, title)
 						if s.ID == t.ID {
-							accentChip(c, locales.Text("当前"))
+							accentChip(locales.Text("当前"))
 						}
 						if busy {
-							ui.Box(c).Size(5, 5).Shrink(0).Radius(3).Background(p.accent)
+
+							ui.Box().Style(style.Width(5), style.Height(5), style.NoShrink(true), style.Radius(3), style.Background(p.accent))
 						}
-						ui.Spacer(c)
-						iconAction(c, "sess-rename-"+s.ID, locales.Text("重命名会话"), "edit", 18, func() {
+						ui.Spacer()
+						iconAction("sess-rename-"+s.ID, locales.Text("重命名会话"), "edit", 18, func() {
 							a.openSessionRename(s.ID, title)
 						}).Disabled(busy)
-						iconAction(c, "sess-del-"+s.ID, locales.Text("删除会话"), "close", 18, func() {
+						iconAction("sess-del-"+s.ID, locales.Text("删除会话"), "close", 18, func() {
 							a.deleteSession(s.ID, title)
 						}).Disabled(busy)
 					})
-					if row.Clicked() {
-						st.SessionsOpen = false
+
+					row.OnClick(func() {
+						a.setSurface(&st.SessionsOpen, false)
 						a.chooseSession(s.ID)
-					}
+					})
 				}
 			})
 		})
@@ -735,55 +751,68 @@ func (a *desktop) sessionsMenu(c *ui.Context, t *conversation, anchor ui.Element
 func revealPickerRow(row ui.Element, previous *string, identity string) {
 	if *previous != identity {
 		*previous = identity
-		row.ScrollIntoView()
+
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 	}
 }
 
 // ---- Status, attachments, info bar --------------------------------------
 
-func (a *desktop) composerStatusRow(c *ui.Context, t *conversation) {
-	st := t.uiState()
-	ui.Row(c).FillWidth().MinWidth(0).Height(18).Gap(gapField).AlignItems(ui.Center).Children(func() {
-		switch {
-		case st.Retry != nil:
-			a.retryBanner(c, st.Retry)
-		case st.CompactBusy:
-			// A compaction owns this row exactly like a run does, with the same
-			// spinner and the same thinking label once the summarising model thinks.
-			ui.Spinner(c).Size(13, 13)
-			note := st.CompactNote
-			if note == "" {
-				note = locales.Text("正在压缩对话上下文…")
+func (a *desktop) composerStatusRow(t *conversation) {
+	type statusMode struct {
+		busy, compact bool
+		retry         *retryInfo
+	}
+	value := t.activityValue()
+	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(18), style.Gap(gapField), style.Align(style.Center)).Children(func() {
+		ui.DynamicOn(func() statusMode { v := value.Get(); return statusMode{v.busy, v.compact, v.retry} }, func(mode statusMode) {
+			switch {
+			case mode.retry != nil:
+				a.retryBanner(mode.retry)
+			case mode.compact:
+				ui.Spinner().Style(style.Width(13), style.Height(13))
+				ui.Text(func() string {
+					if v := value.Get().compactNote; v != "" {
+						return v
+					}
+					return locales.Text("正在压缩对话上下文…")
+				}).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0))
+			case mode.busy:
+				a.runSpinner()
 			}
-			ui.Text(c, note).FontSize(fsTiny).TextColor(a.secondaryInk()).SingleLine().MinWidth(0)
-			if count := compactThinkingTokens(st); count > 0 {
-				a.thinkingTokensLine(c, count)
+			tokenCount := func() int {
+				v := value.Get()
+				if mode.compact {
+					return v.compactTokens
+				}
+				return v.thinkingTokens
 			}
-		case t.Busy:
-			a.runSpinner(c)
-			a.thinkingTokensLine(c, (st.ThinkingBytes+3)/4)
-		}
+			ui.Show(func() bool { return mode.retry == nil && tokenCount() > 0 }, func() {
+				ui.Text(func() string { return "Thinking " + fmtK(tokenCount()) + " tokens" }).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.SingleLine(true))
+			})
+		})
 	})
 }
 
 // thinkingTokensLine draws the one "Thinking N tokens" line shared by the
 // compacting and busy states, so both keep a single font size.
-func (a *desktop) thinkingTokensLine(c *ui.Context, count int) {
+func (a *desktop) thinkingTokensLine(count int) {
 	if count <= 0 {
 		return
 	}
-	ui.Text(c, fmt.Sprintf("Thinking %s tokens", fmtK(count))).FontSize(fsTiny).TextColor(a.secondaryInk()).SingleLine()
+
+	ui.Textf("Thinking %s tokens", fmtK(count)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.SingleLine(true))
 }
 
 // runSpinner draws a continuous, staggered wave in a fixed 15x16 box.
 // Only painting is scheduled; messages and layout are not rebuilt per frame.
-func (a *desktop) runSpinner(c *ui.Context) {
-	statusWave(c, a.secondaryInk())
+func (a *desktop) runSpinner() {
+	statusWave(a.secondaryInk())
 }
 
-func statusWave(c *ui.Context, color ui.Color) {
-	reduced := uikit.StillMotion(c)
-	ui.Box(c).Width(15).Height(16).Draw(func(p *ui.Painter, r ui.Rect) {
+func statusWave(color style.Color) {
+	reduced := uikit.StillMotion()
+	ui.Box().Style(style.Width(15), style.Height(16)).Draw(func(p *ui.Painter, r ui.Rect) {
 		if !reduced {
 			p.AnimationFrameRate(30)
 		}
@@ -800,7 +829,7 @@ func statusWave(c *ui.Context, color ui.Color) {
 
 // Paths retain subpixel coverage; Fill snaps edges to whole device pixels,
 // making these small, slowly moving bars appear to stop and jump.
-func drawThinkingBar(p *ui.Painter, r ui.Rect, color ui.Color) {
+func drawThinkingBar(p *ui.Painter, r ui.Rect, color style.Color) {
 	x, y, right, bottom := r.X, r.Y, r.X+r.W, r.Y+r.H
 	const radius = float32(1)
 	const k = float32(0.55228475) // Cubic approximation of a quarter circle.
@@ -822,45 +851,49 @@ func thinkingBarHeight(elapsed time.Duration, index int) float32 {
 	return 9 + 7*float32(0.5-0.5*math.Cos(phase*2*math.Pi))
 }
 
-func (a *desktop) retryBanner(c *ui.Context, info *retryInfo) {
+func (a *desktop) retryBanner(info *retryInfo) {
 	p := a.currentPalette()
-	statusWave(c, c.Theme().Warning)
+	statusWave(style.Palette.Warning)
 	errText := info.Error
 	if info.HTTPStatus >= 400 && info.HTTPStatus <= 599 {
 		errText = fmt.Sprintf("%d %s", info.HTTPStatus, errText)
 	}
 	msg := fmt.Sprintf(locales.Text("重试中 %d/%d：%s"), info.Attempt, info.MaxAttempts, errText)
-	uikit.Tooltip(c, ui.Text(c, msg).FontSize(fsTiny).TextColor(c.Theme().Warning).Basis(0).Grow(1).MinWidth(0).SingleLine(), msg)
+	uikit.Tooltip(ui.Text(msg).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Warning), style.Basis(0), style.Grow(1), style.MinWidth(0), style.SingleLine(true)), msg)
+
 	if info.TotalKeys > 1 {
-		ui.Text(c, fmt.Sprintf(locales.Text("第 %d/%d 个 Key 失败"), info.KeyIndex+1, info.TotalKeys)).FontSize(fsTiny).TextColor(p.muted).Shrink(0)
+
+		ui.Textf(locales.Text("第 %d/%d 个 Key 失败"), info.KeyIndex+1, info.TotalKeys).Style(style.FontSize(fsTiny), style.TextColor(p.muted), style.NoShrink(true))
 	}
 }
 
-func (a *desktop) composerInfoBar(c *ui.Context, t *conversation) {
+func (a *desktop) composerInfoBar(t *conversation) {
 	p := a.currentPalette()
-	ui.Row(c).FillWidth().MinWidth(0).Gap(2).AlignItems(ui.Center).Children(func() {
-		addButton(c, "composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
-		iconAction(c, "composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
+	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2), style.Align(style.Center)).Children(func() {
+		addButton("composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
+
+		iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
 			a.toggleSessionsMenu(t)
-		}).KeepFocus().TextColor(p.muted)
-		a.modelSelector(c, t)
-		a.reasoningSelector(c, t)
-		a.workspaceButton(c, t)
-		a.extraRootsButton(c, t)
-		mutedIconAction(c, "composer-terminal", locales.Text("在终端中打开工作区"), "terminal", 26, func() {
+		}).KeepFocus().Style(style.TextColor(p.muted))
+		a.modelSelector(t)
+		a.reasoningSelector(t)
+		a.workspaceButton(t)
+		a.extraRootsButton(t)
+		mutedIconAction("composer-terminal", locales.Text("在终端中打开工作区"), "terminal", 26, func() {
 			req := backend.WorkspacePathRequest{Workspace: t.Workspace}
 			a.job(func() error { return a.core.OpenWorkspaceTerminalAt(req) })
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 		running := 0
 		for _, s := range a.services {
 			if s.Status == "running" {
 				running++
 			}
 		}
-		footerBadge(c, "footer-services", "S", fmt.Sprint(running), ui.Hex("#6486d8"), fmt.Sprintf(locales.Text("后台服务 · 运行中 %d"), running), func() {
+		footerBadge("footer-services", "S", fmt.Sprint(running), style.Hex("#6486d8"), fmt.Sprintf(locales.Text("后台服务 · 运行中 %d"), running), func() {
 			a.tasksF.Tab = 0
-			a.taskPopup = true
+			a.setSurface(&a.taskPopup, true)
+			a.touchUI("task-popup")
 			a.loadTaskCenter()
 		}, a.secondaryInk())
 		tasksRunning := 0
@@ -869,228 +902,232 @@ func (a *desktop) composerInfoBar(c *ui.Context, t *conversation) {
 				tasksRunning++
 			}
 		}
-		footerBadge(c, "footer-scheduled", "C", fmt.Sprint(tasksRunning), ui.Hex("#b49143"), fmt.Sprintf(locales.Text("定时任务 · 运行中 %d"), tasksRunning), func() {
+		footerBadge("footer-scheduled", "C", fmt.Sprint(tasksRunning), style.Hex("#b49143"), fmt.Sprintf(locales.Text("定时任务 · 运行中 %d"), tasksRunning), func() {
 			a.tasksF.Tab = 1
-			a.taskPopup = true
+			a.setSurface(&a.taskPopup, true)
+			a.touchUI("task-popup")
 			a.loadTaskCenter()
 		}, a.secondaryInk())
-		a.sshChip(c, t)
-		a.gitButton(c, t)
-		a.contextUsage(c, t)
+		a.sshChip(t)
+		a.gitButton(t)
+		a.contextUsage(t)
 	})
 }
 
-func (a *desktop) modelSelector(c *ui.Context, t *conversation) {
-	label := chatModelMenuLabel(t.Model)
-	st := t.uiState()
-	wasOpen := st.ModelOpen
-	uikit.MenuButton(c.Key("composer-model"), &st.ModelOpen, uikit.MenuOptions{Width: 340, MaxHeight: 520}, func(b ui.Element) {
-		b, text := uikit.ButtonOn(c, b, short(label, 34), uikit.ButtonGhost, true, nil, uikit.ActionOptions{Disabled: t.Busy})
-		b.Padding(1, 6).MinWidth(0).Shrink(1).DimDisabled(false).TextColor(a.secondaryInk()).Background(ui.Transparent)
-		text.TextColor(a.secondaryInk()).MinWidth(0).Shrink(1).Ellipsis("…")
-		tip := locales.Text("切换模型")
+func (a *desktop) modelSelector(t *conversation) {
+	type selection struct{ main, child string }
+	selectionNow := func() selection {
+		m := selection{main: chatModelMenuLabel(t.Model)}
 		if t.SubagentModel != nil {
 			id := t.SubagentModel.Model
-			child := chatModelMenuLabel(modelLabel(id.ProviderName, id.Model))
-			tip = locales.Text("主代理") + " · " + label + "\n" + locales.Text("子代理") + " · " + child
-			b.Description(tip)
-			b.Children(func() { ui.Text(c, "↳").FontSize(fsSmall).TextColor(c.Theme().Accent).Shrink(0) })
+			m.child = chatModelMenuLabel(modelLabel(id.ProviderName, id.Model))
 		}
+		return m
+	}
+	current := ui.NewSignal(selectionNow())
+	refresh := func() { current.Set(selectionNow()) }
+	uikit.MenuButtonSignal(nil, uikit.MenuOptions{Width: 340, MaxHeight: 520}, func(b ui.Element) {
+		ink := a.secondaryInk()
+		label := func() string { return short(current.Get().main, 34) }
+		b.Label(label).Disabled(t.Busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
+			style.TextColor(ink), style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)), style.Cursor(style.CursorPointer)).Children(func() {
+			ui.Text(label).Style(style.FontSize(fsBody), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).Unselectable()
+			ui.Show(func() bool { return current.Get().child != "" }, func() {
+				ui.Text("↳").Style(style.FontSize(fsSmall), style.TextColor(style.Palette.Accent), style.NoShrink(true))
+			})
+		})
 		if t.Busy {
-			b.Cursor(ui.CursorDefault)
-			locked := locales.Text("运行中锁定：本轮结束后切换才生效")
-			if t.SubagentModel != nil {
-				locked += "\n" + tip
+			b.Style(style.Cursor(style.CursorDefault))
+		}
+		uikit.Tooltip(b, func() string {
+			m := current.Get()
+			tip := locales.Text("切换模型")
+			if m.child != "" {
+				tip = locales.Text("主代理") + " · " + m.main + "\n" + locales.Text("子代理") + " · " + m.child
 			}
-			tip = locked
-		}
-		uikit.Tooltip(c, b, tip)
-		if st.ModelOpen && !wasOpen {
-			st.ModelSearch = ""
-			st.ModelSection = 0
-		}
-	}, func(m ui.MenuParts) {
-		body := ui.Column(c).FillWidth()
-		hover := uikit.NewHoverMenus(body)
-		rows := map[string]ui.Element{}
-		body.Children(func() {
-			subagent := st.ModelSection == 1
-			query := strings.ToLower(strings.TrimSpace(st.ModelSearch))
-			models := a.config.Models
-			catalog := memoAt[modelMenuCatalog](body, "model-catalog")
-			catalog.refresh(models)
-			entries := catalog.entries
-			matches := func(i int) bool { return query == "" || strings.Contains(entries[i].search, query) }
-			selected := t.Model
-			recent := a.prefs.RecentModels
-			if subagent {
-				selected = ""
-				recent = a.prefs.RecentSubagentModels
-				if t.SubagentModel != nil {
-					for _, entry := range entries {
-						if sameModelIdentity(entry.identity, t.SubagentModel.Model) {
-							selected = entry.option
-							break
-						}
-					}
+			if t.Busy {
+				locked := locales.Text("运行中锁定：本轮结束后切换才生效")
+				if m.child != "" {
+					locked += "\n" + tip
 				}
+				return locked
 			}
-			if !subagent && len(recent) == 0 && a.config.LastUsedModel != nil {
-				for i := range models {
-					if sameModelIdentity(entries[i].identity, *a.config.LastUsedModel) {
-						recent = []string{entries[i].option}
+			return tip
+		})
+	}, func(m *ui.MenuParts) {
+		// Per-popup state: reopening resets to the main agent and clears the
+		// filter. Filling the filter never remounts the input or the menu itself.
+		section := ui.NewSignal(0)
+		query := ui.NewSignal("")
+		models := a.config.Models
+		var catalog modelMenuCatalog
+		catalog.refresh(models)
+		entries := catalog.entries
+		menuPinnedTop().Children(func() {
+			m.Group(func(group ui.Element) {
+				group.Label(locales.Text("切换模型")).Style(style.Gap(gapInline), style.Padding(0, 0, gapInline, 0))
+				for i, part := range [...]struct{ mark, name string }{{"◆", locales.Text("主代理")}, {"↳", locales.Text("子代理")}} {
+					item := uikit.MenuItem(m, i, part.mark+"  "+part.name, uikit.MenuItemOptions{}, a.secondaryInk()).
+						KeepOpen().Label(part.name).Checked(func() bool { return section.Get() == i }).OnClick(func() { section.Set(i) })
+					item.Style(style.Basis(0), style.Grow(1), style.MinWidth(0), style.Checked(style.Background(uikit.SelectedFill(ui.Current().Theme().Accent)), style.TextColor(style.Palette.Accent)))
+				}
+			})
+			ui.Show(func() bool { return section.Get() == 1 }, func() {
+				ui.Dynamic(func() {
+					current.Get()
+					selected := subagentModelOption(t.SubagentModel, entries)
+					a.subagentModelMenuHeader(m, t, selected, refresh)
+				})
+			})
+			prompt := locales.Text("搜索模型或供应商")
+			field := ui.TextInput(query).Placeholder(prompt)
+			uikit.InputChrome(field.Element).Key("model-menu-search").Label(prompt).Style(style.Height(uikit.ControlHeight), style.Width(style.Fill))
+			ui.Dynamic(func() {
+				subagent := section.Get() == 1
+				selected, recent := a.modelMenuSelection(t, subagent, entries)
+				needle := strings.ToLower(strings.TrimSpace(query.Get()))
+				first := true
+				for _, identity := range recent {
+					for i, e := range entries {
+						if e.option != identity || (needle != "" && !strings.Contains(e.search, needle)) {
+							continue
+						}
+						if first {
+							ui.Text(locales.Text("最近使用")).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Padding(gapInline, padCard))
+							first = false
+						}
+						a.modelMenuItem(m, t, subagent, models[i], e, "recent-"+e.option, models[i].ProviderName, selected, refresh)
 						break
 					}
 				}
-			}
-			if len(recent) == 0 && selected != "" {
-				recent = []string{selected}
-			}
-			if len(recent) > maxRecentModels {
-				recent = recent[:maxRecentModels]
-			}
-			modelItem := func(parts ui.MenuParts, i int, key, trailing string) ui.Element {
-				model, entry := models[i], entries[i]
-				if model.OAuthAccountID != "" {
-					if trailing != "" {
-						trailing += " · "
-					}
-					trailing += model.OAuthAccountID
+				if !first {
+					divider()
 				}
-				item := uikit.MenuItem(c, parts, key, entry.name, uikit.MenuItemOptions{Choice: true, Selected: entry.option == selected, Trailing: trailing}, a.secondaryInk())
-				if trailing != "" {
-					item.Label(entry.name + " " + trailing)
-				}
-				return item.OnClick(func() {
-					st.ModelOpen = false
-					if subagent {
-						a.selectSubagentModel(t, model)
-					} else {
-						a.selectChatModel(t, model)
-					}
-				})
-			}
-			recentIdx := make([]int, 0, len(recent))
-			for _, identity := range recent {
-				for i, entry := range entries {
-					if entry.option == identity && matches(i) {
-						recentIdx = append(recentIdx, i)
-					}
-				}
-			}
-			// The field and the recent models steer the list below them, so they
-			// hold the top of the panel instead of scrolling away with it.
-			top := menuPinnedTop(c)
-			top.Children(func() {
-				m.Group(func(group ui.Element) {
-					group.Label(locales.Text("切换模型")).Gap(gapInline).Padding(0, 0, gapInline, 0)
-					sections := [...]struct{ mark, title string }{
-						{"◆", locales.Text("主代理")},
-						{"↳", locales.Text("子代理")},
-					}
-					for idx, section := range sections {
-						item := uikit.MenuItem(c, m, idx, section.mark+"  "+section.title, uikit.MenuItemOptions{
-							Choice: true, Selected: idx == st.ModelSection,
-						}, a.secondaryInk()).Label(section.title).KeepOpen().Basis(0).Grow(1).MinWidth(0)
-						hover.ClearOnHover(item)
-						if item.Clicked() && st.ModelSection != idx {
-							st.ModelSection = idx
-							hover.Reset()
-						}
-					}
-				})
-				if subagent {
-					a.subagentModelMenuHeader(c, m, t, selected, hover)
-				}
-				input := uikit.Input(c.Key("model-menu-search"), &st.ModelSearch).Placeholder(locales.Text("搜索模型或供应商")).Label(locales.Text("搜索模型或供应商")).FillWidth()
-				if subagent {
-					input.Margin(gapInline, 0, 0, 0)
-				}
-				hover.ClearOnHover(input)
-				if len(recentIdx) == 0 {
-					return
-				}
-				head := ui.Text(c, locales.Text("最近使用")).FontSize(fsTiny).TextColor(a.secondaryInk()).Padding(gapInline, padCard)
-				hover.ClearOnHover(head)
-				for _, i := range recentIdx {
-					hover.ClearOnHover(modelItem(m, i, "recent-"+entries[i].option, models[i].ProviderName))
-				}
-				divider(c)
 			})
+		})
+		ui.Dynamic(func() {
+			subagent := section.Get() == 1
+			selected, recent := a.modelMenuSelection(t, subagent, entries)
+			needle := strings.ToLower(strings.TrimSpace(query.Get()))
 			groups := map[string][]int{}
 			rank := map[string]int{}
-			for i, entry := range entries {
-				if matches(i) {
-					groups[entry.provider] = append(groups[entry.provider], i)
+			for i, e := range entries {
+				if needle == "" || strings.Contains(e.search, needle) {
+					groups[e.provider] = append(groups[e.provider], i)
 				}
-				for pos, identity := range recent {
-					if entry.option == identity {
-						if old, ok := rank[entry.provider]; !ok || pos < old {
-							rank[entry.provider] = pos
+				for pos, id := range recent {
+					if e.option == id {
+						if old, ok := rank[e.provider]; !ok || pos < old {
+							rank[e.provider] = pos
 						}
 					}
 				}
 			}
-			for _, entry := range entries {
-				if entry.option == selected {
-					rank[entry.provider] = -1
+			for _, e := range entries {
+				if e.option == selected {
+					rank[e.provider] = -1
 					break
 				}
 			}
 			names := make([]string, 0, len(groups))
-			for name := range groups {
-				names = append(names, name)
+			for provider := range groups {
+				names = append(names, provider)
 			}
 			sort.Slice(names, func(i, j int) bool {
-				ri, iUsed := rank[names[i]]
-				rj, jUsed := rank[names[j]]
-				if iUsed && jUsed {
+				ri, yes := rank[names[i]]
+				rj, other := rank[names[j]]
+				if yes && other && ri != rj {
 					return ri < rj
 				}
-				if iUsed != jUsed {
-					return iUsed
+				if yes != other {
+					return yes
 				}
 				return strings.ToLower(names[i]) < strings.ToLower(names[j])
 			})
-			for _, provider := range names {
-				indices := groups[provider]
+			for _, name := range names {
+				indices := groups[name]
 				sort.SliceStable(indices, func(i, j int) bool { return entries[indices[i]].lowerModel < entries[indices[j]].lowerModel })
-				c.Key("provider-" + provider)
-				row := uikit.MenuRow(c, m.Item(), provider, false)
-				rows[provider] = row
-				hover.Item(c, provider, row)
-				hasActive := false
-				for _, i := range indices {
-					hasActive = hasActive || entries[i].option == selected
-				}
-				row.Children(func() {
-					name := ui.Text(c, provider).FontSize(fsSmall).SingleLine().Grow(1)
-					if hasActive {
-						name.TextColor(c.Theme().Accent)
+				child := m.Submenu()
+				uikit.MenuRow(child.Trigger.Key(name), name, false).Style(style.Gap(gapField)).Children(func() {
+					ink := style.Palette.Text
+					for _, i := range indices {
+						if entries[i].option == selected {
+							ink = style.Palette.Accent
+							break
+						}
 					}
-					ui.Text(c, fmt.Sprint(len(indices))).FontSize(fsTiny).TextColor(a.secondaryInk())
-					iconGlyph(c, "chevron", sizeCaretInline).TextColor(a.secondaryInk())
+					ui.Text(name).Style(style.FontSize(fsSmall), style.SingleLine(true), style.Grow(1), style.TextColor(ink))
+					ui.Textf("%d", len(indices)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
+					iconGlyph("chevron", sizeCaretInline).Style(style.TextColor(a.secondaryInk()))
 				})
-				row.Gap(gapField)
+				child.Popup(func(panel ui.Element) {
+					uikit.MenuPanel(panel.Style(uikit.PopupTransition()), uikit.MenuOptions{Width: 260, MaxHeight: 360})
+					for _, i := range indices {
+						e := entries[i]
+						a.modelMenuItem(child, t, subagent, models[i], e, e.option, "", selected, refresh)
+					}
+				})
 			}
-			if len(groups) == 0 {
-				fieldNote(c, locales.Text("没有匹配的模型"), a.secondaryInk())
+			if len(names) == 0 {
+				fieldNote(locales.Text("没有匹配的模型"), a.secondaryInk())
 			}
-			// The footer says where models are managed, so it stays put while the
-			// provider list scrolls under it.
-			footer := menuPinnedBottom(c)
-			footer.Children(func() {
-				divider(c)
-				manage := uikit.MenuItem(c, m, "manage", locales.Text("管理模型"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() { a.changePage("models") })
-				hover.ClearOnHover(manage)
-			})
-			hover.Popup(c, body, func(id string) ui.Element { return rows[id] }, uikit.MenuOptions{Width: 260, MaxHeight: 360}, func(provider string, child ui.MenuParts) {
-				for _, i := range groups[provider] {
-					modelItem(child, i, entries[i].option, "")
-				}
-			})
 		})
-	}).Shrink(1)
+		menuPinnedBottom().Children(func() {
+			divider()
+			uikit.MenuItem(m, "manage", locales.Text("管理模型"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() { a.changePage("models") })
+		})
+	}).Key("composer-model").Style(style.Shrink(1))
+}
+
+func subagentModelOption(model *backend.SubagentModelSelection, entries []modelMenuEntry) string {
+	if model != nil {
+		for _, e := range entries {
+			if sameModelIdentity(e.identity, model.Model) {
+				return e.option
+			}
+		}
+	}
+	return ""
+}
+
+func (a *desktop) modelMenuSelection(t *conversation, subagent bool, entries []modelMenuEntry) (string, []string) {
+	selected, recent := t.Model, a.prefs.RecentModels
+	if subagent {
+		selected, recent = subagentModelOption(t.SubagentModel, entries), a.prefs.RecentSubagentModels
+	}
+	if !subagent && len(recent) == 0 && a.config.LastUsedModel != nil {
+		for _, e := range entries {
+			if sameModelIdentity(e.identity, *a.config.LastUsedModel) {
+				recent = []string{e.option}
+				break
+			}
+		}
+	}
+	if len(recent) == 0 && selected != "" {
+		recent = []string{selected}
+	}
+	return selected, recent[:min(len(recent), maxRecentModels)]
+}
+
+func (a *desktop) modelMenuItem(m *ui.MenuParts, t *conversation, subagent bool, model backend.ModelConfig, entry modelMenuEntry, key, trailing, selected string, refresh func()) {
+	if model.OAuthAccountID != "" {
+		if trailing != "" {
+			trailing += " · "
+		}
+		trailing += model.OAuthAccountID
+	}
+	item := uikit.MenuItem(m, key, entry.name, uikit.MenuItemOptions{Choice: true, Selected: entry.option == selected, Trailing: trailing}, a.secondaryInk())
+	if trailing != "" {
+		item.Label(entry.name + " " + trailing)
+	}
+	item.OnClick(func() {
+		if subagent {
+			a.selectSubagentModel(t, model)
+		} else {
+			a.selectChatModel(t, model)
+		}
+		refresh()
+	})
 }
 
 // Cache only menu metadata, not credentials or model configs. Refresh compares
@@ -1177,18 +1214,20 @@ func rememberRecentModel(previous []string, option string) []string {
 // Picking a level edits the model entry itself, so the choice survives a
 // restart: a session snapshot carries no model fields, and a fresh
 // conversation re-reads the model config.
-func (a *desktop) reasoningSelector(c *ui.Context, t *conversation) {
+func (a *desktop) reasoningSelector(t *conversation) {
 	if t.Reasoning == "" {
 		t.Reasoning = "auto"
 	}
-	btn := uikit.CompactMenu(c.Key("composer-reasoning"), &t.Reasoning, reasoningLevels, t.Busy, func(level string) {
+
+	btn := uikit.CompactMenu(&t.Reasoning, reasoningLevels, t.Busy, func(level string) {
 		a.rememberReasoning(t, level)
-	}).Label(locales.Text("思考强度"))
+	}).Key("composer-reasoning").
+		Label(locales.Text("思考强度"))
 	tip := locales.Text("思考强度（需模型支持，不支持的模型请保持 auto）")
 	if t.Busy {
 		tip = locales.Text("运行中锁定：本轮结束后切换才生效")
 	}
-	uikit.Tooltip(c, btn, tip)
+	uikit.Tooltip(btn, tip)
 }
 
 // rememberReasoning stores the picked level on the model entry the Tab uses.
@@ -1301,12 +1340,12 @@ func persistedReasoning(cfg backend.ConfigState, option string) string {
 // workspaceButton is the workspace entry of the info bar: the folder glyph on
 // its own, the same 26px box and 16px glyph as the icons beside it, with the
 // workspace and its path in the tip. The name already shows in the header tab.
-func (a *desktop) workspaceButton(c *ui.Context, t *conversation) {
+func (a *desktop) workspaceButton(t *conversation) {
 	tip := locales.Text("在文件管理器中打开工作区：") + t.Workspace
 	if t.Workspace == "" {
 		tip = locales.Text("尚未选择工作区")
 	}
-	mutedIconAction(c, "composer-workspace", tip, "folderopen", 26, func() {
+	mutedIconAction("composer-workspace", tip, "folderopen", 26, func() {
 		if t.Workspace != "" {
 			a.job(func() error { return a.core.OpenPathInFileManager(t.Workspace) })
 		}
@@ -1315,7 +1354,7 @@ func (a *desktop) workspaceButton(c *ui.Context, t *conversation) {
 
 // extraRootsButton mirrors main's extra-roots entry: a glyph button with the
 // number of attached roots beside it, in the accent colour once any is set.
-func (a *desktop) extraRootsButton(c *ui.Context, t *conversation) {
+func (a *desktop) extraRootsButton(t *conversation) {
 	if t.Workspace == "" {
 		return
 	}
@@ -1327,43 +1366,46 @@ func (a *desktop) extraRootsButton(c *ui.Context, t *conversation) {
 		tip = fmt.Sprintf(locales.Text("附加目录（%d 个）：添加后允许写入其他工作区。"), count)
 	}
 	st := t.uiState()
-	uikit.MenuButton(c.Key("composer-extra-roots"), &st.ExtraRootsOpen, uikit.MenuOptions{
+
+	uikit.MenuButton(&st.ExtraRootsOpen, uikit.MenuOptions{
 		Width: 300, MaxHeight: 320, MaxHeightPercent: 75, Label: locales.Text("附加工作区菜单"),
-		At: ui.AnchorTopLeft, Self: ui.AnchorBottomLeft, Gap: 6,
+		At: style.AnchorTopLeft, Self: style.AnchorBottomLeft, Gap: 6,
 	}, func(b ui.Element) {
-		b = uikit.Tooltip(c, b.Height(26).MinWidth(26).Padding(0, 3).Gap(2).Radius(radiusSmall).Center().Label(locales.Text("附加目录")), tip).Cursor(ui.CursorPointer)
-		color, fill := p.muted, ui.Transparent
+
+		b = uikit.Tooltip(b.Style(style.Height(26)).Style(style.MinWidth(26)).Style(style.Padding(0, 3)).Style(style.Gap(2)).Style(style.Radius(radiusSmall)).Style(style.Align(style.Center), style.Justify(style.Center)).Label(locales.Text("附加目录")), tip).Style(style.Cursor(style.CursorPointer))
+		color, fill := p.muted, style.Transparent
 		if count > 0 || st.ExtraRootsOpen {
 			color = p.accent
 		}
-		if b.Hovered() {
-			fill = p.hover
-			if count == 0 && !st.ExtraRootsOpen {
-				color = p.text
-			}
-		}
+
+		b.Style(style.Hover(style.Background(p.hover)))
 		color = fadeColor(b, "icon-ink", color)
-		b.Background(fadeColor(b, "fill", fill)).TextColor(color).Children(func() {
-			iconGlyph(c, "grid", 16).TextColor(color)
+
+		b.Style(style.Background(fadeColor(b, "fill", fill))).Style(style.TextColor(color)).Children(func() {
+
+			iconGlyph("grid", 16).Style(style.TextColor(color))
+
 			if count > 0 {
-				ui.Text(c, fmt.Sprint(count)).FontSize(fsTiny).TextColor(color)
+
+				ui.Text(fmt.Sprint(count)).Style(style.FontSize(fsTiny), style.TextColor(color))
 			}
 		})
-	}, func(m ui.MenuParts) {
+	}, func(m *ui.MenuParts) {
 		if len(roots) == 0 {
-			muted(c, locales.Text("尚未添加附加工作区"), fsSmall, a.secondaryInk()).Padding(8, 10)
+			muted(locales.Text("尚未添加附加工作区"), fsSmall, a.secondaryInk()).Style(style.Padding(8, 10))
 		}
 		for _, root := range roots {
 			root := root
-			uikit.MenuItem(c, m, root, "📁 "+filepath.Base(root), uikit.MenuItemOptions{Subtitle: root + locales.Text(" · 点击移除")}, a.secondaryInk()).OnClick(func() { a.removeExtraRoot(t, root) })
+			uikit.MenuItem(m, root, "📁 "+filepath.Base(root), uikit.MenuItemOptions{Subtitle: root + locales.Text(" · 点击移除")}, a.secondaryInk()).OnClick(func() { a.removeExtraRoot(t, root) })
 		}
 		// Adding a directory must stay reachable however many roots are listed.
-		add := menuPinnedBottom(c)
+		add := menuPinnedBottom()
 		add.Children(func() {
-			divider(c)
-			uikit.MenuItem(c, m, "add-root", locales.Text("＋ 添加目录"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() { a.addExtraRoot(t) })
+			divider()
+			uikit.MenuItem(m, "add-root", locales.Text("＋ 添加目录"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() { a.addExtraRoot(t) })
 		})
-	})
+	}).Key("composer-extra-roots")
+
 }
 
 func (a *desktop) addExtraRoot(t *conversation) {
@@ -1421,21 +1463,22 @@ func (a *desktop) setExtraRoots(t *conversation, roots []string) error {
 	return nil
 }
 
-func (a *desktop) sshChip(c *ui.Context, t *conversation) {
+func (a *desktop) sshChip(t *conversation) {
 	if t.Workspace == "" {
 		return
 	}
 	count := len(a.sshAllowed[t.Workspace])
-	footerBadge(c, "footer-ssh", "SSH", fmt.Sprint(count), ui.Hex("#3b9f70"), locales.Text("SSH 授权"), func() {
-		a.sshF.AuthOpen = true
+	footerBadge("footer-ssh", "SSH", fmt.Sprint(count), style.Hex("#3b9f70"), locales.Text("SSH 授权"), func() {
+		a.setSurface(&a.sshF.AuthOpen, true)
+		a.touchUI("ssh-auth")
 		a.loadSSHAuth(t.Workspace)
 	}, a.secondaryInk())
 }
 
-func (a *desktop) gitButton(c *ui.Context, t *conversation) {
+func (a *desktop) gitButton(t *conversation) {
 	st := t.uiState()
 	if !st.GitLoaded {
-		muted(c, "…", fsTiny, a.secondaryInk())
+		muted("…", fsTiny, a.secondaryInk())
 		return
 	}
 	git := st.Git
@@ -1450,81 +1493,87 @@ func (a *desktop) gitButton(c *ui.Context, t *conversation) {
 		label = "git"
 	}
 	trigger := func(b ui.Element) {
-		b = uikit.Tooltip(c, b.Height(22).Padding(1, 7).Radius(11).Background(c.Theme().Surface).Cursor(ui.CursorPointer), locales.Text("查看 Git 改动"))
+
+		b = uikit.Tooltip(b.Style(style.Height(22)).Style(style.Padding(1, 7)).Style(style.Radius(11)).Style(style.Background(style.Palette.Surface)).Style(style.Cursor(style.CursorPointer)), locales.Text("查看 Git 改动"))
 		b.Children(func() {
-			ui.Row(c).Gap(gapTight).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, short(label, 22)).FontSize(fsTiny).TextColor(c.Theme().Accent).SingleLine()
+			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+				ui.Text(short(label, 22)).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Accent), style.SingleLine(true))
 				for _, part := range []struct {
 					value  int
 					symbol string
-					color  ui.Color
-				}{{git.Ahead, "↑", a.secondaryInk()}, {git.Behind, "↓", a.secondaryInk()}, {git.Added, "+", c.Theme().Success}, {git.Modified, "~", c.Theme().Warning}, {git.Deleted, "-", c.Theme().Danger}} {
+					color  style.Color
+				}{{git.Ahead, "↑", a.secondaryInk()}, {git.Behind, "↓", a.secondaryInk()}, {git.Added, "+", style.Palette.Success}, {git.Modified, "~", style.Palette.Warning}, {git.Deleted, "-", style.Palette.Danger}} {
 					if part.value > 0 {
-						ui.Text(c, fmt.Sprintf("%s%d", part.symbol, part.value)).FontSize(fsTiny).TextColor(part.color).NoWrap()
+
+						ui.Textf("%s%d", part.symbol, part.value).Style(style.FontSize(fsTiny), style.TextColor(part.color), style.NoWrap(true))
 					}
 				}
 			})
 		})
 	}
 	openRepo := func(path string) {
-		a.filesF.GitOpen = true
+		a.setSurface(&a.filesF.GitOpen, true)
+		a.touchUI("git-diff")
 		a.filesF.GitRepo = path
 		a.filesF.GitFile = -1
 		a.loadGitDiff(t, path)
 	}
+
 	if !git.IsMultiRepo {
-		b := ui.ButtonBase(c.Key("footer-git"))
+		b := ui.ButtonBase().Key("footer-git")
 		trigger(b)
 		b.OnClick(func() { openRepo("") })
 		return
 	}
-	uikit.MenuButton(c.Key("footer-git-repositories"), nil, uikit.MenuOptions{Width: 320, MaxHeight: 260}, trigger, func(m ui.MenuParts) {
+
+	uikit.MenuButton(nil, uikit.MenuOptions{Width: 320, MaxHeight: 260}, trigger, func(m *ui.MenuParts) {
 		for _, repo := range git.Repos {
 			repo := repo
-			c.Key(repo.Path)
-			gitRepoMenuItem(c, m.Item(), repo, a.secondaryInk()).OnClick(func() { openRepo(repo.Path) })
+			gitRepoMenuItem(m.Item().Key(repo.Path), repo, a.secondaryInk()).OnClick(func() { openRepo(repo.Path) })
 		}
-	})
+	}).Key("footer-git-repositories")
+
 }
 
-func gitRepoMenuItem(c *ui.Context, item ui.Element, repo backend.GitRepoItem, ink ...ui.Color) ui.Element {
-	t := c.Theme()
+func gitRepoMenuItem(item ui.Element, repo backend.GitRepoItem, ink ...style.Color) ui.Element {
 	label := repo.Name + "/" + repo.Branch
-	row := uikit.MenuRow(c, item, label, false).Padding(5, 10)
+	row := uikit.MenuRow(item, label, false).Style(style.Padding(5, 10))
 	row.Children(func() {
-		ui.Row(c).FillWidth().Gap(gapTight).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, repo.Name).FontSize(fsBody).TextColor(t.Text).SingleLine().Shrink(1).MinWidth(0)
-			gitRepoStatusTag(c, "ahead", "↑", repo.Ahead, uikit.Info)
-			gitRepoStatusTag(c, "behind", "↓", repo.Behind, uikit.Warning)
-			gitRepoStatusTag(c, "added", "+", repo.Added, uikit.Success)
-			gitRepoStatusTag(c, "modified", "~", repo.Modified, uikit.Warning)
-			gitRepoStatusTag(c, "deleted", "−", repo.Deleted, uikit.Error)
-			ui.Spacer(c)
-			ui.Text(c, repo.Branch).FontSize(fsSmall).TextColor(t.Accent).SingleLine().Shrink(1).MinWidth(0)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+			ui.Text(repo.Name).Style(style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+			gitRepoStatusTag("ahead", "↑", repo.Ahead, uikit.Info)
+			gitRepoStatusTag("behind", "↓", repo.Behind, uikit.Warning)
+			gitRepoStatusTag("added", "+", repo.Added, uikit.Success)
+			gitRepoStatusTag("modified", "~", repo.Modified, uikit.Warning)
+			gitRepoStatusTag("deleted", "−", repo.Deleted, uikit.Error)
+			ui.Spacer()
+			ui.Text(repo.Branch).Style(style.FontSize(fsSmall), style.TextColor(style.Palette.Accent), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 		})
 	})
-	return uikit.Tooltip(c, row, label)
+	return uikit.Tooltip(row, label)
 }
 
-func gitRepoStatusTag(c *ui.Context, key, symbol string, count int, tone uikit.Tone) {
+func gitRepoStatusTag(key, symbol string, count int, tone uikit.Tone) {
 	if count <= 0 {
 		return
 	}
-	gitRepoStatusChip(c.Key(key), fmt.Sprintf("%s%d", symbol, count), tone)
+
+	gitRepoStatusChip(fmt.Sprintf("%s%d", symbol, count), tone)
 }
 
-func gitRepoStatusChip(c *ui.Context, label string, tone uikit.Tone) {
-	color := uikit.ToneColor(c, tone)
-	ui.Row(c).Height(18).Padding(0, 5).AlignItems(ui.Center).Radius(radiusSmall).
-		Background(color.Alpha(0.08)).Children(func() {
-		ui.Text(c, label).FontSize(fsTiny).TextColor(color).SingleLine()
+func gitRepoStatusChip(label string, tone uikit.Tone) {
+	color := uikit.ToneColor(tone)
+
+	ui.Row().Style(style.Height(18), style.Padding(0, 5), style.Align(style.Center), style.Radius(radiusSmall), style.Background(color.Alpha(0.08))).Children(func() {
+		ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(color), style.SingleLine(true))
 	})
 }
 
 // Leave room for both schema rows and expanded prompt parts before scrolling.
 const contextBreakdownHeight float32 = 420
 
-func (a *desktop) contextUsage(c *ui.Context, t *conversation) {
+func (a *desktop) contextUsage(t *conversation) {
+	c := ui.Current()
 	st := t.uiState()
 	window := 0
 	for _, model := range a.config.Models {
@@ -1541,9 +1590,9 @@ func (a *desktop) contextUsage(c *ui.Context, t *conversation) {
 	if st.FooterLoaded || used > 0 {
 		label = fmt.Sprintf("%s %s", pctOf(used, window), fmtK(used))
 	}
-	color := ui.Hex("#69a982")
+	color := style.Hex("#69a982")
 	if !c.Theme().Dark {
-		color = ui.Hex("#287b4d")
+		color = style.Hex("#287b4d")
 	}
 	ratio := 0.0
 	if window > 0 {
@@ -1551,108 +1600,115 @@ func (a *desktop) contextUsage(c *ui.Context, t *conversation) {
 	}
 	switch {
 	case ratio > 0.4:
-		color = c.Theme().Danger
+		color = style.Palette.Danger
 	case ratio > 0.2:
-		color = c.Theme().Warning
+		color = style.Palette.Warning
 	}
-	btn, labelEl := composerFlatParts(c, label)
+	btn, labelEl := composerFlatParts(label)
 	// The colour goes on the label itself: a TextColor on the button never reaches
 	// it, which is why the meter used to sit at one muted grey whatever the ratio.
-	labelEl.TextColor(fadeColor(labelEl, "context-tone", color))
-	btn = uikit.Tooltip(c, btn.SingleLine().Shrink(0).NoWrap(), locales.Text("上下文占用（点击查看明细）"))
+	labelEl.Style(style.TextColor(fadeColor(labelEl, "context-tone", color)))
+	btn = uikit.Tooltip(btn.Style(style.SingleLine(true)).Style(style.NoShrink(true)).Style(style.NoWrap(true)), locales.Text("上下文占用（点击查看明细）"))
 	if !st.FooterLoaded {
 		btn.OnClick(func() { a.refreshSessionFooter(t) })
 		return
 	}
 	btn.OnClick(func() { st.ContextOpen = !st.ContextOpen })
-	ui.PopoverBase(c, btn, &st.ContextOpen, func(panel ui.Element) {
-		uikit.MenuPanel(c, panel, uikit.MenuOptions{Width: 300, MaxHeight: contextBreakdownHeight + 120})
-		panel.Transition(uikit.PopupTransition())
+
+	ui.PopoverBase(btn, a.surfaceSignal(&st.ContextOpen), func(panel ui.Element) {
+		uikit.MenuPanel(panel, uikit.MenuOptions{Width: 300, MaxHeight: contextBreakdownHeight + 120})
+
+		panel.Style(uikit.PopupTransition())
 		// Keep actions outside the bounded breakdown scroll. Expanded tool lists
 		// have their own native virtual scrolling, independent of history length.
-		panel.MaxHeightPercent(85)
-		panel.Column().Label(locales.Text("上下文占用明细")).AttachTo(btn, ui.AnchorTopRight, ui.AnchorBottomRight).Left(-12)
+
+		panel.Style(style.MaxHeight(
+
+			style.Percent(85)))
+
+		panel.Style(style.Direction(style.Vertical)).Label(locales.Text("上下文占用明细"))
 		b := st.Breakdown
-		ui.Text(c, locales.Text("上下文构成")).FontSize(fsSection).Bold().Padding(gapInline, padCard)
-		ui.Scroll(c).MaxHeight(contextBreakdownHeight).Children(func() {
-			ui.Column(c).FillWidth().Padding(4, 10).Gap(gapInline).Children(func() {
+		ui.Text(locales.Text("上下文构成")).Style(style.FontSize(fsSection), style.FontWeight(style.Bold), style.Padding(gapInline, padCard))
+		ui.ScrollView().Style(style.MaxHeight(contextBreakdownHeight)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(4, 10), style.Gap(gapInline)).Children(func() {
 				// The prompt's own sections are detail, and the message kinds below are
 				// the rows that actually grow, so the sections start folded behind the
 				// total they add up to.
-				ui.Column(c.Key("context-prompt-group")).FillWidth().Children(func() {
-					contextPartFold(c, "system-prompt", locales.Text("预加载上下文"), b.SystemPrompt, st.PromptPartsOpen, func() {
-						st.PromptPartsOpen = !st.PromptPartsOpen
-					}, a.secondaryInk())
-					uikit.Reveal(c.Key("context-prompt-parts"), st.PromptPartsOpen, func() {
-						ui.Column(c).FillWidth().Padding(gapInline, 0, 0).Gap(gapInline).Children(func() {
+				ui.Column().Key("context-prompt-group").Style(style.Width(style.Fill)).Children(func() {
+					promptOpen := ui.NewSignal(st.PromptPartsOpen)
+					contextPartFold("system-prompt", locales.Text("预加载上下文"), b.SystemPrompt, promptOpen, func(open bool) { st.PromptPartsOpen = open }, a.secondaryInk())
+					uikit.Reveal(promptOpen, func() {
+
+						ui.Column().Style(style.Width(style.Fill), style.Gap(gapInline)).Style(style.Padding(gapInline, 0, 0)).Children(func() {
 							for _, part := range b.SystemPromptParts {
 								if part.Tokens > 0 {
-									contextPart(c, "  · "+locales.Text(part.Label), part.Tokens, a.secondaryInk())
+									contextPart("  · "+locales.Text(part.Label), part.Tokens, a.secondaryInk())
 								}
 							}
 						})
-					})
+					}).Key("context-prompt-parts")
+
 				})
-				a.contextToolSchemas(c, st)
-				contextPart(c, locales.Text("MCP 工具池"), b.MCPCatalog, a.secondaryInk())
-				a.contextWorkspaceHandoff(c, st)
-				contextPart(c, locales.Text("用户提问"), b.UserMessages, a.secondaryInk())
-				contextPart(c, locales.Text("AI 回复"), b.AssistantMsgs, a.secondaryInk())
-				a.contextToolUsage(c, st)
+				a.contextToolSchemas(st)
+				contextPart(locales.Text("MCP 工具池"), b.MCPCatalog, a.secondaryInk())
+				a.contextWorkspaceHandoff(st)
+				contextPart(locales.Text("用户提问"), b.UserMessages, a.secondaryInk())
+				contextPart(locales.Text("AI 回复"), b.AssistantMsgs, a.secondaryInk())
+				a.contextToolUsage(st)
 				if b.Reasoning > 0 {
-					contextPart(c, locales.Text("思考内容"), b.Reasoning, a.secondaryInk())
+					contextPart(locales.Text("思考内容"), b.Reasoning, a.secondaryInk())
 				}
-				ui.Text(c, fmt.Sprintf(locales.Text("累计输入 %s / 输出 %s"), tokenUnits(st.Usage.InputTokens), tokenUnits(st.Usage.OutputTokens))).FontSize(fsTiny).TextColor(a.secondaryInk())
+
+				ui.Textf(locales.Text("累计输入 %s / 输出 %s"), tokenUnits(st.Usage.InputTokens), tokenUnits(st.Usage.OutputTokens)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 			})
 		})
-		divider(c)
-		ui.Column(c).FillWidth().Shrink(0).Padding(4, 10, 6).Gap(gapField).Children(func() {
+		divider()
+
+		ui.Column().Style(style.Width(style.Fill), style.NoShrink(true), style.Gap(gapField)).Style(style.Padding(4, 10, 6)).Children(func() {
 			// Two rows of two buttons.
-			ui.Row(c).FillWidth().Shrink(0).Gap(gapField).Children(func() {
-				contextCompactButton(c, "context-compact", locales.Text("压缩上下文"), true, t.Busy || st.CompactBusy, locales.Text("压缩对话上下文，用摘要替换历史消息"), func() {
+			ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.Gap(gapField)).Children(func() {
+				contextCompactButton("context-compact", locales.Text("压缩上下文"), true, t.Busy || st.CompactBusy, locales.Text("压缩对话上下文，用摘要替换历史消息"), func() {
 					st.ContextOpen = false
 					a.compact(t, false)
 				}, a.secondaryInk())
-				contextCompactButton(c, "context-fast-compact", locales.Text("压缩上下文(快速)"), true, t.Busy || st.CompactBusy, locales.Text("保留最近一轮完整任务，旧工具只留目的与结果元信息，移除旧推理，不调用模型"), func() {
+				contextCompactButton("context-fast-compact", locales.Text("压缩上下文(快速)"), true, t.Busy || st.CompactBusy, locales.Text("保留最近一轮完整任务，旧工具只留目的与结果元信息，移除旧推理，不调用模型"), func() {
 					st.ContextOpen = false
 					a.compact(t, true)
 				}, a.secondaryInk())
 			})
-			ui.Row(c).FillWidth().Shrink(0).Gap(gapField).Children(func() {
-				contextCompactButton(c, "context-lessons", locales.Text("压缩教训"), false, t.Busy, locales.Text("压缩并总结项目经验教训"), func() {
+			ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.Gap(gapField)).Children(func() {
+				contextCompactButton("context-lessons", locales.Text("压缩教训"), false, t.Busy, locales.Text("压缩并总结项目经验教训"), func() {
 					st.ContextOpen = false
 					a.send(t, locales.Text("请压缩并总结这个项目的经验教训（LESSONS.md）。"))
 				}, a.secondaryInk())
-				contextCompactButton(c, "context-graph", locales.Text("更新图谱"), false, t.Busy, locales.Text("更新 CODEGRAPH.md 导航"), func() {
+				contextCompactButton("context-graph", locales.Text("更新图谱"), false, t.Busy, locales.Text("更新 CODEGRAPH.md 导航"), func() {
 					st.ContextOpen = false
 					a.send(t, locales.Text("请更新 CODEGRAPH.md，让导航与当前代码一致。"))
 				}, a.secondaryInk())
 			})
 		})
-	})
+	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: 6})
 }
 
-func contextCompactButton(c *ui.Context, key, label string, primary, disabled bool, tip string, action func(), ink ...ui.Color) {
+func contextCompactButton(key, label string, primary, disabled bool, tip string, action func(), ink ...style.Color) {
 	// 对齐 main 的 .context-compact-btn：透明底 + 1px 边框，字号 12，前两个主操作走
 	// 主题高亮色；圆角与边框透明度跟其它按钮同一套 token。
-	t := c.Theme()
+
 	if disabled {
 		tip += "\n" + locales.Text("请等待当前任务完成")
 	}
-	b := uikit.Tooltip(c, ui.ButtonBase(c.Key(key)).Grow(1).Basis(0).MinWidth(0).Height(28).Padding(2, 4).Radius(radiusControl).
-		Border(1, surfaceBorder(c)).Center().Label(label), tip).Cursor(ui.CursorPointer).Disabled(disabled)
-	color := uikit.SecondaryInk(c, ink)
+	b := uikit.Tooltip(ui.ButtonBase().Key(key).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(28), style.Padding(2, 4), style.Radius(radiusControl), style.BorderWidth(1), style.BorderColor(surfaceBorder()), style.Align(style.Center), style.Justify(style.Center)).Label(label), tip).Style(style.Cursor(style.CursorPointer)).Disabled(disabled)
+	color := uikit.SecondaryInk(ink)
 	if primary {
-		color = t.Accent
+		color = style.Palette.Accent
 	}
-	fill := ui.Transparent
+	fill := style.Transparent
 	if disabled {
-		b.Opacity(0.45)
-	} else if b.Hovered() {
-		fill, color = t.SurfaceHover, t.Text
+		b.Style(ui.LiveOpacity(0.45))
+	} else {
+		b.Style(style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))
 	}
-	b.Background(fadeColor(b, "fill", fill))
-	b.TextColor(fadeColor(b, "label", color))
+	b.Style(style.Background(fill), style.TextColor(color))
 	b.OnClick(func() {
 		if disabled {
 			return
@@ -1660,15 +1716,15 @@ func contextCompactButton(c *ui.Context, key, label string, primary, disabled bo
 		action()
 	})
 	b.Children(func() {
-		ui.Text(c, label).FontSize(fsTiny).TextColor(color).SingleLine().MinWidth(0).TextAlign(ui.Center)
+		ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(color), style.SingleLine(true), style.MinWidth(0), style.TextAlign(style.Center))
 	})
 }
 
-func contextPart(c *ui.Context, name string, tokens int, ink ...ui.Color) {
-	ui.Row(c).FillWidth().Children(func() {
-		ui.Text(c, name).FontSize(fsSmall).TextColor(uikit.SecondaryInk(c, ink))
-		ui.Spacer(c)
-		ui.Text(c, tokenUnits(tokens)).FontSize(fsSmall)
+func contextPart(name string, tokens int, ink ...style.Color) {
+	ui.Row().Style(style.Width(style.Fill)).Children(func() {
+		ui.Text(name).Style(style.FontSize(fsSmall), style.TextColor(uikit.SecondaryInk(ink)))
+		ui.Spacer()
+		ui.Text(tokenUnits(tokens)).Style(style.FontSize(fsSmall))
 	})
 }
 
@@ -1678,29 +1734,23 @@ func contextPart(c *ui.Context, name string, tokens int, ink ...ui.Color) {
 // edge, after the value — and the chevron is chosen per state instead of rotated,
 // so both keep the same optical weight. The chevron's gutter is what the row's own
 // number gives up, which is why only this line sits short of the column below it.
-func contextPartFold(c *ui.Context, key, name string, tokens int, open bool, toggle func(), ink ...ui.Color) {
+func contextPartFold(key, name string, tokens int, open *ui.Signal[bool], changed func(bool), ink ...style.Color) {
 	// The 1px of vertical padding is the hover band: without it the fill hugs the
 	// glyphs. Horizontal padding stays 0 so the name keeps the column's left edge.
-	row := ui.ButtonBase(c.Key(key)).FillWidth().Padding(1, 0).Radius(radiusSmall).
-		Justify(ui.Start).Cursor(ui.CursorPointer).Label(name)
-	fill := ui.Transparent
-	if row.Hovered() {
-		fill = c.Theme().SurfaceHover
-	}
-	// The fill snaps instead of fading: a popover row is rebuilt every frame, and a
-	// colour animation here would rebuild the whole view for each frame of the fade.
-	row.Background(fill).OnClick(toggle)
-	icon := "chevron"
-	if open {
-		icon = "chevrondown"
-	}
-	mut := uikit.SecondaryInk(c, ink)
+	row := ui.ButtonBase().Key(key).Style(style.Width(style.Fill), style.Padding(1, 0), style.Radius(radiusSmall), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Label(name)
+	row.Style(style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover))).OnClick(func() { open.Set(!open.Peek()); changed(open.Peek()) })
+	mut := uikit.SecondaryInk(ink)
 	row.Children(func() {
-		ui.Row(c).FillWidth().Gap(gapInline).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, name).FontSize(fsSmall).TextColor(mut).SingleLine()
-			ui.Spacer(c)
-			ui.Text(c, tokenUnits(tokens)).FontSize(fsSmall)
-			iconGlyph(c, icon, sizeCaretInline).TextColor(mut).Shrink(0)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(gapInline), style.Align(style.Center)).Children(func() {
+			ui.Text(name).Style(style.FontSize(fsSmall), style.TextColor(mut), style.SingleLine(true))
+			ui.Spacer()
+			ui.Text(tokenUnits(tokens)).Style(style.FontSize(fsSmall))
+			iconGlyph("chevron", sizeCaretInline).Style(style.TextColor(mut), style.NoShrink(true), style.Rotate(func() float32 {
+				if open.Get() {
+					return 90
+				}
+				return 0
+			}))
 		})
 	})
 }
@@ -1773,12 +1823,13 @@ func (a *desktop) finishCompact(t *conversation, result map[string]any, fast boo
 
 // composerSendRow carries the transient run hints under the input. The send
 // button itself lives next to the input so it stays anchored to the cursor.
-func (a *desktop) composerSendRow(c *ui.Context, t *conversation) {
-	ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-		ui.Spacer(c)
+func (a *desktop) composerSendRow(t *conversation) {
+	ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+		ui.Spacer()
+
 		if t.AttachmentLoading {
-			ui.Spinner(c).Size(13, 13)
-			muted(c, locales.Text("正在处理附件…"), fsTiny, a.secondaryInk())
+			ui.Spinner().Style(style.Width(13), style.Height(13))
+			muted(locales.Text("正在处理附件…"), fsTiny, a.secondaryInk())
 		}
 	})
 }
@@ -1838,7 +1889,95 @@ func inputHistory(t *conversation) []string {
 
 // composerFlatParts is composerFlat for a label whose colour carries meaning
 // rather than being the ghost button's own (see the context meter).
-func composerFlatParts(c *ui.Context, text string) (ui.Element, ui.Element) {
-	e, label := buttonParts(c, nil, text, btnGhost, true, "")
-	return e.Padding(1, 6).MinWidth(0).Shrink(1), label
+func composerFlatParts(text string) (ui.Element, ui.Element) {
+	e, label := buttonParts(nil, text, btnGhost, true, "")
+	return e.Style(style.Padding(1, 6)).Style(style.MinWidth(0)).Style(style.Shrink(1)), label
+}
+
+func (a *desktop) focusValue() *ui.Signal[string] {
+	if a.focus == nil {
+		a.focus = ui.NewSignal("")
+	}
+	return a.focus
+}
+
+func (t *conversation) draftValue() *ui.Signal[string] {
+	st := t.uiState()
+	if st.DraftValue == nil {
+		st.DraftValue = ui.NewSignal(t.Draft)
+	}
+	return st.DraftValue
+}
+
+func (t *conversation) setDraft(text string) {
+	t.Draft = text
+	if t.UI != nil && t.UI.DraftValue != nil {
+		t.UI.DraftValue.Set(text)
+	}
+}
+
+// This small snapshot is independent of the transcript and native text edit.
+type chatActivity struct {
+	busy, compact, attachmentLoading           bool
+	retry                                      *retryInfo
+	compactNote, ask                           string
+	thinkingTokens, compactTokens, attachments int
+}
+
+func (t *conversation) activitySnapshot() chatActivity {
+	st := t.uiState()
+	return chatActivity{t.Busy, st.CompactBusy, t.AttachmentLoading, st.Retry, st.CompactNote, t.AskID, (st.ThinkingBytes + 3) / 4, compactThinkingTokens(st), len(t.PendingAttachments)}
+}
+
+func (t *conversation) activityValue() *ui.Signal[chatActivity] {
+	st := t.uiState()
+	if st.activity == nil {
+		st.activity = ui.NewSignal(t.activitySnapshot())
+	}
+	return st.activity
+}
+
+func (t *conversation) publishActivity() {
+	if t != nil && t.UI != nil && t.UI.activity != nil {
+		t.UI.activity.Set(t.activitySnapshot())
+	}
+}
+
+func (t *conversation) footerValue() *ui.Signal[uint64] {
+	st := t.uiState()
+	if st.footer == nil {
+		st.footer = ui.NewSignal(uint64(0))
+	}
+	return st.footer
+}
+
+func (t *conversation) publishFooter() {
+	if t != nil && t.UI != nil && t.UI.footer != nil {
+		t.UI.footer.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+func (t *conversation) pickerValue() *ui.Signal[uint64] {
+	st := t.uiState()
+	if st.pickers == nil {
+		st.pickers = ui.NewSignal(uint64(0))
+	}
+	return st.pickers
+}
+
+func (a *desktop) publishComposerPickers(t *conversation) {
+	st := t.uiState()
+	a.setSurface(&st.CmdOpen, st.CmdOpen)
+	a.setSurface(&st.Mention.Open, st.Mention.Open)
+	a.setSurface(&st.SessionsOpen, st.SessionsOpen)
+	if st.pickers != nil && (st.CmdOpen || st.Mention.Open || st.SessionsOpen) {
+		st.pickers.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+func (st *chatUI) moveDraftCaret(at int) {
+	st.DraftCaret, st.RestoreCaret = at, true
+	if st.caretChange != nil {
+		st.caretChange.Update(func(v uint64) uint64 { return v + 1 })
+	}
 }

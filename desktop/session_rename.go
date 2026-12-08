@@ -6,7 +6,7 @@ import (
 
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
-	"github.com/egoist/mygo/ui"
+	mygostyle "github.com/egoist/mygo/style"
 )
 
 type sessionRenameState struct {
@@ -18,22 +18,24 @@ type sessionRenameState struct {
 }
 
 func (a *desktop) openSessionRename(id, title string) {
+	defer a.touchUI("session-rename")
 	a.sessionRename = sessionRenameState{Open: true, ID: id, Title: title}
 }
 
-func (a *desktop) sessionRenameDialog(c *ui.Context) {
+func (a *desktop) sessionRenameDialog() {
 	s := &a.sessionRename
 	if !s.Open {
 		return
 	}
-	modalCard(c.Key("session-rename"), &s.Open, widthModalSmall, func() {
-		modalTitle(c, locales.Text("重命名会话"), locales.Text("为这个会话设置一个容易识别的名称。"))
-		field := uikit.Input(c.Key("session-rename-title"), &s.Title).Label(locales.Text("会话名称")).FillWidth().AutoFocus().Disabled(s.Busy)
-		field.OnSubmit(a.submitSessionRename)
-		inlineError(c, "session-rename-error", s.Error)
-		modalActions(c, func() {
-			flat(c, locales.Text("取消")).Disabled(s.Busy).OnClick(func() { s.Open = false })
-			primary(c, locales.Text("保存")).Disabled(s.Busy || strings.TrimSpace(s.Title) == "").OnClick(a.submitSessionRename)
+
+	a.modalCard(&s.Open, widthModalSmall, func() {
+		modalTitle(locales.Text("重命名会话"), locales.Text("为这个会话设置一个容易识别的名称。"))
+
+		uikit.Input(&s.Title).OnSubmit(a.submitSessionRename).Key("session-rename-title").Label(locales.Text("会话名称")).Style(mygostyle.Width(mygostyle.Fill)).AutoFocus().Disabled(s.Busy)
+		inlineError("session-rename-error", s.Error)
+		modalActions(func() {
+			flat(locales.Text("取消")).Disabled(s.Busy).OnClick(func() { a.setSurface(&s.Open, false) })
+			primary(locales.Text("保存")).Disabled(s.Busy || strings.TrimSpace(s.Title) == "").OnClick(a.submitSessionRename)
 		})
 	})
 }
@@ -47,7 +49,7 @@ func (a *desktop) submitSessionRename() {
 	s.Busy, s.Error = true, ""
 	go func() {
 		err := a.core.RenameSession(id, title)
-		a.win.Update(func() {
+		a.updateRegions([]string{"session-rename", "rail", "header"}, func() {
 			if a.sessionRename.ID != id {
 				return
 			}
@@ -64,7 +66,8 @@ func (a *desktop) submitSessionRename() {
 			if tab := a.openSessions[id]; tab != nil {
 				tab.Title = title
 			}
-			a.sessionRename.Open = false
+			a.setSurface(&a.sessionRename.Open, false)
+			a.touchUI("session-rename")
 			a.reloadSessions()
 		})
 	}()

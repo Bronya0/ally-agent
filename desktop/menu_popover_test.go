@@ -5,6 +5,7 @@ import (
 	"ally-dev/desktop/uikit"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,13 +14,14 @@ import (
 // Escape or a press outside, and toggled shut by its own button.
 func TestMenuPopoverButtonOpensAppPanel(t *testing.T) {
 	chosen := ""
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(ui.DarkTheme())
 		c.DisableAnimations()
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			iconMenu(c, "export", "导出", "download", 22, 180, func(m ui.MenuParts) {
-				uikit.MenuItem(c, m, "answer", "导出回答", uikit.MenuItemOptions{}).OnClick(func() { chosen = "answer" })
-				uikit.MenuItem(c, m, "session", "导出会话", uikit.MenuItemOptions{}).OnClick(func() { chosen = "session" })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			iconMenu("export", "导出", "download", 22, 180, func(m *ui.MenuParts) {
+				uikit.MenuItem(m, "answer", "导出回答", uikit.MenuItemOptions{}).OnClick(func() { chosen = "answer" })
+				uikit.MenuItem(m, "session", "导出会话", uikit.MenuItemOptions{}).OnClick(func() { chosen = "session" })
 			})
 		})
 	}, 320, 240)
@@ -60,7 +62,7 @@ func TestMenuPopoverButtonOpensAppPanel(t *testing.T) {
 		if dismiss == "escape" {
 			tester.Key(0, ui.KeyEscape)
 		} else {
-			tester.ClickAt(4, 200)
+			tester.ClickAt(ui.Point{X: 4, Y: 200})
 		}
 		tester.Frame()
 		if tester.HasText("导出会话") {

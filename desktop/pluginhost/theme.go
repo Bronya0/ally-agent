@@ -3,14 +3,14 @@ package pluginhost
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // Palette is the only native theme data needed by the v1 CSS token contract.
 type Palette struct {
 	Name                                                                  string
 	Dark                                                                  bool
-	Bg, Panel, Chrome, Line, Accent, AccentText, Text, Muted, Hover, Hint ui.Color
+	Bg, Panel, Chrome, Line, Accent, AccentText, Text, Muted, Hover, Hint s.Color
 }
 
 func NewTheme(p Palette) Theme {
@@ -18,13 +18,13 @@ func NewTheme(p Palette) Theme {
 	if p.Dark {
 		mode = "dark"
 	}
-	color := func(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+	color := func(c s.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 	tokens := map[string]string{}
-	groups := map[string]ui.Color{
+	groups := map[string]s.Color{
 		"surface-content": p.Bg, "surface-panel": p.Panel, "surface-chrome": p.Chrome, "surface-raised": p.Panel, "surface-deep": p.Bg,
 		"text-primary": p.Text, "text-high": p.Text, "text-body": p.Text, "text-secondary": p.Muted, "text-soft": p.Muted, "text-tertiary": p.Muted, "text-muted": p.Muted, "text-faint": p.Muted, "text-ghost": p.Hint,
 		"accent": p.Accent, "accent-ink": p.AccentText, "accent-bright": p.Accent, "accent-strong": p.Accent, "hover-faint": p.Hover, "hover-strong": p.Hover, "border-input": p.Line,
-		"success": ui.Hex("#6fbf8f"), "success-text": ui.Hex("#6fbf8f"), "danger": ui.Hex("#d98585"), "danger-text": ui.Hex("#d98585"), "warning": ui.Hex("#d8b16b"), "warning-text": ui.Hex("#d8b16b"), "info": p.Accent,
+		"success": s.Hex("#6fbf8f"), "success-text": s.Hex("#6fbf8f"), "danger": s.Hex("#d98585"), "danger-text": s.Hex("#d98585"), "warning": s.Hex("#d8b16b"), "warning-text": s.Hex("#d8b16b"), "info": p.Accent,
 	}
 	for k, v := range groups {
 		tokens["--ally-"+k] = color(v)

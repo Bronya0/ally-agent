@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,7 +57,7 @@ func TestSettingsPageStagesControlsAndCommitsFinalValues(t *testing.T) {
 	tt := settingsLayoutTester(a, 1100, 1800)
 	r := settingsControlBounds(t, tt, ui.RoleGroup, "LLM 请求重试次数")
 	for _, text := range []string{"4", "7", "0"} {
-		tt.ClickAt(r.X+10, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + 10, Y: r.Y + r.H/2})
 		tt.Key(ui.Cmd, ui.KeyA)
 		tt.Type(text)
 		tt.Frame()
@@ -66,16 +67,17 @@ func TestSettingsPageStagesControlsAndCommitsFinalValues(t *testing.T) {
 	a.selectAppearance("light")
 	a.setPetSize(220)
 	a.selectSettingsSection("高级")
-	advanced := ui.NewTester(func(c *ui.Context) {
+	advanced := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		ui.Column(c).Fill().Children(func() { a.settingsAdvanced(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.settingsAdvanced() })
 	}, 1100, 1600)
 	control, ok := advanced.AccessByRole(ui.RoleSwitch, "Go")
 	if !ok {
 		t.Fatal("missing validation control")
 	}
 	r = control.Bounds
-	advanced.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	advanced.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	a.setModeVisible("skills", false)
 	a.settings.Autostart = true
 	a.selectSettingsSection("通用")

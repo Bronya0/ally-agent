@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -70,6 +71,7 @@ func (a *desktop) updatePetForEvent(event string, p map[string]any) {
 	}
 	a.invalidateAvatar()
 	if a.win != nil {
+
 		a.win.Invalidate()
 	}
 }
@@ -185,6 +187,7 @@ func (a *desktop) showPetBubble(message string, important bool) {
 	} else {
 		a.pet.bubble.SetSize(width, height)
 		a.positionPetBubble()
+
 		a.pet.bubble.Invalidate()
 		a.pet.bubble.ShowInactive()
 	}
@@ -248,11 +251,11 @@ func petBubbleSize(message string) (width, height int) {
 	return width, height
 }
 
-func (a *desktop) petBubbleView(c *ui.Context) {
-	c.Root().Background(ui.Transparent)
-	ui.Column(c).Fill().Padding(petBubblePaddingY, petBubblePaddingX).Justify(ui.Center).Radius(12).
-		Background(ui.RGB(248, 246, 244)).Children(func() {
-		ui.Text(c, a.pet.bubbleText).FontSize(fsSmall).TextColor(ui.RGB(53, 55, 64)).FillWidth().MinWidth(0)
+func (a *desktop) petBubbleView() {
+	c := ui.Current()
+	c.Root().Style(style.Background(style.Transparent))
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(petBubblePaddingY, petBubblePaddingX), style.Justify(style.Center), style.Radius(12), style.Background(style.RGB(248, 246, 244))).Children(func() {
+		ui.Text(a.pet.bubbleText).Style(style.FontSize(fsSmall), style.TextColor(style.RGB(53, 55, 64)), style.Width(style.Fill), style.MinWidth(0))
 	})
 }
 

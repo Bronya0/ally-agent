@@ -179,13 +179,15 @@ func (a *desktop) cloneModel(index int) {
 	a.modelForm.KeyEpoch++
 	a.modelForm.CloneMode = true
 	a.modelForm.CloneSource = modelTitle(a.config.Models[index])
-	a.modelForm.Open = true
+	a.setSurface(&a.modelForm.Open, true)
+	a.touchUI("models")
 }
 
 // closeChatModelEditor closes the editor and drops the copy hint, so reopening
 // it for 添加 or 编辑 cannot inherit a stale source.
 func (a *desktop) closeChatModelEditor() {
-	a.modelForm.Open = false
+	a.setSurface(&a.modelForm.Open, false)
+	a.touchUI("models")
 	a.modelForm.CloneMode = false
 	a.modelForm.CloneSource = ""
 	a.cancelOAuthWhenLeaving()
@@ -317,7 +319,7 @@ func (a *desktop) saveModelDraft() {
 		if err == nil {
 			cfg, err = a.core.GetConfig()
 		}
-		a.win.Update(func() {
+		a.updateRegions([]string{"models"}, func() {
 			a.modelSaving = false
 			if err != nil {
 				a.notifyError(err.Error())

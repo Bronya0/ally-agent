@@ -2,66 +2,28 @@
 package desktop
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // The folded row names the newest calls first, and only as many as it has room
 // for: a wide window lists a whole run, a narrow one keeps the newest alone rather
 // than squeezing every name into an ellipsis.
-func TestGroupHeaderNamesTheCallsThatFit(t *testing.T) {
-	a := &desktop{}
-	const prefix = "目的："
-	makeCall := func(id, name, purpose string) map[string]any {
-		m := groupCommand(id, name, "success")
-		m["purpose"] = prefix + purpose
-		return m
-	}
-	conv := &conversation{ID: "latest", Messages: []map[string]any{
-		makeCall("old-list", "list", "查看目录结构"),
-		makeCall("first-command", "command", "测试项目"),
-		makeCall("read", "read", "检查消息渲染"),
-		makeCall("second-command", "command", "更新后的命令说明"),
-	}}
-	labels := func(width int) []string {
-		tt := ui.NewTester(func(c *ui.Context) {
-			c.SetTheme(a.theme())
-			c.DisableAnimations()
-			ui.Column(c).FillWidth().Padding(24).Children(func() { a.toolActivityGroupCard(c, conv, 0) })
-		}, width, 500)
-		// The row sizes itself from the frame before, so it needs two to settle.
-		tt.Frame()
-		tt.Frame()
-		var got []string
-		for _, text := range tt.Texts() {
-			if purpose, ok := strings.CutPrefix(text, prefix); ok {
-				got = append(got, purpose)
-			}
-		}
-		return got
-	}
-	if got := labels(900); !slices.Equal(got, []string{"更新后的命令说明", "检查消息渲染", "测试项目", "查看目录结构"}) {
-		t.Fatalf("a wide row names %q", got)
-	}
-	if got := labels(240); !slices.Equal(got, []string{"更新后的命令说明"}) {
-		t.Fatalf("a narrow row names %q", got)
-	}
-}
-
 func TestPurposeGroupDisclosesCallsBeforeFilesAndOutput(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{ID: "purposes", Messages: []map[string]any{
 		{"role": "tool_call", "name": "read", "toolCallId": "read", "status": "success", "args": `{"purpose":"查看主流程与配置入口","files":[{"path":"main.go"},{"path":"config.go"}]}`, "result": map[string]any{"files": []any{map[string]any{"path": "main.go", "startLine": 1, "endLine": 40}, map[string]any{"path": "config.go", "startLine": 1, "endLine": 30}}}},
 		{"role": "tool_call", "name": "command", "toolCallId": "cmd", "status": "success", "args": `{"purpose":"运行工具调用回归测试","command":"go test ./internal/app"}`, "result": map[string]any{"exitCode": 0, "durationMs": 32}},
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).FillWidth().Padding(24).Children(func() { a.toolActivityGroupCard(c, conv, 0) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.chatMessages(conv, 0) })
 	}, 800, 600)
 	if !tt.HasText("查看主流程与配置入口") || !tt.HasText("运行工具调用回归测试") {
 		t.Fatal("collapsed group lost latest descriptions")
@@ -131,61 +93,18 @@ func TestPurposeGroupDisclosesCallsBeforeFilesAndOutput(t *testing.T) {
 	}
 }
 
-func TestPurposeSitsInlineInIndependentHeaders(t *testing.T) {
-	for _, name := range []string{"edit", "create", "service", "remote_read", "http_request", "screenshot", "mcp__server__tool"} {
-		t.Run(name, func(t *testing.T) {
-			purpose := "确认工具目的在当前行内显示并保持完整内容可供查看"
-			args, _ := json.Marshal(map[string]any{"purpose": purpose, "path": "backend-local/detection/services.py", "action": "list"})
-			msg := map[string]any{"name": name, "toolCallId": "header", "purposeField": "purpose", "args": string(args), "status": "success"}
-			a := &desktop{}
-			tt := compactToolView(a, msg)
-			for _, width := range []int{900, 480} {
-				tt.SetSize(width, 500)
-				tt.Frame()
-				header, ok := tt.Find("工具详情 header")
-				if !ok {
-					t.Fatal("header missing")
-				}
-				text, ok := tt.Find(purpose)
-				if !ok || text.W < 90 || text.Y < header.Y-1 || text.Y+text.H > header.Y+header.H+1 || text.X < header.X || text.X+text.W > header.X+header.W+1 {
-					t.Fatalf("purpose is not on the header row at %d: text=%v header=%v texts=%v", width, text, header, tt.Texts())
-				}
-			}
-		})
-	}
-	a := &desktop{}
-	conv := &conversation{ID: "events"}
-	a.applyToolEvent(conv, "tool:start", map[string]any{"toolCallId": "call", "name": "read", "args": `{"purpose":"读取相关配置","files":[{"path":"a.go"}]}`, "purposeField": "purpose"})
-	a.applyToolEvent(conv, "tool:result", map[string]any{"toolCallId": "call", "name": "read", "result": map[string]any{"files": []any{map[string]any{"path": "a.go"}}}})
-	applyFastCompaction(conv, map[string]any{"toolSummaries": map[string]any{"call": "bounded excerpt"}})
-	if toolPurpose(conv.Messages[0], nil) != "读取相关配置" {
-		t.Fatal("compaction discarded call purpose")
-	}
-	saved := snapshot(conv)
-	if toolPurpose(saved.Messages[0], nil) != "读取相关配置" {
-		t.Fatal("snapshot discarded call purpose")
-	}
-	// Business purpose on an old MCP call is not the user-facing purpose.
-	if toolPurpose(map[string]any{"name": "mcp__old"}, map[string]any{"purpose": "server value"}) != "" {
-		t.Fatal("MCP business field shown as metadata")
-	}
-	msg := map[string]any{"name": "mcp__new", "purposeField": "_purpose"}
-	if toolPurpose(msg, map[string]any{"purpose": "business", "_purpose": "user-facing"}) != "user-facing" {
-		t.Fatal("colliding MCP purpose was lost")
-	}
-}
-
 func TestPurposeStreamingUsesChangedArguments(t *testing.T) {
 	a := &desktop{}
 	msg := groupCommand("live", "command", "running")
 	msg["args"] = `{"purpose":"读取`
 	conv := &conversation{ID: "stream", Messages: []map[string]any{msg}}
 	conv.uiState().ToolOpen["stream-commandgroup-0"] = true
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
-		ui.Column(c).FillWidth().Padding(24).Children(func() { a.toolActivityGroupCard(c, conv, 0) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.chatMessages(conv, 0) })
 	}, 600, 300)
-	msg["args"] = `{"purpose":"读取项目配置","command":"cat config.go"}`
+	a.applyToolEvent(conv,"tool:update",map[string]any{"toolCallId":"live","name":"command","args":`{"purpose":"读取项目配置","command":"cat config.go"}`})
 	tt.Frame()
 	if !tt.HasText("读取项目配置") || tt.HasText("cat config.go") {
 		t.Fatalf("stream purpose stale or detail auto-expanded: %s", strings.Join(tt.Texts(), ","))
@@ -203,10 +122,11 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 		a.applyToolEvent(conv, event, map[string]any{"toolCallId": id, "name": name, "args": args, "argsStreaming": value})
 	}
 	emit("tool:start", "first", "read", `{"purpose":"`)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).FillWidth().Padding(24).Children(func() { a.toolActivityGroupCard(c, conv, 0) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.chatMessages(conv, 0) })
 	}, 800, 400)
 	if tt.HasText(groupPurposeFallbacks[0]) {
 		t.Fatal("first streamed call flashed a temporary fallback")

@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -19,7 +20,7 @@ type chatSearchTableCell struct {
 // remain native Markdown text runs, while the surrounding table follows the
 // Markdown theme's own sizing, borders, alignment and stripe rules. Returning
 // false leaves tables with unsupported cell content to the regular renderer.
-func (a *desktop) chatSearchTable(c *ui.Context, t *conversation, message int, doc *parser.Document, index int) bool {
+func (a *desktop) chatSearchTable(t *conversation, message int, doc *parser.Document, index int) bool {
 	table := doc.Block(index)
 	if table == nil || table.Kind != parser.Table || len(table.Align) == 0 {
 		return false
@@ -79,7 +80,8 @@ func (a *desktop) chatSearchTable(c *ui.Context, t *conversation, message int, d
 					cell.base = cell.sources[0] - cell.spans[0][0]
 					matched = true
 				}
-				w, _ := c.MeasureText(0, ui.Span{Text: cell.text})
+
+				w := ui.ShapeText(cell.text, style.FontSize(fontSize), 0).Width
 				widths[column] = max(widths[column], min(w, maxWidth)+2*padX+1)
 			} else {
 				widths[column] = max(widths[column], 2*padX+1)
@@ -98,43 +100,50 @@ func (a *desktop) chatSearchTable(c *ui.Context, t *conversation, message int, d
 			widths[i] = min(maxWidth, 2*padX+1)
 		}
 	}
-	outer := ui.ScrollHorizontal(c).AlignSelf(ui.Stretch)
+	outer := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.AlignSelf(style.Stretch))
 	outer.Children(func() {
-		grid := ui.Column(c).Border(1, th.TableBorder).Radius(fontSize * 0.3).Clip().Shrink(0).Role(ui.RoleTable)
+
+		grid := ui.Column().Style(style.BorderWidth(1), style.BorderColor(th.TableBorder), style.Radius(fontSize*0.3), style.Overflow(style.Clip), style.NoShrink(true)).Role(ui.RoleTable)
 		grid.Children(func() {
+
 			for rowIndex, cells := range rows {
-				row := ui.Row(c).Role(ui.RoleRow).AlignItems(ui.Stretch)
+				row := ui.Row().Role(ui.RoleRow).Style(style.Align(style.Stretch))
 				if header[rowIndex] {
-					row.Background(th.TableHeader)
+
+					row.Style(style.Background(th.TableHeader))
 				} else if rowIndex%2 == 1 && th.TableStripe.A > 0 {
-					row.Background(th.TableStripe)
+
+					row.Style(style.Background(th.TableStripe))
 				}
 				if rowIndex > 0 {
-					row.BorderWidth(1, 0, 0, 0).BorderColor(th.TableBorder)
+
+					row.Style(style.BorderWidth(1, 0, 0, 0)).Style(style.BorderColor(th.TableBorder))
 				}
 				row.Children(func() {
 					for column, cell := range cells {
 						role, weight := ui.RoleCell, 0
 						if header[rowIndex] {
-							role, weight = ui.RoleColumnHeader, th.StrongWeight
+							role, weight = ui.RoleColumnHeader, int(th.StrongWeight)
 						}
-						box := ui.Column(c).Width(widths[column]).Padding(padY, padX).Role(role)
+
+						box := ui.Column().Style(style.Width(widths[column]), style.Padding(padY, padX)).Role(role)
 						if column > 0 {
-							box.BorderWidth(0, 0, 0, 1).BorderColor(th.TableBorder)
+
+							box.Style(style.BorderWidth(0, 0, 0, 1)).Style(style.BorderColor(th.TableBorder))
 						}
-						align := ui.Start
+						align := style.Start
 						switch table.Align[column] {
 						case parser.AlignCenter:
-							align = ui.Center
+							align = style.Center
 						case parser.AlignRight:
-							align = ui.End
+							align = style.End
 						}
 						box.Children(func() {
 							if cell.text == "" {
-								ui.Text(c, "").TextAlign(align)
+								ui.Text("").Style(style.TextAlign(align))
 								return
 							}
-							a.chatSearchMarkWeight(c, t, message, doc.Block(cell.index), cell.text, cell.spans, cell.sources, cell.runs, cell.base, weight)
+							a.chatSearchMarkWeight(t, message, doc.Block(cell.index), cell.text, cell.spans, cell.sources, cell.runs, cell.base, weight)
 						})
 					}
 				})

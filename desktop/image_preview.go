@@ -6,6 +6,7 @@ import (
 
 	"ally-dev/locales"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/image/draw"
 )
@@ -53,6 +54,7 @@ func (p *imagePreview) setSize(w, h int) {
 
 // openImagePreview shows a message picture over the window.
 func (a *desktop) openImagePreview(t *conversation, att map[string]any) {
+	defer a.touchUI("image-preview")
 	if a.win == nil || t == nil || !attachmentHasImage(att) {
 		return
 	}
@@ -96,6 +98,7 @@ func (a *desktop) decodePreviewCopy(p *imagePreview, ref, dataURL string) {
 		}
 		win.Update(func() {
 			defer func() { <-slot }()
+			defer a.touchUI("image-preview")
 			// A closed or replaced preview must not keep the decoded bitmap.
 			if a.closing || a.imagePreview != p || !p.Open {
 				return
@@ -139,6 +142,7 @@ func acquireImagePreviewDecode(slot chan struct{}, cancel <-chan struct{}) bool 
 // closeImagePreview drops the viewer and everything it decoded for itself. The
 // transcript's own bitmaps stay: the message still draws them.
 func (a *desktop) closeImagePreview() {
+	defer a.touchUI("image-preview")
 	p := a.imagePreview
 	if p == nil {
 		return
@@ -156,7 +160,8 @@ func (a *desktop) closeImagePreview() {
 // imagePreviewDialog draws the viewer. It closes itself when the picture it
 // shows is no longer on screen, so a hidden window or another conversation never
 // keeps a full-size copy resident.
-func (a *desktop) imagePreviewDialog(c *ui.Context) {
+func (a *desktop) imagePreviewDialog() {
+	c := ui.Current()
 	p := a.imagePreview
 	if p == nil {
 		return
@@ -172,41 +177,42 @@ func (a *desktop) imagePreviewDialog(c *ui.Context) {
 	if bitmap != nil {
 		p.setSize(bitmap.Size())
 	}
-	w, h := c.Size()
+
+	w, h := c.Size().Get().Width, c.Size().Get().Height
 	panelW := max(240, w-imagePreviewMargin*2)
 	panelH := max(180, h-imagePreviewMargin*2)
 	const padding float32 = 12
-	dialog := ui.DialogBase(c, &p.Open, func(backdrop, panel ui.Element) {
+
+	ui.DialogBase(a.surfaceSignal(&p.Open, a.closeImagePreview), func(backdrop, panel ui.Element) {
 		modalBackdrop(backdrop)
-		panel.Width(panelW).Height(panelH).MaxWidth(max(240, w-16)).MaxHeight(max(180, h-16)).
-			Padding(padding).Gap(gapField).Radius(radiusCard).Background(c.Theme().Surface).
-			Border(1, c.Theme().Border).Shadow(0, 10, 30, 0, ui.RGBA(0, 0, 0, 0.25)).
-			// Fade only: a scale transition redraws a full-window picture every
-			// frame of it, and the panel is already as large as it gets.
-			Transition(ui.ElementTransition{Duration: modalTransition().Duration, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
-		ui.Row(c).Shrink(0).Height(imagePreviewHeader).Gap(gapField).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, p.name).FontSize(fsBody).TextColor(c.Theme().Text).SingleLine().MinWidth(0).Grow(1)
+
+		panel.Style(s.Width(panelW)).Style(s.Height(panelH)).Style(s.MaxWidth(max(240, w-16))).Style(s.MaxHeight(max(180, h-16))).
+			Style(s.Padding(padding)).Style(s.Gap(gapField)).Style(s.Radius(radiusCard)).Style(s.Background(s.Palette.Surface)).
+			Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 30, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)}))
+		// Fade only: a scale transition redraws a full-window picture every
+		// frame of it, and the panel is already as large as it gets.
+		ui.Row().Style(s.NoShrink(true), s.Height(imagePreviewHeader), s.Gap(gapField), s.Align(s.Center)).Children(func() {
+			ui.Text(p.name).Style(s.FontSize(fsBody), s.TextColor(s.Palette.Text), s.SingleLine(true), s.MinWidth(0), s.Grow(1))
 			if p.width > 0 && p.height > 0 {
-				fieldNote(c, p.sizeLabel, a.secondaryInk())
+				fieldNote(p.sizeLabel, a.secondaryInk())
 			}
-			iconAction(c, "image-preview-close", locales.Text("关闭"), "close", 24, func() { a.closeImagePreview() })
+			iconAction("image-preview-close", locales.Text("关闭"), "close", 24, func() { a.closeImagePreview() })
 		})
-		ui.Box(c).Grow(1).FillWidth().MinHeight(0).Center().Children(func() {
+		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+
 			switch {
 			case bitmap != nil:
 				// At most the picture's own pixels. Enlarging a small screenshot to
 				// the window is what read as blurry, and no copy carries more detail
 				// than the one decoded here.
 				dw, dh := fitBox(float32(p.width), float32(p.height), panelW-2*padding, panelH-2*padding-imagePreviewHeader-gapField)
-				ui.Image(c, bitmap).Size(dw, dh).Fit(ui.Contain)
+
+				ui.Image(bitmap).Fit(ui.Contain).Style(s.Width(dw), s.Height(dh))
 			case p.err != "":
-				fieldNote(c, p.err, c.Theme().Danger)
+				fieldNote(p.err, s.Palette.Danger)
 			default:
-				fieldNote(c, "Loading image…", a.secondaryInk())
+				fieldNote("Loading image…", a.secondaryInk())
 			}
 		})
 	})
-	if dialog.Dismissed() {
-		a.closeImagePreview()
-	}
 }

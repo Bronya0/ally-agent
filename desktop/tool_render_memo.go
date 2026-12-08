@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
-	"github.com/egoist/mygo/ui"
 )
 
 // These values belong to a widget, never to persisted messages or a global
@@ -69,12 +68,6 @@ func (m *indexedMemo[K, V]) get(count int, query string, keyAt func(int) K, deri
 }
 
 // memoAt attaches a memo to e under name, so it lives as long as e does.
-func memoAt[V any](e ui.Element, name string) *V {
-	return ui.Local(e, name, func() V {
-		var zero V
-		return zero
-	})
-}
 
 // The memos the tool cards and source windows keep, named after the value they
 // hold so a call site says what it caches.

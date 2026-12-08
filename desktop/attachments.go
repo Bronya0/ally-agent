@@ -23,6 +23,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/google/uuid"
@@ -315,6 +316,7 @@ func (a *desktop) dropAttachments(t *conversation, paths []string) {
 		return
 	}
 	t.AttachmentLoading = true
+	t.publishActivity()
 	copyPaths := append([]string(nil), paths...)
 	go a.prepareAttachmentPaths(t, copyPaths)
 }
@@ -323,8 +325,8 @@ func (a *desktop) dropAttachments(t *conversation, paths []string) {
 // none. A screenshot lands on the pasteboard as TIFF, which the platform reader
 // converts; reading through the view's services keeps the Tester's clipboard
 // working and never touches the real one in tests.
-func clipboardImage(services ui.Services) []byte {
-	for _, item := range services.ReadClipboardData(transfer.PNG).Items() {
+func clipboardImage(services *ui.Context) []byte {
+	for _, item := range services.Clipboard().Data(transfer.PNG).Items() {
 		if data, err := item.Read(transfer.PNG); err == nil && len(data) > 0 {
 			return data
 		}
@@ -345,7 +347,7 @@ func canAddAttachments(t *conversation, closing bool) bool {
 // attachment and reports whether it took the paste, leaving pastes without an
 // image to the editor. Windows and Linux report Cmd+V as a key the input sees,
 // macOS as the Edit menu's paste command, so both routes call this.
-func (a *desktop) pasteImageFromClipboard(services ui.Services, t *conversation) (bool, string) {
+func (a *desktop) pasteImageFromClipboard(services *ui.Context, t *conversation) (bool, string) {
 	if t == nil || a.closing {
 		return false, ""
 	}
@@ -369,6 +371,7 @@ func (a *desktop) pasteAttachment(t *conversation, data []byte) string {
 		return ""
 	}
 	t.AttachmentLoading = true
+	t.publishActivity()
 	name := nextPastedImageName(t.PendingAttachments)
 	go func() {
 		input := backend.AttachmentInput{ID: uuid.NewString(), Name: name, Type: "image/png", Kind: "image", Size: int64(len(data))}
@@ -391,6 +394,7 @@ func nextPastedImageName(attachments []backend.AttachmentInput) string {
 
 func (a *desktop) finishAttachments(t *conversation, prepared []preparedAttachment, count int) {
 	t.AttachmentLoading = false
+	defer t.publishActivity()
 	if a.closing {
 		return
 	}
@@ -440,6 +444,7 @@ func ensureAttachmentMaps(t *conversation) {
 // recently used chat. Message references remain in the transcript, so an
 // evicted preview can be reconstructed when that tab is selected again.
 func (a *desktop) activateTab(index int) {
+	defer a.publishRoute()
 	if index < 0 || index >= len(a.tabs) {
 		return
 	}
@@ -609,23 +614,25 @@ func (a *desktop) finishAttachmentImageJob(t *conversation) {
 		}
 	}
 }
-func (a *desktop) pendingAttachmentRow(c *ui.Context, t *conversation) {
-	ui.Row(c).Gap(gapInline).Wrap().Children(func() {
+func (a *desktop) pendingAttachmentRow(t *conversation) {
+	ui.Row().Style(style.Gap(gapInline), style.Wrap(true)).Children(func() {
+
 		for _, att := range t.PendingAttachments {
-			ui.Row(c.Key(att.ID)).Padding(5, 8).Gap(7).AlignItems(ui.Center).Shrink(0).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(radiusSmall).Label(locales.Text("待发送附件 ") + att.Name).Children(func() {
+			ui.Row().Key(att.ID).Style(style.Padding(5, 8), style.Gap(7), style.Align(style.Center), style.NoShrink(true), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(radiusSmall)).Label(locales.Text("待发送附件 ") + att.Name).Children(func() {
 				if bm := t.PendingAttachmentImages[att.ID]; bm != nil {
-					ui.Image(c, bm).Size(36, 32).Shrink(0).Fit(ui.Contain)
+					ui.Image(bm).Fit(ui.Contain).Style(style.Width(36), style.Height(32), style.NoShrink(true))
 				}
-				ui.Column(c).Gap(2).Children(func() {
-					uikit.Tooltip(c, ui.Text(c, short(att.Name, 18)).FontSize(fsTiny).TextColor(c.Theme().Text).SingleLine(), att.Name)
+				ui.Column().Style(style.Gap(2)).Children(func() {
+					uikit.Tooltip(ui.Text(short(att.Name, 18)).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Text), style.SingleLine(true)), att.Name)
 					if att.Error != "" {
-						uikit.Tooltip(c, ui.Text(c, short(att.Error, 18)).FontSize(fsMicro).TextColor(c.Theme().Danger), att.Error)
+						uikit.Tooltip(ui.Text(short(att.Error, 18)).Style(style.FontSize(fsMicro), style.TextColor(style.Palette.Danger)), att.Error)
 					}
 				})
-				dangerIconAction(c, "attach-remove-"+att.ID, locales.Text("移除 ")+att.Name, "close", 20, func() {
+				dangerIconAction("attach-remove-"+att.ID, locales.Text("移除 ")+att.Name, "close", 20, func() {
 					for i, item := range t.PendingAttachments {
 						if item.ID == att.ID {
 							t.PendingAttachments = slices.Delete(t.PendingAttachments, i, i+1)
+							t.publishActivity()
 							delete(t.PendingAttachmentImages, att.ID)
 							break
 						}
@@ -697,30 +704,30 @@ func fitBox(w, h, maxW, maxH float32) (float32, float32) {
 	return max(1, float32(math.Round(float64(w*s)))), max(1, float32(math.Round(float64(h*s))))
 }
 
-func (a *desktop) messageAttachments(c *ui.Context, t *conversation, m map[string]any) {
+func (a *desktop) messageAttachments(t *conversation, m map[string]any) {
 	count := messageAttachmentCount(m)
 	if count == 0 {
 		return
 	}
 	// Several images wrap into rows of thumbnails; a single one may be larger.
 	lone := count == 1
-	ui.Row(c).Gap(gapInline).Wrap().AlignItems(ui.Start).Children(func() {
+	ui.Row().Style(style.Gap(gapInline), style.Wrap(true), style.Align(style.Start)).Children(func() {
 		switch raw := m["attachments"].(type) {
 		case []any:
 			for _, item := range raw {
 				if att, ok := item.(map[string]any); ok {
-					a.messageAttachmentTile(c, t, att, lone)
+					a.messageAttachmentTile(t, att, lone)
 				}
 			}
 		case []map[string]any:
 			for _, att := range raw {
-				a.messageAttachmentTile(c, t, att, lone)
+				a.messageAttachmentTile(t, att, lone)
 			}
 		}
 	})
 }
 
-func (a *desktop) messageAttachmentTile(c *ui.Context, t *conversation, att map[string]any, lone bool) {
+func (a *desktop) messageAttachmentTile(t *conversation, att map[string]any, lone bool) {
 	id := str(att, "id")
 	name := str(att, "name")
 	if name == "" {
@@ -730,41 +737,44 @@ func (a *desktop) messageAttachmentTile(c *ui.Context, t *conversation, att map[
 	if lone {
 		maxW, maxH = attachmentLoneW, attachmentLoneH
 	}
-	ui.Column(c.Key("attachment-" + id)).Gap(5).Shrink(0).Children(func() {
+	ui.Column().Key("attachment-"+id).Style(style.Gap(5), style.NoShrink(true)).Children(func() {
+
 		switch bm := t.AttachmentImages[id]; {
 		case bm != nil:
 			w, h := bm.Size()
 			dw, dh := fitBox(float32(w), float32(h), maxW, maxH)
 			tip := fmt.Sprintf("%s\n%d×%d", name, w, h) + locales.Text(" · 点击放大")
-			uikit.Tooltip(c, ui.Image(c, bm).Size(dw, dh).MaxWidthPercent(100).Fit(ui.Contain).
-				Cursor(ui.CursorPointer), tip).
+
+			uikit.Tooltip(ui.Image(bm).Fit(ui.Contain).Style(style.Width(dw), style.Height(dh), style.MaxWidth(style.Percent(100)), style.Cursor(style.CursorPointer)), tip).
 				OnClick(func() { a.openImagePreview(t, att) })
 		case !attachmentHasImage(att):
 			// A text file sent with the message has no picture to decode; it used
 			// to sit on "Loading image…" forever next to a button that returned
 			// at once, because there was no source to load.
 		case str(att, "error") == "":
-			ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-				fieldNote(c, "Loading image…", a.secondaryInk())
-				flat(c, locales.Text("加载图片")).OnClick(func() {
+			ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+				fieldNote("Loading image…", a.secondaryInk())
+				flat(locales.Text("加载图片")).OnClick(func() {
 					if a.core != nil && a.win != nil {
 						a.loadAttachmentImage(t, id, str(att, "imageRef"), str(att, "dataUrl"))
 					}
 				})
 			})
 		}
-		ui.Row(c).Gap(gapTight).AlignItems(ui.Center).Children(func() {
-			uikit.Tooltip(c, ui.Text(c, short(name, 18)).FontSize(fsAux).TextColor(a.secondaryInk()), name)
+		ui.Row().Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+
+			uikit.Tooltip(ui.Text(short(name, 18)).Style(style.FontSize(fsAux), style.TextColor(a.secondaryInk())), name)
 			if !attachmentHasImage(att) {
 				if size := int64(num(att, "size")); size > 0 {
-					fieldNote(c, fmtBytes(size), a.secondaryInk())
+					fieldNote(fmtBytes(size), a.secondaryInk())
 				}
 			}
+
 			if err := str(att, "error"); err != "" {
-				uikit.Tooltip(c, ui.Text(c, short(err, 18)).FontSize(fsAux).TextColor(c.Theme().Danger), err)
+				uikit.Tooltip(ui.Text(short(err, 18)).Style(style.FontSize(fsAux), style.TextColor(style.Palette.Danger)), err)
 			}
 			if ref := str(att, "imageRef"); ref != "" {
-				mutedIconAction(c, "attachment-save-"+id, locales.Text("保存图片"), "download", 18, func() {
+				mutedIconAction("attachment-save-"+id, locales.Text("保存图片"), "download", 18, func() {
 					a.job(func() error {
 						path, err := a.core.ExportGeneratedImage(ref)
 						if err == nil && path != "" {

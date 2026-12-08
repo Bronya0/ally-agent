@@ -7,6 +7,7 @@ import (
 	"ally-dev/locales"
 	"encoding/json"
 	"fmt"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"sort"
@@ -20,42 +21,45 @@ const terminalOutputSize float32 = fsTool - 1
 // toolCodeWindow shows a tool's code or terminal output. path names the file the
 // text came from (it picks syntax highlighting); it is empty for terminal output.
 // ink is the caller's secondary-text tone.
-func toolCodeWindow(c *ui.Context, key, text string, expanded bool, path string, ink ...ui.Color) {
-	toolCodeWindowHeight(c, key, text, expanded, path, 240, false, ink...)
+func toolCodeWindow(key, text string, expanded bool, path string, ink ...s.Color) {
+	toolCodeWindowHeight(key, text, expanded, path, 240, false, ink...)
 }
 
-func toolCodeWindowHeight(c *ui.Context, key, text string, expanded bool, path string, height float32, maximum bool, ink ...ui.Color) {
-	body := func() { toolCodeLines(c, text, path, ink...) }
+func toolCodeWindowHeight(key, text string, expanded bool, path string, height float32, maximum bool, ink ...s.Color) {
+	body := func() { toolCodeLines(text, path, ink...) }
 	if !expanded {
-		ui.Box(c.Key(key)).FillWidth().MaxHeight(150).Clip().Background(c.Theme().Background).Radius(radiusSmall).Children(body)
+		ui.Box().Key(key).Style(s.Width(s.Fill), s.MaxHeight(150), s.Overflow(s.Clip), s.Background(s.Palette.Background), s.Radius(radiusSmall)).Children(body)
 		return
 	}
-	scroll := ui.ScrollBoth(c.Key(key)).FillWidth().MinWidth(0).Shrink(0).Clip().Label(locales.Text("工具输出 ") + key).Background(c.Theme().Background).Radius(radiusSmall)
+	scroll := ui.ScrollView().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Background(s.Palette.Background), s.Radius(radiusSmall)).Key(key).Label(locales.Text("工具输出 ") + key)
 	if maximum {
-		scroll.MaxHeight(height)
+
+		scroll.Style(s.MaxHeight(height))
 	} else {
-		scroll.Height(height)
+
+		scroll.Style(s.Height(height))
 	}
 	scroll.Children(body)
 }
 
 // toolCodeLines draws the text itself; callers wrap it in the scroll area they want.
-func toolCodeLines(c *ui.Context, text, path string, ink ...ui.Color) {
-	base := uikit.SecondaryInk(c, ink)
+func toolCodeLines(text, path string, ink ...s.Color) {
+	c := ui.Current()
+	base := uikit.SecondaryInk(ink)
 	size := readingCodeSize
 	if path == "" {
 		base = terminalOutputInk(c.Theme(), ink...)
 		size = terminalOutputSize
 	}
-	spans := codeSpansWithBase(c, text, path, base)
-	ui.RichText(c, spans...).AlignSelf(ui.Start).TextAlign(ui.Start).Font(monoFamily).FontSize(size).Shrink(0).Selectable().Padding(2, 8, 4, 0).NoWrap()
+	spans := codeSpansWithBase(text, path, base)
+	ui.Spans(spans).Style(s.AlignSelf(s.Start), s.TextAlign(s.Start), s.Font(monoFamily), s.FontSize(size), s.NoShrink(true), s.Padding(2, 8, 4, 0), s.NoWrap(true)).Selectable()
 }
 
 type highlightCacheEntry struct {
 	text, path string
 	dark       bool
-	accent     ui.Color
-	base       ui.Color
+	accent     s.Color
+	base       s.Color
 	spans      []ui.Span
 	bytes      int
 }
@@ -75,12 +79,13 @@ var (
 
 // UI-thread-only bounded cache: repeated streaming frames do not retokenize
 // unchanged previews. The oldest entries go first once the cache is full.
-func codeSpans(c *ui.Context, text, path string, ink ...ui.Color) []ui.Span {
-	return codeSpansWithBase(c, text, path, uikit.SecondaryInk(c, ink))
+func codeSpans(text, path string, ink ...s.Color) []ui.Span {
+	return codeSpansWithBase(text, path, uikit.SecondaryInk(ink))
 }
-func codeSpansWithBase(c *ui.Context, text, path string, base ui.Color) []ui.Span {
+func codeSpansWithBase(text, path string, base s.Color) []ui.Span {
+	c := ui.Current()
 	for _, entry := range highlightCache {
-		if entry.text == text && entry.path == path && entry.dark == c.Theme().Dark && entry.accent == c.Theme().Accent && entry.base == base {
+		if entry.text == text && entry.path == path && entry.dark == c.Theme().Dark && entry.accent == s.Palette.Accent && entry.base == base {
 			return entry.spans
 		}
 	}
@@ -92,7 +97,7 @@ func codeSpansWithBase(c *ui.Context, text, path string, base ui.Color) []ui.Spa
 		text = strings.Clone(text)
 		path = strings.Clone(path)
 	}
-	spans := buildCodeSpans(c, text, path, base)
+	spans := buildCodeSpans(text, path, base)
 	// A source that would take the whole budget is drawn but not kept, so one
 	// huge file cannot push every other preview out on each frame.
 	size := sourceBytes + len(spans)*highlightSpanCost
@@ -105,14 +110,14 @@ func codeSpansWithBase(c *ui.Context, text, path string, base ui.Color) []ui.Spa
 		highlightCache[len(highlightCache)-1] = highlightCacheEntry{}
 		highlightCache = highlightCache[:len(highlightCache)-1]
 	}
-	highlightCache = append(highlightCache, highlightCacheEntry{text: text, path: path, dark: c.Theme().Dark, accent: c.Theme().Accent, base: base, spans: spans, bytes: size})
+	highlightCache = append(highlightCache, highlightCacheEntry{text: text, path: path, dark: c.Theme().Dark, accent: s.Palette.Accent, base: base, spans: spans, bytes: size})
 	highlightCacheBytes += size
 	return spans
 }
-func buildCodeSpans(c *ui.Context, text, path string, base ui.Color) []ui.Span {
+func buildCodeSpans(text, path string, base s.Color) []ui.Span {
 	language := editor.LanguageFor(path)
 	if language == nil || language.Tokenizer == nil {
-		return []ui.Span{{Text: text, Color: base}}
+		return []ui.Span{{Text: text, Style: s.TextColor(base)}}
 	}
 	var spans []ui.Span
 	var state uint64
@@ -125,6 +130,7 @@ func buildCodeSpans(c *ui.Context, text, path string, base ui.Color) []ui.Span {
 		first = false
 		tokens, state = language.Tokenizer.Tokenize(line, state, tokens[:0])
 		lineFirst, runStart := len(spans), 0
+		previous := base
 		start := 0
 		for _, token := range tokens {
 			end := token.End
@@ -134,31 +140,32 @@ func buildCodeSpans(c *ui.Context, text, path string, base ui.Color) []ui.Span {
 			color := base
 			switch token.Kind {
 			case editor.TokenKeyword, editor.TokenType, editor.TokenFunction:
-				color = c.Theme().Accent
+				color = s.Palette.Accent
 			case editor.TokenString, editor.TokenInserted:
-				color = c.Theme().Success
+				color = s.Palette.Success
 			case editor.TokenNumber, editor.TokenConstant:
-				color = c.Theme().Warning
+				color = s.Palette.Warning
 			case editor.TokenComment:
 				color = base
 			case editor.TokenInvalid, editor.TokenDeleted:
-				color = c.Theme().Danger
+				color = s.Palette.Danger
 			}
 			// Adjacent tokens with the same displayed style can share a span.
 			// Extend their source slice without joining or copying their text.
-			if len(spans) > lineFirst && spans[len(spans)-1].Color == color {
+			if len(spans) > lineFirst && previous == color {
 				spans[len(spans)-1].Text = line[runStart:end]
 			} else {
 				runStart = start
-				spans = append(spans, ui.Span{Text: line[start:end], Color: color})
+				spans = append(spans, ui.Span{Text: line[start:end], Style: s.TextColor(color)})
 			}
+			previous = color
 			start = end
 		}
 		if start < len(line) {
-			if len(spans) > lineFirst && spans[len(spans)-1].Color == base {
+			if len(spans) > lineFirst && previous == base {
 				spans[len(spans)-1].Text = line[runStart:]
 			} else {
-				spans = append(spans, ui.Span{Text: line[start:], Color: base})
+				spans = append(spans, ui.Span{Text: line[start:], Style: s.TextColor(base)})
 			}
 		}
 	}
@@ -167,7 +174,7 @@ func buildCodeSpans(c *ui.Context, text, path string, base ui.Color) []ui.Span {
 
 var toolFieldLabels = map[string]string{"action": "操作", "localPath": "本地路径", "remotePath": "远端路径", "files": "文件", "dirs": "目录", "bytes": "大小", "command": "命令", "cwd": "工作目录", "pid": "PID", "schedule": "调度", "nextRunAt": "下次执行", "prompt": "任务", "host": "主机", "port": "端口", "user": "用户", "description": "说明", "id": "ID", "instruction": "任务内容", "username": "用户", "fileCount": "文件", "dirCount": "目录", "totalBytes": "大小", "target": "目标", "alias": "服务器", "riskLevel": "风险级别", "timeoutSeconds": "超时秒数", "outputBytes": "输出大小", "exitCode": "退出码", "model": "模型", "width": "宽度", "height": "高度", "error": "失败原因"}
 
-func toolFields(c *ui.Context, data map[string]any, keys []string, ink ...ui.Color) {
+func toolFields(data map[string]any, keys []string, ink ...s.Color) {
 	for _, k := range keys {
 		valueText := resourceFieldValue(k, data)
 		if valueText == "" {
@@ -177,25 +184,25 @@ func toolFields(c *ui.Context, data map[string]any, keys []string, ink ...ui.Col
 		if label == "" {
 			label = k
 		}
-		ui.Row(c).FillWidth().MinWidth(0).Gap(gapField).AlignItems(ui.Start).Children(func() {
-			ui.Text(c, label+":").Width(76).Shrink(0).FontSize(fsTiny).TextColor(uikit.SecondaryInk(c, ink))
-			ui.Text(c, valueText).FontSize(fsSmall).Grow(1).MinWidth(0).Selectable()
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapField), s.Align(s.Start)).Children(func() {
+			ui.Text(label+":").Style(s.Width(76), s.NoShrink(true), s.FontSize(fsTiny), s.TextColor(uikit.SecondaryInk(ink)))
+			ui.Text(valueText).Style(s.FontSize(fsSmall), s.Grow(1), s.MinWidth(0)).Selectable()
 		})
 	}
 }
 
-func (a *desktop) toolResourceCards(c *ui.Context, key, kind string, result map[string]any, open bool) {
+func (a *desktop) toolResourceCards(key, kind string, result map[string]any, open bool) {
 	collection := map[string]string{"service": "services", "scheduled_task": "tasks", "ssh_cluster": "servers"}[kind]
 	items, isList := result[collection].([]any)
 	if kind == "service" {
 		if max := int(num(result, "maxActive")); max > 0 {
-			fieldNote(c, fmt.Sprintf(locales.Text("运行中 %d / %d"), int(num(result, "activeCount")), max), a.secondaryInk())
+			fieldNote(fmt.Sprintf(locales.Text("运行中 %d / %d"), int(num(result, "activeCount")), max), a.secondaryInk())
 		}
 		if output, ok := result["output"].(string); ok {
 			if !open {
 				output = tailLines(output, 6)
 			}
-			toolCodeWindow(c, key+"-output", output, open, "", a.secondaryInk())
+			toolCodeWindow(key+"-output", output, open, "", a.secondaryInk())
 			return
 		}
 	}
@@ -206,14 +213,14 @@ func (a *desktop) toolResourceCards(c *ui.Context, key, kind string, result map[
 		}
 		if str(item, "id") == "" && str(item, "name") == "" && str(item, "host") == "" && str(item, "alias") == "" {
 			if text := commandOutput(result); text != "" {
-				toolCodeWindow(c, key+"-output", tailLines(text, 6), false, "", a.secondaryInk())
+				toolCodeWindow(key+"-output", tailLines(text, 6), false, "", a.secondaryInk())
 			}
 			return
 		}
 		items = []any{item}
 	}
 	if len(items) == 0 {
-		fieldNote(c, locales.Text("暂无记录"), a.secondaryInk())
+		fieldNote(locales.Text("暂无记录"), a.secondaryInk())
 		return
 	}
 	// A stopped service keeps its full card only when the tool card is open:
@@ -236,19 +243,22 @@ func (a *desktop) toolResourceCards(c *ui.Context, key, kind string, result map[
 		shown = append(shown, resourceEntry{index: n, item: raw})
 	}
 	var cards ui.Element
+
 	if kind == "ssh_cluster" && isList {
-		cards = ui.Scroll(c.Key(key + "-servers")).MaxHeight(320).Shrink(0).Clip().Label(locales.Text("SSH 服务器"))
+		cards = ui.ScrollView().Key(key+"-servers").Style(s.MaxHeight(320), s.NoShrink(true)).Label(locales.Text("SSH 服务器"))
 	} else {
-		cards = ui.Column(c)
+		cards = ui.Column()
 	}
-	cards.FillWidth().MinWidth(0).Gap(gapField).Children(func() {
+
+	cards.Style(s.Width(s.Fill)).Style(s.MinWidth(0)).Style(s.Gap(gapField)).Children(func() {
+
 		for _, entry := range shown {
 			n, raw := entry.index, entry.item
 			item, ok := raw.(map[string]any)
 			if !ok {
 				continue
 			}
-			ui.Column(c.Key(fmt.Sprintf("%s-resource-%d", key, n))).FillWidth().MinWidth(0).Padding(8, 10).Gap(gapTight).Border(1, c.Theme().Border).Radius(radiusCard).Background(c.Theme().Surface).Children(func() {
+			ui.Column().Key(fmt.Sprintf("%s-resource-%d", key, n)).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(8, 10), s.Gap(gapTight), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(radiusCard), s.Background(s.Palette.Surface)).Children(func() {
 				title := str(item, "name")
 				if title == "" {
 					title = str(item, "alias")
@@ -256,8 +266,8 @@ func (a *desktop) toolResourceCards(c *ui.Context, key, kind string, result map[
 				if title == "" {
 					title = str(item, "id")
 				}
-				ui.Row(c).FillWidth().MinWidth(0).Gap(gapInline).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, title).FontSize(fsSmall).Bold().Grow(1).MinWidth(0).SingleLine()
+				ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapInline), s.Align(s.Center)).Children(func() {
+					ui.Text(title).Style(s.FontSize(fsSmall), s.FontWeight(s.Bold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 					status := str(item, "status")
 					if kind == "scheduled_task" {
 						status = str(item, "lastStatus")
@@ -269,16 +279,16 @@ func (a *desktop) toolResourceCards(c *ui.Context, key, kind string, result map[
 						}
 					}
 					if status != "" {
-						chip(c, resourceStatus(status), toneColor(c, status, a.secondaryInk()), c.Theme().Background)
+						chip(resourceStatus(status), toneColor(status, a.secondaryInk()), s.Palette.Background)
 					}
 				})
-				resourceMetaChips(c, item, title)
-				resourceTextLines(c, item, a.secondaryInk())
-				resourceDetailLine(c, item, a.secondaryInk())
+				resourceMetaChips(item, title)
+				resourceTextLines(item, a.secondaryInk())
+				resourceDetailLine(item, a.secondaryInk())
 			})
 		}
 		if hidden > 0 {
-			fieldNote(c, fmt.Sprintf(locales.Text("另有 %d 个已停止的服务，展开卡片查看"), hidden), a.secondaryInk())
+			fieldNote(fmt.Sprintf(locales.Text("另有 %d 个已停止的服务，展开卡片查看"), hidden), a.secondaryInk())
 		}
 	})
 }
@@ -332,8 +342,8 @@ func resourceFieldValue(k string, item map[string]any) string {
 
 // resourceMetaChips 把短字段排成一行标签：端口、用户、风险级别以前各占一行。
 // 和标题重复的值直接跳过，ssh 节点的 host 通常就等于别名，没必要再写一遍。
-func resourceMetaChips(c *ui.Context, item map[string]any, title string) {
-	ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(gapTight).AlignItems(ui.Center).Children(func() {
+func resourceMetaChips(item map[string]any, title string) {
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Wrap(true), s.Gap(gapTight), s.Align(s.Center)).Children(func() {
 		for _, k := range resourceMetaFields {
 			value := resourceFieldValue(k, item)
 			if value == "" || value == title {
@@ -348,17 +358,18 @@ func resourceMetaChips(c *ui.Context, item map[string]any, title string) {
 					value = zh
 				}
 				// 风险是这一行里唯一需要靠颜色区分的值，low 绿、high 红。
-				pill(c, label+" "+value, pillToneOf(str(item, k)))
+				pill(label+" "+value, pillToneOf(str(item, k)))
 				continue
 			}
-			neutralChip(c, label+" "+value)
+			neutralChip(label + " " + value)
 		}
 	})
 }
 
 // resourceTextLines 给长文本一行位置并带省略号，全文放进悬停提示：服务器的说明、
 // 服务的启动命令以前会把卡片撑开好几行。
-func resourceTextLines(c *ui.Context, item map[string]any, ink ...ui.Color) {
+func resourceTextLines(item map[string]any, ink ...s.Color) {
+
 	for _, k := range resourceTextFields {
 		value := resourceFieldValue(k, item)
 		if value == "" {
@@ -368,22 +379,22 @@ func resourceTextLines(c *ui.Context, item map[string]any, ink ...ui.Color) {
 		if label == "" {
 			label = k
 		}
-		color := uikit.SecondaryInk(c, ink)
+		color := uikit.SecondaryInk(ink)
 		if k == "error" {
-			color = c.Theme().Danger
+			color = s.Palette.Danger
 		}
-		ui.Row(c).FillWidth().MinWidth(0).Gap(gapField).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapField), s.Align(s.Center)).Children(func() {
 			// 标签列固定宽，并且不许折行：工作目录、任务内容这类四个字的标签会
 			// 折成两行，把一整张紧凑卡片又拉高一行。
-			ui.Text(c, label+":").Width(64).Shrink(0).FontSize(fsTiny).TextColor(color).NoWrap()
-			uikit.Tooltip(c, ui.Text(c, value).FontSize(fsSmall).TextColor(color).Grow(1).MinWidth(0).SingleLine(), value)
+			ui.Text(label+":").Style(s.Width(64), s.NoShrink(true), s.FontSize(fsTiny), s.TextColor(color), s.NoWrap(true))
+			uikit.Tooltip(ui.Text(value).Style(s.FontSize(fsSmall), s.TextColor(color), s.Grow(1), s.MinWidth(0), s.SingleLine(true)), value)
 		})
 	}
 }
 
 // resourceDetailLine 把时间、PID、大小这类零碎值并成一行，用 · 分隔，
 // 不再一个字段占一整行。
-func resourceDetailLine(c *ui.Context, item map[string]any, ink ...ui.Color) {
+func resourceDetailLine(item map[string]any, ink ...s.Color) {
 	parts := make([]string, 0, len(resourceDetailFields))
 	for _, k := range resourceDetailFields {
 		value := resourceFieldValue(k, item)
@@ -399,7 +410,7 @@ func resourceDetailLine(c *ui.Context, item map[string]any, ink ...ui.Color) {
 	if len(parts) == 0 {
 		return
 	}
-	ui.Text(c, strings.Join(parts, " · ")).FontSize(fsTiny).TextColor(uikit.SecondaryInk(c, ink)).SingleLine()
+	ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(fsTiny), s.TextColor(uikit.SecondaryInk(ink)), s.SingleLine(true))
 }
 
 type splitDiffRow struct {
@@ -557,23 +568,23 @@ func singleColumnDiffRows(rows []splitDiffRow) []diffDisplayLine {
 }
 
 // diffColors matches the legacy diff palette, independently of status colors.
-func diffColors(t *ui.Theme, changed, removed bool) (ui.Color, ui.Color) {
+func diffColors(t *ui.Theme, changed, removed bool) (s.Color, s.Color) {
 	if !changed {
 		if t.Dark {
-			return ui.Transparent, ui.Hex("#d4d4d4")
+			return s.Transparent, s.Hex("#d4d4d4")
 		}
-		return ui.Transparent, ui.Hex("#3a3f45")
+		return s.Transparent, s.Hex("#3a3f45")
 	}
 	if t.Dark {
 		if removed {
-			return ui.RGBA(232, 84, 84, 0.10), ui.Hex("#f0b5b5")
+			return s.RGBA(232, 84, 84, 0.10), s.Hex("#f0b5b5")
 		}
-		return ui.RGBA(78, 200, 126, 0.10), ui.Hex("#8fd4b4")
+		return s.RGBA(78, 200, 126, 0.10), s.Hex("#8fd4b4")
 	}
 	if removed {
-		return ui.RGBA(220, 38, 38, 0.09), ui.Hex("#a33a3a")
+		return s.RGBA(220, 38, 38, 0.09), s.Hex("#a33a3a")
 	}
-	return ui.RGBA(22, 163, 74, 0.10), ui.Hex("#14683c")
+	return s.RGBA(22, 163, 74, 0.10), s.Hex("#14683c")
 }
 
 // diffGapText labels the row that stands in for skipped unchanged lines.
@@ -584,29 +595,32 @@ func diffGapText(rows int) string {
 	return fmt.Sprintf("%d unchanged lines", rows)
 }
 
-func diffLine(c *ui.Context, text string, changed bool, number int, ink ...ui.Color) {
+func diffLine(text string, changed bool, number int, ink ...s.Color) {
+	c := ui.Current()
 	fill, color := diffColors(c.Theme(), changed, strings.HasPrefix(text, "-"))
-	ui.Row(c).FillWidth().MinWidth(0).Shrink(0).MinHeight(22).Padding(1, 8).AlignItems(ui.Start).Background(fill).Children(func() {
+
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.MinHeight(22), s.Padding(1, 8), s.Align(s.Start), s.Background(fill)).Children(func() {
 		if text == "" {
 			text = " "
 		}
 		if number > 0 {
-			ui.Text(c, strconv.Itoa(number)).Width(42).Shrink(0).Font(monoFamily).FontSize(fsTiny).TextColor(uikit.SecondaryInk(c, ink)).Unselectable()
+			ui.Text(strconv.Itoa(number)).Style(s.Width(42), s.NoShrink(true), s.Font(monoFamily), s.FontSize(fsTiny), s.TextColor(uikit.SecondaryInk(ink))).Unselectable()
 		}
-		ui.Text(c, text).Font(monoFamily).FontSize(readingCodeSize).TextColor(color).Grow(1).MinWidth(0).Selectable()
+
+		ui.Text(text).Style(s.Font(monoFamily), s.FontSize(readingCodeSize), s.TextColor(color), s.Grow(1), s.MinWidth(0)).Selectable()
 	})
 }
 
-func toolSourceWindow(c *ui.Context, key, text, path string, start int, ink ...ui.Color) {
+func toolSourceWindow(key, text, path string, start int, ink ...s.Color) {
 	body := func() {
-		row := ui.Row(c).AlignItems(ui.Start).Padding(2, 8, 4, 0).Gap(gapSection)
-		gutter := memoAt[lineMemo](row, "line-numbers")
+		row := ui.Row().Style(s.Align(s.Start), s.Padding(2, 8, 4, 0), s.Gap(gapSection))
+		gutter := new(lineMemo)
 		row.Children(func() {
-			ui.Text(c, gutter.get(lineKey{text, start}, lineNumberColumn)).Font(monoFamily).FontSize(readingCodeSize).TextColor(uikit.SecondaryInk(c, ink)).FixedLineHeight(20).Unselectable()
-			ui.RichText(c, codeSpans(c, text, path, ink...)...).Font(monoFamily).FontSize(readingCodeSize).FixedLineHeight(20).Selectable().NoWrap()
+			ui.Text(gutter.get(lineKey{text, start}, lineNumberColumn)).Style(s.Font(monoFamily), s.FontSize(readingCodeSize), s.TextColor(uikit.SecondaryInk(ink)), s.FixedLineHeight(20)).Unselectable()
+			ui.Spans(codeSpans(text, path, ink...)).Style(s.Font(monoFamily), s.FontSize(readingCodeSize), s.FixedLineHeight(20), s.NoWrap(true)).Selectable()
 		})
 	}
-	ui.Box(c.Key(key)).FillWidth().MaxHeight(150).Clip().Children(body)
+	ui.Box().Key(key).Style(s.Width(s.Fill), s.MaxHeight(150), s.Overflow(s.Clip)).Children(body)
 }
 
 // lineNumberColumn builds the number column of a source window: every line of
@@ -628,12 +642,12 @@ func lineNumberColumn(key lineKey) string {
 // surfaces. Secondary ink already supplies the readable transcript tone;
 // fading it again would wash out the website's muted ink in the light preset.
 // secondary 是调用方的次要文字色：Theme.TextMuted 现在只作占位淡色。
-func commandLineInk(t *ui.Theme, secondary ...ui.Color) ui.Color {
+func commandLineInk(t *ui.Theme, secondary ...s.Color) s.Color {
 	if t.Dark {
 		return uikit.SecondaryInkOf(t, secondary...)
 	}
 	return t.Text.Mix(uikit.SecondaryInkOf(t, secondary...), 0.30)
 }
-func terminalOutputInk(t *ui.Theme, secondary ...ui.Color) ui.Color {
+func terminalOutputInk(t *ui.Theme, secondary ...s.Color) s.Color {
 	return uikit.SecondaryInkOf(t, secondary...)
 }

@@ -1,8 +1,11 @@
 package uikit
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// ThemeID identifies a built-in palette independently of display language.
+)
 
-// ThemeID identifies a built-in palette independently of display language.
 type ThemeID string
 
 const (
@@ -28,33 +31,33 @@ type ThemeChoice struct {
 // ThemeColors are the shared colors of a built-in appearance. Secondary is
 // for supporting text; Placeholder is reserved for input placeholders.
 type ThemeColors struct {
-	Background, Surface, Hover, Border, Text, Secondary, Placeholder, Accent, AccentText ui.Color
+	Background, Surface, Hover, Border, Text, Secondary, Placeholder, Accent, AccentText s.Color
 }
 
 type builtinTheme struct {
 	ThemeChoice
-	lightAccent, darkAccent ui.Color
+	lightAccent, darkAccent s.Color
 }
 
 var builtinThemes = [...]builtinTheme{
-	{ThemeChoice{ThemeNative, "原生"}, ui.Hex("#536d87"), ui.Hex("#a8bdd2")},
-	{ThemeChoice{ThemeBlue, "蓝色"}, ui.Hex("#365dcc"), ui.Hex("#8da5df")},
-	{ThemeChoice{ThemeAmber, "琥珀"}, ui.Hex("#9b6218"), ui.Hex("#e0a458")},
-	{ThemeChoice{ThemeForest, "森林"}, ui.Hex("#247649"), ui.Hex("#6fbf8f")},
-	{ThemeChoice{ThemeViolet, "紫罗兰"}, ui.Hex("#7850b8"), ui.Hex("#a68bea")},
-	{ThemeChoice{ThemeTeal, "青瓷"}, ui.Hex("#176e69"), ui.Hex("#72bbb5")},
-	{ThemeChoice{ThemeRose, "玫瑰"}, ui.Hex("#a24753"), ui.Hex("#d69a9f")},
-	{ThemeChoice{ThemeIndigo, "靛蓝"}, ui.Hex("#5557a0"), ui.Hex("#a8a9e0")},
-	{ThemeChoice{ThemeKhaki, "暖灰卡其"}, ui.Hex("#80643e"), ui.Hex("#c2a276")},
-	{ThemeChoice{ThemeCodex, "柔彩"}, ui.Hex("#365dcc"), ui.Hex("#8da5df")},
+	{ThemeChoice{ThemeNative, "原生"}, s.Hex("#536d87"), s.Hex("#a8bdd2")},
+	{ThemeChoice{ThemeBlue, "蓝色"}, s.Hex("#365dcc"), s.Hex("#8da5df")},
+	{ThemeChoice{ThemeAmber, "琥珀"}, s.Hex("#9b6218"), s.Hex("#e0a458")},
+	{ThemeChoice{ThemeForest, "森林"}, s.Hex("#247649"), s.Hex("#6fbf8f")},
+	{ThemeChoice{ThemeViolet, "紫罗兰"}, s.Hex("#7850b8"), s.Hex("#a68bea")},
+	{ThemeChoice{ThemeTeal, "青瓷"}, s.Hex("#176e69"), s.Hex("#72bbb5")},
+	{ThemeChoice{ThemeRose, "玫瑰"}, s.Hex("#a24753"), s.Hex("#d69a9f")},
+	{ThemeChoice{ThemeIndigo, "靛蓝"}, s.Hex("#5557a0"), s.Hex("#a8a9e0")},
+	{ThemeChoice{ThemeKhaki, "暖灰卡其"}, s.Hex("#80643e"), s.Hex("#c2a276")},
+	{ThemeChoice{ThemeCodex, "柔彩"}, s.Hex("#365dcc"), s.Hex("#8da5df")},
 }
 
-var builtinLightColors = ThemeColors{ui.Hex("#f5f6f8"), ui.Hex("#ffffff"), ui.Hex("#eef0f5"), ui.Hex("#d9dce3"), ui.Hex("#24262d"), ui.Hex("#535b68"), ui.Hex("#8b929e"), ui.Color{}, ui.Hex("#ffffff")}
-var builtinDarkColors = ThemeColors{ui.Hex("#1b1b1b"), ui.Hex("#212122"), ui.Hex("#2b2b2e"), ui.Hex("#303031"), ui.Hex("#cccccc"), ui.Hex("#909093"), ui.Hex("#5d5d62"), ui.Color{}, ui.Hex("#15171d")}
-var khakiLightColors = ThemeColors{ui.Hex("#f5f2ec"), ui.Hex("#fffdfa"), ui.Hex("#eee9e0"), ui.Hex("#ded7ca"), ui.Hex("#302d28"), ui.Hex("#6e675d"), ui.Hex("#867e73"), ui.Color{}, ui.Hex("#ffffff")}
-var khakiDarkColors = ThemeColors{ui.Hex("#1c1a17"), ui.Hex("#26231f"), ui.Hex("#302c26"), ui.Hex("#474137"), ui.Hex("#e8e2d8"), ui.Hex("#ada497"), ui.Hex("#8e867b"), ui.Color{}, ui.Hex("#211d18")}
+var builtinLightColors = ThemeColors{s.Hex("#f5f6f8"), s.Hex("#ffffff"), s.Hex("#eef0f5"), s.Hex("#d9dce3"), s.Hex("#24262d"), s.Hex("#535b68"), s.Hex("#8b929e"), s.Color{}, s.Hex("#ffffff")}
+var builtinDarkColors = ThemeColors{s.Hex("#1b1b1b"), s.Hex("#212122"), s.Hex("#2b2b2e"), s.Hex("#303031"), s.Hex("#cccccc"), s.Hex("#909093"), s.Hex("#5d5d62"), s.Color{}, s.Hex("#15171d")}
+var khakiLightColors = ThemeColors{s.Hex("#f5f2ec"), s.Hex("#fffdfa"), s.Hex("#eee9e0"), s.Hex("#ded7ca"), s.Hex("#302d28"), s.Hex("#6e675d"), s.Hex("#867e73"), s.Color{}, s.Hex("#ffffff")}
+var khakiDarkColors = ThemeColors{s.Hex("#1c1a17"), s.Hex("#26231f"), s.Hex("#302c26"), s.Hex("#474137"), s.Hex("#e8e2d8"), s.Hex("#ada497"), s.Hex("#8e867b"), s.Color{}, s.Hex("#211d18")}
 
-var codexDarkColors = ThemeColors{ui.Hex("#171717"), ui.Hex("#1d1d1d"), ui.Hex("#292929"), ui.Hex("#414141"), ui.Hex("#cccccc"), ui.Hex("#999999"), ui.Hex("#686868"), ui.Color{}, ui.Hex("#171717")}
+var codexDarkColors = ThemeColors{s.Hex("#171717"), s.Hex("#1d1d1d"), s.Hex("#292929"), s.Hex("#414141"), s.Hex("#cccccc"), s.Hex("#999999"), s.Hex("#686868"), s.Color{}, s.Hex("#171717")}
 
 // BuiltinThemes returns the available themes in display order as a new slice.
 func BuiltinThemes() []ThemeChoice {

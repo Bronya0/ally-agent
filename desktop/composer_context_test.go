@@ -45,7 +45,7 @@ func TestContextBreakdownPanelShowsEveryRow(t *testing.T) {
 	a.config.Models = []backend.ModelConfig{{ProviderName: "provider", Model: "model", ContextWindow: 1_000_000}}
 
 	const width, height = 900, 800
-	tester := ui.NewTester(func(c *ui.Context) { a.contextUsage(c, conv) }, width, height)
+	tester := ui.NewTester(func() { a.contextUsage(conv) }, float32(width), float32(height))
 
 	last := fmt.Sprintf("累计输入 %s / 输出 %s", tokenUnits(st.Usage.InputTokens), tokenUnits(st.Usage.OutputTokens))
 	rows := []struct {
@@ -95,9 +95,10 @@ func TestContextBreakdownFoldsSystemPromptParts(t *testing.T) {
 	a := &desktop{}
 	a.config.Models = []backend.ModelConfig{{ProviderName: "provider", Model: "model", ContextWindow: 1_000_000}}
 
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
-		a.contextUsage(c, conv)
+		a.contextUsage(conv)
 	}, 900, 800)
 
 	if st.PromptPartsOpen {
@@ -166,9 +167,10 @@ func TestContextBreakdownFoldsToolDetails(t *testing.T) {
 		},
 	}
 	a := &desktop{}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
-		a.contextUsage(c, conv)
+		a.contextUsage(conv)
 	}, 900, 800)
 	if tester.HasText("read") || tester.HasText("ToolSearch") {
 		t.Fatal("tool details are not folded initially")

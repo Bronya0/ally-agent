@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -105,12 +106,12 @@ func (a *desktop) paintAvatar(p *ui.Painter, r ui.Rect, reduced, animated bool) 
 			angle, dy = float32(math.Sin(2*math.Pi*progress)*0.8*wave), float32(-1.2*wave)
 			p.AnimationFrameRate(30)
 		} else if a.avatarStyle == "bot" {
-			p.After(80 * time.Millisecond)
+			p.RepaintAfter(80 * time.Millisecond)
 		} else if pose == "thinking" {
-			p.After(600 * time.Millisecond)
+			p.RepaintAfter(600 * time.Millisecond)
 		} else if pose == "sleeping" {
 			if now.Before(a.pet.poseUntil) {
-				p.After(a.pet.poseUntil.Sub(now))
+				p.RepaintAfter(a.pet.poseUntil.Sub(now))
 			}
 		} else {
 			// Wake only at the next pose or idle-motion boundary.
@@ -121,29 +122,29 @@ func (a *desktop) paintAvatar(p *ui.Painter, r ui.Rect, reduced, animated bool) 
 					break
 				}
 			}
-			p.After(time.Duration(next-phaseMS) * time.Millisecond)
+			p.RepaintAfter(time.Duration(next-phaseMS) * time.Millisecond)
 		}
 		if blending {
 			p.AnimationFrameRate(30)
 		}
 		if len(a.pet.working) == 0 && !a.pet.lastActivity.IsZero() && !now.Before(a.pet.poseUntil) {
 			if untilSleep := a.pet.lastActivity.Add(5 * time.Minute).Sub(now); untilSleep > 0 {
-				p.After(untilSleep)
+				p.RepaintAfter(untilSleep)
 			}
 		}
 	} else {
 		if now.Before(a.pet.poseUntil) {
-			p.After(a.pet.poseUntil.Sub(now))
+			p.RepaintAfter(a.pet.poseUntil.Sub(now))
 		} else if len(a.pet.working) == 0 && !a.pet.lastActivity.IsZero() && now.Sub(a.pet.lastActivity) < 5*time.Minute {
-			p.After(a.pet.lastActivity.Add(5 * time.Minute).Sub(now))
+			p.RepaintAfter(a.pet.lastActivity.Add(5 * time.Minute).Sub(now))
 		}
 	}
 	if !reduced && now.Before(a.pet.poseUntil) {
 		// Repaint at the end of a temporary pose, including a brief wake-up
 		// for chatter, even if its usual idle timer would wake later.
-		p.After(a.pet.poseUntil.Sub(now))
+		p.RepaintAfter(a.pet.poseUntil.Sub(now))
 	}
-	p.Transform(ui.Scaling(scaleX, scaleY).Then(ui.Rotation(angle)).Then(ui.Translation(0, dy)), r.X+r.W/2, r.Y+r.H*0.9, func() {
+	p.Transform(ui.Scaling(scaleX, scaleY).Then(ui.Rotation(angle)).Then(ui.Translation(0, dy)).Around(r.X+r.W/2, r.Y+r.H*0.9), func() {
 		if target, ok := src.(*ui.Bitmap); a.prefs.Avatar == "whale" && ok && target != nil && a.avatarPoses["idle"] != nil {
 			// The generated expressions have small differences in their hair and
 			// outline. Keep the original artwork fixed and blend just the face,
@@ -169,10 +170,10 @@ func (a *desktop) paintAvatar(p *ui.Painter, r ui.Rect, reduced, animated bool) 
 			if !reduced && int(now.UnixMilli()/600)%3 == i {
 				opacity = 1
 			}
-			p.Fill(ui.Rect{X: r.X + r.W*0.78 + float32(i)*dot*1.7, Y: r.Y + r.H*0.17, W: dot, H: dot}, ui.RGB(97, 155, 219).Alpha(opacity), dot/2)
+			p.Fill(ui.Rect{X: r.X + r.W*0.78 + float32(i)*dot*1.7, Y: r.Y + r.H*0.17, W: dot, H: dot}, s.RGB(97, 155, 219).Alpha(opacity), dot/2)
 		}
 	} else if pose == "sleeping" {
-		p.Text(r.X+r.W*0.82, r.Y+r.H*0.08, "z", max(float32(12), r.W*0.075), ui.RGB(114, 148, 190))
+		p.Text(p.ShapeText("z", s.FontSize(max(float32(12), r.W*0.075)), 0), r.X+r.W*0.82, r.Y+r.H*0.08, s.RGB(114, 148, 190))
 	}
 	if !reduced && pose == "pat" && now.Before(a.pet.poseUntil) {
 		progress := 1 - float32(a.pet.poseUntil.Sub(now).Seconds()/2.5)
@@ -191,7 +192,7 @@ func paintWhaleFace(p *ui.Painter, target *ui.Bitmap, box ui.Rect, opacity float
 	for _, part := range []ui.Rect{{X: 96, Y: 157, W: 53, H: 52}, {X: 171, Y: 151, W: 58, H: 57}, {X: 144, Y: 198, W: 42, H: 38}} {
 		clip := ui.Rect{X: box.X + box.W*part.X/320, Y: box.Y + box.H*part.Y/320, W: box.W * part.W / 320, H: box.H * part.H / 320}
 		p.Clip(clip, box.W*8/320, func() {
-			p.ImageRegion(target, ui.Rect{}, box, ui.ImageOptions{Tint: ui.RGB(255, 255, 255).Alpha(opacity)})
+			p.ImageRegion(target, ui.Rect{}, box, ui.ImageOptions{Tint: s.RGB(255, 255, 255).Alpha(opacity)})
 		})
 	}
 }
@@ -248,7 +249,7 @@ func paintAvatarHeart(p *ui.Painter, x, y, size, opacity float32) {
 	heart.MoveTo(x, y+size*0.35).
 		CubeTo(x-size, y-size*0.4, x-size*0.9, y+size*0.55, x, y+size*1.2).
 		CubeTo(x+size*0.9, y+size*0.55, x+size, y-size*0.4, x, y+size*0.35).Close()
-	p.FillPath(&heart, ui.RGB(239, 121, 145).Alpha(opacity))
+	p.FillPath(&heart, s.RGB(239, 121, 145).Alpha(opacity))
 }
 
 func (a *desktop) avatarImage(pose string, now time.Time, reduced bool) ui.ImageSource {

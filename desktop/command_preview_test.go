@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,8 +32,8 @@ func TestCommandHeaderKeepsExitAndDurationAfterTheCommand(t *testing.T) {
 	msg := map[string]any{"name": "command", "toolCallId": "header", "status": "success", "durationMs": 12,
 		"args":   `{"command":"echo hi"}`,
 		"result": map[string]any{"stdout": "first line\nlast line", "exitCode": 0}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(20).Children(func() { a.toolCard(c, conv, 0, msg) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(20)).Children(func() { a.toolCard(conv, 0, msg) })
 	}, 900, 300)
 	cmd, ok := tt.Find("echo hi")
 	if !ok {
@@ -63,8 +64,8 @@ func TestCollapsedCommandDetailShowsNoOutput(t *testing.T) {
 	msg := map[string]any{"name": "command", "toolCallId": "tail", "status": "success",
 		"args":   `{"command":"echo hi"}`,
 		"result": map[string]any{"stdout": "FIRSTLINE\nSECONDLINE\nTAILMARK", "exitCode": 0}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(20).Children(func() { a.toolCard(c, conv, 0, msg) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(20)).Children(func() { a.toolCard(conv, 0, msg) })
 	}, 900, 300)
 	if _, ok := tt.Find("TAILMARK"); ok {
 		t.Fatal("collapsed command rendered output")
@@ -76,8 +77,8 @@ func TestCollapsedCommandDetailShowsNoOutput(t *testing.T) {
 	}
 	conv.uiState().ToolOpen = map[string]bool{"tail": true}
 	conv.uiState().CommandDetails = map[string]*commandDetail{"tail": {Result: map[string]any{"_text": "FIRSTLINE\nSECONDLINE\nTAILMARK"}}}
-	opened := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(20).Children(func() { a.toolCard(c, conv, 0, msg) })
+	opened := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(20)).Children(func() { a.toolCard(conv, 0, msg) })
 	}, 900, 500)
 	// The expanded body is one terminal block holding every line.
 	texts := strings.Join(opened.Texts(), "|")
@@ -95,7 +96,7 @@ func TestCommandOutputHasNoExtraIndent(t *testing.T) {
 		conv.uiState().ToolOpen = map[string]bool{"command": expanded}
 		conv.uiState().CommandDetails = map[string]*commandDetail{"command": {Result: map[string]any{"_text": "OUTMARK"}}}
 		msg := map[string]any{"name": "command", "toolCallId": "command", "status": "success", "args": `{"command":"echo OUTMARK"}`, "result": map[string]any{"stdout": "OUTMARK"}}
-		tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Padding(20).Children(func() { a.toolCard(c, conv, 0, msg) }) }, 600, 400)
+		tt := ui.NewTester(func() { ui.Column().Style(s.Padding(20)).Children(func() { a.toolCard(conv, 0, msg) }) }, 600, 400)
 		heading, ok := tt.Find("Command")
 		if !ok {
 			t.Fatalf("missing heading: %v", tt.Texts())

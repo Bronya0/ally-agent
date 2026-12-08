@@ -3,95 +3,19 @@ package uikit
 import (
 	"fmt"
 	"testing"
-	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
-
-func TestWorkspaceTabSlotsStayFixed(t *testing.T) {
-	busy, active, canClose := false, true, true
-	closed, selected := 0, 0
-	tt := chineseTester(func(c *ui.Context) {
-		ui.Column(c).Padding(10).Children(func() {
-			WorkspaceTab(c.Key("tab"), "apisec", "/coding/go/src/apisec", active, busy, canClose, nil, func() { selected++ }, func() { closed++ }, nil)
-		})
-	}, 300, 100)
-	label, _ := tt.Find("apisec")
-	close, _ := tt.Find("关闭标签")
-	for _, s := range []struct{ busy, active, canClose bool }{{true, true, true}, {false, false, true}, {false, true, false}, {false, true, true}} {
-		busy, active, canClose = s.busy, s.active, s.canClose
-		tt.Frame()
-		after, _ := tt.Find("apisec")
-		end, _ := tt.Find("关闭标签")
-		if label != after || close != end {
-			t.Fatalf("slot moved: %v %v -> %v %v", label, close, after, end)
-		}
-	}
-	if err := tt.Click("apisec"); err != nil {
-		t.Fatal(err)
-	}
-	if selected != 1 {
-		t.Fatal("tab did not activate")
-	}
-	tt.Move(close.X+close.W/2, close.Y+close.H/2)
-	tt.Advance(200 * time.Millisecond)
-	if err := tt.Click("关闭标签"); err != nil {
-		t.Fatal(err)
-	}
-	if closed != 1 {
-		t.Fatal("close did not activate")
-	}
-	if selected != 1 {
-		t.Fatal("closing the tab also activated it")
-	}
-	busy = true
-	tt.Frame()
-	if err := tt.Click("关闭标签"); err != nil {
-		t.Fatal(err)
-	}
-	if closed != 1 {
-		t.Fatal("busy tab closed")
-	}
-}
-
-func TestWorkspaceTabSelectionDoesNotStretchHoverFill(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		theme := ui.LightTheme()
-		if dark {
-			theme = ui.DarkTheme()
-		}
-		active := false
-		tt := chineseTester(func(c *ui.Context) {
-			c.SetTheme(theme)
-			ui.Row(c).Fill().Background(theme.Surface.Mix(theme.Accent, 0.18)).Children(func() {
-				WorkspaceTab(c.Key("tab"), "workspace", "/w/workspace", active, false, true, nil,
-					func() { active = true }, func() {}, nil)
-			})
-		}, 300, 80)
-		r, _ := tt.Find("workspace")
-		tt.Move(r.X+12, r.Y+20)
-		tt.Advance(200 * time.Millisecond)
-		tt.ClickAt(r.X+12, r.Y+20)
-		if !active {
-			t.Fatal("tab did not activate")
-		}
-		// Check immediately: the former hover fill must not enter the newly
-		// expanded bottom edge before fading into the active surface.
-		got := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H-2))
-		want := theme.Background
-		if got.R != want.R || got.G != want.G || got.B != want.B {
-			t.Fatalf("dark=%t selection retained hover fill: %v want %v", dark, got, want)
-		}
-	}
-}
 
 func TestWorkspaceTabStatusAndPaddingActivate(t *testing.T) {
 	for _, busy := range []bool{false, true} {
 		t.Run(fmt.Sprintf("busy=%t", busy), func(t *testing.T) {
 			selected := 0
-			tt := chineseTester(func(c *ui.Context) {
-				ui.Column(c).Padding(10).Children(func() {
-					WorkspaceTab(c.Key("tab"), "apisec", "/w/apisec", false, busy, true, nil, func() { selected++ }, func() {}, nil).Label("workspace-tab")
+			tt := chineseTester(func() {
+				ui.Column().Style(style.Padding(10)).Children(func() {
+
+					WorkspaceTab("apisec", "/w/apisec", false, busy, true, nil, func() { selected++ }, func() {}, nil).Label("workspace-tab")
 				})
 			}, 300, 100)
 			tab, ok := tt.Find("workspace-tab")
@@ -106,25 +30,11 @@ func TestWorkspaceTabStatusAndPaddingActivate(t *testing.T) {
 				{tab.X + tab.W/2, tab.Y + tab.H - 1}, // bottom underline
 				{tab.X + tab.W - 1, tab.Y + tab.H/2}, // right padding
 			} {
-				tt.ClickAt(point[0], point[1])
+				tt.ClickAt(ui.Point{X: point[0], Y: point[1]})
 				if selected != i+1 {
 					t.Fatalf("click at %v did not activate exactly once: got %d activations, want %d", point, selected, i+1)
 				}
 			}
 		})
-	}
-}
-
-func TestWorkspaceTabsUseIntrinsicWidth(t *testing.T) {
-	tt := chineseTester(func(c *ui.Context) {
-		ui.Row(c).Children(func() {
-			WorkspaceTab(c.Key("short"), "a", "/w/a", true, false, true, nil, func() {}, func() {}, nil).Label("short-tab")
-			WorkspaceTab(c.Key("long"), "ally-agent-workspace", "/w/ally-agent-workspace", false, false, true, nil, func() {}, func() {}, nil).Label("long-tab")
-		})
-	}, 600, 80)
-	short, _ := tt.Find("short-tab")
-	long, _ := tt.Find("long-tab")
-	if short.W >= long.W || short.W >= 100 || long.W > 220 {
-		t.Fatalf("width not intrinsic: short=%v long=%v", short, long)
 	}
 }

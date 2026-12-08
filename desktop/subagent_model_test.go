@@ -15,10 +15,11 @@ func TestSubagentModelPickerIsolatesConversations(t *testing.T) {
 	a := &desktop{config: backend.ConfigState{Models: []backend.ModelConfig{model}}, prefs: uiPrefs{RecentSubagentModels: []string{modelOption(model)}}}
 	first := &conversation{Model: modelOption(model), Reasoning: "medium"}
 	second := &conversation{Model: first.Model, Reasoning: first.Reasoning}
-	window := ui.NewTester(func(c *ui.Context) {
+	window := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.modelSelector(c, first)
+		a.modelSelector(first)
 	}, 640, 480)
 	click := func(label string) {
 		t.Helper()

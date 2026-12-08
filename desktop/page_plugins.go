@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	backend "ally-dev/internal/app"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,7 @@ func (a *desktop) refreshPlugins(manual ...bool) {
 	seq := a.pluginSeq
 	go func() {
 		plugins, err := a.core.ListPlugins()
-		a.win.Update(func() {
+		a.updateRegions([]string{"plugins", "rail"}, func() {
 			if a.pluginSeq != seq || a.closing {
 				return
 			}
@@ -54,7 +55,7 @@ func (a *desktop) pluginAction(work func() (string, error)) {
 		if err == nil {
 			cfg, err = a.core.GetConfig()
 		}
-		a.win.Update(func() {
+		a.updateRegions([]string{"plugins", "rail"}, func() {
 			a.pluginsF.Busy = false
 			if err != nil {
 				a.notifyError(err.Error())
@@ -147,41 +148,42 @@ func pluginName(p backend.PluginInfo) string {
 	return p.ID
 }
 
-func (a *desktop) pluginsPageBody(c *ui.Context) {
-	services := c.Services()
-	ui.Row(c).Gap(gapField).AlignItems(ui.Center).Wrap().Children(func() {
-		fieldNote(c, fmt.Sprintf(locales.Text("%d 个已安装"), len(a.plugins)), a.secondaryInk())
-		ui.Spacer(c)
-		uikit.Tooltip(c, flat(c, locales.Text("开发教程")), locales.Text("在浏览器打开插件开发文档")).OnClick(func() {
+func (a *desktop) pluginsPageBody() {
+	c := ui.Current()
+
+	services := c
+	ui.Row().Style(s.Gap(gapField), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		fieldNote(fmt.Sprintf(locales.Text("%d 个已安装"), len(a.plugins)), a.secondaryInk())
+		ui.Spacer()
+		uikit.Tooltip(flat(locales.Text("开发教程")), locales.Text("在浏览器打开插件开发文档")).OnClick(func() {
 			services.OpenURL("https://github.com/Bronya0/ally-agent/blob/main/docs/plugin-system.md")
 		})
-		flat(c, locales.Text("刷新")).OnClick(func() { a.refreshPlugins(true) })
-		uikit.Tooltip(c, flat(c, locales.Text("从目录安装")), locales.Text("从本机任意位置的插件源码目录安装")).OnClick(func() { a.importPlugin(true) })
-		uikit.Tooltip(c, primary(c, locales.Text("添加")), locales.Text("选择插件 zip 包")).OnClick(func() { a.importPlugin(false) })
+		flat(locales.Text("刷新")).OnClick(func() { a.refreshPlugins(true) })
+		uikit.Tooltip(flat(locales.Text("从目录安装")), locales.Text("从本机任意位置的插件源码目录安装")).OnClick(func() { a.importPlugin(true) })
+		uikit.Tooltip(primary(locales.Text("添加")), locales.Text("选择插件 zip 包")).OnClick(func() { a.importPlugin(false) })
 	})
 	if a.pluginsF.Busy {
-		busyRow(c, locales.Text("正在处理插件…"), a.secondaryInk())
+		busyRow(locales.Text("正在处理插件…"), a.secondaryInk())
 	}
 	if len(a.plugins) == 0 {
-		a.pluginEmptyState(c)
+		a.pluginEmptyState()
 		return
 	}
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Gap(gapField).Children(func() {
+	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Gap(gapField)).Children(func() {
 			for _, p := range a.plugins {
 				p := p
-				a.pluginRow(c, p)
+				a.pluginRow(p)
 			}
 		})
 	})
-	a.pluginDeleteDialog(c)
+	a.pluginDeleteDialog()
 }
 
 // pluginEmptyState is the page body until the first plugin: one centred block
 // under the toolbar, no panel around it.
-func (a *desktop) pluginEmptyState(c *ui.Context) {
-	th := c.Theme()
-	ui.Column(c.Key("plugin-empty")).Fill().Center().Gap(gapField).
+func (a *desktop) pluginEmptyState() {
+	ui.Column().Key("plugin-empty").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(gapField)).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			// One radial wash behind the copy, centred on the block, so the empty
 			// page has depth without an edge to it.
@@ -191,67 +193,68 @@ func (a *desktop) pluginEmptyState(c *ui.Context) {
 				Center: ui.Point{X: 0.5, Y: 0.5},
 				Radius: side / 2,
 				Stops: []ui.GradientStop{
-					{Color: th.Accent.Alpha(0.13), At: 0},
-					{Color: th.Accent.Alpha(0), At: 1},
+					{Color: s.Palette.Accent.Alpha(0.13), At: 0},
+					{Color: s.Palette.Accent.Alpha(0), At: 1},
 				},
 				Oklab: true,
 			}, 0)
 		}).Children(func() {
-		ui.Text(c, "PLUGIN · SDK v1").Font(monoFamily).FontSize(fsMicro).
-			LetterSpacing(1.6).TextColor(th.Accent)
-		ui.Text(c, locales.Text("把 Ally 变成你自己的控制台")).FontSize(fsDisplay).Bold().
-			TextAlign(ui.Center).LineHeight(1.3)
-		ui.Text(c, locales.Text("三分钟定制自己想要的页面，比如公司 OA、BUG 管理页面、工时计划表等等。")).
-			FontSize(fsSmall).TextColor(a.secondaryInk()).TextAlign(ui.Center).
-			LineHeight(1.7).MaxWidth(560)
-		ui.Box(c).Margin(gapField, 0).Children(func() {
-			uikit.Link(c, locales.Text("开发教程")+"  →",
-				"https://github.com/Bronya0/ally-agent/blob/main/docs/plugin-system.md").FontSize(fsBody)
+		ui.Text("PLUGIN · SDK v1").Style(s.Font(monoFamily), s.FontSize(fsMicro), s.LetterSpacing(1.6), s.TextColor(s.Palette.
+			Accent))
+		ui.Text(locales.Text("把 Ally 变成你自己的控制台")).Style(s.FontSize(fsDisplay), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.LineHeight(1.3))
+
+		ui.Text(locales.Text("三分钟定制自己想要的页面，比如公司 OA、BUG 管理页面、工时计划表等等。")).
+			Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.TextAlign(s.Center), s.LineHeight(1.7), s.MaxWidth(560))
+		ui.Box().Style(s.Margin(gapField, 0)).Children(func() {
+			uikit.Link(locales.Text("开发教程")+"  →",
+				"https://github.com/Bronya0/ally-agent/blob/main/docs/plugin-system.md").Style(s.FontSize(fsBody))
 		})
 	})
 }
 
-func (a *desktop) pluginRow(c *ui.Context, p backend.PluginInfo) {
+func (a *desktop) pluginRow(p backend.PluginInfo) {
 	name := pluginName(p)
-	rowCard(c, "plugin-row-"+p.ID, func() {
-		ui.Row(c).Gap(gapField).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Text(c, name).FontSize(fsBody).Bold()
+	rowCard("plugin-row-"+p.ID, func() {
+		ui.Row().Style(s.Gap(gapField), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Text(name).Style(s.FontSize(fsBody), s.FontWeight(s.Bold))
 			version := p.ID
 			if p.Version != "" {
 				version += "@" + p.Version
 			}
-			fieldNote(c, version, a.secondaryInk())
+			fieldNote(version, a.secondaryInk())
 			switch {
 			case !p.Valid:
-				statusBadge(c, locales.Text("不可用"), "error")
+				statusBadge(locales.Text("不可用"), "error")
 			case !p.Enabled:
-				statusBadge(c, locales.Text("已禁用"), "idle")
+				statusBadge(locales.Text("已禁用"), "idle")
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			enabled := p.Enabled
-			uikit.SwitchNative(c.Key("plugin-switch-"+p.ID), &enabled).Disabled(a.pluginsF.Busy || !p.Valid).Label(name).OnClick(func() { a.setPluginEnabled(p, enabled) })
+
+			uikit.Switch(&enabled, "").Key("plugin-switch-" + p.ID).Disabled(a.pluginsF.Busy || !p.Valid).Label(name).OnClick(func() { a.setPluginEnabled(p, enabled) })
 			p := p
-			disclosureMenu(c, "plugin-export-button-"+p.ID, locales.Text("导出"), disclosureCard, 210, a.pluginsF.Busy, func(m ui.MenuParts) {
-				uikit.MenuItem(c, m, "package", locales.Text("导出（只含包本体）"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
+			disclosureMenu("plugin-export-button-"+p.ID, locales.Text("导出"), disclosureCard, 210, a.pluginsF.Busy, func(m *ui.MenuParts) {
+				uikit.MenuItem(m, "package", locales.Text("导出（只含包本体）"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
 					a.exportPlugin(p, false)
 				})
-				uikit.MenuItem(c, m, "data", locales.Text("导出（连插件数据一起）"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
+				uikit.MenuItem(m, "data", locales.Text("导出（连插件数据一起）"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
 					a.exportPlugin(p, true)
 				})
 			})
-			cardDanger(c, locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() {
+			cardDanger(locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() {
 				a.pluginsF.DeleteID = p.ID
 				a.pluginsF.Purge = false
 				a.pluginsF.DeleteOpen = true
 			})
 		})
 		if p.Description != "" {
-			uikit.Tooltip(c, ui.Text(c, p.Description).FontSize(fsSmall).TextColor(a.secondaryInk()).SingleLine(), p.Description)
+
+			uikit.Tooltip(ui.Text(p.Description).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.SingleLine(true)), p.Description)
 		} else {
-			fieldNote(c, locales.Text("无描述"), a.secondaryInk())
+			fieldNote(locales.Text("无描述"), a.secondaryInk())
 		}
 		if meta := pluginMeta(p); meta != "" {
-			fieldNote(c, meta, a.secondaryInk())
+			fieldNote(meta, a.secondaryInk())
 		}
 		hosts := locales.Text("无")
 		if len(p.Permissions.HTTP) > 0 {
@@ -261,10 +264,11 @@ func (a *desktop) pluginRow(c *ui.Context, p backend.PluginInfo) {
 		if p.Permissions.Workspace == "read" {
 			workspace = locales.Text("只读")
 		}
-		fieldNote(c, locales.Text("权限：网络 ")+hosts+locales.Text(" ｜ 工作区 ")+workspace, a.secondaryInk())
-		uikit.Tooltip(c, ui.Text(c, p.Dir).Font(monoFamily).FontSize(fsTiny).TextColor(a.secondaryInk()).SingleLine(), p.Dir)
+		fieldNote(locales.Text("权限：网络 ")+hosts+locales.Text(" ｜ 工作区 ")+workspace, a.secondaryInk())
+
+		uikit.Tooltip(ui.Text(p.Dir).Style(s.Font(monoFamily), s.FontSize(fsTiny), s.TextColor(a.secondaryInk()), s.SingleLine(true)), p.Dir)
 		if p.LoadError != "" {
-			inlineError(c, "plugin-error-"+p.ID, p.LoadError)
+			inlineError("plugin-error-"+p.ID, p.LoadError)
 		}
 	})
 }
@@ -283,7 +287,7 @@ func pluginMeta(p backend.PluginInfo) string {
 	return strings.Join(parts, "  ·  ")
 }
 
-func (a *desktop) pluginDeleteDialog(c *ui.Context) {
+func (a *desktop) pluginDeleteDialog() {
 	if !a.pluginsF.DeleteOpen {
 		return
 	}
@@ -294,13 +298,14 @@ func (a *desktop) pluginDeleteDialog(c *ui.Context) {
 			break
 		}
 	}
-	modalCard(c, &a.pluginsF.DeleteOpen, widthModalSmall, func() {
-		modalTitle(c, locales.Text("删除插件 ")+pluginName(target), locales.Text("删除后侧栏入口会一并消失；重新导入同一个包即可恢复。"))
-		uikit.Checkbox(c.Key("plugin-purge"), &a.pluginsF.Purge, locales.Text("同时删除插件自己保存的数据（账号、令牌等）"))
-		fieldNote(c, locales.Text("不勾选时，重装插件可继续使用原有数据。"), a.secondaryInk())
-		modalActions(c, func() {
-			flat(c, locales.Text("取消")).OnClick(func() { a.pluginsF.DeleteOpen = false })
-			dangerButton(c, locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() { a.deletePlugin(target, a.pluginsF.Purge) })
+	a.modalCard(&a.pluginsF.DeleteOpen, widthModalSmall, func() {
+		modalTitle(locales.Text("删除插件 ")+pluginName(target), locales.Text("删除后侧栏入口会一并消失；重新导入同一个包即可恢复。"))
+
+		uikit.Checkbox(&a.pluginsF.Purge, locales.Text("同时删除插件自己保存的数据（账号、令牌等）")).Key("plugin-purge")
+		fieldNote(locales.Text("不勾选时，重装插件可继续使用原有数据。"), a.secondaryInk())
+		modalActions(func() {
+			flat(locales.Text("取消")).OnClick(func() { a.pluginsF.DeleteOpen = false })
+			dangerButton(locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() { a.deletePlugin(target, a.pluginsF.Purge) })
 		})
 	})
 }
@@ -315,33 +320,34 @@ func (a *desktop) currentPlugin() *backend.PluginInfo {
 }
 
 // pluginPageBody hosts the unchanged v1 plugin mount contract in a MyGo WebView.
-func (a *desktop) pluginPageBody(c *ui.Context) {
+func (a *desktop) pluginPageBody() {
 	p := a.currentPlugin()
 	if p == nil {
-		emptyState(c, locales.Text("插件不存在或已停用"), locales.Text("返回插件管理重新启用。"), a.secondaryInk())
+		emptyState(locales.Text("插件不存在或已停用"), locales.Text("返回插件管理重新启用。"), a.secondaryInk())
 		return
 	}
-	ui.Column(c.Key("plugin-page-" + p.ID)).Fill().MinHeight(0).Children(func() {
-		ui.Row(c).Padding(8, 16).Gap(gapField).Children(func() {
-			ui.Text(c, pluginName(*p)).Bold()
-			ui.Spacer(c)
-			flat(c, locales.Text("重新加载")).OnClick(func() {
+	ui.Column().Key("plugin-page-"+p.ID).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Row().Style(s.Padding(8, 16), s.Gap(gapField)).Children(func() {
+			ui.Text(pluginName(*p)).Style(s.FontWeight(s.Bold))
+			ui.Spacer()
+			flat(locales.Text("重新加载")).OnClick(func() {
 				if a.pluginHost != nil {
 					a.pluginHost.Reload(p.ID)
 				}
 			})
-			flat(c, locales.Text("插件管理")).OnClick(func() { a.changePage("plugins") })
+			flat(locales.Text("插件管理")).OnClick(func() { a.changePage("plugins") })
 		})
 		if a.pluginHost == nil {
 			return
 		}
 		view, err := a.pluginHost.Page(p.ID)
+
 		if err != nil {
-			notice(c, "error", err.Error(), a.secondaryInk())
+			notice("error", err.Error(), a.secondaryInk())
 		} else if view != nil {
-			ui.WebView(c.Key("plugin-surface-"+p.ID), view).Grow(1).FillWidth()
+			ui.WebView(view).Key("plugin-surface-"+p.ID).Style(s.Grow(1), s.Width(s.Fill))
 		} else {
-			busyRow(c, locales.Text("正在加载插件…"), a.secondaryInk())
+			busyRow(locales.Text("正在加载插件…"), a.secondaryInk())
 		}
 	})
 }

@@ -4,17 +4,21 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestSelectAndTabs(t *testing.T) {
 	value := "API Key"
 	tab := 0
-	tt := chineseTester(func(c *ui.Context) {
+	tt := chineseTester(func() {
+		c := ui.Current()
 		c.SetTheme(ui.DarkTheme())
-		ui.Column(c).Children(func() {
-			Select(c.Key("select"), &value, []string{"API Key", "OAuth"}).Label("Authentication")
-			Tabs(c.Key("tabs"), &tab, "One", "Two")
+		ui.Column().Children(func() {
+
+			Select(&value, []string{"API Key", "OAuth"}).Label("Authentication")
+
+			Tabs(&tab, "One", "Two")
 		})
 	}, 500, 400)
 	tt.Frame()
@@ -42,12 +46,16 @@ func TestSelectAndTabs(t *testing.T) {
 
 func TestNativeControlsKeepInputBehavior(t *testing.T) {
 	checked, query, level := false, "", float64(0.5)
-	tt := chineseTester(func(c *ui.Context) {
-		ui.Column(c).Gap(8).Children(func() {
-			Checkbox(c.Key("check"), &checked, "启用")
-			SearchField(c.Key("search"), &query).Label("查找").Width(200)
-			Slider(c.Key("slider"), &level, 0, 1).Label("强度").Width(200)
-			Progress(c.Key("progress"), level).Label("进度").Width(200)
+	tt := chineseTester(func() {
+		ui.Column().Style(s.Gap(8)).Children(func() {
+
+			Checkbox(&checked, "启用")
+
+			SearchField(&query).Label("查找").Style(s.Width(200))
+
+			Slider(&level, 0, 1).Label("强度").Style(s.Width(200))
+
+			Progress(level).Label("进度").Style(s.Width(200))
 		})
 	}, 360, 250)
 	if err := tt.Click("启用"); err != nil {
@@ -78,8 +86,9 @@ func TestNativeControlsKeepInputBehavior(t *testing.T) {
 
 func TestAutocompletePreservesTypingAndSelection(t *testing.T) {
 	value := ""
-	tt := chineseTester(func(c *ui.Context) {
-		Autocomplete(c.Key("autocomplete"), &value, []string{"Alpha", "Beta"}).Label("补全").Width(200)
+	tt := chineseTester(func() {
+
+		Autocomplete(&value, []string{"Alpha", "Beta"}).Label("补全").Style(s.Width(200))
 	}, 350, 250)
 	if err := tt.Click("补全"); err != nil {
 		t.Fatal(err)
@@ -98,8 +107,9 @@ func TestAutocompletePreservesTypingAndSelection(t *testing.T) {
 
 func TestSelectSkipsDisabledOption(t *testing.T) {
 	value := "first"
-	tt := chineseTester(func(c *ui.Context) {
-		SelectField(c.Key("choice"), &value, []Option{{Value: "first", Label: "第一项"}, {Value: "locked", Label: "不可选", Disabled: true}, {Value: "last", Label: "最后一项"}}).Label("选择")
+	tt := chineseTester(func() {
+
+		SelectField(&value, []Option{{Value: "first", Label: "第一项"}, {Value: "locked", Label: "不可选", Disabled: true}, {Value: "last", Label: "最后一项"}}).Label("选择")
 	}, 360, 300)
 	if err := tt.Click("选择"); err != nil {
 		t.Fatal(err)
@@ -127,16 +137,16 @@ func TestSegmentedSelection(t *testing.T) {
 	for _, light := range []bool{false, true} {
 		t.Run(fmt.Sprint("light=", light), func(t *testing.T) {
 			selected, changes := 0, 0
-			tt := chineseTester(func(c *ui.Context) {
+			tt := chineseTester(func() {
+				c := ui.Current()
 				theme := ui.DarkTheme()
 				if light {
 					theme = ui.LightTheme()
 				}
 				c.SetTheme(theme)
-				ui.Column(c).Padding(16).Children(func() {
-					if Segmented(c.Key("mode"), &selected, "关闭代理", "跟随系统代理", "手动代理").Changed() {
-						changes++
-					}
+				ui.Column().Style(s.Padding(16)).Children(func() {
+
+					Segmented(&selected, "关闭代理", "跟随系统代理", "手动代理").OnChange(func() { changes++ })
 				})
 			}, 480, 100)
 			tt.Frame()
@@ -169,10 +179,16 @@ func TestSegmentedSelection(t *testing.T) {
 
 func TestFormFieldsHaveGap(t *testing.T) {
 	left, right := "", ""
-	tt := chineseTester(func(c *ui.Context) {
-		ui.Grid(c).FillWidth().ColumnTracks(ui.Fr(1), ui.Fr(1)).Gap(14).Children(func() {
-			ui.Column(c).JustifySelf(ui.Stretch).Children(func() { Input(c.Key("left"), &left).FillWidth().Label("left-field") })
-			ui.Column(c).JustifySelf(ui.Stretch).Children(func() { Input(c.Key("right"), &right).FillWidth().Label("right-field") })
+	tt := chineseTester(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Tracks(s.Fr(1), s.Fr(1))), s.Gap(14)).Children(func() {
+			ui.Column().Style(s.JustifySelf(s.Stretch)).Children(func() {
+
+				Input(&left).Style(s.Width(s.Fill)).Label("left-field")
+			})
+			ui.Column().Style(s.JustifySelf(s.Stretch)).Children(func() {
+
+				Input(&right).Style(s.Width(s.Fill)).Label("right-field")
+			})
 		})
 	}, 600, 200)
 	tt.Frame()
@@ -191,9 +207,10 @@ func TestFormFieldsHaveGap(t *testing.T) {
 
 func TestNumberInputNativeEditingAndSteps(t *testing.T) {
 	value := 8192.0
-	tt := chineseTester(func(c *ui.Context) {
+	tt := chineseTester(func() {
+		c := ui.Current()
 		c.SetTheme(ui.DarkTheme())
-		ui.Column(c).Width(300).Children(func() { NumberInput(c, "number", "Max Tokens", &value, 0, 10000000, 1).FillWidth() })
+		ui.Column().Style(s.Width(300)).Children(func() { NumberInput("number", "Max Tokens", &value, 0, 10000000, 1).Style(s.Width(s.Fill)) })
 	}, 360, 120)
 	input, ok := tt.Find("Max Tokens")
 	if !ok {
@@ -224,7 +241,7 @@ func TestNumberInputNativeEditingAndSteps(t *testing.T) {
 	if value != 8192 {
 		t.Fatalf("decrement: %v", value)
 	}
-	tt.ClickAt(input.X+10, input.Y+input.H/2)
+	tt.ClickAt(ui.Point{X: input.X + 10, Y: input.Y + input.H/2})
 	tt.Key(0, ui.KeyUp)
 	tt.Frame()
 	if value != 8193 {
@@ -240,8 +257,9 @@ func TestNumberInputNativeEditingAndSteps(t *testing.T) {
 
 func TestComboboxFieldEditsAndSelects(t *testing.T) {
 	value := "33"
-	tt := chineseTester(func(c *ui.Context) {
-		ComboboxField(c.Key("group"), value, []string{"33", "运维"}, "分组", "", func(next string) { value = next }).Width(260)
+	tt := chineseTester(func() {
+
+		ComboboxField(value, []string{"33", "运维"}, "分组", "", func(next string) { value = next }).Style(s.Width(260))
 	}, 360, 200)
 	if err := tt.Click("分组"); err != nil {
 		t.Fatal(err)
@@ -271,9 +289,10 @@ func TestComboboxFieldEditsAndSelects(t *testing.T) {
 
 func TestPasswordInputVisibilityToggle(t *testing.T) {
 	secret := "secret-value"
-	tt := chineseTester(func(c *ui.Context) {
+	tt := chineseTester(func() {
+		c := ui.Current()
 		c.SetTheme(ui.DarkTheme())
-		ui.Column(c).Width(300).Children(func() { PasswordInput(c, "password", "API Key 1", &secret).FillWidth() })
+		ui.Column().Style(s.Width(300)).Children(func() { PasswordInput("password", "API Key 1", &secret).Style(s.Width(s.Fill)) })
 	}, 360, 120)
 	input, ok := tt.Find("API Key 1")
 	if !ok {
@@ -306,18 +325,18 @@ func TestPasswordInputVisibilityToggle(t *testing.T) {
 }
 
 func TestPasswordInputReopenStartsHidden(t *testing.T) {
-	secret, open := "secret", true
-	tt := chineseTester(func(c *ui.Context) {
-		if open {
-			PasswordInput(c, "secret", "密钥", &secret).Width(200)
-		}
+	secret, open := "secret", ui.NewSignal(true)
+	tt := chineseTester(func() {
+		ui.Show(open, func() {
+			PasswordInput("secret", "密钥", &secret).Style(s.Width(200))
+		})
 	}, 300, 100)
 	if err := tt.Click("显示 密钥"); err != nil {
 		t.Fatal(err)
 	}
-	open = false
+	open.Set(false)
 	tt.Frame()
-	open = true
+	open.Set(true)
 	tt.Frame()
 	if _, ok := tt.Find("显示 密钥"); !ok {
 		t.Fatal("reopened password is still visible")

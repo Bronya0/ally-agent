@@ -3,6 +3,7 @@ package uikit
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -40,6 +41,7 @@ type TabGesture struct {
 	// DX and DY are how far the pointer moved, in DIPs, since the last
 	// frame while a tab is pressed.
 	DX, DY float32
+	OnMove func()
 	// Panning reports a press that moved far enough to pan the strip: the
 	// tab it ends on is not chosen.
 	Panning bool
@@ -53,95 +55,79 @@ type TabGesture struct {
 // Watch takes a tab's press, if it has one, and keeps the gesture. A strip
 // whose tabs are not uikit's own calls it for each.
 func (g *TabGesture) Watch(tab ui.Element) {
-	if dx, dy, ok := tab.Dragged(); ok {
-		if !g.pressed {
-			// A new press: what the last one moved says nothing of it.
-			*g = TabGesture{pressed: true}
+	var last ui.Point
+	tab.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 {
+			return
 		}
-		g.DX, g.DY = dx, dy
-		g.moved += float32(math.Hypot(float64(dx), float64(dy)))
-		if g.moved >= tabPanSlop {
-			g.Panning = true
+		switch ev.Kind {
+		case ui.PointerPress:
+			*g = TabGesture{pressed: true, OnMove: g.OnMove}
+			last = ev.Window
+		case ui.PointerMove:
+			if !g.pressed {
+				return
+			}
+			g.DX, g.DY = ev.Window.X-last.X, ev.Window.Y-last.Y
+			last = ev.Window
+			g.moved += float32(math.Hypot(float64(g.DX), float64(g.DY)))
+			g.Panning = g.moved >= tabPanSlop
+			if g.OnMove != nil && g.Panning {
+				g.OnMove()
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			g.pressed, g.Released = false, g.Panning
+			g.DX, g.DY = 0, 0
 		}
-		return
-	}
-	if _, _, ok := tab.DragEnded(); ok {
-		// DragEnded reports the panning press once, where the tab also
-		// reports the click it ends with.
-		g.pressed, g.Released = false, g.Panning
-		g.DX, g.DY = 0, 0
-	}
+	})
 }
 
-func Tabs(c *ui.Context, selected *int, labels ...string) ui.Element {
-	return TabsWithOptions(c, selected, TabOptions{Style: DefaultTabStyle}, labels...)
+func Tabs(selected *int, labels ...string) ui.Element {
+	return TabsWithOptions(selected, TabOptions{Style: DefaultTabStyle}, labels...)
 }
 
-// TabsSecondary 显式传次要文字色：Theme.TextMuted 是占位淡色。
-func TabsSecondary(c *ui.Context, secondary ui.Color, selected *int, o TabOptions, labels ...string) ui.Element {
-	return tabsWithInk(c, selected, o, secondary, labels...)
+func TabsSecondary(secondary s.Color, selected *int, o TabOptions, labels ...string) ui.Element {
+	return tabsWithInk(selected, o, secondary, labels...)
 }
 
-func TabsWithOptions(c *ui.Context, selected *int, o TabOptions, labels ...string) ui.Element {
-	return tabsWithInk(c, selected, o, SecondaryInkOf(c.Theme()), labels...)
+func TabsWithOptions(selected *int, o TabOptions, labels ...string) ui.Element {
+	return tabsWithInk(selected, o, SecondaryInk(nil), labels...)
 }
 
-func tabsWithInk(c *ui.Context, selected *int, o TabOptions, secondary ui.Color, labels ...string) ui.Element {
+func tabsWithInk(selected *int, o TabOptions, secondary s.Color, labels ...string) ui.Element {
+	v, commit := Bind(selected)
 	if o.Style == TabNative {
-		return ui.Tabs(c, selected, labels...)
+		return ui.Tabs(v, labels...).Element.OnChange(commit)
 	}
-	parts := ui.TabsBase(c, selected, len(labels))
-	t := c.Theme()
-	track := parts.List.AlignSelf(ui.Start).Shrink(0)
+	parts := ui.TabsBase(v)
+	t := ui.Current().Theme()
+	track := parts.List.OnChange(commit).Style(s.AlignSelf(s.Start), s.NoShrink(true))
 	if o.Style == TabSegmented && !o.Secondary {
-		track.Padding(3).Gap(2).Radius(7).Border(1, t.Border).Background(t.SurfaceHover)
+		track.Style(s.Padding(3), s.Gap(2), s.Radius(7), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.SurfaceHover))
 	} else if o.Style == TabLine && !o.Secondary {
-		track.Gap(14).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+		track.Style(s.Gap(14), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
 	} else {
-		track.Gap(GapTight)
+		track.Style(s.Gap(GapTight))
 	}
-	track.Children(func() {
+	return track.Children(func() {
 		for i, label := range labels {
-			active := i == *selected
-			tab := parts.Tab(i).Shrink(0).Height(28).Padding(0, GapSection).Cursor(ui.CursorPointer).Label(label)
+			tab := parts.Tab().Label(label).Style(s.NoShrink(true), s.Height(28), s.Padding(0, GapSection), s.Cursor(s.CursorPointer),
+				s.TextColor(secondary), s.Hover(s.TextColor(s.Palette.Text)), colorTransition(),
+				s.When(func() bool { return v.Get() == i }, s.TextColor(accentText(t, t.Accent))))
 			if o.Gesture != nil {
 				o.Gesture.Watch(tab)
 			}
-			fill, ink, edge := ui.Transparent, secondary, ui.Transparent
 			if o.Style == TabSegmented {
-				tab.Radius(4)
-				if active {
-					fill = SelectedFill(t.Accent)
-					ink = accentText(t, t.Accent)
-				}
-				if !active && tab.Hovered() {
-					fill = t.SurfaceHover
-					ink = t.Text
-				}
+				tab.Style(s.Radius(4), s.Hover(s.Background(s.Palette.SurfaceHover)), s.When(func() bool { return v.Get() == i }, s.Background(SelectedFill(t.Accent))))
+			} else if o.Secondary {
+				tab.Style(s.Radius(0), s.Padding(0, 3))
 			} else {
-				tab.Radius(0).Height(36).Padding(0, 4)
-				if o.Secondary {
-					tab.Height(28).Padding(0, 3)
-				} else {
-					tab.BorderWidth(0, 0, 2, 0)
-				}
-				if active {
-					ink = accentText(t, t.Accent)
-					if !o.Secondary {
-						edge = t.Accent
-					}
-				} else if tab.Hovered() {
-					ink = t.Text
-				}
-				tab.BorderColor(fade(tab, "tab-edge", edge))
+				tab.Style(s.Radius(0), s.Height(36), s.Padding(0, 4), s.BorderWidth(0, 0, 2, 0), s.BorderColor(s.Transparent),
+					s.When(func() bool { return v.Get() == i }, s.BorderColor(s.Palette.Accent)))
 			}
-			ink = fade(tab, "tab-ink", ink)
-			tab.Background(fade(tab, "tab-fill", fill)).TextColor(ink)
-			// Constant weight avoids labels changing width while navigating.
 			tab.Children(func() {
-				ui.Text(c, label).FontSize(FontSmall).FontWeight(500).TextColor(ink).SingleLine().Unselectable().Cursor(ui.CursorPointer)
+				ui.Text(label).Style(s.FontSize(FontSmall), s.FontWeight(500), s.SingleLine(true)).Unselectable()
 			})
 		}
 	})
-	return track
 }

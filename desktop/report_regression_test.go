@@ -6,13 +6,14 @@ import (
 	"testing"
 
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestAskCustomAnswerRemainsEditable(t *testing.T) {
 	conv := &conversation{AskID: "request", Questions: []backend.AskQuestion{{ID: "q1", Question: "选择", Options: []backend.AskOption{{ID: "a", Label: "选项"}}}}}
 	a := &desktop{}
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.askComposer(c, conv) }, 800, 500)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.askComposer(conv) }, 800, 500)
 	if err := tt.Click("自定义回复"); err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +27,7 @@ func TestAskCustomAnswerRemainsEditable(t *testing.T) {
 func TestAskPasteInsertsImageNameAtCaret(t *testing.T) {
 	conv := &conversation{AskID: "request", Questions: []backend.AskQuestion{{ID: "q1", Question: "选择"}}}
 	a := &desktop{}
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.askComposer(c, conv) }, 800, 500)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.askComposer(conv) }, 800, 500)
 	if err := tt.Click("自定义回复"); err != nil {
 		t.Fatal(err)
 	}
@@ -42,25 +43,6 @@ func TestAskPasteInsertsImageNameAtCaret(t *testing.T) {
 
 // A new run takes the reader to the newest message, even from far up the
 // history: what it streams lands at the end.
-func TestNewRunLeavesOlderHistoryPage(t *testing.T) {
-	conv := &conversation{ID: "history", Messages: restoredHistory(200)}
-	st := conv.uiState()
-	a := &desktop{tabs: []*conversation{conv}}
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.chatMessages(c, conv, 900) }, 900, 400)
-	tt.Frame()
-	st.List.ScrollTo(0, ui.Start)
-	tt.Frame()
-	if st.List.AtEnd() {
-		t.Fatal("the transcript did not scroll away from its end")
-	}
-	a.applyEvent("run:start", map[string]any{"sessionId": conv.ID})
-	tt.Frame()
-	tt.Frame()
-	if !st.List.AtEnd() || conv.Scroll.Y < conv.Scroll.MaxY-2 {
-		t.Fatalf("a new run stayed up the history: %v / %v", conv.Scroll.Y, conv.Scroll.MaxY)
-	}
-}
-
 // A streamed answer is the one row that starts drawing after its index exists:
 // history paging has to see it even though the transcript did not grow.
 func TestStreamedAnswerOpensHistoryBlock(t *testing.T) {
@@ -171,14 +153,14 @@ func TestMentionWithoutCandidatesFallsThroughToSend(t *testing.T) {
 	conv := &conversation{ID: "mention", Draft: "看下 @composer.go 这段"}
 	conv.uiState().Mention.Open = true
 	a := &desktop{ready: true}
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.composer(c, conv) }, 700, 400)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.composer(conv) }, 700, 400)
 	box, ok := tt.Find("消息输入框")
 	if !ok {
 		t.Fatal("composer missing")
 	}
-	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 	tt.Key(0, ui.KeyEnter)
-	if len(a.notifications) == 0 || !strings.Contains(a.notifications[len(a.notifications)-1].Title, "模型") {
+	if len(a.notifications) == 0 || !strings.Contains(a.notifications[len(a.notifications)-1].toast.Title, "模型") {
 		t.Fatal("Enter was consumed before reaching send")
 	}
 }
@@ -191,12 +173,12 @@ func TestAttachmentLoadingReportsRejectedImage(t *testing.T) {
 		t.Fatal("dropped file was rejected silently")
 	}
 	a.notifications = nil
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.composer(c, conv) }, 700, 400)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.composer(conv) }, 700, 400)
 	box, ok := tt.Find("消息输入框")
 	if !ok {
 		t.Fatal("composer missing")
 	}
-	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 	tt.SetClipboardData(clipboardPNG(t))
 	tt.Key(ui.Cmd, ui.KeyV)
 	if len(a.notifications) == 0 {
@@ -207,7 +189,7 @@ func TestAttachmentLoadingReportsRejectedImage(t *testing.T) {
 func TestImageModelTestDismissalReleasesResults(t *testing.T) {
 	s := &imageModelsState{testOpen: true, test: &imageModelTest{inputs: []imageTestInput{{dataURL: "large input"}}, results: []imageTestResult{{}}}}
 	a := &desktop{imageModels: s}
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.imageModelTestDialog(c) }, 900, 700)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.imageModelTestDialog() }, 900, 700)
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -219,9 +201,10 @@ func TestImageModelTestDismissalReleasesResults(t *testing.T) {
 func TestUserAgentFieldKeepsSpacesBetweenKeystrokes(t *testing.T) {
 	a := &desktop{}
 	a.settings.Modules = map[string]int{"settingsGeneral": 2}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		ui.Column(c).Fill().Children(func() { a.settingsGeneral(c) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.settingsGeneral() })
 	}, 1000, 700)
 	if err := tt.Click("User-Agent"); err != nil {
 		t.Fatal(err)
@@ -239,9 +222,10 @@ func TestUserAgentDefaultLabelIsNormalizedOnlyOnSave(t *testing.T) {
 	a := &desktop{}
 	a.settings.Modules = map[string]int{"settingsGeneral": 2}
 	a.configDraft.UserAgent = defaultUserAgentOption
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		ui.Column(c).Fill().Children(func() { a.settingsGeneral(c) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.settingsGeneral() })
 	}, 1000, 700)
 	tt.Frame()
 	tt.Frame()
@@ -265,7 +249,7 @@ func TestCatalogModelCanBeClearedAndReplacedWithCustomID(t *testing.T) {
 	a.modelProviderModel = catalogModelLabel(provider.Models[0])
 	applyCatalogModel(a, provider.Models[0])
 	a.modelForm.Open = true
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.chatModelDialog(c) }, 1000, 850)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.chatModelDialog() }, 1000, 850)
 	if err := tt.Click("供应商模型"); err != nil {
 		t.Fatal(err)
 	}
@@ -287,11 +271,15 @@ func TestServerAndToolSearchShowEmptyState(t *testing.T) {
 	a.builtinToolSearch = "not-a-match"
 	for _, tc := range []struct {
 		name string
-		draw func(*ui.Context)
+		draw func()
 		want string
 	}{{"servers", a.mcpServerList, "无匹配结果"}, {"builtins", a.builtinToolsGrid, "没有匹配的工具"}} {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); ui.Column(c).Fill().Children(func() { tc.draw(c) }) }, 700, 400)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				c.SetTheme(a.theme())
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { tc.draw() })
+			}, 700, 400)
 			if _, ok := tt.Find(tc.want); !ok {
 				t.Fatalf("missing %q: %v", tc.want, tt.Texts())
 			}

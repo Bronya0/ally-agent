@@ -9,6 +9,7 @@ import (
 // Loading happens in a goroutine and publishes through Window.Update so the
 // view never touches the backend.
 func (a *desktop) changePage(page string) {
+	defer a.publishRoute()
 	if !a.ready {
 		return
 	}

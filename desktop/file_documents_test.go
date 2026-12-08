@@ -47,7 +47,7 @@ func TestMissingFileLoadPreservesCurrentEditorAndPreview(t *testing.T) {
 				if retain && (old.PreviewPath != "current.png" || old.Editor.Buffer.String() != "unsaved content" || !old.Editor.Buffer.Modified()) {
 					t.Fatal("missing file load cleared existing preview or unsaved contents")
 				}
-				if len(a.notifications) != 1 || a.notifications[0].Type != "error" {
+				if len(a.notifications) != 1 || a.notifications[0].toast.Type != "error" {
 					t.Fatal("missing file did not produce a user-visible failure")
 				}
 			})

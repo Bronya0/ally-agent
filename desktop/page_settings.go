@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	backend "ally-dev/internal/app"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -51,13 +52,13 @@ var compactThresholdModes = []uikit.RadioOption[string]{
 // settingsPageBody is the inline settings surface: a left section rail and the
 // form for the active section. Switching sections keeps the draft; only leaving
 // the entire settings page commits ordinary settings.
-func (a *desktop) settingsPageBody(c *ui.Context) {
+func (a *desktop) settingsPageBody() {
 	if a.settings.Tab == "" {
 		a.settings.Tab = "通用"
 	}
 	a.settingsTab = a.settings.Tab
-	ui.Row(c).Grow(1).MinHeight(0).Gap(gapSection).AlignItems(ui.Stretch).Justify(ui.Start).Children(func() {
-		ui.Column(c).Width(140).Shrink(0).Gap(3).Justify(ui.Start).Children(func() {
+	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(gapSection), s.Align(s.Stretch), s.Justify(s.Start)).Children(func() {
+		ui.Column().Style(s.Width(140), s.NoShrink(true), s.Gap(3), s.Justify(s.Start)).Children(func() {
 			for _, section := range settingsSections {
 				section := section
 				label := section
@@ -68,36 +69,36 @@ func (a *desktop) settingsPageBody(c *ui.Context) {
 				} else if section == "支持开源" {
 					label = locales.Text(label) + " ☕"
 				}
-				selectionRow(c, "settings-"+section, label, a.settings.Tab == section, a.secondaryInk()).
+				selectionRow("settings-"+section, label, a.settings.Tab == section, a.secondaryInk()).
 					OnClick(func() { a.selectSettingsSection(section) })
 			}
 		})
-		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Justify(ui.Start).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Justify(s.Start)).Children(func() {
 			if a.settings.UpdateNote != "" {
-				fieldNote(c, a.settings.UpdateNote, a.secondaryInk())
+				fieldNote(a.settings.UpdateNote, a.secondaryInk())
 			}
 			switch a.settings.Tab {
 			case "通用":
-				a.settingsGeneral(c)
+				a.settingsGeneral()
 			case "高级":
-				a.settingsAdvanced(c)
+				a.settingsAdvanced()
 			default:
-				a.settingsContent(c, func() {
+				a.settingsContent(func() {
 					switch a.settings.Tab {
 					case "网络":
-						a.settingsNetwork(c)
+						a.settingsNetwork()
 					case "安全围栏":
-						a.settingsFence(c)
+						a.settingsFence()
 					case "API":
-						a.settingsAPI(c)
+						a.settingsAPI()
 					case "无头模式":
-						a.settingsHeadless(c)
+						a.settingsHeadless()
 					case "版本亮点":
-						a.settingsReleaseNotes(c)
+						a.settingsReleaseNotes()
 					case "支持开源":
-						a.settingsDonate(c)
+						a.settingsDonate()
 					case "关于":
-						a.settingsAbout(c)
+						a.settingsAbout()
 					}
 				})
 			}
@@ -106,10 +107,10 @@ func (a *desktop) settingsPageBody(c *ui.Context) {
 }
 
 // Only the form scrolls; section tabs stay above this viewport.
-func (a *desktop) settingsContent(c *ui.Context, build func()) {
-	ui.Scroll(c.Key("settings-content-" + a.settings.Tab)).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(settingsMaxWidth).MinWidth(0).AlignSelf(ui.Start).
-			Padding(2, 0, gapPage).Gap(gapPage).Children(build)
+func (a *desktop) settingsContent(build func()) {
+	ui.ScrollView().Key("settings-content-"+a.settings.Tab).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(settingsMaxWidth), s.MinWidth(0), s.AlignSelf(s.Start), s.Gap(gapPage)).Style(s.Padding(2, 0, gapPage)).Children(build)
 	})
 }
 
@@ -171,37 +172,42 @@ func (a *desktop) settingsConfigDraft() backend.ConfigState {
 
 // Settings actions need a visible outline at rest so file pickers, update
 // checks and other one-shot operations read as buttons rather than labels.
-func settingsAction(c *ui.Context, label string, tone ...uikit.Tone) ui.Element {
+func settingsAction(label string, tone ...uikit.Tone) ui.Element {
 	options := uikit.ActionOptions{Style: uikit.Ghost, Small: true}
 	if len(tone) > 0 {
 		options.Tone = tone[0]
 	}
-	return uikit.Action(c.Key("settings-action-"+label), label, options)
+
+	return uikit.Action(label, options).Key("settings-action-" + label)
 }
 
-func (a *desktop) settingsGeneral(c *ui.Context) {
-	selected := a.settingsModule(c, "settingsGeneral", localizedLabels(settingsGeneralSections)...)
+func (a *desktop) settingsGeneral() {
+	selected := a.settingsModule("settingsGeneral", localizedLabels(settingsGeneralSections)...)
 
-	a.settingsContent(c, func() { a.settingsGeneralContent(c, selected) })
-	a.sessionHeaderConfirmDialog(c)
-	a.contextLoadingConfirmDialog(c)
+	a.settingsContent(func() { a.settingsGeneralContent(selected) })
+	a.sessionHeaderConfirmDialog()
+	a.contextLoadingConfirmDialog()
 }
 
-func (a *desktop) settingsGeneralContent(c *ui.Context, selected int) {
+func (a *desktop) settingsGeneralContent(selected int) {
 	if selected == settingsGeneralSection("上下文") {
-		a.settingsContextLoading(c)
+		a.settingsContextLoading()
 	}
 	if selected == 0 {
-		a.languageSetting(c)
-		a.settingsCard(c, "settings-appearance", locales.Text("主题与配色"), locales.Text("选择深色、浅色，或按本地时间自动切换。"), func() {
+		a.languageSetting()
+		a.settingsCard("settings-appearance", locales.Text("主题与配色"), locales.Text("选择深色、浅色，或按本地时间自动切换。"), func() {
 			note := locales.Text("选择深色、浅色，或按本地时间自动切换。")
 			if a.prefs.Appearance == "auto" {
 				note = locales.Text("07:00–17:59 浅色，18:00–06:59 深色。")
 			}
-			if mode := a.settingsRow(c, "appearance-row", locales.Text("外观模式"), note, settingsControlWidth, func() ui.Element {
-				return segmentedInk(c, "appearance-mode", &a.settings.AppearanceMode, a.secondaryInk(), locales.Text("深色"), locales.Text("浅色"), locales.Text("自动"))
-			}); mode.Changed() {
-				a.selectAppearance([]string{"dark", "light", "auto"}[a.settings.AppearanceMode])
+			{
+
+				mode := a.settingsRow("appearance-row", locales.Text("外观模式"), note, settingsControlWidth, func() ui.Element {
+					return segmentedInk("appearance-mode", &a.settings.AppearanceMode, a.secondaryInk(), locales.Text("深色"), locales.Text("浅色"), locales.Text("自动"))
+				})
+				mode.OnChange(func() {
+					a.selectAppearance([]string{"dark", "light", "auto"}[a.settings.AppearanceMode])
+				})
 			}
 			// Both layouts are positions, not an on/off state: show which one is
 			// active instead of a switch whose "off" label is invisible.
@@ -209,14 +215,19 @@ func (a *desktop) settingsGeneralContent(c *ui.Context, selected int) {
 			if a.prefs.TopNavigation {
 				navMode = 1
 			}
-			if row := a.settingsRow(c, "navigation-row", locales.Text("导航栏"), locales.Text("侧边栏常驻左侧；顶部菜单隐藏左侧栏，用 Logo 旁的按钮打开菜单。"), settingsControlWidth, func() ui.Element {
-				return segmentedInk(c, "navigation-mode", &navMode, a.secondaryInk(), locales.Text("侧边栏"), locales.Text("顶部菜单"))
-			}); row.Changed() {
-				a.prefs.TopNavigation = navMode == 1
-				a.savePrefs()
+			{
+
+				row := a.settingsRow("navigation-row", locales.Text("导航栏"), locales.Text("侧边栏常驻左侧；顶部菜单隐藏左侧栏，用 Logo 旁的按钮打开菜单。"), settingsControlWidth, func() ui.Element {
+					return segmentedInk("navigation-mode", &navMode, a.secondaryInk(), locales.Text("侧边栏"), locales.Text("顶部菜单"))
+				})
+				row.OnChange(func() {
+					a.prefs.TopNavigation = navMode == 1
+					a.savePrefs()
+				})
 			}
-			a.settingsRow(c, "accent-row", locales.Text("配色"), locales.Text("选择你喜欢的配色。"), settingsControlWidth, func() ui.Element {
-				return uikit.OptionGroup(c.Key("accent-options")).Children(func() {
+			a.settingsRow("accent-row", locales.Text("配色"), locales.Text("选择你喜欢的配色。"), settingsControlWidth, func() ui.Element {
+
+				return uikit.OptionGroup().Key("accent-options").Children(func() {
 					// Retired presets still resolve to blue without changing stored IDs.
 					for _, idx := range paletteChoices {
 						idx := idx
@@ -226,7 +237,7 @@ func (a *desktop) settingsGeneralContent(c *ui.Context, selected int) {
 							swatch = lightAccents[idx]
 						}
 						selected := a.prefs.Palette == idx || (idx == paletteBlue && (a.prefs.Palette == paletteLight || a.prefs.Palette == paletteOcean || a.prefs.Palette == paletteMeadow))
-						choiceSwatch(c, fmt.Sprintf("palette-%d", idx), locales.Text(p.name), selected, swatch).OnClick(func() {
+						choiceSwatch(fmt.Sprintf("palette-%d", idx), locales.Text(p.name), selected, swatch).OnClick(func() {
 							if a.prefs.Appearance == "" {
 								if a.currentPalette().dark {
 									a.prefs.Appearance = "dark"
@@ -246,48 +257,49 @@ func (a *desktop) settingsGeneralContent(c *ui.Context, selected int) {
 				})
 			})
 		})
-		a.settingsCard(c, "settings-avatar", locales.Text("欢迎页形象"), locales.Text("点击头像可以切换樱花特效；桌宠未开启时也可以摸摸头。"), func() {
-			ui.Column(c).PaddingY(gapField).Gap(gapSection).Children(func() {
-				uikit.OptionGroup(c.Key("avatar-options")).Children(func() {
+		a.settingsCard("settings-avatar", locales.Text("欢迎页形象"), locales.Text("点击头像可以切换樱花特效；桌宠未开启时也可以摸摸头。"), func() {
+			ui.Column().Style(s.Padding(gapField, 0, gapField, 0), s.Gap(gapSection)).Children(func() {
+				uikit.OptionGroup().Key("avatar-options").Children(func() {
 					for _, style := range []struct{ id, label string }{{"eye", locales.Text("大眼睛")}, {"whale", locales.Text("大肥鱼")}, {"bot", locales.Text("小机器人")}, {"gpt", locales.Text("GPT 龙娘")}, {"claude", locales.Text("Claude 橙花娘")}, {"deepseek", locales.Text("DeepSeek 女仆")}, {"gemini", locales.Text("Gemini 星猫娘")}, {"glm", locales.Text("GLM 狐狸女仆")}, {"qwen", locales.Text("千问千金")}} {
 						style := style
-						choiceButton(c, "avatar-"+style.id, style.label, a.prefs.Avatar == style.id, c.Theme().Accent).
+						choiceButton("avatar-"+style.id, style.label, a.prefs.Avatar == style.id, s.Palette.Accent).
 							OnClick(func() { a.selectAvatarStyle(style.id) })
 					}
 				})
-				ui.Row(c).Wrap().Gap(gapField).Children(func() {
-					settingsAction(c, locales.Text("上传自定义形象")).Disabled(a.customAvatarBusy).OnClick(func() { a.chooseCustomAvatar() })
+				ui.Row().Style(s.Wrap(true), s.Gap(gapField)).Children(func() {
+					settingsAction(locales.Text("上传自定义形象")).Disabled(a.customAvatarBusy).OnClick(func() { a.chooseCustomAvatar() })
 					if a.customAvatarAvailable {
-						settingsAction(c, locales.Text("使用自定义形象")).Disabled(a.customAvatarBusy).OnClick(func() { a.selectAvatarStyle("custom") })
-						settingsAction(c, locales.Text("删除自定义形象"), uikit.Error).Disabled(a.customAvatarBusy).OnClick(func() { a.deleteCustomAvatar() })
+						settingsAction(locales.Text("使用自定义形象")).Disabled(a.customAvatarBusy).OnClick(func() { a.selectAvatarStyle("custom") })
+						settingsAction(locales.Text("删除自定义形象"), uikit.Error).Disabled(a.customAvatarBusy).OnClick(func() { a.deleteCustomAvatar() })
 					}
 				})
 			})
 		})
-		a.petSettings(c)
-		a.settingsCard(c, "settings-background", locales.Text("对话背景图"), locales.Text("淡色铺在对话区背景，建议不超过 12 MB。"), func() {
+		a.petSettings()
+		a.settingsCard("settings-background", locales.Text("对话背景图"), locales.Text("淡色铺在对话区背景，建议不超过 12 MB。"), func() {
 			state := locales.Text("未设置背景图")
 			if a.configDraft.BackgroundImage != "" {
 				state = locales.Text("已设置：") + a.configDraft.BackgroundImage
 			}
-			a.settingsRow(c, "background-image-row", locales.Text("背景图片"), state, settingsControlWidth, func() ui.Element {
-				return ui.Row(c).Wrap().Gap(gapField).Children(func() {
+			a.settingsRow("background-image-row", locales.Text("背景图片"), state, settingsControlWidth, func() ui.Element {
+				return ui.Row().Style(s.Wrap(true), s.Gap(gapField)).Children(func() {
 					name := locales.Text("选择图片")
 					if a.configDraft.BackgroundImage != "" {
 						name = locales.Text("更换图片")
 					}
-					settingsAction(c, name).OnClick(func() { a.selectBackgroundImage() })
+					settingsAction(name).OnClick(func() { a.selectBackgroundImage() })
 					if a.configDraft.BackgroundImage != "" {
-						settingsAction(c, locales.Text("清除背景图"), uikit.Error).OnClick(func() { a.clearBackgroundImage() })
+						settingsAction(locales.Text("清除背景图"), uikit.Error).OnClick(func() { a.clearBackgroundImage() })
 					}
 				})
 			})
-			a.settingsRow(c, "background-opacity-row", locales.Text("背景图透明度"), fmt.Sprintf(locales.Text("当前 %.0f%%，越大越明显。"), a.settings.BgOpacity*100), settingsControlWidth, func() ui.Element {
-				return uikit.Slider(c.Key("bg-opacity"), &a.settings.BgOpacity, 0, 1).Label(locales.Text("背景图透明度")).FillWidth()
+			a.settingsRow("background-opacity-row", locales.Text("背景图透明度"), fmt.Sprintf(locales.Text("当前 %.0f%%，越大越明显。"), a.settings.BgOpacity*100), settingsControlWidth, func() ui.Element {
+				return uikit.Slider(&a.settings.BgOpacity, 0, 1).Key("bg-opacity").Label(locales.Text("背景图透明度")).Style(s.Width(s.Fill))
 			})
 		})
-		a.settingsCard(c, "settings-fonts", locales.Text("阅读字号"), locales.Text("按文字类型限制范围，离开设置页面时保存。"), func() {
-			ui.Row(c.Key("font-grid")).Wrap().Gap(gapPage).PaddingY(gapField).AlignItems(ui.Start).Children(func() {
+		a.settingsCard("settings-fonts", locales.Text("阅读字号"), locales.Text("按文字类型限制范围，离开设置页面时保存。"), func() {
+			ui.Row().Key("font-grid").Style(s.Wrap(true), s.Gap(gapPage), s.Padding(gapField, 0, gapField, 0), s.Align(s.Start)).Children(func() {
+
 				for index, item := range []struct {
 					label  string
 					value  *float64
@@ -300,112 +312,126 @@ func (a *desktop) settingsGeneralContent(c *ui.Context, selected int) {
 					{locales.Text("辅助文字"), &a.settings.FontAux, 10, 20},
 				} {
 					item := item
-					ui.Field(c.Key(index), item.label, func() {
-						uikit.NumberInput(c, "number", item.label, item.value, item.lo, item.hi, 0.5, a.secondaryInk()).FillWidth()
-					}).Basis(settingsNumberWidth - gapPage*2).Grow(1).MaxWidth(settingsNumberWidth).MinWidth(0)
+					ui.Field(item.label, func() {
+						uikit.NumberInput("number", item.label, item.value, item.lo, item.hi, 0.5, a.secondaryInk()).Style(s.Width(s.Fill))
+					}).Key(index).
+						Style(s.Basis(settingsNumberWidth-gapPage*2), s.Grow(1), s.MaxWidth(settingsNumberWidth), s.MinWidth(0))
 				}
 			})
 		})
 	}
 	if selected == 1 {
-		a.settingsCard(c, "settings-prompt", locales.Text("自定义提示词"), locales.Text("会随每次对话一起发送给模型，例如语言、回复长度与编码偏好。"), func() {
-			textArea(c, "custom-prompt", locales.Text("自定义提示词"), locales.Text("例如：请用中文回答、保持回复简洁"), &a.configDraft.CustomPrompt, 240)
+		a.settingsCard("settings-prompt", locales.Text("自定义提示词"), locales.Text("会随每次对话一起发送给模型，例如语言、回复长度与编码偏好。"), func() {
+			textArea("custom-prompt", locales.Text("自定义提示词"), locales.Text("例如：请用中文回答、保持回复简洁"), &a.configDraft.CustomPrompt, 240)
 		})
 	}
 	if selected == 2 {
-		a.settingsCard(c, "settings-paths", locales.Text("运行环境与请求标识"), "", func() {
+		a.settingsCard("settings-paths", locales.Text("运行环境与请求标识"), "", func() {
 			if runtime.GOOS == "windows" {
-				a.settingsRow(c, "git-bash-row", locales.Text("Git Bash 路径"), locales.Text("留空自动检测；例如 C:\\Program Files\\Git\\bin\\bash.exe。"), settingsControlWidth, func() ui.Element {
-					return textField(c, "git-bash", locales.Text("留空自动检测"), locales.Text("Git Bash 路径"), &a.configDraft.GitBashPath).FillWidth()
+				a.settingsRow("git-bash-row", locales.Text("Git Bash 路径"), locales.Text("留空自动检测；例如 C:\\Program Files\\Git\\bin\\bash.exe。"), settingsControlWidth, func() ui.Element {
+					return textField("git-bash", locales.Text("留空自动检测"), locales.Text("Git Bash 路径"), &a.configDraft.GitBashPath).Style(s.Width(s.Fill))
 				})
 			}
-			a.settingsRow(c, "user-agent-row", "User-Agent", locales.Text("可选预设或自定义；仅用于模型 API 请求，HTTP 工具不受影响。"), settingsControlWidth, func() ui.Element {
+			a.settingsRow("user-agent-row", "User-Agent", locales.Text("可选预设或自定义；仅用于模型 API 请求，HTTP 工具不受影响。"), settingsControlWidth, func() ui.Element {
 				uaPresets := []string{defaultUserAgentOption, "Codex CLI", "Claude Code", "OpenCode", "Pi"}
-				return uikit.ComboboxField(c.Key("user-agent"), a.configDraft.UserAgent, uaPresets, "User-Agent", uaPresets[0], func(value string) { a.configDraft.UserAgent = value }, a.secondaryInk()).FillWidth()
+				return uikit.ComboboxField(a.configDraft.UserAgent, uaPresets, "User-Agent", uaPresets[0], func(value string) { a.configDraft.UserAgent = value }, a.secondaryInk()).Key("user-agent").Style(s.Width(s.Fill))
 			})
 		})
 	}
 	if selected == 3 {
-		a.settingsCard(c, "settings-execution", locales.Text("请求与执行"), locales.Text("控制请求失败后的重试，以及同时运行的工具数量。"), func() {
-			a.settingsRow(c, "llm-retries-row", locales.Text("LLM 请求重试次数"), locales.Text("0 表示不重试；默认 6 次，最多 10 次。"), settingsNumberWidth, func() ui.Element {
-				return uikit.NumberInput(c, "llm-retries", locales.Text("LLM 请求重试次数"), &a.settings.Retries, 0, 10, 1, a.secondaryInk())
+		a.settingsCard("settings-execution", locales.Text("请求与执行"), locales.Text("控制请求失败后的重试，以及同时运行的工具数量。"), func() {
+			a.settingsRow("llm-retries-row", locales.Text("LLM 请求重试次数"), locales.Text("0 表示不重试；默认 6 次，最多 10 次。"), settingsNumberWidth, func() ui.Element {
+				return uikit.NumberInput("llm-retries", locales.Text("LLM 请求重试次数"), &a.settings.Retries, 0, 10, 1, a.secondaryInk())
 			})
-			a.settingsRow(c, "tool-concurrency-row", locales.Text("工具执行并发度"), locales.Text("同时执行的工具数，范围 1–16，默认 4。"), settingsNumberWidth, func() ui.Element {
-				return uikit.NumberInput(c, "tool-concurrency", locales.Text("工具执行并发度"), &a.settings.Concurrency, 1, 16, 1, a.secondaryInk())
+			a.settingsRow("tool-concurrency-row", locales.Text("工具执行并发度"), locales.Text("同时执行的工具数，范围 1–16，默认 4。"), settingsNumberWidth, func() ui.Element {
+				return uikit.NumberInput("tool-concurrency", locales.Text("工具执行并发度"), &a.settings.Concurrency, 1, 16, 1, a.secondaryInk())
 			})
 		})
-		a.settingsCard(c, "settings-session-headers", locales.Text("会话请求头"), locales.Text("保存后对后续任务生效；手动配置的同名请求头不受影响。"), func() {
-			if sw := a.settingsSwitch(c, "send-session-id", locales.Text("自动发送 session-id"), locales.Text("用于同一会话的后端路由与缓存复用，默认开启。"), &a.settings.SendSessionID); sw.Changed() && !a.settings.SendSessionID {
+		a.settingsCard("settings-session-headers", locales.Text("会话请求头"), locales.Text("保存后对后续任务生效；手动配置的同名请求头不受影响。"), func() {
+
+			a.settingsSwitch("send-session-id", locales.Text("自动发送 session-id"), locales.Text("用于同一会话的后端路由与缓存复用，默认开启。"), &a.settings.SendSessionID).OnChange(func() {
+				if a.settings.SendSessionID {
+					return
+				}
 				a.settings.SendSessionID = true
 				a.settings.SessionHeaderToDisable = "session-id"
-				a.settings.SessionHeaderConfirmOpen = true
-			}
-			if sw := a.settingsSwitch(c, "send-x-session-id", locales.Text("自动发送 x-session-id"), locales.Text("与 session-id 使用同一会话标识，可独立关闭，默认开启。"), &a.settings.SendXSessionID); sw.Changed() && !a.settings.SendXSessionID {
+				a.setSurface(&a.settings.SessionHeaderConfirmOpen, true)
+				a.touchUI("settings")
+			})
+			a.settingsSwitch("send-x-session-id", locales.Text("自动发送 x-session-id"), locales.Text("与 session-id 使用同一会话标识，可独立关闭，默认开启。"), &a.settings.SendXSessionID).OnChange(func() {
+				if a.settings.SendXSessionID {
+					return
+				}
 				a.settings.SendXSessionID = true
 				a.settings.SessionHeaderToDisable = "x-session-id"
-				a.settings.SessionHeaderConfirmOpen = true
-			}
+				a.setSurface(&a.settings.SessionHeaderConfirmOpen, true)
+				a.touchUI("settings")
+			})
 		})
 	}
 	if selected == 5 {
-		a.settingsVoiceInput(c)
+		a.settingsVoiceInput()
 	}
 	if selected == 4 {
-		a.settingsCard(c, "settings-app", locales.Text("应用更新"), locales.Text("检查新版本与查看更新日志。"), func() {
+		a.settingsCard("settings-app", locales.Text("应用更新"), locales.Text("检查新版本与查看更新日志。"), func() {
 			if runtime.GOOS == "windows" {
-				a.settingsSwitch(c, "auto-update", locales.Text("自动更新"), locales.Text("有新版本时后台下载，完成提示重启。"), &a.settings.AutoUpdate)
+				a.settingsSwitch("auto-update", locales.Text("自动更新"), locales.Text("有新版本时后台下载，完成提示重启。"), &a.settings.AutoUpdate)
 			}
-			ui.Row(c).Wrap().Gap(gapField).PaddingY(gapSection).Children(func() {
-				settingsAction(c, locales.Text("检查更新")).OnClick(func() {
+			ui.Row().Style(s.Wrap(true), s.Gap(gapField), s.Padding(gapSection, 0, gapSection, 0)).Children(func() {
+				settingsAction(locales.Text("检查更新")).OnClick(func() {
 					a.settings.UpdateNote = locales.Text("正在检查…")
 					a.checkUpdates(false)
 				})
 				if strings.TrimSpace(a.upd.ReleaseBody) != "" {
-					settingsAction(c, locales.Text("查看更新日志")).OnClick(func() { a.settings.Tab = "版本亮点" })
+					settingsAction(locales.Text("查看更新日志")).OnClick(func() { a.settings.Tab = "版本亮点" })
 				}
 			})
 		})
-		a.settingsCard(c, "settings-startup", locales.Text("启动"), "", func() {
-			a.settingsSwitch(c, "autostart", locales.Text("开机自启"), locales.Text("登录系统时自动启动 Ally，新用户默认开启。"), &a.settings.Autostart)
+		a.settingsCard("settings-startup", locales.Text("启动"), "", func() {
+			a.settingsSwitch("autostart", locales.Text("开机自启"), locales.Text("登录系统时自动启动 Ally，新用户默认开启。"), &a.settings.Autostart)
 		})
-		a.settingsCloseBehavior(c)
+		a.settingsCloseBehavior()
 	}
 }
 
-func (a *desktop) settingsCompactThreshold(c *ui.Context) {
+func (a *desktop) settingsCompactThreshold() {
 	note := fmt.Sprintf(locales.Text("当前 %.0f%%；范围 20%%–95%%，默认 60%%。按模型上下文窗口的占用比例触发。"), a.settings.Threshold*100)
 	if a.settings.ThresholdMode == backend.CompactThresholdModeTokens {
 		note = locales.Text("超过指定 token 数时触发，不随模型窗口变化。范围 1–10,000,000，默认 300,000 tokens。")
 	}
-	a.settingsRow(c, "compact-threshold-row", locales.Text("上下文自动压缩阈值"), note, settingsControlWidth, func() ui.Element {
-		return ui.Column(c.Key("compact-threshold-controls")).FillWidth().Gap(gapField).Children(func() {
+	a.settingsRow("compact-threshold-row", locales.Text("上下文自动压缩阈值"), note, settingsControlWidth, func() ui.Element {
+		return ui.Column().Key("compact-threshold-controls").Style(s.Width(s.Fill), s.Gap(gapField)).Children(func() {
 			modes := []uikit.RadioOption[string]{{Value: compactThresholdModes[0].Value, Label: locales.Text(compactThresholdModes[0].Label)}, {Value: compactThresholdModes[1].Value, Label: locales.Text(compactThresholdModes[1].Label)}}
-			uikit.Radios(c.Key("compact-threshold-mode"), &a.settings.ThresholdMode, modes, false)
+
+			uikit.Radios(&a.settings.ThresholdMode, modes, false).Key("compact-threshold-mode").OnChange(func() { a.touchUI("settings") })
 			if a.settings.ThresholdMode == backend.CompactThresholdModeTokens {
-				uikit.NumberInput(c, "compact-threshold-tokens", locales.Text("压缩阈值（tokens）"), &a.settings.ThresholdTokens, 1, backend.MaxCompactThresholdTokens, 50_000, a.secondaryInk()).AlignSelf(ui.End)
+				uikit.NumberInput("compact-threshold-tokens", locales.Text("压缩阈值（tokens）"), &a.settings.ThresholdTokens, 1, backend.MaxCompactThresholdTokens, 50_000, a.secondaryInk()).Style(s.AlignSelf(s.End))
 			} else {
-				uikit.Slider(c.Key("compact-threshold"), &a.settings.Threshold, 0.2, 0.95).Label(locales.Text("压缩阈值")).FillWidth()
+				uikit.Slider(&a.settings.Threshold, 0.2, 0.95).Key("compact-threshold").Label(locales.Text("压缩阈值")).Style(s.Width(s.Fill))
 			}
 		})
 	})
 }
 
-func (a *desktop) sessionHeaderConfirmDialog(c *ui.Context) {
+func (a *desktop) sessionHeaderConfirmDialog() {
 	if !a.settings.SessionHeaderConfirmOpen {
 		return
 	}
 	header := a.settings.SessionHeaderToDisable
 	closeDialog := func() {
-		a.settings.SessionHeaderConfirmOpen = false
+		a.setSurface(&a.settings.SessionHeaderConfirmOpen, false)
+		a.touchUI("settings")
 		a.settings.SessionHeaderToDisable = ""
 	}
-	dialog := modalCard(c.Key("session-header-confirm"), &a.settings.SessionHeaderConfirmOpen, widthModalSmall, func() {
-		modalTitle(c, locales.Text("关闭 ")+header+locales.Text(" 请求头？"), "")
-		ui.Text(c, locales.Text("关闭后，OpenCode、GPT（ChatGPT）和 OpenRouter 等服务的会话路由可能受到影响，严重降低缓存命中率，并可能导致请求不稳定或可用性下降。实际影响取决于服务端实现，建议保持开启。")).
-			FontSize(fsSmall).TextColor(a.secondaryInk()).LineHeight(1.5).Selectable()
-		modalActions(c, func() {
-			flat(c, locales.Text("取消")).OnClick(closeDialog)
-			primary(c, locales.Text("继续关闭")).OnClick(func() {
+
+	a.modalCard(&a.settings.SessionHeaderConfirmOpen, widthModalSmall, func() {
+		modalTitle(locales.Text("关闭 ")+header+locales.Text(" 请求头？"), "")
+
+		ui.Text(locales.Text("关闭后，OpenCode、GPT（ChatGPT）和 OpenRouter 等服务的会话路由可能受到影响，严重降低缓存命中率，并可能导致请求不稳定或可用性下降。实际影响取决于服务端实现，建议保持开启。")).
+			Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.LineHeight(1.5)).Selectable()
+		modalActions(func() {
+			flat(locales.Text("取消")).OnClick(closeDialog)
+			primary(locales.Text("继续关闭")).OnClick(func() {
 				switch header {
 				case "session-id":
 					a.settings.SendSessionID = false
@@ -415,33 +441,36 @@ func (a *desktop) sessionHeaderConfirmDialog(c *ui.Context) {
 				closeDialog()
 			})
 		})
-	})
-	if dialog.Dismissed() || !a.settings.SessionHeaderConfirmOpen {
+	}, func() {
 		a.settings.SessionHeaderToDisable = ""
-	}
+	})
 }
 
 // settingsCloseBehavior is the close-button preference: the tray is how a hidden
 // window comes back, so with no tray the button always quits and the note says so
 // instead of offering a switch that cannot apply.
-func (a *desktop) settingsCloseBehavior(c *ui.Context) {
-	a.settingsCard(c, "settings-close", locales.Text("关闭窗口行为"), locales.Text("右上角关闭按钮的行为；程序在托盘中运行时，左键图标可重新打开窗口。"), func() {
+func (a *desktop) settingsCloseBehavior() {
+	a.settingsCard("settings-close", locales.Text("关闭窗口行为"), locales.Text("右上角关闭按钮的行为；程序在托盘中运行时，左键图标可重新打开窗口。"), func() {
 		note := locales.Text("关闭后程序仍在后台运行，左键托盘图标可恢复窗口；关闭此选项时关闭按钮直接退出程序。")
 		if a.tray == nil {
 			note = locales.Text("当前系统托盘不可用，关闭按钮始终退出程序。")
 		}
-		if sw := a.settingsSwitch(c, "close-to-tray", locales.Text("最小化到系统托盘"), note, &a.prefs.CloseToTray); sw.Changed() {
-			a.savePrefs()
+		{
+
+			sw := a.settingsSwitch("close-to-tray", locales.Text("最小化到系统托盘"), note, &a.prefs.CloseToTray)
+			sw.OnChange(func() {
+				a.savePrefs()
+			})
 		}
 	})
 }
 
-func (a *desktop) settingsVoiceInput(c *ui.Context) {
+func (a *desktop) settingsVoiceInput() {
 	if !voiceInputSupported() {
-		a.settingsCard(c, "settings-voice-input", locales.Text("语音输入"), locales.Text("仅支持 Windows 桌面版"), func() {})
+		a.settingsCard("settings-voice-input", locales.Text("语音输入"), locales.Text("仅支持 Windows 桌面版"), func() {})
 		return
 	}
-	a.settingsCard(c, "settings-voice-input", locales.Text("语音输入"), locales.Text("选择转写模型与麦克风，按住快捷键说话，松开后填入输入框。"), func() {
+	a.settingsCard("settings-voice-input", locales.Text("语音输入"), locales.Text("选择转写模型与麦克风，按住快捷键说话，松开后填入输入框。"), func() {
 		// TTS models cannot drive dictation; preserve the ASR-only choices.
 		options := make([]uikit.Option, 0, len(a.config.VoiceModels))
 		for _, model := range a.config.VoiceModels {
@@ -451,7 +480,7 @@ func (a *desktop) settingsVoiceInput(c *ui.Context) {
 			options = append(options, uikit.Option{Value: model.ID, Label: voiceModelLabel(model)})
 		}
 		if len(options) == 0 {
-			fieldNote(c, locales.Text("请先在模型页添加 ASR 模型"), a.secondaryInk())
+			fieldNote(locales.Text("请先在模型页添加 ASR 模型"), a.secondaryInk())
 			return
 		}
 		selected := a.prefs.VoiceModelID
@@ -459,8 +488,9 @@ func (a *desktop) settingsVoiceInput(c *ui.Context) {
 		if !voiceModelIDExistsInOptions(options, selected) {
 			selected = options[0].Value
 		}
-		a.settingsRow(c, "voice-model-row", locales.Text("语音模型"), locales.Text("仅列出可用于听写的 ASR 模型。"), settingsControlWidth, func() ui.Element {
-			return uikit.SelectField(c.Key("voice-input-model"), &selected, options, a.secondaryInk()).Label(locales.Text("语音模型")).FillWidth().OnChange(func() {
+		a.settingsRow("voice-model-row", locales.Text("语音模型"), locales.Text("仅列出可用于听写的 ASR 模型。"), settingsControlWidth, func() ui.Element {
+
+			return uikit.SelectField(&selected, options, a.secondaryInk()).Key("voice-input-model").Label(locales.Text("语音模型")).Style(s.Width(s.Fill)).OnChange(func() {
 				if selected != stored {
 					a.prefs.VoiceModelID = selected
 					a.savePrefs()
@@ -478,23 +508,24 @@ func (a *desktop) settingsVoiceInput(c *ui.Context) {
 		if !foundDevice {
 			deviceOptions = append(deviceOptions, uikit.Option{Value: deviceID, Label: locales.Text("已选设备不可用（请选择其他设备）")})
 		}
-		a.settingsRow(c, "voice-device-row", locales.Text("输入设备"), locales.Text("跟随系统默认，或固定一个麦克风。"), settingsControlWidth, func() ui.Element {
-			return ui.Column(c).FillWidth().Gap(gapField).Children(func() {
-				ui.Row(c.Key("voice-input-device-row")).FillWidth().Gap(gapField).Children(func() {
-					uikit.SelectField(c.Key("voice-input-device"), &deviceID, deviceOptions, a.secondaryInk()).Label(locales.Text("输入设备")).Grow(1).MinWidth(0).OnChange(func() {
+		a.settingsRow("voice-device-row", locales.Text("输入设备"), locales.Text("跟随系统默认，或固定一个麦克风。"), settingsControlWidth, func() ui.Element {
+			return ui.Column().Style(s.Width(s.Fill), s.Gap(gapField)).Children(func() {
+				ui.Row().Key("voice-input-device-row").Style(s.Width(s.Fill), s.Gap(gapField)).Children(func() {
+					uikit.SelectField(&deviceID, deviceOptions, a.secondaryInk()).Key("voice-input-device").Label(locales.Text("输入设备")).Style(s.Grow(1)).Style(s.MinWidth(0)).OnChange(func() {
 						if deviceID != a.prefs.VoiceInputDeviceID {
 							a.selectVoiceInputDevice(deviceID)
 						}
 					})
-					cardFlat(c, locales.Text("刷新设备")).OnClick(func() { a.refreshVoiceInputDevices() })
-					ui.Box(c).Size(14, 14).Shrink(0).Children(func() {
+					cardFlat(locales.Text("刷新设备")).OnClick(func() { a.refreshVoiceInputDevices() })
+					ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).Children(func() {
+
 						if a.voiceInputDevicesBusy {
-							ui.Spinner(c).Size(13, 13)
+							ui.Spinner().Style(s.Width(13), s.Height(13))
 						}
 					})
 				})
 				if a.voiceInputDevicesError != "" {
-					inlineError(c, "voice-input-device-error", a.voiceInputDevicesError)
+					inlineError("voice-input-device-error", a.voiceInputDevicesError)
 				}
 			})
 		})
@@ -505,29 +536,30 @@ func (a *desktop) settingsVoiceInput(c *ui.Context) {
 			hotkeyPlaceholder = locales.Text("请按下快捷键组合…")
 			hotkeyNote = locales.Text("正在录入：按下想要的组合，全部松开后生效；Esc 取消。")
 		}
-		a.settingsRow(c, "voice-hotkey-row", locales.Text("按住录音快捷键"), hotkeyNote, settingsControlWidth, func() ui.Element {
-			return ui.Row(c).Wrap().Gap(gapField).Children(func() {
-				ui.Row(c.Key("voice-hotkey-keys-row")).Gap(gapInline).Children(func() {
-					a.hotkeyKeycaps(c, hotkeyParts, hotkeyPlaceholder)
+		a.settingsRow("voice-hotkey-row", locales.Text("按住录音快捷键"), hotkeyNote, settingsControlWidth, func() ui.Element {
+			return ui.Row().Style(s.Wrap(true), s.Gap(gapField)).Children(func() {
+				ui.Row().Key("voice-hotkey-keys-row").Style(s.Gap(gapInline)).Children(func() {
+					a.hotkeyKeycaps(hotkeyParts, hotkeyPlaceholder)
 				})
 				if a.voiceHotkeyCapturing {
-					cardFlat(c, locales.Text("取消更换")).OnClick(func() { a.finishVoiceHotkeyCapture("") })
+					cardFlat(locales.Text("取消更换")).OnClick(func() { a.finishVoiceHotkeyCapture("") })
 				} else {
-					cardFlat(c, locales.Text("更换")).OnClick(func() { a.beginVoiceHotkeyCapture() })
+					cardFlat(locales.Text("更换")).OnClick(func() { a.beginVoiceHotkeyCapture() })
 				}
 			})
 		})
-		a.settingsRow(c, "voice-modifier-sides", locales.Text("修饰键"), voiceModifierSidesNote(a.prefs.VoiceModifierLeft, a.prefs.VoiceModifierRight), settingsControlWidth, func() ui.Element {
-			return uikit.OptionGroup(c).Children(func() {
-				choiceButton(c, "voice-modifier-left", locales.Text("左"), a.prefs.VoiceModifierLeft, c.Theme().Accent).OnClick(func() {
+		a.settingsRow("voice-modifier-sides", locales.Text("修饰键"), voiceModifierSidesNote(a.prefs.VoiceModifierLeft, a.prefs.VoiceModifierRight), settingsControlWidth, func() ui.Element {
+			return uikit.OptionGroup().Children(func() {
+				choiceButton("voice-modifier-left", locales.Text("左"), a.prefs.VoiceModifierLeft, s.Palette.Accent).OnClick(func() {
 					a.setVoiceModifierSide(!a.prefs.VoiceModifierLeft, a.prefs.VoiceModifierRight)
 				})
-				choiceButton(c, "voice-modifier-right", locales.Text("右"), a.prefs.VoiceModifierRight, c.Theme().Accent).OnClick(func() {
+				choiceButton("voice-modifier-right", locales.Text("右"), a.prefs.VoiceModifierRight, s.Palette.Accent).OnClick(func() {
 					a.setVoiceModifierSide(a.prefs.VoiceModifierLeft, !a.prefs.VoiceModifierRight)
 				})
 			})
 		})
-		if sw := a.settingsSwitch(c, "voice-input-enabled", locales.Text("语音输入"), locales.Text("按住快捷键说话，松开后转写并填入输入框。"), &a.prefs.VoiceInputEnabled); sw.Changed() {
+
+		a.settingsSwitch("voice-input-enabled", locales.Text("语音输入"), locales.Text("按住快捷键说话，松开后转写并填入输入框。"), &a.prefs.VoiceInputEnabled).OnChange(func() {
 			if a.prefs.VoiceInputEnabled {
 				if !voiceModelIDExists(a.config.VoiceModels, selected) {
 					a.prefs.VoiceInputEnabled = false
@@ -538,21 +570,21 @@ func (a *desktop) settingsVoiceInput(c *ui.Context) {
 			}
 			a.savePrefs()
 			a.configureVoiceInput()
-		}
+		})
 	})
 }
 
 // ---- Advanced ------------------------------------------------------------
 
-func (a *desktop) settingsAdvanced(c *ui.Context) {
-	selected := a.settingsModule(c, "settingsAdvanced", locales.Text("代码校验"), locales.Text("页面显隐"))
+func (a *desktop) settingsAdvanced() {
+	selected := a.settingsModule("settingsAdvanced", locales.Text("代码校验"), locales.Text("页面显隐"))
 
-	a.settingsContent(c, func() { a.settingsAdvancedContent(c, selected) })
+	a.settingsContent(func() { a.settingsAdvancedContent(selected) })
 }
 
-func (a *desktop) settingsAdvancedContent(c *ui.Context, selected int) {
+func (a *desktop) settingsAdvancedContent(selected int) {
 	if selected == 0 {
-		a.settingsCard(c, "settings-validation", locales.Text("自动代码校验"), locales.Text("写入文件后做轻量语法检查，默认全部关闭。"), func() {
+		a.settingsCard("settings-validation", locales.Text("自动代码校验"), locales.Text("写入文件后做轻量语法检查，默认全部关闭。"), func() {
 			languages := []struct{ key, label, note string }{
 				{"Python", "Python", locales.Text("对改动的 .py 执行语法检查（py_compile）。")},
 				{"Go", "Go", locales.Text("对受影响包执行 go vet，不下载依赖。")},
@@ -566,22 +598,30 @@ func (a *desktop) settingsAdvancedContent(c *ui.Context, selected int) {
 			}
 			for _, lang := range languages {
 				v := a.settings.Validation[lang.key]
-				if sw := a.settingsSwitch(c, "validation-"+lang.key, lang.label, lang.note, &v); sw.Changed() {
-					a.settings.Validation[lang.key] = v
+				{
+
+					sw := a.settingsSwitch("validation-"+lang.key, lang.label, lang.note, &v)
+					sw.OnChange(func() {
+						a.settings.Validation[lang.key] = v
+					})
 				}
 			}
 		})
 	}
 	if selected == 1 {
-		a.settingsCard(c, "settings-visibility", locales.Text("页面显隐"), locales.Text("隐藏后左侧菜单不再显示该入口；Agent 与设置始终保留。"), func() {
+		a.settingsCard("settings-visibility", locales.Text("页面显隐"), locales.Text("隐藏后左侧菜单不再显示该入口；Agent 与设置始终保留。"), func() {
 			for _, mode := range baseModes {
 				if mode.id == "chat" || mode.id == "plugins" {
 					continue
 				}
 				mode := mode
 				visible := !modeHiddenIn(a.configDraft.HiddenModes, mode.id)
-				if sw := a.settingsSwitch(c, "visible-"+mode.id, mode.label, "", &visible); sw.Changed() {
-					a.setModeVisible(mode.id, visible)
+				{
+
+					sw := a.settingsSwitch("visible-"+mode.id, mode.label, "", &visible)
+					sw.OnChange(func() {
+						a.setModeVisible(mode.id, visible)
+					})
 				}
 			}
 		})
@@ -605,61 +645,67 @@ func (a *desktop) setModeVisible(id string, visible bool) {
 
 // ---- Network -------------------------------------------------------------
 
-func (a *desktop) settingsNetwork(c *ui.Context) {
-	a.settingsCard(c, "settings-proxy", locales.Text("网络代理"), locales.Text("应用于模型、HTTP 工具、MCP、命令和后台服务。"), func() {
-		if mode := a.settingsRow(c, "proxy-mode-row", locales.Text("代理模式"), locales.Text("关闭代理、跟随系统，或手动填写地址。"), settingsControlWidth, func() ui.Element {
-			return segmentedInk(c, "proxy-mode", &a.settings.ProxyModeIndex, a.secondaryInk(), locales.Text("关闭代理"), locales.Text("跟随系统代理"), locales.Text("手动代理"))
-		}); mode.Changed() {
-			a.configDraft.ProxyMode = []string{"off", "system", "manual"}[a.settings.ProxyModeIndex]
-			if a.configDraft.ProxyMode == "system" {
-				a.detectProxy()
-			}
+func (a *desktop) settingsNetwork() {
+	a.settingsCard("settings-proxy", locales.Text("网络代理"), locales.Text("应用于模型、HTTP 工具、MCP、命令和后台服务。"), func() {
+		{
+
+			mode := a.settingsRow("proxy-mode-row", locales.Text("代理模式"), locales.Text("关闭代理、跟随系统，或手动填写地址。"), settingsControlWidth, func() ui.Element {
+				return segmentedInk("proxy-mode", &a.settings.ProxyModeIndex, a.secondaryInk(), locales.Text("关闭代理"), locales.Text("跟随系统代理"), locales.Text("手动代理"))
+			})
+			mode.OnChange(func() {
+				a.configDraft.ProxyMode = []string{"off", "system", "manual"}[a.settings.ProxyModeIndex]
+				if a.configDraft.ProxyMode == "system" {
+					a.detectProxy()
+				}
+			})
 		}
+
 		if a.configDraft.ProxyMode == "manual" {
-			a.settingsRow(c, "proxy-url-row", locales.Text("代理地址"), locales.Text("例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7891。"), settingsControlWidth, func() ui.Element {
-				return ui.Column(c).FillWidth().Gap(gapField).Children(func() {
-					textField(c, "proxy-url", "http://127.0.0.1:7890", locales.Text("代理地址"), &a.configDraft.ProxyURL).FillWidth()
+			a.settingsRow("proxy-url-row", locales.Text("代理地址"), locales.Text("例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7891。"), settingsControlWidth, func() ui.Element {
+				return ui.Column().Style(s.Width(s.Fill), s.Gap(gapField)).Children(func() {
+					textField("proxy-url", "http://127.0.0.1:7890", locales.Text("代理地址"), &a.configDraft.ProxyURL).Style(s.Width(s.Fill))
 					if a.configDraft.ProxyURL != "" && !validProxyURL(a.configDraft.ProxyURL) {
-						inlineError(c, "proxy-error", locales.Text("请输入有效的 HTTP、HTTPS 或 SOCKS5 代理地址；填写完整后自动生效。"))
+						inlineError("proxy-error", locales.Text("请输入有效的 HTTP、HTTPS 或 SOCKS5 代理地址；填写完整后自动生效。"))
 					}
 				})
 			})
 		}
 		if a.configDraft.ProxyMode != "off" {
-			a.settingsRow(c, "proxy-no-proxy-row", locales.Text("不使用代理的地址"), locales.Text("多个地址用逗号分隔，例如 localhost,127.0.0.1,::1。"), settingsControlWidth, func() ui.Element {
-				return textField(c, "proxy-no-proxy", "localhost,127.0.0.1,::1", locales.Text("不使用代理的地址"), &a.configDraft.ProxyNoProxy).FillWidth()
+			a.settingsRow("proxy-no-proxy-row", locales.Text("不使用代理的地址"), locales.Text("多个地址用逗号分隔，例如 localhost,127.0.0.1,::1。"), settingsControlWidth, func() ui.Element {
+				return textField("proxy-no-proxy", "localhost,127.0.0.1,::1", locales.Text("不使用代理的地址"), &a.configDraft.ProxyNoProxy).Style(s.Width(s.Fill))
 			})
 		}
-		ui.Column(c).PaddingY(gapSection).Gap(gapSection).Children(func() {
-			ui.Row(c).Wrap().Gap(gapField).Children(func() {
-				settingsAction(c, locales.Text("检测系统代理")).OnClick(func() { a.detectProxy() })
-				settingsAction(c, locales.Text("测试连接")).Disabled(a.configDraft.ProxyMode == "off").OnClick(func() { a.testProxy() })
-				ui.Box(c).Size(14, 14).Shrink(0).Children(func() {
+		ui.Column().Style(s.Padding(gapSection, 0, gapSection, 0), s.Gap(gapSection)).Children(func() {
+			ui.Row().Style(s.Wrap(true), s.Gap(gapField)).Children(func() {
+				settingsAction(locales.Text("检测系统代理")).OnClick(func() { a.detectProxy() })
+				settingsAction(locales.Text("测试连接")).Disabled(a.configDraft.ProxyMode == "off").OnClick(func() { a.testProxy() })
+				ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).Children(func() {
+
 					if a.settings.ProxyBusy {
-						ui.Spinner(c).Size(13, 13)
+						ui.Spinner().Style(s.Width(13), s.Height(13))
 					}
 				})
 			})
-			fieldNote(c, a.settings.ProxyNote, a.secondaryInk())
+			fieldNote(a.settings.ProxyNote, a.secondaryInk())
 		})
 	})
 	if a.settings.Proxy.Enabled || a.settings.Proxy.Error != "" {
-		a.settingsCard(c, "settings-proxy-result", locales.Text("代理检测结果"), "", func() {
+		a.settingsCard("settings-proxy-result", locales.Text("代理检测结果"), "", func() {
 			if a.settings.Proxy.Error != "" {
-				notice(c, "error", a.settings.Proxy.Error, a.secondaryInk())
+				notice("error", a.settings.Proxy.Error, a.secondaryInk())
 			}
-			kv(c, locales.Text("来源"), a.settings.Proxy.Source, a.secondaryInk())
-			kv(c, "HTTP", a.settings.Proxy.HTTPProxy, a.secondaryInk())
-			kv(c, "HTTPS", a.settings.Proxy.HTTPSProxy, a.secondaryInk())
-			kv(c, "NO_PROXY", a.settings.Proxy.NoProxy, a.secondaryInk())
+			kv(locales.Text("来源"), a.settings.Proxy.Source, a.secondaryInk())
+			kv("HTTP", a.settings.Proxy.HTTPProxy, a.secondaryInk())
+			kv("HTTPS", a.settings.Proxy.HTTPSProxy, a.secondaryInk())
+			kv("NO_PROXY", a.settings.Proxy.NoProxy, a.secondaryInk())
 			if a.settings.Proxy.PACURL != "" {
-				kv(c, "PAC", a.settings.Proxy.PACURL, a.secondaryInk())
-				notice(c, "warn", locales.Text("检测到 PAC 自动配置，但当前版本暂不执行 PAC 脚本。"), a.secondaryInk())
+				kv("PAC", a.settings.Proxy.PACURL, a.secondaryInk())
+				notice("warn", locales.Text("检测到 PAC 自动配置，但当前版本暂不执行 PAC 脚本。"), a.secondaryInk())
 			}
 		})
 	}
-	a.settingsCard(c, "settings-private-network", locales.Text("内网访问"), "", func() {
-		a.settingsSwitch(c, "allow-private", locales.Text("允许访问内网地址"), locales.Text("允许 HTTP 工具与 MCP 访问内网。关闭后，HTTP/SSE 连接将拒绝 localhost 和内网地址。"), &a.settings.AllowPrivate)
+	a.settingsCard("settings-private-network", locales.Text("内网访问"), "", func() {
+		a.settingsSwitch("allow-private", locales.Text("允许访问内网地址"), locales.Text("允许 HTTP 工具与 MCP 访问内网。关闭后，HTTP/SSE 连接将拒绝 localhost 和内网地址。"), &a.settings.AllowPrivate)
 	})
 }
 
@@ -728,19 +774,20 @@ const fenceRuleDot float32 = 5
 // the 13px text, and a rule that wraps keeps its dot on the first line.
 func fenceRuleLine() float32 { return fsSmall * 1.6 }
 
-func fenceRule(c *ui.Context, text string) {
-	ui.Row(c).Gap(gapField).AlignItems(ui.Start).Children(func() {
-		ui.Box(c).Width(fenceRuleDot).Height(fenceRuleLine()).Center().Shrink(0).Children(func() {
-			ui.Box(c).Size(fenceRuleDot, fenceRuleDot).Radius(fenceRuleDot / 2).Background(c.Theme().Accent)
+func fenceRule(text string) {
+	ui.Row().Style(s.Gap(gapField), s.Align(s.Start)).Children(func() {
+
+		ui.Box().Style(s.Width(fenceRuleDot), s.Height(fenceRuleLine()), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Box().Style(s.Width(fenceRuleDot), s.Height(fenceRuleDot), s.Radius(fenceRuleDot/2), s.Background(s.Palette.Accent))
 		})
-		ui.Text(c, text).FontSize(fsSmall).LineHeight(1.6)
+		ui.Text(text).Style(s.FontSize(fsSmall), s.LineHeight(1.6))
 	})
 }
 
-func (a *desktop) settingsFence(c *ui.Context) {
-	card(c, "settings-fence", func() {
-		sectionTitle(c, locales.Text("安全围栏机制"))
-		fieldNote(c, locales.Text("命令与文件改动统一受以下规则约束，模型无法绕过。"), a.secondaryInk())
+func (a *desktop) settingsFence() {
+	card("settings-fence", func() {
+		sectionTitle(locales.Text("安全围栏机制"))
+		fieldNote(locales.Text("命令与文件改动统一受以下规则约束，模型无法绕过。"), a.secondaryInk())
 		rules := []string{
 			locales.Text("删除命令一律拦下，改用 delete 工具。"),
 			locales.Text("写入工作区之外已存在的目标一律拦下。"),
@@ -756,67 +803,72 @@ func (a *desktop) settingsFence(c *ui.Context) {
 			locales.Text("更新包在应用前校验摘要与来源。"),
 		}
 		for _, rule := range rules {
-			fenceRule(c, rule)
+			fenceRule(rule)
 		}
 	})
 }
 
 // ---- API service ---------------------------------------------------------
 
-func (a *desktop) settingsAPI(c *ui.Context) {
-	a.settingsCard(c, "settings-api", locales.Text("API 服务"), locales.Text("仅监听 127.0.0.1，供本机工具调用；请求需带 Bearer Token。"), func() {
+func (a *desktop) settingsAPI() {
+	c := ui.Current()
+	a.settingsCard("settings-api", locales.Text("API 服务"), locales.Text("仅监听 127.0.0.1，供本机工具调用；请求需带 Bearer Token。"), func() {
 		enabled := a.settings.API.Enabled
-		a.settingsRow(c, "api-enabled", locales.Text("启用 API 服务"), locales.Text("启动或停止本机 API 监听。"), 40, func() ui.Element {
-			return uikit.Switch(c.Key("switch"), &enabled, locales.Text("启用 API 服务")).Disabled(a.settings.APIBusy).
+		a.settingsRow("api-enabled", locales.Text("启用 API 服务"), locales.Text("启动或停止本机 API 监听。"), 40, func() ui.Element {
+
+			return uikit.Switch(&enabled, locales.Text("启用 API 服务")).Key("switch").Disabled(a.settings.APIBusy).
 				OnClick(func() { a.setAPIServiceEnabled(enabled) })
 		})
-		a.settingsRow(c, "api-port-row", locales.Text("API 端口"), locales.Text("范围 1024–65535；改动后需点击保存。"), settingsNumberWidth, func() ui.Element {
-			return uikit.NumberInput(c, "api-port", locales.Text("API 端口"), &a.settings.APIPort, 1024, 65535, 1, a.secondaryInk()).Disabled(a.settings.APIBusy)
+		a.settingsRow("api-port-row", locales.Text("API 端口"), locales.Text("范围 1024–65535；改动后需点击保存。"), settingsNumberWidth, func() ui.Element {
+			return uikit.NumberInput("api-port", locales.Text("API 端口"), &a.settings.APIPort, 1024, 65535, 1, a.secondaryInk()).Disabled(a.settings.APIBusy)
 		})
-		a.settingsRow(c, "api-token-row", "API Token", locales.Text("请求头使用 Authorization: Bearer <Token>；留空保存会自动生成。"), settingsControlWidth, func() ui.Element {
-			return ui.Row(c).FillWidth().Gap(gapField).Children(func() {
-				uikit.Input(c.Key("api-token"), &a.settings.API.Token).Label("API Token").Grow(1).MinWidth(0).Disabled(a.settings.APIBusy)
-				settingsAction(c, locales.Text("复制")).OnClick(func() {
+		a.settingsRow("api-token-row", "API Token", locales.Text("请求头使用 Authorization: Bearer <Token>；留空保存会自动生成。"), settingsControlWidth, func() ui.Element {
+			return ui.Row().Style(s.Width(s.Fill), s.Gap(gapField)).Children(func() {
+				uikit.Input(&a.settings.API.Token).Key("api-token").Label("API Token").Style(s.Grow(1)).Style(s.MinWidth(0)).Disabled(a.settings.APIBusy)
+				settingsAction(locales.Text("复制")).OnClick(func() {
 					c.WriteClipboard(a.settings.API.Token)
 					c.Toast(locales.Text("Token 已复制"))
 				})
 			})
 		})
-		ui.Column(c).PaddingY(gapSection).Gap(gapSection).Children(func() {
-			ui.Row(c).Wrap().Gap(gapField).Children(func() {
-				settingsAction(c, locales.Text("保存"), uikit.Primary).Disabled(a.settings.APIBusy).OnClick(func() { a.saveAPISettings() })
-				settingsAction(c, locales.Text("重新生成 Token")).Disabled(a.settings.APIBusy).OnClick(func() { a.regenerateAPIToken() })
-				services := c.Services()
-				settingsAction(c, locales.Text("接口文档")).OnClick(func() {
+		ui.Column().Style(s.Padding(gapSection, 0, gapSection, 0), s.Gap(gapSection)).Children(func() {
+			ui.Row().Style(s.Wrap(true), s.Gap(gapField)).Children(func() {
+				settingsAction(locales.Text("保存"), uikit.Primary).Disabled(a.settings.APIBusy).OnClick(func() { a.saveAPISettings() })
+				settingsAction(locales.Text("重新生成 Token")).Disabled(a.settings.APIBusy).OnClick(func() { a.regenerateAPIToken() })
+
+				services := c
+				settingsAction(locales.Text("接口文档")).OnClick(func() {
 					services.OpenURL("https://github.com/Bronya0/ally-agent/blob/main/docs/api.md")
 				})
-				settingsAction(c, locales.Text("刷新")).Disabled(a.settings.APIBusy).OnClick(func() { a.loadAPIService(true) })
+				settingsAction(locales.Text("刷新")).Disabled(a.settings.APIBusy).OnClick(func() { a.loadAPIService(true) })
 			})
 			if a.settings.APINote != "" {
-				notice(c, "info", a.settings.APINote, a.secondaryInk())
+				notice("info", a.settings.APINote, a.secondaryInk())
 			}
 			base := a.settings.API.BaseURL
 			if base == "" {
 				base = fmt.Sprintf("http://127.0.0.1:%d", int(a.settings.APIPort))
 			}
-			fieldNote(c, locales.Text("服务地址：")+base, a.secondaryInk())
+			fieldNote(locales.Text("服务地址：")+base, a.secondaryInk())
 		})
 	})
-	a.settingsCard(c, "settings-api-endpoints", locales.Text("接口列表"), "", func() {
+	a.settingsCard("settings-api-endpoints", locales.Text("接口列表"), "", func() {
+
 		for _, ep := range apiEndpoints {
-			ui.Row(c).Wrap().GapX(gapSection).GapY(gapTight).PaddingY(gapField).Children(func() {
-				methodColor := c.Theme().Accent
+			ui.Row().Style(s.Wrap(true), s.GapX(gapSection), s.GapY(gapTight), s.Padding(gapField, 0, gapField, 0)).Children(func() {
+				methodColor := s.Palette.Accent
 				switch ep[0] {
 				case "POST":
-					methodColor = c.Theme().Success
+					methodColor = s.Palette.Success
 				case "PUT":
-					methodColor = c.Theme().Warning
+					methodColor = s.Palette.Warning
 				case "DELETE":
-					methodColor = c.Theme().Danger
+					methodColor = s.Palette.Danger
 				}
-				chip(c, ep[0], methodColor, c.Theme().Surface.Mix(methodColor, 0.12)).Shrink(0)
-				ui.Text(c, ep[1]).Font(monoFamily).FontSize(fsSmall).Grow(1).MinWidth(0)
-				ui.Text(c, locales.Text(ep[2])).FontSize(fsTiny).TextColor(a.secondaryInk())
+				chip(ep[0], methodColor, c.Theme().Surface.Mix(methodColor, 0.12)).Style(s.NoShrink(true))
+				ui.Text(ep[1]).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.Grow(1), s.MinWidth(0))
+
+				ui.Text(locales.Text(ep[2])).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 			})
 		}
 	})
@@ -958,103 +1010,109 @@ func (a *desktop) setAPIServiceEnabled(enabled bool) {
 
 // ---- Release notes / about / raw ----------------------------------------
 
-func (a *desktop) settingsReleaseNotes(c *ui.Context) {
-	card(c, "settings-notes", func() {
-		sectionTitle(c, locales.Text("版本亮点"))
+func (a *desktop) settingsReleaseNotes() {
+	card("settings-notes", func() {
+		sectionTitle(locales.Text("版本亮点"))
 		if a.upd.ReleaseVer != "" {
-			fieldNote(c, locales.Text("版本 ")+a.upd.ReleaseVer, a.secondaryInk())
+			fieldNote(locales.Text("版本 ")+a.upd.ReleaseVer, a.secondaryInk())
 		}
 		if strings.TrimSpace(a.upd.ReleaseBody) == "" {
-			fieldNote(c, locales.Text("此构建未内置更新日志。"), a.secondaryInk())
+			fieldNote(locales.Text("此构建未内置更新日志。"), a.secondaryInk())
 			return
 		}
-		a.releaseNotesMarkdown(c, &a.upd.ReleaseSettingsMD, "release-notes-settings-markdown")
+		a.releaseNotesMarkdown(&a.upd.ReleaseSettingsMD, "release-notes-settings-markdown")
 	})
 }
 
-func (a *desktop) settingsDonate(c *ui.Context) {
-	card(c, "settings-support-star", func() {
-		sectionTitle(c, locales.Text("在 GitHub 点个 Star"))
-		fieldNote(c, locales.Text("喜欢 Ally 的话，欢迎点个 Star，让更多人发现它。谢谢你！"), a.secondaryInk())
+func (a *desktop) settingsDonate() {
+	c := ui.Current()
+	card("settings-support-star", func() {
+		sectionTitle(locales.Text("在 GitHub 点个 Star"))
+		fieldNote(locales.Text("喜欢 Ally 的话，欢迎点个 Star，让更多人发现它。谢谢你！"), a.secondaryInk())
+
 		if githubStarIllustration != nil {
-			ui.Image(c, githubStarIllustration).Width(720).Height(232).MaxWidthPercent(100).Fit(ui.Contain)
+			ui.Image(githubStarIllustration).Fit(ui.Contain).Style(s.Width(720), s.Height(232), s.MaxWidth(s.Percent(100)))
 		}
-		ui.Row(c).Gap(gapField).Wrap().Children(func() {
-			settingsAction(c, locales.Text("前往 GitHub 点 Star")).OnClick(func() {
-				c.Services().OpenURL("https://github.com/Bronya0/ally-agent")
+		ui.Row().Style(s.Gap(gapField), s.Wrap(true)).Children(func() {
+			settingsAction(locales.Text("前往 GitHub 点 Star")).OnClick(func() {
+
+				c.OpenURL("https://github.com/Bronya0/ally-agent")
 			})
-			settingsAction(c, locales.Text("提出建议")).OnClick(func() {
-				c.Services().OpenURL("https://github.com/Bronya0/ally-agent/issues")
+			settingsAction(locales.Text("提出建议")).OnClick(func() {
+				c.OpenURL("https://github.com/Bronya0/ally-agent/issues")
 			})
 		})
 	})
-	card(c, "settings-donate", func() {
-		sectionTitle(c, locales.Text("微信支付"))
-		fieldNote(c, locales.Text("如果你愿意，也可以请开发者喝个下午茶，支持 Ally 继续成长。每一份心意都很珍贵，谢谢你！"), a.secondaryInk())
+	card("settings-donate", func() {
+		sectionTitle(locales.Text("微信支付"))
+		fieldNote(locales.Text("如果你愿意，也可以请开发者喝个下午茶，支持 Ally 继续成长。每一份心意都很珍贵，谢谢你！"), a.secondaryInk())
+
 		if wechatPayQR != nil {
-			ui.Image(c, wechatPayQR).Size(240, 235).MaxWidthPercent(100).Fit(ui.Contain)
+			ui.Image(wechatPayQR).Fit(ui.Contain).Style(s.Width(240), s.Height(235), s.MaxWidth(s.Percent(100)))
 		}
 	})
 }
 
-func (a *desktop) settingsAbout(c *ui.Context) {
-
-	card(c, "settings-memory-diagnostics", func() {
-		sectionTitle(c, locales.Text("内存诊断"))
-		fieldNote(c, locales.Text("导出 Go 堆与分配调用栈、协程和回收前后内存数据；会短暂触发垃圾回收。也可在聊天页按 Ctrl+Shift+F12。建议在空闲时、内存增长后各导出一次。"), a.secondaryInk())
-		settingsAction(c, locales.Text("导出内存诊断")).Disabled(a.memoryDiagnosticBusy).OnClick(a.exportMemoryDiagnostics)
+func (a *desktop) settingsAbout() {
+	c := ui.Current()
+	card("settings-memory-diagnostics", func() {
+		sectionTitle(locales.Text("内存诊断"))
+		fieldNote(locales.Text("导出 Go 堆与分配调用栈、协程和回收前后内存数据；会短暂触发垃圾回收。也可在聊天页按 Ctrl+Shift+F12。建议在空闲时、内存增长后各导出一次。"), a.secondaryInk())
+		settingsAction(locales.Text("导出内存诊断")).Disabled(a.memoryDiagnosticBusy).OnClick(a.exportMemoryDiagnostics)
 	})
 
-	services := c.Services()
+	services := c
 	{
-		card(c, "settings-about", func() {
-			ui.Text(c, locales.Text("关于 Ally")).FontSize(fsHeading).Bold()
-			fieldNote(c, locales.Text("自由、开源的桌面 AI 编程助手。"), a.secondaryInk())
-			divider(c)
-			ui.Text(c, "GPLv3 only").FontSize(fsBody).Bold()
-			fieldNote(c, locales.Text("你可以自由使用、研究、修改与分发本软件；衍生作品必须以同一许可开放源代码；本软件不提供任何担保。"), a.secondaryInk())
-			ui.Row(c).Gap(gapField).Wrap().Children(func() {
-				settingsAction(c, locales.Text("查看源代码与许可证")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent") })
-				settingsAction(c, locales.Text("提意见 / 反馈 Issue")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent/issues") })
+		card("settings-about", func() {
+			ui.Text(locales.Text("关于 Ally")).Style(s.FontSize(fsHeading), s.FontWeight(s.Bold))
+			fieldNote(locales.Text("自由、开源的桌面 AI 编程助手。"), a.secondaryInk())
+			divider()
+			ui.Text("GPLv3 only").Style(s.FontSize(fsBody), s.FontWeight(s.Bold))
+			fieldNote(locales.Text("你可以自由使用、研究、修改与分发本软件；衍生作品必须以同一许可开放源代码；本软件不提供任何担保。"), a.secondaryInk())
+			ui.Row().Style(s.Gap(gapField), s.Wrap(true)).Children(func() {
+				settingsAction(locales.Text("查看源代码与许可证")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent") })
+				settingsAction(locales.Text("提意见 / 反馈 Issue")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent/issues") })
 			})
 		})
 	}
 	{
-		card(c, "settings-credits", func() {
-			sectionTitle(c, locales.Text("欢迎页形象素材署名"))
-			fieldNote(c, locales.Text("欢迎页立绘沿用原项目素材，许可为 CC BY-NC-SA 4.0：署名、非商业、相同方式共享。"), a.secondaryInk())
-			settingsAction(c, locales.Text("查看素材来源")).OnClick(func() {
+		card("settings-credits", func() {
+			sectionTitle(locales.Text("欢迎页形象素材署名"))
+			fieldNote(locales.Text("欢迎页立绘沿用原项目素材，许可为 CC BY-NC-SA 4.0：署名、非商业、相同方式共享。"), a.secondaryInk())
+			settingsAction(locales.Text("查看素材来源")).OnClick(func() {
 				services.OpenURL("https://github.com/Bronya0/ally-agent/blob/main/resources/avatar/NOTICE.txt")
 			})
 		})
 	}
 	{
-		card(c, "settings-update", func() {
-			sectionTitle(c, locales.Text("更新"))
-			ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-				settingsAction(c, locales.Text("检查更新")).OnClick(func() {
+		card("settings-update", func() {
+			sectionTitle(locales.Text("更新"))
+			ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
+				settingsAction(locales.Text("检查更新")).OnClick(func() {
 					a.settings.UpdateNote = locales.Text("正在检查…")
 					a.checkUpdates(false)
 				})
 				if strings.TrimSpace(a.upd.ReleaseBody) != "" {
-					settingsAction(c, locales.Text("查看更新日志")).OnClick(func() { a.settings.Tab = "版本亮点" })
+					settingsAction(locales.Text("查看更新日志")).OnClick(func() { a.settings.Tab = "版本亮点" })
 				}
-				ui.Spacer(c)
-				fieldNote(c, a.settings.UpdateNote, a.secondaryInk())
+				ui.Spacer()
+				fieldNote(a.settings.UpdateNote, a.secondaryInk())
 			})
 		})
 	}
 }
 
-func (a *desktop) settingsModule(c *ui.Context, key string, labels ...string) int {
+func (a *desktop) settingsModule(key string, labels ...string) int {
 	if a.settings.Modules == nil {
 		a.settings.Modules = map[string]int{}
 	}
 	index := a.settings.Modules[key]
-	ui.Column(c.Key("settings-tabs-"+key)).FillWidth().MaxWidth(settingsMaxWidth).Shrink(0).Padding(2, 0, gapPage).Children(func() {
-		if a.scrollTabs(c, "settings-"+key, &index, labels...) {
+
+	ui.Column().Key("settings-tabs-"+key).Style(s.Width(s.Fill), s.MaxWidth(settingsMaxWidth), s.NoShrink(true)).Style(s.Padding(2, 0, gapPage)).Children(func() {
+		a.scrollTabs("settings-"+key, &index, func() {
 			a.settings.Modules[key] = index
-		}
+			a.touchUI("settings")
+		}, labels...)
 	})
 	return index
 }
