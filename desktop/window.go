@@ -183,6 +183,11 @@ func (a *desktop) editorLayoutView(root string, node *editorLayoutNode) {
 		return
 	}
 	layoutView := ui.Column().Key("editor-layout-root-"+workspaceKey(root)).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	if state.GroupBounds == nil {
+		state.GroupBounds = map[int]func() ui.Rect{}
+	} else {
+		clear(state.GroupBounds)
+	}
 	layoutView.Children(func() { a.editorLayoutNodeView(root, node) })
 	state.LayoutBounds = layoutView.Bounds
 	if state.PaneDrag.Active {
@@ -252,21 +257,25 @@ func (a *desktop) chatPage(width float32) {
 			})
 		}, func() {
 			ui.Column().Key("chat-editor-area").Direction(ui.LeftToRight).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-				a.viewRegion("active-file", func() {
+				// The shell decides whether chat or editors show; the editor area
+				// rebuilds on its own when only the selected document changes, so a
+				// click inside an editor never rebuilds the transcript.
+				a.viewRegion("editor-layout", func() {
 					if !a.hasEditorFiles(root) {
 						chat()
 						return
 					}
 					state := a.editorState(root)
+					editorArea := func() {
+						ui.Column().Key("editor-area").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+							a.viewRegion("active-file", func() { a.editorLayoutView(root, state.Layout) })
+						})
+					}
 					if state.ChatVisible {
 						chatWidth, commitChat := uikit.Bind(&state.ChatWidth)
 						ui.Split(chatWidth, func() {
 							ui.Column().Key("chat-pane").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(chat)
-						}, func() {
-							ui.Column().Key("editor-area").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-								a.editorLayoutView(root, state.Layout)
-							})
-						}).Limits(ui.SplitLimits{FirstMin: 320, FirstMax: 1000}).Key("chat-file-split").
+						}, editorArea).Limits(ui.SplitLimits{FirstMin: 320, FirstMax: 1000}).Key("chat-file-split").
 							Style(s.Width(s.Fill), s.Height(s.Fill)).OnChange(commitChat)
 						return
 					}
@@ -274,7 +283,7 @@ func (a *desktop) chatPage(width float32) {
 						chat()
 						return
 					}
-					a.editorLayoutView(root, state.Layout)
+					editorArea()
 				})
 			})
 		}).Limits(ui.SplitLimits{FirstMin: 150, FirstMax: 600}).Key("explorer-split").

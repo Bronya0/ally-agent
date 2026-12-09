@@ -1704,13 +1704,13 @@ func (msgs Messages) UiA376cd33d914() string {
 	return Catalog.Format(msgs.locale, "ui_a376cd33d914", nil)
 }
 
-// Ui040563c9c5bb says "Markdown preview exceeds the 2 MB limit, you can use \"System Open\" to view the full text."
+// Ui040563c9c5bb says "Markdown previews over %d KiB are not shown here; use \"Open with system app\" to read the full text."
 // in the language the app shows.
 func Ui040563c9c5bb() string {
 	return i18n.Say(func(l string) string { return In(l).Ui040563c9c5bb() })
 }
 
-// Ui040563c9c5bb says "Markdown preview exceeds the 2 MB limit, you can use \"System Open\" to view the full text."
+// Ui040563c9c5bb says "Markdown previews over %d KiB are not shown here; use \"Open with system app\" to read the full text."
 // in the language of msgs.
 func (msgs Messages) Ui040563c9c5bb() string {
 	return Catalog.Format(msgs.locale, "ui_040563c9c5bb", nil)

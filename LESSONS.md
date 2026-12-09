@@ -161,3 +161,4 @@
 2026-11-22 高危 compact-prefix 本地裁剪改写历史却保留旧前缀，新规则不生效；刷新须连同工具权限与目录缓存更新。@internal/app
 2026-11-22 中危 auto-context 单项限长不能约束合计；请求入口守总预算，超限拒发，不能静默丢规则或清单。@internal/app
 2026-11-29 中危 cred-env 凭据只在 ~/.zshrc 里给交互式 zsh，bash/launchd 进程读不到；排查先试 zsh -ic。@scripts
+2026-12-09 中危 retained-ui MyGo v1.0 是保留模式：在视图体里改状态或读信号不每帧重跑，拖动/落点必须在指针回调里算并提交，否则永不生效。@desktop/page_explorer.go

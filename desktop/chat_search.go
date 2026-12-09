@@ -699,7 +699,7 @@ func (a *desktop) chatSearchStatus(t *conversation) string {
 func (a *desktop) chatSearchBar(t *conversation) {
 	c := ui.Current()
 	s := &t.uiState().Search
-	th := c.Theme()
+	th := ui.Untrack(c.Theme)
 
 	bar := ui.Row().Key(t.ID+"-search-bar").Label(locales.Text("对话查找")).Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(th.Space(1)), mygostyle.Wrap(true), mygostyle.Padding(th.Space(1.5)), mygostyle.Background(mygostyle.Palette.
 		Surface), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.

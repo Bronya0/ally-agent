@@ -131,7 +131,7 @@ func toolPathTreeRow(index, count int, text string, color s.Color) {
 		prefix = "└─ "
 	}
 
-	ui.Text(prefix+text).Style(s.Font(monoFamily), s.FontSize(fsTool-2), s.TextColor(color.Mix(c.Theme().Text, 0.3)), s.Width(s.Fill), s.MinWidth(0), s.SingleLine(true)).Selectable()
+	ui.Text(prefix+text).Style(s.Font(monoFamily), s.FontSize(fsTool-2), s.TextColor(color.Mix(ui.Untrack(c.Theme).Text, 0.3)), s.Width(s.Fill), s.MinWidth(0), s.SingleLine(true)).Selectable()
 }
 
 func toolReadTree(args, result map[string]any, ink s.Color) {

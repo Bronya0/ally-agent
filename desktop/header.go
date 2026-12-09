@@ -30,7 +30,8 @@ func (a *desktop) headerBar() {
 	// Keep their room clear so no control sits under them, and start the drag
 	// strip beside them; the bar is zero elsewhere and in full screen.
 
-	bar := c.TitleBar().Get()
+	// One read: the header is rebuilt when the window's chrome or the prefs change.
+	bar := c.TitleBar().Peek()
 	railWidth := widthRailCollapsed
 	railSpan := railWidth
 	if a.prefs.RailExpanded && !a.prefs.TopNavigation {
@@ -126,6 +127,7 @@ func (a *desktop) workspaceTabs() {
 	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Overflow(style.Clip)).Children(func() {
 		tabScroller(strip).Style(style.MinWidth(0), style.Height(style.Fill)).Children(func() {
 			ui.Row().Style(style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+				tabElements := make([]ui.Element, 0, len(a.tabs))
 				for i, tab := range a.tabs {
 					el := uikit.WorkspaceTab(sessionTabLabel(tab), sessionTabTip(tab), i == a.active, tab.Busy, len(a.tabs) > 1, iconImage("close"), func() {
 						if !strip.gesture.Panning {
@@ -140,8 +142,9 @@ func (a *desktop) workspaceTabs() {
 						}
 					}, func() { a.closeWorkspaceTab(slices.Index(a.tabs, tab)) }, nil, a.secondaryInk()).Key("wtab-" + tab.ID).Style(style.Height(style.Fill)).Label(locales.Text("工作区标签 ") + tab.ID)
 					positions[tab.ID] = el.Bounds
+					tabElements = append(tabElements, el)
 					el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-						target := drop.Get()
+						target := drop.Peek()
 						if target == "" || target == strip.pressID {
 							return
 						}
@@ -200,6 +203,13 @@ func (a *desktop) workspaceTabs() {
 						}
 					})
 				}
+				// The insertion marker is painted over the tabs, so a new target
+				// repaints them instead of rebuilding the strip.
+				ui.Watch(drop.Get, func(_, _ string) {
+					for _, tabElement := range tabElements {
+						tabElement.Repaint()
+					}
+				})
 				a.workspaceHistoryMenu(ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 6}, func(b ui.Element) {
 					uikit.IconButtonOn(b.Disabled(!a.ready), locales.Text("打开工作区历史"), iconImage("plus"), 26, 26*uikit.IconGlyphScale, uikit.IconQuiet, a.secondaryInk())
 				}).Style(style.AlignSelf(style.Center), style.MarginStart(4))
@@ -426,7 +436,7 @@ func (a *desktop) headerActions() {
 	// The header draws these itself unless the system already shows them:
 	// macOS keeps its traffic lights, and its title bar room is never zero.
 
-	if bar := c.TitleBar().Get(); a.win != nil && bar.Height == 0 && bar.Left == 0 && bar.Right == 0 {
+	if bar := c.TitleBar().Peek(); a.win != nil && bar.Height == 0 && bar.Left == 0 && bar.Right == 0 {
 		windowAction("window-min", locales.Text("最小化"), "min", p.headerColor(), func() { a.win.Minimize() }, a.secondaryInk())
 		windowAction("window-max", locales.Text("最大化"), "max", p.headerColor(), func() {
 			if a.win.IsMaximized() {

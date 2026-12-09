@@ -139,7 +139,7 @@
   "ui_139d5160fec7": "MCP 配置在编辑期间已变化，请刷新后重试",
   "ui_53e978e25e67": "MCP 配置已保存",
   "ui_a376cd33d914": "Markdown 可切换预览，图片直接预览",
-  "ui_040563c9c5bb": "Markdown 预览超过 2 MB 限制，可用“系统打开”查看全文。",
+  "ui_040563c9c5bb": "Markdown 预览超过 %d KiB 限制，可用“系统打开”查看全文。",
   "ui_2a0d41065407": "Mermaid 图表",
   "ui_269c243dcb57": "OpenAI 格式 chat/completions（非实时）",
   "ui_6b43a76506f9": "OpenAI 格式（multipart 上传）",

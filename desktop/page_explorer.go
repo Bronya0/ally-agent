@@ -40,8 +40,14 @@ const fileEditorToolbarHeight = 34
 // editorTabStripHeight is the document tab row above one editor group.
 const editorTabStripHeight = 36
 
+// fileNeedsWebView reports whether showing the file needs the workspace's one
+// embedded preview slot. Markdown draws in the window, so several panes can show
+// their own without competing for it.
 func fileNeedsWebView(file *workspaceFile) bool {
-	return file != nil && (file.PreviewPath != "" || file.PreviewHTML != "" || file.MarkupPreview)
+	if file == nil || workspaceFileKindForPath(file.Path) == workspaceFileMarkdown {
+		return false
+	}
+	return file.PreviewPath != "" || file.PreviewHTML != "" || file.MarkupPreview
 }
 
 func inactiveWebViewPreviewPlaceholder(file *workspaceFile, allowed bool) bool {
@@ -65,150 +71,157 @@ func (a *desktop) editorGroupView(root string, group int) {
 			return
 		}
 		state.ActiveGroupPinned = false
+		if state.ActiveGroup == group && !state.ChatOnly {
+			return
+		}
 		a.selectEditorDocument(root, pane.Active, group, false)
 	})
 	groupView.Children(func() {
-		strip := a.tabStripOf(fmt.Sprintf("editor-documents-%s-%d", workspaceKey(root), group))
-		drop := ui.NewSignal("")
-		ui.Row().Style(s.Height(editorTabStripHeight), s.NoShrink(true), s.Padding(0, padRow), s.Gap(gapInline), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(border)).Children(func() {
-			tabScroller(strip).Style(s.Grow(1), s.MinWidth(0), s.Height(35)).Children(func() {
-				tabElements := make([]ui.Element, 0, len(pane.Tabs))
-				ui.Row().Style(s.Height(35), s.Gap(gapTight), s.Align(s.Center)).Children(func() {
-					for i, path := range pane.Tabs {
-						file := a.editorDocument(root, path)
-						if file == nil {
-							continue
-						}
-						documentID := editorDocumentKey(path)
-						label := filepath.Base(file.Path)
-						if file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
-							label += " ●"
-						}
-						el := uikit.WorkspaceTab(label, file.Path, editorDocumentKey(pane.Active) == documentID, false, true, iconImage("close"), func() {
-							if strip.gesture.Panning {
-								return
+		// One region per pane: a document switch rebuilds this pane only, so the
+		// other panes keep their mounted previews.
+		a.viewRegion(editorGroupRegion(root, group), func() {
+			strip := a.tabStripOf(fmt.Sprintf("editor-documents-%s-%d", workspaceKey(root), group))
+			if pane.TabBounds == nil {
+				pane.TabBounds = map[string]func() ui.Rect{}
+			}
+			clear(pane.TabBounds)
+			drop := ui.NewSignal("")
+			ui.Row().Style(s.Height(editorTabStripHeight), s.NoShrink(true), s.Padding(0, padRow), s.Gap(gapInline), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(border)).Children(func() {
+				tabScroller(strip).Style(s.Grow(1), s.MinWidth(0), s.Height(35)).Children(func() {
+					tabElements := make([]ui.Element, 0, len(pane.Tabs))
+					ui.Row().Style(s.Height(35), s.Gap(gapTight), s.Align(s.Center)).Children(func() {
+						for i, path := range pane.Tabs {
+							file := a.editorDocument(root, path)
+							if file == nil {
+								continue
 							}
-							a.selectEditorDocument(root, file.Path, group, false)
-						}, func() {
-							if strip.dragActive() {
-								return
+							documentID := editorDocumentKey(path)
+							label := filepath.Base(file.Path)
+							if file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
+								label += " ●"
 							}
-							a.closeEditorTab(root, file.Path, group)
-						}, nil, a.secondaryInk()).
-							Key(fmt.Sprintf("editor-tab-%s-%d-%s", workspaceKey(root), group, documentID)).
-							Style(s.Height(35)).Style(s.MinWidth(80)).Style(s.MaxWidth(220)).
-							Label(locales.Text("文件标签 ") + file.Path)
-						tabElements = append(tabElements, el)
-						el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-							target := drop.Peek()
-							if target == "" || target == strip.pressID {
-								return
-							}
-							x := r.X - 2
-							if target == tabDropAtEnd && i == len(pane.Tabs)-1 {
-								x = r.X + r.W - 2
-							} else if target != documentID {
-								return
-							}
-							p.Fill(ui.Rect{X: x, Y: r.Y + 5, W: 4, H: r.H - 10}, s.Palette.Accent, 2)
-						})
-						el.OnPointer(func(ev ui.PointerEvent) {
-							if ev.Button != 0 {
-								return
-							}
-							switch ev.Kind {
-							case ui.PointerPress:
-								strip.pressID = documentID
-								pane.DragMode, pane.DragOrigin, pane.DragInsertion = 0, ev.Window, -1
-								strip.gesture.Panning = false
-							case ui.PointerMove:
-								if strip.pressID != documentID {
+							el := uikit.WorkspaceTab(label, file.Path, editorDocumentKey(pane.Active) == documentID, false, true, iconImage("close"), func() {
+								if strip.gesture.Panning {
 									return
 								}
-								dx, dy := ev.Window.X-pane.DragOrigin.X, ev.Window.Y-pane.DragOrigin.Y
-								if pane.DragMode == 0 {
-									switch {
-									case absTabDelta(dy) >= editorDockDragSlop:
-										pane.DragMode = 2
-										state.PaneDrag = editorPaneDrag{Active: true, Source: group, FilePath: file.Path}
-									case absTabDelta(dx) >= tabReorderDragSlop && absTabDelta(dx) > absTabDelta(dy):
-										pane.DragMode = 1
-										strip.gesture.Panning = true
-									default:
+								a.selectEditorDocument(root, file.Path, group, false)
+							}, func() {
+								if strip.dragActive() {
+									return
+								}
+								a.closeEditorTab(root, file.Path, group)
+							}, nil, a.secondaryInk()).
+								Key(fmt.Sprintf("editor-tab-%s-%d-%s", workspaceKey(root), group, documentID)).
+								Style(s.Height(35)).Style(s.MinWidth(80)).Style(s.MaxWidth(220)).
+								Label(locales.Text("文件标签 ") + file.Path)
+							tabElements = append(tabElements, el)
+							el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+								target := drop.Peek()
+								if target == "" || target == strip.pressID {
+									return
+								}
+								x := r.X - 2
+								if target == tabDropAtEnd && i == len(pane.Tabs)-1 {
+									x = r.X + r.W - 2
+								} else if target != documentID {
+									return
+								}
+								p.Fill(ui.Rect{X: x, Y: r.Y + 5, W: 4, H: r.H - 10}, s.Palette.Accent, 2)
+							})
+							el.OnPointer(func(ev ui.PointerEvent) {
+								if ev.Button != 0 {
+									return
+								}
+								switch ev.Kind {
+								case ui.PointerPress:
+									strip.pressID = documentID
+									pane.DragMode, pane.DragOrigin, pane.DragInsertion = 0, ev.Window, -1
+									strip.gesture.Panning = false
+								case ui.PointerMove:
+									if strip.pressID != documentID {
 										return
 									}
-								}
-								if pane.DragMode == 2 {
-									state.PaneDrag.PointerX, state.PaneDrag.PointerY = ev.Window.X, ev.Window.Y
-									a.resolveEditorPaneDrag(state)
-									return
-								}
-								positions := make([]tabPosition, 0, len(pane.Tabs))
-								for _, item := range pane.Tabs {
-									if get := state.GroupTabBounds[item]; get != nil {
-										r := get()
-										positions = append(positions, tabPosition{id: editorDocumentKey(item), x: r.X, width: r.W})
+									dx, dy := ev.Window.X-pane.DragOrigin.X, ev.Window.Y-pane.DragOrigin.Y
+									if pane.DragMode == 0 {
+										switch {
+										case absTabDelta(dy) >= editorDockDragSlop:
+											pane.DragMode = 2
+											state.PaneDrag = editorPaneDrag{Active: true, Source: group, FilePath: file.Path}
+										case absTabDelta(dx) >= tabReorderDragSlop && absTabDelta(dx) > absTabDelta(dy):
+											pane.DragMode = 1
+											strip.gesture.Panning = true
+										default:
+											return
+										}
 									}
-								}
-								pane.DragInsertion = editorTabInsertionIndex(pane.Tabs, positions, documentID, ev.Window.X, tabReorderHysteresis)
-								if pane.DragInsertion >= 0 {
-									drop.Set(editorTabDropTarget(pane.Tabs, documentID, pane.DragInsertion))
-								}
-							case ui.PointerRelease, ui.PointerCancel:
-								if strip.pressID != documentID {
-									return
-								}
-								strip.pressID = ""
-								drop.Set("")
-								strip.gesture.Panning = false
-								switch {
-								case pane.DragMode == 2 && state.PaneDrag.Active:
-									if ev.Kind == ui.PointerRelease {
+									if pane.DragMode == 2 {
+										state.PaneDrag.PointerX, state.PaneDrag.PointerY = ev.Window.X, ev.Window.Y
 										a.resolveEditorPaneDrag(state)
+										return
 									}
-									drag := state.PaneDrag
-									state.PaneDrag = editorPaneDrag{}
-									if drag.Drop {
-										a.dockEditorTabToEdge(root, drag.Source, drag.FilePath, drag.Direction)
-									} else if drag.Merge {
-										a.mergeEditorTabIntoGroup(root, drag.Source, drag.TargetGroup, drag.FilePath)
+									positions := strip.positions[:0]
+									for _, item := range pane.Tabs {
+										if get := pane.TabBounds[item]; get != nil {
+											r := get()
+											positions = append(positions, tabPosition{id: editorDocumentKey(item), x: r.X, width: r.W})
+										}
 									}
-								case pane.DragMode == 1 && ev.Kind == ui.PointerRelease && pane.DragInsertion >= 0:
-									if moveEditorTabToIndex(&pane.Tabs, documentID, pane.DragInsertion) {
-										a.touchUI("active-file")
+									strip.positions = positions
+									pane.DragInsertion = editorTabInsertionIndex(pane.Tabs, positions, documentID, ev.Window.X, tabReorderHysteresis)
+									if pane.DragInsertion >= 0 {
+										drop.Set(editorTabDropTarget(pane.Tabs, documentID, pane.DragInsertion))
 									}
+								case ui.PointerRelease, ui.PointerCancel:
+									if strip.pressID != documentID {
+										return
+									}
+									strip.pressID = ""
+									drop.Set("")
+									strip.gesture.Panning = false
+									switch {
+									case pane.DragMode == 2 && state.PaneDrag.Active:
+										if ev.Kind == ui.PointerRelease {
+											a.resolveEditorPaneDrag(state)
+										}
+										drag := state.PaneDrag
+										state.PaneDrag = editorPaneDrag{}
+										if drag.Drop {
+											a.dockEditorTabToEdge(root, drag.Source, drag.FilePath, drag.Direction)
+										} else if drag.Merge {
+											a.mergeEditorTabIntoGroup(root, drag.Source, drag.TargetGroup, drag.FilePath)
+										}
+									case pane.DragMode == 1 && ev.Kind == ui.PointerRelease && pane.DragInsertion >= 0:
+										if moveEditorTabToIndex(&pane.Tabs, documentID, pane.DragInsertion) {
+											a.touchUI("active-file")
+										}
+									}
+									pane.DragMode, pane.DragInsertion = 0, -1
+									a.touchUI("active-file")
 								}
-								pane.DragMode, pane.DragInsertion = 0, -1
-								a.touchUI("active-file")
+							})
+							pane.TabBounds[path] = el.Bounds
+						}
+						// The insertion marker is painted over the tabs, so a new target
+						// repaints them instead of rebuilding the strip.
+						ui.Watch(drop.Get, func(_, _ string) {
+							for _, tabElement := range tabElements {
+								tabElement.Repaint()
 							}
 						})
-						if get := el.Bounds; get != nil {
-							if state.GroupTabBounds == nil {
-								state.GroupTabBounds = map[string]func() ui.Rect{}
-							}
-							state.GroupTabBounds[path] = el.Bounds
-						}
-					}
-					// The insertion marker is painted over the tabs, so a new target
-					// repaints them instead of rebuilding the strip.
-					ui.Watch(drop.Get, func(_, _ string) {
-						for _, tabElement := range tabElements {
-							tabElement.Repaint()
-						}
 					})
 				})
+				if len(state.Groups) > 1 || len(pane.Tabs) > 0 {
+					iconAction(fmt.Sprintf("editor-group-close-%s-%d", workspaceKey(root), group), locales.Text("关闭编辑器组"), "close", 22, func() { a.closeEditorGroup(root, group) })
+				}
 			})
-			if len(state.Groups) > 1 || len(pane.Tabs) > 0 {
-				iconAction(fmt.Sprintf("editor-group-close-%s-%d", workspaceKey(root), group), locales.Text("关闭编辑器组"), "close", 22, func() { a.closeEditorGroup(root, group) })
+			if file := a.editorDocument(root, pane.Active); file != nil {
+				a.fileEditor(file, root, group)
+			} else {
+				ui.Box().Key(fmt.Sprintf("editor-empty-%s-%d", workspaceKey(root), group)).Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					fieldNote(locales.Text("选择一个文件开始编辑"), a.secondaryInk())
+				})
 			}
 		})
-		if file := a.editorDocument(root, pane.Active); file != nil {
-			a.fileEditor(file, root, group)
-		} else {
-			ui.Box().Key(fmt.Sprintf("editor-empty-%s-%d", workspaceKey(root), group)).Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				fieldNote(locales.Text("选择一个文件开始编辑"), a.secondaryInk())
-			})
-		}
 	})
 	if state.PaneDrag.Active {
 		groupView.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -227,14 +240,7 @@ func (a *desktop) editorGroupView(root string, group int) {
 
 func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 	kind := workspaceFileKindForPath(file.Path)
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
-		ui.Shortcut(ui.Cmd, ui.KeyS, func() {
-			if a.editorGroupIndex(root) != group {
-				return
-			}
-			a.selectEditorDocument(root, file.Path, group, false)
-			a.saveWorkspaceFile(root, file)
-		})
+	ui.Column().Key(fmt.Sprintf("file-editor-%s-%d", workspaceKey(root), group)).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
 		if kind.hasMediaPlayer() && a.editorGroupIndex(root) == group {
 			a.workspaceMediaShortcuts(file, root, group)
 		}
@@ -290,7 +296,7 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 			return
 		}
 		if inactiveWebViewPreviewPlaceholder(file, a.workspacePreviewFileAllowed(root, file, group)) {
-			ui.Box().Key("editor-preview-inactive").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Box().Key(fmt.Sprintf("editor-preview-inactive-%s-%d", workspaceKey(root), group)).Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				fieldNote(locales.Text("该工作区一次只能显示一个内嵌预览，请选中此文件组查看。"), a.secondaryInk())
 			})
 			return
@@ -598,7 +604,7 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 		return
 	}
 
-	entry, services, t := node.entry, c, c.Theme()
+	entry, services, t := node.entry, c, ui.Untrack(c.Theme)
 	expanded := a.expandedFiles()
 	hidden := strings.HasPrefix(entry.Name, ".")
 	ink := func() s.Color {
@@ -625,17 +631,27 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 	arrowInk := s.Palette.TextMuted
 	row.Children(func() {
 
-		arrow := ui.Box().Style(s.Width(t.Space(4)), s.Height(t.Space(4)), s.NoShrink(true))
+		arrow := func(open bool) func() {
+			return func() {
+				box := ui.Box().Style(s.Width(t.Space(4)), s.Height(t.Space(4)), s.NoShrink(true))
+				box.Draw(func(painter *ui.Painter, r ui.Rect) {
+					var chevron ui.Path
+					if open {
+						chevron.MoveTo(r.X+r.W/4, r.Y+r.H*3/8).LineTo(r.X+r.W/2, r.Y+r.H*5/8).LineTo(r.X+r.W*3/4, r.Y+r.H*3/8)
+					} else {
+						chevron.MoveTo(r.X+r.W*3/8, r.Y+r.H/4).LineTo(r.X+r.W*5/8, r.Y+r.H/2).LineTo(r.X+r.W*3/8, r.Y+r.H*3/4)
+					}
+					painter.StrokePath(&chevron, 1.5, arrowInk)
+				})
+			}
+		}
 		if entry.Dir {
-			arrow.Draw(func(painter *ui.Painter, r ui.Rect) {
-				var chevron ui.Path
-				if expanded.Has(path) {
-					chevron.MoveTo(r.X+r.W/4, r.Y+r.H*3/8).LineTo(r.X+r.W/2, r.Y+r.H*5/8).LineTo(r.X+r.W*3/4, r.Y+r.H*3/8)
-				} else {
-					chevron.MoveTo(r.X+r.W*3/8, r.Y+r.H/4).LineTo(r.X+r.W*5/8, r.Y+r.H/2).LineTo(r.X+r.W*3/8, r.Y+r.H*3/4)
-				}
-				painter.StrokePath(&chevron, 1.5, arrowInk)
-			})
+			// The row follows its own key of the expanded set: Show rebuilds the
+			// arrow when that directory opens or closes, rather than painting a
+			// choice a Draw cannot follow.
+			ui.Show(func() bool { return expanded.Has(path) }, arrow(true), arrow(false))
+		} else {
+			ui.Box().Style(s.Width(t.Space(4)), s.Height(t.Space(4)), s.NoShrink(true))
 		}
 		text := ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.TextColor(ink))
 		if hidden {

@@ -745,7 +745,7 @@ func footerBadge(id, name, value string, color style.Color, tip string, action f
 	b.Children(func() {
 		ui.Row().Style(style.Gap(gapTight)).Children(func() {
 
-			ui.Box().Style(style.Padding(1, 4), style.Radius(6), style.Background(c.Theme().Surface.Mix(color, 0.18))).Children(func() {
+			ui.Box().Style(style.Padding(1, 4), style.Radius(6), style.Background(ui.Untrack(c.Theme).Surface.Mix(color, 0.18))).Children(func() {
 				ui.Text(name).Style(style.FontSize(fsTiny), style.FontWeight(style.Bold), style.TextColor(color))
 			})
 			ui.Text(value).Style(style.FontSize(fsTiny), style.TextColor(uikit.SecondaryInk(ink)))

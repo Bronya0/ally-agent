@@ -139,7 +139,7 @@
   "ui_139d5160fec7": "MCP configuration has changed during editing, please refresh and try again",
   "ui_53e978e25e67": "MCP configuration saved",
   "ui_a376cd33d914": "Markdown can switch preview, and pictures can be previewed directly",
-  "ui_040563c9c5bb": "Markdown preview exceeds the 2 MB limit, you can use \"System Open\" to view the full text.",
+  "ui_040563c9c5bb": "Markdown previews over %d KiB are not shown here; use \"Open with system app\" to read the full text.",
   "ui_2a0d41065407": "Mermaid diagram",
   "ui_269c243dcb57": "OpenAI format chat/completions (non-real-time)",
   "ui_6b43a76506f9": "OpenAI format (multipart upload)",

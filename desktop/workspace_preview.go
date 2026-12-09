@@ -25,6 +25,11 @@ import (
 )
 
 const maxMarkupPreviewBytes = 2 << 20
+
+// maxMarkdownPreviewBytes bounds a native Markdown preview. Parsing and building
+// its blocks costs about 0.3 s per 100 KiB and 7.8 s at 1.5 MiB, and it runs on
+// the UI thread when the pane is rebuilt, so the reading limit stays small.
+const maxMarkdownPreviewBytes = 256 << 10
 const maxDocumentPreviewHTML = 2 << 20
 
 var errMarkupPreviewLimit = errors.New("预览内容超过大小上限")
@@ -120,9 +125,9 @@ func documentHeadingSize(level int) float32 {
 
 // A Word preview draws the paragraphs the document package extracted: heading
 // levels and text, no markup, so it needs no web view.
-func (a *desktop) documentFilePreviewView(file *workspaceFile) {
+func (a *desktop) documentFilePreviewView(file *workspaceFile, suffix string) {
 	doc := file.Document
-	ui.Column().Key("file-preview-document").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+	ui.Column().Key("file-preview-document-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Padding(gapSection, padPage), s.Width(s.Fill)).Children(func() {
 			fieldNote(documentPreviewNote(doc), a.secondaryInk())
 		})
@@ -156,7 +161,7 @@ func (a *desktop) documentFilePreviewView(file *workspaceFile) {
 				}
 				ui.Text(text).Style(s.Width(s.Fill), s.LineHeight(1.6))
 			})
-		}).Key("file-preview-document-body").
+		}).Key("file-preview-document-body-"+suffix).
 			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 	})
 }
@@ -370,13 +375,13 @@ func markdownPreviewSource(box ui.Element, file *workspaceFile) string {
 
 // A markdown preview draws in the window: no web view, no HTML round trip, so
 // it keeps the app theme and works where WebView2 is missing.
-func (a *desktop) markdownFilePreviewView(file *workspaceFile) {
-	scroll := ui.ScrollView().Key("file-preview-markdown").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+func (a *desktop) markdownFilePreviewView(file *workspaceFile, suffix string) {
+	scroll := ui.ScrollView().Key("file-preview-markdown-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 	source := markdownPreviewSource(scroll, file)
 
-	if len(source) > maxMarkupPreviewBytes {
-		ui.Box().Key("file-preview-markdown-limit").Style(s.Grow(1), s.MinHeight(0), s.Padding(padPage), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			fieldNote(locales.Text("Markdown 预览超过 2 MB 限制，可用“系统打开”查看全文。"), a.secondaryInk())
+	if len(source) > maxMarkdownPreviewBytes {
+		ui.Box().Key("file-preview-markdown-limit-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Padding(padPage), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			fieldNote(fmt.Sprintf(locales.Text("Markdown 预览超过 %d KiB 限制，可用“系统打开”查看全文。"), maxMarkdownPreviewBytes>>10), a.secondaryInk())
 		})
 		return
 	}
@@ -387,7 +392,7 @@ func (a *desktop) markdownFilePreviewView(file *workspaceFile) {
 	scroll.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(padPage)).Children(func() {
 
-			markdown.View(source, file.MD).Key("file-preview-markdown-body").Style(s.Width(s.Fill)).Style(s.MinWidth(0))
+			markdown.View(source, file.MD).Key("file-preview-markdown-body-" + suffix).Style(s.Width(s.Fill)).Style(s.MinWidth(0))
 		})
 	})
 }
@@ -847,13 +852,20 @@ func (a *desktop) hideFilePreview() {
 	a.workspacePreview.cancelScheduled()
 }
 
+// panePreviewKey identifies one pane's document, so two panes showing a preview
+// never share element keys.
+func panePreviewKey(root string, group int, file *workspaceFile) string {
+	return fmt.Sprintf("%s-%d-%s", workspaceKey(root), group, editorDocumentKey(file.Path))
+}
+
 func (a *desktop) workspaceFilePreviewView(file *workspaceFile, root string, group int) {
+	suffix := panePreviewKey(root, group, file)
 	switch workspaceFileKindForPath(file.Path) {
 	case workspaceFileMarkdown:
-		a.markdownFilePreviewView(file)
+		a.markdownFilePreviewView(file, suffix)
 		return
 	case workspaceFileDocument:
-		a.documentFilePreviewView(file)
+		a.documentFilePreviewView(file, suffix)
 		return
 	}
 	a.requestWorkspaceFilePreview(file, root, group)
@@ -871,7 +883,7 @@ func (a *desktop) workspaceFilePreviewView(file *workspaceFile, root string, gro
 		ui.WebView(surface.Native()).Key("workspace-file-preview").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 		return
 	}
-	ui.Box().Key("workspace-file-preview-loading").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+	ui.Box().Key("workspace-file-preview-loading-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Align(s.Center), s.Gap(gapField)).Children(func() {
 			ui.Spinner().Key("workspace-file-preview-spinner").Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.Accent))
 

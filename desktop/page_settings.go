@@ -879,7 +879,7 @@ func (a *desktop) settingsAPI() {
 				case "DELETE":
 					methodColor = s.Palette.Danger
 				}
-				chip(ep[0], methodColor, c.Theme().Surface.Mix(methodColor, 0.12)).Style(s.NoShrink(true))
+				chip(ep[0], methodColor, ui.Untrack(c.Theme).Surface.Mix(methodColor, 0.12)).Style(s.NoShrink(true))
 				ui.Text(ep[1]).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.Grow(1), s.MinWidth(0))
 
 				ui.Text(locales.Text(ep[2])).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))

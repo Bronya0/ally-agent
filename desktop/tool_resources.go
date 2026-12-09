@@ -48,7 +48,7 @@ func toolCodeLines(text, path string, ink ...s.Color) {
 	base := uikit.SecondaryInk(ink)
 	size := readingCodeSize
 	if path == "" {
-		base = terminalOutputInk(c.Theme(), ink...)
+		base = terminalOutputInk(ui.Untrack(c.Theme), ink...)
 		size = terminalOutputSize
 	}
 	spans := codeSpansWithBase(text, path, base)
@@ -85,7 +85,7 @@ func codeSpans(text, path string, ink ...s.Color) []ui.Span {
 func codeSpansWithBase(text, path string, base s.Color) []ui.Span {
 	c := ui.Current()
 	for _, entry := range highlightCache {
-		if entry.text == text && entry.path == path && entry.dark == c.Theme().Dark && entry.accent == s.Palette.Accent && entry.base == base {
+		if entry.text == text && entry.path == path && entry.dark == ui.Untrack(c.Theme).Dark && entry.accent == s.Palette.Accent && entry.base == base {
 			return entry.spans
 		}
 	}
@@ -110,7 +110,7 @@ func codeSpansWithBase(text, path string, base s.Color) []ui.Span {
 		highlightCache[len(highlightCache)-1] = highlightCacheEntry{}
 		highlightCache = highlightCache[:len(highlightCache)-1]
 	}
-	highlightCache = append(highlightCache, highlightCacheEntry{text: text, path: path, dark: c.Theme().Dark, accent: s.Palette.Accent, base: base, spans: spans, bytes: size})
+	highlightCache = append(highlightCache, highlightCacheEntry{text: text, path: path, dark: ui.Untrack(c.Theme).Dark, accent: s.Palette.Accent, base: base, spans: spans, bytes: size})
 	highlightCacheBytes += size
 	return spans
 }
@@ -597,7 +597,7 @@ func diffGapText(rows int) string {
 
 func diffLine(text string, changed bool, number int, ink ...s.Color) {
 	c := ui.Current()
-	fill, color := diffColors(c.Theme(), changed, strings.HasPrefix(text, "-"))
+	fill, color := diffColors(ui.Untrack(c.Theme), changed, strings.HasPrefix(text, "-"))
 
 	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.MinHeight(22), s.Padding(1, 8), s.Align(s.Start), s.Background(fill)).Children(func() {
 		if text == "" {
