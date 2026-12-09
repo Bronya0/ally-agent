@@ -20,8 +20,8 @@ func railWithPlugins(t *testing.T, plugins ...backend.PluginInfo) (*desktop, *ui
 		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.rail() })
-	}, 420, 620)
+		ui.Column().Style(s.Width(a.prefs.RailWidth), s.Height(s.Fill)).Children(func() { a.rail() })
+	}, 620, 620)
 	tester.Frame()
 	return a, tester
 }
@@ -95,10 +95,17 @@ func TestRailGroupOpensAppPanel(t *testing.T) {
 // and goes as soon as the pointer leaves both the entry and the panel.
 func TestRailGroupMenuFollowsThePointer(t *testing.T) {
 	_, tester := railWithPlugins(t, pluginPage("alpha", "插件甲", nil))
+	trigger, ok := tester.Find("能力")
+	if !ok {
+		t.Fatal("missing group trigger")
+	}
 	openRailGroup(t, tester, "能力")
 	item, ok := tester.Find("技能")
 	if !ok {
 		t.Fatalf("the menu did not open: %v", tester.Texts())
+	}
+	if item.X <= trigger.X+trigger.W {
+		t.Fatal("the group opened over the rail instead of beside it")
 	}
 	tester.MoveTo(ui.Point{X: item.X + item.W/2, Y: item.Y + item.H/2})
 	tester.Frame()
@@ -140,5 +147,23 @@ func TestPluginGroupSubmenuPicksPage(t *testing.T) {
 	tester.MoveTo(ui.Point{X: entry.X + entry.W/2, Y: entry.Y + entry.H/2})
 	if !tester.HasText("插件丙") {
 		t.Fatal("hovering the selected parent did not reopen its menu")
+	}
+}
+
+func TestRailGroupClickPinsTheHoverMenu(t *testing.T) {
+	_, tt := railWithPlugins(t, pluginPage("alpha", "插件甲", nil))
+	t.Cleanup(tt.Close)
+	openRailGroup(t, tt, "能力")
+	if err := tt.Click("能力"); err != nil {
+		t.Fatal(err)
+	}
+	tt.MoveTo(ui.Point{X: 610, Y: 610})
+	tt.Advance(250 * time.Millisecond)
+	if !tt.HasText("插件甲") {
+		t.Fatal("a clicked group should stay open after the pointer leaves")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if tt.HasText("插件甲") {
+		t.Fatal("Escape did not dismiss the pinned group")
 	}
 }

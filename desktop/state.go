@@ -632,6 +632,7 @@ type tasksForm struct {
 	// ManualPending records a refresh click that arrived while a snapshot was
 	// in flight; the completion handler starts that load instead of dropping it.
 	ManualPending    bool
+	counts           *ui.Signal[taskCounts]
 	InstructionOpen  map[string]bool
 	ScheduledChanges map[string]scheduledTaskChange
 	ServiceChanges   map[string]backend.ServiceInfo
@@ -704,7 +705,8 @@ type fileUI struct {
 	GitData        backend.GitDiffResult
 	GitTree        []*gitTreeNode
 	GitRepo        string
-	GitFile        int
+	GitGeneration  uint64
+	GitChoice      *ui.Signal[string]
 	NewOpen        bool
 	NewDir         bool
 	NewName        string

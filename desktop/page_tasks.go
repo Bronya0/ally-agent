@@ -14,7 +14,41 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type taskCounts struct{ services, scheduled int }
+
+func (a *desktop) taskCountSnapshot() (counts taskCounts) {
+	for _, service := range a.services {
+		if service.Status == "running" {
+			counts.services++
+		}
+	}
+	for _, task := range a.tasks {
+		if task.Running {
+			counts.scheduled++
+		}
+	}
+	return counts
+}
+
+func (a *desktop) taskCountValue() *ui.Signal[taskCounts] {
+	if a.tasksF.counts == nil {
+		a.tasksF.counts = ui.NewSignal(a.taskCountSnapshot())
+	}
+	return a.tasksF.counts
+}
+
+func (a *desktop) publishTaskViews() {
+	a.touchUI("tasks")
+	a.touchUI("task-popup")
+	if counts := a.tasksF.counts; counts != nil {
+		counts.Set(a.taskCountSnapshot())
+	}
+}
+
 func (a *desktop) loadTaskCenter(manual ...bool) {
+	if a.core == nil || a.win == nil {
+		return
+	}
 	isManual := len(manual) > 0 && manual[0]
 	if a.tasksF.Loading {
 		// A click that lands while a snapshot is in flight must still produce
@@ -25,12 +59,14 @@ func (a *desktop) loadTaskCenter(manual ...bool) {
 		return
 	}
 	a.tasksF.Loading = true
+	a.publishTaskViews()
 	a.tasksF.ScheduledChanges = make(map[string]scheduledTaskChange)
 	a.tasksF.ServiceChanges = make(map[string]backend.ServiceInfo)
 	go func() {
 		tasks := a.core.ListScheduledTasks()
 		services := a.core.ListServices().Services
-		a.updateRegions([]string{"tasks", "task-popup"}, func() {
+		a.win.Update(func() {
+			defer a.publishTaskViews()
 			// The backend snapshots can predate lifecycle events already delivered
 			// to this window while the requests were in flight. Reapply the latest
 			// event per ID before publishing the snapshot.
@@ -59,7 +95,7 @@ func (a *desktop) loadTaskCenter(manual ...bool) {
 	}()
 }
 
-func (a *desktop) tasksPageBody() {
+func (a *desktop) initTaskViewState() {
 	if a.tasksF.InstructionOpen == nil {
 		a.tasksF.InstructionOpen = map[string]bool{}
 	}
@@ -69,6 +105,13 @@ func (a *desktop) tasksPageBody() {
 	if a.tasksF.DeleteBusy == nil {
 		a.tasksF.DeleteBusy = map[string]bool{}
 	}
+	if a.mcpF.ToolOpen == nil {
+		a.mcpF.ToolOpen = map[string]bool{}
+	}
+}
+
+func (a *desktop) tasksPageBody() {
+	a.initTaskViewState()
 	workspace := ""
 	if t := a.current(); t != nil {
 		workspace = t.Workspace
@@ -126,7 +169,6 @@ func (a *desktop) tasksPageBody() {
 			}
 		})
 	})
-	a.taskLogDialog()
 }
 
 func (a *desktop) servicesSection(workspace string) {
@@ -146,11 +188,8 @@ func (a *desktop) servicesSection(workspace string) {
 	for _, service := range services {
 		service := service
 		rowCard("service-"+service.ID, func() {
-			detailsOpen := a.mcpF.ToolOpen["service-"+service.ID]
-			detailsIcon := "chevron"
-			if detailsOpen {
-				detailsIcon = "chevrondown"
-			}
+			detailsKey := "service-" + service.ID
+			detailsOpen := ui.NewSignal(a.mcpF.ToolOpen[detailsKey])
 			ui.Row().Style(style.Gap(gapField), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				name := service.Name
 				if name == "" {
@@ -161,11 +200,10 @@ func (a *desktop) servicesSection(workspace string) {
 				if service.Promoted {
 					statusBadge(locales.Text("超时转后台"), "warn")
 				}
-				disclosure(locales.Text("card-action-详情-")+service.ID, locales.Text("详情"), disclosureCard, detailsIcon).Style(style.NoShrink(true)).OnClick(func() {
-					if a.mcpF.ToolOpen == nil {
-						a.mcpF.ToolOpen = map[string]bool{}
-					}
-					a.mcpF.ToolOpen["service-"+service.ID] = !detailsOpen
+				liveDisclosure("service-details-toggle-"+service.ID, locales.Text("详情"), disclosureCard, detailsOpen).
+					Style(style.NoShrink(true)).OnClick(func() {
+					detailsOpen.Set(!detailsOpen.Peek())
+					a.mcpF.ToolOpen[detailsKey] = detailsOpen.Peek()
 				})
 				ui.Spacer()
 				cardFlat(locales.Text("查看完整日志")).OnClick(func() { a.openServiceLog(service) })
@@ -239,9 +277,11 @@ func (a *desktop) stopService(service backend.ServiceInfo) {
 		return
 	}
 	a.tasksF.StopBusy[service.ID] = true
+	a.publishTaskViews()
 	go func() {
 		info, err := a.core.StopService(backend.StopServiceRequest{ID: service.ID})
-		a.updateRegions([]string{"tasks", "task-popup"}, func() {
+		a.win.Update(func() {
+			defer a.publishTaskViews()
 			delete(a.tasksF.StopBusy, service.ID)
 			if err != nil {
 				a.notifyError(err.Error())
@@ -261,7 +301,7 @@ func (a *desktop) stopService(service backend.ServiceInfo) {
 // keeps the fetch separate so the dialog state can be checked on its own.
 func (a *desktop) showServiceLog(service backend.ServiceInfo) {
 	a.setSurface(&a.tasksF.LogOpen, true)
-	a.touchUI("tasks")
+	a.touchUI("task-log")
 	a.tasksF.LogTitle = service.Name
 	if a.tasksF.LogTitle == "" {
 		a.tasksF.LogTitle = service.ID
@@ -307,14 +347,18 @@ func (a *desktop) serviceLogAtEnd() bool {
 }
 
 func (a *desktop) fetchServiceLog(id string) {
+	if a.core == nil || a.win == nil {
+		return
+	}
 	a.tasksF.LogRequestSeq++
 	seq := a.tasksF.LogRequestSeq
 	go func() {
 		result, err := a.core.GetServiceOutput(id)
-		a.updateRegions([]string{"tasks", "task-popup"}, func() {
+		a.win.Update(func() {
 			if a.tasksF.LogService != id || !a.tasksF.LogOpen || a.tasksF.LogRequestSeq != seq {
 				return
 			}
+			defer a.touchUI("task-log")
 			if err != nil {
 				if !a.tasksF.LogComplete {
 					a.tasksF.LogBody = err.Error()
@@ -419,6 +463,7 @@ func (a *desktop) scheduledSection(workspace string) {
 					}
 					disclosure("task-instruction-"+task.ID, label, disclosureCard, icon).Style(style.NoShrink(true)).OnClick(func() {
 						a.tasksF.InstructionOpen[task.ID] = !open
+						a.publishTaskViews()
 					})
 				})
 			}
@@ -510,25 +555,13 @@ func (a *desktop) deleteTask(task backend.ScheduledTask) {
 	a.confirmAction(locales.Text("删除定时任务"), locales.Text("删除后会取消正在运行的任务，且无法恢复。"), func() error {
 		return a.core.DeleteScheduledTask(task.ID)
 	}, func() {
-		a.tasks = filterTasks(a.tasks, task.ID)
-		delete(a.tasksF.InstructionOpen, task.ID)
+		a.applyScheduledUpdate(map[string]any{"deleted": task.ID})
 	})
-}
-
-func filterTasks(tasks []backend.ScheduledTask, id string) []backend.ScheduledTask {
-	out := tasks[:0]
-	for _, task := range tasks {
-		if task.ID != id {
-			out = append(out, task)
-		}
-	}
-	clear(tasks[len(out):])
-	return out
 }
 
 func (a *desktop) openTaskLog(task backend.ScheduledTask) {
 	a.setSurface(&a.tasksF.LogOpen, true)
-	a.touchUI("tasks")
+	a.touchUI("task-log")
 	a.tasksF.LogTitle = task.Name
 	a.tasksF.LogService = ""
 	a.tasksF.LogRequestSeq++
@@ -545,58 +578,58 @@ func (a *desktop) openTaskLog(task backend.ScheduledTask) {
 	}
 }
 
+func (a *desktop) closeTaskLog() {
+	a.setSurface(&a.tasksF.LogOpen, false)
+	a.tasksF.LogRequestSeq++
+	a.tasksF.LogTitle, a.tasksF.LogService, a.tasksF.LogMeta, a.tasksF.LogBody = "", "", "", ""
+	a.tasksF.LogComplete, a.tasksF.LogTruncated = false, false
+}
+
 func (a *desktop) taskLogDialog() {
-	// Escape and backdrop dismissal must release the log just like the button.
-	c := ui.Current()
-	defer func() {
-		if !a.tasksF.LogOpen {
-			a.tasksF.LogTitle, a.tasksF.LogService, a.tasksF.LogMeta, a.tasksF.LogBody = "", "", "", ""
-			a.tasksF.LogComplete, a.tasksF.LogTruncated = false, false
-		}
-	}()
-	if !a.tasksF.LogOpen {
-		return
-	}
-
-	_, h := c.Size().Get().Width, c.Size().Get().Height
 	a.modalCard(&a.tasksF.LogOpen, 900, func() {
-		ui.Row().Style(style.Align(style.Center)).Children(func() {
-			ui.Text(a.tasksF.LogTitle).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
-			ui.Spacer()
-			if a.tasksF.LogService != "" {
-				flat(locales.Text("回到最新")).OnClick(func() {
-					// Jump first: the backdrop already shows the newest tail, so the
-					// button has to work even when the refresh below finds nothing.
-					a.followServiceLog()
-					if service, ok := a.loggedService(); ok {
-						a.fetchServiceLog(service.ID)
-					}
-				})
-			}
-			flat(locales.Text("复制")).OnClick(func() {
-				c.WriteClipboard(a.tasksF.LogBody)
-				c.Toast(locales.Text("已复制日志"))
-			})
-		})
-		meta := a.tasksF.LogMeta
-		if a.tasksF.LogTruncated {
-			meta += locales.Text(" · 已截断")
-		}
-		fieldNote(meta, a.secondaryInk())
-		// The log keeps its own scroll position: a running service appends, and the
-		// reader needs to get back to the newest line without reopening the dialog.
+		a.viewRegion("task-log", a.taskLogContent)
+	}, a.closeTaskLog)
+}
 
-		scroll := ui.ScrollView().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(min(float32(460), max(float32(160), h*0.45))), style.NoShrink(true), style.Background(style.Palette.
-			Background), style.Radius(radiusSmall)).Key("task-log-body").
-			Label(locales.Text("服务日志")).
-			TrackScroll(a.taskLogScroll())
-		body := new(textMemo).get(a.tasksF.LogBody, asciiStrip)
-		scroll.Children(func() {
-			toolCodeLines(body, "", a.secondaryInk())
+func (a *desktop) taskLogContent() {
+	c := ui.Current()
+	size := c.Size()
+	ui.Row().Style(style.Align(style.Center)).Children(func() {
+		ui.Text(a.tasksF.LogTitle).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
+		ui.Spacer()
+		if a.tasksF.LogService != "" {
+			flat(locales.Text("回到最新")).OnClick(func() {
+				// Jump first: the backdrop already shows the newest tail, so the
+				// button has to work even when the refresh below finds nothing.
+				a.followServiceLog()
+				if service, ok := a.loggedService(); ok {
+					a.fetchServiceLog(service.ID)
+				}
+			})
+		}
+		flat(locales.Text("复制")).OnClick(func() {
+			c.WriteClipboard(a.tasksF.LogBody)
+			c.Toast(locales.Text("已复制日志"))
 		})
-		modalActions(func() {
-			flat(locales.Text("关闭")).OnClick(func() { a.setSurface(&a.tasksF.LogOpen, false); a.touchUI("tasks") })
-		})
+	})
+	meta := a.tasksF.LogMeta
+	if a.tasksF.LogTruncated {
+		meta += locales.Text(" · 已截断")
+	}
+	fieldNote(meta, a.secondaryInk())
+	// The log keeps its own scroll position: a running service appends, and the
+	// reader needs to get back to the newest line without reopening the dialog.
+
+	scroll := ui.ScrollView().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(func() float32 { return min(460, max(160, size.Get().Height*0.45)) }), style.NoShrink(true), style.Background(style.Palette.
+		Background), style.Radius(radiusSmall)).Key("task-log-body").
+		Label(locales.Text("服务日志")).
+		TrackScroll(a.taskLogScroll())
+	body := new(textMemo).get(a.tasksF.LogBody, asciiStrip)
+	scroll.Children(func() {
+		toolCodeLines(body, "", a.secondaryInk())
+	})
+	modalActions(func() {
+		flat(locales.Text("关闭")).OnClick(a.closeTaskLog)
 	})
 }
 
@@ -628,47 +661,39 @@ func asciiStrip(s string) string {
 }
 
 func (a *desktop) taskPopupDialog() {
-	if !a.taskPopup {
-		return
-	}
-	if a.tasksF.InstructionOpen == nil {
-		a.tasksF.InstructionOpen = map[string]bool{}
-	}
-	if a.tasksF.StopBusy == nil {
-		a.tasksF.StopBusy = map[string]bool{}
-	}
-	if a.tasksF.DeleteBusy == nil {
-		a.tasksF.DeleteBusy = map[string]bool{}
-	}
+	a.modalCard(&a.taskPopup, widthModalWide, func() {
+		a.viewRegion("task-popup", a.taskPopupContent)
+	})
+}
+
+func (a *desktop) taskPopupContent() {
+	a.initTaskViewState()
 	workspace := ""
 	if t := a.current(); t != nil {
 		workspace = t.Workspace
 	}
-	a.modalCard(&a.taskPopup, widthModalWide, func() {
-		title := locales.Text("后台服务")
-		if a.tasksF.Tab == 1 {
-			title = locales.Text("定时任务")
-		}
-		ui.Row().Style(style.Align(style.Center)).Children(func() {
-			ui.Text(title).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
-			ui.Spacer()
-			iconAction("task-popup-close", locales.Text("关闭"), "close", 24, func() { a.setSurface(&a.taskPopup, false); a.touchUI("task-popup") })
-		})
-		ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
-			segmentedInk("popup-task-scope", &a.tasksF.Scope, a.secondaryInk(), locales.Text("当前工作区"), locales.Text("全部"))
-			if a.tasksF.Scope == 0 && workspace != "" {
-				uikit.Tooltip(neutralChip(short(workspace, 60)).Style(style.MinWidth(0), style.Shrink(1)), workspace)
-			}
-			ui.Spacer()
-			flat(locales.Text("刷新")).OnClick(func() { a.loadTaskCenter(true) })
-		})
-		if a.tasksF.Tab == 0 {
-			a.servicesSection(workspace)
-		} else {
-			a.scheduledSection(workspace)
-		}
+	title := locales.Text("后台服务")
+	if a.tasksF.Tab == 1 {
+		title = locales.Text("定时任务")
+	}
+	ui.Row().Style(style.Align(style.Center)).Children(func() {
+		ui.Text(title).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
+		ui.Spacer()
+		iconAction("task-popup-close", locales.Text("关闭"), "close", 24, func() { a.setSurface(&a.taskPopup, false) })
 	})
-	a.taskLogDialog()
+	ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+		segmentedInk("popup-task-scope", &a.tasksF.Scope, a.secondaryInk(), locales.Text("当前工作区"), locales.Text("全部")).OnChange(a.publishTaskViews)
+		if a.tasksF.Scope == 0 && workspace != "" {
+			uikit.Tooltip(neutralChip(short(workspace, 60)).Style(style.MinWidth(0), style.Shrink(1)), workspace)
+		}
+		ui.Spacer()
+		flat(locales.Text("刷新")).OnClick(func() { a.loadTaskCenter(true) })
+	})
+	if a.tasksF.Tab == 0 {
+		a.servicesSection(workspace)
+	} else {
+		a.scheduledSection(workspace)
+	}
 }
 
 func (a *desktop) taskLogScroll() *ui.ScrollState {

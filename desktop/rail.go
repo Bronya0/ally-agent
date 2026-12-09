@@ -154,7 +154,7 @@ func (a *desktop) railBody(width *float32) {
 	rail.Children(func() {
 		a.railModes(true)
 		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Gap(gapInline)).Children(func() {
-			a.railWorkspaces()
+			a.viewRegion("rail-workspaces", a.railWorkspaces)
 		})
 		ui.Row().Style(style.NoShrink(true), style.Gap(gapTight), style.Align(style.Center)).Children(func() {
 
@@ -191,7 +191,7 @@ func (a *desktop) railModes(expanded bool) {
 		// The slot keeps the entry's place in the column whatever the popup layer
 		// does with the element it wraps: the rail must not size itself to that.
 		ui.Box().Key("rail-ws-menu").Style(style.Width(heightRailItemCollapsed), style.Height(heightRailItemCollapsed), style.NoShrink(true)).Children(func() {
-			a.workspaceHistoryMenu(style.AnchorTopRight, style.AnchorTopLeft, func(b ui.Element) {
+			a.workspaceHistoryMenu(ui.Placement{Side: ui.SideRight, Offset: 6}, func(b ui.Element) {
 				label := locales.Text("打开工作区历史")
 				navItemOn(b, label, "folderopen", false, false, nil, a.secondaryInk())
 				uikit.RightTooltip(b, label)
@@ -219,9 +219,6 @@ func (a *desktop) railModeGroupButton(expanded bool, id, label, iconName string,
 		}
 	}
 	if len(visible) == 0 {
-		if a.railMenu == id {
-			a.closeRailMenu(id)
-		}
 		return
 	}
 	for _, i := range plugins.top {
@@ -238,31 +235,46 @@ func (a *desktop) railModeGroupButton(expanded bool, id, label, iconName string,
 	}
 	c := ui.Current()
 	open := ui.NewSignal(false)
-	hovered, panelHovered := false, false
+	hovered, panelHovered, pinned := false, false, false
 	var cancel func()
-	update := func() {
+	stopClose := func() {
 		if cancel != nil {
 			cancel()
 			cancel = nil
 		}
-		if !hovered && !panelHovered {
+	}
+	update := func() {
+		stopClose()
+		if open.Peek() && !pinned && !hovered && !panelHovered {
 			cancel = c.After(120*time.Millisecond, func() { open.Set(false) })
 		}
 	}
-	ui.OnCleanup(func() {
-		if cancel != nil {
-			cancel()
+	ui.Watch(open.Get, func(shown, _ bool) {
+		if !shown {
+			pinned = false
+			stopClose()
 		}
 	})
+	ui.OnCleanup(stopClose)
 	uikit.MenuButtonSignal(open, uikit.MenuOptions{
 		MinWidth: railMenuMinWidth, Label: locales.Text(label),
-		At: style.AnchorTopRight, Self: style.AnchorTopLeft,
+		Placement: ui.Placement{Side: ui.SideRight},
 		OnPanel: func(panel ui.Element) {
 			panel.OnHover(func(in bool) { panelHovered = in; update() })
 			ui.OnCleanup(func() { panelHovered = false })
 		},
 	}, func(b ui.Element) {
 		navItemOn(b, locales.Text(label), iconName, expanded, active, func() { iconGlyph("chevron", sizeCaretInline).Style(style.NoShrink(true)) }, a.secondaryInk())
+		b.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind != ui.PointerPress || ev.Button != 0 || pinned {
+				return
+			}
+			// The native trigger toggles after this handler, in the same
+			// batch. A click on a hover-open menu pins it instead of closing.
+			pinned = true
+			stopClose()
+			open.Set(false)
+		})
 		b.OnHover(func(in bool) {
 			hovered = in
 			if in {
@@ -280,40 +292,6 @@ func (a *desktop) railModeGroupButton(expanded bool, id, label, iconName string,
 	}).Key("nav-group-" + id)
 }
 
-func (a *desktop) railMenuFlag(id string) *bool {
-	if a.railMenuFlags == nil {
-		a.railMenuFlags = map[string]*bool{}
-	}
-	if flag, ok := a.railMenuFlags[id]; ok {
-		return flag
-	}
-	flag := new(bool)
-	a.railMenuFlags[id] = flag
-	return flag
-}
-
-// railMenuTick applies the hover seen last frame unless a click pinned a group.
-func (a *desktop) railMenuTick() {
-	a.railMenu = a.railMenuPinned
-	if a.railMenu == "" {
-		a.railMenu = a.railMenuWant
-	}
-	a.railMenuWant = ""
-}
-
-// closeRailMenu drops the pin and pending hover for the closed group.
-func (a *desktop) closeRailMenu(id string) {
-	if a.railMenuWant == id {
-		a.railMenuWant = ""
-	}
-	if a.railMenuPinned == id {
-		a.railMenuPinned = ""
-	}
-	*a.railMenuFlag(id) = false
-}
-
-// railPluginItems lists the pages enabled plugins add under the plugins entry: a
-// plugin that belongs to a group opens from its group's submenu.
 func (a *desktop) railPluginItems(m *ui.MenuParts, plugins pluginModeIndex) {
 	for _, i := range plugins.top {
 		item := a.plugins[i]
@@ -391,6 +369,7 @@ func (a *desktop) railWorkspaces() {
 			if !a.prefs.RailWorkspaceOpen {
 				a.railWSSearch = railSearchState{}
 			}
+			a.touchUI("rail-workspaces")
 			a.savePrefs()
 		}, func() { a.chooseWorkspace() }, a.railWSSearch.open, func() {
 			a.railWSSearch = railSearchToggle(a.railWSSearch)
@@ -398,6 +377,7 @@ func (a *desktop) railWorkspaces() {
 				a.prefs.RailWorkspaceOpen = true
 				a.savePrefs()
 			}
+			a.touchUI("rail-workspaces")
 		})
 		// The tree fills whatever the rail has left, and is built only while the
 		// section is open: a folded section holds no rows at all.
@@ -407,16 +387,19 @@ func (a *desktop) railWorkspaces() {
 
 		ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Style(style.Padding(3, 0, 0)).Children(func() {
 			a.railSearchField("rail-ws-search", locales.Text("工作区或会话"), &a.railWSSearch)
-			key := a.railTreeKey()
-			// A new tree — another visit order or another query — starts at the top,
-			// and the lists it held are dropped with it. Folding one workspace open
-			// is not a new tree, so its neighbours keep the place they had.
-			identity := railListIdentity{visits: key.visits, query: key.query}
-			if !a.railListSet || a.railListKey != identity {
-				a.railSessionLists, a.railListKey, a.railListSet = nil, identity, true
-			}
-			tree := ui.ScrollView().Key("workspace-tree").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Label(locales.Text("工作区会话"))
-			tree.Children(func() { a.railTreeContent(key, p) })
+			a.viewRegion("rail-workspace-tree", func() {
+				key := a.railTreeKey()
+				// A new visit order or query starts at the top. Folding a
+				// workspace keeps both the tree and its neighbours in place.
+				identity := railListIdentity{visits: key.visits, query: key.query}
+				if a.railTreeScroll == nil || a.railListKey != identity {
+					a.railTreeScroll = ui.NewScrollState()
+					a.railSessionLists, a.railListKey = nil, identity
+				}
+				ui.ScrollView().Key("workspace-tree").TrackScroll(a.railTreeScroll).
+					Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Label(locales.Text("工作区会话")).
+					Children(func() { a.railTreeContent(key, p) })
+			})
 		})
 	})
 }
@@ -589,7 +572,7 @@ func (a *desktop) setRailGroupOpen(root string, open bool) {
 		a.prefs.RailGroupOpen = map[string]bool{}
 	}
 	a.prefs.RailGroupOpen[key] = open
-	defer a.touchUI("rail")
+	defer a.touchUI("rail-workspace-tree")
 	if len(a.prefs.RailGroupOpen) > maxRecentWorkspaces {
 		kept := make(map[string]bool, len(a.prefs.RailGroupOpen))
 		for _, listed := range a.workspaceHistoryRoots() {
@@ -662,15 +645,15 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 				name.Style(style.FontWeight(600))
 			}
 		})
-		railRowActions(el, p, railSessionRowHeight, func() {
+		railRowActions(el, p, railSessionRowHeight, func(show func() bool) {
 			open := tightIconAction("rail-ws-new-"+row, locales.Text("新建会话"), "plus", 18, func() {
 				a.openWorkspaceEntry(row)
 			})
-			railHoverAction(el, open, false)
+			railHoverAction(open, show, false)
 			del := tightDangerIconAction("rail-ws-del-"+row, locales.Text(workspaceDeleteHint), "close", 18, func() {
 				a.removeWorkspaceHistory(row)
 			})
-			railHoverAction(el, del, false)
+			railHoverAction(del, show, false)
 		})
 	})
 }
@@ -678,8 +661,9 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 // railRowActions floats a row's hover actions over its right end. They are
 // placed absolutely, so a hidden action costs the title no width: the name uses
 // the whole row, and the actions cover its end only while the pointer is there.
-func railRowActions(row ui.Element, p palette, height float32, build func()) {
+func railRowActions(row ui.Element, p palette, height float32, build func(show func() bool)) {
 	bar := ui.Row().Style(style.Position(style.Absolute), style.Right(railContentInset()-2), style.Top((height-22)/2), style.Height(22), style.Radius(4), style.Padding(0, 2), style.Gap(2), style.Align(style.Center))
+	// A row has one OnHover handler. Its chrome and all actions share it.
 	show := hoverOrFocus(row)
 	bar.Style(style.Background(func() style.Color {
 		if show() {
@@ -687,7 +671,7 @@ func railRowActions(row ui.Element, p palette, height float32, build func()) {
 		}
 		return style.Transparent
 	}))
-	bar.Children(build)
+	bar.Children(func() { build(show) })
 }
 
 // railTemporaryWorkspaceRow offers a fresh sandbox: its sessions live and die
@@ -823,15 +807,15 @@ func (a *desktop) railSessionRow(t *conversation, entry backend.SessionIndexEntr
 			})
 		})
 		// 悬停操作浮在行尾，不占标题的地方：没悬停时标题能用满整行。
-		railRowActions(row, p, railSessionRowHeight, func() {
+		railRowActions(row, p, railSessionRowHeight, func(show func() bool) {
 			rename := tightIconAction("rail-sess-rename-"+entry.ID, locales.Text("重命名会话"), "edit", 18, func() {
 				a.openSessionRename(entry.ID, title)
 			})
-			railHoverAction(row, rename, busy)
+			railHoverAction(rename, show, busy)
 			del := tightDangerIconAction("rail-sess-del-"+entry.ID, locales.Text("删除会话"), "close", 18, func() {
 				a.deleteSession(entry.ID, title)
 			})
-			railHoverAction(row, del, busy)
+			railHoverAction(del, show, busy)
 		})
 	})
 }
@@ -967,7 +951,8 @@ func (a *desktop) railSearchField(id, label string, s *railSearchState) {
 		return
 	}
 
-	field := uikit.SearchField(&s.query).Key(id).Style(style.Height(24)).Style(style.Padding(0, 6)).Style(style.FontSize(fsSmall)).Style(style.Width(style.Fill)).Style(style.NoShrink(true)).Label(label)
+	field := uikit.SearchField(&s.query).OnChange(func() { a.touchUI("rail-workspace-tree") }).Key(id).
+		Style(style.Height(24), style.Padding(0, 6), style.FontSize(fsSmall), style.Width(style.Fill), style.NoShrink(true)).Label(label)
 	if s.focus {
 		field.Focus()
 		s.focus = false
@@ -1004,9 +989,7 @@ func (a *desktop) sessionsMatching(workspace, query string, entries []backend.Se
 }
 
 // Reserve the close slot while hidden; revealing it cannot move the title.
-func railHoverAction(row, button ui.Element, disabled bool) {
-
-	show := hoverOrFocus(row)
+func railHoverAction(button ui.Element, show func() bool, disabled bool) {
 	opacity := func() float32 {
 		if show() {
 			return 1
@@ -1026,7 +1009,6 @@ func (a *desktop) topNavigationMenu() {
 
 	uikit.MenuButton(nil, uikit.MenuOptions{
 		Width: 190, MaxHeightPercent: 85, Label: locales.Text("导航菜单"),
-		At: style.AnchorBottomLeft, Self: style.AnchorTopLeft, Gap: 4,
 	}, func(b ui.Element) {
 		uikit.IconButtonOn(b.Disabled(!a.ready), locales.Text("导航菜单"), topNavigationIcon, 30, 18, uikit.IconQuiet, a.secondaryInk())
 	}, func(m *ui.MenuParts) {

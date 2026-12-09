@@ -125,7 +125,7 @@ func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.
 	}
 	b.Label(label).Disabled(o.Disabled || o.Loading).Style(s.AlignSelf(s.Start), s.NoShrink(true),
 		s.Cursor(s.CursorPointer), s.Height(h), s.Padding(0, 14), s.Gap(7), s.Radius(r),
-		s.BorderWidth(1), s.BorderColor(edge), s.Background(fill), s.TextColor(ink), colorTransition())
+		s.BorderWidth(1), s.BorderColor(edge), s.Background(fill), s.TextColor(ink), ColorTransition())
 	if !o.Disabled && !o.Loading {
 		b.Style(s.Hover(s.Background(hover)), s.Pressed(s.Background(pressed)))
 	}
@@ -226,7 +226,7 @@ func Radios[T comparable](selected *T, options []RadioOption[T], buttons bool) u
 			ui.RadioBase(value, o.Value).Key(o.Value).Disabled(o.Disabled).OnChange(changed).Label(o.Label).Style(
 				s.Cursor(s.CursorPointer), s.Align(s.Center), s.Height(34), s.Padding(0, 14), s.BorderWidth(1),
 				s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Transparent), s.TextColor(s.Palette.Text),
-				s.Hover(s.TextColor(s.Palette.Accent)), s.Checked(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)), colorTransition(),
+				s.Hover(s.TextColor(s.Palette.Accent)), s.Checked(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)), ColorTransition(),
 			).Children(func() { ui.Text(o.Label).Style(s.FontSize(FontBody), s.SingleLine(true)).Unselectable() })
 		}
 	}).Style(s.Direction(s.Horizontal), s.Wrap(true))
@@ -253,7 +253,8 @@ func SwitchWithOptions(on *bool, label string, o SwitchOptions) ui.Element {
 	if o.Square {
 		r = 3
 	}
-	e := ui.Switch(value, label).OnChange(commit).Disabled(o.Disabled || o.Loading).Style(s.Width(w), s.Height(h), s.Radius(r),
+	// The name is for assistive technology; a native caption would not fit the fixed slot.
+	e := ui.Switch(value, "").Label(label).OnChange(commit).Disabled(o.Disabled || o.Loading).Style(s.Width(w), s.Height(h), s.Radius(r),
 		s.NoShrink(true), s.Cursor(s.CursorPointer))
 	if o.Tone != Default {
 		e.Style(s.Checked(s.Background(ToneColor(o.Tone))))
@@ -297,10 +298,16 @@ func Notification(o NotificationOptions) string {
 		Type: notificationTonePrefix + toastTone(o.Tone), Timeout: o.Timeout, Action: o.Action, OnAction: o.OnAction, OnClose: o.OnClose})
 }
 
-func Messages() {
+func Messages(topInset ...float32) {
+	top := float32(16)
+	if len(topInset) > 0 {
+		top += topInset[0]
+	}
 	size := ui.Current().Size()
 	ui.ToastViewportBase(func(v ui.Element) {
-		v.Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Padding(16), s.Gap(10), s.Align(s.Center))
+		// The viewport receives hover even when empty. Put the margin outside
+		// its hit box and leave window chrome available while toasts are shown.
+		v.Style(s.Position(s.Absolute), s.Top(top), s.Left(16), s.Right(16), s.Gap(10), s.Align(s.Center))
 	}, func(t ui.ToastParts) {
 		kind, card := strings.CutPrefix(t.Type, notificationTonePrefix)
 		mark, tone := "i", Info

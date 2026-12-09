@@ -74,7 +74,7 @@ func (a *desktop) rememberWorkspace(root string) {
 		}
 	}
 	a.prefs.RecentWorkspaces = roots
-	a.workspaceVisitsRev++
+	a.publishWorkspaceVisits()
 	a.savePrefs()
 }
 
@@ -89,7 +89,7 @@ func (a *desktop) forgetWorkspaceVisit(root string) {
 		return
 	}
 	a.prefs.RecentWorkspaces = roots
-	a.workspaceVisitsRev++
+	a.publishWorkspaceVisits()
 	a.savePrefs()
 }
 
@@ -104,7 +104,7 @@ func (a *desktop) hideWorkspaceVisit(root string) {
 		}
 		if !a.hiddenWorkspaces[key] {
 			a.hiddenWorkspaces[key] = true
-			a.workspaceVisitsRev++
+			a.publishWorkspaceVisits()
 		}
 	}
 	a.forgetWorkspaceVisit(root)
@@ -115,8 +115,13 @@ func (a *desktop) showWorkspaceVisit(root string) {
 	key := workspaceKey(root)
 	if a.hiddenWorkspaces[key] {
 		delete(a.hiddenWorkspaces, key)
-		a.workspaceVisitsRev++
+		a.publishWorkspaceVisits()
 	}
+}
+
+func (a *desktop) publishWorkspaceVisits() {
+	a.workspaceVisitsRev++
+	a.touchUI("rail-workspace-tree")
 }
 
 func (a *desktop) workspaceHidden(root string) bool {

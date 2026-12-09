@@ -50,3 +50,8 @@ func StillMotion() bool {
 func HoverFade[V s.NumberValue](e ui.Element, opacity V) ui.Element {
 	return e.Style(s.Opacity(opacity), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: HoverDuration, Ease: ui.EaseInOut}, Opacity: true}))
 }
+
+// ColorTransition fades color changes without moving or resizing the control.
+func ColorTransition() s.Attr {
+	return ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: HoverDuration, Ease: ui.EaseInOut}, Colors: true})
+}

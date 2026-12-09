@@ -131,7 +131,7 @@ func IconButtonOn(trigger ui.Element, tip string, icon *ui.SVG, size, glyph floa
 
 	b := Tooltip(trigger.Style(s.Width(size), s.Height(size)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Radius(RadiusSmall)).Label(tip), tip).Style(s.Cursor(s.CursorPointer))
 
-	b.Style(s.Background(fill), s.TextColor(color), s.Hover(s.Background(hoverFill), s.TextColor(hoverColor)), colorTransition())
+	b.Style(s.Background(fill), s.TextColor(color), s.Hover(s.Background(hoverFill), s.TextColor(hoverColor)), ColorTransition())
 	if icon != nil {
 		b.Children(func() { ui.Icon(icon).Style(s.Width(glyph), s.Height(glyph)) })
 	}

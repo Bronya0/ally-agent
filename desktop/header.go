@@ -74,7 +74,7 @@ func (a *desktop) headerBar() {
 
 		row.Style(style.Padding(0, bar.Right, 0, bar.Left))
 	}
-	row.DragWindow().Children(func() {
+	row.Unselectable().DragWindow().Children(func() {
 		// The leading header column shares the rail's live width, including
 		// its resize divider. Native traffic lights take precedence on macOS.
 
@@ -123,15 +123,15 @@ func (a *desktop) workspaceTabs() {
 	strip := a.tabStripOf("header-tabs")
 	positions := make(map[string]func() ui.Rect, len(a.tabs))
 	drop := ui.NewSignal("")
-	ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Overflow(style.Clip)).Children(func() {
-		tabScroller(strip).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Overflow(style.Clip)).Children(func() {
+		tabScroller(strip).Style(style.MinWidth(0), style.Height(style.Fill)).Children(func() {
 			ui.Row().Style(style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 				for i, tab := range a.tabs {
 					el := uikit.WorkspaceTab(sessionTabLabel(tab), sessionTabTip(tab), i == a.active, tab.Busy, len(a.tabs) > 1, iconImage("close"), func() {
 						if !strip.gesture.Panning {
-							a.activateWorkspaceTab(i)
+							a.activateWorkspaceTab(slices.Index(a.tabs, tab))
 						}
-					}, func() { a.closeWorkspaceTab(i) }, nil, a.secondaryInk()).Key("wtab-" + tab.ID).Style(style.Height(style.Fill)).Label(locales.Text("工作区标签 ") + tab.ID)
+					}, func() { a.closeWorkspaceTab(slices.Index(a.tabs, tab)) }, nil, a.secondaryInk()).Key("wtab-" + tab.ID).Style(style.Height(style.Fill)).Label(locales.Text("工作区标签 ") + tab.ID)
 					positions[tab.ID] = el.Bounds
 					el.DrawOver(func(p *ui.Painter, r ui.Rect) {
 						target := drop.Get()
@@ -186,18 +186,21 @@ func (a *desktop) workspaceTabs() {
 								var moved bool
 								a.active, _, moved = moveOpenConversationTabToIndex(a.tabs, strip.positions, a.active, tab.ID, insertion)
 								if moved {
-									a.touchUI("header")
+									a.publishRoute()
 								}
 							}
 							c.Post(func() { strip.gesture.Panning = false })
 						}
 					})
 				}
-				a.workspaceHistoryMenu(style.AnchorBottomRight, style.AnchorTopRight, func(b ui.Element) {
+				a.workspaceHistoryMenu(ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 6}, func(b ui.Element) {
 					uikit.IconButtonOn(b.Disabled(!a.ready), locales.Text("打开工作区历史"), iconImage("plus"), 26, 26*uikit.IconGlyphScale, uikit.IconQuiet, a.secondaryInk())
 				}).Style(style.AlignSelf(style.Center), style.MarginStart(4))
 			})
 		})
+		// A scroll surface takes pointer presses even where it has no tabs.
+		// Leave the empty part of the header to a dedicated drag handle.
+		ui.Box().DragWindow().Style(style.Grow(1), style.MinWidth(24), style.Height(style.Fill), style.NoShrink(true))
 	})
 }
 
@@ -347,10 +350,10 @@ func (a *desktop) workspaceAddTrigger(b ui.Element) {
 // to the controls, not global desktop state; MenuBase handles outside presses.
 // at and self place the panel for the entry that opens it: the header's button
 // drops it below, the folded rail opens it to the right.
-func (a *desktop) workspaceHistoryMenu(at, self style.Anchor, trigger func(ui.Element)) ui.Element {
+func (a *desktop) workspaceHistoryMenu(place ui.Placement, trigger func(ui.Element)) ui.Element {
 	return uikit.MenuButton(nil, uikit.MenuOptions{
 		Width: 300, MaxHeightPercent: 85, Label: locales.Text("工作区历史菜单"),
-		At: at, Self: self, Gap: 6,
+		Placement: place,
 	}, trigger, func(m *ui.MenuParts) {
 		// The two entries that create a workspace stay on top while the history
 		// under them scrolls.
@@ -372,7 +375,7 @@ func (a *desktop) workspaceHistoryMenu(at, self style.Anchor, trigger func(ui.El
 				del := dangerIconAction("ws-history-del-"+root, locales.Text(workspaceDeleteHint), "close", 18, func() {
 					a.removeWorkspaceHistory(root)
 				})
-				railHoverAction(item, del, false)
+				railHoverAction(del, hoverOrFocus(item), false)
 			})
 		}
 		if len(roots) == 0 {
@@ -386,7 +389,7 @@ func (a *desktop) headerActions() {
 	c := ui.Current()
 	p := a.currentPalette()
 
-	a.workspaceHistoryMenu(style.AnchorBottomRight, style.AnchorTopRight, func(b ui.Element) {
+	a.workspaceHistoryMenu(ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 6}, func(b ui.Element) {
 		a.workspaceAddTrigger(b)
 	})
 
@@ -499,13 +502,14 @@ func (a *desktop) closeWorkspaceTab(index int) {
 // detachWorkspaceTab removes the tab and returns a temporary directory when
 // its last reference in the tab strip is gone.
 func (a *desktop) detachWorkspaceTab(index int) string {
-	if index < 0 || index >= len(a.tabs) || len(a.tabs) <= 1 {
+	if a.closing || index < 0 || index >= len(a.tabs) || len(a.tabs) <= 1 {
 		return ""
 	}
 	t := a.tabs[index]
 	if t.Busy {
 		return ""
 	}
+	previous := a.current()
 	a.rememberSession(t)
 	a.tabs = slices.Delete(a.tabs, index, index+1)
 	a.refreshNativeTray()
@@ -542,12 +546,15 @@ func (a *desktop) detachWorkspaceTab(index int) string {
 	if a.active >= len(a.tabs) {
 		a.active = len(a.tabs) - 1
 	}
-	a.activateTab(a.active)
-	if a.page == "chat" {
-		a.refreshFiles()
-		if t := a.current(); t != nil {
-			a.refreshGit(t)
+	if next := a.current(); next != previous {
+		a.activateTab(a.active)
+		if a.page == "chat" {
+			a.refreshFiles()
+			a.refreshSessionFooter(next)
+			a.refreshGit(next)
 		}
+	} else {
+		a.publishRoute()
 	}
 	a.releaseMemory()
 	if !stillOpen && tempWorkspace(t.Workspace) {

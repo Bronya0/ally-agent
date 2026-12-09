@@ -219,6 +219,7 @@ func (a *desktop) skipUpdate() {
 
 func (a *desktop) checkUpdates(silent bool) {
 	defer a.touchUI("update-dialog")
+	defer a.touchUI("settings")
 	if a.core == nil || a.closing || a.upd.CheckBusy || a.upd.Busy || a.upd.Applied {
 		return
 	}
@@ -232,7 +233,7 @@ func (a *desktop) checkUpdates(silent bool) {
 	}
 	backend.GoSafe("update check", func() {
 		result := a.core.CheckForUpdates()
-		a.updateRegions([]string{"update-dialog", "header"}, func() {
+		a.updateRegions([]string{"update-dialog", "header", "settings"}, func() {
 			a.upd.CheckBusy, a.settings.UpdateBusy = false, false
 			if a.closing {
 				return
@@ -242,7 +243,7 @@ func (a *desktop) checkUpdates(silent bool) {
 			}
 		})
 	}, func() {
-		a.updateRegions([]string{"update-dialog", "header"}, func() {
+		a.updateRegions([]string{"update-dialog", "header", "settings"}, func() {
 			a.upd.CheckBusy, a.settings.UpdateBusy = false, false
 		})
 	})

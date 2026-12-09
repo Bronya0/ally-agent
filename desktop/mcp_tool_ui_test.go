@@ -44,6 +44,10 @@ func TestMCPTransportSelectionUpdatesDraft(t *testing.T) {
 	if a.mcpTransport() != mcpTransportSSE {
 		t.Fatalf("transport = %q", a.mcpTransport())
 	}
+	if !tt.HasExactText("URL") || tt.HasExactText("命令") {
+		t.Fatalf("changing transport did not replace the stdio fields: %v", tt.Texts())
+	}
+
 }
 
 func TestMCPEditorPreservesArguments(t *testing.T) {
@@ -164,5 +168,24 @@ func TestMCPOverviewTracksServerStatusUpdates(t *testing.T) {
 	}})
 	if want := fmt.Sprintf(locales.Text("%d 个工具"), 1); a.mcpPoolLabel() != want {
 		t.Fatalf("pool label = %q, want %q", a.mcpPoolLabel(), want)
+	}
+}
+
+func TestMCPSearchFiltersMountedList(t *testing.T) {
+	a := &desktop{ready: true, prefs: defaultPrefs(), page: "mcp", mcpText: `{"mcpServers":{"atlas":{"command":"atlas"},"compass":{"command":"compass"}}}`}
+	tt := ui.NewTester(a.view, 960, 620)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("搜索 MCP"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("com")
+	tt.Type("pass")
+	if a.mcpF.Search != "compass" || !tt.HasExactText("compass") || tt.HasExactText("atlas") {
+		t.Fatalf("search lost focus or did not apply its filter: %v", tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	if !tt.HasExactText("atlas") {
+		t.Fatal("clearing search did not restore the server list")
 	}
 }

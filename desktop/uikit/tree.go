@@ -5,14 +5,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TreeSelection(row ui.Element, selected bool) ui.Element {
-	row.Selected(selected)
-	if selected {
-		row.Style(s.Background(SelectedFill(ui.Current().Theme().Accent)), s.TextColor(s.Palette.Text))
-	}
-	return row
-}
-
 // GitTreeLabel styles a data-driven tree row, leaving navigation, expansion
 // and selection to MyGo. Counts retain their width next to long filenames.
 func GitTreeLabel(name, status string, added, deleted int, directory bool) {

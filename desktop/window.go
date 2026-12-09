@@ -4,6 +4,7 @@ package desktop
 import (
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -15,6 +16,7 @@ import (
 func (a *desktop) view() {
 	c := ui.Current()
 	a.route = ui.NewSignal(a.routeSnapshot())
+	a.viewTabs = slices.Clone(a.tabs)
 	a.viewPrefs = a.viewPrefsSnapshot()
 	c.SetTheme(a.theme())
 	ui.Watch(a.viewRevision("theme").Get, func(_, _ uint64) { c.SetTheme(a.theme()) })
@@ -60,7 +62,8 @@ func (a *desktop) view() {
 		})
 	})
 	a.viewRegion("git-diff", a.gitDiffDialog)
-	a.viewRegion("task-popup", a.taskPopupDialog)
+	a.taskPopupDialog()
+	a.taskLogDialog()
 	a.viewRegion("ssh-auth", a.sshAuthDialog)
 	a.viewRegion("update-dialog", a.updateDialog)
 	a.viewRegion("release-notes", a.releaseNotesDialog)
@@ -68,7 +71,7 @@ func (a *desktop) view() {
 	a.viewRegion("session-rename", a.sessionRenameDialog)
 	a.viewRegion("image-preview", a.imagePreviewDialog)
 	a.viewRegion("petals", a.petalsOverlay)
-	uikit.Messages()
+	uikit.Messages(headerBarHeight + fileEditorToolbarHeight)
 }
 
 // Startup uses the final window shell, without a second logo or animated scene.
@@ -152,7 +155,10 @@ func (a *desktop) chatPage(width float32) {
 
 		widthValue, commit := uikit.Bind(&a.prefs.TreeWidth)
 		ui.Split(widthValue, func() {
-			ui.Column().Direction(ui.LeftToRight).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.viewRegion("file-tree", a.fileTree) })
+			ui.Column().Direction(ui.LeftToRight).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				a.viewRegion("file-tree", a.fileTree)
+				a.fileInfoDialog()
+			})
 		}, func() {
 			ui.Column().Direction(ui.LeftToRight).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
 				a.viewRegion("active-file", func() {

@@ -35,15 +35,17 @@ func editorShown(file *workspaceFile) bool {
 	return file != nil && file.PreviewPath == "" && file.PreviewHTML == "" && file.Document == nil && !file.MarkupPreview
 }
 
+const fileEditorToolbarHeight = 34
+
 func (a *desktop) fileEditor(file *workspaceFile) {
 	kind := workspaceFileKindForPath(file.Path)
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
 		ui.Shortcut( // TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 			ui.Cmd, ui.KeyS, func() { a.saveFile() })
 		if kind.hasMediaPlayer() {
 			a.workspaceMediaShortcuts(file)
 		}
-		ui.Row().Style(s.Height(34), s.Padding(0, padRow), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Row().Style(s.Height(fileEditorToolbarHeight), s.NoShrink(true), s.Padding(0, padRow), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			name := file.Path
 			if file.Editor.Buffer.Modified() {
 				name += " ●"
@@ -59,24 +61,18 @@ func (a *desktop) fileEditor(file *workspaceFile) {
 				}
 				flat(label).OnClick(func() { a.toggleWorkspaceFileMarkupPreview(file) })
 			}
-			flat(locales.Text("刷新")).Disabled(file.Saving).OnClick(func() {
-				if t := a.current(); t != nil {
-					root := t.Workspace
-					reload := func(discardConfirmed bool) { a.loadFileReplacing(root, file.Path, file, discardConfirmed) }
-					if file.Editor.Buffer.Modified() {
-						a.confirmDiscardFile(root, file, func() { reload(true) })
-					} else {
-						reload(false)
-					}
-				}
-			})
+			flat(locales.Text("刷新")).Disabled(file.Saving).OnClick(func() { a.refreshWorkspaceFile(file) })
 			label := locales.Text("保存")
 			if file.Saving {
 				label = locales.Text("保存中…")
 			}
 			flat(label).Disabled(kind.isPreviewOnly() || file.Saving || !file.Editor.Buffer.Modified()).OnClick(func() { a.saveFile() })
 			flat(locales.Text("系统打开")).OnClick(func() { a.openSystemFile(file.Path) })
-			iconAction("editor-close", locales.Text("关闭编辑器"), "close", 24, func() { a.closeFile() })
+			iconAction("editor-close", locales.Text("关闭编辑器"), "close", 24, func() {
+				if a.activeFile() == file {
+					a.closeFile()
+				}
+			})
 		})
 
 		if file.PreviewError != "" {
@@ -144,10 +140,13 @@ func (a *desktop) fileTree() {
 		area := ui.Column().Key("explorer-tree-"+a.fileRoot).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(3, 0))
 		area.Children(func() {
 			expanded, chosen := a.expandedFiles(), a.selectedFileValue()
-			tree := ui.Tree(a.fileIndex.roots, func(path string) string { return path }, a.fileTreeKids, func(path string, row ui.TreeRow) { a.fileTreeRow(path, p) }).
+			tree := ui.Tree(a.fileIndex.roots, func(path string) string { return path }, a.fileTreeKids, func(path string, row ui.TreeRow) { a.fileTreeRow(path, row, p) }).
 				Expanded(expanded).Select(chosen).RowHeight(23).Prefix(func(ui.TreeRow) {}).
 				RowLabel(func(path string) string { return a.fileIndex.nodes[path].name }).OnActivate(a.activateFileRow).
 				Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Label(locales.Text("工作区文件列表"))
+			// Configure the native selection itself; a child painted over the
+			// default accent arrives too late on the frame that takes focus.
+			tree.SelectionColor(selectionFill(p.accent))
 			tree.TrackScroll(a.fileScroll).OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyFileChosen(services) }).OnShortcut(ui.Cmd, ui.KeyV, func() { a.pasteBesideFileChosen(services) })
 			ui.Watch(expanded.Len, func(_, _ int) { a.loadOpenedFileDirs() })
 		})
@@ -180,7 +179,8 @@ func (a *desktop) fileTree() {
 				a.refreshFiles(true)
 			})
 		})
-		uikit.Reveal(a.filesF.HelpOpen, func() {
+		helpOpen, commitHelp := uikit.Bind(&a.filesF.HelpOpen)
+		uikit.Reveal(helpOpen, func() {
 			ui.Column().Style(s.Padding(8, 10), s.Gap(2), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 				fieldNote(locales.Text("文件浏览器帮助"), a.secondaryInk())
 				for _, line := range []string{
@@ -207,12 +207,14 @@ func (a *desktop) fileTree() {
 				}
 			}, ink)
 			ui.Spacer()
-			uikit.IconButton("explorer-help", locales.Text("文件浏览器帮助"), iconImage("info"), 22, uikit.IconQuiet, func() { a.filesF.HelpOpen = !a.filesF.HelpOpen }, ink)
+			uikit.IconButton("explorer-help", locales.Text("文件浏览器帮助"), iconImage("info"), 22, uikit.IconQuiet, func() {
+				helpOpen.Set(!helpOpen.Peek())
+				commitHelp()
+			}, ink)
 			addButton("explorer-new-file", locales.Text("新建文件"), "plus", 22, func() { a.openFilePrompt(false, "") })
 		})
 	})
 	a.filePromptDialog()
-	a.fileInfoDialog()
 }
 
 // fileTreeEntry is one row of the explorer tree: the entry a listing gave, plus
@@ -370,7 +372,7 @@ func (a *desktop) loadOpenedFileDirs() {
 // the row keeps the tree's look: 23 pixels high, four plus sixteen a level, a
 // 16 pixel arrow, a 2 pixel gap, and the quiet tint of a chosen row across the
 // width, on the panel color rather than the list's accent fill.
-func (a *desktop) fileTreeRow(path string, p palette) {
+func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 	c := ui.Current()
 	node, ok := a.fileIndex.nodes[path]
 	if !ok {
@@ -379,34 +381,25 @@ func (a *desktop) fileTreeRow(path string, p palette) {
 
 	entry, services, t := node.entry, c, c.Theme()
 	expanded := a.expandedFiles()
-	selected := a.fileChosenPath() == path
 	hidden := strings.HasPrefix(entry.Name, ".")
-	ink := s.Palette.Text
-	if p.dark {
-		switch {
-		case !hidden && selected:
-			ink = p.muted.Mix(p.text, 0.40)
-		case !hidden:
-			ink = p.muted.Mix(p.text, 0.25)
-		case !selected:
-			ink = s.Hex("#cccccc") // Preserve the existing dotfile tone under row opacity.
+	ink := func() s.Color {
+		if !p.dark {
+			return s.Palette.Text
 		}
+		if item.Selected() {
+			if hidden {
+				return s.Palette.Text
+			}
+			return p.muted.Mix(p.text, 0.40)
+		}
+		if hidden {
+			return s.Hex("#cccccc")
+		}
+		return p.muted.Mix(p.text, 0.25)
 	}
 
-	row := ui.Row().Style(s.Width(s.Fill), s.Height(23), s.Gap(t.Space(0.5)), s.Align(s.Center), s.PaddingStart(t.Space(1+4*float32(node.depth))), s.PaddingEnd(t.Space(2)), s.Radius(t.Radius))
-	if selected {
-		// The list fills the chosen row with the accent; the panel color under
-		// the tree's own tint hides it, so the row keeps the look it had.
-		base, tint := p.bg, selectionFill(s.Palette.Accent)
-		row.Draw(func(painter *ui.Painter, r ui.Rect) {
-			painter.Fill(r, base, 0)
-			painter.Fill(r, tint, t.Radius)
-		})
-	}
-	if hidden {
-
-		row.Style(ui.LiveOpacity(0.55))
-	}
+	row := ui.Row().Style(s.Width(s.Fill), s.Height(23), s.Gap(t.Space(0.5)), s.Align(s.Center),
+		s.PaddingStart(t.Space(1+4*float32(node.depth))), s.PaddingEnd(t.Space(2)), s.Radius(t.Radius))
 	uikit.Tooltip(row, path)
 	// The arrow keeps the muted ink of every other row: the chosen row is
 	// only tinted, so there is no accent for the accent text to sit on.
@@ -425,12 +418,17 @@ func (a *desktop) fileTreeRow(path string, p palette) {
 				painter.StrokePath(&chevron, 1.5, arrowInk)
 			})
 		}
-		ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.TextColor(ink))
+		text := ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.TextColor(ink))
+		if hidden {
+			text.Style(s.Opacity(0.55))
+		}
 	})
-	// The list chooses the row on a click, so the content asks whether it was
-	// clicked rather than taking the click the choice needs.
-
-	row.OnClick(func() { a.selectedFileValue().Set(path); a.activateFileRow(path) })
+	// The interactive row content takes the click, so sync its choice with
+	// the tree before opening; keyboard navigation continues from that row.
+	row.OnClick(func() {
+		a.selectedFileValue().Set(path)
+		a.activateFileRow(path)
+	})
 	// The shared menu keeps row-specific actions ahead of the viewport's.
 	uikit.ContextMenu(row, func(m *ui.Menu) {
 		if entry.Dir {
@@ -889,14 +887,12 @@ func (a *desktop) openFileInfoWithNote(path, note string) {
 	// The modal covers the preview without retiring its page or playback position.
 	a.hideFilePreview()
 	a.closeFileInfo()
-	a.setSurface(&a.filesF.InfoOpen, true)
-	a.touchUI("file-tree")
 	a.filesF.InfoPath = path
 	a.filesF.InfoWorkspace = t.Workspace
 	a.filesF.InfoNote = note
 	a.filesF.InfoDetails = false
-	a.filesF.Info = backend.WorkspaceFileInfo{}
 	a.loadFileInfo(false)
+	a.setSurface(&a.filesF.InfoOpen, true)
 }
 
 func (a *desktop) closeFileInfo() {
@@ -906,12 +902,13 @@ func (a *desktop) closeFileInfo() {
 	}
 	a.filesF.InfoGeneration++
 	a.setSurface(&a.filesF.InfoOpen, false)
-	a.touchUI("file-tree")
+	a.filesF.InfoBusy = false
+	a.filesF.InfoError = ""
 	a.filesF.Info = backend.WorkspaceFileInfo{}
 }
 
 func (a *desktop) loadFileInfo(details bool) {
-	defer a.touchUI("file-tree")
+	defer a.touchUI("file-info")
 	if a.filesF.InfoCancel != nil {
 		a.filesF.InfoCancel()
 	}
@@ -922,97 +919,101 @@ func (a *desktop) loadFileInfo(details bool) {
 	req := backend.WorkspacePathRequest{Workspace: a.filesF.InfoWorkspace, Path: a.filesF.InfoPath}
 	a.filesF.InfoBusy = true
 	a.filesF.InfoError = ""
+	core, win := a.core, a.win
 	go func() {
 		defer cancel()
-		info, err := a.core.InspectWorkspaceFile(ctx, req, details)
+		info, err := core.InspectWorkspaceFile(ctx, req, details)
 		if ctx.Err() != nil {
 			return
 		}
-		a.win.Update(func() {
-			if generation != a.filesF.InfoGeneration || !a.filesF.InfoOpen || a.closing {
-				return
-			}
-			a.filesF.InfoBusy = false
-			if err != nil {
-				a.filesF.InfoError = err.Error()
-				return
-			}
-			a.filesF.Info = info
-			a.filesF.InfoDetails = details
-		})
+		win.Update(func() { a.finishFileInfo(generation, details, info, err) })
 	}()
 }
 
-func (a *desktop) fileInfoDialog() {
-	if !a.filesF.InfoOpen {
+func (a *desktop) finishFileInfo(generation uint64, details bool, info backend.WorkspaceFileInfo, err error) {
+	if generation != a.filesF.InfoGeneration || !a.filesF.InfoOpen || a.closing {
 		return
 	}
-	info := a.filesF.Info
+	a.filesF.InfoCancel = nil
+	a.filesF.InfoBusy = false
+	if err != nil {
+		a.filesF.InfoError = err.Error()
+	} else {
+		a.filesF.Info = info
+		a.filesF.InfoDetails = details
+	}
+	a.touchUI("file-info")
+}
+
+func (a *desktop) fileInfoDialog() {
 	a.modalCard(&a.filesF.InfoOpen, 640, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.Text("文件信息")).Style(s.FontSize(fsDialogTitle), s.FontWeight(s.Bold))
 			ui.Spacer()
 			iconAction("file-info-close", locales.Text("关闭属性"), "close", 24, a.closeFileInfo)
 		})
-		fieldNote(a.filesF.InfoPath, a.secondaryInk())
-		if a.filesF.InfoNote != "" {
-			fieldNote(a.filesF.InfoNote, a.secondaryInk())
-		}
-		if a.filesF.InfoBusy {
-			busyRow(locales.Text("正在读取文件信息…"), a.secondaryInk())
-			return
-		}
-		if a.filesF.InfoError != "" {
-			notice("error", locales.Text("读取文件信息失败：")+a.filesF.InfoError, a.secondaryInk())
-			return
-		}
-		a.fileInfoSection(locales.Text("基本信息"), [][2]string{
-			{locales.Text("相对路径"), info.Path},
-			{locales.Text("完整路径"), info.Absolute},
-			{locales.Text("大小"), fmt.Sprintf("%s (%d B)", fmtBytes(info.Size), info.Size)},
-			{locales.Text("类型"), strings.TrimPrefix(info.Extension, ".")},
+		a.viewRegion("file-info", a.fileInfoContent)
+	}, a.closeFileInfo)
+}
+
+func (a *desktop) fileInfoContent() {
+	info := a.filesF.Info
+	fieldNote(a.filesF.InfoPath, a.secondaryInk())
+	if a.filesF.InfoNote != "" {
+		fieldNote(a.filesF.InfoNote, a.secondaryInk())
+	}
+	if a.filesF.InfoBusy {
+		busyRow(locales.Text("正在读取文件信息…"), a.secondaryInk())
+		return
+	}
+	if a.filesF.InfoError != "" {
+		notice("error", locales.Text("读取文件信息失败：")+a.filesF.InfoError, a.secondaryInk())
+		return
+	}
+	a.fileInfoSection(locales.Text("基本信息"), [][2]string{
+		{locales.Text("相对路径"), info.Path},
+		{locales.Text("完整路径"), info.Absolute},
+		{locales.Text("大小"), fmt.Sprintf("%s (%d B)", fmtBytes(info.Size), info.Size)},
+		{locales.Text("类型"), strings.TrimPrefix(info.Extension, ".")},
+	})
+	a.fileInfoSection(locales.Text("时间"), [][2]string{
+		{locales.Text("修改时间"), info.ModTime},
+		{locales.Text("创建时间"), info.BirthTime},
+	})
+	if info.IsDir && a.filesF.InfoDetails {
+		a.fileInfoSection(locales.Text("目录统计"), [][2]string{
+			{locales.Text("子目录数"), fmt.Sprint(info.DirCount)},
+			{locales.Text("文件数"), fmt.Sprint(info.FileCount)},
+			{locales.Text("总大小"), fmtBytes(info.TotalSize)},
 		})
-		a.fileInfoSection(locales.Text("时间"), [][2]string{
-			{locales.Text("修改时间"), info.ModTime},
-			{locales.Text("创建时间"), info.BirthTime},
+	}
+	if info.SHA256 != "" {
+		a.fileInfoSection(locales.Text("校验和"), [][2]string{
+			{"MD5", info.MD5},
+			{"SHA-256", info.SHA256},
+			{"CRC32", info.CRC32},
 		})
-		if info.IsDir && a.filesF.InfoDetails {
-			a.fileInfoSection(locales.Text("目录统计"), [][2]string{
-				{locales.Text("子目录数"), fmt.Sprint(info.DirCount)},
-				{locales.Text("文件数"), fmt.Sprint(info.FileCount)},
-				{locales.Text("总大小"), fmtBytes(info.TotalSize)},
-			})
-		}
-		if info.SHA256 != "" {
-			a.fileInfoSection(locales.Text("校验和"), [][2]string{
-				{"MD5", info.MD5},
-				{"SHA-256", info.SHA256},
-				{"CRC32", info.CRC32},
-			})
-		}
-		a.fileInfoSection(locales.Text("存储与权限"), [][2]string{
-			{locales.Text("权限"), info.Mode},
-			{locales.Text("占用空间"), fmtBytes(info.AllocSize)},
-			{locales.Text("块数"), fmt.Sprint(info.Blocks)},
-			{locales.Text("块大小"), fmtBytes(info.BlockSize)},
-			{locales.Text("链接目标"), info.LinkTarget},
-		})
-		modalActions(func() {
-			if !a.filesF.InfoDetails {
-				label := locales.Text("计算校验和")
-				if info.IsDir {
-					label = locales.Text("统计目录")
-				}
-				flat(label).OnClick(func() { a.loadFileInfo(true) })
+	}
+	a.fileInfoSection(locales.Text("存储与权限"), [][2]string{
+		{locales.Text("权限"), info.Mode},
+		{locales.Text("占用空间"), fmtBytes(info.AllocSize)},
+		{locales.Text("块数"), fmt.Sprint(info.Blocks)},
+		{locales.Text("块大小"), fmtBytes(info.BlockSize)},
+		{locales.Text("链接目标"), info.LinkTarget},
+	})
+	modalActions(func() {
+		if !a.filesF.InfoDetails {
+			label := locales.Text("计算校验和")
+			if info.IsDir {
+				label = locales.Text("统计目录")
 			}
-			if !info.IsDir {
-				req := backend.WorkspacePathRequest{Workspace: a.filesF.InfoWorkspace, Path: a.filesF.InfoPath}
-				flat(locales.Text("系统应用打开")).OnClick(func() { a.job(func() error { return a.core.OpenWorkspaceFile(req) }) })
-			}
-			flat(locales.Text("关闭")).OnClick(a.closeFileInfo)
-		})
-	}, func() {
-		a.closeFileInfo()
+			flat(label).OnClick(func() { a.loadFileInfo(true) })
+		}
+		if !info.IsDir {
+			req := backend.WorkspacePathRequest{Workspace: a.filesF.InfoWorkspace, Path: a.filesF.InfoPath}
+			flat(locales.Text("系统应用打开")).OnClick(func() { a.job(func() error { return a.core.OpenWorkspaceFile(req) }) })
+		}
+		flat(locales.Text("关闭")).OnClick(a.closeFileInfo)
 	})
 }
 
@@ -1042,18 +1043,20 @@ func (a *desktop) fileInfoSection(title string, rows [][2]string) {
 // ---- Git diff ------------------------------------------------------------
 
 func (a *desktop) loadGitDiff(t *conversation, repo string, manual ...bool) {
-	defer a.touchUI("git-diff")
-	if t == nil {
+	if t == nil || a.core == nil || a.win == nil {
 		return
 	}
+	a.filesF.GitGeneration++
+	generation, workspace := a.filesF.GitGeneration, t.Workspace
 	a.filesF.GitBusy = true
-	workspace := t.Workspace
+	a.touchUI("git-diff")
+	core, win := a.core, a.win
 	go func() {
-		result := a.core.GetGitDiff(workspace, repo)
-		a.win.Update(func() {
-			a.filesF.GitBusy = false
-			a.filesF.GitData = result
-			a.filesF.GitTree = buildGitTree(result.Files)
+		result := core.GetGitDiff(workspace, repo)
+		win.Update(func() {
+			if !a.finishGitDiff(generation, result) {
+				return
+			}
 			if len(manual) > 0 && manual[0] {
 				if result.Error != "" {
 					a.notifyError(result.Error)
@@ -1065,13 +1068,40 @@ func (a *desktop) loadGitDiff(t *conversation, repo string, manual ...bool) {
 	}()
 }
 
+func (a *desktop) finishGitDiff(generation uint64, result backend.GitDiffResult) bool {
+	if generation != a.filesF.GitGeneration || !a.filesF.GitOpen || a.closing {
+		return false
+	}
+	a.filesF.GitBusy = false
+	a.filesF.GitData = result
+	a.filesF.GitTree = buildGitTree(result.Files)
+	a.touchUI("git-diff")
+	return true
+}
+
+func (a *desktop) closeGitDiff() {
+	a.filesF.GitGeneration++
+	a.filesF.GitBusy = false
+	if a.core != nil {
+		a.core.CancelGitDiff()
+	}
+	a.setSurface(&a.filesF.GitOpen, false)
+}
+
+func (a *desktop) gitDiffChoice() *ui.Signal[string] {
+	if a.filesF.GitChoice == nil {
+		a.filesF.GitChoice = ui.NewSignal("")
+	}
+	return a.filesF.GitChoice
+}
+
 func (a *desktop) gitDiffDialog() {
 	c := ui.Current()
 	if !a.filesF.GitOpen {
 		return
 	}
 
-	ui.DialogBase(a.surfaceSignal(&a.filesF.GitOpen, a.core.CancelGitDiff), func(backdrop, panel ui.Element) {
+	ui.DialogBase(a.surfaceSignal(&a.filesF.GitOpen, a.closeGitDiff), func(backdrop, panel ui.Element) {
 		modalBackdrop(backdrop)
 
 		w, h := c.Size().Get().Width, c.Size().Get().Height
@@ -1091,11 +1121,7 @@ func (a *desktop) gitDiffDialog() {
 				}
 				ui.Spacer()
 				flat(locales.Text("刷新")).Disabled(a.filesF.GitBusy).OnClick(func() { a.loadGitDiff(t, a.filesF.GitRepo, true) })
-				iconAction("git-diff-close", locales.Text("关闭"), "close", 24, func() {
-					a.core.CancelGitDiff()
-					a.setSurface(&a.filesF.GitOpen, false)
-					a.touchUI("git-diff")
-				})
+				iconAction("git-diff-close", locales.Text("关闭"), "close", 24, a.closeGitDiff)
 			})
 			if a.filesF.GitBusy {
 				busyRow(locales.Text("正在加载 diff…"), a.secondaryInk())
@@ -1113,37 +1139,45 @@ func (a *desktop) gitDiffDialog() {
 				emptyState(locales.Text("当前没有 Git 改动"), "", a.secondaryInk())
 				return
 			}
+			choice := a.gitDiffChoice()
 			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(gapSection), s.Align(s.Stretch)).Children(func() {
-				ui.ScrollView().Style(s.Width(s.Percent(30)), s.MinWidth(120), s.MinHeight(0)).Children(func() {
-					a.gitTreeRows(a.filesF.GitTree, data.Files)
-
+				ui.Column().Style(s.Width(s.Percent(30)), s.MinWidth(120), s.MinHeight(0)).Children(func() {
+					a.gitTreeRows(a.filesF.GitTree, data.Files, choice)
 				})
-				ui.ScrollView().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-					ui.Column().Style(s.Gap(gapInline)).Children(func() {
-						if a.filesF.GitFile < 0 || a.filesF.GitFile >= len(data.Files) {
-							fieldNote(locales.Text("选择一个文件查看 diff。"), a.secondaryInk())
-							return
-						}
-						file := data.Files[a.filesF.GitFile]
-						ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
-							ui.Text(file.Path).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.Grow(1), s.SingleLine(true))
-							if file.Binary {
-								statusBadge(locales.Text("二进制"), "warn")
-							}
-							if file.Truncated {
-								statusBadge(locales.Text("已截断"), "warn")
-							}
-						})
-						if file.Diff == "" {
-							fieldNote(locales.Text("无文本 diff。"), a.secondaryInk())
-							return
-						}
-						gitUnifiedDiff(file.Diff, a.secondaryInk())
-					})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+					ui.DynamicOn(choice.Get, func(path string) { a.gitDiffFile(data.Files, path) })
 				})
 			})
 		})
 	})
+}
+
+func (a *desktop) gitDiffFile(files []backend.GitDiffFile, path string) {
+	for _, file := range files {
+		if path == "" || strings.ReplaceAll(file.Path, "\\", "/") != path {
+			continue
+		}
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(gapInline)).Children(func() {
+				ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
+					ui.Text(file.Path).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.Grow(1), s.SingleLine(true))
+					if file.Binary {
+						statusBadge(locales.Text("二进制"), "warn")
+					}
+					if file.Truncated {
+						statusBadge(locales.Text("已截断"), "warn")
+					}
+				})
+				if file.Diff == "" {
+					fieldNote(locales.Text("无文本 diff。"), a.secondaryInk())
+					return
+				}
+				gitUnifiedDiff(file.Diff, a.secondaryInk())
+			})
+		})
+		return
+	}
+	fieldNote(locales.Text("选择一个文件查看改动。"), a.secondaryInk())
 }
 
 func gitStatusLetter(status string) string {
@@ -1218,8 +1252,7 @@ func buildGitTree(files []backend.GitDiffFile) []*gitTreeNode {
 	order(root)
 	return root.children
 }
-func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile) {
-	expanded := ui.NewSet[string]()
+func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile, choice *ui.Signal[string]) {
 	var openPaths []string
 	var collect func([]*gitTreeNode)
 	collect = func(items []*gitTreeNode) {
@@ -1231,14 +1264,13 @@ func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile)
 		}
 	}
 	collect(nodes)
-	expanded = ui.NewSet(openPaths...)
+	expanded := ui.NewSet(openPaths...)
 	ui.Tree(nodes, func(node *gitTreeNode) string { return node.path }, func(node *gitTreeNode) []*gitTreeNode { return node.children }, func(node *gitTreeNode, row ui.TreeRow) {
 		row.Element().OnClick(func() {
 			if node.index < 0 {
 				row.Toggle()
 			} else {
-				a.filesF.GitFile = node.index
-				a.touchUI("git-diff")
+				choice.Set(node.path)
 			}
 		})
 		ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
@@ -1252,5 +1284,6 @@ func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile)
 				ui.Textf("-%d", file.Deleted).Style(s.FontSize(fsTiny), s.TextColor(s.Palette.Danger))
 			}
 		}
-	}).Expanded(expanded).RowHeight(25).Style(s.Width(s.Fill), s.Grow(1)).Key("git-tree")
+	}).Expanded(expanded).Select(choice).RowLabel(func(node *gitTreeNode) string { return node.name }).RowHeight(25).
+		Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Key("git-tree")
 }

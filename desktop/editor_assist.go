@@ -425,6 +425,37 @@ func (a *desktop) installEditorAssist(root string, file *workspaceFile, buffer *
 	file.Assist = index
 }
 
+// installWorkspaceFile commits a completed read in one step. Switching between
+// compatible native previews keeps the workspace's existing surface.
+func (a *desktop) installWorkspaceFile(root string, file *workspaceFile) {
+	key := workspaceKey(root)
+	old := a.workspaceFiles[key]
+	kind := workspaceFileKindForPath(file.Path)
+	if old != nil && old.Path == file.Path && kind.hasMarkupToggle() && file.PreviewError == "" {
+		file.MarkupPreview = old.MarkupPreview
+	}
+	if file.Document != nil {
+		for other, previous := range a.workspaceFiles {
+			if other != key && previous.Document != nil {
+				a.releaseWorkspaceFile(other)
+			}
+		}
+	}
+	if file.PreviewPath == "" && file.PreviewHTML == "" && !(file.MarkupPreview && kind == workspaceFileHTML) {
+		a.workspacePreview.releaseWorkspace(key)
+		delete(a.mediaPlayback, key)
+	}
+	if a.workspaceFiles == nil {
+		a.workspaceFiles = map[string]*workspaceFile{}
+	}
+	a.workspaceFiles[key] = file
+	if a.activeFile() == file {
+		a.syncFileRowChoice()
+		a.touchUI("active-file")
+	}
+	releaseWorkspaceFileValue(old)
+}
+
 func (a *desktop) releaseWorkspaceFile(root string) {
 	key := workspaceKey(root)
 	a.workspacePreview.releaseWorkspace(key)
@@ -433,7 +464,11 @@ func (a *desktop) releaseWorkspaceFile(root string) {
 	if file == nil {
 		return
 	}
+	wasActive := a.activeFile() == file
 	delete(a.workspaceFiles, key)
+	if wasActive {
+		a.touchUI("active-file")
+	}
 	releaseWorkspaceFileValue(file)
 }
 

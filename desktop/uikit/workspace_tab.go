@@ -40,19 +40,19 @@ func WorkspaceTab(label, tip string, active, busy, canClose bool, closeIcon *ui.
 				fill = t.Surface.Mix(t.Accent, 0.22)
 			}
 			ui.Box().Key("hover").PassThrough(true).Style(s.Position(s.Absolute), s.Left(4), s.Right(4), s.Top(6), s.Bottom(6),
-				s.Radius(8), s.Background(s.Transparent), s.GroupHover(s.Background(fill)), colorTransition())
+				s.Radius(8), s.Background(s.Transparent), s.GroupHover(s.Background(fill)), ColorTransition())
 		}
 		dot := s.Transparent
 		if busy {
 			dot = t.Accent
 		}
-		ui.Box().Key("status").Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), s.Background(dot), colorTransition())
+		ui.Box().Key("status").Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), s.Background(dot), ColorTransition())
 		ink := SecondaryInkOf(t, secondary...)
 		if active {
 			ink = t.Text
 		}
 		ui.Text(label).Key("title").Style(s.Grow(1), s.MinWidth(0), s.FontSize(FontSmall), s.FontWeight(500), s.SingleLine(true),
-			s.TextColor(ink), s.GroupHover(s.TextColor(s.Palette.Text)), colorTransition()).Unselectable()
+			s.TextColor(ink), s.GroupHover(s.TextColor(s.Palette.Text)), ColorTransition()).Unselectable()
 		end := IconButtonSized("close", kitText("关闭标签"), closeIcon, 22, 20*IconGlyphScale, IconQuiet, close, ink).
 			Style(s.NoShrink(true)).Disabled(!canClose || busy)
 		HoverFade(end, func() float32 {

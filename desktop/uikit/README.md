@@ -278,7 +278,7 @@ uikit.TabsWithOptions(c.Key("provider"), &state.Provider,
 
 状态色分为文字色与指示灯填充色。文字／图标使用 Theme.Success、Warning、Danger（浅色模式深一些以保证可读性）；小圆点由宿主 pillDotColor 提供清晰填充色，停用态使用浅灰。不要再在页面里调用固定深色模式常量充当状态文字色；不能把深色文字色直接用于浅色模式的小状态灯。Git 增删、工具结果、计划完成、子代理、更新标记均遵循此规则。
 
-资源树选中项使用 `TreeSelection`：保留原生 TreeItem 的选择语义、方向键和焦点环，用 18% 主题色浅底和正文文字代替整行实色。文件内容预览优先原生 List / Table 的虚拟化，不为 Office 文档创建 WebView；仅保留一个有界文档预览，关闭时清空文档数据与列表状态。
+资源树用原生 `Tree.SelectionColor` 设置 18% 主题色浅底，聚焦和未聚焦时使用同一种选中色，保留选择语义、方向键和焦点环。文件内容预览优先原生 List / Table 的虚拟化，不为 Office 文档创建 WebView；仅保留一个有界文档预览，关闭时清空文档数据与列表状态。
 
 ## 标题栏工作区标签：填满式标签
 

@@ -237,7 +237,7 @@ func (a *desktop) builtinToolsGrid() {
 
 						uikit.Switch(&enabled, "").Key("builtin-switch-" + tool.Name).Disabled(true).Label(tool.Name)
 					} else {
-						uikit.Switch(&enabled, "").Key("builtin-switch-" + tool.Name).Label(tool.Name).OnClick(func() { a.setBuiltinToolEnabled(tool, enabled) })
+						uikit.Switch(&enabled, "").Key("builtin-switch-" + tool.Name).Label(tool.Name).OnChange(func() { a.setBuiltinToolEnabled(tool, enabled) })
 					}
 				})
 				ui.Row().Style(style.Gap(gapInline), style.Align(style.Center)).Children(func() {

@@ -78,6 +78,7 @@ func TestRailWorkspaceGroupFoldsAndOpensSession(t *testing.T) {
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(240)).Children(func() { a.viewRegion("rail", func() { a.railBody(&a.prefs.RailWidth) }) })
 	}, 300, 600)
+	t.Cleanup(tt.Close)
 	label := workspaceLabel(root)
 	if err := tt.Click(label); err != nil {
 		t.Fatal(err)
@@ -91,6 +92,19 @@ func TestRailWorkspaceGroupFoldsAndOpensSession(t *testing.T) {
 	if _, ok := tt.Find("first"); !ok {
 		t.Fatalf("an open workspace shows no sessions: %v", tt.Texts())
 	}
+	section := locales.Text("工作区")
+	if err := tt.Click(section); err != nil {
+		t.Fatal(err)
+	}
+	if tt.HasExactText(label) || tt.HasExactText("first") {
+		t.Fatal("closing the workspace section did not hide the workspace tree")
+	}
+	if err := tt.Click(section); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasExactText("first") {
+		t.Fatal("reopening the workspace section did not restore the open workspace")
+	}
 	if err := tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
@@ -99,6 +113,26 @@ func TestRailWorkspaceGroupFoldsAndOpensSession(t *testing.T) {
 	}
 	if _, ok := tt.Find("first"); ok {
 		t.Fatal("a folded workspace still lists its sessions")
+	}
+	if err := tt.Click(section); err != nil {
+		t.Fatal(err)
+	}
+	search := locales.Text("搜索") + " · " + section
+	if err := tt.Click(search); err != nil {
+		t.Fatal(err)
+	}
+	// Search opens a collapsed section and temporarily reveals matching
+	// sessions. Editing the filter must not unmount its focused input.
+	tt.Type("fir")
+	tt.Type("st")
+	if a.railWSSearch.query != "first" || !tt.HasExactText("first") {
+		t.Fatal("typing into workspace search did not reveal the matching session")
+	}
+	if err := tt.Click(search); err != nil {
+		t.Fatal(err)
+	}
+	if tt.HasExactText("first") {
+		t.Fatal("closing search did not restore the folded workspace")
 	}
 	// The plus beside the name is what opens a session in that workspace.
 	row, ok := tt.Find(label)
@@ -112,6 +146,16 @@ func TestRailWorkspaceGroupFoldsAndOpensSession(t *testing.T) {
 	}
 	if len(a.tabs) != 1 || !sameWorkspace(a.current().Workspace, root) {
 		t.Fatalf("new session opened elsewhere: tabs=%d", len(a.tabs))
+	}
+	a.setSessionIndex([]backend.SessionIndexEntry{{ID: "s1", Workspace: root, Title: "new title"}})
+	tt.Frame()
+	if !tt.HasExactText("new title") || tt.HasExactText("first") {
+		t.Fatal("the mounted history did not pick up a fresh session index")
+	}
+	a.hideWorkspaceVisit(root)
+	tt.Frame()
+	if tt.HasExactText(label) {
+		t.Fatal("a removed workspace remained in the tree")
 	}
 }
 
@@ -160,7 +204,7 @@ func TestWorkspaceMenuIncludesEmptyOpenedWorkspaceAndUpdatesOrder(t *testing.T) 
 	tt := ui.NewTester(func() {
 		ui.Box().Children(func() {
 
-			a.workspaceHistoryMenu(s.AnchorBottomRight, s.AnchorTopRight, func(b ui.Element) {
+			a.workspaceHistoryMenu(ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 6}, func(b ui.Element) {
 
 				b.Style(s.Width(30), s.Height(30)).Label("add")
 			})

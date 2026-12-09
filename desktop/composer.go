@@ -48,7 +48,7 @@ func (a *desktop) composer(t *conversation) {
 			draft := t.draftValue()
 			input := ui.TextAreaBase(draft).Placeholder(locales.Text(composerHint)).Lines(1, 24)
 			input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).
-				Style(style.MinHeight(58), style.MaxHeight(576), style.Padding(c.Theme().Space(1.5), c.Theme().Space(2.5)), style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Radius(radiusControl), style.Background(p.bg), style.Grow(1), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Focused(style.BorderColor(p.accent))).Disabled(a.closing)
+				Style(style.MinHeight(58), style.MaxHeight(576), style.Padding(c.Theme().Space(1.5), c.Theme().Space(2.5)), style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Radius(radiusControl), style.Background(p.bg), style.Grow(1), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Focused(style.BorderColor(p.line.Mix(p.accent, 0.35))), uikit.ColorTransition()).Disabled(a.closing)
 			over := ui.NewSignal(false)
 			input.OnFileDrop(func(paths []string) { a.dropAttachments(t, paths) }).OnFileDragOver(over.Set).
 				Style(style.Dynamic(func() style.Attr {
@@ -69,7 +69,7 @@ func (a *desktop) composer(t *conversation) {
 			a.composerKeys(t, input)
 		})
 		ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
-		ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBar(t) })
+		a.composerInfoBar(t)
 	})
 	a.sessionsMenu(t, box)
 	a.commandMenu(t, box)
@@ -868,50 +868,47 @@ func (a *desktop) retryBanner(info *retryInfo) {
 }
 
 func (a *desktop) composerInfoBar(t *conversation) {
-	p := a.currentPalette()
-	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2), style.Align(style.Center)).Children(func() {
-		addButton("composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
+	// Keep the footer's slot while stats update or the transcript fills the
+	// window. Only its contents are rebuilt, not the row itself.
+	ui.Row().Key("composer-footer").Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(26),
+		style.NoShrink(true), style.Gap(2), style.Align(style.Center)).Children(func() {
+		ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBarItems(t) })
+	})
+}
 
-		iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
-			a.toggleSessionsMenu(t)
-		}).KeepFocus().Style(style.TextColor(p.muted))
-		a.modelSelector(t)
-		a.reasoningSelector(t)
-		a.workspaceButton(t)
-		a.extraRootsButton(t)
-		mutedIconAction("composer-terminal", locales.Text("在终端中打开工作区"), "terminal", 26, func() {
-			req := backend.WorkspacePathRequest{Workspace: t.Workspace}
-			a.job(func() error { return a.core.OpenWorkspaceTerminalAt(req) })
-		})
-		ui.Spacer()
-		running := 0
-		for _, s := range a.services {
-			if s.Status == "running" {
-				running++
-			}
-		}
-		footerBadge("footer-services", "S", fmt.Sprint(running), style.Hex("#6486d8"), fmt.Sprintf(locales.Text("后台服务 · 运行中 %d"), running), func() {
+func (a *desktop) composerInfoBarItems(t *conversation) {
+	p := a.currentPalette()
+	addButton("composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
+
+	iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
+		a.toggleSessionsMenu(t)
+	}).KeepFocus().Style(style.TextColor(p.muted))
+	a.modelSelector(t)
+	a.reasoningSelector(t)
+	a.workspaceButton(t)
+	a.extraRootsButton(t)
+	mutedIconAction("composer-terminal", locales.Text("在终端中打开工作区"), "terminal", 26, func() {
+		req := backend.WorkspacePathRequest{Workspace: t.Workspace}
+		a.job(func() error { return a.core.OpenWorkspaceTerminalAt(req) })
+	})
+	ui.Spacer()
+	ui.DynamicOn(a.taskCountValue().Get, func(counts taskCounts) {
+		footerBadge("footer-services", "S", fmt.Sprint(counts.services), style.Hex("#6486d8"), fmt.Sprintf(locales.Text("后台服务 · 运行中 %d"), counts.services), func() {
 			a.tasksF.Tab = 0
 			a.setSurface(&a.taskPopup, true)
 			a.touchUI("task-popup")
 			a.loadTaskCenter()
 		}, a.secondaryInk())
-		tasksRunning := 0
-		for _, task := range a.tasks {
-			if task.Running {
-				tasksRunning++
-			}
-		}
-		footerBadge("footer-scheduled", "C", fmt.Sprint(tasksRunning), style.Hex("#b49143"), fmt.Sprintf(locales.Text("定时任务 · 运行中 %d"), tasksRunning), func() {
+		footerBadge("footer-scheduled", "C", fmt.Sprint(counts.scheduled), style.Hex("#b49143"), fmt.Sprintf(locales.Text("定时任务 · 运行中 %d"), counts.scheduled), func() {
 			a.tasksF.Tab = 1
 			a.setSurface(&a.taskPopup, true)
 			a.touchUI("task-popup")
 			a.loadTaskCenter()
 		}, a.secondaryInk())
-		a.sshChip(t)
-		a.gitButton(t)
-		a.contextUsage(t)
 	})
+	a.sshChip(t)
+	a.gitButton(t)
+	a.contextUsage(t)
 }
 
 func (a *desktop) modelSelector(t *conversation) {
@@ -1369,7 +1366,7 @@ func (a *desktop) extraRootsButton(t *conversation) {
 
 	uikit.MenuButton(&st.ExtraRootsOpen, uikit.MenuOptions{
 		Width: 300, MaxHeight: 320, MaxHeightPercent: 75, Label: locales.Text("附加工作区菜单"),
-		At: style.AnchorTopLeft, Self: style.AnchorBottomLeft, Gap: 6,
+		Placement: ui.Placement{Side: ui.SideTop, Offset: 6},
 	}, func(b ui.Element) {
 
 		b = uikit.Tooltip(b.Style(style.Height(26)).Style(style.MinWidth(26)).Style(style.Padding(0, 3)).Style(style.Gap(2)).Style(style.Radius(radiusSmall)).Style(style.Align(style.Center), style.Justify(style.Center)).Label(locales.Text("附加目录")), tip).Style(style.Cursor(style.CursorPointer))
@@ -1515,7 +1512,7 @@ func (a *desktop) gitButton(t *conversation) {
 		a.setSurface(&a.filesF.GitOpen, true)
 		a.touchUI("git-diff")
 		a.filesF.GitRepo = path
-		a.filesF.GitFile = -1
+		a.gitDiffChoice().Set("")
 		a.loadGitDiff(t, path)
 	}
 

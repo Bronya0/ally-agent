@@ -31,7 +31,8 @@ func (a *desktop) sshPageBody() {
 	})
 	ui.Row().Style(s.Gap(gapField), s.Align(s.Center), s.Wrap(true)).Children(func() {
 
-		uikit.Input(&a.sshF.Search).Placeholder(locales.Text("搜索")).Key("ssh-search").Label(locales.Text("搜索 SSH 服务器")).Style(s.Width(200))
+		uikit.Input(&a.sshF.Search).Placeholder(locales.Text("搜索")).Key("ssh-search").Label(locales.Text("搜索 SSH 服务器")).Style(s.Width(200)).
+			OnChange(func() { a.touchUI("ssh-results") })
 		ui.Spacer()
 		flat(locales.Text("导入")).OnClick(func() { a.importSSH() })
 		flat(locales.Text("导出")).Disabled(len(a.sshServers) == 0).OnClick(a.openSSHExport)
@@ -65,65 +66,69 @@ func (a *desktop) sshPageBody() {
 	}
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Gap(gapInline)).Children(func() {
-			active := sshUngrouped
-			if a.sshF.GroupName != "" {
-				active = a.sshF.GroupName
-			}
-			query := strings.ToLower(strings.TrimSpace(a.sshF.Search))
-			shown := 0
-
-			for _, node := range a.sshServers {
-				if len(groups) > 1 && sshGroupName(node.Group) != active {
-					continue
-				}
-				if query != "" {
-					haystack := strings.ToLower(node.Alias + " " + node.Host + " " + node.Username + " " + node.Description + " " + node.Group)
-					if !strings.Contains(haystack, query) {
-						continue
-					}
-				}
-				shown++
-				node := node
-				rowCard("ssh-"+node.ID, func() {
-					ui.Row().Style(s.Gap(gapField), s.Align(s.Center), s.Wrap(true)).Children(func() {
-						uikit.Tooltip(ui.Text(node.Host).Style(s.Font(monoFamily), s.FontSize(fsBody), s.FontWeight(s.Bold)), fmt.Sprintf("%s@%s:%d", node.Username, node.Host, node.Port))
-						if node.RiskLevel != "" {
-							sshRiskBadge(node.RiskLevel)
-						}
-						neutralChip(node.Username)
-						neutralChip(fmt.Sprintf(":%d", node.Port))
-						if node.Alias != "" {
-							neutralChip(node.Alias)
-						}
-						if node.Status == "pending_approval" {
-							statusBadge(locales.Text("待审批"), "warn")
-						}
-						ui.Spacer()
-						cardFlatBusy(locales.Text("测试"), a.sshF.TestBusy[node.ID]).OnClick(func() { a.testSSHNode(node) })
-						cardFlat(locales.Text("复制")).OnClick(func() { a.openSSHClone(node) })
-						cardFlat(locales.Text("编辑")).OnClick(func() { a.openSSHEditor(node.ID, node.Group) })
-						cardDanger(locales.Text("删除")).OnClick(func() {
-							a.confirmAction(locales.Text("删除服务器"), node.Alias, func() error { return a.core.DeleteSSHServer(node.ID) }, func() { a.refreshSSH() })
-						})
-					})
-					if node.Description != "" {
-
-						uikit.Tooltip(ui.Text(node.Description).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.SingleLine(true)), node.Description)
-					}
-				})
-			}
-			if shown == 0 {
-				// shown counts search hits, so it cannot say whether the group holds
-				// any server: an empty 未分组 tab used to report a search that never ran.
-				if query != "" {
-					emptyState(locales.Text("无匹配结果"), "", a.secondaryInk())
-				} else {
-					emptyState(locales.Text("这个分组还没有服务器"), locales.Text("在“添加”里把服务器归到这个分组。"), a.secondaryInk())
-				}
-			}
+			a.viewRegion("ssh-results", func() { a.sshResults(groups) })
 		})
 	})
 	a.sshEditorDialog()
+}
+
+func (a *desktop) sshResults(groups []string) {
+	active := sshUngrouped
+	if a.sshF.GroupName != "" {
+		active = a.sshF.GroupName
+	}
+	query := strings.ToLower(strings.TrimSpace(a.sshF.Search))
+	shown := 0
+
+	for _, node := range a.sshServers {
+		if len(groups) > 1 && sshGroupName(node.Group) != active {
+			continue
+		}
+		if query != "" {
+			haystack := strings.ToLower(node.Alias + " " + node.Host + " " + node.Username + " " + node.Description + " " + node.Group)
+			if !strings.Contains(haystack, query) {
+				continue
+			}
+		}
+		shown++
+		node := node
+		rowCard("ssh-"+node.ID, func() {
+			ui.Row().Style(s.Gap(gapField), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				uikit.Tooltip(ui.Text(node.Host).Style(s.Font(monoFamily), s.FontSize(fsBody), s.FontWeight(s.Bold)), fmt.Sprintf("%s@%s:%d", node.Username, node.Host, node.Port))
+				if node.RiskLevel != "" {
+					sshRiskBadge(node.RiskLevel)
+				}
+				neutralChip(node.Username)
+				neutralChip(fmt.Sprintf(":%d", node.Port))
+				if node.Alias != "" {
+					neutralChip(node.Alias)
+				}
+				if node.Status == "pending_approval" {
+					statusBadge(locales.Text("待审批"), "warn")
+				}
+				ui.Spacer()
+				cardFlatBusy(locales.Text("测试"), a.sshF.TestBusy[node.ID]).OnClick(func() { a.testSSHNode(node) })
+				cardFlat(locales.Text("复制")).OnClick(func() { a.openSSHClone(node) })
+				cardFlat(locales.Text("编辑")).OnClick(func() { a.openSSHEditor(node.ID, node.Group) })
+				cardDanger(locales.Text("删除")).OnClick(func() {
+					a.confirmAction(locales.Text("删除服务器"), node.Alias, func() error { return a.core.DeleteSSHServer(node.ID) }, func() { a.refreshSSH() })
+				})
+			})
+			if node.Description != "" {
+
+				uikit.Tooltip(ui.Text(node.Description).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.SingleLine(true)), node.Description)
+			}
+		})
+	}
+	if shown == 0 {
+		// shown counts search hits, so it cannot say whether the group holds
+		// any server: an empty 未分组 tab used to report a search that never ran.
+		if query != "" {
+			emptyState(locales.Text("无匹配结果"), "", a.secondaryInk())
+		} else {
+			emptyState(locales.Text("这个分组还没有服务器"), locales.Text("在“添加”里把服务器归到这个分组。"), a.secondaryInk())
+		}
+	}
 }
 
 func (a *desktop) sshGroups(includeEmptyUngrouped bool) []string {
@@ -245,6 +250,7 @@ func (a *desktop) sshEditorDialog() {
 		return
 	}
 	d := &a.sshF.Draft
+	auth := ui.NewSignal(d.AuthType)
 	title := locales.Text("添加 SSH 服务器")
 	if a.sshF.CloneMode {
 		title = locales.Text("复制 SSH 服务器")
@@ -288,38 +294,41 @@ func (a *desktop) sshEditorDialog() {
 				uikit.SelectField(&d.AuthType, authOptions, a.secondaryInk()).Key("ssh-auth").Label(locales.Text("认证方式")).Style(s.Width(s.Fill)).OnChange(func() {
 					d.Password = ""
 					d.KeyPath = ""
+					auth.Set(d.AuthType)
 				})
 			})
 		})
 
-		switch d.AuthType {
-		case "agent":
-			fieldNote(locales.Text("使用本机默认私钥或 SSH Agent；不读取 ~/.ssh/config。"), a.secondaryInk())
-		case "key":
-			ui.Column().Key("field-ssh-key").Style(s.Gap(gapTight), s.JustifySelf(s.Stretch), s.AlignSelf(s.Stretch), s.MinWidth(0), s.NoShrink(true)).Children(func() {
-				label := uikit.FieldLabelRequired(locales.Text("私钥路径"))
-				ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
-					uikit.Input(&d.KeyPath).Placeholder(fieldExample("ssh-key", locales.Text("私钥路径"))).Style(s.Width(s.Fill)).Style(s.MinWidth(0)).Style(s.FontSize(fsBody)).LabelledBy(label)
-					flat(locales.Text("选择文件")).Style(s.NoShrink(true)).OnClick(func() {
-						go func() {
-							p, err := a.core.SelectPrivateKeyFile()
-							if err != nil {
-								a.fail(err)
-								return
-							}
-							if p != "" {
-								a.updateRegions([]string{"ssh", "ssh-auth"}, func() { d.KeyPath = p })
-							}
-						}()
+		ui.DynamicOn(auth.Get, func(kind string) {
+			switch kind {
+			case "agent":
+				fieldNote(locales.Text("使用本机默认私钥或 SSH Agent；不读取 ~/.ssh/config。"), a.secondaryInk())
+			case "key":
+				ui.Column().Key("field-ssh-key").Style(s.Gap(gapTight), s.JustifySelf(s.Stretch), s.AlignSelf(s.Stretch), s.MinWidth(0), s.NoShrink(true)).Children(func() {
+					label := uikit.FieldLabelRequired(locales.Text("私钥路径"))
+					ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
+						uikit.Input(&d.KeyPath).Placeholder(fieldExample("ssh-key", locales.Text("私钥路径"))).Style(s.Width(s.Fill)).Style(s.MinWidth(0)).Style(s.FontSize(fsBody)).LabelledBy(label)
+						flat(locales.Text("选择文件")).Style(s.NoShrink(true)).OnClick(func() {
+							go func() {
+								p, err := a.core.SelectPrivateKeyFile()
+								if err != nil {
+									a.fail(err)
+									return
+								}
+								if p != "" {
+									a.updateRegions([]string{"ssh", "ssh-auth"}, func() { d.KeyPath = p })
+								}
+							}()
+						})
 					})
 				})
-			})
-			fieldRow("ssh-passphrase", locales.Text("私钥口令（可选）"), &d.Password, true)
-			fieldNote(locales.Text("明文保存在本机配置目录，请勿共享该文件。"), a.secondaryInk())
-		case "password":
-			fieldRowRequiredPassword("ssh-password", locales.Text("密码"), &d.Password)
-			fieldNote(locales.Text("明文保存在本机配置目录，请勿共享该文件。"), a.secondaryInk())
-		}
+				fieldRow("ssh-passphrase", locales.Text("私钥口令（可选）"), &d.Password, true)
+				fieldNote(locales.Text("明文保存在本机配置目录，请勿共享该文件。"), a.secondaryInk())
+			case "password":
+				fieldRowRequiredPassword("ssh-password", locales.Text("密码"), &d.Password)
+				fieldNote(locales.Text("明文保存在本机配置目录，请勿共享该文件。"), a.secondaryInk())
+			}
+		})
 		fieldLabelRequired(locales.Text("用途描述"))
 		textArea("ssh-desc", locales.Text("用途描述"), locales.Text("例如：测试环境 Redis 节点，负责商品缓存"), &d.Description, 60)
 		fieldLabel(locales.Text("风险等级"))

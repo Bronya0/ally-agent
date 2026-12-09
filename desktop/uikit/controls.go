@@ -40,10 +40,6 @@ func PopupTransition() s.Attr {
 	)
 }
 
-func colorTransition() s.Attr {
-	return ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: HoverDuration, Ease: ui.EaseInOut}, Colors: true})
-}
-
 func Popup(panel ui.Element) {
 	panel.Style(s.Padding(6), s.Gap(2), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(s.Palette.Surface), s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.25)}),
@@ -59,7 +55,7 @@ func option(item ui.Element, text string, selected func() bool, ink ...s.Color) 
 	item.Label(label).Style(s.Height(34), s.Padding(5, 10), s.Radius(6), s.Gap(GapField), s.Align(s.Center),
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.SurfaceHover)),
-		s.Checked(s.Background(s.Palette.SurfaceHover)), colorTransition(),
+		s.Checked(s.Background(s.Palette.SurfaceHover)), ColorTransition(),
 		s.When(selected, s.Background(SelectedFill(theme.Accent)), s.TextColor(s.Palette.Accent)))
 	item.Children(func() {
 		ui.Text(label).Style(s.FontSize(FontBody), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
@@ -218,7 +214,7 @@ func OptionChrome(e ui.Element, selected bool, tone s.Color, secondary ...s.Colo
 		fill, ink = SelectedFill(tone), accentText(ui.Current().Theme(), tone)
 	}
 	e.Style(s.Height(28), s.Padding(0, 10), s.Radius(5), s.Cursor(s.CursorPointer), s.Background(fill),
-		s.Hover(s.Background(s.Palette.SurfaceHover)), s.TextColor(ink), colorTransition())
+		s.Hover(s.Background(s.Palette.SurfaceHover)), s.TextColor(ink), ColorTransition())
 	return ink
 }
 
@@ -235,7 +231,7 @@ func SegmentedInk(selected *int, ink []s.Color, labels ...string) ui.Element {
 			item := parts.Segment().Label(label).Style(s.MinWidth(48), s.Height(28), s.Padding(0, 10), s.Radius(5),
 				s.Cursor(s.CursorPointer), s.TextColor(SecondaryInk(ink)), s.Hover(s.Background(s.Palette.SurfaceHover)),
 				s.When(func() bool { return value.Get() == i }, s.Background(SelectedFill(ui.Current().Theme().Accent)), s.TextColor(s.Palette.Accent)),
-				colorTransition())
+				ColorTransition())
 			item.Children(func() { ui.Text(label).Style(s.FontSize(FontBody), s.SingleLine(true)).Unselectable() })
 		}
 	})
@@ -300,7 +296,7 @@ func InputChromeStatus(e ui.Element, status FieldStatus) ui.Element {
 	}
 	return e.Style(s.MinWidth(0), s.BorderWidth(1), s.BorderColor(border), s.Background(s.Palette.SurfaceHover),
 		s.Radius(Radius), s.FontSize(FontBody), s.TextColor(s.Palette.Text),
-		s.Hover(s.BorderColor(hover)), s.Focused(s.BorderColor(focus)), s.FocusWithin(s.BorderColor(focus)), colorTransition())
+		s.Hover(s.BorderColor(hover)), s.Focused(s.BorderColor(focus)), s.FocusWithin(s.BorderColor(focus)), ColorTransition())
 }
 
 func Input(value *string) *ui.TextInputElement { return InputStatus(value, FieldNormal) }

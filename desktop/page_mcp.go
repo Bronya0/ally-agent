@@ -184,7 +184,8 @@ func (a *desktop) mcpPageBody() {
 	}
 	ui.Row().Style(s.Gap(gapField), s.Align(s.Center), s.Wrap(true)).Children(func() {
 
-		uikit.Input(&a.mcpF.Search).Placeholder(locales.Text("搜索")).Key("mcp-search").Label(locales.Text("搜索 MCP")).Style(s.Width(200))
+		uikit.Input(&a.mcpF.Search).Placeholder(locales.Text("搜索")).Key("mcp-search").Label(locales.Text("搜索 MCP")).Style(s.Width(200)).
+			OnChange(func() { a.touchUI("mcp-results") })
 		ui.Spacer()
 		flat(locales.Text("导入")).Disabled(a.mcpF.Busy || a.mcpF.ImportBusy).OnClick(func() { a.importMCP() })
 		flat(locales.Text("导出")).Disabled(len(a.mcpServerNames) == 0).OnClick(func() { a.exportMCP() })
@@ -205,8 +206,8 @@ func (a *desktop) mcpPageBody() {
 
 func (a *desktop) mcpServerList() {
 	holder := ui.Column().Key("mcp-server-list").Style(s.Width(s.Fill), s.Gap(gapInline))
-	data := new(memoOf[string, mcpListData]).get(a.mcpText, prepareMCPList)
-	holder.Children(func() { a.renderMCPServerList(data) })
+	data := prepareMCPList(a.mcpText)
+	holder.Children(func() { a.viewRegion("mcp-results", func() { a.renderMCPServerList(data) }) })
 }
 
 func (a *desktop) renderMCPServerList(data mcpListData) {
@@ -539,6 +540,7 @@ func (a *desktop) mcpEditorDialog() {
 	if a.mcpTransport() != mcpTransportStdio {
 		height = 430
 	}
+	transport := ui.NewSignal(a.mcpTransport())
 	a.formDialog(&a.mcpF.EditorOpen, widthModal, height, title, "", func() {
 		ui.Box().Key("mcp-header-fields").Style(s.Columns(s.Tracks(s.Fr(1), s.Fr(1))), s.Width(s.Fill), s.Gap(gapSection)).Children(func() {
 			fieldRowRequired("mcp-name", locales.Text("服务名称"), &a.mcpF.Name)
@@ -553,24 +555,27 @@ func (a *desktop) mcpEditorDialog() {
 
 				uikit.SelectField(&current, transports, a.secondaryInk()).Key("mcp-transport").Label(locales.Text("传输方式")).Style(s.Width(s.Fill)).OnChange(func() {
 					a.mcpF.Transport = current
+					transport.Set(current)
 				})
 			})
 		})
-		if a.mcpTransport() == mcpTransportStdio {
-			fieldRowRequired("mcp-command", locales.Text("命令"), &a.mcpF.Command)
-			fieldLabel(locales.Text("参数"))
-			textArea("mcp-args", locales.Text("参数"), `["-y", "@playwright/mcp"]`, &a.mcpF.Args, 90).Style(s.Width(s.Fill))
-			fieldNote(locales.Text("填写 JSON 字符串数组，保留参数中的空格和逗号；无参数可留空。"), a.secondaryInk())
-			fieldLabel(locales.Text("环境变量"))
-			textArea("mcp-env", locales.Text("环境变量"), `{"API_KEY": "your-api-key"}`, &a.mcpF.Env, 70)
-			fieldNote(locales.Text("JSON 对象，也支持每行 KEY=value。"), a.secondaryInk())
-		} else {
-			fieldRowRequired("mcp-url", "URL", &a.mcpF.URL)
-			fieldNote(locales.Text("例如 http://127.0.0.1:9121/mcp（SSE 通常为 /sse）。"), a.secondaryInk())
-			fieldLabel(locales.Text("请求头"))
-			textArea("mcp-headers", locales.Text("请求头"), `{"Authorization": "Bearer your-token"}`, &a.mcpF.Headers, 70)
-			fieldNote(locales.Text("JSON 对象，也支持每行 Key:Value。"), a.secondaryInk())
-		}
+		ui.DynamicOn(transport.Get, func(kind string) {
+			if kind == mcpTransportStdio {
+				fieldRowRequired("mcp-command", locales.Text("命令"), &a.mcpF.Command)
+				fieldLabel(locales.Text("参数"))
+				textArea("mcp-args", locales.Text("参数"), `["-y", "@playwright/mcp"]`, &a.mcpF.Args, 90).Style(s.Width(s.Fill))
+				fieldNote(locales.Text("填写 JSON 字符串数组，保留参数中的空格和逗号；无参数可留空。"), a.secondaryInk())
+				fieldLabel(locales.Text("环境变量"))
+				textArea("mcp-env", locales.Text("环境变量"), `{"API_KEY": "your-api-key"}`, &a.mcpF.Env, 70)
+				fieldNote(locales.Text("JSON 对象，也支持每行 KEY=value。"), a.secondaryInk())
+			} else {
+				fieldRowRequired("mcp-url", "URL", &a.mcpF.URL)
+				fieldNote(locales.Text("例如 http://127.0.0.1:9121/mcp（SSE 通常为 /sse）。"), a.secondaryInk())
+				fieldLabel(locales.Text("请求头"))
+				textArea("mcp-headers", locales.Text("请求头"), `{"Authorization": "Bearer your-token"}`, &a.mcpF.Headers, 70)
+				fieldNote(locales.Text("JSON 对象，也支持每行 Key:Value。"), a.secondaryInk())
+			}
+		})
 	}, func() {
 		flat(locales.Text("取消")).OnClick(func() { a.setSurface(&a.mcpF.EditorOpen, false); a.touchUI("mcp") })
 		primary(locales.Text("保存")).Disabled(a.mcpF.Busy || a.mcpF.ImportBusy).OnClick(func() { a.saveMCPEditor() })

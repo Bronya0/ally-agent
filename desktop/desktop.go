@@ -77,15 +77,16 @@ type conversation struct {
 }
 
 type workspaceFile struct {
-	Path, Version string
-	Editor        *editor.State
-	PreviewPath   string
-	PreviewHTML   string
-	PreviewError  string
-	Assist        *editorAssistIndex
-	Saving        bool
-	Document      *documentpreview.Document
-	MarkupPreview bool
+	Path, Version  string
+	Editor         *editor.State
+	PreviewPath    string
+	PreviewHTML    string
+	PreviewError   string
+	Assist         *editorAssistIndex
+	Saving         bool
+	Document       *documentpreview.Document
+	MarkupPreview  bool
+	discardPending bool
 	// MD holds the native markdown preview state so a re-render keeps the
 	// parse and layout it already did.
 	MD *markdown.Options
@@ -136,6 +137,7 @@ type desktop struct {
 	surfaceOpen                             map[*bool]*ui.Signal[bool]
 	viewRevisions                           map[string]*ui.Signal[uint64]
 	route                                   *ui.Signal[desktopRoute]
+	viewTabs                                []*conversation
 	viewPrefs                               viewPreferences
 	noticeDeadlines                         map[string]time.Time
 	noticeRecent                            map[string]time.Time
@@ -290,8 +292,8 @@ type desktop struct {
 	// The rail's tree draws each workspace's sessions through a list of its own, so
 	// a busy workspace scrolls inside while its neighbours keep their place.
 	railSessionLists map[string]*ui.ScrollState
+	railTreeScroll   *ui.ScrollState
 	railListKey      railListIdentity
-	railListSet      bool
 	// The rail's tree filters in place: the query lives here so it survives
 	// rebuilt rows, and the scan of the sessions runs once per query.
 	railWSSearch   railSearchState
@@ -303,9 +305,6 @@ type desktop struct {
 
 	// The rail shows at most one flyout. A clicked group stays pinned; otherwise
 	// its hover target carries forward to the next build unless dismissed.
-	railMenu, railMenuWant, railMenuBlock string
-	railMenuPinned, railMenuPressed       string
-	railMenuFlags                         map[string]*bool
 
 	// holdPlace asks the transcript list to keep its place for one layout: a
 	// fold clicked in a row changes its height, and following the end would
@@ -494,7 +493,7 @@ func Run() {
 				_, avatarErr := os.Stat(avatarPath)
 				err := a.core.StartNative(context.Background(), a.onEvent)
 				if err != nil {
-					a.win.Update(func() { a.startupError = locales.Text("启动失败：") + err.Error() })
+					a.win.Update(func() { a.startupError = locales.Text("启动失败：") + err.Error(); a.publishRoute() })
 					return
 				}
 				cfg, err := a.core.GetConfig()
@@ -532,7 +531,7 @@ func Run() {
 					a.builtinToolCount = enabledBuiltinToolCount(tools)
 					a.refreshMCPInventory()
 					a.setMCPServers(servers)
-					a.sessions, a.sessRev = sessions, a.sessRev+1
+					a.setSessionIndex(sessions)
 					for _, tab := range a.tabs {
 						a.loadWorkspaceInputHistory(tab)
 					}
@@ -978,8 +977,7 @@ func (a *desktop) send(t *conversation, text string) bool {
 	defer t.publishActivity()
 	t.PendingAttachmentImages = nil
 	a.loadSentAttachmentImages(t, attachments)
-	t.Busy = true
-	defer a.touchUI("header")
+	a.setConversationBusy(t, true)
 	t.trayOutcome = ""
 	a.refreshNativeTray()
 	t.setDraft("")
@@ -993,7 +991,7 @@ func (a *desktop) send(t *conversation, text string) bool {
 		id, err := a.core.StartChat(req)
 		a.win.Update(func() {
 			if err != nil {
-				t.Busy = false
+				a.setConversationBusy(t, false)
 				t.publishActivity()
 				t.trayOutcome = "error"
 				a.refreshNativeTray()
@@ -1230,8 +1228,9 @@ func (a *desktop) persist(t *conversation) {
 			a.fail(err)
 			return
 		}
-		list, _ := a.core.ListSessionIndex()
-		a.win.Update(func() { a.sessions, a.sessRev = list, a.sessRev+1 })
+		if list, err := a.core.ListSessionIndex(); err == nil {
+			a.win.Update(func() { a.setSessionIndex(list) })
+		}
 	}()
 }
 func (a *desktop) openSession(id string) {
@@ -1541,11 +1540,8 @@ func (a *desktop) loadFileReplacing(root, path string, expected *workspaceFile, 
 				return
 			}
 			if previewErr != nil {
-				a.handleFileLoadError(root, path, kind, expected, previewErr)
+				a.handleFileLoadError(root, path, kind, previewErr)
 				return
-			}
-			if a.workspaceFiles == nil {
-				a.workspaceFiles = map[string]*workspaceFile{}
 			}
 			if newFile == nil {
 				a.notifyError(locales.Text("打开文件失败：未返回文件内容"))
@@ -1555,36 +1551,11 @@ func (a *desktop) loadFileReplacing(root, path string, expected *workspaceFile, 
 				newFile.Editor = emptyFileEditor()
 			} else {
 				newFile.Editor = &editor.State{Buffer: buffer, Font: editor.Font{Family: monoFamily, Size: fsEditor}, Label: locales.Text("文件编辑器"), NoScrollPastEnd: true}
-			}
-			if expected != nil && expected.Path == path && kind.hasMarkupToggle() {
-				newFile.MarkupPreview = expected.MarkupPreview
-			}
-			if newFile.Document != nil {
-				// Keep parsed document previews to one open file at a time.
-				for key, old := range a.workspaceFiles {
-					if old != newFile && old != expected && old.Document != nil {
-						a.workspacePreview.releaseMountedWorkspace(key)
-						delete(a.workspaceFiles, key)
-						releaseWorkspaceFileValue(old)
-					}
-				}
-			}
-			if expected != nil {
-				if newFile.PreviewPath != "" || newFile.PreviewHTML != "" || newFile.MarkupPreview && kind == workspaceFileHTML {
-					// Keep the native slot (and an image's last frame) for the next
-					// compatible preview, while dropping old file data.
-					releaseWorkspaceFileValue(expected)
-				} else {
-					a.releaseWorkspaceFile(root)
-				}
-			}
-			a.workspaceFiles[workspaceKey(root)] = newFile
-			if a.activeFile() == newFile {
-				a.syncFileRowChoice()
-				a.touchUI("active-file")
-			}
-			if !kind.isPreviewOnly() {
 				a.configureEditorAssist(root, newFile)
+			}
+			a.installWorkspaceFile(root, newFile)
+
+			if !kind.isPreviewOnly() {
 				// Display the file before preparing completions and symbols. The
 				// worker owns its text snapshot; only the UI thread publishes it.
 				version := buffer.Version()
@@ -1623,18 +1594,44 @@ func (a *desktop) workspaceFileLoadStillCurrent(root string, expected *workspace
 }
 
 func (a *desktop) confirmDiscardFile(root string, file *workspaceFile, action func()) {
+	if !a.workspaceFileCurrent(root, file) || file.discardPending {
+		return
+	}
+	file.discardPending = true
 	go func() {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageWarning, Title: locales.Text("未保存的文件"), Message: locales.Text("放弃对 ") + file.Path + locales.Text(" 的修改？"), Buttons: []string{locales.Text("取消"), locales.Text("放弃修改")}, CancelButton: 0, DestructiveButtons: []int{1}})
 		a.win.Update(func() {
+			file.discardPending = false
+			if !a.workspaceFileCurrent(root, file) {
+				return
+			}
 			if err != nil {
 				a.notifyError(err.Error())
 				return
 			}
-			if result.Button == 1 && a.workspaceFiles[workspaceKey(root)] == file {
+			if result.Button == 1 {
 				action()
 			}
 		})
 	}()
+}
+
+// refreshWorkspaceFile ignores presses still queued for a replaced or closed
+// editor. A repeated press during the same load need not cancel and restart it.
+func (a *desktop) refreshWorkspaceFile(file *workspaceFile) {
+	t := a.current()
+	if t == nil || !a.workspaceFileCurrent(t.Workspace, file) || file.Saving || file.Editor == nil || file.Editor.Buffer == nil {
+		return
+	}
+	root := t.Workspace
+	if a.workspacePreview.loadingWorkspace(root) && a.workspacePreview.pending.path == normalizeExplorerPath(file.Path) {
+		return
+	}
+	if file.Editor.Buffer.Modified() {
+		a.confirmDiscardFile(root, file, func() { a.loadFileReplacing(root, file.Path, file, true) })
+		return
+	}
+	a.loadFileReplacing(root, file.Path, file, false)
 }
 
 func (a *desktop) closeFile() {

@@ -120,13 +120,6 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	}
 	defer t.publishChatRows()
 	defer t.publishActivity()
-	beforeBusy := t.Busy
-	defer func() {
-		if t.Busy != beforeBusy {
-			a.touchUI("header")
-			t.publishFooter()
-		}
-	}()
 	if name == "run:context" {
 		a.refreshSessionFooter(t)
 		return
@@ -151,7 +144,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			defer a.refreshNativeTray()
 		}
 		t.RunID = str(p, "runId")
-		t.Busy = true
+		a.setConversationBusy(t, true)
 		t.Status = locales.Text("正在连接模型…")
 		if t.CancelRequested && t.RunID != "" {
 			id := t.RunID
@@ -331,7 +324,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.ThinkingBytes = 0
 		ui.PlanCollapsed = true
 		settleRunningToolMessages(t, str(p, "status"), str(p, "error"))
-		t.Busy = false
+		a.setConversationBusy(t, false)
 		t.RunID = ""
 		t.CancelRequested = false
 		t.AskID = ""
@@ -627,7 +620,7 @@ func sameWorkspace(a, b string) bool {
 }
 
 func (a *desktop) applyServiceUpdate(p map[string]any) {
-	defer a.touchUI("tasks")
+	defer a.publishTaskViews()
 	b, _ := json.Marshal(p["service"])
 	var service backend.ServiceInfo
 	if json.Unmarshal(b, &service) != nil || service.ID == "" {
@@ -641,6 +634,7 @@ func (a *desktop) applyServiceUpdate(p map[string]any) {
 		a.tasksF.ServiceChanges[service.ID] = service
 	}
 	if a.tasksF.LogService == service.ID && a.tasksF.LogOpen {
+		defer a.touchUI("task-log")
 		a.tasksF.LogMeta = serviceMeta(service)
 		if a.tasksF.LogComplete {
 			// Event snapshots are only a short tail; do not discard a fetched log.
@@ -676,7 +670,7 @@ func (a *desktop) applyMCPStatus(p map[string]any) {
 }
 
 func (a *desktop) applyScheduledUpdate(p map[string]any) {
-	defer a.touchUI("tasks")
+	defer a.publishTaskViews()
 	if id := str(p, "deleted"); id != "" {
 		a.tasks = removeScheduledTask(a.tasks, id)
 		delete(a.tasksF.InstructionOpen, id)

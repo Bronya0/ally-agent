@@ -64,6 +64,13 @@ func TestExplorerSearchTypingAndPanelReopen(t *testing.T) {
 	if !ok || help.Y <= search.Y+search.H {
 		t.Fatal("help is not below the tree")
 	}
+	if err := tt.Click("文件浏览器帮助"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.filesF.HelpOpen || !tt.HasText("单击目录展开") {
+		t.Fatal("the help button did not reveal the explorer instructions")
+	}
 	a.setExplorerOpen(false)
 	show.Set(false)
 	tt.Frame()

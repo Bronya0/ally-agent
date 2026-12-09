@@ -125,7 +125,7 @@ func Divider() {
 func Card(key any, padding, radius float32, build func()) ui.Element {
 	e := ui.Column().Key(key).Style(style.Padding(padding), style.Gap(GapField), style.Radius(radius))
 
-	e.Style(style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), colorTransition())
+	e.Style(style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), ColorTransition())
 	return e.Children(build)
 }
 
@@ -163,7 +163,7 @@ func FormRow(key any, title, note string, controlWidth float32, build func() ui.
 func RowCard(key any, padding, radius float32, build func()) ui.Element {
 	return ui.Column().Key(key).Style(style.Padding(padding), style.Gap(GapInline), style.Radius(radius),
 		style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
-		style.Hover(style.Background(style.Palette.SurfaceHover)), colorTransition()).Children(build)
+		style.Hover(style.Background(style.Palette.SurfaceHover)), ColorTransition()).Children(build)
 }
 
 // HoverRow 只给已经自己排好版的行上底色，不动它的内边距和高度。
@@ -172,7 +172,7 @@ func HoverRow(e ui.Element, selected bool) ui.Element {
 	if selected {
 		fill = style.Palette.SurfaceHover
 	}
-	return e.Style(style.Background(fill), style.Hover(style.Background(style.Palette.SurfaceHover)), colorTransition())
+	return e.Style(style.Background(fill), style.Hover(style.Background(style.Palette.SurfaceHover)), ColorTransition())
 }
 
 // SelectableRow 是带悬停和选中态的单行。

@@ -1,10 +1,13 @@
 package desktop
 
 import (
+	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
+	"fmt"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"path/filepath"
 	"testing"
 )
 
@@ -36,7 +39,7 @@ func TestWorkspaceMenuOpensToLeftAndDistinguishesSameNames(t *testing.T) {
 	tt := ui.NewTester(func() {
 		ui.Box().Style(s.Position(s.Absolute), s.Left(500), s.Top(10)).Children(func() {
 
-			a.workspaceHistoryMenu(s.AnchorBottomRight, s.AnchorTopRight, func(b ui.Element) {
+			a.workspaceHistoryMenu(ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 6}, func(b ui.Element) {
 
 				b.Style(s.Width(30), s.Height(30)).Label("add")
 			})
@@ -74,7 +77,7 @@ func TestWorkspaceMenuDeleteDoesNotOpenTheWorkspace(t *testing.T) {
 	tt := ui.NewTester(func() {
 		ui.Box().Style(s.Position(s.Absolute), s.Left(500), s.Top(10)).Children(func() {
 
-			a.workspaceHistoryMenu(s.AnchorBottomRight, s.AnchorTopRight, func(b ui.Element) {
+			a.workspaceHistoryMenu(ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 6}, func(b ui.Element) {
 
 				b.Style(s.Width(30), s.Height(30)).Label("add")
 			})
@@ -145,5 +148,40 @@ func TestWorkspaceMenuSwitchesEntryWithoutTwoPanels(t *testing.T) {
 	}
 	if _, ok := tt.Find("工作区历史菜单"); !ok {
 		t.Fatalf("no menu under the add button: %v", tt.Texts())
+	}
+}
+
+func TestLongWorkspaceHistoryScrollsToOlderEntries(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	root := t.TempDir()
+	for i := range 18 {
+		a.prefs.RecentWorkspaces = append(a.prefs.RecentWorkspaces, filepath.Join(root, fmt.Sprintf("workspace-%d", i)))
+	}
+	older := a.workspaceHistoryRoots()[17]
+	label := locales.Text("打开工作区 ") + older
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		a.workspaceHistoryMenu(ui.Placement{Side: ui.SideBottom}, func(b ui.Element) {
+			b.Style(s.Width(40), s.Height(30)).Label("history")
+		})
+	}, 700, 780)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("history"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(label); err == nil {
+		t.Fatal("old entries should scroll instead of extending the menu")
+	}
+	panel, ok := tt.Find(locales.Text("工作区历史菜单"))
+	if !ok {
+		t.Fatal("missing workspace history menu")
+	}
+	tt.Scroll(panel.Center(), 0, 600)
+	tt.Advance(uikit.OverlayDuration)
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("cannot reach older entry after scrolling: %v", err)
+	}
+	if a.current() == nil || a.current().Workspace != older {
+		t.Fatal("scrolled history opened the wrong workspace")
 	}
 }

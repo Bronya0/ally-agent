@@ -10,32 +10,15 @@ import (
 // MenuOptions controls the surface without replacing menu input handling.
 type MenuOptions struct {
 	Width, MinWidth, MaxHeight, MaxHeightPercent float32
-	At, Self                                     s.Anchor
-	Gap                                          float32
+	Placement                                    ui.Placement
 	Label                                        string
 	OnPanel                                      func(ui.Element)
 }
 
 func (o MenuOptions) placement() ui.Placement {
-	p := ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4}
-	if o.Gap != 0 {
-		p.Offset = o.Gap
-	}
-	switch o.At {
-	case s.AnchorTopLeft, s.AnchorTopStart, s.AnchorTop, s.AnchorTopRight, s.AnchorTopEnd:
-		if o.At != 0 || o.Self != 0 {
-			p.Side = ui.SideTop
-		}
-	case s.AnchorRight, s.AnchorEnd:
-		p.Side = ui.SideRight
-	case s.AnchorLeft, s.AnchorStart:
-		p.Side = ui.SideLeft
-	}
-	switch o.At {
-	case s.AnchorTopEnd, s.AnchorBottomEnd, s.AnchorTopRight, s.AnchorBottomRight:
-		p.Align = s.End
-	case s.AnchorTop, s.AnchorBottom:
-		p.Align = s.Center
+	p := o.Placement
+	if p.Offset == 0 {
+		p.Offset = 4
 	}
 	return p
 }
@@ -74,7 +57,7 @@ func MenuPanel(panel ui.Element, o MenuOptions) {
 	if height == 0 {
 		height = 420
 	}
-	panel.Style(s.MaxWidth(s.Percent(90)), s.MaxHeight(height), s.Padding(MenuPanelPadding),
+	panel.Style(s.MaxWidth(s.Percent(90)), s.MaxHeight(height), s.Padding(MenuPanelPadding), s.Overflow(s.Scroll),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(RadiusCard))
 	if o.Width > 0 {
 		panel.Style(s.Width(o.Width))
@@ -83,7 +66,10 @@ func MenuPanel(panel ui.Element, o MenuOptions) {
 		panel.Style(s.MinWidth(o.MinWidth))
 	}
 	if o.MaxHeightPercent > 0 {
-		panel.Style(s.MaxHeight(s.Percent(o.MaxHeightPercent)))
+		// Overlays are measured with no finite parent height. Cap them in
+		// window DIPs, without overriding the menu's own height limit.
+		size := ui.Current().Size()
+		panel.Style(s.MaxHeight(func() float32 { return min(height, size.Get().Height*o.MaxHeightPercent/100) }))
 	}
 	if o.Label != "" {
 		panel.Label(o.Label)
@@ -97,7 +83,7 @@ func MenuRow(item ui.Element, label string, selected bool) ui.Element {
 	}
 	return item.Label(label).Style(s.Width(s.Fill), s.NoShrink(true), s.MinHeight(28), s.MinWidth(0),
 		s.Padding(4, 8), s.Gap(GapField), s.Align(s.Center), s.Radius(RadiusSmall), s.Background(fill),
-		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.SurfaceHover)), colorTransition())
+		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.SurfaceHover)), ColorTransition())
 }
 
 type MenuItemOptions struct {

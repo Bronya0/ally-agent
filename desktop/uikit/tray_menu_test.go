@@ -28,3 +28,16 @@ func TestTrayMenuReusableLabelsAndDisabledItems(t *testing.T) {
 		t.Fatalf("keyboard should skip disabled entry: open=%v choice=%d", open.Peek(), choice)
 	}
 }
+
+func TestTrayMenuUsesThePanelAnchorWhenOpenedBeforeTheFirstFrame(t *testing.T) {
+	entries := []TrayMenuEntry{{Key: "group", Label: "Group", Children: []TrayMenuEntry{{Key: "child", Label: "Child"}}}}
+	width, height := TrayMenuInitialSize(len(entries), 0)
+	reserve := trayMenuSubmenuWidth(entries)
+	open := ui.NewSignal(true)
+	tt := ui.NewTester(func() { TrayMenu(open, "Tray", entries, nil) }, float32(width)+reserve, float32(height))
+	t.Cleanup(tt.Close)
+	panel, ok := tt.Find("Tray")
+	if !ok || panel.X < reserve {
+		t.Fatalf("the main panel covered the space reserved for the submenu: %v", panel)
+	}
+}

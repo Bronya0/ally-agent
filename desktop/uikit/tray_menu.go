@@ -107,52 +107,55 @@ func TrayMenu(open *ui.Signal[bool], label string, entries []TrayMenuEntry, onCh
 		}
 	}
 	childWidth := trayMenuSubmenuWidth(entries)
-	var anchor ui.Element
-	ui.Box().Style(s.Background(s.Transparent), s.Width(width+childWidth+2*TrayMenuShadowInset),
-		s.Height(max(height, childHeight)+2*TrayMenuShadowInset), s.NoShrink(true)).Children(func() {
-		anchor = ui.Box().Key("anchor").Style(s.Position(s.Absolute), s.Left(TrayMenuShadowInset+childWidth),
-			s.Top(TrayMenuShadowInset+max(0, childHeight-height)), s.Width(0), s.Height(0))
-	})
 	size := ui.Current().Size()
 	panelStyle := func(panel ui.Element, w float32) {
 		panel.Style(s.Width(w), s.MaxHeight(func() float32 { return max(1, size.Get().Height-2*TrayMenuShadowInset) }),
-			s.MaxWidth(func() float32 { return max(1, size.Get().Width-2*TrayMenuShadowInset) }), s.Padding(trayMenuPadY, trayMenuRowInset),
+			s.MaxWidth(func() float32 { return max(1, size.Get().Width-2*TrayMenuShadowInset) }), s.Padding(trayMenuPadY, trayMenuRowInset), s.Overflow(s.Scroll),
 			s.Background(s.Palette.Surface), s.BorderWidth(trayMenuBorder), s.BorderColor(s.Palette.Border), s.Radius(trayMenuRadius),
 			s.Shadow(s.BoxShadow{Y: 2, Blur: 6, Color: s.RGBA(0, 0, 0, 0.10)}))
 	}
-	m := ui.ContextMenuBase(anchor, open)
-	m.Popup(func(panel ui.Element) {
-		panelStyle(panel, width)
-		panel.Label(label)
-		childOffset := len(entries)
-		for i, e := range entries {
-			start := childOffset
-			childOffset += len(e.Children)
-			if i > 0 && e.SeparatorBefore {
-				m.Separator().Style(s.Height(1), s.NoShrink(true))
-			}
-			if len(e.Children) == 0 {
-				trayMenuRow(m.Item(), e, memo.row).OnClick(func() {
-					if onChoose != nil {
-						onChoose(i)
-					}
-				})
-				continue
-			}
-			sub := m.Submenu()
-			trayMenuRow(sub.Trigger, e, memo.row)
-			sub.Popup(func(panel ui.Element) {
-				panelStyle(panel, childWidth)
-				for j, child := range e.Children {
-					trayMenuRow(sub.Item(), child, memo.row).OnClick(func() {
+	ui.Box().Style(s.Background(s.Transparent), s.Width(width+childWidth+2*TrayMenuShadowInset),
+		s.Height(max(height, childHeight)+2*TrayMenuShadowInset), s.NoShrink(true)).Children(func() {
+		// A pre-opened context menu has no pointer event to set its origin.
+		// Use a real anchor in the measured flyout so the reserved space is
+		// left of the visible panel, matching the native click placement.
+		m := ui.MenuBase(open)
+		m.Trigger.Key("tray-menu-anchor").PassThrough(true).AccessHidden(true).
+			Style(s.Position(s.Absolute), s.Left(TrayMenuShadowInset+childWidth),
+				s.Top(TrayMenuShadowInset+max(0, childHeight-height)), s.Width(0), s.Height(0))
+		m.Popup(func(panel ui.Element) {
+			panelStyle(panel, width)
+			panel.Label(label)
+			childOffset := len(entries)
+			for i, e := range entries {
+				start := childOffset
+				childOffset += len(e.Children)
+				if i > 0 && e.SeparatorBefore {
+					m.Separator().Style(s.Height(1), s.NoShrink(true))
+				}
+				if len(e.Children) == 0 {
+					trayMenuRow(m.Item(), e, memo.row).OnClick(func() {
 						if onChoose != nil {
-							onChoose(start + j)
+							onChoose(i)
 						}
 					})
+					continue
 				}
-			})
-		}
-	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, EdgeMargin: TrayMenuShadowInset})
+				sub := m.Submenu()
+				trayMenuRow(sub.Trigger, e, memo.row)
+				sub.Popup(func(panel ui.Element) {
+					panelStyle(panel, childWidth)
+					for j, child := range e.Children {
+						trayMenuRow(sub.Item(), child, memo.row).OnClick(func() {
+							if onChoose != nil {
+								onChoose(start + j)
+							}
+						})
+					}
+				})
+			}
+		}, ui.Placement{Side: ui.SideBottom, Align: s.Start, EdgeMargin: TrayMenuShadowInset})
+	})
 }
 
 func trayMenuRow(row ui.Element, entry TrayMenuEntry, height float32) ui.Element {
@@ -172,7 +175,7 @@ func trayMenuRow(row ui.Element, entry TrayMenuEntry, height float32) ui.Element
 		Style(s.Gap(trayMenuIconGap)).Style(s.Radius(RadiusSmall)).Label(label).Disabled(entry.Disabled)
 	theme := c.Theme()
 	row.Style(s.TextColor(s.Palette.Text), s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)),
-		s.Focused(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)), colorTransition()).Children(func() {
+		s.Focused(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)), ColorTransition()).Children(func() {
 		switch {
 		case entry.StatusColor.A > 0:
 			ui.Box().Style(s.Width(trayMenuIconSize), s.Height(trayMenuIconSize), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {

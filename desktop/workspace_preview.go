@@ -839,7 +839,7 @@ func (a *desktop) workspaceFilePreviewView(file *workspaceFile) {
 			a.workspaceVideoView(file, videoSurface)
 			return
 		}
-		ui.WebView(surface.Native()).Key("workspace-file-preview").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Height(s.Fill))
+		ui.WebView(surface.Native()).Key("workspace-file-preview").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 		return
 	}
 	ui.Box().Key("workspace-file-preview-loading").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {

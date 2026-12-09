@@ -45,3 +45,35 @@ func TestGitRepoMenuRetainsBranchAndStatusContent(t *testing.T) {
 		t.Fatalf("repository selection failed: chosen=%q open=%v", chosen, open.Peek())
 	}
 }
+
+func TestGitDiffCompletionAndSelectionKeepTheFileTree(t *testing.T) {
+	a := &desktop{ready: true, prefs: defaultPrefs(), page: "chat"}
+	a.filesF.GitOpen, a.filesF.GitBusy, a.filesF.GitGeneration = true, true, 2
+	tt := ui.NewTester(a.view, 1000, 650)
+	t.Cleanup(tt.Close)
+	if !tt.HasText("正在加载 diff") {
+		t.Fatal("the dialog did not show a pending load")
+	}
+	if a.finishGitDiff(1, backend.GitDiffResult{Error: "stale"}) {
+		t.Fatal("an obsolete request overwrote the active diff")
+	}
+	a.finishGitDiff(2, backend.GitDiffResult{IsRepo: true, Files: []backend.GitDiffFile{
+		{Path: "folder/inside.txt", Status: "M"},
+		{Path: "changed.txt", Status: "M", Diff: `@@ -1 +1 @@
+-old entry
++new entry`},
+	}})
+	tt.Frame()
+	if tt.HasText("正在加载 diff") || !tt.HasExactText("inside.txt") {
+		t.Fatalf("the result did not replace loading: %v", tt.Texts())
+	}
+	if err := tt.Click("folder"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("changed.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("new entry") || tt.HasExactText("inside.txt") {
+		t.Fatalf("selecting a file did not show its diff or reset the tree: %v", tt.Texts())
+	}
+}

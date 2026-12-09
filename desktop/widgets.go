@@ -130,12 +130,28 @@ func disclosure(key any, label string, kind disclosureKind, icon string) ui.Elem
 }
 
 func disclosureOn(b ui.Element, label string, kind disclosureKind, icon string) ui.Element {
+	return disclosureButton(b, label, kind, func() { iconGlyph(icon, fsSmall).Style(style.NoShrink(true)) })
+}
+
+func liveDisclosure(key, label string, kind disclosureKind, open *ui.Signal[bool]) ui.Element {
+	return disclosureButton(ui.ButtonBase().Key(key), label, kind, func() {
+		ui.DynamicOn(open.Get, func(shown bool) {
+			icon := "chevron"
+			if shown {
+				icon = "chevrondown"
+			}
+			iconGlyph(icon, fsSmall).Style(style.NoShrink(true))
+		})
+	})
+}
+
+func disclosureButton(b ui.Element, label string, kind disclosureKind, icon func()) ui.Element {
 	if kind == disclosureCard {
 		b = uikit.ActionOn(b, label, uikit.ActionOptions{Style: uikit.Quaternary, Small: true})
 	} else {
 		b, _ = uikit.ButtonOn(b, label, uikit.ButtonSecondary, false, nil, uikit.ActionOptions{})
 	}
-	return b.Children(func() { iconGlyph(icon, fsSmall).Style(style.NoShrink(true)) })
+	return b.Children(icon)
 }
 
 func primary(s string) ui.Element {
@@ -586,14 +602,14 @@ func modalPanelChrome(panel ui.Element, width float32) {
 }
 
 func (a *desktop) modalCard(open *bool, width float32, build func(), onDismiss ...func()) {
-	c := ui.Current()
-
-	_, h := c.Size().Get().Width, c.Size().Get().Height
+	size := ui.Current().Size()
 	ui.DialogBase(a.surfaceSignal(open, onDismiss...), func(backdrop, panel ui.Element) {
 		modalBackdrop(backdrop)
 		modalPanelChrome(panel, width)
 
-		ui.ScrollView().Style(style.MaxHeight(max(120, h-92))).Children(func() { ui.Column().Style(style.Gap(gapSection)).Selectable().Children(build) })
+		ui.ScrollView().Style(style.MaxHeight(func() float32 { return max(120, size.Get().Height-92) })).Children(func() {
+			ui.Column().Style(style.Gap(gapSection)).Selectable().Children(build)
+		})
 	})
 }
 

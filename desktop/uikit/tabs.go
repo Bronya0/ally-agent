@@ -112,7 +112,7 @@ func tabsWithInk(selected *int, o TabOptions, secondary s.Color, labels ...strin
 	return track.Children(func() {
 		for i, label := range labels {
 			tab := parts.Tab().Label(label).Style(s.NoShrink(true), s.Height(28), s.Padding(0, GapSection), s.Cursor(s.CursorPointer),
-				s.TextColor(secondary), s.Hover(s.TextColor(s.Palette.Text)), colorTransition(),
+				s.TextColor(secondary), s.Hover(s.TextColor(s.Palette.Text)), ColorTransition(),
 				s.When(func() bool { return v.Get() == i }, s.TextColor(accentText(t, t.Accent))))
 			if o.Gesture != nil {
 				o.Gesture.Watch(tab)

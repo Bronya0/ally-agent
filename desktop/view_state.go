@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package desktop
 
-import "github.com/egoist/mygo/ui"
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
 
 func (a *desktop) viewRevision(area string) *ui.Signal[uint64] {
 	if a.viewRevisions == nil {
@@ -45,16 +49,36 @@ func (a *desktop) publishRoute() {
 	}
 	if a.route != nil {
 		next := a.routeSnapshot()
-		if a.route.Peek() != next {
+		routeChanged := a.route.Peek() != next
+		// Tab membership and order can change while the same chat stays mounted.
+		tabsChanged := !slices.Equal(a.viewTabs, a.tabs)
+		if tabsChanged {
+			a.viewTabs = slices.Clone(a.tabs)
+		}
+		if routeChanged {
 			a.route.Set(next)
-			a.touchUI("header")
 			a.touchUI("rail")
+		}
+		if tabsChanged || routeChanged {
+			a.touchUI("header")
 		}
 	}
 	a.syncVoiceRecordable()
 	if a.win != nil {
 		a.syncPluginHost()
 	}
+}
+
+// setConversationBusy keeps the tab controls and sidebar status in sync whether
+// the change comes from sending, a backend event, or failure to start a run.
+func (a *desktop) setConversationBusy(t *conversation, busy bool) {
+	if t.Busy == busy {
+		return
+	}
+	t.Busy = busy
+	a.touchUI("header")
+	a.touchUI("rail-workspace-tree")
+	t.publishFooter()
 }
 
 func (a *desktop) updateRegions(areas []string, fn func()) {

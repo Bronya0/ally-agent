@@ -86,11 +86,11 @@ func (a *desktop) settingsPageBody() {
 				a.settingsContent(func() {
 					switch a.settings.Tab {
 					case "网络":
-						a.settingsNetwork()
+						a.viewRegion("settings-network", a.settingsNetwork)
 					case "安全围栏":
 						a.settingsFence()
 					case "API":
-						a.settingsAPI()
+						a.viewRegion("settings-api", a.settingsAPI)
 					case "无头模式":
 						a.settingsHeadless()
 					case "版本亮点":
@@ -115,6 +115,7 @@ func (a *desktop) settingsContent(build func()) {
 }
 
 func (a *desktop) selectSettingsSection(section string) {
+	defer a.touchUI("settings")
 	a.settings.Tab = section
 	a.settingsTab = section
 	switch section {
@@ -383,7 +384,7 @@ func (a *desktop) settingsGeneralContent(selected int) {
 					a.checkUpdates(false)
 				})
 				if strings.TrimSpace(a.upd.ReleaseBody) != "" {
-					settingsAction(locales.Text("查看更新日志")).OnClick(func() { a.settings.Tab = "版本亮点" })
+					settingsAction(locales.Text("查看更新日志")).OnClick(func() { a.selectSettingsSection("版本亮点") })
 				}
 			})
 		})
@@ -654,6 +655,7 @@ func (a *desktop) settingsNetwork() {
 			})
 			mode.OnChange(func() {
 				a.configDraft.ProxyMode = []string{"off", "system", "manual"}[a.settings.ProxyModeIndex]
+				a.touchUI("settings-network")
 				if a.configDraft.ProxyMode == "system" {
 					a.detectProxy()
 				}
@@ -722,10 +724,14 @@ func validProxyURL(raw string) bool {
 }
 
 func (a *desktop) detectProxy() {
+	if a.core == nil || a.win == nil || a.settings.ProxyBusy {
+		return
+	}
 	a.settings.ProxyBusy = true
+	a.touchUI("settings-network")
 	go func() {
 		status := a.core.DetectSystemProxy()
-		a.win.Update(func() {
+		a.updateRegions([]string{"settings-network"}, func() {
 			a.settings.ProxyBusy = false
 			a.settings.Proxy = status
 			if status.Error != "" {
@@ -738,12 +744,16 @@ func (a *desktop) detectProxy() {
 }
 
 func (a *desktop) testProxy() {
+	if a.core == nil || a.win == nil || a.settings.ProxyBusy {
+		return
+	}
 	a.settings.ProxyBusy = true
+	a.touchUI("settings-network")
 	a.settings.ProxyNote = locales.Text("正在测试代理…")
 	req := backend.ProxyTestRequest{Mode: a.configDraft.ProxyMode, URL: a.configDraft.ProxyURL, NoProxy: a.configDraft.ProxyNoProxy}
 	go func() {
 		result := a.core.TestProxy(req)
-		a.win.Update(func() {
+		a.updateRegions([]string{"settings-network"}, func() {
 			a.settings.ProxyBusy = false
 			if result.OK {
 				note := fmt.Sprintf(locales.Text("连接成功 · HTTP %d"), result.StatusCode)
@@ -817,7 +827,7 @@ func (a *desktop) settingsAPI() {
 		a.settingsRow("api-enabled", locales.Text("启用 API 服务"), locales.Text("启动或停止本机 API 监听。"), 40, func() ui.Element {
 
 			return uikit.Switch(&enabled, locales.Text("启用 API 服务")).Key("switch").Disabled(a.settings.APIBusy).
-				OnClick(func() { a.setAPIServiceEnabled(enabled) })
+				OnChange(func() { a.setAPIServiceEnabled(enabled) })
 		})
 		a.settingsRow("api-port-row", locales.Text("API 端口"), locales.Text("范围 1024–65535；改动后需点击保存。"), settingsNumberWidth, func() ui.Element {
 			return uikit.NumberInput("api-port", locales.Text("API 端口"), &a.settings.APIPort, 1024, 65535, 1, a.secondaryInk()).Disabled(a.settings.APIBusy)
@@ -877,7 +887,7 @@ func (a *desktop) settingsAPI() {
 var apiEndpoints = backend.APIEndpoints()
 
 func (a *desktop) loadAPIService(manual ...bool) {
-	if a.settings.APIBusy {
+	if a.core == nil || a.win == nil || a.settings.APIBusy {
 		return
 	}
 	a.settings.APIRevision++
@@ -885,7 +895,7 @@ func (a *desktop) loadAPIService(manual ...bool) {
 	token, port := a.settings.API.Token, a.settings.APIPort
 	go func() {
 		state, err := a.core.GetApiServiceState()
-		a.win.Update(func() {
+		a.updateRegions([]string{"settings-api"}, func() {
 			if revision != a.settings.APIRevision {
 				return
 			}
@@ -937,22 +947,24 @@ func (a *desktop) regenerateAPIToken() {
 }
 
 func (a *desktop) persistAPISettings(token string, regenerated bool) {
-	if a.settings.APIBusy {
+	if a.core == nil || a.win == nil || a.settings.APIBusy {
 		return
 	}
 	port := int(a.settings.APIPort)
 	if port < 1024 || port > 65535 {
 		a.settings.APIPort = float64(a.settings.API.Port)
 		a.settings.APINote = locales.Text("端口需为 1024-65535 之间的整数")
+		a.touchUI("settings-api")
 		return
 	}
 	a.settings.APIBusy = true
+	a.touchUI("settings-api")
 	a.settings.APIRevision++
 	revision := a.settings.APIRevision
 	req := backend.ApiSettingsRequest{Port: port, Token: token}
 	go func() {
 		state, err := a.core.SaveApiSettings(req)
-		a.win.Update(func() {
+		a.updateRegions([]string{"settings-api"}, func() {
 			if revision != a.settings.APIRevision {
 				return
 			}
@@ -976,18 +988,19 @@ func (a *desktop) persistAPISettings(token string, regenerated bool) {
 }
 
 func (a *desktop) setAPIServiceEnabled(enabled bool) {
-	if a.settings.APIBusy {
+	if a.core == nil || a.win == nil || a.settings.APIBusy {
 		return
 	}
 	previousEnabled := a.settings.API.Enabled
 	token, port := a.settings.API.Token, a.settings.APIPort
 	a.settings.APIBusy = true
+	a.touchUI("settings-api")
 	a.settings.API.Enabled = enabled
 	a.settings.APIRevision++
 	revision := a.settings.APIRevision
 	go func() {
 		state, err := a.core.SetApiServiceEnabled(enabled)
-		a.win.Update(func() {
+		a.updateRegions([]string{"settings-api"}, func() {
 			if revision != a.settings.APIRevision {
 				return
 			}

@@ -445,6 +445,6 @@ func skillCardActions(name, _ string, enabled *bool, busy bool, view func(), tog
 
 		uikit.Tooltip(cardFlat(locales.Text("查看")), locales.Text("查看 SKILL.md 内容")).OnClick(view)
 
-		uikit.SwitchWithOptions(enabled, name, uikit.SwitchOptions{Loading: busy}).Key("enabled").OnClick(func() { toggle(*enabled) })
+		uikit.SwitchWithOptions(enabled, name, uikit.SwitchOptions{Loading: busy}).Key("enabled").OnChange(func() { toggle(*enabled) })
 	})
 }

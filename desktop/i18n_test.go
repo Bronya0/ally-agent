@@ -66,6 +66,9 @@ func TestSSHAuthValuesAcrossLanguages(t *testing.T) {
 				if a.sshF.Draft.AuthType != option.value || a.sshF.Draft.Alias != "用户自己的名称" {
 					t.Fatalf("selection changed configuration data: %+v", a.sshF.Draft)
 				}
+				if tt.HasText(locales.Text("私钥路径")) != (option.value == "key") {
+					t.Fatalf("the key path field did not follow the selected auth type %q", option.value)
+				}
 			}
 		})
 	}

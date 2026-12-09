@@ -55,6 +55,7 @@ func (a *desktop) cancelOAuthWhenLeaving() {
 }
 
 func (a *desktop) changeModelAuth(value string) {
+	defer a.touchUI("models")
 	// A different auth path means a different endpoint, so the fetched model
 	// list of the previous one must not stay in the dropdown.
 	a.invalidateModelFetch()

@@ -26,7 +26,7 @@ func windowButton(id, tip, icon string, background s.Color, close bool, action f
 	if close {
 		fill, color = windowCloseHover, s.Hex("#ffffff")
 	}
-	b.Style(s.Background(background), s.TextColor(uikit.SecondaryInk(ink)), s.Hover(s.Background(fill), s.TextColor(color))).DrawOver(func(p *ui.Painter, r ui.Rect) {
+	b.Style(s.Background(background), s.TextColor(uikit.SecondaryInk(ink)), s.Hover(s.Background(fill), s.TextColor(color)), uikit.ColorTransition()).DrawOver(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, s.Palette.Border, 0)
 	})
 	return b.Children(func() { iconGlyph(icon, 17) })
@@ -69,7 +69,7 @@ func navItemOn(b ui.Element, label, iconName string, expanded, active bool, trai
 		b.Style(s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 	}
 
-	b.Style(s.Background(fill)).Style(s.TextColor(color))
+	b.Style(s.Background(fill), s.TextColor(color), uikit.ColorTransition())
 	return b.Children(func() {
 		if !expanded {
 			ui.Row().Style(s.Width(heightRailItemCollapsed), s.Height(heightRailItemCollapsed), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(radiusRailBadge)).Children(func() {

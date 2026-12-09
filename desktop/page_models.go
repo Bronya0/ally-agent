@@ -476,7 +476,8 @@ func (a *desktop) chatModelDialog() {
 				ui.Column().Style(style.Gap(gapTight)).Children(func() {
 					fieldLabel(locales.Text("接口格式"))
 
-					apiFormatSelect(&a.modelDraft.APIFormat, a.secondaryInk()).Label(locales.Text("接口格式")).Style(style.Width(style.Fill))
+					apiFormatSelect(&a.modelDraft.APIFormat, a.secondaryInk()).Label(locales.Text("接口格式")).Style(style.Width(style.Fill)).
+						OnChange(func() { a.touchUI("models") })
 				})
 				ui.Column().Style(style.Gap(gapTight)).Children(func() {
 					fieldLabelRequired("Model")
@@ -493,21 +494,27 @@ func (a *desktop) chatModelDialog() {
 				fieldRowRequired("base-url", "Base URL", &a.modelDraft.BaseURL)
 			})
 			fieldLabel("API Keys")
-			for i := range a.modelKeys {
-				i := i
-				ui.Row().Key(fmt.Sprintf("chat-key-%d-%d", a.modelForm.KeyEpoch, i)).Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+			a.viewRegion("chat-model-keys", func() {
+				for i := range a.modelKeys {
+					i := i
+					ui.Row().Key(fmt.Sprintf("chat-key-%d-%d", a.modelForm.KeyEpoch, i)).Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
 
-					ui.Text(fmt.Sprint(i+1)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Width(14))
-					uikit.PasswordInputInk("password", fmt.Sprintf("API Key %d", i+1), &a.modelKeys[i], a.secondaryInk()).Style(style.Grow(1))
-					if len(a.modelKeys) > 1 {
-						dangerIconAction("remove-key-"+fmt.Sprint(i), locales.Text("移除密钥"), "close", 22, func() {
-							a.modelKeys = append(a.modelKeys[:i], a.modelKeys[i+1:]...)
-							a.modelForm.KeyEpoch++
-						})
-					}
-				})
-			}
-			flat(locales.Text("＋ 添加 Key")).OnClick(func() { a.modelKeys = append(a.modelKeys, "") })
+						ui.Text(fmt.Sprint(i+1)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Width(14))
+						uikit.PasswordInputInk("password", fmt.Sprintf("API Key %d", i+1), &a.modelKeys[i], a.secondaryInk()).Style(style.Grow(1))
+						if len(a.modelKeys) > 1 {
+							dangerIconAction("remove-key-"+fmt.Sprint(i), locales.Text("移除密钥"), "close", 22, func() {
+								a.modelKeys = append(a.modelKeys[:i], a.modelKeys[i+1:]...)
+								a.modelForm.KeyEpoch++
+								a.touchUI("chat-model-keys")
+							})
+						}
+					})
+				}
+			})
+			flat(locales.Text("＋ 添加 Key")).OnClick(func() {
+				a.modelKeys = append(a.modelKeys, "")
+				a.touchUI("chat-model-keys")
+			})
 			fieldNote(locales.Text("可留空（本地推理无需鉴权）。多个 Key 按顺序故障切换，只在尚未开始输出时切换。"), a.secondaryInk())
 			ui.Box().Key("model-parameters").Style(style.Columns(style.Tracks(style.Fr(1), style.Fr(1))), style.Width(style.Fill), style.Gap(gapSection)).Children(func() {
 				ui.Column().Style(style.Gap(gapTight)).Children(func() {
@@ -544,14 +551,13 @@ func (a *desktop) chatModelDialog() {
 					}
 				})
 			})
-			advancedLabel := locales.Text("高级设置")
-			advancedIcon := "chevron"
-			if a.modelForm.AdvancedOpen {
-				advancedIcon = "chevrondown"
-			}
+			advanced, commitAdvanced := uikit.Bind(&a.modelForm.AdvancedOpen)
 			ui.Column().Key("model-advanced-group").Style(style.Width(style.Fill)).Children(func() {
-				disclosure("model-advanced", advancedLabel, disclosureFlat, advancedIcon).Style(style.AlignSelf(style.Start)).OnClick(func() { a.modelForm.AdvancedOpen = !a.modelForm.AdvancedOpen })
-				uikit.Reveal(a.modelForm.AdvancedOpen, func() {
+				liveDisclosure("model-advanced", locales.Text("高级设置"), disclosureFlat, advanced).Style(style.AlignSelf(style.Start)).OnClick(func() {
+					advanced.Set(!advanced.Peek())
+					commitAdvanced()
+				})
+				uikit.Reveal(advanced, func() {
 
 					ui.Column().Style(style.Width(style.Fill), style.Gap(16)).Style(style.Padding(16, 0, 0)).Children(func() {
 						fieldLabel(locales.Text("自定义请求头（JSON）"))
@@ -798,6 +804,7 @@ func (a *desktop) imageModelsSection() {
 				if s.config.GenerateModel != nil {
 					s.test = &imageModelTest{model: *s.config.GenerateModel}
 					s.testOpen = true
+					a.touchUI("models")
 				}
 			})
 		})
@@ -825,6 +832,7 @@ func (a *desktop) imageModelsSection() {
 						for i, item := range s.config.Models {
 							if imageIdentityKey(item.ProviderName, item.Model) == imageIdentityKey(m.ProviderName, m.Model) {
 								s.openForm(i)
+								a.touchUI("models")
 								break
 							}
 						}
@@ -832,6 +840,7 @@ func (a *desktop) imageModelsSection() {
 					cardFlat(locales.Text("测试")).Disabled(s.busy).OnClick(func() {
 						s.test = &imageModelTest{model: *imageIdentity(m)}
 						s.testOpen = true
+						a.touchUI("models")
 					})
 					cardDanger(locales.Text("删除")).Disabled(s.busy).OnClick(func() {
 						a.deleteImageModel(m)
@@ -881,61 +890,68 @@ func (a *desktop) imageModelDialog() {
 		fieldRowRequired("image-provider", locales.Text("供应商名称"), &s.draft.ProviderName)
 		ui.Column().Style(style.Gap(gapTight)).Children(func() {
 			fieldLabelRequired("Model")
-			before := s.draft.Model
-
-			uikit.Input(&s.draft.Model).Placeholder("gpt-image-2 / grok-imagine-image / image-01").Key("image-model-id").Label("Model").Style(style.Width(style.Fill))
-			if s.draft.Model != before && s.draft.Protocol == "" {
-				s.draft.Protocol = inferImageProtocolView(s.draft.Model)
-			}
-		})
-		ui.Column().Style(style.Gap(gapTight)).Children(func() {
-			fieldLabelRequired(locales.Text("生图协议"))
-			// Values stay the three the backend validates; the labels say which
-			// service each one talks to, as the model cards already do.
-			protocols := []uikit.Option{
-				{Value: "openai-images", Label: "OpenAI Images"},
-				{Value: "xai-images", Label: "xAI Images"},
-				{Value: "minimax-images", Label: "MiniMax Images"},
-			}
-			beforeProtocol := s.draft.Protocol
-			uikit.SelectField(&s.draft.Protocol, protocols, a.secondaryInk()).Key("image-protocol").Label(locales.Text("生图协议")).Style(style.Width(style.Fill))
-			if s.draft.Protocol != beforeProtocol {
-				switch s.draft.Protocol {
-				case "openai-images":
-					s.draft.BaseURL = "https://api.openai.com/v1"
-				case "xai-images":
-					s.draft.BaseURL = "https://api.x.ai/v1"
-				case "minimax-images":
-					s.draft.BaseURL = "https://api.minimax.io/v1"
-				}
-			}
-		})
-		fieldRowRequired("image-base-url", "Base URL", &s.draft.BaseURL)
-		fieldLabel("API Keys")
-
-		for i := range s.draftKeys {
-			i := i
-			ui.Row().Key(fmt.Sprintf("image-key-%d-%d", s.keyEpoch, i)).Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
-
-				ui.Text(fmt.Sprint(i+1)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Width(14))
-				uikit.PasswordInputInk("password", fmt.Sprintf(locales.Text("图片 API Key %d"), i+1), &s.draftKeys[i], a.secondaryInk()).Style(style.Grow(1))
-				if len(s.draftKeys) > 1 {
-					dangerIconAction("image-remove-key-"+fmt.Sprint(i), locales.Text("移除密钥"), "close", 22, func() {
-						s.draftKeys = append(s.draftKeys[:i], s.draftKeys[i+1:]...)
-						s.keyEpoch++
-					})
+			uikit.Input(&s.draft.Model).Placeholder("gpt-image-2 / grok-imagine-image / image-01").Key("image-model-id").Label("Model").Style(style.Width(style.Fill)).OnChange(func() {
+				if inferred := inferImageProtocolView(s.draft.Model); s.draft.Protocol == "" && inferred != "" {
+					s.draft.Protocol = inferred
+					a.touchUI("image-protocol-choice")
 				}
 			})
-		}
-		flat(locales.Text("＋ 添加 Key")).OnClick(func() { s.draftKeys = append(s.draftKeys, "") })
+		})
+		a.viewRegion("image-protocol-choice", func() {
+			ui.Column().Style(style.Gap(gapTight)).Children(func() {
+				fieldLabelRequired(locales.Text("生图协议"))
+				// Values stay the three the backend validates; the labels say which
+				// service each one talks to, as the model cards already do.
+				protocols := []uikit.Option{
+					{Value: "openai-images", Label: "OpenAI Images"},
+					{Value: "xai-images", Label: "xAI Images"},
+					{Value: "minimax-images", Label: "MiniMax Images"},
+				}
+				uikit.SelectField(&s.draft.Protocol, protocols, a.secondaryInk()).Key("image-protocol").Label(locales.Text("生图协议")).Style(style.Width(style.Fill)).OnChange(func() {
+					switch s.draft.Protocol {
+					case "openai-images":
+						s.draft.BaseURL = "https://api.openai.com/v1"
+					case "xai-images":
+						s.draft.BaseURL = "https://api.x.ai/v1"
+					case "minimax-images":
+						s.draft.BaseURL = "https://api.minimax.io/v1"
+					}
+					a.touchUI("image-endpoint")
+				})
+			})
+		})
+		a.viewRegion("image-endpoint", func() { fieldRowRequired("image-base-url", "Base URL", &s.draft.BaseURL) })
+		fieldLabel("API Keys")
+
+		a.viewRegion("image-model-keys", func() {
+			for i := range s.draftKeys {
+				i := i
+				ui.Row().Key(fmt.Sprintf("image-key-%d-%d", s.keyEpoch, i)).Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+
+					ui.Text(fmt.Sprint(i+1)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Width(14))
+					uikit.PasswordInputInk("password", fmt.Sprintf(locales.Text("图片 API Key %d"), i+1), &s.draftKeys[i], a.secondaryInk()).Style(style.Grow(1))
+					if len(s.draftKeys) > 1 {
+						dangerIconAction("image-remove-key-"+fmt.Sprint(i), locales.Text("移除密钥"), "close", 22, func() {
+							s.draftKeys = append(s.draftKeys[:i], s.draftKeys[i+1:]...)
+							s.keyEpoch++
+							a.touchUI("image-model-keys")
+						})
+					}
+				})
+			}
+		})
+		flat(locales.Text("＋ 添加 Key")).OnClick(func() {
+			s.draftKeys = append(s.draftKeys, "")
+			a.touchUI("image-model-keys")
+		})
 		fieldNote(locales.Text("可留空（本地推理无需鉴权）。多个 Key 按顺序故障切换，只在尚未开始输出时切换。"), a.secondaryInk())
-		advancedIcon := "chevron"
-		if s.advancedOpen {
-			advancedIcon = "chevrondown"
-		}
+		advanced, commitAdvanced := uikit.Bind(&s.advancedOpen)
 		ui.Column().Key("image-advanced-group").Style(style.Width(style.Fill)).Children(func() {
-			disclosure("image-advanced", locales.Text("高级设置"), disclosureFlat, advancedIcon).Style(style.AlignSelf(style.Start)).OnClick(func() { s.advancedOpen = !s.advancedOpen })
-			uikit.Reveal(s.advancedOpen, func() {
+			liveDisclosure("image-advanced", locales.Text("高级设置"), disclosureFlat, advanced).Style(style.AlignSelf(style.Start)).OnClick(func() {
+				advanced.Set(!advanced.Peek())
+				commitAdvanced()
+			})
+			uikit.Reveal(advanced, func() {
 
 				ui.Column().Style(style.Width(style.Fill), style.Gap(16)).Style(style.Padding(16, 0, 0)).Children(func() {
 					fieldLabel(locales.Text("自定义请求头（JSON）"))
@@ -945,7 +961,7 @@ func (a *desktop) imageModelDialog() {
 
 		})
 	}, func() {
-		flat(locales.Text("取消")).OnClick(func() { s.formOpen = false })
+		flat(locales.Text("取消")).OnClick(func() { a.setSurface(&s.formOpen, false) })
 		primary(locales.Text("保存")).Disabled(s.busy).OnClick(func() { a.saveImageModelDraft() })
 	})
 }

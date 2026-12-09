@@ -78,6 +78,7 @@ func (a *desktop) pluginAction(work func() (string, error)) {
 				if !found {
 					a.hideFilePreview()
 					a.page = "plugins"
+					a.publishRoute()
 				}
 			}
 		})
@@ -231,7 +232,7 @@ func (a *desktop) pluginRow(p backend.PluginInfo) {
 			ui.Spacer()
 			enabled := p.Enabled
 
-			uikit.Switch(&enabled, "").Key("plugin-switch-" + p.ID).Disabled(a.pluginsF.Busy || !p.Valid).Label(name).OnClick(func() { a.setPluginEnabled(p, enabled) })
+			uikit.Switch(&enabled, "").Key("plugin-switch-" + p.ID).Disabled(a.pluginsF.Busy || !p.Valid).Label(name).OnChange(func() { a.setPluginEnabled(p, enabled) })
 			p := p
 			disclosureMenu("plugin-export-button-"+p.ID, locales.Text("导出"), disclosureCard, 210, a.pluginsF.Busy, func(m *ui.MenuParts) {
 				uikit.MenuItem(m, "package", locales.Text("导出（只含包本体）"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
