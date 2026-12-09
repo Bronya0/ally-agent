@@ -15,7 +15,6 @@ const (
 	ThinkingCycle      = 1300 * time.Millisecond
 	ThinkingStagger    = 208 * time.Millisecond
 	TabReorderDuration = 190 * time.Millisecond
-	PushDuration       = 300 * time.Millisecond
 )
 
 // Reveal uses the native conditional lifecycle. An exiting panel is painted

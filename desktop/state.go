@@ -305,6 +305,8 @@ type chatUI struct {
 	pickers             *ui.Signal[uint64]
 	plan                *ui.Signal[int64]
 
+	attachmentRevision *ui.Signal[uint64]
+
 	DraftValue       *ui.Signal[string]
 	DraftCaret       int
 	caretChange      *ui.Signal[uint64]

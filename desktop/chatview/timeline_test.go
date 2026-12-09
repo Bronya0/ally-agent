@@ -129,6 +129,40 @@ func TestFollowUsesScrollIntentAndRestoresTheConversation(t *testing.T) {
 	}
 }
 
+func TestFollowLatestUsesRowsPublishedInSameEvent(t *testing.T) {
+	feed := newTestTimeline()
+	feed.SetRows(integers(80))
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			feed.Mount(func(i int, _ ui.ListRow) {
+				ui.Text(fmt.Sprint(i)).Style(s.Height(32))
+			}).Style(s.Grow(1), s.Width(s.Fill))
+			ui.Button("Send").OnClick(func() {
+				feed.SetRows(integers(81))
+				feed.FollowLatest()
+			})
+		})
+	}, 340, 210)
+	t.Cleanup(tt.Close)
+	feed.View().ScrollTo(0, s.Start)
+	tt.Frame()
+	if feed.View().AtEnd() {
+		t.Fatal("did not leave the end before sending")
+	}
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	if !feed.View().AtEnd() || !tt.HasText("80") {
+		t.Fatal("send did not scroll to the new last row")
+	}
+	feed.SetRows(integers(82))
+	tt.Frame()
+	if !feed.View().AtEnd() || !tt.HasText("81") {
+		t.Fatal("the next reply did not follow the sent row")
+	}
+}
+
 func TestToolFragmentChangesWithoutRemountingRows(t *testing.T) {
 	const last = 79
 	feed := newTestTimeline()
