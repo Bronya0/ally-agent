@@ -551,6 +551,27 @@ func execMicrocompact(a *App, call toolCall) (any, []string, error) {
 	return map[string]any{"status": "queued", "count": len(valid)}, warnings, nil
 }
 
+// TrimmedTurnBlock splits an assistant message whose turn micro_compact
+// collapsed: it returns the text the model wrote, the one-line conclusions the
+// collapse left behind, and whether the message carries such a block at all.
+// The marker and its list are written for the model, so a UI has to draw them
+// as one folded row instead of showing the raw marker as an answer.
+func TrimmedTurnBlock(content string) (text string, conclusions []string, collapsed bool) {
+	at := strings.Index(content, microcompactTurnMarker)
+	if at < 0 || (at > 0 && content[at-1] != '\n') {
+		return content, nil, false
+	}
+	text = strings.TrimRight(content[:at], "\n")
+	for _, line := range strings.Split(content[at+len(microcompactTurnMarker):], "\n") {
+		line = strings.TrimSpace(line)
+		line = strings.TrimPrefix(line, "- ")
+		if line != "" {
+			conclusions = append(conclusions, line)
+		}
+	}
+	return text, conclusions, true
+}
+
 // microcompactApplyResult reports what one applied call did: the receipt text
 // written into its own result, the trims the frontend has to fold, how many
 // turns collapsed, and the call ids whose reasoning ledger turns no longer have

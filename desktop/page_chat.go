@@ -321,15 +321,17 @@ func (p *promptCounts) get(content string) promptCounts {
 var transcriptStreamReveal = markdown.Reveal{Unit: markdown.AtOnce}
 
 func (a *desktop) assistantMessage(t *conversation, i int, m map[string]any) {
+	_, conclusions, collapsed := backend.TrimmedTurnBlock(rawDisplayContent(m))
 	content := messageDisplayContent(m)
 	attachmentCount := messageAttachmentCount(m)
-	if content == "" && attachmentCount == 0 {
+	if content == "" && attachmentCount == 0 && !collapsed {
 		return
 	}
 	if attachmentCount > 0 {
 		a.messageAttachments(t, m)
 	}
 	if content == "" {
+		a.trimmedTurnRow(t, i, conclusions)
 		return
 	}
 	isError := m["error"] != nil
@@ -356,6 +358,9 @@ func (a *desktop) assistantMessage(t *conversation, i int, m map[string]any) {
 			markdown.View(content, options).Style(style.Width(style.Fill)).Key(t.transcriptKey("md", i))
 		}
 	})
+	if collapsed {
+		a.trimmedTurnRow(t, i, conclusions)
+	}
 	if suggestions, ok := m["suggestions"].([]any); ok && len(suggestions) > 0 {
 		ui.Row().Style(style.Gap(gapInline), style.Wrap(true)).Children(func() {
 			for _, s := range suggestions {
@@ -367,6 +372,25 @@ func (a *desktop) assistantMessage(t *conversation, i int, m map[string]any) {
 			}
 		})
 	}
+}
+
+// trimmedTurnRow draws what micro_compact left of a collapsed turn: one muted
+// line where the tool calls sat, with the conclusions in a tooltip. The calls
+// themselves are gone from the history, so without this row the transcript
+// would show nothing at all about the work that turn did.
+func (a *desktop) trimmedTurnRow(t *conversation, i int, conclusions []string) {
+	ui.Row().Key(t.transcriptKey("trimmed-turn", i)).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapInline), style.Align(style.Center)).Children(func() {
+		ui.Text(fmt.Sprintf(locales.Text("已清理 %d 条工具调用"), len(conclusions))).
+			Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.NoShrink(true))
+		if len(conclusions) == 0 {
+			return
+		}
+		detail := strings.Join(conclusions, "\n")
+		uikit.Tooltip(
+			ui.Text(short(conclusions[0], 120)).Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)),
+			detail,
+		)
+	})
 }
 
 func (a *desktop) roundStatsIfAny(t *conversation, i int, show func() bool) {
