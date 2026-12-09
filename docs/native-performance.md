@@ -117,7 +117,7 @@
 - 预览失败保留失败状态直到显式重试，异步加载和替换核对实例及 generation，不能每帧自动重建或发布过期结果。
 - 历史会话与底部选择面板使用原生浮层覆盖正文，再次点击入口关闭，不把面板放进正常布局挤压聊天区域；入口见 [composer.go](../desktop/composer.go)。
 - 聊天滚动容器占满正文，只有内容在内部限宽居中，避免大窗口滚动条跑到页面中间；入口见 [page_chat.go](../desktop/page_chat.go)。
-- 聊天列表用 `.FollowEnd().FollowAnimation(ui.Smooth)` 贴底跟随流式增长；用户往上读历史时不强制滚动，减少动效由原生组件处理。发送、追加消息和「回到最新」按已发布的行定位到底部，不读取尚未更新的列表行数。
+- 滚轮和触控板由 MyGo 原生列表处理。列表用 `.FollowEnd().FollowAnimation(ui.Smooth)` 平滑跟随流式增长；上翻历史时停止跟随，系统减少动态效果时直接跟随。发送、追加消息和「回到最新」仍立即定位到已发布的末行，不读取尚未更新的列表行数。
 - 折叠展开（工具卡 Show more、diff 展开、提问展开、子代理报告）先对已挂载的列表调用 `HoldPlace()` 保持视口；不再维护独立的 `Follow` 状态。入口见 [page_chat.go](../desktop/page_chat.go) 与 [chat_rows.go](../desktop/chat_rows.go)。
 - 最近工作区由访问记录维护并按最近访问展示，当前最多记录 100 个；不能用字母排序或扫描结果冒充最近访问；入口见 [workspace_history.go](../desktop/workspace_history.go)。
 

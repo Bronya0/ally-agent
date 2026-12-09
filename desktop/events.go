@@ -201,31 +201,18 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		a.applyToolTrimmed(t, p)
 	case "ask:ready":
 		ui.ThinkingBytes = 0
-		t.AskID = str(p, "askId")
-		t.AskCallID = str(p, "toolCallId")
+		var questions []backend.AskQuestion
 		b, _ := json.Marshal(p["questions"])
-		_ = json.Unmarshal(b, &t.Questions)
-		t.Answers = make([]string, len(t.Questions))
-		t.Selected = make([]string, len(t.Questions))
-		ui.AskIndex = 0
-		ui.AskSelected = map[string][]string{}
-		ui.AskCustomTxt = map[string]string{}
-		ui.AskImages = map[string][]preparedAttachment{}
-		ui.AskImageBitmaps = nil
-		ui.AskImageLoading = 0
-		ui.AskImageNext = 0
-		ui.AskPasteText = ""
-		ui.AskPasteQuestion = ""
-		ui.AskSubmitted = false
-		t.Status = locales.Text("等待你的回答")
+		if id := str(p, "askId"); id != "" && json.Unmarshal(b, &questions) == nil && len(questions) > 0 {
+			t.askValue().Set(newAskForm(id, str(p, "toolCallId"), questions))
+			t.Status = locales.Text("等待你的回答")
+		}
 	case "ask:closed":
-		t.AskID = ""
-		t.AskCallID = ""
-		t.Questions = nil
-		ui.AskImages = map[string][]preparedAttachment{}
-		ui.AskImageBitmaps = nil
-		ui.AskImageLoading = 0
-		ui.AskSubmitted = false
+		if t.ask != nil {
+			if ask := t.ask.Peek(); ask != nil && ask.id == str(p, "askId") {
+				t.ask.Set(nil)
+			}
+		}
 	case "run:retry":
 		ui.ThinkingBytes = 0
 		ui.Retry = &retryInfo{
@@ -327,11 +314,9 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		a.setConversationBusy(t, false)
 		t.RunID = ""
 		t.CancelRequested = false
-		t.AskID = ""
-		t.AskCallID = ""
-		ui.AskImages = map[string][]preparedAttachment{}
-		ui.AskImageBitmaps = nil
-		ui.AskImageLoading = 0
+		if t.ask != nil {
+			t.ask.Set(nil)
+		}
 		ui.CompactBusy = false
 		// Release the streaming builder: its buffer aliases the row's content, so
 		// keeping it would hold one extra copy of the whole answer per tab.
@@ -358,6 +343,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 				Done:            true,
 			}
 			ui.Round[idx] = stat
+			ui.roundVersion++
 			if m := t.Messages[idx]; name == "run:done" {
 				m["roundDoneAt"] = time.Now().UnixMilli()
 				m["roundStats"] = map[string]any{"durationMs": stat.DurationMS, "modelDurationMs": stat.ModelDurationMS, "inputTokens": stat.InputTokens, "outputTokens": stat.OutputTokens, "cacheHit": stat.CacheHit, "cacheMiss": stat.CacheMiss}
@@ -555,6 +541,11 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		t.Status = locales.Text("正在使用 ") + toolName
 	}
 	if name == "tool:result" || name == "tool:error" {
+		if id != "" && t.ask != nil {
+			if ask := t.ask.Peek(); ask != nil && ask.callID == id {
+				t.ask.Set(nil)
+			}
+		}
 		// A tool result is the biggest single jump in what the next request will
 		// carry: refresh the context meter here, not at the end of the run.
 		a.refreshSessionFooter(t)

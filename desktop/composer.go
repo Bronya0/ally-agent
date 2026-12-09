@@ -1929,13 +1929,13 @@ func (t *conversation) setDraft(text string) {
 type chatActivity struct {
 	busy, compact, attachmentLoading           bool
 	retry                                      *retryInfo
-	compactNote, ask                           string
+	compactNote                                string
 	thinkingTokens, compactTokens, attachments int
 }
 
 func (t *conversation) activitySnapshot() chatActivity {
 	st := t.uiState()
-	return chatActivity{t.Busy, st.CompactBusy, t.AttachmentLoading, st.Retry, st.CompactNote, t.AskID, (st.ThinkingBytes + 3) / 4, compactThinkingTokens(st), len(t.PendingAttachments)}
+	return chatActivity{t.Busy, st.CompactBusy, t.AttachmentLoading, st.Retry, st.CompactNote, (st.ThinkingBytes + 3) / 4, compactThinkingTokens(st), len(t.PendingAttachments)}
 }
 
 func (t *conversation) activityValue() *ui.Signal[chatActivity] {

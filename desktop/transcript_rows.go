@@ -288,16 +288,6 @@ func (r *transcriptRows) startsBlock(i int) bool {
 	return r.kindAt(i) != rowSkipped
 }
 
-// roundStatsIfAny keeps a round's statistics when its row is skipped: the
-// numbers belong to the transcript, not to the message that happens to sit
-// there.
-func (a *desktop) roundStatsIfAny(t *conversation, i int, visible bool) {
-	st := t.uiState()
-	if idx, ok := st.RoundAt[i]; ok {
-		a.roundStatsRow(t, idx, st.Round[idx], visible)
-	}
-}
-
 // historyKey identifies one answer to "which rows open a history block": the
 // transcript's length, and a revision that moves when a row changes what it
 // shows without that length changing (a first token, a generated image).
