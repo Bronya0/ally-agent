@@ -6,8 +6,45 @@ import (
 	"testing"
 
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestContextMeterOpensAndUpdatesBeforeFooterIsLoaded(t *testing.T) {
+	conv := &conversation{ID: "context", ContextTokens: 31_200}
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		a.view()
+	}, 1000, 620)
+	t.Cleanup(tt.Close)
+	clickMeter := func() {
+		t.Helper()
+		if err := tt.Click(locales.Text("上下文占用（点击查看明细）")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clickMeter()
+	st := conv.uiState()
+	if !st.ContextOpen || !tt.HasExactText(locales.Text("上下文构成")) {
+		t.Fatal("the first click did not open the panel")
+	}
+	st.FooterLoaded = true
+	st.Breakdown.SystemPrompt = 930
+	conv.publishFooter()
+	tt.Frame()
+	if !st.ContextOpen || !tt.HasExactText(tokenUnits(930)) {
+		t.Fatal("the loaded breakdown did not arrive in the open panel")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if st.ContextOpen || tt.HasExactText(locales.Text("上下文构成")) {
+		t.Fatal("Escape did not close the context panel")
+	}
+	clickMeter()
+	if !st.ContextOpen || !tt.HasExactText(tokenUnits(930)) {
+		t.Fatal("the meter did not reopen the panel")
+	}
+}
 
 // The breakdown is a fixed set of rows, so the panel has to show it whole: a row
 // that ends below the buttons means the list was capped and clipped behind a
@@ -45,7 +82,7 @@ func TestContextBreakdownPanelShowsEveryRow(t *testing.T) {
 	a.config.Models = []backend.ModelConfig{{ProviderName: "provider", Model: "model", ContextWindow: 1_000_000}}
 
 	const width, height = 900, 800
-	tester := ui.NewTester(func(c *ui.Context) { a.contextUsage(c, conv) }, width, height)
+	tester := ui.NewTester(func() { a.contextUsage(conv) }, float32(width), float32(height))
 
 	last := fmt.Sprintf("累计输入 %s / 输出 %s", tokenUnits(st.Usage.InputTokens), tokenUnits(st.Usage.OutputTokens))
 	rows := []struct {
@@ -95,9 +132,10 @@ func TestContextBreakdownFoldsSystemPromptParts(t *testing.T) {
 	a := &desktop{}
 	a.config.Models = []backend.ModelConfig{{ProviderName: "provider", Model: "model", ContextWindow: 1_000_000}}
 
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
-		a.contextUsage(c, conv)
+		a.contextUsage(conv)
 	}, 900, 800)
 
 	if st.PromptPartsOpen {
@@ -166,9 +204,10 @@ func TestContextBreakdownFoldsToolDetails(t *testing.T) {
 		},
 	}
 	a := &desktop{}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
-		a.contextUsage(c, conv)
+		a.contextUsage(conv)
 	}, 900, 800)
 	if tester.HasText("read") || tester.HasText("ToolSearch") {
 		t.Fatal("tool details are not folded initially")

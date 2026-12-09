@@ -78,11 +78,31 @@ func Find() (string, error) {
 // FindForOS is Find with an explicit GOOS for testability.
 func FindForOS(goos string) (string, error) {
 	for _, candidate := range CandidatesForOS(goos) {
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate, nil
+		absolute, err := filepath.Abs(candidate)
+		if err != nil {
+			continue
+		}
+		if path, err := exec.LookPath(absolute); err == nil {
+			return path, nil
 		}
 	}
 	return exec.LookPath("rg")
+}
+
+// FindBundled resolves only the executable shipped in Ally's tools directory.
+func FindBundled(executable string) (string, error) {
+	if !filepath.IsAbs(executable) {
+		return "", os.ErrNotExist
+	}
+	return exec.LookPath(bundledRipgrepPath(executable, runtime.GOOS))
+}
+
+func bundledRipgrepPath(executable, goos string) string {
+	name := "rg"
+	if goos == "windows" {
+		name = "rg.exe"
+	}
+	return filepath.Join(filepath.Dir(executable), "tools", name)
 }
 
 // CandidatesForOS returns the candidate ripgrep paths for the given OS.
@@ -93,12 +113,10 @@ func CandidatesForOS(goos string) []string {
 	}
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
-		names := []string{"rg"}
+		bundled := bundledRipgrepPath(exe, goos)
+		candidates = append(candidates, bundled, filepath.Join(dir, filepath.Base(bundled)))
 		if goos == "windows" {
-			names = []string{"rg.exe", "rg"}
-		}
-		for _, name := range names {
-			candidates = append(candidates, filepath.Join(dir, "tools", name), filepath.Join(dir, name))
+			candidates = append(candidates, filepath.Join(dir, "tools", "rg"), filepath.Join(dir, "rg"))
 		}
 	}
 	if goos == "darwin" {

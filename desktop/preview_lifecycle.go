@@ -8,14 +8,18 @@ import (
 	"net/url"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const maxLivePreviews = 4
+
+const previewRetention = 10 * time.Second
 
 type previewRequest struct {
 	Key, Kind, Source string
@@ -31,9 +35,10 @@ type previewSurface interface {
 }
 
 type previewEntry struct {
-	request previewRequest
-	surface previewSurface
-	err     error
+	request     previewRequest
+	surface     previewSurface
+	err         error
+	retainUntil time.Time
 }
 
 type previewPool struct{ entries map[string]*previewEntry }
@@ -80,40 +85,58 @@ func previewDeferred(requests []previewRequest, key string) bool {
 	return true
 }
 
-func (p *previewPool) matches(targets []previewRequest) bool {
-	if len(targets) != len(p.entries) {
-		return false
-	}
+func (p *previewPool) matches(targets []previewRequest, now time.Time) bool {
 	for _, req := range targets {
 		entry := p.entries[req.Key]
-		if !entry.matches(req) {
+		if !entry.matches(req) || !entry.retainUntil.IsZero() {
+			return false
+		}
+	}
+	for key, entry := range p.entries {
+		visible := false
+		for _, req := range targets {
+			if req.Key == key {
+				visible = true
+				break
+			}
+		}
+		if !visible && (entry.retainUntil.IsZero() || !now.Before(entry.retainUntil)) {
 			return false
 		}
 	}
 	return true
 }
 
-// Runs only outside view construction, on the UI thread. Reuse retained views
-// without reloading; transfer outgoing views to incoming blocks before destroying
-// surplus instances. No hidden/idle pool survives when previews leave the view.
-func (p *previewPool) sync(targets []previewRequest, create func() (previewSurface, error)) {
-	next := make(map[string]*previewEntry, len(targets))
+// Visible previews take priority. Keep recently hidden pages only in unused
+// slots; if a new preview needs a slot, reuse the oldest hidden surface.
+func (p *previewPool) sync(targets []previewRequest, now time.Time, create func() (previewSurface, error)) time.Time {
 	wanted := make(map[string]bool, len(targets))
 	for _, req := range targets {
 		wanted[req.Key] = true
 	}
-	var spare []previewSurface
+	var hidden []*previewEntry
 	for key, entry := range p.entries {
-		if entry.surface == nil || entry.surface.IsDestroyed() {
-			continue
-		}
 		if !wanted[key] {
+			if entry.retainUntil.IsZero() {
+				entry.retainUntil = now.Add(previewRetention)
+			}
+			hidden = append(hidden, entry)
+		}
+	}
+	sort.Slice(hidden, func(i, j int) bool { return hidden[i].retainUntil.After(hidden[j].retainUntil) })
+	next := make(map[string]*previewEntry, maxLivePreviews)
+	var spare []previewSurface
+	for i, entry := range hidden {
+		if i < maxLivePreviews-len(targets) && now.Before(entry.retainUntil) {
+			next[entry.request.Key] = entry
+		} else if entry.surface != nil && !entry.surface.IsDestroyed() {
 			spare = append(spare, entry.surface)
 		}
 	}
 	for _, req := range targets {
 		entry := p.entries[req.Key]
 		if entry.matches(req) {
+			entry.retainUntil = time.Time{}
 			next[req.Key] = entry
 			continue
 		}
@@ -137,6 +160,13 @@ func (p *previewPool) sync(targets []previewRequest, create func() (previewSurfa
 		surface.Destroy()
 	}
 	p.entries = next
+	var expiry time.Time
+	for _, entry := range next {
+		if !entry.retainUntil.IsZero() && (expiry.IsZero() || entry.retainUntil.Before(expiry)) {
+			expiry = entry.retainUntil
+		}
+	}
+	return expiry
 }
 
 func (p *previewPool) retry(req previewRequest) {
@@ -400,7 +430,7 @@ func previewAutoplayAllowed(media bool) bool {
 }
 
 func (a *desktop) newNativePreview(autoplay bool, background string) (*nativePreview, error) {
-	page := mygo.PageOptions{PinchZoom: true, Untrusted: true}
+	page := mygo.PageOptions{PinchZoom: true, ZoomControl: true, Untrusted: true}
 	// WebView2 freezes this policy at its first page, even if that page is
 	// not a media preview. Other platforms only allow it for media players.
 	if previewAutoplayAllowed(autoplay) {
@@ -412,7 +442,7 @@ func (a *desktop) newNativePreview(autoplay bool, background string) (*nativePre
 	}
 	view.Page().OnWillNavigate(func(e *mygo.NavigateEvent) { e.PreventDefault() })
 	view.Page().SetWindowOpenHandler(func(mygo.WindowOpenRequest) *mygo.WindowOptions { return nil })
-	p := &nativePreview{view: view, browser: nativePreviewBrowser{view}, update: a.win.Update}
+	p := &nativePreview{view: view, browser: nativePreviewBrowser{view}, update: func(fn func()) { a.win.Update(func() { fn(); a.touchUI("preview") }) }}
 	p.offTitle = view.Page().OnPageTitleUpdated(func(e *mygo.TitleEvent) {
 		e.PreventDefault()
 		token := e.Title
@@ -427,78 +457,131 @@ func (a *desktop) newNativePreview(autoplay bool, background string) (*nativePre
 }
 
 func (a *desktop) schedulePreviewSync() {
-	if a.win == nil || a.closing || a.mainWindowHidden || a.win.IsMinimized() || a.previewTimer != nil {
+	if a.win == nil || a.closing || a.mainWindowHidden || a.win.IsMinimized() {
 		return
 	}
-	if a.previews.matches(previewTargets(a.previewRequests)) {
-		return
+	now := time.Now()
+	if !a.previews.matches(previewTargets(a.previewRequests), now) {
+		a.schedulePreviewSyncAt(now.Add(120 * time.Millisecond))
 	}
+}
+
+func (a *desktop) schedulePreviewSyncAt(deadline time.Time) {
+	if a.previewTimer != nil {
+		if !deadline.Before(a.previewTimerDeadline) {
+			return
+		}
+		a.previewTimer.Stop()
+	}
+	a.previewTimerDeadline = deadline
 	generation, win := a.previewGeneration, a.win
-	// Coalesce multi-pass builds and rapid scrolling; never create/destroy a
-	// native surface during construction or use a Context from the timer.
-	a.previewTimer = time.AfterFunc(120*time.Millisecond, func() {
+	a.previewTimer = time.AfterFunc(max(time.Until(deadline), 0), func() {
 		win.Update(func() {
-			if generation != a.previewGeneration || a.closing {
+			if generation != a.previewGeneration || a.closing || a.previewTimerDeadline != deadline {
 				return
 			}
 			a.previewTimer = nil
+			a.previewTimerDeadline = time.Time{}
 			if a.mainWindowHidden || a.win.IsMinimized() {
 				return
 			}
-			a.previews.sync(previewTargets(a.previewRequests), a.newPreviewSurface)
+			expiry := a.previews.sync(previewTargets(a.previewRequests), time.Now(), a.newPreviewSurface)
+			a.touchUI("preview")
+			if !expiry.IsZero() {
+				a.schedulePreviewSyncAt(expiry)
+			}
 		})
 	})
 }
 
-func (a *desktop) previewView(c *ui.Context, req previewRequest) {
-	box := ui.Column(c.Key("preview-" + req.Key)).FillWidth().Height(420).MinWidth(0)
-	// InView is the previous committed geometry. One follow-up frame lets new
-	// placeholders acquire geometry without eagerly allocating offscreen views.
-	initial := ui.Local(box, "measured", func() bool { return false })
-	if !*initial {
-		*initial = true
-		c.After(16 * time.Millisecond)
+func (a *desktop) previewView(req previewRequest) {
+	a.previewViewSized(req, false)
+}
+
+func (a *desktop) previewViewSized(req previewRequest, fullscreen bool) {
+	box := ui.Column().Key("preview-"+req.Key).Style(style.Width(style.Fill), style.MinWidth(0))
+	if fullscreen {
+		box.Style(style.Grow(1), style.MinHeight(0))
+	} else {
+		box.Style(style.Height(420))
 	}
-	if box.InView() {
+	visible := box.InView(ui.InViewOptions{})
+	add := func() {
 		a.previewRequests = append(a.previewRequests, req)
+		a.schedulePreviewSync()
 	}
-	box.Children(func() {
-		entry := a.previews.entries[req.Key]
-		ready := false
-		var loadErr error
-		if entry != nil && entry.request == req {
-			loadErr = entry.err
-			if entry.surface != nil {
-				ready, loadErr = entry.surface.Status()
+	remove := func() {
+		for i, existing := range a.previewRequests {
+			if existing == req {
+				a.previewRequests = append(a.previewRequests[:i], a.previewRequests[i+1:]...)
+				a.schedulePreviewSync()
+				break
 			}
-			if entry.surface != nil && !entry.surface.IsDestroyed() {
-				if loadErr == nil {
-					// Keep the page mounted behind the opaque native cover so it
-					// can lay out at its final size before becoming visible.
-					ui.WebView(c.Key("surface"), entry.surface.Native()).Fill().Radius(radiusSmall).Border(1, c.Theme().Border)
+		}
+	}
+	ui.Watch(func() bool { return fullscreen || visible.Get() }, func(in, prev bool) {
+		if in {
+			add()
+		} else if prev {
+			remove()
+		}
+	})
+	ui.OnCleanup(remove)
+	box.Children(func() {
+		type status struct {
+			surface         previewSurface
+			ready, deferred bool
+			err             string
+		}
+		ui.DynamicOn(func() status {
+			a.viewRevision("preview").Get()
+			var state status
+			if entry := a.previews.entries[req.Key]; entry != nil && entry.request == req {
+				state.surface = entry.surface
+				err := entry.err
+				if state.surface != nil {
+					state.ready, err = state.surface.Status()
+					if state.surface.IsDestroyed() {
+						state.surface = nil
+					}
+				}
+				if err != nil {
+					state.err = err.Error()
 				}
 			}
-		}
-		if loadErr != nil {
-			notice(c, "error", loadErr.Error(), a.secondaryInk())
-			flat(c, locales.Text("重试预览")).OnClick(func() { a.previews.retry(req) })
-		} else if !ready {
-			if box.InView() && previewDeferred(a.previewRequests, req.Key) {
-				ui.Text(c, locales.Text("同屏最多加载 4 个预览，滚动后自动加载")).FontSize(fsSmall).TextColor(a.secondaryInk())
-				return
+			state.deferred = visible.Get() && previewDeferred(a.previewRequests, req.Key)
+			return state
+		}, func(state status) {
+			if state.surface != nil && state.err == "" {
+				ui.WebView(state.surface.Native()).Key("surface").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(radiusSmall), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 			}
-			ui.Column(c.Key("loading")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				Center().Gap(gapField).Background(c.Theme().Surface).Radius(radiusSmall).Border(1, c.Theme().Border).
-				Label(locales.Text("正在加载图表预览")).Children(func() {
-				ui.Spinner(c.Key("spinner")).Size(20, 20).TextColor(c.Theme().Accent)
-				ui.Text(c, locales.Text("正在加载图表…")).FontSize(fsSmall).TextColor(a.secondaryInk())
-			})
-		}
+			if state.err != "" {
+				notice("error", state.err, a.secondaryInk())
+				flat(locales.Text("重试预览")).OnClick(func() { a.previews.retry(req); a.schedulePreviewSync(); a.touchUI("preview") })
+			} else if !state.ready {
+				if state.deferred {
+					ui.Text(locales.Text("同屏最多加载 4 个预览，滚动后自动加载")).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+					return
+				}
+				ui.Column().Key("loading").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(gapField), style.Background(style.Palette.Surface), style.Radius(radiusSmall), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Label(locales.Text("正在加载图表预览")).Children(func() {
+					ui.Spinner().Key("spinner").Style(style.Width(20), style.Height(20), style.TextColor(style.Palette.Accent))
+					ui.Text(locales.Text("正在加载图表…")).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+				})
+			}
+		})
 	})
 }
 
 func (a *desktop) releaseSessionHTMLPreviews(sessionID string) {
 	prefix := sessionID + ":"
+	for key := range a.mermaidThemes {
+		if strings.HasPrefix(key, prefix) {
+			delete(a.mermaidThemes, key)
+		}
+	}
+	if a.mermaidFullscreen != nil && strings.HasPrefix(a.mermaidFullscreen.request.Key, prefix) {
+		a.mermaidFullscreen = nil
+	}
 	a.previews.release(prefix)
 	requests := a.previewRequests[:0]
 	for _, req := range a.previewRequests {
@@ -511,11 +594,14 @@ func (a *desktop) releaseSessionHTMLPreviews(sessionID string) {
 }
 
 func (a *desktop) releaseAllHTMLPreviews() {
+	a.mermaidFullscreen = nil
+	a.mermaidThemes = nil
 	a.previewGeneration++
 	if a.previewTimer != nil {
 		a.previewTimer.Stop()
 		a.previewTimer = nil
 	}
+	a.previewTimerDeadline = time.Time{}
 	a.previewRequests = nil
 	a.previews.release("")
 }

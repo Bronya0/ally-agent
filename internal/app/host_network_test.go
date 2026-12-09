@@ -11,6 +11,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -19,6 +20,85 @@ import (
 	"testing"
 	"time"
 )
+
+func TestRunStreamEmitterUsesHostPayload(t *testing.T) {
+	for _, headless := range []bool{false, true} {
+		sink, err := newNetworkEventSink("127.0.0.1:0", "", 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &App{events: sink}
+		if !headless {
+			// Capture the native payload through the same JSON boundary.
+			a.events = nativeEventSink{send: sink.Emit}
+		}
+		emitter := a.runStreamEmitter("run", "session")
+		emitter.addReasoning("思考")
+		emitter.flush()
+		events, _ := sink.ring.since(0)
+		if len(events) != 1 || events[0].Name != "run:stream" {
+			t.Fatalf("headless=%v: unexpected events: %+v", headless, events)
+		}
+		var payload struct {
+			RunID, SessionID string
+			ReasoningLen     int
+			Reasoning        *string
+		}
+		if err := json.Unmarshal(events[0].Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.RunID != "run" || payload.SessionID != "session" || payload.ReasoningLen != len("思考") {
+			t.Fatalf("headless=%v: lost routing or reasoning length: %+v", headless, payload)
+		}
+		if headless && (payload.Reasoning == nil || *payload.Reasoning != "思考") || !headless && payload.Reasoning != nil {
+			t.Fatalf("headless=%v: incorrect reasoning payload: %s", headless, events[0].Payload)
+		}
+	}
+}
+
+func TestNetworkToolErrorPreservesMcpLogDetails(t *testing.T) {
+	for _, tc := range []struct {
+		name, event, fragment string
+		omitPreview           bool
+	}{
+		{"preview", "tool:error", "普通错误\n", false},
+		{"escaped preview exceeds wire budget", "sub:tool:error", "<>&", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink, err := newNetworkEventSink("127.0.0.1:0", "", 8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := strings.Repeat(tc.fragment, maxModelToolOutput)
+			result := toolErrorResult(retainToolTextError(t.TempDir(), codedToolError("E_MCP_CALL", errors.New(text))))
+			logInfo, ok := result.Details.(toolTextLogInfo)
+			if !ok || logInfo.OutputFilePath == "" {
+				t.Fatal("fixture did not retain an error log")
+			}
+			a := &App{events: sink}
+			a.emitToolError(tc.event, map[string]any{"sessionId": "session", "toolCallId": "call"}, result)
+			events, _ := sink.ring.since(0)
+			if len(events) != 1 || events[0].Name != tc.event || len(events[0].Payload) > maxNetworkPayloadBytes {
+				t.Fatal("missing error event or its payload exceeded the bound")
+			}
+			var payload struct {
+				SessionID, ToolCallID, Error, ErrorCode string
+				Outcome                                 toolOutcomeState
+				Details                                 toolTextLogInfo
+				Truncated                               bool
+			}
+			if err := json.Unmarshal(events[0].Payload, &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload.Details != logInfo || payload.SessionID != "session" || payload.ToolCallID != "call" || payload.ErrorCode != "E_MCP_CALL" || payload.Outcome != toolFailed {
+				t.Fatal("event lost the log path, routing, or failure status")
+			}
+			if payload.Truncated != tc.omitPreview || (payload.Error == "") != tc.omitPreview {
+				t.Fatal("only an over-budget preview should be omitted")
+			}
+		})
+	}
+}
 
 // ---- eventRing ----
 

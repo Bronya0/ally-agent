@@ -530,10 +530,6 @@ func planDeletePath(roots []string, requestPath string, recursive bool) (planned
 		}
 	}
 
-	if info != nil && info.IsDir() && isVCSDeleteName(filepath.Base(path)) {
-		return plannedDeletePath{}, codedToolError("E_DELETE_BLOCKED", errors.New("refusing to delete version control directory"))
-	}
-
 	// Safety: block dangerous delete targets
 	if blocked, reason := isDangerousDeletePath(path); blocked {
 		return plannedDeletePath{}, codedToolError("E_DELETE_BLOCKED", fmt.Errorf("%s\n\nThis operation has been blocked for safety. If you really need to delete this path, do it manually outside the agent.", reason))
@@ -569,6 +565,7 @@ func (a *App) runCommandWithConfig(parent context.Context, cfg ConfigState, req 
 // after observing child readiness. Normal callers use the request's real timer.
 func (a *App) runCommandWithTimer(parent context.Context, cfg ConfigState, req CommandRequest, timeoutC <-chan time.Time) (CommandResult, error) {
 	defer a.invalidateGitStatus(cfg.Workspace)
+	defer a.invalidateWorkspaceMapCache(cfg)
 	if strings.TrimSpace(req.Command) == "" {
 		return CommandResult{}, codedToolError("E_BAD_COMMAND", errors.New("command is required"))
 	}
@@ -590,9 +587,7 @@ func (a *App) runCommandWithTimer(parent context.Context, cfg ConfigState, req C
 	if timeout > 600 {
 		timeout = 600
 	}
-	// 超时不再用 context.WithTimeout 杀进程：命令超时后会被收编为后台服务
-	// 继续运行（promoteTimedOutCommand），重启 dev server 会撞端口，收编
-	// 原进程才能无缝接管。取消（ESC/关闭运行）仍然走 parent ctx 杀树。
+	// Keep the hard deadline separate from caller cancellation. Both stop the process tree.
 	runCtx, cancel := context.WithCancel(parent)
 	defer cancel()
 	if timeoutC == nil {
@@ -605,8 +600,14 @@ func (a *App) runCommandWithTimer(parent context.Context, cfg ConfigState, req C
 	// argv 的其余参数（-c 与整条命令串）原样透传给 shell。
 	argv := append([]string{shell.path}, shell.args...)
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
+	// A detached descendant may retain a pipe after the shell exits. Bound
+	// draining so run cleanup cannot wait indefinitely on inherited handles.
+	cmd.WaitDelay = 250 * time.Millisecond
 	cmd.Dir = cwd
-	cmd.Env = commandEnvironment(cfg)
+	cmd.Env = commandToolEnvironment(cfg)
+	if goruntime.GOOS == "windows" && shell.name == "bash" {
+		cmd.Env = gitBashLocaleEnvironment(cmd.Env)
+	}
 	buf := &limitedBuffer{limit: maxToolOutput, tail: newRollingBuffer(maxToolOutput)}
 	// 完整输出延迟落盘：仅在内存缓冲首次溢出时创建工作区 .tmp/command-logs 下的 spill 文件，
 	// 把已缓冲前缀写入后继续边跑边写；未截断的小输出全程不碰磁盘。
@@ -718,42 +719,11 @@ func (a *App) runCommandWithTimer(parent context.Context, cfg ConfigState, req C
 		select {
 		case err = <-waitDone:
 		case <-timeoutC:
-			// 超时收编：进程还活着（waitDone 未关），把原进程连同输出管道
-			// 一起移交给服务注册表，避免杀掉重跑撞 EADDRINUSE。
-			info, promoteErr := a.promoteTimedOutCommand(promoteCommandParams{
-				cmd:       cmd,
-				workspace: roots[0],
-				command:   req.Command,
-				cwd:       cwd,
-				startedAt: started,
-				tee:       tw,
-				timeout:   timeout,
-				waitDone:  waitDone,
-			})
-			if promoteErr == nil {
-				timedOut = true
-				close(outputDone)
-				outputWG.Wait()
-				// 收编路径同样要收尾 spill：超时前的输出可能已超过内存上限，
-				// 不关句柄会泄漏 fd、不回报落盘文件会让模型误以为拿到的是全量输出。
-				outputFilePath, outputFileSize := finalizeCommandSpill(tw, buf)
-				result := a.promotedCommandResult(req, shell, cwd, buf, timeout, info, outputFilePath, outputFileSize)
-				result.OutputWarning = commandLogWarning(tw, buf)
-				result.OutputFileIncomplete = result.OutputWarning != ""
-				return result, nil
-			}
-			if errors.Is(promoteErr, errProcessAlreadyExited) {
-				// 竞态：进程恰好在收编瞬间自行退出，drain 拿真实退出结果。
-				err = <-waitDone
-			} else {
-				// Promotion failed: keep the timeout result and its captured output.
-				// Cancel also covers failures that did not kill the process; Wait
-				// drains its output before the spill is finalized below.
-				timedOut = true
+			timedOut = true
+			if stopProcessTree(cmd.Process.Pid) != nil {
 				cancel()
-				<-waitDone
-				err = promoteErr
 			}
+			err = <-waitDone
 		case <-runCtx.Done():
 			// parent 取消（ESC）：cmd.Cancel 已杀树；drain waitDone。
 			err = <-waitDone
@@ -771,7 +741,7 @@ func (a *App) runCommandWithTimer(parent context.Context, cfg ConfigState, req C
 		Output:          commandOutputPreview(buf, outputFilePath),
 		ExitCode:        0,
 		TimedOut:        timedOut,
-		Cancelled:       errors.Is(parent.Err(), context.Canceled),
+		Cancelled:       parent.Err() != nil,
 		DurationMS:      duration,
 		Truncated:       buf.truncated,
 		OutputFilePath:  outputFilePath,
@@ -783,7 +753,7 @@ func (a *App) runCommandWithTimer(parent context.Context, cfg ConfigState, req C
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			result.ExitCode = exitErr.ExitCode()
-		} else if timedOut {
+		} else if timedOut || result.Cancelled {
 			result.ExitCode = -1
 			result.Output = strings.TrimRight(result.Output, "\n") + "\n\n" + err.Error()
 		} else {
@@ -796,10 +766,8 @@ func (a *App) runCommandWithTimer(parent context.Context, cfg ConfigState, req C
 // finalizeCommandSpill retains full output whenever the model would lose its
 // middle: reuse the overflow spill, or save the still-complete memory buffer.
 // Callers must invoke it only once the command path
-// stopped writing through the teeWriter — process exited, ESC-killed, or the
-// command was promoted to a service (promotion re-routes writes away from the
-// spill, so its content is final). Without this the promoted path would leak the
-// handle and leave the model thinking the capped buffer is all the output.
+// stopped writing through the teeWriter. The process and its output pipes
+// have finished before the log is closed and published.
 func finalizeCommandSpill(tw *teeWriter, buf *limitedBuffer) (string, int64) {
 	retain := buf.truncated || len(decodeConsoleOutput(buf.String())) > maxModelToolOutput
 	if retain && tw.spill == nil && !buf.truncated {
@@ -889,45 +857,9 @@ type teeWriter struct {
 	spillDir string
 	spill    *os.File // nil until the first truncation
 	spillErr error
-	// promoted 在 promoteTo 之后非 nil：新写入只进该服务的滚动缓冲，不再进
-	// primary/spill（命令已移交给服务注册表，截断报告与 spill 文件不再有意义）。
-	promoted io.Writer
-	// mu 串行化「判断 promoted 并写入目标」的整段，而不只是判断本身：持锁写入
-	// primary 才能让 promoteTo 的切换点没有缝隙。否则并发写会先判断、解锁，
-	// 再落到 primary，正好落在 promoteTo 的种子快照之后——这段字节只进旧缓冲、
-	// 不进服务滚动缓冲（丢的往往正是 dev server 的 ready 行）。
-	// 锁序固定为 mu → limitedBuffer.mu：startSpill 是在 limitedBuffer.mu 内被
-	// 回调的，绝不可在 startSpill 里反向获取 mu（否则死锁）。
-	mu sync.Mutex
 }
 
-func (w *teeWriter) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.promoted != nil {
-		_, _ = w.promoted.Write(p)
-		return len(p), nil
-	}
-	return w.primary.Write(p)
-}
-
-// promoteTo 把输出原子改道到 sink（收编后的服务滚动缓冲）：在同一个临界区内
-// 先把 primary 已捕获的输出作为种子写进 sink，再置位 promoted，之后所有写入都
-// 只进 sink。种子与切换同锁完成，字节既不丢也不重排——这是收编后任务中心预览
-// 与 service read 能看到超时前启动日志的前提。已改道过则无操作。
-func (w *teeWriter) promoteTo(sink io.Writer) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.promoted != nil || sink == nil {
-		return
-	}
-	seed := w.primary.String()
-	if w.primary.tail != nil {
-		seed = w.primary.TailString(maxToolOutput)
-	}
-	_, _ = sink.Write([]byte(seed))
-	w.promoted = sink
-}
+func (w *teeWriter) Write(p []byte) (int, error) { return w.primary.Write(p) }
 
 // startSpill is invoked by limitedBuffer exactly once, on first overflow, with
 // the buffered prefix (under the buffer lock). It creates the spill file under
@@ -1378,6 +1310,22 @@ func outsideBoundaryError(roots []string, p string, cause error) error {
 	return codedToolError("E_PATH_OUTSIDE", fmt.Errorf("安全围栏已拦截：路径不在工作区、会话附加根目录或 ~/.ally_agent 内。\n检测到的目标：%s\n原因：%v\n处理方式：改用工作区内的相对路径；确实要写这个目录，请用户在会话级附加工作区里加入它（只对本次会话有效），或先用工作区 .tmp/ 下的路径。\n可写范围：\n%s", p, cause, formatAllowedRoots(roots)))
 }
 
+// The live lock belongs to the original file even if a write replaces it.
+func isRuntimeLockPath(p string) bool {
+	if !samePath(filepath.Base(p), runtimeLockFileName) {
+		return false
+	}
+	dir, err := filepath.Abs(appDataDir())
+	if err != nil {
+		return false
+	}
+	if samePath(filepath.Dir(p), dir) {
+		return true
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	return err == nil && samePath(filepath.Dir(p), resolved)
+}
+
 func resolveWritableFilePath(roots []string, p string) (string, error) {
 	abs, err := resolveBoundaryPath(roots, p)
 	if err != nil {
@@ -1393,6 +1341,9 @@ func resolveWritableFilePath(roots []string, p string) (string, error) {
 	}
 	if !insideWriteRoot(roots, resolved) {
 		return "", codedToolError("E_PATH_OUTSIDE", fmt.Errorf("path resolves outside workspace or ~/.ally_agent: %s\n可写范围：%s", p, formatAllowedRoots(roots)))
+	}
+	if isRuntimeLockPath(abs) || isRuntimeLockPath(resolved) {
+		return "", codedToolError("E_PROTECTED_PATH", errors.New("cannot modify the Ally runtime lock file"))
 	}
 	if info == nil || info.Mode()&os.ModeSymlink == 0 {
 		return abs, nil
@@ -1435,6 +1386,9 @@ func resolveDeleteTarget(roots []string, p string) (string, os.FileInfo, error) 
 	}
 	if !insideWriteRoot(roots, resolved) {
 		return "", nil, codedToolError("E_PATH_OUTSIDE", fmt.Errorf("path resolves outside workspace or ~/.ally_agent: %s\n可写范围：%s", p, formatAllowedRoots(roots)))
+	}
+	if isRuntimeLockPath(abs) || (checkPath == abs && isRuntimeLockPath(resolved)) {
+		return "", nil, codedToolError("E_PROTECTED_PATH", errors.New("cannot modify the Ally runtime lock file"))
 	}
 	return abs, info, nil
 }
@@ -1557,8 +1511,4 @@ func applyDeletePlanSlots(result *DeletePathsResult, plan deleteExecutionPlan, r
 		}
 		result.Paths = append(result.Paths, slot)
 	}
-}
-
-func isVCSDeleteName(name string) bool {
-	return name == ".git" || name == ".svn" || name == ".hg"
 }

@@ -11,7 +11,7 @@ import (
 // A new draft must already carry its category, otherwise the 类别 row in the add
 // dialog renders an empty chip.
 func TestNewVoiceModelDraftIsLabelledASR(t *testing.T) {
-	s := &voiceModelsState{editing: -1, presetOptions: voicePresetOptions()}
+	s := newVoiceModelsState(nil)
 	s.open(-1)
 	if s.draft.Kind != backend.VoiceKindASR {
 		t.Fatalf("new draft kind = %q, want asr", s.draft.Kind)

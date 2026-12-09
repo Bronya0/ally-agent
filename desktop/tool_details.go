@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -66,7 +67,7 @@ func (a *desktop) attachToolImage(t *conversation, m map[string]any) {
 	}
 }
 
-func toolDeleteTree(c *ui.Context, args, result map[string]any, ink ...ui.Color) {
+func toolDeleteTree(args, result map[string]any, ink ...s.Color) {
 	rows := list(result, "paths")
 	if len(rows) == 0 {
 		rows = list(result, "results")
@@ -90,7 +91,7 @@ func toolDeleteTree(c *ui.Context, args, result map[string]any, ink ...ui.Color)
 	for n, raw := range rows {
 		path := ""
 		suffix := " · ok"
-		color := uikit.SecondaryInk(c, ink)
+		color := uikit.SecondaryInk(ink)
 		// The common row is an object: read its path before anything formats
 		// the value, since printing a map sorts its keys on every frame.
 		switch row := raw.(type) {
@@ -104,7 +105,7 @@ func toolDeleteTree(c *ui.Context, args, result map[string]any, ink ...ui.Color)
 			}
 			if v, ok := row["ok"]; ok && v == false {
 				suffix = " · failed"
-				color = c.Theme().Danger
+				color = s.Palette.Danger
 				// The row stays short; what went wrong is worth its own line.
 				if message := str(row, "error"); message != "" {
 					failures = append(failures, path+" · "+message)
@@ -116,22 +117,24 @@ func toolDeleteTree(c *ui.Context, args, result map[string]any, ink ...ui.Color)
 			// Not what the tool writes: format it rather than hide it.
 			path = fmt.Sprint(raw)
 		}
-		toolPathTreeRow(c, n, len(rows), path+suffix, color)
+		toolPathTreeRow(n, len(rows), path+suffix, color)
 	}
 	for _, message := range failures {
-		notice(c, "error", message, ink...)
+		notice("error", message, ink...)
 	}
 }
 
-func toolPathTreeRow(c *ui.Context, index, count int, text string, color ui.Color) {
+func toolPathTreeRow(index, count int, text string, color s.Color) {
+	c := ui.Current()
 	prefix := "├─ "
 	if index == count-1 {
 		prefix = "└─ "
 	}
-	ui.Text(c, prefix+text).Font(monoFamily).FontSize(fsTool - 2).TextColor(color.Mix(c.Theme().Text, 0.3)).FillWidth().MinWidth(0).SingleLine().Selectable()
+
+	ui.Text(prefix+text).Style(s.Font(monoFamily), s.FontSize(fsTool-2), s.TextColor(color.Mix(c.Theme().Text, 0.3)), s.Width(s.Fill), s.MinWidth(0), s.SingleLine(true)).Selectable()
 }
 
-func toolReadTree(c *ui.Context, args, result map[string]any, ink ui.Color) {
+func toolReadTree(args, result map[string]any, ink s.Color) {
 	files, missing := list(result, "files"), list(result, "missing")
 	if len(files)+len(missing) == 0 {
 		files = list(args, "files")
@@ -145,7 +148,7 @@ func toolReadTree(c *ui.Context, args, result map[string]any, ink ui.Color) {
 			if summary := toolGroupReadSummary(result); summary != "" {
 				text += " · " + summary
 			}
-			toolPathTreeRow(c, 0, 1, text, ink)
+			toolPathTreeRow(0, 1, text, ink)
 		}
 		return
 	}
@@ -163,58 +166,66 @@ func toolReadTree(c *ui.Context, args, result map[string]any, ink ui.Color) {
 		text, color := str(file, "path"), ink
 		if reason := str(file, "error"); reason != "" {
 			text += " · " + reason
-			color = c.Theme().Danger
+			color = s.Palette.Danger
 		} else if n >= len(files) {
 			text += " · " + str(file, "errorCode")
-			color = c.Theme().Danger
+			color = s.Palette.Danger
 		} else if summary := toolGroupReadSummary(file); summary != "" {
 			text += " · " + summary
 		}
-		toolPathTreeRow(c, n, count, text, color)
+		toolPathTreeRow(n, count, text, color)
 	}
 }
 
-func toolAskSummary(c *ui.Context, key string, args, result map[string]any) {
-	questions := list(result, "questions")
-	if len(questions) == 0 {
-		questions = list(args, "questions")
-	}
-	for n, raw := range questions {
-		if q, ok := raw.(map[string]any); ok {
-			ui.Column(c.Key(fmt.Sprintf("%s-question-%d", key, n))).Padding(padCard).Gap(5).Border(1, c.Theme().Border).Radius(radiusCard).Children(func() {
-				ui.Text(c, str(q, "question")).FontSize(fsSmall).Bold()
-				for _, raw := range list(result, "answers") {
-					if answer, ok := raw.(map[string]any); ok && str(answer, "questionId") == str(q, "id") {
-						for _, raw := range list(answer, "selections") {
-							if selection, ok := raw.(map[string]any); ok {
-								ui.Row(c).Gap(gapInline).Children(func() {
-									ui.Text(c, "✓ "+str(selection, "label")).FontSize(fsSmall).TextColor(c.Theme().Success)
-									if boolOf(selection, "recommended") {
-										accentChip(c, locales.Text("推荐"))
-									}
-								})
-							}
-						}
-						selected := list(answer, "selectedOptionIds")
-						for _, raw := range list(q, "options") {
-							if option, ok := raw.(map[string]any); ok {
-								for _, id := range selected {
-									if fmt.Sprint(id) == str(option, "id") {
-										ui.Text(c, "✓ "+str(option, "label")).FontSize(fsSmall).TextColor(c.Theme().Success)
-									}
-								}
-							}
-						}
-						if text := str(answer, "customText"); text != "" {
-							ui.Text(c, text).FontSize(fsSmall).Selectable()
-						}
-						if count := int(num(answer, "imageCount")); count > 0 {
-							ui.Text(c, fmt.Sprintf(locales.Text("%d 张图片"), count)).FontSize(fsSmall)
-						}
+// toolAskSummary draws the answered card. The resolved answers carry their own
+// question text and labels, so they are the source: pairing them with the
+// model's arguments needed ids the arguments usually omit (Ally assigns q1/q2
+// only at execution), which left the card with a bare question and no answer.
+func toolAskSummary(key string, args, result map[string]any) {
+
+	if answers := list(result, "answers"); len(answers) > 0 {
+		for n, raw := range answers {
+			answer, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			ui.Column().Key(fmt.Sprintf("%s-answer-%d", key, n)).Style(s.Padding(padCard), s.Gap(5), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(radiusCard)).Children(func() {
+				ui.Text(str(answer, "question")).Style(s.FontSize(fsSmall), s.FontWeight(s.Bold))
+				for _, raw := range list(answer, "selections") {
+					selection, ok := raw.(map[string]any)
+					if !ok {
+						continue
 					}
+					if boolOf(selection, "custom") {
+						// Typed text is not an offered choice, so it takes no ✓.
+						ui.Text(str(selection, "label")).Style(s.FontSize(fsSmall)).Selectable()
+						continue
+					}
+					ui.Row().Style(s.Gap(gapInline)).Children(func() {
+						ui.Text("✓ "+str(selection, "label")).Style(s.FontSize(fsSmall), s.TextColor(s.Palette.Success))
+						if boolOf(selection, "recommended") {
+							accentChip(locales.Text("推荐"))
+						}
+					})
+				}
+				if count := int(num(answer, "imageCount")); count > 0 {
+					ui.Textf(locales.Text("%d 张图片"), count).Style(s.FontSize(fsSmall))
 				}
 			})
 		}
+		return
+	}
+	// No answers yet (a card still running, or an older transcript): show what
+	// was asked without inventing a choice.
+
+	for n, raw := range list(args, "questions") {
+		question, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		ui.Column().Key(fmt.Sprintf("%s-question-%d", key, n)).Style(s.Padding(padCard), s.Gap(5), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(radiusCard)).Children(func() {
+			ui.Text(str(question, "question")).Style(s.FontSize(fsSmall), s.FontWeight(s.Bold))
+		})
 	}
 }
 
@@ -255,16 +266,21 @@ const suggestionLabelMix float32 = 0.35
 // rather than a shortcut. It stays built from ButtonBase rather than flat():
 // flat() paints its own edge and a full-strength label, so restyling it from the
 // outside lost both.
-func suggestionButton(c *ui.Context, text string, ink ...ui.Color) ui.Element {
-	button := ui.ButtonBase(c).Height(26).Padding(3, 8).Radius(radiusSmall).
-		Center().Cursor(ui.CursorPointer).Label(text)
-	color := uikit.SecondaryInk(c, ink).Mix(c.Theme().Text, suggestionLabelMix)
-	if button.Hovered() || button.Focused() {
-		color = c.Theme().Accent
-	}
-	button.Background(ui.Transparent).Border(0, ui.Transparent)
+func suggestionButton(text string, ink ...s.Color) ui.Element {
+	c := ui.Current()
+	button := ui.ButtonBase().Style(s.Height(26), s.Padding(3, 8), s.Radius(radiusSmall), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(text)
+	show := hoverOrFocus(button)
+
+	button.Style(s.Background(s.Transparent)).Style(s.BorderWidth(0), s.BorderColor(s.Transparent))
 	button.Children(func() {
-		ui.Text(c, text).FontSize(fsTiny).TextColor(fadeColor(button, "suggestion-label", color)).SingleLine()
+
+		ui.Text(text).Style(s.FontSize(fsTiny), s.TextColor(func() s.Color {
+			if show() {
+				return s.Palette.Accent
+			}
+			t := c.Theme()
+			return uikit.SecondaryInkOf(t, ink...).Mix(t.Text, suggestionLabelMix)
+		}), s.SingleLine(true))
 	})
 	return button
 }

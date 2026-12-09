@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -75,6 +78,110 @@ func TestCompactSessionCleansUpCompactionState(t *testing.T) {
 	}
 	if err := app.CancelCompaction(sessionID); err != nil {
 		t.Fatalf("CancelCompaction() error = %v", err)
+	}
+}
+
+func TestCompactionWriteFailureKeepsSessionHistory(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, sseChatChunk("summary"), sseChatFinishChunk("stop"), sseDone)
+	}))
+	defer server.Close()
+
+	for _, mode := range []string{"manual fast", "automatic fast", "summary"} {
+		t.Run(mode, func(t *testing.T) {
+			a := newIsolatedChatTestApp(t)
+			a.config.Model, a.config.APIKey, a.config.BaseURL = "test-model", "test-key", server.URL
+			a.config.APIFormat = apiFormatOpenAIChat
+			a.config.AutoCompactMethod = autoCompactMethodRecent
+			recorder := &compactEventRecorder{}
+			a.events = recorder
+			const sid = "failed-rewrite"
+			history := []openai.ChatCompletionMessage{
+				{Role: "user", Content: "first task"},
+				{Role: "assistant", Content: "first reply", ReasoningContent: strings.Repeat("old reasoning ", 4000)},
+				{Role: "user", Content: "current task"},
+				{Role: "assistant", Content: "current reply"},
+			}
+			if err := a.saveHistory(sid, history[:2]); err != nil {
+				t.Fatal(err)
+			}
+			a.beginHistoryTask(sid, history)
+			if err := a.saveHistory(sid, history); err != nil {
+				t.Fatal(err)
+			}
+			a.buildSystemContextMessages(sid, a.config, nil)
+			prefix := a.sessionRequestPrefixes[sid]
+			a.noteRequestPrefix(sid, contextLockLaneChat, a.config, history, nil)
+			lock := a.contextLocks[sid]
+			a.recordContextAnchor(sid, history, &modelUsage{PromptTokens: 50000})
+			anchor := a.contextAnchorFor(sid)
+			_, state, revision := a.sessionHistorySnapshot(sid)
+			task := state.task
+			replayCfg := ConfigState{Model: "m", APIFormat: apiFormatOpenAIResponses, responsesPromptCacheKey: openAIResponsesPromptCacheKey(sid)}
+			key := reasoningReplayKey(replayCfg, "m")
+			a.reasoningStash.appendResponses(key, responsesMessageKey(1, history[3]), []json.RawMessage{json.RawMessage(`{"type":"message","id":"msg_current"}`)})
+			handoff := a.sessionHandoffPath(sid)
+			if err := os.MkdirAll(filepath.Dir(handoff), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			const handoffContent = "workspace handoff"
+			if err := os.WriteFile(handoff, []byte(handoffContent), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			path := a.historyDiskPaths(sid)[0]
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := a.historiesDir
+			a.historiesDir = filepath.Join(t.TempDir(), "not-a-directory")
+			if err := os.WriteFile(a.historiesDir, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			var result map[string]any
+			switch mode {
+			case "manual fast":
+				result, err = a.FastCompactSession(sid)
+			case "automatic fast":
+				_, result, err = a.compactRunHistory(t.Context(), a.config, sid, compactReasonThreshold, ChatRequest{}, history, 50000)
+			case "summary":
+				result, err = a.CompactSession(sid, "", ConfigState{})
+			}
+			a.historiesDir = dir
+			var writeErr *os.PathError
+			if !errors.As(err, &writeErr) || result != nil {
+				t.Fatalf("compaction returned %v, %v, want a write error without a result", result, err)
+			}
+			if mode == "summary" {
+				done := recorder.payloads("compact:done")
+				var payload struct{ OK *bool }
+				if len(done) != 1 || json.Unmarshal([]byte(done[0]), &payload) != nil || payload.OK == nil || *payload.OK {
+					t.Fatalf("compact:done = %v, want one failure event", done)
+				}
+			}
+			after, _, afterRevision := a.sessionHistorySnapshot(sid)
+			if !reflect.DeepEqual(after, history) || afterRevision != revision || state.task != task || a.contextAnchorFor(sid) != anchor || a.sessionRequestPrefixes[sid] != prefix || a.contextLocks[sid] != lock {
+				t.Fatal("failed compaction changed the live history or its context state")
+			}
+			if replay := a.reasoningStash.get(key); replay == nil || len(replay.nativeResponses(1, history[3])) != 1 {
+				t.Fatal("failed compaction lost the original Responses replay")
+			}
+			if data, err := os.ReadFile(handoff); err != nil || string(data) != handoffContent {
+				t.Fatalf("failed compaction changed the handoff: %v", err)
+			}
+			if data, err := os.ReadFile(path); err != nil || !reflect.DeepEqual(data, before) {
+				t.Fatalf("failed compaction changed persisted history: %v", err)
+			}
+			if mode == "manual fast" {
+				result, err := a.FastCompactSession(sid)
+				if err != nil || result["changed"] != true {
+					t.Fatalf("retry returned %v, %v, want a committed rewrite", result, err)
+				}
+			}
+		})
 	}
 }
 

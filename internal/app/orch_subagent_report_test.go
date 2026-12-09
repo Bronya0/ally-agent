@@ -23,13 +23,14 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
-// subagentReportRequest is the decoded body of one sub-agent model request, kept
-// to the two fields the report contract is about: the declared tools (they must
-// survive the exhausted budget, or the prompt prefix forks at the first token)
-// and the message sequence (append-only, so retries read the cache).
+// subagentReportRequest records the model route and the tools/messages that
+// must preserve their prefix across report turns.
 type subagentReportRequest struct {
-	Tools    []openai.Tool                  `json:"tools"`
-	Messages []openai.ChatCompletionMessage `json:"messages"`
+	Model           string                         `json:"model"`
+	ReasoningEffort string                         `json:"reasoning_effort"`
+	Authorization   string                         `json:"-"`
+	Tools           []openai.Tool                  `json:"tools"`
+	Messages        []openai.ChatCompletionMessage `json:"messages"`
 }
 
 // subagentReportHarness replays one scripted SSE reply per request and records
@@ -52,6 +53,7 @@ func newSubagentReportHarness(t *testing.T, replies ...string) *subagentReportHa
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		req.Authorization = r.Header.Get("Authorization")
 		h.mu.Lock()
 		index := len(h.sent)
 		h.sent = append(h.sent, req)
@@ -60,6 +62,12 @@ func newSubagentReportHarness(t *testing.T, replies ...string) *subagentReportHa
 		reply := subagentTextReply("unscripted reply")
 		if index < len(h.script) {
 			reply = h.script[index]
+		}
+		if reply == overflowLengthError {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, reply)
+			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
@@ -124,7 +132,7 @@ func TestForceSubagentFinalReportKeepsToolsAndRetriesDiscardedCalls(t *testing.T
 	run := &SubagentRun{ID: "sub-report"}
 	history := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "## Task\nwrite marker.txt"}}
 
-	summary, err := app.forceSubagentFinalReport(context.Background(), cfg, "test-model", history, tools, run)
+	summary, err := app.forceSubagentFinalReport(context.Background(), cfg, history, tools, run, newSubagentCompaction(history, 0, tools))
 	if err != nil {
 		t.Fatalf("forceSubagentFinalReport() error = %v", err)
 	}
@@ -181,8 +189,8 @@ func TestForceSubagentFinalReportRetriesAnEmptyAnswer(t *testing.T) {
 	cfg := subagentReportBaseConfig(harness.server.URL, t.TempDir())
 	tools := []openai.Tool{subagentReportTool("read")}
 
-	summary, err := app.forceSubagentFinalReport(context.Background(), cfg, "test-model",
-		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "## Task\ndo it"}}, tools, &SubagentRun{ID: "sub-empty"})
+	history := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "## Task\ndo it"}}
+	summary, err := app.forceSubagentFinalReport(context.Background(), cfg, history, tools, &SubagentRun{ID: "sub-empty"}, newSubagentCompaction(history, 0, tools))
 	if err != nil {
 		t.Fatalf("forceSubagentFinalReport() error = %v", err)
 	}
@@ -214,8 +222,8 @@ func TestForceSubagentFinalReportGivesUpAfterBoundedTurns(t *testing.T) {
 	cfg := subagentReportBaseConfig(harness.server.URL, t.TempDir())
 	tools := []openai.Tool{subagentReportTool("read")}
 
-	summary, err := app.forceSubagentFinalReport(context.Background(), cfg, "test-model",
-		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "## Task\ndo it"}}, tools, &SubagentRun{ID: "sub-stuck"})
+	history := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "## Task\ndo it"}}
+	summary, err := app.forceSubagentFinalReport(context.Background(), cfg, history, tools, &SubagentRun{ID: "sub-stuck"}, newSubagentCompaction(history, 0, tools))
 	if !errors.Is(err, errForcedReportMissing) {
 		t.Fatalf("forceSubagentFinalReport() error = %v, want errForcedReportMissing", err)
 	}
@@ -250,7 +258,6 @@ func TestSubagentBudgetExhaustionNeverRunsDiscardedToolCalls(t *testing.T) {
 		Task:         "write marker.txt",
 		CleanContext: true,
 		MaxSteps:     1,
-		Model:        "test-model",
 		tools:        tools,
 	})
 	if err != nil {
@@ -286,7 +293,7 @@ func TestRecordSubagentUsageKeepsTheLatestContext(t *testing.T) {
 	workspace := t.TempDir()
 	run := &SubagentRun{ID: "sub-ctx"}
 
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{PromptTokens: 1200, CompletionTokens: 30},
 	})
 	if run.ContextTokens != 1200 || run.InputTokens != 1200 || run.OutputTokens != 30 || run.TotalTokens != 1230 {
@@ -295,7 +302,7 @@ func TestRecordSubagentUsageKeepsTheLatestContext(t *testing.T) {
 	}
 
 	// 第二轮上下文变大：累计输入继续涨，上下文只反映这一轮。
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{PromptTokens: 4000, CompletionTokens: 10},
 	})
 	if run.ContextTokens != 4000 {
@@ -306,7 +313,7 @@ func TestRecordSubagentUsageKeepsTheLatestContext(t *testing.T) {
 	}
 
 	// 服务商漏报 prompt tokens 的一轮不清空上下文。
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{CompletionTokens: 7},
 	})
 	if run.ContextTokens != 4000 {
@@ -323,10 +330,10 @@ func TestRecordSubagentUsageAccumulatesCacheSplit(t *testing.T) {
 	workspace := t.TempDir()
 	run := &SubagentRun{ID: "sub-cache"}
 
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{PromptTokens: 1000, CompletionTokens: 20, CacheHitTokens: 800, CacheMissTokens: 200},
 	})
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{PromptTokens: 2000, CompletionTokens: 30, CacheHitTokens: 1800, CacheMissTokens: 200},
 	})
 	if run.CacheHitTokens != 2600 || run.CacheMissTokens != 400 {
@@ -334,7 +341,7 @@ func TestRecordSubagentUsageAccumulatesCacheSplit(t *testing.T) {
 	}
 
 	// 一轮没报缓存（两个桶都是 0）不能把前两步攒下的数改写成全命中或全未命中。
-	app.recordSubagentUsage(run, "test-model", workspace, &modelStreamResult{
+	app.recordSubagentUsage(context.Background(), run, "test-model", workspace, &modelStreamResult{
 		Usage: &modelUsage{PromptTokens: 3000, CompletionTokens: 10},
 	})
 	if run.CacheHitTokens != 2600 || run.CacheMissTokens != 400 {

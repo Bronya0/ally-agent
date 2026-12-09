@@ -12,6 +12,7 @@ import (
 	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
 )
 
 const voiceCaptureMaxDuration = 20 * time.Second
@@ -25,17 +26,19 @@ type voiceModelsState struct {
 	fetched         []string
 	// fetchEpoch advances whenever the fetched list changes, so modelOptions can
 	// cache its result without comparing slices.
-	fetchEpoch                 int
-	optionsMemo                []string
-	optionsEpoch               int
-	optionsDraft               string
-	includeAllModels           bool
-	fetchBusy                  bool
-	fetchNote                  string
-	editing                    int
-	formOpen, busy, testBusy   bool
-	endpointBusy, recorderOpen bool
-	endpointState              string
+	fetchEpoch             int
+	optionsMemo            []string
+	optionsEpoch           int
+	optionsDraft           string
+	includeAllModels       bool
+	fetchBusy              bool
+	fetchNote              string
+	editing                int
+	formOpen, recorderOpen *ui.Signal[bool]
+	editEpoch              uint64
+	busy, testBusy         bool
+	endpointBusy           bool
+	endpointState          string
 	// endpointPassed is the request shape that last passed the check. Comparing
 	// the shape directly keeps the per-frame green/red decision allocation-free
 	// and makes it obvious that model and protocol belong to it.
@@ -48,17 +51,15 @@ type voiceModelsState struct {
 	wave voiceLevelRing
 	// lines caches each row's derived text (see rowLines).
 	// draftMemo caches the derived request draft (see requestDraft).
-	draftMemo       *backend.VoiceModelConfig
-	draftMemoKey    voiceDraftKey
-	lines           map[string]voiceRowLines
-	recordStartedAt time.Time
-	recording       nativeAudioRecording
-	levelWatchStop  chan struct{}
-	recordState     string
-	recordTimer     *time.Timer
-	// recordSeconds is the elapsed whole second of the running take. The watcher
-	// stores it and the dialog formats it, so a clock tick only repaints.
-	recordSeconds atomic.Int32
+	draftMemo      *backend.VoiceModelConfig
+	draftMemoKey   voiceDraftKey
+	lines          map[string]voiceRowLines
+	recording      nativeAudioRecording
+	levelWatchStop chan struct{}
+	recordState    string
+	recordTimer    *time.Timer
+	// Publish the elapsed label separately from the recorder panel and waveform.
+	recordSeconds *ui.Signal[int]
 	// presetOptions is built once: the dialog asks for the service list every
 	// frame, and the presets never change at runtime.
 	presetOptions []uikit.Option
@@ -97,9 +98,14 @@ func (r *voiceLevelRing) filled() int { return min(int(r.count.Load()), voiceWav
 // voiceWaveBars is how many meter bars the dialog draws.
 const voiceWaveBars = 56
 
+func newVoiceModelsState(models []backend.VoiceModelConfig) *voiceModelsState {
+	return &voiceModelsState{models: cloneVoiceModelConfigs(models), editing: -1,
+		formOpen: ui.NewSignal(false), recorderOpen: ui.NewSignal(false), recordSeconds: ui.NewSignal(0)}
+}
+
 func (a *desktop) ensureVoiceModels() {
 	if a.voiceModels == nil {
-		a.voiceModels = &voiceModelsState{models: cloneVoiceModelConfigs(a.config.VoiceModels), editing: -1}
+		a.voiceModels = newVoiceModelsState(a.config.VoiceModels)
 	}
 	if a.voiceModels.presetLocale != i18n.Locale() || a.voiceModels.presetOptions == nil {
 		a.voiceModels.presetOptions = voicePresetOptions()
@@ -135,14 +141,16 @@ func cloneVoiceModelConfigs(in []backend.VoiceModelConfig) []backend.VoiceModelC
 }
 
 func (s *voiceModelsState) open(index int) {
-	s.editing, s.formOpen = index, true
+	s.editing = index
+	s.editEpoch++
 	s.endpointBusy, s.endpointState, s.endpointChecked = false, "", false
 	s.preset, s.presetMode = "", ""
 	s.endpointEditing = false
 	s.fetched, s.fetchBusy, s.fetchNote = nil, false, ""
 	s.fetchEpoch++
 	s.includeAllModels = false
-	s.recorderOpen, s.transcript = false, ""
+	s.recorderOpen.Set(false)
+	s.transcript = ""
 	s.wave.reset()
 	if index >= 0 && index < len(s.models) {
 		s.draft = s.models[index]
@@ -150,6 +158,7 @@ func (s *voiceModelsState) open(index int) {
 		if preset, ok := backend.VoiceProviderPresetSpec(s.preset); ok {
 			s.presetMode = preset.DefaultMode()
 		}
+		s.formOpen.Set(true)
 		return
 	}
 	// The editor asks for nothing but the service and the model: identity, auth
@@ -161,6 +170,7 @@ func (s *voiceModelsState) open(index int) {
 		s.presetMode = preset.DefaultMode()
 		s.draft = backend.NormalizeVoiceModels([]backend.VoiceModelConfig{preset.Apply(s.draft, s.presetMode)})[0]
 	}
+	s.formOpen.Set(true)
 }
 
 // voiceRowLines is one model row's derived text, cached with the fields it was
@@ -351,11 +361,21 @@ func (a *desktop) fetchVoiceModelList() {
 		return
 	}
 	draft := s.requestDraft()
+	epoch, all := s.fetchEpoch, s.includeAllModels
 	s.fetchBusy, s.fetchNote = true, locales.Text("拉取中…")
+	a.touchUI("voice-fetched")
 	go func() {
-		models, err := a.core.FetchVoiceModelList(draft, s.includeAllModels)
+		models, err := a.core.FetchVoiceModelList(draft, all)
 		a.win.Update(func() {
+			if s.fetchEpoch != epoch || !s.formOpen.Peek() {
+				return
+			}
 			s.fetchBusy = false
+			defer a.touchUI("voice-fetched")
+			if voiceEndpointShape(s.requestDraft()) != voiceEndpointShape(draft) {
+				s.fetchNote = ""
+				return
+			}
 			if err != nil {
 				s.fetchNote = locales.Text("拉取模型列表失败：") + err.Error()
 				return
@@ -366,7 +386,7 @@ func (a *desktop) fetchVoiceModelList() {
 			}
 			s.fetched = models
 			s.fetchEpoch++
-			if s.includeAllModels {
+			if all {
 				s.fetchNote = fmt.Sprintf(locales.Text("已获取全部 %d 个模型，也可以直接输入模型名。"), len(models))
 			} else {
 				s.fetchNote = fmt.Sprintf(locales.Text("已获取 %d 个语音模型；需要看全部模型请勾选「全部」。"), len(models))
@@ -377,7 +397,7 @@ func (a *desktop) fetchVoiceModelList() {
 
 func (a *desktop) saveVoiceModels() {
 	s := a.voiceModels
-	if s == nil || s.busy || s.testBusy || s.recording != nil {
+	if s == nil || s.busy || s.testBusy || s.endpointBusy || s.recording != nil {
 		return
 	}
 	s.draft = s.requestDraft()
@@ -407,10 +427,15 @@ func (a *desktop) testVoiceEndpoint() {
 	}
 	s.endpointBusy = true
 	s.endpointState, s.endpointChecked = locales.Text("正在检查 Endpoint（不会上传录音）…"), false
-	shape := voiceEndpointShape(s.requestDraft())
+	shape, epoch := voiceEndpointShape(s.requestDraft()), s.editEpoch
+	a.touchUI("voice-status")
 	go func() {
 		result, err := a.core.TestNativeVoiceEndpoint(draft)
 		a.win.Update(func() {
+			if s.editEpoch != epoch || !s.formOpen.Peek() {
+				return
+			}
+			defer a.touchUI("voice-status")
 			s.endpointBusy, s.endpointState = false, ""
 			if err != nil {
 				a.notifyError(locales.Text("Endpoint 检查失败：") + err.Error())
@@ -485,40 +510,43 @@ func (a *desktop) openVoiceRecorder() {
 	if s == nil || s.endpointBusy || s.testBusy || !a.endpointVerified(s) {
 		return
 	}
-	s.recorderOpen, s.transcript = true, ""
+	s.transcript = ""
 	s.wave.reset()
 	s.recordState = locales.Text("准备就绪。按下开始后允许麦克风访问，再说一句话。")
+	s.recorderOpen.Set(true)
 }
 
 func (a *desktop) testVoiceModel() {
 	s := a.voiceModels
-	if s == nil || s.busy || s.testBusy || s.recording != nil || !a.endpointVerified(s) {
+	if s == nil || s.busy || s.testBusy || s.recording != nil || !s.recorderOpen.Peek() || !a.endpointVerified(s) {
 		return
 	}
 	s.recordState = locales.Text("正在请求麦克风权限…")
 	s.testBusy = true
+	a.touchVoiceRecorder()
 	go func() {
 		recorder, err := startNativeAudioRecording()
 		if err == nil {
 			err = recorder.Start()
 		}
-		a.win.Update(func() {
+		a.updateRegions([]string{"voice-recorder", "voice-status"}, func() {
 			s.testBusy = false
-			if err != nil {
-				s.recordState = locales.Text("录音启动失败：") + err.Error()
-				return
-			}
-			if !s.formOpen || a.page != "models" || a.modelTab != "语音模型" {
-				go recorder.Cancel()
+			if !s.recorderOpen.Peek() || !s.formOpen.Peek() || a.page != "models" || a.activeModelTab() != modelTabVoice || err != nil {
+				if recorder != nil {
+					go recorder.Cancel()
+				}
+				if err != nil && s.recorderOpen.Peek() {
+					s.recordState = locales.Text("录音启动失败：") + err.Error()
+				}
 				return
 			}
 			s.recording = recorder
-			s.recordStartedAt = time.Now()
-			s.recordSeconds.Store(0)
+			start := time.Now()
+			s.recordSeconds.Set(0)
 			s.recordState = locales.Text("正在录音…")
 			levelWatchStop := make(chan struct{})
 			s.levelWatchStop = levelWatchStop
-			go a.watchVoiceLevels(s, recorder, levelWatchStop)
+			go a.watchVoiceLevels(s, recorder, levelWatchStop, start)
 			s.recordTimer = time.AfterFunc(voiceCaptureMaxDuration, func() {
 				a.win.Update(func() {
 					if s.recording == recorder {
@@ -545,7 +573,8 @@ func (a *desktop) stopVoiceRecording() {
 	s.testBusy = true
 	s.transcript = ""
 	s.recordState = locales.Text("正在处理录音并请求语音模型…")
-	s.recordSeconds.Store(0)
+	s.recordSeconds.Set(0)
+	a.touchVoiceRecorder()
 	draft := s.requestDraft()
 	go func() {
 		audio, err := recorder.Stop()
@@ -577,8 +606,9 @@ func (a *desktop) stopVoiceRecording() {
 						}
 						if text, ok := pending.Load().(string); ok {
 							a.win.Update(func() {
-								if !finished.Load() {
+								if !finished.Load() && s.recorderOpen.Peek() {
 									s.transcript = text
+									a.touchUI("voice-transcript")
 								}
 							})
 						}
@@ -591,8 +621,11 @@ func (a *desktop) stopVoiceRecording() {
 			})
 		}
 		finished.Store(true)
-		a.win.Update(func() {
+		a.updateRegions([]string{"voice-recorder", "voice-status"}, func() {
 			s.testBusy = false
+			if !s.recorderOpen.Peek() {
+				return
+			}
 			if err != nil {
 				s.recordState = locales.Text("转写失败：") + err.Error()
 				return
@@ -614,11 +647,9 @@ func stopVoiceLevelWatch(s *voiceModelsState) {
 	}
 }
 
-// watchVoiceLevels moves the meter and the elapsed label. Levels go straight into the
-// ring the painter reads and the elapsed second into an atomic, so the pump avoids
-// reading mutable UI state. The explicit stop signal retires it when the take ends, even
-// if a hung device never closes the level channel.
-func (a *desktop) watchVoiceLevels(s *voiceModelsState, recorder nativeAudioRecording, stop <-chan struct{}) {
+// watchVoiceLevels writes the meter's ring and posts elapsed seconds to the UI.
+// The stop signal retires it even if a hung device never closes the level channel.
+func (a *desktop) watchVoiceLevels(s *voiceModelsState, recorder nativeAudioRecording, stop <-chan struct{}, start time.Time) {
 	levels := recorder.Levels()
 	// One ticker drives both jobs: the meter wants every tick, the clock counter wants
 	// every sixteenth.
@@ -644,23 +675,25 @@ func (a *desktop) watchVoiceLevels(s *voiceModelsState, recorder nativeAudioReco
 			if ticks = (ticks + 1) % 16; ticks != 0 {
 				continue
 			}
-			seconds := int32(time.Since(s.recordStartedAt) / time.Second)
-			if s.recordSeconds.Swap(seconds) == seconds {
-				continue
-			}
-			if a.win != nil {
-				a.win.Invalidate()
-			}
+			seconds := int(time.Since(start) / time.Second)
+			a.win.Update(func() {
+				if s.levelWatchStop == stop {
+					s.recordSeconds.Set(seconds)
+				}
+			})
 		}
 	}
 }
 
 func (a *desktop) cancelVoiceRecording() {
 	s := a.voiceModels
-	if s == nil || s.recording == nil {
+	if s == nil {
 		return
 	}
-	s.recorderOpen = false
+	s.recorderOpen.Set(false)
+	if s.recording == nil {
+		return
+	}
 	recorder := s.recording
 	s.recording = nil
 	stopVoiceLevelWatch(s)
@@ -669,6 +702,12 @@ func (a *desktop) cancelVoiceRecording() {
 		s.recordTimer = nil
 	}
 	go recorder.Cancel()
+	a.touchVoiceRecorder()
+}
+
+func (a *desktop) touchVoiceRecorder() {
+	a.touchUI("voice-recorder")
+	a.touchUI("voice-status")
 }
 
 func (a *desktop) deleteVoiceModel(index int) {

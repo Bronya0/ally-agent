@@ -118,6 +118,12 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		// surface for its progress and nothing to report.
 		return
 	}
+	defer t.publishChatRows()
+	defer t.publishActivity()
+	if name == "run:context" {
+		a.refreshSessionFooter(t)
+		return
+	}
 	ui := t.uiState()
 	// A retry notice is about the attempt that just failed; it stays up only while
 	// the run waits for the next one. Every other event that reaches this tab
@@ -138,13 +144,13 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			defer a.refreshNativeTray()
 		}
 		t.RunID = str(p, "runId")
-		t.Busy = true
+		a.setConversationBusy(t, true)
 		t.Status = locales.Text("正在连接模型…")
 		if t.CancelRequested && t.RunID != "" {
 			id := t.RunID
 			t.CancelRequested = false
 			a.job(func() error { return a.core.CancelRun(id) })
-			t.Status = locales.Text("正在取消…")
+			t.Status = ""
 		}
 		ui.ThinkingBytes = 0
 		// send already requested the end. Preserve any manual scroll made
@@ -167,6 +173,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			// A summary that replaced the transcript is not this run's answer: the
 			// next delta opens a fresh row instead of growing the summary.
 			if n == 0 || str(t.Messages[n-1], "role") != "assistant" || str(t.Messages[n-1], "toolCallId") != "" || boolOf(t.Messages[n-1], transcriptSummaryFlag) {
+				t.finishChatBody()
 				t.Messages = append(t.Messages, map[string]any{"role": "assistant", "content": ""})
 			}
 			m := t.Messages[len(t.Messages)-1]
@@ -174,6 +181,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			// being copied again on every delta.
 			before := str(m, "content")
 			m["content"] = appendStreamChunk(ui, len(t.Messages)-1, before, content)
+			t.publishChatBody(len(t.Messages)-1, false)
 			if before == "" {
 				// A row that starts drawing may open a history block: the cached
 				// block starts have to know without the transcript growing.
@@ -185,7 +193,12 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			t.Status = locales.Text("正在思考…")
 		}
 	case "tool:start", "tool:update", "tool:result", "tool:error":
+		if name == "tool:start" {
+			t.finishChatBody()
+		}
 		a.applyToolEvent(t, name, p)
+	case "tool:trimmed":
+		a.applyToolTrimmed(t, p)
 	case "ask:ready":
 		ui.ThinkingBytes = 0
 		t.AskID = str(p, "askId")
@@ -200,6 +213,9 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.AskImages = map[string][]preparedAttachment{}
 		ui.AskImageBitmaps = nil
 		ui.AskImageLoading = 0
+		ui.AskImageNext = 0
+		ui.AskPasteText = ""
+		ui.AskPasteQuestion = ""
 		ui.AskSubmitted = false
 		t.Status = locales.Text("等待你的回答")
 	case "ask:closed":
@@ -216,6 +232,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			Attempt:     int(num(p, "attempt")),
 			MaxAttempts: int(num(p, "maxAttempts")),
 			Error:       str(p, "error"),
+			HTTPStatus:  int(num(p, "httpStatus")),
 			KeyIndex:    int(num(p, "keyIndex")),
 			TotalKeys:   int(num(p, "totalKeys")),
 		}
@@ -307,7 +324,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.ThinkingBytes = 0
 		ui.PlanCollapsed = true
 		settleRunningToolMessages(t, str(p, "status"), str(p, "error"))
-		t.Busy = false
+		a.setConversationBusy(t, false)
 		t.RunID = ""
 		t.CancelRequested = false
 		t.AskID = ""
@@ -318,6 +335,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.CompactBusy = false
 		// Release the streaming builder: its buffer aliases the row's content, so
 		// keeping it would hold one extra copy of the whole answer per tab.
+		t.finishChatBody()
 		ui.Stream = nil
 		if name == "run:done" {
 			t.Status = locales.Text("任务完成")
@@ -326,8 +344,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			if msg == "" {
 				msg = locales.Text("运行失败")
 			}
-			t.Status = msg
-			appendRunError(t, msg, str(p, "status"))
+			applyRunFailure(t, msg, str(p, "status"))
 		}
 		idx := lastContentIndex(t.Messages)
 		if idx >= 0 {
@@ -361,15 +378,25 @@ func settleRunningToolMessages(t *conversation, status, reason string) {
 			continue
 		}
 		before := groupItem(call)
+		if readGrepGroupName(call) == "remote_run_command" && sshCommandAwaitingArgs(call) {
+			delete(call, "argsStreaming")
+			t.markHistoryAt(index)
+		}
 		call["status"], call["toolState"] = "success", "tool:result"
 		if status == "error" || status == "cancelled" {
 			call["status"], call["error"] = status, reason
 		}
 		recordToolGroupChange(t, index, before, call)
+		t.refreshTranscriptTool(index, -1)
 	}
 }
 
-func appendRunError(t *conversation, msg, status string) {
+func applyRunFailure(t *conversation, msg, status string) {
+	if status == "cancelled" {
+		t.Status = ""
+		return
+	}
+	t.Status = msg
 	if hasErrorTail(t.Messages, msg) {
 		return
 	}
@@ -395,6 +422,40 @@ func lastContentIndex(messages []map[string]any) int {
 	return -1
 }
 
+func (a *desktop) applyToolTrimmed(t *conversation, p map[string]any) {
+	items, _ := p["trims"].([]any)
+	changed := false
+	for _, item := range items {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		id := str(entry, "toolCallId")
+		reason := str(entry, "reason")
+		if id == "" || reason == "" {
+			continue
+		}
+		index := t.toolCallIndex(id)
+		if index < 0 {
+			continue
+		}
+		m := t.Messages[index]
+		before := groupItem(m)
+		m["trimmedReason"] = reason
+		m["body"] = ""
+		t.toolRev++
+		recordToolGroupChange(t, index, before, m)
+		t.markHistoryAt(index)
+		t.refreshTranscriptTool(index, -1)
+		changed = true
+	}
+	if changed {
+		// The cleared results are no longer in the next request: move the meter
+		// with them instead of waiting for the run to end.
+		a.refreshSessionFooter(t)
+	}
+}
+
 func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any) {
 	t.toolRev++
 	id := str(p, "toolCallId")
@@ -406,28 +467,38 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	if name == "tool:update" && m != nil && (str(m, "status") == "success" || str(m, "status") == "error") {
 		return // a delayed progress event must not overwrite completed arguments/results
 	}
+	previousOwner := t.mountedToolOwner(index)
 	beforeGroup := groupItem(m)
 	if m == nil {
-		invalidateChatSearchAppend(t)
+		invalidateChatSearchToolAppend(t)
 		m = map[string]any{"role": "tool_call", "toolCallId": id}
 		t.Messages = append(t.Messages, m)
 		index = len(t.Messages) - 1
 	}
-	// Ownership also depends on the tool kind and a sub-agent result's ID,
-	// both of which can arrive after this row has already been rendered.
-	beforeKind := toolKind(str(m, "name"))
+	// Tool kind, SSH target and sub-agent identity can arrive after the
+	// transcript has already decided which rows open a block.
+	beforeKind := readGrepGroupName(m)
+	beforeAlias := ""
+	beforeAwaitingSSHArgs := false
+	if beforeKind == "remote_run_command" {
+		beforeAlias = sshCommandAlias(m)
+		beforeAwaitingSSHArgs = sshCommandAwaitingArgs(m)
+	}
 	beforeAgent := ""
 	if beforeKind == "subagent" {
 		beforeAgent = str(toolResult(m), "agentId")
 	}
 	defer func() {
 		recordToolGroupChange(t, index, beforeGroup, m)
-		afterKind := toolKind(str(m, "name"))
-		if beforeKind != afterKind || ((beforeKind == "subagent" || afterKind == "subagent") && beforeAgent != str(toolResult(m), "agentId")) {
+		afterKind := readGrepGroupName(m)
+		if beforeKind != afterKind ||
+			(afterKind == "subagent" && beforeAgent != str(toolResult(m), "agentId")) ||
+			(afterKind == "remote_run_command" && (beforeAlias != sshCommandAlias(m) || beforeAwaitingSSHArgs != sshCommandAwaitingArgs(m))) {
 			t.markHistoryAt(index)
 		}
+		t.refreshTranscriptTool(index, previousOwner)
 	}()
-	for _, k := range []string{"name", "args", "result", "error", "errorCode", "durationMs", "mcpServer", "mcpTool", "purposeField", "argsStreaming"} {
+	for _, k := range []string{"name", "args", "result", "error", "errorCode", "outcome", "durationMs", "mcpServer", "mcpTool", "purposeField", "argsStreaming"} {
 		if v, ok := p[k]; ok {
 			if k == "args" {
 				delete(m, "createPreviewTrimmed")
@@ -450,6 +521,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	}
 	if name == "tool:error" {
 		delete(m, "argsStreaming")
+		delete(m, "result")
 		m["status"] = "error"
 		m["body"] = p["error"]
 	}
@@ -461,6 +533,9 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		m["status"] = "running"
 	}
 	normalizeToolMessage(m)
+	if name == "tool:result" || name == "tool:error" {
+		m["status"] = toolState(m)
+	}
 	if name == "tool:result" {
 		a.attachToolImage(t, m)
 	}
@@ -515,6 +590,11 @@ func (a *desktop) applyPlanUpdate(p map[string]any) {
 		}
 	}
 	a.planRev[sid] = int64(num(p, "revision"))
+	for _, t := range a.tabs {
+		if t.ID == sid && t.UI != nil && t.UI.plan != nil {
+			t.UI.plan.Update(func(n int64) int64 { return n + 1 })
+		}
+	}
 }
 
 func (a *desktop) applyTokenUsage(p map[string]any) {
@@ -529,6 +609,7 @@ func (a *desktop) applyTokenUsage(p map[string]any) {
 		InputTokens:  int(num(p, "inputTokens")),
 		OutputTokens: int(num(p, "outputTokens")),
 	}
+	a.current().publishFooter()
 }
 
 func sameWorkspace(a, b string) bool {
@@ -539,6 +620,7 @@ func sameWorkspace(a, b string) bool {
 }
 
 func (a *desktop) applyServiceUpdate(p map[string]any) {
+	defer a.publishTaskViews()
 	b, _ := json.Marshal(p["service"])
 	var service backend.ServiceInfo
 	if json.Unmarshal(b, &service) != nil || service.ID == "" {
@@ -552,6 +634,7 @@ func (a *desktop) applyServiceUpdate(p map[string]any) {
 		a.tasksF.ServiceChanges[service.ID] = service
 	}
 	if a.tasksF.LogService == service.ID && a.tasksF.LogOpen {
+		defer a.touchUI("task-log")
 		a.tasksF.LogMeta = serviceMeta(service)
 		if a.tasksF.LogComplete {
 			// Event snapshots are only a short tail; do not discard a fetched log.
@@ -578,6 +661,7 @@ func upsertServiceInfo(services []backend.ServiceInfo, service backend.ServiceIn
 }
 
 func (a *desktop) applyMCPStatus(p map[string]any) {
+	defer a.touchUI("mcp")
 	b, _ := json.Marshal(p["servers"])
 	var servers []map[string]any
 	_ = json.Unmarshal(b, &servers)
@@ -586,6 +670,7 @@ func (a *desktop) applyMCPStatus(p map[string]any) {
 }
 
 func (a *desktop) applyScheduledUpdate(p map[string]any) {
+	defer a.publishTaskViews()
 	if id := str(p, "deleted"); id != "" {
 		a.tasks = removeScheduledTask(a.tasks, id)
 		delete(a.tasksF.InstructionOpen, id)
@@ -652,10 +737,13 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	}
 	// A sub-agent row is a message so it keeps its chronological place among
 	// the parent's tool cards; the event stream keeps that row up to date.
+	index := t.subagentIndex(id)
 	var row map[string]any
-	if i := t.subagentIndex(id); i >= 0 {
-		row = t.Messages[i]
+	if index >= 0 {
+		row = t.Messages[index]
 	}
+	previousOwner := t.mountedToolOwner(index)
+	defer func() { t.refreshTranscriptTool(index, previousOwner) }()
 	if name == "sub:blackboard" {
 		if row != nil {
 			applySubagentBlackboard(row, p)
@@ -666,6 +754,7 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 		invalidateChatSearch(t)
 		row = map[string]any{"role": "subagent", "subId": id, "parentToolCallId": str(p, "toolCallId")}
 		t.Messages = append(t.Messages, row)
+		index = len(t.Messages) - 1
 	}
 	if _, hasCounts := p["blackboardSent"]; hasCounts {
 		applySubagentBlackboard(row, p)
@@ -673,7 +762,7 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	// "error" is deliberately absent: a sub:tool:error carries the failing
 	// tool's message, and copying it here marked the whole run failed while it
 	// was still working. Terminal events set the row's error explicitly below.
-	for _, k := range []string{"description", "profile", "status", "maxSteps", "startTime", "stopReason", "summary", "step"} {
+	for _, k := range []string{"description", "profile", "status", "maxSteps", "startTime", "stopReason", "summary", "step", "model", "providerName", "reasoningEffort", "independentModel"} {
 		if v, ok := p[k]; ok {
 			row[k] = v
 		}
@@ -692,7 +781,12 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	switch name {
 	case "sub:spawn":
 		row["status"] = "running"
+	case "sub:compact":
+		row["compacting"] = true
+	case "sub:compacted":
+		delete(row, "compacting")
 	case "sub:done":
+		delete(row, "compacting")
 		row["status"] = "success"
 		if stop := str(p, "stopReason"); strings.Contains(strings.ToLower(stop), "limit") {
 			row["status"] = "partial"
@@ -705,11 +799,19 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 			delete(row, "error")
 		}
 	case "sub:error":
+		delete(row, "compacting")
 		row["status"] = "error"
 		if e := str(p, "error"); e != "" {
 			row["error"] = e
 		}
 	case "sub:tool:start", "sub:tool:result", "sub:tool:error":
+		if name == "sub:tool:start" {
+			latest := describeTool(str(p, "name")).label
+			if purpose := str(p, "purpose"); purpose != "" {
+				latest += " · " + purpose
+			}
+			row["latestTool"] = latest
+		}
 		tools, _ := row["toolCalls"].([]any)
 		var entry map[string]any
 		for _, raw := range tools {
@@ -722,17 +824,19 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 			entry = map[string]any{"toolCallId": str(p, "toolCallId")}
 			tools = append(tools, entry)
 		}
-		for _, field := range []string{"name", "args", "summary", "error", "errorCode", "durationMs", "purposeField"} {
+		for _, field := range []string{"name", "args", "summary", "error", "errorCode", "durationMs", "purposeField", "outcome"} {
 			if v, ok := p[field]; ok {
 				entry[field] = v
 			}
 		}
 		entry["state"] = name
+		entry["toolState"] = strings.TrimPrefix(name, "sub:")
+		entry["status"] = toolState(entry)
 		row["toolCalls"] = tools
 	}
 	if (name == "sub:done" || name == "sub:error") && a.core != nil && a.win != nil {
 		// The backend keeps the full report; pull it once so the expanded card
-		// shows the same text the Vue version did.
+		// can show it.
 		backend.GoSafe("subagent run refresh", func() {
 			runs := a.core.GetSubagents()
 			a.win.Update(func() {
@@ -787,6 +891,7 @@ func (a *desktop) refreshSessionFooter(t *conversation) {
 			ui.FooterLoaded = true
 			ui.Breakdown = breakdown
 			ui.Usage = usage
+			defer t.publishFooter()
 			if breakdown.Total > 0 {
 				t.ContextTokens = breakdown.Total
 			}
@@ -814,11 +919,13 @@ func (a *desktop) refreshGit(t *conversation) {
 			}
 			ui.Git = status
 			ui.GitLoaded = true
+			t.publishFooter()
 		})
 	})
 }
 
 func (a *desktop) applyUpdateEvent(name string, p map[string]any) {
+	defer a.touchUI("update-dialog")
 	if version := str(p, "version"); version != "" && a.upd.Tag != "" && version != a.upd.Tag {
 		return
 	}
@@ -842,13 +949,15 @@ func (a *desktop) applyUpdateEvent(name string, p map[string]any) {
 			a.upd.Tag = str(p, "tag")
 		}
 		a.upd.Progress = 100
-		a.upd.Open = true
+		a.setSurface(&a.upd.Open, true)
+		a.touchUI("update-dialog")
 	case "update:error":
 		// The worker owns Busy until its final callback, preventing an old
 		// error/cancellation from racing with the next download.
 		a.upd.State, a.upd.Error = "error", str(p, "error")
 		if !a.upd.Silent {
-			a.upd.Open = true
+			a.setSurface(&a.upd.Open, true)
+			a.touchUI("update-dialog")
 		}
 	case "update:applied":
 		// ApplyUpdate's completion callback owns saving and then quitting.

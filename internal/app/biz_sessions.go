@@ -511,13 +511,38 @@ func (a *App) SaveSessionIndex(entry SessionIndexEntry) error {
 	return a.writeSessionIndexLocked(replaceSessionIndexEntry(entries, entry))
 }
 
-func (a *App) deleteSessionSnapshot(sessionID string) error {
-	if strings.TrimSpace(sessionID) == "" || a.sessionsDir == "" {
-		return nil
-	}
+func (a *App) deleteSessionRecords(sessionID string) error {
+	// Skipped handoff records are logged after sessionMu is released: the error
+	// logger takes a.mu, and nothing holding a.mu takes sessionMu. The logging
+	// defer is registered first, so it runs after the unlock defer.
+	var unreadable []string
+	defer func() {
+		for _, path := range unreadable {
+			a.logAppError("skip unreadable workspace handoff", "path", path)
+		}
+	}()
 
 	a.sessionMu.Lock()
 	defer a.sessionMu.Unlock()
+
+	// Clean up the derived copies before deleting their source history.
+	if a.sessionsDir != "" {
+		skipped, err := a.deleteSessionWorkspaceHandoffsLocked(sessionID)
+		unreadable = skipped
+		if err != nil {
+			return err
+		}
+	}
+	if a.historiesDir != "" {
+		for _, path := range a.historyDiskPaths(sessionID) {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	if a.sessionsDir == "" {
+		return nil
+	}
 	a.sessionIndexRevision++
 	if path := a.sessionSnapshotPath(sessionID); path != "" {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -920,11 +945,14 @@ func (a *App) legacySessionIndexEntry(sessionID string) SessionIndexEntry {
 func legacySessionSnapshot(sessionID string, history []openai.ChatCompletionMessage) SessionSnapshot {
 	messages := make([]map[string]any, 0, len(history))
 	for _, message := range history {
-		if message.Role == openai.ChatMessageRoleSystem {
+		if message.Role == openai.ChatMessageRoleSystem || isRunStatusNotice(message) {
 			continue
 		}
 		if entries, ok := decodeFastCompactHistory(message); ok {
 			for _, entry := range entries {
+				if isRunStatusNotice(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}) {
+					continue
+				}
 				if entry.Role == openai.ChatMessageRoleUser || entry.Role == openai.ChatMessageRoleAssistant {
 					messages = append(messages, map[string]any{"role": entry.Role, "content": entry.Content, "done": true})
 				} else if entry.Role == "tool_call" {
@@ -1109,23 +1137,33 @@ func (a *App) saveHistory(sessionID string, messages []openai.ChatCompletionMess
 	breakdown := computeLiveBreakdown(inMemory)
 	a.finalizeSessionBreakdown(sessionID, &breakdown, inMemory)
 	a.mu.Lock()
-	state := a.historyCacheStateLocked(sessionID)
-	if state.task != nil {
-		boundary := *state.task
+	var task *historyTaskBoundary
+	if previous := a.historyCacheStateLocked(sessionID).task; previous != nil {
+		boundary := *previous
 		boundary.Start += leadingSystemCount(messages)
-		state.task = projectHistoryTask(resolveHistoryTask(&boundary, messages), messages, inMemory, origins)
+		task = projectHistoryTask(resolveHistoryTask(&boundary, messages), messages, inMemory, origins)
 	}
-	state.revision++
-	a.histories[sessionID] = cloneChatMessages(inMemory)
-	a.liveBreakdown[sessionID] = breakdown
+	a.publishHistoryLocked(sessionID, inMemory, task, breakdown)
 	a.mu.Unlock()
 
 	if a.historiesDir == "" {
 		return nil
 	}
 	disk := sanitizeHistoryMessagesForDisk(inMemory)
+	return a.writeSessionHistory(sessionID, a.modelHistoryForStorage(sessionID, disk, inMemory))
+}
+
+func (a *App) publishHistoryLocked(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, breakdown ContextBreakdown) {
+	state := a.historyCacheStateLocked(sessionID)
+	state.task = task
+	state.revision++
+	a.histories[sessionID] = cloneChatMessages(history)
+	a.liveBreakdown[sessionID] = breakdown
+}
+
+func (a *App) writeSessionHistory(sessionID string, payload any) error {
 	paths := a.historyDiskPaths(sessionID)
-	if err := writeCompressedHistoryPayload(paths[0], a.modelHistoryForStorage(sessionID, disk, inMemory)); err != nil {
+	if err := writeCompressedHistoryPayload(paths[0], payload); err != nil {
 		log.Printf("saveHistory: failed to write %s: %v", paths[0], err)
 		return err
 	}
@@ -1208,11 +1246,12 @@ func writeCompressedHistoryPayload(diskPath string, payload any) error {
 // A per-session load ticket and revision. Release drops the ticket, so an
 // older disk load cannot resurrect a released/deleted session.
 type historyCacheState struct {
-	task              *historyTaskBoundary
-	revision          uint64
-	loading           chan struct{}
-	breakdown         *ContextBreakdown
-	breakdownRevision uint64
+	microcompactNoticeAfter string // Latest tool call ID when cleanup was last offered.
+	task                    *historyTaskBoundary
+	revision                uint64
+	loading                 chan struct{}
+	breakdown               *ContextBreakdown
+	breakdownRevision       uint64
 }
 
 // Caller holds a.mu.

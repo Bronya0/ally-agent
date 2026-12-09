@@ -87,7 +87,7 @@ func (s *reasoningStash) recordToolStatus(scope string, m openai.ChatCompletionM
 	}
 	s.clock++
 	entry.lastUsed = s.clock
-	entry.payload.toolResults[toolStatusIdentity(m)] = !result.OK
+	entry.payload.toolResults[toolStatusIdentity(m)] = result.outcome() != toolSucceeded
 	if len(metadata) > 0 {
 		if entry.payload.toolMetadata == nil {
 			entry.payload.toolMetadata = map[string]toolHistoryMetadata{}

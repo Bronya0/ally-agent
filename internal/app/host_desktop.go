@@ -34,6 +34,10 @@ func (s nativeEventSink) Emit(n string, p any) {
 	}
 }
 
+// LockNativeDataDirectory reserves the directory before the desktop opens any
+// windows that can save preferences. ShutdownNative releases the reservation.
+func (a *App) LockNativeDataDirectory() error { return a.acquireRuntimeLock() }
+
 // StartNative installs the host boundary before starting unchanged Agent services.
 func (a *App) StartNative(ctx context.Context, send func(string, any)) error {
 	a.events = nativeEventSink{send}

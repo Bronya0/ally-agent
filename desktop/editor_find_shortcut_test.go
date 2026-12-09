@@ -4,6 +4,7 @@ package desktop
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -18,11 +19,13 @@ func TestEditorFindTakesTheShortcutWhileAFileIsOpen(t *testing.T) {
 	a := &desktop{ready: true, page: "chat", explorer: true, tabs: []*conversation{conv}}
 	a.workspaceFiles = map[string]*workspaceFile{workspaceKey(workspace): file}
 
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.globalShortcuts(c)
-		editor.View(c.Key("editor-demo"), file.Editor).Grow(1).MinWidth(0)
+		a.globalShortcuts()
+
+		editor.View(file.Editor).Key("editor-demo").Style(s.Grow(1), s.MinWidth(0))
 	}, 900, 500)
 	tester.Key(ui.Cmd, ui.KeyF)
 	tester.Frame()
@@ -30,8 +33,8 @@ func TestEditorFindTakesTheShortcutWhileAFileIsOpen(t *testing.T) {
 	if conv.uiState().Search.Open {
 		t.Fatal("Ctrl+F opened the transcript search behind the file panel")
 	}
-	if a.chatSearchFocus != "" {
-		t.Fatalf("focus = %q, want the editor's own find field", a.chatSearchFocus)
+	if a.focusValue().Peek() != "" {
+		t.Fatalf("focus = %q, want the editor's own find field", a.focusValue().Peek())
 	}
 	// The bar took the keyboard: what is typed goes into its query, and the
 	// editor reports the matches of that query.
@@ -52,14 +55,15 @@ func TestPreviewPanelKeepsTheTranscriptSearch(t *testing.T) {
 	a := &desktop{ready: true, page: "chat", explorer: true, tabs: []*conversation{conv}}
 	a.workspaceFiles = map[string]*workspaceFile{workspaceKey(workspace): file}
 
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.globalShortcuts(c)
+		a.globalShortcuts()
 		if conv.uiState().Search.Open {
-			a.chatSearchBar(c, conv)
+			a.chatSearchBar(conv)
 		}
-		a.composer(c, conv)
+		a.composer(conv)
 	}, 900, 500)
 	tester.Key(ui.Cmd, ui.KeyF)
 

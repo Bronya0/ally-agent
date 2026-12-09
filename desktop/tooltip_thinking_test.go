@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image"
 	"strings"
@@ -16,9 +17,10 @@ func TestCommandTooltipStableDuringThinking(t *testing.T) {
 	conv.uiState().ThinkingBytes = 10000
 	const cmd = "cd /coding/go/src/ally-agent-v2 && rg -n suggestions --glob '*.go' --glob '*.ts' | head -30 && go test -v ./desktop/ | tail -20"
 	msg := map[string]any{"name": "command", "toolCallId": "command-1", "status": "success", "args": `{"command":"` + cmd + `"}`, "result": map[string]any{"ok": true, "stdout": "results"}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		ui.Column(c).Fill().Padding(24).Children(func() { a.toolCard(c, conv, 0, msg); a.composerStatusRow(c, conv) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.toolCard(conv, 0, msg); a.composerStatusRow(conv) })
 	}, 800, 350)
 	// The command outruns the row's summary limit, so the row keeps truncated
 	// text and only the tooltip shows it in full: each has its own text to find,
@@ -27,7 +29,7 @@ func TestCommandTooltipStableDuringThinking(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing anchor: %v", tt.Texts())
 	}
-	tt.Move(anchor.X+anchor.W/2, anchor.Y+anchor.H/2)
+	tt.MoveTo(ui.Point{X: anchor.X + anchor.W/2, Y: anchor.Y + anchor.H/2})
 	tt.Advance(time.Second)
 	tip, ok := tt.Find(cmd)
 	if !ok {
@@ -83,7 +85,7 @@ func TestThinkingTokenCountFollowsModelPhases(t *testing.T) {
 		t.Run(streamEvent, func(t *testing.T) {
 			conv := &conversation{ID: "phases", Busy: true}
 			a := &desktop{tabs: []*conversation{conv}}
-			tester := ui.NewTester(func(c *ui.Context) { a.composerStatusRow(c, conv) }, 400, 80)
+			tester := ui.NewTester(func() { a.composerStatusRow(conv) }, 400, 80)
 			steps := []struct {
 				event   string
 				payload map[string]any
@@ -137,7 +139,7 @@ func TestThinkingAnimationDoesNotRebuildView(t *testing.T) {
 	conv := &conversation{ID: "paint", Busy: true}
 	conv.uiState().ThinkingBytes = 4000
 	builds := 0
-	tt := ui.NewTester(func(c *ui.Context) { builds++; a.composerStatusRow(c, conv) }, 400, 80)
+	tt := ui.NewTester(func() { builds++; a.composerStatusRow(conv) }, 400, 80)
 	tt.Advance(time.Second)
 	before := builds
 	tt.Advance(time.Second)

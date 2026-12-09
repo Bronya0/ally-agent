@@ -186,21 +186,54 @@ func TestFastCompactDoesNotGrowPlainHistory(t *testing.T) {
 func TestFastCompactDropsOpaqueOldReasoningWithoutVisibleSummary(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedChatTestApp(t)
-	a.modelHistoryCodec = nil
-	history := []openai.ChatCompletionMessage{{Role: "user", Content: "first"}, {Role: "assistant", Content: "done"}, {Role: "user", Content: "next"}, {Role: "assistant", Content: "ok"}}
-	cfg := ConfigState{Model: "m", APIFormat: apiFormatOpenAIResponses, responsesPromptCacheKey: openAIResponsesPromptCacheKey("opaque")}
+	block, err := aes.NewCipher(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.modelHistoryCodec = &modelHistoryCodec{protector: oauthTestProtector{gcm}}
+	const sid = "opaque"
+	history := []openai.ChatCompletionMessage{
+		{Role: "user", Content: "first"}, {Role: "assistant", Content: "done"},
+		{Role: "user", Content: "next"},
+		{Role: "user", Content: mcpCatalogContent("lookup", true)},
+		{Role: "assistant", Content: "ok"},
+	}
+	cfg := ConfigState{Model: "m", APIFormat: apiFormatOpenAIResponses, responsesPromptCacheKey: openAIResponsesPromptCacheKey(sid)}
 	key := reasoningReplayKey(cfg, "m")
 	a.reasoningStash.appendResponses(key, responsesMessageKey(0, history[1]), []json.RawMessage{json.RawMessage(`{"type":"reasoning","id":"rs_old","encrypted_content":"opaque","summary":[]}`), json.RawMessage(`{"type":"message","id":"msg_old"}`)})
-	a.reasoningStash.appendResponses(key, responsesMessageKey(1, history[3]), []json.RawMessage{json.RawMessage(`{"type":"message","id":"msg_recent"}`)})
-	a.saveHistory("opaque", history)
-	result, err := a.FastCompactSession("opaque")
+	a.reasoningStash.appendResponses(key, responsesMessageKey(1, history[4]), []json.RawMessage{json.RawMessage(`{"type":"message","id":"msg_recent"}`)})
+	if err := a.saveHistory(sid, history); err != nil {
+		t.Fatal(err)
+	}
+	result, err := a.FastCompactSession(sid)
 	if err != nil || result["changed"] != true {
 		t.Fatal("invisible old reasoning was not compacted")
 	}
-	after := a.loadSessionHistoryCopy("opaque")
+	after := a.loadSessionHistoryCopy(sid)
 	payload := a.reasoningStash.get(key)
+	if len(after) != 3 || after[1].Content != "next" || after[2].Content != "ok" {
+		t.Fatalf("current task or its answer was changed: %+v", after)
+	}
 	if len(payload.responsesNative) != 1 || len(payload.nativeResponses(0, after[2])) != 1 {
 		t.Fatal("opaque old reasoning survived or recent replay was lost")
+	}
+
+	restarted := newIsolatedChatTestApp(t)
+	restarted.historiesDir = a.historiesDir
+	restarted.modelHistoryCodec = a.modelHistoryCodec
+	loaded := restarted.loadSessionHistoryCopy(sid)
+	if !reflect.DeepEqual(loaded, after) {
+		t.Fatalf("restart restored a different history: %+v", loaded)
+	}
+	if replay := restarted.reasoningStash.get(key); replay == nil || len(replay.responsesNative) != 1 || len(replay.nativeResponses(0, loaded[2])) != 1 {
+		t.Fatal("restart did not restore the retained Responses replay")
+	}
+	if task := restarted.historyTaskFor(sid, loaded); task == nil || task.Start != 1 {
+		t.Fatalf("restart restored task boundary %+v, want start=1", task)
 	}
 }
 
@@ -328,6 +361,7 @@ func TestAutoCompactRecentRefreshesPrefixAndPreservesCurrentReports(t *testing.T
 	a.modelHistoryCodec = nil
 	cfg := a.config.Clone()
 	writeTestFile(t, cfg.Workspace, "AGENTS.md", "rule-v1")
+	writeTestFile(t, cfg.Workspace, "original-dir/source.txt", "existing")
 	const sid = "auto"
 	history := fastCompactFixture()
 	previous := history[:20]
@@ -346,7 +380,7 @@ func TestAutoCompactRecentRefreshesPrefixAndPreservesCurrentReports(t *testing.T
 	prefix := a.buildSystemContextMessages(sid, cfg, nil)
 	request := append(cloneChatMessages(prefix), history...)
 	writeTestFile(t, cfg.Workspace, "AGENTS.md", "rule-v2")
-	writeTestFile(t, cfg.Workspace, "new-file.txt", "new")
+	writeTestFile(t, cfg.Workspace, "new-dir/file.txt", "new")
 	compacted, payload, err := a.compactRunHistory(context.Background(), cfg, sid, compactReasonThreshold, ChatRequest{Message: history[20].Content}, request, 50000)
 	if err != nil || payload["tier"] != "fast" {
 		t.Fatalf("local compaction failed: %v %v", payload, err)
@@ -355,7 +389,7 @@ func TestAutoCompactRecentRefreshesPrefixAndPreservesCurrentReports(t *testing.T
 	if prefixCount != len(prefix) || !strings.Contains(compacted[0].Content, "rule-v2") || strings.Contains(compacted[0].Content, "rule-v1") {
 		t.Fatal("local compaction reused stale project instructions")
 	}
-	if !strings.Contains(compacted[1].Content, "new-file.txt") {
+	if prefixCount != 2 || !strings.Contains(compacted[1].Content, "new-dir/") {
 		t.Fatal("local compaction reused the stale workspace map cache")
 	}
 	if !reflect.DeepEqual(compacted[prefixCount+1:], history[20:]) {

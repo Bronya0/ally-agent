@@ -57,11 +57,7 @@ func (a *App) apiHandleCreateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := a.apiModelConfig(r, body.ModelIndex)
 	if err != nil {
-		status := http.StatusBadRequest
-		if toolErrorCode(err) == "E_MODEL_IDENTITY" {
-			status = http.StatusConflict
-		}
-		apiWriteError(w, status, err.Error())
+		apiWriteError(w, apiModelErrorStatus(err), err.Error())
 		return
 	}
 	cfg = a.runtimeConfig(cfg)

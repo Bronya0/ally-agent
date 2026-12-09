@@ -8,7 +8,7 @@ import (
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func (a *desktop) trayMenuItems() []uikit.TrayItem {
@@ -21,14 +21,14 @@ func (a *desktop) trayMenuItems() []uikit.TrayItem {
 		id := tab.ID
 		name := sessionTabLabel(tab)
 		icon, state := trayTabStatus(tab)
-		color := ui.Hex("#9ca3af")
+		color := s.Hex("#9ca3af")
 		switch icon {
 		case "refresh":
-			color = ui.Hex("#eab308")
+			color = s.Hex("#eab308")
 		case "check":
-			color = ui.Hex("#22a55a")
+			color = s.Hex("#22a55a")
 		case "alert":
-			color = ui.Hex("#dc4545")
+			color = s.Hex("#dc4545")
 		}
 		tabs = append(tabs, uikit.TrayItem{Key: "tab:" + id, Label: short(name, 30),
 			AccessibilityLabel: name + " · " + state, Icon: iconImage(icon), StatusColor: color,

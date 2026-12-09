@@ -26,6 +26,10 @@ type fastCompactEntry struct {
 	ToolCallID string `json:"toolCallId,omitempty"`
 	Purpose    string `json:"purpose,omitempty"`
 	Status     string `json:"status,omitempty"`
+	// Archiving removes result bodies and addresses. Keep the observations
+	// that counted toward the quota and the end of each successful clear batch.
+	CleanupResult bool `json:"cleanupResult,omitempty"`
+	CleanupReset  bool `json:"cleanupReset,omitempty"`
 }
 
 type fastCompactCandidate struct {
@@ -71,7 +75,7 @@ func locateHistoryUser(messages []openai.ChatCompletionMessage, ordinal int, exp
 	for i, m := range messages {
 		if entries, ok := decodeFastCompactHistory(m); ok {
 			for j, entry := range entries {
-				if entry.Role != openai.ChatMessageRoleUser {
+				if entry.Role != openai.ChatMessageRoleUser || isRunStatusNotice(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}) {
 					continue
 				}
 				if match(entry.Content) {
@@ -82,7 +86,7 @@ func locateHistoryUser(messages []openai.ChatCompletionMessage, ordinal int, exp
 				}
 				seen++
 			}
-		} else if m.Role == openai.ChatMessageRoleUser {
+		} else if m.Role == openai.ChatMessageRoleUser && !isRunStatusNotice(m) {
 			if match(textFromMessage(m)) {
 				messageIndex, entryIndex = i, -1
 				if expected == "" {
@@ -121,9 +125,20 @@ func (a *App) prepareFastCompactHistory(ctx context.Context, sessionID string, h
 		after = before
 	}
 	prefix := a.getContextBreakdown(sessionID, "")
-	candidate.result["tokensBefore"] = prefix.SystemPrompt + prefix.ToolSchemas + before.Total
-	candidate.result["tokensAfter"] = prefix.SystemPrompt + prefix.ToolSchemas + after.Total
-	return candidate, nil
+	// Same basis as commitFastCompactHistory: the request also carries the
+	// workspace handoff and, before the first catalog message, the pending
+	// catalog. Compaction drops the handoff, so only the before figure has it.
+	beforeTotal := prefix.SystemPrompt + prefix.ToolSchemas + prefix.WorkspaceHandoff + before.Total
+	if before.MCPCatalog == 0 {
+		beforeTotal += prefix.MCPCatalog
+	}
+	afterTotal := prefix.SystemPrompt + prefix.ToolSchemas + after.Total
+	if after.MCPCatalog == 0 {
+		afterTotal += prefix.MCPCatalog
+	}
+	candidate.result["tokensBefore"] = beforeTotal
+	candidate.result["tokensAfter"] = afterTotal
+	return candidate, ctx.Err()
 }
 
 // Pure projection shared by explicit compaction and persistence. It does not
@@ -159,13 +174,14 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 		out = append(out, encodeFastCompactHistory(entries))
 		entries = nil
 	}
+	cleanupInBatch := false
 	for i, m := range history[:cutoff] {
 		if i%64 == 0 {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 		}
-		if isMcpCatalogMessage(m) {
+		if isMcpCatalogMessage(m) || isRunStatusNotice(m) {
 			continue
 		}
 		if isFastCompactHistory(m) {
@@ -240,7 +256,12 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 			if m.ToolCallID == latestPlanID && m.Content != toolResultPlaceholder {
 				content += "\n\n" + m.Content // Latest structured plan is durable task state.
 			}
-			entry := fastCompactEntry{Role: "tool_call", Content: content, Name: call.Function.Name, ToolCallID: call.ID, Purpose: meta.Purpose, Status: status}
+			cleanupInBatch = cleanupInBatch || isSuccessfulMicrocompactReceipt(m.Content)
+			entry := fastCompactEntry{Role: "tool_call", Content: content, Name: call.Function.Name, ToolCallID: call.ID, Purpose: meta.Purpose, Status: status, CleanupResult: countsForMicrocompactQuota(m.Content)}
+			if i+1 == cutoff || history[i+1].Role != openai.ChatMessageRoleTool {
+				entry.CleanupReset = cleanupInBatch
+				cleanupInBatch = false
+			}
 			entries = append(entries, entry)
 			toolEntries[i] = entry
 			tools[call.ID] = content
@@ -282,45 +303,44 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 	}}, ctx.Err()
 }
 
+func (c *fastCompactCandidate) replayOffset(history []openai.ChatCompletionMessage) int {
+	offset := 0
+	for _, m := range history[:c.cutoff] {
+		if m.Role == openai.ChatMessageRoleAssistant {
+			offset++
+		}
+	}
+	return offset
+}
+
 // commitFastCompactHistory applies a candidate only after its caller accepts
 // the rewrite. Automatic compaction can discard an insufficient candidate and
 // summarize the untouched history instead.
-func (a *App) commitFastCompactHistory(sessionID string, history []openai.ChatCompletionMessage, candidate *fastCompactCandidate) map[string]any {
+func (a *App) commitFastCompactHistory(sessionID string, history []openai.ChatCompletionMessage, candidate *fastCompactCandidate) (map[string]any, error) {
 	if !candidate.messageChange {
-		return candidate.result
+		return candidate.result, nil
 	}
 	prefixBefore := a.getContextBreakdown(sessionID, "")
 	before := computeLiveBreakdown(history)
-	beforeTotal := prefixBefore.SystemPrompt + prefixBefore.ToolSchemas + before.Total
+	beforeTotal := prefixBefore.SystemPrompt + prefixBefore.ToolSchemas + prefixBefore.WorkspaceHandoff + before.Total
 	if before.MCPCatalog == 0 {
 		beforeTotal += prefixBefore.MCPCatalog
 	}
-	a.reasoningStash.retainFastCompactTail(sessionID, history, candidate.history, candidate.cutoff)
-	result := candidate.result
-	// Rewrites must invalidate measurement anchors even when the message
-	// count stays unchanged. The next request establishes a new prefix baseline.
-	a.clearContextAnchor(sessionID)
-	a.invalidateSessionContextLock(sessionID)
-	a.refreshSessionPromptPrefix(sessionID)
+	var task *historyTaskBoundary
 	if candidate.tailStart < len(candidate.history) {
-		m := candidate.history[candidate.tailStart]
-		a.mu.Lock()
-		a.historyCacheStateLocked(sessionID).task = &historyTaskBoundary{Start: candidate.tailStart, Key: historyTaskKey(m)}
-		a.mu.Unlock()
+		task = &historyTaskBoundary{Start: candidate.tailStart, Key: historyTaskKey(candidate.history[candidate.tailStart])}
 	}
-	a.saveHistory(sessionID, candidate.history)
-	// Save recalculates the same live message categories for a running session.
-	after := computeLiveBreakdown(candidate.history)
-	a.mu.Lock()
-	if _, live := a.liveBreakdown[sessionID]; live {
-		a.liveBreakdown[sessionID] = after
+	if err := a.saveCompactedHistory(sessionID, candidate.history, task, candidate.replayOffset(history), func() {
+		a.reasoningStash.retainFastCompactTail(sessionID, history, candidate.history, candidate.cutoff, candidate.tailStart)
+	}); err != nil {
+		return nil, err
 	}
-	a.mu.Unlock()
 
+	result := candidate.result
 	// Compare the old and rebuilt prefixes using the same text-estimate basis.
 	result["tokensBefore"] = beforeTotal
 	result["tokensAfter"] = a.getContextBreakdown(sessionID, "").Total
-	return result
+	return result, nil
 }
 
 func (a *App) fastCompactHistory(ctx context.Context, sessionID string, history []openai.ChatCompletionMessage, tokensBefore int) (map[string]any, error) {
@@ -328,7 +348,7 @@ func (a *App) fastCompactHistory(ctx context.Context, sessionID string, history 
 	if err != nil {
 		return nil, err
 	}
-	return a.commitFastCompactHistory(sessionID, history, candidate), nil
+	return a.commitFastCompactHistory(sessionID, history, candidate)
 }
 
 func fastCompactLeavesLessThanHalf(tokensBefore, tokensAfter int) bool {

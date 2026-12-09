@@ -85,6 +85,7 @@ func (kind workspaceFileKind) hasMarkupToggle() bool {
 }
 
 func (a *desktop) setExplorerOpen(open bool) {
+	defer a.publishRoute()
 	if a.explorer == open {
 		return
 	}
@@ -101,7 +102,7 @@ func (a *desktop) setExplorerOpen(open bool) {
 // Called only after a current load completes on the UI thread. A tool can be
 // clicked before its file is created or after deletion; neither case replaces
 // the existing editor with an empty or broken preview.
-func (a *desktop) handleFileLoadError(root, path string, kind workspaceFileKind, expected *workspaceFile, err error, groups ...int) {
+func (a *desktop) handleFileLoadError(root, path string, kind workspaceFileKind, err error, groups ...int) {
 	if kind.hasMediaPlayer() {
 		if media := a.mediaPlayback[workspaceKey(root)]; media != nil && media.autoplay {
 			media.playing, media.autoplay = false, false
@@ -112,9 +113,6 @@ func (a *desktop) handleFileLoadError(root, path string, kind workspaceFileKind,
 		return
 	}
 	if kind.hasWebViewPreview() {
-		if expected != nil {
-			a.releaseWorkspaceDocument(root, expected)
-		}
 		failed := &workspaceFile{Path: path, PreviewError: err.Error(), Editor: emptyFileEditor()}
 		a.editorDocuments(root)[editorDocumentKey(path)] = failed
 		group := a.editorGroupIndex(root)

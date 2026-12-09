@@ -6,6 +6,7 @@ import (
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	"fmt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"slices"
 	"sort"
@@ -27,30 +28,36 @@ func toggledDisabledItem(items []string, id string, enabled bool) []string {
 	return result
 }
 
-func (a *desktop) settingsContextLoading(c *ui.Context) {
-	a.settingsCard(c, "settings-context-sources", locales.Text("上下文加载"), locales.Text("默认开启；离开设置后保存，仅新会话生效。关闭自动加载不限制按需读取文件。"), func() {
+func (a *desktop) settingsContextLoading() {
+	a.settingsCard("settings-context-sources", locales.Text("上下文加载"), locales.Text("默认开启；离开设置后保存，仅新会话生效。关闭自动加载不限制按需读取文件。"), func() {
 		for _, option := range contextLoadingOptions {
 			enabled := a.configDraft.ContextEnabled(option.ID)
-			if control := a.settingsSwitch(c, "context-"+option.ID, locales.Text(option.Label), locales.Text(option.Description), &enabled); control.Changed() {
+
+			a.settingsSwitch("context-"+option.ID, locales.Text(option.Label), locales.Text(option.Description), &enabled).OnChange(func() {
 				if enabled {
 					a.configDraft.DisabledContext = toggledDisabledItem(a.configDraft.DisabledContext, option.ID, true)
-					continue
+					return
 				}
 				// Every source carries the same consequence, so one shared warning
 				// covers all of them instead of a paragraph per switch.
 				a.settings.ContextLoadingToDisable = option.ID
-				a.settings.ContextLoadingConfirmOpen = true
-			}
+				a.setSurface(&a.settings.ContextLoadingConfirmOpen, true)
+				a.touchUI("settings")
+			})
 		}
-		fieldNote(c, locales.Text("内置系统规则和平台环境始终加载。MCP 连接与工具权限由 MCP 页管理。"), a.secondaryInk())
-		fieldNote(c, fmt.Sprintf(locales.Text("自动加载合计上限 %d KiB；超限会提示，不静默丢弃项目规则或清单项。"), backend.AutomaticContextBudgetBytes/1024), a.secondaryInk())
+		fieldNote(locales.Text("内置系统规则和平台环境始终加载。MCP 连接与工具权限由 MCP 页管理。"), a.secondaryInk())
+		fieldNote(fmt.Sprintf(locales.Text("自动加载合计上限 %d KiB；超限会提示，不静默丢弃项目规则或清单项。"), backend.AutomaticContextBudgetBytes/1024), a.secondaryInk())
 	})
-	a.settingsContextCompact(c)
-	a.settingsCard(c, "settings-context-tools", locales.Text("内置工具 Schema"), locales.Text("每个工具单独控制，新会话生效；核心文件与命令工具始终可用。"), func() {
-		ui.Collapsible(c.Key("settings-builtin-tools"), locales.Text("内置工具开关"), &a.contextToolsOpen, func() {
-			uikit.Input(c.Key("settings-builtin-search"), &a.builtinToolSearch).Placeholder(locales.Text("搜索")).FillWidth()
-			a.builtinToolsGrid(c)
-		}).FillWidth()
+	a.settingsContextCompact()
+	a.settingsCard("settings-context-tools", locales.Text("内置工具 Schema"), locales.Text("每个工具单独控制，新会话生效；核心文件与命令工具始终可用。"), func() {
+
+		open, commit := uikit.Bind(&a.contextToolsOpen)
+		ui.Collapsible(locales.Text("内置工具开关"), open, func() {
+
+			uikit.Input(&a.builtinToolSearch).Placeholder(locales.Text("搜索")).Key("settings-builtin-search").Style(style.Width(style.Fill))
+			a.builtinToolsGrid()
+		}).Key("settings-builtin-tools").OnChange(commit).
+			Style(style.Width(style.Fill))
 	})
 }
 
@@ -58,9 +65,9 @@ func (a *desktop) settingsContextLoading(c *ui.Context) {
 // is shortened before a request, and how long the summary may take. It reads and
 // writes the same draft fields as before, so moving it changes nothing about
 // what gets saved.
-func (a *desktop) settingsContextCompact(c *ui.Context) {
-	a.settingsCard(c, "settings-context", locales.Text("上下文管理"), locales.Text("在接近上下文上限时精简历史，为后续任务留出空间。"), func() {
-		a.settingsRow(c, "compact-method-row", locales.Text("上下文自动压缩方式"), locales.Text("全文总结调用模型；本地裁剪优先在本机精简。悬浮选择框查看详情，修改对新任务生效。"), settingsControlWidth, func() ui.Element {
+func (a *desktop) settingsContextCompact() {
+	a.settingsCard("settings-context", locales.Text("上下文管理"), locales.Text("在接近上下文上限时精简历史，为后续任务留出空间。"), func() {
+		a.settingsRow("compact-method-row", locales.Text("上下文自动压缩方式"), locales.Text("全文总结调用模型；本地裁剪优先在本机精简。悬浮选择框查看详情，修改对新任务生效。"), settingsControlWidth, func() ui.Element {
 			stored := a.configDraft.AutoCompactMethod
 			method := stored
 			if method == "" {
@@ -70,15 +77,16 @@ func (a *desktop) settingsContextCompact(c *ui.Context) {
 			for i, option := range autoCompactOptions {
 				options[i] = uikit.Option{Value: option.Value, Label: locales.Text(option.Label)}
 			}
-			control := uikit.SelectField(c.Key("compact-method"), &method, options, a.secondaryInk()).Label(locales.Text("压缩方式")).FillWidth()
+
+			control := uikit.SelectField(&method, options, a.secondaryInk()).Key("compact-method").Label(locales.Text("压缩方式")).Style(style.Width(style.Fill))
 			if method != stored && method != "" {
 				a.configDraft.AutoCompactMethod = method
 			}
-			return uikit.Tooltip(c, control, locales.Text("全文总结：调用模型生成摘要。本地裁剪：保留最近一轮完整任务，旧工具只留目的与结果元信息，移除旧推理，保留用户消息和助手回复正文；减不下来时自动回退到全文总结。"))
+			return uikit.Tooltip(control, locales.Text("全文总结：调用模型生成摘要。本地裁剪：保留最近一轮完整任务，旧工具只留目的与结果元信息，移除旧推理，保留用户消息和助手回复正文；减不下来时自动回退到全文总结。"))
 		})
-		a.settingsCompactThreshold(c)
-		a.settingsRow(c, "compact-timeout-row", locales.Text("压缩超时时间"), locales.Text("等待摘要生成的最长时间；30–3600 秒，默认 180 秒。"), settingsNumberWidth, func() ui.Element {
-			return uikit.NumberInput(c, "compact-timeout", locales.Text("压缩超时时间"), &a.settings.CompactTimeout, 30, 3600, 30, a.secondaryInk())
+		a.settingsCompactThreshold()
+		a.settingsRow("compact-timeout-row", locales.Text("压缩超时时间"), locales.Text("等待摘要生成的最长时间；30–3600 秒，默认 180 秒。"), settingsNumberWidth, func() ui.Element {
+			return uikit.NumberInput("compact-timeout", locales.Text("压缩超时时间"), &a.settings.CompactTimeout, 30, 3600, 30, a.secondaryInk())
 		})
 	})
 }
@@ -102,7 +110,7 @@ func (a *desktop) focusBuiltinToolsSettings() {
 // contextLoadingConfirmDialog warns once for every optional source: turning one
 // off has the same consequence whichever one it is, so the wording lives here
 // instead of beside each switch.
-func (a *desktop) contextLoadingConfirmDialog(c *ui.Context) {
+func (a *desktop) contextLoadingConfirmDialog() {
 	if !a.settings.ContextLoadingConfirmOpen {
 		return
 	}
@@ -115,24 +123,26 @@ func (a *desktop) contextLoadingConfirmDialog(c *ui.Context) {
 		}
 	}
 	closeDialog := func() {
-		a.settings.ContextLoadingConfirmOpen = false
+		a.setSurface(&a.settings.ContextLoadingConfirmOpen, false)
+		a.touchUI("settings")
 		a.settings.ContextLoadingToDisable = ""
 	}
-	dialog := modalCard(c.Key("context-loading-confirm"), &a.settings.ContextLoadingConfirmOpen, widthModalSmall, func() {
-		modalTitle(c, fmt.Sprintf(locales.Text("关闭「%s」？"), label), "")
-		ui.Text(c, locales.Text("关闭只对之后的新会话生效，已有对话保持原样；这些会话会缺少这类自动上下文，模型可能因此忽略项目约定、个人偏好或项目教训。它仍可主动读取对应文件，所以关闭不等于禁止访问。建议只关掉确定用不上的项。")).
-			FontSize(fsSmall).TextColor(a.secondaryInk()).LineHeight(1.5).Selectable()
-		modalActions(c, func() {
-			flat(c, locales.Text("取消")).OnClick(closeDialog)
-			primary(c, locales.Text("仍然关闭")).OnClick(func() {
+
+	a.modalCard(&a.settings.ContextLoadingConfirmOpen, widthModalSmall, func() {
+		modalTitle(fmt.Sprintf(locales.Text("关闭「%s」？"), label), "")
+
+		ui.Text(locales.Text("关闭只对之后的新会话生效，已有对话保持原样；这些会话会缺少这类自动上下文，模型可能因此忽略项目约定、个人偏好或项目教训。它仍可主动读取对应文件，所以关闭不等于禁止访问。建议只关掉确定用不上的项。")).
+			Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.LineHeight(1.5)).Selectable()
+		modalActions(func() {
+			flat(locales.Text("取消")).OnClick(closeDialog)
+			primary(locales.Text("仍然关闭")).OnClick(func() {
 				a.configDraft.DisabledContext = toggledDisabledItem(a.configDraft.DisabledContext, id, false)
 				closeDialog()
 			})
 		})
-	})
-	if dialog.Dismissed() || !a.settings.ContextLoadingConfirmOpen {
+	}, func() {
 		a.settings.ContextLoadingToDisable = ""
-	}
+	})
 }
 
 // builtinToolKey identifies one filtered, sorted grid: the search text plus a
@@ -206,52 +216,54 @@ func (a *desktop) builtinToolListsFor(key builtinToolKey) builtinToolLists {
 	return lists
 }
 
-func (a *desktop) builtinToolsGrid(c *ui.Context) {
+func (a *desktop) builtinToolsGrid() {
 	// The column repeats the page's own gap and carries the grid's memo: the
 	// built-in list is filtered and sorted once per change, not once per repaint.
-	holder := ui.Column(c.Key("builtin-tools-list")).Gap(gapInline)
+	holder := ui.Column().Key("builtin-tools-list").Style(style.Gap(gapInline))
 	query := strings.ToLower(strings.TrimSpace(a.builtinToolSearch))
-	lists := memoAt[memoOf[builtinToolKey, builtinToolLists]](holder, "builtin-tools").get(builtinToolKeyFor(a.toolInventory, query), a.builtinToolListsFor)
+	lists := new(memoOf[builtinToolKey, builtinToolLists]).get(builtinToolKeyFor(a.toolInventory, query), a.builtinToolListsFor)
 	holder.Children(func() {
 		core, rest := lists.core, lists.rest
 		render := func(tool backend.ToolDefinitionSummary) {
-			rowCard(c, "builtin-"+tool.Name, func() {
-				ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-					uikit.Tooltip(c, ui.Text(c, builtinToolLabel(tool.Name)).FontSize(fsSmall).Bold(), tool.Name)
-					ui.Spacer(c)
+			rowCard("builtin-"+tool.Name, func() {
+				ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+					uikit.Tooltip(ui.Text(builtinToolLabel(tool.Name)).Style(style.FontSize(fsSmall), style.FontWeight(style.Bold)), tool.Name)
+					ui.Spacer()
 					enabled := !slices.Contains(a.configDraft.DisabledTools, tool.Name) && tool.AvailabilityReason == ""
 					if tool.Protected {
 						enabled = true
 					}
 					if tool.Protected {
-						uikit.SwitchNative(c.Key("builtin-switch-"+tool.Name), &enabled).Disabled(true).Label(tool.Name)
+
+						uikit.Switch(&enabled, "").Key("builtin-switch-" + tool.Name).Disabled(true).Label(tool.Name)
 					} else {
-						uikit.SwitchNative(c.Key("builtin-switch-"+tool.Name), &enabled).Label(tool.Name).OnClick(func() { a.setBuiltinToolEnabled(tool, enabled) })
+						uikit.Switch(&enabled, "").Key("builtin-switch-" + tool.Name).Label(tool.Name).OnChange(func() { a.setBuiltinToolEnabled(tool, enabled) })
 					}
 				})
-				ui.Row(c).Gap(gapInline).AlignItems(ui.Center).Children(func() {
-					neutralChip(c, tool.Name)
+				ui.Row().Style(style.Gap(gapInline), style.Align(style.Center)).Children(func() {
+					neutralChip(tool.Name)
 					if tool.Protected {
-						fieldNote(c, locales.Text("核心工具，不可停用"), a.secondaryInk())
+						fieldNote(locales.Text("核心工具，不可停用"), a.secondaryInk())
 					}
 				})
 			})
 		}
+
 		if len(core) > 0 {
-			fieldNote(c, locales.Text("核心工具始终可用。"), a.secondaryInk())
-			ui.Grid(c.Key("builtin-core")).Columns(3).Gap(gapField).Children(func() {
+			fieldNote(locales.Text("核心工具始终可用。"), a.secondaryInk())
+			ui.Box().Key("builtin-core").Style(style.Columns(style.Repeat(3, style.Fr(1))), style.Gap(gapField)).Children(func() {
 				for _, tool := range core {
 					render(tool)
 				}
 			})
 		}
-		ui.Grid(c.Key("builtin-rest")).Columns(3).Gap(gapField).Children(func() {
+		ui.Box().Key("builtin-rest").Style(style.Columns(style.Repeat(3, style.Fr(1))), style.Gap(gapField)).Children(func() {
 			for _, tool := range rest {
 				render(tool)
 			}
 		})
 		if len(core)+len(rest) == 0 {
-			emptyState(c, locales.Text("没有匹配的工具"), "", a.secondaryInk())
+			emptyState(locales.Text("没有匹配的工具"), "", a.secondaryInk())
 		}
 	})
 }

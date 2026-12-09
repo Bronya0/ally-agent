@@ -5,7 +5,7 @@ package desktop
 
 import (
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
-func configureWindowFrame(win *mygo.Window, header ui.Color) {}
+func configureWindowFrame(win *mygo.Window, header s.Color) {}

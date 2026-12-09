@@ -4,6 +4,7 @@ package desktop
 import (
 	"ally-dev/locales"
 	"encoding/json"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"strings"
 )
@@ -52,11 +53,14 @@ func retainLocalCommandSummary(m map[string]any) {
 // Command cards and local-compaction excerpts use the same projection.
 func toolOutcomeSummary(result map[string]any) map[string]any {
 	summary := map[string]any{}
-	for _, key := range []string{"ok", "exitCode", "timedOut", "promotedToService", "cancelled", "durationMs", "elapsedMs", "errorCode"} {
+	for _, key := range []string{"outcome", "ok", "exitCode", "exitSignal", "remoteExitUnconfirmed", "timedOut", "promotedToService", "cancelled", "durationMs", "elapsedMs", "errorCode"} {
 		switch value := result[key].(type) {
 		case string, bool, int, int64, float32, float64:
 			summary[key] = value
 		}
+	}
+	if text := str(result, "outputWarning"); text != "" {
+		summary["outputWarning"] = short(text, 720)
 	}
 	if text := str(result, "error"); text != "" {
 		summary["error"] = short(text, 300)
@@ -108,27 +112,32 @@ func (a *desktop) loadCommandDetail(t *conversation, index int, key string) {
 	}()
 }
 
-func (a *desktop) commandDetailView(c *ui.Context, t *conversation, index int, key string, args, m map[string]any) {
+func (a *desktop) commandDetailView(t *conversation, index int, key string, args, m map[string]any) {
 	detail := t.uiState().CommandDetails[key]
+
 	if detail == nil || detail.Loading {
-		ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c).Size(12, 12)
-			ui.Text(c, locales.Text("正在读取上下文结果…")).FontSize(fsSmall).TextColor(a.secondaryInk())
+		ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
+			ui.Spinner().Style(s.Width(12), s.Height(12))
+
+			ui.Text(locales.Text("正在读取上下文结果…")).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
 		})
 		return
 	}
+
 	if detail.Error != "" {
-		ui.Text(c, detail.Error).FontSize(fsSmall).TextColor(a.secondaryInk())
-		flat(c, locales.Text("重试")).OnClick(func() { delete(t.uiState().CommandDetails, key); a.loadCommandDetail(t, index, key) })
+
+		ui.Text(detail.Error).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
+		flat(locales.Text("重试")).OnClick(func() { delete(t.uiState().CommandDetails, key); a.loadCommandDetail(t, index, key) })
 		return
 	}
-	a.toolBody(c, t, index, "command", args, detail.Result, m)
+	a.toolBody(t, index, "command", args, detail.Result, m)
 }
 
 func publishCommandDetail(t *conversation, sessionID, key string, detail *commandDetail, content string, err error) bool {
 	if t.ID != sessionID || !t.uiState().ToolOpen[key] || t.uiState().CommandDetails[key] != detail {
 		return false
 	}
+	defer t.refreshTranscriptTool(detail.Index, -1)
 	detail.Loading = false
 	if err != nil {
 		detail.Error = err.Error()
@@ -146,13 +155,13 @@ func releaseCommandDetails(t *conversation) {
 	st.CommandDetails = nil
 }
 
-// A command can be opened again from model context. Once its history page is
-// gone, release its duplicate output and close the child disclosure together,
-// so returning to the page cannot leave a spinner waiting for a dropped cache.
-func releaseCommandDetailsOutsideWindow(t *conversation, start, end int) {
+// Command details are loaded on demand from the model history, never cached
+// for every row a reader passed. Folded children share the visible card owner.
+func (t *conversation) releaseCommandDetailsForRow(owner int) {
 	st := t.uiState()
+	rows := t.cachedTranscriptRows()
 	for key, detail := range st.CommandDetails {
-		if detail == nil || detail.Index < start || detail.Index >= end {
+		if detail == nil || rows.toolOwner(detail.Index) == owner {
 			delete(st.CommandDetails, key)
 			delete(st.ToolOpen, key)
 		}

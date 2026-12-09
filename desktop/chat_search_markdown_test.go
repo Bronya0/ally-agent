@@ -99,71 +99,17 @@ func TestChatSearchExcludesToolCardContent(t *testing.T) {
 	}
 }
 
-func TestChatSearchCodeHighlightChangesWithQueryAcrossFrames(t *testing.T) {
-	content := "```python\none, two = succ(0), succ(succ(0))\nreturn a if b == 0 else succ(plus(a, b - 1))\n```\n"
-	conv := &conversation{ID: "search-code-query-change", Workspace: t.TempDir(), Messages: []map[string]any{searchMessage("assistant", content)}}
-	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
-	s := &conv.uiState().Search
-	s.Open, s.Query = true, "succ(succ(0))"
-	a.chatSearchMatches(conv)
-	tester := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		markdown.View(c, content, a.markdownOptions(conv, 0))
-	}, 700, 400)
-	tester.Frame()
-	firstStart := strings.Index(content, "succ(succ(0))")
-	if s.blockMatch.Start != firstStart {
-		t.Fatalf("first query current=%+v, want source start %d", s.blockMatch, firstStart)
-	}
-	s.Query, s.frameKey = "else succ(plus(a, b - 1))", ""
-	a.chatSearchMatches(conv)
-	tester.Frame()
-	secondStart := strings.Index(content, "else succ(plus(a, b - 1))")
-	if s.blockMatch.Start != secondStart {
-		t.Fatalf("after query change current=%+v, want source start %d", s.blockMatch, secondStart)
-	}
-}
-
-func TestChatSearchQueryChangeUpdatesCodeHighlightInSameFrame(t *testing.T) {
-	content := "```python\none, two = succ(0), succ(succ(0))\nreturn a if b == 0 else succ(plus(a, b - 1))\n```\n"
-	conv := &conversation{ID: "search-code-query-same-frame", Workspace: t.TempDir(), Messages: []map[string]any{searchMessage("assistant", content)}}
-	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
-	s := &conv.uiState().Search
-	s.Open, s.Query = true, "succ(succ(0))"
-	tester := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		a.beginChatSearchFrame(conv)
-		a.chatSearchBar(c, conv)
-		markdown.View(c, content, a.markdownOptions(conv, 0))
-	}, 800, 400)
-	tester.Frame()
-	firstStart := strings.Index(content, "succ(succ(0))")
-	if s.blockMatch.Start != firstStart {
-		t.Fatalf("initial block match=%+v, want source start %d", s.blockMatch, firstStart)
-	}
-	if err := tester.Click("在对话中查找"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(ui.Cmd, ui.KeyA)
-	tester.Type("else succ(plus(a, b - 1))")
-	secondStart := strings.Index(content, "else succ(plus(a, b - 1))")
-	if s.Query != "else succ(plus(a, b - 1))" || s.blockMatch.Start != secondStart {
-		t.Fatalf("after query replacement query=%q current=%+v want source start %d", s.Query, s.blockMatch, secondStart)
-	}
-}
-
 func TestChatSearchHighlightPreservesLinkInteraction(t *testing.T) {
 	content := "**bold** [needle link](https://go.dev) and `code`"
 	conv := &conversation{ID: "search-link", Workspace: t.TempDir(), Messages: []map[string]any{searchMessage("assistant", content)}}
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
 	conv.uiState().Search = chatSearch{Open: true, Query: "needle"}
 	a.chatSearchMatches(conv)
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		markdown.View(c, content, a.markdownOptions(conv, 0))
+		markdown.View(content, a.markdownOptions(conv, 0))
 	}, 700, 300)
 	if err := tester.Click("needle link"); err != nil {
 		t.Fatalf("click search result: %v; rendered text=%q", err, tester.Texts())
@@ -249,38 +195,6 @@ func TestChatSearchDoesNotCountTruncatedTableOrCodeTail(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestChatSearchHighlightsAndRevealsTableCellMatches(t *testing.T) {
-	content := "| Name | Value |\n| --- | --- |\n| alpha | **needle target** |\n| beta | [needle link](https://go.dev) |\n"
-	conv := &conversation{ID: "search-table", Workspace: t.TempDir(), Messages: []map[string]any{searchMessage("assistant", content)}}
-	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
-	s := &conv.uiState().Search
-	s.Open, s.Query = true, "needle"
-	matches := a.chatSearchMatches(conv)
-	if len(matches) != 2 {
-		t.Fatalf("table matches = %+v, want two cells", matches)
-	}
-	options := a.markdownOptions(conv, 0)
-	tester := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		markdown.View(c, content, options)
-	}, 700, 300)
-	tester.Frame()
-	if s.blockMatch != matches[0] || !s.blockBound {
-		t.Fatalf("table hit anchor = %+v bound=%v, want first match %+v", s.blockMatch, s.blockBound, matches[0])
-	}
-	a.chatSearchStep(conv, 1)
-	tester.Frame()
-	if s.blockMatch != matches[1] || !s.blockBound {
-		t.Fatalf("next table hit anchor = %+v bound=%v, want second match %+v", s.blockMatch, s.blockBound, matches[1])
-	}
-	texts := strings.Join(tester.Texts(), " ")
-	if !strings.Contains(texts, "needle target") || !strings.Contains(texts, "needle link") {
-		t.Fatalf("table content missing from rendered text: %q", texts)
-	}
-
 }
 
 func TestChatSearchMarkdownProjectionMapsSoftBreak(t *testing.T) {

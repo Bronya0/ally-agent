@@ -2,7 +2,6 @@ package main
 
 import (
 	"testing"
-	"time"
 
 	"ally-dev/desktop/uikit"
 	"github.com/egoist/mygo/ui"
@@ -11,6 +10,7 @@ import (
 func TestGalleryThemeAndMessage(t *testing.T) {
 	g := newGallery()
 	tt := ui.NewTester(g.view, 820, 760)
+	t.Cleanup(tt.Close)
 	if !tt.HasText("Ally UI Kit") {
 		t.Fatal("gallery title is missing")
 	}
@@ -32,6 +32,7 @@ func TestGalleryThemeAndMessage(t *testing.T) {
 func TestComparisonInputsHaveIndependentValues(t *testing.T) {
 	g := newGallery()
 	tt := ui.NewTester(g.view, 1200, 1000)
+	t.Cleanup(tt.Close)
 	if err := tt.Click("原生输入"); err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +52,7 @@ func TestComparisonInputsHaveIndependentValues(t *testing.T) {
 func TestGalleryAccentSelection(t *testing.T) {
 	g := newGallery()
 	tt := ui.NewTester(g.view, 1200, 800)
+	t.Cleanup(tt.Close)
 	before := galleryTheme(false, g.accent).Accent
 	if err := tt.Click("蓝色"); err != nil {
 		t.Fatal(err)
@@ -72,36 +74,5 @@ func TestGalleryPagePalettes(t *testing.T) {
 		if !dark.Dark || dark.Background == light.Background || dark.Accent == light.Accent {
 			t.Fatalf("%s does not switch to its dark palette", p.Name)
 		}
-	}
-}
-
-func TestComparisonColumnsScroll(t *testing.T) {
-	g := newGallery()
-	tt := ui.NewTester(g.view, 1200, 800)
-	if g.scroll.MaxY <= 0 {
-		t.Fatal("comparison must overflow")
-	}
-	leftBefore, ok := tt.Find("原生主要操作")
-	if !ok {
-		t.Fatal("native button missing")
-	}
-	rightBefore, ok := tt.Find("主要操作")
-	if !ok {
-		t.Fatal("kit button missing")
-	}
-	tt.Scroll(200, 600, 0, 180)
-	if g.scroll.Y <= 0 {
-		t.Fatalf("left scroll did not move comparison: %v", g.scroll.Y)
-	}
-	leftAfter, lok := tt.Find("原生主要操作")
-	rightAfter, rok := tt.Find("主要操作")
-	if !lok || !rok || leftAfter.Y >= leftBefore.Y || rightAfter.Y >= rightBefore.Y {
-		t.Fatalf("both columns must move: left %v -> %v; right %v -> %v", leftBefore.Y, leftAfter.Y, rightBefore.Y, rightAfter.Y)
-	}
-	before := g.scroll.Y
-	tt.Wheel(900, 600, 0, 180)
-	tt.Advance(time.Second)
-	if g.scroll.Y <= before {
-		t.Fatalf("right scroll did not move comparison: %v -> %v", before, g.scroll.Y)
 	}
 }

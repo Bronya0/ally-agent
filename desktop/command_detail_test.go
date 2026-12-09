@@ -3,7 +3,9 @@ package desktop
 
 import (
 	"encoding/json"
+
 	"github.com/egoist/mygo/ui"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -31,35 +33,22 @@ func TestLocalCommandEventRetainsMetadataOnly(t *testing.T) {
 }
 
 func TestCommandDetailUsesContextAndDropsLateResponse(t *testing.T) {
-	a := &desktop{}
 	conv := &conversation{ID: "context"}
-	msg := groupCommand("call", "command", "success")
-	conv.uiState().ToolOpen["call"] = true
-	detail := &commandDetail{Loading: true}
-	conv.uiState().CommandDetails = map[string]*commandDetail{"call": detail}
-	tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Padding(20).Children(func() { a.toolCard(c, conv, 0, msg) }) }, 800, 500)
-	if tt.HasText("OUTPUT-call") {
-		t.Fatal("expanded detail used the full frontend result")
+	st := conv.uiState()
+	st.ToolOpen["call"] = true
+	current := &commandDetail{Loading: true}
+	st.CommandDetails = map[string]*commandDetail{"call": current}
+	if !publishCommandDetail(conv, "context", "call", current, "<ally-command>CONTEXT_ONLY</ally-command>", nil) || current.Loading {
+		t.Fatal("current context result was not accepted")
 	}
-	if !publishCommandDetail(conv, "context", "call", detail, "<ally-command>CONTEXT_ONLY</ally-command>", nil) {
-		t.Fatal("current response was not accepted")
+	want := commandContextResult("<ally-command>CONTEXT_ONLY</ally-command>")
+	if len(current.Result) == 0 || !reflect.DeepEqual(current.Result, want) {
+		t.Fatalf("context result = %v", current.Result)
 	}
-	tt.Frame()
-	if !tt.HasText("CONTEXT_ONLY") || tt.HasText("OUTPUT-call") {
-		t.Fatalf("wrong result source: %v", tt.Texts())
-	}
-	if err := tt.Click("工具详情 call"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(conv.uiState().CommandDetails) != 0 {
-		t.Fatal("collapse retained result cache")
-	}
-	if publishCommandDetail(conv, "context", "call", detail, "LATE_RESULT", nil) {
-		t.Fatal("closed detail accepted late result")
-	}
-	if tt.HasText("CONTEXT_ONLY") {
-		t.Fatal("closed detail retained output component")
+	st.ToolOpen["call"] = false
+	delete(st.CommandDetails, "call")
+	if publishCommandDetail(conv, "context", "call", current, "LATE_RESULT", nil) || !reflect.DeepEqual(current.Result, want) {
+		t.Fatal("closed detail accepted a late response")
 	}
 }
 
@@ -79,9 +68,10 @@ func TestCommandGroupCollapseReleasesChildResults(t *testing.T) {
 	st.ToolOpen["release-commandgroup-0"] = true
 	st.ToolOpen["child"] = true
 	st.CommandDetails = map[string]*commandDetail{"child": {Result: map[string]any{"_text": "CACHED_RESULT"}}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
-		ui.Column(c).Children(func() { a.toolActivityGroupCard(c, conv, 0) })
+		ui.Column().Children(func() { a.chatMessages(conv, 0) })
 	}, 800, 500)
 	if !tt.HasText("CACHED_RESULT") {
 		t.Fatal("test requires expanded child")

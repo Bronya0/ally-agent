@@ -55,7 +55,7 @@ func (a *desktop) scheduleUpdateCheck(delay time.Duration) {
 	// This one-shot timer stays armed while the main window is hidden; only a
 	// real process shutdown stops it.
 	a.upd.Timer = time.AfterFunc(delay, func() {
-		a.win.Update(func() {
+		a.updateRegions([]string{"update-dialog", "header"}, func() {
 			if a.closing {
 				return
 			}
@@ -68,6 +68,7 @@ func (a *desktop) scheduleUpdateCheck(delay time.Duration) {
 func (a *desktop) startUpdate() { a.downloadUpdate(false) }
 
 func (a *desktop) downloadUpdate(silent bool) {
+	defer a.touchUI("update-dialog")
 	if a.closing || a.upd.Busy || a.upd.CheckBusy || a.upd.Applied || a.core == nil {
 		return
 	}
@@ -78,7 +79,8 @@ func (a *desktop) downloadUpdate(silent bool) {
 	}
 	if !a.upd.CanAuto {
 		a.upd.State = "available"
-		a.upd.Open = true
+		a.setSurface(&a.upd.Open, true)
+		a.touchUI("update-dialog")
 		return
 	}
 	a.upd.Open = !silent
@@ -88,7 +90,7 @@ func (a *desktop) downloadUpdate(silent bool) {
 	a.upd.RetryApply = false
 	backend.GoSafe("update download", func() {
 		result := a.core.DownloadUpdate(tag)
-		a.win.Update(func() {
+		a.updateRegions([]string{"update-dialog", "header"}, func() {
 			a.upd.Busy = false
 			if a.upd.Cancelling || result.Error == "cancelled" {
 				a.upd.State, a.upd.Cancelling = "idle", false
@@ -101,7 +103,7 @@ func (a *desktop) downloadUpdate(silent bool) {
 			a.upd.State, a.upd.Progress, a.upd.Open = "ready", 100, true
 		})
 	}, func() {
-		a.win.Update(func() {
+		a.updateRegions([]string{"update-dialog", "header"}, func() {
 			a.upd.Busy = false
 			if a.upd.State == "downloading" {
 				a.upd.State = "idle"
@@ -114,7 +116,8 @@ func (a *desktop) updateFailed(message string) {
 	a.upd.Busy = false
 	a.upd.State, a.upd.Error = "error", message
 	if !a.upd.Silent || a.upd.Applied {
-		a.upd.Open = true
+		a.setSurface(&a.upd.Open, true)
+		a.touchUI("update-dialog")
 	}
 	if a.upd.Silent {
 		a.settings.UpdateNote = locales.Text("更新失败：") + message
@@ -122,6 +125,7 @@ func (a *desktop) updateFailed(message string) {
 }
 
 func (a *desktop) applyUpdate() {
+	defer a.touchUI("update-dialog")
 	if a.core == nil || a.win == nil || a.closing || a.upd.Busy || a.upd.CheckBusy || !a.upd.CanAuto || (a.upd.State != "ready" && !a.upd.Applied && !a.upd.RetryApply) {
 		return
 	}
@@ -152,7 +156,7 @@ func (a *desktop) applyUpdate() {
 			a.upd.State = "applying"
 			backend.GoSafe("update apply", func() {
 				result := a.core.ApplyUpdate(tag)
-				a.win.Update(func() {
+				a.updateRegions([]string{"update-dialog", "header"}, func() {
 					if !result.OK {
 						a.upd.RetryApply = false
 						a.updateFailed(result.Error)
@@ -169,7 +173,7 @@ func (a *desktop) applyUpdate() {
 					})
 				})
 			}, func() {
-				a.win.Update(func() {
+				a.updateRegions([]string{"update-dialog", "header"}, func() {
 					a.upd.State = "ready"
 					a.upd.Busy = false
 				})
@@ -198,7 +202,7 @@ func (a *desktop) skipUpdate() {
 	a.upd.Busy, a.upd.Silent = true, false
 	backend.GoSafe("update skip", func() {
 		result := a.core.SkipUpdate(tag)
-		a.win.Update(func() {
+		a.updateRegions([]string{"update-dialog", "header"}, func() {
 			a.upd.Busy = false
 			if !result.OK {
 				a.updateFailed(result.Error)
@@ -209,11 +213,13 @@ func (a *desktop) skipUpdate() {
 			a.upd.State, a.upd.Open = "available", false
 		})
 	}, func() {
-		a.win.Update(func() { a.upd.Busy = false })
+		a.updateRegions([]string{"update-dialog", "header"}, func() { a.upd.Busy = false })
 	})
 }
 
 func (a *desktop) checkUpdates(silent bool) {
+	defer a.touchUI("update-dialog")
+	defer a.touchUI("settings")
 	if a.core == nil || a.closing || a.upd.CheckBusy || a.upd.Busy || a.upd.Applied {
 		return
 	}
@@ -227,7 +233,7 @@ func (a *desktop) checkUpdates(silent bool) {
 	}
 	backend.GoSafe("update check", func() {
 		result := a.core.CheckForUpdates()
-		a.win.Update(func() {
+		a.updateRegions([]string{"update-dialog", "header", "settings"}, func() {
 			a.upd.CheckBusy, a.settings.UpdateBusy = false, false
 			if a.closing {
 				return
@@ -237,7 +243,7 @@ func (a *desktop) checkUpdates(silent bool) {
 			}
 		})
 	}, func() {
-		a.win.Update(func() {
+		a.updateRegions([]string{"update-dialog", "header", "settings"}, func() {
 			a.upd.CheckBusy, a.settings.UpdateBusy = false, false
 		})
 	})
@@ -245,6 +251,7 @@ func (a *desktop) checkUpdates(silent bool) {
 
 // A single decision path for startup, periodic checks and the manual button.
 func (a *desktop) acceptUpdateCheck(result backend.CheckForUpdatesResult, current string, silent bool) bool {
+	defer a.touchUI("update-dialog")
 	if !result.OK {
 		a.settings.UpdateNote = locales.Text("检查更新失败：") + result.Error
 		if !silent {
@@ -266,7 +273,8 @@ func (a *desktop) acceptUpdateCheck(result backend.CheckForUpdatesResult, curren
 	a.settings.UpdateNote = locales.Text("发现新版本 ") + result.Tag
 	skipped := result.Skipped || a.prefs.DismissedUpdateTag == result.Tag
 	if !silent {
-		a.upd.Open = true
+		a.setSurface(&a.upd.Open, true)
+		a.touchUI("update-dialog")
 	}
 	if skipped {
 		return false

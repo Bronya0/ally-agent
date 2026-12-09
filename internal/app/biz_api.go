@@ -138,7 +138,7 @@ func generateApiToken() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
-// ── 服务生命周期（Wails 绑定） ──
+// ── 服务生命周期 ──
 
 // GetApiServiceState 返回当前服务状态与设置，供设置页渲染。
 func (a *App) GetApiServiceState() (ApiServiceState, error) {
@@ -453,26 +453,6 @@ func (a *App) apiHandleHealth(w http.ResponseWriter, r *http.Request) {
 	apiWriteOK(w, map[string]any{"service": "ally-api", "status": "ok"})
 }
 
-// apiModelConfig resolves only configured models; credentials never cross the API.
-func (a *App) apiModelConfig(r *http.Request, index *int) (ConfigState, error) {
-	cfg, err := a.getConfig()
-	if err != nil {
-		return ConfigState{}, err
-	}
-	if index == nil {
-		return expandLastUsedModel(cfg), nil
-	}
-	if *index < 0 || *index >= len(cfg.Models) {
-		return ConfigState{}, fmt.Errorf("model index out of range: %d", *index)
-	}
-	if err := checkModelIdentity(r, cfg.Models[*index]); err != nil {
-		return ConfigState{}, codedToolError("E_MODEL_IDENTITY", err)
-	}
-	stripModelFields(&cfg)
-	applyModelEntry(&cfg, cfg.Models[*index])
-	return cfg, nil
-}
-
 // apiHandleAIComplete is a tool-free, stateless call through the existing model
 // adapters. Its cancellation is scoped to this HTTP request.
 func (a *App) apiHandleAIComplete(w http.ResponseWriter, r *http.Request) {
@@ -495,11 +475,7 @@ func (a *App) apiHandleAIComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := a.apiModelConfig(r, body.ModelIndex)
 	if err != nil {
-		status := http.StatusBadRequest
-		if toolErrorCode(err) == "E_MODEL_IDENTITY" {
-			status = http.StatusConflict
-		}
-		apiWriteError(w, status, err.Error())
+		apiWriteError(w, apiModelErrorStatus(err), err.Error())
 		return
 	}
 	if strings.TrimSpace(cfg.Model) == "" {
@@ -575,7 +551,7 @@ func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (SessionSn
 	if len(history) > 0 {
 		snapshot.Messages = make([]map[string]any, 0, len(history))
 		for _, message := range history {
-			if message.Role == openai.ChatMessageRoleSystem {
+			if message.Role == openai.ChatMessageRoleSystem || isRunStatusNotice(message) {
 				continue
 			}
 			if _, packed := decodeFastCompactHistory(message); packed {
@@ -757,9 +733,10 @@ func (a *App) apiHandleSessionStatus(w http.ResponseWriter, r *http.Request) {
 func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")
 	var body struct {
-		Message     string            `json:"message"`
-		Attachments []AttachmentInput `json:"attachments"`
-		ModelIndex  *int              `json:"modelIndex"`
+		Message            string            `json:"message"`
+		Attachments        []AttachmentInput `json:"attachments"`
+		ModelIndex         *int              `json:"modelIndex"`
+		SubagentModelIndex *int              `json:"subagentModelIndex"`
 	}
 	if err := apiDecodeBody(r, &body); err != nil {
 		apiWriteError(w, http.StatusBadRequest, err.Error())
@@ -775,6 +752,10 @@ func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 	if runID, running, _ := a.apiSessionRuntime(sessionID); running {
 		if body.ModelIndex != nil {
 			apiWriteError(w, http.StatusConflict, "modelIndex requires an idle session")
+			return
+		}
+		if body.SubagentModelIndex != nil {
+			apiWriteError(w, http.StatusConflict, "subagentModelIndex requires an idle session")
 			return
 		}
 		if message == "" && len(body.Attachments) == 0 {
@@ -794,12 +775,17 @@ func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := a.apiModelConfig(r, body.ModelIndex)
 	if err != nil {
-		status := http.StatusBadRequest
-		if toolErrorCode(err) == "E_MODEL_IDENTITY" {
-			status = http.StatusConflict
-		}
-		apiWriteError(w, status, err.Error())
+		apiWriteError(w, apiModelErrorStatus(err), err.Error())
 		return
+	}
+	var subagent *subagentModelForRun
+	if body.SubagentModelIndex != nil {
+		model, err := apiModelAt(r, cfg.Models, *body.SubagentModelIndex, apiSubagentModelIdentityHeader)
+		if err != nil {
+			apiWriteError(w, apiModelErrorStatus(err), "subagentModelIndex: "+err.Error())
+			return
+		}
+		subagent = &subagentModelForRun{model: model}
 	}
 	cfg.Workspace = snapshot.Workspace
 	cfg.ExtraRoots = cloneStringSlice(snapshot.ExtraRoots)
@@ -808,7 +794,7 @@ func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 		Message:          message,
 		Attachments:      body.Attachments,
 		syncSessionIndex: true,
-	}, cfg)
+	}, cfg, subagent)
 	if err != nil {
 		if errors.Is(err, errAppStopping) {
 			apiWriteError(w, http.StatusServiceUnavailable, err.Error())
@@ -878,16 +864,20 @@ func (a *App) apiHandleSessionResult(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(stringValue(message["role"])) != openai.ChatMessageRoleAssistant {
 			continue
 		}
-		if calls, _ := message["toolCalls"].([]map[string]any); len(calls) > 0 {
-			continue
-		}
 		if done, exists := message["done"].(bool); exists && !done {
 			continue
 		}
-		if content := strings.TrimSpace(stringValue(message["content"])); content != "" {
-			result = content
-			break
+		content := strings.TrimSpace(stringValue(message["content"]))
+		if content == "" {
+			continue
 		}
+		if calls, _ := message["toolCalls"].([]map[string]any); len(calls) > 0 {
+			if i+1 == len(snapshot.Messages) || !a.apiSuggestSucceeded(sessionID, calls, snapshot.Messages[i+1]) {
+				continue
+			}
+		}
+		result = content
+		break
 	}
 	apiWriteOK(w, map[string]any{
 		"sessionId": snapshot.ID,
@@ -897,6 +887,25 @@ func (a *App) apiHandleSessionResult(w http.ResponseWriter, r *http.Request) {
 		"result":    result,
 		"updatedAt": snapshot.UpdatedAt,
 	})
+}
+
+// A successful sole suggest call ends a run with the answer in the same message.
+// Match its result before treating the accompanying text as a completed reply.
+func (a *App) apiSuggestSucceeded(sessionID string, calls []map[string]any, next map[string]any) bool {
+	if len(calls) != 1 || normalizeToolName(stringValue(calls[0]["name"])) != "suggest" || stringValue(next["role"]) != openai.ChatMessageRoleTool {
+		return false
+	}
+	id := stringValue(calls[0]["id"])
+	if id == "" || stringValue(next["toolCallId"]) != id {
+		return false
+	}
+	result := openai.ChatCompletionMessage{ToolCallID: id, Content: stringValue(next["content"])}
+	statuses := a.reasoningStash.toolStatuses(openAIResponsesPromptCacheKey(sessionID))
+	if failed, known := statuses[toolStatusIdentity(result)]; known {
+		return !failed
+	}
+	// Older histories can carry the formatted tool result without the status ledger.
+	return strings.HasPrefix(result.Content, suggestResultPrefix)
 }
 
 // ── 模型 ──

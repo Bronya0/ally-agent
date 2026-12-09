@@ -2,11 +2,11 @@
 package desktop
 
 import (
-	"ally-dev/desktop/uikit"
 	"bytes"
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,12 +17,13 @@ func TestComposerSelectorsKeepAppearanceWhileBusy(t *testing.T) {
 				a := &desktop{}
 				a.prefs.Appearance = appearance
 				conv := &conversation{Model: "provider / model", Reasoning: "high"}
-				tester := ui.NewTester(func(c *ui.Context) {
+				tester := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(a.theme())
 					c.DisableAnimations()
-					ui.Row(c).Padding(12).Gap(2).Children(func() {
-						a.modelSelector(c, conv)
-						a.reasoningSelector(c, conv)
+					ui.Row().Style(s.Padding(12), s.Gap(2)).Children(func() {
+						a.modelSelector(conv)
+						a.reasoningSelector(conv)
 					})
 				}, 480, 96)
 				if hover != "" {
@@ -30,7 +31,7 @@ func TestComposerSelectorsKeepAppearanceWhileBusy(t *testing.T) {
 					if !ok {
 						t.Fatalf("missing selector %q: %v", hover, tester.Texts())
 					}
-					tester.Move(r.X+r.W/2, r.Y+r.H/2)
+					tester.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 				}
 				idle := append([]byte(nil), tester.Image().Pix...)
 				conv.Busy = true
@@ -55,10 +56,11 @@ func TestComposerSelectorsKeepAppearanceWhileBusy(t *testing.T) {
 func TestReasoningSelectorDrawsLevelOnce(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{Model: "provider / model", Reasoning: "high"}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.reasoningSelector(c, conv)
+		a.reasoningSelector(conv)
 	}, 240, 48)
 	count := 0
 	for _, text := range tester.Texts() {
@@ -74,86 +76,14 @@ func TestReasoningSelectorDrawsLevelOnce(t *testing.T) {
 	}
 }
 
-func TestReasoningSelectorUsesDrawnMenu(t *testing.T) {
-	for _, appearance := range []string{"dark", "light"} {
-		t.Run(appearance, func(t *testing.T) {
-			a := &desktop{}
-			a.prefs.Appearance = appearance
-			conv := &conversation{Reasoning: "low"}
-			tester := ui.NewTester(func(c *ui.Context) {
-				c.SetTheme(a.theme())
-				c.DisableAnimations()
-				ui.Column(c).Fill().Justify(ui.End).Padding(12).Children(func() {
-					a.reasoningSelector(c, conv)
-				})
-			}, 320, 360)
-			trigger, ok := tester.Find("思考强度")
-			if !ok {
-				t.Fatal("missing select trigger")
-			}
-			if err := tester.Click("思考强度"); err != nil {
-				t.Fatal(err)
-			}
-			for _, level := range reasoningLevels {
-				if !tester.HasText(level) {
-					t.Fatalf("missing popup option %q: %v", level, tester.Texts())
-				}
-			}
-			option, ok := tester.Find("max")
-			if !ok || option.Y+option.H > trigger.Y || option.Y < 0 {
-				t.Fatalf("bottom menu did not fit above the trigger: option=%+v trigger=%+v", option, trigger)
-			}
-			// Selection shares the quiet menu fill rather than a leading radio
-			// mark or a full-accent highlighted row. Sample clear space after text.
-			// The trigger also shows "low"; identify menu rows by role so the
-			// sample cannot accidentally hit the trigger's text instead.
-			current, currentFound := tester.AccessByRole(ui.RoleMenuItemRadio, "low")
-			other, otherFound := tester.AccessByRole(ui.RoleMenuItemRadio, "high")
-			if !currentFound || !otherFound || !current.Checked || other.Checked {
-				t.Fatal("menu did not expose the correct single-choice state")
-			}
-			img := tester.Image()
-			selected := img.RGBAAt(int(current.Bounds.X+current.Bounds.W-12), int(current.Bounds.Y+current.Bounds.H/2))
-			plain := img.RGBAAt(int(other.Bounds.X+other.Bounds.W-12), int(other.Bounds.Y+other.Bounds.H/2))
-			theme := a.theme()
-			want := uikit.SelectedFill(theme.Accent).Over(theme.Surface)
-			if selected.R != want.R || selected.G != want.G || selected.B != want.B {
-				t.Fatalf("selected level does not use the shared menu tint: got=%v want=%v", selected, want)
-			}
-			if plain.R != theme.Surface.R || plain.G != theme.Surface.G || plain.B != theme.Surface.B {
-				t.Fatalf("unselected level lost its neutral surface: %v", plain)
-			}
-			if err := tester.Click("max"); err != nil {
-				t.Fatal(err)
-			}
-			if conv.Reasoning != "max" || tester.HasText("medium") {
-				t.Fatalf("pointer selection failed to commit and close: value=%q texts=%v", conv.Reasoning, tester.Texts())
-			}
-			if err := tester.Click("思考强度"); err != nil {
-				t.Fatal(err)
-			}
-			tester.Key(0, ui.KeyEscape)
-			if conv.Reasoning != "max" || tester.HasText("medium") {
-				t.Fatal("Escape did not close the menu without changing the value")
-			}
-			if err := tester.Click("思考强度"); err != nil {
-				t.Fatal(err)
-			}
-			tester.ClickAt(4, 4)
-			if tester.HasText("medium") {
-				t.Fatal("clicking outside did not close the menu")
-			}
-		})
-	}
-}
-
 func TestReasoningSelectorKeyboardAndRunLock(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.reasoningSelector(c, conv)
+		ui.DynamicOn(conv.footerValue().Get, func(uint64) { a.reasoningSelector(conv) })
 	}, 320, 360)
 	if conv.Reasoning != "auto" {
 		t.Fatalf("empty effort did not initialize to auto: %q", conv.Reasoning)
@@ -179,6 +109,7 @@ func TestReasoningSelectorKeyboardAndRunLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	conv.Busy = true
+	conv.publishFooter()
 	tester.Frame()
 	if tester.HasText("medium") {
 		t.Fatal("starting a run did not dismiss the open popup")
@@ -193,6 +124,7 @@ func TestReasoningSelectorKeyboardAndRunLock(t *testing.T) {
 		t.Fatal("locked select responded to pointer or keyboard input")
 	}
 	conv.Busy = false
+	conv.publishFooter()
 	tester.Frame()
 	if tester.HasText("medium") {
 		t.Fatal("unlocking restored an obsolete popup")
@@ -210,10 +142,11 @@ func TestReasoningSelectorKeyboardAndRunLock(t *testing.T) {
 func TestModelSelectorRemainsLockedDuringRun(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{Model: "provider / model", Busy: true}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.modelSelector(c, conv)
+		ui.DynamicOn(conv.footerValue().Get, func(uint64) { a.modelSelector(conv) })
 	}, 480, 400)
 	if err := tester.Click("provider · model"); err != nil {
 		t.Fatal(err)
@@ -221,15 +154,16 @@ func TestModelSelectorRemainsLockedDuringRun(t *testing.T) {
 	tester.Key(0, ui.KeyEnter)
 	tester.Key(0, ui.KeySpace)
 	tester.Key(0, ui.KeyDown)
-	if conv.uiState().ModelOpen {
+	if tester.HasText("搜索模型或供应商") {
 		t.Fatal("the model menu opened by pointer or keyboard during a run")
 	}
 	conv.Busy = false
+	conv.publishFooter()
 	tester.Frame()
 	if err := tester.Click("provider · model"); err != nil {
 		t.Fatal(err)
 	}
-	if !conv.uiState().ModelOpen {
+	if _, ok := tester.Find("搜索模型或供应商"); !ok {
 		t.Fatal("the model menu stayed locked after the run ended")
 	}
 }

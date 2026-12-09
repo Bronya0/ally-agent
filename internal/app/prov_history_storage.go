@@ -80,16 +80,20 @@ func (a *App) modelHistoryForStorage(sessionID string, disk, history []openai.Ch
 	task := a.historyTaskFor(sessionID, history)
 	replayOffset := 0
 	if candidate, err := a.projectFastCompactHistory(context.Background(), sessionID, history); err == nil && candidate.messageChange {
-		for _, m := range history[:candidate.cutoff] {
-			if m.Role == openai.ChatMessageRoleAssistant {
-				replayOffset++
-			}
-		}
+		replayOffset = candidate.replayOffset(history)
 		history = candidate.history
 		disk = sanitizeHistoryMessagesForDisk(history)
 		if task != nil {
 			task.Start = candidate.tailStart
 		}
+	}
+	return a.modelHistoryPayloadForStorage(sessionID, disk, history, task, replayOffset)
+}
+
+// replayOffset maps the rewritten tail to the still-live Responses ordinals.
+func (a *App) modelHistoryPayloadForStorage(sessionID string, disk, history []openai.ChatCompletionMessage, task *historyTaskBoundary, replayOffset int) any {
+	if len(disk) == 0 {
+		return disk
 	}
 	sealed := a.protectedModelHistoryForStorage(sessionID, disk, history, replayOffset)
 	statuses, metadata := a.toolHistoryForStorage(sessionID, history)

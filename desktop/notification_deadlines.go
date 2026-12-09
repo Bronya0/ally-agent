@@ -8,36 +8,28 @@ import (
 
 const allyNoticeDuration = 2 * time.Second
 
-// MyGo pauses toast age while unfocused/hovered. Application notices instead
-// expire against wall time, including notices queued while the view is hidden.
-func (a *desktop) flushNotices(c *ui.Context, now time.Time) {
-	if a.noticeDeadlines == nil {
-		a.noticeDeadlines = map[string]time.Time{}
+type queuedNotice struct {
+	toast    ui.Toast
+	deadline time.Time
+}
+
+func (a *desktop) mountNotices() {
+	if a.noticeReady == nil {
+		a.noticeReady = ui.NewSignal(a.noticeSequence)
 	}
-	for key, deadline := range a.noticeRecent {
-		if !now.Before(deadline) {
-			delete(a.noticeRecent, key)
-		}
-	}
+	ui.Watch(a.noticeReady.Get, func(_, _ uint64) { a.flushNotices(time.Now()) })
+}
+
+// Close against wall time even while native toast age is paused by hover.
+func (a *desktop) flushNotices(now time.Time) {
+	c := ui.Current()
 	pending := a.notifications
 	a.notifications = nil
 	for _, item := range pending {
-		deadline, ok := item.Data.(time.Time)
-		if !ok {
-			deadline = now.Add(allyNoticeDuration)
-		}
-		if !now.Before(deadline) {
+		if !now.Before(item.deadline) {
 			continue
 		}
-		id := c.AddToast(item)
-		a.noticeDeadlines[id] = deadline
-	}
-	for id, deadline := range a.noticeDeadlines {
-		if !now.Before(deadline) {
-			c.CloseToast(id)
-			delete(a.noticeDeadlines, id)
-		} else {
-			c.After(deadline.Sub(now))
-		}
+		id := c.AddToast(item.toast)
+		c.After(item.deadline.Sub(now), func() { c.CloseToast(id) })
 	}
 }

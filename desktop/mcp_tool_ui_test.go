@@ -4,6 +4,7 @@ import (
 	"ally-dev/locales"
 	"encoding/json"
 	"fmt"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"reflect"
 	"testing"
@@ -31,18 +32,22 @@ func TestMCPURLValidRejectsAddressesTheTransportsCannotDial(t *testing.T) {
 func TestMCPTransportSelectionUpdatesDraft(t *testing.T) {
 	a := &desktop{}
 	a.openMCPEditor("")
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.mcpEditorDialog(c) }, 900, 900)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.mcpEditorDialog() }, 900, 900)
 	control, ok := tt.AccessByRole(ui.RolePopUpButton, "传输方式")
 	if !ok {
 		t.Fatal("missing transport selector")
 	}
-	tt.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 	if err := tt.Click("SSE"); err != nil {
 		t.Fatal(err)
 	}
 	if a.mcpTransport() != mcpTransportSSE {
 		t.Fatalf("transport = %q", a.mcpTransport())
 	}
+	if !tt.HasExactText("URL") || tt.HasExactText("命令") {
+		t.Fatalf("changing transport did not replace the stdio fields: %v", tt.Texts())
+	}
+
 }
 
 func TestMCPEditorPreservesArguments(t *testing.T) {
@@ -99,9 +104,10 @@ func TestMCPNativeAndJSONToolsOpenChecklist(t *testing.T) {
 	for _, tools := range []any{native, []any{native[0], native[1]}} {
 		a := &desktop{mcpText: `{"mcpServers":{"server":{"command":"test"}}}`, mcpServers: []map[string]any{{"name": "server", "status": "connected", "toolCount": 2, "tools": tools}}}
 		a.mcpF.ToolOpen = map[string]bool{}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(a.theme())
-			ui.Column(c).Fill().Children(func() { a.mcpServerList(c) })
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.mcpServerList() })
 		}, 800, 350)
 		if err := tt.Click("工具 2/2"); err != nil {
 			t.Fatal(err)
@@ -119,8 +125,8 @@ func TestMCPCheckboxWritesNewValueAndSurvivesRebuild(t *testing.T) {
 	a := &desktop{}
 	doc := &mcpConfigDoc{Servers: map[string]mcpServerEntry{"server": {DisabledTools: []string{"read_file", "unknown"}}}}
 	status := map[string]any{"tools": []map[string]any{{"name": "read_file"}, {"name": "write_file"}}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.mcpToolChecklist(c, "server", doc.Servers["server"], func() *mcpConfigDoc { return doc }, status)
+	tt := ui.NewTester(func() {
+		a.mcpToolChecklist("server", doc.Servers["server"], func() *mcpConfigDoc { return doc }, status)
 	}, 700, 300)
 	for _, step := range []struct {
 		name string
@@ -162,5 +168,24 @@ func TestMCPOverviewTracksServerStatusUpdates(t *testing.T) {
 	}})
 	if want := fmt.Sprintf(locales.Text("%d 个工具"), 1); a.mcpPoolLabel() != want {
 		t.Fatalf("pool label = %q, want %q", a.mcpPoolLabel(), want)
+	}
+}
+
+func TestMCPSearchFiltersMountedList(t *testing.T) {
+	a := &desktop{ready: true, prefs: defaultPrefs(), page: "mcp", mcpText: `{"mcpServers":{"atlas":{"command":"atlas"},"compass":{"command":"compass"}}}`}
+	tt := ui.NewTester(a.view, 960, 620)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("搜索 MCP"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("com")
+	tt.Type("pass")
+	if a.mcpF.Search != "compass" || !tt.HasExactText("compass") || tt.HasExactText("atlas") {
+		t.Fatalf("search lost focus or did not apply its filter: %v", tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	if !tt.HasExactText("atlas") {
+		t.Fatal("clearing search did not restore the server list")
 	}
 }

@@ -30,14 +30,14 @@ flowchart TB
     direction TB
     R1["目标解析（登记节点查工作区授权；未登记端点直连）"]:::llm --> R2["路径形态（仅绝对路径）"]:::core
     R2 --> R3["工具特有：读≤20/budget；写 overwrite 开关；删文件系统根+批内重复包含"]:::ev
-    R3 --> R4["SSH → helper（真身：删除名单+深度+临时豁免 / recursive / absent）"]:::risk
+    R3 --> R4["SSH → SFTP（真实路径、删除名单、深度、临时豁免、递归、缺失项）"]:::risk
   end
 ```
 
 **最容易记错的一条**：临时目录豁免判在深度规则**之前**且直接 return，所以临时目录里的东西**根本进不了**「第 1/2 级目录」那道判定。临时根自己（`/tmp`、`/var/tmp`、系统临时目录）仍受保护。
 
 - 本地：`isDangerousDeletePath`（`orch_fence.go`）里 `isInsideTempDir` 在 `depth == 1/2` 之前。
-- 远端：helper 的临时根循环（`is_protected_delete_path`）在「机制一：深度」之前。
+- 远端：`protectedRemoteDeletion`（`orch_remote_delete.go`）先检查临时目录，再判断路径深度。
 
 ## 三、本地（工作区 = `D:\coding\go\src\ally-agent`）
 
@@ -111,7 +111,7 @@ flowchart TB
 
 ## 四、远端（`alias` 仅选择服务器，例如 `私人47`）
 
-远端文件操作使用绝对路径，不再声明项目根目录，也不再按该目录拒绝已有文件的写入或普通软链接跨目录访问。路径中的 `..` 会正常归一化；空路径、相对路径和带目录的端点均拒绝。
+命令使用 SSH exec，文件操作使用 SFTP，两类功能分别依赖服务器开放相应能力，均无 Python 依赖。远端文件操作接受 `/srv/app/file.txt` 等绝对路径，Windows 使用 `C:/Users/me/file.txt`。路径中的 `..` 会归一化，空路径、相对路径和带目录的端点均拒绝。已有文件的写入及跨目录链接受远端账号权限约束。
 
 ### 读写与删除
 
@@ -125,10 +125,12 @@ flowchart TB
 | 创建已存在文件，overwrite=false | 拒 `E_EXISTS` | 覆盖必须显式指定 overwrite=true |
 | edit 提交期间原文已变 | 拒 `E_EDIT_CONFLICT` | 仅检查本次操作期间的并发修改，不要求 read 版本 |
 | 写 `/srv/app/.git/config` 或指向该位置的软链接 | 允许 | 仓库元数据按普通文件处理 |
-| 删除普通跨目录文件或项目目录 | 允许 | 目录须 recursive=true；保留批内去重及深的先删 |
+| 删除普通跨目录文件或项目目录 | Linux、macOS 等可用 | 目录须 `recursive=true`，保留批内去重和深层优先。Win32 OpenSSH 的 SFTP 无法区分普通目录和目录联接点，专用删除工具返回 `E_UNSUPPORTED` |
 | 删除 `/`、`/etc/nginx`、`/var/tmp` | 拒 `E_DELETE_BLOCKED` | 文件系统根、系统二级目录和临时根保护 |
 | 删除不存在的路径 | 报 absent | 同批其他路径继续处理 |
 | 删除普通软链接 | 删除链接自身 | 不跟随删除目标，仍按目标真实路径检查独立保护 |
+
+整批路径先完成预检，再执行删除。文件删除只发 unlink 请求，目录使用独立的 rmdir 请求。递归时会复核祖先目录和路径类型，但 SFTP 按路径发请求，检查和操作之间仍可能有其他进程更改路径。递归中断可能已经删掉部分内容。删除回执丢失会返回 `E_SSH_RESULT_UNKNOWN`，应先检查远端实际状态。
 
 ### 命令（`remote_run_command`）
 
@@ -145,13 +147,21 @@ flowchart TB
 | `git rm -r x` | 沿用管理上下文规则 | 不按裸删除处理 |
 | `mkfs.ext4 /dev/sda` 等高危命令 | 拒 | 高危语义检查保留 |
 
-远端命令允许 grep，保留裸删除和高危语义检查，不再解析写目标来检查 VCS；这些检查不是远端内核沙箱。完整输出日志存放在远端家目录的 `.ally_agent/command-logs`，返回绝对路径，可直接交给同服务器的 remote_read，保留日志配额、首尾预览、超时和取消处理。
+远端命令允许 grep，保留裸删除和高危语义检查。这些检查应用在发送命令前，实际权限由 SSH 账号决定。Linux、macOS 默认优先使用 Bash，找不到则使用 sh。Win32 OpenSSH 使用服务器配置的 Shell，调用时省略 `shell`。
+
+命令带客户端超时。取消或超时时只向本次命令的 SSH 通道请求 `KILL`。主动取消在信号写入操作返回后立即结束本轮，不等待退出回执，原通道在后台清理。工具结果仍区分未确认退出；桌面不会在主动取消的命令卡展示退出状态或回执提示。支持信号的服务端可终止本次进程组，自行脱离进程组的子进程可能继续运行。探测到 GNU `timeout` 或 `gtimeout` 时会同时设置远端计时。超时或断线时，若服务端未返回退出回执，结果会标明远端退出未确认，也可能只收到部分输出。
+
+长输出保留首尾预览，收到的完整输出在有本地工作区且日志可写时，保存在该工作区的 `.tmp/command-logs`。用本地 `read` 回看，必要时用 `tailLines`。
 
 ### 传输（`remote_transfer`）
 
 只传输普通文件，不支持目录或符号链接源，不使用归档打包和解包。一次调用通过 `files` 提供 1–20 对 `localPath`、`remotePath`，共用同一个 `alias`、`action` 和 `overwrite`。`remotePath` 使用绝对路径；`localPath` 仍受本地工作区与凭据保护约束。两端都必须指定完整目标文件名，不自动拼接目录与源文件名。`.git/.svn/.hg` 内的普通文件与其他文件一样处理。
 
-传输按列表顺序执行并复用 SSH 连接；首个错误或取消立即停止，统一返回已完成、失败与未执行的文件，错误只记录一次，已完成文件不回滚、不自动重放。重复目标在开始传输前拒绝。模型可见的错误预览与整批正文都有大小预算，完整错误保留在工具结果中。先把文件内容写到临时文件，校验完整性后才发布到目标；`overwrite=false` 不覆盖并发创建的文件，`overwrite=true` 也不能用文件替换目录。失败或取消的下载不会截断原文件；上传若在远端发布后失去连接，结果可能未知，需要检查目标后再决定重试。远端旧版 Python 若不支持安全覆盖，会报错而不会先删除原文件。
+传输按列表顺序执行并复用 SSH 连接。首个错误或取消后停止后续文件，结果列出已完成、失败与未执行的文件。开始前拒绝重复目标。SFTP 会在长时间没有收到进展时中断，模型结果保留有界错误预览。
+
+远端写入先写同目录临时文件，核对传输字节数后提交。`overwrite=false` 需要 `hardlink@openssh.com`，防止覆盖并发创建的文件。`overwrite=true` 需要 `posix-rename@openssh.com`，用原子替换发布完整文件。服务端支持 `fsync@openssh.com` 时会同步临时文件。缺少安全提交能力时返回错误并保留原目标。下载也在本地校验后才替换目标。
+
+提交期间断线会报 `E_SSH_RESULT_UNKNOWN`，应先检查目标再决定是否重试。取消会尽力清理临时文件。连接已断或权限变化时可能留有临时文件，错误会给出相关路径。
 
 ## 五、只在一边有的
 
@@ -185,8 +195,9 @@ flowchart TB
 | `internal/app/orch_file_ops.go` | 写/删路径判定（`resolveWritableFilePath` / `resolveDeleteTarget` / `planDeletePath`）、批内重复与包含归一（`planDeleteExecution` / `applyDeletePlanSlots`） |
 | `internal/tools/pathutil/pathutil.go` | 凭据清单、圈内判定、`SafeJoin` / `JoinPath` |
 | `internal/tools/command/semantic.go` | 裸删名单 `deletionKind`、管理上下文、风险表 `MatchRiskPattern` |
-| `internal/app/remote_helper.py`（Go 嵌入） | **远端的真身**：`check_delete_path` / `op_write` / `op_run` / `do_upload`。无静态检查，改完只能靠测试跑 |
+| `internal/tools/sshclient/` | SSH 连接复用、exec 与 SFTP 通道、超时与中断路由 |
 | `internal/tools/shared/builtins.go` | 工具声明（模型看到的规则文案） |
-| 测试 | `orch_remote_test.go`（真的跑 helper）、`builtins_test.go`（声明与行为对齐）、`orch_test.go`（删除保护规则表） |
+| `internal/app/orch_remote_sftp.go`、`orch_remote_delete.go` | 远端路径复核、临时文件提交、删除保护和回执分类 |
+| 测试 | `sshclient/command_test.go`（命令取消与回执）、`orch_remote_sftp_test.go`（SFTP 文件操作及断线）、`orch_test.go`（删除保护规则表） |
 
 新增规则时优先问三句：**远端有没有对应实现？工具声明改了没？两端各有一条测试钉住吗？**

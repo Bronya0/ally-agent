@@ -34,6 +34,7 @@ var buildTime string
 type conversation struct {
 	ID, Workspace, Title, Draft, RunID, Model, Status string
 	Reasoning                                         string
+	SubagentModel                                     *backend.SubagentModelSelection
 	ContextTokens                                     int
 	Messages                                          []map[string]any
 	Busy                                              bool
@@ -41,7 +42,6 @@ type conversation struct {
 	CancelRequested                                   bool
 	Created                                           int64
 	SnapshotQueued                                    bool
-	Scroll                                            ui.ScrollState
 	PendingAttachments                                []backend.AttachmentInput
 	AttachmentLoading                                 bool
 	AttachmentImages                                  map[string]*ui.Bitmap
@@ -58,16 +58,15 @@ type conversation struct {
 	Answers   []string
 	Selected  []string
 	MD        map[int]*markdown.Options
-	// MDCodeBlock keeps the reading theme's own code-block hook per message: the
-	// find bar wraps it while it is open, and this is what it is restored to.
-	MDCodeBlock map[int]func(*ui.Context, *markdown.CodeBlockView)
-	Expanded    map[int]bool
-	UI          *chatUI
+
+	Expanded map[int]bool
+	UI       *chatUI
 	// historyStarts holds the transcript's block starts for historyRev, so a
 	// frame asks once per change instead of once per row. See blockStarts.
 	historyStarts memoOf[historyBlocksKey, []int]
 	historyRows   memoOf[historyKey, *transcriptRows]
 	historyRev    uint64
+	historyEpoch  uint64
 	toolRev       uint64
 	groupChanges  *toolGroupChanges
 	messageLookup transcriptLookup
@@ -78,61 +77,71 @@ type conversation struct {
 }
 
 type workspaceFile struct {
-	Path, Version string
-	Editor        *editor.State
-	PreviewPath   string
-	PreviewHTML   string
-	PreviewError  string
-	Assist        *editorAssistIndex
-	Saving        bool
-	Document      *documentpreview.Document
-	MarkupPreview bool
+	Path, Version  string
+	Editor         *editor.State
+	PreviewPath    string
+	PreviewHTML    string
+	PreviewError   string
+	Assist         *editorAssistIndex
+	Saving         bool
+	Document       *documentpreview.Document
+	MarkupPreview  bool
+	discardPending bool
 	// MD holds the native markdown preview state so a re-render keeps the
 	// parse and layout it already did.
 	MD *markdown.Options
 }
+
 type desktop struct {
-	contextToolsOpen      bool
-	builtinToolSearch     string
-	memoryDiagnosticBusy  bool
-	pluginHost            *pluginhost.Host
-	pluginThemePalette    pluginhost.Palette
-	pluginTheme           pluginhost.Theme
-	pluginThemeReady      bool
-	pluginSyncKey         pluginHostSyncKey
-	pluginSyncReady       bool
-	pluginsRevision       uint64
-	pluginIndex           memoOf[uint64, pluginModeIndex]
-	previews              previewPool
-	previewRequests       []previewRequest
-	previewTimer          *time.Timer
-	previewGeneration     uint64
-	memoryReleasedAt      time.Time
-	customAvatar          *ui.Bitmap
-	customAvatarAvailable bool
-	customAvatarBusy      bool
-	avatarStyle           string
-	avatarPoses           map[string]*ui.Bitmap
-	avatarLoadID          uint64
-	pet                   petRuntime
-	configSaveTail        chan struct{}
-	writeFailures         windowWriteFailures
-	prefsSaveTail         chan struct{}
-	prefsGeometryTimer    *time.Timer
-	prefsPending          bool
-	committingSettings    bool
-	lastCompletionNotice  time.Time
-	completionNotices     map[string]bool
-	completionNoticeOrder []string
-	composerFocus         string
-	chatSearchFocus       string
-	// focusBack is a conversation waiting for the caret after the find bar closed.
-	// The bar and the composer both change focus in that frame, and the engine
-	// visits its focus bindings in map order, so the composer asks one frame later.
-	focusBack                               string
+	contextToolsOpen                        bool
+	builtinToolSearch                       string
+	memoryDiagnosticBusy                    bool
+	pluginHost                              *pluginhost.Host
+	pluginThemePalette                      pluginhost.Palette
+	pluginTheme                             pluginhost.Theme
+	pluginThemeReady                        bool
+	pluginSyncKey                           pluginHostSyncKey
+	pluginSyncReady                         bool
+	pluginsRevision                         uint64
+	pluginIndex                             memoOf[uint64, pluginModeIndex]
+	previews                                previewPool
+	mermaidFullscreen                       *mermaidFullscreen
+	mermaidThemes                           map[string]bool
+	previewRequests                         []previewRequest
+	previewTimer                            *time.Timer
+	previewTimerDeadline                    time.Time
+	previewGeneration                       uint64
+	memoryReleasedAt                        time.Time
+	customAvatar                            *ui.Bitmap
+	customAvatarAvailable                   bool
+	customAvatarBusy                        bool
+	avatarChoice                            *ui.Signal[string]
+	avatarStyle                             string
+	avatarPoses                             map[string]*ui.Bitmap
+	avatarLoadID                            uint64
+	pet                                     petRuntime
+	configSaveTail                          chan struct{}
+	pendingSubagentModel                    *subagentModelWrite
+	writeFailures                           windowWriteFailures
+	prefsSaveTail                           chan struct{}
+	prefsGeometryTimer                      *time.Timer
+	prefsPending                            bool
+	committingSettings                      bool
+	lastCompletionNotice                    time.Time
+	completionNotices                       map[string]bool
+	completionNoticeOrder                   []string
+	focus                                   *ui.Signal[string]
 	welcomeMCP, welcomeSkills, welcomeTools bool
 	popupFlags                              map[string]*bool
-	notifications                           []ui.Toast
+	notifications                           []queuedNotice
+	noticeReady                             *ui.Signal[uint64]
+	surfaceOpen                             map[*bool]*ui.Signal[bool]
+	viewRevisions                           map[string]*ui.Signal[uint64]
+	route                                   *ui.Signal[desktopRoute]
+	viewTabs                                []*conversation
+	viewPrefs                               viewPreferences
+	pageScroll                              *ui.ScrollState
+	pagePane                                pagePane
 	noticeDeadlines                         map[string]time.Time
 	noticeRecent                            map[string]time.Time
 	noticeSequence                          uint64
@@ -140,7 +149,7 @@ type desktop struct {
 	petals                                  bool
 	ShowAllMessages                         bool
 	modelSearch                             string
-	modelTabIdx                             int
+	modelTab                                *ui.Signal[int]
 	modelProvider                           string
 	modelProviderPreset                     string
 	modelProviderModel                      string
@@ -169,11 +178,9 @@ type desktop struct {
 	pluginDelete                            *backend.PluginInfo
 	pluginDeleteOpen, pluginPurge           bool
 	pluginGroupOpen                         map[string]bool
-	fileOutline                             ui.OutlineState[string]
-	fileOutlineReady                        bool
-	fileFocus                               int
-	fileChoice                              string
-	fileChoiceRows                          int
+	fileExpanded                            *ui.Set[string]
+	fileSelected                            *ui.Signal[string]
+	filesVersion                            *ui.Signal[uint64]
 	fileIndex                               explorerIndex
 	fileRoot                                string
 	fileChildren                            map[string][]backend.FileEntry
@@ -238,7 +245,6 @@ type desktop struct {
 	media                                               workspaceMediaState
 	mediaPlayback                                       map[string]*workspaceMediaState
 	fileEpoch                                           int
-	modelTab                                            string
 	modelSaving                                         bool
 	modelKeys                                           []string
 	modelHeaders                                        string
@@ -288,22 +294,26 @@ type desktop struct {
 	// history of the workspace in use looked like it had not worked. Adding the
 	// workspace again clears the mark, and it lives no longer than the window.
 	hiddenWorkspaces map[string]bool
-	// The session rail draws the rows in view through a list, so their place
-	// survives sessions coming and going. Another workspace's sessions replace
-	// them as a whole, and the list starts afresh.
-	railList      ui.ListState
-	railListRoot  string
-	railListQuery string
-	// The rail's two sections filter in place. Each query lives here so it
-	// survives rebuilt rows, and the scan of the sessions runs once per query.
+	// The rail's tree draws each workspace's sessions through a list of its own, so
+	// a busy workspace scrolls inside while its neighbours keep their place.
+	railSessionLists map[string]*ui.ScrollState
+	railTreeScroll   *ui.ScrollState
+	railListKey      railListIdentity
+	// The rail's tree filters in place: the query lives here so it survives
+	// rebuilt rows, and the scan of the sessions runs once per query.
 	railWSSearch   railSearchState
-	railSessSearch railSearchState
 	railSessFilter memoOf[railSessionFilterKey, []backend.SessionIndexEntry]
+	// railTreeMemo rebuilds the tree only when its inputs change;
+	// railGroupsRev counts the user folding one workspace open or shut.
+	railTreeMemo  memoOf[railTreeKey, railTree]
+	railGroupsRev uint64
+
+	// The rail shows at most one flyout. A clicked group stays pinned; otherwise
+	// its hover target carries forward to the next build unless dismissed.
 
 	// holdPlace asks the transcript list to keep its place for one layout: a
 	// fold clicked in a row changes its height, and following the end would
 	// otherwise carry the row clicked up the screen.
-	holdPlace bool
 }
 
 // Run starts the native desktop host and its Agent runtime.
@@ -327,12 +337,21 @@ func Run() {
 		return
 	}
 	mygo.App.SetName("Ally Native")
+	if err := a.core.LockNativeDataDirectory(); err != nil {
+		log.Print(err)
+		return
+	}
+	// The menu is the macOS one: a menu accelerator is handled before the window
+	// sees the press, so Cmd+W had to move off Close Window. Elsewhere MyGo's
+	// default menu stays installed instead of being replaced by nil.
+	if menu := appMenu(); menu != nil {
+		mygo.App.SetMenu(menu)
+	}
 	if err := mygo.Protocol.HandleFunc("ally-preview", servePreviewDocument); err != nil {
 		log.Fatal(err)
 	}
 	a.loadPrefs()
 	a.pet.lastActivity = time.Now()
-	a.loadReleaseNotes()
 	mygo.App.WhenReady(func() {
 		a.versionLabel = "Ally Native"
 		if v := strings.TrimSpace(mygo.App.Version()); v != "" {
@@ -377,11 +396,6 @@ func Run() {
 		a.win.OnRestore(func() {
 			a.syncPluginHostVisibility(a.mainWindowHidden)
 		})
-		a.pluginHost = pluginhost.New(a.core, a.win, func(message, kind string) {
-			if !a.closing {
-				a.queueNotice(message, kind)
-			}
-		})
 		mygo.App.OnDidBecomeActive(mygo.ClearNotifications)
 		// Clicking the Dock icon reopens the app. The close button hides the window
 		// rather than quitting, so without this the icon does nothing and the tray
@@ -397,22 +411,6 @@ func Run() {
 		// Match the retained title-bar pixel and suppress the DWM outline before
 		// showing the window, so its first visible frame already has the right colors.
 		configureWindowFrame(a.win, a.currentPalette().headerColor())
-		a.startAutoAppearance()
-		if icon, err := resources.Assets.ReadFile("icon.png"); err == nil {
-			if err := configureWindowIcon(a.win, icon); err != nil {
-				log.Printf("window icon unavailable: %v", err)
-			}
-			if trayIcon, template, err := systemTrayIcon(); err == nil {
-				if err := a.createSystemTray(trayIcon, template); err != nil {
-					log.Printf("system tray unavailable: %v", err)
-				}
-			} else {
-				log.Printf("system tray icon unavailable: %v", err)
-			}
-		} else {
-			log.Printf("system tray icon unavailable: %v", err)
-		}
-		a.win.OnReadyToShow(a.showMainWindow)
 		a.core.SetNativeWindow(a.win)
 		if len(os.Args) > 1 && os.Args[1] == "--smoke" {
 			time.AfterFunc(4*time.Second, func() { a.win.Update(func() { log.Print("native window startup verified"); a.shutdown() }) })
@@ -445,85 +443,125 @@ func Run() {
 			e.PreventDefault()
 			a.shutdown()
 		})
-		prefs := a.prefs
-		go func() {
-			if logger, _, err := backend.InitErrorLogger(); err == nil {
-				a.core.SetErrorLogger(logger)
-			}
-			avatarPath := filepath.Join(a.core.AppDataDir(), "native-avatar")
-			_, avatarErr := os.Stat(avatarPath)
-			var customAvatar *ui.Bitmap
-			if prefs.Avatar == "custom" {
-				customAvatar = a.loadCustomAvatar()
-			}
-			avatarStyle := prefs.Avatar
-			avatarPoses := decodeAvatarStyle(avatarStyle)
-			err := a.core.StartNative(context.Background(), a.onEvent)
-			if err != nil {
-				a.win.Update(func() { a.startupError = locales.Text("启动失败：") + err.Error() })
+		a.win.OnReadyToShow(func() {
+			a.showMainWindow()
+			if a.closing || a.quitReady {
 				return
 			}
-			cfg, err := a.core.GetConfig()
-			if err != nil {
-				a.win.Update(func() { a.startupError = locales.Text("读取配置失败：") + err.Error() })
-				return
-			}
-			autostart, autostartInitialized, autostartErr := initializeAutostart(a.core, prefs.AutostartInitialized)
-			sessions, _ := a.core.ListSessionIndex()
-			workspace := startupWorkspace(prefs.RecentWorkspaces, sessions, cfg.Workspace)
-			skills, _ := a.core.ListSkills()
-			tools := a.core.ListTools()
-			servers := a.core.GetMcpServers()
-			plugins, pluginErr := a.core.ListPlugins()
-			a.win.Update(func() {
-				a.config = cfg
-				a.configDraft = cfg.Clone()
-				a.autostartValue = autostart
-				if autostartInitialized && !a.prefs.AutostartInitialized {
-					a.prefs.AutostartInitialized = true
-					a.savePrefs()
+			a.loadReleaseNotes()
+			a.pluginHost = pluginhost.New(a.core, a.win, func(message, kind string) {
+				if !a.closing {
+					a.queueNotice(message, kind)
 				}
-				if autostartErr != nil {
-					a.notifyError(locales.Text("初始化开机自启失败：") + autostartErr.Error())
-				}
-				a.syncNativeAppearance()
-				a.customAvatar = customAvatar
-				a.customAvatarAvailable = avatarErr == nil
-				a.avatarStyle, a.avatarPoses = avatarStyle, avatarPoses
-				a.plugins = plugins
-				a.pluginsRevision++
-				if pluginErr != nil {
-					a.notifyError(locales.Text("插件列表加载失败：") + pluginErr.Error())
-				}
-				a.skills = skills
-				a.toolInventory = tools
-				a.builtinToolCount = enabledBuiltinToolCount(tools)
-				a.refreshMCPInventory()
-				a.setMCPServers(servers)
-				a.sessions, a.sessRev = sessions, a.sessRev+1
-				for _, tab := range a.tabs {
-					a.loadWorkspaceInputHistory(tab)
-				}
-				a.syncSettingsForm()
-				a.ready = true
-				// Voice warm-up needs the platform recorder; elsewhere it can only fail. The
-				// device scan is skipped until dictation is actually enabled: it is a COM
-				// enumeration, and a user who never opens voice settings should not pay for it.
-				if voiceInputSupported() && a.prefs.VoiceInputEnabled {
-					a.refreshVoiceInputDevices()
-					a.configureVoiceInput()
-				}
-				if a.prefs.Pet.Enabled {
-					a.openPet()
-				}
-				a.newConversation(workspace)
-				a.maybeShowReleaseNotes()
-				if a.installedRelease() {
-					go a.core.ConfirmUpdateStartup()
-				}
-				a.scheduleUpdateCheck(10 * time.Second)
 			})
-		}()
+			a.startAutoAppearance()
+			if icon, err := resources.Assets.ReadFile("icon.png"); err == nil {
+				if err := configureWindowIcon(a.win, icon); err != nil {
+					log.Printf("window icon unavailable: %v", err)
+				}
+				if trayIcon, template, err := systemTrayIcon(); err == nil {
+					if err := a.createSystemTray(trayIcon, template); err != nil {
+						log.Printf("system tray unavailable: %v", err)
+					}
+				} else {
+					log.Printf("system tray icon unavailable: %v", err)
+				}
+			} else {
+				log.Printf("system tray icon unavailable: %v", err)
+			}
+			prefs := a.prefs
+			a.avatarStyle = prefs.Avatar
+			avatarLoadID := a.avatarLoadID
+			go func() {
+				var customAvatar *ui.Bitmap
+				if prefs.Avatar == "custom" {
+					customAvatar = a.loadCustomAvatar()
+				}
+				poses := decodeAvatarStyle(prefs.Avatar)
+				a.win.Update(func() {
+					if a.closing || avatarLoadID != a.avatarLoadID {
+						releaseAvatarPoses(poses)
+						if customAvatar != nil {
+							customAvatar.ReleasePixels()
+						}
+						return
+					}
+					a.customAvatar, a.avatarPoses = customAvatar, poses
+					a.invalidatePet()
+				})
+			}()
+			go func() {
+				if logger, _, err := backend.InitErrorLogger(); err == nil {
+					a.core.SetErrorLogger(logger)
+				}
+				avatarPath := filepath.Join(a.core.AppDataDir(), "native-avatar")
+				_, avatarErr := os.Stat(avatarPath)
+				err := a.core.StartNative(context.Background(), a.onEvent)
+				if err != nil {
+					a.win.Update(func() { a.startupError = locales.Text("启动失败：") + err.Error(); a.publishRoute() })
+					return
+				}
+				cfg, err := a.core.GetConfig()
+				if err != nil {
+					a.win.Update(func() { a.startupError = locales.Text("读取配置失败：") + err.Error(); a.publishRoute() })
+					return
+				}
+				autostart, autostartInitialized, autostartErr := initializeAutostart(a.core, prefs.AutostartInitialized)
+				sessions, _ := a.core.ListSessionIndex()
+				workspace := startupWorkspace(prefs.RecentWorkspaces, sessions, cfg.Workspace)
+				skills, _ := a.core.ListSkills()
+				tools := a.core.ListTools()
+				servers := a.core.GetMcpServers()
+				plugins, pluginErr := a.core.ListPlugins()
+				a.win.Update(func() {
+					a.config = cfg
+					a.configDraft = cfg.Clone()
+					a.autostartValue = autostart
+					if autostartInitialized && !a.prefs.AutostartInitialized {
+						a.prefs.AutostartInitialized = true
+						a.savePrefs()
+					}
+					if autostartErr != nil {
+						a.notifyError(locales.Text("初始化开机自启失败：") + autostartErr.Error())
+					}
+					a.syncNativeAppearance()
+					a.customAvatarAvailable = avatarErr == nil
+					a.plugins = plugins
+					a.pluginsRevision++
+					if pluginErr != nil {
+						a.notifyError(locales.Text("插件列表加载失败：") + pluginErr.Error())
+					}
+					a.skills = skills
+					a.toolInventory = tools
+					a.builtinToolCount = enabledBuiltinToolCount(tools)
+					a.refreshMCPInventory()
+					a.setMCPServers(servers)
+					a.setSessionIndex(sessions)
+					for _, tab := range a.tabs {
+						a.loadWorkspaceInputHistory(tab)
+					}
+					a.syncSettingsForm()
+					a.ready = true
+					defer a.publishRoute()
+					// Voice warm-up needs the platform recorder; elsewhere it can only fail. The
+					// device scan is skipped until dictation is actually enabled: it is a COM
+					// enumeration, and a user who never opens voice settings should not pay for it.
+					if voiceInputSupported() && a.prefs.VoiceInputEnabled {
+						a.refreshVoiceInputDevices()
+						a.configureVoiceInput()
+					}
+					if a.prefs.Pet.Enabled {
+						a.openPet()
+					}
+					a.newConversation(workspace)
+					a.maybeShowReleaseNotes()
+					if a.installedRelease() {
+						go a.core.ConfirmUpdateStartup()
+					}
+					a.scheduleUpdateCheck(10 * time.Second)
+				})
+			}()
+		})
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
@@ -565,7 +603,7 @@ func (a *desktop) shutdown() {
 
 // Both normal quit and updating check editor changes before replacing files.
 func (a *desktop) prepareWindowClose(proceed, cancel func()) {
-	for _, file := range a.allWorkspaceFiles() {
+	for _, file := range a.workspaceFiles {
 		if file.Saving {
 			cancel()
 			a.notify(locales.Text("文件正在保存，请稍后退出"))
@@ -631,6 +669,7 @@ func (a *desktop) current() *conversation {
 	return a.tabs[a.active]
 }
 func (a *desktop) newConversation(workspace string) {
+	defer a.publishRoute()
 	if a.page == "models" {
 		a.cancelOAuthWhenLeaving()
 	}
@@ -657,7 +696,7 @@ func (a *desktop) newConversation(workspace string) {
 	if len(a.tabs) > 0 {
 		a.core.RetryFailedMcpServers()
 	}
-	a.composerFocus = t.ID
+	a.focusValue().Set(t.ID)
 	a.tabs = append(a.tabs, t)
 	a.refreshNativeTray()
 	a.page = "chat"
@@ -687,6 +726,7 @@ func (a *desktop) freshConversation(workspace string) *conversation {
 	if t.Reasoning == "" {
 		t.Reasoning = "auto"
 	}
+	t.SubagentModel = a.subagentModelDefault()
 	a.loadWorkspaceInputHistory(t)
 	return t
 }
@@ -701,7 +741,7 @@ func (a *desktop) rememberSession(t *conversation) {
 	}
 	if !t.Busy && len(t.PendingAttachments) == 0 {
 		t.MD = nil
-		t.MDCodeBlock = nil
+
 		a.releaseAttachmentImages(t)
 		a.forgetAttachmentImageCache(t.ID)
 	}
@@ -716,6 +756,7 @@ func (a *desktop) rememberSession(t *conversation) {
 }
 
 func (a *desktop) newSession() {
+	defer a.publishRoute()
 	if a.page == "models" {
 		a.cancelOAuthWhenLeaving()
 	}
@@ -730,7 +771,7 @@ func (a *desktop) newSession() {
 	a.core.RetryFailedMcpServers()
 	next.Model = t.Model
 	next.Reasoning = t.Reasoning
-	a.composerFocus = next.ID
+	a.focusValue().Set(next.ID)
 	keepInTabs := t.Busy || t.uiState().CompactBusy
 	if keepInTabs {
 		// Active sessions must stay in tabs: event dispatch routes their
@@ -788,11 +829,14 @@ func (a *desktop) queueNotice(message, kind string) {
 	a.noticeSequence++
 	deadline := now.Add(allyNoticeDuration)
 	a.noticeRecent[dedupeKey] = deadline
-	item := ui.Toast{ID: fmt.Sprintf("ally-notice-%d", a.noticeSequence), Title: message, Type: kind, Data: deadline}
+	item := queuedNotice{toast: ui.Toast{ID: fmt.Sprintf("ally-notice-%d", a.noticeSequence), Title: message, Type: kind}, deadline: deadline}
 	if len(a.notifications) >= 8 {
 		a.notifications = a.notifications[1:]
 	}
 	a.notifications = append(a.notifications, item)
+	if a.noticeReady != nil {
+		a.noticeReady.Set(a.noticeSequence)
+	}
 }
 
 func (a *desktop) fail(err error) {
@@ -858,9 +902,10 @@ func (a *desktop) inject(t *conversation, text string) bool {
 	invalidateChatSearch(t)
 	t.Messages = append(t.Messages, map[string]any{"role": "user", "content": display, "attachments": displayAttachments})
 	t.PendingAttachments = nil
+	defer t.publishActivity()
 	t.PendingAttachmentImages = nil
 	a.loadSentAttachmentImages(t, attachments)
-	t.Draft = ""
+	t.setDraft("")
 	t.Status = locales.Text("已追加，本轮继续执行…")
 	followLatest(t)
 	a.persist(t)
@@ -934,26 +979,32 @@ func (a *desktop) send(t *conversation, text string) bool {
 	invalidateChatSearch(t)
 	t.Messages = append(t.Messages, map[string]any{"role": "user", "content": display, "attachments": displayAttachments})
 	t.PendingAttachments = nil
+	defer t.publishActivity()
 	t.PendingAttachmentImages = nil
 	a.loadSentAttachmentImages(t, attachments)
-	t.Busy = true
+	a.setConversationBusy(t, true)
 	t.trayOutcome = ""
 	a.refreshNativeTray()
-	t.Draft = ""
+	t.setDraft("")
 	t.Status = locales.Text("正在连接模型…")
 	followLatest(t)
 	a.persist(t)
+	// Resolve the subagent against the backend model list, not this window's possibly older copy.
+	cfg.Models = nil
+	req := backend.ChatRequest{SessionID: t.ID, Message: text, Attachments: attachments, Config: cfg, SubagentModel: t.SubagentModel}
 	go func() {
-		id, err := a.core.StartChat(backend.ChatRequest{SessionID: t.ID, Message: text, Attachments: attachments, Config: cfg})
+		id, err := a.core.StartChat(req)
 		a.win.Update(func() {
 			if err != nil {
-				t.Busy = false
+				a.setConversationBusy(t, false)
+				t.publishActivity()
 				t.trayOutcome = "error"
 				a.refreshNativeTray()
 				t.Status = err.Error()
 				a.notifyError(err.Error())
 				invalidateChatSearch(t)
 				t.Messages = append(t.Messages, map[string]any{"role": "assistant", "content": err.Error(), "error": true})
+				t.publishChatRows()
 				a.persist(t)
 			} else if t.Busy {
 				t.RunID = id
@@ -1182,8 +1233,9 @@ func (a *desktop) persist(t *conversation) {
 			a.fail(err)
 			return
 		}
-		list, _ := a.core.ListSessionIndex()
-		a.win.Update(func() { a.sessions, a.sessRev = list, a.sessRev+1 })
+		if list, err := a.core.ListSessionIndex(); err == nil {
+			a.win.Update(func() { a.setSessionIndex(list) })
+		}
 	}()
 }
 func (a *desktop) openSession(id string) {
@@ -1226,7 +1278,7 @@ func (a *desktop) openSession(id string) {
 		a.win.Update(func() {
 			t := a.freshConversation(s.Workspace)
 			t.ID, t.Title, t.Created, t.Messages, t.ContextTokens = s.ID, s.Title, s.CreatedAt, s.Messages, s.ContextTokens
-			t.Draft = s.Draft
+			t.setDraft(s.Draft)
 			t.SnapshotQueued = true
 			for _, message := range t.Messages {
 				if str(message, "role") == "tool_call" || str(message, "toolCallId") != "" {
@@ -1247,14 +1299,9 @@ func (a *desktop) openSession(id string) {
 }
 
 func (a *desktop) showSession(next *conversation) {
+	defer a.publishRoute()
 	if a.page == "settings" {
 		a.commitSettingsOnLeave()
-	}
-	// A transcript restored from disk carries no offset, and a scroll container
-	// shows its start at 0. Park it at the newest message; a conversation the
-	// user left scrolled somewhere keeps that position.
-	if len(next.Messages) > 0 && next.uiState().Follow && next.Scroll.Y == 0 {
-		followLatest(next)
 	}
 	if a.page == "models" {
 		a.cancelOAuthWhenLeaving()
@@ -1384,6 +1431,8 @@ func (a *desktop) openFile(path string) {
 		a.openFileInfo(path)
 		return
 	}
+	// Normalize the playlist policy here, where the file is chosen, so rendering
+	// the toolbar never writes UI state.
 	if workspaceFileKindForPath(path).hasMediaPlayer() {
 		a.media.ensureMode()
 	}
@@ -1502,11 +1551,8 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 				return
 			}
 			if previewErr != nil {
-				a.handleFileLoadError(root, path, kind, expected, previewErr, group)
+				a.handleFileLoadError(root, path, kind, previewErr, group)
 				return
-			}
-			if a.workspaceFiles == nil {
-				a.workspaceFiles = map[string]*workspaceFile{}
 			}
 			if newFile == nil {
 				a.notifyError(locales.Text("打开文件失败：未返回文件内容"))
@@ -1515,10 +1561,8 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 			if kind.isPreviewOnly() {
 				newFile.Editor = emptyFileEditor()
 			} else {
-				newFile.Editor = &editor.State{Buffer: buffer, Font: ui.Font{Family: monoFamily, Size: fsEditor}, Label: locales.Text("文件编辑器"), NoScrollPastEnd: true}
-			}
-			if expected != nil && expected.Path == path && kind.hasMarkupToggle() {
-				newFile.MarkupPreview = expected.MarkupPreview
+				newFile.Editor = &editor.State{Buffer: buffer, Font: editor.Font{Family: monoFamily, Size: fsEditor}, Label: locales.Text("文件编辑器"), NoScrollPastEnd: true}
+				a.configureEditorAssist(root, newFile)
 			}
 			docs := a.editorDocuments(root)
 			if expected != nil {
@@ -1531,8 +1575,8 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 			}
 			docs[editorDocumentKey(newFile.Path)] = newFile
 			a.openLoadedEditorDocument(root, newFile.Path, group)
+
 			if !kind.isPreviewOnly() {
-				a.configureEditorAssist(root, newFile)
 				// Display the file before preparing completions and symbols. The
 				// worker owns its text snapshot; only the UI thread publishes it.
 				version := buffer.Version()
@@ -1572,18 +1616,67 @@ func (a *desktop) workspaceFileLoadStillCurrent(root, path string, expected *wor
 }
 
 func (a *desktop) confirmDiscardFile(root string, file *workspaceFile, action func()) {
+	if !a.workspaceFileCurrent(root, file) || file.discardPending {
+		return
+	}
+	file.discardPending = true
 	go func() {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageWarning, Title: locales.Text("未保存的文件"), Message: locales.Text("放弃对 ") + file.Path + locales.Text(" 的修改？"), Buttons: []string{locales.Text("取消"), locales.Text("放弃修改")}, CancelButton: 0, DestructiveButtons: []int{1}})
 		a.win.Update(func() {
+			file.discardPending = false
+			if !a.workspaceFileCurrent(root, file) {
+				return
+			}
 			if err != nil {
 				a.notifyError(err.Error())
 				return
 			}
-			if result.Button == 1 && a.workspaceFileCurrent(root, file) {
+			if result.Button == 1 {
 				action()
 			}
 		})
 	}()
+}
+
+// refreshWorkspaceFile ignores presses still queued for a replaced or closed
+// editor. A repeated press during the same load need not cancel and restart it.
+func (a *desktop) refreshWorkspaceFile(file *workspaceFile) {
+	t := a.current()
+	if t == nil || !a.workspaceFileCurrent(t.Workspace, file) || file.Saving || file.Editor == nil || file.Editor.Buffer == nil {
+		return
+	}
+	root := t.Workspace
+	if a.workspacePreview.loadingWorkspace(root) && a.workspacePreview.pending.path == normalizeExplorerPath(file.Path) {
+		return
+	}
+	if file.Editor.Buffer.Modified() {
+		a.confirmDiscardFile(root, file, func() { a.loadWorkspaceFile(root, file.Path, file, true, a.editorGroupIndex(root)) })
+		return
+	}
+	a.loadWorkspaceFile(root, file.Path, file, false, a.editorGroupIndex(root))
+}
+
+func (a *desktop) closeFile() {
+	t := a.current()
+	if t == nil {
+		return
+	}
+	a.closeWorkspaceFile(t.Workspace)
+}
+
+func (a *desktop) closeWorkspaceFile(root string) {
+	for _, file := range a.editorDocuments(root) {
+		a.closeEditorDocumentEverywhere(root, file)
+	}
+}
+
+func (a *desktop) saveFile() {
+	t := a.current()
+	file := a.activeFile()
+	if t == nil || file == nil {
+		return
+	}
+	a.saveWorkspaceFile(t.Workspace, file)
 }
 
 func (a *desktop) saveWorkspaceFile(root string, file *workspaceFile) {
@@ -1604,6 +1697,7 @@ func (a *desktop) saveWorkspaceFile(root string, file *workspaceFile) {
 			file.Version = result.Version
 			if file.Editor.Buffer.String() == text {
 				file.Editor.Buffer.MarkSaved()
+				a.touchUI("active-file")
 			}
 			a.notify(locales.Text("文件已保存"))
 		})

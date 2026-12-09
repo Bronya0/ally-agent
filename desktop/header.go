@@ -8,10 +8,10 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"time"
 
 	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,12 +23,14 @@ const headerTrafficLightGap float32 = 12
 
 // headerBar is the 44px window chrome: wordmark, workspace tabs, workspace
 // management, explorer toggle, update entry and the window buttons.
-func (a *desktop) headerBar(c *ui.Context) {
+func (a *desktop) headerBar() {
+	c := ui.Current()
 	p := a.currentPalette()
 	// macOS draws the traffic lights over the content of a hidden title bar.
 	// Keep their room clear so no control sits under them, and start the drag
 	// strip beside them; the bar is zero elsewhere and in full screen.
-	bar := c.TitleBar()
+
+	bar := c.TitleBar().Get()
 	railWidth := widthRailCollapsed
 	railSpan := railWidth
 	if a.prefs.RailExpanded && !a.prefs.TopNavigation {
@@ -53,26 +55,30 @@ func (a *desktop) headerBar(c *ui.Context) {
 	// in the 45 wide collapsed rail, where a left-aligned mark would read as
 	// crowded to one side. The few DIPs it moves there are worth the balance.
 	logoInset := float32(6) + railGutter
-	logoAlign := ui.Start
+	logoAlign := style.Start
 	if !a.prefs.RailExpanded || a.prefs.TopNavigation {
-		logoInset, logoAlign = 0, ui.Center
+		logoInset, logoAlign = 0, style.Center
 	}
 	logoInset = max(float32(0), logoInset-bar.Left)
 	if bar.Left > 0 && !a.prefs.TopNavigation {
-		logoInset, logoAlign = 0, ui.Center
+		// macOS 隐藏标题栏：红绿灯是左边缘，logo 跟它们保持固定距离，不在
+		// 侧栏那一列里居中，否则侧栏宽度一变它就跟着漂。
+		logoInset, logoAlign = headerTrafficLightGap, style.Start
 	}
 	tabsStart := bar.Left + leading
-	row := ui.Row(c).Height(max(headerBarHeight, bar.Height)).Shrink(0).Background(p.headerColor()).
-		Border(0, ui.Transparent).Draw(func(painter *ui.Painter, r ui.Rect) {
+
+	row := ui.Row().Style(style.Height(max(headerBarHeight, bar.Height)), style.NoShrink(true), style.Background(p.headerColor()), style.BorderWidth(0), style.BorderColor(style.Transparent)).Draw(func(painter *ui.Painter, r ui.Rect) {
 		painter.Fill(ui.Rect{X: r.X + tabsStart, Y: r.Y + r.H - 1, W: max(float32(0), r.W-tabsStart), H: 1}, p.line, 0)
 	})
 	if bar.Left > 0 || bar.Right > 0 {
-		row.Padding(0, bar.Right, 0, bar.Left)
+
+		row.Style(style.Padding(0, bar.Right, 0, bar.Left))
 	}
-	row.DragWindow().Children(func() {
+	row.Unselectable().DragWindow().Children(func() {
 		// The leading header column shares the rail's live width, including
 		// its resize divider. Native traffic lights take precedence on macOS.
-		ui.Row(c.Key("header-rail")).Label(locales.Text("标题栏侧栏区")).Width(leading).Shrink(0).FillHeight().Padding(0, 0, 0, logoInset).AlignItems(ui.Center).Children(func() {
+
+		ui.Row().Key("header-rail").Label(locales.Text("标题栏侧栏区")).Style(style.Width(leading), style.NoShrink(true), style.Height(style.Fill), style.Padding(0, 0, 0, logoInset), style.Align(style.Center)).Children(func() {
 			logoWidth := float32(64)
 			if bar.Left > 0 && !a.prefs.TopNavigation {
 				logoWidth = leading
@@ -80,182 +86,136 @@ func (a *desktop) headerBar(c *ui.Context) {
 			if a.prefs.TopNavigation {
 				logoWidth = 45
 			}
-			wordmark := ui.Column(c).Label(locales.Text("应用 Logo")).Width(min(logoWidth, leading-logoInset)).FillHeight().Justify(ui.Center).AlignItems(logoAlign).Children(func() {
-				colors := [4]ui.Color{
+
+			wordmark := ui.Column().Label(locales.Text("应用 Logo")).Style(style.Width(min(logoWidth, leading-logoInset)), style.Height(style.Fill), style.Justify(style.Center), style.Align(logoAlign)).Children(func() {
+				colors := [4]style.Color{
 					wordmarkGradientColor(p, 0.14),
 					wordmarkGradientColor(p, 0.43),
 					wordmarkGradientColor(p, 0.61),
 					wordmarkGradientColor(p, 0.84),
 				}
-				ui.RichText(c,
-					ui.Span{Text: "A", Color: colors[0]},
-					ui.Span{Text: "l", Color: colors[1]},
-					ui.Span{Text: "l", Color: colors[2]},
-					ui.Span{Text: "y", Color: colors[3]},
-				).FontSize(logoFontSize).FontWeight(700).LetterSpacing(-0.4)
+				ui.RichText(func() {
+					ui.Text("A").Style(style.TextColor(colors[0]))
+					ui.Text("l").Style(style.TextColor(colors[1]))
+					ui.Text("l").Style(style.TextColor(colors[2]))
+					ui.Text("y").Style(style.TextColor(colors[3]))
+				}).Style(style.FontSize(logoFontSize), style.FontWeight(700), style.LetterSpacing(-0.4))
 			})
 			// The wordmark is the app's home entry, matching the first rail item:
 			// it returns to the Agent page from wherever the user is.
-			uikit.Tooltip(c, wordmark.Cursor(ui.CursorPointer), locales.Text("点击 logo：回到 Agent 页面"))
-			if wordmark.Clicked() {
+
+			uikit.Tooltip(wordmark.Style(style.Cursor(style.CursorPointer)), locales.Text("点击 logo：回到 Agent 页面"))
+			wordmark.OnClick(func() {
 				a.changePage("chat")
-			}
+			})
 			if a.prefs.TopNavigation {
-				a.topNavigationMenu(c)
+				a.topNavigationMenu()
 			}
 		})
-		a.workspaceTabs(c)
-		a.headerActions(c)
+		a.workspaceTabs()
+		a.headerActions()
 	})
 }
 
 // workspaceTabs draws open workspaces and their history-menu entry.
-func (a *desktop) workspaceTabs(c *ui.Context) {
-	s := a.tabStripOf("header-tabs")
-	positions := s.positions[:0]
-	released := false
-	dragPointerX := float32(0)
-	dragPointerValid := false
-	motionDeferred := false
-	if s.reorderFrom == "" && s.gesture.Released {
-		s.gesture.Panning, s.gesture.Released = false, false
-	}
-	ui.Box(c).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() {
-		tabScroller(c, s).FillWidth().FillHeight().Children(func() {
-			ui.Row(c).FillHeight().AlignItems(ui.Stretch).Gap(0).Padding(0).Children(func() {
-				for i, t := range a.tabs {
-					idx, tab := i, t
-					e := uikit.WorkspaceTab(c.Key("wtab-"+tab.ID), sessionTabLabel(tab), sessionTabTip(tab), idx == a.active, tab.Busy, len(a.tabs) > 1 && s.reorderFrom == "", iconImage("close"), func() {
-						if s.gesture.Panning {
-							// A pan or a reorder drag never activates its release tab.
+func (a *desktop) workspaceTabs() {
+	c := ui.Current()
+	strip := a.tabStripOf("header-tabs")
+	positions := make(map[string]func() ui.Rect, len(a.tabs))
+	drop := ui.NewSignal("")
+	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Overflow(style.Clip)).Children(func() {
+		tabScroller(strip).Style(style.MinWidth(0), style.Height(style.Fill)).Children(func() {
+			ui.Row().Style(style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+				for i, tab := range a.tabs {
+					el := uikit.WorkspaceTab(sessionTabLabel(tab), sessionTabTip(tab), i == a.active, tab.Busy, len(a.tabs) > 1, iconImage("close"), func() {
+						if !strip.gesture.Panning {
+							if a.page != "chat" || i != a.active {
+								a.hideFilePreview()
+							}
+							a.page = "chat"
+							if state := a.editorStates[workspaceKey(tab.Workspace)]; state != nil && a.hasEditorFiles(tab.Workspace) {
+								state.ChatOnly = true
+							}
+							a.activateWorkspaceTab(slices.Index(a.tabs, tab))
+						}
+					}, func() { a.closeWorkspaceTab(slices.Index(a.tabs, tab)) }, nil, a.secondaryInk()).Key("wtab-" + tab.ID).Style(style.Height(style.Fill)).Label(locales.Text("工作区标签 ") + tab.ID)
+					positions[tab.ID] = el.Bounds
+					el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+						target := drop.Get()
+						if target == "" || target == strip.pressID {
 							return
 						}
-						if a.page == "settings" {
-							a.commitSettingsOnLeave()
+						x := r.X - 2
+						if target == tabDropAtEnd && i == len(a.tabs)-1 {
+							x = r.X + r.W - 2
+						} else if target != tab.ID {
+							return
 						}
-						if a.page == "models" {
-							a.cancelOAuthWhenLeaving()
+						p.Fill(ui.Rect{X: x, Y: r.Y + 5, W: 4, H: r.H - 10}, style.Palette.Accent, 2)
+					})
+					var origin ui.Point
+					insertion := -1
+					el.OnPointer(func(ev ui.PointerEvent) {
+						if ev.Button != 0 {
+							return
 						}
-						if a.page != "chat" || idx != a.active {
-							a.hideFilePreview()
-						}
-						a.page = "chat"
-						if state := a.editorStates[workspaceKey(tab.Workspace)]; state != nil && a.hasEditorFiles(tab.Workspace) {
-							state.ChatOnly = true
-						}
-						a.activateTab(idx)
-						a.refreshFiles()
-						a.refreshSessionFooter(tab)
-						a.refreshGit(tab)
-					}, func() { a.closeWorkspaceTab(idx) }, &s.gesture, a.secondaryInk()).FillHeight().Label(locales.Text("工作区标签 ") + tab.ID)
-					if s.reorderFrom == "" && s.pressID == "" && e.Pressed() {
-						if _, _, over := e.PointerPosition(); over {
-							s.pressID = tab.ID
-							s.pressDX, s.pressDY = 0, 0
-						}
-					}
-					bounds := e.Bounds()
-					layoutX := bounds.X
-					positions = append(positions, tabPosition{id: tab.ID, x: layoutX, width: bounds.W})
-					if s.reorderFrom != "" && (s.reorderTarget == tab.ID || (s.reorderTarget == tabDropAtEnd && idx == len(a.tabs)-1)) {
-						accent := c.Theme().Accent
-						e.Draw(func(p *ui.Painter, r ui.Rect) {
-							x := r.X - 2
-							if s.reorderTarget == tabDropAtEnd {
-								x = r.X + r.W - 2
+						switch ev.Kind {
+						case ui.PointerPress:
+							strip.pressID, origin, insertion = tab.ID, ev.Window, -1
+							strip.gesture.Panning = false
+						case ui.PointerMove:
+							if strip.pressID != tab.ID {
+								return
 							}
-							p.Fill(ui.Rect{X: x, Y: r.Y + 5, W: 4, H: r.H - 10}, accent, 2)
-						})
-					}
-					if motion, ok := s.reorderMotions[tab.ID]; ok {
-						if c.Preferences().ReduceMotion {
-							delete(s.reorderMotions, tab.ID)
-						} else if c.Instant() {
-							// Pointer-release updates may be built as instant frames. Wait
-							// one refresh so that they cannot collapse this requested motion.
-							if !motionDeferred {
-								c.After(16 * time.Millisecond)
-								motionDeferred = true
+							dx, dy := ev.Window.X-origin.X, ev.Window.Y-origin.Y
+							if !strip.gesture.Panning && (absTabDelta(dx) < tabReorderDragSlop || absTabDelta(dx) < absTabDelta(dy)) {
+								return
 							}
-						} else if !motion.armed {
-							motion.armed = true
-							s.reorderMotions[tab.ID] = motion
-							c.Invalidate()
-							e = e.AnimatePose(ui.Pose{X: motion.offset}, ui.Animation{Duration: uikit.TabReorderDuration, Ease: ui.EaseOut})
-						} else {
-							e = e.AnimatePose(ui.Pose{}, ui.Animation{Duration: uikit.TabReorderDuration, Ease: ui.EaseOut})
-							if motion.startedAt.IsZero() {
-								motion.startedAt = c.Now()
-								s.reorderMotions[tab.ID] = motion
-							} else if c.Now().Sub(motion.startedAt) >= uikit.TabReorderDuration {
-								delete(s.reorderMotions, tab.ID)
+							strip.gesture.Panning = true
+							strip.positions = strip.positions[:0]
+							for _, item := range a.tabs {
+								if get := positions[item.ID]; get != nil {
+									r := get()
+									strip.positions = append(strip.positions, tabPosition{id: item.ID, x: r.X, width: r.W})
+								}
 							}
+							insertion = conversationTabInsertionIndex(a.tabs, strip.positions, tab.ID, ev.Window.X, tabReorderHysteresis)
+							if insertion >= 0 {
+								drop.Set(conversationTabDropTarget(a.tabs, tab.ID, insertion))
+							}
+						case ui.PointerRelease, ui.PointerCancel:
+							if strip.pressID != tab.ID {
+								return
+							}
+							strip.pressID = ""
+							drop.Set("")
+							if ev.Kind == ui.PointerRelease && strip.gesture.Panning && insertion >= 0 {
+								var moved bool
+								a.active, _, moved = moveOpenConversationTabToIndex(a.tabs, strip.positions, a.active, tab.ID, insertion)
+								if moved {
+									a.publishRoute()
+								}
+							}
+							c.Post(func() { strip.gesture.Panning = false })
 						}
-					}
-					dx, dy, dragging := e.Dragged()
-					if dragging && s.pressID == tab.ID {
-						s.pressDX += dx
-						s.pressDY += dy
-					}
-					if dragging && s.reorderFrom == "" && s.pressID == tab.ID {
-						absX, absY := s.pressDX, s.pressDY
-						if absX < 0 {
-							absX = -absX
-						}
-						if absY < 0 {
-							absY = -absY
-						}
-						if absX >= tabReorderDragSlop && absX > absY {
-							s.reorderFrom = tab.ID
-							s.gesture.Panning = true
-						}
-					}
-					if tab.ID == s.reorderFrom {
-						pointerX, _, _ := e.PointerPosition()
-						dragPointerX = layoutX + pointerX
-						dragPointerValid = true
-						_, _, released = e.DragEnded()
-					}
-					if s.reorderFrom == "" && s.pressID == tab.ID && !e.Pressed() {
-						s.pressID = ""
-					}
+					})
 				}
-				// The plus closes the strip, right where the tabs end: it asks for
-				// another workspace and opens the same history the header's add
-				// button does — one menu, built by whichever entry opened it.
-				a.workspaceHistoryMenu(c.Key("tabs-workspace-add"), func(b ui.Element) {
-					uikit.IconButtonOn(c, b.Disabled(!a.ready), locales.Text("打开工作区历史"), iconImage("plus"), 26, 26*uikit.IconGlyphScale, uikit.IconQuiet, a.secondaryInk())
-				}).AlignSelf(ui.Center).MarginStart(4)
+				a.workspaceHistoryMenu(ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 6}, func(b ui.Element) {
+					uikit.IconButtonOn(b.Disabled(!a.ready), locales.Text("打开工作区历史"), iconImage("plus"), 26, 26*uikit.IconGlyphScale, uikit.IconQuiet, a.secondaryInk())
+				}).Style(style.AlignSelf(style.Center), style.MarginStart(4))
 			})
 		})
+		// A scroll surface takes pointer presses even where it has no tabs.
+		// Leave the empty part of the header to a dedicated drag handle.
+		ui.Box().DragWindow().Style(style.Grow(1), style.MinWidth(24), style.Height(style.Fill), style.NoShrink(true))
 	})
-	if s.reorderFrom != "" && s.gesture.Released {
-		released = true
+}
+
+func absTabDelta(v float32) float32 {
+	if v < 0 {
+		return -v
 	}
-	s.positions = positions
-	draggedID := s.reorderFrom
-	insertionIndex := -1
-	if dragPointerValid && draggedID != "" {
-		insertionIndex = conversationTabInsertionIndex(a.tabs, s.positions, draggedID, dragPointerX, tabReorderHysteresis)
-		if insertionIndex >= 0 {
-			s.reorderTarget = conversationTabDropTarget(a.tabs, draggedID, insertionIndex)
-			s.reorderIndex, s.reorderIndexValid = insertionIndex, true
-		}
-	}
-	if released {
-		if s.reorderIndexValid {
-			a.active, s.reorderMotions, _ = moveOpenConversationTabToIndex(
-				a.tabs, s.positions, a.active, draggedID, s.reorderIndex,
-			)
-		}
-		s.pressID, s.pressDX, s.pressDY = "", 0, 0
-		s.reorderTarget, s.reorderIndex, s.reorderIndexValid = "", 0, false
-		if c.Preferences().ReduceMotion {
-			s.reorderMotions = nil
-		}
-		s.reorderFrom = ""
-	}
-	s.pan()
+	return v
 }
 
 const tabReorderHysteresis float32 = 8
@@ -387,39 +347,57 @@ func moveOpenConversationTabToIndex(tabs []*conversation, positions []tabPositio
 // menu and the rail's workspace rows both land on this one function.
 func (a *desktop) openWorkspaceEntry(workspace string) { a.newConversation(workspace) }
 
+// workspaceAddTrigger styles the workspace entry: the header's first button and
+// the folded rail's own draw the same glyph and open the same menu.
+func (a *desktop) workspaceAddTrigger(b ui.Element) {
+	addButtonOn(b.Disabled(!a.ready), locales.Text("添加工作区"), "addfolder", 30)
+}
+
 // Both workspace entries share the same menu builder. Their open flags belong
 // to the controls, not global desktop state; MenuBase handles outside presses.
-func (a *desktop) workspaceHistoryMenu(c *ui.Context, trigger func(ui.Element)) ui.Element {
-	return uikit.MenuButton(c, nil, uikit.MenuOptions{
+// at and self place the panel for the entry that opens it: the header's button
+// drops it below, the folded rail opens it to the right.
+func (a *desktop) workspaceHistoryMenu(place ui.Placement, trigger func(ui.Element)) ui.Element {
+	return uikit.MenuButton(nil, uikit.MenuOptions{
 		Width: 300, MaxHeightPercent: 85, Label: locales.Text("工作区历史菜单"),
-		At: ui.AnchorBottomRight, Self: ui.AnchorTopRight, Gap: 6,
-	}, trigger, func(m ui.MenuParts) {
+		Placement: place,
+	}, trigger, func(m *ui.MenuParts) {
 		// The two entries that create a workspace stay on top while the history
 		// under them scrolls.
-		header := menuPinnedTop(c)
+		header := menuPinnedTop()
 		header.Children(func() {
-			uikit.MenuItem(c, m, "add", locales.Text("＋ 添加工作区"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(a.chooseWorkspace)
-			uikit.MenuItem(c, m, "temporary", locales.Text("临时工作区"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() { a.newConversation("") })
-			divider(c)
+			uikit.MenuItem(m, "add", locales.Text("＋ 添加工作区"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(a.chooseWorkspace)
+			uikit.MenuItem(m, "temporary", locales.Text("临时工作区"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() { a.newConversation("") })
+			divider()
 		})
 		roots := a.workspaceHistoryRoots()
 		for _, root := range roots {
 			root := root
-			item := uikit.MenuItem(c, m, root, filepath.Base(root), uikit.MenuItemOptions{Icon: iconImage("folderopen"), FontSize: fsSmall}, a.secondaryInk()).
-				Label(locales.Text("打开工作区 ")+root).Height(32).Padding(0, 9)
-			uikit.Tooltip(c, item, root).OnClick(func() { a.openWorkspaceEntry(root) })
+			item := uikit.MenuItem(m, root, filepath.Base(root), uikit.MenuItemOptions{Icon: iconImage("folderopen")}, a.secondaryInk()).
+				Label(locales.Text("打开工作区 ") + root).Style(style.Height(32)).Style(style.Padding(0, 9))
+			uikit.Tooltip(item, root).OnClick(func() { a.openWorkspaceEntry(root) })
+			// The history entry carries the rail's own delete action: both lists
+			// remove the same record, so neither should be the only way to do it.
+			item.Children(func() {
+				del := dangerIconAction("ws-history-del-"+root, locales.Text(workspaceDeleteHint), "close", 18, func() {
+					a.removeWorkspaceHistory(root)
+				})
+				railHoverAction(del, hoverOrFocus(item), false)
+			})
 		}
 		if len(roots) == 0 {
-			muted(c, locales.Text("无历史记录"), fsSmall, a.secondaryInk()).Padding(padRow)
+			muted(locales.Text("无历史记录"), fsSmall, a.secondaryInk()).Style(style.Padding(padRow))
 		}
 	})
 }
 
 // headerActions draws the workspace history, explorer and window actions.
-func (a *desktop) headerActions(c *ui.Context) {
+func (a *desktop) headerActions() {
+	c := ui.Current()
 	p := a.currentPalette()
-	a.workspaceHistoryMenu(c.Key("workspace-add"), func(b ui.Element) {
-		addButtonOn(c, b.Disabled(!a.ready), locales.Text("添加工作区"), "addfolder", 30)
+
+	a.workspaceHistoryMenu(ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 6}, func(b ui.Element) {
+		a.workspaceAddTrigger(b)
 	})
 
 	pageOK := a.page == "chat" || strings.HasPrefix(a.page, "plugin:")
@@ -430,24 +408,27 @@ func (a *desktop) headerActions(c *ui.Context) {
 	if a.explorer {
 		tone = iconAccentOn
 	}
-	explorer := iconButtonSized(c, "files-toggle", locales.Text("打开工作区文件浏览器"), "folderopen", 30, tone, func() { a.setExplorerOpen(!a.explorer) })
+	explorer := iconButtonSized("files-toggle", locales.Text("打开工作区文件浏览器"), "folderopen", 30, tone, func() { a.setExplorerOpen(!a.explorer) })
 	explorer.Disabled(!pageOK)
 
-	services := c.Services()
+	services := c
 	if a.upd.Tag != "" && a.upd.Tag != a.prefs.DismissedUpdateTag {
 		tip := locales.Text("发现新版本 ") + a.upd.Tag + locales.Text("，点击自动更新")
-		uikit.Tooltip(c, uikit.Action(c.Key("update-badge"), tip, uikit.ActionOptions{Tone: uikit.Success, Style: uikit.Secondary, Circle: true, Icon: iconImage("download")}).Size(30, 30).AlignSelf(ui.Center).OnClick(func() { a.startUpdate() }), tip)
+
+		uikit.Tooltip(uikit.Action(tip, uikit.ActionOptions{Tone: uikit.Success, Style: uikit.Secondary, Circle: true, Icon: iconImage("download")}).Key("update-badge").Style(style.Width(30), style.Height(30)).Style(style.AlignSelf(style.Center)).OnClick(func() { a.startUpdate() }), tip)
 	} else {
-		iconButton(c, "github", locales.Text("打开 GitHub 项目主页"), "github", func() {
+
+		iconButton("github", locales.Text("打开 GitHub 项目主页"), "github", func() {
 			services.OpenURL("https://github.com/Bronya0/ally-agent")
-		}).TextColor(p.muted)
+		}).Style(style.TextColor(p.muted))
 	}
 
 	// The header draws these itself unless the system already shows them:
 	// macOS keeps its traffic lights, and its title bar room is never zero.
-	if bar := c.TitleBar(); a.win != nil && bar.Height == 0 && bar.Left == 0 && bar.Right == 0 {
-		windowAction(c, "window-min", locales.Text("最小化"), "min", p.headerColor(), func() { a.win.Minimize() }, a.secondaryInk())
-		windowAction(c, "window-max", locales.Text("最大化"), "max", p.headerColor(), func() {
+
+	if bar := c.TitleBar().Get(); a.win != nil && bar.Height == 0 && bar.Left == 0 && bar.Right == 0 {
+		windowAction("window-min", locales.Text("最小化"), "min", p.headerColor(), func() { a.win.Minimize() }, a.secondaryInk())
+		windowAction("window-max", locales.Text("最大化"), "max", p.headerColor(), func() {
 			if a.win.IsMaximized() {
 				a.win.Unmaximize()
 			} else {
@@ -458,7 +439,7 @@ func (a *desktop) headerActions(c *ui.Context) {
 		if a.closeHidesToTray() {
 			closeLabel = locales.Text("隐藏到系统托盘")
 		}
-		closeBtn := windowButton(c, "window-close", closeLabel, "close", p.headerColor(), true, func() { a.win.Close() }, a.secondaryInk())
+		closeBtn := windowButton("window-close", closeLabel, "close", p.headerColor(), true, func() { a.win.Close() }, a.secondaryInk())
 		_ = closeBtn
 	}
 }
@@ -528,13 +509,14 @@ func (a *desktop) closeWorkspaceTab(index int) {
 // detachWorkspaceTab removes the tab and returns a temporary directory when
 // its last reference in the tab strip is gone.
 func (a *desktop) detachWorkspaceTab(index int) string {
-	if index < 0 || index >= len(a.tabs) || len(a.tabs) <= 1 {
+	if a.closing || index < 0 || index >= len(a.tabs) || len(a.tabs) <= 1 {
 		return ""
 	}
 	t := a.tabs[index]
 	if t.Busy {
 		return ""
 	}
+	previous := a.current()
 	a.rememberSession(t)
 	a.tabs = slices.Delete(a.tabs, index, index+1)
 	a.refreshNativeTray()
@@ -576,12 +558,15 @@ func (a *desktop) detachWorkspaceTab(index int) string {
 	if a.active >= len(a.tabs) {
 		a.active = len(a.tabs) - 1
 	}
-	a.activateTab(a.active)
-	if a.page == "chat" {
-		a.refreshFiles()
-		if t := a.current(); t != nil {
-			a.refreshGit(t)
+	if next := a.current(); next != previous {
+		a.activateTab(a.active)
+		if a.page == "chat" {
+			a.refreshFiles()
+			a.refreshSessionFooter(next)
+			a.refreshGit(next)
 		}
+	} else {
+		a.publishRoute()
 	}
 	a.releaseMemory()
 	if !stillOpen && tempWorkspace(t.Workspace) {
@@ -592,19 +577,18 @@ func (a *desktop) detachWorkspaceTab(index int) string {
 
 // updateDialog mirrors the original card modal: progress, state text, and the
 // action row that changes with the update lifecycle.
-func (a *desktop) updateDialog(c *ui.Context) {
-	if a.upd.installing() {
-		a.upd.Open = true
-	}
+func (a *desktop) updateDialog() {
+	c := ui.Current()
 	p := a.currentPalette()
-	modalCard(c, &a.upd.Open, 460, func() {
-		ui.Column(c).Gap(gapSection).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, locales.Text("软件更新")).FontSize(fsDialogTitle).Bold()
-				ui.Spacer(c)
-				iconAction(c, "update-close", locales.Text("关闭"), "close", 24, func() {
+	a.modalCard(&a.upd.Open, 460, func() {
+		ui.Column().Style(style.Gap(gapSection)).Children(func() {
+			ui.Row().Style(style.Align(style.Center)).Children(func() {
+				ui.Text(locales.Text("软件更新")).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
+				ui.Spacer()
+				iconAction("update-close", locales.Text("关闭"), "close", 24, func() {
 					if !a.upd.installing() {
-						a.upd.Open = false
+						a.setSurface(&a.upd.Open, false)
+						a.touchUI("update-dialog")
 					}
 				}).Disabled(a.upd.installing())
 			})
@@ -613,85 +597,90 @@ func (a *desktop) updateDialog(c *ui.Context) {
 			default:
 				a.upd.State = "idle"
 			}
+
 			switch a.upd.State {
 			case "checking":
-				busyRow(c, locales.Text("正在检查更新…"), a.secondaryInk())
+				busyRow(locales.Text("正在检查更新…"), a.secondaryInk())
 			case "downloading", "extracting":
-				ui.Text(c, map[string]string{"downloading": locales.Text("正在下载更新…"), "extracting": locales.Text("正在解压更新…")}[a.upd.State])
-				ui.Text(c, locales.Text("版本 ")+a.upd.Tag).FontSize(fsCaption).TextColor(p.muted)
+				ui.Text(map[string]string{"downloading": locales.Text("正在下载更新…"), "extracting": locales.Text("正在解压更新…")}[a.upd.State])
+
+				ui.Text(locales.Text("版本 ")+a.upd.Tag).Style(style.FontSize(fsCaption), style.TextColor(p.muted))
 				value := a.upd.Progress / 100
 				if value < 0 || value > 1 {
 					value = -1
 				}
-				uikit.Progress(c, value).Label(locales.Text("更新进度"))
-				ui.Row(c).Children(func() {
+				uikit.Progress(value).Label(locales.Text("更新进度"))
+				ui.Row().Children(func() {
 					label := fmt.Sprintf("%.0f%%", a.upd.Progress)
 					if a.upd.Progress < 0 {
 						label = locales.Text("已下载 ") + fmtBytes(a.upd.BytesNow)
 					}
-					ui.Text(c, label).FontSize(fsCaption).TextColor(p.muted)
-					ui.Spacer(c)
+
+					ui.Text(label).Style(style.FontSize(fsCaption), style.TextColor(p.muted))
+					ui.Spacer()
 					if a.upd.BytesTotal > 0 {
-						ui.Text(c, fmtBytes(a.upd.BytesNow)+" / "+fmtBytes(a.upd.BytesTotal)).FontSize(fsCaption).TextColor(p.muted)
+
+						ui.Text(fmtBytes(a.upd.BytesNow)+" / "+fmtBytes(a.upd.BytesTotal)).Style(style.FontSize(fsCaption), style.TextColor(p.muted))
 					}
 				})
 			case "available":
-				ui.Text(c, locales.Text("发现新版本 ")+a.upd.Tag)
+				ui.Text(locales.Text("发现新版本 ") + a.upd.Tag)
 				if !a.upd.CanAuto {
-					fieldNote(c, locales.Text("当前平台请下载压缩包后手动更新。"), a.secondaryInk())
+					fieldNote(locales.Text("当前平台请下载压缩包后手动更新。"), a.secondaryInk())
 				}
 			case "ready":
-				ui.Text(c, locales.Text("新版本 ")+a.upd.Tag+locales.Text(" 已下载完成"))
-				fieldNote(c, updateReadyNote(runtime.GOOS), a.secondaryInk())
+				ui.Text(locales.Text("新版本 ") + a.upd.Tag + locales.Text(" 已下载完成"))
+				fieldNote(updateReadyNote(runtime.GOOS), a.secondaryInk())
 			case "preparing":
-				busyRow(c, locales.Text("正在保存会话与设置…"), a.secondaryInk())
+				busyRow(locales.Text("正在保存会话与设置…"), a.secondaryInk())
 			case "applying":
-				busyRow(c, locales.Text("正在应用更新…"), a.secondaryInk())
+				busyRow(locales.Text("正在应用更新…"), a.secondaryInk())
 			case "restarting":
 				label := locales.Text("正在重启 Ally…")
 				if runtime.GOOS == "windows" {
 					label = locales.Text("更新已安装，正在退出；请重新打开 Ally。")
 				}
-				busyRow(c, label, a.secondaryInk())
+				busyRow(label, a.secondaryInk())
 			case "error":
-				ui.Text(c, locales.Text("更新失败")).TextColor(c.Theme().Danger)
-				ui.Text(c, a.upd.Error).FontSize(fsTiny).Selectable().TextColor(c.Theme().Danger)
+				ui.Text(locales.Text("更新失败")).Style(style.TextColor(style.Palette.Danger))
+				ui.Text(a.upd.Error).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Danger)).Selectable()
 			case "latest":
-				ui.Text(c, locales.Text("已是最新版本")).TextColor(c.Theme().Success)
+				ui.Text(locales.Text("已是最新版本")).Style(style.TextColor(style.Palette.Success))
 			}
 			if a.upd.Note != "" && a.upd.State != "error" {
-				fieldNote(c, a.upd.Note, a.secondaryInk())
+				fieldNote(a.upd.Note, a.secondaryInk())
 			}
-			ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-				services := c.Services()
-				flat(c, locales.Text("发行说明")).OnClick(func() {
+			ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+
+				services := c
+				flat(locales.Text("发行说明")).OnClick(func() {
 					services.OpenURL("https://github.com/Bronya0/ally-agent/releases")
 				})
-				flat(c, locales.Text("项目主页")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent") })
-				ui.Spacer(c)
+				flat(locales.Text("项目主页")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent") })
+				ui.Spacer()
 				switch {
 				case a.upd.Busy:
 					if a.upd.State == "downloading" || a.upd.State == "extracting" {
-						flat(c, locales.Text("取消下载")).Disabled(a.upd.Cancelling).OnClick(func() {
+						flat(locales.Text("取消下载")).Disabled(a.upd.Cancelling).OnClick(func() {
 							if a.core.CancelUpdate() {
 								a.upd.Cancelling = true
 							}
 						})
 					}
 				case a.upd.State == "available":
-					flat(c, locales.Text("稍后")).OnClick(func() { a.upd.Open = false })
+					flat(locales.Text("稍后")).OnClick(func() { a.setSurface(&a.upd.Open, false); a.touchUI("update-dialog") })
 					if a.upd.CanAuto {
-						primary(c, locales.Text("下载更新")).OnClick(func() { a.startUpdate() })
+						primary(locales.Text("下载更新")).OnClick(func() { a.startUpdate() })
 					} else {
-						primary(c, locales.Text("前往下载")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent/releases/tag/" + a.upd.Tag) })
+						primary(locales.Text("前往下载")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent/releases/tag/" + a.upd.Tag) })
 					}
 				case a.upd.State == "ready":
-					flat(c, locales.Text("跳过此版本")).OnClick(a.skipUpdate)
-					flat(c, locales.Text("稍后")).OnClick(func() { a.upd.Open = false })
-					primary(c, updateApplyLabel(runtime.GOOS)).OnClick(a.applyUpdate)
+					flat(locales.Text("跳过此版本")).OnClick(a.skipUpdate)
+					flat(locales.Text("稍后")).OnClick(func() { a.setSurface(&a.upd.Open, false); a.touchUI("update-dialog") })
+					primary(updateApplyLabel(runtime.GOOS)).OnClick(a.applyUpdate)
 				case a.upd.State == "error":
-					flat(c, fmt.Sprint(locales.Text("关闭"))).OnClick(func() { a.upd.Open = false })
-					primary(c, locales.Text("重试")).OnClick(func() {
+					flat(fmt.Sprint(locales.Text("关闭"))).OnClick(func() { a.setSurface(&a.upd.Open, false); a.touchUI("update-dialog") })
+					primary(locales.Text("重试")).OnClick(func() {
 						if a.upd.Applied || a.upd.RetryApply {
 							a.applyUpdate()
 						} else {
@@ -700,7 +689,7 @@ func (a *desktop) updateDialog(c *ui.Context) {
 					})
 				default:
 					if a.upd.State == "latest" {
-						flat(c, locales.Text("关闭")).OnClick(func() { a.upd.Open = false })
+						flat(locales.Text("关闭")).OnClick(func() { a.setSurface(&a.upd.Open, false); a.touchUI("update-dialog") })
 					}
 				}
 			})
@@ -709,8 +698,8 @@ func (a *desktop) updateDialog(c *ui.Context) {
 	_ = backend.UpdateDownloadResult{}
 }
 
-// togglePetals is a small decorative switch kept from the Vue welcome page:
-// clicking the avatar or wordmark turns the falling-petal overlay on or off.
+// togglePetals is a small decorative switch on the welcome page: clicking the
+// avatar or wordmark turns the falling-petal overlay on or off.
 func (a *desktop) togglePetals() {
 	a.petals = !a.petals
 }

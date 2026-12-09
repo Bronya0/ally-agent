@@ -144,11 +144,10 @@ func TestEditUnreadableEncodingLeavesAllSourcesUntouched(t *testing.T) {
 					t.Fatalf("unexpected edit result for %s: %x err=%v", p, actual, err)
 				}
 			}
-			// A cancelled transport ensures even a regression cannot contact a host.
-			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
-			rt := remoteTarget{Host: "example.invalid"}
-			_, err = a.remoteEditOne(ctx, rt, req, remoteRawFile{Path: req.Path, Data: decoded, RawData: tc.original, Size: int64(len(tc.original))})
+			_, err = applyRemoteEdit("example.invalid", req, remoteRawFile{Path: req.Path, Data: decoded, RawData: tc.original, Size: int64(len(tc.original))}, func([]byte, string) error {
+				t.Fatal("unreadable content reached publish")
+				return nil
+			})
 			if toolErrorCode(err) != "E_EDIT_ENCODING" {
 				t.Fatalf("remote edit bypassed shared encoding gate: %v", err)
 			}

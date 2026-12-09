@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ally-dev/locales"
+	"github.com/egoist/mygo/ui"
 )
 
 type pendingEditorFileLoad struct {
@@ -16,8 +17,11 @@ type pendingEditorFileLoad struct {
 }
 
 type editorGroupState struct {
-	Tabs   []string
-	Active string
+	Tabs          []string
+	Active        string
+	DragMode      int // 0 idle, 1 reorder within the group, 2 dock to another pane
+	DragOrigin    ui.Point
+	DragInsertion int
 }
 
 type editorSplitDirection uint8
@@ -73,6 +77,46 @@ type workspaceEditorState struct {
 	PreviewGroupSet   bool
 	PaneDrag          editorPaneDrag
 	PaneBounds        map[int]editorGroupBounds
+	GroupBounds       map[int]func() ui.Rect
+	GroupTabBounds    map[string]func() ui.Rect
+	LayoutBounds      func() ui.Rect
+}
+
+// resolveEditorPaneDrag recomputes where a dragged document tab would land. It
+// runs from the pointer move, so the drop marker does not wait for another frame.
+func (a *desktop) resolveEditorPaneDrag(state *workspaceEditorState) {
+	if state == nil || !state.PaneDrag.Active {
+		return
+	}
+	state.PaneDrag.Drop = false
+	state.PaneDrag.Merge = false
+	state.PaneDrag.TargetGroup = -1
+	bounds := ui.Rect{}
+	if state.LayoutBounds != nil {
+		bounds = state.LayoutBounds()
+	}
+	localX, localY := state.PaneDrag.PointerX-bounds.X, state.PaneDrag.PointerY-bounds.Y
+	for group, get := range state.GroupBounds {
+		if group == state.PaneDrag.Source || get == nil {
+			continue
+		}
+		pane := get()
+		if pane.W <= 0 || pane.H <= 0 || state.PaneDrag.PointerX < pane.X || state.PaneDrag.PointerX >= pane.X+pane.W || state.PaneDrag.PointerY < pane.Y || state.PaneDrag.PointerY >= pane.Y+pane.H {
+			continue
+		}
+		if _, edge := editorDockDirection(state.PaneDrag.PointerX-pane.X, state.PaneDrag.PointerY-pane.Y, pane.W, pane.H); !edge {
+			state.PaneDrag.Merge = true
+			state.PaneDrag.TargetGroup = group
+		}
+		break
+	}
+	if state.PaneDrag.Merge {
+		return
+	}
+	if direction, ok := editorDockDirection(localX, localY, bounds.W, bounds.H); ok {
+		state.PaneDrag.Direction = direction
+		state.PaneDrag.Drop = true
+	}
 }
 
 func editorFileLoadKey(root, path string) string {
@@ -473,6 +517,7 @@ func (a *desktop) selectEditorDocument(root, path string, group int, add bool) {
 	}
 	state.Groups[group].Active = file.Path
 	a.prepareWorkspacePreviewSelection(root, file, group)
+	defer a.touchUI("active-file")
 	key := workspaceKey(root)
 	if a.workspaceFiles == nil {
 		a.workspaceFiles = make(map[string]*workspaceFile)
@@ -540,12 +585,14 @@ func firstEditorLayoutGroup(node *editorLayoutNode) int {
 func (a *desktop) toggleChatEditorLayout(root string) {
 	state := a.editorState(root)
 	state.ChatVisible = !state.ChatVisible
+	a.touchUI("active-file")
 }
 
 func (a *desktop) showEditorOnly(root string) {
 	state := a.editorState(root)
 	state.ChatOnly = false
 	state.ChatVisible = false
+	a.touchUI("active-file")
 }
 
 func nextEditorLayoutID(state *workspaceEditorState) uint64 {
@@ -611,6 +658,7 @@ func (a *desktop) splitEditorGroup(root string, direction editorSplitDirection) 
 	}
 	state.Split = true
 	state.ActiveGroup = newGroup
+	a.touchUI("active-file")
 }
 
 func (a *desktop) dockEditorTabToEdge(root string, source int, path string, direction editorSplitDirection) {
@@ -654,6 +702,7 @@ func (a *desktop) dockEditorTabToEdge(root string, source int, path string, dire
 		node.First, node.Second = state.Layout, fileLeaf
 	}
 	state.Layout = node
+	a.touchUI("active-file")
 	state.ActiveGroup = newGroup
 	state.ChatOnly = false
 	state.Split = true
@@ -706,6 +755,7 @@ func (a *desktop) mergeEditorTabIntoGroup(root string, source, target int, path 
 	state.Split = len(state.Groups) > 1
 	a.selectEditorDocument(root, file.Path, target, false)
 	state.ActiveGroupPinned = true
+	a.touchUI("active-file")
 }
 
 func (a *desktop) dockEditorGroupToEdge(root string, source int, direction editorSplitDirection) {
@@ -739,6 +789,7 @@ func (a *desktop) dockEditorGroupToEdge(root string, source int, direction edito
 	state.Split = len(state.Groups) > 1
 	a.selectEditorDocument(root, state.Groups[source].Active, source, false)
 	state.ActiveGroupPinned = true
+	a.touchUI("active-file")
 }
 
 func (a *desktop) closeEditorGroup(root string, group int) {
@@ -839,6 +890,7 @@ func (a *desktop) closeEditorGroupNow(root string, group int, closed *editorGrou
 		}
 		a.selectEditorDocument(root, "", newGroup, false)
 		state.ChatOnly = true
+		a.touchUI("active-file")
 		return
 	}
 	wasActive := state.ActiveGroup == group
@@ -870,6 +922,7 @@ func (a *desktop) closeEditorGroupNow(root string, group int, closed *editorGrou
 	state.ActiveGroup = activeGroup
 	state.ActiveGroupPinned = false
 	a.selectEditorDocument(root, state.Groups[activeGroup].Active, activeGroup, false)
+	a.touchUI("active-file")
 }
 
 func (a *desktop) closeEditorTab(root, path string, group int) {
@@ -925,6 +978,7 @@ func (a *desktop) closeEditorTab(root, path string, group int) {
 		} else {
 			a.selectEditorDocument(root, "", state.ActiveGroup, false)
 		}
+		a.touchUI("active-file")
 	}
 	if file.Saving {
 		a.notify(locales.Text("文件正在保存，请稍后关闭"))

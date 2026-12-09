@@ -9,7 +9,11 @@ import (
 
 type modelRunUsageKey struct{}
 type modelRunUsage struct {
-	mu                                                  sync.Mutex
+	mu sync.Mutex
+	modelRunUsageTotals
+}
+
+type modelRunUsageTotals struct {
 	input, output, reasoning, hit, miss, calls, unknown int
 	modelDuration                                       time.Duration
 }
@@ -63,13 +67,21 @@ func noteRunModelDuration(ctx context.Context, duration time.Duration) {
 	total.mu.Unlock()
 }
 
-func publishRunModelUsage(ctx context.Context, payload map[string]any) {
+func snapshotRunModelUsage(ctx context.Context) *modelRunUsageTotals {
 	total, _ := ctx.Value(modelRunUsageKey{}).(*modelRunUsage)
 	if total == nil {
-		return
+		return nil
 	}
 	total.mu.Lock()
 	defer total.mu.Unlock()
+	snapshot := total.modelRunUsageTotals
+	return &snapshot
+}
+
+func (total *modelRunUsageTotals) publish(payload map[string]any) {
+	if total == nil {
+		return
+	}
 	payload["inputTokens"] = total.input
 	payload["outputTokens"] = total.output
 	payload["reasoningTokens"] = total.reasoning

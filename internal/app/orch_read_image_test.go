@@ -9,6 +9,7 @@ package app
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -168,9 +169,11 @@ func TestCollectReadImages(t *testing.T) {
 		{Path: "a.png", DataURL: "data:image/png;base64,YWJj"},
 		{Path: "b.txt", DataURL: ""},
 	}}}
-	got := collectReadImages("read", &okResult)
-	if len(got) != 1 || got[0].Path != "a.png" || got[0].DataURL == "" {
-		t.Fatalf("unexpected collected images: %#v", got)
+	for _, name := range []string{"read", " READ "} {
+		got := collectReadImages(name, &okResult)
+		if len(got) != 1 || got[0].Path != "a.png" || got[0].DataURL == "" {
+			t.Fatalf("unexpected collected images: %#v", got)
+		}
 	}
 	// Non-read tools never contribute images.
 	if got := collectReadImages("grep", &okResult); got != nil {
@@ -187,12 +190,15 @@ func TestCompactReadResultOmittedDataURLFromModel(t *testing.T) {
 	result := toolResult{OK: true, Data: &BatchReadResult{Files: []BatchReadResultItem{
 		{Path: "a.png", Content: "[Image: a.png (PNG, 3 bytes)]", Kind: "image", DataURL: "data:image/png;base64,YWJj"},
 	}}}
-	compact := compactToolResultForModel("read", result, "fallback")
-	if strings.Contains(compact, "data:image") {
-		t.Fatalf("model-facing read result must not carry the base64 data URL: %s", compact)
-	}
-	if !strings.Contains(compact, "image=sent-as-image-input-in-following-message") {
-		t.Fatalf("model-facing read result should note the image injection: %s", compact)
+	raw, _ := json.Marshal(result)
+	for _, name := range []string{"read", " READ "} {
+		compact := compactToolResultForModel(name, result, string(raw))
+		if strings.Contains(compact, "data:image") {
+			t.Fatalf("model-facing read result must not carry the base64 data URL: %s", compact)
+		}
+		if !strings.Contains(compact, "image=sent-as-image-input-in-following-message") {
+			t.Fatalf("model-facing read result should note the image injection: %s", compact)
+		}
 	}
 }
 

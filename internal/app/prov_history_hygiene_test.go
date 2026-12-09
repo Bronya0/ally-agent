@@ -455,7 +455,7 @@ func TestSanitizeRequestMessagesKeepsTheRequestHead(t *testing.T) {
 	t.Run("the history repairs still run", func(t *testing.T) {
 		// 这是这条修复真正对付的形状：助手消息声明了工具调用却没有结果，服务商对
 		// 每一个请求都会回 400。
-		out := sanitizeRequestMessages(withHead(openai.ChatCompletionMessage{
+		input := withHead(openai.ChatCompletionMessage{
 			Role:    openai.ChatMessageRoleAssistant,
 			Content: "reading",
 			ToolCalls: []openai.ToolCall{{
@@ -463,7 +463,11 @@ func TestSanitizeRequestMessagesKeepsTheRequestHead(t *testing.T) {
 				Type:     openai.ToolTypeFunction,
 				Function: openai.FunctionCall{Name: "read", Arguments: "{}"},
 			}},
-		}))
+		})
+		out, changed := repairRequestMessages(input)
+		if !changed || len(out) != len(input) {
+			t.Fatalf("repair with unchanged message count must be detected: changed=%v input=%#v output=%#v", changed, input, out)
+		}
 		if len(out) != 3 || len(out[2].ToolCalls) != 0 || out[2].Content != "reading" {
 			t.Fatalf("a dangling tool call must be stripped from the tail, got %#v", out)
 		}
@@ -471,7 +475,7 @@ func TestSanitizeRequestMessagesKeepsTheRequestHead(t *testing.T) {
 
 	t.Run("a clean request is left alone", func(t *testing.T) {
 		in := withHead(openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: "hello"})
-		if out := sanitizeRequestMessages(in); len(out) != len(in) {
+		if out, changed := repairRequestMessages(in); changed || len(out) != len(in) {
 			t.Fatalf("nothing to repair must not rewrite (and so retry) the request: %#v", out)
 		}
 	})

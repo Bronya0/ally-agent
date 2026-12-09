@@ -28,6 +28,7 @@ import (
 )
 
 func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, onEvent func(modelStreamEvent)) (*modelStreamResult, error) {
+	ctx = withModelRetryBudget(ctx, cfg)
 	clientCfg := legacyopenai.DefaultConfig(cfg.APIKey)
 	clientCfg.BaseURL = baseURLForAPIFormat(cfg)
 	// Request rewrite: the Chat adapter always installs the rewriting transport,
@@ -76,7 +77,9 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 	// o-series and newer models (which reject max_tokens with a 400 error),
 	// and uses max_tokens for other models. Explicit "max_tokens" or
 	// "max_completion_tokens" overrides auto-detection.
-	if shouldUseMaxCompletionTokens(cfg.TokenParam, model) {
+	if normalizeTokenParam(cfg.TokenParam) == tokenParamOmit {
+		// Let the upstream choose its output limit.
+	} else if shouldUseMaxCompletionTokens(cfg.TokenParam, model) {
 		streamReq.MaxCompletionTokens = cfg.MaxTokens
 	} else {
 		streamReq.MaxTokens = cfg.MaxTokens
@@ -127,7 +130,11 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 	// 失败(中转常以 HTTP 200 建流,再以流内 {"error":...} 事件返回 529
 	// overloaded 之类瞬时错误,错误信息只有文案、不带状态码)。此时重试
 	// 无重复输出风险;已产出内容的中断交给上层 runChat 做整轮重试。
-	for attempt := 1; err != nil && !emitted && ctx.Err() == nil && attempt <= maxRetries && shouldRetryLLMError(err); attempt++ {
+	for attempt := 1; err != nil && !emitted && ctx.Err() == nil && attempt <= maxRetries && shouldRetryLLMError(err) && !deferRetryForRecovery(ctx, err); attempt++ {
+		retryNum, retryMax, ok := takeModelRetry(ctx)
+		if !ok {
+			break
+		}
 		// Prefer the Retry-After the transport captured for this attempt. This loop
 		// is the only consumer that can still act on it in a single-key pool: the
 		// outer policies read it off the returned error, but they do not retry a
@@ -140,12 +147,15 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 				err = &retryAfterError{inner: err, after: d}
 			}
 		}
-		wait := llmRetryDelayForError(attempt, err)
-		emitLLMRetryEvent(onEvent, attempt, maxRetries, err, wait)
+		wait := llmRetryDelayForError(retryNum, err)
+		emitLLMRetryEvent(onEvent, retryNum, retryMax, err, wait)
 		if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {
 			return nil, waitErr
 		}
 		retryAfterCap.reset()
+		if chatStreamOptionsUnsupported(cfg, model, false) {
+			streamReq.StreamOptions = nil
+		}
 		result, emitted, err = a.openAIChatStreamAttempt(ctx, cfg, client, streamReq, streamDone, onEvent)
 	}
 	if err != nil {
@@ -169,7 +179,7 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 	defer func() {
 		noteRunModelUsage(ctx, usage, result)
 		if err != nil && usage != nil {
-			a.recordLLMUsage(streamReq.Model, cfg.Workspace, usage, 0)
+			a.recordLLMUsageContext(ctx, streamReq.Model, cfg.Workspace, usage, 0)
 		}
 	}()
 	// The terminator watcher is owned by the caller and therefore survives this
@@ -179,12 +189,9 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 	// the {finish_reason, [DONE]} check and be persisted as a complete turn.
 	streamDone.reset()
 	stream, err := client.CreateChatCompletionStream(ctx, streamReq)
-	if err != nil && isStreamOptionsRejectedError(err) {
-		noteRunModelUsage(ctx, nil, nil)
+	if err != nil && streamReq.StreamOptions != nil && isStreamOptionsRejectedError(err) {
 		chatStreamOptionsUnsupported(cfg, streamReq.Model, true)
-		streamReq.StreamOptions = nil
-		log.Printf("[llm] gateway rejected stream_options; retrying without it: %v", err)
-		stream, err = client.CreateChatCompletionStream(ctx, streamReq)
+		log.Printf("[llm] gateway rejected stream_options: %v", err)
 	}
 	if err != nil {
 		return nil, false, err

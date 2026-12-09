@@ -111,6 +111,7 @@ curl -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/questions"
 ```
 
 首次使用需先通过 API 配置模型并选择最近使用模型，或在发送消息时指定 `modelIndex`。
+发送消息时可用 `subagentModelIndex` 为本轮子代理选择模型，并在 `X-Subagent-Model-Identity` 中传入对应条目的 `identity`。省略时子代理跟随本轮主代理。详见[发送消息接口](api.md#post-apiv1sessionsidmessages--给会话发送消息)。
 MCP 配置通过 `PUT /api/v1/mcp/config` 注册并应用，业务扩展无需重新编译 Ally。
 未选择默认工作区时，MCP 仍会加载用户配置；stdio 子进程的默认工作目录是独立的空临时目录，退出时清理。
 这不是文件系统沙箱：MCP 进程仍拥有服务账户的文件权限。
@@ -125,6 +126,16 @@ MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔�
 沿用现有事件名，例如 `run:start`、`run:stream`、`tool:result`、
 `tool:error`、`run:done`、`run:error`。按 payload 的 `sessionId` /
 `runId` 在客户端分流；这是全实例事件流。
+
+`ToolExec` 的超长错误在 `tool:error`（子代理为 `sub:tool:error`）中提供 `details`。
+成功保留日志时，`details.outputFilePath` 是 Ally 本机工作区中的日志路径，不是下载 URL；
+`details.outputFileIncomplete` 表示日志不完整。若错误预览使事件超过大小上限，
+事件可省略 `error` 并标记 `truncated: true`，仍保留可容纳的日志元数据。
+
+`run:stream` 的 `content` 是回答正文增量，`reasoning` 是供应商返回的思考文本增量，
+`reasoningLen` 是该批思考文本的 UTF-8 字节数。字段可能省略；客户端分别按事件顺序
+拼接增量。只有供应商实际提供可读思考内容时才有 `reasoning`，不保证每个模型都返回。
+思考内容不会作为持久历史保存；断线超过事件回放范围后不能完整恢复。
 
 SSE 消息示例：
 

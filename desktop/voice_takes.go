@@ -145,10 +145,9 @@ func (a *desktop) publishVoiceTranscript(take voiceTake, text string, err error)
 		a.notify(locales.Text("目标会话已关闭，本次转写结果未插入"))
 		return
 	}
-	target.Draft = appendVoiceTranscript(target.Draft, text)
-	target.uiState().DraftCaret = len([]rune(target.Draft))
-	target.uiState().RestoreCaret = true
-	a.composerFocus = target.ID
+	target.setDraft(appendVoiceTranscript(target.Draft, text))
+	target.uiState().moveDraftCaret(len([]rune(target.Draft)))
+	a.focusValue().Set(target.ID)
 }
 
 func recorderCanReuse(r nativeAudioRecording) bool {

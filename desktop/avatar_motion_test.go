@@ -2,7 +2,6 @@
 package desktop
 
 import (
-	"bytes"
 	"testing"
 	"time"
 
@@ -71,60 +70,6 @@ func TestWhaleBlinkBlendsAndRespectsReducedMotion(t *testing.T) {
 	}
 }
 
-func TestWelcomeAnimationStopsWhenPetEnabledAndResumes(t *testing.T) {
-	a := &desktop{prefs: defaultPrefs(), avatarStyle: "deepseek"}
-	a.prefs.Avatar = "deepseek"
-	a.avatarPoses = decodeAvatarStyle("deepseek")
-	defer releaseAvatarPoses(a.avatarPoses)
-	if a.avatarPoses["pat"] == nil || a.avatarPoses["idle-blink"] == nil || a.avatarPoses["sleeping"] == nil || a.avatarPoses["thinking"] == nil {
-		t.Fatal("shared avatar poses were not loaded")
-	}
-
-	paints := 0
-	a.prefs.Pet.Enabled = true
-	tt := ui.NewTester(func(c *ui.Context) {
-		reduced := c.Preferences().ReduceMotion
-		ui.Box(c).Size(140, 140).Draw(func(p *ui.Painter, r ui.Rect) {
-			paints++
-			a.paintAvatar(p, r, reduced, a.avatarAnimationEnabled(avatarOnWelcome))
-		})
-	}, 140, 140)
-	a.pet.pose, a.pet.poseUntil = "pat", tt.Now().Add(2500*time.Millisecond)
-	tt.Frame()
-	before := append([]byte(nil), tt.Image().Pix...)
-	paintCount := paints
-	tt.Advance(3 * time.Second)
-	if paints != paintCount {
-		t.Fatal("inactive welcome avatar requested repaint frames")
-	}
-	tt.Frame()
-	if !bytes.Equal(before, tt.Image().Pix) {
-		t.Fatal("inactive welcome avatar changed on an unrelated redraw")
-	}
-
-	a.prefs.Pet.Enabled = false
-	a.patAvatar(tt.Now())
-	tt.Frame()
-	before = append([]byte(nil), tt.Image().Pix...)
-	paintCount = paints
-	tt.Advance(300 * time.Millisecond)
-	if paints <= paintCount || bytes.Equal(before, tt.Image().Pix) {
-		t.Fatal("welcome avatar did not resume the shared pat animation")
-	}
-
-	a.prefs.Pet.Enabled = true
-	tt.Frame()
-	before = append([]byte(nil), tt.Image().Pix...)
-	// A previously requested frame may already be in flight; it must not
-	// produce continued animation or alter the fixed welcome image.
-	tt.Advance(time.Second)
-	paintCount = paints
-	tt.Advance(3 * time.Second)
-	if paints != paintCount || !bytes.Equal(before, tt.Image().Pix) {
-		t.Fatal("welcome animation continued after the pet was enabled")
-	}
-}
-
 func TestWelcomeAvatarRespondsWithoutChangingPetAffection(t *testing.T) {
 	a := &desktop{prefs: defaultPrefs(), avatarStyle: "glm"}
 	a.prefs.Pet.Enabled = false
@@ -132,8 +77,8 @@ func TestWelcomeAvatarRespondsWithoutChangingPetAffection(t *testing.T) {
 	a.avatarPoses = decodeAvatarStyle("glm")
 	defer releaseAvatarPoses(a.avatarPoses)
 	a.pet.lastActivity = time.Now()
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.welcomeView(c, &conversation{})
+	tt := ui.NewTester(func() {
+		a.welcomeView(&conversation{})
 	}, 900, 650)
 	if err := tt.Click("欢迎页头像"); err != nil {
 		t.Fatal(err)

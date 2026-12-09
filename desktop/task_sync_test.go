@@ -1,6 +1,10 @@
 package desktop
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
 
 func TestTaskCenterReceivesScheduledLifecycle(t *testing.T) {
 	a := &desktop{}
@@ -27,5 +31,49 @@ func TestTaskCenterReceivesScheduledLifecycle(t *testing.T) {
 	a.applyEvent("scheduled:update", map[string]any{"deleted": "task"})
 	if len(a.tasks) != 0 {
 		t.Fatal("deleted task still visible")
+	}
+}
+
+func TestTaskPopupFooterAndLogFollowServiceEvents(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{{Workspace: root}}}
+	tt := ui.NewTester(a.view, 1000, 670)
+	t.Cleanup(tt.Close)
+	update := func(status, tail string) {
+		a.applyEvent("service:update", map[string]any{"service": map[string]any{
+			"id": "svc", "name": "index worker", "workspace": root, "status": status, "pid": 731, "outputTail": tail,
+		}})
+		tt.Frame()
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update("running", "starting index")
+	click("后台服务 · 运行中 1")
+	if !tt.HasExactText("index worker") {
+		t.Fatal("the popup did not show the running service")
+	}
+	click("详情")
+	if !tt.HasExactText("731") {
+		t.Fatal("service details did not expand")
+	}
+	click("查看完整日志")
+	if !tt.HasText("starting index") {
+		t.Fatal("the log did not open on the service's output")
+	}
+	update("stopped", "index complete")
+	if !tt.HasText("index complete") || tt.HasText("starting index") {
+		t.Fatal("the open log did not update on a service event")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.tasksF.LogOpen || a.tasksF.LogBody != "" || !a.taskPopup || !tt.HasExactText("已停止") {
+		t.Fatal("dismissing the live log did not restore the updated service list")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.taskPopup || !tt.HasText("后台服务 · 运行中 0") {
+		t.Fatal("the footer still shows the old count after the service stopped")
 	}
 }

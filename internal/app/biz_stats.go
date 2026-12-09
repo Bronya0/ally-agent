@@ -59,6 +59,8 @@ func statsDateKey(ts int64) string { return time.UnixMilli(ts).Format("2006-01-0
 type statsRecord struct {
 	Model           string `json:"model"`
 	Workspace       string `json:"workspace"`
+	SessionID       string `json:"sessionId,omitempty"`
+	RunID           string `json:"runId,omitempty"`
 	Ts              int64  `json:"ts"`
 	InputTokens     int    `json:"inputTokens"`
 	OutputTokens    int    `json:"outputTokens"`
@@ -522,7 +524,7 @@ func readStatsDayFile(path, dateStr string) ([]statsRecord, error) {
 
 func validLoadedStatsRecord(record statsRecord, dateStr string) bool {
 	return record.Ts > 0 && statsDateKey(record.Ts) == dateStr &&
-		len(record.Model) <= 256 && len(record.Workspace) <= 1024 &&
+		len(record.Model) <= 256 && len(record.Workspace) <= 1024 && len(record.SessionID) <= 256 && len(record.RunID) <= 256 &&
 		record.InputTokens >= 0 && record.InputTokens <= statsMaxTokensPerRecord &&
 		record.OutputTokens >= 0 && record.OutputTokens <= statsMaxTokensPerRecord &&
 		record.CacheHitTokens >= 0 && record.CacheHitTokens <= statsMaxTokensPerRecord &&
@@ -537,8 +539,20 @@ func validLoadedStatsRecord(record statsRecord, dateStr string) bool {
 // only) made the two totals irreconcilable for the same workspace, and the user
 // had no way to tell which one was right.
 func (a *App) recordLLMUsage(model, workspace string, usage *modelUsage, fallbackOutput int) {
+	a.recordLLMUsageContext(context.Background(), model, workspace, usage, fallbackOutput)
+}
+
+type usageIdentityKey struct{}
+type usageIdentity struct{ sessionID, runID string }
+
+func withUsageIdentity(ctx context.Context, sessionID, runID string) context.Context {
+	return context.WithValue(ctx, usageIdentityKey{}, usageIdentity{sessionID, runID})
+}
+
+func (a *App) recordLLMUsageContext(ctx context.Context, model, workspace string, usage *modelUsage, fallbackOutput int) {
 	a.recordWorkspaceTokenUsage(workspace, usage, fallbackOutput)
-	a.recordTokenStats(model, workspace, usage, fallbackOutput)
+	identity, _ := ctx.Value(usageIdentityKey{}).(usageIdentity)
+	a.recordTokenStatsForIdentity(model, workspace, usage, fallbackOutput, identity)
 }
 
 // recordTokenStats is a fire-and-forget hook called after each LLM step. It never
@@ -550,6 +564,10 @@ func (a *App) recordLLMUsage(model, workspace string, usage *modelUsage, fallbac
 // estimate is the text the model actually produced. A turn with no prompt usage
 // therefore contributes output only.
 func (a *App) recordTokenStats(model, workspace string, usage *modelUsage, fallbackOutput int) {
+	a.recordTokenStatsForIdentity(model, workspace, usage, fallbackOutput, usageIdentity{})
+}
+
+func (a *App) recordTokenStatsForIdentity(model, workspace string, usage *modelUsage, fallbackOutput int, identity usageIdentity) {
 	if a.stats == nil {
 		return
 	}
@@ -575,6 +593,8 @@ func (a *App) recordTokenStats(model, workspace string, usage *modelUsage, fallb
 	a.stats.record(statsRecord{
 		Model:            model,
 		Workspace:        workspace,
+		SessionID:        identity.sessionID,
+		RunID:            identity.runID,
 		Ts:               time.Now().UnixMilli(),
 		InputTokens:      input,
 		OutputTokens:     output,

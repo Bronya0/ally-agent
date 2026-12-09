@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -81,9 +82,10 @@ func TestPetClickAndSettings(t *testing.T) {
 		t.Fatalf("click did not award daily companionship and pat: %d", got)
 	}
 	a.prefs.Pet.Enabled = false
-	settings := ui.NewTester(func(c *ui.Context) {
+	settings := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		ui.Column(c).Fill().Children(func() { a.petSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.viewRegion("settings", a.petSettings) })
 	}, 600, 280)
 	if err := settings.Click("显示桌面宠物"); err != nil {
 		t.Fatal(err)

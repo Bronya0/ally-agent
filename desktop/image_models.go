@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/egoist/mygo/ui"
 )
 
 type imageModelsState struct {
@@ -19,11 +21,10 @@ type imageModelsState struct {
 	draftKeys      []string
 	headers        string
 	editing        int
-	formOpen       bool
+	formOpen       *ui.Signal[bool]
 	advancedOpen   bool
-	testOpen       bool
-	busy           bool
-	test           *imageModelTest
+	busy           *ui.Signal[bool]
+	test           *ui.Signal[*imageModelTest]
 }
 
 func cloneImages(v *backend.ImageGenerationConfig) backend.ImageGenerationConfig {
@@ -53,7 +54,10 @@ func (s *imageModelsState) resetSelections() {
 }
 func (a *desktop) ensureImageModels() {
 	if a.imageModels == nil {
-		s := &imageModelsState{config: cloneImages(a.config.ImageGeneration), editing: -1}
+		s := &imageModelsState{
+			config: cloneImages(a.config.ImageGeneration), editing: -1,
+			formOpen: ui.NewSignal(false), busy: ui.NewSignal(false), test: ui.NewSignal[*imageModelTest](nil),
+		}
 		s.resetSelections()
 		a.imageModels = s
 	}
@@ -61,7 +65,6 @@ func (a *desktop) ensureImageModels() {
 func (s *imageModelsState) openForm(index int) {
 	s.keyEpoch++
 	s.editing = index
-	s.formOpen = true
 	s.advancedOpen = false
 	s.headers = ""
 	s.draftKeys = nil
@@ -82,7 +85,13 @@ func (s *imageModelsState) openForm(index int) {
 	if len(s.draftKeys) == 0 {
 		s.draftKeys = []string{""}
 	}
+	s.formOpen.Set(true)
 }
+
+func (s *imageModelsState) openTest(id backend.ModelIdentity) {
+	s.test.Set(&imageModelTest{model: id, prompt: ui.NewSignal("")})
+}
+
 func normalizeImageDraft(d backend.ImageModelConfig, keys []string, headers string) (backend.ImageModelConfig, error) {
 	return normalizeImageModel(d, keys, headers)
 }
@@ -190,27 +199,30 @@ func (s *imageModelsState) chooseDefault(label string, edit bool) {
 }
 func (a *desktop) applyImageConfig() {
 	s := a.imageModels
-	if s == nil || s.busy {
+	if s == nil || s.busy.Peek() {
 		return
 	}
-	s.busy = true
+	s.busy.Set(true)
+	previous, done := a.configWriteSlot()
 	value := cloneImages(&s.config)
 	go func() {
+		defer close(done)
+		waitConfigWrite(previous)
 		err := a.core.SaveNativeImageConfig(value)
 		var cfg backend.ConfigState
 		if err == nil {
 			cfg, err = a.core.GetConfig()
 		}
-		a.win.Update(func() {
-			s.busy = false
+		a.updateRegions([]string{"models"}, func() {
+			s.busy.Set(false)
 			if err != nil {
-				a.notify(err.Error())
-				return
+				a.notifyError(err.Error())
+			} else {
+				a.config = cfg
+				a.notifySuccess(locales.Text("图片模型配置已保存"))
 			}
-			a.config = cfg
-			s.config = cloneImages(cfg.ImageGeneration)
+			s.config = cloneImages(a.config.ImageGeneration)
 			s.resetSelections()
-			a.notify(locales.Text("图片模型配置已保存"))
 		})
 	}()
 }

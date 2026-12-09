@@ -26,6 +26,7 @@ import (
 )
 
 func (a *App) streamOpenAIResponses(ctx context.Context, cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, onEvent func(modelStreamEvent)) (*modelStreamResult, error) {
+	ctx = withModelRetryBudget(ctx, cfg)
 	// Replay the reasoning items captured from every tool-loop turn of this
 	// session: OpenAI requires them around function calls, and under
 	// store=false the encrypted_content is the only carrier. Each turn's items
@@ -51,10 +52,14 @@ func (a *App) streamOpenAIResponses(ctx context.Context, cfg ConfigState, model 
 	// 只重试"尚未产出任何输出"的失败:建流失败,或消费阶段在产出内容前
 	// 失败(流内 error/response.failed 事件等)。此时重试无重复输出风险;
 	// 已产出内容的中断交给上层 runChat 做整轮重试。
-	for attempt := 1; err != nil && !emitted && ctx.Err() == nil && attempt <= maxRetries && shouldRetryLLMError(err); attempt++ {
-		wait := llmRetryDelayForError(attempt, err)
+	for attempt := 1; err != nil && !emitted && ctx.Err() == nil && attempt <= maxRetries && shouldRetryLLMError(err) && !deferRetryForRecovery(ctx, err); attempt++ {
+		retryNum, retryMax, ok := takeModelRetry(ctx)
+		if !ok {
+			break
+		}
+		wait := llmRetryDelayForError(retryNum, err)
 		notePerfRetry(ctx, err, wait)
-		emitLLMRetryEvent(onEvent, attempt, maxRetries, err, wait)
+		emitLLMRetryEvent(onEvent, retryNum, retryMax, err, wait)
 		if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {
 			return nil, waitErr
 		}
@@ -84,7 +89,7 @@ func (a *App) openAIResponsesStreamAttempt(ctx context.Context, cfg ConfigState,
 	defer func() {
 		noteRunModelUsage(ctx, stream.observedUsage, result)
 		if err != nil && stream.observedUsage != nil {
-			a.recordLLMUsage(string(body.Model), cfg.Workspace, stream.observedUsage, 0)
+			a.recordLLMUsageContext(ctx, string(body.Model), cfg.Workspace, stream.observedUsage, 0)
 		}
 	}()
 	stream.callIDs = toolcall.NewCallIDFoundry()
@@ -111,6 +116,7 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 	// the captured reasoning items (see responseInputItemParamOfFunctionCall).
 	toolItemIDs := map[string]string{}
 	toolCalls := []legacyopenai.ToolCall{}
+	var argumentBuffers streamTextBuffers
 	toolIndexByOutput := map[int64]int{}
 	toolIndexByItemID := map[string]int{}
 	toolEventGate := newModelToolCallEventGate(func(event modelStreamEvent) {
@@ -201,7 +207,8 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 			}
 		case "response.function_call_arguments.delta":
 			idx := ensureResponsesToolCall(&toolCalls, toolIndexByOutput, toolIndexByItemID, int64(event.OutputIndex), event.ItemID)
-			toolCalls[idx].Function.Arguments += event.Delta
+			args := &toolCalls[idx].Function.Arguments
+			*args = argumentBuffers.append(idx, *args, event.Delta)
 			toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
 		case "response.function_call_arguments.done":
 			idx := ensureResponsesToolCall(&toolCalls, toolIndexByOutput, toolIndexByItemID, int64(event.OutputIndex), event.ItemID)
@@ -547,9 +554,11 @@ func buildOpenAIResponsesRequest(cfg ConfigState, model string, messages []legac
 	instructions, inputItems := buildOpenAIResponsesInput(messages, replay)
 	cacheKey := promptCacheKeyForRequest(cfg, apiFormatOpenAIResponses, model)
 	body := legacyopenai.CreateResponseRequest{
-		Model:           model,
-		Input:           inputItems,
-		MaxOutputTokens: clampResponsesMaxOutputTokens(cfg.MaxTokens),
+		Model: model,
+		Input: inputItems,
+	}
+	if normalizeTokenParam(cfg.TokenParam) != tokenParamOmit {
+		body.MaxOutputTokens = clampResponsesMaxOutputTokens(cfg.MaxTokens)
 	}
 	// Keep the existing implicit-cache wire shape and provider-default retention.
 	// The tested ChatGPT subscription model rejects both prompt_cache_options
@@ -737,6 +746,7 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 		if cfg.AuthType == authChatGPTOAuth {
 			failure = chatGPTResponseError(resp, raw)
 		}
+		failure = &responseHTTPError{inner: failure, status: resp.StatusCode}
 		// The provider's own advice rides along as retryAfterError; the message is
 		// unchanged, so classification (retryable / not) is unaffected.
 		if d := retryAfterCap.get(); d > 0 {

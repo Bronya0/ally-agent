@@ -45,6 +45,7 @@ func (a *desktop) deleteSession(id, label string) {
 // forgetSessions drops every in-memory trace of deleted sessions and replaces
 // their tabs with a fresh conversation that keeps the chosen model.
 func (a *desktop) forgetSessions(ids []string) {
+	defer a.publishRoute()
 	for _, id := range ids {
 		if t := a.openSessions[id]; t != nil {
 			a.releaseAttachmentImages(t)
@@ -64,6 +65,12 @@ func (a *desktop) forgetSessions(ids []string) {
 	}
 }
 
+// setSessionIndex publishes the same index to history lookups and the mounted tree.
+func (a *desktop) setSessionIndex(list []backend.SessionIndexEntry) {
+	a.sessions, a.sessRev = list, a.sessRev+1
+	a.touchUI("rail-workspace-tree")
+}
+
 // reloadSessions refreshes the index the rail and the workspace menu read.
 func (a *desktop) reloadSessions() {
 	if a.core == nil || a.win == nil {
@@ -77,7 +84,7 @@ func (a *desktop) reloadSessions() {
 			a.fail(err)
 			return
 		}
-		a.win.Update(func() { a.sessions, a.sessRev = list, a.sessRev+1 })
+		a.win.Update(func() { a.setSessionIndex(list) })
 	}()
 }
 

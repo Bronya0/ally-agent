@@ -135,7 +135,7 @@ func (h *Host) newPage(info backend.PluginInfo, workspace string, state Theme) (
 	if err != nil {
 		return nil, err
 	}
-	pageOptions := mygo.PageOptions{PinchZoom: true}
+	pageOptions := mygo.PageOptions{PinchZoom: true, ZoomControl: true}
 	// A plugin can create the first WebView2 page. Its process-wide playback
 	// policy must already allow later native media previews to continue playing.
 	if runtime.GOOS == "windows" {

@@ -57,6 +57,9 @@ func TestRenderHTMLLimitCountsUnicodeCharacters(t *testing.T) {
 			if !ok {
 				t.Fatalf("unexpected render result: %#v", result.Data)
 			}
+			if data["accepted"] != true {
+				t.Fatalf("expected preview request acknowledgement: %#v", data)
+			}
 			if got, ok := data["length"].(int); !ok || got != tc.length {
 				t.Fatalf("reported character length = %#v, want %d", data["length"], tc.length)
 			}
@@ -390,6 +393,7 @@ func TestRunChatRetriesEmptyResponseAfterToolError(t *testing.T) {
 
 	app := newModelTestApp(t)
 	app.initialized = true
+	app.config.LLMRetries = 1
 	app.stats = nil
 	recorder := &runEventRecorder{done: make(chan struct{}, 1)}
 	app.events = recorder

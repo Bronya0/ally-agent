@@ -2,12 +2,16 @@ package desktop
 
 import (
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
+	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestModelEditorPreservesExplicitTokenParameter(t *testing.T) {
-	for _, param := range []string{"auto", "max_tokens", "max_completion_tokens"} {
+	for _, param := range []string{"auto", "max_tokens", "max_completion_tokens", "omit"} {
 		model := backend.ModelConfig{ProviderName: "custom", Model: "gpt-5", BaseURL: "https://example.invalid/v1", TokenParam: param, MaxTokens: 8192, ContextWindow: 128000}
 		a := &desktop{config: backend.ConfigState{Models: []backend.ModelConfig{model}}}
 		a.editModel(0)
@@ -40,5 +44,41 @@ func TestModelEditorListsEveryStoredAPIFormat(t *testing.T) {
 		if !slices.Contains(apiFormats, provider.APIFormat) {
 			t.Fatalf("catalog provider %q uses %q, which the editor cannot show", provider.Name, provider.APIFormat)
 		}
+	}
+}
+
+func TestImageModelEditorKeyRowsAndAdvancedDraft(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	a.ensureImageModels()
+	state := a.imageModels
+	state.openForm(-1)
+	tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.imageModelDialog() }, 1000, 860)
+	t.Cleanup(tt.Close)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(locales.Text(label)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click(fmt.Sprintf(locales.Text("图片 API Key %d"), 1))
+	tt.Type("fixture-key")
+	click("＋ 添加 Key")
+	second := fmt.Sprintf(locales.Text("图片 API Key %d"), 2)
+	click(second)
+	tt.Type("another-fixture")
+	if !slices.Equal(state.draftKeys, []string{"fixture-key", "another-fixture"}) {
+		t.Fatal("adding a key lost or disconnected an editable key row")
+	}
+	// The advanced toggle is below the keys in the scrolling form.
+	if field, ok := tt.Find(second); ok {
+		tt.Scroll(field.Center(), 0, 400)
+	}
+	click("高级设置")
+	if _, ok := tt.Find(locales.Text("自定义请求头")); !ok {
+		t.Fatal("the model editor did not expand advanced fields")
+	}
+	click("取消")
+	if state.formOpen.Peek() || tt.HasExactText(locales.Text("添加生图模型")) {
+		t.Fatal("cancelling left the editor visible")
 	}
 }

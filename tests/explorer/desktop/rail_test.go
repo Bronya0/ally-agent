@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	backend "ally-dev/internal/app"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,12 +26,14 @@ func TestOnDemandRailSessionScale(t *testing.T) {
 			})
 		}
 		a.sessRev = 1
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(a.theme())
 			c.DisableAnimations()
-			ui.Column(c).Fill().Children(func() {
-				ui.Box(c).Height(heightHeader).Shrink(0)
-				ui.Split(c, &a.prefs.RailWidth, func() { a.rail(c) }, func() { ui.Column(c).Fill() }).Grow(1).MinHeight(0).FillWidth()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.Box().Style(s.Height(heightHeader), s.NoShrink(true))
+				// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep a.prefs.RailWidth in a *ui.Signal and pass it
+				ui.Split(&a.prefs.RailWidth, func() { a.rail() }, func() { ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)) }).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 			})
 		}, 1000, 850)
 		tt.Frame()

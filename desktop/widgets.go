@@ -13,13 +13,14 @@ import (
 	"time"
 
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // ---- Text ----------------------------------------------------------------
 
-func muted(c *ui.Context, s string, size float32, ink ...ui.Color) ui.Element {
-	return uikit.Muted(c, s, size, ink...)
+func muted(s string, size float32, ink ...style.Color) ui.Element {
+	return uikit.Muted(s, size, ink...)
 }
 
 var monoFamily = nativeFontFamily()
@@ -89,16 +90,16 @@ func (t *conversation) roundKey(prefix string, i int) string {
 	return built
 }
 
-func sectionTitle(c *ui.Context, s string) ui.Element {
-	return uikit.SectionTitle(c, s)
+func sectionTitle(s string) ui.Element {
+	return uikit.SectionTitle(s)
 }
 
 // ---- Buttons -------------------------------------------------------------
 // Everything below is a thin alias over buttons.go, so a call site reads as
 // what the button means and the look stays in one place.
 
-func flat(c *ui.Context, s string) ui.Element {
-	return button(c, nil, s, btnSecondary, false, "")
+func flat(s string) ui.Element {
+	return button(nil, s, btnSecondary, false, "")
 }
 
 // disclosureKind picks the weight of a disclosure button.
@@ -120,32 +121,49 @@ const (
 // icon is "chevron" while the section is closed and "chevrondown" while it is
 // open; the arrow is chosen per state instead of being rotated, so both states
 // keep the same optical weight.
-func disclosure(c *ui.Context, key any, label string, kind disclosureKind, icon string) ui.Element {
+func disclosure(key any, label string, kind disclosureKind, icon string) ui.Element {
+	b := ui.ButtonBase()
 	if key != nil {
-		c = c.Key(key)
+		b.Key(key)
 	}
-	return disclosureOn(c, ui.ButtonBase(c), label, kind, icon)
+	return disclosureOn(b, label, kind, icon)
 }
 
-func disclosureOn(c *ui.Context, b ui.Element, label string, kind disclosureKind, icon string) ui.Element {
+func disclosureOn(b ui.Element, label string, kind disclosureKind, icon string) ui.Element {
+	return disclosureButton(b, label, kind, func() { iconGlyph(icon, fsSmall).Style(style.NoShrink(true)) })
+}
+
+func liveDisclosure(key, label string, kind disclosureKind, open *ui.Signal[bool]) ui.Element {
+	return disclosureButton(ui.ButtonBase().Key(key), label, kind, func() {
+		ui.DynamicOn(open.Get, func(shown bool) {
+			icon := "chevron"
+			if shown {
+				icon = "chevrondown"
+			}
+			iconGlyph(icon, fsSmall).Style(style.NoShrink(true))
+		})
+	})
+}
+
+func disclosureButton(b ui.Element, label string, kind disclosureKind, icon func()) ui.Element {
 	if kind == disclosureCard {
-		b = uikit.ActionOn(c, b, label, uikit.ActionOptions{Style: uikit.Quaternary, Small: true})
+		b = uikit.ActionOn(b, label, uikit.ActionOptions{Style: uikit.Quaternary, Small: true})
 	} else {
-		b, _ = uikit.ButtonOn(c, b, label, uikit.ButtonSecondary, false, nil, uikit.ActionOptions{})
+		b, _ = uikit.ButtonOn(b, label, uikit.ButtonSecondary, false, nil, uikit.ActionOptions{})
 	}
-	return b.Children(func() { iconGlyph(c, icon, fsSmall).Shrink(0) })
+	return b.Children(icon)
 }
 
-func primary(c *ui.Context, s string) ui.Element {
-	return button(c, nil, s, btnPrimary, false, "")
+func primary(s string) ui.Element {
+	return button(nil, s, btnPrimary, false, "")
 }
 
-func dangerButton(c *ui.Context, s string) ui.Element {
-	return button(c, nil, s, btnDanger, false, "")
+func dangerButton(s string) ui.Element {
+	return button(nil, s, btnDanger, false, "")
 }
 
-func dangerIconAction(c *ui.Context, id, tip, name string, size float32, fn func()) ui.Element {
-	return iconButtonSized(c, id, tip, name, size, iconDanger, fn)
+func dangerIconAction(id, tip, name string, size float32, fn func()) ui.Element {
+	return iconButtonSized(id, tip, name, size, iconDanger, fn)
 }
 
 // ---- Selection -----------------------------------------------------------
@@ -157,93 +175,104 @@ func dangerIconAction(c *ui.Context, id, tip, name string, size float32, fn func
 
 // choiceButton is one chip in a set of mutually exclusive choices (avatar
 // styles, risk levels).
-func choiceButton(c *ui.Context, key, text string, selected bool, tone ui.Color) ui.Element {
-	return choiceChip(c, key, text, selected, tone, false)
+func choiceButton(key, text string, selected bool, tone style.Color) ui.Element {
+	return choiceChip(key, text, selected, tone, false)
 }
 
 // choiceSwatch previews each palette with a small colour dot.
-func choiceSwatch(c *ui.Context, key, text string, selected bool, tone ui.Color) ui.Element {
-	return choiceChip(c, key, text, selected, tone, true)
+func choiceSwatch(key, text string, selected bool, tone style.Color) ui.Element {
+	return choiceChip(key, text, selected, tone, true)
 }
 
-func choiceChip(c *ui.Context, key, text string, selected bool, tone ui.Color, toneInk bool) ui.Element {
-	return uikit.Choice(c.Key(key), text, selected, tone, toneInk)
+func choiceChip(key, text string, selected bool, tone style.Color, toneInk bool) ui.Element {
+	return choiceChipOn(ui.ButtonBase().Checked(selected), key, text, tone, toneInk)
+}
+
+func choiceChipOn(el ui.Element, key, text string, tone style.Color, toneInk bool) ui.Element {
+	return el.Key(key).Label(text).Style(style.Height(heightControl), style.Padding(0, 8), style.Gap(gapTight),
+		style.Radius(radiusControl), style.Cursor(style.CursorPointer), uikit.ChoiceColors(tone)).Children(func() {
+		if toneInk {
+			ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(tone))
+		}
+		ui.Text(text).Style(style.FontSize(fsSmall), style.SingleLine(true)).Unselectable()
+	})
 }
 
 // selectionRow is the vertical-list form of the selected look: accent tint,
 // accent ink, bold label and a reserved accent rail, so the text never shifts
 // when the choice changes. Used by the settings rail and any other one-of-N list.
-func selectionRow(c *ui.Context, key any, text string, selected bool, ink ...ui.Color) ui.Element {
+func selectionRow(key any, text string, selected bool, ink ...style.Color) ui.Element {
 	text = locales.Text(text)
-	t := c.Theme()
-	b := ui.ButtonBase(c.Key(key)).FillWidth().Height(heightControl+2).Padding(0, 8).
-		Justify(ui.Start).Radius(radiusControl).Label(text).Cursor(ui.CursorPointer)
-	fill, color := ui.Transparent, uikit.SecondaryInk(c, ink)
+
+	b := ui.ButtonBase().Key(key).Style(style.Width(style.Fill), style.Height(heightControl+2), style.Padding(0, 8), style.Justify(style.Start), style.Radius(radiusControl), style.Cursor(style.CursorPointer)).Label(text)
+	fill, color := style.Transparent, uikit.SecondaryInk(ink)
+
 	switch {
 	case selected:
-		fill, color = selectionFill(t.Accent), t.Accent
-	case b.Hovered():
-		fill, color = t.SurfaceHover, t.Text
+		fill, color = selectionFill(style.Palette.Accent), style.Palette.Accent
+	default:
+		b.Style(style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))
 	}
-	b.Background(fadeColor(b, "row-fill", fill)).TextColor(color)
+
+	b.Style(style.Background(fadeColor(b, "row-fill", fill))).Style(style.TextColor(color))
 	return b.Children(func() {
-		ui.Row(c).FillWidth().Gap(gapField).AlignItems(ui.Center).Children(func() {
-			rail := ui.Box(c).Width(3).Height(13).Shrink(0).Radius(2)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(gapField), style.Align(style.Center)).Children(func() {
+			rail := ui.Box().Style(style.Width(3), style.Height(13), style.NoShrink(true), style.Radius(2))
 			if selected {
-				rail.Background(color)
+
+				rail.Style(style.Background(color))
 			}
-			glyph := ui.Text(c, text).FontSize(fsSmall).TextColor(color).SingleLine()
+			glyph := ui.Text(text).Style(style.FontSize(fsSmall), style.TextColor(color), style.SingleLine(true))
 			if selected {
-				glyph.FontWeight(600)
+
+				glyph.Style(style.FontWeight(600))
 			}
 		})
 	})
 }
 
-func iconButton(c *ui.Context, id, tip, name string, fn func()) ui.Element {
-	return iconButtonSized(c, id, tip, name, 30, iconNormal, fn)
+func iconButton(id, tip, name string, fn func()) ui.Element {
+	return iconButtonSized(id, tip, name, 30, iconNormal, fn)
 }
 
-func iconAction(c *ui.Context, id, tip, name string, size float32, fn func()) ui.Element {
-	return iconButtonSized(c, id, tip, name, size, iconNormal, fn)
+func iconAction(id, tip, name string, size float32, fn func()) ui.Element {
+	return iconButtonSized(id, tip, name, size, iconNormal, fn)
 }
 
-func mutedIconAction(c *ui.Context, id, tip, name string, size float32, fn func()) ui.Element {
-	return iconButtonSized(c, id, tip, name, size, iconQuiet, fn)
+func mutedIconAction(id, tip, name string, size float32, fn func()) ui.Element {
+	return iconButtonSized(id, tip, name, size, iconQuiet, fn)
 }
 
-func railIcon(c *ui.Context, name string, size float32) ui.Element {
+func railIcon(name string, size float32) ui.Element {
+
 	if icon := originalRailIcons[name]; icon != nil {
-		return ui.Icon(c, icon).Size(size, size).Shrink(0)
+		return ui.Icon(icon).Style(style.Width(size), style.Height(size), style.NoShrink(true))
 	}
-	return iconGlyph(c, name, size).Shrink(0)
+	return iconGlyph(name, size).Style(style.NoShrink(true))
 }
 
 // railNavigationButton keeps the collapsed icon slot separate from the
 // expanded label row, matching main's 20px glyph and centered 34px badge.
-func railNavigationButton(c *ui.Context, id, label, iconName string, expanded, active bool, trailing func(), ink ...ui.Color) ui.Element {
-	return navItem(c, id, label, iconName, expanded, active, trailing, ink...)
+func railNavigationButton(id, label, iconName string, expanded, active bool, trailing func(), ink ...style.Color) ui.Element {
+	return navItem(id, label, iconName, expanded, active, trailing, ink...)
 }
 
-func railToggleButton(c *ui.Context, id, tip, name string, fn func(), ink ...ui.Color) ui.Element {
-	b := uikit.Tooltip(c, ui.ButtonBase(c.Key(id)).Size(heightRailItemCollapsed, heightRailItemCollapsed).AlignSelf(ui.Center).Center().Radius(radiusRailBadge).
-		Label(tip), tip).TextColor(uikit.SecondaryInk(c, ink)).Cursor(ui.CursorPointer).OnClick(fn)
-	fill := ui.Transparent
-	if b.Hovered() {
-		fill = c.Theme().SurfaceHover
-	}
-	b.Background(fadeColor(b, "fill", fill))
-	return b.Children(func() { iconGlyph(c, name, sizeRailToggleIcon).Shrink(0) })
+func railToggleButton(id, tip, name string, fn func(), ink ...style.Color) ui.Element {
+	b := uikit.Tooltip(ui.ButtonBase().Key(id).Style(style.Width(heightRailItemCollapsed), style.Height(heightRailItemCollapsed), style.AlignSelf(style.Center), style.Align(style.Center), style.Justify(style.Center), style.Radius(radiusRailBadge)).
+		Label(tip), tip).Style(style.TextColor(uikit.SecondaryInk(ink))).Style(style.Cursor(style.CursorPointer)).OnClick(fn)
+	b.Style(style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)))
+	return b.Children(func() { iconGlyph(name, sizeRailToggleIcon).Style(style.NoShrink(true)) })
 }
 
-func iconGlyph(c *ui.Context, name string, size float32) ui.Element {
+func iconGlyph(name string, size float32) ui.Element {
 	icon := icons[name]
 	if original := originalRailIcons[name]; original != nil {
 		icon = original
 	}
-	e := ui.Icon(c, icon)
+	e := ui.Icon(icon)
 	if e.Valid() {
-		e.Size(size, size)
+
+		e.Style(style.Width(size), style.Height(size))
 	}
 	return e
 }
@@ -256,54 +285,55 @@ func iconGlyph(c *ui.Context, name string, size float32) ui.Element {
 // with a negative margin and puts the same inset back inside itself. Without
 // the overlap the rows sliding underneath would show through the padding as a
 // strip beside the pinned group, and the group's own rows would not move.
-func menuPinnedTop(c *ui.Context) ui.Element {
+func menuPinnedTop() ui.Element {
 	pad := uikit.MenuPanelPadding
-	return ui.Column(c).FillWidth().Sticky().Top(pad).Margin(-pad, 0, 0, 0).
-		Padding(pad, 0, 0, 0).Background(c.Theme().Surface)
+	return ui.Column().Style(style.Width(style.Fill), style.Position(style.Sticky), style.Top(pad), style.Margin(-pad, 0, 0, 0), style.Padding(pad, 0, 0, 0), style.Background(style.Palette.
+		Surface))
 }
 
-func menuPinnedBottom(c *ui.Context) ui.Element {
+func menuPinnedBottom() ui.Element {
 	pad := uikit.MenuPanelPadding
-	return ui.Column(c).FillWidth().Sticky().Bottom(pad).Margin(0, 0, -pad, 0).
-		Padding(0, 0, pad, 0).Background(c.Theme().Surface)
+	return ui.Column().Style(style.Width(style.Fill), style.Position(style.Sticky), style.Bottom(pad), style.Margin(0, 0, -pad, 0), style.Padding(0, 0, pad, 0), style.Background(style.Palette.
+		Surface))
 }
 
-func card(c *ui.Context, key any, build func()) ui.Element {
-	return uikit.Card(c, key, padCard, radiusCard, build)
+func card(key any, build func()) ui.Element {
+	return uikit.Card(key, padCard, radiusCard, build)
 }
 
-func (a *desktop) settingsCard(c *ui.Context, key any, title, note string, build func()) ui.Element {
-	return uikit.FormCard(c, key, title, note, build, a.secondaryInk()).MaxWidth(settingsMaxWidth)
+func (a *desktop) settingsCard(key any, title, note string, build func()) ui.Element {
+	return uikit.FormCard(key, title, note, build, a.secondaryInk()).Style(style.MaxWidth(settingsMaxWidth))
 }
 
-func (a *desktop) settingsRow(c *ui.Context, key any, title, note string, width float32, build func() ui.Element) ui.Element {
-	return uikit.FormRow(c, key, title, note, width, build, a.secondaryInk())
+func (a *desktop) settingsRow(key any, title, note string, width float32, build func() ui.Element) ui.Element {
+	return uikit.FormRow(key, title, note, width, build, a.secondaryInk())
 }
 
-func (a *desktop) settingsSwitch(c *ui.Context, key, title, note string, value *bool) ui.Element {
-	return a.settingsRow(c, key, title, note, 40, func() ui.Element {
-		return uikit.Switch(c.Key("switch"), value, title)
+func (a *desktop) settingsSwitch(key, title, note string, value *bool) ui.Element {
+	return a.settingsRow(key, title, note, 40, func() ui.Element {
+
+		return uikit.Switch(value, title).Key("switch")
 	})
 }
 
 // rowCard is the hover-highlighted list row the original used for plugins,
 // skills, SSH nodes and model cards.
-func rowCard(c *ui.Context, key any, build func()) ui.Element {
-	return uikit.RowCard(c, key, padRow, radiusCard, build)
+func rowCard(key any, build func()) ui.Element {
+	return uikit.RowCard(key, padRow, radiusCard, build)
 }
 
-func divider(c *ui.Context) { uikit.Divider(c) }
+func divider() { uikit.Divider() }
 
-func pageHeader(c *ui.Context, title, subtitle string, actions func()) {
-	uikit.PageHeader(c, title, subtitle, actions)
+func pageHeader(title, subtitle string, actions func()) {
+	uikit.PageHeader(title, subtitle, actions)
 }
 
-func emptyState(c *ui.Context, title, detail string, ink ...ui.Color) {
-	uikit.EmptyState(c, title, detail, ink...)
+func emptyState(title, detail string, ink ...style.Color) {
+	uikit.EmptyState(title, detail, ink...)
 }
 
-func busyRow(c *ui.Context, s string, ink ...ui.Color) {
-	uikit.BusyRow(c, s, ink...)
+func busyRow(s string, ink ...style.Color) {
+	uikit.BusyRow(s, ink...)
 }
 
 // noticeTone maps the tone words the call sites use onto the kit's tones.
@@ -322,57 +352,60 @@ func noticeTone(tone string) uikit.NoticeTone {
 }
 
 // notice is the coloured banner used for errors, warnings and hints.
-func notice(c *ui.Context, tone, message string, ink ...ui.Color) {
-	uikit.Notice(c, noticeTone(tone), message, ink...)
+func notice(tone, message string, ink ...style.Color) {
+	uikit.Notice(noticeTone(tone), message, ink...)
 }
 
 // ---- Controls ------------------------------------------------------------
 
-func fieldLabel(c *ui.Context, s string)                 { uikit.FieldLabel(c, s) }
-func fieldNote(c *ui.Context, s string, ink ...ui.Color) { uikit.FieldNote(c, s, ink...) }
+func fieldLabel(s string)                    { uikit.FieldLabel(s) }
+func fieldNote(s string, ink ...style.Color) { uikit.FieldNote(s, ink...) }
 
 // fieldLabelRequired marks a field the form cannot be saved without. The marker
 // comes from the kit, so every page shows it the same way.
-func fieldLabelRequired(c *ui.Context, s string) { uikit.FieldLabelRequired(c, s) }
+func fieldLabelRequired(s string) { uikit.FieldLabelRequired(s) }
 
 // fieldRowRequired is fieldRow for a value without which the entry is useless:
 // the label carries the kit's required marker and still names the control, so a
 // click focuses it and assistive technology reads the same name.
-func fieldRowRequired(c *ui.Context, id, name string, value *string) {
-	ui.Column(c.Key("field-" + id)).Gap(gapTight).JustifySelf(ui.Stretch).AlignSelf(ui.Stretch).MinWidth(0).Shrink(0).Children(func() {
-		label := uikit.FieldLabelRequired(c, name)
-		uikit.Input(c, value).FillWidth().MinWidth(0).Placeholder(fieldExample(id, name)).FontSize(fsBody).LabelledBy(label)
+func fieldRowRequired(id, name string, value *string) {
+	ui.Column().Key("field-"+id).Style(style.Gap(gapTight), style.JustifySelf(style.Stretch), style.AlignSelf(style.Stretch), style.MinWidth(0), style.NoShrink(true)).Children(func() {
+		label := uikit.FieldLabelRequired(name)
+		uikit.Input(value).Placeholder(fieldExample(id, name)).Style(style.Width(style.Fill)).Style(style.MinWidth(0)).Style(style.FontSize(fsBody)).LabelledBy(label)
 	})
 }
 
 // fieldRowRequiredPassword is fieldRowRequired for a secret the form cannot be
 // saved without.
-func fieldRowRequiredPassword(c *ui.Context, id, name string, value *string) {
-	ui.Column(c.Key("field-" + id)).Gap(gapTight).JustifySelf(ui.Stretch).AlignSelf(ui.Stretch).MinWidth(0).Shrink(0).Children(func() {
-		label := uikit.FieldLabelRequired(c, name)
-		uikit.PasswordInput(c, id, name, value, fieldExample(id, name)).FillWidth().LabelledBy(label)
+func fieldRowRequiredPassword(id, name string, value *string) {
+	ui.Column().Key("field-"+id).Style(style.Gap(gapTight), style.JustifySelf(style.Stretch), style.AlignSelf(style.Stretch), style.MinWidth(0), style.NoShrink(true)).Children(func() {
+		label := uikit.FieldLabelRequired(name)
+		uikit.PasswordInput(id, name, value, fieldExample(id, name)).Style(style.Width(style.Fill)).LabelledBy(label)
 	})
 }
 
 // fieldRow is a labelled text field. ui.Field owns the label: it names the
 // control for assistive technology and focuses it when clicked, which a hand
 // written Text above the input never did.
-func fieldRow(c *ui.Context, id, name string, value *string, password bool) {
-	ui.Field(c.Key("field-"+id), name, func() {
+func fieldRow(id, name string, value *string, password bool) {
+	ui.Field(name, func() {
 		if password {
-			uikit.PasswordInput(c, id, name, value, fieldExample(id, name)).FillWidth()
+			uikit.PasswordInput(id, name, value, fieldExample(id, name)).Style(style.Width(style.Fill))
 		} else {
-			uikit.Input(c, value).FillWidth().MinWidth(0).Placeholder(fieldExample(id, name)).FontSize(fsBody)
+			uikit.Input(value).Placeholder(fieldExample(id, name)).Style(style.Width(style.Fill)).Style(style.MinWidth(0)).Style(style.FontSize(fsBody))
 		}
-	}).JustifySelf(ui.Stretch).AlignSelf(ui.Stretch).MinWidth(0).Shrink(0)
+	}).Key("field-"+id).
+		Style(style.JustifySelf(style.Stretch), style.AlignSelf(style.Stretch), style.MinWidth(0), style.NoShrink(true))
 }
 
-func textField(c *ui.Context, id, placeholder, name string, value *string) ui.Element {
-	return uikit.TextField(c.Key(id), value, placeholder).Label(name)
+func textField(id, placeholder, name string, value *string) ui.Element {
+
+	return uikit.TextField(value, placeholder).Key(id).Label(name)
 }
 
-func textArea(c *ui.Context, id, name, placeholder string, value *string, height float32) ui.Element {
-	return uikit.TextArea(c.Key(id), value, placeholder, height).Label(name)
+func textArea(id, name, placeholder string, value *string, height float32) ui.Element {
+
+	return uikit.TextArea(value, placeholder, height).Key(id).Label(name)
 }
 
 // tabStrip is one scrollable strip of tabs: where it shows them, and the
@@ -389,7 +422,7 @@ type tabReorderMotion struct {
 }
 
 type tabStrip struct {
-	scroll            ui.ScrollState
+	scroll            *ui.ScrollState
 	gesture           uikit.TabGesture
 	reorderFrom       string
 	reorderTarget     string
@@ -416,27 +449,29 @@ var tabPan = ui.Animation{Duration: time.Millisecond}
 // unless Shift was held. The tracked offset turns the plain wheel sideways here,
 // and hands the wheel on to the page once the strip has nowhere left to go.
 // ScrollbarInsets keeps the thumb below its clipped parent.
-func tabScroller(c *ui.Context, s *tabStrip) ui.Element {
-	e := ui.ScrollHorizontal(c).ScrollbarInsets(0, 0, -20, 0)
+func tabScroller(s *tabStrip) ui.Element {
+	e := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).ScrollbarInsets(style.Pad(0, 0, -20, 0))
 	if s == nil {
 		return e
 	}
-	st := &s.scroll
-	return e.TrackScroll(st).HandleInput(func(ev ui.InputEvent) bool {
+	st := s.scrollState()
+
+	return e.TrackScroll(st).OnScroll(func(ev ui.ScrollEvent) bool {
 		// A strip that fits, and one at either end, leaves the wheel to the
 		// page around it.
-		if ev.Kind != ui.InputScroll || ev.DY == 0 || ev.DX != 0 || ev.Mods&ui.Shift != 0 || st.MaxX <= 0 {
+
+		if ev.DY == 0 || ev.DX != 0 || ev.Mods&ui.Shift != 0 || st.MaxX() <= 0 {
 			return false
 		}
 		step := ev.DY
 		if !ev.Precise {
 			step *= tabWheelStep
 		}
-		to := max(float32(0), min(st.X+step, st.MaxX))
-		if to == st.X {
+		to := max(float32(0), min(st.X()+step, st.MaxX()))
+		if to == st.X() {
 			return false
 		}
-		st.ScrollTo(to, st.Y, ui.Smooth)
+		st.ScrollTo(to, st.Y(), ui.Smooth)
 		return true
 	})
 }
@@ -463,68 +498,55 @@ func (a *desktop) tabStripOf(id string) *tabStrip {
 // a strip that fits stays put whatever the pointer does.
 func (s *tabStrip) pan() {
 	defer func() { s.gesture.DX, s.gesture.DY = 0, 0 }()
-	if s.scroll.MaxX <= 0 || s.gesture.DX == 0 {
+	if s.scrollState().MaxX() <= 0 || s.gesture.DX == 0 {
 		return
 	}
 	// The tabs follow the pointer: it moves right, they show earlier.
-	s.scroll.ScrollTo(s.scroll.X-s.gesture.DX, s.scroll.Y, tabPan)
+	st := s.scrollState()
+	st.ScrollTo(st.X()-s.gesture.DX, st.Y(), tabPan)
 }
 
-// afterTabs pans the strip with the press dragging its tabs, and gives back the
-// choice that press ends with: a press that moves the strip pans it, and is no
-// click. Both only happen when the strip overflows, which is the only time it
-// scrolls at all.
-func (s *tabStrip) afterTabs(selected *int, before int, changed bool) bool {
-	defer func() { s.gesture.Released = false }()
-	s.pan()
-	if s.scroll.MaxX <= 0 {
-		return changed
-	}
-	// A pan shorter than a tab leaves the pointer on the tab it pressed, which
-	// then reports a click the strip drops: a press that moved pans.
-	if g := &s.gesture; g.Released && g.Panning && changed {
-		*selected = before
-		return false
-	}
-	return changed
+func (a *desktop) scrollTabs(id string, selected *int, changed func(), labels ...string) {
+	a.scrollTabsStyle(id, selected, uikit.TabOptions{Style: uikit.DefaultTabStyle}, changed, labels...)
 }
 
-func (a *desktop) scrollTabs(c *ui.Context, id string, selected *int, labels ...string) bool {
-	return a.scrollTabsStyle(c, id, selected, uikit.TabOptions{Style: uikit.DefaultTabStyle}, labels...)
+func (a *desktop) scrollSubTabs(id string, selected *int, changed func(), labels ...string) {
+	a.scrollTabsStyle(id, selected, uikit.TabOptions{Style: uikit.DefaultTabStyle, Secondary: true}, changed, labels...)
 }
 
-func (a *desktop) scrollSubTabs(c *ui.Context, id string, selected *int, labels ...string) bool {
-	return a.scrollTabsStyle(c, id, selected, uikit.TabOptions{Style: uikit.DefaultTabStyle, Secondary: true}, labels...)
-}
-
-func (a *desktop) scrollTabsStyle(c *ui.Context, id string, selected *int, o uikit.TabOptions, labels ...string) bool {
-	s, before, changed := a.tabStripOf(id), *selected, false
-	o.Gesture = &s.gesture
-	ui.Box(c).FillWidth().Clip().Children(func() {
-		tabScroller(c, s).FillWidth().Children(func() {
-			changed = uikit.TabsWithOptions(c.Key("tabs"), selected, o, labels...).Changed()
-		})
+func (a *desktop) scrollTabsStyle(id string, selected *int, o uikit.TabOptions, changed func(), labels ...string) {
+	a.scrollTabStrip(id, func(gesture *uikit.TabGesture) {
+		o.Gesture = gesture
+		uikit.TabsWithOptions(selected, o, labels...).Key("tabs").OnChange(changed)
 	})
-	return s.afterTabs(selected, before, changed)
+}
+
+func (a *desktop) scrollTabStrip(id string, build func(*uikit.TabGesture)) {
+	strip := a.tabStripOf(id)
+	strip.gesture.OnMove = strip.pan
+	ui.Box().Key(id).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
+		tabScroller(strip).Style(style.Width(style.Fill)).Children(func() { build(&strip.gesture) })
+	})
 }
 
 // segmentedInk is segmented with the palette's secondary-text tone.
-func segmentedInk(c *ui.Context, id string, selected *int, ink ui.Color, labels ...string) ui.Element {
-	return uikit.SegmentedInk(c.Key(id), selected, []ui.Color{ink}, labels...).Label(labels[0]).Cursor(ui.CursorPointer)
+func segmentedInk(id string, selected *int, ink style.Color, labels ...string) ui.Element {
+
+	return uikit.SegmentedInk(selected, []style.Color{ink}, labels...).Key(id).Label(labels[0]).Style(style.Cursor(style.CursorPointer))
 }
 
 // ---- Pills and status ----------------------------------------------------
 
-func chip(c *ui.Context, text string, fg, fill ui.Color) ui.Element {
-	return uikit.Tag(c, text, fg, fill)
+func chip(text string, fg, fill style.Color) ui.Element {
+	return uikit.Tag(text, fg, fill)
 }
 
-func neutralChip(c *ui.Context, text string) ui.Element {
-	return pill(c, text, pillNeutral)
+func neutralChip(text string) ui.Element {
+	return pill(text, pillNeutral)
 }
 
-func accentChip(c *ui.Context, text string) ui.Element {
-	return pill(c, text, pillAccent)
+func accentChip(text string) ui.Element {
+	return pill(text, pillAccent)
 }
 
 func statusTone(status string) string {
@@ -539,20 +561,20 @@ func statusTone(status string) string {
 	return "idle"
 }
 
-func toneColor(c *ui.Context, status string, ink ...ui.Color) ui.Color {
+func toneColor(status string, ink ...style.Color) style.Color {
 	switch statusTone(status) {
 	case "ok":
-		return c.Theme().Success
+		return style.Palette.Success
 	case "warn":
-		return c.Theme().Warning
+		return style.Palette.Warning
 	case "error":
-		return c.Theme().Danger
+		return style.Palette.Danger
 	}
-	return uikit.SecondaryInk(c, ink)
+	return uikit.SecondaryInk(ink)
 }
 
-func statusDot(c *ui.Context, status string) ui.Element {
-	return pillDot(c, pillToneOf(status))
+func statusDot(status string) ui.Element {
+	return pillDot(pillToneOf(status))
 }
 
 // pillToneOf maps a status string onto the shared badge tones.
@@ -568,112 +590,96 @@ func pillToneOf(status string) pillTone {
 	return pillNeutral
 }
 
-func statusBadge(c *ui.Context, text, status string) ui.Element {
-	return pill(c, text, pillToneOf(status))
+func statusBadge(text, status string) ui.Element {
+	return pill(text, pillToneOf(status))
 }
 
 // ---- Dialog scaffolding --------------------------------------------------
 
-// modalTransition is the single enter/exit animation for every modal: the
-// panel fades in while rising 8px, and sinks back out on close. One place
-// owns it so all dialogs open and close the same way; transform+opacity only,
-// so no layout is disturbed. ReduceMotion is honoured by the framework.
-func modalTransition() ui.ElementTransition { return uikit.PopupTransition() }
-
-// modalBackdrop dims the window behind every dialog.
-func modalBackdrop(backdrop ui.Element) {
-	backdrop.Background(ui.RGBA(0, 0, 0, 0.48)).Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
+func (a *desktop) modalCard(open *bool, width float32, build func(), onDismiss ...func()) {
+	uikit.Dialog(a.surfaceSignal(open, onDismiss...), width, func(ui.Element) { modalBody(build) })
 }
 
-// modalPanelChrome styles a dialog panel; favours a shared look with one
-// call. The Transition tracks the panel by its position among the overlay
-// children, which is stable: each dialog's panel is its overlay's content.
-func modalPanelChrome(c *ui.Context, panel ui.Element, width float32) {
-	uikit.DialogPanel(c, panel, width)
-}
-
-func modalCard(c *ui.Context, open *bool, width float32, build func()) ui.Element {
-	_, h := c.Size()
-	return ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		modalBackdrop(backdrop)
-		modalPanelChrome(c, panel, width)
-		ui.Scroll(c).MaxHeight(max(120, h-92)).Children(func() { ui.Column(c).Gap(gapSection).Selectable().Children(build) })
+func modalBody(build func()) {
+	size := ui.Current().Size()
+	ui.ScrollView().Style(style.MaxHeight(func() float32 { return max(120, size.Get().Height-92) })).Children(func() {
+		ui.Column().Style(style.Gap(gapSection)).Selectable().Children(build)
 	})
 }
 
 // formDialog pins the title and actions while only the form body scrolls.
-func formDialog(c *ui.Context, open *bool, width, preferredHeight float32, title, subtitle string, body, actions func(), onClose ...func()) ui.Element {
-	_, h := c.Size()
-	dialog := ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		modalBackdrop(backdrop)
-		modalPanelChrome(c, panel, width)
-		panel.Height(min(max(preferredHeight, h*0.65), max(240, h*0.88)))
-		ui.Column(c).Fill().Selectable().Children(func() {
-			ui.Row(c).Shrink(0).Padding(8, 8, 10).Gap(gapField).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, title).FontSize(fsDialogTitle).Bold()
-					if subtitle != "" {
-						fieldNote(c, subtitle)
-					}
-				})
-				iconAction(c, "dialog-close-"+title, locales.Text("关闭"), "close", 24, func() {
-					*open = false
-					if len(onClose) > 0 {
-						onClose[0]()
-					}
-				})
-			})
-			ui.Scroll(c).Grow(1).MinHeight(0).Children(func() { ui.Column(c).FillWidth().MinWidth(0).Padding(0, 8, 10).Gap(16).Children(body) })
-			ui.Row(c).Shrink(0).Padding(10, 8, 8).Gap(gapField).Justify(ui.End).Children(actions)
-		})
+func (a *desktop) formDialog(open *bool, width, preferredHeight float32, title, subtitle string, body, actions func(), onClose ...func()) {
+	visible := a.surfaceSignal(open, onClose...)
+	uikit.Dialog(visible, width, func(panel ui.Element) {
+		formPanel(panel, preferredHeight, title, subtitle, func() { visible.Set(false) }, body, actions)
 	})
-	if dialog.Dismissed() && len(onClose) > 0 {
-		onClose[0]()
-	}
-	return dialog
 }
 
-func modalTitle(c *ui.Context, title, subtitle string) {
-	ui.Row(c).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(fsDialogTitle).Bold()
+func formPanel(panel ui.Element, preferredHeight float32, title, subtitle string, close, body, actions func()) {
+	size := ui.Current().Size()
+	panel.Label(title).Style(style.Height(func() float32 {
+		h := size.Get().Height
+		return min(max(preferredHeight, h*0.65), max(240, h*0.88))
+	}))
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Selectable().Children(func() {
+		ui.Row().Style(style.NoShrink(true), style.Gap(gapField), style.Align(style.Center), style.Padding(8, 8, 10)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+				ui.Text(title).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
+				if subtitle != "" {
+					fieldNote(subtitle)
+				}
+			})
+			iconAction("dialog-close", locales.Text("关闭"), "close", 24, close)
+		})
+		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapSection), style.Padding(0, 8, 10)).Children(body)
+		})
+		ui.Row().Style(style.NoShrink(true), style.Gap(gapField), style.Justify(style.End), style.Padding(10, 8, 8)).Children(actions)
+	})
+}
+
+func modalTitle(title, subtitle string) {
+	ui.Row().Style(style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Text(title).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
 			if subtitle != "" {
-				fieldNote(c, subtitle)
+				fieldNote(subtitle)
 			}
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 	})
 }
 
-func modalActions(c *ui.Context, build func()) {
-	ui.Row(c).Gap(gapField).Justify(ui.End).Children(build)
+func modalActions(build func()) {
+	ui.Row().Style(style.Gap(gapField), style.Justify(style.End)).Children(build)
 }
 
 // ---- Composite layout helpers -------------------------------------------
 
-func kv(c *ui.Context, key, value string, ink ...ui.Color) {
-	ui.Row(c).Gap(gapField).Children(func() {
-		ui.Box(c).Width(96).Children(func() { ui.Text(c, key).FontSize(fsSmall).TextColor(uikit.SecondaryInk(c, ink)) })
-		ui.Text(c, value).FontSize(fsSmall).Selectable()
+func kv(key, value string, ink ...style.Color) {
+	ui.Row().Style(style.Gap(gapField)).Children(func() {
+		ui.Box().Style(style.Width(96)).Children(func() { ui.Text(key).Style(style.FontSize(fsSmall), style.TextColor(uikit.SecondaryInk(ink))) })
+		ui.Text(value).Style(style.FontSize(fsSmall)).Selectable()
 	})
 }
 
 // codeBlock renders read-only monospaced content with an optional line cap.
 // The 150px collapsed cap mirrors main's .tool-body so collapsed previews
 // stop at the same height in both clients.
-func codeBlock(c *ui.Context, id, content string, maxHeight float32, ink ...ui.Color) {
+func codeBlock(id, content string, maxHeight float32, ink ...style.Color) {
 	if maxHeight <= 0 {
 		maxHeight = 240
 	}
-	toolCodeWindowHeight(c, id, content, true, "", maxHeight, true, ink...)
+	toolCodeWindowHeight(id, content, true, "", maxHeight, true, ink...)
 }
 
 // inlineError is the recurring red detail line under failed operations.
-func inlineError(c *ui.Context, id, message string) {
+func inlineError(id, message string) {
 	if message == "" {
 		return
 	}
-	uikit.ErrorText(c.Key(id), message).FontSize(fsTiny)
+
+	uikit.ErrorText(message).Key(id).Style(style.FontSize(fsTiny))
 }
 
 // ---- Shared derivations --------------------------------------------------
@@ -690,53 +696,59 @@ func enabledBuiltinToolCount(tools []backend.ToolDefinitionSummary) int {
 
 // popoverPanel and popoverItem keep application menus consistent with the
 // selected palette instead of relying on the operating system's menu theme.
-func popoverPanel(c *ui.Context, anchor ui.Element, open *bool, width float32, build func()) {
-	ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
-		popoverChrome(c, panel, width)
-		panel.Column().Transition(uikit.PopupTransition())
-		ui.Column(c).FillWidth().Children(build)
+func (a *desktop) popoverPanel(anchor ui.Element, open *bool, width float32, build func()) {
+	ui.PopoverBase(anchor, a.surfaceSignal(open), func(panel ui.Element) {
+		popoverChrome(panel, width)
+
+		panel.Style(style.Direction(style.Vertical)).Style(uikit.PopupTransition())
+		ui.Column().Style(style.Width(style.Fill)).Children(build)
 	})
 }
 
 // Menu triggers reuse the same action chrome as ordinary buttons; MyGo owns
 // their open state, keyboard navigation, selection and popup dismissal.
-func iconMenu(c *ui.Context, key, label, icon string, size, width float32, build func(ui.MenuParts), ink ...ui.Color) ui.Element {
-	return uikit.MenuButton(c.Key(key), nil, uikit.MenuOptions{Width: width}, func(b ui.Element) {
-		uikit.IconButtonOn(c, b, label, iconImage(icon), max(size, iconButtonMinHit), size*uikit.IconGlyphScale, uikit.IconQuiet, ink...)
-	}, build)
+func iconMenu(key, label, icon string, size, width float32, build func(*ui.MenuParts), ink ...style.Color) ui.Element {
+
+	return uikit.MenuButton(nil, uikit.MenuOptions{Width: width}, func(b ui.Element) {
+		uikit.IconButtonOn(b, label, iconImage(icon), max(size, iconButtonMinHit), size*uikit.IconGlyphScale, uikit.IconQuiet, ink...)
+	}, build).Key(key)
+
 }
 
-func disclosureMenu(c *ui.Context, key, label string, kind disclosureKind, width float32, locked bool, build func(ui.MenuParts)) ui.Element {
-	return uikit.MenuButton(c.Key(key), nil, uikit.MenuOptions{Width: width}, func(b ui.Element) {
-		disclosureOn(c, b, label, kind, "chevrondown").Disabled(locked)
-	}, build)
+func disclosureMenu(key, label string, kind disclosureKind, width float32, locked bool, build func(*ui.MenuParts)) ui.Element {
+
+	return uikit.MenuButton(nil, uikit.MenuOptions{Width: width}, func(b ui.Element) {
+		disclosureOn(b, label, kind, "chevrondown").Disabled(locked)
+	}, build).Key(key)
+
 }
 
 // popoverChrome styles a popover panel; cascading flyouts share it with popoverPanel.
-func popoverChrome(c *ui.Context, panel ui.Element, width float32) {
-	uikit.MenuPanel(c, panel, uikit.MenuOptions{Width: width})
+func popoverChrome(panel ui.Element, width float32) {
+	uikit.MenuPanel(panel, uikit.MenuOptions{Width: width})
 }
 
 // Non-menu information panels keep their ordinary action, but share the
 // menu's visual row content instead of maintaining a second rendering path.
-func popoverItem(c *ui.Context, key, text, detail string, selected bool, action func(), ink ...ui.Color) {
-	uikit.MenuItemOn(c, ui.ButtonBase(c.Key(key)), text, uikit.MenuItemOptions{Selected: selected, Subtitle: detail}, ink...).OnClick(action)
+func popoverItem(key, text, detail string, selected bool, action func(), ink ...style.Color) {
+	uikit.MenuItemOn(ui.ButtonBase().Key(key), text, uikit.MenuItemOptions{Selected: selected, Subtitle: detail}, ink...).OnClick(action)
 }
 
-func windowAction(c *ui.Context, id, tip, icon string, background ui.Color, action func(), ink ...ui.Color) ui.Element {
-	return windowButton(c, id, tip, icon, background, icon == "close", action, ink...)
+func windowAction(id, tip, icon string, background style.Color, action func(), ink ...style.Color) ui.Element {
+	return windowButton(id, tip, icon, background, icon == "close", action, ink...)
 }
 
-func footerBadge(c *ui.Context, id, name, value string, color ui.Color, tip string, action func(), ink ...ui.Color) ui.Element {
-	b := uikit.Tooltip(c, ui.ButtonBase(c.Key(id)).Height(22).Padding(1, 6).Radius(11).Label(tip), tip).Cursor(ui.CursorPointer).OnClick(action)
-	b.Background(surfaceFill(c))
-	if b.Hovered() {
-		b.Background(fadeColor(b, "surface-fill", c.Theme().SurfaceHover))
-	}
+func footerBadge(id, name, value string, color style.Color, tip string, action func(), ink ...style.Color) ui.Element {
+	c := ui.Current()
+	b := uikit.Tooltip(ui.ButtonBase().Key(id).Style(style.Height(22), style.Padding(1, 6), style.Radius(11)).Label(tip), tip).Style(style.Cursor(style.CursorPointer)).OnClick(action)
+	b.Style(style.Background(surfaceFill()), style.Hover(style.Background(style.Palette.SurfaceHover)))
 	b.Children(func() {
-		ui.Row(c).Gap(gapTight).Children(func() {
-			ui.Box(c).Padding(1, 4).Radius(6).Background(c.Theme().Surface.Mix(color, 0.18)).Children(func() { ui.Text(c, name).FontSize(fsTiny).Bold().TextColor(color) })
-			ui.Text(c, value).FontSize(fsTiny).TextColor(uikit.SecondaryInk(c, ink))
+		ui.Row().Style(style.Gap(gapTight)).Children(func() {
+
+			ui.Box().Style(style.Padding(1, 4), style.Radius(6), style.Background(c.Theme().Surface.Mix(color, 0.18))).Children(func() {
+				ui.Text(name).Style(style.FontSize(fsTiny), style.FontWeight(style.Bold), style.TextColor(color))
+			})
+			ui.Text(value).Style(style.FontSize(fsTiny), style.TextColor(uikit.SecondaryInk(ink)))
 		})
 	})
 	return b
@@ -752,12 +764,14 @@ func (a *desktop) popupFlag(key string) *bool {
 	return a.popupFlags[key]
 }
 
-func (a *desktop) linkMenu(c *ui.Context, key string, links [][2]string) {
-	services := c.Services()
-	disclosureMenu(c, key+"-button", locales.Text("市场"), disclosureFlat, 240, false, func(m ui.MenuParts) {
+func (a *desktop) linkMenu(key string, links [][2]string) {
+	c := ui.Current()
+
+	services := c
+	disclosureMenu(key+"-button", locales.Text("市场"), disclosureFlat, 240, false, func(m *ui.MenuParts) {
 		for _, entry := range links {
 			entry := entry
-			uikit.MenuItem(c, m, entry[1], entry[0], uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
+			uikit.MenuItem(m, entry[1], entry[0], uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
 				services.OpenURL(entry[1])
 			})
 		}
@@ -790,28 +804,98 @@ func fieldExample(id, name string) string {
 }
 
 // Card actions stay quiet until hover, selection or keyboard interaction.
-func cardFlat(c *ui.Context, s string) ui.Element {
-	return uikit.Action(c.Key("card-action-"+s), s, uikit.ActionOptions{Style: uikit.Quaternary, Small: true})
+func cardFlat(s string) ui.Element {
+
+	return uikit.Action(s, uikit.ActionOptions{Style: uikit.Quaternary, Small: true}).Key("card-action-" + s)
 }
-func cardFlatBusy(c *ui.Context, s string, loading bool) ui.Element {
-	return uikit.Action(c.Key("card-action-"+s), s, uikit.ActionOptions{Style: uikit.Quaternary, Small: true, Loading: loading, LoadingOverlay: true})
+func cardFlatBusy(s string, loading bool) ui.Element {
+
+	return uikit.Action(s, uikit.ActionOptions{Style: uikit.Quaternary, Small: true, Loading: loading, LoadingOverlay: true}).Key("card-action-" + s)
 }
-func cardDanger(c *ui.Context, s string) ui.Element {
-	return uikit.Action(c.Key("card-action-"+s), s, uikit.ActionOptions{Style: uikit.Quaternary, Tone: uikit.Error, Small: true})
+func cardDanger(s string) ui.Element {
+
+	return uikit.Action(s, uikit.ActionOptions{Style: uikit.Quaternary, Tone: uikit.Error, Small: true}).Key("card-action-" + s)
 }
 
 // disclosureIcon uses a stable slot before folding labels, without changing on hover.
-func disclosureIcon(c *ui.Context, name string, ink ui.Color) {
-	iconGlyph(c, name, 15).Shrink(0).TextColor(ink).Unselectable().PassThrough().Label(locales.Text("折叠图标 ") + name)
+func disclosureIcon(name string, ink style.Color) {
+	iconGlyph(name, 15).Style(style.NoShrink(true), style.TextColor(ink)).Unselectable().PassThrough(true).Label(locales.Text("折叠图标 ") + name)
 }
 
 // Transcript navigation stays subordinate to the conversation content.
-func transcriptAction(c *ui.Context, key, label string, icons ...string) ui.Element {
+func transcriptAction(key, label string, icons ...string) ui.Element {
 	icon := ""
 	if len(icons) > 0 {
 		icon = icons[0]
 	}
-	b, text := buttonParts(c, key, label, btnGhost, true, icon)
-	text.FontSize(fsTiny).TextColor(uikit.SecondaryInk(c, nil))
-	return b.Height(24).Padding(2, 4)
+	b, text := buttonParts(key, label, btnGhost, true, icon)
+	text.Style(style.FontSize(fsTiny)).Style(style.TextColor(uikit.SecondaryInk(nil)))
+	return b.Style(style.Height(24)).Style(style.Padding(2, 4))
+}
+
+// Bind a surface's lifetime to its native open signal. The form model still
+// owns the draft; an Escape/outside dismissal can run its existing cleanup.
+func (a *desktop) surfaceSignal(open *bool, onDismiss ...func()) *ui.Signal[bool] {
+	value := ui.NewSignal(*open)
+	if a.surfaceOpen == nil {
+		a.surfaceOpen = make(map[*bool]*ui.Signal[bool])
+	}
+	a.surfaceOpen[open] = value
+	ui.OnCleanup(func() {
+		if a.surfaceOpen[open] == value {
+			delete(a.surfaceOpen, open)
+		}
+	})
+	ui.Watch(value.Get, func(show, _ bool) {
+		if !show && *open {
+			*open = false
+			if len(onDismiss) != 0 && onDismiss[0] != nil {
+				onDismiss[0]()
+			}
+		}
+	})
+	return value
+}
+
+func (a *desktop) setSurface(open *bool, show bool) {
+	*open = show
+	if value := a.surfaceOpen[open]; value != nil {
+		value.Set(show)
+	}
+}
+
+// Hover-dependent descendants use the parent's native hover and focus state.
+func hoverOrFocus(el ui.Element) func() bool {
+	hover := ui.NewSignal(false)
+	el.OnHover(hover.Set)
+	return func() bool { return hover.Get() || el.FocusWithin() }
+}
+
+func indexRows(n int) []int {
+	rows := make([]int, n)
+	for i := range rows {
+		rows[i] = i
+	}
+	return rows
+}
+
+func secondClock() func() time.Time {
+	c := ui.Current()
+	now := ui.NewSignal(c.Now())
+	var cancel func()
+	var tick func()
+	tick = func() {
+		cancel = c.After(time.Second, tick)
+		now.Set(c.Now())
+	}
+	cancel = c.After(time.Second, tick)
+	ui.OnCleanup(func() { cancel() })
+	return now.Get
+}
+
+func (s *tabStrip) scrollState() *ui.ScrollState {
+	if s.scroll == nil {
+		s.scroll = ui.NewScrollState()
+	}
+	return s.scroll
 }

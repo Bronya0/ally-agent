@@ -234,10 +234,11 @@ func TestEditorTabDragDocksAtFrameEdge(t *testing.T) {
 		}},
 		editorStates: map[string]*workspaceEditorState{workspaceKey(root): state},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.editorLayoutView(c, root, state.Layout)
+		a.editorLayoutView(root, state.Layout)
 	}, 1200, 700)
 	tester.Frame()
 	tab, ok := tester.Find(first.Path)
@@ -245,19 +246,19 @@ func TestEditorTabDragDocksAtFrameEdge(t *testing.T) {
 		t.Fatal("missing source file tab")
 	}
 	x, y := tab.X+tab.W/2, tab.Y+tab.H/2
-	tester.Press(x, y)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
 	tester.Advance(16 * time.Millisecond)
-	tester.Move(x, y+20)
+	tester.MoveTo(ui.Point{X: x, Y: y + 20})
 	tester.Advance(16 * time.Millisecond)
 	if !state.PaneDrag.Active {
 		t.Fatal("dragging the file tab did not start docking")
 	}
-	tester.Move(4, 350)
+	tester.MoveTo(ui.Point{X: 4, Y: 350})
 	tester.Advance(16 * time.Millisecond)
 	if !state.PaneDrag.Drop || state.PaneDrag.Direction != splitLeft {
 		t.Fatalf("drag did not select the editor frame's left edge: drop=%v direction=%d", state.PaneDrag.Drop, state.PaneDrag.Direction)
 	}
-	tester.Release(4, 350)
+	tester.Release(ui.Point{X: 4, Y: 350})
 	tester.Advance(16 * time.Millisecond)
 	if state.Layout.Direction != splitLeft || state.Layout.First.Group != 0 || state.Layout.Second.Group != 1 {
 		t.Fatalf("release did not dock the file tab at the editor frame's left edge: %+v", state.Layout)
@@ -287,10 +288,11 @@ func TestSingleFileTabCanDockToEveryFrameEdge(t *testing.T) {
 				editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{workspaceKey(root): {editorDocumentKey(file.Path): file}},
 				editorStates:               map[string]*workspaceEditorState{workspaceKey(root): state},
 			}
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.theme())
 				c.DisableAnimations()
-				a.editorLayoutView(c, root, state.Layout)
+				a.editorLayoutView(root, state.Layout)
 			}, 1200, 700)
 			tester.Frame()
 			tab, ok := tester.Find(file.Path)
@@ -298,20 +300,20 @@ func TestSingleFileTabCanDockToEveryFrameEdge(t *testing.T) {
 				t.Fatal("missing file tab")
 			}
 			x, y := tab.X+tab.W/2, tab.Y+tab.H/2
-			tester.Press(x, y)
+			tester.Press(ui.Point{X: x, Y: y}, 0)
 			tester.Advance(16 * time.Millisecond)
 			if tc.direction == splitUp {
-				tester.Move(x, y-14)
+				tester.MoveTo(ui.Point{X: x, Y: y - 14})
 			} else {
-				tester.Move(x, y+14)
+				tester.MoveTo(ui.Point{X: x, Y: y + 14})
 			}
 			tester.Advance(16 * time.Millisecond)
-			tester.Move(tc.x, tc.y)
+			tester.MoveTo(ui.Point{X: tc.x, Y: tc.y})
 			tester.Advance(16 * time.Millisecond)
 			if !state.PaneDrag.Drop || state.PaneDrag.Direction != tc.direction {
 				t.Fatalf("edge drop chose drop=%v direction=%d, want direction=%d", state.PaneDrag.Drop, state.PaneDrag.Direction, tc.direction)
 			}
-			tester.Release(tc.x, tc.y)
+			tester.Release(ui.Point{X: tc.x, Y: tc.y})
 			tester.Advance(16 * time.Millisecond)
 			if state.Layout.Direction != tc.direction || len(layoutGroupIDs(state.Layout)) != 2 {
 				t.Fatalf("edge drop produced direction=%d layout=%+v", state.Layout.Direction, state.Layout)
@@ -350,10 +352,11 @@ func TestDraggingTabIntoExistingGroupMergesIt(t *testing.T) {
 		}},
 		editorStates: map[string]*workspaceEditorState{workspaceKey(root): state},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.editorLayoutView(c, root, state.Layout)
+		a.editorLayoutView(root, state.Layout)
 	}, 1200, 700)
 	tester.Frame()
 	tab, ok := tester.Find(move.Path)
@@ -361,16 +364,16 @@ func TestDraggingTabIntoExistingGroupMergesIt(t *testing.T) {
 		t.Fatal("missing movable file tab")
 	}
 	x, y := tab.X+tab.W/2, tab.Y+tab.H/2
-	tester.Press(x, y)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
 	tester.Advance(16 * time.Millisecond)
-	tester.Move(x, y+20)
+	tester.MoveTo(ui.Point{X: x, Y: y + 20})
 	tester.Advance(16 * time.Millisecond)
-	tester.Move(900, 350)
+	tester.MoveTo(ui.Point{X: 900, Y: 350})
 	tester.Advance(16 * time.Millisecond)
 	if !state.PaneDrag.Merge || state.PaneDrag.Drop || state.PaneDrag.TargetGroup != 1 {
 		t.Fatalf("drop over the right pane center was not marked for merge: %+v", state.PaneDrag)
 	}
-	tester.Release(900, 350)
+	tester.Release(ui.Point{X: 900, Y: 350})
 	tester.Advance(16 * time.Millisecond)
 	if len(state.Groups[0].Tabs) != 1 || state.Groups[0].Tabs[0] != keep.Path || state.Groups[0].Active != keep.Path {
 		t.Fatalf("source group did not keep its other tab: %+v", state.Groups[0])
@@ -536,9 +539,10 @@ func TestSingleEditorGroupCanCloseAllOpenFiles(t *testing.T) {
 		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{workspaceKey(root): {editorDocumentKey(first.Path): first, editorDocumentKey(second.Path): second}},
 		editorStates:               map[string]*workspaceEditorState{workspaceKey(root): state},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		a.editorLayoutView(c, root, state.Layout)
+		a.editorLayoutView(root, state.Layout)
 	}, 1200, 700)
 	tester.Frame()
 	if _, ok := tester.Find(locales.Text("关闭编辑器组")); !ok {
@@ -853,9 +857,10 @@ func TestOpenedFileRendersWithoutChatByDefault(t *testing.T) {
 			Layout: &editorLayoutNode{Group: 0},
 		}},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		a.chatPage(c, 1200)
+		a.chatPage(1200)
 	}, 1500, 850)
 	tester.Frame()
 	if !tester.HasText("whole-file.txt") || tester.HasText("HIDDEN_CHAT_MARKER") {
@@ -880,9 +885,10 @@ func TestChatOnlyModeRendersChatWithFileTreeStillOpen(t *testing.T) {
 			ChatOnly: true,
 		}},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		a.chatPage(c, 1200)
+		a.chatPage(1200)
 	}, 1500, 850)
 	tester.Frame()
 	if !tester.HasText("CHAT_ONLY_MARKER") || !a.explorer || a.editorDocument(root, file.Path) != file {
@@ -909,9 +915,10 @@ func TestChatAndOpenedFileRenderTogether(t *testing.T) {
 	}
 	a.splitEditorGroup(root, splitRight)
 	a.splitEditorGroup(root, splitDown)
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		a.chatPage(c, 1200)
+		a.chatPage(1200)
 	}, 1500, 850)
 	tester.Frame()
 	chatVisible := tester.HasText("CHAT_SPLIT_MARKER")

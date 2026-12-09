@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	backend "ally-dev/internal/app"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,10 +36,11 @@ func explorerInteraction(t *testing.T) (*desktop, *ui.Tester) {
 	}
 	a.fileOutline.Open.Add("src")
 	a.reindexFileTree()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { a.fileTree(c) })
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() { a.fileTree() })
 	}, 320, 420)
 	tt.Frame()
 	return a, tt

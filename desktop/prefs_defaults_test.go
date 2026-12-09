@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"ally-dev/desktop/uikit"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestKhakiPalettePersistsAndFollowsAppearance(t *testing.T) {
@@ -21,15 +21,15 @@ func TestKhakiPalettePersistsAndFollowsAppearance(t *testing.T) {
 	}
 	reloaded := &desktop{prefs: readPrefs(a.prefsPath())}
 	light := reloaded.currentPalette()
-	if reloaded.prefs.Palette != paletteKhaki || light.dark || light.bg != ui.Hex("#f5f2ec") || light.accent != ui.Hex("#80643e") {
+	if reloaded.prefs.Palette != paletteKhaki || light.dark || light.bg != s.Hex("#f5f2ec") || light.accent != s.Hex("#80643e") {
 		t.Fatalf("light palette did not survive reload: %+v", light)
 	}
-	if reloaded.readingColors().link != ui.Hex("#80643e") {
+	if reloaded.readingColors().link != s.Hex("#80643e") {
 		t.Fatal("reading links did not use the khaki palette")
 	}
 	reloaded.prefs.Appearance = "dark"
 	dark := reloaded.currentPalette()
-	if !dark.dark || dark.bg != ui.Hex("#1c1a17") || dark.accent != ui.Hex("#c2a276") {
+	if !dark.dark || dark.bg != s.Hex("#1c1a17") || dark.accent != s.Hex("#c2a276") {
 		t.Fatalf("dark palette was not selected: %+v", dark)
 	}
 	reloaded.prefs.Palette = paletteBlue

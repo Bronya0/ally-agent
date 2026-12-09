@@ -5,14 +5,14 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 	"golang.org/x/sys/windows"
 )
 
 // configureWindowFrame suppresses the DWM outline and colors the one-pixel
 // caption MyGo retains on Windows 11 to match the app header. Older Windows
 // ignore the caption color attribute.
-func configureWindowFrame(win *mygo.Window, header ui.Color) {
+func configureWindowFrame(win *mygo.Window, header s.Color) {
 	const colorNone uint32 = 0xfffffffe
 	borderColor := colorNone
 	_ = windows.DwmSetWindowAttribute(windows.HWND(win.NativeHandle()),

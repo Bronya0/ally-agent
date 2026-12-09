@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -60,6 +61,9 @@ func displayPathForConfig(cfg ConfigState, p string) string {
 	}
 	return grep.DisplayPathForRoot(root, p)
 }
+
+// listFilesDirBudget caps direct file children per directory in model-facing listings.
+const listFilesDirBudget = 50
 
 func (a *App) listFilesWithConfig(cfg ConfigState, req ListFilesRequest) (ListFilesResult, error) {
 	// Model-facing listings never show hidden or gitignored entries: the model's
@@ -159,9 +163,8 @@ func (a *App) listFilesWithConfig(cfg ConfigState, req ListFilesRequest) (ListFi
 	// previous code called strings.ToLower twice per compare (O(N log N)
 	// total calls); now it's O(N) one-time work.
 	lowerPaths := make([]string, 0, limit)
-	// Model-facing listings cap each directory's direct file children
-	// (listFilesDirBudget, mirroring the workspace map's per-directory
-	// budget): one 10k-file directory must not consume the global entry
+	// Model-facing listings cap each directory's direct file children:
+	// one 10k-file directory must not consume the global entry
 	// limit and hide every other directory. Over-budget files collapse into
 	// a single "+N more files" placeholder per directory — no stat, no
 	// entry growth — while the walk continues so the count stays accurate.
@@ -328,7 +331,7 @@ func (a *App) workspaceMapContext(cfg ConfigState) string {
 
 // workspaceMapSnapshotNote prefixes every session-frozen workspace map so the
 // model knows the structure is a point-in-time view, not live state.
-const workspaceMapSnapshotNote = "Snapshot frozen at this session's first request; not updated as files change during the session.\n\n"
+const workspaceMapSnapshotNote = "The workspace directories are a session snapshot.\n\n"
 
 // sessionWorkspaceMap returns the workspace map text for a chat session,
 // frozen at the session's first request. Later runs in the same session reuse
@@ -341,39 +344,39 @@ const workspaceMapSnapshotNote = "Snapshot frozen at this session's first reques
 // live map.
 func (a *App) sessionWorkspaceMap(sessionID string, cfg ConfigState) string {
 	cfg = a.contextSettingsForSession(sessionID, cfg, true)
-	if !cfg.ContextEnabled("workspace_map") {
-		if sessionID != "" {
-			a.mu.Lock()
-			if a.sessionWorkspaceMaps == nil {
-				a.sessionWorkspaceMaps = map[string]string{}
-			}
-			a.sessionWorkspaceMaps[sessionID] = ""
-			a.mu.Unlock()
+	enabled := cfg.ContextEnabled("workspace_map")
+	if strings.TrimSpace(sessionID) == "" {
+		if enabled {
+			return a.workspaceMapContext(cfg)
 		}
 		return ""
 	}
-	if strings.TrimSpace(sessionID) == "" {
-		return a.workspaceMapContext(cfg)
-	}
 	a.mu.Lock()
-	if content, ok := a.sessionWorkspaceMaps[sessionID]; ok {
+	prefix := a.requestPrefixLocked(sessionID)
+	if prefix.workspaceMapReady {
+		content := prefix.workspaceMap
 		a.mu.Unlock()
 		return content
 	}
 	a.mu.Unlock()
 
-	content := a.workspaceMapContext(cfg)
-	if content == "" {
-		return ""
+	var content string
+	if enabled {
+		content = a.workspaceMapContext(cfg)
+		if content != "" {
+			content = workspaceMapSnapshotNote + content
+		}
 	}
-	content = workspaceMapSnapshotNote + content
 
 	a.mu.Lock()
-	if a.sessionWorkspaceMaps == nil {
-		a.sessionWorkspaceMaps = map[string]string{}
+	defer a.mu.Unlock()
+	if a.sessionRequestPrefixes[sessionID] == prefix {
+		if prefix.workspaceMapReady {
+			return prefix.workspaceMap
+		}
+		prefix.workspaceMap = content
+		prefix.workspaceMapReady = true
 	}
-	a.sessionWorkspaceMaps[sessionID] = content
-	a.mu.Unlock()
 	return content
 }
 
@@ -394,23 +397,6 @@ func workspaceMapCacheKey(root string) string {
 		key = strings.ToLower(key)
 	}
 	return key
-}
-
-type workspaceMapEntry struct {
-	Path      string
-	Dir       bool
-	Size      int64
-	MoreFiles int // >0 时渲染为 "+N more files" 折叠占位
-}
-
-type workspaceMapBuildResult struct {
-	Entries        []workspaceMapEntry
-	Truncated      bool
-	SkippedDepth   int
-	SkippedIgnored int
-	SkippedHeavy   int
-	SkippedLimit   int
-	Source         string // "rg"（默认）或 "walkdir"（回退）
 }
 
 type workspacePathIndex struct {
@@ -874,7 +860,7 @@ func workspacePathFilesWithWalkDir(ctx context.Context, root string, add func(st
 			return nil
 		}
 		if d.IsDir() {
-			if isWorkspaceMapHeavyDir(name) {
+			if grep.IsExcludedDir(name) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -894,445 +880,107 @@ func workspacePathIndexIgnoredDirs() []string {
 	return grep.ExcludedDirs()
 }
 
-// workspaceMapIgnoredDirs shares the directory-listing policy.
-func workspaceMapIgnoredDirs() []string { return grep.ExcludedDirs() }
-
 func buildWorkspaceMapContext(root string) string {
-	result := buildWorkspaceMap(root, workspaceMapDepth, workspaceMapLimit)
-	if len(result.Entries) == 0 {
+	tree := buildWorkspaceDirectoryTree(root, workspaceMapDepth, workspaceMapLimit)
+	if tree == "" {
 		return ""
 	}
-
-	var b strings.Builder
-	b.WriteString("# Workspace Map\n\n")
-	b.WriteString("Bounded hidden workspace map: file paths with byte sizes; contents never included.\n")
-	b.WriteString(fmt.Sprintf("Files larger than %s are omitted.\n", formatMapFileSize(workspaceMapMaxFileSize)))
-	b.WriteString("Each file shows its size (B/KB/MB); directories show no size. \"+N more files\" means that directory has N more entries beyond the per-directory budget.\n")
-	b.WriteString("Root: " + filepath.ToSlash(root) + "\n")
-	b.WriteString(fmt.Sprintf("Limits: depth=%d entries=%d truncated=%t\n", workspaceMapDepth, workspaceMapLimit, result.Truncated))
-	if result.Source != "" {
-		b.WriteString("Source: " + result.Source + "\n")
-	}
-
-	if stack := detectWorkspaceStack(root); len(stack) > 0 {
-		b.WriteString("Detected stack: " + strings.Join(stack, ", ") + "\n")
-	}
-	if keyFiles := detectWorkspaceKeyFiles(root); len(keyFiles) > 0 {
-		b.WriteString("Key files: " + strings.Join(keyFiles, ", ") + "\n")
-	}
-	// rg 路径下 ignored/heavy 由 rg 自行处理（.gitignore/.ignore/-g 黑名单/超大文件），
-	// 不计数，避免误导 AI 以为没有跳过任何文件。depth/limit 是消费端计数。
-	if result.Source == "walkdir" {
-		if result.SkippedIgnored > 0 || result.SkippedHeavy > 0 || result.SkippedDepth > 0 || result.SkippedLimit > 0 {
-			b.WriteString(fmt.Sprintf("Skipped: ignored=%d heavy=%d depth=%d limit=%d\n", result.SkippedIgnored, result.SkippedHeavy, result.SkippedDepth, result.SkippedLimit))
-		}
-	} else {
-		if result.SkippedDepth > 0 || result.SkippedLimit > 0 {
-			b.WriteString(fmt.Sprintf("Skipped: depth=%d limit=%d (ignored/heavy/excluded files are filtered by ripgrep, not counted here)\n", result.SkippedDepth, result.SkippedLimit))
-		}
-	}
-
-	b.WriteString("\nTree:\n")
-	b.WriteString(".\n")
-	for _, entry := range result.Entries {
-		depth := strings.Count(entry.Path, "/")
-		name := path.Base(entry.Path)
-		if entry.Dir {
-			name += "/"
-		}
-		b.WriteString(strings.Repeat("  ", depth))
-		b.WriteString("- ")
-		if entry.MoreFiles > 0 {
-			b.WriteString(fmt.Sprintf("+%d more files", entry.MoreFiles))
-		} else {
-			b.WriteString(name)
-			// 文件一律显示大小（0 字节显示 "0 B"），目录不显示。
-			if !entry.Dir {
-				b.WriteString("  " + formatMapFileSize(entry.Size))
-			}
-		}
-		b.WriteString("\n")
-	}
-	b.WriteString("\nUse read for file contents only when needed.\n")
-	return b.String()
+	return "# Workspace Map\n\nRoot: " + filepath.ToSlash(root) + "\n\n" + tree
 }
 
-// formatMapFileSize 把字节数格式化成紧凑可读形式（B/KB/MB），与前端
-// formatBytes 保持一致；非文件条目（目录/折叠行）不显示。
-func formatMapFileSize(bytes int64) string {
-	switch {
-	case bytes < 1024:
-		return fmt.Sprintf("%d B", bytes)
-	case bytes < 1024*1024:
-		return fmt.Sprintf("%.0f KB", float64(bytes)/1024)
-	default:
-		return fmt.Sprintf("%.1f MB", float64(bytes)/(1024*1024))
-	}
-}
-
-const (
-	workspaceMapDirBudget = 50
-	// listFilesDirBudget caps each directory's direct file children in
-	// model-facing list_files results; the remainder collapses into one
-	// "+N more files" placeholder like the workspace map. Dirs never count
-	// against it, so the tree structure stays fully visible.
-	listFilesDirBudget = 50
-	// workspaceMapScanTimeout 限制 rg 扫描时长：超时回退 WalkDir，避免
-	// 网络盘/病态文件系统让首次消息无限等待（rg 进程同步阻塞 buildMessages）。
-	workspaceMapScanTimeout = 10 * time.Second
-)
-
-// buildWorkspaceMap 优先用 ripgrep 生成 Workspace Map；rg 不可用或运行失败
-// （启动错误/非零退出/超时）时回退 WalkDir。两条路径应用相同的过滤语义
-// （.env 敏感文件、重目录、gitignore、深度）、每目录折叠预算与全局 320 条
-// 硬停，保证输出结构一致。
-func buildWorkspaceMap(root string, maxDepth, limit int) workspaceMapBuildResult {
-	if maxDepth <= 0 {
-		maxDepth = workspaceMapDepth
-	}
-	if limit <= 0 {
-		limit = workspaceMapLimit
-	}
-	if result, ok := buildWorkspaceMapWithRg(root, maxDepth, limit); ok {
-		return result
-	}
-	return buildWorkspaceMapWalkDir(root, maxDepth, limit)
-}
-
-// buildWorkspaceMapWithRg 用 `rg --files` 扫描；rg 缺失/启动失败/非零退出/超时
-// 返回 ok=false 让调用方回退 WalkDir；硬停（全局 limit 满）是正常结束。
-func buildWorkspaceMapWithRg(root string, maxDepth, limit int) (workspaceMapBuildResult, bool) {
-	rgPath, err := grep.Find()
-	if err != nil {
-		return workspaceMapBuildResult{}, false
-	}
-	runCtx, cancel := context.WithTimeout(context.Background(), workspaceMapScanTimeout)
-	defer cancel()
-
-	// --sort path keeps bounded listings deterministic. Only paths and sizes are collected.
-	args := []string{"--files", "--hidden", "--no-require-git", "--sort", "path",
-		"--max-filesize", fmt.Sprintf("%d", workspaceMapMaxFileSize)}
-	for _, dir := range append(workspaceMapIgnoredDirs(), ".git", ".svn", ".hg") {
-		args = append(args, "--iglob", "!"+dir+"/**", "--iglob", "!**/"+dir+"/**")
-	}
-	cmd := exec.CommandContext(runCtx, rgPath, args...)
-	cmd.Dir = root
-	hideCommandWindow(cmd)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return workspaceMapBuildResult{}, false
-	}
-	cmd.Stderr = &limitedBuffer{limit: 8 * 1024}
-	if err := cmd.Start(); err != nil {
-		return workspaceMapBuildResult{}, false
-	}
-
-	result := workspaceMapBuildResult{Entries: make([]workspaceMapEntry, 0, min(limit, 64)), Source: "rg"}
-	budget := newWorkspaceMapDirBudgets()
-	truncated := false
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		rel := strings.TrimSpace(scanner.Text())
-		if rel == "" {
-			continue
-		}
-		if !buildWorkspaceMapAdd(&result, budget, root, rel, maxDepth, limit) {
-			// 全局 limit 满：标记 truncated 并硬停（result.Truncated 必须设置，
-			// 否则渲染层显示 truncated=false 误导 AI）。
-			result.Truncated = true
-			result.SkippedLimit++
-			truncated = true
-			cancel() // 杀掉 rg
-			break
-		}
-	}
-	// 硬停（truncated）是正常结束；其余错误/超时统一回退 WalkDir，
-	// 避免把残缺 map 缓存 30 秒。无论哪个分支，cmd.Wait() 都必须执行：
-	// 它负责 reap rg 进程（否则 macOS/Linux 上积累僵尸进程）并关闭
-	// StdoutPipe 的读端 fd。
-	waitErr := cmd.Wait()
-	if !truncated && (runCtx.Err() != nil || scanner.Err() != nil || waitErr != nil) {
-		return workspaceMapBuildResult{}, false
-	}
-	sortWorkspaceMapEntries(&result)
-	return result, true
-}
-
-// workspaceMapDirBudgets 跟踪每个父目录已展开的直接子项数，用于每目录预算折叠。
-type workspaceMapDirBudgets struct {
-	counts map[string]int
-}
-
-func newWorkspaceMapDirBudgets() *workspaceMapDirBudgets {
-	return &workspaceMapDirBudgets{counts: map[string]int{}}
-}
-
-// parentDir 返回 rel 的直接父目录路径（不含叶子名），根的直接子项父目录为 ""。
-func parentDir(rel string) string {
-	idx := strings.LastIndex(rel, "/")
-	if idx < 0 {
-		return ""
-	}
-	return rel[:idx]
-}
-
-// buildWorkspaceMapAdd 处理单个 rg 输出的文件路径：先插入其所有父目录节点
-// （仅 maxDepth 内的目录，避免深层目录链吃光配额），文件本身超过 maxDepth
-// 时跳过；达到全局 limit 时返回 false 触发硬停。
-func buildWorkspaceMapAdd(result *workspaceMapBuildResult, budget *workspaceMapDirBudgets, root, rel string, maxDepth, limit int) bool {
-	rel = strings.Trim(strings.TrimSpace(filepath.ToSlash(rel)), "/")
-	if rel == "" || rel == "." {
-		return true
-	}
-	// 全局硬停前置：即使后续都是折叠递增（不新增条目），也必须停。
-	if len(result.Entries) >= limit {
-		return false
-	}
-
-	// 插入父目录节点：只插 maxDepth 内的目录（目录 depth ≤ maxDepth 保留，
-	// 更深目录不插入——其文件同样会被下面的深度过滤跳过）。
-	parts := strings.Split(rel, "/")
-	cur := ""
-	for i := 0; i < len(parts)-1; i++ {
-		if cur == "" {
-			cur = parts[i]
-		} else {
-			cur += "/" + parts[i]
-		}
-		if pathDepth(cur) > maxDepth {
-			break
-		}
-		if !workspaceMapEnsureDir(result, cur, limit) {
-			return false
-		}
-	}
-
-	// 文件深度过滤：超过 maxDepth 的文件不展开（目录节点已插入）
-	if pathDepth(rel) > maxDepth {
-		result.SkippedDepth++
-		return true
-	}
-	return workspaceMapAddFile(result, budget, root, rel, limit)
-}
-
-// workspaceMapEnsureDir 插入目录节点（若尚未插入）。目录本身不计入子项预算，
-// 只保证树结构完整；达到全局 limit 时返回 false。
-func workspaceMapEnsureDir(result *workspaceMapBuildResult, rel string, limit int) bool {
-	for _, e := range result.Entries {
-		if e.Dir && strings.EqualFold(e.Path, rel) {
-			return true
-		}
-	}
-	if len(result.Entries) >= limit {
-		return false
-	}
-	result.Entries = append(result.Entries, workspaceMapEntry{Path: rel, Dir: true})
-	return true
-}
-
-// workspaceMapAddFile 追加一个文件条目；同一父目录下已展开的直接子项数超过
-// workspaceMapDirBudget 后，后续直接子项合并为一个 "+N more files" 占位条目
-// （不 stat、不新增条目，但全局 limit 仍生效）。返回 false 表示全局已满。
-func workspaceMapAddFile(result *workspaceMapBuildResult, budget *workspaceMapDirBudgets, root, rel string, limit int) bool {
-	parent := parentDir(rel)
-	count := budget.counts[parent]
-	if count >= workspaceMapDirBudget {
-		// 折叠：即使不新增条目，全局配额也必须触发硬停。
-		if len(result.Entries) >= limit {
-			return false
-		}
-		// 占位条目按 MoreFiles 标记查找（真实文件即使叫 "+more" 也不会被劫持）。
-		for i := len(result.Entries) - 1; i >= 0; i-- {
-			e := result.Entries[i]
-			if e.MoreFiles > 0 && parentDir(e.Path) == parent {
-				result.Entries[i].MoreFiles++
-				budget.counts[parent]++
-				return true
-			}
-		}
-		placeholder := parent + "/+more"
-		if parent == "" {
-			placeholder = "+more"
-		}
-		result.Entries = append(result.Entries, workspaceMapEntry{Path: placeholder, Dir: false, MoreFiles: 1})
-		budget.counts[parent]++
-		return true
-	}
-	budget.counts[parent]++
-	if len(result.Entries) >= limit {
-		return false
-	}
-	// 只有真正追加真实条目才 stat（折叠路径不 stat，避免大目录 10 万次 lstat）。
-	size := int64(0)
-	if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err == nil {
-		size = info.Size()
-	}
-	result.Entries = append(result.Entries, workspaceMapEntry{Path: rel, Dir: false, Size: size})
-	return true
-}
-
-// workspaceMapSortKey 返回条目排序键。折叠占位条目（MoreFiles>0）用
-// "父目录/\uffff" 作为键：\uffff 是最大码位，保证它排在同目录所有真实
-// 条目之后（internal/app/+more 排在 internal/app/app.go 之后），但仍在
-// 目录范围内（排在 internal/tools/... 之前）。根级占位（Path="+more"）
-// 键为 "\uffff"，排在整个树末尾——根目录"还有 N 个文件"收尾是合理的。
-func workspaceMapSortKey(e workspaceMapEntry) string {
-	key := strings.ToLower(e.Path)
-	if e.MoreFiles > 0 {
-		parent := parentDir(key)
-		if parent == "" {
-			return "\uffff"
-		}
-		return parent + "/\uffff"
-	}
-	return key
-}
-
-func sortWorkspaceMapEntries(result *workspaceMapBuildResult) {
-	sort.Slice(result.Entries, func(i, j int) bool {
-		return workspaceMapSortKey(result.Entries[i]) < workspaceMapSortKey(result.Entries[j])
-	})
-}
-
-func buildWorkspaceMapWalkDir(root string, maxDepth, limit int) workspaceMapBuildResult {
-	if maxDepth <= 0 {
-		maxDepth = workspaceMapDepth
-	}
-	if limit <= 0 {
-		limit = workspaceMapLimit
-	}
-	rules := loadRootGitignoreRules(root)
-	result := workspaceMapBuildResult{Entries: make([]workspaceMapEntry, 0, min(limit, 64)), Source: "walkdir"}
-	budget := newWorkspaceMapDirBudgets()
-	truncated := false
-
-	_ = filepath.WalkDir(root, func(absPath string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
+// WalkDir visits directories in lexical order. Files and symlink entries
+// never contribute to the tree or use its directory budget.
+func buildWorkspaceDirectoryTree(root string, maxDepth, limit int) string {
+	workspace := os.DirFS(root)
+	repoDomain, repoExcludes := workspaceGitExcludes(root)
+	// The depth-first walk replaces each child's rule set with its parent's.
+	patterns := make([][]gitignore.Pattern, maxDepth)
+	patterns[0] = workspaceDirectoryIgnorePatterns(workspace, ".", repoDomain, repoExcludes)
+	var tree strings.Builder
+	count := 0
+	_ = fs.WalkDir(workspace, ".", func(rel string, entry fs.DirEntry, err error) error {
+		if err != nil || rel == "." || !entry.IsDir() {
 			return nil
 		}
-		if samePath(absPath, root) {
-			return nil
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") || grep.IsExcludedDir(name) {
+			return fs.SkipDir
 		}
-
-		name := d.Name()
-		rel, err := filepath.Rel(root, absPath)
-		if err != nil {
-			return nil
+		domain := strings.Split(rel, "/")
+		depth := len(domain)
+		if len(repoDomain) > 0 {
+			domain = append(slices.Clip(repoDomain), domain...)
 		}
-		relSlash := filepath.ToSlash(rel)
-
-		if d.IsDir() && (isWorkspaceMapHeavyDir(name) || name == ".git" || name == ".svn" || name == ".hg") {
-			result.SkippedHeavy++
-			return filepath.SkipDir
+		inherited := patterns[depth-1]
+		if len(inherited) > 0 && gitignore.NewMatcher(inherited).Match(domain, true) {
+			return fs.SkipDir
 		}
-		if matchGitignoreRules(rules, relSlash, d.IsDir()) {
-			result.SkippedIgnored++
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
-		if truncated {
+		if count == limit {
+			tree.WriteString("\nAdditional directories omitted.\n")
 			return fs.SkipAll
 		}
-
-		// 深度：目录超过 maxDepth 整棵剪枝（与 rg 路径一致：目录节点只插
-		// maxDepth 内、更深文件不展开）。
-		depth := pathDepth(rel)
-		if depth > maxDepth {
-			result.SkippedDepth++
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
+		tree.WriteString(strings.Repeat("  ", depth-1))
+		tree.WriteString("- ")
+		tree.WriteString(name)
+		tree.WriteString("/\n")
+		count++
+		if depth == maxDepth {
+			return fs.SkipDir
 		}
-
-		if len(result.Entries) >= limit {
-			truncated = true
-			result.Truncated = true
-			result.SkippedLimit++
-			return fs.SkipAll
-		}
-
-		if d.IsDir() {
-			if !workspaceMapEnsureDir(&result, relSlash, limit) {
-				truncated = true
-				result.Truncated = true
-				result.SkippedLimit++
-				return fs.SkipAll
-			}
-			return nil
-		}
-		if !workspaceMapAddFile(&result, budget, root, relSlash, limit) {
-			truncated = true
-			result.Truncated = true
-			result.SkippedLimit++
-			return fs.SkipAll
-		}
+		patterns[depth] = workspaceDirectoryIgnorePatterns(workspace, rel, domain, inherited)
 		return nil
 	})
-
-	sortWorkspaceMapEntries(&result)
-	return result
+	return tree.String()
 }
 
-func detectWorkspaceStack(root string) []string {
-	type marker struct {
-		label string
-		paths []string
-	}
-	markers := []marker{
-		{"Go", []string{"go.mod"}},
-		{"Wails", []string{"wails.json"}},
-		{"Node", []string{"package.json", "frontend/package.json"}},
-		{"Vue", []string{"frontend/src/App.vue", "src/App.vue"}},
-		{"Vite", []string{"vite.config.js", "vite.config.ts", "frontend/vite.config.js", "frontend/vite.config.ts"}},
-		{"TypeScript", []string{"tsconfig.json", "frontend/tsconfig.json"}},
-		{"Python", []string{"pyproject.toml", "requirements.txt"}},
-		{"Rust", []string{"Cargo.toml"}},
-		{"Docker", []string{"Dockerfile", "docker-compose.yml", "compose.yml"}},
-	}
-
-	var stack []string
-	for _, marker := range markers {
-		for _, rel := range marker.paths {
-			if fileOrDirExists(filepath.Join(root, filepath.FromSlash(rel))) {
-				stack = append(stack, marker.label)
-				break
+// info/exclude patterns are relative to the Git worktree root. Load them
+// before the workspace ignore files so the latter can override them.
+func workspaceGitExcludes(root string) ([]string, []gitignore.Pattern) {
+	for dir := root; ; dir = filepath.Dir(dir) {
+		gitDir := filepath.Join(dir, ".git")
+		if info, err := os.Stat(gitDir); err == nil {
+			if !info.IsDir() {
+				data, err := os.ReadFile(gitDir)
+				target, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
+				if err != nil || !ok || strings.TrimSpace(target) == "" {
+					return nil, nil
+				}
+				gitDir = filepath.FromSlash(strings.TrimSpace(target))
+				if !filepath.IsAbs(gitDir) {
+					gitDir = filepath.Join(dir, gitDir)
+				}
 			}
+			if data, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+				common := filepath.FromSlash(strings.TrimSpace(string(data)))
+				if filepath.IsAbs(common) {
+					gitDir = common
+				} else {
+					gitDir = filepath.Join(gitDir, common)
+				}
+			}
+			rel, err := filepath.Rel(dir, root)
+			if err != nil {
+				return nil, nil
+			}
+			var domain []string
+			if rel != "." {
+				domain = strings.Split(filepath.ToSlash(rel), "/")
+			}
+			return domain, readIgnorePatterns(os.DirFS(gitDir), "info/exclude", nil)
+		}
+		if filepath.Dir(dir) == dir {
+			return nil, nil
 		}
 	}
-	return stack
 }
 
-func detectWorkspaceKeyFiles(root string) []string {
-	candidates := []string{
-		"AGENTS.md", "CLAUDE.md", "README.md",
-		"go.mod", "go.sum", "wails.json",
-		"package.json", "frontend/package.json",
-		"vite.config.js", "vite.config.ts", "frontend/vite.config.js", "frontend/vite.config.ts",
-		"tsconfig.json", "frontend/tsconfig.json",
-		"pyproject.toml", "Cargo.toml", "Dockerfile",
-		".gitignore",
+func workspaceDirectoryIgnorePatterns(workspace fs.FS, rel string, domain []string, inherited []gitignore.Pattern) []gitignore.Pattern {
+	patterns := slices.Clip(inherited)
+	for _, name := range []string{".gitignore", ".ignore", ".rgignore"} {
+		patterns = append(patterns, readIgnorePatterns(workspace, path.Join(rel, name), domain)...)
 	}
-
-	var files []string
-	for _, rel := range candidates {
-		if fileOrDirExists(filepath.Join(root, filepath.FromSlash(rel))) {
-			files = append(files, rel)
-		}
-	}
-	return files
+	return patterns
 }
-
-func fileOrDirExists(absPath string) bool {
-	_, err := os.Stat(absPath)
-	return err == nil
-}
-
-// ── Workspace map / gitignore helpers ────────────────────────
 
 func pathDepth(rel string) int {
 	rel = filepath.Clean(rel)
@@ -1342,10 +990,16 @@ func pathDepth(rel string) int {
 	return strings.Count(rel, string(os.PathSeparator)) + 1
 }
 
-func isWorkspaceMapHeavyDir(name string) bool { return grep.IsExcludedDir(name) }
-
 func loadRootGitignoreRules(root string) gitignore.Matcher {
-	data, err := os.ReadFile(filepath.Join(root, ".gitignore"))
+	patterns := readIgnorePatterns(os.DirFS(root), ".gitignore", nil)
+	if len(patterns) == 0 {
+		return nil
+	}
+	return gitignore.NewMatcher(patterns)
+}
+
+func readIgnorePatterns(workspace fs.FS, name string, domain []string) []gitignore.Pattern {
+	data, err := fs.ReadFile(workspace, name)
 	if err != nil {
 		return nil
 	}
@@ -1359,12 +1013,9 @@ func loadRootGitignoreRules(root string) gitignore.Matcher {
 		// Keep escaped comment markers literal while letting the library handle
 		// negation, directory rules, globs, and **.
 		line = strings.ReplaceAll(line, `\#`, "#")
-		patterns = append(patterns, gitignore.ParsePattern(line, nil))
+		patterns = append(patterns, gitignore.ParsePattern(line, domain))
 	}
-	if len(patterns) == 0 {
-		return nil
-	}
-	return gitignore.NewMatcher(patterns)
+	return patterns
 }
 
 // ignoredListingRoot reports whether start, or one of the directories between

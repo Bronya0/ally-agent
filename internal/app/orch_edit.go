@@ -23,9 +23,6 @@ import (
 
 	"ally-dev/internal/tools/edit"
 	"ally-dev/internal/tools/read"
-	"ally-dev/internal/tools/toolcall"
-
-	openai "github.com/sashabaranov/go-openai"
 )
 
 type preparedFileEdit struct {
@@ -215,54 +212,6 @@ func (a *App) editFiles(ctx context.Context, cfg ConfigState, files []FileTextEd
 	return result, nil
 }
 
-// Model calls stay single-file. Same-stage edits are independent transactions:
-// a rejected edit never cancels a successful edit for another file.
-func (a *App) executeLocalEditToolBatch(ctx context.Context, cfg ConfigState, calls []openai.ToolCall) (results []toolResult) {
-	results = make([]toolResult, len(calls))
-	for i, call := range calls {
-		results[i] = a.executeLocalEditToolCall(ctx, cfg, call)
-	}
-	return results
-}
-
-func (a *App) executeLocalEditToolCall(ctx context.Context, cfg ConfigState, call openai.ToolCall) (result toolResult) {
-	defer func() {
-		if r := recover(); r != nil {
-			result = toolErrorResult(codedToolError("E_TOOL_PANIC", fmt.Errorf("edit call panic: %v", r)))
-		}
-	}()
-	if err := ctx.Err(); err != nil {
-		return toolErrorResult(codedToolError("E_CANCELLED", err))
-	}
-	args := prepareToolPurpose(ctx, "edit", []byte(call.Function.Arguments))
-	var file FileTextEdits
-	err, warnings := decodeToolArguments("edit", args, &file)
-	if toolcall.IsTruncatedArguments(call.Function.Arguments) {
-		err = codedToolError("E_TRUNCATED_ARGS", errors.New("edit arguments were truncated; resend complete parameters"))
-	}
-	if err == nil {
-		err = validateModelEditToolRequest([]FileTextEdits{file})
-	}
-	if err != nil {
-		return toolErrorResult(err)
-	}
-	edited, err := a.editFilesWithContext(ctx, cfg, []FileTextEdits{file})
-	if err != nil {
-		return toolErrorResult(err)
-	}
-	if len(edited.Files) != 1 {
-		return toolErrorResult(codedToolError("E_EDIT_COMMIT", errors.New("edit did not return its file result")))
-	}
-	a.invalidateWorkspaceMapCache(cfg)
-	a.invalidateGitStatus(cfg.Workspace)
-	f := edited.Files[0]
-	one := MultiEditResult{Files: []EditResult{f}, FileCount: 1, Replacements: f.Replacements, AddedLines: f.AddedLines, RemovedLines: f.RemovedLines, Summary: f.Summary, Diff: f.Diff}
-	for _, warning := range f.Warnings {
-		one.Warnings = append(one.Warnings, f.Path+": "+warning)
-	}
-	return toolResult{OK: true, Data: one, Warnings: warnings}
-}
-
 func validateModelEditToolRequest(files []FileTextEdits) error {
 	if len(files) == 0 {
 		return codedToolError("E_BAD_EDIT", errors.New("edit requires top-level path and changes (exactly one file per call)"))
@@ -284,30 +233,6 @@ func validateModelEditToolRequest(files []FileTextEdits) error {
 		return codedToolError("E_BAD_EDIT", errors.New("edit supports at most 200 total changes per call"))
 	}
 	return nil
-}
-
-// prepareToolCallsForExecution separates the arguments persisted/replayed to
-// providers from the arguments used for this execution. Stream-truncated
-// arguments are replaced with the explicit truncation marker on both paths:
-// providers that parse tool_calls arguments server-side reject malformed
-// JSON with a 400, and the executor turns the marker into E_TRUNCATED_ARGS so
-// the model resends the complete call.
-func prepareToolCallsForExecution(toolCalls []openai.ToolCall) ([]openai.ToolCall, []string) {
-	prepared := cloneToolCalls(toolCalls)
-	executionArgs := make([]string, len(prepared))
-	for i := range prepared {
-		raw := toolcall.CleanArguments(prepared[i].Function.Arguments)
-		if strings.TrimSpace(raw) == "" {
-			raw = "{}"
-		}
-		// A truncated argument string must never reach a tool or stay in
-		// history: the marker is the single contract for that (see
-		// toolcall.RepairTruncatedArguments).
-		raw = toolcall.RepairTruncatedArguments(raw)
-		prepared[i].Function.Arguments = raw
-		executionArgs[i] = raw
-	}
-	return prepared, executionArgs
 }
 
 func toEditChanges(in []TextChange) []edit.TextChange {

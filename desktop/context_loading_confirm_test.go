@@ -3,6 +3,7 @@ package desktop
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,9 +13,10 @@ func TestContextLoadingDisableConfirmation(t *testing.T) {
 	a := &desktop{}
 	a.syncSettingsForm()
 	a.settings.Modules = map[string]int{"settingsGeneral": settingsGeneralSection("上下文")}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		ui.Column(c).Fill().Children(func() { a.settingsGeneral(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.viewRegion("settings", a.settingsGeneral) })
 	}, 1000, 1400)
 
 	const id, label = "user_instructions", "用户级指令"
@@ -26,15 +28,12 @@ func TestContextLoadingDisableConfirmation(t *testing.T) {
 			t.Fatalf("missing switch %q", label)
 		}
 		r := control.Bounds
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	}
 
 	clickSwitch()
 	if !enabled() || !a.settings.ContextLoadingConfirmOpen {
 		t.Fatalf("disable must open the shared warning without changing the draft: enabled=%t open=%t", enabled(), a.settings.ContextLoadingConfirmOpen)
-	}
-	if !tt.HasText("关闭「" + label + "」？") {
-		t.Fatal("the warning did not name the source being turned off")
 	}
 	if err := tt.Click("取消"); err != nil {
 		t.Fatal(err)

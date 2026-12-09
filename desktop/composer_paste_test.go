@@ -2,15 +2,27 @@
 package desktop
 
 import (
+	backend "ally-dev/internal/app"
 	"bytes"
 	"image"
 	"image/color"
 	"image/png"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestNextPastedImageName(t *testing.T) {
+	attachments := []backend.AttachmentInput{{Name: "IMG-1.PNG"}, {Name: "img-3.png"}, {Name: "other.png"}}
+	if got := nextPastedImageName(attachments); got != "img-2.png" {
+		t.Fatalf("next image name = %q, want img-2.png", got)
+	}
+	if got := nextPastedImageName(nil); got != "img-1.png" {
+		t.Fatalf("first image name = %q, want img-1.png", got)
+	}
+}
 
 func clipboardPNG(t *testing.T) transfer.Data {
 	t.Helper()
@@ -30,16 +42,17 @@ func clipboardPNG(t *testing.T) transfer.Data {
 func pasteInto(t *testing.T, conv *conversation) *ui.Tester {
 	t.Helper()
 	a := &desktop{}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).Padding(12).Children(func() { a.composer(c, conv) })
+		ui.Column().Style(s.Padding(12)).Children(func() { a.composer(conv) })
 	}, 700, 400)
 	box, ok := tt.Find("消息输入框")
 	if !ok {
 		t.Fatalf("missing composer input: %v", tt.Texts())
 	}
-	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 	tt.Frame()
 	return tt
 }
@@ -60,13 +73,18 @@ func TestComposerPastesTextWhileBusy(t *testing.T) {
 // A pasted screenshot is an attachment of the next message, which a run does
 // not touch: taking the paste has to start, not be dropped without a word.
 func TestComposerPastesImageWhileBusy(t *testing.T) {
-	conv := &conversation{ID: "paste-image", Model: "provider / model", Busy: true}
+	conv := &conversation{ID: "paste-image", Model: "provider / model", Busy: true, Draft: "前后"}
 	tt := pasteInto(t, conv)
+	tt.Key(ui.Cmd, ui.KeyHome)
+	tt.Key(0, ui.KeyRight)
 	tt.SetClipboardData(clipboardPNG(t))
 	tt.Key(ui.Cmd, ui.KeyV)
 	tt.Frame()
 	if !conv.AttachmentLoading {
 		t.Fatal("an image pasted during a run was dropped")
+	}
+	if conv.Draft != "前img-1.png后" {
+		t.Fatalf("paste inserted the image name at the wrong position: %q", conv.Draft)
 	}
 }
 

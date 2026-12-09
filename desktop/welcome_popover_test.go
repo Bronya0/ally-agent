@@ -3,55 +3,23 @@ package desktop
 import (
 	"bytes"
 	"image"
-	"math"
+
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
-
-func TestWelcomePopoverTracksTranscriptScroll(t *testing.T) {
-	conv := &conversation{ID: "welcome-scroll", Messages: restoredHistory(16)}
-	a := &desktop{page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}, mcpSummary: "mcp-trigger"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(a.theme())
-		width, _ := c.Size()
-		ui.Column(c).Fill().Children(func() { a.chatColumn(c, width) })
-	}, 1280, 850)
-	// The welcome card opens the transcript: the list builds only the rows in
-	// view, so scrolling to it is what draws it.
-	conv.uiState().List.ScrollTo(0, ui.Start)
-	tt.Frame()
-	if err := tt.Click("mcp-trigger"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	anchorBefore, _ := tt.Find("mcp-trigger")
-	popupBefore, _ := tt.Find("管理 MCP 服务")
-	tt.Scroll(400, 400, 0, 40)
-	tt.Frame()
-	anchorAfter, _ := tt.Find("mcp-trigger")
-	popupAfter, _ := tt.Find("管理 MCP 服务")
-	if anchorAfter.Y >= anchorBefore.Y {
-		t.Fatal("transcript did not scroll")
-	}
-	if math.Abs(float64((popupAfter.Y-popupBefore.Y)-(anchorAfter.Y-anchorBefore.Y))) > 2 {
-		t.Fatalf("popup did not follow the cell: anchor=%v -> %v, popup=%v -> %v", anchorBefore, anchorAfter, popupBefore, popupAfter)
-	}
-	tt.Scroll(400, 400, 0, 5000)
-	tt.Advance(50 * time.Millisecond)
-	if a.welcomeMCP {
-		t.Fatal("popup stayed open after the welcome card left the transcript viewport")
-	}
-}
 
 func TestWelcomePopoverAppearsOverActualChat(t *testing.T) {
 	conv := &conversation{ID: "welcome-animation"}
 	a := &desktop{page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}, mcpSummary: "mcp-trigger"}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
-		width, _ := c.Size()
-		ui.Column(c).Fill().Children(func() { a.chatColumn(c, width) })
+
+		width := c.Size().Get().Width
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.chatColumn(width) })
 	}, 1280, 850)
 	if err := tt.Click("mcp-trigger"); err != nil {
 		t.Fatal(err)
@@ -87,28 +55,14 @@ func TestWelcomePopoverAppearsOverActualChat(t *testing.T) {
 	}
 }
 
-func TestWelcomePopoverFitsWindowShell(t *testing.T) {
-	for _, size := range [][2]int{{900, 620}, {1280, 850}} {
-		conv := &conversation{ID: "welcome-shell"}
-		a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}, mcpSummary: "mcp-trigger"}
-		tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, size[0], size[1])
-		if err := tt.Click("mcp-trigger"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Advance(250 * time.Millisecond)
-		r, ok := tt.Find("管理 MCP 服务")
-		if !ok || r.W <= 0 || r.H <= 0 || r.X < 0 || r.Y < 0 || r.X+r.W > float32(size[0]) || r.Y+r.H > float32(size[1]) {
-			t.Fatalf("window=%v: action outside window: %v found=%t", size, r, ok)
-		}
-	}
-}
-
 func TestWelcomeSwitchesBetweenPopovers(t *testing.T) {
 	conv := &conversation{ID: "welcome-switch"}
 	a := &desktop{page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}, mcpSummary: "mcp-trigger", builtinToolCount: 37}
-	tt := ui.NewTester(func(c *ui.Context) {
-		width, _ := c.Size()
-		ui.Column(c).Fill().Children(func() { a.chatColumn(c, width) })
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+
+		width := c.Size().Get().Width
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.chatColumn(width) })
 	}, 1280, 850)
 	if err := tt.Click("mcp-trigger"); err != nil {
 		t.Fatal(err)

@@ -3,12 +3,11 @@ package desktop
 
 import (
 	"fmt"
-	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
-	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 const readingFontSize float32 = 16
@@ -16,25 +15,25 @@ const readingCodeSize float32 = 14.5
 
 // Prose stays neutral while emphasis follows the selected palette.
 type markdownColors struct {
-	text, muted, heading, strong, code, codeBG, link, panel, border ui.Color
+	text, muted, heading, strong, code, codeBG, link, panel, border s.Color
 	syntax                                                          *editor.Theme
 }
 type markdownColorPair struct{ dark, light markdownColors }
 
 func proseColors(text, muted, heading, strong, code, tint, link, panel, border string) markdownColors {
-	colors := markdownColors{text: ui.Hex(text), muted: ui.Hex(muted), heading: ui.Hex(heading), strong: ui.Hex(strong), code: ui.Hex(code), codeBG: ui.Hex(tint).Alpha(0.045), link: ui.Hex(link), panel: ui.Hex(panel), border: ui.Hex(border)}
+	colors := markdownColors{text: s.Hex(text), muted: s.Hex(muted), heading: s.Hex(heading), strong: s.Hex(strong), code: s.Hex(code), codeBG: s.Hex(tint).Alpha(0.045), link: s.Hex(link), panel: s.Hex(panel), border: s.Hex(border)}
 	colors.syntax = readingSyntax(colors)
 	// Keep body text neutral and use the palette accent for reading emphasis.
 	colors.heading = colors.link
 	colors.code = colors.link
 	// Nonzero RGB prevents Markdown theme resolution from substituting a background.
-	colors.codeBG = ui.Hex("#ffffff").Alpha(0)
+	colors.codeBG = s.Hex("#ffffff").Alpha(0)
 	if colors.panel.R < 128 {
-		colors.text = ui.Hex("#cccccc")
-		colors.muted = ui.Hex("#969da7")
+		colors.text = s.Hex("#cccccc")
+		colors.muted = s.Hex("#969da7")
 	} else {
-		colors.text = ui.Hex("#343a43")
-		colors.muted = ui.Hex("#68717e")
+		colors.text = s.Hex("#343a43")
+		colors.muted = s.Hex("#68717e")
 	}
 
 	return colors
@@ -100,49 +99,49 @@ func (a *desktop) readingColors() markdownColors {
 	colors := markdownPalettes[index].light
 	if a.currentPalette().dark {
 		colors = markdownPalettes[index].dark
-		colors.text = ui.Hex("#d7dedc")
-		colors.muted = ui.Hex("#9aa6a3")
-		colors.heading = ui.Hex("#e5e5e5")
+		colors.text = s.Hex("#d7dedc")
+		colors.muted = s.Hex("#9aa6a3")
+		colors.heading = s.Hex("#e5e5e5")
 		seed := readingSeed(readingDarkSeeds, index)
-		accent := ui.Hex(seed)
-		colors.strong = ui.Hex("#d4d4d4").Mix(accent, 0.35)
-		colors.code = accent.Mix(ui.Hex("#ffffff"), 0.28)
-		colors.link = accent.Mix(ui.Hex("#ffffff"), 0.18)
+		accent := s.Hex(seed)
+		colors.strong = s.Hex("#d4d4d4").Mix(accent, 0.35)
+		colors.code = accent.Mix(s.Hex("#ffffff"), 0.28)
+		colors.link = accent.Mix(s.Hex("#ffffff"), 0.18)
 		if index == paletteNative {
-			colors.heading = ui.Hex("#b8c9db")
-			colors.strong = ui.Hex("#e0e3e8")
+			colors.heading = s.Hex("#b8c9db")
+			colors.strong = s.Hex("#e0e3e8")
 		}
 		if index == paletteAmber {
-			colors.heading = ui.Hex("#d7dedc")
-			colors.strong = ui.Hex("#c4b894")
-			colors.code = ui.Hex("#d4a574")
-			colors.link = ui.Hex("#f0b66c")
+			colors.heading = s.Hex("#d7dedc")
+			colors.strong = s.Hex("#c4b894")
+			colors.code = s.Hex("#d4a574")
+			colors.link = s.Hex("#f0b66c")
 		}
 	} else {
-		colors.text = ui.Hex("#252a37")
-		colors.muted = ui.Hex("#3a4154")
-		colors.heading = ui.Hex("#0f1219")
+		colors.text = s.Hex("#252a37")
+		colors.muted = s.Hex("#3a4154")
+		colors.heading = s.Hex("#0f1219")
 		colors.strong = colors.heading
 		accent := readingSeed(readingLightSeeds, index)
-		colors.code = ui.Hex(accent)
+		colors.code = s.Hex(accent)
 		colors.link = colors.code
 	}
 	if index == paletteCodex {
 		if a.currentPalette().dark {
-			colors.text = ui.Hex("#cccccc")
-			colors.heading = ui.Hex("#efaa87")
-			colors.code, colors.link = ui.Hex("#a8d99f"), ui.Hex("#8fb8f4")
+			colors.text = s.Hex("#cccccc")
+			colors.heading = s.Hex("#efaa87")
+			colors.code, colors.link = s.Hex("#a8d99f"), s.Hex("#8fb8f4")
 		} else {
-			colors.heading = ui.Hex("#99512f")
-			colors.code, colors.link = ui.Hex("#39713c"), ui.Hex("#315fa5")
+			colors.heading = s.Hex("#99512f")
+			colors.code, colors.link = s.Hex("#39713c"), s.Hex("#315fa5")
 		}
 		colors.syntax = readingSyntax(colors)
 		if a.currentPalette().dark {
-			colors.syntax.Tokens[editor.TokenKeyword].Color = ui.Hex("#c5a3e8")
-			colors.syntax.Tokens[editor.TokenType].Color = ui.Hex("#c5a3e8")
-			colors.syntax.Tokens[editor.TokenFunction].Color = ui.Hex("#8fb8f4")
-			colors.syntax.Tokens[editor.TokenNumber].Color = ui.Hex("#efaa87")
-			colors.syntax.Tokens[editor.TokenString].Color = ui.Hex("#a8d99f")
+			colors.syntax.Tokens[editor.TokenKeyword].Color = s.Hex("#c5a3e8")
+			colors.syntax.Tokens[editor.TokenType].Color = s.Hex("#c5a3e8")
+			colors.syntax.Tokens[editor.TokenFunction].Color = s.Hex("#8fb8f4")
+			colors.syntax.Tokens[editor.TokenNumber].Color = s.Hex("#efaa87")
+			colors.syntax.Tokens[editor.TokenString].Color = s.Hex("#a8d99f")
 		}
 	}
 	return colors
@@ -158,79 +157,15 @@ func readingSizes(body, code float64) (float32, float32) {
 	return float32(clampView(body, 16)), float32(clampView(code, 14.5))
 }
 
-// Reuse MyGo's entire code-block renderer (copy, syntax, scrolling and selection).
-// A nested native view gives fenced code its own size without shrinking inline code.
+// Use the native code renderer, including syntax, copy, wrapping and selection.
 func (a *desktop) readingMarkdownOptions(scope ...string) *markdown.Options {
-	return a.readingMarkdownOptionsForSource(nil, scope...)
-}
-
-// source, when supplied, must be the text passed to the outer Markdown view.
-// Completed code blocks then reuse their text while that source is unchanged.
-func (a *desktop) readingMarkdownOptionsForSource(source func() string, scope ...string) *markdown.Options {
 	options := &markdown.Options{Theme: &markdown.Theme{}, WrapCode: true}
 	previewScope := fmt.Sprintf("markdown:%p", options)
 	if len(scope) > 0 {
 		previewScope = scope[0]
 	}
-	options.Code = map[string]func(*ui.Context, *markdown.CodeBlockView){
-		"mermaid": func(c *ui.Context, block *markdown.CodeBlockView) {
-			a.mermaidView(c, block, previewScope)
-		},
-	}
-	type cachedBlock struct {
-		input, source, language string
-		extensions              parser.Extensions
-		ready, open             bool
-		fromSource              bool
-		options                 markdown.Options
-		theme                   markdown.Theme
-	}
-	options.CodeBlock = func(c *ui.Context, block *markdown.CodeBlockView) {
-		holder := ui.Column(c.Key(fmt.Sprintf("reading-code-%d", block.Index))).FillWidth()
-		cached := memoAt[cachedBlock](holder, "reading-code")
-		input, code := "", ""
-		fromSource := source != nil
-		if fromSource {
-			input = source()
-		} else {
-			code = block.Code()
-			input = code
-		}
-		// Main conversation views show their source immediately, including open
-		// fences. Other viewers retain Code() because they may reveal more of an
-		// unchanged source across frames through markdown.Stream.
-		if !cached.ready || cached.input != input || cached.fromSource != fromSource || cached.language != block.Language || cached.extensions != options.Extensions || cached.open != block.Open {
-			if fromSource {
-				code = block.Code()
-			}
-			cached.language, cached.extensions, cached.ready, cached.fromSource, cached.open = block.Language, options.Extensions, true, fromSource, block.Open
-			fence := "~~~"
-			for strings.Contains(code, fence) {
-				fence += "~"
-			}
-			// Lines adds a newline even to an incomplete last line. Remove that
-			// synthetic byte so subsequent tokens really append to the source.
-			if fromSource && block.Open && !strings.HasSuffix(input, "\n") {
-				code = strings.TrimSuffix(code, "\n")
-			}
-			cached.source = fence + block.Language + "\n" + code
-			// Keep a growing fence open so the nested Markdown parser and syntax
-			// highlighter can reuse the unchanged prefix on the next token.
-			if !fromSource || !block.Open {
-				cached.source += "\n" + fence
-			}
-		}
-		cached.input = input
-		cached.options.Theme = &cached.theme
-		cached.theme = *options.Theme
-		_, codeSize := readingSizes(a.config.MessageFontSize, a.config.CodeFontSize)
-		cached.theme.CodeSize = codeSize / options.Theme.FontSize
-		cached.theme.CodeLineHeight = 1.5
-		cached.options.WrapCode = options.WrapCode
-		cached.options.ShareSelection = true
-		holder.Children(func() {
-			markdown.View(c, cached.source, &cached.options).FillWidth()
-		})
+	options.Code = map[string]func(*markdown.CodeBlockView){
+		"mermaid": func(block *markdown.CodeBlockView) { a.mermaidView(block, previewScope) },
 	}
 	return options
 }
@@ -250,8 +185,8 @@ func (a *desktop) configureReadingMarkdown(options *markdown.Options) {
 	colors := a.readingColors()
 	th := options.Theme
 	th.Font, th.CodeFont = nativeFontFamily(), nativeFontFamily()
-	th.FontSize, _ = readingSizes(a.config.MessageFontSize, a.config.CodeFontSize)
-	th.CodeSize = 1
+	bodySize, codeSize := readingSizes(a.config.MessageFontSize, a.config.CodeFontSize)
+	th.FontSize, th.CodeSize, th.InlineCodeSize = bodySize, codeSize/bodySize, 1
 	th.Text, th.Muted, th.Link = colors.text, colors.muted, colors.link
 	th.Strong, th.Code, th.CodeBackground = colors.strong, colors.code, colors.codeBG
 	th.StrongWeight, th.LineHeight, th.CodeLineHeight = 600, readingLineHeight, readingCodeLineHeight
@@ -259,15 +194,21 @@ func (a *desktop) configureReadingMarkdown(options *markdown.Options) {
 	th.TableCellPadding = [2]float32{12 / th.FontSize, 8 / th.FontSize}
 	th.TableBorder, th.TableHeader = colors.border, colors.panel
 	th.CodeBlockBackground, th.CodeBlockBorder = colors.panel, colors.border
-	th.CodeColors = colors.syntax
+	syntax := &markdown.CodeColors{Text: colors.text}
+	for kind, token := range colors.syntax.Tokens {
+		if int(kind) < len(syntax.Tokens) {
+			syntax.Tokens[kind] = markdown.TokenStyle{Color: token.Color, Bold: token.Bold, Italic: token.Italic}
+		}
+	}
+	th.CodeColors = syntax
 	th.QuoteText, th.QuoteBar, th.Rule = colors.muted, colors.border, colors.border
 	for n, size := range readingHeadingScales {
 		color := colors.heading
 		if a.prefs.Palette == paletteCodex && a.currentPalette().dark {
 			if n == 0 {
-				color = ui.Hex("#e5e5e5")
+				color = s.Hex("#e5e5e5")
 			} else if n >= 2 {
-				color = ui.Hex("#eddaa8")
+				color = s.Hex("#eddaa8")
 			}
 		}
 		if n == 1 && !a.currentPalette().dark {

@@ -13,10 +13,11 @@ import (
 func TestTypedBuiltinCommandRunsInsteadOfSending(t *testing.T) {
 	conv := &conversation{ID: "cmd-typed", Workspace: t.TempDir()}
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.composer(c, conv)
+		a.composer(conv)
 	}, 800, 400)
 	if err := tester.Click("消息输入框"); err != nil {
 		t.Fatal(err)

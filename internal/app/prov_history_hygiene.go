@@ -9,6 +9,7 @@ package app
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	toolshared "ally-dev/internal/tools/shared"
@@ -76,6 +77,11 @@ func sanitizeRequestMessages(messages []openai.ChatCompletionMessage) []openai.C
 	out := make([]openai.ChatCompletionMessage, 0, len(messages))
 	out = append(out, messages[:head]...)
 	return append(out, sanitizeHistoryMessages(messages[head:])...)
+}
+
+func repairRequestMessages(messages []openai.ChatCompletionMessage) ([]openai.ChatCompletionMessage, bool) {
+	repaired := sanitizeRequestMessages(messages)
+	return repaired, !reflect.DeepEqual(repaired, messages)
 }
 
 // sanitizeHistoryMessagesForDisk is the persistence variant: images are not
@@ -173,10 +179,17 @@ func sanitizeHistoryMessagesWithOrigins(messages []openai.ChatCompletionMessage,
 			}
 		}
 		if m.Role == openai.ChatMessageRoleTool && omitResult {
-			// Explicit compaction excerpts and durable generated-image metadata
-			// remain useful after restart; raw read/command output does not.
-			if !strings.HasPrefix(m.Content, fastCompactToolMarker) && !isGeneratedImageHistory(m.Content) {
-				m.Content = toolResultPlaceholder
+			// Explicit compaction excerpts, microcompact conclusions, and durable
+			// generated-image metadata remain useful after restart; raw
+			// read/command output does not.
+			switch {
+			case isSuccessfulMicrocompactReceipt(m.Content):
+				// Only the count is needed to retain the quota boundary.
+				count, _, _ := strings.Cut(strings.TrimPrefix(m.Content, microcompactReceiptPrefix), " | ")
+				m.Content = microcompactReceiptPrefix + count
+			case strings.HasPrefix(m.Content, fastCompactToolMarker), isTrimmedResult(m), isGeneratedImageHistory(m.Content):
+			default:
+				m.Content = toolResultContentForModel(toolResultPlaceholder, microcompactShortID(m.Content))
 			}
 		}
 		if transientCalls != nil && m.Role == openai.ChatMessageRoleAssistant {

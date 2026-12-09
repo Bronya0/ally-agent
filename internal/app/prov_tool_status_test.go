@@ -89,7 +89,7 @@ func TestToolStatusSurvivesStorageAndCompaction(t *testing.T) {
 	}
 	compacted := append([]openai.ChatCompletionMessage(nil), history...)
 	compacted[2].Content = "shortened result"
-	a.reasoningStash.retainFastCompactTail("status", history, compacted, 1)
+	a.reasoningStash.retainFastCompactTail("status", history, compacted, 1, 1)
 	if !a.reasoningStash.toolStatuses(scope)[toolStatusIdentity(compacted[2])] {
 		t.Fatal("compaction lost status")
 	}

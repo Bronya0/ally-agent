@@ -22,8 +22,8 @@ func (a *desktop) rememberFileTree() {
 	if a.workspaceTrees == nil {
 		a.workspaceTrees = make(map[string]*explorerTreeState)
 	}
-	open := make([]string, 0, a.fileOutline.Open.Len())
-	for path := range a.fileOutline.Open.All() {
+	open := make([]string, 0, a.expandedFiles().Len())
+	for _, path := range a.expandedFiles().PeekKeys() {
 		open = append(open, path)
 	}
 	a.workspaceTrees[a.fileRoot] = &explorerTreeState{
@@ -35,8 +35,9 @@ func (a *desktop) rememberFileTree() {
 // state is its own after a workspace switch or a new search, where the old
 // paths mean nothing.
 func (a *desktop) resetFileOutline() {
-	a.fileOutline = ui.OutlineState[string]{}
-	a.fileFocus, a.fileChoice, a.fileChoiceRows = -1, "", 0
+
+	a.fileExpanded = ui.NewSet[string]()
+	a.fileSelected = ui.NewSignal("")
 }
 
 func (a *desktop) selectFileTree(root string) {
@@ -52,13 +53,14 @@ func (a *desktop) selectFileTree(root string) {
 	a.hideFilePreview()
 	state := a.workspaceTrees[key]
 	if state == nil {
-		state = &explorerTreeState{children: map[string][]backend.FileEntry{}, scroll: &ui.ScrollState{}}
+
+		state = &explorerTreeState{children: map[string][]backend.FileEntry{}, scroll: ui.NewScrollState()}
 	}
 	a.fileRoot = key
 	a.files, a.fileChildren, a.fileScroll = state.files, state.children, state.scroll
 	a.resetFileOutline()
 	for _, path := range state.open {
-		a.fileOutline.Open.Add(path)
+		a.expandedFiles().Add(path)
 	}
 	a.reindexFileTree()
 }
@@ -76,4 +78,17 @@ func (a *desktop) releaseWorkspaceFileTree(root string) {
 	a.files, a.fileChildren, a.fileScroll = nil, nil, nil
 	a.resetFileOutline()
 	a.fileIndex = explorerIndex{}
+}
+
+func (a *desktop) expandedFiles() *ui.Set[string] {
+	if a.fileExpanded == nil {
+		a.fileExpanded = ui.NewSet[string]()
+	}
+	return a.fileExpanded
+}
+func (a *desktop) selectedFileValue() *ui.Signal[string] {
+	if a.fileSelected == nil {
+		a.fileSelected = ui.NewSignal("")
+	}
+	return a.fileSelected
 }

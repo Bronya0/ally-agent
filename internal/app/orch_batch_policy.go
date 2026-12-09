@@ -22,7 +22,6 @@ import (
 	"path"
 	"path/filepath"
 	goruntime "runtime"
-	"sort"
 	"strings"
 
 	toolshared "ally-dev/internal/tools/shared"
@@ -63,7 +62,8 @@ func detectWriteBatchConflicts(cfg ConfigState, calls []openai.ToolCall) map[int
 	}
 	groups := map[string][]targetRef{}
 	for i, call := range calls {
-		if !isFileMutationTool(call.Function.Name) {
+		name := normalizeToolName(call.Function.Name)
+		if !isFileMutationTool(name) && name != "fetch" && name != "http_request" {
 			continue
 		}
 		for _, target := range fileMutationTargets(cfg, call.Function.Name, call.Function.Arguments) {
@@ -153,6 +153,22 @@ func detectToolBatchConflicts(cfg ConfigState, calls []openai.ToolCall, purposeF
 		}
 		conflicts[i] = codedToolError("E_PLAN_BATCH_CONFLICT", fmt.Errorf("a stage accepts one plan write, and another plan write (toolCallIndex %d) comes earlier in this stage; this call was skipped, and that earlier call may itself have been refused — read its result before sending this update in a later response", firstPlanWrite))
 	}
+	// One microcompact per batch. The run applies a batch's trims through a single
+	// receipt written over one call id, so a second call would have its trims
+	// dropped silently and keep a "queued; nothing was cleared" result the model
+	// cannot tell apart from a real refusal. It rides along with other tools by
+	// design; only a second microcompact is rejected.
+	firstMicrocompact := -1
+	for i, call := range calls {
+		if !isMicrocompactTool(call.Function.Name) {
+			continue
+		}
+		if firstMicrocompact < 0 {
+			firstMicrocompact = i
+			continue
+		}
+		conflicts[i] = codedToolError("E_MICROCOMPACT_BATCH_CONFLICT", fmt.Errorf("one response carries one microcompact; toolCallIndex %d already clears this batch's spent results. This call was skipped — send every id in that one call instead", firstMicrocompact))
+	}
 	// Deduplicate calls with semantically identical arguments within the same batch.
 	// Models occasionally emit two or more tool calls that mean the same thing but
 	// differ in JSON serialization: field order ({"url":"X","method":"GET"} vs
@@ -229,42 +245,20 @@ func normalizeToolArgsForDedup(args string) string {
 	if trimmed == "" {
 		return ""
 	}
-	var parsed any
-	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+	if !json.Valid([]byte(trimmed)) {
 		return trimmed
 	}
-	canonical, err := json.Marshal(sortedJSON(parsed))
+	var parsed any
+	decoder := json.NewDecoder(strings.NewReader(trimmed))
+	decoder.UseNumber()
+	if err := decoder.Decode(&parsed); err != nil {
+		return trimmed
+	}
+	canonical, err := json.Marshal(parsed)
 	if err != nil {
 		return trimmed
 	}
 	return string(canonical)
-}
-
-// sortedJSON recursively reorders object keys in a parsed JSON value so that
-// json.Marshal produces a stable canonical form. Arrays keep their order, since
-// argument arrays are typically order-sensitive (e.g. edit.files, ask.questions).
-func sortedJSON(v any) any {
-	switch t := v.(type) {
-	case map[string]any:
-		keys := make([]string, 0, len(t))
-		for k := range t {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		out := make(map[string]any, len(t))
-		for _, k := range keys {
-			out[k] = sortedJSON(t[k])
-		}
-		return out
-	case []any:
-		out := make([]any, len(t))
-		for i, item := range t {
-			out[i] = sortedJSON(item)
-		}
-		return out
-	default:
-		return v
-	}
 }
 
 type fileMutationTarget struct{ key, display string }
@@ -275,6 +269,16 @@ type fileMutationTarget struct{ key, display string }
 // one path, one target (see dedupeMutationTargets).
 func fileMutationTargets(cfg ConfigState, name, arguments string) []fileMutationTarget {
 	name = normalizeToolName(name)
+	if name == "fetch" || name == "http_request" {
+		var args map[string]json.RawMessage
+		var saveTo string
+		if json.Unmarshal([]byte(arguments), &args) == nil && json.Unmarshal(args["saveTo"], &saveTo) == nil && strings.TrimSpace(saveTo) != "" {
+			if target, ok := localMutationTarget(cfg, saveTo); ok {
+				return []fileMutationTarget{target}
+			}
+		}
+		return nil
+	}
 	if name == "edit" {
 		// The flat model-facing request carries exactly one file; conflict
 		// detection and execution share the same plan boundary.
@@ -377,13 +381,15 @@ func dedupeMutationTargets(targets []fileMutationTarget) []fileMutationTarget {
 // 内部的重复/包含归一（planDeleteExecution）共用它，所以两个判据认的是同一个身份。
 func remoteMutationKey(target, remotePath string) string {
 	server := strings.TrimSpace(target)
-	cleanPath := path.Clean(strings.ReplaceAll(strings.TrimSpace(remotePath), "\\", "/"))
+	cleanPath, err := validateRemotePath(remotePath, true)
+	if err != nil {
+		cleanPath = path.Clean(strings.TrimSpace(remotePath))
+	}
+	if windowsRemotePath(cleanPath) {
+		cleanPath = strings.ToLower(cleanPath)
+	}
 	if rt, err := parseRemoteTarget(server); err == nil {
-		// Equivalent server endpoints and absolute paths must conflict.
 		server = sshCredentialKey(rt.Host, rt.Port)
-		if absolute, err := validateRemotePath(remotePath, true); err == nil {
-			cleanPath = absolute
-		}
 	}
 	return "remote:" + server + ":" + cleanPath
 }

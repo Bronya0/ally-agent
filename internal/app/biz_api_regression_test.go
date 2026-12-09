@@ -87,6 +87,44 @@ func TestAPIContextSettingsRoundTripIgnoresOptions(t *testing.T) {
 	}
 }
 
+func TestAPIContextSettingsConfigureAutoCompaction(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	h := a.apiMux()
+	body := `{"autoCompactMethod":"summary","compactThresholdMode":"tokens","compactThreshold":0.7,"compactThresholdTokens":82000,"compactTimeoutSeconds":240}`
+	rec, payload := apiRequest(t, h, "PUT", "/api/v1/context/settings", "", body)
+	apiRequireOK(t, rec, payload)
+	rec, payload = apiRequest(t, h, "GET", "/api/v1/context/settings", "", "")
+	got := apiRequireOK(t, rec, payload)
+	if got["autoCompactMethod"] != "summary" || got["compactThresholdMode"] != "tokens" || got["compactThreshold"] != 0.7 || got["compactThresholdTokens"] != float64(82000) || got["compactTimeoutSeconds"] != float64(240) {
+		t.Fatalf("unexpected settings: %v", got)
+	}
+	stored, err := readConfigFile(a.configPath)
+	if err != nil || stored.AutoCompactMethod != "summary" || compactThresholdLimit(stored) != 82000 || compactionTimeout(stored).Seconds() != 240 {
+		t.Fatalf("settings did not persist or reach compaction: %+v, %v", stored, err)
+	}
+	rec, payload = apiRequest(t, h, "PUT", "/api/v1/context/settings", "", `{"compactThresholdMode":"ratio"}`)
+	apiRequireOK(t, rec, payload)
+	cfg, _ := a.getConfig()
+	if cfg.AutoCompactMethod != "summary" || cfg.CompactThresholdTokens != 82000 || cfg.CompactThreshold != 0.7 {
+		t.Fatalf("partial update changed other settings: %+v", cfg)
+	}
+	for _, body := range []string{
+		`{"autoCompactMethod":"other"}`, `{"autoCompactMethod":null}`, `{"compactThresholdMode":"other"}`,
+		`{"compactThreshold":0.19}`, `{"compactThreshold":0.96}`, `{"compactThresholdTokens":0}`,
+		`{"compactThresholdTokens":10000001}`, `{"compactTimeoutSeconds":29}`, `{"compactTimeoutSeconds":3601}`,
+		`{"autoCompactMethod":"recent","compactTimeoutSeconds":null}`,
+	} {
+		rec, _ := apiRequest(t, h, "PUT", "/api/v1/context/settings", "", body)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("accepted %s: %d", body, rec.Code)
+		}
+	}
+	cfg, _ = a.getConfig()
+	if cfg.AutoCompactMethod != "summary" || cfg.CompactTimeoutSeconds != 240 {
+		t.Fatal("invalid request changed configuration")
+	}
+}
+
 func TestAPIHeadlessSkillsUseRuntimeWorkspaceAndRefresh(t *testing.T) {
 	redirectAppStateDir(t)
 	a := newIsolatedChatTestApp(t)
@@ -142,6 +180,59 @@ func TestAPIResultAndMessagesUnpackFastCompaction(t *testing.T) {
 	if len(data["messages"].([]any)) != 3 {
 		t.Fatal("packed speakers were not restored")
 	}
+}
+
+func TestAPIResultKeepsReplyWithSuccessfulSuggest(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	const id = "suggest-result"
+	if err := a.SaveSessionIndex(SessionIndexEntry{ID: id, Workspace: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+
+	suggest := func(callID, reply, args string) []openai.ChatCompletionMessage {
+		result := a.executeTool(t.Context(), a.config, id, "suggest", []byte(args))
+		toolMessage := openai.ChatCompletionMessage{Role: "tool", ToolCallID: callID, Content: compactToolResultForModel("suggest", result, "")}
+		a.reasoningStash.recordToolStatus(openAIResponsesPromptCacheKey(id), toolMessage, result)
+		return []openai.ChatCompletionMessage{
+			{Role: "assistant", Content: reply, ToolCalls: []openai.ToolCall{{
+				ID: callID, Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "suggest", Arguments: args},
+			}}},
+			toolMessage,
+		}
+	}
+	history := []openai.ChatCompletionMessage{
+		{Role: "user", Content: "first question"},
+		{Role: "assistant", Content: "previous answer"},
+		{Role: "user", Content: "second question"},
+	}
+	history = append(history, suggest("completed", "current answer", `{"items":["1. Check the result"]}`)...)
+	if err := a.saveHistory(id, history); err != nil {
+		t.Fatal(err)
+	}
+	handler := a.apiMux()
+	checkReply := func() {
+		t.Helper()
+		rec, payload := apiRequest(t, handler, "GET", "/api/v1/sessions/"+id+"/result", "", "")
+		if data := apiRequireOK(t, rec, payload); data["status"] != "done" || data["result"] != "current answer" {
+			t.Fatalf("unexpected completed result: %v", data)
+		}
+	}
+	checkReply()
+
+	history = append(history,
+		openai.ChatCompletionMessage{Role: "user", Content: "unanswered follow-up"},
+		openai.ChatCompletionMessage{Role: "assistant", Content: "checking the file", ToolCalls: []openai.ToolCall{{
+			ID: "inspect", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "read", Arguments: `{"files":[{"path":"app.go"}]}`},
+		}}},
+		openai.ChatCompletionMessage{Role: "tool", ToolCallID: "inspect", Content: "source text"},
+	)
+	history = append(history, suggest("failed", "incomplete reply", `{"items":[]}`)...)
+	if err := a.saveHistory(id, history); err != nil {
+		t.Fatal(err)
+	}
+	checkReply()
+	a.reasoningStash.clearSession(id)
+	checkReply()
 }
 
 func TestAPIResultKeepsConcurrentTurnAndHistoryTogether(t *testing.T) {

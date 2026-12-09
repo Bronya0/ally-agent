@@ -142,15 +142,15 @@ func TestSessionToolsetFreezeSurvivesMcpDrift(t *testing.T) {
 // (changed) live map must not alter what the session's requests embed.
 func TestSessionWorkspaceMapFreezeSurvivesMapDrift(t *testing.T) {
 	tmp := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tmp, "a.txt"), []byte("hello"), 0o644); err != nil {
+	if err := os.Mkdir(filepath.Join(tmp, "source-dir"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	app := &App{workspaceCaches: newWorkspaceCacheHolder()}
 	cfg := ConfigState{Workspace: tmp}
 
 	frozen := app.sessionWorkspaceMap("sess", cfg)
-	if !strings.Contains(frozen, "a.txt") {
-		t.Fatalf("frozen workspace map must list the workspace file, got: %q", frozen)
+	if !strings.Contains(frozen, "source-dir/") {
+		t.Fatalf("frozen workspace map must list the directory, got: %q", frozen)
 	}
 
 	// Simulate the live map changing (rebuild produced different bytes).
@@ -169,40 +169,19 @@ func TestSessionWorkspaceMapFreezeSurvivesMapDrift(t *testing.T) {
 	}
 }
 
-// A successful compaction is the one point where the frozen prefix snapshots are
-// dropped: the history rewrite already broke the provider cache there, so the next
-// request rebuilds them from disk.
-func TestRefreshSessionPromptPrefixDropsEveryFrozenSnapshot(t *testing.T) {
+func TestReleaseSessionDropsTheFrozenNotificationBaseline(t *testing.T) {
 	t.Parallel()
-	app := newIsolatedTestApp(t)
-	app.initialized = true
-	const sessionID = "s-refresh"
-	app.mu.Lock()
-	app.sessionSystemPrompts[sessionID] = []systemPromptPart{{label: "core", content: "frozen"}}
-	app.sessionSkills = map[string][]SkillDefinition{sessionID: {{Name: "frozen"}}}
-	app.sessionWorkspaceMaps = map[string]string{sessionID: "frozen map"}
-	app.sessionToolsets[sessionID] = []openai.Tool{}
-	app.mu.Unlock()
-
-	// Stateless callers own no snapshot; the guard must not panic or reach into
-	// another session's state.
-	app.refreshSessionPromptPrefix("")
-
-	app.refreshSessionPromptPrefix(sessionID)
-
-	app.mu.Lock()
-	defer app.mu.Unlock()
-	if _, ok := app.sessionSystemPrompts[sessionID]; ok {
-		t.Fatal("system prompt snapshot must be dropped by a compaction")
+	app := newIsolatedChatTestApp(t)
+	const sessionID = "s-release"
+	app.sessionSystemPromptParts(sessionID, app.config, nil)
+	if len(app.knownTurnNotices(sessionID, nil)) == 0 {
+		t.Fatal("fixture did not freeze the notification baseline")
 	}
-	if _, ok := app.sessionSkills[sessionID]; ok {
-		t.Fatal("skill definitions must be dropped with the prompt snapshot")
+	if err := app.ReleaseSession(sessionID); err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := app.sessionWorkspaceMaps[sessionID]; ok {
-		t.Fatal("workspace map snapshot must be dropped by a compaction")
-	}
-	if _, ok := app.sessionToolsets[sessionID]; ok {
-		t.Fatal("toolset snapshot must be dropped by a compaction")
+	if len(app.knownTurnNotices(sessionID, nil)) != 0 || app.sessionRequestPrefixes[sessionID] != nil {
+		t.Fatal("released session retained its request prefix")
 	}
 }
 

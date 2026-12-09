@@ -12,27 +12,32 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// uiPrefs mirrors the localStorage preferences the Vue app kept: appearance,
-// rail geometry, section folding and the welcome-page avatar. It lives next to
-// the agent data so both builds share the same machine.
+// uiPrefs holds the UI preferences that survive restarts: appearance, rail
+// geometry, section folding and the welcome-page avatar. It lives next to the
+// agent data directory.
 type uiPrefs struct {
-	Appearance         string   `json:"appearance,omitempty"`
-	Palette            int      `json:"palette"`
-	TopNavigation      bool     `json:"topNavigation,omitempty"`
-	RailExpanded       bool     `json:"railExpanded"`
-	RailWidth          float32  `json:"railWidth"`
-	RailWorkspaceOpen  bool     `json:"railWorkspaceOpen"`
-	RailSessionsOpen   bool     `json:"railSessionsOpen"`
-	Avatar             string   `json:"avatar"`
-	RecentModels       []string `json:"recentModels"`
-	RecentWorkspaces   []string `json:"recentWorkspaces,omitempty"`
-	TreeWidth          float32  `json:"treeWidth"`
-	SeenReleaseNotes   string   `json:"seenReleaseNotes"`
-	DismissedUpdateTag string   `json:"dismissedUpdateTag"`
+	Appearance        string  `json:"appearance,omitempty"`
+	Palette           int     `json:"palette"`
+	TopNavigation     bool    `json:"topNavigation,omitempty"`
+	RailExpanded      bool    `json:"railExpanded"`
+	RailWidth         float32 `json:"railWidth"`
+	RailWorkspaceOpen bool    `json:"railWorkspaceOpen"`
+	// RailGroupOpen remembers which workspaces show their sessions in the rail's
+	// tree. A workspace without an entry follows the current one: only the
+	// workspace in use is open, so a long history stays a short list.
+	RailGroupOpen        map[string]bool `json:"railGroupOpen,omitempty"`
+	Avatar               string          `json:"avatar"`
+	RecentModels         []string        `json:"recentModels"`
+	RecentSubagentModels []string        `json:"recentSubagentModels,omitempty"`
+	RecentWorkspaces     []string        `json:"recentWorkspaces,omitempty"`
+	TreeWidth            float32         `json:"treeWidth"`
+	SeenReleaseNotes     string          `json:"seenReleaseNotes"`
+	DismissedUpdateTag   string          `json:"dismissedUpdateTag"`
 	// AutostartInitialized gates the one-time default, not the current OS state.
 	AutostartInitialized bool   `json:"autostartInitialized"`
 	VoiceInputEnabled    bool   `json:"voiceInputEnabled,omitempty"`
@@ -52,7 +57,7 @@ type uiPrefs struct {
 }
 
 func defaultPrefs() uiPrefs {
-	return uiPrefs{Appearance: "dark", Palette: defaultPalette, RailWidth: 220, RailWorkspaceOpen: true, RailSessionsOpen: true, Avatar: "whale", TreeWidth: 270, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
+	return uiPrefs{Appearance: "dark", Palette: defaultPalette, RailWidth: 220, RailWorkspaceOpen: true, Avatar: "whale", TreeWidth: 270, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
 }
 
 var prefsMu sync.Mutex
@@ -127,6 +132,7 @@ func readPrefs(path string) uiPrefs {
 // savePrefs writes an owned snapshot asynchronously. Failures are reported
 // without blocking the UI and retained for the quit/update save barrier.
 func (a *desktop) savePrefs(notice ...string) <-chan error {
+	a.publishViewPrefs()
 	if a.prefsGeometryTimer != nil {
 		a.prefsGeometryTimer.Stop()
 		a.prefsGeometryTimer = nil
@@ -140,8 +146,19 @@ func (a *desktop) savePrefs(notice ...string) <-chan error {
 	}
 	p := a.prefs
 	p.RecentModels = append([]string(nil), p.RecentModels...)
+	p.RecentSubagentModels = append([]string(nil), p.RecentSubagentModels...)
 	p.RecentWorkspaces = append([]string(nil), p.RecentWorkspaces...)
 	p.Pet = p.Pet.clone()
+	// RailGroupOpen is the one remaining reference field, and the rail rewrites it
+	// on the main thread (setRailGroupOpen) while this snapshot is marshalled off
+	// it. Copy it here or the encoder races the writer on the same map.
+	if p.RailGroupOpen != nil {
+		open := make(map[string]bool, len(p.RailGroupOpen))
+		for k, v := range p.RailGroupOpen {
+			open[k] = v
+		}
+		p.RailGroupOpen = open
+	}
 	previous := a.prefsSaveTail
 	done := make(chan struct{})
 	a.prefsSaveTail = done
@@ -216,6 +233,7 @@ type retryInfo struct {
 	Attempt     int
 	MaxAttempts int
 	Error       string
+	HTTPStatus  int
 	KeyIndex    int
 	TotalKeys   int
 }
@@ -234,74 +252,69 @@ type mentionState struct {
 // chatUI is per-conversation, non-persisted UI state. Message content stays in
 // conversation.Messages; this only remembers what the reader expanded.
 type chatUI struct {
-	RoundAt              map[int]int
-	roundIndices         memoOf[roundIndexKey, []int]
-	chatRowsMemo         memoOf[chatRowsKey, []chatRow]
-	Round                map[int]*roundStat
-	PromptOpen           map[int]bool
-	PromptHandles        map[int]*ui.Handle
-	transcriptHandlePool []*ui.Handle
-	PendingPrompt        bool
-	PendingPromptIdx     int
-	ToolOpen             map[string]bool
-	CommandDetails       map[string]*commandDetail
-	GroupOpen            map[string]bool
-	AskIndex             int
-	AskSelected          map[string][]string
-	AskCustomTxt         map[string]string
-	AskImages            map[string][]preparedAttachment
-	AskImageBitmaps      map[string]*ui.Bitmap
-	AskImageLoading      int
-	AskSubmitted         bool
-	PlanCollapsed        bool
-	CmdOpen              bool
-	CmdIndex             int
-	Mention              mentionState
-	SessionsOpen         bool
-	SessionsIndex        int
-	ModelOpen            bool
-	ModelSearch          string
-	ContextOpen          bool
-	PromptPartsOpen      bool // the prompt's sections are detail: folded until the parent row is clicked
-	ToolSchemaPartsOpen  bool
-	ToolUsageOpen        bool
-	ExtraRootsOpen       bool
-	Retry                *retryInfo
-	Git                  backend.GitStatus
-	GitLoaded            bool
-	Usage                backend.WorkspaceTokenUsage
-	Breakdown            backend.ContextBreakdown
-	FooterLoaded         bool
-	FooterBusy           bool
-	FooterPending        bool
-	CompactNote          string
-	CompactBusy          bool
-	CompactThinking      int
-	Search               chatSearch
-	DraftCaret           int
-	RestoreCaret         bool
-	Follow               bool
-	FollowPending        bool
-	// FollowBottom is the end a wheel asked to come back to. An answer that
-	// grows on the way moves the end further down; waiting for the new one
-	// would never arrive.
-	FollowBottom     float32
-	LastScrollY      float32
-	ChatLayoutSeen    bool
-	ChatWithExplorer  bool
-	ChatWithRail      bool
-	ChatTopNavigation bool
-	ChatWithFile      bool
-	HistoryIndex      int
+	RoundAt      map[int]int
+	roundIndices memoOf[roundIndexKey, []int]
+	chatRowsMemo memoOf[chatRowsKey, []chatRow]
+	Round        map[int]*roundStat
+	PromptOpen   map[int]bool
+
+	PendingPrompt       bool
+	PendingPromptIdx    int
+	ToolOpen            map[string]bool
+	toolExtra           map[string]int
+	CommandDetails      map[string]*commandDetail
+	GroupOpen           map[string]bool
+	AskIndex            int
+	AskSelected         map[string][]string
+	AskCustomTxt        map[string]string
+	AskImages           map[string][]preparedAttachment
+	AskImageBitmaps     map[string]*ui.Bitmap
+	AskImageLoading     int
+	AskImageNext        int
+	AskPasteText        string
+	AskPasteQuestion    string
+	AskSubmitted        bool
+	PlanCollapsed       bool
+	CmdOpen             bool
+	CmdIndex            int
+	Mention             mentionState
+	SessionsOpen        bool
+	SessionsIndex       int
+	ModelOpen           bool
+	ModelSearch         string
+	ModelSection        int
+	ContextOpen         bool
+	PromptPartsOpen     bool // the prompt's sections are detail: folded until the parent row is clicked
+	ToolSchemaPartsOpen bool
+	ToolUsageOpen       bool
+	ExtraRootsOpen      bool
+	Retry               *retryInfo
+	Git                 backend.GitStatus
+	GitLoaded           bool
+	Usage               backend.WorkspaceTokenUsage
+	Breakdown           backend.ContextBreakdown
+	FooterLoaded        bool
+	FooterBusy          bool
+	FooterPending       bool
+	CompactNote         string
+	CompactBusy         bool
+	CompactThinking     int
+	Search              chatSearch
+	activity            *ui.Signal[chatActivity]
+	footer              *ui.Signal[uint64]
+	pickers             *ui.Signal[uint64]
+	plan                *ui.Signal[int64]
+
+	DraftValue       *ui.Signal[string]
+	DraftCaret       int
+	caretChange      *ui.Signal[uint64]
+	RestoreCaret     bool
+	PasteImageText   string
+	HistoryIndex     int
 	HistoryDraft     string
 	WorkspaceHistory []string
-	// List is the transcript's list: it builds only the rows in view and owns
-	// where they are scrolled.
-	List ui.ListState
-	// built is the range of messages the last frame drew. Caches keyed by
-	// message are pruned to it, so a long conversation does not keep a parsed
-	// copy of every row it once showed.
-	built builtRange
+	Timeline         *transcriptTimeline
+	timelineRows     chatRowsKey
 	// transcriptRows is the frame's ownership view. The transcript sets it for
 	// the duration of one render so a card does not rebuild it per child.
 	transcriptRows *transcriptRows
@@ -319,22 +332,19 @@ type deletePromptState struct {
 }
 
 func newChatUI() chatUI {
+
 	return chatUI{
-		Round:           map[int]*roundStat{},
-		PromptOpen:      map[int]bool{},
-		PromptHandles:   map[int]*ui.Handle{},
+		Round:      map[int]*roundStat{},
+		PromptOpen: map[int]bool{},
+
 		ToolOpen:        map[string]bool{},
 		GroupOpen:       map[string]bool{},
 		AskSelected:     map[string][]string{},
 		AskCustomTxt:    map[string]string{},
 		AskImages:       map[string][]preparedAttachment{},
 		AskImageBitmaps: map[string]*ui.Bitmap{},
-		Follow:          true,
-		HistoryIndex:    -1,
-		// The transcript follows its own end: the list keeps the newest
-		// message in view as the conversation grows, and stops when the
-		// reader scrolls up.
-		List: ui.ListState{FollowEnd: true},
+
+		HistoryIndex: -1,
 	}
 }
 
@@ -596,6 +606,8 @@ type sshForm struct {
 	DeleteID        string
 	DeleteOpen      bool
 	ImportBusy      bool
+	ExportOpen      bool
+	ExportGroups    map[string]*bool
 	AuthOpen        bool
 	AuthOnlyAllowed bool
 	AuthGroup       string
@@ -620,6 +632,7 @@ type tasksForm struct {
 	// ManualPending records a refresh click that arrived while a snapshot was
 	// in flight; the completion handler starts that load instead of dropping it.
 	ManualPending    bool
+	counts           *ui.Signal[taskCounts]
 	InstructionOpen  map[string]bool
 	ScheduledChanges map[string]scheduledTaskChange
 	ServiceChanges   map[string]backend.ServiceInfo
@@ -633,7 +646,7 @@ type tasksForm struct {
 	LogRequestSeq    uint64
 	// LogScroll keeps the log dialog's place; it follows the newest line unless
 	// the reader scrolled up, so a running service does not yank them away.
-	LogScroll  ui.ScrollState
+	LogScroll  *ui.ScrollState
 	StopBusy   map[string]bool
 	DeleteBusy map[string]bool
 }
@@ -692,7 +705,8 @@ type fileUI struct {
 	GitData        backend.GitDiffResult
 	GitTree        []*gitTreeNode
 	GitRepo        string
-	GitFile        int
+	GitGeneration  uint64
+	GitChoice      *ui.Signal[string]
 	NewOpen        bool
 	NewDir         bool
 	NewName        string
@@ -706,7 +720,7 @@ type fileUI struct {
 
 // Confirm helper ----------------------------------------------------------
 
-var _ = ui.Transparent
+var _ = s.Transparent
 
 func (a *desktop) prefsSaveResult(err error, notice []string) {
 	if err != nil {
@@ -716,4 +730,15 @@ func (a *desktop) prefsSaveResult(err error, notice []string) {
 	if len(notice) > 0 {
 		a.notifySuccess(notice[0])
 	}
+}
+
+func (st *chatUI) setToolGroupExtra(key string, n int) {
+	if n <= 0 {
+		delete(st.toolExtra, key)
+		return
+	}
+	if st.toolExtra == nil {
+		st.toolExtra = make(map[string]int)
+	}
+	st.toolExtra[key] = n
 }

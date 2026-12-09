@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"ally-dev/desktop/uikit"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,10 +15,11 @@ func TestCloseToTraySwitchWritesThePreference(t *testing.T) {
 	if !a.prefs.CloseToTray {
 		t.Fatal("the switch must start from the default, which hides")
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).Padding(16).Children(func() { a.settingsCloseBehavior(c) })
+		ui.Column().Style(s.Padding(16)).Children(func() { a.settingsCloseBehavior() })
 	}, 620, 260)
 	if err := tt.Click("最小化到系统托盘"); err != nil {
 		t.Fatal(err)

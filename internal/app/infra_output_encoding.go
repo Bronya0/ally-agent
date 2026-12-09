@@ -15,26 +15,34 @@ package app
 // and previously reached the model as U+FFFD mojibake.
 
 import (
+	"bufio"
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
-	"golang.org/x/text/transform"
 )
 
 // decodeConsoleOutput converts captured command output to UTF-8 text. Valid
 // UTF-8 passes through unchanged, so the common case costs one validity scan.
-// Non-UTF-8 output is decoded as GB18030 as a whole: the superset covers GBK
-// and keeps ASCII identical, which repairs the dominant single-encoding case
-// exactly. A stream mixing valid UTF-8 Chinese with GBK Chinese sections is
-// decoded as one GB18030 payload — the UTF-8 sections then mojibake in return;
-// this is accepted because such compound output is rare and the alternative
-// (per-byte-run decoding) mis-splits GBK pairs whose trail byte is ASCII-range.
+// Decode invalid lines as GB18030 independently so a native tool's output or
+// an invalid byte cannot corrupt unrelated, valid UTF-8 lines.
 // Non-GBK invalid bytes decode to replacement characters, no worse than the
 // previous lossy pass-through.
 func decodeConsoleOutput(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	var out strings.Builder
+	for _, line := range strings.SplitAfter(s, "\n") {
+		out.WriteString(decodeConsoleLine(line))
+	}
+	return out.String()
+}
+
+func decodeConsoleLine(s string) string {
 	if utf8.ValidString(s) {
 		return s
 	}
@@ -75,7 +83,22 @@ func transcodeSpillFileForRead(path string) error {
 		return err
 	}
 	tmpName := tmp.Name()
-	_, copyErr := io.Copy(tmp, transform.NewReader(src, simplifiedchinese.GB18030.NewDecoder()))
+	reader := bufio.NewReader(src)
+	var copyErr error
+	for {
+		line, readErr := reader.ReadString('\n')
+		if len(line) > 0 {
+			if _, copyErr = io.WriteString(tmp, decodeConsoleLine(line)); copyErr != nil {
+				break
+			}
+		}
+		if readErr != nil {
+			if readErr != io.EOF {
+				copyErr = readErr
+			}
+			break
+		}
+	}
 	// Close both handles before the rename: on Windows renaming over an open
 	// file fails with a sharing violation.
 	srcErr := src.Close()

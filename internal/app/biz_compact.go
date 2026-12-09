@@ -202,6 +202,7 @@ func (a *App) FastCompactSession(sessionID string) (map[string]any, error) {
 }
 
 func (a *App) compactSessionWithMode(parent context.Context, sessionID, instruction string, overlay ConfigState, fast bool) (map[string]any, error) {
+	parent = withUsageIdentity(parent, sessionID, "")
 	if err := a.ensureInitialized(); err != nil {
 		return nil, err
 	}
@@ -318,43 +319,24 @@ func isCompactSkip(err error) bool {
 // reason labels the compact:start / run:compacted event pair so the UI can tell
 // a threshold compaction from the context-overflow recovery.
 func (a *App) compactRunHistory(ctx context.Context, cfg ConfigState, sessionID, reason string, req ChatRequest, history []openai.ChatCompletionMessage, tokensBefore int) ([]openai.ChatCompletionMessage, map[string]any, error) {
-	fastFallback := false
-	// Local compaction preserves the current user turn and all later tool steps.
-	// Do not reappend req.Message here: unlike a full summary, it is still in h.
-	// Overflow always falls through to the LLM recovery path below.
-	if reason == compactReasonThreshold && normalizeAutoCompactMethod(cfg.AutoCompactMethod) == autoCompactMethodRecent {
-		h := sanitizeHistoryMessages(history)
-		candidate, err := a.prepareFastCompactHistory(ctx, sessionID, h, tokensBefore)
+	h, candidate, err := prepareRunCompaction(cfg, reason, a.autoCompactAllowed(sessionID), history, func(h []openai.ChatCompletionMessage) (*fastCompactCandidate, error) {
+		return a.prepareFastCompactHistory(ctx, sessionID, h, tokensBefore)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if candidate != nil {
+		result, err := a.commitFastCompactHistory(sessionID, h, candidate)
 		if err != nil {
 			return nil, nil, err
 		}
-		result := candidate.result
-		// 快压至少要把估算上下文压到原来的一半以下才采用；否则丢弃候选，
-		// 用未经快压的原始历史做全文总结，避免少量收益让大上下文继续膨胀。
-		if candidate.messageChange && fastCompactLeavesLessThanHalf(intFromAny(result["tokensBefore"]), intFromAny(result["tokensAfter"])) {
-			result = a.commitFastCompactHistory(sessionID, h, candidate)
-			a.clearCompactFailures(sessionID)
-			compacted := a.loadSessionHistoryCopy(sessionID)
-			messages := a.buildSystemContextMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
-			messages = append(messages, compacted...)
-			result["sessionId"] = sessionID
-			result["reason"] = reason
-			return messages, result, nil
-		}
-		// 候选尚未提交，回退总结拿到原始 history；失败计数也保持不变，
-		// 让下方摘要调用继续遵守连续失败熔断。
-		fastFallback = true
-	}
-	// 熔断只拦阈值档（对齐 zcode 的 MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES）：
-	// 阈值判断在每个 step 重跑，失败一次不拦就会逐步重付一次长上下文总结请求；
-	// 溢出档仍要试，它是请求被拒后的最后一根救命绳。
-	if reason == compactReasonThreshold && !a.autoCompactAllowed(sessionID) {
-		return nil, nil, errAutoCompactCircuitOpen
-	}
-	h := sanitizeHistoryMessages(history)
-	// 快压回退也覆盖只有一两条超长消息的上下文，不能按条数跳过。
-	if len(h) == 0 || (len(h) <= 2 && !fastFallback) {
-		return nil, nil, errHistoryTooShortToCompact
+		a.clearCompactFailures(sessionID)
+		compacted := a.loadSessionHistoryCopy(sessionID)
+		messages := a.buildSystemContextMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
+		messages = append(messages, compacted...)
+		result["sessionId"] = sessionID
+		result["reason"] = reason
+		return messages, result, nil
 	}
 	a.emit("run:compact", map[string]any{"sessionId": sessionID, "tokensBefore": tokensBefore, "reason": reason})
 	result, err := a.compactHistory(ctx, cfg, sessionID, "", h, tokensBefore)
@@ -389,6 +371,43 @@ func (a *App) compactRunHistory(ctx context.Context, cfg ConfigState, sessionID,
 	return messages, payload, nil
 }
 
+// prepareRunCompaction selects a rewrite without changing history. Fast
+// compaction protects the entire current task; a sub-agent only has one task,
+// so it has no older turns to offer the fast projector and falls back to a summary.
+func prepareRunCompaction(cfg ConfigState, reason string, summaryAllowed bool, history []openai.ChatCompletionMessage, fast func([]openai.ChatCompletionMessage) (*fastCompactCandidate, error)) ([]openai.ChatCompletionMessage, *fastCompactCandidate, error) {
+	preferFast := reason == compactReasonThreshold && normalizeAutoCompactMethod(cfg.AutoCompactMethod) == autoCompactMethodRecent
+	if reason == compactReasonThreshold && !summaryAllowed && (!preferFast || fast == nil) {
+		return nil, nil, errAutoCompactCircuitOpen
+	}
+	h := sanitizeHistoryMessages(history)
+	if preferFast && fast != nil {
+		candidate, err := fast(h)
+		if err != nil {
+			return nil, nil, err
+		}
+		result := candidate.result
+		if candidate.messageChange && fastCompactLeavesLessThanHalf(intFromAny(result["tokensBefore"]), intFromAny(result["tokensAfter"])) {
+			return h, candidate, nil
+		}
+	}
+	if reason == compactReasonThreshold && !summaryAllowed {
+		return nil, nil, errAutoCompactCircuitOpen
+	}
+	// Unlike summary-only mode, fast fallback can rescue one or two very long messages.
+	if len(h) == 0 || (len(h) <= 2 && !preferFast) {
+		return nil, nil, errHistoryTooShortToCompact
+	}
+	return h, nil, nil
+}
+
+func shouldRecoverContextOverflow(err error, emitted, recovered bool) bool {
+	return !emitted && !recovered && classifyLLMError(err) == llmErrorKindContextTooLong
+}
+
+func compactionTimeout(cfg ConfigState) time.Duration {
+	return time.Duration(clampCompactTimeoutSeconds(cfg.CompactTimeoutSeconds)) * time.Second
+}
+
 // compactThresholdLimit returns the absolute token count at which
 // auto-compaction triggers, using only the selected mode's threshold.
 func compactThresholdLimit(cfg ConfigState) int {
@@ -402,18 +421,34 @@ func compactThresholdLimit(cfg ConfigState) int {
 	return int(float64(maxCtx) * clampCompactThreshold(cfg.CompactThreshold))
 }
 
+// Publish the rewrite only after it replaces the persisted history. A failed
+// write leaves the previous conversation, replay state and handoff usable.
+func (a *App) saveCompactedHistory(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, replayOffset int, commitReplay func()) error {
+	inMemory, origins := sanitizeHistoryMessagesWithOrigins(history, historyProfileMemory)
+	task = projectHistoryTask(task, history, inMemory, origins)
+	if a.historiesDir != "" {
+		disk := sanitizeHistoryMessagesForDisk(inMemory)
+		payload := a.modelHistoryPayloadForStorage(sessionID, disk, inMemory, task, replayOffset)
+		if err := a.writeSessionHistory(sessionID, payload); err != nil {
+			return fmt.Errorf("save compacted history: %w", err)
+		}
+	}
+
+	commitReplay()
+	breakdown := computeLiveBreakdown(inMemory)
+	a.mu.Lock()
+	delete(a.contextAnchors, sessionID)
+	a.invalidateSessionContextLockLocked(sessionID)
+	a.publishHistoryLocked(sessionID, inMemory, task, breakdown)
+	a.mu.Unlock()
+	a.dropSessionWorkspaceHandoff(sessionID)
+	a.refreshSessionPromptPrefix(sessionID)
+	return nil
+}
+
 // compactHistory summarizes the given history with the model and replaces it
 // with the summary. tokensBefore is the total context tokens before compaction.
 func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, instruction string, history []openai.ChatCompletionMessage, tokensBefore int) (map[string]any, error) {
-	// The compaction LLM call runs inside this timeout. It is configurable
-	// (Settings → General) because long-context summary requests through slow
-	// providers can legitimately take minutes; the default covers the common
-	// case without hanging forever. Cancellation through the parent context
-	// (e.g. app shutdown) still works on top of the deadline.
-	timeout := time.Duration(clampCompactTimeoutSeconds(cfg.CompactTimeoutSeconds)) * time.Second
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
 	// Exactly one completion event per compaction, emitted from the single place
 	// both the manual and the automatic path run through: the frontend closes its
 	// live summary bubble on it, and ok separates a cancelled or failed partial
@@ -427,8 +462,69 @@ func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, in
 		return nil, errors.New("no messages to compact")
 	}
 
-	// Summarize all existing history cleanly into a single summary.
-	messagesToSummarize := history
+	a.emit("compact:start", map[string]any{
+		"sessionId": sessionID, "tokensBefore": tokensBefore, "messages": len(history),
+		"timeoutMs": int(compactionTimeout(cfg).Milliseconds()),
+	})
+	deltaEmitter := newCompactDeltaEmitter(sessionID, a.emitMap())
+	fullSummary, usage, err := a.summarizeCompactHistory(ctx, cfg, instruction, history, deltaEmitter.add)
+	// Remaining coalesced deltas must reach the UI before compact:done.
+	deltaEmitter.flush()
+	if err != nil {
+		return nil, err
+	}
+
+	// Account the compaction LLM call in the workspace/token statistics so the
+	// tokens spent summarizing are visible in the footer and the stats modal.
+	fallbackOutput := 0
+	if usage == nil || usage.CompletionTokens <= 0 {
+		fallbackOutput = estimateCompletionTokens(fullSummary, "", nil)
+	}
+	// The summary call is ordinary spend by the same workspace, so it goes through
+	// the same accounting entry point as the chat loop and sub-agents: its cost is
+	// visible in the footer total and in the token dashboard, which is where a user
+	// looks for what a compaction actually cost.
+	a.recordLLMUsageContext(ctx, cfg.Model, cfg.Workspace, usage, fallbackOutput)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	// Replace history cleanly with just the compacted summary as a clean start.
+	newHistory := []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleUser, Content: fullSummary},
+	}
+
+	if err := a.saveCompactedHistory(sessionID, newHistory, nil, 0, func() {
+		a.reasoningStash.clearSession(sessionID)
+	}); err != nil {
+		return nil, err
+	}
+
+	tokensAfter := a.getContextBreakdown(sessionID, "").Total
+	if tokensAfter <= 0 {
+		tokensAfter = estimateTokensFromMessages(newHistory)
+	}
+
+	done = true
+	// The reported summary is the rewritten history itself (pinned plan snapshot
+	// included), not the raw model text: the UI replaces the transcript with this
+	// string, so the two must not drift apart.
+	return map[string]any{
+		"tier":         "summary",
+		"summary":      fullSummary,
+		"tokensBefore": tokensBefore,
+		"tokensAfter":  tokensAfter,
+	}, nil
+}
+
+// summarizeCompactHistory is shared by main sessions and sub-agents. Only its
+// caller decides where to commit the summary and which replay state to reset.
+func (a *App) summarizeCompactHistory(ctx context.Context, cfg ConfigState, instruction string, history []openai.ChatCompletionMessage, onDelta func(string, string)) (string, *modelUsage, error) {
+	ctx, cancel := context.WithTimeout(ctx, compactionTimeout(cfg))
+	defer cancel()
+	// This request has its own system message, not the original automatic prefix.
+	ctx = context.WithValue(ctx, automaticContextPrefixKey{}, 0)
+
 	// Build a continuation-focused handoff: preserve effective requirements and
 	// actionable state without carrying forward the investigation transcript.
 	compactPrompt := `The conversation context is getting long and is being compacted. Write a concise, structured handoff that lets the next assistant continue the work from its current state after the conversation history is replaced.
@@ -482,7 +578,7 @@ INFORMATION BUDGET:
 	compactionMessages := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: "You are an expert engineering assistant generating a structured context compaction summary. Output plain Markdown text directly. Do not call any tools. Always respond in the user's primary language."},
 	}
-	compactionMessages = append(compactionMessages, messagesToSummarize...)
+	compactionMessages = append(compactionMessages, history...)
 	compactionMessages = append(compactionMessages, openai.ChatCompletionMessage{
 		Role:    openai.ChatMessageRoleUser,
 		Content: compactPrompt,
@@ -492,36 +588,16 @@ INFORMATION BUDGET:
 	if compactionMaxTokens <= 0 {
 		compactionMaxTokens = defaultMaxTokensForAPIFormat(cfg.APIFormat)
 	}
-	a.emit("compact:start", map[string]any{
-		"sessionId":    sessionID,
-		"tokensBefore": tokensBefore,
-		"messages":     len(history),
-		"timeoutMs":    int(timeout.Milliseconds()),
-	})
-	// The summary call runs on the user's own thinking configuration, untouched:
-	// forcing a level here ("low" or a stop-thinking one) would silently diverge
-	// from what Settings shows, and a stop-thinking field breaks models that
-	// require thinking.
-	// It streams: this is the longest single request of a compaction and the one
-	// place the user would otherwise watch a frozen timer, so thinking and answer
-	// deltas reach the UI, which renders them exactly like a normal reply. 增量走
-	// textDeltaCoalescer（档位见 eventCadenceTable）：首个增量立即到界面，之后
-	// 按窗口合并；这里原先每个增量发一条事件、且带完整思考正文。
-	deltaEmitter := newCompactDeltaEmitter(sessionID, a.emitMap())
-	summary, usage, err := a.streamModelTextWithUsage(perfReason(ctx, "compaction"), cfg, cfg.Model, compactionMessages, compactionMaxTokens, func(contentDelta, reasoningDelta string) {
-		deltaEmitter.add(contentDelta, reasoningDelta)
-	})
-	// 无论成败都要收尾：剩下的增量还在节流窗口里，收尾前不能发 compact:done。
-	deltaEmitter.flush()
+	summary, usage, err := a.streamModelTextWithUsage(perfReason(ctx, "compaction"), cfg, cfg.Model, compactionMessages, compactionMaxTokens, onDelta)
 	if err != nil {
 		// The model and endpoint belong in the error: the transport error only
 		// names the URL, which is exactly what the user cannot map back to a
 		// model when the request goes to an endpoint they never selected.
-		return nil, fmt.Errorf("compaction failed with model %s at %s: %w", cfg.Model, cfg.BaseURL, err)
+		return "", nil, fmt.Errorf("compaction failed with model %s at %s: %w", cfg.Model, cfg.BaseURL, err)
 	}
 
 	if strings.TrimSpace(summary) == "" {
-		return nil, errors.New("compaction returned empty summary")
+		return "", nil, errors.New("compaction returned empty summary")
 	}
 
 	// The plan tool's steps live in their tool result, so a full-history rewrite
@@ -530,61 +606,11 @@ INFORMATION BUDGET:
 	// stays byte-stable in every later request (re-injecting a plan snapshot per
 	// turn is what would break the request prefix and the cache behind it).
 	fullSummary := summary
-	if plan := latestPlanSnapshot(messagesToSummarize); plan != "" {
+	if plan := latestPlanSnapshot(history); plan != "" {
 		fullSummary = strings.TrimRight(fullSummary, "\n") + "\n\n" + planSnapshotTagOpen + "\n" + plan + "\n" + planSnapshotTagClose
 	}
 
-	// Account the compaction LLM call in the workspace/token statistics so the
-	// tokens spent summarizing are visible in the footer and the stats modal.
-	fallbackOutput := 0
-	if usage == nil || usage.CompletionTokens <= 0 {
-		fallbackOutput = estimateCompletionTokens(fullSummary, "", nil)
-	}
-	// The summary call is ordinary spend by the same workspace, so it goes through
-	// the same accounting entry point as the chat loop and sub-agents: its cost is
-	// visible in the footer total and in the token dashboard, which is where a user
-	// looks for what a compaction actually cost.
-	a.recordLLMUsage(cfg.Model, cfg.Workspace, usage, fallbackOutput)
-
-	// Replace history cleanly with just the compacted summary as a clean start.
-	newHistory := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleUser, Content: fullSummary},
-	}
-
-	// The conversation was replaced by the summary: the provider measurement
-	// covered turns that no longer exist.
-	a.clearContextAnchor(sessionID)
-	// The per-turn reasoning ledger followed those turns into history: every
-	// entry is now unmatched dead weight, and clearing it here is the ledger's
-	// single bounding path (appendTurn never trims, to keep the request
-	// prefix — and with it the provider prompt cache — byte-stable).
-	a.reasoningStash.clearSession(sessionID)
-	// The prefix snapshots (system prompt, workspace map, tool schemas) are the last
-	// thing frozen per session, and this is the one moment rebuilding them costs
-	// nothing: the history rewrite above already broke the provider cache. Dropping
-	// them here is what makes AGENTS.md / CODEGRAPH.md / LESSONS.md / USER.md edits
-	// made during the conversation visible to its next request.
-	a.refreshSessionPromptPrefix(sessionID)
-	a.saveHistory(sessionID, newHistory)
-	// The summary replaced the previous turns, so the next request must
-	// establish a fresh prefix baseline.
-	a.invalidateSessionContextLock(sessionID)
-
-	tokensAfter := a.getContextBreakdown(sessionID, "").Total
-	if tokensAfter <= 0 {
-		tokensAfter = estimateTokensFromMessages(newHistory)
-	}
-
-	done = true
-	// The reported summary is the rewritten history itself (pinned plan snapshot
-	// included), not the raw model text: the UI replaces the transcript with this
-	// string, so the two must not drift apart.
-	return map[string]any{
-		"tier":         "summary",
-		"summary":      fullSummary,
-		"tokensBefore": tokensBefore,
-		"tokensAfter":  tokensAfter,
-	}, nil
+	return fullSummary, usage, nil
 }
 
 // planToolName is the built-in tool whose result carries the agent's plan.

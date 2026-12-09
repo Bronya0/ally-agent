@@ -227,6 +227,21 @@ func TestMcpCatalogPreservesRequestPrefix(t *testing.T) {
 
 // ToolSearch resolves exact IDs and bare server_ids only; nothing matches on
 // description or partial names, and a batch comes back in the caller's order.
+func TestMcpToolSearchRequiresInjectedExecutor(t *testing.T) {
+	a := &App{}
+	cfg := ConfigState{DisabledTools: []string{"ToolExec"}}
+	for _, tool := range a.buildToolsForConfig(cfg) {
+		switch normalizeToolName(tool.Function.Name) {
+		case mcpExecName, mcpSearchName:
+			t.Fatalf("MCP tool %q was injected with ToolExec disabled", tool.Function.Name)
+		}
+	}
+	result := a.executeTool(t.Context(), cfg, "session", "ToolSearch", []byte(`{"query":["example"]}`))
+	if result.OK || result.ErrorCode != "E_MCP_PERMISSION" {
+		t.Fatalf("stateless invocation bypassed the executor requirement: %+v", result)
+	}
+}
+
 func TestMcpToolSearchResolvesExactIDsAndServers(t *testing.T) {
 	m := NewMcpManager("", nil)
 	app := &App{mcpManager: m}
@@ -248,12 +263,11 @@ func TestMcpToolSearchResolvesExactIDsAndServers(t *testing.T) {
 		if !res.OK {
 			t.Fatalf("search %s failed: %+v", raw, res)
 		}
-		payload, ok := res.Data.(map[string]any)
+		payload, ok := res.Data.(mcpSearchResult)
 		if !ok {
 			t.Fatalf("search %s returned %T", raw, res.Data)
 		}
-		tools, _ := payload["tools"].([]mcpSearchMatch)
-		return tools
+		return payload.Tools
 	}
 
 	// Exact IDs come back in the caller's order, each carrying its definition.
@@ -265,7 +279,7 @@ func TestMcpToolSearchResolvesExactIDsAndServers(t *testing.T) {
 		t.Fatalf("an exact hit must carry its definition: %+v", got[1])
 	}
 
-	// A bare server_id returns the whole group, not a page of it.
+	// This small server fits entirely in the first bounded page.
 	got = search(`{"query":["demo"]}`)
 	if len(got) != len(defs) || got[0].Name != "demo.compare" {
 		t.Fatalf("server_id returned %d of %d tools: %+v", len(got), len(defs), got)

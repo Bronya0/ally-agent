@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package desktop
+
+import (
+	"strings"
+	"testing"
+
+	backend "ally-dev/internal/app"
+	"ally-dev/locales"
+	"github.com/egoist/mygo/ui"
+)
+
+func clickModelControl(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(locales.Text(label)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func clickModelRole(t *testing.T, tt *ui.Tester, role ui.AccessRole, label string) {
+	t.Helper()
+	control, ok := tt.AccessByRole(role, locales.Text(label))
+	if !ok || control.Offscreen {
+		t.Fatalf("%s is not reachable (role %v)", label, role)
+	}
+	tt.ClickAt(control.Bounds.Center())
+}
+
+func TestModelManagementRefreshKeepsImageDraftAndFocus(t *testing.T) {
+	saved := backend.ImageModelConfig{ProviderName: "Fixture", Model: "image-fixture", Protocol: "openai-images", BaseURL: "https://example.invalid/v1"}
+	a := &desktop{ready: true, page: "models", prefs: defaultPrefs(), config: backend.ConfigState{
+		ImageGeneration: &backend.ImageGenerationConfig{Models: []backend.ImageModelConfig{saved}},
+	}}
+	tt := ui.NewTester(a.view, 1000, 780)
+	t.Cleanup(tt.Close)
+	clickModelControl(t, tt, "图片模型")
+	clickModelControl(t, tt, "添加")
+	clickModelRole(t, tt, ui.RoleTextField, "Model")
+	tt.Type("temporary")
+	a.touchUI("models")
+	tt.Frame()
+	a.prefs.Palette = paletteForest
+	a.publishViewPrefs()
+	tt.Frame()
+	tt.Type("-draft")
+	s := a.imageModels
+	field, _ := tt.AccessByRole(ui.RoleTextField, "Model")
+	if !s.formOpen.Peek() || !field.Focused || s.draft.Model != "temporary-draft" {
+		t.Fatal("refreshing the list or changing the theme interrupted the active edit")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if s.formOpen.Peek() || !tt.Focused(locales.Text("添加")) {
+		t.Fatal("Escape did not close the editor and restore the Add button's focus")
+	}
+	clickModelControl(t, tt, "编辑")
+	if !s.formOpen.Peek() || s.draft.Model != saved.Model {
+		t.Fatal("Edit did not open the saved model's draft")
+	}
+	clickModelControl(t, tt, "取消")
+	if s.formOpen.Peek() || len(s.config.Models) != 1 || s.config.Models[0].Model != saved.Model {
+		t.Fatal("cancelling the editor changed the saved models")
+	}
+}
+
+func TestModelManagementVoiceEditorAppliesAndDiscardsEdits(t *testing.T) {
+	const endpoint = "https://example.invalid/v1/audio/transcriptions"
+	a := &desktop{ready: true, page: "models", prefs: defaultPrefs(), config: backend.ConfigState{
+		VoiceModels: backend.NormalizeVoiceModels([]backend.VoiceModelConfig{{ID: "fixture", Endpoint: endpoint}}),
+	}}
+	tt := ui.NewTester(a.view, 1000, 780)
+	t.Cleanup(tt.Close)
+	clickModelControl(t, tt, "语音模型")
+	clickModelControl(t, tt, "添加")
+	s := a.voiceModels
+	if !s.formOpen.Peek() || s.editing != -1 {
+		t.Fatal("Add did not open a new voice draft")
+	}
+	tt.Key(0, ui.KeyEscape)
+	clickModelControl(t, tt, "编辑")
+	if !s.formOpen.Peek() || s.draft.ID != "fixture" {
+		t.Fatal("Edit did not load the selected voice model")
+	}
+	// Install the result of an endpoint check without making a network call.
+	s.endpointPassed, s.endpointChecked = voiceEndpointShape(s.requestDraft()), true
+	a.touchUI("voice-status")
+	tt.Frame()
+	recorder, ok := tt.AccessByRole(ui.RoleButton, locales.Text("测试转写效果"))
+	if !ok || recorder.Disabled {
+		t.Fatal("a verified endpoint should allow the recorder to open")
+	}
+	clickModelControl(t, tt, "修改")
+	clickModelRole(t, tt, ui.RoleTextField, "Endpoint")
+	tt.Type("-draft")
+	if !strings.Contains(s.draft.Endpoint, "-draft") {
+		t.Fatal("the edited endpoint was not written back to the draft")
+	}
+	recorder, ok = tt.AccessByRole(ui.RoleButton, locales.Text("测试转写效果"))
+	if !ok || !recorder.Disabled {
+		t.Fatal("the recorder still trusts the previous endpoint after editing it")
+	}
+	clickModelControl(t, tt, "取消")
+	if s.formOpen.Peek() || s.models[0].Endpoint != endpoint {
+		t.Fatal("cancelling changed the saved voice endpoint")
+	}
+}
+
+func TestWrappedImageDefaultsKeepBothSelectsReachable(t *testing.T) {
+	const editModel = "Fixture / edit-image"
+	const generateOnly = "Fixture / image-01"
+	a := &desktop{ready: true, page: "models", prefs: defaultPrefs(), config: backend.ConfigState{
+		ImageGeneration: &backend.ImageGenerationConfig{Models: []backend.ImageModelConfig{
+			{ProviderName: "Fixture", Model: "edit-image", Protocol: "openai-images"},
+			{ProviderName: "Fixture", Model: "image-01", Protocol: "minimax-images"},
+		}},
+	}}
+	// No rendering coordinates: these controls must remain keyboard- and
+	// pointer-reachable when the two caption/trigger pairs wrap.
+	tt := ui.NewTester(a.view, 740, 620)
+	t.Cleanup(tt.Close)
+	clickModelControl(t, tt, "图片模型")
+	for _, tc := range []struct {
+		label        string
+		generateOnly bool
+	}{{"默认生图模型", true}, {"默认编辑模型", false}} {
+		clickModelRole(t, tt, ui.RolePopUpButton, tc.label)
+		if !tt.HasExactText(editModel) || tt.HasExactText(generateOnly) != tc.generateOnly {
+			t.Fatalf("%s opened the wrong list of models, or did not open", tc.label)
+		}
+		tt.Key(0, ui.KeyEscape)
+	}
+}

@@ -27,11 +27,8 @@ func TestFooterPrefixPreviewFreezeAndRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.getContextBreakdown(sid, root)
-	if _, ok := app.sessionSystemPrompts[sid]; ok {
-		t.Fatal("footer preview froze the prompt")
-	}
-	if _, ok := app.sessionToolsets[sid]; ok {
-		t.Fatal("footer preview froze the tools")
+	if app.sessionRequestPrefixes[sid] != nil {
+		t.Fatal("footer preview froze the request prefix")
 	}
 	app.sessionSystemPromptParts(sid, app.config, nil)
 	app.sessionWorkspaceMap(sid, app.config)
@@ -40,7 +37,7 @@ func TestFooterPrefixPreviewFreezeAndRefresh(t *testing.T) {
 	if frozen.ToolSchemas <= 0 || frozen.MCPCatalog != 0 {
 		t.Fatalf("unexpected tool or catalog estimate for an empty session: %+v", frozen)
 	}
-	if _, ok := app.frozenPrefixStats[sid]; !ok {
+	if prefix := app.sessionRequestPrefixes[sid]; prefix == nil || prefix.stats == nil {
 		t.Fatal("frozen prefix estimate was not cached")
 	}
 	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("a changed project rule with considerably more text than before"), 0600); err != nil {
@@ -56,13 +53,13 @@ func TestFooterPrefixPreviewFreezeAndRefresh(t *testing.T) {
 	if got := app.getContextBreakdown(sid, root); got.ToolSchemaParts[0].Tokens < 0 {
 		t.Fatal("caller mutated the frozen schema parts cache")
 	}
-	_, parts := app.sessionPrefixBreakdown(sid, app.config, nil)
+	_, parts, _ := app.sessionPrefixBreakdown(sid, app.config, nil)
 	parts[0].Tokens = -1
-	if _, again := app.sessionPrefixBreakdown(sid, app.config, nil); again[0].Tokens < 0 {
+	if _, again, _ := app.sessionPrefixBreakdown(sid, app.config, nil); again[0].Tokens < 0 {
 		t.Fatal("caller mutated the prefix cache")
 	}
 	app.refreshSessionPromptPrefix(sid)
-	if _, ok := app.frozenPrefixStats[sid]; ok {
+	if app.sessionRequestPrefixes[sid] != nil {
 		t.Fatal("compaction retained old token estimates")
 	}
 	if got := app.getContextBreakdown(sid, root); got.SystemPrompt == frozen.SystemPrompt {

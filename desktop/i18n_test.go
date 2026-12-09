@@ -49,7 +49,7 @@ func TestSSHAuthValuesAcrossLanguages(t *testing.T) {
 			a.sshF.EditorOpen = true
 			a.sshF.Port = 22
 			a.sshF.Draft = backend.SSHServerNode{AuthType: "agent", Alias: "用户自己的名称", Host: "localhost", Username: "tester"}
-			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.sshEditorDialog(c) }, 900, 1000)
+			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.sshEditorDialog() }, 900, 1000)
 			tt.SetLocale(tag)
 			for _, option := range []struct{ label, value string }{{"私钥文件", "key"}, {"密码", "password"}, {"本机免密", "agent"}} {
 				control, ok := tt.AccessByRole(ui.RolePopUpButton, locales.Text("认证方式"))
@@ -57,7 +57,7 @@ func TestSSHAuthValuesAcrossLanguages(t *testing.T) {
 					t.Fatal("missing SSH auth selector")
 				}
 				r := control.Bounds
-				tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+				tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 				tt.Frame()
 				if err := tt.Click(locales.Text(option.label)); err != nil {
 					t.Fatal(err)
@@ -65,6 +65,9 @@ func TestSSHAuthValuesAcrossLanguages(t *testing.T) {
 				tt.Frame()
 				if a.sshF.Draft.AuthType != option.value || a.sshF.Draft.Alias != "用户自己的名称" {
 					t.Fatalf("selection changed configuration data: %+v", a.sshF.Draft)
+				}
+				if tt.HasText(locales.Text("私钥路径")) != (option.value == "key") {
+					t.Fatalf("the key path field did not follow the selected auth type %q", option.value)
 				}
 			}
 		})
@@ -74,12 +77,12 @@ func TestSSHAuthValuesAcrossLanguages(t *testing.T) {
 func TestSSHGroupEditorTypingAndSelection(t *testing.T) {
 	a := &desktop{prefs: defaultPrefs(), sshServers: []backend.SSHServerNode{{ID: "one", Group: "33"}, {ID: "two", Group: "运维"}}}
 	a.openSSHEditor("one", "33")
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.sshEditorDialog(c) }, 900, 1000)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.sshEditorDialog() }, 900, 1000)
 	input, ok := tt.AccessByRole(ui.RoleComboBox, "分组")
 	if !ok {
 		t.Fatal("missing group input")
 	}
-	tt.ClickAt(input.Bounds.X+input.Bounds.W/2, input.Bounds.Y+input.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: input.Bounds.X + input.Bounds.W/2, Y: input.Bounds.Y + input.Bounds.H/2})
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("自定义")
 	if a.sshF.GroupInput != "自定义" {
@@ -107,7 +110,7 @@ func TestLanguageChangePreservesModelDraft(t *testing.T) {
 	for _, tag := range []string{"en", "zh-Hans", "ja", "ko"} {
 		t.Run(tag, func(t *testing.T) {
 			useTestLocale(t, tag)
-			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme()); a.chatModelDialog(c) }, 1000, 1000)
+			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.chatModelDialog() }, 1000, 1000)
 			tt.SetLocale(tag)
 			tt.Frame()
 			got, err := a.preparedModelDraft()
@@ -118,24 +121,5 @@ func TestLanguageChangePreservesModelDraft(t *testing.T) {
 				t.Fatalf("language change changed model draft: %+v", got)
 			}
 		})
-	}
-}
-
-func TestDisplayMemosRefreshOnlyOnChanges(t *testing.T) {
-	var memo memoOf[string, string]
-	var list indexedMemo[string, string]
-	derived, listDerived := 0, 0
-	for _, tag := range []string{"en", "zh-Hans", "ja", "ko"} {
-		useTestLocale(t, tag)
-		for range 3 {
-			got := memo.get("same-data", func(string) string { derived++; return locales.Text("运行中") })
-			rows := list.get(1, "", func(int) string { return "same-data" }, func() string { listDerived++; return locales.Text("运行中") })
-			if got != locales.Text("运行中") || rows != got {
-				t.Fatal("stale display language")
-			}
-		}
-	}
-	if derived != 4 || listDerived != 4 {
-		t.Fatalf("unexpected derivations: %d/%d", derived, listDerived)
 	}
 }

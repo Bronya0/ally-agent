@@ -65,10 +65,10 @@ func TestResolveContextAnchorDiscardsRewrittenConversation(t *testing.T) {
 // category sum is the fallback, and a provider measurement replaces the estimate
 // for everything it covered.
 func TestFinalizeContextBreakdownPrefersMeasurement(t *testing.T) {
-	breakdown := ContextBreakdown{SystemPrompt: 100, ToolSchemas: 50, MCPCatalog: 20, UserMessages: 10}
+	breakdown := ContextBreakdown{SystemPrompt: 100, ToolSchemas: 50, MCPCatalog: 20, UserMessages: 10, WorkspaceHandoff: 25}
 	finalizeContextBreakdownTotal(&breakdown)
-	if breakdown.Estimated != 180 || breakdown.Total != 180 {
-		t.Fatalf("estimated = %d, total = %d, want 180/180", breakdown.Estimated, breakdown.Total)
+	if breakdown.Estimated != 205 || breakdown.Total != 205 {
+		t.Fatalf("estimated = %d, total = %d, want 205/205", breakdown.Estimated, breakdown.Total)
 	}
 
 	breakdown.MeasuredTokens = 4000
@@ -78,8 +78,8 @@ func TestFinalizeContextBreakdownPrefersMeasurement(t *testing.T) {
 	if breakdown.Total != 4025 {
 		t.Fatalf("total = %d, want 4025 (measurement + trailing messages)", breakdown.Total)
 	}
-	if breakdown.Estimated != 180 {
-		t.Fatalf("estimated = %d, want the unanchored category sum 180", breakdown.Estimated)
+	if breakdown.Estimated != 205 {
+		t.Fatalf("estimated = %d, want the unanchored category sum 205", breakdown.Estimated)
 	}
 }
 
@@ -144,7 +144,7 @@ func TestSessionPrefixBreakdownCoversRequestPrefix(t *testing.T) {
 	app.config = ConfigState{Workspace: root}
 	const sessionID = "prefix-session"
 
-	prefix, _ := app.sessionPrefixBreakdown(sessionID, app.config, app.listCachedSkillsForConfig(app.config))
+	prefix, _, _ := app.sessionPrefixBreakdown(sessionID, app.config, app.listCachedSkillsForConfig(app.config))
 	if prefix <= 0 {
 		t.Fatalf("expected a non-zero request prefix, got %d", prefix)
 	}
@@ -153,7 +153,7 @@ func TestSessionPrefixBreakdownCoversRequestPrefix(t *testing.T) {
 	app.plans[sessionID] = []PlanStep{{Title: "finish the fix", Status: "in_progress"}}
 	app.mu.Unlock()
 
-	withPlan, parts := app.sessionPrefixBreakdown(sessionID, app.config, app.listCachedSkillsForConfig(app.config))
+	withPlan, parts, _ := app.sessionPrefixBreakdown(sessionID, app.config, app.listCachedSkillsForConfig(app.config))
 	if withPlan != prefix {
 		t.Fatalf("request prefix must stay stable regardless of the plan to protect cache: %d -> %d", prefix, withPlan)
 	}
@@ -182,7 +182,7 @@ func TestRunBreakdownIncludesRequestPrefix(t *testing.T) {
 
 	// The run loop's per-step sequence, minus the network round trip.
 	breakdown := computeLiveBreakdown(messages)
-	prefix, _ := app.sessionPrefixBreakdown(sessionID, app.config, app.listCachedSkillsForConfig(app.config))
+	prefix, _, _ := app.sessionPrefixBreakdown(sessionID, app.config, app.listCachedSkillsForConfig(app.config))
 	if prefix <= 0 {
 		t.Fatal("expected a non-zero request prefix")
 	}
@@ -248,6 +248,23 @@ func TestAppendUserMessageWithAttachmentsKeepsImageUnderCap(t *testing.T) {
 	}
 	if !strings.Contains(parts[0].Text, "sent as image input") {
 		t.Fatalf("attachment text must report image input, got %q", parts[0].Text)
+	}
+}
+
+func TestImageAttachmentNamesMatchModelInputOrder(t *testing.T) {
+	first := attachmentDataURLForBytes(12)
+	second := attachmentDataURLForBytes(24)
+	messages := appendUserMessageWithAttachments(nil, "compare img-1.png and img-2.png", []AttachmentInput{
+		{Name: "img-1.png", Kind: "image", Type: "image/png", DataURL: first},
+		{Name: "img-2.png", Kind: "image", Type: "image/png", DataURL: second},
+	})
+	parts := messages[0].MultiContent
+	if len(parts) != 3 || parts[1].ImageURL == nil || parts[2].ImageURL == nil || parts[1].ImageURL.URL != first || parts[2].ImageURL.URL != second {
+		t.Fatalf("image inputs do not preserve attachment order: %#v", parts)
+	}
+	text := parts[0].Text
+	if strings.Count(text, "img-1.png") != 2 || strings.Count(text, "img-2.png") != 2 || !strings.Contains(text, "same order") {
+		t.Fatalf("model input does not identify the images and their order: %q", text)
 	}
 }
 

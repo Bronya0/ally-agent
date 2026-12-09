@@ -1,0 +1,46 @@
+name: Native UI contracts
+
+on:
+  pull_request:
+    paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'desktop/**'
+      - 'locales/**'
+      - 'resources/**'
+      - '.github/workflows/native-ui.yml'
+  push:
+    branches: [mygo]
+    paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'desktop/**'
+      - 'locales/**'
+      - 'resources/**'
+      - '.github/workflows/native-ui.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    name: Native UI (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    env:
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Exercise retained UI contracts
+        run: go test -p 2 -parallel 2 -count=1 -timeout=60s ./desktop ./desktop/uikit ./desktop/chatview ./desktop/uikit/_gallery
+      - name: Check native bindings in the shared kit
+        run: go tool mygo vet ./desktop/uikit

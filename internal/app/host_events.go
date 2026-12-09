@@ -39,6 +39,25 @@ func (a *App) emit(name string, payload any) {
 	a.events.Emit(name, payload)
 }
 
+// Publish only the bounded log metadata, not arbitrary internal error details.
+func (a *App) emitToolError(name string, payload map[string]any, result toolResult) {
+	payload["error"] = result.Error
+	payload["errorCode"] = result.ErrorCode
+	payload["outcome"] = result.outcome()
+	if logInfo, ok := result.Details.(toolTextLogInfo); ok {
+		payload["details"] = logInfo
+	}
+	a.emit(name, payload)
+}
+
+// The host chooses the event payload: headless clients consume reasoning text,
+// while the desktop only needs its length and avoids buffering the text.
+func (a *App) runStreamEmitter(runID, sessionID string) *textDeltaCoalescer {
+	emitter := newRunStreamDeltaEmitter(runID, sessionID, a.emitMap())
+	_, emitter.includeReasoning = a.events.(*networkEventSink)
+	return emitter
+}
+
 // fanoutEventSink 把同一事件串行投递给多个下游（桌面 Wails + 可选网络端）。
 // 下游 panic 被隔离（不打断 chat loop），慢消费由各下游自行保证不阻塞。
 // 用法：保留原 a.events（Wails），另挂网络 sink。

@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,56 @@ import (
 
 	legacyopenai "github.com/sashabaranov/go-openai"
 )
+
+func TestHeadlessPollIncludesModelReasoning(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, `data: {"id":"mixed","choices":[{"index":0,"delta":{"reasoning_content":"思考","content":"answer"}}]}`+"\n\n")
+		fmt.Fprint(w, sseChatFinishChunk("stop"), `data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":70}}}`+"\n\n", sseDone)
+	}))
+	defer server.Close()
+	a := newIsolatedChatTestApp(t)
+	cfg := a.config
+	cfg.APIFormat, cfg.BaseURL, cfg.APIKey, cfg.Model = apiFormatOpenAIChat, server.URL, "test", "test-model"
+	sink, err := newNetworkEventSink("127.0.0.1:0", "secret", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.events = sink
+	if err := a.SaveSessionIndex(SessionIndexEntry{ID: "session-1", Workspace: cfg.Workspace}); err != nil {
+		t.Fatal(err)
+	}
+	a.runChat(t.Context(), "run-1", ChatRequest{SessionID: "session-1", Message: "hi"}, cfg)
+	usageRec, usagePayload := apiRequest(t, a.apiMux(), http.MethodGet, "/api/v1/sessions/session-1/usage?runId=run-1", "", "")
+	usageData := apiRequireOK(t, usageRec, usagePayload)
+	usage := usageData["runUsage"].(map[string]any)
+	if usage["inputTokens"] != float64(100) || usage["outputTokens"] != float64(20) || usage["cacheHitTokens"] != float64(70) {
+		t.Fatalf("run usage was not attributed: %v", usage)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/events/poll?since=0", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	a.headlessHandler("secret", sink).ServeHTTP(rec, req)
+	var result struct {
+		Events []networkEvent `json:"events"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("poll: status=%d body=%s error=%v", rec.Code, rec.Body, err)
+	}
+	for _, event := range result.Events {
+		if event.Name != runStreamEvent {
+			continue
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload["reasoning"] == "思考" && payload["content"] == "answer" && payload["sessionId"] == "session-1" && payload["runId"] == "run-1" {
+			return
+		}
+	}
+	t.Fatalf("reasoning event missing: %s", rec.Body)
+}
 
 // TestOpenAIChatStreamEmitsToolStartDuringStreaming reproduces the reported
 // "tool cards jump straight to completed" regression at the adapter level:

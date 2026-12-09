@@ -65,7 +65,7 @@ func (a *App) sessionSnapshotForStorage(snapshot SessionSnapshot) SessionSnapsho
 		// Keep scalar execution outcomes even for legacy records without a
 		// producer status. No result body or nested payload is copied.
 		if outcome, ok := row["result"].(map[string]any); ok {
-			for _, key := range []string{"ok", "exitCode", "timedOut", "cancelled", "errorCode"} {
+			for _, key := range []string{"ok", "exitCode", "exitSignal", "remoteExitUnconfirmed", "timedOut", "cancelled", "errorCode"} {
 				switch value := outcome[key].(type) {
 				case string, bool, float64, int, int64:
 					result[key] = value

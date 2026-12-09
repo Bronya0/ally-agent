@@ -179,13 +179,13 @@ func (a *desktop) cloneModel(index int) {
 	a.modelForm.KeyEpoch++
 	a.modelForm.CloneMode = true
 	a.modelForm.CloneSource = modelTitle(a.config.Models[index])
-	a.modelForm.Open = true
+	a.setSurface(&a.modelForm.Open, true)
 }
 
 // closeChatModelEditor closes the editor and drops the copy hint, so reopening
 // it for 添加 or 编辑 cannot inherit a stale source.
 func (a *desktop) closeChatModelEditor() {
-	a.modelForm.Open = false
+	a.setSurface(&a.modelForm.Open, false)
 	a.modelForm.CloneMode = false
 	a.modelForm.CloneSource = ""
 	a.cancelOAuthWhenLeaving()
@@ -197,15 +197,21 @@ func (a *desktop) updateModelLabels(before *backend.ModelIdentity, after backend
 	old := backend.ModelConfig{ProviderName: before.ProviderName, Model: before.Model, OAuthAccountID: before.OAuthAccountID}
 	oldLabel := modelOption(old)
 	newLabel := modelOption(after)
-	for _, t := range a.tabs {
+	update := func(t *conversation) {
 		if t.Model == oldLabel {
 			t.Model = newLabel
+		}
+		if t.SubagentModel != nil && sameModelIdentity(t.SubagentModel.Model, *before) {
+			next := *t.SubagentModel
+			next.Model = modelIdentity(after)
+			t.SubagentModel = &next
 		}
 	}
+	for _, t := range a.tabs {
+		update(t)
+	}
 	for _, t := range a.openSessions {
-		if t.Model == oldLabel {
-			t.Model = newLabel
-		}
+		update(t)
 	}
 }
 func (a *desktop) preparedModelDraft() (backend.ModelConfig, error) {
@@ -302,6 +308,7 @@ func (a *desktop) saveModelDraft() {
 	first := a.config.LastUsedModel == nil
 	target := a.current()
 	a.modelSaving = true
+	a.touchUI("model-editor-actions")
 	prevWrite, done := a.configWriteSlot()
 	go func() {
 		defer close(done)
@@ -311,7 +318,7 @@ func (a *desktop) saveModelDraft() {
 		if err == nil {
 			cfg, err = a.core.GetConfig()
 		}
-		a.win.Update(func() {
+		a.updateRegions([]string{"models", "model-editor-actions"}, func() {
 			a.modelSaving = false
 			if err != nil {
 				a.notifyError(err.Error())

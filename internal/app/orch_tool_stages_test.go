@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -257,8 +259,9 @@ func TestStagedBatchPublishesFileFailureBeforePeerFinishes(t *testing.T) {
 func TestToolStageSucceeded(t *testing.T) {
 	for _, data := range []any{
 		CommandResult{ExitCode: 1}, CommandResult{TimedOut: true}, CommandResult{Cancelled: true},
-		CommandResult{PromotedToService: true},
 		DeletePathsResult{FailedCount: 1}, BatchReadResult{Files: []BatchReadResultItem{{Error: "missing"}}},
+		HTTPRequestToolResult{Status: 500}, &HTTPRequestToolResult{Status: 404},
+		WebFetchResult{Status: 503}, &WebFetchResult{Status: 403},
 	} {
 		if toolStageSucceeded(toolResult{OK: true, Data: data}) {
 			t.Errorf("failure accepted: %+v", data)
@@ -266,6 +269,64 @@ func TestToolStageSucceeded(t *testing.T) {
 	}
 	if !toolStageSucceeded(toolResult{OK: true, Data: CommandResult{ExitCode: 0}}) {
 		t.Fatal("exit 0 rejected")
+	}
+}
+
+func TestHTTPFailureBlocksDependentStage(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusInternalServerError} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+				fmt.Fprint(w, "response detail")
+			}))
+			defer server.Close()
+			a := newIsolatedToolTestApp(t)
+			args, _ := json.Marshal(HTTPRequestToolRequest{Method: "GET", URL: server.URL})
+			calls := []openai.ToolCall{stagedCall("fetch", string(args)), stagedCall("command", `{"stage":1}`)}
+			results := make([]toolResult, 2)
+			nextRan := false
+			a.executeStagedToolBatch(t.Context(), a.config, calls, nil,
+				func(ctx context.Context, i int, call openai.ToolCall) toolResult {
+					if i == 1 {
+						nextRan = true
+						return toolResult{OK: true}
+					}
+					return a.executeTool(ctx, a.config, "http-stage", call.Function.Name, []byte(call.Function.Arguments))
+				}, func(i int, _ openai.ToolCall, result toolResult, _ int64) { results[i] = result })
+			response, ok := results[0].Data.(HTTPRequestToolResult)
+			if !results[0].OK || !ok || response.Status != status || response.Body != "response detail" {
+				t.Fatalf("HTTP response details lost: %+v", results[0])
+			}
+			if nextRan != (status == http.StatusOK) || (!nextRan && results[1].ErrorCode != "E_STAGE_BLOCKED") {
+				t.Fatalf("status=%d dependent ran=%v result=%+v", status, nextRan, results[1])
+			}
+		})
+	}
+}
+
+func TestRemoteTransferIncompleteBlocksDependentStage(t *testing.T) {
+	for _, transfer := range []RemoteTransferResult{{FailedCount: 1}, {SkippedCount: 1}, {FileCount: 1}} {
+		a := &App{}
+		calls := []openai.ToolCall{stagedCall("remote_transfer", `{"stage":0}`), stagedCall("read", `{"stage":1}`)}
+		results := make([]toolResult, len(calls))
+		a.executeStagedToolBatch(t.Context(), ConfigState{Workspace: t.TempDir()}, calls, nil,
+			func(_ context.Context, index int, _ openai.ToolCall) toolResult {
+				if index == 0 {
+					return toolResult{OK: true, Data: transfer}
+				}
+				return toolResult{OK: true}
+			}, func(index int, _ openai.ToolCall, result toolResult, _ int64) { results[index] = result },
+		)
+		if !results[0].OK || !reflect.DeepEqual(results[0].Data, transfer) {
+			t.Fatalf("lost transfer details: %+v", results[0])
+		}
+		if transfer.FailedCount > 0 || transfer.SkippedCount > 0 {
+			if results[1].OK || results[1].ErrorCode != "E_STAGE_BLOCKED" {
+				t.Fatalf("incomplete transfer did not block dependent stage: %+v", results[1])
+			}
+		} else if !results[1].OK {
+			t.Fatalf("completed transfer unexpectedly blocked next stage: %+v", results[1])
+		}
 	}
 }
 
@@ -280,6 +341,10 @@ func TestStageLocalWriteConflicts(t *testing.T) {
 	}
 	if conflicts := detectToolBatchConflicts(ConfigState{Workspace: root}, []openai.ToolCall{call(0), call(0)}); toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
 		t.Fatalf("same-stage writes must conflict: %v", conflicts)
+	}
+	fetch := stagedCall("fetch", `{"url":"https://example.com","saveTo":"config.txt"}`)
+	if conflicts := detectToolBatchConflicts(ConfigState{Workspace: root}, []openai.ToolCall{call(0), fetch}); toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
+		t.Fatalf("saving a download must conflict with another write to the same path: %v", conflicts)
 	}
 }
 
@@ -325,7 +390,7 @@ func TestAgentLoopsStageFailureBlocksLaterWrites(t *testing.T) {
 			cfg := subagentReportBaseConfig(harness.server.URL, workspace)
 			if child {
 				_, err := a.executeDelegate(context.Background(), cfg, "stages-child", AgentDelegateRequest{
-					Task: "exercise stages", CleanContext: true, MaxSteps: 3, Model: "test-model",
+					Task: "exercise stages", CleanContext: true, MaxSteps: 3,
 					tools: []openai.Tool{subagentReportTool("create"), subagentReportTool("calculate")},
 				})
 				if err != nil {

@@ -27,7 +27,7 @@ func TestFastCompactRefreshesSourcesAndKeepsLoadingChoices(t *testing.T) {
 	a.saveHistory(sid, fastCompactFixture())
 
 	writeTestFile(t, cfg.Workspace, "AGENTS.md", "project-rule-v2")
-	writeTestFile(t, cfg.Workspace, "added-file.txt", "new file")
+	writeTestFile(t, cfg.Workspace, "added-dir/file.txt", "new file")
 	latest := cfg.Clone()
 	latest.DisabledContext = []string{"project_instructions", "workspace_map", "skills"}
 	latest.DisabledTools = []string{"fetch"}
@@ -39,23 +39,14 @@ func TestFastCompactRefreshesSourcesAndKeepsLoadingChoices(t *testing.T) {
 	if intFromAny(result["tokensAfter"]) != a.GetContextBreakdown(sid, cfg.Workspace).Total {
 		t.Fatal("post-compaction total does not match the rebuilt prefix")
 	}
-	if _, exists := a.sessionSystemPrompts[sid]; exists {
-		t.Fatal("compaction kept old system prompt")
-	}
-	if _, exists := a.sessionSkills[sid]; exists {
-		t.Fatal("compaction kept old skill definitions")
-	}
-	if _, exists := a.sessionToolsets[sid]; exists {
-		t.Fatal("compaction kept old tool schemas")
-	}
-	if _, exists := a.sessionWorkspaceMaps[sid]; exists {
-		t.Fatal("compaction kept old workspace map")
+	if a.sessionRequestPrefixes[sid] != nil {
+		t.Fatal("compaction kept the old request prefix")
 	}
 	rebuilt := a.buildSystemContextMessages(sid, latest, []SkillDefinition{{Name: "new-skill", Description: "new", Source: "project"}})
 	if len(rebuilt) != 2 || !strings.Contains(rebuilt[0].Content, "project-rule-v2") || strings.Contains(rebuilt[0].Content, "project-rule-v1") || !strings.Contains(rebuilt[0].Content, "new-skill") || strings.Contains(rebuilt[0].Content, "old-skill") {
 		t.Fatal("rebuilt sources used old content or adopted later loading switches")
 	}
-	if !strings.Contains(rebuilt[1].Content, "added-file.txt") {
+	if !strings.Contains(rebuilt[1].Content, "added-dir/") {
 		t.Fatal("rebuilt workspace map reused stale scan")
 	}
 	foundFetch := false

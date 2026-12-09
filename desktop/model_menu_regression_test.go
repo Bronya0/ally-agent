@@ -14,10 +14,11 @@ func TestModelMenuSearchRefreshesChangedMetadata(t *testing.T) {
 		{ProviderName: "beta", Model: "b1", DisplayName: "English model"},
 	}}}
 	conv := &conversation{Model: "outside / model"}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.modelSelector(c, conv)
+		a.modelSelector(conv)
 	}, 640, 480)
 	if err := tt.Click("outside · model"); err != nil {
 		t.Fatal(err)
@@ -32,9 +33,17 @@ func TestModelMenuSearchRefreshesChangedMetadata(t *testing.T) {
 	if _, ok := tt.Find("beta"); ok {
 		t.Fatal("search left an unrelated provider visible")
 	}
-	// Same length and same slice: editing a label must invalidate cached metadata.
+	// A fresh native popup reads the updated model metadata.
+	tt.Key(0, ui.KeyEscape)
 	a.config.Models[0].DisplayName = "renamed"
-	tt.Frame()
+	if err := tt.Click("outside · model"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("搜索模型或供应商"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("中文")
 	if _, ok := tt.Find("alpha"); ok {
 		t.Fatal("search used the old display name after a configuration edit")
 	}
@@ -56,10 +65,11 @@ func TestModelMenuSearchRefreshesChangedMetadata(t *testing.T) {
 func TestModelMenuReopensWithoutPreviousChild(t *testing.T) {
 	a := &desktop{config: backend.ConfigState{Models: []backend.ModelConfig{{ProviderName: "alpha", Model: "a1"}}}}
 	conv := &conversation{Model: "outside / model"}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.modelSelector(c, conv)
+		a.modelSelector(conv)
 	}, 640, 480)
 	if err := tt.Click("outside · model"); err != nil {
 		t.Fatal(err)
@@ -68,7 +78,7 @@ func TestModelMenuReopensWithoutPreviousChild(t *testing.T) {
 	if !ok {
 		t.Fatal("provider missing")
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	if !tt.HasText("a1") {
 		t.Fatal("hover did not open the provider")
 	}
@@ -90,15 +100,17 @@ func TestModelMenuKeyboardSelectsProviderModel(t *testing.T) {
 		{ProviderName: "alpha", Model: "a1"}, {ProviderName: "alpha", Model: "a2", ReasoningEffort: "high"},
 	}}}
 	conv := &conversation{Model: "outside / model"}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.modelSelector(c, conv)
+		a.modelSelector(conv)
 	}, 640, 480)
 	if err := tt.Click("outside · model"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyHome)
+	tt.Key(0, ui.KeyDown) // Skip the main/subagent section controls.
 	tt.Key(0, ui.KeyEnter)
 	if !tt.HasText("a2") {
 		t.Fatal("keyboard did not enter the provider")

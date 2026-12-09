@@ -78,7 +78,8 @@ func TestMcpFirstSessionWaitsBeforeFreezingAndReportsProgress(t *testing.T) {
 		t.Fatal("no wait status emitted")
 	}
 	a.mu.Lock()
-	_, frozen := a.sessionToolsets["session"]
+	prefix := a.sessionRequestPrefixes["session"]
+	frozen := prefix != nil && prefix.tools != nil
 	a.mu.Unlock()
 	if frozen {
 		t.Fatal("toolset froze before discovery")
@@ -149,7 +150,7 @@ func TestMcpDiscoveryWaitIsCancellableAndBounded(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("wait stuck after cancellation")
 			}
-			if len(a.sessionToolsets) != 0 {
+			if len(a.sessionRequestPrefixes) != 0 {
 				t.Fatal("cancelled wait froze tools")
 			}
 			events := sink.snapshot()

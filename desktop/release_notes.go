@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
 	"ally-dev/resources"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -41,44 +43,43 @@ func shouldShowReleaseNotes(version, body, seen string) bool {
 
 // Called after startup completes, never while building a view.
 func (a *desktop) maybeShowReleaseNotes() {
+	defer a.touchUI("release-notes")
 	a.upd.ReleaseOpen = a.ready && shouldShowReleaseNotes(a.upd.ReleaseVer, a.upd.ReleaseBody, a.prefs.SeenReleaseNotes)
 }
 
 func (a *desktop) closeReleaseNotes() {
-	a.upd.ReleaseOpen = false
+	a.setSurface(&a.upd.ReleaseOpen, false)
+	a.touchUI("release-notes")
 	if a.upd.ReleaseVer != "" && a.prefs.SeenReleaseNotes != a.upd.ReleaseVer {
 		a.prefs.SeenReleaseNotes = a.upd.ReleaseVer
 		a.savePrefs()
 	}
 }
 
-func (a *desktop) releaseNotesMarkdown(c *ui.Context, options **markdown.Options, scope string) {
+func (a *desktop) releaseNotesMarkdown(options **markdown.Options, scope string) {
 	if *options == nil {
 		*options = a.readingMarkdownOptions(scope)
 	}
 	a.configureReadingMarkdown(*options)
-	markdown.View(c.Key(scope), a.upd.ReleaseBody, *options).FillWidth().MinWidth(0)
+
+	markdown.View(a.upd.ReleaseBody, *options).Key(scope).Style(s.Width(s.Fill)).Style(s.MinWidth(0))
 }
 
-func (a *desktop) releaseNotesDialog(c *ui.Context) {
+func (a *desktop) releaseNotesDialog() {
 	if !a.upd.ReleaseOpen {
 		return
 	}
-	_, h := c.Size()
-	dialog := ui.DialogBase(c.Key("release-notes-dialog"), &a.upd.ReleaseOpen, func(backdrop, panel ui.Element) {
-		modalBackdrop(backdrop)
-		modalPanelChrome(c, panel, widthModalWide)
-		ui.Column(c).FillWidth().Gap(gapSection).Selectable().Children(func() {
-			modalTitle(c, locales.Text("本次更新"), locales.Text("版本 ")+a.upd.ReleaseVer+locales.Text(" · 新版本首次启动时显示一次"))
-			ui.Scroll(c.Key("release-notes-scroll")).FillWidth().MinHeight(0).MaxHeight(min(560, h*0.62)).Label(locales.Text("版本亮点正文")).Children(func() {
-				a.releaseNotesMarkdown(c, &a.upd.ReleaseDialogMD, "release-notes-dialog-markdown")
+	size := ui.Current().Size()
+	uikit.Dialog(a.surfaceSignal(&a.upd.ReleaseOpen, a.closeReleaseNotes), widthModalWide, func(ui.Element) {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(gapSection)).Selectable().Children(func() {
+			modalTitle(locales.Text("本次更新"), locales.Text("版本 ")+a.upd.ReleaseVer+locales.Text(" · 新版本首次启动时显示一次"))
+
+			ui.ScrollView().Key("release-notes-scroll").Style(s.Width(s.Fill), s.MinHeight(0), s.MaxHeight(func() float32 { return min(560, size.Get().Height*0.62) })).Label(locales.Text("版本亮点正文")).Children(func() {
+				a.releaseNotesMarkdown(&a.upd.ReleaseDialogMD, "release-notes-dialog-markdown")
 			})
-			modalActions(c, func() {
-				primary(c, locales.Text("关闭")).OnClick(a.closeReleaseNotes)
+			modalActions(func() {
+				primary(locales.Text("关闭")).OnClick(a.closeReleaseNotes)
 			})
 		})
 	})
-	if dialog.Dismissed() {
-		a.closeReleaseNotes()
-	}
 }

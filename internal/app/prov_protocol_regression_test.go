@@ -356,7 +356,7 @@ func TestRunUsageIncludesNestedAndFailedTerminalRequests(t *testing.T) {
 	}
 	noteRunModelUsage(child, &modelUsage{PromptTokens: 50, CompletionTokens: 10, ReasoningTokens: 7}, nil)
 	payload := map[string]any{}
-	publishRunModelUsage(ctx, payload)
+	snapshotRunModelUsage(ctx).publish(payload)
 	if payload["inputTokens"] != 150 || payload["outputTokens"] != 30 || payload["reasoningTokens"] != 22 || payload["modelRequests"] != 2 {
 		t.Fatalf("run usage lost or double counted: %v", payload)
 	}
@@ -414,7 +414,7 @@ func TestAnthropicFailedAttemptsKeepUsage(t *testing.T) {
 				wantCalls, wantInput, wantOutput = 2, 200, 21
 			}
 			payload := map[string]any{}
-			publishRunModelUsage(ctx, payload)
+			snapshotRunModelUsage(ctx).publish(payload)
 			if payload["modelRequests"] != wantCalls || payload["inputTokens"] != wantInput || payload["outputTokens"] != wantOutput {
 				t.Fatalf("run usage = %v", payload)
 			}

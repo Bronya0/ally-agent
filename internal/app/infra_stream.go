@@ -25,6 +25,35 @@ type toolCallProgressEvent struct {
 	Payload map[string]any
 }
 
+// streamTextBuffers shares append-only storage across the protocol adapters.
+// Published strings stay immutable. An authoritative replacement resets the
+// buffer on the next delta instead of appending to the old value.
+type streamTextBuffers map[int]*strings.Builder
+
+func (buffers *streamTextBuffers) append(slot int, current, delta string) string {
+	if delta == "" {
+		return current
+	}
+	const minBufferedText = 1024
+	size := len(current) + len(delta)
+	if current == "" || size < minBufferedText {
+		delete(*buffers, slot)
+		return current + delta
+	}
+	buf := (*buffers)[slot]
+	if buf == nil || buf.String() != current {
+		buf = new(strings.Builder)
+		buf.Grow(size)
+		buf.WriteString(current)
+		if *buffers == nil {
+			*buffers = make(streamTextBuffers)
+		}
+		(*buffers)[slot] = buf
+	}
+	buf.WriteString(delta)
+	return buf.String()
+}
+
 // textDeltaCoalescer 把一个流式文本响应的增量合并成周期事件，档位取自
 // eventCadenceTable（就在本文件）。主对话（run:stream）与压缩总结
 // （compact:delta）共用它。
@@ -37,8 +66,7 @@ type toolCallProgressEvent struct {
 // 窗口起点是"这个桶上一次真的被发出去"的时刻：被顺手带走的桶也从这一刻重新
 // 计时（见 emitPending），否则一个总被别人带走的桶会永远停在零值窗口上。
 //
-// 思考只上报字符数、不上报正文：界面只显示一个"思考中"标签与估算 token 数，
-// 传全文是纯 IPC 浪费。计数用 len()（UTF-8 字节数）而不是 rune 数——前端按
+// 桌面只上报思考长度；无头网络事件可选收集正文。计数用 len()（UTF-8 字节数）而不是 rune 数——前端按
 // "计数 / 3"估 token，对 ASCII 正好，对 CJK 也落在合理区间；换成 rune 数会让
 // 中文思考的估算低到三分之一。
 type textDeltaCoalescer struct {
@@ -49,6 +77,8 @@ type textDeltaCoalescer struct {
 	reasoningThrottle emitThrottle
 	content           strings.Builder
 	reasoning         int
+	reasoningText     strings.Builder
+	includeReasoning  bool
 	payload           func(content string, reasoningLen int) map[string]any
 	emit              func(string, map[string]any)
 }
@@ -112,6 +142,9 @@ func (e *textDeltaCoalescer) add(contentDelta, reasoningDelta string) {
 	}
 	if reasoningDelta != "" {
 		e.reasoning += len(reasoningDelta)
+		if e.includeReasoning {
+			e.reasoningText.WriteString(reasoningDelta)
+		}
 	}
 	now := time.Now()
 	// 只有真正有待发内容的那一部分参与判窗：空桶不参与，否则它会把另一部分提前
@@ -154,7 +187,12 @@ func (e *textDeltaCoalescer) emitPending(now time.Time) {
 	if reasoningLen > 0 {
 		e.reasoningThrottle.force(now)
 	}
-	e.emit(e.event, e.payload(content, reasoningLen))
+	payload := e.payload(content, reasoningLen)
+	if e.includeReasoning && reasoningLen > 0 {
+		payload["reasoning"] = e.reasoningText.String()
+		e.reasoningText.Reset()
+	}
+	e.emit(e.event, payload)
 }
 
 // modelToolCallEventGate prevents provider adapters from cloning and
@@ -339,7 +377,7 @@ type emitCadence struct {
 const (
 	// runStreamInterval 是流式文本事件（正文 + 思考计数）的节流窗口。纯时间制：
 	// 第一个字节立即 flush，之后按窗口合并。64ms ≈ 15 FPS，打字机效果足够顺，
-	// 同时把 IPC 压到低位（Wails 事件是一次 JS 调用）。
+	// 同时把事件量压到低位（每次事件都会触发一次界面刷新）。
 	runStreamInterval = 64 * time.Millisecond
 	// streamReasoningInterval 是思考增量自己的窗口，比正文宽：思考只驱动一个
 	// "思考中"标签与一个估算 token 数，不需要正文那样的 15FPS，而长回合里它

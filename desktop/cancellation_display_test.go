@@ -37,14 +37,18 @@ func TestLiveCancellationUsesRunStatus(t *testing.T) {
 	}
 
 	for _, status := range []string{"cancelled", "error"} {
-		conv := &conversation{Messages: []map[string]any{{"role": "tool_call", "status": "running"}}}
+		conv := &conversation{Status: "running", Messages: []map[string]any{{"role": "tool_call", "status": "running"}}}
 		settleRunningToolMessages(conv, status, "已取消")
 		if got := toolState(conv.Messages[0]); got != status {
 			t.Fatalf("unfinished tool status lost: %s", got)
 		}
-		appendRunError(conv, "已取消", status)
-		if len(conv.Messages) != 2 || userCancelledMessage(conv.Messages[1]) != (status == "cancelled") {
-			t.Fatalf("run status lost: %+v", conv.Messages)
+		applyRunFailure(conv, "failure", status)
+		if status == "cancelled" {
+			if len(conv.Messages) != 1 || conv.Status != "" {
+				t.Fatalf("cancellation added a notice: %q, %+v", conv.Status, conv.Messages)
+			}
+		} else if len(conv.Messages) != 2 || str(conv.Messages[1], "status") != status || conv.Status == "" {
+			t.Fatalf("failure lost: %q, %+v", conv.Status, conv.Messages)
 		}
 	}
 }

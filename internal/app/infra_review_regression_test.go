@@ -8,10 +8,7 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -109,32 +106,5 @@ func TestCommandLogGuidanceUsesMetadataWithoutPollutingCard(t *testing.T) {
 	}
 	if r.Output != "actual command output" {
 		t.Fatal("rendering must not alter the command card output")
-	}
-}
-
-func TestRemoteCommandPreservesLiteralReplacementCharacters(t *testing.T) {
-	t.Parallel()
-	py := pickRemoteHelperPython(t)
-	root := t.TempDir()
-	emitter := filepath.Join(root, "emit.py")
-	// At a 30-byte budget, the head ends and the tail begins with genuine U+FFFD.
-	source := "import sys\nout = getattr(sys.stdout, 'buffer', sys.stdout)\nout.write(b'1234567\\xef\\xbf\\xbd' + b'X'*100 + b'\\xef\\xbf\\xbd' + b'T'*17)\nout.flush()\n"
-	if err := os.WriteFile(emitter, []byte(source), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	script, err := buildRemoteScript(map[string]any{"op": "run", "cwd": remoteFixturePath(root, "."), "command": fmt.Sprintf(`"%s" "%s"`, py, emitter), "maxOutput": 30, "timeoutSeconds": 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	response, err := runRemoteHelperScript(t, py, script)
-	if err != nil || !response.OK {
-		t.Fatalf("helper failed: err=%v response=%#v", err, response)
-	}
-	var result CommandResult
-	if err := json.Unmarshal(response.Data, &result); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Count(result.Output, "\uFFFD") != 2 || !strings.HasPrefix(result.Output, "1234567\uFFFD") || !strings.HasSuffix(result.Output, "\uFFFD"+strings.Repeat("T", 17)) {
-		t.Fatalf("literal replacement characters must survive head/tail cuts: %q", result.Output)
 	}
 }

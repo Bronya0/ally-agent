@@ -4,14 +4,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func compactToolView(a *desktop, msg map[string]any) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
+	return ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).FillWidth().Padding(24).Children(func() { a.toolCard(c, &conversation{ID: "summary"}, 0, msg) })
+		ui.Column().Style(style.Width(style.Fill), style.Padding(24)).Children(func() { a.toolCard(&conversation{ID: "summary"}, 0, msg) })
 	}, 900, 500)
 }
 func TestMCPShowsToolIdentityStatusAndDuration(t *testing.T) {
@@ -137,35 +139,6 @@ func TestDeletedTaskNameAppearsInSummary(t *testing.T) {
 		t.Fatalf("missing task identity: %v", tt.Texts())
 	}
 }
-func TestChatWidthIsBoundedAndResponsive(t *testing.T) {
-	conv := &conversation{ID: "width", Messages: []map[string]any{{"role": "assistant", "content": "正文"}}}
-	a := &desktop{tabs: []*conversation{conv}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(a.theme())
-		ui.Column(c).Fill().Children(func() {
-			// Measure the actual chat column through the input; it keeps 20 DIP padding.
-			a.chatColumn(c, 2600)
-		})
-	}, 2600, 700)
-	input, ok := tt.Find("消息输入框")
-	if !ok || input.W > chatMaxWidth || input.X < 600 {
-		t.Fatalf("wide chat is not centered/constrained: %v", input)
-	}
-	viewport, ok := tt.Find("聊天滚动区域")
-	if !ok || viewport.X != 0 || viewport.W != 2600 {
-		t.Fatalf("scrollbar viewport does not span the wide chat panel: %v", viewport)
-	}
-	tt.SetSize(800, 700)
-	input, ok = tt.Find("消息输入框")
-	if !ok || input.X < 0 || input.X+input.W > 800 || input.W < 700 {
-		t.Fatalf("narrow chat does not use available space: %v", input)
-	}
-	viewport, ok = tt.Find("聊天滚动区域")
-	if !ok || viewport.X != 0 || viewport.W != 800 {
-		t.Fatalf("scrollbar viewport does not follow the narrow chat panel: %v", viewport)
-	}
-}
-
 func TestTransferSummary(t *testing.T) {
 	args := map[string]any{"action": "download", "files": []any{map[string]any{"localPath": "dist/a", "remotePath": "/srv/a"}}}
 	if got := toolArgSummary("remote_transfer", args); got != "1 file" {

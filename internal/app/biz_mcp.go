@@ -1653,7 +1653,8 @@ const mcpDiscoveryWaitTimeout = 30 * time.Second
 // next model step without blocking an existing session.
 func (a *App) waitForSessionMcp(ctx context.Context, runID, sessionID string) error {
 	a.mu.Lock()
-	_, frozen := a.sessionToolsets[sessionID]
+	prefix := a.sessionRequestPrefixes[sessionID]
+	frozen := prefix != nil && prefix.tools != nil
 	a.mu.Unlock()
 	manager := a.activeMcpManager()
 	if frozen || manager == nil {
@@ -1704,9 +1705,17 @@ func (a *App) waitForSessionMcp(ctx context.Context, runID, sessionID string) er
 func builtinToolsForConfig(cfg ConfigState) []openai.Tool {
 	builtins := toolshared.FilterTools(chatTools(), cfg.DisabledTools)
 	filtered := make([]openai.Tool, 0, len(builtins))
+	execDisabled := builtinToolDisabled(context.Background(), cfg, mcpExecName)
 	for _, tool := range builtins {
-		if tool.Function != nil && (tool.Function.Name == "image_generate" || tool.Function.Name == "image_edit") {
-			if _, err := imageModelForTool(cfg, tool.Function.Name); err != nil {
+		if tool.Function == nil {
+			continue
+		}
+		name := normalizeToolName(tool.Function.Name)
+		if name == mcpSearchName && execDisabled {
+			continue
+		}
+		if name == "image_generate" || name == "image_edit" {
+			if _, err := imageModelForTool(cfg, name); err != nil {
 				continue
 			}
 		}
@@ -1760,8 +1769,7 @@ func builtinToolDisabled(ctx context.Context, cfg ConfigState, name string) bool
 }
 
 // buildToolsForSession returns the model-visible tool schemas for a chat
-// session, frozen at the session's first request (see sessionToolsets on App
-// for the rationale). Stateless callers (sub-agents, scheduled tasks) use
+// session, frozen at the session's first request. Stateless callers use
 // buildToolsForConfig instead and always see the live set.
 func (a *App) buildToolsForSession(sessionID string, cfg ConfigState) []openai.Tool {
 	cfg = a.contextSettingsForSession(sessionID, cfg, true)
@@ -1769,7 +1777,9 @@ func (a *App) buildToolsForSession(sessionID string, cfg ConfigState) []openai.T
 		return a.buildToolsForConfig(cfg)
 	}
 	a.mu.Lock()
-	if frozen, ok := a.sessionToolsets[sessionID]; ok {
+	prefix := a.requestPrefixLocked(sessionID)
+	if prefix.tools != nil {
+		frozen := prefix.tools
 		a.mu.Unlock()
 		return cloneTools(frozen)
 	}
@@ -1777,11 +1787,13 @@ func (a *App) buildToolsForSession(sessionID string, cfg ConfigState) []openai.T
 
 	tools := a.buildToolsForConfig(cfg)
 	a.mu.Lock()
-	if a.sessionToolsets == nil {
-		a.sessionToolsets = map[string][]openai.Tool{}
+	defer a.mu.Unlock()
+	if a.sessionRequestPrefixes[sessionID] == prefix {
+		if prefix.tools != nil {
+			return cloneTools(prefix.tools)
+		}
+		prefix.tools = cloneTools(tools)
 	}
-	a.sessionToolsets[sessionID] = cloneTools(tools)
-	a.mu.Unlock()
 	return tools
 }
 
@@ -1793,11 +1805,12 @@ func (a *App) sessionToolsetForBreakdown(sessionID string, cfg ConfigState) []op
 	cfg = a.contextSettingsForSession(sessionID, cfg, false)
 	if strings.TrimSpace(sessionID) != "" {
 		a.mu.Lock()
-		frozen, ok := a.sessionToolsets[sessionID]
-		a.mu.Unlock()
-		if ok {
+		if prefix := a.sessionRequestPrefixes[sessionID]; prefix != nil && prefix.tools != nil {
+			frozen := prefix.tools
+			a.mu.Unlock()
 			return cloneTools(frozen)
 		}
+		a.mu.Unlock()
 	}
 	return a.buildToolsForConfig(cfg)
 }

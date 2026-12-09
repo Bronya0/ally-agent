@@ -431,6 +431,52 @@ func (a *desktop) installEditorAssist(root string, file *workspaceFile, buffer *
 	file.Assist = index
 }
 
+// installWorkspaceFile commits a completed read in one step. Switching between
+// compatible native previews keeps the workspace's existing surface.
+func (a *desktop) installWorkspaceFile(root string, file *workspaceFile) {
+	key := workspaceKey(root)
+	old := a.workspaceFiles[key]
+	kind := workspaceFileKindForPath(file.Path)
+	if old != nil && old.Path == file.Path && kind.hasMarkupToggle() && file.PreviewError == "" {
+		file.MarkupPreview = old.MarkupPreview
+	}
+	if file.Document != nil {
+		for other, previous := range a.workspaceFiles {
+			if other != key && previous.Document != nil {
+				a.releaseWorkspaceFile(other)
+			}
+		}
+	}
+	if file.PreviewPath == "" && file.PreviewHTML == "" && !(file.MarkupPreview && kind == workspaceFileHTML) {
+		a.workspacePreview.releaseWorkspace(key)
+		delete(a.mediaPlayback, key)
+	}
+	if a.workspaceFiles == nil {
+		a.workspaceFiles = map[string]*workspaceFile{}
+	}
+	docs := a.editorDocuments(root)
+	if old != nil && old != file && editorDocumentKey(old.Path) != editorDocumentKey(file.Path) {
+		delete(docs, editorDocumentKey(old.Path))
+		releaseWorkspaceFileValue(old)
+	}
+	a.workspaceFiles[key] = file
+	docs[editorDocumentKey(file.Path)] = file
+	state := a.editorState(root)
+	group := a.editorGroupIndex(root)
+	if pane := state.Groups[group]; pane != nil {
+		if !editorGroupContainsDocument(pane, file.Path) {
+			pane.Tabs = append(pane.Tabs, file.Path)
+		}
+		pane.Active = file.Path
+	}
+	state.ChatOnly = false
+	a.prepareWorkspacePreviewSelection(root, file, group)
+	if a.activeFile() == file {
+		a.syncFileRowChoice()
+	}
+	a.touchUI("active-file")
+}
+
 func (a *desktop) releaseWorkspaceDocument(root string, file *workspaceFile) {
 	if file == nil {
 		return

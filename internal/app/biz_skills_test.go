@@ -9,12 +9,17 @@ package app
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/gofrs/flock"
 )
 
 func TestSkillToggleUsesThePromptSnapshot(t *testing.T) {
@@ -50,6 +55,37 @@ func TestSkillToggleUsesThePromptSnapshot(t *testing.T) {
 			t.Errorf("session=%q skill=%q allowed=%v, err=%v", tc.session, tc.skill, tc.allowed, err)
 		}
 	}
+}
+
+func TestSkillListingFollowsSessionToolAvailability(t *testing.T) {
+	redirectAppStateDir(t)
+	a := newIsolatedToolTestApp(t)
+	const name = "availability-fixture-skill"
+	skills := []SkillDefinition{{Name: name, Description: "fixture skill", Source: "project"}}
+	on := a.config.Clone()
+	off := on.Clone()
+	off.DisabledTools = []string{"skill"}
+
+	preview := a.systemPromptPartsForBreakdown("existing", off, skills)
+	if strings.Contains(joinSystemPromptParts(preview), name) {
+		t.Fatal("preview advertises a skill without its loader")
+	}
+	check := func(sessionID string, cfg ConfigState, available bool) {
+		t.Helper()
+		prompt := a.sessionSystemPrompt(sessionID, cfg, skills)
+		ctx := withBuiltinToolAvailability(t.Context(), a.buildToolsForSession(sessionID, cfg))
+		toolAvailable := !builtinToolDisabled(ctx, cfg, "skill")
+		if strings.Contains(prompt, name) != available || toolAvailable != available {
+			t.Fatalf("skill listing and tool must agree for %s (available=%t)", sessionID, available)
+		}
+		if got := len(a.sessionRequestPrefixes[sessionID].skills); (got != 0) != available {
+			t.Fatalf("unexpected frozen skill count %d for %s", got, sessionID)
+		}
+	}
+	check("existing", on, true)
+	check("new", off, false)
+	a.refreshSessionPromptPrefix("existing")
+	check("existing", off, true)
 }
 
 func TestManualSkillRefreshReadsDiskBeforeTTL(t *testing.T) {
@@ -478,6 +514,40 @@ func TestSaveSkillWritesUserSkillAndListsIt(t *testing.T) {
 	}
 	if sk.Dir != filepath.Dir(path) {
 		t.Fatalf("dir = %q, want %q", sk.Dir, filepath.Dir(path))
+	}
+}
+
+func TestSaveUserSkillUsesSharedDirectoryLock(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	root := filepath.Join(home, agentsSkillsSubdir)
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lock := flock.New(filepath.Join(root, ".ally-write.lock"))
+	locked, err := lock.TryLock()
+	if err != nil || !locked {
+		t.Fatalf("hold user skill lock = %v, %v", locked, err)
+	}
+	t.Cleanup(func() { _ = lock.Unlock() })
+
+	a := newIsolatedChatTestApp(t)
+	draft := SkillDraft{Name: "shared-user-skill", Description: "shared save", Content: "example"}
+	path := filepath.Join(root, draft.Name, "SKILL.md")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Millisecond)
+	defer cancel()
+	if _, err := a.saveSkill(ctx, draft); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("save while locked returned %v, want a deadline error", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("blocked save changed the destination: %v", err)
+	}
+	if err := lock.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.SaveSkill(draft); err != nil || got != path {
+		t.Fatalf("retry returned %q, %v, want %q", got, err, path)
 	}
 }
 

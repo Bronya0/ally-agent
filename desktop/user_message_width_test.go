@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,9 +13,10 @@ func TestUserMessageLongTextStaysInContentColumn(t *testing.T) {
 		a := &desktop{}
 		conv := &conversation{ID: "long-prompt"}
 		conv.uiState().PromptOpen = map[int]bool{0: true}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(a.theme())
-			ui.Column(c).Width(600).Children(func() { a.userMessage(c, conv, 0, map[string]any{"content": content}) })
+			ui.Column().Style(s.Width(600)).Children(func() { a.userMessage(conv, 0, map[string]any{"content": content}) })
 		}, 600, 500)
 		bubble, ok := tt.Find("用户消息")
 		if !ok || bubble.X < 0 || bubble.X+bubble.W > 601 || bubble.W > 511 || bubble.H < 60 {

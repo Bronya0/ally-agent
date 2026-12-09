@@ -56,6 +56,9 @@ func TestSessionAffinityWireCustomHeadersOverrideDefaults(t *testing.T) {
 							_, _ = w.Write([]byte(`{"error":{"message":"test complete","type":"invalid_request_error"}}`))
 						}))
 						cfg := protocolConfig(server.URL, format)
+						// 这里验的是发出去的请求头，与重试无关；把预算清零，一个 400
+						// 才能恰好对应一次探针，请求数断言才有意义。
+						cfg.LLMRetries = 0
 						cfg.responsesPromptCacheKey = key
 						cfg.SendSessionIDHeader = state.sessionID
 						cfg.SendXSessionIDHeader = state.xSessionID

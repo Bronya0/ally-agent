@@ -18,7 +18,8 @@ var kitMessages = map[string][4]string{
 	"复制错误全文": {"Copy full error", "复制错误全文", "エラー全文をコピー", "전체 오류 복사"},
 }
 
-func kitText(c *ui.Context, source string) string {
+func kitText(source string) string {
+	c := ui.Current()
 	translations, ok := kitMessages[source]
 	if !ok {
 		return source

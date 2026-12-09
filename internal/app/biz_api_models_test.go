@@ -3,6 +3,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,7 +45,7 @@ func TestAPIModelsPatchPreservesRedactedAndOmittedFields(t *testing.T) {
 	if !reflect.DeepEqual(a.config.Models[0], original) {
 		t.Fatal("redacted round trip changed omitted fields or credentials")
 	}
-	for _, tokenParam := range []string{"max_completion_tokens", "auto", "max_tokens"} {
+	for _, tokenParam := range []string{"max_completion_tokens", "auto", "max_tokens", "omit"} {
 		body, _ := json.Marshal(map[string]any{"index": 0, "model": map[string]any{"tokenParam": tokenParam, "maxTokens": 0, "visionCapable": false}})
 		rec, payload = apiRequest(t, h, "POST", "/api/v1/models", "", string(body))
 		apiRequireOK(t, rec, payload)
@@ -235,27 +236,40 @@ func TestAPIModelsRejectAlternateCasingAndUnknownFields(t *testing.T) {
 	}
 }
 
-func TestAPIModelRejectsStaleIdentity(t *testing.T) {
+func TestAPIModelMutationsValidateSelection(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	a.config.Models = []ModelConfig{{ProviderName: "p", Model: "one"}, {ProviderName: "p", Model: "two"}}
 	handler := apiModelsTestHandler(a)
 	stale := modelIdentityToken(a.config.Models[0])
 	a.config.Models = a.config.Models[1:]
-	for _, tc := range []struct{ method, path, body string }{
-		{"DELETE", "/api/v1/models/0", ""},
-		{"POST", "/api/v1/models", `{"index":0,"model":{"displayName":"wrong"}}`},
-		{"POST", "/api/v1/models/activate", `{"index":0}`},
+	before := cloneConfig(a.config)
+	for _, selection := range []struct {
+		name, identity string
+		index, status  int
+	}{
+		{"stale", stale, 0, http.StatusConflict},
+		{"missing", "", 0, http.StatusConflict},
+		{"negative", stale, -1, http.StatusBadRequest},
+		{"out of bounds", stale, 1, http.StatusBadRequest},
 	} {
-		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
-		req.Header.Set("X-Model-Identity", stale)
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-		if rec.Code != http.StatusConflict {
-			t.Fatalf("%s %s: %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
-		}
-	}
-	if len(a.config.Models) != 1 || a.config.Models[0].Model != "two" || a.config.Models[0].DisplayName != "" || a.config.LastUsedModel != nil {
-		t.Fatal("stale request changed configuration")
+		t.Run(selection.name, func(t *testing.T) {
+			for _, tc := range []struct{ method, path, body string }{
+				{"DELETE", fmt.Sprintf("/api/v1/models/%d", selection.index), ""},
+				{"POST", "/api/v1/models", fmt.Sprintf(`{"index":%d,"model":{"displayName":"wrong"}}`, selection.index)},
+				{"POST", "/api/v1/models/activate", fmt.Sprintf(`{"index":%d}`, selection.index)},
+			} {
+				req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+				req.Header.Set("X-Model-Identity", selection.identity)
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				if rec.Code != selection.status {
+					t.Fatalf("%s %s: %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
+				}
+				if !reflect.DeepEqual(a.config, before) {
+					t.Fatal("rejected selection changed configuration")
+				}
+			}
+		})
 	}
 }
 

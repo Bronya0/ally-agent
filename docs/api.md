@@ -160,7 +160,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 |------|------|
 | `status` | `running` / `compacting` / `done` / `error` / `cancelled`；结束状态在本进程记录，重启后无记录回落 `done`（仅表示当前空闲） |
 | `runId` / `error` | 当前或最近一次 run ID / 最近运行错误（无记录时为空） |
-| `result` | 后端历史中最近一条有正文、且不带工具调用的 assistant 消息；没有回答时为空。运行中可能是上一轮或当前已保存的中间结果；只有结合 `status` 才能判断是否完成 |
+| `result` | 后端历史中最近的答复正文。单独发送的答复和与成功的 `suggest` 同轮发送的答复都可以读取。没有答复时为空。运行中读取最近已保存的结果，当前运行进度见 `status` |
 | `updatedAt` | 快照更新时间（毫秒） |
 
 ### `GET /api/v1/sessions/{id}/messages` — 获取完整消息快照
@@ -193,9 +193,21 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 |------|------|------|------|
 | `message` | string | 是* | 消息文本；运行中排队追加 |
 | `attachments` | array | 否 | 空闲和运行中均接收；每项 `{name,type?,size?,kind?,dataUrl?,text?,filePath?}`，kind 为 image/text/file，图片使用 data URL |
-| `modelIndex` | int | 否 | 本回合使用 `GET /models` 的指定条目；缺省用最近使用模型，不更改全局模型选择；运行中携带此字段返回 409 |
+| `modelIndex` | int | 否 | 本轮主代理使用 `GET /models` 的指定条目，省略时使用最近使用模型 |
+| `subagentModelIndex` | int | 否 | 本轮子代理使用 `GET /models` 的指定条目及其思考强度，省略时跟随本轮主代理 |
 
 *带 `attachments` 时 `message` 可为空；否则必填。
+
+模型索引只在会话空闲时生效。显式传入 `modelIndex` 时，将对应条目的 `identity` 放入请求头 `X-Model-Identity`。显式传入 `subagentModelIndex` 时，将其条目的 `identity` 放入请求头 `X-Subagent-Model-Identity`。两项可独立传入，选择仅对本轮生效。
+
+例如，使用最近使用模型作为主代理，并为本轮子代理选择索引为 `1` 的模型。
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H "X-Subagent-Model-Identity: $SUBAGENT_IDENTITY" \
+  -d '{"message":"请让子代理复查方案","subagentModelIndex":1}' \
+  "$BASE/sessions/$SID/messages"
+```
 
 自动判断逻辑（与界面一致）：
 
@@ -206,7 +218,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 
 新回合的工作区与附加根目录取自该会话，不随用户当前打开的工作区变化。运行中可同时追加文本与附件，在下一步边界注入；压缩中不能启动新回合。会话必须先创建，不存在返回 404。
 
-错误：400 配置不完整（未配置模型/API Key/工作区）或消息为空；409 运行中排队失败（队列满）。
+主代理配置不完整、消息为空或模型索引非法时返回 400。模型身份缺失或过期、运行中指定模型或追加消息失败（如队列满）时返回 409。
 
 ### `POST /api/v1/sessions/{id}/cancel` — 终止会话当前运行
 
@@ -258,7 +270,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 | `models[].hasApiKey` / `apiKeyCount` | 密钥配置状态（**响应永不回传密钥明文**） |
 | `models[].customHeaderNames` | 该条目自定义请求头的键名列表（**只回传键名，永不回传值**，值可能携带网关凭据） |
 
-`identity` 是该条目**当前内容的指纹**（不含密钥本身）：任何字段被改过它都会变，旧 `identity` 一律返回 409。这是有意的破坏性变更：调用方要先 `GET /models` 取最新 `identity` 再写请求头。不带 `modelIndex` 的请求不受影响。
+`identity` 是条目当前配置的指纹，API Key 和密钥池不参与计算。按索引选用或编辑模型时，先用 `GET /models` 取得对应条目的最新 `identity`，再写入该操作要求的请求头。指纹不匹配时返回 409。
 
 ### `POST /api/v1/models` — 新建或更新模型配置
 
@@ -280,7 +292,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 | `apiKey` | string | 否 | 密钥；多 key 用 `apiKeys` 数组（首个优先） |
 | `apiKeys` | string[] | 否 | 密钥池 |
 | `maxTokens` / `contextWindow` | int | 否 | 输出上限 / 上下文窗口 |
-| `reasoningTag` / `reasoningEffort` / `tokenParam` | string | 否 | 推理内容标签 / 思考强度（`auto`/`off`/`low`/`medium`/`high`/`xhigh`/`max`；`off` 表示关闭思考，`auto` 交给供应商决定）/ token 参数风格（`auto`/`max_tokens`/`max_completion_tokens`） |
+| `reasoningTag` / `reasoningEffort` / `tokenParam` | string | 否 | 推理内容标签 / 思考强度（`auto`/`off`/`low`/`medium`/`high`/`xhigh`/`max`；`off` 表示关闭思考，`auto` 交给供应商决定）/ token 参数风格（`auto`/`max_tokens`/`max_completion_tokens`/`omit`；`omit` 在 OpenAI Chat 和 Responses 协议中不发送输出上限） |
 | `customHeaders` | object | 否 | 自定义请求头（`{"X-Api-Version": "2023-06-01"}`），随该模型每个 API 请求发送；可覆盖 Authorization/User-Agent，Host/Content-Length 等传输层头部会被丢弃，最多 32 条 |
 
 更新按字段合并：未提供的字段（含密钥与自定义请求头）保留。显式空字符串或空集合可清空；提供 `apiKey` 会替换原密钥池，提供 `apiKeys` 会替换单密钥。保留显式 `max_tokens` / `max_completion_tokens` / `auto` 选择，不因编辑自动改写。配置字段名按文档大小写书写（如 `apiKey`，不能写成 `APIKey`）；错误大小写返回 400，避免密钥合并歧义；`GET` 返回的只读字段（`index`、`hasApiKey`、`apiKeyCount`、`customHeaderNames`）可以原样回传、写回时忽略，其余未知字段返回 400。重复的供应商、模型 ID、OAuth 账号身份返回 409。响应 `data`：`{ "index": 2 }`。
@@ -405,14 +417,42 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 
 ## 上下文与统计
 
+### `GET /api/v1/settings`、`PUT /api/v1/settings` — 实例运行设置
+
+GET 查询，PUT 只修改提供的字段，返回更新后的设置；`null`、未知字段和无效值返回 400。可以将 GET 结果原样传回 PUT：只读 `proxyHasCredentials` 会被忽略。代理 URL 含用户名或密码时，GET 不返回 `proxyUrl`，并将 `proxyHasCredentials` 设为 `true`；省略 `proxyUrl` 保留已有凭据，显式传入新 URL 则替换原值，空字符串清除。手动模式需要有效代理地址。
+
+| 字段 | 含义 |
+|------|------|
+| `proxyMode`、`proxyUrl`、`proxyNoProxy` | 代理模式 `off` / `system` / `manual`、代理地址和例外地址。变更复用现有代理连接刷新及 MCP 重连流程。 |
+| `userAgent` | 出站请求的 User-Agent；空字符串使用默认值。 |
+| `sendSessionIdHeader`、`sendXSessionIdHeader` | 是否发送对应的会话亲和请求头，布尔值。 |
+| `llmRetries` | 模型请求重试次数，0 表示不重试，默认 6 次，范围 0–10。 |
+| `toolConcurrency` | 单次工具批次的并发上限，范围 1–16；不限制并发会话数。 |
+| `autoValidationPython`、`autoValidationGo`、`autoValidationJavaScript`、`autoValidationTypeScript`、`autoValidationVue`、`autoValidationJava`、`autoValidationJson`、`autoValidationYaml`、`autoValidationXml` | 各语言文件写入后的自动校验开关，布尔值。 |
+| `autoUpdate` | 桌面端自动下载更新的偏好，布尔值。无头模式不运行桌面更新检查或自动安装流程。 |
+
+设置保存在实例配置中；已启动的模型调用或任务沿用它启动时取得的配置。上下文加载、全局提示词和自动压缩仍通过下面的 `/context/settings` 管理。
+
 ### `GET /api/v1/context/settings` — 查询自动加载选择
 
-返回 `options[]`（`id`、`label`、`description`、`enabled`）、`disabledContext`、`disabledTools`、`customPrompt`。
+返回 `options[]`（`id`、`label`、`description`、`enabled`）、`disabledContext`、`disabledTools`、`customPrompt`，以及下表中的自动压缩设置。
 不返回模型密钥、SSH 凭据或完整系统提示词。
 
 ### `PUT /api/v1/context/settings` — 修改上下文设置
 
-请求可选字段：`disabledContext: string[]`、`disabledTools: string[]`、`customPrompt: string`，至少提供一个。
+请求可选字段包括 `disabledContext: string[]`、`disabledTools: string[]`、`customPrompt: string`，以及以下自动压缩设置。GET 查询、PUT 修改：
+
+| 字段 | 可选值 / 范围 | 说明 |
+|------|---------------|------|
+| `autoCompactMethod` | `recent` / `summary` | 达到阈值时优先本地快速压缩或使用模型总结；默认 `recent`。快速压缩效果不足时回退总结；供应商上下文溢出恢复使用总结。 |
+| `compactThresholdMode` | `ratio` / `tokens` | 按模型上下文窗口比例或固定 Token 数触发。 |
+| `compactThreshold` | 0.2–0.95 | 比例阈值，仅 `ratio` 模式生效。 |
+| `compactThresholdTokens` | 1–10000000 | Token 阈值，仅 `tokens` 模式生效；默认 300000。 |
+| `compactTimeoutSeconds` | 30–3600 | 模型总结压缩超时秒数；默认 180。 |
+
+例如 `{"autoCompactMethod":"summary","compactThresholdMode":"tokens","compactThresholdTokens":120000,"compactTimeoutSeconds":240}`。未提供的压缩字段保留原值，非法值返回 400；两个阈值分别保存，切换模式不会清除另一个。自动压缩配置用于后续启动的回合，运行中的回合继续使用启动时的配置。
+
+更新时至少提供一个可编辑字段。
 未提供字段保留；显式 `[]` 清空禁用项，空字符串清空自定义提示词，`null` 和未知字段/名称返回 400。GET 返回的只读 `options` 可以原样回传，保存时忽略，不计入至少一个可编辑字段的要求。
 核心文件与命令工具不能被禁用，复用现有规范化规则。
 选择对新会话生效，现有会话保持首次请求的选择，压缩重建也沿用该选择；快照在内存中，释放后清理。
@@ -421,7 +461,16 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 
 返回 `ContextBreakdown`，含总量、系统提示词、工具、消息、测量值和分类估算。
 `mcpCatalog` 是会话上下文中已注入的 MCP 目录 Token 估算，按需查询的 Schema 计入 `toolResults`。旧字段 `mcpToolSchemas` 保留为 0。查询不提前冻结配置。
+`workspaceHandoff` 是本会话可发送的上次会话交接 Token 估算，计入 `estimated`。首轮捕获的交接在同一主工作区且预算足够时发送。成功压缩并保存改写后的历史、删除来源会话或因上下文溢出丢弃交接后，该字段省略。
 不存在返回 404。
+
+### `GET /api/v1/sessions/{id}/usage` — 查询会话和任务用量
+
+返回 `sessionId`、`sessionUsage` 和 `context`。`sessionUsage` 是该会话已记录的模型用量汇总；`context` 与 `/context` 的当前上下文统计相同。可带 `?runId=<runId>`，额外返回 `runId` 和 `runUsage`，按发送消息时返回的运行 ID 统计该次任务。未知 runId 返回零用量，不表示任务一定存在。
+
+用量包括 `inputTokens`、`outputTokens`、`totalTokens`、`cacheHitTokens`、`cacheMissTokens`、`cacheWriteTokens`、`requests`、`avgPerRequest` 和 `cacheHitRate`。包含归属于该会话或运行的主代理、子代理及模型总结压缩；手动压缩归入会话，不归入某次运行。缓存写入属于未命中的一部分，不应重复加到总量。供应商未提供输入、缓存命中或缓存写入用量时无法补出；未提供输出用量时可能使用估算，未提供缓存未命中数量时会依据输入与命中数推算。
+
+该接口复用统计页面的有界异步记录：只包含升级后带会话身份的记录，历史旧记录不可按会话追溯；最多保留最近 90 天且受记录数量上限约束，高负载时队列可能丢弃统计。启动时统计数据后台加载，刚启动时查询可能尚未完整。它适合用量观测，不作为计费账本或完整审计记录。
 
 ### `POST /api/v1/sessions/{id}/compact/fast` — 本地快速压缩
 
@@ -430,7 +479,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 
 ### `GET /api/v1/stats/tokens` — 查询 Token 统计
 
-返回现有统计汇总、每日和工作区统计；统计模块未初始化返回 503。
+直接返回 Token 统计页面使用的数据：`summaryToday`、`summary7Days`、`summaryMonth`、`daily`（最近 30 天）、`monthDaily`、`workspaceWeek`、`workspaceMonth`、`modelWeek` 和 `modelMonth`。`summary7Days` 是含今天的最近 7 天；`workspaceWeek` 和 `modelWeek` 按本周（周一至今）统计。统计模块未初始化返回 503。
 
 ## 技能刷新与 MCP 重连
 

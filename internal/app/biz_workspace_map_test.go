@@ -8,77 +8,13 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"testing"
 )
-
-// TestWorkspaceMapFoldingAndSize 验证：目录直接子项超过预算后折叠为
-// "+N more files"，文件显示大小，目录节点保留。
-func TestWorkspaceMapFoldingAndSize(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	sub := filepath.Join(root, "sub")
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 60; i++ {
-		name := "f" + string(rune('a'+i/26)) + string(rune('a'+i%26))
-		if err := os.WriteFile(filepath.Join(sub, name), []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ctx := buildWorkspaceMapContext(root)
-	if !strings.Contains(ctx, "+10 more files") {
-		t.Fatalf("expected fold placeholder, got:\n%s", ctx)
-	}
-	if !strings.Contains(ctx, "sub/") {
-		t.Fatalf("expected sub dir node, got:\n%s", ctx)
-	}
-	if !strings.Contains(ctx, "1 B") {
-		t.Fatalf("expected file size display, got:\n%s", ctx)
-	}
-}
-
-// TestWorkspaceMapRootPlaceholderIndent 验证根目录直接子项超预算时，
-// 折叠占位以 0 级缩进显示（不缩进、不跑到错误层级）。
-func TestWorkspaceMapRootPlaceholderIndent(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	for i := 0; i < 60; i++ {
-		name := "file" + string(rune('a'+i/26)) + string(rune('a'+i%26))
-		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ctx := buildWorkspaceMapContext(root)
-	if !strings.Contains(ctx, "\n- +10 more files\n") {
-		t.Fatalf("expected root fold placeholder line, got:\n%s", ctx)
-	}
-}
-
-// The automatically injected tree exposes paths and sizes, never file bodies.
-func TestWorkspaceMapEnvFilesAreOrdinaryPaths(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	names := []string{".env", ".env.local", ".env.production", ".env.example"}
-	for _, name := range names {
-		if err := os.WriteFile(filepath.Join(root, name), []byte("SECRET=never-inject-this"), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	output := buildWorkspaceMapContext(root)
-	for _, name := range names {
-		if !strings.Contains(output, name) {
-			t.Fatalf("missing file path %s", name)
-		}
-	}
-	if strings.Contains(output, "SECRET=never-inject-this") {
-		t.Fatal("tree exposed file contents")
-	}
-}
 
 // TestListFilesSkipsIgnoredByDefault 验证模型侧默认行为（includeIgnored=false）：
 // node_modules（硬编码兜底）与 .gitignore 命中路径被整棵跳过，正常源码保留；
@@ -180,19 +116,6 @@ func TestListFilesMetadataUsesHiddenDirectoryRules(t *testing.T) {
 	}
 }
 
-// TestWorkspaceMapZeroByteFileShowsSize 验证 0 字节文件也显示大小（"0 B"）。
-func TestWorkspaceMapZeroByteFileShowsSize(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "empty.txt"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ctx := buildWorkspaceMapContext(root)
-	if !strings.Contains(ctx, "empty.txt  0 B") {
-		t.Fatalf("expected 0 B size display, got:\n%s", ctx)
-	}
-}
-
 // TestWorkspaceMapDeepDirsPruned 验证超过 maxDepth 的目录节点不插入
 // （深层目录链不会吃光全局配额），但 maxDepth 内的目录节点保留。
 func TestWorkspaceMapDeepDirsPruned(t *testing.T) {
@@ -202,63 +125,29 @@ func TestWorkspaceMapDeepDirsPruned(t *testing.T) {
 	if err := os.MkdirAll(deep, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(deep, "f.txt"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	ctx := buildWorkspaceMapContext(root)
-	for _, want := range []string{"a/", "b/", "c/"} {
+	for _, want := range []string{"- a/", "- b/", "- c/"} {
 		if !strings.Contains(ctx, want) {
 			t.Fatalf("expected dir node %s, got:\n%s", want, ctx)
 		}
 	}
-	// 只检查树条目行（头部说明文本含 "ignored/heavy" 等，不能全文匹配）。
-	for _, line := range strings.Split(ctx, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "- d/") || strings.HasPrefix(trimmed, "- e/") {
-			t.Fatalf("deep dir node must not appear, got line %q", line)
-		}
+	if strings.Contains(ctx, "- d/") || strings.Contains(ctx, "- e/") {
+		t.Fatalf("directories below the depth limit appeared:\n%s", ctx)
 	}
 }
 
-// TestWorkspaceMapGlobalLimitStillHolds 验证全局 320 硬停仍然生效：
-// 多个大目录叠加后条目超限，map 标记 truncated=true（折叠递增不得绕过硬停）。
 func TestWorkspaceMapGlobalLimitStillHolds(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	for d := 0; d < 7; d++ {
-		dir := filepath.Join(root, "dir"+string(rune('0'+d)))
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+	for d := 0; d <= workspaceMapLimit; d++ {
+		dir := filepath.Join(root, fmt.Sprintf("dir-%03d", d))
+		if err := os.Mkdir(dir, 0o755); err != nil {
 			t.Fatal(err)
-		}
-		for i := 0; i < 60; i++ {
-			name := "f" + string(rune('a'+i/26)) + string(rune('a'+i%26))
-			if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
-				t.Fatal(err)
-			}
 		}
 	}
 	ctx := buildWorkspaceMapContext(root)
-	if !strings.Contains(ctx, "truncated=true") {
-		t.Fatalf("expected truncated=true under global limit, got:\n%s", ctx)
-	}
-}
-
-// TestFormatMapFileSize 验证大小格式：B/KB/MB 边界。
-func TestFormatMapFileSize(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		in   int64
-		want string
-	}{
-		{0, "0 B"},
-		{500, "500 B"},
-		{2048, "2 KB"},
-		{3 * 1024 * 1024, "3.0 MB"},
-	}
-	for _, c := range cases {
-		if got := formatMapFileSize(c.in); got != c.want {
-			t.Errorf("formatMapFileSize(%d) = %q, want %q", c.in, got, c.want)
-		}
+	if got := strings.Count(ctx, "\n- "); got != workspaceMapLimit {
+		t.Fatalf("workspace map listed %d directories, want %d", got, workspaceMapLimit)
 	}
 }
 

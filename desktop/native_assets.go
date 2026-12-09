@@ -7,12 +7,15 @@ import (
 
 	"ally-dev/resources"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 var originalRailIcons = func() map[string]*ui.SVG {
 	result := map[string]*ui.SVG{}
-	for _, name := range []string{"chat", "skills", "mcp", "models", "ssh", "tasks", "stats", "plugins", "settings", "history", "github", "folderopen"} {
+	// ssh 不在表里：它用 theme.go 里自绘的 sshGlyph，和对话里的 SSH 命令分组
+	// 同一个形状。
+	for _, name := range []string{"chat", "skills", "mcp", "models", "tasks", "stats", "plugins", "settings", "history", "github", "folderopen"} {
 		directory := "antd"
 		switch name {
 		case "skills", "models", "tasks", "plugins", "folderopen":
@@ -103,11 +106,22 @@ func decodeAvatarStyle(style string) map[string]*ui.Bitmap {
 	return result
 }
 
+func (a *desktop) avatarSelection() *ui.Signal[string] {
+	if a.avatarChoice == nil {
+		a.avatarChoice = ui.NewSignal(a.prefs.Avatar)
+	}
+	return a.avatarChoice
+}
+
 func (a *desktop) selectAvatarStyle(style string) {
 	if style != "custom" {
 		a.customAvatar = nil
 	}
 	a.prefs.Avatar = style
+	if a.avatarChoice != nil {
+		a.avatarChoice.Set(style)
+	}
+	a.touchUI("settings-pet")
 	a.savePrefs()
 	a.avatarLoadID++
 	id := a.avatarLoadID
@@ -120,7 +134,7 @@ func (a *desktop) selectAvatarStyle(style string) {
 			a.win.Update(func() {
 				if !a.closing && id == a.avatarLoadID {
 					a.customAvatar = bitmap
-					a.invalidatePet()
+					a.invalidateAvatar()
 				}
 			})
 		}()
@@ -134,7 +148,7 @@ func (a *desktop) selectAvatarStyle(style string) {
 		a.win.Update(func() {
 			if !a.closing && id == a.avatarLoadID {
 				a.avatarPoses = poses
-				a.invalidatePet()
+				a.invalidateAvatar()
 			} else {
 				releaseAvatarPoses(poses)
 			}
@@ -146,9 +160,10 @@ var eyeArtwork = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg"
 
 // The welcome and pet windows use the same artwork and animation state. Only
 // one surface asks for animation frames; the other paints a fixed idle pose.
-func (a *desktop) avatarDrawing(c *ui.Context) ui.Element {
+func (a *desktop) avatarDrawing() ui.Element {
+	c := ui.Current()
 	reducedMotion := c.Preferences().ReduceMotion
-	return ui.Box(c.Key("welcome-avatar-art")).Size(140, 140).Draw(func(p *ui.Painter, r ui.Rect) {
+	return ui.Box().Key("welcome-avatar-art").Style(s.Width(140), s.Height(140)).Draw(func(p *ui.Painter, r ui.Rect) {
 		a.paintAvatar(p, r, reducedMotion, a.avatarAnimationEnabled(avatarOnWelcome))
 	})
 }

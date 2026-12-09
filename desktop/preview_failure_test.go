@@ -146,17 +146,17 @@ func TestPreviewRendererFailureRequiresExplicitRebuild(t *testing.T) {
 	pool := previewPool{entries: map[string]*previewEntry{req.Key: {request: req, surface: p}}}
 	b.gone("crashed")
 	pumpPreview(t, queue, func() bool { return p.state.err != nil })
-	if !p.IsDestroyed() || b.destroys != 1 || !pool.matches([]previewRequest{req}) {
+	if !p.IsDestroyed() || b.destroys != 1 || !pool.matches([]previewRequest{req}, time.Now()) {
 		t.Fatal("broken realm was not destroyed or failure causes automatic rebuilds")
 	}
 	creates := 0
 	create := func() (previewSurface, error) { creates++; return &fakePreviewSurface{}, nil }
-	pool.sync([]previewRequest{req}, create)
+	pool.sync([]previewRequest{req}, time.Now(), create)
 	if creates != 0 {
 		t.Fatal("failed chart retried without user action")
 	}
 	pool.retry(req)
-	pool.sync([]previewRequest{req}, create)
+	pool.sync([]previewRequest{req}, time.Now(), create)
 	if creates != 1 || pool.entries[req.Key].surface == p {
 		t.Fatal("retry did not replace broken realm")
 	}

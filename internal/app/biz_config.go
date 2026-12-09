@@ -64,6 +64,7 @@ func defaultConfigState() ConfigState {
 	// （见 ConfigState 的注释），一条模型都没有时就是空的。前端"未配置模型"
 	// 的占位显示由 utils/config.mjs 的 placeholderModel 提供，不进配置。
 	cfg := ConfigState{
+		LLMRetries:            defaultLLMRetries,
 		ToolConcurrency:       defaultToolConcurrency,
 		AllowPrivateNetwork:   boolPtr(true),
 		SendSessionIDHeader:   boolPtr(true),
@@ -796,6 +797,9 @@ func (a *App) saveSettingsConfig(update func(*ConfigState) error) error {
 
 func (a *App) TestModelConnection(model ModelConfig) error {
 	cfg := a.configForModelEntry(model)
+	// 连接测试只报告第一次响应。默认的重试预算会把一个确定性 400 退避成
+	// 半分钟才报错，用户看到的是「点了没反应」；配错 key/地址该立刻说清楚。
+	cfg.LLMRetries = 0
 	if cfg.Model == "" {
 		return errors.New("model is required")
 	}
@@ -900,6 +904,29 @@ func modelEntryFromLegacyFields(legacy ConfigState) ModelConfig {
 	}
 	syncModelAPIKeyFields(&entry)
 	return entry
+}
+
+func sameModelIdentity(a, b ModelIdentity) bool {
+	return strings.EqualFold(strings.TrimSpace(a.ProviderName), strings.TrimSpace(b.ProviderName)) && strings.EqualFold(strings.TrimSpace(a.Model), strings.TrimSpace(b.Model)) && a.OAuthAccountID == b.OAuthAccountID
+}
+
+// replaceModelEntry keeps the saved subagent override attached to the entry
+// through identity changes in either the native editor or the API.
+func replaceModelEntry(cfg *ConfigState, index int, model ModelConfig) {
+	previous := identityOfModel(cfg.Models[index])
+	cfg.Models[index] = model
+	if selection := cfg.LastSubagentModel; selection != nil && sameModelIdentity(selection.Model, previous) {
+		selection.Model = identityOfModel(model)
+	}
+}
+
+func exactModelIndex(models []ModelConfig, id ModelIdentity) int {
+	for i, m := range models {
+		if sameModelIdentity(identityOfModel(m), id) {
+			return i
+		}
+	}
+	return -1
 }
 
 // modelIndexByIdentity 按身份定位 models[] 里的一条：先 provider + model 全匹配

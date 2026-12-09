@@ -3,48 +3,7 @@ package desktop
 
 import (
 	"slices"
-
-	"github.com/egoist/mygo/ui"
 )
-
-// MyGo keeps registered handle bindings until the window closes and visits
-// them each frame. Reuse the handles of rows leaving this page instead of
-// registering one for every prompt/search row in an all-day conversation.
-func pruneTranscriptHandles(t *conversation, start, end int) {
-	st := t.uiState()
-	for index, handle := range st.PromptHandles {
-		if index >= start && index < end {
-			continue
-		}
-		delete(st.PromptHandles, index)
-		// A searched prompt shares its handle with the prompt navigator.
-		if st.Search.handles[index] == handle {
-			delete(st.Search.handles, index)
-		}
-		if handle != nil {
-			st.transcriptHandlePool = append(st.transcriptHandlePool, handle)
-		}
-	}
-	for index, handle := range st.Search.handles {
-		if index >= start && index < end {
-			continue
-		}
-		delete(st.Search.handles, index)
-		if handle != nil {
-			st.transcriptHandlePool = append(st.transcriptHandlePool, handle)
-		}
-	}
-}
-
-func takeTranscriptHandle(st *chatUI) *ui.Handle {
-	if n := len(st.transcriptHandlePool); n > 0 {
-		handle := st.transcriptHandlePool[n-1]
-		st.transcriptHandlePool[n-1] = nil
-		st.transcriptHandlePool = st.transcriptHandlePool[:n-1]
-		return handle
-	}
-	return &ui.Handle{}
-}
 
 // rowKind is the one answer to "who draws message i". The transcript renderer,
 // the history pager and restored scroll offsets all ask it, so a message that
@@ -63,6 +22,8 @@ const (
 	rowReadGroup
 	// rowCommandGroup: the same mixed tool run when it starts with a command.
 	rowCommandGroup
+	// rowSSHCommandGroup: consecutive SSH commands targeting one node.
+	rowSSHCommandGroup
 )
 
 // transcriptRows answers "who draws what" in one pass over the messages, so a
@@ -81,7 +42,10 @@ type transcriptRows struct {
 	// transcript order.
 	children map[string][]int
 	// nested marks the sub-agent rows a parent's tool card already draws.
-	nested map[int]bool
+	nested map[int]string
+	// SSH heads carry the group range. Followers and calls awaiting arguments have a zero group.
+	sshCommands map[int]sshCommandGroup
+	sshTail     int // active group head plus one, or zero between groups
 }
 
 // newTranscriptRows collects the rows that belong to another row. A sub-agent
@@ -143,13 +107,15 @@ func (r *transcriptRows) attachTail(start int) {
 			parent = r.agents[str(m, "subId")]
 		}
 		if parent == "" {
+			r.attachSSHCommand(i, m)
 			continue
 		}
+		r.sshTail = 0
 		if r.children == nil {
-			r.children, r.nested = map[string][]int{}, map[int]bool{}
+			r.children, r.nested = map[string][]int{}, map[int]string{}
 		}
 		r.children[parent] = append(r.children[parent], i)
-		r.nested[i] = true
+		r.nested[i] = parent
 	}
 }
 
@@ -187,7 +153,7 @@ func (r *transcriptRows) foldsInto(i int) bool {
 	if i <= 0 || i >= len(r.t.Messages) {
 		return false
 	}
-	if r.nested[i] {
+	if r.nested[i] != "" {
 		return true
 	}
 	m, prev := r.t.Messages[i], r.t.Messages[i-1]
@@ -197,26 +163,74 @@ func (r *transcriptRows) foldsInto(i int) bool {
 	return isFoldableToolGroupItem(prev) && isFoldableToolGroupItem(m)
 }
 
+// An empty assistant record is invisible even between two tool batches.
+func emptyAssistantRow(m map[string]any) bool {
+	_, welcome := m["welcome"]
+	return !welcome && str(m, "content") == "" && messageAttachmentCount(m) == 0
+}
+
+func (r *transcriptRows) attachSSHCommand(i int, m map[string]any) {
+	switch str(m, "role") {
+	case "assistant":
+		if !emptyAssistantRow(m) {
+			r.sshTail = 0
+		}
+		return
+	case "user", "notice", "subagent":
+		r.sshTail = 0
+		return
+	}
+	if !isToolRecord(m) || readGrepGroupName(m) != "remote_run_command" || isMCPDisplayTool(m) {
+		r.sshTail = 0
+		return
+	}
+	if r.sshCommands == nil {
+		r.sshCommands = make(map[int]sshCommandGroup)
+	}
+	if sshCommandAwaitingArgs(m) {
+		// Defer the row until its node is known. A temporary standalone
+		// tree would disappear when the completed call joins its neighbor.
+		r.sshCommands[i] = sshCommandGroup{}
+		r.sshTail = 0
+		return
+	}
+	alias := sshCommandAlias(m)
+	if head := r.sshTail - 1; head >= 0 && alias != "" {
+		group := r.sshCommands[head]
+		if group.alias == alias {
+			group.end = i + 1
+			group.count++
+			r.sshCommands[head] = group
+			r.sshCommands[i] = sshCommandGroup{}
+			return
+		}
+	}
+	r.sshCommands[i] = sshCommandGroup{alias: alias, count: 1, end: i + 1}
+	r.sshTail = i + 1
+}
+
 // kindAt reports how message i appears: a run of folded tool calls keeps one
 // group card, on its head, so every other member of the run draws nothing.
 func (r *transcriptRows) kindAt(i int) rowKind {
 	m := r.t.Messages[i]
-	if r.nested[i] {
+	if r.nested[i] != "" {
 		return rowSkipped
 	}
 	switch role := str(m, "role"); {
 	case role == "assistant":
-		if _, ok := m["welcome"]; ok {
-			return rowPlain
-		}
-		// assistantMessage draws nothing without text and without attachments.
-		if str(m, "content") == "" && messageAttachmentCount(m) == 0 {
+		if emptyAssistantRow(m) {
 			return rowSkipped
 		}
 		return rowPlain
 	case role == "user", role == "notice", role == "subagent":
 		return rowPlain
 	case isToolRecord(m):
+		if group, ok := r.sshCommands[i]; ok {
+			if group.count == 0 {
+				return rowSkipped
+			}
+			return rowSSHCommandGroup
+		}
 		if r.foldsInto(i) {
 			return rowSkipped
 		}
@@ -234,6 +248,40 @@ func (r *transcriptRows) kindAt(i int) rowKind {
 	return rowPlain
 }
 
+// toolOwner resolves an update to the row that actually renders the card.
+// In particular, a subagent may be far from its parent's chronological index.
+func (r *transcriptRows) toolOwner(index int) int {
+	if index < 0 || index >= len(r.t.Messages) {
+		return -1
+	}
+	for hops := 0; r.nested[index] != ""; hops++ {
+		if hops >= 16 {
+			return -1
+		} // corrupt cyclic relationships do not own a card
+		p := r.t.toolCallIndex(r.nested[index])
+		if p < 0 || p == index {
+			return -1
+		}
+		index = p
+	}
+	if r.kindAt(index) != rowSkipped {
+		return index
+	}
+	if group, ok := r.sshCommands[index]; ok {
+		if group.count == 0 && sshCommandAwaitingArgs(r.t.Messages[index]) {
+			return -1
+		}
+	} else if !r.foldsInto(index) {
+		return -1
+	}
+	starts := r.t.blockStarts()
+	i, _ := slices.BinarySearch(starts, index)
+	if i == 0 {
+		return -1
+	}
+	return starts[i-1]
+}
+
 // startsBlock reports whether message i opens a history block: only a row that
 // actually draws starts one.
 func (r *transcriptRows) startsBlock(i int) bool {
@@ -243,10 +291,10 @@ func (r *transcriptRows) startsBlock(i int) bool {
 // roundStatsIfAny keeps a round's statistics when its row is skipped: the
 // numbers belong to the transcript, not to the message that happens to sit
 // there.
-func (a *desktop) roundStatsIfAny(c *ui.Context, t *conversation, i int, visible bool) {
+func (a *desktop) roundStatsIfAny(t *conversation, i int, visible bool) {
 	st := t.uiState()
 	if idx, ok := st.RoundAt[i]; ok {
-		a.roundStatsRow(c, t, idx, st.Round[idx], visible)
+		a.roundStatsRow(t, idx, st.Round[idx], visible)
 	}
 }
 

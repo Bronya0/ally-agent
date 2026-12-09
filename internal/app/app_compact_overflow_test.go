@@ -178,6 +178,7 @@ func runOverflowSessionInWorkspace(t *testing.T, baseURL, sessionID, workspace s
 	app.initialized = true // skip the disk bootstrap
 	app.stats = nil        // skip token-stat persistence
 	recorder := &compactRecorder{done: make(chan struct{})}
+	app.config.LLMRetries = 1
 	app.events = recorder
 	app.saveHistory(sessionID, []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: "first question"},

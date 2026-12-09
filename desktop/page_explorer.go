@@ -13,6 +13,7 @@ import (
 
 	backend "ally-dev/internal/app"
 	"errors"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -34,6 +35,11 @@ func editorShown(file *workspaceFile) bool {
 	return file != nil && file.PreviewPath == "" && file.PreviewHTML == "" && file.Document == nil && !file.MarkupPreview
 }
 
+const fileEditorToolbarHeight = 34
+
+// editorTabStripHeight is the document tab row above one editor group.
+const editorTabStripHeight = 36
+
 func fileNeedsWebView(file *workspaceFile) bool {
 	return file != nil && (file.PreviewPath != "" || file.PreviewHTML != "" || file.MarkupPreview)
 }
@@ -42,46 +48,33 @@ func inactiveWebViewPreviewPlaceholder(file *workspaceFile, allowed bool) bool {
 	return fileNeedsWebView(file) && !allowed
 }
 
-func (a *desktop) editorGroupView(c *ui.Context, root string, group int) {
+// editorGroupView draws one editor pane: its document tabs and the active file.
+func (a *desktop) editorGroupView(root string, group int) {
 	state := a.editorStates[workspaceKey(root)]
 	if state == nil || state.Groups[group] == nil || !editorLayoutHasGroup(state.Layout, group) {
 		return
 	}
 	pane := state.Groups[group]
-	headerBorder := c.Theme().Border
+	border := s.Palette.Border
 	if state.ActiveGroup == group {
-		headerBorder = c.Theme().Accent
+		border = s.Palette.Accent
 	}
-	groupView := ui.Column(c.Key(fmt.Sprintf("editor-group-%s-%d", workspaceKey(root), group))).Fill().MinWidth(0).HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
-			state.ActiveGroupPinned = false
-			if pane.Active == "" {
-				a.selectEditorDocument(root, "", group, false)
-			} else {
-				a.selectEditorDocument(root, pane.Active, group, false)
-			}
+	groupView := ui.Column().Key(fmt.Sprintf("editor-group-%s-%d", workspaceKey(root), group)).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	groupView.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind != ui.PointerPress || ev.Button != 0 {
+			return
 		}
-		return false
+		state.ActiveGroupPinned = false
+		a.selectEditorDocument(root, pane.Active, group, false)
 	})
 	groupView.Children(func() {
-		ui.Row(c.Key(fmt.Sprintf("editor-tabs-%s-%d", workspaceKey(root), group))).Height(36).Padding(0, padRow).Gap(gapInline).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(headerBorder).Children(func() {
-			stripID := fmt.Sprintf("editor-documents-%s-%d", workspaceKey(root), group)
-			strip := a.tabStripOf(stripID)
-			positions := strip.positions[:0]
-			dragPointerX, dragPointerValid, released := float32(0), false, false
-			if strip.reorderFrom == "" && strip.gesture.Released {
-				strip.gesture.Panning, strip.gesture.Released = false, false
-			}
-			dropTarget, lastID := "", ""
-			if strip.reorderFrom != "" {
-				dropTarget = editorTabDropTarget(pane.Tabs, strip.reorderFrom, strip.reorderIndex)
-			}
-			if n := len(pane.Tabs); n > 0 {
-				lastID = editorDocumentKey(pane.Tabs[n-1])
-			}
-			tabScroller(c.Key(stripID), strip).Grow(1).MinWidth(0).Height(35).Children(func() {
-				ui.Row(c).Height(35).Gap(gapTight).AlignItems(ui.Center).Children(func() {
-					for _, path := range pane.Tabs {
+		strip := a.tabStripOf(fmt.Sprintf("editor-documents-%s-%d", workspaceKey(root), group))
+		drop := ui.NewSignal("")
+		ui.Row().Style(s.Height(editorTabStripHeight), s.NoShrink(true), s.Padding(0, padRow), s.Gap(gapInline), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(border)).Children(func() {
+			tabScroller(strip).Style(s.Grow(1), s.MinWidth(0), s.Height(35)).Children(func() {
+				tabElements := make([]ui.Element, 0, len(pane.Tabs))
+				ui.Row().Style(s.Height(35), s.Gap(gapTight), s.Align(s.Center)).Children(func() {
+					for i, path := range pane.Tabs {
 						file := a.editorDocument(root, path)
 						if file == nil {
 							continue
@@ -91,9 +84,8 @@ func (a *desktop) editorGroupView(c *ui.Context, root string, group int) {
 						if file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
 							label += " ●"
 						}
-						selected := editorDocumentKey(pane.Active) == documentID
-						e := uikit.WorkspaceTab(c.Key(fmt.Sprintf("editor-tab-%s-%d-%s", workspaceKey(root), group, documentID)), label, file.Path, selected, false, true, iconImage("close"), func() {
-							if strip.gesture.Panning || strip.reorderFrom != "" {
+						el := uikit.WorkspaceTab(label, file.Path, editorDocumentKey(pane.Active) == documentID, false, true, iconImage("close"), func() {
+							if strip.gesture.Panning {
 								return
 							}
 							a.selectEditorDocument(root, file.Path, group, false)
@@ -102,147 +94,170 @@ func (a *desktop) editorGroupView(c *ui.Context, root string, group int) {
 								return
 							}
 							a.closeEditorTab(root, file.Path, group)
-						}, &strip.gesture, a.secondaryInk()).Height(35).MinWidth(80).MaxWidth(220)
-						if strip.reorderFrom == "" && strip.pressID == "" && !state.PaneDrag.Active && e.Pressed() {
-							if _, _, over := e.PointerPosition(); over {
-								strip.pressID, strip.pressDX, strip.pressDY = documentID, 0, 0
+						}, nil, a.secondaryInk()).
+							Key(fmt.Sprintf("editor-tab-%s-%d-%s", workspaceKey(root), group, documentID)).
+							Style(s.Height(35)).Style(s.MinWidth(80)).Style(s.MaxWidth(220)).
+							Label(locales.Text("文件标签 ") + file.Path)
+						tabElements = append(tabElements, el)
+						el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+							target := drop.Peek()
+							if target == "" || target == strip.pressID {
+								return
 							}
-						}
-						bounds := e.Bounds()
-						positions = append(positions, tabPosition{id: documentID, x: bounds.X, width: bounds.W})
-						if strip.reorderFrom != "" && (dropTarget == documentID || dropTarget == tabDropAtEnd && documentID == lastID) {
-							e.Draw(func(p *ui.Painter, r ui.Rect) {
-								x := r.X - 2
-								if dropTarget == tabDropAtEnd {
-									x = r.X + r.W - 2
-								}
-								p.Fill(ui.Rect{X: x, Y: r.Y + 5, W: 4, H: r.H - 10}, c.Theme().Accent, 2)
-							})
-						}
-						dx, dy, dragging := e.Dragged()
-						if dragging && strip.pressID == documentID {
-							strip.pressDX += dx
-							strip.pressDY += dy
-							absX, absY := strip.pressDX, strip.pressDY
-							if absX < 0 {
-								absX = -absX
+							x := r.X - 2
+							if target == tabDropAtEnd && i == len(pane.Tabs)-1 {
+								x = r.X + r.W - 2
+							} else if target != documentID {
+								return
 							}
-							if absY < 0 {
-								absY = -absY
+							p.Fill(ui.Rect{X: x, Y: r.Y + 5, W: 4, H: r.H - 10}, s.Palette.Accent, 2)
+						})
+						el.OnPointer(func(ev ui.PointerEvent) {
+							if ev.Button != 0 {
+								return
 							}
-							if strip.reorderFrom == "" && !state.PaneDrag.Active && absY >= editorDockDragSlop {
-								state.PaneDrag = editorPaneDrag{Active: true, Source: group, FilePath: file.Path}
-								strip.gesture.Panning = true
-							} else if strip.reorderFrom == "" && !state.PaneDrag.Active && absX >= tabReorderDragSlop && absX > absY {
-								strip.reorderFrom = documentID
-								strip.gesture.Panning = true
-							}
-						}
-						if documentID == strip.reorderFrom {
-							pointerX, _, _ := e.PointerPosition()
-							dragPointerX, dragPointerValid = bounds.X+pointerX, true
-							_, _, released = e.DragEnded()
-						}
-						if state.PaneDrag.Active && state.PaneDrag.Source == group && editorDocumentKey(state.PaneDrag.FilePath) == documentID {
-							pointerX, pointerY, _ := e.PointerPosition()
-							state.PaneDrag.PointerX, state.PaneDrag.PointerY = bounds.X+pointerX, bounds.Y+pointerY
-							if e.PressCanceled() {
-								state.PaneDrag = editorPaneDrag{}
+							switch ev.Kind {
+							case ui.PointerPress:
+								strip.pressID = documentID
+								pane.DragMode, pane.DragOrigin, pane.DragInsertion = 0, ev.Window, -1
 								strip.gesture.Panning = false
-							} else if _, _, ended := e.DragEnded(); ended {
-								state.PaneDrag.Pending = true
-								released = true
+							case ui.PointerMove:
+								if strip.pressID != documentID {
+									return
+								}
+								dx, dy := ev.Window.X-pane.DragOrigin.X, ev.Window.Y-pane.DragOrigin.Y
+								if pane.DragMode == 0 {
+									switch {
+									case absTabDelta(dy) >= editorDockDragSlop:
+										pane.DragMode = 2
+										state.PaneDrag = editorPaneDrag{Active: true, Source: group, FilePath: file.Path}
+									case absTabDelta(dx) >= tabReorderDragSlop && absTabDelta(dx) > absTabDelta(dy):
+										pane.DragMode = 1
+										strip.gesture.Panning = true
+									default:
+										return
+									}
+								}
+								if pane.DragMode == 2 {
+									state.PaneDrag.PointerX, state.PaneDrag.PointerY = ev.Window.X, ev.Window.Y
+									a.resolveEditorPaneDrag(state)
+									return
+								}
+								positions := make([]tabPosition, 0, len(pane.Tabs))
+								for _, item := range pane.Tabs {
+									if get := state.GroupTabBounds[item]; get != nil {
+										r := get()
+										positions = append(positions, tabPosition{id: editorDocumentKey(item), x: r.X, width: r.W})
+									}
+								}
+								pane.DragInsertion = editorTabInsertionIndex(pane.Tabs, positions, documentID, ev.Window.X, tabReorderHysteresis)
+								if pane.DragInsertion >= 0 {
+									drop.Set(editorTabDropTarget(pane.Tabs, documentID, pane.DragInsertion))
+								}
+							case ui.PointerRelease, ui.PointerCancel:
+								if strip.pressID != documentID {
+									return
+								}
+								strip.pressID = ""
+								drop.Set("")
+								strip.gesture.Panning = false
+								switch {
+								case pane.DragMode == 2 && state.PaneDrag.Active:
+									if ev.Kind == ui.PointerRelease {
+										a.resolveEditorPaneDrag(state)
+									}
+									drag := state.PaneDrag
+									state.PaneDrag = editorPaneDrag{}
+									if drag.Drop {
+										a.dockEditorTabToEdge(root, drag.Source, drag.FilePath, drag.Direction)
+									} else if drag.Merge {
+										a.mergeEditorTabIntoGroup(root, drag.Source, drag.TargetGroup, drag.FilePath)
+									}
+								case pane.DragMode == 1 && ev.Kind == ui.PointerRelease && pane.DragInsertion >= 0:
+									if moveEditorTabToIndex(&pane.Tabs, documentID, pane.DragInsertion) {
+										a.touchUI("active-file")
+									}
+								}
+								pane.DragMode, pane.DragInsertion = 0, -1
+								a.touchUI("active-file")
 							}
-						}
-						if strip.reorderFrom == "" && strip.pressID == documentID && !e.Pressed() {
-							strip.pressID = ""
+						})
+						if get := el.Bounds; get != nil {
+							if state.GroupTabBounds == nil {
+								state.GroupTabBounds = map[string]func() ui.Rect{}
+							}
+							state.GroupTabBounds[path] = el.Bounds
 						}
 					}
+					// The insertion marker is painted over the tabs, so a new target
+					// repaints them instead of rebuilding the strip.
+					ui.Watch(drop.Get, func(_, _ string) {
+						for _, tabElement := range tabElements {
+							tabElement.Repaint()
+						}
+					})
 				})
 			})
-			strip.positions = positions
-			if strip.reorderFrom != "" && strip.gesture.Released {
-				released = true
-			}
-			if dragPointerValid {
-				if index := editorTabInsertionIndex(pane.Tabs, positions, strip.reorderFrom, dragPointerX, tabReorderHysteresis); index >= 0 {
-					strip.reorderIndex, strip.reorderIndexValid = index, true
-				}
-			}
-			if released {
-				if !state.PaneDrag.Pending && strip.reorderIndexValid {
-					moveEditorTabToIndex(&pane.Tabs, strip.reorderFrom, strip.reorderIndex)
-				}
-				strip.pressID, strip.pressDX, strip.pressDY = "", 0, 0
-				strip.reorderFrom, strip.reorderIndex, strip.reorderIndexValid = "", 0, false
-				strip.gesture.Panning, strip.gesture.Released = false, false
-			}
 			if len(state.Groups) > 1 || len(pane.Tabs) > 0 {
-				iconAction(c, fmt.Sprintf("editor-group-close-%s-%d", workspaceKey(root), group), locales.Text("关闭编辑器组"), "close", 22, func() { a.closeEditorGroup(root, group) })
+				iconAction(fmt.Sprintf("editor-group-close-%s-%d", workspaceKey(root), group), locales.Text("关闭编辑器组"), "close", 22, func() { a.closeEditorGroup(root, group) })
 			}
 		})
 		if file := a.editorDocument(root, pane.Active); file != nil {
-			a.fileEditor(c, file, root, group)
+			a.fileEditor(file, root, group)
 		} else {
-			ui.Box(c.Key(fmt.Sprintf("editor-empty-%s-%d", workspaceKey(root), group))).Grow(1).MinHeight(0).Center().Children(func() {
-				fieldNote(c, locales.Text("选择一个文件开始编辑"), a.secondaryInk())
+			ui.Box().Key(fmt.Sprintf("editor-empty-%s-%d", workspaceKey(root), group)).Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				fieldNote(locales.Text("选择一个文件开始编辑"), a.secondaryInk())
 			})
 		}
 	})
-	bounds := groupView.Bounds()
-	state.PaneBounds[group] = editorGroupBounds{X: bounds.X, Y: bounds.Y, W: bounds.W, H: bounds.H}
 	if state.PaneDrag.Active {
 		groupView.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			if !state.PaneDrag.Merge || state.PaneDrag.TargetGroup != group {
 				return
 			}
 			zone := ui.Rect{X: r.X + r.W*0.25, Y: r.Y + r.H*0.25, W: r.W * 0.5, H: r.H * 0.5}
-			p.Fill(zone, c.Theme().Accent.Mix(c.Theme().Background, 0.7), 8)
+			p.Fill(zone, s.Palette.Accent.Mix(s.Palette.Background, 0.7), 8)
 		})
 	}
-	if state.ActiveGroupPinned {
-		if state.ActiveGroup == group && groupView.FocusWithin() {
-			state.ActiveGroupPinned = false
-		}
-	} else {
-		wasActive := state.ActiveGroup
-		focused := groupView.FocusWithin()
-		activateEditorGroup(state, group, focused)
-		if focused && wasActive != state.ActiveGroup && state.ActiveGroup == group && pane.Active != "" {
-			a.selectEditorDocument(root, pane.Active, group, false)
-		}
+	if state.GroupBounds == nil {
+		state.GroupBounds = map[int]func() ui.Rect{}
 	}
+	state.GroupBounds[group] = groupView.Bounds
 }
 
-func (a *desktop) fileEditor(c *ui.Context, file *workspaceFile, root string, group int) {
+func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 	kind := workspaceFileKindForPath(file.Path)
-	ui.Column(c).Grow(1).MinWidth(0).BorderWidth(0, 0, 0, 1).BorderColor(c.Theme().Border).Children(func() {
-		if a.editorGroupIndex(root) == group {
-			c.OnShortcut(ui.Cmd, ui.KeyS, func() { a.selectEditorDocument(root, file.Path, group, false); a.saveWorkspaceFile(root, file) })
-		}
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+		ui.Shortcut(ui.Cmd, ui.KeyS, func() {
+			if a.editorGroupIndex(root) != group {
+				return
+			}
+			a.selectEditorDocument(root, file.Path, group, false)
+			a.saveWorkspaceFile(root, file)
+		})
 		if kind.hasMediaPlayer() && a.editorGroupIndex(root) == group {
-			a.workspaceMediaShortcuts(c, file, root, group)
+			a.workspaceMediaShortcuts(file, root, group)
 		}
-		ui.Row(c).Height(34).Padding(0, padRow).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
+		ui.Row().Style(s.Height(fileEditorToolbarHeight), s.NoShrink(true), s.Padding(0, padRow), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			name := file.Path
 			if file.Editor.Buffer.Modified() {
 				name += " ●"
 			}
-			uikit.Tooltip(c, ui.Text(c, name).FontSize(fsSmall).Grow(1).SingleLine().MinWidth(0), file.Path)
+			uikit.Tooltip(ui.Text(name).Style(s.FontSize(fsSmall), s.Grow(1), s.SingleLine(true), s.MinWidth(0)), file.Path)
 			if kind.hasMediaPlayer() {
-				a.workspaceMediaToolbar(c, file, root, group)
+				a.workspaceMediaToolbar(file, root, group)
 			}
 			if kind.hasMarkupToggle() {
 				label := locales.Text("预览")
 				if file.MarkupPreview {
 					label = locales.Text("编辑源码")
 				}
-				flat(c, label).OnClick(func() {
+				flat(label).OnClick(func() {
 					a.selectEditorDocument(root, file.Path, group, false)
 					a.toggleWorkspaceFileMarkupPreview(file)
 				})
 			}
-			flat(c, locales.Text("刷新")).Disabled(file.Saving).OnClick(func() {
+			flat(locales.Text("刷新")).Disabled(file.Saving).OnClick(func() {
 				reload := func(discardConfirmed bool) { a.loadWorkspaceFile(root, file.Path, file, discardConfirmed, group) }
 				if file.Editor.Buffer.Modified() {
 					a.confirmDiscardFile(root, file, func() { reload(true) })
@@ -254,40 +269,47 @@ func (a *desktop) fileEditor(c *ui.Context, file *workspaceFile, root string, gr
 			if file.Saving {
 				label = locales.Text("保存中…")
 			}
-			flat(c, label).Disabled(kind.isPreviewOnly() || file.Saving || !file.Editor.Buffer.Modified()).OnClick(func() { a.selectEditorDocument(root, file.Path, group, false); a.saveWorkspaceFile(root, file) })
-			flat(c, locales.Text("系统打开")).OnClick(func() { a.openSystemFile(file.Path) })
-			iconAction(c, fmt.Sprintf("editor-close-%s-%d", workspaceKey(root), group), locales.Text("关闭编辑器"), "close", 24, func() { a.closeEditorTab(root, file.Path, group) })
+			flat(label).Disabled(kind.isPreviewOnly() || file.Saving || !file.Editor.Buffer.Modified()).OnClick(func() {
+				a.selectEditorDocument(root, file.Path, group, false)
+				a.saveWorkspaceFile(root, file)
+			})
+			flat(locales.Text("系统打开")).OnClick(func() { a.openSystemFile(file.Path) })
+			iconAction(fmt.Sprintf("editor-close-%s-%d", workspaceKey(root), group), locales.Text("关闭编辑器"), "close", 24, func() { a.closeEditorTab(root, file.Path, group) })
 		})
+
 		if file.PreviewError != "" {
-			ui.Box(c).Grow(1).MinHeight(0).Padding(padPage).Center().Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(560).AlignSelf(ui.Center).Gap(gapSection).Children(func() {
-					ui.Text(c, locales.Text("无法预览此文件")).FontSize(fsPageTitle).Bold().TextAlign(ui.Center).FillWidth()
-					fieldNote(c, file.PreviewError, a.secondaryInk())
-					ui.Row(c).Justify(ui.Center).Children(func() {
-						flat(c, locales.Text("用系统应用打开")).OnClick(func() { a.openSystemFile(file.Path) })
+			ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Padding(padPage), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(560), s.AlignSelf(s.Center), s.Gap(gapSection)).Children(func() {
+					ui.Text(locales.Text("无法预览此文件")).Style(s.FontSize(fsPageTitle), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.Width(s.Fill))
+					fieldNote(file.PreviewError, a.secondaryInk())
+					ui.Row().Style(s.Justify(s.Center)).Children(func() {
+						flat(locales.Text("用系统应用打开")).OnClick(func() { a.openSystemFile(file.Path) })
 					})
 				})
 			})
 			return
 		}
-		if fileNeedsWebView(file) && inactiveWebViewPreviewPlaceholder(file, a.workspacePreviewFileAllowed(root, file, group)) {
-			ui.Box(c.Key("editor-preview-inactive")).Grow(1).MinHeight(0).Center().Children(func() {
-				fieldNote(c, locales.Text("该工作区一次只能显示一个内嵌预览，请选中此文件组查看。"), a.secondaryInk())
+		if inactiveWebViewPreviewPlaceholder(file, a.workspacePreviewFileAllowed(root, file, group)) {
+			ui.Box().Key("editor-preview-inactive").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				fieldNote(locales.Text("该工作区一次只能显示一个内嵌预览，请选中此文件组查看。"), a.secondaryInk())
 			})
 			return
 		}
 		if !editorShown(file) {
-			a.workspaceFilePreviewView(c, file, root, group)
+			a.workspaceFilePreviewView(file, root, group)
 			return
 		}
 		file.Editor.ReadOnly = a.closing || file.Saving
-		editor.View(c.Key(fmt.Sprintf("editor-%s-%d-%s", workspaceKey(root), group, editorDocumentKey(file.Path))), file.Editor).Grow(1).MinHeight(0).FillWidth()
+
+		editor.View(file.Editor).Key(fmt.Sprintf("editor-%s-%d-%s", workspaceKey(root), group, editorDocumentKey(file.Path))).Style(s.Grow(1)).Style(s.MinHeight(0)).Style(s.Width(s.Fill))
 	})
 }
 
-func (a *desktop) fileTree(c *ui.Context) {
+func (a *desktop) fileTree() {
+	c := ui.Current()
 	if a.fileScroll == nil {
-		a.fileScroll = &ui.ScrollState{}
+
+		a.fileScroll = ui.NewScrollState()
 	}
 	p := a.currentPalette()
 	ink := p.muted.Mix(p.text, 0.25)
@@ -299,87 +321,65 @@ func (a *desktop) fileTree(c *ui.Context) {
 	// right-clicks: without it every secondary click opens the root text menu
 	// and neither a row menu nor the blank-area menu ever sees RightClicked.
 	// MyGo Split owns the separator; a left border here doubles its width.
-	ui.Column(c).Width(width).FillHeight().Shrink(0).Unselectable().Background(colChrome(a)).Children(func() {
-		services := c.Services()
-		c.OnShortcut(ui.Cmd, ui.KeyV, func() { a.pasteFiles(services, "") })
-		ui.Row(c).Height(34).Padding(0, padRow).Gap(3).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-			search := uikit.SearchField(c.Key("explorer-search"), &a.filesF.Search.Input).
-				Placeholder("").Label(locales.Text("搜索工作区文件")).Height(26).Padding(0, 6).FontSize(fsSmall).Grow(1).
-				OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) })
-			uikit.Tooltip(c, search, locales.Text("输入文件名后回车搜索，清空后回车还原"))
-			uikit.IconButton(c, "explorer-refresh", locales.Text("刷新"), iconImage("refresh"), 22, uikit.IconQuiet, func() { a.searchFiles(a.filesF.Search.Input) }, ink)
+
+	ui.Column().Style(s.Width(width), s.Height(s.Fill), s.NoShrink(true), s.Background(colChrome(a))).Unselectable().Children(func() {
+
+		services := c
+		ui.Shortcut( // TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
+			ui.Cmd, ui.KeyV, func() { a.pasteFiles(services, "") })
+		ui.Row().Style(s.Height(34), s.Padding(0, padRow), s.Gap(3), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+
+			search := uikit.SearchField(&a.filesF.Search.Input).Placeholder("").OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
+				Label(locales.Text("搜索工作区文件")).Style(s.Height(26)).Style(s.Padding(0, 6)).Style(s.FontSize(fsSmall)).Style(s.Grow(1))
+			uikit.Tooltip(search, locales.Text("输入文件名后回车搜索，清空后回车还原"))
+			uikit.IconButton("explorer-refresh", locales.Text("刷新"), iconImage("refresh"), 22, uikit.IconQuiet, func() { a.searchFiles(a.filesF.Search.Input) }, ink)
 			if t := a.current(); t != nil && a.hasEditorFiles(t.Workspace) {
 				state := a.editorState(t.Workspace)
 				label := locales.Text("会话与编辑器并排")
 				if state.ChatVisible {
-					label = locales.Text("单栏显示")
+					label = locales.Text("只显示会话")
 				}
-				uikit.IconButton(c, "editor-layout-toggle-"+workspaceKey(t.Workspace), label, iconImage("grid"), 22, uikit.IconQuiet, func() { a.toggleChatEditorLayout(t.Workspace) }, ink)
+				uikit.IconButton("editor-layout-toggle-"+workspaceKey(t.Workspace), label, iconImage("grid"), 22, uikit.IconQuiet, func() { a.toggleChatEditorLayout(t.Workspace) }, ink)
 				if state.ChatOnly {
-					uikit.IconButton(c, "editor-return", locales.Text("返回编辑器"), iconImage("code"), 22, uikit.IconQuiet, func() { a.showEditorOnly(t.Workspace) }, ink)
+					uikit.IconButton("editor-return", locales.Text("返回编辑器"), iconImage("code"), 22, uikit.IconQuiet, func() { a.showEditorOnly(t.Workspace) }, ink)
 				}
 			}
-			uikit.IconButton(c, "explorer-close", locales.Text("关闭文件栏"), iconImage("close"), 22, uikit.IconQuiet, func() { a.setExplorerOpen(false) }, ink)
+			uikit.IconButton("explorer-close", locales.Text("关闭文件栏"), iconImage("close"), 22, uikit.IconQuiet, func() { a.setExplorerOpen(false) }, ink)
 		})
 		if a.filesF.Search.Busy {
-			fieldNote(c, locales.Text("正在搜索…"), a.secondaryInk())
+			fieldNote(locales.Text("正在搜索…"), a.secondaryInk())
 		} else if a.filesF.Search.Note != "" {
-			fieldNote(c, a.filesF.Search.Note, a.secondaryInk())
+			fieldNote(a.filesF.Search.Note, a.secondaryInk())
 		}
 		// Put the fallback menu on the viewport: the content column can be
 		// shorter than it, even with FillHeight in a scrolling container.
 		// A row's own menu takes precedence over this ancestor's menu.
 		a.loadOpenedFileDirs()
 		// The zero OutlineState chooses its first row; a tree starts on none.
-		if !a.fileOutlineReady {
-			a.fileOutlineReady = true
-			a.fileFocus = -1
-		}
-		a.fileOutline.List.Selected = &a.fileFocus
-		a.syncFileRowChoice()
-		if a.fileOutline.Prefix == nil {
-			// A row draws its own indentation, arrow and tint, as the tree did:
-			// an Outline's rows would otherwise pad them and fill the chosen one
-			// with the accent color.
-			a.fileOutline.Prefix = func(ui.OutlineRow) {}
-		}
-		a.fileOutline.List.Label = func(row int) string {
-			if row < 0 || row >= a.fileOutline.Rows() {
-				return ""
-			}
-			return a.fileIndex.nodes[a.fileOutline.Item(row)].name
-		}
-		// Outline owns the scroll place and the keyboard, so a frame builds
-		// only the rows in view instead of every expanded entry, and the tree
-		// costs the same at any size.
-		area := ui.Column(c.Key("explorer-tree-"+a.fileRoot)).Grow(1).MinHeight(0).FillWidth().Padding(3, 0)
-		var tree ui.Element
+		area := ui.Column().Key("explorer-tree-"+a.fileRoot).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(3, 0))
 		area.Children(func() {
-			if len(a.files) == 0 && a.filesF.Search.Query == "" {
-				fieldNote(c, locales.Text("目录为空"), a.secondaryInk())
-			}
-			tree = ui.Outline(c, &a.fileOutline, a.fileIndex.roots, a.fileTreeKids, func(path string) {
-				a.fileTreeRow(c, path, p)
-			}).FillWidth().Grow(1).MinHeight(0).TrackScroll(a.fileScroll).Focusable().Label(locales.Text("工作区文件列表"))
+			expanded, chosen := a.expandedFiles(), a.selectedFileValue()
+			tree := ui.Tree(a.fileIndex.roots, func(path string) string { return path }, a.fileTreeKids, func(path string, row ui.TreeRow) { a.fileTreeRow(path, row, p) }).
+				Expanded(expanded).Select(chosen).RowHeight(23).Prefix(func(ui.TreeRow) {}).
+				RowLabel(func(path string) string { return a.fileIndex.nodes[path].name }).OnActivate(a.activateFileRow).
+				Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Label(locales.Text("工作区文件列表"))
+			// Configure the native selection itself; a child painted over the
+			// default accent arrives too late on the frame that takes focus.
+			tree.SelectionColor(selectionFill(p.accent))
+			tree.TrackScroll(a.fileScroll).OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyFileChosen(services) }).OnShortcut(ui.Cmd, ui.KeyV, func() { a.pasteBesideFileChosen(services) })
+			ui.Watch(expanded.Len, func(_, _ int) { a.loadOpenedFileDirs() })
 		})
-		// Enter opens the row the tree is on, as a double click would, and the
-		// shortcuts act on it: the row content cannot take either itself.
-		if tree.Submitted() {
-			a.activateFileRow(a.fileChosenPath())
-		}
-		tree.OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyFileChosen(services) })
-		tree.OnShortcut(ui.Cmd, ui.KeyV, func() { a.pasteBesideFileChosen(services) })
 		uikit.ContextMenu(area, func(m *ui.Menu) {
-			if m.Item(locales.Text("新建文件")).Chosen() {
+			m.Item(locales.Text("新建文件")).OnClick(func() {
 				a.openFilePrompt(false, "")
-			}
-			if m.Item(locales.Text("新建目录")).Chosen() {
+			})
+			m.Item(locales.Text("新建目录")).OnClick(func() {
 				a.openFilePrompt(true, "")
-			}
-			if m.Item(locales.Text("打开目录")).Chosen() {
+			})
+			m.Item(locales.Text("打开目录")).OnClick(func() {
 				a.openInManager("")
-			}
-			if m.Item(locales.Text("复制绝对路径")).Chosen() {
+			})
+			m.Item(locales.Text("复制绝对路径")).OnClick(func() {
 				if t := a.current(); t != nil && t.Workspace != "" {
 					full, err := filepath.Abs(t.Workspace)
 					if err != nil {
@@ -388,19 +388,20 @@ func (a *desktop) fileTree(c *ui.Context) {
 						services.WriteClipboard(full)
 					}
 				}
-			}
+			})
 			m.Separator()
-			if m.Item(locales.Text("粘贴文件")).Chosen() {
+			m.Item(locales.Text("粘贴文件")).OnClick(func() {
 				a.pasteFiles(services, "")
-			}
+			})
 			m.Separator()
-			if m.Item(locales.Text("刷新")).Chosen() {
+			m.Item(locales.Text("刷新")).OnClick(func() {
 				a.refreshFiles(true)
-			}
+			})
 		})
-		uikit.Reveal(c.Key("explorer-help-reveal"), a.filesF.HelpOpen, func() {
-			ui.Column(c).Padding(8, 10).Gap(2).BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border).Children(func() {
-				fieldNote(c, locales.Text("文件浏览器帮助"), a.secondaryInk())
+		helpOpen, commitHelp := uikit.Bind(&a.filesF.HelpOpen)
+		uikit.Reveal(helpOpen, func() {
+			ui.Column().Style(s.Padding(8, 10), s.Gap(2), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+				fieldNote(locales.Text("文件浏览器帮助"), a.secondaryInk())
 				for _, line := range []string{
 					locales.Text("输入文件名后回车搜索；清空后回车还原目录树"),
 					locales.Text("单击文件打开，单击目录展开"),
@@ -412,24 +413,27 @@ func (a *desktop) fileTree(c *ui.Context) {
 					locales.Text("Ctrl+Space 补全，悬停查看符号信息，F12 / ⌘或Ctrl+点击跳转 Go 定义"),
 					locales.Text("Markdown 可切换预览，图片直接预览"),
 				} {
-					fieldNote(c, "· "+line, a.secondaryInk())
+					fieldNote("· "+line, a.secondaryInk())
 				}
 			})
-		})
-		ui.Row(c).Height(26).BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border).Padding(0, padRow).Children(func() {
-			uikit.IconButton(c, "explorer-open", locales.Text("在文件管理器中打开工作区"), iconImage("folderopen"), 22, uikit.IconQuiet, func() {
+		}).Key("explorer-help-reveal")
+
+		ui.Row().Style(s.Height(26), s.BorderColor(s.Palette.Border), s.Padding(0, padRow), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+			uikit.IconButton("explorer-open", locales.Text("在文件管理器中打开工作区"), iconImage("folderopen"), 22, uikit.IconQuiet, func() {
 				if t := a.current(); t != nil {
 					p := t.Workspace
 					a.job(func() error { return a.core.OpenPathInFileManager(p) })
 				}
 			}, ink)
-			ui.Spacer(c)
-			uikit.IconButton(c, "explorer-help", locales.Text("文件浏览器帮助"), iconImage("info"), 22, uikit.IconQuiet, func() { a.filesF.HelpOpen = !a.filesF.HelpOpen }, ink)
-			addButton(c, "explorer-new-file", locales.Text("新建文件"), "plus", 22, func() { a.openFilePrompt(false, "") })
+			ui.Spacer()
+			uikit.IconButton("explorer-help", locales.Text("文件浏览器帮助"), iconImage("info"), 22, uikit.IconQuiet, func() {
+				helpOpen.Set(!helpOpen.Peek())
+				commitHelp()
+			}, ink)
+			addButton("explorer-new-file", locales.Text("新建文件"), "plus", 22, func() { a.openFilePrompt(false, "") })
 		})
 	})
-	a.filePromptDialog(c)
-	a.fileInfoDialog(c)
+	a.filePromptDialog()
 }
 
 // fileTreeEntry is one row of the explorer tree: the entry a listing gave, plus
@@ -474,35 +478,12 @@ var emptyFileKids = []string{}
 // moved to with the keys stays there until another file opens, and a file
 // inside a collapsed directory is looked for again once the rows change.
 func (a *desktop) syncFileRowChoice() {
-	activePath := ""
 	if file := a.activeFile(); file != nil {
-		activePath = file.Path
-	}
-	if a.filesF.InfoOpen {
-		activePath = a.filesF.InfoPath
-	}
-	if activePath == "" {
-		return
-	}
-	if activePath == a.fileChoice && (a.fileFocus >= 0 || a.fileChoiceRows == a.fileOutline.Rows()) {
-		return
-	}
-	a.fileChoice, a.fileChoiceRows = activePath, a.fileOutline.Rows()
-	for row := 0; row < a.fileOutline.Rows(); row++ {
-		if a.fileOutline.Item(row) == activePath {
-			a.fileOutline.List.Choose(row)
-			return
-		}
+		a.selectedFileValue().Set(normalizeExplorerPath(file.Path))
 	}
 }
 
-// fileChosenPath is the row the tree is on, empty when it is on none.
-func (a *desktop) fileChosenPath() string {
-	if a.fileFocus < 0 || a.fileFocus >= a.fileOutline.Rows() {
-		return ""
-	}
-	return a.fileOutline.Item(a.fileFocus)
-}
+func (a *desktop) fileChosenPath() string { return a.selectedFileValue().Get() }
 
 // activateFileRow does what a click on a row does: a file opens, a directory
 // expands or collapses.
@@ -520,7 +501,7 @@ func (a *desktop) activateFileRow(path string) {
 
 // copyFileChosen copies the file the tree is on, or the file the editor shows
 // when the tree has no row of its own.
-func (a *desktop) copyFileChosen(services ui.Services) {
+func (a *desktop) copyFileChosen(services *ui.Context) {
 	if path := a.fileChosenPath(); path != "" {
 		if node, ok := a.fileIndex.nodes[path]; ok && !node.entry.Dir {
 			a.copyExplorerFile(services, path)
@@ -534,7 +515,7 @@ func (a *desktop) copyFileChosen(services ui.Services) {
 
 // pasteBesideFileChosen pastes into the directory the tree is on, or beside the
 // file it is on, and into the workspace root with no row chosen.
-func (a *desktop) pasteBesideFileChosen(services ui.Services) {
+func (a *desktop) pasteBesideFileChosen(services *ui.Context) {
 	path := a.fileChosenPath()
 	if path == "" {
 		a.pasteFiles(services, "")
@@ -571,6 +552,7 @@ func (a *desktop) reindexFileTree() {
 		index.kids[parent] = paths
 	}
 	a.fileIndex = index
+	a.touchUI("file-tree")
 }
 
 // fileTreeKids is Outline's children function: a directory's listed paths, or
@@ -590,10 +572,10 @@ func (a *desktop) fileTreeKids(path string) []string {
 // Outline asks children for every row in view, expanded or not, so a read there
 // would list every directory on screen; the expansion set decides instead.
 func (a *desktop) loadOpenedFileDirs() {
-	if a.fileOutline.Open.Len() == 0 {
+	if a.expandedFiles().Len() == 0 {
 		return
 	}
-	for path := range a.fileOutline.Open.All() {
+	for _, path := range a.expandedFiles().PeekKeys() {
 		if _, loaded := a.fileIndex.kids[path]; loaded {
 			continue
 		}
@@ -609,42 +591,45 @@ func (a *desktop) loadOpenedFileDirs() {
 // the row keeps the tree's look: 23 pixels high, four plus sixteen a level, a
 // 16 pixel arrow, a 2 pixel gap, and the quiet tint of a chosen row across the
 // width, on the panel color rather than the list's accent fill.
-func (a *desktop) fileTreeRow(c *ui.Context, path string, p palette) {
+func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
+	c := ui.Current()
 	node, ok := a.fileIndex.nodes[path]
 	if !ok {
 		return
 	}
-	entry, services, t := node.entry, c.Services(), c.Theme()
-	open := entry.Dir && a.fileOutline.Open.Has(path)
-	selected := a.fileChosenPath() == path
-	ink := t.Text
-	if p.dark && !selected {
-		ink = ui.Hex("#cccccc")
+
+	entry, services, t := node.entry, c, c.Theme()
+	expanded := a.expandedFiles()
+	hidden := strings.HasPrefix(entry.Name, ".")
+	ink := func() s.Color {
+		if !p.dark {
+			return s.Palette.Text
+		}
+		if item.Selected() {
+			if hidden {
+				return s.Palette.Text
+			}
+			return p.muted.Mix(p.text, 0.40)
+		}
+		if hidden {
+			return s.Hex("#cccccc")
+		}
+		return p.muted.Mix(p.text, 0.25)
 	}
-	row := ui.Row(c).FillWidth().Height(23).Gap(t.Space(0.5)).AlignItems(ui.Center).
-		PaddingStart(t.Space(1 + 4*float32(node.depth))).PaddingEnd(t.Space(2)).Radius(t.Radius)
-	if selected {
-		// The list fills the chosen row with the accent; the panel color under
-		// the tree's own tint hides it, so the row keeps the look it had.
-		base, tint := p.bg, selectionFill(t.Accent)
-		row.Draw(func(painter *ui.Painter, r ui.Rect) {
-			painter.Fill(r, base, 0)
-			painter.Fill(r, tint, t.Radius)
-		})
-	}
-	if strings.HasPrefix(entry.Name, ".") {
-		row.Opacity(0.55)
-	}
-	uikit.Tooltip(c, row, path)
+
+	row := ui.Row().Style(s.Width(s.Fill), s.Height(23), s.Gap(t.Space(0.5)), s.Align(s.Center),
+		s.PaddingStart(t.Space(1+4*float32(node.depth))), s.PaddingEnd(t.Space(2)), s.Radius(t.Radius))
+	uikit.Tooltip(row, path)
 	// The arrow keeps the muted ink of every other row: the chosen row is
 	// only tinted, so there is no accent for the accent text to sit on.
-	arrowInk := t.TextMuted
+	arrowInk := s.Palette.TextMuted
 	row.Children(func() {
-		arrow := ui.Box(c).Size(t.Space(4), t.Space(4)).Shrink(0)
+
+		arrow := ui.Box().Style(s.Width(t.Space(4)), s.Height(t.Space(4)), s.NoShrink(true))
 		if entry.Dir {
 			arrow.Draw(func(painter *ui.Painter, r ui.Rect) {
 				var chevron ui.Path
-				if open {
+				if expanded.Has(path) {
 					chevron.MoveTo(r.X+r.W/4, r.Y+r.H*3/8).LineTo(r.X+r.W/2, r.Y+r.H*5/8).LineTo(r.X+r.W*3/4, r.Y+r.H*3/8)
 				} else {
 					chevron.MoveTo(r.X+r.W*3/8, r.Y+r.H/4).LineTo(r.X+r.W*5/8, r.Y+r.H/2).LineTo(r.X+r.W*3/8, r.Y+r.H*3/4)
@@ -652,69 +637,73 @@ func (a *desktop) fileTreeRow(c *ui.Context, path string, p palette) {
 				painter.StrokePath(&chevron, 1.5, arrowInk)
 			})
 		}
-		ui.Text(c, node.name).FontSize(fsSmall).SingleLine().TextColor(ink)
+		text := ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.TextColor(ink))
+		if hidden {
+			text.Style(s.Opacity(0.55))
+		}
 	})
-	// The list chooses the row on a click, so the content asks whether it was
-	// clicked rather than taking the click the choice needs.
-	if row.RowClicked() {
+	// The interactive row content takes the click, so sync its choice with
+	// the tree before opening; keyboard navigation continues from that row.
+	row.OnClick(func() {
+		a.selectedFileValue().Set(path)
 		a.activateFileRow(path)
-	}
+	})
 	// The shared menu keeps row-specific actions ahead of the viewport's.
 	uikit.ContextMenu(row, func(m *ui.Menu) {
 		if entry.Dir {
-			if m.Item(locales.Text("新建文件")).Chosen() {
+			m.Item(locales.Text("新建文件")).OnClick(func() {
 				a.openFilePrompt(false, path)
-			}
-			if m.Item(locales.Text("新建目录")).Chosen() {
+			})
+			m.Item(locales.Text("新建目录")).OnClick(func() {
 				a.openFilePrompt(true, path)
-			}
+			})
 		}
-		if m.Item(locales.Text("打开目录")).Chosen() {
+		m.Item(locales.Text("打开目录")).OnClick(func() {
 			if entry.Dir {
 				a.openInManager(path)
 			} else {
 				a.openInManager(fileParent(path))
 			}
-		}
+		})
 		m.Separator()
 		if !entry.Dir {
-			if m.Item(locales.Text("复制文件")).Chosen() {
+			m.Item(locales.Text("复制文件")).OnClick(func() {
 				a.copyExplorerFile(services, path)
-			}
+			})
 		}
-		if m.Item(locales.Text("粘贴文件")).Chosen() {
+		m.Item(locales.Text("粘贴文件")).OnClick(func() {
 			target := path
 			if !entry.Dir {
 				target = fileParent(path)
 			}
 			a.pasteFiles(services, target)
-		}
+		})
 		m.Separator()
-		if m.Item(locales.Text("复制相对路径")).Chosen() {
+		m.Item(locales.Text("复制相对路径")).OnClick(func() {
 			services.WriteClipboard(path)
-		}
-		if m.Item(locales.Text("复制完整路径")).Chosen() {
+		})
+		m.Item(locales.Text("复制完整路径")).OnClick(func() {
 			full := path
 			if t := a.current(); t != nil {
 				full = filepath.Join(t.Workspace, filepath.FromSlash(path))
 			}
 			services.WriteClipboard(full)
-		}
-		if m.Item(locales.Text("属性")).Chosen() {
+		})
+		m.Item(locales.Text("属性")).OnClick(func() {
 			a.openFileInfo(entry.Path)
-		}
+		})
 		m.Separator()
-		if m.Item(locales.Text("重命名")).Chosen() {
+		m.Item(locales.Text("重命名")).OnClick(func() {
 			a.openRenamePrompt(path)
-		}
-		if m.Item(locales.Text("删除")).Chosen() {
+		})
+		m.Item(locales.Text("删除")).OnClick(func() {
 			a.deleteFileEntry(entry)
-		}
+		})
 		if entry.Dir {
-			// Mirror the Vue explorer: a directory row can refresh just itself.
-			if m.Item(locales.Text("刷新")).Chosen() {
+			// A directory row refreshes just itself, not the whole tree.
+			m.Item(locales.Text("刷新")).OnClick(func() {
 				a.refreshFolder(path)
-			}
+			})
 		}
 	})
 }
@@ -727,7 +716,8 @@ func (a *desktop) openInManager(path string) {
 }
 
 func (a *desktop) openFilePrompt(dir bool, parent string) {
-	a.filesF.NewOpen = true
+	a.setSurface(&a.filesF.NewOpen, true)
+	a.touchUI("file-tree")
 	a.filesF.NewDir = dir
 	a.filesF.NewParent = parent
 	a.filesF.NewName = ""
@@ -736,10 +726,11 @@ func (a *desktop) openFilePrompt(dir bool, parent string) {
 	a.filesF.PromptErr = ""
 }
 
-// openRenamePrompt targets the right-clicked node itself: the Vue explorer
-// renames that row, never whichever document happens to be open.
+// openRenamePrompt targets the right-clicked node itself, never whichever
+// document happens to be open.
 func (a *desktop) openRenamePrompt(path string) {
-	a.filesF.NewOpen = true
+	a.setSurface(&a.filesF.NewOpen, true)
+	a.touchUI("file-tree")
 	a.filesF.NewDir = false
 	a.filesF.NewParent = fileParent(path)
 	a.filesF.NewName = filepath.Base(filepath.FromSlash(path))
@@ -748,7 +739,7 @@ func (a *desktop) openRenamePrompt(path string) {
 	a.filesF.PromptErr = ""
 }
 
-func (a *desktop) filePromptDialog(c *ui.Context) {
+func (a *desktop) filePromptDialog() {
 	if !a.filesF.NewOpen {
 		return
 	}
@@ -758,17 +749,17 @@ func (a *desktop) filePromptDialog(c *ui.Context) {
 	} else if a.filesF.NewDir {
 		title = locales.Text("新建目录")
 	}
-	modalCard(c, &a.filesF.NewOpen, widthModalSmall, func() {
-		modalTitle(c, title, locales.Text("名称不含路径分隔符。"))
-		name := uikit.Input(c.Key("file-prompt-name"), &a.filesF.NewName).Label(locales.Text("文件名称")).FillWidth().AutoFocus()
+	a.modalCard(&a.filesF.NewOpen, widthModalSmall, func() {
+		modalTitle(title, locales.Text("名称不含路径分隔符。"))
+
+		uikit.Input(&a.filesF.NewName).OnSubmit(a.submitFilePrompt).Key("file-prompt-name").Label(locales.Text("文件名称")).Style(s.Width(s.Fill)).AutoFocus()
 		// Enter in the name field submits, as a desktop dialog does: the button is
 		// not the only way to confirm. The field's own value is the newest one at
 		// that point, so it is copied into the dialog state before submitting.
-		name.OnSubmit(a.submitFilePrompt)
-		inlineError(c, "file-prompt-error", a.filesF.PromptErr)
-		modalActions(c, func() {
-			flat(c, locales.Text("取消")).OnClick(func() { a.filesF.NewOpen = false })
-			primary(c, map[bool]string{true: locales.Text("保存"), false: locales.Text("创建")}[a.filesF.Rename]).OnClick(func() { a.submitFilePrompt() })
+		inlineError("file-prompt-error", a.filesF.PromptErr)
+		modalActions(func() {
+			flat(locales.Text("取消")).OnClick(func() { a.setSurface(&a.filesF.NewOpen, false); a.touchUI("file-tree") })
+			primary(map[bool]string{true: locales.Text("保存"), false: locales.Text("创建")}[a.filesF.Rename]).OnClick(func() { a.submitFilePrompt() })
 		})
 	})
 }
@@ -793,11 +784,13 @@ func (a *desktop) submitFilePrompt() {
 			}
 		}
 		if path == "" {
-			a.filesF.NewOpen = false
+			a.setSurface(&a.filesF.NewOpen, false)
+			a.touchUI("file-tree")
 			return
 		}
 		root := t.Workspace
-		a.filesF.NewOpen = false
+		a.setSurface(&a.filesF.NewOpen, false)
+		a.touchUI("file-tree")
 		a.job(func() error {
 			_, err := a.core.RenamePath(backend.RenamePathRequest{Workspace: root, Path: path, NewName: name})
 			if err == nil {
@@ -812,7 +805,8 @@ func (a *desktop) submitFilePrompt() {
 	}
 	parent := a.filesF.NewParent
 	dir := a.filesF.NewDir
-	a.filesF.NewOpen = false
+	a.setSurface(&a.filesF.NewOpen, false)
+	a.touchUI("file-tree")
 	full := name
 	if parent != "" {
 		full = parent + "/" + name
@@ -901,11 +895,11 @@ func workspacePathContains(parent, child string) bool {
 }
 
 func (a *desktop) toggleFolder(path string) {
-	if a.fileOutline.Open.Has(path) {
-		a.fileOutline.Open.Remove(path)
+	if a.expandedFiles().Has(path) {
+		a.expandedFiles().Delete(path)
 		return
 	}
-	a.fileOutline.Open.Add(path)
+	a.expandedFiles().Add(path)
 	if _, loaded := a.fileIndex.kids[path]; loaded {
 		return
 	}
@@ -917,7 +911,7 @@ func (a *desktop) toggleFolder(path string) {
 func (a *desktop) prepareFileTree(root string) {
 	a.selectFileTree(root)
 	for path := range a.fileChildren {
-		if !a.fileOutline.Open.Has(path) {
+		if !a.expandedFiles().Has(path) {
 			delete(a.fileChildren, path)
 		}
 	}
@@ -938,13 +932,13 @@ func (a *desktop) applyFileTreeEntries(parent string, entries []backend.FileEntr
 			dirs[strings.ReplaceAll(entry.Path, "\\", "/")] = true
 		}
 	}
-	for path := range a.fileOutline.Open.All() {
+	for _, path := range a.expandedFiles().PeekKeys() {
 		if !strings.HasPrefix(path, prefix) {
 			continue
 		}
 		child, _, _ := strings.Cut(strings.TrimPrefix(path, prefix), "/")
 		if !dirs[prefix+child] {
-			a.fileOutline.Open.Remove(path)
+			a.expandedFiles().Delete(path)
 			delete(a.fileChildren, path)
 			delete(a.fileLoading, path)
 		}
@@ -969,7 +963,7 @@ func (a *desktop) applyFileTreeEntries(parent string, entries []backend.FileEntr
 // not cause background reads, including when an older parent read completes.
 func (a *desktop) fileBranchOpen(path string) bool {
 	for {
-		if !a.fileOutline.Open.Has(path) {
+		if !a.expandedFiles().Has(path) {
 			return false
 		}
 		index := strings.LastIndexByte(path, '/')
@@ -981,7 +975,7 @@ func (a *desktop) fileBranchOpen(path string) bool {
 }
 
 // refreshFolder reloads one directory in place and keeps the tree expanded,
-// the way the Vue explorer refreshes a single node instead of the whole tree.
+// instead of rebuilding the whole tree.
 func (a *desktop) refreshFolder(path string) {
 	if a.filesF.Search.Query != "" {
 		a.refreshFiles()
@@ -994,7 +988,7 @@ func (a *desktop) refreshFolder(path string) {
 	if a.fileChildren == nil {
 		a.fileChildren = map[string][]backend.FileEntry{}
 	}
-	a.fileOutline.Open.Add(path)
+	a.expandedFiles().Add(path)
 	delete(a.fileChildren, path)
 	a.reindexFileTree()
 	a.loadFolderChildren(path, true)
@@ -1024,7 +1018,7 @@ func (a *desktop) loadFolderChildren(path string, manual ...bool) {
 			if err != nil {
 				// Stop frame-driven retries. Reopening the directory or refreshing
 				// explicitly starts another read.
-				a.fileOutline.Open.Remove(path)
+				a.expandedFiles().Delete(path)
 				a.notifyError(err.Error())
 				return
 			}
@@ -1041,7 +1035,7 @@ func (a *desktop) loadFolderChildren(path string, manual ...bool) {
 
 // copyExplorerFile publishes native file representations rather than path text,
 // allowing Explorer/Finder and other applications to paste the actual file.
-func (a *desktop) copyExplorerFile(services ui.Services, path string) {
+func (a *desktop) copyExplorerFile(services *ui.Context, path string) {
 	t := a.current()
 	if t == nil {
 		return
@@ -1051,18 +1045,18 @@ func (a *desktop) copyExplorerFile(services ui.Services, path string) {
 		a.notifyError(locales.Text("复制文件失败：") + err.Error())
 		return
 	}
-	services.WriteClipboardData(data)
+	services.Clipboard().SetData(data)
 	a.notifySuccess(locales.Text("文件已复制"))
 }
 
 // pasteFiles captures the clipboard and destination on the UI thread. The
 // background copy stays pinned to that workspace even if the user switches tabs.
-func (a *desktop) pasteFiles(services ui.Services, target string) {
+func (a *desktop) pasteFiles(services *ui.Context, target string) {
 	t := a.current()
 	if t == nil {
 		return
 	}
-	sources, err := services.ReadClipboardData(transfer.FileList, transfer.URIList).Files()
+	sources, err := services.Clipboard().Data(transfer.FileList, transfer.URIList).Files()
 	if err != nil && !errors.Is(err, transfer.ErrFormat) {
 		a.notifyError(locales.Text("读取剪贴板失败：") + err.Error())
 		return
@@ -1118,13 +1112,12 @@ func (a *desktop) openFileInfoWithNote(path, note string) {
 	// The modal covers the preview without retiring its page or playback position.
 	a.hideFilePreview()
 	a.closeFileInfo()
-	a.filesF.InfoOpen = true
 	a.filesF.InfoPath = path
 	a.filesF.InfoWorkspace = t.Workspace
 	a.filesF.InfoNote = note
 	a.filesF.InfoDetails = false
-	a.filesF.Info = backend.WorkspaceFileInfo{}
 	a.loadFileInfo(false)
+	a.setSurface(&a.filesF.InfoOpen, true)
 }
 
 func (a *desktop) closeFileInfo() {
@@ -1133,11 +1126,14 @@ func (a *desktop) closeFileInfo() {
 		a.filesF.InfoCancel = nil
 	}
 	a.filesF.InfoGeneration++
-	a.filesF.InfoOpen = false
+	a.setSurface(&a.filesF.InfoOpen, false)
+	a.filesF.InfoBusy = false
+	a.filesF.InfoError = ""
 	a.filesF.Info = backend.WorkspaceFileInfo{}
 }
 
 func (a *desktop) loadFileInfo(details bool) {
+	defer a.touchUI("file-info")
 	if a.filesF.InfoCancel != nil {
 		a.filesF.InfoCancel()
 	}
@@ -1148,114 +1144,119 @@ func (a *desktop) loadFileInfo(details bool) {
 	req := backend.WorkspacePathRequest{Workspace: a.filesF.InfoWorkspace, Path: a.filesF.InfoPath}
 	a.filesF.InfoBusy = true
 	a.filesF.InfoError = ""
+	core, win := a.core, a.win
 	go func() {
 		defer cancel()
-		info, err := a.core.InspectWorkspaceFile(ctx, req, details)
+		info, err := core.InspectWorkspaceFile(ctx, req, details)
 		if ctx.Err() != nil {
 			return
 		}
-		a.win.Update(func() {
-			if generation != a.filesF.InfoGeneration || !a.filesF.InfoOpen || a.closing {
-				return
-			}
-			a.filesF.InfoBusy = false
-			if err != nil {
-				a.filesF.InfoError = err.Error()
-				return
-			}
-			a.filesF.Info = info
-			a.filesF.InfoDetails = details
-		})
+		win.Update(func() { a.finishFileInfo(generation, details, info, err) })
 	}()
 }
 
-func (a *desktop) fileInfoDialog(c *ui.Context) {
-	if !a.filesF.InfoOpen {
+func (a *desktop) finishFileInfo(generation uint64, details bool, info backend.WorkspaceFileInfo, err error) {
+	if generation != a.filesF.InfoGeneration || !a.filesF.InfoOpen || a.closing {
 		return
 	}
-	info := a.filesF.Info
-	dialog := modalCard(c, &a.filesF.InfoOpen, 640, func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.Text("文件信息")).FontSize(fsDialogTitle).Bold()
-			ui.Spacer(c)
-			iconAction(c, "file-info-close", locales.Text("关闭属性"), "close", 24, a.closeFileInfo)
-		})
-		fieldNote(c, a.filesF.InfoPath, a.secondaryInk())
-		if a.filesF.InfoNote != "" {
-			fieldNote(c, a.filesF.InfoNote, a.secondaryInk())
-		}
-		if a.filesF.InfoBusy {
-			busyRow(c, locales.Text("正在读取文件信息…"), a.secondaryInk())
-			return
-		}
-		if a.filesF.InfoError != "" {
-			notice(c, "error", locales.Text("读取文件信息失败：")+a.filesF.InfoError, a.secondaryInk())
-			return
-		}
-		a.fileInfoSection(c, locales.Text("基本信息"), [][2]string{
-			{locales.Text("相对路径"), info.Path},
-			{locales.Text("完整路径"), info.Absolute},
-			{locales.Text("大小"), fmt.Sprintf("%s (%d B)", fmtBytes(info.Size), info.Size)},
-			{locales.Text("类型"), strings.TrimPrefix(info.Extension, ".")},
-		})
-		a.fileInfoSection(c, locales.Text("时间"), [][2]string{
-			{locales.Text("修改时间"), info.ModTime},
-			{locales.Text("创建时间"), info.BirthTime},
-		})
-		if info.IsDir && a.filesF.InfoDetails {
-			a.fileInfoSection(c, locales.Text("目录统计"), [][2]string{
-				{locales.Text("子目录数"), fmt.Sprint(info.DirCount)},
-				{locales.Text("文件数"), fmt.Sprint(info.FileCount)},
-				{locales.Text("总大小"), fmtBytes(info.TotalSize)},
-			})
-		}
-		if info.SHA256 != "" {
-			a.fileInfoSection(c, locales.Text("校验和"), [][2]string{
-				{"MD5", info.MD5},
-				{"SHA-256", info.SHA256},
-				{"CRC32", info.CRC32},
-			})
-		}
-		a.fileInfoSection(c, locales.Text("存储与权限"), [][2]string{
-			{locales.Text("权限"), info.Mode},
-			{locales.Text("占用空间"), fmtBytes(info.AllocSize)},
-			{locales.Text("块数"), fmt.Sprint(info.Blocks)},
-			{locales.Text("块大小"), fmtBytes(info.BlockSize)},
-			{locales.Text("链接目标"), info.LinkTarget},
-		})
-		modalActions(c, func() {
-			if !a.filesF.InfoDetails {
-				label := locales.Text("计算校验和")
-				if info.IsDir {
-					label = locales.Text("统计目录")
-				}
-				flat(c, label).OnClick(func() { a.loadFileInfo(true) })
-			}
-			if !info.IsDir {
-				req := backend.WorkspacePathRequest{Workspace: a.filesF.InfoWorkspace, Path: a.filesF.InfoPath}
-				flat(c, locales.Text("系统应用打开")).OnClick(func() { a.job(func() error { return a.core.OpenWorkspaceFile(req) }) })
-			}
-			flat(c, locales.Text("关闭")).OnClick(a.closeFileInfo)
-		})
-	})
-	if dialog.Dismissed() {
-		a.closeFileInfo()
+	a.filesF.InfoCancel = nil
+	a.filesF.InfoBusy = false
+	if err != nil {
+		a.filesF.InfoError = err.Error()
+	} else {
+		a.filesF.Info = info
+		a.filesF.InfoDetails = details
 	}
+	a.touchUI("file-info")
 }
 
-func (a *desktop) fileInfoSection(c *ui.Context, title string, rows [][2]string) {
-	ui.Column(c).Gap(3).Children(func() {
-		ui.Text(c, strings.ToUpper(title)).FontSize(fsTiny).TextColor(a.secondaryInk())
-		divider(c)
+func (a *desktop) fileInfoDialog() {
+	a.modalCard(&a.filesF.InfoOpen, 640, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Text(locales.Text("文件信息")).Style(s.FontSize(fsDialogTitle), s.FontWeight(s.Bold))
+			ui.Spacer()
+			iconAction("file-info-close", locales.Text("关闭属性"), "close", 24, a.closeFileInfo)
+		})
+		a.viewRegion("file-info", a.fileInfoContent)
+	}, a.closeFileInfo)
+}
+
+func (a *desktop) fileInfoContent() {
+	info := a.filesF.Info
+	fieldNote(a.filesF.InfoPath, a.secondaryInk())
+	if a.filesF.InfoNote != "" {
+		fieldNote(a.filesF.InfoNote, a.secondaryInk())
+	}
+	if a.filesF.InfoBusy {
+		busyRow(locales.Text("正在读取文件信息…"), a.secondaryInk())
+		return
+	}
+	if a.filesF.InfoError != "" {
+		notice("error", locales.Text("读取文件信息失败：")+a.filesF.InfoError, a.secondaryInk())
+		return
+	}
+	a.fileInfoSection(locales.Text("基本信息"), [][2]string{
+		{locales.Text("相对路径"), info.Path},
+		{locales.Text("完整路径"), info.Absolute},
+		{locales.Text("大小"), fmt.Sprintf("%s (%d B)", fmtBytes(info.Size), info.Size)},
+		{locales.Text("类型"), strings.TrimPrefix(info.Extension, ".")},
+	})
+	a.fileInfoSection(locales.Text("时间"), [][2]string{
+		{locales.Text("修改时间"), info.ModTime},
+		{locales.Text("创建时间"), info.BirthTime},
+	})
+	if info.IsDir && a.filesF.InfoDetails {
+		a.fileInfoSection(locales.Text("目录统计"), [][2]string{
+			{locales.Text("子目录数"), fmt.Sprint(info.DirCount)},
+			{locales.Text("文件数"), fmt.Sprint(info.FileCount)},
+			{locales.Text("总大小"), fmtBytes(info.TotalSize)},
+		})
+	}
+	if info.SHA256 != "" {
+		a.fileInfoSection(locales.Text("校验和"), [][2]string{
+			{"MD5", info.MD5},
+			{"SHA-256", info.SHA256},
+			{"CRC32", info.CRC32},
+		})
+	}
+	a.fileInfoSection(locales.Text("存储与权限"), [][2]string{
+		{locales.Text("权限"), info.Mode},
+		{locales.Text("占用空间"), fmtBytes(info.AllocSize)},
+		{locales.Text("块数"), fmt.Sprint(info.Blocks)},
+		{locales.Text("块大小"), fmtBytes(info.BlockSize)},
+		{locales.Text("链接目标"), info.LinkTarget},
+	})
+	modalActions(func() {
+		if !a.filesF.InfoDetails {
+			label := locales.Text("计算校验和")
+			if info.IsDir {
+				label = locales.Text("统计目录")
+			}
+			flat(label).OnClick(func() { a.loadFileInfo(true) })
+		}
+		if !info.IsDir {
+			req := backend.WorkspacePathRequest{Workspace: a.filesF.InfoWorkspace, Path: a.filesF.InfoPath}
+			flat(locales.Text("系统应用打开")).OnClick(func() { a.job(func() error { return a.core.OpenWorkspaceFile(req) }) })
+		}
+		flat(locales.Text("关闭")).OnClick(a.closeFileInfo)
+	})
+}
+
+func (a *desktop) fileInfoSection(title string, rows [][2]string) {
+	c := ui.Current()
+	ui.Column().Style(s.Gap(3)).Children(func() {
+
+		ui.Text(strings.ToUpper(title)).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
+		divider()
 		for _, row := range rows {
 			if row[1] == "" {
 				continue
 			}
 			row := row
-			ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Width(96).Children(func() { fieldLabel(c, row[0]) })
-				uikit.Tooltip(c, ui.Text(c, row[1]).Font(monoFamily).FontSize(fsTiny).Selectable().Grow(1).SingleLine(), row[1])
-				iconAction(c, "copy-"+title+row[0], locales.Text("复制"), "copy", 18, func() {
+			ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Width(96)).Children(func() { fieldLabel(row[0]) })
+				uikit.Tooltip(ui.Text(row[1]).Style(s.Font(monoFamily), s.FontSize(fsTiny), s.Grow(1), s.SingleLine(true)).Selectable(), row[1])
+				iconAction("copy-"+title+row[0], locales.Text("复制"), "copy", 18, func() {
 					c.WriteClipboard(row[1])
 					c.Toast(locales.Text("已复制"))
 				})
@@ -1267,17 +1268,20 @@ func (a *desktop) fileInfoSection(c *ui.Context, title string, rows [][2]string)
 // ---- Git diff ------------------------------------------------------------
 
 func (a *desktop) loadGitDiff(t *conversation, repo string, manual ...bool) {
-	if t == nil {
+	if t == nil || a.core == nil || a.win == nil {
 		return
 	}
+	a.filesF.GitGeneration++
+	generation, workspace := a.filesF.GitGeneration, t.Workspace
 	a.filesF.GitBusy = true
-	workspace := t.Workspace
+	a.touchUI("git-diff")
+	core, win := a.core, a.win
 	go func() {
-		result := a.core.GetGitDiff(workspace, repo)
-		a.win.Update(func() {
-			a.filesF.GitBusy = false
-			a.filesF.GitData = result
-			a.filesF.GitTree = buildGitTree(result.Files)
+		result := core.GetGitDiff(workspace, repo)
+		win.Update(func() {
+			if !a.finishGitDiff(generation, result) {
+				return
+			}
 			if len(manual) > 0 && manual[0] {
 				if result.Error != "" {
 					a.notifyError(result.Error)
@@ -1289,81 +1293,111 @@ func (a *desktop) loadGitDiff(t *conversation, repo string, manual ...bool) {
 	}()
 }
 
-func (a *desktop) gitDiffDialog(c *ui.Context) {
-	if !a.filesF.GitOpen {
-		return
+func (a *desktop) finishGitDiff(generation uint64, result backend.GitDiffResult) bool {
+	if generation != a.filesF.GitGeneration || !a.filesF.GitOpen || a.closing {
+		return false
 	}
-	ui.DialogBase(c, &a.filesF.GitOpen, func(backdrop, panel ui.Element) {
-		modalBackdrop(backdrop)
-		w, h := c.Size()
-		modalPanelChrome(c, panel, w*0.9)
-		panel.Width(w * 0.9).Height(h * 0.85)
-		ui.Column(c).Fill().Gap(gapSection).Selectable().Children(func() {
-			t := a.current()
-			data := a.filesF.GitData
-			ui.Row(c).AlignItems(ui.Center).Gap(gapField).Wrap().Children(func() {
-				ui.Text(c, locales.Text("Git 改动")).FontSize(fsDialogTitle).Bold()
-				if data.Branch != "" {
-					neutralChip(c, data.Branch)
-				}
-				if data.Truncated {
-					statusBadge(c, locales.Text("已截断"), "warn")
-				}
-				ui.Spacer(c)
-				flat(c, locales.Text("刷新")).Disabled(a.filesF.GitBusy).OnClick(func() { a.loadGitDiff(t, a.filesF.GitRepo, true) })
-				iconAction(c, "git-diff-close", locales.Text("关闭"), "close", 24, func() {
-					a.core.CancelGitDiff()
-					a.filesF.GitOpen = false
-				})
-			})
-			if a.filesF.GitBusy {
-				busyRow(c, locales.Text("正在加载 diff…"), a.secondaryInk())
-				return
-			}
-			if data.Error != "" {
-				notice(c, "error", data.Error, a.secondaryInk())
-				return
-			}
-			if !data.IsRepo {
-				emptyState(c, locales.Text("当前目录不是 Git 仓库"), "", a.secondaryInk())
-				return
-			}
-			if len(data.Files) == 0 {
-				emptyState(c, locales.Text("当前没有 Git 改动"), "", a.secondaryInk())
-				return
-			}
-			ui.Row(c).Grow(1).MinHeight(0).Gap(gapSection).AlignItems(ui.Stretch).Children(func() {
-				ui.Scroll(c).WidthPercent(30).MinWidth(120).MinHeight(0).Children(func() {
-					ui.Tree(c.Key("git-tree"), func() {
-						a.gitTreeRows(c, a.filesF.GitTree, data.Files)
-					})
-				})
-				ui.Scroll(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Column(c).Gap(gapInline).Children(func() {
-						if a.filesF.GitFile < 0 || a.filesF.GitFile >= len(data.Files) {
-							fieldNote(c, locales.Text("选择一个文件查看 diff。"), a.secondaryInk())
-							return
-						}
-						file := data.Files[a.filesF.GitFile]
-						ui.Row(c).Gap(gapField).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, file.Path).Font(monoFamily).FontSize(fsSmall).Grow(1).SingleLine()
-							if file.Binary {
-								statusBadge(c, locales.Text("二进制"), "warn")
-							}
-							if file.Truncated {
-								statusBadge(c, locales.Text("已截断"), "warn")
-							}
-						})
-						if file.Diff == "" {
-							fieldNote(c, locales.Text("无文本 diff。"), a.secondaryInk())
-							return
-						}
-						gitUnifiedDiff(c, file.Diff, a.secondaryInk())
-					})
-				})
-			})
+	a.filesF.GitBusy = false
+	a.filesF.GitData = result
+	a.filesF.GitTree = buildGitTree(result.Files)
+	a.touchUI("git-diff")
+	return true
+}
+
+func (a *desktop) closeGitDiff() {
+	a.filesF.GitGeneration++
+	a.filesF.GitBusy = false
+	if a.core != nil {
+		a.core.CancelGitDiff()
+	}
+	a.setSurface(&a.filesF.GitOpen, false)
+}
+
+func (a *desktop) gitDiffChoice() *ui.Signal[string] {
+	if a.filesF.GitChoice == nil {
+		a.filesF.GitChoice = ui.NewSignal("")
+	}
+	return a.filesF.GitChoice
+}
+
+func (a *desktop) gitDiffDialog() {
+	size := ui.Current().Size()
+	uikit.Dialog(a.surfaceSignal(&a.filesF.GitOpen, a.closeGitDiff), widthModalWide, func(panel ui.Element) {
+		panel.Label(locales.Text("Git 改动")).Style(s.Width(func() float32 { return size.Get().Width * 0.9 }),
+			s.Height(func() float32 { return size.Get().Height * 0.85 }))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(gapSection)).Selectable().Children(func() {
+			a.viewRegion("git-diff", a.gitDiffContent)
 		})
 	})
+}
+
+func (a *desktop) gitDiffContent() {
+	data := a.filesF.GitData
+	ui.Row().Style(s.Align(s.Center), s.Gap(gapField), s.Wrap(true)).Children(func() {
+		ui.Text(locales.Text("Git 改动")).Style(s.FontSize(fsDialogTitle), s.FontWeight(s.Bold))
+		if data.Branch != "" {
+			neutralChip(data.Branch)
+		}
+		if data.Truncated {
+			statusBadge(locales.Text("已截断"), "warn")
+		}
+		ui.Spacer()
+		flat(locales.Text("刷新")).Disabled(a.filesF.GitBusy).OnClick(func() { a.loadGitDiff(a.current(), a.filesF.GitRepo, true) })
+		iconAction("git-diff-close", locales.Text("关闭"), "close", 24, a.closeGitDiff)
+	})
+	if a.filesF.GitBusy {
+		busyRow(locales.Text("正在加载 diff…"), a.secondaryInk())
+		return
+	}
+	if data.Error != "" {
+		notice("error", data.Error, a.secondaryInk())
+		return
+	}
+	if !data.IsRepo {
+		emptyState(locales.Text("当前目录不是 Git 仓库"), "", a.secondaryInk())
+		return
+	}
+	if len(data.Files) == 0 {
+		emptyState(locales.Text("当前没有 Git 改动"), "", a.secondaryInk())
+		return
+	}
+	choice := a.gitDiffChoice()
+	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(gapSection), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Width(s.Percent(30)), s.MinWidth(120), s.MinHeight(0)).Children(func() {
+			a.gitTreeRows(a.filesF.GitTree, data.Files, choice)
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+			ui.DynamicOn(choice.Get, func(path string) { a.gitDiffFile(data.Files, path) })
+		})
+	})
+}
+
+func (a *desktop) gitDiffFile(files []backend.GitDiffFile, path string) {
+	for _, file := range files {
+		if path == "" || strings.ReplaceAll(file.Path, "\\", "/") != path {
+			continue
+		}
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(gapInline)).Children(func() {
+				ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
+					ui.Text(file.Path).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.Grow(1), s.SingleLine(true))
+					if file.Binary {
+						statusBadge(locales.Text("二进制"), "warn")
+					}
+					if file.Truncated {
+						statusBadge(locales.Text("已截断"), "warn")
+					}
+				})
+				if file.Diff == "" {
+					fieldNote(locales.Text("无文本 diff。"), a.secondaryInk())
+					return
+				}
+				gitUnifiedDiff(file.Diff, a.secondaryInk())
+			})
+		})
+		return
+	}
+	fieldNote(locales.Text("选择一个文件查看改动。"), a.secondaryInk())
 }
 
 func gitStatusLetter(status string) string {
@@ -1438,34 +1472,38 @@ func buildGitTree(files []backend.GitDiffFile) []*gitTreeNode {
 	order(root)
 	return root.children
 }
-func (a *desktop) gitTreeRows(c *ui.Context, nodes []*gitTreeNode, files []backend.GitDiffFile) {
-	for _, node := range nodes {
-		node := node
-		folder := node.index < 0
-		// Git folders start expanded, retaining their state across diff reloads.
-		open := a.popupFlag("git-folder-open-" + node.path)
-		initialized := a.popupFlag("git-folder-initialized-" + node.path)
-		if !*initialized {
-			*open, *initialized = true, true
+func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile, choice *ui.Signal[string]) {
+	var openPaths []string
+	var collect func([]*gitTreeNode)
+	collect = func(items []*gitTreeNode) {
+		for _, node := range items {
+			if node.index < 0 {
+				openPaths = append(openPaths, node.path)
+				collect(node.children)
+			}
 		}
-		var expanded *bool
-		var children func()
-		added, deleted := 0, 0
-		if folder {
-			expanded = open
-			children = func() { a.gitTreeRows(c, node.children, files) }
-		} else {
-			added, deleted = files[node.index].Added, files[node.index].Deleted
-		}
-		row := uikit.GitTreeItem(c.Key("git-tree-"+node.path), node.name, node.status, added, deleted, expanded, children).
-			Height(25).FontSize(fsSmall)
-		uikit.TreeSelection(c, row, !folder && a.filesF.GitFile == node.index)
-		row.OnClick(func() {
-			if folder {
-				*open = !*open
+	}
+	collect(nodes)
+	expanded := ui.NewSet(openPaths...)
+	ui.Tree(nodes, func(node *gitTreeNode) string { return node.path }, func(node *gitTreeNode) []*gitTreeNode { return node.children }, func(node *gitTreeNode, row ui.TreeRow) {
+		row.Element().OnClick(func() {
+			if node.index < 0 {
+				row.Toggle()
 			} else {
-				a.filesF.GitFile = node.index
+				choice.Set(node.path)
 			}
 		})
-	}
+		ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		ui.Text(node.status).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
+		if node.index >= 0 {
+			file := files[node.index]
+			if file.Added > 0 {
+				ui.Textf("+%d", file.Added).Style(s.FontSize(fsTiny), s.TextColor(s.Palette.Success))
+			}
+			if file.Deleted > 0 {
+				ui.Textf("-%d", file.Deleted).Style(s.FontSize(fsTiny), s.TextColor(s.Palette.Danger))
+			}
+		}
+	}).Expanded(expanded).Select(choice).RowLabel(func(node *gitTreeNode) string { return node.name }).RowHeight(25).
+		Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Key("git-tree")
 }

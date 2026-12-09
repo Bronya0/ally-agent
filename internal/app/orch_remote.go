@@ -11,18 +11,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	_ "embed"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"ally-dev/internal/tools/command"
@@ -30,41 +28,6 @@ import (
 	"ally-dev/internal/tools/read"
 	"ally-dev/internal/tools/sshclient"
 )
-
-const remotePythonMarker = "ALLY_REMOTE_RESULT_JSON:"
-
-// maxRemoteReadBatchBytes 是 read_batch 单会话的总字节预算：装不下的剩余
-// 路径排入下一轮会话。文件总量在预算内时 20 个文件一轮读完；文件很大时
-// 每轮投递更少，最坏每轮一个文件（与旧的逐文件实现持平，不多于旧的每文
-// 件一次完整握手）。单文件体积上限 maxReadFileBytes 为 32MB，因此极端
-// 情况下单文件本身即可吃满本预算。
-const maxRemoteReadBatchBytes = 16 * 1024 * 1024
-
-// remotePythonScript 是远端 helper：整段脚本经 ssh stdin 发到远端执行。远端
-// 远端只支持 Linux；解释器可能是 python3，也可能是老系统上唯一的 python
-// （Python 2.7），所以脚本必须同时满足两套语义，改动时守这三条：
-//   - 文本走边界：payload 文本在入口统一转成 OS 认的形态（py2 是 UTF-8 字节串、
-//     py3 是 str），见 to_os_text / payload_os_text；py2 下禁止对 payload 文本用
-//     裸 str()——py2 的 str(unicode) 按 ASCII 编码，命令/路径含非 ASCII 直接抛错。
-//   - 能力探测：os.* / subprocess / signal 的可选 API（fchmod、replace、DEVNULL、
-//     信号表、setsid…）一律先探测再降级，不假设平台与版本。
-//   - 语法底线 Python 2.6 / 3.0：不用 f-string、海象运算符等 2.6 解析不了的写法，
-//     也不用 3.5+ 才有的标准库入口（subprocess.run 等）。
-//
-//go:embed remote_helper.py
-var remotePythonScript string
-
-var remoteScriptTemplateOnce struct {
-	sync.Once
-	script string
-	err    error
-}
-
-type remotePythonResponse struct {
-	OK    bool            `json:"ok"`
-	Data  json.RawMessage `json:"data,omitempty"`
-	Error string          `json:"error,omitempty"`
-}
 
 func parseRemoteTarget(raw string) (remoteTarget, error) {
 	raw = strings.TrimSpace(raw)
@@ -180,15 +143,34 @@ func (a *App) resolveAndAuthorizeRemoteTarget(ctx context.Context, raw string) (
 
 // validateRemotePath accepts only absolute remote paths.
 func validateRemotePath(p string, allowRoot bool) (string, error) {
-	p = strings.TrimSpace(filepath.ToSlash(p))
-	if p == "" {
-		return "", errors.New("path is required")
-	}
+	return cleanRemotePath(strings.TrimSpace(p), allowRoot)
+}
+
+func cleanRemotePath(p string, allowRoot bool) (string, error) {
 	if strings.ContainsRune(p, 0) {
 		return "", errors.New("path contains NUL byte")
 	}
-	if !path.IsAbs(p) {
-		return "", errors.New("remote path must be absolute, e.g. /srv/app/main.go")
+	windows := strings.ReplaceAll(p, `\`, "/")
+	if !strings.HasPrefix(windows, "/") {
+		windows = "/" + windows
+	}
+	if windowsRemotePath(windows) && len(strings.TrimPrefix(p, "/")) > 2 {
+		for _, part := range strings.Split(windows[3:], "/") {
+			if part != "" && part != "." && part != ".." && (strings.ContainsAny(part, `:<>"|?*`) || strings.TrimRight(part, " .") != part) {
+				return "", fmt.Errorf("invalid Windows remote path component %q", part)
+			}
+		}
+		suffix := path.Clean("/" + windows[3:])
+		if suffix == "/" && !allowRoot {
+			return "", errors.New("refusing to target the remote filesystem root")
+		}
+		return "/" + strings.ToUpper(windows[1:2]) + ":" + strings.TrimSuffix(suffix, "/"), nil
+	}
+	if !path.IsAbs(p) || strings.HasPrefix(p, "//") || windowsRemotePath(p) {
+		if allowRoot && windowsRemotePath(p) && len(p) == 3 {
+			return p, nil
+		}
+		return "", errors.New("remote path must be absolute, e.g. /srv/app/main.go or C:/Users/me/app/main.go")
 	}
 	clean := path.Clean(p)
 	if clean == "/" && !allowRoot {
@@ -197,54 +179,6 @@ func validateRemotePath(p string, allowRoot bool) (string, error) {
 	return clean, nil
 }
 
-func remotePayload(op string, extra map[string]any) map[string]any {
-	payload := map[string]any{"op": op}
-	for k, v := range extra {
-		payload[k] = v
-	}
-	return payload
-}
-
-// buildRemoteScript 把敏感保护清单与 payload（base64url）注入 Python 脚本
-// 占位符，整个脚本经 ssh stdin 发送。先替换清单、最后替换 payload，
-// 避免编码后的 payload 恰好包含清单占位符文本时被二次替换。
-func buildRemoteScript(payload map[string]any) (string, error) {
-	// Protection targets are process-wide constants; inject them once, while
-	// keeping every request's payload separate and every remote path check live.
-	remoteScriptTemplateOnce.Do(func() {
-		var targets []byte
-		targets, remoteScriptTemplateOnce.err = json.Marshal(removableProtectedTargets())
-		if remoteScriptTemplateOnce.err == nil {
-			remoteScriptTemplateOnce.script = strings.Replace(remotePythonScript, "__DELETE_SENSITIVE_TARGETS__", string(targets), 1)
-		}
-	})
-	if remoteScriptTemplateOnce.err != nil {
-		return "", remoteScriptTemplateOnce.err
-	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-	encoded := base64.RawURLEncoding.EncodeToString(raw)
-	return strings.Replace(remoteScriptTemplateOnce.script, "__PAYLOAD_B64__", encoded, 1), nil
-}
-
-// remoteHelperError 把 Python helper 的错误映射为 Go 侧错误。错误码
-// 前缀错误转成结构化错误码，供模型侧恢复提示使用。
-func remoteHelperError(resp remotePythonResponse) error {
-	if resp.Error == "" {
-		resp.Error = "remote helper failed"
-	}
-	// Stable helper codes have one transport rule, not a second allowlist that
-	// must be updated every time the shared file protocol gains an error.
-	code, msg, found := strings.Cut(resp.Error, ":")
-	if found && strings.HasPrefix(code, "E_") && len(code) <= 64 && strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789") == "" {
-		return codedToolError(code, errors.New(strings.TrimSpace(msg)))
-	}
-	return errors.New(resp.Error)
-}
-
-// toolSessionID 取出工具调用所属的会话 ID；后台任务与子代理调用可能没有会话。
 func toolSessionID(ctx context.Context) string {
 	if meta, ok := ctx.Value(toolExecutionMetaContextKey{}).(toolExecutionMeta); ok {
 		return meta.sessionID
@@ -269,50 +203,7 @@ func toolWorkspace(ctx context.Context) string {
 	return strings.TrimSpace(workspace)
 }
 
-// errRemoteScriptTimeout 标记一次远端脚本调用在超时预算内没能返回，由调用方渲染
-// 成给模型看的提示。
-var errRemoteScriptTimeout = errors.New("remote ssh timed out")
-
-func remoteRunLoader(script string) string {
-	return fmt.Sprintf(`import sys; ALLY_RUN_STDIN = getattr(sys.stdin, "buffer", sys.stdin); source = ALLY_RUN_STDIN.read(%d); assert len(source) == %d, "incomplete remote script"; exec(compile(source, "<ally-remote>", "exec"))`, len(script), len(script))
-}
-
-// runRemoteScriptOnce 执行一次远端 Python helper 调用。超时预算按单次调用计算：
-// 指纹记录被替换后的重试要重新拿到完整预算，不能共用上一次已经耗掉的额度。
-func (a *App) runRemoteScriptOnce(ctx context.Context, rt remoteTarget, sshConfig sshclient.Config, script string, timeout time.Duration, controlled bool) (sshclient.Result, error) {
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	const remotePythonCommand = "sh -c 'command -v python3 >/dev/null 2>&1 && exec python3 - ; command -v python2 >/dev/null 2>&1 && exec python2 - ; exec python -'"
-	key, version := a.remotePoolIdentity(rt, sshConfig)
-	var result sshclient.Result
-	var err error
-	if controlled {
-		// Read exactly the script's bytes, leaving stdin open as the run's
-		// control channel. No command or payload is placed in shell arguments.
-		loader := remoteRunLoader(script)
-		args := "-c '" + loader + "'"
-		remoteCommand := "command -v python3 >/dev/null 2>&1 && exec python3 " + args + "; command -v python2 >/dev/null 2>&1 && exec python2 " + args + "; exec python " + args
-		remoteCommand = "sh -c '" + strings.ReplaceAll(remoteCommand, "'", "'\"'\"'") + "'"
-		result, err = a.sshPool.RunControlled(runCtx, key, version, sshConfig, remoteCommand, script)
-	} else {
-		result, err = a.sshPool.Run(runCtx, key, version, sshConfig, remotePythonCommand, strings.NewReader(script))
-	}
-	if runCtx.Err() == context.DeadlineExceeded {
-		timeoutErr := fmt.Errorf("%w after %s", errRemoteScriptTimeout, timeout)
-		if errors.Is(err, sshclient.ErrResultUnknown) {
-			return result, errors.Join(timeoutErr, sshclient.ErrResultUnknown)
-		}
-		return result, timeoutErr
-	}
-	return result, err
-}
-
-// refreshHostKeyAndRetry 执行一次远端调用；若记录中的主机指纹与服务器实际提供的
-// 不一致，直接换成本次收到的公钥并重试一次。策略口径是「一律不询问」：主代理、
-// 子代理、后台任务、本地 API 走同一条路，等价于 OpenSSH 的
-// StrictHostKeyChecking=no（替换前会把原记录备份为 <known_hosts>.old 供人工核对）。
-// 只重试一次：第二次仍对不上说明这不是一次正常的服务器换钥，照实上报而不是死循环。
+// A fingerprint mismatch happens before an operation can be sent.
 func refreshHostKeyAndRetry[T any](attempt func() (T, error)) (T, error) {
 	out, err := attempt()
 	var mismatch *sshclient.HostKeyMismatchError
@@ -325,237 +216,13 @@ func refreshHostKeyAndRetry[T any](attempt func() (T, error)) (T, error) {
 	return attempt()
 }
 
-func (a *App) invokeRemotePython(ctx context.Context, rt remoteTarget, payload map[string]any, timeout time.Duration, out any) error {
-	script, err := buildRemoteScript(payload)
-	if err != nil {
-		return err
-	}
-	entry, _ := a.sshCredentials.lookup(sshCredentialKey(rt.Host, rt.Port))
-	if rt.credential != nil {
-		entry = *rt.credential
-	}
-	sshConfig := a.remoteSSHConfig(rt, entry)
-	if timeout <= 0 {
-		timeout = 60 * time.Second
-	}
-	// 指纹不一致由 refreshHostKeyAndRetry 直接换记录并重连，这里拿到的要么是成功结果，
-	// 要么是分类上报的失败。
-	result, err := refreshHostKeyAndRetry(func() (sshclient.Result, error) {
-		return a.runRemoteScriptOnce(ctx, rt, sshConfig, script, timeout, payload["op"] == "run")
-	})
-	stdout := result.Stdout
-	stderr := result.Stderr
-	if errors.Is(err, errRemoteScriptTimeout) {
-		return err
-	}
-	var mismatch *sshclient.HostKeyMismatchError
-	if errors.As(err, &mismatch) {
-		// 只有在替换记录成功后重连仍然对不上时才会走到这里（记录文件被并发改写、
-		// 服务器换了另一把钥匙等）：原样上报新旧指纹，交由人工判断。
-		return fmt.Errorf("ssh %s failed: %w", rt.Host, mismatch)
-	}
-	if errors.Is(err, sshclient.ErrOutputTooLarge) {
-		return fmt.Errorf("ssh %s failed: remote helper output exceeded the capture limit: %w", rt.Host, err)
-	}
-	if errors.Is(err, sshclient.ErrResultUnknown) {
-		return fmt.Errorf("ssh %s: %w", rt.Host, err)
-	}
-	if errors.Is(err, context.Canceled) {
-		return err
-	}
-	if errors.Is(err, sshclient.ErrAuthentication) {
-		return fmt.Errorf("ssh %s failed: authentication failed. Check the SSH cluster username, password, private key, key passphrase, and server authorized_keys: %w", rt.Host, err)
-	}
-	if err != nil {
-		msg := strings.TrimSpace(string(stderr))
-		if msg == "" {
-			msg = strings.TrimSpace(string(stdout))
-		}
-		if msg == "" {
-			msg = err.Error()
-		}
-		// 远端缺解释器时给出可操作诊断：常见形态是 bash 的 "python:
-		// command not found" 或 ash/dash 的 "python: not found"，透传原始
-		// ssh 错误对模型不可辨因。
-		if strings.Contains(msg, "python3: command not found") || strings.Contains(msg, "python3: not found") ||
-			strings.Contains(msg, "python2: command not found") || strings.Contains(msg, "python2: not found") ||
-			strings.Contains(msg, "python: command not found") || strings.Contains(msg, "python: not found") {
-			return fmt.Errorf("remote host %s has no python3/python2/python in PATH; remote_* tools need a python interpreter on the remote side (install python3, python2 or python, or add it to PATH): %s", rt.Host, msg)
-		}
-		if strings.Contains(msg, "no such host") {
-			return fmt.Errorf("ssh %s failed: %s; check the hostname and DNS; if %q was meant to be a server nickname, use ssh_cluster to check the exact alias", rt.Host, msg, rt.Raw)
-		}
-		return fmt.Errorf("ssh %s failed: %s", rt.Host, msg)
-	}
-	// 远程命令的输出会被原样嵌在 ok() 的 JSON output 字段里，如果命令
-	// 恰好输出了 marker 字符串，marker 会同时出现在 JSON 内部。因此不能
-	// 简单用 LastIndex 取最后一个匹配（会命中 JSON 内部），需要从后往前
-	// 逐个尝试：真正 ok() 的 JSON 必然合法，误命中的候选必然解析失败。
-	markerBytes := []byte(remotePythonMarker)
-	stdoutBytes := stdout
-	var resp remotePythonResponse
-	decoded := false
-	searchFrom := len(stdoutBytes)
-	for {
-		idx := bytes.LastIndex(stdoutBytes[:searchFrom], markerBytes)
-		if idx < 0 {
-			break
-		}
-		candidate := strings.TrimRight(string(stdoutBytes[idx+len(markerBytes):]), "\r\n")
-		if err := json.Unmarshal([]byte(candidate), &resp); err == nil {
-			decoded = true
-			break
-		}
-		searchFrom = idx
-	}
-	if !decoded {
-		return fmt.Errorf("remote helper returned no JSON result; stderr: %s", strings.TrimSpace(string(stderr)))
-	}
-	if !resp.OK {
-		return remoteHelperError(resp)
-	}
-	if out != nil {
-		if err := json.Unmarshal(resp.Data, out); err != nil {
-			return fmt.Errorf("decode remote helper data: %w", err)
-		}
-	}
-	return nil
-}
-
-func decodeRemoteRawFile(data struct {
-	Path       string `json:"path"`
-	DataBase64 string `json:"dataBase64"`
-	Size       int64  `json:"size"`
-	Mode       int    `json:"mode"`
-	ModTime    string `json:"modTime"`
-	Tail       bool   `json:"tail"`
-}) (remoteRawFile, error) {
-	raw, err := base64.StdEncoding.DecodeString(data.DataBase64)
-	if err != nil {
-		return remoteRawFile{}, err
-	}
-	// The same transcode boundary as the local read pipeline: UTF-16 LE/BE
-	// (with or without a BOM) is accepted and converted to UTF-8, while real
-	// binary and malformed/non-text UTF-16 still fail. Content hashes and
-	// edit write-back are therefore based on the same bytes as local files.
-	decoded, err := read.DecodeTextBytes(raw)
-	if err != nil {
-		return remoteRawFile{}, err
-	}
-	_, ending, _ := normalizeText(decoded)
-	return remoteRawFile{Path: data.Path, Data: decoded, RawData: raw, ReadOnlyTail: data.Tail, Size: data.Size, Mode: data.Mode, ModTime: data.ModTime, LineEnding: ending}, nil
-}
-
-func (a *App) remoteReadRaw(ctx context.Context, target, relPath string) (remoteTarget, remoteRawFile, error) {
-	rt, err := a.resolveAndAuthorizeRemoteTarget(ctx, target)
-	if err != nil {
-		return remoteTarget{}, remoteRawFile{}, err
-	}
-	return a.remoteReadRawOne(ctx, rt, relPath)
-}
-
-// remoteReadBatchItem 是 read_batch 结果槽的传输形状（纯字节搬运；转码/
-// 预览语义全部在 Go 侧复用本地 read 管线，不在这里实现）。
-type remoteReadBatchItem struct {
-	Path string `json:"path"`
-	OK   bool   `json:"ok"`
-	Data struct {
-		Path       string `json:"path"`
-		DataBase64 string `json:"dataBase64"`
-		Size       int64  `json:"size"`
-		Mode       int    `json:"mode"`
-		ModTime    string `json:"modTime"`
-		Tail       bool   `json:"tail"`
-	} `json:"data"`
-	Error string `json:"error"`
-}
-
-// remoteReadRawBatch 在单个 ssh 会话里读多个文件（read_batch op）：每个结
-// 果槽独立 try，单文件失败只写入自己的 error 字段，与本地批量 read 的隔
-// 离契约一致；连接级失败由调用方把同一错误填进所有未填充槽。返回的
-// remaining 是总字节预算装不下而未读的路径尾部，供下一轮会话继续。
-func (a *App) remoteReadRawBatch(ctx context.Context, rt remoteTarget, paths []string, tails map[string]int) ([]remoteReadBatchItem, []string, error) {
-	var resp struct {
-		Files     []remoteReadBatchItem `json:"files"`
-		Remaining []string              `json:"remaining"`
-	}
-	err := a.invokeRemotePython(ctx, rt, remotePayload("read_batch", map[string]any{
-		"paths":      paths,
-		"maxBytes":   maxReadFileBytes,
-		"totalBytes": maxRemoteReadBatchBytes,
-		"tails":      tails,
-	}), 300*time.Second, &resp)
-	if err != nil {
-		return nil, nil, err
-	}
-	return resp.Files, resp.Remaining, nil
-}
-
-// remoteReadRawOne 是单文件读的会话实现（edit 的读-改-写与单文件批量读
-// 共用）；路径校验失败时直接返回，不起 ssh 会话，保持原错误语义。
-func (a *App) remoteReadRawOne(ctx context.Context, rt remoteTarget, relPath string) (remoteTarget, remoteRawFile, error) {
-	return a.remoteReadRawRange(ctx, rt, relPath, 0)
-}
-
-func (a *App) remoteReadRawRange(ctx context.Context, rt remoteTarget, relPath string, tailLines int) (remoteTarget, remoteRawFile, error) {
-	cleanPath, err := validateRemotePath(relPath, false)
-	if err != nil {
-		return remoteTarget{}, remoteRawFile{}, err
-	}
-	var rawResp struct {
-		Path       string `json:"path"`
-		DataBase64 string `json:"dataBase64"`
-		Size       int64  `json:"size"`
-		Mode       int    `json:"mode"`
-		ModTime    string `json:"modTime"`
-		Tail       bool   `json:"tail"`
-	}
-	err = a.invokeRemotePython(ctx, rt, remotePayload("read", map[string]any{"path": cleanPath, "maxBytes": maxReadFileBytes, "tailLines": tailLines}), 60*time.Second, &rawResp)
-	if err != nil {
-		return remoteTarget{}, remoteRawFile{}, err
-	}
-	file, err := decodeRemoteRawFile(rawResp)
-	if err != nil {
-		return remoteTarget{}, remoteRawFile{}, err
-	}
-	return rt, file, nil
-}
-
-func (a *App) remoteWriteRaw(ctx context.Context, rt remoteTarget, relPath string, data []byte, overwrite, mkdirs bool) ([]string, error) {
-	return a.remoteWriteRawExpected(ctx, rt, relPath, data, overwrite, mkdirs, "")
-}
-
-func (a *App) remoteWriteRawExpected(ctx context.Context, rt remoteTarget, relPath string, data []byte, overwrite, mkdirs bool, expectedHash string) ([]string, error) {
-	cleanPath, err := validateRemotePath(relPath, false)
-	if err != nil {
-		return nil, err
-	}
-	var outcome struct {
-		CreatedDirs []string `json:"createdDirs"`
-	}
-	err = a.invokeRemotePython(ctx, rt, remotePayload("write", map[string]any{
-		"path":           cleanPath,
-		"dataBase64":     base64.StdEncoding.EncodeToString(data),
-		"overwrite":      overwrite,
-		"mkdirs":         mkdirs,
-		"expectedSHA256": expectedHash,
-	}), 60*time.Second, &outcome)
-	if err != nil {
-		return nil, err
-	}
-	return outcome.CreatedDirs, nil
-}
-
 func (a *App) remoteReadFile(ctx context.Context, req RemoteReadFileRequest) (BatchReadResult, error) {
 	if strings.TrimSpace(req.Alias) == "" {
 		return BatchReadResult{}, errors.New("alias is required")
 	}
 	fileRequests := req.Files
-	if len(fileRequests) == 0 {
-		return BatchReadResult{}, errors.New("remote_read requires at least one file in files")
-	}
-	if len(fileRequests) > 20 {
-		return BatchReadResult{}, errors.New("too many files; max 20 per batch")
+	if len(fileRequests) == 0 || len(fileRequests) > 20 {
+		return BatchReadResult{}, errors.New("remote_read requires 1 to 20 files")
 	}
 	for _, f := range fileRequests {
 		if _, err := resolveReadStartLine(f.StartLine, f.EndLine, f.TailLines); err != nil {
@@ -566,123 +233,67 @@ func (a *App) remoteReadFile(ctx context.Context, req RemoteReadFileRequest) (Ba
 	if err != nil {
 		return BatchReadResult{}, err
 	}
-	// 单文件请求走 remoteReadRawOne（remoteEdit 读-改-写与 remoteReadRaw
-	// 共用该实现），保持原错误语义；多文件改用 read_batch 单会话批量读，
-	// 预算装不下的尾部路径自动排入下一轮会话。文件不大时 20 个文件只需
-	// 一轮 ssh 握手（旧的逐文件串行是 20 次完整握手）；文件很大时轮次随
-	// 预算上升，最坏每轮一个文件、与旧实现持平。
-	if len(fileRequests) == 1 {
-		_, rawFile, err := a.remoteReadRawRange(ctx, rt, fileRequests[0].Path, fileRequests[0].TailLines)
-		if err != nil {
-			return *filteredBatchReadResult([]BatchReadResultItem{{Path: fileRequests[0].Path, Error: err.Error(), ErrorCode: batchReadErrorCode(err)}}), nil
-		}
-		item, itemErr := buildRemoteReadResultItem(rawFile, fileRequests[0])
-		if itemErr != nil {
-			return *filteredBatchReadResult([]BatchReadResultItem{{Path: fileRequests[0].Path, Error: itemErr.Error(), ErrorCode: batchReadErrorCode(itemErr)}}), nil
-		}
-		return BatchReadResult{Files: []BatchReadResultItem{item}}, nil
-	}
 	results := make([]BatchReadResultItem, len(fileRequests))
-	// 先逐槽位做与单文件相同的绝对路径校验，非法槽位直接落错误；
-	// 再按清洗后路径去重，
-	// 同一物理文件只传一次。重复路径的每个槽位各自渲染自己的行区间，
-	// 与旧逐文件实现语义一致。
-	slotsOf := make(map[string][]int, len(fileRequests))
-	pendingSet := make(map[string]bool, len(fileRequests))
-	pending := make([]string, 0, len(fileRequests))
-	tails := map[string]int{}
-	for i, f := range fileRequests {
-		clean, err := validateRemotePath(f.Path, false)
+	type fileRead struct {
+		path  string
+		tail  int
+		slots []int
+	}
+	var reads []fileRead
+	positions := make(map[string]int, len(fileRequests))
+	for i, file := range fileRequests {
+		clean, err := validateRemotePath(file.Path, false)
 		if err != nil {
-			results[i] = BatchReadResultItem{Path: f.Path, Error: err.Error()}
+			results[i] = BatchReadResultItem{Path: file.Path, Error: err.Error(), ErrorCode: batchReadErrorCode(err)}
 			continue
 		}
-		if !pendingSet[clean] {
-			pendingSet[clean] = true
-			pending = append(pending, clean)
+		key := clean
+		if windowsRemotePath(clean) {
+			key = strings.ToLower(clean)
 		}
-		slotsOf[clean] = append(slotsOf[clean], i)
-		// A full snapshot wins if any slot needs one; never serve a tail as an edit snapshot.
-		if len(slotsOf[clean]) == 1 {
-			tails[clean] = f.TailLines
-		} else if f.TailLines == 0 {
-			tails[clean] = 0
-		}
-	}
-	for len(pending) > 0 {
-		var items []remoteReadBatchItem
-		var remaining []string
-		var batchErr error
-		if a.remoteReadBatchFn != nil {
-			items, remaining, batchErr = a.remoteReadBatchFn(ctx, rt, pending)
+		if j, ok := positions[key]; ok {
+			reads[j].slots = append(reads[j].slots, i)
+			if file.TailLines <= 0 {
+				reads[j].tail = 0
+			}
 		} else {
-			items, remaining, batchErr = a.remoteReadRawBatch(ctx, rt, pending, tails)
+			positions[key] = len(reads)
+			reads = append(reads, fileRead{clean, file.TailLines, []int{i}})
 		}
-		if batchErr != nil {
-			// 连接级失败：同一错误填进所有未填充槽，错误隔离契约与旧
-			// 逐文件实现一致。
-			for _, p := range pending {
-				for _, slot := range slotsOf[p] {
-					results[slot] = BatchReadResultItem{Path: fileRequests[slot].Path, Error: batchErr.Error()}
-				}
-			}
-			break
-		}
-		for _, it := range items {
-			slots, ok := slotsOf[it.Path]
-			if !ok {
-				continue
-			}
-			if !it.OK {
-				itemErr := remoteHelperError(remotePythonResponse{Error: it.Error})
-				for _, slot := range slots {
-					results[slot] = BatchReadResultItem{Path: fileRequests[slot].Path, Error: itemErr.Error(), ErrorCode: batchReadErrorCode(itemErr)}
-				}
-				continue
-			}
-			rawFile, decErr := decodeRemoteRawFile(it.Data)
-			for _, slot := range slots {
-				if decErr != nil {
-					results[slot] = BatchReadResultItem{Path: fileRequests[slot].Path, Error: decErr.Error()}
-					continue
-				}
-				item, itemErr := buildRemoteReadResultItem(rawFile, fileRequests[slot])
-				if itemErr != nil {
-					results[slot] = BatchReadResultItem{Path: fileRequests[slot].Path, Error: itemErr.Error()}
-					continue
-				}
-				results[slot] = item
-			}
-		}
-		if len(remaining) == 0 {
-			break
-		}
-		allowed := map[string]bool{}
-		for _, p := range pending {
-			allowed[p] = true
-		}
-		valid := len(remaining) < len(pending)
-		for _, p := range remaining {
-			if !allowed[p] {
-				valid = false
-			}
-			delete(allowed, p)
-		}
-		if !valid {
-			for _, p := range pending {
-				for _, slot := range slotsOf[p] {
-					if results[slot].Path == "" {
-						results[slot] = BatchReadResultItem{Path: fileRequests[slot].Path, Error: "remote read batch did not advance; narrow the request before retrying", ErrorCode: "E_REMOTE_READ_PROTOCOL"}
-					}
-				}
-			}
-			break
-		}
-		pending = remaining
 	}
-	for i := range results {
-		if results[i].Path == "" {
-			results[i] = BatchReadResultItem{Path: fileRequests[i].Path, Error: "remote helper omitted the requested file", ErrorCode: "E_REMOTE_READ_PROTOCOL"}
+	if len(reads) == 0 {
+		return *filteredBatchReadResult(results), nil
+	}
+	// One subsystem session, one raw file in memory at a time. Duplicate paths
+	// share the snapshot but keep their own requested line ranges.
+	readCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	err = a.withRemoteSFTP(readCtx, rt, func(ioCtx context.Context, client *sshclient.SFTPClient) error {
+		for _, entry := range reads {
+			if err := context.Cause(ioCtx); err != nil {
+				return err
+			}
+			raw, readErr := sftpReadText(client, entry.path, entry.tail)
+			if readErr != nil && ioCtx.Err() != nil {
+				readErr = remoteSSHError(errors.Join(context.Cause(ioCtx), readErr))
+			}
+			for _, i := range entry.slots {
+				itemErr := readErr
+				if itemErr == nil {
+					results[i], itemErr = buildRemoteReadResultItem(raw, fileRequests[i])
+				}
+				if itemErr != nil {
+					results[i] = BatchReadResultItem{Path: fileRequests[i].Path, Error: itemErr.Error(), ErrorCode: batchReadErrorCode(itemErr)}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		for i, file := range fileRequests {
+			if results[i].Path == "" {
+				results[i] = BatchReadResultItem{Path: file.Path, Error: err.Error(), ErrorCode: batchReadErrorCode(err)}
+			}
 		}
 	}
 	return *filteredBatchReadResult(results), nil
@@ -727,11 +338,30 @@ func (a *App) remoteEdit(ctx context.Context, req RemoteEditRequest) (MultiEditR
 	if err := validateModelEditToolRequest([]FileTextEdits{file}); err != nil {
 		return MultiEditResult{}, err
 	}
-	rt, original, err := a.remoteReadRaw(ctx, req.Alias, file.Path)
+	cleanPath, err := validateRemotePath(file.Path, false)
 	if err != nil {
 		return MultiEditResult{}, err
 	}
-	edited, err := a.remoteEditOne(ctx, rt, file, original)
+	rt, err := a.resolveAndAuthorizeRemoteTarget(ctx, req.Alias)
+	if err != nil {
+		return MultiEditResult{}, err
+	}
+	editCtx, cancel := context.WithTimeout(ctx, remoteMetadataTimeout)
+	defer cancel()
+	var edited EditResult
+	err = a.withRemoteSFTP(editCtx, rt, func(ioCtx context.Context, client *sshclient.SFTPClient) error {
+		original, err := sftpReadText(client, cleanPath, 0)
+		if err != nil {
+			return err
+		}
+		edited, err = applyRemoteEdit(rt.Host, file, original, func(after []byte, expectedHash string) error {
+			_, writeErr := sftpWriteFile(ioCtx, client, cleanPath, bytes.NewReader(after), remoteWriteOptions{
+				overwrite: true, expectedHash: expectedHash, size: int64(len(after)),
+			})
+			return writeErr
+		})
+		return err
+	})
 	if err != nil {
 		return MultiEditResult{}, err
 	}
@@ -752,7 +382,7 @@ func (a *App) remoteEdit(ctx context.Context, req RemoteEditRequest) (MultiEditR
 	return result, nil
 }
 
-func (a *App) remoteEditOne(ctx context.Context, rt remoteTarget, req FileTextEdits, file remoteRawFile) (EditResult, error) {
+func applyRemoteEdit(host string, req FileTextEdits, file remoteRawFile, publish func([]byte, string) error) (EditResult, error) {
 	beforeHash := read.HashBytes(file.Data)
 	text, ending, hadBOM := normalizeText(file.Data)
 	result, replacements, err := edit.ApplyBatchTextChanges(text, toEditChanges(req.Changes))
@@ -768,7 +398,7 @@ func (a *App) remoteEditOne(ctx context.Context, rt remoteTarget, req FileTextEd
 	// writing, mirroring the local edit contract instead of failing E_NOOP.
 	noop := bytes.Equal(file.rawBytes(), after)
 	if !noop {
-		if _, err := a.remoteWriteRawExpected(ctx, rt, req.Path, after, true, false, read.HashBytes(file.rawBytes())); err != nil {
+		if err := publish(after, read.HashBytes(file.rawBytes())); err != nil {
 			return EditResult{}, err
 		}
 	}
@@ -791,7 +421,7 @@ func (a *App) remoteEditOne(ctx context.Context, rt remoteTarget, req FileTextEd
 		AddedLines:        added,
 		RemovedLines:      removed,
 		LineEnding:        ending,
-		Summary:           fmt.Sprintf("%s updated on %s: %d -> %d bytes", file.Path, rt.Host, len(file.rawBytes()), len(after)),
+		Summary:           fmt.Sprintf("%s updated on %s: %d -> %d bytes", file.Path, host, len(file.rawBytes()), len(after)),
 		Diff:              diff,
 		FirstChanged:      result.FirstChangedLine,
 		LastChanged:       result.LastChangedLine,
@@ -801,83 +431,59 @@ func (a *App) remoteEditOne(ctx context.Context, rt remoteTarget, req FileTextEd
 	}, nil
 }
 
-// remoteStat is the metadata-only view of a remote path (the helper's stat op).
-// Existence cannot be inferred from a read: read_raw_file refuses files above
-// maxReadFileBytes and directories outright, so a failed read says nothing about
-// whether the target is there.
-type remoteStat struct {
-	Exists bool
-	IsDir  bool
-	Size   int64
-}
-
-func (a *App) remoteStatPath(ctx context.Context, rt remoteTarget, relPath string) (remoteStat, error) {
-	var resp struct {
-		Exists bool  `json:"exists"`
-		IsDir  bool  `json:"isDir"`
-		Size   int64 `json:"size"`
-	}
-	err := a.invokeRemotePython(ctx, rt, remotePayload("stat", map[string]any{"path": relPath}), 60*time.Second, &resp)
-	if err != nil {
-		return remoteStat{}, err
-	}
-	return remoteStat{Exists: resp.Exists, IsDir: resp.IsDir, Size: resp.Size}, nil
-}
-
 func (a *App) remoteCreateFile(ctx context.Context, req RemoteCreateFileRequest) (EditResult, error) {
-	rt, err := a.resolveAndAuthorizeRemoteTarget(ctx, req.Alias)
-	if err != nil {
-		return EditResult{}, err
-	}
 	cleanPath, err := validateRemotePath(req.Path, false)
 	if err != nil {
 		return EditResult{}, err
 	}
-	// Existence comes from the helper's stat op, not from the pre-read:
-	// read_raw_file refuses files above maxReadFileBytes and directories outright,
-	// so a failed read must not report an overwritten file as created.
-	stat, statErr := a.remoteStatPath(ctx, rt, cleanPath)
-	if statErr != nil {
-		return EditResult{}, statErr
-	}
-	if stat.IsDir {
-		return EditResult{}, codedToolError("E_BAD_PATH", fmt.Errorf("%s is a directory on %s; remote_create_file writes files only", cleanPath, rt.Host))
-	}
-	before := []byte{}
-	beforeHash := ""
-	// Best-effort read supplies the diff and content hash; stat determines existence.
-	if stat.Exists {
-		if _, existing, readErr := a.remoteReadRaw(ctx, req.Alias, cleanPath); readErr == nil {
-			before = existing.Data
-			beforeHash = read.HashBytes(existing.Data)
-		}
+	rt, err := a.resolveAndAuthorizeRemoteTarget(ctx, req.Alias)
+	if err != nil {
+		return EditResult{}, err
 	}
 	content, ending, hadBOM := normalizeText([]byte(req.Content))
 	encoded := encodeText(content, ending, hadBOM)
-
-	createdDirs, err := a.remoteWriteRaw(ctx, rt, cleanPath, encoded, req.Overwrite, true)
+	writeCtx, cancel := context.WithTimeout(ctx, remoteMetadataTimeout)
+	defer cancel()
+	var before []byte
+	var beforeHash string
+	var dirs []string
+	var created bool
+	err = a.withRemoteSFTP(writeCtx, rt, func(ioCtx context.Context, client *sshclient.SFTPClient) error {
+		info, statErr := client.Lstat(wireRemotePath(cleanPath))
+		created = errors.Is(statErr, os.ErrNotExist)
+		if statErr != nil && !created {
+			return sftpPathError(cleanPath, statErr)
+		}
+		if info != nil && info.IsDir() {
+			return codedToolError("E_BAD_PATH", fmt.Errorf("%s is a directory; remote_create_file writes files only", cleanPath))
+		}
+		if !created {
+			if !req.Overwrite {
+				return remoteExists(cleanPath)
+			}
+			if existing, readErr := sftpReadText(client, cleanPath, 0); readErr == nil {
+				before = existing.Data
+				beforeHash = read.HashBytes(before)
+			}
+		}
+		var err error
+		dirs, err = sftpWriteFile(ioCtx, client, cleanPath, bytes.NewReader(encoded), remoteWriteOptions{
+			overwrite: req.Overwrite, mkdirs: true, size: int64(len(encoded)),
+		})
+		return err
+	})
 	if err != nil {
 		return EditResult{}, err
 	}
 	result := makeEditResult(cleanPath, beforeHash, before, encoded, ending, 1, string(before), content)
-	created := !stat.Exists
 	result.Created = &created
-	if len(createdDirs) > 0 {
-		result.CreatedDirs = createdDirs
-	}
+	result.CreatedDirs = dirs
 	if created {
-		result.Summary = fmt.Sprintf("%s created: %d bytes", filepath.ToSlash(req.Path), len(encoded))
+		result.Summary = fmt.Sprintf("%s created: %d bytes", cleanPath, len(encoded))
 	}
 	return result, nil
 }
 
-// remoteDeletePath 删除远端一次调用里的全部路径，与本地 delete 同一套语义：
-// Go 侧先判绝对路径与文件系统根，并把这一串路径归一成
-// 「去重 + 深的先删」的执行计划（planDeleteExecution）；只有远端才知道的事实
-// （是否目录、是否系统敏感目标）由
-// helper 在动手之前逐条判完——任一条不通过，整批一条都不删。
-// 执行阶段仍是逐条隔离：单条失败只写自己的结果槽；本来就不存在的路径报 absent
-// 槽（既不成功也不失败），同批其它路径照删。
 func (a *App) remoteDeletePath(ctx context.Context, req RemoteDeletePathRequest) (DeletePathsResult, error) {
 	rt, err := a.resolveAndAuthorizeRemoteTarget(ctx, req.Alias)
 	if err != nil {
@@ -895,60 +501,55 @@ func (a *App) remoteDeletePath(ctx context.Context, req RemoteDeletePathRequest)
 		if err != nil {
 			return DeletePathsResult{}, err
 		}
-		if isVCSDeleteName(path.Base(cleanPath)) {
-			return DeletePathsResult{}, codedToolError("E_DELETE_BLOCKED", errors.New("refusing to delete version control directory"))
-		}
-		if cleanPath == "/" {
+		if cleanPath == "/" || (windowsRemotePath(cleanPath) && len(cleanPath) == 3) {
 			return DeletePathsResult{}, codedToolError("E_DELETE_BLOCKED", errors.New("refusing to delete remote filesystem root"))
 		}
 		clean = append(clean, cleanPath)
 		targets = append(targets, fileMutationTarget{remoteMutationKey(req.Alias, cleanPath), cleanPath})
 	}
-	// 重复与包含不再整批拒：只把代表项发给 helper（同一身份删一次），并按计划顺序送——
-	// 深的先删，父目录与它里面的路径同时列出时两条都能真删掉，而不是让结果取决于顺序。
+	// Duplicates share a result. Children run before their requested parents.
 	plan := planDeleteExecution(targets)
 	execPaths := make([]string, 0, len(plan.order))
 	for _, rep := range plan.order {
 		execPaths = append(execPaths, clean[rep])
 	}
 
-	var resp struct {
-		Paths []struct {
-			Path         string `json:"path"`
-			OK           bool   `json:"ok"`
-			Absent       bool   `json:"absent"`
-			Error        string `json:"error"`
-			ResolvedPath string `json:"resolvedPath"`
-		} `json:"paths"`
-	}
-	// 一批里可能包含递归删除的大目录（构建产物、依赖目录），单路径时代的 60s
-	// 预算会误报超时；按条数放宽并封顶，一次调用不会无限期挂着。
-	timeout := time.Duration(60*len(execPaths)) * time.Second
-	if timeout > 5*time.Minute {
-		timeout = 5 * time.Minute
-	}
-	if err := a.invokeRemotePython(ctx, rt, remotePayload("delete_batch", map[string]any{"paths": execPaths, "recursive": req.Recursive}), timeout, &resp); err != nil {
-		return DeletePathsResult{}, err
-	}
-	// 槽位与发出去的路径一一对应：数目不对就是 helper 契约破了，宁可报错也不要拿零值
-	// 槽位当「删失败」糊弄过去。
-	if len(resp.Paths) != len(execPaths) {
-		return DeletePathsResult{}, fmt.Errorf("remote delete helper returned %d result slots for %d paths", len(resp.Paths), len(execPaths))
-	}
 	executed := make([]DeleteResult, len(clean))
-	for i, item := range resp.Paths {
-		slot := DeleteResult{
-			Deleted:      item.Path,
-			Path:         item.Path,
-			ResolvedPath: item.ResolvedPath,
-			OK:           item.OK,
-			Absent:       item.Absent,
-			Recursive:    req.Recursive,
+	deleteCtx, cancel := context.WithTimeout(ctx, min(time.Duration(len(execPaths))*remoteMetadataTimeout, 5*time.Minute))
+	defer cancel()
+	err = a.withRemoteSFTP(deleteCtx, rt, func(ioCtx context.Context, client *sshclient.SFTPClient) error {
+		if client.Win32OpenSSH {
+			return codedToolError("E_UNSUPPORTED", errors.New("Win32 OpenSSH SFTP cannot verify directory junctions for protected deletion"))
 		}
-		if !item.OK {
-			slot.Error = item.Error
+		prepared := make([]sftpDeletion, len(execPaths))
+		for i, p := range execPaths {
+			var err error
+			prepared[i], err = prepareSFTPDeletion(client, p, req.Recursive)
+			if err != nil {
+				return err
+			}
 		}
-		executed[plan.order[i]] = slot
+		for i, item := range prepared {
+			p := execPaths[i]
+			slot := DeleteResult{Deleted: p, Path: p, ResolvedPath: item.resolved, Recursive: req.Recursive, OK: true, Absent: item.absent}
+			if !item.absent {
+				slot.WasSymlink = item.typeBits&os.ModeSymlink != 0
+				if item.typeBits.IsDir() {
+					slot.Kind = "directory"
+				} else {
+					slot.Kind = "file"
+				}
+				if err := item.execute(ioCtx, client); err != nil {
+					err = remoteSSHError(err)
+					slot.OK, slot.Error, slot.ErrorCode = false, err.Error(), toolErrorCode(err)
+				}
+			}
+			executed[plan.order[i]] = slot
+		}
+		return nil
+	})
+	if err != nil {
+		return DeletePathsResult{}, err
 	}
 	result := DeletePathsResult{}
 	applyDeletePlanSlots(&result, plan, clean, executed)
@@ -956,8 +557,8 @@ func (a *App) remoteDeletePath(ctx context.Context, req RemoteDeletePathRequest)
 }
 
 func (a *App) remoteRunCommand(ctx context.Context, req RemoteRunCommandRequest) (CommandResult, error) {
-	if strings.TrimSpace(req.Command) == "" {
-		return CommandResult{}, errors.New("command is required")
+	if strings.TrimSpace(req.Command) == "" || strings.ContainsRune(req.Command, 0) {
+		return CommandResult{}, errors.New("command must be non-empty and contain no NUL byte")
 	}
 	if command.ContainsExplicitDeleteCommand(req.Command) && !command.IsAllowedDeleteContext(req.Command) {
 		return CommandResult{}, codedToolError("E_COMMAND_BLOCKED", errors.New("remote_run_command refuses explicit deletion commands. Use remote_delete_path for deletion."))
@@ -990,15 +591,50 @@ func (a *App) remoteRunCommand(ctx context.Context, req RemoteRunCommandRequest)
 			return CommandResult{}, codedToolError("E_BAD_SHELL", fmt.Errorf("unsupported shell %q: only bash, sh, zsh are allowed", shell))
 		}
 	}
-	var result CommandResult
-	err = a.invokeRemotePython(ctx, rt, remotePayload("run", map[string]any{
-		"command":          req.Command,
-		"timeoutSeconds":   timeout,
-		"shell":            shell,
-		"maxOutput":        maxToolOutput,
-		"modelOutputBytes": maxModelToolOutput,
-	}), time.Duration(timeout+20)*time.Second, &result)
-	return result, err
+	cfg := a.remoteConnectionConfig(rt)
+	key, version := a.remotePoolIdentity(rt, cfg)
+	buf := &limitedBuffer{limit: maxToolOutput, tail: newRollingBuffer(maxToolOutput)}
+	writer := &teeWriter{primary: buf}
+	if workspace := a.remoteLocalWorkspace(ctx); workspace != "" {
+		writer.spillDir = filepath.Join(workspace, ".tmp", "command-logs")
+		buf.onTruncate = writer.startSpill
+	}
+	status, err := refreshHostKeyAndRetry(func() (sshclient.CommandStatus, error) {
+		return a.sshPool.Command(ctx, key, version, cfg, req.Command, shell, time.Duration(timeout)*time.Second, writer)
+	})
+	if errors.Is(err, sshclient.ErrCancelSignalWrite) {
+		a.logAppError("SSH command cancellation signal write failed", "alias", rt.Raw, "error", err.Error())
+	}
+	unknown := errors.Is(err, sshclient.ErrResultUnknown)
+	if err != nil && !status.Started && !unknown {
+		return CommandResult{}, remoteSSHError(fmt.Errorf("ssh %s: %w", rt.Host, err))
+	}
+	logPath, logSize := finalizeCommandSpill(writer, buf)
+	logWarning := commandLogWarning(writer, buf)
+	result := CommandResult{
+		Command: req.Command, RemoteAlias: rt.Raw, Shell: status.Shell, ShellPath: status.Shell,
+		ExitCode: status.ExitCode, ExitSignal: status.Signal, DurationMS: status.Duration.Milliseconds(),
+		TimedOut: status.TimedOut, Cancelled: status.Cancelled, Truncated: buf.truncated,
+		Output: commandOutputPreview(buf, logPath), OutputFilePath: logPath, OutputFileBytes: logSize,
+		OutputFileLocal: logPath != "", OutputFileIncomplete: logWarning != "" || unknown, OutputWarning: logWarning,
+		RemoteExitUnconfirmed: unknown,
+	}
+	if logPath == "" && logWarning == "" && len(result.Output) > maxModelToolOutput && writer.spillDir == "" {
+		result.OutputWarning = "No local workspace was available to save the full command output."
+	}
+	if unknown {
+		var message string
+		if status.Cancelled || status.TimedOut {
+			message = "Remote command exit was not confirmed. Its processes may still be running. Inspect the remote state before retrying."
+		} else {
+			message = "SSH lost the exit status. The command may have executed. Inspect the remote state before retrying."
+		}
+		result.OutputWarning = strings.TrimSpace(logWarning + " " + message)
+	} else if err != nil {
+		result.OutputFileIncomplete = true
+		result.OutputWarning = strings.TrimSpace(logWarning + " SSH output was incomplete: " + utf8Prefix(err.Error(), 512))
+	}
+	return result, nil
 }
 
 // Direct endpoints have no stable node identity; hash their effective configuration
@@ -1011,4 +647,24 @@ func (a *App) remotePoolIdentity(rt remoteTarget, cfg sshclient.Config) (string,
 	digest := sha256.Sum256(raw)
 	key := fmt.Sprintf("direct:%x", digest)
 	return key, a.sshPool.Version(key)
+}
+
+func (a *App) remoteConnectionConfig(rt remoteTarget) sshclient.Config {
+	entry, _ := a.sshCredentials.lookup(sshCredentialKey(rt.Host, rt.Port))
+	if rt.credential != nil {
+		entry = *rt.credential
+	}
+	return a.remoteSSHConfig(rt, entry)
+}
+
+func (a *App) remoteLocalWorkspace(ctx context.Context) string {
+	if workspace := toolWorkspace(ctx); workspace != "" {
+		return workspace
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if workspace := a.sessionWorkspaces[toolSessionID(ctx)]; workspace != "" {
+		return workspace
+	}
+	return a.config.Workspace
 }

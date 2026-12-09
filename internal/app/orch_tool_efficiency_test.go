@@ -134,14 +134,7 @@ func TestCommandPreviewRetainsFullOutputAndActualTail(t *testing.T) {
 			if tc.name == "medium" && strings.Contains(model, "MIDDLE_SENTINEL") {
 				t.Fatal("the omitted middle should be accessible through the log, not repeated in context")
 			}
-			promoted := (&App{}).promotedCommandResult(CommandRequest{}, shellInvocation{}, "", buf, 1, ServiceInfo{ID: "svc-test"}, path, size)
-			if strings.Contains(promoted.Output, "完整输出已保存") || strings.Contains(promoted.Output, "read 分段") {
-				t.Fatal("log retrieval guidance belongs in the model renderer, not command card output")
-			}
-			model = renderCommandResultForModel(promoted)
-			if !strings.Contains(model, "FINAL_ERROR: build failed") || !strings.Contains(model, "svc-test") {
-				t.Fatal("promotion must preserve the actual tail and service instructions")
-			}
+
 		})
 	}
 }

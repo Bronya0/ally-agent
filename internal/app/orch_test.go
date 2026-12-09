@@ -8,7 +8,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +21,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -44,6 +44,64 @@ func TestFetchAutomaticResponse(t *testing.T) {
 	response, ok := result.Data.(HTTPRequestToolResult)
 	if !result.OK || !ok || response.Body != `{"ok":true}` {
 		t.Fatalf("response: %#v", result)
+	}
+}
+
+func TestFetchSaveToRequiresCompleteSuccessfulResponseAndConsent(t *testing.T) {
+	var requests atomic.Int32
+	const payload = "replacement"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		switch r.URL.Path {
+		case "/missing":
+			w.WriteHeader(http.StatusNotFound)
+		case "/partial":
+			w.WriteHeader(http.StatusPartialContent)
+		}
+		_, _ = io.WriteString(w, payload)
+	}))
+	defer server.Close()
+	a := newIsolatedTestApp(t)
+	cfg := webFetchTestConfig()
+	cfg.Workspace = t.TempDir()
+	path := filepath.Join(cfg.Workspace, "existing.txt")
+	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	call := func(endpoint, fields string) toolResult {
+		// Same host requests are rate limited by one second; this test is about
+		// saveTo validation, so start every request with no host history.
+		a.httpRateMu.Lock()
+		clear(a.httpLastHost)
+		a.httpRateMu.Unlock()
+		return a.executeTool(t.Context(), cfg, "download", "fetch", []byte(fmt.Sprintf(`{"url":%q,%s}`, server.URL+endpoint, fields)))
+	}
+	for _, tc := range []struct{ endpoint, fields, code string }{
+		{"/ok", `"method":"POST","saveTo":"existing.txt"`, "E_EXISTS"},
+		{"/ok", `"saveTo":"existing.txt","Overwrite":true`, "E_EXISTS"},
+		{"/missing", `"saveTo":"existing.txt","overwrite":true`, "E_HTTP_SAVE_STATUS"},
+		{"/partial", `"saveTo":"existing.txt","overwrite":true`, "E_HTTP_SAVE_STATUS"},
+		{"/ok", `"saveTo":"existing.txt","overwrite":true,"maxBytes":4`, "E_HTTP_SAVE_TRUNCATED"},
+	} {
+		if got := call(tc.endpoint, tc.fields); got.OK || got.ErrorCode != tc.code {
+			t.Fatalf("%s %s: %+v", tc.endpoint, tc.fields, got)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+			t.Fatalf("download changed destination: %q, %v", data, err)
+		}
+	}
+	if got := requests.Load(); got != 3 {
+		t.Fatalf("invalid destinations must be refused before requesting: %d requests", got)
+	}
+	for _, dest := range []string{"existing.txt", "nested/new.txt"} {
+		got := call("/ok", fmt.Sprintf(`"saveTo":%q,"overwrite":%t`, dest, dest == "existing.txt"))
+		result, ok := got.Data.(HTTPRequestToolResult)
+		if !got.OK || !ok || result.SavedPath != dest || result.Body != "" {
+			t.Fatalf("save %s: %+v", dest, got)
+		}
+		if data, err := os.ReadFile(filepath.Join(cfg.Workspace, dest)); err != nil || string(data) != payload {
+			t.Fatalf("save %s: %q, %v", dest, data, err)
+		}
 	}
 }
 
@@ -150,16 +208,20 @@ func TestHTTPRequestJSONBodyRawBytesForwardedExactly(t *testing.T) {
 
 func TestHTTPRequestRedirectStripsSensitiveHeadersAcrossOrigins(t *testing.T) {
 	t.Parallel()
-	received := make(chan http.Header, 1)
+	received := make(chan http.Header, 2)
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		received <- r.Header.Clone()
+		if r.URL.Path == "/redirect-again" {
+			http.Redirect(w, r, "/final", http.StatusFound)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	}))
 	defer target.Close()
 
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/final", http.StatusFound)
+		http.Redirect(w, r, target.URL+"/redirect-again", http.StatusFound)
 	}))
 	defer source.Close()
 
@@ -177,18 +239,20 @@ func TestHTTPRequestRedirectStripsSensitiveHeadersAcrossOrigins(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	headers := <-received
-	if got := headers.Get("Authorization"); got != "" {
-		t.Fatalf("expected Authorization to be stripped across origins, got %q", got)
-	}
-	if got := headers.Get("Cookie"); got != "" {
-		t.Fatalf("expected Cookie to be stripped across origins, got %q", got)
-	}
-	if got := headers.Get("X-Api-Key"); got != "" {
-		t.Fatalf("expected X-Api-Key to be stripped across origins, got %q", got)
-	}
-	if got := headers.Get("X-Test"); got != "keep-me" {
-		t.Fatalf("expected non-sensitive header to be preserved, got %q", got)
+	for range 2 {
+		headers := <-received
+		if got := headers.Get("Authorization"); got != "" {
+			t.Fatalf("expected Authorization to be stripped across origins, got %q", got)
+		}
+		if got := headers.Get("Cookie"); got != "" {
+			t.Fatalf("expected Cookie to be stripped across origins, got %q", got)
+		}
+		if got := headers.Get("X-Api-Key"); got != "" {
+			t.Fatalf("expected X-Api-Key to be stripped across origins, got %q", got)
+		}
+		if got := headers.Get("X-Test"); got != "keep-me" {
+			t.Fatalf("expected non-sensitive header to be preserved, got %q", got)
+		}
 	}
 }
 
@@ -753,8 +817,13 @@ func TestWaitToolSchemaAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	result := NewApp().executeTool(ctx, ConfigState{}, "session-1", "wait", []byte(`{"seconds":1,"reason":"service restart"}`))
-	if result.OK || result.ErrorCode != "E_WAIT_CANCELLED" {
-		t.Fatalf("expected cancelled wait, got %#v", result)
+	if result.OK || result.ErrorCode != "E_CANCELLED" {
+		t.Fatalf("expected cancellation before tool execution, got %#v", result)
+	}
+	// Once the handler runs, its cancellation retains the wait-specific code.
+	_, err := waitWithContext(ctx, WaitRequest{Seconds: 1, Reason: "service restart"})
+	if toolErrorCode(err) != "E_WAIT_CANCELLED" {
+		t.Fatalf("expected cancelled wait handler, got %v", err)
 	}
 }
 
@@ -1906,21 +1975,15 @@ func TestRenamePathRejectsSymlinkParentOutsideWorkspace(t *testing.T) {
 func TestRunCommandInvalidatesWorkspaceMapCache(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeToolTestFile(t, root, "go.mod", "module example\n")
+	writeTestFile(t, root, "original-dir/source.txt", "hello\n")
 	app := newIsolatedTestApp(t)
 	cfg := ConfigState{Workspace: root}
 
 	first := app.workspaceMapContext(cfg)
-	mustNotContain(t, first, "generated.txt")
+	mustContain(t, first, "original-dir/")
+	mustNotContain(t, first, "generated-dir/")
 
-	command := "printf 'hello\\n' > generated.txt"
-	if runtime.GOOS == "windows" {
-		// Use PowerShell syntax only when bash is not available.
-		if _, bashName := findWindowsBash(""); bashName == "" {
-			command = "Set-Content -Path generated.txt -Value hello"
-		}
-	}
-	args, err := json.Marshal(CommandRequest{Command: command})
+	args, err := json.Marshal(CommandRequest{Command: "mkdir generated-dir"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1929,7 +1992,7 @@ func TestRunCommandInvalidatesWorkspaceMapCache(t *testing.T) {
 		t.Fatalf("expected command to succeed, got %#v", result)
 	}
 	refreshed := app.workspaceMapContext(cfg)
-	mustContain(t, refreshed, "generated.txt")
+	mustContain(t, refreshed, "generated-dir/")
 }
 
 // TestRunCommandNoKeywordBlocking 锁定“无关键词拦截”：旧白名单里的命令
@@ -1953,7 +2016,7 @@ func TestRunCommandNoKeywordBlocking(t *testing.T) {
 			continue
 		}
 		data, ok := result.Data.(CommandResult)
-		if !ok || data.PromotedToService {
+		if !ok || data.TimedOut || data.Cancelled || data.ExitCode != 0 {
 			t.Errorf("command %q should complete normally, got %#v", cmd, result.Data)
 		}
 	}
@@ -2251,6 +2314,62 @@ func TestRunCommandWithGitBashResolvesWindowsToolchainAndShellExpansion(t *testi
 	for _, want := range []string{"go version", "value=ok", "bash="} {
 		if !strings.Contains(result.Output, want) {
 			t.Fatalf("expected output to contain %q, got %q", want, result.Output)
+		}
+	}
+}
+
+func TestRunCommandGitBashChinesePathOutput(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows Git Bash behavior")
+	}
+	if bashPath, _ := findWindowsBash(""); bashPath == "" {
+		t.Skip("Git Bash is not installed")
+	}
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "项目文档"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	app := newIsolatedTestApp(t)
+	for _, tc := range []struct {
+		command, want string
+		exit          int
+	}{
+		{`ls -ld -- '项目文档'`, "项目文档", 0},
+		{`ls -ld -- '项目文档/不存在'`, "项目文档/不存在", 2},
+	} {
+		result, err := app.runCommandWithConfig(context.Background(), ConfigState{Workspace: root}, CommandRequest{Command: tc.command})
+		if err != nil || result.ExitCode != tc.exit || !strings.Contains(result.Output, tc.want) {
+			t.Fatalf("%s: exit=%d output=%q error=%v", tc.command, result.ExitCode, result.Output, err)
+		}
+	}
+}
+
+func TestGitBashMissingLocaleChineseError(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows Git Bash behavior")
+	}
+	bash, _ := findWindowsBash("")
+	if bash == "" {
+		t.Skip("Git Bash is not installed")
+	}
+	var env []string
+	for _, item := range os.Environ() {
+		name, _, _ := strings.Cut(item, "=")
+		if name != "LANG" && !strings.HasPrefix(name, "LC_") {
+			env = append(env, item)
+		}
+	}
+	for _, locale := range []string{"", "LC_ALL=C"} {
+		processEnv := append([]string(nil), env...)
+		if locale != "" {
+			processEnv = append(processEnv, locale)
+		}
+		cmd := exec.Command(bash, "-c", `printf '正常：项目文档\n'; ls -ld -- '项目文档/不存在' 2>&1`)
+		cmd.Dir = t.TempDir()
+		cmd.Env = gitBashLocaleEnvironment(processEnv)
+		output, err := cmd.CombinedOutput()
+		if err == nil || !utf8.Valid(output) || !strings.Contains(string(output), "项目文档/不存在") || !strings.Contains(string(output), "正常：项目文档") {
+			t.Fatalf("locale %q: unexpected command output: %q, err=%v", locale, output, err)
 		}
 	}
 }
@@ -2687,13 +2806,15 @@ func TestExecuteToolAppliesOriginalSnapshotTextChanges(t *testing.T) {
 	}
 }
 
-// Missing or removed source parameters cannot trigger writes.
+// Missing or empty source parameters cannot trigger writes. A stray key is a
+// different matter: it is dropped with a warning, so an invented parameter costs
+// no round trip, and dropping a removed scope key cannot widen the edit either
+// (an ambiguous oldText is refused by the unique-match rule).
 func TestExecuteToolRejectsRemovedOrMissingEditParameters(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
 		"missing source": `{"newText":""}`,
 		"empty source":   `{"oldText":"","newText":"ALPHA","replaceAll":true}`,
-		"removed scope":  `{"oldText":"alpha","lineRange":{"start":2},"newText":"ALPHA"}`,
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -2707,12 +2828,8 @@ func TestExecuteToolRejectsRemovedOrMissingEditParameters(t *testing.T) {
 			if result.OK {
 				t.Fatalf("the call must be refused, got %#v", result)
 			}
-			want := "oldText"
-			if name == "removed scope" {
-				want = "lineRange"
-			}
-			if !strings.Contains(result.Error, want) {
-				t.Fatalf("rejection %q must mention %q", result.Error, want)
+			if !strings.Contains(result.Error, "oldText") {
+				t.Fatalf("rejection %q must mention oldText", result.Error)
 			}
 			got, err := os.ReadFile(filepath.Join(dir, "sample.txt"))
 			if err != nil {
@@ -2722,6 +2839,29 @@ func TestExecuteToolRejectsRemovedOrMissingEditParameters(t *testing.T) {
 				t.Fatalf("a refused edit changed the file: %q", got)
 			}
 		})
+	}
+
+	// A parameter the declaration does not carry is dropped and named in a
+	// warning; the edit itself still applies, which is the whole point of
+	// tolerating it instead of spending a round trip.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sample.txt"), []byte("alpha\nbeta\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := `{"path":"sample.txt","changes":[{"oldText":"alpha","lineRange":{"start":2},"newText":"ALPHA"}]}`
+	result := newIsolatedTestApp(t).executeTool(context.Background(), ConfigState{Workspace: dir}, "session-1", "edit", []byte(args))
+	if !result.OK {
+		t.Fatalf("a stray parameter must not fail the edit, got %#v", result)
+	}
+	if len(result.Warnings) == 0 || !strings.Contains(strings.Join(result.Warnings, " "), "lineRange") {
+		t.Fatalf("expected the dropped key to be named, got %#v", result.Warnings)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "sample.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "ALPHA\nbeta\n" {
+		t.Fatalf("the edit did not apply alongside the warning: %q", got)
 	}
 }
 
@@ -3395,6 +3535,18 @@ func TestNormalizeToolArgsForDedup(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "distinct large integers",
+			a:    `{"json":{"n":9007199254740992}}`,
+			b:    `{"json":{"n":9007199254740993}}`,
+			want: false,
+		},
+		{
+			name: "trailing JSON is not discarded",
+			a:    `{"url":"https://x"} {}`,
+			b:    `{"url":"https://x"}`,
+			want: false,
+		},
+		{
 			name: "empty strings",
 			a:    ``,
 			b:    ``,
@@ -3565,26 +3717,30 @@ func TestExecuteToolEditRejectsTruncatedArguments(t *testing.T) {
 
 func TestPrepareToolCallsForExecutionRewritesInvalidJSONToMarker(t *testing.T) {
 	valid := `{"path":"sample.txt","changes":[{"oldText":"alpha","newText":"ALPHA"}]}`
-	prepared, executionArgs := prepareToolCallsForExecution([]openai.ToolCall{
+	calls := []openai.ToolCall{
 		{ID: "call_1", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "edit", Arguments: valid}},
 		{ID: "call_2", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "list_files"}},
 		{ID: "call_3", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "edit", Arguments: `{"path":"sample.txt","ver`}},
 		{ID: "call_4", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "read", Arguments: "   "}},
-	})
-	if len(prepared) != 4 || len(executionArgs) != 4 {
-		t.Fatalf("unexpected prepared result: %#v %#v", prepared, executionArgs)
 	}
-	if prepared[0].Function.Arguments != valid || executionArgs[0] != valid {
-		t.Fatalf("valid arguments must pass through unchanged: %q %q", prepared[0].Function.Arguments, executionArgs[0])
+	prepared := prepareToolCallsForExecution(calls)
+	if len(prepared) != 4 {
+		t.Fatalf("unexpected prepared result: %#v", prepared)
 	}
-	if prepared[1].Function.Arguments != "{}" || executionArgs[1] != "{}" {
-		t.Fatalf("empty arguments must normalize to {}: %q %q", prepared[1].Function.Arguments, executionArgs[1])
+	if prepared[0].Function.Arguments != valid {
+		t.Fatalf("valid arguments must pass through unchanged: %q", prepared[0].Function.Arguments)
 	}
-	if !toolcall.IsTruncatedArguments(prepared[2].Function.Arguments) || !toolcall.IsTruncatedArguments(executionArgs[2]) {
-		t.Fatalf("truncated arguments must use the marker on both paths: %q %q", prepared[2].Function.Arguments, executionArgs[2])
+	if prepared[1].Function.Arguments != "{}" {
+		t.Fatalf("empty arguments must normalize to {}: %q", prepared[1].Function.Arguments)
 	}
-	if prepared[3].Function.Arguments != "{}" || executionArgs[3] != "{}" {
-		t.Fatalf("whitespace-only arguments must normalize to {}: %q %q", prepared[3].Function.Arguments, executionArgs[3])
+	if !toolcall.IsTruncatedArguments(prepared[2].Function.Arguments) {
+		t.Fatalf("truncated arguments must use the marker: %q", prepared[2].Function.Arguments)
+	}
+	if prepared[3].Function.Arguments != "{}" {
+		t.Fatalf("whitespace-only arguments must normalize to {}: %q", prepared[3].Function.Arguments)
+	}
+	if calls[1].Function.Arguments != "" || toolcall.IsTruncatedArguments(calls[2].Function.Arguments) || calls[3].Function.Arguments != "   " {
+		t.Fatal("preparing calls mutated the provider's original snapshot")
 	}
 }
 
@@ -4034,57 +4190,7 @@ func TestCompactToolResultForModelNeutralizesRowBreaks(t *testing.T) {
 // list_files 路径自带闭合标记形状时统一就地转义（</ally-x → &lt;/ally-x），字面闭合
 // 标记只允许渲染器自己写的那一个；外部内容不能伪造块边界，且没有任何回退路径。
 
-// TestTeeWriterPromoteToPreservesAllOutput 锁定收编改道的原子性：promoteTo 在同一个
-// 临界区内把 primary 已捕获的输出作种子写进 sink 并切换目标，之后所有写入只进 sink。
-// 校验的是「服务侧缓冲」逐字节等于原始写入序列（种子 + 后续写入 = 全序列）：primary
-// 改道后并不清空（模型的截断报告还要读它），所以 primary + sink 的拼接天然重一份种子，
-// 不能拿它当无损判据。
-// 旧实现先 String() 快照、再置位 promoted，而 Write 是「判断后解锁、再写 primary」：
-// 并发写在解锁后才落到 primary、落在快照之后，这段日志就永远丢了。
-func TestTeeWriterPromoteToPreservesAllOutput(t *testing.T) {
-	const total = 20000
-	want := make([]byte, total)
-	for i := range want {
-		want[i] = byte(i)
-	}
-	primary := &limitedBuffer{limit: total + 1}
-	tw := &teeWriter{primary: primary}
-	var sink bytes.Buffer
-	// 先让写入侧跑出若干字节再改道：只有 primary 非空时种子路径才被覆盖，否则这个
-	// 测试会退化成空跑（改道抢在第一次写入之前，种子是空串）。
-	started := make(chan struct{})
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for i, b := range want {
-			_, _ = tw.Write([]byte{b})
-			if i == 1023 {
-				close(started)
-			}
-		}
-	}()
-	<-started
-	// 与写入并发改道：切换点落在任意位置都必须无损。
-	tw.promoteTo(&sink)
-	<-done
-
-	if got := sink.Bytes(); !bytes.Equal(got, want) {
-		t.Fatalf("promotion lost or reordered output: sink=%d want=%d", len(got), len(want))
-	}
-	if got := primary.String(); len(got) > len(want) || !bytes.HasPrefix(want, []byte(got)) {
-		t.Fatalf("primary must stay a prefix copy of the stream: primary=%d want=%d", len(got), len(want))
-	}
-	// 改道后写入只进 sink，primary 不再增长。
-	before := primary.Len()
-	_, _ = tw.Write([]byte("tail"))
-	if primary.Len() != before || !strings.HasSuffix(sink.String(), "tail") {
-		t.Fatalf("post-promotion write must go to the service buffer only: primary=%d sink=%q", primary.Len(), sink.String())
-	}
-}
-
-// TestFinalizeCommandSpillClosesFileAndReportsPath 锁定 spill 收尾契约（普通退出路径与
-// 超时收编路径共用）：关闭句柄（防 fd 泄漏）并把完整输出的落盘路径与体积回报给模型。
-// 全程在 TempDir 沙箱内，不碰真实磁盘路径。
+// TestFinalizeCommandSpill checks that completion closes the log and retains all output.
 func TestFinalizeCommandSpillClosesFileAndReportsPath(t *testing.T) {
 	buf := &limitedBuffer{limit: 8}
 	tw := &teeWriter{primary: buf, spillDir: t.TempDir()}

@@ -1,7 +1,8 @@
 # Native UI kit
 
-Independent native MyGo controls, currently used with MyGo v0.10.0. Copy the
-package into another Go project and import it using that project's module path.
+Independent native MyGo 1.0 controls, with the exact tested version in the
+repository's `go.mod`. Copy the package into another Go project and import it
+using that project's module path.
 It depends on MyGo and, on Windows, `golang.org/x/sys/windows`; it does not
 import Ally packages. The gallery is a repository-specific example and its
 imports must be adjusted if copied to another module.
@@ -26,26 +27,26 @@ Its version-specific component inventory and demonstration gaps are listed in
 [_gallery/COVERAGE.md](_gallery/COVERAGE.md).
 
 ```go
-import "ally-dev/desktop/uikit"
-
-func view(c *ui.Context) {
-    uikit.Select(c.Key("auth"), &state.Auth, []string{"API Key", "OAuth"}).Label("Authentication")
-    uikit.Tabs(c.Key("tabs"), &state.Tab, "General", "Advanced")
-    uikit.Card(c, "account", uikit.PadCard, uikit.RadiusCard, func() {
-        uikit.FieldLabel(c, "Name")
-        uikit.TextField(c.Key("name"), &state.Name, "Example account")
+func view() {
+    uikit.TabsSignal(tab, uikit.TabOptions{Style: uikit.DefaultTabStyle}, "General", "Advanced").Key("tabs")
+    uikit.InlineField("auth", "Authentication", func() ui.Element {
+        return uikit.Select(&state.Auth, []string{"API Key", "OAuth"})
     })
-    uikit.ComboboxField(c.Key("group"), state.Group, groups, "Group", "Select or type", func(value string) {
+    uikit.ComboboxField(state.Group, groups, "Group", "Select or type", func(value string) {
         state.Group = value
+    }).Key("group")
+    uikit.Dialog(editorOpen, 580, func(panel ui.Element) {
+        ui.Button("Close").OnClick(func() { editorOpen.Set(false) })
     })
 }
 ```
 
+`tab` and `editorOpen` are host-owned `*ui.Signal[int]` and `*ui.Signal[bool]`.
+
 Exports. Form controls: Button, IconButton, Select, CompactMenu, editable ComboboxField, Tabs, Segmented,
 Checkbox, CheckboxState, Slider, SearchField, PasswordInput, NumberInput, TextField, TextArea, FieldLabel, FieldNote. Chrome: Card,
 RowCard, Divider, PageHeader, SectionHeader, EmptyState, BusyRow, Notice, InlineError,
-StatCard, KV, Tag, Label, Muted, SectionTitle, HoverRow, SelectableRow. Dialogs: DialogPanel,
-Popup, PopupTransition. Menus: MenuButton, MenuOptions, MenuItem, MenuRow,
+StatCard, KV, Tag, Label, Muted, SectionTitle, HoverRow, SelectableRow. Overlays: Dialog, DialogPanel, Popup, PopupTransition. Menus: MenuButton, MenuOptions, MenuItem, MenuRow,
 MenuItemOn, MenuPanel; ActionOn, ButtonOn and IconButtonOn reuse existing button
 chrome on framework-owned triggers. CompactMenu keeps its toolbar interface while
 reusing MenuButton/MenuItem, including neutral selection, keyboard input and run locks.
@@ -68,26 +69,34 @@ pointer cursors on each interactive item and label.
 
 工作区标签使用 WorkspaceTab，页面内 Tabs 使用 tabs.go 的两套独立样式。
 
-Values and focus belong to the host. Editable comboboxes report both typing and
-selection through their value callback; supply the updated value on the next frame.
-Set `c.Key` before constructing dynamic
-controls. Never retain returned Elements/Parts between build passes. Attach
-`Changed`/`OnClick` as with MyGo controls. Use `DialogPanel` inside DialogBase;
-its transition animates entry and removal, respects reduced motion, and does
-not animate layout dimensions. Popup uses the same transition and chrome.
+### Ownership and styling
 
-The Ally desktop's widgets.go is the compatibility layer for old call sites.
-New projects should import this package directly.
+- The application owns values, draft lifetimes, validation and side effects.
+  Use signals for state changed by the host as well as the widget. `Bind`
+  adapts a plain draft field: `OnChange` writes back; other writes to the
+  field are not observed. An editable combobox reports typing, clearing and
+  picking through the same value callback.
+- MyGo owns interaction: focus, keys, selection, scroll and dismissal. Style
+  native components through the theme first. For genuinely custom chrome,
+  style the native `Base` parts rather than layering another clickable box,
+  hover flag or animation over the stock component. Stable `.Key(id)` values
+  identify dynamic rows. An `Element` reference is only valid while mounted.
+- Use palette tokens and adaptive colors in styles; compute blends in a
+  theme-aware style binding (or in `Draw` with `p.Theme()`). `Checked` is the
+  selected appearance; hover cannot replace its selected fill. Don't use a
+  layout rebuild to update a color.
+- Mount dialog/popover owners outside frequently replaced list/content regions.
+  Drive visibility with the native signal. `Dialog` provides one opaque
+  chrome layer; put any dynamic content inside it, not around it. Short-lived
+  menus can use `PopupTransition` on the panel only. Use `TrackScroll` on the
+  native scroll view when switching view fragments must preserve its position.
 
-`FormCard(c, key, title, note, build, ink...)` groups preferences with 20-DIP
-padding, a heading and native row dividers. Inside it, `FormRow(c, key, title,
-note, controlWidth, build, ink...)` separates the caption/help from the control
-and returns that control for `Changed`/`OnChange`. It wraps using the actual
-container width while preserving keyed control parents, focus and in-progress
-edits. Use `FormControlWidth` for selects, a compact slot for numbers/switches,
-and `FillWidth` only on controls that should stretch. Numeric controls keep
-MyGo's intrinsic inner layout; do not give their root a wider empty box merely
-to align the row. Labels focus or activate their associated native control.
+`FormCard(key, title, note, build, ink...)` groups preferences. `FormRow(key,
+title, note, controlWidth, build, ink...)` separates label/help from a control
+and returns the control for `OnChange`. Use `FormControlWidth` for selects or
+an intrinsic compact slot for numbers and switches. `InlineField` keeps a
+caption/control pair together in a wrapping toolbar. Both use native label
+association and keep the control under the same parent when wrapping.
 
 `Input`, `Area` and `InputChrome` share visible borders, hover and focus colors.
 `InputStatus`, `AreaStatus`, `ComboboxFieldStatus` and `InputChromeStatus` accept
@@ -104,23 +113,21 @@ For new Naive-style interfaces, prefer `Action`, `ColorTag`, `Radios`, `Switch`,
 for existing call sites and lower-level composition. The native adapters in
 `extra_controls.go` are convenience entry points, not a promise of Naive-style
 variants or validation states for every MyGo widget.
-For side-by-side fields, use fractional grid tracks and stretch the cell's
-Column with `JustifySelf(ui.Stretch)`; put `FillWidth` on the control inside
-that cell. A percentage width directly on a grid child can resolve against
-the whole grid instead of its track in MyGo v0.7.1. The regression tests cover
-field gaps and the desktop's context action grid.
+For side-by-side fields, use fractional grid tracks and stretch the cell
+with `style.JustifySelf(style.Stretch)`; put `style.Width(style.Fill)` on the
+control inside that cell.
 
 Prefer MyGo components before composing a replacement. Select and editable
 Combobox use `SelectBase` / `ComboboxBase`; Tabs use `TabsBase`; input fields use
 MyGo text inputs. This package styles their parts and preserves their native
 keyboard navigation, focus, popup dismissal and value binding. Use MyGo's
-Scroll / ScrollHorizontal for overflow rather than implementing wheel handling.
+`ui.ScrollView` for overflow rather than implementing wheel handling.
 `SelectField` supports per-option `Disabled`; editable comboboxes show an empty
 result hint while still allowing a custom value. Popup entry/exit motion stays on
 the framework-owned panel, with pointer and keyboard activation tested during entry.
 
 PasswordInput combines a native text input and a visibility button. NumberInput
-is a thin wrapper around MyGo v0.7.3's standard NumberInput: numeric editing,
+is a thin wrapper around MyGo's NumberInput: numeric editing,
 stepping, range validation, keyboard input and accessibility belong to MyGo.
 Use the standard inner layout; do not reimplement it to stretch the input.
 
@@ -149,17 +156,15 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 
 ## Naive 风格公共组件
 
-# Native UI kit
+动态控件用 `.Key(stableID)`；选择值必须绑定持久状态。
 
-所有控件构造前使用 `c.Key(stableID)`；选择值必须绑定持久状态。
-
-- `Action(c, label, ActionOptions{Tone: Primary, Style: Secondary})`：次要（彩色浅底）、`Tertiary` 次次要（中性浅底）、`Ghost` 透明描边。支持 Small、Round、Circle、Disabled、Loading、Icon。返回原生按钮，可追加 OnClick、Tooltip、Label。
-- `ColorTag(c, label, TagOptions{Tone: Success})`：彩色标签，支持 Small、Round、Borderless、Disabled、Icon、OnClose。
-- `Radios(c, &state.Value, []RadioOption[T]{...}, buttons)`：原生单选组；buttons 为 true 时采用按钮选项外观。支持选项禁用及方向键。
-- `Switch(c, &state.Enabled, "名称")`：原生开关，支持链式 Disabled、Tooltip、OnChange。
-- `Message(c, Success, "保存成功", 0)`：原生悬浮信息；返回 ID，可用 c.CloseToast 关闭。更复杂的加载、更新或操作提示使用 c.AddToast(ui.Toast{ID: ..., Type: "loading", Timeout: -1})。Type 支持 info/success/warning/error/loading。
-- `Notification(c, NotificationOptions{Title: "连接成功", Description: "服务器已连接", Tone: Success})`：窗口内通知卡片，支持操作、关闭和自动消失；负数 Timeout 保持显示。与 Message 共用一个 `Messages` 视口。
-- `Messages(c)`：每个窗口调用一次，负责悬浮提示的统一外观；超时、暂停和无障碍由 MyGo 管理。
+- `Action(label, ActionOptions{Tone: Primary, Style: Secondary})`：次要（彩色浅底）、`Tertiary` 次次要（中性浅底）、`Ghost` 透明描边。支持 Small、Round、Circle、Disabled、Loading、Icon。返回原生按钮，可追加 OnClick、Tooltip、Label。
+- `ColorTag(label, TagOptions{Tone: Success})`：彩色标签，支持 Small、Round、Borderless、Disabled、Icon、OnClose。
+- `Radios(&state.Value, []RadioOption[T]{...}, buttons)`：原生单选组；buttons 为 true 时采用按钮选项外观。支持选项禁用及方向键。
+- `Switch(&state.Enabled, "名称")`：原生开关，支持链式 Disabled、Tooltip、OnChange。
+- `Message(Success, "保存成功", 0)`：原生悬浮信息；返回 ID，可用 `ui.Current().CloseToast` 关闭。更复杂的加载、更新或操作提示使用 ui.Current().AddToast(ui.Toast{ID: ..., Type: "loading", Timeout: -1})。Type 支持 info/success/warning/error/loading。
+- `Notification(NotificationOptions{Title: "连接成功", Description: "服务器已连接", Tone: Success})`：窗口内通知卡片，支持操作、关闭和自动消失；负数 Timeout 保持显示。与 Message 共用一个 `Messages` 视口。
+- `Messages()`：每个窗口调用一次，负责悬浮提示的统一外观；超时、暂停和无障碍由 MyGo 管理。
 
 语义颜色统一由 ToneColor 提供，Primary 跟随用户强调色，其他语义色分别适配深浅主题。未配置颜色时使用 Default。尺寸单位为 DIP；仅样式保存在此包，不保存跨帧 Element 或 Context。
 
@@ -176,7 +181,8 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 | 按钮、图标按钮、选项、单选、Tab、Card 行 | 悬停、按下、选中时底色／文字／边框柔和变色 | 140ms |
 | 输入框 | 聚焦边框、底色过渡；文字输入、选区和光标即时响应 | 140ms |
 | 开关 | 复用 MyGo 原生滑块位移和底色渐变，不叠加第二层位移 | 原生 140ms |
-| 下拉浮层、弹窗 | 淡入淡出，最多 4–6 DIP 位移，不弹跳 | 180ms |
+| 短时下拉浮层 | 面板淡入淡出，最多 4–6 DIP 位移，不弹跳 | 180ms |
+| 对话框和持续更新的面板 | 不透明底板；数据显示变化不重播入场动画 | 即时 |
 | 全局悬浮通知 | 淡入淡出、4 DIP 位移，连续通知的位置平滑过渡 | 180ms |
 | 折叠内容 | 优先原生 Collapsible；已有自定义触发器使用 Reveal 平滑高度并裁剪内容 | 200ms |
 
@@ -184,7 +190,7 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 - 悬停和按下不得改变按钮尺寸、字重、内边距或文字位置；不使用放大、弹跳或循环闪烁。
 - 布局需要稳定：按钮／开关不参与压缩，加载占用固定空间；不在相邻按钮之间临时插入加载图标。
 - 一个元素、一个动画 key 每帧只设置一个目标。先计算目标颜色，再调用 AnimateColor，避免目标互相覆盖。
-- 控件构造前绑定稳定 c.Key；动画状态交给 MyGo，不保存跨帧 Element／Context，不创建后台动画线程或手工 sleep。
+- 使用稳定的 `.Key(id)`；动画状态交给 MyGo，Element 只由挂载期所有者保存，不创建后台动画线程或手工 sleep。
 - 显隐退出期间保留稳定父容器；退出快照不能接收点击或焦点。通知使用原生 ToastViewportBase 管理生命周期。
 - 尊重系统 Preferences.ReduceMotion，原生动画 API 自动立即完成，不强制播放。
 - 复杂代码编辑器、diff 和长列表保持滚动、输入即时响应，不强制对内容重排添加高度动画。
@@ -220,11 +226,11 @@ Tooltip 必须使用 `uikit.Tooltip(c, anchor, text)` 或侧栏的 `RightTooltip
 ## 应用菜单
 
 - 普通操作、链接、工作区历史、附加目录、插件分组和 Git 仓库菜单统一走 `MenuButton`，内部使用 MyGo `MenuBase`；`MenuItem` 负责统一外观，框架负责键盘导航、选择后关闭、焦点归还和滚动。
-- 构造前用 `c.Key`；`open` 为 nil 时状态挂在控件局部，传入指针时可由宿主控制。不要再给菜单触发器挂 OnClick 手工切换开关，也不要给普通菜单项写关闭回调。触发器最终 Disabled 会关闭菜单，锁定外观可用 DimDisabled(false)。
-- 选中项保留淡底色与强调色字重，不画前置勾；悬停和键盘高亮用 SurfaceHover。副标题、尾部文本、图标与危险操作颜色在 `MenuItemOptions` 配置，次要文字显式接收宿主色，不借用占位色 TextMuted。
+- 动态菜单用 `.Key(id)`；`open` 为 nil 时由控件持有，旧 `*bool` 只接收菜单事件，宿主主动开关用 `MenuButtonSignal`。不要再给菜单触发器挂 OnClick 手工切换开关，也不要给普通菜单项写关闭回调。触发器最终 Disabled 会关闭菜单，锁定外观可用 DimDisabled(false)。
+- 选中项保留淡底色与强调色字重，不画前置勾；未选中的悬停和键盘高亮用 SurfaceHover。副标题、尾部文本、图标与危险操作颜色在 `MenuItemOptions` 配置，次要文字显式接收宿主色，不借用占位色 TextMuted。
 - `MenuOptions` 保留固定宽度、窗口限宽、高度上限、At/Self 对齐和间距；`MenuRow` 给自绘的 Git 状态行等内容提供同一份外观。信息面板仍用 PopoverBase，但其外观可复用 MenuPanel/MenuItemOn，不把信息列表变成可选菜单项。
 - MyGo v0.8.1 的 MenuBase 子菜单在 Esc 后离开并回到同一点时漏掉重新展开；模型菜单暂用局部 `HoverMenus` 管悬停归属，子菜单继续使用 ContextMenuBase。仅这一处使用兼容层，不修改依赖。框架修复后，经同点重入、跨供应商、最近使用、键盘选择回归再换回 SubmenuItem/Submenu。
-- HoverMenus、Element、MenuParts 和 Context 仅在当前构建使用，不能跨帧保存。模型元数据与悬停状态挂在弹出内容上，关闭即随内容释放；不保存模型凭据。
+- HoverMenus 与 MenuParts 归当前弹出内容；Element 仅在有效挂载内使用。模型元数据与悬停状态挂在弹出内容上，关闭即随内容释放；不保存模型凭据。
 - Windows/macOS 托盘右键菜单用 `TrayMenu` + 按需 `NewFlyout` 自绘，保持中性浅色外观；Windows 以本次右键的鼠标位置为锚点，优先对齐菜单面板左下角（不含阴影），在鼠标所在显示器边缘翻边或避让；FitContent/DPI 尺寸变化后保持同一锚点。macOS 仍按托盘图标居中弹出并由平台避让。基础尺寸为 140 DIP 宽、28 DIP 行高、12 DIP 字号和 16 DIP 图标；显示 DPI 由平台缩放，系统大字体仍参与文字测量与 FitContent。圆角、边框、阴影只画一层，复用 ContextMenuBase 的导航与关闭。Linux AppIndicator 保留可靠系统菜单入口。左键仍唤回主窗口，不全局切换 SetMenuPresentation；桌宠菜单及组件自带菜单不变。
 
 ## 可复用托盘菜单
@@ -253,24 +259,24 @@ mygo.App.WhenReady(func() {
 
 ## 页面 Tabs：A / C 两套样式
 
-默认 `Tabs(c, &state.Tab, labels...)` 使用 **C 紧凑分段**，由 `DefaultTabStyle = TabSegmented` 集中决定。
+默认 `Tabs(&state.Tab, labels...)` 使用 **C 紧凑分段**，由 `DefaultTabStyle = TabSegmented` 集中决定。
 
-`TabsWithOptions(c, &state.Tab, TabOptions{Style: TabNative}, labels...)` 使用
-MyGo 原生 Tabs 的外观、主题、键盘与焦点行为。原生组件不暴露各标签，
-因此不支持 `TabOptions.Gesture` 的拖动平移；`Secondary` 和 `TabsSecondary`
-的次要文字色也不改变原生样式。需要拖动平移时使用另外两种样式。
+`TabsWithOptions(&state.Tab, TabOptions{Style: TabNative}, labels...)` 保留
+MyGo 原生外观。框架允许通过 `Choice(i)` 配置单个标签，但原生选中下划线仍由组件绘制。
+需要底色代替下划线、或需要 `TabOptions.Gesture` 拖动平移时，使用 A / C 的 `TabsBase`。
 
 ```go
 // A：笔直细线一级导航；二级只以文字色强调。
-uikit.TabsWithOptions(c.Key("top"), &state.Tab,
-    uikit.TabOptions{Style: uikit.TabLine}, "对话模型", "图片模型")
+uikit.TabsWithOptions(&state.Tab,
+    uikit.TabOptions{Style: uikit.TabLine}, "对话模型", "图片模型").Key("top")
 
 // C：紧凑底框，一二级选中项均使用主题色浅底与主题色文字。
-uikit.TabsWithOptions(c.Key("provider"), &state.Provider,
-    uikit.TabOptions{Style: uikit.TabSegmented, Secondary: true}, providers...)
+uikit.TabsWithOptions(&state.Provider,
+    uikit.TabOptions{Style: uikit.TabSegmented, Secondary: true}, providers...).Key("provider")
 ```
 
-- 两套均复用 MyGo TabsBase，保留角色、方向键、Home/End、焦点与 Changed 行为。
+- 两套均复用 MyGo TabsBase，保留角色、方向键、Home/End、焦点与 OnChange 行为。
+- 选中用原生 `Checked` 样式，与 `Hover` 分开；鼠标停在刚选中的项上时仍显示选中色。
 - 一级和二级使用不同强调方式，不叠加两条下划线或两层完整底框。
 - 标签字重固定，切换时不改变文字测量宽度；仅颜色／底色／底边平滑变化。
 - 页面水平溢出使用宿主现有 tabScroller，不换行挤压内容区。
@@ -278,7 +284,7 @@ uikit.TabsWithOptions(c.Key("provider"), &state.Provider,
 
 状态色分为文字色与指示灯填充色。文字／图标使用 Theme.Success、Warning、Danger（浅色模式深一些以保证可读性）；小圆点由宿主 pillDotColor 提供清晰填充色，停用态使用浅灰。不要再在页面里调用固定深色模式常量充当状态文字色；不能把深色文字色直接用于浅色模式的小状态灯。Git 增删、工具结果、计划完成、子代理、更新标记均遵循此规则。
 
-资源树选中项使用 `TreeSelection`：保留原生 TreeItem 的选择语义、方向键和焦点环，用 18% 主题色浅底和正文文字代替整行实色。文件内容预览优先原生 List / Table 的虚拟化，不为 Office 文档创建 WebView；仅保留一个有界文档预览，关闭时清空文档数据与列表状态。
+资源树用原生 `Tree.SelectionColor` 设置 18% 主题色浅底，聚焦和未聚焦时使用同一种选中色，保留选择语义、方向键和焦点环。文件内容预览优先原生 List / Table 的虚拟化，不为 Office 文档创建 WebView；仅保留一个有界文档预览，关闭时清空文档数据与列表状态。
 
 ## 标题栏工作区标签：填满式标签
 
@@ -305,3 +311,5 @@ Tooltip 身份绑定锚点自身的 Local 轻量标记，不用提示文字作�
 启动期间沿用正式窗口标题栏／侧栏和主题背景，不另建品牌 Splash、转圈或闪烁动画；初始化完成后直接填入正文。宿主在创建窗口前读取主题偏好，首帧与原生窗口底色一致。后台初始化保持异步，失败以静态错误信息显示，不留永久加载动画。
 
 思考状态的三条波形线以 Painter.AnimationFrameRate(60) 绘制连续、错峰的余弦波，不保留每轮静止等待段；固定 15×16 DIP 布局，不用 Loop/Invalidate 逐帧重建视图。系统 ReduceMotion 开启时显示静态标记，不继续请求动画帧。
+
+框架升级的自动回归与原生手测项见 [MyGo 升级回归](../../docs/testing.md#mygo-升级回归)。

@@ -359,6 +359,10 @@ func TestApiUpdateInUseModelKeepsIdentityInSync(t *testing.T) {
 	if app.config.LastUsedModel == nil || app.config.LastUsedModel.Model != "gpt-x" {
 		t.Fatalf("activate must record the identity, got %#v", app.config.LastUsedModel)
 	}
+	choice := SubagentModelSelection{Model: *app.config.LastUsedModel, ReasoningEffort: "high"}
+	if err := app.SetNativeSubagentModel(&choice); err != nil {
+		t.Fatal(err)
+	}
 
 	// 改的正是当前使用的那一条：身份跟着新 id 走。
 	rec, payload = apiRequest(t, handler, "POST", "/api/v1/models", token,
@@ -369,6 +373,10 @@ func TestApiUpdateInUseModelKeepsIdentityInSync(t *testing.T) {
 	}
 	if got := expandLastUsedModel(app.config).Model; got != "gpt-x-2" {
 		t.Fatalf("the effective config must use the renamed entry, got %q", got)
+	}
+	choice.Model.Model = "gpt-x-2"
+	if got := app.config.LastSubagentModel; got == nil || *got != choice {
+		t.Fatalf("editing the subagent entry must retain the override on the renamed model, got %+v", got)
 	}
 
 	// 改别人那一条不影响身份。

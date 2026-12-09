@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -51,11 +52,13 @@ func TestStreamModelResponseMultiKeyFailover(t *testing.T) {
 	defer server.Close()
 
 	a := newModelTestApp(t)
+	a.retryWait = func(context.Context, time.Duration) error { return nil }
 	cfg := ConfigState{
-		APIFormat: apiFormatOpenAIChat,
-		BaseURL:   server.URL,
-		APIKeys:   []string{"bad-key", "good-key"},
-		MaxTokens: 32,
+		APIFormat:  apiFormatOpenAIChat,
+		BaseURL:    server.URL,
+		APIKeys:    []string{"bad-key", "good-key"},
+		MaxTokens:  32,
+		LLMRetries: 1,
 	}
 	var retries []*modelRetryInfo
 	onEvent := func(e modelStreamEvent) {
@@ -263,7 +266,7 @@ func TestStreamModelResponseNoSwitchAfterEmit(t *testing.T) {
 }
 
 // TestStreamModelResponseSingleKeyNoFailover 验证单 key 路径完全不触发切换:
-// 401 直接失败,不发 retry 事件,请求只发生一次(与旧行为一致)。
+// 配置重试次数为 0 时，401 直接失败，请求只发生一次。
 func TestStreamModelResponseSingleKeyNoFailover(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex

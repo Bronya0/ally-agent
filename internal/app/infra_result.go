@@ -19,11 +19,12 @@ import (
 )
 
 type toolResult struct {
-	OK        bool   `json:"ok"`
-	Data      any    `json:"data,omitempty"`
-	Error     string `json:"error,omitempty"`
-	ErrorCode string `json:"errorCode,omitempty"`
-	Details   any    `json:"details,omitempty"`
+	OK        bool             `json:"ok"`
+	Outcome   toolOutcomeState `json:"outcome,omitempty"`
+	Data      any              `json:"data,omitempty"`
+	Error     string           `json:"error,omitempty"`
+	ErrorCode string           `json:"errorCode,omitempty"`
+	Details   any              `json:"details,omitempty"`
 	// Warnings carries non-fatal notices (e.g. ignored unknown tool
 	// arguments) on successful results; error results never set it.
 	Warnings []string `json:"warnings,omitempty"`
@@ -41,165 +42,7 @@ func toolErrorResult(err error) toolResult {
 	if err == nil {
 		return toolResult{OK: true}
 	}
-	return toolResult{OK: false, Error: err.Error(), ErrorCode: toolErrorCode(err), Details: toolerrors.Details(err)}
-}
-
-func toolResultSummary(name string, result *toolResult) string {
-	if result == nil || result.Data == nil {
-		return ""
-	}
-	switch name {
-	case "read", "remote_read":
-		data, _ := json.Marshal(result.Data)
-		var r BatchReadResult
-		if json.Unmarshal(data, &r) == nil {
-			failed := 0
-			for _, file := range r.Files {
-				if file.Error != "" {
-					failed++
-				}
-			}
-			if failed > 0 {
-				return fmt.Sprintf("%d files, %d failed", len(r.Files), failed)
-			}
-			return fmt.Sprintf("%d files", len(r.Files))
-		}
-	case "edit", "remote_edit":
-		var r MultiEditResult
-		if decodeToolData(result.Data, &r) {
-			return fmt.Sprintf("%d files · +%d -%d", r.FileCount, r.AddedLines, r.RemovedLines)
-		}
-	case "remote_transfer":
-		var r RemoteTransferResult
-		if decodeToolData(result.Data, &r) {
-			return r.Summary
-		}
-	case "replace_exact", "replace_lines":
-		data, _ := json.Marshal(result.Data)
-		var r EditResult
-		if json.Unmarshal(data, &r) == nil {
-			parts := []string{}
-			if r.AddedLines > 0 {
-				parts = append(parts, "+"+strconv.Itoa(r.AddedLines))
-			}
-			if r.RemovedLines > 0 {
-				parts = append(parts, "-"+strconv.Itoa(r.RemovedLines))
-			}
-			return strings.Join(parts, " ")
-		}
-	case "grep":
-		data, _ := json.Marshal(result.Data)
-		var r GrepResult
-		if json.Unmarshal(data, &r) == nil {
-			if r.Hits > 0 && r.Hits != r.MatchedLines {
-				return fmt.Sprintf("%d hits in %d matching lines", r.Hits, r.MatchedLines)
-			}
-			return fmt.Sprintf("%d matches", r.MatchedLines)
-		}
-	case "command", "remote_run_command":
-		data, _ := json.Marshal(result.Data)
-		var r CommandResult
-		if json.Unmarshal(data, &r) == nil {
-			exit := "exit 0"
-			if r.ExitCode != 0 {
-				exit = fmt.Sprintf("exit %d", r.ExitCode)
-			}
-			if dur := FormatDurationMS(r.DurationMS); dur != "" {
-				return exit + " (" + dur + ")"
-			}
-			return exit
-		}
-	case "service":
-		switch typed := result.Data.(type) {
-		case ServiceReadResult:
-			return fmt.Sprintf("read %d bytes (status %s)", typed.ReturnedBytes, typed.Status)
-		case ServiceListToolResult:
-			return fmt.Sprintf("%d service(s), %d active", len(typed.Services), typed.ActiveCount)
-		case ServiceInfo:
-			if typed.PID > 0 {
-				return fmt.Sprintf("%s (pid %d)", typed.Status, typed.PID)
-			}
-			return typed.Status
-		default:
-			var r ServiceInfo
-			if decodeToolData(result.Data, &r) {
-				if r.PID > 0 {
-					return fmt.Sprintf("%s (pid %d)", r.Status, r.PID)
-				}
-				return r.Status
-			}
-		}
-	case "wait":
-		var r WaitResult
-		if decodeToolData(result.Data, &r) {
-			return fmt.Sprintf("waited %ds", r.RequestedSeconds)
-		}
-	case "ask":
-		var r AskResult
-		if decodeToolData(result.Data, &r) {
-			return fmt.Sprintf("answered %d questions", len(r.Answers))
-		}
-	case "scheduled_task":
-		var r ScheduledTaskToolResult
-		if decodeToolData(result.Data, &r) {
-			if r.Task != nil {
-				return "created " + r.Task.Name
-			}
-			if r.Deleted != "" {
-				return "deleted " + r.Deleted
-			}
-			return fmt.Sprintf("%d scheduled tasks", r.Count)
-		}
-	case "list_files":
-		data, _ := json.Marshal(result.Data)
-		var r ListFilesResult
-		if json.Unmarshal(data, &r) == nil {
-			return fmt.Sprintf("%d entries", r.Count)
-		}
-	case "screenshot":
-		// One tool, two result shapes: a list result names its shape with a
-		// windows array, a capture result with source.
-		var list ListWindowsResult
-		if decodeToolData(result.Data, &list) && list.Windows != nil {
-			if list.Truncated {
-				return fmt.Sprintf("%d of %d windows", len(list.Windows), list.Total)
-			}
-			return fmt.Sprintf("%d windows", list.Total)
-		}
-		var r ScreenshotResult
-		if decodeToolData(result.Data, &r) {
-			switch r.Source {
-			case "window":
-				return fmt.Sprintf("%dx%d · %q", r.Width, r.Height, r.Title)
-			case "region":
-				return fmt.Sprintf("%dx%d · region", r.Width, r.Height)
-			default:
-				return fmt.Sprintf("%dx%d · display %d", r.Width, r.Height, r.Display)
-			}
-		}
-	case "calculate":
-		var r CalculateResult
-		if decodeToolData(result.Data, &r) {
-			return "= " + r.Text
-		}
-	case "create", "remote_create_file":
-		return "created"
-	case "delete", "remote_delete_path":
-		var r DeletePathsResult
-		if decodeToolData(result.Data, &r) {
-			if r.FailedCount > 0 {
-				return fmt.Sprintf("%d paths, %d failed", len(r.Paths), r.FailedCount)
-			}
-			if r.AbsentCount == len(r.Paths) {
-				return "already absent"
-			}
-			if len(r.Paths) > 1 {
-				return fmt.Sprintf("%d paths", len(r.Paths))
-			}
-		}
-		return "deleted"
-	}
-	return ""
+	return finishToolResult(toolResult{OK: false, Error: err.Error(), ErrorCode: toolErrorCode(err), Details: toolerrors.Details(err)})
 }
 
 func compactToolResultForModel(name string, result toolResult, fullJSON string) string {
@@ -212,6 +55,7 @@ func compactToolResultForModel(name string, result toolResult, fullJSON string) 
 		}
 		body, reduced := compactTextForModel(body, compactTextSpec{limit: maxModelToolOutput, head: modelToolHeadBytes, tail: modelToolTailBytes})
 		header := "// " + normalizeToolName(name)
+		header += " | outcome=" + string(result.outcome())
 		if result.ErrorCode != "" {
 			header += " | error=" + strconv.Quote(result.ErrorCode)
 		}
@@ -223,6 +67,13 @@ func compactToolResultForModel(name string, result toolResult, fullJSON string) 
 	out := compactToolDataForModel(name, result, fullJSON)
 	if !strings.HasPrefix(out, "// ") {
 		out = "// " + normalizeToolName(name) + "\n\n" + out
+	}
+	if state := result.outcome(); state != toolSucceeded {
+		i := strings.IndexByte(out, '\n')
+		if i < 0 {
+			i = len(out)
+		}
+		out = out[:i] + " | outcome=" + string(state) + out[i:]
 	}
 	if len(result.Warnings) > 0 {
 		i := strings.IndexByte(out, '\n')
@@ -236,205 +87,7 @@ func compactToolResultForModel(name string, result toolResult, fullJSON string) 
 
 }
 
-func compactToolDataForModel(name string, result toolResult, fullJSON string) string {
-	if name == "image_generate" || name == "image_edit" {
-		var image GeneratedImage
-		if decodeToolData(result.Data, &image) {
-			return generatedImageHistoryMarker + image.Ref + fmt.Sprintf(" | size=%dx%d | saved=true | sources=%s", image.Width, image.Height, strconv.Quote(strings.Join(image.Sources, ", ")))
-		}
-	}
-	// MCP tool output is third-party text with no producer-side cap; clamp it
-	// to the built-in bound so one runaway server cannot flood model context.
-	if isMcpToolFunctionName(name) || normalizeToolName(name) == mcpExecName {
-		return renderMcpResultForModel(result, fullJSON)
-	}
-	switch name {
-	case "render_html":
-		var r struct {
-			Rendered bool
-			Length   int
-			Title    string
-		}
-		if decodeToolData(result.Data, &r) {
-			return fmt.Sprintf("// render_html | rendered=%t | length=%d | title=%q", r.Rendered, r.Length, r.Title)
-		}
-		return modelFallbackResult(name, result.Data, fullJSON)
-	case "suggest":
-		var r struct{ Items []string }
-		if decodeToolData(result.Data, &r) {
-			return modelResultBody(fmt.Sprintf("// suggest | count=%d", len(r.Items)), strings.Join(r.Items, "\n"))
-		}
-		return modelFallbackResult(name, result.Data, fullJSON)
-	case "remote_transfer":
-		var r RemoteTransferResult
-		if decodeToolData(result.Data, &r) {
-			var body strings.Builder
-			truncated := false
-			for _, file := range r.Files {
-				status := "failed"
-				if file.OK {
-					status = "completed"
-				} else if file.Skipped {
-					status = "not_transferred"
-				}
-				fmt.Fprintf(&body, "local=%q remote=%q status=%s bytes=%d", file.LocalPath, file.RemotePath, status, file.TotalBytes)
-				if file.Error != "" {
-					message, reduced := compactTextForModel(file.Error, compactTextSpec{limit: 1024})
-					truncated = truncated || reduced
-					fmt.Fprintf(&body, " error=%q", message)
-				}
-				if file.ErrorCode != "" {
-					fmt.Fprintf(&body, " errorCode=%q", file.ErrorCode)
-				}
-				body.WriteByte('\n')
-			}
-			header := fmt.Sprintf("// remote_transfer | action=%q | alias=%q | bytes=%d | files=%d | failed=%d | skipped=%d", r.Action, r.Alias, r.TotalBytes, r.FileCount, r.FailedCount, r.SkippedCount)
-			if truncated || len(header)+2+body.Len() > maxModelToolOutput {
-				header += " | truncated"
-			}
-			// Clamp the whole rendered result: aliases, paths and quoting can expand it.
-			text, _ := compactTextForModel(modelResultBody(header, body.String()), compactTextSpec{limit: maxModelToolOutput, head: modelToolHeadBytes, tail: modelToolTailBytes})
-			return text
-		}
-		return modelFallbackResult(name, result.Data, fullJSON)
-	case "read", "remote_read":
-		var r BatchReadResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderReadResultForModel(r)
-	case "list_files":
-		// The UI explorer consumes the full FileEntry structs (name/size/
-		// modTime/symlink); the model only needs the tree shape: a plain path
-		// list (trailing slash marks directories) below the result metadata.
-		var r ListFilesResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderListFilesResultForModel(r)
-	case "screenshot":
-		// One tool, two result shapes. A capture result carries source; its
-		// image travels as an image part injected right after the tool
-		// results (collectReadImages), so the model-facing block keeps only
-		// the metadata and megabytes of base64 never enter the message
-		// history as text. A list result is small and bounded — plain JSON.
-		var r ScreenshotResult
-		if !decodeToolData(result.Data, &r) || r.Source == "" {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderScreenshotResultForModel(r)
-	case "edit", "remote_edit":
-		var r MultiEditResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderMultiEditResultForModel(r)
-	case "replace_exact", "replace_lines", "create", "remote_create_file":
-		var r EditResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderEditResultForModel(name, r)
-	case "command", "remote_run_command":
-		var r CommandResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderCommandResultForModel(r)
-	case "service":
-		// start/stop return ServiceInfo, list returns ServiceListToolResult,
-		// read returns ServiceReadResult. Discriminate by concrete type (not
-		// JSON reshaping, which would silently succeed for overlapping fields).
-		// All three render as plain text; list keeps one summary row per service.
-		switch typed := result.Data.(type) {
-		case ServiceReadResult:
-			return renderServiceReadResultForModel(typed)
-		case ServiceListToolResult:
-			return renderServiceListResultForModel(typed)
-		case ServiceInfo:
-			return renderServiceInfoResultForModel(typed)
-		}
-		return modelFallbackResult(name, result.Data, fullJSON)
-	case "delete", "remote_delete_path":
-		var r DeletePathsResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderDeleteResultForModel(r)
-	case "grep":
-		var r GrepResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderGrepResultForModel(r)
-	case "fetch", "http_request":
-		if r, ok := result.Data.(WebFetchResult); ok {
-			return renderWebFetchResultForModel(r)
-		}
-		var r HTTPRequestToolResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderHTTPResultForModel(r)
-	case "web_fetch":
-		var r WebFetchResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderWebFetchResultForModel(r)
-	case "calculate":
-		var r CalculateResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderCalculateResultForModel(r)
-	case "scheduled_task":
-		var r ScheduledTaskToolResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderScheduledTaskResultForModel(r)
-	case "wait":
-		var r WaitResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderWaitResultForModel(r)
-	case "ask":
-		var r AskResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderAskResultForModel(r)
-	case "plan":
-		var r struct {
-			Plan     []PlanStep `json:"plan"`
-			Revision int64      `json:"revision"`
-			Action   string     `json:"action"`
-		}
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderPlanResultForModel(r.Action, r.Plan, r.Revision)
-	case "subagent":
-		var r AgentDelegateResult
-		if !decodeToolData(result.Data, &r) {
-			return modelFallbackResult(name, result.Data, fullJSON)
-		}
-		return renderSubagentResultForModel(r)
-	case "skill":
-		var r struct {
-			Loaded  bool   `json:"loaded"`
-			Content string `json:"content"`
-		}
-		if decodeToolData(result.Data, &r) && r.Loaded && r.Content != "" {
-			return r.Content
-		}
-		return modelFallbackResult(name, result.Data, fullJSON)
-	default:
-		return modelFallbackResult(name, result.Data, fullJSON)
-	}
-}
+const suggestResultPrefix = "// suggest | count="
 
 func renderCalculateResultForModel(r CalculateResult) string {
 	return "// calculate | expression=" + strconv.Quote(r.Expression) + " | value=" + strconv.Quote(r.Text)
@@ -651,18 +304,12 @@ func planModelWindow(total, current int) (start, end int) {
 }
 
 func renderSubagentResultForModel(r AgentDelegateResult) string {
-	header := fmt.Sprintf("// subagent | id=%s | status=%s | steps=%d | model=%s", strconv.Quote(r.AgentID), strconv.Quote(r.Status), r.Steps, strconv.Quote(r.Model))
+	header := fmt.Sprintf("// subagent | id=%s | status=%s | steps=%d", strconv.Quote(r.AgentID), strconv.Quote(r.Status), r.Steps)
 	header += " | role=" + strconv.Quote(r.Role)
-	if r.Name != "" {
-		header += " | name=" + strconv.Quote(r.Name)
-	}
 	if r.StopReason != "" {
 		header += " | stop-reason=" + strconv.Quote(r.StopReason)
 	}
 	body := r.Summary
-	if r.Description != "" {
-		body = "Description: " + r.Description + "\n" + body
-	}
 	if r.Error != "" {
 		body += "\nError: " + r.Error
 	}
@@ -998,14 +645,17 @@ func formatTruncatedLines(lines []int, omitted bool) string {
 func renderCommandResultForModel(r CommandResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "// command%s | exit=%d | duration=%dms", remoteAliasSegment(r.RemoteAlias), r.ExitCode, r.DurationMS)
+	if r.RemoteExitUnconfirmed {
+		b.WriteString(" | remote-exit=unconfirmed")
+	}
+	if r.ExitSignal != "" {
+		fmt.Fprintf(&b, " | signal=%q", r.ExitSignal)
+	}
 	if r.TimedOut {
 		b.WriteString(" | timed-out")
 	}
 	if r.Cancelled {
 		b.WriteString(" | cancelled")
-	}
-	if r.PromotedToService {
-		b.WriteString(" | promoted-to-service")
 	}
 	if r.Truncated {
 		b.WriteString(" | truncated")
@@ -1024,13 +674,20 @@ func renderCommandResultForModel(r CommandResult) string {
 			key = "partial"
 		}
 		fmt.Fprintf(&b, " | %s=%s", key, strconv.Quote(r.OutputFilePath))
+		if r.OutputFileLocal {
+			b.WriteString(" | log-location=local")
+		}
 	}
 	b.WriteString("\n\n" + output)
 	if r.OutputWarning != "" {
 		b.WriteString("\n\n" + r.OutputWarning)
 	}
 	if !r.OutputFileIncomplete && (reduced || r.OutputFilePath != "") {
-		b.WriteString("\n" + commandModelReducedNote(r.OutputFilePath))
+		if r.OutputFileLocal {
+			b.WriteString("\n[完整输出已保存在 Ally 本机。用 read 读取首行给出的路径，日志过大时用 tailLines。]")
+		} else {
+			b.WriteString("\n" + commandModelReducedNote(r.OutputFilePath))
+		}
 	}
 	return b.String()
 }
@@ -1194,6 +851,9 @@ func renderServiceInfoResultForModel(r ServiceInfo) string {
 const mcpTruncationNote = "Output exceeded the model-context safety cap and was truncated (head+tail kept). Narrow the tool arguments or paginate via the server if it supports it."
 
 func renderMcpResultForModel(result toolResult, fullJSON string) string {
+	if data, ok := result.Data.(toolTextOutput); ok {
+		return renderToolTextOutput(data)
+	}
 	var r struct{ Output string }
 	if !decodeToolData(result.Data, &r) {
 		return "// mcp\n\n" + fullJSON
@@ -1216,7 +876,18 @@ func neutralizeRowBreaks(v string) string {
 	return rowBreakReplacer.Replace(v)
 }
 
-func decodeToolData(data any, target any) bool {
+func decodeToolData[T any](data any, target *T) bool {
+	switch value := data.(type) {
+	case T:
+		*target = value
+		return true
+	case *T:
+		if value == nil {
+			return false
+		}
+		*target = *value
+		return true
+	}
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return false

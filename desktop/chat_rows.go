@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package desktop
 
-import "slices"
+import (
+	"slices"
+
+	"ally-dev/desktop/chatview"
+	"github.com/egoist/mygo/ui"
+)
 
 // welcomeRow is the row the welcome card draws on: it holds no message.
 const welcomeRow = -1
@@ -10,6 +15,7 @@ const welcomeRow = -1
 // the statistics of the round it ends, or the welcome card.
 type chatRow struct {
 	message int
+	epoch   uint64 // indices are stable within one history, not across replacement
 }
 
 // chatRowsKey identifies one answer to "which rows does the transcript draw":
@@ -23,25 +29,24 @@ type chatRowsKey struct {
 // chatRows answers which rows the transcript draws, in order: one per history
 // block, one per row a round's statistics land on when the block that ends it
 // is drawn by another row, and the welcome card while the transcript has none.
-// The list builds only the rows in view, so this one pass is all a whole
-// transcript costs a frame; the answer stays until the transcript or the round
-// statistics change.
+// The list builds only the rows in view. The snapshot changes only when
+// history or round statistics change, never for a text-only delta.
 func (t *conversation) chatRows() []chatRow {
 	st := t.uiState()
-	key := chatRowsKey{historyKey{len(t.Messages), t.historyRev}, len(st.Round)}
+	key := t.chatRowsKey(st)
 	return st.chatRowsMemo.get(key, func(chatRowsKey) []chatRow {
-		// The previous answer's capacity is reused as blockStarts reuses its
-		// own: a conversation appends far more often than it changes shape.
-		rows := st.chatRowsMemo.value[:0]
+		// Published descriptors belong to the native List until the next
+		// publication. Never overwrite the backing array of the prior snapshot.
+		rows := make([]chatRow, 0, min(len(st.chatRowsMemo.value)+1, len(t.Messages)+1))
 		if len(t.Messages) == 0 || !hasWelcomeMessage(t) {
-			rows = append(rows, chatRow{message: welcomeRow})
+			rows = append(rows, t.chatRowAt(welcomeRow))
 		}
 		starts := t.blockStarts()
 		for _, index := range starts[:len(starts)-1] {
-			rows = append(rows, chatRow{message: index})
+			rows = append(rows, t.chatRowAt(index))
 		}
 		for _, target := range t.placeRoundStats(st) {
-			rows = append(rows, chatRow{message: target})
+			rows = append(rows, t.chatRowAt(target))
 		}
 		slices.SortFunc(rows, func(a, b chatRow) int { return a.message - b.message })
 		return slices.Compact(rows)
@@ -107,72 +112,95 @@ func (t *conversation) rowOfMessage(i int) int {
 	return at - 1
 }
 
-// holdTranscriptPlace keeps the row a fold was clicked in under the pointer.
-// While a reply streams the list follows its end, so a row that grows would
-// carry what was clicked up the screen; the list holds its place for that one
-// layout and follows again once the end shows.
-func (a *desktop) holdTranscriptPlace() {
-	a.holdPlace = true
+type transcriptTimeline = chatview.Timeline[chatRow, chatRow]
+
+func (t *conversation) chatRowAt(index int) chatRow {
+	return chatRow{message: index, epoch: t.historyEpoch}
 }
 
-// followLatest parks a transcript at its newest message: a restored history, or
-// one replaced by a summary, would otherwise keep the place it had.
-func followLatest(t *conversation) {
+func (t *conversation) chatRowsKey(st *chatUI) chatRowsKey {
+	return chatRowsKey{historyKey{len(t.Messages), t.historyRev}, len(st.Round)}
+}
+
+func (t *conversation) chatTimeline() *transcriptTimeline {
 	st := t.uiState()
-	st.Follow, st.FollowPending, st.FollowBottom = true, false, 0
-	st.List.FollowEnd = true
-	st.List.ScrollToEnd()
+	if st.Timeline == nil {
+		st.Timeline = chatview.NewTimeline(t.chatRows(), func(row chatRow) chatRow { return row })
+		st.timelineRows = t.chatRowsKey(st)
+	}
+	return st.Timeline
 }
 
-// builtRange is the span of messages the transcript's list built, and whether
-// it built the welcome card, so the caches keyed by message stay as small as
-// the viewport.
-type builtRange struct {
-	ready   bool
-	lo, hi  int
-	welcome bool
-}
-
-func (r *builtRange) cover(row chatRow) {
-	if row.message == welcomeRow {
-		r.welcome = true
+// publishChatRows is deliberately distinct from publishing text. For a token
+// in an existing row the key is unchanged: no row slices or list work.
+func (t *conversation) publishChatRows() {
+	st := t.UI
+	if st == nil || st.Timeline == nil {
 		return
 	}
-	if !r.ready {
-		r.ready, r.lo, r.hi = true, row.message, row.message
+	key := t.chatRowsKey(st)
+	if key == st.timelineRows {
 		return
 	}
-	r.lo, r.hi = min(r.lo, row.message), max(r.hi, row.message)
+	st.Timeline.SetRows(t.chatRows())
+	st.timelineRows = key
 }
 
-func (r builtRange) holds(message int) bool {
-	return r.ready && message >= r.lo && message <= r.hi
+func (t *conversation) mountedToolOwner(index int) int {
+	if t.mountedChatList() == nil {
+		return -1
+	}
+	return t.cachedTranscriptRows().toolOwner(index)
 }
 
-// chatBuildMargin is how many messages beyond the ones the list built keep
-// their parsed text, so scrolling back a little does not parse them again.
-const chatBuildMargin = 8
-
-// pruneTranscriptOutsideView drops what is keyed by message but no longer
-// drawn: parsed Markdown, row handles, command details and search spans. The
-// list builds a few rows either side of the viewport, so this is what keeps a
-// long conversation's live memory near the size of its screen.
-func pruneTranscriptOutsideView(t *conversation, st *chatUI) {
-	if !st.built.ready {
+// refreshTranscriptTool publishes topology first (for example when the SSH
+// alias splits a group), then refreshes any existing affected fragments.
+// The old owner may still draw other calls after the member moved elsewhere.
+func (t *conversation) refreshTranscriptTool(index, previousOwner int) {
+	t.publishChatRows()
+	if t.mountedChatList() == nil {
 		return
 	}
-	lo, hi := st.built.lo-chatBuildMargin, st.built.hi+chatBuildMargin+1
-	pruneTranscriptHandles(t, lo, hi)
-	releaseCommandDetailsOutsideWindow(t, lo, hi)
-	for index := range t.MD {
-		if index < lo || index >= hi {
-			delete(t.MD, index)
-			delete(t.MDCodeBlock, index)
-		}
+	owner := t.cachedTranscriptRows().toolOwner(index)
+	if previousOwner >= 0 && previousOwner != owner {
+		t.UI.Timeline.Refresh(t.chatRowAt(previousOwner))
 	}
-	for key := range st.Search.codeCache {
-		if key.Message < lo || key.Message >= hi {
-			delete(st.Search.codeCache, key)
-		}
+	if owner >= 0 {
+		t.UI.Timeline.Refresh(t.chatRowAt(owner))
+	}
+}
+
+func (t *conversation) publishChatBody(index int, done bool) {
+	if t.UI == nil || t.UI.Timeline == nil || index < 0 || index >= len(t.Messages) {
+		return
+	}
+	t.UI.Timeline.Publish(t.chatRowAt(index), func() chatview.Body {
+		return chatview.Body{Markdown: messageDisplayContent(t.Messages[index]), Done: done}
+	})
+}
+
+func (t *conversation) finishChatBody() {
+	if t.UI != nil && t.UI.Stream != nil {
+		t.publishChatBody(t.UI.Stream.row, true)
+	}
+}
+
+func (t *conversation) mountedChatList() *ui.ListElement[chatRow, chatRow] {
+	if t != nil && t.UI != nil && t.UI.Timeline != nil {
+		return t.UI.Timeline.View()
+	}
+	return nil
+}
+
+func (a *desktop) holdTranscriptPlace() {
+	if list := a.current().mountedChatList(); list != nil {
+		list.HoldPlace()
+	}
+}
+
+func followLatest(t *conversation) {
+	t.publishChatRows()
+	if t.UI != nil && t.UI.Timeline != nil {
+		t.UI.Timeline.FollowLatest()
 	}
 }

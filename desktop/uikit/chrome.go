@@ -9,6 +9,7 @@ package uikit
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,196 +46,190 @@ const (
 	RadiusSmall float32 = 5
 )
 
-// WarningInk 是警告色。ui.Theme 只带 Success 和 Danger 两个语义色，警告这一档
-// 没有，所以这里按深浅主题各给一个能读的值。
-func WarningInk(t *ui.Theme) ui.Color {
-	if t.Dark {
-		return ui.Hex("#d9a441")
-	}
-	return ui.Hex("#9b6218")
-}
+var (
+	warningInk   = style.LightDark(style.Hex("#9b6218"), style.Hex("#d9a441"))
+	faintInk     = style.LightDark(style.Hex("#8b929e"), style.Hex("#6f6f74"))
+	secondaryInk = style.LightDark(style.Hex("#535b68"), style.Hex("#909093"))
+)
 
-// FaintInk 比 TextMuted 再淡一档，用于说明文字和占位提示。
-func FaintInk(t *ui.Theme) ui.Color {
-	if t.Dark {
-		return ui.Hex("#6f6f74")
-	}
-	return ui.Hex("#8b929e")
-}
+// WarningInk returns the kit's warning color resolved for a concrete theme.
+func WarningInk(t *ui.Theme) style.Color { return t.Resolve(warningInk) }
+
+// FaintInk returns the quieter ink for a concrete theme.
+func FaintInk(t *ui.Theme) style.Color { return t.Resolve(faintInk) }
 
 // accentText keeps text legible on tinted surfaces in either appearance while
 // the unmodified accent remains available for fills and graphical indicators.
-func accentText(t *ui.Theme, accent ui.Color) ui.Color {
+func accentText(t *ui.Theme, accent style.Color) style.Color {
 	if t.Dark {
 		return accent.Mix(t.Text, 0.45)
 	}
 	return accent.Mix(t.Text, 0.25)
 }
 
-// fade 让颜色变化吃掉一段时间，避免悬停时硬切。元素必须带 c.Key：动画状态
-// 挂在节点上，每帧重建又不带键的节点什么也平滑不了。
-func fade(e ui.Element, key string, target ui.Color) ui.Color {
-	return e.AnimateColor(key, target, ui.Animation{Duration: chromeFade, Ease: ui.EaseInOut})
-}
-
 // ---- 文本 ----------------------------------------------------------------
 
 // Label 是正文颜色的一行字。
-func Label(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(FontBody)
+func Label(s string) ui.Element {
+	return ui.Text(s).Style(style.FontSize(FontBody))
 }
 
 // Muted 是比正文淡一档的说明文字。ink 传调用方的次要文字色：Theme.TextMuted
 // 走占位淡色，不能再从它取次要文字（见 desktop/theme.go）。
-func Muted(c *ui.Context, s string, size float32, ink ...ui.Color) ui.Element {
-	return ui.Text(c, s).FontSize(size).TextColor(SecondaryInk(c, ink))
+func Muted(s string, size float32, ink ...style.Color) ui.Element {
+
+	return ui.Text(s).Style(style.FontSize(size), style.TextColor(SecondaryInk(ink)))
 }
 
-// SecondaryInk 取次要文字色：显式传入优先，否则回退主题。Theme.TextMuted 是
-// 占位淡色，裸 ui.Theme（测试）里没有调色板可查，只能按深浅给固定值。
-func SecondaryInk(c *ui.Context, ink []ui.Color) ui.Color {
+// SecondaryInk prefers the host's ink. The fallback follows the native theme
+// without taking a snapshot or using TextMuted (reserved for placeholders).
+func SecondaryInk(ink []style.Color) style.Color {
 	if len(ink) > 0 {
 		return ink[0]
 	}
-	return SecondaryInkOf(c.Theme())
+	return secondaryInk
 }
 
-// SecondaryInkOf 是 SecondaryInk 的无上下文版本，给只有主题的纯函数用。
-// secondary 显式传调用方的次要文字色时优先使用。
-func SecondaryInkOf(t *ui.Theme, secondary ...ui.Color) ui.Color {
-	if len(secondary) > 0 {
-		return secondary[0]
-	}
-	if t.Dark {
-		return ui.Hex("#909093")
-	}
-	return ui.Hex("#535b68")
+// SecondaryInkOf is for color calculations and other callers needing RGBA.
+func SecondaryInkOf(t *ui.Theme, secondary ...style.Color) style.Color {
+	return t.Resolve(SecondaryInk(secondary))
 }
 
 // SectionTitle 是小节标题：比正文小一号但加粗。
-func SectionTitle(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(FontSection).Bold()
+func SectionTitle(s string) ui.Element {
+	return ui.Text(s).Style(style.FontSize(FontSection), style.FontWeight(style.Bold))
 }
 
 // ---- 骨架 ----------------------------------------------------------------
 
 // Divider 是卡片之间、工具栏和内容之间的分隔线。
-func Divider(c *ui.Context) {
-	ui.Box(c).Height(1).FillWidth().Background(c.Theme().Border)
+func Divider() {
+	ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(style.Palette.Border))
 }
 
 // Card 是统一的卡片：面板底色 + 一条跟分隔线同色的细边 + 卡片圆角。底色和
 // 描边都走渐变动画，悬停或主题切换都不会硬跳。
-func Card(c *ui.Context, key any, padding, radius float32, build func()) ui.Element {
-	e := ui.Column(c.Key(key)).Padding(padding).Gap(GapField).Radius(radius)
-	e.Background(fade(e, "card-fill", c.Theme().Surface)).
-		Border(1, fade(e, "card-border", c.Theme().Border))
+func Card(key any, padding, radius float32, build func()) ui.Element {
+	e := ui.Column().Key(key).Style(style.Padding(padding), style.Gap(GapField), style.Radius(radius))
+
+	e.Style(style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), ColorTransition())
 	return e.Children(build)
 }
 
 // FormCard groups related settings without inheriting the compact spacing of
 // tool cards. MyGo draws the row dividers; the fields keep their natural height.
-func FormCard(c *ui.Context, key any, title, note string, build func(), ink ...ui.Color) ui.Element {
-	return Card(c, key, PadForm, RadiusCard, func() {
-		ui.Column(c.Key("heading")).Gap(GapTight).Children(func() {
-			ui.Text(c, title).FontSize(FontSubtitle).FontWeight(600)
-			FieldNote(c, note, ink...)
+func FormCard(key any, title, note string, build func(), ink ...style.Color) ui.Element {
+	return Card(key, PadForm, RadiusCard, func() {
+		ui.Column().Key("heading").Style(style.Gap(GapTight)).Children(func() {
+			ui.Text(title).Style(style.FontSize(FontSubtitle), style.FontWeight(600))
+			FieldNote(note, ink...)
 		})
-		ui.Column(c.Key("fields")).Gap(0).Dividers(1, c.Theme().Border).Children(build)
-	}).MinWidth(0).Shrink(0).Gap(GapSection).Role(ui.RoleGroup).Label(title)
+		ui.Column().Key("fields").Style(style.Gap(0)).Dividers(style.Rule{Width: 1, Color: style.Palette.Border}).Children(build)
+	}).Style(style.MinWidth(0), style.NoShrink(true), style.Gap(GapSection)).Role(ui.RoleGroup).Label(title)
 }
 
 // FormRow keeps the explanation and the control in separate columns. Wrapping
 // uses the actual parent width, not the window width (which includes sidebars).
 // The label and control stay under the same keyed parents across a wrap, so
 // resizing does not discard a numeric edit, selection or keyboard focus.
-func FormRow(c *ui.Context, key any, title, note string, controlWidth float32, build func() ui.Element, ink ...ui.Color) ui.Element {
+func FormRow(key any, title, note string, controlWidth float32, build func() ui.Element, ink ...style.Color) ui.Element {
 	var caption, control ui.Element
-	ui.Row(c.Key(key)).MinWidth(0).Shrink(0).Wrap().AlignItems(ui.Center).
-		GapX(GapSection * 2).GapY(GapField).PaddingY(GapSection).Children(func() {
-		ui.Column(c.Key("caption")).Basis(FormLabelBasis).Grow(1).MinWidth(0).Gap(GapTight).Children(func() {
-			caption = ui.Text(c, title).FontSize(FontBody).FontWeight(500).AlignSelf(ui.Start)
-			FieldNote(c, note, ink...)
+	ui.Row().Key(key).Style(style.MinWidth(0), style.NoShrink(true), style.Wrap(true), style.Align(style.Center), style.GapX(GapSection*2), style.GapY(GapField), style.Padding(GapSection, 0, GapSection, 0)).Children(func() {
+		ui.Column().Key("caption").Style(style.Basis(FormLabelBasis), style.Grow(1), style.MinWidth(0), style.Gap(GapTight)).Children(func() {
+			caption = ui.Text(title).Style(style.FontSize(FontBody), style.FontWeight(500), style.AlignSelf(style.Start))
+			FieldNote(note, ink...)
 		})
-		ui.Column(c.Key("control")).Width(controlWidth).MaxWidthPercent(100).MinWidth(0).Shrink(0).AlignItems(ui.End).Children(func() {
+		ui.Column().Key("control").Style(style.Width(controlWidth), style.MaxWidth(style.Percent(100)), style.MinWidth(0), style.NoShrink(true), style.Align(style.End)).Children(func() {
 			control = build()
 		})
 	})
 	return control.LabelledBy(caption).Description(note)
 }
 
+// InlineField keeps a caption and its control together in a wrapping toolbar.
+// A very narrow parent can wrap the pair internally without moving focus.
+func InlineField(key any, title string, build func() ui.Element) ui.Element {
+	var control ui.Element
+	ui.Row().Key(key).Style(style.Align(style.Center), style.Wrap(true), style.Gap(GapTight),
+		style.MaxWidth(style.Percent(100)), style.NoShrink(true)).Children(func() {
+		caption := ui.Text(title).Style(style.FontSize(FontBody), style.FontWeight(500))
+		control = build().LabelledBy(caption)
+	})
+	return control
+}
+
 // RowCard 是可悬停高亮的列表行卡片。
-func RowCard(c *ui.Context, key any, padding, radius float32, build func()) ui.Element {
-	e := ui.Column(c.Key(key)).Padding(padding).Gap(GapInline).Radius(radius)
-	fill := c.Theme().Surface
-	if e.Hovered() {
-		fill = c.Theme().SurfaceHover
-	}
-	e.Background(fade(e, "rowcard-fill", fill)).Border(1, fade(e, "rowcard-border", c.Theme().Border))
-	return e.Children(build)
+func RowCard(key any, padding, radius float32, build func()) ui.Element {
+	return ui.Column().Key(key).Style(style.Padding(padding), style.Gap(GapInline), style.Radius(radius),
+		style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Hover(style.Background(style.Palette.SurfaceHover)), ColorTransition()).Children(build)
 }
 
 // HoverRow 只给已经自己排好版的行上底色，不动它的内边距和高度。
-func HoverRow(c *ui.Context, e ui.Element, selected bool) ui.Element {
-	fill := ui.Transparent
-	if selected || e.Hovered() {
-		fill = c.Theme().SurfaceHover
+func HoverRow(e ui.Element, selected bool) ui.Element {
+	fill := style.Transparent
+	if selected {
+		fill = style.Palette.SurfaceHover
 	}
-	return e.Background(fade(e, "hoverrow-fill", fill))
+	return e.Style(style.Background(fill), style.Hover(style.Background(style.Palette.SurfaceHover)), ColorTransition())
 }
 
 // SelectableRow 是带悬停和选中态的单行。
-func SelectableRow(c *ui.Context, key any, selected bool, height, padding, radius float32, build func()) ui.Element {
-	e := ui.Row(c.Key(key)).Height(height).Padding(0, padding).Gap(GapField).Radius(radius).AlignItems(ui.Center)
-	HoverRow(c, e, selected)
+func SelectableRow(key any, selected bool, height, padding, radius float32, build func()) ui.Element {
+	e := ui.Row().Key(key).Style(style.Height(height), style.Padding(0, padding), style.Gap(GapField), style.Radius(radius), style.Align(style.Center))
+	HoverRow(e, selected)
 	return e.Children(build)
 }
 
 // ---- 页头与小节 ----------------------------------------------------------
 
 // PageHeader 是页面顶部：标题、可选的副标题，右边一组操作，下方一条分隔线。
-func PageHeader(c *ui.Context, title, subtitle string, actions func()) {
-	ui.Row(c).Gap(GapSection).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(FontPageTitle).Bold()
+func PageHeader(title, subtitle string, actions func()) {
+	ui.Row().Style(style.Gap(GapSection), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Text(title).Style(style.FontSize(FontPageTitle), style.FontWeight(style.Bold))
 			if subtitle != "" {
-				Muted(c, subtitle, FontSmall)
+				Muted(subtitle, FontSmall)
 			}
 		})
-		ui.Spacer(c)
+		ui.Spacer()
+
 		if actions != nil {
-			ui.Row(c).Gap(GapField).AlignItems(ui.Center).Children(actions)
+			ui.Row().Style(style.Gap(GapField), style.Align(style.Center)).Children(actions)
 		}
 	})
-	Divider(c)
+	Divider()
 }
 
 // SectionHeader 是小节标题，右边一组操作。
-func SectionHeader(c *ui.Context, title string, actions func()) {
-	ui.Row(c).AlignItems(ui.Center).Children(func() {
-		SectionTitle(c, title)
-		ui.Spacer(c)
+func SectionHeader(title string, actions func()) {
+	ui.Row().Style(style.Align(style.Center)).Children(func() {
+		SectionTitle(title)
+		ui.Spacer()
+
 		if actions != nil {
-			ui.Row(c).Gap(GapInline).AlignItems(ui.Center).Children(actions)
+			ui.Row().Style(style.Gap(GapInline), style.Align(style.Center)).Children(actions)
 		}
 	})
 }
 
 // EmptyState 是一整块空白区域里的居中提示。
-func EmptyState(c *ui.Context, title, detail string, ink ...ui.Color) {
-	ui.Column(c).Fill().Center().Gap(GapInline).Children(func() {
-		ui.Text(c, title).FontSize(FontSubtitle).TextColor(SecondaryInk(c, ink))
+func EmptyState(title, detail string, ink ...style.Color) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(GapInline)).Children(func() {
+
+		ui.Text(title).Style(style.FontSize(FontSubtitle), style.TextColor(SecondaryInk(ink)))
 		if detail != "" {
-			ui.Text(c, detail).FontSize(FontSmall).TextColor(FaintInk(c.Theme()))
+
+			ui.Text(detail).Style(style.FontSize(FontSmall), style.TextColor(faintInk))
 		}
 	})
 }
 
 // BusyRow 是一个转圈加一行说明。
-func BusyRow(c *ui.Context, s string, ink ...ui.Color) {
-	ui.Row(c).Gap(GapField).AlignItems(ui.Center).Children(func() {
-		ui.Spinner(c).Size(14, 14)
-		Muted(c, s, FontSmall, ink...)
+func BusyRow(s string, ink ...style.Color) {
+	ui.Row().Style(style.Gap(GapField), style.Align(style.Center)).Children(func() {
+		ui.Spinner().Style(style.Width(14), style.Height(14))
+		Muted(s, FontSmall, ink...)
 	})
 }
 
@@ -253,72 +248,75 @@ const (
 
 // Notice 用背景和文字颜色表达提示语气，不加左侧竖线。message 为空时不绘制，
 // 这样调用点可以无条件调用它。
-func Notice(c *ui.Context, tone NoticeTone, message string, ink ...ui.Color) {
+func Notice(tone NoticeTone, message string, ink ...style.Color) {
 	if message == "" {
 		return
 	}
-	t := c.Theme()
-	fg, fill := SecondaryInk(c, ink), t.SurfaceHover
+	fg, fill := SecondaryInk(ink), style.Palette.SurfaceHover
 	switch tone {
 	case NoticeInfo:
-		fg, fill = t.Accent, t.Accent.Alpha(0.10)
+		fg, fill = style.Palette.Accent, style.Palette.Accent.Alpha(0.10)
 	case NoticeOK:
-		fg, fill = t.Success, t.Success.Alpha(0.10)
+		fg, fill = style.Palette.Success, style.Palette.Success.Alpha(0.10)
 	case NoticeWarn:
-		warn := WarningInk(t)
-		fg, fill = warn, warn.Alpha(0.10)
+		fg, fill = warningInk, warningInk.Alpha(0.10)
 	case NoticeDanger:
-		fg, fill = t.Danger, t.Danger.Alpha(0.10)
+		fg, fill = style.Palette.Danger, style.Palette.Danger.Alpha(0.10)
 	}
-	row := ui.Row(c).FillWidth().Padding(7, 10).Gap(GapField).Radius(RadiusSmall).Background(fill)
+	row := ui.Row().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(GapField), style.Radius(RadiusSmall), style.Background(fill))
 	row.Children(func() {
 		if tone == NoticeDanger {
-			ErrorText(c, message)
+			ErrorText(message)
 			return
 		}
-		ui.Text(c, message).FontSize(FontSmall).TextColor(fg).LineHeight(1.5)
+
+		ui.Text(message).Style(style.FontSize(FontSmall), style.TextColor(fg), style.LineHeight(1.5))
 	})
 }
 
 // ErrorText is the shared one-line error presentation. Normalize only this
 // display string; callers retain the original diagnostics and model context.
-func ErrorText(c *ui.Context, message string) ui.Element {
-	text := ui.Text(c, strings.Join(strings.Fields(message), " ")).FontSize(FontSmall).
-		TextColor(c.Theme().Danger).FillWidth().MinWidth(0).SingleLine().Selectable()
-	Tooltip(c, text, message)
+func ErrorText(message string) ui.Element {
+	c := ui.Current()
+	text := ui.Text(strings.Join(strings.Fields(message), " ")).Style(style.FontSize(FontSmall), style.TextColor(style.Palette.
+		Danger), style.Width(style.Fill), style.MinWidth(0), style.SingleLine(true)).Selectable()
+	Tooltip(text, message)
 	ContextMenu(text, func(menu *ui.Menu) {
-		if menu.Item(kitText(c, "复制错误全文")).Chosen() {
+		menu.Item(kitText("复制错误全文")).OnClick(func() {
 			c.WriteClipboard(message)
-		}
+		})
 	})
 	return text
 }
 
 // InlineError 是一行红字，用于表单字段下面。
-func InlineError(c *ui.Context, id, message string) {
+func InlineError(id, message string) {
 	if message == "" {
 		return
 	}
-	ErrorText(c.Key(id), message)
+
+	ErrorText(message)
 }
 
 // ---- 统计块 --------------------------------------------------------------
 
 // StatCard 是一个数字加一行说明的统计块。
-func StatCard(c *ui.Context, key any, title, big, detail string, padding, radius float32, ink ...ui.Color) ui.Element {
-	return Card(c, key, padding, radius, func() {
-		Muted(c, title, FontSmall, ink...)
-		ui.Text(c, big).FontSize(FontStat).Bold()
+func StatCard(key any, title, big, detail string, padding, radius float32, ink ...style.Color) ui.Element {
+	return Card(key, padding, radius, func() {
+		Muted(title, FontSmall, ink...)
+		ui.Text(big).Style(style.FontSize(FontStat), style.FontWeight(style.Bold))
 		if detail != "" {
-			ui.Text(c, detail).FontSize(FontTiny).TextColor(SecondaryInk(c, ink))
+
+			ui.Text(detail).Style(style.FontSize(FontTiny), style.TextColor(SecondaryInk(ink)))
 		}
 	})
 }
 
 // KV 是一行「名：值」，名字淡、值正常。
-func KV(c *ui.Context, key, value string, ink ...ui.Color) {
-	ui.Row(c).Gap(GapField).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, key).FontSize(FontSmall).TextColor(SecondaryInk(c, ink))
-		ui.Text(c, value).FontSize(FontSmall)
+func KV(key, value string, ink ...style.Color) {
+	ui.Row().Style(style.Gap(GapField), style.Align(style.Center)).Children(func() {
+
+		ui.Text(key).Style(style.FontSize(FontSmall), style.TextColor(SecondaryInk(ink)))
+		ui.Text(value).Style(style.FontSize(FontSmall))
 	})
 }

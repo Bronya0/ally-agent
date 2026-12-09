@@ -300,10 +300,11 @@ type modelRetryInfo struct {
 	MaxAttempts int // 最大重试次数(不含首次)。所有路径统一取自"LLM 请求
 	// 重试次数"设置(effectiveLLMRetries):单 key 适配器内退避重试、
 	// 多 key 故障转移、runChat 流中断整轮重试共用同一预算。
-	Error     string // 触发重试的错误信息
-	WaitMS    int    // 重试前等待毫秒数
-	KeyIndex  int    // 失败/切换涉及的 key 序号(0 基),0 表示未知(单 key 或适配器内重试)
-	TotalKeys int    // key 池总数,0 表示未知
+	Error      string // 触发重试的错误信息
+	HTTPStatus int    // 实际 HTTP 响应状态码；没有响应时为 0
+	WaitMS     int    // 重试前等待毫秒数
+	KeyIndex   int    // 失败/切换涉及的 key 序号(0 基),0 表示未知(单 key 或适配器内重试)
+	TotalKeys  int    // key 池总数,0 表示未知
 }
 
 // llmErrorKind 是 LLM 请求错误的语义分类，单一定义点。适配器拿到 HTTP 状态
@@ -375,6 +376,14 @@ func isUpstreamError(err error) bool {
 // providerHTTPStatusCode 从常见 provider SDK 错误类型中提取 HTTP 状态码，
 // 同时消除 isProvider400Error / 分类函数里三份重复的 errors.As 链。
 func providerHTTPStatusCode(err error) (int, bool) {
+	var responseErr *responseHTTPError
+	if errors.As(err, &responseErr) && responseErr.status > 0 {
+		return responseErr.status, true
+	}
+	var apiErr *legacyopenai.APIError
+	if errors.As(err, &apiErr) && apiErr.HTTPStatusCode > 0 {
+		return apiErr.HTTPStatusCode, true
+	}
 	var legacyReqErr *legacyopenai.RequestError
 	if errors.As(err, &legacyReqErr) {
 		return legacyReqErr.HTTPStatusCode, true
@@ -384,6 +393,52 @@ func providerHTTPStatusCode(err error) (int, bool) {
 		return anthropicErr.StatusCode, true
 	}
 	return 0, false
+}
+
+// responseHTTPError preserves the actual status for Responses and OAuth errors.
+type responseHTTPError struct {
+	inner  error
+	status int
+}
+
+func (e *responseHTTPError) Error() string { return e.inner.Error() }
+func (e *responseHTTPError) Unwrap() error { return e.inner }
+
+func retryHTTPStatus(err error) int {
+	if status, ok := providerHTTPStatusCode(err); ok && status >= 400 && status <= 599 {
+		return status
+	}
+	return 0
+}
+
+type modelRetryBudget struct{ max, used int }
+type modelRetryBudgetKey struct{}
+type modelRetryRecoveryKey struct{}
+
+func deferRetryForRecovery(ctx context.Context, err error) bool {
+	repairHistory, enabled := ctx.Value(modelRetryRecoveryKey{}).(func() bool)
+	return enabled && isProvider400Error(err) && (isAnthropicSignatureRejectionError(err) || repairHistory())
+}
+
+func withModelRetryBudget(ctx context.Context, cfg ConfigState) context.Context {
+	if b, _ := ctx.Value(modelRetryBudgetKey{}).(*modelRetryBudget); b != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, modelRetryBudgetKey{}, &modelRetryBudget{max: effectiveLLMRetries(cfg)})
+}
+
+func takeModelRetry(ctx context.Context) (int, int, bool) {
+	b, _ := ctx.Value(modelRetryBudgetKey{}).(*modelRetryBudget)
+	if b == nil || b.used >= b.max {
+		return 0, 0, false
+	}
+	b.used++
+	return b.used, b.max, true
+}
+
+func hasModelRetry(ctx context.Context) bool {
+	b, _ := ctx.Value(modelRetryBudgetKey{}).(*modelRetryBudget)
+	return b != nil && b.used < b.max
 }
 
 // classifyLLMError 把错误归入 llmErrorKind。typed 状态码优先；状态码不可得
@@ -419,7 +474,7 @@ func classifyLLMError(err error) llmErrorKind {
 		case status == 429:
 			// OpenAI and Moonshot (Kimi) return HTTP 429 for account balance/quota exhaustion
 			// (insufficient_quota, exceeded_current_quota_error, insufficient balance).
-			// Such errors are fatal account issues, not transient rate limits, and must not be retried.
+			// Classify billing separately for key cooldown and failover.
 			if llmErrorTextMatchesAny(msg, llmBillingMarkers) {
 				return llmErrorKindBilling
 			}
@@ -428,8 +483,7 @@ func classifyLLMError(err error) llmErrorKind {
 			// 400 的细分必须在 typed 分支里完成：关键词阶段在本分支之后，而这里
 			// 会 return，否则上下文超长/模型不存在永远分不到自己的枚举（注释曾
 			// 说交给关键词阶段补充，实际上走不到）。重试策略不受影响——
-			// shouldRetryLLMError 对这三种都返回 false；但 overflow 恢复与
-			// sanitize 以外的处理依赖这个细分。
+			// 上下文超长由压缩恢复，其余 HTTP 错误按重试预算处理。
 			if llmContextTooLongPattern.MatchString(msg) {
 				return llmErrorKindContextTooLong
 			}
@@ -506,10 +560,7 @@ var (
 		"model not found", "no such model", "does not exist", "not_found",
 		"status code: 404", "404 not found",
 	}
-	// 中继把状态码转述进文案、类型化错误丢失时的 400 判据。isProvider400Error 与
-	// classifyLLMError 共用这一份，避免"认得出 400、却不认它是确定性失败"的分叉：
-	// 只剩文案的 400 曾被归入 unknown 按瞬时错误盲重试 LLMRetries 次，每次都把
-	// 整份上下文再发一遍，而同一个 400 不会因为重发而消失。
+	// 中继只在文案中提供状态码时，使用同一判据识别 400，供上下文修复使用。
 	llmHTTP400TextMarkers = []string{
 		"status code: 400", "400 bad request",
 	}
@@ -539,11 +590,7 @@ var llmContextTooLongPattern = regexp.MustCompile(strings.Join([]string{
 	`input length`,                                          // 旧表
 }, "|"))
 
-// shouldRetryLLMError 判断错误是否值得重试。
-// 策略是"默认重试 + 明确排除确定性失败":中转/服务商的瞬时错误文案千奇百怪
-// ("Rate exceeded"、"Service temporarily overloaded"、...),白名单每遇到一个
-// 新文案就漏一个、直接中断整个会话;分类错误的代价只是多等几次有上限的退避。
-// 分类本身已收敛到 classifyLLMError 的单一枚举。
+// shouldRetryLLMError 默认重试上游错误；取消、上下文超长和本地永久错误除外。
 func shouldRetryLLMError(err error) bool {
 	if isPermanentChatGPTError(err) {
 		return false
@@ -571,16 +618,9 @@ func shouldRetryLLMError(err error) bool {
 		// 情形(网络抖动/中转自定义文案/未知错误)默认按瞬时错误重试。
 		msg := strings.ToLower(err.Error())
 		return !llmErrorTextMatchesAny(msg, llmAbortTextMarkers)
-	case llmErrorKindRateLimited:
+	case llmErrorKindRateLimited, llmErrorKindAuth, llmErrorKindBilling, llmErrorKindModelNotFound, llmErrorKindDeterministic400:
 		return true
-	case llmErrorKindAuth, llmErrorKindBilling, llmErrorKindContextTooLong, llmErrorKindModelNotFound:
-		return false
-	case llmErrorKindDeterministic400:
-		// 400 可能是可修复的上下文毒化(runChat sanitize 路径接管),不能
-		// 简单当作 "确定性失败不重试" 也不当瞬时错误盲重——交由调用方
-		// sanitize 决定;此处按不可直接重试处理,与旧行为一致(旧实现的
-		// 400 文案不在任何重试/非重试清单里,默认重试过,但 sanitize 优先
-		// 于重试且不占预算,行为不变)。
+	case llmErrorKindContextTooLong:
 		return false
 	}
 	return false
@@ -597,7 +637,7 @@ func emptyModelResponseError(result *modelStreamResult) error {
 }
 
 // isAuthKeyError 判断错误是否属于认证/配额类(key 本身失效):这类错误重试同一
-// key 无意义,应切换或直接失败(配 key 池的长冷却)。
+// key 优先切换到下一个可用 key（配 key 池的长冷却）。
 //
 // 判定完全交给 classifyLLMError 的单一枚举(HTTP 状态码优先,provider 文案关键词
 // 兜底),这里只做“该分类是否 key 级故障”的映射:认证与计费是,限流/未知不是。
@@ -620,8 +660,7 @@ func isAuthKeyError(err error) bool {
 }
 
 // shouldFailoverKey 判断错误是否值得切换到下一个 key。包含瞬时错误
-// (429/5xx/网络)以及认证/配额类错误(401/403/invalid api key/quota)——
-// 后者重试同一 key 无意义,但多 key 场景下应立即切换。
+// (429/5xx/网络)、认证/配额和其他可重试的上游错误。
 func shouldFailoverKey(err error) bool {
 	return isAuthKeyError(err) || shouldRetryLLMError(err)
 }
@@ -752,6 +791,7 @@ func emitLLMRetryEventForKey(onEvent func(modelStreamEvent), attempt, maxAttempt
 		Attempt:     attempt,
 		MaxAttempts: maxAttempts,
 		Error:       err.Error(),
+		HTTPStatus:  retryHTTPStatus(err),
 		WaitMS:      int(wait.Milliseconds()),
 		KeyIndex:    keyIndex,
 		TotalKeys:   totalKeys,
@@ -765,7 +805,7 @@ func effectiveLLMRetries(cfg ConfigState) int {
 	if cfg.noAdapterRetry {
 		return 0
 	}
-	if cfg.LLMRetries > 0 {
+	if cfg.LLMRetries >= 0 {
 		return cfg.LLMRetries
 	}
 	return defaultLLMRetries
@@ -859,6 +899,7 @@ func (a *App) streamModelTextWithUsage(ctx context.Context, cfg ConfigState, mod
 }
 
 func (a *App) streamModelResponse(ctx context.Context, cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, onEvent func(modelStreamEvent)) (*modelStreamResult, error) {
+	ctx = withModelRetryBudget(ctx, cfg)
 	if err := validateAutomaticContext(ctx, messages); err != nil {
 		return nil, err
 	}
@@ -866,7 +907,7 @@ func (a *App) streamModelResponse(ctx context.Context, cfg ConfigState, model st
 	// Empty successful responses are retried by callers before their normal
 	// accounting path. Preserve any provider-reported spend for that attempt.
 	if err == nil && result != nil && result.Usage != nil && emptyModelResponseError(result) != nil {
-		a.recordLLMUsage(model, cfg.Workspace, result.Usage, 0)
+		a.recordLLMUsageContext(ctx, model, cfg.Workspace, result.Usage, 0)
 	}
 	return result, err
 }
@@ -932,7 +973,7 @@ func (a *App) streamModelResponseInner(ctx context.Context, cfg ConfigState, mod
 	}
 	retries := 0
 	probedAllCooling := false
-	// 防御性迭代上限:正常路径请求次数 ≤ 首次 + N 次重试 + 1 次探测;
+	// 防御性迭代上限:实际重试由共享预算约束；这里也限制纯等待轮次。
 	// 余量容纳并发调用延长冷却导致的少量纯等待轮次,杜绝无限循环。
 	maxIterations := llmRetries + 2*len(keys) + 2
 	for iter := 0; iter < maxIterations; iter++ {
@@ -986,7 +1027,7 @@ func (a *App) streamModelResponseInner(ctx context.Context, cfg ConfigState, mod
 		// 但失败记录必须留下——否则这一轮与后续的 run 级重试都会从同一个坏 key
 		// 开始，健康 key 一次都轮不到（表现为“配了多 key 却一直失败”）。
 		// 瞬时针冷却 ≤10s，到期后该 key 自动回到候选；auth/配额才走 30min。
-		failover := shouldFailoverKey(err)
+		failover := shouldFailoverKey(err) && !deferRetryForRecovery(ctx, err)
 		if failover {
 			cooldown := keyTransientCooldownDuration
 			if isAuthKeyError(err) {
@@ -998,27 +1039,29 @@ func (a *App) streamModelResponseInner(ctx context.Context, cfg ConfigState, mod
 			return nil, err
 		}
 		if isProbe {
-			// 探测失败不算用户设置语义内的重试,不发重试事件;是否继续
-			// 由下一轮的冷却分支决定(等待冷却或终止)。
-			continue
+			wait, ok := a.earliestCooldownWait(cfg, keys)
+			if startedAllCooling || !ok || wait > keyTransientCooldownDuration {
+				break
+			}
 		}
-		if retries >= llmRetries {
-			// 预算用尽:最后的失败不再发"重试"事件,失败由 run:error
-			// 呈现——与单 key 适配器路径的语义一致。
+		retryNum, retryMax, ok := takeModelRetry(ctx)
+		if !ok {
 			break
 		}
-		retries++
+		retries = retryNum
 		wait := time.Duration(0)
 		if !probedAllCooling {
 			// 瞬时错误(429/5xx/网络):切换前短暂退避,避免多个 key 同时
 			// 打向同一故障端点。全部冷却后的等待由上面的冷却分支承担,
 			// 不再叠加退避。
 			wait = llmRetryDelayForError(retries, err)
+		}
+		emitLLMRetryEventForKey(onEvent, retries, retryMax, err, wait, idx, len(keys))
+		if wait > 0 {
 			if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {
 				return nil, waitErr
 			}
 		}
-		emitLLMRetryEventForKey(onEvent, retries, llmRetries, err, wait, idx, len(keys))
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("all API keys are cooling down, try again later")
@@ -2002,7 +2045,7 @@ func splitImageDataURL(value string) (string, string, bool) {
 // and every call stays pairable with its result.
 type toolCallAccumulator struct {
 	calls      []legacyopenai.ToolCall
-	argBuffers map[int]*strings.Builder
+	argBuffers streamTextBuffers
 	byIndex    map[int]int
 	byID       map[string]int
 	synthetic  map[int]bool
@@ -2203,30 +2246,7 @@ func (acc *toolCallAccumulator) appendArguments(slot int, fragment string) {
 	if fragment == "" || fragment == *current {
 		return
 	}
-	if *current == "" {
-		*current = fragment
-		return
-	}
-	// Keep small joins cheap. Larger streams can publish a string each time
-	// without copying the accumulated prefix or changing earlier snapshots.
-	const minBufferedArgs = 1024
-	size := len(*current) + len(fragment)
-	if size < minBufferedArgs {
-		*current += fragment
-		return
-	}
-	buf := acc.argBuffers[slot]
-	if buf == nil {
-		buf = new(strings.Builder)
-		buf.Grow(size)
-		buf.WriteString(*current)
-		if acc.argBuffers == nil {
-			acc.argBuffers = make(map[int]*strings.Builder)
-		}
-		acc.argBuffers[slot] = buf
-	}
-	buf.WriteString(fragment)
-	*current = buf.String()
+	*current = acc.argBuffers.append(slot, *current, fragment)
 }
 
 // nameContinues reports whether a fragment's tool name belongs to the call that
@@ -2284,6 +2304,7 @@ const (
 	defaultOpenAIResponsesURL     = openAIOfficialAPIBaseURL
 	defaultAnthropicMessagesURL   = "https://api.anthropic.com"
 	tokenParamAuto                = "auto"
+	tokenParamOmit                = "omit"
 	tokenParamMaxTokens           = "max_tokens"
 	tokenParamMaxCompletionTokens = "max_completion_tokens"
 	reasoningEffortAuto           = "auto"
@@ -2497,6 +2518,8 @@ func normalizeTokenParam(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case tokenParamMaxCompletionTokens:
 		return tokenParamMaxCompletionTokens
+	case tokenParamOmit:
+		return tokenParamOmit
 	case tokenParamMaxTokens:
 		return tokenParamMaxTokens
 	default:

@@ -12,6 +12,7 @@ import (
 
 	"ally-dev/desktop/uikit"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -229,31 +230,32 @@ func (a *desktop) mediaCommandForWorkspace(root string, file *workspaceFile, com
 	}()
 }
 
-func (a *desktop) workspaceMediaToolbar(c *ui.Context, file *workspaceFile, root string, group int) {
+func (a *desktop) workspaceMediaToolbar(file *workspaceFile, root string, group int) {
 	activate := func() { a.selectEditorDocument(root, file.Path, group, false) }
 	previous, next := a.mediaNeighbours(file)
-	localizedSelect(c.Key("media-mode"), &a.media.mode, mediaModes).Width(108).OnChange(func() { activate(); a.syncMediaOptions(file) })
+	localizedSelect(&a.media.mode, mediaModes).Style(style.Width(108)).OnChange(func() { activate(); a.syncMediaOptions(file) })
 	label := locales.Text("播放")
 	if a.workspaceMedia().playing {
 		label = locales.Text("暂停")
 	}
-	uikit.Tooltip(c, flat(c, label).OnClick(func() { activate(); a.toggleMediaPlayback(file) }), locales.Text("空格：播放/暂停；← →：切换同目录同类型媒体；图片每 5 秒切换"))
-	flat(c, locales.Text("上一个")).Disabled(previous == "").OnClick(func() { activate(); a.stepWorkspaceMedia(file, -1, false) })
-	flat(c, locales.Text("下一个")).Disabled(next == "").OnClick(func() { activate(); a.stepWorkspaceMedia(file, 1, false) })
+	uikit.Tooltip(flat(label).OnClick(func() { activate(); a.toggleMediaPlayback(file) }), locales.Text("空格：播放/暂停；← →：切换同目录同类型媒体；图片每 5 秒切换"))
+	flat(locales.Text("上一个")).Disabled(previous == "").OnClick(func() { activate(); a.stepWorkspaceMedia(file, -1, false) })
+	flat(locales.Text("下一个")).Disabled(next == "").OnClick(func() { activate(); a.stepWorkspaceMedia(file, 1, false) })
 	if workspaceFileKindForPath(file.Path) == workspaceFileImage {
 		label := locales.Text("画质增强：关")
 		if a.media.enhance {
 			label = locales.Text("画质增强：开")
 		}
-		uikit.Tooltip(c, flat(c, label).OnClick(func() { activate(); a.media.enhance = !a.media.enhance; a.syncMediaOptions(file) }), locales.Text("轻微减淡与锐化，仅影响预览"))
+		uikit.Tooltip(flat(label).OnClick(func() { activate(); a.media.enhance = !a.media.enhance; a.syncMediaOptions(file) }), locales.Text("轻微减淡与锐化，仅影响预览"))
 	}
 }
 
-func (a *desktop) workspaceMediaShortcuts(c *ui.Context, file *workspaceFile, root string, group int) {
+func (a *desktop) workspaceMediaShortcuts(file *workspaceFile, root string, group int) {
 	activate := func() { a.selectEditorDocument(root, file.Path, group, false) }
-	c.OnShortcut(0, ui.KeyLeft, func() { activate(); a.stepWorkspaceMedia(file, -1, false) })
-	c.OnShortcut(0, ui.KeyRight, func() { activate(); a.stepWorkspaceMedia(file, 1, false) })
-	c.OnShortcut(0, ui.KeySpace, func() { activate(); a.toggleMediaPlayback(file) })
+	ui.
+		Shortcut(0, ui.KeyLeft, func() { activate(); a.stepWorkspaceMedia(file, -1, false) })
+	ui.Shortcut(0, ui.KeyRight, func() { activate(); a.stepWorkspaceMedia(file, 1, false) })
+	ui.Shortcut(0, ui.KeySpace, func() { activate(); a.toggleMediaPlayback(file) })
 }
 
 func (a *desktop) toggleMediaPlayback(file *workspaceFile) {
@@ -271,7 +273,7 @@ func (a *desktop) toggleMediaPlayback(file *workspaceFile) {
 				a.watchWorkspaceVideo(p, file, a.workspaceFilePreviewKey(file))
 			}
 		} else {
-			p.pause()
+			p.player.Pause()
 		}
 		return
 	}

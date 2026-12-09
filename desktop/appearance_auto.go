@@ -70,6 +70,7 @@ func (a *desktop) scheduleAutoAppearance() {
 			}
 			if a.refreshAutoAppearance(time.Now()) {
 				a.syncNativeAppearance()
+				a.publishViewPrefs()
 			}
 			a.scheduleAutoAppearance()
 		})

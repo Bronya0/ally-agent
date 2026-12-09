@@ -77,34 +77,56 @@ func TestLoadAgentsMdTruncatesEachScopeIndependently(t *testing.T) {
 	}
 }
 
-func TestBuildWorkspaceMapContextRespectsIgnoresAndDetectsStack(t *testing.T) {
+func TestBuildWorkspaceMapContextListsOnlyVisibleDirectories(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
+	for _, dir := range []string{"frontend/src", "frontend/vacant", "frontend/generated", "frontend/scratch-dir", "root-ignored", "node_modules/pkg", ".hidden-dir"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTestFile(t, root, ".gitignore", "/root-ignored/\n")
+	writeTestFile(t, root, "frontend/.gitignore", "/generated/\n")
+	writeTestFile(t, root, "frontend/.ignore", "/scratch-dir/\n")
+	before := buildWorkspaceMapContext(root)
+	for _, dir := range []string{"frontend/", "src/", "vacant/"} {
+		mustContain(t, before, dir)
+	}
+	for _, dir := range []string{"generated/", "scratch-dir/", "root-ignored/", "node_modules/", ".hidden-dir/"} {
+		mustNotContain(t, before, dir)
+	}
+
 	writeTestFile(t, root, "go.mod", "module example\n")
-	writeTestFile(t, root, "wails.json", "{}\n")
 	writeTestFile(t, root, "frontend/package.json", "{}\n")
 	writeTestFile(t, root, "frontend/src/App.vue", "<template />\n")
-	writeTestFile(t, root, "frontend/dist/bundle.js", "ignored\n")
-	writeTestFile(t, root, "node_modules/pkg/index.js", "ignored\n")
 	writeTestFile(t, root, ".env", "SECRET=1\n")
-	writeTestFile(t, root, ".env.example", "SECRET=\n")
-	writeTestFile(t, root, "tmp.log", "ignored\n")
-	writeTestFile(t, root, "important.log", "kept\n")
-	writeTestFile(t, root, "secret.txt", "ignored\n")
-	writeTestFile(t, root, ".gitignore", "frontend/dist/\n*.log\n!important.log\nsecret.txt\n")
+	if after := buildWorkspaceMapContext(root); after != before {
+		t.Fatalf("adding files changed the directory map\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
 
-	ctx := buildWorkspaceMapContext(root)
-	mustContain(t, ctx, "Detected stack: Go, Wails, Node, Vue")
-	mustContain(t, ctx, "Key files:")
-	mustContain(t, ctx, "go.mod")
-	mustContain(t, ctx, "wails.json")
-	mustContain(t, ctx, "frontend/package.json")
-	mustContain(t, ctx, ".env.example")
-	mustContain(t, ctx, "important.log")
-	mustNotContain(t, ctx, "bundle.js")
-	mustNotContain(t, ctx, "node_modules")
-	mustNotContain(t, ctx, "- .env\n")
-	mustNotContain(t, ctx, "tmp.log")
-	mustNotContain(t, ctx, "secret.txt")
+func TestWorkspaceDirectoryTreeRespectsGitInfoExclude(t *testing.T) {
+	t.Run("repository root", func(t *testing.T) {
+		root := t.TempDir()
+		writeTestFile(t, root, ".git/info/exclude", "/local-notes/\n/visible-tree/\n")
+		writeTestFile(t, root, ".gitignore", "!/visible-tree/\n")
+		writeTestFile(t, root, "local-notes/note.txt", "excluded")
+		writeTestFile(t, root, "visible-tree/main.go", "visible")
+		tree := buildWorkspaceMapContext(root)
+		mustNotContain(t, tree, "local-notes/")
+		mustContain(t, tree, "visible-tree/")
+	})
+	t.Run("subdirectory of linked worktree", func(t *testing.T) {
+		root := t.TempDir()
+		writeTestFile(t, root, "checkout/.git", "gitdir: ../repo.git/worktrees/checkout\n")
+		writeTestFile(t, root, "repo.git/worktrees/checkout/commondir", "../..\n")
+		writeTestFile(t, root, "repo.git/info/exclude", "/project/local-notes/\n")
+		writeTestFile(t, root, "checkout/project/local-notes/note.txt", "excluded")
+		writeTestFile(t, root, "checkout/project/visible-tree/main.go", "visible")
+		tree := buildWorkspaceMapContext(filepath.Join(root, "checkout", "project"))
+		mustNotContain(t, tree, "local-notes/")
+		mustContain(t, tree, "visible-tree/")
+	})
 }
 
 func TestRootGitignoreMatcherSupportsRecursiveNegatedAndAnchoredRules(t *testing.T) {
@@ -137,23 +159,25 @@ func TestRootGitignoreMatcherSupportsRecursiveNegatedAndAnchoredRules(t *testing
 func TestWorkspaceMapCacheInvalidation(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeTestFile(t, root, "go.mod", "module example\n")
+	writeTestFile(t, root, "original-dir/main.go", "package main\n")
 
 	app := newIsolatedToolTestApp(t)
 	cfg := ConfigState{Workspace: root}
 	first := app.workspaceMapContext(cfg)
-	mustContain(t, first, "go.mod")
+	mustContain(t, first, "original-dir/")
 
-	writeTestFile(t, root, "new-file.txt", "hello\n")
+	writeTestFile(t, root, "new-dir/file.txt", "hello\n")
 	cached := app.workspaceMapContext(cfg)
-	mustNotContain(t, cached, "new-file.txt")
+	if cached != first {
+		t.Fatal("warm directory map changed before invalidation")
+	}
 
 	app.invalidateWorkspaceMapCache(cfg)
 	refreshed := app.workspaceMapContext(cfg)
-	mustContain(t, refreshed, "new-file.txt")
+	mustContain(t, refreshed, "new-dir/")
 }
 
-func TestSessionWorkspaceMapFrozenPerSession(t *testing.T) {
+func TestSessionWorkspaceMapFreezesEmptyTree(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	writeTestFile(t, root, "go.mod", "module example\n")
@@ -161,34 +185,28 @@ func TestSessionWorkspaceMapFrozenPerSession(t *testing.T) {
 	app := newIsolatedToolTestApp(t)
 	cfg := ConfigState{Workspace: root}
 	first := app.sessionWorkspaceMap("s-freeze", cfg)
-	mustContain(t, first, "go.mod")
-	mustContain(t, first, "Snapshot frozen")
+	if first != "" {
+		t.Fatalf("a workspace containing only files has no directory tree, got %q", first)
+	}
 
-	writeTestFile(t, root, "new-file.txt", "hello\n")
-	// Same session: frozen snapshot, byte-identical even after invalidation.
+	writeTestFile(t, root, "new-dir/file.txt", "hello\n")
 	app.invalidateWorkspaceMapCache(cfg)
 	if second := app.sessionWorkspaceMap("s-freeze", cfg); second != first {
-		t.Fatalf("expected frozen workspace map bytes within a session")
+		t.Fatalf("a directory was injected into a previously empty snapshot: %q", second)
 	}
 
-	// Different session: fresh snapshot reflects the new file.
-	other := app.sessionWorkspaceMap("s-other", cfg)
-	mustContain(t, other, "new-file.txt")
+	mustContain(t, app.sessionWorkspaceMap("s-other", cfg), "new-dir/")
 
-	// Session release must drop the frozen snapshot.
 	app.releaseSession("s-freeze", false)
-	app.mu.Lock()
-	_, frozen := app.sessionWorkspaceMaps["s-freeze"]
-	app.mu.Unlock()
-	if frozen {
-		t.Fatalf("expected frozen snapshot to be released with the session")
-	}
+	mustContain(t, app.sessionWorkspaceMap("s-freeze", cfg), "new-dir/")
 }
 
 func TestBuildMessagesInjectsWorkspaceMapAsHiddenSystemContext(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root := t.TempDir()
-	writeTestFile(t, root, "go.mod", "module example\n")
+	writeTestFile(t, root, "source-dir/not-loaded.go", "package source\n")
 
 	app := newIsolatedTestApp(t)
 	cfg := ConfigState{Workspace: root}
@@ -196,9 +214,9 @@ func TestBuildMessagesInjectsWorkspaceMapAsHiddenSystemContext(t *testing.T) {
 
 	found := false
 	for _, msg := range messages {
-		if msg.Role == "system" && strings.Contains(msg.Content, "# Workspace Map") {
+		mustNotContain(t, msg.Content, "not-loaded.go")
+		if msg.Role == openai.ChatMessageRoleSystem && strings.Contains(msg.Content, "source-dir/") {
 			found = true
-			break
 		}
 	}
 	if !found {
@@ -207,7 +225,7 @@ func TestBuildMessagesInjectsWorkspaceMapAsHiddenSystemContext(t *testing.T) {
 
 	app.saveHistory("s1", messages)
 	for _, msg := range app.histories["s1"] {
-		if strings.Contains(msg.Content, "# Workspace Map") {
+		if strings.Contains(msg.Content, "source-dir/") {
 			t.Fatalf("workspace map leaked into saved history: %#v", msg)
 		}
 	}

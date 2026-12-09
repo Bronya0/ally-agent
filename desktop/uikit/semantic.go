@@ -1,8 +1,10 @@
 package uikit
 
 import (
+	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,37 +20,30 @@ const (
 	Error
 )
 
-func ToneColor(c *ui.Context, tone Tone) ui.Color {
-	return ToneColorForTheme(c.Theme(), tone)
-}
+var (
+	infoTone    = s.LightDark(s.Hex("#4869c8"), s.Hex("#8da8f0"))
+	successTone = s.LightDark(s.Hex("#127b56"), s.Hex("#72c9a5"))
+	warningTone = s.LightDark(s.Hex("#9b6218"), s.Hex("#dfb36d"))
+	errorTone   = s.LightDark(s.Hex("#be405f"), s.Hex("#ed96ab"))
+)
 
-func ToneColorForTheme(t *ui.Theme, tone Tone) ui.Color {
+func ToneColor(tone Tone) s.Color {
 	switch tone {
 	case Primary:
-		return t.Accent
+		return s.Palette.Accent
 	case Info:
-		if t.Dark {
-			return ui.Hex("#8da8f0")
-		}
-		return ui.Hex("#4869c8")
+		return infoTone
 	case Success:
-		if t.Dark {
-			return ui.Hex("#72c9a5")
-		}
-		return ui.Hex("#127b56")
+		return successTone
 	case Warning:
-		if t.Dark {
-			return ui.Hex("#dfb36d")
-		}
-		return ui.Hex("#9b6218")
+		return warningTone
 	case Error:
-		if t.Dark {
-			return ui.Hex("#ed96ab")
-		}
-		return ui.Hex("#be405f")
+		return errorTone
 	}
-	return t.Text
+	return s.Palette.Text
 }
+
+func ToneColorForTheme(t *ui.Theme, tone Tone) s.Color { return t.Resolve(ToneColor(tone)) }
 
 type ActionStyle uint8
 
@@ -71,23 +66,53 @@ type ActionOptions struct {
 }
 
 // Action uses ButtonBase for activation, keyboard and accessibility.
-func Action(c *ui.Context, label string, o ActionOptions) ui.Element {
-	b, _ := actionParts(c, label, o)
+func Action(label string, o ActionOptions) ui.Element {
+	b, _ := actionParts(label, o)
 	return b
 }
 
 // ActionOn applies the shared action style to a framework-owned trigger.
-func ActionOn(c *ui.Context, b ui.Element, label string, o ActionOptions) ui.Element {
-	b, _ = actionPartsOn(c, b, label, o)
+func ActionOn(b ui.Element, label string, o ActionOptions) ui.Element {
+	b, _ = actionPartsOn(b, label, o)
 	return b
 }
 
-func actionParts(c *ui.Context, label string, o ActionOptions) (ui.Element, ui.Element) {
-	return actionPartsOn(c, ui.ButtonBase(c), label, o)
+func actionParts(label string, o ActionOptions) (ui.Element, ui.Element) {
+	return actionPartsOn(ui.ButtonBase(), label, o)
 }
 
-func actionPartsOn(c *ui.Context, b ui.Element, label string, o ActionOptions) (ui.Element, ui.Element) {
-	b.AlignSelf(ui.Start).Shrink(0).Label(label).Disabled(o.Disabled || o.Loading).Cursor(ui.CursorPointer)
+type actionColors struct{ ink, fill, edge, hover, pressed s.Color }
+
+func actionPalette(t *ui.Theme, o ActionOptions) actionColors {
+	ink := ToneColorForTheme(t, o.Tone)
+	fill, edge := ink.Alpha(0.13), s.Transparent
+	if o.Tone == Default || o.Style == Tertiary {
+		fill = neutralActionFill(t)
+	}
+	if o.Style == Tertiary && o.Tone == Default && t.Dark {
+		ink = SecondaryInkOf(t).Mix(t.Text, 0.55)
+	}
+	if o.Style == Ghost {
+		fill, edge = s.Transparent, ink.Alpha(0.65)
+		if o.Tone == Default {
+			edge = t.Border
+		}
+	}
+	if o.Style == Quaternary {
+		fill, edge = s.Transparent, s.Transparent
+	}
+	if o.Selected {
+		fill = ink.Alpha(0.14)
+	}
+	hover, pressed := ink.Alpha(0.18), ink.Alpha(0.24)
+	if o.Tone == Primary {
+		ink = accentText(t, ink)
+	}
+	return actionColors{ink, fill, edge, hover, pressed}
+}
+
+func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.Element) {
+	c := ui.Current()
 	h := float32(34)
 	if o.Small {
 		h = 28
@@ -96,70 +121,36 @@ func actionPartsOn(c *ui.Context, b ui.Element, label string, o ActionOptions) (
 	if o.Round || o.Circle {
 		r = h / 2
 	}
-	ink := ToneColor(c, o.Tone)
-	fill := ink.Alpha(0.13)
-	edge := ui.Transparent
-	if o.Tone == Default {
-		fill = neutralActionFill(c.Theme())
-	}
-	if o.Style == Tertiary {
-		fill = neutralActionFill(c.Theme())
-		if o.Tone == Default {
-			ink = c.Theme().Text
-			if c.Theme().Dark {
-				ink = SecondaryInkOf(c.Theme()).Mix(c.Theme().Text, 0.55)
+	colors := ui.NewMemo(func() actionColors { return actionPalette(c.Theme(), o) })
+	b.Label(label).Disabled(o.Disabled || o.Loading).Style(s.AlignSelf(s.Start), s.NoShrink(true),
+		s.Cursor(s.CursorPointer), s.Height(h), s.Padding(0, 14), s.Gap(7), s.Radius(r),
+		s.BorderWidth(1), ColorTransition(), s.Dynamic(func() s.Attr {
+			p := colors.Get()
+			base := s.Of(s.BorderColor(p.edge), s.Background(p.fill), s.TextColor(p.ink))
+			if o.Disabled || o.Loading {
+				return base
 			}
-		}
-	}
-	if o.Style == Ghost {
-		fill = ui.Transparent
-		edge = ink.Alpha(0.65)
-		if o.Tone == Default {
-			edge = c.Theme().Border
-		}
-	}
-	if o.Style == Quaternary {
-		fill = ui.Transparent
-		edge = ui.Transparent
-	}
-	if o.Selected {
-		fill = ink.Alpha(0.14)
-	}
-	if !o.Disabled && !o.Loading {
-		if b.Hovered() {
-			fill = ink.Alpha(0.18)
-		}
-		if b.Pressed() {
-			fill = ink.Alpha(0.24)
-		}
-	}
-	if o.Tone == Primary {
-		ink = accentText(c.Theme(), ink)
-	}
-	ink = fade(b, "action-ink", ink)
-	b.Height(h).Padding(0, 14).Gap(7).Radius(r).Border(1, edge).Background(fade(b, "action-fill", fill)).TextColor(ink)
+			return s.Of(base, s.Hover(s.Background(p.hover)), s.Pressed(s.Background(p.pressed)))
+		}))
 	if o.Circle {
-		b.Width(h).Padding(0)
+		b.Style(s.Width(h), s.Padding(0))
 	}
 	var text ui.Element
 	b.Children(func() {
+		opacity := float32(1)
 		if o.Loading {
-			if o.Icon != nil {
-				ui.Icon(c, o.Icon).Size(16, 16).TextColor(ink).Opacity(0)
-			}
-			if label != "" && !o.Circle {
-				text = ui.Text(c, label).FontSize(FontBody).TextColor(ink).SingleLine().Unselectable().Opacity(0)
-			}
-			ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().Children(func() {
-				ui.Spinner(c).Size(14, 14).TextColor(ink)
-			})
-			return
+			opacity = 0
 		}
 		if o.Icon != nil {
-			ui.Icon(c, o.Icon).Size(16, 16).TextColor(ink)
+			ui.Icon(o.Icon).Style(s.Width(16), s.Height(16), s.Opacity(opacity))
 		}
 		if label != "" && !o.Circle {
-			text = ui.Text(c, label).FontSize(FontBody).TextColor(ink).SingleLine().Unselectable()
+			text = ui.Text(label).Style(s.FontSize(FontBody), s.SingleLine(true), s.Opacity(opacity)).Unselectable()
+		}
+		if o.Loading {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Spinner().Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color { return colors.Get().ink }))
+			})
 		}
 	})
 	return b, text
@@ -174,8 +165,9 @@ type TagOptions struct {
 	OnClose                     func()
 }
 
-func ColorTag(c *ui.Context, label string, o TagOptions) ui.Element {
-	ink := ToneColor(c, o.Tone)
+func ColorTag(label string, o TagOptions) ui.Element {
+	c := ui.Current()
+	ink := ToneColor(o.Tone)
 	h := float32(26)
 	if o.Small {
 		h = 22
@@ -189,29 +181,32 @@ func ColorTag(c *ui.Context, label string, o TagOptions) ui.Element {
 	}
 	fill, edge := ink.Alpha(0.10), ink.Alpha(0.25)
 	if o.Tone == Default {
-		fill = c.Theme().Text.Alpha(0.04)
-		edge = c.Theme().Border
-	} else if o.Tone == Primary {
-		ink = accentText(c.Theme(), ink)
+		fill = s.Palette.Text.Alpha(0.04)
+		edge = s.Palette.Border
 	}
-	return colorTag(c, label, o, ink, fill, edge, h, r)
+	textInk := s.TextColor(ink)
+	if o.Tone == Primary {
+		textInk = s.TextColor(func() s.Color { t := c.Theme(); return accentText(t, t.Resolve(ink)) })
+	}
+	return colorTag(label, o, textInk, fill, edge, h, r)
 }
-func colorTag(c *ui.Context, label string, o TagOptions, ink, fill, edge ui.Color, h, r float32) ui.Element {
+func colorTag(label string, o TagOptions, textInk s.Attr, fill, edge s.Color, h, r float32) ui.Element {
 	pad, font := float32(7), FontSmall
 	if o.Compact {
 		pad, font = 5, FontCaption
 	}
-	e := ui.Row(c).Height(h).Padding(0, pad).Gap(5).AlignItems(ui.Center).Radius(r).Background(fill).Disabled(o.Disabled)
+	e := ui.Row().Style(s.Height(h), s.Padding(0, pad), s.Gap(5), s.Align(s.Center), s.Radius(r), s.Background(fill)).Disabled(o.Disabled)
 	if !o.Borderless {
-		e.Border(1, edge)
+
+		e.Style(s.BorderWidth(1), s.BorderColor(edge))
 	}
 	return e.Children(func() {
 		if o.Icon != nil {
-			ui.Icon(c, o.Icon).Size(14, 14).TextColor(ink)
+			ui.Icon(o.Icon).Style(s.Width(14), s.Height(14), textInk)
 		}
-		ui.Text(c, label).FontSize(font).TextColor(ink).SingleLine()
+		ui.Text(label).Style(s.FontSize(font), textInk, s.SingleLine(true))
 		if o.OnClose != nil {
-			ui.ButtonBase(c.Key("close")).Size(16, 16).Label(kitText(c, "移除 ") + label).Cursor(ui.CursorPointer).OnClick(o.OnClose).Children(func() { ui.Text(c, "×").TextColor(ink) })
+			ui.ButtonBase().Key("close").Style(s.Width(16), s.Height(16), s.Cursor(s.CursorPointer)).Label(kitText("移除 ") + label).OnClick(o.OnClose).Children(func() { ui.Text("×").Style(textInk) })
 		}
 	})
 }
@@ -223,46 +218,28 @@ type RadioOption[T comparable] struct {
 	Disabled bool
 }
 
-func Radios[T comparable](c *ui.Context, selected *T, options []RadioOption[T], buttons bool) ui.Element {
-	group := ui.RadioGroup(c, func() {
+func Radios[T comparable](selected *T, options []RadioOption[T], buttons bool) ui.Element {
+	value, commit := Bind(selected)
+	var group ui.Element
+	changed := func() { commit(); group.SetChanged() }
+	group = ui.RadioGroup(func() {
 		for _, o := range options {
-			active := *selected == o.Value
-			b := ui.RadioBase(c.Key(o.Value), selected, o.Value).Disabled(o.Disabled).Label(o.Label).Cursor(ui.CursorPointer).AlignItems(ui.Center)
-			ink := c.Theme().Text
-			if buttons {
-				edge := c.Theme().Border
-				if active {
-					ink = c.Theme().Accent
-					edge = ink
-				} else if b.Hovered() {
-					ink = c.Theme().Accent
-				}
-				ink = fade(b, "radio-ink", ink)
-				b.Height(34).Padding(0, 14).Border(1, fade(b, "radio-edge", edge)).Radius(0).Background(ui.Transparent)
-				b.Children(func() { ui.Text(c, o.Label).FontSize(FontBody).TextColor(ink).SingleLine().Unselectable() })
-			} else {
-				b.Gap(GapField).Height(28)
-				edge := c.Theme().Border
-				if active || b.Hovered() {
-					edge = c.Theme().Accent
-				}
-				b.Children(func() {
-					ui.Box(c).Size(16, 16).Shrink(0).Radius(8).Border(1, fade(b, "radio-edge", edge)).Center().Children(func() {
-						if active {
-							ui.Box(c).Size(8, 8).Radius(4).Background(c.Theme().Accent)
-						}
-					})
-					ui.Text(c, o.Label).FontSize(FontBody).TextColor(ink).Unselectable()
-				})
+			if !buttons {
+				ui.Radio(value, o.Value, o.Label).Key(o.Value).Disabled(o.Disabled).OnChange(changed).Style(s.FontSize(FontBody))
+				continue
 			}
+			ui.RadioBase(value, o.Value).Key(o.Value).Disabled(o.Disabled).OnChange(changed).Label(o.Label).Style(
+				s.Cursor(s.CursorPointer), s.Align(s.Center), s.Height(34), s.Padding(0, 14), s.BorderWidth(1),
+				s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Transparent), s.TextColor(s.Palette.Text),
+				s.Hover(s.TextColor(s.Palette.Accent)), s.Checked(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)), ColorTransition(),
+			).Children(func() { ui.Text(o.Label).Style(s.FontSize(FontBody), s.SingleLine(true)).Unselectable() })
 		}
-	}).Row().Wrap()
+	}).Style(s.Direction(s.Horizontal), s.Wrap(true))
+	gap := float32(16)
 	if buttons {
-		group.Gap(-1)
-	} else {
-		group.Gap(16)
+		gap = -1
 	}
-	return group
+	return group.Style(s.Gap(gap))
 }
 
 // SwitchOptions customizes the native switch without replacing its input or animation.
@@ -271,28 +248,32 @@ type SwitchOptions struct {
 	Tone                             Tone
 }
 
-func SwitchWithOptions(c *ui.Context, on *bool, label string, o SwitchOptions) ui.Element {
+func SwitchWithOptions(on *bool, label string, o SwitchOptions) ui.Element {
+	value, commit := Bind(on)
 	w, h := float32(40), float32(22)
 	if o.Small {
 		w, h = 32, 18
 	}
-	radius := h / 2
+	r := h / 2
 	if o.Square {
-		radius = 3
+		r = 3
 	}
-	e := ui.Switch(c, on).Shrink(0).Size(w, h).Radius(radius).Label(label).Cursor(ui.CursorPointer).Disabled(o.Disabled || o.Loading)
-	if o.Tone != Default && *on {
-		e.Background(fade(e, "switch-tone", ToneColor(c, o.Tone)))
+	// The name is for assistive technology; a native caption would not fit the fixed slot.
+	e := ui.Switch(value, "").Label(label).OnChange(commit).Disabled(o.Disabled || o.Loading).Style(s.Width(w), s.Height(h), s.Radius(r),
+		s.NoShrink(true), s.Cursor(s.CursorPointer))
+	if o.Tone != Default {
+		e.Style(s.Checked(s.Background(ToneColor(o.Tone))))
 	}
 	if o.Loading {
-		e.Center().Children(func() { ui.Spinner(c).Size(12, 12).TextColor(c.Theme().Text) })
+		e.Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Spinner().Style(s.Width(12), s.Height(12)) })
 	}
 	return e
 }
-func Switch(c *ui.Context, on *bool, label string) ui.Element {
-	return SwitchWithOptions(c, on, label, SwitchOptions{})
+func Switch(on *bool, label string) ui.Element {
+	return SwitchWithOptions(on, label, SwitchOptions{})
 }
-func Message(c *ui.Context, tone Tone, text string, timeout time.Duration) string {
+func Message(tone Tone, text string, timeout time.Duration) string {
+	c := ui.Current()
 	return c.AddToast(ui.Toast{Title: text, Type: toastTone(tone), Timeout: timeout})
 }
 
@@ -314,107 +295,80 @@ type NotificationOptions struct {
 	OnAction, OnClose      func()
 }
 
-type notificationCard struct{}
+const notificationTonePrefix = "notification:"
 
-// Notification shares the window's native toast manager with Message.
-func Notification(c *ui.Context, o NotificationOptions) string {
-	return c.AddToast(ui.Toast{ID: o.ID, Title: o.Title, Description: o.Description, Type: toastTone(o.Tone), Timeout: o.Timeout, Action: o.Action, OnAction: o.OnAction, OnClose: o.OnClose, Data: notificationCard{}})
+// Notification and Message use the same native toast lifecycle.
+func Notification(o NotificationOptions) string {
+	return ui.Current().AddToast(ui.Toast{ID: o.ID, Title: o.Title, Description: o.Description,
+		Type: notificationTonePrefix + toastTone(o.Tone), Timeout: o.Timeout, Action: o.Action, OnAction: o.OnAction, OnClose: o.OnClose})
 }
 
-// Messages installs one native toast viewport per window. MyGo owns timeouts,
-// hover pause, dismissal and accessible announcements.
-func Messages(c *ui.Context) ui.Element {
-	w, _ := c.Size()
-	return ui.ToastViewportBase(c, func(v ui.Element, items []ui.Toast) {
-		v.Padding(16).Justify(ui.Start).AlignItems(ui.Center).Gap(10)
-		for _, item := range items {
-			tone := Info
-			mark := "i"
-			switch item.Type {
-			case "success":
-				tone = Success
-				mark = "✓"
-			case "error":
-				tone = Error
-				mark = "×"
-			case "warning":
-				tone = Warning
-				mark = "!"
-			}
-			toast := ui.ToastBase(c, item)
-			if _, ok := item.Data.(notificationCard); ok {
-				notificationView(c, toast, item, tone, mark, w)
-				continue
-			}
-			toast.Root.Transition(messageTransition()).Row().AlignSelf(ui.Center).MaxWidth(max(float32(100), w-32)).Padding(12, 18).Gap(10).AlignItems(ui.Center).Radius(4).Background(c.Theme().Surface).Shadow(0, 4, 18, 0, ui.RGBA(0, 0, 0, 0.18))
-			toast.Root.Children(func() {
-				if item.Type == "loading" {
-					ui.Spinner(c).Size(16, 16).TextColor(c.Theme().Accent)
-				} else {
-					ui.Box(c).Size(18, 18).Shrink(0).Radius(9).Center().Background(ToneColor(c, tone)).Children(func() { ui.Text(c, mark).FontSize(FontTiny).TextColor(ui.Hex("#ffffff")) })
+func Messages(topInset ...float32) {
+	top := float32(16)
+	if len(topInset) > 0 {
+		top += topInset[0]
+	}
+	size := ui.Current().Size()
+	ui.ToastViewportBase(func(v ui.Element) {
+		// The viewport receives hover even when empty. Put the margin outside
+		// its hit box and leave window chrome available while toasts are shown.
+		v.Style(s.Position(s.Absolute), s.Top(top), s.Left(16), s.Right(16), s.Gap(10), s.Align(s.Center))
+	}, func(t ui.ToastParts) {
+		kind, card := strings.CutPrefix(t.Type, notificationTonePrefix)
+		mark, tone := "i", Info
+		switch kind {
+		case "success":
+			mark, tone = "✓", Success
+		case "warning":
+			mark, tone = "!", Warning
+		case "error":
+			mark, tone = "×", Error
+		}
+		t.Root.Style(s.AlignSelf(s.Center), s.MaxWidth(func() float32 { return max(100, size.Get().Width-32) }),
+			s.Padding(12, 18), s.Gap(10), s.Radius(4), s.Background(s.Palette.Surface),
+			s.Shadow(s.BoxShadow{Y: 4, Blur: 18, Color: s.RGBA(0, 0, 0, 0.18)}), messageTransition())
+		if card {
+			t.Root.Style(s.Direction(s.Vertical), s.AlignSelf(s.End), s.Width(340), s.Padding(14, 16),
+				s.Gap(8), s.Radius(RadiusCard), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+		} else {
+			t.Root.Style(s.Direction(s.Horizontal), s.Align(s.Center))
+		}
+		t.Root.Children(func() {
+			markView := func() {
+				if kind == "loading" {
+					ui.Spinner().Style(s.Width(16), s.Height(16))
+					return
 				}
-				ui.Text(c, item.Title).MinWidth(0).FontSize(FontBody).TextColor(c.Theme().Text).MaxWidth(max(float32(60), w-110))
-				if item.Action != "" {
-					toast.ActionButton().Children(func() { ui.Text(c, item.Action).TextColor(c.Theme().Accent) })
+				ui.Box().Style(s.Width(18), s.Height(18), s.NoShrink(true), s.Radius(9), s.Align(s.Center), s.Justify(s.Center),
+					s.Background(ToneColor(tone))).Children(func() { ui.Text(mark).Style(s.FontSize(FontTiny), s.TextColor(s.Hex("#ffffff"))) })
+			}
+			if card {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					markView()
+					ui.Text(t.Title).Style(s.FontSize(FontBody), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0))
+					t.CloseButton().Label(kitText("关闭通知")).Style(s.Width(24), s.Height(24), s.Align(s.Center), s.Justify(s.Center),
+						s.Radius(RadiusSmall), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() { ui.Text("×").Style(s.FontSize(FontGlyph)) })
+				})
+				if t.Description != "" {
+					ui.Text(t.Description).Style(s.FontSize(FontSmall), s.TextColor(SecondaryInk(nil)), s.LineHeight(1.5))
 				}
-			})
-		}
-	})
-}
-
-func notificationView(c *ui.Context, toast ui.ToastParts, item ui.Toast, tone Tone, mark string, width float32) {
-	toast.Root.Transition(messageTransition()).Column().AlignSelf(ui.End).Width(340).MaxWidth(max(float32(100), width-32)).
-		Padding(14, 16).Gap(8).Radius(RadiusCard).Background(c.Theme().Surface).Border(1, c.Theme().Border).
-		Shadow(0, 4, 18, 0, ui.RGBA(0, 0, 0, 0.18))
-	toast.Root.Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(18, 18).Shrink(0).Radius(9).Center().Background(ToneColor(c, tone)).Children(func() {
-				ui.Text(c, mark).FontSize(FontTiny).TextColor(c.Theme().Background)
-			})
-			ui.Text(c, item.Title).FontSize(FontBody).FontWeight(600).Grow(1).MinWidth(0)
-			close := toast.CloseButton().Label(kitText(c, "关闭通知")).Size(24, 24).Center().Radius(RadiusSmall).Cursor(ui.CursorPointer)
-			if close.Hovered() {
-				close.Background(c.Theme().SurfaceHover)
+			} else {
+				markView()
+				ui.Text(t.Title).Style(s.FontSize(FontBody), s.MinWidth(0), s.MaxWidth(func() float32 { return max(60, size.Get().Width-110) }))
 			}
-			close.Children(func() { ui.Text(c, "×").FontSize(FontGlyph).TextColor(SecondaryInk(c, nil)) })
-		})
-		if item.Description != "" {
-			ui.Text(c, item.Description).FontSize(FontSmall).TextColor(SecondaryInk(c, nil)).LineHeight(1.5).FillWidth()
-		}
-		if item.Action != "" {
-			ActionOn(c, toast.ActionButton(), item.Action, ActionOptions{Tone: Primary, Style: Quaternary, Small: true}).AlignSelf(ui.End)
-		}
-	})
-}
-
-// SwitchNative is the compatibility entry for fluent call sites naming Label later.
-func SwitchNative(c *ui.Context, on *bool) ui.Element { return Switch(c, on, "") }
-
-// Choice is a callback-driven option used for model fields represented by strings.
-func Choice(c *ui.Context, text string, selected bool, tone ui.Color, swatch bool) ui.Element {
-	b := ui.ButtonBase(c).Height(28).Padding(3, 9).Radius(6).
-		Label(text).Cursor(ui.CursorPointer)
-	ink := OptionChrome(c, b, selected, tone)
-	return b.Children(func() {
-		ui.Row(c).Gap(GapInline).AlignItems(ui.Center).Children(func() {
-			if swatch {
-				ui.Box(c).Size(9, 9).Shrink(0).Radius(5).Background(tone)
-			}
-			glyph := ui.Text(c, text).FontSize(FontSmall).TextColor(ink).SingleLine()
-			if selected {
-				glyph.FontWeight(600)
+			if t.Action != "" {
+				ActionOn(t.ActionButton(), t.Action, ActionOptions{Tone: Primary, Style: Quaternary, Small: true})
 			}
 		})
 	})
 }
 
-// The native toast viewport stays mounted when empty, allowing the last toast
-// to finish its exit snapshot without retaining app-owned elements or timers.
-func messageTransition() ui.ElementTransition {
-	return ui.ElementTransition{Duration: OverlayDuration, Ease: ui.EaseInOut, Position: true, Enter: &ui.Motion{Y: -4}, Exit: &ui.Motion{Y: -4}}
+func messageTransition() s.Attr {
+	return s.Of(s.Enter(s.Opacity(0), s.Y(-4)), s.Exit(s.Opacity(0), s.Y(-4)),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: OverlayDuration, Ease: ui.EaseOut}, Pose: true, Opacity: true, Position: true}))
 }
 
-func neutralActionFill(t *ui.Theme) ui.Color {
+func neutralActionFill(t *ui.Theme) s.Color {
 	if t.Dark {
 		return t.Text.Alpha(0.085)
 	}

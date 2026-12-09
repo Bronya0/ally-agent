@@ -11,6 +11,7 @@ import (
 
 	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -581,19 +582,21 @@ func (a *desktop) closeVoiceInput() {
 
 // hotkeyKeycaps draws a chord the way shortcut editors do: one badge per key
 // joined by a plus, so the bound keys are readable without parsing a text field.
-func (a *desktop) hotkeyKeycaps(c *ui.Context, parts []string, placeholder string) {
+func (a *desktop) hotkeyKeycaps(parts []string, placeholder string) {
 	if len(parts) == 0 {
-		ui.Text(c, placeholder).FontSize(fsTiny).TextColor(a.secondaryInk())
+
+		ui.Text(placeholder).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 		return
 	}
-	theme := c.Theme()
-	ui.Row(c.Key("voice-hotkey-keys")).Gap(gapInline).AlignItems(ui.Center).Children(func() {
+
+	ui.Row().Key("voice-hotkey-keys").Style(s.Gap(gapInline), s.Align(s.Center)).Children(func() {
 		for i, part := range parts {
 			if i > 0 {
-				ui.Text(c, "+").FontSize(fsTiny).TextColor(a.secondaryInk())
+
+				ui.Text("+").Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 			}
-			ui.Box(c.Key(fmt.Sprintf("voice-hotkey-key-%d", i))).Padding(3, 8).Radius(radiusSmall).Background(theme.SurfaceHover).Border(1, theme.Border).Children(func() {
-				ui.Text(c, part).FontSize(fsTiny).TextColor(theme.Text)
+			ui.Box().Key(fmt.Sprintf("voice-hotkey-key-%d", i)).Style(s.Padding(3, 8), s.Radius(radiusSmall), s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+				ui.Text(part).Style(s.FontSize(fsTiny), s.TextColor(s.Palette.Text))
 			})
 		}
 	})
@@ -603,32 +606,36 @@ func (a *desktop) hotkeyKeycaps(c *ui.Context, parts []string, placeholder strin
 // Reveal so entering and leaving the recording state slides instead of shoving
 // the input box down, and every label keeps a fixed width so nothing inside the
 // row moves while the level changes.
-func (a *desktop) voiceStatusRow(c *ui.Context) {
+func (a *desktop) voiceStatusRow() {
 	recording := a.voiceInput.active != nil
 	outstanding := a.voiceInput.outstandingTakes()
 	visible := recording || (a.voiceInput.busy && !a.voiceInput.quietWarmup) || outstanding > 0
 	accent := a.currentPalette().accent
-	uikit.Reveal(c, visible, func() {
-		ui.Row(c.Key("voice-input-live-status")).Gap(gapField).AlignItems(ui.Center).Children(func() {
+	uikit.Reveal(visible, func() {
+		ui.Row().Key("voice-input-live-status").Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
+
 			switch {
 			case recording:
-				ui.Text(c, locales.Text("录音中")).FontSize(fsTiny).TextColor(accent)
-				a.voiceLevelMeter(c, accent)
+
+				ui.Text(locales.Text("录音中")).Style(s.FontSize(fsTiny), s.TextColor(accent))
+				a.voiceLevelMeter(accent)
 				if outstanding > 0 {
-					fieldNote(c, fmt.Sprintf(locales.Text("稍后转录 %d 条"), outstanding), a.secondaryInk())
+					fieldNote(fmt.Sprintf(locales.Text("稍后转录 %d 条"), outstanding), a.secondaryInk())
 				} else {
-					fieldNote(c, locales.Text("松开快捷键结束"), a.secondaryInk())
+					fieldNote(locales.Text("松开快捷键结束"), a.secondaryInk())
 				}
 			case outstanding > 0:
-				ui.Spinner(c).Size(13, 13)
+				ui.Spinner().Style(s.Width(13), s.Height(13))
 				text := locales.Text("正在转录…")
 				if outstanding > 1 {
 					text = fmt.Sprintf(locales.Text("正在转录…（还有 %d 条排队）"), outstanding-1)
 				}
-				ui.Text(c, text).FontSize(fsTiny).TextColor(accent)
+
+				ui.Text(text).Style(s.FontSize(fsTiny), s.TextColor(accent))
 			default:
-				ui.Spinner(c).Size(13, 13)
-				ui.Text(c, locales.Text("语音输入正在初始化…")).FontSize(fsTiny).TextColor(accent)
+				ui.Spinner().Style(s.Width(13), s.Height(13))
+
+				ui.Text(locales.Text("语音输入正在初始化…")).Style(s.FontSize(fsTiny), s.TextColor(accent))
 			}
 		})
 	})
@@ -636,14 +643,14 @@ func (a *desktop) voiceStatusRow(c *ui.Context) {
 
 // voiceLevelMeter paints the capture level itself. Reading the atomic level in
 // Draw and asking for animation frames keeps a moving bar off the rebuild path.
-func (a *desktop) voiceLevelMeter(c *ui.Context, accent ui.Color) {
-	track := c.Theme().SurfaceHover
-	ui.Box(c.Key("voice-level-meter")).Width(96).Height(6).Draw(func(p *ui.Painter, r ui.Rect) {
+func (a *desktop) voiceLevelMeter(accent s.Color) {
+	track := s.Palette.SurfaceHover
+	ui.Box().Key("voice-level-meter").Style(s.Width(96), s.Height(6)).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, track, r.H)
 		if level := a.voiceInput.levelValue(); level > 0 {
 			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * level, H: r.H}, accent, r.H)
 		}
-		if !uikit.StillMotion(c) {
+		if !uikit.StillMotion() {
 			p.AnimationFrameRate(30)
 		}
 	})

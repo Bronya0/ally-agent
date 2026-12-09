@@ -6,7 +6,8 @@ import (
 	backend "ally-dev/internal/app"
 	"ally-dev/internal/chatgpt"
 	"ally-dev/locales"
-	"fmt"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -54,6 +55,7 @@ func (a *desktop) cancelOAuthWhenLeaving() {
 }
 
 func (a *desktop) changeModelAuth(value string) {
+	defer a.touchUI("model-editor")
 	// A different auth path means a different endpoint, so the fetched model
 	// list of the previous one must not stay in the dropdown.
 	a.invalidateModelFetch()
@@ -92,9 +94,10 @@ func (a *desktop) loadOAuthAccounts() {
 	o.epoch++
 	epoch := o.epoch
 	o.loading = true
+	a.touchUI("model-editor")
 	go func() {
 		accounts, err := a.core.GetChatGPTAccounts()
-		a.win.Update(func() {
+		a.updateRegions([]string{"model-editor"}, func() {
 			if a.oauth != o || o.epoch != epoch || a.closing {
 				return
 			}
@@ -170,9 +173,10 @@ func (a *desktop) fetchOAuthModels(id string) {
 		return
 	}
 	o.loading = true
+	a.touchUI("model-editor")
 	go func() {
 		models, err := a.core.FetchChatGPTModels(id)
-		a.win.Update(func() {
+		a.updateRegions([]string{"model-editor"}, func() {
 			if a.oauth != o || o.epoch != epoch || a.modelDraft.OAuthAccountID != id || a.closing {
 				return
 			}
@@ -201,13 +205,14 @@ func (a *desktop) loginOAuth(id string, enablePlan bool) {
 	o.loading = false
 	o.models = nil
 	o.notice = locales.Text("请在浏览器完成授权…")
+	a.touchUI("model-editor")
 	go func() {
 		account, err := a.core.LoginChatGPT(id, enablePlan)
 		var accounts []chatgpt.Account
 		if err == nil {
 			accounts, err = a.core.GetChatGPTAccounts()
 		}
-		a.win.Update(func() {
+		a.updateRegions([]string{"model-editor"}, func() {
 			if a.oauth != o || o.epoch != epoch || a.closing {
 				return
 			}
@@ -246,13 +251,14 @@ func (a *desktop) logoutOAuth() {
 	o.loggingOut = true
 	o.loading = false
 	o.models = nil
+	a.touchUI("model-editor")
 	go func() {
 		result, err := a.core.LogoutChatGPT(id)
 		var accounts []chatgpt.Account
 		if err == nil {
 			accounts, err = a.core.GetChatGPTAccounts()
 		}
-		a.win.Update(func() {
+		a.updateRegions([]string{"model-editor"}, func() {
 			if a.oauth != o || o.epoch != epoch || a.closing {
 				return
 			}
@@ -279,22 +285,24 @@ func (a *desktop) logoutOAuth() {
 		})
 	}()
 }
-func (a *desktop) oauthPanel(c *ui.Context) {
+func (a *desktop) oauthPanel() {
+	c := ui.Current()
 	o := a.oauth
 	if o == nil {
 		a.oauth = &oauthState{}
 		o = a.oauth
 	}
-	ui.Column(c).Padding(12).Gap(gapField).Border(1, surfaceBorder(c)).Radius(6).Children(func() {
-		ui.Text(c, "ChatGPT").Bold()
-		ui.Text(c, locales.Text("使用 ChatGPT 套餐与额度。登录后在模型管理中添加模型。")).FontSize(fsTiny).TextColor(a.secondaryInk())
+	ui.Column().Style(s.Padding(12), s.Gap(gapField), s.BorderWidth(1), s.BorderColor(surfaceBorder()), s.Radius(6)).Children(func() {
+		ui.Text("ChatGPT").Style(s.FontWeight(s.Bold))
+
+		ui.Text(locales.Text("使用 ChatGPT 套餐与额度。登录后在模型管理中添加模型。")).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 		options := make([]string, 0, len(o.accounts))
 		for _, account := range o.accounts {
 			options = append(options, accountLabel(account))
 		}
-		if uikit.Select(c, &o.accountLabel, options, a.secondaryInk()).Label(locales.Text("ChatGPT 账号")).FillWidth().Disabled(o.busy || o.loggingOut).Changed() {
+		uikit.Select(&o.accountLabel, options, a.secondaryInk()).Label(locales.Text("ChatGPT 账号")).Style(s.Width(s.Fill)).Disabled(o.busy || o.loggingOut).OnChange(func() {
 			a.selectOAuthAccount(o.accountLabel)
-		}
+		})
 		var current *chatgpt.Account
 		for i := range o.accounts {
 			if o.accounts[i].ID == a.modelDraft.OAuthAccountID {
@@ -310,12 +318,13 @@ func (a *desktop) oauthPanel(c *ui.Context) {
 					state = locales.Text("已授权套餐调用")
 				}
 			}
-			ui.Text(c, fmt.Sprintf("%s · %s", accountLabel(*current), state)).FontSize(fsCaption).TextColor(a.secondaryInk())
+
+			ui.Textf("%s · %s", accountLabel(*current), state).Style(s.FontSize(fsCaption), s.TextColor(a.secondaryInk()))
 		}
-		ui.Row(c).Gap(gapInline).Wrap().Children(func() {
-			primary(c, locales.Text("使用 ChatGPT 登录")).Disabled(o.busy || o.loggingOut).OnClick(func() { a.loginOAuth("", false) })
+		ui.Row().Style(s.Gap(gapInline), s.Wrap(true)).Children(func() {
+			primary(locales.Text("使用 ChatGPT 登录")).Disabled(o.busy || o.loggingOut).OnClick(func() { a.loginOAuth("", false) })
 			if o.busy {
-				flat(c, locales.Text("取消登录")).OnClick(func() { a.core.CancelChatGPTLogin() })
+				flat(locales.Text("取消登录")).OnClick(func() { a.core.CancelChatGPTLogin() })
 			}
 			if current != nil {
 				label := locales.Text("重新登录")
@@ -325,20 +334,25 @@ func (a *desktop) oauthPanel(c *ui.Context) {
 					plan = true
 				}
 				id := current.ID
-				flat(c, label).Disabled(o.busy || o.loggingOut).OnClick(func() { a.loginOAuth(id, plan) })
+				flat(label).Disabled(o.busy || o.loggingOut).OnClick(func() { a.loginOAuth(id, plan) })
 				if current.SignedIn {
-					flat(c, locales.Text("退出账号")).Disabled(o.busy || o.loggingOut).OnClick(a.logoutOAuth)
+					flat(locales.Text("退出账号")).Disabled(o.busy || o.loggingOut).OnClick(a.logoutOAuth)
 				}
-				flat(c, locales.Text("刷新模型")).Disabled(o.busy || o.loading || o.loggingOut || !current.PlanEnabled).OnClick(func() { a.fetchOAuthModels(id) })
+				flat(locales.Text("刷新模型")).Disabled(o.busy || o.loading || o.loggingOut || !current.PlanEnabled).OnClick(func() { a.fetchOAuthModels(id) })
 			}
-			services := c.Services()
-			flat(c, locales.Text("查看套餐用量")).OnClick(func() { services.OpenURL("https://chatgpt.com/settings/usage") })
+
+			services := c
+			flat(locales.Text("查看套餐用量")).OnClick(func() { services.OpenURL("https://chatgpt.com/settings/usage") })
 		})
+
 		if o.loading || o.busy {
-			ui.Text(c, locales.Text("正在处理…")).FontSize(fsCaption).TextColor(a.secondaryInk())
+
+			ui.Text(locales.Text("正在处理…")).Style(s.FontSize(fsCaption), s.TextColor(a.secondaryInk()))
 		}
+
 		if o.notice != "" {
-			ui.Text(c, o.notice).FontSize(fsCaption).TextColor(a.secondaryInk()).MaxLines(4)
+
+			ui.Text(o.notice).Style(s.FontSize(fsCaption), s.TextColor(a.secondaryInk()), s.MaxLines(4))
 		}
 	})
 }

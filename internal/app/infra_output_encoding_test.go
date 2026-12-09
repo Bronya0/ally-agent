@@ -60,6 +60,25 @@ func TestDecodeConsoleOutput(t *testing.T) {
 	}
 }
 
+func TestDecodeConsoleOutputMixedLines(t *testing.T) {
+	input := "L1: 项目文档 ok\nL2: bad " + string([]byte{0xe7}) + "'$'\\233''" + string([]byte{0xae}) + "\n"
+	got := decodeConsoleOutput(input)
+	if !strings.HasPrefix(got, "L1: 项目文档 ok\n") || !utf8.ValidString(got) {
+		t.Fatalf("valid UTF-8 line was corrupted: %q", got)
+	}
+	path := filepath.Join(t.TempDir(), "mixed.log")
+	if err := os.WriteFile(path, []byte(input), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := transcodeSpillFileForRead(path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != got {
+		t.Fatalf("spill differs from preview: %q, %v", data, err)
+	}
+}
+
 func TestDecodeConsoleOutputKeepsByteSlicedUTF8(t *testing.T) {
 	// A pure UTF-8 payload whose final character was cut by a byte-boundary
 	// write/spill truncation is not GBK: decoding it as GB18030 would mojibake

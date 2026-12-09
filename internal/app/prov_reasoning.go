@@ -415,6 +415,59 @@ func (s *reasoningStash) clearScopePayloads(scope string, preserveToolStatus boo
 	}
 }
 
+// dropTurns removes the ledger turns whose call ids left the history. A turn
+// whose tool calls were all cleared has no assistant message left to attach
+// its payload to, so the entry is dead weight inside the bounded stash: it
+// would evict a live session's signatures. The payload is replaced
+// copy-on-write, like appendTurn, so a reader holding the previous snapshot
+// never observes a mid-write slice.
+func (s *reasoningStash) dropTurns(scope string, callIDs []string) {
+	if s == nil || len(callIDs) == 0 {
+		return
+	}
+	scope = strings.TrimSpace(scope)
+	if scope == "" {
+		return
+	}
+	want := make(map[string]bool, len(callIDs))
+	for _, id := range callIDs {
+		if id = strings.TrimSpace(id); id != "" {
+			want[id] = true
+		}
+	}
+	prefix := reasoningStashScope(scope) + "\x1f"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, entry := range s.entries {
+		if !strings.HasPrefix(key, prefix) || entry.payload == nil || len(entry.payload.turns) == 0 {
+			continue
+		}
+		next := &sessionReasoningPayload{
+			toolResults:     entry.payload.toolResults,
+			toolMetadata:    entry.payload.toolMetadata,
+			responsesNative: entry.payload.responsesNative,
+		}
+		for _, turn := range entry.payload.turns {
+			keep := true
+			for _, id := range turn.callIDs {
+				if want[id] {
+					keep = false
+					break
+				}
+			}
+			if keep {
+				next.turns = append(next.turns, turn)
+			}
+		}
+		if len(next.turns) == len(entry.payload.turns) {
+			continue
+		}
+		s.clock++
+		entry.lastUsed = s.clock
+		entry.payload = next
+	}
+}
+
 // captureResponsesReasoningItem copies every documented field of a reasoning
 // output item. The second return value is false for an item that cannot be
 // replayed at all: the API resolves a replayed reasoning item by id, so an item

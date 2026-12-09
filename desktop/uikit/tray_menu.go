@@ -3,6 +3,7 @@ package uikit
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,7 +30,7 @@ type TrayMenuEntry struct {
 	Key, Label         string
 	AccessibilityLabel string
 	Icon               *ui.SVG
-	StatusColor        ui.Color
+	StatusColor        s.Color
 	Checkable, Checked bool
 	SeparatorBefore    bool
 	Disabled           bool
@@ -47,12 +48,12 @@ type TrayMenuOptions struct {
 // accessibility preferences with WithPreferences before setting the theme.
 func TrayMenuTheme(font string) *ui.Theme {
 	t := ui.LightTheme()
-	t.Background = ui.Transparent
-	t.Surface = ui.Hex("#fafafa")
-	t.SurfaceHover = ui.Hex("#ededed")
-	t.SurfacePressed = ui.Hex("#e4e4e4")
-	t.Border = ui.Hex("#e6e6e6")
-	t.Text = ui.Hex("#181d27")
+	t.Background = s.Transparent
+	t.Surface = s.Hex("#fafafa")
+	t.SurfaceHover = s.Hex("#ededed")
+	t.SurfacePressed = s.Hex("#e4e4e4")
+	t.Border = s.Hex("#e6e6e6")
+	t.Text = s.Hex("#181d27")
 	t.Font = font
 	t.FontSize = FontTiny
 	return t
@@ -81,12 +82,9 @@ type trayMenuMeasure struct {
 	width, row   float32
 }
 
-// TrayMenu draws a single menu surface in a transparent flyout. ContextMenuBase
-// still owns selection, keyboard navigation, focus, Escape and outside presses.
-// The regular root declares its footprint because absolute menus do not count
-// toward a native flyout's FitContent measurement. label is the accessible
-// menu name. Schedule flyout destruction and action dispatch after the build.
-func TrayMenu(c *ui.Context, open *bool, label string, entries []TrayMenuEntry, options ...TrayMenuOptions) int {
+// TrayMenu measures one ordinary root for Flyout's FitContent and uses
+// native menus for activation, submenus, focus, keyboard and dismissal.
+func TrayMenu(open *ui.Signal[bool], label string, entries []TrayMenuEntry, onChoose func(int), options ...TrayMenuOptions) {
 	maxWidth := trayMenuMaxWidth
 	if len(options) > 0 {
 		v := options[0].MaxWidth
@@ -94,115 +92,105 @@ func TrayMenu(c *ui.Context, open *bool, label string, entries []TrayMenuEntry, 
 			maxWidth = max(trayMenuMinWidth, v)
 		}
 	}
-	root := ui.Box(c).Background(ui.Transparent)
-	memo := ui.Local(root, "tray-measure", func() trayMenuMeasure { return trayMenuMeasure{} })
-	memo.measure(c, entries)
+	var memo trayMenuMeasure
+	memo.measure(entries)
 	width := min(memo.width, maxWidth)
 	height := 2 * (trayMenuPadY + trayMenuBorder)
-	for i, entry := range entries {
+	childHeight := float32(0)
+	for i, e := range entries {
 		height += memo.row
-		if i > 0 && entry.SeparatorBefore {
+		if i > 0 && e.SeparatorBefore {
 			height++
+		}
+		if len(e.Children) > 0 {
+			childHeight = max(childHeight, 2*(trayMenuPadY+trayMenuBorder)+float32(min(len(e.Children), 8))*memo.row)
 		}
 	}
 	childWidth := trayMenuSubmenuWidth(entries)
-	childHeight := float32(0)
-	for _, entry := range entries {
-		if len(entry.Children) > 0 {
-			childHeight = max(childHeight, 2*(trayMenuPadY+trayMenuBorder)+float32(min(len(entry.Children), 8))*memo.row)
-		}
+	size := ui.Current().Size()
+	panelStyle := func(panel ui.Element, w float32) {
+		panel.Style(s.Width(w), s.MaxHeight(func() float32 { return max(1, size.Get().Height-2*TrayMenuShadowInset) }),
+			s.MaxWidth(func() float32 { return max(1, size.Get().Width-2*TrayMenuShadowInset) }), s.Padding(trayMenuPadY, trayMenuRowInset), s.Overflow(s.Scroll),
+			s.Background(s.Palette.Surface), s.BorderWidth(trayMenuBorder), s.BorderColor(s.Palette.Border), s.Radius(trayMenuRadius),
+			s.Shadow(s.BoxShadow{Y: 2, Blur: 6, Color: s.RGBA(0, 0, 0, 0.10)}))
 	}
-	root.Size(width+childWidth+2*TrayMenuShadowInset, max(height, childHeight)+2*TrayMenuShadowInset).Shrink(0)
-	var anchor ui.Element
-	root.Children(func() {
-		// AttachTo counts presses on its target as inside the popup. A point
-		// anchor leaves the shadow margin outside rather than trapping clicks.
-		anchor = ui.Box(c.Key("anchor")).Absolute().Left(TrayMenuShadowInset+childWidth).Top(TrayMenuShadowInset+max(0, childHeight-height)).Size(0, 0)
-	})
-	m := ui.ContextMenuBase(c, anchor, open)
-	choice := -1
-	m.Popup(func(panel ui.Element) {
-		w, h := c.Size()
-		panel.AttachTo(anchor, ui.AnchorTopLeft, ui.AnchorTopLeft).AttachEdgeMargin(TrayMenuShadowInset).
-			Width(width).Height(height).MaxWidth(max(1, w-2*TrayMenuShadowInset)).MaxHeight(max(1, h-2*TrayMenuShadowInset)).
-			Padding(trayMenuPadY, 0).Background(c.Theme().Surface).
-			Border(trayMenuBorder, c.Theme().Border).Radius(trayMenuRadius).
-			Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.10)).Label(label).Scrollbars(false)
-		childOffset := len(entries)
-		for i, entry := range entries {
-			startChild := childOffset
-			childOffset += len(entry.Children)
-			if i > 0 && entry.SeparatorBefore {
-				ui.Divider(c).Height(1).Shrink(0)
-			}
-			ui.Column(c.Key(entry.Key)).FillWidth().Shrink(0).PaddingX(trayMenuRowInset).Children(func() {
-				if len(entry.Children) == 0 {
-					if trayMenuRow(c, m, entry, memo.row).Clicked() && !entry.Disabled {
-						choice = i
-					}
-					return
+	ui.Box().Style(s.Background(s.Transparent), s.Width(width+childWidth+2*TrayMenuShadowInset),
+		s.Height(max(height, childHeight)+2*TrayMenuShadowInset), s.NoShrink(true)).Children(func() {
+		// A pre-opened context menu has no pointer event to set its origin.
+		// Use a real anchor in the measured flyout so the reserved space is
+		// left of the visible panel, matching the native click placement.
+		m := ui.MenuBase(open)
+		m.Trigger.Key("tray-menu-anchor").PassThrough(true).AccessHidden(true).
+			Style(s.Position(s.Absolute), s.Left(TrayMenuShadowInset+childWidth),
+				s.Top(TrayMenuShadowInset+max(0, childHeight-height)), s.Width(0), s.Height(0))
+		m.Popup(func(panel ui.Element) {
+			panelStyle(panel, width)
+			panel.Label(label)
+			childOffset := len(entries)
+			for i, e := range entries {
+				start := childOffset
+				childOffset += len(e.Children)
+				if i > 0 && e.SeparatorBefore {
+					m.Separator().Style(s.Height(1), s.NoShrink(true))
 				}
-				row := trayMenuRow(c, m, entry, memo.row)
-				m.Submenu(row, func(sub ui.Element) {
-					sub.Width(childWidth).MaxHeight(max(1, h-2*TrayMenuShadowInset)).Padding(trayMenuPadY, 0).Background(c.Theme().Surface).
-						Border(trayMenuBorder, c.Theme().Border).Radius(trayMenuRadius).
-						Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.10))
-					for j, child := range entry.Children {
-						ui.Column(c.Key(child.Key)).FillWidth().Shrink(0).PaddingX(trayMenuRowInset).Children(func() {
-							if trayMenuRow(c, m, child, memo.row).Clicked() && !child.Disabled {
-								choice = startChild + j
+				if len(e.Children) == 0 {
+					trayMenuRow(m.Item(), e, memo.row).OnClick(func() {
+						if onChoose != nil {
+							onChoose(i)
+						}
+					})
+					continue
+				}
+				sub := m.Submenu()
+				trayMenuRow(sub.Trigger, e, memo.row)
+				sub.Popup(func(panel ui.Element) {
+					panelStyle(panel, childWidth)
+					for j, child := range e.Children {
+						trayMenuRow(sub.Item(), child, memo.row).OnClick(func() {
+							if onChoose != nil {
+								onChoose(start + j)
 							}
 						})
 					}
 				})
-			})
-		}
+			}
+		}, ui.Placement{Side: ui.SideBottom, Align: s.Start, EdgeMargin: TrayMenuShadowInset})
 	})
-	return choice
 }
 
-func trayMenuRow(c *ui.Context, menu ui.MenuParts, entry TrayMenuEntry, height float32) ui.Element {
-	var row ui.Element
+func trayMenuRow(row ui.Element, entry TrayMenuEntry, height float32) ui.Element {
+	c := ui.Current()
 	hasChildren := len(entry.Children) > 0
-	switch {
-	case hasChildren:
-		row = menu.SubmenuItem()
-	case entry.Checkable:
-		row = menu.RadioItem(entry.Checked)
-	default:
-		row = menu.Item()
+	row.Key(entry.Key)
+	if entry.Checkable {
+		row.Role(ui.RoleMenuItemRadio).Checked(entry.Checked)
 	}
+
 	label := entry.AccessibilityLabel
 	if label == "" {
 		label = entry.Label
 	}
-	row.FillWidth().Height(height).Shrink(0).Padding(0, trayMenuRowPad).
-		Gap(trayMenuIconGap).Radius(RadiusSmall).Label(label).Disabled(entry.Disabled)
-	theme := c.Theme()
-	fill := ui.Transparent
-	if !entry.Disabled {
-		if row.Highlighted() || row.Hovered() {
-			fill = theme.SurfaceHover
-		}
-		if row.Pressed() {
-			fill = theme.SurfacePressed
-		}
-	}
-	row.Background(fade(row, "tray-hover", fill)).TextColor(theme.Text).Children(func() {
+
+	row.Style(s.Width(s.Fill)).Style(s.Height(height)).Style(s.NoShrink(true)).Style(s.Padding(0, trayMenuRowPad)).
+		Style(s.Gap(trayMenuIconGap)).Style(s.Radius(RadiusSmall)).Label(label).Disabled(entry.Disabled)
+	row.Style(s.TextColor(s.Palette.Text), s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Focused(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)), ColorTransition()).Children(func() {
 		switch {
 		case entry.StatusColor.A > 0:
-			ui.Box(c).Size(trayMenuIconSize, trayMenuIconSize).Shrink(0).Center().Children(func() {
-				ui.Box(c).Size(10, 10).Shrink(0).Radius(5).Background(entry.StatusColor)
+			ui.Box().Style(s.Width(trayMenuIconSize), s.Height(trayMenuIconSize), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+
+				ui.Box().Style(s.Width(10), s.Height(10), s.NoShrink(true), s.Radius(5), s.Background(entry.StatusColor))
 			})
 		case entry.Checkable && !entry.Checked:
-			ui.Box(c).Size(trayMenuIconSize, trayMenuIconSize).Shrink(0)
+			ui.Box().Style(s.Width(trayMenuIconSize), s.Height(trayMenuIconSize), s.NoShrink(true))
 		case entry.Icon != nil:
-			ui.Icon(c, entry.Icon).Size(trayMenuIconSize, trayMenuIconSize).Shrink(0)
+			ui.Icon(entry.Icon).Style(s.Width(trayMenuIconSize), s.Height(trayMenuIconSize), s.NoShrink(true))
 		}
-		text := ui.Text(c, entry.Label).FontSize(theme.FontSize).SingleLine().MinWidth(0)
+		text := ui.Text(entry.Label).Style(s.SingleLine(true), s.MinWidth(0))
 		if hasChildren {
-			text.Grow(1)
-			ui.Text(c, "›").FontSize(theme.FontSize + 3).Shrink(0)
+
+			text.Style(s.Grow(1))
+			ui.Text("›").Style(s.FontSize(func() float32 { return c.Theme().FontSize + 3 }), s.NoShrink(true))
 		}
 	})
 	return row
@@ -210,8 +198,10 @@ func trayMenuRow(c *ui.Context, menu ui.MenuParts, entry TrayMenuEntry, height f
 
 // Cache actual text measurements by the labels and font, not rune counts. This
 // keeps English/CJK labels intact without shaping text again on every hover.
-func (m *trayMenuMeasure) measure(c *ui.Context, entries []TrayMenuEntry) {
-	t := c.Theme()
+func (m *trayMenuMeasure) measure(entries []TrayMenuEntry) {
+	c := ui.Current()
+	// The flyout measures each menu when it opens, against that session’s font.
+	t := ui.Untrack(c.Theme)
 	changed := m.font != t.Font || m.fontSize != t.FontSize || m.locale != c.Locale() || len(m.labels) != len(entries)
 	if !changed {
 		for i, entry := range entries {
@@ -228,7 +218,9 @@ func (m *trayMenuMeasure) measure(c *ui.Context, entries []TrayMenuEntry) {
 	m.labels = m.labels[:0]
 	m.width, m.row = trayMenuMinWidth, trayMenuRowHeight
 	for _, entry := range entries {
-		w, h := c.MeasureText(0, ui.Span{Text: entry.Label, Size: t.FontSize, Font: t.Font})
+
+		layout := ui.ShapeText(entry.Label, s.Of(s.Font(t.Font), s.FontSize(t.FontSize)), 0)
+		w, h := layout.Width, layout.Height
 		width := float32(math.Ceil(float64(w))) + 2*(trayMenuBorder+trayMenuRowInset+trayMenuRowPad) + trayMenuIconSize + trayMenuIconGap
 		if len(entry.Children) > 0 {
 			width += trayMenuIconGap + t.FontSize

@@ -34,6 +34,7 @@ func cloneConfig(cfg ConfigState) ConfigState {
 	cfg.SkippedUpdates = slices.Clone(cfg.SkippedUpdates)
 	cfg.VisionCapable = cloneConfigPointer(cfg.VisionCapable)
 	cfg.LastUsedModel = cloneConfigPointer(cfg.LastUsedModel)
+	cfg.LastSubagentModel = cloneConfigPointer(cfg.LastSubagentModel)
 	cfg.AllowPrivateNetwork = cloneConfigPointer(cfg.AllowPrivateNetwork)
 	cfg.SendSessionIDHeader = cloneConfigPointer(cfg.SendSessionIDHeader)
 	cfg.SendXSessionIDHeader = cloneConfigPointer(cfg.SendXSessionIDHeader)
@@ -109,6 +110,8 @@ func NormalizeImportedModel(model ModelConfig) ModelConfig {
 
 func importedTokenParam(value string) string {
 	switch separatorToUnderscoreReplacer.Replace(strings.ToLower(strings.TrimSpace(value))) {
+	case tokenParamOmit:
+		return tokenParamOmit
 	case "max_completion_token", "completion_tokens", "completion", tokenParamMaxCompletionTokens:
 		return tokenParamMaxCompletionTokens
 	case "max_token", "tokens", "legacy", tokenParamMaxTokens:

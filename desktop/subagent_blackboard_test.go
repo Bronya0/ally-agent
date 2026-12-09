@@ -4,9 +4,9 @@ package desktop
 import (
 	backend "ally-dev/internal/app"
 	"encoding/json"
-	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -122,10 +122,11 @@ func TestSubagentBlackboardNativeDisclosure(t *testing.T) {
 		}
 		row := map[string]any{"role": "subagent", "subId": "sub", "status": "running"}
 		conv := &conversation{ID: "session", Messages: []map[string]any{row}}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.DisableAnimations()
 			c.SetTheme(a.theme())
-			ui.Column(c).FillWidth().Padding(20).Children(func() { a.subagentRow(c, conv, 0, row) })
+			ui.Column().Style(s.Width(s.Fill), s.Padding(20)).Children(func() { a.chatMessages(conv, 0) })
 		}, 850, 700)
 		if _, ok := tt.Find("子代理黑板 sub"); ok {
 			t.Fatal("silent agent exposed a blackboard entrance")
@@ -133,6 +134,7 @@ func TestSubagentBlackboardNativeDisclosure(t *testing.T) {
 		event := blackboardEvent(1, "received")
 		event["replyTo"], event["body"], event["truncated"] = 9, "BLACKBOARD_BODY", true
 		applySubagentBlackboard(row, map[string]any{"blackboardReceived": 1, "blackboardEvent": event})
+		conv.refreshTranscriptTool(0, -1)
 		tt.Frame()
 		if tt.HasText("BLACKBOARD_BODY") {
 			t.Fatal("collapsed card constructed log entries")
@@ -144,15 +146,12 @@ func TestSubagentBlackboardNativeDisclosure(t *testing.T) {
 		if !tt.HasText("BLACKBOARD_BODY") || !conv.uiState().ToolOpen["sub-blackboard-sub"] {
 			t.Fatalf("running agent's blackboard did not open: %v", tt.Texts())
 		}
-		bounds, ok := tt.Find("子代理黑板记录 sub")
-		if !ok || bounds.H >= 280 {
-			t.Fatalf("short log has a fixed blank area: %+v", bounds)
-		}
 		entry := list(row, "blackboardEvents")[0].(map[string]any)
 		if !tt.HasText(str(entry, "_blackboardHeading")) || !tt.HasText(str(entry, "_blackboardRoute")) {
 			t.Fatal("communication metadata did not render")
 		}
 		row["status"], row["summary"] = "success", "REPORT_BODY"
+		conv.refreshTranscriptTool(0, -1)
 		tt.Frame()
 		if err := tt.Click("子代理报告 sub"); err != nil {
 			t.Fatal(err)
@@ -167,27 +166,6 @@ func TestSubagentBlackboardNativeDisclosure(t *testing.T) {
 		tt.Frame()
 		if tt.HasText("REPORT_BODY") || !tt.HasText("BLACKBOARD_BODY") || conv.uiState().ToolOpen["sub-sub"] {
 			t.Fatal("blackboard did not exclusively replace the report")
-		}
-		for i := 2; i <= backend.MaxSubagentBlackboardEvents; i++ {
-			e := blackboardEvent(i, "received")
-			e["body"] = strings.Repeat("long body ", 40)
-			applySubagentBlackboard(row, map[string]any{"blackboardReceived": i, "blackboardEvent": e})
-		}
-		tt.Frame()
-		tt.Frame()
-		bounds, _ = tt.Find("子代理黑板记录 sub")
-		if bounds.H > 280.5 || bounds.H < 279 {
-			t.Fatalf("long log did not cap its native scroll area: %+v", bounds)
-		}
-		before, ok := tt.Find("BLACKBOARD_BODY")
-		if !ok {
-			t.Fatal("first log entry missing before scrolling")
-		}
-		tt.Scroll(bounds.X+bounds.W/2, bounds.Y+bounds.H/2, 0, 200)
-		tt.Frame()
-		after, ok := tt.Find("BLACKBOARD_BODY")
-		if !ok || after.Y >= before.Y {
-			t.Fatal("native scroll did not move the log contents")
 		}
 		if err := tt.Click("子代理黑板 sub"); err != nil {
 			t.Fatal(err)

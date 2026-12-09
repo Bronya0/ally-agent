@@ -2,90 +2,13 @@
 package desktop
 
 import (
-	"fmt"
 	"slices"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // The list builds a few rows either side of the viewport, so the handles and the
 // derived text of a long conversation stay near the size of the screen, and a
 // retired binding serves the next row instead of being registered again.
-func TestTranscriptHandlesAndCachesStayBoundToTheView(t *testing.T) {
-	conv := &conversation{ID: "pages"}
-	for i := 0; i < 300; i++ {
-		conv.Messages = append(conv.Messages,
-			map[string]any{"role": "user", "content": fmt.Sprintf("question-%d", i)},
-			map[string]any{"role": "assistant", "content": fmt.Sprintf("```go\nvar needle%d = 1\n```", i)},
-		)
-	}
-	a := &desktop{prefs: defaultPrefs(), tabs: []*conversation{conv}, page: "chat"}
-	st := conv.uiState()
-	st.Search.Open = true
-	st.Search.Query = "needle"
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		ui.Column(c).Fill().Children(func() { a.chatMessages(c, conv, 800) })
-	}, 800, 600)
-	seen := map[*ui.Handle]bool{}
-	for prompt := 0; prompt < 30; prompt++ {
-		st.PendingPromptIdx, st.PendingPrompt = prompt*8, true
-		viewLo, viewHi := st.built.lo, st.built.hi
-		tt.Frame()
-		if st.PendingPrompt {
-			t.Fatal("prompt navigation lost the new row's bounds")
-		}
-		// A frame prunes to what the one before it built, and may then build
-		// another place entirely: a handle stays only while one of the two shows
-		// its row.
-		within := func(index int) bool {
-			return (index >= viewLo-chatBuildMargin && index <= viewHi+chatBuildMargin) ||
-				(index >= st.built.lo-chatBuildMargin && index <= st.built.hi+chatBuildMargin)
-		}
-		for _, handles := range []map[int]*ui.Handle{st.PromptHandles, st.Search.handles} {
-			for index, handle := range handles {
-				if !within(index) {
-					t.Fatalf("a row outside the view kept a handle: %d, built %d..%d then %d..%d", index, viewLo, viewHi, st.built.lo, st.built.hi)
-				}
-				seen[handle] = true
-			}
-		}
-		for key := range st.Search.codeCache {
-			if !within(key.Message) {
-				t.Fatalf("the find bar retained a derived code block outside the view: %d", key.Message)
-			}
-		}
-		if st.Search.frameDoc != nil {
-			t.Fatal("the find bar retained a frame's Markdown document")
-		}
-	}
-	if len(seen) > 60 {
-		t.Fatalf("row bindings grew with the conversation: %d", len(seen))
-	}
-	replaceTranscript(conv, "compacted")
-	tt.Frame()
-	for _, handles := range []map[int]*ui.Handle{st.PromptHandles, st.Search.handles} {
-		for index := range handles {
-			if index >= len(conv.Messages) {
-				t.Fatalf("compaction retained row %d of %d", index, len(conv.Messages))
-			}
-		}
-	}
-	pooled := slices.Clone(st.transcriptHandlePool)
-	conv.Messages = append(conv.Messages, map[string]any{"role": "user", "content": "new question"})
-	tt.Frame()
-	if handle := st.PromptHandles[len(conv.Messages)-1]; handle == nil || !slices.Contains(pooled, handle) {
-		t.Fatal("the compacted conversation did not reuse a retired binding")
-	}
-	conv.Messages = conv.Messages[:1]
-	resetTranscriptAfterDelete(conv, 1)
-	if st.PromptHandles[1] != nil || st.Search.handles[1] != nil {
-		t.Fatal("deleting a prompt retained its navigation identity")
-	}
-}
-
 func TestToolEventsRefreshCachedRowOwnership(t *testing.T) {
 	for _, tc := range []struct {
 		name, toolName string

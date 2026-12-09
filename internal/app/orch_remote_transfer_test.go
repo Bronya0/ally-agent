@@ -4,57 +4,19 @@ package app
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
 
 	toolshared "ally-dev/internal/tools/shared"
 	openai "github.com/sashabaranov/go-openai"
 )
-
-func runPythonTransferBridge(t *testing.T, py string, payload map[string]any, stdin io.Reader, stdout io.Writer, preludes ...string) ([]byte, error) {
-	t.Helper()
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bootstrap := "import base64, sys, zlib; code = zlib.decompress(base64.b64decode(sys.argv.pop(1))); exec(compile(code, '<ally>', 'exec'))"
-	if len(preludes) > 0 {
-		bootstrap = preludes[0] + "\n" + bootstrap
-	}
-	cmd := exec.Command(py, "-u", "-c", bootstrap, getRemoteTransferCompressedScript(), base64.RawURLEncoding.EncodeToString(raw))
-	cmd.Stdin, cmd.Stdout = stdin, stdout
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	err = cmd.Run()
-	return stderr.Bytes(), err
-}
-
-func pythonTransferStream(t *testing.T, remoteRoot string) remoteTransferStream {
-	t.Helper()
-	py := pickRemoteHelperPython(t)
-	return func(payload map[string]any, stdin io.Reader, stdout io.Writer) (remoteTransferStats, error) {
-		payload["remotePath"] = remoteFixturePath(remoteRoot, strings.TrimPrefix(payload["remotePath"].(string), "/"))
-		stderr, err := runPythonTransferBridge(t, py, payload, stdin, stdout)
-		if err != nil {
-			return remoteTransferStats{}, parseRemoteTransferError("fixture", stderr, err)
-		}
-		var stats remoteTransferStats
-		err = decodeRemoteTransferMarker(stderr, &stats)
-		return stats, err
-	}
-}
 
 func isolateTransferHome(t *testing.T, home string) {
 	t.Helper()
@@ -74,203 +36,6 @@ func requireTransferOriginal(t *testing.T, path string, want []byte) {
 	}
 }
 
-func TestRemoteTransferBatchRoundTrip(t *testing.T) {
-	workspace, remote := t.TempDir(), t.TempDir()
-	isolateTransferHome(t, t.TempDir())
-	files := []RemoteTransferFile{
-		{LocalPath: "config 中文.json", RemotePath: "/app/config 中文.json"},
-		{LocalPath: "dist/app.bin", RemotePath: "/app/app.bin"},
-		{LocalPath: ".git/config", RemotePath: "/app/.git/config"},
-	}
-	contents := [][]byte{[]byte("配置\r\n"), bytes.Repeat([]byte{0, 255, 128, 13, 10}, 14000), {}}
-	mtime := time.Unix(1700000000, 0)
-	var expected int64
-	for i, file := range files {
-		path := filepath.Join(workspace, filepath.FromSlash(file.LocalPath))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, contents[i], 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chtimes(path, mtime, mtime); err != nil {
-			t.Fatal(err)
-		}
-		expected += int64(len(contents[i]))
-	}
-	run := pythonTransferStream(t, remote)
-	transfer := func(action string, files []RemoteTransferFile) RemoteTransferResult {
-		t.Helper()
-		plan, err := planRemoteTransferFiles(workspace, action, files)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return runRemoteTransferBatch(context.Background(), RemoteTransferRequest{Action: action, Alias: "开发机", Files: files}, plan, func(file remoteTransferFilePlan) (int64, error) {
-			return transferRemoteFile(context.Background(), action, workspace, file.localAbs, file.RemotePath, false, run)
-		})
-	}
-	uploaded := transfer("upload", files)
-	if uploaded.FileCount != len(files) || uploaded.FailedCount != 0 || uploaded.TotalBytes != expected {
-		t.Fatalf("upload: %+v", uploaded)
-	}
-	for i := range files {
-		files[i].LocalPath = "downloads/" + files[i].LocalPath
-	}
-	downloaded := transfer("download", files)
-	if downloaded.FileCount != len(files) || downloaded.FailedCount != 0 || downloaded.TotalBytes != expected {
-		t.Fatalf("download: %+v", downloaded)
-	}
-	for i, file := range files {
-		path := filepath.Join(workspace, filepath.FromSlash(file.LocalPath))
-		requireTransferOriginal(t, path, contents[i])
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if info.ModTime().Unix() != mtime.Unix() {
-			t.Fatalf("modification time lost: %v", info.ModTime())
-		}
-		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o750 {
-			t.Fatalf("file mode lost: %v", info.Mode())
-		}
-		if !downloaded.Files[i].OK || downloaded.Files[i].RemotePath != file.RemotePath {
-			t.Fatalf("file result lost mapping: %+v", downloaded.Files[i])
-		}
-	}
-}
-
-func TestRemoteTransferFilesRejectDirectories(t *testing.T) {
-	workspace, remote := t.TempDir(), t.TempDir()
-	isolateTransferHome(t, t.TempDir())
-	if err := os.Mkdir(filepath.Join(workspace, "folder"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(remote, "folder"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	original := []byte("original")
-	localFile, remoteFile := filepath.Join(workspace, "file"), filepath.Join(remote, "file")
-	if err := os.WriteFile(localFile, original, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(remoteFile, original, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	run := pythonTransferStream(t, remote)
-	for _, tc := range []struct{ action, local, remote string }{
-		{"upload", "folder", "/file"},
-		{"upload", "file", "/folder"},
-		{"download", "file", "/folder"},
-		{"download", "folder", "/file"},
-	} {
-		t.Run(tc.action+"-"+tc.local+"-"+tc.remote, func(t *testing.T) {
-			if _, err := transferRemoteFile(context.Background(), tc.action, workspace, filepath.Join(workspace, tc.local), tc.remote, true, run); err == nil {
-				t.Fatal("directory transfer succeeded")
-			}
-			requireTransferOriginal(t, localFile, original)
-			requireTransferOriginal(t, remoteFile, original)
-			for _, root := range []string{workspace, remote} {
-				entries, err := os.ReadDir(filepath.Join(root, "folder"))
-				if err != nil || len(entries) != 0 {
-					t.Fatalf("directory modified: %v, %v", entries, err)
-				}
-			}
-		})
-	}
-}
-
-func TestRemoteTransferUploadIncompletePreservesDestination(t *testing.T) {
-	py := pickRemoteHelperPython(t)
-	for _, tc := range []struct {
-		name      string
-		overwrite bool
-		size      int
-	}{
-		{"existing", false, 3}, {"short", true, 4}, {"extra", true, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			remote := t.TempDir()
-			target := filepath.Join(remote, "file")
-			original := []byte("original")
-			if err := os.WriteFile(target, original, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			stderr, err := runPythonTransferBridge(t, py, map[string]any{
-				"action": "upload", "remotePath": remoteFixturePath(remote, "file"),
-				"totalBytes": tc.size, "overwrite": tc.overwrite,
-			}, strings.NewReader("new"), nil)
-			if err == nil || decodeRemoteTransferMarker(stderr, nil) == nil {
-				t.Fatalf("invalid upload succeeded: %s", stderr)
-			}
-			if tc.name == "existing" {
-				transferErr := parseRemoteTransferError("fixture", stderr, err)
-				if toolErrorCode(transferErr) != "E_EXISTS" || !strings.Contains(transferErr.Error(), "overwrite=true") {
-					t.Fatalf("remote destination recovery lost: %v", transferErr)
-				}
-			}
-			requireTransferOriginal(t, target, original)
-			entries, err := os.ReadDir(remote)
-			if err != nil || len(entries) != 1 {
-				t.Fatalf("upload left temporary files: %v, %v", entries, err)
-			}
-		})
-	}
-}
-
-func TestRemoteTransferUploadPublishWithoutClobber(t *testing.T) {
-	py := pickRemoteHelperPython(t)
-	for _, kind := range []string{"no-hard-links", "concurrent-destination"} {
-		t.Run(kind, func(t *testing.T) {
-			remote := t.TempDir()
-			target := filepath.Join(remote, "file")
-			prelude := `import errno, os
-def no_links(source, target):
-    raise OSError(getattr(errno, 'EOPNOTSUPP', errno.EPERM), 'no hard links')
-os.link = no_links
-`
-			if kind == "concurrent-destination" {
-				prelude = `import os
-original_link, original_rename = os.link, os.rename
-def concurrent_publish(publish, source, target):
-    with open(target, 'wb') as f:
-        f.write(b'concurrent')
-    return publish(source, target)
-os.link = lambda source, target: concurrent_publish(original_link, source, target)
-os.rename = lambda source, target: concurrent_publish(original_rename, source, target)
-`
-			}
-			stderr, runErr := runPythonTransferBridge(t, py, map[string]any{
-				"action": "upload", "remotePath": remoteFixturePath(remote, "file"), "totalBytes": 3,
-			}, strings.NewReader("new"), nil, prelude)
-			if kind == "no-hard-links" && runtime.GOOS == "windows" {
-				if runErr != nil || decodeRemoteTransferMarker(stderr, nil) != nil {
-					t.Fatalf("upload still requires hard links: %v; %s", runErr, stderr)
-				}
-				requireTransferOriginal(t, target, []byte("new"))
-				return
-			}
-			if runErr == nil {
-				t.Fatal("unsafe or unsupported publication succeeded")
-			}
-			transferErr := parseRemoteTransferError("fixture", stderr, runErr)
-			wantCode := "E_UNSUPPORTED"
-			if kind == "concurrent-destination" {
-				wantCode = "E_EXISTS"
-				requireTransferOriginal(t, target, []byte("concurrent"))
-			} else if _, err := os.Stat(target); !os.IsNotExist(err) {
-				t.Fatalf("unsupported publication left a destination: %v", err)
-			}
-			if toolErrorCode(transferErr) != wantCode || !strings.Contains(transferErr.Error(), "overwrite=true") {
-				t.Fatalf("publication recovery lost: %v", transferErr)
-			}
-			leftovers, err := filepath.Glob(filepath.Join(remote, ".ally-tmp-*"))
-			if err != nil || len(leftovers) != 0 {
-				t.Fatalf("publication leaked temporary files: %v, %v", leftovers, err)
-			}
-		})
-	}
-}
-
 func TestRemoteTransferDownloadFailurePreservesDestination(t *testing.T) {
 	for _, kind := range []string{"transport", "size", "cancel", "no-clobber"} {
 		t.Run(kind, func(t *testing.T) {
@@ -285,7 +50,7 @@ func TestRemoteTransferDownloadFailurePreservesDestination(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			_, err := transferRemoteFile(ctx, "download", workspace, target, "/file", overwrite, func(_ map[string]any, _ io.Reader, out io.Writer) (remoteTransferStats, error) {
+			_, err := transferRemoteFile(ctx, "download", workspace, target, "/file", overwrite, func(_ remoteTransferSpec, _ io.Reader, out io.Writer) (remoteTransferStats, error) {
 				if _, err := io.WriteString(out, "new"); err != nil {
 					return remoteTransferStats{}, err
 				}
@@ -312,30 +77,6 @@ func TestRemoteTransferDownloadFailurePreservesDestination(t *testing.T) {
 	}
 }
 
-func TestRemoteTransferOverwriteFiles(t *testing.T) {
-	workspace, remote := t.TempDir(), t.TempDir()
-	isolateTransferHome(t, t.TempDir())
-	local, dest := filepath.Join(workspace, "file"), filepath.Join(remote, "file")
-	if err := os.WriteFile(local, []byte("replacement"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(dest, []byte("original"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	run := pythonTransferStream(t, remote)
-	if n, err := transferRemoteFile(context.Background(), "upload", workspace, local, "/file", true, run); err != nil || n != 11 {
-		t.Fatalf("overwrite upload: %d, %v", n, err)
-	}
-	requireTransferOriginal(t, dest, []byte("replacement"))
-	if err := os.WriteFile(local, []byte("stale"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := transferRemoteFile(context.Background(), "download", workspace, local, "/file", true, run); err != nil || n != 11 {
-		t.Fatalf("overwrite download: %d, %v", n, err)
-	}
-	requireTransferOriginal(t, local, []byte("replacement"))
-}
-
 func TestRemoteTransferBatchStopsAfterFirstError(t *testing.T) {
 	workspace, remote := t.TempDir(), t.TempDir()
 	isolateTransferHome(t, t.TempDir())
@@ -344,24 +85,19 @@ func TestRemoteTransferBatchStopsAfterFirstError(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	files := []RemoteTransferFile{{"first", "/first"}, {"missing", "/missing"}, {"last", "/last"}}
-	plan, err := planRemoteTransferFiles(workspace, "upload", files)
+	app, alias, remotePath := newSFTPTestApp(t)
+	files := []RemoteTransferFile{{"first", remotePath(filepath.Join(remote, "first"))}, {"missing", remotePath(filepath.Join(remote, "missing"))}, {"last", remotePath(filepath.Join(remote, "last"))}}
+	result, err := app.executeRemoteTransfer(withToolWorkspace(t.Context(), workspace), RemoteTransferRequest{Alias: alias, Action: "upload", Files: files})
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := pythonTransferStream(t, remote)
-	calls := 0
-	result := runRemoteTransferBatch(context.Background(), RemoteTransferRequest{Alias: "dev", Action: "upload", Files: files}, plan, func(file remoteTransferFilePlan) (int64, error) {
-		calls++
-		return transferRemoteFile(context.Background(), "upload", workspace, file.localAbs, file.RemotePath, false, run)
-	})
-	if calls != 2 || result.FileCount != 1 || result.FailedCount != 1 || result.SkippedCount != 1 || result.TotalBytes != 5 || len(result.Files) != 3 {
-		t.Fatalf("partial result: calls=%d result=%+v", calls, result)
+	if result.FileCount != 1 || result.FailedCount != 1 || result.SkippedCount != 1 || result.TotalBytes != 5 || len(result.Files) != 3 {
+		t.Fatalf("partial result: %+v", result)
 	}
 	if !result.Files[0].OK || result.Files[0].Skipped || result.Files[1].OK || result.Files[1].Skipped || result.Files[1].Error == "" || result.Files[2].OK || !result.Files[2].Skipped || result.Files[2].Error != "" {
 		t.Fatalf("per-file results: %+v", result.Files)
 	}
-	if result.Files[1].ErrorCode != "E_PATH_NOT_FOUND" || !strings.Contains(result.Files[1].Error, "list_files") {
+	if result.Files[1].ErrorCode != "E_PATH_NOT_FOUND" {
 		t.Fatalf("missing source recovery lost: %+v", result.Files[1])
 	}
 	requireTransferOriginal(t, filepath.Join(remote, "first"), []byte("first"))
@@ -495,11 +231,10 @@ func TestRemoteTransferUsesRequestWorkspace(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(workspace, "folder"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	a := NewApp()
-	t.Cleanup(a.sshPool.Close)
+	a, alias, _ := newSFTPTestApp(t)
 	a.config.Workspace = t.TempDir()
 	result, err := a.executeRemoteTransfer(withToolWorkspace(context.Background(), workspace), RemoteTransferRequest{
-		Alias: "dev", Action: "upload", Files: []RemoteTransferFile{{"folder", "/file"}},
+		Alias: alias, Action: "upload", Files: []RemoteTransferFile{{"folder", "/file"}},
 	})
 	if err != nil || result.FailedCount != 1 || len(result.Files) != 1 || result.Files[0].ErrorCode != "E_BAD_ARGS" {
 		t.Fatalf("request workspace ignored: %+v, %v", result, err)
@@ -524,7 +259,7 @@ func TestRemoteTransferCredentialFence(t *testing.T) {
 	for _, action := range []string{"upload", "download"} {
 		t.Run(action, func(t *testing.T) {
 			calls := 0
-			_, err := transferRemoteFile(context.Background(), action, workspace, source, "/file", true, func(map[string]any, io.Reader, io.Writer) (remoteTransferStats, error) {
+			_, err := transferRemoteFile(context.Background(), action, workspace, source, "/file", true, func(remoteTransferSpec, io.Reader, io.Writer) (remoteTransferStats, error) {
 				calls++
 				return remoteTransferStats{}, errors.New("unexpected stream")
 			})
@@ -561,25 +296,6 @@ func TestRemoteTransferArgumentContract(t *testing.T) {
 	} {
 		if err, _ := decodeToolArguments("remote_transfer", []byte(raw), &RemoteTransferRequest{}); err == nil {
 			t.Fatalf("invalid contract accepted: %s", raw)
-		}
-	}
-}
-
-func TestDecodeRemoteTransferMarkerStatistics(t *testing.T) {
-	valid := `{"ok":true,"data":{"totalBytes":0,"mode":384,"modTime":1700000000}}`
-	var stats remoteTransferStats
-	if err := decodeRemoteTransferMarker([]byte("noise\n"+remoteTransferMarker+valid+"\ntrailing stderr\n"), &stats); err != nil || stats.TotalBytes != 0 || stats.Mode != 0o600 || stats.ModTime != 1700000000 {
-		t.Fatalf("valid empty-file response: %+v, %v", stats, err)
-	}
-	for _, response := range []string{
-		`{"ok":true}`, `{"ok":true,"data":null}`, `{"ok":true,"data":{}}`,
-		`{"ok":true,"data":{"totalBytes":-1,"mode":384,"modTime":0}}`,
-		`{"ok":true,"data":{"totalBytes":0,"mode":4095,"modTime":0}}`,
-		`{"ok":true,"data":{"totalBytes":0,"mode":384}}`,
-		`{"ok":false,"error":"source missing"}`,
-	} {
-		if err := decodeRemoteTransferMarker([]byte(remoteTransferMarker+response), nil); err == nil {
-			t.Fatalf("invalid response accepted: %s", response)
 		}
 	}
 }

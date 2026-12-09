@@ -13,10 +13,11 @@ import (
 func TestTabCompletionAddsSpaceOnlyForSkills(t *testing.T) {
 	conv := &conversation{ID: "cmd-tab-skill", Workspace: t.TempDir()}
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}, skills: []backend.SkillDefinition{{Name: "review-nav"}}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.composer(c, conv)
+		a.composer(conv)
 	}, 800, 400)
 	if err := tester.Click("消息输入框"); err != nil {
 		t.Fatal(err)
@@ -38,10 +39,11 @@ func TestTabCompletionAddsSpaceOnlyForSkills(t *testing.T) {
 func TestTabCompletionMovesCaretToEnd(t *testing.T) {
 	conv := &conversation{ID: "cmd-tab-caret"}
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.composer(c, conv)
+		a.composer(conv)
 	}, 800, 400)
 	if err := tester.Click("消息输入框"); err != nil {
 		t.Fatal(err)
@@ -58,10 +60,11 @@ func TestTabCompletedCommandRunsOnEnterWithoutSpace(t *testing.T) {
 	workspace := t.TempDir()
 	conv := &conversation{ID: "cmd-tab-enter", Workspace: workspace}
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.composer(c, conv)
+		a.composer(conv)
 	}, 800, 400)
 	if err := tester.Click("消息输入框"); err != nil {
 		t.Fatal(err)
@@ -78,10 +81,11 @@ func TestTabCompletedCommandRemainsClickable(t *testing.T) {
 	workspace := t.TempDir()
 	conv := &conversation{ID: "cmd-tab", Workspace: workspace}
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.composer(c, conv)
+		a.composer(conv)
 	}, 800, 400)
 	if err := tester.Click("消息输入框"); err != nil {
 		t.Fatal(err)
@@ -105,5 +109,13 @@ func TestTabCompletedCommandRemainsClickable(t *testing.T) {
 	}
 	if !conv.uiState().SessionsOpen {
 		t.Fatal("clicking the completed /sessions command did not open the session picker")
+	}
+	tester.Frame()
+	if _, ok := tester.Find("历史会话面板"); !ok {
+		t.Fatal("session picker is not visible after switching from the command picker")
+	}
+	tester.Key(0, ui.KeyEscape)
+	if conv.uiState().SessionsOpen || !tester.Focused("消息输入框") {
+		t.Fatal("Escape should close the session picker and retain input focus")
 	}
 }

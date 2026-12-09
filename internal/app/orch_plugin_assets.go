@@ -7,10 +7,9 @@
 // Public License v3. See the LICENSE file for details.
 package app
 
-// orch_plugin_assets.go 在 Wails 资源服务前插一层：把 /plugins/<id>/<entry> 指向
-// <appData>/plugins/<id>/。于是插件资源与页面**同源**（http://wails.localhost），
-// 原生 import、相对导入、CSS、图片全部可用，且 dev 与打包后路径完全一致（dev 时
-// 请求先过这里，再被代理给 Vite）。
+// orch_plugin_assets.go 在插件宿主自己的 HTTP mux 外层插一层：把
+// /plugins/<id>/<entry> 指向 <appData>/plugins/<id>/。插件资源与插件页面**同源**，
+// 原生 import、相对导入、CSS、图片都能直接用。
 //
 // 边界（全部默认拒绝）：
 //   - 只处理 GET/HEAD，路径必须形如 /plugins/<合法 id>/<rel>，其余交给下一个处理器；
@@ -18,7 +17,7 @@ package app
 //   - 扩展名走白名单，其余显式 403（而不是静默 404，免得以后误判成"文件没找到"）；
 //   - 被禁用的插件不提供任何资源。
 //
-// 这里只用标准库 net/http，所以实现留在 app 包、不碰 Wails 类型（见 main.go 接线）。
+// 这里只用标准库 net/http，所以实现留在 app 包，接线在 desktop/pluginhost。
 
 import (
 	"fmt"
@@ -55,8 +54,7 @@ var pluginAssetExtTypes = map[string]string{
 	".md":    "text/markdown; charset=utf-8",
 }
 
-// PluginAssetMiddleware 返回插件资源中间件，由 main.go 接到 Assets.Middleware。
-// Wails 把它包在资源处理器外层，所以 dev 与生产两条路径都会先经过这里。
+// PluginAssetMiddleware 返回插件资源中间件，由插件宿主接到自己的 HTTP mux 外层。
 func PluginAssetMiddleware(a *App) func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

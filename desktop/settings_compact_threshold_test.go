@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	backend "ally-dev/internal/app"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,8 +19,8 @@ func TestSettingsCompactThresholdSwitchPreservesValues(t *testing.T) {
 	if a.settings.ThresholdMode != backend.CompactThresholdModeRatio || a.settingsPendingEdits() {
 		t.Fatal("legacy percentage config must open unchanged in ratio mode")
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(16).Gap(gapTight).Children(func() { a.settingsCompactThreshold(c) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(16), s.Gap(gapTight)).Children(func() { a.viewRegion("settings", a.settingsCompactThreshold) })
 	}, 400, 220)
 	wantTokens := 82_345
 	for i, mode := range []string{backend.CompactThresholdModeTokens, backend.CompactThresholdModeRatio, backend.CompactThresholdModeTokens} {
@@ -39,7 +40,7 @@ func TestSettingsCompactThresholdSwitchPreservesValues(t *testing.T) {
 		}
 		if i == 0 {
 			r, _ := tt.Find("压缩阈值（tokens）")
-			tt.ClickAt(r.X+20, r.Y+r.H/2)
+			tt.ClickAt(ui.Point{X: r.X + 20, Y: r.Y + r.H/2})
 			tt.Key(ui.Cmd, ui.KeyA)
 			tt.Type("97531")
 			wantTokens = 97_531

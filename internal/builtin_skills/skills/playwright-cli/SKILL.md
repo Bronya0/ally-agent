@@ -429,7 +429,7 @@ cd .tmp/pw && playwright-cli -s=ally-user-bug-01 screenshot --filename=result.pn
 - **路径**：forward slash，Windows 绝对路径可用 C:/...；产物和状态文件放专用 scratch 目录，注意仓库实际的 ignore 规则，不把认证文件提交。
 - **MSYS 路径转换**：传给 Windows node 的前导 / 参数可能被 Git Bash 改写，即使有引号。例如 `--filter '/api/'`；用 `--filter 'api'`，或在该命令前设 `MSYS_NO_PATHCONV=1`。文件尽量用相对路径或 C:/...，不要把 shell /tmp 与 Windows 路径混用。
 - **JS 引号**：内联代码优先 Bash 单引号包裹、JS 内部用双引号；复杂逻辑写 js 文件。不要让 `$()`、反引号、$变量 被 Bash 解释；JS 文件里的正则只写一层 `\s`，不要复制其他语言字符串的转义。
-- **超时**：command 的 timeout 应覆盖导航与整段条件等待。超时被 Ally 收编为 service 后，先记录返回的 service id、read/list 诊断；不要马上重跑导致重复提交、端口或会话冲突。
+- **等待与超时**：`command` 同步等待进程结束。`timeout` 应覆盖导航与整段条件等待；到期会终止命令，不会把它转为后台服务。需要持续运行的服务显式使用 `service start`。
 - **清理归属**：只关闭自己的 session、停止自己创建的服务；close-all、kill-all、delete-data 不作常规恢复手段。mock route、离线状态等会在会话内影响后续实验，记录并在结束前恢复。
 
 参数依据：[CLI 命令](https://playwright.dev/agent-cli/capabilities)、[会话与作用域](https://playwright.dev/agent-cli/sessions)、[Playwright 响应等待](https://playwright.dev/docs/api/class-page#page-wait-for-response)。版本冲突时以本机 help、配置和实际输出为准。

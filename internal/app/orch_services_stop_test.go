@@ -130,14 +130,7 @@ func TestServiceExitClearsOnlyTransientStopError(t *testing.T) {
 			if _, err := a.StopService(StopServiceRequest{ID: svc.info.ID}); err == nil {
 				t.Fatal("stop failure hidden")
 			}
-			wait := make(chan error, 1)
-			a.watchPromotedCommandExit(svc, wait)
-			wait <- exitErr
-			select {
-			case <-svc.waitDone:
-			case <-time.After(time.Second):
-				t.Fatal("waiter stalled")
-			}
+			svc.recordExit(exitErr)
 			info := svc.snapshot()
 			if info.Status != "exited" {
 				t.Fatalf("status: %+v", info)

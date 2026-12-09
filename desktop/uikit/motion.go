@@ -1,13 +1,13 @@
 package uikit
 
 import (
-	"github.com/egoist/mygo/ui"
 	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
-// Motion durations are shared by every kit component. MyGo settles the values
-// of Animate on its own when ReduceMotion or DisableAnimations is on; motion a
-// view paints itself has to ask StillMotion.
+// All retained transitions honor the window's motion preferences.
 const (
 	HoverDuration      = 140 * time.Millisecond
 	OverlayDuration    = 180 * time.Millisecond
@@ -15,83 +15,43 @@ const (
 	ThinkingCycle      = 1300 * time.Millisecond
 	ThinkingStagger    = 208 * time.Millisecond
 	TabReorderDuration = 190 * time.Millisecond
+	PushDuration       = 300 * time.Millisecond
 )
 
-// Reveal keeps a stable clipping parent during closing, like MyGo's native
-// Collapsible panel, without creating another trigger or changing app state.
-func Reveal(c *ui.Context, open bool, build func()) ui.Element {
-	root := ui.Column(c).FillWidth().MinWidth(0).Shrink(0).IgnoreInput(!open).AccessHidden(!open)
-	target := float32(0)
-	if open {
-		target = 1
-	}
-	progress := root.Animate("reveal", target, DisclosureDuration)
-	if !open && progress == 0 {
-		return root.Height(0)
-	}
-	var inner ui.Element
-	root.Children(func() { inner = ui.Column(c).FillWidth().MinWidth(0).Shrink(0); inner.Children(build) })
-	if progress < 1 {
-		root.ClipY().Height(progress * inner.Bounds().H)
-	}
-	return root
+// Reveal uses the native conditional lifecycle. An exiting panel is painted
+// by the transition and cannot keep focus or receive input.
+func Reveal[V ui.BoolValue](open V, build func()) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)).Children(func() {
+		ui.Show(open, func() {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Overflow(s.ClipY),
+				s.Enter(s.Height(0), s.Opacity(0)), s.Exit(s.Height(0), s.Opacity(0)),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: DisclosureDuration, Ease: ui.EaseOut}, Size: true, Opacity: true}),
+			).Children(build)
+		})
+	})
 }
 
-type fadeRevealState struct {
-	open  bool
-	until time.Time
+// FadeReveal avoids animating the layout of a tall, scrolling panel.
+func FadeReveal[V ui.BoolValue](open V, build func()) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Grow(1)).Children(func() {
+		ui.Show(open, func() {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Grow(1), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: DisclosureDuration, Ease: ui.EaseOut}, Opacity: true}),
+			).Children(build)
+		})
+	})
 }
 
-// FadeReveal keeps a large or flexible section's layout steady during its
-// fade. The pose only repaints; one frame at the end releases closed content.
-// The still-visible closing content cannot receive input or accessibility focus.
-func FadeReveal(c *ui.Context, open bool, build func()) ui.Element {
-	root := ui.Column(c).FillWidth().MinWidth(0).IgnoreInput(!open).AccessHidden(!open)
-	state := ui.Local(root, "fade-reveal", func() fadeRevealState { return fadeRevealState{open: open} })
-	if state.open != open {
-		state.open = open
-		state.until = time.Time{}
-		if !open && !StillMotion(c) {
-			state.until = c.Now().Add(DisclosureDuration)
-		}
-	}
-	if StillMotion(c) {
-		state.until = time.Time{}
-	}
-	if open || c.Now().Before(state.until) {
-		root.Children(build)
-	}
-	if !open && c.Now().Before(state.until) {
-		// Other timed work, or an earlier close followed by a quick reopen,
-		// can wake the view first; keep the final release scheduled.
-		c.After(state.until.Sub(c.Now()))
-	}
-	fade := float32(1)
-	if open {
-		fade = 0
-	}
-	if StillMotion(c) {
-		root.Opacity(1 - fade)
-	} else {
-		root.AnimatePose(ui.Pose{Fade: fade}, ui.Animation{Duration: DisclosureDuration})
-	}
-	return root
+func StillMotion() bool {
+	c := ui.Current()
+	return c.Preferences().ReduceMotion
 }
 
-// StillMotion reports that motion painted frame by frame must settle at once:
-// the user asked for reduced motion, or this frame runs with animations off.
-func StillMotion(c *ui.Context) bool {
-	return c.Preferences().ReduceMotion || c.Instant()
+func HoverFade[V s.NumberValue](e ui.Element, opacity V) ui.Element {
+	return e.Style(s.Opacity(opacity), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: HoverDuration, Ease: ui.EaseInOut}, Opacity: true}))
 }
 
-// HoverFade shows e at opacity as the pointer asks, over HoverDuration. It
-// fades through a pose: a pose fades in frames that only paint, where animating
-// the opacity here would rebuild the whole view, and the accessibility tree
-// every built frame carries, once per frame of the fade. With reduced motion it
-// settles at once, as the animated opacity did.
-func HoverFade(c *ui.Context, e ui.Element, opacity float32) ui.Element {
-	if StillMotion(c) {
-		return e.Opacity(opacity)
-	}
-	return e.AnimatePose(ui.Pose{Fade: 1 - opacity}, ui.Animation{Duration: HoverDuration})
+// ColorTransition fades color changes without moving or resizing the control.
+func ColorTransition() s.Attr {
+	return ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: HoverDuration, Ease: ui.EaseInOut}, Colors: true})
 }

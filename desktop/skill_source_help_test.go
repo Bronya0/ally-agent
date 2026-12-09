@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,11 +20,12 @@ func TestSkillSourceHelpHoverKeepsPageLayout(t *testing.T) {
 				if appearance == "light" {
 					a.settings.AppearanceMode = 1
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(a.theme())
 					c.DisableAnimations()
-					ui.Column(c).Fill().Selectable().Children(func() { a.pageContent(c, float32(width)) })
-				}, width, 650)
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Selectable().Children(func() { a.pageContent(float32(width)) })
+				}, float32(width), 650)
 				badge, ok := tt.Find("技能来源帮助")
 				// 布局会有亚像素尾差，这里只守“图标是固定尺寸”这个行为。
 				if !ok || math.Abs(float64(badge.W-22)) > 0.5 || math.Abs(float64(badge.H-22)) > 0.5 {
@@ -36,7 +38,7 @@ func TestSkillSourceHelpHoverKeepsPageLayout(t *testing.T) {
 				if _, ok := tt.Find(skillSourcesHelpText); ok {
 					t.Fatal("help opened before interacting with the badge")
 				}
-				tt.Move(badge.X+badge.W/2, badge.Y+badge.H/2)
+				tt.MoveTo(ui.Point{X: badge.X + badge.W/2, Y: badge.Y + badge.H/2})
 				tt.Advance(time.Second)
 				tip, ok := tt.Find(skillSourcesHelpText)
 				if !ok || tip.X < 0 || tip.Y < 0 || tip.X+tip.W > float32(width) || tip.Y+tip.H > 650 {
@@ -48,7 +50,7 @@ func TestSkillSourceHelpHoverKeepsPageLayout(t *testing.T) {
 				if after, _ := tt.Find("搜索技能"); after != search {
 					t.Fatalf("showing help moved the page toolbar: %v -> %v", search, after)
 				}
-				tt.Move(float32(width)/2, 620)
+				tt.MoveTo(ui.Point{X: float32(width) / 2, Y: 620})
 				tt.Advance(time.Second)
 				if _, ok := tt.Find(skillSourcesHelpText); ok {
 					t.Fatal("help did not dismiss after leaving the badge")
@@ -60,10 +62,11 @@ func TestSkillSourceHelpHoverKeepsPageLayout(t *testing.T) {
 
 func TestSkillSourceHelpKeyboardFocusAndEscape(t *testing.T) {
 	a := &desktop{page: "skills", prefs: defaultPrefs()}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column(c).Fill().Children(func() { a.pageContent(c, 600) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.pageContent(600) })
 	}, 600, 650)
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("技能来源帮助") {

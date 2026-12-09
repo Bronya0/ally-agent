@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 
 	backend "ally-dev/internal/app"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 func performanceCheckOwnership(t *testing.T, conv *conversation) {
@@ -121,86 +121,93 @@ func TestPerformanceSearchStress(t *testing.T) {
 	}
 }
 
-// TestPerformanceRenderScrollCaches scrolls a long transcript to stops all over
-// it: the list builds the rows in view, so parsed text, code search spans and
-// navigation handles must stay inside the built range and its margin.
+// TestPerformanceRenderScrollCaches jumps over a long history and checks that
+// view-owned state follows the native list's mounted rows, not visited history.
 func TestPerformanceRenderScrollCaches(t *testing.T) {
 	cfg := performanceOptions(t)
 	records := slices.Max(cfg.Sizes)
 	conv := performanceTranscript(records, 96)
-	tt := performanceChatTester(conv)
 	st := conv.uiState()
 	st.Search.Open, st.Search.Query = true, "needle_marker"
+	a := performanceChatHost(conv)
+	const codeMessage = 1
+	conv.Messages[codeMessage]["content"] = "```go\nvar needle_marker = 1\n```"
+	tt := performanceChatTester(a, conv)
+	closed := false
+	defer func() {
+		if !closed {
+			tt.Close()
+		}
+	}()
+	list := conv.mountedChatList()
+	if list == nil {
+		t.Fatal("chat viewport not mounted")
+	}
+	list.HoldPlace()
 	rows := len(conv.chatRows())
-	seen := map[*ui.Handle]bool{}
-	window := 0
+	// In beta.7 the native list mounts two overscan rows per edge. Its
+	// Visible range is half-open and excludes that overscan.
+	const overscan = 2
 	var warmed runtime.MemStats
+	peakMarkdown, peakCode, peakVisible := 0, 0, 0
 	for stop := 0; stop < cfg.Stops; stop++ {
-		// A prime step spreads the stops over the whole transcript, and the
-		// welcome card is never a stop: it holds no message to bound.
-		st.List.ScrollTo(1+(stop*337)%(rows-1), ui.Start)
-		// Pruning reads the range the frame before built, so a jump settles over a
-		// frame or two; the caches must match where it comes to rest.
-		previous := builtRange{}
-		for attempt := 0; attempt < 4; attempt++ {
-			tt.Frame()
-			if st.built == previous {
-				break
+		target := 1 + (stop*337)%(rows-1)
+		if stop == 0 {
+			target = conv.rowOfMessage(codeMessage)
+		}
+		list.ScrollTo(target, style.Start)
+		tt.Frame()
+		first, last := list.Visible()
+		if first < 0 || first >= last || last > rows || target < first || target >= last {
+			t.Fatalf("stop %d target %d not displayed: [%d,%d) of %d rows", stop, target, first, last, rows)
+		}
+		lo, hi := max(0, first-overscan), min(rows, last+overscan)
+		checkOwner := func(i int) {
+			t.Helper()
+			if row := conv.rowOfMessage(i); row < lo || row >= hi {
+				t.Fatalf("stop %d retained message %d (row %d) outside native window [%d,%d)", stop, i, row, lo, hi)
 			}
-			previous = st.built
-		}
-		if !st.built.ready {
-			t.Fatalf("stop %d built no rows", stop)
-		}
-		lo, hi := st.built.lo-chatBuildMargin, st.built.hi+chatBuildMargin+1
-		window = hi - lo
-		if built := st.built.hi - st.built.lo + 1; built > len(conv.chatRows()) {
-			t.Fatalf("stop %d built %d of %d rows", stop, built, len(conv.chatRows()))
-		}
-		if len(conv.MD) > hi-lo || len(conv.MDCodeBlock) > hi-lo {
-			t.Fatalf("stop %d kept parsed text beyond its window: %d/%d", stop, len(conv.MD), hi-lo)
 		}
 		for i := range conv.MD {
-			if i < lo || i >= hi {
-				t.Fatalf("stop %d kept the Markdown of message %d", stop, i)
-			}
+			checkOwner(i)
 		}
 		for key := range st.Search.codeCache {
-			if key.Message < lo || key.Message >= hi {
-				t.Fatalf("stop %d kept the code search cache of message %d", stop, key.Message)
-			}
-		}
-		for _, handles := range []map[int]*ui.Handle{st.PromptHandles, st.Search.handles} {
-			for _, h := range handles {
-				seen[h] = true
-			}
-		}
-		for _, h := range st.transcriptHandlePool {
-			seen[h] = true
-		}
-		// Each message in the window may hold a prompt handle and a search handle:
-		// anything past that is navigation that leaked across stops.
-		if limit := 2 * (hi - lo); len(seen) > limit {
-			t.Fatalf("navigation accumulated %d distinct handles for a %d-message window", len(seen), hi-lo)
+			checkOwner(key.Message)
 		}
 		if st.Search.frameDoc != nil {
-			t.Fatal("parser document survived the frame")
+			checkOwner(st.Search.frameDocMessage)
 		}
+		if stop == 0 && len(st.Search.codeCache) == 0 {
+			t.Fatal("fixture failed to mount a highlighted code block")
+		}
+		if stop > 0 && lo > conv.rowOfMessage(codeMessage) {
+			for key := range st.Search.codeCache {
+				if key.Message == codeMessage {
+					t.Fatal("offscreen code highlight retained")
+				}
+			}
+		}
+		peakMarkdown = max(peakMarkdown, len(conv.MD))
+		peakCode = max(peakCode, len(st.Search.codeCache))
+		peakVisible = max(peakVisible, last-first)
 		if stop == cfg.Stops/4-1 {
 			warmed = performanceHeap()
 		}
 	}
 	live := performanceHeap()
-	performanceMetric(t, "scroll_churn", map[string]any{"records": records, "stops": cfg.Stops, "build_margin": chatBuildMargin, "window_messages": window, "unique_handles": len(seen), "markdown_options": len(conv.MD), "warm_heap_bytes": warmed.HeapAlloc, "live_heap_bytes": live.HeapAlloc, "growth_bytes": int64(live.HeapAlloc) - int64(warmed.HeapAlloc)})
+	performanceMetric(t, "scroll_churn", map[string]any{"records": records, "stops": cfg.Stops, "peak_visible_rows": peakVisible, "peak_markdown_options": peakMarkdown, "peak_code_blocks": peakCode, "warm_heap_bytes": warmed.HeapAlloc, "live_heap_bytes": live.HeapAlloc, "growth_bytes": int64(live.HeapAlloc) - int64(warmed.HeapAlloc)})
 	replaceTranscript(conv, "small summary")
 	tt.Frame()
-	tt.Frame()
-	if len(conv.Messages) != 1 || st.Stream != nil || len(st.CommandDetails) != 0 || len(conv.MD) > 1 || len(conv.messageLookup.tools) != 0 {
-		t.Fatal("compaction kept retired display state")
+	if !tt.HasText("small summary") || len(conv.Messages) != 1 || st.Stream != nil || len(st.CommandDetails) != 0 || len(conv.MD) > 1 || len(st.Search.codeCache) != 0 || st.Search.frameDoc != nil || len(conv.messageLookup.tools) != 0 {
+		t.Fatal("compaction did not replace the mounted history or kept retired display state")
 	}
 	compacted := performanceHeap()
 	performanceMetric(t, "compact_release", map[string]any{"live_heap_bytes": live.HeapAlloc, "compacted_heap_bytes": compacted.HeapAlloc, "released_bytes": int64(live.HeapAlloc) - int64(compacted.HeapAlloc)})
-	runtime.KeepAlive(tt)
+	tt.Close()
+	closed = true
+	if conv.mountedChatList() != nil || len(conv.MD) != 0 {
+		t.Fatal("closed viewport kept mounted rows")
+	}
 	runtime.KeepAlive(conv)
 }
 

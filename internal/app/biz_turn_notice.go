@@ -67,9 +67,11 @@ func (a *App) knownTurnNotices(sessionID string, history []openai.ChatCompletion
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for id, payload := range a.frozenTurnNotices[sessionID] {
-		if _, seen := known[id]; !seen {
-			known[id] = payload
+	if prefix := a.sessionRequestPrefixes[sessionID]; prefix != nil {
+		for id, payload := range prefix.turnNotices {
+			if _, seen := known[id]; !seen {
+				known[id] = payload
+			}
 		}
 	}
 	return known

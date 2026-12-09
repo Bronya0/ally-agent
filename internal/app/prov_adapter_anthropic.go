@@ -85,6 +85,7 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 	// "关闭思考" comes from offPlan above (see anthropicOffPlanFor).
 	thinkingEnabled := configureAnthropicThinking(&params, model, cfg.ReasoningEffort, cfg.MaxTokens, offPlan)
 
+	ctx = withModelRetryBudget(ctx, cfg)
 	maxRetries := effectiveLLMRetries(cfg)
 	var assistant strings.Builder
 	var reasoning strings.Builder
@@ -107,6 +108,7 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 	var stopReason string
 
 	for attempt := 0; attempt <= maxRetries; attempt++ {
+		var argumentBuffers, thinkingBuffers streamTextBuffers
 		assistant.Reset()
 		reasoning.Reset()
 		thinkingBlocks = thinkingBlocks[:0]
@@ -187,7 +189,8 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 					if delta.Thinking != "" {
 						reasoning.WriteString(delta.Thinking)
 						if idx, ok := blockThinkingIdx[ev.Index]; ok {
-							thinkingBlocks[idx].Thinking += delta.Thinking
+							text := &thinkingBlocks[idx].Thinking
+							*text = thinkingBuffers.append(idx, *text, delta.Thinking)
 						}
 						emitModelStreamEvent(onEvent, modelStreamEvent{ReasoningDelta: delta.Thinking})
 					}
@@ -202,7 +205,8 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 					}
 				case "input_json_delta":
 					if idx, ok := toolIndexByBlock[ev.Index]; ok {
-						toolCalls[idx].Function.Arguments += delta.PartialJSON
+						args := &toolCalls[idx].Function.Arguments
+						*args = argumentBuffers.append(idx, *args, delta.PartialJSON)
 						toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
 					}
 				}
@@ -223,15 +227,19 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 		if usage == nil || usage.CompletionTokens <= 0 {
 			fallbackOutput = estimateCompletionTokens(partial.Content, partial.Reasoning, partial.ToolCalls)
 		}
-		a.recordLLMUsage(model, cfg.Workspace, usage, fallbackOutput)
+		a.recordLLMUsageContext(ctx, model, cfg.Workspace, usage, fallbackOutput)
 		// 适配器只重试"尚未产出任何输出"的失败(与 streamOpenAIChat /
 		// streamOpenAIResponses 的重试守卫一致):无输出则重试不会造成
 		// 重复;已经产生内容的中断交给上层 runChat 做整轮重试,避免把
 		// 半截输出拼进下一次请求。
 		if assistant.Len() == 0 && reasoning.Len() == 0 && len(toolCalls) == 0 &&
-			ctx.Err() == nil && attempt < maxRetries && shouldRetryLLMError(streamErr) {
-			wait := llmRetryDelayForError(attempt+1, streamErr)
-			emitLLMRetryEvent(onEvent, attempt+1, maxRetries, streamErr, wait)
+			ctx.Err() == nil && attempt < maxRetries && shouldRetryLLMError(streamErr) && !deferRetryForRecovery(ctx, streamErr) {
+			retryNum, retryMax, ok := takeModelRetry(ctx)
+			if !ok {
+				return nil, streamErr
+			}
+			wait := llmRetryDelayForError(retryNum, streamErr)
+			emitLLMRetryEvent(onEvent, retryNum, retryMax, streamErr, wait)
 			if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {
 				return nil, waitErr
 			}
