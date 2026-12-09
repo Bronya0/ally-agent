@@ -85,6 +85,9 @@ func (t *conversation) placeRoundStats(st *chatUI) []int {
 			continue
 		}
 		target := transcript.roundStatsIndex(index)
+		if target < 0 {
+			continue
+		}
 		st.RoundAt[target] = index
 		targets = append(targets, target)
 	}

@@ -223,12 +223,15 @@ Tooltip 必须使用 `uikit.Tooltip(c, anchor, text)` 或侧栏的 `RightTooltip
 
 需要指定方向时，使用 `TooltipWithPlacement(c, anchor, text, TooltipBottom)`；可选 `TooltipTop`、`TooltipBottom`、`TooltipLeft`、`TooltipRight`。方向为优先位置，空间不足时由 MyGo 自动避让。`Tooltip` 和 `RightTooltip` 分别保持原有上方、右侧行为。
 
+菜单和浮层里的行不要用不加方向的 `Tooltip`：默认提示画在锚点行上方，正好盖住上一行，被 hover 的行还带底色，看起来像两行同时选中。行内放不下的完整文字用 `MenuItemOptions.Subtitle`，确需提示时显式给方向（`TooltipRight`），并先确认那一侧没有要点的按钮。
+
 ## 应用菜单
 
 - 普通操作、链接、工作区历史、附加目录、插件分组和 Git 仓库菜单统一走 `MenuButton`，内部使用 MyGo `MenuBase`；`MenuItem` 负责统一外观，框架负责键盘导航、选择后关闭、焦点归还和滚动。
 - 动态菜单用 `.Key(id)`；`open` 为 nil 时由控件持有，旧 `*bool` 只接收菜单事件，宿主主动开关用 `MenuButtonSignal`。不要再给菜单触发器挂 OnClick 手工切换开关，也不要给普通菜单项写关闭回调。触发器最终 Disabled 会关闭菜单，锁定外观可用 DimDisabled(false)。
 - 选中项保留淡底色与强调色字重，不画前置勾；未选中的悬停和键盘高亮用 SurfaceHover。副标题、尾部文本、图标与危险操作颜色在 `MenuItemOptions` 配置，次要文字显式接收宿主色，不借用占位色 TextMuted。
 - `MenuOptions` 保留固定宽度、窗口限宽、高度上限、At/Self 对齐和间距；`MenuRow` 给自绘的 Git 状态行等内容提供同一份外观。信息面板仍用 PopoverBase，但其外观可复用 MenuPanel/MenuItemOn，不把信息列表变成可选菜单项。
+- 菜单里要固定的表头或底栏用 `NoScroll` 关掉面板整块滚动，固定分组用 `menuFixedGroup`，中间的列表用 `menuScrollingRows(窗口百分比, 高度上限, 固定分组高度)`。sticky 分组仍然让面板自己滚，滚动条会跨过表头与底栏，看起来像放错了位置：滚动条要始终属于它实际滚动的那个列表。
 - MyGo v0.8.1 的 MenuBase 子菜单在 Esc 后离开并回到同一点时漏掉重新展开；模型菜单暂用局部 `HoverMenus` 管悬停归属，子菜单继续使用 ContextMenuBase。仅这一处使用兼容层，不修改依赖。框架修复后，经同点重入、跨供应商、最近使用、键盘选择回归再换回 SubmenuItem/Submenu。
 - HoverMenus 与 MenuParts 归当前弹出内容；Element 仅在有效挂载内使用。模型元数据与悬停状态挂在弹出内容上，关闭即随内容释放；不保存模型凭据。
 - Windows/macOS 托盘右键菜单用 `TrayMenu` + 按需 `NewFlyout` 自绘，保持中性浅色外观；Windows 以本次右键的鼠标位置为锚点，优先对齐菜单面板左下角（不含阴影），在鼠标所在显示器边缘翻边或避让；FitContent/DPI 尺寸变化后保持同一锚点。macOS 仍按托盘图标居中弹出并由平台避让。基础尺寸为 140 DIP 宽、28 DIP 行高、12 DIP 字号和 16 DIP 图标；显示 DPI 由平台缩放，系统大字体仍参与文字测量与 FitContent。圆角、边框、阴影只画一层，复用 ContextMenuBase 的导航与关闭。Linux AppIndicator 保留可靠系统菜单入口。左键仍唤回主窗口，不全局切换 SetMenuPresentation；桌宠菜单及组件自带菜单不变。

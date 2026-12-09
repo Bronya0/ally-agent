@@ -22,6 +22,13 @@ import (
 const composerHint = "输入消息，Enter 发送，Ctrl+Enter 换行，Esc 中断，/ 选择指令，@ 引用文件"
 const maxRecentModels = 5
 
+// The model menu holds its sections, search and footer still: only the rows
+// below them scroll, so the scrollbar sits on the list and not on the surface.
+const (
+	modelMenuMaxHeight = 520
+	modelMenuChrome    = 300
+)
+
 // composer is the input area: menus, attachments, run status, the editor and
 // the info bar with model, reasoning, workspace and context controls.
 func (a *desktop) composer(t *conversation) {
@@ -923,7 +930,7 @@ func (a *desktop) modelSelector(t *conversation) {
 	}
 	current := ui.NewSignal(selectionNow())
 	refresh := func() { current.Set(selectionNow()) }
-	uikit.MenuButtonSignal(nil, uikit.MenuOptions{Width: 340, MaxHeight: 520}, func(b ui.Element) {
+	uikit.MenuButtonSignal(nil, uikit.MenuOptions{Width: 340, MaxHeight: modelMenuMaxHeight, NoScroll: true}, func(b ui.Element) {
 		ink := a.secondaryInk()
 		label := func() string { return short(current.Get().main, 34) }
 		b.Label(label).Disabled(t.Busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
@@ -960,7 +967,7 @@ func (a *desktop) modelSelector(t *conversation) {
 		var catalog modelMenuCatalog
 		catalog.refresh(models)
 		entries := catalog.entries
-		menuPinnedTop().Children(func() {
+		menuFixedGroup().Children(func() {
 			m.Group(func(group ui.Element) {
 				group.Label(locales.Text("切换模型")).Style(style.Gap(gapInline), style.Padding(0, 0, gapInline, 0))
 				for i, part := range [...]struct{ mark, name string }{{"◆", locales.Text("主代理")}, {"↳", locales.Text("子代理")}} {
@@ -1002,6 +1009,7 @@ func (a *desktop) modelSelector(t *conversation) {
 				}
 			})
 		})
+		menuScrollingRows(100, modelMenuMaxHeight, modelMenuChrome).Children(func() {
 		ui.Dynamic(func() {
 			subagent := section.Get() == 1
 			selected, recent := a.modelMenuSelection(t, subagent, entries)
@@ -1069,7 +1077,8 @@ func (a *desktop) modelSelector(t *conversation) {
 				fieldNote(locales.Text("没有匹配的模型"), a.secondaryInk())
 			}
 		})
-		menuPinnedBottom().Children(func() {
+		})
+		menuFixedGroup().Children(func() {
 			divider()
 			uikit.MenuItem(m, "manage", locales.Text("管理模型"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() { a.changePage("models") })
 		})
@@ -1365,7 +1374,7 @@ func (a *desktop) extraRootsButton(t *conversation) {
 	st := t.uiState()
 
 	uikit.MenuButton(&st.ExtraRootsOpen, uikit.MenuOptions{
-		Width: 300, MaxHeight: 320, MaxHeightPercent: 75, Label: locales.Text("附加工作区菜单"),
+		Width: 300, MaxHeight: 320, MaxHeightPercent: 75, NoScroll: true, Label: locales.Text("附加工作区菜单"),
 		Placement: ui.Placement{Side: ui.SideTop, Offset: 6},
 	}, func(b ui.Element) {
 
@@ -1388,15 +1397,18 @@ func (a *desktop) extraRootsButton(t *conversation) {
 			}
 		})
 	}, func(m *ui.MenuParts) {
-		if len(roots) == 0 {
-			muted(locales.Text("尚未添加附加工作区"), fsSmall, a.secondaryInk()).Style(style.Padding(8, 10))
-		}
-		for _, root := range roots {
-			root := root
-			uikit.MenuItem(m, root, "📁 "+filepath.Base(root), uikit.MenuItemOptions{Subtitle: root + locales.Text(" · 点击移除")}, a.secondaryInk()).OnClick(func() { a.removeExtraRoot(t, root) })
-		}
+		rows := menuScrollingRows(75, 320, 55)
+		rows.Children(func() {
+			if len(roots) == 0 {
+				muted(locales.Text("尚未添加附加工作区"), fsSmall, a.secondaryInk()).Style(style.Padding(8, 10))
+			}
+			for _, root := range roots {
+				root := root
+				uikit.MenuItem(m, root, "📁 "+filepath.Base(root), uikit.MenuItemOptions{Subtitle: root + locales.Text(" · 点击移除")}, a.secondaryInk()).OnClick(func() { a.removeExtraRoot(t, root) })
+			}
+		})
 		// Adding a directory must stay reachable however many roots are listed.
-		add := menuPinnedBottom()
+		add := menuFixedGroup()
 		add.Children(func() {
 			divider()
 			uikit.MenuItem(m, "add-root", locales.Text("＋ 添加目录"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() { a.addExtraRoot(t) })
@@ -1546,7 +1558,7 @@ func gitRepoMenuItem(item ui.Element, repo backend.GitRepoItem, ink ...style.Col
 			ui.Text(repo.Branch).Style(style.FontSize(fsSmall), style.TextColor(style.Palette.Accent), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 		})
 	})
-	return uikit.Tooltip(row, label)
+	return row
 }
 
 func gitRepoStatusTag(key, symbol string, count int, tone uikit.Tone) {
@@ -1614,7 +1626,7 @@ func (a *desktop) contextUsage(t *conversation) {
 	btn := ui.ButtonBase().Key("context-meter").Label(label).Style(style.Height(uikit.ButtonHeightSmall), style.Padding(1, 6),
 		style.NoShrink(true), style.Radius(radiusSmall), style.Cursor(style.CursorPointer), style.Hover(style.Background(style.Palette.SurfaceHover)), uikit.ColorTransition())
 	btn.Children(func() {
-		ui.Text(func() string { return meter.Get().label }).Style(style.FontSize(uikit.ButtonFontSmall), style.SingleLine(true),
+		ui.Text(func() string { return meter.Get().label }).Style(style.FontSize(fsBody), style.SingleLine(true),
 			style.TextColor(func() style.Color { return meter.Get().color })).Unselectable()
 	})
 	uikit.Tooltip(btn, label)

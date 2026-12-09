@@ -697,7 +697,10 @@ func lineIsSSEDone(line []byte) bool {
 	return bytes.Equal(bytes.TrimSpace(trimmed[len(sseDoneField):]), sseDoneToken)
 }
 
-type sseDoneWatcher struct{ seen atomic.Bool }
+type sseDoneWatcher struct {
+	seen atomic.Bool
+	tail *idleTimeoutReader // set during RoundTrip; owned by this attempt
+}
 
 func (w *sseDoneWatcher) mark() { w.seen.Store(true) }
 func (w *sseDoneWatcher) Done() bool {
@@ -716,6 +719,13 @@ func (w *sseDoneWatcher) reset() {
 		return
 	}
 	w.seen.Store(false)
+	w.tail = nil
+}
+
+func (w *sseDoneWatcher) drainTail() {
+	if w != nil {
+		w.tail.drainCompletedTail()
+	}
 }
 
 // sseDoneReadCloser matches the terminator frame while the body streams by. Only
@@ -866,6 +876,7 @@ func (t *chatRequestRewriteTransport) RoundTrip(req *http.Request) (*http.Respon
 		return resp, err
 	}
 	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
+		t.streamDone.tail = reusableSSETail(resp)
 		resp.Body = &sseDoneReadCloser{rc: resp.Body, watcher: t.streamDone}
 	}
 	return resp, nil

@@ -161,3 +161,5 @@
 2026-11-22 高危 compact-prefix 本地裁剪改写历史却保留旧前缀，新规则不生效；刷新须连同工具权限与目录缓存更新。@internal/app
 2026-11-22 中危 auto-context 单项限长不能约束合计；请求入口守总预算，超限拒发，不能静默丢规则或清单。@internal/app
 2026-11-29 中危 cred-env 凭据只在 ~/.zshrc 里给交互式 zsh，bash/launchd 进程读不到；排查先试 zsh -ic。@scripts
+2026-12-09 中危 menu-tooltip 菜单行挂无方向 tooltip 会盖住上一行，加上 hover 底色像两行同时选中；用 Subtitle 或 TooltipRight。@desktop/header.go
+2026-12-09 中危 menu-scroll sticky 头尾仍让面板整块滚动，滚动条跨过头尾像放错位置；NoScroll + 列表内滚。@desktop/widgets.go
