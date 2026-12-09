@@ -279,22 +279,25 @@ func iconGlyph(name string, size float32) ui.Element {
 
 // ---- Surfaces ------------------------------------------------------------
 
-// Menu panels scroll as a whole, so a leading or trailing group of rows has to
-// hold itself in place instead of travelling with the list. The panel keeps its
-// padding inside the scrolling box, so each group reaches across that padding
-// with a negative margin and puts the same inset back inside itself. Without
-// the overlap the rows sliding underneath would show through the padding as a
-// strip beside the pinned group, and the group's own rows would not move.
-func menuPinnedTop() ui.Element {
-	pad := uikit.MenuPanelPadding
-	return ui.Column().Style(style.Width(style.Fill), style.Position(style.Sticky), style.Top(pad), style.Margin(-pad, 0, 0, 0), style.Padding(pad, 0, 0, 0), style.Background(style.Palette.
-		Surface))
+// A menu that keeps a group of rows still puts those rows outside its scroll
+// view. A sticky group inside a scrolling panel drags that panel's scrollbar
+// across the header and footer, so the bar ends up beside the whole surface
+// instead of the list it moves. The still groups and the scrolling rows share
+// the panel's own padding, so neither needs a negative margin.
+func menuFixedGroup() ui.Element {
+	return ui.Column().Style(style.Width(style.Fill), style.NoShrink(true))
 }
 
-func menuPinnedBottom() ui.Element {
-	pad := uikit.MenuPanelPadding
-	return ui.Column().Style(style.Width(style.Fill), style.Position(style.Sticky), style.Bottom(pad), style.Margin(0, 0, -pad, 0), style.Padding(0, 0, pad, 0), style.Background(style.Palette.
-		Surface))
+// menuScrollingRows is the list between a menu's still groups. Its height is
+// the panel's own cap (max DIPs, or percent of the window) minus the groups.
+func menuScrollingRows(percent, limit, chrome float32) ui.Element {
+	return ui.ScrollView().Style(style.Width(style.Fill), style.MinHeight(0), style.MaxHeight(func() float32 {
+		h := limit
+		if win := ui.Current().Size().Get().Height * percent / 100; win < h {
+			h = win
+		}
+		return max(120, h-chrome)
+	}))
 }
 
 func card(key any, build func()) ui.Element {
@@ -748,7 +751,7 @@ func footerBadge(id, name, value string, color style.Color, tip string, action f
 			ui.Box().Style(style.Padding(1, 4), style.Radius(6), style.Background(ui.Untrack(c.Theme).Surface.Mix(color, 0.18))).Children(func() {
 				ui.Text(name).Style(style.FontSize(fsTiny), style.FontWeight(style.Bold), style.TextColor(color))
 			})
-			ui.Text(value).Style(style.FontSize(fsTiny), style.TextColor(uikit.SecondaryInk(ink)))
+			ui.Text(value).Style(style.FontSize(fsTiny), style.FontWeight(style.Bold), style.TextColor(uikit.SecondaryInk(ink)))
 		})
 	})
 	return b

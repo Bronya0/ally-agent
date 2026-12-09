@@ -19,7 +19,6 @@ import (
 	goruntime "runtime"
 	"strings"
 	"sync"
-	"time"
 
 	toolshared "ally-dev/internal/tools/shared"
 	openai "github.com/sashabaranov/go-openai"
@@ -404,19 +403,6 @@ type sessionWorkspaceOverride struct {
 	extraRoots []string
 }
 
-// sessionWorkspaceOverridesCache memoizes the session index → workspace
-// resolution. getContextBreakdown is polled by the footer (debounced 120ms
-// during runs); re-reading and re-unmarshaling index.json on every call is
-// avoidable work. TTL is short so an updated session workspace shows up
-// quickly after SaveSessionIndex.
-var sessionWorkspaceOverridesCache = struct {
-	sync.Mutex
-	generatedAt time.Time
-	overrides   map[string]sessionWorkspaceOverride
-}{}
-
-const sessionWorkspaceOverridesTTL = 2 * time.Second
-
 // sessionContextConfig resolves the config a request for this session would
 // actually use. The footer breakdown used to sample a.config (the active
 // Tab's workspace), so a session running in a background Tab — or a temp
@@ -469,35 +455,21 @@ func (a *App) sessionContextFromOverride(sessionID string, cfg ConfigState) Conf
 	return cfg
 }
 
+// lookupSessionWorkspaceOverride resolves one session's recorded workspace.
+// getContextBreakdown is polled by the footer (debounced 120ms during runs), so
+// this reads the shared index cache instead of the file: a poll that finds the
+// index unchanged costs one stat and a map lookup.
 func (a *App) lookupSessionWorkspaceOverride(sessionID string) (sessionWorkspaceOverride, bool) {
-	sessionWorkspaceOverridesCache.Lock()
-	if time.Since(sessionWorkspaceOverridesCache.generatedAt) < sessionWorkspaceOverridesTTL {
-		override, ok := sessionWorkspaceOverridesCache.overrides[sessionID]
-		sessionWorkspaceOverridesCache.Unlock()
-		return override, ok
-	}
-	sessionWorkspaceOverridesCache.Unlock()
-
 	a.sessionMu.Lock()
-	entries, err := a.readSessionIndexLocked()
-	a.sessionMu.Unlock()
-	if err != nil {
+	defer a.sessionMu.Unlock()
+	cache, err := a.sessionIndexCacheLocked()
+	if err != nil || cache == nil {
+		// A missing or unreadable index resolves to no overrides, the same
+		// degradation readSessionIndexLocked uses; unlike that path it stays
+		// quiet, because the footer polls this one.
 		return sessionWorkspaceOverride{}, false
 	}
-	overrides := make(map[string]sessionWorkspaceOverride, len(entries))
-	for _, entry := range entries {
-		overrides[entry.ID] = sessionWorkspaceOverride{
-			workspace:  strings.TrimSpace(entry.Workspace),
-			extraRoots: cloneStringSlice(entry.ExtraRoots),
-		}
-	}
-
-	sessionWorkspaceOverridesCache.Lock()
-	sessionWorkspaceOverridesCache.generatedAt = time.Now()
-	sessionWorkspaceOverridesCache.overrides = overrides
-	sessionWorkspaceOverridesCache.Unlock()
-
-	override, ok := overrides[sessionID]
+	override, ok := cache.sessionWorkspaceOverrides()[sessionID]
 	return override, ok
 }
 

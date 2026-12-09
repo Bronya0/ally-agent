@@ -821,3 +821,31 @@ func TestMicrocompactRenameKeepsTheLegacySpelling(t *testing.T) {
 	}
 	t.Fatal("the legacy result vanished")
 }
+
+func TestTrimmedTurnBlockSplitsCollapsedTurn(t *testing.T) {
+	t.Parallel()
+	text, conclusions, collapsed := TrimmedTurnBlock(
+		"回答正文\n\n[trimmed tool calls]\n- read: 读了索引实现\n- edit: 改了缓存")
+	if !collapsed {
+		t.Fatal("a collapsed turn was not recognised")
+	}
+	if text != "回答正文" {
+		t.Fatalf("text = %q, want the model's own answer", text)
+	}
+	if len(conclusions) != 2 || conclusions[0] != "read: 读了索引实现" || conclusions[1] != "edit: 改了缓存" {
+		t.Fatalf("conclusions = %#v, want both one-line reasons without the list dash", conclusions)
+	}
+
+	if text, conclusions, collapsed := TrimmedTurnBlock("普通回答"); collapsed || text != "普通回答" || conclusions != nil {
+		t.Fatalf("a plain answer was split: %q %#v %v", text, conclusions, collapsed)
+	}
+	// A marker quoted inside a sentence is part of the answer, not a block.
+	if _, _, collapsed := TrimmedTurnBlock("他写了 [trimmed tool calls] 这个标记"); collapsed {
+		t.Fatal("an inline marker was treated as a collapsed turn")
+	}
+	// A turn that carried no text of its own still reports its conclusions.
+	text, conclusions, collapsed = TrimmedTurnBlock("[trimmed tool calls]\n- command: 跑过测试")
+	if !collapsed || text != "" || len(conclusions) != 1 {
+		t.Fatalf("marker-only block = %q %#v %v", text, conclusions, collapsed)
+	}
+}

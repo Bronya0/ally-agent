@@ -10,6 +10,7 @@ package desktop
 
 import (
 	"ally-dev/locales"
+	backend "ally-dev/internal/app"
 	"fmt"
 	"maps"
 	"strconv"
@@ -97,11 +98,22 @@ var compactionPlanEscape = strings.NewReplacer(
 	"[", "\\[", "]", "\\]", "<", "\\<", ">", "\\>",
 )
 
-func messageDisplayContent(m map[string]any) string {
+// rawDisplayContent is the message text as stored, before the collapsed-turn
+// block is taken out.
+func rawDisplayContent(m map[string]any) string {
 	if display, ok := m[compactionDisplayKey].(string); ok {
 		return display
 	}
 	return str(m, "content")
+}
+
+// messageDisplayContent is what the user sees of a message. A turn micro_compact
+// collapsed carries a marker block written for the model; showing it raw would
+// put an internal marker and its conclusion list into the answer, so every
+// display path (transcript, search, copy, export) drops it here.
+func messageDisplayContent(m map[string]any) string {
+	text, _, _ := backend.TrimmedTurnBlock(rawDisplayContent(m))
+	return text
 }
 
 // compactStartNote reports the scale of the summary request up front, so the

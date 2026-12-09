@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -576,31 +578,120 @@ func (a *App) sessionIndexPath() string {
 	return filepath.Join(a.sessionsDir, "index.json")
 }
 
+// sessionIndexCache remembers the last parsed and normalized index.json. Every
+// caller used to re-read, re-parse and re-normalize the whole file to touch one
+// small record, and the footer polls it while a run is in flight. The key is
+// what can change the answer: the revision this process writes plus the file's
+// size and mod time, so a save from here or an edit on disk is picked up by the
+// next read instead of after a TTL.
+//
+// The cached entries are read-only. Callers edit the slice they get back
+// (rename, delete, repair), so reads always hand out a copy.
+type sessionIndexCache struct {
+	path      string
+	revision  uint64
+	size      int64
+	modTime   time.Time
+	entries   []SessionIndexEntry
+	overrides map[string]sessionWorkspaceOverride // derived from entries on first use
+	// unreadable is set when parsing failed and entries degraded to empty. Such
+	// a result is never stored on the App, so the next read retries; the field
+	// only lets the read path log what the footer poll must stay quiet about.
+	unreadable error
+}
+
 func (a *App) readSessionIndexLocked() ([]SessionIndexEntry, error) {
+	cache, err := a.sessionIndexCacheLocked()
+	if err != nil {
+		return nil, err
+	}
+	if cache == nil {
+		return []SessionIndexEntry{}, nil
+	}
+	if cache.unreadable != nil {
+		log.Printf("session index %s unreadable (%v); rebuilding from disk", cache.path, cache.unreadable)
+	}
+	return cloneSessionIndexEntries(cache.entries), nil
+}
+
+// sessionIndexCacheLocked returns the parsed index that matches the file on
+// disk, re-reading it when the cached copy no longer does. It returns nil when
+// there is no index file at all. sessionMu must be held, and the returned
+// cache with its entries is read-only.
+func (a *App) sessionIndexCacheLocked() (*sessionIndexCache, error) {
 	path := a.sessionIndexPath()
 	if path == "" {
-		return []SessionIndexEntry{}, nil
+		return nil, nil
+	}
+	info, statErr := os.Stat(path)
+	if statErr == nil {
+		if cached := a.sessionIndexCache; cached != nil && cached.path == path &&
+			cached.revision == a.sessionIndexRevision && cached.size == info.Size() &&
+			cached.modTime.Equal(info.ModTime()) {
+			return cached, nil
+		}
 	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return []SessionIndexEntry{}, nil
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var entries []SessionIndexEntry
 	if len(bytes.TrimSpace(data)) == 0 {
-		return []SessionIndexEntry{}, nil
+		return &sessionIndexCache{path: path, entries: []SessionIndexEntry{}}, nil
 	}
-	if err := json.Unmarshal(data, &entries); err != nil {
+	var parsed []SessionIndexEntry
+	if err := json.Unmarshal(data, &parsed); err != nil {
 		// An unreadable index (truncated write, manual edit) must never fail
 		// every session operation. Degrade to empty: ListSessions() rescans
 		// snapshots and histories from disk and the next index write replaces
 		// this file with a healthy one.
-		log.Printf("session index %s unreadable (%v); rebuilding from disk", path, err)
-		return []SessionIndexEntry{}, nil
+		return &sessionIndexCache{path: path, entries: []SessionIndexEntry{}, unreadable: err}, nil
 	}
-	return normalizeSessionIndexEntries(entries), nil
+	entries := normalizeSessionIndexEntries(parsed)
+	if statErr != nil {
+		// Without a file fingerprint the result cannot be keyed; hand it out
+		// once instead of caching a copy that could never be invalidated.
+		return &sessionIndexCache{path: path, entries: entries}, nil
+	}
+	cache := &sessionIndexCache{
+		path:     path,
+		revision: a.sessionIndexRevision,
+		size:     info.Size(),
+		modTime:  info.ModTime(),
+		entries:  entries,
+	}
+	a.sessionIndexCache = cache
+	return cache, nil
+}
+
+// cloneSessionIndexEntries copies the slice and the one mutable field inside
+// each record, so a caller editing what it got back cannot reach the cache.
+func cloneSessionIndexEntries(entries []SessionIndexEntry) []SessionIndexEntry {
+	out := make([]SessionIndexEntry, len(entries))
+	for i, entry := range entries {
+		entry.ExtraRoots = cloneStringSlice(entry.ExtraRoots)
+		out[i] = entry
+	}
+	return out
+}
+
+// sessionWorkspaceOverrides maps the cached index to per-session workspace
+// overrides. Entries are already normalized, so duplicate records resolved
+// before this point and one record per ID is all that is left.
+func (c *sessionIndexCache) sessionWorkspaceOverrides() map[string]sessionWorkspaceOverride {
+	if c.overrides == nil {
+		overrides := make(map[string]sessionWorkspaceOverride, len(c.entries))
+		for _, entry := range c.entries {
+			overrides[entry.ID] = sessionWorkspaceOverride{
+				workspace:  entry.Workspace,
+				extraRoots: cloneStringSlice(entry.ExtraRoots),
+			}
+		}
+		c.overrides = overrides
+	}
+	return c.overrides
 }
 
 func (a *App) writeSessionIndexLocked(entries []SessionIndexEntry) error {
@@ -610,15 +701,54 @@ func (a *App) writeSessionIndexLocked(entries []SessionIndexEntry) error {
 	}
 	entries = normalizeSessionIndexEntries(entries)
 	entries = pruneSessionIndexEntries(entries)
-	data, err := json.MarshalIndent(entries, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := writeAtomicBytes(path, data, 0o600); err != nil {
+	if err := writeSessionIndexFile(path, entries); err != nil {
 		return err
 	}
 	a.sessionIndexRevision++
+	// The normalized list just written is exactly what a re-read would produce,
+	// so the next read does not have to parse the file again. normalize returned
+	// a fresh slice, so the cache owns it.
+	if info, err := os.Stat(path); err == nil {
+		a.sessionIndexCache = &sessionIndexCache{
+			path:     path,
+			revision: a.sessionIndexRevision,
+			size:     info.Size(),
+			modTime:  info.ModTime(),
+			entries:  entries,
+		}
+	} else {
+		a.sessionIndexCache = nil
+	}
 	return nil
+}
+
+// sessionIndexEncoder reuses one buffer and encoder for index writes.
+// MarshalIndent allocates the compact bytes and then a second indented copy,
+// and the index is rewritten for every session save.
+type sessionIndexEncoder struct {
+	buf *bytes.Buffer
+	enc *json.Encoder
+}
+
+var sessionIndexEncoderPool = sync.Pool{New: func() any {
+	buf := new(bytes.Buffer)
+	enc := json.NewEncoder(buf)
+	enc.SetIndent("", "  ")
+	return &sessionIndexEncoder{buf: buf, enc: enc}
+}}
+
+// writeSessionIndexFile writes the indented index atomically. The pooled
+// buffer is only released after the file is written, so no other goroutine can
+// reuse it while the bytes are still in flight.
+func writeSessionIndexFile(path string, entries []SessionIndexEntry) error {
+	encoder := sessionIndexEncoderPool.Get().(*sessionIndexEncoder)
+	defer sessionIndexEncoderPool.Put(encoder)
+	encoder.buf.Reset()
+	if err := encoder.enc.Encode(entries); err != nil {
+		return err
+	}
+	// Encoder appends a trailing newline that MarshalIndent does not write.
+	return writeAtomicBytes(path, bytes.TrimSuffix(encoder.buf.Bytes(), []byte{'\n'}), 0o600)
 }
 
 func normalizeSessionIndexEntries(entries []SessionIndexEntry) []SessionIndexEntry {
@@ -1010,8 +1140,16 @@ func readCompressedSessionSnapshot(path string) (SessionSnapshot, error) {
 		return SessionSnapshot{}, err
 	}
 	defer reader.Close()
-	data, err := io.ReadAll(io.LimitReader(reader, maxSessionSnapshotJSONBytes+1))
-	if err != nil {
+	var data []byte
+	if hint := gzipUncompressedSizeHint(file); hint > 0 {
+		// 按 gzip 尾部记录的长度预留容量：io.ReadAll 从 512 字节起翻倍扩容，
+		// 一份几 MB 的快照要重排好几次，垃圾量是最终大小的两三倍。
+		buf := bytes.NewBuffer(make([]byte, 0, hint+1))
+		if _, err := buf.ReadFrom(io.LimitReader(reader, maxSessionSnapshotJSONBytes+1)); err != nil {
+			return SessionSnapshot{}, err
+		}
+		data = buf.Bytes()
+	} else if data, err = io.ReadAll(io.LimitReader(reader, maxSessionSnapshotJSONBytes+1)); err != nil {
 		return SessionSnapshot{}, err
 	}
 	if len(data) > maxSessionSnapshotJSONBytes {
@@ -1022,6 +1160,43 @@ func readCompressedSessionSnapshot(path string) (SessionSnapshot, error) {
 		return SessionSnapshot{}, err
 	}
 	return snapshot, nil
+}
+
+// gzipUncompressedSizeHint reads the ISIZE trailer: the uncompressed length
+// modulo 2^32. It only sizes a buffer, so the modulo wrap and a hand-written
+// trailer cannot cause a wrong read, at worst a slower one.
+func gzipUncompressedSizeHint(file *os.File) int {
+	info, err := file.Stat()
+	if err != nil || info.Size() < 4 {
+		return 0
+	}
+	var trailer [4]byte
+	if _, err := file.ReadAt(trailer[:], info.Size()-4); err != nil {
+		return 0
+	}
+	hint := int(binary.LittleEndian.Uint32(trailer[:]))
+	if hint <= 0 || hint > maxSessionSnapshotJSONBytes {
+		return 0
+	}
+	return hint
+}
+
+// gzipWriterPool reuses the flate compressor behind a gzip.Writer. A fresh
+// compressor carries about a megabyte of window and hash state, and both
+// snapshot and history writes create one per save.
+var gzipWriterPool = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
+
+// acquireGzipWriter hands out a pooled writer bound to w. Release it with
+// releaseGzipWriter, which drops the reference to w before the writer is reused.
+func acquireGzipWriter(w io.Writer) *gzip.Writer {
+	writer := gzipWriterPool.Get().(*gzip.Writer)
+	writer.Reset(w)
+	return writer
+}
+
+func releaseGzipWriter(writer *gzip.Writer) {
+	writer.Reset(io.Discard)
+	gzipWriterPool.Put(writer)
 }
 
 func writeCompressedJSONAtomic(path string, data []byte) error {
@@ -1046,7 +1221,8 @@ func writeCompressedJSONAtomic(path string, data []byte) error {
 		_ = tmp.Close()
 		return err
 	}
-	writer := gzip.NewWriter(tmp)
+	writer := acquireGzipWriter(tmp)
+	defer releaseGzipWriter(writer)
 	if _, err := writer.Write(data); err != nil {
 		_ = writer.Close()
 		_ = tmp.Close()
@@ -1223,7 +1399,8 @@ func writeCompressedHistoryPayload(diskPath string, payload any) error {
 		_ = tmp.Close()
 		return err
 	}
-	zw := gzip.NewWriter(tmp)
+	zw := acquireGzipWriter(tmp)
+	defer releaseGzipWriter(zw)
 	encodeErr := json.NewEncoder(zw).Encode(payload)
 	closeGzipErr := zw.Close()
 	closeFileErr := tmp.Close()

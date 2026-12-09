@@ -252,11 +252,13 @@ type mentionState struct {
 // chatUI is per-conversation, non-persisted UI state. Message content stays in
 // conversation.Messages; this only remembers what the reader expanded.
 type chatUI struct {
-	RoundAt      map[int]int
-	roundIndices memoOf[roundIndexKey, []int]
-	chatRowsMemo memoOf[chatRowsKey, []chatRow]
-	Round        map[int]*roundStat
-	PromptOpen   map[int]bool
+	RoundAt        map[int]int
+	roundVersion   uint64
+	roundPlacement *ui.Signal[chatRowsKey]
+	roundIndices   memoOf[roundIndexKey, []int]
+	chatRowsMemo   memoOf[chatRowsKey, []chatRow]
+	Round          map[int]*roundStat
+	PromptOpen     map[int]bool
 
 	PendingPrompt       bool
 	PendingPromptIdx    int
@@ -264,16 +266,6 @@ type chatUI struct {
 	toolExtra           map[string]int
 	CommandDetails      map[string]*commandDetail
 	GroupOpen           map[string]bool
-	AskIndex            int
-	AskSelected         map[string][]string
-	AskCustomTxt        map[string]string
-	AskImages           map[string][]preparedAttachment
-	AskImageBitmaps     map[string]*ui.Bitmap
-	AskImageLoading     int
-	AskImageNext        int
-	AskPasteText        string
-	AskPasteQuestion    string
-	AskSubmitted        bool
 	PlanCollapsed       bool
 	CmdOpen             bool
 	CmdIndex            int
@@ -304,6 +296,9 @@ type chatUI struct {
 	footer              *ui.Signal[uint64]
 	pickers             *ui.Signal[uint64]
 	plan                *ui.Signal[int64]
+	planOpen            *ui.Signal[bool]
+
+	attachmentRevision *ui.Signal[uint64]
 
 	DraftValue       *ui.Signal[string]
 	DraftCaret       int
@@ -334,15 +329,12 @@ type deletePromptState struct {
 func newChatUI() chatUI {
 
 	return chatUI{
-		Round:      map[int]*roundStat{},
-		PromptOpen: map[int]bool{},
+		Round:          map[int]*roundStat{},
+		roundPlacement: ui.NewSignal(chatRowsKey{}),
+		PromptOpen:     map[int]bool{},
 
-		ToolOpen:        map[string]bool{},
-		GroupOpen:       map[string]bool{},
-		AskSelected:     map[string][]string{},
-		AskCustomTxt:    map[string]string{},
-		AskImages:       map[string][]preparedAttachment{},
-		AskImageBitmaps: map[string]*ui.Bitmap{},
+		ToolOpen:  map[string]bool{},
+		GroupOpen: map[string]bool{},
 
 		HistoryIndex: -1,
 	}

@@ -15,7 +15,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
-	"github.com/google/uuid"
 )
 
 // chatMessages is the conversation viewport: history, welcome card, plan
@@ -119,12 +118,12 @@ func (a *desktop) messageRow(t *conversation, i int, rows *transcriptRows) {
 	if kind == rowSkipped {
 		// Nothing draws here: rowKindAt decided it, and the container stays
 		// unbuilt because an empty one still costs the column its gap.
-		a.roundStatsIfAny(t, i, false)
+		a.roundStatsIfAny(t, i, nil)
 		return
 	}
 	role := str(m, "role")
-	st := t.uiState()
 	row := ui.Column().Key(t.transcriptKey("message", i)).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(10))
+	showStats := hoverOrFocus(row)
 	row.Children(func() {
 		switch kind {
 		case rowReadGroup, rowCommandGroup:
@@ -134,9 +133,7 @@ func (a *desktop) messageRow(t *conversation, i int, rows *transcriptRows) {
 		default:
 			a.messageBody(t, i, m, role)
 		}
-		if idx, ok := st.RoundAt[i]; ok {
-			a.roundStatsRow(t, idx, st.Round[idx], true)
-		}
+		a.roundStatsIfAny(t, i, showStats)
 	})
 }
 
@@ -324,15 +321,17 @@ func (p *promptCounts) get(content string) promptCounts {
 var transcriptStreamReveal = markdown.Reveal{Unit: markdown.AtOnce}
 
 func (a *desktop) assistantMessage(t *conversation, i int, m map[string]any) {
+	_, conclusions, collapsed := backend.TrimmedTurnBlock(rawDisplayContent(m))
 	content := messageDisplayContent(m)
 	attachmentCount := messageAttachmentCount(m)
-	if content == "" && attachmentCount == 0 {
+	if content == "" && attachmentCount == 0 && !collapsed {
 		return
 	}
 	if attachmentCount > 0 {
 		a.messageAttachments(t, m)
 	}
 	if content == "" {
+		a.trimmedTurnRow(t, i, conclusions)
 		return
 	}
 	isError := m["error"] != nil
@@ -359,6 +358,9 @@ func (a *desktop) assistantMessage(t *conversation, i int, m map[string]any) {
 			markdown.View(content, options).Style(style.Width(style.Fill)).Key(t.transcriptKey("md", i))
 		}
 	})
+	if collapsed {
+		a.trimmedTurnRow(t, i, conclusions)
+	}
 	if suggestions, ok := m["suggestions"].([]any); ok && len(suggestions) > 0 {
 		ui.Row().Style(style.Gap(gapInline), style.Wrap(true)).Children(func() {
 			for _, s := range suggestions {
@@ -372,24 +374,59 @@ func (a *desktop) assistantMessage(t *conversation, i int, m map[string]any) {
 	}
 }
 
-func (a *desktop) roundStatsRow(t *conversation, i int, stat *roundStat, show bool) {
+// trimmedTurnRow draws what micro_compact left of a collapsed turn: one muted
+// line where the tool calls sat, with the conclusions in a tooltip. The calls
+// themselves are gone from the history, so without this row the transcript
+// would show nothing at all about the work that turn did.
+func (a *desktop) trimmedTurnRow(t *conversation, i int, conclusions []string) {
+	ui.Row().Key(t.transcriptKey("trimmed-turn", i)).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapInline), style.Align(style.Center)).Children(func() {
+		ui.Text(fmt.Sprintf(locales.Text("已清理 %d 条工具调用"), len(conclusions))).
+			Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.NoShrink(true))
+		if len(conclusions) == 0 {
+			return
+		}
+		detail := strings.Join(conclusions, "\n")
+		uikit.Tooltip(
+			ui.Text(short(conclusions[0], 120)).Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)),
+			detail,
+		)
+	})
+}
+
+func (a *desktop) roundStatsIfAny(t *conversation, i int, show func() bool) {
+	st := t.uiState()
+	type footer struct {
+		index int
+		stat  *roundStat
+	}
+	ui.DynamicOn(func() footer {
+		st.roundPlacement.Get()
+		if idx, ok := st.RoundAt[i]; ok {
+			return footer{index: idx, stat: st.Round[idx]}
+		}
+		return footer{}
+	}, func(f footer) {
+		if f.stat != nil {
+			a.roundStatsRow(t, f.index, f.stat, show)
+		}
+	})
+}
+
+func (a *desktop) roundStatsRow(t *conversation, i int, stat *roundStat, show func() bool) {
 	c := ui.Current()
 	modelSeconds := float64(stat.ModelDurationMS) / 1000
 	row := ui.Row().Key(t.transcriptKey("round-stats", i)).Style(style.Width(style.Fill), style.Height(heightRow+2), style.Gap(gapInline+1), style.Align(style.Center))
-	// The controls fade in with the message row but never go inert. Removing
-	// them instead took away the button a panel is anchored to, and the panel
-	// lives in the window's overlay: it vanished the moment the pointer moved
-	// onto it, so its entries could never be chosen. An inert row also left the
-	// footer of a round with nothing drawn above it, such as one that has not
-	// written its first token yet, unreachable; the row answers the pointer on
-	// its own so no click ever falls on dead controls.
-
-	visible := float32(0)
-	if show {
-		visible = 1
+	// Fade in without changing the message's height or removing the anchor
+	// when the pointer leaves the message for an open menu.
+	if show == nil {
+		show = hoverOrFocus(row)
 	}
-
-	row.Style(ui.LiveOpacity(visible))
+	uikit.HoverFade(row, func() float32 {
+		if show() {
+			return 1
+		}
+		return 0
+	})
 	row.Children(func() {
 
 		uikit.Tooltip(ui.Text(fmtDur(stat.DurationMS)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), locales.Text("本轮耗时"))
@@ -800,10 +837,15 @@ func (a *desktop) planPanel(t *conversation) {
 			done++
 		}
 	}
-	// The disclosure is MyGo's CollapsibleBase: it owns opening and closing, the
-	// arrow's progress and the expanded state assistive technology reads, so this
-	// only supplies the look of the header and the step list.
-	open := ui.NewSignal(!st.PlanCollapsed)
+	// The disclosure is MyGo's CollapsibleBase: it owns opening and closing and
+	// the expanded state assistive technology reads, so this only supplies the
+	// look of the header and the step list.
+	//
+	// The open state lives in the conversation, not in this build: the panel is
+	// rebuilt on every plan update, and a signal made here would start over at
+	// the persisted value, so a click or a finished plan would snap instead of
+	// animating.
+	open := planOpenSignal(st)
 	ui.Column().Key("plan-"+t.ID).Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(radiusCard), style.Background(style.Palette.Surface)).Children(func() {
 
 		parts := ui.CollapsibleBase(open)
@@ -816,17 +858,29 @@ func (a *desktop) planPanel(t *conversation) {
 				ui.Textf("%d/%d", done, len(steps)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 				ui.Spacer()
 
-				iconGlyph("chevrondown", sizeCaretBlock).Style(style.Rotate(func() float32 {
-					if open.Get() {
+				// The arrow turns with the panel over the same duration, the way
+				// MyGo's own disclosure arrow does, instead of flipping. The tween
+				// is an element local: an Animated outlives neither its owner nor
+				// a rebuild, and one kept in the conversation would freeze
+				// half-turned once its scope is gone.
+				turn := *new(func() *ui.Animated {
+					return ui.AnimateTo(func() float32 {
+						if open.Get() {
+							return 1
+						}
 						return 0
-					}
-					return -90
+					}, ui.Animation{Duration: uikit.DisclosureDuration, Ease: ui.EaseOut})
+				}())
+				iconGlyph("chevrondown", sizeCaretBlock).Key("plan-chevron-" + t.ID).Style(style.Rotate(func() float32 {
+					return -90 * (1 - turn.Get())
 				}))
 			})
 		})
-		parts.Panel(func(panel ui.Element) {
-			panel.Style(uikit.PopupTransition())
-
+		// Reveal is the disclosure motion the rest of the app uses: the room
+		// grows and shrinks with the content. A popup transition belongs on
+		// floating layers, and on an inline panel it leaves the height reserved
+		// at once, so everything below jumps.
+		uikit.Reveal(open, func() {
 			scroll := ui.ScrollView().Key("plan-scroll-"+t.ID).Style(style.MaxHeight(150), style.Gap(gapInline)).Style(style.Padding(0, 6, 4))
 
 			lastScrolledRevision := new(func() int64 { return -1 }())
@@ -870,9 +924,27 @@ func (a *desktop) planPanel(t *conversation) {
 					})
 				}
 			})
-		})
+		}).Key("plan-reveal-" + t.ID)
 		parts.Trigger.OnChange(func() { st.PlanCollapsed = !open.Peek() })
 	})
+}
+
+// planOpenSignal is the panel's disclosure state, made once per conversation
+// from the persisted flag.
+func planOpenSignal(st *chatUI) *ui.Signal[bool] {
+	if st.planOpen == nil {
+		st.planOpen = ui.NewSignal(!st.PlanCollapsed)
+	}
+	return st.planOpen
+}
+
+// setPlanCollapsed keeps the persisted flag and the disclosure signal in step,
+// so a plan that starts or finishes animates instead of snapping.
+func setPlanCollapsed(st *chatUI, collapsed bool) {
+	st.PlanCollapsed = collapsed
+	if st.planOpen != nil {
+		st.planOpen.Set(!collapsed)
+	}
 }
 
 // planMark is the step bullet. Every state occupies the same 9px square: the
@@ -889,131 +961,6 @@ func (a *desktop) planMark(status string) ui.Element {
 	return ui.Box().Style(style.Width(9), style.Height(9), style.NoShrink(true), style.Radius(5), style.BorderWidth(1), style.BorderColor(a.secondaryInk()))
 }
 
-// ---- Ask form ------------------------------------------------------------
-
-func (a *desktop) askComposer(t *conversation) {
-	c := ui.Current()
-	st := t.uiState()
-	if len(t.Questions) == 0 {
-		return
-	}
-	index := st.AskIndex
-	if index < 0 || index >= len(t.Questions) {
-		index = 0
-	}
-	q := t.Questions[index]
-	// 控件状态按 key 存，而问题 id 是后端补的（每次都叫 q1、q2），所以 key 里必须
-	// 带上本次提问：新提问换一套新控件，等价于重新初始化。
-	wkey := "ask-" + t.AskID + ":" + q.ID
-	answered := 0
-	for _, question := range t.Questions {
-		if len(st.AskSelected[question.ID]) > 0 || strings.TrimSpace(st.AskCustomTxt[question.ID]) != "" || len(st.AskImages[question.ID]) > 0 {
-			answered++
-		}
-	}
-	p := a.currentPalette()
-
-	ui.Column().Style(style.NoShrink(true), style.Padding(14), style.Gap(gapSection), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(p.panel), style.Radius(radiusCard)).Style(style.Margin(0, 0, 8)).
-		Children(func() {
-			ui.Row().Style(style.Align(style.Center), style.Gap(gapField)).Children(func() {
-				statusDot("warn")
-				ui.Text(locales.Text("Ally 需要你的输入")).Style(style.FontWeight(style.Bold), style.FontSize(fsBody))
-				neutralChip(fmt.Sprintf(locales.Text("%d 个问题"), len(t.Questions)))
-				ui.Spacer()
-				fieldNote(fmt.Sprintf(locales.Text("%d/%d 已回答"), answered, len(t.Questions)), a.secondaryInk())
-			})
-			ui.Row().Style(style.Gap(gapInline), style.Align(style.Center)).Children(func() {
-				iconAction("ask-prev", locales.Text("上一题"), "chevron", 22, func() {
-					if st.AskIndex > 0 {
-						st.AskIndex--
-					}
-				}).Disabled(index == 0)
-				for n := range t.Questions {
-					n := n
-					choiceButton(fmt.Sprintf("ask-tab-%s-%d", t.AskID, n), fmt.Sprint(n+1), n == index, style.Palette.Accent).
-						OnClick(func() { st.AskIndex = n })
-				}
-				iconAction("ask-next", locales.Text("下一题"), "chevron", 22, func() {
-					if st.AskIndex < len(t.Questions)-1 {
-						st.AskIndex++
-					}
-				}).Disabled(index >= len(t.Questions)-1)
-			})
-			ui.Text(q.Question).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
-			ui.Column().Style(style.Gap(gapInline)).Children(func() {
-
-				for _, opt := range q.Options {
-					opt := opt
-					checked := containsString(st.AskSelected[q.ID], opt.ID)
-					card := ui.Column().Key("ask-option-card-"+wkey+"-"+opt.ID).Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(gapTight), style.Radius(radiusSmall), style.BorderWidth(1), style.BorderColor(surfaceBorder()), style.Cursor(style.CursorPointer))
-
-					card.Style(style.Hover(style.Background(style.Palette.SurfaceHover)))
-
-					card.OnClick(func() {
-						checked = !checked
-						st.AskSelected[q.ID] = toggleString(st.AskSelected[q.ID], opt.ID, checked)
-					})
-					card.Children(func() {
-						ui.Row().Style(style.Align(style.Center), style.Gap(gapInline)).Children(func() {
-
-							box := uikit.Checkbox(&checked, opt.Label).Key("ask-opt-" + wkey + "-" + opt.ID)
-							box.OnChange(func() {
-								st.AskSelected[q.ID] = toggleString(st.AskSelected[q.ID], opt.ID, checked)
-							})
-							if opt.Recommended {
-								accentChip(locales.Text("推荐"))
-							}
-						})
-						if opt.Description != "" {
-
-							ui.Text(opt.Description).Style(style.PaddingStart(22), style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
-						}
-					})
-				}
-				txt := st.AskCustomTxt[q.ID]
-				input := uikit.Area(&txt).Placeholder(locales.Text("自定义回复"))
-				input.Key("ask-custom-text-" + wkey).Label(locales.Text("自定义回复")).Style(style.Height(70)).
-					OnChange(func() { st.AskCustomTxt[q.ID] = txt })
-
-				services := c
-				paste := func() bool {
-					taken, name := a.pasteAskImage(services, t, q.ID)
-					if name != "" {
-						start, end := input.TextSelection()
-						input.ReplaceText(start, end, name)
-					}
-					return taken
-				}
-				input.OnPaste(func(string) bool { return paste() })
-				input.OnTextKey(func(k ui.TextKey) bool {
-					return k.Key == ui.KeyV && k.Mods == ui.Cmd && paste()
-				})
-				ui.Row().Style(style.Gap(gapInline), style.Wrap(true)).Children(func() {
-
-					for i, item := range st.AskImages[q.ID] {
-						i, item := i, item
-						ui.Row().Key(item.input.ID).Style(style.Align(style.Center), style.Gap(gapInline)).Children(func() {
-							if bitmap := st.AskImageBitmaps[item.input.ID]; bitmap != nil {
-								ui.Image(bitmap).Fit(ui.Contain).Style(style.Width(36), style.Height(32), style.NoShrink(true))
-							}
-							ui.Text(item.input.Name).Style(style.FontSize(fsSmall))
-							dangerIconAction("ask-remove-"+item.input.ID, locales.Text("移除图片"), "close", 20, func() {
-								images := st.AskImages[q.ID]
-								st.AskImages[q.ID] = append(images[:i], images[i+1:]...)
-								delete(st.AskImageBitmaps, item.input.ID)
-							})
-						})
-					}
-				})
-			})
-			ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
-				ui.Spacer()
-				disabled := answered < len(t.Questions) || st.AskSubmitted || st.AskImageLoading > 0
-				primary(locales.Text("提交回答")).Disabled(disabled).OnClick(func() { a.submitAsk(t) })
-			})
-		})
-}
-
 func containsString(items []string, v string) bool {
 	for _, item := range items {
 		if item == v {
@@ -1021,87 +968,6 @@ func containsString(items []string, v string) bool {
 		}
 	}
 	return false
-}
-
-func toggleString(items []string, v string, on bool) []string {
-	if on {
-		if !containsString(items, v) {
-			return append(items, v)
-		}
-		return items
-	}
-	out := items[:0]
-	for _, item := range items {
-		if item != v {
-			out = append(out, item)
-		}
-	}
-	return out
-}
-
-func (a *desktop) submitAsk(t *conversation) {
-	st := t.uiState()
-	req := backend.AskSubmitRequest{AskID: t.AskID, SessionID: t.ID}
-	for _, q := range t.Questions {
-		answer := backend.AskSubmittedAnswer{QuestionID: q.ID}
-		answer.CustomText = strings.TrimSpace(st.AskCustomTxt[q.ID])
-		for _, image := range st.AskImages[q.ID] {
-			answer.Images = append(answer.Images, image.input.DataURL)
-			answer.ImageNames = append(answer.ImageNames, image.input.Name)
-		}
-		answer.SelectedOptionIDs = append(answer.SelectedOptionIDs, st.AskSelected[q.ID]...)
-		req.Answers = append(req.Answers, answer)
-	}
-	st.AskSubmitted = true
-	a.job(func() error {
-		err := a.core.SubmitAskResponse(req)
-		if err != nil {
-			a.win.Update(func() { st.AskSubmitted = false })
-		}
-		return err
-	})
-}
-
-func (a *desktop) pasteAskImage(services *ui.Context, t *conversation, questionID string) (bool, string) {
-	data := clipboardImage(services)
-	if len(data) == 0 {
-		return false, ""
-	}
-	st := t.uiState()
-	count := st.AskImageLoading
-	for _, images := range st.AskImages {
-		count += len(images)
-	}
-	if count >= maxAttachments {
-		a.notify(locales.Text("每条消息最多添加 8 个附件"))
-		return true, ""
-	}
-	st.AskImageLoading++
-	st.AskImageNext++
-	name := fmt.Sprintf("img-%d.png", st.AskImageNext)
-	askID := t.AskID
-	go func() {
-		input := backend.AttachmentInput{ID: uuid.NewString(), Name: name, Type: "image/png", Kind: "image", Size: int64(len(data))}
-		prepared := prepareImageData(preparedAttachment{input: input}, data)
-		a.win.Update(func() {
-			if t.AskID != askID || a.closing {
-				return
-			}
-			st.AskImageLoading--
-			if prepared.input.Error != "" {
-				a.notify(prepared.input.Error)
-				return
-			}
-			st.AskImages[questionID] = append(st.AskImages[questionID], prepared)
-			if st.AskImageBitmaps == nil {
-				st.AskImageBitmaps = map[string]*ui.Bitmap{}
-			}
-			if prepared.preview != nil {
-				st.AskImageBitmaps[prepared.input.ID] = ui.NewBitmap(prepared.preview)
-			}
-		})
-	}()
-	return true, name
 }
 
 // Welcome detection shares the append-aware transcript index.

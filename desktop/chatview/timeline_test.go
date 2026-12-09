@@ -74,6 +74,43 @@ func TestStreamUpdatesOnlyTheMountedBody(t *testing.T) {
 	}
 }
 
+func TestFollowAnimatesGrowthUnlessMotionIsReduced(t *testing.T) {
+	const n = 24
+	feed := newTestTimeline()
+	feed.SetRows(integers(n))
+	replyHeight := ui.NewSignal(float32(28))
+	tt := ui.NewTester(func() {
+		feed.Mount(func(i int, _ ui.ListRow) {
+			if i == n-1 {
+				ui.Box().Style(s.Height(replyHeight))
+				return
+			}
+			ui.Box().Style(s.Height(28))
+		}).Style(s.Width(s.Fill), s.Grow(1))
+	}, 340, 210)
+	t.Cleanup(tt.Close)
+	scroll := feed.scroll
+	before := scroll.Y()
+	replyHeight.Set(108)
+	tt.Frame()
+	tt.Advance(120 * time.Millisecond)
+	if y := scroll.Y(); y <= before || y >= scroll.MaxY() {
+		t.Fatalf("stream growth should glide toward the end: before=%v, now=%v, end=%v", before, y, scroll.MaxY())
+	}
+	tt.Advance(time.Second)
+	if !feed.View().AtEnd() || scroll.Y() != scroll.MaxY() {
+		t.Fatal("the glide did not finish at the end")
+	}
+
+	settled := scroll.Y()
+	tt.SetReduceMotion(true)
+	replyHeight.Set(150)
+	tt.Frame()
+	if !feed.View().AtEnd() || scroll.Y() <= settled || scroll.Y() != scroll.MaxY() {
+		t.Fatal("growth should follow the end immediately with reduced motion")
+	}
+}
+
 func TestFollowUsesScrollIntentAndRestoresTheConversation(t *testing.T) {
 	feed := newTestTimeline()
 	feed.SetRows(integers(80))
@@ -126,6 +163,40 @@ func TestFollowUsesScrollIntentAndRestoresTheConversation(t *testing.T) {
 	tt.Frame()
 	if !feed.View().AtEnd() || !tt.HasText("89") {
 		t.Fatal("a following conversation returned at its old end")
+	}
+}
+
+func TestFollowLatestUsesRowsPublishedInSameEvent(t *testing.T) {
+	feed := newTestTimeline()
+	feed.SetRows(integers(80))
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			feed.Mount(func(i int, _ ui.ListRow) {
+				ui.Text(fmt.Sprint(i)).Style(s.Height(32))
+			}).Style(s.Grow(1), s.Width(s.Fill))
+			ui.Button("Send").OnClick(func() {
+				feed.SetRows(integers(81))
+				feed.FollowLatest()
+			})
+		})
+	}, 340, 210)
+	t.Cleanup(tt.Close)
+	feed.View().ScrollTo(0, s.Start)
+	tt.Frame()
+	if feed.View().AtEnd() {
+		t.Fatal("did not leave the end before sending")
+	}
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	if !feed.View().AtEnd() || !tt.HasText("80") {
+		t.Fatal("send did not scroll to the new last row")
+	}
+	feed.SetRows(integers(82))
+	tt.Frame()
+	if !feed.View().AtEnd() || !tt.HasText("81") {
+		t.Fatal("the next reply did not follow the sent row")
 	}
 }
 

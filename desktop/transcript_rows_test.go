@@ -168,8 +168,79 @@ func TestRoundFootersFollowSuggestions(t *testing.T) {
 	conv.Messages = conv.Messages[:4]
 	resetTranscriptAfterDelete(conv, 4)
 	conv.chatRows()
-	if len(st.RoundAt) != 1 || st.RoundAt[1] != 1 {
+	if len(st.RoundAt) != 1 || st.RoundAt[2] != 1 {
 		t.Fatal("deleting suggestions retained a retired footer placement")
+	}
+}
+
+func TestRoundFooterLandsUnderTheTurnsLastRow(t *testing.T) {
+	// A cancelled or silent turn ends on tool records: the statistics belong
+	// under the card that draws them, not under the intermediate answer.
+	conv := &conversation{Messages: []map[string]any{
+		{"role": "user", "content": "question"},
+		{"role": "assistant", "content": "looking into it"},
+		{"role": "tool_call", "name": "command", "toolCallId": "a", "result": map[string]any{"exitCode": 0}},
+		{"role": "tool_call", "name": "read", "toolCallId": "b", "result": map[string]any{"content": "x"}},
+	}}
+	st := conv.uiState()
+	st.Round[1] = &roundStat{Done: true}
+	conv.chatRows()
+	if len(st.RoundAt) != 1 || st.RoundAt[2] != 1 {
+		t.Fatalf("the footer did not follow the turn's last row: %v", st.RoundAt)
+	}
+}
+
+func TestEveryRoundFooterLandsOnARowThatDrawsIt(t *testing.T) {
+	cases := map[string][]map[string]any{
+		"answer": {
+			{"role": "user", "content": "q"},
+			{"role": "assistant", "content": "a"},
+		},
+		"cancelled on a folded command run": {
+			{"role": "user", "content": "q"},
+			{"role": "assistant", "content": "looking"},
+			{"role": "tool_call", "name": "command", "toolCallId": "a", "result": map[string]any{"exitCode": 0}},
+			{"role": "tool_call", "name": "read", "toolCallId": "b", "result": map[string]any{"content": "x"}},
+		},
+		"cancelled on an empty answer": {
+			{"role": "user", "content": "q"},
+			{"role": "assistant", "content": "looking"},
+			{"role": "tool_call", "name": "read", "toolCallId": "b", "result": map[string]any{"content": "x"}},
+			{"role": "assistant", "content": ""},
+		},
+		"suggestion": {
+			{"role": "user", "content": "q"},
+			{"role": "assistant", "content": "a"},
+			{"role": "tool_call", "name": "suggest"},
+		},
+		"subagent card": {
+			{"role": "user", "content": "q"},
+			{"role": "assistant", "content": "delegating"},
+			{"role": "tool_call", "name": "subagent", "toolCallId": "p"},
+			{"role": "subagent", "subId": "s1", "parentToolCallId": "p"},
+		},
+	}
+	for name, messages := range cases {
+		t.Run(name, func(t *testing.T) {
+			conv := &conversation{Messages: messages}
+			st := conv.uiState()
+			key := lastContentIndex(messages)
+			if key < 0 {
+				t.Fatal("case has no content message")
+			}
+			st.Round[key] = &roundStat{Done: true}
+			rows := conv.chatRows()
+			drawn := conv.cachedTranscriptRows()
+			for target := range st.RoundAt {
+				if drawn.kindAt(target) == rowSkipped {
+					t.Fatalf("footer landed on message %d, which another row already draws", target)
+				}
+				at := conv.rowOfMessage(target)
+				if at < 0 || at >= len(rows) || rows[at].message != target {
+					t.Fatalf("no row draws the footer at message %d", target)
+				}
+			}
+		})
 	}
 }
 

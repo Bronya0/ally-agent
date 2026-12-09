@@ -10,40 +10,34 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The round footer only shows its controls while the message row is hovered. Its
-// menu draws in the window's overlay, outside that row, so the row stops being
-// hovered as soon as the pointer moves onto the panel: the controls must stay in
-// the view (faded and inert) or the open panel disappears with them.
+// Finishing a streamed reply does not change its row identity. The footer must
+// appear on the mounted reply and keep its menu anchored off the row.
 func TestRoundStatsMenuStaysOpenUnderThePointer(t *testing.T) {
 	a := &desktop{}
-	conv := &conversation{ID: "conv"}
-	stat := &roundStat{DurationMS: 1500, OutputTokens: 120, Done: true}
+	conv := &conversation{ID: "conv", Messages: []map[string]any{
+		{"role": "assistant", "content": "streamed reply"},
+	}}
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10)).Children(func() {
-			row := ui.Row().Key("message-row").Style(s.Width(s.Fill), s.Height(28))
-
-			show := true
-			row.Children(func() {
-				a.roundStatsRow(conv, 0, stat, show)
-			})
-		})
-	}, 420, 300)
-	tester.Frame()
-	if tester.HasText("导出回答") {
-		t.Fatal("the export panel showed before the footer was used")
+		a.chatMessages(conv, 720)
+	}, 720, 430)
+	t.Cleanup(tester.Close)
+	copyButton := locales.Text("复制总结")
+	if _, ok := tester.Find(copyButton); ok {
+		t.Fatal("the reply already has a footer before completion")
 	}
-	// The footer only appears while the message row itself is hovered.
-	tester.MoveTo(ui.Point{X: 40, Y: 20})
+	viewport := conv.mountedChatList()
+	conv.uiState().Round[0] = &roundStat{DurationMS: 1500, OutputTokens: 120, Done: true}
+	conv.publishChatRows()
 	tester.Frame()
-	button, ok := tester.Find("导出")
-	if !ok {
-		t.Fatalf("missing footer controls: %v", tester.Texts())
+	if conv.mountedChatList() != viewport || !tester.HasText("↑0 ↓120") {
+		t.Fatalf("round metrics didn't reach the mounted viewport: %v", tester.Texts())
 	}
-	tester.MoveTo(ui.Point{X: button.X + button.W/2, Y: button.Y + button.H/2})
-	tester.Frame()
+	if err := tester.Hover("streamed reply"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tester.Click("导出"); err != nil {
 		t.Fatal(err)
 	}
@@ -78,9 +72,10 @@ func TestRoundStatsMenuAnswersWithoutAHoveredRow(t *testing.T) {
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10)).Children(func() {
-			a.roundStatsRow(conv, 0, stat, false)
+			a.roundStatsRow(conv, 0, stat, nil)
 		})
 	}, 420, 300)
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	tester.MoveTo(ui.Point{X: 80, Y: 12})
 	tester.Frame()

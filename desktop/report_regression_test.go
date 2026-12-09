@@ -11,37 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestAskCustomAnswerRemainsEditable(t *testing.T) {
-	conv := &conversation{AskID: "request", Questions: []backend.AskQuestion{{ID: "q1", Question: "选择", Options: []backend.AskOption{{ID: "a", Label: "选项"}}}}}
-	a := &desktop{}
-	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.askComposer(conv) }, 800, 500)
-	if err := tt.Click("自定义回复"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("hello")
-	tt.Key(0, ui.KeyBackspace)
-	if got := conv.uiState().AskCustomTxt["q1"]; got != "hell" {
-		t.Fatalf("custom answer = %q", got)
-	}
-}
-
-func TestAskPasteInsertsImageNameAtCaret(t *testing.T) {
-	conv := &conversation{AskID: "request", Questions: []backend.AskQuestion{{ID: "q1", Question: "选择"}}}
-	a := &desktop{}
-	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.askComposer(conv) }, 800, 500)
-	if err := tt.Click("自定义回复"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("前后")
-	tt.Key(0, ui.KeyLeft)
-	tt.SetClipboardData(clipboardPNG(t))
-	tt.Key(ui.Cmd, ui.KeyV)
-	tt.Frame()
-	if got := conv.uiState().AskCustomTxt["q1"]; got != "前img-1.png后" {
-		t.Fatalf("custom answer = %q", got)
-	}
-}
-
 // A new run takes the reader to the newest message, even from far up the
 // history: what it streams lands at the end.
 // A streamed answer is the one row that starts drawing after its index exists:

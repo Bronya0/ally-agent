@@ -297,6 +297,11 @@ func (t *retryAfterCaptureTransport) RoundTrip(req *http.Request) (*http.Respons
 // while still recovering from dead/hung TCP connections.
 const defaultStreamIdleTimeout = 180 * time.Second
 
+const (
+	completedSSETailTimeout = 50 * time.Millisecond
+	maxCompletedSSETail     = 32 << 10
+)
+
 var errStreamIdleTimeout = errors.New("stream stalled: no data received within timeout")
 
 // streamIdleTimeoutTransport wraps text/event-stream response bodies with an
@@ -322,12 +327,13 @@ func (t *streamIdleTimeoutTransport) RoundTrip(req *http.Request) (*http.Respons
 }
 
 type idleTimeoutReader struct {
-	rc       io.ReadCloser
-	timeout  time.Duration
-	timer    *time.Timer
-	mu       sync.Mutex
-	closed   bool
-	timedOut bool
+	rc        io.ReadCloser
+	timeout   time.Duration
+	timer     *time.Timer
+	mu        sync.Mutex
+	closed    bool
+	timedOut  bool
+	readEnded bool
 }
 
 func newIdleTimeoutReader(rc io.ReadCloser, timeout time.Duration) io.ReadCloser {
@@ -344,7 +350,7 @@ func newIdleTimeoutReader(rc io.ReadCloser, timeout time.Duration) io.ReadCloser
 
 func (r *idleTimeoutReader) onTimeout() {
 	r.mu.Lock()
-	if r.closed {
+	if r.closed || r.readEnded {
 		r.mu.Unlock()
 		return
 	}
@@ -360,10 +366,43 @@ func (r *idleTimeoutReader) Read(p []byte) (int, error) {
 	if r.timedOut {
 		return n, errStreamIdleTimeout
 	}
-	if !r.closed && r.timer != nil {
+	if err != nil {
+		r.readEnded = true
+		r.timer.Stop()
+	} else if !r.closed && r.timeout > 0 {
 		r.timer.Reset(r.timeout)
 	}
 	return n, err
+}
+
+// reusableSSETail identifies streams whose body must reach EOF before
+// net/http can pool the connection. HTTP/2 can close an individual stream
+// without giving up the connection, and Connection: close can't be salvaged.
+func reusableSSETail(resp *http.Response) *idleTimeoutReader {
+	if resp.ProtoMajor != 1 || resp.Close {
+		return nil
+	}
+	body, _ := resp.Body.(*idleTimeoutReader)
+	return body
+}
+
+// drainCompletedTail runs only after the adapter accepts the terminal event,
+// with no other body reader. A short, non-renewing deadline keeps a slow relay
+// from holding up the next step. Tail errors do not invalidate the result;
+// the caller still closes the body on every path.
+func (r *idleTimeoutReader) drainCompletedTail() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.closed || r.timedOut || r.readEnded || r.timeout == 0 {
+		r.mu.Unlock()
+		return
+	}
+	r.timeout = 0 // Don't extend the deadline as more tail bytes arrive.
+	r.timer.Reset(completedSSETailTimeout)
+	r.mu.Unlock()
+	_, _ = io.Copy(io.Discard, io.LimitReader(r, maxCompletedSSETail))
 }
 
 func (r *idleTimeoutReader) Close() error {

@@ -10,9 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The folded row names the newest calls first, and only as many as it has room
-// for: a wide window lists a whole run, a narrow one keeps the newest alone rather
-// than squeezing every name into an ellipsis.
 func TestPurposeGroupDisclosesCallsBeforeFilesAndOutput(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{ID: "purposes", Messages: []map[string]any{
@@ -93,6 +90,45 @@ func TestPurposeGroupDisclosesCallsBeforeFilesAndOutput(t *testing.T) {
 	}
 }
 
+func TestGroupHeaderNamesTheCallsThatFit(t *testing.T) {
+	a := &desktop{}
+	conv := &conversation{ID: "widths"}
+	long := strings.Repeat("宽", 100)
+	short := []string{"Read A", "Read B", "Read C", "读配置", "查历史"}
+	for _, purpose := range append([]string{long}, short...) {
+		m := mixedReadTool(purpose, "main.go")
+		m["purpose"] = purpose
+		conv.Messages = append(conv.Messages, m)
+	}
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(a.theme())
+		a.chatMessages(conv, 0)
+	}, 800, 400)
+	t.Cleanup(tt.Close)
+	checkWide := func() {
+		t.Helper()
+		texts := tt.Texts()
+		at := -1
+		for i := len(short) - 1; i >= 0; i-- {
+			next := slices.Index(texts, short[i])
+			if next <= at {
+				t.Fatalf("folded header did not show all short purposes in newest-first order: %v", texts)
+			}
+			at = next
+		}
+		if tt.HasText(long) {
+			t.Fatal("folded header included a purpose that cannot fit")
+		}
+	}
+	checkWide()
+	tt.Resize(220, 400)
+	if !tt.HasText(short[len(short)-1]) || tt.HasText(short[0]) {
+		t.Fatalf("folded header did not drop whole entries when narrowed: %v", tt.Texts())
+	}
+	tt.Resize(800, 400)
+	checkWide()
+}
+
 func TestPurposeStreamingUsesChangedArguments(t *testing.T) {
 	a := &desktop{}
 	msg := groupCommand("live", "command", "running")
@@ -104,7 +140,7 @@ func TestPurposeStreamingUsesChangedArguments(t *testing.T) {
 		c.DisableAnimations()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.chatMessages(conv, 0) })
 	}, 600, 300)
-	a.applyToolEvent(conv,"tool:update",map[string]any{"toolCallId":"live","name":"command","args":`{"purpose":"读取项目配置","command":"cat config.go"}`})
+	a.applyToolEvent(conv, "tool:update", map[string]any{"toolCallId": "live", "name": "command", "args": `{"purpose":"读取项目配置","command":"cat config.go"}`})
 	tt.Frame()
 	if !tt.HasText("读取项目配置") || tt.HasText("cat config.go") {
 		t.Fatalf("stream purpose stale or detail auto-expanded: %s", strings.Join(tt.Texts(), ","))
@@ -176,14 +212,12 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 	}
 	emit("tool:update", "last", "read", `{"purpose":"读取最终配置","files":[]}`, false)
 	tt.Frame()
-	// 折叠行最多列 toolGroupVisibleLimit 条：第四条还在容量内，第一条不会被挤掉。
 	if !tt.HasText("检查配置入口") || !tt.HasText("读取最终配置") {
 		t.Fatalf("fourth call should still fit the folded row: %v", tt.Texts())
 	}
 	emit("tool:update", "fifth", "read", `{"purpose":"检查尾部配置","files":[]}`, false)
 	tt.Frame()
-	// 第五条进来时，最旧的一条（检查配置入口）退出折叠行。
-	if tt.HasText("检查配置入口") || !tt.HasText("检查尾部配置") {
-		t.Fatalf("newest call did not evict the oldest description: %v", tt.Texts())
+	if !tt.HasText("检查配置入口") || !tt.HasText("检查尾部配置") {
+		t.Fatalf("fifth call should still fit the folded row: %v", tt.Texts())
 	}
 }

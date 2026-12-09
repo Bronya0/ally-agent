@@ -369,6 +369,7 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 	if !gotTerminalEvent {
 		return nil, hasOutput(), errors.New("stream ended without terminal event")
 	}
+	stream.tail.drainCompletedTail()
 	// The terminal output is authoritative and can fill in missing item.done
 	// events from compatible gateways. Reconcile by item id, never by index
 	// alone, before the result is executed or stored for replay.
@@ -604,6 +605,7 @@ func buildOpenAIResponsesRequest(cfg ConfigState, model string, messages []legac
 }
 
 type openAIResponsesSSEStream struct {
+	tail          *idleTimeoutReader
 	callIDs       *toolcall.CallIDFoundry
 	observedUsage *modelUsage
 	diagnostic    *perfAttempt
@@ -764,7 +766,7 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 	if cfg.AuthType == authChatGPTOAuth && resp.Request != nil {
 		authorization = resp.Request.Header.Get("Authorization")
 	}
-	return &openAIResponsesSSEStream{decoder: decoder, authorization: authorization, requestID: resp.Header.Get("x-request-id")}, nil
+	return &openAIResponsesSSEStream{decoder: decoder, tail: reusableSSETail(resp), authorization: authorization, requestID: resp.Header.Get("x-request-id")}, nil
 }
 
 func responseInputItemParamOfFunctionCallOutput(callID, output string) legacyopenai.ResponseFunctionCallOutput {

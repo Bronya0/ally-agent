@@ -369,35 +369,53 @@ func (a *desktop) workspaceAddTrigger(b ui.Element) {
 // drops it below, the folded rail opens it to the right.
 func (a *desktop) workspaceHistoryMenu(place ui.Placement, trigger func(ui.Element)) ui.Element {
 	return uikit.MenuButton(nil, uikit.MenuOptions{
-		Width: 300, MaxHeightPercent: 85, Label: locales.Text("工作区历史菜单"),
+		Width: 300, MaxHeight: 420, MaxHeightPercent: 85, NoScroll: true, Label: locales.Text("工作区历史菜单"),
 		Placement: place,
 	}, trigger, func(m *ui.MenuParts) {
 		// The two entries that create a workspace stay on top while the history
 		// under them scrolls.
-		header := menuPinnedTop()
+		header := menuFixedGroup()
 		header.Children(func() {
 			uikit.MenuItem(m, "add", locales.Text("＋ 添加工作区"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(a.chooseWorkspace)
 			uikit.MenuItem(m, "temporary", locales.Text("临时工作区"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() { a.newConversation("") })
 			divider()
 		})
 		roots := a.workspaceHistoryRoots()
+		// Same-named workspaces carry their path as a subtitle: a tooltip over the
+		// row would cover the entry above it and read as a second highlight.
+		counts := map[string]int{}
 		for _, root := range roots {
-			root := root
-			item := uikit.MenuItem(m, root, filepath.Base(root), uikit.MenuItemOptions{Icon: iconImage("folderopen")}, a.secondaryInk()).
-				Label(locales.Text("打开工作区 ") + root).Style(style.Height(32)).Style(style.Padding(0, 9))
-			uikit.Tooltip(item, root).OnClick(func() { a.openWorkspaceEntry(root) })
-			// The history entry carries the rail's own delete action: both lists
-			// remove the same record, so neither should be the only way to do it.
-			item.Children(func() {
-				del := dangerIconAction("ws-history-del-"+root, locales.Text(workspaceDeleteHint), "close", 18, func() {
-					a.removeWorkspaceHistory(root)
+			counts[filepath.Base(root)]++
+		}
+		rows := menuScrollingRows(85, 420, 90)
+		rows.Children(func() {
+			for _, root := range roots {
+				root := root
+				base := filepath.Base(root)
+				opts := uikit.MenuItemOptions{Icon: iconImage("folderopen")}
+				rowStyles := []style.Attr{style.Padding(0, 9)}
+				if counts[base] > 1 {
+					opts.Subtitle = root
+				} else {
+					rowStyles = append([]style.Attr{style.Height(32)}, rowStyles...)
+				}
+				item := uikit.MenuItem(m, root, base, opts, a.secondaryInk()).
+					Label(locales.Text("打开工作区 ") + root)
+				item.Style(rowStyles...)
+				item.OnClick(func() { a.openWorkspaceEntry(root) })
+				// The history entry carries the rail's own delete action: both lists
+				// remove the same record, so neither should be the only way to do it.
+				item.Children(func() {
+					del := dangerIconAction("ws-history-del-"+root, locales.Text(workspaceDeleteHint), "close", 18, func() {
+						a.removeWorkspaceHistory(root)
+					})
+					railHoverAction(del, hoverOrFocus(item), false)
 				})
-				railHoverAction(del, hoverOrFocus(item), false)
-			})
-		}
-		if len(roots) == 0 {
-			muted(locales.Text("无历史记录"), fsSmall, a.secondaryInk()).Style(style.Padding(padRow))
-		}
+			}
+			if len(roots) == 0 {
+				muted(locales.Text("无历史记录"), fsSmall, a.secondaryInk()).Style(style.Padding(padRow))
+			}
+		})
 	})
 }
 
@@ -712,4 +730,7 @@ func (a *desktop) updateDialog() {
 // avatar or wordmark turns the falling-petal overlay on or off.
 func (a *desktop) togglePetals() {
 	a.petals = !a.petals
+	// The overlay lives in its own retained region: without a revision bump
+	// the mounted layer keeps whatever it built on the previous click.
+	a.touchUI("petals")
 }

@@ -3,6 +3,7 @@ package desktop
 
 import (
 	"ally-dev/desktop/uikit"
+	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	"fmt"
 	"slices"
@@ -79,16 +80,20 @@ func (a *desktop) view() {
 	a.viewRegion("session-rename", a.sessionRenameDialog)
 	a.viewRegion("image-preview", a.imagePreviewDialog)
 	a.viewRegion("petals", a.petalsOverlay)
-	uikit.Messages(a.toastInset())
-}
-
-// toastInset keeps toasts clear of the header and of the visible editor's own rows.
-func (a *desktop) toastInset() float32 {
-	inset := headerBarHeight + fileEditorToolbarHeight + editorTabStripHeight
-	if t := a.current(); !(a.explorer && a.page == "chat" && t != nil && a.hasEditorFiles(t.Workspace)) {
-		inset -= editorTabStripHeight
-	}
-	return float32(inset)
+	bar := c.TitleBar()
+	fileRevision := a.viewRevision("active-file")
+	uikit.Messages(func() float32 {
+		top := max(headerBarHeight, bar.Get().Height)
+		route := a.route.Get()
+		if route.ready && route.page == "chat" && route.fullscreen == nil && route.explorer {
+			fileRevision.Get()
+			if a.activeFile() != nil {
+				// An editor pane stacks its document tabs above its toolbar.
+				top += editorTabStripHeight + fileEditorToolbarHeight
+			}
+		}
+		return top
+	})
 }
 
 // Startup uses the final window shell, without a second logo or animated scene.
@@ -308,12 +313,12 @@ func (a *desktop) chatColumn(width float32) {
 	chatView.Children(func() {
 		a.chatMessages(t, width)
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(chatMaxWidth), s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
-			ui.DynamicOn(func() string { return t.activityValue().Get().ask }, func(ask string) {
-				if ask != "" && len(t.Questions) > 0 {
-					a.askComposer(t)
-				} else {
+			ui.DynamicOn(t.askValue().Get, func(ask *askForm) {
+				if ask == nil {
 					a.composer(t)
+					return
 				}
+				a.askComposer(t, ask, func(req backend.AskSubmitRequest) { a.submitAsk(t, ask, req) })
 			})
 		})
 	})

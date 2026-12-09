@@ -13,7 +13,10 @@ type MenuOptions struct {
 	Placement                                    ui.Placement
 	Label                                        string
 	Instant                                      bool // show an opaque surface without a fade
-	OnPanel                                      func(ui.Element)
+	// NoScroll keeps the panel still and lets a menu place its own scrolling
+	// list, so the scrollbar belongs to the rows rather than the whole surface.
+	NoScroll bool
+	OnPanel  func(ui.Element)
 }
 
 func (o MenuOptions) placement() ui.Placement {
@@ -62,7 +65,11 @@ func MenuPanel(panel ui.Element, o MenuOptions) {
 	if height == 0 {
 		height = 420
 	}
-	panel.Style(s.MaxWidth(s.Percent(90)), s.MaxHeight(height), s.Padding(MenuPanelPadding), s.Overflow(s.Scroll),
+	overflow := s.Scroll
+	if o.NoScroll {
+		overflow = s.ClipY
+	}
+	panel.Style(s.MaxWidth(s.Percent(90)), s.MaxHeight(height), s.Padding(MenuPanelPadding), s.Overflow(overflow),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(RadiusCard))
 	if o.Width > 0 {
 		panel.Style(s.Width(o.Width))

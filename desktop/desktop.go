@@ -49,15 +49,8 @@ type conversation struct {
 	AttachmentImageVersions                           map[string]uint64
 	AttachmentImageJobs                               int
 	AttachmentImagesNeedReload                        bool
-	AskID                                             string
-	// AskCallID ties the open ask to the tool call that asked it: the call reaches
-	// the transcript while it is still streaming, before ask:ready fires, so the
-	// card must not fall back to whatever questions the previous ask left behind.
-	AskCallID string
-	Questions []backend.AskQuestion
-	Answers   []string
-	Selected  []string
-	MD        map[int]*markdown.Options
+	ask                                               *ui.Signal[*askForm]
+	MD                                                map[int]*markdown.Options
 
 	Expanded map[int]bool
 	UI       *chatUI
@@ -973,7 +966,7 @@ func (a *desktop) send(t *conversation, text string) bool {
 		display = locales.Text("附件：") + attachments[0].Name
 	}
 	if len(t.Messages) == 0 {
-		t.Title = short(display, 36)
+		t.Title = short(display, 64)
 	}
 	displayAttachments := attachmentDisplayRows(attachments)
 	invalidateChatSearch(t)

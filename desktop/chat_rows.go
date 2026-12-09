@@ -23,7 +23,8 @@ type chatRow struct {
 // statistics.
 type chatRowsKey struct {
 	historyKey
-	rounds int
+	rounds       int
+	roundVersion uint64
 }
 
 // chatRows answers which rows the transcript draws, in order: one per history
@@ -84,6 +85,9 @@ func (t *conversation) placeRoundStats(st *chatUI) []int {
 			continue
 		}
 		target := transcript.roundStatsIndex(index)
+		if target < 0 {
+			continue
+		}
 		st.RoundAt[target] = index
 		targets = append(targets, target)
 	}
@@ -119,7 +123,7 @@ func (t *conversation) chatRowAt(index int) chatRow {
 }
 
 func (t *conversation) chatRowsKey(st *chatUI) chatRowsKey {
-	return chatRowsKey{historyKey{len(t.Messages), t.historyRev}, len(st.Round)}
+	return chatRowsKey{historyKey{len(t.Messages), t.historyRev}, len(st.Round), st.roundVersion}
 }
 
 func (t *conversation) chatTimeline() *transcriptTimeline {
@@ -142,8 +146,14 @@ func (t *conversation) publishChatRows() {
 	if key == st.timelineRows {
 		return
 	}
+	previous := st.timelineRows
 	st.Timeline.SetRows(t.chatRows())
 	st.timelineRows = key
+	// A completed turn can add or move a footer without changing any list
+	// row identities. Notify the mounted footers independently of SetRows.
+	if key.rounds > 0 || previous.rounds > 0 {
+		st.roundPlacement.Set(key)
+	}
 }
 
 func (t *conversation) mountedToolOwner(index int) int {

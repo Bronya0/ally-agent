@@ -371,89 +371,8 @@ type toolGroupSummaryKey struct {
 	index, windowEnd int
 }
 
-const (
-	// toolGroupVisibleLimit is how many entries a folded row names at once.
-	toolGroupVisibleLimit = 4
-	// toolGroupPreviewLimit keeps one more as the row's tail: it waits at no
-	// width and closes while a newer call opens.
-	toolGroupPreviewLimit = toolGroupVisibleLimit + 1
-)
-
-// headerPush moves an entry's slot between no width and its own width. The row
-// lays the slot out every frame, so the entries beside it and the caret ride
-// the visible content instead of jumping to the final layout first.
-type headerPush struct {
-	width  float32
-	label  string
-	from   float32
-	to     float32
-	start  time.Time
-	moving bool
-}
-
-// headerSlotWidth is the width an entry takes in the row: its left padding, the
-// disclosure icon, and the label at the row's font.
-func headerSlotWidth(leftPad float32, label string) float32 {
-	w := leftPad + 15
-	if label != "" {
-
-		text := ui.ShapeText(label, style.Of(style.FontSize(fsTool), style.Font(appFontFamily)), 0).Width
-		w += gapTight + text
-	}
-	return w
-}
-
-// progress is the share of its own width the slot takes at now, without asking
-// for a frame.
-func (p *headerPush) progress(now time.Time) float32 {
-	if !p.moving {
-		return p.to
-	}
-	t := float32(now.Sub(p.start)) / float32(uikit.PushDuration)
-	if t >= 1 {
-		return p.to
-	}
-	if t < 0 {
-		t = 0
-	}
-	u := 1 - t
-	return p.to - (p.to-p.from)*u*u*u
-}
-
-func (p *headerPush) step(now time.Time) float32 {
-	if !p.moving {
-		return p.to
-	}
-	if uikit.StillMotion() {
-		p.moving = false
-		p.from = p.to
-		return p.to
-	}
-	progress := p.progress(now)
-	if progress == p.to {
-		p.moving = false
-		p.from = p.to
-		return p.to
-	}
-
-	return progress
-}
-
-// startClose turns a slot around from where it is now: a listed entry closes
-// from the width it already has, and one that a burst caught while still
-// opening closes from its current share instead of growing to full width first.
-func (p *headerPush) startClose(now time.Time, laidOut float32) {
-	from := float32(1)
-	if p.moving {
-		from = p.progress(now)
-	} else {
-		p.width = laidOut
-	}
-	p.start, p.from, p.to, p.moving = now, from, 0, true
-}
-
 type toolGroupSummary struct {
-	latest                                      [toolGroupPreviewLimit]int
+	latestPreview                               int
 	end, reads, greps, lists, commands, trimmed int
 	status, lastStatus                          string
 	running, queued                             int
@@ -485,8 +404,11 @@ func groupItem(m map[string]any) toolGroupItem {
 		return toolGroupItem{}
 	}
 	state := toolState(m)
-	awaitingArgs := boolOf(m, "argsStreaming") && (state == "running" || state == "pending")
-	return toolGroupItem{kind: readGrepGroupName(m), state: state, folded: true, trimmed: boolOf(m, "fastCompacted"), previewReady: !awaitingArgs}
+	return toolGroupItem{kind: readGrepGroupName(m), state: state, folded: true, trimmed: boolOf(m, "fastCompacted"), previewReady: toolGroupPreviewReady(m, state)}
+}
+
+func toolGroupPreviewReady(m map[string]any, state string) bool {
+	return !boolOf(m, "argsStreaming") || (state != "running" && state != "pending")
 }
 
 func recordToolGroupChange(t *conversation, index int, before toolGroupItem, m map[string]any) {
@@ -539,16 +461,6 @@ func (s *toolGroupSummary) finish(t *conversation) {
 	}
 }
 
-// Calls can finish streaming in a different order than they were issued.
-// Insert by transcript index, keeping only the newest previewable calls.
-func (s *toolGroupSummary) addPreview(index int) {
-	for slot := len(s.latest) - 1; slot >= 0 && index >= 0; slot-- {
-		if index > s.latest[slot] {
-			index, s.latest[slot] = s.latest[slot], index
-		}
-	}
-}
-
 func appendToolGroupSummary(s *toolGroupSummary, t *conversation, windowEnd int) {
 	for s.end < windowEnd {
 		item := groupItem(t.Messages[s.end])
@@ -557,7 +469,7 @@ func appendToolGroupSummary(s *toolGroupSummary, t *conversation, windowEnd int)
 		}
 		s.count(item, 1)
 		if item.previewReady {
-			s.addPreview(s.end)
+			s.latestPreview = s.end
 		}
 		s.lastStatus = item.state
 		s.end++
@@ -566,10 +478,7 @@ func appendToolGroupSummary(s *toolGroupSummary, t *conversation, windowEnd int)
 }
 
 func summarizeToolGroup(t *conversation, index, windowEnd int) toolGroupSummary {
-	s := toolGroupSummary{end: index, lastStatus: "pending"}
-	for i := range s.latest {
-		s.latest[i] = -1
-	}
+	s := toolGroupSummary{end: index, latestPreview: index - 1, lastStatus: "pending"}
 	appendToolGroupSummary(&s, t, windowEnd)
 	return s
 }
@@ -594,7 +503,8 @@ func cachedToolGroupSummary(memo *memoOf[toolGroupSummaryKey, toolGroupSummary],
 					return summarizeToolGroup(t, key.index, key.windowEnd)
 				}
 				if !change.before.previewReady && change.after.previewReady {
-					s.addPreview(change.index)
+					// Arguments can finish streaming out of call order.
+					s.latestPreview = max(s.latestPreview, change.index)
 				}
 				s.count(change.before, -1)
 				s.count(change.after, 1)
@@ -616,35 +526,7 @@ func cachedToolGroupSummary(memo *memoOf[toolGroupSummaryKey, toolGroupSummary],
 // list and command calls. The head message decides the wording; entries load
 // their output only when opened. a11yLabel prefixes the hidden control label
 // so the header stays findable by tests and assistive tooling.
-// groupHeaderTailWidth leaves room in a folded row for its caret and the gap
-// before it, so a name never runs under the fold's own control. The assumed
-// width is what the row uses before it has been laid out once.
-const (
-	groupHeaderTailWidth    float32 = 28
-	groupHeaderAssumedWidth float32 = 520
-	// groupHeaderChipWidth holds room for the chip reporting a trimmed run, which
-	// shares the row with the entries.
-	groupHeaderChipWidth float32 = 84
-)
-
-// groupHeaderEntryWidth is the room one entry in a folded run asks for: its icon,
-// the gap after it, and its purpose. Widths are counted by script — a wide letter
-// takes a full body size, a narrow one about half — so the row fills up with short
-// names and stops early for long ones, without laying anything out first.
-func groupHeaderEntryWidth(label string) float32 {
-	width := float32(20) // the icon and the gap before the label
-	for _, r := range label {
-		if r < 0x2e80 {
-			width += fsTool * 0.58
-			continue
-		}
-		width += fsTool
-	}
-	return width + gapSection
-}
-
 func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
-	c := ui.Current()
 	if index < 0 || index >= len(t.Messages) || !isFoldableToolGroupItem(t.Messages[index]) {
 		return
 	}
@@ -658,15 +540,8 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	open := t.uiState().ToolOpen[key]
 	container := ui.Column().Key("tool-"+key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2))
 	extra := t.uiState().toolExtra[key]
-	// An open group rebuilds its rows on every frame. Keep one parsed-argument
-	// memo per visible row beside the widget, so each row decodes its JSON only
-	// when that row's raw arguments actually change.
-	entryArgs := new([]argsMemo)
 	if !open {
 		t.uiState().setToolGroupExtra(key, 0)
-		// Releasing the memos together with the rows keeps a long transcript from
-		// holding one decoded map per row of every group the user ever opened.
-		*entryArgs = nil
 	}
 
 	windowEnd := len(t.Messages)
@@ -695,26 +570,16 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	if open {
 		visibleEnd = min(end, index+100+extra)
 	}
-	// A collapsed group draws no rows, so only allocate them when it is open.
+	// Only build detail rows when open. The header can reuse their purposes
+	// instead of decoding the same arguments to measure the previews.
 	var entries []toolGroupEntry
 	if open {
-		if count := visibleEnd - index; len(*entryArgs) > count {
-			// "Show less" drops hidden parsed arguments and their backing slots,
-			// not just the output widgets. The surviving rows keep their memos.
-			kept := make([]argsMemo, count)
-			copy(kept, *entryArgs)
-			*entryArgs = kept
-		}
 		entries = make([]toolGroupEntry, 0, visibleEnd-index)
 		for i := index; i < visibleEnd; i++ {
 			m := t.Messages[i]
 			name := readGrepGroupName(m)
 			state := toolState(m)
-			slot := i - index
-			for len(*entryArgs) <= slot {
-				*entryArgs = append(*entryArgs, argsMemo{})
-			}
-			args := (*entryArgs)[slot].get(str(m, "args"), parseToolArgs)
+			args := parseToolArgs(str(m, "args"))
 			title := toolArgSummary(name, args)
 			if title == "" {
 				// A trimmed card's arguments are gone; its stored title is all that is
@@ -770,138 +635,10 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	}
 
 	container.Children(func() {
-		row := ui.ButtonBase().Key(key+"-header").Style(style.Width(style.Fill), style.Height(24), style.Gap(gapTight), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Label(rowLabel)
+		row := ui.ButtonBase().Key(key+"-header").Style(style.Width(style.Fill), style.Height(24), style.Cursor(style.CursorPointer)).Label(rowLabel)
 		row.Children(func() {
 			toolStatusGutter(groupStatus)
-			// The row names only as many entries as it has room for: a wide window
-			// lists several, a narrow one keeps the newest alone. Nothing is squeezed
-			// into an ellipsis just to make room for one more.
-			budget := row.Bounds().W - groupHeaderTailWidth
-			if row.Bounds().W <= 0 {
-				// The first frame has no width to measure from: start as a card of
-				// ordinary width would, so the row does not paint one entry and then
-				// grow a few more a frame later.
-				budget = groupHeaderAssumedWidth - groupHeaderTailWidth
-			}
-			if trimmed == end-index {
-				// The chip that reports the trimmed run shares the row: its room comes
-				// off the top, or an entry would squeeze it into an ellipsis.
-				budget -= groupHeaderChipWidth
-			}
-			// A row that already laid itself out means the entries are on screen; a
-			// call joining them then opens its slot, while a new group settles.
-			existing := row.Bounds().W > 0
-			now := c.Now()
-			used := float32(0)
-			previews := 0
-			head := true
-			memo := new(memoOf[groupPurposeKey, string])
-
-			for i := len(summary.latest) - 1; i >= 0; i-- {
-				latest := summary.latest[i]
-				if latest < index {
-					continue
-				}
-				m := t.Messages[latest]
-				name := readGrepGroupName(m)
-				category := toolGroupCategory(name)
-				purposeKey := groupPurposeKey{str(m, "args"), str(m, "purpose"), str(m, "purposeField"), name, toolState(m)}
-				label := memo.get(purposeKey, func(key groupPurposeKey) string {
-					if purpose := toolPurpose(m, nil); purpose != "" {
-						return purpose
-					}
-					var args map[string]any
-					if open && latest < visibleEnd {
-						args = (*entryArgs)[latest-index].get(key.args, parseToolArgs)
-					} else {
-						args = parseToolArgs(key.args)
-					}
-					if purpose := toolPurpose(m, args); purpose != "" {
-						return purpose
-					}
-					if key.state == "running" || key.state == "pending" {
-						return ""
-					}
-					return locales.Text(groupPurposeFallbacks[category])
-				})
-				tail := previews >= toolGroupVisibleLimit
-				if !tail {
-					need := groupHeaderEntryWidth(label)
-					if previews == 0 {
-						used = need
-					} else if budget <= 0 || used+need > budget {
-						tail = true
-					} else {
-						used += need
-					}
-				}
-				// The joining call opens its slot and the tail closes its own on the
-				// same clock. Both widths are real layout, so the entries between them
-				// move with the text and the caret stays on the queue's right edge.
-				leftPad := float32(0)
-				if previews > 0 {
-					leftPad = gapSection - gapTight
-				}
-				slot := ui.Row().Key(latest).Style(style.Overflow(style.Clip), style.Gap(gapTight), style.Align(style.Center))
-				if leftPad > 0 {
-
-					slot.Style(style.Padding(0, 0, 0, leftPad))
-				}
-
-				state := new(func() headerPush {
-					start := headerPush{from: 1, to: 1}
-					switch {
-					case tail:
-						start.from, start.to = 0, 0
-					case head && existing:
-						start.label = label
-						start.width = headerSlotWidth(leftPad, label)
-						start.start, start.from, start.to, start.moving = now, 0, 1, true
-					}
-					return start
-				}())
-				if state.moving && !tail && state.label != label {
-					state.label = label
-					state.width = headerSlotWidth(leftPad, label)
-				}
-				if tail && state.to == 1 {
-					state.startClose(now, slot.Bounds().W)
-				}
-				moving := tail || state.moving
-				progress := state.step(now)
-				if moving {
-
-					slot.Style(style.Width(progress * state.width))
-				}
-				if !moving || progress > 0 {
-					slot.Children(func() {
-						disclosureIcon(groupToolIcons[category], a.currentPalette().accent)
-						if label != "" {
-							// While a slot moves it keeps the text at its own width and
-							// clips it, so characters leave or arrive one by one.
-
-							text := ui.Text(label).Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.LineHeight(1.4), style.SingleLine(true))
-							if !moving {
-
-								uikit.Tooltip(text.Style(style.MinWidth(0)).Style(style.Shrink(1)), label)
-							}
-						}
-					})
-				}
-				head = false
-				previews++
-			}
-			if trimmed == end-index {
-				// Nothing in this run kept its body, so opening it shows excerpts; the
-				// chip keeps the report the trimmed cards used to carry one by one.
-				neutralChip(locales.Text(fastCompactChip))
-			}
-			caret := "chevron"
-			if open {
-				caret = "chevrondown"
-			}
-
-			iconGlyph(caret, sizeCaretGroupCard).Style(style.TextColor(a.secondaryInk()))
+			a.toolGroupHeaderContent(t.Messages[index:end], summary.latestPreview-index, entries, open, trimmed == end-index)
 		})
 		row.OnClick(func() {
 			defer t.refreshTranscriptTool(index, -1)
@@ -1602,16 +1339,8 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			case name == "image_generate" || name == "image_edit" || name == "screenshot":
 				// Metadata belongs to the title; captured/generated images remain below.
 			case name == "ask":
-				// 工具调用在模型刚开始输出时就进了正文，ask:ready 要等它真正执行才到；
-				// 这段空档里 t.Questions 还是上一次的问题，照着画就会先闪出一张旧卡
-				// （旧选项、旧文字），过一会儿才换成新的。只允许当前提问所属的那张卡画。
-				owner := t.AskID != "" && len(t.Questions) > 0 &&
-					(t.AskCallID == "" || str(m, "toolCallId") == t.AskCallID)
-				if state == "running" {
-					if owner {
-						a.askComposer(t)
-					}
-				} else {
+				// The live form belongs to the composer, not a virtual transcript row.
+				if state != "running" {
 					toolAskSummary(key, args, result)
 				}
 			case name == "subagent":

@@ -14,10 +14,6 @@ import (
 var groupToolIcons = [4]string{"book", "search", "list", "terminal"}
 var groupPurposeFallbacks = [4]string{"读取文件", "搜索内容", "列出目录", "执行命令"}
 
-type groupPurposeKey struct {
-	args, purpose, field, name, state string
-}
-
 func toolGroupCategory(name string) int {
 	switch name {
 	case "grep":

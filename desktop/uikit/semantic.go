@@ -303,16 +303,19 @@ func Notification(o NotificationOptions) string {
 		Type: notificationTonePrefix + toastTone(o.Tone), Timeout: o.Timeout, Action: o.Action, OnAction: o.OnAction, OnClose: o.OnClose})
 }
 
-func Messages(topInset ...float32) {
-	top := float32(16)
+// Messages mounts the shared toast viewport. The optional inset can read
+// layout signals to keep toasts clear of visible toolbars.
+func Messages(topInset ...func() float32) {
+	const margin = 16
+	top := s.Top(margin)
 	if len(topInset) > 0 {
-		top += topInset[0]
+		top = s.Top(func() float32 { return margin + topInset[0]() })
 	}
 	size := ui.Current().Size()
 	ui.ToastViewportBase(func(v ui.Element) {
 		// The viewport receives hover even when empty. Put the margin outside
 		// its hit box and leave window chrome available while toasts are shown.
-		v.Style(s.Position(s.Absolute), s.Top(top), s.Left(16), s.Right(16), s.Gap(10), s.Align(s.Center))
+		v.Style(s.Position(s.Absolute), top, s.Left(16), s.Right(16), s.Gap(10), s.Align(s.Center))
 	}, func(t ui.ToastParts) {
 		kind, card := strings.CutPrefix(t.Type, notificationTonePrefix)
 		mark, tone := "i", Info

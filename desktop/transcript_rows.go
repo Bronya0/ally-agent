@@ -32,12 +32,12 @@ type transcriptRows struct {
 	t *conversation
 	// Parent identities are retained so an appended child can be attached without
 	// rescanning old records. Only IDs/indices, never message or result maps.
-	cards              map[string]bool
-	agents             map[string]string
-	parentUses         map[string]bool
-	agentUses          map[string]bool
-	users, suggestions []int
-	welcome            bool
+	cards      map[string]bool
+	agents     map[string]string
+	parentUses map[string]bool
+	agentUses  map[string]bool
+	users      []int
+	welcome    bool
 	// children maps a sub-agent card's call id to the rows it draws, in
 	// transcript order.
 	children map[string][]int
@@ -96,9 +96,6 @@ func (r *transcriptRows) attachTail(start int) {
 		if str(m, "role") == "user" {
 			r.users = append(r.users, i)
 		}
-		if toolKind(str(m, "name")) == "suggest" {
-			r.suggestions = append(r.suggestions, i)
-		}
 		if _, ok := m["welcome"]; ok {
 			r.welcome = true
 		}
@@ -119,17 +116,22 @@ func (r *transcriptRows) attachTail(start int) {
 	}
 }
 
+// roundStatsIndex answers where a round's statistics belong: under the last row
+// the round actually draws. A cancelled or silent turn can end on tool records
+// that another row folds in, so the turn's key (its last content message) is not
+// always its last row.
 func (r *transcriptRows) roundStatsIndex(index int) int {
 	next, _ := slices.BinarySearch(r.users, index+1)
 	end := len(r.t.Messages)
 	if next < len(r.users) {
 		end = r.users[next]
 	}
-	n, _ := slices.BinarySearch(r.suggestions, end)
-	if n > 0 && r.suggestions[n-1] > index {
-		return r.suggestions[n-1]
+	for i := end - 1; i >= index; i-- {
+		if r.kindAt(i) != rowSkipped {
+			return i
+		}
 	}
-	return index
+	return -1
 }
 
 // childrenOf lists, in transcript order, the rows the card for callID draws.
@@ -286,16 +288,6 @@ func (r *transcriptRows) toolOwner(index int) int {
 // actually draws starts one.
 func (r *transcriptRows) startsBlock(i int) bool {
 	return r.kindAt(i) != rowSkipped
-}
-
-// roundStatsIfAny keeps a round's statistics when its row is skipped: the
-// numbers belong to the transcript, not to the message that happens to sit
-// there.
-func (a *desktop) roundStatsIfAny(t *conversation, i int, visible bool) {
-	st := t.uiState()
-	if idx, ok := st.RoundAt[i]; ok {
-		a.roundStatsRow(t, idx, st.Round[idx], visible)
-	}
 }
 
 // historyKey identifies one answer to "which rows open a history block": the

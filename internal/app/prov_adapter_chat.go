@@ -246,6 +246,7 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 			if !gotFinishReason && (streamDone == nil || !streamDone.Done()) {
 				return nil, hasOutput(), errChatStreamNoFinishReason
 			}
+			streamDone.drainTail()
 			break
 		}
 		if err != nil {
@@ -278,7 +279,8 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 		}
 		if len(resp.Choices) == 0 {
 			if gotFinishReason && resp.Usage != nil {
-				break // final usage-only chunk; do not wait for the connection tail
+				streamDone.drainTail()
+				break // final usage-only chunk
 			}
 			continue
 		}
