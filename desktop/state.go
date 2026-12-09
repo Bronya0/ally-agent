@@ -296,6 +296,7 @@ type chatUI struct {
 	footer              *ui.Signal[uint64]
 	pickers             *ui.Signal[uint64]
 	plan                *ui.Signal[int64]
+	planOpen            *ui.Signal[bool]
 
 	attachmentRevision *ui.Signal[uint64]
 

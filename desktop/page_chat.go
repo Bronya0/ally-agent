@@ -837,10 +837,15 @@ func (a *desktop) planPanel(t *conversation) {
 			done++
 		}
 	}
-	// The disclosure is MyGo's CollapsibleBase: it owns opening and closing, the
-	// arrow's progress and the expanded state assistive technology reads, so this
-	// only supplies the look of the header and the step list.
-	open := ui.NewSignal(!st.PlanCollapsed)
+	// The disclosure is MyGo's CollapsibleBase: it owns opening and closing and
+	// the expanded state assistive technology reads, so this only supplies the
+	// look of the header and the step list.
+	//
+	// The open state lives in the conversation, not in this build: the panel is
+	// rebuilt on every plan update, and a signal made here would start over at
+	// the persisted value, so a click or a finished plan would snap instead of
+	// animating.
+	open := planOpenSignal(st)
 	ui.Column().Key("plan-"+t.ID).Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(radiusCard), style.Background(style.Palette.Surface)).Children(func() {
 
 		parts := ui.CollapsibleBase(open)
@@ -853,17 +858,29 @@ func (a *desktop) planPanel(t *conversation) {
 				ui.Textf("%d/%d", done, len(steps)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 				ui.Spacer()
 
-				iconGlyph("chevrondown", sizeCaretBlock).Style(style.Rotate(func() float32 {
-					if open.Get() {
+				// The arrow turns with the panel over the same duration, the way
+				// MyGo's own disclosure arrow does, instead of flipping. The tween
+				// is an element local: an Animated outlives neither its owner nor
+				// a rebuild, and one kept in the conversation would freeze
+				// half-turned once its scope is gone.
+				turn := *new(func() *ui.Animated {
+					return ui.AnimateTo(func() float32 {
+						if open.Get() {
+							return 1
+						}
 						return 0
-					}
-					return -90
+					}, ui.Animation{Duration: uikit.DisclosureDuration, Ease: ui.EaseOut})
+				}())
+				iconGlyph("chevrondown", sizeCaretBlock).Key("plan-chevron-" + t.ID).Style(style.Rotate(func() float32 {
+					return -90 * (1 - turn.Get())
 				}))
 			})
 		})
-		parts.Panel(func(panel ui.Element) {
-			panel.Style(uikit.PopupTransition())
-
+		// Reveal is the disclosure motion the rest of the app uses: the room
+		// grows and shrinks with the content. A popup transition belongs on
+		// floating layers, and on an inline panel it leaves the height reserved
+		// at once, so everything below jumps.
+		uikit.Reveal(open, func() {
 			scroll := ui.ScrollView().Key("plan-scroll-"+t.ID).Style(style.MaxHeight(150), style.Gap(gapInline)).Style(style.Padding(0, 6, 4))
 
 			lastScrolledRevision := new(func() int64 { return -1 }())
@@ -907,9 +924,27 @@ func (a *desktop) planPanel(t *conversation) {
 					})
 				}
 			})
-		})
+		}).Key("plan-reveal-" + t.ID)
 		parts.Trigger.OnChange(func() { st.PlanCollapsed = !open.Peek() })
 	})
+}
+
+// planOpenSignal is the panel's disclosure state, made once per conversation
+// from the persisted flag.
+func planOpenSignal(st *chatUI) *ui.Signal[bool] {
+	if st.planOpen == nil {
+		st.planOpen = ui.NewSignal(!st.PlanCollapsed)
+	}
+	return st.planOpen
+}
+
+// setPlanCollapsed keeps the persisted flag and the disclosure signal in step,
+// so a plan that starts or finishes animates instead of snapping.
+func setPlanCollapsed(st *chatUI, collapsed bool) {
+	st.PlanCollapsed = collapsed
+	if st.planOpen != nil {
+		st.planOpen.Set(!collapsed)
+	}
 }
 
 // planMark is the step bullet. Every state occupies the same 9px square: the

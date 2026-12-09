@@ -309,7 +309,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		}
 		t.toolRev++
 		ui.ThinkingBytes = 0
-		ui.PlanCollapsed = true
+		setPlanCollapsed(ui, true)
 		settleRunningToolMessages(t, str(p, "status"), str(p, "error"))
 		a.setConversationBusy(t, false)
 		t.RunID = ""
@@ -577,7 +577,7 @@ func (a *desktop) applyPlanUpdate(p map[string]any) {
 	}
 	for _, t := range a.tabs {
 		if t.ID == sid {
-			t.uiState().PlanCollapsed = complete
+			setPlanCollapsed(t.uiState(), complete)
 		}
 	}
 	a.planRev[sid] = int64(num(p, "revision"))
