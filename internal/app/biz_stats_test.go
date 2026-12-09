@@ -8,6 +8,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"math"
@@ -16,6 +17,40 @@ import (
 	"testing"
 	"time"
 )
+
+func TestMarshalStatsDayMatchesMarshal(t *testing.T) {
+	t.Parallel()
+	records := []statsRecord{
+		{Ts: 1, Model: "model \"quoted\"", Workspace: "/w", InputTokens: 3, OutputTokens: 4, Requests: 1},
+		{Ts: 2, Model: "m2", Workspace: "/w2", SessionID: "s", CacheHitTokens: 7, Requests: 2},
+	}
+	buf := new(bytes.Buffer)
+	got, err := marshalStatsDay(buf, records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := json.Marshal(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("encoded day differs from json.Marshal:\n got %q\nwant %q", got, want)
+	}
+
+	// The buffer is reused: a second, shorter day must not inherit the first
+	// day's bytes.
+	again, err := marshalStatsDay(buf, records[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err = json.Marshal(records[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(again, want) {
+		t.Fatalf("reused buffer kept stale bytes:\n got %q\nwant %q", again, want)
+	}
+}
 
 func TestGetTokenStatsAggregatesDashboard(t *testing.T) {
 	app := NewApp()

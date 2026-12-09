@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package app
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+func TestSessionIndexCacheHandsOutCopies(t *testing.T) {
+	t.Parallel()
+	app := newIsolatedChatTestApp(t)
+	if err := app.SaveSessionIndex(SessionIndexEntry{
+		ID: "cached", Title: "cached", Workspace: "/w", ExtraRoots: []string{"/x"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := app.readSessionIndexLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 1 {
+		t.Fatalf("index has %d entries, want 1", len(first))
+	}
+	// Callers edit what they read: rename, delete and repair all work on the
+	// slice in place, and none of that may reach the cached copy.
+	first[0].Title = "edited by caller"
+	first[0].ExtraRoots[0] = "/edited-by-caller"
+	first = append(first, SessionIndexEntry{ID: "injected"})
+
+	second, err := app.readSessionIndexLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second) != 1 {
+		t.Fatalf("second read has %d entries, want 1", len(second))
+	}
+	if second[0].Title != "cached" || second[0].ExtraRoots[0] != "/x" {
+		t.Fatalf("caller edit reached the cache: %+v", second[0])
+	}
+}
+
+func TestSessionIndexFileMatchesMarshalIndent(t *testing.T) {
+	t.Parallel()
+	app := newIsolatedChatTestApp(t)
+	for _, entry := range []SessionIndexEntry{
+		{ID: "one", Title: "one", Workspace: "/w1", CreatedAt: 10, UpdatedAt: 20},
+		{ID: "two", Title: "two", Workspace: "/w2", CreatedAt: 30, UpdatedAt: 40},
+	} {
+		if err := app.SaveSessionIndex(entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	entries, err := app.readSessionIndexLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := json.MarshalIndent(entries, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(app.sessionIndexPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("index file differs from MarshalIndent output:\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestSessionIndexRecoversAfterUnreadableFile(t *testing.T) {
+	t.Parallel()
+	app := newIsolatedChatTestApp(t)
+	path := app.sessionIndexPath()
+	if err := os.WriteFile(path, []byte("not json at all"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := app.readSessionIndexLocked()
+	if err != nil {
+		t.Fatalf("an unreadable index must degrade, not fail: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("unreadable index returned %d entries, want 0", len(entries))
+	}
+
+	// The degraded result must not be remembered: a healthy file written
+	// afterwards has to reach the next read.
+	if err := os.WriteFile(path, []byte(`[{"id":"back","title":"back","updatedAt":5}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, err = app.readSessionIndexLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].ID != "back" {
+		t.Fatalf("index after recovery = %+v, want the healthy record", entries)
+	}
+}

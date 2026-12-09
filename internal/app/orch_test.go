@@ -956,12 +956,8 @@ func TestContextBreakdownUsesSessionWorkspace(t *testing.T) {
 	if err := app.SaveSessionIndex(SessionIndexEntry{ID: sessionID, Workspace: workspaceB, Title: "B session"}); err != nil {
 		t.Fatalf("SaveSessionIndex: %v", err)
 	}
-	// The override cache must not hide the freshly written index entry.
-	sessionWorkspaceOverridesCache.Lock()
-	sessionWorkspaceOverridesCache.generatedAt = time.Time{}
-	sessionWorkspaceOverridesCache.overrides = nil
-	sessionWorkspaceOverridesCache.Unlock()
-
+	// No cache busting here: the override cache is keyed by the index revision
+	// and file fingerprint, so the entry just written must already be visible.
 	bd := app.getContextBreakdown(sessionID, "")
 	foundB := false
 	for _, part := range bd.SystemPromptParts {

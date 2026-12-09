@@ -8,6 +8,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -304,6 +305,23 @@ func (s *statsRecorder) flushIfDirty() {
 	}
 }
 
+// statsEncodePool reuses the buffer a day file is encoded into. flush rewrites
+// whole day files, so a fresh result slice per flush made the garbage grow with
+// the day's record count; the pooled buffer is sized to the largest day written
+// and reused from then on.
+var statsEncodePool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+// marshalStatsDay encodes one day's records into buf and returns the bytes,
+// which stay valid until the buffer is reused. The bytes match json.Marshal:
+// Encoder only adds a trailing newline, which is trimmed off.
+func marshalStatsDay(buf *bytes.Buffer, records []statsRecord) ([]byte, error) {
+	buf.Reset()
+	if err := json.NewEncoder(buf).Encode(records); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte{'\n'}), nil
+}
+
 // flush writes all day files atomically (tmp + rename). Records added while
 // flushing stay in memory and are written on the next tick.
 func (s *statsRecorder) flush() {
@@ -337,8 +355,10 @@ func (s *statsRecorder) flush() {
 		return
 	}
 	failedDates := make([]string, 0)
+	buf := statsEncodePool.Get().(*bytes.Buffer)
+	defer statsEncodePool.Put(buf)
 	for date, records := range days {
-		data, err := json.Marshal(records)
+		data, err := marshalStatsDay(buf, records)
 		if err != nil {
 			failedDates = append(failedDates, date)
 			continue

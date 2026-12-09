@@ -221,6 +221,7 @@ type App struct {
 	liveCommandContext   map[string]map[string]string // model projection only, while tools/run are in flight
 	sessionMu            sync.Mutex
 	sessionIndexRevision uint64 // guarded by sessionMu; rejects stale background repairs
+	sessionIndexCache    *sessionIndexCache
 	initialized          bool
 	disabledSkills       []string
 	mcpManager           *McpManager
