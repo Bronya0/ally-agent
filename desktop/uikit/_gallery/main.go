@@ -68,7 +68,7 @@ func (g *gallery) view() {
 		})
 	})
 	ui.Dialog(g.dialog, func(panel ui.Element) {
-		uikit.DialogPanel(panel, 360)
+		uikit.DialogPanel(panel.Style(uikit.PopupTransition()), 360)
 		uikit.SectionTitle("对话框")
 		uikit.Action("关闭", uikit.ActionOptions{}).OnClick(func() { g.dialog.Set(false) })
 	})

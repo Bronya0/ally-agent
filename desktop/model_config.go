@@ -180,14 +180,12 @@ func (a *desktop) cloneModel(index int) {
 	a.modelForm.CloneMode = true
 	a.modelForm.CloneSource = modelTitle(a.config.Models[index])
 	a.setSurface(&a.modelForm.Open, true)
-	a.touchUI("models")
 }
 
 // closeChatModelEditor closes the editor and drops the copy hint, so reopening
 // it for 添加 or 编辑 cannot inherit a stale source.
 func (a *desktop) closeChatModelEditor() {
 	a.setSurface(&a.modelForm.Open, false)
-	a.touchUI("models")
 	a.modelForm.CloneMode = false
 	a.modelForm.CloneSource = ""
 	a.cancelOAuthWhenLeaving()
@@ -310,6 +308,7 @@ func (a *desktop) saveModelDraft() {
 	first := a.config.LastUsedModel == nil
 	target := a.current()
 	a.modelSaving = true
+	a.touchUI("model-editor-actions")
 	prevWrite, done := a.configWriteSlot()
 	go func() {
 		defer close(done)
@@ -319,7 +318,7 @@ func (a *desktop) saveModelDraft() {
 		if err == nil {
 			cfg, err = a.core.GetConfig()
 		}
-		a.updateRegions([]string{"models"}, func() {
+		a.updateRegions([]string{"models", "model-editor-actions"}, func() {
 			a.modelSaving = false
 			if err != nil {
 				a.notifyError(err.Error())

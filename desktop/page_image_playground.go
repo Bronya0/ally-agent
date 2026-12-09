@@ -30,11 +30,12 @@ type imageTestResult struct {
 	preview *ui.Bitmap
 }
 type imageModelTest struct {
-	model              backend.ModelIdentity
-	prompt, ratio, err string
-	inputs             []imageTestInput
-	results            []imageTestResult
-	busy               bool
+	model      backend.ModelIdentity
+	ratio, err string
+	prompt     *ui.Signal[string]
+	inputs     []imageTestInput
+	results    []imageTestResult
+	busy       bool
 }
 type preparedTestInput struct {
 	name, dataURL string
@@ -104,6 +105,7 @@ func (a *desktop) chooseImageTestInputs(s *imageModelsState, t *imageModelTest) 
 		return
 	}
 	t.busy = true
+	a.touchUI("image-test-state")
 	count, total := len(t.inputs), 0
 	for _, input := range t.inputs {
 		total += input.size
@@ -114,9 +116,9 @@ func (a *desktop) chooseImageTestInputs(s *imageModelsState, t *imageModelTest) 
 		if err == nil && len(paths) > 0 {
 			prepared, err = readImageTestInputs(paths, count, total)
 		}
-		a.win.Update(func() {
+		a.updateRegions([]string{"image-test-state"}, func() {
 			t.busy = false
-			if s.test != t {
+			if s.test.Peek() != t {
 				return
 			}
 			if err != nil {
@@ -132,37 +134,28 @@ func (a *desktop) chooseImageTestInputs(s *imageModelsState, t *imageModelTest) 
 }
 
 func (a *desktop) runImageModelTest(s *imageModelsState, t *imageModelTest) {
-	if t.busy || s.busy {
+	if t.busy || s.busy.Peek() {
 		return
 	}
-	prompt := strings.TrimSpace(t.prompt)
+	prompt := strings.TrimSpace(t.prompt.Peek())
 	if prompt == "" || utf8.RuneCountInString(prompt) > 16000 {
 		t.err = locales.Text("提示词不能为空，且不能超过 16000 字")
+		a.touchUI("image-test-state")
 		return
 	}
 	images := make([]string, len(t.inputs))
 	for i, in := range t.inputs {
 		images[i] = in.dataURL
 	}
-	value := cloneImages(&s.config)
 	identity := t.model
 	ratio := t.ratio
 	t.busy = true
-	s.busy = true
 	t.err = ""
+	a.touchUI("image-test-state")
 	go func() {
-		err := a.core.SaveNativeImageConfig(value)
-		var cfg backend.ConfigState
-		fresh := false
-		if err == nil {
-			cfg, err = a.core.GetConfig()
-			fresh = err == nil
-		}
-		var result backend.GeneratedImage
+		// This panel tests an already-saved model; it is not another config writer.
+		result, err := a.core.TestImageModel(identity, backend.ImageModelTestRequest{Prompt: prompt, Images: images, AspectRatio: ratio})
 		var preview image.Image
-		if err == nil {
-			result, err = a.core.TestImageModel(identity, backend.ImageModelTestRequest{Prompt: prompt, Images: images, AspectRatio: ratio})
-		}
 		if err == nil {
 			data, e := a.core.ReadNativeGeneratedImage(result.Ref)
 			if e == nil {
@@ -173,15 +166,9 @@ func (a *desktop) runImageModelTest(s *imageModelsState, t *imageModelTest) {
 				}
 			}
 		}
-		a.win.Update(func() {
+		a.updateRegions([]string{"image-test-state"}, func() {
 			t.busy = false
-			s.busy = false
-			if fresh {
-				a.config = cfg
-				s.config = cloneImages(cfg.ImageGeneration)
-				s.resetSelections()
-			}
-			if s.test != t {
+			if s.test.Peek() != t {
 				return
 			}
 			if err != nil {

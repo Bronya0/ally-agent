@@ -31,15 +31,22 @@ func (a *desktop) view() {
 						a.startupBody()
 						return
 					}
-					if route.fullscreen != nil {
-						a.mermaidFullscreenView()
+					if route.page == "models" && route.fullscreen == nil {
+						a.pageContent(c.Size().Peek().Width)
 						return
 					}
-					if route.page == "chat" {
-						a.chatPage(c.Size().Peek().Width)
-						return
-					}
-					a.viewRegion(route.page, func() { a.pageContent(c.Size().Peek().Width) })
+					// Some legacy views still compute concrete colors at mount. Refresh
+					// those views, not the navigation shell, when the palette changes.
+					a.viewRegion("page-appearance", func() {
+						switch {
+						case route.fullscreen != nil:
+							a.mermaidFullscreenView()
+						case route.page == "chat":
+							a.chatPage(c.Size().Peek().Width)
+						default:
+							a.viewRegion(route.page, func() { a.pageContent(c.Size().Peek().Width) })
+						}
+					})
 				})
 			})
 		}
@@ -61,7 +68,7 @@ func (a *desktop) view() {
 			}
 		})
 	})
-	a.viewRegion("git-diff", a.gitDiffDialog)
+	a.gitDiffDialog()
 	a.taskPopupDialog()
 	a.taskLogDialog()
 	a.viewRegion("ssh-auth", a.sshAuthDialog)
@@ -128,7 +135,7 @@ func (a *desktop) panelPage(title, subtitle string, headerActions func(), body f
 		})
 		return
 	}
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	a.pageScroller(pagePane{}).Children(func() {
 
 		ui.Column().Style(s.Padding(padPage, padPage, padPage+8)).Style(s.Gap(gapSection)).Children(func() {
 			if title != "" {
@@ -137,6 +144,22 @@ func (a *desktop) panelPage(title, subtitle string, headerActions func(), body f
 			body()
 		})
 	})
+}
+
+// pagePane identifies the current list or form within a management page.
+// Rebuilding the same pane keeps its place; showing different content starts
+// at the top. Only the active pane owns a scroll state, not a history of panes.
+type pagePane struct {
+	section, query string
+	tab            int
+}
+
+func (a *desktop) pageScroller(pane pagePane) ui.Element {
+	if a.pageScroll == nil || a.pagePane != pane {
+		a.pagePane = pane
+		a.pageScroll = ui.NewScrollState()
+	}
+	return ui.ScrollView().TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0))
 }
 
 // chatPage hosts the conversation column plus the optional explorer.

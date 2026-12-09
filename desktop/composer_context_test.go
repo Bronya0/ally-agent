@@ -6,8 +6,45 @@ import (
 	"testing"
 
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestContextMeterOpensAndUpdatesBeforeFooterIsLoaded(t *testing.T) {
+	conv := &conversation{ID: "context", ContextTokens: 31_200}
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		a.view()
+	}, 1000, 620)
+	t.Cleanup(tt.Close)
+	clickMeter := func() {
+		t.Helper()
+		if err := tt.Click(locales.Text("上下文占用（点击查看明细）")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clickMeter()
+	st := conv.uiState()
+	if !st.ContextOpen || !tt.HasExactText(locales.Text("上下文构成")) {
+		t.Fatal("the first click did not open the panel")
+	}
+	st.FooterLoaded = true
+	st.Breakdown.SystemPrompt = 930
+	conv.publishFooter()
+	tt.Frame()
+	if !st.ContextOpen || !tt.HasExactText(tokenUnits(930)) {
+		t.Fatal("the loaded breakdown did not arrive in the open panel")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if st.ContextOpen || tt.HasExactText(locales.Text("上下文构成")) {
+		t.Fatal("Escape did not close the context panel")
+	}
+	clickMeter()
+	if !st.ContextOpen || !tt.HasExactText(tokenUnits(930)) {
+		t.Fatal("the meter did not reopen the panel")
+	}
+}
 
 // The breakdown is a fixed set of rows, so the panel has to show it whole: a row
 // that ends below the buttons means the list was capped and clipped behind a

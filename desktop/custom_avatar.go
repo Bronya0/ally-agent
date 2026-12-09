@@ -59,10 +59,14 @@ func (a *desktop) chooseCustomAvatar() {
 		return
 	}
 	a.customAvatarBusy = true
+	a.touchUI("settings-custom-avatar")
 	id := a.avatarLoadID
 	dir := a.core.AppDataDir()
 	go func() {
-		defer a.win.Update(func() { a.customAvatarBusy = false })
+		defer a.win.Update(func() {
+			a.customAvatarBusy = false
+			a.touchUI("settings-custom-avatar")
+		})
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: locales.Text("选择欢迎页形象"), Filters: []mygo.FileFilter{{Name: locales.Text("图片"), Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "bmp"}}}})
 		if err != nil {
 			a.fail(err)
@@ -143,6 +147,7 @@ func (a *desktop) deleteCustomAvatar() {
 		return
 	}
 	a.customAvatarBusy = true
+	a.touchUI("settings-custom-avatar")
 	path := filepath.Join(a.core.AppDataDir(), "native-avatar")
 	go func() {
 		err := removeCustomAvatar(path)
@@ -150,6 +155,7 @@ func (a *desktop) deleteCustomAvatar() {
 	}()
 }
 func (a *desktop) finishCustomAvatarDelete(err error) {
+	defer a.touchUI("settings-custom-avatar")
 	a.customAvatarBusy = false
 	if err != nil {
 		a.fail(err)

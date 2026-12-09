@@ -58,3 +58,32 @@ func TestNativeTabsSelectionAndKeyboard(t *testing.T) {
 		t.Fatalf("keyboard: selected=%d changes=%d", selected, changes)
 	}
 }
+
+func TestTabsSignalRetainsSelectionAndKeyboardFocusOnThemeChange(t *testing.T) {
+	selected := ui.NewSignal(0)
+	changes := 0
+	var ctx *ui.Context
+	tt := chineseTester(func() {
+		ctx = ui.Current()
+		TabsSignal(selected, TabOptions{Style: DefaultTabStyle}, "First", "Second", "Third").OnChange(func() { changes++ })
+	}, 420, 100)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("Second"); err != nil {
+		t.Fatal(err)
+	}
+	// Leave the pointer on the selected tab when changing the appearance.
+	theme := ui.DarkTheme()
+	if ctx.Theme().Dark {
+		theme = ui.LightTheme()
+	}
+	ctx.SetTheme(theme)
+	tt.Frame()
+	tab, ok := tt.AccessByRole(ui.RoleTab, "Second")
+	if !ok || !tab.Selected || selected.Peek() != 1 || changes != 1 {
+		t.Fatal("changing the theme changed the selected tab or fired another action")
+	}
+	tt.Key(0, ui.KeyRight)
+	if selected.Peek() != 2 || changes != 2 {
+		t.Fatal("the tab lost keyboard focus after the theme change")
+	}
+}

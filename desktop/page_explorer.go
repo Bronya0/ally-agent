@@ -1096,58 +1096,53 @@ func (a *desktop) gitDiffChoice() *ui.Signal[string] {
 }
 
 func (a *desktop) gitDiffDialog() {
-	c := ui.Current()
-	if !a.filesF.GitOpen {
+	size := ui.Current().Size()
+	uikit.Dialog(a.surfaceSignal(&a.filesF.GitOpen, a.closeGitDiff), widthModalWide, func(panel ui.Element) {
+		panel.Label(locales.Text("Git 改动")).Style(s.Width(func() float32 { return size.Get().Width * 0.9 }),
+			s.Height(func() float32 { return size.Get().Height * 0.85 }))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(gapSection)).Selectable().Children(func() {
+			a.viewRegion("git-diff", a.gitDiffContent)
+		})
+	})
+}
+
+func (a *desktop) gitDiffContent() {
+	data := a.filesF.GitData
+	ui.Row().Style(s.Align(s.Center), s.Gap(gapField), s.Wrap(true)).Children(func() {
+		ui.Text(locales.Text("Git 改动")).Style(s.FontSize(fsDialogTitle), s.FontWeight(s.Bold))
+		if data.Branch != "" {
+			neutralChip(data.Branch)
+		}
+		if data.Truncated {
+			statusBadge(locales.Text("已截断"), "warn")
+		}
+		ui.Spacer()
+		flat(locales.Text("刷新")).Disabled(a.filesF.GitBusy).OnClick(func() { a.loadGitDiff(a.current(), a.filesF.GitRepo, true) })
+		iconAction("git-diff-close", locales.Text("关闭"), "close", 24, a.closeGitDiff)
+	})
+	if a.filesF.GitBusy {
+		busyRow(locales.Text("正在加载 diff…"), a.secondaryInk())
 		return
 	}
-
-	ui.DialogBase(a.surfaceSignal(&a.filesF.GitOpen, a.closeGitDiff), func(backdrop, panel ui.Element) {
-		modalBackdrop(backdrop)
-
-		w, h := c.Size().Get().Width, c.Size().Get().Height
-		modalPanelChrome(panel, w*0.9)
-
-		panel.Style(s.Width(w * 0.9)).Style(s.Height(h * 0.85))
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(gapSection)).Selectable().Children(func() {
-			t := a.current()
-			data := a.filesF.GitData
-			ui.Row().Style(s.Align(s.Center), s.Gap(gapField), s.Wrap(true)).Children(func() {
-				ui.Text(locales.Text("Git 改动")).Style(s.FontSize(fsDialogTitle), s.FontWeight(s.Bold))
-				if data.Branch != "" {
-					neutralChip(data.Branch)
-				}
-				if data.Truncated {
-					statusBadge(locales.Text("已截断"), "warn")
-				}
-				ui.Spacer()
-				flat(locales.Text("刷新")).Disabled(a.filesF.GitBusy).OnClick(func() { a.loadGitDiff(t, a.filesF.GitRepo, true) })
-				iconAction("git-diff-close", locales.Text("关闭"), "close", 24, a.closeGitDiff)
-			})
-			if a.filesF.GitBusy {
-				busyRow(locales.Text("正在加载 diff…"), a.secondaryInk())
-				return
-			}
-			if data.Error != "" {
-				notice("error", data.Error, a.secondaryInk())
-				return
-			}
-			if !data.IsRepo {
-				emptyState(locales.Text("当前目录不是 Git 仓库"), "", a.secondaryInk())
-				return
-			}
-			if len(data.Files) == 0 {
-				emptyState(locales.Text("当前没有 Git 改动"), "", a.secondaryInk())
-				return
-			}
-			choice := a.gitDiffChoice()
-			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(gapSection), s.Align(s.Stretch)).Children(func() {
-				ui.Column().Style(s.Width(s.Percent(30)), s.MinWidth(120), s.MinHeight(0)).Children(func() {
-					a.gitTreeRows(a.filesF.GitTree, data.Files, choice)
-				})
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-					ui.DynamicOn(choice.Get, func(path string) { a.gitDiffFile(data.Files, path) })
-				})
-			})
+	if data.Error != "" {
+		notice("error", data.Error, a.secondaryInk())
+		return
+	}
+	if !data.IsRepo {
+		emptyState(locales.Text("当前目录不是 Git 仓库"), "", a.secondaryInk())
+		return
+	}
+	if len(data.Files) == 0 {
+		emptyState(locales.Text("当前没有 Git 改动"), "", a.secondaryInk())
+		return
+	}
+	choice := a.gitDiffChoice()
+	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(gapSection), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Width(s.Percent(30)), s.MinWidth(120), s.MinHeight(0)).Children(func() {
+			a.gitTreeRows(a.filesF.GitTree, data.Files, choice)
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+			ui.DynamicOn(choice.Get, func(path string) { a.gitDiffFile(data.Files, path) })
 		})
 	})
 }

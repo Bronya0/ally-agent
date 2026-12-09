@@ -269,8 +269,6 @@ const suggestionLabelMix float32 = 0.35
 func suggestionButton(text string, ink ...s.Color) ui.Element {
 	c := ui.Current()
 	button := ui.ButtonBase().Style(s.Height(26), s.Padding(3, 8), s.Radius(radiusSmall), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(text)
-	color := uikit.SecondaryInk(ink).Mix(c.Theme().Text, suggestionLabelMix)
-
 	show := hoverOrFocus(button)
 
 	button.Style(s.Background(s.Transparent)).Style(s.BorderWidth(0), s.BorderColor(s.Transparent))
@@ -280,7 +278,8 @@ func suggestionButton(text string, ink ...s.Color) ui.Element {
 			if show() {
 				return s.Palette.Accent
 			}
-			return color
+			t := c.Theme()
+			return uikit.SecondaryInkOf(t, ink...).Mix(t.Text, suggestionLabelMix)
 		}), s.SingleLine(true))
 	})
 	return button

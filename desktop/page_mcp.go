@@ -198,7 +198,7 @@ func (a *desktop) mcpPageBody() {
 	ui.Row().Key("mcp-pool-overview").Children(func() {
 		a.mcpPoolChip()
 	})
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	a.pageScroller(pagePane{}).Children(func() {
 		ui.Column().Style(s.Gap(gapInline)).Children(func() { a.mcpServerList() })
 	})
 	a.mcpEditorDialog()
@@ -336,7 +336,7 @@ func (a *desktop) mcpPoolChip() {
 	uikit.Tooltip(chip, locales.Text("勾选的工具注入模型上下文，取消勾选即停用；对端新增工具默认启用；下一会话生效，不触发重连。"))
 
 	chip.OnClick(func() {
-		a.mcpF.PoolOpen = !a.mcpF.PoolOpen
+		a.setSurface(&a.mcpF.PoolOpen, !a.mcpF.PoolOpen)
 	})
 	a.popoverPanel(chip, &a.mcpF.PoolOpen, 320, func() {
 		ui.Text(locales.Text("MCP 工具池")).Style(s.FontSize(fsSection), s.FontWeight(s.Bold), s.Padding(gapInline, padCard))

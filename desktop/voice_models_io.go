@@ -136,6 +136,8 @@ func (a *desktop) commitVoiceModels(models []backend.VoiceModelConfig, success s
 		return
 	}
 	s.busy = true
+	a.touchUI("voice-status")
+	a.touchUI("models")
 	previous, done := a.configWriteSlot()
 	next := cloneVoiceModelConfigs(models)
 	go func() {
@@ -146,7 +148,7 @@ func (a *desktop) commitVoiceModels(models []backend.VoiceModelConfig, success s
 		if err == nil {
 			cfg, err = a.core.GetConfig()
 		}
-		a.win.Update(func() {
+		a.updateRegions([]string{"models", "voice-status"}, func() {
 			s.busy = false
 			if err != nil {
 				if restore != nil {
@@ -160,7 +162,7 @@ func (a *desktop) commitVoiceModels(models []backend.VoiceModelConfig, success s
 			// Drop row text for deleted or replaced model records as well.
 			s.lines = nil
 			if closeForm {
-				s.formOpen = false
+				s.formOpen.Set(false)
 			}
 			if a.prefs.VoiceInputEnabled {
 				// The selected model may be gone or may have turned into TTS. Re-running

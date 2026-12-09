@@ -49,7 +49,11 @@ func (a *desktop) publishRoute() {
 	}
 	if a.route != nil {
 		next := a.routeSnapshot()
-		routeChanged := a.route.Peek() != next
+		previous := a.route.Peek()
+		routeChanged := previous != next
+		if previous.page != next.page {
+			a.pageScroll, a.pagePane = nil, pagePane{}
+		}
 		// Tab membership and order can change while the same chat stays mounted.
 		tabsChanged := !slices.Equal(a.viewTabs, a.tabs)
 		if tabsChanged {
@@ -105,11 +109,16 @@ func (a *desktop) publishViewPrefs() {
 	}
 	previous, next := a.viewPrefs, a.viewPrefsSnapshot()
 	a.viewPrefs = next
+	if previous.palette != next.palette {
+		a.touchUI("theme")
+		a.touchUI("rail")
+		a.touchUI("page-appearance")
+		a.touchUI("models")
+	}
 	if previous != next {
-		if previous.palette != next.palette {
-			a.touchUI("theme")
-		}
 		a.touchUI("header")
+	}
+	if previous.top != next.top || previous.expanded != next.expanded {
 		a.touchUI("shell")
 	}
 }

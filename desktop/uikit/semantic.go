@@ -20,38 +20,30 @@ const (
 	Error
 )
 
-func ToneColor(tone Tone) s.Color {
-	c := ui.Current()
-	return ToneColorForTheme(c.Theme(), tone)
-}
+var (
+	infoTone    = s.LightDark(s.Hex("#4869c8"), s.Hex("#8da8f0"))
+	successTone = s.LightDark(s.Hex("#127b56"), s.Hex("#72c9a5"))
+	warningTone = s.LightDark(s.Hex("#9b6218"), s.Hex("#dfb36d"))
+	errorTone   = s.LightDark(s.Hex("#be405f"), s.Hex("#ed96ab"))
+)
 
-func ToneColorForTheme(t *ui.Theme, tone Tone) s.Color {
+func ToneColor(tone Tone) s.Color {
 	switch tone {
 	case Primary:
-		return t.Accent
+		return s.Palette.Accent
 	case Info:
-		if t.Dark {
-			return s.Hex("#8da8f0")
-		}
-		return s.Hex("#4869c8")
+		return infoTone
 	case Success:
-		if t.Dark {
-			return s.Hex("#72c9a5")
-		}
-		return s.Hex("#127b56")
+		return successTone
 	case Warning:
-		if t.Dark {
-			return s.Hex("#dfb36d")
-		}
-		return s.Hex("#9b6218")
+		return warningTone
 	case Error:
-		if t.Dark {
-			return s.Hex("#ed96ab")
-		}
-		return s.Hex("#be405f")
+		return errorTone
 	}
-	return t.Text
+	return s.Palette.Text
 }
+
+func ToneColorForTheme(t *ui.Theme, tone Tone) s.Color { return t.Resolve(ToneColor(tone)) }
 
 type ActionStyle uint8
 
@@ -89,16 +81,9 @@ func actionParts(label string, o ActionOptions) (ui.Element, ui.Element) {
 	return actionPartsOn(ui.ButtonBase(), label, o)
 }
 
-func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.Element) {
-	t := ui.Current().Theme()
-	h := float32(34)
-	if o.Small {
-		h = 28
-	}
-	r := float32(3)
-	if o.Round || o.Circle {
-		r = h / 2
-	}
+type actionColors struct{ ink, fill, edge, hover, pressed s.Color }
+
+func actionPalette(t *ui.Theme, o ActionOptions) actionColors {
 	ink := ToneColorForTheme(t, o.Tone)
 	fill, edge := ink.Alpha(0.13), s.Transparent
 	if o.Tone == Default || o.Style == Tertiary {
@@ -123,12 +108,30 @@ func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.
 	if o.Tone == Primary {
 		ink = accentText(t, ink)
 	}
+	return actionColors{ink, fill, edge, hover, pressed}
+}
+
+func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.Element) {
+	c := ui.Current()
+	h := float32(34)
+	if o.Small {
+		h = 28
+	}
+	r := float32(3)
+	if o.Round || o.Circle {
+		r = h / 2
+	}
+	colors := ui.NewMemo(func() actionColors { return actionPalette(c.Theme(), o) })
 	b.Label(label).Disabled(o.Disabled || o.Loading).Style(s.AlignSelf(s.Start), s.NoShrink(true),
 		s.Cursor(s.CursorPointer), s.Height(h), s.Padding(0, 14), s.Gap(7), s.Radius(r),
-		s.BorderWidth(1), s.BorderColor(edge), s.Background(fill), s.TextColor(ink), ColorTransition())
-	if !o.Disabled && !o.Loading {
-		b.Style(s.Hover(s.Background(hover)), s.Pressed(s.Background(pressed)))
-	}
+		s.BorderWidth(1), ColorTransition(), s.Dynamic(func() s.Attr {
+			p := colors.Get()
+			base := s.Of(s.BorderColor(p.edge), s.Background(p.fill), s.TextColor(p.ink))
+			if o.Disabled || o.Loading {
+				return base
+			}
+			return s.Of(base, s.Hover(s.Background(p.hover)), s.Pressed(s.Background(p.pressed)))
+		}))
 	if o.Circle {
 		b.Style(s.Width(h), s.Padding(0))
 	}
@@ -146,7 +149,7 @@ func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.
 		}
 		if o.Loading {
 			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Spinner().Style(s.Width(14), s.Height(14), s.TextColor(ink))
+				ui.Spinner().Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color { return colors.Get().ink }))
 			})
 		}
 	})
@@ -180,12 +183,14 @@ func ColorTag(label string, o TagOptions) ui.Element {
 	if o.Tone == Default {
 		fill = s.Palette.Text.Alpha(0.04)
 		edge = s.Palette.Border
-	} else if o.Tone == Primary {
-		ink = accentText(c.Theme(), ink)
 	}
-	return colorTag(label, o, ink, fill, edge, h, r)
+	textInk := s.TextColor(ink)
+	if o.Tone == Primary {
+		textInk = s.TextColor(func() s.Color { t := c.Theme(); return accentText(t, t.Resolve(ink)) })
+	}
+	return colorTag(label, o, textInk, fill, edge, h, r)
 }
-func colorTag(label string, o TagOptions, ink, fill, edge s.Color, h, r float32) ui.Element {
+func colorTag(label string, o TagOptions, textInk s.Attr, fill, edge s.Color, h, r float32) ui.Element {
 	pad, font := float32(7), FontSmall
 	if o.Compact {
 		pad, font = 5, FontCaption
@@ -197,11 +202,11 @@ func colorTag(label string, o TagOptions, ink, fill, edge s.Color, h, r float32)
 	}
 	return e.Children(func() {
 		if o.Icon != nil {
-			ui.Icon(o.Icon).Style(s.Width(14), s.Height(14), s.TextColor(ink))
+			ui.Icon(o.Icon).Style(s.Width(14), s.Height(14), textInk)
 		}
-		ui.Text(label).Style(s.FontSize(font), s.TextColor(ink), s.SingleLine(true))
+		ui.Text(label).Style(s.FontSize(font), textInk, s.SingleLine(true))
 		if o.OnClose != nil {
-			ui.ButtonBase().Key("close").Style(s.Width(16), s.Height(16), s.Cursor(s.CursorPointer)).Label(kitText("移除 ") + label).OnClick(o.OnClose).Children(func() { ui.Text("×").Style(s.TextColor(ink)) })
+			ui.ButtonBase().Key("close").Style(s.Width(16), s.Height(16), s.Cursor(s.CursorPointer)).Label(kitText("移除 ") + label).OnClick(o.OnClose).Children(func() { ui.Text("×").Style(textInk) })
 		}
 	})
 }

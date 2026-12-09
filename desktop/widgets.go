@@ -185,16 +185,16 @@ func choiceSwatch(key, text string, selected bool, tone style.Color) ui.Element 
 }
 
 func choiceChip(key, text string, selected bool, tone style.Color, toneInk bool) ui.Element {
+	return choiceChipOn(ui.ButtonBase().Checked(selected), key, text, tone, toneInk)
+}
 
-	b := ui.ButtonBase().Key(key).Label(text).Style(style.Height(heightControl), style.Padding(0, 8), style.Gap(gapTight), style.Radius(radiusControl), style.Hover(style.Background(style.Palette.SurfaceHover)))
-	if selected {
-		b.Style(style.Background(selectionFill(tone)), style.TextColor(tone))
-	}
-	return b.Children(func() {
+func choiceChipOn(el ui.Element, key, text string, tone style.Color, toneInk bool) ui.Element {
+	return el.Key(key).Label(text).Style(style.Height(heightControl), style.Padding(0, 8), style.Gap(gapTight),
+		style.Radius(radiusControl), style.Cursor(style.CursorPointer), uikit.ChoiceColors(tone)).Children(func() {
 		if toneInk {
 			ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(tone))
 		}
-		ui.Text(text).Style(style.FontSize(fsSmall), style.SingleLine(true))
+		ui.Text(text).Style(style.FontSize(fsSmall), style.SingleLine(true)).Unselectable()
 	})
 }
 
@@ -511,13 +511,17 @@ func (a *desktop) scrollSubTabs(id string, selected *int, changed func(), labels
 }
 
 func (a *desktop) scrollTabsStyle(id string, selected *int, o uikit.TabOptions, changed func(), labels ...string) {
+	a.scrollTabStrip(id, func(gesture *uikit.TabGesture) {
+		o.Gesture = gesture
+		uikit.TabsWithOptions(selected, o, labels...).Key("tabs").OnChange(changed)
+	})
+}
+
+func (a *desktop) scrollTabStrip(id string, build func(*uikit.TabGesture)) {
 	strip := a.tabStripOf(id)
 	strip.gesture.OnMove = strip.pan
-	o.Gesture = &strip.gesture
 	ui.Box().Key(id).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
-		tabScroller(strip).Style(style.Width(style.Fill)).Children(func() {
-			uikit.TabsWithOptions(selected, o, labels...).Key("tabs").OnChange(changed)
-		})
+		tabScroller(strip).Style(style.Width(style.Fill)).Children(func() { build(&strip.gesture) })
 	})
 }
 
@@ -588,64 +592,45 @@ func statusBadge(text, status string) ui.Element {
 
 // ---- Dialog scaffolding --------------------------------------------------
 
-// modalBackdrop dims the window behind every dialog.
-func modalBackdrop(backdrop ui.Element) {
-
-	backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.48))).Style(uikit.PopupTransition())
-}
-
-// modalPanelChrome styles a dialog panel; favours a shared look with one
-// call. The Transition tracks the panel by its position among the overlay
-// children, which is stable: each dialog's panel is its overlay's content.
-func modalPanelChrome(panel ui.Element, width float32) {
-	uikit.DialogPanel(panel, width)
-}
-
 func (a *desktop) modalCard(open *bool, width float32, build func(), onDismiss ...func()) {
-	size := ui.Current().Size()
-	ui.DialogBase(a.surfaceSignal(open, onDismiss...), func(backdrop, panel ui.Element) {
-		modalBackdrop(backdrop)
-		modalPanelChrome(panel, width)
+	uikit.Dialog(a.surfaceSignal(open, onDismiss...), width, func(ui.Element) { modalBody(build) })
+}
 
-		ui.ScrollView().Style(style.MaxHeight(func() float32 { return max(120, size.Get().Height-92) })).Children(func() {
-			ui.Column().Style(style.Gap(gapSection)).Selectable().Children(build)
-		})
+func modalBody(build func()) {
+	size := ui.Current().Size()
+	ui.ScrollView().Style(style.MaxHeight(func() float32 { return max(120, size.Get().Height-92) })).Children(func() {
+		ui.Column().Style(style.Gap(gapSection)).Selectable().Children(build)
 	})
 }
 
 // formDialog pins the title and actions while only the form body scrolls.
 func (a *desktop) formDialog(open *bool, width, preferredHeight float32, title, subtitle string, body, actions func(), onClose ...func()) {
-	c := ui.Current()
+	visible := a.surfaceSignal(open, onClose...)
+	uikit.Dialog(visible, width, func(panel ui.Element) {
+		formPanel(panel, preferredHeight, title, subtitle, func() { visible.Set(false) }, body, actions)
+	})
+}
 
-	_, h := c.Size().Get().Width, c.Size().Get().Height
-	ui.DialogBase(a.surfaceSignal(open, onClose...), func(backdrop, panel ui.Element) {
-		modalBackdrop(backdrop)
-		modalPanelChrome(panel, width)
-
-		panel.Style(style.Height(min(max(preferredHeight, h*0.65), max(240, h*0.88))))
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Selectable().Children(func() {
-
-			ui.Row().Style(style.NoShrink(true), style.Gap(gapField), style.Align(style.Center)).Style(style.Padding(8, 8, 10)).Children(func() {
-				ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-					ui.Text(title).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
-					if subtitle != "" {
-						fieldNote(subtitle)
-					}
-				})
-				iconAction("dialog-close-"+title, locales.Text("关闭"), "close", 24, func() {
-					a.setSurface(open, false)
-					if len(onClose) > 0 {
-						onClose[0]()
-					}
-				})
+func formPanel(panel ui.Element, preferredHeight float32, title, subtitle string, close, body, actions func()) {
+	size := ui.Current().Size()
+	panel.Label(title).Style(style.Height(func() float32 {
+		h := size.Get().Height
+		return min(max(preferredHeight, h*0.65), max(240, h*0.88))
+	}))
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Selectable().Children(func() {
+		ui.Row().Style(style.NoShrink(true), style.Gap(gapField), style.Align(style.Center), style.Padding(8, 8, 10)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+				ui.Text(title).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
+				if subtitle != "" {
+					fieldNote(subtitle)
+				}
 			})
-			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-
-				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(16)).Style(style.Padding(0, 8, 10)).Children(body)
-			})
-
-			ui.Row().Style(style.NoShrink(true), style.Gap(gapField), style.Justify(style.End)).Style(style.Padding(10, 8, 8)).Children(actions)
+			iconAction("dialog-close", locales.Text("关闭"), "close", 24, close)
 		})
+		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapSection), style.Padding(0, 8, 10)).Children(body)
+		})
+		ui.Row().Style(style.NoShrink(true), style.Gap(gapField), style.Justify(style.End), style.Padding(10, 8, 8)).Children(actions)
 	})
 }
 

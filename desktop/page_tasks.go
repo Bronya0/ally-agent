@@ -160,7 +160,11 @@ func (a *desktop) tasksPageBody() {
 		fmt.Sprintf(locales.Text("定时任务 (%d/%d)"), runningTasks, len(tasks)),
 	}
 	a.scrollTabs("tasks-tabs", &a.tasksF.Tab, func() { a.touchUI("tasks") }, tabs...)
-	ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+	scope := ""
+	if a.tasksF.Scope == 0 {
+		scope = workspace
+	}
+	a.pageScroller(pagePane{section: scope, tab: a.tasksF.Tab}).Children(func() {
 		ui.Column().Style(style.Gap(gapInline)).Children(func() {
 			if a.tasksF.Tab == 0 {
 				a.servicesSection(workspace)

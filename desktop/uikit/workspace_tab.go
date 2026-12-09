@@ -7,7 +7,7 @@ import (
 
 // WorkspaceTab keeps the status and close slots the same size in every state.
 func WorkspaceTab(label, tip string, active, busy, canClose bool, closeIcon *ui.SVG, activate, close func(), gesture *TabGesture, secondary ...s.Color) ui.Element {
-	t := ui.Current().Theme()
+	c := ui.Current()
 	hover := ui.NewSignal(false)
 	row := ui.ButtonBase().Group().Label(label).Style(s.Height(44), s.NoShrink(true), s.MinWidth(64), s.MaxWidth(220),
 		s.Padding(0, GapSection), s.Gap(5), s.Align(s.Center), s.Radius(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.BorderWidth(0)).
@@ -20,10 +20,10 @@ func WorkspaceTab(label, tip string, active, busy, canClose bool, closeIcon *ui.
 		gesture.Watch(row)
 	}
 	if active {
-		row.Draw(func(p *ui.Painter, r ui.Rect) { paintWorkspaceTab(p, r, t.Background) })
+		row.Draw(func(p *ui.Painter, r ui.Rect) { paintWorkspaceTab(p, r, s.Palette.Background) })
 	} else {
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Fill(ui.Rect{X: r.X + r.W - 1, Y: r.Y + 14, W: 1, H: 16}, t.Border, 0)
+			p.Fill(ui.Rect{X: r.X + r.W - 1, Y: r.Y + 14, W: 1, H: 16}, s.Palette.Border, 0)
 		})
 	}
 	if tip == "" {
@@ -35,21 +35,24 @@ func WorkspaceTab(label, tip string, active, busy, canClose bool, closeIcon *ui.
 	Tooltip(row, tip)
 	row.Children(func() {
 		if !active {
-			fill := t.Surface.Mix(t.Accent, 0.28)
-			if t.Dark {
-				fill = t.Surface.Mix(t.Accent, 0.22)
-			}
 			ui.Box().Key("hover").PassThrough(true).Style(s.Position(s.Absolute), s.Left(4), s.Right(4), s.Top(6), s.Bottom(6),
-				s.Radius(8), s.Background(s.Transparent), s.GroupHover(s.Background(fill)), ColorTransition())
+				s.Radius(8), s.Background(s.Transparent), ColorTransition(), s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					weight := float32(0.28)
+					if t.Dark {
+						weight = 0.22
+					}
+					return s.GroupHover(s.Background(t.Surface.Mix(t.Accent, weight)))
+				}))
 		}
 		dot := s.Transparent
 		if busy {
-			dot = t.Accent
+			dot = s.Palette.Accent
 		}
 		ui.Box().Key("status").Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), s.Background(dot), ColorTransition())
-		ink := SecondaryInkOf(t, secondary...)
+		ink := SecondaryInk(secondary)
 		if active {
-			ink = t.Text
+			ink = s.Palette.Text
 		}
 		ui.Text(label).Key("title").Style(s.Grow(1), s.MinWidth(0), s.FontSize(FontSmall), s.FontWeight(500), s.SingleLine(true),
 			s.TextColor(ink), s.GroupHover(s.TextColor(s.Palette.Text)), ColorTransition()).Unselectable()

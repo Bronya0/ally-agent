@@ -47,7 +47,6 @@ func Popup(panel ui.Element) {
 }
 
 func option(item ui.Element, text string, selected func() bool, ink ...s.Color) {
-	theme := ui.Current().Theme()
 	label := text
 	if label == "" {
 		label = kitText("自动")
@@ -56,7 +55,7 @@ func option(item ui.Element, text string, selected func() bool, ink ...s.Color) 
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.SurfaceHover)),
 		s.Checked(s.Background(s.Palette.SurfaceHover)), ColorTransition(),
-		s.When(selected, s.Background(SelectedFill(theme.Accent)), s.TextColor(s.Palette.Accent)))
+		s.When(selected, s.Background(SelectedFill(s.Palette.Accent)), s.TextColor(s.Palette.Accent)))
 	item.Children(func() {
 		ui.Text(label).Style(s.FontSize(FontBody), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 			s.When(selected, s.FontWeight(600))).Unselectable()
@@ -202,20 +201,34 @@ func ComboboxFieldStatus(value string, options []string, label, placeholder stri
 }
 
 func OptionGroup() ui.Element {
-	t := ui.Current().Theme()
-	return ui.Row().Style(s.AlignSelf(s.Start), s.MaxWidth(s.Percent(100)), s.Wrap(true), s.Padding(3), s.Gap(3), s.Radius(Radius),
-		s.Background(t.SurfaceHover.Alpha(0.45)), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	return ui.Row().Style(OptionGroupStyle())
+}
+
+// OptionGroupStyle also styles the track of a native radio group.
+func OptionGroupStyle() s.Attr {
+	return s.Of(s.Direction(s.Horizontal), s.AlignSelf(s.Start), s.MaxWidth(s.Percent(100)), s.Wrap(true), s.Padding(3), s.Gap(3), s.Radius(Radius),
+		s.Background(s.Palette.SurfaceHover.Alpha(0.45)), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+}
+
+// ChoiceColors follows the native checked state. Checked takes precedence over
+// Hover, so leaving the pointer on a newly selected item cannot mask its tint.
+func ChoiceColors(tone s.Color, secondary ...s.Color) s.Attr {
+	c := ui.Current()
+	return s.Of(s.TextColor(SecondaryInk(secondary)),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Checked(s.Background(SelectedFill(tone)), s.TextColor(accentText(t, t.Resolve(tone))))
+		}), ColorTransition())
 }
 
 func OptionChrome(e ui.Element, selected bool, tone s.Color, secondary ...s.Color) s.Color {
-	ink := SecondaryInk(secondary)
-	fill := s.Transparent
+	e.Checked(selected).Style(s.Height(28), s.Padding(0, 10), s.Radius(5), s.Cursor(s.CursorPointer), ChoiceColors(tone, secondary...))
 	if selected {
-		fill, ink = SelectedFill(tone), accentText(ui.Current().Theme(), tone)
+		t := ui.Untrack(ui.Current().Theme) // compatibility return value; the applied style stays live
+		return accentText(t, t.Resolve(tone))
 	}
-	e.Style(s.Height(28), s.Padding(0, 10), s.Radius(5), s.Cursor(s.CursorPointer), s.Background(fill),
-		s.Hover(s.Background(s.Palette.SurfaceHover)), s.TextColor(ink), ColorTransition())
-	return ink
+	return SecondaryInk(secondary)
 }
 
 func Segmented(selected *int, labels ...string) ui.Element {
@@ -225,13 +238,12 @@ func Segmented(selected *int, labels ...string) ui.Element {
 func SegmentedInk(selected *int, ink []s.Color, labels ...string) ui.Element {
 	value, commit := Bind(selected)
 	parts := ui.SegmentedBase(value)
-	parts.Group.OnChange(commit).Style(s.Padding(3), s.Gap(3), s.Radius(Radius), s.Background(s.Palette.SurfaceHover),
+	colors := ChoiceColors(s.Palette.Accent, ink...)
+	parts.Group.OnChange(commit).Style(s.Padding(3), s.Gap(3), s.Radius(Radius), s.Background(s.Palette.Surface),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
-		for i, label := range labels {
+		for _, label := range labels {
 			item := parts.Segment().Label(label).Style(s.MinWidth(48), s.Height(28), s.Padding(0, 10), s.Radius(5),
-				s.Cursor(s.CursorPointer), s.TextColor(SecondaryInk(ink)), s.Hover(s.Background(s.Palette.SurfaceHover)),
-				s.When(func() bool { return value.Get() == i }, s.Background(SelectedFill(ui.Current().Theme().Accent)), s.TextColor(s.Palette.Accent)),
-				ColorTransition())
+				s.Cursor(s.CursorPointer), colors)
 			item.Children(func() { ui.Text(label).Style(s.FontSize(FontBody), s.SingleLine(true)).Unselectable() })
 		}
 	})
@@ -264,12 +276,13 @@ func TextArea(value *string, placeholder string, height float32) ui.Element {
 	return Area(value).Placeholder(placeholder).Style(s.Width(s.Fill), s.NoShrink(true), s.FontSize(FontBody), s.Height(height))
 }
 
+// DialogPanel styles the surface; the caller chooses whether it animates.
 func DialogPanel(panel ui.Element, width float32) {
 	size := ui.Current().Size()
 	panel.Style(s.Width(func() float32 { w := size.Get().Width; return min(max(width, w*0.55), w*0.92) }),
 		s.MaxWidth(func() float32 { return max(200, size.Get().Width-24) }), s.MaxHeight(func() float32 { return max(180, size.Get().Height*0.9) }),
 		s.Padding(14), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8),
-		s.Shadow(s.BoxShadow{Y: 10, Blur: 30, Color: s.RGBA(0, 0, 0, 0.25)}), PopupTransition())
+		s.Shadow(s.BoxShadow{Y: 10, Blur: 30, Color: s.RGBA(0, 0, 0, 0.25)}))
 }
 
 // FieldStatus is visual; the host owns validation and its explanation.
@@ -284,19 +297,22 @@ const (
 func InputChrome(e ui.Element) ui.Element { return InputChromeStatus(e, FieldNormal) }
 
 func InputChromeStatus(e ui.Element, status FieldStatus) ui.Element {
-	t := ui.Current().Theme()
-	border, hover, focus := t.Border, t.Border.Mix(t.Text, 0.18), t.Accent
-	switch status {
-	case FieldWarning:
-		border = WarningInk(t)
-		hover, focus = border, border
-	case FieldError:
-		border = t.Danger
-		hover, focus = border, border
-	}
-	return e.Style(s.MinWidth(0), s.BorderWidth(1), s.BorderColor(border), s.Background(s.Palette.SurfaceHover),
-		s.Radius(Radius), s.FontSize(FontBody), s.TextColor(s.Palette.Text),
-		s.Hover(s.BorderColor(hover)), s.Focused(s.BorderColor(focus)), s.FocusWithin(s.BorderColor(focus)), ColorTransition())
+	c := ui.Current()
+	return e.Style(s.MinWidth(0), s.BorderWidth(1), s.Background(s.Palette.SurfaceHover),
+		s.Radius(Radius), s.FontSize(FontBody), s.TextColor(s.Palette.Text), ColorTransition(),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			border, hover, focus := t.Border, t.Border.Mix(t.Text, 0.18), t.Accent
+			switch status {
+			case FieldWarning:
+				border = WarningInk(t)
+				hover, focus = border, border
+			case FieldError:
+				border = t.Danger
+				hover, focus = border, border
+			}
+			return s.Of(s.BorderColor(border), s.Hover(s.BorderColor(hover)), s.Focused(s.BorderColor(focus)), s.FocusWithin(s.BorderColor(focus)))
+		}))
 }
 
 func Input(value *string) *ui.TextInputElement { return InputStatus(value, FieldNormal) }

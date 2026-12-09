@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
 	"ally-dev/resources"
 	"encoding/json"
@@ -65,20 +66,15 @@ func (a *desktop) releaseNotesMarkdown(options **markdown.Options, scope string)
 }
 
 func (a *desktop) releaseNotesDialog() {
-	c := ui.Current()
 	if !a.upd.ReleaseOpen {
 		return
 	}
-
-	_, h := c.Size().Get().Width, c.Size().Get().Height
-
-	ui.DialogBase(a.surfaceSignal(&a.upd.ReleaseOpen, a.closeReleaseNotes), func(backdrop, panel ui.Element) {
-		modalBackdrop(backdrop)
-		modalPanelChrome(panel, widthModalWide)
+	size := ui.Current().Size()
+	uikit.Dialog(a.surfaceSignal(&a.upd.ReleaseOpen, a.closeReleaseNotes), widthModalWide, func(ui.Element) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(gapSection)).Selectable().Children(func() {
 			modalTitle(locales.Text("本次更新"), locales.Text("版本 ")+a.upd.ReleaseVer+locales.Text(" · 新版本首次启动时显示一次"))
 
-			ui.ScrollView().Key("release-notes-scroll").Style(s.Width(s.Fill), s.MinHeight(0), s.MaxHeight(min(560, h*0.62))).Label(locales.Text("版本亮点正文")).Children(func() {
+			ui.ScrollView().Key("release-notes-scroll").Style(s.Width(s.Fill), s.MinHeight(0), s.MaxHeight(func() float32 { return min(560, size.Get().Height*0.62) })).Label(locales.Text("版本亮点正文")).Children(func() {
 				a.releaseNotesMarkdown(&a.upd.ReleaseDialogMD, "release-notes-dialog-markdown")
 			})
 			modalActions(func() {

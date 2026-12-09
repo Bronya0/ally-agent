@@ -115,6 +115,7 @@ type desktop struct {
 	customAvatar                            *ui.Bitmap
 	customAvatarAvailable                   bool
 	customAvatarBusy                        bool
+	avatarChoice                            *ui.Signal[string]
 	avatarStyle                             string
 	avatarPoses                             map[string]*ui.Bitmap
 	avatarLoadID                            uint64
@@ -139,6 +140,8 @@ type desktop struct {
 	route                                   *ui.Signal[desktopRoute]
 	viewTabs                                []*conversation
 	viewPrefs                               viewPreferences
+	pageScroll                              *ui.ScrollState
+	pagePane                                pagePane
 	noticeDeadlines                         map[string]time.Time
 	noticeRecent                            map[string]time.Time
 	noticeSequence                          uint64
@@ -146,7 +149,7 @@ type desktop struct {
 	petals                                  bool
 	ShowAllMessages                         bool
 	modelSearch                             string
-	modelTabIdx                             int
+	modelTab                                *ui.Signal[int]
 	modelProvider                           string
 	modelProviderPreset                     string
 	modelProviderModel                      string
@@ -239,7 +242,6 @@ type desktop struct {
 	media                                               workspaceMediaState
 	mediaPlayback                                       map[string]*workspaceMediaState
 	fileEpoch                                           int
-	modelTab                                            string
 	modelSaving                                         bool
 	modelKeys                                           []string
 	modelHeaders                                        string

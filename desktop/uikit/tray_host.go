@@ -322,7 +322,8 @@ func (t *TrayHost) ToggleMenu() {
 					theme = custom
 				}
 			}
-			c.SetTheme(theme.WithPreferences(c.Preferences()))
+			// Each flyout is created with the current host theme and system preferences.
+			c.SetTheme(theme.WithPreferences(ui.Untrack(c.Preferences)))
 			c.Root().Style(s.Background(s.Transparent))
 
 			open := ui.NewSignal(p.open)

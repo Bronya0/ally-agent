@@ -46,6 +46,10 @@ func (a *desktop) sshPageBody() {
 		a.sshEditorDialog()
 		return
 	}
+	group := ""
+	if len(groups) > 0 {
+		group = groups[0]
+	}
 	if len(groups) > 1 {
 		index := 0
 		for i, g := range groups {
@@ -63,8 +67,9 @@ func (a *desktop) sshPageBody() {
 		}, sshGroupLabels(groups)...)
 		a.sshF.GroupName = groups[index]
 		a.sshF.Group = index
+		group = groups[index]
 	}
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	a.pageScroller(pagePane{section: group}).Children(func() {
 		ui.Column().Style(s.Gap(gapInline)).Children(func() {
 			a.viewRegion("ssh-results", func() { a.sshResults(groups) })
 		})

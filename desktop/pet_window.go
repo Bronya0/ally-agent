@@ -38,6 +38,10 @@ type petRuntime struct {
 }
 
 func (a *desktop) petSettings() {
+	a.viewRegion("settings-pet", a.petSettingsCard)
+}
+
+func (a *desktop) petSettingsCard() {
 	a.settingsCard("settings-pet", locales.Text("桌面宠物"), locales.Text("跟随欢迎页形象；拖动身体调整位置，单击头部摸摸头，右键打开菜单。"), func() {
 		a.settingsSwitch("pet-enabled", locales.Text("显示桌面宠物"), "", &a.prefs.Pet.Enabled).OnChange(func() {
 			a.setPetEnabled(a.prefs.Pet.Enabled)
@@ -135,6 +139,7 @@ func (a *desktop) openPet() {
 		}
 		a.prefs.Pet.Enabled = false
 		a.savePrefs()
+		a.touchUI("settings-pet")
 		if a.win != nil {
 
 			a.win.Invalidate()
@@ -147,7 +152,7 @@ func (a *desktop) openPet() {
 
 func (a *desktop) setPetEnabled(enabled bool) {
 	a.prefs.Pet.Enabled = enabled
-	defer a.touchUI("settings")
+	defer a.touchUI("settings-pet")
 	if enabled {
 		a.openPet()
 	} else {
@@ -160,6 +165,7 @@ func (a *desktop) setPetSize(size int) {
 	a.prefs.Pet.Size = max(120, min(280, size))
 	a.resizePet()
 	a.savePrefs()
+	a.touchUI("settings-pet")
 }
 
 func (a *desktop) setPetChatter(enabled bool) {

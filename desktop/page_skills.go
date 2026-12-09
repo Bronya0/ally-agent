@@ -74,6 +74,7 @@ func (a *desktop) skillsPageBody() {
 			func(i int) skillListKey { return skillListKeyFor(a.skills[i]) },
 			func() skillList { return buildSkillList(a.skills, a.skillsF.Search) })
 		filtered := data.indices
+		active := ""
 		if len(a.skills) > 0 {
 			labels, ids := data.labels, data.sources
 			if len(ids) > 0 {
@@ -91,11 +92,11 @@ func (a *desktop) skillsPageBody() {
 					a.skillsF.sourceIDs = ids
 					a.touchUI("skill-results")
 				}, labels...)
-				active := ids[index]
+				active = ids[index]
 				filtered = data.groups[active]
 			}
 		}
-		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		a.pageScroller(pagePane{section: active, query: a.skillsF.Search}).Children(func() {
 			ui.Column().Style(style.Gap(gapInline)).Children(func() {
 				if a.skillsF.Loading && len(a.skills) == 0 {
 					busyRow(locales.Text("正在读取技能…"), a.secondaryInk())

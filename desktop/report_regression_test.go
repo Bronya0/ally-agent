@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -187,13 +188,26 @@ func TestAttachmentLoadingReportsRejectedImage(t *testing.T) {
 }
 
 func TestImageModelTestDismissalReleasesResults(t *testing.T) {
-	s := &imageModelsState{testOpen: true, test: &imageModelTest{inputs: []imageTestInput{{dataURL: "large input"}}, results: []imageTestResult{{}}}}
-	a := &desktop{imageModels: s}
+	a := &desktop{}
+	a.ensureImageModels()
+	s := a.imageModels
+	s.openTest(backend.ModelIdentity{ProviderName: "fixture", Model: "image"})
+	s.test.Peek().inputs = []imageTestInput{{dataURL: "large input"}}
+	s.test.Peek().results = []imageTestResult{{}}
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.imageModelTestDialog() }, 900, 700)
+	t.Cleanup(tt.Close)
 	tt.Frame()
+	if action, ok := tt.AccessByRole(ui.RoleButton, locales.Text("图生图")); !ok || !action.Disabled {
+		t.Fatal("an empty prompt must not be submitted")
+	}
+	clickModelRole(t, tt, ui.RoleTextField, "提示词")
+	tt.Type("fixture prompt")
+	if action, ok := tt.AccessByRole(ui.RoleButton, locales.Text("图生图")); !ok || action.Disabled {
+		t.Fatal("typing a prompt did not enable the mounted action")
+	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if s.testOpen || s.test != nil {
+	if s.test.Peek() != nil {
 		t.Fatal("closed test dialog retained images")
 	}
 }

@@ -106,11 +106,22 @@ func decodeAvatarStyle(style string) map[string]*ui.Bitmap {
 	return result
 }
 
+func (a *desktop) avatarSelection() *ui.Signal[string] {
+	if a.avatarChoice == nil {
+		a.avatarChoice = ui.NewSignal(a.prefs.Avatar)
+	}
+	return a.avatarChoice
+}
+
 func (a *desktop) selectAvatarStyle(style string) {
 	if style != "custom" {
 		a.customAvatar = nil
 	}
 	a.prefs.Avatar = style
+	if a.avatarChoice != nil {
+		a.avatarChoice.Set(style)
+	}
+	a.touchUI("settings-pet")
 	a.savePrefs()
 	a.avatarLoadID++
 	id := a.avatarLoadID
@@ -123,7 +134,7 @@ func (a *desktop) selectAvatarStyle(style string) {
 			a.win.Update(func() {
 				if !a.closing && id == a.avatarLoadID {
 					a.customAvatar = bitmap
-					a.invalidatePet()
+					a.invalidateAvatar()
 				}
 			})
 		}()
@@ -137,7 +148,7 @@ func (a *desktop) selectAvatarStyle(style string) {
 		a.win.Update(func() {
 			if !a.closing && id == a.avatarLoadID {
 				a.avatarPoses = poses
-				a.invalidatePet()
+				a.invalidateAvatar()
 			} else {
 				releaseAvatarPoses(poses)
 			}

@@ -24,8 +24,8 @@ type TabOptions struct {
 	// Gesture, if set, collects the press on a tab, so the strip around the
 	// tabs can pan with it: MyGo's wheel and press only know the axes an
 	// element scrolls, and a strip overflowing sideways has to be dragged
-	// by its owner. TabNative does not expose individual tabs and does not
-	// support this gesture; use a kit-drawn style for drag-to-pan strips.
+	// by its owner. TabNative leaves the stock interaction unchanged; use a
+	// kit-drawn style for drag-to-pan strips.
 	Gesture *TabGesture
 }
 
@@ -96,34 +96,45 @@ func TabsWithOptions(selected *int, o TabOptions, labels ...string) ui.Element {
 
 func tabsWithInk(selected *int, o TabOptions, secondary s.Color, labels ...string) ui.Element {
 	v, commit := Bind(selected)
+	return tabsSignal(v, o, secondary, labels...).OnChange(commit)
+}
+
+// TabsSignal binds an existing selection directly; it also follows changes
+// from outside the tab bar without replacing the focused tab.
+func TabsSignal(selected *ui.Signal[int], o TabOptions, labels ...string) ui.Element {
+	return tabsSignal(selected, o, SecondaryInk(nil), labels...)
+}
+
+func tabsSignal(v *ui.Signal[int], o TabOptions, secondary s.Color, labels ...string) ui.Element {
 	if o.Style == TabNative {
-		return ui.Tabs(v, labels...).Element.OnChange(commit)
+		return ui.Tabs(v, labels...).Element
 	}
 	parts := ui.TabsBase(v)
-	t := ui.Current().Theme()
-	track := parts.List.OnChange(commit).Style(s.AlignSelf(s.Start), s.NoShrink(true))
+	track := parts.List.Style(s.AlignSelf(s.Start), s.NoShrink(true))
 	if o.Style == TabSegmented && !o.Secondary {
-		track.Style(s.Padding(3), s.Gap(2), s.Radius(7), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.SurfaceHover))
+		track.Style(s.Padding(3), s.Gap(2), s.Radius(7), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface))
 	} else if o.Style == TabLine && !o.Secondary {
 		track.Style(s.Gap(14), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
 	} else {
 		track.Style(s.Gap(GapTight))
 	}
+	var chrome s.Attr
+	switch {
+	case o.Style == TabSegmented:
+		chrome = s.Of(s.Radius(4), ChoiceColors(s.Palette.Accent, secondary))
+	case o.Secondary:
+		chrome = s.Of(s.Radius(0), s.Padding(0, 3), s.TextColor(secondary), s.Hover(s.TextColor(s.Palette.Text)),
+			s.Checked(s.TextColor(s.Palette.Accent)), ColorTransition())
+	default:
+		chrome = s.Of(s.Radius(0), s.Height(36), s.Padding(0, 4), s.TextColor(secondary), s.Hover(s.TextColor(s.Palette.Text)),
+			s.BorderWidth(0, 0, 2, 0), s.BorderColor(s.Transparent),
+			s.Checked(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)), ColorTransition())
+	}
 	return track.Children(func() {
-		for i, label := range labels {
-			tab := parts.Tab().Label(label).Style(s.NoShrink(true), s.Height(28), s.Padding(0, GapSection), s.Cursor(s.CursorPointer),
-				s.TextColor(secondary), s.Hover(s.TextColor(s.Palette.Text)), ColorTransition(),
-				s.When(func() bool { return v.Get() == i }, s.TextColor(accentText(t, t.Accent))))
+		for _, label := range labels {
+			tab := parts.Tab().Label(label).Style(s.NoShrink(true), s.Height(28), s.Padding(0, GapSection), s.Cursor(s.CursorPointer), chrome)
 			if o.Gesture != nil {
 				o.Gesture.Watch(tab)
-			}
-			if o.Style == TabSegmented {
-				tab.Style(s.Radius(4), s.Hover(s.Background(s.Palette.SurfaceHover)), s.When(func() bool { return v.Get() == i }, s.Background(SelectedFill(t.Accent))))
-			} else if o.Secondary {
-				tab.Style(s.Radius(0), s.Padding(0, 3))
-			} else {
-				tab.Style(s.Radius(0), s.Height(36), s.Padding(0, 4), s.BorderWidth(0, 0, 2, 0), s.BorderColor(s.Transparent),
-					s.When(func() bool { return v.Get() == i }, s.BorderColor(s.Palette.Accent)))
 			}
 			tab.Children(func() {
 				ui.Text(label).Style(s.FontSize(FontSmall), s.FontWeight(500), s.SingleLine(true)).Unselectable()

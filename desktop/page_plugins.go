@@ -135,7 +135,7 @@ func (a *desktop) exportPlugin(p backend.PluginInfo, includeData bool) {
 }
 
 func (a *desktop) deletePlugin(p backend.PluginInfo, purge bool) {
-	a.pluginsF.DeleteOpen = false
+	a.setSurface(&a.pluginsF.DeleteOpen, false)
 	a.pluginAction(func() (string, error) {
 		err := a.core.DeletePlugin(p.ID, purge)
 		return locales.Text("已删除插件 ") + pluginName(p), err
@@ -170,7 +170,7 @@ func (a *desktop) pluginsPageBody() {
 		a.pluginEmptyState()
 		return
 	}
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	a.pageScroller(pagePane{}).Children(func() {
 		ui.Column().Style(s.Gap(gapField)).Children(func() {
 			for _, p := range a.plugins {
 				p := p
@@ -245,7 +245,7 @@ func (a *desktop) pluginRow(p backend.PluginInfo) {
 			cardDanger(locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() {
 				a.pluginsF.DeleteID = p.ID
 				a.pluginsF.Purge = false
-				a.pluginsF.DeleteOpen = true
+				a.setSurface(&a.pluginsF.DeleteOpen, true)
 			})
 		})
 		if p.Description != "" {
@@ -289,23 +289,20 @@ func pluginMeta(p backend.PluginInfo) string {
 }
 
 func (a *desktop) pluginDeleteDialog() {
-	if !a.pluginsF.DeleteOpen {
-		return
-	}
-	target := backend.PluginInfo{}
-	for _, p := range a.plugins {
-		if p.ID == a.pluginsF.DeleteID {
-			target = p
-			break
-		}
-	}
 	a.modalCard(&a.pluginsF.DeleteOpen, widthModalSmall, func() {
+		target := backend.PluginInfo{}
+		for _, p := range a.plugins {
+			if p.ID == a.pluginsF.DeleteID {
+				target = p
+				break
+			}
+		}
 		modalTitle(locales.Text("删除插件 ")+pluginName(target), locales.Text("删除后侧栏入口会一并消失；重新导入同一个包即可恢复。"))
 
 		uikit.Checkbox(&a.pluginsF.Purge, locales.Text("同时删除插件自己保存的数据（账号、令牌等）")).Key("plugin-purge")
 		fieldNote(locales.Text("不勾选时，重装插件可继续使用原有数据。"), a.secondaryInk())
 		modalActions(func() {
-			flat(locales.Text("取消")).OnClick(func() { a.pluginsF.DeleteOpen = false })
+			flat(locales.Text("取消")).OnClick(func() { a.setSurface(&a.pluginsF.DeleteOpen, false) })
 			dangerButton(locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() { a.deletePlugin(target, a.pluginsF.Purge) })
 		})
 	})

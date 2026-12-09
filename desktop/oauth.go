@@ -55,7 +55,7 @@ func (a *desktop) cancelOAuthWhenLeaving() {
 }
 
 func (a *desktop) changeModelAuth(value string) {
-	defer a.touchUI("models")
+	defer a.touchUI("model-editor")
 	// A different auth path means a different endpoint, so the fetched model
 	// list of the previous one must not stay in the dropdown.
 	a.invalidateModelFetch()
@@ -94,9 +94,10 @@ func (a *desktop) loadOAuthAccounts() {
 	o.epoch++
 	epoch := o.epoch
 	o.loading = true
+	a.touchUI("model-editor")
 	go func() {
 		accounts, err := a.core.GetChatGPTAccounts()
-		a.updateRegions([]string{"models"}, func() {
+		a.updateRegions([]string{"model-editor"}, func() {
 			if a.oauth != o || o.epoch != epoch || a.closing {
 				return
 			}
@@ -172,9 +173,10 @@ func (a *desktop) fetchOAuthModels(id string) {
 		return
 	}
 	o.loading = true
+	a.touchUI("model-editor")
 	go func() {
 		models, err := a.core.FetchChatGPTModels(id)
-		a.updateRegions([]string{"models"}, func() {
+		a.updateRegions([]string{"model-editor"}, func() {
 			if a.oauth != o || o.epoch != epoch || a.modelDraft.OAuthAccountID != id || a.closing {
 				return
 			}
@@ -203,13 +205,14 @@ func (a *desktop) loginOAuth(id string, enablePlan bool) {
 	o.loading = false
 	o.models = nil
 	o.notice = locales.Text("请在浏览器完成授权…")
+	a.touchUI("model-editor")
 	go func() {
 		account, err := a.core.LoginChatGPT(id, enablePlan)
 		var accounts []chatgpt.Account
 		if err == nil {
 			accounts, err = a.core.GetChatGPTAccounts()
 		}
-		a.updateRegions([]string{"models"}, func() {
+		a.updateRegions([]string{"model-editor"}, func() {
 			if a.oauth != o || o.epoch != epoch || a.closing {
 				return
 			}
@@ -248,13 +251,14 @@ func (a *desktop) logoutOAuth() {
 	o.loggingOut = true
 	o.loading = false
 	o.models = nil
+	a.touchUI("model-editor")
 	go func() {
 		result, err := a.core.LogoutChatGPT(id)
 		var accounts []chatgpt.Account
 		if err == nil {
 			accounts, err = a.core.GetChatGPTAccounts()
 		}
-		a.updateRegions([]string{"models"}, func() {
+		a.updateRegions([]string{"model-editor"}, func() {
 			if a.oauth != o || o.epoch != epoch || a.closing {
 				return
 			}

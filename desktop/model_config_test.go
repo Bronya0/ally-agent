@@ -48,7 +48,8 @@ func TestModelEditorListsEveryStoredAPIFormat(t *testing.T) {
 }
 
 func TestImageModelEditorKeyRowsAndAdvancedDraft(t *testing.T) {
-	a := &desktop{prefs: defaultPrefs(), imageModels: &imageModelsState{}}
+	a := &desktop{prefs: defaultPrefs()}
+	a.ensureImageModels()
 	state := a.imageModels
 	state.openForm(-1)
 	tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.imageModelDialog() }, 1000, 860)
@@ -77,7 +78,7 @@ func TestImageModelEditorKeyRowsAndAdvancedDraft(t *testing.T) {
 		t.Fatal("the model editor did not expand advanced fields")
 	}
 	click("取消")
-	if state.formOpen || tt.HasExactText(locales.Text("添加生图模型")) {
+	if state.formOpen.Peek() || tt.HasExactText(locales.Text("添加生图模型")) {
 		t.Fatal("cancelling left the editor visible")
 	}
 }

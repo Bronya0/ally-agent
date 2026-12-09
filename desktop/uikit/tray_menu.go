@@ -173,7 +173,6 @@ func trayMenuRow(row ui.Element, entry TrayMenuEntry, height float32) ui.Element
 
 	row.Style(s.Width(s.Fill)).Style(s.Height(height)).Style(s.NoShrink(true)).Style(s.Padding(0, trayMenuRowPad)).
 		Style(s.Gap(trayMenuIconGap)).Style(s.Radius(RadiusSmall)).Label(label).Disabled(entry.Disabled)
-	theme := c.Theme()
 	row.Style(s.TextColor(s.Palette.Text), s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)),
 		s.Focused(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)), ColorTransition()).Children(func() {
 		switch {
@@ -187,11 +186,11 @@ func trayMenuRow(row ui.Element, entry TrayMenuEntry, height float32) ui.Element
 		case entry.Icon != nil:
 			ui.Icon(entry.Icon).Style(s.Width(trayMenuIconSize), s.Height(trayMenuIconSize), s.NoShrink(true))
 		}
-		text := ui.Text(entry.Label).Style(s.FontSize(theme.FontSize), s.SingleLine(true), s.MinWidth(0))
+		text := ui.Text(entry.Label).Style(s.SingleLine(true), s.MinWidth(0))
 		if hasChildren {
 
 			text.Style(s.Grow(1))
-			ui.Text("›").Style(s.FontSize(theme.FontSize+3), s.NoShrink(true))
+			ui.Text("›").Style(s.FontSize(func() float32 { return c.Theme().FontSize + 3 }), s.NoShrink(true))
 		}
 	})
 	return row
@@ -201,7 +200,8 @@ func trayMenuRow(row ui.Element, entry TrayMenuEntry, height float32) ui.Element
 // keeps English/CJK labels intact without shaping text again on every hover.
 func (m *trayMenuMeasure) measure(entries []TrayMenuEntry) {
 	c := ui.Current()
-	t := c.Theme()
+	// The flyout measures each menu when it opens, against that session’s font.
+	t := ui.Untrack(c.Theme)
 	changed := m.font != t.Font || m.fontSize != t.FontSize || m.locale != c.Locale() || len(m.labels) != len(entries)
 	if !changed {
 		for i, entry := range entries {

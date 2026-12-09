@@ -873,6 +873,7 @@ func (a *desktop) composerInfoBar(t *conversation) {
 	ui.Row().Key("composer-footer").Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(26),
 		style.NoShrink(true), style.Gap(2), style.Align(style.Center)).Children(func() {
 		ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBarItems(t) })
+		a.contextUsage(t)
 	})
 }
 
@@ -908,7 +909,6 @@ func (a *desktop) composerInfoBarItems(t *conversation) {
 	})
 	a.sshChip(t)
 	a.gitButton(t)
-	a.contextUsage(t)
 }
 
 func (a *desktop) modelSelector(t *conversation) {
@@ -1509,10 +1509,9 @@ func (a *desktop) gitButton(t *conversation) {
 		})
 	}
 	openRepo := func(path string) {
-		a.setSurface(&a.filesF.GitOpen, true)
-		a.touchUI("git-diff")
 		a.filesF.GitRepo = path
 		a.gitDiffChoice().Set("")
+		a.setSurface(&a.filesF.GitOpen, true)
 		a.loadGitDiff(t, path)
 	}
 
@@ -1523,7 +1522,7 @@ func (a *desktop) gitButton(t *conversation) {
 		return
 	}
 
-	uikit.MenuButton(nil, uikit.MenuOptions{Width: 320, MaxHeight: 260}, trigger, func(m *ui.MenuParts) {
+	uikit.MenuButton(nil, uikit.MenuOptions{Width: 320, MaxHeight: 260, Instant: true}, trigger, func(m *ui.MenuParts) {
 		for _, repo := range git.Repos {
 			repo := repo
 			gitRepoMenuItem(m.Item().Key(repo.Path), repo, a.secondaryInk()).OnClick(func() { openRepo(repo.Path) })
@@ -1569,8 +1568,14 @@ func gitRepoStatusChip(label string, tone uikit.Tone) {
 // Leave room for both schema rows and expanded prompt parts before scrolling.
 const contextBreakdownHeight float32 = 420
 
-func (a *desktop) contextUsage(t *conversation) {
-	c := ui.Current()
+var contextUsageNormal = style.LightDark(style.Hex("#287b4d"), style.Hex("#69a982"))
+
+type contextMeter struct {
+	label string
+	color style.Color
+}
+
+func (a *desktop) contextMeter(t *conversation) contextMeter {
 	st := t.uiState()
 	window := 0
 	for _, model := range a.config.Models {
@@ -1587,10 +1592,7 @@ func (a *desktop) contextUsage(t *conversation) {
 	if st.FooterLoaded || used > 0 {
 		label = fmt.Sprintf("%s %s", pctOf(used, window), fmtK(used))
 	}
-	color := style.Hex("#69a982")
-	if !c.Theme().Dark {
-		color = style.Hex("#287b4d")
-	}
+	color := contextUsageNormal
 	ratio := 0.0
 	if window > 0 {
 		ratio = float64(used) / float64(window)
@@ -1601,90 +1603,107 @@ func (a *desktop) contextUsage(t *conversation) {
 	case ratio > 0.2:
 		color = style.Palette.Warning
 	}
-	btn, labelEl := composerFlatParts(label)
-	// The colour goes on the label itself: a TextColor on the button never reaches
-	// it, which is why the meter used to sit at one muted grey whatever the ratio.
-	labelEl.Style(style.TextColor(fadeColor(labelEl, "context-tone", color)))
-	btn = uikit.Tooltip(btn.Style(style.SingleLine(true)).Style(style.NoShrink(true)).Style(style.NoWrap(true)), locales.Text("上下文占用（点击查看明细）"))
-	if !st.FooterLoaded {
-		btn.OnClick(func() { a.refreshSessionFooter(t) })
-		return
-	}
-	btn.OnClick(func() { st.ContextOpen = !st.ContextOpen })
+	return contextMeter{label, color}
+}
 
-	ui.PopoverBase(btn, a.surfaceSignal(&st.ContextOpen), func(panel ui.Element) {
-		uikit.MenuPanel(panel, uikit.MenuOptions{Width: 300, MaxHeight: contextBreakdownHeight + 120})
-
-		panel.Style(uikit.PopupTransition())
-		// Keep actions outside the bounded breakdown scroll. Expanded tool lists
-		// have their own native virtual scrolling, independent of history length.
-
-		panel.Style(style.MaxHeight(
-
-			style.Percent(85)))
-
-		panel.Style(style.Direction(style.Vertical)).Label(locales.Text("上下文占用明细"))
-		b := st.Breakdown
+func (a *desktop) contextUsage(t *conversation) {
+	st := t.uiState()
+	footer := t.footerValue()
+	meter := ui.NewMemo(func() contextMeter { footer.Get(); return a.contextMeter(t) })
+	label := locales.Text("上下文占用（点击查看明细）")
+	btn := ui.ButtonBase().Key("context-meter").Label(label).Style(style.Height(uikit.ButtonHeightSmall), style.Padding(1, 6),
+		style.NoShrink(true), style.Radius(radiusSmall), style.Cursor(style.CursorPointer), style.Hover(style.Background(style.Palette.SurfaceHover)), uikit.ColorTransition())
+	btn.Children(func() {
+		ui.Text(func() string { return meter.Get().label }).Style(style.FontSize(uikit.ButtonFontSmall), style.SingleLine(true),
+			style.TextColor(func() style.Color { return meter.Get().color })).Unselectable()
+	})
+	uikit.Tooltip(btn, label)
+	open := a.surfaceSignal(&st.ContextOpen)
+	btn.OnClick(func() {
+		show := !open.Peek()
+		a.setSurface(&st.ContextOpen, show)
+		if show && !st.FooterLoaded && !st.FooterBusy {
+			a.refreshSessionFooter(t)
+		}
+	})
+	ui.PopoverBase(btn, open, func(panel ui.Element) {
+		uikit.MenuPanel(panel, uikit.MenuOptions{Width: 300, MaxHeight: contextBreakdownHeight + 120, MaxHeightPercent: 85})
+		panel.Style(style.Direction(style.Vertical), uikit.PopupTransition()).Label(locales.Text("上下文占用明细"))
 		ui.Text(locales.Text("上下文构成")).Style(style.FontSize(fsSection), style.FontWeight(style.Bold), style.Padding(gapInline, padCard))
-		ui.ScrollView().Style(style.MaxHeight(contextBreakdownHeight)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Padding(4, 10), style.Gap(gapInline)).Children(func() {
-				// The prompt's own sections are detail, and the message kinds below are
-				// the rows that actually grow, so the sections start folded behind the
-				// total they add up to.
-				ui.Column().Key("context-prompt-group").Style(style.Width(style.Fill)).Children(func() {
-					promptOpen := ui.NewSignal(st.PromptPartsOpen)
-					contextPartFold("system-prompt", locales.Text("预加载上下文"), b.SystemPrompt, promptOpen, func(open bool) { st.PromptPartsOpen = open }, a.secondaryInk())
-					uikit.Reveal(promptOpen, func() {
-
-						ui.Column().Style(style.Width(style.Fill), style.Gap(gapInline)).Style(style.Padding(gapInline, 0, 0)).Children(func() {
-							for _, part := range b.SystemPromptParts {
-								if part.Tokens > 0 {
-									contextPart("  · "+locales.Text(part.Label), part.Tokens, a.secondaryInk())
-								}
-							}
-						})
-					}).Key("context-prompt-parts")
-
-				})
-				a.contextToolSchemas(st)
-				contextPart(locales.Text("MCP 工具池"), b.MCPCatalog, a.secondaryInk())
-				a.contextWorkspaceHandoff(st)
-				contextPart(locales.Text("用户提问"), b.UserMessages, a.secondaryInk())
-				contextPart(locales.Text("AI 回复"), b.AssistantMsgs, a.secondaryInk())
-				a.contextToolUsage(st)
-				if b.Reasoning > 0 {
-					contextPart(locales.Text("思考内容"), b.Reasoning, a.secondaryInk())
-				}
-
-				ui.Textf(locales.Text("累计输入 %s / 输出 %s"), tokenUnits(st.Usage.InputTokens), tokenUnits(st.Usage.OutputTokens)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
-			})
-		})
-		divider()
-
-		ui.Column().Style(style.Width(style.Fill), style.NoShrink(true), style.Gap(gapField)).Style(style.Padding(4, 10, 6)).Children(func() {
-			// Two rows of two buttons.
-			ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.Gap(gapField)).Children(func() {
-				contextCompactButton("context-compact", locales.Text("压缩上下文"), true, t.Busy || st.CompactBusy, locales.Text("压缩对话上下文，用摘要替换历史消息"), func() {
-					st.ContextOpen = false
-					a.compact(t, false)
-				}, a.secondaryInk())
-				contextCompactButton("context-fast-compact", locales.Text("压缩上下文(快速)"), true, t.Busy || st.CompactBusy, locales.Text("保留最近一轮完整任务，旧工具只留目的与结果元信息，移除旧推理，不调用模型"), func() {
-					st.ContextOpen = false
-					a.compact(t, true)
-				}, a.secondaryInk())
-			})
-			ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.Gap(gapField)).Children(func() {
-				contextCompactButton("context-lessons", locales.Text("压缩教训"), false, t.Busy, locales.Text("压缩并总结项目经验教训"), func() {
-					st.ContextOpen = false
-					a.send(t, locales.Text("请压缩并总结这个项目的经验教训（LESSONS.md）。"))
-				}, a.secondaryInk())
-				contextCompactButton("context-graph", locales.Text("更新图谱"), false, t.Busy, locales.Text("更新 CODEGRAPH.md 导航"), func() {
-					st.ContextOpen = false
-					a.send(t, locales.Text("请更新 CODEGRAPH.md，让导航与当前代码一致。"))
-				}, a.secondaryInk())
-			})
+		scroll := ui.NewScrollState()
+		// Footer refreshes replace the data, not the trigger or the open panel.
+		ui.DynamicOn(footer.Get, func(uint64) {
+			if !st.FooterLoaded {
+				busyRow(locales.Text("正在加载…"), a.secondaryInk())
+				return
+			}
+			a.contextUsageDetails(t, scroll)
 		})
 	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: 6})
+}
+
+func (a *desktop) contextUsageDetails(t *conversation, scroll *ui.ScrollState) {
+	st := t.uiState()
+	b := st.Breakdown
+	// Keep actions outside the bounded scroll for the breakdown.
+	ui.ScrollView().TrackScroll(scroll).Style(style.MaxHeight(contextBreakdownHeight)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(4, 10), style.Gap(gapInline)).Children(func() {
+			// The prompt's own sections are detail, and the message kinds below are
+			// the rows that actually grow, so the sections start folded behind the
+			// total they add up to.
+			ui.Column().Key("context-prompt-group").Style(style.Width(style.Fill)).Children(func() {
+				promptOpen := ui.NewSignal(st.PromptPartsOpen)
+				contextPartFold("system-prompt", locales.Text("预加载上下文"), b.SystemPrompt, promptOpen, func(open bool) { st.PromptPartsOpen = open }, a.secondaryInk())
+				uikit.Reveal(promptOpen, func() {
+
+					ui.Column().Style(style.Width(style.Fill), style.Gap(gapInline)).Style(style.Padding(gapInline, 0, 0)).Children(func() {
+						for _, part := range b.SystemPromptParts {
+							if part.Tokens > 0 {
+								contextPart("  · "+locales.Text(part.Label), part.Tokens, a.secondaryInk())
+							}
+						}
+					})
+				}).Key("context-prompt-parts")
+
+			})
+			a.contextToolSchemas(st)
+			contextPart(locales.Text("MCP 工具池"), b.MCPCatalog, a.secondaryInk())
+			a.contextWorkspaceHandoff(st)
+			contextPart(locales.Text("用户提问"), b.UserMessages, a.secondaryInk())
+			contextPart(locales.Text("AI 回复"), b.AssistantMsgs, a.secondaryInk())
+			a.contextToolUsage(st)
+			if b.Reasoning > 0 {
+				contextPart(locales.Text("思考内容"), b.Reasoning, a.secondaryInk())
+			}
+
+			ui.Textf(locales.Text("累计输入 %s / 输出 %s"), tokenUnits(st.Usage.InputTokens), tokenUnits(st.Usage.OutputTokens)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
+		})
+	})
+	divider()
+
+	ui.Column().Style(style.Width(style.Fill), style.NoShrink(true), style.Gap(gapField)).Style(style.Padding(4, 10, 6)).Children(func() {
+		// Two rows of two buttons.
+		ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.Gap(gapField)).Children(func() {
+			contextCompactButton("context-compact", locales.Text("压缩上下文"), true, t.Busy || st.CompactBusy, locales.Text("压缩对话上下文，用摘要替换历史消息"), func() {
+				a.setSurface(&st.ContextOpen, false)
+				a.compact(t, false)
+			}, a.secondaryInk())
+			contextCompactButton("context-fast-compact", locales.Text("压缩上下文(快速)"), true, t.Busy || st.CompactBusy, locales.Text("保留最近一轮完整任务，旧工具只留目的与结果元信息，移除旧推理，不调用模型"), func() {
+				a.setSurface(&st.ContextOpen, false)
+				a.compact(t, true)
+			}, a.secondaryInk())
+		})
+		ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.Gap(gapField)).Children(func() {
+			contextCompactButton("context-lessons", locales.Text("压缩教训"), false, t.Busy, locales.Text("压缩并总结项目经验教训"), func() {
+				a.setSurface(&st.ContextOpen, false)
+				a.send(t, locales.Text("请压缩并总结这个项目的经验教训（LESSONS.md）。"))
+			}, a.secondaryInk())
+			contextCompactButton("context-graph", locales.Text("更新图谱"), false, t.Busy, locales.Text("更新 CODEGRAPH.md 导航"), func() {
+				a.setSurface(&st.ContextOpen, false)
+				a.send(t, locales.Text("请更新 CODEGRAPH.md，让导航与当前代码一致。"))
+			}, a.secondaryInk())
+		})
+	})
 }
 
 func contextCompactButton(key, label string, primary, disabled bool, tip string, action func(), ink ...style.Color) {
@@ -1882,13 +1901,6 @@ func inputHistory(t *conversation) []string {
 		unique[i], unique[j] = unique[j], unique[i]
 	}
 	return unique
-}
-
-// composerFlatParts is composerFlat for a label whose colour carries meaning
-// rather than being the ghost button's own (see the context meter).
-func composerFlatParts(text string) (ui.Element, ui.Element) {
-	e, label := buttonParts(nil, text, btnGhost, true, "")
-	return e.Style(style.Padding(1, 6)).Style(style.MinWidth(0)).Style(style.Shrink(1)), label
 }
 
 func (a *desktop) focusValue() *ui.Signal[string] {

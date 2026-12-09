@@ -46,22 +46,17 @@ const (
 	RadiusSmall float32 = 5
 )
 
-// WarningInk 是警告色。ui.Theme 只带 Success 和 Danger 两个语义色，警告这一档
-// 没有，所以这里按深浅主题各给一个能读的值。
-func WarningInk(t *ui.Theme) style.Color {
-	if t.Dark {
-		return style.Hex("#d9a441")
-	}
-	return style.Hex("#9b6218")
-}
+var (
+	warningInk   = style.LightDark(style.Hex("#9b6218"), style.Hex("#d9a441"))
+	faintInk     = style.LightDark(style.Hex("#8b929e"), style.Hex("#6f6f74"))
+	secondaryInk = style.LightDark(style.Hex("#535b68"), style.Hex("#909093"))
+)
 
-// FaintInk 比 TextMuted 再淡一档，用于说明文字和占位提示。
-func FaintInk(t *ui.Theme) style.Color {
-	if t.Dark {
-		return style.Hex("#6f6f74")
-	}
-	return style.Hex("#8b929e")
-}
+// WarningInk returns the kit's warning color resolved for a concrete theme.
+func WarningInk(t *ui.Theme) style.Color { return t.Resolve(warningInk) }
+
+// FaintInk returns the quieter ink for a concrete theme.
+func FaintInk(t *ui.Theme) style.Color { return t.Resolve(faintInk) }
 
 // accentText keeps text legible on tinted surfaces in either appearance while
 // the unmodified accent remains available for fills and graphical indicators.
@@ -86,26 +81,18 @@ func Muted(s string, size float32, ink ...style.Color) ui.Element {
 	return ui.Text(s).Style(style.FontSize(size), style.TextColor(SecondaryInk(ink)))
 }
 
-// SecondaryInk 取次要文字色：显式传入优先，否则回退主题。Theme.TextMuted 是
-// 占位淡色，裸 ui.Theme（测试）里没有调色板可查，只能按深浅给固定值。
+// SecondaryInk prefers the host's ink. The fallback follows the native theme
+// without taking a snapshot or using TextMuted (reserved for placeholders).
 func SecondaryInk(ink []style.Color) style.Color {
-	c := ui.Current()
 	if len(ink) > 0 {
 		return ink[0]
 	}
-	return SecondaryInkOf(c.Theme())
+	return secondaryInk
 }
 
-// SecondaryInkOf 是 SecondaryInk 的无上下文版本，给只有主题的纯函数用。
-// secondary 显式传调用方的次要文字色时优先使用。
+// SecondaryInkOf is for color calculations and other callers needing RGBA.
 func SecondaryInkOf(t *ui.Theme, secondary ...style.Color) style.Color {
-	if len(secondary) > 0 {
-		return secondary[0]
-	}
-	if t.Dark {
-		return style.Hex("#909093")
-	}
-	return style.Hex("#535b68")
+	return t.Resolve(SecondaryInk(secondary))
 }
 
 // SectionTitle 是小节标题：比正文小一号但加粗。
@@ -157,6 +144,18 @@ func FormRow(key any, title, note string, controlWidth float32, build func() ui.
 		})
 	})
 	return control.LabelledBy(caption).Description(note)
+}
+
+// InlineField keeps a caption and its control together in a wrapping toolbar.
+// A very narrow parent can wrap the pair internally without moving focus.
+func InlineField(key any, title string, build func() ui.Element) ui.Element {
+	var control ui.Element
+	ui.Row().Key(key).Style(style.Align(style.Center), style.Wrap(true), style.Gap(GapTight),
+		style.MaxWidth(style.Percent(100)), style.NoShrink(true)).Children(func() {
+		caption := ui.Text(title).Style(style.FontSize(FontBody), style.FontWeight(500))
+		control = build().LabelledBy(caption)
+	})
+	return control
 }
 
 // RowCard 是可悬停高亮的列表行卡片。
@@ -216,13 +215,12 @@ func SectionHeader(title string, actions func()) {
 
 // EmptyState 是一整块空白区域里的居中提示。
 func EmptyState(title, detail string, ink ...style.Color) {
-	c := ui.Current()
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(GapInline)).Children(func() {
 
 		ui.Text(title).Style(style.FontSize(FontSubtitle), style.TextColor(SecondaryInk(ink)))
 		if detail != "" {
 
-			ui.Text(detail).Style(style.FontSize(FontSmall), style.TextColor(FaintInk(c.Theme())))
+			ui.Text(detail).Style(style.FontSize(FontSmall), style.TextColor(faintInk))
 		}
 	})
 }
@@ -251,22 +249,19 @@ const (
 // Notice 用背景和文字颜色表达提示语气，不加左侧竖线。message 为空时不绘制，
 // 这样调用点可以无条件调用它。
 func Notice(tone NoticeTone, message string, ink ...style.Color) {
-	c := ui.Current()
 	if message == "" {
 		return
 	}
-	t := c.Theme()
 	fg, fill := SecondaryInk(ink), style.Palette.SurfaceHover
 	switch tone {
 	case NoticeInfo:
-		fg, fill = style.Palette.Accent, t.Accent.Alpha(0.10)
+		fg, fill = style.Palette.Accent, style.Palette.Accent.Alpha(0.10)
 	case NoticeOK:
-		fg, fill = style.Palette.Success, t.Success.Alpha(0.10)
+		fg, fill = style.Palette.Success, style.Palette.Success.Alpha(0.10)
 	case NoticeWarn:
-		warn := WarningInk(t)
-		fg, fill = warn, warn.Alpha(0.10)
+		fg, fill = warningInk, warningInk.Alpha(0.10)
 	case NoticeDanger:
-		fg, fill = style.Palette.Danger, t.Danger.Alpha(0.10)
+		fg, fill = style.Palette.Danger, style.Palette.Danger.Alpha(0.10)
 	}
 	row := ui.Row().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(GapField), style.Radius(RadiusSmall), style.Background(fill))
 	row.Children(func() {

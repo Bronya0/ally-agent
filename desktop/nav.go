@@ -44,10 +44,10 @@ func (a *desktop) changePage(page string) {
 		a.refreshPlugins()
 		return
 	case "models", "chat":
-		if page == "models" && a.modelTab == "对话模型" && a.modelDraft.AuthType == "chatgpt_oauth" && a.oauth != nil {
+		if page == "models" && a.activeModelTab() == modelTabChat && a.modelDraft.AuthType == "chatgpt_oauth" && a.oauth != nil {
 			a.loadOAuthAccounts()
 		}
-		if page == "models" && a.imageModels != nil && !a.imageModels.busy && !a.imageModels.formOpen && a.imageModels.test == nil {
+		if page == "models" && a.imageModels != nil && !a.imageModels.busy.Peek() && !a.imageModels.formOpen.Peek() && a.imageModels.test.Peek() == nil {
 			a.imageModels = nil
 		}
 		return

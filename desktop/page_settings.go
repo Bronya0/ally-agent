@@ -83,7 +83,7 @@ func (a *desktop) settingsPageBody() {
 			case "高级":
 				a.settingsAdvanced()
 			default:
-				a.settingsContent(func() {
+				a.settingsContent(0, func() {
 					switch a.settings.Tab {
 					case "网络":
 						a.viewRegion("settings-network", a.settingsNetwork)
@@ -107,8 +107,8 @@ func (a *desktop) settingsPageBody() {
 }
 
 // Only the form scrolls; section tabs stay above this viewport.
-func (a *desktop) settingsContent(build func()) {
-	ui.ScrollView().Key("settings-content-"+a.settings.Tab).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+func (a *desktop) settingsContent(tab int, build func()) {
+	a.pageScroller(pagePane{section: a.settings.Tab, tab: tab}).Key("settings-content-" + a.settings.Tab).Children(func() {
 
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(settingsMaxWidth), s.MinWidth(0), s.AlignSelf(s.Start), s.Gap(gapPage)).Style(s.Padding(2, 0, gapPage)).Children(build)
 	})
@@ -185,7 +185,7 @@ func settingsAction(label string, tone ...uikit.Tone) ui.Element {
 func (a *desktop) settingsGeneral() {
 	selected := a.settingsModule("settingsGeneral", localizedLabels(settingsGeneralSections)...)
 
-	a.settingsContent(func() { a.settingsGeneralContent(selected) })
+	a.settingsContent(selected, func() { a.settingsGeneralContent(selected) })
 	a.sessionHeaderConfirmDialog()
 	a.contextLoadingConfirmDialog()
 }
@@ -260,20 +260,14 @@ func (a *desktop) settingsGeneralContent(selected int) {
 		})
 		a.settingsCard("settings-avatar", locales.Text("欢迎页形象"), locales.Text("点击头像可以切换樱花特效；桌宠未开启时也可以摸摸头。"), func() {
 			ui.Column().Style(s.Padding(gapField, 0, gapField, 0), s.Gap(gapSection)).Children(func() {
-				uikit.OptionGroup().Key("avatar-options").Children(func() {
-					for _, style := range []struct{ id, label string }{{"eye", locales.Text("大眼睛")}, {"whale", locales.Text("大肥鱼")}, {"bot", locales.Text("小机器人")}, {"gpt", locales.Text("GPT 龙娘")}, {"claude", locales.Text("Claude 橙花娘")}, {"deepseek", locales.Text("DeepSeek 女仆")}, {"gemini", locales.Text("Gemini 星猫娘")}, {"glm", locales.Text("GLM 狐狸女仆")}, {"qwen", locales.Text("千问千金")}} {
-						style := style
-						choiceButton("avatar-"+style.id, style.label, a.prefs.Avatar == style.id, s.Palette.Accent).
-							OnClick(func() { a.selectAvatarStyle(style.id) })
+				selected := a.avatarSelection()
+				ui.RadioGroup(func() {
+					for _, item := range []struct{ id, label string }{{"eye", "大眼睛"}, {"whale", "大肥鱼"}, {"bot", "小机器人"}, {"gpt", "GPT 龙娘"}, {"claude", "Claude 橙花娘"}, {"deepseek", "DeepSeek 女仆"}, {"gemini", "Gemini 星猫娘"}, {"glm", "GLM 狐狸女仆"}, {"qwen", "千问千金"}} {
+						choiceChipOn(ui.RadioBase(selected, item.id), "avatar-"+item.id, locales.Text(item.label), s.Palette.Accent, false).
+							OnChange(func() { a.selectAvatarStyle(selected.Peek()) })
 					}
-				})
-				ui.Row().Style(s.Wrap(true), s.Gap(gapField)).Children(func() {
-					settingsAction(locales.Text("上传自定义形象")).Disabled(a.customAvatarBusy).OnClick(func() { a.chooseCustomAvatar() })
-					if a.customAvatarAvailable {
-						settingsAction(locales.Text("使用自定义形象")).Disabled(a.customAvatarBusy).OnClick(func() { a.selectAvatarStyle("custom") })
-						settingsAction(locales.Text("删除自定义形象"), uikit.Error).Disabled(a.customAvatarBusy).OnClick(func() { a.deleteCustomAvatar() })
-					}
-				})
+				}).Key("avatar-options").Label(locales.Text("欢迎页形象")).Style(uikit.OptionGroupStyle())
+				a.viewRegion("settings-custom-avatar", a.settingsCustomAvatarActions)
 			})
 		})
 		a.petSettings()
@@ -393,6 +387,16 @@ func (a *desktop) settingsGeneralContent(selected int) {
 		})
 		a.settingsCloseBehavior()
 	}
+}
+
+func (a *desktop) settingsCustomAvatarActions() {
+	ui.Row().Style(s.Wrap(true), s.Gap(gapField)).Children(func() {
+		settingsAction(locales.Text("上传自定义形象")).Disabled(a.customAvatarBusy).OnClick(a.chooseCustomAvatar)
+		if a.customAvatarAvailable {
+			settingsAction(locales.Text("使用自定义形象")).Disabled(a.customAvatarBusy).OnClick(func() { a.selectAvatarStyle("custom") })
+			settingsAction(locales.Text("删除自定义形象"), uikit.Error).Disabled(a.customAvatarBusy).OnClick(a.deleteCustomAvatar)
+		}
+	})
 }
 
 func (a *desktop) settingsCompactThreshold() {
@@ -580,7 +584,7 @@ func (a *desktop) settingsVoiceInput() {
 func (a *desktop) settingsAdvanced() {
 	selected := a.settingsModule("settingsAdvanced", locales.Text("代码校验"), locales.Text("页面显隐"))
 
-	a.settingsContent(func() { a.settingsAdvancedContent(selected) })
+	a.settingsContent(selected, func() { a.settingsAdvancedContent(selected) })
 }
 
 func (a *desktop) settingsAdvancedContent(selected int) {
