@@ -365,163 +365,6 @@ func toolGroupResultSummary(name string, result map[string]any) string {
 	return ""
 }
 
-type toolGroupSummaryKey struct {
-	historyKey
-	toolRev          uint64
-	index, windowEnd int
-}
-
-type toolGroupSummary struct {
-	latestPreview                               int
-	end, reads, greps, lists, commands, trimmed int
-	status, lastStatus                          string
-	running, queued                             int
-	changeRev                                   uint64
-}
-
-// A bounded journal lets visible group headers update counts and previews.
-// It never retains arguments, outputs or message maps. A frame that misses
-// the entire journal simply rebuilds its summary from the transcript.
-const toolGroupChangeLimit = 64
-
-type toolGroupItem struct {
-	kind, state                   string
-	folded, trimmed, previewReady bool
-}
-
-type toolGroupChange struct {
-	index         int
-	before, after toolGroupItem
-}
-
-type toolGroupChanges struct {
-	rev     uint64
-	entries [toolGroupChangeLimit]toolGroupChange
-}
-
-func groupItem(m map[string]any) toolGroupItem {
-	if !isFoldableToolGroupItem(m) {
-		return toolGroupItem{}
-	}
-	state := toolState(m)
-	return toolGroupItem{kind: readGrepGroupName(m), state: state, folded: true, trimmed: boolOf(m, "fastCompacted"), previewReady: toolGroupPreviewReady(m, state)}
-}
-
-func toolGroupPreviewReady(m map[string]any, state string) bool {
-	return !boolOf(m, "argsStreaming") || (state != "running" && state != "pending")
-}
-
-func recordToolGroupChange(t *conversation, index int, before toolGroupItem, m map[string]any) {
-	after := groupItem(m)
-	if before == after {
-		return
-	}
-	if t.groupChanges == nil {
-		t.groupChanges = &toolGroupChanges{}
-	}
-	log := t.groupChanges
-	log.rev++
-	log.entries[log.rev%toolGroupChangeLimit] = toolGroupChange{index, before, after}
-}
-
-func (s *toolGroupSummary) count(item toolGroupItem, delta int) {
-	if !item.folded {
-		return
-	}
-	if item.trimmed {
-		s.trimmed += delta
-	}
-	switch item.state {
-	case "running":
-		s.running += delta
-	case "pending":
-		s.queued += delta
-	}
-	switch item.kind {
-	case "grep":
-		s.greps += delta
-	case "list":
-		s.lists += delta
-	case "command":
-		s.commands += delta
-	default:
-		s.reads += delta
-	}
-}
-
-func (s *toolGroupSummary) finish(t *conversation) {
-	s.status = s.lastStatus
-	if s.running > 0 {
-		s.status = "running"
-	} else if s.queued > 0 {
-		s.status = "pending"
-	}
-	if t.groupChanges != nil {
-		s.changeRev = t.groupChanges.rev
-	}
-}
-
-func appendToolGroupSummary(s *toolGroupSummary, t *conversation, windowEnd int) {
-	for s.end < windowEnd {
-		item := groupItem(t.Messages[s.end])
-		if !item.folded {
-			break
-		}
-		s.count(item, 1)
-		if item.previewReady {
-			s.latestPreview = s.end
-		}
-		s.lastStatus = item.state
-		s.end++
-	}
-	s.finish(t)
-}
-
-func summarizeToolGroup(t *conversation, index, windowEnd int) toolGroupSummary {
-	s := toolGroupSummary{end: index, latestPreview: index - 1, lastStatus: "pending"}
-	appendToolGroupSummary(&s, t, windowEnd)
-	return s
-}
-
-func cachedToolGroupSummary(memo *memoOf[toolGroupSummaryKey, toolGroupSummary], t *conversation, key toolGroupSummaryKey) toolGroupSummary {
-	return memo.get(key, func(toolGroupSummaryKey) toolGroupSummary {
-		s := memo.value
-		previous := memo.key
-		if !memo.ready || previous.rev != key.rev || previous.index != key.index || previous.windowEnd > key.windowEnd || previous.rows > key.rows {
-			return summarizeToolGroup(t, key.index, key.windowEnd)
-		}
-		if log := t.groupChanges; log != nil {
-			if s.changeRev > log.rev || log.rev-s.changeRev > toolGroupChangeLimit {
-				return summarizeToolGroup(t, key.index, key.windowEnd)
-			}
-			for rev := s.changeRev + 1; rev <= log.rev; rev++ {
-				change := log.entries[rev%toolGroupChangeLimit]
-				if change.index < key.index || change.index >= s.end {
-					continue
-				}
-				if change.before.kind != change.after.kind || (change.before.previewReady && !change.after.previewReady) {
-					return summarizeToolGroup(t, key.index, key.windowEnd)
-				}
-				if !change.before.previewReady && change.after.previewReady {
-					// Arguments can finish streaming out of call order.
-					s.latestPreview = max(s.latestPreview, change.index)
-				}
-				s.count(change.before, -1)
-				s.count(change.after, 1)
-				if change.index == s.end-1 {
-					s.lastStatus = change.after.state
-				}
-			}
-		}
-		if s.end == previous.windowEnd {
-			appendToolGroupSummary(&s, t, key.windowEnd)
-		} else {
-			s.finish(t)
-		}
-		return s
-	})
-}
-
 // toolActivityGroupCard draws one card for a consecutive run of read, grep,
 // list and command calls. The head message decides the wording; entries load
 // their output only when opened. a11yLabel prefixes the hidden control label
@@ -544,34 +387,19 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 		t.uiState().setToolGroupExtra(key, 0)
 	}
 
-	windowEnd := len(t.Messages)
-	// This widget keeps scalar header metadata, including while collapsed.
-	// Events retire/update tool states through toolRev; topology and compaction
-	// changes use historyRev. Headers memoize only latest description strings;
-	// parsed argument maps and output remain confined to expanded rows.
-	summaryMemo := new(memoOf[toolGroupSummaryKey, toolGroupSummary])
-	summary := cachedToolGroupSummary(summaryMemo, t, toolGroupSummaryKey{historyKey{len(t.Messages), t.historyRev}, t.toolRev, index, windowEnd})
-	end := summary.end
-	reads, greps, lists, commands, trimmed := summary.reads, summary.greps, summary.lists, summary.commands, summary.trimmed
-	if end == index {
-		return
-	}
-	hasReadTools := reads+greps+lists > 0
-	if commands > 0 && hasReadTools {
+	summary := summarizeToolGroup(t.Messages[index:])
+	end := index + summary.count
+	if summary.mixed {
 		a11yLabel = locales.Text("工具分组 ")
 	}
-	// A group's mark follows its calls: it breathes while any call runs, waits
-	// grey while one is still queued, and otherwise keeps the last result. None
-	// of that is repeated in words beside the counts.
-	groupStatus := summary.status
 	rowLabel := a11yLabel + key
 
 	visibleEnd := end
 	if open {
 		visibleEnd = min(end, index+100+extra)
 	}
-	// Only build detail rows when open. The header can reuse their purposes
-	// instead of decoding the same arguments to measure the previews.
+	// Only build detail rows when open. The header reuses purposes already
+	// decoded for these rows.
 	var entries []toolGroupEntry
 	if open {
 		entries = make([]toolGroupEntry, 0, visibleEnd-index)
@@ -635,10 +463,9 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	}
 
 	container.Children(func() {
-		row := ui.ButtonBase().Key(key+"-header").Style(style.Width(style.Fill), style.Height(24), style.Cursor(style.CursorPointer)).Label(rowLabel)
+		row := ui.ButtonBase().Key(key+"-header").Label(rowLabel).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Align(style.Center), style.Gap(gapTight), style.Cursor(style.CursorPointer))
 		row.Children(func() {
-			toolStatusGutter(groupStatus)
-			a.toolGroupHeaderContent(t.Messages[index:end], summary.latestPreview-index, entries, open, trimmed == end-index)
+			a.toolGroupHeaderContent(t.Messages[index:end], summary, entries, open)
 		})
 		row.OnClick(func() {
 			defer t.refreshTranscriptTool(index, -1)

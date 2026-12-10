@@ -61,8 +61,6 @@ type conversation struct {
 	historyRows   memoOf[historyKey, *transcriptRows]
 	historyRev    uint64
 	historyEpoch  uint64
-	toolRev       uint64
-	groupChanges  *toolGroupChanges
 	messageLookup transcriptLookup
 	// rowKeys memoizes the identity strings a frame builds for this
 	// conversation's rows: each depends only on its prefix and index, and a

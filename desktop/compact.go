@@ -9,8 +9,8 @@ package desktop
 // left showing a conversation the next request no longer contains.
 
 import (
-	"ally-dev/locales"
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	"fmt"
 	"maps"
 	"strconv"
@@ -150,7 +150,6 @@ func dropCompactPreview(t *conversation) {
 	t.Messages = kept
 	t.resetTranscriptLookup()
 	t.markHistory()
-	t.groupChanges = nil
 	releaseStaleStream(t)
 }
 
@@ -211,7 +210,6 @@ func replaceTranscript(t *conversation, summary string) {
 	t.markHistory()
 	st := t.uiState()
 	st.Stream = nil
-	t.groupChanges = nil
 	st.Round = map[int]*roundStat{}
 	st.RoundAt = map[int]int{}
 	st.PromptOpen = map[int]bool{}

@@ -70,10 +70,7 @@ func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRow
 	ink := a.secondaryInk()
 	tree := ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapTight))
 	collapsed := ui.NewSignal(t.uiState().ToolOpen[key+"-closed"])
-	statusMemo := new(memoOf[toolGroupSummaryKey, string])
-	state := statusMemo.get(toolGroupSummaryKey{historyKey{len(t.Messages), t.historyRev}, t.toolRev, index, group.end}, func(toolGroupSummaryKey) string {
-		return group.status(rows, index)
-	})
+	state := group.status(rows, index)
 	tree.Children(func() {
 		const prefix = "SSH Ran "
 		countText := "1 command"

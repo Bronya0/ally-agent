@@ -307,7 +307,6 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 				t.trayOutcome = "error"
 			}
 		}
-		t.toolRev++
 		ui.ThinkingBytes = 0
 		setPlanCollapsed(ui, true)
 		settleRunningToolMessages(t, str(p, "status"), str(p, "error"))
@@ -363,7 +362,6 @@ func settleRunningToolMessages(t *conversation, status, reason string) {
 		if str(call, "role") != "tool_call" || toolState(call) != "running" {
 			continue
 		}
-		before := groupItem(call)
 		if readGrepGroupName(call) == "remote_run_command" && sshCommandAwaitingArgs(call) {
 			delete(call, "argsStreaming")
 			t.markHistoryAt(index)
@@ -372,7 +370,6 @@ func settleRunningToolMessages(t *conversation, status, reason string) {
 		if status == "error" || status == "cancelled" {
 			call["status"], call["error"] = status, reason
 		}
-		recordToolGroupChange(t, index, before, call)
 		t.refreshTranscriptTool(index, -1)
 	}
 }
@@ -426,11 +423,8 @@ func (a *desktop) applyToolTrimmed(t *conversation, p map[string]any) {
 			continue
 		}
 		m := t.Messages[index]
-		before := groupItem(m)
 		m["trimmedReason"] = reason
 		m["body"] = ""
-		t.toolRev++
-		recordToolGroupChange(t, index, before, m)
 		t.markHistoryAt(index)
 		t.refreshTranscriptTool(index, -1)
 		changed = true
@@ -443,7 +437,6 @@ func (a *desktop) applyToolTrimmed(t *conversation, p map[string]any) {
 }
 
 func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any) {
-	t.toolRev++
 	id := str(p, "toolCallId")
 	var m map[string]any
 	index := t.toolCallIndex(id)
@@ -454,7 +447,6 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		return // a delayed progress event must not overwrite completed arguments/results
 	}
 	previousOwner := t.mountedToolOwner(index)
-	beforeGroup := groupItem(m)
 	if m == nil {
 		invalidateChatSearchToolAppend(t)
 		m = map[string]any{"role": "tool_call", "toolCallId": id}
@@ -475,7 +467,6 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		beforeAgent = str(toolResult(m), "agentId")
 	}
 	defer func() {
-		recordToolGroupChange(t, index, beforeGroup, m)
 		afterKind := readGrepGroupName(m)
 		if beforeKind != afterKind ||
 			(afterKind == "subagent" && beforeAgent != str(toolResult(m), "agentId")) ||

@@ -618,7 +618,6 @@ func resetTranscriptAfterDelete(t *conversation, index int) {
 	defer t.publishChatRows()
 	t.resetTranscriptLookup()
 	t.markHistory()
-	t.groupChanges = nil
 	releaseStaleStream(t)
 
 	releaseCommandDetails(t)
