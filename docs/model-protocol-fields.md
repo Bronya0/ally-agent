@@ -20,7 +20,7 @@
 | 请求字段 | 当前发送规则 |
 |---|---|
 | `model` | 当前模型 ID |
-| `messages` | 系统提示、历史与当前输入；内部消息经适配后发送 |
+| `messages` | 系统提示保留 `system` 角色；工作区目录快照作为独立 `user` 上下文发送，不写入对话历史；其后为历史与当前输入 |
 | `stream:true` | SDK 流式接口补入 |
 | `stream_options.include_usage:true` | 默认请求流尾用量；端点明确拒绝时重试一次不带该字段，并记住兼容结果 |
 | `max_tokens` / `max_completion_tokens` | 按 Token 参数设置与模型选择二者之一，不同时发送；选择 `omit` 时均不发送 |

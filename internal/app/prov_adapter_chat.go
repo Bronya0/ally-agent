@@ -18,6 +18,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,21 @@ import (
 
 	legacyopenai "github.com/sashabaranov/go-openai"
 )
+
+// Some Chat Completions templates (including ones served by LM Studio) only
+// allow a system message at index zero. The workspace snapshot is background
+// data, so send it at user priority without changing the frozen internal prefix.
+func chatRequestMessages(messages []legacyopenai.ChatCompletionMessage) []legacyopenai.ChatCompletionMessage {
+	for i, message := range messages[:leadingSystemCount(messages)] {
+		if message.Name == workspaceMapMessageName {
+			wire := slices.Clone(messages)
+			wire[i].Role = legacyopenai.ChatMessageRoleUser
+			wire[i].Name = ""
+			return wire
+		}
+	}
+	return messages
+}
 
 func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, onEvent func(modelStreamEvent)) (*modelStreamResult, error) {
 	ctx = withModelRetryBudget(ctx, cfg)
@@ -65,7 +81,7 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 
 	streamReq := legacyopenai.ChatCompletionRequest{
 		Model:         model,
-		Messages:      messages,
+		Messages:      chatRequestMessages(messages),
 		StreamOptions: &legacyopenai.StreamOptions{IncludeUsage: true},
 	}
 	if chatStreamOptionsUnsupported(cfg, model, false) {
