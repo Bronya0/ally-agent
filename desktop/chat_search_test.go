@@ -95,7 +95,7 @@ func TestChatSearchOptionChangesResetAndRevealTheCurrentHit(t *testing.T) {
 	conv := searchTranscript(searchMessage("assistant", "needle and NEEDLE"))
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
 	st := conv.uiState()
-	st.Search = chatSearch{Open: true, Query: "needle", Current: 1}
+	st.Search = chatSearch{Open: newViewValue(true), Query: "needle", Current: 1}
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
@@ -125,7 +125,8 @@ func TestChatSearchQueryChangeRefreshesSameFrameResults(t *testing.T) {
 	conv := searchTranscript(searchMessage("assistant", "needle and NEEDLE"))
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
 	s := &conv.uiState().Search
-	s.Open, s.Query = true, "needle"
+	s.Open.Set(true)
+	s.Query = "needle"
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
@@ -159,7 +160,7 @@ func TestChatSearchStepsWrapAndMemoise(t *testing.T) {
 	)
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
 	st := conv.uiState()
-	st.Search = chatSearch{Open: true, Query: "two"}
+	st.Search = chatSearch{Open: newViewValue(true), Query: "two"}
 	matches := a.chatSearchMatches(conv)
 	if len(matches) != 2 {
 		t.Fatalf("matches = %d, want 2", len(matches))
@@ -188,7 +189,7 @@ func TestChatSearchStepsWrapAndMemoise(t *testing.T) {
 func TestChatSearchScanBudgetIsVisible(t *testing.T) {
 	conv := searchTranscript(searchMessage("assistant", strings.Repeat("x", chatSearchMaxBytes+32)+"needle"))
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	conv.uiState().Search = chatSearch{Open: true, Query: "needle"}
+	conv.uiState().Search = chatSearch{Open: newViewValue(true), Query: "needle"}
 	if got := len(a.chatSearchMatches(conv)); got != 0 {
 		t.Fatalf("matches after the scan budget = %d, want 0", got)
 	}
@@ -213,7 +214,8 @@ func TestChatSearchCacheInvalidatesOnSameLengthEdit(t *testing.T) {
 	conv := searchTranscript(searchMessage("assistant", "needle"))
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
 	search := &conv.uiState().Search
-	search.Open, search.Query = true, "needle"
+	search.Open.Set(true)
+	search.Query = "needle"
 	if got := len(a.chatSearchMatches(conv)); got != 1 {
 		t.Fatalf("initial matches = %d, want 1", got)
 	}
@@ -230,7 +232,8 @@ func TestChatSearchRestreamThrottleSurvivesInvalidation(t *testing.T) {
 	conv := searchTranscript(searchMessage("assistant", "needle"))
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
 	search := &conv.uiState().Search
-	search.Open, search.Query = true, "needle"
+	search.Open.Set(true)
+	search.Query = "needle"
 	if got := len(a.chatSearchMatches(conv)); got != 1 {
 		t.Fatalf("initial matches = %d, want 1", got)
 	}
@@ -256,7 +259,8 @@ func TestChatSearchTailGrowthRespectsBudgetAfterEmptyTail(t *testing.T) {
 	)
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
 	s := &conv.uiState().Search
-	s.Open, s.Query = true, "needle"
+	s.Open.Set(true)
+	s.Query = "needle"
 	if got := len(a.chatSearchMatches(conv)); got != 0 {
 		t.Fatalf("initial matches = %d, want 0", got)
 	}
@@ -281,7 +285,8 @@ func TestChatSearchRescansOnlyTheGrowingTail(t *testing.T) {
 	)
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
 	s := &conv.uiState().Search
-	s.Open, s.Query = true, "needle"
+	s.Open.Set(true)
+	s.Query = "needle"
 	if got := len(a.chatSearchMatches(conv)); got != 2 {
 		t.Fatalf("matches = %d, want 2", got)
 	}
@@ -367,15 +372,15 @@ func TestChatSearchStateWithoutQueryOrRegexp(t *testing.T) {
 	conv := searchTranscript(searchMessage("user", "hello"))
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
 	st := conv.uiState()
-	st.Search = chatSearch{Open: true}
+	st.Search = chatSearch{Open: newViewValue(true)}
 	if got := a.chatSearchState(conv); got != chatSearchIdle {
 		t.Fatalf("state = %v, want idle without a query", got)
 	}
-	st.Search = chatSearch{Open: true, Query: "zzz"}
+	st.Search = chatSearch{Open: newViewValue(true), Query: "zzz"}
 	if got := a.chatSearchState(conv); got != chatSearchNoHit {
 		t.Fatalf("state = %v, want no hit", got)
 	}
-	st.Search = chatSearch{Open: true, Query: "a(", Regexp: true}
+	st.Search = chatSearch{Open: newViewValue(true), Query: "a(", Regexp: true}
 	if got := a.chatSearchState(conv); got != chatSearchBadPattern {
 		t.Fatalf("state = %v, want a bad pattern distinct from no hit", got)
 	}
@@ -386,7 +391,7 @@ func TestChatSearchStateWithoutQueryOrRegexp(t *testing.T) {
 func TestChatSearchHighlightsMatchedBlocks(t *testing.T) {
 	src := "plain paragraph\n\n# a needle heading\n\n```go\nneedle := 1\n```\n"
 	doc := parser.Parse(src)
-	s := &chatSearch{Open: true, Query: "needle"}
+	s := &chatSearch{Open: newViewValue(true), Query: "needle"}
 	s.cache = chatSearchCompute(searchTranscript(searchMessage("assistant", src)), s)
 	var drawn []int
 	for i := 0; i < doc.Len(); i++ {
@@ -435,7 +440,7 @@ func TestChatSearchHighlightsMentionsAndReferences(t *testing.T) {
 		t.Run(query, func(t *testing.T) {
 			src := "hello @alice, see #123 and needle"
 			doc := parser.Parse(src)
-			s := &chatSearch{Open: true, Query: query}
+			s := &chatSearch{Open: newViewValue(true), Query: query}
 			s.cache = chatSearchCompute(searchTranscript(searchMessage("assistant", src)), s)
 			for i := 0; i < doc.Len(); i++ {
 				text, spans, base, ok := chatSearchBlockSpans(doc, i, 0, s)
@@ -457,7 +462,7 @@ func TestChatSearchHighlightsMentionsAndReferences(t *testing.T) {
 func TestChatSearchHighlightsListAndQuoteText(t *testing.T) {
 	src := "- a needle item\n\n> quoted needle\n"
 	doc := parser.Parse(src)
-	s := &chatSearch{Open: true, Query: "needle"}
+	s := &chatSearch{Open: newViewValue(true), Query: "needle"}
 	s.cache = chatSearchCompute(searchTranscript(searchMessage("assistant", src)), s)
 	marked := 0
 	for i := 0; i < doc.Len(); i++ {
@@ -483,7 +488,7 @@ func TestChatSearchHighlightsListAndQuoteText(t *testing.T) {
 func TestChatSearchBlockSpansCarryTheirMessageOffset(t *testing.T) {
 	src := "intro \n\nneedle here"
 	doc := parser.Parse(src)
-	s := &chatSearch{Open: true, Query: "needle"}
+	s := &chatSearch{Open: newViewValue(true), Query: "needle"}
 	s.cache = chatSearchCompute(searchTranscript(searchMessage("assistant", src)), s)
 	found := false
 	for i := 0; i < doc.Len(); i++ {
@@ -511,7 +516,7 @@ func TestChatSearchCurrentPicksTheSelectedRun(t *testing.T) {
 		searchMessage("assistant", "another needle"),
 	)
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	conv.uiState().Search = chatSearch{Open: true, Query: "needle"}
+	conv.uiState().Search = chatSearch{Open: newViewValue(true), Query: "needle"}
 	first, ok := a.chatSearchCurrent(conv)
 	if !ok || first.Message != 0 || first.Start != 0 {
 		t.Fatalf("current = %+v, want the first run of the first message", first)
@@ -608,7 +613,7 @@ func TestChatSearchStatusMarksTheHitCap(t *testing.T) {
 	}
 	conv := searchTranscript(messages...)
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	conv.uiState().Search = chatSearch{Open: true, Query: "needle"}
+	conv.uiState().Search = chatSearch{Open: newViewValue(true), Query: "needle"}
 	if status := a.chatSearchStatus(conv); status != "1 of 400+" {
 		t.Fatalf("status = %q, want the cap marked", status)
 	}
@@ -619,7 +624,7 @@ func TestChatSearchStatusMarksTheHitCap(t *testing.T) {
 func TestCloseChatSearchReleasesItsCaches(t *testing.T) {
 	conv := searchTranscript(searchMessage("assistant", "needle"))
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	conv.uiState().Search = chatSearch{Open: true, Query: "needle"}
+	conv.uiState().Search = chatSearch{Open: newViewValue(true), Query: "needle"}
 	if got := len(a.chatSearchMatches(conv)); got != 1 {
 		t.Fatalf("matches = %d, want 1", got)
 	}
@@ -628,7 +633,7 @@ func TestCloseChatSearchReleasesItsCaches(t *testing.T) {
 	if st.cache != nil || st.byMessage != nil || st.codeCache != nil || st.pattern != nil || st.literal != nil || st.literalPrefix != nil || st.literalStarts != nil {
 		t.Fatalf("closing kept caches: %+v", st)
 	}
-	st.Open = true
+	st.Open.Set(true)
 	if got := len(a.chatSearchMatches(conv)); got != 1 {
 		t.Fatalf("matches after reopening = %d, want 1", got)
 	}
@@ -658,7 +663,7 @@ func TestEscapeClosesSearchBeforeCancelling(t *testing.T) {
 	conv := &conversation{ID: "esc-search", Workspace: t.TempDir()}
 	conv.Busy = true
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	conv.uiState().Search.Open = true
+	conv.uiState().Search.Open.Set(true)
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
@@ -667,7 +672,7 @@ func TestEscapeClosesSearchBeforeCancelling(t *testing.T) {
 		a.composer(conv)
 	}, 800, 400)
 	tester.Key(0, ui.KeyEscape)
-	if conv.uiState().Search.Open {
+	if conv.uiState().Search.Open.Peek() {
 		t.Fatal("Escape did not close the find bar")
 	}
 	if conv.CancelRequested {
@@ -692,7 +697,7 @@ func TestChatSearchCodeLinesReportsRunsAndOffsets(t *testing.T) {
 	if index < 0 {
 		t.Fatal("no code block was parsed")
 	}
-	s := &chatSearch{Open: true, Query: "needle", frameDoc: doc}
+	s := &chatSearch{Open: newViewValue(true), Query: "needle", frameDoc: doc}
 	// The bar collects the message's hits before it draws: the block reads them to
 	// skip a code block that holds none.
 	s.cache = chatSearchCompute(&conversation{Messages: []map[string]any{searchMessage("assistant", src)}}, s)
@@ -713,7 +718,8 @@ func TestChatSearchCodeHighlightsInvalidateWhenQueryChanges(t *testing.T) {
 	conv := searchTranscript(searchMessage("assistant", src))
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
 	s := &conv.uiState().Search
-	s.Open, s.Query = true, "succ(succ(0))"
+	s.Open.Set(true)
+	s.Query = "succ(succ(0))"
 	if got := a.chatSearchMatches(conv); len(got) != 1 {
 		t.Fatalf("first query matches=%+v, want one", got)
 	}
@@ -747,7 +753,8 @@ func TestChatSearchCodeLineHighlightsEveryOccurrence(t *testing.T) {
 	doc := parser.Parse(src)
 	conv := searchTranscript(searchMessage("assistant", src))
 	s := &conv.uiState().Search
-	s.Open, s.Query = true, "1 + 1 = 2"
+	s.Open.Set(true)
+	s.Query = "1 + 1 = 2"
 	s.frameDoc, s.frameDocMessage = doc, 0
 	s.cache = chatSearchCompute(conv, s)
 	if len(s.cache) != 2 {
@@ -800,24 +807,24 @@ func TestChatSearchCodeLinesDeclinesWhatItCannotDraw(t *testing.T) {
 		t.Fatalf("block %d is %v", index, doc.Block(index).Kind)
 	}
 	block := index
-	if _, _, _, ok := chatSearchCodeLines(&chatSearch{Open: true, Query: "zzz", frameDoc: doc}, 0, block); ok {
+	if _, _, _, ok := chatSearchCodeLines(&chatSearch{Open: newViewValue(true), Query: "zzz", frameDoc: doc}, 0, block); ok {
 		t.Fatal("a block without the query must keep the renderer's drawing")
 	}
 	// A hit in the prose of the same message is not a hit in this block.
 	prose := parser.Parse("a needle mentions code\n\n```go\nx := 1\n```\n")
-	s := &chatSearch{Open: true, Query: "needle", frameDoc: prose}
+	s := &chatSearch{Open: newViewValue(true), Query: "needle", frameDoc: prose}
 	s.cache = []chatSearchMatch{{Message: 0, Start: strings.Index(prose.Source(), "needle")}}
 	if _, _, _, ok := chatSearchCodeLines(s, 0, 3); ok {
 		t.Fatal("a block that holds no hit must keep the renderer's drawing")
 	}
-	if _, _, _, ok := chatSearchCodeLines(&chatSearch{Open: true, Query: "needle", frameDoc: doc}, 1, block); ok {
+	if _, _, _, ok := chatSearchCodeLines(&chatSearch{Open: newViewValue(true), Query: "needle", frameDoc: doc}, 1, block); ok {
 		t.Fatal("a document of another message must not be used")
 	}
-	if _, _, _, ok := chatSearchCodeLines(&chatSearch{Open: true, Query: "needle"}, 0, block); ok {
+	if _, _, _, ok := chatSearchCodeLines(&chatSearch{Open: newViewValue(true), Query: "needle"}, 0, block); ok {
 		t.Fatal("a block without a document must keep the renderer's drawing")
 	}
 	big := parser.Parse("```\n" + strings.Repeat("a", chatSearchCodeMaxBytes+1) + "\n```\n")
-	bigSearch := &chatSearch{Open: true, Query: "a", frameDoc: big}
+	bigSearch := &chatSearch{Open: newViewValue(true), Query: "a", frameDoc: big}
 	bigSearch.cache = []chatSearchMatch{{Message: 0, Start: 4, End: 5}}
 	if _, _, _, ok := chatSearchCodeLines(bigSearch, 0, 1); ok {
 		t.Fatal("a block past the byte cap must keep the renderer's drawing")
@@ -833,7 +840,7 @@ func TestChatSearchCodeLinesFallsBackPastTheRunCap(t *testing.T) {
 	}
 	src.WriteString("```\n")
 	doc := parser.Parse(src.String())
-	s := &chatSearch{Open: true, Query: "a", frameDoc: doc}
+	s := &chatSearch{Open: newViewValue(true), Query: "a", frameDoc: doc}
 	s.cache = chatSearchCompute(searchTranscript(searchMessage("assistant", src.String())), s)
 	if _, _, _, ok := chatSearchCodeLines(s, 0, 1); ok {
 		t.Fatal("a block past the highlight cap must keep its native renderer")

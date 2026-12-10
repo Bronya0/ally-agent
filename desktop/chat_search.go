@@ -23,7 +23,7 @@ import (
 // ranges. Plain prose and code project these ranges into native highlighted
 // text; formatted inline content retains the Markdown renderer's layout.
 type chatSearch struct {
-	Open      bool
+	Open      viewValue[bool]
 	Query     string
 	MatchCase bool
 	WholeWord bool
@@ -31,7 +31,6 @@ type chatSearch struct {
 	// Current indexes the match the arrows and Enter selected.
 	Current     int
 	reveal      bool // the selected mounted block may refine the row jump
-	visible     *ui.Signal[bool]
 	revision    *ui.Signal[uint64]
 	linkAnchors map[int]*ui.Signal[string]
 	frameBlock  int
@@ -125,10 +124,11 @@ func (a *desktop) openChatSearch(t *conversation) {
 		return
 	}
 	st := t.uiState()
-	st.CmdOpen, st.Mention.Open, st.SessionsOpen = false, false, false
+	st.CmdOpen.Set(false)
+	st.Mention.Open.Set(false)
+	st.SessionsOpen.Set(false)
 	a.publishComposerPickers(t)
-	st.Search.Open = true
-	st.Search.openValue().Set(true)
+	st.Search.Open.Set(true)
 	a.focusValue().Set(t.ID + "-search-query")
 	a.updateChatSearch(t, true)
 }
@@ -139,8 +139,8 @@ func (a *desktop) closeChatSearch(t *conversation) {
 	}
 	st := t.uiState()
 	s := &st.Search
-	s.Open, s.reveal = false, false
-	s.openValue().Set(false)
+	s.reveal = false
+	s.Open.Set(false)
 	s.byMessage, s.cache, s.cacheKey = nil, nil, ""
 	s.codeCache = nil
 	s.markdownCache = nil
@@ -171,13 +171,6 @@ func (a *desktop) chatSearchStep(t *conversation, delta int) {
 	a.updateChatSearch(t, true)
 }
 
-func (s *chatSearch) openValue() *ui.Signal[bool] {
-	if s.visible == nil {
-		s.visible = ui.NewSignal(s.Open)
-	}
-	return s.visible
-}
-
 func (s *chatSearch) changedValue() *ui.Signal[uint64] {
 	if s.revision == nil {
 		s.revision = ui.NewSignal(uint64(1))
@@ -188,7 +181,7 @@ func (s *chatSearch) changedValue() *ui.Signal[uint64] {
 // Unmatched rows keep their native Markdown mount as the query changes.
 func (s *chatSearch) messageRevision(message int) uint64 {
 	revision := s.changedValue().Get()
-	if s.Open && s.byMessage[message] {
+	if s.Open.Peek() && s.byMessage[message] {
 		return revision
 	}
 	return 0
@@ -197,7 +190,7 @@ func (s *chatSearch) messageRevision(message int) uint64 {
 func (a *desktop) updateChatSearch(t *conversation, jump bool) {
 	s := &t.uiState().Search
 	s.reveal = false
-	if s.Open {
+	if s.Open.Peek() {
 		if target, ok := a.chatSearchCurrent(t); jump && ok {
 			if row, list := t.rowOfMessage(target.Message), t.mountedChatList(); row >= 0 && list != nil {
 				s.reveal = true
@@ -836,7 +829,7 @@ func (a *desktop) chatSearchMessageMatch(t *conversation, index int) bool {
 func (a *desktop) beginChatSearchFrame(t *conversation) {
 	s := &t.uiState().Search
 	s.frameKey = ""
-	if s.Open {
+	if s.Open.Peek() {
 		a.chatSearchMatches(t)
 	}
 }

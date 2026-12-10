@@ -180,13 +180,18 @@ func TestMCPSearchFiltersMountedList(t *testing.T) {
 	}
 	tt.Type("com")
 	tt.Type("pass")
-	if a.mcpF.Search != "compass" || !tt.HasExactText("compass") || tt.HasExactText("atlas") {
+	if a.mcpF.Search.Peek() != "compass" || !tt.HasExactText("compass") || tt.HasExactText("atlas") {
 		t.Fatalf("search lost focus or did not apply its filter: %v", tt.Texts())
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Key(0, ui.KeyBackspace)
-	if !tt.HasExactText("atlas") {
+	if !tt.HasExactText("atlas") || !tt.HasExactText("compass") {
 		t.Fatal("clearing search did not restore the server list")
+	}
+	a.mcpF.Search.Set("atlas")
+	tt.Frame()
+	if !tt.HasExactText("atlas") || tt.HasExactText("compass") || !tt.Focused("搜索 MCP") {
+		t.Fatal("external search update did not filter the mounted list or stole focus")
 	}
 }
 

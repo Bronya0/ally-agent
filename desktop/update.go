@@ -25,7 +25,7 @@ func updateReadyNote(goos string) string {
 	return locales.Text("安装前保存会话、草稿与设置，完成后自动重新打开 Ally。")
 }
 
-func (u *updateUI) installing() bool {
+func (u updateStatus) installing() bool {
 	return u.State == "preparing" || u.State == "applying" || u.State == "restarting"
 }
 
@@ -55,7 +55,7 @@ func (a *desktop) scheduleUpdateCheck(delay time.Duration) {
 	// This one-shot timer stays armed while the main window is hidden; only a
 	// real process shutdown stops it.
 	a.upd.Timer = time.AfterFunc(delay, func() {
-		a.updateRegions([]string{"update-dialog", "header"}, func() {
+		a.win.Update(func() {
 			if a.closing {
 				return
 			}
@@ -68,68 +68,71 @@ func (a *desktop) scheduleUpdateCheck(delay time.Duration) {
 func (a *desktop) startUpdate() { a.downloadUpdate(false) }
 
 func (a *desktop) downloadUpdate(silent bool) {
-	defer a.touchUI("update-dialog")
-	if a.closing || a.upd.Busy || a.upd.CheckBusy || a.upd.Applied || a.core == nil {
+	state := a.upd.status.peek()
+	if a.closing || state.Busy || state.CheckBusy || state.Applied || a.core == nil || a.win == nil {
 		return
 	}
-	tag := a.upd.Tag
+	tag := state.Tag
 	if tag == "" {
 		a.checkUpdates(false)
 		return
 	}
-	if !a.upd.CanAuto {
-		a.upd.State = "available"
-		a.setSurface(&a.upd.Open, true)
-		a.touchUI("update-dialog")
+	if !state.CanAuto {
+		a.upd.status.change(func(u *updateStatus) { u.State = "available" })
+		a.upd.Open.Set(true)
 		return
 	}
-	a.upd.Open = !silent
-	a.upd.State, a.upd.Error = "downloading", ""
-	a.upd.Progress, a.upd.BytesNow, a.upd.BytesTotal = 0, 0, 0
-	a.upd.Busy, a.upd.Silent, a.upd.Cancelling = true, silent, false
-	a.upd.RetryApply = false
+	a.upd.status.change(func(u *updateStatus) {
+		u.State, u.Error = "downloading", ""
+		u.Progress, u.BytesNow, u.BytesTotal = 0, 0, 0
+		u.Busy, u.Silent, u.Cancelling, u.RetryApply = true, silent, false, false
+	})
+	a.upd.Open.Set(!silent)
 	backend.GoSafe("update download", func() {
 		result := a.core.DownloadUpdate(tag)
-		a.updateRegions([]string{"update-dialog", "header"}, func() {
-			a.upd.Busy = false
-			if a.upd.Cancelling || result.Error == "cancelled" {
-				a.upd.State, a.upd.Cancelling = "idle", false
+		a.win.Update(func() {
+			if a.upd.status.peek().Cancelling || result.Error == "cancelled" {
+				a.upd.status.change(func(u *updateStatus) { u.State, u.Cancelling, u.Busy = "idle", false, false })
 				return
 			}
 			if !result.OK {
 				a.updateFailed(result.Error)
 				return
 			}
-			a.upd.State, a.upd.Progress, a.upd.Open = "ready", 100, true
+			a.upd.status.change(func(u *updateStatus) { u.State, u.Progress, u.Busy = "ready", 100, false })
+			a.upd.Open.Set(true)
 		})
 	}, func() {
-		a.updateRegions([]string{"update-dialog", "header"}, func() {
-			a.upd.Busy = false
-			if a.upd.State == "downloading" {
-				a.upd.State = "idle"
-			}
+		a.win.Update(func() {
+			a.upd.status.change(func(u *updateStatus) {
+				u.Busy = false
+				if u.State == "downloading" {
+					u.State = "idle"
+				}
+			})
 		})
 	})
 }
 
 func (a *desktop) updateFailed(message string) {
-	a.upd.Busy = false
-	a.upd.State, a.upd.Error = "error", message
-	if !a.upd.Silent || a.upd.Applied {
-		a.setSurface(&a.upd.Open, true)
-		a.touchUI("update-dialog")
-	}
-	if a.upd.Silent {
-		a.settings.UpdateNote = locales.Text("更新失败：") + message
+	a.upd.status.change(func(u *updateStatus) {
+		u.Busy, u.State, u.Error = false, "error", message
+		if u.Silent {
+			u.SettingsNote = locales.Text("更新失败：") + message
+		}
+	})
+	u := a.upd.status.peek()
+	if !u.Silent || u.Applied {
+		a.upd.Open.Set(true)
 	}
 }
 
 func (a *desktop) applyUpdate() {
-	defer a.touchUI("update-dialog")
-	if a.core == nil || a.win == nil || a.closing || a.upd.Busy || a.upd.CheckBusy || !a.upd.CanAuto || (a.upd.State != "ready" && !a.upd.Applied && !a.upd.RetryApply) {
+	state := a.upd.status.peek()
+	if a.core == nil || a.win == nil || a.closing || state.Busy || state.CheckBusy || !state.CanAuto || (state.State != "ready" && !state.Applied && !state.RetryApply) {
 		return
 	}
-	if a.modelSaving || a.mcpF.Busy || a.sshF.Busy {
+	if a.modelSaving.Peek() || a.mcpF.Busy.Peek() || a.sshF.Busy.Peek() {
 		a.notify(locales.Text("配置正在保存，请稍后更新"))
 		return
 	}
@@ -139,30 +142,29 @@ func (a *desktop) applyUpdate() {
 			return
 		}
 	}
-	a.upd.Busy, a.upd.Silent, a.upd.Open = true, false, true
-	a.upd.State = "preparing"
-	a.upd.RetryApply = true
+	a.upd.status.change(func(u *updateStatus) { u.Busy, u.Silent, u.State, u.RetryApply = true, false, "preparing", true })
+	a.upd.Open.Set(true)
 	proceed := func() {
 		a.flushWindowWrites(func(err error) {
 			if err != nil {
 				a.updateFailed(err.Error())
 				return
 			}
-			if a.upd.Applied {
+			if a.upd.status.peek().Applied {
 				a.quitAfterUpdate()
 				return
 			}
-			tag := a.upd.Tag // captured on the UI thread, never read by a worker
-			a.upd.State = "applying"
+			tag := a.upd.status.peek().Tag // captured on the UI thread, never read by a worker
+			a.upd.status.change(func(u *updateStatus) { u.State = "applying" })
 			backend.GoSafe("update apply", func() {
 				result := a.core.ApplyUpdate(tag)
-				a.updateRegions([]string{"update-dialog", "header"}, func() {
+				a.win.Update(func() {
 					if !result.OK {
-						a.upd.RetryApply = false
+						a.upd.status.change(func(u *updateStatus) { u.RetryApply = false })
 						a.updateFailed(result.Error)
 						return
 					}
-					a.upd.Applied = true
+					a.upd.status.change(func(u *updateStatus) { u.Applied = true })
 					// Stopping runs can enqueue final messages and session writes.
 					a.flushWindowWrites(func(err error) {
 						if err != nil {
@@ -173,68 +175,75 @@ func (a *desktop) applyUpdate() {
 					})
 				})
 			}, func() {
-				a.updateRegions([]string{"update-dialog", "header"}, func() {
-					a.upd.State = "ready"
-					a.upd.Busy = false
+				a.win.Update(func() {
+					a.upd.status.change(func(u *updateStatus) { u.State, u.Busy = "ready", false })
 				})
 			})
 		})
 	}
-	if a.upd.Applied {
+	if a.upd.status.peek().Applied {
 		proceed()
 		return
 	}
-	a.prepareWindowClose(proceed, func() { a.upd.Busy = false; a.upd.State = "ready" })
+	a.prepareWindowClose(proceed, func() {
+		a.upd.status.change(func(u *updateStatus) { u.Busy, u.State = false, "ready" })
+	})
 }
 
 func (a *desktop) quitAfterUpdate() {
-	a.upd.State = "restarting"
+	a.upd.status.change(func(u *updateStatus) { u.State = "restarting" })
 	if err := a.core.QuitForUpdate(); err != nil {
 		a.updateFailed(err.Error())
 	}
 }
 
 func (a *desktop) skipUpdate() {
-	if a.upd.Busy || a.upd.CheckBusy || a.upd.Applied {
+	state := a.upd.status.peek()
+	if state.Busy || state.CheckBusy || state.Applied || a.core == nil || a.win == nil {
 		return
 	}
-	tag := a.upd.Tag
-	a.upd.Busy, a.upd.Silent = true, false
+	tag := state.Tag
+	a.upd.status.change(func(u *updateStatus) { u.Busy, u.Silent = true, false })
 	backend.GoSafe("update skip", func() {
 		result := a.core.SkipUpdate(tag)
-		a.updateRegions([]string{"update-dialog", "header"}, func() {
-			a.upd.Busy = false
+		a.win.Update(func() {
 			if !result.OK {
 				a.updateFailed(result.Error)
 				return
 			}
 			a.prefs.DismissedUpdateTag = tag
 			a.savePrefs()
-			a.upd.State, a.upd.Open = "available", false
+			a.upd.status.change(func(u *updateStatus) { u.State, u.Busy = "available", false })
+			a.upd.Open.Set(false)
 		})
 	}, func() {
-		a.updateRegions([]string{"update-dialog", "header"}, func() { a.upd.Busy = false })
+		a.win.Update(func() { a.upd.status.change(func(u *updateStatus) { u.Busy = false }) })
 	})
 }
 
 func (a *desktop) checkUpdates(silent bool) {
-	defer a.touchUI("update-dialog")
-	defer a.touchUI("settings")
-	if a.core == nil || a.closing || a.upd.CheckBusy || a.upd.Busy || a.upd.Applied {
+	state := a.upd.status.peek()
+	if a.core == nil || a.win == nil || a.closing || state.CheckBusy || state.Busy || state.Applied {
 		return
 	}
 	if !a.installedRelease() {
-		a.settings.UpdateNote = locales.Text("开发构建请手动安装正式发行版")
+		a.upd.status.change(func(u *updateStatus) { u.SettingsNote = locales.Text("开发构建请手动安装正式发行版") })
 		return
 	}
-	a.upd.CheckBusy, a.settings.UpdateBusy = true, true
+	a.upd.status.change(func(u *updateStatus) {
+		u.CheckBusy = true
+		if !silent {
+			u.State = "checking"
+			u.SettingsNote = locales.Text("正在检查…")
+		}
+	})
 	if !silent {
-		a.upd.State, a.upd.Open = "checking", true
+		a.upd.Open.Set(true)
 	}
 	backend.GoSafe("update check", func() {
 		result := a.core.CheckForUpdates()
-		a.updateRegions([]string{"update-dialog", "header", "settings"}, func() {
-			a.upd.CheckBusy, a.settings.UpdateBusy = false, false
+		a.win.Update(func() {
+			a.upd.status.change(func(u *updateStatus) { u.CheckBusy = false })
 			if a.closing {
 				return
 			}
@@ -243,45 +252,45 @@ func (a *desktop) checkUpdates(silent bool) {
 			}
 		})
 	}, func() {
-		a.updateRegions([]string{"update-dialog", "header", "settings"}, func() {
-			a.upd.CheckBusy, a.settings.UpdateBusy = false, false
-		})
+		a.win.Update(func() { a.upd.status.change(func(u *updateStatus) { u.CheckBusy = false }) })
 	})
 }
 
 // A single decision path for startup, periodic checks and the manual button.
 func (a *desktop) acceptUpdateCheck(result backend.CheckForUpdatesResult, current string, silent bool) bool {
-	defer a.touchUI("update-dialog")
 	if !result.OK {
-		a.settings.UpdateNote = locales.Text("检查更新失败：") + result.Error
+		a.upd.status.change(func(u *updateStatus) {
+			u.SettingsNote = locales.Text("检查更新失败：") + result.Error
+			if !silent {
+				u.Silent, u.Busy, u.State, u.Error = false, false, "error", result.Error
+			}
+		})
 		if !silent {
-			a.upd.Silent = false
-			a.updateFailed(result.Error)
+			a.upd.Open.Set(true)
 		}
 		return false
 	}
 	if !newerStableRelease(result.Tag, current) {
-		a.upd.Tag, a.upd.State = "", "latest"
-		a.settings.UpdateNote = locales.Text("已是最新版本")
+		a.upd.status.change(func(u *updateStatus) {
+			u.Tag, u.State = "", "latest"
+			u.SettingsNote = locales.Text("已是最新版本")
+		})
 		return false
 	}
-	if a.upd.Tag != result.Tag {
-		a.upd.RetryApply = false
-	}
-	a.upd.Tag, a.upd.CanAuto, a.upd.State = result.Tag, result.CanAutoUpdate, "available"
-	a.upd.Error = ""
-	a.settings.UpdateNote = locales.Text("发现新版本 ") + result.Tag
 	skipped := result.Skipped || a.prefs.DismissedUpdateTag == result.Tag
-	if !silent {
-		a.setSurface(&a.upd.Open, true)
-		a.touchUI("update-dialog")
+	staged := !skipped && result.CanAutoUpdate && result.StagedVersion == result.Tag
+	a.upd.status.change(func(u *updateStatus) {
+		if u.Tag != result.Tag {
+			u.RetryApply = false
+		}
+		u.Tag, u.CanAuto, u.State, u.Error = result.Tag, result.CanAutoUpdate, "available", ""
+		u.SettingsNote = locales.Text("发现新版本 ") + result.Tag
+		if staged {
+			u.State = "ready"
+		}
+	})
+	if !silent || staged {
+		a.upd.Open.Set(true)
 	}
-	if skipped {
-		return false
-	}
-	if result.CanAutoUpdate && result.StagedVersion == result.Tag {
-		a.upd.State, a.upd.Open = "ready", true
-		return false
-	}
-	return result.CanAutoUpdate && result.AutoUpdateEnabled
+	return !skipped && !staged && result.CanAutoUpdate && result.AutoUpdateEnabled
 }

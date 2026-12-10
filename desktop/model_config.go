@@ -98,7 +98,7 @@ func modelTitle(m backend.ModelConfig) string {
 	return locales.Text("未选择模型")
 }
 func (a *desktop) editModel(index int) {
-	if a.modelSaving {
+	if a.modelSaving.Peek() {
 		return
 	}
 	a.modelEdit = index
@@ -163,7 +163,7 @@ func (a *desktop) editModel(index int) {
 // a new model configuration, so the editor keeps neither baseline nor previous
 // identity and saving appends instead of overwriting the source.
 func (a *desktop) cloneModel(index int) {
-	if a.modelSaving {
+	if a.modelSaving.Peek() {
 		return
 	}
 	a.editModel(index)
@@ -179,13 +179,13 @@ func (a *desktop) cloneModel(index int) {
 	a.modelForm.KeyEpoch++
 	a.modelForm.CloneMode = true
 	a.modelForm.CloneSource = modelTitle(a.config.Models[index])
-	a.setSurface(&a.modelForm.Open, true)
+	a.modelForm.Open.Set(true)
 }
 
 // closeChatModelEditor closes the editor and drops the copy hint, so reopening
 // it for 添加 or 编辑 cannot inherit a stale source.
 func (a *desktop) closeChatModelEditor() {
-	a.setSurface(&a.modelForm.Open, false)
+	a.modelForm.Open.Set(false)
 	a.modelForm.CloneMode = false
 	a.modelForm.CloneSource = ""
 	a.cancelOAuthWhenLeaving()
@@ -254,13 +254,13 @@ func (a *desktop) preparedModelDraft() (backend.ModelConfig, error) {
 		authorized := false
 		available := false
 		if a.oauth != nil {
-			for _, account := range a.oauth.accounts {
+			for _, account := range a.oauth.peek().accounts {
 				if account.ID == m.OAuthAccountID && account.SignedIn && account.PlanEnabled {
 					authorized = true
 					break
 				}
 			}
-			for _, candidate := range a.oauth.models {
+			for _, candidate := range a.oauth.peek().models {
 				if candidate.Slug == m.Model {
 					available = true
 					break
@@ -289,7 +289,7 @@ func (a *desktop) preparedModelDraft() (backend.ModelConfig, error) {
 	return m, nil
 }
 func (a *desktop) saveModelDraft() {
-	if a.modelSaving || a.modelForm.TestBusy {
+	if a.modelSaving.Peek() || a.modelForm.TestBusy.Peek() {
 		return
 	}
 	m, err := a.preparedModelDraft()
@@ -389,17 +389,13 @@ func (a *desktop) publishModelConfig(cfg backend.ConfigState) {
 }
 
 func (a *desktop) commitChatModelConfig(write func() error, apply func(backend.ConfigState)) {
-	if a.modelSaving || a.closing {
+	if a.modelSaving.Peek() || a.closing {
 		return
 	}
-	a.modelSaving = true
-	a.touchUI("models")
-	a.touchUI("model-editor-actions")
+	a.modelSaving.Set(true)
 	a.commitModelConfig(write, func(cfg backend.ConfigState, err error) {
-		a.modelSaving = false
-		a.touchUI("model-editor-actions")
+		a.modelSaving.Set(false)
 		if err != nil {
-			a.touchUI("models")
 			a.notifyError(err.Error())
 			return
 		}

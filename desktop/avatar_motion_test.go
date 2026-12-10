@@ -83,7 +83,7 @@ func TestWelcomeAvatarRespondsWithoutChangingPetAffection(t *testing.T) {
 	if err := tt.Click("欢迎页头像"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.petals || a.pet.pose != "pat" || len(a.prefs.Pet.Affection) != 0 {
+	if !a.petals.Peek() || a.pet.pose != "pat" || len(a.prefs.Pet.Affection) != 0 {
 		t.Fatal("welcome click must keep petals and show a pat without pet rewards")
 	}
 	a.prefs.Pet.Enabled = true
@@ -92,7 +92,7 @@ func TestWelcomeAvatarRespondsWithoutChangingPetAffection(t *testing.T) {
 	if err := tt.Click("欢迎页头像"); err != nil {
 		t.Fatal(err)
 	}
-	if a.petals || a.pet.pose != "" {
+	if a.petals.Peek() || a.pet.pose != "" {
 		t.Fatal("a static welcome avatar should only toggle petals")
 	}
 }
@@ -117,30 +117,5 @@ func TestWelcomeSharesTaskAndRestPoses(t *testing.T) {
 	a.pet.lastActivity = now.Add(-6 * time.Minute)
 	if got := a.avatarPose(now, false); got != "sleeping" {
 		t.Fatalf("welcome did not show the rest pose: %q", got)
-	}
-}
-
-// The petals overlay is its own retained region, so the decorative switch has
-// to publish a revision or the mounted layer never sees the new value.
-func TestPetalsToggleRebuildsTheOverlay(t *testing.T) {
-	a := &desktop{prefs: defaultPrefs()}
-	builds := 0
-	tt := ui.NewTester(func() {
-		a.viewRegion("petals", func() { builds++ })
-	}, 240, 160)
-	t.Cleanup(tt.Close)
-	tt.Frame()
-	before := builds
-
-	a.togglePetals()
-	tt.Frame()
-	if !a.petals || builds != before+1 {
-		t.Fatalf("toggling on: petals=%v builds=%d, want true and %d", a.petals, builds, before+1)
-	}
-
-	a.togglePetals()
-	tt.Frame()
-	if a.petals || builds != before+2 {
-		t.Fatalf("toggling off: petals=%v builds=%d, want false and %d", a.petals, builds, before+2)
 	}
 }

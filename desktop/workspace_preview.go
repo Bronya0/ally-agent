@@ -702,7 +702,7 @@ func (a *desktop) workspaceFilePreviewKey(file *workspaceFile) string {
 }
 
 func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile) {
-	if a.win == nil || a.closing || a.mainWindowHidden || a.win.IsMinimized() || !a.explorer || a.filesF.InfoOpen || a.page != "chat" || file == nil || file.PreviewError != "" || a.activeFile() != file {
+	if a.win == nil || a.closing || a.mainWindowHidden || a.win.IsMinimized() || !a.explorer || a.filesF.InfoOpen.Peek() || a.page != "chat" || file == nil || file.PreviewError != "" || a.activeFile() != file {
 		return
 	}
 	// Markdown and Word previews draw in the window, so they never own a web view.
@@ -723,7 +723,7 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile) {
 	autoplay := previewAutoplayAllowed(workspaceFileKindForPath(file.Path).hasMediaPlayer())
 	a.workspacePreview.schedule(a.win.Update, key, autoplay,
 		func() bool {
-			return !a.closing && !a.mainWindowHidden && !a.win.IsMinimized() && a.explorer && !a.filesF.InfoOpen && a.page == "chat" &&
+			return !a.closing && !a.mainWindowHidden && !a.win.IsMinimized() && a.explorer && !a.filesF.InfoOpen.Peek() && a.page == "chat" &&
 				a.activeFile() == file &&
 				(file.PreviewPath != "" || file.PreviewHTML != "" || file.Document != nil || file.MarkupPreview)
 		},

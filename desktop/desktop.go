@@ -123,85 +123,84 @@ type desktop struct {
 	completionNotices                       map[string]bool
 	completionNoticeOrder                   []string
 	focus                                   *ui.Signal[string]
-	welcomeMCP, welcomeSkills, welcomeTools bool
-	popupFlags                              map[string]*bool
-	notifications                           []queuedNotice
-	noticeReady                             *ui.Signal[uint64]
-	surfaceOpen                             map[*bool]*ui.Signal[bool]
-	viewRevisions                           map[string]*ui.Signal[uint64]
-	route                                   *ui.Signal[desktopRoute]
-	viewTabs                                []*conversation
-	viewPrefs                               viewPreferences
-	pageScroll                              *ui.ScrollState
-	pagePane                                pagePane
-	noticeDeadlines                         map[string]time.Time
-	noticeRecent                            map[string]time.Time
-	noticeSequence                          uint64
-	taskPopup                               bool
-	petals                                  bool
-	ShowAllMessages                         bool
-	modelSearch                             string
-	modelTab                                *ui.Signal[int]
-	modelProvider                           string
-	modelProviderPreset                     string
-	modelProviderModel                      string
-	extraRoots                              map[string][]string
-	sshAllowed                              map[string][]string
-	prefs                                   uiPrefs
-	autoAppearance                          autoAppearanceState
-	settings                                settingsForm
-	modelForm                               modelForm
-	mcpF                                    mcpForm
-	skillsF                                 skillsForm
-	sshF                                    sshForm
-	tasksF                                  tasksForm
-	pluginsF                                pluginsForm
-	versionLabel                            string
-	upd                                     updateUI
-	filesF                                  fileUI
-	statsChart                              statsBarsData
-	plans                                   map[string][]backend.PlanStep
-	planRev                                 map[string]int64
-	subRuns                                 map[string]*backend.SubagentRun
-	railExpanded                            bool
-	plugins                                 []backend.PluginInfo
-	pluginBusy                              bool
-	pluginSeq                               uint64
-	pluginDelete                            *backend.PluginInfo
-	pluginDeleteOpen, pluginPurge           bool
-	pluginGroupOpen                         map[string]bool
-	fileExpanded                            *ui.Set[string]
-	fileSelected                            *ui.Signal[string]
-	filesVersion                            *ui.Signal[uint64]
-	fileIndex                               explorerIndex
-	fileRoot                                string
-	fileChildren                            map[string][]backend.FileEntry
-	fileLoading                             map[string]bool
-	fileScroll                              *ui.ScrollState
-	workspaceTrees                          map[string]*explorerTreeState
-	openSessions                            map[string]*conversation
-	attachmentImageCacheSessions            []string
-	attachmentImageJobSessions              map[*conversation]struct{}
+	welcomeMCP, welcomeSkills, welcomeTools surfaceState
+
+	notifications []queuedNotice
+	noticeReady   *ui.Signal[uint64]
+
+	viewRevisions                 map[string]*ui.Signal[uint64]
+	route                         *ui.Signal[desktopRoute]
+	viewTabs                      []*conversation
+	viewPrefs                     viewPreferences
+	pageScroll                    *ui.ScrollState
+	pagePane                      pagePane
+	noticeDeadlines               map[string]time.Time
+	noticeRecent                  map[string]time.Time
+	noticeSequence                uint64
+	taskPopup                     surfaceState
+	petals                        viewValue[bool]
+	ShowAllMessages               bool
+	modelSearch                   viewValue[string]
+	modelTab                      *ui.Signal[int]
+	modelProvider                 viewValue[string]
+	modelProviderPreset           string
+	modelProviderModel            string
+	extraRoots                    map[string][]string
+	sshAllowed                    map[string][]string
+	prefs                         uiPrefs
+	autoAppearance                autoAppearanceState
+	settings                      settingsForm
+	modelForm                     modelForm
+	mcpF                          mcpForm
+	skillsF                       skillsForm
+	sshF                          sshForm
+	tasksF                        tasksForm
+	pluginsF                      pluginsForm
+	versionLabel                  string
+	upd                           updateUI
+	filesF                        fileUI
+	statsChart                    statsBarsData
+	plans                         map[string][]backend.PlanStep
+	planRev                       map[string]int64
+	subRuns                       map[string]*backend.SubagentRun
+	railExpanded                  bool
+	plugins                       []backend.PluginInfo
+	pluginBusy                    bool
+	pluginSeq                     uint64
+	pluginDelete                  *backend.PluginInfo
+	pluginDeleteOpen, pluginPurge bool
+	pluginGroupOpen               map[string]bool
+	fileExpanded                  *ui.Set[string]
+	fileSelected                  *ui.Signal[string]
+	filesVersion                  *ui.Signal[uint64]
+	fileIndex                     explorerIndex
+	fileRoot                      string
+	fileChildren                  map[string][]backend.FileEntry
+	fileLoading                   map[string]bool
+	fileScroll                    *ui.ScrollState
+	workspaceTrees                map[string]*explorerTreeState
+	openSessions                  map[string]*conversation
+	attachmentImageCacheSessions  []string
+	attachmentImageJobSessions    map[*conversation]struct{}
 	// imagePreview is the picture opened from a message, at most one at a time.
 	imagePreview           *imagePreview
 	imagePreviewDecodeSlot chan struct{}
 	// tabStrips keeps one scroll position and one press per tab strip, by id
 	// (see tabStrip): a strip's offset has to live in app state for the wheel to
 	// move it, and its press outlives a frame.
-	tabStrips                                 map[string]*tabStrip
-	mcpSummary                                string
-	builtinToolCount                          int
-	toolInventory                             []backend.ToolDefinitionSummary
-	mcpServers                                []map[string]any
-	mcpTab, mcpNameFilter                     string
-	mcpEditor, mcpBusy                        bool
-	mcpServerNames                            []string
-	sshServers                                []backend.SSHServerNode
-	sshDraft                                  backend.SSHServerNode
-	sshPort                                   float64
-	sshEditing                                bool
-	tasks                                     []backend.ScheduledTask
-	services                                  []backend.ServiceInfo
+	tabStrips             map[string]*tabStrip
+	mcpSummary            string
+	builtinToolCount      int
+	toolInventory         []backend.ToolDefinitionSummary
+	mcpServers            []map[string]any
+	mcpTab, mcpNameFilter string
+	mcpEditor, mcpBusy    bool
+	mcpServerNames        []string
+	sshServers            []backend.SSHServerNode
+	sshDraft              backend.SSHServerNode
+	sshPort               float64
+	sshEditing            bool
+
 	taskTab, taskScope, taskLog, taskLogTitle string
 	stats                                     backend.TokenStatsResult
 	configDraft                               backend.ConfigState
@@ -232,7 +231,7 @@ type desktop struct {
 	media                                               workspaceMediaState
 	mediaPlayback                                       map[string]*workspaceMediaState
 	fileEpoch                                           int
-	modelSaving                                         bool
+	modelSaving                                         viewValue[bool]
 	modelSelectionRevision                              uint64
 	modelKeys                                           []string
 	modelHeaders                                        string
@@ -573,13 +572,13 @@ func (a *desktop) shutdown() {
 	if a.closing {
 		return
 	}
-	if a.upd.installing() && !a.upd.Applied {
+	if a.upd.status.peek().installing() && !a.upd.status.peek().Applied {
 		a.notify(locales.Text("正在准备更新，请等待完成"))
 		return
 	}
 	a.closing = true
 	a.closeVoiceInput()
-	if a.upd.Applied && a.upd.State == "restarting" {
+	if a.upd.status.peek().Applied && a.upd.status.peek().State == "restarting" {
 		// The updater already flushed after ApplyUpdate stopped all runs.
 		a.finishQuit()
 		return
@@ -870,7 +869,7 @@ func (a *desktop) chooseWorkspace() {
 // the backend queues it and the model picks it up at the next agent step, so a
 // running conversation accepts more input, including attachments.
 func (a *desktop) inject(t *conversation, text string) bool {
-	if a.upd.installing() || a.upd.Applied {
+	if a.upd.status.peek().installing() || a.upd.status.peek().Applied {
 		return false
 	}
 	if text == "" && len(t.PendingAttachments) == 0 {
@@ -943,7 +942,7 @@ func (a *desktop) chatConfig(t *conversation) (backend.ConfigState, bool) {
 
 func (a *desktop) send(t *conversation, text string) bool {
 	text = strings.TrimSpace(text)
-	if (text == "" && len(t.PendingAttachments) == 0) || t.AttachmentLoading || !a.ready || a.closing || a.upd.installing() || a.upd.Applied {
+	if (text == "" && len(t.PendingAttachments) == 0) || t.AttachmentLoading || !a.ready || a.closing || a.upd.status.peek().installing() || a.upd.status.peek().Applied {
 		return false
 	}
 	if t.deletingHistory || a.sessionDeleting[t.ID] {

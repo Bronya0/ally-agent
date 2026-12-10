@@ -114,7 +114,7 @@ func (a *desktop) forgetSessions(ids []string) {
 func (a *desktop) setSessionIndex(list []backend.SessionIndexEntry) {
 	a.sessions, a.sessRev = list, a.sessRev+1
 	a.touchUI("rail-workspace-tree")
-	if t := a.current(); t != nil && t.UI != nil && t.UI.SessionsOpen {
+	if t := a.current(); t != nil && t.UI != nil && t.UI.SessionsOpen.Peek() {
 		a.publishComposerPickers(t)
 	}
 }

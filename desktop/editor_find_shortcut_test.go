@@ -30,7 +30,7 @@ func TestEditorFindTakesTheShortcutWhileAFileIsOpen(t *testing.T) {
 	tester.Key(ui.Cmd, ui.KeyF)
 	tester.Frame()
 
-	if conv.uiState().Search.Open {
+	if conv.uiState().Search.Open.Peek() {
 		t.Fatal("Ctrl+F opened the transcript search behind the file panel")
 	}
 	if a.focusValue().Peek() != "" {
@@ -60,14 +60,14 @@ func TestPreviewPanelKeepsTheTranscriptSearch(t *testing.T) {
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
 		a.globalShortcuts()
-		if conv.uiState().Search.Open {
+		if conv.uiState().Search.Open.Peek() {
 			a.chatSearchBar(conv)
 		}
 		a.composer(conv)
 	}, 900, 500)
 	tester.Key(ui.Cmd, ui.KeyF)
 
-	if !conv.uiState().Search.Open {
+	if !conv.uiState().Search.Open.Peek() {
 		t.Fatal("Ctrl+F must still open the transcript search over a preview")
 	}
 }

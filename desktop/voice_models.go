@@ -24,28 +24,21 @@ type voiceModelsState struct {
 	preset          string
 	presetMode      string
 	endpointEditing bool
-	fetched         []string
+	fetch           viewData[modelListFetch]
 	// fetchEpoch advances whenever the fetched list changes, so modelOptions can
 	// cache its result without comparing slices.
 	fetchEpoch             int
 	optionsMemo            []string
 	optionsEpoch           int
 	optionsDraft           string
-	includeAllModels       bool
-	fetchBusy              bool
-	fetchNote              string
+	includeAllModels       viewValue[bool]
 	editing                int
 	formOpen, recorderOpen *ui.Signal[bool]
 	editEpoch              uint64
-	busy, testBusy         bool
-	endpointBusy           bool
-	endpointState          string
-	// endpointPassed is the request shape that last passed the check. Comparing
-	// the shape directly keeps the per-frame green/red decision allocation-free
-	// and makes it obvious that model and protocol belong to it.
-	endpointPassed  endpointShape
-	endpointChecked bool
-	transcript      string
+	busy, testBusy         viewValue[bool]
+	endpoint               viewValue[voiceEndpointView]
+	currentEndpoint        viewValue[endpointShape]
+	transcript             viewValue[string]
 	// wave is the meter history. The capture side writes it as it reads levels
 	// and the painter reads it during Draw, so an animating meter never rebuilds
 	// the window just to move a bar.
@@ -55,9 +48,10 @@ type voiceModelsState struct {
 	draftMemo      *backend.VoiceModelConfig
 	draftMemoKey   voiceDraftKey
 	lines          map[string]voiceRowLines
-	recording      nativeAudioRecording
+	recording      viewData[nativeAudioRecording]
 	levelWatchStop chan struct{}
-	recordState    string
+	recordState    viewValue[string]
+	recordEpoch    uint64
 	recordTimer    *time.Timer
 	// Publish the elapsed label separately from the recorder panel and waveform.
 	recordSeconds *ui.Signal[int]
@@ -144,14 +138,14 @@ func cloneVoiceModelConfigs(in []backend.VoiceModelConfig) []backend.VoiceModelC
 func (s *voiceModelsState) open(index int) {
 	s.editing = index
 	s.editEpoch++
-	s.endpointBusy, s.endpointState, s.endpointChecked = false, "", false
+	s.endpoint.Set(voiceEndpointView{})
+	defer s.updateEndpointShape()
 	s.preset, s.presetMode = "", ""
 	s.endpointEditing = false
-	s.fetched, s.fetchBusy, s.fetchNote = nil, false, ""
-	s.fetchEpoch++
-	s.includeAllModels = false
+	s.resetModelFetch()
+	s.includeAllModels.Set(false)
 	s.recorderOpen.Set(false)
-	s.transcript = ""
+	s.transcript.Set("")
 	s.wave.reset()
 	if index >= 0 && index < len(s.models) {
 		s.draft = s.models[index]
@@ -214,11 +208,10 @@ func (s *voiceModelsState) applyVoicePreset(preset backend.VoiceProviderPreset, 
 	s.draft = preset.Apply(s.draft, modeID)
 	s.draft.APIKey, s.draft.Model, s.draft.Name = "", "", ""
 	s.draft.Headers, s.draft.ExtraFields = nil, nil
-	s.fetched, s.fetchBusy, s.fetchNote = nil, false, ""
-	s.fetchEpoch++
-	s.includeAllModels = false
+	s.resetModelFetch()
+	s.includeAllModels.Set(false)
 	s.endpointEditing = false
-	s.endpointState, s.endpointChecked = "", false
+	s.resetEndpointCheck()
 }
 
 // voicePresetFor names the preset an existing model was built from, so reopening
@@ -334,14 +327,14 @@ func voiceModelNameRequired(draft backend.VoiceModelConfig) bool {
 // endpoint first, then whatever is already typed so a hand-written id never
 // disappears from its own dropdown.
 func (s *voiceModelsState) modelOptions() []string {
-	// The combobox asks every frame. Rebuilding the list there allocated a slice and
-	// a map per frame; the cache key is the fetched batch plus the typed name.
+	// Reuse the list for the same fetched batch and typed name.
+	fetched := s.fetch.get().models
 	if s.optionsMemo != nil && s.optionsEpoch == s.fetchEpoch && s.optionsDraft == s.draft.Model {
 		return s.optionsMemo
 	}
-	out := make([]string, 0, len(s.fetched)+1)
-	seen := make(map[string]bool, len(s.fetched)+1)
-	for _, id := range s.fetched {
+	out := make([]string, 0, len(fetched)+1)
+	seen := make(map[string]bool, len(fetched)+1)
+	for _, id := range fetched {
 		if id = strings.TrimSpace(id); id != "" && !seen[id] {
 			seen[id] = true
 			out = append(out, id)
@@ -358,39 +351,39 @@ func (s *voiceModelsState) modelOptions() []string {
 // does not have to be typed from memory.
 func (a *desktop) fetchVoiceModelList() {
 	s := a.voiceModels
-	if s == nil || s.fetchBusy || s.busy {
+	if s == nil || s.fetch.peek().busy || s.busy.Peek() {
 		return
 	}
 	draft := s.requestDraft()
-	epoch, all := s.fetchEpoch, s.includeAllModels
-	s.fetchBusy, s.fetchNote = true, locales.Text("拉取中…")
-	a.touchUI("voice-fetched")
+	epoch, all := s.fetchEpoch, s.includeAllModels.Peek()
+	s.fetch.change(func(v *modelListFetch) { v.busy, v.note = true, locales.Text("拉取中…") })
 	go func() {
 		models, err := a.core.FetchVoiceModelList(draft, all)
 		a.win.Update(func() {
 			if s.fetchEpoch != epoch || !s.formOpen.Peek() {
 				return
 			}
-			s.fetchBusy = false
-			defer a.touchUI("voice-fetched")
+			next := s.fetch.peek()
+			next.busy = false
+			defer func() { s.fetch.set(next) }()
 			if voiceEndpointShape(s.requestDraft()) != voiceEndpointShape(draft) {
-				s.fetchNote = ""
+				next.note = ""
 				return
 			}
 			if err != nil {
-				s.fetchNote = locales.Text("拉取模型列表失败：") + err.Error()
+				next.note = locales.Text("拉取模型列表失败：") + err.Error()
 				return
 			}
 			if len(models) == 0 {
-				s.fetchNote = locales.Text("该服务没有列出语音模型（可能只暴露对话模型）；请手动填写模型名，或勾选「全部」看完整列表。")
+				next.note = locales.Text("该服务没有列出语音模型（可能只暴露对话模型）；请手动填写模型名，或勾选「全部」看完整列表。")
 				return
 			}
-			s.fetched = models
+			next.models = models
 			s.fetchEpoch++
 			if all {
-				s.fetchNote = fmt.Sprintf(locales.Text("已获取全部 %d 个模型，也可以直接输入模型名。"), len(models))
+				next.note = fmt.Sprintf(locales.Text("已获取全部 %d 个模型，也可以直接输入模型名。"), len(models))
 			} else {
-				s.fetchNote = fmt.Sprintf(locales.Text("已获取 %d 个语音模型；需要看全部模型请勾选「全部」。"), len(models))
+				next.note = fmt.Sprintf(locales.Text("已获取 %d 个语音模型；需要看全部模型请勾选「全部」。"), len(models))
 			}
 		})
 	}()
@@ -398,7 +391,7 @@ func (a *desktop) fetchVoiceModelList() {
 
 func (a *desktop) saveVoiceModels() {
 	s := a.voiceModels
-	if s == nil || s.busy || s.testBusy || s.endpointBusy || s.recording != nil {
+	if s == nil || s.busy.Peek() || s.testBusy.Peek() || s.endpoint.Peek().busy || s.recording.peek() != nil {
 		return
 	}
 	s.draft = s.requestDraft()
@@ -419,32 +412,29 @@ func (a *desktop) saveVoiceModels() {
 
 func (a *desktop) testVoiceEndpoint() {
 	s := a.voiceModels
-	if s == nil || s.busy || s.testBusy || s.endpointBusy || s.recording != nil {
+	if s == nil || s.busy.Peek() || s.testBusy.Peek() || s.endpoint.Peek().busy || s.recording.peek() != nil {
 		return
 	}
 	draft := s.requestDraft()
 	if draft.ID == "" {
 		draft.ID = "voice-endpoint-check"
 	}
-	s.endpointBusy = true
-	s.endpointState, s.endpointChecked = locales.Text("正在检查 Endpoint（不会上传录音）…"), false
+	s.endpoint.Set(voiceEndpointView{busy: true, note: locales.Text("正在检查 Endpoint（不会上传录音）…")})
 	shape, epoch := voiceEndpointShape(s.requestDraft()), s.editEpoch
-	a.touchUI("voice-status")
 	go func() {
 		result, err := a.core.TestNativeVoiceEndpoint(draft)
 		a.win.Update(func() {
 			if s.editEpoch != epoch || !s.formOpen.Peek() {
 				return
 			}
-			defer a.touchUI("voice-status")
-			s.endpointBusy, s.endpointState = false, ""
 			if err != nil {
+				s.endpoint.Set(voiceEndpointView{})
 				a.notifyError(locales.Text("Endpoint 检查失败：") + err.Error())
 				return
 			}
 			// The probe result is a one-line status, not page copy: report it as a
 			// transient toast and keep only the verified shape in the page.
-			s.endpointPassed, s.endpointChecked = shape, true
+			s.endpoint.Set(voiceEndpointView{passed: shape, checked: true})
 			a.notify(result)
 		})
 	}()
@@ -502,55 +492,81 @@ func voiceEndpointShape(draft backend.VoiceModelConfig) endpointShape {
 	}
 }
 
+type voiceEndpointView struct {
+	passed        endpointShape
+	note          string
+	busy, checked bool
+}
+
+func (s *voiceModelsState) updateEndpointShape() {
+	s.currentEndpoint.Set(voiceEndpointShape(s.requestDraft()))
+}
+
+func (s *voiceModelsState) resetEndpointCheck() {
+	s.editEpoch++
+	s.endpoint.Set(voiceEndpointView{})
+	s.updateEndpointShape()
+}
+
+func (s *voiceModelsState) resetModelFetch() {
+	s.fetchEpoch++
+	s.fetch.set(modelListFetch{})
+}
+
 func (a *desktop) endpointVerified(s *voiceModelsState) bool {
-	return s != nil && s.endpointChecked && s.endpointPassed == voiceEndpointShape(s.requestDraft())
+	if s == nil {
+		return false
+	}
+	check := s.endpoint.Peek()
+	return check.checked && check.passed == voiceEndpointShape(s.requestDraft())
 }
 
 func (a *desktop) openVoiceRecorder() {
 	s := a.voiceModels
-	if s == nil || s.endpointBusy || s.testBusy || !a.endpointVerified(s) {
+	if s == nil || s.endpoint.Peek().busy || s.testBusy.Peek() || !a.endpointVerified(s) {
 		return
 	}
-	s.transcript = ""
+	s.transcript.Set("")
 	s.wave.reset()
-	s.recordState = locales.Text("准备就绪。按下开始后允许麦克风访问，再说一句话。")
+	s.recordState.Set(locales.Text("准备就绪。按下开始后允许麦克风访问，再说一句话。"))
 	s.recorderOpen.Set(true)
 }
 
 func (a *desktop) testVoiceModel() {
 	s := a.voiceModels
-	if s == nil || s.busy || s.testBusy || s.recording != nil || !s.recorderOpen.Peek() || !a.endpointVerified(s) {
+	if s == nil || s.busy.Peek() || s.testBusy.Peek() || s.recording.peek() != nil || !s.recorderOpen.Peek() || !a.endpointVerified(s) {
 		return
 	}
-	s.recordState = locales.Text("正在请求麦克风权限…")
-	s.testBusy = true
-	a.touchVoiceRecorder()
+	s.recordState.Set(locales.Text("正在请求麦克风权限…"))
+	s.testBusy.Set(true)
+	epoch := s.recordEpoch
 	go func() {
 		recorder, err := startNativeAudioRecording()
 		if err == nil {
 			err = recorder.Start()
 		}
-		a.updateRegions([]string{"voice-recorder", "voice-status"}, func() {
-			s.testBusy = false
-			if !s.recorderOpen.Peek() || !s.formOpen.Peek() || a.page != "models" || a.activeModelTab() != modelTabVoice || err != nil {
+		a.win.Update(func() {
+			s.testBusy.Set(false)
+			current := s.recordEpoch == epoch && s.recorderOpen.Peek() && s.formOpen.Peek()
+			if !current || a.closing || a.page != "models" || a.activeModelTab() != modelTabVoice || err != nil {
 				if recorder != nil {
 					go recorder.Cancel()
 				}
-				if err != nil && s.recorderOpen.Peek() {
-					s.recordState = locales.Text("录音启动失败：") + err.Error()
+				if err != nil && current {
+					s.recordState.Set(locales.Text("录音启动失败：") + err.Error())
 				}
 				return
 			}
-			s.recording = recorder
+			s.recording.set(recorder)
 			start := time.Now()
 			s.recordSeconds.Set(0)
-			s.recordState = locales.Text("正在录音…")
+			s.recordState.Set(locales.Text("正在录音…"))
 			levelWatchStop := make(chan struct{})
 			s.levelWatchStop = levelWatchStop
 			go a.watchVoiceLevels(s, recorder, levelWatchStop, start)
 			s.recordTimer = time.AfterFunc(voiceCaptureMaxDuration, func() {
 				a.win.Update(func() {
-					if s.recording == recorder {
+					if s.recording.peek() == recorder {
 						a.stopVoiceRecording()
 					}
 				})
@@ -561,21 +577,21 @@ func (a *desktop) testVoiceModel() {
 
 func (a *desktop) stopVoiceRecording() {
 	s := a.voiceModels
-	if s == nil || s.recording == nil || s.testBusy {
+	if s == nil || s.recording.peek() == nil || s.testBusy.Peek() {
 		return
 	}
-	recorder := s.recording
-	s.recording = nil
+	recorder := s.recording.peek()
+	s.recording.set(nil)
 	stopVoiceLevelWatch(s)
 	if s.recordTimer != nil {
 		s.recordTimer.Stop()
 		s.recordTimer = nil
 	}
-	s.testBusy = true
-	s.transcript = ""
-	s.recordState = locales.Text("正在处理录音并请求语音模型…")
+	s.testBusy.Set(true)
+	s.transcript.Set("")
+	s.recordState.Set(locales.Text("正在处理录音并请求语音模型…"))
 	s.recordSeconds.Set(0)
-	a.touchVoiceRecorder()
+	epoch := s.recordEpoch
 	draft := s.requestDraft()
 	go func() {
 		audio, err := recorder.Stop()
@@ -607,9 +623,8 @@ func (a *desktop) stopVoiceRecording() {
 						}
 						if text, ok := pending.Load().(string); ok {
 							a.win.Update(func() {
-								if !finished.Load() && s.recorderOpen.Peek() {
-									s.transcript = text
-									a.touchUI("voice-transcript")
+								if !finished.Load() && s.recordEpoch == epoch && s.recorderOpen.Peek() {
+									s.transcript.Set(text)
 								}
 							})
 						}
@@ -622,23 +637,26 @@ func (a *desktop) stopVoiceRecording() {
 			})
 		}
 		finished.Store(true)
-		a.updateRegions([]string{"voice-recorder", "voice-status"}, func() {
-			s.testBusy = false
-			if !s.recorderOpen.Peek() {
-				return
-			}
-			if err != nil {
-				s.recordState = locales.Text("转写失败：") + err.Error()
-				return
-			}
-			s.transcript = strings.TrimSpace(result)
-			if s.transcript == "" {
-				s.recordState = locales.Text("请求成功，但模型没有识别出文字。")
-			} else {
-				s.recordState = locales.Text("转写完成")
-			}
-		})
+		a.win.Update(func() { s.finishTranscript(epoch, result, err) })
 	}()
+}
+
+func (s *voiceModelsState) finishTranscript(epoch uint64, text string, err error) {
+	s.testBusy.Set(false)
+	if s.recordEpoch != epoch || !s.recorderOpen.Peek() {
+		return
+	}
+	if err != nil {
+		s.recordState.Set(locales.Text("转写失败：") + err.Error())
+		return
+	}
+	text = strings.TrimSpace(text)
+	s.transcript.Set(text)
+	if text == "" {
+		s.recordState.Set(locales.Text("请求成功，但模型没有识别出文字。"))
+	} else {
+		s.recordState.Set(locales.Text("转写完成"))
+	}
 }
 
 func stopVoiceLevelWatch(s *voiceModelsState) {
@@ -691,30 +709,25 @@ func (a *desktop) cancelVoiceRecording() {
 	if s == nil {
 		return
 	}
+	s.recordEpoch++
 	s.recorderOpen.Set(false)
-	if s.recording == nil {
+	if s.recording.peek() == nil {
 		return
 	}
-	recorder := s.recording
-	s.recording = nil
+	recorder := s.recording.peek()
+	s.recording.set(nil)
 	stopVoiceLevelWatch(s)
 	if s.recordTimer != nil {
 		s.recordTimer.Stop()
 		s.recordTimer = nil
 	}
 	go recorder.Cancel()
-	a.touchVoiceRecorder()
-}
-
-func (a *desktop) touchVoiceRecorder() {
-	a.touchUI("voice-recorder")
-	a.touchUI("voice-status")
 }
 
 func (a *desktop) deleteVoiceModel(model backend.VoiceModelConfig) {
 	a.confirmAction(locales.Text("删除语音模型"), voiceModelLabel(model), nil, func() {
 		s := a.voiceModels
-		if s == nil || s.busy {
+		if s == nil || s.busy.Peek() {
 			return
 		}
 		for i, item := range s.models {

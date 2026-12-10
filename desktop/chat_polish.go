@@ -188,7 +188,7 @@ func (a *desktop) globalShortcuts() {
 				a.publishRoute()
 				return
 			}
-			if t := a.current(); t != nil && a.page == "chat" && t.uiState().Search.Open {
+			if t := a.current(); t != nil && a.page == "chat" && t.uiState().Search.Open.Peek() {
 				a.closeChatSearch(t)
 				return
 			}

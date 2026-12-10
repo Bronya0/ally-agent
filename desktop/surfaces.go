@@ -22,8 +22,8 @@ func surfaceFill() s.Color { return s.Palette.Surface }
 
 // Composer pickers share native dismissal and float above the input without
 // changing transcript layout. The whole composer anchor includes its trigger.
-func (a *desktop) composerPopover(anchor ui.Element, open *bool, label string, height float32, revision *ui.Signal[uint64], build func(ui.Element)) {
-	ui.PopoverBase(anchor, a.surfaceSignal(open), func(panel ui.Element) {
+func (a *desktop) composerPopover(anchor ui.Element, open *surfaceState, label string, height float32, revision *ui.Signal[uint64], build func(ui.Element)) {
+	ui.PopoverBase(anchor, open.signal(), func(panel ui.Element) {
 		bounds := anchor.Bounds()
 		width := chatMaxWidth - 40
 		if bounds.W > 40 {

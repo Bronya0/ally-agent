@@ -16,7 +16,7 @@ import (
 func (a *desktop) voiceModelsSection() {
 	a.ensureVoiceModels()
 	s := a.voiceModels
-	query := strings.ToLower(strings.TrimSpace(a.modelSearch))
+	query := strings.ToLower(strings.TrimSpace(a.modelSearch.Peek()))
 	count := 0
 
 	for i, m := range s.models {
@@ -32,8 +32,8 @@ func (a *desktop) voiceModelsSection() {
 				neutralChip(backend.VoiceDeploymentLabel(m.Deployment))
 				neutralChip(backend.VoiceProtocolLabel(m.Protocol))
 				ui.Spacer()
-				cardFlat(locales.Text("编辑")).Disabled(s.busy).OnClick(func() { s.open(idx) })
-				cardDanger(locales.Text("删除")).Disabled(s.busy).OnClick(func() { a.deleteVoiceModel(m) })
+				cardFlat(locales.Text("编辑")).Disabled(s.busy.Get).OnClick(func() { s.open(idx) })
+				cardDanger(locales.Text("删除")).Disabled(s.busy.Get).OnClick(func() { a.deleteVoiceModel(m) })
 			})
 			lines := s.rowLines(m)
 			fieldNote(lines.providerLine, a.secondaryInk())
@@ -70,27 +70,25 @@ func (a *desktop) voiceModelsDialog() {
 		formPanel(panel, 680, title, "", close, func() {
 			a.voiceModelFields(s)
 		}, func() {
-			a.viewRegion("voice-status", func() {
-				testing := s.endpointBusy || s.testBusy
-				flatBusy(locales.Text("测试 Endpoint"), s.endpointBusy, s.busy || testing).OnClick(a.testVoiceEndpoint)
-				primaryBusy(locales.Text("测试转写效果"), testing, s.busy || testing || !a.endpointVerified(s)).OnClick(a.openVoiceRecorder)
-				flat(locales.Text("取消")).OnClick(close)
-				label := locales.Text("保存修改")
-				if s.editing < 0 {
-					label = locales.Text("添加")
-				}
-				primaryBusy(label, s.busy, s.busy || testing || s.recording != nil).OnClick(a.saveVoiceModels)
-			})
+			testing := func() bool { return s.endpoint.Get().busy || s.testBusy.Get() }
+			busyButtonWhen(locales.Text("测试 Endpoint"), btnSecondary, func() bool { return s.endpoint.Get().busy },
+				func() bool { return s.busy.Get() || s.testBusy.Get() || s.recording.get() != nil }).OnClick(a.testVoiceEndpoint)
+			busyButtonWhen(locales.Text("测试转写效果"), btnPrimary, testing, func() bool {
+				check := s.endpoint.Get()
+				return s.busy.Get() || !check.checked || check.passed != s.currentEndpoint.Get()
+			}).OnClick(a.openVoiceRecorder)
+			flat(locales.Text("取消")).OnClick(close)
+			label := locales.Text("保存修改")
+			if s.editing < 0 {
+				label = locales.Text("添加")
+			}
+			busyButtonWhen(label, btnPrimary, s.busy.Get, func() bool { return testing() || s.recording.get() != nil }).OnClick(a.saveVoiceModels)
 		})
 	})
 }
 
 func (a *desktop) voiceModelFields(s *voiceModelsState) {
-	refreshShape := func() {
-		a.touchUI("voice-shape")
-		a.touchUI("voice-status")
-	}
-	updateVerification := func() { a.touchUI("voice-status") }
+	refreshShape := func() { a.touchUI("voice-shape") }
 	uikit.SelectField(&s.preset, s.presetOptions, a.secondaryInk()).Key("voice-preset-select").Label(locales.Text("服务预设")).Style(style.Width(style.Fill)).OnChange(func() {
 		preset, ok := backend.VoiceProviderPresetSpec(s.preset)
 		if !ok {
@@ -115,9 +113,8 @@ func (a *desktop) voiceModelFields(s *voiceModelsState) {
 						}
 						s.presetMode = mode.ID
 						s.draft = preset.Apply(s.draft, mode.ID)
-						s.endpointState, s.endpointChecked = "", false
-						s.fetched, s.fetchBusy, s.fetchNote = nil, false, ""
-						s.fetchEpoch++
+						s.resetEndpointCheck()
+						s.resetModelFetch()
 						refreshShape()
 					})
 				}
@@ -142,41 +139,38 @@ func (a *desktop) voiceModelFields(s *voiceModelsState) {
 			})
 		} else {
 			ui.Field("Endpoint", func() {
-				uikit.TextField(&s.draft.Endpoint, fieldExample("voice-endpoint", "Endpoint")).OnChange(updateVerification)
+				uikit.TextField(&s.draft.Endpoint, fieldExample("voice-endpoint", "Endpoint")).OnChange(s.updateEndpointShape)
 			}).Key("voice-endpoint")
 		}
 		if protocol.Uses(backend.VoiceFieldModel) {
-			a.viewRegion("voice-fetched", func() {
-				ui.Column().Style(style.Gap(gapTight)).Children(func() {
-					fieldLabel(locales.Text("模型名"))
-					ui.Row().Key("voice-model-row").Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
-						uikit.ComboboxField(s.draft.Model, s.modelOptions(), locales.Text("模型名"), locales.Text("拉取或手填模型名"), func(value string) {
-							s.draft.Model = value
-							updateVerification()
-						}, a.secondaryInk()).Key("voice-model").Style(style.Grow(1))
-						choiceButton("voice-model-all", locales.Text("全部"), s.includeAllModels, style.Palette.Accent).Disabled(s.fetchBusy).OnClick(func() {
-							s.includeAllModels = !s.includeAllModels
-							a.touchUI("voice-fetched")
-						})
-						flatBusy(locales.Text("拉取模型"), s.fetchBusy, s.fetchBusy || s.busy).OnClick(a.fetchVoiceModelList)
+			ui.Column().Style(style.Gap(gapTight)).Children(func() {
+				fieldLabel(locales.Text("模型名"))
+				ui.Row().Key("voice-model-row").Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+					uikit.ComboboxFieldOptions(s.draft.Model, s.modelOptions, locales.Text("模型名"), locales.Text("拉取或手填模型名"), func(value string) {
+						s.draft.Model = value
+						s.updateEndpointShape()
+					}, a.secondaryInk()).Key("voice-model").Style(style.Grow(1))
+					choiceButton("voice-model-all", locales.Text("全部"), s.includeAllModels.Peek(), style.Palette.Accent).
+						Checked(s.includeAllModels.Get).Disabled(func() bool { return s.fetch.get().busy }).OnClick(func() {
+						s.includeAllModels.Set(!s.includeAllModels.Peek())
 					})
-					fieldNote(s.fetchNote, a.secondaryInk())
+					busyButtonWhen(locales.Text("拉取模型"), btnSecondary, func() bool { return s.fetch.get().busy }, s.busy.Get).OnClick(a.fetchVoiceModelList)
 				})
+				ui.DynamicOn(func() string { return s.fetch.get().note }, func(note string) { fieldNote(note, a.secondaryInk()) })
 			})
 		}
 		if protocol.Uses(backend.VoiceFieldAPIKey) {
 			ui.Field("API Key", func() {
-				uikit.PasswordInput("voice-api-key", "API Key", &s.draft.APIKey, fieldExample("voice-api-key", "API Key")).Style(style.Width(style.Fill)).OnChange(updateVerification)
+				uikit.PasswordInput("voice-api-key", "API Key", &s.draft.APIKey, fieldExample("voice-api-key", "API Key")).Style(style.Width(style.Fill)).OnChange(s.updateEndpointShape)
 			}).Key("voice-api-key")
 		}
 	})
 	fieldNote(locales.Text("Endpoint 检查不会上传录音；通过后可开始麦克风录音测试。"), a.secondaryInk())
-	a.viewRegion("voice-status", func() {
-		fieldNote(s.endpointState, a.secondaryInk())
-		if s.endpointChecked && !a.endpointVerified(s) {
-			fieldNote(locales.Text("连接参数已修改，请重新测试 Endpoint。"), colDanger())
-		}
-	})
+	ui.DynamicOn(func() string { return s.endpoint.Get().note }, func(note string) { fieldNote(note, a.secondaryInk()) })
+	ui.Show(func() bool {
+		check := s.endpoint.Get()
+		return check.checked && check.passed != s.currentEndpoint.Get()
+	}, func() { fieldNote(locales.Text("连接参数已修改，请重新测试 Endpoint。"), colDanger()) })
 }
 
 func (a *desktop) voiceRecorderDialog() {
@@ -190,7 +184,7 @@ func (a *desktop) voiceRecorderDialog() {
 		panel.Label(locales.Text("语音转写测试"))
 		modalBody(func() {
 			modalTitle(locales.Text("语音转写测试"), s.draft.Name+" · "+s.draft.Model)
-			a.viewRegion("voice-recorder", func() { a.voiceRecorderContent(s) })
+			a.voiceRecorderContent(s)
 		})
 	})
 }
@@ -198,39 +192,40 @@ func (a *desktop) voiceRecorderDialog() {
 func (a *desktop) voiceRecorderContent(s *voiceModelsState) {
 	ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapSection)).Children(func() {
 		ui.Box().Key("voice-recorder-mic").Style(style.Width(68), style.Height(68), style.Radius(34), style.Background(selectionFill(style.Palette.Accent))).Children(func() { iconGlyph("microphone", 32).Style(style.TextColor(style.Palette.Accent)) })
-		if s.recording != nil {
-			ui.Text(func() string {
+		ui.Text(func() string {
+			if s.recording.get() != nil {
 				return fmt.Sprintf(locales.Text("录音中 · %d 秒 / %d 秒"), s.recordSeconds.Get(), int(voiceCaptureMaxDuration/time.Second))
-			}).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
-		} else {
-			ui.Text(s.recordState).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
-		}
-		voiceWaveform(s)
+			}
+			return s.recordState.Get()
+		}).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
+		ui.DynamicOn(func() bool { return s.recording.get() != nil }, func(active bool) { voiceWaveform(s, active) })
 		fieldNote(locales.Text("点击开始后实时显示麦克风波形，最长录音 20 秒；停止后显示转写结果。"), a.secondaryInk())
 	})
 
-	a.viewRegion("voice-transcript", func() {
-		if s.transcript != "" {
-			card("voice-transcript-result", func() {
-				sectionTitle(locales.Text("识别结果"))
-				ui.Text(s.transcript).Style(style.FontSize(fsBody)).Selectable()
-			})
-		}
+	ui.Show(func() bool { return s.transcript.Get() != "" }, func() {
+		card("voice-transcript-result", func() {
+			sectionTitle(locales.Text("识别结果"))
+			ui.Text(s.transcript.Get).Style(style.FontSize(fsBody)).Selectable()
+		})
 	})
 	ui.Row().Style(style.Gap(gapField), style.Justify(style.End)).Children(func() {
-		if s.recording != nil {
-			primary(locales.Text("停止并转写")).OnClick(a.stopVoiceRecording)
-		} else if s.testBusy {
-			primaryBusy(locales.Text("正在处理…"), true, true)
-		} else {
-			primary(locales.Text("开始录音")).Disabled(!a.endpointVerified(s)).OnClick(a.testVoiceModel)
-		}
+		ui.Dynamic(func() {
+			if s.recording.get() != nil {
+				primary(locales.Text("停止并转写")).OnClick(a.stopVoiceRecording)
+			} else if s.testBusy.Get() {
+				primaryBusy(locales.Text("正在处理…"), true, true)
+			} else {
+				primary(locales.Text("开始录音")).Disabled(func() bool {
+					check := s.endpoint.Get()
+					return !check.checked || check.passed != s.currentEndpoint.Get()
+				}).OnClick(a.testVoiceModel)
+			}
+		})
 		flat(locales.Text("关闭")).OnClick(func() { s.recorderOpen.Set(false) })
 	})
 }
 
-func voiceWaveform(s *voiceModelsState) {
-	active := s.recording != nil
+func voiceWaveform(s *voiceModelsState, active bool) {
 	ui.Box().Key("voice-input-waveform").Style(style.Width(style.Fill), style.Height(94), style.Radius(radiusCard), style.Background(style.Palette.Surface)).Draw(func(p *ui.Painter, r ui.Rect) {
 		if active {
 			p.AnimationFrameRate(30)

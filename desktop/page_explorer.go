@@ -214,7 +214,7 @@ func (a *desktop) fileTree() {
 			addButton("explorer-new-file", locales.Text("新建文件"), "plus", 22, func() { a.openFilePrompt(false, "") })
 		})
 	})
-	a.viewRegion("file-prompt", a.filePromptDialog)
+	a.filePromptDialog()
 }
 
 // fileTreeEntry is one row of the explorer tree: the entry a listing gave, plus
@@ -498,52 +498,46 @@ func (a *desktop) openInManager(path string) {
 
 func (a *desktop) openFilePrompt(dir bool, parent string) {
 	a.filesF.PromptGeneration++
-	a.filesF.PromptBusy = false
-	a.setSurface(&a.filesF.NewOpen, true)
-	a.touchUI("file-prompt")
+	a.filesF.PromptBusy.Set(false)
+	defer a.filesF.NewOpen.Set(true)
 	a.filesF.NewDir = dir
 	a.filesF.NewParent = parent
 	a.filesF.NewName = ""
 	a.filesF.Rename = false
 	a.filesF.RenameOf = ""
-	a.filesF.PromptErr = ""
+	a.filesF.PromptErr.Set("")
 }
 
 // openRenamePrompt targets the right-clicked node itself, never whichever
 // document happens to be open.
 func (a *desktop) openRenamePrompt(path string) {
 	a.filesF.PromptGeneration++
-	a.filesF.PromptBusy = false
-	a.setSurface(&a.filesF.NewOpen, true)
-	a.touchUI("file-prompt")
+	a.filesF.PromptBusy.Set(false)
+	defer a.filesF.NewOpen.Set(true)
 	a.filesF.NewDir = false
 	a.filesF.NewParent = fileParent(path)
 	a.filesF.NewName = filepath.Base(filepath.FromSlash(path))
 	a.filesF.Rename = true
 	a.filesF.RenameOf = path
-	a.filesF.PromptErr = ""
+	a.filesF.PromptErr.Set("")
 }
 
 func (a *desktop) filePromptDialog() {
-	if !a.filesF.NewOpen {
-		return
-	}
-	title := locales.Text("新建文件")
-	if a.filesF.Rename {
-		title = locales.Text("重命名")
-	} else if a.filesF.NewDir {
-		title = locales.Text("新建目录")
-	}
 	a.modalCard(&a.filesF.NewOpen, widthModalSmall, func() {
-		state := a.viewRevision("file-prompt-state")
-		busy := func() bool { state.Get(); return a.filesF.PromptBusy }
+		title := locales.Text("新建文件")
+		if a.filesF.Rename {
+			title = locales.Text("重命名")
+		} else if a.filesF.NewDir {
+			title = locales.Text("新建目录")
+		}
+		busy := a.filesF.PromptBusy.Get
 		modalTitle(title, locales.Text("名称不含路径分隔符。"))
 
 		uikit.Input(&a.filesF.NewName).OnSubmit(a.submitFilePrompt).Key("file-prompt-name").Label(locales.Text("文件名称")).Style(s.Width(s.Fill)).AutoFocus().Disabled(busy)
 		// Enter in the name field submits, as a desktop dialog does: the button is
 		// not the only way to confirm. The field's own value is the newest one at
 		// that point, so it is copied into the dialog state before submitting.
-		a.viewRegion("file-prompt-state", func() { inlineError("file-prompt-error", a.filesF.PromptErr) })
+		ui.DynamicOn(a.filesF.PromptErr.Get, func(err string) { inlineError("file-prompt-error", err) })
 		modalActions(func() {
 			flat(locales.Text("取消")).Disabled(busy).OnClick(a.closeFilePrompt)
 			primary(map[bool]string{true: locales.Text("保存"), false: locales.Text("创建")}[a.filesF.Rename]).Disabled(busy).OnClick(a.submitFilePrompt)
@@ -552,20 +546,19 @@ func (a *desktop) filePromptDialog() {
 }
 
 func (a *desktop) closeFilePrompt() {
-	a.setSurface(&a.filesF.NewOpen, false)
-	a.touchUI("file-prompt")
+	a.filesF.NewOpen.Set(false)
 }
 
 func (a *desktop) submitFilePrompt() {
 	t := a.current()
 	f := &a.filesF
-	if t == nil || !f.NewOpen || f.PromptBusy || a.closing {
+	if t == nil || !f.NewOpen.Peek() || f.PromptBusy.Peek() || a.closing {
 		return
 	}
 	name := strings.TrimSpace(f.NewName)
 	if name == "" || strings.ContainsAny(name, `/\`) {
-		f.PromptErr = locales.Text("名称无效，请输入不含路径的名称")
-		a.touchUI("file-prompt-state")
+		f.PromptErr.Set(locales.Text("名称无效，请输入不含路径的名称"))
+
 		return
 	}
 	workspace, path := t.Workspace, f.RenameOf
@@ -583,8 +576,9 @@ func (a *desktop) submitFilePrompt() {
 		full = f.NewParent + "/" + name
 	}
 	rename, dir, generation := f.Rename, f.NewDir, f.PromptGeneration
-	f.PromptBusy, f.PromptErr = true, ""
-	a.touchUI("file-prompt-state")
+	f.PromptBusy.Set(true)
+	f.PromptErr.Set("")
+
 	go func() {
 		var err error
 		switch {
@@ -613,11 +607,11 @@ func (a *desktop) submitFilePrompt() {
 func (a *desktop) finishFilePrompt(generation uint64, err error) bool {
 	f := &a.filesF
 	if f.PromptGeneration == generation {
-		f.PromptBusy = false
-		if f.NewOpen {
+		f.PromptBusy.Set(false)
+		if f.NewOpen.Peek() {
 			if err != nil {
-				f.PromptErr = err.Error()
-				a.touchUI("file-prompt-state")
+				f.PromptErr.Set(err.Error())
+
 				return false
 			}
 			a.closeFilePrompt()
@@ -916,7 +910,7 @@ func (a *desktop) openFileInfoWithNote(path, note string) {
 	a.filesF.InfoNote = note
 	a.filesF.InfoDetails = false
 	a.loadFileInfo(false)
-	a.setSurface(&a.filesF.InfoOpen, true)
+	a.filesF.InfoOpen.Set(true)
 }
 
 func (a *desktop) closeFileInfo() {
@@ -925,7 +919,7 @@ func (a *desktop) closeFileInfo() {
 		a.filesF.InfoCancel = nil
 	}
 	a.filesF.InfoGeneration++
-	a.setSurface(&a.filesF.InfoOpen, false)
+	a.filesF.InfoOpen.Set(false)
 	a.filesF.InfoBusy = false
 	a.filesF.InfoError = ""
 	a.filesF.Info = backend.WorkspaceFileInfo{}
@@ -955,7 +949,7 @@ func (a *desktop) loadFileInfo(details bool) {
 }
 
 func (a *desktop) finishFileInfo(generation uint64, details bool, info backend.WorkspaceFileInfo, err error) {
-	if generation != a.filesF.InfoGeneration || !a.filesF.InfoOpen || a.closing {
+	if generation != a.filesF.InfoGeneration || !a.filesF.InfoOpen.Peek() || a.closing {
 		return
 	}
 	a.filesF.InfoCancel = nil
@@ -1093,7 +1087,7 @@ func (a *desktop) loadGitDiff(t *conversation, repo string, manual ...bool) {
 }
 
 func (a *desktop) finishGitDiff(generation uint64, result backend.GitDiffResult) bool {
-	if generation != a.filesF.GitGeneration || !a.filesF.GitOpen || a.closing {
+	if generation != a.filesF.GitGeneration || !a.filesF.GitOpen.Peek() || a.closing {
 		return false
 	}
 	a.filesF.GitBusy = false
@@ -1109,7 +1103,7 @@ func (a *desktop) closeGitDiff() {
 	if a.core != nil {
 		a.core.CancelGitDiff()
 	}
-	a.setSurface(&a.filesF.GitOpen, false)
+	a.filesF.GitOpen.Set(false)
 }
 
 func (a *desktop) gitDiffChoice() *ui.Signal[string] {
@@ -1121,7 +1115,7 @@ func (a *desktop) gitDiffChoice() *ui.Signal[string] {
 
 func (a *desktop) gitDiffDialog() {
 	size := ui.Current().Size()
-	uikit.Dialog(a.surfaceSignal(&a.filesF.GitOpen, a.closeGitDiff), widthModalWide, func(panel ui.Element) {
+	uikit.Dialog(a.filesF.GitOpen.signal(a.closeGitDiff), widthModalWide, func(panel ui.Element) {
 		panel.Label(locales.Text("Git 改动")).Style(s.Width(func() float32 { return size.Get().Width * 0.9 }),
 			s.Height(func() float32 { return size.Get().Height * 0.85 }))
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(gapSection)).Selectable().Children(func() {

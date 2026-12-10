@@ -24,7 +24,7 @@ func TestTypedBuiltinCommandRunsInsteadOfSending(t *testing.T) {
 	}
 	tester.Type("/sessions ")
 	tester.Key(0, ui.KeyEnter)
-	if !conv.uiState().SessionsOpen {
+	if !conv.uiState().SessionsOpen.Peek() {
 		t.Fatal("a typed /sessions did not open the session picker")
 	}
 	if len(conv.Messages) != 0 {

@@ -209,7 +209,7 @@ func (a *desktop) commitSettingsOnLeave() {
 
 func (a *desktop) beginSettings() {
 	a.contextToolsOpen = false
-	a.settings.ContextLoadingConfirmOpen = false
+	a.settings.ContextLoadingConfirmOpen.Set(false)
 	a.settings.ContextLoadingToDisable = ""
 	a.settingsLoadSequence++
 	if a.settingsInFlight == nil && (a.settingsBase == nil || !a.settingsPendingEdits()) {

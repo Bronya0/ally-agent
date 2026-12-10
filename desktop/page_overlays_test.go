@@ -24,7 +24,7 @@ func TestMCPPoolOpensFromItsChip(t *testing.T) {
 		t.Fatal("the chip did not open its tool pool")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.mcpF.PoolOpen || tt.HasExactText(label) {
+	if a.mcpF.PoolOpen.Peek() || tt.HasExactText(label) {
 		t.Fatal("Escape did not close the tool pool")
 	}
 }
@@ -39,13 +39,13 @@ func TestPluginDeleteConfirmationOpensAndCancels(t *testing.T) {
 	if err := tt.Click(locales.Text("删除")); err != nil {
 		t.Fatal(err)
 	}
-	if !a.pluginsF.DeleteOpen || !tt.HasExactText(locales.Text("删除插件 ")+"Calendar") {
+	if !a.pluginsF.DeleteOpen.Peek() || !tt.HasExactText(locales.Text("删除插件 ")+"Calendar") {
 		t.Fatal("clicking Delete did not open the confirmation for the plugin")
 	}
 	if err := tt.Click(locales.Text("取消")); err != nil {
 		t.Fatal(err)
 	}
-	if a.pluginsF.DeleteOpen || len(a.plugins) != 1 || !tt.HasExactText("Calendar") {
+	if a.pluginsF.DeleteOpen.Peek() || len(a.plugins) != 1 || !tt.HasExactText("Calendar") {
 		t.Fatal("cancel did not dismiss the dialog without changing the list")
 	}
 }

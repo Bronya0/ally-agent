@@ -43,13 +43,11 @@ func shouldShowReleaseNotes(version, body, seen string) bool {
 
 // Called after startup completes, never while building a view.
 func (a *desktop) maybeShowReleaseNotes() {
-	defer a.touchUI("release-notes")
-	a.upd.ReleaseOpen = a.ready && shouldShowReleaseNotes(a.upd.ReleaseVer, a.upd.ReleaseBody, a.prefs.SeenReleaseNotes)
+	a.upd.ReleaseOpen.Set(a.ready && shouldShowReleaseNotes(a.upd.ReleaseVer, a.upd.ReleaseBody, a.prefs.SeenReleaseNotes))
 }
 
 func (a *desktop) closeReleaseNotes() {
-	a.setSurface(&a.upd.ReleaseOpen, false)
-	a.touchUI("release-notes")
+	a.upd.ReleaseOpen.Set(false)
 	if a.upd.ReleaseVer != "" && a.prefs.SeenReleaseNotes != a.upd.ReleaseVer {
 		a.prefs.SeenReleaseNotes = a.upd.ReleaseVer
 		a.savePrefs()
@@ -66,11 +64,8 @@ func (a *desktop) releaseNotesMarkdown(options **markdown.Options, scope string)
 }
 
 func (a *desktop) releaseNotesDialog() {
-	if !a.upd.ReleaseOpen {
-		return
-	}
 	size := ui.Current().Size()
-	uikit.Dialog(a.surfaceSignal(&a.upd.ReleaseOpen, a.closeReleaseNotes), widthModalWide, func(ui.Element) {
+	uikit.Dialog(a.upd.ReleaseOpen.signal(a.closeReleaseNotes), widthModalWide, func(ui.Element) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(gapSection)).Selectable().Children(func() {
 			modalTitle(locales.Text("本次更新"), locales.Text("版本 ")+a.upd.ReleaseVer+locales.Text(" · 新版本首次启动时显示一次"))
 

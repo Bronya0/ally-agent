@@ -157,6 +157,16 @@ func ComboboxField(value string, options []string, label, placeholder string, ch
 }
 
 func ComboboxFieldStatus(value string, options []string, label, placeholder string, status FieldStatus, changed func(string), ink ...s.Color) ui.Element {
+	return comboboxField(value, func() []string { return options }, label, placeholder, status, changed, ink...)
+}
+
+// ComboboxFieldOptions can update the popup's choices without replacing the
+// mounted input, so an arriving result does not interrupt typing.
+func ComboboxFieldOptions(value string, options func() []string, label, placeholder string, changed func(string), ink ...s.Color) ui.Element {
+	return comboboxField(value, options, label, placeholder, FieldNormal, changed, ink...)
+}
+
+func comboboxField(value string, choices func() []string, label, placeholder string, status FieldStatus, changed func(string), ink ...s.Color) ui.Element {
 	text := ui.NewSignal(value)
 	root := InputChromeStatus(ui.Row(), status).Style(s.Width(s.Fill), s.Height(ControlHeight), s.Align(s.Center), s.Gap(0))
 	root.Children(func() {
@@ -179,6 +189,7 @@ func ComboboxFieldStatus(value string, options []string, label, placeholder stri
 			Popup(panel)
 			ui.For(func() []string {
 				query := strings.ToLower(cb.Filter())
+				options := choices()
 				if query == "" {
 					return options
 				}
@@ -237,9 +248,14 @@ func Segmented(selected *int, labels ...string) ui.Element {
 
 func SegmentedInk(selected *int, ink []s.Color, labels ...string) ui.Element {
 	value, commit := Bind(selected)
+	return SegmentedSignal(value, ink, labels...).OnChange(commit)
+}
+
+// SegmentedSignal binds the caller's selection directly.
+func SegmentedSignal(value *ui.Signal[int], ink []s.Color, labels ...string) ui.Element {
 	parts := ui.SegmentedBase(value)
 	colors := ChoiceColors(s.Palette.Accent, ink...)
-	parts.Group.OnChange(commit).Style(s.Padding(3), s.Gap(3), s.Radius(Radius), s.Background(s.Palette.Surface),
+	parts.Group.Style(s.Padding(3), s.Gap(3), s.Radius(Radius), s.Background(s.Palette.Surface),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 		for _, label := range labels {
 			item := parts.Segment().Label(label).Style(s.MinWidth(48), s.Height(28), s.Padding(0, 10), s.Radius(5),
@@ -318,7 +334,15 @@ func InputChromeStatus(e ui.Element, status FieldStatus) ui.Element {
 func Input(value *string) *ui.TextInputElement { return InputStatus(value, FieldNormal) }
 func InputStatus(value *string, status FieldStatus) *ui.TextInputElement {
 	v, commit := Bind(value)
-	input := ui.TextInput(v).OnChange(commit)
+	return inputSignal(v, status).OnChange(commit)
+}
+
+func InputSignal(value *ui.Signal[string]) *ui.TextInputElement {
+	return inputSignal(value, FieldNormal)
+}
+
+func inputSignal(value *ui.Signal[string], status FieldStatus) *ui.TextInputElement {
+	input := ui.TextInput(value)
 	InputChromeStatus(input.Element, status).Style(s.Height(ControlHeight))
 	return input
 }

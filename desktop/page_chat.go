@@ -23,7 +23,7 @@ func (a *desktop) chatMessages(t *conversation, _ float32) {
 	st := t.uiState()
 	feed := t.chatTimeline()
 	ui.Column().Key(t.ID+"-chat-viewport").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-		ui.Show(st.Search.openValue(), func() {
+		ui.Show(st.Search.Open.Get, func() {
 			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatMaxWidth), style.AlignSelf(style.Center), style.NoShrink(true), style.Padding(0, 20, 8)).Children(func() { a.chatSearchBar(t) })
 		})
 		list := feed.Mount(func(row chatRow, _ ui.ListRow) { a.chatRowView(t, row) })
@@ -82,7 +82,9 @@ func (a *desktop) chatRowView(t *conversation, row chatRow) {
 			return
 		}
 		if row.message == welcomeRow {
-			a.welcomeMCP, a.welcomeSkills, a.welcomeTools = false, false, false
+			a.welcomeMCP.Set(false)
+			a.welcomeSkills.Set(false)
+			a.welcomeTools.Set(false)
 			return
 		}
 		delete(t.MD, row.message)
@@ -176,7 +178,7 @@ func (a *desktop) markdownOptions(t *conversation, i int) *markdown.Options {
 		t.MD = map[int]*markdown.Options{}
 	}
 	t.MD[i] = options
-	if t.uiState().Search.Open && a.chatSearchMessageMatch(t, i) {
+	if t.uiState().Search.Open.Peek() && a.chatSearchMessageMatch(t, i) {
 		s := &t.uiState().Search
 		anchor := ui.NewSignal("")
 		if s.linkAnchors == nil {
@@ -529,7 +531,7 @@ func (a *desktop) requestDeleteUserMessage(t *conversation, index int) {
 		}
 	}
 	a.deletePrompt = &deletePromptState{
-		Open:         true,
+		Open:         openedSurface(),
 		Conversation: t,
 		MessageIndex: index,
 		UserIndex:    ordinal,
@@ -544,11 +546,11 @@ func (a *desktop) deleteUserMessageDialog() {
 	}
 	// All dismissal paths release the conversation the confirmation targeted.
 	defer func() {
-		if !d.Open && a.deletePrompt == d {
+		if !d.Open.Peek() && a.deletePrompt == d {
 			a.deletePrompt = nil
 		}
 	}()
-	if !d.Open {
+	if !d.Open.Peek() {
 		return
 	}
 	a.modalCard(&d.Open, widthModalSmall, func() {
@@ -557,17 +559,17 @@ func (a *desktop) deleteUserMessageDialog() {
 		ui.Text(locales.Text("将删除此提问及之后的所有对话，并同步清理模型上下文。此操作不可恢复。")).
 			Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.LineHeight(1.5)).Selectable()
 		modalActions(func() {
-			flat(locales.Text("取消")).OnClick(func() { a.setSurface(&d.Open, false) })
+			flat(locales.Text("取消")).OnClick(func() { d.Open.Set(false) })
 			dangerButton(locales.Text("删除")).OnClick(func() { a.confirmDeleteUserMessage(d) })
 		})
 	})
 }
 
 func (a *desktop) confirmDeleteUserMessage(d *deletePromptState) {
-	if d == nil || !d.Open {
+	if d == nil || !d.Open.Peek() {
 		return
 	}
-	a.setSurface(&d.Open, false)
+	d.Open.Set(false)
 	t := d.Conversation
 	index := d.MessageIndex
 	if t == nil || t.Busy || t.deletingHistory || a.sessionDeleting[t.ID] || (t.UI != nil && t.UI.CompactBusy) || index < 0 || index >= len(t.Messages) || str(t.Messages[index], "content") != d.Content {
@@ -698,7 +700,7 @@ func (a *desktop) welcomeView(t *conversation) {
 
 									cell.Style(style.Grow(1)).Style(style.Basis(0))
 								}
-								var open *bool
+								var open *surfaceState
 								switch {
 								case i == 1 && j == 1:
 									open = &a.welcomeMCP
@@ -712,13 +714,13 @@ func (a *desktop) welcomeView(t *conversation) {
 									cell.Style(style.Cursor(style.CursorPointer))
 
 									cell.OnClick(func() {
-										next := !*open
-										for _, other := range []*bool{&a.welcomeMCP, &a.welcomeSkills, &a.welcomeTools} {
+										next := !open.Peek()
+										for _, other := range []*surfaceState{&a.welcomeMCP, &a.welcomeSkills, &a.welcomeTools} {
 											if other != open {
-												a.setSurface(other, false)
+												other.Set(false)
 											}
 										}
-										a.setSurface(open, next)
+										open.Set(next)
 									})
 								}
 
@@ -743,10 +745,10 @@ func (a *desktop) welcomeView(t *conversation) {
 	})
 }
 
-func (a *desktop) welcomePopover(t *conversation, anchor ui.Element, open *bool, row, col int) {
+func (a *desktop) welcomePopover(t *conversation, anchor ui.Element, open *surfaceState, row, col int) {
 	ui.Watch(anchor.InView(ui.InViewOptions{}).Get, func(in, prev bool) {
 		if !in && prev {
-			a.setSurface(open, false)
+			open.Set(false)
 		}
 	})
 	a.popoverPanel(anchor, open, 320, func() {
@@ -799,7 +801,7 @@ func (a *desktop) welcomePopover(t *conversation, anchor ui.Element, open *bool,
 			label, page = locales.Text("管理内置工具"), "settings"
 		}
 		popoverItem(fmt.Sprintf("welcome-manage-%d-%d", row, col), label, "", false, func() {
-			*open = false
+			open.Set(false)
 			a.changePage(page)
 			if row == 2 && col == 1 {
 				a.focusBuiltinToolsSettings()

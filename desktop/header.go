@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"ally-dev/desktop/uikit"
-	backend "ally-dev/internal/app"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -422,17 +421,22 @@ func (a *desktop) headerActions() {
 	explorer := iconButtonSized("files-toggle", locales.Text("打开工作区文件浏览器"), "folderopen", 30, tone, func() { a.setExplorerOpen(!a.explorer) })
 	explorer.Disabled(!pageOK)
 
-	services := c
-	if a.upd.Tag != "" && a.upd.Tag != a.prefs.DismissedUpdateTag {
-		tip := locales.Text("发现新版本 ") + a.upd.Tag + locales.Text("，点击自动更新")
-
-		uikit.Tooltip(uikit.Action(tip, uikit.ActionOptions{Tone: uikit.Success, Style: uikit.Secondary, Circle: true, Icon: iconImage("download")}).Key("update-badge").Style(style.Width(30), style.Height(30)).Style(style.AlignSelf(style.Center)).OnClick(func() { a.startUpdate() }), tip)
-	} else {
-
-		iconButton("github", locales.Text("打开 GitHub 项目主页"), "github", func() {
-			services.OpenURL("https://github.com/Bronya0/ally-agent")
-		}).Style(style.TextColor(p.muted))
-	}
+	ui.DynamicOn(func() string {
+		tag := a.upd.status.signal().Get().Tag
+		if tag == a.prefs.DismissedUpdateTag {
+			return ""
+		}
+		return tag
+	}, func(tag string) {
+		if tag != "" {
+			tip := locales.Text("发现新版本 ") + tag + locales.Text("，点击自动更新")
+			uikit.Tooltip(uikit.Action(tip, uikit.ActionOptions{Tone: uikit.Success, Style: uikit.Secondary, Circle: true, Icon: iconImage("download")}).Key("update-badge").Style(style.Width(30), style.Height(30)).Style(style.AlignSelf(style.Center)).OnClick(a.startUpdate), tip)
+		} else {
+			iconButton("github", locales.Text("打开 GitHub 项目主页"), "github", func() {
+				c.OpenURL("https://github.com/Bronya0/ally-agent")
+			}).Style(style.TextColor(p.muted))
+		}
+	})
 
 	// The header draws these itself unless the system already shows them:
 	// macOS keeps its traffic lights, and its title bar room is never zero.
@@ -587,128 +591,117 @@ func (a *desktop) updateDialog() {
 	c := ui.Current()
 	p := a.currentPalette()
 	a.modalCard(&a.upd.Open, 460, func() {
-		ui.Column().Style(style.Gap(gapSection)).Children(func() {
-			ui.Row().Style(style.Align(style.Center)).Children(func() {
-				ui.Text(locales.Text("软件更新")).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
-				ui.Spacer()
-				iconAction("update-close", locales.Text("关闭"), "close", 24, func() {
-					if !a.upd.installing() {
-						a.setSurface(&a.upd.Open, false)
-						a.touchUI("update-dialog")
-					}
-				}).Disabled(a.upd.installing())
-			})
-			switch a.upd.State {
-			case "downloading", "extracting", "preparing", "applying", "restarting", "ready", "error", "latest", "checking", "available":
-			default:
-				a.upd.State = "idle"
-			}
-
-			switch a.upd.State {
-			case "checking":
-				busyRow(locales.Text("正在检查更新…"), a.secondaryInk())
-			case "downloading", "extracting":
-				ui.Text(map[string]string{"downloading": locales.Text("正在下载更新…"), "extracting": locales.Text("正在解压更新…")}[a.upd.State])
-
-				ui.Text(locales.Text("版本 ")+a.upd.Tag).Style(style.FontSize(fsCaption), style.TextColor(p.muted))
-				value := a.upd.Progress / 100
-				if value < 0 || value > 1 {
-					value = -1
-				}
-				uikit.Progress(value).Label(locales.Text("更新进度"))
-				ui.Row().Children(func() {
-					label := fmt.Sprintf("%.0f%%", a.upd.Progress)
-					if a.upd.Progress < 0 {
-						label = locales.Text("已下载 ") + fmtBytes(a.upd.BytesNow)
-					}
-
-					ui.Text(label).Style(style.FontSize(fsCaption), style.TextColor(p.muted))
+		a.upd.status.show(func(u updateStatus) {
+			ui.Column().Style(style.Gap(gapSection)).Children(func() {
+				ui.Row().Style(style.Align(style.Center)).Children(func() {
+					ui.Text(locales.Text("软件更新")).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
 					ui.Spacer()
-					if a.upd.BytesTotal > 0 {
-
-						ui.Text(fmtBytes(a.upd.BytesNow)+" / "+fmtBytes(a.upd.BytesTotal)).Style(style.FontSize(fsCaption), style.TextColor(p.muted))
-					}
+					iconAction("update-close", locales.Text("关闭"), "close", 24, func() {
+						if !u.installing() {
+							a.upd.Open.Set(false)
+						}
+					}).Disabled(u.installing())
 				})
-			case "available":
-				ui.Text(locales.Text("发现新版本 ") + a.upd.Tag)
-				if !a.upd.CanAuto {
-					fieldNote(locales.Text("当前平台请下载压缩包后手动更新。"), a.secondaryInk())
-				}
-			case "ready":
-				ui.Text(locales.Text("新版本 ") + a.upd.Tag + locales.Text(" 已下载完成"))
-				fieldNote(updateReadyNote(runtime.GOOS), a.secondaryInk())
-			case "preparing":
-				busyRow(locales.Text("正在保存会话与设置…"), a.secondaryInk())
-			case "applying":
-				busyRow(locales.Text("正在应用更新…"), a.secondaryInk())
-			case "restarting":
-				label := locales.Text("正在重启 Ally…")
-				if runtime.GOOS == "windows" {
-					label = locales.Text("更新已安装，正在退出；请重新打开 Ally。")
-				}
-				busyRow(label, a.secondaryInk())
-			case "error":
-				ui.Text(locales.Text("更新失败")).Style(style.TextColor(style.Palette.Danger))
-				ui.Text(a.upd.Error).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Danger)).Selectable()
-			case "latest":
-				ui.Text(locales.Text("已是最新版本")).Style(style.TextColor(style.Palette.Success))
-			}
-			if a.upd.Note != "" && a.upd.State != "error" {
-				fieldNote(a.upd.Note, a.secondaryInk())
-			}
-			ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
 
-				services := c
-				flat(locales.Text("发行说明")).OnClick(func() {
-					services.OpenURL("https://github.com/Bronya0/ally-agent/releases")
-				})
-				flat(locales.Text("项目主页")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent") })
-				ui.Spacer()
-				switch {
-				case a.upd.Busy:
-					if a.upd.State == "downloading" || a.upd.State == "extracting" {
-						flat(locales.Text("取消下载")).Disabled(a.upd.Cancelling).OnClick(func() {
-							if a.core.CancelUpdate() {
-								a.upd.Cancelling = true
-							}
-						})
+				switch u.State {
+				case "checking":
+					busyRow(locales.Text("正在检查更新…"), a.secondaryInk())
+				case "downloading", "extracting":
+					ui.Text(map[string]string{"downloading": locales.Text("正在下载更新…"), "extracting": locales.Text("正在解压更新…")}[u.State])
+
+					ui.Text(locales.Text("版本 ")+u.Tag).Style(style.FontSize(fsCaption), style.TextColor(p.muted))
+					value := u.Progress / 100
+					if value < 0 || value > 1 {
+						value = -1
 					}
-				case a.upd.State == "available":
-					flat(locales.Text("稍后")).OnClick(func() { a.setSurface(&a.upd.Open, false); a.touchUI("update-dialog") })
-					if a.upd.CanAuto {
-						primary(locales.Text("下载更新")).OnClick(func() { a.startUpdate() })
-					} else {
-						primary(locales.Text("前往下载")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent/releases/tag/" + a.upd.Tag) })
-					}
-				case a.upd.State == "ready":
-					flat(locales.Text("跳过此版本")).OnClick(a.skipUpdate)
-					flat(locales.Text("稍后")).OnClick(func() { a.setSurface(&a.upd.Open, false); a.touchUI("update-dialog") })
-					primary(updateApplyLabel(runtime.GOOS)).OnClick(a.applyUpdate)
-				case a.upd.State == "error":
-					flat(fmt.Sprint(locales.Text("关闭"))).OnClick(func() { a.setSurface(&a.upd.Open, false); a.touchUI("update-dialog") })
-					primary(locales.Text("重试")).OnClick(func() {
-						if a.upd.Applied || a.upd.RetryApply {
-							a.applyUpdate()
-						} else {
-							a.startUpdate()
+					uikit.Progress(value).Label(locales.Text("更新进度"))
+					ui.Row().Children(func() {
+						label := fmt.Sprintf("%.0f%%", u.Progress)
+						if u.Progress < 0 {
+							label = locales.Text("已下载 ") + fmtBytes(u.BytesNow)
+						}
+
+						ui.Text(label).Style(style.FontSize(fsCaption), style.TextColor(p.muted))
+						ui.Spacer()
+						if u.BytesTotal > 0 {
+
+							ui.Text(fmtBytes(u.BytesNow)+" / "+fmtBytes(u.BytesTotal)).Style(style.FontSize(fsCaption), style.TextColor(p.muted))
 						}
 					})
-				default:
-					if a.upd.State == "latest" {
-						flat(locales.Text("关闭")).OnClick(func() { a.setSurface(&a.upd.Open, false); a.touchUI("update-dialog") })
+				case "available":
+					ui.Text(locales.Text("发现新版本 ") + u.Tag)
+					if !u.CanAuto {
+						fieldNote(locales.Text("当前平台请下载压缩包后手动更新。"), a.secondaryInk())
 					}
+				case "ready":
+					ui.Text(locales.Text("新版本 ") + u.Tag + locales.Text(" 已下载完成"))
+					fieldNote(updateReadyNote(runtime.GOOS), a.secondaryInk())
+				case "preparing":
+					busyRow(locales.Text("正在保存会话与设置…"), a.secondaryInk())
+				case "applying":
+					busyRow(locales.Text("正在应用更新…"), a.secondaryInk())
+				case "restarting":
+					label := locales.Text("正在重启 Ally…")
+					if runtime.GOOS == "windows" {
+						label = locales.Text("更新已安装，正在退出；请重新打开 Ally。")
+					}
+					busyRow(label, a.secondaryInk())
+				case "error":
+					ui.Text(locales.Text("更新失败")).Style(style.TextColor(style.Palette.Danger))
+					ui.Text(u.Error).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Danger)).Selectable()
+				case "latest":
+					ui.Text(locales.Text("已是最新版本")).Style(style.TextColor(style.Palette.Success))
 				}
+				ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
+
+					services := c
+					flat(locales.Text("发行说明")).OnClick(func() {
+						services.OpenURL("https://github.com/Bronya0/ally-agent/releases")
+					})
+					flat(locales.Text("项目主页")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent") })
+					ui.Spacer()
+					switch {
+					case u.Busy:
+						if u.State == "downloading" || u.State == "extracting" {
+							flat(locales.Text("取消下载")).Disabled(u.Cancelling).OnClick(func() {
+								if a.core != nil && a.core.CancelUpdate() {
+									a.upd.status.change(func(s *updateStatus) { s.Cancelling = true })
+								}
+							})
+						}
+					case u.State == "available":
+						flat(locales.Text("稍后")).OnClick(func() { a.upd.Open.Set(false) })
+						if u.CanAuto {
+							primary(locales.Text("下载更新")).OnClick(func() { a.startUpdate() })
+						} else {
+							primary(locales.Text("前往下载")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent/releases/tag/" + u.Tag) })
+						}
+					case u.State == "ready":
+						flat(locales.Text("跳过此版本")).OnClick(a.skipUpdate)
+						flat(locales.Text("稍后")).OnClick(func() { a.upd.Open.Set(false) })
+						primary(updateApplyLabel(runtime.GOOS)).OnClick(a.applyUpdate)
+					case u.State == "error":
+						flat(fmt.Sprint(locales.Text("关闭"))).OnClick(func() { a.upd.Open.Set(false) })
+						primary(locales.Text("重试")).OnClick(func() {
+							if u.Applied || u.RetryApply {
+								a.applyUpdate()
+							} else {
+								a.startUpdate()
+							}
+						})
+					default:
+						if u.State == "latest" {
+							flat(locales.Text("关闭")).OnClick(func() { a.upd.Open.Set(false) })
+						}
+					}
+				})
 			})
 		})
 	})
-	_ = backend.UpdateDownloadResult{}
 }
 
 // togglePetals is a small decorative switch on the welcome page: clicking the
 // avatar or wordmark turns the falling-petal overlay on or off.
 func (a *desktop) togglePetals() {
-	a.petals = !a.petals
-	// The overlay lives in its own retained region: without a revision bump
-	// the mounted layer keeps whatever it built on the previous click.
-	a.touchUI("petals")
+	a.petals.Set(!a.petals.Peek())
 }

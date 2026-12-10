@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"unicode/utf8"
@@ -20,6 +21,7 @@ import (
 )
 
 type imageTestInput struct {
+	id      uint64
 	name    string
 	dataURL string
 	size    int
@@ -30,12 +32,14 @@ type imageTestResult struct {
 	preview *ui.Bitmap
 }
 type imageModelTest struct {
-	model      backend.ModelIdentity
-	ratio, err string
-	prompt     *ui.Signal[string]
-	inputs     []imageTestInput
-	results    []imageTestResult
-	busy       bool
+	model       backend.ModelIdentity
+	ratio       string
+	prompt      *ui.Signal[string]
+	inputs      viewData[[]imageTestInput]
+	results     viewData[[]imageTestResult]
+	err         viewValue[string]
+	busy        viewValue[bool]
+	nextInputID uint64
 }
 type preparedTestInput struct {
 	name, dataURL string
@@ -101,13 +105,13 @@ func readImageTestInputs(paths []string, existingCount, existingBytes int) ([]pr
 	return out, nil
 }
 func (a *desktop) chooseImageTestInputs(s *imageModelsState, t *imageModelTest) {
-	if t.busy {
+	if t.busy.Peek() || s.test.Peek() != t {
 		return
 	}
-	t.busy = true
-	a.touchUI("image-test-state")
-	count, total := len(t.inputs), 0
-	for _, input := range t.inputs {
+	t.busy.Set(true)
+	inputs := t.inputs.peek()
+	count, total := len(inputs), 0
+	for _, input := range inputs {
 		total += input.size
 	}
 	go func() {
@@ -116,42 +120,56 @@ func (a *desktop) chooseImageTestInputs(s *imageModelsState, t *imageModelTest) 
 		if err == nil && len(paths) > 0 {
 			prepared, err = readImageTestInputs(paths, count, total)
 		}
-		a.updateRegions([]string{"image-test-state"}, func() {
-			t.busy = false
+		a.win.Update(func() {
 			if s.test.Peek() != t {
 				return
 			}
+			t.busy.Set(false)
 			if err != nil {
-				t.err = err.Error()
+				t.err.Set(err.Error())
 				return
 			}
-			for _, in := range prepared {
-				t.inputs = append(t.inputs, imageTestInput{name: in.name, size: in.size, dataURL: in.dataURL, preview: ui.NewBitmap(in.preview)})
+			if len(prepared) > 0 {
+				next := slices.Clone(t.inputs.peek())
+				for _, in := range prepared {
+					t.nextInputID++
+					next = append(next, imageTestInput{id: t.nextInputID, name: in.name, size: in.size, dataURL: in.dataURL, preview: ui.NewBitmap(in.preview)})
+				}
+				t.inputs.set(next)
 			}
-			t.err = ""
+			t.err.Set("")
 		})
 	}()
 }
 
+func (t *imageModelTest) removeInput(id uint64) {
+	if t.busy.Peek() {
+		return
+	}
+	previous := t.inputs.peek()
+	if i := slices.IndexFunc(previous, func(in imageTestInput) bool { return in.id == id }); i >= 0 {
+		t.inputs.set(slices.Delete(slices.Clone(previous), i, i+1))
+	}
+}
+
 func (a *desktop) runImageModelTest(s *imageModelsState, t *imageModelTest) {
-	if t.busy || s.busy.Peek() {
+	if t.busy.Peek() || s.busy.Peek() || s.test.Peek() != t {
 		return
 	}
 	prompt := strings.TrimSpace(t.prompt.Peek())
 	if prompt == "" || utf8.RuneCountInString(prompt) > 16000 {
-		t.err = locales.Text("提示词不能为空，且不能超过 16000 字")
-		a.touchUI("image-test-state")
+		t.err.Set(locales.Text("提示词不能为空，且不能超过 16000 字"))
 		return
 	}
-	images := make([]string, len(t.inputs))
-	for i, in := range t.inputs {
+	inputs := t.inputs.peek()
+	images := make([]string, len(inputs))
+	for i, in := range inputs {
 		images[i] = in.dataURL
 	}
 	identity := t.model
 	ratio := t.ratio
-	t.busy = true
-	t.err = ""
-	a.touchUI("image-test-state")
+	t.busy.Set(true)
+	t.err.Set("")
 	go func() {
 		// This panel tests an already-saved model; it is not another config writer.
 		result, err := a.core.TestImageModel(identity, backend.ImageModelTestRequest{Prompt: prompt, Images: images, AspectRatio: ratio})
@@ -166,24 +184,24 @@ func (a *desktop) runImageModelTest(s *imageModelsState, t *imageModelTest) {
 				}
 			}
 		}
-		a.updateRegions([]string{"image-test-state"}, func() {
-			t.busy = false
-			if s.test.Peek() != t {
-				return
-			}
-			if err != nil {
-				t.err = err.Error()
-				return
-			}
-			var bm *ui.Bitmap
-			if preview != nil {
-				bm = ui.NewBitmap(preview)
-			}
-			t.results = append([]imageTestResult{{meta: result, preview: bm}}, t.results...)
-			if len(t.results) > 20 {
-				clear(t.results[20:])
-				t.results = t.results[:20]
-			}
-		})
+		a.win.Update(func() { s.finishTest(t, result, preview, err) })
 	}()
+}
+
+func (s *imageModelsState) finishTest(t *imageModelTest, result backend.GeneratedImage, preview image.Image, err error) {
+	if s.test.Peek() != t {
+		return
+	}
+	t.busy.Set(false)
+	if err != nil {
+		t.err.Set(err.Error())
+		return
+	}
+	var bm *ui.Bitmap
+	if preview != nil {
+		bm = ui.NewBitmap(preview)
+	}
+	previous := t.results.peek()
+	next := append([]imageTestResult{{meta: result, preview: bm}}, previous[:min(len(previous), 19)]...)
+	t.results.set(next)
 }

@@ -41,7 +41,7 @@ func (a *desktop) settingsContextLoading() {
 				// Every source carries the same consequence, so one shared warning
 				// covers all of them instead of a paragraph per switch.
 				a.settings.ContextLoadingToDisable = option.ID
-				a.setSurface(&a.settings.ContextLoadingConfirmOpen, true)
+				a.settings.ContextLoadingConfirmOpen.Set(true)
 				a.touchUI("settings")
 			})
 		}
@@ -111,7 +111,7 @@ func (a *desktop) focusBuiltinToolsSettings() {
 // off has the same consequence whichever one it is, so the wording lives here
 // instead of beside each switch.
 func (a *desktop) contextLoadingConfirmDialog() {
-	if !a.settings.ContextLoadingConfirmOpen {
+	if !a.settings.ContextLoadingConfirmOpen.Peek() {
 		return
 	}
 	id := a.settings.ContextLoadingToDisable
@@ -123,7 +123,7 @@ func (a *desktop) contextLoadingConfirmDialog() {
 		}
 	}
 	closeDialog := func() {
-		a.setSurface(&a.settings.ContextLoadingConfirmOpen, false)
+		a.settings.ContextLoadingConfirmOpen.Set(false)
 		a.touchUI("settings")
 		a.settings.ContextLoadingToDisable = ""
 	}

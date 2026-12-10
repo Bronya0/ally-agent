@@ -73,6 +73,18 @@ func buttonWithState(label string, kind buttonKind, loading, disabled bool) ui.E
 	return e
 }
 
+func busyButtonWhen(label string, kind buttonKind, loading, disabled func() bool) ui.Element {
+	e, _ := uikit.ButtonWithOptions(nil, label, uikitVariant(kind), false, nil, uikit.ActionOptions{
+		LoadingWhen: loading, DisabledWhen: disabled,
+	})
+	return e
+}
+
+func cardFlatBusyWhen(label string, loading, disabled func() bool) ui.Element {
+	return uikit.Action(label, uikit.ActionOptions{Style: uikit.Quaternary, Small: true,
+		LoadingWhen: loading, DisabledWhen: disabled}).Key("card-action-" + label)
+}
+
 func flatBusy(label string, loading, disabled bool) ui.Element {
 	return buttonWithState(label, btnSecondary, loading, disabled)
 }

@@ -32,30 +32,30 @@ func TestContextLoadingDisableConfirmation(t *testing.T) {
 	}
 
 	clickSwitch()
-	if !enabled() || !a.settings.ContextLoadingConfirmOpen {
-		t.Fatalf("disable must open the shared warning without changing the draft: enabled=%t open=%t", enabled(), a.settings.ContextLoadingConfirmOpen)
+	if !enabled() || !a.settings.ContextLoadingConfirmOpen.Peek() {
+		t.Fatalf("disable must open the shared warning without changing the draft: enabled=%t open=%t", enabled(), a.settings.ContextLoadingConfirmOpen.Peek())
 	}
 	if err := tt.Click("取消"); err != nil {
 		t.Fatal(err)
 	}
-	if !enabled() || a.settings.ContextLoadingConfirmOpen {
+	if !enabled() || a.settings.ContextLoadingConfirmOpen.Peek() {
 		t.Fatal("cancel changed the draft or left the dialog open")
 	}
 	clickSwitch()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if !enabled() || a.settings.ContextLoadingConfirmOpen {
+	if !enabled() || a.settings.ContextLoadingConfirmOpen.Peek() {
 		t.Fatal("escape changed the draft or left the dialog open")
 	}
 	clickSwitch()
 	if err := tt.Click("仍然关闭"); err != nil {
 		t.Fatal(err)
 	}
-	if enabled() || a.settings.ContextLoadingConfirmOpen {
+	if enabled() || a.settings.ContextLoadingConfirmOpen.Peek() {
 		t.Fatal("confirmation did not turn the source off")
 	}
 	clickSwitch()
-	if !enabled() || a.settings.ContextLoadingConfirmOpen {
+	if !enabled() || a.settings.ContextLoadingConfirmOpen.Peek() {
 		t.Fatal("re-enabling should not ask again")
 	}
 }

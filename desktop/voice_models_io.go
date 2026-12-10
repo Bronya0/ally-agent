@@ -48,7 +48,7 @@ func parseVoiceModelFile(data []byte) ([]backend.VoiceModelConfig, error) {
 }
 
 func (a *desktop) importVoiceModels() {
-	if a.voiceModels != nil && a.voiceModels.busy {
+	if a.voiceModels != nil && a.voiceModels.busy.Peek() {
 		return
 	}
 	a.ensureVoiceModels()
@@ -71,7 +71,7 @@ func (a *desktop) importVoiceModels() {
 		}
 		a.win.Update(func() {
 			s := a.voiceModels
-			if s == nil || s.busy {
+			if s == nil || s.busy.Peek() {
 				return
 			}
 			next := cloneVoiceModelConfigs(s.models)
@@ -128,18 +128,14 @@ func (a *desktop) exportVoiceModels() {
 // Save, delete and import all publish the committed list through this path.
 func (a *desktop) commitVoiceModels(models []backend.VoiceModelConfig, success string, closeForm bool) {
 	s := a.voiceModels
-	if s == nil || s.busy || a.closing {
+	if s == nil || s.busy.Peek() || a.closing {
 		return
 	}
-	s.busy = true
-	a.touchUI("voice-status")
-	a.touchUI("models")
+	s.busy.Set(true)
 	next := cloneVoiceModelConfigs(models)
 	a.commitModelConfig(func() error { return a.core.SaveNativeVoiceModels(next) }, func(cfg backend.ConfigState, err error) {
-		s.busy = false
-		a.touchUI("voice-status")
+		s.busy.Set(false)
 		if err != nil {
-			a.touchUI("models")
 			a.notifyError(err.Error())
 			return
 		}

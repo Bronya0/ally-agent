@@ -611,28 +611,27 @@ func (a *desktop) applyServiceUpdate(p map[string]any) {
 }
 
 func (a *desktop) applyServiceInfo(service backend.ServiceInfo) {
-	defer a.publishTaskViews()
-	a.services = upsertServiceInfo(a.services, service)
-	if a.tasksF.Loading {
-		if a.tasksF.ServiceChanges == nil {
-			a.tasksF.ServiceChanges = make(map[string]backend.ServiceInfo)
+	a.tasksF.data.change(func(d *taskViewData) {
+		d.services = upsertServiceInfo(slices.Clone(d.services), service)
+		if d.loading {
+			a.tasksF.ServiceChanges[service.ID] = service
 		}
-		a.tasksF.ServiceChanges[service.ID] = service
+	})
+	log := a.tasksF.log.peek()
+	if log.service != service.ID || !a.tasksF.LogOpen.Peek() {
+		return
 	}
-	if a.tasksF.LogService == service.ID && a.tasksF.LogOpen {
-		defer a.touchUI("task-log")
-		a.tasksF.LogMeta = serviceMeta(service)
-		if a.tasksF.LogComplete {
-			// Event snapshots are only a short tail; do not discard a fetched log.
-			return
-		}
-		// A running service appends: keep the dialog on the newest line unless
-		// the reader scrolled up from it.
-		atEnd := a.serviceLogAtEnd()
-		a.tasksF.LogBody = service.OutputTail
-		if atEnd {
-			a.followServiceLog()
-		}
+	log.meta = serviceMeta(service)
+	if log.complete {
+		// An event is only a short tail; never discard an already fetched log.
+		a.tasksF.log.set(log)
+		return
+	}
+	atEnd := a.serviceLogAtEnd()
+	log.body = service.OutputTail
+	a.tasksF.log.set(log)
+	if atEnd {
+		a.followServiceLog()
 	}
 }
 
@@ -656,16 +655,8 @@ func (a *desktop) applyMCPStatus(p map[string]any) {
 }
 
 func (a *desktop) applyScheduledUpdate(p map[string]any) {
-	defer a.publishTaskViews()
 	if id := str(p, "deleted"); id != "" {
-		a.tasks = removeScheduledTask(a.tasks, id)
-		delete(a.tasksF.InstructionOpen, id)
-		if a.tasksF.Loading {
-			if a.tasksF.ScheduledChanges == nil {
-				a.tasksF.ScheduledChanges = make(map[string]scheduledTaskChange)
-			}
-			a.tasksF.ScheduledChanges[id] = scheduledTaskChange{deleted: true}
-		}
+		a.removeTask(id)
 		return
 	}
 	raw, ok := p["task"]
@@ -677,13 +668,22 @@ func (a *desktop) applyScheduledUpdate(p map[string]any) {
 	if json.Unmarshal(b, &task) != nil || task.ID == "" {
 		return
 	}
-	a.tasks = upsertScheduledTask(a.tasks, task)
-	if a.tasksF.Loading {
-		if a.tasksF.ScheduledChanges == nil {
-			a.tasksF.ScheduledChanges = make(map[string]scheduledTaskChange)
+	a.tasksF.data.change(func(d *taskViewData) {
+		d.tasks = upsertScheduledTask(slices.Clone(d.tasks), task)
+		if d.loading {
+			a.tasksF.ScheduledChanges[task.ID] = scheduledTaskChange{task: task}
 		}
-		a.tasksF.ScheduledChanges[task.ID] = scheduledTaskChange{task: task}
-	}
+	})
+}
+
+func (a *desktop) removeTask(id string) {
+	a.tasksF.data.change(func(d *taskViewData) {
+		d.tasks = removeScheduledTask(slices.Clone(d.tasks), id)
+		d.instructionOpen = taskFlag(d.instructionOpen, id, false)
+		if d.loading {
+			a.tasksF.ScheduledChanges[id] = scheduledTaskChange{deleted: true}
+		}
+	})
 }
 
 func upsertScheduledTask(tasks []backend.ScheduledTask, task backend.ScheduledTask) []backend.ScheduledTask {
@@ -911,44 +911,44 @@ func (a *desktop) refreshGit(t *conversation) {
 }
 
 func (a *desktop) applyUpdateEvent(name string, p map[string]any) {
-	defer a.touchUI("update-dialog")
-	if version := str(p, "version"); version != "" && a.upd.Tag != "" && version != a.upd.Tag {
+	u := a.upd.status.peek()
+	if version := str(p, "version"); version != "" && u.Tag != "" && version != u.Tag {
 		return
 	}
 	switch name {
 	case "update:progress":
-		if a.upd.Cancelling || a.upd.Applied {
+		if u.Cancelling || u.Applied {
 			return
 		}
-		a.upd.Progress = num(p, "percent")
-		a.upd.BytesNow, a.upd.BytesTotal = int64(num(p, "bytesDownloaded")), int64(num(p, "bytesTotal"))
-		if a.upd.State == "downloading" && str(p, "stage") == "extract" {
-			a.upd.State = "extracting"
+		u.Progress = num(p, "percent")
+		u.BytesNow, u.BytesTotal = int64(num(p, "bytesDownloaded")), int64(num(p, "bytesTotal"))
+		if u.State == "downloading" && str(p, "stage") == "extract" {
+			u.State = "extracting"
 		}
+		a.upd.status.set(u)
 	case "update:ready":
-		if a.upd.Cancelling {
+		if u.Cancelling {
 			return
 		}
-		a.upd.State = "ready"
-		a.upd.Tag = str(p, "version")
-		if a.upd.Tag == "" {
-			a.upd.Tag = str(p, "tag")
+		u.State, u.Tag, u.Progress = "ready", str(p, "version"), 100
+		if u.Tag == "" {
+			u.Tag = str(p, "tag")
 		}
-		a.upd.Progress = 100
-		a.setSurface(&a.upd.Open, true)
-		a.touchUI("update-dialog")
+		a.upd.status.set(u)
+		a.upd.Open.Set(true)
 	case "update:error":
 		// The worker owns Busy until its final callback, preventing an old
 		// error/cancellation from racing with the next download.
-		a.upd.State, a.upd.Error = "error", str(p, "error")
-		if !a.upd.Silent {
-			a.setSurface(&a.upd.Open, true)
-			a.touchUI("update-dialog")
+		u.State, u.Error = "error", str(p, "error")
+		a.upd.status.set(u)
+		if !u.Silent {
+			a.upd.Open.Set(true)
 		}
 	case "update:applied":
 		// ApplyUpdate's completion callback owns saving and then quitting.
 	case "update:cancelled":
-		a.upd.State = "idle"
+		u.State = "idle"
+		a.upd.status.set(u)
 	}
 }
 
@@ -965,7 +965,7 @@ func (a *desktop) refreshSSH(manual ...bool) {
 	for _, tab := range a.tabs {
 		workspaces[tab.Workspace] = true
 	}
-	if a.sshF.AuthOpen {
+	if a.sshF.AuthOpen.Peek() {
 		workspaces[a.sshF.AuthWorkspace] = true
 	}
 	backend.GoSafe("ssh servers refresh", func() {
@@ -994,7 +994,7 @@ func (a *desktop) publishSSHState(servers []backend.SSHServerNode, allowed map[s
 		allowed = make(map[string][]string)
 	}
 	f := &a.sshF
-	if ids, loaded := allowed[f.AuthWorkspace]; f.AuthOpen && loaded {
+	if ids, loaded := allowed[f.AuthWorkspace]; f.AuthOpen.Peek() && loaded {
 		draft := make(map[string]bool, len(ids))
 		for _, id := range ids {
 			draft[id] = true

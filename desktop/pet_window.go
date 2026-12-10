@@ -103,7 +103,7 @@ func (a *desktop) openPet() {
 			a.pet.working["run:"+t.RunID] = true
 		}
 	}
-	for _, t := range a.tasks {
+	for _, t := range a.tasksF.data.peek().tasks {
 		if t.Running {
 			a.pet.working["scheduled:"+t.ID] = true
 		}

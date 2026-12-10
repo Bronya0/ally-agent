@@ -81,8 +81,7 @@ func TestModelManagementVoiceEditorAppliesAndDiscardsEdits(t *testing.T) {
 		t.Fatal("Edit did not load the selected voice model")
 	}
 	// Install the result of an endpoint check without making a network call.
-	s.endpointPassed, s.endpointChecked = voiceEndpointShape(s.requestDraft()), true
-	a.touchUI("voice-status")
+	s.endpoint.Set(voiceEndpointView{passed: voiceEndpointShape(s.requestDraft()), checked: true})
 	tt.Frame()
 	recorder, ok := tt.AccessByRole(ui.RoleButton, locales.Text("测试转写效果"))
 	if !ok || recorder.Disabled {

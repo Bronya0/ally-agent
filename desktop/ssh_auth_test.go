@@ -24,7 +24,7 @@ func TestSSHTestDraftUsesEditedConnection(t *testing.T) {
 
 func TestSSHAuthCanonicalID(t *testing.T) {
 	a := &desktop{sshServers: []backend.SSHServerNode{{ID: "node-id", Alias: "dev", Host: "example.invalid", Username: "user", Port: 22}}}
-	a.sshF.AuthOpen = true
+	a.sshF.AuthOpen.Set(true)
 	a.sshF.AuthReady = true
 	a.sshF.AuthWorkspace = t.TempDir()
 	// GetWorkspaceAllowedServers returns stable IDs, just as loadSSHAuth stores.
@@ -41,7 +41,7 @@ func TestSSHAuthCanonicalID(t *testing.T) {
 
 func TestSSHAuthLoadingCannotCommitOldDraft(t *testing.T) {
 	a := &desktop{}
-	a.sshF.AuthOpen = true
+	a.sshF.AuthOpen.Set(true)
 	a.sshF.AuthWorkspace = "new-workspace"
 	a.sshF.AuthDraft = map[string]bool{"old-node": true}
 	// No backend is needed: both calls must stop before queuing any write.
@@ -56,7 +56,7 @@ func TestSSHAuthLoadingCannotCommitOldDraft(t *testing.T) {
 	if err := tt.Click("关闭 SSH 授权"); err != nil {
 		t.Fatal(err)
 	}
-	if a.sshF.AuthOpen || a.sshAuthTail != nil {
+	if a.sshF.AuthOpen.Peek() || a.sshAuthTail != nil {
 		t.Fatal("closing a loading dialog submitted stale grants")
 	}
 }

@@ -130,7 +130,7 @@ func (a *desktop) exportPlugin(p backend.PluginInfo, includeData bool) {
 }
 
 func (a *desktop) deletePlugin(p backend.PluginInfo, purge bool) {
-	a.setSurface(&a.pluginsF.DeleteOpen, false)
+	a.pluginsF.DeleteOpen.Set(false)
 	a.pluginAction(func() (string, error) {
 		err := a.core.DeletePlugin(p.ID, purge)
 		return locales.Text("已删除插件 ") + pluginName(p), err
@@ -240,7 +240,7 @@ func (a *desktop) pluginRow(p backend.PluginInfo) {
 			cardDanger(locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() {
 				a.pluginsF.DeleteID = p.ID
 				a.pluginsF.Purge = false
-				a.setSurface(&a.pluginsF.DeleteOpen, true)
+				a.pluginsF.DeleteOpen.Set(true)
 			})
 		})
 		if p.Description != "" {
@@ -297,7 +297,7 @@ func (a *desktop) pluginDeleteDialog() {
 		uikit.Checkbox(&a.pluginsF.Purge, locales.Text("同时删除插件自己保存的数据（账号、令牌等）")).Key("plugin-purge")
 		fieldNote(locales.Text("不勾选时，重装插件可继续使用原有数据。"), a.secondaryInk())
 		modalActions(func() {
-			flat(locales.Text("取消")).OnClick(func() { a.setSurface(&a.pluginsF.DeleteOpen, false) })
+			flat(locales.Text("取消")).OnClick(func() { a.pluginsF.DeleteOpen.Set(false) })
 			dangerButton(locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() { a.deletePlugin(target, a.pluginsF.Purge) })
 		})
 	})

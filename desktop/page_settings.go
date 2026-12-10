@@ -74,9 +74,7 @@ func (a *desktop) settingsPageBody() {
 			}
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Justify(s.Start)).Children(func() {
-			if a.settings.UpdateNote != "" {
-				fieldNote(a.settings.UpdateNote, a.secondaryInk())
-			}
+			a.updateSettingsNote()
 			switch a.settings.Tab {
 			case "通用":
 				a.settingsGeneral()
@@ -90,7 +88,7 @@ func (a *desktop) settingsPageBody() {
 					case "安全围栏":
 						a.settingsFence()
 					case "API":
-						a.viewRegion("settings-api", a.settingsAPI)
+						a.settingsAPI()
 					case "无头模式":
 						a.settingsHeadless()
 					case "版本亮点":
@@ -350,7 +348,7 @@ func (a *desktop) settingsGeneralContent(selected int) {
 				}
 				a.settings.SendSessionID = true
 				a.settings.SessionHeaderToDisable = "session-id"
-				a.setSurface(&a.settings.SessionHeaderConfirmOpen, true)
+				a.settings.SessionHeaderConfirmOpen.Set(true)
 				a.touchUI("settings")
 			})
 			a.settingsSwitch("send-x-session-id", locales.Text("自动发送 x-session-id"), locales.Text("与 session-id 使用同一会话标识，可独立关闭，默认开启。"), &a.settings.SendXSessionID).OnChange(func() {
@@ -359,7 +357,7 @@ func (a *desktop) settingsGeneralContent(selected int) {
 				}
 				a.settings.SendXSessionID = true
 				a.settings.SessionHeaderToDisable = "x-session-id"
-				a.setSurface(&a.settings.SessionHeaderConfirmOpen, true)
+				a.settings.SessionHeaderConfirmOpen.Set(true)
 				a.touchUI("settings")
 			})
 		})
@@ -374,7 +372,6 @@ func (a *desktop) settingsGeneralContent(selected int) {
 			}
 			ui.Row().Style(s.Wrap(true), s.Gap(gapField), s.Padding(gapSection, 0, gapSection, 0)).Children(func() {
 				settingsAction(locales.Text("检查更新")).OnClick(func() {
-					a.settings.UpdateNote = locales.Text("正在检查…")
 					a.checkUpdates(false)
 				})
 				if strings.TrimSpace(a.upd.ReleaseBody) != "" {
@@ -419,12 +416,12 @@ func (a *desktop) settingsCompactThreshold() {
 }
 
 func (a *desktop) sessionHeaderConfirmDialog() {
-	if !a.settings.SessionHeaderConfirmOpen {
+	if !a.settings.SessionHeaderConfirmOpen.Peek() {
 		return
 	}
 	header := a.settings.SessionHeaderToDisable
 	closeDialog := func() {
-		a.setSurface(&a.settings.SessionHeaderConfirmOpen, false)
+		a.settings.SessionHeaderConfirmOpen.Set(false)
 		a.touchUI("settings")
 		a.settings.SessionHeaderToDisable = ""
 	}
@@ -657,8 +654,7 @@ func (a *desktop) settingsNetwork() {
 				return segmentedInk("proxy-mode", &a.settings.ProxyModeIndex, a.secondaryInk(), locales.Text("关闭代理"), locales.Text("跟随系统代理"), locales.Text("手动代理"))
 			})
 			mode.OnChange(func() {
-				a.configDraft.ProxyMode = []string{"off", "system", "manual"}[a.settings.ProxyModeIndex]
-				a.touchUI("settings-network")
+				a.setProxyModeDraft([]string{"off", "system", "manual"}[a.settings.ProxyModeIndex])
 				if a.configDraft.ProxyMode == "system" {
 					a.detectProxy()
 				}
@@ -686,29 +682,34 @@ func (a *desktop) settingsNetwork() {
 				settingsAction(locales.Text("测试连接")).Disabled(a.configDraft.ProxyMode == "off").OnClick(func() { a.testProxy() })
 				ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).Children(func() {
 
-					if a.settings.ProxyBusy {
+					ui.Show(func() bool { return a.settings.proxy.signal().Get().busy }, func() {
 						ui.Spinner().Style(s.Width(13), s.Height(13))
-					}
+					})
 				})
 			})
-			fieldNote(a.settings.ProxyNote, a.secondaryInk())
+			ui.DynamicOn(func() string { return a.settings.proxy.signal().Get().note }, func(note string) {
+				fieldNote(note, a.secondaryInk())
+			})
 		})
 	})
-	if a.settings.Proxy.Enabled || a.settings.Proxy.Error != "" {
-		a.settingsCard("settings-proxy-result", locales.Text("代理检测结果"), "", func() {
-			if a.settings.Proxy.Error != "" {
-				notice("error", a.settings.Proxy.Error, a.secondaryInk())
-			}
-			kv(locales.Text("来源"), a.settings.Proxy.Source, a.secondaryInk())
-			kv("HTTP", a.settings.Proxy.HTTPProxy, a.secondaryInk())
-			kv("HTTPS", a.settings.Proxy.HTTPSProxy, a.secondaryInk())
-			kv("NO_PROXY", a.settings.Proxy.NoProxy, a.secondaryInk())
-			if a.settings.Proxy.PACURL != "" {
-				kv("PAC", a.settings.Proxy.PACURL, a.secondaryInk())
-				notice("warn", locales.Text("检测到 PAC 自动配置，但当前版本暂不执行 PAC 脚本。"), a.secondaryInk())
-			}
-		})
-	}
+	a.settings.proxy.show(func(p proxyView) {
+		status := p.status
+		if status.Enabled || status.Error != "" {
+			a.settingsCard("settings-proxy-result", locales.Text("代理检测结果"), "", func() {
+				if status.Error != "" {
+					notice("error", status.Error, a.secondaryInk())
+				}
+				kv(locales.Text("来源"), status.Source, a.secondaryInk())
+				kv("HTTP", status.HTTPProxy, a.secondaryInk())
+				kv("HTTPS", status.HTTPSProxy, a.secondaryInk())
+				kv("NO_PROXY", status.NoProxy, a.secondaryInk())
+				if status.PACURL != "" {
+					kv("PAC", status.PACURL, a.secondaryInk())
+					notice("warn", locales.Text("检测到 PAC 自动配置，但当前版本暂不执行 PAC 脚本。"), a.secondaryInk())
+				}
+			})
+		}
+	})
 	a.settingsCard("settings-private-network", locales.Text("内网访问"), "", func() {
 		a.settingsSwitch("allow-private", locales.Text("允许访问内网地址"), locales.Text("允许 HTTP 工具与 MCP 访问内网。关闭后，HTTP/SSE 连接将拒绝 localhost 和内网地址。"), &a.settings.AllowPrivate)
 	})
@@ -727,49 +728,42 @@ func validProxyURL(raw string) bool {
 }
 
 func (a *desktop) detectProxy() {
-	if a.core == nil || a.win == nil || a.settings.ProxyBusy {
+	if a.core == nil || a.win == nil || a.settings.proxy.peek().busy {
 		return
 	}
-	a.settings.ProxyBusy = true
-	a.touchUI("settings-network")
+	a.settings.proxy.change(func(p *proxyView) { p.busy = true })
 	go func() {
 		status := a.core.DetectSystemProxy()
-		a.updateRegions([]string{"settings-network"}, func() {
-			a.settings.ProxyBusy = false
-			a.settings.Proxy = status
-			if status.Error != "" {
-				a.settings.ProxyNote = status.Error
-			} else {
-				a.settings.ProxyNote = locales.Text("系统代理：") + status.Source
+		a.win.Update(func() {
+			note := status.Error
+			if note == "" {
+				note = locales.Text("系统代理：") + status.Source
 			}
+			a.settings.proxy.set(proxyView{status: status, note: note})
 		})
 	}()
 }
 
 func (a *desktop) testProxy() {
-	if a.core == nil || a.win == nil || a.settings.ProxyBusy {
+	if a.core == nil || a.win == nil || a.settings.proxy.peek().busy {
 		return
 	}
-	a.settings.ProxyBusy = true
-	a.touchUI("settings-network")
-	a.settings.ProxyNote = locales.Text("正在测试代理…")
+	a.settings.proxy.change(func(p *proxyView) { p.busy, p.note = true, locales.Text("正在测试代理…") })
 	req := backend.ProxyTestRequest{Mode: a.configDraft.ProxyMode, URL: a.configDraft.ProxyURL, NoProxy: a.configDraft.ProxyNoProxy}
 	go func() {
 		result := a.core.TestProxy(req)
-		a.updateRegions([]string{"settings-network"}, func() {
-			a.settings.ProxyBusy = false
+		a.win.Update(func() {
+			note := locales.Text("连接失败：") + result.Error
 			if result.OK {
-				note := fmt.Sprintf(locales.Text("连接成功 · HTTP %d"), result.StatusCode)
+				note = fmt.Sprintf(locales.Text("连接成功 · HTTP %d"), result.StatusCode)
 				if dur := fmtDur(result.DurationMS); dur != "" {
 					note += " · " + dur
 				}
 				if result.Proxy != "" {
 					note += " · " + result.Proxy
 				}
-				a.settings.ProxyNote = note
-			} else {
-				a.settings.ProxyNote = locales.Text("连接失败：") + result.Error
 			}
+			a.settings.proxy.change(func(p *proxyView) { p.busy, p.note = false, note })
 		})
 	}()
 }
@@ -825,44 +819,52 @@ func (a *desktop) settingsFence() {
 
 func (a *desktop) settingsAPI() {
 	c := ui.Current()
+	api := &a.settings.api
+	busy := func() bool { return api.view.signal().Get().busy }
 	a.settingsCard("settings-api", locales.Text("API 服务"), locales.Text("仅监听 127.0.0.1，供本机工具调用；请求需带 Bearer Token。"), func() {
-		enabled := a.settings.API.Enabled
 		a.settingsRow("api-enabled", locales.Text("启用 API 服务"), locales.Text("启动或停止本机 API 监听。"), 40, func() ui.Element {
 
-			return uikit.Switch(&enabled, locales.Text("启用 API 服务")).Key("switch").Disabled(a.settings.APIBusy).
-				OnChange(func() { a.setAPIServiceEnabled(enabled) })
+			return ui.Box().Children(func() {
+				ui.DynamicOn(func() bool { return api.view.signal().Get().enabled }, func(enabled bool) {
+					uikit.Switch(&enabled, locales.Text("启用 API 服务")).Key("switch").Disabled(busy).
+						OnChange(func() { a.setAPIServiceEnabled(enabled) })
+				})
+			})
 		})
 		a.settingsRow("api-port-row", locales.Text("API 端口"), locales.Text("范围 1024–65535；改动后需点击保存。"), settingsNumberWidth, func() ui.Element {
-			return uikit.NumberInput("api-port", locales.Text("API 端口"), &a.settings.APIPort, 1024, 65535, 1, a.secondaryInk()).Disabled(a.settings.APIBusy)
+			return ui.NumberInput(api.port.signal(), 1024, 65535, 1).Key("api-port").Label(locales.Text("API 端口")).Disabled(busy)
 		})
 		a.settingsRow("api-token-row", "API Token", locales.Text("请求头使用 Authorization: Bearer <Token>；留空保存会自动生成。"), settingsControlWidth, func() ui.Element {
 			return ui.Row().Style(s.Width(s.Fill), s.Gap(gapField)).Children(func() {
-				uikit.Input(&a.settings.API.Token).Key("api-token").Label("API Token").Style(s.Grow(1)).Style(s.MinWidth(0)).Disabled(a.settings.APIBusy)
+				uikit.InputSignal(api.token.signal()).Key("api-token").Label("API Token").Style(s.Grow(1)).Style(s.MinWidth(0)).Disabled(busy)
 				settingsAction(locales.Text("复制")).OnClick(func() {
-					c.WriteClipboard(a.settings.API.Token)
+					c.WriteClipboard(api.token.Peek())
 					c.Toast(locales.Text("Token 已复制"))
 				})
 			})
 		})
 		ui.Column().Style(s.Padding(gapSection, 0, gapSection, 0), s.Gap(gapSection)).Children(func() {
 			ui.Row().Style(s.Wrap(true), s.Gap(gapField)).Children(func() {
-				settingsAction(locales.Text("保存"), uikit.Primary).Disabled(a.settings.APIBusy).OnClick(func() { a.saveAPISettings() })
-				settingsAction(locales.Text("重新生成 Token")).Disabled(a.settings.APIBusy).OnClick(func() { a.regenerateAPIToken() })
+				settingsAction(locales.Text("保存"), uikit.Primary).Disabled(busy).OnClick(func() { a.saveAPISettings() })
+				settingsAction(locales.Text("重新生成 Token")).Disabled(busy).OnClick(func() { a.regenerateAPIToken() })
 
 				services := c
 				settingsAction(locales.Text("接口文档")).OnClick(func() {
 					services.OpenURL("https://github.com/Bronya0/ally-agent/blob/main/docs/api.md")
 				})
-				settingsAction(locales.Text("刷新")).Disabled(a.settings.APIBusy).OnClick(func() { a.loadAPIService(true) })
+				settingsAction(locales.Text("刷新")).Disabled(busy).OnClick(func() { a.loadAPIService(true) })
 			})
-			if a.settings.APINote != "" {
-				notice("info", a.settings.APINote, a.secondaryInk())
-			}
-			base := a.settings.API.BaseURL
-			if base == "" {
-				base = fmt.Sprintf("http://127.0.0.1:%d", int(a.settings.APIPort))
-			}
-			fieldNote(locales.Text("服务地址：")+base, a.secondaryInk())
+			ui.DynamicOn(func() string { return api.view.signal().Get().note }, func(note string) {
+				if note != "" {
+					notice("info", note, a.secondaryInk())
+				}
+			})
+			ui.DynamicOn(func() string {
+				if base := api.view.signal().Get().baseURL; base != "" {
+					return base
+				}
+				return fmt.Sprintf("http://127.0.0.1:%d", int(api.port.Get()))
+			}, func(base string) { fieldNote(locales.Text("服务地址：")+base, a.secondaryInk()) })
 		})
 	})
 	a.settingsCard("settings-api-endpoints", locales.Text("接口列表"), "", func() {
@@ -890,28 +892,29 @@ func (a *desktop) settingsAPI() {
 var apiEndpoints = backend.APIEndpoints()
 
 func (a *desktop) loadAPIService(manual ...bool) {
-	if a.core == nil || a.win == nil || a.settings.APIBusy {
+	api := &a.settings.api
+	if a.core == nil || a.win == nil || api.view.peek().busy {
 		return
 	}
-	a.settings.APIRevision++
-	revision := a.settings.APIRevision
-	token, port := a.settings.API.Token, a.settings.APIPort
+	api.revision++
+	revision := api.revision
+	token, port := api.token.Peek(), api.port.Peek()
+	isManual := len(manual) > 0 && manual[0]
 	go func() {
 		state, err := a.core.GetApiServiceState()
-		a.updateRegions([]string{"settings-api"}, func() {
-			if revision != a.settings.APIRevision {
+		a.win.Update(func() {
+			if revision != api.revision {
 				return
 			}
 			if err != nil {
-				a.settings.APINote = err.Error()
-				if len(manual) > 0 && manual[0] {
+				api.view.change(func(v *apiView) { v.note = err.Error() })
+				if isManual {
 					a.notifyError(err.Error())
 				}
 				return
 			}
-			a.applyAPIState(state, token, port)
-			a.settings.APINote = ""
-			if len(manual) > 0 && manual[0] {
+			a.applyAPIState(state, token, port, "")
+			if isManual {
 				a.notifySuccess(locales.Text("API 状态已刷新"))
 			}
 		})
@@ -920,26 +923,32 @@ func (a *desktop) loadAPIService(manual ...bool) {
 
 // Refresh service status without discarding fields edited before or during the
 // request. The baseline tracks the last values obtained from the service.
-func (a *desktop) applyAPIState(state backend.ApiServiceState, requestedToken string, requestedPort float64) {
-	token, port := a.settings.API.Token, a.settings.APIPort
+func (a *desktop) applyAPIState(state backend.ApiServiceState, requestedToken string, requestedPort float64, note string) {
+	api := &a.settings.api
+	token, port := api.token.Peek(), api.port.Peek()
 	keepToken, keepPort := token != requestedToken, port != requestedPort
-	if base := a.settings.APIBaseline; base != nil {
+	if base := api.baseline; base != nil {
 		keepToken = keepToken || token != base.Token
 		keepPort = keepPort || port != float64(base.Port)
 	}
-	a.settings.API = state
-	a.settings.APIPort = float64(state.Port)
-	a.settings.APIBaseline = &state
-	if keepToken {
-		a.settings.API.Token = token
+	if !keepToken {
+		token = state.Token
 	}
-	if keepPort {
-		a.settings.APIPort = port
+	if !keepPort {
+		port = float64(state.Port)
 	}
+	api.commit(state, token, port, note)
+}
+
+func (api *apiSettingsState) commit(state backend.ApiServiceState, token string, port float64, note string) {
+	api.baseline = &state
+	api.token.Set(token)
+	api.port.Set(port)
+	api.view.set(apiView{enabled: state.Enabled, baseURL: state.BaseURL, note: note})
 }
 
 func (a *desktop) saveAPISettings() {
-	a.persistAPISettings(a.settings.API.Token, false)
+	a.persistAPISettings(a.settings.api.token.Peek(), false)
 }
 
 func (a *desktop) regenerateAPIToken() {
@@ -950,76 +959,70 @@ func (a *desktop) regenerateAPIToken() {
 }
 
 func (a *desktop) persistAPISettings(token string, regenerated bool) {
-	if a.core == nil || a.win == nil || a.settings.APIBusy {
+	api := &a.settings.api
+	if a.core == nil || a.win == nil || api.view.peek().busy {
 		return
 	}
-	port := int(a.settings.APIPort)
-	if port < 1024 || port > 65535 {
-		a.settings.APIPort = float64(a.settings.API.Port)
-		a.settings.APINote = locales.Text("端口需为 1024-65535 之间的整数")
-		a.touchUI("settings-api")
+	value := api.port.Peek()
+	port := int(value)
+	if port < 1024 || port > 65535 || float64(port) != value {
+		if api.baseline != nil {
+			api.port.Set(float64(api.baseline.Port))
+		}
+		api.view.change(func(v *apiView) { v.note = locales.Text("端口需为 1024-65535 之间的整数") })
 		return
 	}
-	a.settings.APIBusy = true
-	a.touchUI("settings-api")
-	a.settings.APIRevision++
-	revision := a.settings.APIRevision
+	api.view.change(func(v *apiView) { v.busy = true })
+	api.revision++
+	revision := api.revision
 	req := backend.ApiSettingsRequest{Port: port, Token: token}
 	go func() {
 		state, err := a.core.SaveApiSettings(req)
-		a.updateRegions([]string{"settings-api"}, func() {
-			if revision != a.settings.APIRevision {
+		a.win.Update(func() {
+			if revision != api.revision {
 				return
 			}
-			a.settings.APIBusy = false
 			if err != nil {
-				a.settings.APINote = err.Error()
+				api.view.change(func(v *apiView) { v.busy, v.note = false, err.Error() })
 				a.notifyError(err.Error())
 				return
 			}
-			a.settings.API = state
-			a.settings.APIPort = float64(state.Port)
-			a.settings.APIBaseline = &state
+			note := locales.Text("API 设置已保存")
 			if regenerated {
-				a.settings.APINote = locales.Text("API Token 已重新生成并保存")
+				note = locales.Text("API Token 已重新生成并保存")
 				a.notifySuccess(locales.Text("已生成新 Token"))
-			} else {
-				a.settings.APINote = locales.Text("API 设置已保存")
 			}
+			api.commit(state, state.Token, float64(state.Port), note)
 		})
 	}()
 }
 
 func (a *desktop) setAPIServiceEnabled(enabled bool) {
-	if a.core == nil || a.win == nil || a.settings.APIBusy {
+	api := &a.settings.api
+	current := api.view.peek()
+	if a.core == nil || a.win == nil || current.busy {
 		return
 	}
-	previousEnabled := a.settings.API.Enabled
-	token, port := a.settings.API.Token, a.settings.APIPort
-	a.settings.APIBusy = true
-	a.touchUI("settings-api")
-	a.settings.API.Enabled = enabled
-	a.settings.APIRevision++
-	revision := a.settings.APIRevision
+	token, port := api.token.Peek(), api.port.Peek()
+	api.view.change(func(v *apiView) { v.enabled, v.busy = enabled, true })
+	api.revision++
+	revision := api.revision
 	go func() {
 		state, err := a.core.SetApiServiceEnabled(enabled)
-		a.updateRegions([]string{"settings-api"}, func() {
-			if revision != a.settings.APIRevision {
+		a.win.Update(func() {
+			if revision != api.revision {
 				return
 			}
-			a.settings.APIBusy = false
 			if err != nil {
-				a.settings.API.Enabled = previousEnabled
-				a.settings.APINote = err.Error()
+				api.view.change(func(v *apiView) { v.busy, v.enabled, v.note = false, current.enabled, err.Error() })
 				a.notifyError(err.Error())
 				return
 			}
-			a.applyAPIState(state, token, port)
+			note := locales.Text("API 服务已关闭")
 			if state.Enabled {
-				a.settings.APINote = locales.Text("API 服务已开启")
-			} else {
-				a.settings.APINote = locales.Text("API 服务已关闭")
+				note = locales.Text("API 服务已开启")
 			}
+			a.applyAPIState(state, token, port, note)
 		})
 	}()
 }
@@ -1105,14 +1108,13 @@ func (a *desktop) settingsAbout() {
 			sectionTitle(locales.Text("更新"))
 			ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
 				settingsAction(locales.Text("检查更新")).OnClick(func() {
-					a.settings.UpdateNote = locales.Text("正在检查…")
 					a.checkUpdates(false)
 				})
 				if strings.TrimSpace(a.upd.ReleaseBody) != "" {
 					settingsAction(locales.Text("查看更新日志")).OnClick(func() { a.selectSettingsSection("版本亮点") })
 				}
 				ui.Spacer()
-				fieldNote(a.settings.UpdateNote, a.secondaryInk())
+				a.updateSettingsNote()
 			})
 		})
 	}
@@ -1131,4 +1133,10 @@ func (a *desktop) settingsModule(key string, labels ...string) int {
 		}, labels...)
 	})
 	return index
+}
+
+func (a *desktop) updateSettingsNote() {
+	ui.DynamicOn(func() string { return a.upd.status.signal().Get().SettingsNote }, func(note string) {
+		fieldNote(note, a.secondaryInk())
+	})
 }

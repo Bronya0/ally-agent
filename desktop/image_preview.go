@@ -27,7 +27,7 @@ const (
 // conversation's cached bitmap until this preview's own copy lands, and that
 // copy alone is what closing releases.
 type imagePreview struct {
-	Open bool
+	Open surfaceState
 	// conversation and id locate the picture; the transcript's copy paints the
 	// panel until the copy below arrives.
 	conversation *conversation
@@ -60,7 +60,7 @@ func (a *desktop) openImagePreview(t *conversation, att map[string]any) {
 		return
 	}
 	a.closeImagePreview()
-	p := &imagePreview{Open: true, conversation: t, id: str(att, "id"), name: str(att, "name"), cancel: make(chan struct{})}
+	p := &imagePreview{Open: openedSurface(), conversation: t, id: str(att, "id"), name: str(att, "name"), cancel: make(chan struct{})}
 	if p.name == "" {
 		p.name = locales.Text("图片")
 	}
@@ -101,7 +101,7 @@ func (a *desktop) decodePreviewCopy(p *imagePreview, ref, dataURL string) {
 			defer func() { <-slot }()
 			defer a.touchUI("image-preview")
 			// A closed or replaced preview must not keep the decoded bitmap.
-			if a.closing || a.imagePreview != p || !p.Open {
+			if a.closing || a.imagePreview != p || !p.Open.Peek() {
 				return
 			}
 			if err != nil {
@@ -149,7 +149,7 @@ func (a *desktop) closeImagePreview() {
 		return
 	}
 	a.imagePreview = nil
-	p.Open = false
+	p.Open.Set(false)
 	if p.cancel != nil {
 		close(p.cancel)
 		p.cancel = nil
@@ -184,7 +184,7 @@ func (a *desktop) imagePreviewDialog() {
 	panelH := max(180, h-imagePreviewMargin*2)
 	const padding float32 = 12
 
-	ui.DialogBase(a.surfaceSignal(&p.Open, a.closeImagePreview), func(backdrop, panel ui.Element) {
+	ui.DialogBase(p.Open.signal(a.closeImagePreview), func(backdrop, panel ui.Element) {
 		uikit.DialogBackdrop(backdrop)
 
 		panel.Style(s.Width(panelW)).Style(s.Height(panelH)).Style(s.MaxWidth(max(240, w-16))).Style(s.MaxHeight(max(180, h-16))).

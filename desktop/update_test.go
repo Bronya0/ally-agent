@@ -9,6 +9,7 @@ import (
 	"time"
 
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestOnlyPackagedReleasesCheckAutomatically(t *testing.T) {
@@ -73,44 +74,51 @@ func TestUpdateCheckDecisions(t *testing.T) {
 				result.StagedVersion = result.Tag
 			}
 			got := a.acceptUpdateCheck(result, "1.28.0", tc.silent)
-			if got != tc.wantDownload || a.upd.State != tc.wantState || a.upd.Open != tc.wantOpen {
-				t.Fatalf("download=%v state=%+v", got, a.upd)
+			if got != tc.wantDownload || a.upd.status.peek().State != tc.wantState || a.upd.Open.Peek() != tc.wantOpen {
+				t.Fatalf("download=%v state=%+v", got, a.upd.status.peek())
 			}
 		})
 	}
 	a := &desktop{}
-	if a.acceptUpdateCheck(backend.CheckForUpdatesResult{OK: true, Tag: "v1.27.0"}, "1.28.0", true) || a.upd.Tag != "" || a.upd.State != "latest" {
+	if a.acceptUpdateCheck(backend.CheckForUpdatesResult{OK: true, Tag: "v1.27.0"}, "1.28.0", true) || a.upd.status.peek().Tag != "" || a.upd.status.peek().State != "latest" {
 		t.Fatal("offered a downgrade")
 	}
 }
 
 func TestUpdateEventsKeepOwnershipAndProgress(t *testing.T) {
-	a := &desktop{}
-	a.upd.Tag, a.upd.State, a.upd.Busy = "v1.29.0", "downloading", true
+	a := &desktop{prefs: defaultPrefs()}
+	tt := ui.NewTester(a.updateDialog, 720, 500)
+	t.Cleanup(tt.Close)
+	a.upd.Open.Set(true)
+	a.upd.status.set(updateStatus{Tag: "v1.29.0", State: "downloading", Busy: true})
 	a.applyEvent("update:progress", map[string]any{"version": "v1.29.0", "stage": "download", "percent": 42, "bytesDownloaded": 420, "bytesTotal": 1000})
-	if a.upd.Progress != 42 || a.upd.BytesNow != 420 || a.upd.BytesTotal != 1000 {
-		t.Fatalf("lost progress: %+v", a.upd)
+	tt.Frame()
+	if !tt.HasExactText("42%") {
+		t.Fatalf("the mounted update dialog did not show download progress: %v", tt.Texts())
+	}
+	if a.upd.status.peek().Progress != 42 || a.upd.status.peek().BytesNow != 420 || a.upd.status.peek().BytesTotal != 1000 {
+		t.Fatalf("lost progress: %+v", a.upd.status.peek())
 	}
 	a.applyEvent("update:progress", map[string]any{"version": "v1.28.0", "percent": 99})
-	if a.upd.Progress != 42 {
+	if a.upd.status.peek().Progress != 42 {
 		t.Fatal("stale version overwrote progress")
 	}
-	a.upd.Cancelling = true
+	a.upd.status.change(func(u *updateStatus) { u.Cancelling = true })
 	a.applyEvent("update:ready", map[string]any{"version": "v1.29.0"})
-	if a.upd.State == "ready" {
+	if a.upd.status.peek().State == "ready" {
 		t.Fatal("cancelled operation became ready")
 	}
 	a.applyEvent("update:cancelled", map[string]any{"version": "v1.29.0"})
-	if !a.upd.Busy {
+	if !a.upd.status.peek().Busy {
 		t.Fatal("event released ownership before worker completed")
 	}
 }
 
 func TestUpdatePreservesSilentErrorsAndWindowsExitMeaning(t *testing.T) {
 	a := &desktop{}
-	a.upd.Silent = true
+	a.upd.status.set(updateStatus{Silent: true})
 	a.updateFailed("network failed")
-	if a.upd.Open || !strings.Contains(a.settings.UpdateNote, "network failed") {
+	if a.upd.Open.Peek() || !strings.Contains(a.upd.status.peek().SettingsNote, "network failed") {
 		t.Fatal("background error opened a modal or was lost")
 	}
 	if strings.Contains(updateApplyLabel("windows"), "重启") || !strings.Contains(updateReadyNote("windows"), "重新打开") {

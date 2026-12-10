@@ -3,7 +3,6 @@ package desktop
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"ally-dev/desktop/uikit"
@@ -85,7 +84,7 @@ func (a *desktop) imageModelsSection() {
 }
 
 func (a *desktop) filteredImageModels(s *imageModelsState) []backend.ImageModelConfig {
-	query := strings.ToLower(strings.TrimSpace(a.modelSearch))
+	query := strings.ToLower(strings.TrimSpace(a.modelSearch.Peek()))
 	var out []backend.ImageModelConfig
 	for _, m := range s.config.Models {
 		if query != "" {
@@ -260,7 +259,7 @@ func (a *desktop) imageModelTestDialog() {
 			modalTitle(locales.Text("测试"), modelLabel(t.model.ProviderName, t.model.Model))
 			prompt := ui.TextArea(t.prompt).Placeholder(locales.Text("描述要生成或编辑的图片…"))
 			uikit.InputChrome(prompt.Element).Key("test-prompt").Label(locales.Text("提示词")).Style(style.Width(style.Fill), style.Height(100), style.NoShrink(true))
-			a.viewRegion("image-test-state", func() { a.imageModelTestContent(s, t) })
+			a.imageModelTestContent(s, t)
 		})
 	})
 }
@@ -274,9 +273,9 @@ func (a *desktop) imageModelTestContent(s *imageModelsState, t *imageModelTest) 
 		}
 	}
 	ui.Row().Style(style.Gap(gapField), style.Align(style.Center), style.Wrap(true)).Children(func() {
-		flat(locales.Text("添加参考图")).Disabled(t.busy || !canEdit || len(t.inputs) >= 5).OnClick(func() { a.chooseImageTestInputs(s, t) })
+		flat(locales.Text("添加参考图")).Disabled(func() bool { return t.busy.Get() || !canEdit || len(t.inputs.get()) >= 5 }).OnClick(func() { a.chooseImageTestInputs(s, t) })
 
-		localizedSelect(&t.ratio, []string{"", "1:1", "3:2", "2:3"}, a.secondaryInk()).Label(locales.Text("比例")).Style(style.Width(120)).Disabled(t.busy)
+		localizedSelect(&t.ratio, []string{"", "1:1", "3:2", "2:3"}, a.secondaryInk()).Label(locales.Text("比例")).Style(style.Width(120)).Disabled(t.busy.Get)
 		if canEdit {
 			fieldNote(locales.Text("有参考图时使用图生图。最多 5 张 PNG/JPEG/WebP，合计 20 MiB。"), a.secondaryInk())
 		} else {
@@ -284,35 +283,32 @@ func (a *desktop) imageModelTestContent(s *imageModelsState, t *imageModelTest) 
 		}
 	})
 
-	if len(t.inputs) > 0 {
+	ui.Show(func() bool { return len(t.inputs.get()) > 0 }, func() {
 		ui.Row().Style(style.Gap(gapField), style.Wrap(true)).Children(func() {
-			for i, in := range t.inputs {
-				i, in := i, in
-				ui.Column().Key(fmt.Sprintf("test-input-%d", i)).Style(style.Width(96), style.Gap(gapTight)).Children(func() {
+			ui.For(t.inputs.get, func(in imageTestInput) uint64 { return in.id }, func(in imageTestInput) {
+				ui.Column().Style(style.Width(96), style.Gap(gapTight)).Children(func() {
 					if in.preview != nil {
 						ui.Image(in.preview).Fit(ui.Contain).Style(style.Width(88), style.Height(88))
 					}
-					dangerButton(locales.Text("删除")).Disabled(t.busy).OnClick(func() {
-						t.inputs = slices.Delete(t.inputs, i, i+1)
-						a.touchUI("image-test-state")
-					})
+					dangerButton(locales.Text("删除")).Disabled(t.busy.Get).OnClick(func() { t.removeInput(in.id) })
 				})
-			}
+			})
 		})
-	}
-	inlineError("test-err", t.err)
+	})
+	ui.Dynamic(func() { inlineError("test-err", t.err.Get()) })
 	ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
 		fieldNote(locales.Text("仅显示本次打开期间的结果，原图自动保存在本地。"), a.secondaryInk())
 		ui.Spacer()
-		label := locales.Text("文生图")
-		if len(t.inputs) > 0 {
-			label = locales.Text("图生图")
-		}
-		primaryBusy(label, t.busy, t.busy).Disabled(func() bool { return t.busy || strings.TrimSpace(t.prompt.Get()) == "" }).OnClick(func() { a.runImageModelTest(s, t) })
+		ui.DynamicOn(func() bool { return len(t.inputs.get()) > 0 }, func(hasInputs bool) {
+			label := locales.Text("文生图")
+			if hasInputs {
+				label = locales.Text("图生图")
+			}
+			busyButtonWhen(label, btnPrimary, t.busy.Get, func() bool { return s.busy.Get() || strings.TrimSpace(t.prompt.Get()) == "" }).OnClick(func() { a.runImageModelTest(s, t) })
+		})
 	})
 
-	for _, result := range t.results {
-		result := result
+	ui.For(t.results.get, func(r imageTestResult) string { return r.meta.Ref }, func(result imageTestResult) {
 		card("test-result-"+result.meta.Ref, func() {
 			ui.Text(result.meta.Prompt).Style(style.FontSize(fsSmall))
 			fieldNote(fmt.Sprintf("%s · %d × %d", fmtTime(result.meta.CreatedAt), result.meta.Width, result.meta.Height), a.secondaryInk())
@@ -330,5 +326,5 @@ func (a *desktop) imageModelTestContent(s *imageModelsState, t *imageModelTest) 
 				})
 			})
 		})
-	}
+	})
 }

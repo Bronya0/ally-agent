@@ -125,7 +125,7 @@ func TestRailWorkspaceGroupFoldsAndOpensSession(t *testing.T) {
 	// sessions. Editing the filter must not unmount its focused input.
 	tt.Type("fir")
 	tt.Type("st")
-	if a.railWSSearch.query != "first" || !tt.HasExactText("first") {
+	if a.railWSSearch.query.Peek() != "first" || !tt.HasExactText("first") {
 		t.Fatal("typing into workspace search did not reveal the matching session")
 	}
 	if err := tt.Click(search); err != nil {
@@ -177,7 +177,7 @@ func TestRailTreeKeepsVisitOrderAndFilters(t *testing.T) {
 	if got := workspaceRows(); !reflect.DeepEqual(got, []string{zeta, alpha}) {
 		t.Fatalf("tree order=%v, want the last visit first", got)
 	}
-	a.railWSSearch = railSearchState{open: true, query: "ZET"}
+	a.railWSSearch = railSearchState{open: true, query: newViewValue("ZET")}
 	groups := a.railGroups(a.railTreeKey()).groups
 	if len(groups) != 1 || !sameWorkspace(groups[0].root, zeta) || !groups[0].open {
 		t.Fatalf("filtered groups=%v", groups)
