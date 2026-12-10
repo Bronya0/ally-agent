@@ -129,3 +129,36 @@ func TestWrappedImageDefaultsKeepBothSelectsReachable(t *testing.T) {
 		tt.Key(0, ui.KeyEscape)
 	}
 }
+
+func TestModelManagementPublishesChatModelDeletionInPlace(t *testing.T) {
+	removed := backend.ModelConfig{ProviderName: "Fixture", Model: "deleted-chat-model"}
+	cfg := backend.ConfigState{
+		Models:        []backend.ModelConfig{removed},
+		LastUsedModel: modelIdentityPtr(removed),
+		ImageGeneration: &backend.ImageGenerationConfig{Models: []backend.ImageModelConfig{
+			{ProviderName: "Fixture", Model: "retained-image-model"},
+		}},
+	}
+	conv := &conversation{Model: modelOption(removed), Reasoning: "high"}
+	a := &desktop{ready: true, page: "models", prefs: defaultPrefs(), config: cfg, tabs: []*conversation{conv}}
+	tt := ui.NewTester(a.view, 1000, 700)
+	t.Cleanup(tt.Close)
+	if !tt.HasExactText(removed.Model) {
+		t.Fatal("expected the model in the mounted list before deletion")
+	}
+
+	cfg.Models, cfg.LastUsedModel = nil, nil
+	a.applyChatModelDeletion(cfg, modelIdentity(removed), modelOption(removed))
+	tt.Frame()
+	if tt.HasExactText(removed.Model) || tt.HasExactText(locales.Text("删除")) {
+		t.Fatal("a deleted model is still present in the mounted list")
+	}
+	export, ok := tt.AccessByRole(ui.RoleButton, locales.Text("导出"))
+	if !ok || !export.Disabled || conv.Model != "" || conv.Reasoning != "auto" {
+		t.Fatal("deleting the last chat model left export or the conversation selection stale")
+	}
+	clickModelControl(t, tt, "图片模型")
+	if !tt.HasExactText("retained-image-model") {
+		t.Fatal("deleting a chat model affected the image registry")
+	}
+}

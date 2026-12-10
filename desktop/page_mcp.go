@@ -187,21 +187,25 @@ func (a *desktop) mcpPageBody() {
 		uikit.Input(&a.mcpF.Search).Placeholder(locales.Text("搜索")).Key("mcp-search").Label(locales.Text("搜索 MCP")).Style(s.Width(200)).
 			OnChange(func() { a.touchUI("mcp-results") })
 		ui.Spacer()
-		flat(locales.Text("导入")).Disabled(a.mcpF.Busy || a.mcpF.ImportBusy).OnClick(func() { a.importMCP() })
-		flat(locales.Text("导出")).Disabled(len(a.mcpServerNames) == 0).OnClick(func() { a.exportMCP() })
-		flat(locales.Text("刷新")).Disabled(a.mcpF.Busy || a.mcpF.ImportBusy).OnClick(func() { a.refreshMCPAll(true) })
+		a.viewRegion("mcp-content", func() {
+			flat(locales.Text("导入")).Disabled(a.mcpF.Busy || a.mcpF.ImportBusy).OnClick(func() { a.importMCP() })
+			flat(locales.Text("导出")).Disabled(len(a.mcpServerNames) == 0).OnClick(func() { a.exportMCP() })
+			flat(locales.Text("刷新")).Disabled(a.mcpF.Busy || a.mcpF.ImportBusy).OnClick(func() { a.refreshMCPAll(true) })
+		})
 		a.linkMenu("mcp-market", [][2]string{{locales.Text("魔搭 ModelScope"), "https://modelscope.cn/mcp"}, {locales.Text("火山引擎 Volcengine"), "https://www.volcengine.com/mcp"}, {"Glama", "https://glama.ai/mcp/servers"}, {"PulseMCP", "https://www.pulsemcp.com"}})
-		primary(locales.Text("添加")).Disabled(a.mcpF.Busy || a.mcpF.ImportBusy).OnClick(func() { a.openMCPEditor("") })
+		a.viewRegion("mcp-content", func() {
+			primary(locales.Text("添加")).Disabled(a.mcpF.Busy || a.mcpF.ImportBusy).OnClick(func() { a.openMCPEditor("") })
+		})
 	})
 
 	ui.Text(locales.Text("支持 stdio / SSE / Streamable HTTP；服务器配置自动保存，工具开关只影响新会话。大量工具只注入元数据，通过ToolSearch按需发现，不会膨胀上下文。")).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 	ui.Row().Key("mcp-pool-overview").Children(func() {
-		a.mcpPoolChip()
+		a.viewRegion("mcp-content", a.mcpPoolChip)
 	})
 	a.pageScroller(pagePane{}).Children(func() {
-		ui.Column().Style(s.Gap(gapInline)).Children(func() { a.mcpServerList() })
+		ui.Column().Style(s.Gap(gapInline)).Children(func() { a.viewRegion("mcp-content", a.mcpServerList) })
 	})
-	a.mcpEditorDialog()
+	a.viewRegion("mcp-editor", a.mcpEditorDialog)
 }
 
 func (a *desktop) mcpServerList() {
@@ -318,6 +322,7 @@ func (a *desktop) setMCPServers(servers []map[string]any) {
 	}
 	a.mcpSummary = fmt.Sprintf(locales.Text("%d 个工具"), enabled)
 	a.mcpServersRev++
+	a.touchUI("welcome-summary")
 }
 
 func (a *desktop) mcpPoolLabel() string {
@@ -495,7 +500,7 @@ func (a *desktop) openMCPEditor(name string) {
 		return
 	}
 	a.setSurface(&a.mcpF.EditorOpen, true)
-	a.touchUI("mcp")
+	a.touchUI("mcp-editor")
 	a.mcpF.Editing = name
 	if name != "" {
 		entry := doc.Servers[name]
@@ -577,8 +582,10 @@ func (a *desktop) mcpEditorDialog() {
 			}
 		})
 	}, func() {
-		flat(locales.Text("取消")).OnClick(func() { a.setSurface(&a.mcpF.EditorOpen, false); a.touchUI("mcp") })
-		primary(locales.Text("保存")).Disabled(a.mcpF.Busy || a.mcpF.ImportBusy).OnClick(func() { a.saveMCPEditor() })
+		a.viewRegion("mcp-editor-actions", func() {
+			flat(locales.Text("取消")).OnClick(func() { a.setSurface(&a.mcpF.EditorOpen, false) })
+			primaryBusy(locales.Text("保存"), a.mcpF.Busy, a.mcpF.Busy || a.mcpF.ImportBusy).OnClick(a.saveMCPEditor)
+		})
 	})
 }
 
@@ -646,7 +653,7 @@ func (a *desktop) saveMCPEditor() {
 		entry.Env = nil
 	}
 	doc.Servers[name] = entry
-	a.saveMCPDoc(doc, mcpSaveOptions{onSuccess: func() { a.setSurface(&a.mcpF.EditorOpen, false); a.touchUI("mcp") }})
+	a.saveMCPDoc(doc, mcpSaveOptions{onSuccess: func() { a.setSurface(&a.mcpF.EditorOpen, false) }})
 }
 
 // mcpURLValid reports whether the editor's address is one the remote transports can
@@ -731,6 +738,8 @@ func (a *desktop) saveMCPDoc(doc *mcpConfigDoc, options ...mcpSaveOptions) {
 	}
 	raw := string(data)
 	a.mcpF.Busy = true
+	a.touchUI("mcp-content")
+	a.touchUI("mcp-editor-actions")
 	a.mcpF.Revision++
 	revision := a.mcpF.Revision
 	go func() {
@@ -758,11 +767,12 @@ func (a *desktop) saveMCPDoc(doc *mcpConfigDoc, options ...mcpSaveOptions) {
 				sort.Strings(names)
 			}
 		}
-		a.updateRegions([]string{"mcp"}, func() {
+		a.updateRegions([]string{"mcp-content"}, func() {
 			if revision != a.mcpF.Revision {
 				return
 			}
 			a.mcpF.Busy = false
+			a.touchUI("mcp-editor-actions")
 			if err != nil {
 				a.notifyError(locales.Text("保存 MCP 配置失败：") + err.Error())
 				a.refreshMCPAll()
@@ -799,7 +809,7 @@ func (a *desktop) refreshMCPAll(manual ...bool) {
 				sort.Strings(names)
 			}
 		}
-		a.updateRegions([]string{"mcp"}, func() {
+		a.updateRegions([]string{"mcp-content"}, func() {
 			// ImportBusy 不在这里拦截：导入文件对话框打开期间不会有写盘在飞，
 			// 而在飞的这次读取若被丢掉，页面会一直停在“没有服务”的空状态。
 			if revision != a.mcpF.Revision || a.mcpF.Busy {
@@ -828,12 +838,13 @@ func (a *desktop) refreshMCPInventory() {
 	revision := a.mcpF.ToolRevision
 	go func() {
 		tools := a.core.ListTools()
-		a.updateRegions([]string{"mcp"}, func() {
+		a.updateRegions([]string{"mcp-content"}, func() {
 			if a.closing || revision != a.mcpF.ToolRevision {
 				return
 			}
 			a.toolInventory = tools
 			a.builtinToolCount = enabledBuiltinToolCount(tools)
+			a.touchUI("welcome-summary")
 		})
 	}()
 }
@@ -843,12 +854,13 @@ func (a *desktop) importMCP() {
 		return
 	}
 	a.mcpF.ImportBusy = true
+	a.touchUI("mcp-content")
 	go func() {
 		// 比对基准必须来自后端：页面缓存的 a.mcpText 可能还是空的（首次刷新还在飞），
 		// 拿空基准去比对磁盘会把一次正常导入误报成“配置在编辑期间已变化”。
 		baseRaw, err := a.core.GetMcpConfig()
 		if err != nil {
-			a.updateRegions([]string{"mcp"}, func() {
+			a.updateRegions([]string{"mcp-content"}, func() {
 				a.mcpF.ImportBusy = false
 				a.notifyError(locales.Text("读取 MCP 配置失败：") + err.Error())
 			})
@@ -856,7 +868,7 @@ func (a *desktop) importMCP() {
 		}
 		path, err := a.core.SelectJSONFile(locales.Text("导入 MCP 配置"))
 		if err != nil || path == "" {
-			a.updateRegions([]string{"mcp"}, func() {
+			a.updateRegions([]string{"mcp-content"}, func() {
 				a.mcpF.ImportBusy = false
 				if err != nil {
 					a.notifyError(err.Error())
@@ -866,7 +878,7 @@ func (a *desktop) importMCP() {
 		}
 		data, err := a.core.ReadLocalTextFile(path)
 		if err != nil {
-			a.updateRegions([]string{"mcp"}, func() {
+			a.updateRegions([]string{"mcp-content"}, func() {
 				a.mcpF.ImportBusy = false
 				a.notifyError(err.Error())
 			})
@@ -874,13 +886,13 @@ func (a *desktop) importMCP() {
 		}
 		doc, err := parseMCPConfig(data)
 		if err != nil {
-			a.updateRegions([]string{"mcp"}, func() {
+			a.updateRegions([]string{"mcp-content"}, func() {
 				a.mcpF.ImportBusy = false
 				a.notify(locales.Text("无法导入：MCP 配置不是有效的 JSON"))
 			})
 			return
 		}
-		a.updateRegions([]string{"mcp"}, func() {
+		a.updateRegions([]string{"mcp-content"}, func() {
 			a.mcpF.ImportBusy = false
 			a.saveMCPDoc(doc, mcpSaveOptions{replaceAll: true, baseRaw: baseRaw})
 		})

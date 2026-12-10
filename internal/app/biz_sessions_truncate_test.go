@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -154,5 +156,29 @@ func TestTruncateSessionHistoryKeepsRoundBeforeAToolResult(t *testing.T) {
 	}
 	if len(restored[1].ToolCalls) != 1 || restored[2].ToolCallID != "call_1" {
 		t.Fatalf("the kept round lost its tool pairing: %#v", restored)
+	}
+}
+
+func TestTruncateSessionHistoryWriteFailureKeepsHistory(t *testing.T) {
+	app := newIsolatedTestApp(t)
+	app.initialized = true
+	app.historiesDir = t.TempDir()
+	const id = "trunc-failed-write"
+	if err := app.saveHistory(id, []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleUser, Content: "Keep this on error"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	blocked := filepath.Join(app.historiesDir, "not-a-directory")
+	if err := os.WriteFile(blocked, []byte("block writes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app.historiesDir = blocked
+	if _, err := app.TruncateSessionHistory(TruncateSessionHistoryRequest{SessionID: id, ExpectedContent: "Keep this on error"}); err == nil {
+		t.Fatal("a failed rewrite was reported as a success")
+	}
+	got := app.loadSessionHistoryCopy(id)
+	if len(got) != 1 || got[0].Content != "Keep this on error" {
+		t.Fatalf("a failed rewrite removed the live history: %+v", got)
 	}
 }

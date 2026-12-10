@@ -95,7 +95,7 @@ func (a *desktop) importVoiceModels() {
 					updated++
 				}
 			}
-			a.commitVoiceModels(next, fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated), false, cloneVoiceModelConfigs(s.models))
+			a.commitVoiceModels(next, fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated), false)
 		})
 	}()
 }
@@ -125,52 +125,36 @@ func (a *desktop) exportVoiceModels() {
 	a.exportText("ally-voice-models.json", string(data))
 }
 
-// commitVoiceModels serializes one voice-model change through the shared config
-// write queue: clone the list, mark the page busy, wait for earlier writers, save,
-// reload the config and report on the main thread. Save, delete and import all go
-// through this one path so they cannot drift apart. restore, when not nil, is the
-// list put back if the save fails.
-func (a *desktop) commitVoiceModels(models []backend.VoiceModelConfig, success string, closeForm bool, restore []backend.VoiceModelConfig) {
+// Save, delete and import all publish the committed list through this path.
+func (a *desktop) commitVoiceModels(models []backend.VoiceModelConfig, success string, closeForm bool) {
 	s := a.voiceModels
-	if s == nil || s.busy {
+	if s == nil || s.busy || a.closing {
 		return
 	}
 	s.busy = true
 	a.touchUI("voice-status")
 	a.touchUI("models")
-	previous, done := a.configWriteSlot()
 	next := cloneVoiceModelConfigs(models)
-	go func() {
-		defer close(done)
-		waitConfigWrite(previous)
-		err := a.core.SaveNativeVoiceModels(next)
-		var cfg backend.ConfigState
-		if err == nil {
-			cfg, err = a.core.GetConfig()
+	a.commitModelConfig(func() error { return a.core.SaveNativeVoiceModels(next) }, func(cfg backend.ConfigState, err error) {
+		s.busy = false
+		a.touchUI("voice-status")
+		if err != nil {
+			a.touchUI("models")
+			a.notifyError(err.Error())
+			return
 		}
-		a.updateRegions([]string{"models", "voice-status"}, func() {
-			s.busy = false
-			if err != nil {
-				if restore != nil {
-					s.models = restore
-				}
-				a.notifyError(err.Error())
-				return
-			}
-			a.config = cfg
-			s.models = cloneVoiceModelConfigs(cfg.VoiceModels)
-			// Drop row text for deleted or replaced model records as well.
-			s.lines = nil
-			if closeForm {
-				s.formOpen.Set(false)
-			}
-			if a.prefs.VoiceInputEnabled {
-				// The selected model may be gone or may have turned into TTS. Re-running
-				// the configure step re-points the shortcut at a usable model, or explains
-				// that none is left, instead of recording into a dead configuration.
-				a.configureVoiceInput()
-			}
-			a.notifySuccess(success)
-		})
-	}()
+		s.models = cloneVoiceModelConfigs(cfg.VoiceModels)
+		s.lines = nil
+		if closeForm {
+			s.formOpen.Set(false)
+		}
+		a.publishModelConfig(cfg)
+		a.touchUI("settings-voice-input")
+		if a.prefs.VoiceInputEnabled {
+			// Re-point dictation if the selected ASR model was deleted or
+			// turned into a TTS model.
+			a.configureVoiceInput()
+		}
+		a.notifySuccess(success)
+	})
 }

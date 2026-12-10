@@ -5,6 +5,7 @@ import (
 	"ally-dev/locales"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -413,7 +414,7 @@ func (a *desktop) saveVoiceModels() {
 	} else {
 		next = append(next, s.draft)
 	}
-	a.commitVoiceModels(next, locales.Text("语音模型已保存"), true, nil)
+	a.commitVoiceModels(next, locales.Text("语音模型已保存"), true)
 }
 
 func (a *desktop) testVoiceEndpoint() {
@@ -710,21 +711,18 @@ func (a *desktop) touchVoiceRecorder() {
 	a.touchUI("voice-status")
 }
 
-func (a *desktop) deleteVoiceModel(index int) {
-	s := a.voiceModels
-	if s == nil || s.busy || index < 0 || index >= len(s.models) {
-		return
-	}
-	label := voiceModelLabel(s.models[index])
-	// Deleting has no background work to do before the UI may change, so run is empty
-	// and the list is edited in after, which confirmAction posts to the main thread.
-	// Editing s.models from run would race with the render loop reading it.
-	a.confirmAction(locales.Text("删除语音模型"), label, func() error { return nil }, func() {
-		if s.busy || index >= len(s.models) {
+func (a *desktop) deleteVoiceModel(model backend.VoiceModelConfig) {
+	a.confirmAction(locales.Text("删除语音模型"), voiceModelLabel(model), nil, func() {
+		s := a.voiceModels
+		if s == nil || s.busy {
 			return
 		}
-		before := cloneVoiceModelConfigs(s.models)
-		s.models = append(s.models[:index], s.models[index+1:]...)
-		a.commitVoiceModels(s.models, locales.Text("语音模型已删除"), false, before)
+		for i, item := range s.models {
+			if item.ID == model.ID {
+				next := slices.Delete(cloneVoiceModelConfigs(s.models), i, i+1)
+				a.commitVoiceModels(next, locales.Text("语音模型已删除"), false)
+				return
+			}
+		}
 	})
 }

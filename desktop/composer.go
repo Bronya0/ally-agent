@@ -914,7 +914,7 @@ func (a *desktop) composerInfoBarItems(t *conversation) {
 			a.loadTaskCenter()
 		}, a.secondaryInk())
 	})
-	a.sshChip(t)
+	a.viewRegion("ssh-grants", func() { a.sshChip(t) })
 	a.gitButton(t)
 }
 
@@ -1187,16 +1187,33 @@ func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 	}
 	id := modelIdentity(model)
 	a.config.LastUsedModel = &id
+	a.touchUI("welcome-summary")
 	a.prefs.RecentModels = rememberRecentModel(a.prefs.RecentModels, t.Model)
 	a.savePrefs()
 	if a.core == nil || a.win == nil {
 		return
 	}
+	a.modelSelectionRevision++
+	revision := a.modelSelectionRevision
+	previous, done := a.configWriteSlot()
 	go func() {
+		defer close(done)
+		waitConfigWrite(previous)
 		err := a.core.SelectNativeModel(id)
+		selected := &id
+		if err != nil {
+			if cfg, cfgErr := a.core.GetConfig(); cfgErr == nil {
+				selected = cfg.LastUsedModel
+			}
+		}
 		a.win.Update(func() {
+			if revision != a.modelSelectionRevision {
+				return
+			}
+			a.config.LastUsedModel = selected
+			a.touchUI("model-results")
 			if err != nil {
-				a.notify(err.Error())
+				a.notifyError(err.Error())
 			}
 		})
 	}()
@@ -1785,7 +1802,7 @@ func contextPartFold(key, name string, tokens int, open *ui.Signal[bool], change
 
 func (a *desktop) compact(t *conversation, fast bool) {
 	st := t.uiState()
-	if t.Busy || st.CompactBusy {
+	if t.Busy || st.CompactBusy || t.deletingHistory || a.sessionDeleting[t.ID] {
 		return
 	}
 	st.CompactBusy = true

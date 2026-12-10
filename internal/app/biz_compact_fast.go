@@ -330,7 +330,7 @@ func (a *App) commitFastCompactHistory(sessionID string, history []openai.ChatCo
 	if candidate.tailStart < len(candidate.history) {
 		task = &historyTaskBoundary{Start: candidate.tailStart, Key: historyTaskKey(candidate.history[candidate.tailStart])}
 	}
-	if err := a.saveCompactedHistory(sessionID, candidate.history, task, candidate.replayOffset(history), func() {
+	if err := a.saveRewrittenHistory(sessionID, candidate.history, task, candidate.replayOffset(history), func() {
 		a.reasoningStash.retainFastCompactTail(sessionID, history, candidate.history, candidate.cutoff, candidate.tailStart)
 	}); err != nil {
 		return nil, err

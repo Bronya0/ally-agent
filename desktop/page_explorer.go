@@ -214,7 +214,7 @@ func (a *desktop) fileTree() {
 			addButton("explorer-new-file", locales.Text("新建文件"), "plus", 22, func() { a.openFilePrompt(false, "") })
 		})
 	})
-	a.filePromptDialog()
+	a.viewRegion("file-prompt", a.filePromptDialog)
 }
 
 // fileTreeEntry is one row of the explorer tree: the entry a listing gave, plus
@@ -497,8 +497,10 @@ func (a *desktop) openInManager(path string) {
 }
 
 func (a *desktop) openFilePrompt(dir bool, parent string) {
+	a.filesF.PromptGeneration++
+	a.filesF.PromptBusy = false
 	a.setSurface(&a.filesF.NewOpen, true)
-	a.touchUI("file-tree")
+	a.touchUI("file-prompt")
 	a.filesF.NewDir = dir
 	a.filesF.NewParent = parent
 	a.filesF.NewName = ""
@@ -510,8 +512,10 @@ func (a *desktop) openFilePrompt(dir bool, parent string) {
 // openRenamePrompt targets the right-clicked node itself, never whichever
 // document happens to be open.
 func (a *desktop) openRenamePrompt(path string) {
+	a.filesF.PromptGeneration++
+	a.filesF.PromptBusy = false
 	a.setSurface(&a.filesF.NewOpen, true)
-	a.touchUI("file-tree")
+	a.touchUI("file-prompt")
 	a.filesF.NewDir = false
 	a.filesF.NewParent = fileParent(path)
 	a.filesF.NewName = filepath.Base(filepath.FromSlash(path))
@@ -531,79 +535,99 @@ func (a *desktop) filePromptDialog() {
 		title = locales.Text("新建目录")
 	}
 	a.modalCard(&a.filesF.NewOpen, widthModalSmall, func() {
+		state := a.viewRevision("file-prompt-state")
+		busy := func() bool { state.Get(); return a.filesF.PromptBusy }
 		modalTitle(title, locales.Text("名称不含路径分隔符。"))
 
-		uikit.Input(&a.filesF.NewName).OnSubmit(a.submitFilePrompt).Key("file-prompt-name").Label(locales.Text("文件名称")).Style(s.Width(s.Fill)).AutoFocus()
+		uikit.Input(&a.filesF.NewName).OnSubmit(a.submitFilePrompt).Key("file-prompt-name").Label(locales.Text("文件名称")).Style(s.Width(s.Fill)).AutoFocus().Disabled(busy)
 		// Enter in the name field submits, as a desktop dialog does: the button is
 		// not the only way to confirm. The field's own value is the newest one at
 		// that point, so it is copied into the dialog state before submitting.
-		inlineError("file-prompt-error", a.filesF.PromptErr)
+		a.viewRegion("file-prompt-state", func() { inlineError("file-prompt-error", a.filesF.PromptErr) })
 		modalActions(func() {
-			flat(locales.Text("取消")).OnClick(func() { a.setSurface(&a.filesF.NewOpen, false); a.touchUI("file-tree") })
-			primary(map[bool]string{true: locales.Text("保存"), false: locales.Text("创建")}[a.filesF.Rename]).OnClick(func() { a.submitFilePrompt() })
+			flat(locales.Text("取消")).Disabled(busy).OnClick(a.closeFilePrompt)
+			primary(map[bool]string{true: locales.Text("保存"), false: locales.Text("创建")}[a.filesF.Rename]).Disabled(busy).OnClick(a.submitFilePrompt)
 		})
 	})
 }
 
+func (a *desktop) closeFilePrompt() {
+	a.setSurface(&a.filesF.NewOpen, false)
+	a.touchUI("file-prompt")
+}
+
 func (a *desktop) submitFilePrompt() {
 	t := a.current()
-	if t == nil {
+	f := &a.filesF
+	if t == nil || !f.NewOpen || f.PromptBusy || a.closing {
 		return
 	}
-	name := strings.TrimSpace(a.filesF.NewName)
+	name := strings.TrimSpace(f.NewName)
 	if name == "" || strings.ContainsAny(name, `/\`) {
-		a.filesF.PromptErr = locales.Text("名称无效，请输入不含路径的名称")
+		f.PromptErr = locales.Text("名称无效，请输入不含路径的名称")
+		a.touchUI("file-prompt-state")
 		return
 	}
-	workspace := t.Workspace
-	if a.filesF.Rename {
-		path := strings.TrimSpace(a.filesF.RenameOf)
-		if path == "" {
-			// Nothing named the node, so fall back to the open document.
-			if old := a.activeFile(); old != nil {
-				path = old.Path
-			}
+	workspace, path := t.Workspace, f.RenameOf
+	if f.Rename && path == "" {
+		if old := a.activeFile(); old != nil {
+			path = old.Path
 		}
 		if path == "" {
-			a.setSurface(&a.filesF.NewOpen, false)
-			a.touchUI("file-tree")
+			a.closeFilePrompt()
 			return
 		}
-		root := t.Workspace
-		a.setSurface(&a.filesF.NewOpen, false)
-		a.touchUI("file-tree")
-		a.job(func() error {
-			_, err := a.core.RenamePath(backend.RenamePathRequest{Workspace: root, Path: path, NewName: name})
-			if err == nil {
-				a.win.Update(func() {
-					a.explorerPathChanged(root, path)
-					a.notify(locales.Text("已重命名"))
-				})
-			}
-			return err
-		})
-		return
 	}
-	parent := a.filesF.NewParent
-	dir := a.filesF.NewDir
-	a.setSurface(&a.filesF.NewOpen, false)
-	a.touchUI("file-tree")
 	full := name
-	if parent != "" {
-		full = parent + "/" + name
+	if f.NewParent != "" {
+		full = f.NewParent + "/" + name
 	}
-	a.job(func() error {
+	rename, dir, generation := f.Rename, f.NewDir, f.PromptGeneration
+	f.PromptBusy, f.PromptErr = true, ""
+	a.touchUI("file-prompt-state")
+	go func() {
 		var err error
-		if dir {
+		switch {
+		case rename:
+			_, err = a.core.RenamePath(backend.RenamePathRequest{Workspace: workspace, Path: path, NewName: name})
+		case dir:
 			err = a.core.CreateDirectory(backend.CreateDirectoryRequest{Workspace: workspace, Path: full})
-		} else {
+		default:
 			_, err = a.core.CreateFile(backend.CreateFileRequest{Workspace: workspace, Path: full})
 		}
-		if err == nil {
-			a.win.Update(func() { a.refreshWorkspaceFiles(workspace); a.notify(locales.Text("已创建 ") + full) })
+		a.win.Update(func() {
+			if !a.finishFilePrompt(generation, err) {
+				return
+			}
+			if rename {
+				a.explorerPathChanged(workspace, path)
+				a.notifySuccess(locales.Text("已重命名"))
+			} else {
+				a.refreshWorkspaceFiles(workspace)
+				a.notifySuccess(locales.Text("已创建 ") + full)
+			}
+		})
+	}()
+}
+
+func (a *desktop) finishFilePrompt(generation uint64, err error) bool {
+	f := &a.filesF
+	if f.PromptGeneration == generation {
+		f.PromptBusy = false
+		if f.NewOpen {
+			if err != nil {
+				f.PromptErr = err.Error()
+				a.touchUI("file-prompt-state")
+				return false
+			}
+			a.closeFilePrompt()
 		}
-		return err
-	})
+	}
+	if err != nil {
+		a.notifyError(err.Error())
+		return false
+	}
+	return true
 }
 
 func (a *desktop) deleteFileEntry(entry backend.FileEntry) {

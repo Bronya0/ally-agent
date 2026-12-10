@@ -38,6 +38,7 @@ type conversation struct {
 	ContextTokens                                     int
 	Messages                                          []map[string]any
 	Busy                                              bool
+	deletingHistory                                   bool
 	trayOutcome                                       string
 	CancelRequested                                   bool
 	Created                                           int64
@@ -213,8 +214,6 @@ type desktop struct {
 	settingsTab                               string
 	settingsRetries, settingsConcurrency      float64
 	settingsAllowPrivate                      bool
-	apiState                                  backend.ApiServiceState
-	apiPort                                   float64
 	autostartValue                            bool
 
 	core                                                *backend.App
@@ -236,6 +235,7 @@ type desktop struct {
 	mediaPlayback                                       map[string]*workspaceMediaState
 	fileEpoch                                           int
 	modelSaving                                         bool
+	modelSelectionRevision                              uint64
 	modelKeys                                           []string
 	modelHeaders                                        string
 	modelAuthChoice                                     string
@@ -276,6 +276,7 @@ type desktop struct {
 	// Session and workspace menu data is rebuilt only when the session index
 	// or explicit workspace visits change, rather than on every frame.
 	sessRev            uint64
+	sessionDeleting    map[string]bool
 	workspaceVisitsRev uint64
 	wsRootsMemo        memoOf[workspaceHistoryKey, []string]
 	wsSessionMemo      memoOf[workspaceSessionKey, []backend.SessionIndexEntry]
@@ -499,7 +500,7 @@ func Run() {
 				autostart, autostartInitialized, autostartErr := initializeAutostart(a.core, prefs.AutostartInitialized)
 				sessions, _ := a.core.ListSessionIndex()
 				workspace := startupWorkspace(prefs.RecentWorkspaces, sessions, cfg.Workspace)
-				skills, _ := a.core.ListSkills()
+				skills, skillErr := a.core.GetSkillState()
 				tools := a.core.ListTools()
 				servers := a.core.GetMcpServers()
 				plugins, pluginErr := a.core.ListPlugins()
@@ -521,7 +522,9 @@ func Run() {
 					if pluginErr != nil {
 						a.notifyError(locales.Text("插件列表加载失败：") + pluginErr.Error())
 					}
-					a.skills = skills
+					if skillErr == nil {
+						a.publishSkillState(skills)
+					}
 					a.toolInventory = tools
 					a.builtinToolCount = enabledBuiltinToolCount(tools)
 					a.refreshMCPInventory()
@@ -945,6 +948,9 @@ func (a *desktop) send(t *conversation, text string) bool {
 	if (text == "" && len(t.PendingAttachments) == 0) || t.AttachmentLoading || !a.ready || a.closing || a.upd.installing() || a.upd.Applied {
 		return false
 	}
+	if t.deletingHistory || a.sessionDeleting[t.ID] {
+		return false
+	}
 	if t.Busy {
 		return a.inject(t, text)
 	}
@@ -1207,6 +1213,9 @@ func cloneSnapshotJSONValue(value any, depth int, active map[snapshotCloneVisit]
 }
 
 func (a *desktop) persist(t *conversation) {
+	if a.sessionDeleting[t.ID] {
+		return
+	}
 	t.SnapshotQueued = true
 	s := snapshot(t)
 	previous := a.persistTail

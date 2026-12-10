@@ -189,3 +189,18 @@ func TestMCPSearchFiltersMountedList(t *testing.T) {
 		t.Fatal("clearing search did not restore the server list")
 	}
 }
+
+func TestMCPStatusUpdateDoesNotReplaceOpenEditor(t *testing.T) {
+	a := &desktop{ready: true, page: "mcp", prefs: defaultPrefs(), mcpText: `{"mcpServers":{"fixture":{"command":"example"}}}`}
+	tt := ui.NewTester(a.view, 1000, 750)
+	t.Cleanup(tt.Close)
+	clickModelControl(t, tt, "添加")
+	clickModelRole(t, tt, ui.RoleTextField, "服务名称")
+	tt.Type("unfinished")
+	a.applyMCPStatus(map[string]any{"servers": []map[string]any{{"name": "fixture", "status": "connected"}}})
+	tt.Frame()
+	field, ok := tt.AccessByRole(ui.RoleTextField, locales.Text("服务名称"))
+	if !ok || !field.Focused || field.Value != "unfinished" || a.mcpF.Name != "unfinished" {
+		t.Fatal("a server status update interrupted the open editor")
+	}
+}

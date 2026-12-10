@@ -219,37 +219,33 @@ func (a *desktop) saveImageModelDraft() {
 	if s == nil || s.busy.Peek() {
 		return
 	}
+	next := cloneImages(&s.config)
 	model, err := normalizeImageDraft(s.draft, s.draftKeys, s.headers)
 	if err == nil {
-		err = s.replace(s.editing, &model)
+		err = replaceImageModel(&next, s.editing, &model)
 	}
 	if err != nil {
 		a.notifyError(err.Error())
 		return
 	}
-	s.formOpen.Set(false)
-	a.applyImageConfig()
+	a.commitImageConfig(next, true, locales.Text("图片模型配置已保存"))
 }
 
 func (a *desktop) deleteImageModel(m backend.ImageModelConfig) {
-	s := a.imageModels
-	if s == nil || s.busy.Peek() {
-		return
-	}
-	index := -1
-	for i, item := range s.config.Models {
-		if imageIdentityKey(item.ProviderName, item.Model) == imageIdentityKey(m.ProviderName, m.Model) {
-			index = i
-			break
+	key := imageIdentityKey(m.ProviderName, m.Model)
+	a.confirmAction(locales.Text("删除图片模型"), modelLabel(m.ProviderName, m.Model), nil, func() {
+		s := a.imageModels
+		if s == nil || s.busy.Peek() {
+			return
 		}
-	}
-	if index < 0 {
-		return
-	}
-	a.confirmAction(locales.Text("删除图片模型"), modelLabel(m.ProviderName, m.Model), func() error { return nil }, func() {
-		_ = s.replace(index, nil)
-		s.formOpen.Set(false)
-		a.applyImageConfig()
+		for i, item := range s.config.Models {
+			if imageIdentityKey(item.ProviderName, item.Model) == key {
+				next := cloneImages(&s.config)
+				_ = replaceImageModel(&next, i, nil)
+				a.commitImageConfig(next, false, locales.Text("图片模型配置已保存"))
+				return
+			}
+		}
 	})
 }
 

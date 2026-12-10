@@ -518,7 +518,7 @@ func sessionMarkdown(t *conversation) string {
 
 func (a *desktop) requestDeleteUserMessage(t *conversation, index int) {
 	defer a.touchUI("delete-prompt")
-	if t == nil || t.Busy || index < 0 || index >= len(t.Messages) || str(t.Messages[index], "role") != "user" {
+	if t == nil || t.Busy || t.deletingHistory || index < 0 || index >= len(t.Messages) || str(t.Messages[index], "role") != "user" {
 		return
 	}
 	content := str(t.Messages[index], "content")
@@ -570,26 +570,42 @@ func (a *desktop) confirmDeleteUserMessage(d *deletePromptState) {
 	a.setSurface(&d.Open, false)
 	t := d.Conversation
 	index := d.MessageIndex
-	if t == nil || t.Busy || index < 0 || index >= len(t.Messages) || str(t.Messages[index], "content") != d.Content {
+	if t == nil || t.Busy || t.deletingHistory || a.sessionDeleting[t.ID] || (t.UI != nil && t.UI.CompactBusy) || index < 0 || index >= len(t.Messages) || str(t.Messages[index], "content") != d.Content {
 		a.notify(locales.Text("对话已变化，请重新选择要删除的提问。"))
 		return
 	}
+	t.deletingHistory = true
 	request := backend.TruncateSessionHistoryRequest{SessionID: t.ID, UserMessageIndex: d.UserIndex, ExpectedContent: d.Content}
+	previous, done := a.persistTail, make(chan struct{})
+	a.persistTail = done
 	go func() {
-		if _, syncErr := a.core.TruncateSessionHistory(request); syncErr != nil {
-			a.win.Update(func() {
-				a.notifyError(locales.Text("界面已删除，但模型上下文同步失败：") + syncErr.Error())
-			})
+		defer close(done)
+		if previous != nil {
+			<-previous
 		}
+		_, err := a.core.TruncateSessionHistory(request)
 		a.win.Update(func() {
-			if index <= len(t.Messages) {
-				invalidateChatSearch(t)
-				t.Messages = append([]map[string]any(nil), t.Messages[:index]...)
+			if a.finishChatHistoryDeletion(t, index, err) {
+				a.persist(t)
+				a.refreshSessionFooter(t)
 			}
-			resetTranscriptAfterDelete(t, index)
-			a.persist(t)
 		})
 	}()
+}
+
+func (a *desktop) finishChatHistoryDeletion(t *conversation, index int, err error) bool {
+	t.deletingHistory = false
+	if err != nil {
+		a.notifyError(err.Error())
+		return false
+	}
+	if index > len(t.Messages) {
+		return false
+	}
+	invalidateChatSearch(t)
+	t.Messages = append([]map[string]any(nil), t.Messages[:index]...)
+	resetTranscriptAfterDelete(t, index)
+	return true
 }
 
 // resetTranscriptAfterDelete clears view state bound to the deleted tail.
@@ -618,7 +634,6 @@ func resetTranscriptAfterDelete(t *conversation, index int) {
 // ---- Welcome -------------------------------------------------------------
 
 func (a *desktop) welcomeView(t *conversation) {
-	availableSkills := a.enabledSkillNames()
 	now := time.Now()
 	greeting := locales.Text("上午好")
 	switch {
@@ -655,70 +670,72 @@ func (a *desktop) welcomeView(t *conversation) {
 				ui.Text(a.versionLabel).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 			})
 			ui.Column().Style(style.Grow(1), style.BorderWidth(1), style.BorderColor(surfaceBorder()), style.Radius(radiusCard)).Children(func() {
-				rows := [][4]string{
-					{locales.Text("工作区"), workspaceLabel(t.Workspace), "Bash", a.config.GitBashPath},
-					{locales.Text("模型"), strings.ReplaceAll(t.Model, " / ", " · "), locales.Text("MCP 工具池"), a.mcpPoolLabel()},
-					{locales.Text("技能"), fmt.Sprintf(locales.Text("%d 个可用"), len(availableSkills)), locales.Text("内置工具"), fmt.Sprintf(locales.Text("%d 个可用"), a.builtinToolCount)},
-				}
-				if rows[0][3] == "" {
-					rows[0][3] = locales.Text("自动检测")
-				}
+				a.viewRegion("welcome-summary", func() {
+					rows := [][4]string{
+						{locales.Text("工作区"), workspaceLabel(t.Workspace), "Bash", a.config.GitBashPath},
+						{locales.Text("模型"), strings.ReplaceAll(t.Model, " / ", " · "), locales.Text("MCP 工具池"), a.mcpPoolLabel()},
+						{locales.Text("技能"), fmt.Sprintf(locales.Text("%d 个可用"), len(a.enabledSkillNames())), locales.Text("内置工具"), fmt.Sprintf(locales.Text("%d 个可用"), a.builtinToolCount)},
+					}
+					if rows[0][3] == "" {
+						rows[0][3] = locales.Text("自动检测")
+					}
 
-				for i, row := range rows {
-					ui.Row().Key(fmt.Sprintf("welcome-row-%d", i)).Style(style.MinHeight(40), style.BorderColor(style.Palette.Border), style.Align(style.Center), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-						for j := 0; j < 2; j++ {
-							labelWidth := float32(64)
-							if j == 1 {
-								labelWidth = 112
-							}
-							ui.Box().Style(style.Width(labelWidth), style.MinHeight(40), style.Padding(10, 8), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 1, 0, 0)).Children(func() {
-								ui.Text(row[j*2]).Style(style.FontSize(fsSmall), style.FontWeight(style.Bold))
-							})
-							value := row[j*2+1]
-							cell := ui.Box().Style(style.MinHeight(40), style.Padding(10, 8), style.BorderColor(style.Palette.Border), style.Overflow(style.Clip), style.BorderWidth(0, 1, 0, 0))
-							if j == 0 {
-
-								cell.Style(style.Grow(1.4)).Style(style.Basis(0))
-							} else {
-
-								cell.Style(style.Grow(1)).Style(style.Basis(0))
-							}
-							var open *bool
-							switch {
-							case i == 1 && j == 1:
-								open = &a.welcomeMCP
-							case i == 2 && j == 0:
-								open = &a.welcomeSkills
-							case i == 2 && j == 1:
-								open = &a.welcomeTools
-							}
-							if open != nil {
-
-								cell.Style(style.Cursor(style.CursorPointer))
-
-								cell.OnClick(func() {
-									next := !*open
-									for _, other := range []*bool{&a.welcomeMCP, &a.welcomeSkills, &a.welcomeTools} {
-										if other != open {
-											a.setSurface(other, false)
-										}
-									}
-									a.setSurface(open, next)
-								})
-							}
-
-							cell.Children(func() {
-								e := uikit.Tooltip(ui.Text(value).Style(style.FontSize(fsSmall), style.SingleLine(true)), value)
-								if i == 2 || (i == 1 && j == 1) {
-									e.Style(style.TextColor(style.Palette.Accent))
+					for i, row := range rows {
+						ui.Row().Key(fmt.Sprintf("welcome-row-%d", i)).Style(style.MinHeight(40), style.BorderColor(style.Palette.Border), style.Align(style.Center), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+							for j := 0; j < 2; j++ {
+								labelWidth := float32(64)
+								if j == 1 {
+									labelWidth = 112
 								}
-							})
-							if open != nil {
-								a.welcomePopover(t, cell, open, i, j)
+								ui.Box().Style(style.Width(labelWidth), style.MinHeight(40), style.Padding(10, 8), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+									ui.Text(row[j*2]).Style(style.FontSize(fsSmall), style.FontWeight(style.Bold))
+								})
+								value := row[j*2+1]
+								cell := ui.Box().Style(style.MinHeight(40), style.Padding(10, 8), style.BorderColor(style.Palette.Border), style.Overflow(style.Clip), style.BorderWidth(0, 1, 0, 0))
+								if j == 0 {
+
+									cell.Style(style.Grow(1.4)).Style(style.Basis(0))
+								} else {
+
+									cell.Style(style.Grow(1)).Style(style.Basis(0))
+								}
+								var open *bool
+								switch {
+								case i == 1 && j == 1:
+									open = &a.welcomeMCP
+								case i == 2 && j == 0:
+									open = &a.welcomeSkills
+								case i == 2 && j == 1:
+									open = &a.welcomeTools
+								}
+								if open != nil {
+
+									cell.Style(style.Cursor(style.CursorPointer))
+
+									cell.OnClick(func() {
+										next := !*open
+										for _, other := range []*bool{&a.welcomeMCP, &a.welcomeSkills, &a.welcomeTools} {
+											if other != open {
+												a.setSurface(other, false)
+											}
+										}
+										a.setSurface(open, next)
+									})
+								}
+
+								cell.Children(func() {
+									e := uikit.Tooltip(ui.Text(value).Style(style.FontSize(fsSmall), style.SingleLine(true)), value)
+									if i == 2 || (i == 1 && j == 1) {
+										e.Style(style.TextColor(style.Palette.Accent))
+									}
+								})
+								if open != nil {
+									a.welcomePopover(t, cell, open, i, j)
+								}
 							}
-						}
-					})
-				}
+						})
+					}
+				})
 			})
 		})
 		ui.Textf(locales.Text("今天是 %d月%d日 %s，现在是 %02d:%02d。%s，我们把注意力放回眼前，先解决最重要的一件事。"),
@@ -795,14 +812,7 @@ func (a *desktop) welcomePopover(t *conversation, anchor ui.Element, open *bool,
 func (a *desktop) enabledSkillNames() []string {
 	var names []string
 	for _, s := range a.skills {
-		disabled := false
-		for _, name := range a.config.DisabledSkills {
-			if strings.EqualFold(name, s.Name) {
-				disabled = true
-				break
-			}
-		}
-		if !disabled {
+		if !a.skillDisabled(s.Name) {
 			names = append(names, s.Name)
 		}
 	}

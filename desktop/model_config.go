@@ -307,67 +307,119 @@ func (a *desktop) saveModelDraft() {
 	baseline := a.modelBaseline
 	first := a.config.LastUsedModel == nil
 	target := a.current()
+	a.commitChatModelConfig(func() error { return a.core.SaveNativeModelIfUnchanged(m, baseline) }, func(cfg backend.ConfigState) {
+		prevLevel := ""
+		if old != nil {
+			prevLevel = savedReasoning(a.config, *old)
+		}
+		level := savedReasoning(cfg, modelIdentity(m))
+		a.updateModelLabels(old, m)
+		// A Tab's own value wins at request time, so a stored level that changed has
+		// to reach the Tabs already on this model, or the info bar would show one
+		// level while the next restart reads another. Only a change does it: an
+		// unrelated edit such as the API key leaves every Tab's pick alone. It runs
+		// after the rename, so Tabs under the old label are matched, and it covers
+		// the sessions of other workspaces the rename reached as well.
+		if old != nil && level != prevLevel {
+			label := modelOption(m)
+			for _, tab := range a.tabs {
+				if tab != nil && tab.Model == label {
+					tab.Reasoning = level
+				}
+			}
+			for _, tab := range a.openSessions {
+				if tab != nil && tab.Model == label {
+					tab.Reasoning = level
+				}
+			}
+		}
+		a.modelPrevious = modelIdentityPtr(m)
+		a.modelDraft = m
+		a.modelEdit = -1
+		// A saved key or endpoint makes the amount read before it wrong.
+		a.invalidateModelBalance(modelIdentity(m))
+		for i, v := range cfg.Models {
+			if sameModelIdentity(modelIdentity(v), modelIdentity(m)) {
+				a.modelEdit = i
+				break
+			}
+		}
+		if first {
+			if t := target; t != nil && t.Model == "" {
+				t.Model = modelOption(m)
+			}
+		}
+		a.closeChatModelEditor()
+		a.publishModelConfig(cfg)
+		a.notifySuccess(locales.Text("模型已保存"))
+	})
+}
+
+func (a *desktop) deleteModel(model backend.ModelConfig) {
+	id, label := modelIdentity(model), modelOption(model)
+	a.confirmAction(locales.Text("删除模型"), label, nil, func() {
+		a.commitChatModelConfig(func() error { return a.core.DeleteNativeModel(id) }, func(cfg backend.ConfigState) {
+			a.applyChatModelDeletion(cfg, id, label)
+		})
+	})
+}
+
+func (a *desktop) applyChatModelDeletion(cfg backend.ConfigState, id backend.ModelIdentity, label string) {
+	a.invalidateModelBalance(id)
+	reset := func(t *conversation) {
+		if t != nil && t.Model == label {
+			t.Model = ""
+			t.Reasoning = "auto"
+		}
+	}
+	for _, t := range a.tabs {
+		reset(t)
+	}
+	for _, t := range a.openSessions {
+		reset(t)
+	}
+	a.publishModelConfig(cfg)
+}
+
+func (a *desktop) publishModelConfig(cfg backend.ConfigState) {
+	a.config = cfg
+	a.touchUI("models")
+	a.touchUI("welcome-summary")
+	a.current().publishFooter()
+}
+
+func (a *desktop) commitChatModelConfig(write func() error, apply func(backend.ConfigState)) {
+	if a.modelSaving || a.closing {
+		return
+	}
 	a.modelSaving = true
+	a.touchUI("models")
 	a.touchUI("model-editor-actions")
-	prevWrite, done := a.configWriteSlot()
+	a.commitModelConfig(write, func(cfg backend.ConfigState, err error) {
+		a.modelSaving = false
+		a.touchUI("model-editor-actions")
+		if err != nil {
+			a.touchUI("models")
+			a.notifyError(err.Error())
+			return
+		}
+		apply(cfg)
+	})
+}
+
+// Model mutations join the settings write queue and enqueue the result on the
+// UI thread before releasing the next writer.
+func (a *desktop) commitModelConfig(write func() error, finish func(backend.ConfigState, error)) {
+	previous, done := a.configWriteSlot()
 	go func() {
 		defer close(done)
-		waitConfigWrite(prevWrite)
-		err := a.core.SaveNativeModelIfUnchanged(m, baseline)
+		waitConfigWrite(previous)
+		err := write()
+		a.writeFailures.record("config", err)
 		var cfg backend.ConfigState
 		if err == nil {
 			cfg, err = a.core.GetConfig()
 		}
-		a.updateRegions([]string{"models", "model-editor-actions"}, func() {
-			a.modelSaving = false
-			if err != nil {
-				a.notifyError(err.Error())
-				return
-			}
-			prevLevel := ""
-			if old != nil {
-				prevLevel = savedReasoning(a.config, *old)
-			}
-			a.config = cfg
-			level := savedReasoning(cfg, modelIdentity(m))
-			a.updateModelLabels(old, m)
-			// A Tab's own value wins at request time, so a stored level that changed has
-			// to reach the Tabs already on this model, or the info bar would show one
-			// level while the next restart reads another. Only a change does it: an
-			// unrelated edit such as the API key leaves every Tab's pick alone. It runs
-			// after the rename, so Tabs under the old label are matched, and it covers
-			// the sessions of other workspaces the rename reached as well.
-			if old != nil && level != prevLevel {
-				label := modelOption(m)
-				for _, tab := range a.tabs {
-					if tab != nil && tab.Model == label {
-						tab.Reasoning = level
-					}
-				}
-				for _, tab := range a.openSessions {
-					if tab != nil && tab.Model == label {
-						tab.Reasoning = level
-					}
-				}
-			}
-			a.modelPrevious = modelIdentityPtr(m)
-			a.modelDraft = m
-			a.modelEdit = -1
-			// A saved key or endpoint makes the amount read before it wrong.
-			a.invalidateModelBalance(modelIdentity(m))
-			for i, v := range cfg.Models {
-				if sameModelIdentity(modelIdentity(v), modelIdentity(m)) {
-					a.modelEdit = i
-					break
-				}
-			}
-			if first {
-				if t := target; t != nil && t.Model == "" {
-					t.Model = modelOption(m)
-				}
-			}
-			a.closeChatModelEditor()
-			a.notifySuccess(locales.Text("模型已保存"))
-		})
+		a.win.Update(func() { finish(cfg, err) })
 	}()
 }

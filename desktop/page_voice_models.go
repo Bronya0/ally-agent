@@ -33,7 +33,7 @@ func (a *desktop) voiceModelsSection() {
 				neutralChip(backend.VoiceProtocolLabel(m.Protocol))
 				ui.Spacer()
 				cardFlat(locales.Text("编辑")).Disabled(s.busy).OnClick(func() { s.open(idx) })
-				cardDanger(locales.Text("删除")).Disabled(s.busy).OnClick(func() { a.deleteVoiceModel(idx) })
+				cardDanger(locales.Text("删除")).Disabled(s.busy).OnClick(func() { a.deleteVoiceModel(m) })
 			})
 			lines := s.rowLines(m)
 			fieldNote(lines.providerLine, a.secondaryInk())

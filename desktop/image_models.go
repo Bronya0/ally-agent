@@ -138,40 +138,39 @@ func normalizeImageModel(d backend.ImageModelConfig, keys []string, headers stri
 	}
 	return d, nil
 }
-func (s *imageModelsState) replace(index int, next *backend.ImageModelConfig) error {
+func replaceImageModel(config *backend.ImageGenerationConfig, index int, next *backend.ImageModelConfig) error {
 	oldKey := ""
-	if index >= 0 && index < len(s.config.Models) {
-		old := s.config.Models[index]
+	if index >= 0 && index < len(config.Models) {
+		old := config.Models[index]
 		oldKey = imageIdentityKey(old.ProviderName, old.Model)
 	}
 	if next != nil {
 		key := imageIdentityKey(next.ProviderName, next.Model)
-		for i, m := range s.config.Models {
+		for i, m := range config.Models {
 			if i != index && imageIdentityKey(m.ProviderName, m.Model) == key {
 				return fmt.Errorf("%s", locales.Text("该供应商下已有同名图片模型"))
 			}
 		}
 	}
-	if index >= 0 && index < len(s.config.Models) {
+	if index >= 0 && index < len(config.Models) {
 		if next == nil {
-			s.config.Models = slices.Delete(s.config.Models, index, index+1)
+			config.Models = slices.Delete(config.Models, index, index+1)
 		} else {
-			s.config.Models[index] = *next
+			config.Models[index] = *next
 		}
 	} else if next != nil {
-		s.config.Models = append(s.config.Models, *next)
+		config.Models = append(config.Models, *next)
 	}
-	for _, field := range []**backend.ModelIdentity{&s.config.GenerateModel, &s.config.EditModel} {
+	for _, field := range []**backend.ModelIdentity{&config.GenerateModel, &config.EditModel} {
 		id := *field
 		if id != nil && oldKey != "" && imageIdentityKey(id.ProviderName, id.Model) == oldKey {
-			if next == nil || (field == &s.config.EditModel && next.Protocol == "minimax-images") {
+			if next == nil || (field == &config.EditModel && next.Protocol == "minimax-images") {
 				*field = nil
 			} else {
 				*field = imageIdentity(*next)
 			}
 		}
 	}
-	s.resetSelections()
 	return nil
 }
 func (s *imageModelsState) options(edit bool) []string {
@@ -198,31 +197,32 @@ func (s *imageModelsState) chooseDefault(label string, edit bool) {
 	}
 }
 func (a *desktop) applyImageConfig() {
+	a.commitImageConfig(a.imageModels.config, false, locales.Text("图片模型配置已保存"))
+}
+
+func (a *desktop) commitImageConfig(value backend.ImageGenerationConfig, closeForm bool, success string) {
 	s := a.imageModels
-	if s == nil || s.busy.Peek() {
+	if s.busy.Peek() || a.closing {
 		return
 	}
 	s.busy.Set(true)
-	previous, done := a.configWriteSlot()
-	value := cloneImages(&s.config)
-	go func() {
-		defer close(done)
-		waitConfigWrite(previous)
-		err := a.core.SaveNativeImageConfig(value)
-		var cfg backend.ConfigState
-		if err == nil {
-			cfg, err = a.core.GetConfig()
-		}
-		a.updateRegions([]string{"models"}, func() {
-			s.busy.Set(false)
-			if err != nil {
-				a.notifyError(err.Error())
-			} else {
-				a.config = cfg
-				a.notifySuccess(locales.Text("图片模型配置已保存"))
-			}
+	a.commitModelConfig(func() error { return a.core.SaveNativeImageConfig(value) }, func(cfg backend.ConfigState, err error) {
+		s.busy.Set(false)
+		if err != nil {
+			// Defaults and the enable switch are bound to the local form values.
+			// Restore the committed values if writing them failed.
 			s.config = cloneImages(a.config.ImageGeneration)
 			s.resetSelections()
-		})
-	}()
+			a.touchUI("models")
+			a.notifyError(err.Error())
+			return
+		}
+		s.config = cloneImages(cfg.ImageGeneration)
+		s.resetSelections()
+		if closeForm {
+			s.formOpen.Set(false)
+		}
+		a.publishModelConfig(cfg)
+		a.notifySuccess(success)
+	})
 }

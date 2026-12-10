@@ -231,15 +231,12 @@ func (a *desktop) loadSettings() {
 			a.updateRegions([]string{"settings"}, func() { a.notifyError(err.Error()) })
 			return
 		}
-		api, _ := a.core.GetApiServiceState()
 		autostart, _ := a.core.GetAutostartEnabled()
 		a.updateRegions([]string{"settings"}, func() {
 			if !a.applySettingsLoad(sequence, previous, cfg, autostart) {
 				return
 			}
 			a.refreshMCPInventory()
-			a.apiState = api
-			a.apiPort = float64(api.Port)
 		})
 	}()
 }

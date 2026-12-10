@@ -111,9 +111,17 @@ func (a *desktop) modelsPageBody() {
 		uikit.Input(&a.modelSearch).Placeholder(locales.Text("搜索")).Key("model-search").Label(locales.Text("搜索模型")).Style(style.Width(200)).OnChange(func() { a.touchUI("model-results") })
 		ui.Spacer()
 		flat(locales.Text("导入")).OnClick(a.importModels)
-		a.viewRegion("models", func() {
-			flat(locales.Text("导出")).Disabled(len(a.config.Models) == 0 && (a.config.ImageGeneration == nil || len(a.config.ImageGeneration.Models) == 0) && len(a.config.VoiceModels) == 0).
-				OnClick(a.exportModels)
+		ui.DynamicOn(tab.Get, func(tab int) {
+			a.viewRegion("models", func() {
+				hasModels := len(a.config.Models) > 0
+				switch tab {
+				case modelTabImage:
+					hasModels = a.config.ImageGeneration != nil && len(a.config.ImageGeneration.Models) > 0
+				case modelTabVoice:
+					hasModels = len(a.config.VoiceModels) > 0
+				}
+				flat(locales.Text("导出")).Disabled(!hasModels).OnClick(a.exportModels)
+			})
 		})
 		primary(locales.Text("添加")).OnClick(a.addModel)
 	})
@@ -841,26 +849,29 @@ func (a *desktop) importModels() {
 				a.updateRegions([]string{"models"}, func() { a.notify(locales.Text("无法导入，请选择有效的 Ally 生图模型配置文件。")) })
 				return
 			}
-			a.updateRegions([]string{"models"}, func() {
+			a.win.Update(func() {
 				a.ensureImageModels()
+				if a.imageModels.busy.Peek() {
+					return
+				}
+				next := cloneImages(&a.imageModels.config)
 				added, updated := 0, 0
 				for _, m := range models {
 					replaced := false
-					for i := range a.imageModels.config.Models {
-						if imageIdentityKey(a.imageModels.config.Models[i].ProviderName, a.imageModels.config.Models[i].Model) == imageIdentityKey(m.ProviderName, m.Model) {
-							a.imageModels.config.Models[i] = m
+					for i := range next.Models {
+						if imageIdentityKey(next.Models[i].ProviderName, next.Models[i].Model) == imageIdentityKey(m.ProviderName, m.Model) {
+							next.Models[i] = m
 							replaced = true
 							updated++
 							break
 						}
 					}
 					if !replaced {
-						a.imageModels.config.Models = append(a.imageModels.config.Models, m)
+						next.Models = append(next.Models, m)
 						added++
 					}
 				}
-				a.applyImageConfig()
-				a.notifySuccess(fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated))
+				a.commitImageConfig(next, false, fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated))
 			})
 			return
 		}
@@ -880,26 +891,16 @@ func (a *desktop) importModels() {
 			models[i] = backend.NormalizeImportedModel(models[i])
 		}
 
-		a.updateRegions([]string{"models"}, func() {
-			previous, done := a.configWriteSlot()
-			go func() {
-				defer close(done)
-				waitConfigWrite(previous)
-				added, updated, err := a.core.ImportNativeModels(models)
-				a.writeFailures.record("config", err)
-				var fresh backend.ConfigState
-				if err == nil {
-					fresh, err = a.core.GetConfig()
-				}
-				a.updateRegions([]string{"models"}, func() {
-					if err != nil {
-						a.notifyError(err.Error())
-						return
-					}
-					a.config = fresh
-					a.notifySuccess(fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated))
-				})
-			}()
+		a.win.Update(func() {
+			var added, updated int
+			a.commitChatModelConfig(func() error {
+				var err error
+				added, updated, err = a.core.ImportNativeModels(models)
+				return err
+			}, func(cfg backend.ConfigState) {
+				a.publishModelConfig(cfg)
+				a.notifySuccess(fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated))
+			})
 		})
 	}()
 }

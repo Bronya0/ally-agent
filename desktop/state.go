@@ -557,9 +557,10 @@ type mcpForm struct {
 // skillsForm is the skills page + add-skill dialog state.
 type skillsForm struct {
 	Search         string
-	Source         int
-	sourceIDs      []string
+	Source         string
+	Active         map[string]bool
 	Loading        bool
+	LoadRevision   uint64
 	ToggleBusy     map[string]bool
 	AddOpen        bool
 	AddTarget      string
@@ -580,7 +581,6 @@ type skillsForm struct {
 // sshForm is the SSH cluster page + editor dialog state.
 type sshForm struct {
 	Search          string
-	Group           int
 	GroupName       string
 	EditorOpen      bool
 	CloneMode       bool
@@ -607,7 +607,6 @@ type sshForm struct {
 	AuthWorkspace   string
 	AuthDraft       map[string]bool
 	AuthReady       bool
-	AuthLoadSeq     uint64
 	AuthBusy        bool
 }
 
@@ -680,34 +679,36 @@ type updateUI struct {
 
 // fileUI holds explorer-only state that is not part of the workspace files.
 type fileUI struct {
-	Search         explorerSearch
-	TreeSelection  int
-	InfoGeneration uint64
-	InfoCancel     context.CancelFunc
-	InfoWorkspace  string
-	InfoNote       string
-	InfoDetails    bool
-	InfoOpen       bool
-	Info           backend.WorkspaceFileInfo
-	InfoPath       string
-	InfoBusy       bool
-	InfoError      string
-	GitOpen        bool
-	GitBusy        bool
-	GitData        backend.GitDiffResult
-	GitTree        []*gitTreeNode
-	GitRepo        string
-	GitGeneration  uint64
-	GitChoice      *ui.Signal[string]
-	NewOpen        bool
-	NewDir         bool
-	NewName        string
-	NewParent      string
-	Rename         bool
-	RenameOf       string
-	RenameTo       string
-	PromptErr      string
-	HelpOpen       bool
+	Search           explorerSearch
+	TreeSelection    int
+	InfoGeneration   uint64
+	InfoCancel       context.CancelFunc
+	InfoWorkspace    string
+	InfoNote         string
+	InfoDetails      bool
+	InfoOpen         bool
+	Info             backend.WorkspaceFileInfo
+	InfoPath         string
+	InfoBusy         bool
+	InfoError        string
+	GitOpen          bool
+	GitBusy          bool
+	GitData          backend.GitDiffResult
+	GitTree          []*gitTreeNode
+	GitRepo          string
+	GitGeneration    uint64
+	GitChoice        *ui.Signal[string]
+	NewOpen          bool
+	NewDir           bool
+	NewName          string
+	NewParent        string
+	Rename           bool
+	RenameOf         string
+	RenameTo         string
+	PromptErr        string
+	PromptBusy       bool
+	PromptGeneration uint64
+	HelpOpen         bool
 }
 
 // Confirm helper ----------------------------------------------------------

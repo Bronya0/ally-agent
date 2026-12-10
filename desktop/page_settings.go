@@ -365,7 +365,7 @@ func (a *desktop) settingsGeneralContent(selected int) {
 		})
 	}
 	if selected == 5 {
-		a.settingsVoiceInput()
+		a.viewRegion("settings-voice-input", a.settingsVoiceInput)
 	}
 	if selected == 4 {
 		a.settingsCard("settings-app", locales.Text("应用更新"), locales.Text("检查新版本与查看更新日志。"), func() {
@@ -489,14 +489,13 @@ func (a *desktop) settingsVoiceInput() {
 			return
 		}
 		selected := a.prefs.VoiceModelID
-		stored := selected
 		if !voiceModelIDExistsInOptions(options, selected) {
 			selected = options[0].Value
 		}
 		a.settingsRow("voice-model-row", locales.Text("语音模型"), locales.Text("仅列出可用于听写的 ASR 模型。"), settingsControlWidth, func() ui.Element {
 
 			return uikit.SelectField(&selected, options, a.secondaryInk()).Key("voice-input-model").Label(locales.Text("语音模型")).Style(s.Width(s.Fill)).OnChange(func() {
-				if selected != stored {
+				if selected != a.prefs.VoiceModelID {
 					a.prefs.VoiceModelID = selected
 					a.savePrefs()
 					a.configureVoiceInput()
@@ -1110,7 +1109,7 @@ func (a *desktop) settingsAbout() {
 					a.checkUpdates(false)
 				})
 				if strings.TrimSpace(a.upd.ReleaseBody) != "" {
-					settingsAction(locales.Text("查看更新日志")).OnClick(func() { a.settings.Tab = "版本亮点" })
+					settingsAction(locales.Text("查看更新日志")).OnClick(func() { a.selectSettingsSection("版本亮点") })
 				}
 				ui.Spacer()
 				fieldNote(a.settings.UpdateNote, a.secondaryInk())

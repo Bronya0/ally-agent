@@ -55,7 +55,9 @@ func (a *desktop) skillsPageBody() {
 	}
 	ui.Row().Style(style.Gap(gapField), style.Align(style.Center), style.Wrap(true)).Children(func() {
 
-		uikit.Input(&a.skillsF.Search).Placeholder(locales.Text("搜索")).Key("skill-search").Label(locales.Text("搜索技能")).Style(style.Width(200)).OnChange(func() { a.touchUI("skill-results") })
+		a.viewRegion("skill-search", func() {
+			uikit.Input(&a.skillsF.Search).Placeholder(locales.Text("搜索")).Key("skill-search").Label(locales.Text("搜索技能")).Style(style.Width(200)).OnChange(func() { a.touchUI("skill-results") })
+		})
 		list = new(indexedMemo[skillListKey, skillList])
 		ui.Spacer()
 		flat(locales.Text("刷新")).OnClick(func() { a.loadSkills(true) })
@@ -80,7 +82,7 @@ func (a *desktop) skillsPageBody() {
 			if len(ids) > 0 {
 				index := 0
 				for i, id := range ids {
-					if id == a.skillsF.SelectedSource() {
+					if id == a.skillsF.Source {
 						index = i
 					}
 				}
@@ -88,8 +90,7 @@ func (a *desktop) skillsPageBody() {
 					index = 0
 				}
 				a.scrollTabs("skills-source", &index, func() {
-					a.skillsF.Source = index
-					a.skillsF.sourceIDs = ids
+					a.skillsF.Source = ids[index]
 					a.touchUI("skill-results")
 				}, labels...)
 				active = ids[index]
@@ -160,7 +161,7 @@ func (a *desktop) skillsPageBody() {
 		})
 	})
 	a.viewRegion("skill-dialogs", a.skillDialog)
-	a.skillViewer()
+	a.viewRegion("skill-viewer", a.skillViewer)
 }
 
 func sourceKey(source string) string {
@@ -225,14 +226,10 @@ func skillSourceLabel(source string) string {
 	return locales.Text("其他")
 }
 
-func (s *skillsForm) SelectedSource() string {
-	if s.Source >= 0 && s.Source < len(s.sourceIDs) {
-		return s.sourceIDs[s.Source]
-	}
-	return ""
-}
-
 func (a *desktop) skillDisabled(name string) bool {
+	if a.skillsF.Active != nil {
+		return !a.skillsF.Active[name]
+	}
 	for _, disabled := range a.config.DisabledSkills {
 		if strings.EqualFold(disabled, name) {
 			return true
@@ -246,6 +243,7 @@ func (a *desktop) toggleSkill(name string, enabled bool) {
 		return
 	}
 	a.skillsF.ToggleBusy[name] = true
+	a.touchUI("skill-results")
 	go func() {
 		var err error
 		if enabled {
@@ -253,30 +251,39 @@ func (a *desktop) toggleSkill(name string, enabled bool) {
 		} else {
 			err = a.core.DeactivateSkill(name)
 		}
-		state, stateErr := a.core.GetSkillState()
-		cfg, cfgErr := a.core.GetConfig()
-		a.updateRegions([]string{"skill-results", "skill-dialogs"}, func() {
+		a.updateRegions([]string{"skill-results"}, func() {
 			delete(a.skillsF.ToggleBusy, name)
 			if err != nil {
-				a.notifyError(fmt.Sprintf(locales.Text("%s技能失败：%s"), map[bool]string{true: locales.Text("启用"), false: locales.Text("停用")}[enabled], err.Error()))
+				a.notifyError(err.Error())
 				return
 			}
+			if a.skillsF.Active != nil {
+				a.skillsF.Active[name] = enabled
+			}
+			a.loadSkills()
 			a.notifySuccess(fmt.Sprintf(locales.Text("技能 %s 已%s"), name, map[bool]string{true: locales.Text("启用"), false: locales.Text("停用")}[enabled]))
-			if stateErr == nil {
-				a.skills = state.Skills
-			}
-			if cfgErr == nil {
-				a.config = cfg
-			}
 		})
 	}()
 }
 
-func (a *desktop) loadSkills(manual ...bool) {
-	if a.skillsF.Loading {
-		return
+func (a *desktop) publishSkillState(state backend.SkillState) {
+	a.skills = state.Skills
+	a.skillsF.Active = make(map[string]bool, len(state.Active))
+	for _, name := range state.Active {
+		a.skillsF.Active[name] = true
 	}
+	a.touchUI("skill-results")
+	a.touchUI("welcome-summary")
+	if t := a.current(); t != nil && t.UI != nil && t.UI.CmdOpen {
+		a.publishComposerPickers(t)
+	}
+}
+
+func (a *desktop) loadSkills(manual ...bool) {
+	a.skillsF.LoadRevision++
+	revision := a.skillsF.LoadRevision
 	a.skillsF.Loading = true
+	a.touchUI("skill-results")
 	refresh := len(manual) > 0 && manual[0]
 	go func() {
 		var state backend.SkillState
@@ -286,13 +293,17 @@ func (a *desktop) loadSkills(manual ...bool) {
 		} else {
 			state, err = a.core.GetSkillState()
 		}
-		a.updateRegions([]string{"skill-results", "skill-dialogs"}, func() {
+		a.win.Update(func() {
+			if revision != a.skillsF.LoadRevision {
+				return
+			}
 			a.skillsF.Loading = false
 			if err != nil {
+				a.touchUI("skill-results")
 				a.notifyError(locales.Text("读取技能状态失败：") + err.Error())
 				return
 			}
-			a.skills = state.Skills
+			a.publishSkillState(state)
 			if refresh {
 				a.notifySuccess(locales.Text("技能列表已刷新"))
 			}
@@ -323,20 +334,23 @@ func (a *desktop) skillDialog() {
 
 		segmentedInk("skill-target", &target, a.secondaryInk(), locales.Text("用户级"), locales.Text("项目级")).Style(style.AlignSelf(style.Start)).OnChange(func() {
 			a.skillsF.AddTarget = []string{"user", "project"}[target]
+			a.touchUI("skill-target-note")
 		})
-		switch a.skillsF.AddTarget {
-		case "project":
-			root := ""
-			if t := a.current(); t != nil {
-				root = t.Workspace
+		a.viewRegion("skill-target-note", func() {
+			switch a.skillsF.AddTarget {
+			case "project":
+				root := ""
+				if t := a.current(); t != nil {
+					root = t.Workspace
+				}
+				fieldNote(fmt.Sprintf(locales.Text("写入 %s/.agents/skills，只对当前工作区生效。"), root), a.secondaryInk())
+				if root == "" {
+					fieldNote(locales.Text("当前没有打开工作区，无法写入项目级技能。"), a.secondaryInk())
+				}
+			default:
+				fieldNote(locales.Text("写入 ~/.agents/skills/（每个技能一个子目录，里面是 SKILL.md），本机所有工作区都可用。"), a.secondaryInk())
 			}
-			fieldNote(fmt.Sprintf(locales.Text("写入 %s/.agents/skills，只对当前工作区生效。"), root), a.secondaryInk())
-			if root == "" {
-				fieldNote(locales.Text("当前没有打开工作区，无法写入项目级技能。"), a.secondaryInk())
-			}
-		default:
-			fieldNote(locales.Text("写入 ~/.agents/skills/（每个技能一个子目录，里面是 SKILL.md），本机所有工作区都可用。"), a.secondaryInk())
-		}
+		})
 		fieldRowRequired("skill-name", locales.Text("名称"), &a.skillsF.AddName)
 		fieldNote(locales.Text("首字符必须是字母或数字，只允许字母、数字、点、短横线和下划线，不能以点结尾。"), a.secondaryInk())
 		fieldLabelRequired(locales.Text("描述"))
@@ -354,14 +368,14 @@ func (a *desktop) viewSkill(name string) {
 	a.skillsF.ViewRequestSeq++
 	seq := a.skillsF.ViewRequestSeq
 	a.setSurface(&a.skillsF.ViewOpen, true)
-	a.touchUI("skill-dialogs")
+	a.touchUI("skill-viewer")
 	a.skillsF.ViewLoading = true
 	a.skillsF.ViewName = name
 	a.skillsF.ViewContent = ""
 	a.skillsF.ViewError = ""
 	go func() {
 		content, err := a.core.GetSkill(name)
-		a.updateRegions([]string{"skill-results", "skill-dialogs"}, func() {
+		a.updateRegions([]string{"skill-viewer"}, func() {
 			if !a.skillsF.ViewOpen || a.skillsF.ViewRequestSeq != seq {
 				return
 			}
@@ -397,11 +411,14 @@ func (a *desktop) skillViewer() {
 			markdown.View(a.skillsF.ViewContent, a.skillsF.ViewMD).Key("skill-viewer-markdown").Style(style.Width(style.Fill)).Style(style.MinWidth(0))
 		}
 	}, func() {
-		flat(locales.Text("关闭")).OnClick(func() { a.setSurface(&a.skillsF.ViewOpen, false); a.touchUI("skill-dialogs") })
+		flat(locales.Text("关闭")).OnClick(func() { a.setSurface(&a.skillsF.ViewOpen, false); a.touchUI("skill-viewer") })
 	})
 }
 
 func (a *desktop) saveSkill() {
+	if a.skillsF.AddBusy {
+		return
+	}
 	name := strings.TrimSpace(a.skillsF.AddName)
 	desc := strings.TrimSpace(a.skillsF.AddDesc)
 	if name == "" {
@@ -420,21 +437,20 @@ func (a *desktop) saveSkill() {
 		Content:     a.skillsF.AddContent,
 	}
 	a.skillsF.AddBusy = true
+	a.touchUI("skill-dialogs")
 	go func() {
 		path, err := a.core.SaveSkill(draft)
-		state, _ := a.core.GetSkillState()
-		a.updateRegions([]string{"skill-results", "skill-dialogs"}, func() {
+		a.updateRegions([]string{"skill-dialogs"}, func() {
 			a.skillsF.AddBusy = false
 			if err != nil {
 				a.notifyError(locales.Text("保存技能失败：") + err.Error())
 				return
 			}
 			a.setSurface(&a.skillsF.AddOpen, false)
-			a.touchUI("skill-dialogs")
 			a.skillsF.Search = ""
-			if state.Skills != nil {
-				a.skills = state.Skills
-			}
+			a.skillsF.Source = draft.Target
+			a.touchUI("skill-search")
+			a.loadSkills()
 			a.notifySuccess(locales.Text("技能已保存：") + path)
 		})
 	}()

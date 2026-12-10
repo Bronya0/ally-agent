@@ -611,12 +611,16 @@ func sameWorkspace(a, b string) bool {
 }
 
 func (a *desktop) applyServiceUpdate(p map[string]any) {
-	defer a.publishTaskViews()
 	b, _ := json.Marshal(p["service"])
 	var service backend.ServiceInfo
 	if json.Unmarshal(b, &service) != nil || service.ID == "" {
 		return
 	}
+	a.applyServiceInfo(service)
+}
+
+func (a *desktop) applyServiceInfo(service backend.ServiceInfo) {
+	defer a.publishTaskViews()
 	a.services = upsertServiceInfo(a.services, service)
 	if a.tasksF.Loading {
 		if a.tasksF.ServiceChanges == nil {
@@ -652,7 +656,7 @@ func upsertServiceInfo(services []backend.ServiceInfo, service backend.ServiceIn
 }
 
 func (a *desktop) applyMCPStatus(p map[string]any) {
-	defer a.touchUI("mcp")
+	defer a.touchUI("mcp-content")
 	b, _ := json.Marshal(p["servers"])
 	var servers []map[string]any
 	_ = json.Unmarshal(b, &servers)
@@ -958,6 +962,9 @@ func (a *desktop) applyUpdateEvent(name string, p map[string]any) {
 }
 
 func (a *desktop) refreshSSH(manual ...bool) {
+	if a.closing || a.core == nil || a.win == nil {
+		return
+	}
 	a.sshRefreshSeq++
 	seq, tail := a.sshRefreshSeq, a.sshAuthTail
 	workspaces := map[string]bool{}
@@ -966,6 +973,9 @@ func (a *desktop) refreshSSH(manual ...bool) {
 	}
 	for _, tab := range a.tabs {
 		workspaces[tab.Workspace] = true
+	}
+	if a.sshF.AuthOpen {
+		workspaces[a.sshF.AuthWorkspace] = true
 	}
 	backend.GoSafe("ssh servers refresh", func() {
 		if tail != nil {
@@ -977,23 +987,50 @@ func (a *desktop) refreshSSH(manual ...bool) {
 			allowed[workspace] = a.core.GetWorkspaceAllowedServers(workspace)
 		}
 		a.win.Update(func() {
-			if seq != a.sshRefreshSeq {
+			if a.closing || seq != a.sshRefreshSeq {
 				return
 			}
-			// A workspace may have been activated while this refresh was reading
-			// its snapshot. Keep any cache entry populated for that new workspace.
-			for workspace, ids := range a.sshAllowed {
-				if _, exists := allowed[workspace]; !exists {
-					allowed[workspace] = ids
-				}
-			}
-			a.sshServers = servers
-			a.sshAllowed = allowed
+			a.publishSSHState(servers, allowed)
 			if len(manual) > 0 && manual[0] {
 				a.notifySuccess(locales.Text("SSH 列表已刷新"))
 			}
 		})
 	})
+}
+
+func (a *desktop) publishSSHState(servers []backend.SSHServerNode, allowed map[string][]string) {
+	if allowed == nil {
+		allowed = make(map[string][]string)
+	}
+	f := &a.sshF
+	if ids, loaded := allowed[f.AuthWorkspace]; f.AuthOpen && loaded {
+		draft := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			draft[id] = true
+		}
+		if f.AuthReady {
+			// Carry edits over the fresh grants by stable ID; do not keep a
+			// stale grant to a deleted server or revert a choice made elsewhere.
+			old := a.sshAllowed[f.AuthWorkspace]
+			for _, node := range servers {
+				if checked := f.AuthDraft[node.ID]; checked != slices.Contains(old, node.ID) {
+					draft[node.ID] = checked
+				}
+			}
+		}
+		f.AuthDraft, f.AuthReady = draft, true
+	}
+	// Keep grants loaded for workspaces activated after the snapshot started.
+	for workspace, ids := range a.sshAllowed {
+		if _, loaded := allowed[workspace]; !loaded {
+			allowed[workspace] = ids
+		}
+	}
+	a.sshServers, a.sshAllowed = servers, allowed
+	a.touchUI("ssh-nodes")
+	a.touchUI("ssh-export")
+	a.touchUI("ssh-auth")
+	a.touchUI("ssh-grants")
 }
 
 // ensureSSHWorkspaceLoaded keeps the footer authorization count accurate as
@@ -1031,6 +1068,7 @@ func (a *desktop) ensureSSHWorkspaceLoaded(workspace string) {
 				a.sshAllowed = map[string][]string{}
 			}
 			a.sshAllowed[workspace] = allowed
+			a.touchUI("ssh-grants")
 		})
 	}, func() {
 		a.win.Update(func() { delete(a.sshRefreshPending, workspace) })

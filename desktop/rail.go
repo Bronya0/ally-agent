@@ -711,12 +711,8 @@ func (a *desktop) removeWorkspaceHistory(root string) {
 		})
 		return
 	}
-	var deleted, failures []string
-	a.confirmAction(locales.Text("删除历史记录"), fmt.Sprintf(locales.Text("%s 的 %d 个会话将被永久删除，无法恢复。正在运行或压缩中的会话会跳过。"), workspaceLabel(root), len(ids)), func() error {
-		deleted, failures = a.deleteWorkspaceSessions(ids, a.core.DeleteSession)
-		return nil
-	}, func() {
-		a.applyWorkspaceRemoval(root, deleted, failures)
+	a.confirmAction(locales.Text("删除历史记录"), fmt.Sprintf(locales.Text("%s 的 %d 个会话将被永久删除，无法恢复。正在运行或压缩中的会话会跳过。"), workspaceLabel(root), len(ids)), nil, func() {
+		a.deleteConfirmedSessions(ids, func(deleted, failures []string) { a.applyWorkspaceRemoval(root, deleted, failures) })
 	})
 }
 
@@ -738,7 +734,6 @@ func (a *desktop) deleteWorkspaceSessions(ids []string, remove func(string) erro
 // workspace entry itself once none of its sessions are left.
 func (a *desktop) applyWorkspaceRemoval(root string, deleted, failures []string) {
 	a.forgetSessions(deleted)
-	a.reloadSessions()
 	if len(failures) > 0 {
 		a.queueNotice(fmt.Sprintf(locales.Text("已删除 %d 个会话，%d 个未能删除：%s"), len(deleted), len(failures), strings.Join(failures, "；")), "error")
 		return

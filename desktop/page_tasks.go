@@ -285,17 +285,13 @@ func (a *desktop) stopService(service backend.ServiceInfo) {
 	go func() {
 		info, err := a.core.StopService(backend.StopServiceRequest{ID: service.ID})
 		a.win.Update(func() {
-			defer a.publishTaskViews()
 			delete(a.tasksF.StopBusy, service.ID)
 			if err != nil {
+				a.publishTaskViews()
 				a.notifyError(err.Error())
 				return
 			}
-			for i := range a.services {
-				if a.services[i].ID == info.ID {
-					a.services[i] = info
-				}
-			}
+			a.applyServiceInfo(info)
 			a.notify(locales.Text("服务已停止"))
 		})
 	}()
@@ -553,13 +549,24 @@ func scheduleText(s backend.ScheduledTaskSchedule) string {
 }
 
 func (a *desktop) deleteTask(task backend.ScheduledTask) {
-	if a.tasksF.DeleteBusy[task.ID] {
-		return
-	}
-	a.confirmAction(locales.Text("删除定时任务"), locales.Text("删除后会取消正在运行的任务，且无法恢复。"), func() error {
-		return a.core.DeleteScheduledTask(task.ID)
-	}, func() {
-		a.applyScheduledUpdate(map[string]any{"deleted": task.ID})
+	a.confirmAction(locales.Text("删除定时任务"), locales.Text("删除后会取消正在运行的任务，且无法恢复。"), nil, func() {
+		if a.tasksF.DeleteBusy[task.ID] || a.closing {
+			return
+		}
+		a.tasksF.DeleteBusy[task.ID] = true
+		a.publishTaskViews()
+		go func() {
+			err := a.core.DeleteScheduledTask(task.ID)
+			a.win.Update(func() {
+				delete(a.tasksF.DeleteBusy, task.ID)
+				if err != nil {
+					a.publishTaskViews()
+					a.notifyError(err.Error())
+					return
+				}
+				a.applyScheduledUpdate(map[string]any{"deleted": task.ID})
+			})
+		}()
 	})
 }
 
