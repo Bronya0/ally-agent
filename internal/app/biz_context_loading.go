@@ -12,7 +12,7 @@ var contextLoadingOptions = []ContextLoadingOption{
 	{"subdirectory_instructions", "子目录指令", "加载一级非隐藏子目录的 AGENTS.md。"},
 	{"user_profile", "用户档案", "加载 USER.md 中的跨项目偏好。"},
 	{"memory_index", "记忆索引", "加载记忆路径和描述，正文仍按需读取。"},
-	{"project_lessons", "项目教训", "加载 LESSONS.md 的近期教训。"},
+	{"project_lessons", "项目教训", "加载 LESSONS.md 的近期索引条目，正文按需读取。"},
 	{"code_graph", "代码图谱", "加载 CODEGRAPH.md 的项目导航。"},
 	{"custom_prompt", "自定义提示词", "加载设置中的自定义提示词。"},
 	{"skills", "技能清单", "加载已启用技能的元数据，正文按需加载。"},

@@ -38,7 +38,9 @@ func In(locale string) Messages { return Messages{locale} }
 
 // UiWaitCurrentTask says "Wait for the current task to finish"
 // in the language the app shows.
-func UiWaitCurrentTask() string { return In(i18n.Locale()).UiWaitCurrentTask() }
+func UiWaitCurrentTask() string {
+	return i18n.Say(func(l string) string { return In(l).UiWaitCurrentTask() })
+}
 
 // UiWaitCurrentTask says "Wait for the current task to finish"
 // in the language of msgs.
@@ -48,7 +50,9 @@ func (msgs Messages) UiWaitCurrentTask() string {
 
 // UiMermaidFullscreen says "Full screen"
 // in the language the app shows.
-func UiMermaidFullscreen() string { return In(i18n.Locale()).UiMermaidFullscreen() }
+func UiMermaidFullscreen() string {
+	return i18n.Say(func(l string) string { return In(l).UiMermaidFullscreen() })
+}
 
 // UiMermaidFullscreen says "Full screen"
 // in the language of msgs.
@@ -58,7 +62,9 @@ func (msgs Messages) UiMermaidFullscreen() string {
 
 // UiMermaidRestore says "Restore"
 // in the language the app shows.
-func UiMermaidRestore() string { return In(i18n.Locale()).UiMermaidRestore() }
+func UiMermaidRestore() string {
+	return i18n.Say(func(l string) string { return In(l).UiMermaidRestore() })
+}
 
 // UiMermaidRestore says "Restore"
 // in the language of msgs.
@@ -68,7 +74,9 @@ func (msgs Messages) UiMermaidRestore() string {
 
 // UiProjectConclusions says "Document project conclusions"
 // in the language the app shows.
-func UiProjectConclusions() string { return In(i18n.Locale()).UiProjectConclusions() }
+func UiProjectConclusions() string {
+	return i18n.Say(func(l string) string { return In(l).UiProjectConclusions() })
+}
 
 // UiProjectConclusions says "Document project conclusions"
 // in the language of msgs.
@@ -78,7 +86,9 @@ func (msgs Messages) UiProjectConclusions() string {
 
 // UiProjectConclusionsPrompt says "Review this round and identify confirmed conclusions that are significant or useful for future reference, such as dep…"
 // in the language the app shows.
-func UiProjectConclusionsPrompt() string { return In(i18n.Locale()).UiProjectConclusionsPrompt() }
+func UiProjectConclusionsPrompt() string {
+	return i18n.Say(func(l string) string { return In(l).UiProjectConclusionsPrompt() })
+}
 
 // UiProjectConclusionsPrompt says "Review this round and identify confirmed conclusions that are significant or useful for future reference, such as dep…"
 // in the language of msgs.
@@ -88,7 +98,9 @@ func (msgs Messages) UiProjectConclusionsPrompt() string {
 
 // Ui1c87b4613673 says "Plan snapshot"
 // in the language the app shows.
-func Ui1c87b4613673() string { return In(i18n.Locale()).Ui1c87b4613673() }
+func Ui1c87b4613673() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1c87b4613673() })
+}
 
 // Ui1c87b4613673 says "Plan snapshot"
 // in the language of msgs.
@@ -98,7 +110,9 @@ func (msgs Messages) Ui1c87b4613673() string {
 
 // UiDc9591e56d50 says "In progress"
 // in the language the app shows.
-func UiDc9591e56d50() string { return In(i18n.Locale()).UiDc9591e56d50() }
+func UiDc9591e56d50() string {
+	return i18n.Say(func(l string) string { return In(l).UiDc9591e56d50() })
+}
 
 // UiDc9591e56d50 says "In progress"
 // in the language of msgs.
@@ -108,7 +122,9 @@ func (msgs Messages) UiDc9591e56d50() string {
 
 // Ui5b715411b1f9 says "Pending"
 // in the language the app shows.
-func Ui5b715411b1f9() string { return In(i18n.Locale()).Ui5b715411b1f9() }
+func Ui5b715411b1f9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5b715411b1f9() })
+}
 
 // Ui5b715411b1f9 says "Pending"
 // in the language of msgs.
@@ -118,7 +134,9 @@ func (msgs Messages) Ui5b715411b1f9() string {
 
 // Ui707ff823ca87 says "%d earlier steps omitted"
 // in the language the app shows.
-func Ui707ff823ca87() string { return In(i18n.Locale()).Ui707ff823ca87() }
+func Ui707ff823ca87() string {
+	return i18n.Say(func(l string) string { return In(l).Ui707ff823ca87() })
+}
 
 // Ui707ff823ca87 says "%d earlier steps omitted"
 // in the language of msgs.
@@ -128,7 +146,9 @@ func (msgs Messages) Ui707ff823ca87() string {
 
 // Ui01fb3a24e08c says "%d later steps omitted"
 // in the language the app shows.
-func Ui01fb3a24e08c() string { return In(i18n.Locale()).Ui01fb3a24e08c() }
+func Ui01fb3a24e08c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui01fb3a24e08c() })
+}
 
 // Ui01fb3a24e08c says "%d later steps omitted"
 // in the language of msgs.
@@ -138,7 +158,9 @@ func (msgs Messages) Ui01fb3a24e08c() string {
 
 // UiNavPosition says "Navigation"
 // in the language the app shows.
-func UiNavPosition() string { return In(i18n.Locale()).UiNavPosition() }
+func UiNavPosition() string {
+	return i18n.Say(func(l string) string { return In(l).UiNavPosition() })
+}
 
 // UiNavPosition says "Navigation"
 // in the language of msgs.
@@ -148,7 +170,9 @@ func (msgs Messages) UiNavPosition() string {
 
 // UiNavNote says "The sidebar stays on the left; the top menu hides it and opens the menu from the button beside the logo."
 // in the language the app shows.
-func UiNavNote() string { return In(i18n.Locale()).UiNavNote() }
+func UiNavNote() string {
+	return i18n.Say(func(l string) string { return In(l).UiNavNote() })
+}
 
 // UiNavNote says "The sidebar stays on the left; the top menu hides it and opens the menu from the button beside the logo."
 // in the language of msgs.
@@ -158,7 +182,9 @@ func (msgs Messages) UiNavNote() string {
 
 // UiNavSidebar says "Sidebar"
 // in the language the app shows.
-func UiNavSidebar() string { return In(i18n.Locale()).UiNavSidebar() }
+func UiNavSidebar() string {
+	return i18n.Say(func(l string) string { return In(l).UiNavSidebar() })
+}
 
 // UiNavSidebar says "Sidebar"
 // in the language of msgs.
@@ -168,7 +194,9 @@ func (msgs Messages) UiNavSidebar() string {
 
 // UiNavTopMenu says "Top menu"
 // in the language the app shows.
-func UiNavTopMenu() string { return In(i18n.Locale()).UiNavTopMenu() }
+func UiNavTopMenu() string {
+	return i18n.Say(func(l string) string { return In(l).UiNavTopMenu() })
+}
 
 // UiNavTopMenu says "Top menu"
 // in the language of msgs.
@@ -178,7 +206,9 @@ func (msgs Messages) UiNavTopMenu() string {
 
 // UiHeadlessStart says "Start headless mode"
 // in the language the app shows.
-func UiHeadlessStart() string { return In(i18n.Locale()).UiHeadlessStart() }
+func UiHeadlessStart() string {
+	return i18n.Say(func(l string) string { return In(l).UiHeadlessStart() })
+}
 
 // UiHeadlessStart says "Start headless mode"
 // in the language of msgs.
@@ -188,7 +218,9 @@ func (msgs Messages) UiHeadlessStart() string {
 
 // UiHeadlessIntro says "Headless mode runs without a window and enables the API without changing desktop API settings. Run in a terminal:"
 // in the language the app shows.
-func UiHeadlessIntro() string { return In(i18n.Locale()).UiHeadlessIntro() }
+func UiHeadlessIntro() string {
+	return i18n.Say(func(l string) string { return In(l).UiHeadlessIntro() })
+}
 
 // UiHeadlessIntro says "Headless mode runs without a window and enables the API without changing desktop API settings. Run in a terminal:"
 // in the language of msgs.
@@ -198,7 +230,9 @@ func (msgs Messages) UiHeadlessIntro() string {
 
 // UiHeadlessConnect says "Connection and configuration"
 // in the language the app shows.
-func UiHeadlessConnect() string { return In(i18n.Locale()).UiHeadlessConnect() }
+func UiHeadlessConnect() string {
+	return i18n.Say(func(l string) string { return In(l).UiHeadlessConnect() })
+}
 
 // UiHeadlessConnect says "Connection and configuration"
 // in the language of msgs.
@@ -208,7 +242,9 @@ func (msgs Messages) UiHeadlessConnect() string {
 
 // Ui2b7f90c1d4a3 says "Listens on this machine only by default; append any option below to the start command."
 // in the language the app shows.
-func Ui2b7f90c1d4a3() string { return In(i18n.Locale()).Ui2b7f90c1d4a3() }
+func Ui2b7f90c1d4a3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2b7f90c1d4a3() })
+}
 
 // Ui2b7f90c1d4a3 says "Listens on this machine only by default; append any option below to the start command."
 // in the language of msgs.
@@ -218,7 +254,9 @@ func (msgs Messages) Ui2b7f90c1d4a3() string {
 
 // Ui5c1e83f0a2b7 says "Listen address"
 // in the language the app shows.
-func Ui5c1e83f0a2b7() string { return In(i18n.Locale()).Ui5c1e83f0a2b7() }
+func Ui5c1e83f0a2b7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5c1e83f0a2b7() })
+}
 
 // Ui5c1e83f0a2b7 says "Listen address"
 // in the language of msgs.
@@ -228,7 +266,9 @@ func (msgs Messages) Ui5c1e83f0a2b7() string {
 
 // Ui9d0a64e2c8f1 says "Change it with --host and --port; the program exits when the port is taken, and a custom port is not written back to …"
 // in the language the app shows.
-func Ui9d0a64e2c8f1() string { return In(i18n.Locale()).Ui9d0a64e2c8f1() }
+func Ui9d0a64e2c8f1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9d0a64e2c8f1() })
+}
 
 // Ui9d0a64e2c8f1 says "Change it with --host and --port; the program exits when the port is taken, and a custom port is not written back to …"
 // in the language of msgs.
@@ -238,7 +278,9 @@ func (msgs Messages) Ui9d0a64e2c8f1() string {
 
 // Ui71b3c5e9d02a says "Data directory"
 // in the language the app shows.
-func Ui71b3c5e9d02a() string { return In(i18n.Locale()).Ui71b3c5e9d02a() }
+func Ui71b3c5e9d02a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui71b3c5e9d02a() })
+}
 
 // Ui71b3c5e9d02a says "Data directory"
 // in the language of msgs.
@@ -248,7 +290,9 @@ func (msgs Messages) Ui71b3c5e9d02a() string {
 
 // UiC4f8a1b6e973 says "Use --data-dir to move it; a desktop and a headless instance cannot share one directory."
 // in the language the app shows.
-func UiC4f8a1b6e973() string { return In(i18n.Locale()).UiC4f8a1b6e973() }
+func UiC4f8a1b6e973() string {
+	return i18n.Say(func(l string) string { return In(l).UiC4f8a1b6e973() })
+}
 
 // UiC4f8a1b6e973 says "Use --data-dir to move it; a desktop and a headless instance cannot share one directory."
 // in the language of msgs.
@@ -258,7 +302,9 @@ func (msgs Messages) UiC4f8a1b6e973() string {
 
 // Ui0fa93c7e5128 says "Without it the default workspace is used; you can also choose one when creating a session. The first run needs a conf…"
 // in the language the app shows.
-func Ui0fa93c7e5128() string { return In(i18n.Locale()).Ui0fa93c7e5128() }
+func Ui0fa93c7e5128() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0fa93c7e5128() })
+}
 
 // Ui0fa93c7e5128 says "Without it the default workspace is used; you can also choose one when creating a session. The first run needs a conf…"
 // in the language of msgs.
@@ -268,7 +314,9 @@ func (msgs Messages) Ui0fa93c7e5128() string {
 
 // Ui6f28c0b3a94d says "Authentication"
 // in the language the app shows.
-func Ui6f28c0b3a94d() string { return In(i18n.Locale()).Ui6f28c0b3a94d() }
+func Ui6f28c0b3a94d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6f28c0b3a94d() })
+}
 
 // Ui6f28c0b3a94d says "Authentication"
 // in the language of msgs.
@@ -278,7 +326,9 @@ func (msgs Messages) Ui6f28c0b3a94d() string {
 
 // UiHeadlessAddresses says "API and event addresses are printed in the terminal. For remote access, replace 0.0.0.0 with the server IP or domain.…"
 // in the language the app shows.
-func UiHeadlessAddresses() string { return In(i18n.Locale()).UiHeadlessAddresses() }
+func UiHeadlessAddresses() string {
+	return i18n.Say(func(l string) string { return In(l).UiHeadlessAddresses() })
+}
 
 // UiHeadlessAddresses says "API and event addresses are printed in the terminal. For remote access, replace 0.0.0.0 with the server IP or domain.…"
 // in the language of msgs.
@@ -288,7 +338,9 @@ func (msgs Messages) UiHeadlessAddresses() string {
 
 // UiSupportFeedback says "Share feedback"
 // in the language the app shows.
-func UiSupportFeedback() string { return In(i18n.Locale()).UiSupportFeedback() }
+func UiSupportFeedback() string {
+	return i18n.Say(func(l string) string { return In(l).UiSupportFeedback() })
+}
 
 // UiSupportFeedback says "Share feedback"
 // in the language of msgs.
@@ -298,7 +350,9 @@ func (msgs Messages) UiSupportFeedback() string {
 
 // UiSettingsSecurity says "Security"
 // in the language the app shows.
-func UiSettingsSecurity() string { return In(i18n.Locale()).UiSettingsSecurity() }
+func UiSettingsSecurity() string {
+	return i18n.Say(func(l string) string { return In(l).UiSettingsSecurity() })
+}
 
 // UiSettingsSecurity says "Security"
 // in the language of msgs.
@@ -308,7 +362,9 @@ func (msgs Messages) UiSettingsSecurity() string {
 
 // UiSettingsVersion says "Version"
 // in the language the app shows.
-func UiSettingsVersion() string { return In(i18n.Locale()).UiSettingsVersion() }
+func UiSettingsVersion() string {
+	return i18n.Say(func(l string) string { return In(l).UiSettingsVersion() })
+}
 
 // UiSettingsVersion says "Version"
 // in the language of msgs.
@@ -318,7 +374,9 @@ func (msgs Messages) UiSettingsVersion() string {
 
 // UiSupportOpenSource says "Support"
 // in the language the app shows.
-func UiSupportOpenSource() string { return In(i18n.Locale()).UiSupportOpenSource() }
+func UiSupportOpenSource() string {
+	return i18n.Say(func(l string) string { return In(l).UiSupportOpenSource() })
+}
 
 // UiSupportOpenSource says "Support"
 // in the language of msgs.
@@ -328,7 +386,9 @@ func (msgs Messages) UiSupportOpenSource() string {
 
 // UiSupportStarTitle says "Star on GitHub"
 // in the language the app shows.
-func UiSupportStarTitle() string { return In(i18n.Locale()).UiSupportStarTitle() }
+func UiSupportStarTitle() string {
+	return i18n.Say(func(l string) string { return In(l).UiSupportStarTitle() })
+}
 
 // UiSupportStarTitle says "Star on GitHub"
 // in the language of msgs.
@@ -338,7 +398,9 @@ func (msgs Messages) UiSupportStarTitle() string {
 
 // UiSupportStarDescription says "Enjoying Ally? Give it a Star so more people can discover it. Thank you!"
 // in the language the app shows.
-func UiSupportStarDescription() string { return In(i18n.Locale()).UiSupportStarDescription() }
+func UiSupportStarDescription() string {
+	return i18n.Say(func(l string) string { return In(l).UiSupportStarDescription() })
+}
 
 // UiSupportStarDescription says "Enjoying Ally? Give it a Star so more people can discover it. Thank you!"
 // in the language of msgs.
@@ -348,7 +410,9 @@ func (msgs Messages) UiSupportStarDescription() string {
 
 // UiSupportStarAction says "Star on GitHub"
 // in the language the app shows.
-func UiSupportStarAction() string { return In(i18n.Locale()).UiSupportStarAction() }
+func UiSupportStarAction() string {
+	return i18n.Say(func(l string) string { return In(l).UiSupportStarAction() })
+}
 
 // UiSupportStarAction says "Star on GitHub"
 // in the language of msgs.
@@ -358,7 +422,9 @@ func (msgs Messages) UiSupportStarAction() string {
 
 // UiDonate says "Donate"
 // in the language the app shows.
-func UiDonate() string { return In(i18n.Locale()).UiDonate() }
+func UiDonate() string {
+	return i18n.Say(func(l string) string { return In(l).UiDonate() })
+}
 
 // UiDonate says "Donate"
 // in the language of msgs.
@@ -368,7 +434,9 @@ func (msgs Messages) UiDonate() string {
 
 // UiDonateTitle says "Support Ally"
 // in the language the app shows.
-func UiDonateTitle() string { return In(i18n.Locale()).UiDonateTitle() }
+func UiDonateTitle() string {
+	return i18n.Say(func(l string) string { return In(l).UiDonateTitle() })
+}
 
 // UiDonateTitle says "Support Ally"
 // in the language of msgs.
@@ -378,7 +446,9 @@ func (msgs Messages) UiDonateTitle() string {
 
 // UiDonateDescription says "If you like, you can treat the developer to afternoon tea and help Ally keep growing. Every bit of support means a lo…"
 // in the language the app shows.
-func UiDonateDescription() string { return In(i18n.Locale()).UiDonateDescription() }
+func UiDonateDescription() string {
+	return i18n.Say(func(l string) string { return In(l).UiDonateDescription() })
+}
 
 // UiDonateDescription says "If you like, you can treat the developer to afternoon tea and help Ally keep growing. Every bit of support means a lo…"
 // in the language of msgs.
@@ -388,7 +458,9 @@ func (msgs Messages) UiDonateDescription() string {
 
 // UiDonateWechat says "WeChat Pay"
 // in the language the app shows.
-func UiDonateWechat() string { return In(i18n.Locale()).UiDonateWechat() }
+func UiDonateWechat() string {
+	return i18n.Say(func(l string) string { return In(l).UiDonateWechat() })
+}
 
 // UiDonateWechat says "WeChat Pay"
 // in the language of msgs.
@@ -398,7 +470,9 @@ func (msgs Messages) UiDonateWechat() string {
 
 // UiDonateUnavailable says "The payment QR code is currently unavailable."
 // in the language the app shows.
-func UiDonateUnavailable() string { return In(i18n.Locale()).UiDonateUnavailable() }
+func UiDonateUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).UiDonateUnavailable() })
+}
 
 // UiDonateUnavailable says "The payment QR code is currently unavailable."
 // in the language of msgs.
@@ -408,7 +482,9 @@ func (msgs Messages) UiDonateUnavailable() string {
 
 // UiEeb91398e9ba says "\n…(Content truncated)"
 // in the language the app shows.
-func UiEeb91398e9ba() string { return In(i18n.Locale()).UiEeb91398e9ba() }
+func UiEeb91398e9ba() string {
+	return i18n.Say(func(l string) string { return In(l).UiEeb91398e9ba() })
+}
 
 // UiEeb91398e9ba says "\n…(Content truncated)"
 // in the language of msgs.
@@ -418,7 +494,9 @@ func (msgs Messages) UiEeb91398e9ba() string {
 
 // Ui9b832b18851f says "\nThe last move was illegal:"
 // in the language the app shows.
-func Ui9b832b18851f() string { return In(i18n.Locale()).Ui9b832b18851f() }
+func Ui9b832b18851f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9b832b18851f() })
+}
 
 // Ui9b832b18851f says "\nThe last move was illegal:"
 // in the language of msgs.
@@ -428,7 +506,9 @@ func (msgs Messages) Ui9b832b18851f() string {
 
 // UiC49091e3def8 says "\nYou execute %[1]s."
 // in the language the app shows.
-func UiC49091e3def8() string { return In(i18n.Locale()).UiC49091e3def8() }
+func UiC49091e3def8() string {
+	return i18n.Say(func(l string) string { return In(l).UiC49091e3def8() })
+}
 
 // UiC49091e3def8 says "\nYou execute %[1]s."
 // in the language of msgs.
@@ -438,7 +518,9 @@ func (msgs Messages) UiC49091e3def8() string {
 
 // UiA7afd1c78c76 says "\nPlease output only one JSON object and do not include other text."
 // in the language the app shows.
-func UiA7afd1c78c76() string { return In(i18n.Locale()).UiA7afd1c78c76() }
+func UiA7afd1c78c76() string {
+	return i18n.Say(func(l string) string { return In(l).UiA7afd1c78c76() })
+}
 
 // UiA7afd1c78c76 says "\nPlease output only one JSON object and do not include other text."
 // in the language of msgs.
@@ -448,7 +530,9 @@ func (msgs Messages) UiA7afd1c78c76() string {
 
 // UiF656d67c68ee says "      1 2 3 4 5 6 7 8 9 ←Column\n"
 // in the language the app shows.
-func UiF656d67c68ee() string { return In(i18n.Locale()).UiF656d67c68ee() }
+func UiF656d67c68ee() string {
+	return i18n.Say(func(l string) string { return In(l).UiF656d67c68ee() })
+}
 
 // UiF656d67c68ee says "      1 2 3 4 5 6 7 8 9 ←Column\n"
 // in the language of msgs.
@@ -458,7 +542,9 @@ func (msgs Messages) UiF656d67c68ee() string {
 
 // Ui1aed8020bb3a says " / miss "
 // in the language the app shows.
-func Ui1aed8020bb3a() string { return In(i18n.Locale()).Ui1aed8020bb3a() }
+func Ui1aed8020bb3a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1aed8020bb3a() })
+}
 
 // Ui1aed8020bb3a says " / miss "
 // in the language of msgs.
@@ -468,7 +554,9 @@ func (msgs Messages) Ui1aed8020bb3a() string {
 
 // Ui49cfda2ab48d says " · reply #"
 // in the language the app shows.
-func Ui49cfda2ab48d() string { return In(i18n.Locale()).Ui49cfda2ab48d() }
+func Ui49cfda2ab48d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui49cfda2ab48d() })
+}
 
 // Ui49cfda2ab48d says " · reply #"
 // in the language of msgs.
@@ -478,7 +566,9 @@ func (msgs Messages) Ui49cfda2ab48d() string {
 
 // Ui9da63a708591 says " · Truncated"
 // in the language the app shows.
-func Ui9da63a708591() string { return In(i18n.Locale()).Ui9da63a708591() }
+func Ui9da63a708591() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9da63a708591() })
+}
 
 // Ui9da63a708591 says " · Truncated"
 // in the language of msgs.
@@ -488,7 +578,9 @@ func (msgs Messages) Ui9da63a708591() string {
 
 // UiDe2d2dcc90d9 says " · Display once when the new version is first launched"
 // in the language the app shows.
-func UiDe2d2dcc90d9() string { return In(i18n.Locale()).UiDe2d2dcc90d9() }
+func UiDe2d2dcc90d9() string {
+	return i18n.Say(func(l string) string { return In(l).UiDe2d2dcc90d9() })
+}
 
 // UiDe2d2dcc90d9 says " · Display once when the new version is first launched"
 // in the language of msgs.
@@ -498,7 +590,9 @@ func (msgs Messages) UiDe2d2dcc90d9() string {
 
 // Ui39f9a246c172 says " · Built on "
 // in the language the app shows.
-func Ui39f9a246c172() string { return In(i18n.Locale()).Ui39f9a246c172() }
+func Ui39f9a246c172() string {
+	return i18n.Say(func(l string) string { return In(l).Ui39f9a246c172() })
+}
 
 // Ui39f9a246c172 says " · Built on "
 // in the language of msgs.
@@ -508,7 +602,9 @@ func (msgs Messages) Ui39f9a246c172() string {
 
 // Ui7ad1234b886f says " · Click to shrink"
 // in the language the app shows.
-func Ui7ad1234b886f() string { return In(i18n.Locale()).Ui7ad1234b886f() }
+func Ui7ad1234b886f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7ad1234b886f() })
+}
 
 // Ui7ad1234b886f says " · Click to shrink"
 // in the language of msgs.
@@ -518,7 +614,9 @@ func (msgs Messages) Ui7ad1234b886f() string {
 
 // Ui3d2cd5b21fcf says " · Click to enlarge"
 // in the language the app shows.
-func Ui3d2cd5b21fcf() string { return In(i18n.Locale()).Ui3d2cd5b21fcf() }
+func Ui3d2cd5b21fcf() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3d2cd5b21fcf() })
+}
 
 // Ui3d2cd5b21fcf says " · Click to enlarge"
 // in the language of msgs.
@@ -528,7 +626,9 @@ func (msgs Messages) Ui3d2cd5b21fcf() string {
 
 // UiE74f885c34da says " · Click to remove"
 // in the language the app shows.
-func UiE74f885c34da() string { return In(i18n.Locale()).UiE74f885c34da() }
+func UiE74f885c34da() string {
+	return i18n.Say(func(l string) string { return In(l).UiE74f885c34da() })
+}
 
 // UiE74f885c34da says " · Click to remove"
 // in the language of msgs.
@@ -538,7 +638,9 @@ func (msgs Messages) UiE74f885c34da() string {
 
 // UiEda33e69933b says " Download completed"
 // in the language the app shows.
-func UiEda33e69933b() string { return In(i18n.Locale()).UiEda33e69933b() }
+func UiEda33e69933b() string {
+	return i18n.Say(func(l string) string { return In(l).UiEda33e69933b() })
+}
 
 // UiEda33e69933b says " Download completed"
 // in the language of msgs.
@@ -548,7 +650,9 @@ func (msgs Messages) UiEda33e69933b() string {
 
 // Ui624bee9cbd84 says " strip)"
 // in the language the app shows.
-func Ui624bee9cbd84() string { return In(i18n.Locale()).Ui624bee9cbd84() }
+func Ui624bee9cbd84() string {
+	return i18n.Say(func(l string) string { return In(l).Ui624bee9cbd84() })
+}
 
 // Ui624bee9cbd84 says " strip)"
 // in the language of msgs.
@@ -558,7 +662,9 @@ func (msgs Messages) Ui624bee9cbd84() string {
 
 // Ui70aab5b6f183 says " requests"
 // in the language the app shows.
-func Ui70aab5b6f183() string { return In(i18n.Locale()).Ui70aab5b6f183() }
+func Ui70aab5b6f183() string {
+	return i18n.Say(func(l string) string { return In(l).Ui70aab5b6f183() })
+}
 
 // Ui70aab5b6f183 says " requests"
 // in the language of msgs.
@@ -568,7 +674,9 @@ func (msgs Messages) Ui70aab5b6f183() string {
 
 // UiF27ce181d555 says " modification?"
 // in the language the app shows.
-func UiF27ce181d555() string { return In(i18n.Locale()).UiF27ce181d555() }
+func UiF27ce181d555() string {
+	return i18n.Say(func(l string) string { return In(l).UiF27ce181d555() })
+}
 
 // UiF27ce181d555 says " modification?"
 // in the language of msgs.
@@ -578,7 +686,9 @@ func (msgs Messages) UiF27ce181d555() string {
 
 // Ui1f6f3170abe4 says " Request header?"
 // in the language the app shows.
-func Ui1f6f3170abe4() string { return In(i18n.Locale()).Ui1f6f3170abe4() }
+func Ui1f6f3170abe4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1f6f3170abe4() })
+}
 
 // Ui1f6f3170abe4 says " Request header?"
 // in the language of msgs.
@@ -588,7 +698,9 @@ func (msgs Messages) Ui1f6f3170abe4() string {
 
 // UiA7b81cf433db says " It needs to be paired with at least one modifier key (Ctrl/Alt/Shift/Win) to avoid missing keys."
 // in the language the app shows.
-func UiA7b81cf433db() string { return In(i18n.Locale()).UiA7b81cf433db() }
+func UiA7b81cf433db() string {
+	return i18n.Say(func(l string) string { return In(l).UiA7b81cf433db() })
+}
 
 // UiA7b81cf433db says " It needs to be paired with at least one modifier key (Ctrl/Alt/Shift/Win) to avoid missing keys."
 // in the language of msgs.
@@ -598,7 +710,9 @@ func (msgs Messages) UiA7b81cf433db() string {
 
 // UiD381921bc918 says " | Workspace "
 // in the language the app shows.
-func UiD381921bc918() string { return In(i18n.Locale()).UiD381921bc918() }
+func UiD381921bc918() string {
+	return i18n.Say(func(l string) string { return In(l).UiD381921bc918() })
+}
 
 // UiD381921bc918 says " | Workspace "
 // in the language of msgs.
@@ -608,7 +722,9 @@ func (msgs Messages) UiD381921bc918() string {
 
 // Ui59320ce5962b says "## you\n\n"
 // in the language the app shows.
-func Ui59320ce5962b() string { return In(i18n.Locale()).Ui59320ce5962b() }
+func Ui59320ce5962b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui59320ce5962b() })
+}
 
 // Ui59320ce5962b says "## you\n\n"
 // in the language of msgs.
@@ -618,7 +734,9 @@ func (msgs Messages) Ui59320ce5962b() string {
 
 // UiB7599356b853 says "%.3[1]f / 10 stars · Daily companionship +0.020, first three head touches each +0.005, first three completed tasks e…"
 // in the language the app shows.
-func UiB7599356b853() string { return In(i18n.Locale()).UiB7599356b853() }
+func UiB7599356b853() string {
+	return i18n.Say(func(l string) string { return In(l).UiB7599356b853() })
+}
 
 // UiB7599356b853 says "%.3[1]f / 10 stars · Daily companionship +0.020, first three head touches each +0.005, first three completed tasks e…"
 // in the language of msgs.
@@ -628,7 +746,9 @@ func (msgs Messages) UiB7599356b853() string {
 
 // UiF086a8877819 says "%[1]d / %[2]d windows"
 // in the language the app shows.
-func UiF086a8877819() string { return In(i18n.Locale()).UiF086a8877819() }
+func UiF086a8877819() string {
+	return i18n.Say(func(l string) string { return In(l).UiF086a8877819() })
+}
 
 // UiF086a8877819 says "%[1]d / %[2]d windows"
 // in the language of msgs.
@@ -638,7 +758,9 @@ func (msgs Messages) UiF086a8877819() string {
 
 // Ui6742be38749b says "%[1]d of %[2]d (only search former %[3]d MiB)"
 // in the language the app shows.
-func Ui6742be38749b() string { return In(i18n.Locale()).Ui6742be38749b() }
+func Ui6742be38749b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6742be38749b() })
+}
 
 // Ui6742be38749b says "%[1]d of %[2]d (only search former %[3]d MiB)"
 // in the language of msgs.
@@ -648,7 +770,9 @@ func (msgs Messages) Ui6742be38749b() string {
 
 // Ui07b2b799cc25 says "%[1]d of %[2]d (too many regular candidates, search has been truncated)"
 // in the language the app shows.
-func Ui07b2b799cc25() string { return In(i18n.Locale()).Ui07b2b799cc25() }
+func Ui07b2b799cc25() string {
+	return i18n.Say(func(l string) string { return In(l).Ui07b2b799cc25() })
+}
 
 // Ui07b2b799cc25 says "%[1]d of %[2]d (too many regular candidates, search has been truncated)"
 // in the language of msgs.
@@ -658,7 +782,9 @@ func (msgs Messages) Ui07b2b799cc25() string {
 
 // Ui3e9536d70c01 says "%[1]d available"
 // in the language the app shows.
-func Ui3e9536d70c01() string { return In(i18n.Locale()).Ui3e9536d70c01() }
+func Ui3e9536d70c01() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3e9536d70c01() })
+}
 
 // Ui3e9536d70c01 says "%[1]d available"
 // in the language of msgs.
@@ -668,7 +794,9 @@ func (msgs Messages) Ui3e9536d70c01() string {
 
 // Ui4063ec8d3b9d says "%[1]d tools"
 // in the language the app shows.
-func Ui4063ec8d3b9d() string { return In(i18n.Locale()).Ui4063ec8d3b9d() }
+func Ui4063ec8d3b9d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4063ec8d3b9d() })
+}
 
 // Ui4063ec8d3b9d says "%[1]d tools"
 // in the language of msgs.
@@ -678,7 +806,9 @@ func (msgs Messages) Ui4063ec8d3b9d() string {
 
 // Ui12b208cd9209 says "%[1]d enabled · %[2]d available"
 // in the language the app shows.
-func Ui12b208cd9209() string { return In(i18n.Locale()).Ui12b208cd9209() }
+func Ui12b208cd9209() string {
+	return i18n.Say(func(l string) string { return In(l).Ui12b208cd9209() })
+}
 
 // Ui12b208cd9209 says "%[1]d enabled · %[2]d available"
 // in the language of msgs.
@@ -688,7 +818,9 @@ func (msgs Messages) Ui12b208cd9209() string {
 
 // UiBbc07ce898c9 says "%[1]d installed"
 // in the language the app shows.
-func UiBbc07ce898c9() string { return In(i18n.Locale()).UiBbc07ce898c9() }
+func UiBbc07ce898c9() string {
+	return i18n.Say(func(l string) string { return In(l).UiBbc07ce898c9() })
+}
 
 // UiBbc07ce898c9 says "%[1]d installed"
 // in the language of msgs.
@@ -698,7 +830,9 @@ func (msgs Messages) UiBbc07ce898c9() string {
 
 // UiC4507de2b6a0 says "%[1]d paths failed to be deleted"
 // in the language the app shows.
-func UiC4507de2b6a0() string { return In(i18n.Locale()).UiC4507de2b6a0() }
+func UiC4507de2b6a0() string {
+	return i18n.Say(func(l string) string { return In(l).UiC4507de2b6a0() })
+}
 
 // UiC4507de2b6a0 says "%[1]d paths failed to be deleted"
 // in the language of msgs.
@@ -708,7 +842,9 @@ func (msgs Messages) UiC4507de2b6a0() string {
 
 // UiC943aa6faa9c says "%[1]d questions"
 // in the language the app shows.
-func UiC943aa6faa9c() string { return In(i18n.Locale()).UiC943aa6faa9c() }
+func UiC943aa6faa9c() string {
+	return i18n.Say(func(l string) string { return In(l).UiC943aa6faa9c() })
+}
 
 // UiC943aa6faa9c says "%[1]d questions"
 // in the language of msgs.
@@ -718,7 +854,9 @@ func (msgs Messages) UiC943aa6faa9c() string {
 
 // UiE7b075bf273e says "%[1]d steps"
 // in the language the app shows.
-func UiE7b075bf273e() string { return In(i18n.Locale()).UiE7b075bf273e() }
+func UiE7b075bf273e() string {
+	return i18n.Say(func(l string) string { return In(l).UiE7b075bf273e() })
+}
 
 // UiE7b075bf273e says "%[1]d steps"
 // in the language of msgs.
@@ -728,7 +866,9 @@ func (msgs Messages) UiE7b075bf273e() string {
 
 // UiC6f2bc56ed30 says "%[1]d/%[2]d answered"
 // in the language the app shows.
-func UiC6f2bc56ed30() string { return In(i18n.Locale()).UiC6f2bc56ed30() }
+func UiC6f2bc56ed30() string {
+	return i18n.Say(func(l string) string { return In(l).UiC6f2bc56ed30() })
+}
 
 // UiC6f2bc56ed30 says "%[1]d/%[2]d answered"
 // in the language of msgs.
@@ -738,7 +878,9 @@ func (msgs Messages) UiC6f2bc56ed30() string {
 
 // Ui0aa722bc5e26 says "%[1]d/%[2]d steps"
 // in the language the app shows.
-func Ui0aa722bc5e26() string { return In(i18n.Locale()).Ui0aa722bc5e26() }
+func Ui0aa722bc5e26() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0aa722bc5e26() })
+}
 
 // Ui0aa722bc5e26 says "%[1]d/%[2]d steps"
 // in the language of msgs.
@@ -748,7 +890,9 @@ func (msgs Messages) Ui0aa722bc5e26() string {
 
 // UiAb94fcf19d8f says "%[1]d entries"
 // in the language the app shows.
-func UiAb94fcf19d8f() string { return In(i18n.Locale()).UiAb94fcf19d8f() }
+func UiAb94fcf19d8f() string {
+	return i18n.Say(func(l string) string { return In(l).UiAb94fcf19d8f() })
+}
 
 // UiAb94fcf19d8f says "%[1]d entries"
 // in the language of msgs.
@@ -758,7 +902,9 @@ func (msgs Messages) UiAb94fcf19d8f() string {
 
 // Ui18e91744dee8 says "%[1]s\n%[2]s · %[3]d Articles"
 // in the language the app shows.
-func Ui18e91744dee8() string { return In(i18n.Locale()).Ui18e91744dee8() }
+func Ui18e91744dee8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui18e91744dee8() })
+}
 
 // Ui18e91744dee8 says "%[1]s\n%[2]s · %[3]d Articles"
 // in the language of msgs.
@@ -768,7 +914,9 @@ func (msgs Messages) Ui18e91744dee8() string {
 
 // UiEe88319551c4 says "%[1]s · %[2]d images"
 // in the language the app shows.
-func UiEe88319551c4() string { return In(i18n.Locale()).UiEe88319551c4() }
+func UiEe88319551c4() string {
+	return i18n.Say(func(l string) string { return In(l).UiEe88319551c4() })
+}
 
 // UiEe88319551c4 says "%[1]s · %[2]d images"
 // in the language of msgs.
@@ -778,7 +926,9 @@ func (msgs Messages) UiEe88319551c4() string {
 
 // Ui5e10c036f6dc says "%[1]s · %[2]s · %[3]d/%[4]d tools enabled"
 // in the language the app shows.
-func Ui5e10c036f6dc() string { return In(i18n.Locale()).Ui5e10c036f6dc() }
+func Ui5e10c036f6dc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5e10c036f6dc() })
+}
 
 // Ui5e10c036f6dc says "%[1]s · %[2]s · %[3]d/%[4]d tools enabled"
 // in the language of msgs.
@@ -788,7 +938,9 @@ func (msgs Messages) Ui5e10c036f6dc() string {
 
 // Ui6ac93aa67f79 says "%[1]s · Input %[2]s · Output %[3]s tokens"
 // in the language the app shows.
-func Ui6ac93aa67f79() string { return In(i18n.Locale()).Ui6ac93aa67f79() }
+func Ui6ac93aa67f79() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6ac93aa67f79() })
+}
 
 // Ui6ac93aa67f79 says "%[1]s · Input %[2]s · Output %[3]s tokens"
 // in the language of msgs.
@@ -798,7 +950,9 @@ func (msgs Messages) Ui6ac93aa67f79() string {
 
 // UiF8281b99a472 says "%[1]s · Input %[2]s · Output %[3]s · %[4]s"
 // in the language the app shows.
-func UiF8281b99a472() string { return In(i18n.Locale()).UiF8281b99a472() }
+func UiF8281b99a472() string {
+	return i18n.Say(func(l string) string { return In(l).UiF8281b99a472() })
+}
 
 // UiF8281b99a472 says "%[1]s · Input %[2]s · Output %[3]s · %[4]s"
 // in the language of msgs.
@@ -808,7 +962,9 @@ func (msgs Messages) UiF8281b99a472() string {
 
 // UiD8c2e6638619 says "%[1]s · Input %[2]s · Output %[3]s · Total %[4]s tokens"
 // in the language the app shows.
-func UiD8c2e6638619() string { return In(i18n.Locale()).UiD8c2e6638619() }
+func UiD8c2e6638619() string {
+	return i18n.Say(func(l string) string { return In(l).UiD8c2e6638619() })
+}
 
 // UiD8c2e6638619 says "%[1]s · Input %[2]s · Output %[3]s · Total %[4]s tokens"
 // in the language of msgs.
@@ -818,7 +974,9 @@ func (msgs Messages) UiD8c2e6638619() string {
 
 // Ui347dfe980808 says "%[1]s cannot exceed %[2]d"
 // in the language the app shows.
-func Ui347dfe980808() string { return In(i18n.Locale()).Ui347dfe980808() }
+func Ui347dfe980808() string {
+	return i18n.Say(func(l string) string { return In(l).Ui347dfe980808() })
+}
 
 // Ui347dfe980808 says "%[1]s cannot exceed %[2]d"
 // in the language of msgs.
@@ -828,7 +986,9 @@ func (msgs Messages) Ui347dfe980808() string {
 
 // UiB888b327328f says "%[1]s must be a non-negative integer, you can use K or M suffix"
 // in the language the app shows.
-func UiB888b327328f() string { return In(i18n.Locale()).UiB888b327328f() }
+func UiB888b327328f() string {
+	return i18n.Say(func(l string) string { return In(l).UiB888b327328f() })
+}
 
 // UiB888b327328f says "%[1]s must be a non-negative integer, you can use K or M suffix"
 // in the language of msgs.
@@ -838,7 +998,9 @@ func (msgs Messages) UiB888b327328f() string {
 
 // UiC00079aa009f says "%[2]d sessions of %[1]s will be permanently deleted and cannot be recovered. Sessions that are running or compressed …"
 // in the language the app shows.
-func UiC00079aa009f() string { return In(i18n.Locale()).UiC00079aa009f() }
+func UiC00079aa009f() string {
+	return i18n.Say(func(l string) string { return In(l).UiC00079aa009f() })
+}
 
 // UiC00079aa009f says "%[2]d sessions of %[1]s will be permanently deleted and cannot be recovered. Sessions that are running or compressed …"
 // in the language of msgs.
@@ -848,7 +1010,9 @@ func (msgs Messages) UiC00079aa009f() string {
 
 // Ui3ea5d4475c2a says "%[1]s skill failed: %[2]s"
 // in the language the app shows.
-func Ui3ea5d4475c2a() string { return In(i18n.Locale()).Ui3ea5d4475c2a() }
+func Ui3ea5d4475c2a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3ea5d4475c2a() })
+}
 
 // Ui3ea5d4475c2a says "%[1]s skill failed: %[2]s"
 // in the language of msgs.
@@ -858,7 +1022,9 @@ func (msgs Messages) Ui3ea5d4475c2a() string {
 
 // UiF668c4be5fa7 says "%[1]s (keep the latest part)"
 // in the language the app shows.
-func UiF668c4be5fa7() string { return In(i18n.Locale()).UiF668c4be5fa7() }
+func UiF668c4be5fa7() string {
+	return i18n.Say(func(l string) string { return In(l).UiF668c4be5fa7() })
+}
 
 // UiF668c4be5fa7 says "%[1]s (keep the latest part)"
 // in the language of msgs.
@@ -868,7 +1034,9 @@ func (msgs Messages) UiF668c4be5fa7() string {
 
 // Ui4af12974a423 says "%[1]v items"
 // in the language the app shows.
-func Ui4af12974a423() string { return In(i18n.Locale()).Ui4af12974a423() }
+func Ui4af12974a423() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4af12974a423() })
+}
 
 // Ui4af12974a423 says "%[1]v items"
 // in the language of msgs.
@@ -878,7 +1046,9 @@ func (msgs Messages) Ui4af12974a423() string {
 
 // Ui984d80f82945 says "(no output)"
 // in the language the app shows.
-func Ui984d80f82945() string { return In(i18n.Locale()).Ui984d80f82945() }
+func Ui984d80f82945() string {
+	return i18n.Say(func(l string) string { return In(l).Ui984d80f82945() })
+}
 
 // Ui984d80f82945 says "(no output)"
 // in the language of msgs.
@@ -888,7 +1058,9 @@ func (msgs Messages) Ui984d80f82945() string {
 
 // Ui6a45e4a14a95 says "0 disables retries; the default is 6, with a maximum of 10."
 // in the language the app shows.
-func Ui6a45e4a14a95() string { return In(i18n.Locale()).Ui6a45e4a14a95() }
+func Ui6a45e4a14a95() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6a45e4a14a95() })
+}
 
 // Ui6a45e4a14a95 says "0 disables retries; the default is 6, with a maximum of 10."
 // in the language of msgs.
@@ -898,7 +1070,9 @@ func (msgs Messages) Ui6a45e4a14a95() string {
 
 // Ui0c878380d35c says "07:00–17:59 light, 18:00–06:59 dark."
 // in the language the app shows.
-func Ui0c878380d35c() string { return In(i18n.Locale()).Ui0c878380d35c() }
+func Ui0c878380d35c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0c878380d35c() })
+}
 
 // Ui0c878380d35c says "07:00–17:59 light, 18:00–06:59 dark."
 // in the language of msgs.
@@ -908,7 +1082,9 @@ func (msgs Messages) Ui0c878380d35c() string {
 
 // Ui12f48e4a62e1 says "@ Files and Directories"
 // in the language the app shows.
-func Ui12f48e4a62e1() string { return In(i18n.Locale()).Ui12f48e4a62e1() }
+func Ui12f48e4a62e1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui12f48e4a62e1() })
+}
 
 // Ui12f48e4a62e1 says "@ Files and Directories"
 // in the language of msgs.
@@ -918,7 +1094,9 @@ func (msgs Messages) Ui12f48e4a62e1() string {
 
 // Ui16a2008008a3 says "AI Reply"
 // in the language the app shows.
-func Ui16a2008008a3() string { return In(i18n.Locale()).Ui16a2008008a3() }
+func Ui16a2008008a3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui16a2008008a3() })
+}
 
 // Ui16a2008008a3 says "AI Reply"
 // in the language of msgs.
@@ -928,7 +1106,9 @@ func (msgs Messages) Ui16a2008008a3() string {
 
 // UiF8869f03a8d7 says "API Key authentication"
 // in the language the app shows.
-func UiF8869f03a8d7() string { return In(i18n.Locale()).UiF8869f03a8d7() }
+func UiF8869f03a8d7() string {
+	return i18n.Say(func(l string) string { return In(l).UiF8869f03a8d7() })
+}
 
 // UiF8869f03a8d7 says "API Key authentication"
 // in the language of msgs.
@@ -938,7 +1118,9 @@ func (msgs Messages) UiF8869f03a8d7() string {
 
 // Ui502c15998eac says "API Token Regenerated and saved"
 // in the language the app shows.
-func Ui502c15998eac() string { return In(i18n.Locale()).Ui502c15998eac() }
+func Ui502c15998eac() string {
+	return i18n.Say(func(l string) string { return In(l).Ui502c15998eac() })
+}
 
 // Ui502c15998eac says "API Token Regenerated and saved"
 // in the language of msgs.
@@ -948,7 +1130,9 @@ func (msgs Messages) Ui502c15998eac() string {
 
 // Ui59e78838e1d5 says "API Service"
 // in the language the app shows.
-func Ui59e78838e1d5() string { return In(i18n.Locale()).Ui59e78838e1d5() }
+func Ui59e78838e1d5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui59e78838e1d5() })
+}
 
 // Ui59e78838e1d5 says "API Service"
 // in the language of msgs.
@@ -958,7 +1142,9 @@ func (msgs Messages) Ui59e78838e1d5() string {
 
 // UiE4e08a8622a3 says "API service has been closed"
 // in the language the app shows.
-func UiE4e08a8622a3() string { return In(i18n.Locale()).UiE4e08a8622a3() }
+func UiE4e08a8622a3() string {
+	return i18n.Say(func(l string) string { return In(l).UiE4e08a8622a3() })
+}
 
 // UiE4e08a8622a3 says "API service has been closed"
 // in the language of msgs.
@@ -968,7 +1154,9 @@ func (msgs Messages) UiE4e08a8622a3() string {
 
 // Ui1bab5e98a2d4 says "API service has been started"
 // in the language the app shows.
-func Ui1bab5e98a2d4() string { return In(i18n.Locale()).Ui1bab5e98a2d4() }
+func Ui1bab5e98a2d4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1bab5e98a2d4() })
+}
 
 // Ui1bab5e98a2d4 says "API service has been started"
 // in the language of msgs.
@@ -978,7 +1166,9 @@ func (msgs Messages) Ui1bab5e98a2d4() string {
 
 // UiF929507576a3 says "API status has been refreshed"
 // in the language the app shows.
-func UiF929507576a3() string { return In(i18n.Locale()).UiF929507576a3() }
+func UiF929507576a3() string {
+	return i18n.Say(func(l string) string { return In(l).UiF929507576a3() })
+}
 
 // UiF929507576a3 says "API status has been refreshed"
 // in the language of msgs.
@@ -988,7 +1178,9 @@ func (msgs Messages) UiF929507576a3() string {
 
 // UiC42c07f7d2c7 says "API port"
 // in the language the app shows.
-func UiC42c07f7d2c7() string { return In(i18n.Locale()).UiC42c07f7d2c7() }
+func UiC42c07f7d2c7() string {
+	return i18n.Say(func(l string) string { return In(l).UiC42c07f7d2c7() })
+}
 
 // UiC42c07f7d2c7 says "API port"
 // in the language of msgs.
@@ -998,7 +1190,9 @@ func (msgs Messages) UiC42c07f7d2c7() string {
 
 // Ui54a456e90607 says "API settings saved"
 // in the language the app shows.
-func Ui54a456e90607() string { return In(i18n.Locale()).Ui54a456e90607() }
+func Ui54a456e90607() string {
+	return i18n.Say(func(l string) string { return In(l).Ui54a456e90607() })
+}
 
 // Ui54a456e90607 says "API settings saved"
 // in the language of msgs.
@@ -1008,7 +1202,9 @@ func (msgs Messages) Ui54a456e90607() string {
 
 // UiA4ef2012bdd1 says "Ally Native · Click to open"
 // in the language the app shows.
-func UiA4ef2012bdd1() string { return In(i18n.Locale()).UiA4ef2012bdd1() }
+func UiA4ef2012bdd1() string {
+	return i18n.Say(func(l string) string { return In(l).UiA4ef2012bdd1() })
+}
 
 // UiA4ef2012bdd1 says "Ally Native · Click to open"
 // in the language of msgs.
@@ -1018,7 +1214,9 @@ func (msgs Messages) UiA4ef2012bdd1() string {
 
 // Ui7fc03e9f1883 says "Ally built-in tools"
 // in the language the app shows.
-func Ui7fc03e9f1883() string { return In(i18n.Locale()).Ui7fc03e9f1883() }
+func Ui7fc03e9f1883() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7fc03e9f1883() })
+}
 
 // Ui7fc03e9f1883 says "Ally built-in tools"
 // in the language of msgs.
@@ -1028,7 +1226,9 @@ func (msgs Messages) Ui7fc03e9f1883() string {
 
 // Ui24ddd9ecc968 says "Ally Pet News"
 // in the language the app shows.
-func Ui24ddd9ecc968() string { return In(i18n.Locale()).Ui24ddd9ecc968() }
+func Ui24ddd9ecc968() string {
+	return i18n.Say(func(l string) string { return In(l).Ui24ddd9ecc968() })
+}
 
 // Ui24ddd9ecc968 says "Ally Pet News"
 // in the language of msgs.
@@ -1038,7 +1238,9 @@ func (msgs Messages) Ui24ddd9ecc968() string {
 
 // UiC4e1b3b1b711 says "Ally Desktop Pet"
 // in the language the app shows.
-func UiC4e1b3b1b711() string { return In(i18n.Locale()).UiC4e1b3b1b711() }
+func UiC4e1b3b1b711() string {
+	return i18n.Say(func(l string) string { return In(l).UiC4e1b3b1b711() })
+}
 
 // UiC4e1b3b1b711 says "Ally Desktop Pet"
 // in the language of msgs.
@@ -1048,7 +1250,9 @@ func (msgs Messages) UiC4e1b3b1b711() string {
 
 // UiEbe4b2cf53a9 says "Ally needs your input"
 // in the language the app shows.
-func UiEbe4b2cf53a9() string { return In(i18n.Locale()).UiEbe4b2cf53a9() }
+func UiEbe4b2cf53a9() string {
+	return i18n.Say(func(l string) string { return In(l).UiEbe4b2cf53a9() })
+}
 
 // UiEbe4b2cf53a9 says "Ally needs your input"
 // in the language of msgs.
@@ -1058,7 +1262,9 @@ func (msgs Messages) UiEbe4b2cf53a9() string {
 
 // Ui7ad2f070d47e says "AllyAgent (default)"
 // in the language the app shows.
-func Ui7ad2f070d47e() string { return In(i18n.Locale()).Ui7ad2f070d47e() }
+func Ui7ad2f070d47e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7ad2f070d47e() })
+}
 
 // Ui7ad2f070d47e says "AllyAgent (default)"
 // in the language of msgs.
@@ -1068,7 +1274,9 @@ func (msgs Messages) Ui7ad2f070d47e() string {
 
 // UiE7f723ef4bd4 says "ChatGPT model"
 // in the language the app shows.
-func UiE7f723ef4bd4() string { return In(i18n.Locale()).UiE7f723ef4bd4() }
+func UiE7f723ef4bd4() string {
+	return i18n.Say(func(l string) string { return In(l).UiE7f723ef4bd4() })
+}
 
 // UiE7f723ef4bd4 says "ChatGPT model"
 // in the language of msgs.
@@ -1078,7 +1286,9 @@ func (msgs Messages) UiE7f723ef4bd4() string {
 
 // Ui08d93a0408c6 says "ChatGPT Login"
 // in the language the app shows.
-func Ui08d93a0408c6() string { return In(i18n.Locale()).Ui08d93a0408c6() }
+func Ui08d93a0408c6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui08d93a0408c6() })
+}
 
 // Ui08d93a0408c6 says "ChatGPT Login"
 // in the language of msgs.
@@ -1088,7 +1298,9 @@ func (msgs Messages) Ui08d93a0408c6() string {
 
 // Ui1dcf32a35486 says "ChatGPT account"
 // in the language the app shows.
-func Ui1dcf32a35486() string { return In(i18n.Locale()).Ui1dcf32a35486() }
+func Ui1dcf32a35486() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1dcf32a35486() })
+}
 
 // Ui1dcf32a35486 says "ChatGPT account"
 // in the language of msgs.
@@ -1098,7 +1310,9 @@ func (msgs Messages) Ui1dcf32a35486() string {
 
 // Ui97eb959cabba says "Claude Orange Blossom Girl"
 // in the language the app shows.
-func Ui97eb959cabba() string { return In(i18n.Locale()).Ui97eb959cabba() }
+func Ui97eb959cabba() string {
+	return i18n.Say(func(l string) string { return In(l).Ui97eb959cabba() })
+}
 
 // Ui97eb959cabba says "Claude Orange Blossom Girl"
 // in the language of msgs.
@@ -1108,7 +1322,9 @@ func (msgs Messages) Ui97eb959cabba() string {
 
 // Ui3feb27ef0ec3 says "Ctrl+C copies the focused file, Ctrl+V pastes it into the focused directory (the file line is its parent directory)"
 // in the language the app shows.
-func Ui3feb27ef0ec3() string { return In(i18n.Locale()).Ui3feb27ef0ec3() }
+func Ui3feb27ef0ec3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3feb27ef0ec3() })
+}
 
 // Ui3feb27ef0ec3 says "Ctrl+C copies the focused file, Ctrl+V pastes it into the focused directory (the file line is its parent directory)"
 // in the language of msgs.
@@ -1118,7 +1334,9 @@ func (msgs Messages) Ui3feb27ef0ec3() string {
 
 // Ui6013bc75aec3 says "Ctrl+S Save the current file (with version verification)"
 // in the language the app shows.
-func Ui6013bc75aec3() string { return In(i18n.Locale()).Ui6013bc75aec3() }
+func Ui6013bc75aec3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6013bc75aec3() })
+}
 
 // Ui6013bc75aec3 says "Ctrl+S Save the current file (with version verification)"
 // in the language of msgs.
@@ -1128,7 +1346,9 @@ func (msgs Messages) Ui6013bc75aec3() string {
 
 // Ui25ad3d4ecdd9 says "Ctrl+Space completion, hover to view symbol information, F12 / ⌘ or Ctrl+click to jump to Go definition"
 // in the language the app shows.
-func Ui25ad3d4ecdd9() string { return In(i18n.Locale()).Ui25ad3d4ecdd9() }
+func Ui25ad3d4ecdd9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui25ad3d4ecdd9() })
+}
 
 // Ui25ad3d4ecdd9 says "Ctrl+Space completion, hover to view symbol information, F12 / ⌘ or Ctrl+click to jump to Go definition"
 // in the language of msgs.
@@ -1138,7 +1358,9 @@ func (msgs Messages) Ui25ad3d4ecdd9() string {
 
 // UiC5041b3ed502 says "DeepSeek Maid"
 // in the language the app shows.
-func UiC5041b3ed502() string { return In(i18n.Locale()).UiC5041b3ed502() }
+func UiC5041b3ed502() string {
+	return i18n.Say(func(l string) string { return In(l).UiC5041b3ed502() })
+}
 
 // UiC5041b3ed502 says "DeepSeek Maid"
 // in the language of msgs.
@@ -1148,7 +1370,9 @@ func (msgs Messages) UiC5041b3ed502() string {
 
 // Ui04bb32e64797 says "Endpoint is not a valid URL and the model list address cannot be derived."
 // in the language the app shows.
-func Ui04bb32e64797() string { return In(i18n.Locale()).Ui04bb32e64797() }
+func Ui04bb32e64797() string {
+	return i18n.Say(func(l string) string { return In(l).Ui04bb32e64797() })
+}
 
 // Ui04bb32e64797 says "Endpoint is not a valid URL and the model list address cannot be derived."
 // in the language of msgs.
@@ -1158,7 +1382,9 @@ func (msgs Messages) Ui04bb32e64797() string {
 
 // UiE190c572bccf says "Endpoint must be a valid http:// or https:// URL, and cannot contain username and password"
 // in the language the app shows.
-func UiE190c572bccf() string { return In(i18n.Locale()).UiE190c572bccf() }
+func UiE190c572bccf() string {
+	return i18n.Say(func(l string) string { return In(l).UiE190c572bccf() })
+}
 
 // UiE190c572bccf says "Endpoint must be a valid http:// or https:// URL, and cannot contain username and password"
 // in the language of msgs.
@@ -1168,7 +1394,9 @@ func (msgs Messages) UiE190c572bccf() string {
 
 // Ui3177d30c05df says "The Endpoint check will not upload the recording; after passing it, the microphone recording test can be started."
 // in the language the app shows.
-func Ui3177d30c05df() string { return In(i18n.Locale()).Ui3177d30c05df() }
+func Ui3177d30c05df() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3177d30c05df() })
+}
 
 // Ui3177d30c05df says "The Endpoint check will not upload the recording; after passing it, the microphone recording test can be started."
 // in the language of msgs.
@@ -1178,7 +1406,9 @@ func (msgs Messages) Ui3177d30c05df() string {
 
 // Ui99fc5d5e5436 says "Endpoint check failed:"
 // in the language the app shows.
-func Ui99fc5d5e5436() string { return In(i18n.Locale()).Ui99fc5d5e5436() }
+func Ui99fc5d5e5436() string {
+	return i18n.Say(func(l string) string { return In(l).Ui99fc5d5e5436() })
+}
 
 // Ui99fc5d5e5436 says "Endpoint check failed:"
 // in the language of msgs.
@@ -1188,7 +1418,9 @@ func (msgs Messages) Ui99fc5d5e5436() string {
 
 // Ui843d1b58904a says "Endpoint returns HTTP 404: There is no corresponding route for HEAD/POST, please confirm the path (such as /v1/audio/…"
 // in the language the app shows.
-func Ui843d1b58904a() string { return In(i18n.Locale()).Ui843d1b58904a() }
+func Ui843d1b58904a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui843d1b58904a() })
+}
 
 // Ui843d1b58904a says "Endpoint returns HTTP 404: There is no corresponding route for HEAD/POST, please confirm the path (such as /v1/audio/…"
 // in the language of msgs.
@@ -1198,7 +1430,9 @@ func (msgs Messages) Ui843d1b58904a() string {
 
 // UiF7df82205169 says "GLM Fox Maid"
 // in the language the app shows.
-func UiF7df82205169() string { return In(i18n.Locale()).UiF7df82205169() }
+func UiF7df82205169() string {
+	return i18n.Say(func(l string) string { return In(l).UiF7df82205169() })
+}
 
 // UiF7df82205169 says "GLM Fox Maid"
 // in the language of msgs.
@@ -1208,7 +1442,9 @@ func (msgs Messages) UiF7df82205169() string {
 
 // Ui877d6a7cea39 says "GPT Dragon Girl"
 // in the language the app shows.
-func Ui877d6a7cea39() string { return In(i18n.Locale()).Ui877d6a7cea39() }
+func Ui877d6a7cea39() string {
+	return i18n.Say(func(l string) string { return In(l).Ui877d6a7cea39() })
+}
 
 // Ui877d6a7cea39 says "GPT Dragon Girl"
 // in the language of msgs.
@@ -1218,7 +1454,9 @@ func (msgs Messages) Ui877d6a7cea39() string {
 
 // Ui3baaa4013c88 says "Gemini Star Cat Girl"
 // in the language the app shows.
-func Ui3baaa4013c88() string { return In(i18n.Locale()).Ui3baaa4013c88() }
+func Ui3baaa4013c88() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3baaa4013c88() })
+}
 
 // Ui3baaa4013c88 says "Gemini Star Cat Girl"
 // in the language of msgs.
@@ -1228,7 +1466,9 @@ func (msgs Messages) Ui3baaa4013c88() string {
 
 // UiBf4855dc0e88 says "Git Bash path"
 // in the language the app shows.
-func UiBf4855dc0e88() string { return In(i18n.Locale()).UiBf4855dc0e88() }
+func UiBf4855dc0e88() string {
+	return i18n.Say(func(l string) string { return In(l).UiBf4855dc0e88() })
+}
 
 // UiBf4855dc0e88 says "Git Bash path"
 // in the language of msgs.
@@ -1238,7 +1478,9 @@ func (msgs Messages) UiBf4855dc0e88() string {
 
 // UiCd585c790a55 says "Git changes"
 // in the language the app shows.
-func UiCd585c790a55() string { return In(i18n.Locale()).UiCd585c790a55() }
+func UiCd585c790a55() string {
+	return i18n.Say(func(l string) string { return In(l).UiCd585c790a55() })
+}
 
 // UiCd585c790a55 says "Git changes"
 // in the language of msgs.
@@ -1248,7 +1490,9 @@ func (msgs Messages) UiCd585c790a55() string {
 
 // Ui93bdebaf65b0 says "Git changes refreshed"
 // in the language the app shows.
-func Ui93bdebaf65b0() string { return In(i18n.Locale()).Ui93bdebaf65b0() }
+func Ui93bdebaf65b0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui93bdebaf65b0() })
+}
 
 // Ui93bdebaf65b0 says "Git changes refreshed"
 // in the language of msgs.
@@ -1258,7 +1502,9 @@ func (msgs Messages) Ui93bdebaf65b0() string {
 
 // UiBa06a9a6ace9 says "HTML preview result exceeds 2 MB limit"
 // in the language the app shows.
-func UiBa06a9a6ace9() string { return In(i18n.Locale()).UiBa06a9a6ace9() }
+func UiBa06a9a6ace9() string {
+	return i18n.Say(func(l string) string { return In(l).UiBa06a9a6ace9() })
+}
 
 // UiBa06a9a6ace9 says "HTML preview result exceeds 2 MB limit"
 // in the language of msgs.
@@ -1268,7 +1514,9 @@ func (msgs Messages) UiBa06a9a6ace9() string {
 
 // Ui5b27e8186040 says "HTML preview missing head node"
 // in the language the app shows.
-func Ui5b27e8186040() string { return In(i18n.Locale()).Ui5b27e8186040() }
+func Ui5b27e8186040() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5b27e8186040() })
+}
 
 // Ui5b27e8186040 says "HTML preview missing head node"
 // in the language of msgs.
@@ -1278,7 +1526,9 @@ func (msgs Messages) Ui5b27e8186040() string {
 
 // Ui6d39dd3b32a0 says "HTML preview exceeds 2 MB limit"
 // in the language the app shows.
-func Ui6d39dd3b32a0() string { return In(i18n.Locale()).Ui6d39dd3b32a0() }
+func Ui6d39dd3b32a0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6d39dd3b32a0() })
+}
 
 // Ui6d39dd3b32a0 says "HTML preview exceeds 2 MB limit"
 // in the language of msgs.
@@ -1288,7 +1538,9 @@ func (msgs Messages) Ui6d39dd3b32a0() string {
 
 // UiD322a387227a says "HTTP Request"
 // in the language the app shows.
-func UiD322a387227a() string { return In(i18n.Locale()).UiD322a387227a() }
+func UiD322a387227a() string {
+	return i18n.Say(func(l string) string { return In(l).UiD322a387227a() })
+}
 
 // UiD322a387227a says "HTTP Request"
 // in the language of msgs.
@@ -1298,7 +1550,9 @@ func (msgs Messages) UiD322a387227a() string {
 
 // Ui905fd891ddf0 says "JSON object also supports KEY=value per row."
 // in the language the app shows.
-func Ui905fd891ddf0() string { return In(i18n.Locale()).Ui905fd891ddf0() }
+func Ui905fd891ddf0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui905fd891ddf0() })
+}
 
 // Ui905fd891ddf0 says "JSON object also supports KEY=value per row."
 // in the language of msgs.
@@ -1308,7 +1562,9 @@ func (msgs Messages) Ui905fd891ddf0() string {
 
 // Ui053206f0809c says "JSON object, also supports Key:Value per row."
 // in the language the app shows.
-func Ui053206f0809c() string { return In(i18n.Locale()).Ui053206f0809c() }
+func Ui053206f0809c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui053206f0809c() })
+}
 
 // Ui053206f0809c says "JSON object, also supports Key:Value per row."
 // in the language of msgs.
@@ -1318,7 +1574,9 @@ func (msgs Messages) Ui053206f0809c() string {
 
 // Ui1d00d2c68c0c says "Java Syntax"
 // in the language the app shows.
-func Ui1d00d2c68c0c() string { return In(i18n.Locale()).Ui1d00d2c68c0c() }
+func Ui1d00d2c68c0c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1d00d2c68c0c() })
+}
 
 // Ui1d00d2c68c0c says "Java Syntax"
 // in the language of msgs.
@@ -1328,7 +1586,9 @@ func (msgs Messages) Ui1d00d2c68c0c() string {
 
 // Ui3f436cc9056b says "JavaScript syntax"
 // in the language the app shows.
-func Ui3f436cc9056b() string { return In(i18n.Locale()).Ui3f436cc9056b() }
+func Ui3f436cc9056b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3f436cc9056b() })
+}
 
 // Ui3f436cc9056b says "JavaScript syntax"
 // in the language of msgs.
@@ -1338,7 +1598,9 @@ func (msgs Messages) Ui3f436cc9056b() string {
 
 // UiFcc0e52ba0f5 says "LLM full text summary (default)"
 // in the language the app shows.
-func UiFcc0e52ba0f5() string { return In(i18n.Locale()).UiFcc0e52ba0f5() }
+func UiFcc0e52ba0f5() string {
+	return i18n.Say(func(l string) string { return In(l).UiFcc0e52ba0f5() })
+}
 
 // UiFcc0e52ba0f5 says "LLM full text summary (default)"
 // in the language of msgs.
@@ -1348,7 +1610,9 @@ func (msgs Messages) UiFcc0e52ba0f5() string {
 
 // Ui83369b6205d0 says "Number of LLM request retries"
 // in the language the app shows.
-func Ui83369b6205d0() string { return In(i18n.Locale()).Ui83369b6205d0() }
+func Ui83369b6205d0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui83369b6205d0() })
+}
 
 // Ui83369b6205d0 says "Number of LLM request retries"
 // in the language of msgs.
@@ -1358,7 +1622,9 @@ func (msgs Messages) Ui83369b6205d0() string {
 
 // Ui46f58da219aa says "MCP list has been refreshed"
 // in the language the app shows.
-func Ui46f58da219aa() string { return In(i18n.Locale()).Ui46f58da219aa() }
+func Ui46f58da219aa() string {
+	return i18n.Say(func(l string) string { return In(l).Ui46f58da219aa() })
+}
 
 // Ui46f58da219aa says "MCP list has been refreshed"
 // in the language of msgs.
@@ -1368,7 +1634,9 @@ func (msgs Messages) Ui46f58da219aa() string {
 
 // Ui6b3549933571 says "MCP Service"
 // in the language the app shows.
-func Ui6b3549933571() string { return In(i18n.Locale()).Ui6b3549933571() }
+func Ui6b3549933571() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6b3549933571() })
+}
 
 // Ui6b3549933571 says "MCP Service"
 // in the language of msgs.
@@ -1378,7 +1646,9 @@ func (msgs Messages) Ui6b3549933571() string {
 
 // UiA203f86cf6a6 says "MCP Server"
 // in the language the app shows.
-func UiA203f86cf6a6() string { return In(i18n.Locale()).UiA203f86cf6a6() }
+func UiA203f86cf6a6() string {
+	return i18n.Say(func(l string) string { return In(l).UiA203f86cf6a6() })
+}
 
 // UiA203f86cf6a6 says "MCP Server"
 // in the language of msgs.
@@ -1388,7 +1658,9 @@ func (msgs Messages) UiA203f86cf6a6() string {
 
 // UiFd130b81b26e says "MCP status"
 // in the language the app shows.
-func UiFd130b81b26e() string { return In(i18n.Locale()).UiFd130b81b26e() }
+func UiFd130b81b26e() string {
+	return i18n.Say(func(l string) string { return In(l).UiFd130b81b26e() })
+}
 
 // UiFd130b81b26e says "MCP status"
 // in the language of msgs.
@@ -1398,7 +1670,9 @@ func (msgs Messages) UiFd130b81b26e() string {
 
 // Ui139d5160fec7 says "MCP configuration has changed during editing, please refresh and try again"
 // in the language the app shows.
-func Ui139d5160fec7() string { return In(i18n.Locale()).Ui139d5160fec7() }
+func Ui139d5160fec7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui139d5160fec7() })
+}
 
 // Ui139d5160fec7 says "MCP configuration has changed during editing, please refresh and try again"
 // in the language of msgs.
@@ -1408,7 +1682,9 @@ func (msgs Messages) Ui139d5160fec7() string {
 
 // Ui53e978e25e67 says "MCP configuration saved"
 // in the language the app shows.
-func Ui53e978e25e67() string { return In(i18n.Locale()).Ui53e978e25e67() }
+func Ui53e978e25e67() string {
+	return i18n.Say(func(l string) string { return In(l).Ui53e978e25e67() })
+}
 
 // Ui53e978e25e67 says "MCP configuration saved"
 // in the language of msgs.
@@ -1418,7 +1694,9 @@ func (msgs Messages) Ui53e978e25e67() string {
 
 // UiA376cd33d914 says "Markdown can switch preview, and pictures can be previewed directly"
 // in the language the app shows.
-func UiA376cd33d914() string { return In(i18n.Locale()).UiA376cd33d914() }
+func UiA376cd33d914() string {
+	return i18n.Say(func(l string) string { return In(l).UiA376cd33d914() })
+}
 
 // UiA376cd33d914 says "Markdown can switch preview, and pictures can be previewed directly"
 // in the language of msgs.
@@ -1428,7 +1706,9 @@ func (msgs Messages) UiA376cd33d914() string {
 
 // Ui040563c9c5bb says "Markdown preview exceeds the 2 MB limit, you can use \"System Open\" to view the full text."
 // in the language the app shows.
-func Ui040563c9c5bb() string { return In(i18n.Locale()).Ui040563c9c5bb() }
+func Ui040563c9c5bb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui040563c9c5bb() })
+}
 
 // Ui040563c9c5bb says "Markdown preview exceeds the 2 MB limit, you can use \"System Open\" to view the full text."
 // in the language of msgs.
@@ -1438,7 +1718,9 @@ func (msgs Messages) Ui040563c9c5bb() string {
 
 // Ui2a0d41065407 says "Mermaid diagram"
 // in the language the app shows.
-func Ui2a0d41065407() string { return In(i18n.Locale()).Ui2a0d41065407() }
+func Ui2a0d41065407() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2a0d41065407() })
+}
 
 // Ui2a0d41065407 says "Mermaid diagram"
 // in the language of msgs.
@@ -1448,7 +1730,9 @@ func (msgs Messages) Ui2a0d41065407() string {
 
 // Ui269c243dcb57 says "OpenAI format chat/completions (non-real-time)"
 // in the language the app shows.
-func Ui269c243dcb57() string { return In(i18n.Locale()).Ui269c243dcb57() }
+func Ui269c243dcb57() string {
+	return i18n.Say(func(l string) string { return In(l).Ui269c243dcb57() })
+}
 
 // Ui269c243dcb57 says "OpenAI format chat/completions (non-real-time)"
 // in the language of msgs.
@@ -1458,7 +1742,9 @@ func (msgs Messages) Ui269c243dcb57() string {
 
 // Ui6b43a76506f9 says "OpenAI format (multipart upload)"
 // in the language the app shows.
-func Ui6b43a76506f9() string { return In(i18n.Locale()).Ui6b43a76506f9() }
+func Ui6b43a76506f9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6b43a76506f9() })
+}
 
 // Ui6b43a76506f9 says "OpenAI format (multipart upload)"
 // in the language of msgs.
@@ -1468,7 +1754,9 @@ func (msgs Messages) Ui6b43a76506f9() string {
 
 // UiDba44e1c9bde says "Python syntax"
 // in the language the app shows.
-func UiDba44e1c9bde() string { return In(i18n.Locale()).UiDba44e1c9bde() }
+func UiDba44e1c9bde() string {
+	return i18n.Say(func(l string) string { return In(l).UiDba44e1c9bde() })
+}
 
 // UiDba44e1c9bde says "Python syntax"
 // in the language of msgs.
@@ -1478,7 +1766,9 @@ func (msgs Messages) UiDba44e1c9bde() string {
 
 // Ui69d0450165bb says "SKILL.md content"
 // in the language the app shows.
-func Ui69d0450165bb() string { return In(i18n.Locale()).Ui69d0450165bb() }
+func Ui69d0450165bb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui69d0450165bb() })
+}
 
 // Ui69d0450165bb says "SKILL.md content"
 // in the language of msgs.
@@ -1488,7 +1778,9 @@ func (msgs Messages) Ui69d0450165bb() string {
 
 // Ui0fa1962dc9e5 says "SSH list has been refreshed"
 // in the language the app shows.
-func Ui0fa1962dc9e5() string { return In(i18n.Locale()).Ui0fa1962dc9e5() }
+func Ui0fa1962dc9e5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0fa1962dc9e5() })
+}
 
 // Ui0fa1962dc9e5 says "SSH list has been refreshed"
 // in the language of msgs.
@@ -1498,7 +1790,9 @@ func (msgs Messages) Ui0fa1962dc9e5() string {
 
 // UiSshRemotePlatforms says "Supported remote systems"
 // in the language the app shows.
-func UiSshRemotePlatforms() string { return In(i18n.Locale()).UiSshRemotePlatforms() }
+func UiSshRemotePlatforms() string {
+	return i18n.Say(func(l string) string { return In(l).UiSshRemotePlatforms() })
+}
 
 // UiSshRemotePlatforms says "Supported remote systems"
 // in the language of msgs.
@@ -1508,7 +1802,9 @@ func (msgs Messages) UiSshRemotePlatforms() string {
 
 // Ui38013d5034de says "SSH Authorization"
 // in the language the app shows.
-func Ui38013d5034de() string { return In(i18n.Locale()).Ui38013d5034de() }
+func Ui38013d5034de() string {
+	return i18n.Say(func(l string) string { return In(l).Ui38013d5034de() })
+}
 
 // Ui38013d5034de says "SSH Authorization"
 // in the language of msgs.
@@ -1518,7 +1814,9 @@ func (msgs Messages) Ui38013d5034de() string {
 
 // Ui394abce4fd8b says "SSH connectivity test failed:"
 // in the language the app shows.
-func Ui394abce4fd8b() string { return In(i18n.Locale()).Ui394abce4fd8b() }
+func Ui394abce4fd8b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui394abce4fd8b() })
+}
 
 // Ui394abce4fd8b says "SSH connectivity test failed:"
 // in the language of msgs.
@@ -1528,7 +1826,9 @@ func (msgs Messages) Ui394abce4fd8b() string {
 
 // Ui824811a560c0 says "SSH connectivity test passed"
 // in the language the app shows.
-func Ui824811a560c0() string { return In(i18n.Locale()).Ui824811a560c0() }
+func Ui824811a560c0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui824811a560c0() })
+}
 
 // Ui824811a560c0 says "SSH connectivity test passed"
 // in the language of msgs.
@@ -1538,7 +1838,9 @@ func (msgs Messages) Ui824811a560c0() string {
 
 // Ui9b48013dbc72 says "SVG preview exceeds 2 MB limit"
 // in the language the app shows.
-func Ui9b48013dbc72() string { return In(i18n.Locale()).Ui9b48013dbc72() }
+func Ui9b48013dbc72() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9b48013dbc72() })
+}
 
 // Ui9b48013dbc72 says "SVG preview exceeds 2 MB limit"
 // in the language of msgs.
@@ -1548,7 +1850,9 @@ func (msgs Messages) Ui9b48013dbc72() string {
 
 // UiD5f64e9e5d4c says "Token Parameters"
 // in the language the app shows.
-func UiD5f64e9e5d4c() string { return In(i18n.Locale()).UiD5f64e9e5d4c() }
+func UiD5f64e9e5d4c() string {
+	return i18n.Say(func(l string) string { return In(l).UiD5f64e9e5d4c() })
+}
 
 // UiD5f64e9e5d4c says "Token Parameters"
 // in the language of msgs.
@@ -1558,7 +1862,9 @@ func (msgs Messages) UiD5f64e9e5d4c() string {
 
 // Ui7de8c200996c says "Token Copied"
 // in the language the app shows.
-func Ui7de8c200996c() string { return In(i18n.Locale()).Ui7de8c200996c() }
+func Ui7de8c200996c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7de8c200996c() })
+}
 
 // Ui7de8c200996c says "Token Copied"
 // in the language of msgs.
@@ -1568,7 +1874,9 @@ func (msgs Messages) Ui7de8c200996c() string {
 
 // UiAddf3a5d55fd says "Vue/TypeScript syntax"
 // in the language the app shows.
-func UiAddf3a5d55fd() string { return In(i18n.Locale()).UiAddf3a5d55fd() }
+func UiAddf3a5d55fd() string {
+	return i18n.Say(func(l string) string { return In(l).UiAddf3a5d55fd() })
+}
 
 // UiAddf3a5d55fd says "Vue/TypeScript syntax"
 // in the language of msgs.
@@ -1578,7 +1886,9 @@ func (msgs Messages) UiAddf3a5d55fd() string {
 
 // Ui95b75c44ddb6 says "append(s []T, values ...T) []T\nAppend elements to the slice and return the possibly expanded slice."
 // in the language the app shows.
-func Ui95b75c44ddb6() string { return In(i18n.Locale()).Ui95b75c44ddb6() }
+func Ui95b75c44ddb6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui95b75c44ddb6() })
+}
 
 // Ui95b75c44ddb6 says "append(s []T, values ...T) []T\nAppend elements to the slice and return the possibly expanded slice."
 // in the language of msgs.
@@ -1588,7 +1898,9 @@ func (msgs Messages) Ui95b75c44ddb6() string {
 
 // UiEd64480566b9 says "cap(v) int\nReturns the capacity of an array, slice, channel, or array of pointers."
 // in the language the app shows.
-func UiEd64480566b9() string { return In(i18n.Locale()).UiEd64480566b9() }
+func UiEd64480566b9() string {
+	return i18n.Say(func(l string) string { return In(l).UiEd64480566b9() })
+}
 
 // UiEd64480566b9 says "cap(v) int\nReturns the capacity of an array, slice, channel, or array of pointers."
 // in the language of msgs.
@@ -1598,7 +1910,9 @@ func (msgs Messages) UiEd64480566b9() string {
 
 // Ui569d4451180c says "card-action-details-"
 // in the language the app shows.
-func Ui569d4451180c() string { return In(i18n.Locale()).Ui569d4451180c() }
+func Ui569d4451180c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui569d4451180c() })
+}
 
 // Ui569d4451180c says "card-action-details-"
 // in the language of msgs.
@@ -1608,7 +1922,9 @@ func (msgs Messages) Ui569d4451180c() string {
 
 // UiDff21caf637a says "clear(m) / clear(s)\nClears the map, or sets slice elements to zero values."
 // in the language the app shows.
-func UiDff21caf637a() string { return In(i18n.Locale()).UiDff21caf637a() }
+func UiDff21caf637a() string {
+	return i18n.Say(func(l string) string { return In(l).UiDff21caf637a() })
+}
 
 // UiDff21caf637a says "clear(m) / clear(s)\nClears the map, or sets slice elements to zero values."
 // in the language of msgs.
@@ -1618,7 +1934,9 @@ func (msgs Messages) UiDff21caf637a() string {
 
 // UiC98d2c2b4657 says "close(ch)\nCloses the channel; the receiver can determine whether the channel has been closed through the second retur…"
 // in the language the app shows.
-func UiC98d2c2b4657() string { return In(i18n.Locale()).UiC98d2c2b4657() }
+func UiC98d2c2b4657() string {
+	return i18n.Say(func(l string) string { return In(l).UiC98d2c2b4657() })
+}
 
 // UiC98d2c2b4657 says "close(ch)\nCloses the channel; the receiver can determine whether the channel has been closed through the second retur…"
 // in the language of msgs.
@@ -1628,7 +1946,9 @@ func (msgs Messages) UiC98d2c2b4657() string {
 
 // Ui989fa8924841 says "copy(dst, src) int\nCopies the slice element and returns the actual number copied."
 // in the language the app shows.
-func Ui989fa8924841() string { return In(i18n.Locale()).Ui989fa8924841() }
+func Ui989fa8924841() string {
+	return i18n.Say(func(l string) string { return In(l).Ui989fa8924841() })
+}
 
 // Ui989fa8924841 says "copy(dst, src) int\nCopies the slice element and returns the actual number copied."
 // in the language of msgs.
@@ -1638,7 +1958,9 @@ func (msgs Messages) Ui989fa8924841() string {
 
 // Ui57c8a75c7da0 says "delete(m, key)\nDelete the key from the map; no operation is performed when the key does not exist."
 // in the language the app shows.
-func Ui57c8a75c7da0() string { return In(i18n.Locale()).Ui57c8a75c7da0() }
+func Ui57c8a75c7da0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui57c8a75c7da0() })
+}
 
 // Ui57c8a75c7da0 says "delete(m, key)\nDelete the key from the map; no operation is performed when the key does not exist."
 // in the language of msgs.
@@ -1648,7 +1970,9 @@ func (msgs Messages) Ui57c8a75c7da0() string {
 
 // Ui1b176bece6d5 says "host.files does not accept parent directory references"
 // in the language the app shows.
-func Ui1b176bece6d5() string { return In(i18n.Locale()).Ui1b176bece6d5() }
+func Ui1b176bece6d5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1b176bece6d5() })
+}
 
 // Ui1b176bece6d5 says "host.files does not accept parent directory references"
 // in the language of msgs.
@@ -1658,7 +1982,9 @@ func (msgs Messages) Ui1b176bece6d5() string {
 
 // UiC45807ee2d7c says "host.files only accepts relative paths within the workspace"
 // in the language the app shows.
-func UiC45807ee2d7c() string { return In(i18n.Locale()).UiC45807ee2d7c() }
+func UiC45807ee2d7c() string {
+	return i18n.Say(func(l string) string { return In(l).UiC45807ee2d7c() })
+}
 
 // UiC45807ee2d7c says "host.files only accepts relative paths within the workspace"
 // in the language of msgs.
@@ -1668,7 +1994,9 @@ func (msgs Messages) UiC45807ee2d7c() string {
 
 // Ui032d1bb1a2d6 says "k Thousands / M Millions / B Billions / T Trillions · Hover to see exact value"
 // in the language the app shows.
-func Ui032d1bb1a2d6() string { return In(i18n.Locale()).Ui032d1bb1a2d6() }
+func Ui032d1bb1a2d6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui032d1bb1a2d6() })
+}
 
 // Ui032d1bb1a2d6 says "k Thousands / M Millions / B Billions / T Trillions · Hover to see exact value"
 // in the language of msgs.
@@ -1678,7 +2006,9 @@ func (msgs Messages) Ui032d1bb1a2d6() string {
 
 // Ui475a97c9bde3 says "len(v) int\nReturns the length of a string, array, slice, map, or channel."
 // in the language the app shows.
-func Ui475a97c9bde3() string { return In(i18n.Locale()).Ui475a97c9bde3() }
+func Ui475a97c9bde3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui475a97c9bde3() })
+}
 
 // Ui475a97c9bde3 says "len(v) int\nReturns the length of a string, array, slice, map, or channel."
 // in the language of msgs.
@@ -1688,7 +2018,9 @@ func (msgs Messages) Ui475a97c9bde3() string {
 
 // Ui43826ce044d2 says "make(T, size...) T\nCreate and initialize a slice, map or channel."
 // in the language the app shows.
-func Ui43826ce044d2() string { return In(i18n.Locale()).Ui43826ce044d2() }
+func Ui43826ce044d2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui43826ce044d2() })
+}
 
 // Ui43826ce044d2 says "make(T, size...) T\nCreate and initialize a slice, map or channel."
 // in the language of msgs.
@@ -1698,7 +2030,9 @@ func (msgs Messages) Ui43826ce044d2() string {
 
 // Ui29ed9c59fe51 says "max(x, y, ...)\nReturns the maximum value among the ordered type parameters."
 // in the language the app shows.
-func Ui29ed9c59fe51() string { return In(i18n.Locale()).Ui29ed9c59fe51() }
+func Ui29ed9c59fe51() string {
+	return i18n.Say(func(l string) string { return In(l).Ui29ed9c59fe51() })
+}
 
 // Ui29ed9c59fe51 says "max(x, y, ...)\nReturns the maximum value among the ordered type parameters."
 // in the language of msgs.
@@ -1708,7 +2042,9 @@ func (msgs Messages) Ui29ed9c59fe51() string {
 
 // UiC58176487cb6 says "min(x, y, ...)\nReturns the minimum value among the ordered type parameters."
 // in the language the app shows.
-func UiC58176487cb6() string { return In(i18n.Locale()).UiC58176487cb6() }
+func UiC58176487cb6() string {
+	return i18n.Say(func(l string) string { return In(l).UiC58176487cb6() })
+}
 
 // UiC58176487cb6 says "min(x, y, ...)\nReturns the minimum value among the ordered type parameters."
 // in the language of msgs.
@@ -1718,7 +2054,9 @@ func (msgs Messages) UiC58176487cb6() string {
 
 // Ui6179e91f6012 says "Destructive commands such as mkfs, shutdown, reboot, and dd will all be blocked."
 // in the language the app shows.
-func Ui6179e91f6012() string { return In(i18n.Locale()).Ui6179e91f6012() }
+func Ui6179e91f6012() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6179e91f6012() })
+}
 
 // Ui6179e91f6012 says "Destructive commands such as mkfs, shutdown, reboot, and dd will all be blocked."
 // in the language of msgs.
@@ -1728,7 +2066,9 @@ func (msgs Messages) Ui6179e91f6012() string {
 
 // Ui2584624d2fa3 says "new(T) *T\nAllocates a zero value of T and returns a pointer to it."
 // in the language the app shows.
-func Ui2584624d2fa3() string { return In(i18n.Locale()).Ui2584624d2fa3() }
+func Ui2584624d2fa3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2584624d2fa3() })
+}
 
 // Ui2584624d2fa3 says "new(T) *T\nAllocates a zero value of T and returns a pointer to it."
 // in the language of msgs.
@@ -1738,7 +2078,9 @@ func (msgs Messages) Ui2584624d2fa3() string {
 
 // UiCb02aad88b93 says "panic(v)\nstarts the panic process; the defer of the current goroutine will still run."
 // in the language the app shows.
-func UiCb02aad88b93() string { return In(i18n.Locale()).UiCb02aad88b93() }
+func UiCb02aad88b93() string {
+	return i18n.Say(func(l string) string { return In(l).UiCb02aad88b93() })
+}
 
 // UiCb02aad88b93 says "panic(v)\nstarts the panic process; the defer of the current goroutine will still run."
 // in the language of msgs.
@@ -1748,7 +2090,9 @@ func (msgs Messages) UiCb02aad88b93() string {
 
 // UiB28fbdfb583b says "recover() any\ncaptures the panic of the current goroutine in the deferred function."
 // in the language the app shows.
-func UiB28fbdfb583b() string { return In(i18n.Locale()).UiB28fbdfb583b() }
+func UiB28fbdfb583b() string {
+	return i18n.Say(func(l string) string { return In(l).UiB28fbdfb583b() })
+}
 
 // UiB28fbdfb583b says "recover() any\ncaptures the panic of the current goroutine in the deferred function."
 // in the language of msgs.
@@ -1758,7 +2102,9 @@ func (msgs Messages) UiB28fbdfb583b() string {
 
 // Ui2d038f7b1021 says "url cannot be empty"
 // in the language the app shows.
-func Ui2d038f7b1021() string { return In(i18n.Locale()).Ui2d038f7b1021() }
+func Ui2d038f7b1021() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2d038f7b1021() })
+}
 
 // Ui2d038f7b1021 says "url cannot be empty"
 // in the language of msgs.
@@ -1768,7 +2114,9 @@ func (msgs Messages) Ui2d038f7b1021() string {
 
 // Ui6f5eade8d6ec says "… %[1]d row unchanged …"
 // in the language the app shows.
-func Ui6f5eade8d6ec() string { return In(i18n.Locale()).Ui6f5eade8d6ec() }
+func Ui6f5eade8d6ec() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6f5eade8d6ec() })
+}
 
 // Ui6f5eade8d6ec says "… %[1]d row unchanged …"
 // in the language of msgs.
@@ -1778,7 +2126,9 @@ func (msgs Messages) Ui6f5eade8d6ec() string {
 
 // UiD2522ab2cdb5 says "↑↓ Select · Enter Open"
 // in the language the app shows.
-func UiD2522ab2cdb5() string { return In(i18n.Locale()).UiD2522ab2cdb5() }
+func UiD2522ab2cdb5() string {
+	return i18n.Say(func(l string) string { return In(l).UiD2522ab2cdb5() })
+}
 
 // UiD2522ab2cdb5 says "↑↓ Select · Enter Open"
 // in the language of msgs.
@@ -1788,7 +2138,9 @@ func (msgs Messages) UiD2522ab2cdb5() string {
 
 // Ui545519340583 says "↑↓ Select · Enter Execute · Tab completion"
 // in the language the app shows.
-func Ui545519340583() string { return In(i18n.Locale()).Ui545519340583() }
+func Ui545519340583() string {
+	return i18n.Say(func(l string) string { return In(l).Ui545519340583() })
+}
 
 // Ui545519340583 says "↑↓ Select · Enter Execute · Tab completion"
 // in the language of msgs.
@@ -1798,7 +2150,9 @@ func (msgs Messages) Ui545519340583() string {
 
 // Ui2bbdfa4b1d57 says "\"? This operation is irreversible."
 // in the language the app shows.
-func Ui2bbdfa4b1d57() string { return In(i18n.Locale()).Ui2bbdfa4b1d57() }
+func Ui2bbdfa4b1d57() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2bbdfa4b1d57() })
+}
 
 // Ui2bbdfa4b1d57 says "\"? This operation is irreversible."
 // in the language of msgs.
@@ -1808,7 +2162,9 @@ func (msgs Messages) Ui2bbdfa4b1d57() string {
 
 // Ui171fc0472cb0 says "\"Copy; a new server configuration will be created after saving."
 // in the language the app shows.
-func Ui171fc0472cb0() string { return In(i18n.Locale()).Ui171fc0472cb0() }
+func Ui171fc0472cb0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui171fc0472cb0() })
+}
 
 // Ui171fc0472cb0 says "\"Copy; a new server configuration will be created after saving."
 // in the language of msgs.
@@ -1818,7 +2174,9 @@ func (msgs Messages) Ui171fc0472cb0() string {
 
 // Ui51a75f4634df says "Mon"
 // in the language the app shows.
-func Ui51a75f4634df() string { return In(i18n.Locale()).Ui51a75f4634df() }
+func Ui51a75f4634df() string {
+	return i18n.Say(func(l string) string { return In(l).Ui51a75f4634df() })
+}
 
 // Ui51a75f4634df says "Mon"
 // in the language of msgs.
@@ -1828,7 +2186,9 @@ func (msgs Messages) Ui51a75f4634df() string {
 
 // UiA4c3313deb18 says "Wed"
 // in the language the app shows.
-func UiA4c3313deb18() string { return In(i18n.Locale()).UiA4c3313deb18() }
+func UiA4c3313deb18() string {
+	return i18n.Say(func(l string) string { return In(l).UiA4c3313deb18() })
+}
 
 // UiA4c3313deb18 says "Wed"
 // in the language of msgs.
@@ -1838,7 +2198,9 @@ func (msgs Messages) UiA4c3313deb18() string {
 
 // UiD7f44a52dc59 says "Customize the page you want in three minutes, such as company OA, BUG management page, work schedule, etc."
 // in the language the app shows.
-func UiD7f44a52dc59() string { return In(i18n.Locale()).UiD7f44a52dc59() }
+func UiD7f44a52dc59() string {
+	return i18n.Say(func(l string) string { return In(l).UiD7f44a52dc59() })
+}
 
 // UiD7f44a52dc59 says "Customize the page you want in three minutes, such as company OA, BUG management page, work schedule, etc."
 // in the language of msgs.
@@ -1848,7 +2210,9 @@ func (msgs Messages) UiD7f44a52dc59() string {
 
 // UiBd4b9718f1f0 says "Previous"
 // in the language the app shows.
-func UiBd4b9718f1f0() string { return In(i18n.Locale()).UiBd4b9718f1f0() }
+func UiBd4b9718f1f0() string {
+	return i18n.Say(func(l string) string { return In(l).UiBd4b9718f1f0() })
+}
 
 // UiBd4b9718f1f0 says "Previous"
 // in the language of msgs.
@@ -1858,7 +2222,9 @@ func (msgs Messages) UiBd4b9718f1f0() string {
 
 // Ui64d57ad378df says "Previous match"
 // in the language the app shows.
-func Ui64d57ad378df() string { return In(i18n.Locale()).Ui64d57ad378df() }
+func Ui64d57ad378df() string {
+	return i18n.Say(func(l string) string { return In(l).Ui64d57ad378df() })
+}
 
 // Ui64d57ad378df says "Previous match"
 // in the language of msgs.
@@ -1868,7 +2234,9 @@ func (msgs Messages) Ui64d57ad378df() string {
 
 // Ui39b1c2253dc3 says "Previous question"
 // in the language the app shows.
-func Ui39b1c2253dc3() string { return In(i18n.Locale()).Ui39b1c2253dc3() }
+func Ui39b1c2253dc3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui39b1c2253dc3() })
+}
 
 // Ui39b1c2253dc3 says "Previous question"
 // in the language of msgs.
@@ -1878,7 +2246,9 @@ func (msgs Messages) Ui39b1c2253dc3() string {
 
 // Ui47f7f8fd52a8 says "Context "
 // in the language the app shows.
-func Ui47f7f8fd52a8() string { return In(i18n.Locale()).Ui47f7f8fd52a8() }
+func Ui47f7f8fd52a8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui47f7f8fd52a8() })
+}
 
 // Ui47f7f8fd52a8 says "Context "
 // in the language of msgs.
@@ -1888,7 +2258,9 @@ func (msgs Messages) Ui47f7f8fd52a8() string {
 
 // UiB04767693b9a says "Context usage details"
 // in the language the app shows.
-func UiB04767693b9a() string { return In(i18n.Locale()).UiB04767693b9a() }
+func UiB04767693b9a() string {
+	return i18n.Say(func(l string) string { return In(l).UiB04767693b9a() })
+}
 
 // UiB04767693b9a says "Context usage details"
 // in the language of msgs.
@@ -1898,7 +2270,9 @@ func (msgs Messages) UiB04767693b9a() string {
 
 // UiC02db5ffa3f5 says "Context usage (click to view details)"
 // in the language the app shows.
-func UiC02db5ffa3f5() string { return In(i18n.Locale()).UiC02db5ffa3f5() }
+func UiC02db5ffa3f5() string {
+	return i18n.Say(func(l string) string { return In(l).UiC02db5ffa3f5() })
+}
 
 // UiC02db5ffa3f5 says "Context usage (click to view details)"
 // in the language of msgs.
@@ -1908,7 +2282,9 @@ func (msgs Messages) UiC02db5ffa3f5() string {
 
 // UiAad534d281b5 says "Context compression failed:"
 // in the language the app shows.
-func UiAad534d281b5() string { return In(i18n.Locale()).UiAad534d281b5() }
+func UiAad534d281b5() string {
+	return i18n.Say(func(l string) string { return In(l).UiAad534d281b5() })
+}
 
 // UiAad534d281b5 says "Context compression failed:"
 // in the language of msgs.
@@ -1918,7 +2294,9 @@ func (msgs Messages) UiAad534d281b5() string {
 
 // UiDe774fe14db5 says "Context compressed: %[1]s → %[2]s tokens"
 // in the language the app shows.
-func UiDe774fe14db5() string { return In(i18n.Locale()).UiDe774fe14db5() }
+func UiDe774fe14db5() string {
+	return i18n.Say(func(l string) string { return In(l).UiDe774fe14db5() })
+}
 
 // UiDe774fe14db5 says "Context compressed: %[1]s → %[2]s tokens"
 // in the language of msgs.
@@ -1928,7 +2306,9 @@ func (msgs Messages) UiDe774fe14db5() string {
 
 // Ui752f10b3c870 says "Context composition"
 // in the language the app shows.
-func Ui752f10b3c870() string { return In(i18n.Locale()).Ui752f10b3c870() }
+func Ui752f10b3c870() string {
+	return i18n.Say(func(l string) string { return In(l).Ui752f10b3c870() })
+}
 
 // Ui752f10b3c870 says "Context composition"
 // in the language of msgs.
@@ -1938,7 +2318,9 @@ func (msgs Messages) Ui752f10b3c870() string {
 
 // UiBb074b86a98f says "Context Window"
 // in the language the app shows.
-func UiBb074b86a98f() string { return In(i18n.Locale()).UiBb074b86a98f() }
+func UiBb074b86a98f() string {
+	return i18n.Say(func(l string) string { return In(l).UiBb074b86a98f() })
+}
 
 // UiBb074b86a98f says "Context Window"
 // in the language of msgs.
@@ -1948,7 +2330,9 @@ func (msgs Messages) UiBb074b86a98f() string {
 
 // Ui29dde6e6d8b8 says "Context Management"
 // in the language the app shows.
-func Ui29dde6e6d8b8() string { return In(i18n.Locale()).Ui29dde6e6d8b8() }
+func Ui29dde6e6d8b8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui29dde6e6d8b8() })
+}
 
 // Ui29dde6e6d8b8 says "Context Management"
 // in the language of msgs.
@@ -1958,7 +2342,9 @@ func (msgs Messages) Ui29dde6e6d8b8() string {
 
 // Ui7d896001afcb says "Context automatic compression method"
 // in the language the app shows.
-func Ui7d896001afcb() string { return In(i18n.Locale()).Ui7d896001afcb() }
+func Ui7d896001afcb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7d896001afcb() })
+}
 
 // Ui7d896001afcb says "Context automatic compression method"
 // in the language of msgs.
@@ -1968,7 +2354,9 @@ func (msgs Messages) Ui7d896001afcb() string {
 
 // UiD39b543ca2b8 says "Context automatic compression threshold"
 // in the language the app shows.
-func UiD39b543ca2b8() string { return In(i18n.Locale()).UiD39b543ca2b8() }
+func UiD39b543ca2b8() string {
+	return i18n.Say(func(l string) string { return In(l).UiD39b543ca2b8() })
+}
 
 // UiD39b543ca2b8 says "Context automatic compression threshold"
 // in the language of msgs.
@@ -1978,7 +2366,9 @@ func (msgs Messages) UiD39b543ca2b8() string {
 
 // Ui974b6776aaf0 says "Upload a custom image"
 // in the language the app shows.
-func Ui974b6776aaf0() string { return In(i18n.Locale()).Ui974b6776aaf0() }
+func Ui974b6776aaf0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui974b6776aaf0() })
+}
 
 // Ui974b6776aaf0 says "Upload a custom image"
 // in the language of msgs.
@@ -1988,7 +2378,9 @@ func (msgs Messages) Ui974b6776aaf0() string {
 
 // UiF09d069bf52c says "Good morning"
 // in the language the app shows.
-func UiF09d069bf52c() string { return In(i18n.Locale()).UiF09d069bf52c() }
+func UiF09d069bf52c() string {
+	return i18n.Say(func(l string) string { return In(l).UiF09d069bf52c() })
+}
 
 // UiF09d069bf52c says "Good morning"
 // in the language of msgs.
@@ -1998,7 +2390,9 @@ func (msgs Messages) UiF09d069bf52c() string {
 
 // Ui9d1ca0df7d58 says "Last run %[1]s"
 // in the language the app shows.
-func Ui9d1ca0df7d58() string { return In(i18n.Locale()).Ui9d1ca0df7d58() }
+func Ui9d1ca0df7d58() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9d1ca0df7d58() })
+}
 
 // Ui9d1ca0df7d58 says "Last run %[1]s"
 // in the language of msgs.
@@ -2008,7 +2402,9 @@ func (msgs Messages) Ui9d1ca0df7d58() string {
 
 // UiA898d7c3d78c says "Next"
 // in the language the app shows.
-func UiA898d7c3d78c() string { return In(i18n.Locale()).UiA898d7c3d78c() }
+func UiA898d7c3d78c() string {
+	return i18n.Say(func(l string) string { return In(l).UiA898d7c3d78c() })
+}
 
 // UiA898d7c3d78c says "Next"
 // in the language of msgs.
@@ -2018,7 +2414,9 @@ func (msgs Messages) UiA898d7c3d78c() string {
 
 // Ui84cb6a31b9f5 says "Next match"
 // in the language the app shows.
-func Ui84cb6a31b9f5() string { return In(i18n.Locale()).Ui84cb6a31b9f5() }
+func Ui84cb6a31b9f5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui84cb6a31b9f5() })
+}
 
 // Ui84cb6a31b9f5 says "Next match"
 // in the language of msgs.
@@ -2028,7 +2426,9 @@ func (msgs Messages) Ui84cb6a31b9f5() string {
 
 // UiF82c68c72b8f says "Next question"
 // in the language the app shows.
-func UiF82c68c72b8f() string { return In(i18n.Locale()).UiF82c68c72b8f() }
+func UiF82c68c72b8f() string {
+	return i18n.Say(func(l string) string { return In(l).UiF82c68c72b8f() })
+}
 
 // UiF82c68c72b8f says "Next question"
 // in the language of msgs.
@@ -2038,7 +2438,9 @@ func (msgs Messages) UiF82c68c72b8f() string {
 
 // Ui552594ef8057 says "Good afternoon"
 // in the language the app shows.
-func Ui552594ef8057() string { return In(i18n.Locale()).Ui552594ef8057() }
+func Ui552594ef8057() string {
+	return i18n.Say(func(l string) string { return In(l).Ui552594ef8057() })
+}
 
 // Ui552594ef8057 says "Good afternoon"
 // in the language of msgs.
@@ -2048,7 +2450,9 @@ func (msgs Messages) Ui552594ef8057() string {
 
 // UiB8e094966dc0 says "Next run"
 // in the language the app shows.
-func UiB8e094966dc0() string { return In(i18n.Locale()).UiB8e094966dc0() }
+func UiB8e094966dc0() string {
+	return i18n.Say(func(l string) string { return In(l).UiB8e094966dc0() })
+}
 
 // UiB8e094966dc0 says "Next run"
 // in the language of msgs.
@@ -2058,7 +2462,9 @@ func (msgs Messages) UiB8e094966dc0() string {
 
 // Ui2387bd35039b says "Next run "
 // in the language the app shows.
-func Ui2387bd35039b() string { return In(i18n.Locale()).Ui2387bd35039b() }
+func Ui2387bd35039b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2387bd35039b() })
+}
 
 // Ui2387bd35039b says "Next run "
 // in the language of msgs.
@@ -2068,7 +2474,9 @@ func (msgs Messages) Ui2387bd35039b() string {
 
 // Ui833d680fe5a9 says "Download original image"
 // in the language the app shows.
-func Ui833d680fe5a9() string { return In(i18n.Locale()).Ui833d680fe5a9() }
+func Ui833d680fe5a9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui833d680fe5a9() })
+}
 
 // Ui833d680fe5a9 says "Download original image"
 // in the language of msgs.
@@ -2078,7 +2486,9 @@ func (msgs Messages) Ui833d680fe5a9() string {
 
 // UiA78b542de282 says "Download updates"
 // in the language the app shows.
-func UiA78b542de282() string { return In(i18n.Locale()).UiA78b542de282() }
+func UiA78b542de282() string {
+	return i18n.Say(func(l string) string { return In(l).UiA78b542de282() })
+}
 
 // UiA78b542de282 says "Download updates"
 // in the language of msgs.
@@ -2088,7 +2498,9 @@ func (msgs Messages) UiA78b542de282() string {
 
 // Ui9c96d1d0b808 says "Proxy bypass addresses"
 // in the language the app shows.
-func Ui9c96d1d0b808() string { return In(i18n.Locale()).Ui9c96d1d0b808() }
+func Ui9c96d1d0b808() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9c96d1d0b808() })
+}
 
 // Ui9c96d1d0b808 says "Proxy bypass addresses"
 // in the language of msgs.
@@ -2098,7 +2510,9 @@ func (msgs Messages) Ui9c96d1d0b808() string {
 
 // Ui8ab8a6097837 says "no longer triggers"
 // in the language the app shows.
-func Ui8ab8a6097837() string { return In(i18n.Locale()).Ui8ab8a6097837() }
+func Ui8ab8a6097837() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8ab8a6097837() })
+}
 
 // Ui8ab8a6097837 says "no longer triggers"
 // in the language of msgs.
@@ -2108,7 +2522,9 @@ func (msgs Messages) Ui8ab8a6097837() string {
 
 // Ui34da3e719fde says "When unchecked, reinstalling the plug-in can continue to use the original data."
 // in the language the app shows.
-func Ui34da3e719fde() string { return In(i18n.Locale()).Ui34da3e719fde() }
+func Ui34da3e719fde() string {
+	return i18n.Say(func(l string) string { return In(l).Ui34da3e719fde() })
+}
 
 // Ui34da3e719fde says "When unchecked, reinstalling the plug-in can continue to use the original data."
 // in the language of msgs.
@@ -2118,7 +2534,9 @@ func (msgs Messages) Ui34da3e719fde() string {
 
 // Ui460b3574e4bd says "Not available"
 // in the language the app shows.
-func Ui460b3574e4bd() string { return In(i18n.Locale()).Ui460b3574e4bd() }
+func Ui460b3574e4bd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui460b3574e4bd() })
+}
 
 // Ui460b3574e4bd says "Not available"
 // in the language of msgs.
@@ -2128,7 +2546,9 @@ func (msgs Messages) Ui460b3574e4bd() string {
 
 // Ui9762607dc70a says "No repeat"
 // in the language the app shows.
-func Ui9762607dc70a() string { return In(i18n.Locale()).Ui9762607dc70a() }
+func Ui9762607dc70a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9762607dc70a() })
+}
 
 // Ui9762607dc70a says "No repeat"
 // in the language of msgs.
@@ -2138,7 +2558,9 @@ func (msgs Messages) Ui9762607dc70a() string {
 
 // Ui7abccd7661aa says "Does not support microphone audio format %[1]d"
 // in the language the app shows.
-func Ui7abccd7661aa() string { return In(i18n.Locale()).Ui7abccd7661aa() }
+func Ui7abccd7661aa() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7abccd7661aa() })
+}
 
 // Ui7abccd7661aa says "Does not support microphone audio format %[1]d"
 // in the language of msgs.
@@ -2148,7 +2570,9 @@ func (msgs Messages) Ui7abccd7661aa() string {
 
 // Ui77af2f337c1d says "No"
 // in the language the app shows.
-func Ui77af2f337c1d() string { return In(i18n.Locale()).Ui77af2f337c1d() }
+func Ui77af2f337c1d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui77af2f337c1d() })
+}
 
 // Ui77af2f337c1d says "No"
 // in the language of msgs.
@@ -2158,7 +2582,9 @@ func (msgs Messages) Ui77af2f337c1d() string {
 
 // Ui7620cfae86a6 says "Uses the same session ID as session-id, can be turned off independently, and is turned on by default."
 // in the language the app shows.
-func Ui7620cfae86a6() string { return In(i18n.Locale()).Ui7620cfae86a6() }
+func Ui7620cfae86a6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7620cfae86a6() })
+}
 
 // Ui7620cfae86a6 says "Uses the same session ID as session-id, can be turned off independently, and is turned on by default."
 // in the language of msgs.
@@ -2168,7 +2594,9 @@ func (msgs Messages) Ui7620cfae86a6() string {
 
 // UiA567bdaa1136 says "Medium"
 // in the language the app shows.
-func UiA567bdaa1136() string { return In(i18n.Locale()).UiA567bdaa1136() }
+func UiA567bdaa1136() string {
+	return i18n.Say(func(l string) string { return In(l).UiA567bdaa1136() })
+}
 
 // UiA567bdaa1136 says "Medium"
 // in the language of msgs.
@@ -2178,7 +2606,9 @@ func (msgs Messages) UiA567bdaa1136() string {
 
 // UiFceb19622c49 says "Good afternoon"
 // in the language the app shows.
-func UiFceb19622c49() string { return In(i18n.Locale()).UiFceb19622c49() }
+func UiFceb19622c49() string {
+	return i18n.Say(func(l string) string { return In(l).UiFceb19622c49() })
+}
 
 // UiFceb19622c49 says "Good afternoon"
 // in the language of msgs.
@@ -2188,7 +2618,9 @@ func (msgs Messages) UiFceb19622c49() string {
 
 // Ui0ccf2064fe49 says "Temporary"
 // in the language the app shows.
-func Ui0ccf2064fe49() string { return In(i18n.Locale()).Ui0ccf2064fe49() }
+func Ui0ccf2064fe49() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0ccf2064fe49() })
+}
 
 // Ui0ccf2064fe49 says "Temporary"
 // in the language of msgs.
@@ -2198,7 +2630,9 @@ func (msgs Messages) Ui0ccf2064fe49() string {
 
 // UiF4eda40910f7 says "Temporary work area"
 // in the language the app shows.
-func UiF4eda40910f7() string { return In(i18n.Locale()).UiF4eda40910f7() }
+func UiF4eda40910f7() string {
+	return i18n.Say(func(l string) string { return In(l).UiF4eda40910f7() })
+}
 
 // UiF4eda40910f7 says "Temporary work area"
 // in the language of msgs.
@@ -2208,7 +2642,9 @@ func (msgs Messages) UiF4eda40910f7() string {
 
 // UiE87d9f23a3f5 says "Host"
 // in the language the app shows.
-func UiE87d9f23a3f5() string { return In(i18n.Locale()).UiE87d9f23a3f5() }
+func UiE87d9f23a3f5() string {
+	return i18n.Say(func(l string) string { return In(l).UiE87d9f23a3f5() })
+}
 
 // UiE87d9f23a3f5 says "Host"
 // in the language of msgs.
@@ -2218,7 +2654,9 @@ func (msgs Messages) UiE87d9f23a3f5() string {
 
 // Ui63af8d798aad says "Host required"
 // in the language the app shows.
-func Ui63af8d798aad() string { return In(i18n.Locale()).Ui63af8d798aad() }
+func Ui63af8d798aad() string {
+	return i18n.Say(func(l string) string { return In(l).Ui63af8d798aad() })
+}
 
 // Ui63af8d798aad says "Host required"
 // in the language of msgs.
@@ -2228,7 +2666,9 @@ func (msgs Messages) Ui63af8d798aad() string {
 
 // UiCc003e11f3f5 says "Theme and colors"
 // in the language the app shows.
-func UiCc003e11f3f5() string { return In(i18n.Locale()).UiCc003e11f3f5() }
+func UiCc003e11f3f5() string {
+	return i18n.Say(func(l string) string { return In(l).UiCc003e11f3f5() })
+}
 
 // UiCc003e11f3f5 says "Theme and colors"
 // in the language of msgs.
@@ -2238,7 +2678,9 @@ func (msgs Messages) UiCc003e11f3f5() string {
 
 // Ui084b42f6e95e says "Tue"
 // in the language the app shows.
-func Ui084b42f6e95e() string { return In(i18n.Locale()).Ui084b42f6e95e() }
+func Ui084b42f6e95e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui084b42f6e95e() })
+}
 
 // Ui084b42f6e95e says "Tue"
 // in the language of msgs.
@@ -2248,7 +2690,9 @@ func (msgs Messages) Ui084b42f6e95e() string {
 
 // UiD9b89d613992 says "Binary"
 // in the language the app shows.
-func UiD9b89d613992() string { return In(i18n.Locale()).UiD9b89d613992() }
+func UiD9b89d613992() string {
+	return i18n.Say(func(l string) string { return In(l).UiD9b89d613992() })
+}
 
 // UiD9b89d613992 says "Binary"
 // in the language of msgs.
@@ -2258,7 +2702,9 @@ func (msgs Messages) UiD9b89d613992() string {
 
 // UiC9b87f516a38 says "Fri"
 // in the language the app shows.
-func UiC9b87f516a38() string { return In(i18n.Locale()).UiC9b87f516a38() }
+func UiC9b87f516a38() string {
+	return i18n.Say(func(l string) string { return In(l).UiC9b87f516a38() })
+}
 
 // UiC9b87f516a38 says "Fri"
 // in the language of msgs.
@@ -2268,7 +2714,9 @@ func (msgs Messages) UiC9b87f516a38() string {
 
 // Ui026b44d85ab8 says "Handover"
 // in the language the app shows.
-func Ui026b44d85ab8() string { return In(i18n.Locale()).Ui026b44d85ab8() }
+func Ui026b44d85ab8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui026b44d85ab8() })
+}
 
 // Ui026b44d85ab8 says "Handover"
 // in the language of msgs.
@@ -2278,7 +2726,9 @@ func (msgs Messages) Ui026b44d85ab8() string {
 
 // Ui300cb577254e says "Light"
 // in the language the app shows.
-func Ui300cb577254e() string { return In(i18n.Locale()).Ui300cb577254e() }
+func Ui300cb577254e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui300cb577254e() })
+}
 
 // Ui300cb577254e says "Light"
 // in the language of msgs.
@@ -2288,7 +2738,9 @@ func (msgs Messages) Ui300cb577254e() string {
 
 // Ui4d52073b1707 says "Only ASR models available for dictation are listed."
 // in the language the app shows.
-func Ui4d52073b1707() string { return In(i18n.Locale()).Ui4d52073b1707() }
+func Ui4d52073b1707() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4d52073b1707() })
+}
 
 // Ui4d52073b1707 says "Only ASR models available for dictation are listed."
 // in the language of msgs.
@@ -2298,7 +2750,9 @@ func (msgs Messages) Ui4d52073b1707() string {
 
 // Ui5a53244f95cb says "Only supports PNG, JPEG or WebP"
 // in the language the app shows.
-func Ui5a53244f95cb() string { return In(i18n.Locale()).Ui5a53244f95cb() }
+func Ui5a53244f95cb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5a53244f95cb() })
+}
 
 // Ui5a53244f95cb says "Only supports PNG, JPEG or WebP"
 // in the language of msgs.
@@ -2308,7 +2762,9 @@ func (msgs Messages) Ui5a53244f95cb() string {
 
 // Ui5a42d782dfb0 says "Only supports Windows desktop version"
 // in the language the app shows.
-func Ui5a42d782dfb0() string { return In(i18n.Locale()).Ui5a42d782dfb0() }
+func Ui5a42d782dfb0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5a42d782dfb0() })
+}
 
 // Ui5a42d782dfb0 says "Only supports Windows desktop version"
 // in the language of msgs.
@@ -2318,7 +2774,9 @@ func (msgs Messages) Ui5a42d782dfb0() string {
 
 // Ui3491e84156d3 says "Only the results during this opening period are displayed, and the original image is automatically saved locally."
 // in the language the app shows.
-func Ui3491e84156d3() string { return In(i18n.Locale()).Ui3491e84156d3() }
+func Ui3491e84156d3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3491e84156d3() })
+}
 
 // Ui3491e84156d3 says "Only the results during this opening period are displayed, and the original image is automatically saved locally."
 // in the language of msgs.
@@ -2328,7 +2786,9 @@ func (msgs Messages) Ui3491e84156d3() string {
 
 // UiDd99fe4e681f says "Only listens to 127.0.0.1 for calling by local tools; the request must include Bearer Token."
 // in the language the app shows.
-func UiDd99fe4e681f() string { return In(i18n.Locale()).UiDd99fe4e681f() }
+func UiDd99fe4e681f() string {
+	return i18n.Say(func(l string) string { return In(l).UiDd99fe4e681f() })
+}
 
 // UiDd99fe4e681f says "Only listens to 127.0.0.1 for calling by local tools; the request must include Bearer Token."
 // in the language of msgs.
@@ -2338,7 +2798,9 @@ func (msgs Messages) UiDd99fe4e681f() string {
 
 // Ui13f94cb3d187 says "You’ve had a hard day today, remember to drink water."
 // in the language the app shows.
-func Ui13f94cb3d187() string { return In(i18n.Locale()).Ui13f94cb3d187() }
+func Ui13f94cb3d187() string {
+	return i18n.Say(func(l string) string { return In(l).Ui13f94cb3d187() })
+}
 
 // Ui13f94cb3d187 says "You’ve had a hard day today, remember to drink water."
 // in the language of msgs.
@@ -2348,7 +2810,9 @@ func (msgs Messages) Ui13f94cb3d187() string {
 
 // UiBdd4e62059e6 says "Today is %[1]d month %[2]d day %[3]s, now it is %02[4]d:%02[5]d. %[6]s, let’s put our attention back to the present…"
 // in the language the app shows.
-func UiBdd4e62059e6() string { return In(i18n.Locale()).UiBdd4e62059e6() }
+func UiBdd4e62059e6() string {
+	return i18n.Say(func(l string) string { return In(l).UiBdd4e62059e6() })
+}
 
 // UiBdd4e62059e6 says "Today is %[1]d month %[2]d day %[3]s, now it is %02[4]d:%02[5]d. %[6]s, let’s put our attention back to the present…"
 // in the language of msgs.
@@ -2358,7 +2822,9 @@ func (msgs Messages) UiBdd4e62059e6() string {
 
 // Ui5c9cf5e0dd47 says "Today"
 // in the language the app shows.
-func Ui5c9cf5e0dd47() string { return In(i18n.Locale()).Ui5c9cf5e0dd47() }
+func Ui5c9cf5e0dd47() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5c9cf5e0dd47() })
+}
 
 // Ui5c9cf5e0dd47 says "Today"
 // in the language of msgs.
@@ -2368,7 +2834,9 @@ func (msgs Messages) Ui5c9cf5e0dd47() string {
 
 // Ui9cac78290c7c says "From \""
 // in the language the app shows.
-func Ui9cac78290c7c() string { return In(i18n.Locale()).Ui9cac78290c7c() }
+func Ui9cac78290c7c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9cac78290c7c() })
+}
 
 // Ui9cac78290c7c says "From \""
 // in the language of msgs.
@@ -2378,7 +2846,9 @@ func (msgs Messages) Ui9cac78290c7c() string {
 
 // UiA5215e953bb3 says "Copied from \"%[1]s\"; enter the API Key again, and the Model ID must differ from the source."
 // in the language the app shows.
-func UiA5215e953bb3() string { return In(i18n.Locale()).UiA5215e953bb3() }
+func UiA5215e953bb3() string {
+	return i18n.Say(func(l string) string { return In(l).UiA5215e953bb3() })
+}
 
 // UiA5215e953bb3 says "Copied from \"%[1]s\"; enter the API Key again, and the Model ID must differ from the source."
 // in the language of msgs.
@@ -2388,7 +2858,9 @@ func (msgs Messages) UiA5215e953bb3() string {
 
 // Ui19a8a28fc696 says "Install from the plug-in source code directory anywhere on the machine"
 // in the language the app shows.
-func Ui19a8a28fc696() string { return In(i18n.Locale()).Ui19a8a28fc696() }
+func Ui19a8a28fc696() string {
+	return i18n.Say(func(l string) string { return In(l).Ui19a8a28fc696() })
+}
 
 // Ui19a8a28fc696 says "Install from the plug-in source code directory anywhere on the machine"
 // in the language of msgs.
@@ -2398,7 +2870,9 @@ func (msgs Messages) Ui19a8a28fc696() string {
 
 // Ui73686cb94d4d says "Install from directory"
 // in the language the app shows.
-func Ui73686cb94d4d() string { return In(i18n.Locale()).Ui73686cb94d4d() }
+func Ui73686cb94d4d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui73686cb94d4d() })
+}
 
 // Ui73686cb94d4d says "Install from directory"
 // in the language of msgs.
@@ -2408,7 +2882,9 @@ func (msgs Messages) Ui73686cb94d4d() string {
 
 // UiB9af2de88d90 says "Proxy address"
 // in the language the app shows.
-func UiB9af2de88d90() string { return In(i18n.Locale()).UiB9af2de88d90() }
+func UiB9af2de88d90() string {
+	return i18n.Say(func(l string) string { return In(l).UiB9af2de88d90() })
+}
 
 // UiB9af2de88d90 says "Proxy address"
 // in the language of msgs.
@@ -2418,7 +2894,9 @@ func (msgs Messages) UiB9af2de88d90() string {
 
 // UiCec64165f7ed says "Proxy detection results"
 // in the language the app shows.
-func UiCec64165f7ed() string { return In(i18n.Locale()).UiCec64165f7ed() }
+func UiCec64165f7ed() string {
+	return i18n.Say(func(l string) string { return In(l).UiCec64165f7ed() })
+}
 
 // UiCec64165f7ed says "Proxy detection results"
 // in the language of msgs.
@@ -2428,7 +2906,9 @@ func (msgs Messages) UiCec64165f7ed() string {
 
 // Ui9fbd3b4f0eb2 says "Proxy mode"
 // in the language the app shows.
-func Ui9fbd3b4f0eb2() string { return In(i18n.Locale()).Ui9fbd3b4f0eb2() }
+func Ui9fbd3b4f0eb2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9fbd3b4f0eb2() })
+}
 
 // Ui9fbd3b4f0eb2 says "Proxy mode"
 // in the language of msgs.
@@ -2438,7 +2918,9 @@ func (msgs Messages) Ui9fbd3b4f0eb2() string {
 
 // UiDdb4a628815d says "Code Blocks"
 // in the language the app shows.
-func UiDdb4a628815d() string { return In(i18n.Locale()).UiDdb4a628815d() }
+func UiDdb4a628815d() string {
+	return i18n.Say(func(l string) string { return In(l).UiDdb4a628815d() })
+}
 
 // UiDdb4a628815d says "Code Blocks"
 // in the language of msgs.
@@ -2448,7 +2930,9 @@ func (msgs Messages) UiDdb4a628815d() string {
 
 // Ui1fa3244c050f says "Code Review"
 // in the language the app shows.
-func Ui1fa3244c050f() string { return In(i18n.Locale()).Ui1fa3244c050f() }
+func Ui1fa3244c050f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1fa3244c050f() })
+}
 
 // Ui1fa3244c050f says "Code Review"
 // in the language of msgs.
@@ -2458,7 +2942,9 @@ func (msgs Messages) Ui1fa3244c050f() string {
 
 // Ui888d331c0789 says "Code verification"
 // in the language the app shows.
-func Ui888d331c0789() string { return In(i18n.Locale()).Ui888d331c0789() }
+func Ui888d331c0789() string {
+	return i18n.Say(func(l string) string { return In(l).Ui888d331c0789() })
+}
 
 // Ui888d331c0789 says "Code verification"
 // in the language of msgs.
@@ -2468,7 +2954,9 @@ func (msgs Messages) Ui888d331c0789() string {
 
 // Ui5253040db864 says "Tasks"
 // in the language the app shows.
-func Ui5253040db864() string { return In(i18n.Locale()).Ui5253040db864() }
+func Ui5253040db864() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5253040db864() })
+}
 
 // Ui5253040db864 says "Tasks"
 // in the language of msgs.
@@ -2478,7 +2966,9 @@ func (msgs Messages) Ui5253040db864() string {
 
 // Ui2b7e32bffda6 says "Task content"
 // in the language the app shows.
-func Ui2b7e32bffda6() string { return In(i18n.Locale()).Ui2b7e32bffda6() }
+func Ui2b7e32bffda6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2b7e32bffda6() })
+}
 
 // Ui2b7e32bffda6 says "Task content"
 // in the language of msgs.
@@ -2488,7 +2978,9 @@ func (msgs Messages) Ui2b7e32bffda6() string {
 
 // UiEa7b78fb9e7b says "Task error"
 // in the language the app shows.
-func UiEa7b78fb9e7b() string { return In(i18n.Locale()).UiEa7b78fb9e7b() }
+func UiEa7b78fb9e7b() string {
+	return i18n.Say(func(l string) string { return In(l).UiEa7b78fb9e7b() })
+}
 
 // UiEa7b78fb9e7b says "Task error"
 // in the language of msgs.
@@ -2498,7 +2990,9 @@ func (msgs Messages) UiEa7b78fb9e7b() string {
 
 // Ui876646d8efe4 says "Task list has been refreshed"
 // in the language the app shows.
-func Ui876646d8efe4() string { return In(i18n.Locale()).Ui876646d8efe4() }
+func Ui876646d8efe4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui876646d8efe4() })
+}
 
 // Ui876646d8efe4 says "Task list has been refreshed"
 // in the language of msgs.
@@ -2508,7 +3002,9 @@ func (msgs Messages) Ui876646d8efe4() string {
 
 // Ui324225eef1d7 says "Task completed"
 // in the language the app shows.
-func Ui324225eef1d7() string { return In(i18n.Locale()).Ui324225eef1d7() }
+func Ui324225eef1d7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui324225eef1d7() })
+}
 
 // Ui324225eef1d7 says "Task completed"
 // in the language of msgs.
@@ -2518,7 +3014,9 @@ func (msgs Messages) Ui324225eef1d7() string {
 
 // Ui6f96c2add214 says "Task canceled"
 // in the language the app shows.
-func Ui6f96c2add214() string { return In(i18n.Locale()).Ui6f96c2add214() }
+func Ui6f96c2add214() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6f96c2add214() })
+}
 
 // Ui6f96c2add214 says "Task canceled"
 // in the language of msgs.
@@ -2528,7 +3026,9 @@ func (msgs Messages) Ui6f96c2add214() string {
 
 // UiA63280253f17 says "Sessions"
 // in the language the app shows.
-func UiA63280253f17() string { return In(i18n.Locale()).UiA63280253f17() }
+func UiA63280253f17() string {
+	return i18n.Say(func(l string) string { return In(l).UiA63280253f17() })
+}
 
 // UiA63280253f17 says "Sessions"
 // in the language of msgs.
@@ -2538,7 +3038,9 @@ func (msgs Messages) UiA63280253f17() string {
 
 // UiSessionRenameTitle says "Rename session"
 // in the language the app shows.
-func UiSessionRenameTitle() string { return In(i18n.Locale()).UiSessionRenameTitle() }
+func UiSessionRenameTitle() string {
+	return i18n.Say(func(l string) string { return In(l).UiSessionRenameTitle() })
+}
 
 // UiSessionRenameTitle says "Rename session"
 // in the language of msgs.
@@ -2548,7 +3050,9 @@ func (msgs Messages) UiSessionRenameTitle() string {
 
 // UiSessionRenameHint says "Choose a descriptive name for this session."
 // in the language the app shows.
-func UiSessionRenameHint() string { return In(i18n.Locale()).UiSessionRenameHint() }
+func UiSessionRenameHint() string {
+	return i18n.Say(func(l string) string { return In(l).UiSessionRenameHint() })
+}
 
 // UiSessionRenameHint says "Choose a descriptive name for this session."
 // in the language of msgs.
@@ -2558,7 +3062,9 @@ func (msgs Messages) UiSessionRenameHint() string {
 
 // UiSessionRenameName says "Session name"
 // in the language the app shows.
-func UiSessionRenameName() string { return In(i18n.Locale()).UiSessionRenameName() }
+func UiSessionRenameName() string {
+	return i18n.Say(func(l string) string { return In(l).UiSessionRenameName() })
+}
 
 // UiSessionRenameName says "Session name"
 // in the language of msgs.
@@ -2568,7 +3074,9 @@ func (msgs Messages) UiSessionRenameName() string {
 
 // UiEb756d567884 says "Session (%[1]d)"
 // in the language the app shows.
-func UiEb756d567884() string { return In(i18n.Locale()).UiEb756d567884() }
+func UiEb756d567884() string {
+	return i18n.Say(func(l string) string { return In(l).UiEb756d567884() })
+}
 
 // UiEb756d567884 says "Session (%[1]d)"
 // in the language of msgs.
@@ -2578,7 +3086,9 @@ func (msgs Messages) UiEb756d567884() string {
 
 // UiC980de330fcb says "Conversation List"
 // in the language the app shows.
-func UiC980de330fcb() string { return In(i18n.Locale()).UiC980de330fcb() }
+func UiC980de330fcb() string {
+	return i18n.Say(func(l string) string { return In(l).UiC980de330fcb() })
+}
 
 // UiC980de330fcb says "Conversation List"
 // in the language of msgs.
@@ -2588,7 +3098,9 @@ func (msgs Messages) UiC980de330fcb() string {
 
 // Ui83c86b8893b3 says "Session request header"
 // in the language the app shows.
-func Ui83c86b8893b3() string { return In(i18n.Locale()).Ui83c86b8893b3() }
+func Ui83c86b8893b3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui83c86b8893b3() })
+}
 
 // Ui83c86b8893b3 says "Session request header"
 // in the language of msgs.
@@ -2598,7 +3110,9 @@ func (msgs Messages) Ui83c86b8893b3() string {
 
 // Ui3d06b4747de4 says "is sent to the model with each conversation, such as language, reply length, and encoding preferences."
 // in the language the app shows.
-func Ui3d06b4747de4() string { return In(i18n.Locale()).Ui3d06b4747de4() }
+func Ui3d06b4747de4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3d06b4747de4() })
+}
 
 // Ui3d06b4747de4 says "is sent to the model with each conversation, such as language, reply length, and encoding preferences."
 // in the language of msgs.
@@ -2608,7 +3122,9 @@ func (msgs Messages) Ui3d06b4747de4() string {
 
 // Ui84dada05d8d5 says "Transport"
 // in the language the app shows.
-func Ui84dada05d8d5() string { return In(i18n.Locale()).Ui84dada05d8d5() }
+func Ui84dada05d8d5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui84dada05d8d5() })
+}
 
 // Ui84dada05d8d5 says "Transport"
 // in the language of msgs.
@@ -2618,7 +3134,9 @@ func (msgs Messages) Ui84dada05d8d5() string {
 
 // UiAa9e366f68d3 says "Low"
 // in the language the app shows.
-func UiAa9e366f68d3() string { return In(i18n.Locale()).UiAa9e366f68d3() }
+func UiAa9e366f68d3() string {
+	return i18n.Say(func(l string) string { return In(l).UiAa9e366f68d3() })
+}
 
 // UiAa9e366f68d3 says "Low"
 // in the language of msgs.
@@ -2628,7 +3146,9 @@ func (msgs Messages) UiAa9e366f68d3() string {
 
 // Ui2f9165199dfd says "Low risk"
 // in the language the app shows.
-func Ui2f9165199dfd() string { return In(i18n.Locale()).Ui2f9165199dfd() }
+func Ui2f9165199dfd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2f9165199dfd() })
+}
 
 // Ui2f9165199dfd says "Low risk"
 // in the language of msgs.
@@ -2638,7 +3158,9 @@ func (msgs Messages) Ui2f9165199dfd() string {
 
 // UiF8c7d9cae183 says "When to use (optional)"
 // in the language the app shows.
-func UiF8c7d9cae183() string { return In(i18n.Locale()).UiF8c7d9cae183() }
+func UiF8c7d9cae183() string {
+	return i18n.Say(func(l string) string { return In(l).UiF8c7d9cae183() })
+}
 
 // UiF8c7d9cae183 says "When to use (optional)"
 // in the language of msgs.
@@ -2648,7 +3170,9 @@ func (msgs Messages) UiF8c7d9cae183() string {
 
 // Ui73b7e45b9fae says "Author "
 // in the language the app shows.
-func Ui73b7e45b9fae() string { return In(i18n.Locale()).Ui73b7e45b9fae() }
+func Ui73b7e45b9fae() string {
+	return i18n.Say(func(l string) string { return In(l).Ui73b7e45b9fae() })
+}
 
 // Ui73b7e45b9fae says "Author "
 // in the language of msgs.
@@ -2658,7 +3182,9 @@ func (msgs Messages) Ui73b7e45b9fae() string {
 
 // UiE288d73c987b says "You are free to use, study, modify and distribute this software; derivative works must be open source under the same …"
 // in the language the app shows.
-func UiE288d73c987b() string { return In(i18n.Locale()).UiE288d73c987b() }
+func UiE288d73c987b() string {
+	return i18n.Say(func(l string) string { return In(l).UiE288d73c987b() })
+}
 
 // UiE288d73c987b says "You are free to use, study, modify and distribute this software; derivative works must be open source under the same …"
 // in the language of msgs.
@@ -2668,7 +3194,9 @@ func (msgs Messages) UiE288d73c987b() string {
 
 // Ui40f869d39cb3 says "You play Chinese chess with humans. Board 9 columns × 10 rows: columns 1-9 from left to right, rows 1-10 from top to…"
 // in the language the app shows.
-func Ui40f869d39cb3() string { return In(i18n.Locale()).Ui40f869d39cb3() }
+func Ui40f869d39cb3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui40f869d39cb3() })
+}
 
 // Ui40f869d39cb3 says "You play Chinese chess with humans. Board 9 columns × 10 rows: columns 1-9 from left to right, rows 1-10 from top to…"
 // in the language of msgs.
@@ -2678,7 +3206,9 @@ func (msgs Messages) Ui40f869d39cb3() string {
 
 // Ui8724e2500ecd says "You are playing backgammon (15×15 board) with a human. Both sides take turns to place stones at the empty intersecti…"
 // in the language the app shows.
-func Ui8724e2500ecd() string { return In(i18n.Locale()).Ui8724e2500ecd() }
+func Ui8724e2500ecd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8724e2500ecd() })
+}
 
 // Ui8724e2500ecd says "You are playing backgammon (15×15 board) with a human. Both sides take turns to place stones at the empty intersecti…"
 // in the language of msgs.
@@ -2688,7 +3218,9 @@ func (msgs Messages) Ui8724e2500ecd() string {
 
 // UiDe33eada319a says "You are playing Go (a small 9×9 board) with a human. Black goes first. ”.” is an empty point, ”X” is a black sto…"
 // in the language the app shows.
-func UiDe33eada319a() string { return In(i18n.Locale()).UiDe33eada319a() }
+func UiDe33eada319a() string {
+	return i18n.Say(func(l string) string { return In(l).UiDe33eada319a() })
+}
 
 // UiDe33eada319a says "You are playing Go (a small 9×9 board) with a human. Black goes first. ”.” is an empty point, ”X” is a black sto…"
 // in the language of msgs.
@@ -2698,7 +3230,9 @@ func (msgs Messages) UiDe33eada319a() string {
 
 // Ui92baa8bbc9fb says "You are playing Landlords. Card values \u200b\u200b3-15 represent 3-2 respectively, 16 is the king, and 17 is the king. The…"
 // in the language the app shows.
-func Ui92baa8bbc9fb() string { return In(i18n.Locale()).Ui92baa8bbc9fb() }
+func Ui92baa8bbc9fb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui92baa8bbc9fb() })
+}
 
 // Ui92baa8bbc9fb says "You are playing Landlords. Card values \u200b\u200b3-15 represent 3-2 respectively, 16 is the king, and 17 is the king. The…"
 // in the language of msgs.
@@ -2708,7 +3242,9 @@ func (msgs Messages) Ui92baa8bbc9fb() string {
 
 // Ui22bb0f0e355c says "Your hand: %[1]s\nPrevious hand: %[2]s\nYour seat: %[3]d"
 // in the language the app shows.
-func Ui22bb0f0e355c() string { return In(i18n.Locale()).Ui22bb0f0e355c() }
+func Ui22bb0f0e355c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui22bb0f0e355c() })
+}
 
 // Ui22bb0f0e355c says "Your hand: %[1]s\nPrevious hand: %[2]s\nYour seat: %[3]d"
 // in the language of msgs.
@@ -2718,7 +3254,9 @@ func (msgs Messages) Ui22bb0f0e355c() string {
 
 // Ui3c32e734bdf0 says "Use ChatGPT package and quota. After logging in, add models in model management."
 // in the language the app shows.
-func Ui3c32e734bdf0() string { return In(i18n.Locale()).Ui3c32e734bdf0() }
+func Ui3c32e734bdf0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3c32e734bdf0() })
+}
 
 // Ui3c32e734bdf0 says "Use ChatGPT package and quota. After logging in, add models in model management."
 // in the language of msgs.
@@ -2728,7 +3266,9 @@ func (msgs Messages) Ui3c32e734bdf0() string {
 
 // Ui88c526b7a08a says "Log in using ChatGPT"
 // in the language the app shows.
-func Ui88c526b7a08a() string { return In(i18n.Locale()).Ui88c526b7a08a() }
+func Ui88c526b7a08a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui88c526b7a08a() })
+}
 
 // Ui88c526b7a08a says "Log in using ChatGPT"
 // in the language of msgs.
@@ -2738,7 +3278,9 @@ func (msgs Messages) Ui88c526b7a08a() string {
 
 // Ui448e65757929 says "Use workspace dependencies for type checking."
 // in the language the app shows.
-func Ui448e65757929() string { return In(i18n.Locale()).Ui448e65757929() }
+func Ui448e65757929() string {
+	return i18n.Say(func(l string) string { return In(l).Ui448e65757929() })
+}
 
 // Ui448e65757929 says "Use workspace dependencies for type checking."
 // in the language of msgs.
@@ -2748,7 +3290,9 @@ func (msgs Messages) Ui448e65757929() string {
 
 // Ui8e7487f89992 says "Use workspace dependencies for syntax checking."
 // in the language the app shows.
-func Ui8e7487f89992() string { return In(i18n.Locale()).Ui8e7487f89992() }
+func Ui8e7487f89992() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8e7487f89992() })
+}
 
 // Ui8e7487f89992 says "Use workspace dependencies for syntax checking."
 // in the language of msgs.
@@ -2758,7 +3302,9 @@ func (msgs Messages) Ui8e7487f89992() string {
 
 // Ui2344877fc0c0 says "Use the workspace dependency checklist file component."
 // in the language the app shows.
-func Ui2344877fc0c0() string { return In(i18n.Locale()).Ui2344877fc0c0() }
+func Ui2344877fc0c0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2344877fc0c0() })
+}
 
 // Ui2344877fc0c0 says "Use the workspace dependency checklist file component."
 // in the language of msgs.
@@ -2768,7 +3314,9 @@ func (msgs Messages) Ui2344877fc0c0() string {
 
 // UiCeb346a65790 says "Use the workspace build tool to do compilation checks."
 // in the language the app shows.
-func UiCeb346a65790() string { return In(i18n.Locale()).UiCeb346a65790() }
+func UiCeb346a65790() string {
+	return i18n.Say(func(l string) string { return In(l).UiCeb346a65790() })
+}
 
 // UiCeb346a65790 says "Use the workspace build tool to do compilation checks."
 // in the language of msgs.
@@ -2778,7 +3326,9 @@ func (msgs Messages) UiCeb346a65790() string {
 
 // Ui0038376a8e95 says "Use the local ~/.ssh/config, default private key or SSH Agent without filling in the password or private key."
 // in the language the app shows.
-func Ui0038376a8e95() string { return In(i18n.Locale()).Ui0038376a8e95() }
+func Ui0038376a8e95() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0038376a8e95() })
+}
 
 // Ui0038376a8e95 says "Use the local ~/.ssh/config, default private key or SSH Agent without filling in the password or private key."
 // in the language of msgs.
@@ -2788,7 +3338,9 @@ func (msgs Messages) Ui0038376a8e95() string {
 
 // Ui25ffa8f5ee97 says "Using regular expressions"
 // in the language the app shows.
-func Ui25ffa8f5ee97() string { return In(i18n.Locale()).Ui25ffa8f5ee97() }
+func Ui25ffa8f5ee97() string {
+	return i18n.Say(func(l string) string { return In(l).Ui25ffa8f5ee97() })
+}
 
 // Ui25ffa8f5ee97 says "Using regular expressions"
 // in the language of msgs.
@@ -2798,7 +3350,9 @@ func (msgs Messages) Ui25ffa8f5ee97() string {
 
 // UiA062f7188467 says "Use image generation"
 // in the language the app shows.
-func UiA062f7188467() string { return In(i18n.Locale()).UiA062f7188467() }
+func UiA062f7188467() string {
+	return i18n.Say(func(l string) string { return In(l).UiA062f7188467() })
+}
 
 // UiA062f7188467 says "Use image generation"
 // in the language of msgs.
@@ -2808,7 +3362,9 @@ func (msgs Messages) UiA062f7188467() string {
 
 // UiF6f9f7aae40e says "Using a custom image"
 // in the language the app shows.
-func UiF6f9f7aae40e() string { return In(i18n.Locale()).UiF6f9f7aae40e() }
+func UiF6f9f7aae40e() string {
+	return i18n.Say(func(l string) string { return In(l).UiF6f9f7aae40e() })
+}
 
 // UiF6f9f7aae40e says "Using a custom image"
 // in the language of msgs.
@@ -2818,7 +3374,9 @@ func (msgs Messages) UiF6f9f7aae40e() string {
 
 // Ui66857d506fc6 says "For example http://127.0.0.1:7890 or socks5://127.0.0.1:7891."
 // in the language the app shows.
-func Ui66857d506fc6() string { return In(i18n.Locale()).Ui66857d506fc6() }
+func Ui66857d506fc6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui66857d506fc6() })
+}
 
 // Ui66857d506fc6 says "For example http://127.0.0.1:7890 or socks5://127.0.0.1:7891."
 // in the language of msgs.
@@ -2828,7 +3386,9 @@ func (msgs Messages) Ui66857d506fc6() string {
 
 // Ui17b05aebe491 says "For example, http://127.0.0.1:9121/mcp（SSE is usually /sse)."
 // in the language the app shows.
-func Ui17b05aebe491() string { return In(i18n.Locale()).Ui17b05aebe491() }
+func Ui17b05aebe491() string {
+	return i18n.Say(func(l string) string { return In(l).Ui17b05aebe491() })
+}
 
 // Ui17b05aebe491 says "For example, http://127.0.0.1:9121/mcp（SSE is usually /sse)."
 // in the language of msgs.
@@ -2838,7 +3398,9 @@ func (msgs Messages) Ui17b05aebe491() string {
 
 // Ui56b804603622 says "Example: Development Server"
 // in the language the app shows.
-func Ui56b804603622() string { return In(i18n.Locale()).Ui56b804603622() }
+func Ui56b804603622() string {
+	return i18n.Say(func(l string) string { return In(l).Ui56b804603622() })
+}
 
 // Ui56b804603622 says "Example: Development Server"
 // in the language of msgs.
@@ -2848,7 +3410,9 @@ func (msgs Messages) Ui56b804603622() string {
 
 // Ui2e42121ba519 says "Example: My configuration"
 // in the language the app shows.
-func Ui2e42121ba519() string { return In(i18n.Locale()).Ui2e42121ba519() }
+func Ui2e42121ba519() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2e42121ba519() })
+}
 
 // Ui2e42121ba519 says "Example: My configuration"
 // in the language of msgs.
@@ -2858,7 +3422,9 @@ func (msgs Messages) Ui2e42121ba519() string {
 
 // Ui5fba93b38edc says "For example: Test environment Redis node, responsible for product caching"
 // in the language the app shows.
-func Ui5fba93b38edc() string { return In(i18n.Locale()).Ui5fba93b38edc() }
+func Ui5fba93b38edc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5fba93b38edc() })
+}
 
 // Ui5fba93b38edc says "For example: Test environment Redis node, responsible for product caching"
 // in the language of msgs.
@@ -2868,7 +3434,9 @@ func (msgs Messages) Ui5fba93b38edc() string {
 
 // Ui88d06006b888 says "For example: Please answer in Chinese and keep your reply concise"
 // in the language the app shows.
-func Ui88d06006b888() string { return In(i18n.Locale()).Ui88d06006b888() }
+func Ui88d06006b888() string {
+	return i18n.Say(func(l string) string { return In(l).Ui88d06006b888() })
+}
 
 // Ui88d06006b888 says "For example: Please answer in Chinese and keep your reply concise"
 // in the language of msgs.
@@ -2878,7 +3446,9 @@ func (msgs Messages) Ui88d06006b888() string {
 
 // UiCbb2ff384b74 says "Provider name"
 // in the language the app shows.
-func UiCbb2ff384b74() string { return In(i18n.Locale()).UiCbb2ff384b74() }
+func UiCbb2ff384b74() string {
+	return i18n.Say(func(l string) string { return In(l).UiCbb2ff384b74() })
+}
 
 // UiCbb2ff384b74 says "Provider name"
 // in the language of msgs.
@@ -2888,7 +3458,9 @@ func (msgs Messages) UiCbb2ff384b74() string {
 
 // Ui2189b213673e says "Provider presets"
 // in the language the app shows.
-func Ui2189b213673e() string { return In(i18n.Locale()).Ui2189b213673e() }
+func Ui2189b213673e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2189b213673e() })
+}
 
 // Ui2189b213673e says "Provider presets"
 // in the language of msgs.
@@ -2898,7 +3470,9 @@ func (msgs Messages) Ui2189b213673e() string {
 
 // Ui117b97f99b5d says "Provider models"
 // in the language the app shows.
-func Ui117b97f99b5d() string { return In(i18n.Locale()).Ui117b97f99b5d() }
+func Ui117b97f99b5d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui117b97f99b5d() })
+}
 
 // Ui117b97f99b5d says "Provider models"
 // in the language of msgs.
@@ -2908,7 +3482,9 @@ func (msgs Messages) Ui117b97f99b5d() string {
 
 // Ui6b130d948959 says "Shared by all sessions, the original image and each editing result are saved locally. MiniMax only supports Vincent p…"
 // in the language the app shows.
-func Ui6b130d948959() string { return In(i18n.Locale()).Ui6b130d948959() }
+func Ui6b130d948959() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6b130d948959() })
+}
 
 // Ui6b130d948959 says "Shared by all sessions, the original image and each editing result are saved locally. MiniMax only supports Vincent p…"
 // in the language of msgs.
@@ -2918,7 +3494,9 @@ func (msgs Messages) Ui6b130d948959() string {
 
 // UiA3030bf8f16d says "Save"
 // in the language the app shows.
-func UiA3030bf8f16d() string { return In(i18n.Locale()).UiA3030bf8f16d() }
+func UiA3030bf8f16d() string {
+	return i18n.Say(func(l string) string { return In(l).UiA3030bf8f16d() })
+}
 
 // UiA3030bf8f16d says "Save"
 // in the language of msgs.
@@ -2928,7 +3506,9 @@ func (msgs Messages) UiA3030bf8f16d() string {
 
 // Ui6ad720b1bc73 says "Save MCP configuration"
 // in the language the app shows.
-func Ui6ad720b1bc73() string { return In(i18n.Locale()).Ui6ad720b1bc73() }
+func Ui6ad720b1bc73() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6ad720b1bc73() })
+}
 
 // Ui6ad720b1bc73 says "Save MCP configuration"
 // in the language of msgs.
@@ -2938,7 +3518,9 @@ func (msgs Messages) Ui6ad720b1bc73() string {
 
 // Ui8154efa2bb0c says "Failed to save MCP configuration:"
 // in the language the app shows.
-func Ui8154efa2bb0c() string { return In(i18n.Locale()).Ui8154efa2bb0c() }
+func Ui8154efa2bb0c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8154efa2bb0c() })
+}
 
 // Ui8154efa2bb0c says "Failed to save MCP configuration:"
 // in the language of msgs.
@@ -2948,7 +3530,9 @@ func (msgs Messages) Ui8154efa2bb0c() string {
 
 // UiFf509c9ba052 says "Saving…"
 // in the language the app shows.
-func UiFf509c9ba052() string { return In(i18n.Locale()).UiFf509c9ba052() }
+func UiFf509c9ba052() string {
+	return i18n.Say(func(l string) string { return In(l).UiFf509c9ba052() })
+}
 
 // UiFf509c9ba052 says "Saving…"
 // in the language of msgs.
@@ -2958,7 +3542,9 @@ func (msgs Messages) UiFf509c9ba052() string {
 
 // Ui0b7e2876922e says "Save location"
 // in the language the app shows.
-func Ui0b7e2876922e() string { return In(i18n.Locale()).Ui0b7e2876922e() }
+func Ui0b7e2876922e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0b7e2876922e() })
+}
 
 // Ui0b7e2876922e says "Save location"
 // in the language of msgs.
@@ -2968,7 +3554,9 @@ func (msgs Messages) Ui0b7e2876922e() string {
 
 // Ui991bb7cfe5a8 says "Save changes"
 // in the language the app shows.
-func Ui991bb7cfe5a8() string { return In(i18n.Locale()).Ui991bb7cfe5a8() }
+func Ui991bb7cfe5a8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui991bb7cfe5a8() })
+}
 
 // Ui991bb7cfe5a8 says "Save changes"
 // in the language of msgs.
@@ -2978,7 +3566,9 @@ func (msgs Messages) Ui991bb7cfe5a8() string {
 
 // Ui3b1ccae783f1 says "Save original image"
 // in the language the app shows.
-func Ui3b1ccae783f1() string { return In(i18n.Locale()).Ui3b1ccae783f1() }
+func Ui3b1ccae783f1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3b1ccae783f1() })
+}
 
 // Ui3b1ccae783f1 says "Save original image"
 // in the language of msgs.
@@ -2988,7 +3578,9 @@ func (msgs Messages) Ui3b1ccae783f1() string {
 
 // Ui4ff5cf1d4a2a says "After saving, it will take effect on subsequent tasks; manually configured request headers with the same name will no…"
 // in the language the app shows.
-func Ui4ff5cf1d4a2a() string { return In(i18n.Locale()).Ui4ff5cf1d4a2a() }
+func Ui4ff5cf1d4a2a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4ff5cf1d4a2a() })
+}
 
 // Ui4ff5cf1d4a2a says "After saving, it will take effect on subsequent tasks; manually configured request headers with the same name will no…"
 // in the language of msgs.
@@ -2998,7 +3590,9 @@ func (msgs Messages) Ui4ff5cf1d4a2a() string {
 
 // Ui850de13a01d9 says "Save picture"
 // in the language the app shows.
-func Ui850de13a01d9() string { return In(i18n.Locale()).Ui850de13a01d9() }
+func Ui850de13a01d9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui850de13a01d9() })
+}
 
 // Ui850de13a01d9 says "Save picture"
 // in the language of msgs.
@@ -3008,7 +3602,9 @@ func (msgs Messages) Ui850de13a01d9() string {
 
 // Ui857860d16da4 says "Failed to save appearance preferences:"
 // in the language the app shows.
-func Ui857860d16da4() string { return In(i18n.Locale()).Ui857860d16da4() }
+func Ui857860d16da4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui857860d16da4() })
+}
 
 // Ui857860d16da4 says "Failed to save appearance preferences:"
 // in the language of msgs.
@@ -3018,7 +3614,9 @@ func (msgs Messages) Ui857860d16da4() string {
 
 // UiC8e9442ec54c says "Save failed, window remains open:"
 // in the language the app shows.
-func UiC8e9442ec54c() string { return In(i18n.Locale()).UiC8e9442ec54c() }
+func UiC8e9442ec54c() string {
+	return i18n.Say(func(l string) string { return In(l).UiC8e9442ec54c() })
+}
 
 // UiC8e9442ec54c says "Save failed, window remains open:"
 // in the language of msgs.
@@ -3028,7 +3626,9 @@ func (msgs Messages) UiC8e9442ec54c() string {
 
 // Ui6ade7baf8737 says "Saving failed:"
 // in the language the app shows.
-func Ui6ade7baf8737() string { return In(i18n.Locale()).Ui6ade7baf8737() }
+func Ui6ade7baf8737() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6ade7baf8737() })
+}
 
 // Ui6ade7baf8737 says "Saving failed:"
 // in the language of msgs.
@@ -3038,7 +3638,9 @@ func (msgs Messages) Ui6ade7baf8737() string {
 
 // Ui374326e54bd2 says "Failed to save skills:"
 // in the language the app shows.
-func Ui374326e54bd2() string { return In(i18n.Locale()).Ui374326e54bd2() }
+func Ui374326e54bd2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui374326e54bd2() })
+}
 
 // Ui374326e54bd2 says "Failed to save skills:"
 // in the language of msgs.
@@ -3048,7 +3650,9 @@ func (msgs Messages) Ui374326e54bd2() string {
 
 // UiF5c2506e70b1 says "Save model"
 // in the language the app shows.
-func UiF5c2506e70b1() string { return In(i18n.Locale()).UiF5c2506e70b1() }
+func UiF5c2506e70b1() string {
+	return i18n.Say(func(l string) string { return In(l).UiF5c2506e70b1() })
+}
 
 // UiF5c2506e70b1 says "Save model"
 // in the language of msgs.
@@ -3058,7 +3662,9 @@ func (msgs Messages) UiF5c2506e70b1() string {
 
 // UiDf2453940c6c says "Failed to save settings:"
 // in the language the app shows.
-func UiDf2453940c6c() string { return In(i18n.Locale()).UiDf2453940c6c() }
+func UiDf2453940c6c() string {
+	return i18n.Say(func(l string) string { return In(l).UiDf2453940c6c() })
+}
 
 // UiDf2453940c6c says "Failed to save settings:"
 // in the language of msgs.
@@ -3068,7 +3674,9 @@ func (msgs Messages) UiDf2453940c6c() string {
 
 // Ui8d0a98b4fe66 says "Save long-term memory"
 // in the language the app shows.
-func Ui8d0a98b4fe66() string { return In(i18n.Locale()).Ui8d0a98b4fe66() }
+func Ui8d0a98b4fe66() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8d0a98b4fe66() })
+}
 
 // Ui8d0a98b4fe66 says "Save long-term memory"
 // in the language of msgs.
@@ -3078,7 +3686,9 @@ func (msgs Messages) Ui8d0a98b4fe66() string {
 
 // Ui37090f456516 says "Modification"
 // in the language the app shows.
-func Ui37090f456516() string { return In(i18n.Locale()).Ui37090f456516() }
+func Ui37090f456516() string {
+	return i18n.Say(func(l string) string { return In(l).Ui37090f456516() })
+}
 
 // Ui37090f456516 says "Modification"
 // in the language of msgs.
@@ -3088,7 +3698,9 @@ func (msgs Messages) Ui37090f456516() string {
 
 // Ui257bbcc44c83 says "Modification time"
 // in the language the app shows.
-func Ui257bbcc44c83() string { return In(i18n.Locale()).Ui257bbcc44c83() }
+func Ui257bbcc44c83() string {
+	return i18n.Say(func(l string) string { return In(l).Ui257bbcc44c83() })
+}
 
 // Ui257bbcc44c83 says "Modification time"
 // in the language of msgs.
@@ -3098,7 +3710,9 @@ func (msgs Messages) Ui257bbcc44c83() string {
 
 // UiBa0e2ff8201b says "Modifier keys"
 // in the language the app shows.
-func UiBa0e2ff8201b() string { return In(i18n.Locale()).UiBa0e2ff8201b() }
+func UiBa0e2ff8201b() string {
+	return i18n.Say(func(l string) string { return In(l).UiBa0e2ff8201b() })
+}
 
 // UiBa0e2ff8201b says "Modifier keys"
 // in the language of msgs.
@@ -3108,7 +3722,9 @@ func (msgs Messages) UiBa0e2ff8201b() string {
 
 // UiCa4d973c0b00 says "Stop"
 // in the language the app shows.
-func UiCa4d973c0b00() string { return In(i18n.Locale()).UiCa4d973c0b00() }
+func UiCa4d973c0b00() string {
+	return i18n.Say(func(l string) string { return In(l).UiCa4d973c0b00() })
+}
 
 // UiCa4d973c0b00 says "Stop"
 // in the language of msgs.
@@ -3118,7 +3734,9 @@ func (msgs Messages) UiCa4d973c0b00() string {
 
 // Ui02099d7931da says "Stopping…"
 // in the language the app shows.
-func Ui02099d7931da() string { return In(i18n.Locale()).Ui02099d7931da() }
+func Ui02099d7931da() string {
+	return i18n.Say(func(l string) string { return In(l).Ui02099d7931da() })
+}
 
 // Ui02099d7931da says "Stopping…"
 // in the language of msgs.
@@ -3128,7 +3746,9 @@ func (msgs Messages) Ui02099d7931da() string {
 
 // Ui31d59ae8a08e says "Stop and transcribe"
 // in the language the app shows.
-func Ui31d59ae8a08e() string { return In(i18n.Locale()).Ui31d59ae8a08e() }
+func Ui31d59ae8a08e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui31d59ae8a08e() })
+}
 
 // Ui31d59ae8a08e says "Stop and transcribe"
 // in the language of msgs.
@@ -3138,7 +3758,9 @@ func (msgs Messages) Ui31d59ae8a08e() string {
 
 // UiEad6529e790b says "Stop time"
 // in the language the app shows.
-func UiEad6529e790b() string { return In(i18n.Locale()).UiEad6529e790b() }
+func UiEad6529e790b() string {
+	return i18n.Say(func(l string) string { return In(l).UiEad6529e790b() })
+}
 
 // UiEad6529e790b says "Stop time"
 // in the language of msgs.
@@ -3148,7 +3770,9 @@ func (msgs Messages) UiEad6529e790b() string {
 
 // UiD5b42940b065 says "Stop service"
 // in the language the app shows.
-func UiD5b42940b065() string { return In(i18n.Locale()).UiD5b42940b065() }
+func UiD5b42940b065() string {
+	return i18n.Say(func(l string) string { return In(l).UiD5b42940b065() })
+}
 
 // UiD5b42940b065 says "Stop service"
 // in the language of msgs.
@@ -3158,7 +3782,9 @@ func (msgs Messages) UiD5b42940b065() string {
 
 // Ui4e6fd0e28c55 says "Disable"
 // in the language the app shows.
-func Ui4e6fd0e28c55() string { return In(i18n.Locale()).Ui4e6fd0e28c55() }
+func Ui4e6fd0e28c55() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4e6fd0e28c55() })
+}
 
 // Ui4e6fd0e28c55 says "Disable"
 // in the language of msgs.
@@ -3168,7 +3794,9 @@ func (msgs Messages) Ui4e6fd0e28c55() string {
 
 // Ui49df3ae10b25 says "After deactivation, new sessions will no longer be injected into the tool; existing sessions remain frozen and the MC…"
 // in the language the app shows.
-func Ui49df3ae10b25() string { return In(i18n.Locale()).Ui49df3ae10b25() }
+func Ui49df3ae10b25() string {
+	return i18n.Say(func(l string) string { return In(l).Ui49df3ae10b25() })
+}
 
 // Ui49df3ae10b25 says "After deactivation, new sessions will no longer be injected into the tool; existing sessions remain frozen and the MC…"
 // in the language of msgs.
@@ -3178,7 +3806,9 @@ func (msgs Messages) Ui49df3ae10b25() string {
 
 // UiDa7d17db5d64 says "Health Check"
 // in the language the app shows.
-func UiDa7d17db5d64() string { return In(i18n.Locale()).UiDa7d17db5d64() }
+func UiDa7d17db5d64() string {
+	return i18n.Say(func(l string) string { return In(l).UiDa7d17db5d64() })
+}
 
 // UiDa7d17db5d64 says "Health Check"
 // in the language of msgs.
@@ -3188,7 +3818,9 @@ func (msgs Messages) UiDa7d17db5d64() string {
 
 // Ui12f9e61aca88 says "Allow HTTP tool and MCP to access the intranet. When closed, HTTP/SSE connections will reject localhost and intranet …"
 // in the language the app shows.
-func Ui12f9e61aca88() string { return In(i18n.Locale()).Ui12f9e61aca88() }
+func Ui12f9e61aca88() string {
+	return i18n.Say(func(l string) string { return In(l).Ui12f9e61aca88() })
+}
 
 // Ui12f9e61aca88 says "Allow HTTP tool and MCP to access the intranet. When closed, HTTP/SSE connections will reject localhost and intranet …"
 // in the language of msgs.
@@ -3198,7 +3830,9 @@ func (msgs Messages) Ui12f9e61aca88() string {
 
 // Ui3487dbe40d42 says "Allow access to intranet address"
 // in the language the app shows.
-func Ui3487dbe40d42() string { return In(i18n.Locale()).Ui3487dbe40d42() }
+func Ui3487dbe40d42() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3487dbe40d42() })
+}
 
 // Ui3487dbe40d42 says "Allow access to intranet address"
 // in the language of msgs.
@@ -3208,7 +3842,9 @@ func (msgs Messages) Ui3487dbe40d42() string {
 
 // Ui816cd817c252 says "First add the server on the SSH page."
 // in the language the app shows.
-func Ui816cd817c252() string { return In(i18n.Locale()).Ui816cd817c252() }
+func Ui816cd817c252() string {
+	return i18n.Say(func(l string) string { return In(l).Ui816cd817c252() })
+}
 
 // Ui816cd817c252 says "First add the server on the SSH page."
 // in the language of msgs.
@@ -3218,7 +3854,9 @@ func (msgs Messages) Ui816cd817c252() string {
 
 // Ui08b602275aee says "All"
 // in the language the app shows.
-func Ui08b602275aee() string { return In(i18n.Locale()).Ui08b602275aee() }
+func Ui08b602275aee() string {
+	return i18n.Say(func(l string) string { return In(l).Ui08b602275aee() })
+}
 
 // Ui08b602275aee says "All"
 // in the language of msgs.
@@ -3228,7 +3866,9 @@ func (msgs Messages) Ui08b602275aee() string {
 
 // UiE336f7d53f32 says "The full text summarizes the calling model; local cropping is prioritized and streamlined on the local machine. Hover…"
 // in the language the app shows.
-func UiE336f7d53f32() string { return In(i18n.Locale()).UiE336f7d53f32() }
+func UiE336f7d53f32() string {
+	return i18n.Say(func(l string) string { return In(l).UiE336f7d53f32() })
+}
 
 // UiE336f7d53f32 says "The full text summarizes the calling model; local cropping is prioritized and streamlined on the local machine. Hover…"
 // in the language of msgs.
@@ -3238,7 +3878,9 @@ func (msgs Messages) UiE336f7d53f32() string {
 
 // Ui5000beb98f9c says "Full summary calls the model. Local trimming preserves the latest complete task, user messages and assistant replies;…"
 // in the language the app shows.
-func Ui5000beb98f9c() string { return In(i18n.Locale()).Ui5000beb98f9c() }
+func Ui5000beb98f9c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5000beb98f9c() })
+}
 
 // Ui5000beb98f9c says "Full summary calls the model. Local trimming preserves the latest complete task, user messages and assistant replies;…"
 // in the language of msgs.
@@ -3248,7 +3890,9 @@ func (msgs Messages) Ui5000beb98f9c() string {
 
 // Ui7fff7e76a48a says "Whole word matching"
 // in the language the app shows.
-func Ui7fff7e76a48a() string { return In(i18n.Locale()).Ui7fff7e76a48a() }
+func Ui7fff7e76a48a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7fff7e76a48a() })
+}
 
 // Ui7fff7e76a48a says "Whole word matching"
 // in the language of msgs.
@@ -3258,7 +3902,9 @@ func (msgs Messages) Ui7fff7e76a48a() string {
 
 // Ui5c55a67935af says "All"
 // in the language the app shows.
-func Ui5c55a67935af() string { return In(i18n.Locale()).Ui5c55a67935af() }
+func Ui5c55a67935af() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5c55a67935af() })
+}
 
 // Ui5c55a67935af says "All"
 // in the language of msgs.
@@ -3268,7 +3914,9 @@ func (msgs Messages) Ui5c55a67935af() string {
 
 // UiDe07b5383874 says "Sat"
 // in the language the app shows.
-func UiDe07b5383874() string { return In(i18n.Locale()).UiDe07b5383874() }
+func UiDe07b5383874() string {
+	return i18n.Say(func(l string) string { return In(l).UiDe07b5383874() })
+}
 
 // UiDe07b5383874 says "Sat"
 // in the language of msgs.
@@ -3278,7 +3926,9 @@ func (msgs Messages) UiDe07b5383874() string {
 
 // Ui52d25a9e30ba says "About"
 // in the language the app shows.
-func Ui52d25a9e30ba() string { return In(i18n.Locale()).Ui52d25a9e30ba() }
+func Ui52d25a9e30ba() string {
+	return i18n.Say(func(l string) string { return In(l).Ui52d25a9e30ba() })
+}
 
 // Ui52d25a9e30ba says "About"
 // in the language of msgs.
@@ -3288,7 +3938,9 @@ func (msgs Messages) Ui52d25a9e30ba() string {
 
 // UiC90a68784d7a says "About Ally"
 // in the language the app shows.
-func UiC90a68784d7a() string { return In(i18n.Locale()).UiC90a68784d7a() }
+func UiC90a68784d7a() string {
+	return i18n.Say(func(l string) string { return In(l).UiC90a68784d7a() })
+}
 
 // UiC90a68784d7a says "About Ally"
 // in the language of msgs.
@@ -3298,7 +3950,9 @@ func (msgs Messages) UiC90a68784d7a() string {
 
 // Ui3fd47edce45b says "Close"
 // in the language the app shows.
-func Ui3fd47edce45b() string { return In(i18n.Locale()).Ui3fd47edce45b() }
+func Ui3fd47edce45b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3fd47edce45b() })
+}
 
 // Ui3fd47edce45b says "Close"
 // in the language of msgs.
@@ -3308,7 +3962,9 @@ func (msgs Messages) Ui3fd47edce45b() string {
 
 // Ui6b7c3d1ced81 says "Close "
 // in the language the app shows.
-func Ui6b7c3d1ced81() string { return In(i18n.Locale()).Ui6b7c3d1ced81() }
+func Ui6b7c3d1ced81() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6b7c3d1ced81() })
+}
 
 // Ui6b7c3d1ced81 says "Close "
 // in the language of msgs.
@@ -3318,7 +3974,9 @@ func (msgs Messages) Ui6b7c3d1ced81() string {
 
 // Ui91e319d832da says "Close SSH authorization"
 // in the language the app shows.
-func Ui91e319d832da() string { return In(i18n.Locale()).Ui91e319d832da() }
+func Ui91e319d832da() string {
+	return i18n.Say(func(l string) string { return In(l).Ui91e319d832da() })
+}
 
 // Ui91e319d832da says "Close SSH authorization"
 // in the language of msgs.
@@ -3328,7 +3986,9 @@ func (msgs Messages) Ui91e319d832da() string {
 
 // Ui4c3933d49fb5 says "Disable proxy"
 // in the language the app shows.
-func Ui4c3933d49fb5() string { return In(i18n.Locale()).Ui4c3933d49fb5() }
+func Ui4c3933d49fb5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4c3933d49fb5() })
+}
 
 // Ui4c3933d49fb5 says "Disable proxy"
 // in the language of msgs.
@@ -3338,7 +3998,9 @@ func (msgs Messages) Ui4c3933d49fb5() string {
 
 // UiB4ddb7071d90 says "Turn off the proxy, follow the system, or fill in the address manually."
 // in the language the app shows.
-func UiB4ddb7071d90() string { return In(i18n.Locale()).UiB4ddb7071d90() }
+func UiB4ddb7071d90() string {
+	return i18n.Say(func(l string) string { return In(l).UiB4ddb7071d90() })
+}
 
 // UiB4ddb7071d90 says "Turn off the proxy, follow the system, or fill in the address manually."
 // in the language of msgs.
@@ -3348,7 +4010,9 @@ func (msgs Messages) UiB4ddb7071d90() string {
 
 // UiC526380dab56 says "When turned off, session routing for services such as OpenCode, GPT (ChatGPT), and OpenRouter may be affected, severe…"
 // in the language the app shows.
-func UiC526380dab56() string { return In(i18n.Locale()).UiC526380dab56() }
+func UiC526380dab56() string {
+	return i18n.Say(func(l string) string { return In(l).UiC526380dab56() })
+}
 
 // UiC526380dab56 says "When turned off, session routing for services such as OpenCode, GPT (ChatGPT), and OpenRouter may be affected, severe…"
 // in the language of msgs.
@@ -3358,7 +4022,9 @@ func (msgs Messages) UiC526380dab56() string {
 
 // Ui07af31ec09e0 says "Close properties"
 // in the language the app shows.
-func Ui07af31ec09e0() string { return In(i18n.Locale()).Ui07af31ec09e0() }
+func Ui07af31ec09e0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui07af31ec09e0() })
+}
 
 // Ui07af31ec09e0 says "Close properties"
 // in the language of msgs.
@@ -3368,7 +4034,9 @@ func (msgs Messages) Ui07af31ec09e0() string {
 
 // UiA79c9512ab99 says "Close the file bar"
 // in the language the app shows.
-func UiA79c9512ab99() string { return In(i18n.Locale()).UiA79c9512ab99() }
+func UiA79c9512ab99() string {
+	return i18n.Say(func(l string) string { return In(l).UiA79c9512ab99() })
+}
 
 // UiA79c9512ab99 says "Close the file bar"
 // in the language of msgs.
@@ -3378,7 +4046,9 @@ func (msgs Messages) UiA79c9512ab99() string {
 
 // Ui3eb702b50941 says "Close search (Esc)"
 // in the language the app shows.
-func Ui3eb702b50941() string { return In(i18n.Locale()).Ui3eb702b50941() }
+func Ui3eb702b50941() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3eb702b50941() })
+}
 
 // Ui3eb702b50941 says "Close search (Esc)"
 // in the language of msgs.
@@ -3388,7 +4058,9 @@ func (msgs Messages) Ui3eb702b50941() string {
 
 // UiBad9590d244c says "Close tab"
 // in the language the app shows.
-func UiBad9590d244c() string { return In(i18n.Locale()).UiBad9590d244c() }
+func UiBad9590d244c() string {
+	return i18n.Say(func(l string) string { return In(l).UiBad9590d244c() })
+}
 
 // UiBad9590d244c says "Close tab"
 // in the language of msgs.
@@ -3398,7 +4070,9 @@ func (msgs Messages) UiBad9590d244c() string {
 
 // Ui8d17ce875910 says "Disable desktop pet"
 // in the language the app shows.
-func Ui8d17ce875910() string { return In(i18n.Locale()).Ui8d17ce875910() }
+func Ui8d17ce875910() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8d17ce875910() })
+}
 
 // Ui8d17ce875910 says "Disable desktop pet"
 // in the language of msgs.
@@ -3408,7 +4082,9 @@ func (msgs Messages) Ui8d17ce875910() string {
 
 // Ui7951c0e8608a says "Close the editor"
 // in the language the app shows.
-func Ui7951c0e8608a() string { return In(i18n.Locale()).Ui7951c0e8608a() }
+func Ui7951c0e8608a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7951c0e8608a() })
+}
 
 // Ui7951c0e8608a says "Close the editor"
 // in the language of msgs.
@@ -3418,7 +4094,9 @@ func (msgs Messages) Ui7951c0e8608a() string {
 
 // Ui5b43c02074fc says "Soldier"
 // in the language the app shows.
-func Ui5b43c02074fc() string { return In(i18n.Locale()).Ui5b43c02074fc() }
+func Ui5b43c02074fc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5b43c02074fc() })
+}
 
 // Ui5b43c02074fc says "Soldier"
 // in the language of msgs.
@@ -3428,7 +4106,9 @@ func (msgs Messages) Ui5b43c02074fc() string {
 
 // UiD2909f1647e7 says "Others"
 // in the language the app shows.
-func UiD2909f1647e7() string { return In(i18n.Locale()).UiD2909f1647e7() }
+func UiD2909f1647e7() string {
+	return i18n.Say(func(l string) string { return In(l).UiD2909f1647e7() })
+}
 
 // UiD2909f1647e7 says "Others"
 // in the language of msgs.
@@ -3438,7 +4118,9 @@ func (msgs Messages) UiD2909f1647e7() string {
 
 // Ui4de0ea42b78b says "There are %[1]d other workspaces (visible after switching workspaces)"
 // in the language the app shows.
-func Ui4de0ea42b78b() string { return In(i18n.Locale()).Ui4de0ea42b78b() }
+func Ui4de0ea42b78b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4de0ea42b78b() })
+}
 
 // Ui4de0ea42b78b says "There are %[1]d other workspaces (visible after switching workspaces)"
 // in the language of msgs.
@@ -3448,7 +4130,9 @@ func (msgs Messages) Ui4de0ea42b78b() string {
 
 // Ui152bf3b084ed says "Memory Diagnosis"
 // in the language the app shows.
-func Ui152bf3b084ed() string { return In(i18n.Locale()).Ui152bf3b084ed() }
+func Ui152bf3b084ed() string {
+	return i18n.Say(func(l string) string { return In(l).Ui152bf3b084ed() })
+}
 
 // Ui152bf3b084ed says "Memory Diagnosis"
 // in the language of msgs.
@@ -3458,7 +4142,9 @@ func (msgs Messages) Ui152bf3b084ed() string {
 
 // Ui1516b728b726 says "Memory diagnostic failed:"
 // in the language the app shows.
-func Ui1516b728b726() string { return In(i18n.Locale()).Ui1516b728b726() }
+func Ui1516b728b726() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1516b728b726() })
+}
 
 // Ui1516b728b726 says "Memory diagnostic failed:"
 // in the language of msgs.
@@ -3468,7 +4154,9 @@ func (msgs Messages) Ui1516b728b726() string {
 
 // UiA6d9af081662 says "Memory diagnostics exported:"
 // in the language the app shows.
-func UiA6d9af081662() string { return In(i18n.Locale()).UiA6d9af081662() }
+func UiA6d9af081662() string {
+	return i18n.Say(func(l string) string { return In(l).UiA6d9af081662() })
+}
 
 // UiA6d9af081662 says "Memory diagnostics exported:"
 // in the language of msgs.
@@ -3478,7 +4166,9 @@ func (msgs Messages) UiA6d9af081662() string {
 
 // UiBe21a776d825 says "Intranet access"
 // in the language the app shows.
-func UiBe21a776d825() string { return In(i18n.Locale()).UiBe21a776d825() }
+func UiBe21a776d825() string {
+	return i18n.Say(func(l string) string { return In(l).UiBe21a776d825() })
+}
 
 // UiBe21a776d825 says "Intranet access"
 // in the language of msgs.
@@ -3488,7 +4178,9 @@ func (msgs Messages) UiBe21a776d825() string {
 
 // Ui95e35aabd9a9 says "Built-in"
 // in the language the app shows.
-func Ui95e35aabd9a9() string { return In(i18n.Locale()).Ui95e35aabd9a9() }
+func Ui95e35aabd9a9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui95e35aabd9a9() })
+}
 
 // Ui95e35aabd9a9 says "Built-in"
 // in the language of msgs.
@@ -3498,7 +4190,9 @@ func (msgs Messages) Ui95e35aabd9a9() string {
 
 // UiC188b81f5e94 says "Built-in skills are released with the application"
 // in the language the app shows.
-func UiC188b81f5e94() string { return In(i18n.Locale()).UiC188b81f5e94() }
+func UiC188b81f5e94() string {
+	return i18n.Say(func(l string) string { return In(l).UiC188b81f5e94() })
+}
 
 // UiC188b81f5e94 says "Built-in skills are released with the application"
 // in the language of msgs.
@@ -3508,7 +4202,9 @@ func (msgs Messages) UiC188b81f5e94() string {
 
 // UiB16def1fe158 says "Write %[1]s/.agents/skills, which only takes effect in the current workspace."
 // in the language the app shows.
-func UiB16def1fe158() string { return In(i18n.Locale()).UiB16def1fe158() }
+func UiB16def1fe158() string {
+	return i18n.Say(func(l string) string { return In(l).UiB16def1fe158() })
+}
 
 // UiB16def1fe158 says "Write %[1]s/.agents/skills, which only takes effect in the current workspace."
 // in the language of msgs.
@@ -3518,7 +4214,9 @@ func (msgs Messages) UiB16def1fe158() string {
 
 // UiB3c58434b493 says "Writing to .git / .svn / .hg will be blocked."
 // in the language the app shows.
-func UiB3c58434b493() string { return In(i18n.Locale()).UiB3c58434b493() }
+func UiB3c58434b493() string {
+	return i18n.Say(func(l string) string { return In(l).UiB3c58434b493() })
+}
 
 // UiB3c58434b493 says "Writing to .git / .svn / .hg will be blocked."
 // in the language of msgs.
@@ -3528,7 +4226,9 @@ func (msgs Messages) UiB3c58434b493() string {
 
 // UiA2c90796d765 says "Write ~/.agents/skills/ (one subdirectory for each skill, SKILL.md inside), and all workspaces of this machine will b…"
 // in the language the app shows.
-func UiA2c90796d765() string { return In(i18n.Locale()).UiA2c90796d765() }
+func UiA2c90796d765() string {
+	return i18n.Say(func(l string) string { return In(l).UiA2c90796d765() })
+}
 
 // UiA2c90796d765 says "Write ~/.agents/skills/ (one subdirectory for each skill, SKILL.md inside), and all workspaces of this machine will b…"
 // in the language of msgs.
@@ -3538,7 +4238,9 @@ func (msgs Messages) UiA2c90796d765() string {
 
 // UiF1bd2f02c963 says "Writing to targets that already exist outside the workspace will be blocked."
 // in the language the app shows.
-func UiF1bd2f02c963() string { return In(i18n.Locale()).UiF1bd2f02c963() }
+func UiF1bd2f02c963() string {
+	return i18n.Say(func(l string) string { return In(l).UiF1bd2f02c963() })
+}
 
 // UiF1bd2f02c963 says "Writing to targets that already exist outside the workspace will be blocked."
 // in the language of msgs.
@@ -3548,7 +4250,9 @@ func (msgs Messages) UiF1bd2f02c963() string {
 
 // Ui8b77a3714147 says "Perform lightweight syntax checking after writing files, all turned off by default."
 // in the language the app shows.
-func Ui8b77a3714147() string { return In(i18n.Locale()).Ui8b77a3714147() }
+func Ui8b77a3714147() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8b77a3714147() })
+}
 
 // Ui8b77a3714147 says "Perform lightweight syntax checking after writing files, all turned off by default."
 // in the language of msgs.
@@ -3558,7 +4262,9 @@ func (msgs Messages) Ui8b77a3714147() string {
 
 // Ui19c66a08c0bc says "The writable range of the writing tool = workspace + Ally data directory."
 // in the language the app shows.
-func Ui19c66a08c0bc() string { return In(i18n.Locale()).Ui19c66a08c0bc() }
+func Ui19c66a08c0bc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui19c66a08c0bc() })
+}
 
 // Ui19c66a08c0bc says "The writable range of the writing tool = workspace + Ally data directory."
 // in the language of msgs.
@@ -3568,7 +4274,9 @@ func (msgs Messages) Ui19c66a08c0bc() string {
 
 // Ui710fba34d594 says "Decision"
 // in the language the app shows.
-func Ui710fba34d594() string { return In(i18n.Locale()).Ui710fba34d594() }
+func Ui710fba34d594() string {
+	return i18n.Say(func(l string) string { return In(l).Ui710fba34d594() })
+}
 
 // Ui710fba34d594 says "Decision"
 // in the language of msgs.
@@ -3578,7 +4286,9 @@ func (msgs Messages) Ui710fba34d594() string {
 
 // UiB0b73322fa42 says "Ready. Allow microphone access after pressing start and speak another sentence."
 // in the language the app shows.
-func UiB0b73322fa42() string { return In(i18n.Locale()).UiB0b73322fa42() }
+func UiB0b73322fa42() string {
+	return i18n.Say(func(l string) string { return In(l).UiB0b73322fa42() })
+}
 
 // UiB0b73322fa42 says "Ready. Allow microphone access after pressing start and speak another sentence."
 // in the language of msgs.
@@ -3588,7 +4298,9 @@ func (msgs Messages) UiB0b73322fa42() string {
 
 // UiC9c6ad5968c4 says "Prepare to record"
 // in the language the app shows.
-func UiC9c6ad5968c4() string { return In(i18n.Locale()).UiC9c6ad5968c4() }
+func UiC9c6ad5968c4() string {
+	return i18n.Say(func(l string) string { return In(l).UiC9c6ad5968c4() })
+}
 
 // UiC9c6ad5968c4 says "Prepare to record"
 // in the language of msgs.
@@ -3598,7 +4310,9 @@ func (msgs Messages) UiC9c6ad5968c4() string {
 
 // Ui01ad2bc5d2bf says "Error"
 // in the language the app shows.
-func Ui01ad2bc5d2bf() string { return In(i18n.Locale()).Ui01ad2bc5d2bf() }
+func Ui01ad2bc5d2bf() string {
+	return i18n.Say(func(l string) string { return In(l).Ui01ad2bc5d2bf() })
+}
 
 // Ui01ad2bc5d2bf says "Error"
 // in the language of msgs.
@@ -3608,7 +4322,9 @@ func (msgs Messages) Ui01ad2bc5d2bf() string {
 
 // Ui32c3ecd9fe01 says "Analyze the project and generate AGENTS.md"
 // in the language the app shows.
-func Ui32c3ecd9fe01() string { return In(i18n.Locale()).Ui32c3ecd9fe01() }
+func Ui32c3ecd9fe01() string {
+	return i18n.Say(func(l string) string { return In(l).Ui32c3ecd9fe01() })
+}
 
 // Ui32c3ecd9fe01 says "Analyze the project and generate AGENTS.md"
 // in the language of msgs.
@@ -3618,7 +4334,9 @@ func (msgs Messages) Ui32c3ecd9fe01() string {
 
 // Ui399ee6934772 says "Group"
 // in the language the app shows.
-func Ui399ee6934772() string { return In(i18n.Locale()).Ui399ee6934772() }
+func Ui399ee6934772() string {
+	return i18n.Say(func(l string) string { return In(l).Ui399ee6934772() })
+}
 
 // Ui399ee6934772 says "Group"
 // in the language of msgs.
@@ -3628,7 +4346,9 @@ func (msgs Messages) Ui399ee6934772() string {
 
 // Ui7122a29a7508 says "Switch model"
 // in the language the app shows.
-func Ui7122a29a7508() string { return In(i18n.Locale()).Ui7122a29a7508() }
+func Ui7122a29a7508() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7122a29a7508() })
+}
 
 // Ui7122a29a7508 says "Switch model"
 // in the language of msgs.
@@ -3638,7 +4358,9 @@ func (msgs Messages) Ui7122a29a7508() string {
 
 // Ui85e999f55b3c says "List directory"
 // in the language the app shows.
-func Ui85e999f55b3c() string { return In(i18n.Locale()).Ui85e999f55b3c() }
+func Ui85e999f55b3c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui85e999f55b3c() })
+}
 
 // Ui85e999f55b3c says "List directory"
 // in the language of msgs.
@@ -3648,7 +4370,9 @@ func (msgs Messages) Ui85e999f55b3c() string {
 
 // UiCde2cd071d25 says "Create"
 // in the language the app shows.
-func UiCde2cd071d25() string { return In(i18n.Locale()).UiCde2cd071d25() }
+func UiCde2cd071d25() string {
+	return i18n.Say(func(l string) string { return In(l).UiCde2cd071d25() })
+}
 
 // UiCde2cd071d25 says "Create"
 // in the language of msgs.
@@ -3658,7 +4382,9 @@ func (msgs Messages) UiCde2cd071d25() string {
 
 // UiDc14e5fc2897 says "Create session"
 // in the language the app shows.
-func UiDc14e5fc2897() string { return In(i18n.Locale()).UiDc14e5fc2897() }
+func UiDc14e5fc2897() string {
+	return i18n.Say(func(l string) string { return In(l).UiDc14e5fc2897() })
+}
 
 // UiDc14e5fc2897 says "Create session"
 // in the language of msgs.
@@ -3668,7 +4394,9 @@ func (msgs Messages) UiDc14e5fc2897() string {
 
 // UiD3d6463fe128 says "Create file"
 // in the language the app shows.
-func UiD3d6463fe128() string { return In(i18n.Locale()).UiD3d6463fe128() }
+func UiD3d6463fe128() string {
+	return i18n.Say(func(l string) string { return In(l).UiD3d6463fe128() })
+}
 
 // UiD3d6463fe128 says "Create file"
 // in the language of msgs.
@@ -3678,7 +4406,9 @@ func (msgs Messages) UiD3d6463fe128() string {
 
 // Ui07ec86e0f1d4 says "Creation time"
 // in the language the app shows.
-func Ui07ec86e0f1d4() string { return In(i18n.Locale()).Ui07ec86e0f1d4() }
+func Ui07ec86e0f1d4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui07ec86e0f1d4() })
+}
 
 // Ui07ec86e0f1d4 says "Creation time"
 // in the language of msgs.
@@ -3688,7 +4418,9 @@ func (msgs Messages) Ui07ec86e0f1d4() string {
 
 // UiD824f60ce30d says "Initialization failed:"
 // in the language the app shows.
-func UiD824f60ce30d() string { return In(i18n.Locale()).UiD824f60ce30d() }
+func UiD824f60ce30d() string {
+	return i18n.Say(func(l string) string { return In(l).UiD824f60ce30d() })
+}
 
 // UiD824f60ce30d says "Initialization failed:"
 // in the language of msgs.
@@ -3698,7 +4430,9 @@ func (msgs Messages) UiD824f60ce30d() string {
 
 // Ui15dac77bf3ad says "Initialization of recording device timed out, session is exiting"
 // in the language the app shows.
-func Ui15dac77bf3ad() string { return In(i18n.Locale()).Ui15dac77bf3ad() }
+func Ui15dac77bf3ad() string {
+	return i18n.Say(func(l string) string { return In(l).Ui15dac77bf3ad() })
+}
 
 // Ui15dac77bf3ad says "Initialization of recording device timed out, session is exiting"
 // in the language of msgs.
@@ -3708,7 +4442,9 @@ func (msgs Messages) Ui15dac77bf3ad() string {
 
 // Ui2f9daa828907 says "Delete"
 // in the language the app shows.
-func Ui2f9daa828907() string { return In(i18n.Locale()).Ui2f9daa828907() }
+func Ui2f9daa828907() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2f9daa828907() })
+}
 
 // Ui2f9daa828907 says "Delete"
 // in the language of msgs.
@@ -3718,7 +4454,9 @@ func (msgs Messages) Ui2f9daa828907() string {
 
 // Ui5e8e7af57abb says "Deleting…"
 // in the language the app shows.
-func Ui5e8e7af57abb() string { return In(i18n.Locale()).Ui5e8e7af57abb() }
+func Ui5e8e7af57abb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5e8e7af57abb() })
+}
 
 // Ui5e8e7af57abb says "Deleting…"
 // in the language of msgs.
@@ -3728,7 +4466,9 @@ func (msgs Messages) Ui5e8e7af57abb() string {
 
 // Ui29dfebea0fda says "Delete task"
 // in the language the app shows.
-func Ui29dfebea0fda() string { return In(i18n.Locale()).Ui29dfebea0fda() }
+func Ui29dfebea0fda() string {
+	return i18n.Say(func(l string) string { return In(l).Ui29dfebea0fda() })
+}
 
 // Ui29dfebea0fda says "Delete task"
 // in the language of msgs.
@@ -3738,7 +4478,9 @@ func (msgs Messages) Ui29dfebea0fda() string {
 
 // UiD51250d14a51 says "Delete session"
 // in the language the app shows.
-func UiD51250d14a51() string { return In(i18n.Locale()).UiD51250d14a51() }
+func UiD51250d14a51() string {
+	return i18n.Say(func(l string) string { return In(l).UiD51250d14a51() })
+}
 
 // UiD51250d14a51 says "Delete session"
 // in the language of msgs.
@@ -3748,7 +4490,9 @@ func (msgs Messages) UiD51250d14a51() string {
 
 // UiB8cbdc4781f1 says "Delete history"
 // in the language the app shows.
-func UiB8cbdc4781f1() string { return In(i18n.Locale()).UiB8cbdc4781f1() }
+func UiB8cbdc4781f1() string {
+	return i18n.Say(func(l string) string { return In(l).UiB8cbdc4781f1() })
+}
 
 // UiB8cbdc4781f1 says "Delete history"
 // in the language of msgs.
@@ -3758,7 +4502,9 @@ func (msgs Messages) UiB8cbdc4781f1() string {
 
 // UiDb7629a61f74 says "Deletion will cancel the running task and cannot be restored."
 // in the language the app shows.
-func UiDb7629a61f74() string { return In(i18n.Locale()).UiDb7629a61f74() }
+func UiDb7629a61f74() string {
+	return i18n.Say(func(l string) string { return In(l).UiDb7629a61f74() })
+}
 
 // UiDb7629a61f74 says "Deletion will cancel the running task and cannot be restored."
 // in the language of msgs.
@@ -3768,7 +4514,9 @@ func (msgs Messages) UiDb7629a61f74() string {
 
 // UiC2ce5ae96ca4 says "After deletion, the sidebar entry will disappear; re-import the same package to restore it."
 // in the language the app shows.
-func UiC2ce5ae96ca4() string { return In(i18n.Locale()).UiC2ce5ae96ca4() }
+func UiC2ce5ae96ca4() string {
+	return i18n.Say(func(l string) string { return In(l).UiC2ce5ae96ca4() })
+}
 
 // UiC2ce5ae96ca4 says "After deletion, the sidebar entry will disappear; re-import the same package to restore it."
 // in the language of msgs.
@@ -3778,7 +4526,9 @@ func (msgs Messages) UiC2ce5ae96ca4() string {
 
 // Ui86fcf7d40bf4 says "Block all deletion commands and use the delete tool instead."
 // in the language the app shows.
-func Ui86fcf7d40bf4() string { return In(i18n.Locale()).Ui86fcf7d40bf4() }
+func Ui86fcf7d40bf4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui86fcf7d40bf4() })
+}
 
 // Ui86fcf7d40bf4 says "Block all deletion commands and use the delete tool instead."
 // in the language of msgs.
@@ -3788,7 +4538,9 @@ func (msgs Messages) Ui86fcf7d40bf4() string {
 
 // UiD4efa17cb054 says "Delete picture model"
 // in the language the app shows.
-func UiD4efa17cb054() string { return In(i18n.Locale()).UiD4efa17cb054() }
+func UiD4efa17cb054() string {
+	return i18n.Say(func(l string) string { return In(l).UiD4efa17cb054() })
+}
 
 // UiD4efa17cb054 says "Delete picture model"
 // in the language of msgs.
@@ -3798,7 +4550,9 @@ func (msgs Messages) UiD4efa17cb054() string {
 
 // Ui1c8557bec7b8 says "Delete scheduled tasks"
 // in the language the app shows.
-func Ui1c8557bec7b8() string { return In(i18n.Locale()).Ui1c8557bec7b8() }
+func Ui1c8557bec7b8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1c8557bec7b8() })
+}
 
 // Ui1c8557bec7b8 says "Delete scheduled tasks"
 // in the language of msgs.
@@ -3808,7 +4562,9 @@ func (msgs Messages) Ui1c8557bec7b8() string {
 
 // Ui589076e7ab6b says "Delete plug-in "
 // in the language the app shows.
-func Ui589076e7ab6b() string { return In(i18n.Locale()).Ui589076e7ab6b() }
+func Ui589076e7ab6b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui589076e7ab6b() })
+}
 
 // Ui589076e7ab6b says "Delete plug-in "
 // in the language of msgs.
@@ -3818,7 +4574,9 @@ func (msgs Messages) Ui589076e7ab6b() string {
 
 // Ui98fbe2d66cc1 says "Delete server"
 // in the language the app shows.
-func Ui98fbe2d66cc1() string { return In(i18n.Locale()).Ui98fbe2d66cc1() }
+func Ui98fbe2d66cc1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui98fbe2d66cc1() })
+}
 
 // Ui98fbe2d66cc1 says "Delete server"
 // in the language of msgs.
@@ -3828,7 +4586,9 @@ func (msgs Messages) Ui98fbe2d66cc1() string {
 
 // Ui1b5932b8946d says "Delete model"
 // in the language the app shows.
-func Ui1b5932b8946d() string { return In(i18n.Locale()).Ui1b5932b8946d() }
+func Ui1b5932b8946d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1b5932b8946d() })
+}
 
 // Ui1b5932b8946d says "Delete model"
 // in the language of msgs.
@@ -3838,7 +4598,9 @@ func (msgs Messages) Ui1b5932b8946d() string {
 
 // UiD174111eae5a says "Delete custom image"
 // in the language the app shows.
-func UiD174111eae5a() string { return In(i18n.Locale()).UiD174111eae5a() }
+func UiD174111eae5a() string {
+	return i18n.Say(func(l string) string { return In(l).UiD174111eae5a() })
+}
 
 // UiD174111eae5a says "Delete custom image"
 // in the language of msgs.
@@ -3848,7 +4610,9 @@ func (msgs Messages) UiD174111eae5a() string {
 
 // Ui295259978cdd says "Delete all sessions in this workspace"
 // in the language the app shows.
-func Ui295259978cdd() string { return In(i18n.Locale()).Ui295259978cdd() }
+func Ui295259978cdd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui295259978cdd() })
+}
 
 // Ui295259978cdd says "Delete all sessions in this workspace"
 // in the language of msgs.
@@ -3858,7 +4622,9 @@ func (msgs Messages) Ui295259978cdd() string {
 
 // Ui7f453c4a41ca says "Delete this question and after"
 // in the language the app shows.
-func Ui7f453c4a41ca() string { return In(i18n.Locale()).Ui7f453c4a41ca() }
+func Ui7f453c4a41ca() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7f453c4a41ca() })
+}
 
 // Ui7f453c4a41ca says "Delete this question and after"
 // in the language of msgs.
@@ -3868,7 +4634,9 @@ func (msgs Messages) Ui7f453c4a41ca() string {
 
 // Ui3682798905bc says "Delete this question and beyond?"
 // in the language the app shows.
-func Ui3682798905bc() string { return In(i18n.Locale()).Ui3682798905bc() }
+func Ui3682798905bc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3682798905bc() })
+}
 
 // Ui3682798905bc says "Delete this question and beyond?"
 // in the language of msgs.
@@ -3878,7 +4646,9 @@ func (msgs Messages) Ui3682798905bc() string {
 
 // Ui68dbad4d8eb5 says "Delete voice model"
 // in the language the app shows.
-func Ui68dbad4d8eb5() string { return In(i18n.Locale()).Ui68dbad4d8eb5() }
+func Ui68dbad4d8eb5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui68dbad4d8eb5() })
+}
 
 // Ui68dbad4d8eb5 says "Delete voice model"
 // in the language of msgs.
@@ -3888,7 +4658,9 @@ func (msgs Messages) Ui68dbad4d8eb5() string {
 
 // Ui752848e8042f says "Delete path"
 // in the language the app shows.
-func Ui752848e8042f() string { return In(i18n.Locale()).Ui752848e8042f() }
+func Ui752848e8042f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui752848e8042f() })
+}
 
 // Ui752848e8042f says "Delete path"
 // in the language of msgs.
@@ -3898,7 +4670,9 @@ func (msgs Messages) Ui752848e8042f() string {
 
 // UiAee887434131 says "Refresh"
 // in the language the app shows.
-func UiAee887434131() string { return In(i18n.Locale()).UiAee887434131() }
+func UiAee887434131() string {
+	return i18n.Say(func(l string) string { return In(l).UiAee887434131() })
+}
 
 // UiAee887434131 says "Refresh"
 // in the language of msgs.
@@ -3908,7 +4682,9 @@ func (msgs Messages) UiAee887434131() string {
 
 // UiA76952e53abf says "Refresh model"
 // in the language the app shows.
-func UiA76952e53abf() string { return In(i18n.Locale()).UiA76952e53abf() }
+func UiA76952e53abf() string {
+	return i18n.Say(func(l string) string { return In(l).UiA76952e53abf() })
+}
 
 // UiA76952e53abf says "Refresh model"
 // in the language of msgs.
@@ -3918,7 +4694,9 @@ func (msgs Messages) UiA76952e53abf() string {
 
 // UiDc54091453cc says "Refresh device"
 // in the language the app shows.
-func UiDc54091453cc() string { return In(i18n.Locale()).UiDc54091453cc() }
+func UiDc54091453cc() string {
+	return i18n.Say(func(l string) string { return In(l).UiDc54091453cc() })
+}
 
 // UiDc54091453cc says "Refresh device"
 // in the language of msgs.
@@ -3928,7 +4706,9 @@ func (msgs Messages) UiDc54091453cc() string {
 
 // Ui55c561dc5546 says "Go to download"
 // in the language the app shows.
-func Ui55c561dc5546() string { return In(i18n.Locale()).Ui55c561dc5546() }
+func Ui55c561dc5546() string {
+	return i18n.Say(func(l string) string { return In(l).Ui55c561dc5546() })
+}
 
 // Ui55c561dc5546 says "Go to download"
 // in the language of msgs.
@@ -3938,7 +4718,9 @@ func (msgs Messages) Ui55c561dc5546() string {
 
 // Ui80ac2fe9764b says "%[1]ds remaining"
 // in the language the app shows.
-func Ui80ac2fe9764b() string { return In(i18n.Locale()).Ui80ac2fe9764b() }
+func Ui80ac2fe9764b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui80ac2fe9764b() })
+}
 
 // Ui80ac2fe9764b says "%[1]ds remaining"
 // in the language of msgs.
@@ -3948,7 +4730,9 @@ func (msgs Messages) Ui80ac2fe9764b() string {
 
 // UiD5dbe0040f19 says "There is no copyable file in the clipboard (directories are not supported)"
 // in the language the app shows.
-func UiD5dbe0040f19() string { return In(i18n.Locale()).UiD5dbe0040f19() }
+func UiD5dbe0040f19() string {
+	return i18n.Say(func(l string) string { return In(l).UiD5dbe0040f19() })
+}
 
 // UiD5dbe0040f19 says "There is no copyable file in the clipboard (directories are not supported)"
 // in the language of msgs.
@@ -3958,7 +4742,9 @@ func (msgs Messages) UiD5dbe0040f19() string {
 
 // Ui034a5867a853 says "No file in clipboard"
 // in the language the app shows.
-func Ui034a5867a853() string { return In(i18n.Locale()).Ui034a5867a853() }
+func Ui034a5867a853() string {
+	return i18n.Say(func(l string) string { return In(l).Ui034a5867a853() })
+}
 
 // Ui034a5867a853 says "No file in clipboard"
 // in the language of msgs.
@@ -3968,7 +4754,9 @@ func (msgs Messages) Ui034a5867a853() string {
 
 // UiA5a7a960b3c8 says "Clipboard picture.png"
 // in the language the app shows.
-func UiA5a7a960b3c8() string { return In(i18n.Locale()).UiA5a7a960b3c8() }
+func UiA5a7a960b3c8() string {
+	return i18n.Say(func(l string) string { return In(l).UiA5a7a960b3c8() })
+}
 
 // UiA5a7a960b3c8 says "Clipboard picture.png"
 // in the language of msgs.
@@ -3978,7 +4766,9 @@ func (msgs Messages) UiA5a7a960b3c8() string {
 
 // Ui984720d654dc says "Loading pictures"
 // in the language the app shows.
-func Ui984720d654dc() string { return In(i18n.Locale()).Ui984720d654dc() }
+func Ui984720d654dc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui984720d654dc() })
+}
 
 // Ui984720d654dc says "Loading pictures"
 // in the language of msgs.
@@ -3988,7 +4778,9 @@ func (msgs Messages) Ui984720d654dc() string {
 
 // Ui45a630ca066a says "The checked tools are injected into the model context and will be deactivated when unchecked; new tools added by the …"
 // in the language the app shows.
-func Ui45a630ca066a() string { return In(i18n.Locale()).Ui45a630ca066a() }
+func Ui45a630ca066a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui45a630ca066a() })
+}
 
 // Ui45a630ca066a says "The checked tools are injected into the model context and will be deactivated when unchecked; new tools added by the …"
 // in the language of msgs.
@@ -3998,7 +4790,9 @@ func (msgs Messages) Ui45a630ca066a() string {
 
 // Ui1b919069a91a says "Checked tools are injected into the model context and deactivated when unchecked; new tools added by the peer are ena…"
 // in the language the app shows.
-func Ui1b919069a91a() string { return In(i18n.Locale()).Ui1b919069a91a() }
+func Ui1b919069a91a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1b919069a91a() })
+}
 
 // Ui1b919069a91a says "Checked tools are injected into the model context and deactivated when unchecked; new tools added by the peer are ena…"
 // in the language of msgs.
@@ -4008,7 +4802,9 @@ func (msgs Messages) Ui1b919069a91a() string {
 
 // Ui3bd4673356af says "The checked server allows session use in the current workspace; credentials are managed by Ally and will not be passe…"
 // in the language the app shows.
-func Ui3bd4673356af() string { return In(i18n.Locale()).Ui3bd4673356af() }
+func Ui3bd4673356af() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3bd4673356af() })
+}
 
 // Ui3bd4673356af says "The checked server allows session use in the current workspace; credentials are managed by Ally and will not be passe…"
 // in the language of msgs.
@@ -4018,7 +4814,9 @@ func (msgs Messages) Ui3bd4673356af() string {
 
 // UiEe9c6842b1cd says "Pack "
 // in the language the app shows.
-func UiEe9c6842b1cd() string { return In(i18n.Locale()).UiEe9c6842b1cd() }
+func UiEe9c6842b1cd() string {
+	return i18n.Say(func(l string) string { return In(l).UiEe9c6842b1cd() })
+}
 
 // UiEe9c6842b1cd says "Pack "
 // in the language of msgs.
@@ -4028,7 +4826,9 @@ func (msgs Messages) UiEe9c6842b1cd() string {
 
 // Ui8c7e3447ec67 says "Case sensitive"
 // in the language the app shows.
-func Ui8c7e3447ec67() string { return In(i18n.Locale()).Ui8c7e3447ec67() }
+func Ui8c7e3447ec67() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8c7e3447ec67() })
+}
 
 // Ui8c7e3447ec67 says "Case sensitive"
 // in the language of msgs.
@@ -4038,7 +4838,9 @@ func (msgs Messages) Ui8c7e3447ec67() string {
 
 // Ui8aa2cbd3eb67 says "Qianwen Qiangjin"
 // in the language the app shows.
-func Ui8aa2cbd3eb67() string { return In(i18n.Locale()).Ui8aa2cbd3eb67() }
+func Ui8aa2cbd3eb67() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8aa2cbd3eb67() })
+}
 
 // Ui8aa2cbd3eb67 says "Qianwen Qiangjin"
 // in the language of msgs.
@@ -4048,7 +4850,9 @@ func (msgs Messages) Ui8aa2cbd3eb67() string {
 
 // UiD277f39b1da0 says "Repeat one"
 // in the language the app shows.
-func UiD277f39b1da0() string { return In(i18n.Locale()).UiD277f39b1da0() }
+func UiD277f39b1da0() string {
+	return i18n.Say(func(l string) string { return In(l).UiD277f39b1da0() })
+}
 
 // UiD277f39b1da0 says "Repeat one"
 // in the language of msgs.
@@ -4058,7 +4862,9 @@ func (msgs Messages) UiD277f39b1da0() string {
 
 // Ui1426c00d99d3 says "Click the file to open, click the directory to expand"
 // in the language the app shows.
-func Ui1426c00d99d3() string { return In(i18n.Locale()).Ui1426c00d99d3() }
+func Ui1426c00d99d3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1426c00d99d3() })
+}
 
 // Ui1426c00d99d3 says "Click the file to open, click the directory to expand"
 // in the language of msgs.
@@ -4068,7 +4874,9 @@ func (msgs Messages) Ui1426c00d99d3() string {
 
 // UiB7ff2a3c750d says "Single %[1]d steps · %[2]d seconds"
 // in the language the app shows.
-func UiB7ff2a3c750d() string { return In(i18n.Locale()).UiB7ff2a3c750d() }
+func UiB7ff2a3c750d() string {
+	return i18n.Say(func(l string) string { return In(l).UiB7ff2a3c750d() })
+}
 
 // UiB7ff2a3c750d says "Single %[1]d steps · %[2]d seconds"
 // in the language of msgs.
@@ -4078,7 +4886,9 @@ func (msgs Messages) UiB7ff2a3c750d() string {
 
 // Ui49c55888c2c5 says "Single · "
 // in the language the app shows.
-func Ui49c55888c2c5() string { return In(i18n.Locale()).Ui49c55888c2c5() }
+func Ui49c55888c2c5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui49c55888c2c5() })
+}
 
 // Ui49c55888c2c5 says "Single · "
 // in the language of msgs.
@@ -4088,7 +4898,9 @@ func (msgs Messages) Ui49c55888c2c5() string {
 
 // Ui098542ea6648 says "Single average"
 // in the language the app shows.
-func Ui098542ea6648() string { return In(i18n.Locale()).Ui098542ea6648() }
+func Ui098542ea6648() string {
+	return i18n.Say(func(l string) string { return In(l).Ui098542ea6648() })
+}
 
 // Ui098542ea6648 says "Single average"
 // in the language of msgs.
@@ -4098,7 +4910,9 @@ func (msgs Messages) Ui098542ea6648() string {
 
 // UiAe60ac104403 says "takes up space"
 // in the language the app shows.
-func UiAe60ac104403() string { return In(i18n.Locale()).UiAe60ac104403() }
+func UiAe60ac104403() string {
+	return i18n.Say(func(l string) string { return In(l).UiAe60ac104403() })
+}
 
 // UiAe60ac104403 says "takes up space"
 // in the language of msgs.
@@ -4108,7 +4922,9 @@ func (msgs Messages) UiAe60ac104403() string {
 
 // Ui0eccd0db7b81 says "History Conversations"
 // in the language the app shows.
-func Ui0eccd0db7b81() string { return In(i18n.Locale()).Ui0eccd0db7b81() }
+func Ui0eccd0db7b81() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0eccd0db7b81() })
+}
 
 // Ui0eccd0db7b81 says "History Conversations"
 // in the language of msgs.
@@ -4118,7 +4934,9 @@ func (msgs Messages) Ui0eccd0db7b81() string {
 
 // UiB7763ececf26 says "Historical conversation list"
 // in the language the app shows.
-func UiB7763ececf26() string { return In(i18n.Locale()).UiB7763ececf26() }
+func UiB7763ececf26() string {
+	return i18n.Say(func(l string) string { return In(l).UiB7763ececf26() })
+}
 
 // UiB7763ececf26 says "Historical conversation list"
 // in the language of msgs.
@@ -4128,7 +4946,9 @@ func (msgs Messages) UiB7763ececf26() string {
 
 // Ui895b184905be says "History Session Panel"
 // in the language the app shows.
-func Ui895b184905be() string { return In(i18n.Locale()).Ui895b184905be() }
+func Ui895b184905be() string {
+	return i18n.Say(func(l string) string { return In(l).Ui895b184905be() })
+}
 
 // Ui895b184905be says "History Session Panel"
 // in the language of msgs.
@@ -4138,7 +4958,9 @@ func (msgs Messages) Ui895b184905be() string {
 
 // UiEc47f13596e2 says "History display"
 // in the language the app shows.
-func UiEc47f13596e2() string { return In(i18n.Locale()).UiEc47f13596e2() }
+func UiEc47f13596e2() string {
+	return i18n.Say(func(l string) string { return In(l).UiEc47f13596e2() })
+}
 
 // UiEc47f13596e2 says "History display"
 // in the language of msgs.
@@ -4148,7 +4970,9 @@ func (msgs Messages) UiEc47f13596e2() string {
 
 // Ui22721e76b195 says "The historical result text is not saved."
 // in the language the app shows.
-func Ui22721e76b195() string { return In(i18n.Locale()).Ui22721e76b195() }
+func Ui22721e76b195() string {
+	return i18n.Say(func(l string) string { return In(l).Ui22721e76b195() })
+}
 
 // Ui22721e76b195 says "The historical result text is not saved."
 // in the language of msgs.
@@ -4158,7 +4982,9 @@ func (msgs Messages) Ui22721e76b195() string {
 
 // UiD36946e07f6e says "Compact context"
 // in the language the app shows.
-func UiD36946e07f6e() string { return In(i18n.Locale()).UiD36946e07f6e() }
+func UiD36946e07f6e() string {
+	return i18n.Say(func(l string) string { return In(l).UiD36946e07f6e() })
+}
 
 // UiD36946e07f6e says "Compact context"
 // in the language of msgs.
@@ -4168,7 +4994,9 @@ func (msgs Messages) UiD36946e07f6e() string {
 
 // UiF314a476fc4e says "Compression context (fast)"
 // in the language the app shows.
-func UiF314a476fc4e() string { return In(i18n.Locale()).UiF314a476fc4e() }
+func UiF314a476fc4e() string {
+	return i18n.Say(func(l string) string { return In(l).UiF314a476fc4e() })
+}
 
 // UiF314a476fc4e says "Compression context (fast)"
 // in the language of msgs.
@@ -4178,7 +5006,9 @@ func (msgs Messages) UiF314a476fc4e() string {
 
 // Ui4e42ff02b301 says "Compression context (call model summary)"
 // in the language the app shows.
-func Ui4e42ff02b301() string { return In(i18n.Locale()).Ui4e42ff02b301() }
+func Ui4e42ff02b301() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4e42ff02b301() })
+}
 
 // Ui4e42ff02b301 says "Compression context (call model summary)"
 // in the language of msgs.
@@ -4188,7 +5018,9 @@ func (msgs Messages) Ui4e42ff02b301() string {
 
 // UiFe55f7be071b says "The compressed image exceeds 5 MB and cannot be sent."
 // in the language the app shows.
-func UiFe55f7be071b() string { return In(i18n.Locale()).UiFe55f7be071b() }
+func UiFe55f7be071b() string {
+	return i18n.Say(func(l string) string { return In(l).UiFe55f7be071b() })
+}
 
 // UiFe55f7be071b says "The compressed image exceeds 5 MB and cannot be sent."
 // in the language of msgs.
@@ -4198,7 +5030,9 @@ func (msgs Messages) UiFe55f7be071b() string {
 
 // Ui170abf56ce3e says "Compression failed:"
 // in the language the app shows.
-func Ui170abf56ce3e() string { return In(i18n.Locale()).Ui170abf56ce3e() }
+func Ui170abf56ce3e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui170abf56ce3e() })
+}
 
 // Ui170abf56ce3e says "Compression failed:"
 // in the language of msgs.
@@ -4208,7 +5042,9 @@ func (msgs Messages) Ui170abf56ce3e() string {
 
 // UiB36eb44abae4 says "Compress conversation context and replace historical messages with summaries"
 // in the language the app shows.
-func UiB36eb44abae4() string { return In(i18n.Locale()).UiB36eb44abae4() }
+func UiB36eb44abae4() string {
+	return i18n.Say(func(l string) string { return In(l).UiB36eb44abae4() })
+}
 
 // UiB36eb44abae4 says "Compress conversation context and replace historical messages with summaries"
 // in the language of msgs.
@@ -4218,7 +5054,9 @@ func (msgs Messages) UiB36eb44abae4() string {
 
 // UiC40704c839f1 says "Compress and summarize project experience and lessons"
 // in the language the app shows.
-func UiC40704c839f1() string { return In(i18n.Locale()).UiC40704c839f1() }
+func UiC40704c839f1() string {
+	return i18n.Say(func(l string) string { return In(l).UiC40704c839f1() })
+}
 
 // UiC40704c839f1 says "Compress and summarize project experience and lessons"
 // in the language of msgs.
@@ -4228,7 +5066,9 @@ func (msgs Messages) UiC40704c839f1() string {
 
 // UiAe2e035b3647 says "Compression Lessons"
 // in the language the app shows.
-func UiAe2e035b3647() string { return In(i18n.Locale()).UiAe2e035b3647() }
+func UiAe2e035b3647() string {
+	return i18n.Say(func(l string) string { return In(l).UiAe2e035b3647() })
+}
 
 // UiAe2e035b3647 says "Compression Lessons"
 // in the language of msgs.
@@ -4238,7 +5078,9 @@ func (msgs Messages) UiAe2e035b3647() string {
 
 // Ui764500db7e6c says "Compression method"
 // in the language the app shows.
-func Ui764500db7e6c() string { return In(i18n.Locale()).Ui764500db7e6c() }
+func Ui764500db7e6c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui764500db7e6c() })
+}
 
 // Ui764500db7e6c says "Compression method"
 // in the language of msgs.
@@ -4248,7 +5090,9 @@ func (msgs Messages) Ui764500db7e6c() string {
 
 // Ui8206fdf9a497 says "Compression timeout"
 // in the language the app shows.
-func Ui8206fdf9a497() string { return In(i18n.Locale()).Ui8206fdf9a497() }
+func Ui8206fdf9a497() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8206fdf9a497() })
+}
 
 // Ui8206fdf9a497 says "Compression timeout"
 // in the language of msgs.
@@ -4258,7 +5102,9 @@ func (msgs Messages) Ui8206fdf9a497() string {
 
 // UiB5652753a0c1 says "Compression threshold"
 // in the language the app shows.
-func UiB5652753a0c1() string { return In(i18n.Locale()).UiB5652753a0c1() }
+func UiB5652753a0c1() string {
+	return i18n.Say(func(l string) string { return In(l).UiB5652753a0c1() })
+}
 
 // UiB5652753a0c1 says "Compression threshold"
 // in the language of msgs.
@@ -4268,7 +5114,9 @@ func (msgs Messages) UiB5652753a0c1() string {
 
 // UiB7f7cbc4d4d9 says "Compression threshold (tokens)"
 // in the language the app shows.
-func UiB7f7cbc4d4d9() string { return In(i18n.Locale()).UiB7f7cbc4d4d9() }
+func UiB7f7cbc4d4d9() string {
+	return i18n.Say(func(l string) string { return In(l).UiB7f7cbc4d4d9() })
+}
 
 // UiB7f7cbc4d4d9 says "Compression threshold (tokens)"
 // in the language of msgs.
@@ -4278,7 +5126,9 @@ func (msgs Messages) UiB7f7cbc4d4d9() string {
 
 // Ui70d185742873 says "Original server configuration"
 // in the language the app shows.
-func Ui70d185742873() string { return In(i18n.Locale()).Ui70d185742873() }
+func Ui70d185742873() string {
+	return i18n.Say(func(l string) string { return In(l).Ui70d185742873() })
+}
 
 // Ui70d185742873 says "Original server configuration"
 // in the language of msgs.
@@ -4288,7 +5138,9 @@ func (msgs Messages) Ui70d185742873() string {
 
 // Ui9634fb0832be says "Parameters"
 // in the language the app shows.
-func Ui9634fb0832be() string { return In(i18n.Locale()).Ui9634fb0832be() }
+func Ui9634fb0832be() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9634fb0832be() })
+}
 
 // Ui9634fb0832be says "Parameters"
 // in the language of msgs.
@@ -4298,7 +5150,9 @@ func (msgs Messages) Ui9634fb0832be() string {
 
 // Ui7c3f56e6c739 says "The parameter must be a JSON string array:"
 // in the language the app shows.
-func Ui7c3f56e6c739() string { return In(i18n.Locale()).Ui7c3f56e6c739() }
+func Ui7c3f56e6c739() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7c3f56e6c739() })
+}
 
 // Ui7c3f56e6c739 says "The parameter must be a JSON string array:"
 // in the language of msgs.
@@ -4308,7 +5162,9 @@ func (msgs Messages) Ui7c3f56e6c739() string {
 
 // Ui0271678492b8 says "issued"
 // in the language the app shows.
-func Ui0271678492b8() string { return In(i18n.Locale()).Ui0271678492b8() }
+func Ui0271678492b8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0271678492b8() })
+}
 
 // Ui0271678492b8 says "issued"
 // in the language of msgs.
@@ -4318,7 +5174,9 @@ func (msgs Messages) Ui0271678492b8() string {
 
 // Ui10493d06b90f says "Discovered"
 // in the language the app shows.
-func Ui10493d06b90f() string { return In(i18n.Locale()).Ui10493d06b90f() }
+func Ui10493d06b90f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui10493d06b90f() })
+}
 
 // Ui10493d06b90f says "Discovered"
 // in the language of msgs.
@@ -4328,7 +5186,9 @@ func (msgs Messages) Ui10493d06b90f() string {
 
 // Ui596dd46cfde5 says "New version found "
 // in the language the app shows.
-func Ui596dd46cfde5() string { return In(i18n.Locale()).Ui596dd46cfde5() }
+func Ui596dd46cfde5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui596dd46cfde5() })
+}
 
 // Ui596dd46cfde5 says "New version found "
 // in the language of msgs.
@@ -4338,7 +5198,9 @@ func (msgs Messages) Ui596dd46cfde5() string {
 
 // UiE14fc254e8c5 says "Release Notes"
 // in the language the app shows.
-func UiE14fc254e8c5() string { return In(i18n.Locale()).UiE14fc254e8c5() }
+func UiE14fc254e8c5() string {
+	return i18n.Say(func(l string) string { return In(l).UiE14fc254e8c5() })
+}
 
 // UiE14fc254e8c5 says "Release Notes"
 // in the language of msgs.
@@ -4348,7 +5210,9 @@ func (msgs Messages) UiE14fc254e8c5() string {
 
 // Ui008814832cf7 says "Send message"
 // in the language the app shows.
-func Ui008814832cf7() string { return In(i18n.Locale()).Ui008814832cf7() }
+func Ui008814832cf7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui008814832cf7() })
+}
 
 // Ui008814832cf7 says "Send message"
 // in the language of msgs.
@@ -4358,7 +5222,9 @@ func (msgs Messages) Ui008814832cf7() string {
 
 // Ui2cd0f3be8738 says "Cancel"
 // in the language the app shows.
-func Ui2cd0f3be8738() string { return In(i18n.Locale()).Ui2cd0f3be8738() }
+func Ui2cd0f3be8738() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2cd0f3be8738() })
+}
 
 // Ui2cd0f3be8738 says "Cancel"
 // in the language of msgs.
@@ -4368,7 +5234,9 @@ func (msgs Messages) Ui2cd0f3be8738() string {
 
 // Ui14d1e349b140 says "Cancel download"
 // in the language the app shows.
-func Ui14d1e349b140() string { return In(i18n.Locale()).Ui14d1e349b140() }
+func Ui14d1e349b140() string {
+	return i18n.Say(func(l string) string { return In(l).Ui14d1e349b140() })
+}
 
 // Ui14d1e349b140 says "Cancel download"
 // in the language of msgs.
@@ -4378,7 +5246,9 @@ func (msgs Messages) Ui14d1e349b140() string {
 
 // Ui7d48e332bbf7 says "Cancel replacement"
 // in the language the app shows.
-func Ui7d48e332bbf7() string { return In(i18n.Locale()).Ui7d48e332bbf7() }
+func Ui7d48e332bbf7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7d48e332bbf7() })
+}
 
 // Ui7d48e332bbf7 says "Cancel replacement"
 // in the language of msgs.
@@ -4388,7 +5258,9 @@ func (msgs Messages) Ui7d48e332bbf7() string {
 
 // Ui531c764f9b4e says "Cancel login"
 // in the language the app shows.
-func Ui531c764f9b4e() string { return In(i18n.Locale()).Ui531c764f9b4e() }
+func Ui531c764f9b4e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui531c764f9b4e() })
+}
 
 // Ui531c764f9b4e says "Cancel login"
 // in the language of msgs.
@@ -4398,7 +5270,9 @@ func (msgs Messages) Ui531c764f9b4e() string {
 
 // Ui15a3277ed96d says "Cancel operation"
 // in the language the app shows.
-func Ui15a3277ed96d() string { return In(i18n.Locale()).Ui15a3277ed96d() }
+func Ui15a3277ed96d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui15a3277ed96d() })
+}
 
 // Ui15a3277ed96d says "Cancel operation"
 // in the language of msgs.
@@ -4408,7 +5282,9 @@ func (msgs Messages) Ui15a3277ed96d() string {
 
 // Ui6e8d6c8119b7 says "There are %[1]d stopped services, expand the card to view"
 // in the language the app shows.
-func Ui6e8d6c8119b7() string { return In(i18n.Locale()).Ui6e8d6c8119b7() }
+func Ui6e8d6c8119b7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6e8d6c8119b7() })
+}
 
 // Ui6e8d6c8119b7 says "There are %[1]d stopped services, expand the card to view"
 // in the language of msgs.
@@ -4418,7 +5294,9 @@ func (msgs Messages) Ui6e8d6c8119b7() string {
 
 // Ui6430b5c9f07d says "Only affects the interface display, does not delete the history, and does not change the model context."
 // in the language the app shows.
-func Ui6430b5c9f07d() string { return In(i18n.Locale()).Ui6430b5c9f07d() }
+func Ui6430b5c9f07d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6430b5c9f07d() })
+}
 
 // Ui6430b5c9f07d says "Only affects the interface display, does not delete the history, and does not change the model context."
 // in the language of msgs.
@@ -4428,7 +5306,9 @@ func (msgs Messages) Ui6430b5c9f07d() string {
 
 // Ui8b18d6b6de1c says "View only authorized"
 // in the language the app shows.
-func Ui8b18d6b6de1c() string { return In(i18n.Locale()).Ui8b18d6b6de1c() }
+func Ui8b18d6b6de1c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8b18d6b6de1c() })
+}
 
 // Ui8b18d6b6de1c says "View only authorized"
 // in the language of msgs.
@@ -4438,7 +5318,9 @@ func (msgs Messages) Ui8b18d6b6de1c() string {
 
 // UiF489fa133182 says "Only recognize the right side"
 // in the language the app shows.
-func UiF489fa133182() string { return In(i18n.Locale()).UiF489fa133182() }
+func UiF489fa133182() string {
+	return i18n.Say(func(l string) string { return In(l).UiF489fa133182() })
+}
 
 // UiF489fa133182 says "Only recognize the right side"
 // in the language of msgs.
@@ -4448,7 +5330,9 @@ func (msgs Messages) UiF489fa133182() string {
 
 // Ui2f8bd93918c1 says "Only recognize the left side"
 // in the language the app shows.
-func Ui2f8bd93918c1() string { return In(i18n.Locale()).Ui2f8bd93918c1() }
+func Ui2f8bd93918c1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2f8bd93918c1() })
+}
 
 // Ui2f8bd93918c1 says "Only recognize the left side"
 // in the language of msgs.
@@ -4458,7 +5342,9 @@ func (msgs Messages) Ui2f8bd93918c1() string {
 
 // Ui3b5ec3533b0e says "Read only"
 // in the language the app shows.
-func Ui3b5ec3533b0e() string { return In(i18n.Locale()).Ui3b5ec3533b0e() }
+func Ui3b5ec3533b0e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3b5ec3533b0e() })
+}
 
 // Ui3b5ec3533b0e says "Read only"
 // in the language of msgs.
@@ -4468,7 +5354,9 @@ func (msgs Messages) Ui3b5ec3533b0e() string {
 
 // Ui992db5a24a4d says "Just fill in API Key"
 // in the language the app shows.
-func Ui992db5a24a4d() string { return In(i18n.Locale()).Ui992db5a24a4d() }
+func Ui992db5a24a4d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui992db5a24a4d() })
+}
 
 // Ui992db5a24a4d says "Just fill in API Key"
 // in the language of msgs.
@@ -4478,7 +5366,9 @@ func (msgs Messages) Ui992db5a24a4d() string {
 
 // UiB957e68aed46 says "Models can be created using the scheduled_task tool."
 // in the language the app shows.
-func UiB957e68aed46() string { return In(i18n.Locale()).UiB957e68aed46() }
+func UiB957e68aed46() string {
+	return i18n.Say(func(l string) string { return In(l).UiB957e68aed46() })
+}
 
 // UiB957e68aed46 says "Models can be created using the scheduled_task tool."
 // in the language of msgs.
@@ -4488,7 +5378,9 @@ func (msgs Messages) UiB957e68aed46() string {
 
 // UiD32cb6466ba7 says "You can use \"System Open\" to view the complete document."
 // in the language the app shows.
-func UiD32cb6466ba7() string { return In(i18n.Locale()).UiD32cb6466ba7() }
+func UiD32cb6466ba7() string {
+	return i18n.Say(func(l string) string { return In(l).UiD32cb6466ba7() })
+}
 
 // UiD32cb6466ba7 says "You can use \"System Open\" to view the complete document."
 // in the language of msgs.
@@ -4498,7 +5390,9 @@ func (msgs Messages) UiD32cb6466ba7() string {
 
 // Ui113db9dc3197 says "Available Skills"
 // in the language the app shows.
-func Ui113db9dc3197() string { return In(i18n.Locale()).Ui113db9dc3197() }
+func Ui113db9dc3197() string {
+	return i18n.Say(func(l string) string { return In(l).Ui113db9dc3197() })
+}
 
 // Ui113db9dc3197 says "Available Skills"
 // in the language of msgs.
@@ -4508,7 +5402,9 @@ func (msgs Messages) Ui113db9dc3197() string {
 
 // UiD891a8ddc400 says "Available host capabilities"
 // in the language the app shows.
-func UiD891a8ddc400() string { return In(i18n.Locale()).UiD891a8ddc400() }
+func UiD891a8ddc400() string {
+	return i18n.Say(func(l string) string { return In(l).UiD891a8ddc400() })
+}
 
 // UiD891a8ddc400 says "Available host capabilities"
 // in the language of msgs.
@@ -4518,7 +5414,9 @@ func (msgs Messages) UiD891a8ddc400() string {
 
 // UiBedd67ac2d43 says "Can be left blank (local inference does not require authentication). Multiple keys failover sequentially, switching o…"
 // in the language the app shows.
-func UiBedd67ac2d43() string { return In(i18n.Locale()).UiBedd67ac2d43() }
+func UiBedd67ac2d43() string {
+	return i18n.Say(func(l string) string { return In(l).UiBedd67ac2d43() })
+}
 
 // UiBedd67ac2d43 says "Can be left blank (local inference does not require authentication). Multiple keys failover sequentially, switching o…"
 // in the language of msgs.
@@ -4528,7 +5426,9 @@ func (msgs Messages) UiBedd67ac2d43() string {
 
 // Ui770948fad38d says "Optional preset or custom; only used for model API requests, HTTP tools are not affected."
 // in the language the app shows.
-func Ui770948fad38d() string { return In(i18n.Locale()).Ui770948fad38d() }
+func Ui770948fad38d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui770948fad38d() })
+}
 
 // Ui770948fad38d says "Optional preset or custom; only used for model API requests, HTTP tools are not affected."
 // in the language of msgs.
@@ -4538,7 +5438,9 @@ func (msgs Messages) Ui770948fad38d() string {
 
 // Ui14ab1f2bce0a says "Right"
 // in the language the app shows.
-func Ui14ab1f2bce0a() string { return In(i18n.Locale()).Ui14ab1f2bce0a() }
+func Ui14ab1f2bce0a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui14ab1f2bce0a() })
+}
 
 // Ui14ab1f2bce0a says "Right"
 // in the language of msgs.
@@ -4548,7 +5450,9 @@ func (msgs Messages) Ui14ab1f2bce0a() string {
 
 // UiA8666f12acca says "Right-click the file: Copy file / Copy path / Rename / Delete / Properties"
 // in the language the app shows.
-func UiA8666f12acca() string { return In(i18n.Locale()).UiA8666f12acca() }
+func UiA8666f12acca() string {
+	return i18n.Say(func(l string) string { return In(l).UiA8666f12acca() })
+}
 
 // UiA8666f12acca says "Right-click the file: Copy file / Copy path / Rename / Delete / Properties"
 // in the language of msgs.
@@ -4558,7 +5462,9 @@ func (msgs Messages) UiA8666f12acca() string {
 
 // UiCebd2897969f says "Right-click the directory: paste the file; the file with the same name will automatically save a copy"
 // in the language the app shows.
-func UiCebd2897969f() string { return In(i18n.Locale()).UiCebd2897969f() }
+func UiCebd2897969f() string {
+	return i18n.Say(func(l string) string { return In(l).UiCebd2897969f() })
+}
 
 // UiCebd2897969f says "Right-click the directory: paste the file; the file with the same name will automatically save a copy"
 // in the language of msgs.
@@ -4568,7 +5474,9 @@ func (msgs Messages) UiCebd2897969f() string {
 
 // UiA348c276deeb says "Right-click on the blank space: copy the absolute path of the workspace / paste the file; the file with the same name…"
 // in the language the app shows.
-func UiA348c276deeb() string { return In(i18n.Locale()).UiA348c276deeb() }
+func UiA348c276deeb() string {
+	return i18n.Say(func(l string) string { return In(l).UiA348c276deeb() })
+}
 
 // UiA348c276deeb says "Right-click on the blank space: copy the absolute path of the workspace / paste the file; the file with the same name…"
 // in the language of msgs.
@@ -4578,7 +5486,9 @@ func (msgs Messages) UiA348c276deeb() string {
 
 // UiF24484139648 says "Each platform uses the same set of rules and will not be relaxed due to different systems."
 // in the language the app shows.
-func UiF24484139648() string { return In(i18n.Locale()).UiF24484139648() }
+func UiF24484139648() string {
+	return i18n.Say(func(l string) string { return In(l).UiF24484139648() })
+}
 
 // UiF24484139648 says "Each platform uses the same set of rules and will not be relaxed due to different systems."
 // in the language of msgs.
@@ -4588,7 +5498,9 @@ func (msgs Messages) UiF24484139648() string {
 
 // UiAb7b15328eb3 says "Up to 4 previews can be loaded on the same screen, automatically loaded after scrolling"
 // in the language the app shows.
-func UiAb7b15328eb3() string { return In(i18n.Locale()).UiAb7b15328eb3() }
+func UiAb7b15328eb3() string {
+	return i18n.Say(func(l string) string { return In(l).UiAb7b15328eb3() })
+}
 
 // UiAb7b15328eb3 says "Up to 4 previews can be loaded on the same screen, automatically loaded after scrolling"
 // in the language of msgs.
@@ -4598,7 +5510,9 @@ func (msgs Messages) UiAb7b15328eb3() string {
 
 // Ui96192d4c74ae says "Also delete the data saved by the plug-in (account, token, etc.)"
 // in the language the app shows.
-func Ui96192d4c74ae() string { return In(i18n.Locale()).Ui96192d4c74ae() }
+func Ui96192d4c74ae() string {
+	return i18n.Say(func(l string) string { return In(l).Ui96192d4c74ae() })
+}
 
 // Ui96192d4c74ae says "Also delete the data saved by the plug-in (account, token, etc.)"
 // in the language of msgs.
@@ -4608,7 +5522,9 @@ func (msgs Messages) Ui96192d4c74ae() string {
 
 // Ui33fa6c76d15c says "Number of tools executed simultaneously, range 1–16, default 4."
 // in the language the app shows.
-func Ui33fa6c76d15c() string { return In(i18n.Locale()).Ui33fa6c76d15c() }
+func Ui33fa6c76d15c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui33fa6c76d15c() })
+}
 
 // Ui33fa6c76d15c says "Number of tools executed simultaneously, range 1–16, default 4."
 // in the language of msgs.
@@ -4618,7 +5534,9 @@ func (msgs Messages) Ui33fa6c76d15c() string {
 
 // UiD44e9b3d3b31 says "Name"
 // in the language the app shows.
-func UiD44e9b3d3b31() string { return In(i18n.Locale()).UiD44e9b3d3b31() }
+func UiD44e9b3d3b31() string {
+	return i18n.Say(func(l string) string { return In(l).UiD44e9b3d3b31() })
+}
 
 // UiD44e9b3d3b31 says "Name"
 // in the language of msgs.
@@ -4628,7 +5546,9 @@ func (msgs Messages) UiD44e9b3d3b31() string {
 
 // Ui7980a5d9171d says "The name does not contain path separators."
 // in the language the app shows.
-func Ui7980a5d9171d() string { return In(i18n.Locale()).Ui7980a5d9171d() }
+func Ui7980a5d9171d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7980a5d9171d() })
+}
 
 // Ui7980a5d9171d says "The name does not contain path separators."
 // in the language of msgs.
@@ -4638,7 +5558,9 @@ func (msgs Messages) Ui7980a5d9171d() string {
 
 // Ui3f0e835d5ed7 says "Invalid name, please enter a name without path"
 // in the language the app shows.
-func Ui3f0e835d5ed7() string { return In(i18n.Locale()).Ui3f0e835d5ed7() }
+func Ui3f0e835d5ed7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3f0e835d5ed7() })
+}
 
 // Ui3f0e835d5ed7 says "Invalid name, please enter a name without path"
 // in the language of msgs.
@@ -4648,7 +5570,9 @@ func (msgs Messages) Ui3f0e835d5ed7() string {
 
 // Ui6b76017847b1 says "Background services"
 // in the language the app shows.
-func Ui6b76017847b1() string { return In(i18n.Locale()).Ui6b76017847b1() }
+func Ui6b76017847b1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6b76017847b1() })
+}
 
 // Ui6b76017847b1 says "Background services"
 // in the language of msgs.
@@ -4658,7 +5582,9 @@ func (msgs Messages) Ui6b76017847b1() string {
 
 // Ui7f9803f76bc4 says "Background service (%[1]d/%[2]d)"
 // in the language the app shows.
-func Ui7f9803f76bc4() string { return In(i18n.Locale()).Ui7f9803f76bc4() }
+func Ui7f9803f76bc4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7f9803f76bc4() })
+}
 
 // Ui7f9803f76bc4 says "Background service (%[1]d/%[2]d)"
 // in the language of msgs.
@@ -4668,7 +5594,9 @@ func (msgs Messages) Ui7f9803f76bc4() string {
 
 // Ui769574a38736 says "Background service · Running %[1]d"
 // in the language the app shows.
-func Ui769574a38736() string { return In(i18n.Locale()).Ui769574a38736() }
+func Ui769574a38736() string {
+	return i18n.Say(func(l string) string { return In(l).Ui769574a38736() })
+}
 
 // Ui769574a38736 says "Background service · Running %[1]d"
 // in the language of msgs.
@@ -4678,7 +5606,9 @@ func (msgs Messages) Ui769574a38736() string {
 
 // Ui72f6a2ef0238 says "Background services are also subject to workspace and proxy settings."
 // in the language the app shows.
-func Ui72f6a2ef0238() string { return In(i18n.Locale()).Ui72f6a2ef0238() }
+func Ui72f6a2ef0238() string {
+	return i18n.Say(func(l string) string { return In(l).Ui72f6a2ef0238() })
+}
 
 // Ui72f6a2ef0238 says "Background services are also subject to workspace and proxy settings."
 // in the language of msgs.
@@ -4688,7 +5618,9 @@ func (msgs Messages) Ui72f6a2ef0238() string {
 
 // Ui0c70665b6eb6 says "No"
 // in the language the app shows.
-func Ui0c70665b6eb6() string { return In(i18n.Locale()).Ui0c70665b6eb6() }
+func Ui0c70665b6eb6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0c70665b6eb6() })
+}
 
 // Ui0c70665b6eb6 says "No"
 // in the language of msgs.
@@ -4698,7 +5630,9 @@ func (msgs Messages) Ui0c70665b6eb6() string {
 
 // Ui56410fc65314 says "Start"
 // in the language the app shows.
-func Ui56410fc65314() string { return In(i18n.Locale()).Ui56410fc65314() }
+func Ui56410fc65314() string {
+	return i18n.Say(func(l string) string { return In(l).Ui56410fc65314() })
+}
 
 // Ui56410fc65314 says "Start"
 // in the language of msgs.
@@ -4708,7 +5642,9 @@ func (msgs Messages) Ui56410fc65314() string {
 
 // Ui33439d263173 says "Starting"
 // in the language the app shows.
-func Ui33439d263173() string { return In(i18n.Locale()).Ui33439d263173() }
+func Ui33439d263173() string {
+	return i18n.Say(func(l string) string { return In(l).Ui33439d263173() })
+}
 
 // Ui33439d263173 says "Starting"
 // in the language of msgs.
@@ -4718,7 +5654,9 @@ func (msgs Messages) Ui33439d263173() string {
 
 // Ui63b9f7d618dc says "Startup failed:"
 // in the language the app shows.
-func Ui63b9f7d618dc() string { return In(i18n.Locale()).Ui63b9f7d618dc() }
+func Ui63b9f7d618dc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui63b9f7d618dc() })
+}
 
 // Ui63b9f7d618dc says "Startup failed:"
 // in the language of msgs.
@@ -4728,7 +5666,9 @@ func (msgs Messages) Ui63b9f7d618dc() string {
 
 // Ui2b6c116728ae says "Start or stop the local API monitoring."
 // in the language the app shows.
-func Ui2b6c116728ae() string { return In(i18n.Locale()).Ui2b6c116728ae() }
+func Ui2b6c116728ae() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2b6c116728ae() })
+}
 
 // Ui2b6c116728ae says "Start or stop the local API monitoring."
 // in the language of msgs.
@@ -4738,7 +5678,9 @@ func (msgs Messages) Ui2b6c116728ae() string {
 
 // Ui14aedaac76f0 says "Startup time"
 // in the language the app shows.
-func Ui14aedaac76f0() string { return In(i18n.Locale()).Ui14aedaac76f0() }
+func Ui14aedaac76f0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui14aedaac76f0() })
+}
 
 // Ui14aedaac76f0 says "Startup time"
 // in the language of msgs.
@@ -4748,7 +5690,9 @@ func (msgs Messages) Ui14aedaac76f0() string {
 
 // Ui725504200db8 says "Failed to start microphone:"
 // in the language the app shows.
-func Ui725504200db8() string { return In(i18n.Locale()).Ui725504200db8() }
+func Ui725504200db8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui725504200db8() })
+}
 
 // Ui725504200db8 says "Failed to start microphone:"
 // in the language of msgs.
@@ -4758,7 +5702,9 @@ func (msgs Messages) Ui725504200db8() string {
 
 // UiF4f0ead1116b says "Enable"
 // in the language the app shows.
-func UiF4f0ead1116b() string { return In(i18n.Locale()).UiF4f0ead1116b() }
+func UiF4f0ead1116b() string {
+	return i18n.Say(func(l string) string { return In(l).UiF4f0ead1116b() })
+}
 
 // UiF4f0ead1116b says "Enable"
 // in the language of msgs.
@@ -4768,7 +5714,9 @@ func (msgs Messages) UiF4f0ead1116b() string {
 
 // Ui99d63ea41429 says "Enable "
 // in the language the app shows.
-func Ui99d63ea41429() string { return In(i18n.Locale()).Ui99d63ea41429() }
+func Ui99d63ea41429() string {
+	return i18n.Say(func(l string) string { return In(l).Ui99d63ea41429() })
+}
 
 // Ui99d63ea41429 says "Enable "
 // in the language of msgs.
@@ -4778,7 +5726,9 @@ func (msgs Messages) Ui99d63ea41429() string {
 
 // Ui79c7c6c03372 says "Enable API service"
 // in the language the app shows.
-func Ui79c7c6c03372() string { return In(i18n.Locale()).Ui79c7c6c03372() }
+func Ui79c7c6c03372() string {
+	return i18n.Say(func(l string) string { return In(l).Ui79c7c6c03372() })
+}
 
 // Ui79c7c6c03372 says "Enable API service"
 // in the language of msgs.
@@ -4788,7 +5738,9 @@ func (msgs Messages) Ui79c7c6c03372() string {
 
 // Ui77cb740a5a11 says "Use subscription"
 // in the language the app shows.
-func Ui77cb740a5a11() string { return In(i18n.Locale()).Ui77cb740a5a11() }
+func Ui77cb740a5a11() string {
+	return i18n.Say(func(l string) string { return In(l).Ui77cb740a5a11() })
+}
 
 // Ui77cb740a5a11 says "Use subscription"
 // in the language of msgs.
@@ -4798,7 +5750,9 @@ func (msgs Messages) Ui77cb740a5a11() string {
 
 // UiFf4bbea76f35 says "Enable skills"
 // in the language the app shows.
-func UiFf4bbea76f35() string { return In(i18n.Locale()).UiFf4bbea76f35() }
+func UiFf4bbea76f35() string {
+	return i18n.Say(func(l string) string { return In(l).UiFf4bbea76f35() })
+}
 
 // UiFf4bbea76f35 says "Enable skills"
 // in the language of msgs.
@@ -4808,7 +5762,9 @@ func (msgs Messages) UiFf4bbea76f35() string {
 
 // UiC430f4c12eaa says "Monday"
 // in the language the app shows.
-func UiC430f4c12eaa() string { return In(i18n.Locale()).UiC430f4c12eaa() }
+func UiC430f4c12eaa() string {
+	return i18n.Say(func(l string) string { return In(l).UiC430f4c12eaa() })
+}
 
 // UiC430f4c12eaa says "Monday"
 // in the language of msgs.
@@ -4818,7 +5774,9 @@ func (msgs Messages) UiC430f4c12eaa() string {
 
 // Ui2961168962be says "Wednesday"
 // in the language the app shows.
-func Ui2961168962be() string { return In(i18n.Locale()).Ui2961168962be() }
+func Ui2961168962be() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2961168962be() })
+}
 
 // Ui2961168962be says "Wednesday"
 // in the language of msgs.
@@ -4828,7 +5786,9 @@ func (msgs Messages) Ui2961168962be() string {
 
 // UiD1378a68e620 says "Tuesday"
 // in the language the app shows.
-func UiD1378a68e620() string { return In(i18n.Locale()).UiD1378a68e620() }
+func UiD1378a68e620() string {
+	return i18n.Say(func(l string) string { return In(l).UiD1378a68e620() })
+}
 
 // UiD1378a68e620 says "Tuesday"
 // in the language of msgs.
@@ -4838,7 +5798,9 @@ func (msgs Messages) UiD1378a68e620() string {
 
 // Ui572388f3b096 says "Friday"
 // in the language the app shows.
-func Ui572388f3b096() string { return In(i18n.Locale()).Ui572388f3b096() }
+func Ui572388f3b096() string {
+	return i18n.Say(func(l string) string { return In(l).Ui572388f3b096() })
+}
 
 // Ui572388f3b096 says "Friday"
 // in the language of msgs.
@@ -4848,7 +5810,9 @@ func (msgs Messages) Ui572388f3b096() string {
 
 // UiF9aa11dbb15c says "Saturday"
 // in the language the app shows.
-func UiF9aa11dbb15c() string { return In(i18n.Locale()).UiF9aa11dbb15c() }
+func UiF9aa11dbb15c() string {
+	return i18n.Say(func(l string) string { return In(l).UiF9aa11dbb15c() })
+}
 
 // UiF9aa11dbb15c says "Saturday"
 // in the language of msgs.
@@ -4858,7 +5822,9 @@ func (msgs Messages) UiF9aa11dbb15c() string {
 
 // UiE9d3b01a5a00 says "Thursday"
 // in the language the app shows.
-func UiE9d3b01a5a00() string { return In(i18n.Locale()).UiE9d3b01a5a00() }
+func UiE9d3b01a5a00() string {
+	return i18n.Say(func(l string) string { return In(l).UiE9d3b01a5a00() })
+}
 
 // UiE9d3b01a5a00 says "Thursday"
 // in the language of msgs.
@@ -4868,7 +5834,9 @@ func (msgs Messages) UiE9d3b01a5a00() string {
 
 // UiEe239f394329 says "Sunday"
 // in the language the app shows.
-func UiEe239f394329() string { return In(i18n.Locale()).UiEe239f394329() }
+func UiEe239f394329() string {
+	return i18n.Say(func(l string) string { return In(l).UiEe239f394329() })
+}
 
 // UiEe239f394329 says "Sunday"
 // in the language of msgs.
@@ -4878,7 +5846,9 @@ func (msgs Messages) UiEe239f394329() string {
 
 // Ui036144607b66 says "Hit "
 // in the language the app shows.
-func Ui036144607b66() string { return In(i18n.Locale()).Ui036144607b66() }
+func Ui036144607b66() string {
+	return i18n.Say(func(l string) string { return In(l).Ui036144607b66() })
+}
 
 // Ui036144607b66 says "Hit "
 // in the language of msgs.
@@ -4888,7 +5858,9 @@ func (msgs Messages) Ui036144607b66() string {
 
 // Ui928f87d4507b says "Command"
 // in the language the app shows.
-func Ui928f87d4507b() string { return In(i18n.Locale()).Ui928f87d4507b() }
+func Ui928f87d4507b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui928f87d4507b() })
+}
 
 // Ui928f87d4507b says "Command"
 // in the language of msgs.
@@ -4898,7 +5870,9 @@ func (msgs Messages) Ui928f87d4507b() string {
 
 // Ui7d8ba667c5dc says "Commands and file changes are uniformly subject to the following rules, and the model cannot be bypassed."
 // in the language the app shows.
-func Ui7d8ba667c5dc() string { return In(i18n.Locale()).Ui7d8ba667c5dc() }
+func Ui7d8ba667c5dc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7d8ba667c5dc() })
+}
 
 // Ui7d8ba667c5dc says "Commands and file changes are uniformly subject to the following rules, and the model cannot be bypassed."
 // in the language of msgs.
@@ -4908,7 +5882,9 @@ func (msgs Messages) Ui7d8ba667c5dc() string {
 
 // Ui03b7c7f1ce7f says "Command grouping\nThe "
 // in the language the app shows.
-func Ui03b7c7f1ce7f() string { return In(i18n.Locale()).Ui03b7c7f1ce7f() }
+func Ui03b7c7f1ce7f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui03b7c7f1ce7f() })
+}
 
 // Ui03b7c7f1ce7f says "Command grouping\nThe "
 // in the language of msgs.
@@ -4918,7 +5894,9 @@ func (msgs Messages) Ui03b7c7f1ce7f() string {
 
 // Ui16e096e7531d says "A timeout or cancellation terminates the entire process group. Start a service explicitly to run in the background."
 // in the language the app shows.
-func Ui16e096e7531d() string { return In(i18n.Locale()).Ui16e096e7531d() }
+func Ui16e096e7531d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui16e096e7531d() })
+}
 
 // Ui16e096e7531d says "A timeout or cancellation terminates the entire process group. Start a service explicitly to run in the background."
 // in the language of msgs.
@@ -4928,7 +5906,9 @@ func (msgs Messages) Ui16e096e7531d() string {
 
 // UiA2c9aed02005 says "Command result "
 // in the language the app shows.
-func UiA2c9aed02005() string { return In(i18n.Locale()).UiA2c9aed02005() }
+func UiA2c9aed02005() string {
+	return i18n.Say(func(l string) string { return In(l).UiA2c9aed02005() })
+}
 
 // UiA2c9aed02005 says "Command result "
 // in the language of msgs.
@@ -4938,7 +5918,9 @@ func (msgs Messages) UiA2c9aed02005() string {
 
 // UiB03b52f9c27d says "Talk to me"
 // in the language the app shows.
-func UiB03b52f9c27d() string { return In(i18n.Locale()).UiB03b52f9c27d() }
+func UiB03b52f9c27d() string {
+	return i18n.Say(func(l string) string { return In(l).UiB03b52f9c27d() })
+}
 
 // UiB03b52f9c27d says "Talk to me"
 // in the language of msgs.
@@ -4948,7 +5930,9 @@ func (msgs Messages) UiB03b52f9c27d() string {
 
 // UiA216ccb00045 says "Hey, stay with me for a while longer."
 // in the language the app shows.
-func UiA216ccb00045() string { return In(i18n.Locale()).UiA216ccb00045() }
+func UiA216ccb00045() string {
+	return i18n.Say(func(l string) string { return In(l).UiA216ccb00045() })
+}
 
 // UiA216ccb00045 says "Hey, stay with me for a while longer."
 // in the language of msgs.
@@ -4958,7 +5942,9 @@ func (msgs Messages) UiA216ccb00045() string {
 
 // Ui754a9d5828d5 says "Thu"
 // in the language the app shows.
-func Ui754a9d5828d5() string { return In(i18n.Locale()).Ui754a9d5828d5() }
+func Ui754a9d5828d5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui754a9d5828d5() })
+}
 
 // Ui754a9d5828d5 says "Thu"
 // in the language of msgs.
@@ -4968,7 +5954,9 @@ func (msgs Messages) Ui754a9d5828d5() string {
 
 // Ui1c59875d3a15 says "Back to latest"
 // in the language the app shows.
-func Ui1c59875d3a15() string { return In(i18n.Locale()).Ui1c59875d3a15() }
+func Ui1c59875d3a15() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1c59875d3a15() })
+}
 
 // Ui1c59875d3a15 says "Back to latest"
 // in the language of msgs.
@@ -4978,7 +5966,9 @@ func (msgs Messages) Ui1c59875d3a15() string {
 
 // UiD24c10d37db0 says "Images"
 // in the language the app shows.
-func UiD24c10d37db0() string { return In(i18n.Locale()).UiD24c10d37db0() }
+func UiD24c10d37db0() string {
+	return i18n.Say(func(l string) string { return In(l).UiD24c10d37db0() })
+}
 
 // UiD24c10d37db0 says "Images"
 // in the language of msgs.
@@ -4988,7 +5978,9 @@ func (msgs Messages) UiD24c10d37db0() string {
 
 // Ui3e5dd99c8f7c says "Picture API Key %[1]d"
 // in the language the app shows.
-func Ui3e5dd99c8f7c() string { return In(i18n.Locale()).Ui3e5dd99c8f7c() }
+func Ui3e5dd99c8f7c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3e5dd99c8f7c() })
+}
 
 // Ui3e5dd99c8f7c says "Picture API Key %[1]d"
 // in the language of msgs.
@@ -4998,7 +5990,9 @@ func (msgs Messages) Ui3e5dd99c8f7c() string {
 
 // UiB29092cc82b5 says "The total image size must not exceed 20 MiB"
 // in the language the app shows.
-func UiB29092cc82b5() string { return In(i18n.Locale()).UiB29092cc82b5() }
+func UiB29092cc82b5() string {
+	return i18n.Say(func(l string) string { return In(l).UiB29092cc82b5() })
+}
 
 // UiB29092cc82b5 says "The total image size must not exceed 20 MiB"
 // in the language of msgs.
@@ -5008,7 +6002,9 @@ func (msgs Messages) UiB29092cc82b5() string {
 
 // Ui0a65c560afa5 says "Image size needs to be less than 5 MiB"
 // in the language the app shows.
-func Ui0a65c560afa5() string { return In(i18n.Locale()).Ui0a65c560afa5() }
+func Ui0a65c560afa5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0a65c560afa5() })
+}
 
 // Ui0a65c560afa5 says "Image size needs to be less than 5 MiB"
 // in the language of msgs.
@@ -5018,7 +6014,9 @@ func (msgs Messages) Ui0a65c560afa5() string {
 
 // UiE3c0a952df69 says "Invalid image size"
 // in the language the app shows.
-func UiE3c0a952df69() string { return In(i18n.Locale()).UiE3c0a952df69() }
+func UiE3c0a952df69() string {
+	return i18n.Say(func(l string) string { return In(l).UiE3c0a952df69() })
+}
 
 // UiE3c0a952df69 says "Invalid image size"
 // in the language of msgs.
@@ -5028,7 +6026,9 @@ func (msgs Messages) UiE3c0a952df69() string {
 
 // Ui962fb35d556b says "Image size is too large"
 // in the language the app shows.
-func Ui962fb35d556b() string { return In(i18n.Locale()).Ui962fb35d556b() }
+func Ui962fb35d556b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui962fb35d556b() })
+}
 
 // Ui962fb35d556b says "Image size is too large"
 // in the language of msgs.
@@ -5038,7 +6038,9 @@ func (msgs Messages) Ui962fb35d556b() string {
 
 // Ui571ddb8fc728 says "The image size is too large and cannot be previewed"
 // in the language the app shows.
-func Ui571ddb8fc728() string { return In(i18n.Locale()).Ui571ddb8fc728() }
+func Ui571ddb8fc728() string {
+	return i18n.Say(func(l string) string { return In(l).Ui571ddb8fc728() })
+}
 
 // Ui571ddb8fc728 says "The image size is too large and cannot be previewed"
 // in the language of msgs.
@@ -5048,7 +6050,9 @@ func (msgs Messages) Ui571ddb8fc728() string {
 
 // UiB5277ecbf497 says "The image cannot be read or is too large"
 // in the language the app shows.
-func UiB5277ecbf497() string { return In(i18n.Locale()).UiB5277ecbf497() }
+func UiB5277ecbf497() string {
+	return i18n.Say(func(l string) string { return In(l).UiB5277ecbf497() })
+}
 
 // UiB5277ecbf497 says "The image cannot be read or is too large"
 // in the language of msgs.
@@ -5058,7 +6062,9 @@ func (msgs Messages) UiB5277ecbf497() string {
 
 // Ui43a96b34e0bd says "Image replacement not completed"
 // in the language the app shows.
-func Ui43a96b34e0bd() string { return In(i18n.Locale()).Ui43a96b34e0bd() }
+func Ui43a96b34e0bd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui43a96b34e0bd() })
+}
 
 // Ui43a96b34e0bd says "Image replacement not completed"
 // in the language of msgs.
@@ -5068,7 +6074,9 @@ func (msgs Messages) Ui43a96b34e0bd() string {
 
 // Ui48156e412e6b says "Image models"
 // in the language the app shows.
-func Ui48156e412e6b() string { return In(i18n.Locale()).Ui48156e412e6b() }
+func Ui48156e412e6b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui48156e412e6b() })
+}
 
 // Ui48156e412e6b says "Image models"
 // in the language of msgs.
@@ -5078,7 +6086,9 @@ func (msgs Messages) Ui48156e412e6b() string {
 
 // Ui0e9db5a3b69a says "Image model configuration has been saved"
 // in the language the app shows.
-func Ui0e9db5a3b69a() string { return In(i18n.Locale()).Ui0e9db5a3b69a() }
+func Ui0e9db5a3b69a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0e9db5a3b69a() })
+}
 
 // Ui0e9db5a3b69a says "Image model configuration has been saved"
 // in the language of msgs.
@@ -5088,7 +6098,9 @@ func (msgs Messages) Ui0e9db5a3b69a() string {
 
 // Ui1ff475d91bac says "Image exceeds 16 MiB preview limit"
 // in the language the app shows.
-func Ui1ff475d91bac() string { return In(i18n.Locale()).Ui1ff475d91bac() }
+func Ui1ff475d91bac() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1ff475d91bac() })
+}
 
 // Ui1ff475d91bac says "Image exceeds 16 MiB preview limit"
 // in the language of msgs.
@@ -5098,7 +6110,9 @@ func (msgs Messages) Ui1ff475d91bac() string {
 
 // UiBe4002e108cf says "The image exceeds the preview size limit"
 // in the language the app shows.
-func UiBe4002e108cf() string { return In(i18n.Locale()).UiBe4002e108cf() }
+func UiBe4002e108cf() string {
+	return i18n.Say(func(l string) string { return In(l).UiBe4002e108cf() })
+}
 
 // UiBe4002e108cf says "The image exceeds the preview size limit"
 // in the language of msgs.
@@ -5108,7 +6122,9 @@ func (msgs Messages) UiBe4002e108cf() string {
 
 // UiEfd31001e0b1 says "Image conversion failed:"
 // in the language the app shows.
-func UiEfd31001e0b1() string { return In(i18n.Locale()).UiEfd31001e0b1() }
+func UiEfd31001e0b1() string {
+	return i18n.Say(func(l string) string { return In(l).UiEfd31001e0b1() })
+}
 
 // UiEfd31001e0b1 says "Image conversion failed:"
 // in the language of msgs.
@@ -5118,7 +6134,9 @@ func (msgs Messages) UiEfd31001e0b1() string {
 
 // UiE02a81a77ffc says "The picture is too large (%[1]d million pixels), please crop or reduce it before sending"
 // in the language the app shows.
-func UiE02a81a77ffc() string { return In(i18n.Locale()).UiE02a81a77ffc() }
+func UiE02a81a77ffc() string {
+	return i18n.Say(func(l string) string { return In(l).UiE02a81a77ffc() })
+}
 
 // UiE02a81a77ffc says "The picture is too large (%[1]d million pixels), please crop or reduce it before sending"
 // in the language of msgs.
@@ -5128,7 +6146,9 @@ func (msgs Messages) UiE02a81a77ffc() string {
 
 // UiFedf5aee0fef says "The image is too large and cannot be read (maximum 64 MB)"
 // in the language the app shows.
-func UiFedf5aee0fef() string { return In(i18n.Locale()).UiFedf5aee0fef() }
+func UiFedf5aee0fef() string {
+	return i18n.Say(func(l string) string { return In(l).UiFedf5aee0fef() })
+}
 
 // UiFedf5aee0fef says "The image is too large and cannot be read (maximum 64 MB)"
 // in the language of msgs.
@@ -5138,7 +6158,9 @@ func (msgs Messages) UiFedf5aee0fef() string {
 
 // Ui329b5c69fcb7 says "The picture is too large and cannot be previewed (maximum 20MB)"
 // in the language the app shows.
-func Ui329b5c69fcb7() string { return In(i18n.Locale()).Ui329b5c69fcb7() }
+func Ui329b5c69fcb7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui329b5c69fcb7() })
+}
 
 // Ui329b5c69fcb7 says "The picture is too large and cannot be previewed (maximum 20MB)"
 // in the language of msgs.
@@ -5148,7 +6170,9 @@ func (msgs Messages) Ui329b5c69fcb7() string {
 
 // Ui9832099c433c says "Image preview failed to load: %[1]w"
 // in the language the app shows.
-func Ui9832099c433c() string { return In(i18n.Locale()).Ui9832099c433c() }
+func Ui9832099c433c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9832099c433c() })
+}
 
 // Ui9832099c433c says "Image preview failed to load: %[1]w"
 // in the language of msgs.
@@ -5158,7 +6182,9 @@ func (msgs Messages) Ui9832099c433c() string {
 
 // UiF06ddf987f49 says "Invalid image preview source"
 // in the language the app shows.
-func UiF06ddf987f49() string { return In(i18n.Locale()).UiF06ddf987f49() }
+func UiF06ddf987f49() string {
+	return i18n.Say(func(l string) string { return In(l).UiF06ddf987f49() })
+}
 
 // UiF06ddf987f49 says "Invalid image preview source"
 // in the language of msgs.
@@ -5168,7 +6194,9 @@ func (msgs Messages) UiF06ddf987f49() string {
 
 // Ui085a60559506 says "Image to image"
 // in the language the app shows.
-func Ui085a60559506() string { return In(i18n.Locale()).Ui085a60559506() }
+func Ui085a60559506() string {
+	return i18n.Say(func(l string) string { return In(l).Ui085a60559506() })
+}
 
 // Ui085a60559506 says "Image to image"
 // in the language of msgs.
@@ -5178,7 +6206,9 @@ func (msgs Messages) Ui085a60559506() string {
 
 // Ui48b6e56bfd6d says "The chart has not been rendered yet."
 // in the language the app shows.
-func Ui48b6e56bfd6d() string { return In(i18n.Locale()).Ui48b6e56bfd6d() }
+func Ui48b6e56bfd6d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui48b6e56bfd6d() })
+}
 
 // Ui48b6e56bfd6d says "The chart has not been rendered yet."
 // in the language of msgs.
@@ -5188,7 +6218,9 @@ func (msgs Messages) Ui48b6e56bfd6d() string {
 
 // Ui3e1fdc6322fa says "Diagram rendering failed. Check the Mermaid syntax:\n"
 // in the language the app shows.
-func Ui3e1fdc6322fa() string { return In(i18n.Locale()).Ui3e1fdc6322fa() }
+func Ui3e1fdc6322fa() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3e1fdc6322fa() })
+}
 
 // Ui3e1fdc6322fa says "Diagram rendering failed. Check the Mermaid syntax:\n"
 // in the language of msgs.
@@ -5198,7 +6230,9 @@ func (msgs Messages) Ui3e1fdc6322fa() string {
 
 // Ui6782f9b0be9e says "Add the server to this group in \"Add\"."
 // in the language the app shows.
-func Ui6782f9b0be9e() string { return In(i18n.Locale()).Ui6782f9b0be9e() }
+func Ui6782f9b0be9e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6782f9b0be9e() })
+}
 
 // Ui6782f9b0be9e says "Add the server to this group in \"Add\"."
 // in the language of msgs.
@@ -5208,7 +6242,9 @@ func (msgs Messages) Ui6782f9b0be9e() string {
 
 // UiEfd1d8f8d7b1 says "Find in conversation"
 // in the language the app shows.
-func UiEfd1d8f8d7b1() string { return In(i18n.Locale()).UiEfd1d8f8d7b1() }
+func UiEfd1d8f8d7b1() string {
+	return i18n.Say(func(l string) string { return In(l).UiEfd1d8f8d7b1() })
+}
 
 // UiEfd1d8f8d7b1 says "Find in conversation"
 // in the language of msgs.
@@ -5218,7 +6254,9 @@ func (msgs Messages) UiEfd1d8f8d7b1() string {
 
 // UiD03f6227c6f2 says "Streamline history when approaching the context limit, leaving room for follow-up tasks."
 // in the language the app shows.
-func UiD03f6227c6f2() string { return In(i18n.Locale()).UiD03f6227c6f2() }
+func UiD03f6227c6f2() string {
+	return i18n.Say(func(l string) string { return In(l).UiD03f6227c6f2() })
+}
 
 // UiD03f6227c6f2 says "Streamline history when approaching the context limit, leaving room for follow-up tasks."
 // in the language of msgs.
@@ -5228,7 +6266,9 @@ func (msgs Messages) UiD03f6227c6f2() string {
 
 // UiC812f0333369 says "Open the workspace in the file manager"
 // in the language the app shows.
-func UiC812f0333369() string { return In(i18n.Locale()).UiC812f0333369() }
+func UiC812f0333369() string {
+	return i18n.Say(func(l string) string { return In(l).UiC812f0333369() })
+}
 
 // UiC812f0333369 says "Open the workspace in the file manager"
 // in the language of msgs.
@@ -5238,7 +6278,9 @@ func (msgs Messages) UiC812f0333369() string {
 
 // Ui2743ed2d54a7 says "Open the workspace in the file manager:"
 // in the language the app shows.
-func Ui2743ed2d54a7() string { return In(i18n.Locale()).Ui2743ed2d54a7() }
+func Ui2743ed2d54a7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2743ed2d54a7() })
+}
 
 // Ui2743ed2d54a7 says "Open the workspace in the file manager:"
 // in the language of msgs.
@@ -5248,7 +6290,9 @@ func (msgs Messages) Ui2743ed2d54a7() string {
 
 // UiC744c961f0ab says "Open in browser"
 // in the language the app shows.
-func UiC744c961f0ab() string { return In(i18n.Locale()).UiC744c961f0ab() }
+func UiC744c961f0ab() string {
+	return i18n.Say(func(l string) string { return In(l).UiC744c961f0ab() })
+}
 
 // UiC744c961f0ab says "Open in browser"
 // in the language of msgs.
@@ -5258,7 +6302,9 @@ func (msgs Messages) UiC744c961f0ab() string {
 
 // Ui9d61b0068001 says "Open the plug-in development document in the browser"
 // in the language the app shows.
-func Ui9d61b0068001() string { return In(i18n.Locale()).Ui9d61b0068001() }
+func Ui9d61b0068001() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9d61b0068001() })
+}
 
 // Ui9d61b0068001 says "Open the plug-in development document in the browser"
 // in the language of msgs.
@@ -5268,7 +6314,9 @@ func (msgs Messages) Ui9d61b0068001() string {
 
 // Ui8f44b2279746 says "Create a sandbox in the system temporary directory and delete it automatically when the tab is closed"
 // in the language the app shows.
-func Ui8f44b2279746() string { return In(i18n.Locale()).Ui8f44b2279746() }
+func Ui8f44b2279746() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8f44b2279746() })
+}
 
 // Ui8f44b2279746 says "Create a sandbox in the system temporary directory and delete it automatically when the tab is closed"
 // in the language of msgs.
@@ -5278,7 +6326,9 @@ func (msgs Messages) Ui8f44b2279746() string {
 
 // UiF9918ef41aec says "Open the workspace in the terminal"
 // in the language the app shows.
-func UiF9918ef41aec() string { return In(i18n.Locale()).UiF9918ef41aec() }
+func UiF9918ef41aec() string {
+	return i18n.Say(func(l string) string { return In(l).UiF9918ef41aec() })
+}
 
 // UiF9918ef41aec says "Open the workspace in the terminal"
 // in the language of msgs.
@@ -5288,7 +6338,9 @@ func (msgs Messages) UiF9918ef41aec() string {
 
 // Ui9436fc02ba18 says "Open in editor "
 // in the language the app shows.
-func Ui9436fc02ba18() string { return In(i18n.Locale()).Ui9436fc02ba18() }
+func Ui9436fc02ba18() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9436fc02ba18() })
+}
 
 // Ui9436fc02ba18 says "Open in editor "
 // in the language of msgs.
@@ -5298,7 +6350,9 @@ func (msgs Messages) Ui9436fc02ba18() string {
 
 // Ui0f7d7860cbd3 says "block size"
 // in the language the app shows.
-func Ui0f7d7860cbd3() string { return In(i18n.Locale()).Ui0f7d7860cbd3() }
+func Ui0f7d7860cbd3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0f7d7860cbd3() })
+}
 
 // Ui0f7d7860cbd3 says "block size"
 // in the language of msgs.
@@ -5308,7 +6362,9 @@ func (msgs Messages) Ui0f7d7860cbd3() string {
 
 // UiFcefe81b70b2 says "Number of blocks"
 // in the language the app shows.
-func UiFcefe81b70b2() string { return In(i18n.Locale()).UiFcefe81b70b2() }
+func UiFcefe81b70b2() string {
+	return i18n.Say(func(l string) string { return In(l).UiFcefe81b70b2() })
+}
 
 // UiFcefe81b70b2 says "Number of blocks"
 // in the language of msgs.
@@ -5318,7 +6374,9 @@ func (msgs Messages) UiFcefe81b70b2() string {
 
 // UiE8df05872569 says "Basic information"
 // in the language the app shows.
-func UiE8df05872569() string { return In(i18n.Locale()).UiE8df05872569() }
+func UiE8df05872569() string {
+	return i18n.Say(func(l string) string { return In(l).UiE8df05872569() })
+}
 
 // UiE8df05872569 says "Basic information"
 // in the language of msgs.
@@ -5328,7 +6386,9 @@ func (msgs Messages) UiE8df05872569() string {
 
 // Ui63d90d977348 says "Copy"
 // in the language the app shows.
-func Ui63d90d977348() string { return In(i18n.Locale()).Ui63d90d977348() }
+func Ui63d90d977348() string {
+	return i18n.Say(func(l string) string { return In(l).Ui63d90d977348() })
+}
 
 // Ui63d90d977348 says "Copy"
 // in the language of msgs.
@@ -5338,7 +6398,9 @@ func (msgs Messages) Ui63d90d977348() string {
 
 // Ui16f46c8e1ad4 says "Copy SSH server"
 // in the language the app shows.
-func Ui16f46c8e1ad4() string { return In(i18n.Locale()).Ui16f46c8e1ad4() }
+func Ui16f46c8e1ad4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui16f46c8e1ad4() })
+}
 
 // Ui16f46c8e1ad4 says "Copy SSH server"
 // in the language of msgs.
@@ -5348,7 +6410,9 @@ func (msgs Messages) Ui16f46c8e1ad4() string {
 
 // UiAffad28dddd5 says "Copy full path"
 // in the language the app shows.
-func UiAffad28dddd5() string { return In(i18n.Locale()).UiAffad28dddd5() }
+func UiAffad28dddd5() string {
+	return i18n.Say(func(l string) string { return In(l).UiAffad28dddd5() })
+}
 
 // UiAffad28dddd5 says "Copy full path"
 // in the language of msgs.
@@ -5358,7 +6422,9 @@ func (msgs Messages) UiAffad28dddd5() string {
 
 // UiF33083f276e4 says "Failed to copy workspace path:"
 // in the language the app shows.
-func UiF33083f276e4() string { return In(i18n.Locale()).UiF33083f276e4() }
+func UiF33083f276e4() string {
+	return i18n.Say(func(l string) string { return In(l).UiF33083f276e4() })
+}
 
 // UiF33083f276e4 says "Failed to copy workspace path:"
 // in the language of msgs.
@@ -5368,7 +6434,9 @@ func (msgs Messages) UiF33083f276e4() string {
 
 // UiE543a676d077 says "Copy summary"
 // in the language the app shows.
-func UiE543a676d077() string { return In(i18n.Locale()).UiE543a676d077() }
+func UiE543a676d077() string {
+	return i18n.Say(func(l string) string { return In(l).UiE543a676d077() })
+}
 
 // UiE543a676d077 says "Copy summary"
 // in the language of msgs.
@@ -5378,7 +6446,9 @@ func (msgs Messages) UiE543a676d077() string {
 
 // Ui8a3b0be2f535 says "Copy question"
 // in the language the app shows.
-func Ui8a3b0be2f535() string { return In(i18n.Locale()).Ui8a3b0be2f535() }
+func Ui8a3b0be2f535() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8a3b0be2f535() })
+}
 
 // Ui8a3b0be2f535 says "Copy question"
 // in the language of msgs.
@@ -5388,7 +6458,9 @@ func (msgs Messages) Ui8a3b0be2f535() string {
 
 // Ui4429a06d3cb4 says "Copy model"
 // in the language the app shows.
-func Ui4429a06d3cb4() string { return In(i18n.Locale()).Ui4429a06d3cb4() }
+func Ui4429a06d3cb4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4429a06d3cb4() })
+}
 
 // Ui4429a06d3cb4 says "Copy model"
 // in the language of msgs.
@@ -5398,7 +6470,9 @@ func (msgs Messages) Ui4429a06d3cb4() string {
 
 // Ui0b28fc7ccbd4 says "Copy files"
 // in the language the app shows.
-func Ui0b28fc7ccbd4() string { return In(i18n.Locale()).Ui0b28fc7ccbd4() }
+func Ui0b28fc7ccbd4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0b28fc7ccbd4() })
+}
 
 // Ui0b28fc7ccbd4 says "Copy files"
 // in the language of msgs.
@@ -5408,7 +6482,9 @@ func (msgs Messages) Ui0b28fc7ccbd4() string {
 
 // Ui7dde3fc31529 says "Failed to copy file:"
 // in the language the app shows.
-func Ui7dde3fc31529() string { return In(i18n.Locale()).Ui7dde3fc31529() }
+func Ui7dde3fc31529() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7dde3fc31529() })
+}
 
 // Ui7dde3fc31529 says "Failed to copy file:"
 // in the language of msgs.
@@ -5418,7 +6494,9 @@ func (msgs Messages) Ui7dde3fc31529() string {
 
 // Ui02bcdbc5a145 says "Copy relative path"
 // in the language the app shows.
-func Ui02bcdbc5a145() string { return In(i18n.Locale()).Ui02bcdbc5a145() }
+func Ui02bcdbc5a145() string {
+	return i18n.Say(func(l string) string { return In(l).Ui02bcdbc5a145() })
+}
 
 // Ui02bcdbc5a145 says "Copy relative path"
 // in the language of msgs.
@@ -5428,7 +6506,9 @@ func (msgs Messages) Ui02bcdbc5a145() string {
 
 // Ui09d0deda381b says "Copy absolute path"
 // in the language the app shows.
-func Ui09d0deda381b() string { return In(i18n.Locale()).Ui09d0deda381b() }
+func Ui09d0deda381b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui09d0deda381b() })
+}
 
 // Ui09d0deda381b says "Copy absolute path"
 // in the language of msgs.
@@ -5438,7 +6518,9 @@ func (msgs Messages) Ui09d0deda381b() string {
 
 // Ui5c0353623bf7 says "Copy the full text of the error"
 // in the language the app shows.
-func Ui5c0353623bf7() string { return In(i18n.Locale()).Ui5c0353623bf7() }
+func Ui5c0353623bf7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5c0353623bf7() })
+}
 
 // Ui5c0353623bf7 says "Copy the full text of the error"
 // in the language of msgs.
@@ -5448,7 +6530,9 @@ func (msgs Messages) Ui5c0353623bf7() string {
 
 // Ui86a63f23a076 says "Appearance"
 // in the language the app shows.
-func Ui86a63f23a076() string { return In(i18n.Locale()).Ui86a63f23a076() }
+func Ui86a63f23a076() string {
+	return i18n.Say(func(l string) string { return In(l).Ui86a63f23a076() })
+}
 
 // Ui86a63f23a076 says "Appearance"
 // in the language of msgs.
@@ -5458,7 +6542,9 @@ func (msgs Messages) Ui86a63f23a076() string {
 
 // Ui97cefbbbfb55 says "Appearance mode"
 // in the language the app shows.
-func Ui97cefbbbfb55() string { return In(i18n.Locale()).Ui97cefbbbfb55() }
+func Ui97cefbbbfb55() string {
+	return i18n.Say(func(l string) string { return In(l).Ui97cefbbbfb55() })
+}
 
 // Ui97cefbbbfb55 says "Appearance mode"
 // in the language of msgs.
@@ -5468,7 +6554,9 @@ func (msgs Messages) Ui97cefbbbfb55() string {
 
 // UiB267cbc413b0 says "Separate multiple addresses with commas, such as localhost,127.0.0.1,::1."
 // in the language the app shows.
-func UiB267cbc413b0() string { return In(i18n.Locale()).UiB267cbc413b0() }
+func UiB267cbc413b0() string {
+	return i18n.Say(func(l string) string { return In(l).UiB267cbc413b0() })
+}
 
 // UiB267cbc413b0 says "Separate multiple addresses with commas, such as localhost,127.0.0.1,::1."
 // in the language of msgs.
@@ -5478,7 +6566,9 @@ func (msgs Messages) UiB267cbc413b0() string {
 
 // Ui659983ea3282 says "It’s late at night"
 // in the language the app shows.
-func Ui659983ea3282() string { return In(i18n.Locale()).Ui659983ea3282() }
+func Ui659983ea3282() string {
+	return i18n.Say(func(l string) string { return In(l).Ui659983ea3282() })
+}
 
 // Ui659983ea3282 says "It’s late at night"
 // in the language of msgs.
@@ -5488,7 +6578,9 @@ func (msgs Messages) Ui659983ea3282() string {
 
 // Ui7d4ca7f48eff says "Large"
 // in the language the app shows.
-func Ui7d4ca7f48eff() string { return In(i18n.Locale()).Ui7d4ca7f48eff() }
+func Ui7d4ca7f48eff() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7d4ca7f48eff() })
+}
 
 // Ui7d4ca7f48eff says "Large"
 // in the language of msgs.
@@ -5498,7 +6590,9 @@ func (msgs Messages) Ui7d4ca7f48eff() string {
 
 // Ui50db7447b966 says "Size"
 // in the language the app shows.
-func Ui50db7447b966() string { return In(i18n.Locale()).Ui50db7447b966() }
+func Ui50db7447b966() string {
+	return i18n.Say(func(l string) string { return In(l).Ui50db7447b966() })
+}
 
 // Ui50db7447b966 says "Size"
 // in the language of msgs.
@@ -5508,7 +6602,9 @@ func (msgs Messages) Ui50db7447b966() string {
 
 // Ui9e76ca0f9b77 says "Big eyes"
 // in the language the app shows.
-func Ui9e76ca0f9b77() string { return In(i18n.Locale()).Ui9e76ca0f9b77() }
+func Ui9e76ca0f9b77() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9e76ca0f9b77() })
+}
 
 // Ui9e76ca0f9b77 says "Big eyes"
 // in the language of msgs.
@@ -5518,7 +6614,9 @@ func (msgs Messages) Ui9e76ca0f9b77() string {
 
 // UiB9b8ac7e05f7 says "Big Whale"
 // in the language the app shows.
-func UiB9b8ac7e05f7() string { return In(i18n.Locale()).UiB9b8ac7e05f7() }
+func UiB9b8ac7e05f7() string {
+	return i18n.Say(func(l string) string { return In(l).UiB9b8ac7e05f7() })
+}
 
 // UiB9b8ac7e05f7 says "Big Whale"
 // in the language of msgs.
@@ -5528,7 +6626,9 @@ func (msgs Messages) UiB9b8ac7e05f7() string {
 
 // Ui28384d7afd2e says "failed"
 // in the language the app shows.
-func Ui28384d7afd2e() string { return In(i18n.Locale()).Ui28384d7afd2e() }
+func Ui28384d7afd2e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui28384d7afd2e() })
+}
 
 // Ui28384d7afd2e says "failed"
 // in the language of msgs.
@@ -5538,7 +6638,9 @@ func (msgs Messages) Ui28384d7afd2e() string {
 
 // UiBb8c4e5583b4 says "Reason for failure"
 // in the language the app shows.
-func UiBb8c4e5583b4() string { return In(i18n.Locale()).UiBb8c4e5583b4() }
+func UiBb8c4e5583b4() string {
+	return i18n.Say(func(l string) string { return In(l).UiBb8c4e5583b4() })
+}
 
 // UiBb8c4e5583b4 says "Reason for failure"
 // in the language of msgs.
@@ -5548,7 +6650,9 @@ func (msgs Messages) UiBb8c4e5583b4() string {
 
 // Ui10ab1caee38e says "Affection"
 // in the language the app shows.
-func Ui10ab1caee38e() string { return In(i18n.Locale()).Ui10ab1caee38e() }
+func Ui10ab1caee38e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui10ab1caee38e() })
+}
 
 // Ui10ab1caee38e says "Affection"
 // in the language of msgs.
@@ -5558,7 +6662,9 @@ func (msgs Messages) Ui10ab1caee38e() string {
 
 // UiAcd37b4c796c says "Subagent"
 // in the language the app shows.
-func UiAcd37b4c796c() string { return In(i18n.Locale()).UiAcd37b4c796c() }
+func UiAcd37b4c796c() string {
+	return i18n.Say(func(l string) string { return In(l).UiAcd37b4c796c() })
+}
 
 // UiAcd37b4c796c says "Subagent"
 // in the language of msgs.
@@ -5568,7 +6674,9 @@ func (msgs Messages) UiAcd37b4c796c() string {
 
 // UiD6d85379ea97 says "Subagent Report "
 // in the language the app shows.
-func UiD6d85379ea97() string { return In(i18n.Locale()).UiD6d85379ea97() }
+func UiD6d85379ea97() string {
+	return i18n.Say(func(l string) string { return In(l).UiD6d85379ea97() })
+}
 
 // UiD6d85379ea97 says "Subagent Report "
 // in the language of msgs.
@@ -5578,7 +6686,9 @@ func (msgs Messages) UiD6d85379ea97() string {
 
 // UiA8dffc38ca3c says "Subagent operation record"
 // in the language the app shows.
-func UiA8dffc38ca3c() string { return In(i18n.Locale()).UiA8dffc38ca3c() }
+func UiA8dffc38ca3c() string {
+	return i18n.Say(func(l string) string { return In(l).UiA8dffc38ca3c() })
+}
 
 // UiA8dffc38ca3c says "Subagent operation record"
 // in the language of msgs.
@@ -5588,7 +6698,9 @@ func (msgs Messages) UiA8dffc38ca3c() string {
 
 // Ui6d46656998bf says "Subagent Blackboard "
 // in the language the app shows.
-func Ui6d46656998bf() string { return In(i18n.Locale()).Ui6d46656998bf() }
+func Ui6d46656998bf() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6d46656998bf() })
+}
 
 // Ui6d46656998bf says "Subagent Blackboard "
 // in the language of msgs.
@@ -5598,7 +6710,9 @@ func (msgs Messages) Ui6d46656998bf() string {
 
 // UiAcbc99c6e589 says "Subagent Blackboard Record "
 // in the language the app shows.
-func UiAcbc99c6e589() string { return In(i18n.Locale()).UiAcbc99c6e589() }
+func UiAcbc99c6e589() string {
+	return i18n.Say(func(l string) string { return In(l).UiAcbc99c6e589() })
+}
 
 // UiAcbc99c6e589 says "Subagent Blackboard Record "
 // in the language of msgs.
@@ -5608,7 +6722,9 @@ func (msgs Messages) UiAcbc99c6e589() string {
 
 // Ui0ab204deaedd says "Number of subdirectories"
 // in the language the app shows.
-func Ui0ab204deaedd() string { return In(i18n.Locale()).Ui0ab204deaedd() }
+func Ui0ab204deaedd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0ab204deaedd() })
+}
 
 // Ui0ab204deaedd says "Number of subdirectories"
 // in the language of msgs.
@@ -5618,7 +6734,9 @@ func (msgs Messages) Ui0ab204deaedd() string {
 
 // UiBd6d16331375 says "Storage and permissions"
 // in the language the app shows.
-func UiBd6d16331375() string { return In(i18n.Locale()).UiBd6d16331375() }
+func UiBd6d16331375() string {
+	return i18n.Say(func(l string) string { return In(l).UiBd6d16331375() })
+}
 
 // UiBd6d16331375 says "Storage and permissions"
 // in the language of msgs.
@@ -5628,7 +6746,9 @@ func (msgs Messages) UiBd6d16331375() string {
 
 // Ui1cefd09ae5dd says "The storage content is empty"
 // in the language the app shows.
-func Ui1cefd09ae5dd() string { return In(i18n.Locale()).Ui1cefd09ae5dd() }
+func Ui1cefd09ae5dd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1cefd09ae5dd() })
+}
 
 // Ui1cefd09ae5dd says "The storage content is empty"
 // in the language of msgs.
@@ -5638,7 +6758,9 @@ func (msgs Messages) Ui1cefd09ae5dd() string {
 
 // UiE674a968010d says "The stored content must be legal JSON"
 // in the language the app shows.
-func UiE674a968010d() string { return In(i18n.Locale()).UiE674a968010d() }
+func UiE674a968010d() string {
+	return i18n.Say(func(l string) string { return In(l).UiE674a968010d() })
+}
 
 // UiE674a968010d says "The stored content must be legal JSON"
 // in the language of msgs.
@@ -5648,7 +6770,9 @@ func (msgs Messages) UiE674a968010d() string {
 
 // UiD35aee962001 says "There are unsaved file modifications"
 // in the language the app shows.
-func UiD35aee962001() string { return In(i18n.Locale()).UiD35aee962001() }
+func UiD35aee962001() string {
+	return i18n.Say(func(l string) string { return In(l).UiD35aee962001() })
+}
 
 // UiD35aee962001 says "There are unsaved file modifications"
 // in the language of msgs.
@@ -5658,7 +6782,9 @@ func (msgs Messages) UiD35aee962001() string {
 
 // Ui25f84ce21775 says "Safety boundaries"
 // in the language the app shows.
-func Ui25f84ce21775() string { return In(i18n.Locale()).Ui25f84ce21775() }
+func Ui25f84ce21775() string {
+	return i18n.Say(func(l string) string { return In(l).Ui25f84ce21775() })
+}
 
 // Ui25f84ce21775 says "Safety boundaries"
 // in the language of msgs.
@@ -5668,7 +6794,9 @@ func (msgs Messages) Ui25f84ce21775() string {
 
 // Ui9288a7e1ee7f says "The security fence has blocked: command does not allow direct execution of file deletion commands.\nCause: Shell delet…"
 // in the language the app shows.
-func Ui9288a7e1ee7f() string { return In(i18n.Locale()).Ui9288a7e1ee7f() }
+func Ui9288a7e1ee7f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9288a7e1ee7f() })
+}
 
 // Ui9288a7e1ee7f says "The security fence has blocked: command does not allow direct execution of file deletion commands.\nCause: Shell delet…"
 // in the language of msgs.
@@ -5678,7 +6806,9 @@ func (msgs Messages) Ui9288a7e1ee7f() string {
 
 // Ui8849e8080987 says "Safety Fence Mechanism"
 // in the language the app shows.
-func Ui8849e8080987() string { return In(i18n.Locale()).Ui8849e8080987() }
+func Ui8849e8080987() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8849e8080987() })
+}
 
 // Ui8849e8080987 says "Safety Fence Mechanism"
 // in the language of msgs.
@@ -5688,7 +6818,9 @@ func (msgs Messages) Ui8849e8080987() string {
 
 // Ui1890b99a0107 says "Installed in "
 // in the language the app shows.
-func Ui1890b99a0107() string { return In(i18n.Locale()).Ui1890b99a0107() }
+func Ui1890b99a0107() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1890b99a0107() })
+}
 
 // Ui1890b99a0107 says "Installed in "
 // in the language of msgs.
@@ -5698,7 +6830,9 @@ func (msgs Messages) Ui1890b99a0107() string {
 
 // Ui2abe98ca862e says "Save sessions, drafts and settings before installation. Exit after installation, please reopen Ally."
 // in the language the app shows.
-func Ui2abe98ca862e() string { return In(i18n.Locale()).Ui2abe98ca862e() }
+func Ui2abe98ca862e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2abe98ca862e() })
+}
 
 // Ui2abe98ca862e says "Save sessions, drafts and settings before installation. Exit after installation, please reopen Ally."
 // in the language of msgs.
@@ -5708,7 +6842,9 @@ func (msgs Messages) Ui2abe98ca862e() string {
 
 // UiE3a6c233072d says "Save sessions, drafts and settings before installation, and automatically reopen Ally after completion."
 // in the language the app shows.
-func UiE3a6c233072d() string { return In(i18n.Locale()).UiE3a6c233072d() }
+func UiE3a6c233072d() string {
+	return i18n.Say(func(l string) string { return In(l).UiE3a6c233072d() })
+}
 
 // UiE3a6c233072d says "Save sessions, drafts and settings before installation, and automatically reopen Ally after completion."
 // in the language of msgs.
@@ -5718,7 +6854,9 @@ func (msgs Messages) UiE3a6c233072d() string {
 
 // UiB5e59ee02aad says "Install updates and exit"
 // in the language the app shows.
-func UiB5e59ee02aad() string { return In(i18n.Locale()).UiB5e59ee02aad() }
+func UiB5e59ee02aad() string {
+	return i18n.Say(func(l string) string { return In(l).UiB5e59ee02aad() })
+}
 
 // UiB5e59ee02aad says "Install updates and exit"
 // in the language of msgs.
@@ -5728,7 +6866,9 @@ func (msgs Messages) UiB5e59ee02aad() string {
 
 // UiCdce6ef1d896 says "Full path"
 // in the language the app shows.
-func UiCdce6ef1d896() string { return In(i18n.Locale()).UiCdce6ef1d896() }
+func UiCdce6ef1d896() string {
+	return i18n.Say(func(l string) string { return In(l).UiCdce6ef1d896() })
+}
 
 // UiCdce6ef1d896 says "Full path"
 // in the language of msgs.
@@ -5738,7 +6878,9 @@ func (msgs Messages) UiCdce6ef1d896() string {
 
 // Ui3c39e9bde120 says "Scheduled tasks"
 // in the language the app shows.
-func Ui3c39e9bde120() string { return In(i18n.Locale()).Ui3c39e9bde120() }
+func Ui3c39e9bde120() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3c39e9bde120() })
+}
 
 // Ui3c39e9bde120 says "Scheduled tasks"
 // in the language of msgs.
@@ -5748,7 +6890,9 @@ func (msgs Messages) Ui3c39e9bde120() string {
 
 // UiC3b8971aa7ad says "Scheduled tasks (%[1]d/%[2]d)"
 // in the language the app shows.
-func UiC3b8971aa7ad() string { return In(i18n.Locale()).UiC3b8971aa7ad() }
+func UiC3b8971aa7ad() string {
+	return i18n.Say(func(l string) string { return In(l).UiC3b8971aa7ad() })
+}
 
 // UiC3b8971aa7ad says "Scheduled tasks (%[1]d/%[2]d)"
 // in the language of msgs.
@@ -5758,7 +6902,9 @@ func (msgs Messages) UiC3b8971aa7ad() string {
 
 // UiD012d9f078e2 says "Scheduled task · Running %[1]d"
 // in the language the app shows.
-func UiD012d9f078e2() string { return In(i18n.Locale()).UiD012d9f078e2() }
+func UiD012d9f078e2() string {
+	return i18n.Say(func(l string) string { return In(l).UiD012d9f078e2() })
+}
 
 // UiD012d9f078e2 says "Scheduled task · Running %[1]d"
 // in the language of msgs.
@@ -5768,7 +6914,9 @@ func (msgs Messages) UiD012d9f078e2() string {
 
 // UiF3a1e8fda4bb says "Scheduled tasks"
 // in the language the app shows.
-func UiF3a1e8fda4bb() string { return In(i18n.Locale()).UiF3a1e8fda4bb() }
+func UiF3a1e8fda4bb() string {
+	return i18n.Say(func(l string) string { return In(l).UiF3a1e8fda4bb() })
+}
 
 // UiF3a1e8fda4bb says "Scheduled tasks"
 // in the language of msgs.
@@ -5778,7 +6926,9 @@ func (msgs Messages) UiF3a1e8fda4bb() string {
 
 // UiE44efb44eea8 says "Real-time microphone test currently only supports Windows desktop version"
 // in the language the app shows.
-func UiE44efb44eea8() string { return In(i18n.Locale()).UiE44efb44eea8() }
+func UiE44efb44eea8() string {
+	return i18n.Say(func(l string) string { return In(l).UiE44efb44eea8() })
+}
 
 // UiE44efb44eea8 says "Real-time microphone test currently only supports Windows desktop version"
 // in the language of msgs.
@@ -5788,7 +6938,9 @@ func (msgs Messages) UiE44efb44eea8() string {
 
 // Ui65e1ab9c62c3 says "Pet size"
 // in the language the app shows.
-func Ui65e1ab9c62c3() string { return In(i18n.Locale()).Ui65e1ab9c62c3() }
+func Ui65e1ab9c62c3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui65e1ab9c62c3() })
+}
 
 // Ui65e1ab9c62c3 says "Pet size"
 // in the language of msgs.
@@ -5798,7 +6950,9 @@ func (msgs Messages) Ui65e1ab9c62c3() string {
 
 // Ui2a12d27fd49e says "Pet settings"
 // in the language the app shows.
-func Ui2a12d27fd49e() string { return In(i18n.Locale()).Ui2a12d27fd49e() }
+func Ui2a12d27fd49e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2a12d27fd49e() })
+}
 
 // Ui2a12d27fd49e says "Pet settings"
 // in the language of msgs.
@@ -5808,7 +6962,9 @@ func (msgs Messages) Ui2a12d27fd49e() string {
 
 // Ui580db6452684 says "Review current changes"
 // in the language the app shows.
-func Ui580db6452684() string { return In(i18n.Locale()).Ui580db6452684() }
+func Ui580db6452684() string {
+	return i18n.Say(func(l string) string { return In(l).Ui580db6452684() })
+}
 
 // Ui580db6452684 says "Review current changes"
 // in the language of msgs.
@@ -5818,7 +6974,9 @@ func (msgs Messages) Ui580db6452684() string {
 
 // Ui3b730da0ad1a says "Width"
 // in the language the app shows.
-func Ui3b730da0ad1a() string { return In(i18n.Locale()).Ui3b730da0ad1a() }
+func Ui3b730da0ad1a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3b730da0ad1a() })
+}
 
 // Ui3b730da0ad1a says "Width"
 // in the language of msgs.
@@ -5828,7 +6986,9 @@ func (msgs Messages) Ui3b730da0ad1a() string {
 
 // UiA621ab606db2 says "Password"
 // in the language the app shows.
-func UiA621ab606db2() string { return In(i18n.Locale()).UiA621ab606db2() }
+func UiA621ab606db2() string {
+	return i18n.Say(func(l string) string { return In(l).UiA621ab606db2() })
+}
 
 // UiA621ab606db2 says "Password"
 // in the language of msgs.
@@ -5838,7 +6998,9 @@ func (msgs Messages) UiA621ab606db2() string {
 
 // UiE61c4661a76b says "Key and credential locations are prohibited from being read."
 // in the language the app shows.
-func UiE61c4661a76b() string { return In(i18n.Locale()).UiE61c4661a76b() }
+func UiE61c4661a76b() string {
+	return i18n.Say(func(l string) string { return In(l).UiE61c4661a76b() })
+}
 
 // UiE61c4661a76b says "Key and credential locations are prohibited from being read."
 // in the language of msgs.
@@ -5848,7 +7010,9 @@ func (msgs Messages) UiE61c4661a76b() string {
 
 // UiEbf3f4b2b636 says "Execute go vet on the affected package without downloading dependencies."
 // in the language the app shows.
-func UiEbf3f4b2b636() string { return In(i18n.Locale()).UiEbf3f4b2b636() }
+func UiEbf3f4b2b636() string {
+	return i18n.Say(func(l string) string { return In(l).UiEbf3f4b2b636() })
+}
 
 // UiEbf3f4b2b636 says "Execute go vet on the affected package without downloading dependencies."
 // in the language of msgs.
@@ -5858,7 +7022,9 @@ func (msgs Messages) UiEbf3f4b2b636() string {
 
 // Ui124de79194c6 says "Perform syntax check (py_compile) on modified .py."
 // in the language the app shows.
-func Ui124de79194c6() string { return In(i18n.Locale()).Ui124de79194c6() }
+func Ui124de79194c6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui124de79194c6() })
+}
 
 // Ui124de79194c6 says "Perform syntax check (py_compile) on modified .py."
 // in the language of msgs.
@@ -5868,7 +7034,9 @@ func (msgs Messages) Ui124de79194c6() string {
 
 // UiB0532f4645c3 says "The conversation has changed, please reselect the question you want to delete."
 // in the language the app shows.
-func UiB0532f4645c3() string { return In(i18n.Locale()).UiB0532f4645c3() }
+func UiB0532f4645c3() string {
+	return i18n.Say(func(l string) string { return In(l).UiB0532f4645c3() })
+}
 
 // UiB0532f4645c3 says "The conversation has changed, please reselect the question you want to delete."
 // in the language of msgs.
@@ -5878,7 +7046,9 @@ func (msgs Messages) UiB0532f4645c3() string {
 
 // Ui49c8ef0f683e says "Conversation search"
 // in the language the app shows.
-func Ui49c8ef0f683e() string { return In(i18n.Locale()).Ui49c8ef0f683e() }
+func Ui49c8ef0f683e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui49c8ef0f683e() })
+}
 
 // Ui49c8ef0f683e says "Conversation search"
 // in the language of msgs.
@@ -5888,7 +7058,9 @@ func (msgs Messages) Ui49c8ef0f683e() string {
 
 // UiEb399b119559 says "Chat models"
 // in the language the app shows.
-func UiEb399b119559() string { return In(i18n.Locale()).UiEb399b119559() }
+func UiEb399b119559() string {
+	return i18n.Say(func(l string) string { return In(l).UiEb399b119559() })
+}
 
 // UiEb399b119559 says "Chat models"
 // in the language of msgs.
@@ -5898,7 +7070,9 @@ func (msgs Messages) UiEb399b119559() string {
 
 // Ui3bfd658b3bc9 says "Chat background"
 // in the language the app shows.
-func Ui3bfd658b3bc9() string { return In(i18n.Locale()).Ui3bfd658b3bc9() }
+func Ui3bfd658b3bc9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3bfd658b3bc9() })
+}
 
 // Ui3bfd658b3bc9 says "Chat background"
 // in the language of msgs.
@@ -5908,7 +7082,9 @@ func (msgs Messages) Ui3bfd658b3bc9() string {
 
 // Ui379424cf7e1b says "Chat behavior"
 // in the language the app shows.
-func Ui379424cf7e1b() string { return In(i18n.Locale()).Ui379424cf7e1b() }
+func Ui379424cf7e1b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui379424cf7e1b() })
+}
 
 // Ui379424cf7e1b says "Chat behavior"
 // in the language of msgs.
@@ -5918,7 +7094,9 @@ func (msgs Messages) Ui379424cf7e1b() string {
 
 // Ui576d81bb0631 says "Import"
 // in the language the app shows.
-func Ui576d81bb0631() string { return In(i18n.Locale()).Ui576d81bb0631() }
+func Ui576d81bb0631() string {
+	return i18n.Say(func(l string) string { return In(l).Ui576d81bb0631() })
+}
 
 // Ui576d81bb0631 says "Import"
 // in the language of msgs.
@@ -5928,7 +7106,9 @@ func (msgs Messages) Ui576d81bb0631() string {
 
 // UiCa7ad76ed3c1 says "Import MCP configuration"
 // in the language the app shows.
-func UiCa7ad76ed3c1() string { return In(i18n.Locale()).UiCa7ad76ed3c1() }
+func UiCa7ad76ed3c1() string {
+	return i18n.Say(func(l string) string { return In(l).UiCa7ad76ed3c1() })
+}
 
 // UiCa7ad76ed3c1 says "Import MCP configuration"
 // in the language of msgs.
@@ -5938,7 +7118,9 @@ func (msgs Messages) UiCa7ad76ed3c1() string {
 
 // UiFa526f31a9d0 says "Import SSH configuration"
 // in the language the app shows.
-func UiFa526f31a9d0() string { return In(i18n.Locale()).UiFa526f31a9d0() }
+func UiFa526f31a9d0() string {
+	return i18n.Say(func(l string) string { return In(l).UiFa526f31a9d0() })
+}
 
 // UiFa526f31a9d0 says "Import SSH configuration"
 // in the language of msgs.
@@ -5948,7 +7130,9 @@ func (msgs Messages) UiFa526f31a9d0() string {
 
 // Ui59ae212557a2 says "Import image model"
 // in the language the app shows.
-func Ui59ae212557a2() string { return In(i18n.Locale()).Ui59ae212557a2() }
+func Ui59ae212557a2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui59ae212557a2() })
+}
 
 // Ui59ae212557a2 says "Import image model"
 // in the language of msgs.
@@ -5958,7 +7142,9 @@ func (msgs Messages) Ui59ae212557a2() string {
 
 // UiC8fffaacec7c says "Import completed: %[1]d added, %[2]d updated"
 // in the language the app shows.
-func UiC8fffaacec7c() string { return In(i18n.Locale()).UiC8fffaacec7c() }
+func UiC8fffaacec7c() string {
+	return i18n.Say(func(l string) string { return In(l).UiC8fffaacec7c() })
+}
 
 // UiC8fffaacec7c says "Import completed: %[1]d added, %[2]d updated"
 // in the language of msgs.
@@ -5968,7 +7154,9 @@ func (msgs Messages) UiC8fffaacec7c() string {
 
 // Ui5eed6bd000cd says "Import completed: Added %[1]d, updated %[2]d"
 // in the language the app shows.
-func Ui5eed6bd000cd() string { return In(i18n.Locale()).Ui5eed6bd000cd() }
+func Ui5eed6bd000cd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5eed6bd000cd() })
+}
 
 // Ui5eed6bd000cd says "Import completed: Added %[1]d, updated %[2]d"
 // in the language of msgs.
@@ -5978,7 +7166,9 @@ func (msgs Messages) Ui5eed6bd000cd() string {
 
 // UiFcabeb55a024 says "Import model configuration"
 // in the language the app shows.
-func UiFcabeb55a024() string { return In(i18n.Locale()).UiFcabeb55a024() }
+func UiFcabeb55a024() string {
+	return i18n.Say(func(l string) string { return In(l).UiFcabeb55a024() })
+}
 
 // UiFcabeb55a024 says "Import model configuration"
 // in the language of msgs.
@@ -5988,7 +7178,9 @@ func (msgs Messages) UiFcabeb55a024() string {
 
 // Ui6284fc65a03e says "Import speech model configuration"
 // in the language the app shows.
-func Ui6284fc65a03e() string { return In(i18n.Locale()).Ui6284fc65a03e() }
+func Ui6284fc65a03e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6284fc65a03e() })
+}
 
 // Ui6284fc65a03e says "Import speech model configuration"
 // in the language of msgs.
@@ -5998,7 +7190,9 @@ func (msgs Messages) Ui6284fc65a03e() string {
 
 // Ui76420433f22d says "Export"
 // in the language the app shows.
-func Ui76420433f22d() string { return In(i18n.Locale()).Ui76420433f22d() }
+func Ui76420433f22d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui76420433f22d() })
+}
 
 // Ui76420433f22d says "Export"
 // in the language of msgs.
@@ -6008,7 +7202,9 @@ func (msgs Messages) Ui76420433f22d() string {
 
 // Ui3b8e1b29f9ca says "Export Go heap and allocation call stack, coroutine and memory data before and after recycling; garbage collection wi…"
 // in the language the app shows.
-func Ui3b8e1b29f9ca() string { return In(i18n.Locale()).Ui3b8e1b29f9ca() }
+func Ui3b8e1b29f9ca() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3b8e1b29f9ca() })
+}
 
 // Ui3b8e1b29f9ca says "Export Go heap and allocation call stack, coroutine and memory data before and after recycling; garbage collection wi…"
 // in the language of msgs.
@@ -6018,7 +7214,9 @@ func (msgs Messages) Ui3b8e1b29f9ca() string {
 
 // UiAa02b7597403 says "Export HTML"
 // in the language the app shows.
-func UiAa02b7597403() string { return In(i18n.Locale()).UiAa02b7597403() }
+func UiAa02b7597403() string {
+	return i18n.Say(func(l string) string { return In(l).UiAa02b7597403() })
+}
 
 // UiAa02b7597403 says "Export HTML"
 // in the language of msgs.
@@ -6028,7 +7226,9 @@ func (msgs Messages) UiAa02b7597403() string {
 
 // Ui5a61f98bac78 says "Export SVG"
 // in the language the app shows.
-func Ui5a61f98bac78() string { return In(i18n.Locale()).Ui5a61f98bac78() }
+func Ui5a61f98bac78() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5a61f98bac78() })
+}
 
 // Ui5a61f98bac78 says "Export SVG"
 // in the language of msgs.
@@ -6038,7 +7238,9 @@ func (msgs Messages) Ui5a61f98bac78() string {
 
 // Ui2fd39ace06ea says "Export session"
 // in the language the app shows.
-func Ui2fd39ace06ea() string { return In(i18n.Locale()).Ui2fd39ace06ea() }
+func Ui2fd39ace06ea() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2fd39ace06ea() })
+}
 
 // Ui2fd39ace06ea says "Export session"
 // in the language of msgs.
@@ -6048,7 +7250,9 @@ func (msgs Messages) Ui2fd39ace06ea() string {
 
 // Ui2b8e9367118a says "Export memory diagnostics"
 // in the language the app shows.
-func Ui2b8e9367118a() string { return In(i18n.Locale()).Ui2b8e9367118a() }
+func Ui2b8e9367118a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2b8e9367118a() })
+}
 
 // Ui2b8e9367118a says "Export memory diagnostics"
 // in the language of msgs.
@@ -6058,7 +7262,9 @@ func (msgs Messages) Ui2b8e9367118a() string {
 
 // UiFf97c1c19140 says "Export answers"
 // in the language the app shows.
-func UiFf97c1c19140() string { return In(i18n.Locale()).UiFf97c1c19140() }
+func UiFf97c1c19140() string {
+	return i18n.Say(func(l string) string { return In(l).UiFf97c1c19140() })
+}
 
 // UiFf97c1c19140 says "Export answers"
 // in the language of msgs.
@@ -6068,7 +7274,9 @@ func (msgs Messages) UiFf97c1c19140() string {
 
 // Ui5881ee222d81 says "Export image model"
 // in the language the app shows.
-func Ui5881ee222d81() string { return In(i18n.Locale()).Ui5881ee222d81() }
+func Ui5881ee222d81() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5881ee222d81() })
+}
 
 // Ui5881ee222d81 says "Export image model"
 // in the language of msgs.
@@ -6078,7 +7286,9 @@ func (msgs Messages) Ui5881ee222d81() string {
 
 // Ui649256d26f02 says "Export plug-in package"
 // in the language the app shows.
-func Ui649256d26f02() string { return In(i18n.Locale()).Ui649256d26f02() }
+func Ui649256d26f02() string {
+	return i18n.Say(func(l string) string { return In(l).Ui649256d26f02() })
+}
 
 // Ui649256d26f02 says "Export plug-in package"
 // in the language of msgs.
@@ -6088,7 +7298,9 @@ func (msgs Messages) Ui649256d26f02() string {
 
 // Ui5fc9b86fafc1 says "Export file"
 // in the language the app shows.
-func Ui5fc9b86fafc1() string { return In(i18n.Locale()).Ui5fc9b86fafc1() }
+func Ui5fc9b86fafc1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5fc9b86fafc1() })
+}
 
 // Ui5fc9b86fafc1 says "Export file"
 // in the language of msgs.
@@ -6098,7 +7310,9 @@ func (msgs Messages) Ui5fc9b86fafc1() string {
 
 // UiSshExport says "Export SSH configuration"
 // in the language the app shows.
-func UiSshExport() string { return In(i18n.Locale()).UiSshExport() }
+func UiSshExport() string {
+	return i18n.Say(func(l string) string { return In(l).UiSshExport() })
+}
 
 // UiSshExport says "Export SSH configuration"
 // in the language of msgs.
@@ -6108,7 +7322,9 @@ func (msgs Messages) UiSshExport() string {
 
 // UiSshExportAllGroups says "All groups"
 // in the language the app shows.
-func UiSshExportAllGroups() string { return In(i18n.Locale()).UiSshExportAllGroups() }
+func UiSshExportAllGroups() string {
+	return i18n.Say(func(l string) string { return In(l).UiSshExportAllGroups() })
+}
 
 // UiSshExportAllGroups says "All groups"
 // in the language of msgs.
@@ -6118,7 +7334,9 @@ func (msgs Messages) UiSshExportAllGroups() string {
 
 // Ui7cd5bf8403d1 says "The exported file contains clear text of credentials such as passwords, please keep them properly."
 // in the language the app shows.
-func Ui7cd5bf8403d1() string { return In(i18n.Locale()).Ui7cd5bf8403d1() }
+func Ui7cd5bf8403d1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7cd5bf8403d1() })
+}
 
 // Ui7cd5bf8403d1 says "The exported file contains clear text of credentials such as passwords, please keep them properly."
 // in the language of msgs.
@@ -6128,7 +7346,9 @@ func (msgs Messages) Ui7cd5bf8403d1() string {
 
 // Ui1ec303566b03 says "There is no available speech model in the exported file"
 // in the language the app shows.
-func Ui1ec303566b03() string { return In(i18n.Locale()).Ui1ec303566b03() }
+func Ui1ec303566b03() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1ec303566b03() })
+}
 
 // Ui1ec303566b03 says "There is no available speech model in the exported file"
 // in the language of msgs.
@@ -6138,7 +7358,9 @@ func (msgs Messages) Ui1ec303566b03() string {
 
 // Ui173e89db9492 says "Export (only package body)"
 // in the language the app shows.
-func Ui173e89db9492() string { return In(i18n.Locale()).Ui173e89db9492() }
+func Ui173e89db9492() string {
+	return i18n.Say(func(l string) string { return In(l).Ui173e89db9492() })
+}
 
 // Ui173e89db9492 says "Export (only package body)"
 // in the language of msgs.
@@ -6148,7 +7370,9 @@ func (msgs Messages) Ui173e89db9492() string {
 
 // Ui8dbbf1fb5d0a says "Export (including plug-in data)"
 // in the language the app shows.
-func Ui8dbbf1fb5d0a() string { return In(i18n.Locale()).Ui8dbbf1fb5d0a() }
+func Ui8dbbf1fb5d0a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8dbbf1fb5d0a() })
+}
 
 // Ui8dbbf1fb5d0a says "Export (including plug-in data)"
 // in the language of msgs.
@@ -6158,7 +7382,9 @@ func (msgs Messages) Ui8dbbf1fb5d0a() string {
 
 // Ui75527e5b5cba says "General"
 // in the language the app shows.
-func Ui75527e5b5cba() string { return In(i18n.Locale()).Ui75527e5b5cba() }
+func Ui75527e5b5cba() string {
+	return i18n.Say(func(l string) string { return In(l).Ui75527e5b5cba() })
+}
 
 // Ui75527e5b5cba says "General"
 // in the language of msgs.
@@ -6168,7 +7394,9 @@ func (msgs Messages) Ui75527e5b5cba() string {
 
 // UiBf3377f5c00b says "This question and all subsequent conversations will be deleted, and the model context will be cleared simultaneously.…"
 // in the language the app shows.
-func UiBf3377f5c00b() string { return In(i18n.Locale()).UiBf3377f5c00b() }
+func UiBf3377f5c00b() string {
+	return i18n.Say(func(l string) string { return In(l).UiBf3377f5c00b() })
+}
 
 // UiBf3377f5c00b says "This question and all subsequent conversations will be deleted, and the model context will be cleared simultaneously.…"
 // in the language of msgs.
@@ -6178,7 +7406,9 @@ func (msgs Messages) UiBf3377f5c00b() string {
 
 // Ui6a7339bb7597 says "Small"
 // in the language the app shows.
-func Ui6a7339bb7597() string { return In(i18n.Locale()).Ui6a7339bb7597() }
+func Ui6a7339bb7597() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6a7339bb7597() })
+}
 
 // Ui6a7339bb7597 says "Small"
 // in the language of msgs.
@@ -6188,7 +7418,9 @@ func (msgs Messages) Ui6a7339bb7597() string {
 
 // Ui9f3485ffd634 says "Small robot"
 // in the language the app shows.
-func Ui9f3485ffd634() string { return In(i18n.Locale()).Ui9f3485ffd634() }
+func Ui9f3485ffd634() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9f3485ffd634() })
+}
 
 // Ui9f3485ffd634 says "Small robot"
 // in the language of msgs.
@@ -6198,7 +7430,9 @@ func (msgs Messages) Ui9f3485ffd634() string {
 
 // Ui9b50cb5e0e4b says "No additional workspace has been added yet"
 // in the language the app shows.
-func Ui9b50cb5e0e4b() string { return In(i18n.Locale()).Ui9b50cb5e0e4b() }
+func Ui9b50cb5e0e4b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9b50cb5e0e4b() })
+}
 
 // Ui9b50cb5e0e4b says "No additional workspace has been added yet"
 // in the language of msgs.
@@ -6208,7 +7442,9 @@ func (msgs Messages) Ui9b50cb5e0e4b() string {
 
 // UiE99e681c16a1 says "No workspace selected yet"
 // in the language the app shows.
-func UiE99e681c16a1() string { return In(i18n.Locale()).UiE99e681c16a1() }
+func UiE99e681c16a1() string {
+	return i18n.Say(func(l string) string { return In(l).UiE99e681c16a1() })
+}
 
 // UiE99e681c16a1 says "No workspace selected yet"
 // in the language of msgs.
@@ -6218,7 +7454,9 @@ func (msgs Messages) UiE99e681c16a1() string {
 
 // Ui99f14460d71a says "No available image model has been configured yet. Please go to \"Model → Image Model\" to add and enable it."
 // in the language the app shows.
-func Ui99f14460d71a() string { return In(i18n.Locale()).Ui99f14460d71a() }
+func Ui99f14460d71a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui99f14460d71a() })
+}
 
 // Ui99f14460d71a says "No available image model has been configured yet. Please go to \"Model → Image Model\" to add and enable it."
 // in the language of msgs.
@@ -6228,7 +7466,9 @@ func (msgs Messages) Ui99f14460d71a() string {
 
 // Ui5b470f6792fc says "No image model configured"
 // in the language the app shows.
-func Ui5b470f6792fc() string { return In(i18n.Locale()).Ui5b470f6792fc() }
+func Ui5b470f6792fc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5b470f6792fc() })
+}
 
 // Ui5b470f6792fc says "No image model configured"
 // in the language of msgs.
@@ -6238,7 +7478,9 @@ func (msgs Messages) Ui5b470f6792fc() string {
 
 // UiFef29c719b15 says "The voice model has not been configured yet"
 // in the language the app shows.
-func UiFef29c719b15() string { return In(i18n.Locale()).UiFef29c719b15() }
+func UiFef29c719b15() string {
+	return i18n.Say(func(l string) string { return In(l).UiFef29c719b15() })
+}
 
 // UiFef29c719b15 says "The voice model has not been configured yet"
 // in the language of msgs.
@@ -6248,7 +7490,9 @@ func (msgs Messages) UiFef29c719b15() string {
 
 // Ui0b0b0bd83309 says "Expand the sidebar (display menu name)"
 // in the language the app shows.
-func Ui0b0b0bd83309() string { return In(i18n.Locale()).Ui0b0b0bd83309() }
+func Ui0b0b0bd83309() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0b0b0bd83309() })
+}
 
 // Ui0b0b0bd83309 says "Expand the sidebar (display menu name)"
 // in the language of msgs.
@@ -6258,7 +7502,9 @@ func (msgs Messages) Ui0b0b0bd83309() string {
 
 // UiB0bb03a8b403 says "Expand the complete question (%[1]d lines, %[2]d words)"
 // in the language the app shows.
-func UiB0bb03a8b403() string { return In(i18n.Locale()).UiB0bb03a8b403() }
+func UiB0bb03a8b403() string {
+	return i18n.Say(func(l string) string { return In(l).UiB0bb03a8b403() })
+}
 
 // UiB0bb03a8b403 says "Expand the complete question (%[1]d lines, %[2]d words)"
 // in the language of msgs.
@@ -6268,7 +7514,9 @@ func (msgs Messages) UiB0bb03a8b403() string {
 
 // UiAfe499d8c716 says "Expand command"
 // in the language the app shows.
-func UiAfe499d8c716() string { return In(i18n.Locale()).UiAfe499d8c716() }
+func UiAfe499d8c716() string {
+	return i18n.Say(func(l string) string { return In(l).UiAfe499d8c716() })
+}
 
 // UiAfe499d8c716 says "Expand command"
 // in the language of msgs.
@@ -6278,7 +7526,9 @@ func (msgs Messages) UiAfe499d8c716() string {
 
 // Ui22baf5d89ca4 says "Expand options"
 // in the language the app shows.
-func Ui22baf5d89ca4() string { return In(i18n.Locale()).Ui22baf5d89ca4() }
+func Ui22baf5d89ca4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui22baf5d89ca4() })
+}
 
 // Ui22baf5d89ca4 says "Expand options"
 // in the language of msgs.
@@ -6288,7 +7538,9 @@ func (msgs Messages) Ui22baf5d89ca4() string {
 
 // Ui86de52d17820 says "Properties"
 // in the language the app shows.
-func Ui86de52d17820() string { return In(i18n.Locale()).Ui86de52d17820() }
+func Ui86de52d17820() string {
+	return i18n.Say(func(l string) string { return In(l).Ui86de52d17820() })
+}
 
 // Ui86de52d17820 says "Properties"
 // in the language of msgs.
@@ -6298,7 +7550,9 @@ func (msgs Messages) Ui86de52d17820() string {
 
 // Ui37979829426b says "Workspace"
 // in the language the app shows.
-func Ui37979829426b() string { return In(i18n.Locale()).Ui37979829426b() }
+func Ui37979829426b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui37979829426b() })
+}
 
 // Ui37979829426b says "Workspace"
 // in the language of msgs.
@@ -6308,7 +7562,9 @@ func (msgs Messages) Ui37979829426b() string {
 
 // Ui48d1a50af2d7 says "Workspace = main workspace + session additional workspace."
 // in the language the app shows.
-func Ui48d1a50af2d7() string { return In(i18n.Locale()).Ui48d1a50af2d7() }
+func Ui48d1a50af2d7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui48d1a50af2d7() })
+}
 
 // Ui48d1a50af2d7 says "Workspace = main workspace + session additional workspace."
 // in the language of msgs.
@@ -6318,7 +7574,9 @@ func (msgs Messages) Ui48d1a50af2d7() string {
 
 // Ui8bf91ca621d0 says "Workspace · "
 // in the language the app shows.
-func Ui8bf91ca621d0() string { return In(i18n.Locale()).Ui8bf91ca621d0() }
+func Ui8bf91ca621d0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8bf91ca621d0() })
+}
 
 // Ui8bf91ca621d0 says "Workspace · "
 // in the language of msgs.
@@ -6328,7 +7586,9 @@ func (msgs Messages) Ui8bf91ca621d0() string {
 
 // Ui9d9f2e63c575 says "Workspace · This month"
 // in the language the app shows.
-func Ui9d9f2e63c575() string { return In(i18n.Locale()).Ui9d9f2e63c575() }
+func Ui9d9f2e63c575() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9d9f2e63c575() })
+}
 
 // Ui9d9f2e63c575 says "Workspace · This month"
 // in the language of msgs.
@@ -6338,7 +7598,9 @@ func (msgs Messages) Ui9d9f2e63c575() string {
 
 // Ui065ec4195ba2 says "Workspace · Last 7 days"
 // in the language the app shows.
-func Ui065ec4195ba2() string { return In(i18n.Locale()).Ui065ec4195ba2() }
+func Ui065ec4195ba2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui065ec4195ba2() })
+}
 
 // Ui065ec4195ba2 says "Workspace · Last 7 days"
 // in the language of msgs.
@@ -6348,7 +7610,9 @@ func (msgs Messages) Ui065ec4195ba2() string {
 
 // UiB6df4952d6c5 says "Workspace"
 // in the language the app shows.
-func UiB6df4952d6c5() string { return In(i18n.Locale()).UiB6df4952d6c5() }
+func UiB6df4952d6c5() string {
+	return i18n.Say(func(l string) string { return In(l).UiB6df4952d6c5() })
+}
 
 // UiB6df4952d6c5 says "Workspace"
 // in the language of msgs.
@@ -6358,7 +7622,9 @@ func (msgs Messages) UiB6df4952d6c5() string {
 
 // Ui9347458e6e0f says "Workspace information"
 // in the language the app shows.
-func Ui9347458e6e0f() string { return In(i18n.Locale()).Ui9347458e6e0f() }
+func Ui9347458e6e0f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9347458e6e0f() })
+}
 
 // Ui9347458e6e0f says "Workspace information"
 // in the language of msgs.
@@ -6368,7 +7634,9 @@ func (msgs Messages) Ui9347458e6e0f() string {
 
 // Ui368004ec8666 says "Workspace History Menu"
 // in the language the app shows.
-func Ui368004ec8666() string { return In(i18n.Locale()).Ui368004ec8666() }
+func Ui368004ec8666() string {
+	return i18n.Say(func(l string) string { return In(l).Ui368004ec8666() })
+}
 
 // Ui368004ec8666 says "Workspace History Menu"
 // in the language of msgs.
@@ -6378,7 +7646,9 @@ func (msgs Messages) Ui368004ec8666() string {
 
 // Ui0d6403411056 says "Workspace file list"
 // in the language the app shows.
-func Ui0d6403411056() string { return In(i18n.Locale()).Ui0d6403411056() }
+func Ui0d6403411056() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0d6403411056() })
+}
 
 // Ui0d6403411056 says "Workspace file list"
 // in the language of msgs.
@@ -6388,7 +7658,9 @@ func (msgs Messages) Ui0d6403411056() string {
 
 // UiF8f78da33764 says "Workspace file structure"
 // in the language the app shows.
-func UiF8f78da33764() string { return In(i18n.Locale()).UiF8f78da33764() }
+func UiF8f78da33764() string {
+	return i18n.Say(func(l string) string { return In(l).UiF8f78da33764() })
+}
 
 // UiF8f78da33764 says "Workspace file structure"
 // in the language of msgs.
@@ -6398,7 +7670,9 @@ func (msgs Messages) UiF8f78da33764() string {
 
 // Ui5a40f5d3c9e7 says "Workspace tab "
 // in the language the app shows.
-func Ui5a40f5d3c9e7() string { return In(i18n.Locale()).Ui5a40f5d3c9e7() }
+func Ui5a40f5d3c9e7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5a40f5d3c9e7() })
+}
 
 // Ui5a40f5d3c9e7 says "Workspace tab "
 // in the language of msgs.
@@ -6408,7 +7682,9 @@ func (msgs Messages) Ui5a40f5d3c9e7() string {
 
 // Ui3db7b06b5f6d says "Working directory"
 // in the language the app shows.
-func Ui3db7b06b5f6d() string { return In(i18n.Locale()).Ui3db7b06b5f6d() }
+func Ui3db7b06b5f6d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3db7b06b5f6d() })
+}
 
 // Ui3db7b06b5f6d says "Working directory"
 // in the language of msgs.
@@ -6418,7 +7694,9 @@ func (msgs Messages) Ui3db7b06b5f6d() string {
 
 // Ui5ca6730d4415 says "Tools"
 // in the language the app shows.
-func Ui5ca6730d4415() string { return In(i18n.Locale()).Ui5ca6730d4415() }
+func Ui5ca6730d4415() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5ca6730d4415() })
+}
 
 // Ui5ca6730d4415 says "Tools"
 // in the language of msgs.
@@ -6428,7 +7706,9 @@ func (msgs Messages) Ui5ca6730d4415() string {
 
 // UiEf7fdec835eb says "Tools %[1]d/%[2]d"
 // in the language the app shows.
-func UiEf7fdec835eb() string { return In(i18n.Locale()).UiEf7fdec835eb() }
+func UiEf7fdec835eb() string {
+	return i18n.Say(func(l string) string { return In(l).UiEf7fdec835eb() })
+}
 
 // UiEf7fdec835eb says "Tools %[1]d/%[2]d"
 // in the language of msgs.
@@ -6438,7 +7718,9 @@ func (msgs Messages) UiEf7fdec835eb() string {
 
 // UiCc13d9ad6e35 says "Tool Grouping "
 // in the language the app shows.
-func UiCc13d9ad6e35() string { return In(i18n.Locale()).UiCc13d9ad6e35() }
+func UiCc13d9ad6e35() string {
+	return i18n.Say(func(l string) string { return In(l).UiCc13d9ad6e35() })
+}
 
 // UiCc13d9ad6e35 says "Tool Grouping "
 // in the language of msgs.
@@ -6448,7 +7730,9 @@ func (msgs Messages) UiCc13d9ad6e35() string {
 
 // Ui279fbaf25966 says "Tool Card"
 // in the language the app shows.
-func Ui279fbaf25966() string { return In(i18n.Locale()).Ui279fbaf25966() }
+func Ui279fbaf25966() string {
+	return i18n.Say(func(l string) string { return In(l).Ui279fbaf25966() })
+}
 
 // Ui279fbaf25966 says "Tool Card"
 // in the language of msgs.
@@ -6458,7 +7742,9 @@ func (msgs Messages) Ui279fbaf25966() string {
 
 // UiA04fdd69a58f says "Tool execution concurrency"
 // in the language the app shows.
-func UiA04fdd69a58f() string { return In(i18n.Locale()).UiA04fdd69a58f() }
+func UiA04fdd69a58f() string {
+	return i18n.Say(func(l string) string { return In(l).UiA04fdd69a58f() })
+}
 
 // UiA04fdd69a58f says "Tool execution concurrency"
 // in the language of msgs.
@@ -6468,7 +7754,9 @@ func (msgs Messages) UiA04fdd69a58f() string {
 
 // Ui388dac1d2296 says "Tool List"
 // in the language the app shows.
-func Ui388dac1d2296() string { return In(i18n.Locale()).Ui388dac1d2296() }
+func Ui388dac1d2296() string {
+	return i18n.Say(func(l string) string { return In(l).Ui388dac1d2296() })
+}
 
 // Ui388dac1d2296 says "Tool List"
 // in the language of msgs.
@@ -6478,7 +7766,9 @@ func (msgs Messages) Ui388dac1d2296() string {
 
 // UiD7fea1743a9d says "Tool results"
 // in the language the app shows.
-func UiD7fea1743a9d() string { return In(i18n.Locale()).UiD7fea1743a9d() }
+func UiD7fea1743a9d() string {
+	return i18n.Say(func(l string) string { return In(l).UiD7fea1743a9d() })
+}
 
 // UiD7fea1743a9d says "Tool results"
 // in the language of msgs.
@@ -6488,7 +7778,9 @@ func (msgs Messages) UiD7fea1743a9d() string {
 
 // Ui029bdee69c88 says "Tool settings have been saved and take effect in new sessions"
 // in the language the app shows.
-func Ui029bdee69c88() string { return In(i18n.Locale()).Ui029bdee69c88() }
+func Ui029bdee69c88() string {
+	return i18n.Say(func(l string) string { return In(l).Ui029bdee69c88() })
+}
 
 // Ui029bdee69c88 says "Tool settings have been saved and take effect in new sessions"
 // in the language of msgs.
@@ -6498,7 +7790,9 @@ func (msgs Messages) Ui029bdee69c88() string {
 
 // Ui6ca06e6bb0da says "Tool details "
 // in the language the app shows.
-func Ui6ca06e6bb0da() string { return In(i18n.Locale()).Ui6ca06e6bb0da() }
+func Ui6ca06e6bb0da() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6ca06e6bb0da() })
+}
 
 // Ui6ca06e6bb0da says "Tool details "
 // in the language of msgs.
@@ -6508,7 +7802,9 @@ func (msgs Messages) Ui6ca06e6bb0da() string {
 
 // Ui5763740da068 says "Tool output "
 // in the language the app shows.
-func Ui5763740da068() string { return In(i18n.Locale()).Ui5763740da068() }
+func Ui5763740da068() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5763740da068() })
+}
 
 // Ui5763740da068 says "Tool output "
 // in the language of msgs.
@@ -6518,7 +7814,9 @@ func (msgs Messages) Ui5763740da068() string {
 
 // UiE2e0c454e5d5 says "Left"
 // in the language the app shows.
-func UiE2e0c454e5d5() string { return In(i18n.Locale()).UiE2e0c454e5d5() }
+func UiE2e0c454e5d5() string {
+	return i18n.Say(func(l string) string { return In(l).UiE2e0c454e5d5() })
+}
 
 // UiE2e0c454e5d5 says "Left"
 // in the language of msgs.
@@ -6528,7 +7826,9 @@ func (msgs Messages) UiE2e0c454e5d5() string {
 
 // Ui3400d5a45ce1 says "Valid for both left and right"
 // in the language the app shows.
-func Ui3400d5a45ce1() string { return In(i18n.Locale()).Ui3400d5a45ce1() }
+func Ui3400d5a45ce1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3400d5a45ce1() })
+}
 
 // Ui3400d5a45ce1 says "Valid for both left and right"
 // in the language of msgs.
@@ -6538,7 +7838,9 @@ func (msgs Messages) Ui3400d5a45ce1() string {
 
 // Ui7ed011efa0bb says "Downloaded "
 // in the language the app shows.
-func Ui7ed011efa0bb() string { return In(i18n.Locale()).Ui7ed011efa0bb() }
+func Ui7ed011efa0bb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7ed011efa0bb() })
+}
 
 // Ui7ed011efa0bb says "Downloaded "
 // in the language of msgs.
@@ -6548,7 +7850,9 @@ func (msgs Messages) Ui7ed011efa0bb() string {
 
 // UiAbe35b98f054 says "The earliest recording has been discarded (the most queued "
 // in the language the app shows.
-func UiAbe35b98f054() string { return In(i18n.Locale()).UiAbe35b98f054() }
+func UiAbe35b98f054() string {
+	return i18n.Say(func(l string) string { return In(l).UiAbe35b98f054() })
+}
 
 // UiAbe35b98f054 says "The earliest recording has been discarded (the most queued "
 // in the language of msgs.
@@ -6558,7 +7862,9 @@ func (msgs Messages) UiAbe35b98f054() string {
 
 // Ui88cf2dc00c34 says "Interrupted"
 // in the language the app shows.
-func Ui88cf2dc00c34() string { return In(i18n.Locale()).Ui88cf2dc00c34() }
+func Ui88cf2dc00c34() string {
+	return i18n.Say(func(l string) string { return In(l).Ui88cf2dc00c34() })
+}
 
 // Ui88cf2dc00c34 says "Interrupted"
 // in the language of msgs.
@@ -6568,7 +7874,9 @@ func (msgs Messages) Ui88cf2dc00c34() string {
 
 // Ui7c10ff08be19 says "The interface address, format and model parameters of %[1]s have been filled in from the built-in directory; the API …"
 // in the language the app shows.
-func Ui7c10ff08be19() string { return In(i18n.Locale()).Ui7c10ff08be19() }
+func Ui7c10ff08be19() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7c10ff08be19() })
+}
 
 // Ui7c10ff08be19 says "The interface address, format and model parameters of %[1]s have been filled in from the built-in directory; the API …"
 // in the language of msgs.
@@ -6578,7 +7886,9 @@ func (msgs Messages) Ui7c10ff08be19() string {
 
 // UiF006455e3baf says "Stopped"
 // in the language the app shows.
-func UiF006455e3baf() string { return In(i18n.Locale()).UiF006455e3baf() }
+func UiF006455e3baf() string {
+	return i18n.Say(func(l string) string { return In(l).UiF006455e3baf() })
+}
 
 // UiF006455e3baf says "Stopped"
 // in the language of msgs.
@@ -6588,7 +7898,9 @@ func (msgs Messages) UiF006455e3baf() string {
 
 // UiA8c3698b5b8c says "Deactivated"
 // in the language the app shows.
-func UiA8c3698b5b8c() string { return In(i18n.Locale()).UiA8c3698b5b8c() }
+func UiA8c3698b5b8c() string {
+	return i18n.Say(func(l string) string { return In(l).UiA8c3698b5b8c() })
+}
 
 // UiA8c3698b5b8c says "Deactivated"
 // in the language of msgs.
@@ -6598,7 +7910,9 @@ func (msgs Messages) UiA8c3698b5b8c() string {
 
 // Ui49f4ff2d9a39 says "The microphone has been switched and this recording has been discarded."
 // in the language the app shows.
-func Ui49f4ff2d9a39() string { return In(i18n.Locale()).Ui49f4ff2d9a39() }
+func Ui49f4ff2d9a39() string {
+	return i18n.Say(func(l string) string { return In(l).Ui49f4ff2d9a39() })
+}
 
 // Ui49f4ff2d9a39 says "The microphone has been switched and this recording has been discarded."
 // in the language of msgs.
@@ -6608,7 +7922,9 @@ func (msgs Messages) Ui49f4ff2d9a39() string {
 
 // Ui576a4a3ca211 says "Created "
 // in the language the app shows.
-func Ui576a4a3ca211() string { return In(i18n.Locale()).Ui576a4a3ca211() }
+func Ui576a4a3ca211() string {
+	return i18n.Say(func(l string) string { return In(l).Ui576a4a3ca211() })
+}
 
 // Ui576a4a3ca211 says "Created "
 // in the language of msgs.
@@ -6618,7 +7934,9 @@ func (msgs Messages) Ui576a4a3ca211() string {
 
 // Ui077a6d37719a says "Deleted"
 // in the language the app shows.
-func Ui077a6d37719a() string { return In(i18n.Locale()).Ui077a6d37719a() }
+func Ui077a6d37719a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui077a6d37719a() })
+}
 
 // Ui077a6d37719a says "Deleted"
 // in the language of msgs.
@@ -6628,7 +7946,9 @@ func (msgs Messages) Ui077a6d37719a() string {
 
 // UiA0ab013a74de says "%[1]d conversations deleted"
 // in the language the app shows.
-func UiA0ab013a74de() string { return In(i18n.Locale()).UiA0ab013a74de() }
+func UiA0ab013a74de() string {
+	return i18n.Say(func(l string) string { return In(l).UiA0ab013a74de() })
+}
 
 // UiA0ab013a74de says "%[1]d conversations deleted"
 // in the language of msgs.
@@ -6638,7 +7958,9 @@ func (msgs Messages) UiA0ab013a74de() string {
 
 // UiDeeaf9a8f9fc says "%[1]d conversations deleted, %[2]d failed to delete: %[3]s"
 // in the language the app shows.
-func UiDeeaf9a8f9fc() string { return In(i18n.Locale()).UiDeeaf9a8f9fc() }
+func UiDeeaf9a8f9fc() string {
+	return i18n.Say(func(l string) string { return In(l).UiDeeaf9a8f9fc() })
+}
 
 // UiDeeaf9a8f9fc says "%[1]d conversations deleted, %[2]d failed to delete: %[3]s"
 // in the language of msgs.
@@ -6648,7 +7970,9 @@ func (msgs Messages) UiDeeaf9a8f9fc() string {
 
 // Ui6506682359f7 says "Plug-in deleted "
 // in the language the app shows.
-func Ui6506682359f7() string { return In(i18n.Locale()).Ui6506682359f7() }
+func Ui6506682359f7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6506682359f7() })
+}
 
 // Ui6506682359f7 says "Plug-in deleted "
 // in the language of msgs.
@@ -6658,7 +7982,9 @@ func (msgs Messages) Ui6506682359f7() string {
 
 // UiA37778f17c5f says "Canceled"
 // in the language the app shows.
-func UiA37778f17c5f() string { return In(i18n.Locale()).UiA37778f17c5f() }
+func UiA37778f17c5f() string {
+	return i18n.Say(func(l string) string { return In(l).UiA37778f17c5f() })
+}
 
 // UiA37778f17c5f says "Canceled"
 // in the language of msgs.
@@ -6668,7 +7994,9 @@ func (msgs Messages) UiA37778f17c5f() string {
 
 // Ui4ffb3ce1d19c says "Enabled "
 // in the language the app shows.
-func Ui4ffb3ce1d19c() string { return In(i18n.Locale()).Ui4ffb3ce1d19c() }
+func Ui4ffb3ce1d19c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4ffb3ce1d19c() })
+}
 
 // Ui4ffb3ce1d19c says "Enabled "
 // in the language of msgs.
@@ -6678,7 +8006,9 @@ func (msgs Messages) Ui4ffb3ce1d19c() string {
 
 // Ui8f6f8d979c98 says "Copied"
 // in the language the app shows.
-func Ui8f6f8d979c98() string { return In(i18n.Locale()).Ui8f6f8d979c98() }
+func Ui8f6f8d979c98() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8f6f8d979c98() })
+}
 
 // Ui8f6f8d979c98 says "Copied"
 // in the language of msgs.
@@ -6688,7 +8018,9 @@ func (msgs Messages) Ui8f6f8d979c98() string {
 
 // UiB44afebb48fc says "%[1]d files copied, %[2]d items failed"
 // in the language the app shows.
-func UiB44afebb48fc() string { return In(i18n.Locale()).UiB44afebb48fc() }
+func UiB44afebb48fc() string {
+	return i18n.Say(func(l string) string { return In(l).UiB44afebb48fc() })
+}
 
 // UiB44afebb48fc says "%[1]d files copied, %[2]d items failed"
 // in the language of msgs.
@@ -6698,7 +8030,9 @@ func (msgs Messages) UiB44afebb48fc() string {
 
 // Ui4f5a6b6a0437 says "Log copied"
 // in the language the app shows.
-func Ui4f5a6b6a0437() string { return In(i18n.Locale()).Ui4f5a6b6a0437() }
+func Ui4f5a6b6a0437() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4f5a6b6a0437() })
+}
 
 // Ui4f5a6b6a0437 says "Log copied"
 // in the language of msgs.
@@ -6708,7 +8042,9 @@ func (msgs Messages) Ui4f5a6b6a0437() string {
 
 // Ui5f826accafb5 says "Final summary copied"
 // in the language the app shows.
-func Ui5f826accafb5() string { return In(i18n.Locale()).Ui5f826accafb5() }
+func Ui5f826accafb5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5f826accafb5() })
+}
 
 // Ui5f826accafb5 says "Final summary copied"
 // in the language of msgs.
@@ -6718,7 +8054,9 @@ func (msgs Messages) Ui5f826accafb5() string {
 
 // UiE373be70e8a9 says "A service with the same name MCP already exists, please use another name"
 // in the language the app shows.
-func UiE373be70e8a9() string { return In(i18n.Locale()).UiE373be70e8a9() }
+func UiE373be70e8a9() string {
+	return i18n.Say(func(l string) string { return In(l).UiE373be70e8a9() })
+}
 
 // UiE373be70e8a9 says "A service with the same name MCP already exists, please use another name"
 // in the language of msgs.
@@ -6728,7 +8066,9 @@ func (msgs Messages) UiE373be70e8a9() string {
 
 // UiF28461bb49c8 says "Completed"
 // in the language the app shows.
-func UiF28461bb49c8() string { return In(i18n.Locale()).UiF28461bb49c8() }
+func UiF28461bb49c8() string {
+	return i18n.Say(func(l string) string { return In(l).UiF28461bb49c8() })
+}
 
 // UiF28461bb49c8 says "Completed"
 // in the language of msgs.
@@ -6738,7 +8078,9 @@ func (msgs Messages) UiF28461bb49c8() string {
 
 // Ui2a9010137d7b says "Imported "
 // in the language the app shows.
-func Ui2a9010137d7b() string { return In(i18n.Locale()).Ui2a9010137d7b() }
+func Ui2a9010137d7b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2a9010137d7b() })
+}
 
 // Ui2a9010137d7b says "Imported "
 // in the language of msgs.
@@ -6748,7 +8090,9 @@ func (msgs Messages) Ui2a9010137d7b() string {
 
 // UiF72a901767e9 says "Plug-in imported "
 // in the language the app shows.
-func UiF72a901767e9() string { return In(i18n.Locale()).UiF72a901767e9() }
+func UiF72a901767e9() string {
+	return i18n.Say(func(l string) string { return In(l).UiF72a901767e9() })
+}
 
 // UiF72a901767e9 says "Plug-in imported "
 // in the language of msgs.
@@ -6758,7 +8102,9 @@ func (msgs Messages) UiF72a901767e9() string {
 
 // Ui3a7dfd8c9307 says "%[1]d image models have been exported"
 // in the language the app shows.
-func Ui3a7dfd8c9307() string { return In(i18n.Locale()).Ui3a7dfd8c9307() }
+func Ui3a7dfd8c9307() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3a7dfd8c9307() })
+}
 
 // Ui3a7dfd8c9307 says "%[1]d image models have been exported"
 // in the language of msgs.
@@ -6768,7 +8114,9 @@ func (msgs Messages) Ui3a7dfd8c9307() string {
 
 // Ui961ef8b1bc21 says "Exported to "
 // in the language the app shows.
-func Ui961ef8b1bc21() string { return In(i18n.Locale()).Ui961ef8b1bc21() }
+func Ui961ef8b1bc21() string {
+	return i18n.Say(func(l string) string { return In(l).Ui961ef8b1bc21() })
+}
 
 // Ui961ef8b1bc21 says "Exported to "
 // in the language of msgs.
@@ -6778,7 +8126,9 @@ func (msgs Messages) Ui961ef8b1bc21() string {
 
 // Ui507f38175618 says "Exported:"
 // in the language the app shows.
-func Ui507f38175618() string { return In(i18n.Locale()).Ui507f38175618() }
+func Ui507f38175618() string {
+	return i18n.Say(func(l string) string { return In(l).Ui507f38175618() })
+}
 
 // Ui507f38175618 says "Exported:"
 // in the language of msgs.
@@ -6788,7 +8138,9 @@ func (msgs Messages) Ui507f38175618() string {
 
 // Ui251f0bb424c1 says "Quickly compressed"
 // in the language the app shows.
-func Ui251f0bb424c1() string { return In(i18n.Locale()).Ui251f0bb424c1() }
+func Ui251f0bb424c1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui251f0bb424c1() })
+}
 
 // Ui251f0bb424c1 says "Quickly compressed"
 // in the language of msgs.
@@ -6798,7 +8150,9 @@ func (msgs Messages) Ui251f0bb424c1() string {
 
 // Ui4fb9aa6ebc50 says "Truncated"
 // in the language the app shows.
-func Ui4fb9aa6ebc50() string { return In(i18n.Locale()).Ui4fb9aa6ebc50() }
+func Ui4fb9aa6ebc50() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4fb9aa6ebc50() })
+}
 
 // Ui4fb9aa6ebc50 says "Truncated"
 // in the language of msgs.
@@ -6808,7 +8162,9 @@ func (msgs Messages) Ui4fb9aa6ebc50() string {
 
 // Ui521e65ffc7d0 says "Authorized"
 // in the language the app shows.
-func Ui521e65ffc7d0() string { return In(i18n.Locale()).Ui521e65ffc7d0() }
+func Ui521e65ffc7d0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui521e65ffc7d0() })
+}
 
 // Ui521e65ffc7d0 says "Authorized"
 // in the language of msgs.
@@ -6818,7 +8174,9 @@ func (msgs Messages) Ui521e65ffc7d0() string {
 
 // Ui71fdcbc2294a says "Authorized %[1]d station"
 // in the language the app shows.
-func Ui71fdcbc2294a() string { return In(i18n.Locale()).Ui71fdcbc2294a() }
+func Ui71fdcbc2294a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui71fdcbc2294a() })
+}
 
 // Ui71fdcbc2294a says "Authorized %[1]d station"
 // in the language of msgs.
@@ -6828,7 +8186,9 @@ func (msgs Messages) Ui71fdcbc2294a() string {
 
 // Ui789b1467ed6b says "Authorized package call"
 // in the language the app shows.
-func Ui789b1467ed6b() string { return In(i18n.Locale()).Ui789b1467ed6b() }
+func Ui789b1467ed6b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui789b1467ed6b() })
+}
 
 // Ui789b1467ed6b says "Authorized package call"
 // in the language of msgs.
@@ -6838,7 +8198,9 @@ func (msgs Messages) Ui789b1467ed6b() string {
 
 // UiF31c618bf73f says "A new session has been created"
 // in the language the app shows.
-func UiF31c618bf73f() string { return In(i18n.Locale()).UiF31c618bf73f() }
+func UiF31c618bf73f() string {
+	return i18n.Say(func(l string) string { return In(l).UiF31c618bf73f() })
+}
 
 // UiF31c618bf73f says "A new session has been created"
 // in the language of msgs.
@@ -6848,7 +8210,9 @@ func (msgs Messages) UiF31c618bf73f() string {
 
 // UiBc310480b4ce says "is the latest version"
 // in the language the app shows.
-func UiBc310480b4ce() string { return In(i18n.Locale()).UiBc310480b4ce() }
+func UiBc310480b4ce() string {
+	return i18n.Say(func(l string) string { return In(l).UiBc310480b4ce() })
+}
 
 // UiBc310480b4ce says "is the latest version"
 // in the language of msgs.
@@ -6858,7 +8222,9 @@ func (msgs Messages) UiBc310480b4ce() string {
 
 // UiFd783053ae25 says "New message has been injected, continue execution..."
 // in the language the app shows.
-func UiFd783053ae25() string { return In(i18n.Locale()).UiFd783053ae25() }
+func UiFd783053ae25() string {
+	return i18n.Say(func(l string) string { return In(l).UiFd783053ae25() })
+}
 
 // UiFd783053ae25 says "New message has been injected, continue execution..."
 // in the language of msgs.
@@ -6868,7 +8234,9 @@ func (msgs Messages) UiFd783053ae25() string {
 
 // Ui6d6f9dbb1e0e says "New Token has been generated"
 // in the language the app shows.
-func Ui6d6f9dbb1e0e() string { return In(i18n.Locale()).Ui6d6f9dbb1e0e() }
+func Ui6d6f9dbb1e0e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6d6f9dbb1e0e() })
+}
 
 // Ui6d6f9dbb1e0e says "New Token has been generated"
 // in the language of msgs.
@@ -6878,7 +8246,9 @@ func (msgs Messages) Ui6d6f9dbb1e0e() string {
 
 // Ui9a7e8d8fcc37 says "Already logged in, unauthorized package call"
 // in the language the app shows.
-func Ui9a7e8d8fcc37() string { return In(i18n.Locale()).Ui9a7e8d8fcc37() }
+func Ui9a7e8d8fcc37() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9a7e8d8fcc37() })
+}
 
 // Ui9a7e8d8fcc37 says "Already logged in, unauthorized package call"
 // in the language of msgs.
@@ -6888,7 +8258,9 @@ func (msgs Messages) Ui9a7e8d8fcc37() string {
 
 // UiAe5dbf67e68c says "Already logged in; if you need to use package calling, please click \"Enable Package Calling\" and complete the authori…"
 // in the language the app shows.
-func UiAe5dbf67e68c() string { return In(i18n.Locale()).UiAe5dbf67e68c() }
+func UiAe5dbf67e68c() string {
+	return i18n.Say(func(l string) string { return In(l).UiAe5dbf67e68c() })
+}
 
 // UiAe5dbf67e68c says "Already logged in; if you need to use package calling, please click \"Enable Package Calling\" and complete the authori…"
 // in the language of msgs.
@@ -6898,7 +8270,9 @@ func (msgs Messages) UiAe5dbf67e68c() string {
 
 // UiBc5a87a757a5 says "Disabled"
 // in the language the app shows.
-func UiBc5a87a757a5() string { return In(i18n.Locale()).UiBc5a87a757a5() }
+func UiBc5a87a757a5() string {
+	return i18n.Say(func(l string) string { return In(l).UiBc5a87a757a5() })
+}
 
 // UiBc5a87a757a5 says "Disabled"
 // in the language of msgs.
@@ -6908,7 +8282,9 @@ func (msgs Messages) UiBc5a87a757a5() string {
 
 // UiC0ecf00334db says "Disabled "
 // in the language the app shows.
-func UiC0ecf00334db() string { return In(i18n.Locale()).UiC0ecf00334db() }
+func UiC0ecf00334db() string {
+	return i18n.Say(func(l string) string { return In(l).UiC0ecf00334db() })
+}
 
 // UiC0ecf00334db says "Disabled "
 // in the language of msgs.
@@ -6918,7 +8294,9 @@ func (msgs Messages) UiC0ecf00334db() string {
 
 // Ui5b1bc892017d says "%[1]d files pasted"
 // in the language the app shows.
-func Ui5b1bc892017d() string { return In(i18n.Locale()).Ui5b1bc892017d() }
+func Ui5b1bc892017d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5b1bc892017d() })
+}
 
 // Ui5b1bc892017d says "%[1]d files pasted"
 // in the language of msgs.
@@ -6928,7 +8306,9 @@ func (msgs Messages) Ui5b1bc892017d() string {
 
 // Ui394846587ba7 says "%[1]d models have been obtained and can be selected in the Model drop-down list."
 // in the language the app shows.
-func Ui394846587ba7() string { return In(i18n.Locale()).Ui394846587ba7() }
+func Ui394846587ba7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui394846587ba7() })
+}
 
 // Ui394846587ba7 says "%[1]d models have been obtained and can be selected in the Model drop-down list."
 // in the language of msgs.
@@ -6938,7 +8318,9 @@ func (msgs Messages) Ui394846587ba7() string {
 
 // Ui05c51d992cc3 says "%[1]d voice models have been obtained; if you want to see all models, please check \"All\"."
 // in the language the app shows.
-func Ui05c51d992cc3() string { return In(i18n.Locale()).Ui05c51d992cc3() }
+func Ui05c51d992cc3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui05c51d992cc3() })
+}
 
 // Ui05c51d992cc3 says "%[1]d voice models have been obtained; if you want to see all models, please check \"All\"."
 // in the language of msgs.
@@ -6948,7 +8330,9 @@ func (msgs Messages) Ui05c51d992cc3() string {
 
 // Ui01270680bc23 says "All %[1]d models have been obtained. You can also enter the model name directly."
 // in the language the app shows.
-func Ui01270680bc23() string { return In(i18n.Locale()).Ui01270680bc23() }
+func Ui01270680bc23() string {
+	return i18n.Say(func(l string) string { return In(l).Ui01270680bc23() })
+}
 
 // Ui01270680bc23 says "All %[1]d models have been obtained. You can also enter the model name directly."
 // in the language of msgs.
@@ -6958,7 +8342,9 @@ func (msgs Messages) Ui01270680bc23() string {
 
 // UiE83b8ab29369 says "Compaction complete: %d older tool records were folded into their purpose and result metadata and their old reasoning…"
 // in the language the app shows.
-func UiE83b8ab29369() string { return In(i18n.Locale()).UiE83b8ab29369() }
+func UiE83b8ab29369() string {
+	return i18n.Say(func(l string) string { return In(l).UiE83b8ab29369() })
+}
 
 // UiE83b8ab29369 says "Compaction complete: %d older tool records were folded into their purpose and result metadata and their old reasoning…"
 // in the language of msgs.
@@ -6968,7 +8354,9 @@ func (msgs Messages) UiE83b8ab29369() string {
 
 // Ui6801eed1a16f says "Already set:"
 // in the language the app shows.
-func Ui6801eed1a16f() string { return In(i18n.Locale()).Ui6801eed1a16f() }
+func Ui6801eed1a16f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6801eed1a16f() })
+}
 
 // Ui6801eed1a16f says "Already set:"
 // in the language of msgs.
@@ -6978,7 +8366,9 @@ func (msgs Messages) Ui6801eed1a16f() string {
 
 // Ui71e95b289aad says "Skipped"
 // in the language the app shows.
-func Ui71e95b289aad() string { return In(i18n.Locale()).Ui71e95b289aad() }
+func Ui71e95b289aad() string {
+	return i18n.Say(func(l string) string { return In(l).Ui71e95b289aad() })
+}
 
 // Ui71e95b289aad says "Skipped"
 // in the language of msgs.
@@ -6988,7 +8378,9 @@ func (msgs Messages) Ui71e95b289aad() string {
 
 // Ui742a90867679 says "Transferred to background service"
 // in the language the app shows.
-func Ui742a90867679() string { return In(i18n.Locale()).Ui742a90867679() }
+func Ui742a90867679() string {
+	return i18n.Say(func(l string) string { return In(l).Ui742a90867679() })
+}
 
 // Ui742a90867679 says "Transferred to background service"
 // in the language of msgs.
@@ -6998,7 +8390,9 @@ func (msgs Messages) Ui742a90867679() string {
 
 // Ui5be0323e8adc says "Connected"
 // in the language the app shows.
-func Ui5be0323e8adc() string { return In(i18n.Locale()).Ui5be0323e8adc() }
+func Ui5be0323e8adc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5be0323e8adc() })
+}
 
 // Ui5be0323e8adc says "Connected"
 // in the language of msgs.
@@ -7008,7 +8402,9 @@ func (msgs Messages) Ui5be0323e8adc() string {
 
 // UiAb531dc11919 says "has been added and will continue to be executed this round..."
 // in the language the app shows.
-func UiAb531dc11919() string { return In(i18n.Locale()).UiAb531dc11919() }
+func UiAb531dc11919() string {
+	return i18n.Say(func(l string) string { return In(l).UiAb531dc11919() })
+}
 
 // UiAb531dc11919 says "has been added and will continue to be executed this round..."
 // in the language of msgs.
@@ -7018,7 +8414,9 @@ func (msgs Messages) UiAb531dc11919() string {
 
 // Ui3b2ee82dd97c says "Selected "
 // in the language the app shows.
-func Ui3b2ee82dd97c() string { return In(i18n.Locale()).Ui3b2ee82dd97c() }
+func Ui3b2ee82dd97c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3b2ee82dd97c() })
+}
 
 // Ui3b2ee82dd97c says "Selected "
 // in the language of msgs.
@@ -7028,7 +8426,9 @@ func (msgs Messages) Ui3b2ee82dd97c() string {
 
 // Ui1ba1f5d1c5f7 says "The selected device is unavailable (please select another device)"
 // in the language the app shows.
-func Ui1ba1f5d1c5f7() string { return In(i18n.Locale()).Ui1ba1f5d1c5f7() }
+func Ui1ba1f5d1c5f7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1ba1f5d1c5f7() })
+}
 
 // Ui1ba1f5d1c5f7 says "The selected device is unavailable (please select another device)"
 // in the language of msgs.
@@ -7038,7 +8438,9 @@ func (msgs Messages) Ui1ba1f5d1c5f7() string {
 
 // Ui27586f180db1 says "Renamed"
 // in the language the app shows.
-func Ui27586f180db1() string { return In(i18n.Locale()).Ui27586f180db1() }
+func Ui27586f180db1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui27586f180db1() })
+}
 
 // Ui27586f180db1 says "Renamed"
 // in the language of msgs.
@@ -7048,7 +8450,9 @@ func (msgs Messages) Ui27586f180db1() string {
 
 // Ui67330e9d7654 says "Missed"
 // in the language the app shows.
-func Ui67330e9d7654() string { return In(i18n.Locale()).Ui67330e9d7654() }
+func Ui67330e9d7654() string {
+	return i18n.Say(func(l string) string { return In(l).Ui67330e9d7654() })
+}
 
 // Ui67330e9d7654 says "Missed"
 // in the language of msgs.
@@ -7058,7 +8462,9 @@ func (msgs Messages) Ui67330e9d7654() string {
 
 // Ui9c1e8bd22488 says "Market"
 // in the language the app shows.
-func Ui9c1e8bd22488() string { return In(i18n.Locale()).Ui9c1e8bd22488() }
+func Ui9c1e8bd22488() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9c1e8bd22488() })
+}
 
 // Ui9c1e8bd22488 says "Market"
 // in the language of msgs.
@@ -7068,7 +8474,9 @@ func (msgs Messages) Ui9c1e8bd22488() string {
 
 // Ui40fae00b7c6d says "Regular"
 // in the language the app shows.
-func Ui40fae00b7c6d() string { return In(i18n.Locale()).Ui40fae00b7c6d() }
+func Ui40fae00b7c6d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui40fae00b7c6d() })
+}
 
 // Ui40fae00b7c6d says "Regular"
 // in the language of msgs.
@@ -7078,7 +8486,9 @@ func (msgs Messages) Ui40fae00b7c6d() string {
 
 // Ui1dc39f629cf3 says "Serialized HTML preview failed: %[1]w"
 // in the language the app shows.
-func Ui1dc39f629cf3() string { return In(i18n.Locale()).Ui1dc39f629cf3() }
+func Ui1dc39f629cf3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1dc39f629cf3() })
+}
 
 // Ui1dc39f629cf3 says "Serialized HTML preview failed: %[1]w"
 // in the language of msgs.
@@ -7088,7 +8498,9 @@ func (msgs Messages) Ui1dc39f629cf3() string {
 
 // Ui49b41ba21172 says "The serial number is only valid in this round; only the most recent %[1]d entries are retained, and the count is the …"
 // in the language the app shows.
-func Ui49b41ba21172() string { return In(i18n.Locale()).Ui49b41ba21172() }
+func Ui49b41ba21172() string {
+	return i18n.Say(func(l string) string { return In(l).Ui49b41ba21172() })
+}
 
 // Ui49b41ba21172 says "The serial number is only valid in this round; only the most recent %[1]d entries are retained, and the count is the …"
 // in the language of msgs.
@@ -7098,7 +8510,9 @@ func (msgs Messages) Ui49b41ba21172() string {
 
 // Ui63c73c4730f4 says "Application"
 // in the language the app shows.
-func Ui63c73c4730f4() string { return In(i18n.Locale()).Ui63c73c4730f4() }
+func Ui63c73c4730f4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui63c73c4730f4() })
+}
 
 // Ui63c73c4730f4 says "Application"
 // in the language of msgs.
@@ -7108,7 +8522,9 @@ func (msgs Messages) Ui63c73c4730f4() string {
 
 // Ui4f6af7695721 says "Application Logo"
 // in the language the app shows.
-func Ui4f6af7695721() string { return In(i18n.Locale()).Ui4f6af7695721() }
+func Ui4f6af7695721() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4f6af7695721() })
+}
 
 // Ui4f6af7695721 says "Application Logo"
 // in the language of msgs.
@@ -7118,7 +8534,9 @@ func (msgs Messages) Ui4f6af7695721() string {
 
 // UiDbb7d539bc54 says "Applies to models, HTTP tools, MCP, commands and background services."
 // in the language the app shows.
-func UiDbb7d539bc54() string { return In(i18n.Locale()).UiDbb7d539bc54() }
+func UiDbb7d539bc54() string {
+	return i18n.Say(func(l string) string { return In(l).UiDbb7d539bc54() })
+}
 
 // UiDbb7d539bc54 says "Applies to models, HTTP tools, MCP, commands and background services."
 // in the language of msgs.
@@ -7128,7 +8546,9 @@ func (msgs Messages) UiDbb7d539bc54() string {
 
 // Ui64c230d22567 says "Apply updates"
 // in the language the app shows.
-func Ui64c230d22567() string { return In(i18n.Locale()).Ui64c230d22567() }
+func Ui64c230d22567() string {
+	return i18n.Say(func(l string) string { return In(l).Ui64c230d22567() })
+}
 
 // Ui64c230d22567 says "Apply updates"
 // in the language of msgs.
@@ -7138,7 +8558,9 @@ func (msgs Messages) Ui64c230d22567() string {
 
 // UiAbee4974732a says "Suggestions"
 // in the language the app shows.
-func UiAbee4974732a() string { return In(i18n.Locale()).UiAbee4974732a() }
+func UiAbee4974732a() string {
+	return i18n.Say(func(l string) string { return In(l).UiAbee4974732a() })
+}
 
 // UiAbee4974732a says "Suggestions"
 // in the language of msgs.
@@ -7148,7 +8570,9 @@ func (msgs Messages) UiAbee4974732a() string {
 
 // UiC9784108dcf0 says "Development Tutorial"
 // in the language the app shows.
-func UiC9784108dcf0() string { return In(i18n.Locale()).UiC9784108dcf0() }
+func UiC9784108dcf0() string {
+	return i18n.Say(func(l string) string { return In(l).UiC9784108dcf0() })
+}
 
 // UiC9784108dcf0 says "Development Tutorial"
 // in the language of msgs.
@@ -7158,7 +8582,9 @@ func (msgs Messages) UiC9784108dcf0() string {
 
 // Ui1aa428ac548e says "For development and build, please manually install the official release version"
 // in the language the app shows.
-func Ui1aa428ac548e() string { return In(i18n.Locale()).Ui1aa428ac548e() }
+func Ui1aa428ac548e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1aa428ac548e() })
+}
 
 // Ui1aa428ac548e says "For development and build, please manually install the official release version"
 // in the language of msgs.
@@ -7168,7 +8594,9 @@ func (msgs Messages) Ui1aa428ac548e() string {
 
 // Ui62bfca97ab89 says "After starting the conversation, the token usage and cache hit rate will be displayed here."
 // in the language the app shows.
-func Ui62bfca97ab89() string { return In(i18n.Locale()).Ui62bfca97ab89() }
+func Ui62bfca97ab89() string {
+	return i18n.Say(func(l string) string { return In(l).Ui62bfca97ab89() })
+}
 
 // Ui62bfca97ab89 says "After starting the conversation, the token usage and cache hit rate will be displayed here."
 // in the language of msgs.
@@ -7178,7 +8606,9 @@ func (msgs Messages) Ui62bfca97ab89() string {
 
 // UiEe9247035880 says "Start recording"
 // in the language the app shows.
-func UiEe9247035880() string { return In(i18n.Locale()).UiEe9247035880() }
+func UiEe9247035880() string {
+	return i18n.Say(func(l string) string { return In(l).UiEe9247035880() })
+}
 
 // UiEe9247035880 says "Start recording"
 // in the language of msgs.
@@ -7188,7 +8618,9 @@ func (msgs Messages) UiEe9247035880() string {
 
 // UiDe38b92ad247 says "Start automatically after power on"
 // in the language the app shows.
-func UiDe38b92ad247() string { return In(i18n.Locale()).UiDe38b92ad247() }
+func UiDe38b92ad247() string {
+	return i18n.Say(func(l string) string { return In(l).UiDe38b92ad247() })
+}
 
 // UiDe38b92ad247 says "Start automatically after power on"
 // in the language of msgs.
@@ -7198,7 +8630,9 @@ func (msgs Messages) UiDe38b92ad247() string {
 
 // UiCb62ebd689ee says "Current"
 // in the language the app shows.
-func UiCb62ebd689ee() string { return In(i18n.Locale()).UiCb62ebd689ee() }
+func UiCb62ebd689ee() string {
+	return i18n.Say(func(l string) string { return In(l).UiCb62ebd689ee() })
+}
 
 // UiCb62ebd689ee says "Current"
 // in the language of msgs.
@@ -7208,7 +8642,9 @@ func (msgs Messages) UiCb62ebd689ee() string {
 
 // UiF4d001843e47 says "Currently %.0[1]f%%, the bigger it is, the more obvious it is."
 // in the language the app shows.
-func UiF4d001843e47() string { return In(i18n.Locale()).UiF4d001843e47() }
+func UiF4d001843e47() string {
+	return i18n.Say(func(l string) string { return In(l).UiF4d001843e47() })
+}
 
 // UiF4d001843e47 says "Currently %.0[1]f%%, the bigger it is, the more obvious it is."
 // in the language of msgs.
@@ -7218,7 +8654,9 @@ func (msgs Messages) UiF4d001843e47() string {
 
 // UiD4c010689ae8 says "Current %.0[1]f%%; range 20%%–95%%, default 60%%. Triggered according to the occupied proportion of the model conte…"
 // in the language the app shows.
-func UiD4c010689ae8() string { return In(i18n.Locale()).UiD4c010689ae8() }
+func UiD4c010689ae8() string {
+	return i18n.Say(func(l string) string { return In(l).UiD4c010689ae8() })
+}
 
 // UiD4c010689ae8 says "Current %.0[1]f%%; range 20%%–95%%, default 60%%. Triggered according to the occupied proportion of the model conte…"
 // in the language of msgs.
@@ -7228,7 +8666,9 @@ func (msgs Messages) UiD4c010689ae8() string {
 
 // UiB9c25fc28148 says "This command result no longer exists in the current context."
 // in the language the app shows.
-func UiB9c25fc28148() string { return In(i18n.Locale()).UiB9c25fc28148() }
+func UiB9c25fc28148() string {
+	return i18n.Say(func(l string) string { return In(l).UiB9c25fc28148() })
+}
 
 // UiB9c25fc28148 says "This command result no longer exists in the current context."
 // in the language of msgs.
@@ -7238,7 +8678,9 @@ func (msgs Messages) UiB9c25fc28148() string {
 
 // Ui9bbd42da1bba says "The current context is temporarily unavailable"
 // in the language the app shows.
-func Ui9bbd42da1bba() string { return In(i18n.Locale()).Ui9bbd42da1bba() }
+func Ui9bbd42da1bba() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9bbd42da1bba() })
+}
 
 // Ui9bbd42da1bba says "The current context is temporarily unavailable"
 // in the language of msgs.
@@ -7248,7 +8690,9 @@ func (msgs Messages) Ui9bbd42da1bba() string {
 
 // UiB0433815baa8 says "Current situation:\n"
 // in the language the app shows.
-func UiB0433815baa8() string { return In(i18n.Locale()).UiB0433815baa8() }
+func UiB0433815baa8() string {
+	return i18n.Say(func(l string) string { return In(l).UiB0433815baa8() })
+}
 
 // UiB0433815baa8 says "Current situation:\n"
 // in the language of msgs.
@@ -7258,7 +8702,9 @@ func (msgs Messages) UiB0433815baa8() string {
 
 // Ui150dd0cecdc8 says "Current workspace"
 // in the language the app shows.
-func Ui150dd0cecdc8() string { return In(i18n.Locale()).Ui150dd0cecdc8() }
+func Ui150dd0cecdc8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui150dd0cecdc8() })
+}
 
 // Ui150dd0cecdc8 says "Current workspace"
 // in the language of msgs.
@@ -7268,7 +8714,9 @@ func (msgs Messages) Ui150dd0cecdc8() string {
 
 // Ui343c45af02be says "Current workspace authorization has been updated"
 // in the language the app shows.
-func Ui343c45af02be() string { return In(i18n.Locale()).Ui343c45af02be() }
+func Ui343c45af02be() string {
+	return i18n.Say(func(l string) string { return In(l).Ui343c45af02be() })
+}
 
 // Ui343c45af02be says "Current workspace authorization has been updated"
 // in the language of msgs.
@@ -7278,7 +8726,9 @@ func (msgs Messages) Ui343c45af02be() string {
 
 // Ui0f9b18d81d97 says "There are no historical sessions in the current workspace."
 // in the language the app shows.
-func Ui0f9b18d81d97() string { return In(i18n.Locale()).Ui0f9b18d81d97() }
+func Ui0f9b18d81d97() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0f9b18d81d97() })
+}
 
 // Ui0f9b18d81d97 says "There are no historical sessions in the current workspace."
 // in the language of msgs.
@@ -7288,7 +8738,9 @@ func (msgs Messages) Ui0f9b18d81d97() string {
 
 // UiA08d65c76802 says "For the current platform, please download the compressed package and update manually."
 // in the language the app shows.
-func UiA08d65c76802() string { return In(i18n.Locale()).UiA08d65c76802() }
+func UiA08d65c76802() string {
+	return i18n.Say(func(l string) string { return In(l).UiA08d65c76802() })
+}
 
 // UiA08d65c76802 says "For the current platform, please download the compressed package and update manually."
 // in the language of msgs.
@@ -7298,7 +8750,9 @@ func (msgs Messages) UiA08d65c76802() string {
 
 // Ui7323f38aaaed says "There are currently no Git changes"
 // in the language the app shows.
-func Ui7323f38aaaed() string { return In(i18n.Locale()).Ui7323f38aaaed() }
+func Ui7323f38aaaed() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7323f38aaaed() })
+}
 
 // Ui7323f38aaaed says "There are currently no Git changes"
 // in the language of msgs.
@@ -7308,7 +8762,9 @@ func (msgs Messages) Ui7323f38aaaed() string {
 
 // Ui6de4b8e0f6c8 says "There are currently no skills available"
 // in the language the app shows.
-func Ui6de4b8e0f6c8() string { return In(i18n.Locale()).Ui6de4b8e0f6c8() }
+func Ui6de4b8e0f6c8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6de4b8e0f6c8() })
+}
 
 // Ui6de4b8e0f6c8 says "There are currently no skills available"
 // in the language of msgs.
@@ -7318,7 +8774,9 @@ func (msgs Messages) Ui6de4b8e0f6c8() string {
 
 // Ui286bc90d8151 says "There is currently no workspace open and project-level skills cannot be written."
 // in the language the app shows.
-func Ui286bc90d8151() string { return In(i18n.Locale()).Ui286bc90d8151() }
+func Ui286bc90d8151() string {
+	return i18n.Say(func(l string) string { return In(l).Ui286bc90d8151() })
+}
 
 // Ui286bc90d8151 says "There is currently no workspace open and project-level skills cannot be written."
 // in the language of msgs.
@@ -7328,7 +8786,9 @@ func (msgs Messages) Ui286bc90d8151() string {
 
 // UiAc10bffb3367 says "The current directory is not a Git repository"
 // in the language the app shows.
-func UiAc10bffb3367() string { return In(i18n.Locale()).UiAc10bffb3367() }
+func UiAc10bffb3367() string {
+	return i18n.Say(func(l string) string { return In(l).UiAc10bffb3367() })
+}
 
 // UiAc10bffb3367 says "The current directory is not a Git repository"
 // in the language of msgs.
@@ -7338,7 +8798,9 @@ func (msgs Messages) UiAc10bffb3367() string {
 
 // UiFbee86b2e24b says "Heat map of the month"
 // in the language the app shows.
-func UiFbee86b2e24b() string { return In(i18n.Locale()).UiFbee86b2e24b() }
+func UiFbee86b2e24b() string {
+	return i18n.Say(func(l string) string { return In(l).UiFbee86b2e24b() })
+}
 
 // UiFbee86b2e24b says "Heat map of the month"
 // in the language of msgs.
@@ -7348,7 +8810,9 @@ func (msgs Messages) UiFbee86b2e24b() string {
 
 // Ui8e08018dfcb5 says "Recording WAV is invalid or exceeds 20 MiB"
 // in the language the app shows.
-func Ui8e08018dfcb5() string { return In(i18n.Locale()).Ui8e08018dfcb5() }
+func Ui8e08018dfcb5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8e08018dfcb5() })
+}
 
 // Ui8e08018dfcb5 says "Recording WAV is invalid or exceeds 20 MiB"
 // in the language of msgs.
@@ -7358,7 +8822,9 @@ func (msgs Messages) Ui8e08018dfcb5() string {
 
 // UiE35a149d9bc7 says "Recording"
 // in the language the app shows.
-func UiE35a149d9bc7() string { return In(i18n.Locale()).UiE35a149d9bc7() }
+func UiE35a149d9bc7() string {
+	return i18n.Say(func(l string) string { return In(l).UiE35a149d9bc7() })
+}
 
 // UiE35a149d9bc7 says "Recording"
 // in the language of msgs.
@@ -7368,7 +8834,9 @@ func (msgs Messages) UiE35a149d9bc7() string {
 
 // UiEa1073c03ca5 says "Recording · %[1]d seconds / %[2]d seconds"
 // in the language the app shows.
-func UiEa1073c03ca5() string { return In(i18n.Locale()).UiEa1073c03ca5() }
+func UiEa1073c03ca5() string {
+	return i18n.Say(func(l string) string { return In(l).UiEa1073c03ca5() })
+}
 
 // UiEa1073c03ca5 says "Recording · %[1]d seconds / %[2]d seconds"
 // in the language of msgs.
@@ -7378,7 +8846,9 @@ func (msgs Messages) UiEa1073c03ca5() string {
 
 // UiDb1da5ef1337 says "Failed to start recording:"
 // in the language the app shows.
-func UiDb1da5ef1337() string { return In(i18n.Locale()).UiDb1da5ef1337() }
+func UiDb1da5ef1337() string {
+	return i18n.Say(func(l string) string { return In(l).UiDb1da5ef1337() })
+}
 
 // UiDb1da5ef1337 says "Failed to start recording:"
 // in the language of msgs.
@@ -7388,7 +8858,9 @@ func (msgs Messages) UiDb1da5ef1337() string {
 
 // UiEe0ac7fd8ce4 says "Recording device session has been closed"
 // in the language the app shows.
-func UiEe0ac7fd8ce4() string { return In(i18n.Locale()).UiEe0ac7fd8ce4() }
+func UiEe0ac7fd8ce4() string {
+	return i18n.Say(func(l string) string { return In(l).UiEe0ac7fd8ce4() })
+}
 
 // UiEe0ac7fd8ce4 says "Recording device session has been closed"
 // in the language of msgs.
@@ -7398,7 +8870,9 @@ func (msgs Messages) UiEe0ac7fd8ce4() string {
 
 // UiE59866c4953f says "The recording device is not responding. This recording has been abandoned."
 // in the language the app shows.
-func UiE59866c4953f() string { return In(i18n.Locale()).UiE59866c4953f() }
+func UiE59866c4953f() string {
+	return i18n.Say(func(l string) string { return In(l).UiE59866c4953f() })
+}
 
 // UiE59866c4953f says "The recording device is not responding. This recording has been abandoned."
 // in the language of msgs.
@@ -7408,7 +8882,9 @@ func (msgs Messages) UiE59866c4953f() string {
 
 // Ui499c07b8e520 says "Attachment to be sent "
 // in the language the app shows.
-func Ui499c07b8e520() string { return In(i18n.Locale()).Ui499c07b8e520() }
+func Ui499c07b8e520() string {
+	return i18n.Say(func(l string) string { return In(l).Ui499c07b8e520() })
+}
 
 // Ui499c07b8e520 says "Attachment to be sent "
 // in the language of msgs.
@@ -7418,7 +8894,9 @@ func (msgs Messages) Ui499c07b8e520() string {
 
 // UiDcb49342a5e5 says "Pending approval"
 // in the language the app shows.
-func UiDcb49342a5e5() string { return In(i18n.Locale()).UiDcb49342a5e5() }
+func UiDcb49342a5e5() string {
+	return i18n.Say(func(l string) string { return In(l).UiDcb49342a5e5() })
+}
 
 // UiDcb49342a5e5 says "Pending approval"
 // in the language of msgs.
@@ -7428,7 +8906,9 @@ func (msgs Messages) UiDcb49342a5e5() string {
 
 // Ui84647f9a5366 says "When you finish something, it’s worth giving yourself a reward."
 // in the language the app shows.
-func Ui84647f9a5366() string { return In(i18n.Locale()).Ui84647f9a5366() }
+func Ui84647f9a5366() string {
+	return i18n.Say(func(l string) string { return In(l).Ui84647f9a5366() })
+}
 
 // Ui84647f9a5366 says "When you finish something, it’s worth giving yourself a reward."
 // in the language of msgs.
@@ -7438,7 +8918,9 @@ func (msgs Messages) Ui84647f9a5366() string {
 
 // UiBb50dc4a5d87 says "Quick message"
 // in the language the app shows.
-func UiBb50dc4a5d87() string { return In(i18n.Locale()).UiBb50dc4a5d87() }
+func UiBb50dc4a5d87() string {
+	return i18n.Say(func(l string) string { return In(l).UiBb50dc4a5d87() })
+}
 
 // UiBb50dc4a5d87 says "Quick message"
 // in the language of msgs.
@@ -7448,7 +8930,9 @@ func (msgs Messages) UiBb50dc4a5d87() string {
 
 // Ui792929d1934e says "The shortcut key contains an unsupported modifier key"
 // in the language the app shows.
-func Ui792929d1934e() string { return In(i18n.Locale()).Ui792929d1934e() }
+func Ui792929d1934e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui792929d1934e() })
+}
 
 // Ui792929d1934e says "The shortcut key contains an unsupported modifier key"
 // in the language of msgs.
@@ -7458,7 +8942,9 @@ func (msgs Messages) Ui792929d1934e() string {
 
 // UiF1a28335236f says "The shortcut key contains unsupported keys"
 // in the language the app shows.
-func UiF1a28335236f() string { return In(i18n.Locale()).UiF1a28335236f() }
+func UiF1a28335236f() string {
+	return i18n.Say(func(l string) string { return In(l).UiF1a28335236f() })
+}
 
 // UiF1a28335236f says "The shortcut key contains unsupported keys"
 // in the language of msgs.
@@ -7468,7 +8954,9 @@ func (msgs Messages) UiF1a28335236f() string {
 
 // Ui5e48e7b354bb says "The shortcut key format is invalid"
 // in the language the app shows.
-func Ui5e48e7b354bb() string { return In(i18n.Locale()).Ui5e48e7b354bb() }
+func Ui5e48e7b354bb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5e48e7b354bb() })
+}
 
 // Ui5e48e7b354bb says "The shortcut key format is invalid"
 // in the language of msgs.
@@ -7478,7 +8966,9 @@ func (msgs Messages) Ui5e48e7b354bb() string {
 
 // Ui361a82d3dbf2 says "What to think about"
 // in the language the app shows.
-func Ui361a82d3dbf2() string { return In(i18n.Locale()).Ui361a82d3dbf2() }
+func Ui361a82d3dbf2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui361a82d3dbf2() })
+}
 
 // Ui361a82d3dbf2 says "What to think about"
 // in the language of msgs.
@@ -7488,7 +8978,9 @@ func (msgs Messages) Ui361a82d3dbf2() string {
 
 // Ui9c41b3a9e12a says "Reasoning effort"
 // in the language the app shows.
-func Ui9c41b3a9e12a() string { return In(i18n.Locale()).Ui9c41b3a9e12a() }
+func Ui9c41b3a9e12a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9c41b3a9e12a() })
+}
 
 // Ui9c41b3a9e12a says "Reasoning effort"
 // in the language of msgs.
@@ -7498,7 +8990,9 @@ func (msgs Messages) Ui9c41b3a9e12a() string {
 
 // Ui6c3094c37397 says "Thinking intensity has been changed to "
 // in the language the app shows.
-func Ui6c3094c37397() string { return In(i18n.Locale()).Ui6c3094c37397() }
+func Ui6c3094c37397() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6c3094c37397() })
+}
 
 // Ui6c3094c37397 says "Thinking intensity has been changed to "
 // in the language of msgs.
@@ -7508,7 +9002,9 @@ func (msgs Messages) Ui6c3094c37397() string {
 
 // Ui90feca685ca7 says "Thinking intensity (needs model support, please keep auto for unsupported models)"
 // in the language the app shows.
-func Ui90feca685ca7() string { return In(i18n.Locale()).Ui90feca685ca7() }
+func Ui90feca685ca7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui90feca685ca7() })
+}
 
 // Ui90feca685ca7 says "Thinking intensity (needs model support, please keep auto for unsupported models)"
 // in the language of msgs.
@@ -7518,7 +9014,9 @@ func (msgs Messages) Ui90feca685ca7() string {
 
 // UiFfff18d1c2d1 says "Total size"
 // in the language the app shows.
-func UiFfff18d1c2d1() string { return In(i18n.Locale()).UiFfff18d1c2d1() }
+func UiFfff18d1c2d1() string {
+	return i18n.Say(func(l string) string { return In(l).UiFfff18d1c2d1() })
+}
 
 // UiFfff18d1c2d1 says "Total size"
 // in the language of msgs.
@@ -7528,7 +9026,9 @@ func (msgs Messages) UiFfff18d1c2d1() string {
 
 // Ui7e8c26460cdd says "Summarize the pitfalls and update LESSONS.md"
 // in the language the app shows.
-func Ui7e8c26460cdd() string { return In(i18n.Locale()).Ui7e8c26460cdd() }
+func Ui7e8c26460cdd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7e8c26460cdd() })
+}
 
 // Ui7e8c26460cdd says "Summarize the pitfalls and update LESSONS.md"
 // in the language of msgs.
@@ -7538,7 +9038,9 @@ func (msgs Messages) Ui7e8c26460cdd() string {
 
 // UiA8ebb501d326 says "Take your time and let’s get things done together."
 // in the language the app shows.
-func UiA8ebb501d326() string { return In(i18n.Locale()).UiA8ebb501d326() }
+func UiA8ebb501d326() string {
+	return i18n.Say(func(l string) string { return In(l).UiA8ebb501d326() })
+}
 
 // UiA8ebb501d326 says "Take your time and let’s get things done together."
 // in the language of msgs.
@@ -7548,7 +9050,9 @@ func (msgs Messages) UiA8ebb501d326() string {
 
 // Ui053461ce86d2 says "Success"
 // in the language the app shows.
-func Ui053461ce86d2() string { return In(i18n.Locale()).Ui053461ce86d2() }
+func Ui053461ce86d2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui053461ce86d2() })
+}
 
 // Ui053461ce86d2 says "Success"
 // in the language of msgs.
@@ -7558,7 +9062,9 @@ func (msgs Messages) Ui053461ce86d2() string {
 
 // Ui617301eb5b1e says "Our favorability is %.3[1]f / 10 stars."
 // in the language the app shows.
-func Ui617301eb5b1e() string { return In(i18n.Locale()).Ui617301eb5b1e() }
+func Ui617301eb5b1e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui617301eb5b1e() })
+}
 
 // Ui617301eb5b1e says "Our favorability is %.3[1]f / 10 stars."
 // in the language of msgs.
@@ -7568,7 +9074,9 @@ func (msgs Messages) Ui617301eb5b1e() string {
 
 // UiC771221a5702 says "I just looked at you quietly, luckily everything went well."
 // in the language the app shows.
-func UiC771221a5702() string { return In(i18n.Locale()).UiC771221a5702() }
+func UiC771221a5702() string {
+	return i18n.Say(func(l string) string { return In(l).UiC771221a5702() })
+}
 
 // UiC771221a5702 says "I just looked at you quietly, luckily everything went well."
 // in the language of msgs.
@@ -7578,7 +9086,9 @@ func (msgs Messages) UiC771221a5702() string {
 
 // Ui5139d83f738c says "I”m here with you, you can call me anytime."
 // in the language the app shows.
-func Ui5139d83f738c() string { return In(i18n.Locale()).Ui5139d83f738c() }
+func Ui5139d83f738c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5139d83f738c() })
+}
 
 // Ui5139d83f738c says "I”m here with you, you can call me anytime."
 // in the language of msgs.
@@ -7588,7 +9098,9 @@ func (msgs Messages) Ui5139d83f738c() string {
 
 // UiC95dc99afe57 says "Screenshot"
 // in the language the app shows.
-func UiC95dc99afe57() string { return In(i18n.Locale()).UiC95dc99afe57() }
+func UiC95dc99afe57() string {
+	return i18n.Say(func(l string) string { return In(l).UiC95dc99afe57() })
+}
 
 // UiC95dc99afe57 says "Screenshot"
 // in the language of msgs.
@@ -7598,7 +9110,9 @@ func (msgs Messages) UiC95dc99afe57() string {
 
 // Ui061e48c58a2f says "The selected recording device is unavailable"
 // in the language the app shows.
-func Ui061e48c58a2f() string { return In(i18n.Locale()).Ui061e48c58a2f() }
+func Ui061e48c58a2f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui061e48c58a2f() })
+}
 
 // Ui061e48c58a2f says "The selected recording device is unavailable"
 // in the language of msgs.
@@ -7608,7 +9122,9 @@ func (msgs Messages) Ui061e48c58a2f() string {
 
 // Ui866b74ac839a says "The selected model no longer exists, please select again."
 // in the language the app shows.
-func Ui866b74ac839a() string { return In(i18n.Locale()).Ui866b74ac839a() }
+func Ui866b74ac839a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui866b74ac839a() })
+}
 
 // Ui866b74ac839a says "The selected model no longer exists, please select again."
 // in the language of msgs.
@@ -7618,7 +9134,9 @@ func (msgs Messages) Ui866b74ac839a() string {
 
 // Ui98f0825424ae says "The selected voice model is no longer available, please select again in the settings."
 // in the language the app shows.
-func Ui98f0825424ae() string { return In(i18n.Locale()).Ui98f0825424ae() }
+func Ui98f0825424ae() string {
+	return i18n.Say(func(l string) string { return In(l).Ui98f0825424ae() })
+}
 
 // Ui98f0825424ae says "The selected voice model is no longer available, please select again in the settings."
 // in the language of msgs.
@@ -7628,7 +9146,9 @@ func (msgs Messages) Ui98f0825424ae() string {
 
 // Ui3d39ebd00c65 says "The selected authentication method needs to fill in API Key"
 // in the language the app shows.
-func Ui3d39ebd00c65() string { return In(i18n.Locale()).Ui3d39ebd00c65() }
+func Ui3d39ebd00c65() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3d39ebd00c65() })
+}
 
 // Ui3d39ebd00c65 says "The selected authentication method needs to fill in API Key"
 // in the language of msgs.
@@ -7638,7 +9158,9 @@ func (msgs Messages) Ui3d39ebd00c65() string {
 
 // UiEf34245c79eb says "The selected microphone is unavailable and has been switched to the system default input device."
 // in the language the app shows.
-func UiEf34245c79eb() string { return In(i18n.Locale()).UiEf34245c79eb() }
+func UiEf34245c79eb() string {
+	return i18n.Say(func(l string) string { return In(l).UiEf34245c79eb() })
+}
 
 // UiEf34245c79eb says "The selected microphone is unavailable and has been switched to the system default input device."
 // in the language of msgs.
@@ -7648,7 +9170,9 @@ func (msgs Messages) UiEf34245c79eb() string {
 
 // Ui85d0dcc5afcd says "Manual proxy"
 // in the language the app shows.
-func Ui85d0dcc5afcd() string { return In(i18n.Locale()).Ui85d0dcc5afcd() }
+func Ui85d0dcc5afcd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui85d0dcc5afcd() })
+}
 
 // Ui85d0dcc5afcd says "Manual proxy"
 // in the language of msgs.
@@ -7658,7 +9182,9 @@ func (msgs Messages) Ui85d0dcc5afcd() string {
 
 // UiC1cbffb35882 says "Open the GitHub project homepage"
 // in the language the app shows.
-func UiC1cbffb35882() string { return In(i18n.Locale()).UiC1cbffb35882() }
+func UiC1cbffb35882() string {
+	return i18n.Say(func(l string) string { return In(l).UiC1cbffb35882() })
+}
 
 // UiC1cbffb35882 says "Open the GitHub project homepage"
 // in the language of msgs.
@@ -7668,7 +9194,9 @@ func (msgs Messages) UiC1cbffb35882() string {
 
 // UiAe034b0e7ca6 says "Open the main interface"
 // in the language the app shows.
-func UiAe034b0e7ca6() string { return In(i18n.Locale()).UiAe034b0e7ca6() }
+func UiAe034b0e7ca6() string {
+	return i18n.Say(func(l string) string { return In(l).UiAe034b0e7ca6() })
+}
 
 // UiAe034b0e7ca6 says "Open the main interface"
 // in the language of msgs.
@@ -7678,7 +9206,9 @@ func (msgs Messages) UiAe034b0e7ca6() string {
 
 // UiF6b64b637ba7 says "Open the main window"
 // in the language the app shows.
-func UiF6b64b637ba7() string { return In(i18n.Locale()).UiF6b64b637ba7() }
+func UiF6b64b637ba7() string {
+	return i18n.Say(func(l string) string { return In(l).UiF6b64b637ba7() })
+}
 
 // UiF6b64b637ba7 says "Open the main window"
 // in the language of msgs.
@@ -7688,7 +9218,9 @@ func (msgs Messages) UiF6b64b637ba7() string {
 
 // UiAbe8a5c248c9 says "Open the workspace "
 // in the language the app shows.
-func UiAbe8a5c248c9() string { return In(i18n.Locale()).UiAbe8a5c248c9() }
+func UiAbe8a5c248c9() string {
+	return i18n.Say(func(l string) string { return In(l).UiAbe8a5c248c9() })
+}
 
 // UiAbe8a5c248c9 says "Open the workspace "
 // in the language of msgs.
@@ -7698,7 +9230,9 @@ func (msgs Messages) UiAbe8a5c248c9() string {
 
 // Ui4f6c5d1fb4ad says "Open workspace history"
 // in the language the app shows.
-func Ui4f6c5d1fb4ad() string { return In(i18n.Locale()).Ui4f6c5d1fb4ad() }
+func Ui4f6c5d1fb4ad() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4f6c5d1fb4ad() })
+}
 
 // Ui4f6c5d1fb4ad says "Open workspace history"
 // in the language of msgs.
@@ -7708,7 +9242,9 @@ func (msgs Messages) Ui4f6c5d1fb4ad() string {
 
 // UiFbb758f01c3e says "Open the workspace file browser"
 // in the language the app shows.
-func UiFbb758f01c3e() string { return In(i18n.Locale()).UiFbb758f01c3e() }
+func UiFbb758f01c3e() string {
+	return i18n.Say(func(l string) string { return In(l).UiFbb758f01c3e() })
+}
 
 // UiFbb758f01c3e says "Open the workspace file browser"
 // in the language of msgs.
@@ -7718,7 +9254,9 @@ func (msgs Messages) UiFbb758f01c3e() string {
 
 // UiDa6c1c6534f9 says "Failed to open file:"
 // in the language the app shows.
-func UiDa6c1c6534f9() string { return In(i18n.Locale()).UiDa6c1c6534f9() }
+func UiDa6c1c6534f9() string {
+	return i18n.Say(func(l string) string { return In(l).UiDa6c1c6534f9() })
+}
 
 // UiDa6c1c6534f9 says "Failed to open file:"
 // in the language of msgs.
@@ -7728,7 +9266,9 @@ func (msgs Messages) UiDa6c1c6534f9() string {
 
 // Ui73d728ddf681 says "Failed to open file: file content not returned"
 // in the language the app shows.
-func Ui73d728ddf681() string { return In(i18n.Locale()).Ui73d728ddf681() }
+func Ui73d728ddf681() string {
+	return i18n.Say(func(l string) string { return In(l).Ui73d728ddf681() })
+}
 
 // Ui73d728ddf681 says "Failed to open file: file content not returned"
 // in the language of msgs.
@@ -7738,7 +9278,9 @@ func (msgs Messages) Ui73d728ddf681() string {
 
 // Ui7d0d5850515d says "Open directory"
 // in the language the app shows.
-func Ui7d0d5850515d() string { return In(i18n.Locale()).Ui7d0d5850515d() }
+func Ui7d0d5850515d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7d0d5850515d() })
+}
 
 // Ui7d0d5850515d says "Open directory"
 // in the language of msgs.
@@ -7748,7 +9290,9 @@ func (msgs Messages) Ui7d0d5850515d() string {
 
 // Ui37aa6ad6a36d says "Open settings"
 // in the language the app shows.
-func Ui37aa6ad6a36d() string { return In(i18n.Locale()).Ui37aa6ad6a36d() }
+func Ui37aa6ad6a36d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui37aa6ad6a36d() })
+}
 
 // Ui37aa6ad6a36d says "Open settings"
 // in the language of msgs.
@@ -7758,7 +9302,9 @@ func (msgs Messages) Ui37aa6ad6a36d() string {
 
 // UiBe12f84c407f says "Execute command"
 // in the language the app shows.
-func UiBe12f84c407f() string { return In(i18n.Locale()).UiBe12f84c407f() }
+func UiBe12f84c407f() string {
+	return i18n.Say(func(l string) string { return In(l).UiBe12f84c407f() })
+}
 
 // UiBe12f84c407f says "Execute command"
 // in the language of msgs.
@@ -7768,7 +9314,9 @@ func (msgs Messages) UiBe12f84c407f() string {
 
 // Ui203edde9c4a6 says "Execute command %[1]d times"
 // in the language the app shows.
-func Ui203edde9c4a6() string { return In(i18n.Locale()).Ui203edde9c4a6() }
+func Ui203edde9c4a6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui203edde9c4a6() })
+}
 
 // Ui203edde9c4a6 says "Execute command %[1]d times"
 // in the language of msgs.
@@ -7778,7 +9326,9 @@ func (msgs Messages) Ui203edde9c4a6() string {
 
 // Ui7320ed110808 says "Found %[1]d files"
 // in the language the app shows.
-func Ui7320ed110808() string { return In(i18n.Locale()).Ui7320ed110808() }
+func Ui7320ed110808() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7320ed110808() })
+}
 
 // Ui7320ed110808 says "Found %[1]d files"
 // in the language of msgs.
@@ -7788,7 +9338,9 @@ func (msgs Messages) Ui7320ed110808() string {
 
 // Ui99aea2f9131a says "Skills"
 // in the language the app shows.
-func Ui99aea2f9131a() string { return In(i18n.Locale()).Ui99aea2f9131a() }
+func Ui99aea2f9131a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui99aea2f9131a() })
+}
 
 // Ui99aea2f9131a says "Skills"
 // in the language of msgs.
@@ -7798,7 +9350,9 @@ func (msgs Messages) Ui99aea2f9131a() string {
 
 // Ui04b1771449dd says "Skill %[1]s has been %[2]s"
 // in the language the app shows.
-func Ui04b1771449dd() string { return In(i18n.Locale()).Ui04b1771449dd() }
+func Ui04b1771449dd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui04b1771449dd() })
+}
 
 // Ui04b1771449dd says "Skill %[1]s has been %[2]s"
 // in the language of msgs.
@@ -7808,7 +9362,9 @@ func (msgs Messages) Ui04b1771449dd() string {
 
 // Ui45e40d8788ff says "Skill content is empty"
 // in the language the app shows.
-func Ui45e40d8788ff() string { return In(i18n.Locale()).Ui45e40d8788ff() }
+func Ui45e40d8788ff() string {
+	return i18n.Say(func(l string) string { return In(l).Ui45e40d8788ff() })
+}
 
 // Ui45e40d8788ff says "Skill content is empty"
 // in the language of msgs.
@@ -7818,7 +9374,9 @@ func (msgs Messages) Ui45e40d8788ff() string {
 
 // UiEa7e00c27290 says "Skill List"
 // in the language the app shows.
-func UiEa7e00c27290() string { return In(i18n.Locale()).UiEa7e00c27290() }
+func UiEa7e00c27290() string {
+	return i18n.Say(func(l string) string { return In(l).UiEa7e00c27290() })
+}
 
 // UiEa7e00c27290 says "Skill List"
 // in the language of msgs.
@@ -7828,7 +9386,9 @@ func (msgs Messages) UiEa7e00c27290() string {
 
 // Ui39079a598b87 says "Skill list has been refreshed"
 // in the language the app shows.
-func Ui39079a598b87() string { return In(i18n.Locale()).Ui39079a598b87() }
+func Ui39079a598b87() string {
+	return i18n.Say(func(l string) string { return In(l).Ui39079a598b87() })
+}
 
 // Ui39079a598b87 says "Skill list has been refreshed"
 // in the language of msgs.
@@ -7838,7 +9398,9 @@ func (msgs Messages) Ui39079a598b87() string {
 
 // UiF38af9534c0c says "The skill list uses it to explain when this skill should be used."
 // in the language the app shows.
-func UiF38af9534c0c() string { return In(i18n.Locale()).UiF38af9534c0c() }
+func UiF38af9534c0c() string {
+	return i18n.Say(func(l string) string { return In(l).UiF38af9534c0c() })
+}
 
 // UiF38af9534c0c says "The skill list uses it to explain when this skill should be used."
 // in the language of msgs.
@@ -7848,7 +9410,9 @@ func (msgs Messages) UiF38af9534c0c() string {
 
 // Ui8903bd65c280 says "Skill saved:"
 // in the language the app shows.
-func Ui8903bd65c280() string { return In(i18n.Locale()).Ui8903bd65c280() }
+func Ui8903bd65c280() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8903bd65c280() })
+}
 
 // Ui8903bd65c280 says "Skill saved:"
 // in the language of msgs.
@@ -7858,7 +9422,9 @@ func (msgs Messages) Ui8903bd65c280() string {
 
 // Ui292aa24fa0cb says "Skill scan directory\n\nProject level (current workspace)\n<workspace>/.agents/skills/\n<workspace>/.claude/skills/\n<work…"
 // in the language the app shows.
-func Ui292aa24fa0cb() string { return In(i18n.Locale()).Ui292aa24fa0cb() }
+func Ui292aa24fa0cb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui292aa24fa0cb() })
+}
 
 // Ui292aa24fa0cb says "Skill scan directory\n\nProject level (current workspace)\n<workspace>/.agents/skills/\n<workspace>/.claude/skills/\n<work…"
 // in the language of msgs.
@@ -7868,7 +9434,9 @@ func (msgs Messages) Ui292aa24fa0cb() string {
 
 // Ui5351f33671ae says "Skill source help"
 // in the language the app shows.
-func Ui5351f33671ae() string { return In(i18n.Locale()).Ui5351f33671ae() }
+func Ui5351f33671ae() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5351f33671ae() })
+}
 
 // Ui5351f33671ae says "Skill source help"
 // in the language of msgs.
@@ -7878,7 +9446,9 @@ func (msgs Messages) Ui5351f33671ae() string {
 
 // Ui903a7e11b996 says "Turn Ally into your own console"
 // in the language the app shows.
-func Ui903a7e11b996() string { return In(i18n.Locale()).Ui903a7e11b996() }
+func Ui903a7e11b996() string {
+	return i18n.Say(func(l string) string { return In(l).Ui903a7e11b996() })
+}
 
 // Ui903a7e11b996 says "Turn Ally into your own console"
 // in the language of msgs.
@@ -7888,7 +9458,9 @@ func (msgs Messages) Ui903a7e11b996() string {
 
 // Ui6e82e98cd77b says "Put SKILL.md into ~/.agents/skills or .agents/skills of the project."
 // in the language the app shows.
-func Ui6e82e98cd77b() string { return In(i18n.Locale()).Ui6e82e98cd77b() }
+func Ui6e82e98cd77b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6e82e98cd77b() })
+}
 
 // Ui6e82e98cd77b says "Put SKILL.md into ~/.agents/skills or .agents/skills of the project."
 // in the language of msgs.
@@ -7898,7 +9470,9 @@ func (msgs Messages) Ui6e82e98cd77b() string {
 
 // UiB6c36ad78039 says "Crawl web pages"
 // in the language the app shows.
-func UiB6c36ad78039() string { return In(i18n.Locale()).UiB6c36ad78039() }
+func UiB6c36ad78039() string {
+	return i18n.Say(func(l string) string { return In(l).UiB6c36ad78039() })
+}
 
 // UiB6c36ad78039 says "Crawl web pages"
 // in the language of msgs.
@@ -7908,7 +9482,9 @@ func (msgs Messages) UiB6c36ad78039() string {
 
 // UiA7509a5551f4 says "Collapse icon "
 // in the language the app shows.
-func UiA7509a5551f4() string { return In(i18n.Locale()).UiA7509a5551f4() }
+func UiA7509a5551f4() string {
+	return i18n.Say(func(l string) string { return In(l).UiA7509a5551f4() })
+}
 
 // UiA7509a5551f4 says "Collapse icon "
 // in the language of msgs.
@@ -7918,7 +9494,9 @@ func (msgs Messages) UiA7509a5551f4() string {
 
 // Ui1e8ddd10bafe says "Report"
 // in the language the app shows.
-func Ui1e8ddd10bafe() string { return In(i18n.Locale()).Ui1e8ddd10bafe() }
+func Ui1e8ddd10bafe() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1e8ddd10bafe() })
+}
 
 // Ui1e8ddd10bafe says "Report"
 // in the language of msgs.
@@ -7928,7 +9506,9 @@ func (msgs Messages) Ui1e8ddd10bafe() string {
 
 // Ui1e87002da93f says "Retrieving…"
 // in the language the app shows.
-func Ui1e87002da93f() string { return In(i18n.Locale()).Ui1e87002da93f() }
+func Ui1e87002da93f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1e87002da93f() })
+}
 
 // Ui1e87002da93f says "Retrieving…"
 // in the language of msgs.
@@ -7938,7 +9518,9 @@ func (msgs Messages) Ui1e87002da93f() string {
 
 // UiD4a9097d3689 says "Pull or manually fill in the model name"
 // in the language the app shows.
-func UiD4a9097d3689() string { return In(i18n.Locale()).UiD4a9097d3689() }
+func UiD4a9097d3689() string {
+	return i18n.Say(func(l string) string { return In(l).UiD4a9097d3689() })
+}
 
 // UiD4a9097d3689 says "Pull or manually fill in the model name"
 // in the language of msgs.
@@ -7948,7 +9530,9 @@ func (msgs Messages) UiD4a9097d3689() string {
 
 // Ui64af2e0f6b0a says "Pull model"
 // in the language the app shows.
-func Ui64af2e0f6b0a() string { return In(i18n.Locale()).Ui64af2e0f6b0a() }
+func Ui64af2e0f6b0a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui64af2e0f6b0a() })
+}
 
 // Ui64af2e0f6b0a says "Pull model"
 // in the language of msgs.
@@ -7958,7 +9542,9 @@ func (msgs Messages) Ui64af2e0f6b0a() string {
 
 // UiC153d64a402d says "Failed to pull model list:"
 // in the language the app shows.
-func UiC153d64a402d() string { return In(i18n.Locale()).UiC153d64a402d() }
+func UiC153d64a402d() string {
+	return i18n.Say(func(l string) string { return In(l).UiC153d64a402d() })
+}
 
 // UiC153d64a402d says "Failed to pull model list:"
 // in the language of msgs.
@@ -7968,7 +9554,9 @@ func (msgs Messages) UiC153d64a402d() string {
 
 // Ui845a99222057 says "Failed to pull model list: Custom request header must be JSON object"
 // in the language the app shows.
-func Ui845a99222057() string { return In(i18n.Locale()).Ui845a99222057() }
+func Ui845a99222057() string {
+	return i18n.Say(func(l string) string { return In(l).Ui845a99222057() })
+}
 
 // Ui845a99222057 says "Failed to pull model list: Custom request header must be JSON object"
 // in the language of msgs.
@@ -7978,7 +9566,9 @@ func (msgs Messages) Ui845a99222057() string {
 
 // Ui5817e54ec989 says "Drag pet position"
 // in the language the app shows.
-func Ui5817e54ec989() string { return In(i18n.Locale()).Ui5817e54ec989() }
+func Ui5817e54ec989() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5817e54ec989() })
+}
 
 // Ui5817e54ec989 says "Drag pet position"
 // in the language of msgs.
@@ -7988,7 +9578,9 @@ func (msgs Messages) Ui5817e54ec989() string {
 
 // UiD2fcaa08517a says "Command %[1]d · Skill %[2]d"
 // in the language the app shows.
-func UiD2fcaa08517a() string { return In(i18n.Locale()).UiD2fcaa08517a() }
+func UiD2fcaa08517a() string {
+	return i18n.Say(func(l string) string { return In(l).UiD2fcaa08517a() })
+}
 
 // UiD2fcaa08517a says "Command %[1]d · Skill %[2]d"
 // in the language of msgs.
@@ -7998,7 +9590,9 @@ func (msgs Messages) UiD2fcaa08517a() string {
 
 // Ui945e6f8b3e4e says "Command List"
 // in the language the app shows.
-func Ui945e6f8b3e4e() string { return In(i18n.Locale()).Ui945e6f8b3e4e() }
+func Ui945e6f8b3e4e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui945e6f8b3e4e() })
+}
 
 // Ui945e6f8b3e4e says "Command List"
 // in the language of msgs.
@@ -8008,7 +9602,9 @@ func (msgs Messages) Ui945e6f8b3e4e() string {
 
 // UiCb792ee76044 says "Command Panel"
 // in the language the app shows.
-func UiCb792ee76044() string { return In(i18n.Locale()).UiCb792ee76044() }
+func UiCb792ee76044() string {
+	return i18n.Say(func(l string) string { return In(l).UiCb792ee76044() })
+}
 
 // UiCb792ee76044 says "Command Panel"
 // in the language of msgs.
@@ -8018,7 +9614,9 @@ func (msgs Messages) UiCb792ee76044() string {
 
 // Ui3d0bdae09e85 says "Manage dialogue models and graph models by Provider"
 // in the language the app shows.
-func Ui3d0bdae09e85() string { return In(i18n.Locale()).Ui3d0bdae09e85() }
+func Ui3d0bdae09e85() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3d0bdae09e85() })
+}
 
 // Ui3d0bdae09e85 says "Manage dialogue models and graph models by Provider"
 // in the language of msgs.
@@ -8028,7 +9626,9 @@ func (msgs Messages) Ui3d0bdae09e85() string {
 
 // Ui685b81e179e7 says "Counted from the latest display block forward, not by the number of dialogue rounds or tool calls.\n• Each user mess…"
 // in the language the app shows.
-func Ui685b81e179e7() string { return In(i18n.Locale()).Ui685b81e179e7() }
+func Ui685b81e179e7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui685b81e179e7() })
+}
 
 // Ui685b81e179e7 says "Counted from the latest display block forward, not by the number of dialogue rounds or tool calls.\n• Each user mess…"
 // in the language of msgs.
@@ -8038,7 +9638,9 @@ func (msgs Messages) Ui685b81e179e7() string {
 
 // UiA06a0044ab14 says "Press and hold the recording shortcut key"
 // in the language the app shows.
-func UiA06a0044ab14() string { return In(i18n.Locale()).UiA06a0044ab14() }
+func UiA06a0044ab14() string {
+	return i18n.Say(func(l string) string { return In(l).UiA06a0044ab14() })
+}
 
 // UiA06a0044ab14 says "Press and hold the recording shortcut key"
 // in the language of msgs.
@@ -8048,7 +9650,9 @@ func (msgs Messages) UiA06a0044ab14() string {
 
 // Ui2a80c82ef0c8 says "Press and hold the shortcut key to speak, release it and transcribe and fill in the input box."
 // in the language the app shows.
-func Ui2a80c82ef0c8() string { return In(i18n.Locale()).Ui2a80c82ef0c8() }
+func Ui2a80c82ef0c8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2a80c82ef0c8() })
+}
 
 // Ui2a80c82ef0c8 says "Press and hold the shortcut key to speak, release it and transcribe and fill in the input box."
 // in the language of msgs.
@@ -8058,7 +9662,9 @@ func (msgs Messages) Ui2a80c82ef0c8() string {
 
 // Ui0f5b0144e4db says "Limit the range by text type and save it when leaving the settings page."
 // in the language the app shows.
-func Ui0f5b0144e4db() string { return In(i18n.Locale()).Ui0f5b0144e4db() }
+func Ui0f5b0144e4db() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0f5b0144e4db() })
+}
 
 // Ui0f5b0144e4db says "Limit the range by text type and save it when leaving the settings page."
 // in the language of msgs.
@@ -8068,7 +9674,9 @@ func (msgs Messages) Ui0f5b0144e4db() string {
 
 // Ui06c2adca7e6c says "Proportional (default)"
 // in the language the app shows.
-func Ui06c2adca7e6c() string { return In(i18n.Locale()).Ui06c2adca7e6c() }
+func Ui06c2adca7e6c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui06c2adca7e6c() })
+}
 
 // Ui06c2adca7e6c says "Proportional (default)"
 // in the language of msgs.
@@ -8078,7 +9686,9 @@ func (msgs Messages) Ui06c2adca7e6c() string {
 
 // UiB9dee14696da says "By absolute value"
 // in the language the app shows.
-func UiB9dee14696da() string { return In(i18n.Locale()).UiB9dee14696da() }
+func UiB9dee14696da() string {
+	return i18n.Say(func(l string) string { return In(l).UiB9dee14696da() })
+}
 
 // UiB9dee14696da says "By absolute value"
 // in the language of msgs.
@@ -8088,7 +9698,9 @@ func (msgs Messages) UiB9dee14696da() string {
 
 // Ui6bf790511de1 says "Interface list"
 // in the language the app shows.
-func Ui6bf790511de1() string { return In(i18n.Locale()).Ui6bf790511de1() }
+func Ui6bf790511de1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6bf790511de1() })
+}
 
 // Ui6bf790511de1 says "Interface list"
 // in the language of msgs.
@@ -8098,7 +9710,9 @@ func (msgs Messages) Ui6bf790511de1() string {
 
 // Ui96d6e12d6f4e says "Interface documentation"
 // in the language the app shows.
-func Ui96d6e12d6f4e() string { return In(i18n.Locale()).Ui96d6e12d6f4e() }
+func Ui96d6e12d6f4e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui96d6e12d6f4e() })
+}
 
 // Ui96d6e12d6f4e says "Interface documentation"
 // in the language of msgs.
@@ -8108,7 +9722,9 @@ func (msgs Messages) Ui96d6e12d6f4e() string {
 
 // Ui2f0ce59c23cc says "The interface does not return any model"
 // in the language the app shows.
-func Ui2f0ce59c23cc() string { return In(i18n.Locale()).Ui2f0ce59c23cc() }
+func Ui2f0ce59c23cc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2f0ce59c23cc() })
+}
 
 // Ui2f0ce59c23cc says "The interface does not return any model"
 // in the language of msgs.
@@ -8118,7 +9734,9 @@ func (msgs Messages) Ui2f0ce59c23cc() string {
 
 // Ui77ff2042727b says "Interface format"
 // in the language the app shows.
-func Ui77ff2042727b() string { return In(i18n.Locale()).Ui77ff2042727b() }
+func Ui77ff2042727b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui77ff2042727b() })
+}
 
 // Ui77ff2042727b says "Interface format"
 // in the language of msgs.
@@ -8128,7 +9746,9 @@ func (msgs Messages) Ui77ff2042727b() string {
 
 // UiEb2f6c73ca6b says "Control retries after failed requests and the number of tools running simultaneously."
 // in the language the app shows.
-func UiEb2f6c73ca6b() string { return In(i18n.Locale()).UiEb2f6c73ca6b() }
+func UiEb2f6c73ca6b() string {
+	return i18n.Say(func(l string) string { return In(l).UiEb2f6c73ca6b() })
+}
 
 // UiEb2f6c73ca6b says "Control retries after failed requests and the number of tools running simultaneously."
 // in the language of msgs.
@@ -8138,7 +9758,9 @@ func (msgs Messages) UiEb2f6c73ca6b() string {
 
 // Ui04fa392807f4 says "Inference Tags"
 // in the language the app shows.
-func Ui04fa392807f4() string { return In(i18n.Locale()).Ui04fa392807f4() }
+func Ui04fa392807f4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui04fa392807f4() })
+}
 
 // Ui04fa392807f4 says "Inference Tags"
 // in the language of msgs.
@@ -8148,7 +9770,9 @@ func (msgs Messages) Ui04fa392807f4() string {
 
 // Ui1452deafc6d9 says "Recommended"
 // in the language the app shows.
-func Ui1452deafc6d9() string { return In(i18n.Locale()).Ui1452deafc6d9() }
+func Ui1452deafc6d9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1452deafc6d9() })
+}
 
 // Ui1452deafc6d9 says "Recommended"
 // in the language of msgs.
@@ -8158,7 +9782,9 @@ func (msgs Messages) Ui1452deafc6d9() string {
 
 // UiFface19a7683 says "Enter a JSON string array to preserve spaces and commas in arguments. Leave blank for no arguments."
 // in the language the app shows.
-func UiFface19a7683() string { return In(i18n.Locale()).UiFface19a7683() }
+func UiFface19a7683() string {
+	return i18n.Say(func(l string) string { return In(l).UiFface19a7683() })
+}
 
 // UiFface19a7683 says "Enter a JSON string array to preserve spaces and commas in arguments. Leave blank for no arguments."
 // in the language of msgs.
@@ -8168,7 +9794,9 @@ func (msgs Messages) UiFface19a7683() string {
 
 // UiDc2ba467fc7a says "Description"
 // in the language the app shows.
-func UiDc2ba467fc7a() string { return In(i18n.Locale()).UiDc2ba467fc7a() }
+func UiDc2ba467fc7a() string {
+	return i18n.Say(func(l string) string { return In(l).UiDc2ba467fc7a() })
+}
 
 // UiDc2ba467fc7a says "Description"
 // in the language of msgs.
@@ -8178,7 +9806,9 @@ func (msgs Messages) UiDc2ba467fc7a() string {
 
 // UiBc35de8e57b8 says "Describe the image to be generated or edited…"
 // in the language the app shows.
-func UiBc35de8e57b8() string { return In(i18n.Locale()).UiBc35de8e57b8() }
+func UiBc35de8e57b8() string {
+	return i18n.Say(func(l string) string { return In(l).UiBc35de8e57b8() })
+}
 
 // UiBc35de8e57b8 says "Describe the image to be generated or edited…"
 // in the language of msgs.
@@ -8188,7 +9818,9 @@ func (msgs Messages) UiBc35de8e57b8() string {
 
 // Ui0c1762dddc4f says "Submit answer"
 // in the language the app shows.
-func Ui0c1762dddc4f() string { return In(i18n.Locale()).Ui0c1762dddc4f() }
+func Ui0c1762dddc4f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0c1762dddc4f() })
+}
 
 // Ui0c1762dddc4f says "Submit answer"
 // in the language of msgs.
@@ -8198,7 +9830,9 @@ func (msgs Messages) Ui0c1762dddc4f() string {
 
 // Ui9915a1653459 says "Submit and push"
 // in the language the app shows.
-func Ui9915a1653459() string { return In(i18n.Locale()).Ui9915a1653459() }
+func Ui9915a1653459() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9915a1653459() })
+}
 
 // Ui9915a1653459 says "Submit and push"
 // in the language of msgs.
@@ -8208,7 +9842,9 @@ func (msgs Messages) Ui9915a1653459() string {
 
 // UiA4e7e797575a says "Submit comments/feedback Issue"
 // in the language the app shows.
-func UiA4e7e797575a() string { return In(i18n.Locale()).UiA4e7e797575a() }
+func UiA4e7e797575a() string {
+	return i18n.Say(func(l string) string { return In(l).UiA4e7e797575a() })
+}
 
 // UiA4e7e797575a says "Submit comments/feedback Issue"
 // in the language of msgs.
@@ -8218,7 +9854,9 @@ func (msgs Messages) UiA4e7e797575a() string {
 
 // Ui4b47dbae97ba says "Prompt words"
 // in the language the app shows.
-func Ui4b47dbae97ba() string { return In(i18n.Locale()).Ui4b47dbae97ba() }
+func Ui4b47dbae97ba() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4b47dbae97ba() })
+}
 
 // Ui4b47dbae97ba says "Prompt words"
 // in the language of msgs.
@@ -8228,7 +9866,9 @@ func (msgs Messages) Ui4b47dbae97ba() string {
 
 // Ui8a04725a5ad5 says "The prompt word cannot be empty and cannot exceed 16,000 words."
 // in the language the app shows.
-func Ui8a04725a5ad5() string { return In(i18n.Locale()).Ui8a04725a5ad5() }
+func Ui8a04725a5ad5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8a04725a5ad5() })
+}
 
 // Ui8a04725a5ad5 says "The prompt word cannot be empty and cannot exceed 16,000 words."
 // in the language of msgs.
@@ -8238,7 +9878,9 @@ func (msgs Messages) Ui8a04725a5ad5() string {
 
 // Ui38744132b501 says "Question"
 // in the language the app shows.
-func Ui38744132b501() string { return In(i18n.Locale()).Ui38744132b501() }
+func Ui38744132b501() string {
+	return i18n.Say(func(l string) string { return In(l).Ui38744132b501() })
+}
 
 // Ui38744132b501 says "Question"
 // in the language of msgs.
@@ -8248,7 +9890,9 @@ func (msgs Messages) Ui38744132b501() string {
 
 // UiE806fbbe8ec6 says "Plugins"
 // in the language the app shows.
-func UiE806fbbe8ec6() string { return In(i18n.Locale()).UiE806fbbe8ec6() }
+func UiE806fbbe8ec6() string {
+	return i18n.Say(func(l string) string { return In(l).UiE806fbbe8ec6() })
+}
 
 // UiE806fbbe8ec6 says "Plugins"
 // in the language of msgs.
@@ -8258,7 +9902,9 @@ func (msgs Messages) UiE806fbbe8ec6() string {
 
 // Ui428c44715d69 says "Plug-in HTTP can only access the domain name declared in the manifest."
 // in the language the app shows.
-func Ui428c44715d69() string { return In(i18n.Locale()).Ui428c44715d69() }
+func Ui428c44715d69() string {
+	return i18n.Say(func(l string) string { return In(l).Ui428c44715d69() })
+}
 
 // Ui428c44715d69 says "Plug-in HTTP can only access the domain name declared in the manifest."
 // in the language of msgs.
@@ -8268,7 +9914,9 @@ func (msgs Messages) Ui428c44715d69() string {
 
 // UiA4e056649847 says "The plug-in does not exist or has been disabled"
 // in the language the app shows.
-func UiA4e056649847() string { return In(i18n.Locale()).UiA4e056649847() }
+func UiA4e056649847() string {
+	return i18n.Say(func(l string) string { return In(l).UiA4e056649847() })
+}
 
 // UiA4e056649847 says "The plug-in does not exist or has been disabled"
 // in the language of msgs.
@@ -8278,7 +9926,9 @@ func (msgs Messages) UiA4e056649847() string {
 
 // Ui568694a48897 says "Plug-in list loading failed:"
 // in the language the app shows.
-func Ui568694a48897() string { return In(i18n.Locale()).Ui568694a48897() }
+func Ui568694a48897() string {
+	return i18n.Say(func(l string) string { return In(l).Ui568694a48897() })
+}
 
 // Ui568694a48897 says "Plug-in list loading failed:"
 // in the language of msgs.
@@ -8288,7 +9938,9 @@ func (msgs Messages) Ui568694a48897() string {
 
 // Ui1027c09fd2eb says "Plug-in list has been refreshed"
 // in the language the app shows.
-func Ui1027c09fd2eb() string { return In(i18n.Locale()).Ui1027c09fd2eb() }
+func Ui1027c09fd2eb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1027c09fd2eb() })
+}
 
 // Ui1027c09fd2eb says "Plug-in list has been refreshed"
 // in the language of msgs.
@@ -8298,7 +9950,9 @@ func (msgs Messages) Ui1027c09fd2eb() string {
 
 // UiB6dcee2346cf says "The plug-in package path is empty"
 // in the language the app shows.
-func UiB6dcee2346cf() string { return In(i18n.Locale()).UiB6dcee2346cf() }
+func UiB6dcee2346cf() string {
+	return i18n.Say(func(l string) string { return In(l).UiB6dcee2346cf() })
+}
 
 // UiB6dcee2346cf says "The plug-in package path is empty"
 // in the language of msgs.
@@ -8308,7 +9962,9 @@ func (msgs Messages) UiB6dcee2346cf() string {
 
 // Ui617b2b458d42 says "The plug-in installation has been changed and the old page cannot access the storage."
 // in the language the app shows.
-func Ui617b2b458d42() string { return In(i18n.Locale()).Ui617b2b458d42() }
+func Ui617b2b458d42() string {
+	return i18n.Say(func(l string) string { return In(l).Ui617b2b458d42() })
+}
 
 // Ui617b2b458d42 says "The plug-in installation has been changed and the old page cannot access the storage."
 // in the language of msgs.
@@ -8318,7 +9974,9 @@ func (msgs Messages) Ui617b2b458d42() string {
 
 // Ui0d0c318107a5 says "The plug-in does not have workspace read permissions"
 // in the language the app shows.
-func Ui0d0c318107a5() string { return In(i18n.Locale()).Ui0d0c318107a5() }
+func Ui0d0c318107a5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0d0c318107a5() })
+}
 
 // Ui0d0c318107a5 says "The plug-in does not have workspace read permissions"
 // in the language of msgs.
@@ -8328,7 +9986,9 @@ func (msgs Messages) Ui0d0c318107a5() string {
 
 // Ui35fcbd57d58a says "Plug-in management"
 // in the language the app shows.
-func Ui35fcbd57d58a() string { return In(i18n.Locale()).Ui35fcbd57d58a() }
+func Ui35fcbd57d58a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui35fcbd57d58a() })
+}
 
 // Ui35fcbd57d58a says "Plug-in management"
 // in the language of msgs.
@@ -8338,7 +9998,9 @@ func (msgs Messages) Ui35fcbd57d58a() string {
 
 // UiA955a42c49e8 says "Plug-in system v1"
 // in the language the app shows.
-func UiA955a42c49e8() string { return In(i18n.Locale()).UiA955a42c49e8() }
+func UiA955a42c49e8() string {
+	return i18n.Say(func(l string) string { return In(l).UiA955a42c49e8() })
+}
 
 // UiA955a42c49e8 says "Plug-in system v1"
 // in the language of msgs.
@@ -8348,7 +10010,9 @@ func (msgs Messages) UiA955a42c49e8() string {
 
 // UiE8a84ecbd83c says "Plug-in page creation failed:"
 // in the language the app shows.
-func UiE8a84ecbd83c() string { return In(i18n.Locale()).UiE8a84ecbd83c() }
+func UiE8a84ecbd83c() string {
+	return i18n.Say(func(l string) string { return In(l).UiE8a84ecbd83c() })
+}
 
 // UiE8a84ecbd83c says "Plug-in page creation failed:"
 // in the language of msgs.
@@ -8358,7 +10022,9 @@ func (msgs Messages) UiE8a84ecbd83c() string {
 
 // UiD47ea53711e9 says "The plug-in page is invalid:"
 // in the language the app shows.
-func UiD47ea53711e9() string { return In(i18n.Locale()).UiD47ea53711e9() }
+func UiD47ea53711e9() string {
+	return i18n.Say(func(l string) string { return In(l).UiD47ea53711e9() })
+}
 
 // UiD47ea53711e9 says "The plug-in page is invalid:"
 // in the language of msgs.
@@ -8368,7 +10034,9 @@ func (msgs Messages) UiD47ea53711e9() string {
 
 // Ui93616c59db5a says "The plug-in page has expired, please reload."
 // in the language the app shows.
-func Ui93616c59db5a() string { return In(i18n.Locale()).Ui93616c59db5a() }
+func Ui93616c59db5a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui93616c59db5a() })
+}
 
 // Ui93616c59db5a says "The plug-in page has expired, please reload."
 // in the language of msgs.
@@ -8378,7 +10046,9 @@ func (msgs Messages) Ui93616c59db5a() string {
 
 // Ui44ce7ae909bb says "Search"
 // in the language the app shows.
-func Ui44ce7ae909bb() string { return In(i18n.Locale()).Ui44ce7ae909bb() }
+func Ui44ce7ae909bb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui44ce7ae909bb() })
+}
 
 // Ui44ce7ae909bb says "Search"
 // in the language of msgs.
@@ -8388,7 +10058,9 @@ func (msgs Messages) Ui44ce7ae909bb() string {
 
 // Ui0eda7b7444a3 says "Search %[1]d times"
 // in the language the app shows.
-func Ui0eda7b7444a3() string { return In(i18n.Locale()).Ui0eda7b7444a3() }
+func Ui0eda7b7444a3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0eda7b7444a3() })
+}
 
 // Ui0eda7b7444a3 says "Search %[1]d times"
 // in the language of msgs.
@@ -8398,7 +10070,9 @@ func (msgs Messages) Ui0eda7b7444a3() string {
 
 // UiC4722ef1899b says "Search MCP"
 // in the language the app shows.
-func UiC4722ef1899b() string { return In(i18n.Locale()).UiC4722ef1899b() }
+func UiC4722ef1899b() string {
+	return i18n.Say(func(l string) string { return In(l).UiC4722ef1899b() })
+}
 
 // UiC4722ef1899b says "Search MCP"
 // in the language of msgs.
@@ -8408,7 +10082,9 @@ func (msgs Messages) UiC4722ef1899b() string {
 
 // UiBef775637e06 says "Search SSH server"
 // in the language the app shows.
-func UiBef775637e06() string { return In(i18n.Locale()).UiBef775637e06() }
+func UiBef775637e06() string {
+	return i18n.Say(func(l string) string { return In(l).UiBef775637e06() })
+}
 
 // UiBef775637e06 says "Search SSH server"
 // in the language of msgs.
@@ -8418,7 +10094,9 @@ func (msgs Messages) UiBef775637e06() string {
 
 // UiB445ac0cb759 says "Search content"
 // in the language the app shows.
-func UiB445ac0cb759() string { return In(i18n.Locale()).UiB445ac0cb759() }
+func UiB445ac0cb759() string {
+	return i18n.Say(func(l string) string { return In(l).UiB445ac0cb759() })
+}
 
 // UiB445ac0cb759 says "Search content"
 // in the language of msgs.
@@ -8428,7 +10106,9 @@ func (msgs Messages) UiB445ac0cb759() string {
 
 // UiB63379c9abe6 says "Search workspace files"
 // in the language the app shows.
-func UiB63379c9abe6() string { return In(i18n.Locale()).UiB63379c9abe6() }
+func UiB63379c9abe6() string {
+	return i18n.Say(func(l string) string { return In(l).UiB63379c9abe6() })
+}
 
 // UiB63379c9abe6 says "Search workspace files"
 // in the language of msgs.
@@ -8438,7 +10118,9 @@ func (msgs Messages) UiB63379c9abe6() string {
 
 // Ui43b9d66b88a8 says "Search skills"
 // in the language the app shows.
-func Ui43b9d66b88a8() string { return In(i18n.Locale()).Ui43b9d66b88a8() }
+func Ui43b9d66b88a8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui43b9d66b88a8() })
+}
 
 // Ui43b9d66b88a8 says "Search skills"
 // in the language of msgs.
@@ -8448,7 +10130,9 @@ func (msgs Messages) Ui43b9d66b88a8() string {
 
 // Ui0191c754eec0 says "Search Server"
 // in the language the app shows.
-func Ui0191c754eec0() string { return In(i18n.Locale()).Ui0191c754eec0() }
+func Ui0191c754eec0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0191c754eec0() })
+}
 
 // Ui0191c754eec0 says "Search Server"
 // in the language of msgs.
@@ -8458,7 +10142,9 @@ func (msgs Messages) Ui0191c754eec0() string {
 
 // Ui4985012a0ee5 says "Search not completed:"
 // in the language the app shows.
-func Ui4985012a0ee5() string { return In(i18n.Locale()).Ui4985012a0ee5() }
+func Ui4985012a0ee5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4985012a0ee5() })
+}
 
 // Ui4985012a0ee5 says "Search not completed:"
 // in the language of msgs.
@@ -8468,7 +10154,9 @@ func (msgs Messages) Ui4985012a0ee5() string {
 
 // Ui93a8734cce30 says "Search Model"
 // in the language the app shows.
-func Ui93a8734cce30() string { return In(i18n.Locale()).Ui93a8734cce30() }
+func Ui93a8734cce30() string {
+	return i18n.Say(func(l string) string { return In(l).Ui93a8734cce30() })
+}
 
 // Ui93a8734cce30 says "Search Model"
 // in the language of msgs.
@@ -8478,7 +10166,9 @@ func (msgs Messages) Ui93a8734cce30() string {
 
 // Ui7e2299398b19 says "Search model or supplier"
 // in the language the app shows.
-func Ui7e2299398b19() string { return In(i18n.Locale()).Ui7e2299398b19() }
+func Ui7e2299398b19() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7e2299398b19() })
+}
 
 // Ui7e2299398b19 says "Search model or supplier"
 // in the language of msgs.
@@ -8488,7 +10178,9 @@ func (msgs Messages) Ui7e2299398b19() string {
 
 // Ui1e49d5041449 says "Touch your head"
 // in the language the app shows.
-func Ui1e49d5041449() string { return In(i18n.Locale()).Ui1e49d5041449() }
+func Ui1e49d5041449() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1e49d5041449() })
+}
 
 // Ui1e49d5041449 says "Touch your head"
 // in the language of msgs.
@@ -8498,7 +10190,9 @@ func (msgs Messages) Ui1e49d5041449() string {
 
 // UiF341d1e2f315 says "I touched my head and received it, thank you master!"
 // in the language the app shows.
-func UiF341d1e2f315() string { return In(i18n.Locale()).UiF341d1e2f315() }
+func UiF341d1e2f315() string {
+	return i18n.Say(func(l string) string { return In(l).UiF341d1e2f315() })
+}
 
 // UiF341d1e2f315 says "I touched my head and received it, thank you master!"
 // in the language of msgs.
@@ -8508,7 +10202,9 @@ func (msgs Messages) UiF341d1e2f315() string {
 
 // Ui869c363ff25c says "Touch your pet’s head"
 // in the language the app shows.
-func Ui869c363ff25c() string { return In(i18n.Locale()).Ui869c363ff25c() }
+func Ui869c363ff25c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui869c363ff25c() })
+}
 
 // Ui869c363ff25c says "Touch your pet’s head"
 // in the language of msgs.
@@ -8518,7 +10214,9 @@ func (msgs Messages) Ui869c363ff25c() string {
 
 // UiC3396195e91c says "Play"
 // in the language the app shows.
-func UiC3396195e91c() string { return In(i18n.Locale()).UiC3396195e91c() }
+func UiC3396195e91c() string {
+	return i18n.Say(func(l string) string { return In(l).UiC3396195e91c() })
+}
 
 // UiC3396195e91c says "Play"
 // in the language of msgs.
@@ -8528,7 +10226,9 @@ func (msgs Messages) UiC3396195e91c() string {
 
 // UiEd31fbb483ee says "Operation"
 // in the language the app shows.
-func UiEd31fbb483ee() string { return In(i18n.Locale()).UiEd31fbb483ee() }
+func UiEd31fbb483ee() string {
+	return i18n.Say(func(l string) string { return In(l).UiEd31fbb483ee() })
+}
 
 // UiEd31fbb483ee says "Operation"
 // in the language of msgs.
@@ -8538,7 +10238,9 @@ func (msgs Messages) UiEd31fbb483ee() string {
 
 // UiB81d6b9ec3bc says "Support stdio / SSE / Streamable HTTP; only tools with successful connection will inject AI, changes will be automati…"
 // in the language the app shows.
-func UiB81d6b9ec3bc() string { return In(i18n.Locale()).UiB81d6b9ec3bc() }
+func UiB81d6b9ec3bc() string {
+	return i18n.Say(func(l string) string { return In(l).UiB81d6b9ec3bc() })
+}
 
 // UiB81d6b9ec3bc says "Support stdio / SSE / Streamable HTTP; only tools with successful connection will inject AI, changes will be automati…"
 // in the language of msgs.
@@ -8548,7 +10250,9 @@ func (msgs Messages) UiB81d6b9ec3bc() string {
 
 // UiE2c6751f828b says "Received"
 // in the language the app shows.
-func UiE2c6751f828b() string { return In(i18n.Locale()).UiE2c6751f828b() }
+func UiE2c6751f828b() string {
+	return i18n.Say(func(l string) string { return In(l).UiE2c6751f828b() })
+}
 
 // UiE2c6751f828b says "Received"
 // in the language of msgs.
@@ -8558,7 +10262,9 @@ func (msgs Messages) UiE2c6751f828b() string {
 
 // UiCe1d67c2703c says "Collapse sidebar"
 // in the language the app shows.
-func UiCe1d67c2703c() string { return In(i18n.Locale()).UiCe1d67c2703c() }
+func UiCe1d67c2703c() string {
+	return i18n.Say(func(l string) string { return In(l).UiCe1d67c2703c() })
+}
 
 // UiCe1d67c2703c says "Collapse sidebar"
 // in the language of msgs.
@@ -8568,7 +10274,9 @@ func (msgs Messages) UiCe1d67c2703c() string {
 
 // Ui6f0357c397ed says "Collapse command"
 // in the language the app shows.
-func Ui6f0357c397ed() string { return In(i18n.Locale()).Ui6f0357c397ed() }
+func Ui6f0357c397ed() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6f0357c397ed() })
+}
 
 // Ui6f0357c397ed says "Collapse command"
 // in the language of msgs.
@@ -8578,7 +10286,9 @@ func (msgs Messages) Ui6f0357c397ed() string {
 
 // Ui13b5aeb531ab says "Close the question"
 // in the language the app shows.
-func Ui13b5aeb531ab() string { return In(i18n.Locale()).Ui13b5aeb531ab() }
+func Ui13b5aeb531ab() string {
+	return i18n.Say(func(l string) string { return In(l).Ui13b5aeb531ab() })
+}
 
 // Ui13b5aeb531ab says "Close the question"
 // in the language of msgs.
@@ -8588,7 +10298,9 @@ func (msgs Messages) Ui13b5aeb531ab() string {
 
 // UiF24f48828782 says "Receive: The only message that has entered the model context; Send: The release is successful, but it does not mean t…"
 // in the language the app shows.
-func UiF24f48828782() string { return In(i18n.Locale()).UiF24f48828782() }
+func UiF24f48828782() string {
+	return i18n.Say(func(l string) string { return In(l).UiF24f48828782() })
+}
 
 // UiF24f48828782 says "Receive: The only message that has entered the model context; Send: The release is successful, but it does not mean t…"
 // in the language of msgs.
@@ -8598,7 +10310,9 @@ func (msgs Messages) UiF24f48828782() string {
 
 // Ui9b7824cefa1e says "Give up modification"
 // in the language the app shows.
-func Ui9b7824cefa1e() string { return In(i18n.Locale()).Ui9b7824cefa1e() }
+func Ui9b7824cefa1e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9b7824cefa1e() })
+}
 
 // Ui9b7824cefa1e says "Give up modification"
 // in the language of msgs.
@@ -8608,7 +10322,9 @@ func (msgs Messages) Ui9b7824cefa1e() string {
 
 // UiDf6607790ec4 says "Give up on "
 // in the language the app shows.
-func UiDf6607790ec4() string { return In(i18n.Locale()).UiDf6607790ec4() }
+func UiDf6607790ec4() string {
+	return i18n.Say(func(l string) string { return In(l).UiDf6607790ec4() })
+}
 
 // UiDf6607790ec4 says "Give up on "
 // in the language of msgs.
@@ -8618,7 +10334,9 @@ func (msgs Messages) UiDf6607790ec4() string {
 
 // UiF53c4be78aca says "Give up and quit"
 // in the language the app shows.
-func UiF53c4be78aca() string { return In(i18n.Locale()).UiF53c4be78aca() }
+func UiF53c4be78aca() string {
+	return i18n.Say(func(l string) string { return In(l).UiF53c4be78aca() })
+}
 
 // UiF53c4be78aca says "Give up and quit"
 // in the language of msgs.
@@ -8628,7 +10346,9 @@ func (msgs Messages) UiF53c4be78aca() string {
 
 // Ui312f9be6f726 says "Organize index"
 // in the language the app shows.
-func Ui312f9be6f726() string { return In(i18n.Locale()).Ui312f9be6f726() }
+func Ui312f9be6f726() string {
+	return i18n.Say(func(l string) string { return In(l).Ui312f9be6f726() })
+}
 
 // Ui312f9be6f726 says "Organize index"
 // in the language of msgs.
@@ -8638,7 +10358,9 @@ func (msgs Messages) Ui312f9be6f726() string {
 
 // Ui7ef7285a3f14 says "Organize information, retrieve and maintain knowledge indexes."
 // in the language the app shows.
-func Ui7ef7285a3f14() string { return In(i18n.Locale()).Ui7ef7285a3f14() }
+func Ui7ef7285a3f14() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7ef7285a3f14() })
+}
 
 // Ui7ef7285a3f14 says "Organize information, retrieve and maintain knowledge indexes."
 // in the language of msgs.
@@ -8648,7 +10370,9 @@ func (msgs Messages) Ui7ef7285a3f14() string {
 
 // Ui39932f24fe11 says "Documents"
 // in the language the app shows.
-func Ui39932f24fe11() string { return In(i18n.Locale()).Ui39932f24fe11() }
+func Ui39932f24fe11() string {
+	return i18n.Say(func(l string) string { return In(l).Ui39932f24fe11() })
+}
 
 // Ui39932f24fe11 says "Documents"
 // in the language of msgs.
@@ -8658,7 +10382,9 @@ func (msgs Messages) Ui39932f24fe11() string {
 
 // Ui3703e47860f6 says "File does not exist"
 // in the language the app shows.
-func Ui3703e47860f6() string { return In(i18n.Locale()).Ui3703e47860f6() }
+func Ui3703e47860f6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3703e47860f6() })
+}
 
 // Ui3703e47860f6 says "File does not exist"
 // in the language of msgs.
@@ -8668,7 +10394,9 @@ func (msgs Messages) Ui3703e47860f6() string {
 
 // UiE600d7884701 says "The file does not exist. It may not have been created or it may have been deleted:"
 // in the language the app shows.
-func UiE600d7884701() string { return In(i18n.Locale()).UiE600d7884701() }
+func UiE600d7884701() string {
+	return i18n.Say(func(l string) string { return In(l).UiE600d7884701() })
+}
 
 // UiE600d7884701 says "The file does not exist. It may not have been created or it may have been deleted:"
 // in the language of msgs.
@@ -8678,7 +10406,9 @@ func (msgs Messages) UiE600d7884701() string {
 
 // Ui800e19b42961 says "File information"
 // in the language the app shows.
-func Ui800e19b42961() string { return In(i18n.Locale()).Ui800e19b42961() }
+func Ui800e19b42961() string {
+	return i18n.Say(func(l string) string { return In(l).Ui800e19b42961() })
+}
 
 // Ui800e19b42961 says "File information"
 // in the language of msgs.
@@ -8688,7 +10418,9 @@ func (msgs Messages) Ui800e19b42961() string {
 
 // Ui1fce095cf065 says "The content has changed during file loading and the replacement has been cancelled."
 // in the language the app shows.
-func Ui1fce095cf065() string { return In(i18n.Locale()).Ui1fce095cf065() }
+func Ui1fce095cf065() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1fce095cf065() })
+}
 
 // Ui1fce095cf065 says "The content has changed during file loading and the replacement has been cancelled."
 // in the language of msgs.
@@ -8698,7 +10430,9 @@ func (msgs Messages) Ui1fce095cf065() string {
 
 // Ui273c65ddc3f1 says "File name"
 // in the language the app shows.
-func Ui273c65ddc3f1() string { return In(i18n.Locale()).Ui273c65ddc3f1() }
+func Ui273c65ddc3f1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui273c65ddc3f1() })
+}
 
 // Ui273c65ddc3f1 says "File name"
 // in the language of msgs.
@@ -8708,7 +10442,9 @@ func (msgs Messages) Ui273c65ddc3f1() string {
 
 // Ui2553a785fef2 says "File saved"
 // in the language the app shows.
-func Ui2553a785fef2() string { return In(i18n.Locale()).Ui2553a785fef2() }
+func Ui2553a785fef2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2553a785fef2() })
+}
 
 // Ui2553a785fef2 says "File saved"
 // in the language of msgs.
@@ -8718,7 +10454,9 @@ func (msgs Messages) Ui2553a785fef2() string {
 
 // Ui4cbb4d64c61e says "File refreshed"
 // in the language the app shows.
-func Ui4cbb4d64c61e() string { return In(i18n.Locale()).Ui4cbb4d64c61e() }
+func Ui4cbb4d64c61e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4cbb4d64c61e() })
+}
 
 // Ui4cbb4d64c61e says "File refreshed"
 // in the language of msgs.
@@ -8728,7 +10466,9 @@ func (msgs Messages) Ui4cbb4d64c61e() string {
 
 // Ui49eccc2ab28e says "File copied"
 // in the language the app shows.
-func Ui49eccc2ab28e() string { return In(i18n.Locale()).Ui49eccc2ab28e() }
+func Ui49eccc2ab28e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui49eccc2ab28e() })
+}
 
 // Ui49eccc2ab28e says "File copied"
 // in the language of msgs.
@@ -8738,7 +10478,9 @@ func (msgs Messages) Ui49eccc2ab28e() string {
 
 // UiBd469c6b8097 says "File reference list"
 // in the language the app shows.
-func UiBd469c6b8097() string { return In(i18n.Locale()).UiBd469c6b8097() }
+func UiBd469c6b8097() string {
+	return i18n.Say(func(l string) string { return In(l).UiBd469c6b8097() })
+}
 
 // UiBd469c6b8097 says "File reference list"
 // in the language of msgs.
@@ -8748,7 +10490,9 @@ func (msgs Messages) UiBd469c6b8097() string {
 
 // UiD98133deb50f says "File Reference Panel"
 // in the language the app shows.
-func UiD98133deb50f() string { return In(i18n.Locale()).UiD98133deb50f() }
+func UiD98133deb50f() string {
+	return i18n.Say(func(l string) string { return In(l).UiD98133deb50f() })
+}
 
 // UiD98133deb50f says "File Reference Panel"
 // in the language of msgs.
@@ -8758,7 +10502,9 @@ func (msgs Messages) UiD98133deb50f() string {
 
 // UiB3fa95f830ed says "Number of files"
 // in the language the app shows.
-func UiB3fa95f830ed() string { return In(i18n.Locale()).UiB3fa95f830ed() }
+func UiB3fa95f830ed() string {
+	return i18n.Say(func(l string) string { return In(l).UiB3fa95f830ed() })
+}
 
 // UiB3fa95f830ed says "Number of files"
 // in the language of msgs.
@@ -8768,7 +10514,9 @@ func (msgs Messages) UiB3fa95f830ed() string {
 
 // Ui2934c28fbfe3 says "The file has unsaved modifications and the replacement has been cancelled."
 // in the language the app shows.
-func Ui2934c28fbfe3() string { return In(i18n.Locale()).Ui2934c28fbfe3() }
+func Ui2934c28fbfe3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2934c28fbfe3() })
+}
 
 // Ui2934c28fbfe3 says "The file has unsaved modifications and the replacement has been cancelled."
 // in the language of msgs.
@@ -8778,7 +10526,9 @@ func (msgs Messages) Ui2934c28fbfe3() string {
 
 // Ui79f138619ea4 says "The file format is incorrect, JSON containing the nodes array is required."
 // in the language the app shows.
-func Ui79f138619ea4() string { return In(i18n.Locale()).Ui79f138619ea4() }
+func Ui79f138619ea4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui79f138619ea4() })
+}
 
 // Ui79f138619ea4 says "The file format is incorrect, JSON containing the nodes array is required."
 // in the language of msgs.
@@ -8788,7 +10538,9 @@ func (msgs Messages) Ui79f138619ea4() string {
 
 // UiEa3c39131a34 says "The file is being saved, please close it later."
 // in the language the app shows.
-func UiEa3c39131a34() string { return In(i18n.Locale()).UiEa3c39131a34() }
+func UiEa3c39131a34() string {
+	return i18n.Say(func(l string) string { return In(l).UiEa3c39131a34() })
+}
 
 // UiEa3c39131a34 says "The file is being saved, please close it later."
 // in the language of msgs.
@@ -8798,7 +10550,9 @@ func (msgs Messages) UiEa3c39131a34() string {
 
 // Ui0bf37a7cf1c6 says "The file is being saved, please open other files later."
 // in the language the app shows.
-func Ui0bf37a7cf1c6() string { return In(i18n.Locale()).Ui0bf37a7cf1c6() }
+func Ui0bf37a7cf1c6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0bf37a7cf1c6() })
+}
 
 // Ui0bf37a7cf1c6 says "The file is being saved, please open other files later."
 // in the language of msgs.
@@ -8808,7 +10562,9 @@ func (msgs Messages) Ui0bf37a7cf1c6() string {
 
 // UiEd9bb8614735 says "The file is being saved, please exit later."
 // in the language the app shows.
-func UiEd9bb8614735() string { return In(i18n.Locale()).UiEd9bb8614735() }
+func UiEd9bb8614735() string {
+	return i18n.Say(func(l string) string { return In(l).UiEd9bb8614735() })
+}
 
 // UiEd9bb8614735 says "The file is being saved, please exit later."
 // in the language of msgs.
@@ -8818,7 +10574,9 @@ func (msgs Messages) UiEd9bb8614735() string {
 
 // UiB086216c946e says "File has no HTML preview"
 // in the language the app shows.
-func UiB086216c946e() string { return In(i18n.Locale()).UiB086216c946e() }
+func UiB086216c946e() string {
+	return i18n.Say(func(l string) string { return In(l).UiB086216c946e() })
+}
 
 // UiB086216c946e says "File has no HTML preview"
 // in the language of msgs.
@@ -8828,7 +10586,9 @@ func (msgs Messages) UiB086216c946e() string {
 
 // UiA1e585ab6100 says "File Browser Help"
 // in the language the app shows.
-func UiA1e585ab6100() string { return In(i18n.Locale()).UiA1e585ab6100() }
+func UiA1e585ab6100() string {
+	return i18n.Say(func(l string) string { return In(l).UiA1e585ab6100() })
+}
 
 // UiA1e585ab6100 says "File Browser Help"
 // in the language of msgs.
@@ -8838,7 +10598,9 @@ func (msgs Messages) UiA1e585ab6100() string {
 
 // Ui38800682043a says "The file status has changed and loading has been cancelled."
 // in the language the app shows.
-func Ui38800682043a() string { return In(i18n.Locale()).Ui38800682043a() }
+func Ui38800682043a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui38800682043a() })
+}
 
 // Ui38800682043a says "The file status has changed and loading has been cancelled."
 // in the language of msgs.
@@ -8848,7 +10610,9 @@ func (msgs Messages) Ui38800682043a() string {
 
 // UiD30d65f78c5c says "File Editor"
 // in the language the app shows.
-func UiD30d65f78c5c() string { return In(i18n.Locale()).UiD30d65f78c5c() }
+func UiD30d65f78c5c() string {
+	return i18n.Say(func(l string) string { return In(l).UiD30d65f78c5c() })
+}
 
 // UiD30d65f78c5c says "File Editor"
 // in the language of msgs.
@@ -8858,7 +10622,9 @@ func (msgs Messages) UiD30d65f78c5c() string {
 
 // Ui52716bda8cb8 says "File exceeds 2 MB"
 // in the language the app shows.
-func Ui52716bda8cb8() string { return In(i18n.Locale()).Ui52716bda8cb8() }
+func Ui52716bda8cb8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui52716bda8cb8() })
+}
 
 // Ui52716bda8cb8 says "File exceeds 2 MB"
 // in the language of msgs.
@@ -8868,7 +10634,9 @@ func (msgs Messages) Ui52716bda8cb8() string {
 
 // UiA18d7a9a089e says "Too many files, the directory list only displays the first 1000 items"
 // in the language the app shows.
-func UiA18d7a9a089e() string { return In(i18n.Locale()).UiA18d7a9a089e() }
+func UiA18d7a9a089e() string {
+	return i18n.Say(func(l string) string { return In(l).UiA18d7a9a089e() })
+}
 
 // UiA18d7a9a089e says "Too many files, the directory list only displays the first 1000 items"
 // in the language of msgs.
@@ -8878,7 +10646,9 @@ func (msgs Messages) UiA18d7a9a089e() string {
 
 // Ui68451a044aec says "The file is too large (maximum 2MB)"
 // in the language the app shows.
-func Ui68451a044aec() string { return In(i18n.Locale()).Ui68451a044aec() }
+func Ui68451a044aec() string {
+	return i18n.Say(func(l string) string { return In(l).Ui68451a044aec() })
+}
 
 // Ui68451a044aec says "The file is too large (maximum 2MB)"
 // in the language of msgs.
@@ -8888,7 +10658,9 @@ func (msgs Messages) Ui68451a044aec() string {
 
 // Ui1967d5f5a124 says "File preview failed:"
 // in the language the app shows.
-func Ui1967d5f5a124() string { return In(i18n.Locale()).Ui1967d5f5a124() }
+func Ui1967d5f5a124() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1967d5f5a124() })
+}
 
 // Ui1967d5f5a124 says "File preview failed:"
 // in the language of msgs.
@@ -8898,7 +10670,9 @@ func (msgs Messages) Ui1967d5f5a124() string {
 
 // UiEf89a99a5589 says "The text is not a valid UTF-8 encoding"
 // in the language the app shows.
-func UiEf89a99a5589() string { return In(i18n.Locale()).UiEf89a99a5589() }
+func UiEf89a99a5589() string {
+	return i18n.Say(func(l string) string { return In(l).UiEf89a99a5589() })
+}
 
 // UiEf89a99a5589 says "The text is not a valid UTF-8 encoding"
 // in the language of msgs.
@@ -8908,7 +10682,9 @@ func (msgs Messages) UiEf89a99a5589() string {
 
 // UiD4e41e7fdb32 says "The text attachment exceeds 200 KB and cannot be sent."
 // in the language the app shows.
-func UiD4e41e7fdb32() string { return In(i18n.Locale()).UiD4e41e7fdb32() }
+func UiD4e41e7fdb32() string {
+	return i18n.Say(func(l string) string { return In(l).UiD4e41e7fdb32() })
+}
 
 // UiD4e41e7fdb32 says "The text attachment exceeds 200 KB and cannot be sent."
 // in the language of msgs.
@@ -8918,7 +10694,9 @@ func (msgs Messages) UiD4e41e7fdb32() string {
 
 // Ui34485225b5da says "Vincentian Pictures"
 // in the language the app shows.
-func Ui34485225b5da() string { return In(i18n.Locale()).Ui34485225b5da() }
+func Ui34485225b5da() string {
+	return i18n.Say(func(l string) string { return In(l).Ui34485225b5da() })
+}
 
 // Ui34485225b5da says "Vincentian Pictures"
 // in the language of msgs.
@@ -8928,7 +10706,9 @@ func (msgs Messages) Ui34485225b5da() string {
 
 // UiEa4b29f58f87 says "New conversation"
 // in the language the app shows.
-func UiEa4b29f58f87() string { return In(i18n.Locale()).UiEa4b29f58f87() }
+func UiEa4b29f58f87() string {
+	return i18n.Say(func(l string) string { return In(l).UiEa4b29f58f87() })
+}
 
 // UiEa4b29f58f87 says "New conversation"
 // in the language of msgs.
@@ -8938,7 +10718,9 @@ func (msgs Messages) UiEa4b29f58f87() string {
 
 // Ui58e21b8737cc says "Create new session"
 // in the language the app shows.
-func Ui58e21b8737cc() string { return In(i18n.Locale()).Ui58e21b8737cc() }
+func Ui58e21b8737cc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui58e21b8737cc() })
+}
 
 // Ui58e21b8737cc says "Create new session"
 // in the language of msgs.
@@ -8948,7 +10730,9 @@ func (msgs Messages) Ui58e21b8737cc() string {
 
 // Ui9ed653ca13ac says "Create a new session and clear the context"
 // in the language the app shows.
-func Ui9ed653ca13ac() string { return In(i18n.Locale()).Ui9ed653ca13ac() }
+func Ui9ed653ca13ac() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9ed653ca13ac() })
+}
 
 // Ui9ed653ca13ac says "Create a new session and clear the context"
 // in the language of msgs.
@@ -8958,7 +10742,9 @@ func (msgs Messages) Ui9ed653ca13ac() string {
 
 // Ui6ddd1eaccab1 says "Create new file"
 // in the language the app shows.
-func Ui6ddd1eaccab1() string { return In(i18n.Locale()).Ui6ddd1eaccab1() }
+func Ui6ddd1eaccab1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6ddd1eaccab1() })
+}
 
 // Ui6ddd1eaccab1 says "Create new file"
 // in the language of msgs.
@@ -8968,7 +10754,9 @@ func (msgs Messages) Ui6ddd1eaccab1() string {
 
 // UiD5f6f645ff5e says "Create new directory"
 // in the language the app shows.
-func UiD5f6f645ff5e() string { return In(i18n.Locale()).UiD5f6f645ff5e() }
+func UiD5f6f645ff5e() string {
+	return i18n.Say(func(l string) string { return In(l).UiD5f6f645ff5e() })
+}
 
 // UiD5f6f645ff5e says "Create new directory"
 // in the language of msgs.
@@ -8978,7 +10766,9 @@ func (msgs Messages) UiD5f6f645ff5e() string {
 
 // Ui32493ceb3254 says "New version "
 // in the language the app shows.
-func Ui32493ceb3254() string { return In(i18n.Locale()).Ui32493ceb3254() }
+func Ui32493ceb3254() string {
+	return i18n.Say(func(l string) string { return In(l).Ui32493ceb3254() })
+}
 
 // Ui32493ceb3254 says "New version "
 // in the language of msgs.
@@ -8988,7 +10778,9 @@ func (msgs Messages) Ui32493ceb3254() string {
 
 // Ui1121471a0ff4 says "Direction"
 // in the language the app shows.
-func Ui1121471a0ff4() string { return In(i18n.Locale()).Ui1121471a0ff4() }
+func Ui1121471a0ff4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1121471a0ff4() })
+}
 
 // Ui1121471a0ff4 says "Direction"
 // in the language of msgs.
@@ -8998,7 +10790,9 @@ func (msgs Messages) Ui1121471a0ff4() string {
 
 // Ui484d55613910 says "None"
 // in the language the app shows.
-func Ui484d55613910() string { return In(i18n.Locale()).Ui484d55613910() }
+func Ui484d55613910() string {
+	return i18n.Say(func(l string) string { return In(l).Ui484d55613910() })
+}
 
 // Ui484d55613910 says "None"
 // in the language of msgs.
@@ -9008,7 +10802,9 @@ func (msgs Messages) Ui484d55613910() string {
 
 // UiEc243ecd1e8d says "No MCP service"
 // in the language the app shows.
-func UiEc243ecd1e8d() string { return In(i18n.Locale()).UiEc243ecd1e8d() }
+func UiEc243ecd1e8d() string {
+	return i18n.Say(func(l string) string { return In(l).UiEc243ecd1e8d() })
+}
 
 // UiEc243ecd1e8d says "No MCP service"
 // in the language of msgs.
@@ -9018,7 +10814,9 @@ func (msgs Messages) UiEc243ecd1e8d() string {
 
 // Ui9ddd20ede7da says "No matching command"
 // in the language the app shows.
-func Ui9ddd20ede7da() string { return In(i18n.Locale()).Ui9ddd20ede7da() }
+func Ui9ddd20ede7da() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9ddd20ede7da() })
+}
 
 // Ui9ddd20ede7da says "No matching command"
 // in the language of msgs.
@@ -9028,7 +10826,9 @@ func (msgs Messages) Ui9ddd20ede7da() string {
 
 // Ui255c8d56e8bb says "No matching results"
 // in the language the app shows.
-func Ui255c8d56e8bb() string { return In(i18n.Locale()).Ui255c8d56e8bb() }
+func Ui255c8d56e8bb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui255c8d56e8bb() })
+}
 
 // Ui255c8d56e8bb says "No matching results"
 // in the language of msgs.
@@ -9038,7 +10838,9 @@ func (msgs Messages) Ui255c8d56e8bb() string {
 
 // UiD29f7e4ee099 says "No history"
 // in the language the app shows.
-func UiD29f7e4ee099() string { return In(i18n.Locale()).UiD29f7e4ee099() }
+func UiD29f7e4ee099() string {
+	return i18n.Say(func(l string) string { return In(l).UiD29f7e4ee099() })
+}
 
 // UiD29f7e4ee099 says "No history"
 // in the language of msgs.
@@ -9048,7 +10850,9 @@ func (msgs Messages) UiD29f7e4ee099() string {
 
 // Ui8ae96d747e59 says "No description"
 // in the language the app shows.
-func Ui8ae96d747e59() string { return In(i18n.Locale()).Ui8ae96d747e59() }
+func Ui8ae96d747e59() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8ae96d747e59() })
+}
 
 // Ui8ae96d747e59 says "No description"
 // in the language of msgs.
@@ -9058,7 +10862,9 @@ func (msgs Messages) Ui8ae96d747e59() string {
 
 // Ui2c1bdb2ae6a3 says "Invalid"
 // in the language the app shows.
-func Ui2c1bdb2ae6a3() string { return In(i18n.Locale()).Ui2c1bdb2ae6a3() }
+func Ui2c1bdb2ae6a3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2c1bdb2ae6a3() })
+}
 
 // Ui2c1bdb2ae6a3 says "Invalid"
 // in the language of msgs.
@@ -9068,7 +10874,9 @@ func (msgs Messages) Ui2c1bdb2ae6a3() string {
 
 // Ui81e7b58717df says "No text diff."
 // in the language the app shows.
-func Ui81e7b58717df() string { return In(i18n.Locale()).Ui81e7b58717df() }
+func Ui81e7b58717df() string {
+	return i18n.Say(func(l string) string { return In(l).Ui81e7b58717df() })
+}
 
 // Ui81e7b58717df says "No text diff."
 // in the language of msgs.
@@ -9078,7 +10886,9 @@ func (msgs Messages) Ui81e7b58717df() string {
 
 // Ui274a18ab258d says "Unable to import, please select a valid Ally dialogue model configuration file."
 // in the language the app shows.
-func Ui274a18ab258d() string { return In(i18n.Locale()).Ui274a18ab258d() }
+func Ui274a18ab258d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui274a18ab258d() })
+}
 
 // Ui274a18ab258d says "Unable to import, please select a valid Ally dialogue model configuration file."
 // in the language of msgs.
@@ -9088,7 +10898,9 @@ func (msgs Messages) Ui274a18ab258d() string {
 
 // Ui41bd295a7f1b says "Unable to import, please select a valid Ally graph model configuration file."
 // in the language the app shows.
-func Ui41bd295a7f1b() string { return In(i18n.Locale()).Ui41bd295a7f1b() }
+func Ui41bd295a7f1b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui41bd295a7f1b() })
+}
 
 // Ui41bd295a7f1b says "Unable to import, please select a valid Ally graph model configuration file."
 // in the language of msgs.
@@ -9098,7 +10910,9 @@ func (msgs Messages) Ui41bd295a7f1b() string {
 
 // Ui7a5b0c1373d9 says "Unable to import, please select a valid model configuration file."
 // in the language the app shows.
-func Ui7a5b0c1373d9() string { return In(i18n.Locale()).Ui7a5b0c1373d9() }
+func Ui7a5b0c1373d9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7a5b0c1373d9() })
+}
 
 // Ui7a5b0c1373d9 says "Unable to import, please select a valid model configuration file."
 // in the language of msgs.
@@ -9108,7 +10922,9 @@ func (msgs Messages) Ui7a5b0c1373d9() string {
 
 // UiBad63d15f914 says "Unable to import: MCP configuration is not a valid JSON"
 // in the language the app shows.
-func UiBad63d15f914() string { return In(i18n.Locale()).UiBad63d15f914() }
+func UiBad63d15f914() string {
+	return i18n.Say(func(l string) string { return In(l).UiBad63d15f914() })
+}
 
 // UiBad63d15f914 says "Unable to import: MCP configuration is not a valid JSON"
 // in the language of msgs.
@@ -9118,7 +10934,9 @@ func (msgs Messages) UiBad63d15f914() string {
 
 // Ui7555c79771e0 says "Unable to start recording shortcut keys:"
 // in the language the app shows.
-func Ui7555c79771e0() string { return In(i18n.Locale()).Ui7555c79771e0() }
+func Ui7555c79771e0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7555c79771e0() })
+}
 
 // Ui7555c79771e0 says "Unable to start recording shortcut keys:"
 // in the language of msgs.
@@ -9128,7 +10946,9 @@ func (msgs Messages) Ui7555c79771e0() string {
 
 // UiAde2cdfb85ea says "Unable to parse image model file: %[1]w"
 // in the language the app shows.
-func UiAde2cdfb85ea() string { return In(i18n.Locale()).UiAde2cdfb85ea() }
+func UiAde2cdfb85ea() string {
+	return i18n.Say(func(l string) string { return In(l).UiAde2cdfb85ea() })
+}
 
 // UiAde2cdfb85ea says "Unable to parse image model file: %[1]w"
 // in the language of msgs.
@@ -9138,7 +10958,9 @@ func (msgs Messages) UiAde2cdfb85ea() string {
 
 // Ui6d65cf48d90c says "Unable to parse voice model configuration: %[1]w"
 // in the language the app shows.
-func Ui6d65cf48d90c() string { return In(i18n.Locale()).Ui6d65cf48d90c() }
+func Ui6d65cf48d90c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6d65cf48d90c() })
+}
 
 // Ui6d65cf48d90c says "Unable to parse voice model configuration: %[1]w"
 // in the language of msgs.
@@ -9148,7 +10970,9 @@ func (msgs Messages) Ui6d65cf48d90c() string {
 
 // Ui7c6a44402ecf says "Unable to read image:"
 // in the language the app shows.
-func Ui7c6a44402ecf() string { return In(i18n.Locale()).Ui7c6a44402ecf() }
+func Ui7c6a44402ecf() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7c6a44402ecf() })
+}
 
 // Ui7c6a44402ecf says "Unable to read image:"
 // in the language of msgs.
@@ -9158,7 +10982,9 @@ func (msgs Messages) Ui7c6a44402ecf() string {
 
 // Ui66bbfd8d5f2a says "Unable to read image: %[1]w"
 // in the language the app shows.
-func Ui66bbfd8d5f2a() string { return In(i18n.Locale()).Ui66bbfd8d5f2a() }
+func Ui66bbfd8d5f2a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui66bbfd8d5f2a() })
+}
 
 // Ui66bbfd8d5f2a says "Unable to read image: %[1]w"
 // in the language of msgs.
@@ -9168,7 +10994,9 @@ func (msgs Messages) Ui66bbfd8d5f2a() string {
 
 // Ui959e0764a641 says "This file cannot be previewed"
 // in the language the app shows.
-func Ui959e0764a641() string { return In(i18n.Locale()).Ui959e0764a641() }
+func Ui959e0764a641() string {
+	return i18n.Say(func(l string) string { return In(l).Ui959e0764a641() })
+}
 
 // Ui959e0764a641 says "This file cannot be previewed"
 // in the language of msgs.
@@ -9178,7 +11006,9 @@ func (msgs Messages) Ui959e0764a641() string {
 
 // UiF1c9cc430f6e says "No result"
 // in the language the app shows.
-func UiF1c9cc430f6e() string { return In(i18n.Locale()).UiF1c9cc430f6e() }
+func UiF1c9cc430f6e() string {
+	return i18n.Say(func(l string) string { return In(l).UiF1c9cc430f6e() })
+}
 
 // UiF1c9cc430f6e says "No result"
 // in the language of msgs.
@@ -9188,7 +11018,9 @@ func (msgs Messages) UiF1c9cc430f6e() string {
 
 // Ui85217f7aff77 says "Sun"
 // in the language the app shows.
-func Ui85217f7aff77() string { return In(i18n.Locale()).Ui85217f7aff77() }
+func Ui85217f7aff77() string {
+	return i18n.Say(func(l string) string { return In(l).Ui85217f7aff77() })
+}
 
 // Ui85217f7aff77 says "Sun"
 // in the language of msgs.
@@ -9198,7 +11030,9 @@ func (msgs Messages) Ui85217f7aff77() string {
 
 // Ui8b6ff498515b says "time"
 // in the language the app shows.
-func Ui8b6ff498515b() string { return In(i18n.Locale()).Ui8b6ff498515b() }
+func Ui8b6ff498515b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8b6ff498515b() })
+}
 
 // Ui8b6ff498515b says "time"
 // in the language of msgs.
@@ -9208,7 +11042,9 @@ func (msgs Messages) Ui8b6ff498515b() string {
 
 // UiE88294b941ee says "The clear text is saved in the local configuration directory. Please do not share this file."
 // in the language the app shows.
-func UiE88294b941ee() string { return In(i18n.Locale()).UiE88294b941ee() }
+func UiE88294b941ee() string {
+	return i18n.Say(func(l string) string { return In(l).UiE88294b941ee() })
+}
 
 // UiE88294b941ee says "The clear text is saved in the local configuration directory. Please do not share this file."
 // in the language of msgs.
@@ -9218,7 +11054,9 @@ func (msgs Messages) UiE88294b941ee() string {
 
 // UiB5141d3d19e9 says "Yes"
 // in the language the app shows.
-func UiB5141d3d19e9() string { return In(i18n.Locale()).UiB5141d3d19e9() }
+func UiB5141d3d19e9() string {
+	return i18n.Say(func(l string) string { return In(l).UiB5141d3d19e9() })
+}
 
 // UiB5141d3d19e9 says "Yes"
 // in the language of msgs.
@@ -9228,7 +11066,9 @@ func (msgs Messages) UiB5141d3d19e9() string {
 
 // Ui7a1e2b964b67 says "Nickname"
 // in the language the app shows.
-func Ui7a1e2b964b67() string { return In(i18n.Locale()).Ui7a1e2b964b67() }
+func Ui7a1e2b964b67() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7a1e2b964b67() })
+}
 
 // Ui7a1e2b964b67 says "Nickname"
 // in the language of msgs.
@@ -9238,7 +11078,9 @@ func (msgs Messages) Ui7a1e2b964b67() string {
 
 // UiCeacb6956851 says "Nickname is required"
 // in the language the app shows.
-func UiCeacb6956851() string { return In(i18n.Locale()).UiCeacb6956851() }
+func UiCeacb6956851() string {
+	return i18n.Say(func(l string) string { return In(l).UiCeacb6956851() })
+}
 
 // UiCeacb6956851 says "Nickname is required"
 // in the language of msgs.
@@ -9248,7 +11090,9 @@ func (msgs Messages) UiCeacb6956851() string {
 
 // Ui2166772cf952 says "Show "
 // in the language the app shows.
-func Ui2166772cf952() string { return In(i18n.Locale()).Ui2166772cf952() }
+func Ui2166772cf952() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2166772cf952() })
+}
 
 // Ui2166772cf952 says "Show "
 // in the language of msgs.
@@ -9258,7 +11102,9 @@ func (msgs Messages) Ui2166772cf952() string {
 
 // UiB38dd6d2c500 says "Show desktop pets"
 // in the language the app shows.
-func UiB38dd6d2c500() string { return In(i18n.Locale()).UiB38dd6d2c500() }
+func UiB38dd6d2c500() string {
+	return i18n.Say(func(l string) string { return In(l).UiB38dd6d2c500() })
+}
 
 // UiB38dd6d2c500 says "Show desktop pets"
 // in the language of msgs.
@@ -9268,7 +11114,9 @@ func (msgs Messages) UiB38dd6d2c500() string {
 
 // UiD8e9a7fa2086 says "Good evening"
 // in the language the app shows.
-func UiD8e9a7fa2086() string { return In(i18n.Locale()).UiD8e9a7fa2086() }
+func UiD8e9a7fa2086() string {
+	return i18n.Say(func(l string) string { return In(l).UiD8e9a7fa2086() })
+}
 
 // UiD8e9a7fa2086 says "Good evening"
 // in the language of msgs.
@@ -9278,7 +11126,9 @@ func (msgs Messages) UiD8e9a7fa2086() string {
 
 // Ui42c7b6177bdb says "This type of attachment is not supported yet; please select an image or text file"
 // in the language the app shows.
-func Ui42c7b6177bdb() string { return In(i18n.Locale()).Ui42c7b6177bdb() }
+func Ui42c7b6177bdb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui42c7b6177bdb() })
+}
 
 // Ui42c7b6177bdb says "This type of attachment is not supported yet; please select an image or text file"
 // in the language of msgs.
@@ -9288,7 +11138,9 @@ func (msgs Messages) Ui42c7b6177bdb() string {
 
 // Ui2af6c287d103 says "This voice protocol is not supported yet"
 // in the language the app shows.
-func Ui2af6c287d103() string { return In(i18n.Locale()).Ui2af6c287d103() }
+func Ui2af6c287d103() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2af6c287d103() })
+}
 
 // Ui2af6c287d103 says "This voice protocol is not supported yet"
 // in the language of msgs.
@@ -9298,7 +11150,9 @@ func (msgs Messages) Ui2af6c287d103() string {
 
 // Ui8d12fc0d4eb2 says "Pause"
 // in the language the app shows.
-func Ui8d12fc0d4eb2() string { return In(i18n.Locale()).Ui8d12fc0d4eb2() }
+func Ui8d12fc0d4eb2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8d12fc0d4eb2() })
+}
 
 // Ui8d12fc0d4eb2 says "Pause"
 // in the language of msgs.
@@ -9308,7 +11162,9 @@ func (msgs Messages) Ui8d12fc0d4eb2() string {
 
 // Ui53250c2518cc says "No MCP service yet"
 // in the language the app shows.
-func Ui53250c2518cc() string { return In(i18n.Locale()).Ui53250c2518cc() }
+func Ui53250c2518cc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui53250c2518cc() })
+}
 
 // Ui53250c2518cc says "No MCP service yet"
 // in the language of msgs.
@@ -9318,7 +11174,9 @@ func (msgs Messages) Ui53250c2518cc() string {
 
 // UiBfa06e4c4e90 says "No skills available yet"
 // in the language the app shows.
-func UiBfa06e4c4e90() string { return In(i18n.Locale()).UiBfa06e4c4e90() }
+func UiBfa06e4c4e90() string {
+	return i18n.Say(func(l string) string { return In(l).UiBfa06e4c4e90() })
+}
 
 // UiBfa06e4c4e90 says "No skills available yet"
 // in the language of msgs.
@@ -9328,7 +11186,9 @@ func (msgs Messages) UiBfa06e4c4e90() string {
 
 // Ui4b26f6b09d7e says "No background service yet"
 // in the language the app shows.
-func Ui4b26f6b09d7e() string { return In(i18n.Locale()).Ui4b26f6b09d7e() }
+func Ui4b26f6b09d7e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4b26f6b09d7e() })
+}
 
 // Ui4b26f6b09d7e says "No background service yet"
 // in the language of msgs.
@@ -9338,7 +11198,9 @@ func (msgs Messages) Ui4b26f6b09d7e() string {
 
 // UiD55f6399fa4b says "No scheduled tasks yet"
 // in the language the app shows.
-func UiD55f6399fa4b() string { return In(i18n.Locale()).UiD55f6399fa4b() }
+func UiD55f6399fa4b() string {
+	return i18n.Say(func(l string) string { return In(l).UiD55f6399fa4b() })
+}
 
 // UiD55f6399fa4b says "No scheduled tasks yet"
 // in the language of msgs.
@@ -9348,7 +11210,9 @@ func (msgs Messages) UiD55f6399fa4b() string {
 
 // UiDae2b2c5b5a2 says "No tools yet"
 // in the language the app shows.
-func UiDae2b2c5b5a2() string { return In(i18n.Locale()).UiDae2b2c5b5a2() }
+func UiDae2b2c5b5a2() string {
+	return i18n.Say(func(l string) string { return In(l).UiDae2b2c5b5a2() })
+}
 
 // UiDae2b2c5b5a2 says "No tools yet"
 // in the language of msgs.
@@ -9358,7 +11222,9 @@ func (msgs Messages) UiDae2b2c5b5a2() string {
 
 // UiF648ec92336f says "No usage data yet"
 // in the language the app shows.
-func UiF648ec92336f() string { return In(i18n.Locale()).UiF648ec92336f() }
+func UiF648ec92336f() string {
+	return i18n.Say(func(l string) string { return In(l).UiF648ec92336f() })
+}
 
 // UiF648ec92336f says "No usage data yet"
 // in the language of msgs.
@@ -9368,7 +11234,9 @@ func (msgs Messages) UiF648ec92336f() string {
 
 // Ui46ca86da52b3 says "No record yet"
 // in the language the app shows.
-func Ui46ca86da52b3() string { return In(i18n.Locale()).Ui46ca86da52b3() }
+func Ui46ca86da52b3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui46ca86da52b3() })
+}
 
 // Ui46ca86da52b3 says "No record yet"
 // in the language of msgs.
@@ -9378,7 +11246,9 @@ func (msgs Messages) Ui46ca86da52b3() string {
 
 // Ui0eacad21fc21 says "There is currently no configured SSH server"
 // in the language the app shows.
-func Ui0eacad21fc21() string { return In(i18n.Locale()).Ui0eacad21fc21() }
+func Ui0eacad21fc21() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0eacad21fc21() })
+}
 
 // Ui0eacad21fc21 says "There is currently no configured SSH server"
 // in the language of msgs.
@@ -9388,7 +11258,9 @@ func (msgs Messages) Ui0eacad21fc21() string {
 
 // Ui916afcd85322 says "Replacement"
 // in the language the app shows.
-func Ui916afcd85322() string { return In(i18n.Locale()).Ui916afcd85322() }
+func Ui916afcd85322() string {
+	return i18n.Say(func(l string) string { return In(l).Ui916afcd85322() })
+}
 
 // Ui916afcd85322 says "Replacement"
 // in the language of msgs.
@@ -9398,7 +11270,9 @@ func (msgs Messages) Ui916afcd85322() string {
 
 // Ui4c5bfb10fc88 says "Change picture"
 // in the language the app shows.
-func Ui4c5bfb10fc88() string { return In(i18n.Locale()).Ui4c5bfb10fc88() }
+func Ui4c5bfb10fc88() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4c5bfb10fc88() })
+}
 
 // Ui4c5bfb10fc88 says "Change picture"
 // in the language of msgs.
@@ -9408,7 +11282,9 @@ func (msgs Messages) Ui4c5bfb10fc88() string {
 
 // Ui3055a035f0eb says "Update"
 // in the language the app shows.
-func Ui3055a035f0eb() string { return In(i18n.Locale()).Ui3055a035f0eb() }
+func Ui3055a035f0eb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3055a035f0eb() })
+}
 
 // Ui3055a035f0eb says "Update"
 // in the language of msgs.
@@ -9418,7 +11294,9 @@ func (msgs Messages) Ui3055a035f0eb() string {
 
 // Ui263903dcdfa0 says "Update CODEGRAPH.md navigation"
 // in the language the app shows.
-func Ui263903dcdfa0() string { return In(i18n.Locale()).Ui263903dcdfa0() }
+func Ui263903dcdfa0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui263903dcdfa0() })
+}
 
 // Ui263903dcdfa0 says "Update CODEGRAPH.md navigation"
 // in the language of msgs.
@@ -9428,7 +11306,9 @@ func (msgs Messages) Ui263903dcdfa0() string {
 
 // UiA10debf684ca says "Verify summary and source of update package before applying."
 // in the language the app shows.
-func UiA10debf684ca() string { return In(i18n.Locale()).UiA10debf684ca() }
+func UiA10debf684ca() string {
+	return i18n.Say(func(l string) string { return In(l).UiA10debf684ca() })
+}
 
 // UiA10debf684ca says "Verify summary and source of update package before applying."
 // in the language of msgs.
@@ -9438,7 +11318,9 @@ func (msgs Messages) UiA10debf684ca() string {
 
 // Ui9cac1adaaf5d says "Update map"
 // in the language the app shows.
-func Ui9cac1adaaf5d() string { return In(i18n.Locale()).Ui9cac1adaaf5d() }
+func Ui9cac1adaaf5d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9cac1adaaf5d() })
+}
 
 // Ui9cac1adaaf5d says "Update map"
 // in the language of msgs.
@@ -9448,7 +11330,9 @@ func (msgs Messages) Ui9cac1adaaf5d() string {
 
 // UiEc99e5c45d64 says "Update failed"
 // in the language the app shows.
-func UiEc99e5c45d64() string { return In(i18n.Locale()).UiEc99e5c45d64() }
+func UiEc99e5c45d64() string {
+	return i18n.Say(func(l string) string { return In(l).UiEc99e5c45d64() })
+}
 
 // UiEc99e5c45d64 says "Update failed"
 // in the language of msgs.
@@ -9458,7 +11342,9 @@ func (msgs Messages) UiEc99e5c45d64() string {
 
 // Ui4f2e8a8d4cb3 says "Update failed:"
 // in the language the app shows.
-func Ui4f2e8a8d4cb3() string { return In(i18n.Locale()).Ui4f2e8a8d4cb3() }
+func Ui4f2e8a8d4cb3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4f2e8a8d4cb3() })
+}
 
 // Ui4f2e8a8d4cb3 says "Update failed:"
 // in the language of msgs.
@@ -9468,7 +11354,9 @@ func (msgs Messages) Ui4f2e8a8d4cb3() string {
 
 // UiDdb6246662f9 says "The update has been installed and is exiting; please reopen Ally."
 // in the language the app shows.
-func UiDdb6246662f9() string { return In(i18n.Locale()).UiDdb6246662f9() }
+func UiDdb6246662f9() string {
+	return i18n.Say(func(l string) string { return In(l).UiDdb6246662f9() })
+}
 
 // UiDdb6246662f9 says "The update has been installed and is exiting; please reopen Ally."
 // in the language of msgs.
@@ -9478,7 +11366,9 @@ func (msgs Messages) UiDdb6246662f9() string {
 
 // Ui1c0062b24af8 says "Update news"
 // in the language the app shows.
-func Ui1c0062b24af8() string { return In(i18n.Locale()).Ui1c0062b24af8() }
+func Ui1c0062b24af8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1c0062b24af8() })
+}
 
 // Ui1c0062b24af8 says "Update news"
 // in the language of msgs.
@@ -9488,7 +11378,9 @@ func (msgs Messages) Ui1c0062b24af8() string {
 
 // UiFc55ea182ed4 says "Update progress"
 // in the language the app shows.
-func UiFc55ea182ed4() string { return In(i18n.Locale()).UiFc55ea182ed4() }
+func UiFc55ea182ed4() string {
+	return i18n.Say(func(l string) string { return In(l).UiFc55ea182ed4() })
+}
 
 // UiFc55ea182ed4 says "Update progress"
 // in the language of msgs.
@@ -9498,7 +11390,9 @@ func (msgs Messages) UiFc55ea182ed4() string {
 
 // UiEc40e3dc402b says "Older message (%[1]d block)"
 // in the language the app shows.
-func UiEc40e3dc402b() string { return In(i18n.Locale()).UiEc40e3dc402b() }
+func UiEc40e3dc402b() string {
+	return i18n.Say(func(l string) string { return In(l).UiEc40e3dc402b() })
+}
 
 // UiEc40e3dc402b says "Older message (%[1]d block)"
 // in the language of msgs.
@@ -9508,7 +11402,9 @@ func (msgs Messages) UiEc40e3dc402b() string {
 
 // Ui08779aa9cbf1 says "Add up to 5 pictures"
 // in the language the app shows.
-func Ui08779aa9cbf1() string { return In(i18n.Locale()).Ui08779aa9cbf1() }
+func Ui08779aa9cbf1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui08779aa9cbf1() })
+}
 
 // Ui08779aa9cbf1 says "Add up to 5 pictures"
 // in the language of msgs.
@@ -9518,7 +11414,9 @@ func (msgs Messages) Ui08779aa9cbf1() string {
 
 // Ui82c4aa13b7ca says "Maximize"
 // in the language the app shows.
-func Ui82c4aa13b7ca() string { return In(i18n.Locale()).Ui82c4aa13b7ca() }
+func Ui82c4aa13b7ca() string {
+	return i18n.Say(func(l string) string { return In(l).Ui82c4aa13b7ca() })
+}
 
 // Ui82c4aa13b7ca says "Maximize"
 // in the language of msgs.
@@ -9528,7 +11426,9 @@ func (msgs Messages) Ui82c4aa13b7ca() string {
 
 // UiAc29e57a46f4 says "Minimize"
 // in the language the app shows.
-func UiAc29e57a46f4() string { return In(i18n.Locale()).UiAc29e57a46f4() }
+func UiAc29e57a46f4() string {
+	return i18n.Say(func(l string) string { return In(l).UiAc29e57a46f4() })
+}
 
 // UiAc29e57a46f4 says "Minimize"
 // in the language of msgs.
@@ -9538,7 +11438,9 @@ func (msgs Messages) UiAc29e57a46f4() string {
 
 // Ui39a9046f9c8c says "Recently used"
 // in the language the app shows.
-func Ui39a9046f9c8c() string { return In(i18n.Locale()).Ui39a9046f9c8c() }
+func Ui39a9046f9c8c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui39a9046f9c8c() })
+}
 
 // Ui39a9046f9c8c says "Recently used"
 // in the language of msgs.
@@ -9548,7 +11450,9 @@ func (msgs Messages) Ui39a9046f9c8c() string {
 
 // Ui5b96efc4e53b says "The master is here and I am very happy today."
 // in the language the app shows.
-func Ui5b96efc4e53b() string { return In(i18n.Locale()).Ui5b96efc4e53b() }
+func Ui5b96efc4e53b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5b96efc4e53b() })
+}
 
 // Ui5b96efc4e53b says "The master is here and I am very happy today."
 // in the language of msgs.
@@ -9558,7 +11462,9 @@ func (msgs Messages) Ui5b96efc4e53b() string {
 
 // UiAa2662f02c72 says "Use Tushengtu when there is a reference picture. Maximum 5 PNG/JPEG/WebP, total 20 MiB."
 // in the language the app shows.
-func UiAa2662f02c72() string { return In(i18n.Locale()).UiAa2662f02c72() }
+func UiAa2662f02c72() string {
+	return i18n.Say(func(l string) string { return In(l).UiAa2662f02c72() })
+}
 
 // UiAa2662f02c72 says "Use Tushengtu when there is a reference picture. Maximum 5 PNG/JPEG/WebP, total 20 MiB."
 // in the language of msgs.
@@ -9568,7 +11474,9 @@ func (msgs Messages) UiAa2662f02c72() string {
 
 // UiF6abac866b50 says "When a new version is available, it will be downloaded in the background, and you will be prompted to restart after c…"
 // in the language the app shows.
-func UiF6abac866b50() string { return In(i18n.Locale()).UiF6abac866b50() }
+func UiF6abac866b50() string {
+	return i18n.Say(func(l string) string { return In(l).UiF6abac866b50() })
+}
 
 // UiF6abac866b50 says "When a new version is available, it will be downloaded in the background, and you will be prompted to restart after c…"
 // in the language of msgs.
@@ -9578,7 +11486,9 @@ func (msgs Messages) UiF6abac866b50() string {
 
 // Ui245bcc45943d says "Sometimes inspiration comes when you stop and think about it."
 // in the language the app shows.
-func Ui245bcc45943d() string { return In(i18n.Locale()).Ui245bcc45943d() }
+func Ui245bcc45943d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui245bcc45943d() })
+}
 
 // Ui245bcc45943d says "Sometimes inspiration comes when you stop and think about it."
 // in the language of msgs.
@@ -9588,7 +11498,9 @@ func (msgs Messages) Ui245bcc45943d() string {
 
 // Ui5df7bfb4b708 says "Service name"
 // in the language the app shows.
-func Ui5df7bfb4b708() string { return In(i18n.Locale()).Ui5df7bfb4b708() }
+func Ui5df7bfb4b708() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5df7bfb4b708() })
+}
 
 // Ui5df7bfb4b708 says "Service name"
 // in the language of msgs.
@@ -9598,7 +11510,9 @@ func (msgs Messages) Ui5df7bfb4b708() string {
 
 // Ui258e7e3c1791 says "Server configuration saved"
 // in the language the app shows.
-func Ui258e7e3c1791() string { return In(i18n.Locale()).Ui258e7e3c1791() }
+func Ui258e7e3c1791() string {
+	return i18n.Say(func(l string) string { return In(l).Ui258e7e3c1791() })
+}
 
 // Ui258e7e3c1791 says "Server configuration saved"
 // in the language of msgs.
@@ -9608,7 +11522,9 @@ func (msgs Messages) Ui258e7e3c1791() string {
 
 // Ui15caa07be0d4 says "Service address:"
 // in the language the app shows.
-func Ui15caa07be0d4() string { return In(i18n.Locale()).Ui15caa07be0d4() }
+func Ui15caa07be0d4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui15caa07be0d4() })
+}
 
 // Ui15caa07be0d4 says "Service address:"
 // in the language of msgs.
@@ -9618,7 +11534,9 @@ func (msgs Messages) Ui15caa07be0d4() string {
 
 // UiE96762d0997e says "Service has stopped"
 // in the language the app shows.
-func UiE96762d0997e() string { return In(i18n.Locale()).UiE96762d0997e() }
+func UiE96762d0997e() string {
+	return i18n.Say(func(l string) string { return In(l).UiE96762d0997e() })
+}
 
 // UiE96762d0997e says "Service has stopped"
 // in the language of msgs.
@@ -9628,7 +11546,9 @@ func (msgs Messages) UiE96762d0997e() string {
 
 // UiB53710696b67 says "Service Log"
 // in the language the app shows.
-func UiB53710696b67() string { return In(i18n.Locale()).UiB53710696b67() }
+func UiB53710696b67() string {
+	return i18n.Say(func(l string) string { return In(l).UiB53710696b67() })
+}
 
 // UiB53710696b67 says "Service Log"
 // in the language of msgs.
@@ -9638,7 +11558,9 @@ func (msgs Messages) UiB53710696b67() string {
 
 // Ui42910cbc1cab says "Service Default"
 // in the language the app shows.
-func Ui42910cbc1cab() string { return In(i18n.Locale()).Ui42910cbc1cab() }
+func Ui42910cbc1cab() string {
+	return i18n.Say(func(l string) string { return In(l).Ui42910cbc1cab() })
+}
 
 // Ui42910cbc1cab says "Service Default"
 // in the language of msgs.
@@ -9648,7 +11570,9 @@ func (msgs Messages) Ui42910cbc1cab() string {
 
 // UiDaf96efc3dc8 says "Unsaved files"
 // in the language the app shows.
-func UiDaf96efc3dc8() string { return In(i18n.Locale()).UiDaf96efc3dc8() }
+func UiDaf96efc3dc8() string {
+	return i18n.Say(func(l string) string { return In(l).UiDaf96efc3dc8() })
+}
 
 // UiDaf96efc3dc8 says "Unsaved files"
 // in the language of msgs.
@@ -9658,7 +11582,9 @@ func (msgs Messages) UiDaf96efc3dc8() string {
 
 // Ui5ab69b26eaf8 says "Unnamed model"
 // in the language the app shows.
-func Ui5ab69b26eaf8() string { return In(i18n.Locale()).Ui5ab69b26eaf8() }
+func Ui5ab69b26eaf8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5ab69b26eaf8() })
+}
 
 // Ui5ab69b26eaf8 says "Unnamed model"
 // in the language of msgs.
@@ -9668,7 +11594,9 @@ func (msgs Messages) Ui5ab69b26eaf8() string {
 
 // Ui1457bb74ee49 says "Not found (only search for previous %[1]d MiB)"
 // in the language the app shows.
-func Ui1457bb74ee49() string { return In(i18n.Locale()).Ui1457bb74ee49() }
+func Ui1457bb74ee49() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1457bb74ee49() })
+}
 
 // Ui1457bb74ee49 says "Not found (only search for previous %[1]d MiB)"
 // in the language of msgs.
@@ -9678,7 +11606,9 @@ func (msgs Messages) Ui1457bb74ee49() string {
 
 // Ui7ea6a81a8b32 says "Not found (too many regular candidates, search has been truncated)"
 // in the language the app shows.
-func Ui7ea6a81a8b32() string { return In(i18n.Locale()).Ui7ea6a81a8b32() }
+func Ui7ea6a81a8b32() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7ea6a81a8b32() })
+}
 
 // Ui7ea6a81a8b32 says "Not found (too many regular candidates, search has been truncated)"
 // in the language of msgs.
@@ -9688,7 +11618,9 @@ func (msgs Messages) Ui7ea6a81a8b32() string {
 
 // UiC1f658373079 says "Not logged in"
 // in the language the app shows.
-func UiC1f658373079() string { return In(i18n.Locale()).UiC1f658373079() }
+func UiC1f658373079() string {
+	return i18n.Say(func(l string) string { return In(l).UiC1f658373079() })
+}
 
 // UiC1f658373079 says "Not logged in"
 // in the language of msgs.
@@ -9698,7 +11630,9 @@ func (msgs Messages) UiC1f658373079() string {
 
 // Ui2f5f1d6fbfb0 says "Not set"
 // in the language the app shows.
-func Ui2f5f1d6fbfb0() string { return In(i18n.Locale()).Ui2f5f1d6fbfb0() }
+func Ui2f5f1d6fbfb0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2f5f1d6fbfb0() })
+}
 
 // Ui2f5f1d6fbfb0 says "Not set"
 // in the language of msgs.
@@ -9708,7 +11642,9 @@ func (msgs Messages) Ui2f5f1d6fbfb0() string {
 
 // Ui2e158f4ceb50 says "No background image set"
 // in the language the app shows.
-func Ui2e158f4ceb50() string { return In(i18n.Locale()).Ui2e158f4ceb50() }
+func Ui2e158f4ceb50() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2e158f4ceb50() })
+}
 
 // Ui2e158f4ceb50 says "No background image set"
 // in the language of msgs.
@@ -9718,7 +11654,9 @@ func (msgs Messages) Ui2e158f4ceb50() string {
 
 // Ui62cdc8713bcf says "Not running"
 // in the language the app shows.
-func Ui62cdc8713bcf() string { return In(i18n.Locale()).Ui62cdc8713bcf() }
+func Ui62cdc8713bcf() string {
+	return i18n.Say(func(l string) string { return In(l).Ui62cdc8713bcf() })
+}
 
 // Ui62cdc8713bcf says "Not running"
 // in the language of msgs.
@@ -9728,7 +11666,9 @@ func (msgs Messages) Ui62cdc8713bcf() string {
 
 // Ui3d52574ce150 says "Not connected"
 // in the language the app shows.
-func Ui3d52574ce150() string { return In(i18n.Locale()).Ui3d52574ce150() }
+func Ui3d52574ce150() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3d52574ce150() })
+}
 
 // Ui3d52574ce150 says "Not connected"
 // in the language of msgs.
@@ -9738,7 +11678,9 @@ func (msgs Messages) Ui3d52574ce150() string {
 
 // UiAabb54158c84 says "No workspace selected"
 // in the language the app shows.
-func UiAabb54158c84() string { return In(i18n.Locale()).UiAabb54158c84() }
+func UiAabb54158c84() string {
+	return i18n.Say(func(l string) string { return In(l).UiAabb54158c84() })
+}
 
 // UiAabb54158c84 says "No workspace selected"
 // in the language of msgs.
@@ -9748,7 +11690,9 @@ func (msgs Messages) UiAabb54158c84() string {
 
 // Ui9bb63745df8f says "No model selected"
 // in the language the app shows.
-func Ui9bb63745df8f() string { return In(i18n.Locale()).Ui9bb63745df8f() }
+func Ui9bb63745df8f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9bb63745df8f() })
+}
 
 // Ui9bb63745df8f says "No model selected"
 // in the language of msgs.
@@ -9758,7 +11702,9 @@ func (msgs Messages) Ui9bb63745df8f() string {
 
 // UiC24dbb02c63b says "Base URL not configured"
 // in the language the app shows.
-func UiC24dbb02c63b() string { return In(i18n.Locale()).UiC24dbb02c63b() }
+func UiC24dbb02c63b() string {
+	return i18n.Say(func(l string) string { return In(l).UiC24dbb02c63b() })
+}
 
 // UiC24dbb02c63b says "Base URL not configured"
 // in the language of msgs.
@@ -9768,7 +11714,9 @@ func (msgs Messages) UiC24dbb02c63b() string {
 
 // UiD3b0129abc69 says "Local ASR (OpenAI format)"
 // in the language the app shows.
-func UiD3b0129abc69() string { return In(i18n.Locale()).UiD3b0129abc69() }
+func UiD3b0129abc69() string {
+	return i18n.Say(func(l string) string { return In(l).UiD3b0129abc69() })
+}
 
 // UiD3b0129abc69 says "Local ASR (OpenAI format)"
 // in the language of msgs.
@@ -9778,7 +11726,9 @@ func (msgs Messages) UiD3b0129abc69() string {
 
 // Ui2fbee191632d says "Local Services"
 // in the language the app shows.
-func Ui2fbee191632d() string { return In(i18n.Locale()).Ui2fbee191632d() }
+func Ui2fbee191632d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2fbee191632d() })
+}
 
 // Ui2fbee191632d says "Local Services"
 // in the language of msgs.
@@ -9788,7 +11738,9 @@ func (msgs Messages) Ui2fbee191632d() string {
 
 // UiDac73efe793d says "Local clipping context, no model adjustment"
 // in the language the app shows.
-func UiDac73efe793d() string { return In(i18n.Locale()).UiDac73efe793d() }
+func UiDac73efe793d() string {
+	return i18n.Say(func(l string) string { return In(l).UiDac73efe793d() })
+}
 
 // UiDac73efe793d says "Local clipping context, no model adjustment"
 // in the language of msgs.
@@ -9798,7 +11750,9 @@ func (msgs Messages) UiDac73efe793d() string {
 
 // Ui45972fa75102 says "Preserve the latest complete task; older tools keep only purpose and result metadata. Remove old reasoning without ca…"
 // in the language the app shows.
-func Ui45972fa75102() string { return In(i18n.Locale()).Ui45972fa75102() }
+func Ui45972fa75102() string {
+	return i18n.Say(func(l string) string { return In(l).Ui45972fa75102() })
+}
 
 // Ui45972fa75102 says "Preserve the latest complete task; older tools keep only purpose and result metadata. Remove old reasoning without ca…"
 // in the language of msgs.
@@ -9808,7 +11762,9 @@ func (msgs Messages) Ui45972fa75102() string {
 
 // UiFcdc66e32274 says "Local cropping (return to summary if necessary)"
 // in the language the app shows.
-func UiFcdc66e32274() string { return In(i18n.Locale()).UiFcdc66e32274() }
+func UiFcdc66e32274() string {
+	return i18n.Say(func(l string) string { return In(l).UiFcdc66e32274() })
+}
 
 // UiFcdc66e32274 says "Local cropping (return to summary if necessary)"
 // in the language of msgs.
@@ -9818,7 +11774,9 @@ func (msgs Messages) UiFcdc66e32274() string {
 
 // Ui7d8b080fac0c says "The local account has been logged out and the remote authorization has not been revoked."
 // in the language the app shows.
-func Ui7d8b080fac0c() string { return In(i18n.Locale()).Ui7d8b080fac0c() }
+func Ui7d8b080fac0c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7d8b080fac0c() })
+}
 
 // Ui7d8b080fac0c says "The local account has been logged out and the remote authorization has not been revoked."
 // in the language of msgs.
@@ -9828,7 +11786,9 @@ func (msgs Messages) Ui7d8b080fac0c() string {
 
 // UiBa437ecbf0a3 says "Local path"
 // in the language the app shows.
-func UiBa437ecbf0a3() string { return In(i18n.Locale()).UiBa437ecbf0a3() }
+func UiBa437ecbf0a3() string {
+	return i18n.Say(func(l string) string { return In(l).UiBa437ecbf0a3() })
+}
 
 // UiBa437ecbf0a3 says "Local path"
 // in the language of msgs.
@@ -9838,7 +11798,9 @@ func (msgs Messages) UiBa437ecbf0a3() string {
 
 // Ui258e2d5769ce says "Doesn’t exist"
 // in the language the app shows.
-func Ui258e2d5769ce() string { return In(i18n.Locale()).Ui258e2d5769ce() }
+func Ui258e2d5769ce() string {
+	return i18n.Say(func(l string) string { return In(l).Ui258e2d5769ce() })
+}
 
 // Ui258e2d5769ce says "Doesn’t exist"
 // in the language of msgs.
@@ -9848,7 +11810,9 @@ func (msgs Messages) Ui258e2d5769ce() string {
 
 // Ui0eeecd26f2ba says "This month"
 // in the language the app shows.
-func Ui0eeecd26f2ba() string { return In(i18n.Locale()).Ui0eeecd26f2ba() }
+func Ui0eeecd26f2ba() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0eeecd26f2ba() })
+}
 
 // Ui0eeecd26f2ba says "This month"
 // in the language of msgs.
@@ -9858,7 +11822,9 @@ func (msgs Messages) Ui0eeecd26f2ba() string {
 
 // UiD8a68611ae2a says "This machine is password-free"
 // in the language the app shows.
-func UiD8a68611ae2a() string { return In(i18n.Locale()).UiD8a68611ae2a() }
+func UiD8a68611ae2a() string {
+	return i18n.Say(func(l string) string { return In(l).UiD8a68611ae2a() })
+}
 
 // UiD8a68611ae2a says "This machine is password-free"
 // in the language of msgs.
@@ -9868,7 +11834,9 @@ func (msgs Messages) UiD8a68611ae2a() string {
 
 // UiD228d227d9a2 says "This recording has ended"
 // in the language the app shows.
-func UiD228d227d9a2() string { return In(i18n.Locale()).UiD228d227d9a2() }
+func UiD228d227d9a2() string {
+	return i18n.Say(func(l string) string { return In(l).UiD228d227d9a2() })
+}
 
 // UiD228d227d9a2 says "This recording has ended"
 // in the language of msgs.
@@ -9878,7 +11846,9 @@ func (msgs Messages) UiD228d227d9a2() string {
 
 // UiC4bef1b5cec7 says "This update"
 // in the language the app shows.
-func UiC4bef1b5cec7() string { return In(i18n.Locale()).UiC4bef1b5cec7() }
+func UiC4bef1b5cec7() string {
+	return i18n.Say(func(l string) string { return In(l).UiC4bef1b5cec7() })
+}
 
 // UiC4bef1b5cec7 says "This update"
 // in the language of msgs.
@@ -9888,7 +11858,9 @@ func (msgs Messages) UiC4bef1b5cec7() string {
 
 // Ui96eedfe52653 says "This round is starting, please add again later."
 // in the language the app shows.
-func Ui96eedfe52653() string { return In(i18n.Locale()).Ui96eedfe52653() }
+func Ui96eedfe52653() string {
+	return i18n.Say(func(l string) string { return In(l).Ui96eedfe52653() })
+}
 
 // Ui96eedfe52653 says "This round is starting, please add again later."
 // in the language of msgs.
@@ -9898,7 +11870,9 @@ func (msgs Messages) Ui96eedfe52653() string {
 
 // Ui17f2d10ed619 says "Time taken for this round"
 // in the language the app shows.
-func Ui17f2d10ed619() string { return In(i18n.Locale()).Ui17f2d10ed619() }
+func Ui17f2d10ed619() string {
+	return i18n.Say(func(l string) string { return In(l).Ui17f2d10ed619() })
+}
 
 // Ui17f2d10ed619 says "Time taken for this round"
 // in the language of msgs.
@@ -9908,7 +11882,9 @@ func (msgs Messages) Ui17f2d10ed619() string {
 
 // Ui978cbca6265d says "Permissions"
 // in the language the app shows.
-func Ui978cbca6265d() string { return In(i18n.Locale()).Ui978cbca6265d() }
+func Ui978cbca6265d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui978cbca6265d() })
+}
 
 // Ui978cbca6265d says "Permissions"
 // in the language of msgs.
@@ -9918,7 +11894,9 @@ func (msgs Messages) Ui978cbca6265d() string {
 
 // Ui52283028470b says "Permission: Network "
 // in the language the app shows.
-func Ui52283028470b() string { return In(i18n.Locale()).Ui52283028470b() }
+func Ui52283028470b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui52283028470b() })
+}
 
 // Ui52283028470b says "Permission: Network "
 // in the language of msgs.
@@ -9928,7 +11906,9 @@ func (msgs Messages) Ui52283028470b() string {
 
 // UiA488e93d69cc says "Source"
 // in the language the app shows.
-func UiA488e93d69cc() string { return In(i18n.Locale()).UiA488e93d69cc() }
+func UiA488e93d69cc() string {
+	return i18n.Say(func(l string) string { return In(l).UiA488e93d69cc() })
+}
 
 // UiA488e93d69cc says "Source"
 // in the language of msgs.
@@ -9938,7 +11918,9 @@ func (msgs Messages) UiA488e93d69cc() string {
 
 // Ui14ac182c4557 says "Release the shortcut key to end"
 // in the language the app shows.
-func Ui14ac182c4557() string { return In(i18n.Locale()).Ui14ac182c4557() }
+func Ui14ac182c4557() string {
+	return i18n.Say(func(l string) string { return In(l).Ui14ac182c4557() })
+}
 
 // Ui14ac182c4557 says "Release the shortcut key to end"
 // in the language of msgs.
@@ -9948,7 +11930,9 @@ func (msgs Messages) Ui14ac182c4557() string {
 
 // UiDb8db0530432 says "View"
 // in the language the app shows.
-func UiDb8db0530432() string { return In(i18n.Locale()).UiDb8db0530432() }
+func UiDb8db0530432() string {
+	return i18n.Say(func(l string) string { return In(l).UiDb8db0530432() })
+}
 
 // UiDb8db0530432 says "View"
 // in the language of msgs.
@@ -9958,7 +11942,9 @@ func (msgs Messages) UiDb8db0530432() string {
 
 // Ui9dac028e1043 says "View Git changes"
 // in the language the app shows.
-func Ui9dac028e1043() string { return In(i18n.Locale()).Ui9dac028e1043() }
+func Ui9dac028e1043() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9dac028e1043() })
+}
 
 // Ui9dac028e1043 says "View Git changes"
 // in the language of msgs.
@@ -9968,7 +11954,9 @@ func (msgs Messages) Ui9dac028e1043() string {
 
 // UiD9e30d963053 says "View SKILL.md content"
 // in the language the app shows.
-func UiD9e30d963053() string { return In(i18n.Locale()).UiD9e30d963053() }
+func UiD9e30d963053() string {
+	return i18n.Say(func(l string) string { return In(l).UiD9e30d963053() })
+}
 
 // UiD9e30d963053 says "View SKILL.md content"
 // in the language of msgs.
@@ -9978,7 +11966,9 @@ func (msgs Messages) UiD9e30d963053() string {
 
 // UiB3a216961d13 says "View/switch historical conversations"
 // in the language the app shows.
-func UiB3a216961d13() string { return In(i18n.Locale()).UiB3a216961d13() }
+func UiB3a216961d13() string {
+	return i18n.Say(func(l string) string { return In(l).UiB3a216961d13() })
+}
 
 // UiB3a216961d13 says "View/switch historical conversations"
 // in the language of msgs.
@@ -9988,7 +11978,9 @@ func (msgs Messages) UiB3a216961d13() string {
 
 // UiD7edb46dc9a9 says "View supplier documentation"
 // in the language the app shows.
-func UiD7edb46dc9a9() string { return In(i18n.Locale()).UiD7edb46dc9a9() }
+func UiD7edb46dc9a9() string {
+	return i18n.Say(func(l string) string { return In(l).UiD7edb46dc9a9() })
+}
 
 // UiD7edb46dc9a9 says "View supplier documentation"
 // in the language of msgs.
@@ -9998,7 +11990,9 @@ func (msgs Messages) UiD7edb46dc9a9() string {
 
 // Ui96625878bb4d says "View available skills"
 // in the language the app shows.
-func Ui96625878bb4d() string { return In(i18n.Locale()).Ui96625878bb4d() }
+func Ui96625878bb4d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui96625878bb4d() })
+}
 
 // Ui96625878bb4d says "View available skills"
 // in the language of msgs.
@@ -10008,7 +12002,9 @@ func (msgs Messages) Ui96625878bb4d() string {
 
 // Ui35fdde0f00c4 says "View and switch historical conversations"
 // in the language the app shows.
-func Ui35fdde0f00c4() string { return In(i18n.Locale()).Ui35fdde0f00c4() }
+func Ui35fdde0f00c4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui35fdde0f00c4() })
+}
 
 // Ui35fdde0f00c4 says "View and switch historical conversations"
 // in the language of msgs.
@@ -10018,7 +12014,9 @@ func (msgs Messages) Ui35fdde0f00c4() string {
 
 // Ui7e972b88f068 says "View chart"
 // in the language the app shows.
-func Ui7e972b88f068() string { return In(i18n.Locale()).Ui7e972b88f068() }
+func Ui7e972b88f068() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7e972b88f068() })
+}
 
 // Ui7e972b88f068 says "View chart"
 // in the language of msgs.
@@ -10028,7 +12026,9 @@ func (msgs Messages) Ui7e972b88f068() string {
 
 // Ui6b39cb560eda says "Check package usage"
 // in the language the app shows.
-func Ui6b39cb560eda() string { return In(i18n.Locale()).Ui6b39cb560eda() }
+func Ui6b39cb560eda() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6b39cb560eda() })
+}
 
 // Ui6b39cb560eda says "Check package usage"
 // in the language of msgs.
@@ -10038,7 +12038,9 @@ func (msgs Messages) Ui6b39cb560eda() string {
 
 // UiC729cf91619e says "Check the favorability score"
 // in the language the app shows.
-func UiC729cf91619e() string { return In(i18n.Locale()).UiC729cf91619e() }
+func UiC729cf91619e() string {
+	return i18n.Say(func(l string) string { return In(l).UiC729cf91619e() })
+}
 
 // UiC729cf91619e says "Check the favorability score"
 // in the language of msgs.
@@ -10048,7 +12050,9 @@ func (msgs Messages) UiC729cf91619e() string {
 
 // Ui3edb3ad95f9b says "View full log"
 // in the language the app shows.
-func Ui3edb3ad95f9b() string { return In(i18n.Locale()).Ui3edb3ad95f9b() }
+func Ui3edb3ad95f9b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3edb3ad95f9b() })
+}
 
 // Ui3edb3ad95f9b says "View full log"
 // in the language of msgs.
@@ -10058,7 +12062,9 @@ func (msgs Messages) Ui3edb3ad95f9b() string {
 
 // UiF22ac5fce734 says "View skills"
 // in the language the app shows.
-func UiF22ac5fce734() string { return In(i18n.Locale()).UiF22ac5fce734() }
+func UiF22ac5fce734() string {
+	return i18n.Say(func(l string) string { return In(l).UiF22ac5fce734() })
+}
 
 // UiF22ac5fce734 says "View skills"
 // in the language of msgs.
@@ -10068,7 +12074,9 @@ func (msgs Messages) UiF22ac5fce734() string {
 
 // UiBd50eff4af46 says "View update log"
 // in the language the app shows.
-func UiBd50eff4af46() string { return In(i18n.Locale()).UiBd50eff4af46() }
+func UiBd50eff4af46() string {
+	return i18n.Say(func(l string) string { return In(l).UiBd50eff4af46() })
+}
 
 // UiBd50eff4af46 says "View update log"
 // in the language of msgs.
@@ -10078,7 +12086,9 @@ func (msgs Messages) UiBd50eff4af46() string {
 
 // Ui13d4df8bf58a says "View source code and license"
 // in the language the app shows.
-func Ui13d4df8bf58a() string { return In(i18n.Locale()).Ui13d4df8bf58a() }
+func Ui13d4df8bf58a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui13d4df8bf58a() })
+}
 
 // Ui13d4df8bf58a says "View source code and license"
 // in the language of msgs.
@@ -10088,7 +12098,9 @@ func (msgs Messages) Ui13d4df8bf58a() string {
 
 // Ui921c3b62f1f7 says "View source code"
 // in the language the app shows.
-func Ui921c3b62f1f7() string { return In(i18n.Locale()).Ui921c3b62f1f7() }
+func Ui921c3b62f1f7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui921c3b62f1f7() })
+}
 
 // Ui921c3b62f1f7 says "View source code"
 // in the language of msgs.
@@ -10098,7 +12110,9 @@ func (msgs Messages) Ui921c3b62f1f7() string {
 
 // Ui910c51566448 says "View source of material"
 // in the language the app shows.
-func Ui910c51566448() string { return In(i18n.Locale()).Ui910c51566448() }
+func Ui910c51566448() string {
+	return i18n.Say(func(l string) string { return In(l).Ui910c51566448() })
+}
 
 // Ui910c51566448 says "View source of material"
 // in the language of msgs.
@@ -10108,7 +12122,9 @@ func (msgs Messages) Ui910c51566448() string {
 
 // Ui7cf1f7b4e648 says "Identifier · "
 // in the language the app shows.
-func Ui7cf1f7b4e648() string { return In(i18n.Locale()).Ui7cf1f7b4e648() }
+func Ui7cf1f7b4e648() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7cf1f7b4e648() })
+}
 
 // Ui7cf1f7b4e648 says "Identifier · "
 // in the language of msgs.
@@ -10118,7 +12134,9 @@ func (msgs Messages) Ui7cf1f7b4e648() string {
 
 // Ui8de25ffbe31c says "Title bar sidebar area"
 // in the language the app shows.
-func Ui8de25ffbe31c() string { return In(i18n.Locale()).Ui8de25ffbe31c() }
+func Ui8de25ffbe31c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8de25ffbe31c() })
+}
 
 // Ui8de25ffbe31c says "Title bar sidebar area"
 // in the language of msgs.
@@ -10128,7 +12146,9 @@ func (msgs Messages) Ui8de25ffbe31c() string {
 
 // UiF203a7fab35c says "Checksum"
 // in the language the app shows.
-func UiF203a7fab35c() string { return In(i18n.Locale()).UiF203a7fab35c() }
+func UiF203a7fab35c() string {
+	return i18n.Say(func(l string) string { return In(l).UiF203a7fab35c() })
+}
 
 // UiF203a7fab35c says "Checksum"
 // in the language of msgs.
@@ -10138,7 +12158,9 @@ func (msgs Messages) UiF203a7fab35c() string {
 
 // UiBcdf7a3c3b22 says "Core tools are always available."
 // in the language the app shows.
-func UiBcdf7a3c3b22() string { return In(i18n.Locale()).UiBcdf7a3c3b22() }
+func UiBcdf7a3c3b22() string {
+	return i18n.Say(func(l string) string { return In(l).UiBcdf7a3c3b22() })
+}
 
 // UiBcdf7a3c3b22 says "Core tools are always available."
 // in the language of msgs.
@@ -10148,7 +12170,9 @@ func (msgs Messages) UiBcdf7a3c3b22() string {
 
 // Ui63eb129438ed says "Core tools, cannot be deactivated"
 // in the language the app shows.
-func Ui63eb129438ed() string { return In(i18n.Locale()).Ui63eb129438ed() }
+func Ui63eb129438ed() string {
+	return i18n.Say(func(l string) string { return In(l).Ui63eb129438ed() })
+}
 
 // Ui63eb129438ed says "Core tools, cannot be deactivated"
 // in the language of msgs.
@@ -10158,7 +12182,9 @@ func (msgs Messages) Ui63eb129438ed() string {
 
 // Ui5f7482df88a3 says "Desktop pet"
 // in the language the app shows.
-func Ui5f7482df88a3() string { return In(i18n.Locale()).Ui5f7482df88a3() }
+func Ui5f7482df88a3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5f7482df88a3() })
+}
 
 // Ui5f7482df88a3 says "Desktop pet"
 // in the language of msgs.
@@ -10168,7 +12194,9 @@ func (msgs Messages) Ui5f7482df88a3() string {
 
 // UiAb9426799f8a says "Check for new versions and view the change log."
 // in the language the app shows.
-func UiAb9426799f8a() string { return In(i18n.Locale()).UiAb9426799f8a() }
+func UiAb9426799f8a() string {
+	return i18n.Say(func(l string) string { return In(l).UiAb9426799f8a() })
+}
 
 // UiAb9426799f8a says "Check for new versions and view the change log."
 // in the language of msgs.
@@ -10178,7 +12206,9 @@ func (msgs Messages) UiAb9426799f8a() string {
 
 // Ui7f68ebad19ba says "Check for updates"
 // in the language the app shows.
-func Ui7f68ebad19ba() string { return In(i18n.Locale()).Ui7f68ebad19ba() }
+func Ui7f68ebad19ba() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7f68ebad19ba() })
+}
 
 // Ui7f68ebad19ba says "Check for updates"
 // in the language of msgs.
@@ -10188,7 +12218,9 @@ func (msgs Messages) Ui7f68ebad19ba() string {
 
 // Ui56ca614669a9 says "Failed to check for updates:"
 // in the language the app shows.
-func Ui56ca614669a9() string { return In(i18n.Locale()).Ui56ca614669a9() }
+func Ui56ca614669a9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui56ca614669a9() })
+}
 
 // Ui56ca614669a9 says "Failed to check for updates:"
 // in the language of msgs.
@@ -10198,7 +12230,9 @@ func (msgs Messages) Ui56ca614669a9() string {
 
 // Ui1eaf3fc8005f says "PAC auto-configuration is detected, but the current version does not execute PAC scripts yet."
 // in the language the app shows.
-func Ui1eaf3fc8005f() string { return In(i18n.Locale()).Ui1eaf3fc8005f() }
+func Ui1eaf3fc8005f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1eaf3fc8005f() })
+}
 
 // Ui1eaf3fc8005f says "PAC auto-configuration is detected, but the current version does not execute PAC scripts yet."
 // in the language of msgs.
@@ -10208,7 +12242,9 @@ func (msgs Messages) Ui1eaf3fc8005f() string {
 
 // Ui06796c8d95a1 says "Detect system proxy"
 // in the language the app shows.
-func Ui06796c8d95a1() string { return In(i18n.Locale()).Ui06796c8d95a1() }
+func Ui06796c8d95a1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui06796c8d95a1() })
+}
 
 // Ui06796c8d95a1 says "Detect system proxy"
 // in the language of msgs.
@@ -10218,7 +12254,9 @@ func (msgs Messages) Ui06796c8d95a1() string {
 
 // Ui3bfbf21e2f00 says "Forest"
 // in the language the app shows.
-func Ui3bfbf21e2f00() string { return In(i18n.Locale()).Ui3bfbf21e2f00() }
+func Ui3bfbf21e2f00() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3bfbf21e2f00() })
+}
 
 // Ui3bfbf21e2f00 says "Forest"
 // in the language of msgs.
@@ -10228,7 +12266,9 @@ func (msgs Messages) Ui3bfbf21e2f00() string {
 
 // UiC98e118e0a43 says "Model"
 // in the language the app shows.
-func UiC98e118e0a43() string { return In(i18n.Locale()).UiC98e118e0a43() }
+func UiC98e118e0a43() string {
+	return i18n.Say(func(l string) string { return In(l).UiC98e118e0a43() })
+}
 
 // UiC98e118e0a43 says "Model"
 // in the language of msgs.
@@ -10238,7 +12278,9 @@ func (msgs Messages) UiC98e118e0a43() string {
 
 // Ui2333a9aacf6b says "Model A"
 // in the language the app shows.
-func Ui2333a9aacf6b() string { return In(i18n.Locale()).Ui2333a9aacf6b() }
+func Ui2333a9aacf6b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2333a9aacf6b() })
+}
 
 // Ui2333a9aacf6b says "Model A"
 // in the language of msgs.
@@ -10248,7 +12290,9 @@ func (msgs Messages) Ui2333a9aacf6b() string {
 
 // Ui0ccf72c153c1 says "Models · This Month"
 // in the language the app shows.
-func Ui0ccf72c153c1() string { return In(i18n.Locale()).Ui0ccf72c153c1() }
+func Ui0ccf72c153c1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0ccf72c153c1() })
+}
 
 // Ui0ccf72c153c1 says "Models · This Month"
 // in the language of msgs.
@@ -10258,7 +12302,9 @@ func (msgs Messages) Ui0ccf72c153c1() string {
 
 // Ui40f85eefb757 says "Models · Last 7 days"
 // in the language the app shows.
-func Ui40f85eefb757() string { return In(i18n.Locale()).Ui40f85eefb757() }
+func Ui40f85eefb757() string {
+	return i18n.Say(func(l string) string { return In(l).Ui40f85eefb757() })
+}
 
 // Ui40f85eefb757 says "Models · Last 7 days"
 // in the language of msgs.
@@ -10268,7 +12314,9 @@ func (msgs Messages) Ui40f85eefb757() string {
 
 // UiEa4bf042d1bc says "Model list"
 // in the language the app shows.
-func UiEa4bf042d1bc() string { return In(i18n.Locale()).UiEa4bf042d1bc() }
+func UiEa4bf042d1bc() string {
+	return i18n.Say(func(l string) string { return In(l).UiEa4bf042d1bc() })
+}
 
 // UiEa4bf042d1bc says "Model list"
 // in the language of msgs.
@@ -10278,7 +12326,9 @@ func (msgs Messages) UiEa4bf042d1bc() string {
 
 // Ui90bd954a5853 says "Model name"
 // in the language the app shows.
-func Ui90bd954a5853() string { return In(i18n.Locale()).Ui90bd954a5853() }
+func Ui90bd954a5853() string {
+	return i18n.Say(func(l string) string { return In(l).Ui90bd954a5853() })
+}
 
 // Ui90bd954a5853 says "Model name"
 // in the language of msgs.
@@ -10288,7 +12338,9 @@ func (msgs Messages) Ui90bd954a5853() string {
 
 // UiB2fd936b6a54 says "The model no longer exists, please refresh the list"
 // in the language the app shows.
-func UiB2fd936b6a54() string { return In(i18n.Locale()).UiB2fd936b6a54() }
+func UiB2fd936b6a54() string {
+	return i18n.Say(func(l string) string { return In(l).UiB2fd936b6a54() })
+}
 
 // UiB2fd936b6a54 says "The model no longer exists, please refresh the list"
 // in the language of msgs.
@@ -10298,7 +12350,9 @@ func (msgs Messages) UiB2fd936b6a54() string {
 
 // Ui31ebdbfa17b8 says "Model has been saved"
 // in the language the app shows.
-func Ui31ebdbfa17b8() string { return In(i18n.Locale()).Ui31ebdbfa17b8() }
+func Ui31ebdbfa17b8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui31ebdbfa17b8() })
+}
 
 // Ui31ebdbfa17b8 says "Model has been saved"
 // in the language of msgs.
@@ -10308,7 +12362,9 @@ func (msgs Messages) Ui31ebdbfa17b8() string {
 
 // UiDf82cf644d5a says "The model has been modified or deleted, please refresh and try again."
 // in the language the app shows.
-func UiDf82cf644d5a() string { return In(i18n.Locale()).UiDf82cf644d5a() }
+func UiDf82cf644d5a() string {
+	return i18n.Say(func(l string) string { return In(l).UiDf82cf644d5a() })
+}
 
 // UiDf82cf644d5a says "The model has been modified or deleted, please refresh and try again."
 // in the language of msgs.
@@ -10318,7 +12374,9 @@ func (msgs Messages) UiDf82cf644d5a() string {
 
 // Ui487b8c76a84f says "The background process started by the model through the service tool will appear here."
 // in the language the app shows.
-func Ui487b8c76a84f() string { return In(i18n.Locale()).Ui487b8c76a84f() }
+func Ui487b8c76a84f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui487b8c76a84f() })
+}
 
 // Ui487b8c76a84f says "The background process started by the model through the service tool will appear here."
 // in the language of msgs.
@@ -10328,7 +12386,9 @@ func (msgs Messages) Ui487b8c76a84f() string {
 
 // Ui2a845bd8e225 says "Model:"
 // in the language the app shows.
-func Ui2a845bd8e225() string { return In(i18n.Locale()).Ui2a845bd8e225() }
+func Ui2a845bd8e225() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2a845bd8e225() })
+}
 
 // Ui2a845bd8e225 says "Model:"
 // in the language of msgs.
@@ -10338,7 +12398,9 @@ func (msgs Messages) Ui2a845bd8e225() string {
 
 // Ui47a270081ab2 says "Mode"
 // in the language the app shows.
-func Ui47a270081ab2() string { return In(i18n.Locale()).Ui47a270081ab2() }
+func Ui47a270081ab2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui47a270081ab2() })
+}
 
 // Ui47a270081ab2 says "Mode"
 // in the language of msgs.
@@ -10348,7 +12410,9 @@ func (msgs Messages) Ui47a270081ab2() string {
 
 // Ui1f76ceae5d44 says "Secondary text"
 // in the language the app shows.
-func Ui1f76ceae5d44() string { return In(i18n.Locale()).Ui1f76ceae5d44() }
+func Ui1f76ceae5d44() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1f76ceae5d44() })
+}
 
 // Ui1f76ceae5d44 says "Secondary text"
 // in the language of msgs.
@@ -10358,7 +12422,9 @@ func (msgs Messages) Ui1f76ceae5d44() string {
 
 // Ui662706f3476d says "Welcome page avatar"
 // in the language the app shows.
-func Ui662706f3476d() string { return In(i18n.Locale()).Ui662706f3476d() }
+func Ui662706f3476d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui662706f3476d() })
+}
 
 // Ui662706f3476d says "Welcome page avatar"
 // in the language of msgs.
@@ -10368,7 +12434,9 @@ func (msgs Messages) Ui662706f3476d() string {
 
 // Ui7fa9edb7caf9 says "Welcome avatar"
 // in the language the app shows.
-func Ui7fa9edb7caf9() string { return In(i18n.Locale()).Ui7fa9edb7caf9() }
+func Ui7fa9edb7caf9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7fa9edb7caf9() })
+}
 
 // Ui7fa9edb7caf9 says "Welcome avatar"
 // in the language of msgs.
@@ -10378,7 +12446,9 @@ func (msgs Messages) Ui7fa9edb7caf9() string {
 
 // Ui8f57b7dc0de8 says "Welcome page image material signature"
 // in the language the app shows.
-func Ui8f57b7dc0de8() string { return In(i18n.Locale()).Ui8f57b7dc0de8() }
+func Ui8f57b7dc0de8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8f57b7dc0de8() })
+}
 
 // Ui8f57b7dc0de8 says "Welcome page image material signature"
 // in the language of msgs.
@@ -10388,7 +12458,9 @@ func (msgs Messages) Ui8f57b7dc0de8() string {
 
 // Ui08bca5c80a6b says "The welcome page vertical painting uses the original project materials, and the license is CC BY-NC-SA 4.0: Attributi…"
 // in the language the app shows.
-func Ui08bca5c80a6b() string { return In(i18n.Locale()).Ui08bca5c80a6b() }
+func Ui08bca5c80a6b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui08bca5c80a6b() })
+}
 
 // Ui08bca5c80a6b says "The welcome page vertical painting uses the original project materials, and the license is CC BY-NC-SA 4.0: Attributi…"
 // in the language of msgs.
@@ -10398,7 +12470,9 @@ func (msgs Messages) Ui08bca5c80a6b() string {
 
 // Ui30883b1deb90 says "The regular expression is wrong"
 // in the language the app shows.
-func Ui30883b1deb90() string { return In(i18n.Locale()).Ui30883b1deb90() }
+func Ui30883b1deb90() string {
+	return i18n.Say(func(l string) string { return In(l).Ui30883b1deb90() })
+}
 
 // Ui30883b1deb90 says "The regular expression is wrong"
 // in the language of msgs.
@@ -10408,7 +12482,9 @@ func (msgs Messages) Ui30883b1deb90() string {
 
 // UiB2857363096f says "Downloading updates…"
 // in the language the app shows.
-func UiB2857363096f() string { return In(i18n.Locale()).UiB2857363096f() }
+func UiB2857363096f() string {
+	return i18n.Say(func(l string) string { return In(l).UiB2857363096f() })
+}
 
 // UiB2857363096f says "Downloading updates…"
 // in the language of msgs.
@@ -10418,7 +12494,9 @@ func (msgs Messages) UiB2857363096f() string {
 
 // Ui45601160483a says "in use "
 // in the language the app shows.
-func Ui45601160483a() string { return In(i18n.Locale()).Ui45601160483a() }
+func Ui45601160483a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui45601160483a() })
+}
 
 // Ui45601160483a says "in use "
 // in the language of msgs.
@@ -10428,7 +12506,9 @@ func (msgs Messages) Ui45601160483a() string {
 
 // Ui120a97c6e89e says "Saving session and settings…"
 // in the language the app shows.
-func Ui120a97c6e89e() string { return In(i18n.Locale()).Ui120a97c6e89e() }
+func Ui120a97c6e89e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui120a97c6e89e() })
+}
 
 // Ui120a97c6e89e says "Saving session and settings…"
 // in the language of msgs.
@@ -10438,7 +12518,9 @@ func (msgs Messages) Ui120a97c6e89e() string {
 
 // Ui8ee3d2da606b says "Preparing for update, please wait for completion"
 // in the language the app shows.
-func Ui8ee3d2da606b() string { return In(i18n.Locale()).Ui8ee3d2da606b() }
+func Ui8ee3d2da606b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8ee3d2da606b() })
+}
 
 // Ui8ee3d2da606b says "Preparing for update, please wait for completion"
 // in the language of msgs.
@@ -10448,7 +12530,9 @@ func (msgs Messages) Ui8ee3d2da606b() string {
 
 // UiA40bacb5064e says "Loading diff…"
 // in the language the app shows.
-func UiA40bacb5064e() string { return In(i18n.Locale()).UiA40bacb5064e() }
+func UiA40bacb5064e() string {
+	return i18n.Say(func(l string) string { return In(l).UiA40bacb5064e() })
+}
 
 // UiA40bacb5064e says "Loading diff…"
 // in the language of msgs.
@@ -10458,7 +12542,9 @@ func (msgs Messages) UiA40bacb5064e() string {
 
 // UiDd4859d64393 says "Loading charts…"
 // in the language the app shows.
-func UiDd4859d64393() string { return In(i18n.Locale()).UiDd4859d64393() }
+func UiDd4859d64393() string {
+	return i18n.Say(func(l string) string { return In(l).UiDd4859d64393() })
+}
 
 // UiDd4859d64393 says "Loading charts…"
 // in the language of msgs.
@@ -10468,7 +12554,9 @@ func (msgs Messages) UiDd4859d64393() string {
 
 // UiF56e41234af7 says "Loading chart preview"
 // in the language the app shows.
-func UiF56e41234af7() string { return In(i18n.Locale()).UiF56e41234af7() }
+func UiF56e41234af7() string {
+	return i18n.Say(func(l string) string { return In(l).UiF56e41234af7() })
+}
 
 // UiF56e41234af7 says "Loading chart preview"
 // in the language of msgs.
@@ -10478,7 +12566,9 @@ func (msgs Messages) UiF56e41234af7() string {
 
 // UiBed701933f1e says "Loading plugin…"
 // in the language the app shows.
-func UiBed701933f1e() string { return In(i18n.Locale()).UiBed701933f1e() }
+func UiBed701933f1e() string {
+	return i18n.Say(func(l string) string { return In(l).UiBed701933f1e() })
+}
 
 // UiBed701933f1e says "Loading plugin…"
 // in the language of msgs.
@@ -10488,7 +12578,9 @@ func (msgs Messages) UiBed701933f1e() string {
 
 // Ui8e141609917b says "Loading preview…"
 // in the language the app shows.
-func Ui8e141609917b() string { return In(i18n.Locale()).Ui8e141609917b() }
+func Ui8e141609917b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8e141609917b() })
+}
 
 // Ui8e141609917b says "Loading preview…"
 // in the language of msgs.
@@ -10498,7 +12590,9 @@ func (msgs Messages) Ui8e141609917b() string {
 
 // UiA32ab701b325 says "Compressing conversation context…"
 // in the language the app shows.
-func UiA32ab701b325() string { return In(i18n.Locale()).UiA32ab701b325() }
+func UiA32ab701b325() string {
+	return i18n.Say(func(l string) string { return In(l).UiA32ab701b325() })
+}
 
 // UiA32ab701b325 says "Compressing conversation context…"
 // in the language of msgs.
@@ -10508,7 +12602,9 @@ func (msgs Messages) UiA32ab701b325() string {
 
 // Ui14fd7fe95078 says "Compressing conversation context (%[1]d messages, approximately %[2]s tokens)…"
 // in the language the app shows.
-func Ui14fd7fe95078() string { return In(i18n.Locale()).Ui14fd7fe95078() }
+func Ui14fd7fe95078() string {
+	return i18n.Say(func(l string) string { return In(l).Ui14fd7fe95078() })
+}
 
 // Ui14fd7fe95078 says "Compressing conversation context (%[1]d messages, approximately %[2]s tokens)…"
 // in the language of msgs.
@@ -10518,7 +12614,9 @@ func (msgs Messages) Ui14fd7fe95078() string {
 
 // UiE8e08b0f61dd says "Canceling…"
 // in the language the app shows.
-func UiE8e08b0f61dd() string { return In(i18n.Locale()).UiE8e08b0f61dd() }
+func UiE8e08b0f61dd() string {
+	return i18n.Say(func(l string) string { return In(l).UiE8e08b0f61dd() })
+}
 
 // UiE8e08b0f61dd says "Canceling…"
 // in the language of msgs.
@@ -10528,7 +12626,9 @@ func (msgs Messages) UiE8e08b0f61dd() string {
 
 // Ui790ed95c35bb says "Canceling compression…"
 // in the language the app shows.
-func Ui790ed95c35bb() string { return In(i18n.Locale()).Ui790ed95c35bb() }
+func Ui790ed95c35bb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui790ed95c35bb() })
+}
 
 // Ui790ed95c35bb says "Canceling compression…"
 // in the language of msgs.
@@ -10538,7 +12638,9 @@ func (msgs Messages) Ui790ed95c35bb() string {
 
 // Ui13f41d1066f6 says "Replying…"
 // in the language the app shows.
-func Ui13f41d1066f6() string { return In(i18n.Locale()).Ui13f41d1066f6() }
+func Ui13f41d1066f6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui13f41d1066f6() })
+}
 
 // Ui13f41d1066f6 says "Replying…"
 // in the language of msgs.
@@ -10548,7 +12650,9 @@ func (msgs Messages) Ui13f41d1066f6() string {
 
 // Ui574ec7517de1 says "Processing…"
 // in the language the app shows.
-func Ui574ec7517de1() string { return In(i18n.Locale()).Ui574ec7517de1() }
+func Ui574ec7517de1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui574ec7517de1() })
+}
 
 // Ui574ec7517de1 says "Processing…"
 // in the language of msgs.
@@ -10558,7 +12662,9 @@ func (msgs Messages) Ui574ec7517de1() string {
 
 // UiAe7110ea955c says "Processing recording and requesting speech model…"
 // in the language the app shows.
-func UiAe7110ea955c() string { return In(i18n.Locale()).UiAe7110ea955c() }
+func UiAe7110ea955c() string {
+	return i18n.Say(func(l string) string { return In(l).UiAe7110ea955c() })
+}
 
 // UiAe7110ea955c says "Processing recording and requesting speech model…"
 // in the language of msgs.
@@ -10568,7 +12674,9 @@ func (msgs Messages) UiAe7110ea955c() string {
 
 // Ui115d092c75a1 says "Processing plugin…"
 // in the language the app shows.
-func Ui115d092c75a1() string { return In(i18n.Locale()).Ui115d092c75a1() }
+func Ui115d092c75a1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui115d092c75a1() })
+}
 
 // Ui115d092c75a1 says "Processing plugin…"
 // in the language of msgs.
@@ -10578,7 +12686,9 @@ func (msgs Messages) Ui115d092c75a1() string {
 
 // UiD3135362dced says "Processing attachment…"
 // in the language the app shows.
-func UiD3135362dced() string { return In(i18n.Locale()).UiD3135362dced() }
+func UiD3135362dced() string {
+	return i18n.Say(func(l string) string { return In(l).UiD3135362dced() })
+}
 
 // UiD3135362dced says "Processing attachment…"
 // in the language of msgs.
@@ -10588,7 +12698,9 @@ func (msgs Messages) UiD3135362dced() string {
 
 // UiA6bf31169c57 says "Applying updates…"
 // in the language the app shows.
-func UiA6bf31169c57() string { return In(i18n.Locale()).UiA6bf31169c57() }
+func UiA6bf31169c57() string {
+	return i18n.Say(func(l string) string { return In(l).UiA6bf31169c57() })
+}
 
 // UiA6bf31169c57 says "Applying updates…"
 // in the language of msgs.
@@ -10598,7 +12710,9 @@ func (msgs Messages) UiA6bf31169c57() string {
 
 // Ui3169aa202961 says "Inputting: Press the desired combination and release it to take effect; Esc cancels."
 // in the language the app shows.
-func Ui3169aa202961() string { return In(i18n.Locale()).Ui3169aa202961() }
+func Ui3169aa202961() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3169aa202961() })
+}
 
 // Ui3169aa202961 says "Inputting: Press the desired combination and release it to take effect; Esc cancels."
 // in the language of msgs.
@@ -10608,7 +12722,9 @@ func (msgs Messages) Ui3169aa202961() string {
 
 // Ui7ee05857ee3c says "Recording…"
 // in the language the app shows.
-func Ui7ee05857ee3c() string { return In(i18n.Locale()).Ui7ee05857ee3c() }
+func Ui7ee05857ee3c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7ee05857ee3c() })
+}
 
 // Ui7ee05857ee3c says "Recording…"
 // in the language of msgs.
@@ -10618,7 +12734,9 @@ func (msgs Messages) Ui7ee05857ee3c() string {
 
 // UiE58d374b3b22 says "Trimming older tool records and reasoning while preserving the latest complete task…"
 // in the language the app shows.
-func UiE58d374b3b22() string { return In(i18n.Locale()).UiE58d374b3b22() }
+func UiE58d374b3b22() string {
+	return i18n.Say(func(l string) string { return In(l).UiE58d374b3b22() })
+}
 
 // UiE58d374b3b22 says "Trimming older tool records and reasoning while preserving the latest complete task…"
 // in the language of msgs.
@@ -10628,7 +12746,9 @@ func (msgs Messages) UiE58d374b3b22() string {
 
 // UiE2ee1b6e1281 says "Thinking…"
 // in the language the app shows.
-func UiE2ee1b6e1281() string { return In(i18n.Locale()).UiE2ee1b6e1281() }
+func UiE2ee1b6e1281() string {
+	return i18n.Say(func(l string) string { return In(l).UiE2ee1b6e1281() })
+}
 
 // UiE2ee1b6e1281 says "Thinking…"
 // in the language of msgs.
@@ -10638,7 +12758,9 @@ func (msgs Messages) UiE2ee1b6e1281() string {
 
 // UiC37059a3d9df says "Searching…"
 // in the language the app shows.
-func UiC37059a3d9df() string { return In(i18n.Locale()).UiC37059a3d9df() }
+func UiC37059a3d9df() string {
+	return i18n.Say(func(l string) string { return In(l).UiC37059a3d9df() })
+}
 
 // UiC37059a3d9df says "Searching…"
 // in the language of msgs.
@@ -10648,7 +12770,9 @@ func (msgs Messages) UiC37059a3d9df() string {
 
 // Ui556667b4671e says "Checking Endpoint (recording will not be uploaded)…"
 // in the language the app shows.
-func Ui556667b4671e() string { return In(i18n.Locale()).Ui556667b4671e() }
+func Ui556667b4671e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui556667b4671e() })
+}
 
 // Ui556667b4671e says "Checking Endpoint (recording will not be uploaded)…"
 // in the language of msgs.
@@ -10658,7 +12782,9 @@ func (msgs Messages) Ui556667b4671e() string {
 
 // Ui6b72c3d6855c says "Checking…"
 // in the language the app shows.
-func Ui6b72c3d6855c() string { return In(i18n.Locale()).Ui6b72c3d6855c() }
+func Ui6b72c3d6855c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6b72c3d6855c() })
+}
 
 // Ui6b72c3d6855c says "Checking…"
 // in the language of msgs.
@@ -10668,7 +12794,9 @@ func (msgs Messages) Ui6b72c3d6855c() string {
 
 // Ui91834aebecab says "Checking for updates…"
 // in the language the app shows.
-func Ui91834aebecab() string { return In(i18n.Locale()).Ui91834aebecab() }
+func Ui91834aebecab() string {
+	return i18n.Say(func(l string) string { return In(l).Ui91834aebecab() })
+}
 
 // Ui91834aebecab says "Checking for updates…"
 // in the language of msgs.
@@ -10678,7 +12806,9 @@ func (msgs Messages) Ui91834aebecab() string {
 
 // Ui41e506fc1d4a says "Testing proxy…"
 // in the language the app shows.
-func Ui41e506fc1d4a() string { return In(i18n.Locale()).Ui41e506fc1d4a() }
+func Ui41e506fc1d4a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui41e506fc1d4a() })
+}
 
 // Ui41e506fc1d4a says "Testing proxy…"
 // in the language of msgs.
@@ -10688,7 +12818,9 @@ func (msgs Messages) Ui41e506fc1d4a() string {
 
 // UiB9eb433b4257 says "Generating page…"
 // in the language the app shows.
-func UiB9eb433b4257() string { return In(i18n.Locale()).UiB9eb433b4257() }
+func UiB9eb433b4257() string {
+	return i18n.Say(func(l string) string { return In(l).UiB9eb433b4257() })
+}
 
 // UiB9eb433b4257 says "Generating page…"
 // in the language of msgs.
@@ -10698,7 +12830,9 @@ func (msgs Messages) UiB9eb433b4257() string {
 
 // Ui84768f9f06d9 says "Waiting for MCP…"
 // in the language the app shows.
-func Ui84768f9f06d9() string { return In(i18n.Locale()).Ui84768f9f06d9() }
+func Ui84768f9f06d9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui84768f9f06d9() })
+}
 
 // Ui84768f9f06d9 says "Waiting for MCP…"
 // in the language of msgs.
@@ -10708,7 +12842,9 @@ func (msgs Messages) Ui84768f9f06d9() string {
 
 // Ui28d9d1ced7c1 says "Waiting for MCP:"
 // in the language the app shows.
-func Ui28d9d1ced7c1() string { return In(i18n.Locale()).Ui28d9d1ced7c1() }
+func Ui28d9d1ced7c1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui28d9d1ced7c1() })
+}
 
 // Ui28d9d1ced7c1 says "Waiting for MCP:"
 // in the language of msgs.
@@ -10718,7 +12854,9 @@ func (msgs Messages) Ui28d9d1ced7c1() string {
 
 // Ui00a485252377 says "Unzipping and updating…"
 // in the language the app shows.
-func Ui00a485252377() string { return In(i18n.Locale()).Ui00a485252377() }
+func Ui00a485252377() string {
+	return i18n.Say(func(l string) string { return In(l).Ui00a485252377() })
+}
 
 // Ui00a485252377 says "Unzipping and updating…"
 // in the language of msgs.
@@ -10728,7 +12866,9 @@ func (msgs Messages) Ui00a485252377() string {
 
 // Ui19dc6fbc0821 says "Recognizing recording…"
 // in the language the app shows.
-func Ui19dc6fbc0821() string { return In(i18n.Locale()).Ui19dc6fbc0821() }
+func Ui19dc6fbc0821() string {
+	return i18n.Say(func(l string) string { return In(l).Ui19dc6fbc0821() })
+}
 
 // Ui19dc6fbc0821 says "Recognizing recording…"
 // in the language of msgs.
@@ -10738,7 +12878,9 @@ func (msgs Messages) Ui19dc6fbc0821() string {
 
 // UiCbb35f9cf386 says "Requesting microphone permission…"
 // in the language the app shows.
-func UiCbb35f9cf386() string { return In(i18n.Locale()).UiCbb35f9cf386() }
+func UiCbb35f9cf386() string {
+	return i18n.Say(func(l string) string { return In(l).UiCbb35f9cf386() })
+}
 
 // UiCbb35f9cf386 says "Requesting microphone permission…"
 // in the language of msgs.
@@ -10748,7 +12890,9 @@ func (msgs Messages) UiCbb35f9cf386() string {
 
 // Ui71cec06ed4be says "Reading context results…"
 // in the language the app shows.
-func Ui71cec06ed4be() string { return In(i18n.Locale()).Ui71cec06ed4be() }
+func Ui71cec06ed4be() string {
+	return i18n.Say(func(l string) string { return In(l).Ui71cec06ed4be() })
+}
 
 // Ui71cec06ed4be says "Reading context results…"
 // in the language of msgs.
@@ -10758,7 +12902,9 @@ func (msgs Messages) Ui71cec06ed4be() string {
 
 // Ui105a0c05b10b says "Reading workspace authorization..."
 // in the language the app shows.
-func Ui105a0c05b10b() string { return In(i18n.Locale()).Ui105a0c05b10b() }
+func Ui105a0c05b10b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui105a0c05b10b() })
+}
 
 // Ui105a0c05b10b says "Reading workspace authorization..."
 // in the language of msgs.
@@ -10768,7 +12914,9 @@ func (msgs Messages) Ui105a0c05b10b() string {
 
 // Ui82909837bb65 says "Loading skills..."
 // in the language the app shows.
-func Ui82909837bb65() string { return In(i18n.Locale()).Ui82909837bb65() }
+func Ui82909837bb65() string {
+	return i18n.Say(func(l string) string { return In(l).Ui82909837bb65() })
+}
 
 // Ui82909837bb65 says "Loading skills..."
 // in the language of msgs.
@@ -10778,7 +12926,9 @@ func (msgs Messages) Ui82909837bb65() string {
 
 // Ui19f948cd8f5d says "Reading skill content..."
 // in the language the app shows.
-func Ui19f948cd8f5d() string { return In(i18n.Locale()).Ui19f948cd8f5d() }
+func Ui19f948cd8f5d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui19f948cd8f5d() })
+}
 
 // Ui19f948cd8f5d says "Reading skill content..."
 // in the language of msgs.
@@ -10788,7 +12938,9 @@ func (msgs Messages) Ui19f948cd8f5d() string {
 
 // UiCc1eba5971ec says "Reading file information..."
 // in the language the app shows.
-func UiCc1eba5971ec() string { return In(i18n.Locale()).UiCc1eba5971ec() }
+func UiCc1eba5971ec() string {
+	return i18n.Say(func(l string) string { return In(l).UiCc1eba5971ec() })
+}
 
 // UiCc1eba5971ec says "Reading file information..."
 // in the language of msgs.
@@ -10798,7 +12950,9 @@ func (msgs Messages) UiCc1eba5971ec() string {
 
 // Ui56e361475040 says "Transcribing…"
 // in the language the app shows.
-func Ui56e361475040() string { return In(i18n.Locale()).Ui56e361475040() }
+func Ui56e361475040() string {
+	return i18n.Say(func(l string) string { return In(l).Ui56e361475040() })
+}
 
 // Ui56e361475040 says "Transcribing…"
 // in the language of msgs.
@@ -10808,7 +12962,9 @@ func (msgs Messages) Ui56e361475040() string {
 
 // Ui89d03535210b says "Transcribing... (there are %[1]d queued)"
 // in the language the app shows.
-func Ui89d03535210b() string { return In(i18n.Locale()).Ui89d03535210b() }
+func Ui89d03535210b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui89d03535210b() })
+}
 
 // Ui89d03535210b says "Transcribing... (there are %[1]d queued)"
 // in the language of msgs.
@@ -10818,7 +12974,9 @@ func (msgs Messages) Ui89d03535210b() string {
 
 // UiE721c6e2ae00 says "Connecting model…"
 // in the language the app shows.
-func UiE721c6e2ae00() string { return In(i18n.Locale()).UiE721c6e2ae00() }
+func UiE721c6e2ae00() string {
+	return i18n.Say(func(l string) string { return In(l).UiE721c6e2ae00() })
+}
 
 // UiE721c6e2ae00 says "Connecting model…"
 // in the language of msgs.
@@ -10828,7 +12986,9 @@ func (msgs Messages) UiE721c6e2ae00() string {
 
 // UiE50d3966de5b says "Restarting Ally…"
 // in the language the app shows.
-func UiE50d3966de5b() string { return In(i18n.Locale()).UiE50d3966de5b() }
+func UiE50d3966de5b() string {
+	return i18n.Say(func(l string) string { return In(l).UiE50d3966de5b() })
+}
 
 // UiE50d3966de5b says "Restarting Ally…"
 // in the language of msgs.
@@ -10838,7 +12998,9 @@ func (msgs Messages) UiE50d3966de5b() string {
 
 // Ui28dd7a2e5933 says "The text has been truncated, only the preview is shown"
 // in the language the app shows.
-func Ui28dd7a2e5933() string { return In(i18n.Locale()).Ui28dd7a2e5933() }
+func Ui28dd7a2e5933() string {
+	return i18n.Say(func(l string) string { return In(l).Ui28dd7a2e5933() })
+}
 
 // Ui28dd7a2e5933 says "The text has been truncated, only the preview is shown"
 // in the language of msgs.
@@ -10848,7 +13010,9 @@ func (msgs Messages) Ui28dd7a2e5933() string {
 
 // Ui5c435ad1b04e says "Text extraction preview, excluding images, headers, footers and original pagination."
 // in the language the app shows.
-func Ui5c435ad1b04e() string { return In(i18n.Locale()).Ui5c435ad1b04e() }
+func Ui5c435ad1b04e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5c435ad1b04e() })
+}
 
 // Ui5c435ad1b04e says "Text extraction preview, excluding images, headers, footers and original pagination."
 // in the language of msgs.
@@ -10858,7 +13022,9 @@ func (msgs Messages) Ui5c435ad1b04e() string {
 
 // Ui551075f10838 says "The previous recording device session has not been exited and a new session cannot be safely started; if this continu…"
 // in the language the app shows.
-func Ui551075f10838() string { return In(i18n.Locale()).Ui551075f10838() }
+func Ui551075f10838() string {
+	return i18n.Say(func(l string) string { return In(l).Ui551075f10838() })
+}
 
 // Ui551075f10838 says "The previous recording device session has not been exited and a new session cannot be safely started; if this continu…"
 // in the language of msgs.
@@ -10868,7 +13034,9 @@ func (msgs Messages) Ui551075f10838() string {
 
 // Ui3bddac35cbde says "There is no WebView preview for this file type"
 // in the language the app shows.
-func Ui3bddac35cbde() string { return In(i18n.Locale()).Ui3bddac35cbde() }
+func Ui3bddac35cbde() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3bddac35cbde() })
+}
 
 // Ui3bddac35cbde says "There is no WebView preview for this file type"
 // in the language of msgs.
@@ -10878,7 +13046,9 @@ func (msgs Messages) Ui3bddac35cbde() string {
 
 // Ui4add0b0e9012 says "This build does not have a built-in changelog."
 // in the language the app shows.
-func Ui4add0b0e9012() string { return In(i18n.Locale()).Ui4add0b0e9012() }
+func Ui4add0b0e9012() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4add0b0e9012() })
+}
 
 // Ui4add0b0e9012 says "This build does not have a built-in changelog."
 // in the language of msgs.
@@ -10888,7 +13058,9 @@ func (msgs Messages) Ui4add0b0e9012() string {
 
 // Ui98a95e926b71 says "This model only supports Vincentian diagrams."
 // in the language the app shows.
-func Ui98a95e926b71() string { return In(i18n.Locale()).Ui98a95e926b71() }
+func Ui98a95e926b71() string {
+	return i18n.Say(func(l string) string { return In(l).Ui98a95e926b71() })
+}
 
 // Ui98a95e926b71 says "This model only supports Vincentian diagrams."
 // in the language of msgs.
@@ -10898,7 +13070,9 @@ func (msgs Messages) Ui98a95e926b71() string {
 
 // UiFc5a3e330e3d says "The number of steps has been exhausted"
 // in the language the app shows.
-func UiFc5a3e330e3d() string { return In(i18n.Locale()).UiFc5a3e330e3d() }
+func UiFc5a3e330e3d() string {
+	return i18n.Say(func(l string) string { return In(l).UiFc5a3e330e3d() })
+}
 
 // UiFc5a3e330e3d says "The number of steps has been exhausted"
 // in the language of msgs.
@@ -10908,7 +13082,9 @@ func (msgs Messages) UiFc5a3e330e3d() string {
 
 // Ui0a97ef128fc4 says "each "
 // in the language the app shows.
-func Ui0a97ef128fc4() string { return In(i18n.Locale()).Ui0a97ef128fc4() }
+func Ui0a97ef128fc4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0a97ef128fc4() })
+}
 
 // Ui0a97ef128fc4 says "each "
 // in the language of msgs.
@@ -10918,7 +13094,9 @@ func (msgs Messages) Ui0a97ef128fc4() string {
 
 // UiBfa9a31389b6 says "Add up to 8 attachments per message"
 // in the language the app shows.
-func UiBfa9a31389b6() string { return In(i18n.Locale()).UiBfa9a31389b6() }
+func UiBfa9a31389b6() string {
+	return i18n.Say(func(l string) string { return In(l).UiBfa9a31389b6() })
+}
 
 // UiBfa9a31389b6 says "Add up to 8 attachments per message"
 // in the language of msgs.
@@ -10928,7 +13106,9 @@ func (msgs Messages) UiBfa9a31389b6() string {
 
 // Ui5936f45f7ed4 says "Number of display blocks per page"
 // in the language the app shows.
-func Ui5936f45f7ed4() string { return In(i18n.Locale()).Ui5936f45f7ed4() }
+func Ui5936f45f7ed4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5936f45f7ed4() })
+}
 
 // Ui5936f45f7ed4 says "Number of display blocks per page"
 // in the language of msgs.
@@ -10938,7 +13118,9 @@ func (msgs Messages) Ui5936f45f7ed4() string {
 
 // Ui82a59f3d1c16 says "Ratio"
 // in the language the app shows.
-func Ui82a59f3d1c16() string { return In(i18n.Locale()).Ui82a59f3d1c16() }
+func Ui82a59f3d1c16() string {
+	return i18n.Say(func(l string) string { return In(l).Ui82a59f3d1c16() })
+}
 
 // Ui82a59f3d1c16 says "Ratio"
 // in the language of msgs.
@@ -10948,7 +13130,9 @@ func (msgs Messages) Ui82a59f3d1c16() string {
 
 // Ui2d88d6c2bbbf says "No matching tool"
 // in the language the app shows.
-func Ui2d88d6c2bbbf() string { return In(i18n.Locale()).Ui2d88d6c2bbbf() }
+func Ui2d88d6c2bbbf() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2d88d6c2bbbf() })
+}
 
 // Ui2d88d6c2bbbf says "No matching tool"
 // in the language of msgs.
@@ -10958,7 +13142,9 @@ func (msgs Messages) Ui2d88d6c2bbbf() string {
 
 // Ui4b5e0ae1288a says "No matching model"
 // in the language the app shows.
-func Ui4b5e0ae1288a() string { return In(i18n.Locale()).Ui4b5e0ae1288a() }
+func Ui4b5e0ae1288a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4b5e0ae1288a() })
+}
 
 // Ui4b5e0ae1288a says "No matching model"
 // in the language of msgs.
@@ -10968,7 +13154,9 @@ func (msgs Messages) Ui4b5e0ae1288a() string {
 
 // Ui28aac8566303 says "No matching speech model"
 // in the language the app shows.
-func Ui28aac8566303() string { return In(i18n.Locale()).Ui28aac8566303() }
+func Ui28aac8566303() string {
+	return i18n.Say(func(l string) string { return In(l).Ui28aac8566303() })
+}
 
 // Ui28aac8566303 says "No matching speech model"
 // in the language of msgs.
@@ -10978,7 +13166,9 @@ func (msgs Messages) Ui28aac8566303() string {
 
 // UiE0ea2738ad5d says "No matching path"
 // in the language the app shows.
-func UiE0ea2738ad5d() string { return In(i18n.Locale()).UiE0ea2738ad5d() }
+func UiE0ea2738ad5d() string {
+	return i18n.Say(func(l string) string { return In(l).UiE0ea2738ad5d() })
+}
 
 // UiE0ea2738ad5d says "No matching path"
 // in the language of msgs.
@@ -10988,7 +13178,9 @@ func (msgs Messages) UiE0ea2738ad5d() string {
 
 // UiCdfedd9e4b24 says "No older content to compact (the latest complete task is preserved)."
 // in the language the app shows.
-func UiCdfedd9e4b24() string { return In(i18n.Locale()).UiCdfedd9e4b24() }
+func UiCdfedd9e4b24() string {
+	return i18n.Say(func(l string) string { return In(l).UiCdfedd9e4b24() })
+}
 
 // UiCdfedd9e4b24 says "No older content to compact (the latest complete task is preserved)."
 // in the language of msgs.
@@ -10998,7 +13190,9 @@ func (msgs Messages) UiCdfedd9e4b24() string {
 
 // Ui7506e59fa7c2 says "No content to display."
 // in the language the app shows.
-func Ui7506e59fa7c2() string { return In(i18n.Locale()).Ui7506e59fa7c2() }
+func Ui7506e59fa7c2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7506e59fa7c2() })
+}
 
 // Ui7506e59fa7c2 says "No content to display."
 // in the language of msgs.
@@ -11008,7 +13202,9 @@ func (msgs Messages) Ui7506e59fa7c2() string {
 
 // Ui89757b61a809 says "No text to preview"
 // in the language the app shows.
-func Ui89757b61a809() string { return In(i18n.Locale()).Ui89757b61a809() }
+func Ui89757b61a809() string {
+	return i18n.Say(func(l string) string { return In(l).Ui89757b61a809() })
+}
 
 // Ui89757b61a809 says "No text to preview"
 // in the language of msgs.
@@ -11018,7 +13214,9 @@ func (msgs Messages) Ui89757b61a809() string {
 
 // Ui5f98023ce2c6 says "There is no text that can be previewed. You can use \"System Open\" to view the complete document."
 // in the language the app shows.
-func Ui5f98023ce2c6() string { return In(i18n.Locale()).Ui5f98023ce2c6() }
+func Ui5f98023ce2c6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5f98023ce2c6() })
+}
 
 // Ui5f98023ce2c6 says "There is no text that can be previewed. You can use \"System Open\" to view the complete document."
 // in the language of msgs.
@@ -11028,7 +13226,9 @@ func (msgs Messages) Ui5f98023ce2c6() string {
 
 // Ui7a803e08c3ce says "No audio was recorded, please check the microphone permissions and input device"
 // in the language the app shows.
-func Ui7a803e08c3ce() string { return In(i18n.Locale()).Ui7a803e08c3ce() }
+func Ui7a803e08c3ce() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7a803e08c3ce() })
+}
 
 // Ui7a803e08c3ce says "No audio was recorded, please check the microphone permissions and input device"
 // in the language of msgs.
@@ -11038,7 +13238,9 @@ func (msgs Messages) Ui7a803e08c3ce() string {
 
 // UiAa0819dfc4d8 says "Light"
 // in the language the app shows.
-func UiAa0819dfc4d8() string { return In(i18n.Locale()).UiAa0819dfc4d8() }
+func UiAa0819dfc4d8() string {
+	return i18n.Say(func(l string) string { return In(l).UiAa0819dfc4d8() })
+}
 
 // UiAa0819dfc4d8 says "Light"
 // in the language of msgs.
@@ -11048,7 +13250,9 @@ func (msgs Messages) UiAa0819dfc4d8() string {
 
 // Ui6aa8f49cc992 says "Test"
 // in the language the app shows.
-func Ui6aa8f49cc992() string { return In(i18n.Locale()).Ui6aa8f49cc992() }
+func Ui6aa8f49cc992() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6aa8f49cc992() })
+}
 
 // Ui6aa8f49cc992 says "Test"
 // in the language of msgs.
@@ -11058,7 +13262,9 @@ func (msgs Messages) Ui6aa8f49cc992() string {
 
 // UiA863b9531bf3 says "Test Endpoint"
 // in the language the app shows.
-func UiA863b9531bf3() string { return In(i18n.Locale()).UiA863b9531bf3() }
+func UiA863b9531bf3() string {
+	return i18n.Say(func(l string) string { return In(l).UiA863b9531bf3() })
+}
 
 // UiA863b9531bf3 says "Test Endpoint"
 // in the language of msgs.
@@ -11068,7 +13274,9 @@ func (msgs Messages) UiA863b9531bf3() string {
 
 // Ui000fe7606376 says "Test transcription"
 // in the language the app shows.
-func Ui000fe7606376() string { return In(i18n.Locale()).Ui000fe7606376() }
+func Ui000fe7606376() string {
+	return i18n.Say(func(l string) string { return In(l).Ui000fe7606376() })
+}
 
 // Ui000fe7606376 says "Test transcription"
 // in the language of msgs.
@@ -11078,7 +13286,9 @@ func (msgs Messages) Ui000fe7606376() string {
 
 // Ui0a98a48eaaac says "Test connection"
 // in the language the app shows.
-func Ui0a98a48eaaac() string { return In(i18n.Locale()).Ui0a98a48eaaac() }
+func Ui0a98a48eaaac() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0a98a48eaaac() })
+}
 
 // Ui0a98a48eaaac says "Test connection"
 // in the language of msgs.
@@ -11088,7 +13298,9 @@ func (msgs Messages) Ui0a98a48eaaac() string {
 
 // Ui44467431f287 says "Ocean"
 // in the language the app shows.
-func Ui44467431f287() string { return In(i18n.Locale()).Ui44467431f287() }
+func Ui44467431f287() string {
+	return i18n.Say(func(l string) string { return In(l).Ui44467431f287() })
+}
 
 // Ui44467431f287 says "Ocean"
 // in the language of msgs.
@@ -11098,7 +13310,9 @@ func (msgs Messages) Ui44467431f287() string {
 
 // UiC0b621d9093d says "Message text"
 // in the language the app shows.
-func UiC0b621d9093d() string { return In(i18n.Locale()).UiC0b621d9093d() }
+func UiC0b621d9093d() string {
+	return i18n.Say(func(l string) string { return In(l).UiC0b621d9093d() })
+}
 
 // UiC0b621d9093d says "Message text"
 // in the language of msgs.
@@ -11108,7 +13322,9 @@ func (msgs Messages) UiC0b621d9093d() string {
 
 // Ui1817f0f80020 says "Message input box"
 // in the language the app shows.
-func Ui1817f0f80020() string { return In(i18n.Locale()).Ui1817f0f80020() }
+func Ui1817f0f80020() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1817f0f80020() })
+}
 
 // Ui1817f0f80020 says "Message input box"
 // in the language of msgs.
@@ -11118,7 +13334,9 @@ func (msgs Messages) Ui1817f0f80020() string {
 
 // Ui0de27ac355c8 says "Light color is used in the background of the conversation area. It is recommended not to exceed 12 MB."
 // in the language the app shows.
-func Ui0de27ac355c8() string { return In(i18n.Locale()).Ui0de27ac355c8() }
+func Ui0de27ac355c8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0de27ac355c8() })
+}
 
 // Ui0de27ac355c8 says "Light color is used in the background of the conversation area. It is recommended not to exceed 12 MB."
 // in the language of msgs.
@@ -11128,7 +13346,9 @@ func (msgs Messages) Ui0de27ac355c8() string {
 
 // UiA6b75d068032 says "Dark"
 // in the language the app shows.
-func UiA6b75d068032() string { return In(i18n.Locale()).UiA6b75d068032() }
+func UiA6b75d068032() string {
+	return i18n.Say(func(l string) string { return In(l).UiA6b75d068032() })
+}
 
 // UiA6b75d068032 says "Dark"
 // in the language of msgs.
@@ -11138,7 +13358,9 @@ func (msgs Messages) UiA6b75d068032() string {
 
 // Ui7a8a11ead507 says "Add"
 // in the language the app shows.
-func Ui7a8a11ead507() string { return In(i18n.Locale()).Ui7a8a11ead507() }
+func Ui7a8a11ead507() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7a8a11ead507() })
+}
 
 // Ui7a8a11ead507 says "Add"
 // in the language of msgs.
@@ -11148,7 +13370,9 @@ func (msgs Messages) Ui7a8a11ead507() string {
 
 // Ui770be61c615c says "Add MCP service"
 // in the language the app shows.
-func Ui770be61c615c() string { return In(i18n.Locale()).Ui770be61c615c() }
+func Ui770be61c615c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui770be61c615c() })
+}
 
 // Ui770be61c615c says "Add MCP service"
 // in the language of msgs.
@@ -11158,7 +13382,9 @@ func (msgs Messages) Ui770be61c615c() string {
 
 // UiF1c30ffaad10 says "Add SSH server"
 // in the language the app shows.
-func UiF1c30ffaad10() string { return In(i18n.Locale()).UiF1c30ffaad10() }
+func UiF1c30ffaad10() string {
+	return i18n.Say(func(l string) string { return In(l).UiF1c30ffaad10() })
+}
 
 // UiF1c30ffaad10 says "Add SSH server"
 // in the language of msgs.
@@ -11168,7 +13394,9 @@ func (msgs Messages) UiF1c30ffaad10() string {
 
 // UiBc35022a3a30 says "Add reference picture"
 // in the language the app shows.
-func UiBc35022a3a30() string { return In(i18n.Locale()).UiBc35022a3a30() }
+func UiBc35022a3a30() string {
+	return i18n.Say(func(l string) string { return In(l).UiBc35022a3a30() })
+}
 
 // UiBc35022a3a30 says "Add reference picture"
 // in the language of msgs.
@@ -11178,7 +13406,9 @@ func (msgs Messages) UiBc35022a3a30() string {
 
 // Ui7afb72a4b5b2 says "Add workspace"
 // in the language the app shows.
-func Ui7afb72a4b5b2() string { return In(i18n.Locale()).Ui7afb72a4b5b2() }
+func Ui7afb72a4b5b2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7afb72a4b5b2() })
+}
 
 // Ui7afb72a4b5b2 says "Add workspace"
 // in the language of msgs.
@@ -11188,7 +13418,9 @@ func (msgs Messages) Ui7afb72a4b5b2() string {
 
 // Ui71b3a207d7fe says "Add skills"
 // in the language the app shows.
-func Ui71b3a207d7fe() string { return In(i18n.Locale()).Ui71b3a207d7fe() }
+func Ui71b3a207d7fe() string {
+	return i18n.Say(func(l string) string { return In(l).Ui71b3a207d7fe() })
+}
 
 // Ui71b3a207d7fe says "Add skills"
 // in the language of msgs.
@@ -11198,7 +13430,9 @@ func (msgs Messages) Ui71b3a207d7fe() string {
 
 // Ui1048c3a9f32c says "After adding the server, check Authorization at the bottom of the dialog, and the model can use the SSH tool of Ally;…"
 // in the language the app shows.
-func Ui1048c3a9f32c() string { return In(i18n.Locale()).Ui1048c3a9f32c() }
+func Ui1048c3a9f32c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1048c3a9f32c() })
+}
 
 // Ui1048c3a9f32c says "After adding the server, check Authorization at the bottom of the dialog, and the model can use the SSH tool of Ally;…"
 // in the language of msgs.
@@ -11208,7 +13442,9 @@ func (msgs Messages) Ui1048c3a9f32c() string {
 
 // Ui168e845a86bc says "Add model"
 // in the language the app shows.
-func Ui168e845a86bc() string { return In(i18n.Locale()).Ui168e845a86bc() }
+func Ui168e845a86bc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui168e845a86bc() })
+}
 
 // Ui168e845a86bc says "Add model"
 // in the language of msgs.
@@ -11218,7 +13454,9 @@ func (msgs Messages) Ui168e845a86bc() string {
 
 // Ui1d1a3b16f29c says "Add image model"
 // in the language the app shows.
-func Ui1d1a3b16f29c() string { return In(i18n.Locale()).Ui1d1a3b16f29c() }
+func Ui1d1a3b16f29c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1d1a3b16f29c() })
+}
 
 // Ui1d1a3b16f29c says "Add image model"
 // in the language of msgs.
@@ -11228,7 +13466,9 @@ func (msgs Messages) Ui1d1a3b16f29c() string {
 
 // UiFf9e2a9429e0 says "Add voice model"
 // in the language the app shows.
-func UiFf9e2a9429e0() string { return In(i18n.Locale()).UiFf9e2a9429e0() }
+func UiFf9e2a9429e0() string {
+	return i18n.Say(func(l string) string { return In(l).UiFf9e2a9429e0() })
+}
 
 // UiFf9e2a9429e0 says "Add voice model"
 // in the language of msgs.
@@ -11238,7 +13478,9 @@ func (msgs Messages) UiFf9e2a9429e0() string {
 
 // UiC8a47d001848 says "Add attachment"
 // in the language the app shows.
-func UiC8a47d001848() string { return In(i18n.Locale()).UiC8a47d001848() }
+func UiC8a47d001848() string {
+	return i18n.Say(func(l string) string { return In(l).UiC8a47d001848() })
+}
 
 // UiC8a47d001848 says "Add attachment"
 // in the language of msgs.
@@ -11248,7 +13490,9 @@ func (msgs Messages) UiC8a47d001848() string {
 
 // UiE2633f64e1a7 says "Clear the search box above to view all voice models."
 // in the language the app shows.
-func UiE2633f64e1a7() string { return In(i18n.Locale()).UiE2633f64e1a7() }
+func UiE2633f64e1a7() string {
+	return i18n.Say(func(l string) string { return In(l).UiE2633f64e1a7() })
+}
 
 // UiE2633f64e1a7 says "Clear the search box above to view all voice models."
 // in the language of msgs.
@@ -11258,7 +13502,9 @@ func (msgs Messages) UiE2633f64e1a7() string {
 
 // Ui581b6f06c7c4 says "Clear background image"
 // in the language the app shows.
-func Ui581b6f06c7c4() string { return In(i18n.Locale()).Ui581b6f06c7c4() }
+func Ui581b6f06c7c4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui581b6f06c7c4() })
+}
 
 // Ui581b6f06c7c4 says "Clear background image"
 // in the language of msgs.
@@ -11268,7 +13514,9 @@ func (msgs Messages) Ui581b6f06c7c4() string {
 
 // Ui03a6c373233d says "Rendering HTML"
 // in the language the app shows.
-func Ui03a6c373233d() string { return In(i18n.Locale()).Ui03a6c373233d() }
+func Ui03a6c373233d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui03a6c373233d() })
+}
 
 // Ui03a6c373233d says "Rendering HTML"
 // in the language of msgs.
@@ -11278,7 +13526,9 @@ func (msgs Messages) Ui03a6c373233d() string {
 
 // Ui68f5e37652ef says "Volcengine Volcengine"
 // in the language the app shows.
-func Ui68f5e37652ef() string { return In(i18n.Locale()).Ui68f5e37652ef() }
+func Ui68f5e37652ef() string {
+	return i18n.Say(func(l string) string { return In(l).Ui68f5e37652ef() })
+}
 
 // Ui68f5e37652ef says "Volcengine Volcengine"
 // in the language of msgs.
@@ -11288,7 +13538,9 @@ func (msgs Messages) Ui68f5e37652ef() string {
 
 // Ui2deb927a8316 says "Click the logo to return to the Agent page"
 // in the language the app shows.
-func Ui2deb927a8316() string { return In(i18n.Locale()).Ui2deb927a8316() }
+func Ui2deb927a8316() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2deb927a8316() })
+}
 
 // Ui2deb927a8316 says "Click the logo to return to the Agent page"
 // in the language of msgs.
@@ -11298,7 +13550,9 @@ func (msgs Messages) Ui2deb927a8316() string {
 
 // Ui2b52b06772ce says "Click \"Add\" to create the first service."
 // in the language the app shows.
-func Ui2b52b06772ce() string { return In(i18n.Locale()).Ui2b52b06772ce() }
+func Ui2b52b06772ce() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2b52b06772ce() })
+}
 
 // Ui2b52b06772ce says "Click \"Add\" to create the first service."
 // in the language of msgs.
@@ -11308,7 +13562,9 @@ func (msgs Messages) Ui2b52b06772ce() string {
 
 // Ui75acbf99d423 says "Click \"Add\" to create the first model."
 // in the language the app shows.
-func Ui75acbf99d423() string { return In(i18n.Locale()).Ui75acbf99d423() }
+func Ui75acbf99d423() string {
+	return i18n.Say(func(l string) string { return In(l).Ui75acbf99d423() })
+}
 
 // Ui75acbf99d423 says "Click \"Add\" to create the first model."
 // in the language of msgs.
@@ -11318,7 +13574,9 @@ func (msgs Messages) Ui75acbf99d423() string {
 
 // UiEf776188742c says "Click \"Add\" to create the first raw graph model."
 // in the language the app shows.
-func UiEf776188742c() string { return In(i18n.Locale()).UiEf776188742c() }
+func UiEf776188742c() string {
+	return i18n.Say(func(l string) string { return In(l).UiEf776188742c() })
+}
 
 // UiEf776188742c says "Click \"Add\" to create the first raw graph model."
 // in the language of msgs.
@@ -11328,7 +13586,9 @@ func (msgs Messages) UiEf776188742c() string {
 
 // Ui586ed6a1c561 says "Click \"Add\" to enter the first server."
 // in the language the app shows.
-func Ui586ed6a1c561() string { return In(i18n.Locale()).Ui586ed6a1c561() }
+func Ui586ed6a1c561() string {
+	return i18n.Say(func(l string) string { return In(l).Ui586ed6a1c561() })
+}
 
 // Ui586ed6a1c561 says "Click \"Add\" to enter the first server."
 // in the language of msgs.
@@ -11338,7 +13598,9 @@ func (msgs Messages) Ui586ed6a1c561() string {
 
 // UiBfaefd2e9f4f says "Click to open in file manager: "
 // in the language the app shows.
-func UiBfaefd2e9f4f() string { return In(i18n.Locale()).UiBfaefd2e9f4f() }
+func UiBfaefd2e9f4f() string {
+	return i18n.Say(func(l string) string { return In(l).UiBfaefd2e9f4f() })
+}
 
 // UiBfaefd2e9f4f says "Click to open in file manager: "
 // in the language of msgs.
@@ -11348,7 +13610,9 @@ func (msgs Messages) UiBfaefd2e9f4f() string {
 
 // Ui6f5046aadcd6 says "Click on the avatar to switch the cherry blossom effects; you can also touch the head when the table pet is not turne…"
 // in the language the app shows.
-func Ui6f5046aadcd6() string { return In(i18n.Locale()).Ui6f5046aadcd6() }
+func Ui6f5046aadcd6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6f5046aadcd6() })
+}
 
 // Ui6f5046aadcd6 says "Click on the avatar to switch the cherry blossom effects; you can also touch the head when the table pet is not turne…"
 // in the language of msgs.
@@ -11358,7 +13622,9 @@ func (msgs Messages) Ui6f5046aadcd6() string {
 
 // UiBb5dba1d327f says "Click on the avatar: switch cherry blossom effects"
 // in the language the app shows.
-func UiBb5dba1d327f() string { return In(i18n.Locale()).UiBb5dba1d327f() }
+func UiBb5dba1d327f() string {
+	return i18n.Say(func(l string) string { return In(l).UiBb5dba1d327f() })
+}
 
 // UiBb5dba1d327f says "Click on the avatar: switch cherry blossom effects"
 // in the language of msgs.
@@ -11368,7 +13634,9 @@ func (msgs Messages) UiBb5dba1d327f() string {
 
 // Ui4c835d8ab536 says "Click on the avatar: touch your head and switch cherry blossom effects"
 // in the language the app shows.
-func Ui4c835d8ab536() string { return In(i18n.Locale()).Ui4c835d8ab536() }
+func Ui4c835d8ab536() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4c835d8ab536() })
+}
 
 // Ui4c835d8ab536 says "Click on the avatar: touch your head and switch cherry blossom effects"
 // in the language of msgs.
@@ -11378,7 +13646,9 @@ func (msgs Messages) Ui4c835d8ab536() string {
 
 // Ui1b27056a6d86 says "After clicking Start, the microphone waveform will be displayed in real time, with a maximum recording time of 20 sec…"
 // in the language the app shows.
-func Ui1b27056a6d86() string { return In(i18n.Locale()).Ui1b27056a6d86() }
+func Ui1b27056a6d86() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1b27056a6d86() })
+}
 
 // Ui1b27056a6d86 says "After clicking Start, the microphone waveform will be displayed in real time, with a maximum recording time of 20 sec…"
 // in the language of msgs.
@@ -11388,7 +13658,9 @@ func (msgs Messages) Ui1b27056a6d86() string {
 
 // UiB29f3c6e5316 says "Version "
 // in the language the app shows.
-func UiB29f3c6e5316() string { return In(i18n.Locale()).UiB29f3c6e5316() }
+func UiB29f3c6e5316() string {
+	return i18n.Say(func(l string) string { return In(l).UiB29f3c6e5316() })
+}
 
 // UiB29f3c6e5316 says "Version "
 // in the language of msgs.
@@ -11398,7 +13670,9 @@ func (msgs Messages) UiB29f3c6e5316() string {
 
 // UiA03106d6173e says "Version Highlights"
 // in the language the app shows.
-func UiA03106d6173e() string { return In(i18n.Locale()).UiA03106d6173e() }
+func UiA03106d6173e() string {
+	return i18n.Say(func(l string) string { return In(l).UiA03106d6173e() })
+}
 
 // UiA03106d6173e says "Version Highlights"
 // in the language of msgs.
@@ -11408,7 +13682,9 @@ func (msgs Messages) UiA03106d6173e() string {
 
 // UiE301e285d8ee says "Version highlights text"
 // in the language the app shows.
-func UiE301e285d8ee() string { return In(i18n.Locale()).UiE301e285d8ee() }
+func UiE301e285d8ee() string {
+	return i18n.Say(func(l string) string { return In(l).UiE301e285d8ee() })
+}
 
 // UiE301e285d8ee says "Version highlights text"
 // in the language of msgs.
@@ -11418,7 +13694,9 @@ func (msgs Messages) UiE301e285d8ee() string {
 
 // UiAe27b474ea4d says "Environment variables"
 // in the language the app shows.
-func UiAe27b474ea4d() string { return In(i18n.Locale()).UiAe27b474ea4d() }
+func UiAe27b474ea4d() string {
+	return i18n.Say(func(l string) string { return In(l).UiAe27b474ea4d() })
+}
 
 // UiAe27b474ea4d says "Environment variables"
 // in the language of msgs.
@@ -11428,7 +13706,9 @@ func (msgs Messages) UiAe27b474ea4d() string {
 
 // Ui83862bd5095f says "The environment variable must be a JSON string object:"
 // in the language the app shows.
-func Ui83862bd5095f() string { return In(i18n.Locale()).Ui83862bd5095f() }
+func Ui83862bd5095f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui83862bd5095f() })
+}
 
 // Ui83862bd5095f says "The environment variable must be a JSON string object:"
 // in the language of msgs.
@@ -11438,7 +13718,9 @@ func (msgs Messages) Ui83862bd5095f() string {
 
 // Ui7777709a8448 says "Donut chart"
 // in the language the app shows.
-func Ui7777709a8448() string { return In(i18n.Locale()).Ui7777709a8448() }
+func Ui7777709a8448() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7777709a8448() })
+}
 
 // Ui7777709a8448 says "Donut chart"
 // in the language of msgs.
@@ -11448,7 +13730,9 @@ func (msgs Messages) Ui7777709a8448() string {
 
 // Ui089f621992ac says "Amber"
 // in the language the app shows.
-func Ui089f621992ac() string { return In(i18n.Locale()).Ui089f621992ac() }
+func Ui089f621992ac() string {
+	return i18n.Say(func(l string) string { return In(l).Ui089f621992ac() })
+}
 
 // Ui089f621992ac says "Amber"
 // in the language of msgs.
@@ -11458,7 +13742,9 @@ func (msgs Messages) Ui089f621992ac() string {
 
 // Ui57ff0f3e1afa says "Production (high risk protection)"
 // in the language the app shows.
-func Ui57ff0f3e1afa() string { return In(i18n.Locale()).Ui57ff0f3e1afa() }
+func Ui57ff0f3e1afa() string {
+	return i18n.Say(func(l string) string { return In(l).Ui57ff0f3e1afa() })
+}
 
 // Ui57ff0f3e1afa says "Production (high risk protection)"
 // in the language of msgs.
@@ -11468,7 +13754,9 @@ func (msgs Messages) Ui57ff0f3e1afa() string {
 
 // Ui3344b8fa0915 says "Image protocol"
 // in the language the app shows.
-func Ui3344b8fa0915() string { return In(i18n.Locale()).Ui3344b8fa0915() }
+func Ui3344b8fa0915() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3344b8fa0915() })
+}
 
 // Ui3344b8fa0915 says "Image protocol"
 // in the language of msgs.
@@ -11478,7 +13766,9 @@ func (msgs Messages) Ui3344b8fa0915() string {
 
 // Ui71c9cf3da9ea says "Generate pictures"
 // in the language the app shows.
-func Ui71c9cf3da9ea() string { return In(i18n.Locale()).Ui71c9cf3da9ea() }
+func Ui71c9cf3da9ea() string {
+	return i18n.Say(func(l string) string { return In(l).Ui71c9cf3da9ea() })
+}
 
 // Ui71c9cf3da9ea says "Generate pictures"
 // in the language of msgs.
@@ -11488,7 +13778,9 @@ func (msgs Messages) Ui71c9cf3da9ea() string {
 
 // Ui638506224324 says "Generated pictures"
 // in the language the app shows.
-func Ui638506224324() string { return In(i18n.Locale()).Ui638506224324() }
+func Ui638506224324() string {
+	return i18n.Say(func(l string) string { return In(l).Ui638506224324() })
+}
 
 // Ui638506224324 says "Generated pictures"
 // in the language of msgs.
@@ -11498,7 +13790,9 @@ func (msgs Messages) Ui638506224324() string {
 
 // UiC36bdb2f4c13 says "Used for backend routing and cache reuse in the same session, enabled by default."
 // in the language the app shows.
-func UiC36bdb2f4c13() string { return In(i18n.Locale()).UiC36bdb2f4c13() }
+func UiC36bdb2f4c13() string {
+	return i18n.Say(func(l string) string { return In(l).UiC36bdb2f4c13() })
+}
 
 // UiC36bdb2f4c13 says "Used for backend routing and cache reuse in the same session, enabled by default."
 // in the language of msgs.
@@ -11508,7 +13802,9 @@ func (msgs Messages) UiC36bdb2f4c13() string {
 
 // Ui0d0e1a86b3aa says "User"
 // in the language the app shows.
-func Ui0d0e1a86b3aa() string { return In(i18n.Locale()).Ui0d0e1a86b3aa() }
+func Ui0d0e1a86b3aa() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0d0e1a86b3aa() })
+}
 
 // Ui0d0e1a86b3aa says "User"
 // in the language of msgs.
@@ -11518,7 +13814,9 @@ func (msgs Messages) Ui0d0e1a86b3aa() string {
 
 // UiD8ccc062b1d5 says "User cancellation"
 // in the language the app shows.
-func UiD8ccc062b1d5() string { return In(i18n.Locale()).UiD8ccc062b1d5() }
+func UiD8ccc062b1d5() string {
+	return i18n.Say(func(l string) string { return In(l).UiD8ccc062b1d5() })
+}
 
 // UiD8ccc062b1d5 says "User cancellation"
 // in the language of msgs.
@@ -11528,7 +13826,9 @@ func (msgs Messages) UiD8ccc062b1d5() string {
 
 // Ui1a3f0617d6de says "Username"
 // in the language the app shows.
-func Ui1a3f0617d6de() string { return In(i18n.Locale()).Ui1a3f0617d6de() }
+func Ui1a3f0617d6de() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1a3f0617d6de() })
+}
 
 // Ui1a3f0617d6de says "Username"
 // in the language of msgs.
@@ -11538,7 +13838,9 @@ func (msgs Messages) Ui1a3f0617d6de() string {
 
 // UiCefea9da152e says "Username required"
 // in the language the app shows.
-func UiCefea9da152e() string { return In(i18n.Locale()).UiCefea9da152e() }
+func UiCefea9da152e() string {
+	return i18n.Say(func(l string) string { return In(l).UiCefea9da152e() })
+}
 
 // UiCefea9da152e says "Username required"
 // in the language of msgs.
@@ -11548,7 +13850,9 @@ func (msgs Messages) UiCefea9da152e() string {
 
 // UiAc25a3e979bc says "User has canceled"
 // in the language the app shows.
-func UiAc25a3e979bc() string { return In(i18n.Locale()).UiAc25a3e979bc() }
+func UiAc25a3e979bc() string {
+	return i18n.Say(func(l string) string { return In(l).UiAc25a3e979bc() })
+}
 
 // UiAc25a3e979bc says "User has canceled"
 // in the language of msgs.
@@ -11558,7 +13862,9 @@ func (msgs Messages) UiAc25a3e979bc() string {
 
 // UiFd0c05044c0c says "User questions"
 // in the language the app shows.
-func UiFd0c05044c0c() string { return In(i18n.Locale()).UiFd0c05044c0c() }
+func UiFd0c05044c0c() string {
+	return i18n.Say(func(l string) string { return In(l).UiFd0c05044c0c() })
+}
 
 // UiFd0c05044c0c says "User questions"
 // in the language of msgs.
@@ -11568,7 +13874,9 @@ func (msgs Messages) UiFd0c05044c0c() string {
 
 // UiA7dfeaf0c12c says "User messages"
 // in the language the app shows.
-func UiA7dfeaf0c12c() string { return In(i18n.Locale()).UiA7dfeaf0c12c() }
+func UiA7dfeaf0c12c() string {
+	return i18n.Say(func(l string) string { return In(l).UiA7dfeaf0c12c() })
+}
 
 // UiA7dfeaf0c12c says "User messages"
 // in the language of msgs.
@@ -11578,7 +13886,9 @@ func (msgs Messages) UiA7dfeaf0c12c() string {
 
 // Ui0650fa2e4dfe says "User message area"
 // in the language the app shows.
-func Ui0650fa2e4dfe() string { return In(i18n.Locale()).Ui0650fa2e4dfe() }
+func Ui0650fa2e4dfe() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0650fa2e4dfe() })
+}
 
 // Ui0650fa2e4dfe says "User message area"
 // in the language of msgs.
@@ -11588,7 +13898,9 @@ func (msgs Messages) Ui0650fa2e4dfe() string {
 
 // Ui91808ceb09f1 says "User message operations"
 // in the language the app shows.
-func Ui91808ceb09f1() string { return In(i18n.Locale()).Ui91808ceb09f1() }
+func Ui91808ceb09f1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui91808ceb09f1() })
+}
 
 // Ui91808ceb09f1 says "User message operations"
 // in the language of msgs.
@@ -11598,7 +13910,9 @@ func (msgs Messages) Ui91808ceb09f1() string {
 
 // UiE1da6a10ac02 says "User level"
 // in the language the app shows.
-func UiE1da6a10ac02() string { return In(i18n.Locale()).UiE1da6a10ac02() }
+func UiE1da6a10ac02() string {
+	return i18n.Say(func(l string) string { return In(l).UiE1da6a10ac02() })
+}
 
 // UiE1da6a10ac02 says "User level"
 // in the language of msgs.
@@ -11608,7 +13922,9 @@ func (msgs Messages) UiE1da6a10ac02() string {
 
 // Ui88fb027d2c69 says "Open with system application"
 // in the language the app shows.
-func Ui88fb027d2c69() string { return In(i18n.Locale()).Ui88fb027d2c69() }
+func Ui88fb027d2c69() string {
+	return i18n.Say(func(l string) string { return In(l).Ui88fb027d2c69() })
+}
 
 // Ui88fb027d2c69 says "Open with system application"
 // in the language of msgs.
@@ -11618,7 +13934,9 @@ func (msgs Messages) Ui88fb027d2c69() string {
 
 // UiB4ddf0c64f19 says "Description of use"
 // in the language the app shows.
-func UiB4ddf0c64f19() string { return In(i18n.Locale()).UiB4ddf0c64f19() }
+func UiB4ddf0c64f19() string {
+	return i18n.Say(func(l string) string { return In(l).UiB4ddf0c64f19() })
+}
 
 // UiB4ddf0c64f19 says "Description of use"
 // in the language of msgs.
@@ -11628,7 +13946,9 @@ func (msgs Messages) UiB4ddf0c64f19() string {
 
 // Ui755af298d7e0 says "Purpose description required"
 // in the language the app shows.
-func Ui755af298d7e0() string { return In(i18n.Locale()).Ui755af298d7e0() }
+func Ui755af298d7e0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui755af298d7e0() })
+}
 
 // Ui755af298d7e0 says "Purpose description required"
 // in the language of msgs.
@@ -11638,7 +13958,9 @@ func (msgs Messages) Ui755af298d7e0() string {
 
 // UiA96599373e64 says "Usage Overview"
 // in the language the app shows.
-func UiA96599373e64() string { return In(i18n.Locale()).UiA96599373e64() }
+func UiA96599373e64() string {
+	return i18n.Say(func(l string) string { return In(l).UiA96599373e64() })
+}
 
 // UiA96599373e64 says "Usage Overview"
 // in the language of msgs.
@@ -11648,7 +13970,9 @@ func (msgs Messages) UiA96599373e64() string {
 
 // UiA3a88f479956 says "Usage statistics have been refreshed"
 // in the language the app shows.
-func UiA3a88f479956() string { return In(i18n.Locale()).UiA3a88f479956() }
+func UiA3a88f479956() string {
+	return i18n.Say(func(l string) string { return In(l).UiA3a88f479956() })
+}
 
 // UiA3a88f479956 says "Usage statistics have been refreshed"
 // in the language of msgs.
@@ -11658,7 +13982,9 @@ func (msgs Messages) UiA3a88f479956() string {
 
 // UiCfa2507248e7 says "Image quality enhancement: Off"
 // in the language the app shows.
-func UiCfa2507248e7() string { return In(i18n.Locale()).UiCfa2507248e7() }
+func UiCfa2507248e7() string {
+	return i18n.Say(func(l string) string { return In(l).UiCfa2507248e7() })
+}
 
 // UiCfa2507248e7 says "Image quality enhancement: Off"
 // in the language of msgs.
@@ -11668,7 +13994,9 @@ func (msgs Messages) UiCfa2507248e7() string {
 
 // Ui531ccb042ba7 says "Image quality enhancement: On"
 // in the language the app shows.
-func Ui531ccb042ba7() string { return In(i18n.Locale()).Ui531ccb042ba7() }
+func Ui531ccb042ba7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui531ccb042ba7() })
+}
 
 // Ui531ccb042ba7 says "Image quality enhancement: On"
 // in the language of msgs.
@@ -11678,7 +14006,9 @@ func (msgs Messages) Ui531ccb042ba7() string {
 
 // UiC2f22d05ceeb says "The interface has been deleted, but the model context synchronization failed:"
 // in the language the app shows.
-func UiC2f22d05ceeb() string { return In(i18n.Locale()).UiC2f22d05ceeb() }
+func UiC2f22d05ceeb() string {
+	return i18n.Say(func(l string) string { return In(l).UiC2f22d05ceeb() })
+}
 
 // UiC2f22d05ceeb says "The interface has been deleted, but the model context synchronization failed:"
 // in the language of msgs.
@@ -11688,7 +14018,9 @@ func (msgs Messages) UiC2f22d05ceeb() string {
 
 // Ui3d13868593ae says "Language"
 // in the language the app shows.
-func Ui3d13868593ae() string { return In(i18n.Locale()).Ui3d13868593ae() }
+func Ui3d13868593ae() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3d13868593ae() })
+}
 
 // Ui3d13868593ae says "Language"
 // in the language of msgs.
@@ -11698,7 +14030,9 @@ func (msgs Messages) Ui3d13868593ae() string {
 
 // Ui42dce70f9904 says "Leave blank for automatic detection"
 // in the language the app shows.
-func Ui42dce70f9904() string { return In(i18n.Locale()).Ui42dce70f9904() }
+func Ui42dce70f9904() string {
+	return i18n.Say(func(l string) string { return In(l).Ui42dce70f9904() })
+}
 
 // Ui42dce70f9904 says "Leave blank for automatic detection"
 // in the language of msgs.
@@ -11708,7 +14042,9 @@ func (msgs Messages) Ui42dce70f9904() string {
 
 // UiE8f10cbe331f says "Leave blank for automatic detection; for example, C:\\Program Files\\Git\\bin\\bash.exe."
 // in the language the app shows.
-func UiE8f10cbe331f() string { return In(i18n.Locale()).UiE8f10cbe331f() }
+func UiE8f10cbe331f() string {
+	return i18n.Say(func(l string) string { return In(l).UiE8f10cbe331f() })
+}
 
 // UiE8f10cbe331f says "Leave blank for automatic detection; for example, C:\\Program Files\\Git\\bin\\bash.exe."
 // in the language of msgs.
@@ -11718,7 +14054,9 @@ func (msgs Messages) UiE8f10cbe331f() string {
 
 // Ui463e340c3c10 says "Login canceled"
 // in the language the app shows.
-func Ui463e340c3c10() string { return In(i18n.Locale()).Ui463e340c3c10() }
+func Ui463e340c3c10() string {
+	return i18n.Say(func(l string) string { return In(l).Ui463e340c3c10() })
+}
 
 // Ui463e340c3c10 says "Login canceled"
 // in the language of msgs.
@@ -11728,7 +14066,9 @@ func (msgs Messages) Ui463e340c3c10() string {
 
 // UiE800e1f5789e says "Login successful, getting model"
 // in the language the app shows.
-func UiE800e1f5789e() string { return In(i18n.Locale()).UiE800e1f5789e() }
+func UiE800e1f5789e() string {
+	return i18n.Say(func(l string) string { return In(l).UiE800e1f5789e() })
+}
 
 // UiE800e1f5789e says "Login successful, getting model"
 // in the language of msgs.
@@ -11738,7 +14078,9 @@ func (msgs Messages) UiE800e1f5789e() string {
 
 // UiCcd434bc8eb2 says "Ally is automatically started when logging into the system and is enabled by default for new users."
 // in the language the app shows.
-func UiCcd434bc8eb2() string { return In(i18n.Locale()).UiCcd434bc8eb2() }
+func UiCcd434bc8eb2() string {
+	return i18n.Say(func(l string) string { return In(l).UiCcd434bc8eb2() })
+}
 
 // UiCcd434bc8eb2 says "Ally is automatically started when logging into the system and is enabled by default for new users."
 // in the language of msgs.
@@ -11748,7 +14090,9 @@ func (msgs Messages) UiCcd434bc8eb2() string {
 
 // UiDaf127d10f23 says "Bailian multimodal-generation (non-real-time)"
 // in the language the app shows.
-func UiDaf127d10f23() string { return In(i18n.Locale()).UiDaf127d10f23() }
+func UiDaf127d10f23() string {
+	return i18n.Say(func(l string) string { return In(l).UiDaf127d10f23() })
+}
 
 // UiDaf127d10f23 says "Bailian multimodal-generation (non-real-time)"
 // in the language of msgs.
@@ -11758,7 +14102,9 @@ func (msgs Messages) UiDaf127d10f23() string {
 
 // Ui52daa71ebc31 says "Directory"
 // in the language the app shows.
-func Ui52daa71ebc31() string { return In(i18n.Locale()).Ui52daa71ebc31() }
+func Ui52daa71ebc31() string {
+	return i18n.Say(func(l string) string { return In(l).Ui52daa71ebc31() })
+}
 
 // Ui52daa71ebc31 says "Directory"
 // in the language of msgs.
@@ -11768,7 +14114,9 @@ func (msgs Messages) Ui52daa71ebc31() string {
 
 // Ui77fa57e99556 says "Directory is empty"
 // in the language the app shows.
-func Ui77fa57e99556() string { return In(i18n.Locale()).Ui77fa57e99556() }
+func Ui77fa57e99556() string {
+	return i18n.Say(func(l string) string { return In(l).Ui77fa57e99556() })
+}
 
 // Ui77fa57e99556 says "Directory is empty"
 // in the language of msgs.
@@ -11778,7 +14126,9 @@ func (msgs Messages) Ui77fa57e99556() string {
 
 // Ui512af7bd9c82 says "Directory has been refreshed"
 // in the language the app shows.
-func Ui512af7bd9c82() string { return In(i18n.Locale()).Ui512af7bd9c82() }
+func Ui512af7bd9c82() string {
+	return i18n.Say(func(l string) string { return In(l).Ui512af7bd9c82() })
+}
 
 // Ui512af7bd9c82 says "Directory has been refreshed"
 // in the language of msgs.
@@ -11788,7 +14138,9 @@ func (msgs Messages) Ui512af7bd9c82() string {
 
 // Ui56b3f9347909 says "Number of directories"
 // in the language the app shows.
-func Ui56b3f9347909() string { return In(i18n.Locale()).Ui56b3f9347909() }
+func Ui56b3f9347909() string {
+	return i18n.Say(func(l string) string { return In(l).Ui56b3f9347909() })
+}
 
 // Ui56b3f9347909 says "Number of directories"
 // in the language of msgs.
@@ -11798,7 +14150,9 @@ func (msgs Messages) Ui56b3f9347909() string {
 
 // Ui89472821c2cf says "Directory Statistics"
 // in the language the app shows.
-func Ui89472821c2cf() string { return In(i18n.Locale()).Ui89472821c2cf() }
+func Ui89472821c2cf() string {
+	return i18n.Say(func(l string) string { return In(l).Ui89472821c2cf() })
+}
 
 // Ui89472821c2cf says "Directory Statistics"
 // in the language of msgs.
@@ -11808,7 +14162,9 @@ func (msgs Messages) Ui89472821c2cf() string {
 
 // UiFd5176b56d3b says "The directory is too large, only the first 1000 items are displayed."
 // in the language the app shows.
-func UiFd5176b56d3b() string { return In(i18n.Locale()).UiFd5176b56d3b() }
+func UiFd5176b56d3b() string {
+	return i18n.Say(func(l string) string { return In(l).UiFd5176b56d3b() })
+}
 
 // UiFd5176b56d3b says "The directory is too large, only the first 1000 items are displayed."
 // in the language of msgs.
@@ -11818,7 +14174,9 @@ func (msgs Messages) UiFd5176b56d3b() string {
 
 // Ui57060c88a36b says "Target"
 // in the language the app shows.
-func Ui57060c88a36b() string { return In(i18n.Locale()).Ui57060c88a36b() }
+func Ui57060c88a36b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui57060c88a36b() })
+}
 
 // Ui57060c88a36b says "Target"
 // in the language of msgs.
@@ -11828,7 +14186,9 @@ func (msgs Messages) Ui57060c88a36b() string {
 
 // Ui6de73326096b says "The target session has been closed and the transcription result has not been inserted."
 // in the language the app shows.
-func Ui6de73326096b() string { return In(i18n.Locale()).Ui6de73326096b() }
+func Ui6de73326096b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6de73326096b() })
+}
 
 // Ui6de73326096b says "The target session has been closed and the transcription result has not been inserted."
 // in the language of msgs.
@@ -11838,7 +14198,9 @@ func (msgs Messages) Ui6de73326096b() string {
 
 // UiB466828ebb8f says "The target is the source file itself and cannot be overwritten in place."
 // in the language the app shows.
-func UiB466828ebb8f() string { return In(i18n.Locale()).UiB466828ebb8f() }
+func UiB466828ebb8f() string {
+	return i18n.Say(func(l string) string { return In(l).UiB466828ebb8f() })
+}
 
 // UiB466828ebb8f says "The target is the source file itself and cannot be overwritten in place."
 // in the language of msgs.
@@ -11848,7 +14210,9 @@ func (msgs Messages) UiB466828ebb8f() string {
 
 // UiD0d79267cdb9 says "Press the button directly to cancel Esc."
 // in the language the app shows.
-func UiD0d79267cdb9() string { return In(i18n.Locale()).UiD0d79267cdb9() }
+func UiD0d79267cdb9() string {
+	return i18n.Say(func(l string) string { return In(l).UiD0d79267cdb9() })
+}
 
 // UiD0d79267cdb9 says "Press the button directly to cancel Esc."
 // in the language of msgs.
@@ -11858,7 +14222,9 @@ func (msgs Messages) UiD0d79267cdb9() string {
 
 // Ui9f6ecdf3a54d says "Directly call model completion"
 // in the language the app shows.
-func Ui9f6ecdf3a54d() string { return In(i18n.Locale()).Ui9f6ecdf3a54d() }
+func Ui9f6ecdf3a54d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9f6ecdf3a54d() })
+}
 
 // Ui9f6ecdf3a54d says "Directly call model completion"
 // in the language of msgs.
@@ -11868,7 +14234,9 @@ func (msgs Messages) Ui9f6ecdf3a54d() string {
 
 // Ui89bf5aeae158 says "phase"
 // in the language the app shows.
-func Ui89bf5aeae158() string { return In(i18n.Locale()).Ui89bf5aeae158() }
+func Ui89bf5aeae158() string {
+	return i18n.Say(func(l string) string { return In(l).Ui89bf5aeae158() })
+}
 
 // Ui89bf5aeae158 says "phase"
 // in the language of msgs.
@@ -11878,7 +14246,9 @@ func (msgs Messages) Ui89bf5aeae158() string {
 
 // UiCae04331b977 says "Relative path"
 // in the language the app shows.
-func UiCae04331b977() string { return In(i18n.Locale()).UiCae04331b977() }
+func UiCae04331b977() string {
+	return i18n.Say(func(l string) string { return In(l).UiCae04331b977() })
+}
 
 // UiCae04331b977 says "Relative path"
 // in the language of msgs.
@@ -11888,7 +14258,9 @@ func (msgs Messages) UiCae04331b977() string {
 
 // UiDabf99db899e says "Silicon-based flow (OpenAI format)"
 // in the language the app shows.
-func UiDabf99db899e() string { return In(i18n.Locale()).UiDabf99db899e() }
+func UiDabf99db899e() string {
+	return i18n.Say(func(l string) string { return In(l).UiDabf99db899e() })
+}
 
 // UiDabf99db899e says "Silicon-based flow (OpenAI format)"
 // in the language of msgs.
@@ -11898,7 +14270,9 @@ func (msgs Messages) UiDabf99db899e() string {
 
 // Ui357af24bee32 says "Confirm deletion"
 // in the language the app shows.
-func Ui357af24bee32() string { return In(i18n.Locale()).Ui357af24bee32() }
+func Ui357af24bee32() string {
+	return i18n.Say(func(l string) string { return In(l).Ui357af24bee32() })
+}
 
 // Ui357af24bee32 says "Confirm deletion"
 // in the language of msgs.
@@ -11908,7 +14282,9 @@ func (msgs Messages) Ui357af24bee32() string {
 
 // UiA3ea3c17b401 says "Confirm deletion"
 // in the language the app shows.
-func UiA3ea3c17b401() string { return In(i18n.Locale()).UiA3ea3c17b401() }
+func UiA3ea3c17b401() string {
+	return i18n.Say(func(l string) string { return In(l).UiA3ea3c17b401() })
+}
 
 // UiA3ea3c17b401 says "Confirm deletion"
 // in the language of msgs.
@@ -11918,7 +14294,9 @@ func (msgs Messages) UiA3ea3c17b401() string {
 
 // Ui6c56541a087a says "Save when leaving the setting page; API settings need to be saved separately."
 // in the language the app shows.
-func Ui6c56541a087a() string { return In(i18n.Locale()).Ui6c56541a087a() }
+func Ui6c56541a087a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6c56541a087a() })
+}
 
 // Ui6c56541a087a says "Save when leaving the setting page; API settings need to be saved separately."
 // in the language of msgs.
@@ -11928,7 +14306,9 @@ func (msgs Messages) Ui6c56541a087a() string {
 
 // Ui9f46b6e64fa5 says "Private key passphrase (optional)"
 // in the language the app shows.
-func Ui9f46b6e64fa5() string { return In(i18n.Locale()).Ui9f46b6e64fa5() }
+func Ui9f46b6e64fa5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9f46b6e64fa5() })
+}
 
 // Ui9f46b6e64fa5 says "Private key passphrase (optional)"
 // in the language of msgs.
@@ -11938,7 +14318,9 @@ func (msgs Messages) Ui9f46b6e64fa5() string {
 
 // Ui5108bde065ec says "Private key file"
 // in the language the app shows.
-func Ui5108bde065ec() string { return In(i18n.Locale()).Ui5108bde065ec() }
+func Ui5108bde065ec() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5108bde065ec() })
+}
 
 // Ui5108bde065ec says "Private key file"
 // in the language of msgs.
@@ -11948,7 +14330,9 @@ func (msgs Messages) Ui5108bde065ec() string {
 
 // Ui366ed8217c44 says "Private key path"
 // in the language the app shows.
-func Ui366ed8217c44() string { return In(i18n.Locale()).Ui366ed8217c44() }
+func Ui366ed8217c44() string {
+	return i18n.Say(func(l string) string { return In(l).Ui366ed8217c44() })
+}
 
 // Ui366ed8217c44 says "Private key path"
 // in the language of msgs.
@@ -11958,7 +14342,9 @@ func (msgs Messages) Ui366ed8217c44() string {
 
 // Ui76d7b7320734 says "Remove "
 // in the language the app shows.
-func Ui76d7b7320734() string { return In(i18n.Locale()).Ui76d7b7320734() }
+func Ui76d7b7320734() string {
+	return i18n.Say(func(l string) string { return In(l).Ui76d7b7320734() })
+}
 
 // Ui76d7b7320734 says "Remove "
 // in the language of msgs.
@@ -11968,7 +14354,9 @@ func (msgs Messages) Ui76d7b7320734() string {
 
 // Ui1f93ccacd470 says "Remove key"
 // in the language the app shows.
-func Ui1f93ccacd470() string { return In(i18n.Locale()).Ui1f93ccacd470() }
+func Ui1f93ccacd470() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1f93ccacd470() })
+}
 
 // Ui1f93ccacd470 says "Remove key"
 // in the language of msgs.
@@ -11978,7 +14366,9 @@ func (msgs Messages) Ui1f93ccacd470() string {
 
 // Ui9d2ca261281a says "Later"
 // in the language the app shows.
-func Ui9d2ca261281a() string { return In(i18n.Locale()).Ui9d2ca261281a() }
+func Ui9d2ca261281a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9d2ca261281a() })
+}
 
 // Ui9d2ca261281a says "Later"
 // in the language of msgs.
@@ -11988,7 +14378,9 @@ func (msgs Messages) Ui9d2ca261281a() string {
 
 // UiBd9f81dd53fd says "Transcribe %[1]d items later"
 // in the language the app shows.
-func UiBd9f81dd53fd() string { return In(i18n.Locale()).UiBd9f81dd53fd() }
+func UiBd9f81dd53fd() string {
+	return i18n.Say(func(l string) string { return In(l).UiBd9f81dd53fd() })
+}
 
 // UiBd9f81dd53fd says "Transcribe %[1]d items later"
 // in the language of msgs.
@@ -11998,7 +14390,9 @@ func (msgs Messages) UiBd9f81dd53fd() string {
 
 // Ui9d4517cfa35d says "Space: play/pause; ← →: switch media of the same directory and type; pictures switch every 5 seconds"
 // in the language the app shows.
-func Ui9d4517cfa35d() string { return In(i18n.Locale()).Ui9d4517cfa35d() }
+func Ui9d4517cfa35d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9d4517cfa35d() })
+}
 
 // Ui9d4517cfa35d says "Space: play/pause; ← →: switch media of the same directory and type; pictures switch every 5 seconds"
 // in the language of msgs.
@@ -12008,7 +14402,9 @@ func (msgs Messages) Ui9d4517cfa35d() string {
 
 // UiDae661d17c2d says "Idle"
 // in the language the app shows.
-func UiDae661d17c2d() string { return In(i18n.Locale()).UiDae661d17c2d() }
+func UiDae661d17c2d() string {
+	return i18n.Say(func(l string) string { return In(l).UiDae661d17c2d() })
+}
 
 // UiDae661d17c2d says "Idle"
 // in the language of msgs.
@@ -12018,7 +14414,9 @@ func (msgs Messages) UiDae661d17c2d() string {
 
 // Ui46da91191f0a says "Occasionally display local phrases when idle; right-click to greet your pet immediately."
 // in the language the app shows.
-func Ui46da91191f0a() string { return In(i18n.Locale()).Ui46da91191f0a() }
+func Ui46da91191f0a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui46da91191f0a() })
+}
 
 // Ui46da91191f0a says "Occasionally display local phrases when idle; right-click to greet your pet immediately."
 // in the language of msgs.
@@ -12028,7 +14426,9 @@ func (msgs Messages) Ui46da91191f0a() string {
 
 // Ui37d23612f78a says "Restart update immediately"
 // in the language the app shows.
-func Ui37d23612f78a() string { return In(i18n.Locale()).Ui37d23612f78a() }
+func Ui37d23612f78a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui37d23612f78a() })
+}
 
 // Ui37d23612f78a says "Restart update immediately"
 // in the language of msgs.
@@ -12038,7 +14438,9 @@ func (msgs Messages) Ui37d23612f78a() string {
 
 // UiE71ac32b544b says "Port"
 // in the language the app shows.
-func UiE71ac32b544b() string { return In(i18n.Locale()).UiE71ac32b544b() }
+func UiE71ac32b544b() string {
+	return i18n.Say(func(l string) string { return In(l).UiE71ac32b544b() })
+}
 
 // UiE71ac32b544b says "Port"
 // in the language of msgs.
@@ -12048,7 +14450,9 @@ func (msgs Messages) UiE71ac32b544b() string {
 
 // UiDa821109cb66 says "Port must be an integer from 1 to 65535"
 // in the language the app shows.
-func UiDa821109cb66() string { return In(i18n.Locale()).UiDa821109cb66() }
+func UiDa821109cb66() string {
+	return i18n.Say(func(l string) string { return In(l).UiDa821109cb66() })
+}
 
 // UiDa821109cb66 says "Port must be an integer from 1 to 65535"
 // in the language of msgs.
@@ -12058,7 +14462,9 @@ func (msgs Messages) UiDa821109cb66() string {
 
 // Ui5d6e9bb0e6b6 says "The port needs to be an integer between 1024-65535"
 // in the language the app shows.
-func Ui5d6e9bb0e6b6() string { return In(i18n.Locale()).Ui5d6e9bb0e6b6() }
+func Ui5d6e9bb0e6b6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5d6e9bb0e6b6() })
+}
 
 // Ui5d6e9bb0e6b6 says "The port needs to be an integer between 1024-65535"
 // in the language of msgs.
@@ -12068,7 +14474,9 @@ func (msgs Messages) Ui5d6e9bb0e6b6() string {
 
 // Ui150b15569591 says "The %[1]d/%[2]d Key failed"
 // in the language the app shows.
-func Ui150b15569591() string { return In(i18n.Locale()).Ui150b15569591() }
+func Ui150b15569591() string {
+	return i18n.Say(func(l string) string { return In(l).Ui150b15569591() })
+}
 
 // Ui150b15569591 says "The %[1]d/%[2]d Key failed"
 // in the language of msgs.
@@ -12078,7 +14486,9 @@ func (msgs Messages) Ui150b15569591() string {
 
 // Ui251bc40e7027 says "Waiting"
 // in the language the app shows.
-func Ui251bc40e7027() string { return In(i18n.Locale()).Ui251bc40e7027() }
+func Ui251bc40e7027() string {
+	return i18n.Say(func(l string) string { return In(l).Ui251bc40e7027() })
+}
 
 // Ui251bc40e7027 says "Waiting"
 // in the language of msgs.
@@ -12088,7 +14498,9 @@ func (msgs Messages) Ui251bc40e7027() string {
 
 // Ui26c8cfcbf763 says "Waiting"
 // in the language the app shows.
-func Ui26c8cfcbf763() string { return In(i18n.Locale()).Ui26c8cfcbf763() }
+func Ui26c8cfcbf763() string {
+	return i18n.Say(func(l string) string { return In(l).Ui26c8cfcbf763() })
+}
 
 // Ui26c8cfcbf763 says "Waiting"
 // in the language of msgs.
@@ -12098,7 +14510,9 @@ func (msgs Messages) Ui26c8cfcbf763() string {
 
 // UiE9db8814f49e says "Waiting for your answer"
 // in the language the app shows.
-func UiE9db8814f49e() string { return In(i18n.Locale()).UiE9db8814f49e() }
+func UiE9db8814f49e() string {
+	return i18n.Say(func(l string) string { return In(l).UiE9db8814f49e() })
+}
 
 // UiE9db8814f49e says "Waiting for your answer"
 // in the language of msgs.
@@ -12108,7 +14522,9 @@ func (msgs Messages) UiE9db8814f49e() string {
 
 // Ui7d3c6cc5b7f8 says "Timeout waiting for save, not exited yet: %[1]w"
 // in the language the app shows.
-func Ui7d3c6cc5b7f8() string { return In(i18n.Locale()).Ui7d3c6cc5b7f8() }
+func Ui7d3c6cc5b7f8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7d3c6cc5b7f8() })
+}
 
 // Ui7d3c6cc5b7f8 says "Timeout waiting for save, not exited yet: %[1]w"
 // in the language of msgs.
@@ -12118,7 +14534,9 @@ func (msgs Messages) Ui7d3c6cc5b7f8() string {
 
 // Ui79209170acff says "Waiting for authorization"
 // in the language the app shows.
-func Ui79209170acff() string { return In(i18n.Locale()).Ui79209170acff() }
+func Ui79209170acff() string {
+	return i18n.Say(func(l string) string { return In(l).Ui79209170acff() })
+}
 
 // Ui79209170acff says "Waiting for authorization"
 // in the language of msgs.
@@ -12128,7 +14546,9 @@ func (msgs Messages) Ui79209170acff() string {
 
 // Ui97bef7230869 says "Maximum time to wait for summary generation; 30–3600 seconds, default 180 seconds."
 // in the language the app shows.
-func Ui97bef7230869() string { return In(i18n.Locale()).Ui97bef7230869() }
+func Ui97bef7230869() string {
+	return i18n.Say(func(l string) string { return In(l).Ui97bef7230869() })
+}
 
 // Ui97bef7230869 says "Maximum time to wait for summary generation; 30–3600 seconds, default 180 seconds."
 // in the language of msgs.
@@ -12138,7 +14558,9 @@ func (msgs Messages) Ui97bef7230869() string {
 
 // Ui28275eff0e3f says "Replies"
 // in the language the app shows.
-func Ui28275eff0e3f() string { return In(i18n.Locale()).Ui28275eff0e3f() }
+func Ui28275eff0e3f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui28275eff0e3f() })
+}
 
 // Ui28275eff0e3f says "Replies"
 // in the language of msgs.
@@ -12148,7 +14570,9 @@ func (msgs Messages) Ui28275eff0e3f() string {
 
 // UiA3e5246fe60a says "Manage MCP Service"
 // in the language the app shows.
-func UiA3e5246fe60a() string { return In(i18n.Locale()).UiA3e5246fe60a() }
+func UiA3e5246fe60a() string {
+	return i18n.Say(func(l string) string { return In(l).UiA3e5246fe60a() })
+}
 
 // UiA3e5246fe60a says "Manage MCP Service"
 // in the language of msgs.
@@ -12158,7 +14582,9 @@ func (msgs Messages) UiA3e5246fe60a() string {
 
 // UiC99114a06308 says "Manage SSH"
 // in the language the app shows.
-func UiC99114a06308() string { return In(i18n.Locale()).UiC99114a06308() }
+func UiC99114a06308() string {
+	return i18n.Say(func(l string) string { return In(l).UiC99114a06308() })
+}
 
 // UiC99114a06308 says "Manage SSH"
 // in the language of msgs.
@@ -12168,7 +14594,9 @@ func (msgs Messages) UiC99114a06308() string {
 
 // Ui9a752cd63e36 says "Manage built-in tools"
 // in the language the app shows.
-func Ui9a752cd63e36() string { return In(i18n.Locale()).Ui9a752cd63e36() }
+func Ui9a752cd63e36() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9a752cd63e36() })
+}
 
 // Ui9a752cd63e36 says "Manage built-in tools"
 // in the language of msgs.
@@ -12178,7 +14606,9 @@ func (msgs Messages) Ui9a752cd63e36() string {
 
 // Ui318e6dd291c3 says "Manage skills"
 // in the language the app shows.
-func Ui318e6dd291c3() string { return In(i18n.Locale()).Ui318e6dd291c3() }
+func Ui318e6dd291c3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui318e6dd291c3() })
+}
 
 // Ui318e6dd291c3 says "Manage skills"
 // in the language of msgs.
@@ -12188,7 +14618,9 @@ func (msgs Messages) Ui318e6dd291c3() string {
 
 // UiDf31805bd8f6 says "Manage models"
 // in the language the app shows.
-func UiDf31805bd8f6() string { return In(i18n.Locale()).UiDf31805bd8f6() }
+func UiDf31805bd8f6() string {
+	return i18n.Say(func(l string) string { return In(l).UiDf31805bd8f6() })
+}
 
 // UiDf31805bd8f6 says "Manage models"
 // in the language of msgs.
@@ -12198,7 +14630,9 @@ func (msgs Messages) UiDf31805bd8f6() string {
 
 // Ui0d12cbd6562b says "Category"
 // in the language the app shows.
-func Ui0d12cbd6562b() string { return In(i18n.Locale()).Ui0d12cbd6562b() }
+func Ui0d12cbd6562b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0d12cbd6562b() })
+}
 
 // Ui0d12cbd6562b says "Category"
 // in the language of msgs.
@@ -12208,7 +14642,9 @@ func (msgs Messages) Ui0d12cbd6562b() string {
 
 // UiBa40014ff496 says "Type"
 // in the language the app shows.
-func UiBa40014ff496() string { return In(i18n.Locale()).UiBa40014ff496() }
+func UiBa40014ff496() string {
+	return i18n.Say(func(l string) string { return In(l).UiBa40014ff496() })
+}
 
 // UiBa40014ff496 says "Type"
 // in the language of msgs.
@@ -12218,7 +14654,9 @@ func (msgs Messages) UiBa40014ff496() string {
 
 // Ui60541282f4b1 says "Paste files"
 // in the language the app shows.
-func Ui60541282f4b1() string { return In(i18n.Locale()).Ui60541282f4b1() }
+func Ui60541282f4b1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui60541282f4b1() })
+}
 
 // Ui60541282f4b1 says "Paste files"
 // in the language of msgs.
@@ -12228,7 +14666,9 @@ func (msgs Messages) Ui60541282f4b1() string {
 
 // UiEadbb8949480 says "System proxy: "
 // in the language the app shows.
-func UiEadbb8949480() string { return In(i18n.Locale()).UiEadbb8949480() }
+func UiEadbb8949480() string {
+	return i18n.Say(func(l string) string { return In(l).UiEadbb8949480() })
+}
 
 // UiEadbb8949480 says "System proxy: "
 // in the language of msgs.
@@ -12238,7 +14678,9 @@ func (msgs Messages) UiEadbb8949480() string {
 
 // Ui1d61e68bd6c0 says "System application opens"
 // in the language the app shows.
-func Ui1d61e68bd6c0() string { return In(i18n.Locale()).Ui1d61e68bd6c0() }
+func Ui1d61e68bd6c0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1d61e68bd6c0() })
+}
 
 // Ui1d61e68bd6c0 says "System application opens"
 // in the language of msgs.
@@ -12248,7 +14690,9 @@ func (msgs Messages) Ui1d61e68bd6c0() string {
 
 // Ui54d80b9be246 says "System opens"
 // in the language the app shows.
-func Ui54d80b9be246() string { return In(i18n.Locale()).Ui54d80b9be246() }
+func Ui54d80b9be246() string {
+	return i18n.Say(func(l string) string { return In(l).Ui54d80b9be246() })
+}
 
 // Ui54d80b9be246 says "System opens"
 // in the language of msgs.
@@ -12258,7 +14702,9 @@ func (msgs Messages) Ui54d80b9be246() string {
 
 // Ui88bad40fbeba says "The system root directory cannot be used as a workspace, please select a specific project directory"
 // in the language the app shows.
-func Ui88bad40fbeba() string { return In(i18n.Locale()).Ui88bad40fbeba() }
+func Ui88bad40fbeba() string {
+	return i18n.Say(func(l string) string { return In(l).Ui88bad40fbeba() })
+}
 
 // Ui88bad40fbeba says "The system root directory cannot be used as a workspace, please select a specific project directory"
 // in the language of msgs.
@@ -12268,7 +14714,9 @@ func (msgs Messages) Ui88bad40fbeba() string {
 
 // UiB186f6e47a7d says "The system root directory cannot be used as a workspace: the entire disk will become the writable range of the Agent.…"
 // in the language the app shows.
-func UiB186f6e47a7d() string { return In(i18n.Locale()).UiB186f6e47a7d() }
+func UiB186f6e47a7d() string {
+	return i18n.Say(func(l string) string { return In(l).UiB186f6e47a7d() })
+}
 
 // UiB186f6e47a7d says "The system root directory cannot be used as a workspace: the entire disk will become the writable range of the Agent.…"
 // in the language of msgs.
@@ -12278,7 +14726,9 @@ func (msgs Messages) UiB186f6e47a7d() string {
 
 // UiC83037e66873 says "System default device"
 // in the language the app shows.
-func UiC83037e66873() string { return In(i18n.Locale()).UiC83037e66873() }
+func UiC83037e66873() string {
+	return i18n.Say(func(l string) string { return In(l).UiC83037e66873() })
+}
 
 // UiC83037e66873 says "System default device"
 // in the language of msgs.
@@ -12288,7 +14738,9 @@ func (msgs Messages) UiC83037e66873() string {
 
 // Ui9196162a230e says "Indexing…"
 // in the language the app shows.
-func Ui9196162a230e() string { return In(i18n.Locale()).Ui9196162a230e() }
+func Ui9196162a230e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9196162a230e() })
+}
 
 // Ui9196162a230e says "Indexing…"
 // in the language of msgs.
@@ -12298,7 +14750,9 @@ func (msgs Messages) Ui9196162a230e() string {
 
 // Ui2a2e1b4f300f says "Violet"
 // in the language the app shows.
-func Ui2a2e1b4f300f() string { return In(i18n.Locale()).Ui2a2e1b4f300f() }
+func Ui2a2e1b4f300f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2a2e1b4f300f() })
+}
 
 // Ui2a2e1b4f300f says "Violet"
 // in the language of msgs.
@@ -12308,7 +14762,9 @@ func (msgs Messages) Ui2a2e1b4f300f() string {
 
 // Ui8954f8ea80d7 says "Average output speed within the cumulative model request time, including the first token wait, excluding tool executi…"
 // in the language the app shows.
-func Ui8954f8ea80d7() string { return In(i18n.Locale()).Ui8954f8ea80d7() }
+func Ui8954f8ea80d7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8954f8ea80d7() })
+}
 
 // Ui8954f8ea80d7 says "Average output speed within the cumulative model request time, including the first token wait, excluding tool executi…"
 // in the language of msgs.
@@ -12318,7 +14774,9 @@ func (msgs Messages) Ui8954f8ea80d7() string {
 
 // Ui071ccc87fd5f says "Cumulative input %[1]s / output %[2]s"
 // in the language the app shows.
-func Ui071ccc87fd5f() string { return In(i18n.Locale()).Ui071ccc87fd5f() }
+func Ui071ccc87fd5f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui071ccc87fd5f() })
+}
 
 // Ui071ccc87fd5f says "Cumulative input %[1]s / output %[2]s"
 // in the language of msgs.
@@ -12328,7 +14786,9 @@ func (msgs Messages) Ui071ccc87fd5f() string {
 
 // Ui0eb7ee7e38ef says "Red"
 // in the language the app shows.
-func Ui0eb7ee7e38ef() string { return In(i18n.Locale()).Ui0eb7ee7e38ef() }
+func Ui0eb7ee7e38ef() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0eb7ee7e38ef() })
+}
 
 // Ui0eb7ee7e38ef says "Red"
 // in the language of msgs.
@@ -12338,7 +14798,9 @@ func (msgs Messages) Ui0eb7ee7e38ef() string {
 
 // UiF88f9ed02169 says "Directory statistics"
 // in the language the app shows.
-func UiF88f9ed02169() string { return In(i18n.Locale()).UiF88f9ed02169() }
+func UiF88f9ed02169() string {
+	return i18n.Say(func(l string) string { return In(l).UiF88f9ed02169() })
+}
 
 // UiF88f9ed02169 says "Directory statistics"
 // in the language of msgs.
@@ -12348,7 +14810,9 @@ func (msgs Messages) UiF88f9ed02169() string {
 
 // Ui7c9691192f1b says "Continue"
 // in the language the app shows.
-func Ui7c9691192f1b() string { return In(i18n.Locale()).Ui7c9691192f1b() }
+func Ui7c9691192f1b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7c9691192f1b() })
+}
 
 // Ui7c9691192f1b says "Continue"
 // in the language of msgs.
@@ -12358,7 +14822,9 @@ func (msgs Messages) Ui7c9691192f1b() string {
 
 // UiAb36512fe503 says "Continue to close"
 // in the language the app shows.
-func UiAb36512fe503() string { return In(i18n.Locale()).UiAb36512fe503() }
+func UiAb36512fe503() string {
+	return i18n.Say(func(l string) string { return In(l).UiAb36512fe503() })
+}
 
 // UiAb36512fe503 says "Continue to close"
 // in the language of msgs.
@@ -12368,7 +14834,9 @@ func (msgs Messages) UiAb36512fe503() string {
 
 // Ui6f3c90a6a586 says "Cache %[1]d%%"
 // in the language the app shows.
-func Ui6f3c90a6a586() string { return In(i18n.Locale()).Ui6f3c90a6a586() }
+func Ui6f3c90a6a586() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6f3c90a6a586() })
+}
 
 // Ui6f3c90a6a586 says "Cache %[1]d%%"
 // in the language of msgs.
@@ -12378,7 +14846,9 @@ func (msgs Messages) Ui6f3c90a6a586() string {
 
 // Ui6078a681a306 says "Cache write"
 // in the language the app shows.
-func Ui6078a681a306() string { return In(i18n.Locale()).Ui6078a681a306() }
+func Ui6078a681a306() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6078a681a306() })
+}
 
 // Ui6078a681a306 says "Cache write"
 // in the language of msgs.
@@ -12388,7 +14858,9 @@ func (msgs Messages) Ui6078a681a306() string {
 
 // Ui698ae0907a5b says "cache hit"
 // in the language the app shows.
-func Ui698ae0907a5b() string { return In(i18n.Locale()).Ui698ae0907a5b() }
+func Ui698ae0907a5b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui698ae0907a5b() })
+}
 
 // Ui698ae0907a5b says "cache hit"
 // in the language of msgs.
@@ -12398,7 +14870,9 @@ func (msgs Messages) Ui698ae0907a5b() string {
 
 // Ui13b61c5f697b says "Cache hit rate"
 // in the language the app shows.
-func Ui13b61c5f697b() string { return In(i18n.Locale()).Ui13b61c5f697b() }
+func Ui13b61c5f697b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui13b61c5f697b() })
+}
 
 // Ui13b61c5f697b says "Cache hit rate"
 // in the language of msgs.
@@ -12408,7 +14882,9 @@ func (msgs Messages) Ui13b61c5f697b() string {
 
 // Ui051836569928 says "Edit"
 // in the language the app shows.
-func Ui051836569928() string { return In(i18n.Locale()).Ui051836569928() }
+func Ui051836569928() string {
+	return i18n.Say(func(l string) string { return In(l).Ui051836569928() })
+}
 
 // Ui051836569928 says "Edit"
 // in the language of msgs.
@@ -12418,7 +14894,9 @@ func (msgs Messages) Ui051836569928() string {
 
 // UiDf3c2e28372d says "Edit MCP Service"
 // in the language the app shows.
-func UiDf3c2e28372d() string { return In(i18n.Locale()).UiDf3c2e28372d() }
+func UiDf3c2e28372d() string {
+	return i18n.Say(func(l string) string { return In(l).UiDf3c2e28372d() })
+}
 
 // UiDf3c2e28372d says "Edit MCP Service"
 // in the language of msgs.
@@ -12428,7 +14906,9 @@ func (msgs Messages) UiDf3c2e28372d() string {
 
 // UiC2dbfaa8add6 says "Edit SSH server"
 // in the language the app shows.
-func UiC2dbfaa8add6() string { return In(i18n.Locale()).UiC2dbfaa8add6() }
+func UiC2dbfaa8add6() string {
+	return i18n.Say(func(l string) string { return In(l).UiC2dbfaa8add6() })
+}
 
 // UiC2dbfaa8add6 says "Edit SSH server"
 // in the language of msgs.
@@ -12438,7 +14918,9 @@ func (msgs Messages) UiC2dbfaa8add6() string {
 
 // Ui9393fa8872d2 says "Edit pictures"
 // in the language the app shows.
-func Ui9393fa8872d2() string { return In(i18n.Locale()).Ui9393fa8872d2() }
+func Ui9393fa8872d2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9393fa8872d2() })
+}
 
 // Ui9393fa8872d2 says "Edit pictures"
 // in the language of msgs.
@@ -12448,7 +14930,9 @@ func (msgs Messages) Ui9393fa8872d2() string {
 
 // Ui60ed26534627 says "Edit file"
 // in the language the app shows.
-func Ui60ed26534627() string { return In(i18n.Locale()).Ui60ed26534627() }
+func Ui60ed26534627() string {
+	return i18n.Say(func(l string) string { return In(l).Ui60ed26534627() })
+}
 
 // Ui60ed26534627 says "Edit file"
 // in the language of msgs.
@@ -12458,7 +14942,9 @@ func (msgs Messages) Ui60ed26534627() string {
 
 // UiC7ea2c9bc431 says "Edit model"
 // in the language the app shows.
-func UiC7ea2c9bc431() string { return In(i18n.Locale()).UiC7ea2c9bc431() }
+func UiC7ea2c9bc431() string {
+	return i18n.Say(func(l string) string { return In(l).UiC7ea2c9bc431() })
+}
 
 // UiC7ea2c9bc431 says "Edit model"
 // in the language of msgs.
@@ -12468,7 +14954,9 @@ func (msgs Messages) UiC7ea2c9bc431() string {
 
 // UiBd230225f135 says "Edit source code"
 // in the language the app shows.
-func UiBd230225f135() string { return In(i18n.Locale()).UiBd230225f135() }
+func UiBd230225f135() string {
+	return i18n.Say(func(l string) string { return In(l).UiBd230225f135() })
+}
 
 // UiBd230225f135 says "Edit source code"
 // in the language of msgs.
@@ -12478,7 +14966,9 @@ func (msgs Messages) UiBd230225f135() string {
 
 // Ui3d0025e39db8 says "Edit image model"
 // in the language the app shows.
-func Ui3d0025e39db8() string { return In(i18n.Locale()).Ui3d0025e39db8() }
+func Ui3d0025e39db8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3d0025e39db8() })
+}
 
 // Ui3d0025e39db8 says "Edit image model"
 // in the language of msgs.
@@ -12488,7 +14978,9 @@ func (msgs Messages) Ui3d0025e39db8() string {
 
 // Ui587cd504dec1 says "Edit voice model"
 // in the language the app shows.
-func Ui587cd504dec1() string { return In(i18n.Locale()).Ui587cd504dec1() }
+func Ui587cd504dec1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui587cd504dec1() })
+}
 
 // Ui587cd504dec1 says "Edit voice model"
 // in the language of msgs.
@@ -12498,7 +14990,9 @@ func (msgs Messages) Ui587cd504dec1() string {
 
 // Ui7973233a17b8 says "Missing session or command identifier"
 // in the language the app shows.
-func Ui7973233a17b8() string { return In(i18n.Locale()).Ui7973233a17b8() }
+func Ui7973233a17b8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7973233a17b8() })
+}
 
 // Ui7973233a17b8 says "Missing session or command identifier"
 // in the language of msgs.
@@ -12508,7 +15002,9 @@ func (msgs Messages) Ui7973233a17b8() string {
 
 // Ui97b31b5d63f5 says "Network"
 // in the language the app shows.
-func Ui97b31b5d63f5() string { return In(i18n.Locale()).Ui97b31b5d63f5() }
+func Ui97b31b5d63f5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui97b31b5d63f5() })
+}
 
 // Ui97b31b5d63f5 says "Network"
 // in the language of msgs.
@@ -12518,7 +15014,9 @@ func (msgs Messages) Ui97b31b5d63f5() string {
 
 // UiEf7c68a91bd4 says "Network proxy"
 // in the language the app shows.
-func UiEf7c68a91bd4() string { return In(i18n.Locale()).UiEf7c68a91bd4() }
+func UiEf7c68a91bd4() string {
+	return i18n.Say(func(l string) string { return In(l).UiEf7c68a91bd4() })
+}
 
 // UiEf7c68a91bd4 says "Network proxy"
 // in the language of msgs.
@@ -12528,7 +15026,9 @@ func (msgs Messages) UiEf7c68a91bd4() string {
 
 // UiFe58bf2bd71f says "Listed %[1]d times"
 // in the language the app shows.
-func UiFe58bf2bd71f() string { return In(i18n.Locale()).UiFe58bf2bd71f() }
+func UiFe58bf2bd71f() string {
+	return i18n.Say(func(l string) string { return In(l).UiFe58bf2bd71f() })
+}
 
 // UiFe58bf2bd71f says "Listed %[1]d times"
 // in the language of msgs.
@@ -12538,7 +15038,9 @@ func (msgs Messages) UiFe58bf2bd71f() string {
 
 // UiD38661d97dcd says "Chat scroll area"
 // in the language the app shows.
-func UiD38661d97dcd() string { return In(i18n.Locale()).UiD38661d97dcd() }
+func UiD38661d97dcd() string {
+	return i18n.Say(func(l string) string { return In(l).UiD38661d97dcd() })
+}
 
 // UiD38661d97dcd says "Chat scroll area"
 // in the language of msgs.
@@ -12548,7 +15050,9 @@ func (msgs Messages) UiD38661d97dcd() string {
 
 // Ui36887d9b2ad3 says "Background picture"
 // in the language the app shows.
-func Ui36887d9b2ad3() string { return In(i18n.Locale()).Ui36887d9b2ad3() }
+func Ui36887d9b2ad3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui36887d9b2ad3() })
+}
 
 // Ui36887d9b2ad3 says "Background picture"
 // in the language of msgs.
@@ -12558,7 +15062,9 @@ func (msgs Messages) Ui36887d9b2ad3() string {
 
 // Ui61a64f977955 says "Background image transparency"
 // in the language the app shows.
-func Ui61a64f977955() string { return In(i18n.Locale()).Ui61a64f977955() }
+func Ui61a64f977955() string {
+	return i18n.Say(func(l string) string { return In(l).Ui61a64f977955() })
+}
 
 // Ui61a64f977955 says "Background image transparency"
 // in the language of msgs.
@@ -12568,7 +15074,9 @@ func (msgs Messages) Ui61a64f977955() string {
 
 // Ui7eb336e42cb5 says "Automatic"
 // in the language the app shows.
-func Ui7eb336e42cb5() string { return In(i18n.Locale()).Ui7eb336e42cb5() }
+func Ui7eb336e42cb5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7eb336e42cb5() })
+}
 
 // Ui7eb336e42cb5 says "Automatic"
 // in the language of msgs.
@@ -12578,7 +15086,9 @@ func (msgs Messages) Ui7eb336e42cb5() string {
 
 // Ui8fe879911685 says "Automatic code verification"
 // in the language the app shows.
-func Ui8fe879911685() string { return In(i18n.Locale()).Ui8fe879911685() }
+func Ui8fe879911685() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8fe879911685() })
+}
 
 // Ui8fe879911685 says "Automatic code verification"
 // in the language of msgs.
@@ -12588,7 +15098,9 @@ func (msgs Messages) Ui8fe879911685() string {
 
 // Ui00985f40c0c9 says "Automatically send session-id"
 // in the language the app shows.
-func Ui00985f40c0c9() string { return In(i18n.Locale()).Ui00985f40c0c9() }
+func Ui00985f40c0c9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui00985f40c0c9() })
+}
 
 // Ui00985f40c0c9 says "Automatically send session-id"
 // in the language of msgs.
@@ -12598,7 +15110,9 @@ func (msgs Messages) Ui00985f40c0c9() string {
 
 // Ui4b97f04212b2 says "Automatically send x-session-id"
 // in the language the app shows.
-func Ui4b97f04212b2() string { return In(i18n.Locale()).Ui4b97f04212b2() }
+func Ui4b97f04212b2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4b97f04212b2() })
+}
 
 // Ui4b97f04212b2 says "Automatically send x-session-id"
 // in the language of msgs.
@@ -12608,7 +15122,9 @@ func (msgs Messages) Ui4b97f04212b2() string {
 
 // Ui736cff237d7d says "Automatic update"
 // in the language the app shows.
-func Ui736cff237d7d() string { return In(i18n.Locale()).Ui736cff237d7d() }
+func Ui736cff237d7d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui736cff237d7d() })
+}
 
 // Ui736cff237d7d says "Automatic update"
 // in the language of msgs.
@@ -12618,7 +15134,9 @@ func (msgs Messages) Ui736cff237d7d() string {
 
 // UiF3eadae6f8e5 says "Automatic verification failed"
 // in the language the app shows.
-func UiF3eadae6f8e5() string { return In(i18n.Locale()).UiF3eadae6f8e5() }
+func UiF3eadae6f8e5() string {
+	return i18n.Say(func(l string) string { return In(l).UiF3eadae6f8e5() })
+}
 
 // UiF3eadae6f8e5 says "Automatic verification failed"
 // in the language of msgs.
@@ -12628,7 +15146,9 @@ func (msgs Messages) UiF3eadae6f8e5() string {
 
 // Ui891de39f74ff says "Automatic verification failed (file has been written):"
 // in the language the app shows.
-func Ui891de39f74ff() string { return In(i18n.Locale()).Ui891de39f74ff() }
+func Ui891de39f74ff() string {
+	return i18n.Say(func(l string) string { return In(l).Ui891de39f74ff() })
+}
 
 // Ui891de39f74ff says "Automatic verification failed (file has been written):"
 // in the language of msgs.
@@ -12638,7 +15158,9 @@ func (msgs Messages) Ui891de39f74ff() string {
 
 // Ui3b89fd6b0ced says "Automatic detection"
 // in the language the app shows.
-func Ui3b89fd6b0ced() string { return In(i18n.Locale()).Ui3b89fd6b0ced() }
+func Ui3b89fd6b0ced() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3b89fd6b0ced() })
+}
 
 // Ui3b89fd6b0ced says "Automatic detection"
 // in the language of msgs.
@@ -12648,7 +15170,9 @@ func (msgs Messages) Ui3b89fd6b0ced() string {
 
 // UiA7897cd57595 says "Custom API Key authentication requires a valid Header name"
 // in the language the app shows.
-func UiA7897cd57595() string { return In(i18n.Locale()).UiA7897cd57595() }
+func UiA7897cd57595() string {
+	return i18n.Say(func(l string) string { return In(l).UiA7897cd57595() })
+}
 
 // UiA7897cd57595 says "Custom API Key authentication requires a valid Header name"
 // in the language of msgs.
@@ -12658,7 +15182,9 @@ func (msgs Messages) UiA7897cd57595() string {
 
 // Ui78a0d55e998e says "Customized HTTP Header is invalid"
 // in the language the app shows.
-func Ui78a0d55e998e() string { return In(i18n.Locale()).Ui78a0d55e998e() }
+func Ui78a0d55e998e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui78a0d55e998e() })
+}
 
 // Ui78a0d55e998e says "Customized HTTP Header is invalid"
 // in the language of msgs.
@@ -12668,7 +15194,9 @@ func (msgs Messages) Ui78a0d55e998e() string {
 
 // UiF85fbf9caef7 says "Custom multipart upload"
 // in the language the app shows.
-func UiF85fbf9caef7() string { return In(i18n.Locale()).UiF85fbf9caef7() }
+func UiF85fbf9caef7() string {
+	return i18n.Say(func(l string) string { return In(l).UiF85fbf9caef7() })
+}
 
 // UiF85fbf9caef7 says "Custom multipart upload"
 // in the language of msgs.
@@ -12678,7 +15206,9 @@ func (msgs Messages) UiF85fbf9caef7() string {
 
 // Ui50f6ec0b5a9a says "Custom answer"
 // in the language the app shows.
-func Ui50f6ec0b5a9a() string { return In(i18n.Locale()).Ui50f6ec0b5a9a() }
+func Ui50f6ec0b5a9a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui50f6ec0b5a9a() })
+}
 
 // Ui50f6ec0b5a9a says "Custom answer"
 // in the language of msgs.
@@ -12688,7 +15218,9 @@ func (msgs Messages) Ui50f6ec0b5a9a() string {
 
 // Ui2c109fe2e209 says "Custom prompt"
 // in the language the app shows.
-func Ui2c109fe2e209() string { return In(i18n.Locale()).Ui2c109fe2e209() }
+func Ui2c109fe2e209() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2c109fe2e209() })
+}
 
 // Ui2c109fe2e209 says "Custom prompt"
 // in the language of msgs.
@@ -12698,7 +15230,9 @@ func (msgs Messages) Ui2c109fe2e209() string {
 
 // Ui5ed44e20b74b says "Custom form fields are invalid"
 // in the language the app shows.
-func Ui5ed44e20b74b() string { return In(i18n.Locale()).Ui5ed44e20b74b() }
+func Ui5ed44e20b74b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5ed44e20b74b() })
+}
 
 // Ui5ed44e20b74b says "Custom form fields are invalid"
 // in the language of msgs.
@@ -12708,7 +15242,9 @@ func (msgs Messages) Ui5ed44e20b74b() string {
 
 // UiF3f7f9ecdd8d says "Custom request header"
 // in the language the app shows.
-func UiF3f7f9ecdd8d() string { return In(i18n.Locale()).UiF3f7f9ecdd8d() }
+func UiF3f7f9ecdd8d() string {
+	return i18n.Say(func(l string) string { return In(l).UiF3f7f9ecdd8d() })
+}
 
 // UiF3f7f9ecdd8d says "Custom request header"
 // in the language of msgs.
@@ -12718,7 +15254,9 @@ func (msgs Messages) UiF3f7f9ecdd8d() string {
 
 // Ui7d92507aba1e says "Custom request header must be a string-to-string JSON object"
 // in the language the app shows.
-func Ui7d92507aba1e() string { return In(i18n.Locale()).Ui7d92507aba1e() }
+func Ui7d92507aba1e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7d92507aba1e() })
+}
 
 // Ui7d92507aba1e says "Custom request header must be a string-to-string JSON object"
 // in the language of msgs.
@@ -12728,7 +15266,9 @@ func (msgs Messages) Ui7d92507aba1e() string {
 
 // UiE5b1ae88e140 says "Custom request header (JSON)"
 // in the language the app shows.
-func UiE5b1ae88e140() string { return In(i18n.Locale()).UiE5b1ae88e140() }
+func UiE5b1ae88e140() string {
+	return i18n.Say(func(l string) string { return In(l).UiE5b1ae88e140() })
+}
 
 // UiE5b1ae88e140 says "Custom request header (JSON)"
 // in the language of msgs.
@@ -12738,7 +15278,9 @@ func (msgs Messages) UiE5b1ae88e140() string {
 
 // UiCb1e0e22c7de says "Custom configuration"
 // in the language the app shows.
-func UiCb1e0e22c7de() string { return In(i18n.Locale()).UiCb1e0e22c7de() }
+func UiCb1e0e22c7de() string {
+	return i18n.Say(func(l string) string { return In(l).UiCb1e0e22c7de() })
+}
 
 // UiCb1e0e22c7de says "Custom configuration"
 // in the language of msgs.
@@ -12748,7 +15290,9 @@ func (msgs Messages) UiCb1e0e22c7de() string {
 
 // Ui4c7363bd75d5 says "Free and open source desktop AI programming assistant."
 // in the language the app shows.
-func Ui4c7363bd75d5() string { return In(i18n.Locale()).Ui4c7363bd75d5() }
+func Ui4c7363bd75d5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4c7363bd75d5() })
+}
 
 // Ui4c7363bd75d5 says "Free and open source desktop AI programming assistant."
 // in the language of msgs.
@@ -12758,7 +15302,9 @@ func (msgs Messages) Ui4c7363bd75d5() string {
 
 // Ui74100a5f30a9 says "Choose at least one side"
 // in the language the app shows.
-func Ui74100a5f30a9() string { return In(i18n.Locale()).Ui74100a5f30a9() }
+func Ui74100a5f30a9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui74100a5f30a9() })
+}
 
 // Ui74100a5f30a9 says "Choose at least one side"
 // in the language of msgs.
@@ -12768,7 +15314,9 @@ func (msgs Messages) Ui74100a5f30a9() string {
 
 // Ui87c5bf84640d says "The more obvious the color, the higher the dosage."
 // in the language the app shows.
-func Ui87c5bf84640d() string { return In(i18n.Locale()).Ui87c5bf84640d() }
+func Ui87c5bf84640d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui87c5bf84640d() })
+}
 
 // Ui87c5bf84640d says "The more obvious the color, the higher the dosage."
 // in the language of msgs.
@@ -12778,7 +15326,9 @@ func (msgs Messages) Ui87c5bf84640d() string {
 
 // UiE928f00455bd says "Range 1024–65535; click Save after making changes."
 // in the language the app shows.
-func UiE928f00455bd() string { return In(i18n.Locale()).UiE928f00455bd() }
+func UiE928f00455bd() string {
+	return i18n.Say(func(l string) string { return In(l).UiE928f00455bd() })
+}
 
 // UiE928f00455bd says "Range 1024–65535; click Save after making changes."
 // in the language of msgs.
@@ -12788,7 +15338,9 @@ func (msgs Messages) UiE928f00455bd() string {
 
 // Ui67035e6b7f82 says "Blue"
 // in the language the app shows.
-func Ui67035e6b7f82() string { return In(i18n.Locale()).Ui67035e6b7f82() }
+func Ui67035e6b7f82() string {
+	return i18n.Say(func(l string) string { return In(l).Ui67035e6b7f82() })
+}
 
 // Ui67035e6b7f82 says "Blue"
 // in the language of msgs.
@@ -12798,7 +15350,9 @@ func (msgs Messages) Ui67035e6b7f82() string {
 
 // Ui1aa92577b442 says "It feels so good to be touched~"
 // in the language the app shows.
-func Ui1aa92577b442() string { return In(i18n.Locale()).Ui1aa92577b442() }
+func Ui1aa92577b442() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1aa92577b442() })
+}
 
 // Ui1aa92577b442 says "It feels so good to be touched~"
 // in the language of msgs.
@@ -12808,7 +15362,9 @@ func (msgs Messages) Ui1aa92577b442() string {
 
 // UiD20b28f6ae67 says "Do you want to take a break and stretch?"
 // in the language the app shows.
-func UiD20b28f6ae67() string { return In(i18n.Locale()).UiD20b28f6ae67() }
+func UiD20b28f6ae67() string {
+	return i18n.Say(func(l string) string { return In(l).UiD20b28f6ae67() })
+}
 
 // UiD20b28f6ae67 says "Do you want to take a break and stretch?"
 // in the language of msgs.
@@ -12818,7 +15374,9 @@ func (msgs Messages) UiD20b28f6ae67() string {
 
 // Ui90e884b960e8 says "Failed to parse HTML preview: %[1]w"
 // in the language the app shows.
-func Ui90e884b960e8() string { return In(i18n.Locale()).Ui90e884b960e8() }
+func Ui90e884b960e8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui90e884b960e8() })
+}
 
 // Ui90e884b960e8 says "Failed to parse HTML preview: %[1]w"
 // in the language of msgs.
@@ -12828,7 +15386,9 @@ func (msgs Messages) Ui90e884b960e8() string {
 
 // UiD9e316968bc2 says "Parse the JSON file to confirm that the structure is legal."
 // in the language the app shows.
-func UiD9e316968bc2() string { return In(i18n.Locale()).UiD9e316968bc2() }
+func UiD9e316968bc2() string {
+	return i18n.Say(func(l string) string { return In(l).UiD9e316968bc2() })
+}
 
 // UiD9e316968bc2 says "Parse the JSON file to confirm that the structure is legal."
 // in the language of msgs.
@@ -12838,7 +15398,9 @@ func (msgs Messages) UiD9e316968bc2() string {
 
 // UiE022152ad999 says "Parse the XML file to confirm that the structure is legal."
 // in the language the app shows.
-func UiE022152ad999() string { return In(i18n.Locale()).UiE022152ad999() }
+func UiE022152ad999() string {
+	return i18n.Say(func(l string) string { return In(l).UiE022152ad999() })
+}
 
 // UiE022152ad999 says "Parse the XML file to confirm that the structure is legal."
 // in the language of msgs.
@@ -12848,7 +15410,9 @@ func (msgs Messages) UiE022152ad999() string {
 
 // Ui51ad7f4d3c05 says "Parse the YAML file to confirm that the structure is legal."
 // in the language the app shows.
-func Ui51ad7f4d3c05() string { return In(i18n.Locale()).Ui51ad7f4d3c05() }
+func Ui51ad7f4d3c05() string {
+	return i18n.Say(func(l string) string { return In(l).Ui51ad7f4d3c05() })
+}
 
 // Ui51ad7f4d3c05 says "Parse the YAML file to confirm that the structure is legal."
 // in the language of msgs.
@@ -12858,7 +15422,9 @@ func (msgs Messages) Ui51ad7f4d3c05() string {
 
 // Ui0f6b1949b093 says "Plan"
 // in the language the app shows.
-func Ui0f6b1949b093() string { return In(i18n.Locale()).Ui0f6b1949b093() }
+func Ui0f6b1949b093() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0f6b1949b093() })
+}
 
 // Ui0f6b1949b093 says "Plan"
 // in the language of msgs.
@@ -12868,7 +15434,9 @@ func (msgs Messages) Ui0f6b1949b093() string {
 
 // UiB61129b1fbb2 says "Planning tasks"
 // in the language the app shows.
-func UiB61129b1fbb2() string { return In(i18n.Locale()).UiB61129b1fbb2() }
+func UiB61129b1fbb2() string {
+	return i18n.Say(func(l string) string { return In(l).UiB61129b1fbb2() })
+}
 
 // UiB61129b1fbb2 says "Planning tasks"
 // in the language of msgs.
@@ -12878,7 +15446,9 @@ func (msgs Messages) UiB61129b1fbb2() string {
 
 // Ui1283ddbf6956 says "Calculator"
 // in the language the app shows.
-func Ui1283ddbf6956() string { return In(i18n.Locale()).Ui1283ddbf6956() }
+func Ui1283ddbf6956() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1283ddbf6956() })
+}
 
 // Ui1283ddbf6956 says "Calculator"
 // in the language of msgs.
@@ -12888,7 +15458,9 @@ func (msgs Messages) Ui1283ddbf6956() string {
 
 // UiD2dd32713020 says "Calculate checksum"
 // in the language the app shows.
-func UiD2dd32713020() string { return In(i18n.Locale()).UiD2dd32713020() }
+func UiD2dd32713020() string {
+	return i18n.Say(func(l string) string { return In(l).UiD2dd32713020() })
+}
 
 // UiD2dd32713020 says "Calculate checksum"
 // in the language of msgs.
@@ -12898,7 +15470,9 @@ func (msgs Messages) UiD2dd32713020() string {
 
 // UiD1ff8f98bc3f says "Authentication method"
 // in the language the app shows.
-func UiD1ff8f98bc3f() string { return In(i18n.Locale()).UiD1ff8f98bc3f() }
+func UiD1ff8f98bc3f() string {
+	return i18n.Say(func(l string) string { return In(l).UiD1ff8f98bc3f() })
+}
 
 // UiD1ff8f98bc3f says "Authentication method"
 // in the language of msgs.
@@ -12908,7 +15482,9 @@ func (msgs Messages) UiD1ff8f98bc3f() string {
 
 // UiBb969dba722f says "Remember this conversation in long-term memory"
 // in the language the app shows.
-func UiBb969dba722f() string { return In(i18n.Locale()).UiBb969dba722f() }
+func UiBb969dba722f() string {
+	return i18n.Say(func(l string) string { return In(l).UiBb969dba722f() })
+}
 
 // UiBb969dba722f says "Remember this conversation in long-term memory"
 // in the language of msgs.
@@ -12918,7 +15494,9 @@ func (msgs Messages) UiBb969dba722f() string {
 
 // UiE98585fd8359 says "Record lessons"
 // in the language the app shows.
-func UiE98585fd8359() string { return In(i18n.Locale()).UiE98585fd8359() }
+func UiE98585fd8359() string {
+	return i18n.Say(func(l string) string { return In(l).UiE98585fd8359() })
+}
 
 // UiE98585fd8359 says "Record lessons"
 // in the language of msgs.
@@ -12928,7 +15506,9 @@ func (msgs Messages) UiE98585fd8359() string {
 
 // UiDf3d58c7d84b says "Settings"
 // in the language the app shows.
-func UiDf3d58c7d84b() string { return In(i18n.Locale()).UiDf3d58c7d84b() }
+func UiDf3d58c7d84b() string {
+	return i18n.Say(func(l string) string { return In(l).UiDf3d58c7d84b() })
+}
 
 // UiDf3d58c7d84b says "Settings"
 // in the language of msgs.
@@ -12938,7 +15518,9 @@ func (msgs Messages) UiDf3d58c7d84b() string {
 
 // UiBd03c0aad701 says "Settings saved"
 // in the language the app shows.
-func UiBd03c0aad701() string { return In(i18n.Locale()).UiBd03c0aad701() }
+func UiBd03c0aad701() string {
+	return i18n.Say(func(l string) string { return In(l).UiBd03c0aad701() })
+}
 
 // UiBd03c0aad701 says "Settings saved"
 // in the language of msgs.
@@ -12948,7 +15530,9 @@ func (msgs Messages) UiBd03c0aad701() string {
 
 // Ui71fb8ae998dc says "Recognition results"
 // in the language the app shows.
-func Ui71fb8ae998dc() string { return In(i18n.Locale()).Ui71fb8ae998dc() }
+func Ui71fb8ae998dc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui71fb8ae998dc() })
+}
 
 // Ui71fb8ae998dc says "Recognition results"
 // in the language of msgs.
@@ -12958,7 +15542,9 @@ func (msgs Messages) Ui71fb8ae998dc() string {
 
 // Ui6946d1c557e3 says "There is already a picture model with the same name under this supplier"
 // in the language the app shows.
-func Ui6946d1c557e3() string { return In(i18n.Locale()).Ui6946d1c557e3() }
+func Ui6946d1c557e3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6946d1c557e3() })
+}
 
 // Ui6946d1c557e3 says "There is already a picture model with the same name under this supplier"
 // in the language of msgs.
@@ -12968,7 +15554,9 @@ func (msgs Messages) Ui6946d1c557e3() string {
 
 // Ui290793c17ddb says "There is no data for this range yet."
 // in the language the app shows.
-func Ui290793c17ddb() string { return In(i18n.Locale()).Ui290793c17ddb() }
+func Ui290793c17ddb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui290793c17ddb() })
+}
 
 // Ui290793c17ddb says "There is no data for this range yet."
 // in the language of msgs.
@@ -12978,7 +15566,9 @@ func (msgs Messages) Ui290793c17ddb() string {
 
 // Ui3f42966f692d says "This nickname is already used by another server"
 // in the language the app shows.
-func Ui3f42966f692d() string { return In(i18n.Locale()).Ui3f42966f692d() }
+func Ui3f42966f692d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3f42966f692d() })
+}
 
 // Ui3f42966f692d says "This nickname is already used by another server"
 // in the language of msgs.
@@ -12988,7 +15578,9 @@ func (msgs Messages) Ui3f42966f692d() string {
 
 // UiAa44f9015e1f says "This service does not list speech models (may only expose dialogue models); please fill in the model name manually, o…"
 // in the language the app shows.
-func UiAa44f9015e1f() string { return In(i18n.Locale()).UiAa44f9015e1f() }
+func UiAa44f9015e1f() string {
+	return i18n.Say(func(l string) string { return In(l).UiAa44f9015e1f() })
+}
 
 // UiAa44f9015e1f says "This service does not list speech models (may only expose dialogue models); please fill in the model name manually, o…"
 // in the language of msgs.
@@ -12998,7 +15590,9 @@ func (msgs Messages) UiAa44f9015e1f() string {
 
 // Ui183be37e9ec9 says "This source has no skills yet"
 // in the language the app shows.
-func Ui183be37e9ec9() string { return In(i18n.Locale()).Ui183be37e9ec9() }
+func Ui183be37e9ec9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui183be37e9ec9() })
+}
 
 // Ui183be37e9ec9 says "This source has no skills yet"
 // in the language of msgs.
@@ -13008,7 +15602,9 @@ func (msgs Messages) Ui183be37e9ec9() string {
 
 // Ui336236dc1920 says "The model and account already exist"
 // in the language the app shows.
-func Ui336236dc1920() string { return In(i18n.Locale()).Ui336236dc1920() }
+func Ui336236dc1920() string {
+	return i18n.Say(func(l string) string { return In(l).Ui336236dc1920() })
+}
 
 // Ui336236dc1920 says "The model and account already exist"
 // in the language of msgs.
@@ -13018,7 +15614,9 @@ func (msgs Messages) Ui336236dc1920() string {
 
 // UiAf530a082ffd says "This model is speech synthesis (TTS) and does not support transliteration yet."
 // in the language the app shows.
-func UiAf530a082ffd() string { return In(i18n.Locale()).UiAf530a082ffd() }
+func UiAf530a082ffd() string {
+	return i18n.Say(func(l string) string { return In(l).UiAf530a082ffd() })
+}
 
 // UiAf530a082ffd says "This model is speech synthesis (TTS) and does not support transliteration yet."
 // in the language of msgs.
@@ -13028,7 +15626,9 @@ func (msgs Messages) UiAf530a082ffd() string {
 
 // Ui13de47a661d0 says "This directory is the current main workspace"
 // in the language the app shows.
-func Ui13de47a661d0() string { return In(i18n.Locale()).Ui13de47a661d0() }
+func Ui13de47a661d0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui13de47a661d0() })
+}
 
 // Ui13de47a661d0 says "This directory is the current main workspace"
 // in the language of msgs.
@@ -13038,7 +15638,9 @@ func (msgs Messages) Ui13de47a661d0() string {
 
 // Ui70f1b26612a9 says "The directory is already in the attached workspace"
 // in the language the app shows.
-func Ui70f1b26612a9() string { return In(i18n.Locale()).Ui70f1b26612a9() }
+func Ui70f1b26612a9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui70f1b26612a9() })
+}
 
 // Ui70f1b26612a9 says "The directory is already in the attached workspace"
 // in the language of msgs.
@@ -13048,7 +15650,9 @@ func (msgs Messages) Ui70f1b26612a9() string {
 
 // UiD260b27dda4d says "This account has not authorized the package call"
 // in the language the app shows.
-func UiD260b27dda4d() string { return In(i18n.Locale()).UiD260b27dda4d() }
+func UiD260b27dda4d() string {
+	return i18n.Say(func(l string) string { return In(l).UiD260b27dda4d() })
+}
 
 // UiD260b27dda4d says "This account has not authorized the package call"
 // in the language of msgs.
@@ -13058,7 +15662,9 @@ func (msgs Messages) UiD260b27dda4d() string {
 
 // Ui9e7115edf7b0 says "No available models were returned for this account"
 // in the language the app shows.
-func Ui9e7115edf7b0() string { return In(i18n.Locale()).Ui9e7115edf7b0() }
+func Ui9e7115edf7b0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9e7115edf7b0() })
+}
 
 // Ui9e7115edf7b0 says "No available models were returned for this account"
 // in the language of msgs.
@@ -13068,7 +15674,9 @@ func (msgs Messages) Ui9e7115edf7b0() string {
 
 // Ui979a332955c8 says "Details"
 // in the language the app shows.
-func Ui979a332955c8() string { return In(i18n.Locale()).Ui979a332955c8() }
+func Ui979a332955c8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui979a332955c8() })
+}
 
 // Ui979a332955c8 says "Details"
 // in the language of msgs.
@@ -13078,7 +15686,9 @@ func (msgs Messages) Ui979a332955c8() string {
 
 // Ui0121bfd560ba says "Language changes take effect immediately. Chat content, code and model responses keep their original text."
 // in the language the app shows.
-func Ui0121bfd560ba() string { return In(i18n.Locale()).Ui0121bfd560ba() }
+func Ui0121bfd560ba() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0121bfd560ba() })
+}
 
 // Ui0121bfd560ba says "Language changes take effect immediately. Chat content, code and model responses keep their original text."
 // in the language of msgs.
@@ -13088,7 +15698,9 @@ func (msgs Messages) Ui0121bfd560ba() string {
 
 // Ui07032db2d3c8 says "The speech synthesis model needs to fill in the model name"
 // in the language the app shows.
-func Ui07032db2d3c8() string { return In(i18n.Locale()).Ui07032db2d3c8() }
+func Ui07032db2d3c8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui07032db2d3c8() })
+}
 
 // Ui07032db2d3c8 says "The speech synthesis model needs to fill in the model name"
 // in the language of msgs.
@@ -13098,7 +15710,9 @@ func (msgs Messages) Ui07032db2d3c8() string {
 
 // Ui0f3dfb3632a7 says "Voice recording has reached the 20 second limit"
 // in the language the app shows.
-func Ui0f3dfb3632a7() string { return In(i18n.Locale()).Ui0f3dfb3632a7() }
+func Ui0f3dfb3632a7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0f3dfb3632a7() })
+}
 
 // Ui0f3dfb3632a7 says "Voice recording has reached the 20 second limit"
 // in the language of msgs.
@@ -13108,7 +15722,9 @@ func (msgs Messages) Ui0f3dfb3632a7() string {
 
 // UiDabe2e2dfdf3 says "Voice recording warm-up failed:"
 // in the language the app shows.
-func UiDabe2e2dfdf3() string { return In(i18n.Locale()).UiDabe2e2dfdf3() }
+func UiDabe2e2dfdf3() string {
+	return i18n.Say(func(l string) string { return In(l).UiDabe2e2dfdf3() })
+}
 
 // UiDabe2e2dfdf3 says "Voice recording warm-up failed:"
 // in the language of msgs.
@@ -13118,7 +15734,9 @@ func (msgs Messages) UiDabe2e2dfdf3() string {
 
 // Ui2c91d115a8e0 says "Voice shortcut key failed to start:"
 // in the language the app shows.
-func Ui2c91d115a8e0() string { return In(i18n.Locale()).Ui2c91d115a8e0() }
+func Ui2c91d115a8e0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2c91d115a8e0() })
+}
 
 // Ui2c91d115a8e0 says "Voice shortcut key failed to start:"
 // in the language of msgs.
@@ -13128,7 +15746,9 @@ func (msgs Messages) Ui2c91d115a8e0() string {
 
 // Ui689964cb4561 says "Voice shortcut keys currently only support Windows desktop version"
 // in the language the app shows.
-func Ui689964cb4561() string { return In(i18n.Locale()).Ui689964cb4561() }
+func Ui689964cb4561() string {
+	return i18n.Say(func(l string) string { return In(l).Ui689964cb4561() })
+}
 
 // Ui689964cb4561 says "Voice shortcut keys currently only support Windows desktop version"
 // in the language of msgs.
@@ -13138,7 +15758,9 @@ func (msgs Messages) Ui689964cb4561() string {
 
 // Ui7368cee4ec4d says "Voice service test response exceeds 64 KiB"
 // in the language the app shows.
-func Ui7368cee4ec4d() string { return In(i18n.Locale()).Ui7368cee4ec4d() }
+func Ui7368cee4ec4d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7368cee4ec4d() })
+}
 
 // Ui7368cee4ec4d says "Voice service test response exceeds 64 KiB"
 // in the language of msgs.
@@ -13148,7 +15770,9 @@ func (msgs Messages) Ui7368cee4ec4d() string {
 
 // Ui5962fe5ce8b0 says "The speech service returned an HTML page instead of a transcribed result, please check the Endpoint and network proxy"
 // in the language the app shows.
-func Ui5962fe5ce8b0() string { return In(i18n.Locale()).Ui5962fe5ce8b0() }
+func Ui5962fe5ce8b0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5962fe5ce8b0() })
+}
 
 // Ui5962fe5ce8b0 says "The speech service returned an HTML page instead of a transcribed result, please check the Endpoint and network proxy"
 // in the language of msgs.
@@ -13158,7 +15782,9 @@ func (msgs Messages) Ui5962fe5ce8b0() string {
 
 // UiA2a567f1c050 says "Speech models"
 // in the language the app shows.
-func UiA2a567f1c050() string { return In(i18n.Locale()).UiA2a567f1c050() }
+func UiA2a567f1c050() string {
+	return i18n.Say(func(l string) string { return In(l).UiA2a567f1c050() })
+}
 
 // UiA2a567f1c050 says "Speech models"
 // in the language of msgs.
@@ -13168,7 +15794,9 @@ func (msgs Messages) UiA2a567f1c050() string {
 
 // Ui1380701b2100 says "Voice model ID must be filled in and cannot be repeated"
 // in the language the app shows.
-func Ui1380701b2100() string { return In(i18n.Locale()).Ui1380701b2100() }
+func Ui1380701b2100() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1380701b2100() })
+}
 
 // Ui1380701b2100 says "Voice model ID must be filled in and cannot be repeated"
 // in the language of msgs.
@@ -13178,7 +15806,9 @@ func (msgs Messages) Ui1380701b2100() string {
 
 // Ui05da104a7b07 says "Voice model has been saved"
 // in the language the app shows.
-func Ui05da104a7b07() string { return In(i18n.Locale()).Ui05da104a7b07() }
+func Ui05da104a7b07() string {
+	return i18n.Say(func(l string) string { return In(l).Ui05da104a7b07() })
+}
 
 // Ui05da104a7b07 says "Voice model has been saved"
 // in the language of msgs.
@@ -13188,7 +15818,9 @@ func (msgs Messages) Ui05da104a7b07() string {
 
 // Ui8881ca4aaaad says "Voice model has been deleted"
 // in the language the app shows.
-func Ui8881ca4aaaad() string { return In(i18n.Locale()).Ui8881ca4aaaad() }
+func Ui8881ca4aaaad() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8881ca4aaaad() })
+}
 
 // Ui8881ca4aaaad says "Voice model has been deleted"
 // in the language of msgs.
@@ -13198,7 +15830,9 @@ func (msgs Messages) Ui8881ca4aaaad() string {
 
 // Ui6e0e7d81cbae says "Voice model configuration ID cannot be empty"
 // in the language the app shows.
-func Ui6e0e7d81cbae() string { return In(i18n.Locale()).Ui6e0e7d81cbae() }
+func Ui6e0e7d81cbae() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6e0e7d81cbae() })
+}
 
 // Ui6e0e7d81cbae says "Voice model configuration ID cannot be empty"
 // in the language of msgs.
@@ -13208,7 +15842,9 @@ func (msgs Messages) Ui6e0e7d81cbae() string {
 
 // Ui7f7acceeed14 says "Voice model configuration ID already exists"
 // in the language the app shows.
-func Ui7f7acceeed14() string { return In(i18n.Locale()).Ui7f7acceeed14() }
+func Ui7f7acceeed14() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7f7acceeed14() })
+}
 
 // Ui7f7acceeed14 says "Voice model configuration ID already exists"
 // in the language of msgs.
@@ -13218,7 +15854,9 @@ func (msgs Messages) Ui7f7acceeed14() string {
 
 // UiD179d7378369 says "Voice transcription failed:"
 // in the language the app shows.
-func UiD179d7378369() string { return In(i18n.Locale()).UiD179d7378369() }
+func UiD179d7378369() string {
+	return i18n.Say(func(l string) string { return In(l).UiD179d7378369() })
+}
 
 // UiD179d7378369 says "Voice transcription failed:"
 // in the language of msgs.
@@ -13228,7 +15866,9 @@ func (msgs Messages) UiD179d7378369() string {
 
 // UiFef5c54f7d60 says "Voice Transcription Test"
 // in the language the app shows.
-func UiFef5c54f7d60() string { return In(i18n.Locale()).UiFef5c54f7d60() }
+func UiFef5c54f7d60() string {
+	return i18n.Say(func(l string) string { return In(l).UiFef5c54f7d60() })
+}
 
 // UiFef5c54f7d60 says "Voice Transcription Test"
 // in the language of msgs.
@@ -13238,7 +15878,9 @@ func (msgs Messages) UiFef5c54f7d60() string {
 
 // Ui2fdc91e671fd says "Voice input"
 // in the language the app shows.
-func Ui2fdc91e671fd() string { return In(i18n.Locale()).Ui2fdc91e671fd() }
+func Ui2fdc91e671fd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2fdc91e671fd() })
+}
 
 // Ui2fdc91e671fd says "Voice input"
 // in the language of msgs.
@@ -13248,7 +15890,9 @@ func (msgs Messages) Ui2fdc91e671fd() string {
 
 // Ui06c81cb6daf9 says "Voice input is initializing..."
 // in the language the app shows.
-func Ui06c81cb6daf9() string { return In(i18n.Locale()).Ui06c81cb6daf9() }
+func Ui06c81cb6daf9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui06c81cb6daf9() })
+}
 
 // Ui06c81cb6daf9 says "Voice input is initializing..."
 // in the language of msgs.
@@ -13258,7 +15902,9 @@ func (msgs Messages) Ui06c81cb6daf9() string {
 
 // UiAdbcb93700c8 says "Voice input device selection currently only supports Windows desktop version"
 // in the language the app shows.
-func UiAdbcb93700c8() string { return In(i18n.Locale()).UiAdbcb93700c8() }
+func UiAdbcb93700c8() string {
+	return i18n.Say(func(l string) string { return In(l).UiAdbcb93700c8() })
+}
 
 // UiAdbcb93700c8 says "Voice input device selection currently only supports Windows desktop version"
 // in the language of msgs.
@@ -13268,7 +15914,9 @@ func (msgs Messages) UiAdbcb93700c8() string {
 
 // Ui3399c35d9673 says "Speak in human language"
 // in the language the app shows.
-func Ui3399c35d9673() string { return In(i18n.Locale()).Ui3399c35d9673() }
+func Ui3399c35d9673() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3399c35d9673() })
+}
 
 // Ui3399c35d9673 says "Speak in human language"
 // in the language of msgs.
@@ -13278,7 +15926,9 @@ func (msgs Messages) Ui3399c35d9673() string {
 
 // Ui4262c45dc797 says "Description"
 // in the language the app shows.
-func Ui4262c45dc797() string { return In(i18n.Locale()).Ui4262c45dc797() }
+func Ui4262c45dc797() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4262c45dc797() })
+}
 
 // Ui4262c45dc797 says "Description"
 // in the language of msgs.
@@ -13288,7 +15938,9 @@ func (msgs Messages) Ui4262c45dc797() string {
 
 // Ui955f83c2f4f5 says "Please send or remove the attachment to be sent before installing the update"
 // in the language the app shows.
-func Ui955f83c2f4f5() string { return In(i18n.Locale()).Ui955f83c2f4f5() }
+func Ui955f83c2f4f5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui955f83c2f4f5() })
+}
 
 // Ui955f83c2f4f5 says "Please send or remove the attachment to be sent before installing the update"
 // in the language of msgs.
@@ -13298,7 +15950,9 @@ func (msgs Messages) Ui955f83c2f4f5() string {
 
 // UiA6b4550420c0 says "Please add the ASR model to the model page first"
 // in the language the app shows.
-func UiA6b4550420c0() string { return In(i18n.Locale()).UiA6b4550420c0() }
+func UiA6b4550420c0() string {
+	return i18n.Say(func(l string) string { return In(l).UiA6b4550420c0() })
+}
 
 // UiA6b4550420c0 says "Please add the ASR model to the model page first"
 // in the language of msgs.
@@ -13308,7 +15962,9 @@ func (msgs Messages) UiA6b4550420c0() string {
 
 // Ui03d9cc8321d5 says "Please configure and select the model on the model page first"
 // in the language the app shows.
-func Ui03d9cc8321d5() string { return In(i18n.Locale()).Ui03d9cc8321d5() }
+func Ui03d9cc8321d5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui03d9cc8321d5() })
+}
 
 // Ui03d9cc8321d5 says "Please configure and select the model on the model page first"
 // in the language of msgs.
@@ -13318,7 +15974,9 @@ func (msgs Messages) Ui03d9cc8321d5() string {
 
 // Ui3cadca600491 says "Please fill in the valid port and Token first"
 // in the language the app shows.
-func Ui3cadca600491() string { return In(i18n.Locale()).Ui3cadca600491() }
+func Ui3cadca600491() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3cadca600491() })
+}
 
 // Ui3cadca600491 says "Please fill in the valid port and Token first"
 // in the language of msgs.
@@ -13328,7 +15986,9 @@ func (msgs Messages) Ui3cadca600491() string {
 
 // Ui107315c372b9 says "Please add a speech recognition (ASR) model first, and then enable voice input"
 // in the language the app shows.
-func Ui107315c372b9() string { return In(i18n.Locale()).Ui107315c372b9() }
+func Ui107315c372b9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui107315c372b9() })
+}
 
 // Ui107315c372b9 says "Please add a speech recognition (ASR) model first, and then enable voice input"
 // in the language of msgs.
@@ -13338,7 +15998,9 @@ func (msgs Messages) Ui107315c372b9() string {
 
 // Ui57424fb4f36c says "Please select the authorized ChatGPT account and model first"
 // in the language the app shows.
-func Ui57424fb4f36c() string { return In(i18n.Locale()).Ui57424fb4f36c() }
+func Ui57424fb4f36c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui57424fb4f36c() })
+}
 
 // Ui57424fb4f36c says "Please select the authorized ChatGPT account and model first"
 // in the language of msgs.
@@ -13348,7 +16010,9 @@ func (msgs Messages) Ui57424fb4f36c() string {
 
 // Ui080cbb0deee8 says "Please select a valid voice model first"
 // in the language the app shows.
-func Ui080cbb0deee8() string { return In(i18n.Locale()).Ui080cbb0deee8() }
+func Ui080cbb0deee8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui080cbb0deee8() })
+}
 
 // Ui080cbb0deee8 says "Please select a valid voice model first"
 // in the language of msgs.
@@ -13358,7 +16022,9 @@ func (msgs Messages) Ui080cbb0deee8() string {
 
 // Ui7100c28334f0 says "Please analyze this project and generate or update AGENTS.md."
 // in the language the app shows.
-func Ui7100c28334f0() string { return In(i18n.Locale()).Ui7100c28334f0() }
+func Ui7100c28334f0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7100c28334f0() })
+}
 
 // Ui7100c28334f0 says "Please analyze this project and generate or update AGENTS.md."
 // in the language of msgs.
@@ -13368,7 +16034,9 @@ func (msgs Messages) Ui7100c28334f0() string {
 
 // Ui2d801d6f0f84 says "Please refresh and select the models available for this account"
 // in the language the app shows.
-func Ui2d801d6f0f84() string { return In(i18n.Locale()).Ui2d801d6f0f84() }
+func Ui2d801d6f0f84() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2d801d6f0f84() })
+}
 
 // Ui2d801d6f0f84 says "Please refresh and select the models available for this account"
 // in the language of msgs.
@@ -13376,11 +16044,13 @@ func (msgs Messages) Ui2d801d6f0f84() string {
 	return Catalog.Format(msgs.locale, "ui_2d801d6f0f84", nil)
 }
 
-// UiF1712487928a says "Please condense and summarize the lessons learned from this project (LESSONS.md)."
+// UiF1712487928a says "Please trim the LESSONS.md index and merge duplicate lesson details in .ally/lessons/ as needed."
 // in the language the app shows.
-func UiF1712487928a() string { return In(i18n.Locale()).UiF1712487928a() }
+func UiF1712487928a() string {
+	return i18n.Say(func(l string) string { return In(l).UiF1712487928a() })
+}
 
-// UiF1712487928a says "Please condense and summarize the lessons learned from this project (LESSONS.md)."
+// UiF1712487928a says "Please trim the LESSONS.md index and merge duplicate lesson details in .ally/lessons/ as needed."
 // in the language of msgs.
 func (msgs Messages) UiF1712487928a() string {
 	return Catalog.Format(msgs.locale, "ui_f1712487928a", nil)
@@ -13388,7 +16058,9 @@ func (msgs Messages) UiF1712487928a() string {
 
 // UiDc92b19af598 says "Please complete the authorization in the browser..."
 // in the language the app shows.
-func UiDc92b19af598() string { return In(i18n.Locale()).UiDc92b19af598() }
+func UiDc92b19af598() string {
+	return i18n.Say(func(l string) string { return In(l).UiDc92b19af598() })
+}
 
 // UiDc92b19af598 says "Please complete the authorization in the browser..."
 // in the language of msgs.
@@ -13398,7 +16070,9 @@ func (msgs Messages) UiDc92b19af598() string {
 
 // UiCdcb25a9c7ef says "Please fill in supplier, model ID and valid API address"
 // in the language the app shows.
-func UiCdcb25a9c7ef() string { return In(i18n.Locale()).UiCdcb25a9c7ef() }
+func UiCdcb25a9c7ef() string {
+	return i18n.Say(func(l string) string { return In(l).UiCdcb25a9c7ef() })
+}
 
 // UiCdcb25a9c7ef says "Please fill in supplier, model ID and valid API address"
 // in the language of msgs.
@@ -13408,7 +16082,9 @@ func (msgs Messages) UiCdcb25a9c7ef() string {
 
 // Ui665e30b7a6bc says "Please fill in the password or use other authentication methods."
 // in the language the app shows.
-func Ui665e30b7a6bc() string { return In(i18n.Locale()).Ui665e30b7a6bc() }
+func Ui665e30b7a6bc() string {
+	return i18n.Say(func(l string) string { return In(l).Ui665e30b7a6bc() })
+}
 
 // Ui665e30b7a6bc says "Please fill in the password or use other authentication methods."
 // in the language of msgs.
@@ -13418,7 +16094,9 @@ func (msgs Messages) Ui665e30b7a6bc() string {
 
 // Ui9f9ff2aef28a says "Please fill in the skill name"
 // in the language the app shows.
-func Ui9f9ff2aef28a() string { return In(i18n.Locale()).Ui9f9ff2aef28a() }
+func Ui9f9ff2aef28a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9f9ff2aef28a() })
+}
 
 // Ui9f9ff2aef28a says "Please fill in the skill name"
 // in the language of msgs.
@@ -13428,7 +16106,9 @@ func (msgs Messages) Ui9f9ff2aef28a() string {
 
 // UiD501174ba363 says "Please fill in the description (the skill list uses it to explain when this skill should be used)"
 // in the language the app shows.
-func UiD501174ba363() string { return In(i18n.Locale()).UiD501174ba363() }
+func UiD501174ba363() string {
+	return i18n.Say(func(l string) string { return In(l).UiD501174ba363() })
+}
 
 // UiD501174ba363 says "Please fill in the description (the skill list uses it to explain when this skill should be used)"
 // in the language of msgs.
@@ -13438,7 +16118,9 @@ func (msgs Messages) UiD501174ba363() string {
 
 // UiE32590b39838 says "Please fill in the service name"
 // in the language the app shows.
-func UiE32590b39838() string { return In(i18n.Locale()).UiE32590b39838() }
+func UiE32590b39838() string {
+	return i18n.Say(func(l string) string { return In(l).UiE32590b39838() })
+}
 
 // UiE32590b39838 says "Please fill in the service name"
 // in the language of msgs.
@@ -13448,7 +16130,9 @@ func (msgs Messages) UiE32590b39838() string {
 
 // Ui5cba6c2ad9a2 says "Please fill in the model ID and API address"
 // in the language the app shows.
-func Ui5cba6c2ad9a2() string { return In(i18n.Locale()).Ui5cba6c2ad9a2() }
+func Ui5cba6c2ad9a2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5cba6c2ad9a2() })
+}
 
 // Ui5cba6c2ad9a2 says "Please fill in the model ID and API address"
 // in the language of msgs.
@@ -13458,7 +16142,9 @@ func (msgs Messages) Ui5cba6c2ad9a2() string {
 
 // Ui8034359a80e3 says "Please fill in the private key path"
 // in the language the app shows.
-func Ui8034359a80e3() string { return In(i18n.Locale()).Ui8034359a80e3() }
+func Ui8034359a80e3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8034359a80e3() })
+}
 
 // Ui8034359a80e3 says "Please fill in the private key path"
 // in the language of msgs.
@@ -13468,7 +16154,9 @@ func (msgs Messages) Ui8034359a80e3() string {
 
 // Ui52b4c3ce596e says "Please review recent changes to the current workspace and point out real defects and regression risks."
 // in the language the app shows.
-func Ui52b4c3ce596e() string { return In(i18n.Locale()).Ui52b4c3ce596e() }
+func Ui52b4c3ce596e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui52b4c3ce596e() })
+}
 
 // Ui52b4c3ce596e says "Please review recent changes to the current workspace and point out real defects and regression risks."
 // in the language of msgs.
@@ -13476,21 +16164,25 @@ func (msgs Messages) Ui52b4c3ce596e() string {
 	return Catalog.Format(msgs.locale, "ui_52b4c3ce596e", nil)
 }
 
-// UiEeaab7e6c471 says "Please summarize the easy pitfalls in this round and update LESSONS.md."
+// UiEeaab7e6c471 says "Please summarize reusable lessons from this round and maintain the LESSONS.md index and the corresponding details in …"
 // in the language the app shows.
-func UiEeaab7e6c471() string { return In(i18n.Locale()).UiEeaab7e6c471() }
+func UiEeaab7e6c471() string {
+	return i18n.Say(func(l string) string { return In(l).UiEeaab7e6c471() })
+}
 
-// UiEeaab7e6c471 says "Please summarize the easy pitfalls in this round and update LESSONS.md."
+// UiEeaab7e6c471 says "Please summarize reusable lessons from this round and maintain the LESSONS.md index and the corresponding details in …"
 // in the language of msgs.
 func (msgs Messages) UiEeaab7e6c471() string {
 	return Catalog.Format(msgs.locale, "ui_eeaab7e6c471", nil)
 }
 
-// Ui4e40816c2ffa says "Please summarize the pitfalls in this conversation and update LESSONS.md."
+// Ui4e40816c2ffa says "Please summarize reusable lessons from this conversation and maintain the LESSONS.md index and the corresponding deta…"
 // in the language the app shows.
-func Ui4e40816c2ffa() string { return In(i18n.Locale()).Ui4e40816c2ffa() }
+func Ui4e40816c2ffa() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4e40816c2ffa() })
+}
 
-// Ui4e40816c2ffa says "Please summarize the pitfalls in this conversation and update LESSONS.md."
+// Ui4e40816c2ffa says "Please summarize reusable lessons from this conversation and maintain the LESSONS.md index and the corresponding deta…"
 // in the language of msgs.
 func (msgs Messages) Ui4e40816c2ffa() string {
 	return Catalog.Format(msgs.locale, "ui_4e40816c2ffa", nil)
@@ -13498,7 +16190,9 @@ func (msgs Messages) Ui4e40816c2ffa() string {
 
 // Ui6335282e4e0d says "Please organize the newly added data in sources/ into the database and update the index."
 // in the language the app shows.
-func Ui6335282e4e0d() string { return In(i18n.Locale()).Ui6335282e4e0d() }
+func Ui6335282e4e0d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6335282e4e0d() })
+}
 
 // Ui6335282e4e0d says "Please organize the newly added data in sources/ into the database and update the index."
 // in the language of msgs.
@@ -13508,7 +16202,9 @@ func (msgs Messages) Ui6335282e4e0d() string {
 
 // Ui0303e156cc22 says "Please write the project facts, agreements and pitfalls worth remembering in this conversation into the project memor…"
 // in the language the app shows.
-func Ui0303e156cc22() string { return In(i18n.Locale()).Ui0303e156cc22() }
+func Ui0303e156cc22() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0303e156cc22() })
+}
 
 // Ui0303e156cc22 says "Please write the project facts, agreements and pitfalls worth remembering in this conversation into the project memor…"
 // in the language of msgs.
@@ -13518,7 +16214,9 @@ func (msgs Messages) Ui0303e156cc22() string {
 
 // Ui16db358a9bca says "Please press the shortcut key combination..."
 // in the language the app shows.
-func Ui16db358a9bca() string { return In(i18n.Locale()).Ui16db358a9bca() }
+func Ui16db358a9bca() string {
+	return i18n.Say(func(l string) string { return In(l).Ui16db358a9bca() })
+}
 
 // Ui16db358a9bca says "Please press the shortcut key combination..."
 // in the language of msgs.
@@ -13528,7 +16226,9 @@ func (msgs Messages) Ui16db358a9bca() string {
 
 // Ui62b14278dee7 says "Please update CODEGRAPH.md to make the navigation consistent with the current code."
 // in the language the app shows.
-func Ui62b14278dee7() string { return In(i18n.Locale()).Ui62b14278dee7() }
+func Ui62b14278dee7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui62b14278dee7() })
+}
 
 // Ui62b14278dee7 says "Please update CODEGRAPH.md to make the navigation consistent with the current code."
 // in the language of msgs.
@@ -13538,7 +16238,9 @@ func (msgs Messages) Ui62b14278dee7() string {
 
 // UiF7ec303f7625 says "Please check the changes and submit them, then push them to the remote end."
 // in the language the app shows.
-func UiF7ec303f7625() string { return In(i18n.Locale()).UiF7ec303f7625() }
+func UiF7ec303f7625() string {
+	return i18n.Say(func(l string) string { return In(l).UiF7ec303f7625() })
+}
 
 // UiF7ec303f7625 says "Please check the changes and submit them, then push them to the remote end."
 // in the language of msgs.
@@ -13548,7 +16250,9 @@ func (msgs Messages) UiF7ec303f7625() string {
 
 // Ui33c77e2b7943 says "Request and Execution"
 // in the language the app shows.
-func Ui33c77e2b7943() string { return In(i18n.Locale()).Ui33c77e2b7943() }
+func Ui33c77e2b7943() string {
+	return i18n.Say(func(l string) string { return In(l).Ui33c77e2b7943() })
+}
 
 // Ui33c77e2b7943 says "Request and Execution"
 // in the language of msgs.
@@ -13558,7 +16262,9 @@ func (msgs Messages) Ui33c77e2b7943() string {
 
 // UiCea1aafe9416 says "Request header"
 // in the language the app shows.
-func UiCea1aafe9416() string { return In(i18n.Locale()).UiCea1aafe9416() }
+func UiCea1aafe9416() string {
+	return i18n.Say(func(l string) string { return In(l).UiCea1aafe9416() })
+}
 
 // UiCea1aafe9416 says "Request header"
 // in the language of msgs.
@@ -13568,7 +16274,9 @@ func (msgs Messages) UiCea1aafe9416() string {
 
 // Ui5d11170a0903 says "The request header uses Authorization: Bearer <Token>; it will be automatically generated if left blank and saved."
 // in the language the app shows.
-func Ui5d11170a0903() string { return In(i18n.Locale()).Ui5d11170a0903() }
+func Ui5d11170a0903() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5d11170a0903() })
+}
 
 // Ui5d11170a0903 says "The request header uses Authorization: Bearer <Token>; it will be automatically generated if left blank and saved."
 // in the language of msgs.
@@ -13578,7 +16286,9 @@ func (msgs Messages) Ui5d11170a0903() string {
 
 // Ui2193e762e0b4 says "The request header must be a JSON string object:"
 // in the language the app shows.
-func Ui2193e762e0b4() string { return In(i18n.Locale()).Ui2193e762e0b4() }
+func Ui2193e762e0b4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2193e762e0b4() })
+}
 
 // Ui2193e762e0b4 says "The request header must be a JSON string object:"
 // in the language of msgs.
@@ -13588,7 +16298,9 @@ func (msgs Messages) Ui2193e762e0b4() string {
 
 // Ui1269c53343b4 says "The request was successful, but the model did not recognize the text."
 // in the language the app shows.
-func Ui1269c53343b4() string { return In(i18n.Locale()).Ui1269c53343b4() }
+func Ui1269c53343b4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1269c53343b4() })
+}
 
 // Ui1269c53343b4 says "The request was successful, but the model did not recognize the text."
 // in the language of msgs.
@@ -13598,7 +16310,9 @@ func (msgs Messages) Ui1269c53343b4() string {
 
 // Ui057d234e1c19 says "Request retrying (%[1]d/%[2]d)…"
 // in the language the app shows.
-func Ui057d234e1c19() string { return In(i18n.Locale()).Ui057d234e1c19() }
+func Ui057d234e1c19() string {
+	return i18n.Say(func(l string) string { return In(l).Ui057d234e1c19() })
+}
 
 // Ui057d234e1c19 says "Request retrying (%[1]d/%[2]d)…"
 // in the language of msgs.
@@ -13608,7 +16322,9 @@ func (msgs Messages) Ui057d234e1c19() string {
 
 // Ui5776f85a995c says "Please fill in at least one API Key"
 // in the language the app shows.
-func Ui5776f85a995c() string { return In(i18n.Locale()).Ui5776f85a995c() }
+func Ui5776f85a995c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5776f85a995c() })
+}
 
 // Ui5776f85a995c says "Please fill in at least one API Key"
 // in the language of msgs.
@@ -13618,7 +16334,9 @@ func (msgs Messages) Ui5776f85a995c() string {
 
 // Ui372ed8d78a3b says "Please speak human language: get rid of clichés and jargon, and speak directly to the conclusion and reasons."
 // in the language the app shows.
-func Ui372ed8d78a3b() string { return In(i18n.Locale()).Ui372ed8d78a3b() }
+func Ui372ed8d78a3b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui372ed8d78a3b() })
+}
 
 // Ui372ed8d78a3b says "Please speak human language: get rid of clichés and jargon, and speak directly to the conclusion and reasons."
 // in the language of msgs.
@@ -13628,7 +16346,9 @@ func (msgs Messages) Ui372ed8d78a3b() string {
 
 // Ui60120ff05f5c says "Enter "
 // in the language the app shows.
-func Ui60120ff05f5c() string { return In(i18n.Locale()).Ui60120ff05f5c() }
+func Ui60120ff05f5c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui60120ff05f5c() })
+}
 
 // Ui60120ff05f5c says "Enter "
 // in the language of msgs.
@@ -13638,7 +16358,9 @@ func (msgs Messages) Ui60120ff05f5c() string {
 
 // Ui06008667e207 says "Please enter a valid HTTP, HTTPS or SOCKS5 proxy address; it will automatically take effect after being filled in com…"
 // in the language the app shows.
-func Ui06008667e207() string { return In(i18n.Locale()).Ui06008667e207() }
+func Ui06008667e207() string {
+	return i18n.Say(func(l string) string { return In(l).Ui06008667e207() })
+}
 
 // Ui06008667e207 says "Please enter a valid HTTP, HTTPS or SOCKS5 proxy address; it will automatically take effect after being filled in com…"
 // in the language of msgs.
@@ -13648,7 +16370,9 @@ func (msgs Messages) Ui06008667e207() string {
 
 // Ui78a02c6511ef says "Please select the speech model configuration file exported by Ally"
 // in the language the app shows.
-func Ui78a02c6511ef() string { return In(i18n.Locale()).Ui78a02c6511ef() }
+func Ui78a02c6511ef() string {
+	return i18n.Say(func(l string) string { return In(l).Ui78a02c6511ef() })
+}
 
 // Ui78a02c6511ef says "Please select the speech model configuration file exported by Ally"
 // in the language of msgs.
@@ -13658,7 +16382,9 @@ func (msgs Messages) Ui78a02c6511ef() string {
 
 // UiEd243bf05906 says "Please select the original exported image model file"
 // in the language the app shows.
-func UiEd243bf05906() string { return In(i18n.Locale()).UiEd243bf05906() }
+func UiEd243bf05906() string {
+	return i18n.Say(func(l string) string { return In(l).UiEd243bf05906() })
+}
 
 // UiEd243bf05906 says "Please select the original exported image model file"
 // in the language of msgs.
@@ -13668,7 +16394,9 @@ func (msgs Messages) UiEd243bf05906() string {
 
 // UiFa26c7c93c6c says "Please select a supported image protocol"
 // in the language the app shows.
-func UiFa26c7c93c6c() string { return In(i18n.Locale()).UiFa26c7c93c6c() }
+func UiFa26c7c93c6c() string {
+	return i18n.Say(func(l string) string { return In(l).UiFa26c7c93c6c() })
+}
 
 // UiFa26c7c93c6c says "Please select a supported image protocol"
 // in the language of msgs.
@@ -13678,7 +16406,9 @@ func (msgs Messages) UiFa26c7c93c6c() string {
 
 // Ui02b7573c0f62 says "Please select a file instead of a directory"
 // in the language the app shows.
-func Ui02b7573c0f62() string { return In(i18n.Locale()).Ui02b7573c0f62() }
+func Ui02b7573c0f62() string {
+	return i18n.Say(func(l string) string { return In(l).Ui02b7573c0f62() })
+}
 
 // Ui02b7573c0f62 says "Please select a file instead of a directory"
 // in the language of msgs.
@@ -13688,7 +16418,9 @@ func (msgs Messages) Ui02b7573c0f62() string {
 
 // Ui5a1147624444 says "Please select a normal file"
 // in the language the app shows.
-func Ui5a1147624444() string { return In(i18n.Locale()).Ui5a1147624444() }
+func Ui5a1147624444() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5a1147624444() })
+}
 
 // Ui5a1147624444 says "Please select a normal file"
 // in the language of msgs.
@@ -13698,7 +16430,9 @@ func (msgs Messages) Ui5a1147624444() string {
 
 // UiBb3129ed2ccb says "Read %[1]d times"
 // in the language the app shows.
-func UiBb3129ed2ccb() string { return In(i18n.Locale()).UiBb3129ed2ccb() }
+func UiBb3129ed2ccb() string {
+	return i18n.Say(func(l string) string { return In(l).UiBb3129ed2ccb() })
+}
 
 // UiBb3129ed2ccb says "Read %[1]d times"
 // in the language of msgs.
@@ -13708,7 +16442,9 @@ func (msgs Messages) UiBb3129ed2ccb() string {
 
 // Ui0e74b5b61d3a says "Failed to read MCP configuration:"
 // in the language the app shows.
-func Ui0e74b5b61d3a() string { return In(i18n.Locale()).Ui0e74b5b61d3a() }
+func Ui0e74b5b61d3a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0e74b5b61d3a() })
+}
 
 // Ui0e74b5b61d3a says "Failed to read MCP configuration:"
 // in the language of msgs.
@@ -13718,7 +16454,9 @@ func (msgs Messages) Ui0e74b5b61d3a() string {
 
 // Ui93c0fd96e124 says "Read session messages"
 // in the language the app shows.
-func Ui93c0fd96e124() string { return In(i18n.Locale()).Ui93c0fd96e124() }
+func Ui93c0fd96e124() string {
+	return i18n.Say(func(l string) string { return In(l).Ui93c0fd96e124() })
+}
 
 // Ui93c0fd96e124 says "Read session messages"
 // in the language of msgs.
@@ -13728,7 +16466,9 @@ func (msgs Messages) Ui93c0fd96e124() string {
 
 // Ui350b938810f5 says "Read group "
 // in the language the app shows.
-func Ui350b938810f5() string { return In(i18n.Locale()).Ui350b938810f5() }
+func Ui350b938810f5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui350b938810f5() })
+}
 
 // Ui350b938810f5 says "Read group "
 // in the language of msgs.
@@ -13738,7 +16478,9 @@ func (msgs Messages) Ui350b938810f5() string {
 
 // Ui18458d215823 says "Failed to read clipboard:"
 // in the language the app shows.
-func Ui18458d215823() string { return In(i18n.Locale()).Ui18458d215823() }
+func Ui18458d215823() string {
+	return i18n.Say(func(l string) string { return In(l).Ui18458d215823() })
+}
 
 // Ui18458d215823 says "Failed to read clipboard:"
 // in the language of msgs.
@@ -13748,7 +16490,9 @@ func (msgs Messages) Ui18458d215823() string {
 
 // Ui75bf4d5cd632 says "Failed to read skill status:"
 // in the language the app shows.
-func Ui75bf4d5cd632() string { return In(i18n.Locale()).Ui75bf4d5cd632() }
+func Ui75bf4d5cd632() string {
+	return i18n.Say(func(l string) string { return In(l).Ui75bf4d5cd632() })
+}
 
 // Ui75bf4d5cd632 says "Failed to read skill status:"
 // in the language of msgs.
@@ -13758,7 +16502,9 @@ func (msgs Messages) Ui75bf4d5cd632() string {
 
 // Ui407dd16f938f says "Reading files"
 // in the language the app shows.
-func Ui407dd16f938f() string { return In(i18n.Locale()).Ui407dd16f938f() }
+func Ui407dd16f938f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui407dd16f938f() })
+}
 
 // Ui407dd16f938f says "Reading files"
 // in the language of msgs.
@@ -13768,7 +16514,9 @@ func (msgs Messages) Ui407dd16f938f() string {
 
 // Ui7fa33708b129 says "Failed to read file information:"
 // in the language the app shows.
-func Ui7fa33708b129() string { return In(i18n.Locale()).Ui7fa33708b129() }
+func Ui7fa33708b129() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7fa33708b129() })
+}
 
 // Ui7fa33708b129 says "Failed to read file information:"
 // in the language of msgs.
@@ -13778,7 +16526,9 @@ func (msgs Messages) Ui7fa33708b129() string {
 
 // UiD93c0eb0c1c8 says "Failed to read service log:"
 // in the language the app shows.
-func UiD93c0eb0c1c8() string { return In(i18n.Locale()).UiD93c0eb0c1c8() }
+func UiD93c0eb0c1c8() string {
+	return i18n.Say(func(l string) string { return In(l).UiD93c0eb0c1c8() })
+}
 
 // UiD93c0eb0c1c8 says "Failed to read service log:"
 // in the language of msgs.
@@ -13788,7 +16538,9 @@ func (msgs Messages) UiD93c0eb0c1c8() string {
 
 // Ui625194eea8ed says "Failed to read configuration:"
 // in the language the app shows.
-func Ui625194eea8ed() string { return In(i18n.Locale()).Ui625194eea8ed() }
+func Ui625194eea8ed() string {
+	return i18n.Say(func(l string) string { return In(l).Ui625194eea8ed() })
+}
 
 // Ui625194eea8ed says "Failed to read configuration:"
 // in the language of msgs.
@@ -13798,7 +16550,9 @@ func (msgs Messages) Ui625194eea8ed() string {
 
 // UiB979acb7c70a says "Scheduling"
 // in the language the app shows.
-func UiB979acb7c70a() string { return In(i18n.Locale()).UiB979acb7c70a() }
+func UiB979acb7c70a() string {
+	return i18n.Say(func(l string) string { return In(l).UiB979acb7c70a() })
+}
 
 // UiB979acb7c70a says "Scheduling"
 // in the language of msgs.
@@ -13808,7 +16562,9 @@ func (msgs Messages) UiB979acb7c70a() string {
 
 // UiA4d760d6f922 says "Scheduling unknown"
 // in the language the app shows.
-func UiA4d760d6f922() string { return In(i18n.Locale()).UiA4d760d6f922() }
+func UiA4d760d6f922() string {
+	return i18n.Say(func(l string) string { return In(l).UiA4d760d6f922() })
+}
 
 // UiA4d760d6f922 says "Scheduling unknown"
 // in the language of msgs.
@@ -13818,7 +16574,9 @@ func (msgs Messages) UiA4d760d6f922() string {
 
 // Ui6a7cfc4c0620 says "Thank you for staying with me today."
 // in the language the app shows.
-func Ui6a7cfc4c0620() string { return In(i18n.Locale()).Ui6a7cfc4c0620() }
+func Ui6a7cfc4c0620() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6a7cfc4c0620() })
+}
 
 // Ui6a7cfc4c0620 says "Thank you for staying with me today."
 // in the language of msgs.
@@ -13828,7 +16586,9 @@ func (msgs Messages) Ui6a7cfc4c0620() string {
 
 // Ui1f20d2e4d21d says "Elephant"
 // in the language the app shows.
-func Ui1f20d2e4d21d() string { return In(i18n.Locale()).Ui1f20d2e4d21d() }
+func Ui1f20d2e4d21d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1f20d2e4d21d() })
+}
 
 // Ui1f20d2e4d21d says "Elephant"
 // in the language of msgs.
@@ -13838,7 +16598,9 @@ func (msgs Messages) Ui1f20d2e4d21d() string {
 
 // Ui6e9f3047b506 says "Account has been logged out"
 // in the language the app shows.
-func Ui6e9f3047b506() string { return In(i18n.Locale()).Ui6e9f3047b506() }
+func Ui6e9f3047b506() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6e9f3047b506() })
+}
 
 // Ui6e9f3047b506 says "Account has been logged out"
 // in the language of msgs.
@@ -13848,7 +16610,9 @@ func (msgs Messages) Ui6e9f3047b506() string {
 
 // Ui4e0294a5c7f7 says "Data storage"
 // in the language the app shows.
-func Ui4e0294a5c7f7() string { return In(i18n.Locale()).Ui4e0294a5c7f7() }
+func Ui4e0294a5c7f7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4e0294a5c7f7() })
+}
 
 // Ui4e0294a5c7f7 says "Data storage"
 // in the language of msgs.
@@ -13858,7 +16622,9 @@ func (msgs Messages) Ui4e0294a5c7f7() string {
 
 // UiF3af4967a48a says "Resource tree has been refreshed"
 // in the language the app shows.
-func UiF3af4967a48a() string { return In(i18n.Locale()).UiF3af4967a48a() }
+func UiF3af4967a48a() string {
+	return i18n.Say(func(l string) string { return In(l).UiF3af4967a48a() })
+}
 
 // UiF3af4967a48a says "Resource tree has been refreshed"
 // in the language of msgs.
@@ -13868,7 +16634,9 @@ func (msgs Messages) UiF3af4967a48a() string {
 
 // UiE512cf016f96 says "Timeout"
 // in the language the app shows.
-func UiE512cf016f96() string { return In(i18n.Locale()).UiE512cf016f96() }
+func UiE512cf016f96() string {
+	return i18n.Say(func(l string) string { return In(l).UiE512cf016f96() })
+}
 
 // UiE512cf016f96 says "Timeout"
 // in the language of msgs.
@@ -13878,7 +16646,9 @@ func (msgs Messages) UiE512cf016f96() string {
 
 // UiAa1ac895be30 says "Timeout should be 1–180 seconds"
 // in the language the app shows.
-func UiAa1ac895be30() string { return In(i18n.Locale()).UiAa1ac895be30() }
+func UiAa1ac895be30() string {
+	return i18n.Say(func(l string) string { return In(l).UiAa1ac895be30() })
+}
 
 // UiAa1ac895be30 says "Timeout should be 1–180 seconds"
 // in the language of msgs.
@@ -13888,7 +16658,9 @@ func (msgs Messages) UiAa1ac895be30() string {
 
 // Ui1031ae01e992 says "Timeout seconds"
 // in the language the app shows.
-func Ui1031ae01e992() string { return In(i18n.Locale()).Ui1031ae01e992() }
+func Ui1031ae01e992() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1031ae01e992() })
+}
 
 // Ui1031ae01e992 says "Timeout seconds"
 // in the language of msgs.
@@ -13898,7 +16670,9 @@ func (msgs Messages) Ui1031ae01e992() string {
 
 // Ui5497f7666dc1 says "Timeout and transfer to background"
 // in the language the app shows.
-func Ui5497f7666dc1() string { return In(i18n.Locale()).Ui5497f7666dc1() }
+func Ui5497f7666dc1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5497f7666dc1() })
+}
 
 // Ui5497f7666dc1 says "Timeout and transfer to background"
 // in the language of msgs.
@@ -13908,7 +16682,9 @@ func (msgs Messages) Ui5497f7666dc1() string {
 
 // UiA470c8b9c684 says "Triggered when the specified token number is exceeded and does not change with the model window. Range 1–10,000,000…"
 // in the language the app shows.
-func UiA470c8b9c684() string { return In(i18n.Locale()).UiA470c8b9c684() }
+func UiA470c8b9c684() string {
+	return i18n.Say(func(l string) string { return In(l).UiA470c8b9c684() })
+}
 
 // UiA470c8b9c684 says "Triggered when the specified token number is exceeded and does not change with the model window. Range 1–10,000,000…"
 // in the language of msgs.
@@ -13918,7 +16694,9 @@ func (msgs Messages) UiA470c8b9c684() string {
 
 // UiCb7e94a8ea31 says "Follow the welcome page image; drag the body to adjust the position, click on the head to touch it, and right-click t…"
 // in the language the app shows.
-func UiCb7e94a8ea31() string { return In(i18n.Locale()).UiCb7e94a8ea31() }
+func UiCb7e94a8ea31() string {
+	return i18n.Say(func(l string) string { return In(l).UiCb7e94a8ea31() })
+}
 
 // UiCb7e94a8ea31 says "Follow the welcome page image; drag the body to adjust the position, click on the head to touch it, and right-click t…"
 // in the language of msgs.
@@ -13928,7 +16706,9 @@ func (msgs Messages) UiCb7e94a8ea31() string {
 
 // Ui217cfe7db1e3 says "System default"
 // in the language the app shows.
-func Ui217cfe7db1e3() string { return In(i18n.Locale()).Ui217cfe7db1e3() }
+func Ui217cfe7db1e3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui217cfe7db1e3() })
+}
 
 // Ui217cfe7db1e3 says "System default"
 // in the language of msgs.
@@ -13938,7 +16718,9 @@ func (msgs Messages) Ui217cfe7db1e3() string {
 
 // UiA8dde53e5749 says "Use system proxy"
 // in the language the app shows.
-func UiA8dde53e5749() string { return In(i18n.Locale()).UiA8dde53e5749() }
+func UiA8dde53e5749() string {
+	return i18n.Say(func(l string) string { return In(l).UiA8dde53e5749() })
+}
 
 // UiA8dde53e5749 says "Use system proxy"
 // in the language of msgs.
@@ -13948,7 +16730,9 @@ func (msgs Messages) UiA8dde53e5749() string {
 
 // UiAaa89e7c9277 says "Follow the system default, or fix a microphone."
 // in the language the app shows.
-func UiAaa89e7c9277() string { return In(i18n.Locale()).UiAaa89e7c9277() }
+func UiAaa89e7c9277() string {
+	return i18n.Say(func(l string) string { return In(l).UiAaa89e7c9277() })
+}
 
 // UiAaa89e7c9277 says "Follow the system default, or fix a microphone."
 // in the language of msgs.
@@ -13958,7 +16742,9 @@ func (msgs Messages) UiAaa89e7c9277() string {
 
 // Ui77e1ea5c5688 says "Path"
 // in the language the app shows.
-func Ui77e1ea5c5688() string { return In(i18n.Locale()).Ui77e1ea5c5688() }
+func Ui77e1ea5c5688() string {
+	return i18n.Say(func(l string) string { return In(l).Ui77e1ea5c5688() })
+}
 
 // Ui77e1ea5c5688 says "Path"
 // in the language of msgs.
@@ -13968,7 +16754,9 @@ func (msgs Messages) Ui77e1ea5c5688() string {
 
 // UiDe0be3f2b5c6 says "Expand the path first and then parse the symbolic link to avoid crossing the boundary by using the link."
 // in the language the app shows.
-func UiDe0be3f2b5c6() string { return In(i18n.Locale()).UiDe0be3f2b5c6() }
+func UiDe0be3f2b5c6() string {
+	return i18n.Say(func(l string) string { return In(l).UiDe0be3f2b5c6() })
+}
 
 // UiDe0be3f2b5c6 says "Expand the path first and then parse the symbolic link to avoid crossing the boundary by using the link."
 // in the language of msgs.
@@ -13978,7 +16766,9 @@ func (msgs Messages) UiDe0be3f2b5c6() string {
 
 // Ui18060b781964 says "Jump to the previous question"
 // in the language the app shows.
-func Ui18060b781964() string { return In(i18n.Locale()).Ui18060b781964() }
+func Ui18060b781964() string {
+	return i18n.Say(func(l string) string { return In(l).Ui18060b781964() })
+}
 
 // Ui18060b781964 says "Jump to the previous question"
 // in the language of msgs.
@@ -13988,7 +16778,9 @@ func (msgs Messages) Ui18060b781964() string {
 
 // UiAc134aa4c071 says "Skip this version"
 // in the language the app shows.
-func UiAc134aa4c071() string { return In(i18n.Locale()).UiAc134aa4c071() }
+func UiAc134aa4c071() string {
+	return i18n.Say(func(l string) string { return In(l).UiAc134aa4c071() })
+}
 
 // UiAc134aa4c071 says "Skip this version"
 // in the language of msgs.
@@ -13998,7 +16790,9 @@ func (msgs Messages) UiAc134aa4c071() string {
 
 // UiB1f8107ec816 says "Car"
 // in the language the app shows.
-func UiB1f8107ec816() string { return In(i18n.Locale()).UiB1f8107ec816() }
+func UiB1f8107ec816() string {
+	return i18n.Say(func(l string) string { return In(l).UiB1f8107ec816() })
+}
 
 // UiB1f8107ec816 says "Car"
 // in the language of msgs.
@@ -14008,7 +16802,9 @@ func (msgs Messages) UiB1f8107ec816() string {
 
 // Ui499743898305 says "Transcription failed:"
 // in the language the app shows.
-func Ui499743898305() string { return In(i18n.Locale()).Ui499743898305() }
+func Ui499743898305() string {
+	return i18n.Say(func(l string) string { return In(l).Ui499743898305() })
+}
 
 // Ui499743898305 says "Transcription failed:"
 // in the language of msgs.
@@ -14018,7 +16814,9 @@ func (msgs Messages) Ui499743898305() string {
 
 // Ui4ac4e8c4436a says "Transcription completed"
 // in the language the app shows.
-func Ui4ac4e8c4436a() string { return In(i18n.Locale()).Ui4ac4e8c4436a() }
+func Ui4ac4e8c4436a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4ac4e8c4436a() })
+}
 
 // Ui4ac4e8c4436a says "Transcription completed"
 // in the language of msgs.
@@ -14028,7 +16826,9 @@ func (msgs Messages) Ui4ac4e8c4436a() string {
 
 // Ui651f27447015 says "Software update"
 // in the language the app shows.
-func Ui651f27447015() string { return In(i18n.Locale()).Ui651f27447015() }
+func Ui651f27447015() string {
+	return i18n.Say(func(l string) string { return In(l).Ui651f27447015() })
+}
 
 // Ui651f27447015 says "Software update"
 // in the language of msgs.
@@ -14038,7 +16838,9 @@ func (msgs Messages) Ui651f27447015() string {
 
 // Ui053bec589e46 says "Slightly lighten and sharpen, only affecting the preview"
 // in the language the app shows.
-func Ui053bec589e46() string { return In(i18n.Locale()).Ui053bec589e46() }
+func Ui053bec589e46() string {
+	return i18n.Say(func(l string) string { return In(l).Ui053bec589e46() })
+}
 
 // Ui053bec589e46 says "Slightly lighten and sharpen, only affecting the preview"
 // in the language of msgs.
@@ -14048,7 +16850,9 @@ func (msgs Messages) Ui053bec589e46() string {
 
 // Ui0a89ad696a76 says "Helper text"
 // in the language the app shows.
-func Ui0a89ad696a76() string { return In(i18n.Locale()).Ui0a89ad696a76() }
+func Ui0a89ad696a76() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0a89ad696a76() })
+}
 
 // Ui0a89ad696a76 says "Helper text"
 // in the language of msgs.
@@ -14058,7 +16862,9 @@ func (msgs Messages) Ui0a89ad696a76() string {
 
 // Ui2087c777c06f says "Input"
 // in the language the app shows.
-func Ui2087c777c06f() string { return In(i18n.Locale()).Ui2087c777c06f() }
+func Ui2087c777c06f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2087c777c06f() })
+}
 
 // Ui2087c777c06f says "Input"
 // in the language of msgs.
@@ -14068,7 +16874,9 @@ func (msgs Messages) Ui2087c777c06f() string {
 
 // Ui4cff745c5898 says "Enter your answer"
 // in the language the app shows.
-func Ui4cff745c5898() string { return In(i18n.Locale()).Ui4cff745c5898() }
+func Ui4cff745c5898() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4cff745c5898() })
+}
 
 // Ui4cff745c5898 says "Enter your answer"
 // in the language of msgs.
@@ -14078,7 +16886,9 @@ func (msgs Messages) Ui4cff745c5898() string {
 
 // UiD35b1a720b16 says "Enter a number or select a common value"
 // in the language the app shows.
-func UiD35b1a720b16() string { return In(i18n.Locale()).UiD35b1a720b16() }
+func UiD35b1a720b16() string {
+	return i18n.Say(func(l string) string { return In(l).UiD35b1a720b16() })
+}
 
 // UiD35b1a720b16 says "Enter a number or select a common value"
 // in the language of msgs.
@@ -14088,7 +16898,9 @@ func (msgs Messages) UiD35b1a720b16() string {
 
 // UiDb0245f9f1cf says "Enter the file name and press Enter to search. Clear and press Enter to restore."
 // in the language the app shows.
-func UiDb0245f9f1cf() string { return In(i18n.Locale()).UiDb0245f9f1cf() }
+func UiDb0245f9f1cf() string {
+	return i18n.Say(func(l string) string { return In(l).UiDb0245f9f1cf() })
+}
 
 // UiDb0245f9f1cf says "Enter the file name and press Enter to search. Clear and press Enter to restore."
 // in the language of msgs.
@@ -14098,7 +16910,9 @@ func (msgs Messages) UiDb0245f9f1cf() string {
 
 // Ui0efc7d43cfba says "Enter the file name and press Enter to search; clear and press Enter to restore the directory tree"
 // in the language the app shows.
-func Ui0efc7d43cfba() string { return In(i18n.Locale()).Ui0efc7d43cfba() }
+func Ui0efc7d43cfba() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0efc7d43cfba() })
+}
 
 // Ui0efc7d43cfba says "Enter the file name and press Enter to search; clear and press Enter to restore the directory tree"
 // in the language of msgs.
@@ -14108,7 +16922,9 @@ func (msgs Messages) Ui0efc7d43cfba() string {
 
 // Ui2808943c29f3 says "Input message, Enter send, Ctrl+Enter line feed, Esc interrupt, / select command, @ reference file"
 // in the language the app shows.
-func Ui2808943c29f3() string { return In(i18n.Locale()).Ui2808943c29f3() }
+func Ui2808943c29f3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2808943c29f3() })
+}
 
 // Ui2808943c29f3 says "Input message, Enter send, Ctrl+Enter line feed, Esc interrupt, / select command, @ reference file"
 // in the language of msgs.
@@ -14118,7 +16934,9 @@ func (msgs Messages) Ui2808943c29f3() string {
 
 // Ui10ca179a0200 says "Input devices"
 // in the language the app shows.
-func Ui10ca179a0200() string { return In(i18n.Locale()).Ui10ca179a0200() }
+func Ui10ca179a0200() string {
+	return i18n.Say(func(l string) string { return In(l).Ui10ca179a0200() })
+}
 
 // Ui10ca179a0200 says "Input devices"
 // in the language of msgs.
@@ -14128,7 +16946,9 @@ func (msgs Messages) Ui10ca179a0200() string {
 
 // UiFb04addb4c26 says "Output"
 // in the language the app shows.
-func UiFb04addb4c26() string { return In(i18n.Locale()).UiFb04addb4c26() }
+func UiFb04addb4c26() string {
+	return i18n.Say(func(l string) string { return In(l).UiFb04addb4c26() })
+}
 
 // UiFb04addb4c26 says "Output"
 // in the language of msgs.
@@ -14138,7 +16958,9 @@ func (msgs Messages) UiFb04addb4c26() string {
 
 // UiAf79f3361f7d says "Output size"
 // in the language the app shows.
-func UiAf79f3361f7d() string { return In(i18n.Locale()).UiAf79f3361f7d() }
+func UiAf79f3361f7d() string {
+	return i18n.Say(func(l string) string { return In(l).UiAf79f3361f7d() })
+}
 
 // UiAf79f3361f7d says "Output size"
 // in the language of msgs.
@@ -14148,7 +16970,9 @@ func (msgs Messages) UiAf79f3361f7d() string {
 
 // Ui61ad6ed68680 says "Output buffering"
 // in the language the app shows.
-func Ui61ad6ed68680() string { return In(i18n.Locale()).Ui61ad6ed68680() }
+func Ui61ad6ed68680() string {
+	return i18n.Say(func(l string) string { return In(l).Ui61ad6ed68680() })
+}
 
 // Ui61ad6ed68680 says "Output buffering"
 // in the language of msgs.
@@ -14158,7 +16982,9 @@ func (msgs Messages) Ui61ad6ed68680() string {
 
 // Ui2337b7e0ab7e says "Run %[1]d times"
 // in the language the app shows.
-func Ui2337b7e0ab7e() string { return In(i18n.Locale()).Ui2337b7e0ab7e() }
+func Ui2337b7e0ab7e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2337b7e0ab7e() })
+}
 
 // Ui2337b7e0ab7e says "Run %[1]d times"
 // in the language of msgs.
@@ -14168,7 +16994,9 @@ func (msgs Messages) Ui2337b7e0ab7e() string {
 
 // Ui1f0eb99b7ed0 says "Running"
 // in the language the app shows.
-func Ui1f0eb99b7ed0() string { return In(i18n.Locale()).Ui1f0eb99b7ed0() }
+func Ui1f0eb99b7ed0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1f0eb99b7ed0() })
+}
 
 // Ui1f0eb99b7ed0 says "Running"
 // in the language of msgs.
@@ -14178,7 +17006,9 @@ func (msgs Messages) Ui1f0eb99b7ed0() string {
 
 // Ui32584e6fc82f says "Running\n"
 // in the language the app shows.
-func Ui32584e6fc82f() string { return In(i18n.Locale()).Ui32584e6fc82f() }
+func Ui32584e6fc82f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui32584e6fc82f() })
+}
 
 // Ui32584e6fc82f says "Running\n"
 // in the language of msgs.
@@ -14188,7 +17018,9 @@ func (msgs Messages) Ui32584e6fc82f() string {
 
 // Ui2c193383eca9 says "Running %[1]d"
 // in the language the app shows.
-func Ui2c193383eca9() string { return In(i18n.Locale()).Ui2c193383eca9() }
+func Ui2c193383eca9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2c193383eca9() })
+}
 
 // Ui2c193383eca9 says "Running %[1]d"
 // in the language of msgs.
@@ -14198,7 +17030,9 @@ func (msgs Messages) Ui2c193383eca9() string {
 
 // Ui311d93ba7765 says "Running %[1]d / %[2]d"
 // in the language the app shows.
-func Ui311d93ba7765() string { return In(i18n.Locale()).Ui311d93ba7765() }
+func Ui311d93ba7765() string {
+	return i18n.Say(func(l string) string { return In(l).Ui311d93ba7765() })
+}
 
 // Ui311d93ba7765 says "Running %[1]d / %[2]d"
 // in the language of msgs.
@@ -14208,7 +17042,9 @@ func (msgs Messages) Ui311d93ba7765() string {
 
 // Ui52ec77f6ec1a says "Running %[1]d · The task will be saved persistently and will continue to run after restarting Ally"
 // in the language the app shows.
-func Ui52ec77f6ec1a() string { return In(i18n.Locale()).Ui52ec77f6ec1a() }
+func Ui52ec77f6ec1a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui52ec77f6ec1a() })
+}
 
 // Ui52ec77f6ec1a says "Running %[1]d · The task will be saved persistently and will continue to run after restarting Ally"
 // in the language of msgs.
@@ -14218,7 +17054,9 @@ func (msgs Messages) Ui52ec77f6ec1a() string {
 
 // UiE1b8d2750ab2 says "Lock during operation: the switch will not take effect until the end of this round"
 // in the language the app shows.
-func UiE1b8d2750ab2() string { return In(i18n.Locale()).UiE1b8d2750ab2() }
+func UiE1b8d2750ab2() string {
+	return i18n.Say(func(l string) string { return In(l).UiE1b8d2750ab2() })
+}
 
 // UiE1b8d2750ab2 says "Lock during operation: the switch will not take effect until the end of this round"
 // in the language of msgs.
@@ -14228,7 +17066,9 @@ func (msgs Messages) UiE1b8d2750ab2() string {
 
 // Ui7e53786684a1 says "Failed to run"
 // in the language the app shows.
-func Ui7e53786684a1() string { return In(i18n.Locale()).Ui7e53786684a1() }
+func Ui7e53786684a1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7e53786684a1() })
+}
 
 // Ui7e53786684a1 says "Failed to run"
 // in the language of msgs.
@@ -14238,7 +17078,9 @@ func (msgs Messages) Ui7e53786684a1() string {
 
 // UiBcac7966dcbd says "Operating environment and request identification"
 // in the language the app shows.
-func UiBcac7966dcbd() string { return In(i18n.Locale()).UiBcac7966dcbd() }
+func UiBcac7966dcbd() string {
+	return i18n.Say(func(l string) string { return In(l).UiBcac7966dcbd() })
+}
 
 // UiBcac7966dcbd says "Operating environment and request identification"
 // in the language of msgs.
@@ -14248,7 +17090,9 @@ func (msgs Messages) UiBcac7966dcbd() string {
 
 // UiAb69e308c093 says "There is no data in the past 30 days."
 // in the language the app shows.
-func UiAb69e308c093() string { return In(i18n.Locale()).UiAb69e308c093() }
+func UiAb69e308c093() string {
+	return i18n.Say(func(l string) string { return In(l).UiAb69e308c093() })
+}
 
 // UiAb69e308c093 says "There is no data in the past 30 days."
 // in the language of msgs.
@@ -14258,7 +17102,9 @@ func (msgs Messages) UiAb69e308c093() string {
 
 // Ui1ba3f5a4c2f3 says "Usage in the past 30 days"
 // in the language the app shows.
-func Ui1ba3f5a4c2f3() string { return In(i18n.Locale()).Ui1ba3f5a4c2f3() }
+func Ui1ba3f5a4c2f3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1ba3f5a4c2f3() })
+}
 
 // Ui1ba3f5a4c2f3 says "Usage in the past 30 days"
 // in the language of msgs.
@@ -14268,7 +17114,9 @@ func (msgs Messages) Ui1ba3f5a4c2f3() string {
 
 // Ui423bc5ae784b says "Last 7 days"
 // in the language the app shows.
-func Ui423bc5ae784b() string { return In(i18n.Locale()).Ui423bc5ae784b() }
+func Ui423bc5ae784b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui423bc5ae784b() })
+}
 
 // Ui423bc5ae784b says "Last 7 days"
 // in the language of msgs.
@@ -14278,7 +17126,9 @@ func (msgs Messages) Ui423bc5ae784b() string {
 
 // Ui66ec9b91a384 says "Usage chart in the past 30 days"
 // in the language the app shows.
-func Ui66ec9b91a384() string { return In(i18n.Locale()).Ui66ec9b91a384() }
+func Ui66ec9b91a384() string {
+	return i18n.Say(func(l string) string { return In(l).Ui66ec9b91a384() })
+}
 
 // Ui66ec9b91a384 says "Usage chart in the past 30 days"
 // in the language of msgs.
@@ -14288,7 +17138,9 @@ func (msgs Messages) Ui66ec9b91a384() string {
 
 // Ui5333a0515f10 says "Return to plug-in management and re-enable it."
 // in the language the app shows.
-func Ui5333a0515f10() string { return In(i18n.Locale()).Ui5333a0515f10() }
+func Ui5333a0515f10() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5333a0515f10() })
+}
 
 // Ui5333a0515f10 says "Return to plug-in management and re-enable it."
 // in the language of msgs.
@@ -14298,7 +17150,9 @@ func (msgs Messages) Ui5333a0515f10() string {
 
 // Ui2672678247ee says "There are %[1]d tasks that have ended, please check the conversation or task page."
 // in the language the app shows.
-func Ui2672678247ee() string { return In(i18n.Locale()).Ui2672678247ee() }
+func Ui2672678247ee() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2672678247ee() })
+}
 
 // Ui2672678247ee says "There are %[1]d tasks that have ended, please check the conversation or task page."
 // in the language of msgs.
@@ -14308,7 +17162,9 @@ func (msgs Messages) Ui2672678247ee() string {
 
 // Ui6c5e17bc9823 says "No sessions yet"
 // in the language the app shows.
-func Ui6c5e17bc9823() string { return In(i18n.Locale()).Ui6c5e17bc9823() }
+func Ui6c5e17bc9823() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6c5e17bc9823() })
+}
 
 // Ui6c5e17bc9823 says "No sessions yet"
 // in the language of msgs.
@@ -14318,7 +17174,9 @@ func (msgs Messages) Ui6c5e17bc9823() string {
 
 // Ui6c5cb60e9248 says "There is no server for this group yet"
 // in the language the app shows.
-func Ui6c5cb60e9248() string { return In(i18n.Locale()).Ui6c5cb60e9248() }
+func Ui6c5cb60e9248() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6c5cb60e9248() })
+}
 
 // Ui6c5cb60e9248 says "There is no server for this group yet"
 // in the language of msgs.
@@ -14328,7 +17186,9 @@ func (msgs Messages) Ui6c5cb60e9248() string {
 
 // Ui237c05a56cee says "How do you want the model to do this skill? Write the main text (Markdown)."
 // in the language the app shows.
-func Ui237c05a56cee() string { return In(i18n.Locale()).Ui237c05a56cee() }
+func Ui237c05a56cee() string {
+	return i18n.Say(func(l string) string { return In(l).Ui237c05a56cee() })
+}
 
 // Ui237c05a56cee says "How do you want the model to do this skill? Write the main text (Markdown)."
 // in the language of msgs.
@@ -14338,7 +17198,9 @@ func (msgs Messages) Ui237c05a56cee() string {
 
 // UiF8b6fcc0dc11 says "This model is no longer in the model configuration, and the thinking intensity has not changed."
 // in the language the app shows.
-func UiF8b6fcc0dc11() string { return In(i18n.Locale()).UiF8b6fcc0dc11() }
+func UiF8b6fcc0dc11() string {
+	return i18n.Say(func(l string) string { return In(l).UiF8b6fcc0dc11() })
+}
 
 // UiF8b6fcc0dc11 says "This model is no longer in the model configuration, and the thinking intensity has not changed."
 // in the language of msgs.
@@ -14348,7 +17210,9 @@ func (msgs Messages) UiF8b6fcc0dc11() string {
 
 // UiD55e51c1d52d says "This is the dialogue model configuration file. Please switch to the \"Dialogue Model\" category to import."
 // in the language the app shows.
-func UiD55e51c1d52d() string { return In(i18n.Locale()).UiD55e51c1d52d() }
+func UiD55e51c1d52d() string {
+	return i18n.Say(func(l string) string { return In(l).UiD55e51c1d52d() })
+}
 
 // UiD55e51c1d52d says "This is the dialogue model configuration file. Please switch to the \"Dialogue Model\" category to import."
 // in the language of msgs.
@@ -14358,7 +17222,9 @@ func (msgs Messages) UiD55e51c1d52d() string {
 
 // Ui32959e352f68 says "This is a raw image model configuration file. Please switch to the \"Image Model\" category to import."
 // in the language the app shows.
-func Ui32959e352f68() string { return In(i18n.Locale()).Ui32959e352f68() }
+func Ui32959e352f68() string {
+	return i18n.Say(func(l string) string { return In(l).Ui32959e352f68() })
+}
 
 // Ui32959e352f68 says "This is a raw image model configuration file. Please switch to the \"Image Model\" category to import."
 // in the language of msgs.
@@ -14368,7 +17234,9 @@ func (msgs Messages) Ui32959e352f68() string {
 
 // Ui9951fd809b63 says "Remote transmission"
 // in the language the app shows.
-func Ui9951fd809b63() string { return In(i18n.Locale()).Ui9951fd809b63() }
+func Ui9951fd809b63() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9951fd809b63() })
+}
 
 // Ui9951fd809b63 says "Remote transmission"
 // in the language of msgs.
@@ -14378,7 +17246,9 @@ func (msgs Messages) Ui9951fd809b63() string {
 
 // UiA8957d1f5949 says "Remote creation"
 // in the language the app shows.
-func UiA8957d1f5949() string { return In(i18n.Locale()).UiA8957d1f5949() }
+func UiA8957d1f5949() string {
+	return i18n.Say(func(l string) string { return In(l).UiA8957d1f5949() })
+}
 
 // UiA8957d1f5949 says "Remote creation"
 // in the language of msgs.
@@ -14388,7 +17258,9 @@ func (msgs Messages) UiA8957d1f5949() string {
 
 // UiB2f769a533de says "Remote deletion"
 // in the language the app shows.
-func UiB2f769a533de() string { return In(i18n.Locale()).UiB2f769a533de() }
+func UiB2f769a533de() string {
+	return i18n.Say(func(l string) string { return In(l).UiB2f769a533de() })
+}
 
 // UiB2f769a533de says "Remote deletion"
 // in the language of msgs.
@@ -14398,7 +17270,9 @@ func (msgs Messages) UiB2f769a533de() string {
 
 // Ui2585a8e9cef6 says "Remote command"
 // in the language the app shows.
-func Ui2585a8e9cef6() string { return In(i18n.Locale()).Ui2585a8e9cef6() }
+func Ui2585a8e9cef6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2585a8e9cef6() })
+}
 
 // Ui2585a8e9cef6 says "Remote command"
 // in the language of msgs.
@@ -14408,7 +17282,9 @@ func (msgs Messages) Ui2585a8e9cef6() string {
 
 // Ui931634dfc980 says "Remote editing"
 // in the language the app shows.
-func Ui931634dfc980() string { return In(i18n.Locale()).Ui931634dfc980() }
+func Ui931634dfc980() string {
+	return i18n.Say(func(l string) string { return In(l).Ui931634dfc980() })
+}
 
 // Ui931634dfc980 says "Remote editing"
 // in the language of msgs.
@@ -14418,7 +17294,9 @@ func (msgs Messages) Ui931634dfc980() string {
 
 // Ui6f983a7fb5df says "Remote reading"
 // in the language the app shows.
-func Ui6f983a7fb5df() string { return In(i18n.Locale()).Ui6f983a7fb5df() }
+func Ui6f983a7fb5df() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6f983a7fb5df() })
+}
 
 // Ui6f983a7fb5df says "Remote reading"
 // in the language of msgs.
@@ -14428,7 +17306,9 @@ func (msgs Messages) Ui6f983a7fb5df() string {
 
 // Ui21d364969583 says "Remote SSH writing requires three checks and a pop-up window for confirmation."
 // in the language the app shows.
-func Ui21d364969583() string { return In(i18n.Locale()).Ui21d364969583() }
+func Ui21d364969583() string {
+	return i18n.Say(func(l string) string { return In(l).Ui21d364969583() })
+}
 
 // Ui21d364969583 says "Remote SSH writing requires three checks and a pop-up window for confirmation."
 // in the language of msgs.
@@ -14438,7 +17318,9 @@ func (msgs Messages) Ui21d364969583() string {
 
 // UiA4df6ede8dcb says "Remote path"
 // in the language the app shows.
-func UiA4df6ede8dcb() string { return In(i18n.Locale()).UiA4df6ede8dcb() }
+func UiA4df6ede8dcb() string {
+	return i18n.Say(func(l string) string { return In(l).UiA4df6ede8dcb() })
+}
 
 // UiA4df6ede8dcb says "Remote path"
 // in the language of msgs.
@@ -14448,7 +17330,9 @@ func (msgs Messages) UiA4df6ede8dcb() string {
 
 // UiA898478be181 says "Connecting"
 // in the language the app shows.
-func UiA898478be181() string { return In(i18n.Locale()).UiA898478be181() }
+func UiA898478be181() string {
+	return i18n.Say(func(l string) string { return In(l).UiA898478be181() })
+}
 
 // UiA898478be181 says "Connecting"
 // in the language of msgs.
@@ -14458,7 +17342,9 @@ func (msgs Messages) UiA898478be181() string {
 
 // UiE8a19ac97c9f says "The connection parameters have been modified, please retest the Endpoint."
 // in the language the app shows.
-func UiE8a19ac97c9f() string { return In(i18n.Locale()).UiE8a19ac97c9f() }
+func UiE8a19ac97c9f() string {
+	return i18n.Say(func(l string) string { return In(l).UiE8a19ac97c9f() })
+}
 
 // UiE8a19ac97c9f says "The connection parameters have been modified, please retest the Endpoint."
 // in the language of msgs.
@@ -14468,7 +17354,9 @@ func (msgs Messages) UiE8a19ac97c9f() string {
 
 // Ui89c4766afc85 says "Connection failed"
 // in the language the app shows.
-func Ui89c4766afc85() string { return In(i18n.Locale()).Ui89c4766afc85() }
+func Ui89c4766afc85() string {
+	return i18n.Say(func(l string) string { return In(l).Ui89c4766afc85() })
+}
 
 // Ui89c4766afc85 says "Connection failed"
 // in the language of msgs.
@@ -14478,7 +17366,9 @@ func (msgs Messages) Ui89c4766afc85() string {
 
 // Ui9a6b8ca1d523 says "Connection failed:"
 // in the language the app shows.
-func Ui9a6b8ca1d523() string { return In(i18n.Locale()).Ui9a6b8ca1d523() }
+func Ui9a6b8ca1d523() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9a6b8ca1d523() })
+}
 
 // Ui9a6b8ca1d523 says "Connection failed:"
 // in the language of msgs.
@@ -14488,7 +17378,9 @@ func (msgs Messages) Ui9a6b8ca1d523() string {
 
 // UiDeepseekBalance says "Balance"
 // in the language the app shows.
-func UiDeepseekBalance() string { return In(i18n.Locale()).UiDeepseekBalance() }
+func UiDeepseekBalance() string {
+	return i18n.Say(func(l string) string { return In(l).UiDeepseekBalance() })
+}
 
 // UiDeepseekBalance says "Balance"
 // in the language of msgs.
@@ -14498,7 +17390,9 @@ func (msgs Messages) UiDeepseekBalance() string {
 
 // UiDeepseekBalanceFailed says "Failed to read the balance:"
 // in the language the app shows.
-func UiDeepseekBalanceFailed() string { return In(i18n.Locale()).UiDeepseekBalanceFailed() }
+func UiDeepseekBalanceFailed() string {
+	return i18n.Say(func(l string) string { return In(l).UiDeepseekBalanceFailed() })
+}
 
 // UiDeepseekBalanceFailed says "Failed to read the balance:"
 // in the language of msgs.
@@ -14508,7 +17402,9 @@ func (msgs Messages) UiDeepseekBalanceFailed() string {
 
 // Ui4a19cb8a31d7 says "Connection successful"
 // in the language the app shows.
-func Ui4a19cb8a31d7() string { return In(i18n.Locale()).Ui4a19cb8a31d7() }
+func Ui4a19cb8a31d7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4a19cb8a31d7() })
+}
 
 // Ui4a19cb8a31d7 says "Connection successful"
 // in the language of msgs.
@@ -14518,7 +17414,9 @@ func (msgs Messages) Ui4a19cb8a31d7() string {
 
 // UiA4bcbe915c3b says "Connection successful · HTTP %[1]d"
 // in the language the app shows.
-func UiA4bcbe915c3b() string { return In(i18n.Locale()).UiA4bcbe915c3b() }
+func UiA4bcbe915c3b() string {
+	return i18n.Say(func(l string) string { return In(l).UiA4bcbe915c3b() })
+}
 
 // UiA4bcbe915c3b says "Connection successful · HTTP %[1]d"
 // in the language of msgs.
@@ -14528,7 +17426,9 @@ func (msgs Messages) UiA4bcbe915c3b() string {
 
 // Ui53c4708f3028 says "After the connection is successful, the tools discovered by the service will be listed here."
 // in the language the app shows.
-func Ui53c4708f3028() string { return In(i18n.Locale()).Ui53c4708f3028() }
+func Ui53c4708f3028() string {
+	return i18n.Say(func(l string) string { return In(l).Ui53c4708f3028() })
+}
 
 // Ui53c4708f3028 says "After the connection is successful, the tools discovered by the service will be listed here."
 // in the language of msgs.
@@ -14538,7 +17438,9 @@ func (msgs Messages) Ui53c4708f3028() string {
 
 // UiAa806239b565 says "Failed %[1]d times in succession"
 // in the language the app shows.
-func UiAa806239b565() string { return In(i18n.Locale()).UiAa806239b565() }
+func UiAa806239b565() string {
+	return i18n.Say(func(l string) string { return In(l).UiAa806239b565() })
+}
 
 // UiAa806239b565 says "Failed %[1]d times in succession"
 // in the language of msgs.
@@ -14548,7 +17450,9 @@ func (msgs Messages) UiAa806239b565() string {
 
 // Ui53d39ee65389 says "Failed to append:"
 // in the language the app shows.
-func Ui53d39ee65389() string { return In(i18n.Locale()).Ui53d39ee65389() }
+func Ui53d39ee65389() string {
+	return i18n.Say(func(l string) string { return In(l).Ui53d39ee65389() })
+}
 
 // Ui53d39ee65389 says "Failed to append:"
 // in the language of msgs.
@@ -14558,7 +17462,9 @@ func (msgs Messages) Ui53d39ee65389() string {
 
 // Ui527b607b192d says "Exit Ally"
 // in the language the app shows.
-func Ui527b607b192d() string { return In(i18n.Locale()).Ui527b607b192d() }
+func Ui527b607b192d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui527b607b192d() })
+}
 
 // Ui527b607b192d says "Exit Ally"
 // in the language of msgs.
@@ -14568,7 +17474,9 @@ func (msgs Messages) Ui527b607b192d() string {
 
 // UiDfedc9d3b716 says "Exiting will discard these changes."
 // in the language the app shows.
-func UiDfedc9d3b716() string { return In(i18n.Locale()).UiDfedc9d3b716() }
+func UiDfedc9d3b716() string {
+	return i18n.Say(func(l string) string { return In(l).UiDfedc9d3b716() })
+}
 
 // UiDfedc9d3b716 says "Exiting will discard these changes."
 // in the language of msgs.
@@ -14578,7 +17486,9 @@ func (msgs Messages) UiDfedc9d3b716() string {
 
 // UiB0d269c8707c says "Exit the application"
 // in the language the app shows.
-func UiB0d269c8707c() string { return In(i18n.Locale()).UiB0d269c8707c() }
+func UiB0d269c8707c() string {
+	return i18n.Say(func(l string) string { return In(l).UiB0d269c8707c() })
+}
 
 // UiB0d269c8707c says "Exit the application"
 // in the language of msgs.
@@ -14588,7 +17498,9 @@ func (msgs Messages) UiB0d269c8707c() string {
 
 // Ui0a67f363af79 says "Exit code"
 // in the language the app shows.
-func Ui0a67f363af79() string { return In(i18n.Locale()).Ui0a67f363af79() }
+func Ui0a67f363af79() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0a67f363af79() })
+}
 
 // Ui0a67f363af79 says "Exit code"
 // in the language of msgs.
@@ -14598,7 +17510,9 @@ func (msgs Messages) Ui0a67f363af79() string {
 
 // UiE76774368ccf says "Log out of account"
 // in the language the app shows.
-func UiE76774368ccf() string { return In(i18n.Locale()).UiE76774368ccf() }
+func UiE76774368ccf() string {
+	return i18n.Say(func(l string) string { return In(l).UiE76774368ccf() })
+}
 
 // UiE76774368ccf says "Log out of account"
 // in the language of msgs.
@@ -14608,7 +17522,9 @@ func (msgs Messages) UiE76774368ccf() string {
 
 // Ui1c331767f030 says "Select SSH private key"
 // in the language the app shows.
-func Ui1c331767f030() string { return In(i18n.Locale()).Ui1c331767f030() }
+func Ui1c331767f030() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1c331767f030() })
+}
 
 // Ui1c331767f030 says "Select SSH private key"
 // in the language of msgs.
@@ -14618,7 +17534,9 @@ func (msgs Messages) Ui1c331767f030() string {
 
 // UiE545f9cf0922 says "Select a file to view diff."
 // in the language the app shows.
-func UiE545f9cf0922() string { return In(i18n.Locale()).UiE545f9cf0922() }
+func UiE545f9cf0922() string {
+	return i18n.Say(func(l string) string { return In(l).UiE545f9cf0922() })
+}
 
 // UiE545f9cf0922 says "Select a file to view diff."
 // in the language of msgs.
@@ -14628,7 +17546,9 @@ func (msgs Messages) UiE545f9cf0922() string {
 
 // Ui59117c420e34 says "Select reference picture"
 // in the language the app shows.
-func Ui59117c420e34() string { return In(i18n.Locale()).Ui59117c420e34() }
+func Ui59117c420e34() string {
+	return i18n.Say(func(l string) string { return In(l).Ui59117c420e34() })
+}
 
 // Ui59117c420e34 says "Select reference picture"
 // in the language of msgs.
@@ -14638,7 +17558,9 @@ func (msgs Messages) Ui59117c420e34() string {
 
 // Ui9ad12a1ab4f6 says "Select picture"
 // in the language the app shows.
-func Ui9ad12a1ab4f6() string { return In(i18n.Locale()).Ui9ad12a1ab4f6() }
+func Ui9ad12a1ab4f6() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9ad12a1ab4f6() })
+}
 
 // Ui9ad12a1ab4f6 says "Select picture"
 // in the language of msgs.
@@ -14648,7 +17570,9 @@ func (msgs Messages) Ui9ad12a1ab4f6() string {
 
 // UiE4fbf188b1b2 says "Choose appearance and accent colors; Qinghe light matches the website."
 // in the language the app shows.
-func UiE4fbf188b1b2() string { return In(i18n.Locale()).UiE4fbf188b1b2() }
+func UiE4fbf188b1b2() string {
+	return i18n.Say(func(l string) string { return In(l).UiE4fbf188b1b2() })
+}
 
 // UiE4fbf188b1b2 says "Choose appearance and accent colors; Qinghe light matches the website."
 // in the language of msgs.
@@ -14658,7 +17582,9 @@ func (msgs Messages) UiE4fbf188b1b2() string {
 
 // UiD968e59859b1 says "Select or create a workspace to start a conversation"
 // in the language the app shows.
-func UiD968e59859b1() string { return In(i18n.Locale()).UiD968e59859b1() }
+func UiD968e59859b1() string {
+	return i18n.Say(func(l string) string { return In(l).UiD968e59859b1() })
+}
 
 // UiD968e59859b1 says "Select or create a workspace to start a conversation"
 // in the language of msgs.
@@ -14668,7 +17594,9 @@ func (msgs Messages) UiD968e59859b1() string {
 
 // UiEc358abc5ab1 says "Select or enter"
 // in the language the app shows.
-func UiEc358abc5ab1() string { return In(i18n.Locale()).UiEc358abc5ab1() }
+func UiEc358abc5ab1() string {
+	return i18n.Say(func(l string) string { return In(l).UiEc358abc5ab1() })
+}
 
 // UiEc358abc5ab1 says "Select or enter"
 // in the language of msgs.
@@ -14678,7 +17606,9 @@ func (msgs Messages) UiEc358abc5ab1() string {
 
 // Ui5ce62246f9f3 says "Select or enter a group"
 // in the language the app shows.
-func Ui5ce62246f9f3() string { return In(i18n.Locale()).Ui5ce62246f9f3() }
+func Ui5ce62246f9f3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5ce62246f9f3() })
+}
 
 // Ui5ce62246f9f3 says "Select or enter a group"
 // in the language of msgs.
@@ -14688,7 +17618,9 @@ func (msgs Messages) Ui5ce62246f9f3() string {
 
 // Ui713dcca24b35 says "Select the plug-in zip package"
 // in the language the app shows.
-func Ui713dcca24b35() string { return In(i18n.Locale()).Ui713dcca24b35() }
+func Ui713dcca24b35() string {
+	return i18n.Say(func(l string) string { return In(l).Ui713dcca24b35() })
+}
 
 // Ui713dcca24b35 says "Select the plug-in zip package"
 // in the language of msgs.
@@ -14698,7 +17630,9 @@ func (msgs Messages) Ui713dcca24b35() string {
 
 // UiB6ec26643d63 says "Select plugin package (.zip)"
 // in the language the app shows.
-func UiB6ec26643d63() string { return In(i18n.Locale()).UiB6ec26643d63() }
+func UiB6ec26643d63() string {
+	return i18n.Say(func(l string) string { return In(l).UiB6ec26643d63() })
+}
 
 // UiB6ec26643d63 says "Select plugin package (.zip)"
 // in the language of msgs.
@@ -14708,7 +17642,9 @@ func (msgs Messages) UiB6ec26643d63() string {
 
 // Ui822fb37dba29 says "Select file"
 // in the language the app shows.
-func Ui822fb37dba29() string { return In(i18n.Locale()).Ui822fb37dba29() }
+func Ui822fb37dba29() string {
+	return i18n.Say(func(l string) string { return In(l).Ui822fb37dba29() })
+}
 
 // Ui822fb37dba29 says "Select file"
 // in the language of msgs.
@@ -14718,7 +17654,9 @@ func (msgs Messages) Ui822fb37dba29() string {
 
 // Ui1afed6a81a25 says "Select model"
 // in the language the app shows.
-func Ui1afed6a81a25() string { return In(i18n.Locale()).Ui1afed6a81a25() }
+func Ui1afed6a81a25() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1afed6a81a25() })
+}
 
 // Ui1afed6a81a25 says "Select model"
 // in the language of msgs.
@@ -14728,7 +17666,9 @@ func (msgs Messages) Ui1afed6a81a25() string {
 
 // Ui4955d9557768 says "Select welcome page image"
 // in the language the app shows.
-func Ui4955d9557768() string { return In(i18n.Locale()).Ui4955d9557768() }
+func Ui4955d9557768() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4955d9557768() })
+}
 
 // Ui4955d9557768 says "Select welcome page image"
 // in the language of msgs.
@@ -14738,7 +17678,9 @@ func (msgs Messages) Ui4955d9557768() string {
 
 // Ui857efe829a2f says "Choose dark, light, or automatically switch according to local time."
 // in the language the app shows.
-func Ui857efe829a2f() string { return In(i18n.Locale()).Ui857efe829a2f() }
+func Ui857efe829a2f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui857efe829a2f() })
+}
 
 // Ui857efe829a2f says "Choose dark, light, or automatically switch according to local time."
 // in the language of msgs.
@@ -14748,7 +17690,9 @@ func (msgs Messages) Ui857efe829a2f() string {
 
 // UiE5fe24ca742f says "Select directory"
 // in the language the app shows.
-func UiE5fe24ca742f() string { return In(i18n.Locale()).UiE5fe24ca742f() }
+func UiE5fe24ca742f() string {
+	return i18n.Say(func(l string) string { return In(l).UiE5fe24ca742f() })
+}
 
 // UiE5fe24ca742f says "Select directory"
 // in the language of msgs.
@@ -14758,7 +17702,9 @@ func (msgs Messages) UiE5fe24ca742f() string {
 
 // Ui1a250edaa622 says "Select background image"
 // in the language the app shows.
-func Ui1a250edaa622() string { return In(i18n.Locale()).Ui1a250edaa622() }
+func Ui1a250edaa622() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1a250edaa622() })
+}
 
 // Ui1a250edaa622 says "Select background image"
 // in the language of msgs.
@@ -14768,7 +17714,9 @@ func (msgs Messages) Ui1a250edaa622() string {
 
 // Ui7a20a6ecc51d says "Select the transcription model and microphone, press and hold the shortcut key to speak, release it and fill in the i…"
 // in the language the app shows.
-func Ui7a20a6ecc51d() string { return In(i18n.Locale()).Ui7a20a6ecc51d() }
+func Ui7a20a6ecc51d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7a20a6ecc51d() })
+}
 
 // Ui7a20a6ecc51d says "Select the transcription model and microphone, press and hold the shortcut key to speak, release it and fill in the i…"
 // in the language of msgs.
@@ -14778,7 +17726,9 @@ func (msgs Messages) Ui7a20a6ecc51d() string {
 
 // Ui835b700e028c says "General"
 // in the language the app shows.
-func Ui835b700e028c() string { return In(i18n.Locale()).Ui835b700e028c() }
+func Ui835b700e028c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui835b700e028c() })
+}
 
 // Ui835b700e028c says "General"
 // in the language of msgs.
@@ -14788,7 +17738,9 @@ func (msgs Messages) Ui835b700e028c() string {
 
 // Ui332486c8f0d3 says "The deployment type must be local or api"
 // in the language the app shows.
-func Ui332486c8f0d3() string { return In(i18n.Locale()).Ui332486c8f0d3() }
+func Ui332486c8f0d3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui332486c8f0d3() })
+}
 
 // Ui332486c8f0d3 says "The deployment type must be local or api"
 // in the language of msgs.
@@ -14798,7 +17750,9 @@ func (msgs Messages) Ui332486c8f0d3() string {
 
 // Ui4948c3915bca says "The configuration is being saved, please update later."
 // in the language the app shows.
-func Ui4948c3915bca() string { return In(i18n.Locale()).Ui4948c3915bca() }
+func Ui4948c3915bca() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4948c3915bca() })
+}
 
 // Ui4948c3915bca says "The configuration is being saved, please update later."
 // in the language of msgs.
@@ -14808,7 +17762,9 @@ func (msgs Messages) Ui4948c3915bca() string {
 
 // Ui2ae75e168123 says "Colors"
 // in the language the app shows.
-func Ui2ae75e168123() string { return In(i18n.Locale()).Ui2ae75e168123() }
+func Ui2ae75e168123() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2ae75e168123() })
+}
 
 // Ui2ae75e168123 says "Colors"
 // in the language of msgs.
@@ -14818,7 +17774,9 @@ func (msgs Messages) Ui2ae75e168123() string {
 
 // Ui0d0cbac2eee5 says "Rename"
 // in the language the app shows.
-func Ui0d0cbac2eee5() string { return In(i18n.Locale()).Ui0d0cbac2eee5() }
+func Ui0d0cbac2eee5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0d0cbac2eee5() })
+}
 
 // Ui0d0cbac2eee5 says "Rename"
 // in the language of msgs.
@@ -14828,7 +17786,9 @@ func (msgs Messages) Ui0d0cbac2eee5() string {
 
 // Ui7bdd5ce1e298 says "Reload"
 // in the language the app shows.
-func Ui7bdd5ce1e298() string { return In(i18n.Locale()).Ui7bdd5ce1e298() }
+func Ui7bdd5ce1e298() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7bdd5ce1e298() })
+}
 
 // Ui7bdd5ce1e298 says "Reload"
 // in the language of msgs.
@@ -14838,7 +17798,9 @@ func (msgs Messages) Ui7bdd5ce1e298() string {
 
 // Ui4a2c818bac8b says "Regenerate Token"
 // in the language the app shows.
-func Ui4a2c818bac8b() string { return In(i18n.Locale()).Ui4a2c818bac8b() }
+func Ui4a2c818bac8b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4a2c818bac8b() })
+}
 
 // Ui4a2c818bac8b says "Regenerate Token"
 // in the language of msgs.
@@ -14848,7 +17810,9 @@ func (msgs Messages) Ui4a2c818bac8b() string {
 
 // Ui957244cdb9f2 says "Log in again"
 // in the language the app shows.
-func Ui957244cdb9f2() string { return In(i18n.Locale()).Ui957244cdb9f2() }
+func Ui957244cdb9f2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui957244cdb9f2() })
+}
 
 // Ui957244cdb9f2 says "Log in again"
 // in the language of msgs.
@@ -14858,7 +17822,9 @@ func (msgs Messages) Ui957244cdb9f2() string {
 
 // UiB8784c8dd563 says "Retry"
 // in the language the app shows.
-func UiB8784c8dd563() string { return In(i18n.Locale()).UiB8784c8dd563() }
+func UiB8784c8dd563() string {
+	return i18n.Say(func(l string) string { return In(l).UiB8784c8dd563() })
+}
 
 // UiB8784c8dd563 says "Retry"
 // in the language of msgs.
@@ -14868,7 +17834,9 @@ func (msgs Messages) UiB8784c8dd563() string {
 
 // Ui8b8939282d7a says "Retrying %[1]d/%[2]d: %[3]s"
 // in the language the app shows.
-func Ui8b8939282d7a() string { return In(i18n.Locale()).Ui8b8939282d7a() }
+func Ui8b8939282d7a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8b8939282d7a() })
+}
 
 // Ui8b8939282d7a says "Retrying %[1]d/%[2]d: %[3]s"
 // in the language of msgs.
@@ -14878,7 +17846,9 @@ func (msgs Messages) Ui8b8939282d7a() string {
 
 // Ui0b484155ac5a says "Retry preview"
 // in the language the app shows.
-func Ui0b484155ac5a() string { return In(i18n.Locale()).Ui0b484155ac5a() }
+func Ui0b484155ac5a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0b484155ac5a() })
+}
 
 // Ui0b484155ac5a says "Retry preview"
 // in the language of msgs.
@@ -14888,7 +17858,9 @@ func (msgs Messages) Ui0b484155ac5a() string {
 
 // UiC4107ce95666 says "Authentication Header or value is invalid"
 // in the language the app shows.
-func UiC4107ce95666() string { return In(i18n.Locale()).UiC4107ce95666() }
+func UiC4107ce95666() string {
+	return i18n.Say(func(l string) string { return In(l).UiC4107ce95666() })
+}
 
 // UiC4107ce95666 says "Authentication Header or value is invalid"
 // in the language of msgs.
@@ -14898,7 +17870,9 @@ func (msgs Messages) UiC4107ce95666() string {
 
 // UiC1459ec864d5 says "Link target"
 // in the language the app shows.
-func UiC1459ec864d5() string { return In(i18n.Locale()).UiC1459ec864d5() }
+func UiC1459ec864d5() string {
+	return i18n.Say(func(l string) string { return In(l).UiC1459ec864d5() })
+}
 
 // UiC1459ec864d5 says "Link target"
 // in the language of msgs.
@@ -14908,7 +17882,9 @@ func (msgs Messages) UiC1459ec864d5() string {
 
 // Ui6fcd5ede0e5f says "Talking in leisure time"
 // in the language the app shows.
-func Ui6fcd5ede0e5f() string { return In(i18n.Locale()).Ui6fcd5ede0e5f() }
+func Ui6fcd5ede0e5f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6fcd5ede0e5f() })
+}
 
 // Ui6fcd5ede0e5f says "Talking in leisure time"
 // in the language of msgs.
@@ -14918,7 +17894,9 @@ func (msgs Messages) Ui6fcd5ede0e5f() string {
 
 // Ui3432881850ac says "Reading font size"
 // in the language the app shows.
-func Ui3432881850ac() string { return In(i18n.Locale()).Ui3432881850ac() }
+func Ui3432881850ac() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3432881850ac() })
+}
 
 // Ui3432881850ac says "Reading font size"
 // in the language of msgs.
@@ -14928,7 +17906,9 @@ func (msgs Messages) Ui3432881850ac() string {
 
 // Ui5a61a426999a says "Hinder"
 // in the language the app shows.
-func Ui5a61a426999a() string { return In(i18n.Locale()).Ui5a61a426999a() }
+func Ui5a61a426999a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5a61a426999a() })
+}
 
 // Ui5a61a426999a says "Hinder"
 // in the language of msgs.
@@ -14938,7 +17918,9 @@ func (msgs Messages) Ui5a61a426999a() string {
 
 // UiD747d6f5125b says "Alibaba Cloud Bailian"
 // in the language the app shows.
-func UiD747d6f5125b() string { return In(i18n.Locale()).UiD747d6f5125b() }
+func UiD747d6f5125b() string {
+	return i18n.Say(func(l string) string { return In(l).UiD747d6f5125b() })
+}
 
 // UiD747d6f5125b says "Alibaba Cloud Bailian"
 // in the language of msgs.
@@ -14948,7 +17930,9 @@ func (msgs Messages) UiD747d6f5125b() string {
 
 // Ui1fdc1d76099c says "The attachment is still being prepared, please drag it in again later."
 // in the language the app shows.
-func Ui1fdc1d76099c() string { return In(i18n.Locale()).Ui1fdc1d76099c() }
+func Ui1fdc1d76099c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1fdc1d76099c() })
+}
 
 // Ui1fdc1d76099c says "The attachment is still being prepared, please drag it in again later."
 // in the language of msgs.
@@ -14958,7 +17942,9 @@ func (msgs Messages) Ui1fdc1d76099c() string {
 
 // Ui02cb40dadfa7 says "The attachment is still being prepared, please re-paste the picture later."
 // in the language the app shows.
-func Ui02cb40dadfa7() string { return In(i18n.Locale()).Ui02cb40dadfa7() }
+func Ui02cb40dadfa7() string {
+	return i18n.Say(func(l string) string { return In(l).Ui02cb40dadfa7() })
+}
 
 // Ui02cb40dadfa7 says "The attachment is still being prepared, please re-paste the picture later."
 // in the language of msgs.
@@ -14968,7 +17954,9 @@ func (msgs Messages) Ui02cb40dadfa7() string {
 
 // UiBfa49584f7b6 says "Attachment:"
 // in the language the app shows.
-func UiBfa49584f7b6() string { return In(i18n.Locale()).UiBfa49584f7b6() }
+func UiBfa49584f7b6() string {
+	return i18n.Say(func(l string) string { return In(l).UiBfa49584f7b6() })
+}
 
 // UiBfa49584f7b6 says "Attachment:"
 // in the language of msgs.
@@ -14978,7 +17966,9 @@ func (msgs Messages) UiBfa49584f7b6() string {
 
 // Ui54f010ca212d says "Additional workspace menu"
 // in the language the app shows.
-func Ui54f010ca212d() string { return In(i18n.Locale()).Ui54f010ca212d() }
+func Ui54f010ca212d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui54f010ca212d() })
+}
 
 // Ui54f010ca212d says "Additional workspace menu"
 // in the language of msgs.
@@ -14988,7 +17978,9 @@ func (msgs Messages) Ui54f010ca212d() string {
 
 // Ui58685c87c446 says "Additional directories"
 // in the language the app shows.
-func Ui58685c87c446() string { return In(i18n.Locale()).Ui58685c87c446() }
+func Ui58685c87c446() string {
+	return i18n.Say(func(l string) string { return In(l).Ui58685c87c446() })
+}
 
 // Ui58685c87c446 says "Additional directories"
 // in the language of msgs.
@@ -14998,7 +17990,9 @@ func (msgs Messages) Ui58685c87c446() string {
 
 // Ui77638867690d says "Additional directories (%[1]d): Allow writing to other workspaces after adding."
 // in the language the app shows.
-func Ui77638867690d() string { return In(i18n.Locale()).Ui77638867690d() }
+func Ui77638867690d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui77638867690d() })
+}
 
 // Ui77638867690d says "Additional directories (%[1]d): Allow writing to other workspaces after adding."
 // in the language of msgs.
@@ -15008,7 +18002,9 @@ func (msgs Messages) Ui77638867690d() string {
 
 // UiC458de1c63c8 says "Additional directory: Session-level additional workspace, which allows writing to other workspaces after being added."
 // in the language the app shows.
-func UiC458de1c63c8() string { return In(i18n.Locale()).UiC458de1c63c8() }
+func UiC458de1c63c8() string {
+	return i18n.Say(func(l string) string { return In(l).UiC458de1c63c8() })
+}
 
 // UiC458de1c63c8 says "Additional directory: Session-level additional workspace, which allows writing to other workspaces after being added."
 // in the language of msgs.
@@ -15018,7 +18014,9 @@ func (msgs Messages) UiC458de1c63c8() string {
 
 // UiC53010f8fa09 says "Built-in with Ally"
 // in the language the app shows.
-func UiC53010f8fa09() string { return In(i18n.Locale()).UiC53010f8fa09() }
+func UiC53010f8fa09() string {
+	return i18n.Say(func(l string) string { return In(l).UiC53010f8fa09() })
+}
 
 // UiC53010f8fa09 says "Built-in with Ally"
 // in the language of msgs.
@@ -15028,7 +18026,9 @@ func (msgs Messages) UiC53010f8fa09() string {
 
 // Ui59d24c416565 says "Shuffle"
 // in the language the app shows.
-func Ui59d24c416565() string { return In(i18n.Locale()).Ui59d24c416565() }
+func Ui59d24c416565() string {
+	return i18n.Say(func(l string) string { return In(l).Ui59d24c416565() })
+}
 
 // Ui59d24c416565 says "Shuffle"
 // in the language of msgs.
@@ -15038,7 +18038,9 @@ func (msgs Messages) Ui59d24c416565() string {
 
 // Ui26766f309528 says "Sent with every API request for this model, can override Authorization / User-Agent; transport layer headers are igno…"
 // in the language the app shows.
-func Ui26766f309528() string { return In(i18n.Locale()).Ui26766f309528() }
+func Ui26766f309528() string {
+	return i18n.Say(func(l string) string { return In(l).Ui26766f309528() })
+}
 
 // Ui26766f309528 says "Sent with every API request for this model, can override Authorization / User-Agent; transport layer headers are igno…"
 // in the language of msgs.
@@ -15048,7 +18050,9 @@ func (msgs Messages) Ui26766f309528() string {
 
 // UiAa082c3fa1a4 says "Hide "
 // in the language the app shows.
-func UiAa082c3fa1a4() string { return In(i18n.Locale()).UiAa082c3fa1a4() }
+func UiAa082c3fa1a4() string {
+	return i18n.Say(func(l string) string { return In(l).UiAa082c3fa1a4() })
+}
 
 // UiAa082c3fa1a4 says "Hide "
 // in the language of msgs.
@@ -15058,7 +18062,9 @@ func (msgs Messages) UiAa082c3fa1a4() string {
 
 // Ui182c237c42ac says "Hide to system tray"
 // in the language the app shows.
-func Ui182c237c42ac() string { return In(i18n.Locale()).Ui182c237c42ac() }
+func Ui182c237c42ac() string {
+	return i18n.Say(func(l string) string { return In(l).Ui182c237c42ac() })
+}
 
 // Ui182c237c42ac says "Hide to system tray"
 // in the language of msgs.
@@ -15068,7 +18074,9 @@ func (msgs Messages) Ui182c237c42ac() string {
 
 // Ui12f3c1bb5629 says "After hiding, the left menu will no longer display this entry; Agent and settings will always be retained."
 // in the language the app shows.
-func Ui12f3c1bb5629() string { return In(i18n.Locale()).Ui12f3c1bb5629() }
+func Ui12f3c1bb5629() string {
+	return i18n.Say(func(l string) string { return In(l).Ui12f3c1bb5629() })
+}
 
 // Ui12f3c1bb5629 says "After hiding, the left menu will no longer display this entry; Agent and settings will always be retained."
 // in the language of msgs.
@@ -15078,7 +18086,9 @@ func (msgs Messages) Ui12f3c1bb5629() string {
 
 // UiC5ea2e8a9f07 says "Qinghe"
 // in the language the app shows.
-func UiC5ea2e8a9f07() string { return In(i18n.Locale()).UiC5ea2e8a9f07() }
+func UiC5ea2e8a9f07() string {
+	return i18n.Say(func(l string) string { return In(l).UiC5ea2e8a9f07() })
+}
 
 // UiC5ea2e8a9f07 says "Qinghe"
 // in the language of msgs.
@@ -15088,7 +18098,9 @@ func (msgs Messages) UiC5ea2e8a9f07() string {
 
 // UiPaletteTeal says "Celadon"
 // in the language the app shows.
-func UiPaletteTeal() string { return In(i18n.Locale()).UiPaletteTeal() }
+func UiPaletteTeal() string {
+	return i18n.Say(func(l string) string { return In(l).UiPaletteTeal() })
+}
 
 // UiPaletteTeal says "Celadon"
 // in the language of msgs.
@@ -15098,7 +18110,9 @@ func (msgs Messages) UiPaletteTeal() string {
 
 // UiPaletteRose says "Rose"
 // in the language the app shows.
-func UiPaletteRose() string { return In(i18n.Locale()).UiPaletteRose() }
+func UiPaletteRose() string {
+	return i18n.Say(func(l string) string { return In(l).UiPaletteRose() })
+}
 
 // UiPaletteRose says "Rose"
 // in the language of msgs.
@@ -15108,7 +18122,9 @@ func (msgs Messages) UiPaletteRose() string {
 
 // UiPaletteIndigo says "Indigo"
 // in the language the app shows.
-func UiPaletteIndigo() string { return In(i18n.Locale()).UiPaletteIndigo() }
+func UiPaletteIndigo() string {
+	return i18n.Say(func(l string) string { return In(l).UiPaletteIndigo() })
+}
 
 // UiPaletteIndigo says "Indigo"
 // in the language of msgs.
@@ -15118,7 +18134,9 @@ func (msgs Messages) UiPaletteIndigo() string {
 
 // UiPaletteChoose says "Choose a color palette."
 // in the language the app shows.
-func UiPaletteChoose() string { return In(i18n.Locale()).UiPaletteChoose() }
+func UiPaletteChoose() string {
+	return i18n.Say(func(l string) string { return In(l).UiPaletteChoose() })
+}
 
 // UiPaletteChoose says "Choose a color palette."
 // in the language of msgs.
@@ -15128,7 +18146,9 @@ func (msgs Messages) UiPaletteChoose() string {
 
 // UiPaletteNative says "Native"
 // in the language the app shows.
-func UiPaletteNative() string { return In(i18n.Locale()).UiPaletteNative() }
+func UiPaletteNative() string {
+	return i18n.Say(func(l string) string { return In(l).UiPaletteNative() })
+}
 
 // UiPaletteNative says "Native"
 // in the language of msgs.
@@ -15138,7 +18158,9 @@ func (msgs Messages) UiPaletteNative() string {
 
 // UiPaletteKhaki says "Warm Khaki"
 // in the language the app shows.
-func UiPaletteKhaki() string { return In(i18n.Locale()).UiPaletteKhaki() }
+func UiPaletteKhaki() string {
+	return i18n.Say(func(l string) string { return In(l).UiPaletteKhaki() })
+}
 
 // UiPaletteKhaki says "Warm Khaki"
 // in the language of msgs.
@@ -15148,7 +18170,9 @@ func (msgs Messages) UiPaletteKhaki() string {
 
 // Ui2e007fe83346 says "Native uses a neutral accent on the same base colors as other accents; Qinghe light keeps its own palette."
 // in the language the app shows.
-func Ui2e007fe83346() string { return In(i18n.Locale()).Ui2e007fe83346() }
+func Ui2e007fe83346() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2e007fe83346() })
+}
 
 // Ui2e007fe83346 says "Native uses a neutral accent on the same base colors as other accents; Qinghe light keeps its own palette."
 // in the language of msgs.
@@ -15158,7 +18182,9 @@ func (msgs Messages) Ui2e007fe83346() string {
 
 // Ui1491279e6bbb says "Non-real-time"
 // in the language the app shows.
-func Ui1491279e6bbb() string { return In(i18n.Locale()).Ui1491279e6bbb() }
+func Ui1491279e6bbb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1491279e6bbb() })
+}
 
 // Ui1491279e6bbb says "Non-real-time"
 // in the language of msgs.
@@ -15168,7 +18194,9 @@ func (msgs Messages) Ui1491279e6bbb() string {
 
 // Ui7ef85f88be36 says "The audio file field name cannot be empty"
 // in the language the app shows.
-func Ui7ef85f88be36() string { return In(i18n.Locale()).Ui7ef85f88be36() }
+func Ui7ef85f88be36() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7ef85f88be36() })
+}
 
 // Ui7ef85f88be36 says "The audio file field name cannot be empty"
 // in the language of msgs.
@@ -15178,7 +18206,9 @@ func (msgs Messages) Ui7ef85f88be36() string {
 
 // UiE75737c1ab90 says "Page does not exist"
 // in the language the app shows.
-func UiE75737c1ab90() string { return In(i18n.Locale()).UiE75737c1ab90() }
+func UiE75737c1ab90() string {
+	return i18n.Say(func(l string) string { return In(l).UiE75737c1ab90() })
+}
 
 // UiE75737c1ab90 says "Page does not exist"
 // in the language of msgs.
@@ -15188,7 +18218,9 @@ func (msgs Messages) UiE75737c1ab90() string {
 
 // Ui95ccd632f494 says "Page health check unresponsive"
 // in the language the app shows.
-func Ui95ccd632f494() string { return In(i18n.Locale()).Ui95ccd632f494() }
+func Ui95ccd632f494() string {
+	return i18n.Say(func(l string) string { return In(l).Ui95ccd632f494() })
+}
 
 // Ui95ccd632f494 says "Page health check unresponsive"
 // in the language of msgs.
@@ -15198,7 +18230,9 @@ func (msgs Messages) Ui95ccd632f494() string {
 
 // Ui27ad1faab1cd says "Page loading failed:"
 // in the language the app shows.
-func Ui27ad1faab1cd() string { return In(i18n.Locale()).Ui27ad1faab1cd() }
+func Ui27ad1faab1cd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui27ad1faab1cd() })
+}
 
 // Ui27ad1faab1cd says "Page loading failed:"
 // in the language of msgs.
@@ -15208,7 +18242,9 @@ func (msgs Messages) Ui27ad1faab1cd() string {
 
 // Ui8a2edc794dc3 says "Page has been destroyed"
 // in the language the app shows.
-func Ui8a2edc794dc3() string { return In(i18n.Locale()).Ui8a2edc794dc3() }
+func Ui8a2edc794dc3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8a2edc794dc3() })
+}
 
 // Ui8a2edc794dc3 says "Page has been destroyed"
 // in the language of msgs.
@@ -15218,7 +18254,9 @@ func (msgs Messages) Ui8a2edc794dc3() string {
 
 // UiD2a49197898a says "Page visible and hidden"
 // in the language the app shows.
-func UiD2a49197898a() string { return In(i18n.Locale()).UiD2a49197898a() }
+func UiD2a49197898a() string {
+	return i18n.Say(func(l string) string { return In(l).UiD2a49197898a() })
+}
 
 // UiD2a49197898a says "Page visible and hidden"
 // in the language of msgs.
@@ -15228,7 +18266,9 @@ func (msgs Messages) UiD2a49197898a() string {
 
 // Ui7e2b197c81d1 says "The page process has exited:"
 // in the language the app shows.
-func Ui7e2b197c81d1() string { return In(i18n.Locale()).Ui7e2b197c81d1() }
+func Ui7e2b197c81d1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7e2b197c81d1() })
+}
 
 // Ui7e2b197c81d1 says "The page process has exited:"
 // in the language of msgs.
@@ -15238,7 +18278,9 @@ func (msgs Messages) Ui7e2b197c81d1() string {
 
 // Ui79f326be4409 says "Projects"
 // in the language the app shows.
-func Ui79f326be4409() string { return In(i18n.Locale()).Ui79f326be4409() }
+func Ui79f326be4409() string {
+	return i18n.Say(func(l string) string { return In(l).Ui79f326be4409() })
+}
 
 // Ui79f326be4409 says "Projects"
 // in the language of msgs.
@@ -15248,7 +18290,9 @@ func (msgs Messages) Ui79f326be4409() string {
 
 // Ui0cadb49096a3 says "Project homepage"
 // in the language the app shows.
-func Ui0cadb49096a3() string { return In(i18n.Locale()).Ui0cadb49096a3() }
+func Ui0cadb49096a3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0cadb49096a3() })
+}
 
 // Ui0cadb49096a3 says "Project homepage"
 // in the language of msgs.
@@ -15258,7 +18302,9 @@ func (msgs Messages) Ui0cadb49096a3() string {
 
 // Ui390f7ad24019 says "Project level"
 // in the language the app shows.
-func Ui390f7ad24019() string { return In(i18n.Locale()).Ui390f7ad24019() }
+func Ui390f7ad24019() string {
+	return i18n.Say(func(l string) string { return In(l).Ui390f7ad24019() })
+}
 
 // Ui390f7ad24019 says "Project level"
 // in the language of msgs.
@@ -15268,7 +18314,9 @@ func (msgs Messages) Ui390f7ad24019() string {
 
 // Ui9cc739c7c20f says "Repeat all"
 // in the language the app shows.
-func Ui9cc739c7c20f() string { return In(i18n.Locale()).Ui9cc739c7c20f() }
+func Ui9cc739c7c20f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9cc739c7c20f() })
+}
 
 // Ui9cc739c7c20f says "Repeat all"
 // in the language of msgs.
@@ -15278,7 +18326,9 @@ func (msgs Messages) Ui9cc739c7c20f() string {
 
 // Ui13d61fea9f17 says "Preview"
 // in the language the app shows.
-func Ui13d61fea9f17() string { return In(i18n.Locale()).Ui13d61fea9f17() }
+func Ui13d61fea9f17() string {
+	return i18n.Say(func(l string) string { return In(l).Ui13d61fea9f17() })
+}
 
 // Ui13d61fea9f17 says "Preview"
 // in the language of msgs.
@@ -15288,7 +18338,9 @@ func (msgs Messages) Ui13d61fea9f17() string {
 
 // Ui327710f1751d says "Preview not available: %[1]w, please try again"
 // in the language the app shows.
-func Ui327710f1751d() string { return In(i18n.Locale()).Ui327710f1751d() }
+func Ui327710f1751d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui327710f1751d() })
+}
 
 // Ui327710f1751d says "Preview not available: %[1]w, please try again"
 // in the language of msgs.
@@ -15298,7 +18350,9 @@ func (msgs Messages) Ui327710f1751d() string {
 
 // Ui613754106135 says "Preview health check unresponsive"
 // in the language the app shows.
-func Ui613754106135() string { return In(i18n.Locale()).Ui613754106135() }
+func Ui613754106135() string {
+	return i18n.Say(func(l string) string { return In(l).Ui613754106135() })
+}
 
 // Ui613754106135 says "Preview health check unresponsive"
 // in the language of msgs.
@@ -15308,7 +18362,9 @@ func (msgs Messages) Ui613754106135() string {
 
 // Ui3f4261f2021b says "The preview content has been truncated. You can use \"System Open\" to view the complete document."
 // in the language the app shows.
-func Ui3f4261f2021b() string { return In(i18n.Locale()).Ui3f4261f2021b() }
+func Ui3f4261f2021b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3f4261f2021b() })
+}
 
 // Ui3f4261f2021b says "The preview content has been truncated. You can use \"System Open\" to view the complete document."
 // in the language of msgs.
@@ -15318,7 +18374,9 @@ func (msgs Messages) Ui3f4261f2021b() string {
 
 // UiC901a7bf7264 says "The preview content exceeds the size limit"
 // in the language the app shows.
-func UiC901a7bf7264() string { return In(i18n.Locale()).UiC901a7bf7264() }
+func UiC901a7bf7264() string {
+	return i18n.Say(func(l string) string { return In(l).UiC901a7bf7264() })
+}
 
 // UiC901a7bf7264 says "The preview content exceeds the size limit"
 // in the language of msgs.
@@ -15328,7 +18386,9 @@ func (msgs Messages) UiC901a7bf7264() string {
 
 // Ui4e8e1f4c6af8 says "Preview loading failed: %[1]s"
 // in the language the app shows.
-func Ui4e8e1f4c6af8() string { return In(i18n.Locale()).Ui4e8e1f4c6af8() }
+func Ui4e8e1f4c6af8() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4e8e1f4c6af8() })
+}
 
 // Ui4e8e1f4c6af8 says "Preview loading failed: %[1]s"
 // in the language of msgs.
@@ -15338,7 +18398,9 @@ func (msgs Messages) Ui4e8e1f4c6af8() string {
 
 // Ui4b50ca0e9585 says "Preview loading timeout, please try again"
 // in the language the app shows.
-func Ui4b50ca0e9585() string { return In(i18n.Locale()).Ui4b50ca0e9585() }
+func Ui4b50ca0e9585() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4b50ca0e9585() })
+}
 
 // Ui4b50ca0e9585 says "Preview loading timeout, please try again"
 // in the language of msgs.
@@ -15348,7 +18410,9 @@ func (msgs Messages) Ui4b50ca0e9585() string {
 
 // Ui246dda8d973a says "Preview not created WebView"
 // in the language the app shows.
-func Ui246dda8d973a() string { return In(i18n.Locale()).Ui246dda8d973a() }
+func Ui246dda8d973a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui246dda8d973a() })
+}
 
 // Ui246dda8d973a says "Preview not created WebView"
 // in the language of msgs.
@@ -15358,7 +18422,9 @@ func (msgs Messages) Ui246dda8d973a() string {
 
 // Ui1dc6d79ef095 says "Preview type does not support media control"
 // in the language the app shows.
-func Ui1dc6d79ef095() string { return In(i18n.Locale()).Ui1dc6d79ef095() }
+func Ui1dc6d79ef095() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1dc6d79ef095() })
+}
 
 // Ui1dc6d79ef095 says "Preview type does not support media control"
 // in the language of msgs.
@@ -15368,7 +18434,9 @@ func (msgs Messages) Ui1dc6d79ef095() string {
 
 // Ui2dfda4bdc4b3 says "The preview process has exited: %[1]s, please try again"
 // in the language the app shows.
-func Ui2dfda4bdc4b3() string { return In(i18n.Locale()).Ui2dfda4bdc4b3() }
+func Ui2dfda4bdc4b3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2dfda4bdc4b3() })
+}
 
 // Ui2dfda4bdc4b3 says "The preview process has exited: %[1]s, please try again"
 // in the language of msgs.
@@ -15378,7 +18446,9 @@ func (msgs Messages) Ui2dfda4bdc4b3() string {
 
 // UiEdfd70b48403 says "Risk Level"
 // in the language the app shows.
-func UiEdfd70b48403() string { return In(i18n.Locale()).UiEdfd70b48403() }
+func UiEdfd70b48403() string {
+	return i18n.Say(func(l string) string { return In(l).UiEdfd70b48403() })
+}
 
 // UiEdfd70b48403 says "Risk Level"
 // in the language of msgs.
@@ -15388,7 +18458,9 @@ func (msgs Messages) UiEdfd70b48403() string {
 
 // Ui5db5d58bbdef says "Risk Level"
 // in the language the app shows.
-func Ui5db5d58bbdef() string { return In(i18n.Locale()).Ui5db5d58bbdef() }
+func Ui5db5d58bbdef() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5db5d58bbdef() })
+}
 
 // Ui5db5d58bbdef says "Risk Level"
 // in the language of msgs.
@@ -15398,7 +18470,9 @@ func (msgs Messages) Ui5db5d58bbdef() string {
 
 // UiEd2071023031 says "The first character must be a letter or number. Only letters, numbers, dots, dashes and underscores are allowed. It c…"
 // in the language the app shows.
-func UiEd2071023031() string { return In(i18n.Locale()).UiEd2071023031() }
+func UiEd2071023031() string {
+	return i18n.Say(func(l string) string { return In(l).UiEd2071023031() })
+}
 
 // UiEd2071023031 says "The first character must be a letter or number. Only letters, numbers, dots, dashes and underscores are allowed. It c…"
 // in the language of msgs.
@@ -15408,7 +18482,9 @@ func (msgs Messages) UiEd2071023031() string {
 
 // UiA25ee73c98d1 says "Horse"
 // in the language the app shows.
-func UiA25ee73c98d1() string { return In(i18n.Locale()).UiA25ee73c98d1() }
+func UiA25ee73c98d1() string {
+	return i18n.Say(func(l string) string { return In(l).UiA25ee73c98d1() })
+}
 
 // UiA25ee73c98d1 says "Horse"
 // in the language of msgs.
@@ -15418,7 +18494,9 @@ func (msgs Messages) UiA25ee73c98d1() string {
 
 // UiB1c27820fec2 says "High"
 // in the language the app shows.
-func UiB1c27820fec2() string { return In(i18n.Locale()).UiB1c27820fec2() }
+func UiB1c27820fec2() string {
+	return i18n.Say(func(l string) string { return In(l).UiB1c27820fec2() })
+}
 
 // UiB1c27820fec2 says "High"
 // in the language of msgs.
@@ -15428,7 +18506,9 @@ func (msgs Messages) UiB1c27820fec2() string {
 
 // Ui968dd036cbb1 says "Height"
 // in the language the app shows.
-func Ui968dd036cbb1() string { return In(i18n.Locale()).Ui968dd036cbb1() }
+func Ui968dd036cbb1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui968dd036cbb1() })
+}
 
 // Ui968dd036cbb1 says "Height"
 // in the language of msgs.
@@ -15438,7 +18518,9 @@ func (msgs Messages) Ui968dd036cbb1() string {
 
 // UiD6e61888b078 says "Advanced"
 // in the language the app shows.
-func UiD6e61888b078() string { return In(i18n.Locale()).UiD6e61888b078() }
+func UiD6e61888b078() string {
+	return i18n.Say(func(l string) string { return In(l).UiD6e61888b078() })
+}
 
 // UiD6e61888b078 says "Advanced"
 // in the language of msgs.
@@ -15448,7 +18530,9 @@ func (msgs Messages) UiD6e61888b078() string {
 
 // Ui44455611b910 says "Advanced Settings"
 // in the language the app shows.
-func Ui44455611b910() string { return In(i18n.Locale()).Ui44455611b910() }
+func Ui44455611b910() string {
+	return i18n.Say(func(l string) string { return In(l).Ui44455611b910() })
+}
 
 // Ui44455611b910 says "Advanced Settings"
 // in the language of msgs.
@@ -15458,7 +18542,9 @@ func (msgs Messages) Ui44455611b910() string {
 
 // Ui96c1f68473fe says "High risk"
 // in the language the app shows.
-func Ui96c1f68473fe() string { return In(i18n.Locale()).Ui96c1f68473fe() }
+func Ui96c1f68473fe() string {
+	return i18n.Say(func(l string) string { return In(l).Ui96c1f68473fe() })
+}
 
 // Ui96c1f68473fe says "High risk"
 // in the language of msgs.
@@ -15468,7 +18554,9 @@ func (msgs Messages) Ui96c1f68473fe() string {
 
 // Ui2606077383aa says "Magic ModelScope"
 // in the language the app shows.
-func Ui2606077383aa() string { return In(i18n.Locale()).Ui2606077383aa() }
+func Ui2606077383aa() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2606077383aa() })
+}
 
 // Ui2606077383aa says "Magic ModelScope"
 // in the language of msgs.
@@ -15478,7 +18566,9 @@ func (msgs Messages) Ui2606077383aa() string {
 
 // Ui2a27633c20c5 says "The microphone returned an invalid audio format"
 // in the language the app shows.
-func Ui2a27633c20c5() string { return In(i18n.Locale()).Ui2a27633c20c5() }
+func Ui2a27633c20c5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2a27633c20c5() })
+}
 
 // Ui2a27633c20c5 says "The microphone returned an invalid audio format"
 // in the language of msgs.
@@ -15488,7 +18578,9 @@ func (msgs Messages) Ui2a27633c20c5() string {
 
 // Ui23e9cd176501 says "Microphone audio format is not supported"
 // in the language the app shows.
-func Ui23e9cd176501() string { return In(i18n.Locale()).Ui23e9cd176501() }
+func Ui23e9cd176501() string {
+	return i18n.Say(func(l string) string { return In(l).Ui23e9cd176501() })
+}
 
 // Ui23e9cd176501 says "Microphone audio format is not supported"
 // in the language of msgs.
@@ -15498,7 +18590,9 @@ func (msgs Messages) Ui23e9cd176501() string {
 
 // Ui59650f41f74b says "black"
 // in the language the app shows.
-func Ui59650f41f74b() string { return In(i18n.Locale()).Ui59650f41f74b() }
+func Ui59650f41f74b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui59650f41f74b() })
+}
 
 // Ui59650f41f74b says "black"
 // in the language of msgs.
@@ -15508,7 +18602,9 @@ func (msgs Messages) Ui59650f41f74b() string {
 
 // Ui4456d15772be says "Blackboard · Receive %[1]d / Send %[2]d"
 // in the language the app shows.
-func Ui4456d15772be() string { return In(i18n.Locale()).Ui4456d15772be() }
+func Ui4456d15772be() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4456d15772be() })
+}
 
 // Ui4456d15772be says "Blackboard · Receive %[1]d / Send %[2]d"
 // in the language of msgs.
@@ -15518,7 +18614,9 @@ func (msgs Messages) Ui4456d15772be() string {
 
 // Ui351bd130dacf says "Default is 80, long tasks can be set to 100; range 20–200. Float the input box to view the counting method, which w…"
 // in the language the app shows.
-func Ui351bd130dacf() string { return In(i18n.Locale()).Ui351bd130dacf() }
+func Ui351bd130dacf() string {
+	return i18n.Say(func(l string) string { return In(l).Ui351bd130dacf() })
+}
 
 // Ui351bd130dacf says "Default is 80, long tasks can be set to 100; range 20–200. Float the input box to view the counting method, which w…"
 // in the language of msgs.
@@ -15528,7 +18626,9 @@ func (msgs Messages) Ui351bd130dacf() string {
 
 // UiB224d33346ee says "Default image model"
 // in the language the app shows.
-func UiB224d33346ee() string { return In(i18n.Locale()).UiB224d33346ee() }
+func UiB224d33346ee() string {
+	return i18n.Say(func(l string) string { return In(l).UiB224d33346ee() })
+}
 
 // UiB224d33346ee says "Default image model"
 // in the language of msgs.
@@ -15538,7 +18638,9 @@ func (msgs Messages) UiB224d33346ee() string {
 
 // Ui5ca0d5ce0255 says "Default editing model"
 // in the language the app shows.
-func Ui5ca0d5ce0255() string { return In(i18n.Locale()).Ui5ca0d5ce0255() }
+func Ui5ca0d5ce0255() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5ca0d5ce0255() })
+}
 
 // Ui5ca0d5ce0255 says "Default editing model"
 // in the language of msgs.
@@ -15548,7 +18650,9 @@ func (msgs Messages) Ui5ca0d5ce0255() string {
 
 // Ui7f9b2a77b687 says "(deactivated)"
 // in the language the app shows.
-func Ui7f9b2a77b687() string { return In(i18n.Locale()).Ui7f9b2a77b687() }
+func Ui7f9b2a77b687() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7f9b2a77b687() })
+}
 
 // Ui7f9b2a77b687 says "(deactivated)"
 // in the language of msgs.
@@ -15558,7 +18662,9 @@ func (msgs Messages) Ui7f9b2a77b687() string {
 
 // UiD70b366403e3 says "(local estimate)"
 // in the language the app shows.
-func UiD70b366403e3() string { return In(i18n.Locale()).UiD70b366403e3() }
+func UiD70b366403e3() string {
+	return i18n.Say(func(l string) string { return In(l).UiD70b366403e3() })
+}
 
 // UiD70b366403e3 says "(local estimate)"
 // in the language of msgs.
@@ -15568,7 +18674,9 @@ func (msgs Messages) UiD70b366403e3() string {
 
 // Ui8aec6a70fd07 says "(Results are limited, please narrow the range)"
 // in the language the app shows.
-func Ui8aec6a70fd07() string { return In(i18n.Locale()).Ui8aec6a70fd07() }
+func Ui8aec6a70fd07() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8aec6a70fd07() })
+}
 
 // Ui8aec6a70fd07 says "(Results are limited, please narrow the range)"
 // in the language of msgs.
@@ -15578,7 +18686,9 @@ func (msgs Messages) Ui8aec6a70fd07() string {
 
 // Ui29fc2a6fc77d says "＋ Add Key"
 // in the language the app shows.
-func Ui29fc2a6fc77d() string { return In(i18n.Locale()).Ui29fc2a6fc77d() }
+func Ui29fc2a6fc77d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui29fc2a6fc77d() })
+}
 
 // Ui29fc2a6fc77d says "＋ Add Key"
 // in the language of msgs.
@@ -15588,7 +18698,9 @@ func (msgs Messages) Ui29fc2a6fc77d() string {
 
 // UiE0de2a791582 says "+ Add workspace"
 // in the language the app shows.
-func UiE0de2a791582() string { return In(i18n.Locale()).UiE0de2a791582() }
+func UiE0de2a791582() string {
+	return i18n.Say(func(l string) string { return In(l).UiE0de2a791582() })
+}
 
 // UiE0de2a791582 says "+ Add workspace"
 // in the language of msgs.
@@ -15598,7 +18710,9 @@ func (msgs Messages) UiE0de2a791582() string {
 
 // Ui8cf25907281e says "+ Add directory"
 // in the language the app shows.
-func Ui8cf25907281e() string { return In(i18n.Locale()).Ui8cf25907281e() }
+func Ui8cf25907281e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8cf25907281e() })
+}
 
 // Ui8cf25907281e says "+ Add directory"
 // in the language of msgs.
@@ -15608,7 +18722,9 @@ func (msgs Messages) Ui8cf25907281e() string {
 
 // Ui13755ea2a167 says ", but it is not available:"
 // in the language the app shows.
-func Ui13755ea2a167() string { return In(i18n.Locale()).Ui13755ea2a167() }
+func Ui13755ea2a167() string {
+	return i18n.Say(func(l string) string { return In(l).Ui13755ea2a167() })
+}
 
 // Ui13755ea2a167 says ", but it is not available:"
 // in the language of msgs.
@@ -15618,7 +18734,9 @@ func (msgs Messages) Ui13755ea2a167() string {
 
 // Ui1f8170f97622 says ", failed %[1]d:"
 // in the language the app shows.
-func Ui1f8170f97622() string { return In(i18n.Locale()).Ui1f8170f97622() }
+func Ui1f8170f97622() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1f8170f97622() })
+}
 
 // Ui1f8170f97622 says ", failed %[1]d:"
 // in the language of msgs.
@@ -15628,7 +18746,9 @@ func (msgs Messages) Ui1f8170f97622() string {
 
 // Ui1c21d1fdd424 says ", click automatic update"
 // in the language the app shows.
-func Ui1c21d1fdd424() string { return In(i18n.Locale()).Ui1c21d1fdd424() }
+func Ui1c21d1fdd424() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1c21d1fdd424() })
+}
 
 // Ui1c21d1fdd424 says ", click automatic update"
 // in the language of msgs.
@@ -15638,7 +18758,9 @@ func (msgs Messages) Ui1c21d1fdd424() string {
 
 // Ui1b49a3558c81 says ", time taken "
 // in the language the app shows.
-func Ui1b49a3558c81() string { return In(i18n.Locale()).Ui1b49a3558c81() }
+func Ui1b49a3558c81() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1b49a3558c81() })
+}
 
 // Ui1b49a3558c81 says ", time taken "
 // in the language of msgs.
@@ -15648,7 +18770,9 @@ func (msgs Messages) Ui1b49a3558c81() string {
 
 // Ui723e565f04d3 says "This page is not an image preview"
 // in the language the app shows.
-func Ui723e565f04d3() string { return In(i18n.Locale()).Ui723e565f04d3() }
+func Ui723e565f04d3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui723e565f04d3() })
+}
 
 // Ui723e565f04d3 says "This page is not an image preview"
 // in the language of msgs.
@@ -15658,7 +18782,9 @@ func (msgs Messages) Ui723e565f04d3() string {
 
 // UiB829c7d3b648 says "Image loading timed out"
 // in the language the app shows.
-func UiB829c7d3b648() string { return In(i18n.Locale()).UiB829c7d3b648() }
+func UiB829c7d3b648() string {
+	return i18n.Say(func(l string) string { return In(l).UiB829c7d3b648() })
+}
 
 // UiB829c7d3b648 says "Image loading timed out"
 // in the language of msgs.
@@ -15668,7 +18794,9 @@ func (msgs Messages) UiB829c7d3b648() string {
 
 // Ui0300fc04c4b9 says "Cannot decode the image"
 // in the language the app shows.
-func Ui0300fc04c4b9() string { return In(i18n.Locale()).Ui0300fc04c4b9() }
+func Ui0300fc04c4b9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0300fc04c4b9() })
+}
 
 // Ui0300fc04c4b9 says "Cannot decode the image"
 // in the language of msgs.
@@ -15678,7 +18806,9 @@ func (msgs Messages) Ui0300fc04c4b9() string {
 
 // UiE86ea3f280d9 says "Ungrouped"
 // in the language the app shows.
-func UiE86ea3f280d9() string { return In(i18n.Locale()).UiE86ea3f280d9() }
+func UiE86ea3f280d9() string {
+	return i18n.Say(func(l string) string { return In(l).UiE86ea3f280d9() })
+}
 
 // UiE86ea3f280d9 says "Ungrouped"
 // in the language of msgs.
@@ -15688,7 +18818,9 @@ func (msgs Messages) UiE86ea3f280d9() string {
 
 // Ui7454dba95bcb says "Closing the window"
 // in the language the app shows.
-func Ui7454dba95bcb() string { return In(i18n.Locale()).Ui7454dba95bcb() }
+func Ui7454dba95bcb() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7454dba95bcb() })
+}
 
 // Ui7454dba95bcb says "Closing the window"
 // in the language of msgs.
@@ -15698,7 +18830,9 @@ func (msgs Messages) Ui7454dba95bcb() string {
 
 // Ui206ebd365104 says "Minimize to the system tray"
 // in the language the app shows.
-func Ui206ebd365104() string { return In(i18n.Locale()).Ui206ebd365104() }
+func Ui206ebd365104() string {
+	return i18n.Say(func(l string) string { return In(l).Ui206ebd365104() })
+}
 
 // Ui206ebd365104 says "Minimize to the system tray"
 // in the language of msgs.
@@ -15708,7 +18842,9 @@ func (msgs Messages) Ui206ebd365104() string {
 
 // Ui8b8b2bd99229 says "The app keeps running in the background and a left click on the tray icon restores the window; turn this off and the …"
 // in the language the app shows.
-func Ui8b8b2bd99229() string { return In(i18n.Locale()).Ui8b8b2bd99229() }
+func Ui8b8b2bd99229() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8b8b2bd99229() })
+}
 
 // Ui8b8b2bd99229 says "The app keeps running in the background and a left click on the tray icon restores the window; turn this off and the …"
 // in the language of msgs.
@@ -15718,7 +18854,9 @@ func (msgs Messages) Ui8b8b2bd99229() string {
 
 // UiF8bd2f597ff4 says "The system tray is unavailable here, so the close button always quits."
 // in the language the app shows.
-func UiF8bd2f597ff4() string { return In(i18n.Locale()).UiF8bd2f597ff4() }
+func UiF8bd2f597ff4() string {
+	return i18n.Say(func(l string) string { return In(l).UiF8bd2f597ff4() })
+}
 
 // UiF8bd2f597ff4 says "The system tray is unavailable here, so the close button always quits."
 // in the language of msgs.
@@ -15728,7 +18866,9 @@ func (msgs Messages) UiF8bd2f597ff4() string {
 
 // UiEe29b783df7d says "What the close button in the title bar does; while the app runs in the tray, clicking its icon reopens the window."
 // in the language the app shows.
-func UiEe29b783df7d() string { return In(i18n.Locale()).UiEe29b783df7d() }
+func UiEe29b783df7d() string {
+	return i18n.Say(func(l string) string { return In(l).UiEe29b783df7d() })
+}
 
 // UiEe29b783df7d says "What the close button in the title bar does; while the app runs in the tray, clicking its icon reopens the window."
 // in the language of msgs.
@@ -15738,7 +18878,9 @@ func (msgs Messages) UiEe29b783df7d() string {
 
 // UiBedf40f1b245 says "Keep the code tidy"
 // in the language the app shows.
-func UiBedf40f1b245() string { return In(i18n.Locale()).UiBedf40f1b245() }
+func UiBedf40f1b245() string {
+	return i18n.Say(func(l string) string { return In(l).UiBedf40f1b245() })
+}
 
 // UiBedf40f1b245 says "Keep the code tidy"
 // in the language of msgs.
@@ -15748,7 +18890,9 @@ func (msgs Messages) UiBedf40f1b245() string {
 
 // Ui642481fdcde2 says "Please tidy up this round's changes: remove debug leftovers, dead code and redundant comments, and keep naming and st…"
 // in the language the app shows.
-func Ui642481fdcde2() string { return In(i18n.Locale()).Ui642481fdcde2() }
+func Ui642481fdcde2() string {
+	return i18n.Say(func(l string) string { return In(l).Ui642481fdcde2() })
+}
 
 // Ui642481fdcde2 says "Please tidy up this round's changes: remove debug leftovers, dead code and redundant comments, and keep naming and st…"
 // in the language of msgs.
@@ -15758,7 +18902,9 @@ func (msgs Messages) Ui642481fdcde2() string {
 
 // Ui3f7b2c9a10d4 says "Context"
 // in the language the app shows.
-func Ui3f7b2c9a10d4() string { return In(i18n.Locale()).Ui3f7b2c9a10d4() }
+func Ui3f7b2c9a10d4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3f7b2c9a10d4() })
+}
 
 // Ui3f7b2c9a10d4 says "Context"
 // in the language of msgs.
@@ -15768,7 +18914,9 @@ func (msgs Messages) Ui3f7b2c9a10d4() string {
 
 // UiF5b32cd1b31c says "Context loading"
 // in the language the app shows.
-func UiF5b32cd1b31c() string { return In(i18n.Locale()).UiF5b32cd1b31c() }
+func UiF5b32cd1b31c() string {
+	return i18n.Say(func(l string) string { return In(l).UiF5b32cd1b31c() })
+}
 
 // UiF5b32cd1b31c says "Context loading"
 // in the language of msgs.
@@ -15778,7 +18926,9 @@ func (msgs Messages) UiF5b32cd1b31c() string {
 
 // Ui82a7a88893b1 says "On by default. Saved when you leave Settings; applies to new sessions only. Turning an automatic source off does not …"
 // in the language the app shows.
-func Ui82a7a88893b1() string { return In(i18n.Locale()).Ui82a7a88893b1() }
+func Ui82a7a88893b1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui82a7a88893b1() })
+}
 
 // Ui82a7a88893b1 says "On by default. Saved when you leave Settings; applies to new sessions only. Turning an automatic source off does not …"
 // in the language of msgs.
@@ -15788,7 +18938,9 @@ func (msgs Messages) Ui82a7a88893b1() string {
 
 // Ui22108be21ef4 says "The built-in system rules and platform environment always load. MCP connections and tool permissions are managed on t…"
 // in the language the app shows.
-func Ui22108be21ef4() string { return In(i18n.Locale()).Ui22108be21ef4() }
+func Ui22108be21ef4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui22108be21ef4() })
+}
 
 // Ui22108be21ef4 says "The built-in system rules and platform environment always load. MCP connections and tool permissions are managed on t…"
 // in the language of msgs.
@@ -15798,7 +18950,9 @@ func (msgs Messages) Ui22108be21ef4() string {
 
 // UiA566ee8c0e8c says "Built-in tool schemas"
 // in the language the app shows.
-func UiA566ee8c0e8c() string { return In(i18n.Locale()).UiA566ee8c0e8c() }
+func UiA566ee8c0e8c() string {
+	return i18n.Say(func(l string) string { return In(l).UiA566ee8c0e8c() })
+}
 
 // UiA566ee8c0e8c says "Built-in tool schemas"
 // in the language of msgs.
@@ -15808,7 +18962,9 @@ func (msgs Messages) UiA566ee8c0e8c() string {
 
 // Ui064fc30658fd says "Each tool has its own switch, applied to new sessions; the core file and command tools always stay available."
 // in the language the app shows.
-func Ui064fc30658fd() string { return In(i18n.Locale()).Ui064fc30658fd() }
+func Ui064fc30658fd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui064fc30658fd() })
+}
 
 // Ui064fc30658fd says "Each tool has its own switch, applied to new sessions; the core file and command tools always stay available."
 // in the language of msgs.
@@ -15818,7 +18974,9 @@ func (msgs Messages) Ui064fc30658fd() string {
 
 // Ui01450bb11d92 says "Built-in tool switches"
 // in the language the app shows.
-func Ui01450bb11d92() string { return In(i18n.Locale()).Ui01450bb11d92() }
+func Ui01450bb11d92() string {
+	return i18n.Say(func(l string) string { return In(l).Ui01450bb11d92() })
+}
 
 // Ui01450bb11d92 says "Built-in tool switches"
 // in the language of msgs.
@@ -15828,7 +18986,9 @@ func (msgs Messages) Ui01450bb11d92() string {
 
 // Ui3524e0300912 says "Preloaded context"
 // in the language the app shows.
-func Ui3524e0300912() string { return In(i18n.Locale()).Ui3524e0300912() }
+func Ui3524e0300912() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3524e0300912() })
+}
 
 // Ui3524e0300912 says "Preloaded context"
 // in the language of msgs.
@@ -15838,7 +18998,9 @@ func (msgs Messages) Ui3524e0300912() string {
 
 // Ui0d80d2dcbbea says "Tool Schema · Built-in"
 // in the language the app shows.
-func Ui0d80d2dcbbea() string { return In(i18n.Locale()).Ui0d80d2dcbbea() }
+func Ui0d80d2dcbbea() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0d80d2dcbbea() })
+}
 
 // Ui0d80d2dcbbea says "Tool Schema · Built-in"
 // in the language of msgs.
@@ -15848,7 +19010,9 @@ func (msgs Messages) Ui0d80d2dcbbea() string {
 
 // Ui70a988a36d38 says "Built-in tools"
 // in the language the app shows.
-func Ui70a988a36d38() string { return In(i18n.Locale()).Ui70a988a36d38() }
+func Ui70a988a36d38() string {
+	return i18n.Say(func(l string) string { return In(l).Ui70a988a36d38() })
+}
 
 // Ui70a988a36d38 says "Built-in tools"
 // in the language of msgs.
@@ -15858,7 +19022,9 @@ func (msgs Messages) Ui70a988a36d38() string {
 
 // Ui35b369ca203e says "MCP tool pool"
 // in the language the app shows.
-func Ui35b369ca203e() string { return In(i18n.Locale()).Ui35b369ca203e() }
+func Ui35b369ca203e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui35b369ca203e() })
+}
 
 // Ui35b369ca203e says "MCP tool pool"
 // in the language of msgs.
@@ -15868,7 +19034,9 @@ func (msgs Messages) Ui35b369ca203e() string {
 
 // Ui161eae47d936 says "Built-in system prompt and runtime environment"
 // in the language the app shows.
-func Ui161eae47d936() string { return In(i18n.Locale()).Ui161eae47d936() }
+func Ui161eae47d936() string {
+	return i18n.Say(func(l string) string { return In(l).Ui161eae47d936() })
+}
 
 // Ui161eae47d936 says "Built-in system prompt and runtime environment"
 // in the language of msgs.
@@ -15878,7 +19046,9 @@ func (msgs Messages) Ui161eae47d936() string {
 
 // Ui6c3b38c96491 says "User / workspace / subdirectory instructions"
 // in the language the app shows.
-func Ui6c3b38c96491() string { return In(i18n.Locale()).Ui6c3b38c96491() }
+func Ui6c3b38c96491() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6c3b38c96491() })
+}
 
 // Ui6c3b38c96491 says "User / workspace / subdirectory instructions"
 // in the language of msgs.
@@ -15888,7 +19058,9 @@ func (msgs Messages) Ui6c3b38c96491() string {
 
 // Ui6d3c5314fc07 says "User profile"
 // in the language the app shows.
-func Ui6d3c5314fc07() string { return In(i18n.Locale()).Ui6d3c5314fc07() }
+func Ui6d3c5314fc07() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6d3c5314fc07() })
+}
 
 // Ui6d3c5314fc07 says "User profile"
 // in the language of msgs.
@@ -15898,7 +19070,9 @@ func (msgs Messages) Ui6d3c5314fc07() string {
 
 // Ui7e34747ac01f says "Memory index"
 // in the language the app shows.
-func Ui7e34747ac01f() string { return In(i18n.Locale()).Ui7e34747ac01f() }
+func Ui7e34747ac01f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7e34747ac01f() })
+}
 
 // Ui7e34747ac01f says "Memory index"
 // in the language of msgs.
@@ -15908,7 +19082,9 @@ func (msgs Messages) Ui7e34747ac01f() string {
 
 // Ui74dd39840264 says "Project lessons"
 // in the language the app shows.
-func Ui74dd39840264() string { return In(i18n.Locale()).Ui74dd39840264() }
+func Ui74dd39840264() string {
+	return i18n.Say(func(l string) string { return In(l).Ui74dd39840264() })
+}
 
 // Ui74dd39840264 says "Project lessons"
 // in the language of msgs.
@@ -15918,7 +19094,9 @@ func (msgs Messages) Ui74dd39840264() string {
 
 // Ui91b63415d251 says "Code graph"
 // in the language the app shows.
-func Ui91b63415d251() string { return In(i18n.Locale()).Ui91b63415d251() }
+func Ui91b63415d251() string {
+	return i18n.Say(func(l string) string { return In(l).Ui91b63415d251() })
+}
 
 // Ui91b63415d251 says "Code graph"
 // in the language of msgs.
@@ -15928,7 +19106,9 @@ func (msgs Messages) Ui91b63415d251() string {
 
 // Ui35a7c0c04f3b says "Skill listing"
 // in the language the app shows.
-func Ui35a7c0c04f3b() string { return In(i18n.Locale()).Ui35a7c0c04f3b() }
+func Ui35a7c0c04f3b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui35a7c0c04f3b() })
+}
 
 // Ui35a7c0c04f3b says "Skill listing"
 // in the language of msgs.
@@ -15938,7 +19118,9 @@ func (msgs Messages) Ui35a7c0c04f3b() string {
 
 // Ui6a0d6197d57f says "User-level instructions"
 // in the language the app shows.
-func Ui6a0d6197d57f() string { return In(i18n.Locale()).Ui6a0d6197d57f() }
+func Ui6a0d6197d57f() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6a0d6197d57f() })
+}
 
 // Ui6a0d6197d57f says "User-level instructions"
 // in the language of msgs.
@@ -15948,7 +19130,9 @@ func (msgs Messages) Ui6a0d6197d57f() string {
 
 // Ui55c287abe8b0 says "Loads ~/.agents/AGENTS.md."
 // in the language the app shows.
-func Ui55c287abe8b0() string { return In(i18n.Locale()).Ui55c287abe8b0() }
+func Ui55c287abe8b0() string {
+	return i18n.Say(func(l string) string { return In(l).Ui55c287abe8b0() })
+}
 
 // Ui55c287abe8b0 says "Loads ~/.agents/AGENTS.md."
 // in the language of msgs.
@@ -15958,7 +19142,9 @@ func (msgs Messages) Ui55c287abe8b0() string {
 
 // Ui2b39e2215dcd says "Workspace root instructions"
 // in the language the app shows.
-func Ui2b39e2215dcd() string { return In(i18n.Locale()).Ui2b39e2215dcd() }
+func Ui2b39e2215dcd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui2b39e2215dcd() })
+}
 
 // Ui2b39e2215dcd says "Workspace root instructions"
 // in the language of msgs.
@@ -15968,7 +19154,9 @@ func (msgs Messages) Ui2b39e2215dcd() string {
 
 // Ui139d8091ba24 says "Loads the root AGENTS.md, falling back to CLAUDE.md."
 // in the language the app shows.
-func Ui139d8091ba24() string { return In(i18n.Locale()).Ui139d8091ba24() }
+func Ui139d8091ba24() string {
+	return i18n.Say(func(l string) string { return In(l).Ui139d8091ba24() })
+}
 
 // Ui139d8091ba24 says "Loads the root AGENTS.md, falling back to CLAUDE.md."
 // in the language of msgs.
@@ -15978,7 +19166,9 @@ func (msgs Messages) Ui139d8091ba24() string {
 
 // Ui6f8578af0463 says "Subdirectory instructions"
 // in the language the app shows.
-func Ui6f8578af0463() string { return In(i18n.Locale()).Ui6f8578af0463() }
+func Ui6f8578af0463() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6f8578af0463() })
+}
 
 // Ui6f8578af0463 says "Subdirectory instructions"
 // in the language of msgs.
@@ -15988,7 +19178,9 @@ func (msgs Messages) Ui6f8578af0463() string {
 
 // UiFe62b7d2c194 says "Loads AGENTS.md from first-level, non-hidden subdirectories."
 // in the language the app shows.
-func UiFe62b7d2c194() string { return In(i18n.Locale()).UiFe62b7d2c194() }
+func UiFe62b7d2c194() string {
+	return i18n.Say(func(l string) string { return In(l).UiFe62b7d2c194() })
+}
 
 // UiFe62b7d2c194 says "Loads AGENTS.md from first-level, non-hidden subdirectories."
 // in the language of msgs.
@@ -15998,7 +19190,9 @@ func (msgs Messages) UiFe62b7d2c194() string {
 
 // UiD6a8e731d9fe says "Loads cross-project preferences from USER.md."
 // in the language the app shows.
-func UiD6a8e731d9fe() string { return In(i18n.Locale()).UiD6a8e731d9fe() }
+func UiD6a8e731d9fe() string {
+	return i18n.Say(func(l string) string { return In(l).UiD6a8e731d9fe() })
+}
 
 // UiD6a8e731d9fe says "Loads cross-project preferences from USER.md."
 // in the language of msgs.
@@ -16008,7 +19202,9 @@ func (msgs Messages) UiD6a8e731d9fe() string {
 
 // Ui9fb0efec3d92 says "Loads memory paths and descriptions; bodies are still read on demand."
 // in the language the app shows.
-func Ui9fb0efec3d92() string { return In(i18n.Locale()).Ui9fb0efec3d92() }
+func Ui9fb0efec3d92() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9fb0efec3d92() })
+}
 
 // Ui9fb0efec3d92 says "Loads memory paths and descriptions; bodies are still read on demand."
 // in the language of msgs.
@@ -16016,11 +19212,13 @@ func (msgs Messages) Ui9fb0efec3d92() string {
 	return Catalog.Format(msgs.locale, "ui_9fb0efec3d92", nil)
 }
 
-// UiC027a88ed131 says "Loads recent lessons from LESSONS.md."
+// UiC027a88ed131 says "Loads recent LESSONS.md index entries. Lesson details are read on demand."
 // in the language the app shows.
-func UiC027a88ed131() string { return In(i18n.Locale()).UiC027a88ed131() }
+func UiC027a88ed131() string {
+	return i18n.Say(func(l string) string { return In(l).UiC027a88ed131() })
+}
 
-// UiC027a88ed131 says "Loads recent lessons from LESSONS.md."
+// UiC027a88ed131 says "Loads recent LESSONS.md index entries. Lesson details are read on demand."
 // in the language of msgs.
 func (msgs Messages) UiC027a88ed131() string {
 	return Catalog.Format(msgs.locale, "ui_c027a88ed131", nil)
@@ -16028,7 +19226,9 @@ func (msgs Messages) UiC027a88ed131() string {
 
 // UiD180747b980a says "Loads project navigation from CODEGRAPH.md."
 // in the language the app shows.
-func UiD180747b980a() string { return In(i18n.Locale()).UiD180747b980a() }
+func UiD180747b980a() string {
+	return i18n.Say(func(l string) string { return In(l).UiD180747b980a() })
+}
 
 // UiD180747b980a says "Loads project navigation from CODEGRAPH.md."
 // in the language of msgs.
@@ -16038,7 +19238,9 @@ func (msgs Messages) UiD180747b980a() string {
 
 // UiA7e3eddc5bf6 says "Loads the custom prompt from Settings."
 // in the language the app shows.
-func UiA7e3eddc5bf6() string { return In(i18n.Locale()).UiA7e3eddc5bf6() }
+func UiA7e3eddc5bf6() string {
+	return i18n.Say(func(l string) string { return In(l).UiA7e3eddc5bf6() })
+}
 
 // UiA7e3eddc5bf6 says "Loads the custom prompt from Settings."
 // in the language of msgs.
@@ -16048,7 +19250,9 @@ func (msgs Messages) UiA7e3eddc5bf6() string {
 
 // Ui4fb47346640a says "Loads metadata for enabled skills; bodies load on demand."
 // in the language the app shows.
-func Ui4fb47346640a() string { return In(i18n.Locale()).Ui4fb47346640a() }
+func Ui4fb47346640a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4fb47346640a() })
+}
 
 // Ui4fb47346640a says "Loads metadata for enabled skills; bodies load on demand."
 // in the language of msgs.
@@ -16058,7 +19262,9 @@ func (msgs Messages) Ui4fb47346640a() string {
 
 // Ui4ccf58316761 says "Workspace structure"
 // in the language the app shows.
-func Ui4ccf58316761() string { return In(i18n.Locale()).Ui4ccf58316761() }
+func Ui4ccf58316761() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4ccf58316761() })
+}
 
 // Ui4ccf58316761 says "Workspace structure"
 // in the language of msgs.
@@ -16068,7 +19274,9 @@ func (msgs Messages) Ui4ccf58316761() string {
 
 // Ui27af972b8ace says "Loads only the workspace root path and its subdirectories."
 // in the language the app shows.
-func Ui27af972b8ace() string { return In(i18n.Locale()).Ui27af972b8ace() }
+func Ui27af972b8ace() string {
+	return i18n.Say(func(l string) string { return In(l).Ui27af972b8ace() })
+}
 
 // Ui27af972b8ace says "Loads only the workspace root path and its subdirectories."
 // in the language of msgs.
@@ -16078,7 +19286,9 @@ func (msgs Messages) Ui27af972b8ace() string {
 
 // Ui0bb8334dea47 says "Supports stdio / SSE / Streamable HTTP; server settings save automatically, and tool switches only affect new session…"
 // in the language the app shows.
-func Ui0bb8334dea47() string { return In(i18n.Locale()).Ui0bb8334dea47() }
+func Ui0bb8334dea47() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0bb8334dea47() })
+}
 
 // Ui0bb8334dea47 says "Supports stdio / SSE / Streamable HTTP; server settings save automatically, and tool switches only affect new session…"
 // in the language of msgs.
@@ -16088,7 +19298,9 @@ func (msgs Messages) Ui0bb8334dea47() string {
 
 // Ui470a1c8b86c5 says "Turn off \"%[1]s\"?"
 // in the language the app shows.
-func Ui470a1c8b86c5() string { return In(i18n.Locale()).Ui470a1c8b86c5() }
+func Ui470a1c8b86c5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui470a1c8b86c5() })
+}
 
 // Ui470a1c8b86c5 says "Turn off \"%[1]s\"?"
 // in the language of msgs.
@@ -16098,7 +19310,9 @@ func (msgs Messages) Ui470a1c8b86c5() string {
 
 // Ui8b32ac380877 says "This applies to new sessions only; existing conversations keep what they started with. Those sessions lose this autom…"
 // in the language the app shows.
-func Ui8b32ac380877() string { return In(i18n.Locale()).Ui8b32ac380877() }
+func Ui8b32ac380877() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8b32ac380877() })
+}
 
 // Ui8b32ac380877 says "This applies to new sessions only; existing conversations keep what they started with. Those sessions lose this autom…"
 // in the language of msgs.
@@ -16108,7 +19322,9 @@ func (msgs Messages) Ui8b32ac380877() string {
 
 // Ui5e7c85092474 says "Turn off anyway"
 // in the language the app shows.
-func Ui5e7c85092474() string { return In(i18n.Locale()).Ui5e7c85092474() }
+func Ui5e7c85092474() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5e7c85092474() })
+}
 
 // Ui5e7c85092474 says "Turn off anyway"
 // in the language of msgs.
@@ -16118,7 +19334,9 @@ func (msgs Messages) Ui5e7c85092474() string {
 
 // UiC0168f40c2ea says "Headless mode"
 // in the language the app shows.
-func UiC0168f40c2ea() string { return In(i18n.Locale()).UiC0168f40c2ea() }
+func UiC0168f40c2ea() string {
+	return i18n.Say(func(l string) string { return In(l).UiC0168f40c2ea() })
+}
 
 // UiC0168f40c2ea says "Headless mode"
 // in the language of msgs.
@@ -16128,7 +19346,9 @@ func (msgs Messages) UiC0168f40c2ea() string {
 
 // UiCfeba4e6f179 says "The same program opens a window by default. Put --headless first to run on a server without a desktop."
 // in the language the app shows.
-func UiCfeba4e6f179() string { return In(i18n.Locale()).UiCfeba4e6f179() }
+func UiCfeba4e6f179() string {
+	return i18n.Say(func(l string) string { return In(l).UiCfeba4e6f179() })
+}
 
 // UiCfeba4e6f179 says "The same program opens a window by default. Put --headless first to run on a server without a desktop."
 // in the language of msgs.
@@ -16138,7 +19358,9 @@ func (msgs Messages) UiCfeba4e6f179() string {
 
 // UiF1c04f162615 says "Headless mode always enables the API, regardless of the desktop API toggle, without changing desktop settings."
 // in the language the app shows.
-func UiF1c04f162615() string { return In(i18n.Locale()).UiF1c04f162615() }
+func UiF1c04f162615() string {
+	return i18n.Say(func(l string) string { return In(l).UiF1c04f162615() })
+}
 
 // UiF1c04f162615 says "Headless mode always enables the API, regardless of the desktop API toggle, without changing desktop settings."
 // in the language of msgs.
@@ -16148,7 +19370,9 @@ func (msgs Messages) UiF1c04f162615() string {
 
 // Ui6bc9b6e4a431 says "Replace the program path with your installation path. On Windows, use Out-Host to wait and view output without openin…"
 // in the language the app shows.
-func Ui6bc9b6e4a431() string { return In(i18n.Locale()).Ui6bc9b6e4a431() }
+func Ui6bc9b6e4a431() string {
+	return i18n.Say(func(l string) string { return In(l).Ui6bc9b6e4a431() })
+}
 
 // Ui6bc9b6e4a431 says "Replace the program path with your installation path. On Windows, use Out-Host to wait and view output without openin…"
 // in the language of msgs.
@@ -16158,7 +19382,9 @@ func (msgs Messages) Ui6bc9b6e4a431() string {
 
 // Ui62a65d22f2b4 says "Ports and remote connections"
 // in the language the app shows.
-func Ui62a65d22f2b4() string { return In(i18n.Locale()).Ui62a65d22f2b4() }
+func Ui62a65d22f2b4() string {
+	return i18n.Say(func(l string) string { return In(l).Ui62a65d22f2b4() })
+}
 
 // Ui62a65d22f2b4 says "Ports and remote connections"
 // in the language of msgs.
@@ -16168,7 +19394,9 @@ func (msgs Messages) Ui62a65d22f2b4() string {
 
 // UiBdc3266345a9 says "Listens on 127.0.0.1:47821 by default. Use --port and --host to change the port and listen address. Exits if the port…"
 // in the language the app shows.
-func UiBdc3266345a9() string { return In(i18n.Locale()).UiBdc3266345a9() }
+func UiBdc3266345a9() string {
+	return i18n.Say(func(l string) string { return In(l).UiBdc3266345a9() })
+}
 
 // UiBdc3266345a9 says "Listens on 127.0.0.1:47821 by default. Use --port and --host to change the port and listen address. Exits if the port…"
 // in the language of msgs.
@@ -16178,7 +19406,9 @@ func (msgs Messages) UiBdc3266345a9() string {
 
 // Ui3c80948faf5e says "Linux server example"
 // in the language the app shows.
-func Ui3c80948faf5e() string { return In(i18n.Locale()).Ui3c80948faf5e() }
+func Ui3c80948faf5e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3c80948faf5e() })
+}
 
 // Ui3c80948faf5e says "Linux server example"
 // in the language of msgs.
@@ -16188,7 +19418,9 @@ func (msgs Messages) Ui3c80948faf5e() string {
 
 // Ui4e9c3266aa4e says "Once listening, the terminal prints API and event stream URLs. Remote clients must replace 0.0.0.0 or :: with the ser…"
 // in the language the app shows.
-func Ui4e9c3266aa4e() string { return In(i18n.Locale()).Ui4e9c3266aa4e() }
+func Ui4e9c3266aa4e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui4e9c3266aa4e() })
+}
 
 // Ui4e9c3266aa4e says "Once listening, the terminal prints API and event stream URLs. Remote clients must replace 0.0.0.0 or :: with the ser…"
 // in the language of msgs.
@@ -16198,7 +19430,9 @@ func (msgs Messages) Ui4e9c3266aa4e() string {
 
 // Ui20c4ffa8dca1 says "--workspace is optional; --data-dir selects the data directory. Desktop and headless instances cannot share a data di…"
 // in the language the app shows.
-func Ui20c4ffa8dca1() string { return In(i18n.Locale()).Ui20c4ffa8dca1() }
+func Ui20c4ffa8dca1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui20c4ffa8dca1() })
+}
 
 // Ui20c4ffa8dca1 says "--workspace is optional; --data-dir selects the data directory. Desktop and headless instances cannot share a data di…"
 // in the language of msgs.
@@ -16208,7 +19442,9 @@ func (msgs Messages) Ui20c4ffa8dca1() string {
 
 // UiFd05bb8aa4cc says "Token and client connections"
 // in the language the app shows.
-func UiFd05bb8aa4cc() string { return In(i18n.Locale()).UiFd05bb8aa4cc() }
+func UiFd05bb8aa4cc() string {
+	return i18n.Say(func(l string) string { return In(l).UiFd05bb8aa4cc() })
+}
 
 // UiFd05bb8aa4cc says "Token and client connections"
 // in the language of msgs.
@@ -16218,7 +19454,9 @@ func (msgs Messages) UiFd05bb8aa4cc() string {
 
 // UiD17b4e6a83f9 says "When omitted, the token in api.json in the data directory is reused, generated and saved on first start; --token pass…"
 // in the language the app shows.
-func UiD17b4e6a83f9() string { return In(i18n.Locale()).UiD17b4e6a83f9() }
+func UiD17b4e6a83f9() string {
+	return i18n.Say(func(l string) string { return In(l).UiD17b4e6a83f9() })
+}
 
 // UiD17b4e6a83f9 says "When omitted, the token in api.json in the data directory is reused, generated and saved on first start; --token pass…"
 // in the language of msgs.
@@ -16228,7 +19466,9 @@ func (msgs Messages) UiD17b4e6a83f9() string {
 
 // UiA3c9d5f17e60 says "Every business and event endpoint requires it; for remote access use an HTTPS reverse proxy or an SSH tunnel."
 // in the language the app shows.
-func UiA3c9d5f17e60() string { return In(i18n.Locale()).UiA3c9d5f17e60() }
+func UiA3c9d5f17e60() string {
+	return i18n.Say(func(l string) string { return In(l).UiA3c9d5f17e60() })
+}
 
 // UiA3c9d5f17e60 says "Every business and event endpoint requires it; for remote access use an HTTPS reverse proxy or an SSH tunnel."
 // in the language of msgs.
@@ -16238,7 +19478,9 @@ func (msgs Messages) UiA3c9d5f17e60() string {
 
 // Ui52e8b7c4106d says "Endpoint list, request examples and how the event stream works."
 // in the language the app shows.
-func Ui52e8b7c4106d() string { return In(i18n.Locale()).Ui52e8b7c4106d() }
+func Ui52e8b7c4106d() string {
+	return i18n.Say(func(l string) string { return In(l).Ui52e8b7c4106d() })
+}
 
 // Ui52e8b7c4106d says "Endpoint list, request examples and how the event stream works."
 // in the language of msgs.
@@ -16248,7 +19490,9 @@ func (msgs Messages) Ui52e8b7c4106d() string {
 
 // UiB9f0a2c7e318 says "Open docs"
 // in the language the app shows.
-func UiB9f0a2c7e318() string { return In(i18n.Locale()).UiB9f0a2c7e318() }
+func UiB9f0a2c7e318() string {
+	return i18n.Say(func(l string) string { return In(l).UiB9f0a2c7e318() })
+}
 
 // UiB9f0a2c7e318 says "Open docs"
 // in the language of msgs.
@@ -16258,7 +19502,9 @@ func (msgs Messages) UiB9f0a2c7e318() string {
 
 // UiF01773c64512 says "Test the connection (replace token and URL)"
 // in the language the app shows.
-func UiF01773c64512() string { return In(i18n.Locale()).UiF01773c64512() }
+func UiF01773c64512() string {
+	return i18n.Say(func(l string) string { return In(l).UiF01773c64512() })
+}
 
 // UiF01773c64512 says "Test the connection (replace token and URL)"
 // in the language of msgs.
@@ -16268,7 +19514,9 @@ func (msgs Messages) UiF01773c64512() string {
 
 // Ui30ba2de6813c says "Configure a model through the API before first use. Use the same API to create sessions, send messages and retrieve r…"
 // in the language the app shows.
-func Ui30ba2de6813c() string { return In(i18n.Locale()).Ui30ba2de6813c() }
+func Ui30ba2de6813c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui30ba2de6813c() })
+}
 
 // Ui30ba2de6813c says "Configure a model through the API before first use. Use the same API to create sessions, send messages and retrieve r…"
 // in the language of msgs.
@@ -16278,7 +19526,9 @@ func (msgs Messages) Ui30ba2de6813c() string {
 
 // Ui1031952cfc4c says "Shutdown and recovery"
 // in the language the app shows.
-func Ui1031952cfc4c() string { return In(i18n.Locale()).Ui1031952cfc4c() }
+func Ui1031952cfc4c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1031952cfc4c() })
+}
 
 // Ui1031952cfc4c says "Shutdown and recovery"
 // in the language of msgs.
@@ -16288,7 +19538,9 @@ func (msgs Messages) Ui1031952cfc4c() string {
 
 // UiFaf2b31cceaf says "Ctrl+C or SIGTERM on Linux/macOS stops accepting work, cancels runs and waits for sessions to save. Avoid forcibly ki…"
 // in the language the app shows.
-func UiFaf2b31cceaf() string { return In(i18n.Locale()).UiFaf2b31cceaf() }
+func UiFaf2b31cceaf() string {
+	return i18n.Say(func(l string) string { return In(l).UiFaf2b31cceaf() })
+}
 
 // UiFaf2b31cceaf says "Ctrl+C or SIGTERM on Linux/macOS stops accepting work, cancels runs and waits for sessions to save. Avoid forcibly ki…"
 // in the language of msgs.
@@ -16298,7 +19550,9 @@ func (msgs Messages) UiFaf2b31cceaf() string {
 
 // UiC2a5d0196c4d says "Shut down via API (replace token and URL)"
 // in the language the app shows.
-func UiC2a5d0196c4d() string { return In(i18n.Locale()).UiC2a5d0196c4d() }
+func UiC2a5d0196c4d() string {
+	return i18n.Say(func(l string) string { return In(l).UiC2a5d0196c4d() })
+}
 
 // UiC2a5d0196c4d says "Shut down via API (replace token and URL)"
 // in the language of msgs.
@@ -16308,7 +19562,9 @@ func (msgs Messages) UiC2a5d0196c4d() string {
 
 // UiE6409b1d7fa2 says "History and configuration survive a restart; interrupted chat tasks are not replayed automatically."
 // in the language the app shows.
-func UiE6409b1d7fa2() string { return In(i18n.Locale()).UiE6409b1d7fa2() }
+func UiE6409b1d7fa2() string {
+	return i18n.Say(func(l string) string { return In(l).UiE6409b1d7fa2() })
+}
 
 // UiE6409b1d7fa2 says "History and configuration survive a restart; interrupted chat tasks are not replayed automatically."
 // in the language of msgs.
@@ -16318,7 +19574,9 @@ func (msgs Messages) UiE6409b1d7fa2() string {
 
 // Ui3db48ab99778 says "Show all startup options"
 // in the language the app shows.
-func Ui3db48ab99778() string { return In(i18n.Locale()).Ui3db48ab99778() }
+func Ui3db48ab99778() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3db48ab99778() })
+}
 
 // Ui3db48ab99778 says "Show all startup options"
 // in the language of msgs.
@@ -16328,7 +19586,9 @@ func (msgs Messages) Ui3db48ab99778() string {
 
 // UiEa5e72963290 says "Session status"
 // in the language the app shows.
-func UiEa5e72963290() string { return In(i18n.Locale()).UiEa5e72963290() }
+func UiEa5e72963290() string {
+	return i18n.Say(func(l string) string { return In(l).UiEa5e72963290() })
+}
 
 // UiEa5e72963290 says "Session status"
 // in the language of msgs.
@@ -16338,7 +19598,9 @@ func (msgs Messages) UiEa5e72963290() string {
 
 // Ui40759665c9a1 says "Task result"
 // in the language the app shows.
-func Ui40759665c9a1() string { return In(i18n.Locale()).Ui40759665c9a1() }
+func Ui40759665c9a1() string {
+	return i18n.Say(func(l string) string { return In(l).Ui40759665c9a1() })
+}
 
 // Ui40759665c9a1 says "Task result"
 // in the language of msgs.
@@ -16348,7 +19610,9 @@ func (msgs Messages) Ui40759665c9a1() string {
 
 // Ui41b4a78a1e6b says "Session plan"
 // in the language the app shows.
-func Ui41b4a78a1e6b() string { return In(i18n.Locale()).Ui41b4a78a1e6b() }
+func Ui41b4a78a1e6b() string {
+	return i18n.Say(func(l string) string { return In(l).Ui41b4a78a1e6b() })
+}
 
 // Ui41b4a78a1e6b says "Session plan"
 // in the language of msgs.
@@ -16358,7 +19622,9 @@ func (msgs Messages) Ui41b4a78a1e6b() string {
 
 // Ui90f68b00f019 says "Pending questions"
 // in the language the app shows.
-func Ui90f68b00f019() string { return In(i18n.Locale()).Ui90f68b00f019() }
+func Ui90f68b00f019() string {
+	return i18n.Say(func(l string) string { return In(l).Ui90f68b00f019() })
+}
 
 // Ui90f68b00f019 says "Pending questions"
 // in the language of msgs.
@@ -16368,7 +19634,9 @@ func (msgs Messages) Ui90f68b00f019() string {
 
 // UiE0ccb9e99ae1 says "Answer questions"
 // in the language the app shows.
-func UiE0ccb9e99ae1() string { return In(i18n.Locale()).UiE0ccb9e99ae1() }
+func UiE0ccb9e99ae1() string {
+	return i18n.Say(func(l string) string { return In(l).UiE0ccb9e99ae1() })
+}
 
 // UiE0ccb9e99ae1 says "Answer questions"
 // in the language of msgs.
@@ -16378,7 +19646,9 @@ func (msgs Messages) UiE0ccb9e99ae1() string {
 
 // UiF22f14e910e3 says "Fast compaction"
 // in the language the app shows.
-func UiF22f14e910e3() string { return In(i18n.Locale()).UiF22f14e910e3() }
+func UiF22f14e910e3() string {
+	return i18n.Say(func(l string) string { return In(l).UiF22f14e910e3() })
+}
 
 // UiF22f14e910e3 says "Fast compaction"
 // in the language of msgs.
@@ -16388,7 +19658,9 @@ func (msgs Messages) UiF22f14e910e3() string {
 
 // Ui06d7b2e31d30 says "Context usage"
 // in the language the app shows.
-func Ui06d7b2e31d30() string { return In(i18n.Locale()).Ui06d7b2e31d30() }
+func Ui06d7b2e31d30() string {
+	return i18n.Say(func(l string) string { return In(l).Ui06d7b2e31d30() })
+}
 
 // Ui06d7b2e31d30 says "Context usage"
 // in the language of msgs.
@@ -16398,7 +19670,9 @@ func (msgs Messages) Ui06d7b2e31d30() string {
 
 // Ui68891ab35cab says "Reconnect"
 // in the language the app shows.
-func Ui68891ab35cab() string { return In(i18n.Locale()).Ui68891ab35cab() }
+func Ui68891ab35cab() string {
+	return i18n.Say(func(l string) string { return In(l).Ui68891ab35cab() })
+}
 
 // Ui68891ab35cab says "Reconnect"
 // in the language of msgs.
@@ -16408,7 +19682,9 @@ func (msgs Messages) Ui68891ab35cab() string {
 
 // UiB3e7383cb255 says "Skill content"
 // in the language the app shows.
-func UiB3e7383cb255() string { return In(i18n.Locale()).UiB3e7383cb255() }
+func UiB3e7383cb255() string {
+	return i18n.Say(func(l string) string { return In(l).UiB3e7383cb255() })
+}
 
 // UiB3e7383cb255 says "Skill content"
 // in the language of msgs.
@@ -16418,7 +19694,9 @@ func (msgs Messages) UiB3e7383cb255() string {
 
 // Ui9b9488132f45 says "Disable skill"
 // in the language the app shows.
-func Ui9b9488132f45() string { return In(i18n.Locale()).Ui9b9488132f45() }
+func Ui9b9488132f45() string {
+	return i18n.Say(func(l string) string { return In(l).Ui9b9488132f45() })
+}
 
 // Ui9b9488132f45 says "Disable skill"
 // in the language of msgs.
@@ -16428,7 +19706,9 @@ func (msgs Messages) Ui9b9488132f45() string {
 
 // UiC8550237ba70 says "Save settings"
 // in the language the app shows.
-func UiC8550237ba70() string { return In(i18n.Locale()).UiC8550237ba70() }
+func UiC8550237ba70() string {
+	return i18n.Say(func(l string) string { return In(l).UiC8550237ba70() })
+}
 
 // UiC8550237ba70 says "Save settings"
 // in the language of msgs.
@@ -16438,7 +19718,9 @@ func (msgs Messages) UiC8550237ba70() string {
 
 // Ui3989fb69a52a says "Token statistics"
 // in the language the app shows.
-func Ui3989fb69a52a() string { return In(i18n.Locale()).Ui3989fb69a52a() }
+func Ui3989fb69a52a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3989fb69a52a() })
+}
 
 // Ui3989fb69a52a says "Token statistics"
 // in the language of msgs.
@@ -16448,7 +19730,9 @@ func (msgs Messages) Ui3989fb69a52a() string {
 
 // Ui56e68c23c863 says "SSH servers"
 // in the language the app shows.
-func Ui56e68c23c863() string { return In(i18n.Locale()).Ui56e68c23c863() }
+func Ui56e68c23c863() string {
+	return i18n.Say(func(l string) string { return In(l).Ui56e68c23c863() })
+}
 
 // Ui56e68c23c863 says "SSH servers"
 // in the language of msgs.
@@ -16458,7 +19742,9 @@ func (msgs Messages) Ui56e68c23c863() string {
 
 // Ui5cd0696d4bb9 says "Save server"
 // in the language the app shows.
-func Ui5cd0696d4bb9() string { return In(i18n.Locale()).Ui5cd0696d4bb9() }
+func Ui5cd0696d4bb9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5cd0696d4bb9() })
+}
 
 // Ui5cd0696d4bb9 says "Save server"
 // in the language of msgs.
@@ -16468,7 +19754,9 @@ func (msgs Messages) Ui5cd0696d4bb9() string {
 
 // Ui1ac280036582 says "Workspace authorization"
 // in the language the app shows.
-func Ui1ac280036582() string { return In(i18n.Locale()).Ui1ac280036582() }
+func Ui1ac280036582() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1ac280036582() })
+}
 
 // Ui1ac280036582 says "Workspace authorization"
 // in the language of msgs.
@@ -16478,7 +19766,9 @@ func (msgs Messages) Ui1ac280036582() string {
 
 // Ui18b7312022cd says "Start service"
 // in the language the app shows.
-func Ui18b7312022cd() string { return In(i18n.Locale()).Ui18b7312022cd() }
+func Ui18b7312022cd() string {
+	return i18n.Say(func(l string) string { return In(l).Ui18b7312022cd() })
+}
 
 // Ui18b7312022cd says "Start service"
 // in the language of msgs.
@@ -16488,7 +19778,9 @@ func (msgs Messages) Ui18b7312022cd() string {
 
 // Ui46705301c2d5 says "Service details"
 // in the language the app shows.
-func Ui46705301c2d5() string { return In(i18n.Locale()).Ui46705301c2d5() }
+func Ui46705301c2d5() string {
+	return i18n.Say(func(l string) string { return In(l).Ui46705301c2d5() })
+}
 
 // Ui46705301c2d5 says "Service details"
 // in the language of msgs.
@@ -16498,7 +19790,9 @@ func (msgs Messages) Ui46705301c2d5() string {
 
 // Ui0a723dbbf6a9 says "Restart service"
 // in the language the app shows.
-func Ui0a723dbbf6a9() string { return In(i18n.Locale()).Ui0a723dbbf6a9() }
+func Ui0a723dbbf6a9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui0a723dbbf6a9() })
+}
 
 // Ui0a723dbbf6a9 says "Restart service"
 // in the language of msgs.
@@ -16508,7 +19802,9 @@ func (msgs Messages) Ui0a723dbbf6a9() string {
 
 // UiD3416e367c51 says "Service output"
 // in the language the app shows.
-func UiD3416e367c51() string { return In(i18n.Locale()).UiD3416e367c51() }
+func UiD3416e367c51() string {
+	return i18n.Say(func(l string) string { return In(l).UiD3416e367c51() })
+}
 
 // UiD3416e367c51 says "Service output"
 // in the language of msgs.
@@ -16518,7 +19814,9 @@ func (msgs Messages) UiD3416e367c51() string {
 
 // UiD2ff17f44817 says "Create task"
 // in the language the app shows.
-func UiD2ff17f44817() string { return In(i18n.Locale()).UiD2ff17f44817() }
+func UiD2ff17f44817() string {
+	return i18n.Say(func(l string) string { return In(l).UiD2ff17f44817() })
+}
 
 // UiD2ff17f44817 says "Create task"
 // in the language of msgs.
@@ -16528,7 +19826,9 @@ func (msgs Messages) UiD2ff17f44817() string {
 
 // Ui56b3909705f3 says "Task details"
 // in the language the app shows.
-func Ui56b3909705f3() string { return In(i18n.Locale()).Ui56b3909705f3() }
+func Ui56b3909705f3() string {
+	return i18n.Say(func(l string) string { return In(l).Ui56b3909705f3() })
+}
 
 // Ui56b3909705f3 says "Task details"
 // in the language of msgs.
@@ -16538,7 +19838,9 @@ func (msgs Messages) Ui56b3909705f3() string {
 
 // Ui7304e809e016 says "%s will be removed from the history. This workspace has no saved conversations."
 // in the language the app shows.
-func Ui7304e809e016() string { return In(i18n.Locale()).Ui7304e809e016() }
+func Ui7304e809e016() string {
+	return i18n.Say(func(l string) string { return In(l).Ui7304e809e016() })
+}
 
 // Ui7304e809e016 says "%s will be removed from the history. This workspace has no saved conversations."
 // in the language of msgs.
@@ -16548,7 +19850,9 @@ func (msgs Messages) Ui7304e809e016() string {
 
 // UiContextMcpCatalog says "MCP tool catalog"
 // in the language the app shows.
-func UiContextMcpCatalog() string { return In(i18n.Locale()).UiContextMcpCatalog() }
+func UiContextMcpCatalog() string {
+	return i18n.Say(func(l string) string { return In(l).UiContextMcpCatalog() })
+}
 
 // UiContextMcpCatalog says "MCP tool catalog"
 // in the language of msgs.
@@ -16558,7 +19862,9 @@ func (msgs Messages) UiContextMcpCatalog() string {
 
 // UiContextMcpCatalogNote says "Load the MCP tool catalog; full definitions are queried on demand. Connections and tool execution permissions are unc…"
 // in the language the app shows.
-func UiContextMcpCatalogNote() string { return In(i18n.Locale()).UiContextMcpCatalogNote() }
+func UiContextMcpCatalogNote() string {
+	return i18n.Say(func(l string) string { return In(l).UiContextMcpCatalogNote() })
+}
 
 // UiContextMcpCatalogNote says "Load the MCP tool catalog; full definitions are queried on demand. Connections and tool execution permissions are unc…"
 // in the language of msgs.
@@ -16568,7 +19874,9 @@ func (msgs Messages) UiContextMcpCatalogNote() string {
 
 // UiContextWorkspaceHandoff says "Previous conversation handoff"
 // in the language the app shows.
-func UiContextWorkspaceHandoff() string { return In(i18n.Locale()).UiContextWorkspaceHandoff() }
+func UiContextWorkspaceHandoff() string {
+	return i18n.Say(func(l string) string { return In(l).UiContextWorkspaceHandoff() })
+}
 
 // UiContextWorkspaceHandoff says "Previous conversation handoff"
 // in the language of msgs.
@@ -16578,7 +19886,9 @@ func (msgs Messages) UiContextWorkspaceHandoff() string {
 
 // UiContextWorkspaceHandoffNote says "A new conversation references the previous completed question and answer from the same workspace until its first succ…"
 // in the language the app shows.
-func UiContextWorkspaceHandoffNote() string { return In(i18n.Locale()).UiContextWorkspaceHandoffNote() }
+func UiContextWorkspaceHandoffNote() string {
+	return i18n.Say(func(l string) string { return In(l).UiContextWorkspaceHandoffNote() })
+}
 
 // UiContextWorkspaceHandoffNote says "A new conversation references the previous completed question and answer from the same workspace until its first succ…"
 // in the language of msgs.
@@ -16588,7 +19898,9 @@ func (msgs Messages) UiContextWorkspaceHandoffNote() string {
 
 // UiContextBudgetNote says "Automatic context is limited to %d KiB in total. Exceeding it reports an error rather than silently dropping project …"
 // in the language the app shows.
-func UiContextBudgetNote() string { return In(i18n.Locale()).UiContextBudgetNote() }
+func UiContextBudgetNote() string {
+	return i18n.Say(func(l string) string { return In(l).UiContextBudgetNote() })
+}
 
 // UiContextBudgetNote says "Automatic context is limited to %d KiB in total. Exceeding it reports an error rather than silently dropping project …"
 // in the language of msgs.
@@ -16598,7 +19910,9 @@ func (msgs Messages) UiContextBudgetNote() string {
 
 // UiContextBudgetError says "Automatic context exceeds %d KiB; no model request was sent. Shorten project instructions, custom instructions or cat…"
 // in the language the app shows.
-func UiContextBudgetError() string { return In(i18n.Locale()).UiContextBudgetError() }
+func UiContextBudgetError() string {
+	return i18n.Say(func(l string) string { return In(l).UiContextBudgetError() })
+}
 
 // UiContextBudgetError says "Automatic context exceeds %d KiB; no model request was sent. Shorten project instructions, custom instructions or cat…"
 // in the language of msgs.
@@ -16608,7 +19922,9 @@ func (msgs Messages) UiContextBudgetError() string {
 
 // UiContextToolCalls says "Calls"
 // in the language the app shows.
-func UiContextToolCalls() string { return In(i18n.Locale()).UiContextToolCalls() }
+func UiContextToolCalls() string {
+	return i18n.Say(func(l string) string { return In(l).UiContextToolCalls() })
+}
 
 // UiContextToolCalls says "Calls"
 // in the language of msgs.
@@ -16618,7 +19934,9 @@ func (msgs Messages) UiContextToolCalls() string {
 
 // UiContextToolCallTokens says "Call"
 // in the language the app shows.
-func UiContextToolCallTokens() string { return In(i18n.Locale()).UiContextToolCallTokens() }
+func UiContextToolCallTokens() string {
+	return i18n.Say(func(l string) string { return In(l).UiContextToolCallTokens() })
+}
 
 // UiContextToolCallTokens says "Call"
 // in the language of msgs.
@@ -16628,7 +19946,9 @@ func (msgs Messages) UiContextToolCallTokens() string {
 
 // UiContextToolResultTokens says "Result"
 // in the language the app shows.
-func UiContextToolResultTokens() string { return In(i18n.Locale()).UiContextToolResultTokens() }
+func UiContextToolResultTokens() string {
+	return i18n.Say(func(l string) string { return In(l).UiContextToolResultTokens() })
+}
 
 // UiContextToolResultTokens says "Result"
 // in the language of msgs.
@@ -16638,7 +19958,9 @@ func (msgs Messages) UiContextToolResultTokens() string {
 
 // UiContextUnknownTool says "Unknown tool"
 // in the language the app shows.
-func UiContextUnknownTool() string { return In(i18n.Locale()).UiContextUnknownTool() }
+func UiContextUnknownTool() string {
+	return i18n.Say(func(l string) string { return In(l).UiContextUnknownTool() })
+}
 
 // UiContextUnknownTool says "Unknown tool"
 // in the language of msgs.
@@ -16648,7 +19970,9 @@ func (msgs Messages) UiContextUnknownTool() string {
 
 // UiContextToolUsageNote says "Current context estimates; calls include arguments and count toward AI replies"
 // in the language the app shows.
-func UiContextToolUsageNote() string { return In(i18n.Locale()).UiContextToolUsageNote() }
+func UiContextToolUsageNote() string {
+	return i18n.Say(func(l string) string { return In(l).UiContextToolUsageNote() })
+}
 
 // UiContextToolUsageNote says "Current context estimates; calls include arguments and count toward AI replies"
 // in the language of msgs.
@@ -16658,7 +19982,9 @@ func (msgs Messages) UiContextToolUsageNote() string {
 
 // Ui3af3c2e081f9 says "Use upstream default (omit output limit)"
 // in the language the app shows.
-func Ui3af3c2e081f9() string { return In(i18n.Locale()).Ui3af3c2e081f9() }
+func Ui3af3c2e081f9() string {
+	return i18n.Say(func(l string) string { return In(l).Ui3af3c2e081f9() })
+}
 
 // Ui3af3c2e081f9 says "Use upstream default (omit output limit)"
 // in the language of msgs.
@@ -16668,7 +19994,9 @@ func (msgs Messages) Ui3af3c2e081f9() string {
 
 // UiAgentModelMain says "Main agent"
 // in the language the app shows.
-func UiAgentModelMain() string { return In(i18n.Locale()).UiAgentModelMain() }
+func UiAgentModelMain() string {
+	return i18n.Say(func(l string) string { return In(l).UiAgentModelMain() })
+}
 
 // UiAgentModelMain says "Main agent"
 // in the language of msgs.
@@ -16678,7 +20006,9 @@ func (msgs Messages) UiAgentModelMain() string {
 
 // UiAgentModelFollow says "Follow main agent"
 // in the language the app shows.
-func UiAgentModelFollow() string { return In(i18n.Locale()).UiAgentModelFollow() }
+func UiAgentModelFollow() string {
+	return i18n.Say(func(l string) string { return In(l).UiAgentModelFollow() })
+}
 
 // UiAgentModelFollow says "Follow main agent"
 // in the language of msgs.
@@ -16688,7 +20018,9 @@ func (msgs Messages) UiAgentModelFollow() string {
 
 // UiAgentModelMissing says "The subagent model is no longer available. Select another model or follow the main agent."
 // in the language the app shows.
-func UiAgentModelMissing() string { return In(i18n.Locale()).UiAgentModelMissing() }
+func UiAgentModelMissing() string {
+	return i18n.Say(func(l string) string { return In(l).UiAgentModelMissing() })
+}
 
 // UiAgentModelMissing says "The subagent model is no longer available. Select another model or follow the main agent."
 // in the language of msgs.
@@ -16698,7 +20030,9 @@ func (msgs Messages) UiAgentModelMissing() string {
 
 // UiAgentModelReasoning says "Subagent reasoning effort"
 // in the language the app shows.
-func UiAgentModelReasoning() string { return In(i18n.Locale()).UiAgentModelReasoning() }
+func UiAgentModelReasoning() string {
+	return i18n.Say(func(l string) string { return In(l).UiAgentModelReasoning() })
+}
 
 // UiAgentModelReasoning says "Subagent reasoning effort"
 // in the language of msgs.

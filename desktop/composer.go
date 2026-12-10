@@ -410,7 +410,7 @@ func (a *desktop) builtinCommands(t *conversation) []slashCommand {
 		{"init", locales.Text("分析项目并生成 AGENTS.md"), "", func() { a.send(t, locales.Text("请分析这个项目，生成或更新 AGENTS.md。")) }},
 		{"note", locales.Text("保存长期记忆"), "", func() { a.send(t, projectMemoryPrompt) }},
 		{"lesson", locales.Text("总结易踩坑并更新 LESSONS.md"), "", func() {
-			a.send(t, locales.Text("请总结这次对话里容易踩坑的地方，并更新 LESSONS.md。"))
+			a.send(t, locales.Text("请总结这次对话中值得复用的教训，维护 LESSONS.md 索引和 .ally/lessons/ 中对应的正文。"))
 		}},
 		{"review", locales.Text("审查当前改动"), "", func() {
 			a.send(t, locales.Text("请审查当前工作区最近的改动，指出真实缺陷与回归风险。"))
@@ -1724,7 +1724,7 @@ func (a *desktop) contextUsageDetails(t *conversation, scroll *ui.ScrollState) {
 		ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.Gap(gapField)).Children(func() {
 			contextCompactButton("context-lessons", locales.Text("压缩教训"), false, t.Busy, locales.Text("压缩并总结项目经验教训"), func() {
 				st.ContextOpen.Set(false)
-				a.send(t, locales.Text("请压缩并总结这个项目的经验教训（LESSONS.md）。"))
+				a.send(t, locales.Text("请精简 LESSONS.md 索引，按需合并 .ally/lessons/ 中重复的教训正文。"))
 			}, a.secondaryInk())
 			contextCompactButton("context-graph", locales.Text("更新图谱"), false, t.Busy, locales.Text("更新 CODEGRAPH.md 导航"), func() {
 				st.ContextOpen.Set(false)
