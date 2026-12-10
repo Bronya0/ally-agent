@@ -34,12 +34,13 @@ func TestBuildProjectLessonsContextReadsFile(t *testing.T) {
 func TestBuildProjectLessonsContextKeepsAllLinesWithinByteBudget(t *testing.T) {
 	root := t.TempDir()
 	var index strings.Builder
-	for i := range 101 {
+	const entries = 250
+	for i := range entries {
 		fmt.Fprintf(&index, "2026-11-04 | update | low | lesson %03d | scripts/build.py | .ally/lessons/%03d.md\n", i, i)
 	}
 	writeLessonsFile(t, root, index.String())
 	if got := buildProjectLessonsContext(root); got != index.String() {
-		t.Fatalf("expected all 101 entries within the byte budget; got %d lines", strings.Count(got, "\n"))
+		t.Fatalf("expected all %d entries within the byte budget; got %d lines", entries, strings.Count(got, "\n"))
 	}
 }
 
@@ -50,7 +51,7 @@ func TestBuildProjectLessonsContextHonorsByteBudget(t *testing.T) {
 	// boundary so the model never sees half a lesson.
 	filler := strings.Repeat("坑", 400)
 	var lines []string
-	for i := 0; i < 20; i++ {
+	for i := range 40 {
 		lines = append(lines, fmt.Sprintf("- [%02d] %s @f.go", i, filler))
 	}
 	writeLessonsFile(t, root, strings.Join(lines, "\n"))
@@ -58,7 +59,7 @@ func TestBuildProjectLessonsContextHonorsByteBudget(t *testing.T) {
 	if len(got) > projectLessonsMaxBytes {
 		t.Fatalf("injected lessons = %d bytes, want <= %d", len(got), projectLessonsMaxBytes)
 	}
-	if !strings.Contains(got, "- [19]") {
+	if !strings.Contains(got, "- [39]") {
 		t.Fatal("the newest lesson must survive the byte trim")
 	}
 	if strings.Contains(got, "- [00]") {
