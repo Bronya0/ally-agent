@@ -463,7 +463,7 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	}
 
 	container.Children(func() {
-		row := ui.ButtonBase().Key(key+"-header").Label(rowLabel).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Align(style.Center), style.Gap(gapTight), style.Cursor(style.CursorPointer))
+		row := ui.ButtonBase().Key(key+"-header").Label(rowLabel).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Justify(style.Start), style.Cursor(style.CursorPointer))
 		row.Children(func() {
 			a.toolGroupHeaderContent(t.Messages[index:end], summary, entries, open)
 		})

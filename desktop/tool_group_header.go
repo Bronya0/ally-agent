@@ -59,56 +59,86 @@ func summarizeToolGroup(messages []map[string]any) toolGroupSummary {
 func (a *desktop) toolGroupHeaderContent(messages []map[string]any, summary toolGroupSummary, entries []toolGroupEntry, open bool) {
 	toolStatusGutter(summary.status)
 	ink := a.secondaryInk()
-	var indices [toolGroupPreviewLimit]int
-	n := 0
-	for i := summary.latestReady; i >= 0 && n < len(indices); i-- {
-		if m := messages[i]; toolGroupPreviewReady(m, toolState(m)) {
-			indices[n] = i
-			n++
-		}
-	}
-	if n != 0 {
-		// Native inline boxes wrap as units. MaxLines hides the overflow, and
-		// a single unusually wide label cannot crowd out all the other previews.
-		width := style.Percent(100)
-		if n > 1 {
-			width = style.Percent(45)
-		}
-		accent := a.currentPalette().accent
-		ui.RichText(func() {
-			for j, i := range indices[:n] {
-				if j > 0 {
-					ui.Text("   ")
-				}
-				m := messages[i]
-				category := toolGroupCategory(readGrepGroupName(m))
-				purpose := ""
-				if i < len(entries) {
-					purpose = entries[i].purpose
-				} else if purpose = toolPurpose(m, nil); purpose == "" {
-					purpose = toolPurpose(m, parseToolArgs(str(m, "args")))
-				}
-				if purpose == "" {
-					purpose = locales.Text(groupPurposeFallbacks[category])
-				}
-				if strings.ContainsAny(purpose, "\r\n\u2028\u2029") {
-					purpose = strings.Join(strings.Fields(purpose), " ")
-				}
-				ui.Row().Key(i).Style(style.MaxWidth(width), style.MinWidth(0), style.Gap(gapTight)).Children(func() {
-					disclosureIcon(groupToolIcons[category], accent)
-					text := ui.Text(purpose).Style(style.FontSize(fsTool), style.TextColor(ink), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0))
-					uikit.Tooltip(text, purpose)
-				})
+	accent := a.currentPalette().accent
+	layout := &toolGroupHeaderLayout{}
+	ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.AlignSelf(style.Stretch)).Placer(layout).Children(func() {
+		for i := summary.latestReady; i >= 0 && layout.n < len(layout.previews); i-- {
+			m := messages[i]
+			if !toolGroupPreviewReady(m, toolState(m)) {
+				continue
 			}
-		}).Style(style.FontSize(fsTool), style.MaxLines(1), style.MinWidth(0))
+			category := toolGroupCategory(readGrepGroupName(m))
+			purpose := ""
+			if i < len(entries) {
+				purpose = entries[i].purpose
+			} else if purpose = toolPurpose(m, nil); purpose == "" {
+				purpose = toolPurpose(m, parseToolArgs(str(m, "args")))
+			}
+			if purpose == "" {
+				purpose = locales.Text(groupPurposeFallbacks[category])
+			}
+			if strings.ContainsAny(purpose, "\r\n\u2028\u2029") {
+				purpose = strings.Join(strings.Fields(purpose), " ")
+			}
+			layout.previews[layout.n] = ui.Row().Key(i).Style(style.MinWidth(0), style.Gap(gapTight)).Children(func() {
+				disclosureIcon(groupToolIcons[category], accent)
+				text := ui.Text(purpose).Style(style.FontSize(fsTool), style.TextColor(ink), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0))
+				uikit.Tooltip(text, purpose)
+			})
+			layout.n++
+		}
+		caret := "chevron"
+		if open {
+			caret = "chevrondown"
+		}
+		layout.caret = iconGlyph(caret, sizeCaretGroupCard).Style(style.TextColor(ink))
+		if summary.allTrimmed {
+			layout.trimmed = neutralChip(locales.Text(fastCompactChip))
+		}
+	})
+}
+
+// Fit a prefix of the previews, then put the caret after its actual end, not
+// at the end of the width reserved for text. The button owns the full hit area.
+type toolGroupHeaderLayout struct {
+	previews       [toolGroupPreviewLimit]ui.Element
+	n              int
+	caret, trimmed ui.Element
+}
+
+// The header fills the fixed-height button; it never asks for intrinsic size.
+func (*toolGroupHeaderLayout) ContentSize() (float32, float32) { return 0, 0 }
+
+func (l *toolGroupHeaderLayout) Place(w, h float32) {
+	room := max(0, w-sizeCaretGroupCard)
+	var chipW, chipH float32
+	if l.trimmed.Valid() {
+		chipW, chipH = l.trimmed.MeasureWithin(room, h)
+		room = max(0, room-chipW-gapTight)
 	}
-	ui.Textf(locales.Text("%d 个工具"), summary.count).Style(style.FontSize(fsTiny), style.TextColor(ink), style.NoWrap(true), style.NoShrink(true))
-	if summary.allTrimmed {
-		neutralChip(locales.Text(fastCompactChip)).Style(style.NoShrink(true))
+	limit := room
+	if l.n > 1 {
+		limit *= 0.45 // A long description must not take the whole row.
 	}
-	caret := "chevron"
-	if open {
-		caret = "chevrondown"
+	x, gap := float32(0), float32(0)
+	shown := 0
+	for _, preview := range l.previews[:l.n] {
+		pw, ph := preview.MeasureWithin(limit, h)
+		if pw <= 0 || x+gap+pw > room {
+			break
+		}
+		x += gap
+		preview.Hidden(false)
+		preview.Place(x, (h-ph)/2, pw, ph)
+		x += pw
+		gap = gapInline
+		shown++
 	}
-	iconGlyph(caret, sizeCaretGroupCard).Style(style.TextColor(ink), style.NoShrink(true))
+	for _, preview := range l.previews[shown:l.n] {
+		preview.Hidden(true)
+	}
+	l.caret.Place(x, (h-sizeCaretGroupCard)/2, sizeCaretGroupCard, sizeCaretGroupCard)
+	if l.trimmed.Valid() {
+		l.trimmed.Place(x+sizeCaretGroupCard+gapTight, (h-chipH)/2, chipW, chipH)
+	}
 }

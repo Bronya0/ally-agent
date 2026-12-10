@@ -154,8 +154,8 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 		c.DisableAnimations()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.chatMessages(conv, 0) })
 	}, 800, 400)
-	if tt.HasText(groupPurposeFallbacks[0]) || !tt.HasExactText(fmt.Sprintf(locales.Text("%d 个工具"), 1)) {
-		t.Fatalf("a pending group should show its count without a temporary description: %v", tt.Texts())
+	if tt.HasText(groupPurposeFallbacks[0]) || tt.HasExactText(fmt.Sprintf(locales.Text("%d 个工具"), 1)) {
+		t.Fatalf("a pending group should not show a count or temporary description: %v", tt.Texts())
 	}
 	emit("tool:update", "first", "read", `{"purpose":"检查配置入口","files":`)
 	tt.Frame()
@@ -222,8 +222,8 @@ func TestGroupHeaderDoesNotGoBlankWhenLatestPurposeIsTooWide(t *testing.T) {
 	emit("next", long, false)
 	tt.Frame()
 	tt.Resize(240, 400)
-	if !tt.HasExactText(strings.TrimSpace(long)) || !tt.HasExactText(earlier) || !tt.HasExactText(fmt.Sprintf(locales.Text("%d 个工具"), 2)) {
-		t.Fatalf("the wide description crowded out a preview or the group count: %v", tt.Texts())
+	if !tt.HasExactText(strings.TrimSpace(long)) || !tt.HasExactText(earlier) || tt.HasExactText(fmt.Sprintf(locales.Text("%d 个工具"), 2)) {
+		t.Fatalf("the wide description crowded out a preview or showed the group count: %v", tt.Texts())
 	}
 	if err := tt.Click("读取分组 overflow-readgroup-0"); err != nil {
 		t.Fatal(err)
