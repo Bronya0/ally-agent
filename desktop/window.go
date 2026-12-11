@@ -4,6 +4,7 @@ package desktop
 import (
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 func (a *desktop) view() {
 	c := ui.Current()
 	a.route = ui.NewSignal(a.routeSnapshot())
-	a.viewTabs.set(slices.Clone(a.tabs))
+	a.viewTabs = viewData[[]*conversation]{value: ui.NewSignalFunc(slices.Clone(a.tabs), nil)}
 	a.viewPrefs = a.viewPrefsSnapshot()
 	c.SetTheme(a.theme())
 	ui.Watch(a.viewRevision("theme").Get, func(_, _ uint64) { c.SetTheme(a.theme()) })
@@ -86,7 +87,8 @@ func (a *desktop) view() {
 		if route.ready && route.page == "chat" && route.fullscreen == nil && route.explorer {
 			fileRevision.Get()
 			if a.activeFile() != nil {
-				top += fileEditorToolbarHeight
+				// An editor pane stacks its document tabs above its toolbar.
+				top += editorTabStripHeight + fileEditorToolbarHeight
 			}
 		}
 		return top
@@ -174,20 +176,93 @@ func (a *desktop) pageScroller(pane pagePane) ui.Element {
 	return ui.ScrollView().TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0))
 }
 
-// chatPage hosts the conversation column plus the optional explorer.
+// chatPage hosts the conversation, optional explorer tree and one or more editor groups.
+func (a *desktop) editorLayoutView(root string, node *editorLayoutNode) {
+	if node == nil {
+		return
+	}
+	state := a.editorStates[workspaceKey(root)]
+	if state == nil {
+		a.editorLayoutNodeView(root, node)
+		return
+	}
+	// One registration for the whole area: a chord belongs to the window, and the
+	// active pane's document is the one it saves.
+	ui.Shortcut(ui.Cmd, ui.KeyS, a.saveFile)
+	if state.PaneDragRevision == nil {
+		state.PaneDragRevision = ui.NewSignal(uint64(0))
+	}
+	layoutView := ui.Column().Key("editor-layout-root-"+workspaceKey(root)).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	ui.Watch(state.PaneDragRevision.Get, func(_, _ uint64) { layoutView.Repaint() })
+	if state.GroupBounds == nil {
+		state.GroupBounds = map[int]func() ui.Rect{}
+	} else {
+		clear(state.GroupBounds)
+	}
+	layoutView.Children(func() { a.editorLayoutNodeView(root, node) })
+	state.LayoutBounds = layoutView.Bounds
+	if state.PaneDrag.Active {
+		a.resolveEditorPaneDrag(state)
+	}
+	layoutView.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if !state.PaneDrag.Active || !state.PaneDrag.Drop {
+			return
+		}
+		zone := r
+		switch state.PaneDrag.Direction {
+		case splitLeft:
+			zone.W *= 0.25
+		case splitRight:
+			zone.X += zone.W * 0.75
+			zone.W *= 0.25
+		case splitUp:
+			zone.H *= 0.25
+		case splitDown:
+			zone.Y += zone.H * 0.75
+			zone.H *= 0.25
+		}
+		theme := p.Theme()
+		fill := theme.Resolve(theme.Background).Mix(theme.Resolve(theme.Accent), 0.38)
+		p.Fill(zone, fill, 4)
+	})
+}
+
+func (a *desktop) editorLayoutNodeView(root string, node *editorLayoutNode) {
+	if node == nil {
+		return
+	}
+	if node.leaf() {
+		a.editorGroupView(root, node.Group)
+		return
+	}
+	key := fmt.Sprintf("editor-layout-%s-%d", workspaceKey(root), node.ID)
+	first := func() { a.editorLayoutNodeView(root, node.First) }
+	second := func() { a.editorLayoutNodeView(root, node.Second) }
+	size, commit := uikit.Bind(&node.SplitSize)
+	vertical := node.Direction == splitDown || node.Direction == splitUp
+	if vertical {
+		ui.SplitVertical(size, first, second).Limits(ui.SplitLimits{FirstMin: 180, FirstMax: 1200}).Key(key).
+			Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).OnChange(commit)
+		return
+	}
+	ui.Split(size, first, second).Limits(ui.SplitLimits{FirstMin: 220, FirstMax: 1400}).Key(key).
+		Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).OnChange(commit)
+}
+
 func (a *desktop) chatPage(width float32) {
 	chat := func() { a.chatColumn(width) }
-	if !a.explorer || a.current() == nil {
+	t := a.current()
+	if !a.explorer || t == nil {
 		chat()
 		return
 	}
 	if a.prefs.TreeWidth < 150 || a.prefs.TreeWidth > 600 {
 		a.prefs.TreeWidth = 270
 	}
-	// Split sizes its first pane. RTL places that pane on the right; each
-	// pane restores the application's text direction before building content.
+	root := t.Workspace
+	// Split sizes its first pane. RTL places the explorer on the right; restore
+	// normal direction in the content pane before splitting chat and editors.
 	ui.Column().Key("explorer-layout").Direction(ui.RightToLeft).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-
 		widthValue, commit := uikit.Bind(&a.prefs.TreeWidth)
 		ui.Split(widthValue, func() {
 			ui.Column().Direction(ui.LeftToRight).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -195,13 +270,34 @@ func (a *desktop) chatPage(width float32) {
 				a.fileInfoDialog()
 			})
 		}, func() {
-			ui.Column().Direction(ui.LeftToRight).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-				a.viewRegion("active-file", func() {
-					if file := a.activeFile(); file != nil {
-						a.fileEditor(file)
-					} else {
+			ui.Column().Key("chat-editor-area").Direction(ui.LeftToRight).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+				// The shell decides whether chat or editors show; the editor area
+				// rebuilds on its own when only the selected document changes, so a
+				// click inside an editor never rebuilds the transcript.
+				a.viewRegion("editor-layout", func() {
+					if !a.hasEditorFiles(root) {
 						chat()
+						return
 					}
+					state := a.editorState(root)
+					editorArea := func() {
+						ui.Column().Key("editor-area").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+							a.viewRegion("active-file", func() { a.editorLayoutView(root, state.Layout) })
+						})
+					}
+					if state.ChatVisible {
+						chatWidth, commitChat := uikit.Bind(&state.ChatWidth)
+						ui.Split(chatWidth, func() {
+							ui.Column().Key("chat-pane").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(chat)
+						}, editorArea).Limits(ui.SplitLimits{FirstMin: 320, FirstMax: 1000}).Key("chat-file-split").
+							Style(s.Width(s.Fill), s.Height(s.Fill)).OnChange(commitChat)
+						return
+					}
+					if state.ChatOnly {
+						chat()
+						return
+					}
+					editorArea()
 				})
 			})
 		}).Limits(ui.SplitLimits{FirstMin: 150, FirstMax: 600}).Key("explorer-split").
@@ -218,10 +314,16 @@ func (a *desktop) chatColumn(width float32) {
 		emptyState(locales.Text("还没有会话"), locales.Text("选择或创建一个工作区开始对话"), a.secondaryInk())
 		return
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+	chatView := ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 {
+			activateChatContent(a.editorStates[workspaceKey(t.Workspace)], true)
+		}
+	})
+	chatView.Children(func() {
 		a.chatMessages(t, width)
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(chatMaxWidth), s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
 			a.composer(t)
 		})
 	})
+	activateChatContent(a.editorStates[workspaceKey(t.Workspace)], chatView.FocusWithin())
 }

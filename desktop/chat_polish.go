@@ -178,22 +178,32 @@ func (a *desktop) globalShortcuts() {
 			}
 			a.openChatSearch(a.current())
 		})
-	ui.
-		// Escape closes the find bar, and cancels the run otherwise. It has to be one
-		// registration: the window keeps only the first handler of a chord, so a
-		// separate Escape here would swallow the cancel.
-		Shortcut(0, ui.KeyEscape, func() {
-			if a.mermaidFullscreen != nil {
-				a.mermaidFullscreen = nil
-				a.publishRoute()
-				return
-			}
-			if t := a.current(); t != nil && a.page == "chat" && t.uiState().Search.Open.Peek() {
-				a.closeChatSearch(t)
-				return
-			}
-			a.cancelConversation(a.current())
-		})
+	// Escape belongs to the visible editor when it is the selected single-pane
+	// target; registering it globally would swallow editor actions such as closing
+	// its find bar. In chat, close transcript search first, then cancel the run.
+	escapeToEditor := false
+	if t := a.current(); t != nil && a.page == "chat" && a.explorer {
+		state := a.editorStates[workspaceKey(t.Workspace)]
+		escapeToEditor = state != nil && a.hasEditorFiles(t.Workspace) && !state.ChatOnly
+	}
+	if !escapeToEditor {
+		ui.
+			// Escape closes the find bar, and cancels the run otherwise. It has to be one
+			// registration: the window keeps only the first handler of a chord, so a
+			// separate Escape here would swallow the cancel.
+			Shortcut(0, ui.KeyEscape, func() {
+				if a.mermaidFullscreen != nil {
+					a.mermaidFullscreen = nil
+					a.publishRoute()
+					return
+				}
+				if t := a.current(); t != nil && a.page == "chat" && t.uiState().Search.Open.Peek() {
+					a.closeChatSearch(t)
+					return
+				}
+				a.cancelConversation(a.current())
+			})
+	}
 	ui.Shortcut(ui.Ctrl, ui.KeyTab, func() {
 		if len(a.tabs) > 0 {
 			a.activateWorkspaceTab((a.active + 1) % len(a.tabs))

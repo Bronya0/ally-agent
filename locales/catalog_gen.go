@@ -1704,13 +1704,13 @@ func (msgs Messages) UiA376cd33d914() string {
 	return Catalog.Format(msgs.locale, "ui_a376cd33d914", nil)
 }
 
-// Ui040563c9c5bb says "Markdown preview exceeds the 2 MB limit, you can use \"System Open\" to view the full text."
+// Ui040563c9c5bb says "Markdown previews over %d KiB are not shown here; use \"Open with system app\" to read the full text."
 // in the language the app shows.
 func Ui040563c9c5bb() string {
 	return i18n.Say(func(l string) string { return In(l).Ui040563c9c5bb() })
 }
 
-// Ui040563c9c5bb says "Markdown preview exceeds the 2 MB limit, you can use \"System Open\" to view the full text."
+// Ui040563c9c5bb says "Markdown previews over %d KiB are not shown here; use \"Open with system app\" to read the full text."
 // in the language of msgs.
 func (msgs Messages) Ui040563c9c5bb() string {
 	return Catalog.Format(msgs.locale, "ui_040563c9c5bb", nil)
@@ -20050,4 +20050,196 @@ func UiAgentModelReasoning() string {
 // in the language of msgs.
 func (msgs Messages) UiAgentModelReasoning() string {
 	return Catalog.Format(msgs.locale, "ui_agent_model_reasoning", nil)
+}
+
+// Ui1032c313fd28 says "Split editor"
+// in the language the app shows.
+func Ui1032c313fd28() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1032c313fd28() })
+}
+
+// Ui1032c313fd28 says "Split editor"
+// in the language of msgs.
+func (msgs Messages) Ui1032c313fd28() string {
+	return Catalog.Format(msgs.locale, "ui_1032c313fd28", nil)
+}
+
+// UiE9bca1f6e8df says "Close editor group"
+// in the language the app shows.
+func UiE9bca1f6e8df() string {
+	return i18n.Say(func(l string) string { return In(l).UiE9bca1f6e8df() })
+}
+
+// UiE9bca1f6e8df says "Close editor group"
+// in the language of msgs.
+func (msgs Messages) UiE9bca1f6e8df() string {
+	return Catalog.Format(msgs.locale, "ui_e9bca1f6e8df", nil)
+}
+
+// Ui5c877c274f87 says "Choose a file to start editing"
+// in the language the app shows.
+func Ui5c877c274f87() string {
+	return i18n.Say(func(l string) string { return In(l).Ui5c877c274f87() })
+}
+
+// Ui5c877c274f87 says "Choose a file to start editing"
+// in the language of msgs.
+func (msgs Messages) Ui5c877c274f87() string {
+	return Catalog.Format(msgs.locale, "ui_5c877c274f87", nil)
+}
+
+// Ui859532e5a650 says "Only one embedded preview can be shown per workspace; select this editor group to view it."
+// in the language the app shows.
+func Ui859532e5a650() string {
+	return i18n.Say(func(l string) string { return In(l).Ui859532e5a650() })
+}
+
+// Ui859532e5a650 says "Only one embedded preview can be shown per workspace; select this editor group to view it."
+// in the language of msgs.
+func (msgs Messages) Ui859532e5a650() string {
+	return Catalog.Format(msgs.locale, "ui_859532e5a650", nil)
+}
+
+// UiEditorLayout says "Layout"
+// in the language the app shows.
+func UiEditorLayout() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorLayout() })
+}
+
+// UiEditorLayout says "Layout"
+// in the language of msgs.
+func (msgs Messages) UiEditorLayout() string {
+	return Catalog.Format(msgs.locale, "ui_editor_layout", nil)
+}
+
+// UiEditorLayoutTip says "Editor layout"
+// in the language the app shows.
+func UiEditorLayoutTip() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorLayoutTip() })
+}
+
+// UiEditorLayoutTip says "Editor layout"
+// in the language of msgs.
+func (msgs Messages) UiEditorLayoutTip() string {
+	return Catalog.Format(msgs.locale, "ui_editor_layout_tip", nil)
+}
+
+// UiEditorFullwidth says "Full-width editor"
+// in the language the app shows.
+func UiEditorFullwidth() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorFullwidth() })
+}
+
+// UiEditorFullwidth says "Full-width editor"
+// in the language of msgs.
+func (msgs Messages) UiEditorFullwidth() string {
+	return Catalog.Format(msgs.locale, "ui_editor_fullwidth", nil)
+}
+
+// UiEditorChatSplit says "Chat and editor side by side"
+// in the language the app shows.
+func UiEditorChatSplit() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorChatSplit() })
+}
+
+// UiEditorChatSplit says "Chat and editor side by side"
+// in the language of msgs.
+func (msgs Messages) UiEditorChatSplit() string {
+	return Catalog.Format(msgs.locale, "ui_editor_chat_split", nil)
+}
+
+// UiEditorReturn says "Return to editor"
+// in the language the app shows.
+func UiEditorReturn() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorReturn() })
+}
+
+// UiEditorReturn says "Return to editor"
+// in the language of msgs.
+func (msgs Messages) UiEditorReturn() string {
+	return Catalog.Format(msgs.locale, "ui_editor_return", nil)
+}
+
+// UiEditorChatOnly says "Show chat only"
+// in the language the app shows.
+func UiEditorChatOnly() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorChatOnly() })
+}
+
+// UiEditorChatOnly says "Show chat only"
+// in the language of msgs.
+func (msgs Messages) UiEditorChatOnly() string {
+	return Catalog.Format(msgs.locale, "ui_editor_chat_only", nil)
+}
+
+// UiEditorChatToggle says "Toggle conversation view"
+// in the language the app shows.
+func UiEditorChatToggle() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorChatToggle() })
+}
+
+// UiEditorChatToggle says "Toggle conversation view"
+// in the language of msgs.
+func (msgs Messages) UiEditorChatToggle() string {
+	return Catalog.Format(msgs.locale, "ui_editor_chat_toggle", nil)
+}
+
+// UiEditorSplitTrigger says "Split"
+// in the language the app shows.
+func UiEditorSplitTrigger() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorSplitTrigger() })
+}
+
+// UiEditorSplitTrigger says "Split"
+// in the language of msgs.
+func (msgs Messages) UiEditorSplitTrigger() string {
+	return Catalog.Format(msgs.locale, "ui_editor_split_trigger", nil)
+}
+
+// UiEditorSplitLeft says "Split Left"
+// in the language the app shows.
+func UiEditorSplitLeft() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorSplitLeft() })
+}
+
+// UiEditorSplitLeft says "Split Left"
+// in the language of msgs.
+func (msgs Messages) UiEditorSplitLeft() string {
+	return Catalog.Format(msgs.locale, "ui_editor_split_left", nil)
+}
+
+// UiEditorSplitRight says "Split Right"
+// in the language the app shows.
+func UiEditorSplitRight() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorSplitRight() })
+}
+
+// UiEditorSplitRight says "Split Right"
+// in the language of msgs.
+func (msgs Messages) UiEditorSplitRight() string {
+	return Catalog.Format(msgs.locale, "ui_editor_split_right", nil)
+}
+
+// UiEditorSplitUp says "Split Up"
+// in the language the app shows.
+func UiEditorSplitUp() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorSplitUp() })
+}
+
+// UiEditorSplitUp says "Split Up"
+// in the language of msgs.
+func (msgs Messages) UiEditorSplitUp() string {
+	return Catalog.Format(msgs.locale, "ui_editor_split_up", nil)
+}
+
+// UiEditorSplitDown says "Split Down"
+// in the language the app shows.
+func UiEditorSplitDown() string {
+	return i18n.Say(func(l string) string { return In(l).UiEditorSplitDown() })
+}
+
+// UiEditorSplitDown says "Split Down"
+// in the language of msgs.
+func (msgs Messages) UiEditorSplitDown() string {
+	return Catalog.Format(msgs.locale, "ui_editor_split_down", nil)
 }

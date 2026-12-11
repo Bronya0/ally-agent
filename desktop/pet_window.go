@@ -287,9 +287,9 @@ func (a *desktop) rewardPet(activity string, now time.Time) {
 func (a *desktop) petView() {
 	c := ui.Current()
 	c.Root().Style(s.Background(s.Transparent))
-	reduceMotion := c.Preferences().ReduceMotion
 	pet := ui.Column().Key("pet-character").Style(s.Width(s.Fill), s.Height(s.Fill)).Label(locales.Text("桌面宠物")).Draw(func(p *ui.Painter, r ui.Rect) {
-		a.paintAvatar(p, r, reduceMotion, a.avatarAnimationEnabled(avatarOnPet))
+		// Read at paint: the pet redraws as the preference changes.
+		a.paintAvatar(p, r, ui.Untrack(c.Preferences).ReduceMotion, a.avatarAnimationEnabled(avatarOnPet))
 	})
 	pet.ContextMenu(a.petContextMenu)
 	pet.Children(func() {

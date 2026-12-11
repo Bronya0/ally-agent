@@ -82,6 +82,16 @@ type workspaceFile struct {
 	// MD holds the native markdown preview state so a re-render keeps the
 	// parse and layout it already did.
 	MD *markdown.Options
+	// PreviewScroll keeps a preview's reading position: switching documents and
+	// coming back must not jump to the top.
+	PreviewScroll *ui.ScrollState
+	// mdSource caches the preview text of one buffer revision, so a rebuild does
+	// not copy the whole document again.
+	mdSourceBuffer  *editor.Buffer
+	mdSourceVersion uint64
+	mdSourceText    string
+	// mdThemeKey names the palette and font sizes MD was configured for.
+	mdThemeKey string
 }
 
 type desktop struct {
@@ -226,7 +236,10 @@ type desktop struct {
 	explorer                                            bool
 	startupError                                        string
 	files                                               []backend.FileEntry
-	workspaceFiles                                      map[string]*workspaceFile
+	workspaceFiles                                      map[string]*workspaceFile // currently selected file by workspace
+	editorDocumentsByWorkspace                          map[string]map[string]*workspaceFile
+	editorStates                                        map[string]*workspaceEditorState
+	editorFileLoads                                     map[string]*pendingEditorFileLoad
 	workspacePreview                                    workspacePreviewLifecycle
 	media                                               workspaceMediaState
 	mediaPlayback                                       map[string]*workspaceMediaState
@@ -1432,22 +1445,17 @@ func (a *desktop) openFile(path string) {
 	if workspaceFileKindForPath(path).hasMediaPlayer() {
 		a.media.ensureMode()
 	}
-	if old := a.workspaceFiles[workspaceKey(root)]; old != nil {
-		if old.Path == path {
-			// A pending switch must not replace the file the user just chose again.
-			a.workspacePreview.cancelLoad(root)
-			return
+	state := a.editorState(root)
+	state.ChatOnly = false
+	group := a.editorGroupIndex(root)
+	if file := a.editorDocument(root, path); file != nil {
+		if existingGroup := a.editorGroupContaining(root, file.Path); existingGroup >= 0 {
+			group = existingGroup
 		}
-		if old.Saving {
-			a.notify(locales.Text("文件正在保存，请稍后打开其他文件"))
-			return
-		}
-		if old.Editor.Buffer.Modified() {
-			a.confirmDiscardFile(root, old, func() { a.loadFileReplacing(root, path, old, true) })
-			return
-		}
+		a.selectEditorDocument(root, file.Path, group, true)
+		return
 	}
-	a.loadFileReplacing(root, path, a.workspaceFiles[workspaceKey(root)], false)
+	a.loadWorkspaceFile(root, path, nil, false, group)
 }
 
 func workspaceKey(root string) string { return strings.ToLower(filepath.Clean(root)) }
@@ -1457,13 +1465,24 @@ func (a *desktop) activeFile() *workspaceFile {
 	if t == nil {
 		return nil
 	}
-	return a.workspaceFiles[workspaceKey(t.Workspace)]
+	key := workspaceKey(t.Workspace)
+	if state := a.editorStates[key]; state != nil {
+		group := a.editorGroupIndex(t.Workspace)
+		path := state.Groups[group].Active
+		if path == "" {
+			return nil
+		}
+		if docs := a.editorDocumentsByWorkspace[key]; docs != nil {
+			return docs[editorDocumentKey(path)]
+		}
+		return nil
+	}
+	return a.workspaceFiles[key]
 }
 
-func (a *desktop) loadFileReplacing(root, path string, expected *workspaceFile, discardConfirmed bool) {
+func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, discardConfirmed bool, group int) {
 	kind := workspaceFileKindForPath(path)
-	ctx, load := a.workspacePreview.beginLoad(root, path)
-	epoch := a.fileEpoch
+	pendingLoad, ctx := a.beginEditorFileLoad(root, path)
 	expectedVersion := uint64(0)
 	if expected != nil && expected.Editor != nil && expected.Editor.Buffer != nil {
 		expectedVersion = expected.Editor.Buffer.Version()
@@ -1522,26 +1541,26 @@ func (a *desktop) loadFileReplacing(root, path string, expected *workspaceFile, 
 				}
 				return
 			}
-			if !a.workspacePreview.finishLoad(load) {
+			if !a.finishEditorFileLoad(pendingLoad) {
 				if newFile != nil {
 					releaseWorkspaceFileValue(newFile)
 				}
 				return
 			}
-			if epoch != a.fileEpoch || a.closing {
+			if a.closing {
 				if newFile != nil {
 					releaseWorkspaceFileValue(newFile)
 				}
 				return
 			}
-			if !a.workspaceFileLoadStillCurrent(root, expected, expectedVersion, discardConfirmed) {
+			if !a.workspaceFileLoadStillCurrent(root, path, expected, expectedVersion, discardConfirmed) {
 				if newFile != nil {
 					releaseWorkspaceFileValue(newFile)
 				}
 				return
 			}
 			if previewErr != nil {
-				a.handleFileLoadError(root, path, kind, previewErr)
+				a.handleFileLoadError(root, path, kind, previewErr, group)
 				return
 			}
 			if newFile == nil {
@@ -1554,7 +1573,17 @@ func (a *desktop) loadFileReplacing(root, path string, expected *workspaceFile, 
 				newFile.Editor = &editor.State{Buffer: buffer, Font: editor.Font{Family: appFontFamily, Size: fsEditor}, Label: locales.Text("文件编辑器"), NoScrollPastEnd: true}
 				a.configureEditorAssist(root, newFile)
 			}
-			a.installWorkspaceFile(root, newFile)
+			docs := a.editorDocuments(root)
+			if expected != nil {
+				if fileNeedsWebView(expected) {
+					a.workspacePreview.cancelScheduledWorkspace(root)
+					a.workspacePreview.suspendMounted(root, newFile.Path)
+				}
+				delete(docs, editorDocumentKey(expected.Path))
+				releaseWorkspaceFileValue(expected)
+			}
+			docs[editorDocumentKey(newFile.Path)] = newFile
+			a.openLoadedEditorDocument(root, newFile.Path, group)
 
 			if !kind.isPreviewOnly() {
 				// Display the file before preparing completions and symbols. The
@@ -1572,8 +1601,9 @@ func (a *desktop) loadFileReplacing(root, path string, expected *workspaceFile, 
 	}()
 }
 
-func (a *desktop) workspaceFileLoadStillCurrent(root string, expected *workspaceFile, version uint64, discardConfirmed bool) bool {
-	if a.workspaceFiles[workspaceKey(root)] != expected {
+func (a *desktop) workspaceFileLoadStillCurrent(root, path string, expected *workspaceFile, version uint64, discardConfirmed bool) bool {
+	current := a.editorDocument(root, path)
+	if current != expected {
 		return false
 	}
 	if expected == nil {
@@ -1629,10 +1659,10 @@ func (a *desktop) refreshWorkspaceFile(file *workspaceFile) {
 		return
 	}
 	if file.Editor.Buffer.Modified() {
-		a.confirmDiscardFile(root, file, func() { a.loadFileReplacing(root, file.Path, file, true) })
+		a.confirmDiscardFile(root, file, func() { a.loadWorkspaceFile(root, file.Path, file, true, a.editorGroupIndex(root)) })
 		return
 	}
-	a.loadFileReplacing(root, file.Path, file, false)
+	a.loadWorkspaceFile(root, file.Path, file, false, a.editorGroupIndex(root))
 }
 
 func (a *desktop) closeFile() {
@@ -1644,32 +1674,27 @@ func (a *desktop) closeFile() {
 }
 
 func (a *desktop) closeWorkspaceFile(root string) {
-	a.workspacePreview.cancelLoad(root)
-	file := a.workspaceFiles[workspaceKey(root)]
-	if file == nil {
-		return
-	}
-	if file.Saving {
-		a.notify(locales.Text("文件正在保存，请稍后关闭"))
-		return
-	}
-	close := func() { a.releaseWorkspaceFile(root) }
-	if file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
-		a.confirmDiscardFile(root, file, close)
-	} else {
-		close()
+	for _, file := range a.editorDocuments(root) {
+		a.closeEditorDocumentEverywhere(root, file)
 	}
 }
 
 func (a *desktop) saveFile() {
 	t := a.current()
 	file := a.activeFile()
-	if t == nil || file == nil || file.Editor == nil || file.Editor.Buffer == nil || workspaceFileKindForPath(file.Path).isPreviewOnly() || file.Saving || !file.Editor.Buffer.Modified() {
+	if t == nil || file == nil {
+		return
+	}
+	a.saveWorkspaceFile(t.Workspace, file)
+}
+
+func (a *desktop) saveWorkspaceFile(root string, file *workspaceFile) {
+	if file == nil || file.Editor == nil || file.Editor.Buffer == nil || workspaceFileKindForPath(file.Path).isPreviewOnly() || file.Saving || !file.Editor.Buffer.Modified() {
 		return
 	}
 	text := file.Editor.Buffer.String()
 	file.Saving = true
-	req := backend.SaveWorkspaceFileRequest{Workspace: t.Workspace, Path: file.Path, Version: file.Version, Content: text}
+	req := backend.SaveWorkspaceFileRequest{Workspace: root, Path: file.Path, Version: file.Version, Content: text}
 	go func() {
 		result, err := a.core.SaveWorkspaceFile(req)
 		a.win.Update(func() {

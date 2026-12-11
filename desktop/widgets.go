@@ -413,8 +413,11 @@ func textArea(id, name, placeholder string, value *string, height float32) ui.El
 
 // tabStrip keeps where a strip is scrolled and the gesture for drag-to-pan tabs.
 type tabStrip struct {
-	scroll  *ui.ScrollState
-	gesture uikit.TabGesture
+	scroll      *ui.ScrollState
+	gesture     uikit.TabGesture
+	pressID     string
+	positions   []tabPosition
+	reorderFrom string
 }
 
 // tabWheelStep scales a wheel's notches along a strip: a notch moves a page
@@ -460,6 +463,10 @@ func tabScroller(s *tabStrip) ui.Element {
 
 // tabStripOf is the strip known by id. It lives on the desktop so two strips,
 // or two windows in a test, never share a place.
+func (s *tabStrip) dragActive() bool {
+	return s != nil && (s.reorderFrom != "" || s.gesture.Panning)
+}
+
 func (a *desktop) tabStripOf(id string) *tabStrip {
 	if a.tabStrips == nil {
 		a.tabStrips = map[string]*tabStrip{}
@@ -729,7 +736,7 @@ func footerBadge(id, name, value string, color style.Color, tip string, action f
 	b.Children(func() {
 		ui.Row().Style(style.Gap(gapTight)).Children(func() {
 
-			ui.Box().Style(style.Padding(1, 4), style.Radius(6), style.Background(c.Theme().Surface.Mix(color, 0.18))).Children(func() {
+			ui.Box().Style(style.Padding(1, 4), style.Radius(6), style.Background(ui.Untrack(c.Theme).Surface.Mix(color, 0.18))).Children(func() {
 				ui.Text(name).Style(style.FontSize(fsTiny), style.FontWeight(style.Bold), style.TextColor(color))
 			})
 			ui.Text(value).Style(style.FontSize(fsTiny), style.FontWeight(style.Bold), style.TextColor(uikit.SecondaryInk(ink)))

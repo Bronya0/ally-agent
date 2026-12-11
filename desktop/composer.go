@@ -55,7 +55,7 @@ func (a *desktop) composer(t *conversation) {
 			draft := t.draftValue()
 			input := ui.TextAreaBase(draft).Placeholder(locales.Text(composerHint)).Lines(1, 24)
 			input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).
-				Style(style.MinHeight(58), style.MaxHeight(576), style.Padding(c.Theme().Space(1.5), c.Theme().Space(2.5)), style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Radius(radiusControl), style.Background(p.bg), style.Grow(1), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Focused(style.BorderColor(p.line.Mix(p.accent, 0.35))), uikit.ColorTransition()).Disabled(a.closing)
+				Style(style.MinHeight(58), style.MaxHeight(576), style.Padding(ui.Untrack(c.Theme).Space(1.5), ui.Untrack(c.Theme).Space(2.5)), style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Radius(radiusControl), style.Background(p.bg), style.Grow(1), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Focused(style.BorderColor(p.line.Mix(p.accent, 0.35))), uikit.ColorTransition()).Disabled(a.closing)
 			over := ui.NewSignal(false)
 			input.OnFileDrop(func(paths []string) { a.dropAttachments(t, paths) }).OnFileDragOver(over.Set).
 				Style(style.Dynamic(func() style.Attr {
@@ -972,7 +972,7 @@ func (a *desktop) modelSelector(t *conversation) {
 				for i, part := range [...]struct{ mark, name string }{{"◆", locales.Text("主代理")}, {"↳", locales.Text("子代理")}} {
 					item := uikit.MenuItem(m, i, part.mark+"  "+part.name, uikit.MenuItemOptions{}, a.secondaryInk()).
 						KeepOpen().Label(part.name).Checked(func() bool { return section.Get() == i }).OnClick(func() { section.Set(i) })
-					item.Style(style.Basis(0), style.Grow(1), style.MinWidth(0), style.Checked(style.Background(uikit.SelectedFill(ui.Current().Theme().Accent)), style.TextColor(style.Palette.Accent)))
+					item.Style(style.Basis(0), style.Grow(1), style.MinWidth(0), style.Checked(style.Background(uikit.SelectedFill(ui.Untrack(ui.Current().Theme).Accent)), style.TextColor(style.Palette.Accent)))
 				}
 			})
 			ui.Show(func() bool { return section.Get() == 1 }, func() {

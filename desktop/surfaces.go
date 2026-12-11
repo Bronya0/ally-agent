@@ -107,7 +107,7 @@ func pillDot(tone pillTone) ui.Element {
 // instead of reusing the deeper ink required for readable status labels.
 func pillDotColor(tone pillTone) s.Color {
 	c := ui.Current()
-	if c.Theme().Dark {
+	if ui.Untrack(c.Theme).Dark {
 		return pillColor(tone)
 	}
 	switch tone {

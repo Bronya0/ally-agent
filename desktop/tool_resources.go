@@ -48,7 +48,7 @@ func toolCodeLines(text, path string, ink ...s.Color) {
 	base := uikit.SecondaryInk(ink)
 	size := readingCodeSize
 	if path == "" {
-		base = terminalOutputInk(c.Theme(), ink...)
+		base = terminalOutputInk(ui.Untrack(c.Theme), ink...)
 		size = terminalOutputSize
 	}
 	spans := codeSpansWithBase(text, path, base)
@@ -85,7 +85,7 @@ func codeSpans(text, path string, ink ...s.Color) []ui.Span {
 func codeSpansWithBase(text, path string, base s.Color) []ui.Span {
 	c := ui.Current()
 	for _, entry := range highlightCache {
-		if entry.text == text && entry.path == path && entry.dark == c.Theme().Dark && entry.accent == s.Palette.Accent && entry.base == base {
+		if entry.text == text && entry.path == path && entry.dark == ui.Untrack(c.Theme).Dark && entry.accent == s.Palette.Accent && entry.base == base {
 			return entry.spans
 		}
 	}
@@ -110,7 +110,7 @@ func codeSpansWithBase(text, path string, base s.Color) []ui.Span {
 		highlightCache[len(highlightCache)-1] = highlightCacheEntry{}
 		highlightCache = highlightCache[:len(highlightCache)-1]
 	}
-	highlightCache = append(highlightCache, highlightCacheEntry{text: text, path: path, dark: c.Theme().Dark, accent: s.Palette.Accent, base: base, spans: spans, bytes: size})
+	highlightCache = append(highlightCache, highlightCacheEntry{text: text, path: path, dark: ui.Untrack(c.Theme).Dark, accent: s.Palette.Accent, base: base, spans: spans, bytes: size})
 	highlightCacheBytes += size
 	return spans
 }
@@ -605,22 +605,23 @@ func diffLine(text string, changed bool, number int, ink ...s.Color) {
 	if body == "" {
 		body = " "
 	}
-	fill, color := diffColors(c.Theme(), changed, marker == "-", ink...)
-
-	// 记号独立成列放在行号左边：记号列和行号列宽度固定，上下文行也画一个空格占位，
-	// 所以三列始终对齐；列间留固定间距，记号不再和行号、代码粘在一起。
-	// 三列用同一行高，行高加内边距正好等于最小行高，文字在行底色里上下留白一致；
-	// 折行的长行会让记号和行号居中于整块，代码仍从第一行起排。
-	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.MinHeight(22), s.Padding(1, 8), s.Gap(uikit.GapTight), s.Align(s.Center), s.Background(fill)).Children(func() {
-		ui.Text(marker).Style(s.Width(diffMarkerWidth), s.NoShrink(true), s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(color)).Unselectable()
-
-		label := " "
-		if number > 0 {
-			label = strconv.Itoa(number)
-		}
-		ui.Text(label).Style(s.Width(42), s.NoShrink(true), s.TextAlign(s.End), s.Font(monoFamily), s.FontSize(fsSmall), s.FixedLineHeight(diffLineHeight), s.TextColor(uikit.SecondaryInk(ink))).Unselectable()
-
-		ui.Text(body).Style(s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(color), s.Grow(1), s.MinWidth(0)).Selectable()
+	label := " "
+	if number > 0 {
+		label = strconv.Itoa(number)
+	}
+	// The row tint depends on the active theme; rebuild only this row when the
+	// theme changes instead of capturing a one-time Window value.
+	ui.DynamicOn(c.Theme, func(theme *ui.Theme) {
+		fill, color := diffColors(theme, changed, marker == "-", ink...)
+		// 记号独立成列放在行号左边：记号列和行号列宽度固定，上下文行也画一个空格占位，
+		// 所以三列始终对齐；列间留固定间距，记号不再和行号、代码粘在一起。
+		// 三列用同一行高，行高加内边距正好等于最小行高，文字在行底色里上下留白一致；
+		// 折行的长行会让记号和行号居中于整块，代码仍从第一行起排。
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.MinHeight(22), s.Padding(1, 8), s.Gap(uikit.GapTight), s.Align(s.Center), s.Background(fill)).Children(func() {
+			ui.Text(marker).Style(s.Width(diffMarkerWidth), s.NoShrink(true), s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(color)).Unselectable()
+			ui.Text(label).Style(s.Width(42), s.NoShrink(true), s.TextAlign(s.End), s.Font(monoFamily), s.FontSize(fsSmall), s.FixedLineHeight(diffLineHeight), s.TextColor(uikit.SecondaryInk(ink))).Unselectable()
+			ui.Text(body).Style(s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(color), s.Grow(1), s.MinWidth(0)).Selectable()
+		})
 	})
 }
 

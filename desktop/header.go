@@ -29,7 +29,7 @@ func (a *desktop) headerBar() {
 	// Keep their room clear so no control sits under them, and start the drag
 	// strip beside them; the bar is zero elsewhere and in full screen.
 
-	bar := c.TitleBar().Get()
+	bar := c.TitleBar().Peek()
 	railWidth := widthRailCollapsed
 	railSpan := railWidth
 	if a.prefs.RailExpanded && !a.prefs.TopNavigation {
@@ -143,6 +143,12 @@ func (a *desktop) workspaceTabs() {
 					ui.For(a.viewTabs.get, func(tab *conversation) *conversation { return tab }, func(tab *conversation) {
 						row := tabs.Tab().OnClick(func() {
 							// Clicking the current tab also returns from other pages.
+							if a.page != "chat" || tab != a.current() {
+								a.hideFilePreview()
+							}
+							if state := a.editorStates[workspaceKey(tab.Workspace)]; state != nil && a.hasEditorFiles(tab.Workspace) {
+								state.ChatOnly = true
+							}
 							a.activateWorkspaceTab(slices.Index(a.tabs, tab))
 						}).OnDragging(func(started bool) {
 							if started {
@@ -277,7 +283,7 @@ func (a *desktop) headerActions() {
 	// The header draws these itself unless the system already shows them:
 	// macOS keeps its traffic lights, and its title bar room is never zero.
 
-	if bar := c.TitleBar().Get(); a.win != nil && bar.Height == 0 && bar.Left == 0 && bar.Right == 0 {
+	if bar := c.TitleBar().Peek(); a.win != nil && bar.Height == 0 && bar.Left == 0 && bar.Right == 0 {
 		windowAction("window-min", locales.Text("最小化"), "min", p.headerColor(), func() { a.win.Minimize() }, a.secondaryInk())
 		windowAction("window-max", locales.Text("最大化"), "max", p.headerColor(), func() {
 			if a.win.IsMaximized() {

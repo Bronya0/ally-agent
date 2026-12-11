@@ -75,8 +75,8 @@ func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 		t.Fatal("header did not open the retained editor independently of diff expansion")
 	}
 	conv.mountedChatList().ScrollToEnd()
- tt.Frame()
- if err := tt.Click("Show less"); err != nil {
+	tt.Frame()
+	if err := tt.Click("Show less"); err != nil {
 		t.Fatal(err)
 	}
 	if tt.HasText("change-29") {
@@ -137,7 +137,7 @@ func TestMultiEditFileLinkOpensItsOwnPath(t *testing.T) {
 		map[string]any{"path": "second.go", "diff": "+second"},
 	}}}
 	conv.Messages = []map[string]any{msg}
-	// Choosing the already-open second file cancels an older pending switch.
+	// Choosing an already-open file leaves another path's load independent.
 	ctx, _ := a.workspacePreview.beginLoad(conv.Workspace, "first.go")
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -148,8 +148,8 @@ func TestMultiEditFileLinkOpensItsOwnPath(t *testing.T) {
 	if err := tt.Click("second.go"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.explorer || a.activeFile() != file || ctx.Err() == nil || len(conv.uiState().ToolOpen) != 0 {
-		t.Fatal("file link did not choose its own editor or cancelled the wrong load")
+	if !a.explorer || a.activeFile() != file || ctx.Err() != nil || a.workspacePreview.pending == nil || len(conv.uiState().ToolOpen) != 0 {
+		t.Fatal("file link did not choose its own editor or preserve the independent load")
 	}
 }
 
