@@ -23,7 +23,7 @@ func muted(s string, size float32, ink ...style.Color) ui.Element {
 	return uikit.Muted(s, size, ink...)
 }
 
-var monoFamily = nativeFontFamily()
+var monoFamily = monoFontFamily
 
 // ---- Identities ----------------------------------------------------------
 
@@ -411,31 +411,13 @@ func textArea(id, name, placeholder string, value *string, height float32) ui.El
 	return uikit.TextArea(value, placeholder, height).Key(id).Label(name)
 }
 
-// tabStrip is one scrollable strip of tabs: where it shows them, and the
-// press dragging it.
-type tabPosition struct {
-	id       string
-	x, width float32
-}
-
-type tabReorderMotion struct {
-	offset    float32
-	startedAt time.Time
-	armed     bool
-}
-
+// tabStrip keeps where a strip is scrolled and the gesture for drag-to-pan tabs.
 type tabStrip struct {
-	scroll            *ui.ScrollState
-	gesture           uikit.TabGesture
-	reorderFrom       string
-	reorderTarget     string
-	reorderIndex      int
-	reorderIndexValid bool
-	pressID           string
-	pressDX           float32
-	pressDY           float32
-	positions         []tabPosition
-	reorderMotions    map[string]tabReorderMotion
+	scroll      *ui.ScrollState
+	gesture     uikit.TabGesture
+	pressID     string
+	positions   []tabPosition
+	reorderFrom string
 }
 
 // tabWheelStep scales a wheel's notches along a strip: a notch moves a page
@@ -599,8 +581,8 @@ func statusBadge(text, status string) ui.Element {
 
 // ---- Dialog scaffolding --------------------------------------------------
 
-func (a *desktop) modalCard(open *bool, width float32, build func(), onDismiss ...func()) {
-	uikit.Dialog(a.surfaceSignal(open, onDismiss...), width, func(ui.Element) { modalBody(build) })
+func (a *desktop) modalCard(open *surfaceState, width float32, build func(), onDismiss ...func()) {
+	uikit.Dialog(open.signal(onDismiss...), width, func(ui.Element) { modalBody(build) })
 }
 
 func modalBody(build func()) {
@@ -611,11 +593,17 @@ func modalBody(build func()) {
 }
 
 // formDialog pins the title and actions while only the form body scrolls.
-func (a *desktop) formDialog(open *bool, width, preferredHeight float32, title, subtitle string, body, actions func(), onClose ...func()) {
-	visible := a.surfaceSignal(open, onClose...)
-	uikit.Dialog(visible, width, func(panel ui.Element) {
-		formPanel(panel, preferredHeight, title, subtitle, func() { visible.Set(false) }, body, actions)
-	})
+func (a *desktop) formDialog(open *surfaceState, width, preferredHeight float32, title, subtitle string, body, actions func(), onClose ...func()) {
+	a.formSurface(open, width, func(panel ui.Element, close func()) {
+		formPanel(panel, preferredHeight, title, subtitle, close, body, actions)
+	}, onClose...)
+}
+
+// formSurface builds forms from the current draft when the dialog opens;
+// titles and other draft-dependent structure need not remount the overlay.
+func (a *desktop) formSurface(open *surfaceState, width float32, build func(ui.Element, func()), onClose ...func()) {
+	visible := open.signal(onClose...)
+	uikit.Dialog(visible, width, func(panel ui.Element) { build(panel, func() { visible.Set(false) }) })
 }
 
 func formPanel(panel ui.Element, preferredHeight float32, title, subtitle string, close, body, actions func()) {
@@ -699,8 +687,8 @@ func enabledBuiltinToolCount(tools []backend.ToolDefinitionSummary) int {
 
 // popoverPanel and popoverItem keep application menus consistent with the
 // selected palette instead of relying on the operating system's menu theme.
-func (a *desktop) popoverPanel(anchor ui.Element, open *bool, width float32, build func()) {
-	ui.PopoverBase(anchor, a.surfaceSignal(open), func(panel ui.Element) {
+func (a *desktop) popoverPanel(anchor ui.Element, open *surfaceState, width float32, build func()) {
+	ui.PopoverBase(anchor, open.signal(), func(panel ui.Element) {
 		popoverChrome(panel, width)
 
 		panel.Style(style.Direction(style.Vertical)).Style(uikit.PopupTransition())
@@ -755,16 +743,6 @@ func footerBadge(id, name, value string, color style.Color, tip string, action f
 		})
 	})
 	return b
-}
-
-func (a *desktop) popupFlag(key string) *bool {
-	if a.popupFlags == nil {
-		a.popupFlags = map[string]*bool{}
-	}
-	if a.popupFlags[key] == nil {
-		a.popupFlags[key] = new(bool)
-	}
-	return a.popupFlags[key]
 }
 
 func (a *desktop) linkMenu(key string, links [][2]string) {
@@ -834,37 +812,6 @@ func transcriptAction(key, label string, icons ...string) ui.Element {
 	b, text := buttonParts(key, label, btnGhost, true, icon)
 	text.Style(style.FontSize(fsTiny)).Style(style.TextColor(uikit.SecondaryInk(nil)))
 	return b.Style(style.Height(24)).Style(style.Padding(2, 4))
-}
-
-// Bind a surface's lifetime to its native open signal. The form model still
-// owns the draft; an Escape/outside dismissal can run its existing cleanup.
-func (a *desktop) surfaceSignal(open *bool, onDismiss ...func()) *ui.Signal[bool] {
-	value := ui.NewSignal(*open)
-	if a.surfaceOpen == nil {
-		a.surfaceOpen = make(map[*bool]*ui.Signal[bool])
-	}
-	a.surfaceOpen[open] = value
-	ui.OnCleanup(func() {
-		if a.surfaceOpen[open] == value {
-			delete(a.surfaceOpen, open)
-		}
-	})
-	ui.Watch(value.Get, func(show, _ bool) {
-		if !show && *open {
-			*open = false
-			if len(onDismiss) != 0 && onDismiss[0] != nil {
-				onDismiss[0]()
-			}
-		}
-	})
-	return value
-}
-
-func (a *desktop) setSurface(open *bool, show bool) {
-	*open = show
-	if value := a.surfaceOpen[open]; value != nil {
-		value.Set(show)
-	}
 }
 
 // Hover-dependent descendants use the parent's native hover and focus state.

@@ -20,9 +20,6 @@ import (
 const sshUngrouped = backend.SSHUngroupedGroup
 
 func (a *desktop) sshPageBody() {
-	if a.sshF.TestBusy == nil {
-		a.sshF.TestBusy = map[string]bool{}
-	}
 	ui.Row().Key("ssh-supported-platforms").Style(s.Gap(gapInline), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		ui.Text(locales.Text("支持的远端系统")).Style(s.FontSize(fsSmall), s.FontWeight(s.Bold))
 		accentChip("Linux")
@@ -31,19 +28,27 @@ func (a *desktop) sshPageBody() {
 	})
 	ui.Row().Style(s.Gap(gapField), s.Align(s.Center), s.Wrap(true)).Children(func() {
 
-		uikit.Input(&a.sshF.Search).Placeholder(locales.Text("搜索")).Key("ssh-search").Label(locales.Text("搜索 SSH 服务器")).Style(s.Width(200)).
-			OnChange(func() { a.touchUI("ssh-results") })
+		uikit.InputSignal(a.sshF.Search.signal()).Placeholder(locales.Text("搜索")).Key("ssh-search").Label(locales.Text("搜索 SSH 服务器")).Style(s.Width(200))
 		ui.Spacer()
 		flat(locales.Text("导入")).OnClick(func() { a.importSSH() })
-		flat(locales.Text("导出")).Disabled(len(a.sshServers) == 0).OnClick(a.openSSHExport)
+		a.viewRegion("ssh-nodes", func() {
+			flat(locales.Text("导出")).Disabled(len(a.sshServers) == 0).OnClick(a.openSSHExport)
+		})
 		flat(locales.Text("刷新")).OnClick(func() { a.refreshSSH(true) })
 		primary(locales.Text("添加")).OnClick(func() { a.openSSHEditor("", "") })
 	})
+	ui.Dynamic(func() {
+		a.viewRevision("ssh-nodes").Get()
+		a.sshNodeList(a.sshF.GroupName.Get())
+	})
+	a.viewRegion("ssh-editor", a.sshEditorDialog)
 	a.sshExportDialog(a.exportText)
+}
+
+func (a *desktop) sshNodeList(selected string) {
 	groups := a.sshGroups(true)
 	if len(a.sshServers) == 0 {
 		emptyState(locales.Text("暂无配置的 SSH 服务器"), locales.Text("点击“添加”录入第一台服务器。"), a.secondaryInk())
-		a.sshEditorDialog()
 		return
 	}
 	group := ""
@@ -53,7 +58,7 @@ func (a *desktop) sshPageBody() {
 	if len(groups) > 1 {
 		index := 0
 		for i, g := range groups {
-			if g == a.sshF.GroupName {
+			if g == selected {
 				index = i
 			}
 		}
@@ -61,28 +66,21 @@ func (a *desktop) sshPageBody() {
 			index = 0
 		}
 		a.scrollTabs("ssh-groups", &index, func() {
-			a.sshF.Group = index
-			a.sshF.GroupName = groups[index]
-			a.touchUI("ssh")
+			a.sshF.GroupName.Set(groups[index])
 		}, sshGroupLabels(groups)...)
-		a.sshF.GroupName = groups[index]
-		a.sshF.Group = index
 		group = groups[index]
 	}
 	a.pageScroller(pagePane{section: group}).Children(func() {
 		ui.Column().Style(s.Gap(gapInline)).Children(func() {
-			a.viewRegion("ssh-results", func() { a.sshResults(groups) })
+			ui.Dynamic(func() {
+				a.sshResults(groups, group, a.sshF.Search.Get())
+			})
 		})
 	})
-	a.sshEditorDialog()
 }
 
-func (a *desktop) sshResults(groups []string) {
-	active := sshUngrouped
-	if a.sshF.GroupName != "" {
-		active = a.sshF.GroupName
-	}
-	query := strings.ToLower(strings.TrimSpace(a.sshF.Search))
+func (a *desktop) sshResults(groups []string, active, search string) {
+	query := strings.ToLower(strings.TrimSpace(search))
 	shown := 0
 
 	for _, node := range a.sshServers {
@@ -112,11 +110,11 @@ func (a *desktop) sshResults(groups []string) {
 					statusBadge(locales.Text("待审批"), "warn")
 				}
 				ui.Spacer()
-				cardFlatBusy(locales.Text("测试"), a.sshF.TestBusy[node.ID]).OnClick(func() { a.testSSHNode(node) })
+				cardFlatBusyWhen(locales.Text("测试"), func() bool { return a.sshF.TestBusy.Get(node.ID) }, nil).OnClick(func() { a.testSSHNode(node) })
 				cardFlat(locales.Text("复制")).OnClick(func() { a.openSSHClone(node) })
 				cardFlat(locales.Text("编辑")).OnClick(func() { a.openSSHEditor(node.ID, node.Group) })
 				cardDanger(locales.Text("删除")).OnClick(func() {
-					a.confirmAction(locales.Text("删除服务器"), node.Alias, func() error { return a.core.DeleteSSHServer(node.ID) }, func() { a.refreshSSH() })
+					a.confirmAction(locales.Text("删除服务器"), node.Alias, func() error { return a.core.DeleteSSHServer(node.ID) }, nil)
 				})
 			})
 			if node.Description != "" {
@@ -187,9 +185,9 @@ func sshPortInput(port int) float64 {
 
 func (a *desktop) openSSHEditor(id, group string) {
 	a.sshF.EditorTestSeq++
-	a.sshF.EditorTestBusy = false
-	a.setSurface(&a.sshF.EditorOpen, true)
-	a.touchUI("ssh")
+	a.sshF.EditorTestBusy.Set(false)
+	a.sshF.EditorOpen.Set(true)
+	a.touchUI("ssh-editor")
 	a.sshF.CloneMode = false
 	a.sshF.CloneSource = ""
 	a.sshF.EditingID = id
@@ -211,14 +209,14 @@ func (a *desktop) openSSHEditor(id, group string) {
 
 func (a *desktop) openSSHClone(source backend.SSHServerNode) {
 	a.sshF.EditorTestSeq++
-	a.sshF.EditorTestBusy = false
+	a.sshF.EditorTestBusy.Set(false)
 	clone := source
 	clone.ID = ""
 	clone.Alias = nextSSHCloneAlias(source.Alias, a.sshServers)
 	clone.CreatedAtMS = 0
 	clone.UpdatedAtMS = 0
-	a.setSurface(&a.sshF.EditorOpen, true)
-	a.touchUI("ssh")
+	a.sshF.EditorOpen.Set(true)
+	a.touchUI("ssh-editor")
 	a.sshF.CloneMode = true
 	a.sshF.CloneSource = source.Alias
 	a.sshF.EditingID = ""
@@ -251,7 +249,7 @@ func nextSSHCloneAlias(base string, servers []backend.SSHServerNode) string {
 }
 
 func (a *desktop) sshEditorDialog() {
-	if !a.sshF.EditorOpen {
+	if !a.sshF.EditorOpen.Peek() {
 		return
 	}
 	d := &a.sshF.Draft
@@ -321,7 +319,7 @@ func (a *desktop) sshEditorDialog() {
 									return
 								}
 								if p != "" {
-									a.updateRegions([]string{"ssh", "ssh-auth"}, func() { d.KeyPath = p })
+									a.updateRegions([]string{"ssh-editor"}, func() { d.KeyPath = p })
 								}
 							}()
 						})
@@ -337,30 +335,28 @@ func (a *desktop) sshEditorDialog() {
 		fieldLabelRequired(locales.Text("用途描述"))
 		textArea("ssh-desc", locales.Text("用途描述"), locales.Text("例如：测试环境 Redis 节点，负责商品缓存"), &d.Description, 60)
 		fieldLabel(locales.Text("风险等级"))
-		risk := 0
-		if d.RiskLevel == "high" {
-			risk = 1
-		}
 		ui.Row().Style(s.Gap(gapField)).Children(func() {
-			for n, title := range []string{locales.Text("常规"), locales.Text("生产（高危保护）")} {
-				n := n
-				tone := s.Palette.Success
-				if n == 1 {
-					tone = s.Palette.Danger
-				}
-				choiceButton(fmt.Sprintf("ssh-risk-%d", n), title, risk == n, tone).
-					OnClick(func() { d.RiskLevel = []string{"low", "high"}[n] })
+			risk := "low"
+			if d.RiskLevel == "high" {
+				risk = "high"
 			}
+			selected := ui.NewSignal(risk)
+			ui.RadioGroup(func() {
+				choiceChipOn(ui.RadioBase(selected, "low"), "ssh-risk-0", locales.Text("常规"), s.Palette.Success, false).
+					OnChange(func() { d.RiskLevel = selected.Peek() })
+				choiceChipOn(ui.RadioBase(selected, "high"), "ssh-risk-1", locales.Text("生产（高危保护）"), s.Palette.Danger, false).
+					OnChange(func() { d.RiskLevel = selected.Peek() })
+			})
 		})
 	}, func() {
-		flatBusy(locales.Text("测试"), a.sshF.EditorTestBusy, a.sshF.EditorTestBusy || a.sshF.Busy).OnClick(a.testSSHForm)
+		busyButtonWhen(locales.Text("测试"), btnSecondary, a.sshF.EditorTestBusy.Get, a.sshF.Busy.Get).OnClick(a.testSSHForm)
 		flat(locales.Text("取消")).OnClick(func() {
-			a.setSurface(&a.sshF.EditorOpen, false)
-			a.touchUI("ssh")
+			a.sshF.EditorOpen.Set(false)
+			a.touchUI("ssh-editor")
 			a.sshF.CloneMode = false
 			a.sshF.CloneSource = ""
 		})
-		primaryBusy(locales.Text("保存"), a.sshF.Busy, a.sshF.Busy).OnClick(func() { a.saveSSHNode() })
+		busyButtonWhen(locales.Text("保存"), btnPrimary, a.sshF.Busy.Get, nil).OnClick(func() { a.saveSSHNode() })
 	}, func() {
 		a.sshF.CloneMode = false
 		a.sshF.CloneSource = ""
@@ -368,6 +364,9 @@ func (a *desktop) sshEditorDialog() {
 }
 
 func (a *desktop) saveSSHNode() {
+	if a.sshF.Busy.Peek() {
+		return
+	}
 	d := a.sshF.Draft
 	d.Alias = strings.TrimSpace(d.Alias)
 	d.Host = strings.TrimSpace(d.Host)
@@ -419,53 +418,59 @@ func (a *desktop) saveSSHNode() {
 	if d.RiskLevel == "" {
 		d.RiskLevel = "low"
 	}
-	a.sshF.Busy = true
+	a.sshF.Busy.Set(true)
 	go func() {
 		err := a.core.SaveSSHServer(d)
-		servers := a.core.ListAllSSHServers()
-		a.updateRegions([]string{"ssh", "ssh-auth"}, func() {
-			a.sshF.Busy = false
+		a.win.Update(func() {
+			a.sshF.Busy.Set(false)
 			if err != nil {
 				a.notifyError(err.Error())
 				return
 			}
-			a.setSurface(&a.sshF.EditorOpen, false)
-			a.touchUI("ssh")
+			a.sshF.EditorOpen.Set(false)
+			a.touchUI("ssh-editor")
 			a.sshF.CloneMode = false
 			a.sshF.CloneSource = ""
-			a.sshServers = servers
+			a.sshF.GroupName.Set(sshGroupName(d.Group))
+			a.touchUI("ssh-nodes")
 			a.notifySuccess(locales.Text("服务器配置已保存"))
 		})
 	}()
 }
 
 func (a *desktop) testSSHNode(node backend.SSHServerNode) {
-	a.sshF.TestBusy[node.ID] = true
+	if a.sshF.TestBusy.Peek(node.ID) {
+		return
+	}
+	a.sshF.TestBusy.Set(node.ID, true)
 	go func() {
 		result := a.core.TestSSHServer(node)
-		a.updateRegions([]string{"ssh", "ssh-auth"}, func() {
-			delete(a.sshF.TestBusy, node.ID)
+		a.win.Update(func() {
+			a.sshF.TestBusy.Set(node.ID, false)
 			a.notifySSHTestResult(result)
 		})
 	}()
 }
 
 func (a *desktop) testSSHForm() {
+	if a.sshF.EditorTestBusy.Peek() || a.sshF.Busy.Peek() {
+		return
+	}
 	node, ok := sshTestDraft(a.sshF.Draft, a.sshF.Port)
 	if !ok {
 		a.notifyError(locales.Text("端口必须是 1 至 65535 的整数"))
 		return
 	}
 	seq := a.sshF.EditorTestSeq
-	a.sshF.EditorTestBusy = true
+	a.sshF.EditorTestBusy.Set(true)
 	go func() {
 		result := a.core.TestSSHServer(node)
-		a.updateRegions([]string{"ssh", "ssh-auth"}, func() {
+		a.win.Update(func() {
 			if a.sshF.EditorTestSeq != seq {
 				return
 			}
-			a.sshF.EditorTestBusy = false
-			if a.sshF.EditorOpen {
+			a.sshF.EditorTestBusy.Set(false)
+			if a.sshF.EditorOpen.Peek() {
 				a.notifySSHTestResult(result)
 			}
 		})
@@ -513,13 +518,11 @@ func (a *desktop) importSSH() {
 			Nodes []backend.SSHServerNode `json:"nodes"`
 		}
 		if err := json.Unmarshal([]byte(data), &payload); err != nil || len(payload.Nodes) == 0 {
-			a.updateRegions([]string{"ssh", "ssh-auth"}, func() { a.notify(locales.Text("文件格式不正确，需要包含 nodes 数组的 JSON")) })
+			a.win.Update(func() { a.notify(locales.Text("文件格式不正确，需要包含 nodes 数组的 JSON")) })
 			return
 		}
 		added, updated, failures := importSSHNodes(a.core, payload.Nodes)
-		servers := a.core.ListAllSSHServers()
-		a.updateRegions([]string{"ssh", "ssh-auth"}, func() {
-			a.sshServers = servers
+		a.win.Update(func() {
 			message := fmt.Sprintf(locales.Text("导入完成：新增 %d，更新 %d"), added, updated)
 			if len(failures) > 0 {
 				a.notifyError(message + fmt.Sprintf(locales.Text("，失败 %d："), len(failures)) + strings.Join(failures, "；"))
@@ -571,18 +574,22 @@ func (a *desktop) openSSHExport() {
 		checked := true
 		a.sshF.ExportGroups[group] = &checked
 	}
-	a.setSurface(&a.sshF.ExportOpen, true)
-	a.touchUI("ssh")
+	a.sshF.ExportOpen.Set(true)
+	a.touchUI("ssh-export")
 }
 
 func (a *desktop) closeSSHExport() {
-	a.setSurface(&a.sshF.ExportOpen, false)
-	a.touchUI("ssh")
+	a.sshF.ExportOpen.Set(false)
+	a.touchUI("ssh-export")
 	a.sshF.ExportGroups = nil
 }
 
 func (a *desktop) sshExportDialog(save func(name, content string)) {
-	if !a.sshF.ExportOpen {
+	a.viewRegion("ssh-export", func() { a.sshExportContent(save) })
+}
+
+func (a *desktop) sshExportContent(save func(name, content string)) {
+	if !a.sshF.ExportOpen.Peek() {
 		return
 	}
 	groups := a.sshGroups(false)
@@ -647,34 +654,11 @@ func (a *desktop) loadSSHAuth(workspace string) {
 	a.sshF.AuthWorkspace = workspace
 	a.sshF.AuthReady = false
 	a.sshF.AuthDraft = nil
-	a.sshF.AuthLoadSeq++
-	seq, tail := a.sshF.AuthLoadSeq, a.sshAuthTail
-	go func() {
-		if tail != nil {
-			<-tail
-		}
-		servers := a.core.ListAllSSHServers()
-		allowed := a.core.GetWorkspaceAllowedServers(workspace)
-		a.updateRegions([]string{"ssh", "ssh-auth"}, func() {
-			if seq != a.sshF.AuthLoadSeq || !a.sshF.AuthOpen || !sameWorkspace(a.sshF.AuthWorkspace, workspace) {
-				return
-			}
-			a.sshServers = servers
-			a.sshF.AuthDraft = map[string]bool{}
-			for _, id := range allowed {
-				a.sshF.AuthDraft[id] = true
-			}
-			a.sshF.AuthReady = true
-			if a.sshAllowed == nil {
-				a.sshAllowed = map[string][]string{}
-			}
-			a.sshAllowed[workspace] = allowed
-		})
-	}()
+	a.refreshSSH()
 }
 
 func (a *desktop) sshAuthDialog() {
-	if !a.sshF.AuthOpen {
+	if !a.sshF.AuthOpen.Peek() {
 		return
 	}
 	workspace := a.sshF.AuthWorkspace
@@ -684,130 +668,143 @@ func (a *desktop) sshAuthDialog() {
 			ui.Spacer()
 			flat(locales.Text("管理 SSH")).OnClick(func() {
 				a.commitSSHAuth(workspace)
-				a.setSurface(&a.sshF.AuthOpen, false)
+				a.sshF.AuthOpen.Set(false)
 				a.touchUI("ssh-auth")
 				a.changePage("ssh")
 			})
-			iconAction("ssh-auth-close", locales.Text("关闭 SSH 授权"), "close", 24, func() { a.commitSSHAuth(workspace); a.setSurface(&a.sshF.AuthOpen, false); a.touchUI("ssh-auth") })
+			iconAction("ssh-auth-close", locales.Text("关闭 SSH 授权"), "close", 24, func() { a.commitSSHAuth(workspace); a.sshF.AuthOpen.Set(false); a.touchUI("ssh-auth") })
 		})
 		fieldNote(locales.Text("勾选的服务器允许当前工作区的会话使用；凭据由 Ally 管理，不会传给模型。"), a.secondaryInk())
 		if !a.sshF.AuthReady {
 			busyRow(locales.Text("正在读取工作区授权…"), a.secondaryInk())
 			return
 		}
-		query := strings.ToLower(strings.TrimSpace(a.sshF.AuthSearch))
-		onlyAllowed := a.sshF.AuthOnlyAllowed
 		ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
 
-			uikit.Input(&a.sshF.AuthSearch).Placeholder(locales.Text("搜索")).Key("ssh-auth-search").Label(locales.Text("搜索服务器")).Style(s.Width(200))
-			uikit.Checkbox(&a.sshF.AuthOnlyAllowed, locales.Text("只看已授权")).Key("ssh-auth-only")
+			uikit.InputSignal(a.sshF.AuthSearch.signal()).Placeholder(locales.Text("搜索")).Key("ssh-auth-search").Label(locales.Text("搜索服务器")).Style(s.Width(200))
+			ui.Checkbox(a.sshF.AuthOnlyAllowed.signal(), locales.Text("只看已授权")).Key("ssh-auth-only").Style(s.FontSize(fsBody))
 		})
-		allowedCount := 0
-		for _, v := range a.sshF.AuthDraft {
-			if v {
-				allowedCount++
-			}
-		}
-		fieldNote(fmt.Sprintf(locales.Text("已授权 %d 台"), allowedCount), a.secondaryInk())
-		groups := []string{}
-		seen := map[string]bool{}
-		for _, node := range a.sshServers {
-			if onlyAllowed && !a.sshF.AuthDraft[node.ID] {
-				continue
-			}
-			if query != "" && !strings.Contains(strings.ToLower(node.Alias+" "+node.Host+" "+node.Username+" "+node.Description+" "+node.Group), query) {
-				continue
-			}
-			group := strings.TrimSpace(node.Group)
-			if group == "" {
-				group = sshUngrouped
-			}
-			if !seen[group] {
-				seen[group] = true
-				groups = append(groups, group)
-			}
-		}
-		sort.Strings(groups)
-		if len(groups) > 0 {
-			// Pin the selected group before drawing the strip: the strip
-			// must sit above the list exactly like MCP's, never between
-			// the note lines, or its height shifts with the selection.
-			index := 0
-			for i, group := range groups {
-				if group == a.sshF.AuthGroup {
-					index = i
-					break
-				}
-			}
-			a.sshF.AuthGroup = groups[index]
-			a.scrollTabs("ssh-auth-groups", &index, func() {
-				for i, group := range groups {
-					if i == index {
-						a.sshF.AuthGroup = group
-					}
-				}
-				a.touchUI("ssh-auth")
-			}, groups...)
-		}
-		// The tab strip and its list stay outside the scroller: only the rows
-		// scroll (main caps .ssh-auth-scroll at 52vh). The list gets a fixed
-		// height so switching tabs never moves the tab strip.
-		ui.ScrollView().Style(s.MaxHeight(380)).Children(func() {
-			ui.Column().Style(s.Gap(1)).Children(func() {
-
-				for _, node := range a.sshServers {
-					node := node
-					group := strings.TrimSpace(node.Group)
-					if group == "" {
-						group = sshUngrouped
-					}
-					if len(groups) > 1 && group != a.sshF.AuthGroup {
-						continue
-					}
-					checked := a.sshF.AuthDraft[node.ID]
-					if onlyAllowed && !checked {
-						continue
-					}
-					if query != "" {
-						haystack := strings.ToLower(node.Alias + " " + node.Host + " " + node.Username + " " + node.Description + " " + node.Group)
-						if !strings.Contains(haystack, query) {
-							continue
-						}
-					}
-					row := ui.Row().Key("ssh-auth-"+node.ID).Style(s.Height(28), s.Padding(0, padRow), s.Gap(gapField), s.Align(s.Center), s.Radius(radiusSmall))
-
-					row.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
-					// Main toggles on row click (checkbox stops propagation);
-					// the row also gets the pointer cursor like every rail row.
-
-					row.Style(s.Cursor(s.CursorPointer))
-					row.Children(func() {
-						uikit.Checkbox(&checked, "").Key("ssh-auth-check-" + node.ID).OnClick(func() {
-							a.sshF.AuthDraft[node.ID] = !a.sshF.AuthDraft[node.ID]
-						})
-						ui.Text(node.Alias).Style(s.FontSize(fsSmall), s.Width(140), s.SingleLine(true))
-
-						ui.Text(node.Username+"@"+node.Host+":"+fmt.Sprint(node.Port)).Style(s.Font(monoFamily), s.FontSize(fsTiny), s.TextColor(a.secondaryInk()), s.Width(200), s.SingleLine(true))
-
-						uikit.Tooltip(ui.Text(node.Description).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk())), node.Description).Style(s.SingleLine(true)).Style(s.Grow(1))
-						sshRiskBadge(node.RiskLevel)
-					})
-
-					row.OnClick(func() {
-						a.sshF.AuthDraft[node.ID] = !a.sshF.AuthDraft[node.ID]
-					})
-				}
-			})
+		ui.Dynamic(func() {
+			a.viewRevision("ssh-auth-results").Get()
+			a.sshAuthResults(a.sshF.AuthSearch.Get(), a.sshF.AuthOnlyAllowed.Get())
 		})
-		if len(a.sshServers) == 0 {
-			emptyState(locales.Text("暂无配置的 SSH 服务器"), locales.Text("先在 SSH 页面添加服务器。"), a.secondaryInk())
-		}
-
 	}, func() {
 		if a.sshF.AuthReady {
 			a.commitSSHAuth(workspace)
 		}
 	})
+}
+
+func (a *desktop) sshAuthResults(search string, onlyAllowed bool) {
+	query := strings.ToLower(strings.TrimSpace(search))
+	selected := a.viewRevision("ssh-auth-selection")
+	ui.Text(func() string {
+		selected.Get()
+		count := 0
+		for _, allowed := range a.sshF.AuthDraft {
+			if allowed {
+				count++
+			}
+		}
+		return fmt.Sprintf(locales.Text("已授权 %d 台"), count)
+	}).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
+	groups := []string{}
+	seen := map[string]bool{}
+	for _, node := range a.sshServers {
+		if onlyAllowed && !a.sshF.AuthDraft[node.ID] {
+			continue
+		}
+		if query != "" && !strings.Contains(strings.ToLower(node.Alias+" "+node.Host+" "+node.Username+" "+node.Description+" "+node.Group), query) {
+			continue
+		}
+		group := strings.TrimSpace(node.Group)
+		if group == "" {
+			group = sshUngrouped
+		}
+		if !seen[group] {
+			seen[group] = true
+			groups = append(groups, group)
+		}
+	}
+	sort.Strings(groups)
+	if len(groups) > 0 {
+		// Pin the selected group before drawing the strip: the strip
+		// must sit above the list exactly like MCP's, never between
+		// the note lines, or its height shifts with the selection.
+		index := 0
+		for i, group := range groups {
+			if group == a.sshF.AuthGroup {
+				index = i
+				break
+			}
+		}
+		a.sshF.AuthGroup = groups[index]
+		a.scrollTabs("ssh-auth-groups", &index, func() {
+			for i, group := range groups {
+				if i == index {
+					a.sshF.AuthGroup = group
+				}
+			}
+			a.touchUI("ssh-auth-results")
+		}, groups...)
+	}
+	// The tab strip and its list stay outside the scroller: only the rows
+	// scroll (main caps .ssh-auth-scroll at 52vh). The list gets a fixed
+	// height so switching tabs never moves the tab strip.
+	ui.ScrollView().Style(s.MaxHeight(380)).Children(func() {
+		ui.Column().Style(s.Gap(1)).Children(func() {
+
+			for _, node := range a.sshServers {
+				node := node
+				group := strings.TrimSpace(node.Group)
+				if group == "" {
+					group = sshUngrouped
+				}
+				if len(groups) > 1 && group != a.sshF.AuthGroup {
+					continue
+				}
+				checked := a.sshF.AuthDraft[node.ID]
+				if onlyAllowed && !checked {
+					continue
+				}
+				if query != "" {
+					haystack := strings.ToLower(node.Alias + " " + node.Host + " " + node.Username + " " + node.Description + " " + node.Group)
+					if !strings.Contains(haystack, query) {
+						continue
+					}
+				}
+				row := ui.Row().Key("ssh-auth-"+node.ID).Style(s.Height(28), s.Padding(0, padRow), s.Gap(gapField), s.Align(s.Center), s.Radius(radiusSmall))
+
+				row.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
+				value := ui.NewSignal(checked)
+				commit := func() {
+					a.sshF.AuthDraft[node.ID] = value.Peek()
+					a.touchUI("ssh-auth-selection")
+					if onlyAllowed {
+						a.touchUI("ssh-auth-results")
+					}
+				}
+				row.Style(s.Cursor(s.CursorPointer))
+				row.Children(func() {
+					ui.Checkbox(value, "").Key("ssh-auth-check-" + node.ID).Label(node.Alias).OnChange(commit)
+					ui.Text(node.Alias).Style(s.FontSize(fsSmall), s.Width(140), s.SingleLine(true))
+
+					ui.Text(node.Username+"@"+node.Host+":"+fmt.Sprint(node.Port)).Style(s.Font(monoFamily), s.FontSize(fsTiny), s.TextColor(a.secondaryInk()), s.Width(200), s.SingleLine(true))
+
+					uikit.Tooltip(ui.Text(node.Description).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk())), node.Description).Style(s.SingleLine(true)).Style(s.Grow(1))
+					sshRiskBadge(node.RiskLevel)
+				})
+
+				row.OnClick(func() {
+					value.Set(!value.Peek())
+					commit()
+				})
+			}
+		})
+	})
+	if len(a.sshServers) == 0 {
+		emptyState(locales.Text("暂无配置的 SSH 服务器"), locales.Text("先在 SSH 页面添加服务器。"), a.secondaryInk())
+	}
 }
 
 func (a *desktop) commitSSHAuth(workspace string) {
@@ -826,8 +823,7 @@ func (a *desktop) commitSSHAuth(workspace string) {
 	result := a.queueSSHAuthSave(workspace, ids)
 	go func() {
 		err := <-result
-		a.updateRegions([]string{"ssh", "ssh-auth"}, func() {
-			a.refreshSSH()
+		a.win.Update(func() {
 			if err != nil {
 				a.notifyError(err.Error())
 				return

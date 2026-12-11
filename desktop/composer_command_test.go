@@ -27,7 +27,7 @@ func TestTabCompletionAddsSpaceOnlyForSkills(t *testing.T) {
 	if got, want := conv.Draft, "/review-nav "; got != want {
 		t.Fatalf("skill completion = %q, want %q", got, want)
 	}
-	if conv.uiState().CmdOpen {
+	if conv.uiState().CmdOpen.Peek() {
 		t.Fatal("the command menu stayed open over the arguments of a skill")
 	}
 	tester.Type("src/app.go")
@@ -72,7 +72,7 @@ func TestTabCompletedCommandRunsOnEnterWithoutSpace(t *testing.T) {
 	tester.Type("/session")
 	tester.Key(0, ui.KeyTab)
 	tester.Key(0, ui.KeyEnter)
-	if !conv.uiState().SessionsOpen {
+	if !conv.uiState().SessionsOpen.Peek() {
 		t.Fatal("Enter after Tab completion did not run /sessions")
 	}
 }
@@ -91,14 +91,14 @@ func TestTabCompletedCommandRemainsClickable(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Type("/session")
-	if !conv.uiState().CmdOpen {
+	if !conv.uiState().CmdOpen.Peek() {
 		t.Fatal("typing a slash command did not open the command menu")
 	}
 	tester.Key(0, ui.KeyTab)
 	if conv.Draft != "/sessions" {
 		t.Fatalf("Tab completion = %q, want /sessions", conv.Draft)
 	}
-	if !conv.uiState().CmdOpen {
+	if !conv.uiState().CmdOpen.Peek() {
 		t.Fatal("Tab completion closed the command menu before the user could activate the command")
 	}
 	if got, want := conv.uiState().DraftCaret, len([]rune(conv.Draft)); got != want {
@@ -107,7 +107,7 @@ func TestTabCompletedCommandRemainsClickable(t *testing.T) {
 	if err := tester.Click("/sessions"); err != nil {
 		t.Fatal(err)
 	}
-	if !conv.uiState().SessionsOpen {
+	if !conv.uiState().SessionsOpen.Peek() {
 		t.Fatal("clicking the completed /sessions command did not open the session picker")
 	}
 	tester.Frame()
@@ -115,7 +115,7 @@ func TestTabCompletedCommandRemainsClickable(t *testing.T) {
 		t.Fatal("session picker is not visible after switching from the command picker")
 	}
 	tester.Key(0, ui.KeyEscape)
-	if conv.uiState().SessionsOpen || !tester.Focused("消息输入框") {
+	if conv.uiState().SessionsOpen.Peek() || !tester.Focused("消息输入框") {
 		t.Fatal("Escape should close the session picker and retain input focus")
 	}
 }

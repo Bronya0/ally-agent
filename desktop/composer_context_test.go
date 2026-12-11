@@ -26,22 +26,22 @@ func TestContextMeterOpensAndUpdatesBeforeFooterIsLoaded(t *testing.T) {
 	}
 	clickMeter()
 	st := conv.uiState()
-	if !st.ContextOpen || !tt.HasExactText(locales.Text("上下文构成")) {
+	if !st.ContextOpen.Peek() || !tt.HasExactText(locales.Text("上下文构成")) {
 		t.Fatal("the first click did not open the panel")
 	}
 	st.FooterLoaded = true
 	st.Breakdown.SystemPrompt = 930
 	conv.publishFooter()
 	tt.Frame()
-	if !st.ContextOpen || !tt.HasExactText(tokenUnits(930)) {
+	if !st.ContextOpen.Peek() || !tt.HasExactText(tokenUnits(930)) {
 		t.Fatal("the loaded breakdown did not arrive in the open panel")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if st.ContextOpen || tt.HasExactText(locales.Text("上下文构成")) {
+	if st.ContextOpen.Peek() || tt.HasExactText(locales.Text("上下文构成")) {
 		t.Fatal("Escape did not close the context panel")
 	}
 	clickMeter()
-	if !st.ContextOpen || !tt.HasExactText(tokenUnits(930)) {
+	if !st.ContextOpen.Peek() || !tt.HasExactText(tokenUnits(930)) {
 		t.Fatal("the meter did not reopen the panel")
 	}
 }
@@ -54,7 +54,7 @@ func TestContextBreakdownPanelShowsEveryRow(t *testing.T) {
 	conv := &conversation{ID: "breakdown", Workspace: `C:\work\ally`, Model: "provider / model"}
 	st := conv.uiState()
 	st.FooterLoaded = true
-	st.ContextOpen = true
+	st.ContextOpen.Set(true)
 	// The prompt's sections start folded, so the tallest state — every row the
 	// panel can show, sections included — is the one that has to fit.
 	st.PromptPartsOpen = true
@@ -120,7 +120,7 @@ func TestContextBreakdownFoldsSystemPromptParts(t *testing.T) {
 	conv := &conversation{ID: "fold", Workspace: `C:\work\ally`, Model: "provider / model"}
 	st := conv.uiState()
 	st.FooterLoaded = true
-	st.ContextOpen = true
+	st.ContextOpen.Set(true)
 	st.Breakdown = backend.ContextBreakdown{
 		SystemPrompt: 4_900,
 		SystemPromptParts: []backend.ContextBreakdownPart{
@@ -171,7 +171,7 @@ func TestContextBreakdownFoldsSystemPromptParts(t *testing.T) {
 	if !tester.HasText("内置系统提示词与运行环境") {
 		t.Fatalf("the sections stayed hidden: %v", tester.Texts())
 	}
-	if !st.ContextOpen {
+	if !st.ContextOpen.Peek() {
 		t.Fatal("opening the sections closed the panel")
 	}
 
@@ -193,7 +193,8 @@ func TestContextBreakdownFoldsSystemPromptParts(t *testing.T) {
 func TestContextBreakdownFoldsToolDetails(t *testing.T) {
 	conv := &conversation{ID: "tool-details"}
 	st := conv.uiState()
-	st.FooterLoaded, st.ContextOpen = true, true
+	st.FooterLoaded = true
+	st.ContextOpen.Set(true)
 	st.Breakdown = backend.ContextBreakdown{
 		ToolSchemas:     217,
 		ToolSchemaParts: []backend.ContextBreakdownPart{{Label: "ToolSearch", Tokens: 217}},

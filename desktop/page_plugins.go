@@ -4,6 +4,7 @@ package desktop
 import (
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -28,8 +29,7 @@ func (a *desktop) refreshPlugins(manual ...bool) {
 				a.notifyError(err.Error())
 				return
 			}
-			a.plugins = plugins
-			a.pluginsRevision++
+			a.publishPlugins(plugins)
 			if len(manual) > 0 && manual[0] {
 				a.notifySuccess(locales.Text("插件列表已刷新"))
 			}
@@ -44,45 +44,40 @@ func (a *desktop) pluginAction(work func() (string, error)) {
 		return
 	}
 	a.pluginsF.Busy = true
+	a.touchUI("plugins")
 	a.pluginSeq++
 	go func() {
 		message, err := work()
-		var list []backend.PluginInfo
-		var cfg backend.ConfigState
-		if err == nil {
-			list, err = a.core.ListPlugins()
-		}
-		if err == nil {
-			cfg, err = a.core.GetConfig()
-		}
+		// An operation can change the installed files even if a later step
+		// fails. Publish the actual registry before reporting the error.
+		list, listErr := a.core.ListPlugins()
 		a.updateRegions([]string{"plugins", "rail"}, func() {
 			a.pluginsF.Busy = false
-			if err != nil {
+			if listErr == nil {
+				a.publishPlugins(list)
+			}
+			if err := errors.Join(err, listErr); err != nil {
 				a.notifyError(err.Error())
-				return
-			}
-			a.plugins = list
-			a.pluginsRevision++
-			a.config = cfg
-			if message != "" {
+			} else if message != "" {
 				a.notifySuccess(message)
-			}
-			if strings.HasPrefix(a.page, "plugin:") {
-				found := false
-				for _, p := range list {
-					if p.Mode == a.page && p.Enabled && p.Valid {
-						found = true
-						break
-					}
-				}
-				if !found {
-					a.hideFilePreview()
-					a.page = "plugins"
-					a.publishRoute()
-				}
 			}
 		})
 	}()
+}
+
+func (a *desktop) publishPlugins(list []backend.PluginInfo) {
+	a.plugins = list
+	a.pluginsRevision++
+	if strings.HasPrefix(a.page, "plugin:") {
+		if a.currentPlugin() == nil {
+			a.hideFilePreview()
+			a.page = "plugins"
+			a.publishRoute()
+			return
+		}
+		a.touchUI(a.page)
+	}
+	a.syncPluginHost()
 }
 
 func (a *desktop) importPlugin(directory bool) {
@@ -135,7 +130,7 @@ func (a *desktop) exportPlugin(p backend.PluginInfo, includeData bool) {
 }
 
 func (a *desktop) deletePlugin(p backend.PluginInfo, purge bool) {
-	a.setSurface(&a.pluginsF.DeleteOpen, false)
+	a.pluginsF.DeleteOpen.Set(false)
 	a.pluginAction(func() (string, error) {
 		err := a.core.DeletePlugin(p.ID, purge)
 		return locales.Text("已删除插件 ") + pluginName(p), err
@@ -159,9 +154,9 @@ func (a *desktop) pluginsPageBody() {
 		uikit.Tooltip(flat(locales.Text("开发教程")), locales.Text("在浏览器打开插件开发文档")).OnClick(func() {
 			services.OpenURL("https://github.com/Bronya0/ally-agent/blob/main/docs/plugin-system.md")
 		})
-		flat(locales.Text("刷新")).OnClick(func() { a.refreshPlugins(true) })
-		uikit.Tooltip(flat(locales.Text("从目录安装")), locales.Text("从本机任意位置的插件源码目录安装")).OnClick(func() { a.importPlugin(true) })
-		uikit.Tooltip(primary(locales.Text("添加")), locales.Text("选择插件 zip 包")).OnClick(func() { a.importPlugin(false) })
+		flat(locales.Text("刷新")).Disabled(a.pluginsF.Busy).OnClick(func() { a.refreshPlugins(true) })
+		uikit.Tooltip(flat(locales.Text("从目录安装")).Disabled(a.pluginsF.Busy), locales.Text("从本机任意位置的插件源码目录安装")).OnClick(func() { a.importPlugin(true) })
+		uikit.Tooltip(primary(locales.Text("添加")).Disabled(a.pluginsF.Busy), locales.Text("选择插件 zip 包")).OnClick(func() { a.importPlugin(false) })
 	})
 	if a.pluginsF.Busy {
 		busyRow(locales.Text("正在处理插件…"), a.secondaryInk())
@@ -245,7 +240,7 @@ func (a *desktop) pluginRow(p backend.PluginInfo) {
 			cardDanger(locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() {
 				a.pluginsF.DeleteID = p.ID
 				a.pluginsF.Purge = false
-				a.setSurface(&a.pluginsF.DeleteOpen, true)
+				a.pluginsF.DeleteOpen.Set(true)
 			})
 		})
 		if p.Description != "" {
@@ -302,7 +297,7 @@ func (a *desktop) pluginDeleteDialog() {
 		uikit.Checkbox(&a.pluginsF.Purge, locales.Text("同时删除插件自己保存的数据（账号、令牌等）")).Key("plugin-purge")
 		fieldNote(locales.Text("不勾选时，重装插件可继续使用原有数据。"), a.secondaryInk())
 		modalActions(func() {
-			flat(locales.Text("取消")).OnClick(func() { a.setSurface(&a.pluginsF.DeleteOpen, false) })
+			flat(locales.Text("取消")).OnClick(func() { a.pluginsF.DeleteOpen.Set(false) })
 			dangerButton(locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() { a.deletePlugin(target, a.pluginsF.Purge) })
 		})
 	})

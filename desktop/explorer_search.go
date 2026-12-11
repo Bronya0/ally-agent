@@ -42,6 +42,7 @@ func (a *desktop) resetFileSearch() {
 func (a *desktop) resetFileExplorer() {
 	a.resetFileSearch()
 	a.filesF.HelpOpen = false
+	a.closeFilePrompt()
 }
 
 func (a *desktop) searchFiles(query string) {

@@ -7272,6 +7272,18 @@ func (msgs Messages) UiFf97c1c19140() string {
 	return Catalog.Format(msgs.locale, "ui_ff97c1c19140", nil)
 }
 
+// Ui842f50c7f80e says "Export context"
+// in the language the app shows.
+func Ui842f50c7f80e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui842f50c7f80e() })
+}
+
+// Ui842f50c7f80e says "Export context"
+// in the language of msgs.
+func (msgs Messages) Ui842f50c7f80e() string {
+	return Catalog.Format(msgs.locale, "ui_842f50c7f80e", nil)
+}
+
 // Ui5881ee222d81 says "Export image model"
 // in the language the app shows.
 func Ui5881ee222d81() string {
@@ -16044,13 +16056,13 @@ func (msgs Messages) Ui2d801d6f0f84() string {
 	return Catalog.Format(msgs.locale, "ui_2d801d6f0f84", nil)
 }
 
-// UiF1712487928a says "Please condense and summarize the lessons learned from this project (LESSONS.md)."
+// UiF1712487928a says "Please trim the LESSONS.md index and merge duplicate lesson details in .ally/lessons/ as needed."
 // in the language the app shows.
 func UiF1712487928a() string {
 	return i18n.Say(func(l string) string { return In(l).UiF1712487928a() })
 }
 
-// UiF1712487928a says "Please condense and summarize the lessons learned from this project (LESSONS.md)."
+// UiF1712487928a says "Please trim the LESSONS.md index and merge duplicate lesson details in .ally/lessons/ as needed."
 // in the language of msgs.
 func (msgs Messages) UiF1712487928a() string {
 	return Catalog.Format(msgs.locale, "ui_f1712487928a", nil)
@@ -16164,25 +16176,25 @@ func (msgs Messages) Ui52b4c3ce596e() string {
 	return Catalog.Format(msgs.locale, "ui_52b4c3ce596e", nil)
 }
 
-// UiEeaab7e6c471 says "Please summarize the easy pitfalls in this round and update LESSONS.md."
+// UiEeaab7e6c471 says "Please summarize reusable lessons from this round and maintain the LESSONS.md index and the corresponding details in …"
 // in the language the app shows.
 func UiEeaab7e6c471() string {
 	return i18n.Say(func(l string) string { return In(l).UiEeaab7e6c471() })
 }
 
-// UiEeaab7e6c471 says "Please summarize the easy pitfalls in this round and update LESSONS.md."
+// UiEeaab7e6c471 says "Please summarize reusable lessons from this round and maintain the LESSONS.md index and the corresponding details in …"
 // in the language of msgs.
 func (msgs Messages) UiEeaab7e6c471() string {
 	return Catalog.Format(msgs.locale, "ui_eeaab7e6c471", nil)
 }
 
-// Ui4e40816c2ffa says "Please summarize the pitfalls in this conversation and update LESSONS.md."
+// Ui4e40816c2ffa says "Please summarize reusable lessons from this conversation and maintain the LESSONS.md index and the corresponding deta…"
 // in the language the app shows.
 func Ui4e40816c2ffa() string {
 	return i18n.Say(func(l string) string { return In(l).Ui4e40816c2ffa() })
 }
 
-// Ui4e40816c2ffa says "Please summarize the pitfalls in this conversation and update LESSONS.md."
+// Ui4e40816c2ffa says "Please summarize reusable lessons from this conversation and maintain the LESSONS.md index and the corresponding deta…"
 // in the language of msgs.
 func (msgs Messages) Ui4e40816c2ffa() string {
 	return Catalog.Format(msgs.locale, "ui_4e40816c2ffa", nil)
@@ -19212,13 +19224,13 @@ func (msgs Messages) Ui9fb0efec3d92() string {
 	return Catalog.Format(msgs.locale, "ui_9fb0efec3d92", nil)
 }
 
-// UiC027a88ed131 says "Loads recent lessons from LESSONS.md."
+// UiC027a88ed131 says "Loads recent LESSONS.md index entries. Lesson details are read on demand."
 // in the language the app shows.
 func UiC027a88ed131() string {
 	return i18n.Say(func(l string) string { return In(l).UiC027a88ed131() })
 }
 
-// UiC027a88ed131 says "Loads recent lessons from LESSONS.md."
+// UiC027a88ed131 says "Loads recent LESSONS.md index entries. Lesson details are read on demand."
 // in the language of msgs.
 func (msgs Messages) UiC027a88ed131() string {
 	return Catalog.Format(msgs.locale, "ui_c027a88ed131", nil)

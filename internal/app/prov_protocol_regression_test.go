@@ -283,6 +283,54 @@ func TestRetryModelTurnOnlyOwnsInterruptedOrEmptyResponses(t *testing.T) {
 	}
 }
 
+func TestChatSendsWorkspaceMapAtUserPriority(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	a := newIsolatedChatTestApp(t)
+	const question = "What is in this workspace?"
+	const sessionID = "workspace-map-chat"
+	cfg := protocolConfig("", apiFormatOpenAIChat)
+	cfg.LLMRetries = 0
+	cfg.Workspace = a.config.Workspace
+	writeTestFile(t, cfg.Workspace, "src/example.txt", "example")
+	messages := a.buildMessages(ChatRequest{SessionID: sessionID, Message: question}, cfg, nil)
+	workspaceMap := a.sessionWorkspaceMap(sessionID, cfg)
+	if workspaceMap == "" || len(messages) != 3 {
+		t.Fatal("fixture requires a system prompt, workspace map and question")
+	}
+	before := cloneChatMessages(messages)
+	want := []openai.ChatCompletionMessage{
+		{Role: "system", Content: messages[0].Content},
+		{Role: "user", Content: workspaceMap},
+		{Role: "user", Content: question},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request openai.ChatCompletionRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid body", http.StatusBadRequest)
+			return
+		}
+		if !reflect.DeepEqual(request.Messages, want) {
+			t.Error("wire messages did not preserve the system prompt, user-priority map and actual question in order")
+			http.Error(w, "System message must be at the beginning.", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, sseChatChunk("ok")+sseChatFinishChunk("stop")+sseDone)
+	}))
+	defer server.Close()
+	cfg.BaseURL = server.URL
+	result, err := a.streamModelResponse(t.Context(), cfg, cfg.Model, messages, nil, nil)
+	if err != nil || result.Content != "ok" {
+		t.Fatalf("response = %+v, err = %v", result, err)
+	}
+	if !reflect.DeepEqual(messages, before) {
+		t.Fatal("request adaptation changed the internal messages")
+	}
+}
+
 func TestChatRemembersExplicitStreamOptionsRejection(t *testing.T) {
 	t.Parallel()
 	var requests, rejected atomic.Int32

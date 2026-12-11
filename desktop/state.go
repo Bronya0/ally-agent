@@ -241,7 +241,7 @@ type retryInfo struct {
 // mentionState holds the @-file menu: entries, loading state and the request
 // sequence used to discard stale searches.
 type mentionState struct {
-	Open    bool
+	Open    surfaceState
 	Index   int
 	Entries []backend.WorkspacePathEntry
 	Meta    string
@@ -267,15 +267,15 @@ type chatUI struct {
 	CommandDetails      map[string]*commandDetail
 	GroupOpen           map[string]bool
 	PlanCollapsed       bool
-	CmdOpen             bool
+	CmdOpen             surfaceState
 	CmdIndex            int
 	Mention             mentionState
-	SessionsOpen        bool
+	SessionsOpen        surfaceState
 	SessionsIndex       int
 	ModelOpen           bool
 	ModelSearch         string
 	ModelSection        int
-	ContextOpen         bool
+	ContextOpen         surfaceState
 	PromptPartsOpen     bool // the prompt's sections are detail: folded until the parent row is clicked
 	ToolSchemaPartsOpen bool
 	ToolUsageOpen       bool
@@ -319,7 +319,7 @@ type chatUI struct {
 }
 
 type deletePromptState struct {
-	Open         bool
+	Open         surfaceState
 	Conversation *conversation
 	MessageIndex int
 	UserIndex    int
@@ -348,6 +348,25 @@ func (t *conversation) uiState() *chatUI {
 	return t.UI
 }
 
+type proxyView struct {
+	status backend.ProxyStatus
+	note   string
+	busy   bool
+}
+
+type apiView struct {
+	baseURL, note string
+	enabled, busy bool
+}
+
+type apiSettingsState struct {
+	view     viewData[apiView]
+	token    viewValue[string]
+	port     viewValue[float64]
+	baseline *backend.ApiServiceState
+	revision uint64
+}
+
 // settingsForm holds numeric mirrors for the settings tab controls. Config
 // keeps the persisted values; these exist because NumberInput binds float64.
 type settingsForm struct {
@@ -373,34 +392,28 @@ type settingsForm struct {
 	SendXSessionID  bool
 	Autostart       bool
 	Validation      map[string]bool
-	UpdateNote      string
-	UpdateBusy      bool
-	Proxy           backend.ProxyStatus
-	ProxyNote       string
-	ProxyBusy       bool
-	API             backend.ApiServiceState
-	APIBaseline     *backend.ApiServiceState
-	APIPort         float64
-	APIBusy         bool
-	APIRevision     uint64
-	APINote         string
-	NewToken        bool
 
-	SessionHeaderConfirmOpen  bool
+	proxy viewData[proxyView]
+	api   apiSettingsState
+
+	SessionHeaderConfirmOpen  surfaceState
 	SessionHeaderToDisable    string
-	ContextLoadingConfirmOpen bool
+	ContextLoadingConfirmOpen surfaceState
 	ContextLoadingToDisable   string
 	BackgroundPath            *string
 }
 
 func (a *desktop) setProxyModeDraft(mode string) {
-	a.configDraft.ProxyMode = mode
-	a.settings.ProxyModeIndex = 0
+	idx := 0
 	switch mode {
 	case "system":
-		a.settings.ProxyModeIndex = 1
+		idx = 1
 	case "manual":
-		a.settings.ProxyModeIndex = 2
+		idx = 2
+	}
+	if a.configDraft.ProxyMode != mode || a.settings.ProxyModeIndex != idx {
+		a.configDraft.ProxyMode, a.settings.ProxyModeIndex = mode, idx
+		a.touchUI("settings-network")
 	}
 }
 
@@ -497,11 +510,22 @@ func normalizeSettingsConfig(cfg backend.ConfigState) backend.ConfigState {
 	return cfg
 }
 
+type modelListFetch struct {
+	busy   bool
+	note   string
+	models []string
+}
+
+type modelBalanceView struct {
+	request uint64
+	amount  string
+}
+
 // modelForm is the chat-model editor dialog state.
 type modelForm struct {
 	KeyEpoch     int
 	AdvancedOpen bool
-	Open         bool
+	Open         surfaceState
 	// CloneMode marks a copy of an existing entry: the dialog says so and the
 	// save creates a new model instead of overwriting the source.
 	CloneMode      bool
@@ -516,30 +540,25 @@ type modelForm struct {
 	MaxTokens      float64
 	Context        float64
 	Busy           bool
-	FetchBusy      bool
+	fetch          viewData[modelListFetch]
 	FetchSeq       uint64
-	FetchNote      string
 	Providers      []string
 	ProviderIdx    int
-	TestBusy       bool
-	// EntryTestBusy tracks the connection tests started from the list, keyed by
-	// the model's option label, so two rows can run at once.
-	EntryTestBusy map[string]bool
-	// EntryBalance keeps the DeepSeek balance read from the list, keyed by the
-	// model identity so saving an edit drops the amount the old key produced.
-	// It is filled on click only; nothing polls or refreshes it.
-	EntryBalance     map[backend.ModelIdentity]string
-	EntryBalanceBusy map[backend.ModelIdentity]bool
-	Fetched          []string
+	TestBusy       viewValue[bool]
+	EntryTestBusy  viewMap[backend.ModelIdentity, bool]
+	// Balances are read on click, keyed by the model identity. Clearing an
+	// entry also retires any request made with the previous credentials.
+	entryBalance viewMap[backend.ModelIdentity, modelBalanceView]
+	balanceSeq   uint64
 }
 
 // mcpForm is the MCP page + server editor state.
 type mcpForm struct {
-	Search       string
-	Busy         bool
+	Search       viewValue[string]
+	Busy         viewValue[bool]
 	Revision     uint64
 	ToolRevision uint64
-	EditorOpen   bool
+	EditorOpen   surfaceState
 	Editing      string
 	Name         string
 	Transport    string
@@ -549,40 +568,37 @@ type mcpForm struct {
 	URL          string
 	Headers      string
 	ToolOpen     map[string]bool
-	PoolOpen     bool
+	PoolOpen     surfaceState
 	ToolsDirty   bool
-	ImportBusy   bool
+	ImportBusy   viewValue[bool]
 }
 
 // skillsForm is the skills page + add-skill dialog state.
 type skillsForm struct {
-	Search         string
-	Source         int
-	sourceIDs      []string
+	Search         viewValue[string]
+	Source         viewValue[string]
+	Active         map[string]bool
 	Loading        bool
+	LoadRevision   uint64
 	ToggleBusy     map[string]bool
-	AddOpen        bool
+	AddOpen        surfaceState
 	AddTarget      string
 	AddName        string
 	AddDesc        string
 	AddWhen        string
 	AddContent     string
-	AddBusy        bool
-	ViewOpen       bool
-	ViewLoading    bool
-	ViewName       string
-	ViewContent    string
-	ViewError      string
+	AddBusy        viewValue[bool]
+	ViewOpen       surfaceState
+	view           viewData[skillDocument]
 	ViewRequestSeq uint64
 	ViewMD         *markdown.Options
 }
 
 // sshForm is the SSH cluster page + editor dialog state.
 type sshForm struct {
-	Search          string
-	Group           int
-	GroupName       string
-	EditorOpen      bool
+	Search          viewValue[string]
+	GroupName       viewValue[string]
+	EditorOpen      surfaceState
 	CloneMode       bool
 	CloneSource     string
 	ModalTitle      string
@@ -591,23 +607,22 @@ type sshForm struct {
 	GroupInput      string
 	Draft           backend.SSHServerNode
 	Port            float64
-	Busy            bool
-	EditorTestBusy  bool
+	Busy            viewValue[bool]
+	EditorTestBusy  viewValue[bool]
 	EditorTestSeq   uint64
-	TestBusy        map[string]bool
+	TestBusy        viewMap[string, bool]
 	DeleteID        string
-	DeleteOpen      bool
+	DeleteOpen      surfaceState
 	ImportBusy      bool
-	ExportOpen      bool
+	ExportOpen      surfaceState
 	ExportGroups    map[string]*bool
-	AuthOpen        bool
-	AuthOnlyAllowed bool
+	AuthOpen        surfaceState
+	AuthOnlyAllowed viewValue[bool]
 	AuthGroup       string
-	AuthSearch      string
+	AuthSearch      viewValue[string]
 	AuthWorkspace   string
 	AuthDraft       map[string]bool
 	AuthReady       bool
-	AuthLoadSeq     uint64
 	AuthBusy        bool
 }
 
@@ -617,61 +632,57 @@ type scheduledTaskChange struct {
 	deleted bool
 }
 
+type taskViewData struct {
+	services                              []backend.ServiceInfo
+	tasks                                 []backend.ScheduledTask
+	loading                               bool
+	stopBusy, deleteBusy, instructionOpen map[string]bool
+}
+
+type taskLogView struct {
+	title, meta, body, service string
+	complete, truncated        bool
+}
+
 type tasksForm struct {
-	Tab     int
-	Scope   int
-	Loading bool
+	tab, scope     viewValue[int]
+	data           viewData[taskViewData]
+	log            viewData[taskLogView]
+	serviceDetails map[string]*ui.Signal[bool]
 	// ManualPending records a refresh click that arrived while a snapshot was
 	// in flight; the completion handler starts that load instead of dropping it.
 	ManualPending    bool
-	counts           *ui.Signal[taskCounts]
-	InstructionOpen  map[string]bool
 	ScheduledChanges map[string]scheduledTaskChange
 	ServiceChanges   map[string]backend.ServiceInfo
-	LogOpen          bool
-	LogTitle         string
-	LogMeta          string
-	LogBody          string
-	LogService       string
-	LogComplete      bool
-	LogTruncated     bool
+	LogOpen          surfaceState
 	LogRequestSeq    uint64
-	// LogScroll keeps the log dialog's place; it follows the newest line unless
-	// the reader scrolled up, so a running service does not yank them away.
-	LogScroll  *ui.ScrollState
-	StopBusy   map[string]bool
-	DeleteBusy map[string]bool
 }
 
 // pluginsForm is the plugin management state.
 type pluginsForm struct {
 	Busy       bool
 	DeleteID   string
-	DeleteOpen bool
+	DeleteOpen surfaceState
 	Purge      bool
 	Importing  bool
 	MenuOpen   map[string]bool
 }
 
-// updateUI drives the in-app update dialog.
+type updateStatus struct {
+	CanAuto                                                  bool
+	State, Tag                                               string
+	Progress                                                 float64
+	BytesNow, BytesTotal                                     int64
+	Error, SettingsNote                                      string
+	Busy, CheckBusy, Silent, Cancelling, Applied, RetryApply bool
+}
+
+// updateUI owns the running update and its observable status.
 type updateUI struct {
-	CanAuto           bool
-	Open              bool
-	State             string // idle, checking, downloading, extracting, ready, preparing, applying, restarting, error, latest
-	Tag               string
-	Progress          float64
-	BytesNow          int64
-	BytesTotal        int64
-	Error             string
-	Note              string
-	Busy              bool
-	CheckBusy         bool
-	Silent            bool
-	Cancelling        bool
-	Applied           bool
-	RetryApply        bool
+	status            viewData[updateStatus]
+	Open              surfaceState
 	Timer             *time.Timer
-	ReleaseOpen       bool
+	ReleaseOpen       surfaceState
 	ReleaseVer        string
 	ReleaseBody       string
 	ReleaseDialogMD   *markdown.Options
@@ -680,34 +691,36 @@ type updateUI struct {
 
 // fileUI holds explorer-only state that is not part of the workspace files.
 type fileUI struct {
-	Search         explorerSearch
-	TreeSelection  int
-	InfoGeneration uint64
-	InfoCancel     context.CancelFunc
-	InfoWorkspace  string
-	InfoNote       string
-	InfoDetails    bool
-	InfoOpen       bool
-	Info           backend.WorkspaceFileInfo
-	InfoPath       string
-	InfoBusy       bool
-	InfoError      string
-	GitOpen        bool
-	GitBusy        bool
-	GitData        backend.GitDiffResult
-	GitTree        []*gitTreeNode
-	GitRepo        string
-	GitGeneration  uint64
-	GitChoice      *ui.Signal[string]
-	NewOpen        bool
-	NewDir         bool
-	NewName        string
-	NewParent      string
-	Rename         bool
-	RenameOf       string
-	RenameTo       string
-	PromptErr      string
-	HelpOpen       bool
+	Search           explorerSearch
+	TreeSelection    int
+	InfoGeneration   uint64
+	InfoCancel       context.CancelFunc
+	InfoWorkspace    string
+	InfoNote         string
+	InfoDetails      bool
+	InfoOpen         surfaceState
+	Info             backend.WorkspaceFileInfo
+	InfoPath         string
+	InfoBusy         bool
+	InfoError        string
+	GitOpen          surfaceState
+	GitBusy          bool
+	GitData          backend.GitDiffResult
+	GitTree          []*gitTreeNode
+	GitRepo          string
+	GitGeneration    uint64
+	GitChoice        *ui.Signal[string]
+	NewOpen          surfaceState
+	NewDir           bool
+	NewName          string
+	NewParent        string
+	Rename           bool
+	RenameOf         string
+	RenameTo         string
+	PromptErr        viewValue[string]
+	PromptBusy       viewValue[bool]
+	PromptGeneration uint64
+	HelpOpen         bool
 }
 
 // Confirm helper ----------------------------------------------------------

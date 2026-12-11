@@ -8,7 +8,7 @@ import (
 )
 
 func TestSessionRenameDialogEditsTitleAndCancels(t *testing.T) {
-	a := &desktop{sessionRename: sessionRenameState{Open: true, ID: "session-1", Title: "Old title"}}
+	a := &desktop{sessionRename: sessionRenameState{Open: openedSurface(), ID: "session-1", Title: newViewValue("Old title")}}
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
@@ -20,13 +20,13 @@ func TestSessionRenameDialogEditsTitleAndCancels(t *testing.T) {
 	}
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Type("New title")
-	if a.sessionRename.Title != "New title" {
-		t.Fatalf("title input = %q", a.sessionRename.Title)
+	if a.sessionRename.Title.Peek() != "New title" {
+		t.Fatalf("title input = %q", a.sessionRename.Title.Peek())
 	}
 	if err := tester.Click("取消"); err != nil {
 		t.Fatal(err)
 	}
-	if a.sessionRename.Open {
+	if a.sessionRename.Open.Peek() {
 		t.Fatal("cancel did not close rename dialog")
 	}
 }

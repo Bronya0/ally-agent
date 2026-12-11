@@ -68,13 +68,15 @@ func TestTaskPageServiceUpdateKeepsScroll(t *testing.T) {
 	a := &desktop{ready: true, page: "tasks", prefs: defaultPrefs(), tabs: []*conversation{{Workspace: workspace}}}
 	for i := range 12 {
 		id := fmt.Sprintf("Worker %02d", i+1)
-		a.services = append(a.services, backend.ServiceInfo{ID: id, Name: id, Status: "running", Workspace: workspace})
+		a.tasksF.data.change(func(d *taskViewData) {
+			d.services = append(d.services, backend.ServiceInfo{ID: id, Name: id, Status: "running", Workspace: workspace})
+		})
 	}
 	tt := ui.NewTester(a.view, 1000, 620)
 	t.Cleanup(tt.Close)
-	first := a.services[0].Name
+	first := a.tasksF.data.peek().services[0].Name
 	firstTop := scrollAnchor(t, tt, first).Y
-	anchor := a.services[4].Name
+	anchor := a.tasksF.data.peek().services[4].Name
 	top := scrollAnchor(t, tt, anchor)
 	tt.Scroll(top.Center(), 0, 170)
 	if top.Y-scrollAnchor(t, tt, anchor).Y < 60 {
@@ -91,7 +93,7 @@ func TestTaskPageServiceUpdateKeepsScroll(t *testing.T) {
 	if err := tt.Click(locales.Text("全部")); err != nil {
 		t.Fatal(err)
 	}
-	if a.tasksF.Scope != 1 || firstTop-scrollAnchor(t, tt, first).Y > 60 {
+	if a.tasksF.scope.Peek() != 1 || firstTop-scrollAnchor(t, tt, first).Y > 60 {
 		t.Fatal("the All list inherited the workspace list's scroll position")
 	}
 }

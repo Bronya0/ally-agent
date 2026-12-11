@@ -103,7 +103,7 @@ func TestChatSearchHighlightPreservesLinkInteraction(t *testing.T) {
 	content := "**bold** [needle link](https://go.dev) and `code`"
 	conv := &conversation{ID: "search-link", Workspace: t.TempDir(), Messages: []map[string]any{searchMessage("assistant", content)}}
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
-	conv.uiState().Search = chatSearch{Open: true, Query: "needle"}
+	conv.uiState().Search = chatSearch{Open: newViewValue(true), Query: "needle"}
 	a.chatSearchMatches(conv)
 	tester := ui.NewTester(func() {
 		c := ui.Current()

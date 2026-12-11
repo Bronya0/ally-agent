@@ -24,7 +24,7 @@ func TestSSHTestDraftUsesEditedConnection(t *testing.T) {
 
 func TestSSHAuthCanonicalID(t *testing.T) {
 	a := &desktop{sshServers: []backend.SSHServerNode{{ID: "node-id", Alias: "dev", Host: "example.invalid", Username: "user", Port: 22}}}
-	a.sshF.AuthOpen = true
+	a.sshF.AuthOpen.Set(true)
 	a.sshF.AuthReady = true
 	a.sshF.AuthWorkspace = t.TempDir()
 	// GetWorkspaceAllowedServers returns stable IDs, just as loadSSHAuth stores.
@@ -33,14 +33,15 @@ func TestSSHAuthCanonicalID(t *testing.T) {
 	if err := tt.Click("dev"); err != nil {
 		t.Fatal(err)
 	}
-	if a.sshF.AuthDraft["node-id"] {
-		t.Fatal("toggling an authorized node did not revoke its canonical ID grant")
+	check, ok := tt.AccessByRole(ui.RoleCheckBox, "dev")
+	if !ok || check.Checked || a.sshF.AuthDraft["node-id"] {
+		t.Fatal("row click did not update both the checkbox and its stable-ID grant")
 	}
 }
 
 func TestSSHAuthLoadingCannotCommitOldDraft(t *testing.T) {
 	a := &desktop{}
-	a.sshF.AuthOpen = true
+	a.sshF.AuthOpen.Set(true)
 	a.sshF.AuthWorkspace = "new-workspace"
 	a.sshF.AuthDraft = map[string]bool{"old-node": true}
 	// No backend is needed: both calls must stop before queuing any write.
@@ -55,7 +56,7 @@ func TestSSHAuthLoadingCannotCommitOldDraft(t *testing.T) {
 	if err := tt.Click("关闭 SSH 授权"); err != nil {
 		t.Fatal(err)
 	}
-	if a.sshF.AuthOpen || a.sshAuthTail != nil {
+	if a.sshF.AuthOpen.Peek() || a.sshAuthTail != nil {
 		t.Fatal("closing a loading dialog submitted stale grants")
 	}
 }
@@ -93,5 +94,27 @@ func TestSSHAuthSavesInOrder(t *testing.T) {
 	}
 	if a.core.IsServerAuthorizedForWorkspace(workspace, node.ID) {
 		t.Fatal("older grant overwrote the later revocation")
+	}
+}
+
+func TestSSHNodeSnapshotRefreshesMountedList(t *testing.T) {
+	old := backend.SSHServerNode{ID: "old-id", Alias: "old-alias", Host: "old.example.invalid", Username: "user", Port: 22}
+	a := &desktop{ready: true, page: "ssh", prefs: defaultPrefs(), sshServers: []backend.SSHServerNode{old}}
+	tt := ui.NewTester(a.view, 1000, 700)
+	t.Cleanup(tt.Close)
+	if !tt.HasExactText(old.Host) {
+		t.Fatal("the initial SSH node is missing")
+	}
+	renamed := old
+	renamed.Host = "new.example.invalid"
+	a.publishSSHState([]backend.SSHServerNode{renamed}, nil)
+	tt.Frame()
+	if tt.HasExactText(old.Host) || !tt.HasExactText(renamed.Host) {
+		t.Fatal("the mounted SSH list did not update after an edit")
+	}
+	a.publishSSHState(nil, nil)
+	tt.Frame()
+	if tt.HasExactText(renamed.Host) {
+		t.Fatal("the mounted SSH list still contains the deleted node")
 	}
 }

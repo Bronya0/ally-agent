@@ -206,6 +206,8 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		if id := str(p, "askId"); id != "" && json.Unmarshal(b, &questions) == nil && len(questions) > 0 {
 			t.askValue().Set(newAskForm(id, str(p, "toolCallId"), questions))
 			t.Status = locales.Text("等待你的回答")
+			// The form blocks the run, so it must not wait below the fold.
+			followLatest(t)
 		}
 	case "ask:closed":
 		if t.ask != nil {
@@ -307,7 +309,6 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 				t.trayOutcome = "error"
 			}
 		}
-		t.toolRev++
 		ui.ThinkingBytes = 0
 		setPlanCollapsed(ui, true)
 		settleRunningToolMessages(t, str(p, "status"), str(p, "error"))
@@ -363,7 +364,6 @@ func settleRunningToolMessages(t *conversation, status, reason string) {
 		if str(call, "role") != "tool_call" || toolState(call) != "running" {
 			continue
 		}
-		before := groupItem(call)
 		if readGrepGroupName(call) == "remote_run_command" && sshCommandAwaitingArgs(call) {
 			delete(call, "argsStreaming")
 			t.markHistoryAt(index)
@@ -372,7 +372,6 @@ func settleRunningToolMessages(t *conversation, status, reason string) {
 		if status == "error" || status == "cancelled" {
 			call["status"], call["error"] = status, reason
 		}
-		recordToolGroupChange(t, index, before, call)
 		t.refreshTranscriptTool(index, -1)
 	}
 }
@@ -426,11 +425,8 @@ func (a *desktop) applyToolTrimmed(t *conversation, p map[string]any) {
 			continue
 		}
 		m := t.Messages[index]
-		before := groupItem(m)
 		m["trimmedReason"] = reason
 		m["body"] = ""
-		t.toolRev++
-		recordToolGroupChange(t, index, before, m)
 		t.markHistoryAt(index)
 		t.refreshTranscriptTool(index, -1)
 		changed = true
@@ -443,7 +439,6 @@ func (a *desktop) applyToolTrimmed(t *conversation, p map[string]any) {
 }
 
 func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any) {
-	t.toolRev++
 	id := str(p, "toolCallId")
 	var m map[string]any
 	index := t.toolCallIndex(id)
@@ -454,7 +449,6 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		return // a delayed progress event must not overwrite completed arguments/results
 	}
 	previousOwner := t.mountedToolOwner(index)
-	beforeGroup := groupItem(m)
 	if m == nil {
 		invalidateChatSearchToolAppend(t)
 		m = map[string]any{"role": "tool_call", "toolCallId": id}
@@ -475,7 +469,6 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		beforeAgent = str(toolResult(m), "agentId")
 	}
 	defer func() {
-		recordToolGroupChange(t, index, beforeGroup, m)
 		afterKind := readGrepGroupName(m)
 		if beforeKind != afterKind ||
 			(afterKind == "subagent" && beforeAgent != str(toolResult(m), "agentId")) ||
@@ -611,34 +604,31 @@ func sameWorkspace(a, b string) bool {
 }
 
 func (a *desktop) applyServiceUpdate(p map[string]any) {
-	defer a.publishTaskViews()
 	b, _ := json.Marshal(p["service"])
 	var service backend.ServiceInfo
 	if json.Unmarshal(b, &service) != nil || service.ID == "" {
 		return
 	}
-	a.services = upsertServiceInfo(a.services, service)
-	if a.tasksF.Loading {
-		if a.tasksF.ServiceChanges == nil {
-			a.tasksF.ServiceChanges = make(map[string]backend.ServiceInfo)
+	a.applyServiceInfo(service)
+}
+
+func (a *desktop) applyServiceInfo(service backend.ServiceInfo) {
+	a.tasksF.data.change(func(d *taskViewData) {
+		d.services = upsertServiceInfo(slices.Clone(d.services), service)
+		if d.loading {
+			a.tasksF.ServiceChanges[service.ID] = service
 		}
-		a.tasksF.ServiceChanges[service.ID] = service
+	})
+	log := a.tasksF.log.peek()
+	if log.service != service.ID || !a.tasksF.LogOpen.Peek() {
+		return
 	}
-	if a.tasksF.LogService == service.ID && a.tasksF.LogOpen {
-		defer a.touchUI("task-log")
-		a.tasksF.LogMeta = serviceMeta(service)
-		if a.tasksF.LogComplete {
-			// Event snapshots are only a short tail; do not discard a fetched log.
-			return
-		}
-		// A running service appends: keep the dialog on the newest line unless
-		// the reader scrolled up from it.
-		atEnd := a.serviceLogAtEnd()
-		a.tasksF.LogBody = service.OutputTail
-		if atEnd {
-			a.followServiceLog()
-		}
+	log.meta = serviceMeta(service)
+	// An event is only a short tail; never discard an already fetched log.
+	if !log.complete {
+		log.body = service.OutputTail
 	}
+	a.tasksF.log.set(log)
 }
 
 func upsertServiceInfo(services []backend.ServiceInfo, service backend.ServiceInfo) []backend.ServiceInfo {
@@ -652,7 +642,7 @@ func upsertServiceInfo(services []backend.ServiceInfo, service backend.ServiceIn
 }
 
 func (a *desktop) applyMCPStatus(p map[string]any) {
-	defer a.touchUI("mcp")
+	defer a.touchUI("mcp-content")
 	b, _ := json.Marshal(p["servers"])
 	var servers []map[string]any
 	_ = json.Unmarshal(b, &servers)
@@ -661,16 +651,8 @@ func (a *desktop) applyMCPStatus(p map[string]any) {
 }
 
 func (a *desktop) applyScheduledUpdate(p map[string]any) {
-	defer a.publishTaskViews()
 	if id := str(p, "deleted"); id != "" {
-		a.tasks = removeScheduledTask(a.tasks, id)
-		delete(a.tasksF.InstructionOpen, id)
-		if a.tasksF.Loading {
-			if a.tasksF.ScheduledChanges == nil {
-				a.tasksF.ScheduledChanges = make(map[string]scheduledTaskChange)
-			}
-			a.tasksF.ScheduledChanges[id] = scheduledTaskChange{deleted: true}
-		}
+		a.removeTask(id)
 		return
 	}
 	raw, ok := p["task"]
@@ -682,13 +664,22 @@ func (a *desktop) applyScheduledUpdate(p map[string]any) {
 	if json.Unmarshal(b, &task) != nil || task.ID == "" {
 		return
 	}
-	a.tasks = upsertScheduledTask(a.tasks, task)
-	if a.tasksF.Loading {
-		if a.tasksF.ScheduledChanges == nil {
-			a.tasksF.ScheduledChanges = make(map[string]scheduledTaskChange)
+	a.tasksF.data.change(func(d *taskViewData) {
+		d.tasks = upsertScheduledTask(slices.Clone(d.tasks), task)
+		if d.loading {
+			a.tasksF.ScheduledChanges[task.ID] = scheduledTaskChange{task: task}
 		}
-		a.tasksF.ScheduledChanges[task.ID] = scheduledTaskChange{task: task}
-	}
+	})
+}
+
+func (a *desktop) removeTask(id string) {
+	a.tasksF.data.change(func(d *taskViewData) {
+		d.tasks = removeScheduledTask(slices.Clone(d.tasks), id)
+		d.instructionOpen = taskFlag(d.instructionOpen, id, false)
+		if d.loading {
+			a.tasksF.ScheduledChanges[id] = scheduledTaskChange{deleted: true}
+		}
+	})
 }
 
 func upsertScheduledTask(tasks []backend.ScheduledTask, task backend.ScheduledTask) []backend.ScheduledTask {
@@ -916,48 +907,51 @@ func (a *desktop) refreshGit(t *conversation) {
 }
 
 func (a *desktop) applyUpdateEvent(name string, p map[string]any) {
-	defer a.touchUI("update-dialog")
-	if version := str(p, "version"); version != "" && a.upd.Tag != "" && version != a.upd.Tag {
+	u := a.upd.status.peek()
+	if version := str(p, "version"); version != "" && u.Tag != "" && version != u.Tag {
 		return
 	}
 	switch name {
 	case "update:progress":
-		if a.upd.Cancelling || a.upd.Applied {
+		if u.Cancelling || u.Applied {
 			return
 		}
-		a.upd.Progress = num(p, "percent")
-		a.upd.BytesNow, a.upd.BytesTotal = int64(num(p, "bytesDownloaded")), int64(num(p, "bytesTotal"))
-		if a.upd.State == "downloading" && str(p, "stage") == "extract" {
-			a.upd.State = "extracting"
+		u.Progress = num(p, "percent")
+		u.BytesNow, u.BytesTotal = int64(num(p, "bytesDownloaded")), int64(num(p, "bytesTotal"))
+		if u.State == "downloading" && str(p, "stage") == "extract" {
+			u.State = "extracting"
 		}
+		a.upd.status.set(u)
 	case "update:ready":
-		if a.upd.Cancelling {
+		if u.Cancelling {
 			return
 		}
-		a.upd.State = "ready"
-		a.upd.Tag = str(p, "version")
-		if a.upd.Tag == "" {
-			a.upd.Tag = str(p, "tag")
+		u.State, u.Tag, u.Progress = "ready", str(p, "version"), 100
+		if u.Tag == "" {
+			u.Tag = str(p, "tag")
 		}
-		a.upd.Progress = 100
-		a.setSurface(&a.upd.Open, true)
-		a.touchUI("update-dialog")
+		a.upd.status.set(u)
+		a.upd.Open.Set(true)
 	case "update:error":
 		// The worker owns Busy until its final callback, preventing an old
 		// error/cancellation from racing with the next download.
-		a.upd.State, a.upd.Error = "error", str(p, "error")
-		if !a.upd.Silent {
-			a.setSurface(&a.upd.Open, true)
-			a.touchUI("update-dialog")
+		u.State, u.Error = "error", str(p, "error")
+		a.upd.status.set(u)
+		if !u.Silent {
+			a.upd.Open.Set(true)
 		}
 	case "update:applied":
 		// ApplyUpdate's completion callback owns saving and then quitting.
 	case "update:cancelled":
-		a.upd.State = "idle"
+		u.State = "idle"
+		a.upd.status.set(u)
 	}
 }
 
 func (a *desktop) refreshSSH(manual ...bool) {
+	if a.closing || a.core == nil || a.win == nil {
+		return
+	}
 	a.sshRefreshSeq++
 	seq, tail := a.sshRefreshSeq, a.sshAuthTail
 	workspaces := map[string]bool{}
@@ -966,6 +960,9 @@ func (a *desktop) refreshSSH(manual ...bool) {
 	}
 	for _, tab := range a.tabs {
 		workspaces[tab.Workspace] = true
+	}
+	if a.sshF.AuthOpen.Peek() {
+		workspaces[a.sshF.AuthWorkspace] = true
 	}
 	backend.GoSafe("ssh servers refresh", func() {
 		if tail != nil {
@@ -977,23 +974,50 @@ func (a *desktop) refreshSSH(manual ...bool) {
 			allowed[workspace] = a.core.GetWorkspaceAllowedServers(workspace)
 		}
 		a.win.Update(func() {
-			if seq != a.sshRefreshSeq {
+			if a.closing || seq != a.sshRefreshSeq {
 				return
 			}
-			// A workspace may have been activated while this refresh was reading
-			// its snapshot. Keep any cache entry populated for that new workspace.
-			for workspace, ids := range a.sshAllowed {
-				if _, exists := allowed[workspace]; !exists {
-					allowed[workspace] = ids
-				}
-			}
-			a.sshServers = servers
-			a.sshAllowed = allowed
+			a.publishSSHState(servers, allowed)
 			if len(manual) > 0 && manual[0] {
 				a.notifySuccess(locales.Text("SSH 列表已刷新"))
 			}
 		})
 	})
+}
+
+func (a *desktop) publishSSHState(servers []backend.SSHServerNode, allowed map[string][]string) {
+	if allowed == nil {
+		allowed = make(map[string][]string)
+	}
+	f := &a.sshF
+	if ids, loaded := allowed[f.AuthWorkspace]; f.AuthOpen.Peek() && loaded {
+		draft := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			draft[id] = true
+		}
+		if f.AuthReady {
+			// Carry edits over the fresh grants by stable ID; do not keep a
+			// stale grant to a deleted server or revert a choice made elsewhere.
+			old := a.sshAllowed[f.AuthWorkspace]
+			for _, node := range servers {
+				if checked := f.AuthDraft[node.ID]; checked != slices.Contains(old, node.ID) {
+					draft[node.ID] = checked
+				}
+			}
+		}
+		f.AuthDraft, f.AuthReady = draft, true
+	}
+	// Keep grants loaded for workspaces activated after the snapshot started.
+	for workspace, ids := range a.sshAllowed {
+		if _, loaded := allowed[workspace]; !loaded {
+			allowed[workspace] = ids
+		}
+	}
+	a.sshServers, a.sshAllowed = servers, allowed
+	a.touchUI("ssh-nodes")
+	a.touchUI("ssh-export")
+	a.touchUI("ssh-auth")
+	a.touchUI("ssh-grants")
 }
 
 // ensureSSHWorkspaceLoaded keeps the footer authorization count accurate as
@@ -1031,6 +1055,7 @@ func (a *desktop) ensureSSHWorkspaceLoaded(workspace string) {
 				a.sshAllowed = map[string][]string{}
 			}
 			a.sshAllowed[workspace] = allowed
+			a.touchUI("ssh-grants")
 		})
 	}, func() {
 		a.win.Update(func() { delete(a.sshRefreshPending, workspace) })

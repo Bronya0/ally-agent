@@ -109,17 +109,19 @@ func (a *desktop) editorGroupView(root string, group int) {
 							if file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
 								label += " ●"
 							}
-							el := uikit.WorkspaceTab(label, file.Path, editorDocumentKey(pane.Active) == documentID, false, true, iconImage("close"), func() {
+							el := ui.Row().OnClick(func() {
 								if strip.gesture.Panning {
 									return
 								}
 								a.selectEditorDocument(root, file.Path, group, false)
-							}, func() {
-								if strip.dragActive() {
-									return
-								}
-								a.closeEditorTab(root, file.Path, group)
-							}, nil, a.secondaryInk()).
+							})
+							el = uikit.WorkspaceTabOn(el, label, file.Path,
+								func() bool { return editorDocumentKey(pane.Active) == documentID },
+								func() bool { return false }, func() bool { return true }, iconImage("close"), func() {
+									if !strip.dragActive() {
+										a.closeEditorTab(root, file.Path, group)
+									}
+								}, a.secondaryInk()).
 								Key(fmt.Sprintf("editor-tab-%s-%d-%s", workspaceKey(root), group, documentID)).
 								Style(s.Height(35)).Style(s.MinWidth(80)).Style(s.MaxWidth(220)).
 								Label(locales.Text("文件标签 ") + file.Path)
@@ -770,113 +772,131 @@ func (a *desktop) openInManager(path string) {
 }
 
 func (a *desktop) openFilePrompt(dir bool, parent string) {
-	a.setSurface(&a.filesF.NewOpen, true)
-	a.touchUI("file-tree")
+	a.filesF.PromptGeneration++
+	a.filesF.PromptBusy.Set(false)
+	defer a.filesF.NewOpen.Set(true)
 	a.filesF.NewDir = dir
 	a.filesF.NewParent = parent
 	a.filesF.NewName = ""
 	a.filesF.Rename = false
 	a.filesF.RenameOf = ""
-	a.filesF.PromptErr = ""
+	a.filesF.PromptErr.Set("")
 }
 
 // openRenamePrompt targets the right-clicked node itself, never whichever
 // document happens to be open.
 func (a *desktop) openRenamePrompt(path string) {
-	a.setSurface(&a.filesF.NewOpen, true)
-	a.touchUI("file-tree")
+	a.filesF.PromptGeneration++
+	a.filesF.PromptBusy.Set(false)
+	defer a.filesF.NewOpen.Set(true)
 	a.filesF.NewDir = false
 	a.filesF.NewParent = fileParent(path)
 	a.filesF.NewName = filepath.Base(filepath.FromSlash(path))
 	a.filesF.Rename = true
 	a.filesF.RenameOf = path
-	a.filesF.PromptErr = ""
+	a.filesF.PromptErr.Set("")
 }
 
 func (a *desktop) filePromptDialog() {
-	if !a.filesF.NewOpen {
-		return
-	}
-	title := locales.Text("新建文件")
-	if a.filesF.Rename {
-		title = locales.Text("重命名")
-	} else if a.filesF.NewDir {
-		title = locales.Text("新建目录")
-	}
 	a.modalCard(&a.filesF.NewOpen, widthModalSmall, func() {
+		title := locales.Text("新建文件")
+		if a.filesF.Rename {
+			title = locales.Text("重命名")
+		} else if a.filesF.NewDir {
+			title = locales.Text("新建目录")
+		}
+		busy := a.filesF.PromptBusy.Get
 		modalTitle(title, locales.Text("名称不含路径分隔符。"))
 
-		uikit.Input(&a.filesF.NewName).OnSubmit(a.submitFilePrompt).Key("file-prompt-name").Label(locales.Text("文件名称")).Style(s.Width(s.Fill)).AutoFocus()
+		uikit.Input(&a.filesF.NewName).OnSubmit(a.submitFilePrompt).Key("file-prompt-name").Label(locales.Text("文件名称")).Style(s.Width(s.Fill)).AutoFocus().Disabled(busy)
 		// Enter in the name field submits, as a desktop dialog does: the button is
 		// not the only way to confirm. The field's own value is the newest one at
 		// that point, so it is copied into the dialog state before submitting.
-		inlineError("file-prompt-error", a.filesF.PromptErr)
+		ui.DynamicOn(a.filesF.PromptErr.Get, func(err string) { inlineError("file-prompt-error", err) })
 		modalActions(func() {
-			flat(locales.Text("取消")).OnClick(func() { a.setSurface(&a.filesF.NewOpen, false); a.touchUI("file-tree") })
-			primary(map[bool]string{true: locales.Text("保存"), false: locales.Text("创建")}[a.filesF.Rename]).OnClick(func() { a.submitFilePrompt() })
+			flat(locales.Text("取消")).Disabled(busy).OnClick(a.closeFilePrompt)
+			primary(map[bool]string{true: locales.Text("保存"), false: locales.Text("创建")}[a.filesF.Rename]).Disabled(busy).OnClick(a.submitFilePrompt)
 		})
 	})
+}
+
+func (a *desktop) closeFilePrompt() {
+	a.filesF.NewOpen.Set(false)
 }
 
 func (a *desktop) submitFilePrompt() {
 	t := a.current()
-	if t == nil {
+	f := &a.filesF
+	if t == nil || !f.NewOpen.Peek() || f.PromptBusy.Peek() || a.closing {
 		return
 	}
-	name := strings.TrimSpace(a.filesF.NewName)
+	name := strings.TrimSpace(f.NewName)
 	if name == "" || strings.ContainsAny(name, `/\`) {
-		a.filesF.PromptErr = locales.Text("名称无效，请输入不含路径的名称")
+		f.PromptErr.Set(locales.Text("名称无效，请输入不含路径的名称"))
+
 		return
 	}
-	workspace := t.Workspace
-	if a.filesF.Rename {
-		path := strings.TrimSpace(a.filesF.RenameOf)
-		if path == "" {
-			// Nothing named the node, so fall back to the open document.
-			if old := a.activeFile(); old != nil {
-				path = old.Path
-			}
+	workspace, path := t.Workspace, f.RenameOf
+	if f.Rename && path == "" {
+		if old := a.activeFile(); old != nil {
+			path = old.Path
 		}
 		if path == "" {
-			a.setSurface(&a.filesF.NewOpen, false)
-			a.touchUI("file-tree")
+			a.closeFilePrompt()
 			return
 		}
-		root := t.Workspace
-		a.setSurface(&a.filesF.NewOpen, false)
-		a.touchUI("file-tree")
-		a.job(func() error {
-			_, err := a.core.RenamePath(backend.RenamePathRequest{Workspace: root, Path: path, NewName: name})
-			if err == nil {
-				a.win.Update(func() {
-					a.explorerPathChanged(root, path)
-					a.notify(locales.Text("已重命名"))
-				})
-			}
-			return err
-		})
-		return
 	}
-	parent := a.filesF.NewParent
-	dir := a.filesF.NewDir
-	a.setSurface(&a.filesF.NewOpen, false)
-	a.touchUI("file-tree")
 	full := name
-	if parent != "" {
-		full = parent + "/" + name
+	if f.NewParent != "" {
+		full = f.NewParent + "/" + name
 	}
-	a.job(func() error {
+	rename, dir, generation := f.Rename, f.NewDir, f.PromptGeneration
+	f.PromptBusy.Set(true)
+	f.PromptErr.Set("")
+
+	go func() {
 		var err error
-		if dir {
+		switch {
+		case rename:
+			_, err = a.core.RenamePath(backend.RenamePathRequest{Workspace: workspace, Path: path, NewName: name})
+		case dir:
 			err = a.core.CreateDirectory(backend.CreateDirectoryRequest{Workspace: workspace, Path: full})
-		} else {
+		default:
 			_, err = a.core.CreateFile(backend.CreateFileRequest{Workspace: workspace, Path: full})
 		}
-		if err == nil {
-			a.win.Update(func() { a.refreshWorkspaceFiles(workspace); a.notify(locales.Text("已创建 ") + full) })
+		a.win.Update(func() {
+			if !a.finishFilePrompt(generation, err) {
+				return
+			}
+			if rename {
+				a.explorerPathChanged(workspace, path)
+				a.notifySuccess(locales.Text("已重命名"))
+			} else {
+				a.refreshWorkspaceFiles(workspace)
+				a.notifySuccess(locales.Text("已创建 ") + full)
+			}
+		})
+	}()
+}
+
+func (a *desktop) finishFilePrompt(generation uint64, err error) bool {
+	f := &a.filesF
+	if f.PromptGeneration == generation {
+		f.PromptBusy.Set(false)
+		if f.NewOpen.Peek() {
+			if err != nil {
+				f.PromptErr.Set(err.Error())
+
+				return false
+			}
+			a.closeFilePrompt()
 		}
-		return err
-	})
+	}
+	if err != nil {
+		a.notifyError(err.Error())
+		return false
+	}
+	return true
 }
 
 func (a *desktop) deleteFileEntry(entry backend.FileEntry) {
@@ -1171,7 +1191,7 @@ func (a *desktop) openFileInfoWithNote(path, note string) {
 	a.filesF.InfoNote = note
 	a.filesF.InfoDetails = false
 	a.loadFileInfo(false)
-	a.setSurface(&a.filesF.InfoOpen, true)
+	a.filesF.InfoOpen.Set(true)
 }
 
 func (a *desktop) closeFileInfo() {
@@ -1180,7 +1200,7 @@ func (a *desktop) closeFileInfo() {
 		a.filesF.InfoCancel = nil
 	}
 	a.filesF.InfoGeneration++
-	a.setSurface(&a.filesF.InfoOpen, false)
+	a.filesF.InfoOpen.Set(false)
 	a.filesF.InfoBusy = false
 	a.filesF.InfoError = ""
 	a.filesF.Info = backend.WorkspaceFileInfo{}
@@ -1210,7 +1230,7 @@ func (a *desktop) loadFileInfo(details bool) {
 }
 
 func (a *desktop) finishFileInfo(generation uint64, details bool, info backend.WorkspaceFileInfo, err error) {
-	if generation != a.filesF.InfoGeneration || !a.filesF.InfoOpen || a.closing {
+	if generation != a.filesF.InfoGeneration || !a.filesF.InfoOpen.Peek() || a.closing {
 		return
 	}
 	a.filesF.InfoCancel = nil
@@ -1348,7 +1368,7 @@ func (a *desktop) loadGitDiff(t *conversation, repo string, manual ...bool) {
 }
 
 func (a *desktop) finishGitDiff(generation uint64, result backend.GitDiffResult) bool {
-	if generation != a.filesF.GitGeneration || !a.filesF.GitOpen || a.closing {
+	if generation != a.filesF.GitGeneration || !a.filesF.GitOpen.Peek() || a.closing {
 		return false
 	}
 	a.filesF.GitBusy = false
@@ -1364,7 +1384,7 @@ func (a *desktop) closeGitDiff() {
 	if a.core != nil {
 		a.core.CancelGitDiff()
 	}
-	a.setSurface(&a.filesF.GitOpen, false)
+	a.filesF.GitOpen.Set(false)
 }
 
 func (a *desktop) gitDiffChoice() *ui.Signal[string] {
@@ -1376,7 +1396,7 @@ func (a *desktop) gitDiffChoice() *ui.Signal[string] {
 
 func (a *desktop) gitDiffDialog() {
 	size := ui.Current().Size()
-	uikit.Dialog(a.surfaceSignal(&a.filesF.GitOpen, a.closeGitDiff), widthModalWide, func(panel ui.Element) {
+	uikit.Dialog(a.filesF.GitOpen.signal(a.closeGitDiff), widthModalWide, func(panel ui.Element) {
 		panel.Label(locales.Text("Git 改动")).Style(s.Width(func() float32 { return size.Get().Width * 0.9 }),
 			s.Height(func() float32 { return size.Get().Height * 0.85 }))
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(gapSection)).Selectable().Children(func() {

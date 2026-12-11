@@ -4,6 +4,7 @@ package desktop
 import (
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
+	"slices"
 
 	"github.com/egoist/mygo"
 )
@@ -23,30 +24,73 @@ func (a *desktop) confirmAction(title, detail string, run func() error, after fu
 		if result.Button != 1 {
 			return
 		}
-		if err = run(); err != nil {
-			a.fail(err)
-			return
-		}
-		a.win.Update(func() {
-			if after != nil {
-				after()
+		if run != nil {
+			if err = run(); err != nil {
+				a.fail(err)
+				return
 			}
-		})
+		}
+		if after != nil {
+			a.win.Update(after)
+		}
 	}()
 }
 
 func (a *desktop) deleteSession(id, label string) {
-	a.confirmAction(locales.Text("删除会话"), label, func() error { return a.core.DeleteSession(id) }, func() {
-		a.forgetSessions([]string{id})
-		a.reloadSessions()
+	a.confirmAction(locales.Text("删除会话"), label, nil, func() {
+		a.deleteConfirmedSessions([]string{id}, func(deleted, failures []string) {
+			a.forgetSessions(deleted)
+			if len(failures) != 0 {
+				a.notifyError(failures[0])
+			}
+		})
 	})
+}
+
+// Drain old snapshots and block new ones for the target IDs until the deletion
+// completes, so a pending draft write cannot recreate a deleted session.
+func (a *desktop) deleteConfirmedSessions(ids []string, apply func(deleted, failures []string)) {
+	if a.closing {
+		return
+	}
+	for _, id := range ids {
+		if a.sessionDeleting[id] {
+			return
+		}
+	}
+	if a.sessionDeleting == nil {
+		a.sessionDeleting = make(map[string]bool)
+	}
+	for _, id := range ids {
+		a.sessionDeleting[id] = true
+	}
+	previous, done := a.persistTail, make(chan struct{})
+	a.persistTail = done
+	go func() {
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		deleted, failures := a.deleteWorkspaceSessions(ids, a.core.DeleteSession)
+		a.win.Update(func() {
+			for _, id := range ids {
+				delete(a.sessionDeleting, id)
+			}
+			apply(deleted, failures)
+		})
+	}()
 }
 
 // forgetSessions drops every in-memory trace of deleted sessions and replaces
 // their tabs with a fresh conversation that keeps the chosen model.
 func (a *desktop) forgetSessions(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
 	defer a.publishRoute()
+	removed := make(map[string]bool, len(ids))
 	for _, id := range ids {
+		removed[id] = true
 		if t := a.openSessions[id]; t != nil {
 			a.releaseAttachmentImages(t)
 		}
@@ -63,12 +107,16 @@ func (a *desktop) forgetSessions(ids []string) {
 			a.tabs[i] = next
 		}
 	}
+	a.setSessionIndex(slices.DeleteFunc(slices.Clone(a.sessions), func(entry backend.SessionIndexEntry) bool { return removed[entry.ID] }))
 }
 
 // setSessionIndex publishes the same index to history lookups and the mounted tree.
 func (a *desktop) setSessionIndex(list []backend.SessionIndexEntry) {
 	a.sessions, a.sessRev = list, a.sessRev+1
 	a.touchUI("rail-workspace-tree")
+	if t := a.current(); t != nil && t.UI != nil && t.UI.SessionsOpen.Peek() {
+		a.publishComposerPickers(t)
+	}
 }
 
 // reloadSessions refreshes the index the rail and the workspace menu read.
@@ -86,36 +134,4 @@ func (a *desktop) reloadSessions() {
 		}
 		a.win.Update(func() { a.setSessionIndex(list) })
 	}()
-}
-
-func (a *desktop) deleteModel(model backend.ModelConfig) {
-	id := modelIdentity(model)
-	label := modelOption(model)
-	var saved backend.ConfigState
-	a.confirmAction(locales.Text("删除模型"), label, func() error {
-		if err := a.core.DeleteNativeModel(id); err != nil {
-			return err
-		}
-		var err error
-		saved, err = a.core.GetConfig()
-		return err
-	}, func() {
-		a.config = saved
-		a.modelEdit = -1
-		a.modelPrevious = nil
-		a.modelDraft = backend.ModelConfig{}
-		a.invalidateModelBalance(id)
-		for _, t := range a.tabs {
-			if t.Model == label {
-				t.Model = ""
-				t.Reasoning = "auto"
-			}
-		}
-		for _, t := range a.openSessions {
-			if t.Model == label {
-				t.Model = ""
-				t.Reasoning = "auto"
-			}
-		}
-	})
 }

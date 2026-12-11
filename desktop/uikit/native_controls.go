@@ -21,7 +21,15 @@ func SearchField(value *string) *ui.TextInputElement {
 
 func SearchFieldStatus(value *string, status FieldStatus) *ui.TextInputElement {
 	sig, commit := Bind(value)
-	field := ui.SearchField(sig).OnChange(commit)
+	return searchFieldSignal(sig, status).OnChange(commit)
+}
+
+func SearchFieldSignal(value *ui.Signal[string]) *ui.TextInputElement {
+	return searchFieldSignal(value, FieldNormal)
+}
+
+func searchFieldSignal(value *ui.Signal[string], status FieldStatus) *ui.TextInputElement {
+	field := ui.SearchField(value)
 	InputChromeStatus(field.Element, status).Style(s.Height(ControlHeight))
 	return field
 }

@@ -299,7 +299,7 @@ func (a *desktop) scheduledTaskSummary(args, result map[string]any) string {
 		id = str(result, "deleted")
 	}
 	if name == "" {
-		for _, task := range a.tasks {
+		for _, task := range a.tasksF.data.peek().tasks {
 			if task.ID == id {
 				name = task.Name
 				break
@@ -319,7 +319,7 @@ func (a *desktop) serviceReadSummary(args, result map[string]any) string {
 	id := str(args, "id")
 	name := str(result, "name")
 	if name == "" {
-		for _, service := range a.services {
+		for _, service := range a.tasksF.data.peek().services {
 			if service.ID == id {
 				name = service.Name
 				break

@@ -53,16 +53,15 @@ var baseModes = []modeItem{
 
 // railPrimaryModes keep rows of their own: the pages opened during a working
 // day. The rest open from a menu, so the rail does not grow a row per page.
-var railPrimaryModes = []string{"models", "ssh"}
+var railPrimaryModes = []string{"models", "ssh", "tasks"}
 
-// railModeGroups names the menus the remaining pages open from. The split is by
-// what a page is for: what the app can do, and what it has been doing.
+// railModeGroups names the menus the remaining pages open from: what the app
+// can do, and what it has been using its tokens on.
 var railModeGroups = []struct {
 	id, label, icon string
 	modes           []string
 }{
-	{"ability", "能力", "grid", []string{"skills", "mcp", "plugins"}},
-	{"run", "运行", "clock", []string{"tasks", "stats"}},
+	{"ability", "能力", "grid", []string{"skills", "mcp", "plugins", "stats"}},
 }
 
 func modeByID(id string) (modeItem, bool) {
@@ -387,7 +386,8 @@ func (a *desktop) railWorkspaces() {
 
 		ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Style(style.Padding(3, 0, 0)).Children(func() {
 			a.railSearchField("rail-ws-search", locales.Text("工作区或会话"), &a.railWSSearch)
-			a.viewRegion("rail-workspace-tree", func() {
+			ui.Dynamic(func() {
+				a.viewRevision("rail-workspace-tree").Get()
 				key := a.railTreeKey()
 				// A new visit order or query starts at the top. Folding a
 				// workspace keeps both the tree and its neighbours in place.
@@ -448,7 +448,7 @@ func (a *desktop) railTreeKey() railTreeKey {
 	}
 	return railTreeKey{
 		sessions: a.sessRev, visits: a.workspaceVisitsRev, groups: a.railGroupsRev,
-		current: current, open: open, query: strings.ToLower(strings.TrimSpace(a.railWSSearch.query)),
+		current: current, open: open, query: strings.ToLower(strings.TrimSpace(a.railWSSearch.query.Get())),
 	}
 }
 
@@ -711,12 +711,8 @@ func (a *desktop) removeWorkspaceHistory(root string) {
 		})
 		return
 	}
-	var deleted, failures []string
-	a.confirmAction(locales.Text("删除历史记录"), fmt.Sprintf(locales.Text("%s 的 %d 个会话将被永久删除，无法恢复。正在运行或压缩中的会话会跳过。"), workspaceLabel(root), len(ids)), func() error {
-		deleted, failures = a.deleteWorkspaceSessions(ids, a.core.DeleteSession)
-		return nil
-	}, func() {
-		a.applyWorkspaceRemoval(root, deleted, failures)
+	a.confirmAction(locales.Text("删除历史记录"), fmt.Sprintf(locales.Text("%s 的 %d 个会话将被永久删除，无法恢复。正在运行或压缩中的会话会跳过。"), workspaceLabel(root), len(ids)), nil, func() {
+		a.deleteConfirmedSessions(ids, func(deleted, failures []string) { a.applyWorkspaceRemoval(root, deleted, failures) })
 	})
 }
 
@@ -738,7 +734,6 @@ func (a *desktop) deleteWorkspaceSessions(ids []string, remove func(string) erro
 // workspace entry itself once none of its sessions are left.
 func (a *desktop) applyWorkspaceRemoval(root string, deleted, failures []string) {
 	a.forgetSessions(deleted)
-	a.reloadSessions()
 	if len(failures) > 0 {
 		a.queueNotice(fmt.Sprintf(locales.Text("已删除 %d 个会话，%d 个未能删除：%s"), len(deleted), len(failures), strings.Join(failures, "；")), "error")
 		return
@@ -863,9 +858,6 @@ func (a *desktop) workspaceSessions(workspace string) ([]backend.SessionIndexEnt
 // petalsOverlay draws a light decorative layer after the original welcome
 // effect: a handful of drifting sakura petals. It runs only while enabled.
 func (a *desktop) petalsOverlay() {
-	if !a.petals {
-		return
-	}
 	still := uikit.StillMotion()
 	ui.Overlay(func() {
 		box := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).PassThrough(true)
@@ -930,7 +922,7 @@ func (a *desktop) railSectionHeader(id, label string, open bool, tip string, tog
 
 type railSearchState struct {
 	open  bool
-	query string
+	query viewValue[string]
 	focus bool
 }
 
@@ -951,7 +943,7 @@ func (a *desktop) railSearchField(id, label string, s *railSearchState) {
 		return
 	}
 
-	field := uikit.SearchField(&s.query).OnChange(func() { a.touchUI("rail-workspace-tree") }).Key(id).
+	field := uikit.SearchFieldSignal(s.query.signal()).Key(id).
 		Style(style.Height(24), style.Padding(0, 6), style.FontSize(fsSmall), style.Width(style.Fill), style.NoShrink(true)).Label(label)
 	if s.focus {
 		field.Focus()

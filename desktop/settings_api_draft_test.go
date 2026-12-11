@@ -3,40 +3,58 @@ package desktop
 
 import (
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/ui"
 	"testing"
 )
 
 func TestAPIStateRefreshPreservesDraft(t *testing.T) {
 	a := &desktop{}
 	initial := backend.ApiServiceState{Port: 8080, Token: "saved"}
-	a.applyAPIState(initial, "", 0)
-	if a.settings.API.Token != "saved" || a.settings.APIPort != 8080 {
+	a.applyAPIState(initial, "", 0, "")
+	if a.settings.api.token.Peek() != "saved" || a.settings.api.port.Peek() != 8080 {
 		t.Fatal("initial service state was not loaded")
 	}
 
 	// A status refresh or a service toggle must keep earlier unsaved changes.
-	a.settings.API.Token = ""
-	a.settings.APIPort = 9090
+	a.settings.api.token.Set("")
+	a.settings.api.port.Set(9090)
 	updated := backend.ApiServiceState{Port: 8080, Token: "saved", Enabled: true}
-	a.applyAPIState(updated, "", 9090)
-	if !a.settings.API.Enabled || a.settings.API.Token != "" || a.settings.APIPort != 9090 {
+	a.applyAPIState(updated, "", 9090, "")
+	if !a.settings.api.view.peek().enabled || a.settings.api.token.Peek() != "" || a.settings.api.port.Peek() != 9090 {
 		t.Fatal("service status update discarded the draft")
 	}
 
 	// Edits made after a request starts must survive its response, too.
-	a.settings.API.Token = "typed while loading"
-	a.settings.APIPort = 9191
-	a.applyAPIState(updated, "", 9090)
-	if a.settings.API.Token != "typed while loading" || a.settings.APIPort != 9191 {
+	a.settings.api.token.Set("typed while loading")
+	a.settings.api.port.Set(9191)
+	a.applyAPIState(updated, "", 9090, "")
+	if a.settings.api.token.Peek() != "typed while loading" || a.settings.api.port.Peek() != 9191 {
 		t.Fatal("late response discarded newer input")
 	}
 
 	// Returning fields to their saved values lets later refreshes update them.
-	a.settings.API.Token = "saved"
-	a.settings.APIPort = 8080
+	a.settings.api.token.Set("saved")
+	a.settings.api.port.Set(8080)
 	updated.Token, updated.Port = "changed elsewhere", 8181
-	a.applyAPIState(updated, "saved", 8080)
-	if a.settings.API.Token != updated.Token || a.settings.APIPort != float64(updated.Port) {
+	a.applyAPIState(updated, "saved", 8080, "")
+	if a.settings.api.token.Peek() != updated.Token || a.settings.api.port.Peek() != float64(updated.Port) {
 		t.Fatal("clean fields did not follow the service state")
+	}
+}
+
+func TestAPIRefreshUpdatesMountedStatusWithoutReplacingDraftInput(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	a.applyAPIState(backend.ApiServiceState{Port: 8080, Token: "saved"}, "", 0, "")
+	tt := ui.NewTester(func() { ui.Column().Children(a.settingsAPI) }, 1000, 700)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("API Token"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("unsaved")
+	a.applyAPIState(backend.ApiServiceState{Port: 9090, Token: "from service", BaseURL: "http://127.0.0.1:9090"}, "unsaved", 8080, "")
+	tt.Frame()
+	if !tt.HasText("http://127.0.0.1:9090") || !tt.Focused("API Token") || a.settings.api.token.Peek() != "unsaved" {
+		t.Fatalf("refresh dropped the draft, focus or new address: %v", tt.Texts())
 	}
 }

@@ -209,7 +209,7 @@ func (a *desktop) commitSettingsOnLeave() {
 
 func (a *desktop) beginSettings() {
 	a.contextToolsOpen = false
-	a.settings.ContextLoadingConfirmOpen = false
+	a.settings.ContextLoadingConfirmOpen.Set(false)
 	a.settings.ContextLoadingToDisable = ""
 	a.settingsLoadSequence++
 	if a.settingsInFlight == nil && (a.settingsBase == nil || !a.settingsPendingEdits()) {
@@ -231,15 +231,12 @@ func (a *desktop) loadSettings() {
 			a.updateRegions([]string{"settings"}, func() { a.notifyError(err.Error()) })
 			return
 		}
-		api, _ := a.core.GetApiServiceState()
 		autostart, _ := a.core.GetAutostartEnabled()
 		a.updateRegions([]string{"settings"}, func() {
 			if !a.applySettingsLoad(sequence, previous, cfg, autostart) {
 				return
 			}
 			a.refreshMCPInventory()
-			a.apiState = api
-			a.apiPort = float64(api.Port)
 		})
 	}()
 }

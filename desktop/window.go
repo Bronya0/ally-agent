@@ -3,7 +3,6 @@ package desktop
 
 import (
 	"ally-dev/desktop/uikit"
-	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	"fmt"
 	"slices"
@@ -18,7 +17,7 @@ import (
 func (a *desktop) view() {
 	c := ui.Current()
 	a.route = ui.NewSignal(a.routeSnapshot())
-	a.viewTabs = slices.Clone(a.tabs)
+	a.viewTabs.set(slices.Clone(a.tabs))
 	a.viewPrefs = a.viewPrefsSnapshot()
 	c.SetTheme(a.theme())
 	ui.Watch(a.viewRevision("theme").Get, func(_, _ uint64) { c.SetTheme(a.theme()) })
@@ -74,12 +73,12 @@ func (a *desktop) view() {
 	a.taskPopupDialog()
 	a.taskLogDialog()
 	a.viewRegion("ssh-auth", a.sshAuthDialog)
-	a.viewRegion("update-dialog", a.updateDialog)
-	a.viewRegion("release-notes", a.releaseNotesDialog)
+	a.updateDialog()
+	a.releaseNotesDialog()
 	a.viewRegion("delete-prompt", a.deleteUserMessageDialog)
-	a.viewRegion("session-rename", a.sessionRenameDialog)
+	a.sessionRenameDialog()
 	a.viewRegion("image-preview", a.imagePreviewDialog)
-	a.viewRegion("petals", a.petalsOverlay)
+	ui.Show(a.petals.Get, a.petalsOverlay)
 	bar := c.TitleBar()
 	fileRevision := a.viewRevision("active-file")
 	uikit.Messages(func() float32 {
@@ -323,13 +322,7 @@ func (a *desktop) chatColumn(width float32) {
 	chatView.Children(func() {
 		a.chatMessages(t, width)
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(chatMaxWidth), s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
-			ui.DynamicOn(t.askValue().Get, func(ask *askForm) {
-				if ask == nil {
-					a.composer(t)
-					return
-				}
-				a.askComposer(t, ask, func(req backend.AskSubmitRequest) { a.submitAsk(t, ask, req) })
-			})
+			a.composer(t)
 		})
 	})
 	activateChatContent(a.editorStates[workspaceKey(t.Workspace)], chatView.FocusWithin())

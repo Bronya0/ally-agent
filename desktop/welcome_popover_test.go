@@ -72,8 +72,8 @@ func TestWelcomeSwitchesBetweenPopovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(250 * time.Millisecond)
-	if a.welcomeMCP || !a.welcomeSkills {
-		t.Fatalf("switch left incorrect popup state: mcp=%t skills=%t", a.welcomeMCP, a.welcomeSkills)
+	if a.welcomeMCP.Peek() || !a.welcomeSkills.Peek() {
+		t.Fatalf("switch left incorrect popup state: mcp=%t skills=%t", a.welcomeMCP.Peek(), a.welcomeSkills.Peek())
 	}
 	if r, ok := tt.Find("管理技能"); !ok || r.W == 0 || r.H == 0 {
 		t.Fatalf("skills popup not visible: %v", r)

@@ -48,7 +48,8 @@ func TestGitRepoMenuRetainsBranchAndStatusContent(t *testing.T) {
 
 func TestGitDiffCompletionAndSelectionKeepTheFileTree(t *testing.T) {
 	a := &desktop{ready: true, prefs: defaultPrefs(), page: "chat"}
-	a.filesF.GitOpen, a.filesF.GitBusy, a.filesF.GitGeneration = true, true, 2
+	a.filesF.GitBusy, a.filesF.GitGeneration = true, 2
+	a.filesF.GitOpen.Set(true)
 	tt := ui.NewTester(a.view, 1000, 650)
 	t.Cleanup(tt.Close)
 	if !tt.HasText("正在加载 diff") {
@@ -92,7 +93,7 @@ func TestGitDiffCompletionAndSelectionKeepTheFileTree(t *testing.T) {
 		t.Fatalf("selecting a file did not show its diff or reset the tree: %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.filesF.GitOpen || a.filesF.GitGeneration != 3 || dialogID() != 0 {
+	if a.filesF.GitOpen.Peek() || a.filesF.GitGeneration != 3 || dialogID() != 0 {
 		t.Fatal("Escape did not dismiss the diff and invalidate the request")
 	}
 }

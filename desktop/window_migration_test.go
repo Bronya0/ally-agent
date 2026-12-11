@@ -35,7 +35,7 @@ func TestMainChromeKeepsDragAndComposerFooterReachable(t *testing.T) {
 	}
 	if err := tt.Click(locales.Text("查看和切换历史会话")); err != nil {
 		t.Error(err)
-	} else if !a.current().uiState().SessionsOpen {
+	} else if !a.current().uiState().SessionsOpen.Peek() {
 		t.Error("composer footer did not receive the click")
 	}
 }

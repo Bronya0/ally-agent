@@ -36,28 +36,28 @@ func TestSessionHeaderDisableConfirmation(t *testing.T) {
 			open := func() {
 				t.Helper()
 				clickSwitch()
-				if !*target || !*other || !a.settings.SessionHeaderConfirmOpen {
-					t.Fatalf("disable must open confirmation without changing either header: target=%t other=%t open=%t", *target, *other, a.settings.SessionHeaderConfirmOpen)
+				if !*target || !*other || !a.settings.SessionHeaderConfirmOpen.Peek() {
+					t.Fatalf("disable must open confirmation without changing either header: target=%t other=%t open=%t", *target, *other, a.settings.SessionHeaderConfirmOpen.Peek())
 				}
 			}
 			open()
 			if err := tt.Click("取消"); err != nil {
 				t.Fatal(err)
 			}
-			if !*target || a.settings.SessionHeaderConfirmOpen {
+			if !*target || a.settings.SessionHeaderConfirmOpen.Peek() {
 				t.Fatal("cancel changed the setting or left the dialog open")
 			}
 			open()
 			tt.Key(0, ui.KeyEscape)
 			tt.Frame()
-			if !*target || a.settings.SessionHeaderConfirmOpen {
+			if !*target || a.settings.SessionHeaderConfirmOpen.Peek() {
 				t.Fatal("escape changed the setting or left the dialog open")
 			}
 			open()
 			if err := tt.Click("继续关闭"); err != nil {
 				t.Fatal(err)
 			}
-			if *target || !*other || a.settings.SessionHeaderConfirmOpen {
+			if *target || !*other || a.settings.SessionHeaderConfirmOpen.Peek() {
 				t.Fatal("confirmation did not disable only the selected header")
 			}
 			a.saveSettings()
@@ -66,7 +66,7 @@ func TestSessionHeaderDisableConfirmation(t *testing.T) {
 				t.Fatal("saving did not preserve the independent header settings")
 			}
 			clickSwitch()
-			if !*target || a.settings.SessionHeaderConfirmOpen {
+			if !*target || a.settings.SessionHeaderConfirmOpen.Peek() {
 				t.Fatal("re-enabling should not require confirmation")
 			}
 		})

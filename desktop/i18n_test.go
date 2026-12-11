@@ -46,7 +46,7 @@ func TestSSHAuthValuesAcrossLanguages(t *testing.T) {
 		t.Run(tag, func(t *testing.T) {
 			useTestLocale(t, tag)
 			a := &desktop{prefs: defaultPrefs()}
-			a.sshF.EditorOpen = true
+			a.sshF.EditorOpen.Set(true)
 			a.sshF.Port = 22
 			a.sshF.Draft = backend.SSHServerNode{AuthType: "agent", Alias: "用户自己的名称", Host: "localhost", Username: "tester"}
 			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.sshEditorDialog() }, 900, 1000)

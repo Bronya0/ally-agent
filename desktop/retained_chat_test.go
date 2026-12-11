@@ -35,12 +35,12 @@ func TestRetainedChatStreamAndFind(t *testing.T) {
 	tt.Type("draft to keep")
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("needle")
-	if s := &conv.uiState().Search; !s.Open || s.Query != "needle" || len(s.cache) != 1 {
-		t.Fatalf("search not bound to focused input: open=%v query=%q hits=%d", s.Open, s.Query, len(s.cache))
+	if s := &conv.uiState().Search; !s.Open.Peek() || s.Query != "needle" || len(s.cache) != 1 {
+		t.Fatalf("search not bound to focused input: open=%v query=%q hits=%d", s.Open.Peek(), s.Query, len(s.cache))
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Type("!")
-	if conv.uiState().Search.Open || !strings.Contains(conv.Draft, "draft to keep") || !strings.Contains(conv.Draft, "!") {
+	if conv.uiState().Search.Open.Peek() || !strings.Contains(conv.Draft, "draft to keep") || !strings.Contains(conv.Draft, "!") {
 		t.Fatalf("find did not restore composer focus: draft=%q", conv.Draft)
 	}
 	if conv.mountedChatList() != list || !slices.Contains(tt.Texts(), "first prompt") {
@@ -67,11 +67,11 @@ func TestRetainedStartupAndComposerPicker(t *testing.T) {
 	}
 	tt.Type("/")
 	st := conv.uiState()
-	if signal := a.surfaceOpen[&st.CmdOpen]; !st.CmdOpen || signal == nil || !signal.Peek() {
+	if !st.CmdOpen.Peek() {
 		t.Fatal("slash did not open the command picker")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if st.CmdOpen {
+	if st.CmdOpen.Peek() {
 		t.Fatal("Escape did not dismiss the command picker")
 	}
 	tt.Type("draft")

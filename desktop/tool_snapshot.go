@@ -55,12 +55,12 @@ func retainSnapshotToolSummary(m map[string]any) bool {
 	if !toolshared.OmitToolResultOnDisk(name) {
 		return false
 	}
-	if name != "command" && name != "remote_run_command" && boolOf(m, "fastCompacted") {
+	if !isCommandKind(name) && boolOf(m, "fastCompacted") {
 		return false // an explicit, bounded compaction excerpt is already a summary
 	}
 	detachToolResultEnvelope(m)
 	normalizeToolMessage(m)
-	if name == "command" || name == "remote_run_command" {
+	if isCommandKind(name) {
 		retainCommandSummary(m)
 		if name == "remote_run_command" {
 			m["result"].(map[string]any)["resultOmitted"] = true

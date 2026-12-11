@@ -169,9 +169,9 @@ func TestClosingWorkspaceCancelsPendingPreviewAndProperties(t *testing.T) {
 	}
 	infoCtx, infoCancel := context.WithCancel(context.Background())
 	a.filesF.InfoCancel = infoCancel
-	a.filesF.InfoOpen = true
+	a.filesF.InfoOpen.Set(true)
 	a.closeFileInfo()
-	if infoCtx.Err() == nil || a.filesF.InfoOpen {
+	if infoCtx.Err() == nil || a.filesF.InfoOpen.Peek() {
 		t.Fatal("property request survived closing dialog")
 	}
 }
@@ -190,7 +190,7 @@ func TestFileInfoDialogPublishesCurrentRead(t *testing.T) {
 			const path = "archive.zip"
 			root := t.TempDir()
 			a := &desktop{ready: true, page: "chat", explorer: true, prefs: defaultPrefs(), tabs: []*conversation{{Workspace: root}}}
-			a.filesF = fileUI{InfoOpen: true, InfoBusy: true, InfoGeneration: generation, InfoPath: path, InfoWorkspace: root}
+			a.filesF = fileUI{InfoOpen: openedSurface(), InfoBusy: true, InfoGeneration: generation, InfoPath: path, InfoWorkspace: root}
 			var post func(func())
 			tt := ui.NewTester(func() {
 				post = ui.Current().Post
@@ -216,7 +216,7 @@ func TestFileInfoDialogPublishesCurrentRead(t *testing.T) {
 			if err := tt.Click(locales.Text("关闭属性")); err != nil {
 				t.Fatal(err)
 			}
-			if a.filesF.InfoOpen {
+			if a.filesF.InfoOpen.Peek() {
 				t.Fatal("properties could not be closed after the result arrived")
 			}
 		})

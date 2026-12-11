@@ -1630,16 +1630,12 @@ func (a *App) TruncateSessionHistory(req TruncateSessionHistoryRequest) (int, er
 	}
 	truncated = repairDanglingToolCalls(truncated)
 
-	// The discarded turns may have left provider reasoning artifacts (thinking
-	// signatures, encrypted reasoning) in the replay stash; they no longer belong
-	// to any message of the history.
-	a.reasoningStash.clearSession(sessionID)
-	// The conversation was rewritten: the recorded provider measurement covered
-	// turns that no longer exist.
-	a.clearContextAnchor(sessionID)
-	a.saveHistory(sessionID, truncated)
-	// The truncated conversation starts a new request-prefix baseline.
-	a.invalidateSessionContextLock(sessionID)
+	// Keep the current history and its replay state intact if writing fails.
+	if err := a.saveRewrittenHistory(sessionID, truncated, a.historyTaskFor(sessionID, truncated), 0, func() {
+		a.reasoningStash.clearSession(sessionID)
+	}); err != nil {
+		return 0, err
+	}
 	return len(truncated), nil
 }
 

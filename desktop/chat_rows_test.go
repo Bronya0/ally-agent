@@ -3,7 +3,33 @@ package desktop
 import (
 	"fmt"
 	"testing"
+
+	backend "ally-dev/internal/app"
 )
+
+// The waiting Ask form is the last row of the transcript rather than a panel
+// pinned under it: it arrives and leaves with its request, and lookups keep
+// pointing at the rows that draw the messages.
+func TestChatRowsCarryThePendingAsk(t *testing.T) {
+	conv := &conversation{Messages: []map[string]any{
+		{"role": "user", "content": "prompt"},
+		{"role": "assistant", "content": "answer"},
+	}}
+	before := len(conv.chatRows())
+	last := conv.rowOfMessage(len(conv.Messages) - 1)
+	conv.askValue().Set(newAskForm("request", "call", []backend.AskQuestion{{ID: "q1", Question: "Pick one"}}))
+	rows := conv.chatRows()
+	if len(rows) != before+1 || rows[len(rows)-1].message != askRow {
+		t.Fatalf("the Ask form is not the last row: %+v", rows)
+	}
+	if got := conv.rowOfMessage(len(conv.Messages) - 1); got != last {
+		t.Fatalf("the last message maps to row %d, want %d", got, last)
+	}
+	conv.ask.Set(nil)
+	if rows := conv.chatRows(); len(rows) != before {
+		t.Fatalf("the Ask row outlived its request: %+v", rows)
+	}
+}
 
 // A run of read calls is one row, and the row that draws it is the run's head:
 // the list is asked for far fewer rows than the transcript has messages.

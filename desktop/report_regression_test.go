@@ -68,10 +68,10 @@ func TestMCPPairInputRejectsBrokenJSON(t *testing.T) {
 		t.Fatalf("line format: %v %v", got, err)
 	}
 	a := &desktop{mcpText: `{"mcpServers":{"server":{"command":"node","env":{"A":"old"}}}}`}
-	a.mcpF = mcpForm{Name: "server", Editing: "server", Transport: "stdio", Command: "node", Env: `{"A":"new"`, EditorOpen: true}
+	a.mcpF = mcpForm{Name: "server", Editing: "server", Transport: "stdio", Command: "node", Env: `{"A":"new"`, EditorOpen: openedSurface()}
 	before := a.mcpText
 	a.saveMCPEditor()
-	if a.mcpText != before || !a.mcpF.EditorOpen || len(a.notifications) == 0 || a.mcpF.Env != `{"A":"new"` {
+	if a.mcpText != before || !a.mcpF.EditorOpen.Peek() || len(a.notifications) == 0 || a.mcpF.Env != `{"A":"new"` {
 		t.Fatal("invalid environment JSON was saved or discarded")
 	}
 }
@@ -110,18 +110,17 @@ func TestSSHImportUsesLocalIDsAndReportsFailures(t *testing.T) {
 func TestServiceEventDoesNotDiscardFetchedLog(t *testing.T) {
 	a := &desktop{}
 	a.showServiceLog(backend.ServiceInfo{ID: "svc", OutputTail: "preview"})
-	a.tasksF.LogBody = strings.Repeat("older history\n", 1000)
-	a.tasksF.LogComplete, a.tasksF.LogTruncated = true, true
-	before := a.tasksF.LogBody
+	before := strings.Repeat("older history\n", 1000)
+	a.tasksF.log.change(func(log *taskLogView) { log.body, log.complete, log.truncated = before, true, true })
 	a.applyServiceUpdate(map[string]any{"service": map[string]any{"id": "svc", "status": "stopped", "outputTail": "new tail"}})
-	if a.tasksF.LogBody != before || !a.tasksF.LogTruncated || len(a.services) != 1 {
+	if a.tasksF.log.peek().body != before || !a.tasksF.log.peek().truncated || len(a.tasksF.data.peek().services) != 1 {
 		t.Fatal("service update replaced the loaded log or failed to update the list")
 	}
 }
 
 func TestMentionWithoutCandidatesFallsThroughToSend(t *testing.T) {
 	conv := &conversation{ID: "mention", Draft: "看下 @composer.go 这段"}
-	conv.uiState().Mention.Open = true
+	conv.uiState().Mention.Open.Set(true)
 	a := &desktop{ready: true}
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.composer(conv) }, 700, 400)
 	box, ok := tt.Find("消息输入框")
@@ -161,8 +160,8 @@ func TestImageModelTestDismissalReleasesResults(t *testing.T) {
 	a.ensureImageModels()
 	s := a.imageModels
 	s.openTest(backend.ModelIdentity{ProviderName: "fixture", Model: "image"})
-	s.test.Peek().inputs = []imageTestInput{{dataURL: "large input"}}
-	s.test.Peek().results = []imageTestResult{{}}
+	s.test.Peek().inputs.set([]imageTestInput{{dataURL: "large input"}})
+	s.test.Peek().results.set([]imageTestResult{{}})
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.imageModelTestDialog() }, 900, 700)
 	t.Cleanup(tt.Close)
 	tt.Frame()
@@ -231,7 +230,7 @@ func TestCatalogModelCanBeClearedAndReplacedWithCustomID(t *testing.T) {
 	a.modelProviderPreset = catalogProviderLabel(provider)
 	a.modelProviderModel = catalogModelLabel(provider.Models[0])
 	applyCatalogModel(a, provider.Models[0])
-	a.modelForm.Open = true
+	a.modelForm.Open.Set(true)
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.theme()); a.chatModelDialog() }, 1000, 850)
 	if err := tt.Click("供应商模型"); err != nil {
 		t.Fatal(err)
@@ -250,7 +249,7 @@ func TestCatalogModelCanBeClearedAndReplacedWithCustomID(t *testing.T) {
 
 func TestServerAndToolSearchShowEmptyState(t *testing.T) {
 	a := &desktop{mcpText: `{"mcpServers":{"server":{"command":"node"}}}`, toolInventory: []backend.ToolDefinitionSummary{{Name: "read", Protected: true}}}
-	a.mcpF.Search = "not-a-match"
+	a.mcpF.Search.Set("not-a-match")
 	a.builtinToolSearch = "not-a-match"
 	for _, tc := range []struct {
 		name string

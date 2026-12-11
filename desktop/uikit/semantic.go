@@ -58,6 +58,8 @@ type ActionOptions struct {
 	Tone                                    Tone
 	Style                                   ActionStyle
 	Small, Round, Circle, Disabled, Loading bool
+	// Optional bindings for a mounted action; loading also disables activation.
+	LoadingWhen, DisabledWhen func() bool
 	// LoadingOverlay is retained for callers; loading always preserves the
 	// button's layout and centers the spinner.
 	LoadingOverlay bool
@@ -122,12 +124,20 @@ func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.
 		r = h / 2
 	}
 	colors := ui.NewMemo(func() actionColors { return actionPalette(c.Theme(), o) })
-	b.Label(label).Disabled(o.Disabled || o.Loading).Style(s.AlignSelf(s.Start), s.NoShrink(true),
+	loading := func() bool { return o.Loading || o.LoadingWhen != nil && o.LoadingWhen() }
+	disabled := func() bool { return o.Disabled || loading() || o.DisabledWhen != nil && o.DisabledWhen() }
+	b.Label(label)
+	if o.LoadingWhen != nil || o.DisabledWhen != nil {
+		b.Disabled(disabled)
+	} else {
+		b.Disabled(o.Disabled || o.Loading)
+	}
+	b.Style(s.AlignSelf(s.Start), s.NoShrink(true),
 		s.Cursor(s.CursorPointer), s.Height(h), s.Padding(0, 14), s.Gap(7), s.Radius(r),
 		s.BorderWidth(1), ColorTransition(), s.Dynamic(func() s.Attr {
 			p := colors.Get()
 			base := s.Of(s.BorderColor(p.edge), s.Background(p.fill), s.TextColor(p.ink))
-			if o.Disabled || o.Loading {
+			if disabled() {
 				return base
 			}
 			return s.Of(base, s.Hover(s.Background(p.hover)), s.Pressed(s.Background(p.pressed)))
@@ -137,20 +147,32 @@ func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.
 	}
 	var text ui.Element
 	b.Children(func() {
-		opacity := float32(1)
+		opacity := s.Opacity(1)
 		if o.Loading {
-			opacity = 0
+			opacity = s.Opacity(0)
+		} else if o.LoadingWhen != nil {
+			opacity = s.Dynamic(func() s.Attr {
+				if loading() {
+					return s.Opacity(0)
+				}
+				return s.Opacity(1)
+			})
 		}
 		if o.Icon != nil {
-			ui.Icon(o.Icon).Style(s.Width(16), s.Height(16), s.Opacity(opacity))
+			ui.Icon(o.Icon).Style(s.Width(16), s.Height(16), opacity)
 		}
 		if label != "" && !o.Circle {
-			text = ui.Text(label).Style(s.FontSize(FontBody), s.SingleLine(true), s.Opacity(opacity)).Unselectable()
+			text = ui.Text(label).Style(s.FontSize(FontBody), s.SingleLine(true), opacity).Unselectable()
 		}
-		if o.Loading {
+		spinner := func() {
 			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				ui.Spinner().Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color { return colors.Get().ink }))
 			})
+		}
+		if o.LoadingWhen != nil {
+			ui.Show(loading, spinner)
+		} else if o.Loading {
+			spinner()
 		}
 	})
 	return b, text

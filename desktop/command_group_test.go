@@ -87,6 +87,7 @@ func TestCommandGroupsStopAtRemoteAndProse(t *testing.T) {
 func TestCommandGroupStaysCollapsedThroughoutExecution(t *testing.T) {
 	a := &desktop{}
 	msg := groupCommand("live", "command", "pending")
+	msg["argsStreaming"] = true
 	conv := &conversation{ID: "lifecycle", Messages: []map[string]any{msg}}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -141,53 +142,34 @@ func mixedReadTool(id, path string) map[string]any {
 	}
 }
 
-func TestToolGroupCountsFollowBatchedResultsAndWindowChanges(t *testing.T) {
+func TestToolGroupSummaryFollowsToolResults(t *testing.T) {
+	last := groupCommand("last", "command", "pending")
+	last["argsStreaming"] = true
 	conv := &conversation{ID: "counts", Messages: []map[string]any{
 		groupCommand("first", "command", "running"),
 		mixedReadTool("read", "main.go"),
-		groupCommand("last", "command", "pending"),
+		last,
 		{"role": "assistant", "content": "separator"},
 		groupCommand("other", "command", "running"),
 	}}
 	a := &desktop{tabs: []*conversation{conv}}
-	memos := map[int]*memoOf[toolGroupSummaryKey, toolGroupSummary]{0: {}, 4: {}}
-	check := func(index, end int) {
+	check := func(ready int, status string, trimmed bool) {
 		t.Helper()
-		_ = conv.blockStarts()
-		key := toolGroupSummaryKey{historyKey{len(conv.Messages), conv.historyRev}, conv.toolRev, index, end}
-		got := cachedToolGroupSummary(memos[index], conv, key)
-		want := summarizeToolGroup(conv, index, end)
-		if got != want {
-			t.Fatalf("group %d: counts/status %+v, full rebuild %+v", index, got, want)
+		want := toolGroupSummary{count: 3, latestReady: ready, status: status, mixed: true, allTrimmed: trimmed}
+		if got := summarizeToolGroup(conv.Messages); got != want {
+			t.Fatalf("group summary = %+v, want %+v", got, want)
 		}
 	}
-	check(0, 5)
-	check(4, 5)
-	for _, payload := range []map[string]any{
-		{"toolCallId": "first", "name": "command", "result": map[string]any{"ok": true}},
-		{"toolCallId": "last", "name": "command", "result": map[string]any{"ok": false}},
-		{"toolCallId": "other", "name": "command", "result": map[string]any{"cancelled": true}},
-	} {
-		a.applyToolEvent(conv, "tool:result", payload)
+	check(1, "running", false)
+	a.applyToolEvent(conv, "tool:result", map[string]any{"toolCallId": "first", "name": "command", "result": map[string]any{"ok": true}})
+	check(1, "pending", false)
+	a.applyToolEvent(conv, "tool:update", map[string]any{"toolCallId": "last", "name": "command", "argsStreaming": true})
+	settleRunningToolMessages(conv, "error", "stopped")
+	check(2, "error", false)
+	for _, m := range conv.Messages[:3] {
+		m["fastCompacted"] = true
 	}
-	check(0, 5)
-	check(4, 5)
-	// A frame can miss more changes than the bounded journal holds.
-	for i := 0; i < toolGroupChangeLimit+2; i++ {
-		a.applyToolEvent(conv, "tool:result", map[string]any{"toolCallId": "first", "name": "command", "result": map[string]any{"ok": i%2 == 0}})
-	}
-	check(0, 5)
-	check(4, 5)
-	a.applyToolEvent(conv, "tool:start", map[string]any{"toolCallId": "appended", "name": "read"})
-	check(4, 6)
-	a.applyToolEvent(conv, "tool:result", map[string]any{"toolCallId": "read", "name": "grep", "result": map[string]any{"hits": 2}})
-	check(0, 5)
-	check(0, 2)
-	check(0, 5) // shrink and then grow the page's range
-	// Terminal cleanup changes running calls even without individual results.
-	conv.toolRev++
-	settleRunningToolMessages(conv, "done", "")
-	check(4, 6)
+	check(2, "error", true)
 }
 
 // Reads and commands used to fold into separate cards. One batch of work now

@@ -31,23 +31,16 @@ func TestBuildProjectLessonsContextReadsFile(t *testing.T) {
 	}
 }
 
-func TestBuildProjectLessonsContextKeepsNewestLines(t *testing.T) {
+func TestBuildProjectLessonsContextKeepsAllLinesWithinByteBudget(t *testing.T) {
 	root := t.TempDir()
-	// One line more than the line cap allows, each short enough that the byte cap
-	// cannot be what trims: the oldest line is the one that must fall out.
-	total := projectLessonsMaxLines + 1
-	var lines []string
-	for i := 0; i < total; i++ {
-		lines = append(lines, fmt.Sprintf("- [l] lesson %03d @f.go", i))
+	var index strings.Builder
+	const entries = 250
+	for i := range entries {
+		fmt.Fprintf(&index, "2026-11-04 | update | low | lesson %03d | scripts/build.py | .ally/lessons/%03d.md\n", i, i)
 	}
-	writeLessonsFile(t, root, strings.Join(lines, "\n"))
-	got := buildProjectLessonsContext(root)
-	newest := fmt.Sprintf("lesson %03d", total-1)
-	if !strings.Contains(got, newest) {
-		t.Fatalf("expected the newest line %q to be kept, got %q", newest, got)
-	}
-	if strings.Contains(got, "lesson 000") {
-		t.Fatalf("expected the oldest line trimmed once the line cap is reached, got %q", got)
+	writeLessonsFile(t, root, index.String())
+	if got := buildProjectLessonsContext(root); got != index.String() {
+		t.Fatalf("expected all %d entries within the byte budget; got %d lines", entries, strings.Count(got, "\n"))
 	}
 }
 
@@ -58,7 +51,7 @@ func TestBuildProjectLessonsContextHonorsByteBudget(t *testing.T) {
 	// boundary so the model never sees half a lesson.
 	filler := strings.Repeat("坑", 400)
 	var lines []string
-	for i := 0; i < 20; i++ {
+	for i := range 40 {
 		lines = append(lines, fmt.Sprintf("- [%02d] %s @f.go", i, filler))
 	}
 	writeLessonsFile(t, root, strings.Join(lines, "\n"))
@@ -66,7 +59,7 @@ func TestBuildProjectLessonsContextHonorsByteBudget(t *testing.T) {
 	if len(got) > projectLessonsMaxBytes {
 		t.Fatalf("injected lessons = %d bytes, want <= %d", len(got), projectLessonsMaxBytes)
 	}
-	if !strings.Contains(got, "- [19]") {
+	if !strings.Contains(got, "- [39]") {
 		t.Fatal("the newest lesson must survive the byte trim")
 	}
 	if strings.Contains(got, "- [00]") {
@@ -77,18 +70,27 @@ func TestBuildProjectLessonsContextHonorsByteBudget(t *testing.T) {
 	}
 }
 
-func TestProjectLessonsPromptPart(t *testing.T) {
+func TestProjectLessonsPromptPartLoadsIndexOnly(t *testing.T) {
 	root := t.TempDir()
-	rules := projectLessonsPromptPart(root)
-	if !strings.Contains(rules, projectLessonsFileName) || strings.Contains(rules, "project-lessons") {
-		t.Fatalf("expected rules without lessons content, got %q", rules)
+	if got := projectLessonsPromptPart(root); strings.Contains(got, "<project-lessons ") {
+		t.Fatalf("expected no index block without a file, got %q", got)
 	}
-	writeLessonsFile(t, root, "- [a] x → y → z @f.go\n")
+	const relPath = ".ally/lessons/update.md"
+	const body = "Rename the old executable before placing the new one."
+	path := filepath.Join(root, filepath.FromSlash(relPath))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const index = "2026-11-04 | 更新 | medium | 运行中的 exe 不能直接覆盖 | scripts/build.py | " + relPath
+	writeLessonsFile(t, root, index)
 	wrapped := projectLessonsPromptPart(root)
 	if !strings.Contains(wrapped, "<project-lessons priority=\"reference-only lower-than-core lower-than-project-instructions\">") {
 		t.Fatalf("expected wrapper tag, got %q", wrapped)
 	}
-	if !strings.Contains(wrapped, "- [a] x → y → z @f.go") {
-		t.Fatalf("expected lesson content inside wrapper, got %q", wrapped)
+	if !strings.Contains(wrapped, index) || strings.Contains(wrapped, body) {
+		t.Fatalf("expected only the index entry, got %q", wrapped)
 	}
 }

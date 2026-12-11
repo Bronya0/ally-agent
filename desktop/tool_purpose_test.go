@@ -2,10 +2,12 @@
 package desktop
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"ally-dev/locales"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -23,22 +25,14 @@ func TestPurposeGroupDisclosesCallsBeforeFilesAndOutput(t *testing.T) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.chatMessages(conv, 0) })
 	}, 800, 600)
 	if !tt.HasText("查看主流程与配置入口") || !tt.HasText("运行工具调用回归测试") {
-		t.Fatal("collapsed group lost latest descriptions")
+		t.Fatalf("collapsed group lost descriptions that fit: %v", tt.Texts())
 	}
 	if err := tt.Click("工具分组 purposes-readgroup-0"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, purpose := range []string{"查看主流程与配置入口", "运行工具调用回归测试"} {
-		count := 0
-		for _, text := range tt.Texts() {
-			if text == purpose {
-				count++
-			}
-		}
-		if count != 2 {
-			t.Fatalf("each call must have its header description and one expanded row: %v", tt.Texts())
-		}
+	if !tt.HasExactText("查看主流程与配置入口") || !tt.HasExactText("运行工具调用回归测试") {
+		t.Fatalf("expanding should show both call descriptions: %v", tt.Texts())
 	}
 	if tt.HasText("main.go") || tt.HasText("config.go") || tt.HasText("go test ./internal/app") {
 		t.Fatalf("call details leaked: %v", tt.Texts())
@@ -90,12 +84,11 @@ func TestPurposeGroupDisclosesCallsBeforeFilesAndOutput(t *testing.T) {
 	}
 }
 
-func TestGroupHeaderNamesTheCallsThatFit(t *testing.T) {
+func TestGroupHeaderShowsMorePurposesWhenThereIsRoom(t *testing.T) {
 	a := &desktop{}
-	conv := &conversation{ID: "widths"}
-	long := strings.Repeat("宽", 100)
-	short := []string{"Read A", "Read B", "Read C", "读配置", "查历史"}
-	for _, purpose := range append([]string{long}, short...) {
+	conv := &conversation{ID: "group-width"}
+	purposes := []string{"读取入口", "查找配置", "检查输出", "分析日志", "核对参数"}
+	for _, purpose := range purposes {
 		m := mixedReadTool(purpose, "main.go")
 		m["purpose"] = purpose
 		conv.Messages = append(conv.Messages, m)
@@ -108,22 +101,19 @@ func TestGroupHeaderNamesTheCallsThatFit(t *testing.T) {
 	checkWide := func() {
 		t.Helper()
 		texts := tt.Texts()
-		at := -1
-		for i := len(short) - 1; i >= 0; i-- {
-			next := slices.Index(texts, short[i])
-			if next <= at {
-				t.Fatalf("folded header did not show all short purposes in newest-first order: %v", texts)
+		previous := -1
+		for _, purpose := range slices.Backward(purposes) {
+			at := slices.Index(texts, purpose)
+			if at <= previous {
+				t.Fatalf("wide header did not show all five previews in newest-first order: %v", texts)
 			}
-			at = next
-		}
-		if tt.HasText(long) {
-			t.Fatal("folded header included a purpose that cannot fit")
+			previous = at
 		}
 	}
 	checkWide()
-	tt.Resize(220, 400)
-	if !tt.HasText(short[len(short)-1]) || tt.HasText(short[0]) {
-		t.Fatalf("folded header did not drop whole entries when narrowed: %v", tt.Texts())
+	tt.Resize(240, 400)
+	if !tt.HasExactText(purposes[len(purposes)-1]) || tt.HasExactText(purposes[0]) {
+		t.Fatalf("narrow header should keep the latest preview and hide only overflow: %v", tt.Texts())
 	}
 	tt.Resize(800, 400)
 	checkWide()
@@ -164,8 +154,8 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 		c.DisableAnimations()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.chatMessages(conv, 0) })
 	}, 800, 400)
-	if tt.HasText(groupPurposeFallbacks[0]) {
-		t.Fatal("first streamed call flashed a temporary fallback")
+	if tt.HasText(groupPurposeFallbacks[0]) || tt.HasExactText(fmt.Sprintf(locales.Text("%d 个工具"), 1)) {
+		t.Fatalf("a pending group should not show a count or temporary description: %v", tt.Texts())
 	}
 	emit("tool:update", "first", "read", `{"purpose":"检查配置入口","files":`)
 	tt.Frame()
@@ -197,27 +187,49 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 	emit("tool:update", "second", "read", `{"purpose":"检查后续配置","files":[]}`, false)
 	tt.Frame()
 	texts := tt.Texts()
-	command := slices.Index(texts, groupPurposeFallbacks[3])
-	second := slices.Index(texts, "检查后续配置")
-	first := slices.Index(texts, "检查配置入口")
-	// 折叠行按最新调用在前（见 TestGroupHeaderNamesTheCallsThatFit）：命令是最后
-	// 加入的，排在首位；second 的补全更新没有改动它的原始位置，仍在 first 前面。
-	if first < 0 || second < 0 || command < 0 || !(command < second && second < first) {
-		t.Fatalf("descriptions did not follow newest-call-first order: %v", texts)
+	latest := slices.Index(texts, groupPurposeFallbacks[3])
+	middle := slices.Index(texts, "检查后续配置")
+	earliest := slices.Index(texts, "检查配置入口")
+	if latest < 0 || middle <= latest || earliest <= middle {
+		t.Fatalf("previews did not stay in newest-first order after an older call became ready: %v", texts)
 	}
-	emit("tool:start", "last", "read", `{"purpose":"读取最终配置`)
-	tt.Frame()
-	if !tt.HasText("检查配置入口") || tt.HasText("读取最终配置") {
-		t.Fatal("streaming call evicted a ready description")
+}
+
+func TestGroupHeaderDoesNotGoBlankWhenLatestPurposeIsTooWide(t *testing.T) {
+	a := &desktop{}
+	conv := &conversation{ID: "overflow"}
+	emit := func(id, purpose string, streaming bool) {
+		a.applyToolEvent(conv, "tool:update", map[string]any{
+			"toolCallId": id, "name": "read", "args": `{"purpose":"` + purpose + `","files":[]}`, "argsStreaming": streaming,
+		})
 	}
-	emit("tool:update", "last", "read", `{"purpose":"读取最终配置","files":[]}`, false)
-	tt.Frame()
-	if !tt.HasText("检查配置入口") || !tt.HasText("读取最终配置") {
-		t.Fatalf("fourth call should still fit the folded row: %v", tt.Texts())
+	const earlier = "Read the entry point"
+	emit("first", earlier, false)
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(a.theme())
+		a.chatMessages(conv, 0)
+	}, 800, 400)
+	t.Cleanup(tt.Close)
+	if !tt.HasText(earlier) {
+		t.Fatal("missing initial folded preview")
 	}
-	emit("tool:update", "fifth", "read", `{"purpose":"检查尾部配置","files":[]}`, false)
+	long := strings.Repeat("wide description ", 30)
+	emit("next", long, true)
 	tt.Frame()
-	if !tt.HasText("检查配置入口") || !tt.HasText("检查尾部配置") {
-		t.Fatalf("fifth call should still fit the folded row: %v", tt.Texts())
+	if !tt.HasText(earlier) {
+		t.Fatal("streaming call displaced the initial preview")
+	}
+	emit("next", long, false)
+	tt.Frame()
+	tt.Resize(240, 400)
+	if !tt.HasExactText(strings.TrimSpace(long)) || !tt.HasExactText(earlier) || tt.HasExactText(fmt.Sprintf(locales.Text("%d 个工具"), 2)) {
+		t.Fatalf("the wide description crowded out a preview or showed the group count: %v", tt.Texts())
+	}
+	if err := tt.Click("读取分组 overflow-readgroup-0"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasExactText(earlier) {
+		t.Fatalf("could not reveal the earlier tool from the narrow header: %v", tt.Texts())
 	}
 }

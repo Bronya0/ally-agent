@@ -61,24 +61,22 @@ func TestApplyVoicePresetClearsServiceSpecificValues(t *testing.T) {
 		t.Fatal("dashscope preset is missing")
 	}
 	s := &voiceModelsState{
-		preset:           "siliconflow",
-		draft:            backend.VoiceModelConfig{ID: "voice-1", Model: "FunAudioLLM/SenseVoiceSmall", Name: "我的 ASR", APIKey: "sk-old", Headers: map[string]string{"X-A": "b"}, Endpoint: "https://api.siliconflow.cn/v1/audio/transcriptions"},
-		fetched:          []string{"FunAudioLLM/SenseVoiceSmall"},
-		fetchNote:        "已获取 1 个语音模型",
-		includeAllModels: true,
-		endpointEditing:  true,
-		endpointChecked:  true,
-		endpointPassed:   endpointShape{endpoint: "stale"},
+		preset:          "siliconflow",
+		draft:           backend.VoiceModelConfig{ID: "voice-1", Model: "FunAudioLLM/SenseVoiceSmall", Name: "我的 ASR", APIKey: "sk-old", Headers: map[string]string{"X-A": "b"}, Endpoint: "https://api.siliconflow.cn/v1/audio/transcriptions"},
+		endpointEditing: true,
 	}
+	s.fetch.set(modelListFetch{models: []string{"FunAudioLLM/SenseVoiceSmall"}, note: "已获取 1 个语音模型"})
+	s.includeAllModels.Set(true)
+	s.endpoint.Set(voiceEndpointView{checked: true, passed: endpointShape{endpoint: "stale"}})
 	s.applyVoicePreset(dashscope, dashscope.DefaultMode())
 	if s.draft.APIKey != "" || s.draft.Model != "" || s.draft.Name != "" {
 		t.Fatalf("draft kept previous service values: %+v", s.draft)
 	}
-	if len(s.draft.Headers) != 0 || len(s.fetched) != 0 || s.fetchNote != "" {
-		t.Fatalf("fetched list/headers survived the switch: %+v %v %q", s.draft.Headers, s.fetched, s.fetchNote)
+	if len(s.draft.Headers) != 0 || len(s.fetch.peek().models) != 0 || s.fetch.peek().note != "" {
+		t.Fatalf("fetched list/headers survived the switch: %+v %v %q", s.draft.Headers, s.fetch.peek().models, s.fetch.peek().note)
 	}
-	if s.includeAllModels || s.endpointEditing || s.endpointChecked {
-		t.Fatalf("endpoint state survived the switch: %v %v %v", s.includeAllModels, s.endpointEditing, s.endpointChecked)
+	if s.includeAllModels.Peek() || s.endpointEditing || s.endpoint.Peek().checked {
+		t.Fatalf("endpoint state survived the switch: %v %v %v", s.includeAllModels.Peek(), s.endpointEditing, s.endpoint.Peek().checked)
 	}
 	if s.draft.ID != "voice-1" || !strings.Contains(s.draft.Endpoint, "dashscope.aliyuncs.com") {
 		t.Fatalf("the preset must keep the id and replace the endpoint: %+v", s.draft)

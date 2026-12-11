@@ -26,7 +26,7 @@ func TestSSHExportSelectedGroupsRoundTrip(t *testing.T) {
 	tt := ui.NewTesterWith(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
-		a.viewRegion("ssh",func(){ a.sshExportDialog(func(n, data string) { name, content = n, data; saves++ }) })
+		a.sshExportDialog(func(n, data string) { name, content = n, data; saves++ })
 	}, 900, 650, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	click := func(label string) {
 		t.Helper()
@@ -39,7 +39,7 @@ func TestSSHExportSelectedGroupsRoundTrip(t *testing.T) {
 		t.Fatal("export should be disabled when all groups are unchecked")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.sshF.ExportOpen || saves != 0 {
+	if a.sshF.ExportOpen.Peek() || saves != 0 {
 		t.Fatal("dismissing the selection dialog must not export")
 	}
 
@@ -52,8 +52,8 @@ func TestSSHExportSelectedGroupsRoundTrip(t *testing.T) {
 	click("运维")
 	click(sshUngrouped)
 	click("导出")
-	if saves != 1 || a.sshF.ExportOpen || !strings.HasSuffix(name, ".json") {
-		t.Fatalf("export saved %d times, dialog open = %v, filename = %q", saves, a.sshF.ExportOpen, name)
+	if saves != 1 || a.sshF.ExportOpen.Peek() || !strings.HasSuffix(name, ".json") {
+		t.Fatalf("export saved %d times, dialog open = %v, filename = %q", saves, a.sshF.ExportOpen.Peek(), name)
 	}
 
 	// The unchanged import path reads this envelope and keeps SSH settings intact.

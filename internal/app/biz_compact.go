@@ -423,14 +423,14 @@ func compactThresholdLimit(cfg ConfigState) int {
 
 // Publish the rewrite only after it replaces the persisted history. A failed
 // write leaves the previous conversation, replay state and handoff usable.
-func (a *App) saveCompactedHistory(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, replayOffset int, commitReplay func()) error {
+func (a *App) saveRewrittenHistory(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, replayOffset int, commitReplay func()) error {
 	inMemory, origins := sanitizeHistoryMessagesWithOrigins(history, historyProfileMemory)
 	task = projectHistoryTask(task, history, inMemory, origins)
 	if a.historiesDir != "" {
 		disk := sanitizeHistoryMessagesForDisk(inMemory)
 		payload := a.modelHistoryPayloadForStorage(sessionID, disk, inMemory, task, replayOffset)
 		if err := a.writeSessionHistory(sessionID, payload); err != nil {
-			return fmt.Errorf("save compacted history: %w", err)
+			return fmt.Errorf("save rewritten history: %w", err)
 		}
 	}
 
@@ -494,7 +494,7 @@ func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, in
 		{Role: openai.ChatMessageRoleUser, Content: fullSummary},
 	}
 
-	if err := a.saveCompactedHistory(sessionID, newHistory, nil, 0, func() {
+	if err := a.saveRewrittenHistory(sessionID, newHistory, nil, 0, func() {
 		a.reasoningStash.clearSession(sessionID)
 	}); err != nil {
 		return nil, err

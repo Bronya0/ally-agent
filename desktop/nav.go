@@ -70,6 +70,9 @@ func (a *desktop) refreshPage(page string) {
 	switch page {
 	case "settings":
 		a.loadSettings()
+		if a.settings.Tab == "API" {
+			a.loadAPIService()
+		}
 	case "mcp":
 		a.refreshMCPAll()
 	case "skills":

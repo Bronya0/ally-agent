@@ -49,6 +49,22 @@ type editorLayoutNode struct {
 func (n *editorLayoutNode) leaf() bool { return n != nil && n.First == nil && n.Second == nil }
 
 const editorDockDragSlop float32 = 10
+const tabReorderHysteresis float32 = 8
+const tabReorderDragSlop float32 = 10
+const tabDropAtEnd = "\x00end"
+
+type tabPosition struct {
+	id    string
+	x     float32
+	width float32
+}
+
+func absTabDelta(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
 
 func editorTabDragMode(current int, dx, dy float32) int {
 	if current == 2 || absTabDelta(dy) >= editorDockDragSlop {

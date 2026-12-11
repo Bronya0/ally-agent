@@ -10,119 +10,135 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const toolGroupCaretGap float32 = 2
+// Keep a bounded set of native previews even for very long tool groups.
+const toolGroupPreviewLimit = 8
 
-// toolGroupHeader uses the width MyGo gives the header, not the previous
-// frame's bounds. Its native children and preview cursor live only as long
-// as this mounted header.
-type toolGroupHeader struct {
-	content, chip, caret ui.Element
-	app                  *desktop
-	messages             []map[string]any
-	entries              []toolGroupEntry
-	next                 int
-	previews             []ui.Element
+func toolGroupPreviewReady(m map[string]any, state string) bool {
+	return !boolOf(m, "argsStreaming") || (state != "running" && state != "pending")
 }
 
-func (a *desktop) toolGroupHeaderContent(messages []map[string]any, latest int, entries []toolGroupEntry, open, trimmed bool) {
-	h := &toolGroupHeader{app: a, messages: messages, entries: entries, next: latest}
-	h.content = ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Placer(h).Children(func() {
-		if trimmed {
-			h.chip = neutralChip(locales.Text(fastCompactChip))
+type toolGroupSummary struct {
+	count, latestReady int
+	status             string
+	mixed, allTrimmed  bool
+}
+
+// The transcript fragment is rebuilt on tool events, not on layout. Read the
+// current group in one pass instead of replaying a second log of those events.
+func summarizeToolGroup(messages []map[string]any) toolGroupSummary {
+	summary := toolGroupSummary{latestReady: -1, status: "pending", allTrimmed: true}
+	var running, pending, read, command bool
+	for i, m := range messages {
+		if !isFoldableToolGroupItem(m) {
+			break
+		}
+		state := toolState(m)
+		summary.status = state
+		running = running || state == "running"
+		pending = pending || state == "pending"
+		if toolGroupPreviewReady(m, state) {
+			summary.latestReady = i
+		}
+		summary.count++
+		summary.allTrimmed = summary.allTrimmed && boolOf(m, "fastCompacted")
+		if isFoldableCommand(m) {
+			command = true
+		} else {
+			read = true
+		}
+	}
+	if running {
+		summary.status = "running"
+	} else if pending {
+		summary.status = "pending"
+	}
+	summary.mixed = read && command
+	return summary
+}
+
+func (a *desktop) toolGroupHeaderContent(messages []map[string]any, summary toolGroupSummary, entries []toolGroupEntry, open bool) {
+	toolStatusGutter(summary.status)
+	ink := a.secondaryInk()
+	accent := a.currentPalette().accent
+	layout := &toolGroupHeaderLayout{}
+	ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.AlignSelf(style.Stretch)).Placer(layout).Children(func() {
+		for i := summary.latestReady; i >= 0 && layout.n < len(layout.previews); i-- {
+			m := messages[i]
+			if !toolGroupPreviewReady(m, toolState(m)) {
+				continue
+			}
+			category := toolGroupCategory(readGrepGroupName(m))
+			purpose := ""
+			if i < len(entries) {
+				purpose = entries[i].purpose
+			} else if purpose = toolPurpose(m, nil); purpose == "" {
+				purpose = toolPurpose(m, parseToolArgs(str(m, "args")))
+			}
+			if purpose == "" {
+				purpose = locales.Text(groupPurposeFallbacks[category])
+			}
+			if strings.ContainsAny(purpose, "\r\n\u2028\u2029") {
+				purpose = strings.Join(strings.Fields(purpose), " ")
+			}
+			layout.previews[layout.n] = ui.Row().Key(i).Style(style.MinWidth(0), style.Gap(gapTight)).Children(func() {
+				disclosureIcon(groupToolIcons[category], accent)
+				text := ui.Text(purpose).Style(style.FontSize(fsTool), style.TextColor(ink), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0))
+				uikit.Tooltip(text, purpose)
+			})
+			layout.n++
 		}
 		caret := "chevron"
 		if open {
 			caret = "chevrondown"
 		}
-		h.caret = iconGlyph(caret, sizeCaretGroupCard).Style(style.TextColor(a.secondaryInk()))
+		layout.caret = iconGlyph(caret, sizeCaretGroupCard).Style(style.TextColor(ink))
+		if summary.allTrimmed {
+			layout.trimmed = neutralChip(locales.Text(fastCompactChip))
+		}
 	})
 }
 
-// The header fills its row; its size does not depend on the previews.
-func (*toolGroupHeader) ContentSize() (float32, float32) { return 0, 0 }
-
-func (h *toolGroupHeader) Place(width, height float32) {
-	const unbounded = 1e30
-	caretW, caretH := h.caret.MeasureWithin(unbounded, height)
-	chipW, chipH := h.chip.MeasureWithin(unbounded, height)
-	room := width - caretW
-	tailGap := toolGroupCaretGap
-	showChip := chipW > 0 && chipW+toolGroupCaretGap <= room
-	if showChip {
-		room -= chipW + toolGroupCaretGap
-		tailGap = gapTight
-	}
-
-	// Fit a newest-first prefix without shrinking any preview.
-	var x float32
-	shown := 0
-	for x+tailGap < room {
-		if shown == len(h.previews) && !h.mountNextPreview() {
-			break
-		}
-		preview := h.previews[shown]
-		w, _ := preview.MeasureWithin(unbounded, height)
-		left := x
-		if shown != 0 {
-			left += gapSection
-		}
-		if left+w+tailGap > room {
-			break
-		}
-		preview.Hidden(false).Place(left, 0, w, height)
-		x = left + w
-		shown++
-	}
-	// Keep measurements on resize, without laying out hidden slots or their gaps.
-	for _, preview := range h.previews[shown:] {
-		preview.Hidden(true)
-	}
-	if shown != 0 {
-		x += tailGap
-	}
-	if h.chip.Valid() {
-		h.chip.Hidden(!showChip)
-		if showChip {
-			h.chip.Place(x, (height-chipH)/2, chipW, chipH)
-			x += chipW + toolGroupCaretGap
-		}
-	}
-	h.caret.Place(x, (height-caretH)/2, min(width, caretW), caretH)
+// Fit a prefix of the previews, then put the caret after its actual end, not
+// at the end of the width reserved for text. The button owns the full hit area.
+type toolGroupHeaderLayout struct {
+	previews       [toolGroupPreviewLimit]ui.Element
+	n              int
+	caret, trimmed ui.Element
 }
 
-func (h *toolGroupHeader) mountNextPreview() bool {
-	for h.next >= 0 {
-		i := h.next
-		h.next--
-		m := h.messages[i]
-		state := toolState(m)
-		if !toolGroupPreviewReady(m, state) {
-			continue
-		}
-		category := toolGroupCategory(readGrepGroupName(m))
-		label := ""
-		if i < len(h.entries) {
-			label = h.entries[i].purpose
-		} else if label = toolPurpose(m, nil); label == "" {
-			label = toolPurpose(m, parseToolArgs(str(m, "args")))
-		}
-		if label == "" && state != "running" && state != "pending" {
-			label = locales.Text(groupPurposeFallbacks[category])
-		}
-		if strings.ContainsAny(label, "\r\n\u2028\u2029") {
-			label = strings.Join(strings.Fields(label), " ")
-		}
-		h.content.Children(func() {
-			preview := ui.Row().Key(i).Style(style.Gap(gapTight)).Children(func() {
-				disclosureIcon(groupToolIcons[category], h.app.currentPalette().accent)
-				if label != "" {
-					text := ui.Text(label).Style(style.FontSize(fsTool), style.TextColor(h.app.secondaryInk()), style.LineHeight(1.4), style.NoWrap(true), style.NoShrink(true))
-					uikit.Tooltip(text, label)
-				}
-			})
-			h.previews = append(h.previews, preview)
-		})
-		return true
+// The header fills the fixed-height button; it never asks for intrinsic size.
+func (*toolGroupHeaderLayout) ContentSize() (float32, float32) { return 0, 0 }
+
+func (l *toolGroupHeaderLayout) Place(w, h float32) {
+	room := max(0, w-sizeCaretGroupCard)
+	var chipW, chipH float32
+	if l.trimmed.Valid() {
+		chipW, chipH = l.trimmed.MeasureWithin(room, h)
+		room = max(0, room-chipW-gapTight)
 	}
-	return false
+	limit := room
+	if l.n > 1 {
+		limit *= 0.45 // A long description must not take the whole row.
+	}
+	x, gap := float32(0), float32(0)
+	shown := 0
+	for _, preview := range l.previews[:l.n] {
+		pw, ph := preview.MeasureWithin(limit, h)
+		if pw <= 0 || x+gap+pw > room {
+			break
+		}
+		x += gap
+		preview.Hidden(false)
+		preview.Place(x, (h-ph)/2, pw, ph)
+		x += pw
+		gap = gapInline
+		shown++
+	}
+	for _, preview := range l.previews[shown:l.n] {
+		preview.Hidden(true)
+	}
+	l.caret.Place(x, (h-sizeCaretGroupCard)/2, sizeCaretGroupCard, sizeCaretGroupCard)
+	if l.trimmed.Valid() {
+		l.trimmed.Place(x+sizeCaretGroupCard+gapTight, (h-chipH)/2, chipW, chipH)
+	}
 }

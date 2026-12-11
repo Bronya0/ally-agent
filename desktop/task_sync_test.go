@@ -1,13 +1,20 @@
 package desktop
 
 import (
+	"strings"
 	"testing"
+
+	backend "ally-dev/internal/app"
 
 	"github.com/egoist/mygo/ui"
 )
 
 func TestTaskCenterReceivesScheduledLifecycle(t *testing.T) {
-	a := &desktop{}
+	a := &desktop{prefs: defaultPrefs()}
+	a.tasksF.tab.Set(1)
+	tt := ui.NewTester(a.taskPopupDialog, 960, 620)
+	t.Cleanup(tt.Close)
+	a.taskPopup.Set(true)
 	for _, tc := range []struct {
 		event, status string
 		running       bool
@@ -19,17 +26,22 @@ func TestTaskCenterReceivesScheduledLifecycle(t *testing.T) {
 		{"scheduled:run_start", "running", true, 1},
 		{"scheduled:run_error", "failed", false, 2},
 	} {
-		a.applyEvent(tc.event, map[string]any{"task": map[string]any{"id": "task", "lastStatus": tc.status, "running": tc.running, "runCount": tc.count, "lastSummary": "current log"}})
-		if len(a.tasks) != 1 {
+		a.applyEvent(tc.event, map[string]any{"task": map[string]any{"id": "task", "name": "daily index", "lastStatus": tc.status, "running": tc.running, "runCount": tc.count, "lastSummary": "current log"}})
+		if len(a.tasksF.data.peek().tasks) != 1 {
 			t.Fatalf("task missing/duplicated after %s", tc.event)
 		}
-		got := a.tasks[0]
+		tt.Frame()
+		if !tt.HasExactText("daily index") || !tt.HasExactText(taskStatusLabel(tc.status)) {
+			t.Fatalf("the open task popup did not follow %s: %v", tc.event, tt.Texts())
+		}
+		got := a.tasksF.data.peek().tasks[0]
 		if got.LastStatus != tc.status || got.Running != tc.running || got.RunCount != tc.count || got.LastSummary != "current log" {
 			t.Fatalf("stale task after %s: %+v", tc.event, got)
 		}
 	}
 	a.applyEvent("scheduled:update", map[string]any{"deleted": "task"})
-	if len(a.tasks) != 0 {
+	tt.Frame()
+	if len(a.tasksF.data.peek().tasks) != 0 || tt.HasExactText("daily index") {
 		t.Fatal("deleted task still visible")
 	}
 }
@@ -69,11 +81,49 @@ func TestTaskPopupFooterAndLogFollowServiceEvents(t *testing.T) {
 		t.Fatal("the open log did not update on a service event")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.tasksF.LogOpen || a.tasksF.LogBody != "" || !a.taskPopup || !tt.HasExactText("已停止") {
+	if a.tasksF.LogOpen.Peek() || a.tasksF.log.peek().body != "" || !a.taskPopup.Peek() || !tt.HasExactText("已停止") {
 		t.Fatal("dismissing the live log did not restore the updated service list")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.taskPopup || !tt.HasText("后台服务 · 运行中 0") {
+	if a.taskPopup.Peek() || !tt.HasText("后台服务 · 运行中 0") {
 		t.Fatal("the footer still shows the old count after the service stopped")
 	}
+}
+
+func TestServiceLogFollowsUntilReaderScrollsUp(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	service := backend.ServiceInfo{ID: "worker", OutputTail: strings.Repeat("output\n", 40) + "newest line"}
+	a.showServiceLog(service)
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		a.taskLogDialog()
+	}, 960, 620)
+	t.Cleanup(tt.Close)
+	viewport, ok := tt.Find("服务日志")
+	if !ok {
+		t.Fatal("the log viewport did not open")
+	}
+	assertLatest := func(visible bool) {
+		t.Helper()
+		body, ok := tt.Find(service.OutputTail)
+		if !ok || (body.Y+body.H <= viewport.Y+viewport.H+1) != visible {
+			t.Fatalf("latest log line visible: want %t, viewport=%v body=%v", visible, viewport, body)
+		}
+	}
+	appendOutput := func() {
+		service.OutputTail += "\nextra output"
+		a.applyServiceInfo(service)
+		tt.Frame()
+	}
+	assertLatest(true)
+	appendOutput()
+	assertLatest(true)
+	tt.Scroll(viewport.Center(), 0, -150)
+	appendOutput()
+	assertLatest(false)
+	if err := tt.Click("回到最新"); err != nil {
+		t.Fatal(err)
+	}
+	appendOutput()
+	assertLatest(true)
 }

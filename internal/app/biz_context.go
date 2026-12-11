@@ -1566,9 +1566,13 @@ func cloneChatMessages(messages []openai.ChatCompletionMessage) []openai.ChatCom
 	return out
 }
 
+// workspaceMapMessageName identifies the workspace snapshot in the internal
+// request prefix. It is not a participant name and is never sent to the model.
+const workspaceMapMessageName = "ally-workspace-map"
+
 func (a *App) appendWorkspaceMapMessage(messages []openai.ChatCompletionMessage, sessionID string, cfg ConfigState) []openai.ChatCompletionMessage {
 	if content := a.sessionWorkspaceMap(sessionID, cfg); content != "" {
-		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleSystem, Content: content})
+		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleSystem, Name: workspaceMapMessageName, Content: content})
 	}
 	return messages
 }

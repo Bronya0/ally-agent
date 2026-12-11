@@ -145,9 +145,11 @@ func TestChatSearchOpeningClosesComposerPickers(t *testing.T) {
 	conv := &conversation{ID: "find", Workspace: t.TempDir()}
 	a := &desktop{page: "chat", tabs: []*conversation{conv}}
 	st := conv.uiState()
-	st.CmdOpen, st.Mention.Open, st.SessionsOpen = true, true, true
+	st.CmdOpen.Set(true)
+	st.Mention.Open.Set(true)
+	st.SessionsOpen.Set(true)
 	a.openChatSearch(conv)
-	if !st.Search.Open || st.CmdOpen || st.Mention.Open || st.SessionsOpen {
+	if !st.Search.Open.Peek() || st.CmdOpen.Peek() || st.Mention.Open.Peek() || st.SessionsOpen.Peek() {
 		t.Fatal("a composer picker retained keyboard ownership over transcript find")
 	}
 }
@@ -155,7 +157,7 @@ func TestChatSearchOpeningClosesComposerPickers(t *testing.T) {
 func TestFileNameDialogEnterRunsValidation(t *testing.T) {
 	conv := &conversation{ID: "files", Workspace: t.TempDir()}
 	a := &desktop{tabs: []*conversation{conv}, prefs: defaultPrefs()}
-	a.filesF.NewOpen = true
+	a.filesF.NewOpen.Set(true)
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
@@ -167,7 +169,7 @@ func TestFileNameDialogEnterRunsValidation(t *testing.T) {
 	}
 	tester.Type("bad/name")
 	tester.Key(0, ui.KeyEnter)
-	if a.filesF.PromptErr == "" || !a.filesF.NewOpen || a.filesF.NewName != "bad/name" {
+	if a.filesF.PromptErr.Peek() == "" || !a.filesF.NewOpen.Peek() || a.filesF.NewName != "bad/name" {
 		t.Fatal("Enter did not submit the current name through dialog validation")
 	}
 }

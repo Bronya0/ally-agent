@@ -12,10 +12,14 @@ import (
 )
 
 type oauthState struct {
+	viewData[oauthView]
+	epoch uint64
+}
+
+type oauthView struct {
 	accounts                  []chatgpt.Account
 	models                    []chatgpt.Model
-	accountLabel, notice      string
-	epoch                     uint64
+	notice                    string
 	busy, loading, loggingOut bool
 }
 
@@ -30,28 +34,30 @@ func accountLabel(a chatgpt.Account) string {
 	return name + " · " + a.ID
 }
 func (a *desktop) resetOAuth() {
-	if a.oauth != nil && a.oauth.busy && a.core != nil {
+	if a.oauth != nil && a.oauth.peek().busy && a.core != nil {
 		a.core.CancelChatGPTLogin()
 	}
 	a.oauth = &oauthState{}
 }
 func (a *desktop) cancelOAuthWhenLeaving() {
-	if a.oauth == nil {
+	o := a.oauth
+	if o == nil {
 		return
 	}
-	o := a.oauth
-	if o.loggingOut {
+	next := o.peek()
+	if next.loggingOut {
 		return
 	}
 	o.epoch++
-	o.loading = false
-	if o.busy {
+	next.loading = false
+	if next.busy {
 		if a.core != nil {
 			a.core.CancelChatGPTLogin()
 		}
-		o.busy = false
-		o.notice = locales.Text("登录已取消")
+		next.busy = false
+		next.notice = locales.Text("登录已取消")
 	}
+	o.set(next)
 }
 
 func (a *desktop) changeModelAuth(value string) {
@@ -88,60 +94,61 @@ func (a *desktop) changeModelAuth(value string) {
 }
 func (a *desktop) loadOAuthAccounts() {
 	o := a.oauth
-	if o == nil || a.core == nil || o.loggingOut || o.busy {
+	if o == nil || a.core == nil || o.peek().loggingOut || o.peek().busy {
 		return
 	}
 	o.epoch++
 	epoch := o.epoch
-	o.loading = true
-	a.touchUI("model-editor")
+	o.change(func(v *oauthView) { v.loading = true })
 	go func() {
 		accounts, err := a.core.GetChatGPTAccounts()
-		a.updateRegions([]string{"model-editor"}, func() {
+		a.win.Update(func() {
 			if a.oauth != o || o.epoch != epoch || a.closing {
 				return
 			}
-			o.loading = false
+			next := o.peek()
+			next.loading = false
 			if err != nil {
-				o.notice = err.Error()
+				next.notice = err.Error()
+				o.set(next)
 				return
 			}
-			o.accounts = accounts
+			next.accounts = accounts
 			selected := a.modelDraft.OAuthAccountID
-			found := false
-			for _, account := range accounts {
-				if account.ID == selected {
-					o.accountLabel = accountLabel(account)
-					found = true
-					break
-				}
-			}
-			if !found {
+			if next.account(selected) == nil {
 				if selected != "" {
 					a.modelDraft.Model = ""
 					a.modelDraft.DisplayName = ""
 				}
 				selected = ""
-				o.accountLabel = ""
-				a.modelDraft.OAuthAccountID = ""
 				if len(accounts) > 0 {
 					selected = accounts[0].ID
-					o.accountLabel = accountLabel(accounts[0])
-					a.modelDraft.OAuthAccountID = selected
 				}
+				a.modelDraft.OAuthAccountID = selected
 			}
+			o.set(next)
 			if selected != "" {
 				a.fetchOAuthModels(selected)
 			}
 		})
 	}()
 }
+
+func (o oauthView) account(id string) *chatgpt.Account {
+	for i := range o.accounts {
+		if o.accounts[i].ID == id {
+			return &o.accounts[i]
+		}
+	}
+	return nil
+}
+
 func (a *desktop) selectOAuthAccount(label string) {
 	o := a.oauth
 	if o == nil {
 		return
 	}
-	for _, account := range o.accounts {
+	for _, account := range o.peek().accounts {
 		if accountLabel(account) == label {
 			if a.modelDraft.OAuthAccountID != account.ID {
 				a.modelDraft.OAuthAccountID = account.ID
@@ -153,6 +160,7 @@ func (a *desktop) selectOAuthAccount(label string) {
 		}
 	}
 }
+
 func (a *desktop) fetchOAuthModels(id string) {
 	o := a.oauth
 	if o == nil || a.core == nil {
@@ -160,86 +168,86 @@ func (a *desktop) fetchOAuthModels(id string) {
 	}
 	o.epoch++
 	epoch := o.epoch
-	o.models = nil
-	o.loading = false
-	allowed := false
-	for _, account := range o.accounts {
-		if account.ID == id && account.PlanEnabled {
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
+	next := o.peek()
+	next.models = nil
+	account := next.account(id)
+	next.loading = account != nil && account.PlanEnabled
+	o.set(next)
+	if !next.loading {
 		return
 	}
-	o.loading = true
-	a.touchUI("model-editor")
 	go func() {
 		models, err := a.core.FetchChatGPTModels(id)
-		a.updateRegions([]string{"model-editor"}, func() {
+		a.win.Update(func() {
 			if a.oauth != o || o.epoch != epoch || a.modelDraft.OAuthAccountID != id || a.closing {
 				return
 			}
-			o.loading = false
-			if err != nil {
-				o.notice = err.Error()
-				return
-			}
-			o.models = models
-			if len(models) == 0 {
-				o.notice = locales.Text("该账号没有返回可用模型")
-			} else {
-				o.notice = ""
-			}
+			o.change(func(v *oauthView) {
+				v.loading = false
+				if err != nil {
+					v.notice = err.Error()
+					return
+				}
+				v.models = models
+				v.notice = ""
+				if len(models) == 0 {
+					v.notice = locales.Text("该账号没有返回可用模型")
+				}
+			})
 		})
 	}()
 }
+
 func (a *desktop) loginOAuth(id string, enablePlan bool) {
 	o := a.oauth
-	if o == nil || o.busy || o.loggingOut || a.core == nil {
+	if o == nil || o.peek().busy || o.peek().loggingOut || a.core == nil {
 		return
 	}
 	o.epoch++
 	epoch := o.epoch
-	o.busy = true
-	o.loading = false
-	o.models = nil
-	o.notice = locales.Text("请在浏览器完成授权…")
-	a.touchUI("model-editor")
+	o.change(func(v *oauthView) {
+		v.busy, v.loading, v.models = true, false, nil
+		v.notice = locales.Text("请在浏览器完成授权…")
+	})
 	go func() {
 		account, err := a.core.LoginChatGPT(id, enablePlan)
 		var accounts []chatgpt.Account
 		if err == nil {
 			accounts, err = a.core.GetChatGPTAccounts()
 		}
-		a.updateRegions([]string{"model-editor"}, func() {
+		a.win.Update(func() {
 			if a.oauth != o || o.epoch != epoch || a.closing {
 				return
 			}
-			o.busy = false
+			next := o.peek()
+			next.busy = false
 			if err != nil {
-				o.notice = err.Error()
+				next.notice = err.Error()
+				o.set(next)
 				return
 			}
-			o.accounts = accounts
-			o.accountLabel = accountLabel(account)
+			next.accounts = accounts
 			if a.modelDraft.OAuthAccountID != account.ID {
 				a.modelDraft.Model = ""
 				a.modelDraft.DisplayName = ""
 			}
 			a.modelDraft.OAuthAccountID = account.ID
 			if account.PlanEnabled {
-				o.notice = locales.Text("登录成功，正在获取模型")
-				a.fetchOAuthModels(account.ID)
+				next.notice = locales.Text("登录成功，正在获取模型")
 			} else {
-				o.notice = locales.Text("已登录；如需使用套餐调用，请点击“启用套餐调用”并完成授权")
+				next.notice = locales.Text("已登录；如需使用套餐调用，请点击“启用套餐调用”并完成授权")
+			}
+			o.set(next)
+			if account.PlanEnabled {
+				a.fetchOAuthModels(account.ID)
 			}
 		})
 	}()
 }
+
 func (a *desktop) logoutOAuth() {
 	o := a.oauth
-	if o == nil || o.busy || o.loggingOut || a.core == nil {
+	if o == nil || o.peek().busy || o.peek().loggingOut || a.core == nil {
 		return
 	}
 	id := a.modelDraft.OAuthAccountID
@@ -248,50 +256,39 @@ func (a *desktop) logoutOAuth() {
 	}
 	o.epoch++
 	epoch := o.epoch
-	o.loggingOut = true
-	o.loading = false
-	o.models = nil
-	a.touchUI("model-editor")
+	o.change(func(v *oauthView) { v.loggingOut, v.loading, v.models = true, false, nil })
 	go func() {
 		result, err := a.core.LogoutChatGPT(id)
 		var accounts []chatgpt.Account
 		if err == nil {
 			accounts, err = a.core.GetChatGPTAccounts()
 		}
-		a.updateRegions([]string{"model-editor"}, func() {
+		a.win.Update(func() {
 			if a.oauth != o || o.epoch != epoch || a.closing {
 				return
 			}
-			o.loggingOut = false
-			if err != nil {
-				o.notice = err.Error()
-				return
-			}
-			o.accounts = accounts
-			o.notice = locales.Text("账号已退出")
-			if !result.RemoteRevoked {
-				o.notice = locales.Text("本地账号已退出，远程授权未撤销")
-			}
-			for _, account := range accounts {
-				if account.ID == id {
-					o.accountLabel = accountLabel(account)
+			o.change(func(v *oauthView) {
+				v.loggingOut = false
+				if err != nil {
+					v.notice = err.Error()
 					return
 				}
-			}
-			o.accountLabel = ""
-			a.modelDraft.OAuthAccountID = ""
-			a.modelDraft.Model = ""
-			a.modelDraft.DisplayName = ""
+				v.accounts = accounts
+				v.notice = locales.Text("账号已退出")
+				if !result.RemoteRevoked {
+					v.notice = locales.Text("本地账号已退出，远程授权未撤销")
+				}
+				if v.account(id) == nil {
+					a.modelDraft.OAuthAccountID = ""
+					a.modelDraft.Model = ""
+					a.modelDraft.DisplayName = ""
+				}
+			})
 		})
 	}()
 }
-func (a *desktop) oauthPanel() {
+func (a *desktop) oauthPanel(o oauthView) {
 	c := ui.Current()
-	o := a.oauth
-	if o == nil {
-		a.oauth = &oauthState{}
-		o = a.oauth
-	}
 	ui.Column().Style(s.Padding(12), s.Gap(gapField), s.BorderWidth(1), s.BorderColor(surfaceBorder()), s.Radius(6)).Children(func() {
 		ui.Text("ChatGPT").Style(s.FontWeight(s.Bold))
 
@@ -300,16 +297,14 @@ func (a *desktop) oauthPanel() {
 		for _, account := range o.accounts {
 			options = append(options, accountLabel(account))
 		}
-		uikit.Select(&o.accountLabel, options, a.secondaryInk()).Label(locales.Text("ChatGPT 账号")).Style(s.Width(s.Fill)).Disabled(o.busy || o.loggingOut).OnChange(func() {
-			a.selectOAuthAccount(o.accountLabel)
-		})
-		var current *chatgpt.Account
-		for i := range o.accounts {
-			if o.accounts[i].ID == a.modelDraft.OAuthAccountID {
-				current = &o.accounts[i]
-				break
-			}
+		current := o.account(a.modelDraft.OAuthAccountID)
+		selectedLabel := ""
+		if current != nil {
+			selectedLabel = accountLabel(*current)
 		}
+		uikit.Select(&selectedLabel, options, a.secondaryInk()).Label(locales.Text("ChatGPT 账号")).Style(s.Width(s.Fill)).Disabled(o.busy || o.loggingOut).OnChange(func() {
+			a.selectOAuthAccount(selectedLabel)
+		})
 		if current != nil {
 			state := locales.Text("未登录")
 			if current.SignedIn {

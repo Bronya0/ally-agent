@@ -108,12 +108,20 @@ func (a *desktop) activeModelTab() int {
 func (a *desktop) modelsPageBody() {
 	tab := a.modelTabSelection()
 	ui.Row().Style(style.Gap(gapField), style.Align(style.Center), style.Wrap(true)).Children(func() {
-		uikit.Input(&a.modelSearch).Placeholder(locales.Text("搜索")).Key("model-search").Label(locales.Text("搜索模型")).Style(style.Width(200)).OnChange(func() { a.touchUI("model-results") })
+		uikit.InputSignal(a.modelSearch.signal()).Placeholder(locales.Text("搜索")).Key("model-search").Label(locales.Text("搜索模型")).Style(style.Width(200))
 		ui.Spacer()
 		flat(locales.Text("导入")).OnClick(a.importModels)
-		a.viewRegion("models", func() {
-			flat(locales.Text("导出")).Disabled(len(a.config.Models) == 0 && (a.config.ImageGeneration == nil || len(a.config.ImageGeneration.Models) == 0) && len(a.config.VoiceModels) == 0).
-				OnClick(a.exportModels)
+		ui.DynamicOn(tab.Get, func(tab int) {
+			a.viewRegion("models", func() {
+				hasModels := len(a.config.Models) > 0
+				switch tab {
+				case modelTabImage:
+					hasModels = a.config.ImageGeneration != nil && len(a.config.ImageGeneration.Models) > 0
+				case modelTabVoice:
+					hasModels = len(a.config.VoiceModels) > 0
+				}
+				flat(locales.Text("导出")).Disabled(!hasModels).OnClick(a.exportModels)
+			})
 		})
 		primary(locales.Text("添加")).OnClick(a.addModel)
 	})
@@ -149,7 +157,7 @@ func (a *desktop) addModel() {
 	switch a.activeModelTab() {
 	case modelTabVoice:
 		a.ensureVoiceModels()
-		if !a.voiceModels.busy {
+		if !a.voiceModels.busy.Peek() {
 			a.voiceModels.open(-1)
 		}
 	case modelTabImage:
@@ -158,11 +166,11 @@ func (a *desktop) addModel() {
 			a.imageModels.openForm(-1)
 		}
 	default:
-		if a.modelSaving {
+		if a.modelSaving.Peek() {
 			return
 		}
 		a.editModel(-1)
-		a.setSurface(&a.modelForm.Open, true)
+		a.modelForm.Open.Set(true)
 	}
 }
 
@@ -171,6 +179,7 @@ func (a *desktop) modelResults(tab int) {
 	ui.Dynamic(func() {
 		a.viewRevision("models").Get()
 		a.viewRevision("model-results").Get()
+		query := a.modelSearch.Get()
 		var chatModels chatModelList
 		provider := ""
 		if tab == modelTabChat {
@@ -183,12 +192,12 @@ func (a *desktop) modelResults(tab int) {
 					}
 				}
 			}
-			chatModels = list.get(len(a.config.Models), a.modelSearch+"\x00"+strings.Join(recent, "\x00"),
+			chatModels = list.get(len(a.config.Models), query+"\x00"+strings.Join(recent, "\x00"),
 				func(i int) chatModelListKey { return chatModelListKeyFor(a.config.Models[i]) },
-				func() chatModelList { return buildChatModelList(a.config.Models, a.modelSearch, recent) })
-			provider = a.chatModelProviderTabs(chatModels.providers)
+				func() chatModelList { return buildChatModelList(a.config.Models, query, recent) })
+			provider = a.chatModelProviderTabs(chatModels.providers, a.modelProvider.Get())
 		}
-		a.pageScroller(pagePane{section: provider, query: a.modelSearch, tab: tab}).Children(func() {
+		a.pageScroller(pagePane{section: provider, query: query, tab: tab}).Children(func() {
 			ui.Column().Style(style.Gap(gapInline)).Children(func() {
 				switch tab {
 				case modelTabImage:
@@ -204,18 +213,18 @@ func (a *desktop) modelResults(tab int) {
 }
 
 func (a *desktop) openChatModelEditorIfNeeded() {
-	if a.modelForm.Open && a.modelDraft.AuthType == "chatgpt_oauth" && a.oauth != nil {
+	if a.modelForm.Open.Peek() && a.modelDraft.AuthType == "chatgpt_oauth" && a.oauth != nil {
 		a.loadOAuthAccounts()
 	}
 }
 
-func (a *desktop) chatModelProviderTabs(order []string) string {
+func (a *desktop) chatModelProviderTabs(order []string, selected string) string {
 	if len(order) == 0 {
-		return a.modelProvider
+		return selected
 	}
 	providerIndex := 0
 	for i, name := range order {
-		if name == a.modelProvider {
+		if name == selected {
 			providerIndex = i
 		}
 	}
@@ -224,8 +233,7 @@ func (a *desktop) chatModelProviderTabs(order []string) string {
 	// a.modelProvider would silently replace the user's choice for good, and clearing the
 	// search could not restore it. Only a real tab click owns the selection.
 	a.scrollSubTabs("models-providers", &providerIndex, func() {
-		a.modelProvider = order[providerIndex]
-		a.touchUI("model-results")
+		a.modelProvider.Set(order[providerIndex])
 	}, order...)
 	return order[providerIndex]
 }
@@ -255,22 +263,22 @@ func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int,
 					neutralChip(m.Model)
 				}
 				ui.Spacer()
-				cardFlatBusy(locales.Text("测试"), a.modelForm.EntryTestBusy[modelOption(m)]).Disabled(a.modelSaving).OnClick(func() { a.testSavedModel(m) })
+				cardFlatBusyWhen(locales.Text("测试"), func() bool { return a.modelForm.EntryTestBusy.Get(modelIdentity(m)) }, a.modelSaving.Get).OnClick(func() { a.testSavedModel(m) })
 				if backend.IsDeepSeekOfficialEndpoint(m.BaseURL) {
 					id := modelIdentity(m)
-					cardFlatBusy(locales.Text("余额"), a.modelForm.EntryBalanceBusy[id]).Disabled(a.modelSaving).OnClick(func() { a.queryModelBalance(m) })
+					cardFlatBusyWhen(locales.Text("余额"), func() bool { return a.modelForm.entryBalance.Get(id).request != 0 }, a.modelSaving.Get).OnClick(func() { a.queryModelBalance(m) })
 				}
-				cardFlat(locales.Text("复制")).Disabled(a.modelSaving).OnClick(func() { a.cloneModel(index) })
-				cardFlat(locales.Text("编辑")).Disabled(a.modelSaving).OnClick(func() {
+				cardFlat(locales.Text("复制")).Disabled(a.modelSaving.Get).OnClick(func() { a.cloneModel(index) })
+				cardFlat(locales.Text("编辑")).Disabled(a.modelSaving.Get).OnClick(func() {
 					for i, item := range a.config.Models {
 						if sameModelIdentity(modelIdentity(item), modelIdentity(m)) {
 							a.editModel(i)
 							break
 						}
 					}
-					a.setSurface(&a.modelForm.Open, true)
+					a.modelForm.Open.Set(true)
 				})
-				cardDanger(locales.Text("删除")).Disabled(a.modelSaving).OnClick(func() { a.deleteModel(m) })
+				cardDanger(locales.Text("删除")).Disabled(a.modelSaving.Get).OnClick(func() { a.deleteModel(m) })
 			})
 			ui.Row().Style(style.Gap(gapSection)).Children(func() {
 				fieldNote(fmt.Sprintf("max %s · context %s", dashZero(m.MaxTokens), dashZero(m.ContextWindow)), a.secondaryInk())
@@ -280,9 +288,12 @@ func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int,
 				base = locales.Text("未配置 Base URL")
 			}
 			fieldNote(base, a.secondaryInk())
-			if balance := a.modelForm.EntryBalance[modelIdentity(m)]; balance != "" {
+			ui.DynamicOn(func() string { return a.modelForm.entryBalance.Get(modelIdentity(m)).amount }, func(balance string) {
+				if balance == "" {
+					return
+				}
 				fieldNote(locales.Text("余额")+" "+balance, a.secondaryInk())
-			}
+			})
 		})
 	}
 }
@@ -374,7 +385,7 @@ func buildChatModelList(models []backend.ModelConfig, search string, recent []st
 // ---- Chat model editor ---------------------------------------------------
 
 func (a *desktop) chatModelDialog() {
-	visible := a.surfaceSignal(&a.modelForm.Open, a.closeChatModelEditor)
+	visible := a.modelForm.Open.signal(a.closeChatModelEditor)
 	uikit.Dialog(visible, widthModal, func(panel ui.Element) {
 		title := locales.Text("编辑模型")
 		if a.modelEdit < 0 {
@@ -385,7 +396,7 @@ func (a *desktop) chatModelDialog() {
 		}
 		formPanel(panel, 740, title, "", a.closeChatModelEditor,
 			func() { a.viewRegion("model-editor", a.chatModelFields) },
-			func() { a.viewRegion("model-editor-actions", a.chatModelActions) })
+			a.chatModelActions)
 	})
 }
 
@@ -403,16 +414,10 @@ func (a *desktop) chatModelFields() {
 	}
 
 	if a.modelDraft.AuthType == "chatgpt_oauth" {
-		a.oauthPanel()
-		options := []string{}
-		if a.oauth != nil {
-			for _, m := range a.oauth.models {
-				options = append(options, m.Slug)
-			}
+		if a.oauth == nil {
+			a.oauth = &oauthState{}
 		}
-		if a.modelDraft.Model != "" && !containsString(options, a.modelDraft.Model) {
-			options = append(options, a.modelDraft.Model)
-		}
+		a.oauth.show(a.oauthPanel)
 		ui.Box().Key("oauth-model-fields").Style(style.Columns(style.Tracks(style.Fr(1), style.Fr(1))), style.Width(style.Fill), style.Gap(gapSection)).Children(func() {
 			ui.Column().Style(style.Gap(gapTight)).Children(func() {
 				fieldLabel(locales.Text("供应商名称"))
@@ -420,15 +425,22 @@ func (a *desktop) chatModelFields() {
 			})
 			ui.Column().Style(style.Gap(gapTight)).Children(func() {
 				fieldLabelRequired(locales.Text("ChatGPT 模型"))
-				uikit.Select(&a.modelDraft.Model, options, a.secondaryInk()).Key("oauth-model").Label(locales.Text("ChatGPT 模型")).Style(style.Width(style.Fill)).Disabled(a.modelSaving).OnChange(func() {
-					if a.oauth != nil {
-						for _, m := range a.oauth.models {
+				a.oauth.show(func(o oauthView) {
+					options := make([]string, 0, len(o.models)+1)
+					for _, m := range o.models {
+						options = append(options, m.Slug)
+					}
+					if a.modelDraft.Model != "" && !containsString(options, a.modelDraft.Model) {
+						options = append(options, a.modelDraft.Model)
+					}
+					uikit.Select(&a.modelDraft.Model, options, a.secondaryInk()).Key("oauth-model").Label(locales.Text("ChatGPT 模型")).Style(style.Width(style.Fill)).Disabled(a.modelSaving.Get).OnChange(func() {
+						for _, m := range o.models {
 							if m.Slug == a.modelDraft.Model {
 								a.modelDraft.DisplayName = m.DisplayName
 								break
 							}
 						}
-					}
+					})
 				})
 			})
 			ui.Column().Style(style.Gap(gapTight)).Children(func() {
@@ -501,12 +513,13 @@ func (a *desktop) chatModelFields() {
 				ui.Row().Style(style.Gap(gapField)).Children(func() {
 					// One searchable field that lists the models fetched from the provider
 					// and still accepts a hand-typed id.
-					uikit.ComboboxField(a.modelDraft.Model, a.modelDraftOptions(), "Model ID", modelIDPlaceholder(a.modelDraft.APIFormat), func(value string) { a.modelDraft.Model = value }, a.secondaryInk()).Key("model-id").Style(style.Grow(1))
-					flatBusy(locales.Text("拉取模型"), a.modelForm.FetchBusy, a.modelForm.FetchBusy || a.modelSaving).OnClick(func() { a.fetchModelList() })
+					choices := ui.NewMemoFunc(func() []string { return a.modelDraftOptions(a.modelForm.fetch.get().models) }, nil)
+					uikit.ComboboxFieldOptions(a.modelDraft.Model, choices.Get, "Model ID", modelIDPlaceholder(a.modelDraft.APIFormat), func(value string) { a.modelDraft.Model = value }, a.secondaryInk()).Key("model-id").Style(style.Grow(1))
+					busyButtonWhen(locales.Text("拉取模型"), btnSecondary, func() bool { return a.modelForm.fetch.get().busy }, a.modelSaving.Get).OnClick(func() { a.fetchModelList() })
 				})
-				if a.modelForm.FetchNote != "" {
-					inlineError("model-fetch-note", a.modelForm.FetchNote)
-				}
+				ui.DynamicOn(func() string { return a.modelForm.fetch.get().note }, func(note string) {
+					inlineError("model-fetch-note", note)
+				})
 			})
 			fieldRowRequired("base-url", "Base URL", &a.modelDraft.BaseURL)
 		})
@@ -588,21 +601,21 @@ func (a *desktop) chatModelFields() {
 }
 
 func (a *desktop) chatModelActions() {
-	flatBusy(locales.Text("测试连接"), a.modelForm.TestBusy, a.modelForm.TestBusy || a.modelSaving).OnClick(func() { a.testModelDraft() })
+	busyButtonWhen(locales.Text("测试连接"), btnSecondary, a.modelForm.TestBusy.Get, a.modelSaving.Get).OnClick(func() { a.testModelDraft() })
 	flat(locales.Text("取消")).OnClick(a.closeChatModelEditor)
 	label := locales.Text("保存修改")
 	if a.modelEdit < 0 {
 		label = locales.Text("添加")
 	}
-	primaryBusy(label, a.modelSaving, a.modelSaving || a.modelForm.TestBusy).OnClick(a.saveModelDraft)
+	busyButtonWhen(label, btnPrimary, a.modelSaving.Get, a.modelForm.TestBusy.Get).OnClick(a.saveModelDraft)
 }
 
 // modelDraftOptions is what the Model dropdown can offer: the models returned
 // by the last 拉取模型 call first, then the ones already configured against the
 // same endpoint, so an existing id stays pickable before any fetch happens.
-func (a *desktop) modelDraftOptions() []string {
+func (a *desktop) modelDraftOptions(fetched []string) []string {
 	seen := map[string]bool{}
-	out := make([]string, 0, len(a.modelForm.Fetched)+len(a.config.Models)+1)
+	out := make([]string, 0, len(fetched)+len(a.config.Models)+1)
 	add := func(name string) {
 		name = strings.TrimSpace(name)
 		if name == "" || seen[name] {
@@ -611,7 +624,7 @@ func (a *desktop) modelDraftOptions() []string {
 		seen[name] = true
 		out = append(out, name)
 	}
-	for _, name := range a.modelForm.Fetched {
+	for _, name := range fetched {
 		add(name)
 	}
 	for _, model := range a.config.Models {
@@ -645,7 +658,7 @@ func modelIDPlaceholder(format string) string {
 }
 
 func (a *desktop) fetchModelList() {
-	if a.modelForm.FetchBusy || a.modelSaving {
+	if a.modelForm.fetch.peek().busy || a.modelSaving.Peek() {
 		return
 	}
 	key := ""
@@ -655,56 +668,55 @@ func (a *desktop) fetchModelList() {
 	headers := map[string]string{}
 	if strings.TrimSpace(a.modelHeaders) != "" {
 		if err := json.Unmarshal([]byte(a.modelHeaders), &headers); err != nil {
-			a.modelForm.FetchNote = locales.Text("拉取模型列表失败：自定义请求头必须是 JSON 对象")
-			a.touchUI("model-editor")
+			a.modelForm.fetch.change(func(v *modelListFetch) {
+				v.note = locales.Text("拉取模型列表失败：自定义请求头必须是 JSON 对象")
+			})
 			return
 		}
 	}
-	a.modelForm.FetchBusy = true
-	a.modelForm.FetchNote = locales.Text("拉取中…")
-	a.touchUI("model-editor")
+	a.modelForm.fetch.change(func(v *modelListFetch) { v.busy, v.note = true, locales.Text("拉取中…") })
 	a.modelForm.FetchSeq++
 	seq := a.modelForm.FetchSeq
 	base, format, auth, provider := a.modelDraft.BaseURL, a.modelDraft.APIFormat, a.modelDraft.AuthType, a.modelDraft.ProviderName
 	rawHeaders := a.modelHeaders
 	go func() {
 		models, err := a.core.FetchModelList(base, key, headers)
-		a.updateRegions([]string{"model-editor"}, func() {
+		a.win.Update(func() {
 			if a.modelForm.FetchSeq != seq {
 				return
 			}
-			a.modelForm.FetchBusy = false
+			next := a.modelForm.fetch.peek()
+			next.busy = false
+			defer func() { a.modelForm.fetch.set(next) }()
 			currentKey := ""
 			if len(a.modelKeys) > 0 {
 				currentKey = strings.TrimSpace(a.modelKeys[0])
 			}
-			if !a.modelForm.Open || a.modelDraft.BaseURL != base || a.modelDraft.APIFormat != format || a.modelDraft.AuthType != auth || a.modelDraft.ProviderName != provider || currentKey != key || a.modelHeaders != rawHeaders {
-				a.modelForm.FetchNote = ""
+			if !a.modelForm.Open.Peek() || a.modelDraft.BaseURL != base || a.modelDraft.APIFormat != format || a.modelDraft.AuthType != auth || a.modelDraft.ProviderName != provider || currentKey != key || a.modelHeaders != rawHeaders {
+				next.note = ""
 				return
 			}
 			if err != nil {
-				a.modelForm.FetchNote = locales.Text("拉取模型列表失败：") + err.Error()
+				next.note = locales.Text("拉取模型列表失败：") + err.Error()
 				return
 			}
 			if len(models) == 0 {
-				a.modelForm.FetchNote = locales.Text("接口未返回任何模型")
+				next.note = locales.Text("接口未返回任何模型")
 				return
 			}
-			a.modelForm.FetchNote = fmt.Sprintf(locales.Text("已获取 %d 个模型，可在 Model 下拉中选择。"), len(models))
-			a.modelForm.Fetched = models
+			next.note = fmt.Sprintf(locales.Text("已获取 %d 个模型，可在 Model 下拉中选择。"), len(models))
+			next.models = models
 		})
 	}()
 }
 
 func (a *desktop) invalidateModelFetch() {
 	a.modelForm.FetchSeq++
-	a.modelForm.FetchBusy = false
-	a.modelForm.FetchNote = ""
-	a.modelForm.Fetched = nil
+	a.modelForm.fetch.set(modelListFetch{})
 }
 
 func (a *desktop) testModelDraft() {
-	if a.modelForm.TestBusy || a.modelSaving {
+	if a.modelForm.TestBusy.Peek() || a.modelSaving.Peek() {
 		return
 	}
 	m, err := a.preparedModelDraft()
@@ -712,35 +724,30 @@ func (a *desktop) testModelDraft() {
 		a.notifyError(err.Error())
 		return
 	}
-	a.modelForm.TestBusy = true
-	a.touchUI("model-editor-actions")
-	a.runModelTest(m, "model-editor-actions", func() { a.modelForm.TestBusy = false })
+	a.modelForm.TestBusy.Set(true)
+	a.runModelTest(m, func() { a.modelForm.TestBusy.Set(false) })
 }
 
 // testSavedModel runs the editor's connection test for a model already in the
 // list. The entry brings its own keys and headers, so nothing in the editor
 // draft takes part.
 func (a *desktop) testSavedModel(m backend.ModelConfig) {
-	key := modelOption(m)
-	if a.modelSaving || a.modelForm.EntryTestBusy[key] {
+	id := modelIdentity(m)
+	if a.modelSaving.Peek() || a.modelForm.EntryTestBusy.Peek(id) {
 		return
 	}
-	if a.modelForm.EntryTestBusy == nil {
-		a.modelForm.EntryTestBusy = map[string]bool{}
-	}
-	a.modelForm.EntryTestBusy[key] = true
-	a.touchUI("models")
-	a.runModelTest(m, "models", func() { delete(a.modelForm.EntryTestBusy, key) })
+	a.modelForm.EntryTestBusy.Set(id, true)
+	a.runModelTest(m, func() { a.modelForm.EntryTestBusy.Set(id, false) })
 }
 
 // runModelTest tests one connection off the UI thread and reports the outcome
 // once, after done clears the caller's running flag. The model is named in the
 // notice: a test started from the list shows no form to say which row it was.
-func (a *desktop) runModelTest(m backend.ModelConfig, region string, done func()) {
+func (a *desktop) runModelTest(m backend.ModelConfig, done func()) {
 	name := modelOption(m)
 	go func() {
 		err := a.core.TestModelConnection(m)
-		a.updateRegions([]string{region}, func() {
+		a.win.Update(func() {
 			done()
 			if err != nil {
 				a.notifyError(name + " · " + locales.Text("连接失败：") + err.Error())
@@ -756,27 +763,29 @@ func (a *desktop) runModelTest(m backend.ModelConfig, region string, done func()
 // amount stays until this row is edited or deleted.
 func (a *desktop) queryModelBalance(m backend.ModelConfig) {
 	id := modelIdentity(m)
-	if a.modelSaving || a.modelForm.EntryBalanceBusy[id] {
+	next := a.modelForm.entryBalance.Peek(id)
+	if a.modelSaving.Peek() || next.request != 0 {
 		return
 	}
-	if a.modelForm.EntryBalanceBusy == nil {
-		a.modelForm.EntryBalanceBusy = map[backend.ModelIdentity]bool{}
-	}
-	a.modelForm.EntryBalanceBusy[id] = true
-	a.touchUI("models")
+	a.modelForm.balanceSeq++
+	request := a.modelForm.balanceSeq
+	next.request = request
+	a.modelForm.entryBalance.Set(id, next)
 	name := modelOption(m)
 	go func() {
 		balances, err := a.core.QueryModelBalance(m)
-		a.updateRegions([]string{"models"}, func() {
-			delete(a.modelForm.EntryBalanceBusy, id)
-			if err != nil {
-				a.notifyError(name + " · " + locales.Text("查询余额失败：") + err.Error())
+		a.win.Update(func() {
+			next := a.modelForm.entryBalance.Peek(id)
+			if next.request != request {
 				return
 			}
-			if a.modelForm.EntryBalance == nil {
-				a.modelForm.EntryBalance = map[backend.ModelIdentity]string{}
+			next.request = 0
+			if err != nil {
+				a.notifyError(name + " · " + locales.Text("查询余额失败：") + err.Error())
+			} else {
+				next.amount = formatModelBalance(balances)
 			}
-			a.modelForm.EntryBalance[id] = formatModelBalance(balances)
+			a.modelForm.entryBalance.Set(id, next)
 		})
 	}()
 }
@@ -784,8 +793,7 @@ func (a *desktop) queryModelBalance(m backend.ModelConfig) {
 // invalidateModelBalance drops a row's amount, which is what saving or
 // deleting that model has to do: the amount belongs to the previous key.
 func (a *desktop) invalidateModelBalance(id backend.ModelIdentity) {
-	delete(a.modelForm.EntryBalance, id)
-	delete(a.modelForm.EntryBalanceBusy, id)
+	a.modelForm.entryBalance.Set(id, modelBalanceView{})
 }
 
 // formatModelBalance turns the currency lines into what the card shows.
@@ -841,26 +849,29 @@ func (a *desktop) importModels() {
 				a.updateRegions([]string{"models"}, func() { a.notify(locales.Text("无法导入，请选择有效的 Ally 生图模型配置文件。")) })
 				return
 			}
-			a.updateRegions([]string{"models"}, func() {
+			a.win.Update(func() {
 				a.ensureImageModels()
+				if a.imageModels.busy.Peek() {
+					return
+				}
+				next := cloneImages(&a.imageModels.config)
 				added, updated := 0, 0
 				for _, m := range models {
 					replaced := false
-					for i := range a.imageModels.config.Models {
-						if imageIdentityKey(a.imageModels.config.Models[i].ProviderName, a.imageModels.config.Models[i].Model) == imageIdentityKey(m.ProviderName, m.Model) {
-							a.imageModels.config.Models[i] = m
+					for i := range next.Models {
+						if imageIdentityKey(next.Models[i].ProviderName, next.Models[i].Model) == imageIdentityKey(m.ProviderName, m.Model) {
+							next.Models[i] = m
 							replaced = true
 							updated++
 							break
 						}
 					}
 					if !replaced {
-						a.imageModels.config.Models = append(a.imageModels.config.Models, m)
+						next.Models = append(next.Models, m)
 						added++
 					}
 				}
-				a.applyImageConfig()
-				a.notifySuccess(fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated))
+				a.commitImageConfig(next, false, fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated))
 			})
 			return
 		}
@@ -880,26 +891,16 @@ func (a *desktop) importModels() {
 			models[i] = backend.NormalizeImportedModel(models[i])
 		}
 
-		a.updateRegions([]string{"models"}, func() {
-			previous, done := a.configWriteSlot()
-			go func() {
-				defer close(done)
-				waitConfigWrite(previous)
-				added, updated, err := a.core.ImportNativeModels(models)
-				a.writeFailures.record("config", err)
-				var fresh backend.ConfigState
-				if err == nil {
-					fresh, err = a.core.GetConfig()
-				}
-				a.updateRegions([]string{"models"}, func() {
-					if err != nil {
-						a.notifyError(err.Error())
-						return
-					}
-					a.config = fresh
-					a.notifySuccess(fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated))
-				})
-			}()
+		a.win.Update(func() {
+			var added, updated int
+			a.commitChatModelConfig(func() error {
+				var err error
+				added, updated, err = a.core.ImportNativeModels(models)
+				return err
+			}, func(cfg backend.ConfigState) {
+				a.publishModelConfig(cfg)
+				a.notifySuccess(fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated))
+			})
 		})
 	}()
 }
