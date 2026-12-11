@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,7 +63,7 @@ var toolTable = map[string]toolDescriptor{
 	"wait":               {"Wait", false, true},
 	"image_generate":     {"Image Generation", true, true},
 	"image_edit":         {"Image Edit", true, true},
-	"micro_compact":      {"MicroCompact", true, false},
+	"micro_compact":      {"MicroCompact", false, false},
 }
 
 // Keep the server identity consistent across independent SSH cards.
@@ -193,11 +194,11 @@ func toolActionLabel(base, state string) string {
 }
 
 func toolState(m map[string]any) string {
-	if userCancelledMessage(m) || userCancelledMessage(toolResult(m)) {
+	result := toolResult(m)
+	if userCancelledMessage(m) || userCancelledMessage(result) {
 		return "cancelled"
 	}
-	stateResult := toolResult(m)
-	outcome := str(stateResult, "outcome")
+	outcome := str(result, "outcome")
 	if outcome == "" {
 		outcome = str(m, "outcome")
 	}
@@ -215,11 +216,10 @@ func toolState(m map[string]any) string {
 	case (status == "error" || status == "failed") || state == "tool:error":
 		return "error"
 	case (status == "success" || status == "completed" || status == "done") || state == "tool:result":
-		result := toolResult(m)
 		if boolOf(result, "cancelled") {
 			return "cancelled"
 		}
-		if value, exists := result["ok"]; exists && value == false {
+		if ok, exists := result["ok"].(bool); exists && !ok {
 			return "error"
 		}
 		if readGrepGroupName(m) == "remote_read" && !isMCPDisplayTool(m) {
@@ -245,12 +245,30 @@ func toolState(m map[string]any) string {
 // `batch_read`, which arrives here as plain `read`. A locally trimmed card keeps
 // its membership: dropping it out of the run spreads one collapsed row into as
 // many rows as the run held, right after every compaction.
-func isFoldableReadTool(m map[string]any) bool {
-	name := str(m, "name")
-	if name == "" {
-		name = str(m, "toolName")
+// toolMessageName reads the tool name off a message. A streamed update may
+// carry only one of the two keys, and every caller needs the same fallback.
+func toolMessageName(m map[string]any) string {
+	if name := str(m, "name"); name != "" {
+		return name
 	}
-	switch toolKind(name) {
+	return str(m, "toolName")
+}
+
+// isCommandKind and isReadKind fold the local and SSH variants of one tool.
+// toolKind leaves remote_* names alone, so each variant is listed here and no
+// branch has to repeat the pair.
+func isCommandKind(name string) bool {
+	kind := toolKind(name)
+	return kind == "command" || kind == "remote_run_command"
+}
+
+func isReadKind(name string) bool {
+	kind := toolKind(name)
+	return kind == "read" || kind == "remote_read" || kind == "batch_read"
+}
+
+func isFoldableReadTool(m map[string]any) bool {
+	switch toolKind(toolMessageName(m)) {
 	case "read", "batch_read", "grep", "list":
 		return true
 	}
@@ -260,6 +278,14 @@ func isFoldableReadTool(m map[string]any) bool {
 // toolGroupEntry is one tree item in a consecutive read/search/list/command
 // run. Each call has one purpose row; batch files and command output are
 // disclosed only when the user opens that call.
+// Group rows are one line each and an opened child adds its own rows. The
+// scroll area caps at a fixed height so a long run keeps the transcript in place.
+const (
+	groupRowHeight           float32 = 28
+	groupCommandDetailHeight float32 = 240
+	groupScrollMaxHeight     float32 = 360
+)
+
 type toolGroupEntry struct {
 	index   int
 	message map[string]any
@@ -278,11 +304,7 @@ func isFoldableToolGroupItem(m map[string]any) bool {
 }
 
 func readGrepGroupName(m map[string]any) string {
-	name := str(m, "name")
-	if name == "" {
-		name = str(m, "toolName")
-	}
-	return toolKind(name)
+	return toolKind(toolMessageName(m))
 }
 
 func toolGroupReadSummary(result map[string]any) string {
@@ -393,6 +415,16 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 		a11yLabel = locales.Text("工具分组 ")
 	}
 	rowLabel := a11yLabel + key
+	// Collapsing the group forgets its children's own disclosure state; both the
+	// header toggle and "Show less" drop it for the rows they hide.
+	collapseChildren := func(from, to int) {
+		for i := from; i < to; i++ {
+			child := toolCardKey(t, i, t.Messages[i])
+			delete(t.uiState().ToolOpen, child)
+			delete(t.uiState().ToolOpen, child+"-purpose")
+			delete(t.uiState().CommandDetails, child)
+		}
+	}
 
 	visibleEnd := end
 	if open {
@@ -437,7 +469,7 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 			}
 			// A batch is one call, even when it read many files. Legacy calls
 			// without purpose still get a useful path/count fallback.
-			if name == "read" || name == "remote_read" || name == "batch_read" {
+			if isReadKind(name) {
 				files := list(result, "files")
 				if len(list(result, "missing")) > 0 {
 					entry.state = "error"
@@ -472,32 +504,27 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 			t.uiState().ToolOpen[key] = !open
 			a.holdTranscriptPlace()
 			if open {
-				for i := index; i < end; i++ {
-					child := toolCardKey(t, i, t.Messages[i])
-					delete(t.uiState().ToolOpen, child)
-					delete(t.uiState().ToolOpen, child+"-purpose")
-					delete(t.uiState().CommandDetails, child)
-				}
+				collapseChildren(index, end)
 			}
 		})
 
 		uikit.Reveal(open, func() {
-			height := float32(len(entries)) * 28
+			height := float32(len(entries)) * groupRowHeight
 			for _, entry := range entries {
 				child := toolCardKey(t, entry.index, entry.message)
 				if t.uiState().ToolOpen[child+"-purpose"] {
-					height += 28
+					height += groupRowHeight
 				}
 				if t.uiState().ToolOpen[child] {
 					if entry.name == "command" {
-						height += 240
+						height += groupCommandDetailHeight
 					} else {
-						height += float32(max(1, len(list(toolResult(entry.message), "files"))+len(list(toolResult(entry.message), "missing")))) * 28
+						height += float32(max(1, len(list(toolResult(entry.message), "files"))+len(list(toolResult(entry.message), "missing")))) * groupRowHeight
 					}
 				}
 			}
 
-			ui.ScrollView().Key(key+"-entries").Style(style.Width(style.Fill), style.Height(min(float32(360), max(float32(28), height))), style.NoShrink(true)).Children(func() {
+			ui.ScrollView().Key(key+"-entries").Style(style.Width(style.Fill), style.Height(min(groupScrollMaxHeight, max(groupRowHeight, height))), style.NoShrink(true)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
 					for n, entry := range entries {
 						last := n == len(entries)-1
@@ -525,12 +552,7 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 					a.holdTranscriptPlace()
 					t.uiState().setToolGroupExtra(key, 0)
 					defer t.refreshTranscriptTool(index, -1)
-					for i := index + 100; i < end; i++ {
-						child := toolCardKey(t, i, t.Messages[i])
-						delete(t.uiState().CommandDetails, child)
-						delete(t.uiState().ToolOpen, child)
-						delete(t.uiState().ToolOpen, child+"-purpose")
-					}
+					collapseChildren(index+100, end)
 				})
 			}
 		}).Key(key + "-reveal")
@@ -663,10 +685,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 		})
 		return
 	}
-	name := str(m, "name")
-	if name == "" {
-		name = str(m, "toolName")
-	}
+	name := toolMessageName(m)
 	if name == "" {
 		name = "tool"
 	}
@@ -698,6 +717,8 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 		summary = new(memoOf[string, string]).get(str(m, "args"), func(string) string {
 			return toolExecArgsSummary(args)
 		})
+	case "micro_compact":
+		summary = microcompactSummary(m, args)
 	default:
 		summary = toolArgSummary(name, args)
 	}
@@ -766,13 +787,6 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 		}
 	}
 	result := toolResult(m)
-	if name == "micro_compact" {
-		if n := microcompactClearedCount(m, args); n > 0 {
-			summary = fmt.Sprintf("%d items", n)
-		} else {
-			summary = ""
-		}
-	}
 	if name == "delete" || name == "remote_delete_path" {
 		if counted := deleteBatchSummary(result); counted != "" {
 			summary = counted
@@ -863,7 +877,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			}
 			if summary != "" {
 
-				if name == "command" || name == "remote_run_command" {
+				if isCommandKind(name) {
 					text := short(summary, 120)
 					label := ui.Spans(codeSpansWithBase(text, "command.sh", commandLineInk(c.Theme(), a.secondaryInk()))).Key(key+"-summary").Style(style.FontSize(fsTool), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 					uikit.Tooltip(label, summary)
@@ -889,7 +903,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					}
 
 					label := ui.Text(text).Key(key+"-summary").Style(style.FontSize(fsTool), style.TextColor(color), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
-					uikit.Tooltip(label, summary)
+					uikit.Tooltip(label, toolSummaryTip(name, summary, m))
 				}
 			}
 
@@ -912,7 +926,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				}
 			}
 
-			if name == "command" || name == "remote_run_command" {
+			if isCommandKind(name) {
 				// Exit status describes the command, so it sits right
 				// after it (and the SSH alias), before the purpose at the far edge.
 				if code, exists := result["exitCode"]; exists {
@@ -1196,7 +1210,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				// The shared plan panel below the timeline owns the steps.
 			case expandable && !open:
 				lines := 4
-				if name == "command" || name == "remote_run_command" {
+				if isCommandKind(name) {
 					// A command's detail is the tail of its output; one line says what
 					// it printed, and expanding the card still shows all of it.
 					lines = 1
@@ -1347,28 +1361,107 @@ func summaryTakesParens(name string) bool {
 	return true
 }
 
-// microcompactClearedCount reports how many results the call cleared. The
-// receipt is authoritative once the call returns — it counts what was actually
-// replaced, not what was asked for — so a running card falls back to the
-// request's own list, and a half-streamed one shows nothing rather than a
-// number that is still growing.
-func microcompactClearedCount(m, args map[string]any) int {
-	if body := str(m, "body"); body != "" {
-		if i := strings.Index(body, "cleared="); i >= 0 {
-			n := 0
-			for _, r := range body[i+len("cleared="):] {
-				if r < '0' || r > '9' {
-					break
-				}
-				n = n*10 + int(r-'0')
-			}
-			return n
+// microcompactReceipt holds the counters a finished call reports.
+type microcompactReceipt struct {
+	cleared, freed, unknown, skipped int
+	note                             string
+}
+
+// microcompactSummary describes what a finished call did: how many results it
+// cleared and what that freed. A call that cleared nothing says why instead,
+// since that is the part the user needs. The receipt is authoritative once the
+// call returns, so a running card falls back to the request's own list, and a
+// half-streamed one shows nothing rather than a number that is still growing.
+func microcompactSummary(m, args map[string]any) string {
+	body := str(m, "body")
+	if body == "" {
+		if _, partial := args["_raw"]; partial {
+			return ""
+		}
+		if n := len(list(args, "trims")); n > 0 {
+			return fmt.Sprintf("%d items", n)
+		}
+		return ""
+	}
+	receipt, ok := parseMicrocompactReceipt(body)
+	if !ok {
+		return ""
+	}
+	if receipt.cleared == 0 {
+		return short(receipt.note, 120)
+	}
+	parts := []string{fmt.Sprintf("%d items", receipt.cleared)}
+	if receipt.freed > 0 {
+		parts = append(parts, "freed "+tokenUnits(receipt.freed))
+	}
+	if receipt.unknown > 0 {
+		parts = append(parts, fmt.Sprintf("%d unknown", receipt.unknown))
+	}
+	if receipt.skipped > 0 {
+		parts = append(parts, fmt.Sprintf("%d skipped", receipt.skipped))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// toolSummaryTip keeps the raw receipt behind a micro_compact summary, whose
+// numbers are abbreviated; every other summary is already its own tip.
+func toolSummaryTip(name, summary string, m map[string]any) string {
+	if name == "micro_compact" {
+		if body := str(m, "body"); body != "" {
+			return body
 		}
 	}
-	if _, partial := args["_raw"]; partial {
-		return 0
+	return summary
+}
+
+// parseMicrocompactReceipt reads the `key=value | key=value` line the tool
+// returns. Receipts written before the tool's rename carry its old name, so
+// both prefixes are accepted.
+func parseMicrocompactReceipt(body string) (microcompactReceipt, bool) {
+	var receipt microcompactReceipt
+	rest := ""
+	for _, prefix := range []string{"// micro_compact | ", "// microcompact | "} {
+		if trimmed, ok := strings.CutPrefix(body, prefix); ok {
+			rest = trimmed
+			break
+		}
 	}
-	return len(list(args, "trims"))
+	if rest == "" {
+		return receipt, false
+	}
+	rest, _, _ = strings.Cut(rest, "\n")
+	for _, field := range strings.Split(rest, " | ") {
+		key, value, _ := strings.Cut(field, "=")
+		switch key {
+		case "cleared":
+			receipt.cleared = receiptCount(value)
+		case "freed":
+			receipt.freed = receiptCount(value)
+		case "unknown":
+			receipt.unknown = receiptCount(value)
+		case "skipped":
+			receipt.skipped = receiptCount(value)
+		case "note":
+			receipt.note = unquoteReceiptNote(value)
+		}
+	}
+	return receipt, true
+}
+
+// receiptCount reads one counter; a malformed field reads as zero so the card
+// still shows the rest.
+func receiptCount(value string) int {
+	n, _ := strconv.Atoi(value)
+	return n
+}
+
+// unquoteReceiptNote strips the quoting a note carries so it reads as a
+// sentence; an unquoted value is kept as-is.
+func unquoteReceiptNote(value string) string {
+	if note, err := strconv.Unquote(value); err == nil {
+		return note
+	}
+	return value
 }
 
 // deleteBatchSummary counts what the batch actually removed. Files and
@@ -1686,13 +1779,6 @@ func toolPreview(name string, args, result map[string]any, lines int) string {
 	switch name {
 	case "command", "remote_run_command":
 		return commandResultPreview(result, lines)
-	case "edit", "remote_edit":
-		if diff := str(result, "diff"); diff != "" {
-			return tailLines(unifiedSnippet(diff, 8), lines)
-		}
-		return tailLines(str(result, "changedLinesBlock"), lines)
-	case "create", "remote_create_file":
-		return tailLines(resultText(result), lines)
 	case "list":
 		var entries []string
 		for _, item := range list(result, "entries") {
@@ -1726,23 +1812,15 @@ func toolPreview(name string, args, result map[string]any, lines int) string {
 	return tailLines(resultText(result), lines)
 }
 
+// toolBody renders the expanded detail of a card with a disclosure toggle. Edit
+// and create cards never expand; they draw their diff and tail preview inline,
+// so they have no branch here.
 func (a *desktop) toolBody(t *conversation, index int, name string, args, result map[string]any, m map[string]any) {
 	if boolOf(result, "resultOmitted") {
 		fieldNote(locales.Text("历史结果正文未保存。"), a.secondaryInk())
 		return
 	}
 	switch name {
-	case "edit", "remote_edit":
-		diff := str(result, "diff")
-		if diff != "" {
-			a.diffBlock(t.roundKey("tool-diff", index), diff, true)
-			return
-		}
-		if block := str(result, "changedLinesBlock"); block != "" {
-			codeBlock(t.roundKey("tool-changed", index), block, 150, a.secondaryInk())
-			return
-		}
-		codeBlock(t.roundKey("tool-edit", index), resultText(result), 150, a.secondaryInk())
 	case "command", "remote_run_command":
 		// The transcript is the whole log: joining and stripping it again on every
 		// frame copied the entire output, the biggest text a card holds.
@@ -1755,8 +1833,6 @@ func (a *desktop) toolBody(t *conversation, index int, name string, args, result
 			}
 			toolCodeWindow(t.roundKey("tool-out", index), output, true, "", a.secondaryInk())
 		})
-	case "create", "remote_create_file":
-		codeBlock(t.roundKey("tool-create", index), resultText(result), 150, a.secondaryInk())
 	case "list":
 		a.toolListBody(index, result)
 	case "render_html":
@@ -2048,11 +2124,21 @@ func (a *desktop) subagentRow(t *conversation, index int, m map[string]any, task
 		role = locales.Text("子代理")
 	}
 	tone := toneColor(status, a.secondaryInk())
-	label := map[string]string{"running": locales.Text("运行中"), "success": locales.Text("已完成"), "partial": locales.Text("步数已耗尽"), "error": locales.Text("失败"), "pending": locales.Text("等待中")}[status]
+	label := status
+	switch status {
+	case "running":
+		label = locales.Text("运行中")
+	case "success":
+		label = locales.Text("已完成")
+	case "partial":
+		label = locales.Text("步数已耗尽")
+	case "error":
+		label = locales.Text("失败")
+	case "pending":
+		label = locales.Text("等待中")
+	}
 	if status == "running" && boolOf(m, "compacting") {
 		label = locales.Text("正在压缩对话上下文…")
-	} else if label == "" {
-		label = status
 	}
 	subID := str(m, "subId")
 	model, independent := str(m, "model"), boolOf(m, "independentModel")
@@ -2255,13 +2341,10 @@ func isFoldableCommand(m map[string]any) bool {
 	if str(m, "role") != "tool_call" && str(m, "toolCallId") == "" {
 		return false
 	}
-	name := str(m, "name")
-	if name == "" {
-		name = str(m, "toolName")
-	}
 	// Membership depends on tool kind, never execution state: pending and
-	// streaming calls enter the same group they keep after completion.
-	return toolKind(name) == "command"
+	// streaming calls enter the same group they keep after completion. Only the
+	// local command joins a group; SSH commands keep their own card.
+	return toolKind(toolMessageName(m)) == "command"
 }
 
 func toolDurationLabel[V ui.StringValue](value V, ink style.Color) {

@@ -598,11 +598,13 @@ func diffGapText(rows int) string {
 func diffLine(text string, changed bool, number int, ink ...s.Color) {
 	c := ui.Current()
 	fill, color := diffColors(c.Theme(), changed, strings.HasPrefix(text, "-"))
+	if text == "" {
+		text = " "
+	}
 
+	// The marker stays in the line: monoFamily is a fixed-width face, so a -
+	// and a + take one column each and the code after them lines up.
 	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.MinHeight(22), s.Padding(1, 8), s.Align(s.Start), s.Background(fill)).Children(func() {
-		if text == "" {
-			text = " "
-		}
 		if number > 0 {
 			ui.Text(strconv.Itoa(number)).Style(s.Width(42), s.NoShrink(true), s.Font(monoFamily), s.FontSize(fsTiny), s.TextColor(uikit.SecondaryInk(ink))).Unselectable()
 		}

@@ -23,7 +23,7 @@ func muted(s string, size float32, ink ...style.Color) ui.Element {
 	return uikit.Muted(s, size, ink...)
 }
 
-var monoFamily = nativeFontFamily()
+var monoFamily = monoFontFamily
 
 // ---- Identities ----------------------------------------------------------
 
@@ -425,17 +425,13 @@ type tabReorderMotion struct {
 }
 
 type tabStrip struct {
-	scroll            *ui.ScrollState
-	gesture           uikit.TabGesture
-	reorderFrom       string
-	reorderTarget     string
-	reorderIndex      int
-	reorderIndexValid bool
-	pressID           string
-	pressDX           float32
-	pressDY           float32
-	positions         []tabPosition
-	reorderMotions    map[string]tabReorderMotion
+	scroll      *ui.ScrollState
+	gesture     uikit.TabGesture
+	pressID     string
+	pressOrigin ui.Point
+	positions   []tabPosition
+	drop        *ui.Signal[int]
+	painters    []ui.Element
 }
 
 // tabWheelStep scales a wheel's notches along a strip: a notch moves a page
@@ -491,6 +487,25 @@ func (a *desktop) tabStripOf(id string) *tabStrip {
 		a.tabStrips[id] = s
 	}
 	return s
+}
+
+// dropIndex is where a dragged tab would land: -1 when no tab is dragged. It
+// lives on the strip rather than on one build, so a strip rebuilt mid-drag
+// still draws the mark of the press it started with.
+func (s *tabStrip) dropIndex() *ui.Signal[int] {
+	if s.drop == nil {
+		s.drop = ui.NewSignal(-1)
+	}
+	return s.drop
+}
+
+// markDrop moves the insertion bar and asks the tabs to paint again: DrawOver
+// reads plain state, so a changed mark needs a frame of its own.
+func (s *tabStrip) markDrop(index int) {
+	s.dropIndex().Set(index)
+	for _, el := range s.painters {
+		el.Repaint()
+	}
 }
 
 // pan moves the strip with the press dragging it, when it has somewhere to go:

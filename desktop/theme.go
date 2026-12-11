@@ -681,4 +681,10 @@ const (
 	// every run (713 ms and 727 ms for the same file). Never ship a generic
 	// name on its own, and never let a second family list appear elsewhere.
 	appFontFamily = interFamily + ", system-ui"
+	// monoFontFamily draws code, diffs, terminals and line numbers. appFontFamily
+	// is proportional, so placing it first would leave code, tables and gutters
+	// misaligned by a glyph's width. Name the platform monospace faces ahead of
+	// it for CJK and whatever they lack: explicit fallbacks keep one cached
+	// lookup per run, where a bare "monospace" re-matches every run.
+	monoFontFamily = "Cascadia Mono, Consolas, SF Mono, Menlo, DejaVu Sans Mono, Liberation Mono, Courier New, " + appFontFamily
 )

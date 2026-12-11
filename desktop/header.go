@@ -121,7 +121,8 @@ func (a *desktop) workspaceTabs() {
 	c := ui.Current()
 	strip := a.tabStripOf("header-tabs")
 	positions := make(map[string]func() ui.Rect, len(a.tabs))
-	drop := ui.NewSignal("")
+	drop := strip.dropIndex()
+	strip.painters = strip.painters[:0]
 	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Overflow(style.Clip)).Children(func() {
 		tabScroller(strip).Style(style.MinWidth(0), style.Height(style.Fill)).Children(func() {
 			ui.Row().Style(style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
@@ -132,11 +133,13 @@ func (a *desktop) workspaceTabs() {
 						}
 					}, func() { a.closeWorkspaceTab(slices.Index(a.tabs, tab)) }, nil, a.secondaryInk()).Key("wtab-" + tab.ID).Style(style.Height(style.Fill)).Label(locales.Text("工作区标签 ") + tab.ID)
 					positions[tab.ID] = el.Bounds
+					strip.painters = append(strip.painters, el)
 					el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-						target := drop.Get()
-						if target == "" || target == strip.pressID {
+						index := drop.Get()
+						if index < 0 || strip.pressID == "" {
 							return
 						}
+						target := conversationTabDropTarget(a.tabs, strip.pressID, index)
 						x := r.X - 2
 						if target == tabDropAtEnd && i == len(a.tabs)-1 {
 							x = r.X + r.W - 2
@@ -145,21 +148,19 @@ func (a *desktop) workspaceTabs() {
 						}
 						p.Fill(ui.Rect{X: x, Y: r.Y + 5, W: 4, H: r.H - 10}, style.Palette.Accent, 2)
 					})
-					var origin ui.Point
-					insertion := -1
 					el.OnPointer(func(ev ui.PointerEvent) {
 						if ev.Button != 0 {
 							return
 						}
 						switch ev.Kind {
 						case ui.PointerPress:
-							strip.pressID, origin, insertion = tab.ID, ev.Window, -1
+							strip.pressID, strip.pressOrigin = tab.ID, ev.Window
 							strip.gesture.Panning = false
 						case ui.PointerMove:
 							if strip.pressID != tab.ID {
 								return
 							}
-							dx, dy := ev.Window.X-origin.X, ev.Window.Y-origin.Y
+							dx, dy := ev.Window.X-strip.pressOrigin.X, ev.Window.Y-strip.pressOrigin.Y
 							if !strip.gesture.Panning && (absTabDelta(dx) < tabReorderDragSlop || absTabDelta(dx) < absTabDelta(dy)) {
 								return
 							}
@@ -171,16 +172,14 @@ func (a *desktop) workspaceTabs() {
 									strip.positions = append(strip.positions, tabPosition{id: item.ID, x: r.X, width: r.W})
 								}
 							}
-							insertion = conversationTabInsertionIndex(a.tabs, strip.positions, tab.ID, ev.Window.X, tabReorderHysteresis)
-							if insertion >= 0 {
-								drop.Set(conversationTabDropTarget(a.tabs, tab.ID, insertion))
-							}
+							strip.markDrop(conversationTabInsertionIndex(a.tabs, strip.positions, tab.ID, ev.Window.X, tabReorderHysteresis))
 						case ui.PointerRelease, ui.PointerCancel:
 							if strip.pressID != tab.ID {
 								return
 							}
+							insertion := drop.Get()
 							strip.pressID = ""
-							drop.Set("")
+							strip.markDrop(-1)
 							if ev.Kind == ui.PointerRelease && strip.gesture.Panning && insertion >= 0 {
 								var moved bool
 								a.active, _, moved = moveOpenConversationTabToIndex(a.tabs, strip.positions, a.active, tab.ID, insertion)
