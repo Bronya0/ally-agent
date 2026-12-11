@@ -283,28 +283,27 @@ func TestRetryModelTurnOnlyOwnsInterruptedOrEmptyResponses(t *testing.T) {
 	}
 }
 
-func TestChatSendsWorkspaceMapAtUserPriority(t *testing.T) {
+func TestChatSendsSingleSystemWithIndependentUserContext(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	a := newIsolatedChatTestApp(t)
 	const question = "What is in this workspace?"
-	const sessionID = "workspace-map-chat"
+	const sessionID = "workspace-context-chat"
 	cfg := protocolConfig("", apiFormatOpenAIChat)
 	cfg.LLMRetries = 0
 	cfg.Workspace = a.config.Workspace
+	cfg.CustomPrompt = "fixture-custom-setting"
+	writeTestFile(t, cfg.Workspace, "AGENTS.md", "fixture-project-rule")
+	writeTestFile(t, cfg.Workspace, "LESSONS.md", "fixture-lesson-entry")
 	writeTestFile(t, cfg.Workspace, "src/example.txt", "example")
-	messages := a.buildMessages(ChatRequest{SessionID: sessionID, Message: question}, cfg, nil)
+	skills := []SkillDefinition{{Name: "fixture-project-skill", Description: "example", Source: "project"}}
+	messages := a.buildMessages(ChatRequest{SessionID: sessionID, Message: question}, cfg, skills)
 	workspaceMap := a.sessionWorkspaceMap(sessionID, cfg)
-	if workspaceMap == "" || len(messages) != 3 {
-		t.Fatal("fixture requires a system prompt, workspace map and question")
+	if workspaceMap == "" {
+		t.Fatal("fixture requires a workspace map")
 	}
 	before := cloneChatMessages(messages)
-	want := []openai.ChatCompletionMessage{
-		{Role: "system", Content: messages[0].Content},
-		{Role: "user", Content: workspaceMap},
-		{Role: "user", Content: question},
-	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request openai.ChatCompletionRequest
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
@@ -312,10 +311,19 @@ func TestChatSendsWorkspaceMapAtUserPriority(t *testing.T) {
 			http.Error(w, "invalid body", http.StatusBadRequest)
 			return
 		}
-		if !reflect.DeepEqual(request.Messages, want) {
-			t.Error("wire messages did not preserve the system prompt, user-priority map and actual question in order")
-			http.Error(w, "System message must be at the beginning.", http.StatusBadRequest)
+		wire := request.Messages
+		if len(wire) != 3 || wire[0].Role != "system" || wire[1].Role != "user" || wire[2].Role != "user" {
+			t.Errorf("expected system, independent automatic context, and separate user question, got %d messages", len(wire))
+			http.Error(w, "invalid request message boundaries", http.StatusBadRequest)
 			return
+		}
+		for _, marker := range []string{cfg.CustomPrompt, "fixture-project-rule", "fixture-lesson-entry", "fixture-project-skill", workspaceMap} {
+			if strings.Contains(wire[0].Content, marker) || !strings.Contains(wire[1].Content, marker) {
+				t.Errorf("session data is not confined to the user turn: %q", marker)
+			}
+		}
+		if wire[0].Content == "" || wire[1].Name != "" || strings.Contains(wire[1].Content, question) || wire[2].Content != question {
+			t.Error("missing base rules, misplaced user question, or internal participant name on the wire")
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, sseChatChunk("ok")+sseChatFinishChunk("stop")+sseDone)
@@ -328,6 +336,33 @@ func TestChatSendsWorkspaceMapAtUserPriority(t *testing.T) {
 	}
 	if !reflect.DeepEqual(messages, before) {
 		t.Fatal("request adaptation changed the internal messages")
+	}
+}
+
+func TestModelRequestRejectsAdditionalOrMisplacedSystem(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		http.Error(w, "unexpected provider request", http.StatusBadRequest)
+	}))
+	t.Cleanup(server.Close)
+	a := newModelTestApp(t)
+	core := openai.ChatCompletionMessage{Role: "system", Content: "core rules"}
+	extra := openai.ChatCompletionMessage{Role: "system", Content: "extra rules"}
+	question := openai.ChatCompletionMessage{Role: "user", Content: "user question"}
+	for _, format := range []string{apiFormatOpenAIChat, apiFormatOpenAIResponses, apiFormatAnthropicMessages} {
+		t.Run(format, func(t *testing.T) {
+			cfg := protocolConfig(server.URL, format)
+			cfg.LLMRetries = 0
+			for _, messages := range [][]openai.ChatCompletionMessage{{core, extra, question}, {question, extra}} {
+				if _, err := a.streamModelResponse(t.Context(), cfg, cfg.Model, messages, nil, nil); err == nil {
+					t.Fatal("invalid system placement was accepted")
+				}
+			}
+		})
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("invalid system placement reached the provider %d times", got)
 	}
 }
 

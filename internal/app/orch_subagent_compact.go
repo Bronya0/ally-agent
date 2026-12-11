@@ -23,7 +23,7 @@ type subagentCompaction struct {
 
 func newSubagentCompaction(initial []openai.ChatCompletionMessage, taskStart int, tools []openai.Tool) *subagentCompaction {
 	prefix := estimateToolSchemaTokens(tools)
-	for _, m := range initial[:leadingSystemCount(initial)] {
+	for _, m := range initial[:leadingRequestPrefixCount(initial)] {
 		prefix += estimateMessageBodyTokens(m)
 	}
 	return &subagentCompaction{initial: initial, taskStart: taskStart, prefixTokens: prefix}

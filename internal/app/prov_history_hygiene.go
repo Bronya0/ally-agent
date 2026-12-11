@@ -49,28 +49,10 @@ func sanitizeHistoryMessages(messages []openai.ChatCompletionMessage) []openai.C
 	return sanitizeHistoryMessagesFor(messages, historyProfileMemory)
 }
 
-// leadingSystemCount returns how many system messages a chat request starts
-// with: the frozen system prompt and, right behind it, the session's workspace
-// map (buildSystemContextMessages). That leading block is the request's own head,
-// not history — it is what the prefix fingerprint measures and what a request
-// repair must leave alone.
-func leadingSystemCount(messages []openai.ChatCompletionMessage) int {
-	head := 0
-	for head < len(messages) && messages[head].Role == openai.ChatMessageRoleSystem {
-		head++
-	}
-	return head
-}
-
-// sanitizeRequestMessages repairs a request the provider rejected with 400: the
-// leading system block is kept verbatim and only the history behind it is
-// sanitized. sanitizeHistoryMessages drops every system message by design — it
-// cleans persisted history, where a system message can only be an injected
-// forgery — so calling it on a whole request deleted the session's standing rules
-// (core rules, project instructions, tool conventions) and sent the retry without
-// them, leaving the rest of the run with no instructions at all.
+// Keep the request-owned prefix on a provider 400 retry, but sanitize the
+// conversation behind it. The prefix is never part of persisted history.
 func sanitizeRequestMessages(messages []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
-	head := leadingSystemCount(messages)
+	head := leadingRequestPrefixCount(messages)
 	if head == 0 {
 		return sanitizeHistoryMessages(messages)
 	}
@@ -116,7 +98,7 @@ func sanitizeHistoryMessagesWithOrigins(messages []openai.ChatCompletionMessage,
 		if flattenImages && isImageInjectionMessage(&original) {
 			continue
 		}
-		if original.Role == openai.ChatMessageRoleSystem {
+		if isRequestPrefixMessage(original) {
 			continue
 		}
 		m := original

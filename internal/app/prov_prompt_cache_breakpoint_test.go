@@ -14,6 +14,7 @@ import (
 // Pin the serialized request, including system instructions and tool steps,
 // so a model-generation heuristic cannot silently reintroduce those fields.
 func TestResponsesImplicitCacheCompatibility(t *testing.T) {
+	const rules, preload, question = "agent rules", "frozen workspace", "read a file"
 	for _, tc := range []struct {
 		name, model, base, auth string
 	}{
@@ -27,9 +28,9 @@ func TestResponsesImplicitCacheCompatibility(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := ConfigState{APIFormat: apiFormatOpenAIResponses, BaseURL: tc.base, AuthType: tc.auth, ReasoningEffort: "high", responsesPromptCacheKey: "ally:test-prefix"}
 			messages := []openai.ChatCompletionMessage{
-				{Role: "system", Content: "agent rules"},
-				{Role: "system", Content: "frozen workspace"},
-				{Role: "user", Content: "read a file"},
+				{Role: "system", Content: rules},
+				newRequestContextMessage(preload),
+				{Role: "user", Content: question},
 			}
 			tools := []openai.Tool{{Type: "function", Function: &openai.FunctionDefinition{Name: "read", Parameters: map[string]any{"type": "object"}}}}
 			wire := func(messages []openai.ChatCompletionMessage) map[string]any {
@@ -44,23 +45,29 @@ func TestResponsesImplicitCacheCompatibility(t *testing.T) {
 			}
 			first := wire(messages)
 			raw, _ := json.Marshal(first)
-			if first["instructions"] != "agent rules\n\nfrozen workspace" || strings.Contains(string(raw), "prompt_cache_breakpoint") || first["prompt_cache_options"] != nil {
+			if first["instructions"] != rules || strings.Contains(string(raw), "prompt_cache_breakpoint") || first["prompt_cache_options"] != nil {
 				t.Fatalf("implicit-cache request changed shape: %s", raw)
 			}
-			input := first["input"].([]any)
-			if len(input) != 1 || input[0].(map[string]any)["role"] != "user" {
-				t.Fatalf("instructions duplicated in conversation input: %s", raw)
+			input, ok := first["input"].([]any)
+			if !ok || len(input) != 2 {
+				t.Fatalf("expected separate user items for the automatic context and question: %s", raw)
+			}
+			for i, want := range []string{preload, question} {
+				item, ok := input[i].(map[string]any)
+				if !ok || item["role"] != "user" || item["content"] != want {
+					t.Fatalf("input[%d] = %#v, want a user item containing only %q", i, input[i], want)
+				}
 			}
 			second := wire(append(messages,
 				openai.ChatCompletionMessage{Role: "assistant", ToolCalls: []openai.ToolCall{{ID: "call_one", Type: "function", Function: openai.FunctionCall{Name: "read", Arguments: `{}`}}}},
 				openai.ChatCompletionMessage{Role: "tool", ToolCallID: "call_one", Content: "file contents"},
 			))
 			nextInput := second["input"].([]any)
-			if first["instructions"] != second["instructions"] || !reflect.DeepEqual(input, nextInput[:len(input)]) || !reflect.DeepEqual(first["tools"], second["tools"]) || !reflect.DeepEqual(first["reasoning"], second["reasoning"]) {
+			if len(nextInput) != len(input)+2 || first["instructions"] != second["instructions"] || !reflect.DeepEqual(input, nextInput[:len(input)]) || !reflect.DeepEqual(first["tools"], second["tools"]) || !reflect.DeepEqual(first["reasoning"], second["reasoning"]) {
 				t.Fatal("tool step changed the frozen prefix, tools or reasoning settings")
 			}
 			if nextInput[len(nextInput)-1].(map[string]any)["output"] != "file contents" {
-				t.Fatal("tool result lost while adding the prefix anchor")
+				t.Fatal("tool result lost in next request")
 			}
 		})
 	}

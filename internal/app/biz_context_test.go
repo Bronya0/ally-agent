@@ -14,6 +14,7 @@ import (
 func TestResolveContextAnchorCountsConversationOnly(t *testing.T) {
 	messages := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: "system prompt"},
+		newRequestContextMessage("automatic context"),
 		{Role: openai.ChatMessageRoleUser, Content: "hello"},
 		{Role: openai.ChatMessageRoleAssistant, Content: "hi"},
 	}
@@ -309,6 +310,9 @@ func TestAppendUserMessageWithAttachmentsReportsOverCapImageText(t *testing.T) {
 }
 
 func TestContextLoadingChoicesSurviveRefreshAndRelease(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	app := newIsolatedChatTestApp(t)
 	cfg := app.config.Clone()
 	for _, option := range ContextLoadingOptions() {
@@ -316,9 +320,9 @@ func TestContextLoadingChoicesSurviveRefreshAndRelease(t *testing.T) {
 	}
 	cfg.DisabledTools = []string{"fetch"}
 	const sid = "loading-choices"
-	messages := app.buildSystemContextMessages(sid, cfg, nil)
-	if len(messages) != 1 {
-		t.Fatalf("disabled sources still injected %d messages", len(messages))
+	messages := app.buildSessionPrefixMessages(sid, cfg, nil)
+	if len(messages) != 2 || messages[0].Role != openai.ChatMessageRoleSystem || !isRequestContextMessage(messages[1]) {
+		t.Fatal("expected fixed rules and a runtime-only user context")
 	}
 	old := app.buildToolsForSession(sid, cfg)
 	for _, tool := range old {
@@ -328,8 +332,9 @@ func TestContextLoadingChoicesSurviveRefreshAndRelease(t *testing.T) {
 	}
 	live := cfg.Clone()
 	live.DisabledContext, live.DisabledTools = []string{}, []string{}
+	live.CustomPrompt = "current custom setting"
 	app.refreshSessionPromptPrefix(sid)
-	if got := app.buildSystemContextMessages(sid, live, nil); len(got) != 1 {
+	if got := app.buildSessionPrefixMessages(sid, live, nil); got[1].Content != messages[1].Content {
 		t.Fatal("refresh changed the session's loading choices")
 	}
 	for _, tool := range app.buildToolsForSession(sid, live) {
@@ -337,7 +342,7 @@ func TestContextLoadingChoicesSurviveRefreshAndRelease(t *testing.T) {
 			t.Fatal("refresh changed the session's tool choices")
 		}
 	}
-	if got := app.buildSystemContextMessages("new-loading-session", live, nil); len(got) == 0 || len(got[0].Content) <= len(messages[0].Content) {
+	if got := app.buildSessionPrefixMessages("new-loading-session", live, nil); !strings.Contains(got[1].Content, live.CustomPrompt) {
 		t.Fatal("new session did not use the current loading choices")
 	}
 	if cfg := app.contextSettingsForSession("", live, true); !cfg.ContextEnabled("user_profile") {

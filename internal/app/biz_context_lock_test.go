@@ -123,7 +123,7 @@ func TestContextLockFramingStaysUnambiguous(t *testing.T) {
 	}, nil)
 	_, split := fingerprintHead([]openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: "a"},
-		{Role: openai.ChatMessageRoleSystem, Content: "b"},
+		newRequestContextMessage("b"),
 	}, nil)
 	if single == split {
 		t.Fatal("different segmentations that concatenate to the same bytes must not share a head hash")

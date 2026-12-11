@@ -20,7 +20,7 @@ func TestAutomaticContextBudgetChecksTheWireBeforeCallingProvider(t *testing.T) 
 	}{
 		{"exact limit", 0, []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes)}}, false},
 		{"system overflow", 0, []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes+1)}}, true},
-		{"combined prefix", 0, []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes/2)}, {Role: "system", Content: strings.Repeat("y", AutomaticContextBudgetBytes/2+1)}}, true},
+		{"combined prefix", 0, []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes/2)}, newRequestContextMessage(strings.Repeat("y", AutomaticContextBudgetBytes/2+1))}, true},
 		{"MCP catalog", 0, []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, {Role: "user", Content: mcpCatalogContent(strings.Repeat("x", AutomaticContextBudgetBytes), true)}}, true},
 		{"child environment", 2, []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, {Role: "user", Content: strings.Repeat("x", AutomaticContextBudgetBytes)}, {Role: "user", Content: "task"}}, true},
 		{"history is not automatic context", 0, []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, {Role: "user", Content: strings.Repeat("history", AutomaticContextBudgetBytes/7+1)}}, false},
@@ -95,13 +95,13 @@ func TestAutomaticContextSourceBuildersStayBoundedAndDetectable(t *testing.T) {
 		{"merged instructions", loadAgentsMd(root)},
 		{"skill listing", buildSkillListingMeta(skills)},
 		{"MCP catalog", m.toolCatalog(true)},
-		{"custom instructions", joinSystemPromptParts(a.buildSystemPromptParts(nil, "", nil, strings.Repeat("自", AutomaticContextBudgetBytes), "", []string{"user_profile", "memory_index"}))},
+		{"custom instructions", a.buildSessionContext(ConfigState{CustomPrompt: strings.Repeat("自", AutomaticContextBudgetBytes), DisabledContext: []string{"user_profile", "memory_index"}}, nil).text("")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if !utf8.ValidString(tc.body) || len(tc.body) <= AutomaticContextBudgetBytes || len(tc.body) > AutomaticContextBudgetBytes+16*1024 {
 				t.Fatalf("source preview lost overflow or is unbounded: bytes=%d valid=%v", len(tc.body), utf8.ValidString(tc.body))
 			}
-			if err := validateAutomaticContext(t.Context(), []openai.ChatCompletionMessage{{Role: "system", Content: tc.body}}); err == nil {
+			if err := validateAutomaticContext(t.Context(), []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, newRequestContextMessage(tc.body)}); err == nil {
 				t.Fatal("bounded oversized preview could be sent as a truncated prompt")
 			}
 		})

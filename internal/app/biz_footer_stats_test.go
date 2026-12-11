@@ -30,7 +30,7 @@ func TestFooterPrefixPreviewFreezeAndRefresh(t *testing.T) {
 	if app.sessionRequestPrefixes[sid] != nil {
 		t.Fatal("footer preview froze the request prefix")
 	}
-	app.sessionSystemPromptParts(sid, app.config, nil)
+	app.buildSessionPrefixMessages(sid, app.config, nil)
 	app.sessionWorkspaceMap(sid, app.config)
 	app.buildToolsForSession(sid, app.config)
 	frozen := app.getContextBreakdown(sid, root)

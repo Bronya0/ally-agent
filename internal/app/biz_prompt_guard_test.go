@@ -21,7 +21,7 @@ import (
 // sub-agent to use tools it never receives. Explicit prohibition lines
 // ("- Do not call `subagent` — ...") are the only allowed mentions.
 func TestSubagentPromptDoesNotAdvertiseBlockedTools(t *testing.T) {
-	sub := subagentSystemPrompt("", ConfigState{})
+	sub := subagentSystemPrompt()
 	for name := range subagentBlockedTools {
 		for _, line := range strings.Split(sub, "\n") {
 			trimmed := strings.TrimSpace(line)

@@ -377,7 +377,7 @@ func TestAutoCompactRecentRefreshesPrefixAndPreservesCurrentReports(t *testing.T
 			openai.ChatCompletionMessage{Role: "tool", ToolCallID: id, Content: "// subagent | status=completed\n\n" + fmt.Sprintf("essential report %d", i)},
 		)
 	}
-	prefix := a.buildSystemContextMessages(sid, cfg, nil)
+	prefix := a.buildSessionPrefixMessages(sid, cfg, nil)
 	request := append(cloneChatMessages(prefix), history...)
 	writeTestFile(t, cfg.Workspace, "AGENTS.md", "rule-v2")
 	writeTestFile(t, cfg.Workspace, "new-dir/file.txt", "new")
@@ -385,8 +385,8 @@ func TestAutoCompactRecentRefreshesPrefixAndPreservesCurrentReports(t *testing.T
 	if err != nil || payload["tier"] != "fast" {
 		t.Fatalf("local compaction failed: %v %v", payload, err)
 	}
-	prefixCount := leadingSystemCount(compacted)
-	if prefixCount != len(prefix) || !strings.Contains(compacted[0].Content, "rule-v2") || strings.Contains(compacted[0].Content, "rule-v1") {
+	prefixCount := leadingRequestPrefixCount(compacted)
+	if prefixCount != len(prefix) || !strings.Contains(compacted[1].Content, "rule-v2") || strings.Contains(compacted[1].Content, "rule-v1") {
 		t.Fatal("local compaction reused stale project instructions")
 	}
 	if prefixCount != 2 || !strings.Contains(compacted[1].Content, "new-dir/") {

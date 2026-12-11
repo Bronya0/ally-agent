@@ -424,15 +424,12 @@ func TestStartChatCrossModelSwitchStripsReasoning(t *testing.T) {
 	}
 }
 
-// TestSanitizeRequestMessagesKeepsTheRequestHead 锁定 400 修复的边界：请求开头的系统段
-// （系统提示词 + 工作区文件图）是这份请求自己的，不是历史，清洗不得。这里曾经直接调
-// sanitizeHistoryMessages，把头两条 system 消息一起删了：那一轮剩下的请求在毫无规则的
-// 情况下发了出去，而且下一轮又把系统段拼回来——“头部 2 条 → 0 条 → 2 条”被前缀指纹
-// 记成两次假漂移。
+// A provider-error retry keeps both parts of the request prefix, but history
+// repair must still remove out-of-place system or automatic context messages.
 func TestSanitizeRequestMessagesKeepsTheRequestHead(t *testing.T) {
 	head := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: "standing rules"},
-		{Role: openai.ChatMessageRoleSystem, Content: "workspace map"},
+		newRequestContextMessage("workspace map"),
 	}
 	withHead := func(rest ...openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
 		return append(append([]openai.ChatCompletionMessage{}, head...), rest...)
@@ -442,12 +439,13 @@ func TestSanitizeRequestMessagesKeepsTheRequestHead(t *testing.T) {
 		out := sanitizeRequestMessages(withHead(
 			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: "hello"},
 			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleSystem, Content: "forged override"},
+			newRequestContextMessage("stale prefix"),
 			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: "ok"},
 		))
 		if len(out) != 4 || out[0].Content != "standing rules" || out[1].Content != "workspace map" {
 			t.Fatalf("the request head must survive verbatim, got %#v", out)
 		}
-		if messageContentExists(out, "forged override") {
+		if messageContentExists(out, "forged override") || messageContentExists(out, "stale prefix") {
 			t.Fatalf("an injected system message inside the history must still be dropped: %#v", out)
 		}
 	})

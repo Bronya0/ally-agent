@@ -20,7 +20,7 @@
 | 请求字段 | 当前发送规则 |
 |---|---|
 | `model` | 当前模型 ID |
-| `messages` | 系统提示保留 `system` 角色；工作区目录快照作为独立 `user` 上下文发送，不写入对话历史；其后为历史与当前输入 |
+| `messages` | 固定规则保留为首条 `system`；自动加载资料作为独立 `user` 消息（不写入对话历史），其后为历史与当前输入 |
 | `stream:true` | SDK 流式接口补入 |
 | `stream_options.include_usage:true` | 默认请求流尾用量；端点明确拒绝时重试一次不带该字段，并记住兼容结果 |
 | `max_tokens` / `max_completion_tokens` | 按 Token 参数设置与模型选择二者之一，不同时发送；选择 `omit` 时均不发送 |
@@ -43,7 +43,7 @@
 |---|---|---|
 | `model` | 当前模型 ID | 同左 |
 | `input` | 输入数组，包含所需历史 | 必须为数组，携带完整所需上下文 |
-| `instructions` | 系统提示非空时发送 | 同左；输入条目的 system 角色另转换成 developer |
+| `instructions` | 仅映射首条 `system` 的非空内容；自动加载资料和用户提问仍是独立的 `user` 输入条目 | 同左 |
 | `stream:true` | 发送 | 强制发送 |
 | `max_output_tokens` | 发送经下限校正的配置输出上限；选择 `omit` 时不发送 | 兼容层删除，不发送 |
 | `reasoning.effort` | 统一映射非空时发送；auto 省略 | 同左 |
@@ -71,10 +71,10 @@
 
 | 请求字段 | 当前发送规则 |
 |---|---|
-| `model`、`messages` | 当前模型及转换后的历史内容块；首条不是 user 时补一个内容为 `...` 的 user 消息 |
+| `model`、`messages` | 当前模型及转换后的内容块；相邻同角色消息组装为同一消息的独立内容块；首条不是 user 时补一个内容为 `...` 的 user 消息 |
 | `max_tokens` | 配置的输出上限 |
 | `stream:true` | SDK 流式接口补入 |
-| `system` | 系统提示非空时发送文本块数组 |
+| `system` | 仅映射首条 `system` 的非空内容，作为一个文本块 |
 | `tools` | 有工具时发送 `name`、非空 `description`、`input_schema`；schema 顶层归一为 object |
 | `thinking.type` | 依据模型族及档位发送 adaptive / enabled / disabled；auto 或未声明思考字段的族不发 |
 | `thinking.budget_tokens` | 仅预算型分支；low=1024、medium=4096、high/xhigh/max=32000，再受 max_tokens 与保留回答空间约束；千问 switch-only 分支省略 |

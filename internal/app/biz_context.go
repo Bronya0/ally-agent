@@ -143,8 +143,8 @@ type ContextBreakdown struct {
 	// available yet and Total is a pure text estimate.
 	MeasuredTokens int `json:"measuredTokens,omitempty"`
 	// MeasuredMessages is the number of conversation messages that measurement
-	// covers. It counts persisted messages only: the system prompt and workspace
-	// map are re-prepared for every request and never stored, so counting them
+	// covers. It counts persisted messages only: the system rules and automatic
+	// context are request-only, so counting them
 	// would make the measurement depend on which list it is resolved against.
 	MeasuredMessages int `json:"measuredMessages,omitempty"`
 	// TrailingTokens estimates the conversation messages added after the
@@ -502,14 +502,7 @@ func (a *App) peekSessionWorkspaceMap(sessionID string, cfg ConfigState) string 
 	return workspaceMapSnapshotNote + content
 }
 
-// sessionPrefixBreakdown returns the request prefix this session will carry —
-// the system prompt parts and the session-frozen workspace map — as a token total
-// plus the same sections broken out for the footer popover.
-//
-// It is the single source of the prefix figure: the footer displays it and the
-// run loop adds it to the auto-compaction trigger, because the live message
-// breakdown only covers the conversation. Both therefore agree on what the
-// request carries before the first provider measurement arrives.
+// Both the system rules and automatic user-role context count as preload.
 func (a *App) sessionPrefixBreakdown(sessionID string, cfg ConfigState, allSkills []SkillDefinition) (int, []ContextBreakdownPart, int) {
 	cfg = a.contextSettingsForSession(sessionID, cfg, false)
 	if cached, ok := a.frozenPrefixTokenStats(sessionID); ok {
@@ -518,39 +511,35 @@ func (a *App) sessionPrefixBreakdown(sessionID string, cfg ConfigState, allSkill
 	if allSkills == nil {
 		allSkills = a.listCachedSkillsForConfig(cfg)
 	}
-	parts := []ContextBreakdownPart{}
-	total := 0
-	bytes := 0
-	appendPart := func(label, content string) {
-		bytes += len(content)
-		tokens := estimateTokensFromText(content)
-		if tokens <= 0 {
-			return
+	return measureSessionPrefix(a.sessionContextForPreview(sessionID, cfg, allSkills), a.peekSessionWorkspaceMap(sessionID, cfg))
+}
+
+func measureSessionPrefix(preload *sessionContext, workspaceMap string) (total int, parts []ContextBreakdownPart, bytes int) {
+	appendPart := func(label string, texts ...string) {
+		tokens := 0
+		for _, text := range texts {
+			bytes += len(text)
+			tokens += estimateTokensFromText(text)
 		}
-		total += tokens
-		parts = append(parts, ContextBreakdownPart{Label: label, Tokens: tokens})
+		if tokens > 0 {
+			total += tokens
+			parts = append(parts, ContextBreakdownPart{Label: label, Tokens: tokens})
+		}
 	}
-	// System prompt: the session-frozen variant once frozen, the live prompt
-	// before that (peek semantics — footer polling must not pin the session's
-	// prompt bytes ahead of the first real request). Part-level granularity is
-	// preserved so the footer popover keeps its per-section breakdown
-	// (core prompt, skills, memories, AGENTS.md, ...).
-	for _, part := range a.systemPromptPartsForBreakdown(sessionID, cfg, allSkills) {
+	appendPart("内置系统提示词与运行环境", mainSystemPrompt, sessionContextOpen, preload.environment, sessionContextClose)
+	for _, part := range preload.parts {
 		appendPart(part.label, part.content)
 	}
-	// Workspace map: the session-frozen variant, not the live map — the request
-	// prefix carries sessionWorkspaceMap(sessionID, cfg) plus its snapshot note,
-	// so both consumers must count those exact bytes. A session that has not
-	// frozen its map yet is counted from the live map without freezing it — the
-	// actual request will freeze its own copy when it runs.
-	appendPart(workspaceMapPartLabel, a.peekSessionWorkspaceMap(sessionID, cfg))
+	if workspaceMap != "" {
+		appendPart(workspaceMapPartLabel, sessionContextGap, workspaceMap)
+	}
 	return total, parts, bytes
 }
 
 // A compaction drops the whole prefix. Session loading settings live separately
 // because they survive compaction. Fields are guarded by App.mu and set once.
 type sessionRequestPrefix struct {
-	prompt            []systemPromptPart
+	context           *sessionContext
 	skills            []SkillDefinition
 	turnNotices       map[string]string
 	workspaceMap      string
@@ -583,7 +572,7 @@ type frozenPrefixStats struct {
 func (a *App) frozenPrefixTokenStats(sessionID string) (frozenPrefixStats, bool) {
 	a.mu.Lock()
 	prefix := a.sessionRequestPrefixes[sessionID]
-	if prefix == nil || prefix.prompt == nil || !prefix.workspaceMapReady || prefix.tools == nil {
+	if prefix == nil || prefix.context == nil || !prefix.workspaceMapReady || prefix.tools == nil {
 		a.mu.Unlock()
 		return frozenPrefixStats{}, false
 	}
@@ -592,23 +581,11 @@ func (a *App) frozenPrefixTokenStats(sessionID string) (frozenPrefixStats, bool)
 		a.mu.Unlock()
 		return cached, true
 	}
-	prompt, workspaceMap, toolset := prefix.prompt, prefix.workspaceMap, prefix.tools
+	preload, workspaceMap, toolset := prefix.context, prefix.workspaceMap, prefix.tools
 	a.mu.Unlock()
 
 	var next frozenPrefixStats
-	for _, part := range prompt {
-		next.systemBytes += len(part.content)
-		tokens := estimateTokensFromText(part.content)
-		if tokens > 0 {
-			next.system += tokens
-			next.parts = append(next.parts, ContextBreakdownPart{Label: part.label, Tokens: tokens})
-		}
-	}
-	if tokens := estimateTokensFromText(workspaceMap); tokens > 0 {
-		next.system += tokens
-		next.systemBytes += len(workspaceMap)
-		next.parts = append(next.parts, ContextBreakdownPart{Label: workspaceMapPartLabel, Tokens: tokens})
-	}
+	next.system, next.parts, next.systemBytes = measureSessionPrefix(preload, workspaceMap)
 	schemas := estimateToolSchemas(toolset)
 	next.tools, next.toolParts = schemas.total, schemas.parts
 	a.mu.Lock()
@@ -771,6 +748,9 @@ func reasoningTokens(message openai.ChatCompletionMessage) int {
 // Live and restored histories share the same accounting. Count each call's
 // potentially large arguments only once, into both its category and tool row.
 func (acc *liveBreakdownAccumulator) addMessage(message openai.ChatCompletionMessage) {
+	if isRequestPrefixMessage(message) {
+		return
+	}
 	result := &acc.breakdown
 	tokens := estimateMessageBodyTokens(message)
 	for _, call := range message.ToolCalls {
@@ -820,8 +800,8 @@ const (
 // messages are plain wire structs without a usage field, so the pair lives in
 // App state next to the other per-session run records.
 //
-// covered counts conversation messages only: the system prompt and workspace map
-// are re-prepared for every request and never persisted, so counting them would
+// covered counts conversation messages only: the system rules and automatic
+// context are request-only and never persisted, so counting them would
 // tie the anchor to whichever list (run messages vs. stored history) it is
 // resolved against.
 type contextAnchor struct {
@@ -829,13 +809,11 @@ type contextAnchor struct {
 	tokens  int
 }
 
-// conversationMessageCount counts the messages a session persists and replays:
-// everything except the request-only system prefix (system prompt + workspace
-// map), which is re-prepared for every request and never stored in history.
+// conversationMessageCount excludes automatic context, even at user role.
 func conversationMessageCount(messages []openai.ChatCompletionMessage) int {
 	count := 0
 	for _, message := range messages {
-		if message.Role == openai.ChatMessageRoleSystem {
+		if isRequestPrefixMessage(message) {
 			continue
 		}
 		count++
@@ -858,7 +836,7 @@ func resolveContextAnchor(messages []openai.ChatCompletionMessage, anchor contex
 	}
 	seen := 0
 	for _, message := range messages {
-		if message.Role == openai.ChatMessageRoleSystem {
+		if isRequestPrefixMessage(message) {
 			continue
 		}
 		if seen >= anchor.covered {
@@ -1231,7 +1209,7 @@ func (a *App) buildMessages(req ChatRequest, cfg ConfigState, allSkills []SkillD
 }
 
 func (a *App) assembleMessages(req ChatRequest, cfg ConfigState, allSkills []SkillDefinition) []openai.ChatCompletionMessage {
-	messages := a.buildSystemContextMessages(req.SessionID, cfg, allSkills)
+	messages := a.buildSessionPrefixMessages(req.SessionID, cfg, allSkills)
 
 	if len(req.Messages) > 0 {
 		history := a.loadSessionHistoryCopy(req.SessionID)
@@ -1360,71 +1338,53 @@ func cancelledTurnMarker() openai.ChatCompletionMessage {
 	}
 }
 
-func (a *App) buildSystemContextMessages(sessionID string, cfg ConfigState, allSkills []SkillDefinition) []openai.ChatCompletionMessage {
-	messages := []openai.ChatCompletionMessage{}
-	if systemPrompt := a.sessionSystemPrompt(sessionID, cfg, allSkills); systemPrompt != "" {
-		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleSystem, Content: systemPrompt})
+func (a *App) buildSessionPrefixMessages(sessionID string, cfg ConfigState, allSkills []SkillDefinition) []openai.ChatCompletionMessage {
+	preload := a.sessionContextForRequest(sessionID, cfg, allSkills)
+	return []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleSystem, Content: mainSystemPrompt},
+		newRequestContextMessage(preload.text(a.sessionWorkspaceMap(sessionID, cfg))),
 	}
-	messages = a.appendWorkspaceMapMessage(messages, sessionID, cfg)
-	return messages
 }
 
-// sessionSystemPrompt returns the system prompt bytes for a chat session,
-// frozen at the session's first request. Later runs in the same session reuse
-// the exact same bytes so the request prefix (system prompt + workspace map +
-// history) stays byte-stable and provider prompt caches survive across runs.
-// The prompt embeds live disk sources (memory index, project lessons,
-// AGENTS.md, CODEGRAPH.md) that the agent itself may write during the
-// conversation; rebuilding per run would invalidate the whole prefix cache on
-// every such write, so changes only take effect in new sessions. Requests
-// without a session id fall back to the live prompt (stateless callers).
-func (a *App) sessionSystemPrompt(sessionID string, cfg ConfigState, allSkills []SkillDefinition) string {
-	return joinSystemPromptParts(a.sessionSystemPromptParts(sessionID, cfg, allSkills))
-}
-
-func skillsForSystemPrompt(cfg ConfigState, skills []SkillDefinition) []SkillDefinition {
+func skillsForSessionContext(cfg ConfigState, skills []SkillDefinition) []SkillDefinition {
 	if !cfg.ContextEnabled("skills") || builtinToolDisabled(context.Background(), cfg, "skill") {
 		return nil
 	}
 	return skills
 }
 
-// sessionSystemPromptParts freezes the system prompt parts per session (the
-// request path joins them into the single system message).
-func (a *App) sessionSystemPromptParts(sessionID string, cfg ConfigState, allSkills []SkillDefinition) []systemPromptPart {
+// sessionContextForRequest freezes the automatic context with the skill
+// definitions that make its listing executable. Follow-up requests reuse it.
+func (a *App) sessionContextForRequest(sessionID string, cfg ConfigState, allSkills []SkillDefinition) *sessionContext {
 	cfg = a.contextSettingsForSession(sessionID, cfg, true)
-	allSkills = skillsForSystemPrompt(cfg, allSkills)
+	allSkills = skillsForSessionContext(cfg, allSkills)
 	if strings.TrimSpace(sessionID) == "" {
-		return a.buildSystemPromptParts(allSkills, cfg.Workspace, cfg.ExtraRoots, cfg.CustomPrompt, cfg.GitBashPath, cfg.DisabledContext)
+		return a.buildSessionContext(cfg, allSkills)
 	}
 	a.mu.Lock()
 	prefix := a.requestPrefixLocked(sessionID)
-	if prefix.prompt != nil {
-		parts := prefix.prompt
+	if preload := prefix.context; preload != nil {
 		a.mu.Unlock()
-		return parts
+		return preload
 	}
 	a.mu.Unlock()
 
-	parts := a.buildSystemPromptParts(allSkills, cfg.Workspace, cfg.ExtraRoots, cfg.CustomPrompt, cfg.GitBashPath, cfg.DisabledContext)
-	if len(parts) == 0 {
-		return nil
-	}
+	preload := a.buildSessionContext(cfg, allSkills)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.sessionRequestPrefixes[sessionID] == prefix {
-		if prefix.prompt != nil {
-			return prefix.prompt
+		if prefix.context != nil {
+			return prefix.context
 		}
-		prefix.prompt = parts
+		prefix.context = preload
 		prefix.skills = cloneSkillDefinitions(allSkills)
 		prefix.turnNotices = turnNoticeBaseline(cfg)
 	}
-	return parts
+	return preload
 }
 
-// refreshSessionPromptPrefix drops the per-session request-prefix snapshots (system
-// prompt parts, workspace map, tool schemas) so the next request rebuilds them from
+// refreshSessionPromptPrefix drops the request-prefix snapshots (automatic
+// context, workspace map, tool schemas) so the next request rebuilds them from
 // disk. A successful compaction is the only caller and the only moment this is free:
 // it rewrote the history, so the provider prompt cache is already broken at that
 // point, while refreshing anywhere else would invalidate the whole prefix in the
@@ -1443,22 +1403,19 @@ func (a *App) refreshSessionPromptPrefix(sessionID string) {
 	}
 }
 
-// systemPromptPartsForBreakdown returns the parts the footer context breakdown
-// counts: the session-frozen parts once frozen, the live parts before that
-// (peek semantics — footer polling must not pin the session's prompt bytes
-// ahead of the first real request).
-func (a *App) systemPromptPartsForBreakdown(sessionID string, cfg ConfigState, skills []SkillDefinition) []systemPromptPart {
+// sessionContextForPreview reuses a frozen snapshot without pinning a new one.
+func (a *App) sessionContextForPreview(sessionID string, cfg ConfigState, skills []SkillDefinition) *sessionContext {
 	cfg = a.contextSettingsForSession(sessionID, cfg, false)
 	if strings.TrimSpace(sessionID) != "" {
 		a.mu.Lock()
-		if prefix := a.sessionRequestPrefixes[sessionID]; prefix != nil && prefix.prompt != nil {
-			parts := prefix.prompt
+		if prefix := a.sessionRequestPrefixes[sessionID]; prefix != nil && prefix.context != nil {
+			preload := prefix.context
 			a.mu.Unlock()
-			return parts
+			return preload
 		}
 		a.mu.Unlock()
 	}
-	return a.buildSystemPromptParts(skillsForSystemPrompt(cfg, skills), cfg.Workspace, cfg.ExtraRoots, cfg.CustomPrompt, cfg.GitBashPath, cfg.DisabledContext)
+	return a.buildSessionContext(cfg, skillsForSessionContext(cfg, skills))
 }
 
 func (a *App) loadSessionHistoryCopy(sessionID string) []openai.ChatCompletionMessage {
@@ -1564,17 +1521,6 @@ func cloneChatMessages(messages []openai.ChatCompletionMessage) []openai.ChatCom
 		out[i].MultiContent = append([]openai.ChatMessagePart(nil), messages[i].MultiContent...)
 	}
 	return out
-}
-
-// workspaceMapMessageName identifies the workspace snapshot in the internal
-// request prefix. It is not a participant name and is never sent to the model.
-const workspaceMapMessageName = "ally-workspace-map"
-
-func (a *App) appendWorkspaceMapMessage(messages []openai.ChatCompletionMessage, sessionID string, cfg ConfigState) []openai.ChatCompletionMessage {
-	if content := a.sessionWorkspaceMap(sessionID, cfg); content != "" {
-		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleSystem, Name: workspaceMapMessageName, Content: content})
-	}
-	return messages
 }
 
 // maxAttachmentImageBytes 是单张图片附件的字节上限，与 desktop 的 maxModelImageBytes

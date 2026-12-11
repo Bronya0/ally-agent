@@ -110,7 +110,7 @@ func TestCompactionWriteFailureKeepsSessionHistory(t *testing.T) {
 			if err := a.saveHistory(sid, history); err != nil {
 				t.Fatal(err)
 			}
-			a.buildSystemContextMessages(sid, a.config, nil)
+			a.buildSessionPrefixMessages(sid, a.config, nil)
 			prefix := a.sessionRequestPrefixes[sid]
 			a.noteRequestPrefix(sid, contextLockLaneChat, a.config, history, nil)
 			lock := a.contextLocks[sid]

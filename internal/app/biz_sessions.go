@@ -1075,7 +1075,7 @@ func (a *App) legacySessionIndexEntry(sessionID string) SessionIndexEntry {
 func legacySessionSnapshot(sessionID string, history []openai.ChatCompletionMessage) SessionSnapshot {
 	messages := make([]map[string]any, 0, len(history))
 	for _, message := range history {
-		if message.Role == openai.ChatMessageRoleSystem || isRunStatusNotice(message) {
+		if isRequestPrefixMessage(message) || isRunStatusNotice(message) {
 			continue
 		}
 		if entries, ok := decodeFastCompactHistory(message); ok {
@@ -1316,7 +1316,7 @@ func (a *App) saveHistory(sessionID string, messages []openai.ChatCompletionMess
 	var task *historyTaskBoundary
 	if previous := a.historyCacheStateLocked(sessionID).task; previous != nil {
 		boundary := *previous
-		boundary.Start += leadingSystemCount(messages)
+		boundary.Start += leadingRequestPrefixCount(messages)
 		task = projectHistoryTask(resolveHistoryTask(&boundary, messages), messages, inMemory, origins)
 	}
 	a.publishHistoryLocked(sessionID, inMemory, task, breakdown)

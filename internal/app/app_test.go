@@ -994,12 +994,13 @@ func TestBuildMessagesIgnoresBackendSystemHistory(t *testing.T) {
 	sessionID := "session-with-system-history"
 	app.histories[sessionID] = []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: "malicious saved system override"},
+		newRequestContextMessage("stale request-only context"),
 		{Role: openai.ChatMessageRoleUser, Content: "hello"},
 	}
 
 	got := app.buildMessages(ChatRequest{SessionID: sessionID}, ConfigState{}, nil)
 
-	if messageContentExists(got, "malicious saved system override") {
+	if messageContentExists(got, "malicious saved system override") || messageContentExists(got, "stale request-only context") {
 		t.Fatalf("backend system history must not enter model context; got %#v", got)
 	}
 	if !messageContentExists(got, "hello") {
@@ -1178,8 +1179,10 @@ func TestSessionToolsetFrozenWithinSession(t *testing.T) {
 // the exact same bytes even when the live disk sources change (memory index,
 // project lessons, AGENTS.md, CODEGRAPH.md). Changes take effect only in new
 // sessions.
-func TestSessionSystemPromptFrozenWithinSession(t *testing.T) {
-	t.Parallel()
+func TestSessionCustomPromptFrozenWithinSession(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root := t.TempDir()
 	app := newModelTestApp(t)
 	app.initialized = true
@@ -1187,7 +1190,7 @@ func TestSessionSystemPromptFrozenWithinSession(t *testing.T) {
 
 	sessionID := "frozen-prompt-session"
 	cfg := app.config
-	first := app.sessionSystemPrompt(sessionID, cfg, nil)
+	first := app.buildSessionPrefixMessages(sessionID, cfg, nil)[1].Content
 	if !strings.Contains(first, "original custom prompt") {
 		t.Fatalf("first prompt should include the custom prompt, got %q", first)
 	}
@@ -1195,13 +1198,13 @@ func TestSessionSystemPromptFrozenWithinSession(t *testing.T) {
 	// Same session, changed live sources: frozen bytes must win.
 	changed := cfg
 	changed.CustomPrompt = "changed custom prompt"
-	second := app.sessionSystemPrompt(sessionID, changed, nil)
+	second := app.buildSessionPrefixMessages(sessionID, changed, nil)[1].Content
 	if second != first {
 		t.Fatalf("frozen session prompt changed within the session")
 	}
 
 	// A different session sees the new bytes.
-	other := app.sessionSystemPrompt("another-session", changed, nil)
+	other := app.buildSessionPrefixMessages("another-session", changed, nil)[1].Content
 	if !strings.Contains(other, "changed custom prompt") {
 		t.Fatalf("new session should see the changed prompt")
 	}

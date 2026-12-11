@@ -903,7 +903,12 @@ func (a *App) streamModelResponse(ctx context.Context, cfg ConfigState, model st
 	if err := validateAutomaticContext(ctx, messages); err != nil {
 		return nil, err
 	}
-	result, err := a.streamModelResponseInner(ctx, cfg, model, messages, tools, onEvent)
+	for i := 1; i < len(messages); i++ {
+		if messages[i].Role == legacyopenai.ChatMessageRoleSystem {
+			return nil, errors.New("a model request can only have one system message, at the beginning")
+		}
+	}
+	result, err := a.streamModelResponseInner(ctx, cfg, model, wireRequestMessages(messages), tools, onEvent)
 	// Empty successful responses are retried by callers before their normal
 	// accounting path. Preserve any provider-reported spend for that attempt.
 	if err == nil && result != nil && result.Usage != nil && emptyModelResponseError(result) != nil {

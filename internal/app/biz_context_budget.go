@@ -47,7 +47,7 @@ func validateAutomaticContext(ctx context.Context, messages []openai.ChatComplet
 }
 
 func automaticContextFits(ctx context.Context, messages []openai.ChatCompletionMessage, extraBytes int) bool {
-	prefix := leadingSystemCount(messages)
+	prefix := leadingRequestPrefixCount(messages)
 	if count, ok := ctx.Value(automaticContextPrefixKey{}).(int); ok {
 		prefix = min(len(messages), max(prefix, count))
 	}

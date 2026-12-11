@@ -893,28 +893,13 @@ func responsesReplaySkips(messages []legacyopenai.ChatCompletionMessage, replay 
 }
 
 func buildOpenAIResponsesInput(messages []legacyopenai.ChatCompletionMessage, replay *sessionReasoningPayload) (string, []any) {
-	systemParts := []string{}
+	instructions, conversation := splitLeadingSystemMessage(messages)
 	input := []any{}
-	hasSeenTurn := false
 	assistantOrdinal := 0
-	for _, m := range messages {
+	for _, m := range conversation {
 		role := strings.TrimSpace(m.Role)
 		switch role {
-		case legacyopenai.ChatMessageRoleSystem:
-			text := messageText(m)
-			if text == "" {
-				continue
-			}
-			if !hasSeenTurn {
-				systemParts = append(systemParts, text)
-			} else {
-				// Preserve mid-conversation system turns (compaction summaries,
-				// steering prompts) at their chronological position using the
-				// Responses API developer role.
-				input = append(input, legacyopenai.ResponseInputMessage{Type: "message", Role: "developer", Content: text})
-			}
 		case legacyopenai.ChatMessageRoleUser, legacyopenai.ChatMessageRoleAssistant:
-			hasSeenTurn = true
 			if role == legacyopenai.ChatMessageRoleAssistant {
 				native := replay.nativeResponses(assistantOrdinal, m)
 				assistantOrdinal++
@@ -956,13 +941,12 @@ func buildOpenAIResponsesInput(messages []legacyopenai.ChatCompletionMessage, re
 				input = append(input, legacyopenai.ResponseInputMessage{Type: "message", Role: role, Content: text})
 			}
 		case legacyopenai.ChatMessageRoleTool:
-			hasSeenTurn = true
 			if strings.TrimSpace(m.ToolCallID) != "" {
 				input = append(input, responseInputItemParamOfFunctionCallOutput(toolcall.ForResponsesCall(m.ToolCallID), m.Content))
 			}
 		}
 	}
-	return strings.Join(systemParts, "\n\n"), input
+	return instructions, input
 }
 
 func responseInputItemParamOfFunctionCall(call legacyopenai.ToolCall, toolItemIDs map[string]string) legacyopenai.ResponseOutputItem {

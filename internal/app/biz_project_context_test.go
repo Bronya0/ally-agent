@@ -201,7 +201,7 @@ func TestSessionWorkspaceMapFreezesEmptyTree(t *testing.T) {
 	mustContain(t, app.sessionWorkspaceMap("s-freeze", cfg), "new-dir/")
 }
 
-func TestBuildMessagesInjectsWorkspaceMapAsHiddenSystemContext(t *testing.T) {
+func TestBuildMessagesKeepsWorkspaceMapAtUserPriorityAndOutOfHistory(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -215,12 +215,15 @@ func TestBuildMessagesInjectsWorkspaceMapAsHiddenSystemContext(t *testing.T) {
 	found := false
 	for _, msg := range messages {
 		mustNotContain(t, msg.Content, "not-loaded.go")
-		if msg.Role == openai.ChatMessageRoleSystem && strings.Contains(msg.Content, "source-dir/") {
+		if strings.Contains(msg.Content, "source-dir/") {
+			if !isRequestContextMessage(msg) {
+				t.Fatal("workspace map is not tagged as automatic user-role context")
+			}
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("expected hidden workspace map system message in %#v", messages)
+		t.Fatal("request is missing the workspace map")
 	}
 
 	app.saveHistory("s1", messages)

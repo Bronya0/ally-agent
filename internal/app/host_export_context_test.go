@@ -9,6 +9,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,7 +48,8 @@ func TestExportSessionContextRendersRequestMessages(t *testing.T) {
 		{Role: openai.ChatMessageRoleTool, Content: "file body", ToolCallID: "call-1"},
 	}
 
-	raw, err := app.ExportSessionContext(sessionID, ConfigState{})
+	cfg := ConfigState{CustomPrompt: "export-custom-setting"}
+	raw, err := app.ExportSessionContext(sessionID, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,15 +58,16 @@ func TestExportSessionContextRendersRequestMessages(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("export is not a JSON array: %v", err)
 	}
-	want := app.buildMessages(ChatRequest{SessionID: sessionID}, ConfigState{}, nil)
-	if len(got) != len(want) {
-		t.Fatalf("exported %d messages, a request would send %d", len(got), len(want))
+	if len(got) != 5 || got[0]["role"] != openai.ChatMessageRoleSystem || got[1]["role"] != openai.ChatMessageRoleUser || got[2]["role"] != openai.ChatMessageRoleUser {
+		t.Fatal("expected system, independent automatic context, user question, assistant and tool result")
 	}
-	if role, _ := got[0]["role"].(string); role != openai.ChatMessageRoleSystem {
-		t.Fatalf("first message role = %q, want a system prompt", role)
+	system, _ := got[0]["content"].(string)
+	preload, _ := got[1]["content"].(string)
+	if system == "" || strings.Contains(system, cfg.CustomPrompt) || !strings.Contains(preload, cfg.CustomPrompt) || strings.Contains(preload, "read the file") || got[2]["content"] != "read the file" {
+		t.Fatal("export did not keep custom settings separate from the system rules and user's task")
 	}
-	if content, _ := got[0]["content"].(string); content == "" {
-		t.Fatalf("system prompt content is empty")
+	if _, ok := got[1]["name"]; ok {
+		t.Fatal("export exposed the internal prefix marker as a participant name")
 	}
 
 	var toolCalls []any
@@ -109,24 +112,22 @@ func TestExportSessionContextCarriesReasoningAndImageContent(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("export is not a JSON array: %v", err)
 	}
-	var imageMessage, assistantMessage map[string]any
-	for _, message := range got {
-		switch message["role"] {
-		case openai.ChatMessageRoleUser:
-			imageMessage = message
-		case openai.ChatMessageRoleAssistant:
-			assistantMessage = message
-		}
+	if len(got) != 4 || got[1]["role"] != openai.ChatMessageRoleUser || got[2]["role"] != openai.ChatMessageRoleUser || got[3]["role"] != openai.ChatMessageRoleAssistant {
+		t.Fatal("export must keep the context separate from the saved image and answer")
 	}
-	if imageMessage == nil || assistantMessage == nil {
-		t.Fatalf("export lost the saved turns: %#v", got)
-	}
+	imageMessage, assistantMessage := got[2], got[3]
 	if _, ok := imageMessage["MultiContent"]; ok {
 		t.Fatalf("image parts leaked under a Go field name: %#v", imageMessage)
 	}
 	parts, ok := imageMessage["content"].([]any)
 	if !ok || len(parts) != 2 {
-		t.Fatalf("image message content = %#v, want text and image parts", imageMessage["content"])
+		t.Fatalf("image message content = %#v, want only the original text and image", imageMessage["content"])
+	}
+	text, _ := parts[0].(map[string]any)
+	image, _ := parts[1].(map[string]any)
+	url, _ := image["image_url"].(map[string]any)
+	if text["text"] != "what is this" || url["url"] != "data:image/png;base64,AA==" {
+		t.Fatal("adding context changed the original multimodal parts")
 	}
 	if assistantMessage["reasoning_content"] != "look at the bytes" {
 		t.Fatalf("assistant reasoning = %#v, want the saved thinking", assistantMessage["reasoning_content"])

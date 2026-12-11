@@ -28,7 +28,7 @@ Agent core = `internal/app/app.go` 的 `runChat` 里一个 `for step := 0; step 
 flowchart TD
   U["用户消息 + 本 Tab 配置"] --> S["StartChat：校验/冻结配置/注册 run"]
   S --> G["go runChat（独立 goroutine）"]
-  G --> B["buildMessages：系统提示词+工作区地图+历史"]
+  G --> B["buildMessages：固定系统规则+会话资料+历史"]
   B --> L["streamModelResponse → key 池 → 适配器"]
   L --> P["SSE 增量：content / reasoning / tool_calls"]
   P --> E["emit run:stream / tool:* 事件"]
@@ -60,19 +60,17 @@ return runID, nil                          // 立刻返回，前端靠事件推�
 3. **会话级单 run 守卫**（`app.go:1464`）：同一 session 不允许两个并发 run，否则交叉 `saveHistory` 会打乱消息顺序；运行中的追问走 `InjectRunMessage`（`app.go:1530`）入队，不新开 run。
 4. **注入消息在步边界进入上下文**（`app.go:1810`）：当前工具批次跑完后、下一个模型请求前追加，因此模型下一回合才看到它。
 
-## 4. 组装请求：`buildMessages`（`biz_context.go:943`）
+## 4. 组装请求：`buildMessages`（`biz_context.go`）
 
 ```go
-messages = a.buildSystemContextMessages(...)          // system 提示词 + 工作区地图
+messages = a.buildSessionPrefixMessages(...)          // 一条固定 system + 自动加载的 user 资料
 messages = append(messages, a.loadSessionHistoryCopy(sessionID)...)
 messages = appendUserMessageWithAttachments(messages, req.Message, req.Attachments)
 return downgradeUnsupportedImages(messages, cfg)      // 不支持图片的模型 → 文字占位
 ```
 
-两个贯穿全局的原则：
-
-- **系统提示词按 session 冻结**（`biz_context.go:1091`）：它内嵌 memory 索引、`AGENTS.md`、`CODEGRAPH.md` 等磁盘内容，而 agent 自己会写这些文件；每步重拼会让请求前缀从第一个字节起失效，供应商 prompt cache 全线作废。
-- **提示词前缀单调递增**：请求消息严格按序单调追加，不向最新消息前注入非持久化的瞬态文本，保证前缀字节绝对稳定，供应商 prompt cache 全程命中。
+- **自动加载资料按会话冻结**：记忆索引、`AGENTS.md`、`CODEGRAPH.md`、工作区地图等不进入 `system`。请求前缀复用快照，成功压缩后才按原加载开关重建；统计预览不创建快照。
+- **前置资料与原始提问分开**：导出和 Chat Completions 请求都保留单独的前置 `user`，不改写后续消息。各协议适配器仍可按本协议转换（例如 Anthropic 合并相邻的同角色内容块）。模型入口拒绝额外或非首条的 `system`。
 
 ## 5. 调用模型：`streamModelResponse`（`prov_model.go:453`）
 

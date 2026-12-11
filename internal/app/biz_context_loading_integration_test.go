@@ -22,7 +22,7 @@ func TestFastCompactRefreshesSourcesAndKeepsLoadingChoices(t *testing.T) {
 	a.config = cfg
 	const sid = "refresh-local"
 	writeTestFile(t, cfg.Workspace, "AGENTS.md", "project-rule-v1")
-	a.buildSystemContextMessages(sid, cfg, []SkillDefinition{{Name: "old-skill", Description: "old", Source: "project"}})
+	a.buildSessionPrefixMessages(sid, cfg, []SkillDefinition{{Name: "old-skill", Description: "old", Source: "project"}})
 	a.buildToolsForSession(sid, cfg)
 	a.saveHistory(sid, fastCompactFixture())
 
@@ -42,8 +42,8 @@ func TestFastCompactRefreshesSourcesAndKeepsLoadingChoices(t *testing.T) {
 	if a.sessionRequestPrefixes[sid] != nil {
 		t.Fatal("compaction kept the old request prefix")
 	}
-	rebuilt := a.buildSystemContextMessages(sid, latest, []SkillDefinition{{Name: "new-skill", Description: "new", Source: "project"}})
-	if len(rebuilt) != 2 || !strings.Contains(rebuilt[0].Content, "project-rule-v2") || strings.Contains(rebuilt[0].Content, "project-rule-v1") || !strings.Contains(rebuilt[0].Content, "new-skill") || strings.Contains(rebuilt[0].Content, "old-skill") {
+	rebuilt := a.buildSessionPrefixMessages(sid, latest, []SkillDefinition{{Name: "new-skill", Description: "new", Source: "project"}})
+	if len(rebuilt) != 2 || !strings.Contains(rebuilt[1].Content, "project-rule-v2") || strings.Contains(rebuilt[1].Content, "project-rule-v1") || !strings.Contains(rebuilt[1].Content, "new-skill") || strings.Contains(rebuilt[1].Content, "old-skill") {
 		t.Fatal("rebuilt sources used old content or adopted later loading switches")
 	}
 	if !strings.Contains(rebuilt[1].Content, "added-dir/") {

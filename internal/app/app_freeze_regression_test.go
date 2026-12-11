@@ -30,43 +30,29 @@ import (
 // history, so the cache is broken there anyway and every snapshot is dropped
 // (refreshSessionPromptPrefix) to rebuild from disk on the next request.
 
-// The system prompt must freeze at the session's first request and ignore
-// later drift in every input that feeds it (skills, custom prompt, extra
-// roots, git bash path). Stateless callers must keep seeing live values.
-func TestSessionSystemPromptFreezeSurvivesConfigDrift(t *testing.T) {
-	app := &App{}
+// Automatic context is stable within a session, while the built-in system
+// rules must be the same even for requests with different sources.
+func TestSessionContextFreezeSurvivesConfigDrift(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	app := newIsolatedChatTestApp(t)
 	skillsV1 := []SkillDefinition{{Name: "alpha", Description: "v1", Source: "user"}}
-	skillsV2 := []SkillDefinition{
-		{Name: "alpha", Description: "v1-edited", Source: "user"},
-		{Name: "beta", Description: "newly enabled", Source: "project"},
-	}
-	cfgV1 := ConfigState{Workspace: "/tmp/ws-a", CustomPrompt: "persona v1"}
-	cfgV2 := ConfigState{
-		Workspace:    "/tmp/ws-b",
-		CustomPrompt: "persona v2",
-		ExtraRoots:   []string{"/tmp/extra"},
-		GitBashPath:  "",
-	}
+	skillsV2 := []SkillDefinition{{Name: "beta", Description: "v2", Source: "project"}}
+	cfgV1 := ConfigState{Workspace: t.TempDir(), CustomPrompt: "persona v1"}
+	cfgV2 := ConfigState{Workspace: t.TempDir(), CustomPrompt: "persona v2", ExtraRoots: []string{t.TempDir()}}
 
-	frozen := app.sessionSystemPromptParts("sess", cfgV1, skillsV1)
-	if len(frozen) == 0 {
-		t.Fatal("expected non-empty prompt parts on first request")
-	}
-	frozenBytes := app.sessionSystemPrompt("sess", cfgV1, skillsV1)
-
-	after := app.sessionSystemPromptParts("sess", cfgV2, skillsV2)
+	frozen := app.buildSessionPrefixMessages("sess", cfgV1, skillsV1)
+	after := app.buildSessionPrefixMessages("sess", cfgV2, skillsV2)
 	if !reflect.DeepEqual(frozen, after) {
-		t.Fatal("system prompt parts drifted within a session: skill/customPrompt/workspace changes must stay inert after the first request")
+		t.Fatal("automatic context changed inside the frozen session")
 	}
-	if app.sessionSystemPrompt("sess", cfgV2, skillsV2) != frozenBytes {
-		t.Fatal("joined system prompt bytes drifted within a session")
+	live := app.buildSessionPrefixMessages("", cfgV2, skillsV2)
+	if !reflect.DeepEqual(live[0], frozen[0]) {
+		t.Fatal("different context sources changed the built-in system rules")
 	}
-
-	// Stateless callers (no session id) must still see live values, proving
-	// the freeze is session-scoped rather than a globally stale cache.
-	live := app.sessionSystemPromptParts("", cfgV2, skillsV2)
-	if reflect.DeepEqual(frozen, live) {
-		t.Fatal("stateless prompt unexpectedly equals the frozen session prompt; live path must reflect current config")
+	if !strings.Contains(live[1].Content, cfgV2.CustomPrompt) || live[1].Content == frozen[1].Content {
+		t.Fatal("stateless request reused the frozen session context")
 	}
 }
 
@@ -173,7 +159,7 @@ func TestReleaseSessionDropsTheFrozenNotificationBaseline(t *testing.T) {
 	t.Parallel()
 	app := newIsolatedChatTestApp(t)
 	const sessionID = "s-release"
-	app.sessionSystemPromptParts(sessionID, app.config, nil)
+	app.buildSessionPrefixMessages(sessionID, app.config, nil)
 	if len(app.knownTurnNotices(sessionID, nil)) == 0 {
 		t.Fatal("fixture did not freeze the notification baseline")
 	}
@@ -189,7 +175,9 @@ func TestReleaseSessionDropsTheFrozenNotificationBaseline(t *testing.T) {
 // Without it a session keeps the AGENTS.md it started with for its whole life,
 // which is exactly what a long (compacted) conversation needs least.
 func TestRefreshSessionPromptPrefixRebuildsFromDisk(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root := t.TempDir()
 	agentsPath := filepath.Join(root, "AGENTS.md")
 	if err := os.WriteFile(agentsPath, []byte("workspace rule v1"), 0o644); err != nil {
@@ -200,20 +188,20 @@ func TestRefreshSessionPromptPrefixRebuildsFromDisk(t *testing.T) {
 	cfg := ConfigState{Workspace: root}
 	const sessionID = "s-refresh-disk"
 
-	first := app.sessionSystemPrompt(sessionID, cfg, nil)
+	first := app.buildSessionPrefixMessages(sessionID, cfg, nil)[1].Content
 	if !strings.Contains(first, "workspace rule v1") {
 		t.Fatalf("first prompt must carry the workspace AGENTS.md, got %q", first)
 	}
 	if err := os.WriteFile(agentsPath, []byte("workspace rule v2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.sessionSystemPrompt(sessionID, cfg, nil); got != first {
+	if got := app.buildSessionPrefixMessages(sessionID, cfg, nil)[1].Content; got != first {
 		t.Fatal("a session must keep its frozen prompt until a compaction drops it")
 	}
 
 	app.refreshSessionPromptPrefix(sessionID)
 
-	rebuilt := app.sessionSystemPrompt(sessionID, cfg, nil)
+	rebuilt := app.buildSessionPrefixMessages(sessionID, cfg, nil)[1].Content
 	if !strings.Contains(rebuilt, "workspace rule v2") || strings.Contains(rebuilt, "workspace rule v1") {
 		t.Fatalf("post-compaction prompt must be rebuilt from disk, got %q", rebuilt)
 	}

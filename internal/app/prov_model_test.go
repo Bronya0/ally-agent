@@ -1143,28 +1143,7 @@ func TestAnthropicToolCallIDPairingUsesSharedSanitizer(t *testing.T) {
 	}
 }
 
-func TestOpenAIResponsesMidTurnSystemAndDeduplication(t *testing.T) {
-	// 1. Mid-turn system message becomes developer input item
-	instructions, input := buildOpenAIResponsesInput([]legacyopenai.ChatCompletionMessage{
-		{Role: legacyopenai.ChatMessageRoleSystem, Content: "base instructions"},
-		{Role: legacyopenai.ChatMessageRoleUser, Content: "hello"},
-		{Role: legacyopenai.ChatMessageRoleAssistant, Content: "hi"},
-		{Role: legacyopenai.ChatMessageRoleSystem, Content: "steer reminder: stay concise"},
-		{Role: legacyopenai.ChatMessageRoleUser, Content: "what is 1+1?"},
-	}, nil)
-	if instructions != "base instructions" {
-		t.Fatalf("instructions = %q, want base instructions", instructions)
-	}
-	// input should have 4 items: user(hello) -> assistant(hi) -> developer(steer reminder) -> user(what is 1+1?)
-	if len(input) != 4 {
-		t.Fatalf("expected 4 input items, got %d", len(input))
-	}
-	midTurn := marshalResponsesRequest(t, input[2])
-	if midTurn["role"] != "developer" {
-		t.Fatalf("expected developer role for mid-turn system message, got %v", midTurn)
-	}
-
-	// 2. Content deduplication when MultiContent has text
+func TestProviderMultimodalTextIsNotDuplicated(t *testing.T) {
 	multiMsg := legacyopenai.ChatCompletionMessage{
 		Role:    legacyopenai.ChatMessageRoleUser,
 		Content: "duplicate prompt text",
@@ -1939,54 +1918,35 @@ func TestAnthropicInterleavedThinkingBeta(t *testing.T) {
 	}
 }
 
-func TestBuildAnthropicMessagesMidTurnSystem(t *testing.T) {
-	messages := []legacyopenai.ChatCompletionMessage{
-		{Role: legacyopenai.ChatMessageRoleSystem, Content: "base system prompt"},
-		{Role: legacyopenai.ChatMessageRoleUser, Content: "user prompt 1"},
-		{Role: legacyopenai.ChatMessageRoleAssistant, Content: "assistant reply 1"},
-		{Role: legacyopenai.ChatMessageRoleSystem, Content: "compaction summary / reminder"},
-		{Role: legacyopenai.ChatMessageRoleUser, Content: "user prompt 2"},
+func TestBuildAnthropicMessagesKeepsUserContextInSeparateContentBlocks(t *testing.T) {
+	const rules, preload, question = "base system prompt", "project background", "user question"
+	system, messages := buildAnthropicMessages([]legacyopenai.ChatCompletionMessage{
+		{Role: legacyopenai.ChatMessageRoleSystem, Content: rules},
+		newRequestContextMessage(preload),
+		{Role: legacyopenai.ChatMessageRoleUser, Content: question},
+	}, nil, true)
+	if system != rules {
+		t.Fatalf("system = %q, want %q", system, rules)
 	}
-
-	system, anthropicMsgs := buildAnthropicMessages(messages, nil, true)
-	// Base system prompt must stay strictly intact to preserve prompt cache breakpoint
-	if system != "base system prompt" {
-		t.Fatalf("expected system to be 'base system prompt', got %q", system)
+	if len(messages) != 1 || messages[0].Role != anthropic.MessageParamRoleUser || len(messages[0].Content) != 2 {
+		t.Fatalf("expected one user turn with two content blocks, got %#v", messages)
 	}
-
-	// The mid-conversation system message must be wrapped inside a user turn
-	// and merged with the following user prompt to preserve alternating roles
-	if len(anthropicMsgs) != 3 {
-		t.Fatalf("expected 3 turns (user 1, assistant 1, user 2 merged), got %d turns", len(anthropicMsgs))
-	}
-	lastUserTurn := anthropicMsgs[2]
-	if lastUserTurn.Role != anthropic.MessageParamRoleUser {
-		t.Fatalf("expected last turn to be user, got %v", lastUserTurn.Role)
-	}
-	if len(lastUserTurn.Content) != 2 {
-		t.Fatalf("expected 2 blocks in last user turn (<system> and user prompt 2), got %d", len(lastUserTurn.Content))
-	}
-	if lastUserTurn.Content[0].OfText == nil || !strings.Contains(lastUserTurn.Content[0].OfText.Text, "<system>\ncompaction summary / reminder\n</system>") {
-		t.Fatalf("expected first block to be wrapped system, got %+v", lastUserTurn.Content[0])
-	}
-	if lastUserTurn.Content[1].OfText == nil || lastUserTurn.Content[1].OfText.Text != "user prompt 2" {
-		t.Fatalf("expected second block to be user prompt 2, got %+v", lastUserTurn.Content[1])
+	for i, want := range []string{preload, question} {
+		if block := messages[0].Content[i].OfText; block == nil || block.Text != want {
+			t.Fatalf("user block %d = %+v, want %q", i, block, want)
+		}
 	}
 }
 
-// TestBuildAnthropicMessagesKeepsToolResultFirstInUserTurn pins the Messages API
-// rule that a message following tool_use blocks must begin with its tool_result
-// blocks. A mid-turn system reminder landing between the assistant's tool_use and
-// its tool results used to be merged into the same user turn ahead of them,
-// producing [text, tool_result] — rejected with "…must begin with a matching
-// number of tool_result blocks".
+// Coalescing user messages must not place a text block ahead of the tool
+// result that immediately follows its assistant tool call on the wire.
 func TestBuildAnthropicMessagesKeepsToolResultFirstInUserTurn(t *testing.T) {
 	messages := []legacyopenai.ChatCompletionMessage{
 		{Role: legacyopenai.ChatMessageRoleUser, Content: "question"},
 		{Role: legacyopenai.ChatMessageRoleAssistant, ToolCalls: []legacyopenai.ToolCall{
 			{ID: "t1", Function: legacyopenai.FunctionCall{Name: "grep", Arguments: `{"a":1}`}},
 		}},
-		{Role: legacyopenai.ChatMessageRoleSystem, Content: "mid-turn reminder"},
+		{Role: legacyopenai.ChatMessageRoleUser, Content: "turn notice"},
 		{Role: legacyopenai.ChatMessageRoleTool, ToolCallID: "t1", Content: `{"ok":true}`},
 	}
 	_, msgs := buildAnthropicMessages(messages, nil, true)
@@ -1998,12 +1958,12 @@ func TestBuildAnthropicMessagesKeepsToolResultFirstInUserTurn(t *testing.T) {
 		t.Fatalf("expected the last turn to be user, got %v", last.Role)
 	}
 	if len(last.Content) != 2 {
-		t.Fatalf("expected 2 blocks (tool_result + <system>), got %d", len(last.Content))
+		t.Fatalf("expected 2 blocks (tool_result + notice), got %d", len(last.Content))
 	}
 	if last.Content[0].OfToolResult == nil {
 		t.Fatalf("the tool_result block must come first, got %+v", last.Content[0])
 	}
-	if last.Content[1].OfText == nil || !strings.Contains(last.Content[1].OfText.Text, "mid-turn reminder") {
+	if last.Content[1].OfText == nil || last.Content[1].OfText.Text != "turn notice" {
 		t.Fatalf("the reminder must follow the tool_result, got %+v", last.Content[1])
 	}
 }

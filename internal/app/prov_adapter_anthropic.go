@@ -717,7 +717,7 @@ func anthropicStopReasonError(reason string, hasOutput bool) error {
 }
 
 func buildAnthropicMessages(messages []legacyopenai.ChatCompletionMessage, replay *sessionReasoningPayload, officialEndpoint bool, statuses ...map[string]bool) (string, []anthropic.MessageParam) {
-	systemParts := []string{}
+	system, messages := splitLeadingSystemMessage(messages)
 	out := []anthropic.MessageParam{}
 
 	appendMessage := func(role anthropic.MessageParamRole, blocks []anthropic.ContentBlockParamUnion) {
@@ -744,33 +744,13 @@ func buildAnthropicMessages(messages []legacyopenai.ChatCompletionMessage, repla
 		}
 	}
 
-	hasSeenTurn := false
 	for i := 0; i < len(messages); i++ {
 		m := messages[i]
 		switch m.Role {
-		case legacyopenai.ChatMessageRoleSystem:
-			text := messageText(m)
-			if text == "" {
-				continue
-			}
-			if !hasSeenTurn {
-				systemParts = append(systemParts, text)
-			} else {
-				// Mid-conversation system turns (compaction summaries, steering reminders)
-				// must not be hoisted into the top-level system prompt, which would corrupt
-				// the primary prompt-cache breakpoint. Emit as a chronological <system>...</system>
-				// block in a user message (merged with adjacent user messages to preserve alternating roles).
-				wrapped := fmt.Sprintf("<system>\n%s\n</system>", text)
-				appendMessage(anthropic.MessageParamRoleUser, []anthropic.ContentBlockParamUnion{
-					anthropic.NewTextBlock(wrapped),
-				})
-			}
 		case legacyopenai.ChatMessageRoleUser:
-			hasSeenTurn = true
 			blocks := anthropicBlocksFromMessage(m)
 			appendMessage(anthropic.MessageParamRoleUser, blocks)
 		case legacyopenai.ChatMessageRoleAssistant:
-			hasSeenTurn = true
 			blocks := []anthropic.ContentBlockParamUnion{}
 			// The turn's captured thinking blocks replay at the front of its own
 			// assistant message — on every request that still carries the turn —
@@ -808,7 +788,7 @@ func buildAnthropicMessages(messages []legacyopenai.ChatCompletionMessage, repla
 			appendMessage(anthropic.MessageParamRoleUser, blocks)
 		}
 	}
-	return strings.Join(systemParts, "\n\n"), out
+	return system, out
 }
 
 // markAnthropicPromptCacheBreakpoints places explicit prompt-cache breakpoints:
@@ -897,12 +877,9 @@ func setAnthropicBlockCacheControl(block anthropic.ContentBlockParamUnion, cc an
 }
 
 // anthropicOrderUserBlocks pins the Messages API rule that a message following
-// tool_use blocks must begin with its tool_result blocks. Merging a mid-turn
-// <system> reminder into the tool-result turn would otherwise leave
-// [text, tool_result] and the request is rejected with "…must begin with a
-// matching number of tool_result blocks". Already-ordered input is returned
-// untouched, and the partition is stable, so the request bytes stay identical
-// across agent steps.
+// tool_use blocks must begin with its tool_result blocks, even when adjacent
+// user messages are combined. The partition is stable and already-ordered
+// input is returned untouched.
 func anthropicOrderUserBlocks(blocks []anthropic.ContentBlockParamUnion) []anthropic.ContentBlockParamUnion {
 	seenOther := false
 	needsReorder := false

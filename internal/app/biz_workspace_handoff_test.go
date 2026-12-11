@@ -236,7 +236,7 @@ func TestWorkspaceHandoffBreakdownFollowsRequestBudget(t *testing.T) {
 
 	cfg.CustomPrompt = "x"
 	systemBytes := 0
-	for _, message := range a.buildSystemContextMessages("", cfg, nil) {
+	for _, message := range a.buildSessionPrefixMessages("", cfg, nil) {
 		systemBytes += len(message.Content)
 	}
 	// Leave room for the system context, but too little for the handoff.

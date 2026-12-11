@@ -16,8 +16,8 @@ import (
 )
 
 // turnNoticeKind is one kind of session state the model must hear about when it
-// changes mid-session. The system prompt and workspace map are frozen per
-// session for prompt-cache stability, so a change cannot go there; the first
+// changes mid-session. The automatic request context is frozen per session
+// for prompt-cache stability, so a change cannot go there; the first
 // user turn after the change carries a notice instead. Adding a new kind is one
 // entry in turnNoticeKinds and nothing else.
 type turnNoticeKind struct {
@@ -42,9 +42,8 @@ const turnNoticePrefix = "[ally-notice:"
 
 func turnNoticeMarker(id string) string { return turnNoticePrefix + id + "] " }
 
-// turnNoticeBaseline snapshots every kind's state at the moment the system
-// prompt is frozen, i.e. what the model was told there. It is stored alongside
-// the frozen prompt and dropped with it (refreshSessionPromptPrefix).
+// turnNoticeBaseline snapshots the state described by the frozen automatic
+// context. It is dropped with that snapshot (refreshSessionPromptPrefix).
 func turnNoticeBaseline(cfg ConfigState) map[string]string {
 	out := make(map[string]string, len(turnNoticeKinds))
 	for _, k := range turnNoticeKinds {

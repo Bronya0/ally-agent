@@ -35,7 +35,7 @@ func TestSubagentWorkspaceContext(t *testing.T) {
 			if tc.disableMap {
 				cfg.DisabledContext = []string{"workspace_map"}
 			}
-			_, err := a.executeDelegate(t.Context(), cfg, "test", AgentDelegateRequest{Task: "Check", Role: "reviewer", CleanContext: tc.clean, MaxSteps: 2})
+			_, err := a.executeDelegate(t.Context(), cfg, "test", AgentDelegateRequest{Task: "fixture delegated task", Role: "fixture-reviewer", CleanContext: tc.clean, MaxSteps: 2})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -43,13 +43,21 @@ func TestSubagentWorkspaceContext(t *testing.T) {
 			if len(requests) != 1 {
 				t.Fatalf("got %d model requests, want 1", len(requests))
 			}
-			var contents strings.Builder
-			for _, message := range requests[0].Messages {
-				contents.WriteString(message.Content)
+			messages := requests[0].Messages
+			if len(messages) < 3 || messages[0].Role != "system" || messages[1].Role != "user" || messages[2].Role != "user" {
+				t.Fatal("sub-agent should send one system, independent context, then its delegated task")
 			}
-			prompt := contents.String()
-			mustContain(t, prompt, "project rule")
-			mustContain(t, prompt, "custom rule")
+			prompt, task := messages[1].Content, messages[2].Content
+			for _, data := range []string{"project rule", "custom rule"} {
+				mustContain(t, prompt, data)
+				mustNotContain(t, messages[0].Content, data)
+				mustNotContain(t, task, data)
+			}
+			for _, data := range []string{"fixture-reviewer", "fixture delegated task"} {
+				mustContain(t, task, data)
+				mustNotContain(t, messages[0].Content, data)
+				mustNotContain(t, prompt, data)
+			}
 			mustNotContain(t, prompt, "workspace-file.go")
 			if got, want := strings.Contains(prompt, "source-dir/"), !tc.clean && !tc.disableMap; got != want {
 				t.Fatalf("directory presence = %t, want %t", got, want)

@@ -101,12 +101,12 @@ func contextLockNamespace(cfg ConfigState) string {
 // 助手消息里不再写空的思考字段）。指纹取的是改写**之前**的消息结构，所以这里量不到它——
 // 要抓它只能把手指挪到改写之后去量，而不是拿配置值当代理：代理指标一定会收错项。
 
-// fingerprintHead 计算头部指纹并返回头部消息条数：头部 = 开头的连续 system 消息 +
+// fingerprintHead 计算头部指纹并返回头部消息条数：头部 = 固定 system + 自动上下文 +
 // 工具清单。头加历史这两部分合起来就是供应商要缓存的全部内容：系统段、工具清单、
 // 按序排列的消息，别的一概不算。
 func fingerprintHead(messages []openai.ChatCompletionMessage, tools []openai.Tool) (int, string) {
 	head := sha256.New()
-	headCount := leadingSystemCount(messages)
+	headCount := leadingRequestPrefixCount(messages)
 	for i := 0; i < headCount; i++ {
 		writeFramedHash(head, []byte(messages[i].Role))
 		writeFramedHash(head, []byte(messages[i].Content))

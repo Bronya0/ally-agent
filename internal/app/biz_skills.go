@@ -367,7 +367,7 @@ func (a *App) handleSkillToolCall(cfg ConfigState, sessionID, skillName, skillAr
 	}
 	a.mu.Lock()
 	prefix := a.sessionRequestPrefixes[sessionID]
-	frozen := prefix != nil && prefix.prompt != nil
+	frozen := prefix != nil && prefix.context != nil
 	var skills []SkillDefinition
 	if frozen {
 		skills = prefix.skills

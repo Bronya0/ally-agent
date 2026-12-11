@@ -202,10 +202,9 @@ type contextMessage struct {
 	ToolCallID       string            `json:"tool_call_id,omitempty"`
 }
 
-// ExportSessionContext renders the context array the next request would send:
-// the session's system prompt snapshot, its saved history and the per-turn
-// notices. It goes through the same buildMessages path as a real request, so
-// what is exported is what the model would read, not the display transcript.
+// ExportSessionContext renders the assembled model context, not the display
+// transcript. It shares message assembly and role projection with requests,
+// before provider-specific formatting and run-only notices.
 func (a *App) ExportSessionContext(sessionID string, cfg ConfigState) (string, error) {
 	if err := a.ensureInitialized(); err != nil {
 		return "", err
@@ -213,7 +212,7 @@ func (a *App) ExportSessionContext(sessionID string, cfg ConfigState) (string, e
 	// The window's model list may lag the backend; a request resolves models
 	// from the backend copy too (see desktop send).
 	cfg.Models = nil
-	messages := a.buildMessages(ChatRequest{SessionID: sessionID}, cfg, a.listCachedSkillsForConfig(cfg))
+	messages := wireRequestMessages(a.buildMessages(ChatRequest{SessionID: sessionID}, cfg, a.listCachedSkillsForConfig(cfg)))
 	out := make([]contextMessage, 0, len(messages))
 	for _, m := range messages {
 		var content any = m.Content

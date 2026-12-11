@@ -31,17 +31,17 @@ func TestSkillToggleUsesThePromptSnapshot(t *testing.T) {
 	if err := a.DeactivateSkill("later"); err != nil {
 		t.Fatal(err)
 	}
-	prompt := a.sessionSystemPrompt("existing", a.config, a.listCachedSkillsForConfig(a.config))
+	prompt := a.buildSessionPrefixMessages("existing", a.config, a.listCachedSkillsForConfig(a.config))[1].Content
 	if err := a.DeactivateSkill("initial"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.enableSkill("later"); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.sessionSystemPrompt("existing", a.config, a.listCachedSkillsForConfig(a.config)); got != prompt {
+	if got := a.buildSessionPrefixMessages("existing", a.config, a.listCachedSkillsForConfig(a.config))[1].Content; got != prompt {
 		t.Fatal("toggling skills changed an existing prompt")
 	}
-	a.sessionSystemPrompt("fresh", a.config, a.listCachedSkillsForConfig(a.config))
+	a.buildSessionPrefixMessages("fresh", a.config, a.listCachedSkillsForConfig(a.config))
 	for _, tc := range []struct {
 		session, skill string
 		allowed        bool
@@ -66,13 +66,13 @@ func TestSkillListingFollowsSessionToolAvailability(t *testing.T) {
 	off := on.Clone()
 	off.DisabledTools = []string{"skill"}
 
-	preview := a.systemPromptPartsForBreakdown("existing", off, skills)
-	if strings.Contains(joinSystemPromptParts(preview), name) {
+	preview := a.sessionContextForPreview("existing", off, skills)
+	if strings.Contains(preview.text(""), name) {
 		t.Fatal("preview advertises a skill without its loader")
 	}
 	check := func(sessionID string, cfg ConfigState, available bool) {
 		t.Helper()
-		prompt := a.sessionSystemPrompt(sessionID, cfg, skills)
+		prompt := a.buildSessionPrefixMessages(sessionID, cfg, skills)[1].Content
 		ctx := withBuiltinToolAvailability(t.Context(), a.buildToolsForSession(sessionID, cfg))
 		toolAvailable := !builtinToolDisabled(ctx, cfg, "skill")
 		if strings.Contains(prompt, name) != available || toolAvailable != available {

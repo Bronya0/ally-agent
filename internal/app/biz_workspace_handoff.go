@@ -355,7 +355,7 @@ func withWorkspaceHandoff(ctx context.Context, messages []openai.ChatCompletionM
 	if content == "" {
 		return ctx, messages
 	}
-	at := leadingSystemCount(messages)
+	at := leadingRequestPrefixCount(messages)
 	wire := make([]openai.ChatCompletionMessage, 0, len(messages)+1)
 	wire = append(wire, messages[:at]...)
 	wire = append(wire, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: content})
