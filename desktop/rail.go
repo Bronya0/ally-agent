@@ -53,16 +53,15 @@ var baseModes = []modeItem{
 
 // railPrimaryModes keep rows of their own: the pages opened during a working
 // day. The rest open from a menu, so the rail does not grow a row per page.
-var railPrimaryModes = []string{"models", "ssh"}
+var railPrimaryModes = []string{"models", "ssh", "tasks"}
 
-// railModeGroups names the menus the remaining pages open from. The split is by
-// what a page is for: what the app can do, and what it has been doing.
+// railModeGroups names the menus the remaining pages open from: what the app
+// can do, and what it has been using its tokens on.
 var railModeGroups = []struct {
 	id, label, icon string
 	modes           []string
 }{
-	{"ability", "能力", "grid", []string{"skills", "mcp", "plugins"}},
-	{"run", "运行", "clock", []string{"tasks", "stats"}},
+	{"ability", "能力", "grid", []string{"skills", "mcp", "plugins", "stats"}},
 }
 
 func modeByID(id string) (modeItem, bool) {

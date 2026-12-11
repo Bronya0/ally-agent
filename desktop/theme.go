@@ -683,8 +683,11 @@ const (
 	appFontFamily = interFamily + ", system-ui"
 	// monoFontFamily draws code, diffs, terminals and line numbers. appFontFamily
 	// is proportional, so placing it first would leave code, tables and gutters
-	// misaligned by a glyph's width. Name the platform monospace faces ahead of
-	// it for CJK and whatever they lack: explicit fallbacks keep one cached
-	// lookup per run, where a bare "monospace" re-matches every run.
-	monoFontFamily = "Cascadia Mono, Consolas, SF Mono, Menlo, DejaVu Sans Mono, Liberation Mono, Courier New, " + appFontFamily
+	// misaligned by a glyph's width. Only faces every desktop ships are named:
+	// Consolas on Windows, Menlo on macOS, DejaVu Sans Mono and Liberation Mono
+	// on Linux, Courier New last. SF Mono is left out because macOS keeps it away
+	// from third-party apps, and Cascadia Mono because it arrives with Windows
+	// Terminal rather than the system. Explicit fallbacks keep one cached lookup
+	// per run, where a bare "monospace" re-matches every run.
+	monoFontFamily = "Consolas, Menlo, DejaVu Sans Mono, Liberation Mono, Courier New, " + appFontFamily
 )
