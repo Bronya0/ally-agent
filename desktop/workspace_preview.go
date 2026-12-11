@@ -25,6 +25,11 @@ import (
 )
 
 const maxMarkupPreviewBytes = 2 << 20
+
+// maxMarkdownPreviewBytes bounds a native Markdown preview. Parsing and building
+// its blocks costs about 0.3 s per 100 KiB and 7.8 s at 1.5 MiB, and it runs on
+// the UI thread when the pane is rebuilt, so the reading limit stays small.
+const maxMarkdownPreviewBytes = 256 << 10
 const maxDocumentPreviewHTML = 2 << 20
 
 var errMarkupPreviewLimit = errors.New("预览内容超过大小上限")
@@ -120,9 +125,31 @@ func documentHeadingSize(level int) float32 {
 
 // A Word preview draws the paragraphs the document package extracted: heading
 // levels and text, no markup, so it needs no web view.
-func (a *desktop) documentFilePreviewView(file *workspaceFile) {
+// documentPreviewScroll is the reading position of a document preview.
+func documentPreviewScroll(file *workspaceFile) *ui.ScrollState {
+	if file.PreviewScroll == nil {
+		file.PreviewScroll = ui.NewScrollState()
+	}
+	return file.PreviewScroll
+}
+
+// configureReadingMarkdownOnce configures the Markdown options only when what
+// they read changed: a rebuild of the pane is not a reason to rebuild them.
+func (a *desktop) configureReadingMarkdownOnce(file *workspaceFile) {
+	if file.MD == nil {
+		file.MD = a.readingMarkdownOptions("file-preview:" + file.Path)
+	}
+	key := fmt.Sprintf("%d/%t/%g/%g", a.prefs.Palette, a.currentPalette().dark, a.config.MessageFontSize, a.config.CodeFontSize)
+	if file.mdThemeKey == key {
+		return
+	}
+	a.configureReadingMarkdown(file.MD)
+	file.mdThemeKey = key
+}
+
+func (a *desktop) documentFilePreviewView(file *workspaceFile, suffix string) {
 	doc := file.Document
-	ui.Column().Key("file-preview-document").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+	ui.Column().Key("file-preview-document-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Padding(gapSection, padPage), s.Width(s.Fill)).Children(func() {
 			fieldNote(documentPreviewNote(doc), a.secondaryInk())
 		})
@@ -156,7 +183,8 @@ func (a *desktop) documentFilePreviewView(file *workspaceFile) {
 				}
 				ui.Text(text).Style(s.Width(s.Fill), s.LineHeight(1.6))
 			})
-		}).Key("file-preview-document-body").
+		}).Key("file-preview-document-body-"+suffix).
+			TrackScroll(documentPreviewScroll(file)).
 			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 	})
 }
@@ -311,16 +339,40 @@ func svgPreviewHTML(name, source string) (string, error) {
 	return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + html.EscapeString(filepath.Base(name)) + `</title><style>html,body{margin:0;min-height:100%;color-scheme:light dark;background:#fff}body{min-height:100vh;display:grid;place-items:center}svg{display:block;max-width:100%;max-height:100vh;width:auto;height:auto}@media(prefers-color-scheme:dark){html,body{background:#202020}}</style></head><body>` + source + `</body></html>`, nil
 }
 
-func (a *desktop) toggleWorkspaceFileMarkupPreview(file *workspaceFile) {
+// toggleWorkspaceFileMarkupPreview switches one pane's document between its
+// preview and its source. The pane repaints alone, unless the workspace's single
+// embedded preview moves, which the other panes must see too.
+func (a *desktop) toggleWorkspaceFileMarkupPreview(root string, group int, file *workspaceFile) {
 	if file == nil || file.Editor == nil || file.Editor.Buffer == nil {
 		return
 	}
+	state := a.editorStates[workspaceKey(root)]
+	before := editorPreviewOwnerOf(state)
 	file.MarkupPreview = !file.MarkupPreview
-	defer a.touchUI("active-file")
 	file.PreviewError = ""
 	if !file.MarkupPreview {
 		a.releaseFilePreview()
 	}
+	a.prepareWorkspacePreviewSelection(root, file, group)
+	if editorPreviewOwnerOf(state) != before {
+		a.touchUI("active-file")
+		return
+	}
+	a.touchUI(editorGroupRegion(root, group))
+}
+
+// editorPreviewOwner names which pane holds the workspace's embedded preview.
+type editorPreviewOwner struct {
+	set   bool
+	group int
+	file  string
+}
+
+func editorPreviewOwnerOf(state *workspaceEditorState) editorPreviewOwner {
+	if state == nil {
+		return editorPreviewOwner{}
+	}
+	return editorPreviewOwner{state.PreviewGroupSet, state.PreviewGroup, state.PreviewFile}
 }
 
 func workspaceFilePreviewHTML(file *workspaceFile) (string, error) {
@@ -343,51 +395,42 @@ func workspaceFilePreviewHTML(file *workspaceFile) (string, error) {
 	return "", fmt.Errorf("%s", locales.Text("此文件类型没有 WebView 预览"))
 }
 
-func markdownPreviewSource(box ui.Element, file *workspaceFile) string {
+// markdownPreviewSource is the text a Markdown preview shows. It is copied only
+// when the buffer changed: rebuilding the pane re-reads the same text.
+func markdownPreviewSource(file *workspaceFile) string {
 	if file.Editor == nil || file.Editor.Buffer == nil {
 		return ""
 	}
-	type sourceCache struct {
-		// buffer identifies which file the text came from: two files opened in
-		// turn share this element and can both sit at version 1, so the version
-		// alone would keep showing the previous file's text.
-		buffer  *editor.Buffer
-		version uint64
-		text    string
-	}
-	// The view runs every frame; the buffer only changes while the editor shows.
-
-	cache := new(func() sourceCache { return sourceCache{} }())
-	if cache == nil {
-		return ""
-	}
 	buffer := file.Editor.Buffer
-	if version := buffer.Version(); cache.buffer != buffer || cache.version != version {
-		cache.buffer, cache.version, cache.text = buffer, version, buffer.String()
+	// Two files opened in turn can both sit at version 1, so the buffer is part
+	// of the identity, not the version alone.
+	if file.mdSourceBuffer != buffer || file.mdSourceVersion != buffer.Version() {
+		file.mdSourceBuffer, file.mdSourceVersion, file.mdSourceText = buffer, buffer.Version(), buffer.String()
 	}
-	return cache.text
+	return file.mdSourceText
 }
 
 // A markdown preview draws in the window: no web view, no HTML round trip, so
 // it keeps the app theme and works where WebView2 is missing.
-func (a *desktop) markdownFilePreviewView(file *workspaceFile) {
-	scroll := ui.ScrollView().Key("file-preview-markdown").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
-	source := markdownPreviewSource(scroll, file)
+func (a *desktop) markdownFilePreviewView(file *workspaceFile, suffix string) {
+	if file.PreviewScroll == nil {
+		file.PreviewScroll = ui.NewScrollState()
+	}
+	scroll := ui.ScrollView().Key("file-preview-markdown-"+suffix).TrackScroll(file.PreviewScroll).
+		Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+	source := markdownPreviewSource(file)
 
-	if len(source) > maxMarkupPreviewBytes {
-		ui.Box().Key("file-preview-markdown-limit").Style(s.Grow(1), s.MinHeight(0), s.Padding(padPage), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			fieldNote(locales.Text("Markdown 预览超过 2 MB 限制，可用“系统打开”查看全文。"), a.secondaryInk())
+	if len(source) > maxMarkdownPreviewBytes {
+		ui.Box().Key("file-preview-markdown-limit-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Padding(padPage), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			fieldNote(fmt.Sprintf(locales.Text("Markdown 预览超过 %d KiB 限制，可用“系统打开”查看全文。"), maxMarkdownPreviewBytes>>10), a.secondaryInk())
 		})
 		return
 	}
-	if file.MD == nil {
-		file.MD = a.readingMarkdownOptions("file-preview:" + file.Path)
-	}
-	a.configureReadingMarkdown(file.MD)
+	a.configureReadingMarkdownOnce(file)
 	scroll.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(padPage)).Children(func() {
 
-			markdown.View(source, file.MD).Key("file-preview-markdown-body").Style(s.Width(s.Fill)).Style(s.MinWidth(0))
+			markdown.View(source, file.MD).Key("file-preview-markdown-body-" + suffix).Style(s.Width(s.Fill)).Style(s.MinWidth(0))
 		})
 	})
 }
@@ -475,7 +518,7 @@ func (l *workspacePreviewLifecycle) schedule(
 	visible func() bool,
 	create func() (workspacePreviewSurface, error),
 	load func(workspacePreviewSurface) error,
-	fail func(error),
+	complete func(error),
 ) {
 	if l.scheduled != nil {
 		if l.scheduled.key == key && l.scheduled.autoplay == autoplay {
@@ -494,9 +537,7 @@ func (l *workspacePreviewLifecycle) schedule(
 			if !visible() {
 				return
 			}
-			if err := l.mount(request.key, request.autoplay, create, load); err != nil {
-				fail(err)
-			}
+			complete(l.mount(request.key, request.autoplay, create, load))
 		})
 	})
 }
@@ -578,6 +619,18 @@ func (l *workspacePreviewLifecycle) mountVideo(key string, autoplay bool, create
 	return nil
 }
 
+func (l *workspacePreviewLifecycle) releaseVideo(key string) {
+	workspace, _, _ := strings.Cut(key, "\x00")
+	entry := l.videos[workspace]
+	if entry == nil || entry.key != key {
+		return
+	}
+	if entry.surface != nil && !entry.surface.IsDestroyed() {
+		entry.surface.Destroy()
+	}
+	delete(l.videos, workspace)
+}
+
 func (l *workspacePreviewLifecycle) mountedEntryFor(key string) *mountedWorkspacePreview {
 	workspace, _, _ := strings.Cut(key, "\x00")
 	mounted := l.mounted[workspace]
@@ -646,6 +699,33 @@ func (l *workspacePreviewLifecycle) suspendMounted(workspace, path string) {
 	}
 }
 
+// Keep the requested surface usable while retiring any other preview kind.
+func (l *workspacePreviewLifecycle) suspendMountedExcept(workspace, path string) {
+	workspace = workspaceKey(workspace)
+	keepKey := workspace + "\x00" + normalizeExplorerPath(path)
+	if path == "" {
+		keepKey = ""
+	}
+	if video := l.videos[workspace]; video != nil && !video.stale && video.key != keepKey {
+		video.stale = true
+		if video.surface != nil && !video.surface.IsDestroyed() {
+			video.surface.Reset()
+		}
+	}
+	mounted := l.mounted[workspace]
+	if mounted == nil || mounted.key == keepKey {
+		return
+	}
+	retain := l.retainedImageFor(workspace+"\x00"+normalizeExplorerPath(path)) != nil
+	if mounted.stale && (!mounted.retainingImage || retain) {
+		return
+	}
+	mounted.stale, mounted.retainingImage = true, retain
+	if !retain && mounted.surface != nil && !mounted.surface.IsDestroyed() {
+		mounted.surface.Reset()
+	}
+}
+
 func (l *workspacePreviewLifecycle) cancelScheduled() {
 	if l.scheduled == nil {
 		return
@@ -677,9 +757,7 @@ func (l *workspacePreviewLifecycle) cancelScheduledWorkspace(workspace string) {
 
 func (l *workspacePreviewLifecycle) releaseWorkspace(workspace string) {
 	key := workspaceKey(workspace)
-	if l.pending != nil && l.pending.workspace == key {
-		l.cancelLoad(key)
-	}
+	l.cancelLoad(key)
 	l.cancelScheduledWorkspace(key)
 	l.releaseMountedWorkspace(key)
 }
@@ -691,18 +769,22 @@ func (l *workspacePreviewLifecycle) release() {
 }
 
 func (a *desktop) workspaceFilePreviewKey(file *workspaceFile) string {
-	if file == nil {
-		return ""
-	}
 	tab := a.current()
 	if tab == nil {
 		return ""
 	}
-	return workspaceKey(tab.Workspace) + "\x00" + normalizeExplorerPath(file.Path)
+	return workspaceFilePreviewKeyFor(tab.Workspace, file)
 }
 
-func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile) {
-	if a.win == nil || a.closing || a.mainWindowHidden || a.win.IsMinimized() || !a.explorer || a.filesF.InfoOpen.Peek() || a.page != "chat" || file == nil || file.PreviewError != "" || a.activeFile() != file {
+func workspaceFilePreviewKeyFor(root string, file *workspaceFile) string {
+	if file == nil || root == "" {
+		return ""
+	}
+	return workspaceKey(root) + "\x00" + normalizeExplorerPath(file.Path)
+}
+
+func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, root string, group int) {
+	if a.win == nil || a.closing || a.mainWindowHidden || a.win.IsMinimized() || !a.explorer || a.filesF.InfoOpen.Peek() || a.page != "chat" || file == nil || file.PreviewError != "" || !a.workspacePreviewFileAllowed(root, file, group) {
 		return
 	}
 	// Markdown and Word previews draw in the window, so they never own a web view.
@@ -724,7 +806,7 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile) {
 	a.workspacePreview.schedule(a.win.Update, key, autoplay,
 		func() bool {
 			return !a.closing && !a.mainWindowHidden && !a.win.IsMinimized() && a.explorer && !a.filesF.InfoOpen.Peek() && a.page == "chat" &&
-				a.activeFile() == file &&
+				a.workspacePreviewFileAllowed(root, file, group) &&
 				(file.PreviewPath != "" || file.PreviewHTML != "" || file.Document != nil || file.MarkupPreview)
 		},
 		func() (workspacePreviewSurface, error) {
@@ -783,14 +865,20 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile) {
 			}
 			return nil
 		},
-		func(err error) { file.PreviewError = err.Error() },
+		func(err error) {
+			file.PreviewError = ""
+			if err != nil {
+				file.PreviewError = err.Error()
+			}
+			a.touchUI(editorGroupRegion(root, group))
+		},
 	)
 }
 func (a *desktop) watchWorkspacePreviewFailure(surface *nativePreview, file *workspaceFile, key string) {
 	surface.onFailure = func(err error) {
 		workspace, _, _ := strings.Cut(key, "\x00")
 		mounted := a.workspacePreview.mountedEntryFor(key)
-		if a.closing || a.workspaceFiles[workspace] != file || mounted == nil || mounted.surface != surface {
+		if a.closing || !a.workspaceFileCurrent(workspace, file) || mounted == nil || mounted.surface != surface {
 			return
 		}
 		file.PreviewError = err.Error()
@@ -818,17 +906,24 @@ func (a *desktop) hideFilePreview() {
 	a.workspacePreview.cancelScheduled()
 }
 
-func (a *desktop) workspaceFilePreviewView(file *workspaceFile) {
+// panePreviewKey identifies one pane's document, so two panes showing a preview
+// never share element keys.
+func panePreviewKey(root string, group int, file *workspaceFile) string {
+	return fmt.Sprintf("%s-%d-%s", workspaceKey(root), group, editorDocumentKey(file.Path))
+}
+
+func (a *desktop) workspaceFilePreviewView(file *workspaceFile, root string, group int) {
+	suffix := panePreviewKey(root, group, file)
 	switch workspaceFileKindForPath(file.Path) {
 	case workspaceFileMarkdown:
-		a.markdownFilePreviewView(file)
+		a.markdownFilePreviewView(file, suffix)
 		return
 	case workspaceFileDocument:
-		a.documentFilePreviewView(file)
+		a.documentFilePreviewView(file, suffix)
 		return
 	}
-	a.requestWorkspaceFilePreview(file)
-	key := a.workspaceFilePreviewKey(file)
+	a.requestWorkspaceFilePreview(file, root, group)
+	key := workspaceFilePreviewKeyFor(root, file)
 	surface := a.workspacePreview.mountedFor(key)
 	if surface == nil {
 		surface = a.workspacePreview.retainedImageFor(key)
@@ -842,7 +937,7 @@ func (a *desktop) workspaceFilePreviewView(file *workspaceFile) {
 		ui.WebView(surface.Native()).Key("workspace-file-preview").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 		return
 	}
-	ui.Box().Key("workspace-file-preview-loading").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+	ui.Box().Key("workspace-file-preview-loading-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Align(s.Center), s.Gap(gapField)).Children(func() {
 			ui.Spinner().Key("workspace-file-preview-spinner").Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.Accent))
 

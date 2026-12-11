@@ -1,98 +1,166 @@
-2026-10-28 | ui | high | Loop 每帧重建，改只重绘 | desktop/uikit/motion.go | .ally/lessons/mygo-anim.md
-2026-10-28 | ui | high | Draw 内请求动画仍重建整窗 | desktop/rail.go | .ally/lessons/mygo-petals.md
-2026-10-28 | ui | medium | 位图动画用绘制级调度 | desktop/native_assets.go | .ally/lessons/mygo-avatar.md
-2026-10-28 | ui | medium | 限高弹层只滚内容，按钮不收缩 | desktop/composer.go | .ally/lessons/mygo-popover.md
-2026-10-28 | explorer | medium | 全文转字符串按版本缓存 | desktop/page_explorer.go | .ally/lessons/mygo-view-alloc.md
-2026-10-28 | tools | low | 展开卡每帧格式化大 JSON | desktop/tool_cards.go | .ally/lessons/mygo-toolcard-json.md
-2026-10-28 | models | medium | 拉取结果必须绑定下拉选项 | desktop/page_models.go | .ally/lessons/mygo-select.md
-2026-10-28 | explorer | high | 根节点可选中会截获右键 | desktop/page_explorer.go | .ally/lessons/mygo-rightclick.md
-2026-10-28 | chat | high | 压缩改历史须同步列表和占用 | desktop/compact.go | .ally/lessons/mygo-compact-ui.md
-2026-10-28 | tools | medium | 未知工具不能默认标成 MCP | desktop/tool_details.go | .ally/lessons/mygo-tool-verb.md
-2026-10-28 | ui | medium | 选中颜色在绘制前传入 | desktop/widgets.go | .ally/lessons/mygo-selected.md
-2026-10-28 | attachments | medium | 小体积大图也要按像素缩放 | desktop/attachments.go | .ally/lessons/mygo-imgsize.md
-2026-10-29 | theme | medium | 次级文字色不能用框架占位色 | desktop/theme.go | .ally/lessons/mygo-ink.md
-2026-10-29 | build | medium | 脚本改 Go 文件须保留 LF | scripts/i18n.go | .ally/lessons/mygo-crlf.md
-2026-10-29 | chat | medium | 恢复历史后设跟随到底 | desktop/page_chat.go | .ally/lessons/mygo-restore.md
-2026-10-29 | ui | medium | 普通滚轮转横向须跟踪滚动 | desktop/widgets.go | .ally/lessons/mygo-wheel.md
-2026-10-29 | ui | medium | 拖动事件别抢窗口拖拽 | desktop/header.go | .ally/lessons/mygo-interactive.md
-2026-10-29 | ui | medium | 折叠按钮标签只画一次 | desktop/widgets.go | .ally/lessons/mygo-caret.md
-2026-10-29 | attachments | medium | 忙碌时允许添加下一轮附件 | desktop/attachments.go | .ally/lessons/mygo-paste.md
-2026-10-30 | chat | medium | 菜单触发器失去悬停不能卸载 | desktop/page_chat.go | .ally/lessons/mygo-hover-menu.md
-2026-10-30 | ui | medium | 原生菜单裁字时用统一菜单 | desktop/uikit/menu.go | .ally/lessons/mygo-menu-clip.md
-2026-10-30 | workspace | high | 附加根目录须随每轮授权发送 | desktop/composer.go | .ally/lessons/session-roots.md
-2026-10-30 | ssh | high | 授权草稿按稳定 ID 和工作区提交 | desktop/page_ssh.go | .ally/lessons/ssh-auth-id.md
-2026-10-31 | settings | medium | 输入换行只在存盘时归一化 | desktop/page_settings.go | .ally/lessons/mygo-render-bind.md
-2026-10-30 | tools | high | 工具结果在入口解析一次 | desktop/tool_cards.go | .ally/lessons/result-json.md
-2026-10-30 | preview | high | 预览换页或销毁须释放旧正文 | desktop/preview_documents.go | .ally/lessons/preview-body.md
-2026-10-30 | ui | medium | 失焦暂停也不延长通知有效期 | desktop/notification_deadlines.go | .ally/lessons/toast-wall-time.md
-2026-10-30 | preview | medium | 深色用显式变量，导出已渲染 SVG | desktop/mermaid_preview.go | .ally/lessons/mermaid-dark-export.md
-2026-10-30 | tools | medium | 展示文案过长裁剪，不拒整次调用 | internal/app/app.go | .ally/lessons/display-bound.md
-2026-10-30 | tools | medium | 工具派生数据局部复用，折叠重置 | desktop/tool_render_memo.go | .ally/lessons/tool-render-memo.md
-2026-10-30 | context | high | 裁剪前后用同口径重算占用 | internal/app/biz_compact_fast.go | .ally/lessons/compact-tokens.md
-2026-10-30 | ui | medium | 列内按钮默认不拉满宽度 | desktop/uikit/semantic.go | .ally/lessons/action-width.md
-2026-10-30 | tools | medium | 字段格式化一次，区分分配和存活堆 | desktop/tool_resources.go | .ally/lessons/render-alloc.md
-2026-11-13 | chat | medium | 跳转前不能清构建区间 | desktop/page_chat.go | .ally/lessons/chat-built-range.md
-2026-10-30 | ui | medium | 说明标签不拉满，避免提示偏移 | desktop/page_settings.go | .ally/lessons/tooltip-anchor-width.md
-2026-11-01 | tools | medium | Python stdin 源码显式声明 UTF-8 | internal/app/biz_prompt.go | .ally/lessons/py-stdin-src.md
-2026-11-01 | chat | medium | 分页和绘制共用消息行清单 | desktop/transcript_rows.go | .ally/lessons/row-owner.md
-2026-11-01 | tools | high | 渲染不重析工具参数和结果 | desktop/tool_cards.go | .ally/lessons/render-parse.md
-2026-11-01 | schema | medium | 无引用时不重建 schema 树 | internal/tools/schemautil/schemautil.go | .ally/lessons/deref-copy.md
-2026-11-01 | schema | high | 请求改 schema 前须私有副本 | internal/app/prov_adapter_responses.go | .ally/lessons/schema-share.md
-2026-11-01 | tools | medium | 折叠即释放行和派生缓存 | desktop/tool_cards.go | .ally/lessons/collapse-alloc.md
-2026-11-02 | models | medium | 思考强度要保存到模型条目 | desktop/composer.go | .ally/lessons/composer-reasoning.md
-2026-11-02 | models | medium | 悬停菜单只建当前浮层 | desktop/composer.go | .ally/lessons/menu-tree.md
-2026-11-02 | config | medium | 复述审查前核对后端归一化 | internal/app/biz_config_state.go | .ally/lessons/review-verify.md
-2026-11-03 | tasks | medium | 回到最新要真改滚动位置 | desktop/page_tasks.go | .ally/lessons/log-scroll-track.md
-2026-11-03 | tools | medium | 流式短卡别套固定高度 | desktop/tool_cards.go | .ally/lessons/stream-fixed-height.md
-2026-11-02 | attachments | medium | 丢弃在途图片结果要标记补载 | desktop/attachments.go | .ally/lessons/image-restore.md
-2026-11-02 | chat | medium | 分段清思考计数，同包合并发出 | desktop/events.go | .ally/lessons/thinking-phase.md
-2026-11-03 | preview | medium | 异步协议加载拖慢切页 | desktop/preview_lifecycle.go | .ally/lessons/preview-loadurl.md
-2026-11-03 | theme | high | 中文正文避免泛型字体回退 | desktop/theme.go | .ally/lessons/mono-generic-font.md
-2026-11-03 | voice | medium | ASR 端点按模型选，音频用 data URI | internal/app/biz_voice.go | .ally/lessons/asr-route.md
-2026-11-03 | ui | medium | 纯重绘帧不建无障碍树 | go.mod | .ally/lessons/access-frames.md
-2026-11-03 | ui | medium | 复用无障碍数组须避免切片别名 | go.mod | .ally/lessons/access-buffer.md
-2026-11-03 | chat | medium | 流式首字使行变非空也要升版本 | desktop/transcript_rows.go | .ally/lessons/history-memo.md
-2026-11-03 | ui | medium | 悬停动效别触发整窗重建 | desktop/uikit/motion.go | .ally/lessons/hover-animate.md
-2026-11-03 | tools | medium | 渲染不格式化整个 map | desktop/tool_details.go | .ally/lessons/fmt-map-render.md
-2026-11-03 | ui | medium | 改键生成方式也要保持键值 | desktop/widgets.go | .ally/lessons/widget-key.md
-2026-11-03 | protocol | medium | 避免同一请求反复编解码 | internal/app/prov_reasoning.go | .ally/lessons/request-json.md
-2026-11-03 | stats | medium | 定时全量重写日统计会放大开销 | internal/app/biz_stats.go | .ally/lessons/stats-full-rewrite.md
-2026-11-03 | voice | high | 听写只返回正文，不拼占位文案 | internal/app/biz_voice.go | .ally/lessons/voice-plain-text.md
-2026-11-03 | voice | medium | 导入和前后端共用协议默认值 | desktop/voice_models_io.go | .ally/lessons/voice-defaults.md
-2026-11-03 | settings | medium | 偏好改动也要纳入保存判断 | desktop/page_settings.go | .ally/lessons/prefs-dirty.md
-2026-11-04 | memory | medium | 内存回收只低频按需触发 | desktop/memory_tidy.go | .ally/lessons/memory-tidy.md
-2026-11-06 | chat | high | 新会话首帧前初始化并列 map | desktop/page_chat.go | .ally/lessons/md-options-maps.md
-2026-11-05 | agents | high | 先持久化协作消息再确认 | internal/app/orch_blackboard.go | .ally/lessons/blackboard-history.md
-2026-11-05 | agents | high | 子代理已完成必须有报告 | internal/app/orch_subagent.go | .ally/lessons/blackboard-report.md
-2026-11-05 | agents | high | 行内标记未闭合不能吞后续消息 | internal/blackboard/protocol.go | .ally/lessons/blackboard-lexer.md
-2026-11-05 | chat | medium | 旧消息持有字符串时别重用缓冲 | desktop/events.go | .ally/lessons/stream-builder.md
-2026-11-05 | ui | medium | 按钮命中区和图标大小分开设 | desktop/uikit/button.go | .ally/lessons/icon-hitbox.md
-2026-11-07 | ui | medium | Esc 后原位重入须能再展开 | desktop/uikit/README.md | .ally/lessons/menu-reentry.md
-2026-11-07 | ui | medium | 菜单用触发器最终禁用状态 | desktop/uikit/menu_button.go | .ally/lessons/menu-lock.md
-2026-11-07 | preview | medium | 复用换页校验 token 并清旧正文 | desktop/workspace_media.go | .ally/lessons/preview-reuse.md
-2026-11-07 | plugins | high | 卸载等待旧存储写回，校验版本 | resources/plugin/pluginHost.mjs | .ally/lessons/plugin-retire.md
-2026-11-07 | memory | medium | 已排队的计时回调也要验版本 | desktop/memory_tidy.go | .ally/lessons/timer-dispatch.md
-2026-11-07 | chat | medium | 先确认真到底再恢复跟随 | desktop/page_chat.go | .ally/lessons/chat-wheel.md
-2026-11-07 | chat | medium | 裁剪恢复卡片不能硬写成功 | desktop/compact.go | .ally/lessons/compact-outcome.md
-2026-11-09 | models | medium | 下拉用后端规范值作选项和判断 | desktop/model_config.go | .ally/lessons/ui-enum-alias.md
-2026-11-11 | logging | medium | GUI 诊断写应用日志而非 stderr | internal/app/infra_log.go | .ally/lessons/log-stderr.md
-2026-11-12 | preview | medium | 低清缩略图预览须按原图解码 | desktop/image_preview.go | .ally/lessons/preview-size.md
-2026-11-13 | chat | medium | 折叠留位要量元素位置并暂停跟随 | desktop/page_chat.go | .ally/lessons/hold-place.md
-2026-11-13 | chat | medium | 拖滚动条到底也要恢复跟随 | desktop/page_chat.go | .ally/lessons/follow-resume.md
-2026-11-13 | explorer | medium | 只展开的目录才按需读盘 | desktop/page_explorer.go | .ally/lessons/outline-children.md
-2026-11-13 | explorer | medium | 自绘文件树需处理默认行样式 | desktop/page_explorer.go | .ally/lessons/outline-style.md
-2026-11-13 | tools | medium | 访达启动的工具探测走统一入口 | internal/app/orch_validation.go | .ally/lessons/gui-path.md
-2026-11-14 | tools | medium | 工具报错带错误码和下一步 | internal/app/app.go | .ally/lessons/tool-error.md
-2026-11-14 | chat | medium | 提问控件键包含提问批次 ID | desktop/page_chat.go | .ally/lessons/ask-key.md
-2026-11-14 | chat | medium | 侧栏切换后旧聊天滚动偏移失效 | desktop/page_chat.go | .ally/lessons/explorer-toggle.md
-2026-11-16 | tools | medium | 缺 node 时可用 HBuilderX 自带版本 | internal/app/orch_validation.go | .ally/lessons/no-node.md
-2026-11-18 | session | medium | 批删只移除后端确认成功的项 | desktop/rail.go | .ally/lessons/batch-forget.md
-2026-11-18 | workspace | medium | 最后一个标签关闭才清共享沙箱 | desktop/header.go | .ally/lessons/temp-ws-shared.md
-2026-11-20 | build | high | 删疑似死代码前先跨平台构建 | scripts/build-all.sh | .ally/lessons/deadcode-scan.md
-2026-11-21 | tools | medium | 解码和文件错误别直接回裸 err | internal/app/app.go | .ally/lessons/tool-err-exit.md
-2026-11-22 | context | high | 裁剪成功须成套刷新提示词快照 | internal/app/biz_context.go | .ally/lessons/compact-prefix.md
-2026-11-22 | context | medium | 请求入口约束自动上下文总量 | internal/app/biz_context_budget.go | .ally/lessons/auto-context.md
-2026-11-29 | build | medium | 交互 shell 凭据非交互进程不可见 | scripts/release.py | .ally/lessons/cred-env.md
-2026-12-09 | ui | medium | 菜单提示别遮上一行，改副标题或右侧 | desktop/header.go | .ally/lessons/menu-tooltip.md
-2026-12-09 | ui | medium | 固定菜单头尾，仅列表滚动 | desktop/widgets.go | .ally/lessons/menu-scroll.md
-2026-12-11 | ui | medium | 按本机已装字体命名 → 只用系统自带与内置 Inter | desktop/theme.go | .ally/lessons/font-bundled-only.md
+# LESSONS — Ally Native (mygo)
+
+一行一条：`[tag] YYYY-MM-DD <高危|中危> 触发条件 → 后果/正解。@文件`，整行 120 字符内。
+
+[mygo-anim] 2026-10-28 高危 循环动画用 Element.Loop：每帧重建整个界面（60帧57次）。改 Draw+AnimationFrameRate。@desktop
+
+[mygo-petals] 2026-10-28 高危 Draw 里再调 AnimationFrame 等于没改，装饰层仍每帧重建整窗。@desktop/rail.go
+
+[mygo-avatar] 2026-10-28 中危 逐帧动画用 c.After 推进也是每秒十几次整窗重建；位图改 Draw+p.After。@desktop/native_assets.go
+
+[mygo-popover] 2026-10-28 中危 弹层有高度上限时内容把按钮挤出框外甚至压成0高；明细 Scroll，按钮 Shrink(0)。@desktop/composer.go
+
+[mygo-view-alloc] 2026-10-28 中危 视图里每帧调 Buffer.String 取全文：有动画时等于每帧复制整个文件。按 Version() 缓存。@desktop/page_explorer.go
+
+[mygo-toolcard-json] 2026-10-28 低危 展开的工具卡每帧 json.MarshalIndent 一遍结果（大结果约0.5ms/帧）；暂留，真卡再加缓存。@desktop/tool_cards.go
+
+[mygo-select] 2026-10-28 中危 取回的列表只写进 state 不给控件当选项，用户看到“拉取成功”却无处可选，以为下拉坏了。@desktop/page_models.go
+
+[mygo-rightclick] 2026-10-28 高危 窗口根 Selectable() 会抢走全部右键，控件 RightClicked 永不触发；局部右键菜单的容器要 Unselectable()。@desktop/page_explorer.go
+
+[mygo-compact-ui] 2026-10-28 高危 后端改写历史（压缩）时前端不跟着换消息列表：transcript 与底部占用跟真实历史分叉，还照旧落盘。@desktop/compact.go
+
+[mygo-tool-verb] 2026-10-28 中危 toolActionVerb 未登记名字的兜底返回 "Called MCP"，read/grep 不折叠就全被叫成 MCP 调用。@desktop/tool_details.go
+
+[mygo-selected] 2026-10-28 中危 flat()/iconButton 之后改 TextColor 无效（标签、图标已画）：选中态与主题色全失效。@desktop/widgets.go
+
+[mygo-imgsize] 2026-10-28 中危 只按字节上限决定图片直传：PNG 截图几 kB 却有 3000px，模型白付 token；按像素边重编码，透明图先铺白。@desktop/attachments.go
+
+[mygo-ink] 2026-10-29 中危 Theme.TextMuted 只给框架画占位；次要文字必须传 uikit.SecondaryInk，否则两者一起变淡。@desktop/theme.go
+
+[mygo-crlf] 2026-10-29 中危 Python 脚本写 Go 文件默认转 CRLF，gofmt 会把整文件报未格式化；写时用 newline=""。@desktop
+
+[mygo-restore] 2026-10-29 中危 从外部灌入历史后没设 FollowPending：Y=0 就是开头，恢复会话停在最旧消息。@desktop/page_chat.go
+
+[mygo-wheel] 2026-10-29 中危 ScrollHorizontal 只吃 Shift+滚轮，纯横向容器普通滚轮无效；TrackScroll 后把 DY 转成 X。@desktop/widgets.go
+
+[mygo-interactive] 2026-10-29 中危 Dragged() 会让元素变 interactive，放在 DragWindow 区会抢走窗口拖拽，只在按钮上采集。@desktop/uikit
+
+[mygo-caret] 2026-10-29 中危 ButtonBase.Label 不画字、flat/cardFlat 画；同一文字再 ui.Text 一遍即“详情 详情 ⌄”，带箭头只用 disclosure()。@desktop/widgets.go
+
+[mygo-paste] 2026-10-29 中危 运行中拦下附件粘贴/拖拽且不提示：用户以为输入框坏了；pending 附件属下一轮，应允许添加。@desktop/attachments.go
+
+[mygo-hover-menu] 2026-10-30 中危 悬停才渲染的行里挂 popover：指针移到浮层行失焦、控件被删，菜单跟着消失点不到；改常驻+Opacity/Disabled。@desktop/page_chat.go
+
+[mygo-menu-clip] 2026-10-30 中危 原生菜单末字裁切：应用菜单统一走 uikit.ContextMenu，测长中文和快捷键。@desktop/uikit/menu.go
+
+[session-roots] 2026-10-30 高危 附加目录只改界面会被新轮配置清空；发布后显示并随 chatConfig 携带，每轮刷新授权。@desktop/composer.go
+
+[ssh-auth-id] 2026-10-30 高危 SSH 授权草稿按节点 ID 为键，加载完成且工作区匹配才提交，失败回滚。@desktop/page_ssh.go
+
+[mygo-render-bind] 2026-10-31 中危 渲染期重写输入框绑定变量会抹掉当帧换行，像按键失灵；只在存盘归一。@desktop/page_settings.go
+
+[memory-render-json] 2026-10-30 高危 每帧解析工具结果并复制封装，64KB 单次约 132KB；入口解析一次，渲染只读结构体。@desktop/tool_cards.go
+
+[preview-document-life] 2026-10-30 高危 预览销毁后 LoadHTML 仍留大正文；改可撤销协议 URL，换页/销毁删正文。@desktop/preview_documents.go
+
+[toast-wall-time] 2026-10-30 中危 Toast 失焦/悬停暂停；全局提示按实际时间截止，过期队列不重播。@desktop/notification_deadlines.go
+
+[mermaid-dark-export] 2026-10-30 中危 内置 dark 主题偏灰，改 base 加显式彩色变量；SVG 从已渲染 DOM 导出。@desktop/mermaid_preview.go
+
+[display-bound] 2026-10-30 中危 suggest/ask 展示文案用 maxLength 硬校验，超两字整次失败丢 chips；改为裁剪。@internal/app/app.go
+
+[tool-render-memo] 2026-10-30 中危 参数与 diff 派生行按控件局部状态复用，不做全局无界缓存；卡展开/收起须重置展开量。@desktop/tool_render_memo.go
+
+[compact-token-basis] 2026-10-30 高危 本地裁剪使实测锚点失效，前后须同一估算口径；liveBreakdown 要同步重建。@internal/app/biz_compact_fast.go
+
+[action-intrinsic-width] 2026-10-30 中危 Column 默认 stretch 会拉满未设宽按钮；actionParts 默认 AlignSelf(Start)。@desktop/uikit/semantic.go
+
+[render-small-allocations] 2026-10-30 中危 字段名表收口静态表，字段值每帧只格式化一次；累计分配不等于存活堆。@desktop/tool_resources.go
+
+[chat-built-range] 2026-11-13 中危 帧内先重置 st.built 再让搜索揭示/提示跳转读它，它们永远当行没建，跳转卡死。@desktop/page_chat.go
+
+[tooltip-anchor-width] 2026-10-30 中危 Column 里 Text 可被拉成整行，Tooltip 按锚点定位会飘到页面中央；说明标签用 AlignSelf(Start)。@desktop/page_settings.go
+
+[py-stdin-src] 2026-11-01 中危 把含中文的 py 脚本经 stdin 喂 python3.9：按块解码，中文跨块即报 Non-UTF-8；首行补 coding cookie。@internal/app
+
+[transcript-row-owner] 2026-11-01 中危 谁画这条消息只能由 transcriptRows 一处定；渲染与分页各自判一次，空行就会照旧吃列间距。@desktop/transcript_rows.go
+
+[render-parse] 2026-11-01 高危 渲染期每帧重新解析工具参数/结果，被帧数放大成 GC 压力；派生值挂 ui.Local memo，读同一份 JSON。@desktop/tool_cards.go
+
+[deref-copy] 2026-11-01 中危 cloneMap 后 resolveNode 无条件重建全树，无 $ref 时白拷一遍；按 hasAnyRef 跳过。@internal/tools/schemautil
+
+[schema-map-shared] 2026-11-01 高危 schemautil.Map 的返回值会被 responses 适配器写入 strict/description，禁止返回共享的冻结清单。@internal/app/prov_adapter_responses.go
+
+[collapse-alloc] 2026-11-01 中危 折叠态仍分配行结构与派生缓存，长对话里每组常驻；折叠即释放。@desktop/tool_cards.go
+
+[composer-reasoning] 2026-11-02 中危 输入框改的思考强度只写 Tab：会话快照无模型字段、重启从模型配置读→静默回退；改模型条目并保存。@desktop/composer.go
+
+[menu-tree] 2026-11-02 中危 悬停浮层别改成点击折叠（用户要悬停）；一帧只建一个浮层+粘滞，行 hover 与池层 hover 分开判。@desktop/composer.go
+
+[review-verify] 2026-11-02 中危 转述审查结论前先查后端归一化（空串已改 auto），否则误报已修的事。@internal/app/biz_config_state.go
+
+[log-scroll-track] 2026-11-03 中危 输出窗口未 TrackScroll，“回到最新”只重取数据不改位置，看着像按钮坏了。@desktop/page_tasks.go
+
+[stream-fixed-height] 2026-11-03 中危 流式态用固定高度 Box 包会自收缩的内容：短内容卡片偏高，完成时下方内容被上顶。@desktop/tool_cards.go
+
+2026-11-02 中危 image-restore 在途结果丢弃须记补载；所有唤回统一 OnShow，不能只判缓存 nil。@desktop/attachments.go
+
+2026-11-02 中危 thinking-phase 思考计数只在整轮清零会跨段累加；工具/正文结束即清零，正文与思考同包须合并发出。@desktop/events.go
+
+[preview-loadurl] 2026-11-03 中危 文件预览走异步 LoadURL+协议处理器比 NavigateToString 慢，切换像卡死。@desktop/preview_lifecycle.go
+
+[mono-generic-font] 2026-11-03 高危 字体用泛型 "" 或 "monospace"：中文每段重做字体匹配，79KB md 首屏 720ms。统一用 appFontFamily。@desktop/theme.go
+
+[asr-route] 2026-11-03 中危 百炼 ASR 路由随模型而非模式：qwen3-asr→chat、qwen-audio/fun-asr→multimodal，音频只收 data URI。@internal/app/biz_voice.go
+
+[access-tree-frames] 2026-11-03 中危 UIA 碰过一次窗口后 mygo 每帧新 make 约 160KB 节点数组，占当天分配 45%；只重绘的帧不建。@mygo ui/access.go
+
+[access-tree-upstream] 2026-11-03 中危 那行 make 在 mygo main 仍未修；复用缓冲区可归零，但 darwin 的 s.access=*tree 留着同一 slice，须双缓冲。@go.mod
+
+[history-memo] 2026-11-03 中危 历史块起点缓存须在“行由空变非空”时递增修订号，否则流式首 token 不进窗口（条数没变）。@desktop/transcript_rows.go
+
+[hover-animate] 2026-11-03 中危 悬停淡入淡出别用 Animate：整帧重建并建无障碍树；改 HoverFade，减动效退回 Opacity。@desktop/uikit/motion.go
+
+[fmt-map-render] 2026-11-03 中危 渲染期 fmt.Sprint(map) 先排序全部键再拼串，每帧一遍；先判类型取字段。@desktop/tool_details.go
+
+[widget-key] 2026-11-03 中危 每行 key 用 Sprintf 每帧解析格式串；统一 widgetKey，输出须逐字节不变否则元素状态重置。@desktop/widgets.go
+
+[request-json-thrice] 2026-11-03 中危 一次请求把同一份历史编三次：SDK 编码、传输层重写、工具 schema 哈希（可缓存）。@internal/app/prov_reasoning.go
+
+[stats-full-rewrite] 2026-11-03 中危 统计每 5 秒把当天整份日文件重写一遍（marshal + 临时文件改名），记录越多越贵。@internal/app/biz_stats.go
+
+[voice-ui-copy-leak] 2026-11-03 高危 弹窗占位文案从业务返回值拼，听写路径会写进输入框；返回值只给纯正文。@internal/app/biz_voice.go
+
+[voice-defaults-dupe] 2026-11-03 中危 前后端各写一份字段默认值，与协议默认冲突会让合法配置导入被拒。@desktop/voice_models_io.go
+
+[settings-prefs-dirty] 2026-11-03 中危 设置页 dirty check 只比 ConfigState，存 prefs 的字段离开页面即丢。@desktop/page_settings.go
+
+[memory-tidy] 2026-11-04 中危 别在每帧或定时器里调 FreeOSMemory：STW 加缺页抖动；只低频用户动作触发，1 分钟节流。@desktop/memory_tidy.go
+
+[md-options-maps] 2026-11-06 高危 给会话加并列 map 只随 MD 初始化就写：新建会话已建 MD，nil map 写入首帧 panic 崩进程。@desktop/page_chat.go
+
+2026-11-05 高危 blackboard-history 收信只进请求副本就 Ack，下一步丢协作约束；历史与确认须一起提交。@internal/app/orch_blackboard.go
+2026-11-05 高危 blackboard-report 消息标签剥离后报告为空仍标完成，父代理就拿到空结论；完成须有报告。@internal/app/orch_subagent.go
+2026-11-05 高危 blackboard-lexer 行作用域状态(反引号/注释/伪标签)跨行续用会静默吞掉后续消息；无闭合标记即复位。@internal/blackboard/protocol.go
+2026-11-05 中危 stream-builder 消息存 Builder.String() 后勿 Reset 复用，旧文字会被就地改写。@desktop/events.go
+2026-11-05 中危 IconButton 的 size 同时决定方块和图标(0.62)，补命中区必放大图标；用 IconButtonSized。@desktop/uikit
+2026-11-07 中危 menu-reentry MyGo 0.10.0 仍漏“Esc 后经空白折返再入”的子菜单重开；兼容层不能删。@desktop/uikit
+2026-11-07 中危 menu-lock MenuBase 在样式前判 Disabled；必须按触发器最终禁用态关菜单，否则运行中仍能选模型。@desktop/uikit
+2026-11-07 中危 preview-reuse 换页须换 token，事件和异步命令都校验；Reset 清旧正文，否则误操作新文件。@desktop/workspace_media.go
+2026-11-07 高危 plugin-retire 异步卸载须返回 Promise；旧存储写回与安装/删除共锁并验版本，否则覆盖新数据。@desktop/pluginhost
+2026-11-07 中危 timer-dispatch Stop 撤不回已排队的 UI 回调；须验 generation，否则旧回调清掉新计时器并提前释放。@desktop/memory_tidy.go
+2026-11-07 中危 chat-wheel 滚轮缓动首帧位置未变，按贴底恢复 Follow 会取消滚动；只在实际下移到底恢复。@desktop/page_chat.go
+2026-11-07 中危 compact-outcome 裁剪重建工具卡时硬写 success 会把失败或取消伪装成成功；复用状态判定并保留结果元数据。@desktop/compact.go
+2026-11-09 中危 ui-enum-alias 下拉选项写别名或原始值而非后端规范值：编辑已有配置时字段消失、界面露出内部串。选项与判断统一用后端导出的常量。@desktop
+2026-11-11 中危 stdlib log.Printf 不进 error-*.log（GUI 无 stderr），排障易误判有记录；诊断走 logAppError。@internal/app/infra_log.go
+2026-11-12 中危 preview-copy-size 待发图只有 256px 芯片，预览拿缓存尺寸判断清晰度就永不补解码；按源解码，别放大。@desktop/image_preview.go
+2026-11-13 中危 hold-place 折叠保持位置要量元素真实 Y，滚动偏移变化不代表内容移动；st.Follow 须同步置 false。@desktop/page_chat.go
+2026-11-13 中危 follow-resume 只认滚轮意图：拖滚动条不恢复，流式增长又让滚轮永远到不了新底部；按实际下移或滚轮当时看到的底部恢复并补滚。@desktop/page_chat.go
+2026-11-13 中危 outline-children Outline 每帧问所有可见行的 children，在里读盘会预读未展开的目录；按 Open 集合驱动。@desktop/page_explorer.go
+2026-11-13 中危 outline-style Outline 行自带上下边距、8px 左距和 accent 选中填充；自绘缩进与箭头并用面板色盖住，否则整棵树变样。@desktop/page_explorer.go
+2026-11-13 中危 gui-path 访达启动的 App 只有 launchd PATH；新增工具链探测须走 lookupValidationTool，否则永远静默跳过。@orch_validation.go
+2026-11-14 中危 tool-error 报错只报目标、不给处理方式，模型就原地重试同一个调用；错误文案带编码+可执行下一步。@internal/app
+2026-11-14 中危 ask-key 问题 id 由后端补成 q1/q2，两次提问重复；控件 key 与表单状态只用问题 id 就继承上次勾选和文字，须带 askID。@desktop/page_chat.go
+2026-11-14 中危 explorer-toggle 文件树开关换了滚动列表的父级，旧像素偏移失效；须重置 Y 并按跟随回底。@desktop/page_chat.go
+2026-11-16 中危 no-node 本机无 node/npm；node 类 CLI 用 HBuilderX 自带 plugins/node/node 兜底。@scripts
+2026-11-18 中危 batch-forget 批量删除后无条件 forget 全部 id，后端拒删的运行中会话被清出内存；只 forget 成功的。@desktop/rail.go
+2026-11-18 中危 temp-ws-shared 临时工作区目录随单个标签关闭即删，同沙箱其它会话文件树失效；只在最后一个标签关闭时删。@desktop/header.go
+2026-11-20 高危 deadcode-scan 平台文件共享的符号在 Windows 上误报；删前必跑 GOOS=darwin/linux CGO_ENABLED=0 go build。@scripts
+2026-11-21 中危 tool-err-exit 解码/磁盘失败直接 return 裸 err 或 %w：无错误码、模型拿不到下一步，还泄漏 Go 结构体名与 OS API；走 toolArgDecodeError 与 shared.PathError。@internal
+2026-11-22 高危 compact-prefix 本地裁剪改写历史却保留旧前缀，新规则不生效；刷新须连同工具权限与目录缓存更新。@internal/app
+2026-11-22 中危 auto-context 单项限长不能约束合计；请求入口守总预算，超限拒发，不能静默丢规则或清单。@internal/app
+2026-11-29 中危 cred-env 凭据只在 ~/.zshrc 里给交互式 zsh，bash/launchd 进程读不到；排查先试 zsh -ic。@scripts
+2026-12-09 中危 retained-ui MyGo v1.0 是保留模式：在视图体里改状态或读信号不每帧重跑，拖动/落点必须在指针回调里算并提交，否则永不生效。@desktop/page_explorer.go
+2026-12-09 中危 menu-tooltip 菜单行挂无方向 tooltip 会盖住上一行，加上 hover 底色像两行同时选中；用 Subtitle 或 TooltipRight。@desktop/header.go
+2026-12-09 中危 menu-scroll sticky 头尾仍让面板整块滚动，滚动条跨过头尾像放错位置；NoScroll + 列表内滚。@desktop/widgets.go

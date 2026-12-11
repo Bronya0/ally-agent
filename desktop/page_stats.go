@@ -300,7 +300,7 @@ func (a *desktop) statsHeatmap() {
 				data := days[day-1]
 				fill := s.Palette.SurfaceHover
 				if data.value > 0 {
-					fill = fill.Mix(c.Theme().Success, float32(0.15+0.45*data.ratio))
+					fill = fill.Mix(ui.Untrack(c.Theme).Success, float32(0.15+0.45*data.ratio))
 				}
 				cell := ui.Box().Style(s.Height(26), s.Radius(4), s.Background(fill), s.Align(s.Center), s.Justify(s.Center))
 				uikit.Tooltip(cell, data.tooltip)
@@ -408,11 +408,14 @@ func (a *desktop) statsDonut(title string, stats []backend.TokenDimensionStat) {
 					hover.Set(-1)
 				}
 			})
+			// The hovered sector grows: the paint reads the choice without
+			// subscribing, and the watch below repaints when it changes.
+			ui.Watch(hover.Get, func(_, _ int) { box.Repaint() })
 			box.Draw(func(p *ui.Painter, r ui.Rect) {
 				cx, cy := r.X+r.W/2, r.Y+r.H/2
 				for i, slice := range slices {
 					outer := float32(63)
-					if i == hover.Get() {
+					if i == hover.Peek() {
 						outer = 67
 					}
 					path := (*sectors)[i].get(statsDonutSectorKey{cx, cy, outer, slice}, statsDonutSector)

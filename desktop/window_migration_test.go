@@ -72,7 +72,7 @@ func TestRefreshingAndClosingMarkdownKeepsTheCurrentEditor(t *testing.T) {
 		a.installWorkspaceFile(root, next)
 		a.refreshWorkspaceFile(file) // a late action from the replaced toolbar
 		tt.Frame()
-		if a.activeFile() != next || next.MarkupPreview != preview || a.workspacePreview.pending != nil {
+		if a.activeFile() != next || next.MarkupPreview != preview || !a.workspaceFileCurrent(root, next) {
 			t.Fatal("refresh lost the current file or changed its mode")
 		}
 		file = next

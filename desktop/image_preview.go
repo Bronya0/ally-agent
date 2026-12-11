@@ -179,39 +179,42 @@ func (a *desktop) imagePreviewDialog() {
 		p.setSize(bitmap.Size())
 	}
 
-	w, h := c.Size().Get().Width, c.Size().Get().Height
-	panelW := max(240, w-imagePreviewMargin*2)
-	panelH := max(180, h-imagePreviewMargin*2)
-	const padding float32 = 12
+	// The viewer follows the window: its panel is sized from the content size as
+	// it is now, and again whenever that changes.
+	ui.DynamicOn(c.Size().Get, func(size ui.Size) {
+		w, h := size.Width, size.Height
+		panelW, panelH := max(240, w-imagePreviewMargin*2), max(180, h-imagePreviewMargin*2)
+		const padding float32 = 12
 
-	ui.DialogBase(p.Open.signal(a.closeImagePreview), func(backdrop, panel ui.Element) {
-		uikit.DialogBackdrop(backdrop)
+		ui.DialogBase(p.Open.signal(a.closeImagePreview), func(backdrop, panel ui.Element) {
+			uikit.DialogBackdrop(backdrop)
 
-		panel.Style(s.Width(panelW)).Style(s.Height(panelH)).Style(s.MaxWidth(max(240, w-16))).Style(s.MaxHeight(max(180, h-16))).
-			Style(s.Padding(padding)).Style(s.Gap(gapField)).Style(s.Radius(radiusCard)).Style(s.Background(s.Palette.Surface)).
-			Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 30, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)}))
-		ui.Row().Style(s.NoShrink(true), s.Height(imagePreviewHeader), s.Gap(gapField), s.Align(s.Center)).Children(func() {
-			ui.Text(p.name).Style(s.FontSize(fsBody), s.TextColor(s.Palette.Text), s.SingleLine(true), s.MinWidth(0), s.Grow(1))
-			if p.width > 0 && p.height > 0 {
-				fieldNote(p.sizeLabel, a.secondaryInk())
-			}
-			iconAction("image-preview-close", locales.Text("关闭"), "close", 24, func() { a.closeImagePreview() })
-		})
-		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			panel.Style(s.Width(panelW)).Style(s.Height(panelH)).Style(s.MaxWidth(max(240, w-16))).Style(s.MaxHeight(max(180, h-16))).
+				Style(s.Padding(padding)).Style(s.Gap(gapField)).Style(s.Radius(radiusCard)).Style(s.Background(s.Palette.Surface)).
+				Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 30, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)}))
+			ui.Row().Style(s.NoShrink(true), s.Height(imagePreviewHeader), s.Gap(gapField), s.Align(s.Center)).Children(func() {
+				ui.Text(p.name).Style(s.FontSize(fsBody), s.TextColor(s.Palette.Text), s.SingleLine(true), s.MinWidth(0), s.Grow(1))
+				if p.width > 0 && p.height > 0 {
+					fieldNote(p.sizeLabel, a.secondaryInk())
+				}
+				iconAction("image-preview-close", locales.Text("关闭"), "close", 24, func() { a.closeImagePreview() })
+			})
+			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 
-			switch {
-			case bitmap != nil:
-				// At most the picture's own pixels. Enlarging a small screenshot to
-				// the window is what read as blurry, and no copy carries more detail
-				// than the one decoded here.
-				dw, dh := fitBox(float32(p.width), float32(p.height), panelW-2*padding, panelH-2*padding-imagePreviewHeader-gapField)
+				switch {
+				case bitmap != nil:
+					// At most the picture's own pixels. Enlarging a small screenshot to
+					// the window is what read as blurry, and no copy carries more detail
+					// than the one decoded here.
+					dw, dh := fitBox(float32(p.width), float32(p.height), panelW-2*padding, panelH-2*padding-imagePreviewHeader-gapField)
 
-				ui.Image(bitmap).Fit(ui.Contain).Style(s.Width(dw), s.Height(dh))
-			case p.err != "":
-				fieldNote(p.err, s.Palette.Danger)
-			default:
-				fieldNote("Loading image…", a.secondaryInk())
-			}
+					ui.Image(bitmap).Fit(ui.Contain).Style(s.Width(dw), s.Height(dh))
+				case p.err != "":
+					fieldNote(p.err, s.Palette.Danger)
+				default:
+					fieldNote("Loading image…", a.secondaryInk())
+				}
+			})
 		})
 	})
 }

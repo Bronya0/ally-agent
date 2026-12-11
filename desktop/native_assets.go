@@ -162,9 +162,9 @@ var eyeArtwork = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg"
 // one surface asks for animation frames; the other paints a fixed idle pose.
 func (a *desktop) avatarDrawing() ui.Element {
 	c := ui.Current()
-	reducedMotion := c.Preferences().ReduceMotion
 	return ui.Box().Key("welcome-avatar-art").Style(s.Width(140), s.Height(140)).Draw(func(p *ui.Painter, r ui.Rect) {
-		a.paintAvatar(p, r, reducedMotion, a.avatarAnimationEnabled(avatarOnWelcome))
+		// Read at paint: the avatar redraws as the preference changes.
+		a.paintAvatar(p, r, ui.Untrack(c.Preferences).ReduceMotion, a.avatarAnimationEnabled(avatarOnWelcome))
 	})
 }
 

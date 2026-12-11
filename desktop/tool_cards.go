@@ -879,7 +879,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 
 				if isCommandKind(name) {
 					text := short(summary, 120)
-					label := ui.Spans(codeSpansWithBase(text, "command.sh", commandLineInk(c.Theme(), a.secondaryInk()))).Key(key+"-summary").Style(style.FontSize(fsTool), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+					label := ui.Spans(codeSpansWithBase(text, "command.sh", commandLineInk(ui.Untrack(c.Theme), a.secondaryInk()))).Key(key+"-summary").Style(style.FontSize(fsTool), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 					uikit.Tooltip(label, summary)
 				} else if isMCP {
 					ui.Row().Key(key+"-mcp-summary").Style(style.MinWidth(0), style.MaxWidth(style.Percent(20)), style.Shrink(1), style.Align(style.Center)).Children(func() {
@@ -899,7 +899,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					}
 					color := a.secondaryInk()
 					if name == "edit" || name == "create" || name == "delete" || name == "remote_edit" || name == "remote_create_file" || name == "remote_delete_path" {
-						color = color.Mix(c.Theme().Text, 0.4)
+						color = color.Mix(ui.Untrack(c.Theme).Text, 0.4)
 					}
 
 					label := ui.Text(text).Key(key+"-summary").Style(style.FontSize(fsTool), style.TextColor(color), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
@@ -1904,7 +1904,7 @@ func (a *desktop) toolTransferBody(result map[string]any) {
 		fieldNote(resultText(result), a.secondaryInk())
 		return
 	}
-	ink := a.secondaryInk().Mix(c.Theme().Text, 0.3)
+	ink := a.secondaryInk().Mix(ui.Untrack(c.Theme).Text, 0.3)
 	action := str(result, "action")
 
 	for i, file := range files {

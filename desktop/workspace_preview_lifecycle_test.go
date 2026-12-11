@@ -77,6 +77,38 @@ func TestWorkspaceImageSwitchToOtherKindStopsRetainedPage(t *testing.T) {
 	}
 }
 
+func TestSuspendMountedExceptKeepsTargetAndRetiresOtherSurface(t *testing.T) {
+	root := t.TempDir()
+	imageKey := workspacePreviewTestKey(root, "frame.jpg")
+	videoKey := workspacePreviewTestKey(root, "clip.mp4")
+	t.Run("keep image", func(t *testing.T) {
+		image := &fakeWorkspacePreview{body: "image frame"}
+		video := &fakeWorkspacePreview{body: "video"}
+		life := workspacePreviewLifecycle{
+			mounted: map[string]*mountedWorkspacePreview{workspaceKey(root): {key: imageKey, surface: image}},
+			videos:  map[string]*mountedWorkspacePreview{workspaceKey(root): {key: videoKey, surface: video}},
+		}
+		t.Cleanup(life.release)
+		life.suspendMountedExcept(root, "frame.jpg")
+		if life.mountedFor(imageKey) != image || image.resets != 0 || video.resets != 1 || life.mountedFor(videoKey) != nil {
+			t.Fatal("selecting the mounted image did not retain it and retire the other video")
+		}
+	})
+	t.Run("keep video", func(t *testing.T) {
+		image := &fakeWorkspacePreview{body: "image frame"}
+		video := &fakeWorkspacePreview{body: "video"}
+		life := workspacePreviewLifecycle{
+			mounted: map[string]*mountedWorkspacePreview{workspaceKey(root): {key: imageKey, surface: image}},
+			videos:  map[string]*mountedWorkspacePreview{workspaceKey(root): {key: videoKey, surface: video}},
+		}
+		t.Cleanup(life.release)
+		life.suspendMountedExcept(root, "clip.mp4")
+		if life.mountedFor(videoKey) != video || video.resets != 0 || image.resets != 1 || life.mountedFor(imageKey) != nil {
+			t.Fatal("selecting the mounted video did not retain it and retire the other image")
+		}
+	})
+}
+
 func TestWorkspacePreviewReusesCompatibleFileKinds(t *testing.T) {
 	root := t.TempDir()
 	var life workspacePreviewLifecycle
@@ -209,6 +241,52 @@ func TestWorkspacePreviewLoadFailureReleasesReusedSlot(t *testing.T) {
 	}
 }
 
+func TestReleaseVideoRemovesOnlyTheMatchingPlayer(t *testing.T) {
+	root := t.TempDir()
+	key := workspacePreviewTestKey(root, "clip.mp4")
+	p := &fakeWorkspacePreview{}
+	life := workspacePreviewLifecycle{videos: map[string]*mountedWorkspacePreview{
+		workspaceKey(root): {key: key, surface: p},
+	}}
+
+	life.releaseVideo(workspacePreviewTestKey(root, "other.mp4"))
+	if life.mountedFor(key) != p || p.destroys != 0 {
+		t.Fatal("releasing a different video removed the mounted player")
+	}
+	life.releaseVideo(key)
+	if life.mountedFor(key) != nil || p.destroys != 1 || len(life.videos) != 0 {
+		t.Fatal("releasing the failed video did not destroy and remove its slot")
+	}
+}
+
+func TestWorkspacePreviewScheduleNotifiesAfterMount(t *testing.T) {
+	var life workspacePreviewLifecycle
+	updates := make(chan func(), 1)
+	completed := make(chan error, 1)
+	key := "workspace\x00clip.mp4"
+	life.schedule(func(fn func()) { updates <- fn }, key, true,
+		func() bool { return true },
+		func() (workspacePreviewSurface, error) { return &fakeWorkspacePreview{}, nil },
+		func(workspacePreviewSurface) error { return nil },
+		func(err error) { completed <- err })
+
+	var update func()
+	select {
+	case update = <-updates:
+	case <-time.After(time.Second):
+		life.release()
+		t.Fatal("preview timer did not publish its update")
+	}
+	update()
+	if err := <-completed; err != nil {
+		t.Fatalf("preview mount failed: %v", err)
+	}
+	if life.mountedFor(key) == nil {
+		t.Fatal("successful mount was not retained for the preview view")
+	}
+	life.release()
+}
+
 func TestWorkspacePreviewQueuedCreationCannotReviveAfterRelease(t *testing.T) {
 	for _, closePreview := range []bool{false, true} {
 		var life workspacePreviewLifecycle
@@ -219,7 +297,11 @@ func TestWorkspacePreviewQueuedCreationCannotReviveAfterRelease(t *testing.T) {
 			func() bool { return visible },
 			func() (workspacePreviewSurface, error) { creates++; return &fakeWorkspacePreview{}, nil },
 			func(workspacePreviewSurface) error { return nil },
-			func(err error) { t.Fatal(err) })
+			func(err error) {
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
 		var update func()
 		select {
 		case update = <-updates:
