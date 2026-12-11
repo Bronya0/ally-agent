@@ -98,7 +98,7 @@ func gitUnifiedDiff(diff string, ink ...s.Color) {
 			line := lines[i]
 
 			if line.hunk {
-				ui.Text(line.text).Style(s.Width(s.Fill), s.Padding(4, 8), s.Font(monoFamily), s.FontSize(fsTiny), s.TextColor(uikit.SecondaryInk(ink))).Selectable()
+				ui.Text(line.text).Style(s.Width(s.Fill), s.Padding(4, 8), s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(uikit.SecondaryInk(ink))).Selectable()
 				return
 			}
 			diffLine(line.text, line.changed, line.number, ink...)

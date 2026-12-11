@@ -214,7 +214,7 @@ func (a *desktop) userMessage(t *conversation, i int, m map[string]any) {
 			background = userBubbleDark
 		}
 
-		ui.Column().Key("bubble").Label(locales.Text("用户消息")).Selectable().Style(style.MinWidth(0), style.MaxWidth(style.Percent(100)), style.Padding(10, 16), style.Radius(16), style.Background(background)).Children(func() {
+		ui.Column().Key("bubble").Label(locales.Text("用户消息")).Selectable().CopyData(markdown.CopyData).Style(style.MinWidth(0), style.MaxWidth(style.Percent(100)), style.Padding(10, 16), style.Radius(16), style.Background(background)).Children(func() {
 			ui.Column().Style(style.MinWidth(0), style.Gap(gapInline)).Children(func() {
 
 				if str(m, "skill") != "" || str(m, "skillArgs") != "" {
@@ -943,7 +943,7 @@ func (a *desktop) planPanel(t *conversation) {
 					row := ui.Row().Key(fmt.Sprintf("plan-step-%d", n)).Style(style.Align(style.Center), style.Padding(2, 8), style.Gap(gapField))
 					if autoScroll && n == target {
 
-						row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+						row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
 					}
 					row.Children(func() {
 						a.planMark(step.Status)

@@ -95,3 +95,4 @@
 2026-11-29 | build | medium | 交互 shell 凭据非交互进程不可见 | scripts/release.py | .ally/lessons/cred-env.md
 2026-12-09 | ui | medium | 菜单提示别遮上一行，改副标题或右侧 | desktop/header.go | .ally/lessons/menu-tooltip.md
 2026-12-09 | ui | medium | 固定菜单头尾，仅列表滚动 | desktop/widgets.go | .ally/lessons/menu-scroll.md
+2026-12-11 | ui | medium | 按本机已装字体命名 → 只用系统自带与内置 Inter | desktop/theme.go | .ally/lessons/font-bundled-only.md

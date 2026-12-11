@@ -91,7 +91,7 @@ func mediaPreviewHTML(name, source string, kind workspaceFileKind) string {
 }
 
 func emptyFileEditor() *editor.State {
-	return &editor.State{Buffer: editor.NewBuffer(""), Font: editor.Font{Family: monoFontFamily, Size: fsEditor}}
+	return &editor.State{Buffer: editor.NewBuffer(""), Font: editor.Font{Family: appFontFamily, Size: fsEditor}}
 }
 
 func documentPreviewNote(doc *documentpreview.Document) string {

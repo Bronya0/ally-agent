@@ -760,7 +760,7 @@ func revealPickerRow(row ui.Element, previous *string, identity string) {
 	if *previous != identity {
 		*previous = identity
 
-		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
 	}
 }
 

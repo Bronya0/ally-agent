@@ -119,219 +119,56 @@ func (a *desktop) headerBar() {
 // workspaceTabs draws open workspaces and their history-menu entry.
 func (a *desktop) workspaceTabs() {
 	c := ui.Current()
-	strip := a.tabStripOf("header-tabs")
-	positions := make(map[string]func() ui.Rect, len(a.tabs))
-	drop := strip.dropIndex()
-	strip.painters = strip.painters[:0]
+	selected := ui.NewSignal(a.active)
+	ui.Watch(func() int {
+		return slices.Index(a.viewTabs.get(), a.route.Get().conversation)
+	}, func(i, _ int) { selected.Set(i) })
+	canClose := func() bool { return len(a.viewTabs.get()) > 1 }
+	dragging := false
 	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Overflow(style.Clip)).Children(func() {
-		tabScroller(strip).Style(style.MinWidth(0), style.Height(style.Fill)).Children(func() {
+		tabScroller(a.tabStripOf("header-tabs")).Style(style.MinWidth(0), style.Height(style.Fill)).Children(func() {
 			ui.Row().Style(style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-				for i, tab := range a.tabs {
-					el := uikit.WorkspaceTab(sessionTabLabel(tab), sessionTabTip(tab), i == a.active, tab.Busy, len(a.tabs) > 1, iconImage("close"), func() {
-						if !strip.gesture.Panning {
+				tabs := ui.TabsBase(selected)
+				tabs.Reorder(func(from, to int) {
+					active := a.current()
+					a.tabs = ui.MoveItems(a.tabs, []int{from}, to)
+					a.active = slices.Index(a.tabs, active)
+					a.publishRoute()
+				})
+				tabs.List.Style(style.Height(style.Fill), style.Align(style.Stretch)).OnChange(func() {
+					if !dragging {
+						a.activateWorkspaceTab(selected.Peek())
+					}
+				}).Children(func() {
+					ui.For(a.viewTabs.get, func(tab *conversation) *conversation { return tab }, func(tab *conversation) {
+						row := tabs.Tab().OnClick(func() {
+							// Clicking the current tab also returns from other pages.
 							a.activateWorkspaceTab(slices.Index(a.tabs, tab))
-						}
-					}, func() { a.closeWorkspaceTab(slices.Index(a.tabs, tab)) }, nil, a.secondaryInk()).Key("wtab-" + tab.ID).Style(style.Height(style.Fill)).Label(locales.Text("工作区标签 ") + tab.ID)
-					positions[tab.ID] = el.Bounds
-					strip.painters = append(strip.painters, el)
-					el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-						index := drop.Get()
-						if index < 0 || strip.pressID == "" {
-							return
-						}
-						target := conversationTabDropTarget(a.tabs, strip.pressID, index)
-						x := r.X - 2
-						if target == tabDropAtEnd && i == len(a.tabs)-1 {
-							x = r.X + r.W - 2
-						} else if target != tab.ID {
-							return
-						}
-						p.Fill(ui.Rect{X: x, Y: r.Y + 5, W: 4, H: r.H - 10}, style.Palette.Accent, 2)
+						}).OnDragging(func(started bool) {
+							if started {
+								dragging = true
+								return
+							}
+							// MyGo selects the dropped tab. Restore Ally's active
+							// selection after the drop without switching chats.
+							c.Post(func() { selected.Set(a.active); dragging = false })
+						})
+						active := func() bool { return a.route.Get().conversation == tab }
+						activity := tab.activityValue()
+						busy := func() bool { return activity.Get().busy }
+						uikit.WorkspaceTabOn(row, sessionTabLabel(tab), sessionTabTip(tab), active, busy, canClose, iconImage("close"), func() {
+							a.closeWorkspaceTab(slices.Index(a.tabs, tab))
+						}, a.secondaryInk()).Style(style.Height(style.Fill)).Label(locales.Text("工作区标签 ") + tab.ID)
 					})
-					el.OnPointer(func(ev ui.PointerEvent) {
-						if ev.Button != 0 {
-							return
-						}
-						switch ev.Kind {
-						case ui.PointerPress:
-							strip.pressID, strip.pressOrigin = tab.ID, ev.Window
-							strip.gesture.Panning = false
-						case ui.PointerMove:
-							if strip.pressID != tab.ID {
-								return
-							}
-							dx, dy := ev.Window.X-strip.pressOrigin.X, ev.Window.Y-strip.pressOrigin.Y
-							if !strip.gesture.Panning && (absTabDelta(dx) < tabReorderDragSlop || absTabDelta(dx) < absTabDelta(dy)) {
-								return
-							}
-							strip.gesture.Panning = true
-							strip.positions = strip.positions[:0]
-							for _, item := range a.tabs {
-								if get := positions[item.ID]; get != nil {
-									r := get()
-									strip.positions = append(strip.positions, tabPosition{id: item.ID, x: r.X, width: r.W})
-								}
-							}
-							strip.markDrop(conversationTabInsertionIndex(a.tabs, strip.positions, tab.ID, ev.Window.X, tabReorderHysteresis))
-						case ui.PointerRelease, ui.PointerCancel:
-							if strip.pressID != tab.ID {
-								return
-							}
-							insertion := drop.Get()
-							strip.pressID = ""
-							strip.markDrop(-1)
-							if ev.Kind == ui.PointerRelease && strip.gesture.Panning && insertion >= 0 {
-								var moved bool
-								a.active, _, moved = moveOpenConversationTabToIndex(a.tabs, strip.positions, a.active, tab.ID, insertion)
-								if moved {
-									a.publishRoute()
-								}
-							}
-							c.Post(func() { strip.gesture.Panning = false })
-						}
-					})
-				}
+				})
 				a.workspaceHistoryMenu(ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 6}, func(b ui.Element) {
 					uikit.IconButtonOn(b.Disabled(!a.ready), locales.Text("打开工作区历史"), iconImage("plus"), 26, 26*uikit.IconGlyphScale, uikit.IconQuiet, a.secondaryInk())
 				}).Style(style.AlignSelf(style.Center), style.MarginStart(4))
 			})
 		})
-		// A scroll surface takes pointer presses even where it has no tabs.
-		// Leave the empty part of the header to a dedicated drag handle.
+		// Leave the empty part of the header to the window drag handle.
 		ui.Box().DragWindow().Style(style.Grow(1), style.MinWidth(24), style.Height(style.Fill), style.NoShrink(true))
 	})
-}
-
-func absTabDelta(v float32) float32 {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
-
-const tabReorderHysteresis float32 = 8
-const tabReorderDragSlop float32 = 10
-const tabDropAtEnd = "\x00end"
-
-func conversationTabDropTarget(tabs []*conversation, draggedID string, destination int) string {
-	from := -1
-	for i, tab := range tabs {
-		if tab != nil && tab.ID == draggedID {
-			from = i
-			break
-		}
-	}
-	if from < 0 {
-		return ""
-	}
-	if destination == from {
-		return draggedID
-	}
-	if destination < from {
-		return tabs[destination].ID
-	}
-	if destination+1 < len(tabs) {
-		return tabs[destination+1].ID
-	}
-	return tabDropAtEnd
-}
-
-func conversationTabInsertionIndex(tabs []*conversation, positions []tabPosition, draggedID string, pointerX, hysteresis float32) int {
-	if len(tabs) < 2 || len(positions) != len(tabs) {
-		return -1
-	}
-	from := -1
-	for i, tab := range tabs {
-		if tab != nil && tab.ID == draggedID {
-			from = i
-			break
-		}
-	}
-	if from < 0 {
-		return -1
-	}
-	current := from
-	newIndex := 0
-	x := positions[0].x
-	virtualIndex := 0
-	leftBarrier, rightBarrier := float32(-1<<30), float32(1<<30)
-	for i, tab := range tabs {
-		if tab.ID == draggedID {
-			continue
-		}
-		mid := x + positions[i].width/2
-		if virtualIndex == current-1 {
-			leftBarrier = mid
-		}
-		if virtualIndex == current {
-			rightBarrier = mid
-		}
-		if pointerX >= mid {
-			newIndex++
-		}
-		virtualIndex++
-		x += positions[i].width
-	}
-	if newIndex > current && pointerX < rightBarrier+hysteresis {
-		newIndex = current
-	} else if newIndex < current && pointerX > leftBarrier-hysteresis {
-		newIndex = current
-	}
-	return newIndex
-}
-
-func moveOpenConversationTabToIndex(tabs []*conversation, positions []tabPosition, active int, fromID string, destination int) (int, map[string]tabReorderMotion, bool) {
-	if len(tabs) < 2 || len(positions) != len(tabs) {
-		return active, nil, false
-	}
-	from := -1
-	for i, tab := range tabs {
-		if tab != nil && tab.ID == fromID {
-			from = i
-			break
-		}
-	}
-	if from < 0 || destination < 0 || destination >= len(tabs) || from == destination {
-		return active, nil, false
-	}
-	byID := make(map[string]tabPosition, len(positions))
-	for i, tab := range tabs {
-		if tab != nil {
-			byID[tab.ID] = positions[i]
-		}
-	}
-	dragged := tabs[from]
-	if from < destination {
-		copy(tabs[from:destination], tabs[from+1:destination+1])
-	} else {
-		copy(tabs[destination+1:from+1], tabs[destination:from])
-	}
-	tabs[destination] = dragged
-	if active == from {
-		active = destination
-	} else {
-		if from < active {
-			active--
-		}
-		if destination <= active {
-			active++
-		}
-	}
-	newX := positions[0].x
-	motions := make(map[string]tabReorderMotion, len(tabs)-1)
-	for _, tab := range tabs {
-		old := byID[tab.ID]
-		if tab.ID != fromID {
-			if delta := old.x - newX; delta > 0.5 || delta < -0.5 {
-				motions[tab.ID] = tabReorderMotion{offset: delta}
-			}
-		}
-		newX += old.width
-	}
-	if len(motions) == 0 {
-		motions = nil
-	}
-	return active, motions, true
 }
 
 // openWorkspaceEntry opens a workspace every entry point shares: the header

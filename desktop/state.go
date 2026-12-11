@@ -656,8 +656,6 @@ type tasksForm struct {
 	ServiceChanges   map[string]backend.ServiceInfo
 	LogOpen          surfaceState
 	LogRequestSeq    uint64
-	// A running service must not yank the reader away from an older line.
-	LogScroll *ui.ScrollState
 }
 
 // pluginsForm is the plugin management state.

@@ -118,6 +118,15 @@ const (
 	fsAux         = uikit.FontTiny
 	// 编辑器和工具卡正文是 desktop 自己的尺度。
 	fsEditor float32 = 15
+	fsDiff   float32 = 13.5
+	// diff 文字以详情卡的次要色为底，只向增删色偏这么多。
+	diffInkBase = 0.35
+	// diff 上下文行向正文色靠这么多，比次要色亮一档。
+	diffContextLift = 0.4
+	// diff 记号列宽：一个等宽字符的宽度。
+	diffMarkerWidth float32 = 10
+	// diff 行高：记号、行号、代码共用，行高加上下内边距等于 diff 行的最小高度。
+	diffLineHeight float32 = 20
 	// Chat-parity tokens, mirroring main's CSS variables (--ally-tool-font-size
 	// 15px for tool verbs, --ally-aux-font-size 12px for support lines).
 	fsTool float32 = 15
@@ -373,6 +382,8 @@ func (a *desktop) theme() *ui.Theme {
 	t.ScrollbarWidth = 4
 	t.Scrollbar = p.text.Alpha(0.24)
 	t.Accent = p.accent
+	// Keep Ally's accent instead of MyGo's default gray in inactive windows.
+	t.InactiveAccent = style.Color{}
 	t.AccentHover = p.accent.Mix(style.Hex("#ffffff"), 0.18)
 	t.AccentPressed = p.accent.Mix(style.Hex("#000000"), 0.12)
 	if !p.dark {
@@ -672,22 +683,10 @@ func nativeFontFamily() string { return appFontFamily }
 const (
 	// interFamily is the name the bundled Inter files register under.
 	interFamily = "Inter"
-	// appFontFamily is the one font Ally uses, Latin and everything else in a
-	// single list: Inter draws the letters it ships, the system UI font draws
-	// the rest, digits included, because the bundled subset has neither digits
-	// nor CJK. One list is also the fast path: naming the fallback explicitly
-	// costs one cached lookup (5 ms to first paint of a 79 KB Markdown file),
-	// where the empty family and a bare "monospace" re-run font matching for
-	// every run (713 ms and 727 ms for the same file). Never ship a generic
-	// name on its own, and never let a second family list appear elsewhere.
+	// Inter covers Latin letters and digits; system-ui handles CJK and other
+	// missing glyphs. An explicit list also avoids repeated font matching.
 	appFontFamily = interFamily + ", system-ui"
-	// monoFontFamily draws code, diffs, terminals and line numbers. appFontFamily
-	// is proportional, so placing it first would leave code, tables and gutters
-	// misaligned by a glyph's width. Only faces every desktop ships are named:
-	// Consolas on Windows, Menlo on macOS, DejaVu Sans Mono and Liberation Mono
-	// on Linux, Courier New last. SF Mono is left out because macOS keeps it away
-	// from third-party apps, and Cascadia Mono because it arrives with Windows
-	// Terminal rather than the system. Explicit fallbacks keep one cached lookup
-	// per run, where a bare "monospace" re-matches every run.
+	// Aligned output needs fixed advances. Always name the fallbacks rather
+	// than using a bare "monospace", which re-matches each run.
 	monoFontFamily = "Consolas, Menlo, DejaVu Sans Mono, Liberation Mono, Courier New, " + appFontFamily
 )

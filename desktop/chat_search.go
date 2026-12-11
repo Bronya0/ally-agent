@@ -971,7 +971,7 @@ func (a *desktop) chatSearchMarkWeight(t *conversation, message int, block *pars
 		hasCurrent = false
 	}
 	colors := a.readingColors()
-	codeFont, codeSize := monoFontFamily, size
+	codeFont, codeSize := nativeFontFamily(), size
 	if messageOptions := t.MD[message]; messageOptions != nil && messageOptions.Theme != nil {
 		if messageOptions.Theme.CodeFont != "" {
 			codeFont = messageOptions.Theme.CodeFont

@@ -32,7 +32,7 @@ func TestTopNavigationMenuAndHeaderLayout(t *testing.T) {
 	for _, bar := range []ui.TitleBar{{}, {Left: 80, Height: 44}} {
 		a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{{ID: "nav-test", Workspace: "mygo"}}}
 		a.prefs.TopNavigation = true
-		tt := ui.NewTester(func() { c := ui.Current(); c.DisableAnimations(); c.SetTheme(a.theme()); a.headerBar() }, 1000, 500)
+		tt := ui.NewTester(func() { c := ui.Current(); c.DisableAnimations(); a.view() }, 1000, 500)
 		tt.SetTitleBar(bar)
 		tt.Frame()
 		logo, ok := tt.Find("应用 Logo")

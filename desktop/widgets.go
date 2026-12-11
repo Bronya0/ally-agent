@@ -411,27 +411,10 @@ func textArea(id, name, placeholder string, value *string, height float32) ui.El
 	return uikit.TextArea(value, placeholder, height).Key(id).Label(name)
 }
 
-// tabStrip is one scrollable strip of tabs: where it shows them, and the
-// press dragging it.
-type tabPosition struct {
-	id       string
-	x, width float32
-}
-
-type tabReorderMotion struct {
-	offset    float32
-	startedAt time.Time
-	armed     bool
-}
-
+// tabStrip keeps where a strip is scrolled and the gesture for drag-to-pan tabs.
 type tabStrip struct {
-	scroll      *ui.ScrollState
-	gesture     uikit.TabGesture
-	pressID     string
-	pressOrigin ui.Point
-	positions   []tabPosition
-	drop        *ui.Signal[int]
-	painters    []ui.Element
+	scroll  *ui.ScrollState
+	gesture uikit.TabGesture
 }
 
 // tabWheelStep scales a wheel's notches along a strip: a notch moves a page
@@ -487,25 +470,6 @@ func (a *desktop) tabStripOf(id string) *tabStrip {
 		a.tabStrips[id] = s
 	}
 	return s
-}
-
-// dropIndex is where a dragged tab would land: -1 when no tab is dragged. It
-// lives on the strip rather than on one build, so a strip rebuilt mid-drag
-// still draws the mark of the press it started with.
-func (s *tabStrip) dropIndex() *ui.Signal[int] {
-	if s.drop == nil {
-		s.drop = ui.NewSignal(-1)
-	}
-	return s.drop
-}
-
-// markDrop moves the insertion bar and asks the tabs to paint again: DrawOver
-// reads plain state, so a changed mark needs a frame of its own.
-func (s *tabStrip) markDrop(index int) {
-	s.dropIndex().Set(index)
-	for _, el := range s.painters {
-		el.Repaint()
-	}
 }
 
 // pan moves the strip with the press dragging it, when it has somewhere to go:

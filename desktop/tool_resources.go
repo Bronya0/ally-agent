@@ -567,24 +567,25 @@ func singleColumnDiffRows(rows []splitDiffRow) []diffDisplayLine {
 	return visible
 }
 
-// diffColors matches the legacy diff palette, independently of status colors.
-func diffColors(t *ui.Theme, changed, removed bool) (s.Color, s.Color) {
+// diffColors keeps the legacy diff row tints but draws the text from the same
+// secondary ink as the other detail cards, tinted toward the add/remove hue.
+// 文字亮度与详情卡同一档再略提一点：上下文行向正文色靠 diffContextLift，
+// 增删行只保留 diffInkBase 的次要色底；行的底色仍按增删区分。
+func diffColors(t *ui.Theme, changed, removed bool, ink ...s.Color) (s.Color, s.Color) {
+	base := uikit.SecondaryInkOf(t, ink...)
 	if !changed {
-		if t.Dark {
-			return s.Transparent, s.Hex("#d4d4d4")
-		}
-		return s.Transparent, s.Hex("#3a3f45")
-	}
-	if t.Dark {
-		if removed {
-			return s.RGBA(232, 84, 84, 0.10), s.Hex("#f0b5b5")
-		}
-		return s.RGBA(78, 200, 126, 0.10), s.Hex("#8fd4b4")
+		return s.Transparent, base.Mix(t.Text, diffContextLift)
 	}
 	if removed {
-		return s.RGBA(220, 38, 38, 0.09), s.Hex("#a33a3a")
+		if t.Dark {
+			return s.RGBA(232, 84, 84, 0.10), s.Hex("#e85454").Mix(base, diffInkBase)
+		}
+		return s.RGBA(220, 38, 38, 0.09), s.Hex("#e85454").Mix(base, diffInkBase)
 	}
-	return s.RGBA(22, 163, 74, 0.10), s.Hex("#14683c")
+	if t.Dark {
+		return s.RGBA(78, 200, 126, 0.10), s.Hex("#4ec87e").Mix(base, diffInkBase)
+	}
+	return s.RGBA(22, 163, 74, 0.10), s.Hex("#4ec87e").Mix(base, diffInkBase)
 }
 
 // diffGapText labels the row that stands in for skipped unchanged lines.
@@ -597,19 +598,29 @@ func diffGapText(rows int) string {
 
 func diffLine(text string, changed bool, number int, ink ...s.Color) {
 	c := ui.Current()
-	fill, color := diffColors(c.Theme(), changed, strings.HasPrefix(text, "-"))
-	if text == "" {
-		text = " "
+	marker, body := " ", text
+	if text != "" && (text[0] == '+' || text[0] == '-' || text[0] == ' ') {
+		marker, body = text[:1], text[1:]
 	}
+	if body == "" {
+		body = " "
+	}
+	fill, color := diffColors(c.Theme(), changed, marker == "-", ink...)
 
-	// The marker stays in the line: monoFamily is a fixed-width face, so a -
-	// and a + take one column each and the code after them lines up.
-	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.MinHeight(22), s.Padding(1, 8), s.Align(s.Start), s.Background(fill)).Children(func() {
+	// 记号独立成列放在行号左边：记号列和行号列宽度固定，上下文行也画一个空格占位，
+	// 所以三列始终对齐；列间留固定间距，记号不再和行号、代码粘在一起。
+	// 三列用同一行高，行高加内边距正好等于最小行高，文字在行底色里上下留白一致；
+	// 折行的长行会让记号和行号居中于整块，代码仍从第一行起排。
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.MinHeight(22), s.Padding(1, 8), s.Gap(uikit.GapTight), s.Align(s.Center), s.Background(fill)).Children(func() {
+		ui.Text(marker).Style(s.Width(diffMarkerWidth), s.NoShrink(true), s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(color)).Unselectable()
+
+		label := " "
 		if number > 0 {
-			ui.Text(strconv.Itoa(number)).Style(s.Width(42), s.NoShrink(true), s.Font(monoFamily), s.FontSize(fsTiny), s.TextColor(uikit.SecondaryInk(ink))).Unselectable()
+			label = strconv.Itoa(number)
 		}
+		ui.Text(label).Style(s.Width(42), s.NoShrink(true), s.TextAlign(s.End), s.Font(monoFamily), s.FontSize(fsSmall), s.FixedLineHeight(diffLineHeight), s.TextColor(uikit.SecondaryInk(ink))).Unselectable()
 
-		ui.Text(text).Style(s.Font(monoFamily), s.FontSize(readingCodeSize), s.TextColor(color), s.Grow(1), s.MinWidth(0)).Selectable()
+		ui.Text(body).Style(s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(color), s.Grow(1), s.MinWidth(0)).Selectable()
 	})
 }
 

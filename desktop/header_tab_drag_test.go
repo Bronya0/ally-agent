@@ -2,47 +2,37 @@
 package desktop
 
 import (
+	"slices"
 	"testing"
 
 	"ally-dev/locales"
 	"github.com/egoist/mygo/ui"
 )
 
-// A dragged tab has to mark where it would land. The strip keeps the target
-// and asks the tabs to paint, so the bar follows the press across tabs a
-// rebuilt strip would otherwise lose.
-func TestDraggingWorkspaceTabMarksTheDropTarget(t *testing.T) {
+func TestDraggingWorkspaceTabKeepsActiveConversation(t *testing.T) {
 	root := t.TempDir()
-	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(),
-		tabs: []*conversation{
-			{ID: "first", Workspace: root},
-			{ID: "second", Workspace: root},
-			{ID: "third", Workspace: root},
-		}}
+	first := &conversation{ID: "first", Workspace: root}
+	active := &conversation{ID: "active", Workspace: root}
+	last := &conversation{ID: "last", Workspace: root}
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{first, active, last}, active: 1}
 	tt := ui.NewTester(a.view, 1000, 600)
 	t.Cleanup(tt.Close)
 	label := locales.Text("工作区标签 ")
-	from, ok := tt.Find(label + "first")
-	if !ok {
-		t.Fatal("first tab was not laid out")
+	from, fromOK := tt.Find(label + first.ID)
+	to, toOK := tt.Find(label + last.ID)
+	if !fromOK || !toOK {
+		t.Fatal("workspace tabs were not laid out")
 	}
-	to, ok := tt.Find(label + "third")
-	if !ok {
-		t.Fatal("third tab was not laid out")
-	}
-	start := ui.Point{X: from.X + from.W/2, Y: from.Y + from.H/2}
-	end := ui.Point{X: to.X + to.W - 2, Y: to.Y + to.H/2}
-	strip := a.tabStripOf("header-tabs")
+	list := active.mountedChatList()
+	start, end := from.Center(), ui.Point{X: to.X + to.W*0.75, Y: to.Y + to.H/2}
 	tt.Press(start, 0)
+	tt.MoveTo(ui.Point{X: (start.X + end.X) / 2, Y: start.Y})
 	tt.MoveTo(end)
-	if idx := strip.dropIndex().Get(); idx < 0 {
-		t.Fatal("dragging did not mark a drop target")
-	}
 	tt.Release(end)
-	if idx := strip.dropIndex().Get(); idx != -1 {
-		t.Fatalf("drop target after release = %d, want -1", idx)
+	if !slices.Equal(a.tabs, []*conversation{active, last, first}) {
+		t.Fatalf("drag from %v to %v: order %s %s %s", from, to, a.tabs[0].ID, a.tabs[1].ID, a.tabs[2].ID)
 	}
-	if a.tabs[0].ID == "first" {
-		t.Fatal("the dragged tab did not move")
+	if a.current() != active || active.mountedChatList() != list {
+		t.Fatal("dragging a background tab switched or remounted the active chat")
 	}
 }

@@ -143,15 +143,16 @@ func (a *desktop) publishRoute() {
 			a.pageScroll, a.pagePane = nil, pagePane{}
 		}
 		// Tab membership and order can change while the same chat stays mounted.
-		tabsChanged := !slices.Equal(a.viewTabs, a.tabs)
-		if tabsChanged {
-			a.viewTabs = slices.Clone(a.tabs)
+		if !slices.Equal(a.viewTabs.peek(), a.tabs) {
+			a.viewTabs.set(slices.Clone(a.tabs))
 		}
 		if routeChanged {
 			a.route.Set(next)
 			a.touchUI("rail")
 		}
-		if tabsChanged || routeChanged {
+		// Tab membership and selection are bound inside the mounted strip.
+		previous.conversation, next.conversation = nil, nil
+		if previous != next {
 			a.touchUI("header")
 		}
 	}
@@ -168,7 +169,7 @@ func (a *desktop) setConversationBusy(t *conversation, busy bool) {
 		return
 	}
 	t.Busy = busy
-	a.touchUI("header")
+	t.publishActivity()
 	a.touchUI("rail-workspace-tree")
 	t.publishFooter()
 }

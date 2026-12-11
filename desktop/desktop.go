@@ -130,7 +130,7 @@ type desktop struct {
 
 	viewRevisions                 map[string]*ui.Signal[uint64]
 	route                         *ui.Signal[desktopRoute]
-	viewTabs                      []*conversation
+	viewTabs                      viewData[[]*conversation]
 	viewPrefs                     viewPreferences
 	pageScroll                    *ui.ScrollState
 	pagePane                      pagePane
@@ -1551,7 +1551,7 @@ func (a *desktop) loadFileReplacing(root, path string, expected *workspaceFile, 
 			if kind.isPreviewOnly() {
 				newFile.Editor = emptyFileEditor()
 			} else {
-				newFile.Editor = &editor.State{Buffer: buffer, Font: editor.Font{Family: monoFamily, Size: fsEditor}, Label: locales.Text("文件编辑器"), NoScrollPastEnd: true}
+				newFile.Editor = &editor.State{Buffer: buffer, Font: editor.Font{Family: appFontFamily, Size: fsEditor}, Label: locales.Text("文件编辑器"), NoScrollPastEnd: true}
 				a.configureEditorAssist(root, newFile)
 			}
 			a.installWorkspaceFile(root, newFile)

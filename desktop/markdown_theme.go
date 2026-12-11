@@ -184,7 +184,9 @@ const readingCodeLineHeight = 1.5
 func (a *desktop) configureReadingMarkdown(options *markdown.Options) {
 	colors := a.readingColors()
 	th := options.Theme
-	th.Font, th.CodeFont = nativeFontFamily(), monoFontFamily
+	// Chat code is reading text too; use the same font as prose.
+	th.Font = nativeFontFamily()
+	th.CodeFont = th.Font
 	bodySize, codeSize := readingSizes(a.config.MessageFontSize, a.config.CodeFontSize)
 	th.FontSize, th.CodeSize, th.InlineCodeSize = bodySize, codeSize/bodySize, 1
 	th.Text, th.Muted, th.Link = colors.text, colors.muted, colors.link

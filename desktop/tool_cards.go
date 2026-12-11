@@ -1364,7 +1364,16 @@ func summaryTakesParens(name string) bool {
 // microcompactReceipt holds the counters a finished call reports.
 type microcompactReceipt struct {
 	cleared, freed, unknown, skipped int
+	hasFreed                         bool
 	note                             string
+}
+
+func microcompactReceiptText(m map[string]any) string {
+	// Ingestion moves plain-text tool results out of body.
+	if text := str(toolResult(m), "_text"); text != "" {
+		return text
+	}
+	return str(m, "body")
 }
 
 // microcompactSummary describes what a finished call did: how many results it
@@ -1373,8 +1382,8 @@ type microcompactReceipt struct {
 // call returns, so a running card falls back to the request's own list, and a
 // half-streamed one shows nothing rather than a number that is still growing.
 func microcompactSummary(m, args map[string]any) string {
-	body := str(m, "body")
-	if body == "" {
+	text := microcompactReceiptText(m)
+	if text == "" {
 		if _, partial := args["_raw"]; partial {
 			return ""
 		}
@@ -1383,7 +1392,7 @@ func microcompactSummary(m, args map[string]any) string {
 		}
 		return ""
 	}
-	receipt, ok := parseMicrocompactReceipt(body)
+	receipt, ok := parseMicrocompactReceipt(text)
 	if !ok {
 		return ""
 	}
@@ -1391,7 +1400,7 @@ func microcompactSummary(m, args map[string]any) string {
 		return short(receipt.note, 120)
 	}
 	parts := []string{fmt.Sprintf("%d items", receipt.cleared)}
-	if receipt.freed > 0 {
+	if receipt.hasFreed {
 		parts = append(parts, "freed "+tokenUnits(receipt.freed))
 	}
 	if receipt.unknown > 0 {
@@ -1407,8 +1416,8 @@ func microcompactSummary(m, args map[string]any) string {
 // numbers are abbreviated; every other summary is already its own tip.
 func toolSummaryTip(name, summary string, m map[string]any) string {
 	if name == "micro_compact" {
-		if body := str(m, "body"); body != "" {
-			return body
+		if text := microcompactReceiptText(m); text != "" {
+			return text
 		}
 	}
 	return summary
@@ -1436,7 +1445,9 @@ func parseMicrocompactReceipt(body string) (microcompactReceipt, bool) {
 		case "cleared":
 			receipt.cleared = receiptCount(value)
 		case "freed":
-			receipt.freed = receiptCount(value)
+			if freed, err := strconv.Atoi(value); err == nil && freed >= 0 {
+				receipt.freed, receipt.hasFreed = freed, true
+			}
 		case "unknown":
 			receipt.unknown = receiptCount(value)
 		case "skipped":
@@ -1987,7 +1998,7 @@ func (a *desktop) diffBlock(key, diff string, compact bool) {
 			visible := lines[:min(len(lines), memo.limit(compact))]
 			for _, line := range visible {
 				if strings.HasPrefix(line.text, "@@") || strings.HasPrefix(line.text, "---") || strings.HasPrefix(line.text, "+++") {
-					ui.Text(line.text).Style(style.Width(style.Fill), style.Padding(3, 8), style.Font(monoFamily), style.FontSize(fsTiny), style.TextColor(a.secondaryInk())).Selectable()
+					ui.Text(line.text).Style(style.Width(style.Fill), style.Padding(3, 8), style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk())).Selectable()
 				} else {
 					diffLine(line.text, line.changed, line.number, a.secondaryInk())
 				}

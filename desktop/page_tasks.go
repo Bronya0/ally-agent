@@ -313,7 +313,6 @@ func (a *desktop) showServiceLog(service backend.ServiceInfo) {
 	a.tasksF.LogRequestSeq++
 	a.tasksF.log.set(taskLogView{title: title, meta: serviceMeta(service), body: service.OutputTail, service: service.ID})
 	a.tasksF.LogOpen.Set(true)
-	a.followServiceLog()
 }
 
 func (a *desktop) openServiceLog(service backend.ServiceInfo) {
@@ -332,20 +331,6 @@ func (a *desktop) loggedService() (backend.ServiceInfo, bool) {
 		}
 	}
 	return backend.ServiceInfo{}, false
-}
-
-// followServiceLog puts the log dialog on its newest line. math.MaxFloat32 is
-// the end of a tracked scroll container, and the container writes the settled
-// offset back, so asking once is enough and the pointer still scrolls.
-func (a *desktop) followServiceLog() {
-	a.taskLogScroll().ScrollTo(0, math.MaxFloat32)
-}
-
-// serviceLogAtEnd reports whether the dialog shows the newest line, including
-// the frame right after followServiceLog, before layout settles the offset.
-func (a *desktop) serviceLogAtEnd() bool {
-	s := a.taskLogScroll()
-	return s.Y() > 1e8 || s.Y() >= s.MaxY()-2
 }
 
 func (a *desktop) fetchServiceLog(id string) {
@@ -369,13 +354,8 @@ func (a *desktop) fetchServiceLog(id string) {
 				a.notifyError(locales.Text("读取服务日志失败：") + err.Error())
 				return
 			}
-			// Keep following the full output unless the reader scrolled up.
-			atEnd := a.serviceLogAtEnd()
 			log.body, log.complete, log.truncated = result.Output, true, result.Truncated
 			a.tasksF.log.set(log)
-			if atEnd {
-				a.followServiceLog()
-			}
 		})
 	}()
 }
@@ -579,7 +559,6 @@ func (a *desktop) openTaskLog(task backend.ScheduledTask) {
 	}
 	a.tasksF.LogRequestSeq++
 	a.tasksF.log.set(taskLogView{title: task.Name, meta: scheduleText(task.Schedule), body: body})
-	a.taskLogScroll().ScrollTo(0, 0)
 	a.tasksF.LogOpen.Set(true)
 }
 
@@ -591,46 +570,49 @@ func (a *desktop) closeTaskLog() {
 
 func (a *desktop) taskLogDialog() {
 	a.modalCard(&a.tasksF.LogOpen, 900, func() {
-		a.tasksF.log.show(a.taskLogContent)
+		// Keep the scroll view mounted as output or service metadata changes.
+		ui.DynamicOn(func() string { return a.tasksF.log.get().service }, a.taskLogContent)
 	}, a.closeTaskLog)
 }
 
-func (a *desktop) taskLogContent(log taskLogView) {
+func (a *desktop) taskLogContent(serviceID string) {
 	c := ui.Current()
 	size := c.Size()
+	log := &a.tasksF.log
+	var scroll ui.Element
 	ui.Row().Style(style.Align(style.Center)).Children(func() {
-		ui.Text(log.title).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
+		ui.Text(func() string { return log.get().title }).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
 		ui.Spacer()
-		if log.service != "" {
+		if serviceID != "" {
 			flat(locales.Text("回到最新")).OnClick(func() {
-				// Jump first: the backdrop already shows the newest tail, so the
-				// button has to work even when the refresh below finds nothing.
-				a.followServiceLog()
+				scroll.ScrollTo(0, math.MaxFloat32)
 				if service, ok := a.loggedService(); ok {
 					a.fetchServiceLog(service.ID)
 				}
 			})
 		}
 		flat(locales.Text("复制")).OnClick(func() {
-			c.WriteClipboard(log.body)
+			c.WriteClipboard(log.peek().body)
 			c.Toast(locales.Text("已复制日志"))
 		})
 	})
-	meta := log.meta
-	if log.truncated {
-		meta += locales.Text(" · 已截断")
+	ui.DynamicOn(func() string {
+		data := log.get()
+		if data.truncated {
+			return data.meta + locales.Text(" · 已截断")
+		}
+		return data.meta
+	}, func(meta string) { fieldNote(meta, a.secondaryInk()) })
+	scroll = ui.ScrollView().Key("task-log-body").Label(locales.Text("服务日志")).Style(
+		style.Width(style.Fill), style.MinWidth(0), style.Height(func() float32 { return min(460, max(160, size.Get().Height*0.45)) }),
+		style.NoShrink(true), style.Background(style.Palette.Background), style.Radius(radiusSmall))
+	if serviceID != "" {
+		scroll.FollowEnd()
 	}
-	fieldNote(meta, a.secondaryInk())
-	// The log keeps its own scroll position: a running service appends, and the
-	// reader needs to get back to the newest line without reopening the dialog.
-
-	scroll := ui.ScrollView().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(func() float32 { return min(460, max(160, size.Get().Height*0.45)) }), style.NoShrink(true), style.Background(style.Palette.
-		Background), style.Radius(radiusSmall)).Key("task-log-body").
-		Label(locales.Text("服务日志")).
-		TrackScroll(a.taskLogScroll())
-	body := new(textMemo).get(log.body, asciiStrip)
 	scroll.Children(func() {
-		toolCodeLines(body, "", a.secondaryInk())
+		ui.DynamicOn(func() string { return log.get().body }, func(body string) {
+			toolCodeLines(asciiStrip(body), "", a.secondaryInk())
+		})
 	})
 	modalActions(func() {
 		flat(locales.Text("关闭")).OnClick(a.closeTaskLog)
@@ -695,11 +677,4 @@ func (a *desktop) taskPopupContent(d taskViewData, sel taskSelection) {
 	} else {
 		a.scheduledSection(d, sel.scope, d.filteredTasks(sel))
 	}
-}
-
-func (a *desktop) taskLogScroll() *ui.ScrollState {
-	if a.tasksF.LogScroll == nil {
-		a.tasksF.LogScroll = ui.NewScrollState()
-	}
-	return a.tasksF.LogScroll
 }

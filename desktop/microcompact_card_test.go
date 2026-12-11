@@ -20,6 +20,11 @@ func TestMicrocompactSummaryReadsTheReceipt(t *testing.T) {
 			want: "20 items · freed 17k",
 		},
 		{
+			name: "a completed clear can free zero tokens",
+			m:    map[string]any{"body": "// micro_compact | cleared=2 | turns=0 | freed=0 | context=62744"},
+			want: "2 items · freed 0k",
+		},
+		{
 			name: "a refused call says why",
 			m:    map[string]any{"body": `// micro_compact | cleared=0 | note="nothing cleared: 3 of 10 results since the last clear, 7 more needed"`},
 			args: map[string]any{"trims": []any{1, 2, 3}},
@@ -61,5 +66,26 @@ func TestMicrocompactSummaryReadsTheReceipt(t *testing.T) {
 		if got := microcompactSummary(tc.m, tc.args); got != tc.want {
 			t.Fatalf("%s: summary = %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestMicrocompactCardUsesResultEventReceipt(t *testing.T) {
+	a := &desktop{}
+	conv := &conversation{}
+	a.applyToolEvent(conv, "tool:start", map[string]any{
+		"toolCallId": "compact", "name": "micro_compact",
+		"args": `{"trims":[{"id":"r1","reason":"done"},{"id":"r2","reason":"done"},{"id":"r3","reason":"done"}]}`,
+	})
+	const receipt = "// micro_compact | cleared=2 | turns=1 | freed=17023 | context=62744 | unknown=1"
+	a.applyToolEvent(conv, "tool:result", map[string]any{
+		"toolCallId": "compact", "name": "micro_compact", "result": receipt,
+	})
+	m := conv.Messages[0]
+	summary := microcompactSummary(m, parseToolArgs(str(m, "args")))
+	if want := "2 items · freed 17k · 1 unknown"; summary != want {
+		t.Fatalf("completed summary = %q, want %q", summary, want)
+	}
+	if tip := toolSummaryTip("micro_compact", summary, m); tip != receipt {
+		t.Fatalf("tooltip = %q, want receipt %q", tip, receipt)
 	}
 }

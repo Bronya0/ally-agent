@@ -118,9 +118,8 @@ func TestWorkspaceMenuSwitchesEntryWithoutTwoPanels(t *testing.T) {
 	}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
-		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.headerBar()
+		a.view()
 	}, 900, 120)
 
 	if err := tt.Click("打开工作区历史"); err != nil {

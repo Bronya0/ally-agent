@@ -624,17 +624,11 @@ func (a *desktop) applyServiceInfo(service backend.ServiceInfo) {
 		return
 	}
 	log.meta = serviceMeta(service)
-	if log.complete {
-		// An event is only a short tail; never discard an already fetched log.
-		a.tasksF.log.set(log)
-		return
+	// An event is only a short tail; never discard an already fetched log.
+	if !log.complete {
+		log.body = service.OutputTail
 	}
-	atEnd := a.serviceLogAtEnd()
-	log.body = service.OutputTail
 	a.tasksF.log.set(log)
-	if atEnd {
-		a.followServiceLog()
-	}
 }
 
 func upsertServiceInfo(services []backend.ServiceInfo, service backend.ServiceInfo) []backend.ServiceInfo {
