@@ -1649,8 +1649,7 @@ var errMcpDiscoveryStopped = errors.New("MCP manager stopped while waiting for t
 
 const mcpDiscoveryWaitTimeout = 30 * time.Second
 
-// Wait for initial discovery on a new chat. Later catalog updates reach the
-// next model step without blocking an existing session.
+// Wait for initial discovery before freezing a new chat's tool prefix.
 func (a *App) waitForSessionMcp(ctx context.Context, runID, sessionID string) error {
 	a.mu.Lock()
 	prefix := a.sessionRequestPrefixes[sessionID]
@@ -1689,7 +1688,7 @@ func (a *App) waitForSessionMcp(ctx context.Context, runID, sessionID string) er
 		return ctx.Err()
 	}
 	// A bounded wait may finish with only a subset of tools. Tell the user before
-	// sending that subset; discovery continues and later steps see updates.
+	// sending that subset; live registry updates remain available to ToolSearch.
 	// Settings may replace the manager during this wait. Use the active
 	// manager's currently available tools, preserving run cancellation above.
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errMcpDiscoveryStopped) {

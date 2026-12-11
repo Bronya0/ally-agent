@@ -125,17 +125,11 @@ func (a *App) prepareFastCompactHistory(ctx context.Context, sessionID string, h
 		after = before
 	}
 	prefix := a.getContextBreakdown(sessionID, "")
-	// Same basis as commitFastCompactHistory: the request also carries the
-	// workspace handoff and, before the first catalog message, the pending
-	// catalog. Compaction drops the handoff, so only the before figure has it.
-	beforeTotal := prefix.SystemPrompt + prefix.ToolSchemas + prefix.WorkspaceHandoff + before.Total
-	if before.MCPCatalog == 0 {
-		beforeTotal += prefix.MCPCatalog
-	}
-	afterTotal := prefix.SystemPrompt + prefix.ToolSchemas + after.Total
-	if after.MCPCatalog == 0 {
-		afterTotal += prefix.MCPCatalog
-	}
+	// The request-only prefix is outside the history being projected. The
+	// workspace handoff is dropped on compaction, so only before includes it.
+	preload := prefix.SystemPrompt + prefix.ToolSchemas + prefix.MCPCatalog
+	beforeTotal := preload + prefix.WorkspaceHandoff + before.Total
+	afterTotal := preload + after.Total
 	candidate.result["tokensBefore"] = beforeTotal
 	candidate.result["tokensAfter"] = afterTotal
 	return candidate, ctx.Err()
@@ -181,7 +175,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 				return nil, err
 			}
 		}
-		if isMcpCatalogMessage(m) || isRunStatusNotice(m) {
+		if isRunStatusNotice(m) {
 			continue
 		}
 		if isFastCompactHistory(m) {
@@ -269,11 +263,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 	}
 	flush()
 	tailStart := len(out)
-	for _, message := range cloneChatMessages(history[cutoff:]) {
-		if !isMcpCatalogMessage(message) {
-			out = append(out, message)
-		}
-	}
+	out = append(out, cloneChatMessages(history[cutoff:])...)
 	changed := cutoff > 0 && (assistantCount > 0 || argumentCount > 0)
 	// A user-only prefix has no tool/prompt state to compact. Preserve it verbatim.
 	if !changed {
@@ -322,10 +312,7 @@ func (a *App) commitFastCompactHistory(sessionID string, history []openai.ChatCo
 	}
 	prefixBefore := a.getContextBreakdown(sessionID, "")
 	before := computeLiveBreakdown(history)
-	beforeTotal := prefixBefore.SystemPrompt + prefixBefore.ToolSchemas + prefixBefore.WorkspaceHandoff + before.Total
-	if before.MCPCatalog == 0 {
-		beforeTotal += prefixBefore.MCPCatalog
-	}
+	beforeTotal := prefixBefore.SystemPrompt + prefixBefore.ToolSchemas + prefixBefore.MCPCatalog + prefixBefore.WorkspaceHandoff + before.Total
 	var task *historyTaskBoundary
 	if candidate.tailStart < len(candidate.history) {
 		task = &historyTaskBoundary{Start: candidate.tailStart, Key: historyTaskKey(candidate.history[candidate.tailStart])}

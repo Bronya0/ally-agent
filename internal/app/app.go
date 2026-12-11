@@ -2236,6 +2236,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 
 	var handoff string
 	handoff, finish.handoffPath = a.beginWorkspaceHandoff(req, cfg, runID, !sessionStarted)
+	handoff = workspaceHandoffPromptBlock(handoff)
 	handoffEstimate := estimateTokensFromText(handoff)
 	if len(req.Messages) == 0 {
 		finish.handoffQuestion = req.Message
@@ -2270,6 +2271,13 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	// Recount the exact list together with its execution availability then.
 	tools := a.buildToolsForSession(sessionID, cfg)
 	ctx = withBuiltinToolAvailability(ctx, tools)
+	var catalogTokens int
+	withCatalog := func(prefix []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
+		catalog := a.sessionMcpCatalog(ctx, sessionID, cfg, true)
+		catalogTokens = catalog.tokens
+		return withSessionContextBlock(prefix, catalog.content)
+	}
+	messages = withCatalog(messages)
 	toolEventMeta := func(name string) map[string]any { return a.toolEventMeta(ctx, name) }
 	toolSchemaTokens := estimateToolSchemaTokens(tools)
 	breakdownAcc := newLiveBreakdownAccumulator(messages)
@@ -2289,9 +2297,10 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		}
 		b := breakdownAcc.update(msgs)
 		b.ToolSchemas = toolSchemaTokens
+		b.MCPCatalog = catalogTokens
 		b.SystemPrompt, _, _ = a.sessionPrefixBreakdown(sessionID, cfg, nil)
 		b.hasRequestContext = true
-		if handoff != "" && automaticContextFits(ctx, msgs, len(handoff)) {
+		if handoff != "" && automaticContextFits(msgs, len(promptBlockGap)+len(handoff)) {
 			b.WorkspaceHandoff = handoffEstimate
 		}
 		a.finalizeSessionBreakdown(sessionID, &b, msgs)
@@ -2335,7 +2344,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// the next response starts on a fresh one.
 			a.emit("run:inject", map[string]any{"runId": runID, "sessionId": sessionID})
 		}
-		messages = a.ensureMcpCatalog(ctx, cfg, messages)
 		// Update live breakdown for context display (includes all tool calls/results)
 		bd := syncBreakdown(messages, false)
 
@@ -2354,7 +2362,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				tools = a.buildToolsForSession(sessionID, cfg)
 				ctx = withBuiltinToolAvailability(ctx, tools)
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
-				messages = a.ensureMcpCatalog(ctx, cfg, newMessages)
+				messages = withCatalog(newMessages)
 				bd = syncBreakdown(messages, true)
 				a.emit("run:compacted", payload)
 			} else if !isCompactSkip(compactErr) {
@@ -2414,17 +2422,17 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// 计入基线会让下一轮（历史照常增长、催报已消失）在重叠段上撞出一次假漂移。
 			// 指纹的职责是盯住"持久化的那段被谁改了"，一次性消息按定义不在其列。
 			a.noteRequestPrefix(sessionID, contextLockLaneChat, cfg, messages, tools)
-			wireCtx, wireMessages := retryCtx, requestMessages
+			wireMessages := requestMessages
 			if bd.WorkspaceHandoff > 0 {
 				// Source deletion can remove the captured handoff between requests.
 				if handoffAvailable() {
-					wireCtx, wireMessages = withWorkspaceHandoff(retryCtx, requestMessages, handoff)
+					wireMessages = withSessionContextBlock(requestMessages, handoff)
 				} else {
 					handoff = ""
 					bd = syncBreakdown(messages, false)
 				}
 			}
-			modelResp, err = a.streamModelResponse(perfReason(wireCtx, requestTrigger), cfg, cfg.Model, wireMessages, tools, func(event modelStreamEvent) {
+			modelResp, err = a.streamModelResponse(perfReason(retryCtx, requestTrigger), cfg, cfg.Model, wireMessages, tools, func(event modelStreamEvent) {
 				if event.ContentDelta != "" || event.ReasoningDelta != "" {
 					emittedEvents = true
 					streamDeltas.add(event.ContentDelta, event.ReasoningDelta)
@@ -2516,7 +2524,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				retryCtx = context.WithValue(ctx, modelRetryBudgetKey{}, retryCtx.Value(modelRetryBudgetKey{}))
 				retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, nil)
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
-				messages = a.ensureMcpCatalog(ctx, cfg, newMessages)
+				messages = withCatalog(newMessages)
 				bd = syncBreakdown(messages, true)
 				a.emit("run:compacted", payload)
 				continue

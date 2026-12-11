@@ -75,7 +75,7 @@ func functionTool(name, desc string, params map[string]any) openai.Tool {  // :4
 
 主会话首次请求固定内置工具集合。子代理和定时任务按各自获得的工具集合执行。MCP 启停与刷新保持协议工具声明稳定。管理器分页读取服务端的原始工具定义，连接恢复或收到列表变更通知后按服务器更新。
 
-运行时消息携带按服务器和工具名排序的 MCP 目录。「上下文加载 → MCP 工具清单」开启且 ToolExec 可用时，目录在同一会话只发送一次；目录变更不追加，成功压缩移除旧目录后才补新目录。关闭清单不停止连接、不改变工具权限；目录和系统前缀共用自动加载总预算，超限拒发而不静默隐藏工具。用 `ToolSearch({"query":["github.search_repositories","mysql.list_tables"]})` 按需取完整定义。每项是精确 `server_id.tool_name` 或服务器 ID，后者展开该服务器已启用工具；按请求顺序分页，每页最多 20 项、64KiB JSON，`nextOffset` 非零时用相同 query 和该 offset 继续。单个超大定义返回明确错误，不截断 Schema。页面只复制本页定义；查询读取当前本地注册表，不固定跨页版本。没有模糊匹配，不确定名字就看目录。已知参数时可以直接用 `ToolExec({"name":"mysql.list_tables","arguments":{}})`。执行时检查目标是否仍可用，并按当前服务端 InputSchema 校验。工具名区分大小写，服务器 ID 中的点转义为 `%2E`。
+MCP 目录按服务器和工具名排序。「上下文加载 → MCP 工具清单」开启且 ToolExec 可用时，目录随请求放在前置 `user` 的 `mcp-tools` 子块，不进入聊天历史。会话内复用同一快照，成功压缩后重建。关闭清单不停止连接、不改变工具权限；目录和系统前缀共用自动加载总预算，超限拒发而不静默隐藏工具。用 `ToolSearch({"query":["github.search_repositories","mysql.list_tables"]})` 按需取完整定义。每项是精确 `server_id.tool_name` 或服务器 ID，后者展开该服务器已启用工具；按请求顺序分页，每页最多 20 项、64KiB JSON，`nextOffset` 非零时用相同 query 和该 offset 继续。单个超大定义返回明确错误，不截断 Schema。页面只复制本页定义；查询读取当前本地注册表，不固定跨页版本。没有模糊匹配，不确定名字就看目录。已知参数时可以直接用 `ToolExec({"name":"mysql.list_tables","arguments":{}})`。执行时检查目标是否仍可用，并按当前服务端 InputSchema 校验。工具名区分大小写，服务器 ID 中的点转义为 `%2E`。
 
 ## 三、分发层：`executeTool` 是唯一入口
 

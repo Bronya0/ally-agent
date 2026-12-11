@@ -199,13 +199,12 @@ func TestFastCompactDropsOpaqueOldReasoningWithoutVisibleSummary(t *testing.T) {
 	history := []openai.ChatCompletionMessage{
 		{Role: "user", Content: "first"}, {Role: "assistant", Content: "done"},
 		{Role: "user", Content: "next"},
-		{Role: "user", Content: mcpCatalogContent("lookup", true)},
 		{Role: "assistant", Content: "ok"},
 	}
 	cfg := ConfigState{Model: "m", APIFormat: apiFormatOpenAIResponses, responsesPromptCacheKey: openAIResponsesPromptCacheKey(sid)}
 	key := reasoningReplayKey(cfg, "m")
 	a.reasoningStash.appendResponses(key, responsesMessageKey(0, history[1]), []json.RawMessage{json.RawMessage(`{"type":"reasoning","id":"rs_old","encrypted_content":"opaque","summary":[]}`), json.RawMessage(`{"type":"message","id":"msg_old"}`)})
-	a.reasoningStash.appendResponses(key, responsesMessageKey(1, history[4]), []json.RawMessage{json.RawMessage(`{"type":"message","id":"msg_recent"}`)})
+	a.reasoningStash.appendResponses(key, responsesMessageKey(1, history[3]), []json.RawMessage{json.RawMessage(`{"type":"message","id":"msg_recent"}`)})
 	if err := a.saveHistory(sid, history); err != nil {
 		t.Fatal(err)
 	}

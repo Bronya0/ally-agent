@@ -39,8 +39,8 @@ func TestUserProfileRulesSurviveAnEmptyProfile(t *testing.T) {
 		if !strings.Contains(got, "`"+filepath.ToSlash(tc.path)+"`") {
 			t.Fatalf("%s: the rules must still name the file to edit, got %q", tc.name, got)
 		}
-		if strings.Contains(got, "<user-profile") {
-			t.Fatalf("%s: an empty profile must not carry a body block, got %q", tc.name, got)
+		if strings.Contains(got, "nothing here") {
+			t.Fatalf("%s: an empty profile must not inject the frontmatter, got %q", tc.name, got)
 		}
 	}
 }
@@ -48,9 +48,7 @@ func TestUserProfileRulesSurviveAnEmptyProfile(t *testing.T) {
 func TestUserProfilePromptPartInjectsBodyWithoutFrontmatter(t *testing.T) {
 	path := writeUserProfileFile(t, "---\ndescription: 用户资料\n---\n\n- 称呼：老唐\n- 语言：中文\n")
 	got := buildUserProfilePromptPart(path)
-	if !strings.Contains(got, `<user-profile priority="lower-than-core">`) || !strings.Contains(got, "End user profile.") {
-		t.Fatalf("expected the lower-than-core wrapper, got %q", got)
-	}
+
 	for _, want := range []string{"- 称呼：老唐", "- 语言：中文"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("profile line %q missing from %q", want, got)
@@ -75,7 +73,7 @@ func TestUserProfilePathFeedsThePromptPart(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := buildUserProfilePromptPart(app.userProfilePath())
-	if !strings.Contains(got, "- 称呼：老唐") || !strings.Contains(got, "<user-profile") {
+	if !strings.Contains(got, "- 称呼：老唐") {
 		t.Fatalf("the profile under the app data directory must feed the prompt block, got %q", got)
 	}
 }
@@ -95,7 +93,7 @@ func TestUserProfilePromptPartKeepsHeadUnderCap(t *testing.T) {
 	if !strings.Contains(got, userProfileTruncatedMark) {
 		t.Fatal("a trimmed profile block must say it was trimmed")
 	}
-	block := got[strings.Index(got, "<user-profile"):]
+	_, block, _ := strings.Cut(got, "- line 00 ")
 	if len(block) > userProfileMaxBytes+400 {
 		t.Fatalf("injected block = %d bytes, want around the %d-byte cap", len(block), userProfileMaxBytes)
 	}

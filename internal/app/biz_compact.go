@@ -523,7 +523,6 @@ func (a *App) summarizeCompactHistory(ctx context.Context, cfg ConfigState, inst
 	ctx, cancel := context.WithTimeout(ctx, compactionTimeout(cfg))
 	defer cancel()
 	// This request has its own system message, not the original automatic prefix.
-	ctx = context.WithValue(ctx, automaticContextPrefixKey{}, 0)
 
 	// Build a continuation-focused handoff: preserve effective requirements and
 	// actionable state without carrying forward the investigation transcript.

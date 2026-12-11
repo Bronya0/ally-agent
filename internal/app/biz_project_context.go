@@ -205,13 +205,7 @@ func buildCodeGraphPromptPart(workspace string) string {
 	if cg == "" {
 		return ""
 	}
-	var b strings.Builder
-	b.WriteString("\n\n# Project Code Graph\n\n")
-	b.WriteString("<project-codegraph priority=\"reference-only lower-than-core lower-than-project-instructions\">\n")
-	b.WriteString("Reference navigation map; verify current source before editing.\n\n")
-	b.WriteString(cg)
-	b.WriteString("\n</project-codegraph>\nEnd code graph.\n")
-	return b.String()
+	return promptBlock("code-graph", "reference-only", "Reference navigation map; verify current source before editing.\n\n"+cg)
 }
 
 // saveBackgroundImageFromFile reads the user-selected file, validates size

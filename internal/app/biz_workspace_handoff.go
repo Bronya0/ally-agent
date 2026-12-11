@@ -2,7 +2,6 @@
 package app
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -349,16 +348,6 @@ func formatWorkspaceHandoff(finishedAt int64, question, reply string) string {
 	return content
 }
 
-// Keep the quoted material at user priority and out of persisted history.
-// The caller has already reserved space in the shared automatic-context budget.
-func withWorkspaceHandoff(ctx context.Context, messages []openai.ChatCompletionMessage, content string) (context.Context, []openai.ChatCompletionMessage) {
-	if content == "" {
-		return ctx, messages
-	}
-	at := leadingRequestPrefixCount(messages)
-	wire := make([]openai.ChatCompletionMessage, 0, len(messages)+1)
-	wire = append(wire, messages[:at]...)
-	wire = append(wire, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: content})
-	wire = append(wire, messages[at:]...)
-	return context.WithValue(ctx, automaticContextPrefixKey{}, at+1), wire
+func workspaceHandoffPromptBlock(content string) string {
+	return promptBlock("workspace-handoff", "reference-only", content)
 }

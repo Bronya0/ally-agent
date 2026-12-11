@@ -900,7 +900,7 @@ func (a *App) streamModelTextWithUsage(ctx context.Context, cfg ConfigState, mod
 
 func (a *App) streamModelResponse(ctx context.Context, cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, onEvent func(modelStreamEvent)) (*modelStreamResult, error) {
 	ctx = withModelRetryBudget(ctx, cfg)
-	if err := validateAutomaticContext(ctx, messages); err != nil {
+	if err := validateAutomaticContext(messages); err != nil {
 		return nil, err
 	}
 	for i := 1; i < len(messages); i++ {

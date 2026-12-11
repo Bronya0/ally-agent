@@ -3,6 +3,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -31,6 +32,21 @@ func leadingRequestPrefixCount(messages []openai.ChatCompletionMessage) int {
 		return 2
 	}
 	return 1
+}
+
+// withSessionContextBlock adds host-owned preload data inside the existing
+// user-priority prefix, never after or as part of a real user message.
+func withSessionContextBlock(messages []openai.ChatCompletionMessage, block string) []openai.ChatCompletionMessage {
+	if block == "" || leadingRequestPrefixCount(messages) != 2 {
+		return messages
+	}
+	body, ok := strings.CutSuffix(messages[1].Content, promptBlockClose)
+	if !ok {
+		return messages
+	}
+	out := slices.Clone(messages)
+	out[1].Content = body + promptBlockGap + block + promptBlockClose
+	return out
 }
 
 // splitLeadingSystemMessage extracts the single system message checked by

@@ -116,32 +116,26 @@ func TestWorkspaceHandoffLatestPair(t *testing.T) {
 	current := ChatRequest{SessionID: "destination", Message: "current question"}
 	wire := run(b, cfg, current, handoffTestResult{"current reply", "stop"})
 	assertNoHandoffText(t, wire, otherQ, earlierA, "private-attachment-data", "private-reasoning-data", "private-suggest-data", latest.Message)
-	if len(wire) < 2 || wire[len(wire)-1].Content != current.Message {
-		t.Fatal("handoff displaced the current user input")
+	if len(wire) != 3 || wire[1].Role != openai.ChatMessageRoleUser || wire[2].Content != current.Message {
+		t.Fatal("handoff must stay inside the automatic context without displacing the current user input")
 	}
-	count, handoffTokens, handoffText := 0, 0, ""
-	for _, m := range wire {
-		if !strings.Contains(m.Content, question) {
-			continue
-		}
-		count++
-		handoffTokens = messageTokens(m)
-		handoffText = m.Content
-		var record struct {
-			CompletedAt time.Time
-			Question    string
-			FinalReply  string
-		}
-		_, data, _ := strings.Cut(m.Content, "\n")
-		if err := json.Unmarshal([]byte(data), &record); err != nil {
-			t.Fatal(err)
-		}
-		if m.Role != openai.ChatMessageRoleUser || record.Question != question || record.FinalReply != reply || record.CompletedAt.Before(started) || record.CompletedAt.After(finished) {
-			t.Fatalf("unexpected handoff role or data: %q %+v", m.Role, record)
-		}
+	handoffText := wire[1].Content
+	_, data, found := strings.Cut(handoffText, workspaceHandoffIntro)
+	data, _, closed := strings.Cut(data, "\n</prompt-block>")
+	if !found || !closed || strings.Count(handoffText, workspaceHandoffIntro) != 1 {
+		t.Fatal("expected one bounded handoff block before the current user message")
 	}
-	if count != 1 {
-		t.Fatalf("handoff count = %d, want 1", count)
+	handoffTokens := estimateTokensFromText(workspaceHandoffPromptBlock(workspaceHandoffIntro + data))
+	var record struct {
+		CompletedAt time.Time
+		Question    string
+		FinalReply  string
+	}
+	if err := json.Unmarshal([]byte(data), &record); err != nil {
+		t.Fatal(err)
+	}
+	if record.Question != question || record.FinalReply != reply || record.CompletedAt.Before(started) || record.CompletedAt.After(finished) {
+		t.Fatalf("unexpected handoff data: %+v", record)
 	}
 	if anchor := b.contextAnchorFor(current.SessionID); anchor.tokens != 12040 {
 		t.Fatalf("provider measurement was not recorded: %+v", anchor)

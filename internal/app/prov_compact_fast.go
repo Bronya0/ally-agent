@@ -75,7 +75,7 @@ func (s *reasoningStash) retainFastCompactTail(sessionID string, history, compac
 	}
 	nextIndex := tailStart
 	for i, m := range history {
-		if i >= cutoff && !isMcpCatalogMessage(m) {
+		if i >= cutoff {
 			next := compacted[nextIndex]
 			nextIndex++
 			if m.Role == openai.ChatMessageRoleAssistant {

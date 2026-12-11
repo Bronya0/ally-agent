@@ -212,7 +212,12 @@ func (a *App) ExportSessionContext(sessionID string, cfg ConfigState) (string, e
 	// The window's model list may lag the backend; a request resolves models
 	// from the backend copy too (see desktop send).
 	cfg.Models = nil
-	messages := wireRequestMessages(a.buildMessages(ChatRequest{SessionID: sessionID}, cfg, a.listCachedSkillsForConfig(cfg)))
+	cfg = a.contextSettingsForSession(sessionID, cfg, false)
+	preload := a.sessionContextForPreview(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
+	prefix := sessionPrefixMessages(preload, a.peekSessionWorkspaceMap(sessionID, cfg))
+	catalog := a.sessionMcpCatalog(context.Background(), sessionID, cfg, false)
+	prefix = withSessionContextBlock(prefix, catalog.content)
+	messages := wireRequestMessages(a.buildMessagesWithPrefix(ChatRequest{SessionID: sessionID}, cfg, prefix))
 	out := make([]contextMessage, 0, len(messages))
 	for _, m := range messages {
 		var content any = m.Content
@@ -228,11 +233,14 @@ func (a *App) ExportSessionContext(sessionID string, cfg ConfigState) (string, e
 			ToolCallID:       m.ToolCallID,
 		})
 	}
-	data, err := json.MarshalIndent(out, "", "  ")
-	if err != nil {
+	var data strings.Builder
+	encoder := json.NewEncoder(&data)
+	encoder.SetIndent("", "  ")
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(out); err != nil {
 		return "", err
 	}
-	return string(data) + "\n", nil
+	return data.String(), nil
 }
 
 // OpenHTMLPreview hands model-generated HTML to the system browser through a

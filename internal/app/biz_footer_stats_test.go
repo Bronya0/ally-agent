@@ -181,49 +181,39 @@ func TestFooterGitWaitHasDeadline(t *testing.T) {
 
 func TestFooterMCPCatalogCountsSentCopy(t *testing.T) {
 	app := footerStatsTestApp(t)
+	cfg := app.config
 	const sid = "footer-mcp-catalog"
-	user := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: "Find the item"}
-	catalog := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: mcpCatalogContent("[demo]\nlookup: Find an item.\n", true)}
-	replacement := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: emptyMcpCatalog}
-	search := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{{
+	m := NewMcpManager("", nil)
+	app.mcpManager = m
+	m.clients["demo"] = &McpClientHandle{ServerName: "demo", Status: "connected", ToolDefs: []McpDiscoveredTool{
+		{ServerName: "demo", Name: "lookup", Description: "Find an item"},
+	}}
+	preview := app.getContextBreakdown(sid, cfg.Workspace)
+	if preview.MCPCatalog == 0 || app.sessionRequestPrefixes[sid] != nil {
+		t.Fatal("footer must estimate without freezing the MCP catalog")
+	}
+	tools := app.buildToolsForSession(sid, cfg)
+	app.sessionMcpCatalog(withBuiltinToolAvailability(t.Context(), tools), sid, cfg, true)
+	user := openai.ChatCompletionMessage{Role: "user", Content: "Find the item"}
+	search := openai.ChatCompletionMessage{Role: "assistant", ToolCalls: []openai.ToolCall{{
 		ID: "call_catalog", Type: openai.ToolTypeFunction,
 		Function: openai.FunctionCall{Name: "ToolSearch", Arguments: `{"query":["demo.lookup"]}`},
 	}}}
-	result := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, ToolCallID: "call_catalog",
-		Content: `{"tools":[{"name":"demo.lookup","definition":{"inputSchema":{"type":"object"}}}]}`}
-	history := []openai.ChatCompletionMessage{user, catalog, search, result, replacement}
-	check := func(b ContextBreakdown) {
-		t.Helper()
-		if b.MCPCatalog != messageTokens(catalog)+messageTokens(replacement) ||
-			b.UserMessages != messageTokens(user) {
-			t.Fatalf("wrong MCP token categories: %+v", b)
-		}
+	result := openai.ChatCompletionMessage{Role: "tool", ToolCallID: "call_catalog", Content: `{"tools":[{"name":"demo.lookup","definition":{"inputSchema":{"type":"object"}}}]}`}
+	if err := app.saveHistory(sid, []openai.ChatCompletionMessage{user, search, result}); err != nil {
+		t.Fatal(err)
 	}
-	acc := newLiveBreakdownAccumulator(history[:2])
-	live := acc.update(history)
-	check(live)
-	if live.ToolResults != messageTokens(result) {
-		t.Fatalf("MCP schemas were not counted as tool results: %+v", live)
-	}
-	app.saveHistory(sid, history)
-	// The catalog goes out once per conversation, so the copies history holds are
-	// exactly what the next request carries: a live and a restored session both
-	// count them, and nothing is added on top.
-	want := messageTokens(catalog) + messageTokens(replacement)
-	if got := app.getContextBreakdown(sid, app.config.Workspace); got.MCPCatalog != want {
-		t.Fatalf("live footer did not count the catalog on the wire: %+v", got)
+	m.mu.Lock()
+	m.clients["demo"].Config.DisabledTools = []string{"lookup"}
+	m.catalogReady = false
+	m.mu.Unlock()
+	if got := app.getContextBreakdown(sid, cfg.Workspace); got.MCPCatalog != preview.MCPCatalog || got.ToolResults != messageTokens(result) || got.UserMessages != messageTokens(user) {
+		t.Fatalf("catalog, queried schemas and real user messages must have separate costs: %+v", got)
 	}
 	if err := app.ReleaseSession(sid); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.getContextBreakdown(sid, app.config.Workspace); got.MCPCatalog != want {
-		t.Fatalf("restored session did not count the catalog on the wire: %+v", got)
-	}
-
-	// A rewritten history drops the budget for discarded catalog versions.
-	history = []openai.ChatCompletionMessage{user}
-	acc.reset(history)
-	if got := acc.update(history); got.MCPCatalog != 0 || got.Total != messageTokens(user) {
-		t.Fatalf("rewritten history still counts discarded MCP messages: %+v", got)
+	if got := app.getContextBreakdown(sid, cfg.Workspace); got.MCPCatalog != 0 || got.UserMessages != messageTokens(user) {
+		t.Fatalf("released session kept a stale catalog or changed user's messages: %+v", got)
 	}
 }

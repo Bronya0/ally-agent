@@ -101,6 +101,12 @@ func sanitizeHistoryMessagesWithOrigins(messages []openai.ChatCompletionMessage,
 		if isRequestPrefixMessage(original) {
 			continue
 		}
+		// Discard the old in-history MCP directory only when producing a chat
+		// history. Disk/protected projections also validate hashes of old saves;
+		// normal writes already run the memory profile before either projection.
+		if profile == historyProfileMemory && isLegacyMcpCatalogMessage(original) {
+			continue
+		}
 		m := original
 		if flattenImages && len(m.MultiContent) > 0 {
 			m.Content = textFromMultiContent(m.MultiContent)

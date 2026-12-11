@@ -169,9 +169,9 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 	// Child commands must not stream into the parent's subagent tool card.
 	ctx = context.WithValue(ctx, toolExecutionMetaContextKey{}, toolExecutionMeta{})
 
-	preload := []string{buildPlatformInfo(cfg.GitBashPath) + buildSessionExtraRoots(cfg.ExtraRoots)}
+	preload := []string{sessionEnvironment(cfg)}
 	if identity := blackboardIdentityMessage(ctx); identity != "" {
-		preload = append(preload, identity)
+		preload = append(preload, promptBlock("blackboard-identity", "background", identity))
 	}
 	if !req.CleanContext {
 		preload = append(preload, a.buildSubagentEnv(cfg))
@@ -181,7 +181,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 	}
 	messages := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: subagentSystemPrompt()},
-		newRequestContextMessage(sessionContextOpen + strings.Join(preload, sessionContextGap) + sessionContextClose),
+		newRequestContextMessage(sessionContextOpen + strings.Join(preload, promptBlockGap) + promptBlockClose),
 	}
 	taskStart := len(messages)
 	task := "## Task\n" + req.Task
@@ -198,6 +198,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 	}
 	ctx = withBuiltinToolAvailability(ctx, tools)
 	compaction := newSubagentCompaction(messages, taskStart, tools)
+	messages = compaction.withMcpCatalog(a, ctx, cfg, messages)
 
 	var filesRead []string
 	var filesEdited []string
@@ -668,7 +669,7 @@ func (a *App) releaseSubagentSlot() {
 }
 
 func subagentSystemPrompt() string {
-	prompt := "<system-prompt priority=\"core\">\n\n" + priorityOrderDeclaration() + "\n" +
+	prompt := priorityOrderDeclaration() + "\n" +
 		"You are an Ally sub-agent. Complete the delegated task and report to the parent.\n\n" +
 		"# Tool Use\n\n" +
 		sharedToolUseRules() +
@@ -691,58 +692,43 @@ func subagentSystemPrompt() string {
 		"# Output\n\n" +
 		sharedOutputStyleRules() +
 		"- Return a concise final report: findings/evidence, changes, verification and anything incomplete or blocked. Never imply unfinished work is complete.\n\n"
-	return strings.TrimRight(prompt, "\n") + "\n\n</system-prompt>\n"
+	return promptBlock("system-rules", "core", strings.TrimSpace(prompt))
 }
 
-// buildSubagentEnv builds zero-cost workspace context for the sub-agent.
+// buildSubagentEnv describes the delegate's workspace without loading file bodies.
 func (a *App) buildSubagentEnv(cfg ConfigState) string {
-	var b strings.Builder
-	b.WriteString("Workspace: " + cfg.Workspace + "\n")
-
+	blocks := []string{promptBlock("workspace", "background", "Workspace: "+cfg.Workspace)}
 	if cfg.ContextEnabled("workspace_map") {
 		if root, err := workspaceRoot(cfg); err == nil {
 			if tree := buildWorkspaceDirectoryTree(root, 2, 60); tree != "" {
-				b.WriteString("\n## Project directories\n")
-				b.WriteString(tree)
+				blocks = append(blocks, promptBlock("workspace-map", "background", tree))
 			}
 		}
 	}
 	if lessons := optionalContext(cfg, "project_lessons", func() string { return projectLessonsPromptPart(cfg.Workspace) }); lessons != "" {
-		b.WriteString(lessons)
+		blocks = append(blocks, lessons)
 	}
-	return b.String()
+	return strings.Join(blocks, promptBlockGap)
 }
 
-// withProjectMap is false under cleanContext: the code graph describes project
-// structure, which is exactly what that flag asks to skip. Project instructions
-// (AGENTS.md) and custom instructions still apply.
+// withProjectMap is false under cleanContext. Project and custom instructions
+// still apply; the graph is only reference material.
 func (a *App) buildSubagentInstructionContext(cfg ConfigState, withProjectMap bool) string {
-	var b strings.Builder
+	var blocks []string
 	if cfg.Workspace != "" {
 		if md := loadAgentsMd(cfg.Workspace, cfg.DisabledContext); strings.TrimSpace(md) != "" {
-			b.WriteString("<project-instructions priority=\"lower-than-core\">\n")
-			b.WriteString(md)
-			b.WriteString("\n</project-instructions>\n")
+			blocks = append(blocks, projectInstructionsBlock(md))
 		}
 		if withProjectMap && cfg.ContextEnabled("code_graph") {
 			if cg := buildCodeGraphPromptPart(cfg.Workspace); cg != "" {
-				if b.Len() > 0 {
-					b.WriteString("\n")
-				}
-				b.WriteString(cg)
-				b.WriteString("\n")
+				blocks = append(blocks, cg)
 			}
 		}
 	}
 	if custom := strings.TrimSpace(cfg.CustomPrompt); cfg.ContextEnabled("custom_prompt") && custom != "" {
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString("<custom-instructions priority=\"lower-than-core\">\n")
-		appendAutomaticContextText(&b, custom)
-		appendAutomaticContextText(&b, "\n</custom-instructions>\n")
+		blocks = append(blocks, customInstructionsBlock(custom))
 	}
-	return strings.TrimSpace(b.String())
+	return strings.Join(blocks, promptBlockGap)
 }
 
 // subagentBlockedTools lists parent-owned or user-interaction tools that

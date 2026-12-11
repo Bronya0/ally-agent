@@ -151,7 +151,6 @@ type ContextBreakdown struct {
 	// measured request.
 	TrailingTokens int `json:"trailingTokens,omitempty"`
 
-	mcpCatalogBytes   int
 	hasRequestContext bool
 }
 
@@ -526,12 +525,12 @@ func measureSessionPrefix(preload *sessionContext, workspaceMap string) (total i
 			parts = append(parts, ContextBreakdownPart{Label: label, Tokens: tokens})
 		}
 	}
-	appendPart("内置系统提示词与运行环境", mainSystemPrompt, sessionContextOpen, preload.environment, sessionContextClose)
+	appendPart("内置系统提示词与运行环境", mainSystemPrompt, sessionContextOpen, preload.environment, promptBlockClose)
 	for _, part := range preload.parts {
-		appendPart(part.label, part.content)
+		appendPart(part.label, promptBlockGap, part.content)
 	}
 	if workspaceMap != "" {
-		appendPart(workspaceMapPartLabel, sessionContextGap, workspaceMap)
+		appendPart(workspaceMapPartLabel, promptBlockGap, promptBlock("workspace-map", "background", workspaceMap))
 	}
 	return total, parts, bytes
 }
@@ -544,6 +543,7 @@ type sessionRequestPrefix struct {
 	turnNotices       map[string]string
 	workspaceMap      string
 	workspaceMapReady bool // an empty first scan is a snapshot too
+	mcpCatalog        *mcpCatalogSnapshot
 	tools             []openai.Tool
 	stats             *frozenPrefixStats
 }
@@ -597,28 +597,6 @@ func (a *App) frozenPrefixTokenStats(sessionID string) (frozenPrefixStats, bool)
 	return next, true
 }
 
-// pendingMcpCatalog returns the catalog a conversation that carries
-// none yet is about to get. The catalog goes out once per conversation, so
-// history is the authority whenever it holds a copy; this answers the empty case
-// only. A session with nothing to send returns an empty string.
-func (a *App) pendingMcpCatalog(sessionID string) string {
-	// The request path checks availability against the session's frozen settings
-	// snapshot. A direct caller carries the loading and disabled-tool lists, and
-	// builtinToolDisabled takes that path when no snapshot is injected.
-	a.mu.Lock()
-	cfg := ConfigState{DisabledTools: a.config.DisabledTools, DisabledContext: a.config.DisabledContext}
-	if snapshot, ok := a.sessionContextSettings[sessionID]; ok {
-		cfg.DisabledTools = snapshot.disabledTools
-		cfg.DisabledContext = snapshot.disabledContext
-	}
-	a.mu.Unlock()
-	content := a.mcpCatalogFor(context.Background(), cfg)
-	if content == emptyMcpCatalog {
-		return ""
-	}
-	return content
-}
-
 // getContextBreakdown computes token estimates from the real session state.
 // If liveBreakdown is available, it returns a merged view (live messages + current system/tools).
 // workspaceHint (optional, from the UI) overrides the session-based workspace
@@ -642,34 +620,32 @@ func (a *App) getContextBreakdown(sessionID string, workspaceHint string) Contex
 		result.ToolSchemaParts = append([]ContextBreakdownPart(nil), schemas.parts...)
 	}
 
-	// Check if live breakdown is available (covers tool calls + tool results not in a.histories)
+	// The catalog belongs to the request prefix, not saved or live chat data.
 	a.mu.Lock()
 	live, hasLive := a.liveBreakdown[sessionID]
+	catalogCfg := ConfigState{DisabledTools: a.config.DisabledTools, DisabledContext: a.config.DisabledContext}
 	a.mu.Unlock()
 	if !hasLive {
 		live = a.savedHistoryBreakdown(sessionID)
 	}
-	// Count the copies the request actually carries. History is the authority: it
-	// holds the one catalog the conversation was given, and a config change does
-	// not send another. Only a conversation without one gets the pending pool.
-	result.MCPCatalog = live.MCPCatalog
-	catalogBytes := live.mcpCatalogBytes
-	if result.MCPCatalog == 0 {
-		catalog := a.pendingMcpCatalog(sessionID)
-		result.MCPCatalog = estimateTokensFromText(catalog)
-		catalogBytes = len(catalog)
+	catalog := a.sessionMcpCatalog(context.Background(), sessionID, catalogCfg, false)
+	result.MCPCatalog = catalog.tokens
+	catalogBytes := 0
+	if catalog.content != "" {
+		catalogBytes = len(promptBlockGap) + len(catalog.content)
 	}
 	if record := a.loadSessionHandoffRecord(sessionID); record.Content != "" {
-		fits := systemBytes+catalogBytes+len(record.Content) <= AutomaticContextBudgetBytes
-		if live.hasRequestContext {
-			fits = live.WorkspaceHandoff > 0
+		if cfg.Workspace == "" {
+			cfg = a.contextSettingsForSession(sessionID, a.sessionContextConfig(sessionID, workspaceHint), false)
 		}
-		if fits {
-			if cfg.Workspace == "" {
-				cfg = a.contextSettingsForSession(sessionID, a.sessionContextConfig(sessionID, workspaceHint), false)
+		if cfg.ContextEnabled(workspaceHandoffContext) {
+			handoff := workspaceHandoffPromptBlock(record.contentForWorkspace(cfg.Workspace))
+			fits := systemBytes+catalogBytes+len(promptBlockGap)+len(handoff) <= AutomaticContextBudgetBytes
+			if live.hasRequestContext {
+				fits = live.WorkspaceHandoff > 0
 			}
-			if cfg.ContextEnabled(workspaceHandoffContext) {
-				result.WorkspaceHandoff = estimateTokensFromText(record.contentForWorkspace(cfg.Workspace))
+			if fits {
+				result.WorkspaceHandoff = estimateTokensFromText(handoff)
 			}
 		}
 	}
@@ -748,7 +724,7 @@ func reasoningTokens(message openai.ChatCompletionMessage) int {
 // Live and restored histories share the same accounting. Count each call's
 // potentially large arguments only once, into both its category and tool row.
 func (acc *liveBreakdownAccumulator) addMessage(message openai.ChatCompletionMessage) {
-	if isRequestPrefixMessage(message) {
+	if isRequestPrefixMessage(message) || isLegacyMcpCatalogMessage(message) {
 		return
 	}
 	result := &acc.breakdown
@@ -760,12 +736,7 @@ func (acc *liveBreakdownAccumulator) addMessage(message openai.ChatCompletionMes
 	}
 	switch message.Role {
 	case openai.ChatMessageRoleUser:
-		if isMcpCatalogMessage(message) {
-			result.MCPCatalog += tokens
-			result.mcpCatalogBytes += len(message.Content)
-		} else {
-			result.UserMessages += tokens
-		}
+		result.UserMessages += tokens
 	case openai.ChatMessageRoleAssistant:
 		result.AssistantMsgs += tokens
 	case openai.ChatMessageRoleTool:
@@ -1201,15 +1172,16 @@ func clonePlan(list []PlanStep) []PlanStep {
 
 // ── Request message assembly ─────────────────────────────────
 
-// buildMessages assembles the request message list and applies the model-facing
-// input downgrades. It is the single choke point every provider adapter goes
-// through, so a model limitation only has to be implemented once.
+// buildMessages assembles the request with the session's frozen base prefix.
 func (a *App) buildMessages(req ChatRequest, cfg ConfigState, allSkills []SkillDefinition) []openai.ChatCompletionMessage {
-	return downgradeUnsupportedImages(a.assembleMessages(req, cfg, allSkills), cfg)
+	return a.buildMessagesWithPrefix(req, cfg, a.buildSessionPrefixMessages(req.SessionID, cfg, allSkills))
 }
 
-func (a *App) assembleMessages(req ChatRequest, cfg ConfigState, allSkills []SkillDefinition) []openai.ChatCompletionMessage {
-	messages := a.buildSessionPrefixMessages(req.SessionID, cfg, allSkills)
+func (a *App) buildMessagesWithPrefix(req ChatRequest, cfg ConfigState, prefix []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
+	return downgradeUnsupportedImages(a.assembleMessages(req, cfg, prefix), cfg)
+}
+
+func (a *App) assembleMessages(req ChatRequest, cfg ConfigState, messages []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
 
 	if len(req.Messages) > 0 {
 		history := a.loadSessionHistoryCopy(req.SessionID)
@@ -1340,9 +1312,13 @@ func cancelledTurnMarker() openai.ChatCompletionMessage {
 
 func (a *App) buildSessionPrefixMessages(sessionID string, cfg ConfigState, allSkills []SkillDefinition) []openai.ChatCompletionMessage {
 	preload := a.sessionContextForRequest(sessionID, cfg, allSkills)
+	return sessionPrefixMessages(preload, a.sessionWorkspaceMap(sessionID, cfg))
+}
+
+func sessionPrefixMessages(preload *sessionContext, workspaceMap string) []openai.ChatCompletionMessage {
 	return []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: mainSystemPrompt},
-		newRequestContextMessage(preload.text(a.sessionWorkspaceMap(sessionID, cfg))),
+		newRequestContextMessage(preload.text(workspaceMap)),
 	}
 }
 
@@ -1384,7 +1360,7 @@ func (a *App) sessionContextForRequest(sessionID string, cfg ConfigState, allSki
 }
 
 // refreshSessionPromptPrefix drops the request-prefix snapshots (automatic
-// context, workspace map, tool schemas) so the next request rebuilds them from
+// context, workspace map, MCP catalog, tool schemas) so the next request rebuilds them from
 // disk. A successful compaction is the only caller and the only moment this is free:
 // it rewrote the history, so the provider prompt cache is already broken at that
 // point, while refreshing anywhere else would invalidate the whole prefix in the
@@ -1501,7 +1477,7 @@ func appendFrontendHistoryDelta(messages []openai.ChatCompletionMessage, backend
 func comparableMessageKey(role, content string) string {
 	role = strings.TrimSpace(role)
 	content = strings.TrimSpace(content)
-	if content == "" || (role == openai.ChatMessageRoleUser && (strings.HasPrefix(content, turnNoticeMarker(mcpCatalogNotice)) || strings.HasPrefix(content, turnNoticeMarker("run-status")))) {
+	if content == "" || (role == openai.ChatMessageRoleUser && strings.HasPrefix(content, turnNoticeMarker("run-status"))) {
 		return ""
 	}
 	if role != openai.ChatMessageRoleUser && role != openai.ChatMessageRoleAssistant {

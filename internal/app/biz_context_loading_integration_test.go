@@ -8,7 +8,6 @@ import (
 
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/client/transport"
-	openai "github.com/sashabaranov/go-openai"
 )
 
 func TestFastCompactRefreshesSourcesAndKeepsLoadingChoices(t *testing.T) {
@@ -79,7 +78,7 @@ func TestMcpCatalogLoadingChoiceControlsInjectionAndStatsNotExecution(t *testing
 	off.DisabledContext = []string{"mcp_catalog"}
 	a.config = off
 	ctx := withBuiltinToolAvailability(t.Context(), a.buildToolsForSession("off", off))
-	if messages := a.ensureMcpCatalog(ctx, off, nil); len(messages) != 0 || a.GetContextBreakdown("off", off.Workspace).MCPCatalog != 0 {
+	if catalog := a.sessionMcpCatalog(ctx, "off", off, true); catalog.content != "" || a.GetContextBreakdown("off", off.Workspace).MCPCatalog != 0 {
 		t.Fatal("disabled catalog was injected or counted")
 	}
 	for _, call := range []struct{ name, args string }{
@@ -101,18 +100,17 @@ func TestMcpCatalogLoadingChoiceControlsInjectionAndStatsNotExecution(t *testing
 		t.Fatal("existing session adopted a later catalog switch")
 	}
 	onCtx := withBuiltinToolAvailability(t.Context(), a.buildToolsForSession("on", on))
-	catalog := a.ensureMcpCatalog(onCtx, on, nil)
-	if len(catalog) != 1 || !isMcpCatalogMessage(catalog[0]) || a.GetContextBreakdown("on", on.Workspace).MCPCatalog != messageTokens(catalog[0]) {
-		t.Fatal("enabled catalog injection and preview stats disagree")
+	catalog := a.sessionMcpCatalog(onCtx, "on", on, true)
+	if catalog.content == "" || a.GetContextBreakdown("on", on.Workspace).MCPCatalog != estimateTokensFromText(catalog.content) {
+		t.Fatal("enabled catalog injection and stats disagree")
 	}
-	a.saveHistory("on", []openai.ChatCompletionMessage{catalog[0]})
 	a.config = off
-	if kept := a.ensureMcpCatalog(onCtx, off, catalog); len(kept) != 1 || kept[0].Content != catalog[0].Content {
-		t.Fatal("changing the switch rewrote a historical catalog")
+	if kept := a.sessionMcpCatalog(onCtx, "on", off, true); kept != catalog {
+		t.Fatal("changing the switch rewrote the frozen catalog")
 	}
 	a.refreshSessionPromptPrefix("on")
 	frozen := a.contextSettingsForSession("on", off, false)
-	if !frozen.ContextEnabled("mcp_catalog") || len(a.ensureMcpCatalog(onCtx, frozen, nil)) != 1 {
+	if !frozen.ContextEnabled("mcp_catalog") || a.sessionMcpCatalog(onCtx, "on", frozen, false).content == "" {
 		t.Fatal("compaction did not retain the original catalog loading choice")
 	}
 }

@@ -2,7 +2,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -14,23 +13,21 @@ import (
 func TestAutomaticContextBudgetChecksTheWireBeforeCallingProvider(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		prefix   int
 		messages []openai.ChatCompletionMessage
 		reject   bool
 	}{
-		{"exact limit", 0, []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes)}}, false},
-		{"system overflow", 0, []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes+1)}}, true},
-		{"combined prefix", 0, []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes/2)}, newRequestContextMessage(strings.Repeat("y", AutomaticContextBudgetBytes/2+1))}, true},
-		{"MCP catalog", 0, []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, {Role: "user", Content: mcpCatalogContent(strings.Repeat("x", AutomaticContextBudgetBytes), true)}}, true},
-		{"child environment", 2, []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, {Role: "user", Content: strings.Repeat("x", AutomaticContextBudgetBytes)}, {Role: "user", Content: "task"}}, true},
-		{"history is not automatic context", 0, []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, {Role: "user", Content: strings.Repeat("history", AutomaticContextBudgetBytes/7+1)}}, false},
+		{"exact limit", []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes)}}, false},
+		{"system overflow", []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes+1)}}, true},
+		{"combined prefix", []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes/2)}, newRequestContextMessage(strings.Repeat("y", AutomaticContextBudgetBytes/2+1))}, true},
+		{"MCP catalog", []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, newRequestContextMessage(mcpCatalogContent(strings.Repeat("x", AutomaticContextBudgetBytes), true))}, true},
+		{"child environment", []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, newRequestContextMessage(strings.Repeat("x", AutomaticContextBudgetBytes)), {Role: "user", Content: "task"}}, true},
+		{"history is not automatic context", []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, {Role: "user", Content: strings.Repeat("history", AutomaticContextBudgetBytes/7+1)}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newSubagentReportHarness(t, subagentTextReply("accepted"))
 			a := newIsolatedChatTestApp(t)
 			cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
-			ctx := context.WithValue(t.Context(), automaticContextPrefixKey{}, tc.prefix)
-			resp, err := a.streamModelResponse(ctx, cfg, cfg.Model, tc.messages, nil, nil)
+			resp, err := a.streamModelResponse(t.Context(), cfg, cfg.Model, tc.messages, nil, nil)
 			if tc.reject {
 				if err == nil || len(h.recorded()) != 0 {
 					t.Fatalf("oversized automatic context reached provider: error=%v requests=%d", err, len(h.recorded()))
@@ -51,22 +48,26 @@ func TestAutomaticContextBudgetChecksTheWireBeforeCallingProvider(t *testing.T) 
 }
 
 func TestWorkspaceHandoffFitsOnlyInRemainingBudget(t *testing.T) {
-	ctx := t.Context()
 	catalog := mcpCatalogContent("catalog", true)
-	handoff := "previous conversation"
+	preload := promptBlock("session-context", "background", catalog)
+	handoff := workspaceHandoffPromptBlock("previous conversation")
+	extraBytes := len(promptBlockGap) + len(handoff)
 	messages := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleSystem, Content: strings.Repeat("x", AutomaticContextBudgetBytes-len(catalog)-len(handoff))},
-		{Role: openai.ChatMessageRoleUser, Content: catalog},
+		{Role: openai.ChatMessageRoleSystem, Content: strings.Repeat("x", AutomaticContextBudgetBytes-len(preload)-extraBytes)},
+		newRequestContextMessage(preload),
 		{Role: openai.ChatMessageRoleUser, Content: "current task"},
 	}
-	if !automaticContextFits(ctx, messages, len(handoff)) {
+	if !automaticContextFits(messages, extraBytes) {
 		t.Fatal("handoff exactly filling the remaining budget should fit")
 	}
-	wireCtx, wire := withWorkspaceHandoff(ctx, messages, handoff)
-	if err := validateAutomaticContext(wireCtx, wire); err != nil {
+	wire := withSessionContextBlock(messages, handoff)
+	if len(wire) != len(messages) || !strings.Contains(wire[1].Content, handoff) || wire[2].Content != messages[2].Content {
+		t.Fatal("handoff did not stay inside the automatic context")
+	}
+	if err := validateAutomaticContext(wire); err != nil {
 		t.Fatalf("preflight and request guard disagree: %v", err)
 	}
-	if automaticContextFits(ctx, messages, len(handoff)+1) {
+	if automaticContextFits(messages, extraBytes+1) {
 		t.Fatal("handoff exceeding the remaining budget must not displace the MCP catalog")
 	}
 }
@@ -101,7 +102,7 @@ func TestAutomaticContextSourceBuildersStayBoundedAndDetectable(t *testing.T) {
 			if !utf8.ValidString(tc.body) || len(tc.body) <= AutomaticContextBudgetBytes || len(tc.body) > AutomaticContextBudgetBytes+16*1024 {
 				t.Fatalf("source preview lost overflow or is unbounded: bytes=%d valid=%v", len(tc.body), utf8.ValidString(tc.body))
 			}
-			if err := validateAutomaticContext(t.Context(), []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, newRequestContextMessage(tc.body)}); err == nil {
+			if err := validateAutomaticContext([]openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, newRequestContextMessage(tc.body)}); err == nil {
 				t.Fatal("bounded oversized preview could be sent as a truncated prompt")
 			}
 		})

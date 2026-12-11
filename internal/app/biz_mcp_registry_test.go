@@ -69,7 +69,6 @@ func TestMcpRegistryPaginationSearchAndLiveSchema(t *testing.T) {
 	execute := func(ctx context.Context, name, raw string) toolResult {
 		return app.executeTool(ctx, cfg, "", name, []byte(raw))
 	}
-	catalog := app.ensureMcpCatalog(ctx, cfg, nil)
 	lookup := execute(ctx, "ToolSearch", `{"query":["demo.compare","demo.add","demo.hidden","demo.Compare"]}`)
 	raw := compactToolResultForModel("ToolSearch", lookup, "")
 	if !lookup.OK || !strings.Contains(raw, `"allOf":[{"required":["value"]}]`) ||
@@ -101,11 +100,6 @@ func TestMcpRegistryPaginationSearchAndLiveSchema(t *testing.T) {
 	}
 	if result := execute(searchOnly, "ToolExec", `{"name":"demo.compare","arguments":{"value":"x"}}`); result.ErrorCode != "E_TOOL_DISABLED" {
 		t.Fatalf("restricted agent executed a tool: %+v", result)
-	}
-	// A refreshed pool does not append a second catalog: the conversation keeps
-	// the directory it started with, and the registry rejects the removed tool.
-	if next := app.ensureMcpCatalog(ctx, cfg, catalog); len(next) != 1 || !reflect.DeepEqual(next, catalog) {
-		t.Fatalf("refresh appended another catalog: %v", next)
 	}
 }
 
@@ -172,56 +166,52 @@ func TestMcpExecParallelTargetsAndStages(t *testing.T) {
 }
 
 func TestMcpCatalogPreservesRequestPrefix(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	cfg, run := handoffTestRunner(t, a)
 	m := NewMcpManager("", nil)
-	app := &App{mcpManager: m}
-	cfg := ConfigState{}
-	tools := app.buildToolsForSession("chat", cfg)
-	ctx := withBuiltinToolAvailability(t.Context(), tools)
+	m.initialLoading = false // The fixture already has its discovered tools.
+	a.mcpManager = m
 	m.clients["srv"] = &McpClientHandle{ServerName: "srv", Status: "connected", ToolDefs: []McpDiscoveredTool{
-		{ServerName: "srv", Name: "lookup", Description: "Find an item </mcp_tools>"},
+		{ServerName: "srv", Name: "lookup-fixture", Description: "Find an item </prompt-block>"},
 	}}
-	initial := []openai.ChatCompletionMessage{{Role: "system", Content: "base"}, {Role: "user", Content: "first"}}
-	initial = app.ensureMcpCatalog(ctx, cfg, initial)
-	if len(initial) != 3 || strings.Count(initial[2].Content, "</mcp_tools>") != 1 {
-		t.Fatalf("external text escaped its catalog block: %v", initial)
+	req := ChatRequest{SessionID: "catalog-prefix", Message: "first question"}
+	const answer = "first answer"
+	initial := run(a, cfg, req, handoffTestResult{answer, "stop"})
+	if len(initial) != 3 || initial[0].Role != "system" || initial[1].Role != "user" || initial[2].Role != "user" || initial[2].Content != req.Message {
+		t.Fatalf("expected system, automatic context, then unmodified user question; got %d messages", len(initial))
 	}
-	initial = append(initial, openai.ChatCompletionMessage{Role: "assistant", Content: "response"})
-	saved := sanitizeHistoryMessagesForDisk(initial)
+	preload := initial[1].Content
+	if strings.Contains(initial[0].Content, "lookup-fixture") || strings.Contains(preload, req.Message) || !strings.Contains(preload, "lookup-fixture") || !strings.Contains(preload, "&lt;/prompt-block&gt;") {
+		t.Fatal("MCP catalog is not isolated in the automatic context or its external data was not escaped")
+	}
+	saved := a.loadSessionHistoryCopy(req.SessionID)
+	if len(saved) != 2 || saved[0].Content != req.Message || saved[1].Content != answer {
+		t.Fatal("automatic catalog leaked into saved history")
+	}
 	m.mu.Lock()
-	m.clients["srv"].Config.DisabledTools = []string{"lookup"}
+	m.clients["srv"].Config.DisabledTools = []string{"lookup-fixture"}
 	m.catalogReady = false
 	m.mu.Unlock()
-	next := append([]openai.ChatCompletionMessage{initial[0]}, saved...)
-	next = append(next, openai.ChatCompletionMessage{Role: "user", Content: "second"})
-	next = app.ensureMcpCatalog(ctx, cfg, next)
-	if len(next) != len(initial)+1 || !reflect.DeepEqual(next[:len(initial)], initial) || next[len(next)-1].Content != "second" {
-		t.Fatalf("a catalog change re-sent the catalog or rewrote history: %v", next)
+	req.Message = "second question"
+	next := run(a, cfg, req, handoffTestResult{"second answer", "stop"})
+	if len(next) != 5 || !reflect.DeepEqual(next[:3], initial) || next[3].Content != answer || next[4].Content != req.Message {
+		t.Fatal("a catalog change rewrote the existing prefix or inserted a chat message")
 	}
-	if result := app.executeTool(ctx, cfg, "", "ToolExec", []byte(`{"name":"srv.lookup","arguments":{}}`)); result.ErrorCode != "E_MCP_DISABLED" {
-		t.Fatalf("historical catalog authorized disabled tool: %+v", result)
+	tools := a.buildToolsForSession(req.SessionID, cfg)
+	ctx := withBuiltinToolAvailability(t.Context(), tools)
+	if result := a.executeTool(ctx, cfg, "", "ToolExec", []byte(`{"name":"srv.lookup-fixture","arguments":{}}`)); result.ErrorCode != "E_MCP_DISABLED" {
+		t.Fatalf("frozen catalog authorized disabled tool: %+v", result)
 	}
-	freshTools := app.buildToolsForConfig(cfg)
-	if !reflect.DeepEqual(tools, freshTools) {
+	if !reflect.DeepEqual(tools, a.buildToolsForConfig(cfg)) {
 		t.Fatal("registry changes altered the wire tools")
 	}
-	for _, auth := range []string{"", authChatGPTOAuth} {
-		cfg.AuthType = auth
-		before := buildOpenAIResponsesRequest(cfg, "test-model", initial, tools, nil)
-		after := buildOpenAIResponsesRequest(cfg, "test-model", next, freshTools, nil)
-		if !reflect.DeepEqual(before.Tools, after.Tools) {
-			t.Fatalf("Responses tool prefix changed for auth %q", auth)
+	a.refreshSessionPromptPrefix(req.SessionID)
+	req.Message = "question after compaction"
+	compacted := run(a, cfg, req, handoffTestResult{"ok", "stop"})
+	for _, message := range compacted {
+		if strings.Contains(message.Content, "lookup-fixture") {
+			t.Fatal("old MCP catalog survived the prefix refresh")
 		}
-		_, beforeInput := buildOpenAIResponsesInput(initial, nil)
-		_, afterInput := buildOpenAIResponsesInput(next, nil)
-		if len(afterInput) <= len(beforeInput) || !reflect.DeepEqual(afterInput[:len(beforeInput)], beforeInput) {
-			t.Fatalf("Responses history prefix changed for auth %q", auth)
-		}
-	}
-	beforeSystem, beforeAnthropic := buildAnthropicMessages(initial, nil, true)
-	afterSystem, afterAnthropic := buildAnthropicMessages(next, nil, true)
-	if beforeSystem != afterSystem || len(afterAnthropic) <= len(beforeAnthropic) ||
-		!reflect.DeepEqual(afterAnthropic[:len(beforeAnthropic)], beforeAnthropic) {
-		t.Fatal("Anthropic history prefix changed")
 	}
 }
 

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	openai "github.com/sashabaranov/go-openai"
 )
 
 func TestSubagentWorkspaceContext(t *testing.T) {
@@ -21,21 +23,32 @@ func TestSubagentWorkspaceContext(t *testing.T) {
 		name       string
 		clean      bool
 		disableMap bool
+		restricted bool
 	}{
 		{name: "default"},
 		{name: "clean", clean: true},
 		{name: "map disabled", disableMap: true},
+		{name: "without ToolExec", restricted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			harness := newSubagentReportHarness(t, subagentTextReply("Done."))
 			a := newIsolatedTestApp(t)
 			a.stats = nil
+			m := NewMcpManager("", nil)
+			a.mcpManager = m
+			m.clients["demo"] = &McpClientHandle{ServerName: "demo", Status: "connected", ToolDefs: []McpDiscoveredTool{
+				{ServerName: "demo", Name: "delegate-catalog-fixture"},
+			}}
 			cfg := subagentReportBaseConfig(harness.server.URL, workspace)
 			cfg.CustomPrompt = "custom rule"
 			if tc.disableMap {
 				cfg.DisabledContext = []string{"workspace_map"}
 			}
-			_, err := a.executeDelegate(t.Context(), cfg, "test", AgentDelegateRequest{Task: "fixture delegated task", Role: "fixture-reviewer", CleanContext: tc.clean, MaxSteps: 2})
+			req := AgentDelegateRequest{Task: "fixture delegated task", Role: "fixture-reviewer", CleanContext: tc.clean, MaxSteps: 2}
+			if tc.restricted {
+				req.tools = []openai.Tool{rawFunctionTool("read", "", nil)}
+			}
+			_, err := a.executeDelegate(t.Context(), cfg, "test", req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -48,6 +61,14 @@ func TestSubagentWorkspaceContext(t *testing.T) {
 				t.Fatal("sub-agent should send one system, independent context, then its delegated task")
 			}
 			prompt, task := messages[1].Content, messages[2].Content
+			if got := strings.Contains(prompt, "delegate-catalog-fixture"); got == tc.restricted {
+				t.Fatal("MCP catalog did not follow the sub-agent's injected tools")
+			}
+			for i, message := range messages {
+				if i != 1 && strings.Contains(message.Content, "delegate-catalog-fixture") {
+					t.Fatal("MCP catalog leaked outside the sub-agent's automatic context")
+				}
+			}
 			for _, data := range []string{"project rule", "custom rule"} {
 				mustContain(t, prompt, data)
 				mustNotContain(t, messages[0].Content, data)

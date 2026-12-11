@@ -12,13 +12,14 @@ import (
 // task and budget are pinned verbatim, as are the delegate's own instructions
 // and tool grants; only its accumulated work history is replaced.
 type subagentCompaction struct {
-	initial      []openai.ChatCompletionMessage
-	taskStart    int
-	prefixTokens int
-	breakdown    liveBreakdownAccumulator
-	anchor       contextAnchor
-	failures     int
-	recovered    bool // one overflow recovery per logical turn, including retries
+	initial       []openai.ChatCompletionMessage
+	taskStart     int
+	prefixTokens  int
+	catalogTokens int
+	breakdown     liveBreakdownAccumulator
+	anchor        contextAnchor
+	failures      int
+	recovered     bool // one overflow recovery per logical turn, including retries
 }
 
 func newSubagentCompaction(initial []openai.ChatCompletionMessage, taskStart int, tools []openai.Tool) *subagentCompaction {
@@ -32,14 +33,20 @@ func newSubagentCompaction(initial []openai.ChatCompletionMessage, taskStart int
 func (c *subagentCompaction) tokens(messages []openai.ChatCompletionMessage) int {
 	b := c.breakdown.update(messages)
 	b.SystemPrompt = c.prefixTokens // includes the fixed tool schema cost
+	b.MCPCatalog = c.catalogTokens
 	applyContextAnchor(&b, messages, c.anchor)
 	return b.Total
+}
+
+func (c *subagentCompaction) withMcpCatalog(a *App, ctx context.Context, cfg ConfigState, messages []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
+	catalog := measureMcpCatalog(a.mcpCatalogFor(ctx, cfg))
+	c.catalogTokens = catalog.tokens
+	return withSessionContextBlock(messages, catalog.content)
 }
 
 // Called before a work or report turn, not before every transient retry.
 func (c *subagentCompaction) prepareTurn(a *App, ctx context.Context, cfg ConfigState, run *SubagentRun, messages *[]openai.ChatCompletionMessage, resumeNotice string) {
 	c.recovered = false
-	*messages = a.ensureMcpCatalog(ctx, cfg, *messages)
 	if used := c.tokens(*messages); used > compactThresholdLimit(cfg) {
 		// No new work to reduce yet (e.g. the fixed prefix itself is large).
 		for _, m := range (*messages)[len(c.initial):] {
@@ -105,7 +112,7 @@ func (c *subagentCompaction) compact(a *App, ctx context.Context, cfg ConfigStat
 	if resumeNotice != "" {
 		next = append(next, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: resumeNotice})
 	}
-	*messages = a.ensureMcpCatalog(ctx, cfg, next)
+	*messages = c.withMcpCatalog(a, ctx, cfg, next)
 	c.breakdown.reset(nil)
 	a.recordSubagentUsage(ctx, run, cfg.Model, cfg.Workspace, &modelStreamResult{Content: summary, Usage: usage})
 	a.subRunsMu.Lock()

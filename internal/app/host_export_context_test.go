@@ -32,10 +32,16 @@ func TestStampExportNameDatesTheFile(t *testing.T) {
 
 func TestExportSessionContextRendersRequestMessages(t *testing.T) {
 	t.Parallel()
-	app := newModelTestApp(t)
+	app := newIsolatedChatTestApp(t)
 	sessionID := "export-context"
+	m := NewMcpManager("", nil)
+	app.mcpManager = m
+	m.clients["demo"] = &McpClientHandle{ServerName: "demo", Status: "connected", ToolDefs: []McpDiscoveredTool{
+		{ServerName: "demo", Name: "export-mcp-fixture"},
+	}}
 	app.histories[sessionID] = []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: "read the file"},
+		{Role: openai.ChatMessageRoleUser, Content: legacyMcpCatalogPrefix + "<mcp_tools>\n[demo]\n- obsolete-tool: description\n</mcp_tools>"},
 		{
 			Role:    openai.ChatMessageRoleAssistant,
 			Content: "checking",
@@ -65,6 +71,17 @@ func TestExportSessionContextRendersRequestMessages(t *testing.T) {
 	preload, _ := got[1]["content"].(string)
 	if system == "" || strings.Contains(system, cfg.CustomPrompt) || !strings.Contains(preload, cfg.CustomPrompt) || strings.Contains(preload, "read the file") || got[2]["content"] != "read the file" {
 		t.Fatal("export did not keep custom settings separate from the system rules and user's task")
+	}
+	if strings.Contains(raw, "obsolete-tool") || strings.Contains(system, "export-mcp-fixture") || !strings.Contains(preload, "export-mcp-fixture") {
+		t.Fatal("export did not replace the old history notice with the current catalog in the automatic context")
+	}
+	for _, block := range []string{"system-rules", "session-context", "platform", "custom-instructions", "mcp-tools"} {
+		if !strings.Contains(raw, `<prompt-block name=\"`+block+`\" priority=\"`) {
+			t.Fatalf("expected a readable, uniformly marked %s block", block)
+		}
+	}
+	if app.sessionRequestPrefixes[sessionID] != nil || len(app.sessionContextSettings) != 0 {
+		t.Fatal("export prematurely froze the next request")
 	}
 	if _, ok := got[1]["name"]; ok {
 		t.Fatal("export exposed the internal prefix marker as a participant name")
