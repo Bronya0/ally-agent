@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"math"
 	"slices"
 
 	"ally-dev/desktop/chatview"
@@ -10,6 +11,11 @@ import (
 
 // welcomeRow is the row the welcome card draws on: it holds no message.
 const welcomeRow = -1
+
+// askRow is the row the pending Ask form draws on. It holds no message and
+// sorts after every transcript row, so the form belongs to the conversation
+// and scrolls with it instead of pinning the composer area.
+const askRow = math.MaxInt32
 
 // chatRow is one row of the transcript list: a message, which draws itself and
 // the statistics of the round it ends, or the welcome card.
@@ -25,6 +31,7 @@ type chatRowsKey struct {
 	historyKey
 	rounds       int
 	roundVersion uint64
+	ask          string // id of the pending Ask form, empty while none is waiting
 }
 
 // chatRows answers which rows the transcript draws, in order: one per history
@@ -48,6 +55,9 @@ func (t *conversation) chatRows() []chatRow {
 		}
 		for _, target := range t.placeRoundStats(st) {
 			rows = append(rows, t.chatRowAt(target))
+		}
+		if t.pendingAskID() != "" {
+			rows = append(rows, t.chatRowAt(askRow))
 		}
 		slices.SortFunc(rows, func(a, b chatRow) int { return a.message - b.message })
 		return slices.Compact(rows)
@@ -123,7 +133,19 @@ func (t *conversation) chatRowAt(index int) chatRow {
 }
 
 func (t *conversation) chatRowsKey(st *chatUI) chatRowsKey {
-	return chatRowsKey{historyKey{len(t.Messages), t.historyRev}, len(st.Round), st.roundVersion}
+	return chatRowsKey{historyKey{len(t.Messages), t.historyRev}, len(st.Round), st.roundVersion, t.pendingAskID()}
+}
+
+// pendingAskID identifies the waiting Ask form, so publishing rows notices a
+// form that appears, is replaced or goes away.
+func (t *conversation) pendingAskID() string {
+	if t.ask == nil {
+		return ""
+	}
+	if ask := t.ask.Peek(); ask != nil {
+		return ask.id
+	}
+	return ""
 }
 
 func (t *conversation) chatTimeline() *transcriptTimeline {

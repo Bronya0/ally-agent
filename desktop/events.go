@@ -206,6 +206,8 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		if id := str(p, "askId"); id != "" && json.Unmarshal(b, &questions) == nil && len(questions) > 0 {
 			t.askValue().Set(newAskForm(id, str(p, "toolCallId"), questions))
 			t.Status = locales.Text("等待你的回答")
+			// The form blocks the run, so it must not wait below the fold.
+			followLatest(t)
 		}
 	case "ask:closed":
 		if t.ask != nil {

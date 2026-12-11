@@ -3,7 +3,6 @@ package desktop
 
 import (
 	"ally-dev/desktop/uikit"
-	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	"slices"
 	"strings"
@@ -222,13 +221,7 @@ func (a *desktop) chatColumn(width float32) {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 		a.chatMessages(t, width)
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(chatMaxWidth), s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
-			ui.DynamicOn(t.askValue().Get, func(ask *askForm) {
-				if ask == nil {
-					a.composer(t)
-					return
-				}
-				a.askComposer(t, ask, func(req backend.AskSubmitRequest) { a.submitAsk(t, ask, req) })
-			})
+			a.composer(t)
 		})
 	})
 }

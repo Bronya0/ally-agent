@@ -78,7 +78,7 @@ func (a *desktop) jumpToPreviousPrompt(t *conversation) {
 func (a *desktop) chatRowView(t *conversation, row chatRow) {
 	st := t.uiState()
 	ui.OnCleanup(func() {
-		if row.epoch != t.historyEpoch {
+		if row.epoch != t.historyEpoch || row.message == askRow {
 			return
 		}
 		if row.message == welcomeRow {
@@ -96,6 +96,10 @@ func (a *desktop) chatRowView(t *conversation, row chatRow) {
 	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatContentMaxWidth), style.AlignSelf(style.Center)).Children(func() {
 		if row.message == welcomeRow {
 			a.welcomeView(t)
+			return
+		}
+		if row.message == askRow {
+			a.askRowView(t)
 			return
 		}
 		render := func() {

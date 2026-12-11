@@ -90,6 +90,16 @@ func (ask *askForm) response(sessionID string) backend.AskSubmitRequest {
 	return req
 }
 
+// askRowView draws the waiting form as the last row of the transcript, so it
+// scrolls with the conversation instead of taking over the composer area.
+func (a *desktop) askRowView(t *conversation) {
+	ask := t.askValue().Peek()
+	if ask == nil {
+		return
+	}
+	a.askComposer(t, ask, func(req backend.AskSubmitRequest) { a.submitAsk(t, ask, req) })
+}
+
 func (a *desktop) askComposer(t *conversation, ask *askForm, submit func(backend.AskSubmitRequest)) {
 	c := ui.Current()
 	count := len(ask.questions)
@@ -191,6 +201,7 @@ func (a *desktop) submitAsk(t *conversation, ask *askForm, req backend.AskSubmit
 			}
 			if err == nil {
 				t.ask.Set(nil)
+				t.publishChatRows()
 			} else {
 				ask.submitting.Set(false)
 			}
