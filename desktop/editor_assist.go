@@ -565,6 +565,11 @@ func releaseWorkspaceFileValue(file *workspaceFile) {
 	file.PreviewError = ""
 	file.MarkupPreview = false
 	file.MD = nil
+	file.PreviewScroll = nil
+	file.mdSourceBuffer = nil
+	file.mdSourceVersion = 0
+	file.mdSourceText = ""
+	file.mdThemeKey = ""
 	file.Assist = nil
 	file.Document = nil
 	file.Editor = nil

@@ -50,6 +50,16 @@ func (n *editorLayoutNode) leaf() bool { return n != nil && n.First == nil && n.
 
 const editorDockDragSlop float32 = 10
 
+func editorTabDragMode(current int, dx, dy float32) int {
+	if current == 2 || absTabDelta(dy) >= editorDockDragSlop {
+		return 2
+	}
+	if current == 0 && absTabDelta(dx) >= tabReorderDragSlop && absTabDelta(dx) > absTabDelta(dy) {
+		return 1
+	}
+	return current
+}
+
 type editorPaneDrag struct {
 	Active, Pending bool
 	Source          int
@@ -80,6 +90,7 @@ type workspaceEditorState struct {
 	PreviewFile       string
 	PreviewGroupSet   bool
 	PaneDrag          editorPaneDrag
+	PaneDragRevision  *ui.Signal[uint64]
 	PaneBounds        map[int]editorGroupBounds
 	GroupBounds       map[int]func() ui.Rect
 	LayoutBounds      func() ui.Rect
@@ -87,6 +98,12 @@ type workspaceEditorState struct {
 
 // resolveEditorPaneDrag recomputes where a dragged document tab would land. It
 // runs from the pointer move, so the drop marker does not wait for another frame.
+func notifyEditorPaneDragChanged(state *workspaceEditorState) {
+	if state != nil && state.PaneDragRevision != nil {
+		state.PaneDragRevision.Update(func(revision uint64) uint64 { return revision + 1 })
+	}
+}
+
 func (a *desktop) resolveEditorPaneDrag(state *workspaceEditorState) {
 	if state == nil || !state.PaneDrag.Active {
 		return
@@ -658,6 +675,17 @@ func (a *desktop) toggleChatEditorLayout(root string) {
 	state := a.editorState(root)
 	state.ChatVisible = !state.ChatVisible
 	a.refreshEditorLayout()
+}
+
+func (a *desktop) cycleExplorerLayout(root string) {
+	state := a.editorState(root)
+	if state.ChatOnly {
+		state.ChatOnly = false
+		state.ChatVisible = true
+		a.refreshEditorLayout()
+		return
+	}
+	a.toggleChatEditorLayout(root)
 }
 
 func (a *desktop) showEditorOnly(root string) {

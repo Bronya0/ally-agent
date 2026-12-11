@@ -187,7 +187,14 @@ func (a *desktop) editorLayoutView(root string, node *editorLayoutNode) {
 		a.editorLayoutNodeView(root, node)
 		return
 	}
+	// One registration for the whole area: a chord belongs to the window, and the
+	// active pane's document is the one it saves.
+	ui.Shortcut(ui.Cmd, ui.KeyS, a.saveFile)
+	if state.PaneDragRevision == nil {
+		state.PaneDragRevision = ui.NewSignal(uint64(0))
+	}
 	layoutView := ui.Column().Key("editor-layout-root-"+workspaceKey(root)).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	ui.Watch(state.PaneDragRevision.Get, func(_, _ uint64) { layoutView.Repaint() })
 	if state.GroupBounds == nil {
 		state.GroupBounds = map[int]func() ui.Rect{}
 	} else {
@@ -197,25 +204,28 @@ func (a *desktop) editorLayoutView(root string, node *editorLayoutNode) {
 	state.LayoutBounds = layoutView.Bounds
 	if state.PaneDrag.Active {
 		a.resolveEditorPaneDrag(state)
-		if state.PaneDrag.Drop {
-			layoutView.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				zone := r
-				switch state.PaneDrag.Direction {
-				case splitLeft:
-					zone.W *= 0.25
-				case splitRight:
-					zone.X += zone.W * 0.75
-					zone.W *= 0.25
-				case splitUp:
-					zone.H *= 0.25
-				case splitDown:
-					zone.Y += zone.H * 0.75
-					zone.H *= 0.25
-				}
-				p.Fill(zone, s.Palette.Accent.Mix(s.Palette.Background, 0.78), 4)
-			})
-		}
 	}
+	layoutView.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if !state.PaneDrag.Active || !state.PaneDrag.Drop {
+			return
+		}
+		zone := r
+		switch state.PaneDrag.Direction {
+		case splitLeft:
+			zone.W *= 0.25
+		case splitRight:
+			zone.X += zone.W * 0.75
+			zone.W *= 0.25
+		case splitUp:
+			zone.H *= 0.25
+		case splitDown:
+			zone.Y += zone.H * 0.75
+			zone.H *= 0.25
+		}
+		theme := p.Theme()
+		fill := theme.Resolve(theme.Background).Mix(theme.Resolve(theme.Accent), 0.38)
+		p.Fill(zone, fill, 4)
+	})
 }
 
 func (a *desktop) editorLayoutNodeView(root string, node *editorLayoutNode) {

@@ -797,6 +797,25 @@ func TestEditorLayoutModesCanBeSelected(t *testing.T) {
 	}
 }
 
+func TestExplorerLayoutButtonCyclesChatAndEditor(t *testing.T) {
+	root := t.TempDir()
+	state := &workspaceEditorState{
+		Groups:   map[int]*editorGroupState{0: {}},
+		Layout:   &editorLayoutNode{Group: 0},
+		ChatOnly: true,
+	}
+	a := &desktop{editorStates: map[string]*workspaceEditorState{workspaceKey(root): state}}
+
+	a.cycleExplorerLayout(root)
+	if state.ChatOnly || !state.ChatVisible {
+		t.Fatal("layout button should restore the conversation beside the editor")
+	}
+	a.cycleExplorerLayout(root)
+	if state.ChatOnly || state.ChatVisible {
+		t.Fatal("layout button should then switch to the editor alone")
+	}
+}
+
 func TestShowingChatKeepsEditorTabsOpen(t *testing.T) {
 	root := t.TempDir()
 	file := &workspaceFile{Path: "kept.txt", Editor: &editor.State{Buffer: editor.NewBuffer("retained")}}
@@ -893,6 +912,90 @@ func TestChatOnlyModeRendersChatWithFileTreeStillOpen(t *testing.T) {
 	tester.Frame()
 	if !tester.HasText("CHAT_ONLY_MARKER") || !a.explorer || a.editorDocument(root, file.Path) != file {
 		t.Fatalf("chat-only mode should keep the file tree and open document: chat=%v explorer=%v file=%v", tester.HasText("CHAT_ONLY_MARKER"), a.explorer, a.editorDocument(root, file.Path) == file)
+	}
+}
+
+func TestEditorTabDragCanTransitionFromReorderToDock(t *testing.T) {
+	if got := editorTabDragMode(0, -20, 0); got != 1 {
+		t.Fatalf("horizontal drag mode = %d, want reorder", got)
+	}
+	if got := editorTabDragMode(1, -100, 12); got != 2 {
+		t.Fatalf("horizontal drag followed by vertical movement mode = %d, want dock", got)
+	}
+	if got := editorTabDragMode(0, 0, 11); got != 2 {
+		t.Fatalf("vertical drag mode = %d, want dock", got)
+	}
+}
+
+func TestClickingEditorTabSwitchesActiveDocument(t *testing.T) {
+	root := t.TempDir()
+	first := &workspaceFile{Path: "first.md", Editor: emptyFileEditor()}
+	second := &workspaceFile{Path: "second.md", Editor: emptyFileEditor()}
+	state := &workspaceEditorState{
+		Groups: map[int]*editorGroupState{0: {Tabs: []string{first.Path, second.Path}, Active: first.Path}},
+		Layout: &editorLayoutNode{Group: 0},
+	}
+	a := &desktop{
+		page:                       "chat",
+		explorer:                   true,
+		prefs:                      defaultPrefs(),
+		tabs:                       []*conversation{{Workspace: root}},
+		workspaceFiles:             map[string]*workspaceFile{workspaceKey(root): first},
+		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{workspaceKey(root): {editorDocumentKey(first.Path): first, editorDocumentKey(second.Path): second}},
+		editorStates:               map[string]*workspaceEditorState{workspaceKey(root): state},
+	}
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(a.theme())
+		a.chatPage(1200)
+	}, 1500, 850)
+	defer tester.Close()
+	tester.Frame()
+	if err := tester.Click("second.md"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if state.Groups[0].Active != second.Path {
+		t.Fatalf("click left active tab %q; want %q", state.Groups[0].Active, second.Path)
+	}
+}
+
+func TestClickingTabInInactiveEditorGroupSwitchesFileImmediately(t *testing.T) {
+	root := t.TempDir()
+	left := &workspaceFile{Path: "left.md", Editor: emptyFileEditor()}
+	current := &workspaceFile{Path: "current.mp4", PreviewPath: "current.mp4", Editor: emptyFileEditor()}
+	target := &workspaceFile{Path: "target.md", Editor: emptyFileEditor()}
+	state := &workspaceEditorState{
+		Groups: map[int]*editorGroupState{
+			0: {Tabs: []string{left.Path}, Active: left.Path},
+			1: {Tabs: []string{current.Path, target.Path}, Active: current.Path},
+		},
+		Layout: &editorLayoutNode{Direction: splitRight, First: &editorLayoutNode{Group: 0}, Second: &editorLayoutNode{Group: 1}},
+	}
+	a := &desktop{
+		page:           "chat",
+		explorer:       true,
+		prefs:          defaultPrefs(),
+		tabs:           []*conversation{{Workspace: root}},
+		workspaceFiles: map[string]*workspaceFile{workspaceKey(root): left},
+		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{workspaceKey(root): {
+			editorDocumentKey(left.Path): left, editorDocumentKey(current.Path): current, editorDocumentKey(target.Path): target,
+		}},
+		editorStates: map[string]*workspaceEditorState{workspaceKey(root): state},
+	}
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(a.theme())
+		a.chatPage(1200)
+	}, 1500, 850)
+	defer tester.Close()
+	tester.Frame()
+	if err := tester.Click("target.md"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if state.ActiveGroup != 1 || state.Groups[1].Active != target.Path {
+		t.Fatalf("click on inactive group's tab left selection at group %d / %q", state.ActiveGroup, state.Groups[1].Active)
 	}
 }
 

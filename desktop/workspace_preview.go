@@ -125,6 +125,28 @@ func documentHeadingSize(level int) float32 {
 
 // A Word preview draws the paragraphs the document package extracted: heading
 // levels and text, no markup, so it needs no web view.
+// documentPreviewScroll is the reading position of a document preview.
+func documentPreviewScroll(file *workspaceFile) *ui.ScrollState {
+	if file.PreviewScroll == nil {
+		file.PreviewScroll = ui.NewScrollState()
+	}
+	return file.PreviewScroll
+}
+
+// configureReadingMarkdownOnce configures the Markdown options only when what
+// they read changed: a rebuild of the pane is not a reason to rebuild them.
+func (a *desktop) configureReadingMarkdownOnce(file *workspaceFile) {
+	if file.MD == nil {
+		file.MD = a.readingMarkdownOptions("file-preview:" + file.Path)
+	}
+	key := fmt.Sprintf("%d/%t/%g/%g", a.prefs.Palette, a.currentPalette().dark, a.config.MessageFontSize, a.config.CodeFontSize)
+	if file.mdThemeKey == key {
+		return
+	}
+	a.configureReadingMarkdown(file.MD)
+	file.mdThemeKey = key
+}
+
 func (a *desktop) documentFilePreviewView(file *workspaceFile, suffix string) {
 	doc := file.Document
 	ui.Column().Key("file-preview-document-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
@@ -162,6 +184,7 @@ func (a *desktop) documentFilePreviewView(file *workspaceFile, suffix string) {
 				ui.Text(text).Style(s.Width(s.Fill), s.LineHeight(1.6))
 			})
 		}).Key("file-preview-document-body-"+suffix).
+			TrackScroll(documentPreviewScroll(file)).
 			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 	})
 }
@@ -316,16 +339,40 @@ func svgPreviewHTML(name, source string) (string, error) {
 	return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + html.EscapeString(filepath.Base(name)) + `</title><style>html,body{margin:0;min-height:100%;color-scheme:light dark;background:#fff}body{min-height:100vh;display:grid;place-items:center}svg{display:block;max-width:100%;max-height:100vh;width:auto;height:auto}@media(prefers-color-scheme:dark){html,body{background:#202020}}</style></head><body>` + source + `</body></html>`, nil
 }
 
-func (a *desktop) toggleWorkspaceFileMarkupPreview(file *workspaceFile) {
+// toggleWorkspaceFileMarkupPreview switches one pane's document between its
+// preview and its source. The pane repaints alone, unless the workspace's single
+// embedded preview moves, which the other panes must see too.
+func (a *desktop) toggleWorkspaceFileMarkupPreview(root string, group int, file *workspaceFile) {
 	if file == nil || file.Editor == nil || file.Editor.Buffer == nil {
 		return
 	}
+	state := a.editorStates[workspaceKey(root)]
+	before := editorPreviewOwnerOf(state)
 	file.MarkupPreview = !file.MarkupPreview
-	defer a.touchUI("active-file")
 	file.PreviewError = ""
 	if !file.MarkupPreview {
 		a.releaseFilePreview()
 	}
+	a.prepareWorkspacePreviewSelection(root, file, group)
+	if editorPreviewOwnerOf(state) != before {
+		a.touchUI("active-file")
+		return
+	}
+	a.touchUI(editorGroupRegion(root, group))
+}
+
+// editorPreviewOwner names which pane holds the workspace's embedded preview.
+type editorPreviewOwner struct {
+	set   bool
+	group int
+	file  string
+}
+
+func editorPreviewOwnerOf(state *workspaceEditorState) editorPreviewOwner {
+	if state == nil {
+		return editorPreviewOwner{}
+	}
+	return editorPreviewOwner{state.PreviewGroupSet, state.PreviewGroup, state.PreviewFile}
 }
 
 func workspaceFilePreviewHTML(file *workspaceFile) (string, error) {
@@ -348,36 +395,30 @@ func workspaceFilePreviewHTML(file *workspaceFile) (string, error) {
 	return "", fmt.Errorf("%s", locales.Text("此文件类型没有 WebView 预览"))
 }
 
-func markdownPreviewSource(box ui.Element, file *workspaceFile) string {
+// markdownPreviewSource is the text a Markdown preview shows. It is copied only
+// when the buffer changed: rebuilding the pane re-reads the same text.
+func markdownPreviewSource(file *workspaceFile) string {
 	if file.Editor == nil || file.Editor.Buffer == nil {
 		return ""
 	}
-	type sourceCache struct {
-		// buffer identifies which file the text came from: two files opened in
-		// turn share this element and can both sit at version 1, so the version
-		// alone would keep showing the previous file's text.
-		buffer  *editor.Buffer
-		version uint64
-		text    string
-	}
-	// The view runs every frame; the buffer only changes while the editor shows.
-
-	cache := new(func() sourceCache { return sourceCache{} }())
-	if cache == nil {
-		return ""
-	}
 	buffer := file.Editor.Buffer
-	if version := buffer.Version(); cache.buffer != buffer || cache.version != version {
-		cache.buffer, cache.version, cache.text = buffer, version, buffer.String()
+	// Two files opened in turn can both sit at version 1, so the buffer is part
+	// of the identity, not the version alone.
+	if file.mdSourceBuffer != buffer || file.mdSourceVersion != buffer.Version() {
+		file.mdSourceBuffer, file.mdSourceVersion, file.mdSourceText = buffer, buffer.Version(), buffer.String()
 	}
-	return cache.text
+	return file.mdSourceText
 }
 
 // A markdown preview draws in the window: no web view, no HTML round trip, so
 // it keeps the app theme and works where WebView2 is missing.
 func (a *desktop) markdownFilePreviewView(file *workspaceFile, suffix string) {
-	scroll := ui.ScrollView().Key("file-preview-markdown-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
-	source := markdownPreviewSource(scroll, file)
+	if file.PreviewScroll == nil {
+		file.PreviewScroll = ui.NewScrollState()
+	}
+	scroll := ui.ScrollView().Key("file-preview-markdown-"+suffix).TrackScroll(file.PreviewScroll).
+		Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+	source := markdownPreviewSource(file)
 
 	if len(source) > maxMarkdownPreviewBytes {
 		ui.Box().Key("file-preview-markdown-limit-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Padding(padPage), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -385,10 +426,7 @@ func (a *desktop) markdownFilePreviewView(file *workspaceFile, suffix string) {
 		})
 		return
 	}
-	if file.MD == nil {
-		file.MD = a.readingMarkdownOptions("file-preview:" + file.Path)
-	}
-	a.configureReadingMarkdown(file.MD)
+	a.configureReadingMarkdownOnce(file)
 	scroll.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(padPage)).Children(func() {
 
@@ -480,7 +518,7 @@ func (l *workspacePreviewLifecycle) schedule(
 	visible func() bool,
 	create func() (workspacePreviewSurface, error),
 	load func(workspacePreviewSurface) error,
-	fail func(error),
+	complete func(error),
 ) {
 	if l.scheduled != nil {
 		if l.scheduled.key == key && l.scheduled.autoplay == autoplay {
@@ -499,9 +537,7 @@ func (l *workspacePreviewLifecycle) schedule(
 			if !visible() {
 				return
 			}
-			if err := l.mount(request.key, request.autoplay, create, load); err != nil {
-				fail(err)
-			}
+			complete(l.mount(request.key, request.autoplay, create, load))
 		})
 	})
 }
@@ -581,6 +617,18 @@ func (l *workspacePreviewLifecycle) mountVideo(key string, autoplay bool, create
 	}
 	l.videos[workspace] = &mountedWorkspacePreview{key: key, surface: surface, autoplay: autoplay}
 	return nil
+}
+
+func (l *workspacePreviewLifecycle) releaseVideo(key string) {
+	workspace, _, _ := strings.Cut(key, "\x00")
+	entry := l.videos[workspace]
+	if entry == nil || entry.key != key {
+		return
+	}
+	if entry.surface != nil && !entry.surface.IsDestroyed() {
+		entry.surface.Destroy()
+	}
+	delete(l.videos, workspace)
 }
 
 func (l *workspacePreviewLifecycle) mountedEntryFor(key string) *mountedWorkspacePreview {
@@ -817,7 +865,13 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, root string, 
 			}
 			return nil
 		},
-		func(err error) { file.PreviewError = err.Error() },
+		func(err error) {
+			file.PreviewError = ""
+			if err != nil {
+				file.PreviewError = err.Error()
+			}
+			a.touchUI(editorGroupRegion(root, group))
+		},
 	)
 }
 func (a *desktop) watchWorkspacePreviewFailure(surface *nativePreview, file *workspaceFile, key string) {

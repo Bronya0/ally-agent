@@ -83,6 +83,16 @@ type workspaceFile struct {
 	// MD holds the native markdown preview state so a re-render keeps the
 	// parse and layout it already did.
 	MD *markdown.Options
+	// PreviewScroll keeps a preview's reading position: switching documents and
+	// coming back must not jump to the top.
+	PreviewScroll *ui.ScrollState
+	// mdSource caches the preview text of one buffer revision, so a rebuild does
+	// not copy the whole document again.
+	mdSourceBuffer  *editor.Buffer
+	mdSourceVersion uint64
+	mdSourceText    string
+	// mdThemeKey names the palette and font sizes MD was configured for.
+	mdThemeKey string
 }
 
 type desktop struct {

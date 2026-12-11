@@ -231,22 +231,50 @@ func (a *desktop) mediaCommandForWorkspace(root string, file *workspaceFile, com
 }
 
 func (a *desktop) workspaceMediaToolbar(file *workspaceFile, root string, group int) {
-	activate := func() { a.selectEditorDocument(root, file.Path, group, false) }
+	key := fmt.Sprintf("media-toolbar-%s-%d-%s", workspaceKey(root), group, editorDocumentKey(file.Path))
+	activate := func() bool {
+		if !a.workspaceFileCurrent(root, file) {
+			return false
+		}
+		a.selectEditorDocument(root, file.Path, group, false)
+		return true
+	}
 	previous, next := a.mediaNeighbours(file)
-	localizedSelect(&a.media.mode, mediaModes).Style(style.Width(108)).OnChange(func() { activate(); a.syncMediaOptions(file) })
+	localizedSelect(&a.media.mode, mediaModes).Key(key + "-mode").Style(style.Width(108)).OnChange(func() {
+		if activate() {
+			a.syncMediaOptions(file)
+		}
+	})
 	label := locales.Text("播放")
 	if a.workspaceMedia().playing {
 		label = locales.Text("暂停")
 	}
-	uikit.Tooltip(flat(label).OnClick(func() { activate(); a.toggleMediaPlayback(file) }), locales.Text("空格：播放/暂停；← →：切换同目录同类型媒体；图片每 5 秒切换"))
-	flat(locales.Text("上一个")).Disabled(previous == "").OnClick(func() { activate(); a.stepWorkspaceMedia(file, -1, false) })
-	flat(locales.Text("下一个")).Disabled(next == "").OnClick(func() { activate(); a.stepWorkspaceMedia(file, 1, false) })
+	uikit.Tooltip(flat(label).Key(key+"-play").OnClick(func() {
+		if activate() {
+			a.toggleMediaPlayback(file)
+		}
+	}), locales.Text("空格：播放/暂停；← →：切换同目录同类型媒体；图片每 5 秒切换"))
+	flat(locales.Text("上一个")).Key(key + "-previous").Disabled(previous == "").OnClick(func() {
+		if activate() {
+			a.stepWorkspaceMedia(file, -1, false)
+		}
+	})
+	flat(locales.Text("下一个")).Key(key + "-next").Disabled(next == "").OnClick(func() {
+		if activate() {
+			a.stepWorkspaceMedia(file, 1, false)
+		}
+	})
 	if workspaceFileKindForPath(file.Path) == workspaceFileImage {
 		label := locales.Text("画质增强：关")
 		if a.media.enhance {
 			label = locales.Text("画质增强：开")
 		}
-		uikit.Tooltip(flat(label).OnClick(func() { activate(); a.media.enhance = !a.media.enhance; a.syncMediaOptions(file) }), locales.Text("轻微减淡与锐化，仅影响预览"))
+		uikit.Tooltip(flat(label).Key(key+"-enhance").OnClick(func() {
+			if activate() {
+				a.media.enhance = !a.media.enhance
+				a.syncMediaOptions(file)
+			}
+		}), locales.Text("轻微减淡与锐化，仅影响预览"))
 	}
 }
 
