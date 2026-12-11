@@ -17,7 +17,7 @@ import (
 func (a *desktop) view() {
 	c := ui.Current()
 	a.route = ui.NewSignal(a.routeSnapshot())
-	a.viewTabs.set(slices.Clone(a.tabs))
+	a.viewTabs = viewData[[]*conversation]{value: ui.NewSignalFunc(slices.Clone(a.tabs), nil)}
 	a.viewPrefs = a.viewPrefsSnapshot()
 	c.SetTheme(a.theme())
 	ui.Watch(a.viewRevision("theme").Get, func(_, _ uint64) { c.SetTheme(a.theme()) })
