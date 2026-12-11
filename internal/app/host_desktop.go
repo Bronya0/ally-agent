@@ -8,9 +8,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/egoist/mygo"
+	openai "github.com/sashabaranov/go-openai"
 	"io"
 	"os"
 	"path/filepath"
@@ -170,8 +172,15 @@ func (a *App) ReadWorkspaceMedia(req WorkspacePathRequest) ([]byte, error) {
 	return os.ReadFile(resolved)
 }
 
+// stampExportName puts a timestamp before the extension so exporting the same
+// thing twice does not land on one filename that silently overwrites.
+func stampExportName(name string, now time.Time) string {
+	ext := filepath.Ext(name)
+	return strings.TrimSuffix(name, ext) + "-" + now.Format("20060102-150405") + ext
+}
+
 func (a *App) ExportTextFile(name, content, filterName, pattern string) (string, error) {
-	p, e := mygo.Dialog.Save(mygo.SaveDialogOptions{Title: locales.Text("导出文件"), DefaultPath: name})
+	p, e := mygo.Dialog.Save(mygo.SaveDialogOptions{Title: locales.Text("导出文件"), DefaultPath: stampExportName(name, time.Now())})
 	if e != nil || p == "" {
 		return p, e
 	}
@@ -179,6 +188,52 @@ func (a *App) ExportTextFile(name, content, filterName, pattern string) (string,
 		p += filepath.Ext(name)
 	}
 	return p, os.WriteFile(p, []byte(content), 0600)
+}
+
+// contextMessage is one message of the exported context in the provider's
+// chat shape. The go-openai struct leaves MultiContent untagged, so exporting
+// it as-is would invent a "MultiContent" field; images belong in content.
+type contextMessage struct {
+	Role             string            `json:"role"`
+	Content          any               `json:"content,omitempty"`
+	Name             string            `json:"name,omitempty"`
+	ReasoningContent string            `json:"reasoning_content,omitempty"`
+	ToolCalls        []openai.ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string            `json:"tool_call_id,omitempty"`
+}
+
+// ExportSessionContext renders the context array the next request would send:
+// the session's system prompt snapshot, its saved history and the per-turn
+// notices. It goes through the same buildMessages path as a real request, so
+// what is exported is what the model would read, not the display transcript.
+func (a *App) ExportSessionContext(sessionID string, cfg ConfigState) (string, error) {
+	if err := a.ensureInitialized(); err != nil {
+		return "", err
+	}
+	// The window's model list may lag the backend; a request resolves models
+	// from the backend copy too (see desktop send).
+	cfg.Models = nil
+	messages := a.buildMessages(ChatRequest{SessionID: sessionID}, cfg, a.listCachedSkillsForConfig(cfg))
+	out := make([]contextMessage, 0, len(messages))
+	for _, m := range messages {
+		var content any = m.Content
+		if len(m.MultiContent) > 0 {
+			content = m.MultiContent
+		}
+		out = append(out, contextMessage{
+			Role:             m.Role,
+			Content:          content,
+			Name:             m.Name,
+			ReasoningContent: m.ReasoningContent,
+			ToolCalls:        m.ToolCalls,
+			ToolCallID:       m.ToolCallID,
+		})
+	}
+	data, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return string(data) + "\n", nil
 }
 
 // OpenHTMLPreview hands model-generated HTML to the system browser through a

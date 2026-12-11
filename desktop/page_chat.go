@@ -456,6 +456,9 @@ func (a *desktop) roundStatsRow(t *conversation, i int, stat *roundStat, show fu
 			uikit.MenuItem(m, "session", locales.Text("导出会话"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
 				a.exportText("ally-session.md", sessionMarkdown(t))
 			})
+			uikit.MenuItem(m, "context", locales.Text("导出上下文"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
+				a.exportContext(t)
+			})
 		}, a.secondaryInk())
 		mutedIconAction(t.roundKey("copy-summary", i), locales.Text("复制总结"), "copy", 22, func() {
 			services.WriteClipboard(messageDisplayContent(t.Messages[i]))
@@ -492,6 +495,26 @@ const projectMemoryPrompt = "请把这次对话里值得长期记住的项目事
 func (a *desktop) exportText(name, content string) {
 	a.job(func() error {
 		path, err := a.core.ExportTextFile(name, content, "Markdown", "*.md")
+		if err == nil && path != "" {
+			a.win.Update(func() { a.notify(locales.Text("已导出：") + path) })
+		}
+		return err
+	})
+}
+
+// exportContext saves the context array a request would send, so the model's
+// view (system prompt, tool results, reasoning) can be inspected as JSON.
+func (a *desktop) exportContext(t *conversation) {
+	cfg, _ := a.chatConfig(t)
+	// The export never carries credentials into a message, and the file is
+	// meant to be shareable, so leave them out of what the backend sees.
+	cfg.APIKey, cfg.APIKeys = "", nil
+	a.job(func() error {
+		content, err := a.core.ExportSessionContext(t.ID, cfg)
+		if err != nil {
+			return err
+		}
+		path, err := a.core.ExportTextFile("ally-context.json", content, "JSON", "*.json")
 		if err == nil && path != "" {
 			a.win.Update(func() { a.notify(locales.Text("已导出：") + path) })
 		}

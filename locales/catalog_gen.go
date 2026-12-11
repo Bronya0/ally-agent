@@ -7272,6 +7272,18 @@ func (msgs Messages) UiFf97c1c19140() string {
 	return Catalog.Format(msgs.locale, "ui_ff97c1c19140", nil)
 }
 
+// Ui842f50c7f80e says "Export context"
+// in the language the app shows.
+func Ui842f50c7f80e() string {
+	return i18n.Say(func(l string) string { return In(l).Ui842f50c7f80e() })
+}
+
+// Ui842f50c7f80e says "Export context"
+// in the language of msgs.
+func (msgs Messages) Ui842f50c7f80e() string {
+	return Catalog.Format(msgs.locale, "ui_842f50c7f80e", nil)
+}
+
 // Ui5881ee222d81 says "Export image model"
 // in the language the app shows.
 func Ui5881ee222d81() string {
