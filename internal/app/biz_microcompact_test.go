@@ -298,7 +298,7 @@ func TestMicrocompactSavedPlaceholdersCountWithoutOfferingClears(t *testing.T) {
 	if next := microcompactNextOrdinal(history); next != microcompactQuota+1 {
 		t.Fatalf("reopened session will reuse an address: next ordinal is %d", next)
 	}
-	if candidates := microcompactCandidates(history, microcompactNoticeLimit); len(candidates) != 0 {
+	if candidates, _ := microcompactCandidates(history, microcompactNoticeLimit); len(candidates) != 0 {
 		t.Fatalf("clearing was offered for omitted output: %+v", candidates)
 	}
 }
@@ -374,7 +374,8 @@ func microcompactSizedHistory(results int) []openai.ChatCompletionMessage {
 func TestMicrocompactNoticeNamesTheLargestClearableResults(t *testing.T) {
 	messages := microcompactSizedHistory(microcompactNoticeLimit + 4)
 	messages[1].Content = microcompactMarkerPrefix + "already known" + microcompactMarkerSuffix
-	notice := formatMicrocompactNotice(microcompactCandidates(messages, microcompactNoticeLimit))
+	candidates, total := microcompactCandidates(messages, microcompactNoticeLimit)
+	notice := formatMicrocompactNotice(candidates, total)
 	if notice == "" {
 		t.Fatal("notice should list the clearable results")
 	}
@@ -382,8 +383,8 @@ func TestMicrocompactNoticeNamesTheLargestClearableResults(t *testing.T) {
 		t.Fatalf("an already cleared result was offered again: %q", notice)
 	}
 	var entries []string
-	for _, line := range strings.Split(strings.TrimSpace(notice), "\n") {
-		if strings.HasPrefix(line, "- ") {
+	for _, raw := range strings.Split(strings.TrimSpace(notice), "\n") {
+		if line := strings.TrimSpace(raw); strings.HasPrefix(line, "- ") {
 			entries = append(entries, line)
 		}
 	}
@@ -392,13 +393,14 @@ func TestMicrocompactNoticeNamesTheLargestClearableResults(t *testing.T) {
 	}
 	// Biggest first: the largest result opens the list, and the one just past
 	// the limit is left out.
-	if !strings.HasPrefix(entries[0], "- re ") {
+	biggest := microcompactMintID("read", microcompactNoticeLimit+4)
+	if !strings.HasPrefix(entries[0], "- id="+biggest+" tool=read ") {
 		t.Fatalf("the biggest result must lead: %q", entries[0])
 	}
-	if !strings.HasPrefix(entries[len(entries)-1], "- r5 ") {
+	if !strings.HasPrefix(entries[len(entries)-1], "- id=r5 tool=read ") {
 		t.Fatalf("the list must stop at the limit: %q", entries[len(entries)-1])
 	}
-	if strings.Contains(notice, "- r4 ") {
+	if strings.Contains(notice, "- id=r4 ") {
 		t.Fatalf("more candidates than the limit were listed: %q", notice)
 	}
 	if !strings.Contains(notice, "read") {
@@ -419,12 +421,12 @@ func TestMicrocompactNoticeShowsTheCallPurpose(t *testing.T) {
 		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_plain",
 			Content: toolResultContentForModel("package main\n\nfunc main() {}", microcompactMintID("read", 2))},
 	}
-	candidates := microcompactCandidates(messages, microcompactNoticeLimit)
+	candidates, total := microcompactCandidates(messages, microcompactNoticeLimit)
 	if len(candidates) != 2 {
 		t.Fatalf("expected both results as candidates, got %+v", candidates)
 	}
-	notice := formatMicrocompactNotice(candidates)
-	if !strings.Contains(notice, "command 看测试结果 ~") {
+	notice := formatMicrocompactNotice(candidates, total)
+	if !strings.Contains(notice, "tool=command size=") || !strings.Contains(notice, " purpose=看测试结果") {
 		t.Fatalf("the hint lost the purpose the call declared: %q", notice)
 	}
 	if strings.Contains(notice, "cmd=") || strings.Contains(notice, "package main") {
@@ -432,7 +434,7 @@ func TestMicrocompactNoticeShowsTheCallPurpose(t *testing.T) {
 	}
 	// A call without a purpose (an older history, an MCP server's own field) is
 	// still listed by id, tool and size.
-	if !strings.Contains(notice, "read ~") {
+	if !strings.Contains(notice, "tool=read size=") {
 		t.Fatalf("a call without a purpose must still be listed: %q", notice)
 	}
 }
@@ -454,7 +456,7 @@ func TestMicrocompactNoticeRanksByWhatClearingFrees(t *testing.T) {
 		}},
 		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_big", Content: toolResultContentForModel(body, microcompactMintID("command", 2))},
 	}
-	got := microcompactCandidates(messages, microcompactNoticeLimit)
+	got, _ := microcompactCandidates(messages, microcompactNoticeLimit)
 	if len(got) != 2 {
 		t.Fatalf("expected both results as candidates, got %+v", got)
 	}
@@ -481,9 +483,203 @@ func TestMicrocompactNoticeSkipsOverheadATurnCannotFree(t *testing.T) {
 		}},
 		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_big", Content: toolResultContentForModel(body, microcompactMintID("command", 2))},
 	}
-	got := microcompactCandidates(messages, microcompactNoticeLimit)
+	got, _ := microcompactCandidates(messages, microcompactNoticeLimit)
 	if len(got) != 2 || got[0].id != "c2" {
 		t.Fatalf("a turn that keeps its parts frees no reasoning, got %+v", got)
+	}
+}
+
+// The hint may only promise a fold applyMicrocompact will perform. A turn that
+// keeps its parts, or that holds a result nobody can name, never collapses —
+// promising otherwise costs the model a call and teaches it to distrust the list.
+func TestMicrocompactNoticeNeverPromisesAFoldThatCannotHappen(t *testing.T) {
+	thinking := strings.Repeat("weighing the options ", 400)
+	body := strings.Repeat("x", 800)
+	unfoldable := []struct {
+		name string
+		turn openai.ChatCompletionMessage
+		// results carries the rows behind the turn; the last one is what blocks
+		// the fold, if anything.
+		results []openai.ChatCompletionMessage
+	}{
+		{
+			name: "multimodal turn",
+			turn: openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, ReasoningContent: thinking,
+				MultiContent: []openai.ChatMessagePart{{Type: openai.ChatMessagePartTypeText, Text: "look"}},
+				ToolCalls: []openai.ToolCall{
+					{ID: "t1", Function: openai.FunctionCall{Name: "read", Arguments: "{}"}},
+					{ID: "t2", Function: openai.FunctionCall{Name: "read", Arguments: "{}"}},
+				}},
+			results: []openai.ChatCompletionMessage{
+				{Role: openai.ChatMessageRoleTool, ToolCallID: "t1", Content: toolResultContentForModel(body, microcompactMintID("read", 101))},
+				{Role: openai.ChatMessageRoleTool, ToolCallID: "t2", Content: toolResultContentForModel(body, microcompactMintID("read", 102))},
+			},
+		},
+		{
+			name: "sibling result nobody can name",
+			turn: openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, ReasoningContent: thinking, ToolCalls: []openai.ToolCall{
+				{ID: "t1", Function: openai.FunctionCall{Name: "read", Arguments: "{}"}},
+				{ID: "t2", Function: openai.FunctionCall{Name: "read", Arguments: "{}"}},
+				{ID: "t3", Function: openai.FunctionCall{Name: "read", Arguments: "{}"}},
+			}},
+			results: []openai.ChatCompletionMessage{
+				{Role: openai.ChatMessageRoleTool, ToolCallID: "t1", Content: toolResultContentForModel(body, microcompactMintID("read", 101))},
+				{Role: openai.ChatMessageRoleTool, ToolCallID: "t2", Content: toolResultContentForModel(body, microcompactMintID("read", 102))},
+				// A disk placeholder is neither clearable nor already cleared, so
+				// the turn can never be fully spent.
+				{Role: openai.ChatMessageRoleTool, ToolCallID: "t3", Content: "// id=" + microcompactMintID("read", 103) + "\n\n" + toolResultPlaceholder},
+			},
+		},
+	}
+	for _, tc := range unfoldable {
+		t.Run(tc.name, func(t *testing.T) {
+			messages := append([]openai.ChatCompletionMessage{tc.turn}, tc.results...)
+			candidates, clearable := microcompactCandidates(messages, microcompactNoticeLimit)
+			if len(candidates) == 0 {
+				t.Fatal("the clearable rows must still be listed")
+			}
+			for _, c := range candidates {
+				if c.turn != 0 {
+					t.Fatalf("a turn that cannot fold was listed as foldable: %+v", c)
+				}
+			}
+			notice := formatMicrocompactNotice(candidates, clearable)
+			if hasTurnHeader(notice) {
+				t.Fatalf("the hint promised a fold it cannot perform: %q", notice)
+			}
+			if !strings.Contains(notice, "Single results") {
+				t.Fatalf("the rows must say they stand alone: %q", notice)
+			}
+			// Naming every listed row must clear the bodies and fold nothing.
+			ids := make([]string, 0, len(candidates))
+			for _, c := range candidates {
+				ids = append(ids, c.id)
+			}
+			history := append(microcompactFillerHistory(microcompactQuota), messages...)
+			call := microcompactCall(ids...)
+			_, applied := (&App{}).applyMicrocompact(appendMicrocompactTurn(history, call), []openai.ToolCall{call})
+			if len(applied.trimmed) != len(ids) {
+				t.Fatalf("the listed rows were not cleared: %+v", applied)
+			}
+			if applied.collapse != 0 {
+				t.Fatalf("a turn that cannot fold was collapsed: %+v", applied)
+			}
+		})
+	}
+}
+
+// microcompactFillerHistory builds `results` clearable single-call turns, enough
+// to satisfy the quota so an apply pass actually runs. Its short ids stay in the
+// low ordinals, clear of the ones a test mints for the turn it appends.
+func microcompactFillerHistory(results int) []openai.ChatCompletionMessage {
+	messages := make([]openai.ChatCompletionMessage, 0, results*2)
+	for i := 0; i < results; i++ {
+		id := fmt.Sprintf("fill_%d", i)
+		messages = append(messages,
+			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant,
+				ToolCalls: []openai.ToolCall{{ID: id, Function: openai.FunctionCall{Name: "read", Arguments: "{}"}}}},
+			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, ToolCallID: id,
+				Content: toolResultContentForModel("filler", microcompactMintID("read", i+1))},
+		)
+	}
+	return messages
+}
+
+// A turn whose every call can be spent — named now, or cleared by an earlier
+// call — does fold, so the hint may group it and promise the fold.
+func TestMicrocompactNoticeGroupsATurnThatReallyFolds(t *testing.T) {
+	thinking := strings.Repeat("weighing the options ", 400)
+	body := strings.Repeat("x", 800)
+	turn := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, ReasoningContent: thinking, ToolCalls: []openai.ToolCall{
+		{ID: "t1", Function: openai.FunctionCall{Name: "read", Arguments: "{}"}},
+		{ID: "t2", Function: openai.FunctionCall{Name: "read", Arguments: "{}"}},
+		{ID: "t3", Function: openai.FunctionCall{Name: "read", Arguments: "{}"}},
+	}}
+	results := []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleTool, ToolCallID: "t1", Content: toolResultContentForModel(body, microcompactMintID("read", 1))},
+		{Role: openai.ChatMessageRoleTool, ToolCallID: "t2", Content: toolResultContentForModel(body, microcompactMintID("read", 2))},
+		// Already cleared by an earlier call: naming the other two still folds.
+		{Role: openai.ChatMessageRoleTool, ToolCallID: "t3", Content: microcompactMarkerPrefix + "old" + microcompactMarkerSuffix},
+	}
+	messages := append([]openai.ChatCompletionMessage{turn}, results...)
+	candidates, clearable := microcompactCandidates(messages, microcompactNoticeLimit)
+	if len(candidates) != 2 {
+		t.Fatalf("expected the two clearable rows, got %+v", candidates)
+	}
+	for _, c := range candidates {
+		if c.turn != 1 {
+			t.Fatalf("a turn that folds must be listed as one group: %+v", candidates)
+		}
+	}
+	notice := formatMicrocompactNotice(candidates, clearable)
+	if !strings.Contains(notice, "Turn 1: 2 rows") {
+		t.Fatalf("the foldable turn lost its header: %q", notice)
+	}
+	// The reasoning the fold frees has to be counted into the size shown.
+	if !strings.Contains(notice, "K") {
+		t.Fatalf("the turn size should carry the reasoning it frees: %q", notice)
+	}
+}
+
+// A batch larger than microcompactMaxTrims is refused before it runs, so a turn
+// that big must never be advertised as foldable in one call.
+func TestMicrocompactNoticeKeepsAnOversizedTurnUnfoldable(t *testing.T) {
+	calls := make([]openai.ToolCall, 0, microcompactMaxTrims+1)
+	results := make([]openai.ChatCompletionMessage, 0, microcompactMaxTrims+1)
+	for i := 0; i <= microcompactMaxTrims; i++ {
+		id := fmt.Sprintf("h_%d", i)
+		calls = append(calls, openai.ToolCall{ID: id, Function: openai.FunctionCall{Name: "read", Arguments: "{}"}})
+		results = append(results, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, ToolCallID: id,
+			Content: toolResultContentForModel(strings.Repeat("z", 400), microcompactMintID("read", i+1))})
+	}
+	messages := append([]openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleAssistant, ReasoningContent: strings.Repeat("think ", 200), ToolCalls: calls},
+	}, results...)
+	candidates, clearable := microcompactCandidates(messages, microcompactNoticeLimit)
+	if clearable != microcompactMaxTrims+1 {
+		t.Fatalf("clearable = %d, want %d", clearable, microcompactMaxTrims+1)
+	}
+	for _, c := range candidates {
+		if c.turn != 0 {
+			t.Fatalf("a turn too large for one call was listed as foldable: %+v", c)
+		}
+	}
+	if notice := formatMicrocompactNotice(candidates, clearable); hasTurnHeader(notice) {
+		t.Fatalf("the hint promised an impossible single-call fold: %q", notice)
+	}
+}
+
+// hasTurnHeader reports whether the hint actually groups a turn, as opposed to
+// merely explaining what a Turn block means.
+func hasTurnHeader(notice string) bool {
+	for _, line := range strings.Split(notice, "\n") {
+		if strings.HasPrefix(line, "Turn ") {
+			return true
+		}
+	}
+	return false
+}
+
+// A small result has to stay distinguishable from its neighbours: rounding a
+// few dozen tokens to 0.0K would erase the ranking the hint is built on.
+func TestMicrocompactSizeTextKeepsSmallResultsReadable(t *testing.T) {
+	for _, tc := range []struct {
+		tokens int
+		want   string
+	}{
+		{0, "0"},
+		{5, "5"},
+		{40, "40"},
+		{999, "999"},
+		{1000, "1.0K"},
+		{1500, "1.5K"},
+		{999949, "999.9K"},
+		{999950, "1.0M"},
+		{1500000, "1.5M"},
+	} {
+		if got := microcompactSizeText(tc.tokens); got != tc.want {
+			t.Fatalf("microcompactSizeText(%d) = %q, want %q", tc.tokens, got, tc.want)
+		}
 	}
 }
 
@@ -607,7 +803,8 @@ func TestMicrocompactSkipsConflictingAddresses(t *testing.T) {
 	history[2].ToolCalls[0].ID = "r1"
 	history[3].ToolCallID = "r1"
 	history[3].Content = "// read | id=r1"
-	for _, candidate := range microcompactCandidates(history, microcompactQuota) {
+	candidates, _ := microcompactCandidates(history, microcompactQuota)
+	for _, candidate := range candidates {
 		if candidate.id == "r1" {
 			t.Fatal("offered an address shared by two results")
 		}

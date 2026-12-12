@@ -56,10 +56,10 @@ const (
 	// than dropped: refusing the entry would waste the clear the model just paid a
 	// call for, and the head of a summary is the part worth keeping.
 	microcompactMaxReason = 300
-	// microcompactNoticeLimit is how many results the hint names. The model has
-	// to be able to copy ids without scanning the history, and a longer list
-	// only invites it to clear what it has not read.
-	microcompactNoticeLimit = 10
+	// microcompactNoticeLimit is how many results the hint names. A turn that
+	// can fold is listed whole or not at all, so the biggest one may overrun
+	// this; the limit then only bounds the rows that stand alone.
+	microcompactNoticeLimit = 20
 	// microcompactPurposeLimit bounds the purpose the hint repeats. The schemas
 	// already ask for under 30 characters; this only stops a call that ignored
 	// that from stretching the line.
@@ -115,6 +115,22 @@ func microcompactClip(text string, limit int) (string, bool) {
 	}
 	runes := []rune(text)
 	return strings.TrimSpace(string(runes[:limit-1])) + "…", true
+}
+
+// microcompactSizeText renders a token count the way a person reads one: exact
+// below a thousand, one decimal K or M above. A long session is mostly small
+// results, and rounding every one of them to 0.0K would erase the ranking the
+// hint is built on. A value that would round to 1000.0K is shown as M instead
+// of spilling into a fourth digit.
+func microcompactSizeText(tokens int) string {
+	if tokens < 1000 {
+		return strconv.Itoa(tokens)
+	}
+	k := float64(tokens) / 1000
+	if k >= 999.95 {
+		return fmt.Sprintf("%.1fM", k/1000)
+	}
+	return fmt.Sprintf("%.1fK", k)
 }
 
 // microcompactCost is what one message costs the request, including the call
@@ -365,12 +381,25 @@ func toolsContainBuiltin(tools []openai.Tool, name string) bool {
 	return false
 }
 
-// microcompactCandidate is one clearable result the hint can name.
+// microcompactCandidate is one clearable result the hint can name. callID ties it
+// back to its turn; turn is the 1-based foldable group it is listed under, and 0
+// when its turn cannot fold and the row stands alone.
 type microcompactCandidate struct {
 	id      string
+	callID  string
 	tool    string
 	purpose string
 	tokens  int
+	turn    int
+}
+
+// microcompactTurnGroup is one turn's clearable rows. foldable says whether
+// naming every row of it in a single call actually collapses the turn — the hint
+// may only promise a fold applyMicrocompact will perform.
+type microcompactTurnGroup struct {
+	rows     []microcompactCandidate
+	total    int
+	foldable bool
 }
 
 // microcompactCallPurpose is the purpose the model wrote in the call that
@@ -394,9 +423,9 @@ func microcompactCallPurpose(arguments string) string {
 	return purpose
 }
 
-// microcompactCandidates returns the largest clearable results, biggest first.
-// A model that has to scan the whole history for ids does not act; a short list
-// it can copy from does.
+// microcompactCandidates returns the largest clearable results, biggest turn
+// first. A model that has to scan the whole history for ids does not act; a
+// short list it can copy from does.
 //
 // The size is what clearing the result actually frees, not what its own body
 // weighs. Collapsing a turn also drops that turn's reasoning and call
@@ -405,12 +434,28 @@ func microcompactCallPurpose(arguments string) string {
 // reaches the list, and the model can never ask for it. The turn's overhead is
 // split across the results of that turn still clearable, so one turn is not
 // counted once per result.
-func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) []microcompactCandidate {
+//
+// A turn is listed as one foldable group only when naming every row of it in a
+// single call really collapses it; otherwise its rows are listed alone and no
+// fold is promised, because a hint that promises a fold applyMicrocompact will
+// not perform costs the model a call and teaches it to distrust the list.
+//
+// It also returns how many results were clearable before the limit, so a hint
+// that lists a subset can say how large the remainder is instead of reading
+// like the whole set.
+func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) ([]microcompactCandidate, int) {
 	names := map[string]string{}
 	callArgs := map[string]string{}
-	overhead := map[string]int{}
+	addresses := microcompactAddresses(messages)
+	// Results an earlier call already cleared. Naming the rest of their turn
+	// still folds it, which is exactly what applyMicrocompact's `already` map
+	// allows, so they do not make a turn unfoldable.
+	already := map[string]bool{}
 	for i := range messages {
 		m := messages[i]
+		if m.Role == openai.ChatMessageRoleTool && isTrimmedResult(m) {
+			already[m.ToolCallID] = true
+		}
 		if m.Role != openai.ChatMessageRoleAssistant {
 			continue
 		}
@@ -420,80 +465,133 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 				callArgs[id] = call.Function.Arguments
 			}
 		}
-		// Only a turn that can actually collapse frees its reasoning: a
-		// multimodal or legacy function-call message keeps its parts, and a call
-		// whose result is not directly behind it would be left an orphan.
-		if len(m.ToolCalls) == 0 || m.FunctionCall != nil || len(m.MultiContent) > 0 {
-			continue
-		}
-		behind := map[string]bool{}
-		clearable := 0
-		for j := i + 1; j < len(messages) && messages[j].Role == openai.ChatMessageRoleTool; j++ {
-			id := messages[j].ToolCallID
-			if id == "" {
-				continue
-			}
-			behind[id] = true
-			if isMicrocompactCandidate(messages[j]) {
-				clearable++
-			}
-		}
-		collapsible := clearable > 0
-		for _, call := range m.ToolCalls {
-			if id := strings.TrimSpace(call.ID); id == "" || !behind[id] {
-				collapsible = false
-				break
-			}
-		}
-		if !collapsible {
-			continue
-		}
-		total := estimateTokensFromText(m.ReasoningContent)
-		for _, call := range m.ToolCalls {
-			total += estimateTokensFromText(call.Function.Name) + estimateTokensFromText(call.Function.Arguments)
-		}
-		share := total / clearable
-		if share <= 0 {
-			continue
-		}
-		for j := i + 1; j < len(messages) && messages[j].Role == openai.ChatMessageRoleTool; j++ {
-			id := messages[j].ToolCallID
-			if !isMicrocompactCandidate(messages[j]) {
-				continue
-			}
-			overhead[id] += share
-		}
 	}
 
-	addresses := microcompactAddresses(messages)
-	var out []microcompactCandidate
-	arguments := map[string]string{}
-	for _, m := range messages {
-		if !isMicrocompactCandidate(m) {
+	groups := make([]microcompactTurnGroup, 0, 8)
+	clearable := 0
+	for i := range messages {
+		m := messages[i]
+		if m.Role != openai.ChatMessageRoleAssistant {
 			continue
 		}
-		id := microcompactShortID(m.Content)
-		if addresses[id] != m.ToolCallID {
+		var group microcompactTurnGroup
+		behind := map[string]bool{}
+		for j := i + 1; j < len(messages) && messages[j].Role == openai.ChatMessageRoleTool; j++ {
+			result := messages[j]
+			if result.ToolCallID == "" {
+				continue
+			}
+			behind[result.ToolCallID] = true
+			if !isMicrocompactCandidate(result) {
+				continue
+			}
+			id := microcompactShortID(result.Content)
+			if addresses[id] != result.ToolCallID {
+				continue
+			}
+			group.rows = append(group.rows, microcompactCandidate{
+				id:     id,
+				callID: result.ToolCallID,
+				tool:   names[result.ToolCallID],
+				tokens: microcompactCost(result),
+			})
+		}
+		if len(group.rows) == 0 {
 			continue
 		}
-		arguments[id] = callArgs[m.ToolCallID]
-		out = append(out, microcompactCandidate{
-			id:     id,
-			tool:   names[m.ToolCallID],
-			tokens: microcompactCost(m) + overhead[m.ToolCallID],
-		})
+		clearable += len(group.rows)
+		group.foldable = microcompactTurnFolds(m, behind, already, group.rows)
+		if group.foldable {
+			overhead := estimateTokensFromText(m.ReasoningContent)
+			for _, call := range m.ToolCalls {
+				overhead += estimateTokensFromText(call.Function.Name) + estimateTokensFromText(call.Function.Arguments)
+			}
+			if share := overhead / len(group.rows); share > 0 {
+				for k := range group.rows {
+					group.rows[k].tokens += share
+				}
+			}
+		}
+		for _, row := range group.rows {
+			group.total += row.tokens
+		}
+		sort.SliceStable(group.rows, func(a, b int) bool { return group.rows[a].tokens > group.rows[b].tokens })
+		groups = append(groups, group)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].tokens > out[j].tokens })
-	if len(out) > limit {
-		out = out[:limit]
+
+	sort.SliceStable(groups, func(i, j int) bool { return groups[i].total > groups[j].total })
+	out := make([]microcompactCandidate, 0, limit)
+	turn := 0
+	// Foldable turns first: they are the only rows that pay for a turn's
+	// reasoning, and a large unfoldable group must not crowd them out of the
+	// list. A turn folds only when every row it still has is named in one call,
+	// so it is listed whole or not at all — a list that stops in the middle of a
+	// turn offers rows that pay nothing while hiding the rest. The biggest turn
+	// is always listed: skipping it because it alone overruns the limit would
+	// hide the most profitable clear in the history.
+	for _, group := range groups {
+		if !group.foldable {
+			continue
+		}
+		if len(out) > 0 && len(out)+len(group.rows) > limit {
+			continue
+		}
+		turn++
+		for _, row := range group.rows {
+			row.turn = turn
+			out = append(out, row)
+		}
+	}
+	// Single rows carry no fold to protect, so they simply fill what is left,
+	// biggest first.
+	for _, group := range groups {
+		if group.foldable {
+			continue
+		}
+		for _, row := range group.rows {
+			if len(out) >= limit {
+				break
+			}
+			out = append(out, row)
+		}
 	}
 	// Only the results that made the list need their purpose read: decoding the
 	// arguments of every call in the history would parse text nobody looks at,
 	// and a long session has hundreds of them.
 	for i := range out {
-		out[i].purpose = microcompactCallPurpose(arguments[out[i].id])
+		out[i].purpose = microcompactCallPurpose(callArgs[out[i].callID])
 	}
-	return out
+	return out, clearable
+}
+
+// microcompactTurnFolds reports whether naming every listed row of this turn in
+// one call would actually collapse it. It mirrors the plan pass in
+// applyMicrocompact: a multimodal or legacy function-call message keeps its
+// parts, a call whose result is not directly behind it would be left an orphan,
+// and every call the turn declared has to end up spent — named now, or cleared
+// by an earlier call. A batch larger than microcompactMaxTrims cannot be sent
+// at all, so such a turn is never advertised as foldable.
+func microcompactTurnFolds(m openai.ChatCompletionMessage, behind, already map[string]bool, rows []microcompactCandidate) bool {
+	if len(m.ToolCalls) == 0 || m.FunctionCall != nil || len(m.MultiContent) > 0 {
+		return false
+	}
+	if len(rows) > microcompactMaxTrims {
+		return false
+	}
+	named := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		named[row.callID] = true
+	}
+	for _, call := range m.ToolCalls {
+		id := strings.TrimSpace(call.ID)
+		if id == "" || !behind[id] {
+			return false
+		}
+		if !named[id] && !already[id] {
+			return false
+		}
+	}
+	return true
 }
 
 // microcompactNotice prepares a transient reminder. Its checkpoint is committed
@@ -510,11 +608,11 @@ func (a *App) microcompactNotice(sessionID string, messages []openai.ChatComplet
 	if count < microcompactQuota {
 		return "", ""
 	}
-	candidates := microcompactCandidates(messages, microcompactNoticeLimit)
+	candidates, clearable := microcompactCandidates(messages, microcompactNoticeLimit)
 	if len(candidates) == 0 {
 		return "", ""
 	}
-	return formatMicrocompactNotice(candidates), newest
+	return formatMicrocompactNotice(candidates, clearable), newest
 }
 
 func (a *App) recordMicrocompactNotice(sessionID, after string) {
@@ -526,20 +624,62 @@ func (a *App) recordMicrocompactNotice(sessionID, after string) {
 	a.mu.Unlock()
 }
 
-func formatMicrocompactNotice(candidates []microcompactCandidate) string {
+func formatMicrocompactNotice(candidates []microcompactCandidate, clearable int) string {
 	var b strings.Builder
 	b.WriteString(turnNoticeMarker(microcompactName) + "available\n")
 	b.WriteString("Decide whether any of these tool results are no longer useful. Keep anything you may still need. If cleanup is worthwhile, call " + microcompactName + " with the spent results and a short conclusion for each. You can batch it with independent tool calls. Otherwise, proceed with the user's task.\n")
-	b.WriteString("Clearable now, biggest first (size includes the reasoning a whole-turn clear frees):\n")
-	for _, c := range candidates {
-		line := fmt.Sprintf("- %s %s", c.id, c.tool)
-		if c.purpose != "" {
-			line += " " + c.purpose
+	b.WriteString("A Turn block lists every clearable row of one assistant turn: name all of them in one call and that turn folds, freeing its reasoning too; naming only some of them folds nothing. Rows under \"Single results\" belong to turns that cannot fold, so clearing one frees only that result.\n")
+	if clearable > len(candidates) {
+		fmt.Fprintf(&b, "Clearable now: top %d of %d. Foldable turns first, then single results, biggest first in each (a turn's size includes the reasoning its fold frees):\n", len(candidates), clearable)
+	} else {
+		b.WriteString("Clearable now. Foldable turns first, then single results, biggest first in each (a turn's size includes the reasoning its fold frees):\n")
+	}
+	singles := make([]microcompactCandidate, 0, len(candidates))
+	for i := 0; i < len(candidates); {
+		turn := candidates[i].turn
+		if turn == 0 {
+			singles = append(singles, candidates[i])
+			i++
+			continue
 		}
-		line += fmt.Sprintf(" ~%d", c.tokens)
-		b.WriteString(line + "\n")
+		end := i
+		sum := 0
+		for end < len(candidates) && candidates[end].turn == turn {
+			sum += candidates[end].tokens
+			end++
+		}
+		// Every foldable turn gets a header, including a turn of one row: the
+		// header is what tells the model which rows have to be named together,
+		// and a row printed without one would read as a member of the turn above.
+		rows := end - i
+		noun := "rows"
+		if rows == 1 {
+			noun = "row"
+		}
+		fmt.Fprintf(&b, "Turn %d: %d %s, %s\n", turn, rows, noun, microcompactSizeText(sum))
+		for _, c := range candidates[i:end] {
+			b.WriteString(microcompactRowLine(c, "  "))
+		}
+		i = end
+	}
+	if len(singles) > 0 {
+		b.WriteString("Single results (their turn cannot fold; clearing one frees only that result):\n")
+		for _, c := range singles {
+			b.WriteString(microcompactRowLine(c, ""))
+		}
 	}
 	return b.String()
+}
+
+// microcompactRowLine writes one row of the hint. The line never carries the
+// command, the path or the output — only what the model needs to name the
+// result and decide whether clearing it is worth a call.
+func microcompactRowLine(c microcompactCandidate, indent string) string {
+	line := fmt.Sprintf("%s- id=%s tool=%s size=%s", indent, c.id, c.tool, microcompactSizeText(c.tokens))
+	if c.purpose != "" {
+		line += " purpose=" + c.purpose
+	}
+	return line + "\n"
 }
 
 // microcompactValidTrims keeps the entries a clear can act on, says why the
