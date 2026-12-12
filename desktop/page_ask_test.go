@@ -120,7 +120,7 @@ func TestAskPasteInsertsImageNameAtCaret(t *testing.T) {
 	tt.Key(0, ui.KeyLeft)
 	tt.SetClipboardData(clipboardPNG(t))
 	tt.Key(ui.Cmd, ui.KeyV)
-	if got := ask.questions[0].custom.Peek(); got != "前img-1.png后" {
+	if got := ask.questions[0].custom.Peek(); got != "前 img-1.png 后" {
 		t.Fatalf("custom answer = %q", got)
 	}
 }

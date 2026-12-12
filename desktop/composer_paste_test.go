@@ -84,7 +84,7 @@ func TestComposerPastesImageWhileBusy(t *testing.T) {
 	if !conv.AttachmentLoading {
 		t.Fatal("an image pasted during a run was dropped")
 	}
-	if conv.Draft != "前img-1.png后" {
+	if conv.Draft != "前 img-1.png 后" {
 		t.Fatalf("paste inserted the image name at the wrong position: %q", conv.Draft)
 	}
 }

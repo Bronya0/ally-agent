@@ -167,7 +167,7 @@ func (a *desktop) askQuestion(t *conversation, ask *askForm, q *askQuestionDraft
 			taken, name := a.pasteAskImage(c, t, ask, q)
 			if name != "" {
 				start, end := input.TextSelection()
-				input.ReplaceText(start, end, name)
+				input.ReplaceText(start, end, pasteImageText(q.custom.Peek(), start, end, name))
 			}
 			return taken
 		}

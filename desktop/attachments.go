@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
@@ -390,6 +391,25 @@ func nextPastedImageName(attachments []backend.AttachmentInput) string {
 			return name
 		}
 	}
+}
+
+// pasteImageText puts the pasted image's name at the caret as a word of its
+// own: the name is part of what the user writes, so it must not run into the
+// text on either side. An existing space is not doubled, and the name always
+// leaves one after it for whatever is typed next.
+func pasteImageText(draft string, start, end int, name string) string {
+	text := []rune(draft)
+	start = min(max(start, 0), len(text))
+	end = min(max(end, start), len(text))
+	var b strings.Builder
+	if start > 0 && !unicode.IsSpace(text[start-1]) {
+		b.WriteByte(' ')
+	}
+	b.WriteString(name)
+	if end >= len(text) || !unicode.IsSpace(text[end]) {
+		b.WriteByte(' ')
+	}
+	return b.String()
 }
 
 func (a *desktop) finishAttachments(t *conversation, prepared []preparedAttachment, count int) {

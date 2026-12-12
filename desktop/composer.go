@@ -134,7 +134,7 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 		taken, name := a.pasteImageFromClipboard(services, t)
 		if taken && name != "" {
 			start, end := input.TextSelection()
-			input.ReplaceText(start, end, name)
+			input.ReplaceText(start, end, pasteImageText(t.draftValue().Peek(), start, end, name))
 		}
 		return taken
 	}
