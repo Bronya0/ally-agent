@@ -603,9 +603,11 @@ func (a *desktop) taskLogContent(serviceID string) {
 		}
 		return data.meta
 	}, func(meta string) { fieldNote(meta, a.secondaryInk()) })
+	// Log lines keep their row: a build command is wider than the dialog, so the
+	// view scrolls sideways too instead of cutting the line at its edge.
 	scroll = ui.ScrollView().Key("task-log-body").Label(locales.Text("服务日志")).Style(
 		style.Width(style.Fill), style.MinWidth(0), style.Height(func() float32 { return min(460, max(160, size.Get().Height*0.45)) }),
-		style.NoShrink(true), style.Background(style.Palette.Background), style.Radius(radiusSmall))
+		style.NoShrink(true), style.Background(style.Palette.Background), style.Radius(radiusSmall), style.Overflow(style.ScrollBoth))
 	if serviceID != "" {
 		scroll.FollowEnd()
 	}

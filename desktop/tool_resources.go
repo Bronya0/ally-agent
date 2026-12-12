@@ -31,7 +31,9 @@ func toolCodeWindowHeight(key, text string, expanded bool, path string, height f
 		ui.Box().Key(key).Style(s.Width(s.Fill), s.MaxHeight(150), s.Overflow(s.Clip), s.Background(s.Palette.Background), s.Radius(radiusSmall)).Children(body)
 		return
 	}
-	scroll := ui.ScrollView().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Background(s.Palette.Background), s.Radius(radiusSmall)).Key(key).Label(locales.Text("工具输出 ") + key)
+	// Long commands keep their row: the expanded window scrolls sideways as well
+	// as down, so the end of a line is reachable instead of cut at the edge.
+	scroll := ui.ScrollView().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Background(s.Palette.Background), s.Radius(radiusSmall), s.Overflow(s.ScrollBoth)).Key(key).Label(locales.Text("工具输出 ") + key)
 	if maximum {
 
 		scroll.Style(s.MaxHeight(height))
