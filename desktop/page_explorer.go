@@ -1562,6 +1562,8 @@ func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile,
 	}
 	collect(nodes)
 	expanded := ui.NewSet(openPaths...)
+	// The Git tree picks files the quiet way the file tree does; the default
+	// accent fill is loud beside the diff.
 	ui.Tree(nodes, func(node *gitTreeNode) string { return node.path }, func(node *gitTreeNode) []*gitTreeNode { return node.children }, func(node *gitTreeNode, row ui.TreeRow) {
 		row.Element().OnClick(func() {
 			if node.index < 0 {
@@ -1582,5 +1584,6 @@ func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile,
 			}
 		}
 	}).Expanded(expanded).Select(choice).RowLabel(func(node *gitTreeNode) string { return node.name }).RowHeight(25).
+		SelectionColor(selectionFill(s.Palette.Accent)).
 		Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Key("git-tree")
 }
