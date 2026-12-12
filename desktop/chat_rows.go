@@ -185,6 +185,16 @@ func (t *conversation) mountedToolOwner(index int) int {
 	return t.cachedTranscriptRows().toolOwner(index)
 }
 
+// refreshTranscriptStructure rebuilds the row a disclosure inside it changed:
+// the panel shows at its height at once, and the list measures the row again
+// as it lays it out. The rows published stay the same identities, so the list
+// keeps every mounted row; publishing them anew would only clear the heights
+// it knows, and a row whose item changed under its key would be dropped and
+// made anew, which is what made a toggle flash.
+func (t *conversation) refreshTranscriptStructure(i int) {
+	t.refreshTranscriptTool(i, -1)
+}
+
 // refreshTranscriptTool publishes topology first (for example when the SSH
 // alias splits a group), then refreshes any existing affected fragments.
 // The old owner may still draw other calls after the member moved elsewhere.

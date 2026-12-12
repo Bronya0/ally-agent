@@ -85,7 +85,7 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 	a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, open).OnClick(func() {
 		t.uiState().ToolOpen[key] = !open
 		a.holdTranscriptPlace()
-		t.refreshTranscriptTool(entry.index, -1)
+		t.refreshTranscriptStructure(entry.index)
 	})
 	if !open {
 		return

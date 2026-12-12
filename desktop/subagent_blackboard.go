@@ -172,7 +172,7 @@ func toggleSubagentDetail(t *conversation, id string, blackboard bool) {
 	state[key], state[other] = !state[key], false
 	for i, m := range t.Messages {
 		if str(m, "subId") == id {
-			t.refreshTranscriptTool(i, -1)
+			t.refreshTranscriptStructure(i)
 			break
 		}
 	}
@@ -207,7 +207,7 @@ func (a *desktop) subagentBlackboardDetails(t *conversation, row map[string]any)
 	id := str(row, "subId")
 	open := t.uiState().ToolOpen["sub-blackboard-"+id]
 
-	uikit.Reveal(open, func() {
+	uikit.RevealStill(open, func() {
 		if !open {
 			return
 		}

@@ -264,6 +264,8 @@ type chatUI struct {
 	PendingPromptIdx    int
 	ToolOpen            map[string]bool
 	toolExtra           map[string]int
+	groupScroll         map[string]*ui.ScrollState
+	toolGroupRoom       *ui.Signal[float32]
 	CommandDetails      map[string]*commandDetail
 	GroupOpen           map[string]bool
 	CmdOpen             surfaceState
@@ -330,6 +332,7 @@ func newChatUI() chatUI {
 	return chatUI{
 		Round:          map[int]*roundStat{},
 		roundPlacement: ui.NewSignal(chatRowsKey{}),
+		toolGroupRoom:  ui.NewSignal(float32(0)),
 		PromptOpen:     map[int]bool{},
 
 		ToolOpen:  map[string]bool{},
@@ -734,6 +737,32 @@ func (a *desktop) prefsSaveResult(err error, notice []string) {
 	}
 	if len(notice) > 0 {
 		a.notifySuccess(notice[0])
+	}
+}
+
+// panelScroll is the entry list's scroll state of an open group, kept across
+// the rebuilds a tool event causes: without it every event put the reader back
+// at the top of the rows they were reading.
+func (st *chatUI) panelScroll(key string) *ui.ScrollState {
+	if st.groupScroll == nil {
+		st.groupScroll = map[string]*ui.ScrollState{}
+	}
+	s := st.groupScroll[key]
+	if s == nil {
+		s = ui.NewScrollState()
+		st.groupScroll[key] = s
+	}
+	return s
+}
+
+// releasePanelScroll forgets a group's offset once the panel is closed.
+func (st *chatUI) releasePanelScroll(key string) {
+	if st.groupScroll == nil {
+		return
+	}
+	delete(st.groupScroll, key)
+	if len(st.groupScroll) == 0 {
+		st.groupScroll = nil
 	}
 }
 

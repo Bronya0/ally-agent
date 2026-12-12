@@ -73,3 +73,35 @@ func TestFadeRevealRapidToggleStillReleasesContent(t *testing.T) {
 		t.Fatalf("closed content retained %d mounts", mounted)
 	}
 }
+
+// A disclosure in the transcript shows and hides in one frame: the list
+// measures the row once at mount, so a panel that grew after that kept its old
+// slot and was clipped.
+func TestRevealStillTakesItsHeightAtOnce(t *testing.T) {
+	open := ui.NewSignal(false)
+	tt := chineseTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			RevealStill(open, func() {
+				ui.Button("inner").Style(s.Height(60))
+			})
+			ui.Text("below")
+		})
+	}, 240, 160)
+	defer tt.Close()
+	if r, _ := tt.Find("below"); r.Y != 0 {
+		t.Fatalf("closed panel took space: below at %v", r.Y)
+	}
+	open.Set(true)
+	tt.Frame()
+	if r, _ := tt.Find("below"); r.Y != 60 {
+		t.Fatalf("the opened panel did not take its height in that frame: below at %v", r.Y)
+	}
+	if err := tt.Click("inner"); err != nil {
+		t.Fatal(err)
+	}
+	open.Set(false)
+	tt.Frame()
+	if r, _ := tt.Find("below"); r.Y != 0 {
+		t.Fatalf("the closed panel kept its height: below at %v", r.Y)
+	}
+}

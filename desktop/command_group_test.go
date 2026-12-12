@@ -233,3 +233,49 @@ func TestSSHToolsRemainIndependent(t *testing.T) {
 		t.Fatal("local reads stopped joining tool groups")
 	}
 }
+
+// Every tool event refreshes the transcript fragment that owns the group: while
+// the group is open the expanded rows must stay, and the next real click must
+// still collapse them.
+func TestToolGroupRefreshKeepsExpandedRowsStill(t *testing.T) {
+	a := &desktop{}
+	conv := &conversation{ID: "flicker"}
+	for i := 0; i < 3; i++ {
+		conv.Messages = append(conv.Messages, groupCommand(fmt.Sprint(i), "command", "success"))
+	}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(a.theme())
+		c.DisableAnimations()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			a.chatMessages(conv, 0)
+		})
+	}, 800, 600)
+	defer tt.Close()
+	key := "flicker-commandgroup-0"
+	label := "命令分组 " + key
+
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("echo 0") || !tt.HasText("echo 2") {
+		t.Fatalf("group did not expand: %v", tt.Texts())
+	}
+	// Several tool events land on the group's members, as start/update/result
+	// do during a normal exploration run.
+	for i := 0; i < 6; i++ {
+		conv.refreshTranscriptTool(i%3, -1)
+		tt.Frame()
+		if !tt.HasText("echo 0") || !tt.HasText("echo 2") {
+			t.Fatalf("refresh %d lost the expanded rows: %v", i, tt.Texts())
+		}
+	}
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("echo 0") {
+		t.Fatalf("group did not collapse: %v", tt.Texts())
+	}
+}

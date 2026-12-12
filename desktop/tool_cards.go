@@ -278,13 +278,9 @@ func isFoldableReadTool(m map[string]any) bool {
 // toolGroupEntry is one tree item in a consecutive read/search/list/command
 // run. Each call has one purpose row; batch files and command output are
 // disclosed only when the user opens that call.
-// Group rows are one line each and an opened child adds its own rows. The
-// scroll area caps at a fixed height so a long run keeps the transcript in place.
-const (
-	groupRowHeight           float32 = 28
-	groupCommandDetailHeight float32 = 240
-	groupScrollMaxHeight     float32 = 360
-)
+// The panel is sized by the rows it draws, capped at groupScrollMaxHeight: a
+// guessed height left blank bands under short details and clipped long ones.
+const groupScrollMaxHeight float32 = 360
 
 type toolGroupEntry struct {
 	index   int
@@ -396,140 +392,73 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 		return
 	}
 	headIsCommand := isFoldableCommand(t.Messages[index])
-	a11yLabel := locales.Text("读取分组 ")
+	baseLabel := locales.Text("读取分组 ")
 	groupType := "readgroup"
 	if headIsCommand {
-		groupType, a11yLabel = "commandgroup", locales.Text("命令分组 ")
+		groupType, baseLabel = "commandgroup", locales.Text("命令分组 ")
 	}
 	key := fmt.Sprintf("%s-%s-%d", t.ID, groupType, index)
-	open := t.uiState().ToolOpen[key]
-	container := ui.Column().Key("tool-"+key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2))
-	extra := t.uiState().toolExtra[key]
+	st := t.uiState()
+	open := st.ToolOpen[key]
+	extra := func() int { return st.toolExtra[key] }
 	if !open {
-		t.uiState().setToolGroupExtra(key, 0)
+		st.setToolGroupExtra(key, 0)
+		st.releasePanelScroll(key)
 	}
 
 	summary := summarizeToolGroup(t.Messages[index:])
 	end := index + summary.count
+	rowLabel := baseLabel + key
 	if summary.mixed {
-		a11yLabel = locales.Text("工具分组 ")
+		rowLabel = locales.Text("工具分组 ") + key
 	}
-	rowLabel := a11yLabel + key
 	// Collapsing the group forgets its children's own disclosure state; both the
 	// header toggle and "Show less" drop it for the rows they hide.
 	collapseChildren := func(from, to int) {
 		for i := from; i < to; i++ {
 			child := toolCardKey(t, i, t.Messages[i])
-			delete(t.uiState().ToolOpen, child)
-			delete(t.uiState().ToolOpen, child+"-purpose")
-			delete(t.uiState().CommandDetails, child)
+			delete(st.ToolOpen, child)
+			delete(st.ToolOpen, child+"-purpose")
+			delete(st.CommandDetails, child)
 		}
 	}
 
+	// Only an open group decodes its calls, and only those it shows: a closed
+	// header reads the few purposes it previews itself, and a long run is
+	// decoded once for both the header and the panel.
+	var entries []toolGroupEntry
 	visibleEnd := end
 	if open {
-		visibleEnd = min(end, index+100+extra)
+		visibleEnd = min(end, index+100+extra())
+		entries = a.toolGroupEntries(t, index, visibleEnd)
 	}
-	// Only build detail rows when open. The header reuses purposes already
-	// decoded for these rows.
-	var entries []toolGroupEntry
-	if open {
-		entries = make([]toolGroupEntry, 0, visibleEnd-index)
-		for i := index; i < visibleEnd; i++ {
-			m := t.Messages[i]
-			name := readGrepGroupName(m)
-			state := toolState(m)
-			args := parseToolArgs(str(m, "args"))
-			title := toolArgSummary(name, args)
-			if title == "" {
-				// A trimmed card's arguments are gone; its stored title is all that is
-				// left to name it.
-				title = str(m, "title")
-			}
-			if name == "command" {
-				entries = append(entries, toolGroupEntry{index: i, message: m, name: name, verb: "Command", title: title, purpose: toolPurpose(m, args), args: args, state: state})
-				continue
-			}
-			entry := toolGroupEntry{index: i, message: m, name: name, title: title, purpose: toolPurpose(m, args), args: args, state: state}
-			switch name {
-			case "grep":
-				entry.verb = "Grep"
-			case "list":
-				entry.verb = "List"
-			default:
-				entry.verb = "Read"
-			}
-			result := toolResult(m)
-			entry.summary = toolGroupResultSummary(name, result)
-			if state == "error" {
-				entry.detail = str(result, "error")
-				if entry.detail == "" {
-					entry.detail = str(m, "error")
-				}
-			}
-			// A batch is one call, even when it read many files. Legacy calls
-			// without purpose still get a useful path/count fallback.
-			if isReadKind(name) {
-				files := list(result, "files")
-				if len(list(result, "missing")) > 0 {
-					entry.state = "error"
-				}
-				for _, raw := range files {
-					if file, ok := raw.(map[string]any); ok && str(file, "error") != "" {
-						entry.state = "error"
-					}
-				}
-				if len(files) == 1 {
-					if file, ok := files[0].(map[string]any); ok {
-						if entry.title == "" {
-							entry.title = str(file, "path")
-						}
-						entry.summary = toolGroupReadSummary(file)
-					}
-				} else if len(files) > 1 && entry.title == "" {
-					entry.title = fmt.Sprintf("%d files", len(files))
-				}
-			}
-			entries = append(entries, entry)
-		}
-	}
+
+	container := ui.Column().Key("tool-"+key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2))
 
 	container.Children(func() {
 		row := ui.ButtonBase().Key(key+"-header").Label(rowLabel).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Justify(style.Start), style.Cursor(style.CursorPointer))
 		row.Children(func() {
-			a.toolGroupHeaderContent(t.Messages[index:end], summary, entries, open)
+			a.toolGroupHeaderContent(t, t.Messages[index:end], summary, entries, open)
 		})
 		row.OnClick(func() {
-			defer t.refreshTranscriptTool(index, -1)
-			t.uiState().ToolOpen[key] = !open
+			defer t.refreshTranscriptStructure(index)
+			st.ToolOpen[key] = !open
 			a.holdTranscriptPlace()
 			if open {
-				collapseChildren(index, end)
+				st.releasePanelScroll(key)
+				collapseChildren(index, index+summarizeToolGroup(t.Messages[index:]).count)
 			}
 		})
 
-		uikit.Reveal(open, func() {
-			height := float32(len(entries)) * groupRowHeight
-			for _, entry := range entries {
-				child := toolCardKey(t, entry.index, entry.message)
-				if t.uiState().ToolOpen[child+"-purpose"] {
-					height += groupRowHeight
-				}
-				if t.uiState().ToolOpen[child] {
-					if entry.name == "command" {
-						height += groupCommandDetailHeight
-					} else {
-						height += float32(max(1, len(list(toolResult(entry.message), "files"))+len(list(toolResult(entry.message), "missing")))) * groupRowHeight
-					}
-				}
-			}
-
-			ui.ScrollView().Key(key+"-entries").Style(style.Width(style.Fill), style.Height(min(groupScrollMaxHeight, max(groupRowHeight, height))), style.NoShrink(true)).Children(func() {
+		uikit.RevealStill(open, func() {
+			// The panel is sized by the rows it draws, capped: a guessed height
+			// left a blank band under short details. Its offset is tracked per group
+			// so a rebuild after a tool event keeps the rows being read.
+			ui.ScrollView().Key(key+"-entries").TrackScroll(st.panelScroll(key)).Style(style.Width(style.Fill), style.MaxHeight(groupScrollMaxHeight), style.NoShrink(true)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
 					for n, entry := range entries {
-						last := n == len(entries)-1
 						prefix := "├─"
-						if last {
+						if n == len(entries)-1 {
 							prefix = "└─"
 						}
 						if entry.name == "command" {
@@ -542,22 +471,88 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 			})
 			if remaining := end - visibleEnd; remaining > 0 {
 				transcriptAction(key+"-more", fmt.Sprintf("Show more (%d)", remaining)).OnClick(func() {
-					t.uiState().setToolGroupExtra(key, extra+100)
-					t.refreshTranscriptTool(index, -1)
+					st.setToolGroupExtra(key, extra()+100)
+					t.refreshTranscriptStructure(index)
 					a.holdTranscriptPlace()
 				})
 			}
-			if extra > 0 {
+			if extra() > 0 {
 				transcriptAction(key+"-less", "Show less").OnClick(func() {
 					a.holdTranscriptPlace()
-					t.uiState().setToolGroupExtra(key, 0)
-					defer t.refreshTranscriptTool(index, -1)
-					collapseChildren(index+100, end)
+					st.setToolGroupExtra(key, 0)
+					defer t.refreshTranscriptStructure(index)
+					collapseChildren(index+100, index+summarizeToolGroup(t.Messages[index:]).count)
 				})
 			}
 		}).Key(key + "-reveal")
-
 	})
+}
+
+// toolGroupEntries decodes the calls a group shows from from to to.
+func (a *desktop) toolGroupEntries(t *conversation, from, to int) []toolGroupEntry {
+	to = min(to, len(t.Messages))
+	if from >= to {
+		return nil
+	}
+	entries := make([]toolGroupEntry, 0, to-from)
+	for i := from; i < to; i++ {
+		m := t.Messages[i]
+		name := readGrepGroupName(m)
+		state := toolState(m)
+		args := parseToolArgs(str(m, "args"))
+		title := toolArgSummary(name, args)
+		if title == "" {
+			// A trimmed card's arguments are gone; its stored title is all that is
+			// left to name it.
+			title = str(m, "title")
+		}
+		if name == "command" {
+			entries = append(entries, toolGroupEntry{index: i, message: m, name: name, verb: "Command", title: title, purpose: toolPurpose(m, args), args: args, state: state})
+			continue
+		}
+		entry := toolGroupEntry{index: i, message: m, name: name, title: title, purpose: toolPurpose(m, args), args: args, state: state}
+		switch name {
+		case "grep":
+			entry.verb = "Grep"
+		case "list":
+			entry.verb = "List"
+		default:
+			entry.verb = "Read"
+		}
+		result := toolResult(m)
+		entry.summary = toolGroupResultSummary(name, result)
+		if state == "error" {
+			entry.detail = str(result, "error")
+			if entry.detail == "" {
+				entry.detail = str(m, "error")
+			}
+		}
+		// A batch is one call, even when it read many files. Legacy calls
+		// without purpose still get a useful path/count fallback.
+		if isReadKind(name) {
+			files := list(result, "files")
+			if len(list(result, "missing")) > 0 {
+				entry.state = "error"
+			}
+			for _, raw := range files {
+				if file, ok := raw.(map[string]any); ok && str(file, "error") != "" {
+					entry.state = "error"
+				}
+			}
+			if len(files) == 1 {
+				if file, ok := files[0].(map[string]any); ok {
+					if entry.title == "" {
+						entry.title = str(file, "path")
+					}
+					entry.summary = toolGroupReadSummary(file)
+				}
+			} else if len(files) > 1 && entry.title == "" {
+				entry.title = fmt.Sprintf("%d files", len(files))
+			}
+		}
+		entries = append(entries, entry)
+	}
+	return entries
 }
 
 // toolGroupCompactedChip labels an entry whose arguments and result were
@@ -578,7 +573,7 @@ func (a *desktop) toolGroupCommandEntry(t *conversation, entry toolGroupEntry, p
 	key := toolCardKey(t, entry.index, entry.message)
 	open := t.uiState().ToolOpen[key+"-purpose"]
 	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, open).OnClick(func() {
-		defer t.refreshTranscriptTool(entry.index, -1)
+		defer t.refreshTranscriptStructure(entry.index)
 		t.uiState().ToolOpen[key+"-purpose"] = !open
 		a.holdTranscriptPlace()
 		if open {
@@ -649,7 +644,7 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 		iconGlyph(caret, sizeCaretRow).Style(style.NoShrink(true), style.TextColor(a.secondaryInk()))
 	})
 	button.OnClick(func() {
-		defer t.refreshTranscriptTool(entry.index, -1)
+		defer t.refreshTranscriptStructure(entry.index)
 		t.uiState().ToolOpen[key] = !open
 		a.holdTranscriptPlace()
 		if open {
@@ -1040,7 +1035,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 						a.loadCommandDetail(t, index, key)
 					}
 				}
-				t.refreshTranscriptTool(index, -1)
+				t.refreshTranscriptStructure(index)
 			})
 		}
 		// Local command output (including failures) is entirely demand-loaded.
@@ -2268,7 +2263,7 @@ func (a *desktop) subagentRow(t *conversation, index int, m map[string]any, task
 			})
 			a.subagentBlackboardDetails(t, m)
 
-			uikit.Reveal(t.uiState().ToolOpen["sub-"+subID], func() {
+			uikit.RevealStill(t.uiState().ToolOpen["sub-"+subID], func() {
 				if !t.uiState().ToolOpen["sub-"+subID] {
 					return
 				}

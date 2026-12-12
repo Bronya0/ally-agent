@@ -23,9 +23,20 @@ func Reveal[V ui.BoolValue](open V, build func()) ui.Element {
 	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)).Children(func() {
 		ui.Show(open, func() {
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Overflow(s.ClipY),
-				s.Enter(s.Height(0), s.Opacity(0)), s.Exit(s.Height(0), s.Opacity(0)),
+				s.Enter(s.Collapse(true), s.Opacity(0)), s.Exit(s.Collapse(true), s.Opacity(0)),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: DisclosureDuration, Ease: ui.EaseOut}, Size: true, Opacity: true}),
 			).Children(build)
+		})
+	})
+}
+
+// RevealStill is Reveal without motion, for a panel that lives in the
+// transcript's list: the list measures a row as it mounts and keeps that
+// height, so a panel growing from a transition was clipped away there.
+func RevealStill[V ui.BoolValue](open V, build func()) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)).Children(func() {
+		ui.Show(open, func() {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Overflow(s.ClipY)).Children(build)
 		})
 	})
 }
