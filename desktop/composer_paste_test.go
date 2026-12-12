@@ -75,8 +75,9 @@ func TestComposerPastesTextWhileBusy(t *testing.T) {
 func TestComposerPastesImageWhileBusy(t *testing.T) {
 	conv := &conversation{ID: "paste-image", Model: "provider / model", Busy: true, Draft: "前后"}
 	tt := pasteInto(t, conv)
-	tt.Key(ui.Cmd, ui.KeyHome)
-	tt.Key(0, ui.KeyRight)
+	// One Left leaves the caret between 前 and 后; Cmd+Home is not a caret move
+	// the tester models on every platform.
+	tt.Key(0, ui.KeyLeft)
 	tt.SetClipboardData(clipboardPNG(t))
 	tt.Key(ui.Cmd, ui.KeyV)
 	tt.Frame()

@@ -222,9 +222,22 @@ func TestRemoteSFTPTransferRoundTrip(t *testing.T) {
 	}
 }
 
+// tempDirWithoutSymlinks returns a temp directory whose lexical path has no
+// symlinked ancestors. The remote delete preflight rejects a target under a
+// symlinked parent, and macOS puts temp dirs under /var, which is itself a
+// link; resolving first keeps the check pointed at the symlinks a test creates.
+func tempDirWithoutSymlinks(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestRemoteSFTPDeletePreflight(t *testing.T) {
 	a, alias, remotePath := newSFTPTestApp(t)
-	root := t.TempDir()
+	root := tempDirWithoutSymlinks(t)
 	p := filepath.Join(root, "first")
 	dir := filepath.Join(root, "sub")
 	if err := os.WriteFile(p, []byte("old"), 0600); err != nil {
@@ -403,8 +416,8 @@ func TestRemoteSFTPUnlinkDoesNotFallBackOrReplay(t *testing.T) {
 
 func TestRemoteSFTPDeleteChecksSymlinkParentsOnLexicalServer(t *testing.T) {
 	a, alias, remotePath := newSFTPTestApp(t)
-	tree := t.TempDir()
-	outside := t.TempDir()
+	tree := tempDirWithoutSymlinks(t)
+	outside := tempDirWithoutSymlinks(t)
 	file := filepath.Join(outside, "keep.txt")
 	if err := os.WriteFile(file, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)

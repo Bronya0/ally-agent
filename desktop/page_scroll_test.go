@@ -28,7 +28,9 @@ func TestSettingsPaletteChangeKeepsScroll(t *testing.T) {
 	palette := locales.Text(palettes[paletteForest].name)
 	anchor := locales.Text("欢迎页形象")
 	top := scrollAnchor(t, tt, anchor).Y
-	tt.Scroll(scrollAnchor(t, tt, palette).Center(), 0, 140)
+	// Scroll from a row inside the viewport: at this height the palette row sits
+	// on the bottom edge, and a wheel there lands outside the scroll area.
+	tt.Scroll(scrollAnchor(t, tt, locales.Text("外观模式")).Center(), 0, 140)
 	if top-scrollAnchor(t, tt, anchor).Y < 60 {
 		t.Fatal("could not scroll the appearance form")
 	}
@@ -49,7 +51,7 @@ func TestSettingsAvatarChoiceIsImmediate(t *testing.T) {
 	a.settings.Modules["settingsGeneral"] = settingsGeneralSection("外观")
 	tt := ui.NewTester(a.view, 1000, 620)
 	t.Cleanup(tt.Close)
-	tt.Scroll(scrollAnchor(t, tt, locales.Text(palettes[paletteForest].name)).Center(), 0, 320)
+	tt.Scroll(scrollAnchor(t, tt, locales.Text("外观模式")).Center(), 0, 320)
 	eye, whale := locales.Text("大眼睛"), locales.Text("大肥鱼")
 	if err := tt.Click(eye); err != nil {
 		t.Fatal(err)

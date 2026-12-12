@@ -1048,7 +1048,7 @@ func TestSubagentInstructionContextIncludesProjectAndCustomInstructions(t *testi
 	cfg := ConfigState{Workspace: root, CustomPrompt: "Custom rule: concise summaries."}
 
 	got := app.buildSubagentInstructionContext(cfg, true)
-	for _, want := range []string{"Project rule: use focused tests.", "Custom rule: concise summaries.", "# Project Code Graph", "entry: main.go"} {
+	for _, want := range []string{"Project rule: use focused tests.", "Custom rule: concise summaries.", `name="code-graph"`, "# Code Graph", "entry: main.go"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("expected %q in subagent context, got %q", want, got)
 		}
@@ -1057,7 +1057,7 @@ func TestSubagentInstructionContextIncludesProjectAndCustomInstructions(t *testi
 	// cleanContext asks for a context that carries no project structure, so the
 	// code graph must not ride along with the instructions it does keep.
 	clean := app.buildSubagentInstructionContext(cfg, false)
-	for _, banned := range []string{"Project Code Graph", "entry: main.go"} {
+	for _, banned := range []string{`name="code-graph"`, "entry: main.go"} {
 		if strings.Contains(clean, banned) {
 			t.Fatalf("cleanContext must skip %q, got %q", banned, clean)
 		}
