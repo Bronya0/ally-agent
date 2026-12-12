@@ -83,8 +83,6 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		if msg := str(p, "message"); msg != "" {
 			a.notify(msg)
 		}
-	case "plan:update":
-		a.applyPlanUpdate(p)
 	case "tokens:update":
 		a.applyTokenUsage(p)
 	case "ssh:clusters-changed":
@@ -137,6 +135,11 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	}
 
 	switch name {
+	case "plan:update":
+		var steps []backend.PlanStep
+		if raw, err := json.Marshal(p["plan"]); err == nil && json.Unmarshal(raw, &steps) == nil {
+			ui.setPlan(steps)
+		}
 	case "run:start":
 		t.trayOutcome = ""
 		wasStarting := t.Busy
@@ -310,7 +313,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			}
 		}
 		ui.ThinkingBytes = 0
-		setPlanCollapsed(ui, true)
+		ui.planOpen.Set(false)
 		settleRunningToolMessages(t, str(p, "status"), str(p, "error"))
 		a.setConversationBusy(t, false)
 		t.RunID = ""
@@ -542,42 +545,6 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		// A tool result is the biggest single jump in what the next request will
 		// carry: refresh the context meter here, not at the end of the run.
 		a.refreshSessionFooter(t)
-	}
-}
-
-func (a *desktop) applyPlanUpdate(p map[string]any) {
-	sid := str(p, "sessionId")
-	if sid == "" {
-		return
-	}
-	raw, _ := json.Marshal(p["plan"])
-	var steps []backend.PlanStep
-	if json.Unmarshal(raw, &steps) != nil {
-		return
-	}
-	if a.plans == nil {
-		a.plans = map[string][]backend.PlanStep{}
-	}
-	if a.planRev == nil {
-		a.planRev = map[string]int64{}
-	}
-	a.plans[sid] = steps
-	complete := len(steps) > 0
-	for _, step := range steps {
-		if step.Status != "done" && step.Status != "completed" {
-			complete = false
-		}
-	}
-	for _, t := range a.tabs {
-		if t.ID == sid {
-			setPlanCollapsed(t.uiState(), complete)
-		}
-	}
-	a.planRev[sid] = int64(num(p, "revision"))
-	for _, t := range a.tabs {
-		if t.ID == sid && t.UI != nil && t.UI.plan != nil {
-			t.UI.plan.Update(func(n int64) int64 { return n + 1 })
-		}
 	}
 }
 

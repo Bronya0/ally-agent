@@ -266,7 +266,6 @@ type chatUI struct {
 	toolExtra           map[string]int
 	CommandDetails      map[string]*commandDetail
 	GroupOpen           map[string]bool
-	PlanCollapsed       bool
 	CmdOpen             surfaceState
 	CmdIndex            int
 	Mention             mentionState
@@ -295,8 +294,8 @@ type chatUI struct {
 	activity            *ui.Signal[chatActivity]
 	footer              *ui.Signal[uint64]
 	pickers             *ui.Signal[uint64]
-	plan                *ui.Signal[int64]
-	planOpen            *ui.Signal[bool]
+	plan                viewData[planPanelData]
+	planOpen            viewValue[bool]
 
 	attachmentRevision *ui.Signal[uint64]
 
@@ -335,6 +334,7 @@ func newChatUI() chatUI {
 
 		ToolOpen:  map[string]bool{},
 		GroupOpen: map[string]bool{},
+		planOpen:  newViewValue(true),
 
 		HistoryIndex: -1,
 	}

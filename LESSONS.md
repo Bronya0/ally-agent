@@ -164,3 +164,4 @@
 2026-12-09 中危 retained-ui MyGo v1.0 是保留模式：在视图体里改状态或读信号不每帧重跑，拖动/落点必须在指针回调里算并提交，否则永不生效。@desktop/page_explorer.go
 2026-12-09 中危 menu-tooltip 菜单行挂无方向 tooltip 会盖住上一行，加上 hover 底色像两行同时选中；用 Subtitle 或 TooltipRight。@desktop/header.go
 2026-12-09 中危 menu-scroll sticky 头尾仍让面板整块滚动，滚动条跨过头尾像放错位置；NoScroll + 列表内滚。@desktop/widgets.go
+2026-12-12 中危 plan-appear 面板等计划到来才建：首帧按最终高度布局，Size 过渡无起点，只能瞬开；常挂 + style.Collapse 收放。@desktop/page_chat.go

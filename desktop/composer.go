@@ -38,9 +38,21 @@ func (a *desktop) composer(t *conversation) {
 	box := ui.Column().Key("composer").Style(style.NoShrink(true), style.Gap(gapInline)).Style(style.Padding(6, 20, 8))
 	box.Children(func() {
 		activity := t.activityValue()
-		uikit.Reveal(func() bool { v := activity.Get(); return v.busy || v.compact || v.retry != nil }, func() {
+		statusOpen := func() bool { v := activity.Get(); return v.busy || v.compact || v.retry != nil }
+		// Match the transcript's spring as the status disappears and the round footer arrives.
+		ui.Column().Key(t.ID+"-composer-status").Style(
+			style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), style.Overflow(style.ClipY),
+			style.Height(func() float32 {
+				if statusOpen() {
+					return composerStatusRowHeight + gapInline
+				}
+				return 0
+			}),
+			style.Margin(0, 0, -gapInline),
+			ui.Animate(&ui.Transition{Animation: ui.Smooth, Size: true}),
+		).AccessHidden(func() bool { return !statusOpen() }).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, gapInline)).Children(func() { a.composerStatusRow(t) })
-		}).Key(t.ID + "-composer-status").Style(style.Margin(0, 0, -gapInline))
+		})
 		ui.DynamicOn(func() int { return activity.Get().attachments }, func(n int) {
 			if n > 0 {
 				a.pendingAttachmentRow(t)
@@ -766,13 +778,15 @@ func revealPickerRow(row ui.Element, previous *string, identity string) {
 
 // ---- Status, attachments, info bar --------------------------------------
 
+const composerStatusRowHeight = 18
+
 func (a *desktop) composerStatusRow(t *conversation) {
 	type statusMode struct {
 		busy, compact bool
 		retry         *retryInfo
 	}
 	value := t.activityValue()
-	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(18), style.Gap(gapField), style.Align(style.Center)).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(composerStatusRowHeight), style.Gap(gapField), style.Align(style.Center)).Children(func() {
 		ui.DynamicOn(func() statusMode { v := value.Get(); return statusMode{v.busy, v.compact, v.retry} }, func(mode statusMode) {
 			switch {
 			case mode.retry != nil:

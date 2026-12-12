@@ -42,13 +42,8 @@ func (a *desktop) chatMessages(t *conversation, _ float32) {
 				iconAction("chat-jump-down", locales.Text("回到最新"), "arrowdown", 28, feed.FollowLatest)
 			})
 		})
-		if st.plan == nil {
-			st.plan = ui.NewSignal(int64(0))
-		}
-		ui.DynamicOn(st.plan.Get, func(int64) {
-			if len(a.plans[t.ID]) > 0 {
-				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatMaxWidth), style.AlignSelf(style.Center), style.NoShrink(true), style.Padding(0, 20)).Children(func() { a.planPanel(t) })
-			}
+		ui.Column().Key(t.ID+"-plan-slot").Style(style.Width(style.Fill), style.MaxWidth(chatMaxWidth), style.AlignSelf(style.Center), style.NoShrink(true), style.Padding(0, 20)).Children(func() {
+			a.planPanel(t)
 		})
 	})
 }
@@ -863,136 +858,108 @@ func mcpStatusText(status string) string {
 
 // ---- Plan panel ----------------------------------------------------------
 
-func (a *desktop) planPanel(t *conversation) {
-	steps := a.plans[t.ID]
-	if len(steps) == 0 {
+type planPanelData struct {
+	steps         []backend.PlanStep
+	done, current int
+}
+
+func (st *chatUI) setPlan(steps []backend.PlanStep) {
+	if slices.Equal(st.plan.peek().steps, steps) {
 		return
 	}
-	st := t.uiState()
-	done := 0
-	for _, s := range steps {
-		if s.Status == "done" {
-			done++
+	next := planPanelData{steps: steps, current: -1}
+	for i, step := range steps {
+		if planStepDone(step.Status) {
+			next.done++
+		} else if next.current < 0 {
+			next.current = i
 		}
 	}
-	// The disclosure is MyGo's CollapsibleBase: it owns opening and closing and
-	// the expanded state assistive technology reads, so this only supplies the
-	// look of the header and the step list.
-	//
-	// The open state lives in the conversation, not in this build: the panel is
-	// rebuilt on every plan update, and a signal made here would start over at
-	// the persisted value, so a click or a finished plan would snap instead of
-	// animating.
-	open := planOpenSignal(st)
-	ui.Column().Key("plan-"+t.ID).Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(radiusCard), style.Background(style.Palette.Surface)).Children(func() {
+	st.planOpen.Set(len(steps) == 0 || next.current >= 0)
+	st.plan.set(next)
+}
 
-		parts := ui.CollapsibleBase(open)
-
-		parts.Trigger.Style(style.Width(style.Fill)).Style(style.Height(30)).Style(style.Padding(0, 10)).Style(style.Cursor(style.CursorPointer)).Children(func() {
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapField)).Children(func() {
-
-				ui.Text("plan").Style(style.FontSize(fsSmall), style.FontWeight(style.Bold), style.TextColor(a.secondaryInk()))
-
-				ui.Textf("%d/%d", done, len(steps)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
-				ui.Spacer()
-
-				// The arrow turns with the panel over the same duration, the way
-				// MyGo's own disclosure arrow does, instead of flipping. The tween
-				// is an element local: an Animated outlives neither its owner nor
-				// a rebuild, and one kept in the conversation would freeze
-				// half-turned once its scope is gone.
-				turn := *new(func() *ui.Animated {
-					return ui.AnimateTo(func() float32 {
-						if open.Get() {
-							return 1
+func (a *desktop) planPanel(t *conversation) {
+	st := t.uiState()
+	empty := func() bool { return len(st.plan.get().steps) == 0 }
+	closed := func() bool { return !st.planOpen.Get() }
+	layout := style.Of(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), ui.Animate(&ui.Transition{Animation: ui.Smooth}))
+	// Keep both boxes mounted so the plan can animate in and its steps can
+	// update while either box is moving.
+	ui.Column().Key("plan-"+t.ID).Style(
+		layout, style.Collapse(empty), style.Overflow(style.ClipY),
+		style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(radiusCard), style.Background(style.Palette.Surface),
+	).AccessHidden(empty).Children(func() {
+		a.planPanelHeader(st)
+		ui.Column().Style(layout, style.Collapse(closed)).AccessHidden(closed).Children(func() {
+			ui.ScrollView().Style(style.MaxHeight(150), style.Gap(gapInline), style.Padding(0, 6, 4)).Children(func() {
+				st.plan.show(func(plan planPanelData) {
+					// Toggling the panel leaves the reader's scroll position alone.
+					follow := st.planOpen.Peek()
+					for i, step := range plan.steps {
+						row := a.planStepRow(i, step)
+						if follow && i == plan.current {
+							row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
 						}
-						return 0
-					}, ui.Animation{Duration: uikit.DisclosureDuration, Ease: ui.EaseOut})
-				}())
-				iconGlyph("chevrondown", sizeCaretBlock).Key("plan-chevron-" + t.ID).Style(style.Rotate(func() float32 {
-					return -90 * (1 - turn.Get())
-				}))
+					}
+				})
 			})
 		})
-		// Reveal is the disclosure motion the rest of the app uses: the room
-		// grows and shrinks with the content. A popup transition belongs on
-		// floating layers, and on an inline panel it leaves the height reserved
-		// at once, so everything below jumps.
-		uikit.Reveal(open, func() {
-			scroll := ui.ScrollView().Key("plan-scroll-"+t.ID).Style(style.MaxHeight(150), style.Gap(gapInline)).Style(style.Padding(0, 6, 4))
-
-			lastScrolledRevision := new(func() int64 { return -1 }())
-			revision := a.planRev[t.ID]
-			autoScroll := open.Peek() && *lastScrolledRevision != revision
-			if autoScroll {
-				*lastScrolledRevision = revision
-			}
-			target := len(steps) - 1
-			for n, step := range steps {
-				if step.Status != "done" && step.Status != "completed" {
-					target = n
-					break
-				}
-			}
-			// Follow the current step only when the plan itself changes. Revealing
-			// it every frame, or again each time the panel reopens, would fight the
-			// user's own scrolling.
-			scroll.Children(func() {
-
-				for n, step := range steps {
-					row := ui.Row().Key(fmt.Sprintf("plan-step-%d", n)).Style(style.Align(style.Center), style.Padding(2, 8), style.Gap(gapField))
-					if autoScroll && n == target {
-
-						row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
-					}
-					row.Children(func() {
-						a.planMark(step.Status)
-
-						ui.Textf("%d.", n+1).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
-						// Finished steps read as struck through, the way main's
-						// .plan-item.done .plan-title does.
-						finished := step.Status == "done"
-						titleColor := style.Palette.Text
-						if finished {
-							titleColor = a.secondaryInk()
-						}
-						ui.RichText(func() {
-							ui.Text(step.Title).Style(style.FontSize(fsSmall), style.TextColor(titleColor), style.Strikethrough(finished), style.DecorationColor(titleColor))
-						})
-					})
-				}
-			})
-		}).Key("plan-reveal-" + t.ID)
-		parts.Trigger.OnChange(func() { st.PlanCollapsed = !open.Peek() })
 	})
 }
 
-// planOpenSignal is the panel's disclosure state, made once per conversation
-// from the persisted flag.
-func planOpenSignal(st *chatUI) *ui.Signal[bool] {
-	if st.planOpen == nil {
-		st.planOpen = ui.NewSignal(!st.PlanCollapsed)
-	}
-	return st.planOpen
+func (a *desktop) planPanelHeader(st *chatUI) {
+	ink := a.secondaryInk()
+	ui.CollapsibleBase(st.planOpen.signal()).Trigger.Style(
+		style.Width(style.Fill), style.Height(30), style.Padding(0, 10), style.Cursor(style.CursorPointer),
+	).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapField)).Children(func() {
+			ui.Text("plan").Style(style.FontSize(fsSmall), style.FontWeight(style.Bold), style.TextColor(ink))
+			ui.Text(func() string {
+				plan := st.plan.get()
+				return fmt.Sprintf("%d/%d", plan.done, len(plan.steps))
+			}).Style(style.FontSize(fsTiny), style.TextColor(ink))
+			ui.Spacer()
+
+			turn := ui.AnimateTo(func() float32 {
+				if st.planOpen.Get() {
+					return 0
+				}
+				return -90
+			}, ui.Animation{Duration: uikit.DisclosureDuration, Ease: ui.EaseOut})
+			iconGlyph("chevrondown", sizeCaretBlock).Style(style.Rotate(turn.Get))
+		})
+	})
 }
 
-// setPlanCollapsed keeps the persisted flag and the disclosure signal in step,
-// so a plan that starts or finishes animates instead of snapping.
-func setPlanCollapsed(st *chatUI, collapsed bool) {
-	st.PlanCollapsed = collapsed
-	if st.planOpen != nil {
-		st.planOpen.Set(!collapsed)
+func (a *desktop) planStepRow(index int, step backend.PlanStep) ui.Element {
+	finished := planStepDone(step.Status)
+	ink := a.secondaryInk()
+	titleColor := style.Palette.Text
+	if finished {
+		titleColor = ink
 	}
+	return ui.Row().Key(step.Title).Style(style.Align(style.Center), style.Padding(2, 8), style.Gap(gapField)).Children(func() {
+		a.planMark(step.Status)
+		ui.Textf("%d.", index+1).Style(style.FontSize(fsTiny), style.TextColor(ink))
+		ui.RichText(func() {
+			ui.Text(step.Title).Style(style.FontSize(fsSmall), style.TextColor(titleColor), style.Strikethrough(finished), style.DecorationColor(titleColor))
+		})
+	})
+}
+
+func planStepDone(status string) bool {
+	return status == "done" || status == "completed"
 }
 
 // planMark is the step bullet. Every state occupies the same 9px square: the
 // glyphs ○ and ● have different ink sizes at one font size, so a pending step
 // read as a much bigger circle than a running one.
 func (a *desktop) planMark(status string) ui.Element {
-	switch status {
-	case "done":
+	switch {
+	case planStepDone(status):
 		return iconGlyph("check", 9).Style(style.NoShrink(true), style.TextColor(style.Palette.Success))
-	case "in_progress":
+	case status == "in_progress":
 		return ui.Box().Style(style.Width(9), style.Height(9), style.NoShrink(true), style.Radius(5), style.Background(style.Palette.Accent))
 	}
 

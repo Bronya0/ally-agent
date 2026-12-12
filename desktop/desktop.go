@@ -170,8 +170,6 @@ type desktop struct {
 	upd                           updateUI
 	filesF                        fileUI
 	statsChart                    statsBarsData
-	plans                         map[string][]backend.PlanStep
-	planRev                       map[string]int64
 	subRuns                       map[string]*backend.SubagentRun
 	railExpanded                  bool
 	plugins                       []backend.PluginInfo
@@ -329,7 +327,7 @@ func Run() {
 		return
 	}
 	applyMemorySoftLimit()
-	a := &desktop{core: backend.NewApp(), page: "chat", modelEdit: -1, explorer: true, plans: map[string][]backend.PlanStep{}, planRev: map[string]int64{}, subRuns: map[string]*backend.SubagentRun{}, prefs: defaultPrefs(), extraRoots: map[string][]string{}, sshAllowed: map[string][]string{}}
+	a := &desktop{core: backend.NewApp(), page: "chat", modelEdit: -1, explorer: true, subRuns: map[string]*backend.SubagentRun{}, prefs: defaultPrefs(), extraRoots: map[string][]string{}, sshAllowed: map[string][]string{}}
 	mygo.App.OnSecondInstance(func([]string, string) { a.showMainWindow() })
 	// MyGo keys its single-instance handoff by the application name. Include the
 	// data-directory identity for the lock, then restore the visible app name.
@@ -1334,6 +1332,9 @@ func (a *desktop) showSession(next *conversation) {
 		if i == a.active && blankTab(t) {
 			reuse = i
 		}
+	}
+	if a.core != nil {
+		next.uiState().setPlan(a.core.GetPlan(next.ID))
 	}
 	// A saved session takes over the blank tab of its own workspace: a
 	// conversation with nothing sent yet has nothing to keep, and leaving it
