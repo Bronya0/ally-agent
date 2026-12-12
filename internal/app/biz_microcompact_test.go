@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
 
@@ -371,7 +372,7 @@ func microcompactSizedHistory(results int) []openai.ChatCompletionMessage {
 }
 
 func TestMicrocompactNoticeNamesTheLargestClearableResults(t *testing.T) {
-	messages := microcompactSizedHistory(22)
+	messages := microcompactSizedHistory(microcompactNoticeLimit + 4)
 	messages[1].Content = microcompactMarkerPrefix + "already known" + microcompactMarkerSuffix
 	notice := formatMicrocompactNotice(microcompactCandidates(messages, microcompactNoticeLimit))
 	if notice == "" {
@@ -380,16 +381,59 @@ func TestMicrocompactNoticeNamesTheLargestClearableResults(t *testing.T) {
 	if strings.Contains(notice, "- r1 ") {
 		t.Fatalf("an already cleared result was offered again: %q", notice)
 	}
-	// The twenty biggest clearable results, biggest first.
-	biggest, smallest := strings.Index(notice, "- rm "), strings.Index(notice, "- r3 ")
-	if biggest < 0 || smallest < 0 || biggest > smallest {
-		t.Fatalf("candidates are not ordered biggest first: %q", notice)
+	var entries []string
+	for _, line := range strings.Split(strings.TrimSpace(notice), "\n") {
+		if strings.HasPrefix(line, "- ") {
+			entries = append(entries, line)
+		}
 	}
-	if strings.Contains(notice, "- r2 ") {
+	if len(entries) != microcompactNoticeLimit {
+		t.Fatalf("notice listed %d candidates, want %d: %q", len(entries), microcompactNoticeLimit, notice)
+	}
+	// Biggest first: the largest result opens the list, and the one just past
+	// the limit is left out.
+	if !strings.HasPrefix(entries[0], "- re ") {
+		t.Fatalf("the biggest result must lead: %q", entries[0])
+	}
+	if !strings.HasPrefix(entries[len(entries)-1], "- r5 ") {
+		t.Fatalf("the list must stop at the limit: %q", entries[len(entries)-1])
+	}
+	if strings.Contains(notice, "- r4 ") {
 		t.Fatalf("more candidates than the limit were listed: %q", notice)
 	}
 	if !strings.Contains(notice, "read") {
 		t.Fatalf("the hint lost the tool name: %q", notice)
+	}
+}
+
+// A hint line carries the id, the tool, the purpose the model wrote in that call
+// and the size — never the command, the path or the output.
+func TestMicrocompactNoticeShowsTheCallPurpose(t *testing.T) {
+	messages := []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{
+			{ID: "call_log", Function: openai.FunctionCall{Name: "command", Arguments: `{"purpose":"看测试结果","cmd":"go test"}`}},
+			{ID: "call_plain", Function: openai.FunctionCall{Name: "read", Arguments: `{"path":"notes.md"}`}},
+		}},
+		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_log",
+			Content: toolResultContentForModel("// command | cmd=\"go test\" | exit=1\n\npanic: nil map write", microcompactMintID("command", 1))},
+		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_plain",
+			Content: toolResultContentForModel("package main\n\nfunc main() {}", microcompactMintID("read", 2))},
+	}
+	candidates := microcompactCandidates(messages, microcompactNoticeLimit)
+	if len(candidates) != 2 {
+		t.Fatalf("expected both results as candidates, got %+v", candidates)
+	}
+	notice := formatMicrocompactNotice(candidates)
+	if !strings.Contains(notice, "command 看测试结果 ~") {
+		t.Fatalf("the hint lost the purpose the call declared: %q", notice)
+	}
+	if strings.Contains(notice, "cmd=") || strings.Contains(notice, "package main") {
+		t.Fatalf("the hint must not quote the call or the result: %q", notice)
+	}
+	// A call without a purpose (an older history, an MCP server's own field) is
+	// still listed by id, tool and size.
+	if !strings.Contains(notice, "read ~") {
+		t.Fatalf("a call without a purpose must still be listed: %q", notice)
 	}
 }
 
@@ -503,7 +547,8 @@ func TestMicrocompactReceiptCountsEveryUnknownID(t *testing.T) {
 	}
 }
 
-// A single unusable entry is dropped, not a reason to refuse the call.
+// A single unusable entry is dropped, not a reason to refuse the call; a
+// conclusion that runs long is cut instead of costing its clear.
 func TestMicrocompactDropsUnusableEntriesInsteadOfRefusing(t *testing.T) {
 	trims := []microcompactTrim{
 		{ID: "call_0", Reason: "kept"},
@@ -512,12 +557,21 @@ func TestMicrocompactDropsUnusableEntriesInsteadOfRefusing(t *testing.T) {
 		{ID: "call_2", Reason: strings.Repeat("x", microcompactMaxReason+1)},
 		{ID: "call_0", Reason: "duplicate"},
 	}
-	valid, rejected := microcompactValidTrims(trims)
-	if len(valid) != 1 || valid[0].ID != "call_0" {
-		t.Fatalf("only the usable entry must survive: %+v", valid)
+	valid, dropped, clipped := microcompactValidTrims(trims)
+	if len(valid) != 2 || valid[0].ID != "call_0" || valid[1].ID != "call_2" {
+		t.Fatalf("the unusable entries must not cost the usable ones: %+v", valid)
 	}
-	if len(rejected) != 4 {
-		t.Fatalf("every dropped entry must be reported: %+v", rejected)
+	if len(dropped) != 3 {
+		t.Fatalf("every dropped entry must be reported: %+v", dropped)
+	}
+	if len(clipped) != 1 || clipped[0] != "call_2" {
+		t.Fatalf("the cut conclusion must be reported: %+v", clipped)
+	}
+	if got := utf8.RuneCountInString(valid[1].Reason); got != microcompactMaxReason {
+		t.Fatalf("a cut conclusion keeps %d runes, want %d", got, microcompactMaxReason)
+	}
+	if !strings.HasSuffix(valid[1].Reason, "…") {
+		t.Fatalf("a cut conclusion must say it was cut: %q", valid[1].Reason)
 	}
 }
 

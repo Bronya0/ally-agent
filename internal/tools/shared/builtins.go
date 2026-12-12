@@ -504,7 +504,7 @@ func chatToolsUncached() []openai.Tool {
 				},
 			},
 		}),
-		functionTool("micro_compact", "Replace spent tool results with a one-line conclusion to free context. Use it when earlier results are no longer useful. You can batch it with independent tool calls. Use the `id=…` at the end of a result's first line, and send every id in one call: the provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. Cleanup is available once the tool-result quota is met. An id that matches nothing is skipped and reported; the ids that do match are still cleared.", map[string]any{
+		functionTool("micro_compact", "Replace spent tool results with a one-line conclusion to free context. Use it when earlier results are no longer useful. You can batch it with independent tool calls. Use the `id=…` at the end of a result's first line, and send every id in one call: the provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. Cleanup is available once the tool-result quota is met. An id that matches nothing is skipped and reported; the ids that do match are still cleared. The conclusion is the only thing that survives, so it must carry what later steps still need: a vague one costs you the result.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"trims": map[string]any{
@@ -518,7 +518,7 @@ func chatToolsUncached() []openai.Tool {
 							},
 							"reason": map[string]any{
 								"type":        "string",
-								"description": "The conclusion that replaces the result, e.g. 'package.json has no test script' — not 'not needed'. Keep it under 300 characters.",
+								"description": "The conclusion that replaces the result — what later steps still need: file paths, the command that ran, key values, an error's cause, and the fact that settled the question. Not 'not needed' or 'done'. Anything past 300 characters is cut, so put the answer first.",
 							},
 						},
 					},

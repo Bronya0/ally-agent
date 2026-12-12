@@ -8,6 +8,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -51,14 +52,18 @@ const (
 	// microcompactMaxTrims bounds one call: a batch larger than this is a sign
 	// the model is guessing ids rather than reading them.
 	microcompactMaxTrims = 32
-	// microcompactMaxReason bounds one conclusion. The declaration no longer
-	// carries it, because a single over-long reason used to cost the whole call
-	// its other ids; this is the per-entry limit instead.
+	// microcompactMaxReason bounds one conclusion. A longer reason is cut rather
+	// than dropped: refusing the entry would waste the clear the model just paid a
+	// call for, and the head of a summary is the part worth keeping.
 	microcompactMaxReason = 300
 	// microcompactNoticeLimit is how many results the hint names. The model has
 	// to be able to copy ids without scanning the history, and a longer list
 	// only invites it to clear what it has not read.
-	microcompactNoticeLimit = 20
+	microcompactNoticeLimit = 10
+	// microcompactPurposeLimit bounds the purpose the hint repeats. The schemas
+	// already ask for under 30 characters; this only stops a call that ignored
+	// that from stretching the line.
+	microcompactPurposeLimit = 40
 	// microcompactIDField is the field that carries the short id a result is
 	// addressed by. It is always the last field of the header line, so reading
 	// it back never has to guess where a quoted value ends.
@@ -97,6 +102,19 @@ func trimmedReasonOf(content string) string {
 // the model can scan; a reason is free text and may contain newlines.
 func microcompactOneLine(reason string) string {
 	return strings.Join(strings.Fields(reason), " ")
+}
+
+// microcompactClip keeps one line inside its limit and marks the cut with a
+// single ellipsis, so a hint line and a stored conclusion read the same way.
+// Cutting beats refusing: an over-long conclusion used to cost the entry its
+// clear and the model a whole call, while the head of a summary is the part
+// that carries the answer.
+func microcompactClip(text string, limit int) (string, bool) {
+	if utf8.RuneCountInString(text) <= limit {
+		return text, false
+	}
+	runes := []rune(text)
+	return strings.TrimSpace(string(runes[:limit-1])) + "…", true
 }
 
 // microcompactCost is what one message costs the request, including the call
@@ -349,9 +367,31 @@ func toolsContainBuiltin(tools []openai.Tool, name string) bool {
 
 // microcompactCandidate is one clearable result the hint can name.
 type microcompactCandidate struct {
-	id     string
-	tool   string
-	tokens int
+	id      string
+	tool    string
+	purpose string
+	tokens  int
+}
+
+// microcompactCallPurpose is the purpose the model wrote in the call that
+// produced a result. Every tool schema asks for it in the user's language, so it
+// says what the call was for far better than the tool name alone; a call that
+// carries none (an older history, an MCP server's own field) simply has no
+// purpose to repeat.
+func microcompactCallPurpose(arguments string) string {
+	if !strings.Contains(arguments, "purpose") {
+		return ""
+	}
+	// Only the one field is decoded: the rest of the arguments can be a whole
+	// file's worth of text, and the hint never shows them.
+	var args struct {
+		Purpose string `json:"purpose"`
+	}
+	if err := json.Unmarshal([]byte(arguments), &args); err != nil {
+		return ""
+	}
+	purpose, _ := microcompactClip(microcompactOneLine(strings.TrimSpace(args.Purpose)), microcompactPurposeLimit)
+	return purpose
 }
 
 // microcompactCandidates returns the largest clearable results, biggest first.
@@ -367,6 +407,7 @@ type microcompactCandidate struct {
 // counted once per result.
 func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) []microcompactCandidate {
 	names := map[string]string{}
+	callArgs := map[string]string{}
 	overhead := map[string]int{}
 	for i := range messages {
 		m := messages[i]
@@ -376,6 +417,7 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 		for _, call := range m.ToolCalls {
 			if id := strings.TrimSpace(call.ID); id != "" {
 				names[id] = normalizeToolName(call.Function.Name)
+				callArgs[id] = call.Function.Arguments
 			}
 		}
 		// Only a turn that can actually collapse frees its reasoning: a
@@ -425,6 +467,7 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 
 	addresses := microcompactAddresses(messages)
 	var out []microcompactCandidate
+	arguments := map[string]string{}
 	for _, m := range messages {
 		if !isMicrocompactCandidate(m) {
 			continue
@@ -433,6 +476,7 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 		if addresses[id] != m.ToolCallID {
 			continue
 		}
+		arguments[id] = callArgs[m.ToolCallID]
 		out = append(out, microcompactCandidate{
 			id:     id,
 			tool:   names[m.ToolCallID],
@@ -442,6 +486,12 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 	sort.SliceStable(out, func(i, j int) bool { return out[i].tokens > out[j].tokens })
 	if len(out) > limit {
 		out = out[:limit]
+	}
+	// Only the results that made the list need their purpose read: decoding the
+	// arguments of every call in the history would parse text nobody looks at,
+	// and a long session has hundreds of them.
+	for i := range out {
+		out[i].purpose = microcompactCallPurpose(arguments[out[i].id])
 	}
 	return out
 }
@@ -482,36 +532,43 @@ func formatMicrocompactNotice(candidates []microcompactCandidate) string {
 	b.WriteString("Decide whether any of these tool results are no longer useful. Keep anything you may still need. If cleanup is worthwhile, call " + microcompactName + " with the spent results and a short conclusion for each. You can batch it with independent tool calls. Otherwise, proceed with the user's task.\n")
 	b.WriteString("Clearable now, biggest first (size includes the reasoning a whole-turn clear frees):\n")
 	for _, c := range candidates {
-		fmt.Fprintf(&b, "- %s %s ~%d\n", c.id, c.tool, c.tokens)
+		line := fmt.Sprintf("- %s %s", c.id, c.tool)
+		if c.purpose != "" {
+			line += " " + c.purpose
+		}
+		line += fmt.Sprintf(" ~%d", c.tokens)
+		b.WriteString(line + "\n")
 	}
 	return b.String()
 }
 
-// microcompactValidTrims keeps the entries a clear can act on and says why the
-// rest were dropped. One unusable entry must not cost the call its other ids:
-// the model names results by copying a short id out of a result header, and a
-// single miss would otherwise throw away the whole batch — including the clears
-// it got right.
-func microcompactValidTrims(trims []microcompactTrim) (valid []microcompactTrim, rejected []string) {
+// microcompactValidTrims keeps the entries a clear can act on, says why the
+// rest were dropped, and names the conclusions it had to cut. One unusable entry
+// must not cost the call its other ids: the model names results by copying a
+// short id out of a result header, and a single miss would otherwise throw away
+// the whole batch — including the clears it got right.
+func microcompactValidTrims(trims []microcompactTrim) (valid []microcompactTrim, dropped, clipped []string) {
 	seen := make(map[string]bool, len(trims))
 	for _, trim := range trims {
 		id := strings.TrimSpace(trim.ID)
 		reason := strings.TrimSpace(trim.Reason)
 		switch {
 		case id == "":
-			rejected = append(rejected, "an entry with an empty id")
+			dropped = append(dropped, "an entry with an empty id")
 		case reason == "":
-			rejected = append(rejected, id+": reason is empty")
-		case utf8.RuneCountInString(reason) > microcompactMaxReason:
-			rejected = append(rejected, fmt.Sprintf("%s: reason longer than %d characters", id, microcompactMaxReason))
+			dropped = append(dropped, id+": reason is empty")
 		case seen[id]:
-			rejected = append(rejected, id+": appears twice in one call")
+			dropped = append(dropped, id+": appears twice in one call")
 		default:
 			seen[id] = true
+			if clippedReason, tooLong := microcompactClip(reason, microcompactMaxReason); tooLong {
+				reason = clippedReason
+				clipped = append(clipped, id)
+			}
 			valid = append(valid, microcompactTrim{ID: id, Reason: reason})
 		}
 	}
-	return valid, rejected
+	return valid, dropped, clipped
 }
 
 // microcompactUnknownNote names the ids nothing matched. Three examples show the
@@ -541,12 +598,15 @@ func execMicrocompact(a *App, call toolCall) (any, []string, error) {
 	if len(req.Trims) > microcompactMaxTrims {
 		return nil, warnings, codedToolError("E_MICROCOMPACT_TOO_MANY", fmt.Errorf("%d trims exceeds the %d limit", len(req.Trims), microcompactMaxTrims))
 	}
-	valid, rejected := microcompactValidTrims(req.Trims)
+	valid, dropped, clipped := microcompactValidTrims(req.Trims)
 	if len(valid) == 0 {
-		return nil, warnings, codedToolError("E_MICROCOMPACT_EMPTY", fmt.Errorf("no usable trim: %s", strings.Join(rejected, "; ")))
+		return nil, warnings, codedToolError("E_MICROCOMPACT_EMPTY", fmt.Errorf("no usable trim: %s", strings.Join(dropped, "; ")))
 	}
-	if len(rejected) > 0 {
-		warnings = append(warnings, "skipped "+strconv.Itoa(len(rejected))+" unusable trim(s): "+strings.Join(rejected, "; "))
+	if len(dropped) > 0 {
+		warnings = append(warnings, "skipped "+strconv.Itoa(len(dropped))+" unusable trim(s): "+strings.Join(dropped, "; "))
+	}
+	if len(clipped) > 0 {
+		warnings = append(warnings, "reason cut to "+strconv.Itoa(microcompactMaxReason)+" characters: "+strings.Join(clipped, ", "))
 	}
 	return map[string]any{"status": "queued", "count": len(valid)}, warnings, nil
 }
@@ -630,10 +690,10 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 			since, microcompactQuota, microcompactQuota-since)))
 	}
 
-	valid, rejected := microcompactValidTrims(raw)
+	valid, dropped, clipped := microcompactValidTrims(raw)
 	if len(valid) == 0 {
 		return receipt(microcompactReceipt("cleared=0 | note=" + strconv.Quote(
-			"nothing cleared: "+strings.Join(rejected, "; "))))
+			"nothing cleared: "+strings.Join(dropped, "; "))))
 	}
 
 	// Index both clearable results and the ones a previous call already cleared,
@@ -678,7 +738,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		accepted = append(accepted, microcompactTrim{ID: real, Reason: trim.Reason})
 	}
 	if len(accepted) == 0 {
-		note := "nothing cleared: " + strings.Join(rejected, "; ")
+		note := "nothing cleared: " + strings.Join(dropped, "; ")
 		if unknownTotal > 0 {
 			note = "nothing cleared: no result matches " + microcompactUnknownNote(unknown, unknownTotal) +
 				"; use the id at the end of a result's first line"
@@ -809,8 +869,11 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		fields += " | unknown=" + strconv.Itoa(unknownTotal) + " | note=" + strconv.Quote(
 			"no result matches "+microcompactUnknownNote(unknown, unknownTotal)+"; use the id at the end of a result's first line")
 	}
-	if len(rejected) > 0 {
-		fields += " | skipped=" + strconv.Itoa(len(rejected))
+	if len(dropped) > 0 {
+		fields += " | skipped=" + strconv.Itoa(len(dropped))
+	}
+	if len(clipped) > 0 {
+		fields += " | clipped=" + strconv.Itoa(len(clipped))
 	}
 	applied.receipt = microcompactReceipt(fields)
 	writeReceipt(out, applied.receipt)
