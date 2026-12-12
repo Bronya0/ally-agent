@@ -70,3 +70,40 @@ func TestSubagentRowsLeaveNoBlankBand(t *testing.T) {
 		t.Fatalf("sub-agent rows left a %.1fpx blank band before the next row", gap)
 	}
 }
+
+// A cancelled run leaves its parent's call in error. What ran is still the
+// sub-agent card, not the raw "context canceled" text alone.
+func TestSubagentCardSurvivesParentCallError(t *testing.T) {
+	const task = "检查取消路径"
+	parent := map[string]any{
+		"role": "tool_call", "name": "subagent", "toolCallId": "call_cancel",
+		"status": "error", "args": fmt.Sprintf(`{"task":%q}`, task),
+		"body": "context canceled", "error": "context canceled",
+	}
+	child := map[string]any{
+		"role": "subagent", "subId": "c1", "parentToolCallId": "call_cancel",
+		"status": "failed", "error": "cancelled", "description": task,
+		"steps": 3, "maxSteps": 40, "durationMs": 1000,
+	}
+	a := &desktop{prefs: defaultPrefs()}
+	conv := &conversation{ID: "subagent-cancel", Messages: []map[string]any{parent, child}}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(a.theme())
+		c.DisableAnimations()
+		ui.Column().Style(s.Width(s.Fill), s.Padding(24)).Children(func() {
+			rows := newTranscriptRows(conv)
+			for i := range conv.Messages {
+				a.messageRow(conv, i, rows)
+			}
+		})
+	}, 700, 900)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText(task) {
+		t.Fatalf("the cancelled run lost its card: %v", tt.Texts())
+	}
+	if !tt.HasText("3/40 步") {
+		t.Fatalf("the cancelled run lost its progress: %v", tt.Texts())
+	}
+}

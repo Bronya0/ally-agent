@@ -1055,23 +1055,36 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 		body.Children(func() {
 
 			switch {
-			case state == "cancelled":
+			case name == "subagent":
+				// The card that says what ran is the sub-agent's own, so it comes
+				// first: a cancelled or failed call still draws the runs it
+				// spawned, and only a call that never spawned one falls back to
+				// the plain notice.
+				rows := t.uiState().transcriptRows
+				if rows == nil {
+					rows = newTranscriptRows(t)
+				}
+				children := rows.childrenOf(str(m, "toolCallId"))
+				task := str(args, "task")
+				for _, n := range children {
+					a.subagentRow(t, n, t.Messages[n], task)
+				}
+				if len(children) == 0 {
+					a.subagentCardLine("subagent-task", task)
+					if summary := str(result, "summary"); open && summary != "" {
+						fieldNote(summary, a.secondaryInk())
+					}
+					switch state {
+					case "cancelled":
+						cancelledResult(a.secondaryInk())
+					case "error":
+						toolErrorNotice(m, result)
+					}
+				}
+			case state == "cancelled" && !toolResultBody(result):
 				cancelledResult(a.secondaryInk())
-			case state == "error" && name != "delete" && name != "remote_delete_path" && name != "remote_read":
-				errText := str(m, "body")
-				if errText == "" {
-					errText = str(m, "error")
-				}
-				if boolOf(result, "cancelled") {
-					errText = locales.Text("已取消")
-				}
-				if reason := str(result, "error"); reason != "" {
-					errText = reason
-				}
-				// Keep diagnostics in context; the visible error is one ellipsized line.
-				ui.Row().Style(style.Width(style.Fill), style.Padding(4, 9), style.Gap(gapField), style.Radius(6), style.Background(style.RGBA(239, 68, 68, 0.08)), style.BorderWidth(1), style.BorderColor(style.RGBA(239, 68, 68, 0.2))).Children(func() {
-					uikit.ErrorText(errText).Style(style.FontSize(fsAux))
-				})
+			case state == "error" && !toolCardKeepsOwnBody(name, result):
+				toolErrorNotice(m, result)
 			case (name == "edit" || name == "remote_edit") && len(list(result, "files")) > 0:
 				for n, item := range list(result, "files") {
 					if file, ok := item.(map[string]any); ok {
@@ -1178,24 +1191,6 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				// The live form belongs to the composer, not a virtual transcript row.
 				if state != "running" {
 					toolAskSummary(key, args, result)
-				}
-			case name == "subagent":
-				// The card draws its children through the same judgement the
-				// transcript uses, so a child is either shown once or not at all.
-				rows := t.uiState().transcriptRows
-				if rows == nil {
-					rows = newTranscriptRows(t)
-				}
-				children := rows.childrenOf(str(m, "toolCallId"))
-				task := str(args, "task")
-				for _, n := range children {
-					a.subagentRow(t, n, t.Messages[n], task)
-				}
-				if len(children) == 0 {
-					a.subagentCardLine("subagent-task", task)
-					if summary := str(result, "summary"); open && summary != "" {
-						fieldNote(summary, a.secondaryInk())
-					}
 				}
 			case name == "skill":
 				if path := str(result, "path"); path != "" {
@@ -1655,6 +1650,54 @@ func toolResult(m map[string]any) map[string]any {
 	return result
 }
 
+// toolResultBody reports whether a cancelled call brought anything its card can
+// still draw. The envelope's verdict (ok/outcome/cancelled/error/errorCode/
+// warnings) and a raw text body are not data, and neither is an empty payload:
+// without data the card falls back to the plain "用户已取消" notice instead of
+// drawing an empty tree.
+func toolResultBody(result map[string]any) bool {
+	for key, value := range result {
+		switch key {
+		case "ok", "outcome", "cancelled", "error", "errorCode", "warnings", "_text":
+			continue
+		}
+		if toolResultContent(value) {
+			return true
+		}
+	}
+	return false
+}
+
+// toolResultContent reports whether a payload value is something a card can
+// draw: an empty list, map or string leaves it nothing.
+func toolResultContent(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return false
+	case string:
+		return v != ""
+	case []any:
+		return len(v) > 0
+	case map[string]any:
+		return len(v) > 0
+	}
+	return true
+}
+
+// toolCardKeepsOwnBody reports whether a failed call has a card that still
+// draws its own data: a delete or read tree, or the file table of a batch
+// transfer, which lists what moved and what did not. Those explain the failure
+// better than one line of error text; everything else shows the notice.
+func toolCardKeepsOwnBody(name string, result map[string]any) bool {
+	switch name {
+	case "delete", "remote_delete_path", "remote_read":
+		return true
+	case "remote_transfer":
+		return len(list(result, "files")) > 0
+	}
+	return false
+}
+
 // The runtime wraps every tool payload in {ok, data}; keep the envelope
 // out of presentation while retaining errors for failed operations.
 func unwrapToolResult(raw map[string]any) map[string]any {
@@ -2097,6 +2140,26 @@ func (a *desktop) openHTMLPreview(workspace, html string) {
 
 // ---- Sub-agent rows ------------------------------------------------------
 
+// toolErrorNotice is the one-line failure a card shows in place of a body: the
+// cancelled wording wins over the raw tool error, and a structured reason wins
+// over both.
+func toolErrorNotice(m, result map[string]any) {
+	errText := str(m, "body")
+	if errText == "" {
+		errText = str(m, "error")
+	}
+	if boolOf(result, "cancelled") {
+		errText = locales.Text("已取消")
+	}
+	if reason := str(result, "error"); reason != "" {
+		errText = reason
+	}
+	// Keep diagnostics in context; the visible error is one ellipsized line.
+	ui.Row().Style(style.Width(style.Fill), style.Padding(4, 9), style.Gap(gapField), style.Radius(6), style.Background(style.RGBA(239, 68, 68, 0.08)), style.BorderWidth(1), style.BorderColor(style.RGBA(239, 68, 68, 0.2))).Children(func() {
+		uikit.ErrorText(errText).Style(style.FontSize(fsAux))
+	})
+}
+
 func (a *desktop) subagentCardLine(key, text string) {
 	if text == "" {
 		return
@@ -2241,7 +2304,9 @@ func (a *desktop) subagentRow(t *conversation, index int, m map[string]any, task
 				}
 				ui.Spacer()
 				summary, errText := str(m, "summary"), str(m, "error")
-				hasReport := (status != "running" && summary != "") || errText != "" || model != ""
+				// The run's model is known from the moment it spawns, so it says
+				// nothing about a report; only a finished run has one to show.
+				hasReport := (status != "running" && summary != "") || errText != ""
 				a.subagentBlackboardButton(t, m)
 				open := t.uiState().ToolOpen["sub-"+subID]
 				reportButton, _ := buttonParts("sub-report-"+subID, "", btnSecondary, true, "")

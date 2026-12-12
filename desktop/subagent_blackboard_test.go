@@ -176,3 +176,34 @@ func TestSubagentBlackboardNativeDisclosure(t *testing.T) {
 		}
 	}
 }
+
+// A run knows its model as soon as it spawns. That is not a report, so the
+// entrance stays shut until the run has something to show.
+func TestSubagentReportWaitsForItsReport(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	row := map[string]any{
+		"role": "subagent", "subId": "run", "status": "running", "description": "task",
+		"model": "fixture-model", "providerName": "fixture",
+	}
+	conv := &conversation{ID: "session", Messages: []map[string]any{row}}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.DisableAnimations()
+		c.SetTheme(a.theme())
+		ui.Column().Style(s.Width(s.Fill), s.Padding(20)).Children(func() { a.chatMessages(conv, 0) })
+	}, 850, 700)
+	defer tt.Close()
+	assertActionDisabled(t, tt, "子代理报告 run", true)
+
+	row["status"], row["summary"] = "success", "REPORT_BODY"
+	conv.refreshTranscriptTool(0, -1)
+	tt.Frame()
+	assertActionDisabled(t, tt, "子代理报告 run", false)
+	if err := tt.Click("子代理报告 run"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("REPORT_BODY") {
+		t.Fatalf("the finished run did not show its report: %v", tt.Texts())
+	}
+}
