@@ -30,6 +30,8 @@ github.com/ebitengine/purego v0.11.1 h1:2zpWRSQNVKN4eKsKO9eM1ILDgWfYMY9GwqRmK6Xe
 github.com/ebitengine/purego v0.11.1/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/egoist/mygo v1.0.0-beta.11 h1:lnswFdfVQe10CwetOJK0jyIsv/UDEjho9EYGFQwp4wY=
 github.com/egoist/mygo v1.0.0-beta.11/go.mod h1:Ol5P23xwRePhmn/tJJZONJFcsJvHQ1eKvH+q0LLA314=
+github.com/egoist/mygo v1.0.0-beta.12 h1:vx/Won6+050+8jZqxbM2VK2RyQeZhWbTu0zK7PGJf/I=
+github.com/egoist/mygo v1.0.0-beta.12/go.mod h1:Ix43RZN0SpQ1RvK34nomLe0t/cbZ68/qaPB0TQ0tirA=
 github.com/expr-lang/expr v1.17.8 h1:W1loDTT+0PQf5YteHSTpju2qfUfNoBt4yw9+wOEU9VM=
 github.com/expr-lang/expr v1.17.8/go.mod h1:8/vRC7+7HBzESEqt5kKpYXxrxkr31SaO8r40VO/1IT4=
 github.com/frankban/quicktest v1.14.6 h1:7Xjx+VpznH+oBnejlPUj8oUpdxnVs4f8XU8WnHkI4W8=
