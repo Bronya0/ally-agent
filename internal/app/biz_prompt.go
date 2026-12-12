@@ -115,8 +115,10 @@ func sharedBatchStrategy() string {
 
 // sharedCodingGuidelines returns the core coding guidelines shared by the main and sub-agent system prompts.
 func sharedCodingGuidelines() string {
-	return "- Fix root causes and affected call sites within scope; centralize shared behavior and avoid unrelated refactors or unnecessary abstractions.\n" +
-		"- Verify affected behavior through the entry points users or callers normally use. Run the smallest checks that cover the change and meet project requirements. Never weaken tests. Respect requests to skip tests and report what was skipped.\n" +
+	return "- Fix the cause of the bug. Update affected callers. Reuse existing code and types when they fit. Keep shared logic in one place. Use clear names and direct code. Stay within the task.\n" +
+		"- Keep existing callers and saved data working unless the task requires a change. Keep one place to update each value. For example, count finished steps from the step list. If you move where data is stored, check how it is set, changed, loaded again, and cleared.\n" +
+		"- Test the same action the user or caller takes. Trigger events or reload data when those paths change. Run only the checks needed for the change and the project. Never weaken tests. Skip tests when asked and say what you skipped.\n" +
+		"- Read the diff. Delete replaced code once nothing uses it. Remove helpers, parameters, and branches that your change makes unnecessary.\n" +
 		"- Use isolated temporary test data, never production/user data or shared services. Shared/release resources and dependency removal require explicit user authorization.\n" +
 		"- Put intermediate artifacts in the workspace's `.tmp/`; final outputs go in their intended locations.\n"
 }
