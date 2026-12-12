@@ -170,7 +170,7 @@ type toolResult struct {                       // infra_result.go:19
 - **UI 通道**：结果进入 `tool:result` / `tool:error`，桌面在事件入口保留卡片所需的有界元数据。敏感凭据不进入 `ssh_cluster` 的模型摘要。
 - **模型通道**：`compactToolResultForModel`（`infra_result.go`）产出 `role=tool` 消息的 `Content`。
 
-`ok` 保留处理函数是否报错的兼容含义；`outcome` 表达操作结果：`succeeded`、`failed`、`partial`、`unknown`、`cancelled`、`skipped`。结构化业务失败（如 HTTP 404、命令非零退出、部分读失败）不再视为成功。阶段调度、历史状态和桌面卡片共用该结论。
+`ok` 保留处理函数是否报错的兼容含义；`outcome` 表达操作结果：`succeeded`、`failed`、`partial`、`unknown`、`cancelled`、`skipped`。结构化业务失败（如 HTTP 404、命令非零退出、部分读失败）不再视为成功。批次调度、历史状态和桌面卡片共用该结论。
 
 压缩是逐工具定制的——**给模型的视图和给人的视图本来就该不一样**：
 
@@ -195,26 +195,24 @@ type toolResult struct {                       // infra_result.go:19
 
 `toolResultSummary`（`tool_specs.go`）是给人看的短摘要（如 `3 files · +12 -4`、`exit 0 (2s)`），子代理卡片用它展示进度（`orch_subagent.go:333`）。时长统一走 `FormatDurationMS` 的整秒格式，卡片、摘要与任务中心读同一个数。
 
-## 七、批次策略：按 stage 调度
+## 七、批次策略：一次回复并发执行
 
-主循环与子代理共用 `orch_tool_stages.go` 的 `executeStagedToolBatch`。内置工具 schema 在 `functionTool` 统一声明可选非负整数 `stage`，省略为 0；调度器读取它，但不从执行参数中剥离。`ToolExec` 使用外层 `stage` 参与调度。嵌套的 `arguments.stage` 如有声明，按目标工具参数转发。
+主循环与子代理共用 `orch_tool_batch.go` 的 `executeToolBatch`。一次回复里的所有工具调用在配置的并发上限内并行执行；工具错误、部分失败、命令非零退出、超时或取消只影响自己这一次调用，不会阻断同伴，已完成的写入、安装和服务不回滚。
 
-- 同 stage 在配置的并发上限内执行；阶段按数字升序推进，数字允许不连续，与调用在响应中的排列顺序无关。
-- 当前阶段全部收尾后才能进入下一阶段。工具错误、部分失败、命令非零退出、超时或取消都会阻断后续阶段；`E_DUPLICATE_TOOL_CALL` 通知本身不阻断，原始调用的成败仍然有效。
-- 后续调用不执行，返回 `E_STAGE_BLOCKED`；若已有自己的冲突码，则保留原始原因。UI 隐藏纯跳过结果并移除占位卡片，模型仍收到配对结果。已完成的写入、安装和服务不回滚。
-- `wait` 是普通阶段调用，没有隐式排尾。例如修改放 stage 0，独立安装放 stage 1，启动服务放 stage 2，wait 放 stage 3，检查放 stage 4。
-- stage 不做结果插值。依赖前一步返回的服务 ID 等参数时，仍需分轮调用。
+- 每个调用都会得到一个结果；用户取消才阻止尚未启动的工作。
+- 需要先后的工作分轮发起：这一轮做，下一轮看到结果再做下一步。并行不传值，依赖前一步返回的服务 ID 等参数时仍需分轮调用。
+- `wait` 是普通调用，没有隐式排尾；要等前面的操作，就把它放到下一轮回复里。
 
 `orch_batch_policy.go` 的 `detectToolBatchConflicts` 保留执行前校验：
 
 1. **独占工具**：`ask` / `suggest` 必须独占整个响应，否则所有调用均返回相应的独占冲突码，不产生副作用。
-2. **同阶段同路径多写**：本地和远端按规范化目标检测，只允许最早的调用执行，其他返回 `E_WRITE_BATCH_CONFLICT`。不同阶段不互相冲突，但仍需满足文本匹配、路径与授权契约。
-3. **同阶段计划写入**：`steps` / `finish` 每阶段最多一个写操作，其余返回 `E_PLAN_BATCH_CONFLICT`；只读计划调用不算写入。
-4. **重复调用**：JSON 参数规范化后去重；内置工具省略 stage 与显式 0 等价。重复调用保留 `E_DUPLICATE_TOOL_CALL` 通知，但不因此阻断后续阶段。
+2. **同路径多写**：本地和远端按规范化目标检测，只允许最早的调用执行，其他返回 `E_WRITE_BATCH_CONFLICT`；仍需满足文本匹配、路径与授权契约。
+3. **计划写入**：`steps` / `finish` 每次响应最多一个写操作，其余返回 `E_PLAN_BATCH_CONFLICT`；只读计划调用不算写入。
+4. **重复调用**：JSON 参数规范化后去重，重复调用返回 `E_DUPLICATE_TOOL_CALL` 通知，原始调用的成败仍然有效。
 
-非法 JSON 或非法 stage 在执行前拒绝整批，错误结果明确指出违规的调用索引与工具名；这避免在无法确定调度顺序时先产生副作用。每次调用都保留模型侧结果。
+参数被截断或无法解析的调用由 `executeTool` 单独报错，同伴照常执行。每次调用都保留模型侧结果。
 
-文件写入完成后，`planBatchValidation` 仅合并本阶段成功写入的校验单元，再串行校验；每个阶段独立享有 12 秒校验预算，写入不消耗校验预算。跨阶段再次修改同一单元需要重新校验，不能拿前一阶段结果证明新内容正确。
+文件写入完成后，`planBatchValidation` 仅合并本批成功写入的校验单元，再串行校验；整批共享 12 秒校验预算，写入不消耗校验预算。同一单元再次修改需要重新校验，不能拿上一次结果证明新内容正确。
 
 ## 八、可复用的设计原则
 

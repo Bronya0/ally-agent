@@ -24,9 +24,7 @@ const (
 	// MaxWaitSeconds bounds the wait tool's pause. Exported because the runtime
 	// clamp in app.go reads this same constant: the schema must never promise a
 	// wider range than the tool accepts.
-	MaxWaitSeconds = 3600
-	// MaxToolStage bounds model-supplied stage numbers; gaps are allowed.
-	MaxToolStage             = 2147483647
+	MaxWaitSeconds           = 3600
 	MaxScheduledTaskListRows = 50
 	// MaxReadRangeLines bounds the read tool's per-file line range.
 	MaxReadRangeLines = 10000
@@ -267,7 +265,7 @@ func chatToolsUncached() []openai.Tool {
 			}, "offset": map[string]any{"type": "integer", "minimum": 0, "description": "Use nextOffset from the previous page with the same query."}},
 			"required": []string{"query"},
 		}),
-		functionTool("ToolExec", "Execute an MCP tool from the latest catalog by exact server_id.tool_name ID. If available, use ToolSearch when you need its schema. Put only the remote arguments in arguments. Use the outer stage to order calls with known arguments. When you need a result first, wait for it and make the next call in a new response.", map[string]any{
+		functionTool("ToolExec", "Execute an MCP tool from the latest catalog by exact server_id.tool_name ID. If available, use ToolSearch when you need its schema. Put only the remote arguments in arguments. When you need a result first, wait for it and make the next call in a new response.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"name":      map[string]any{"type": "string", "minLength": 1},
@@ -275,7 +273,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"name", "arguments"},
 		}),
-		functionTool("command", "Run a shell command or related shell sequence. Keep writes and cleanup out of exploration sequences. Each call starts in the primary workspace root. Prefer relative paths or the command's own directory option. Use cd with a relative subdirectory only when the command needs to run from there. Directory changes last only for that call. Windows uses Git Bash when available, otherwise PowerShell; macOS/Linux use bash. "+ContentSearchGuidance+" Keep temporary files, logs and other outputs in the workspace or active session extra roots; reading an external path does not authorize writing to it. Use delete for unmanaged shell deletion; managed contexts such as git rm, docker rm and kubectl delete follow their own rules. Follow a rejection reason instead of retrying unchanged. "+modelOutputNote+" The call waits for the command to finish. Timeout or run cancellation terminates the process tree. Use service start explicitly for persistent processes. Commands that touch the same files or bind the same port need distinct stages.", map[string]any{
+		functionTool("command", "Run a shell command or related shell sequence. Keep writes and cleanup out of exploration sequences. Each call starts in the primary workspace root. Prefer relative paths or the command's own directory option. Use cd with a relative subdirectory only when the command needs to run from there. Directory changes last only for that call. Windows uses Git Bash when available, otherwise PowerShell; macOS/Linux use bash. "+ContentSearchGuidance+" Keep temporary files, logs and other outputs in the workspace or active session extra roots; reading an external path does not authorize writing to it. Use delete for unmanaged shell deletion; managed contexts such as git rm, docker rm and kubectl delete follow their own rules. Follow a rejection reason instead of retrying unchanged. "+modelOutputNote+" The call waits for the command to finish. Timeout or run cancellation terminates the process tree. Use service start explicitly for persistent processes. Commands that touch the same files or bind the same port need separate responses.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"command": map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Shell command to run."},
@@ -299,7 +297,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"action"},
 		}),
-		functionTool("wait", "Pause the current agent run for a short, cancellable delay. Use between checks for foreground monitoring. To wait after preceding operations, assign a later stage; wait has no implicit ordering. A delay does not verify readiness; check the expected condition afterward.", map[string]any{
+		functionTool("wait", "Pause the current agent run for a short, cancellable delay. Use between checks for foreground monitoring. To wait after preceding operations, make the wait call in a later response; wait has no implicit ordering. A delay does not verify readiness; check the expected condition afterward.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxWaitSeconds, "description": "Delay in whole seconds, from 1 to 3600."},
@@ -428,7 +426,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"alias", "command"},
 		}),
-		functionTool("remote_transfer", "Upload or download regular files between the local workspace and an SSH server over SFTP using bounded-memory binary streaming. One call transfers up to 20 file mappings in order on the same server and in the same direction. Sources must be regular files; directories and symlinks cannot be transferred. Each mapping names the full destination file path, including its filename. The local workspace and credential fences are enforced. Stop on the first failure or cancellation and return one result identifying completed, failed, and unattempted files. Completed files are retained; the batch is not replayed. Failed or skipped transfers block later stages. For E_SSH_RESULT_UNKNOWN, inspect the destination before retrying. Upload publication requires hardlink@openssh.com, or posix-rename@openssh.com with overwrite=true.", map[string]any{
+		functionTool("remote_transfer", "Upload or download regular files between the local workspace and an SSH server over SFTP using bounded-memory binary streaming. One call transfers up to 20 file mappings in order on the same server and in the same direction. Sources must be regular files; directories and symlinks cannot be transferred. Each mapping names the full destination file path, including its filename. The local workspace and credential fences are enforced. Stop on the first failure or cancellation and return one result identifying completed, failed, and unattempted files. Completed files are retained; the batch is not replayed. For E_SSH_RESULT_UNKNOWN, inspect the destination before retrying. Upload publication requires hardlink@openssh.com, or posix-rename@openssh.com with overwrite=true.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"alias":  sshAliasSchema(),
@@ -528,7 +526,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"trims"},
 		}),
-		functionTool("subagent", "Run an isolated child task. The parent waits for the tool batch; same-stage calls can run concurrently. Children in the same chat run share a temporary Blackboard, not conversation history. Describe collaboration by role; Ally assigns peer addresses. The child uses built-in and MCP tools, but cannot use ask, suggest, subagent, plan, skill, scheduled_task, render_html or screenshot. Verify its report and stopReason.", map[string]any{
+		functionTool("subagent", "Run an isolated child task. The parent waits for the tool batch; calls in one response can run concurrently. Children in the same chat run share a temporary Blackboard, not conversation history. Describe collaboration by role; Ally assigns peer addresses. The child uses built-in and MCP tools, but cannot use ask, suggest, subagent, plan, skill, scheduled_task, render_html or screenshot. Verify its report and stopReason.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"task":         map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "The task for the child agent. Be specific — include file paths and expected outcomes."},
@@ -596,19 +594,6 @@ func functionTool(name, description string, parameters map[string]any) openai.To
 	if name == "read" || name == "remote_read" {
 		description += " Broad file previews share a 64 KiB batch budget with per-file continuations; explicit endLine ranges and tails keep the per-file budget. Files above 32 MiB support bounded UTF-8 tailLines reads only: read-only, no absolute line numbers."
 	}
-	properties, ok := parameters["properties"].(map[string]any)
-	if !ok {
-		properties = map[string]any{}
-		parameters["properties"] = properties
-	}
-	properties["stage"] = map[string]any{
-		"type": "integer", "minimum": 0, "maximum": MaxToolStage,
-		// The full scheduling rules are stated once in the prompt's batch
-		// strategy; this repeats only the ordering fact the model needs while
-		// filling the parameter. One clause, because it lands on every declaration.
-		"description": "Execution order for calls with known arguments. Lower stages run first. Same-stage calls may run in parallel.",
-	}
-
 	if example := builtinToolExamples[name]; example != "" {
 		description = strings.TrimSpace(description) + " Canonical JSON example(s): " + example
 	}

@@ -14,7 +14,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
-func TestLocalEditStageHasIndependentCallBudgets(t *testing.T) {
+func TestLocalEditBatchHasIndependentCallBudgets(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ files, changes int }{{21, 1}, {5, 45}} {
 		t.Run(fmt.Sprintf("%dx%d", tc.files, tc.changes), func(t *testing.T) {
@@ -37,7 +37,7 @@ func TestLocalEditStageHasIndependentCallBudgets(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				calls = append(calls, stagedCall("edit", string(raw)))
+				calls = append(calls, newToolCall("edit", string(raw)))
 			}
 			for i, result := range a.executeLocalEditToolBatch(t.Context(), a.config, calls) {
 				if !result.OK {
@@ -52,7 +52,7 @@ func TestLocalEditStageHasIndependentCallBudgets(t *testing.T) {
 	}
 }
 
-func TestLocalEditStageFailureBelongsToFailedCall(t *testing.T) {
+func TestLocalEditBatchFailureBelongsToFailedCall(t *testing.T) {
 	t.Parallel()
 	for _, failedIndex := range []int{0, 1, 2} {
 		t.Run(fmt.Sprint(failedIndex), func(t *testing.T) {
@@ -73,7 +73,7 @@ func TestLocalEditStageFailureBelongsToFailedCall(t *testing.T) {
 					p = filepath.Join(a.config.Workspace, p)
 				}
 				raw, _ := json.Marshal(FileTextEdits{Path: p, Changes: []TextChange{{OldText: oldText, NewText: "new"}}})
-				calls = append(calls, stagedCall("edit", string(raw)))
+				calls = append(calls, newToolCall("edit", string(raw)))
 			}
 			for i, result := range a.executeLocalEditToolBatch(t.Context(), a.config, calls) {
 				if i == failedIndex {
@@ -116,7 +116,7 @@ func TestLocalEditBatchDistinctFailuresDoNotShareDiagnostics(t *testing.T) {
 			var calls []openai.ToolCall
 			for i := 0; i < len(files); i++ {
 				raw, _ := json.Marshal(files[(first+i)%len(files)])
-				calls = append(calls, stagedCall("edit", string(raw)))
+				calls = append(calls, newToolCall("edit", string(raw)))
 			}
 			results := a.executeLocalEditToolBatch(t.Context(), a.config, calls)
 			for i, result := range results {
@@ -157,7 +157,7 @@ func TestLocalEditBatchErrorOwnership(t *testing.T) {
 			var calls []openai.ToolCall
 			for _, file := range []FileTextEdits{peer, bad} {
 				raw, _ := json.Marshal(file)
-				calls = append(calls, stagedCall("edit", string(raw)))
+				calls = append(calls, newToolCall("edit", string(raw)))
 			}
 			results := a.executeLocalEditToolBatch(t.Context(), a.config, calls)
 			if !results[0].OK {

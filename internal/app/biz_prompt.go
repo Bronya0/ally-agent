@@ -106,11 +106,11 @@ func sharedRemoteAccessRules() string {
 
 // sharedBatchStrategy returns the batch/parallel tool-call strategy shared by the main and sub-agent system prompts.
 func sharedBatchStrategy() string {
-	return "- Batch independent calls. Same-stage calls may run in parallel. `stage` defaults to 0. Use a higher stage to order calls whose arguments are already known. On `ToolExec`, set `stage` on the outer object.\n" +
+	return "- Batch independent calls; calls in one response may run in parallel.\n" +
 		"- If the next call needs a value from an earlier result, make it in a new response after reading that result. For example, start a service and read its ID before requesting its logs. Inspect details such as HTTP status when they determine the next action.\n" +
-		"- The runtime checks same-path conflicts among file tools and `fetch` downloads. Use separate stages for conflicting writes or shared resources such as build outputs, ports, or databases, including with shell and MCP calls.\n" +
-		"- A failed stage blocks later stages. Completed operations stay in place. Check actual outcomes before retrying, since a timeout or disconnect may follow completed side effects. Retry only when safe and fix edit/create validation errors.\n" +
-		"- When `wait` is available, use it for active asynchronous work or an expected external condition. Stage it after the calls it should wait for, then verify the condition.\n\n"
+		"- The runtime checks same-path conflicts among file tools and `fetch` downloads. Conflicting writes or shared resources such as build outputs, ports, or databases must go in separate responses, including with shell and MCP calls.\n" +
+		"- Completed operations stay in place. Check actual outcomes before retrying, since a timeout or disconnect may follow completed side effects. Retry only when safe and fix edit/create validation errors.\n" +
+		"- When `wait` is available, use it for active asynchronous work or an expected external condition. To wait after preceding operations, make the wait call in a later response, then verify the condition.\n\n"
 }
 
 // sharedCodingGuidelines returns the core coding guidelines shared by the main and sub-agent system prompts.

@@ -72,14 +72,14 @@ ready:
 // Exercise edits through the same scheduler and execution boundary as live runs.
 func (a *App) executeLocalEditToolBatch(ctx context.Context, cfg ConfigState, calls []openai.ToolCall) []toolResult {
 	results := make([]toolResult, len(calls))
-	a.executeStagedToolBatch(ctx, cfg, calls, detectToolBatchConflicts(cfg, calls),
+	a.executeToolBatch(ctx, cfg, calls, detectToolBatchConflicts(cfg, calls),
 		func(ctx context.Context, _ int, call openai.ToolCall) toolResult {
 			return a.executeTool(ctx, cfg, "", call.Function.Name, []byte(call.Function.Arguments))
 		}, func(i int, _ openai.ToolCall, result toolResult, _ int64) { results[i] = result })
 	return results
 }
 
-func TestLocalEditStageIndependentFileCommits(t *testing.T) {
+func TestLocalEditBatchIndependentFileCommits(t *testing.T) {
 	t.Parallel()
 	for _, noMatch := range []bool{false, true} {
 		t.Run(fmt.Sprintf("noMatch=%v", noMatch), func(t *testing.T) {
@@ -97,10 +97,10 @@ func TestLocalEditStageIndependentFileCommits(t *testing.T) {
 					oldText = "absent"
 				}
 				raw, _ := json.Marshal(FileTextEdits{Path: p, Changes: []TextChange{{OldText: oldText, NewText: "new"}}})
-				calls = append(calls, stagedCall("edit", string(raw)))
+				calls = append(calls, newToolCall("edit", string(raw)))
 			}
 			results := make([]toolResult, len(calls))
-			a.executeStagedToolBatch(context.Background(), cfg, calls, detectToolBatchConflicts(cfg, calls),
+			a.executeToolBatch(context.Background(), cfg, calls, detectToolBatchConflicts(cfg, calls),
 				func(ctx context.Context, i int, c openai.ToolCall) toolResult {
 					return a.executeTool(ctx, cfg, "test", c.Function.Name, []byte(c.Function.Arguments))
 				},
@@ -131,31 +131,28 @@ func TestLocalEditStageIndependentFileCommits(t *testing.T) {
 	}
 }
 
-func TestStagedEditsRespectRevokedExtraRoots(t *testing.T) {
+func TestEditsRespectRevokedExtraRoots(t *testing.T) {
 	a := newIsolatedToolTestApp(t)
 	extra := t.TempDir()
 	cfg := a.config
 	cfg.ExtraRoots = []string{extra}
-	calls := []openai.ToolCall{stagedCall("command", `{"command":"build"}`)}
+	var calls []openai.ToolCall
 	for _, name := range []string{"a.txt", "b.txt"} {
 		path := filepath.Join(extra, name)
 		if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		raw, _ := json.Marshal(map[string]any{"path": path, "changes": []TextChange{{OldText: "old", NewText: "new"}}, "stage": 1})
-		calls = append(calls, stagedCall("edit", string(raw)))
+		raw, _ := json.Marshal(map[string]any{"path": path, "changes": []TextChange{{OldText: "old", NewText: "new"}}})
+		calls = append(calls, newToolCall("edit", string(raw)))
 	}
+	a.publishSessionExtraRoots("session", nil)
 	results := make([]toolResult, len(calls))
-	a.executeStagedToolBatch(t.Context(), cfg, calls, detectToolBatchConflicts(cfg, calls),
-		func(ctx context.Context, i int, c openai.ToolCall) toolResult {
-			if i == 0 {
-				a.publishSessionExtraRoots("session", nil)
-				return toolResult{OK: true}
-			}
+	a.executeToolBatch(t.Context(), cfg, calls, detectToolBatchConflicts(cfg, calls),
+		func(ctx context.Context, _ int, c openai.ToolCall) toolResult {
 			return a.executeTool(ctx, cfg, "session", c.Function.Name, []byte(c.Function.Arguments))
 		}, func(i int, _ openai.ToolCall, r toolResult, _ int64) { results[i] = r })
 	for i, name := range []string{"a.txt", "b.txt"} {
-		if result := results[i+1]; result.OK || result.ErrorCode != "E_PATH_OUTSIDE" {
+		if result := results[i]; result.OK || result.ErrorCode != "E_PATH_OUTSIDE" {
 			t.Errorf("revoked root still writable: %+v", result)
 		}
 		if data, err := os.ReadFile(filepath.Join(extra, name)); err != nil || string(data) != "old" {
@@ -276,7 +273,7 @@ func TestEditRollbackPreservesRawUTF16(t *testing.T) {
 		{Path: "sub/b.txt", Changes: []TextChange{{OldText: "b", NewText: "B"}}},
 	} {
 		raw, _ := json.Marshal(file)
-		calls = append(calls, stagedCall("edit", string(raw)))
+		calls = append(calls, newToolCall("edit", string(raw)))
 	}
 	results := a.executeLocalEditToolBatch(t.Context(), a.config, calls)
 	if !results[0].OK || results[1].ErrorCode != "E_EDIT_COMMIT" {
@@ -333,7 +330,7 @@ func TestLargeLogTailLocalAndRemoteShareReadOnlyContract(t *testing.T) {
 	}
 }
 
-func TestMissingReadBlocksDependentStageAndCancellationIsBounded(t *testing.T) {
+func TestMissingReadKeepsNextStepAndCancellationIsBounded(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedToolTestApp(t)
 	r, err := a.batchReadFilesWithConfig(a.config, BatchReadRequest{Files: []BatchReadFileRequest{{Path: "missing.txt"}}})
@@ -341,8 +338,8 @@ func TestMissingReadBlocksDependentStageAndCancellationIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	rendered := renderReadResultForModel(*r)
-	if toolStageSucceeded(toolResult{OK: true, Data: r}) || !strings.Contains(rendered, "E_PATH_NOT_FOUND") {
-		t.Fatalf("missing input lost its next step: %q", rendered)
+	if outcome := finishToolResult(toolResult{OK: true, Data: r}).Outcome; outcome != toolFailed || !strings.Contains(rendered, "E_PATH_NOT_FOUND") {
+		t.Fatalf("missing input lost its next step: %v %q", outcome, rendered)
 	}
 	for i := 0; i < cap(a.fileReadSlots); i++ {
 		a.fileReadSlots <- struct{}{}

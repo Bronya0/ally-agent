@@ -78,7 +78,7 @@ func TestMcpRegistryPaginationSearchAndLiveSchema(t *testing.T) {
 	if result := execute(ctx, "ToolExec", `{"name":"demo.compare","arguments":{}}`); result.ErrorCode != "E_BAD_ARGS" || calls != 0 {
 		t.Fatalf("root allOf not enforced: %+v", result)
 	}
-	if result := execute(ctx, "ToolExec", `{"name":"demo.compare","arguments":{"value":9007199254740993,"stage":6},"stage":1}`); !result.OK ||
+	if result := execute(ctx, "ToolExec", `{"name":"demo.compare","arguments":{"value":9007199254740993,"stage":6}}`); !result.OK ||
 		!strings.Contains(compactToolResultForModel("ToolExec", result, ""), "matched") ||
 		!strings.Contains(compactToolResultForModel("ToolExec", result, ""), "image/png") ||
 		!strings.Contains(fmt.Sprint(arguments), `"arguments":{"stage":6,"value":9007199254740993}`) {
@@ -103,7 +103,7 @@ func TestMcpRegistryPaginationSearchAndLiveSchema(t *testing.T) {
 	}
 }
 
-func TestMcpExecParallelTargetsAndStages(t *testing.T) {
+func TestMcpExecParallelTargetsAndDedup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	entered := make(chan string, 3)
@@ -133,8 +133,8 @@ func TestMcpExecParallelTargetsAndStages(t *testing.T) {
 	for _, args := range []string{
 		`{"name":"a%2Eb.c","arguments":{"purpose":"business","stage":9},"purpose":"one"}`,
 		`{"name":"a.b.c","arguments":{"purpose":"business","stage":9}}`,
-		`{"name":"a%2Eb.c","arguments":{"stage":9,"purpose":"business"},"stage":0,"purpose":"two"}`,
-		`{"name":"a%2Eb.c","arguments":{"stage":9,"purpose":"business"},"stage":1}`,
+		`{"name":"a%2Eb.c","arguments":{"stage":9,"purpose":"business"},"purpose":"two"}`,
+		`{"name":"a%2Eb.c","arguments":{"stage":9,"purpose":"business"}}`,
 	} {
 		batch = append(batch, openai.ToolCall{Function: openai.FunctionCall{Name: "ToolExec", Arguments: args}})
 	}
@@ -143,25 +143,26 @@ func TestMcpExecParallelTargetsAndStages(t *testing.T) {
 	go func() {
 		defer close(done)
 		conflicts := detectToolBatchConflicts(cfg, batch, toolPurposeFields(ctx))
-		app.executeStagedToolBatch(ctx, cfg, batch, conflicts, func(callCtx context.Context, _ int, call openai.ToolCall) toolResult {
+		app.executeToolBatch(ctx, cfg, batch, conflicts, func(callCtx context.Context, _ int, call openai.ToolCall) toolResult {
 			return app.executeTool(callCtx, cfg, "", call.Function.Name, []byte(call.Function.Arguments))
 		}, func(i int, _ openai.ToolCall, result toolResult, _ int64) { results[i] = result })
 	}()
-	var firstStage []string
+	var started []string
 	for range 2 {
 		select {
 		case name := <-entered:
-			firstStage = append(firstStage, name)
+			started = append(started, name)
 		case <-ctx.Done():
-			t.Fatal("both stage-zero targets did not start concurrently")
+			t.Fatal("both distinct targets did not start concurrently")
 		}
 	}
 	close(release)
 	<-done
-	targets := strings.Join(firstStage, "\n")
+	targets := strings.Join(started, "\n")
 	if !strings.Contains(targets, `"name":"c"`) || !strings.Contains(targets, `"name":"b.c"`) ||
-		calls.Load() != 3 || !results[0].OK || !results[1].OK || results[2].ErrorCode != "E_DUPLICATE_TOOL_CALL" || !results[3].OK {
-		t.Fatalf("first stage = %v, results = %+v, calls = %d", firstStage, results, calls.Load())
+		calls.Load() != 2 || !results[0].OK || !results[1].OK ||
+		results[2].ErrorCode != "E_DUPLICATE_TOOL_CALL" || results[3].ErrorCode != "E_DUPLICATE_TOOL_CALL" {
+		t.Fatalf("started = %v, results = %+v, calls = %d", started, results, calls.Load())
 	}
 }
 

@@ -66,7 +66,7 @@ func TestSubagentLatestActivityTracksStartsNotOutcomes(t *testing.T) {
 		t.Fatalf("the latest call without a purpose must still replace the previous activity: %q", latest)
 	}
 	emit("sub:tool:result", map[string]any{"toolCallId": "old", "name": "read"})
-	emit("sub:tool:error", map[string]any{"toolCallId": "skipped", "name": "edit", "errorCode": "E_STAGE_BLOCKED"})
+	emit("sub:tool:error", map[string]any{"toolCallId": "skipped", "name": "edit", "errorCode": "E_DUPLICATE_TOOL_CALL"})
 	emit("sub:compact", map[string]any{})
 	if !boolOf(row, "compacting") || str(row, "status") != "running" || str(row, "latestTool") != latest {
 		t.Fatalf("compaction or an older outcome corrupted the active row: %#v", row)

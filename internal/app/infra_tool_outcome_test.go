@@ -27,8 +27,8 @@ func TestToolOutcomeUnifiesBusinessStatus(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := finishToolResult(tc.result)
-			if r.Outcome != tc.want || toolStageSucceeded(r) != (tc.want == toolSucceeded) {
-				t.Fatalf("outcome/stage mismatch: %+v", r)
+			if r.Outcome != tc.want {
+				t.Fatalf("unexpected outcome: %+v", r)
 			}
 			s := newReasoningStash()
 			m := openai.ChatCompletionMessage{Role: "tool", ToolCallID: "call", Content: "observation"}

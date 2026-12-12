@@ -26,7 +26,7 @@ func (r toolResult) outcome() toolOutcomeState {
 		switch r.ErrorCode {
 		case "E_CANCELLED", "E_WAIT_CANCELLED", "E_ASK_CANCELLED":
 			return toolCancelled
-		case "E_STAGE_BLOCKED", "E_DUPLICATE_TOOL_CALL":
+		case "E_DUPLICATE_TOOL_CALL":
 			return toolSkipped
 		case "E_SSH_RESULT_UNKNOWN":
 			return toolUnknown

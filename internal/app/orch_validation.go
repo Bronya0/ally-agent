@@ -184,11 +184,11 @@ func validationEnabled(flag *bool) bool {
 type batchValidationPathsContextKey struct{}
 type batchValidationBudgetContextKey struct{}
 
-// Stage validation runs serially after concurrent writes finish. Only checks
+// Batch validation runs serially after concurrent writes finish. Only checks
 // consume this shared budget; writes must not exhaust it.
 type batchValidationBudget struct{ remaining time.Duration }
 
-// validateChangedFilesForCall honors deferred stage validation and its shared
+// validateChangedFilesForCall honors deferred batch validation and its shared
 // time budget. An empty planned path set suppresses inline checks while peers
 // are still writing. Direct tool calls validate their own paths as usual.
 func (a *App) validateChangedFilesForCall(ctx context.Context, cfg ConfigState, paths []string) string {
@@ -208,7 +208,7 @@ func (a *App) validateChangedFilesForCall(ctx context.Context, cfg ConfigState, 
 }
 
 // planBatchValidation spreads the local edit/create calls of one tool batch
-// over validation units so each unit is checked exactly once per stage: the
+// over validation units so each unit is checked exactly once per batch: the
 // last call in tool-call index order that touches a unit validates it with
 // every path sharing that unit, keeping the per-validator output filters
 // complete. Units are a Go package directory, a tsconfig project, or a single

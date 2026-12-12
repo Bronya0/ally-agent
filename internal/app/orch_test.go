@@ -344,8 +344,8 @@ func TestEditToolSchemaIsBatchChangesOnly(t *testing.T) {
 	if !ok {
 		t.Fatalf("edit schema properties missing: %#v", params)
 	}
-	if len(properties) != 3 || properties["path"] == nil || properties["changes"] == nil || properties["stage"] == nil {
-		t.Fatalf("edit should expose flat path/changes plus scheduling stage: %#v", properties)
+	if len(properties) != 2 || properties["path"] == nil || properties["changes"] == nil {
+		t.Fatalf("edit should expose flat path/changes: %#v", properties)
 	}
 	for _, legacy := range []string{"files", "oldString", "newString", "replaceAll", "edits", "startLine", "endLine", "newText"} {
 		if _, exists := properties[legacy]; exists {
@@ -586,14 +586,14 @@ func TestDetectWriteBatchConflictsCollapsesRepeatWithinOneCall(t *testing.T) {
 	}
 }
 
-// wait is an ordinary staged tool, not an exclusive barrier.
-func TestDetectToolBatchConflictsAllowsStagedWait(t *testing.T) {
+// wait is an ordinary tool, not an exclusive barrier.
+func TestDetectToolBatchConflictsAllowsWait(t *testing.T) {
 	calls := []openai.ToolCall{
-		{Function: openai.FunctionCall{Name: "wait", Arguments: `{"seconds":1,"stage":1}`}},
-		{Function: openai.FunctionCall{Name: "http_request", Arguments: `{"url":"http://localhost:8080/health","stage":2}`}},
+		{Function: openai.FunctionCall{Name: "wait", Arguments: `{"seconds":1}`}},
+		{Function: openai.FunctionCall{Name: "http_request", Arguments: `{"url":"http://localhost:8080/health"}`}},
 	}
 	if conflicts := detectToolBatchConflicts(ConfigState{}, calls); len(conflicts) != 0 {
-		t.Fatalf("staged wait must be allowed: %v", conflicts)
+		t.Fatalf("wait must be allowed: %v", conflicts)
 	}
 }
 

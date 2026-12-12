@@ -73,7 +73,7 @@
 - [ ] MCP-02 多轮调用不附带聊天历史或轮次业务状态；连接/握手复用，断线恢复不重放可能已产生副作用的调用。
 - [ ] MCP-03 `disabledTools` 按对端原始名称持久化；禁用工具不注入新会话，新工具默认启用。
 - [ ] MCP-04 添加、编辑、删除、启停服务器和工具配置只影响新会话；旧会话工具清单保持快照，失效连接如实报错。
-- [ ] MCP-05 MCP 调用不传 `stage`；内置工具开关同步控制新会话注入与实际执行，禁用时返回明确错误。
+- [ ] MCP-05 内置工具开关同步控制新会话注入与实际执行，禁用时返回明确错误。
 - [ ] MCP-06 导入/导出 JSON 验证 UTF-8、BOM、UTF-16、中文、路径、空参数、引号/反斜杠和大小限制。
 
 自动化入口：`desktop/mcp_tool_ui_test.go`、`internal/app/biz_mcp_test.go`、`biz_mcp_readiness_test.go`、`biz_mcp_config_io_test.go`、`orch_tool_contract_test.go`、`orch_disabled_tools_test.go`、`host_config_import_test.go`。

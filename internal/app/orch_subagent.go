@@ -330,8 +330,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 		purposeFields := toolPurposeFields(ctx)
 		toolConflicts := detectToolBatchConflicts(cfg, assistantMessage.ToolCalls, purposeFields)
 
-		// Register the batch in call order. Publish activity only when the
-		// stage scheduler actually starts a call, not for queued/skipped calls.
+		// Register the batch in call order so every call has a row to update.
 		for _, call := range assistantMessage.ToolCalls {
 			name := call.Function.Name
 			args := call.Function.Arguments
@@ -348,7 +347,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 			a.emit("sub:tool:start", map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": call.ID, "name": name, "args": call.Function.Arguments, "purposeField": field, "purpose": toolHistoryPurpose(call, field)})
 		}
 
-		// Shared stage scheduler; model-facing outcomes remain in call order.
+		// Shared batch scheduler; model-facing outcomes remain in call order.
 		type subToolOutcome struct {
 			callID    string
 			name      string
@@ -363,7 +362,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 		// emitSubOutcome updates the sub-run tool-call status and emits the
 		// result/error event for a single outcome. Called immediately after each
 		// tool finishes (from within the worker goroutine for parallel calls, or
-		// after stage-local write validation) so the UI reflects completion as
+		// after batch-local write validation) so the UI reflects completion as
 		// soon as each tool finishes, instead of waiting for the slowest tool in
 		// the batch. run.ToolCalls is guarded by subRunsMu and a.emit is
 		// concurrency-safe, so this is safe to call from multiple goroutines.
@@ -386,10 +385,6 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 				a.subRunsMu.Lock()
 				for ti := range run.ToolCalls {
 					if run.ToolCalls[ti].ToolCallID == o.callID {
-						if o.result.ErrorCode == "E_STAGE_BLOCKED" {
-							run.ToolCalls = append(run.ToolCalls[:ti], run.ToolCalls[ti+1:]...)
-							break
-						}
 						run.ToolCalls[ti].Status = o.result.outcome().displayStatus()
 						run.ToolCalls[ti].Summary = truncateRunes(o.result.Error, 2048)
 						run.ToolCalls[ti].DurationMS = o.duration
@@ -415,7 +410,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 
 			emitSubOutcome(idx)
 		}
-		a.executeStagedToolBatch(ctx, cfg, assistantMessage.ToolCalls, toolConflicts, executeSubCall, publishSubCall)
+		a.executeToolBatch(ctx, cfg, assistantMessage.ToolCalls, toolConflicts, executeSubCall, publishSubCall)
 
 		// Process outcomes in order. File tracking and the model-facing tool
 		// messages must stay ordered (filesRead/filesEdited are order-sensitive

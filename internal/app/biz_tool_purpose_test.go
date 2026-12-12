@@ -102,7 +102,7 @@ func TestPurposePreservesMCPBusinessArgumentsAndDedup(t *testing.T) {
 	if json.Unmarshal(stripped, &object) != nil || object["purpose"] != "server-owned" || object["value"] != "<raw>" || object["_purpose"] != "" {
 		t.Fatalf("business parameters altered: %s", stripped)
 	}
-	calls := []openai.ToolCall{stagedCall("mcp__s__t", args), stagedCall("mcp__s__t", strings.Replace(args, "说明调用目的", "另一个说明", 1))}
+	calls := []openai.ToolCall{newToolCall("mcp__s__t", args), newToolCall("mcp__s__t", strings.Replace(args, "说明调用目的", "另一个说明", 1))}
 	if got := detectToolBatchConflicts(ConfigState{}, calls, toolPurposeFields(ctx)); toolErrorCode(got[1]) != "E_DUPLICATE_TOOL_CALL" {
 		t.Fatalf("presentation changed semantic identity: %v", got)
 	}
@@ -111,7 +111,7 @@ func TestPurposePreservesMCPBusinessArgumentsAndDedup(t *testing.T) {
 	if string(unchanged) != args {
 		t.Fatal("legacy MCP arguments changed")
 	}
-	builtins := []openai.ToolCall{stagedCall("calculate", `{"expression":"1+1","purpose":"一次计算"}`), stagedCall("calculate", `{"expression":"1+1","purpose":"再次计算","stage":0}`)}
+	builtins := []openai.ToolCall{newToolCall("calculate", `{"expression":"1+1","purpose":"一次计算"}`), newToolCall("calculate", `{"expression":"1+1","purpose":"再次计算"}`)}
 	if got := detectToolBatchConflicts(ConfigState{}, builtins); toolErrorCode(got[1]) != "E_DUPLICATE_TOOL_CALL" {
 		t.Fatal("builtin purpose bypassed dedup")
 	}

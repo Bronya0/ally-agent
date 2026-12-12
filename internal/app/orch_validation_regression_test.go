@@ -171,7 +171,7 @@ func TestValidationJavaIgnoresInjectedLocale(t *testing.T) {
 	}
 }
 
-func TestStageValidationChecksSuccessfulWritesWhenPeerFails(t *testing.T) {
+func TestBatchValidationChecksSuccessfulWritesWhenPeerFails(t *testing.T) {
 	t.Parallel()
 	root := validationSandbox(t)
 	writeToolTestFile(t, root, "second.json", "{}\n")
@@ -183,7 +183,7 @@ func TestStageValidationChecksSuccessfulWritesWhenPeerFails(t *testing.T) {
 	enabled := true
 	cfg := ConfigState{Workspace: root, AutoValidationJSON: &enabled}
 	results := make([]toolResult, len(calls))
-	a.executeStagedToolBatch(context.Background(), cfg, calls, nil,
+	a.executeToolBatch(context.Background(), cfg, calls, nil,
 		func(ctx context.Context, _ int, call openai.ToolCall) toolResult {
 			return a.executeTool(ctx, cfg, "", call.Function.Name, []byte(call.Function.Arguments))
 		}, func(i int, _ openai.ToolCall, r toolResult, _ int64) { results[i] = r })

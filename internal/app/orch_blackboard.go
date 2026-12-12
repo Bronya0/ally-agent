@@ -26,7 +26,7 @@ func newRunBlackboard(ctx context.Context) (context.Context, func()) {
 	board := blackboard.New()
 	ctx = context.WithValue(ctx, runBlackboardContextKey{}, board)
 	return ctx, func() {
-		// executeStagedToolBatch drains its workers; executeDelegate and each
+		// executeToolBatch drains its workers; executeDelegate and each
 		// child's own tool batches are synchronous. runChat reaches this cleanup
 		// only after ALL child executions return, including on cancellation.
 		cancel()
@@ -44,18 +44,13 @@ func currentBlackboardParticipant(ctx context.Context) (blackboardParticipant, b
 	return participant, ok && participant.board != nil && participant.board == runBlackboard(ctx)
 }
 
-// Reserve the whole batch before concurrency/step-stage gates, so agents know
-// queued peers' identities as well as running peers. This does not start a child,
-// change its arguments or bypass the normal argument/availability checks.
+// Reserve the whole batch before execution starts, so agents know queued peers'
+// identities as well as running peers. This does not start a child, change its
+// arguments or bypass the normal argument/availability checks.
 func (a *App) reserveBlackboardDelegates(ctx context.Context, cfg ConfigState, calls []openai.ToolCall, conflicts map[int]error) (map[int]string, map[int]error) {
 	board := runBlackboard(ctx)
 	if board == nil {
 		return nil, conflicts
-	}
-	for _, call := range calls {
-		if _, err := toolCallStage(call); err != nil {
-			return nil, conflicts // The existing stage gate rejects this entire batch.
-		}
 	}
 	var names map[int]string
 	for i, call := range calls {

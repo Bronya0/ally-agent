@@ -49,7 +49,7 @@ func TestEditCancellationWhileQueuedNeverWrites(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				calls = append(calls, stagedCall("edit", string(raw)))
+				calls = append(calls, newToolCall("edit", string(raw)))
 			}
 			parent, cancel := context.WithCancel(context.Background())
 			ctx := &editCheckContext{Context: parent, checked: make(chan struct{})}
@@ -134,7 +134,7 @@ func TestEditUnreadableEncodingLeavesAllSourcesUntouched(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			batch := a.executeLocalEditToolBatch(context.Background(), a.config, []openai.ToolCall{stagedCall("edit", string(peerRaw)), stagedCall("edit", string(raw))})
+			batch := a.executeLocalEditToolBatch(context.Background(), a.config, []openai.ToolCall{newToolCall("edit", string(peerRaw)), newToolCall("edit", string(raw))})
 			if !batch[0].OK || batch[1].OK || batch[1].ErrorCode != "E_EDIT_ENCODING" {
 				t.Fatalf("invalid encoding should fail only its own edit: %#v", batch)
 			}

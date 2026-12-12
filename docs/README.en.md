@@ -78,29 +78,6 @@ New users start with Big Whale and the desktop pet enabled. Change the avatar, a
 - Animations reflect ongoing work, and completed tasks show elapsed time. Petting and completed tasks build affection, tracked separately for each avatar.
 - Chatter uses local phrases without automatically calling a model. The welcome page shares the avatar and shows a static image while the desktop pet is enabled.
 
-## Staged tool calls
-
-A model can issue several tool calls in one reply, each with an optional `stage` number. Calls within a stage run concurrently. The next stage starts only after every call in the previous stage finishes, including calls queued behind the concurrency limit. A failure stops later stages and reports why they were skipped; completed writes, installations and services are not rolled back. This lets the model express ordered work such as “edit, test, then verify” in one reply.
-
-Stages order execution; they do not pass values between calls. Parameters that depend on earlier results, such as service IDs, still require separate rounds.
-
-```mermaid
-flowchart LR
-  subgraph S0["stage 0 — concurrent"]
-    A["Read src/app.go"]
-    B["rg TODO"]
-    C["Run git status"]
-  end
-  subgraph S1["stage 1"]
-    D["Edit src/app.go"]
-  end
-  subgraph S2["stage 2"]
-    E["Run go test"]
-  end
-  S0 -->|"All calls finished"| S1
-  S1 -->|"All calls finished"| S2
-```
-
 ## Plugins
 
 A plugin is a ZIP containing a manifest and page source. Install it to add a sidebar page. Write plugins in JavaScript/TypeScript without rebuilding Ally or restarting it. The `host` API offers HTTP, private plugin storage, read-only workspace access, events and themes. Use the [local HTTP API](api.md) for AI and session capabilities.

@@ -490,12 +490,11 @@ func mcpExecEventMeta(function, arguments string) map[string]any {
 	return map[string]any{"mcpServer": server, "mcpTool": tool}
 }
 
-// Compare the actual MCP operation within its stage. Preserve exact numbers
-// and nested arguments, including any fields named stage or purpose.
+// Compare the actual MCP operation. Preserve exact numbers and nested
+// arguments, including any field named purpose.
 func mcpExecDedupKey(arguments string) (string, bool) {
 	var request struct {
 		Name      string
-		Stage     int64
 		Arguments map[string]any
 	}
 	if !json.Valid([]byte(arguments)) {

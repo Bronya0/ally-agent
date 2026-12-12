@@ -43,7 +43,7 @@ func TestSubagentBlackboardDeliveryCommitsWithSuccessfulTurn(t *testing.T) {
 	}
 	publish("first-fact")
 	parent := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{stagedCall("calculate", `{}`)}},
+		{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{newToolCall("calculate", `{}`)}},
 		{Role: openai.ChatMessageRoleTool, ToolCallID: "calculation", Content: "original result"},
 	}
 	history := append([]openai.ChatCompletionMessage(nil), parent...)
@@ -275,8 +275,8 @@ func TestSubagentBlackboardDisplayIsBoundedIsolatedAndDetached(t *testing.T) {
 
 func TestChatBlackboardSkippedDelegateDoesNotLeavePeer(t *testing.T) {
 	redirectAppStateDir(t)
-	first := sseChatToolCallChunk("failed", "calculate", `{"expression":"1+","stage":0}`) +
-		sseChatToolCallChunk("skipped", "subagent", `{"name":"worker","role":"tester","task":"inspect","cleanContext":true,"maxSteps":2,"stage":1}`) +
+	first := sseChatToolCallChunk("blocked", "ask", `{"questions":[{"question":"继续吗？","options":[{"label":"是","description":"继续"},{"label":"否","description":"停下"}]}]}`) +
+		sseChatToolCallChunk("skipped", "subagent", `{"name":"worker","role":"tester","task":"inspect","cleanContext":true,"maxSteps":2}`) +
 		sseChatFinishChunk("tool_calls") + sseDone
 	h := newSubagentReportHarness(t, first,
 		subagentToolCallReply("subagent", `{"name":"worker","description":"superseded-label","model":"unwanted-override","role":"tester","task":"inspect","cleanContext":true,"maxSteps":2}`),
@@ -287,7 +287,7 @@ func TestChatBlackboardSkippedDelegateDoesNotLeavePeer(t *testing.T) {
 	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
 	a.runChat(context.Background(), "audit-run", ChatRequest{SessionID: "audit", Message: "inspect"}, cfg)
 	runs := a.GetSubagents()
-	if len(runs) != 1 || runs[0].Name != "agent-2" || runs[0].Description != "inspect" || runs[0].Status != "completed" || runs[0].Summary != "child report" {
+	if len(runs) != 1 || runs[0].Name != "agent-1" || runs[0].Description != "inspect" || runs[0].Status != "completed" || runs[0].Summary != "child report" {
 		t.Fatalf("skipped delegate was started or could not retry: %+v", runs)
 	}
 	requests := h.recorded()
@@ -296,11 +296,6 @@ func TestChatBlackboardSkippedDelegateDoesNotLeavePeer(t *testing.T) {
 	}
 	if requests[2].Model != cfg.Model {
 		t.Fatalf("delegate took a model override: %q", requests[2].Model)
-	}
-	for _, message := range requests[2].Messages {
-		if strings.Contains(message.Content, "agent-1") {
-			t.Fatal("blocked delegate was still advertised to a later peer")
-		}
 	}
 	var reported bool
 	for _, message := range requests[3].Messages {
@@ -320,7 +315,7 @@ func TestChatBlackboardSkippedDelegateDoesNotLeavePeer(t *testing.T) {
 	var skipped bool
 	for _, message := range requests[1].Messages {
 		if message.ToolCallID == "skipped" {
-			skipped = containsStageBlocked(message.Content)
+			skipped = strings.Contains(message.Content, "E_ASK_BATCH_CONFLICT")
 		}
 	}
 	if !skipped || a.sessionRunOutcomes["audit"].Status != "done" {

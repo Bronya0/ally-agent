@@ -9,7 +9,7 @@ package app
 
 // Section 11: Tool batch policy (was batch_policy.go); Section 10: Edit batch plan
 // (was file_edit_plan.go)
-// App-owned tool-batch conflict detection: stage-local mutation barriers, the
+// App-owned tool-batch conflict detection: same-path mutation barriers, the
 // ask/suggest exclusive-barrier rule, and
 // semantic dedup of equivalent tool calls.
 //
@@ -29,7 +29,7 @@ import (
 )
 
 // isFileMutationTool classifies side effects for conflict detection and plan
-// accounting only. Execution order is determined exclusively by stage.
+// accounting only.
 func isFileMutationTool(name string) bool {
 	switch normalizeToolName(name) {
 	case "edit", "create", "delete", "remote_edit", "remote_create_file", "remote_delete_path", "remote_transfer":
@@ -67,9 +67,7 @@ func detectWriteBatchConflicts(cfg ConfigState, calls []openai.ToolCall) map[int
 			continue
 		}
 		for _, target := range fileMutationTargets(cfg, call.Function.Name, call.Function.Arguments) {
-			stage, _ := toolCallStage(call)
-			key := fmt.Sprintf("%d\x00%s", stage, target.key)
-			groups[key] = append(groups[key], targetRef{index: i, display: target.display})
+			groups[target.key] = append(groups[target.key], targetRef{index: i, display: target.display})
 		}
 	}
 	conflicts := map[int]error{}
@@ -80,7 +78,7 @@ func detectWriteBatchConflicts(cfg ConfigState, calls []openai.ToolCall) map[int
 		// sees which call won and re-sends the skipped change in a later
 		// response once it knows the path's new state.
 		for _, ref := range refs[1:] {
-			conflicts[ref.index] = codedToolError("E_WRITE_BATCH_CONFLICT", fmt.Errorf("another file mutation for %s appears earlier in the same stage; only the first one executes. This call was skipped — wait for that mutation's result, then re-send this change in a later response using current source text if it is still needed", refs[0].display))
+			conflicts[ref.index] = codedToolError("E_WRITE_BATCH_CONFLICT", fmt.Errorf("another file mutation for %s appears earlier in the same response; only the first one executes. This call was skipped — wait for that mutation's result, then re-send this change in a later response using current source text if it is still needed", refs[0].display))
 		}
 	}
 	return conflicts
@@ -106,7 +104,7 @@ func detectToolBatchConflicts(cfg ConfigState, calls []openai.ToolCall, purposeF
 	}
 	// ask and suggest own their batch: ask parks the run on a human answer and
 	// suggest ends the run outright, so neither may share a response with calls
-	// whose results the model has not seen yet. `wait` is an ordinary staged call and does not own its batch.
+	// whose results the model has not seen yet. `wait` is an ordinary call and does not own its batch.
 	exclusiveBarriers := []struct {
 		name string
 		code string
@@ -131,7 +129,7 @@ func detectToolBatchConflicts(cfg ConfigState, calls []openai.ToolCall, purposeF
 		}
 		return conflicts
 	}
-	// The plan tool takes one writer per stage. Two writes in one stage —
+	// The plan tool takes one writer per response. Two writes in one response —
 	// most plausibly a report plus the steps rewrite it provoked — run in the same
 	// concurrent pool, so which one lands last is a coin flip: a steps that lands
 	// after a finish rewinds the position that report had just moved, the loser's
@@ -140,18 +138,16 @@ func detectToolBatchConflicts(cfg ConfigState, calls []openai.ToolCall, purposeF
 	// same-path write rule above. Read-only plan calls are not writers: several
 	// reads are harmless, and identical ones are already collapsed by the dedup
 	// below.
-	firstPlanWrites := map[int64]int{}
+	firstPlanWrite := -1
 	for i, call := range calls {
 		if normalizeToolName(call.Function.Name) != planToolName || !planBatchWriteSource(call.Function.Arguments) {
 			continue
 		}
-		stage, _ := toolCallStage(call)
-		firstPlanWrite, found := firstPlanWrites[stage]
-		if !found {
-			firstPlanWrites[stage] = i
+		if firstPlanWrite < 0 {
+			firstPlanWrite = i
 			continue
 		}
-		conflicts[i] = codedToolError("E_PLAN_BATCH_CONFLICT", fmt.Errorf("a stage accepts one plan write, and another plan write (toolCallIndex %d) comes earlier in this stage; this call was skipped, and that earlier call may itself have been refused — read its result before sending this update in a later response", firstPlanWrite))
+		conflicts[i] = codedToolError("E_PLAN_BATCH_CONFLICT", fmt.Errorf("one response carries one plan write, and another plan write (toolCallIndex %d) comes earlier in this response; this call was skipped, and that earlier call may itself have been refused — read its result before sending this update in a later response", firstPlanWrite))
 	}
 	// One microcompact per batch. The run applies a batch's trims through a single
 	// receipt written over one call id, so a second call would have its trims
@@ -206,16 +202,6 @@ func detectToolBatchConflicts(cfg ConfigState, calls []openai.ToolCall, purposeF
 				delete(object, field)
 				encoded, _ := json.Marshal(object)
 				args = string(encoded)
-			}
-		}
-		if stage, err := toolCallStage(call); err == nil && toolshared.IsBuiltinTool(normalizeToolName(call.Function.Name)) {
-			// Omitted stage and explicit 0 are the same scheduling intent.
-			// This canonical copy is only a key; execution keeps the original JSON.
-			var object map[string]json.RawMessage
-			if json.Unmarshal([]byte(args), &object) == nil && object != nil {
-				object["stage"] = json.RawMessage(fmt.Sprint(stage))
-				canonical, _ := json.Marshal(object)
-				args = string(canonical)
 			}
 		}
 		key := normalizeToolName(call.Function.Name) + "\x00" + normalizeToolArgsForDedup(args)

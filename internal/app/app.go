@@ -2634,7 +2634,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		})
 		a.recordContextAnchor(sessionID, messages, modelResp.Usage)
 
-		// Stage scheduling is shared with sub-agents; results stay in call order.
+		// Batch scheduling is shared with sub-agents; results stay in call order.
 		type toolOutcome struct {
 			index     int
 			callID    string
@@ -2702,7 +2702,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 			emitOutcome(o)
 		}
-		a.executeStagedToolBatch(ctx, toolCfg, toolCalls, toolConflicts, executeCall, publishCall)
+		a.executeToolBatch(ctx, toolCfg, toolCalls, toolConflicts, executeCall, publishCall)
 
 		// Did this batch do work the plan does not reflect? A batch that moved the
 		// plan answers that itself; only work done without a plan write leaves
@@ -2851,7 +2851,7 @@ func (a *App) withFileOpsLock(fn func()) {
 
 func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name string, args []byte) (result toolResult) {
 	// Recheck when each call actually starts, including calls queued behind
-	// an ask or another stage of the same batch. Batch config can be stale.
+	// the concurrency limit. Batch config can be stale.
 	cfg = a.cfgWithLiveExtraRoots(sessionID, cfg)
 	// Tool handlers resolve workspace-relative paths and SSH authorization
 	// against this call's workspace. Scheduled tasks have no session meta, so
