@@ -974,9 +974,12 @@ func (a *desktop) toggleFolder(path string) {
 		return
 	}
 	a.expandedFiles().Add(path)
-	if _, loaded := a.fileIndex.kids[path]; loaded {
-		return
-	}
+	// Expanding always reads the directory again. Nothing watches the
+	// workspace, so files added or removed outside the app (terminal, git,
+	// another tool) only show up after a read, and a cached listing would keep
+	// showing what was there when the directory was first opened. The previous
+	// listing stays on screen until the new one lands, so the tree does not
+	// flash empty; loadFolderChildren skips a read that is already in flight.
 	a.loadFolderChildren(path)
 }
 
