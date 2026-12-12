@@ -14,10 +14,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/mark3labs/mcp-go/client"
-	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	openai "github.com/sashabaranov/go-openai"
@@ -28,68 +26,35 @@ const (
 	mcpExecName   = "toolexec"
 )
 
-var mcpListRequestID atomic.Uint64
-
 func listMcpTools(ctx context.Context, serverName string, mcpClient *client.Client) ([]McpDiscoveredTool, error) {
-	// The SDK's ToolInputSchema drops root keywords such as $schema and allOf.
-	// Read the raw list response on the same established transport.
 	var discovered []McpDiscoveredTool
-	var cursor string
-	seenCursors := map[string]bool{}
+	seenCursors := map[mcp.Cursor]bool{}
 	seenNames := map[string]bool{}
+	var cursor mcp.Cursor
 	for page := 0; page < maxMcpListToolsPages; page++ {
-		params := map[string]string{}
-		if cursor != "" {
-			params["cursor"] = cursor
-		}
-		response, err := mcpClient.GetTransport().SendRequest(ctx, transport.JSONRPCRequest{
-			JSONRPC: mcp.JSONRPC_VERSION,
-			ID:      mcp.NewRequestId(fmt.Sprintf("ally-tools-list-%d", mcpListRequestID.Add(1))),
-			Method:  string(mcp.MethodToolsList),
-			Params:  params,
+		// ListToolsByPage carries the protocol _meta and the Mcp-Method header the
+		// 2026-07-28 stateless core requires, and remembers the definitions so a
+		// call can mirror x-mcp-header parameters into HTTP headers. Pagination
+		// stays here because the unbounded helper has no page cap against a server
+		// that keeps handing out fresh cursors.
+		response, err := mcpClient.ListToolsByPage(ctx, mcp.ListToolsRequest{
+			PaginatedRequest: mcp.PaginatedRequest{Params: mcp.PaginatedParams{Cursor: cursor}},
 		})
 		if err != nil {
 			return nil, err
 		}
-		if response.Error != nil {
-			return nil, response.Error.AsError()
-		}
-		var result struct {
-			Tools      []map[string]any `json:"tools"`
-			NextCursor string           `json:"nextCursor"`
-		}
-		decoder := json.NewDecoder(bytes.NewReader(response.Result))
-		decoder.UseNumber()
-		if err := decoder.Decode(&result); err != nil {
-			return nil, err
-		}
-		if result.Tools == nil {
-			return nil, errors.New("MCP tools/list response is missing the tools array")
-		}
-		for _, definition := range result.Tools {
-			name, _ := definition["name"].(string)
+		for _, tool := range response.Tools {
 			// A blank or duplicated name is the server's own dirty data. Drop that
 			// one entry and keep the rest: the registry can only address tools whose
 			// ID resolves to a single definition, and losing a whole server over one
 			// bad row would cost the user every tool on it.
-			if strings.TrimSpace(name) == "" || seenNames[name] {
+			if strings.TrimSpace(tool.Name) == "" || seenNames[tool.Name] {
 				continue
 			}
-			seenNames[name] = true
-			title, _ := definition["title"].(string)
-			if strings.TrimSpace(title) == "" {
-				annotations, _ := definition["annotations"].(map[string]any)
-				title, _ = annotations["title"].(string)
-			}
-			description, _ := definition["description"].(string)
-			schema, _ := definition["inputSchema"].(map[string]any)
-			discovered = append(discovered, McpDiscoveredTool{
-				ServerName: serverName, Name: name, FunctionName: mcpToolFunctionName(serverName, name),
-				Title: title, Description: description, Schema: schema, Definition: definition,
-				validation: &mcpSchemaValidation{},
-			})
+			seenNames[tool.Name] = true
+			discovered = append(discovered, newMcpDiscoveredTool(serverName, tool))
 		}
-		cursor = result.NextCursor
+		cursor = response.NextCursor
 		if cursor == "" {
 			sort.Slice(discovered, func(i, j int) bool { return discovered[i].Name < discovered[j].Name })
 			return discovered, nil
@@ -100,6 +65,85 @@ func listMcpTools(ctx context.Context, serverName string, mcpClient *client.Clie
 		seenCursors[cursor] = true
 	}
 	return nil, errors.New("MCP tools/list exceeded its pagination limit")
+}
+
+// newMcpDiscoveredTool turns one decoded SDK tool into a registry entry.
+func newMcpDiscoveredTool(serverName string, tool mcp.Tool) McpDiscoveredTool {
+	title := tool.Title
+	if strings.TrimSpace(title) == "" {
+		title = tool.Annotations.Title
+	}
+	schema, definition := mcpToolJSON(tool)
+	return McpDiscoveredTool{
+		ServerName: serverName, Name: tool.Name, FunctionName: mcpToolFunctionName(serverName, tool.Name),
+		Title: title, Description: tool.Description, Schema: schema, Definition: definition,
+		validation: &mcpSchemaValidation{},
+	}
+}
+
+// mcpToolJSON rebuilds the wire shape of a tool. Root keywords the typed schema
+// does not model ($schema, allOf, anyOf, $ref …) survive in AdditionalFields,
+// so the definition handed to the model keeps them; only the placeholder keys
+// the marshaller invents are removed. A schema that cannot be rebuilt leaves
+// both maps nil, which surfaces as E_MCP_SCHEMA on the call instead of
+// dropping the tool from the catalog.
+func mcpToolJSON(tool mcp.Tool) (map[string]any, map[string]any) {
+	schema, err := mcpSchemaObject(tool.InputSchema)
+	if err != nil {
+		return nil, nil
+	}
+	encoded, err := json.Marshal(tool)
+	if err != nil {
+		return schema, nil
+	}
+	definition, err := decodeMcpJSONObject(encoded)
+	if err != nil {
+		return schema, nil
+	}
+	definition["inputSchema"] = schema
+	return schema, definition
+}
+
+func mcpSchemaObject(schema mcp.ToolInputSchema) (map[string]any, error) {
+	encoded, err := json.Marshal(schema)
+	if err != nil {
+		return nil, err
+	}
+	object, err := decodeMcpJSONObject(encoded)
+	if err != nil {
+		return nil, err
+	}
+	// The typed schema always writes these three keys; an empty placeholder would
+	// tell the model the server declared a constraint it never declared. A union
+	// type such as ["string","null"] marshals as an array, so only an empty
+	// value of either shape may go.
+	switch typed := object["type"].(type) {
+	case string:
+		if typed == "" {
+			delete(object, "type")
+		}
+	case []any:
+		if len(typed) == 0 {
+			delete(object, "type")
+		}
+	}
+	if properties, ok := object["properties"].(map[string]any); ok && len(properties) == 0 {
+		delete(object, "properties")
+	}
+	if required, ok := object["required"].([]any); ok && len(required) == 0 {
+		delete(object, "required")
+	}
+	return object, nil
+}
+
+func decodeMcpJSONObject(encoded []byte) (map[string]any, error) {
+	var object map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber()
+	if err := decoder.Decode(&object); err != nil {
+		return nil, err
+	}
+	return object, nil
 }
 
 // Called with the manager lock held. A successful refresh replaces the

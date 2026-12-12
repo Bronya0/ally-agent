@@ -1,24 +1,24 @@
 module ally-dev
 
-go 1.27.3
+go 1.27.5
 
 tool github.com/egoist/mygo/cmd/mygo
 
 require (
 	codeberg.org/readeck/go-readability/v2 v2.1.2
 	github.com/Microsoft/go-winio v0.6.2
-	github.com/andybalholm/brotli v1.2.2
+	github.com/andybalholm/brotli v1.2.7
 	github.com/anthropics/anthropic-sdk-go v1.68.0
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/egoist/mygo v1.0.0-beta.11
 	github.com/expr-lang/expr v1.17.8
 	github.com/go-git/go-git/v5 v5.19.2
-	github.com/go-jose/go-jose/v4 v4.1.4
+	github.com/go-jose/go-jose/v4 v4.1.6
 	github.com/go-ole/go-ole v1.2.6
 	github.com/gofrs/flock v0.13.1
 	github.com/google/uuid v1.6.0
-	github.com/klauspost/compress v1.19.0
-	github.com/mark3labs/mcp-go v0.55.1
+	github.com/klauspost/compress v1.20.2
+	github.com/mark3labs/mcp-go v1.9.0
 	github.com/moutend/go-wca v0.3.0
 	github.com/pkg/sftp v1.13.13
 	github.com/robfig/cron/v3 v3.0.1
@@ -27,11 +27,11 @@ require (
 	github.com/sergi/go-diff v1.4.0
 	github.com/zalando/go-keyring v0.2.8
 	go.yaml.in/yaml/v4 v4.0.0-rc.2
-	golang.org/x/crypto v0.57.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.46.0
-	golang.org/x/net v0.60.0
-	golang.org/x/sys v0.48.0
-	golang.org/x/text v0.43.0
+	golang.org/x/net v0.64.0
+	golang.org/x/sys v0.50.0
+	golang.org/x/text v0.44.0
 	mvdan.cc/sh/v3 v3.13.1
 )
 
@@ -65,6 +65,7 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
-	golang.org/x/sync v0.24.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/time v0.14.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )

@@ -13,6 +13,7 @@ import (
 
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/client/transport"
+	"github.com/mark3labs/mcp-go/mcp"
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -43,7 +44,7 @@ func TestMcpRegistryPaginationSearchAndLiveSchema(t *testing.T) {
 				return `{"nextCursor":"page-2","tools":[{"name":"compare","description":"  Compare\n values.  ","inputSchema":{"type":"object","allOf":[{"required":["value"]}],"properties":{"value":{"type":"integer"},"stage":{"type":"integer"}}}}]}`, nil
 			}
 			if lists == 2 {
-				if req.Params.(map[string]string)["cursor"] != "page-2" {
+				if params, ok := req.Params.(mcp.PaginatedParams); !ok || params.Cursor != "page-2" {
 					return "", fmt.Errorf("missing page cursor: %v", req.Params)
 				}
 				return `{"tools":[{"name":"add","title":"Add a value","inputSchema":{"type":"object"}},{"name":"hidden","inputSchema":{"type":"object"}}]}`, nil
@@ -287,5 +288,25 @@ func TestMcpToolSearchResolvesExactIDsAndServers(t *testing.T) {
 	m.clients["demo"].Config.DisabledTools = []string{"compare"}
 	if res := app.executeTool(ctx, cfg, "", "ToolSearch", []byte(`{"query":["demo.compare"]}`)); res.OK || res.ErrorCode != "E_MCP_DISABLED" {
 		t.Fatalf("a disabled tool must report E_MCP_DISABLED: %+v", res)
+	}
+}
+
+// A union type such as ["string","null"] lives in the SDK's Types field, so an
+// emptiness check that only accepts a string would delete the keyword and hand
+// the model a typeless parameter.
+func TestMcpToolJSONKeepsUnionTypes(t *testing.T) {
+	var tool mcp.Tool
+	if err := json.Unmarshal([]byte(`{"name":"lookup","inputSchema":{"type":["string","null"],"anyOf":[{"minLength":1}],"properties":{},"required":[]}}`), &tool); err != nil {
+		t.Fatalf("decode tool: %v", err)
+	}
+	schema, definition := mcpToolJSON(tool)
+	if !reflect.DeepEqual(schema["type"], []any{"string", "null"}) {
+		t.Fatalf("union type lost from the schema: %#v", schema)
+	}
+	if _, ok := schema["properties"]; ok {
+		t.Fatalf("an invented properties placeholder survived: %#v", schema)
+	}
+	if !reflect.DeepEqual(definition["inputSchema"], schema) {
+		t.Fatalf("definition disagrees with the schema: %#v", definition)
 	}
 }
