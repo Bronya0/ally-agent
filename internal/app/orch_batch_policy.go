@@ -433,7 +433,8 @@ func planLocalEditBatch(cfg ConfigState, files []FileTextEdits, mode localEditPl
 		if len(files) == 0 {
 			return localEditBatchPlan{}, validateModelEditToolRequest(files)
 		}
-		// Independent model calls share an atomic stage, not a call budget.
+		// Independent model calls each form an atomic batch; they do not share a
+		// call budget.
 		for _, file := range files {
 			if err := validateModelEditToolRequest([]FileTextEdits{file}); err != nil {
 				return localEditBatchPlan{}, withEditFileError(file.Path, err)

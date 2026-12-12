@@ -44,7 +44,7 @@ func TestMCPShowsToolIdentityStatusAndDuration(t *testing.T) {
 // 运行中的 ToolExec 卡片直接指向远端工具：等结果事件带来的元数据才知道调的是谁，
 // 卡片就会先写 ToolExec 再变成 server/tool，同一个调用看着像换了两次。
 func TestToolExecCardNamesItsTargetBeforeTheResult(t *testing.T) {
-	const done = `{"name":"github.create_issue","arguments":{"title":"Bug","repo":"a/b"},"stage":0}`
+	const done = `{"name":"github.create_issue","arguments":{"title":"Bug","repo":"a/b"}}`
 	for _, tc := range []struct {
 		name   string
 		args   string
