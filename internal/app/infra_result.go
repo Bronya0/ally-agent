@@ -202,7 +202,9 @@ func renderWaitResultForModel(r WaitResult) string {
 	if !r.Completed {
 		header += " | interrupted"
 	}
-	return modelResultBody(header, r.Reason)
+	// The reason is a required argument the model just wrote, so echoing it
+	// here would store the same sentence twice in history.
+	return header
 }
 
 func renderAskResultForModel(r AskResult) string {
@@ -216,11 +218,9 @@ func renderAskResultForModel(r AskResult) string {
 			rows = append(rows, "(no answers)")
 		}
 		for _, v := range a.Selections {
-			row := fmt.Sprintf("selected: %s | recommended=%t | custom=%t", strconv.Quote(v.Label), v.Recommended, v.Custom)
-			if v.Description != "" {
-				row += " | description=" + strconv.Quote(v.Description)
-			}
-			rows = append(rows, row)
+			// The option description is text the model wrote in the call
+			// arguments; only which option was picked is new here.
+			rows = append(rows, fmt.Sprintf("selected: %s | recommended=%t | custom=%t", strconv.Quote(v.Label), v.Recommended, v.Custom))
 		}
 	}
 	if len(r.Answers) == 0 {

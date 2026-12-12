@@ -126,7 +126,11 @@ func modelBodyRenderHTML(name string, result *toolResult, fullJSON string) strin
 func modelBodySuggest(name string, result *toolResult, fullJSON string) string {
 	var r struct{ Items []string }
 	if decodeToolData(result.Data, &r) {
-		return modelResultBody(suggestResultPrefix+strconv.Itoa(len(r.Items)), strings.Join(r.Items, "\n"))
+		// The chips render from the result data and a successful call ends the
+		// run, so nothing ever reads these lines back. Repeating them would store
+		// the same text twice in history: once in the call arguments the model
+		// wrote, once here.
+		return modelResultBody(suggestResultPrefix+strconv.Itoa(len(r.Items)), "")
 	}
 	return modelFallbackResult(name, result.Data, fullJSON)
 }
