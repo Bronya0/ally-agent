@@ -947,7 +947,7 @@ const (
 )
 
 // collectHTMLTitleAndLinks walks the raw document once and returns the
-// <title> text plus up to maxWebFetchLinks absolute links with anchor text.
+// <title> text plus up to maxWebFetchLinks distinct absolute URLs in document order.
 func collectHTMLTitleAndLinks(data []byte, baseURL *url.URL) (string, []WebFetchLink) {
 	doc, err := html.Parse(bytes.NewReader(data))
 	if err != nil {
@@ -955,6 +955,7 @@ func collectHTMLTitleAndLinks(data []byte, baseURL *url.URL) (string, []WebFetch
 	}
 	titleParts := []string{}
 	links := []WebFetchLink{}
+	linkIndex := make(map[string]int)
 	// pendingLink tracks the <a> whose link text we are currently
 	// collecting. -1 means no link is pending.
 	pendingLink := -1
@@ -974,8 +975,14 @@ func collectHTMLTitleAndLinks(data []byte, baseURL *url.URL) (string, []WebFetch
 							if baseURL != nil {
 								u = baseURL.ResolveReference(u)
 							}
-							links = append(links, WebFetchLink{URL: u.String()})
-							pendingLink = len(links) - 1
+							resolved := u.String()
+							if i, seen := linkIndex[resolved]; seen {
+								pendingLink = i
+							} else {
+								pendingLink = len(links)
+								linkIndex[resolved] = pendingLink
+								links = append(links, WebFetchLink{URL: resolved})
+							}
 						}
 					}
 				}
@@ -993,6 +1000,9 @@ func collectHTMLTitleAndLinks(data []byte, baseURL *url.URL) (string, []WebFetch
 		}
 		for child := n.FirstChild; child != nil; child = child.NextSibling {
 			walk(child, inTitle)
+		}
+		if n.Type == html.ElementNode && n.Data == "a" {
+			pendingLink = -1
 		}
 	}
 	walk(doc, false)

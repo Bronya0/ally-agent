@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -230,5 +231,20 @@ func TestWebFetchRawRejectsBinary(t *testing.T) {
 	var coded shared.CodedError
 	if !errors.As(err, &coded) || coded.ToolErrorCode() != "E_WEB_FETCH_NOT_TEXT" {
 		t.Fatalf("expected E_WEB_FETCH_NOT_TEXT, got %v", err)
+	}
+}
+
+func TestWebFetchDeduplicatesResolvedLinksBeforeLimit(t *testing.T) {
+	base, err := url.Parse("https://example.org/docs/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := `<a href="guide"><img></a>outside` +
+		strings.Repeat(`<a href="https://example.org/docs/guide">Guide</a>`, maxWebFetchLinks) +
+		`<a href="guide">Duplicate</a><a href="guide#intro">Intro</a>`
+	_, links := collectHTMLTitleAndLinks([]byte(page), base)
+	if len(links) != 2 || links[0].URL != "https://example.org/docs/guide" || links[0].Text != "Guide" ||
+		links[1].URL != "https://example.org/docs/guide#intro" || links[1].Text != "Intro" {
+		t.Fatalf("unexpected links: %+v", links)
 	}
 }
