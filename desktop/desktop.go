@@ -77,6 +77,7 @@ type workspaceFile struct {
 	Assist         *editorAssistIndex
 	Saving         bool
 	Document       *documentpreview.Document
+	DocumentImages map[string]*ui.Bitmap
 	MarkupPreview  bool
 	discardPending bool
 	// MD holds the native markdown preview state so a re-render keeps the
@@ -350,6 +351,7 @@ func Run() {
 		log.Fatal(err)
 	}
 	a.loadPrefs()
+	a.prepareAvatar()
 	a.pet.lastActivity = time.Now()
 	mygo.App.WhenReady(func() {
 		a.versionLabel = "Ally Native"
@@ -469,26 +471,22 @@ func Run() {
 				log.Printf("system tray icon unavailable: %v", err)
 			}
 			prefs := a.prefs
-			a.avatarStyle = prefs.Avatar
-			avatarLoadID := a.avatarLoadID
-			go func() {
-				var customAvatar *ui.Bitmap
-				if prefs.Avatar == "custom" {
-					customAvatar = a.loadCustomAvatar()
-				}
-				poses := decodeAvatarStyle(prefs.Avatar)
-				a.win.Update(func() {
-					if a.closing || avatarLoadID != a.avatarLoadID {
-						releaseAvatarPoses(poses)
-						if customAvatar != nil {
-							customAvatar.ReleasePixels()
+			if prefs.Avatar != "eye" && prefs.Avatar != "custom" {
+				id := a.avatarLoadID
+				go func() {
+					poses := decodeAvatarPoses(prefs.Avatar, avatarRemaining)
+					a.win.Update(func() {
+						if a.closing || id != a.avatarLoadID {
+							releaseAvatarPoses(poses)
+							return
 						}
-						return
-					}
-					a.customAvatar, a.avatarPoses = customAvatar, poses
-					a.invalidatePet()
-				})
-			}()
+						for key, bm := range poses {
+							a.avatarPoses[key] = bm
+						}
+						a.avatarArtReady()
+					})
+				}()
+			}
 			go func() {
 				if logger, _, err := backend.InitErrorLogger(); err == nil {
 					a.core.SetErrorLogger(logger)
@@ -1499,6 +1497,18 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 			previewErr = err
 			if err == nil {
 				newFile = &workspaceFile{Path: path, Document: doc}
+				if len(doc.Images) > 0 {
+					newFile.DocumentImages = make(map[string]*ui.Bitmap, len(doc.Images))
+					for id, img := range doc.Images {
+						if ctx.Err() != nil {
+							return
+						}
+						if img != nil {
+							newFile.DocumentImages[id] = ui.NewBitmap(img)
+						}
+						delete(doc.Images, id)
+					}
+				}
 			}
 		} else if kind == workspaceFileSVG {
 			source, err := a.core.ReadWorkspaceSVGAt(ctx, req)
@@ -1558,6 +1568,10 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 				if newFile != nil {
 					releaseWorkspaceFileValue(newFile)
 				}
+				return
+			}
+			if kind == workspaceFileDocument && expected != nil && (newFile != nil || previewErr != nil) {
+				a.publishDocumentPreview(root, expected, newFile, previewErr)
 				return
 			}
 			if previewErr != nil {

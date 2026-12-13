@@ -1,5 +1,5 @@
 // Package documentpreview reads bounded, offline Word document previews. It
-// never extracts archives to disk, follows links or loads images.
+// never extracts archives to disk, follows links or fetches external media.
 package documentpreview
 
 import (
@@ -8,10 +8,10 @@ import (
 	"encoding/binary"
 	"encoding/xml"
 	"errors"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -29,10 +29,15 @@ var slots = make(chan struct{}, 1)
 type Paragraph struct {
 	Text    string
 	Heading int
+	Align   string
+	Runs    []Run
+	Image   string
+	Cells   [][]Paragraph
 }
 type Document struct {
 	Paragraphs []Paragraph
 	Truncated  bool
+	Images     map[string]image.Image
 }
 
 func Supported(name string) bool {
@@ -189,72 +194,4 @@ func attr(e xml.StartElement, name string) string {
 		}
 	}
 	return ""
-}
-
-func (a *archive) word() (*Document, error) {
-	doc := &Document{}
-	var text strings.Builder
-	heading, textDepth, paragraphDepth, bytesLeft := 0, 0, 0, maxTextBytes
-	err := a.xml("word/document.xml", func(tok xml.Token) (bool, error) {
-		switch t := tok.(type) {
-		case xml.StartElement:
-			switch t.Name.Local {
-			case "p":
-				paragraphDepth++
-				if paragraphDepth == 1 {
-					text.Reset()
-					heading = 0
-				}
-			case "pStyle":
-				style := strings.ToLower(attr(t, "val"))
-				if strings.HasPrefix(style, "heading") {
-					heading, _ = strconv.Atoi(strings.TrimPrefix(style, "heading"))
-				}
-				if style == "title" {
-					heading = 1
-				}
-			case "t":
-				textDepth++
-			case "tab":
-				if paragraphDepth > 0 {
-					text.WriteByte('\t')
-					bytesLeft--
-				}
-			case "br":
-				if paragraphDepth > 0 {
-					text.WriteByte('\n')
-					bytesLeft--
-				}
-			}
-		case xml.EndElement:
-			if t.Name.Local == "t" {
-				textDepth--
-			}
-			if t.Name.Local == "p" {
-				paragraphDepth--
-				if paragraphDepth == 0 && text.Len() > 0 {
-					doc.Paragraphs = append(doc.Paragraphs, Paragraph{text.String(), min(6, max(0, heading))})
-					text.Reset()
-				}
-			}
-		case xml.CharData:
-			if textDepth > 0 && paragraphDepth > 0 {
-				if len(t) > bytesLeft {
-					doc.Truncated = true
-					return true, nil
-				}
-				text.Write(t)
-				bytesLeft -= len(t)
-			}
-		}
-		if bytesLeft <= 0 || len(doc.Paragraphs) >= maxParagraphs {
-			doc.Truncated = true
-			return true, nil
-		}
-		return false, nil
-	})
-	if text.Len() > 0 && doc.Truncated {
-		doc.Paragraphs = append(doc.Paragraphs, Paragraph{text.String(), heading})
-	}
-	return doc, err
 }

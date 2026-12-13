@@ -32,7 +32,7 @@ func normalizeExplorerPath(path string) string {
 // preview. Only then does the editor own the find shortcut: every preview kind
 // draws its own view and the editor's bar would be built behind it.
 func editorShown(file *workspaceFile) bool {
-	return file != nil && file.PreviewPath == "" && file.PreviewHTML == "" && file.Document == nil && !file.MarkupPreview
+	return file != nil && file.PreviewPath == "" && file.PreviewHTML == "" && file.Document == nil && workspaceFileKindForPath(file.Path) != workspaceFileDocument && !file.MarkupPreview
 }
 
 const fileEditorToolbarHeight = 34
@@ -319,6 +319,9 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 								return
 							}
 							file.PreviewError = ""
+							if kind == workspaceFileDocument {
+								a.loadWorkspaceFile(root, file.Path, file, false, group)
+							}
 							a.touchUI(editorGroupRegion(root, group))
 						})
 						flat(locales.Text("用系统应用打开")).Key(toolbarKey + "-preview-system-open").OnClick(func() {

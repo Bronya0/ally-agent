@@ -253,9 +253,9 @@ func (a *App) remoteReadFile(ctx context.Context, req RemoteReadFileRequest) (Ba
 		}
 		if j, ok := positions[key]; ok {
 			reads[j].slots = append(reads[j].slots, i)
-			if file.TailLines <= 0 {
-				reads[j].tail = 0
-			}
+			// For large logs a tail snapshot can satisfy all tail slots even
+			// when a separate full-read slot exceeds the file limit.
+			reads[j].tail = max(reads[j].tail, file.TailLines)
 		} else {
 			positions[key] = len(reads)
 			reads = append(reads, fileRead{clean, file.TailLines, []int{i}})
@@ -308,8 +308,8 @@ func buildRemoteReadResultItem(rawFile remoteRawFile, f BatchReadFileRequest) (B
 		return BatchReadResultItem{}, rangeErr
 	}
 	if rawFile.ReadOnlyTail {
-		if previewStart >= 0 {
-			return BatchReadResultItem{}, errors.New("large log requires an explicit tailLines read")
+		if f.TailLines <= 0 {
+			return BatchReadResultItem{}, remoteFileTooLarge(rawFile.Path, rawFile.Size)
 		}
 		req := ReadFileRequest{Path: f.Path, StartLine: previewStart}
 		return batchReadResultItem(req, buildReadOnlyTailResult(rawFile.Path, rawFile.Data, rawFile.Size, -previewStart)), nil

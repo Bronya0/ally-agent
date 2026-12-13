@@ -2383,7 +2383,7 @@ func writeToolTestFile(t *testing.T, root, rel, content string) {
 
 // TestReadRejectsOfficeDocumentsWithAnydocGuidance covers the deliberate
 // removal of built-in document extraction: office/PDF files must fail with the
-// coded E_DOCUMENT_UNSUPPORTED error that points at the anydoc skill instead
+// coded E_DOCUMENT_UNSUPPORTED error that points at the ally-anydoc skill instead
 // of being parsed (or failing as a generic binary file).
 func TestReadRejectsOfficeDocumentsWithAnydocGuidance(t *testing.T) {
 	t.Parallel()
@@ -2415,8 +2415,8 @@ func TestReadRejectsOfficeDocumentsWithAnydocGuidance(t *testing.T) {
 		if f.ErrorCode != "E_DOCUMENT_UNSUPPORTED" {
 			t.Fatalf("%s: expected E_DOCUMENT_UNSUPPORTED, got %#v", f.Path, f)
 		}
-		if !strings.Contains(f.Error, "anydoc") {
-			t.Fatalf("%s: error must mention anydoc, got %q", f.Path, f.Error)
+		if !strings.Contains(f.Error, "ally-anydoc") {
+			t.Fatalf("%s: error must mention ally-anydoc, got %q", f.Path, f.Error)
 		}
 	}
 }

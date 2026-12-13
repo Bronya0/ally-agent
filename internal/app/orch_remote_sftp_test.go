@@ -483,3 +483,24 @@ func TestRemoteCommandSavesRecoverableLocalLog(t *testing.T) {
 		t.Fatalf("command used %d transports", n)
 	}
 }
+
+func TestRemoteSFTPMixedLargeFileRanges(t *testing.T) {
+	a, alias, remotePath := newSFTPTestApp(t)
+	file, err := os.CreateTemp(t.TempDir(), "*.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err = file.WriteAt([]byte(strings.Repeat("line\n", 27000)+"last line\n"), maxReadFileBytes); err != nil {
+		t.Fatal(err)
+	}
+	path := remotePath(file.Name())
+	for _, tailIndex := range []int{0, 1} {
+		files := []BatchReadFileRequest{{Path: path}, {Path: path}}
+		files[tailIndex].TailLines = 1
+		got, err := a.remoteReadFile(t.Context(), RemoteReadFileRequest{Alias: alias, Files: files})
+		if err != nil || len(got.Files) != 2 || !strings.Contains(got.Files[tailIndex].Content, "last line") || got.Files[1-tailIndex].ErrorCode != "E_FILE_TOO_LARGE" {
+			t.Fatalf("mixed read: %+v %v", got, err)
+		}
+	}
+}

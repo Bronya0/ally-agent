@@ -119,3 +119,19 @@ func TestWelcomeSharesTaskAndRestPoses(t *testing.T) {
 		t.Fatalf("welcome did not show the rest pose: %q", got)
 	}
 }
+
+func TestWelcomeAvatarReadyBeforeAnimationLoads(t *testing.T) {
+	for _, style := range []string{"whale", "bot", "deepseek"} {
+		a := &desktop{prefs: defaultPrefs()}
+		a.prefs.Avatar = style
+		a.prepareAvatar()
+		key := "idle"
+		if style == "bot" {
+			key = "frame00"
+		}
+		if len(a.avatarPoses) != 1 || a.avatarPoses[key] == nil || a.avatarImage("thinking", time.UnixMilli(800), false) != a.avatarPoses[key] {
+			t.Fatalf("%s did not show its own first frame before background loading", style)
+		}
+		releaseAvatarPoses(a.avatarPoses)
+	}
+}

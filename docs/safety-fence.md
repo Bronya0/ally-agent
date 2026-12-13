@@ -86,7 +86,7 @@ flowchart TB
 | `~\.ssh\id_rsa`、`~\.ssh\known_hosts` | 拒 `E_PROTECTED_PATH` | 目录项拦整棵子树 |
 | `~\.npmrc` | 拒 | 文件项精确拦 |
 | `~\.ally_agent\config.json` | 拒 | Ally 凭据文件（同一目录下的 `memories/`、`USER.md` 反而允许读） |
-| `report.docx` | 拒 `E_DOCUMENT_UNSUPPORTED` | 提示用 anydoc 转 Markdown |
+| `report.docx` | 拒 `E_DOCUMENT_UNSUPPORTED` | 提示用 ally-anydoc 转 Markdown |
 | `a.bin`（含 NUL） | 拒 `E_BINARY_FILE` | |
 | `big.tar.gz`（40 MB） | 拒 `E_FILE_TOO_LARGE` | 上限 32 MiB |
 | `frontend`（目录） | 拒 `E_IS_DIRECTORY` | |

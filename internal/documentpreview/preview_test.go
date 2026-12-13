@@ -2,9 +2,12 @@ package documentpreview
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,4 +94,43 @@ func TestDocumentPreviewLimitsAndCancellation(t *testing.T) {
 			t.Fatalf("canceled: %v", err)
 		}
 	})
+}
+
+func TestWordInlineImagesStylesAndTables(t *testing.T) {
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 900, 300))); err != nil {
+		t.Fatal(err)
+	}
+	name := archiveFixture(t, ".docx", map[string]string{
+		"word/document.xml":            `<document><p><pPr><jc val="center"/></pPr><r><rPr><b/><i/><u val="single"/></rPr><t>before</t><blip embed="picture"/></r><r><rPr><b val="0"/><strike/></rPr><t>after</t></r></p><tbl><tr><tc><p><r><t>cell</t></r></p></tc><tc><p><r><blip embed="again"/></r></p></tc></tr></tbl></document>`,
+		"word/_rels/document.xml.rels": `<Relationships><Relationship Id="picture" Type="rel/image" Target="media/photo.png"/><Relationship Id="again" Type="rel/image" Target="/word/media/photo.png"/></Relationships>`,
+		"word/media/photo.png":         data.String(),
+	})
+	doc, err := Load(t.Context(), name)
+	if err != nil || doc.Truncated || len(doc.Paragraphs) != 4 {
+		t.Fatalf("doc=%+v err=%v", doc, err)
+	}
+	p := doc.Paragraphs
+	if p[0].Align != "center" || p[0].Runs[0] != (Run{Text: "before", Bold: true, Italic: true, Underline: true}) || p[2].Runs[0] != (Run{Text: "after", Strike: true}) {
+		t.Fatalf("runs: %+v", p)
+	}
+	if len(p[3].Cells) != 2 || p[3].Cells[0][0].Text != "cell" || p[3].Cells[1][0].Image != p[1].Image {
+		t.Fatalf("row: %+v", p[3])
+	}
+	img := doc.Images[p[1].Image]
+	if len(doc.Images) != 1 || img == nil || img.Bounds().Dx() >= 900 || img.Bounds().Dy()*3 != img.Bounds().Dx() {
+		t.Fatal("expected one shared, scaled thumbnail")
+	}
+}
+
+func TestWordMissingOrExternalImagesKeepText(t *testing.T) {
+	name := archiveFixture(t, ".docx", map[string]string{
+		"word/document.xml":            `<document><p><r><blip embed="external"/><blip embed="bad"/><t>readable</t></r></p></document>`,
+		"word/_rels/document.xml.rels": `<Relationships><Relationship Id="external" Type="rel/image" Target="media/external.png" TargetMode="External"/><Relationship Id="bad" Type="rel/image" Target="media/bad.png"/></Relationships>`,
+		"word/media/bad.png":           "bad data",
+	})
+	doc, err := Load(t.Context(), name)
+	if err != nil || !doc.Truncated || doc.Paragraphs[0].Image != "" || doc.Paragraphs[2].Text != "readable" || doc.Images[doc.Paragraphs[1].Image] != nil {
+		t.Fatalf("doc=%+v err=%v", doc, err)
+	}
 }

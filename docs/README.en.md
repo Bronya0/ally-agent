@@ -43,7 +43,7 @@ Download a Windows, macOS or Linux package from [GitHub Releases](https://github
 ### Tools and extensions
 
 - MCP over stdio, SSE and Streamable HTTP. Configure servers using forms or raw JSON, and choose which tools are available to new sessions.
-- Automatically discover Skills in workspace and user directories, loading content and reference files on demand. Global memory retains knowledge across projects. Bundled skills include `ally-agent`, `playwright-cli`, `anydoc` and `md2other`.
+- Automatically discover Skills in workspace and user directories, loading content and reference files on demand. Global memory retains knowledge across projects. Bundled skills include `ally-agent`, `ally-playwright-cli`, `ally-anydoc` and `ally-md2other`.
 - Fetch web pages and call HTTP APIs with response size caps, timeouts, redirect limits and per-host rate limits.
 - Preview sandboxed HTML, Mermaid diagrams and highlighted code blocks in chat. Diagrams support wheel zoom, dragging and double-click reset.
 - Install JS/TS plugins from ZIP packages to add sidebar pages, with HTTP, storage and workspace access through the public host API.

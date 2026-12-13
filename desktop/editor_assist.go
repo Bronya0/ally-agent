@@ -571,7 +571,7 @@ func releaseWorkspaceFileValue(file *workspaceFile) {
 	file.mdSourceText = ""
 	file.mdThemeKey = ""
 	file.Assist = nil
-	file.Document = nil
+	file.Document, file.DocumentImages = nil, nil
 	file.Editor = nil
 }
 

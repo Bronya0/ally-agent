@@ -92,10 +92,23 @@ func (a *desktop) setExplorerOpen(open bool) {
 	a.resetFileExplorer()
 	a.explorer = open
 	if open {
+		if t := a.current(); t != nil {
+			a.retainDocumentPreviews(t.Workspace)
+		}
 		a.refreshFiles()
+		return
 	}
-	if !open {
-		a.releaseAllFilePreviews()
+	a.releaseAllFilePreviews()
+	// Preserve tabs and reading positions, but drop the parsed rows and
+	// thumbnails for every workspace when closing the explorer.
+	for _, file := range a.allWorkspaceFiles() {
+		file.Document, file.DocumentImages = nil, nil
+	}
+	for key, load := range a.editorFileLoads {
+		if documentpreview.Supported(key) {
+			delete(a.editorFileLoads, key)
+			load.cancel()
+		}
 	}
 }
 

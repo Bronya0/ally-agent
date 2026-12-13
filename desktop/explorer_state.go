@@ -57,6 +57,9 @@ func (a *desktop) selectFileTree(root string) {
 		state = &explorerTreeState{children: map[string][]backend.FileEntry{}, scroll: ui.NewScrollState()}
 	}
 	a.fileRoot = key
+	if a.explorer {
+		a.retainDocumentPreviews(root)
+	}
 	a.files, a.fileChildren, a.fileScroll = state.files, state.children, state.scroll
 	a.resetFileOutline()
 	for _, path := range state.open {

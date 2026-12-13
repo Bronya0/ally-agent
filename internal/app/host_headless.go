@@ -137,6 +137,10 @@ func (a *App) serveHeadless(parent context.Context, cfg ServerConfig, output io.
 func (a *App) headlessHandler(token string, sink *networkEventSink) http.Handler {
 	mux := a.apiMux()
 	mux.HandleFunc("POST /api/v1/shutdown", func(w http.ResponseWriter, r *http.Request) {
+		if err := apiDecodeOptionalBody(r, &struct{}{}); err != nil {
+			apiWriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		if a.runtime.requestShutdown == nil {
 			apiWriteError(w, http.StatusServiceUnavailable, "shutdown is not configured")
 			return

@@ -99,17 +99,6 @@ func emptyFileEditor() *editor.State {
 	return &editor.State{Buffer: editor.NewBuffer(""), Font: editor.Font{Family: appFontFamily, Size: fsEditor}}
 }
 
-func documentPreviewNote(doc *documentpreview.Document) string {
-	switch {
-	case doc == nil || len(doc.Paragraphs) == 0:
-		return locales.Text("没有可预览的正文，可用“系统打开”查看完整文档。")
-	case doc.Truncated:
-		return locales.Text("预览内容已截断，可用“系统打开”查看完整文档。")
-	default:
-		return locales.Text("正文提取预览，不包含图片、页眉页脚和原版分页。")
-	}
-}
-
 func documentHeadingSize(level int) float32 {
 	switch {
 	case level <= 1:
@@ -123,8 +112,6 @@ func documentHeadingSize(level int) float32 {
 	}
 }
 
-// A Word preview draws the paragraphs the document package extracted: heading
-// levels and text, no markup, so it needs no web view.
 // documentPreviewScroll is the reading position of a document preview.
 func documentPreviewScroll(file *workspaceFile) *ui.ScrollState {
 	if file.PreviewScroll == nil {
@@ -147,45 +134,77 @@ func (a *desktop) configureReadingMarkdownOnce(file *workspaceFile) {
 	file.mdThemeKey = key
 }
 
+func documentParagraph(p documentpreview.Paragraph, images map[string]*ui.Bitmap) {
+	if p.Image != "" {
+		if bm := images[p.Image]; bm != nil {
+			w, h := bm.Size()
+			ui.Image(bm).Fit(ui.Contain).Style(s.Width(s.Fill), s.MaxWidth(w), s.AspectRatio(float32(w)/float32(h)), s.AlignSelf(s.Center))
+		}
+		return
+	}
+	if len(p.Cells) > 0 {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+			for _, cell := range p.Cells {
+				ui.Column().Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Padding(gapInline), s.BorderWidth(0.5), s.BorderColor(s.Palette.Border)).Children(func() {
+					for _, part := range cell {
+						documentParagraph(part, images)
+					}
+				})
+			}
+		})
+		return
+	}
+	attrs := []s.Attr{s.Width(s.Fill), s.LineHeight(1.55)}
+	if p.Heading > 0 {
+		attrs = append(attrs, s.FontSize(documentHeadingSize(p.Heading)), s.FontWeight(s.Bold))
+	}
+	switch p.Align {
+	case "center":
+		attrs = append(attrs, s.TextAlign(s.Center))
+	case "right", "end":
+		attrs = append(attrs, s.TextAlign(s.End))
+	}
+	if len(p.Runs) == 0 {
+		ui.Text(p.Text).Style(attrs...)
+		return
+	}
+	spans := make([]ui.Span, len(p.Runs))
+	for i, r := range p.Runs {
+		style := s.Of(s.Italic(r.Italic), s.Underline(r.Underline), s.Strikethrough(r.Strike))
+		if r.Bold {
+			style = s.Of(style, s.FontWeight(s.Bold))
+		}
+		spans[i] = ui.Span{Text: r.Text, Style: style}
+	}
+	ui.Spans(spans).Style(attrs...)
+}
+
 func (a *desktop) documentFilePreviewView(file *workspaceFile, suffix string) {
 	doc := file.Document
-	ui.Column().Key("file-preview-document-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Padding(gapSection, padPage), s.Width(s.Fill)).Children(func() {
-			fieldNote(documentPreviewNote(doc), a.secondaryInk())
-		})
-
-		if doc == nil || len(doc.Paragraphs) == 0 {
-			ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				emptyState(locales.Text("没有可预览的正文"), locales.Text("可用“系统打开”查看完整文档。"), a.secondaryInk())
-			})
+	ui.Column().Key("file-preview-document-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(gapSection, 0, 0, 0)).Children(func() {
+		if doc == nil {
+			fieldNote(locales.Text("正在加载预览…"), a.secondaryInk())
 			return
 		}
-		// The reader allows 2000 paragraphs, so build only the rows on screen.
+		if doc.Truncated {
+			fieldNote(locales.Text("预览内容已截断，可用“系统打开”查看完整文档。"), a.secondaryInk())
+		}
+		if len(doc.Paragraphs) == 0 {
+			emptyState(locales.Text("没有可预览的正文"), locales.Text("可用“系统打开”查看完整文档。"), a.secondaryInk())
+			return
+		}
+		// Build only visible rows, including native formatted spans and images.
 		ui.List(indexRows(len(doc.Paragraphs)), func(i int) int { return i }, func(i int, _ ui.ListRow) {
-			paragraph := doc.Paragraphs[i]
-			text := strings.TrimRight(paragraph.Text, " \t\r\n")
+			p := doc.Paragraphs[i]
 			row := ui.Column().Key(i).Style(s.Width(s.Fill), s.Padding(0, padPage, gapField, padPage))
-			if paragraph.Heading > 0 {
-
+			if p.Heading > 0 {
 				row.Style(s.Padding(gapSection, padPage, gapField/2, padPage))
 			}
-			row.Children(func() {
-
-				if text == "" {
-					ui.Box().Style(s.Height(gapField))
-					return
-				}
-
-				if paragraph.Heading > 0 {
-
-					ui.Text(text).Style(s.Width(s.Fill), s.LineHeight(1.3), s.FontSize(documentHeadingSize(paragraph.Heading)), s.FontWeight(s.Bold))
-					return
-				}
-				ui.Text(text).Style(s.Width(s.Fill), s.LineHeight(1.6))
-			})
-		}).Key("file-preview-document-body-"+suffix).
-			TrackScroll(documentPreviewScroll(file)).
-			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+			if len(p.Cells) > 0 {
+				row.Style(s.Padding(0, padPage))
+			}
+			row.Children(func() { documentParagraph(p, file.DocumentImages) })
+		}).Key("file-preview-document-body-"+suffix).TrackScroll(documentPreviewScroll(file)).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 	})
 }
 

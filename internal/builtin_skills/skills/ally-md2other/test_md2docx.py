@@ -1,4 +1,4 @@
-"""运行：python -m unittest discover -s md2other -p 'test_*.py' -v"""
+"""运行：python -m unittest discover -s ally-md2other -p 'test_*.py' -v"""
 
 import io
 import os
@@ -55,6 +55,25 @@ class ParserTests(unittest.TestCase):
         doc = md.build_docx(blocks, {})
         self.assertEqual([p.text for p in doc.paragraphs],
                          ['parent', '1. child', 'grandchild', '2. child2', 'end'])
+        self.assertEqual([item[0] for _, items in blocks for item in items], [0, 1, 2, 1, 0])
+        self.assertEqual(doc.paragraphs[2].style.name, 'List Bullet 3')
+
+    def test_quote_preserves_hard_breaks_and_footnote_definitions(self):
+        source = '> first  \n> second[^q]\n>\n> [^q]: inside'
+        doc = roundtrip(md.build_docx(*md.parse_md(source)))
+        self.assertEqual(doc.paragraphs[0].text, 'first\nsecond[q]')
+        self.assertEqual(doc.paragraphs[-1].text, '[q] inside')
+
+    def test_code_keeps_indented_markdown_syntax(self):
+        source = '    <!-- example -->\n    [^note]: literal\n    > quote'
+        blocks, notes = md.parse_md(source)
+        self.assertEqual(blocks, [('code', '<!-- example -->\n[^note]: literal\n> quote', '')])
+        self.assertEqual(notes, {})
+
+    def test_rule_after_table_keeps_last_row(self):
+        blocks, _ = md.parse_md('a|b\n-|-\n1|2\n3|4\n---\nnext')
+        self.assertEqual(blocks[0][2], [['1', '2'], ['3', '4']])
+        self.assertEqual(blocks[1:], [('hr',), ('text', 'next')])
 
     def test_optional_pipes_and_escaped_cells(self):
         blocks, _ = md.parse_md('intro\nA | B\n:--- | ---:\nx\\|y | **value**\n| z | |')
@@ -343,6 +362,39 @@ class CliAndPdfTests(unittest.TestCase):
             self.assertEqual(doc.paragraphs[0].text, '标题')
             self.assertEqual(len(doc.inline_shapes), 1)
 
+    def test_headingless_cover_and_gbk_stdout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / '项目总结.md'
+            source.write_text('只有正文', encoding='utf-8')
+            result = subprocess.run([sys.executable, md.__file__, source, '--cover', '--header'],
+                                    capture_output=True, env={**os.environ, 'PYTHONIOENCODING': 'gbk'})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            doc = Document(source.with_suffix('.docx'))
+            self.assertEqual(doc.sections[0].header.paragraphs[0].text, source.stem)
+            self.assertIn(source.stem, [p.text for p in doc.paragraphs])
+            self.assertTrue(any('TOC ' in text for text in doc.element.xpath('//w:instrText/text()')))
+
+    def test_failed_save_keeps_previous_docx(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'report.md'
+            source.write_text('new', encoding='utf-8')
+            output = source.with_suffix('.docx')
+            output.write_bytes(b'original')
+
+            def interrupted(output):
+                if hasattr(output, 'write'):
+                    output.write(b'partial')
+                else:
+                    Path(output).write_bytes(b'partial')
+                raise OSError('disk full')
+
+            with patch.object(sys, 'argv', ['md2docx', str(source)]), \
+                    patch('docx.document.Document.save', side_effect=interrupted), \
+                    patch('sys.stderr', new=io.StringIO()):
+                self.assertEqual(md.main(), 1)
+            self.assertEqual(output.read_bytes(), b'original')
+            self.assertCountEqual(Path(directory).iterdir(), [source, output])
+
     def test_pdf_failure_causes_nonzero_cli_status(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'input.md'
@@ -354,10 +406,20 @@ class CliAndPdfTests(unittest.TestCase):
             self.assertTrue(source.with_suffix('.docx').is_file())
 
     def test_com_cleanup_on_open_export_close_and_quit_failures(self):
-        for failure in ('open', 'fields', 'export', 'close', 'quit', None):
-            with self.subTest(failure=failure):
+        for failure in ('open', 'fields', 'export', 'missing', 'truncated', 'close', 'quit', None):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
                 app, document = Mock(), Mock()
                 app.Documents.Open.return_value = document
+                source = Path(directory) / 'test.docx'
+                target = source.with_suffix('.pdf')
+                target.write_bytes(b'original')
+                pdf = b'%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n'
+
+                def export(path, fmt):
+                    if failure != 'missing':
+                        Path(path).write_bytes(pdf[:10] if failure == 'truncated' else pdf)
+
+                document.ExportAsFixedFormat.side_effect = export
                 method = {'open': app.Documents.Open, 'fields': document.Fields.Update,
                           'export': document.ExportAsFixedFormat,
                           'close': document.Close, 'quit': app.Quit}.get(failure)
@@ -369,8 +431,9 @@ class CliAndPdfTests(unittest.TestCase):
                 package.client = client
                 with patch.dict(sys.modules, {'win32com': package, 'win32com.client': client}), \
                         patch('sys.stderr', new=io.StringIO()), patch('sys.stdout', new=io.StringIO()):
-                    success = md._convert_to_pdf('test.docx')
+                    success = md._convert_to_pdf(str(source))
                 self.assertEqual(success, failure is None)
+                self.assertEqual(target.read_bytes(), pdf if success else b'original')
                 app.Quit.assert_called_once()
                 if failure != 'open':
                     document.Close.assert_called_once_with(False)

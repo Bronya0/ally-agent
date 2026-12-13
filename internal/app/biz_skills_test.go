@@ -684,7 +684,7 @@ func TestSaveSkillFlattensMultilineMetadata(t *testing.T) {
 }
 
 // 内置技能没有磁盘目录（Dir 是嵌入树里的相对路径），冲突提示必须指到
-// builtin:// 上，否则用户会照着 "skills/playwright-cli" 去工作区里找。
+// builtin:// 上，否则用户会照着 "skills/ally-playwright-cli" 去工作区里找。
 func TestSaveSkillBuiltinConflictNamesTheVirtualPath(t *testing.T) {
 	t.Parallel()
 	app := newApiTestApp(t)
@@ -717,39 +717,22 @@ func mustListSkills(t *testing.T, app *App) []SkillDefinition {
 	return skills
 }
 
-func TestBuiltinSkillEntriesContainsPlaywrightCLI(t *testing.T) {
-	entries := builtinSkillEntries()
-	if len(entries) == 0 {
-		t.Fatal("expected at least one built-in skill, got none")
+func TestBuiltinSkillsCoexistWithUnprefixedUserSkills(t *testing.T) {
+	home := redirectAppStateDir(t)
+	a := newApiTestApp(t)
+	names := []string{"anydoc", "md2other", "playwright-cli"}
+	for _, name := range names {
+		writeSkillTestFile(t, home, ".agents/skills/"+name+"/SKILL.md", "---\nname: "+name+"\ndescription: external\n---\nuser body")
 	}
-	var pw *SkillDefinition
-	for i := range entries {
-		if entries[i].Name == "playwright-cli" {
-			pw = &entries[i]
-			break
+	skills := mustListSkills(t, a)
+	for _, name := range names {
+		if user := findSkill(t, skills, name); user.Source != "user" {
+			t.Errorf("%s resolved to %s, want user", name, user.Source)
 		}
-	}
-	if pw == nil {
-		names := make([]string, 0, len(entries))
-		for _, e := range entries {
-			names = append(names, e.Name)
+		sk := findSkill(t, skills, "ally-"+name)
+		if sk.Source != "builtin" || sk.Path != "builtin://"+sk.Name+"/SKILL.md" || sk.WhenToUse == "" {
+			t.Errorf("unexpected builtin %s: source=%q path=%q whenToUse=%q", sk.Name, sk.Source, sk.Path, sk.WhenToUse)
 		}
-		t.Fatalf("expected playwright-cli in built-in skills, got %v", names)
-	}
-	if pw.Source != "builtin" {
-		t.Fatalf("expected Source=builtin, got %q", pw.Source)
-	}
-	if pw.embeddedContent == "" {
-		t.Fatal("expected embeddedContent to be populated for built-in skill")
-	}
-	if !strings.Contains(pw.embeddedContent, "playwright-cli") {
-		t.Fatalf("expected embedded content to mention playwright-cli")
-	}
-	if !strings.HasPrefix(pw.Path, "builtin://") {
-		t.Fatalf("expected Path to start with builtin://, got %q", pw.Path)
-	}
-	if pw.WhenToUse == "" {
-		t.Fatal("expected WhenToUse to be populated from frontmatter")
 	}
 }
 
@@ -757,13 +740,13 @@ func TestReadSkillContentUsesEmbedded(t *testing.T) {
 	entries := builtinSkillEntries()
 	var pw SkillDefinition
 	for _, e := range entries {
-		if e.Name == "playwright-cli" {
+		if e.Name == "ally-playwright-cli" {
 			pw = e
 			break
 		}
 	}
 	if pw.Name == "" {
-		t.Fatal("playwright-cli not found in built-in skills")
+		t.Fatal("ally-playwright-cli not found in built-in skills")
 	}
 	// Point Path at a nonexistent disk location to prove we don't hit disk.
 	pw.Path = "/nonexistent/should/not/be/read/SKILL.md"
@@ -1085,7 +1068,7 @@ func TestBuiltinSkillLoadDir(t *testing.T) {
 		return SkillDefinition{}
 	}
 
-	script := builtin("md2other")
+	script := builtin("ally-md2other")
 	if script.WhenToUse == "" {
 		t.Fatalf("builtin skill lost its whenToUse: %+v", script)
 	}
@@ -1093,7 +1076,7 @@ func TestBuiltinSkillLoadDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(a.AppDataDir(), "builtin-skills", "md2other"); dir != want {
+	if want := filepath.Join(a.AppDataDir(), "builtin-skills", "ally-md2other"); dir != want {
 		t.Fatalf("dir = %q, want %q", dir, want)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "md2docx.py"))
@@ -1107,7 +1090,7 @@ func TestBuiltinSkillLoadDir(t *testing.T) {
 		t.Fatalf("loaded dir tree omits the script: %q", tree)
 	}
 
-	if dir, err := a.skillLoadDir(builtin("anydoc")); err != nil || dir != "" {
+	if dir, err := a.skillLoadDir(builtin("ally-anydoc")); err != nil || dir != "" {
 		t.Fatalf("a skill with only SKILL.md reported dir=%q err=%v", dir, err)
 	}
 }

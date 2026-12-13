@@ -282,6 +282,9 @@ func (a *desktop) avatarImage(pose string, now time.Time, reduced bool) ui.Image
 		if bm := a.avatarPoses[fmt.Sprintf("frame%02d", frame)]; bm != nil {
 			return bm
 		}
+		if bm := a.avatarPoses["frame00"]; bm != nil {
+			return bm
+		}
 		return nil
 	}
 	if image := a.avatarPoses[pose]; image != nil {

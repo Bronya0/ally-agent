@@ -15,8 +15,8 @@ import (
 
 func TestUnpackWritesSupportFilesOnly(t *testing.T) {
 	dir := t.TempDir()
-	dest := filepath.Join(dir, "md2other")
-	wrote, err := Unpack("md2other", dest)
+	dest := filepath.Join(dir, "ally-md2other")
+	wrote, err := Unpack("ally-md2other", dest)
 	if err != nil || !wrote {
 		t.Fatalf("unpack: wrote=%v err=%v", wrote, err)
 	}
@@ -32,24 +32,24 @@ func TestUnpackWritesSupportFilesOnly(t *testing.T) {
 		t.Fatalf("unpacked dir is not self-contained: %v", err)
 	}
 
-	if wrote, err := Unpack("anydoc", filepath.Join(dir, "anydoc")); wrote || err != nil {
+	if wrote, err := Unpack("ally-anydoc", filepath.Join(dir, "ally-anydoc")); wrote || err != nil {
 		t.Fatalf("a skill with only SKILL.md must stay embedded: wrote=%v err=%v", wrote, err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "anydoc")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "ally-anydoc")); !os.IsNotExist(err) {
 		t.Fatalf("a skill with only SKILL.md got a directory anyway: %v", err)
 	}
 }
 
 func TestUnpackRewritesChangedFilesAndSkipsIdenticalOnes(t *testing.T) {
-	dest := filepath.Join(t.TempDir(), "md2other")
-	if _, err := Unpack("md2other", dest); err != nil {
+	dest := filepath.Join(t.TempDir(), "ally-md2other")
+	if _, err := Unpack("ally-md2other", dest); err != nil {
 		t.Fatal(err)
 	}
 	script := filepath.Join(dest, "md2docx.py")
 	if err := os.WriteFile(script, []byte("stale"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Unpack("md2other", dest); err != nil {
+	if _, err := Unpack("ally-md2other", dest); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(script)
@@ -65,7 +65,7 @@ func TestUnpackRewritesChangedFilesAndSkipsIdenticalOnes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Unpack("md2other", dest); err != nil {
+	if _, err := Unpack("ally-md2other", dest); err != nil {
 		t.Fatal(err)
 	}
 	after, err := os.Stat(script)

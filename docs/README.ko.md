@@ -43,7 +43,7 @@ Ally Agent는 Go와 [MyGo](https://github.com/egoist/mygo)로 만든 가벼운 �
 ### 도구와 확장
 
 - MCP의 stdio, SSE, Streamable HTTP를 지원합니다. 폼이나 JSON으로 서버를 설정하고 새 대화에 제공할 도구를 선택합니다.
-- 작업 공간과 사용자 디렉터리의 Skills를 자동으로 찾아 본문과 참조 파일을 필요할 때 읽습니다. 전역 기억으로 프로젝트 간 지식을 저장합니다. `ally-agent`, `playwright-cli`, `anydoc`, `md2other` 등이 포함됩니다.
+- 작업 공간과 사용자 디렉터리의 Skills를 자동으로 찾아 본문과 참조 파일을 필요할 때 읽습니다. 전역 기억으로 프로젝트 간 지식을 저장합니다. `ally-agent`, `ally-playwright-cli`, `ally-anydoc`, `ally-md2other` 등이 포함됩니다.
 - 웹 페이지 수집과 HTTP API 호출에 응답 크기, 시간 제한, 리디렉션 제한, 호스트별 호출 빈도 제한을 적용합니다.
 - 채팅에서 샌드박스 HTML, Mermaid 다이어그램, 구문 강조 코드를 미리 봅니다. 다이어그램은 휠 확대·축소, 드래그 이동, 더블클릭 초기화를 지원합니다.
 - ZIP으로 JS/TS 플러그인을 설치해 사이드바 페이지를 추가합니다. 공개 호스트 API로 HTTP, 저장소, 작업 공간 접근 기능을 사용합니다.

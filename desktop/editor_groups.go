@@ -530,9 +530,6 @@ func (a *desktop) prepareWorkspacePreviewSelection(root string, file *workspaceF
 	state.PreviewGroupSet, state.PreviewFile = false, ""
 }
 
-// retainDocumentPreviews frees the parsed preview of documents no pane shows.
-// A split that shows two Word files keeps both without a re-read; a hidden tab
-// is read again when it is selected. The bound is the pane count.
 // editorGroupRegion is the view region of one editor pane, so a document switch
 // rebuilds that pane and leaves the other panes' previews mounted.
 func editorGroupRegion(root string, group int) string {
@@ -543,24 +540,52 @@ func (a *desktop) dropEditorGroupRegion(root string, group int) {
 	delete(a.viewRevisions, editorGroupRegion(root, group))
 }
 
+// Keep parsed documents only in visible panes. A tab can also become visible
+// indirectly when another tab closes or the pane layout changes.
 func (a *desktop) retainDocumentPreviews(root string) {
 	state := a.editorStates[workspaceKey(root)]
 	if state == nil {
 		return
 	}
-	shown := make(map[string]struct{}, len(state.Groups))
+	shown := make(map[string]int, len(state.Groups))
 	for _, group := range layoutGroupIDs(state.Layout) {
 		if pane := state.Groups[group]; pane != nil && pane.Active != "" {
-			shown[editorDocumentKey(pane.Active)] = struct{}{}
+			shown[editorDocumentKey(pane.Active)] = group
 		}
 	}
-	for _, file := range a.editorDocuments(root) {
-		if file.Document == nil {
+	for key, file := range a.editorDocuments(root) {
+		if workspaceFileKindForPath(file.Path) != workspaceFileDocument {
 			continue
 		}
-		if _, ok := shown[editorDocumentKey(file.Path)]; !ok {
-			file.Document = nil
+		group, visible := shown[key]
+		if !visible {
+			file.Document, file.DocumentImages = nil, nil
+			a.cancelEditorFileLoad(root, file.Path)
+		} else if a.core != nil && file.Document == nil && file.PreviewError == "" && a.editorFileLoads[editorFileLoadKey(root, file.Path)] == nil {
+			a.loadWorkspaceFile(root, file.Path, file, false, group)
 		}
+	}
+}
+
+// Restore the existing tab in place, including its scroll state. Never select
+// a pane from a background completion, even on an explicit document refresh.
+func (a *desktop) publishDocumentPreview(root string, file, loaded *workspaceFile, err error) {
+	state := a.editorStates[workspaceKey(root)]
+	if state == nil {
+		return
+	}
+	for _, group := range layoutGroupIDs(state.Layout) {
+		pane := state.Groups[group]
+		if pane == nil || a.editorDocument(root, pane.Active) != file {
+			continue
+		}
+		if err != nil {
+			file.PreviewError = err.Error()
+		} else {
+			file.Document, file.DocumentImages = loaded.Document, loaded.DocumentImages
+			file.PreviewError = ""
+		}
+		a.touchUI(editorGroupRegion(root, group))
 	}
 }
 
@@ -601,6 +626,7 @@ func (a *desktop) selectEditorDocument(root, path string, group int, add bool) {
 		a.prepareWorkspacePreviewSelection(root, nil, group)
 		state.Groups[group].Active = ""
 		delete(a.workspaceFiles, workspaceKey(root))
+		a.retainDocumentPreviews(root)
 		refresh()
 		return
 	}
@@ -610,11 +636,6 @@ func (a *desktop) selectEditorDocument(root, path string, group int, add bool) {
 	}
 	state.Groups[group].Active = file.Path
 	a.prepareWorkspacePreviewSelection(root, file, group)
-	// A document preview dropped for memory is read again now that it shows.
-	if a.core != nil && workspaceFileKindForPath(file.Path) == workspaceFileDocument && file.Document == nil &&
-		file.PreviewError == "" && a.editorFileLoads[editorFileLoadKey(root, file.Path)] == nil {
-		a.loadWorkspaceFile(root, file.Path, nil, false, group)
-	}
 	a.retainDocumentPreviews(root)
 	refresh()
 	key := workspaceKey(root)
@@ -637,6 +658,8 @@ func (a *desktop) openLoadedEditorDocument(root, path string, group int) {
 			if file := a.editorDocument(root, path); file != nil {
 				a.prepareWorkspacePreviewSelection(root, file, group)
 				state.Groups[group].Active = file.Path
+				a.retainDocumentPreviews(root)
+				a.touchUI(editorGroupRegion(root, group))
 			}
 		}
 		return

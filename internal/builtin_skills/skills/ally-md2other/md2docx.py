@@ -31,11 +31,15 @@ import argparse
 import os
 import re
 import sys
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import chain
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Optional
 from urllib.parse import unquote
+from zipfile import BadZipFile, ZipFile
 
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -52,8 +56,7 @@ from docx.text.paragraph import Paragraph
 
 # 字体族
 FONT_NAME_BODY_CN = "宋体"
-FONT_NAME_TITLE_CN = "黑体"
-FONT_NAME_SUBTITLE_CN = "黑体"
+FONT_NAME_TITLE_CN = "微软雅黑"
 FONT_NAME_QUOTE_CN = "楷体"
 FONT_NAME_TABLE_CN = "微软雅黑"
 FONT_NAME_EN = "Times New Roman"
@@ -67,9 +70,9 @@ FONT_SIZE_FOOTNOTE = Pt(9)
 
 # 正文颜色
 COLOR_BODY = RGBColor(0, 0, 0)                 # 纯黑
-COLOR_HEADING_1 = "000000"
-COLOR_HEADING_2 = "000000"
-COLOR_HEADING_3 = "000000"
+COLOR_HEADING_1 = "153457"
+COLOR_HEADING_2 = "1E507C"
+COLOR_HEADING_3 = "203B55"
 COLOR_HEADING_4 = "000000"
 COLOR_LINK = "0563C1"
 COLOR_CODE_LANG = "888888"
@@ -83,10 +86,10 @@ HEADING_CONFIG = {
         "space_after": Pt(14),
     },
     2: {
-        "size": Pt(18),
+        "size": Pt(16),
         "color": COLOR_HEADING_2,
-        "space_before": Pt(22),
-        "space_after": Pt(10),
+        "space_before": Pt(16),
+        "space_after": Pt(7),
     },
     3: {
         "size": Pt(15),
@@ -115,13 +118,12 @@ HEADING_CONFIG = {
 }
 
 # 表格配色
-TABLE_HEADER_BG = "1F4E79"
-TABLE_ROW_ODD = "FFFFFF"
-TABLE_ROW_EVEN = "F7FBFF"
+TABLE_HEADER_BG = "E4EFF8"
+TABLE_ROW_EVEN = "F5F8FB"
 
 # 引用块配色
 BLOCKQUOTE_BG = "F0F4F8"
-BLOCKQUOTE_BORDER = "4472C4"
+BLOCKQUOTE_BORDER = "427FAD"
 
 # 代码块配色
 CODE_BLOCK_BG = "F7F8FA"
@@ -131,8 +133,7 @@ CODE_BLOCK_BORDER = "D9D9D9"
 MAX_IMAGE_WIDTH = Inches(6.2)
 
 # ── 封面常量 ──
-COVER_BG_COLOR = "1F4E79"
-COVER_SUBTITLE = "技术方案说明书"
+COVER_ACCENT = "3479AF"
 
 @dataclass
 class _DocumentState:
@@ -148,8 +149,8 @@ def _state(part):
         part._md2other_state = _DocumentState()
     return part._md2other_state
 
-# 正文行距（国标固定值 28磅）
-BODY_LINE_SPACING_FIXED = Pt(28)
+# 正文行距
+BODY_LINE_SPACING_FIXED = Pt(23)
 
 
 # ═══════════════════════════════════════════════════════════
@@ -186,16 +187,21 @@ def set_paragraph_left_border(paragraph, color_hex, width_pt=3):
     p_pr.append(borders)
 
 
-def add_horizontal_line(doc):
+def add_horizontal_line(doc, color="999999", size=6):
     """添加水平分隔线"""
     p = doc.add_paragraph()
+    _bottom_rule(p, color, size)
+    return p
+
+
+def _bottom_rule(p, color, size, space=1):
     p_pr = p._element.get_or_add_pPr()
     borders = OxmlElement("w:pBdr")
     bottom = OxmlElement("w:bottom")
     bottom.set(qn("w:val"), "single")
-    bottom.set(qn("w:sz"), "6")
-    bottom.set(qn("w:space"), "1")
-    bottom.set(qn("w:color"), "999999")
+    bottom.set(qn("w:sz"), str(size))
+    bottom.set(qn("w:space"), str(space))
+    bottom.set(qn("w:color"), color)
     borders.append(bottom)
     p_pr.append(borders)
 
@@ -243,7 +249,7 @@ def _add_page_number(section):
     _set_run_font_simple(run, size=Pt(9), color="666666", font_name=FONT_NAME_BODY_CN)
 
 
-def _add_header(section, title="技术方案说明书"):
+def _add_header(section, title):
     """给 section 添加页眉（封面页不显示）"""
     header = section.header
     header.is_linked_to_previous = False
@@ -252,7 +258,8 @@ def _add_header(section, title="技术方案说明书"):
     p.paragraph_format.space_before = Pt(0)
     p.paragraph_format.space_after = Pt(0)
     run = p.add_run(title)
-    _set_run_font_simple(run, size=Pt(9), color="999999", font_name=FONT_NAME_BODY_CN)
+    _set_run_font_cn(run, FONT_NAME_TABLE_CN, size=Pt(9), color="536A7F")
+    _bottom_rule(p, "CAD8E4", 4, 5)
 
 
 # ═══════════════════════════════════════════════════════════
@@ -278,7 +285,6 @@ def _set_run_font_cn(run, cn_font, en_font=None, bold=False, italic=False,
                      strike=False, size=None, color=None):
     """同时设置中西文字体"""
     en_font = en_font or FONT_NAME_EN
-    run.font.name = en_font
     r_pr = run._element.get_or_add_rPr()
     r_fonts = r_pr.find(qn("w:rFonts"))
     if r_fonts is None:
@@ -306,7 +312,7 @@ def set_body_font(run, bold=False, italic=False, strike=False, size=None, **kwar
 
 
 def set_heading_font(run, level, size=None, italic=False, strike=False, **kwargs):
-    """标题：黑体 + 对应颜色"""
+    """标题按层级设置字号和颜色。"""
     cfg = HEADING_CONFIG.get(level, HEADING_CONFIG[4])
     _set_run_font_cn(run, FONT_NAME_TITLE_CN, bold=True, italic=italic, strike=strike,
                      size=size or cfg["size"], color=cfg["color"])
@@ -315,7 +321,7 @@ def set_heading_font(run, level, size=None, italic=False, strike=False, **kwargs
 def set_table_header_font(run, size=None, italic=False, strike=False, **kwargs):
     """表头：微软雅黑 + 粗体"""
     _set_run_font_cn(run, FONT_NAME_TABLE_CN, bold=True, italic=italic, strike=strike,
-                     size=size or FONT_SIZE_TABLE, color="000000")
+                     size=size or FONT_SIZE_TABLE, color=COLOR_HEADING_1)
 
 
 def set_table_cell_font(run, size=None, bold=False, italic=False, strike=False, **kwargs):
@@ -340,7 +346,7 @@ def set_code_font(run, size=None, **kwargs):
 def set_code_inline_font(run, size=None):
     """行内代码：Consolas + Bootstrap 风格"""
     _set_run_font_simple(run, font_name=FONT_CODE,
-                         size=size or FONT_SIZE_BODY, color="C7254E")
+                         size=size or FONT_SIZE_BODY, color="215884")
 
 
 def set_link_font(run, size=None):
@@ -523,7 +529,7 @@ def _try_insert_image(paragraph, src, alt):
             scale = min(1, width / shape.width, height / shape.height)
             shape.width = int(shape.width * scale)
             shape.height = int(shape.height * scale)
-            # 固定 28pt 行高会把图片裁掉；取消正文首行缩进。
+            # 固定行高会把图片裁掉；取消正文首行缩进。
             paragraph.paragraph_format.line_spacing = 1.0
             paragraph.paragraph_format.first_line_indent = 0
             paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -550,68 +556,26 @@ def _try_insert_image(paragraph, src, alt):
 
 def add_cover_page(doc, title):
     """生成封面页"""
-    # 用空段落占位，把标题推到页面中部
-    for _ in range(6):
-        p = doc.add_paragraph()
-        p.paragraph_format.space_before = Pt(0)
-        p.paragraph_format.space_after = Pt(0)
-        run = p.add_run("")
-        _set_run_font_simple(run, size=Pt(12))
+    section = doc.sections[-1]
+    bar = add_horizontal_line(doc, COVER_ACCENT, 28)
+    fmt = bar.paragraph_format
+    fmt.space_before, fmt.space_after = Pt(165), Pt(20)
+    fmt.right_indent = max(0, section.page_width - section.left_margin - section.right_margin - Cm(2.1))
+    fmt.keep_with_next = True
 
-    # 蓝色装饰条
-    p_bar = doc.add_paragraph()
-    p_bar.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_bar.paragraph_format.space_before = Pt(24)
-    p_bar.paragraph_format.space_after = Pt(12)
-    run_bar = p_bar.add_run("━" * 30)
-    _set_run_font_simple(run_bar, size=Pt(14), color=COVER_BG_COLOR)
-
-    # 主标题
     p_title = doc.add_paragraph()
-    p_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_title.paragraph_format.space_after = Pt(8)
-    run_title = p_title.add_run(title)
-    _set_run_font_cn(run_title, FONT_NAME_TITLE_CN, bold=True,
-                     size=Pt(28), color=COVER_BG_COLOR)
+    p_title.paragraph_format.space_after = Pt(18)
+    p_title.paragraph_format.keep_with_next = True
+    _set_run_font_cn(p_title.add_run(title), FONT_NAME_TITLE_CN, en_font="Calibri",
+                     bold=True, size=Pt(27), color=COLOR_HEADING_1)
 
-    # 副标题
-    p_sub = doc.add_paragraph()
-    p_sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_sub.paragraph_format.space_after = Pt(36)
-    run_sub = p_sub.add_run(COVER_SUBTITLE)
-    _set_run_font_cn(run_sub, FONT_NAME_SUBTITLE_CN, bold=False,
-                     size=Pt(16), color="808080")
-
-    # 蓝色装饰条
-    p_bar2 = doc.add_paragraph()
-    p_bar2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_bar2.paragraph_format.space_before = Pt(12)
-    p_bar2.paragraph_format.space_after = Pt(48)
-    run_bar2 = p_bar2.add_run("━" * 30)
-    _set_run_font_simple(run_bar2, size=Pt(14), color=COVER_BG_COLOR)
-
-    # 日期
-    p_date = doc.add_paragraph()
-    p_date.alignment = WD_ALIGN_PARAGRAPH.CENTER
     today = date.today()
-    date_str = f"{today.year}年{today.month}月{today.day}日"
-    run_date = p_date.add_run(date_str)
-    _set_run_font_simple(run_date, size=Pt(12), color="999999",
-                         font_name=FONT_NAME_BODY_CN)
-
-    _add_cover_footer(doc)
+    p_date = doc.add_paragraph()
+    run_date = p_date.add_run(f"{today.year}年{today.month}月{today.day}日")
+    _set_run_font_cn(run_date, FONT_NAME_TABLE_CN, en_font="Calibri", size=Pt(12), color="536A7F")
 
     # 封面后的分页
     doc.add_page_break()
-
-
-def _add_cover_footer(doc):
-    """封面底部免责/公司信息"""
-    p = doc.add_paragraph()
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.paragraph_format.space_before = Pt(60)
-    run = p.add_run("— 本文档仅供内部使用 —")
-    _set_run_font_simple(run, size=Pt(9), color="BBBBBB", font_name=FONT_NAME_BODY_CN)
 
 
 # ═══════════════════════════════════════════════════════════
@@ -625,8 +589,9 @@ def add_toc(doc):
     run = p_heading.add_run("目  录")
     _set_run_font_cn(run, FONT_NAME_TITLE_CN, bold=True,
                      size=Pt(16), color=COLOR_HEADING_1)
-    p_heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_heading.paragraph_format.space_after = Pt(12)
+    p_heading.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    _bottom_rule(p_heading, "CAD8E4", 5, 7)
+    p_heading.paragraph_format.space_after = Pt(18)
 
     # TOC 域
     p = doc.add_paragraph()
@@ -810,7 +775,7 @@ def _content_width(text):
     return w
 
 
-def _set_column_widths(table, headers, rows, available):
+def _column_widths(headers, rows, available):
     """按内容比例分配列宽"""
     col_count = len(headers)
     # 计算每列最大宽度
@@ -821,13 +786,7 @@ def _set_column_widths(table, headers, rows, available):
     # 加一点余量
     col_widths = [max(w + 2, 6) for w in col_widths]
     total = sum(col_widths)
-    widths = [int(available * w / total) for w in col_widths]
-    # 同时更新 tblGrid 和 tcW，避免阅读器仍按等宽网格布局。
-    for column, width in zip(table.columns, widths):
-        column.width = width
-    for row in table.rows:
-        for cell, width in zip(row.cells, widths):
-            cell.width = width
+    return [int(available * w / total) for w in col_widths]
 
 
 def add_table(doc, headers, rows, aligns=None, footnotes=None):
@@ -837,35 +796,46 @@ def add_table(doc, headers, rows, aligns=None, footnotes=None):
     aligns = aligns or [None] * col_count
     table = doc.add_table(rows=1 + len(rows), cols=col_count)
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    table.style = "Table Grid"
+    borders = OxmlElement("w:tblBorders")
+    for edge in ("top", "bottom", "insideH", "insideV"):
+        rule = OxmlElement(f"w:{edge}")
+        rule.set(qn("w:val"), "single")
+        rule.set(qn("w:sz"), "4")
+        rule.set(qn("w:color"), "CAD9E5")
+        borders.append(rule)
+    table._tbl.tblPr.insert_element_before(borders, "w:tblLook")
     table.autofit = False
 
     # 智能列宽：按内容长度分配
     section = doc.sections[-1]
-    _set_column_widths(table, headers, rows,
-                       section.page_width - section.left_margin - section.right_margin)
+    widths = _column_widths(headers, rows,
+                            section.page_width - section.left_margin - section.right_margin)
+    for column, width in zip(table.columns, widths):
+        column.width = width
 
-    # 表头：没写对齐时统一居中
-    for c_idx, (cell, h) in enumerate(zip(table.rows[0].cells, headers)):
-        cell.paragraphs[0].clear()
-        add_inline_runs(cell.paragraphs[0], h, base_size=FONT_SIZE_TABLE,
-                        base_bold=True, footnotes=footnotes, context="table_header")
-        cell.paragraphs[0].alignment = (aligns[c_idx] if c_idx < len(aligns)
-                                       and aligns[c_idx] is not None
-                                       else WD_ALIGN_PARAGRAPH.CENTER)
-        cell.paragraphs[0].paragraph_format.space_before = Pt(2)
-        cell.paragraphs[0].paragraph_format.space_after = Pt(2)
-
-    # 数据行
-    for table_row, row in zip(list(table.rows)[1:], rows):
-        for c_idx, cell in enumerate(table_row.cells):
-            val = row[c_idx] if c_idx < len(row) else ""
-            cell.paragraphs[0].clear()
-            add_inline_runs(cell.paragraphs[0], val, base_size=FONT_SIZE_TABLE,
-                            footnotes=footnotes, context="table")
-            cell.paragraphs[0].alignment = aligns[c_idx] if c_idx < len(aligns) else None
-            cell.paragraphs[0].paragraph_format.space_before = Pt(2)
-            cell.paragraphs[0].paragraph_format.space_after = Pt(2)
+    # 新建单元格已含空段落。一次遍历同时设置列宽与内容，保留首格文字作表注。
+    for index, (table_row, values) in enumerate(zip(table.rows, chain([headers], rows))):
+        header = index == 0
+        if header:
+            table_row._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+        for col, cell in enumerate(table_row.cells):
+            cell.width = widths[col]
+            if index % 2 == 0:
+                set_cell_shading(cell, TABLE_HEADER_BG if header else TABLE_ROW_EVEN)
+            paragraph = cell.paragraphs[0]
+            if col < len(values) and values[col]:
+                add_inline_runs(paragraph, values[col], base_size=FONT_SIZE_TABLE,
+                                base_bold=header, footnotes=footnotes,
+                                context="table_header" if header else "table")
+            align = aligns[col] if col < len(aligns) else None
+            if align is not None:
+                paragraph.alignment = align
+            elif header:
+                paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            fmt = paragraph.paragraph_format
+            fmt.space_before = fmt.space_after = Pt(5)
+            if header and col == 0:
+                caption_title = paragraph.text
 
     # 表号 + 表注（取第一列标题作为表名）
     state = _state(doc.part)
@@ -874,7 +844,7 @@ def add_table(doc, headers, rows, aligns=None, footnotes=None):
     cap_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     cap_p.paragraph_format.space_before = Pt(4)
     cap_p.paragraph_format.space_after = Pt(8)
-    caption_text = f"表{state.table_counter} {table.cell(0, 0).text}"
+    caption_text = f"表{state.table_counter} {caption_title}"
     run = cap_p.add_run(caption_text)
     _set_run_font_simple(run, size=Pt(9), color="666666", font_name=FONT_NAME_BODY_CN)
 
@@ -974,9 +944,10 @@ def _add_quote_paragraph(doc, text, footnotes=None, bold=False):
     p = doc.add_paragraph()
     p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
     p.paragraph_format.line_spacing = BODY_LINE_SPACING_FIXED
-    p.paragraph_format.left_indent = Cm(0.3)
-    p.paragraph_format.space_before = Pt(0)
-    p.paragraph_format.space_after = Pt(0)
+    p.paragraph_format.left_indent = Cm(0.45)
+    p.paragraph_format.right_indent = Cm(0.25)
+    p.paragraph_format.space_before = Pt(3)
+    p.paragraph_format.space_after = Pt(5)
     set_paragraph_shading(p, BLOCKQUOTE_BG)
     set_paragraph_left_border(p, BLOCKQUOTE_BORDER, width_pt=2)
     add_inline_runs(p, text, base_size=FONT_SIZE_BODY, base_bold=bold,
@@ -1010,6 +981,7 @@ def add_list_item(doc, text, level=0, ordered=False, number=1, footnotes=None,
         p.paragraph_format.space_after = Pt(2)
         p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
         add_inline_runs(p, text, footnotes=footnotes, context=context)
+    p.paragraph_format.line_spacing = 1.3
     if quote:
         set_paragraph_shading(p, BLOCKQUOTE_BG)
         set_paragraph_left_border(p, BLOCKQUOTE_BORDER, width_pt=2)
@@ -1040,7 +1012,7 @@ def _assign_list_levels(indents):
 
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:\s+(.*)|\s*)$")
-_LIST = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+")
+_LIST = re.compile(r"^\s*(?:[-*+]|(\d+)[.)])\s+(.*)")
 _RULE = re.compile(r"^(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$")
 
 
@@ -1093,15 +1065,15 @@ def _strip_front_matter(lines, max_lines=40):
     return lines
 
 
-def _starts_block(lines, i):
+def _starts_block(lines, i, *, in_table=False):
     line = lines[i]
     stripped = line.strip()
     return bool(_FENCE.match(line) or _HEADING.match(line)
                 or stripped.startswith(('>', '<!--'))
                 or _RULE.fullmatch(stripped) or _LIST.match(line)
                 or re.match(r'^\[\^[\w-]+\]:', stripped)
-                or _table_header(lines, i) is not None
-                or (i + 1 < len(lines) and stripped
+                or (not in_table and _table_header(lines, i) is not None)
+                or (not in_table and i + 1 < len(lines) and stripped
                     and re.fullmatch(r'(?:={3,}|-{3,})', lines[i + 1].strip())))
 
 
@@ -1123,6 +1095,25 @@ def parse_md(md_text):
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
+
+        # 缩进代码块（4 空格或 Tab）；前面的段落或列表会先吃掉续行，能走到这里就是块首。
+        if stripped and line.startswith(("    ", "\t")):
+            code_lines = []
+            while i < len(lines):
+                current = lines[i]
+                if current.startswith("\t"):
+                    code_lines.append(current[1:])
+                elif current.startswith("    "):
+                    code_lines.append(current[4:])
+                elif not current.strip():
+                    code_lines.append("")
+                else:
+                    break
+                i += 1
+            while code_lines and not code_lines[-1].strip():
+                code_lines.pop()
+            blocks.append(("code", "\n".join(code_lines), ""))
+            continue
 
         # 块注释后的可见内容仍需处理。
         if stripped.startswith("<!--"):
@@ -1189,7 +1180,7 @@ def parse_md(md_text):
             i += 2
             rows = []
             while (i < len(lines) and lines[i].strip() and "|" in lines[i]
-                   and not _starts_block(lines, i)):
+                   and not _starts_block(lines, i, in_table=True)):
                 rows.append(_split_table_row(lines[i]))
                 i += 1
             blocks.append(("table", headers, rows, aligns))
@@ -1204,72 +1195,38 @@ def parse_md(md_text):
         # 引用块整体重新解析，里面的列表、代码、表格按原样保留。
         if stripped.startswith(">"):
             quote_lines = []
-            while i < len(lines) and lines[i].strip().startswith(">"):
-                quote_lines.append(re.sub(r'^> ?', '', lines[i].strip()))
+            while i < len(lines) and lines[i].lstrip().startswith('>'):
+                quote_lines.append(re.sub(r'^> ?', '', lines[i].lstrip()))
                 i += 1
-            blocks.append(("blockquote", parse_md("\n".join(quote_lines))[0]))
+            quoted, notes = parse_md("\n".join(quote_lines))
+            footnotes.update(notes)
+            blocks.append(("blockquote", quoted))
             continue
 
-        # 有序列表
-        ol_m = re.match(r"^(\s*)(\d+)[.)]\s+(.*)", line)
-        if ol_m:
+        # 相邻的有序和无序项共用缩进栈，换标记时只切换输出块。
+        if _LIST.match(line):
             raw_items = []
             while i < len(lines):
-                ol_line = re.match(r"^(\s*)(\d+)[.)]\s+(.*)", lines[i])
-                if ol_line:
-                    raw_items.append((_list_indent(lines[i]), int(ol_line.group(2)),
-                                      ol_line.group(3).strip()))
-                    i += 1
-                elif (lines[i].startswith(("  ", "	")) and raw_items
+                item = _LIST.match(lines[i])
+                if item and not _RULE.fullmatch(lines[i].strip()):
+                    number, text = item.groups()
+                    raw_items.append((_list_indent(lines[i]), number, text.strip()))
+                elif (lines[i].startswith(("  ", "\t")) and raw_items
                       and not _starts_block(lines, i)):
-                    prev = raw_items[-1]
-                    raw_items[-1] = (prev[0], prev[1], prev[2] + " " + lines[i].strip())
-                    i += 1
-                else:
-                    break
-            levels = _assign_list_levels([indent for indent, _, _ in raw_items])
-            blocks.append(("ordered_list", [(lvl, num, text) for lvl, (_, num, text)
-                                            in zip(levels, raw_items)]))
-            continue
-
-        # 无序列表
-        ul_m = re.match(r"^(\s*)[-*+]\s+(.*)", line)
-        if ul_m:
-            raw_items = []
-            while i < len(lines):
-                ul_line = re.match(r"^(\s*)[-*+]\s+(.*)", lines[i])
-                if ul_line:
-                    raw_items.append((_list_indent(lines[i]), ul_line.group(2).strip()))
-                    i += 1
-                elif (lines[i].startswith(("  ", "	")) and raw_items
-                      and not _starts_block(lines, i)):
-                    prev = raw_items[-1]
-                    raw_items[-1] = (prev[0], prev[1] + " " + lines[i].strip())
-                    i += 1
-                else:
-                    break
-            levels = _assign_list_levels([indent for indent, _ in raw_items])
-            blocks.append(("unordered_list", [(lvl, text) for lvl, (_, text)
-                                              in zip(levels, raw_items)]))
-            continue
-
-        # 缩进代码块（4 空格或 Tab）；前面的段落或列表会先吃掉续行，能走到这里就是块首。
-        if line.startswith(("    ", "\t")):
-            code_lines = []
-            while i < len(lines):
-                current = lines[i]
-                if current.startswith("\t"):
-                    code_lines.append(current[1:])
-                elif current.startswith("    "):
-                    code_lines.append(current[4:])
-                elif not current.strip():
-                    code_lines.append("")
+                    indent, number, text = raw_items[-1]
+                    raw_items[-1] = (indent, number, text + " " + lines[i].strip())
                 else:
                     break
                 i += 1
-            while code_lines and not code_lines[-1].strip():
-                code_lines.pop()
-            blocks.append(("code", "\n".join(code_lines), ""))
+            levels = _assign_list_levels(indent for indent, _, _ in raw_items)
+            previous = None
+            for level, (_, number, text) in zip(levels, raw_items):
+                kind = "ordered_list" if number else "unordered_list"
+                if kind != previous:
+                    items = []
+                    blocks.append((kind, items))
+                    previous = kind
+                items.append((level, int(number), text) if number else (level, text))
             continue
 
         # 普通文本；行尾两个空格或反斜杠转为硬换行。
@@ -1297,7 +1254,7 @@ def parse_md(md_text):
 
 
 def build_docx(blocks, footnotes, with_cover=False, with_numbering=False,
-               with_header=False, with_footer=False, base_dir=None):
+               with_header=False, with_footer=False, base_dir=None, fallback_title="文档"):
     doc = Document()
     if base_dir is not None:
         _state(doc.part).base_dir = Path(base_dir).resolve()
@@ -1311,15 +1268,11 @@ def build_docx(blocks, footnotes, with_cover=False, with_numbering=False,
     section.left_margin = Cm(3.17)
     section.right_margin = Cm(3.17)
 
-    # 获取文档标题（第一个 h1）
-    doc_title = None
-    for b in blocks:
-        if b[0] == "heading" and b[1] == 1:
-            doc_title = b[2]
-            break
-
-    # ── 自动封面（可选，--cover 参数开启）──
-    if with_cover and doc_title:
+    # 无一级标题时优先沿用正文标题，再回退到输入文件名。
+    headings = [b for b in blocks if b[0] == "heading" and b[2]]
+    doc_title = next((b[2] for b in headings if b[1] == 1),
+                     headings[0][2] if headings else fallback_title)
+    if with_cover:
         # 封面页使用独立的第一页页眉
         section.different_first_page_header_footer = True
         add_cover_page(doc, doc_title)
@@ -1327,7 +1280,7 @@ def build_docx(blocks, footnotes, with_cover=False, with_numbering=False,
 
     # ── 页眉（可选，--header 参数开启）──
     if with_header:
-        _add_header(section, title=doc_title or COVER_SUBTITLE)
+        _add_header(section, title=doc_title)
 
     # ── 页脚页码（可选，--footer 参数开启）──
     if with_footer:
@@ -1453,13 +1406,21 @@ def main():
         doc = build_docx(blocks, footnotes, with_cover=args.cover,
                          with_numbering=args.numbering,
                          with_header=args.header, with_footer=args.footer,
-                         base_dir=input_path.resolve().parent)
+                         base_dir=input_path.resolve().parent, fallback_title=input_path.stem)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        doc.save(str(output_path))
-    except (OSError, UnicodeError, ValueError) as exc:
+        # 在同一文件系统写完再替换。显式管理文件句柄，写入异常时也可清理临时文件。
+        with TemporaryDirectory(dir=output_path.parent) as staging:
+            pending = Path(staging) / "output.docx"
+            with pending.open("wb") as stream:
+                doc.save(stream)
+            with ZipFile(pending) as archive:
+                if "word/document.xml" not in archive.namelist():
+                    raise ValueError("生成的 DOCX 缺少正文")
+            pending.replace(output_path)
+    except (OSError, ValueError, BadZipFile) as exc:
         print(f"错误: 转换失败: {exc}", file=sys.stderr)
         return 1
-    print(f"✓ 已生成: {output_path}")
+    print(f"已生成: {output_path}")
 
     # ── 可选：转 PDF（通过 WPS COM 接口）──
     if args.pdf:
@@ -1470,38 +1431,34 @@ def main():
 
 def _convert_to_pdf(docx_path):
     """独立 WPS 实例导出 PDF；无论在哪一步失败都释放 COM 资源。"""
-    pdf_path = str(Path(docx_path).with_suffix(".pdf"))
-    app = doc = None
-    success = False
+    pdf_path = Path(docx_path).with_suffix(".pdf")
     try:
         import win32com.client
-        app = win32com.client.DispatchEx("Kwps.Application")
-        app.Visible = False
-        doc = app.Documents.Open(os.path.abspath(docx_path))
-        # PDF 无法由读者更新域，导出前须展开目录及页码。
-        doc.Fields.Update()
-        doc.ExportAsFixedFormat(os.path.abspath(pdf_path), 17)  # 17 = wdExportFormatPDF
-        success = True
-    except Exception as e:
-        print(f"⚠ PDF 转换失败: {e}", file=sys.stderr)
-        print("  请确认已安装 WPS Office 且版本支持 COM 自动化", file=sys.stderr)
-    finally:
-        if doc is not None:
-            try:
-                doc.Close(False)
-            except Exception as exc:
-                print(f"警告: WPS 文档关闭失败: {exc}", file=sys.stderr)
-                success = False
-        if app is not None:
-            try:
-                app.Quit()
-            except Exception as exc:
-                print(f"警告: WPS 退出失败: {exc}", file=sys.stderr)
-                success = False
-    if success:
-        print(f"✓ 已生成: {pdf_path}")
-    return success
+        with TemporaryDirectory(dir=pdf_path.parent) as staging:
+            pending = Path(staging).absolute() / "output.pdf"
+            with ExitStack() as cleanup:
+                app = win32com.client.DispatchEx("Kwps.Application")
+                cleanup.callback(app.Quit)
+                app.Visible = False
+                doc = app.Documents.Open(os.path.abspath(docx_path))
+                cleanup.callback(doc.Close, False)
+                doc.Fields.Update()
+                doc.ExportAsFixedFormat(str(pending), 17)  # wdExportFormatPDF
+            # 只检查本次导出的文件，避免误认旧 PDF 或尚未写完的文件。
+            with pending.open("rb") as stream:
+                if stream.read(5) != b"%PDF-":
+                    raise ValueError("导出文件缺少 PDF 文件头")
+                stream.seek(max(0, pending.stat().st_size - 1024))
+                if not stream.read().rstrip().endswith(b"%%EOF"):
+                    raise ValueError("PDF 导出不完整")
+            pending.replace(pdf_path)
+    except Exception as exc:
+        print(f"PDF 转换失败: {exc}", file=sys.stderr)
+        return False
+    print(f"已生成: {pdf_path}")
+    return True
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")
     sys.exit(main())

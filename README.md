@@ -43,7 +43,7 @@ Ally Agent 是一款轻量的原生桌面 AI 编程助手，使用 Go 与 [MyGo]
 ### 工具与扩展
 
 - MCP 支持 stdio、SSE 和 Streamable HTTP，可通过表单或原始 JSON 配置，并选择向新会话开放的工具。
-- 自动发现工作区与用户目录下的 Skills，按需加载技能和引用文件；通过全局记忆保存跨项目知识。内置 `ally-agent`、`playwright-cli`、`anydoc`、`md2other` 等技能。
+- 自动发现工作区与用户目录下的 Skills，按需加载技能和引用文件；通过全局记忆保存跨项目知识。内置 `ally-agent`、`ally-playwright-cli`、`ally-anydoc`、`ally-md2other` 等技能。
 - 支持网页抓取与 HTTP API 调用，带响应大小上限、超时、重定向限制和每主机限速。
 - 在聊天中预览沙箱 HTML、Mermaid 图表和高亮代码块；图表支持滚轮缩放、拖拽平移与双击复位。
 - 导入一个 zip 即可安装 JS/TS 插件，在侧栏添加工具页面；通过公开宿主 API 使用 HTTP、存储和工作区访问能力。

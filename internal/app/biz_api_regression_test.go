@@ -279,3 +279,15 @@ func TestAPIResultKeepsConcurrentTurnAndHistoryTogether(t *testing.T) {
 		}
 	}
 }
+
+func TestAPINoArgumentActionsValidateBodies(t *testing.T) {
+	h := newIsolatedChatTestApp(t).apiMux()
+	for _, target := range []struct{ method, path string }{{"POST", "/api/v1/sessions/missing/cancel"}, {"DELETE", "/api/v1/tasks/missing"}} {
+		for _, body := range []string{"null", "[]", "{} {}", `{"unknown":true}`} {
+			rec, _ := apiRequest(t, h, target.method, target.path, "", body)
+			if rec.Code != 400 {
+				t.Fatalf("%s %s accepted %s: %d", target.method, target.path, body, rec.Code)
+			}
+		}
+	}
+}

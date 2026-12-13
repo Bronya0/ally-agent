@@ -367,6 +367,12 @@ func TestHeadlessAuthenticatedShutdown(t *testing.T) {
 		t.Fatal("unauthenticated shutdown")
 	default:
 	}
+	for _, body := range []string{"null", "[]", "{} {}", `{"unknown":true}`} {
+		invalid, _ := apiRequest(t, handler, "POST", "/api/v1/shutdown", "secret", body)
+		if invalid.Code != 400 || ctx.Err() != nil {
+			t.Fatalf("bad shutdown body %s: status=%d stopped=%v", body, invalid.Code, ctx.Err())
+		}
+	}
 	rec, payload := apiRequest(t, handler, "POST", "/api/v1/shutdown", "secret", "")
 	apiRequireOK(t, rec, payload)
 	select {

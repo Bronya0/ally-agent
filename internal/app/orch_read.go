@@ -671,11 +671,11 @@ func (a *App) loadReadFileSnapshot(cfg ConfigState, req ReadFileRequest) (readFi
 	}
 	// Office/PDF documents are deliberately not parsed by the read tool. Fail
 	// fast with a coded, actionable error so the model converts the file to
-	// Markdown with the anydoc skill and reads the converted output instead of
+	// Markdown with the ally-anydoc skill and reads the converted output instead of
 	// receiving a generic E_BINARY_FILE failure.
 	if documentExtensionInRead(path) {
 		return nil, codedToolError("E_DOCUMENT_UNSUPPORTED",
-			fmt.Errorf("%s is an office/PDF document; read only supports plain text files. Convert it to Markdown first: load the anydoc skill (e.g. npx -y @firecrawl/anydoc %s -o converted.md), then read converted.md", filepath.Base(path), filepath.Base(path)))
+			fmt.Errorf("%s is an office/PDF document; read only supports plain text files. Convert it to Markdown first: load the ally-anydoc skill (e.g. npx -y @firecrawl/anydoc %s -o converted.md), then read converted.md", filepath.Base(path), filepath.Base(path)))
 	}
 	data, info, err := readTextFile(path)
 	if err != nil {
@@ -756,7 +756,7 @@ func formatTextReadResult(path, text, ending, sha256Hex string, size int64, req 
 
 // documentExtensionInRead reports whether path looks like an office/PDF
 // document the read tool deliberately does not parse. Reading one returns a
-// coded E_DOCUMENT_UNSUPPORTED error pointing at the anydoc skill instead of a
+// coded E_DOCUMENT_UNSUPPORTED error pointing at the ally-anydoc skill instead of a
 // generic binary-file failure.
 func documentExtensionInRead(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
