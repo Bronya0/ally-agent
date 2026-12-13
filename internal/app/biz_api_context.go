@@ -15,13 +15,14 @@ import (
 // A short optimistic read keeps history and run state from different turns
 // out of one response without holding the Agent mutex over disk IO.
 type apiSessionRead struct {
-	runID           string
-	outcome         sessionRunOutcome
-	compacting      bool
-	history         *historyCacheState
-	revision        uint64
-	queued          int
-	model, provider string
+	runID                    string
+	outcome                  sessionRunOutcome
+	compacting               bool
+	changing                 bool
+	history                  *historyCacheState
+	revision                 uint64
+	queued                   int
+	model, provider, modelID string
 }
 
 func (a *App) apiSessionReadState(id string) apiSessionRead {
@@ -33,10 +34,11 @@ func (a *App) apiSessionReadState(id string) apiSessionRead {
 		revision = history.revision
 	}
 	_, compacting := a.compactingSessions[id]
+	_, changing := a.sessionMutations[id]
 	runID := a.activeRunForSession(id)
 	queued := len(a.runInputs[runID])
 	model := a.sessionModelConfigs[id]
-	return apiSessionRead{runID: runID, outcome: a.sessionRunOutcomes[id], compacting: compacting, history: history, revision: revision, queued: queued, model: model.model, provider: model.providerName}
+	return apiSessionRead{changing: changing, runID: runID, outcome: a.sessionRunOutcomes[id], compacting: compacting, history: history, revision: revision, queued: queued, model: model.model, provider: model.providerName, modelID: model.modelID}
 }
 
 func (a *App) apiStableSessionSnapshot(w http.ResponseWriter, id string) (SessionSnapshot, apiSessionRead, bool) {
@@ -88,10 +90,6 @@ func (a *App) apiHandleSessionUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runID := strings.TrimSpace(r.URL.Query().Get("runId"))
-	if r.URL.Query().Has("runId") && (runID == "" || len(runID) > 256) {
-		apiWriteError(w, http.StatusBadRequest, "runId must be non-empty and at most 256 bytes")
-		return
-	}
 	a.stats.drainQueue()
 	var sessionRecords, runRecords []statsRecord
 	cutoff := time.Now().AddDate(0, 0, -(statsRetentionDays - 1)).Format("2006-01-02")

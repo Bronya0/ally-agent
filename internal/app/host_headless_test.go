@@ -188,7 +188,7 @@ func TestHeadlessAPIConcurrentRunsShutdownAndPersistence(t *testing.T) {
 		rec, payload = apiRequest(t, handler, "POST", "/api/v1/sessions", "secret", "{}")
 		id := apiRequireOK(t, rec, payload)["id"].(string)
 		sessions = append(sessions, id)
-		rec, payload = apiRequest(t, handler, "POST", "/api/v1/sessions/"+id+"/messages", "secret", `{"message":"persist this task","modelIndex":0}`)
+		rec, payload = apiRequest(t, handler, "POST", "/api/v1/sessions/"+id+"/messages", "secret", `{"message":"persist this task","modelId":"`+presetID(a.config.Models[0])+`"}`)
 		apiRequireOK(t, rec, payload)
 	}
 	manager, err := a.scheduledTaskManager()

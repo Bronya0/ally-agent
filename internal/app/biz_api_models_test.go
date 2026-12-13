@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
@@ -35,18 +34,19 @@ func TestAPIModelsPatchPreservesRedactedAndOmittedFields(t *testing.T) {
 	}
 	entry := data["models"].([]any)[0].(map[string]any)
 	entry["displayName"] = "Renamed"
-	body, err := json.Marshal(map[string]any{"index": 0, "model": entry})
+	body, err := json.Marshal(map[string]any{"modelId": entry["modelId"], "model": entry})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec, payload = apiRequest(t, h, "POST", "/api/v1/models", "", string(body))
 	apiRequireOK(t, rec, payload)
 	original.DisplayName = "Renamed"
+	original.ModelID = entry["modelId"].(string)
 	if !reflect.DeepEqual(a.config.Models[0], original) {
 		t.Fatal("redacted round trip changed omitted fields or credentials")
 	}
 	for _, tokenParam := range []string{"max_completion_tokens", "auto", "max_tokens", "omit"} {
-		body, _ := json.Marshal(map[string]any{"index": 0, "model": map[string]any{"tokenParam": tokenParam, "maxTokens": 0, "visionCapable": false}})
+		body, _ := json.Marshal(map[string]any{"modelId": entry["modelId"], "model": map[string]any{"tokenParam": tokenParam, "maxTokens": 0, "visionCapable": false}})
 		rec, payload = apiRequest(t, h, "POST", "/api/v1/models", "", string(body))
 		apiRequireOK(t, rec, payload)
 		model := a.config.Models[0]
@@ -83,7 +83,7 @@ func TestAPIModelsExplicitCredentialsAndCollections(t *testing.T) {
 		t.Run(tc.patch, func(t *testing.T) {
 			a := newIsolatedChatTestApp(t)
 			a.config.Models = []ModelConfig{{ProviderName: "p", Model: "m", APIKey: "old", APIKeys: []string{"old", "backup-old"}, CustomHeaders: map[string]string{"X-Old": "value"}}}
-			rec, payload := apiRequest(t, apiModelsTestHandler(a), "POST", "/api/v1/models", "", `{"index":0,"model":`+tc.patch+`}`)
+			rec, payload := apiRequest(t, apiModelsTestHandler(a), "POST", "/api/v1/models", "", `{"modelId":"`+presetID(a.config.Models[0])+`","model":`+tc.patch+`}`)
 			apiRequireOK(t, rec, payload)
 			m := a.config.Models[0]
 			if !reflect.DeepEqual(m.APIKeys, tc.keys) || !reflect.DeepEqual(m.CustomHeaders, tc.headers) {
@@ -110,7 +110,7 @@ func TestAPIModelsDuplicateIdentityAndOAuthState(t *testing.T) {
 	before := cloneConfig(a.config)
 	for _, body := range []string{
 		`{"model":{"providerName":"another label","authType":"chatgpt_oauth","oauthAccountId":"one","model":" SAME "}}`,
-		`{"index":1,"model":{"oauthAccountId":"one"}}`,
+		`{"modelId":"` + presetID(a.config.Models[1]) + `","model":{"oauthAccountId":"one"}}`,
 	} {
 		rec, _ := apiRequest(t, h, "POST", "/api/v1/models", "", body)
 		if rec.Code != http.StatusConflict {
@@ -120,9 +120,9 @@ func TestAPIModelsDuplicateIdentityAndOAuthState(t *testing.T) {
 			t.Fatal("duplicate changed configuration")
 		}
 	}
-	rec, payload := apiRequest(t, h, "POST", "/api/v1/models/activate", "", `{"index":1}`)
+	rec, payload := apiRequest(t, h, "POST", "/api/v1/models/activate", "", `{"modelId":"`+presetID(a.config.Models[1])+`"}`)
 	apiRequireOK(t, rec, payload)
-	rec, payload = apiRequest(t, h, "POST", "/api/v1/models", "", `{"index":1,"model":{"model":"renamed","displayName":"Second"}}`)
+	rec, payload = apiRequest(t, h, "POST", "/api/v1/models", "", `{"modelId":"`+presetID(a.config.Models[1])+`","model":{"model":"renamed","displayName":"Second"}}`)
 	apiRequireOK(t, rec, payload)
 	if a.config.LastUsedModel.OAuthAccountID != "two" || a.config.LastUsedModel.Model != "renamed" {
 		t.Fatal("active OAuth identity lost")
@@ -151,25 +151,25 @@ func TestAPIModelsDuplicateIdentityAndOAuthState(t *testing.T) {
 	}
 }
 
-func TestAPIModelsDeleteActiveAndInvalidIndices(t *testing.T) {
+func TestAPIModelsDeleteActiveAndInvalidIDs(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	h := apiModelsTestHandler(a)
 	a.config.Models = []ModelConfig{{ProviderName: "p", Model: "same", AuthType: authChatGPTOAuth, OAuthAccountID: "one"}, {ProviderName: "p", Model: "same", AuthType: authChatGPTOAuth, OAuthAccountID: "two"}}
-	rec, payload := apiRequest(t, h, "POST", "/api/v1/models/activate", "", `{"index":1}`)
+	rec, payload := apiRequest(t, h, "POST", "/api/v1/models/activate", "", `{"modelId":"`+presetID(a.config.Models[1])+`"}`)
 	apiRequireOK(t, rec, payload)
 	before := cloneConfig(a.config)
-	for _, index := range []string{"-1", "bad", "2"} {
-		rec, _ := apiRequest(t, h, "DELETE", "/api/v1/models/"+index, "", "")
-		if rec.Code != http.StatusBadRequest || !reflect.DeepEqual(before, a.config) {
+	for _, id := range []string{"0", "bad", "2"} {
+		rec, _ := apiRequest(t, h, "DELETE", "/api/v1/models/"+id, "", "")
+		if rec.Code != http.StatusNotFound || !reflect.DeepEqual(before, a.config) {
 			t.Fatal("invalid deletion changed configuration or status")
 		}
 	}
-	rec, payload = apiRequest(t, h, "DELETE", "/api/v1/models/0", "", "")
+	rec, payload = apiRequest(t, h, "DELETE", "/api/v1/models/"+presetID(a.config.Models[0]), "", "")
 	apiRequireOK(t, rec, payload)
 	if len(a.config.Models) != 1 || a.config.LastUsedModel == nil || a.config.LastUsedModel.OAuthAccountID != "two" {
 		t.Fatal("deleting other OAuth account changed active identity")
 	}
-	rec, payload = apiRequest(t, h, "DELETE", "/api/v1/models/0", "", "")
+	rec, payload = apiRequest(t, h, "DELETE", "/api/v1/models/"+presetID(a.config.Models[0]), "", "")
 	apiRequireOK(t, rec, payload)
 	if len(a.config.Models) != 0 || a.config.LastUsedModel != nil || expandLastUsedModel(a.config).Model != "" {
 		t.Fatal("active deletion left dangling model")
@@ -213,7 +213,7 @@ func TestAPIModelsRejectAlternateCasingAndUnknownFields(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rec, _ := apiRequest(t, apiModelsTestHandler(a), "POST", "/api/v1/models", "", `{"index":0,"model":`+patch+`}`)
+			rec, _ := apiRequest(t, apiModelsTestHandler(a), "POST", "/api/v1/models", "", `{"modelId":"`+presetID(a.config.Models[0])+`","model":`+patch+`}`)
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("rejected patch status = %d", rec.Code)
 			}
@@ -236,57 +236,73 @@ func TestAPIModelsRejectAlternateCasingAndUnknownFields(t *testing.T) {
 	}
 }
 
-func TestAPIModelMutationsValidateSelection(t *testing.T) {
+func TestAPIStableModelID(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
-	a.config.Models = []ModelConfig{{ProviderName: "p", Model: "one"}, {ProviderName: "p", Model: "two"}}
-	handler := apiModelsTestHandler(a)
-	stale := modelIdentityToken(a.config.Models[0])
-	a.config.Models = a.config.Models[1:]
+	h := a.apiMux()
+	call := func(method, path, body string) map[string]any {
+		t.Helper()
+		rec, payload := apiRequest(t, h, method, "/api/v1/models"+path, "", body)
+		return apiRequireOK(t, rec, payload)
+	}
+	// Legacy configurations have no local ID until their first write.
+	a.config.Models = []ModelConfig{{ProviderName: "other", Model: "same"}, {ProviderName: "target", Model: "same"}}
+	models := call("GET", "", "")["models"].([]any)
+	old := models[0].(map[string]any)["modelId"].(string)
+	entry := models[1].(map[string]any)
+	id := entry["modelId"].(string)
+	if id == "" || id == old || entry["index"] != nil || entry["identity"] != nil {
+		t.Fatal(entry)
+	}
+	a.config.Models[0], a.config.Models[1] = a.config.Models[1], a.config.Models[0]
+	if deleted := call("DELETE", "/"+old, "")["deleted"]; deleted != old {
+		t.Fatal(deleted)
+	}
+	if got := call("POST", "", fmt.Sprintf(`{"modelId":%q,"model":{"model":"renamed","modelId":"ignore","maxTokens":23}}`, id)); got["modelId"] != id {
+		t.Fatal(got)
+	}
+	data, err := os.ReadFile(a.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disk ConfigState
+	if err := json.Unmarshal(data, &disk); err != nil {
+		t.Fatal(err)
+	}
+	a.config = loadedConfig(disk)
+	cfg, err := a.apiModelConfig(apiModelID(id))
+	if err != nil || cfg.ProviderName != "target" || cfg.Model != "renamed" || cfg.MaxTokens != 23 {
+		t.Fatalf("wrong preset after reload: %s %s %v", cfg.ProviderName, cfg.Model, err)
+	}
+	previous := identityOfModel(a.config.Models[0])
+	if err := a.SaveNativeModel(ModelConfig{ProviderName: "target", Model: "desktop"}, &previous); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.ImportNativeModels([]ModelConfig{{ProviderName: "target", Model: "desktop", ModelID: "foreign"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("GET", "", "")["models"].([]any)[0].(map[string]any); got["modelId"] != id || got["model"] != "desktop" {
+		t.Fatal(got)
+	}
+	call("DELETE", "/"+id, "")
+	created := call("POST", "", `{"model":{"providerName":"target","model":"desktop","modelId":"ignore"}}`)
+	if created["modelId"] == id || created["modelId"] == "ignore" {
+		t.Fatal(created)
+	}
 	before := cloneConfig(a.config)
-	for _, selection := range []struct {
-		name, identity string
-		index, status  int
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
 	}{
-		{"stale", stale, 0, http.StatusConflict},
-		{"missing", "", 0, http.StatusConflict},
-		{"negative", stale, -1, http.StatusBadRequest},
-		{"out of bounds", stale, 1, http.StatusBadRequest},
+		{"DELETE", "/" + id, "", 404},
+		{"POST", "", fmt.Sprintf(`{"modelId":%q,"model":{"displayName":"wrong"}}`, id), 404},
+		{"POST", "/activate", fmt.Sprintf(`{"modelId":%q}`, id), 404},
+		{"POST", "", `{"modelId":null,"model":{"model":"wrong"}}`, 400},
+		{"POST", "", `{"modelId":"","model":{"model":"wrong"}}`, 400},
+		{"POST", "/activate", `{"index":0}`, 400},
 	} {
-		t.Run(selection.name, func(t *testing.T) {
-			for _, tc := range []struct{ method, path, body string }{
-				{"DELETE", fmt.Sprintf("/api/v1/models/%d", selection.index), ""},
-				{"POST", "/api/v1/models", fmt.Sprintf(`{"index":%d,"model":{"displayName":"wrong"}}`, selection.index)},
-				{"POST", "/api/v1/models/activate", fmt.Sprintf(`{"index":%d}`, selection.index)},
-			} {
-				req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
-				req.Header.Set("X-Model-Identity", selection.identity)
-				rec := httptest.NewRecorder()
-				handler.ServeHTTP(rec, req)
-				if rec.Code != selection.status {
-					t.Fatalf("%s %s: %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
-				}
-				if !reflect.DeepEqual(a.config, before) {
-					t.Fatal("rejected selection changed configuration")
-				}
-			}
-		})
-	}
-}
-
-func TestAPIModelConfigRejectsStaleIdentity(t *testing.T) {
-	a := newIsolatedChatTestApp(t)
-	a.config.Models = []ModelConfig{{ProviderName: "p", Model: "first"}, {ProviderName: "p", Model: "second"}}
-	old := modelIdentityToken(a.config.Models[0])
-	a.config.Models = a.config.Models[1:]
-	index := 0
-	req := httptest.NewRequest("POST", "/", nil)
-	req.Header.Set("X-Model-Identity", old)
-	if _, err := a.apiModelConfig(req, &index); toolErrorCode(err) != "E_MODEL_IDENTITY" {
-		t.Fatalf("stale model identity accepted: %v", err)
-	}
-	req.Header.Set("X-Model-Identity", modelIdentityToken(a.config.Models[0]))
-	cfg, err := a.apiModelConfig(req, &index)
-	if err != nil || cfg.Model != "second" {
-		t.Fatalf("current model not selected: %s %v", cfg.Model, err)
+		rec, _ := apiRequest(t, h, tc.method, "/api/v1/models"+tc.path, "", tc.body)
+		if rec.Code != tc.status || !reflect.DeepEqual(a.config, before) {
+			t.Fatalf("%s %s: %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
 	}
 }

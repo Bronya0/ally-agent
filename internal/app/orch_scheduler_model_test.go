@@ -74,19 +74,34 @@ func TestScheduledTaskRecordsModelIdentity(t *testing.T) {
 
 	// 任务记录的模型按身份在 models[] 里展开：命中就用那一条，预设被删就明确失败，
 	// 不静默换一个模型跑用户的任务。
-	resolved, ok := modelConfigForTask(ConfigState{Models: app.config.Models}, llm.Model)
-	if !ok || resolved.ProviderName != "Relay" || resolved.Model != "relay-model" {
+	if _, ok := modelConfigForTask(ConfigState{Models: []ModelConfig{{ProviderName: "Other", Model: llm.Model.Model}}}, llm); ok {
+		t.Fatal("deleted model switched provider")
+	}
+	resolved, ok := modelConfigForTask(ConfigState{Models: app.config.Models, ContextWindow: 12345}, llm)
+	if !ok || resolved.ContextWindow != 0 || resolved.ProviderName != "Relay" || resolved.Model != "relay-model" {
 		t.Fatalf("recorded identity must expand from models[], got ok=%v cfg=%#v", ok, resolved)
 	}
-	if _, ok := modelConfigForTask(ConfigState{Models: []ModelConfig{{Model: "other-model"}}}, llm.Model); ok {
+	if _, ok := modelConfigForTask(ConfigState{Models: []ModelConfig{{Model: "other-model"}}}, llm); ok {
 		t.Fatal("a dangling identity must not silently fall back to another model")
 	}
+	if llm.ModelID == "" {
+		t.Fatal("missing stable model ID")
+	}
+	if cfg, ok := modelConfigForTask(ConfigState{Models: []ModelConfig{{ModelID: llm.ModelID, Model: "renamed"}}}, llm); !ok || cfg.Model != "renamed" {
+		t.Fatal("an edit broke the task binding")
+	}
+	if _, ok := modelConfigForTask(ConfigState{Models: []ModelConfig{{ModelID: "replacement", ProviderName: "Relay", Model: "relay-model"}}}, llm); ok {
+		t.Fatal("deleted preset was silently replaced")
+	}
+	if cfg, ok := modelConfigForTask(app.config, ScheduledTask{Model: llm.Model}); !ok || cfg.Model != "relay-model" {
+		t.Fatal("legacy pinned model lost")
+	}
 	// 旧任务文件没有模型身份：回落到配置里的模型（与记录模型之前的行为一致）。
-	legacy, ok := modelConfigForTask(ConfigState{Model: "other-model"}, nil)
+	legacy, ok := modelConfigForTask(ConfigState{Model: "other-model"}, ScheduledTask{})
 	if !ok || legacy.Model != "other-model" {
 		t.Fatalf("tasks without a recorded identity must fall back to the request config, got ok=%v cfg=%#v", ok, legacy)
 	}
-	if _, ok := modelConfigForTask(ConfigState{}, nil); ok {
+	if _, ok := modelConfigForTask(ConfigState{}, ScheduledTask{}); ok {
 		t.Fatal("no recorded identity and no configured model must be reported as unusable")
 	}
 }

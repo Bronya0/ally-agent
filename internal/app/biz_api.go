@@ -457,9 +457,9 @@ func (a *App) apiHandleHealth(w http.ResponseWriter, r *http.Request) {
 // adapters. Its cancellation is scoped to this HTTP request.
 func (a *App) apiHandleAIComplete(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ModelIndex *int   `json:"modelIndex"`
-		System     string `json:"system"`
-		Prompt     string `json:"prompt"`
+		ModelID apiModelID `json:"modelId"`
+		System  string     `json:"system"`
+		Prompt  string     `json:"prompt"`
 	}
 	if err := apiDecodeBody(r, &body); err != nil {
 		apiWriteError(w, http.StatusBadRequest, err.Error())
@@ -473,7 +473,7 @@ func (a *App) apiHandleAIComplete(w http.ResponseWriter, r *http.Request) {
 		apiWriteError(w, http.StatusBadRequest, "prompt or system exceeds 64 KiB")
 		return
 	}
-	cfg, err := a.apiModelConfig(r, body.ModelIndex)
+	cfg, err := a.apiModelConfig(body.ModelID)
 	if err != nil {
 		apiWriteError(w, apiModelErrorStatus(err), err.Error())
 		return
@@ -524,6 +524,9 @@ func (a *App) apiHandleAIComplete(w http.ResponseWriter, r *http.Request) {
 // handlers that only need the session to exist. It skips rebuilding the
 // message list, ContextTokens and the disk mtime, which those callers discard.
 func (a *App) apiRequireSession(w http.ResponseWriter, sessionID string) bool {
+	if _, ok := a.lookupSessionWorkspaceOverride(sessionID); ok {
+		return true
+	}
 	if _, err := a.LoadSession(sessionID); err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, os.ErrNotExist) {
@@ -548,6 +551,14 @@ func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (SessionSn
 		return SessionSnapshot{}, false
 	}
 	history := a.loadSessionHistoryCopy(sessionID)
+	// A truncate to zero turns can precede the desktop snapshot write.
+	// Only fall back to UI-only messages when no history file exists.
+	if len(history) == 0 && len(snapshot.Messages) > 0 && a.historiesDir != "" {
+		if _, err := os.Stat(a.historyDiskPaths(sessionID)[0]); err == nil {
+			snapshot.Messages = []map[string]any{}
+			snapshot.ContextTokens = 0
+		}
+	}
 	if len(history) > 0 {
 		snapshot.Messages = make([]map[string]any, 0, len(history))
 		for _, message := range history {
@@ -585,45 +596,35 @@ func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (SessionSn
 	return snapshot, true
 }
 
-func (a *App) apiSessionOutcome(sessionID string) (sessionRunOutcome, bool) {
-	_, _, _, outcome, compacting := a.apiSessionState(sessionID)
-	return outcome, compacting
-}
-
-// apiSessionRuntime 反查会话的活跃 run（与 StartChat 的 runSessions 注册对
-// 应）。返回 runID、是否运行中、排队中的注入消息数。
-func (a *App) apiSessionRuntime(sessionID string) (string, bool, int) {
-	runID, running, queued, _, _ := a.apiSessionState(sessionID)
-	return runID, running, queued
-}
-
-// Read status and outcome under the same lock: a polling client must not see
-// an idle run paired with another run's newly registered outcome.
-func (a *App) apiSessionState(sessionID string) (string, bool, int, sessionRunOutcome, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	runID := a.activeRunForSession(sessionID)
-	queued := 0
-	if ch := a.runInputs[runID]; ch != nil {
-		queued = len(ch)
-	}
-	_, compacting := a.compactingSessions[sessionID]
-	return runID, runID != "", queued, a.sessionRunOutcomes[sessionID], compacting
-}
-
 func (a *App) apiHandleListSessions(w http.ResponseWriter, r *http.Request) {
-	entries, err := a.ListSessions()
+	var entries []SessionIndexEntry
+	var err error
+	query := r.URL.Query()
+	switch {
+	case query.Get("indexOnly") == "true":
+		entries, err = a.ListSessionIndex()
+	case !query.Has("indexOnly") || query.Get("indexOnly") == "false":
+		entries, err = a.repairSessionIndex(r.Context())
+	default:
+		apiWriteError(w, 400, "indexOnly must be true or false")
+		return
+	}
 	if err != nil {
 		apiWriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	wsFilter := strings.TrimSpace(r.URL.Query().Get("workspace"))
+	a.mu.Lock()
+	active := make(map[string]bool, len(a.runSessions))
+	for _, sessionID := range a.runSessions {
+		active[sessionID] = true
+	}
+	a.mu.Unlock()
+	wsFilter := strings.TrimSpace(query.Get("workspace"))
 	out := make([]map[string]any, 0, len(entries))
 	for _, entry := range entries {
 		if wsFilter != "" && entry.Workspace != wsFilter {
 			continue
 		}
-		_, running, _ := a.apiSessionRuntime(entry.ID)
 		out = append(out, map[string]any{
 			"id":            entry.ID,
 			"title":         entry.Title,
@@ -634,7 +635,7 @@ func (a *App) apiHandleListSessions(w http.ResponseWriter, r *http.Request) {
 			"messageCount":  entry.MessageCount,
 			"contextTokens": entry.ContextTokens,
 			"hasSnapshot":   entry.HasSnapshot,
-			"running":       running,
+			"running":       active[entry.ID],
 		})
 	}
 	apiWriteOK(w, map[string]any{"sessions": out, "count": len(out)})
@@ -663,7 +664,7 @@ func (a *App) apiHandleCreateSession(w http.ResponseWriter, r *http.Request) {
 		body.Title = workspaceBaseLabel(body.Workspace)
 	}
 	now := time.Now().UnixMilli()
-	entry := SessionIndexEntry{
+	entry := SessionSnapshot{
 		ID:         newID(),
 		Title:      body.Title,
 		Workspace:  strings.TrimSpace(body.Workspace),
@@ -671,7 +672,8 @@ func (a *App) apiHandleCreateSession(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
-	if err := a.SaveSessionIndex(entry); err != nil {
+	// Persist the workspace even if this session ages out of the bounded index before its first turn.
+	if err := a.SaveSession(entry); err != nil {
 		apiWriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -703,59 +705,86 @@ func (a *App) apiHandleSessionStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	runID, running, queued, outcome, compacting := state.runID, state.runID != "", state.queued, state.outcome, state.compacting
+	record, ok := a.apiReadOutcome(w, sessionID, state)
+	if !ok {
+		return
+	}
+	runID, running, queued, outcome, compacting := state.runID, state.runID != "", state.queued, record.Outcome, state.compacting
 	// API 会话不带 Tab 模型 overlay，下一回合用的就是配置里展开出来的
 	// "最近使用模型"（见 ConfigState.LastUsedModel）。
-	cfg := a.effectiveConfigSafe()
-	if running {
-		cfg.Model, cfg.ProviderName = state.model, state.provider
+	model, provider, modelID := state.model, state.provider, state.modelID
+	if !running {
+		cfg := a.effectiveConfigSafe()
+		model, provider, modelID = cfg.Model, cfg.ProviderName, activePresetID(cfg)
 	}
 	apiWriteOK(w, map[string]any{
-		"id":             snapshot.ID,
-		"title":          snapshot.Title,
-		"workspace":      snapshot.Workspace,
-		"extraRoots":     snapshot.ExtraRoots,
-		"createdAt":      snapshot.CreatedAt,
-		"updatedAt":      snapshot.UpdatedAt,
-		"messageCount":   len(snapshot.Messages),
-		"contextTokens":  snapshot.ContextTokens,
-		"running":        running,
-		"runId":          runID,
-		"compacting":     compacting,
-		"lastRunStatus":  outcome.Status,
-		"lastRunError":   outcome.Error,
-		"queuedMessages": queued,
-		"model":          cfg.Model,
-		"modelProvider":  cfg.ProviderName,
+		"id":               snapshot.ID,
+		"title":            snapshot.Title,
+		"workspace":        snapshot.Workspace,
+		"extraRoots":       normalizeExtraRoots(snapshot.ExtraRoots),
+		"createdAt":        snapshot.CreatedAt,
+		"updatedAt":        snapshot.UpdatedAt,
+		"messageCount":     len(snapshot.Messages),
+		"contextTokens":    snapshot.ContextTokens,
+		"running":          running,
+		"runId":            runID,
+		"compacting":       compacting,
+		"lastRunId":        outcome.RunID,
+		"lastRunStatus":    outcome.Status,
+		"lastRunError":     outcome.Error,
+		"queuedMessages":   queued,
+		"waitingForAnswer": a.waitingForAnswer(sessionID, runID),
+		"model":            model,
+		"modelProvider":    provider,
+		"modelId":          modelID,
 	})
 }
 
 func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")
 	var body struct {
-		Message            string            `json:"message"`
-		Attachments        []AttachmentInput `json:"attachments"`
-		ModelIndex         *int              `json:"modelIndex"`
-		SubagentModelIndex *int              `json:"subagentModelIndex"`
+		Message           string            `json:"message"`
+		Attachments       []AttachmentInput `json:"attachments"`
+		ModelID           apiModelID        `json:"modelId"`
+		SubagentModelID   apiModelID        `json:"subagentModelId"`
+		AskTimeoutSeconds *int              `json:"askTimeoutSeconds"`
+		TimeoutSeconds    *int              `json:"timeoutSeconds"`
 	}
 	if err := apiDecodeBody(r, &body); err != nil {
 		apiWriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	message := strings.TrimSpace(body.Message)
-	snapshot, ok := a.apiLoadSession(w, sessionID)
-	if !ok {
+	if body.AskTimeoutSeconds != nil && (*body.AskTimeoutSeconds < 0 || *body.AskTimeoutSeconds > 86400) {
+		apiWriteError(w, http.StatusBadRequest, "askTimeoutSeconds must be between 0 and 86400")
 		return
 	}
-	// 与界面一致的自动判断：运行中 → InjectRunMessage 排队追加；
-	// 空闲 → StartChat 新回合（首次发送与继续都是同一条持久化历史路径）。
-	if runID, running, _ := a.apiSessionRuntime(sessionID); running {
-		if body.ModelIndex != nil {
-			apiWriteError(w, http.StatusConflict, "modelIndex requires an idle session")
-			return
-		}
-		if body.SubagentModelIndex != nil {
-			apiWriteError(w, http.StatusConflict, "subagentModelIndex requires an idle session")
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	query := r.URL.Query()
+	if len(key) > 128 || key != "" && query.Has("runId") {
+		apiWriteError(w, 400, "use a key of at most 128 bytes for new tasks only")
+		return
+	}
+	if body.TimeoutSeconds != nil && (*body.TimeoutSeconds < 1 || *body.TimeoutSeconds > 86400) {
+		apiWriteError(w, 400, "timeoutSeconds must be between 1 and 86400")
+		return
+	}
+	a.mu.Lock()
+	runID := a.activeRunForSession(sessionID)
+	if query.Has("runId") && (runID == "" || runID != query.Get("runId")) {
+		a.mu.Unlock()
+		apiWriteError(w, 409, "run is no longer active")
+		return
+	}
+	if (runID == "" || key != "") && !a.beginSessionMutationLocked(sessionID, false) {
+		a.mu.Unlock()
+		apiWriteError(w, 409, "session is changing; retry with the same key")
+		return
+	}
+	a.mu.Unlock()
+	if runID != "" && key == "" {
+		if body.TimeoutSeconds != nil || body.AskTimeoutSeconds != nil || body.ModelID != "" || body.SubagentModelID != "" {
+			apiWriteError(w, http.StatusConflict, "model and timeout options require an idle session")
 			return
 		}
 		if message == "" && len(body.Attachments) == 0 {
@@ -769,42 +798,84 @@ func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 		apiWriteOK(w, map[string]any{"runId": runID, "queued": true})
 		return
 	}
-	if message == "" && len(body.Attachments) == 0 {
-		apiWriteError(w, http.StatusBadRequest, "message is required")
-		return
-	}
-	cfg, err := a.apiModelConfig(r, body.ModelIndex)
-	if err != nil {
-		apiWriteError(w, apiModelErrorStatus(err), err.Error())
-		return
-	}
-	var subagent *subagentModelForRun
-	if body.SubagentModelIndex != nil {
-		model, err := apiModelAt(r, cfg.Models, *body.SubagentModelIndex, apiSubagentModelIdentityHeader)
+	runID, err := func() (string, error) {
+		published := false
+		defer func() {
+			if !published {
+				a.endSessionMutation(sessionID)
+			}
+		}()
+		record, err := a.readAPIRun(sessionID)
 		if err != nil {
-			apiWriteError(w, apiModelErrorStatus(err), "subagentModelIndex: "+err.Error())
-			return
+			return "", fmt.Errorf("%w: %v", errRunStorage, err)
 		}
-		subagent = &subagentModelForRun{model: model}
-	}
-	cfg.Workspace = snapshot.Workspace
-	cfg.ExtraRoots = cloneStringSlice(snapshot.ExtraRoots)
-	runID, err := a.startChatWithConfig(ChatRequest{
-		SessionID:        sessionID,
-		Message:          message,
-		Attachments:      body.Attachments,
-		syncSessionIndex: true,
-	}, cfg, subagent)
+		if prior, err := record.reserveKey(key, body); prior != "" || err != nil {
+			return prior, err
+		}
+		if runID != "" {
+			return "", errSessionBusy
+		}
+		record.Input, record.Attachments = message, body.Attachments
+		var timeout time.Duration
+		if body.TimeoutSeconds != nil {
+			timeout = time.Duration(*body.TimeoutSeconds) * time.Second
+		}
+		workspace, ok := a.lookupSessionWorkspaceOverride(sessionID)
+		if !ok {
+			snapshot, err := a.LoadSession(sessionID)
+			if err != nil {
+				return "", fmt.Errorf("load session: %w", err)
+			}
+			workspace = sessionWorkspaceOverride{workspace: snapshot.Workspace, extraRoots: snapshot.ExtraRoots}
+		}
+		if message == "" && len(body.Attachments) == 0 {
+			return "", errors.New("message is required")
+		}
+		cfg, err := a.apiModelConfig(body.ModelID)
+		if err != nil {
+			return "", err
+		}
+		var subagent *subagentModelForRun
+		if body.SubagentModelID != "" {
+			index := presetIndex(cfg.Models, string(body.SubagentModelID))
+			if index < 0 {
+				return "", fmt.Errorf("subagentModelId: %w", errModelNotFound)
+			}
+			subagent = &subagentModelForRun{model: cfg.Models[index]}
+		}
+		cfg.Workspace = workspace.workspace
+		cfg.ExtraRoots = cloneStringSlice(workspace.extraRoots)
+		var askTimeout *time.Duration
+		if body.AskTimeoutSeconds != nil {
+			timeout := time.Duration(*body.AskTimeoutSeconds) * time.Second
+			askTimeout = &timeout
+		}
+		started, err := a.startChatWithConfig(ChatRequest{
+			SessionID:   sessionID,
+			Message:     message,
+			Attachments: body.Attachments,
+			apiRun:      &record,
+			runTimeout:  timeout,
+			askTimeout:  askTimeout,
+		}, cfg, subagent)
+		published = err == nil
+		return started, err
+	}()
 	if err != nil {
-		if errors.Is(err, errAppStopping) {
-			apiWriteError(w, http.StatusServiceUnavailable, err.Error())
-			return
+		status := apiModelErrorStatus(err)
+		switch {
+		case errors.Is(err, errRunLimit):
+			status = http.StatusTooManyRequests
+		case errors.Is(err, errAppStopping):
+			status = http.StatusServiceUnavailable
+		case errors.Is(err, errRunStorage):
+			status = http.StatusInternalServerError
+		case errors.Is(err, errIdempotencyConflict), errors.Is(err, errSessionBusy), errors.Is(err, errSessionCompacting):
+			status = http.StatusConflict
+		case errors.Is(err, os.ErrNotExist):
+			status = http.StatusNotFound
 		}
-		if errors.Is(err, errSessionBusy) || errors.Is(err, errSessionCompacting) {
-			apiWriteError(w, http.StatusConflict, err.Error())
-			return
-		}
-		apiWriteError(w, http.StatusBadRequest, err.Error())
+		apiWriteError(w, status, err.Error())
 		return
 	}
 	apiWriteOK(w, map[string]any{"runId": runID, "queued": false})
@@ -815,32 +886,73 @@ func (a *App) apiHandleCancelSession(w http.ResponseWriter, r *http.Request) {
 	if !a.apiRequireSession(w, sessionID) {
 		return
 	}
-	_, compacting := a.apiSessionOutcome(sessionID)
-	if compacting {
-		a.CancelCompaction(sessionID)
+	// Capture the cancel function with its identity. A delayed request must
+	// never cancel a successor run or a new manual compaction.
+	a.mu.Lock()
+	runID := a.activeRunForSession(sessionID)
+	cancel := a.runs[runID]
+	compact := a.compactingCancels[sessionID]
+	a.mu.Unlock()
+	if r.URL.Query().Has("runId") && (runID == "" || r.URL.Query().Get("runId") != runID) {
+		apiWriteError(w, http.StatusConflict, "run is no longer active")
+		return
+	}
+	if compact != nil {
+		compact()
 		apiWriteOK(w, map[string]any{"wasRunning": true, "compacting": true})
 		return
 	}
-	runID, running, _ := a.apiSessionRuntime(sessionID)
-	if !running {
+	if cancel == nil {
 		apiWriteOK(w, map[string]any{"wasRunning": false})
 		return
 	}
-	if err := a.CancelRun(runID); err != nil {
-		apiWriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
+	cancel()
 	apiWriteOK(w, map[string]any{"wasRunning": true, "runId": runID})
 }
 
 // apiHandleSessionResult reads the backend checkpoint, never a stale UI snapshot.
 func (a *App) apiHandleSessionResult(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")
+	state := a.apiSessionReadState(sessionID)
+	record, ok := a.apiReadOutcome(w, sessionID, state)
+	if !ok {
+		return
+	}
+	outcome := record.Outcome
+	if r.URL.Query().Has("runId") {
+		if expected := r.URL.Query().Get("runId"); expected == "" || expected != outcome.RunID {
+			if !a.apiRequireSession(w, sessionID) {
+				return
+			}
+			apiWriteError(w, http.StatusConflict, "run is no longer available in this session")
+			return
+		}
+	}
+	if outcome.RunID != "" {
+		if state.compacting && !r.URL.Query().Has("runId") {
+			outcome.Status = "compacting"
+		}
+		data := map[string]any{
+			"sessionId": sessionID, "runId": outcome.RunID, "status": outcome.Status,
+			"result": outcome.Reply, "error": outcome.Error, "updatedAt": outcome.UpdatedAt,
+			"waitingForAnswer": a.waitingForAnswer(sessionID, outcome.RunID),
+		}
+		if outcome.Status == "interrupted" {
+			data["input"] = record.Input
+			data["attachments"] = append([]AttachmentInput{}, record.Attachments...)
+		}
+		apiWriteOK(w, data)
+		return
+	}
 	// Observe idle before loading history: releaseRun removes the live run only
 	// after finishRun's final history/index writes, so done cannot carry an older
 	// read.
 	snapshot, state, ok := a.apiStableSessionSnapshot(w, sessionID)
 	if !ok {
+		return
+	}
+	if state.outcome.RunID != "" || state.changing {
+		apiWriteError(w, 409, "session changed while reading; retry the request")
 		return
 	}
 	runID, running, outcome, compacting := state.runID, state.runID != "", state.outcome, state.compacting
@@ -880,12 +992,13 @@ func (a *App) apiHandleSessionResult(w http.ResponseWriter, r *http.Request) {
 		break
 	}
 	apiWriteOK(w, map[string]any{
-		"sessionId": snapshot.ID,
-		"status":    status,
-		"runId":     runID,
-		"error":     outcome.Error,
-		"result":    result,
-		"updatedAt": snapshot.UpdatedAt,
+		"sessionId":        snapshot.ID,
+		"status":           status,
+		"runId":            runID,
+		"error":            outcome.Error,
+		"result":           result,
+		"waitingForAnswer": a.waitingForAnswer(sessionID, runID),
+		"updatedAt":        snapshot.UpdatedAt,
 	})
 }
 
@@ -1052,6 +1165,9 @@ func (a *App) apiHandleSessionMessages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if snapshot.Messages == nil {
+		snapshot.Messages = []map[string]any{}
+	}
 	apiWriteOK(w, map[string]any{
 		"id":            snapshot.ID,
 		"title":         snapshot.Title,
@@ -1070,6 +1186,24 @@ func (a *App) apiHandleSessionPlan(w http.ResponseWriter, r *http.Request) {
 	apiWriteOK(w, map[string]any{"todos": a.GetPlan(r.PathValue("id"))})
 }
 
+func (p *pendingAsk) openFor(sessionID string) bool {
+	return p != nil && p.sessionID == sessionID && !p.submitted && (p.ctx == nil || p.ctx.Err() == nil)
+}
+
+func (a *App) waitingForAnswer(sessionID, runID string) bool {
+	if runID == "" {
+		return false
+	}
+	a.askMu.Lock()
+	defer a.askMu.Unlock()
+	for _, p := range a.pendingAsks {
+		if p.openFor(sessionID) && p.runID == runID {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) apiHandleSessionQuestions(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")
 	if !a.apiRequireSession(w, sessionID) {
@@ -1078,8 +1212,14 @@ func (a *App) apiHandleSessionQuestions(w http.ResponseWriter, r *http.Request) 
 	questions := make([]map[string]any, 0)
 	a.askMu.Lock()
 	for id, pending := range a.pendingAsks {
-		if pending != nil && pending.sessionID == sessionID {
-			questions = append(questions, map[string]any{"askId": id, "request": pending.request})
+		if pending.openFor(sessionID) {
+			item := map[string]any{"askId": id, "runId": pending.runID, "request": pending.request}
+			if pending.ctx != nil {
+				if deadline, ok := pending.ctx.Deadline(); ok {
+					item["deadlineAt"] = deadline.UnixMilli()
+				}
+			}
+			questions = append(questions, item)
 		}
 	}
 	a.askMu.Unlock()
@@ -1102,6 +1242,10 @@ func (a *App) apiHandleSessionAnswers(w http.ResponseWriter, r *http.Request) {
 	a.askMu.Unlock()
 	if !belongs {
 		apiWriteError(w, http.StatusNotFound, "pending question not found in this session")
+		return
+	}
+	if body.SessionID != "" && body.SessionID != sessionID {
+		apiWriteError(w, http.StatusBadRequest, "sessionId does not match request path")
 		return
 	}
 	body.SessionID = sessionID
@@ -1139,16 +1283,28 @@ func (a *App) apiHandleCompactSession(w http.ResponseWriter, r *http.Request) {
 	apiWriteOK(w, result)
 }
 
+func (a *App) apiHandleReleaseSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !a.apiRequireSession(w, id) {
+		return
+	}
+	a.apiWriteSessionRelease(w, a.ReleaseSession(id), "released")
+}
+
 func (a *App) apiHandleDeleteSession(w http.ResponseWriter, r *http.Request) {
-	if err := a.DeleteSession(r.PathValue("id")); err != nil {
-		if errors.Is(err, errSessionRunning) || errors.Is(err, errSessionCompacting) {
+	a.apiWriteSessionRelease(w, a.DeleteSession(r.PathValue("id")), "deleted")
+}
+
+func (a *App) apiWriteSessionRelease(w http.ResponseWriter, err error, action string) {
+	if err != nil {
+		if errors.Is(err, errSessionBusy) || errors.Is(err, errSessionRunning) || errors.Is(err, errSessionCompacting) {
 			apiWriteError(w, http.StatusConflict, err.Error())
 			return
 		}
 		apiWriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	apiWriteOK(w, map[string]any{"deleted": true})
+	apiWriteOK(w, map[string]any{action: true})
 }
 
 // ── 工具清单 / 子代理 / 工作区 ──
@@ -1179,7 +1335,7 @@ func (a *App) apiHandleGetWorkspace(w http.ResponseWriter, r *http.Request) {
 	cfg = a.runtimeConfig(cfg)
 	apiWriteOK(w, map[string]any{
 		"workspace":  cfg.Workspace,
-		"extraRoots": cfg.ExtraRoots,
+		"extraRoots": normalizeExtraRoots(cfg.ExtraRoots),
 	})
 }
 
@@ -1223,16 +1379,23 @@ func (a *App) apiHandleStopService(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiHandleListTasks(w http.ResponseWriter, r *http.Request) {
-	tasks := a.ListScheduledTasks()
-	if tasks == nil {
-		tasks = []ScheduledTask{}
+	manager, err := a.scheduledTaskManager()
+	if err != nil {
+		apiWriteError(w, http.StatusServiceUnavailable, err.Error())
+		return
 	}
+	tasks := manager.list()
 	apiWriteOK(w, map[string]any{"tasks": tasks, "count": len(tasks)})
 }
 
 func (a *App) apiHandleDeleteTask(w http.ResponseWriter, r *http.Request) {
-	if err := a.DeleteScheduledTask(r.PathValue("id")); err != nil {
-		status := http.StatusBadRequest
+	manager, err := a.scheduledTaskManager()
+	if err != nil {
+		apiWriteError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	if err := manager.delete(r.PathValue("id")); err != nil {
+		status := http.StatusInternalServerError
 		if toolErrorCode(err) == "E_SCHEDULED_TASK_NOT_FOUND" {
 			status = http.StatusNotFound
 		}

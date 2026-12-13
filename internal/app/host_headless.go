@@ -103,11 +103,28 @@ func (a *App) serveHeadless(parent context.Context, cfg ServerConfig, output io.
 	}
 	sink.done = ctx.Done()
 	a.events = sink
+	a.runtime.askTimeout = 5 * time.Minute
+	a.runtime.maxRuns = cfg.MaxRuns
+	a.runtime.runTimeout = time.Hour
 	a.runtime.workspace, a.runtime.requestShutdown = cfg.Workspace, cancel
 	if err := a.startRuntime(ctx); err != nil {
 		return err
 	}
 	started = true
+	a.runtime.background.Add(1)
+	go func() {
+		defer a.runtime.background.Done()
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				a.pruneIdleSessions(now)
+			}
+		}
+	}()
 	server := &http.Server{
 		Handler:           a.headlessHandler(cfg.Token, sink),
 		ReadHeaderTimeout: 5 * time.Second,

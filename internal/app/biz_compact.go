@@ -228,7 +228,7 @@ func (a *App) compactSessionWithMode(parent context.Context, sessionID, instruct
 		a.mu.Unlock()
 		return nil, errAppStopping
 	}
-	if a.activeRunForSession(sessionID) != "" {
+	if _, changing := a.sessionMutations[sessionID]; changing || a.activeRunForSession(sessionID) != "" {
 		a.mu.Unlock()
 		return nil, errSessionRunning
 	}

@@ -349,7 +349,7 @@ host.ui.notify(payload.data.reply, 'success');
 |---|---|
 | 翻译、摘要、生成文本等单次 AI 调用 | `POST /api/v1/ai/complete`：无会话、无工具执行；复用 Ally 的模型配置与密钥池 |
 | 让 Agent 在工作区执行任务、多轮对话 | 创建会话 → 发送消息 → 轮询状态 / 结果；创建时显式传 `workspace: host.app.workspace` |
-| 只为当前请求选模型 | 先取模型列表，再传 `modelIndex`；不会改用户的最近使用模型 |
+| 只为当前请求选模型 | 从模型列表获取稳定的 `modelId`，在请求体传入该 ID；不会改用户的最近使用模型 |
 | Agent 等待用户回答 | 读取会话 `/questions`，通过 `/answers` 提交，再继续轮询 |
 | 模型、MCP、Skill、工具、子代理、任务与服务 | 使用 `api.md` 对应资源接口 |
 

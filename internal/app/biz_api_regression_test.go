@@ -246,7 +246,7 @@ func TestAPIResultKeepsConcurrentTurnAndHistoryTogether(t *testing.T) {
 		defer a.mu.Unlock()
 		a.histories[id] = []openai.ChatCompletionMessage{{Role: "assistant", Content: run}}
 		a.historyCacheStateLocked(id).revision++
-		a.sessionRunOutcomes[id] = sessionRunOutcome{RunID: run, Status: "done"}
+		a.sessionRunOutcomes[id] = sessionRunOutcome{RunID: run, Status: "done", Reply: run}
 	}
 	update("a")
 	ctx, cancel := context.WithCancel(context.Background())

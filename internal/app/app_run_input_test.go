@@ -168,7 +168,7 @@ func TestAppendPendingRunInputsAfterFinishRun(t *testing.T) {
 	t.Parallel()
 	app := newIsolatedTestApp(t)
 	runID := "run-gone"
-	_, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	app.mu.Lock()
@@ -176,6 +176,9 @@ func TestAppendPendingRunInputsAfterFinishRun(t *testing.T) {
 	app.runInputs[runID] = make(chan runInput, runInputBufferSize)
 	app.mu.Unlock()
 	app.releaseRun(runID)
+	if ctx.Err() != context.Canceled {
+		t.Fatal("finished run still attached to its parent")
+	}
 
 	base := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "keep"}}
 	out, latest, err := app.appendPendingRunInputs(runID, "session", ConfigState{}, base)

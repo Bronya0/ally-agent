@@ -11,6 +11,9 @@ import (
 // Only the disk copy is changed. Snapshot saves can happen while a main task
 // runs; its native calls/reports remain untouched, as does the live UI evidence.
 func (a *App) sessionSnapshotForStorage(snapshot SessionSnapshot) SessionSnapshot {
+	if len(snapshot.Messages) == 0 {
+		return snapshot
+	}
 	history := a.loadSessionHistoryCopy(snapshot.ID)
 	if len(history) == 0 {
 		return snapshot

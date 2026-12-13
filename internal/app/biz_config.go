@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -910,14 +911,60 @@ func sameModelIdentity(a, b ModelIdentity) bool {
 	return strings.EqualFold(strings.TrimSpace(a.ProviderName), strings.TrimSpace(b.ProviderName)) && strings.EqualFold(strings.TrimSpace(a.Model), strings.TrimSpace(b.Model)) && a.OAuthAccountID == b.OAuthAccountID
 }
 
+// Legacy presets need the same ID even across read-only restarts before the
+// next config save. New entries always get a fresh ID, even on name reuse.
+func presetID(m ModelConfig) string {
+	if m.ModelID != "" || m.Model == "" {
+		return m.ModelID
+	}
+	data, _ := json.Marshal(identityOfModel(m))
+	sum := sha256.Sum256(data)
+	return fmt.Sprintf("m_%x", sum[:12])
+}
+
+func activePresetID(cfg ConfigState) string {
+	identity := ModelIdentity{ProviderName: cfg.ProviderName, Model: cfg.Model, OAuthAccountID: cfg.OAuthAccountID}
+	if i := exactModelIndex(cfg.Models, identity); i >= 0 {
+		return presetID(cfg.Models[i])
+	}
+	return ""
+}
+
+func presetIndex(models []ModelConfig, id string) int {
+	for i, m := range models {
+		if id != "" && presetID(m) == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func appendModelEntry(cfg *ConfigState, model ModelConfig) string {
+	model.ModelID = "m_" + newID()
+	cfg.Models = append(cfg.Models, model)
+	return model.ModelID
+}
+
 // replaceModelEntry keeps the saved subagent override attached to the entry
 // through identity changes in either the native editor or the API.
 func replaceModelEntry(cfg *ConfigState, index int, model ModelConfig) {
 	previous := identityOfModel(cfg.Models[index])
+	model.ModelID = presetID(cfg.Models[index])
 	cfg.Models[index] = model
 	if selection := cfg.LastSubagentModel; selection != nil && sameModelIdentity(selection.Model, previous) {
 		selection.Model = identityOfModel(model)
 	}
+}
+
+func removeModelEntry(cfg *ConfigState, index int) {
+	id := identityOfModel(cfg.Models[index])
+	if cfg.LastUsedModel != nil && sameModelIdentity(*cfg.LastUsedModel, id) {
+		cfg.LastUsedModel = nil
+	}
+	if choice := cfg.LastSubagentModel; choice != nil && sameModelIdentity(choice.Model, id) {
+		cfg.LastSubagentModel = nil
+	}
+	cfg.Models = append(cfg.Models[:index], cfg.Models[index+1:]...)
 }
 
 func exactModelIndex(models []ModelConfig, id ModelIdentity) int {
@@ -933,6 +980,11 @@ func exactModelIndex(models []ModelConfig, id ModelIdentity) int {
 // （不区分大小写、忽略首尾空格），失败再退一步只按 model id 匹配——用户改了
 // provider 标签不该让"最近使用"失效。找不到返回 -1。
 func modelIndexByIdentity(models []ModelConfig, id ModelIdentity) int {
+	// An empty provider is also a valid identity. Only legacy records that
+	// no longer match any entry need the provider-label fallback below.
+	if index := exactModelIndex(models, id); index >= 0 {
+		return index
+	}
 	model := strings.TrimSpace(id.Model)
 	if model == "" {
 		return -1

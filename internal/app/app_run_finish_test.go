@@ -13,7 +13,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
-func TestAPISendMessageRejectsFinishingRun(t *testing.T) {
+func TestAPITerminalEventSeesReleasedRun(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	const sessionID, runID = "finishing-session", "finishing-run"
 	if err := a.SaveSessionIndex(SessionIndexEntry{ID: sessionID, Workspace: a.config.Workspace}); err != nil {
@@ -35,9 +35,13 @@ func TestAPISendMessageRejectsFinishingRun(t *testing.T) {
 		}, runOutcome{kind: "done"})
 	}()
 	<-announced
-	rec, _ := apiRequest(t, a.apiMux(), http.MethodPost, "/api/v1/sessions/"+sessionID+"/messages", "", `{"message":"second task"}`)
+	rec, _ := apiRequest(t, a.apiMux(), http.MethodPost, "/api/v1/sessions/"+sessionID+"/messages?runId="+runID, "", `{"message":"second task"}`)
+	state := a.apiSessionReadState(sessionID)
 	close(resume)
 	<-finished
+	if state.runID != "" || state.outcome.Status != "done" || state.outcome.RunID != runID {
+		t.Fatalf("terminal event preceded release: %+v", state)
+	}
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("finishing run accepted an input it cannot process: %s", rec.Body.String())
 	}

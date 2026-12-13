@@ -13,6 +13,9 @@ import (
 )
 
 type runtimeLifecycle struct {
+	runTimeout      time.Duration
+	maxRuns         int           // Zero preserves unrestricted desktop and server admission.
+	askTimeout      time.Duration // headless default per question batch
 	workspace       string
 	requestShutdown context.CancelFunc
 	mcpCwdOnce      sync.Once

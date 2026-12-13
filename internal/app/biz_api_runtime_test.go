@@ -32,7 +32,7 @@ func TestRuntimeAPITaskCreateGet(t *testing.T) {
 		body, workspace, model string
 	}{
 		{`{"name":"default","instruction":"summarize","schedule":"24h"}`, a.runtime.workspace, "one"},
-		{`{"name":"selected","instruction":"summarize","schedule":"24h","modelIndex":1}`, a.runtime.workspace, "two"},
+		{`{"name":"selected","instruction":"summarize","schedule":"24h","modelId":"` + presetID(a.config.Models[1]) + `"}`, a.runtime.workspace, "two"},
 		{`{"name":"command","command":"echo task","schedule":"24h","workspace":` + runtimeAPIJSONString(t, t.TempDir()) + `}`, "", ""},
 	} {
 		rec, payload := apiRequest(t, h, "POST", "/api/v1/tasks", "", tc.body)
@@ -52,7 +52,7 @@ func TestRuntimeAPITaskCreateGet(t *testing.T) {
 				t.Fatalf("explicit workspace lost: %+v", task)
 			}
 		}
-		if (tc.model == "" && task.Model != nil) || (tc.model != "" && (task.Model == nil || task.Model.Model != tc.model)) {
+		if (tc.model == "" && (task.Model != nil || task.ModelID != "")) || (tc.model != "" && (task.Model == nil || task.Model.Model != tc.model || task.ModelID == "")) {
 			t.Fatalf("wrong model identity: %+v", task.Model)
 		}
 		got, gotPayload := apiRequest(t, h, "GET", "/api/v1/tasks/"+task.ID, "", "")
@@ -73,7 +73,7 @@ func TestRuntimeAPITaskCreateGet(t *testing.T) {
 		`{"name":"x","instruction":"x","command":"echo x","schedule":"24h"}`,
 		`{"name":"x","command":"echo x","schedule":"invalid"}`,
 		`{"name":"x","instruction":"x","schedule":"24h","modelIndex":-1}`,
-		`{"name":"x","instruction":"x","schedule":"24h","modelIndex":2}`,
+		`{"name":"x","instruction":"x","schedule":"24h","modelId":null}`,
 	} {
 		rec, _ := apiRequest(t, h, "POST", "/api/v1/tasks", "", body)
 		if rec.Code != http.StatusBadRequest {
@@ -113,12 +113,10 @@ func runtimeAPIJSONString(t *testing.T, value string) string {
 func TestRuntimeAPIUnavailable(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	h := runtimeAPIHandler(a)
-	for _, method := range []string{"POST", "GET"} {
-		path := "/api/v1/tasks"
-		if method == "GET" {
-			path += "/missing"
-		}
-		rec, _ := apiRequest(t, h, method, path, "", `{"name":"x","command":"echo x","schedule":"24h"}`)
+	for _, tc := range []struct{ method, path, body string }{
+		{"POST", "", `{"name":"x","command":"echo x","schedule":"24h"}`}, {"GET", "", ""}, {"GET", "/missing", ""}, {"DELETE", "/missing", ""},
+	} {
+		rec, _ := apiRequest(t, h, tc.method, "/api/v1/tasks"+tc.path, "", tc.body)
 		if rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("uninitialized scheduler: %d", rec.Code)
 		}

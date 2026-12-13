@@ -76,7 +76,8 @@ type ScheduledTask struct {
 	// LLM 委托型任务按它在每个触发点展开模型，之后界面切模型不影响已建任务；
 	// 命令型任务不用模型，留空。身份对应的预设被删掉后，任务会以 failed 收场
 	// 并说明原因，而不是静默换一个模型跑（见 modelConfigForTask）。
-	Model *ModelIdentity `json:"model,omitempty"`
+	Model   *ModelIdentity `json:"model,omitempty"`
+	ModelID string         `json:"modelId,omitempty"`
 	// ConsecutiveFailures 仅供任务中心展示；没有任何退避/停用策略消费它。
 	ConsecutiveFailures int  `json:"consecutiveFailures"`
 	Running             bool `json:"running"`
@@ -404,6 +405,7 @@ func (m *scheduledTaskManager) create(cfg ConfigState, req ScheduledTaskToolRequ
 	if task.Instruction != "" && strings.TrimSpace(cfg.Model) != "" {
 		identity := ModelIdentity{ProviderName: strings.TrimSpace(cfg.ProviderName), Model: strings.TrimSpace(cfg.Model), OAuthAccountID: cfg.OAuthAccountID}
 		task.Model = &identity
+		task.ModelID = activePresetID(cfg)
 	}
 	if task.Workspace == "" {
 		return nil, codedToolError("E_SCHEDULED_TASK_WORKSPACE", errors.New("workspace is required"))
@@ -680,7 +682,7 @@ func (m *scheduledTaskManager) run(task ScheduledTask) {
 	// LLM 委托型任务用创建时记下的模型身份；身份已失效（预设被删）就报错收场，
 	// 不静默退回"最近使用模型"——那会拿别的模型跑用户的任务。
 	if task.Instruction != "" {
-		expanded, ok := modelConfigForTask(cfg, task.Model)
+		expanded, ok := modelConfigForTask(cfg, task)
 		if !ok {
 			reason := "no model is configured; configure one and recreate the task"
 			if label := modelIdentityModelID(task.Model); label != "" {
@@ -989,20 +991,22 @@ func modelIdentityModelID(id *ModelIdentity) string {
 	return strings.TrimSpace(id.Model)
 }
 
-// modelConfigForTask 按任务记下的模型身份展开模型字段。
-//   - 记了身份且能在 models[] 里找到：展开成那一条（ok=true）。
-//   - 没记身份（旧任务文件 / 命令型任务）：用 cfg 自带的模型（即配置里展开
-//     出来的"最近使用模型"），这与记录模型之前的旧行为一致；cfg 没有模型时
-//     ok=false。
-//   - 记了身份但已失效（预设被删）：ok=false，调用方按失败处理。
-func modelConfigForTask(cfg ConfigState, id *ModelIdentity) (ConfigState, bool) {
-	if id == nil || strings.TrimSpace(id.Model) == "" {
+// New tasks pin the preset across edits. Older tasks have only a model
+// identity, or no selection at all if created before model pinning.
+func modelConfigForTask(cfg ConfigState, task ScheduledTask) (ConfigState, bool) {
+	var index int
+	switch {
+	case task.ModelID != "":
+		index = presetIndex(cfg.Models, task.ModelID)
+	case task.Model != nil && strings.TrimSpace(task.Model.Model) != "":
+		index = exactModelIndex(cfg.Models, *task.Model)
+	default:
 		return cfg, strings.TrimSpace(cfg.Model) != ""
 	}
-	index := modelIndexByIdentity(cfg.Models, *id)
 	if index < 0 {
 		return cfg, false
 	}
+	stripModelFields(&cfg)
 	applyModelEntry(&cfg, cfg.Models[index])
 	return cfg, true
 }

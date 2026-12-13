@@ -84,8 +84,15 @@ func normalizeStoredConfig(cfg ConfigState) ConfigState {
 	cfg.SubFontSize = clampFontSize(cfg.SubFontSize, defaultSubFontSize, 11, 18)
 	cfg.AuxFontSize = clampFontSize(cfg.AuxFontSize, defaultAuxFontSize, 10, 20)
 	cfg.DisabledSkills = normalizeSkillNameList(cfg.DisabledSkills)
+	seen := make(map[string]bool, len(cfg.Models))
 	for i := range cfg.Models {
-		cfg.Models[i] = normalizeModelEntry(cfg.Models[i])
+		m := normalizeModelEntry(cfg.Models[i])
+		m.ModelID = presetID(m)
+		if seen[m.ModelID] {
+			m.ModelID = "m_" + newID()
+		}
+		seen[m.ModelID] = true
+		cfg.Models[i] = m
 	}
 	cfg.VoiceModels = normalizeVoiceModels(cfg.VoiceModels)
 	return cfg

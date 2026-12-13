@@ -104,30 +104,29 @@ func (a *App) apiHandleSaveSSHServer(w http.ResponseWriter, r *http.Request) {
 	}
 	node := SSHServerNode{CreatedBy: "user", Status: "approved"}
 	var expected *SSHServerNode
-	found := false
-	for _, existing := range a.ListAllSSHServers() {
-		if (strings.TrimSpace(supplied.ID) != "" && existing.ID == strings.TrimSpace(supplied.ID)) ||
-			(strings.TrimSpace(supplied.ID) == "" && strings.EqualFold(existing.Alias, strings.TrimSpace(supplied.Alias))) {
-			node, found = existing, true
-			expected = &existing
-			break
+	if id := strings.TrimSpace(supplied.ID); id != "" {
+		for _, existing := range a.ListAllSSHServers() {
+			if existing.ID == id {
+				node, expected = existing, &existing
+				break
+			}
 		}
-	}
-	if strings.TrimSpace(supplied.ID) != "" && !found {
-		apiWriteError(w, http.StatusNotFound, "SSH server not found")
-		return
+		if expected == nil {
+			apiWriteError(w, http.StatusNotFound, "SSH server not found")
+			return
+		}
 	}
 	if _, present := fields["authType"]; present && normalizeSSHAuthType(supplied) != normalizeSSHAuthType(node) {
 		node.Password, node.KeyPath = "", ""
 	}
 	// Approval state and attribution belong to the server: a client may list a
 	// node, but cannot approve it or hand it to another author.
-	status, createdBy := node.Status, node.CreatedBy
+	status, createdBy, createdAt := node.Status, node.CreatedBy, node.CreatedAtMS
 	// Decode over the existing value to preserve every omitted field, including
 	// credentials. The save transaction compares the snapshot under its lock and
 	// owns normalization, persistence and cache purge.
 	_ = json.Unmarshal(raw, &node) // The same payload was fully validated above.
-	node.Status, node.CreatedBy = status, createdBy
+	node.Status, node.CreatedBy, node.CreatedAtMS = status, createdBy, createdAt
 	if node.Port < 0 || node.Port > 65535 {
 		apiWriteError(w, http.StatusBadRequest, "port must be between 1 and 65535 (or 0 for default)")
 		return
@@ -175,7 +174,7 @@ func (a *App) apiHandleGetSSHAuthorizations(w http.ResponseWriter, r *http.Reque
 	apiWriteOK(w, map[string]any{"workspace": workspace, "allowed": allowed})
 }
 
-// PUT /api/v1/ssh/authorizations?workspace=... accepts {"allowed":[idOrAlias,...]}.
+// PUT /api/v1/ssh/authorizations?workspace=... accepts {"allowed":[id,...]}.
 // An explicit [] revokes all grants; missing/null is never a revocation.
 func (a *App) apiHandlePutSSHAuthorizations(w http.ResponseWriter, r *http.Request) {
 	workspace, ok := apiSSHWorkspace(w, r)
@@ -185,7 +184,7 @@ func (a *App) apiHandlePutSSHAuthorizations(w http.ResponseWriter, r *http.Reque
 	var body struct {
 		Allowed []string `json:"allowed"`
 	}
-	if err := apiDecodeBody(r, &body); err != nil {
+	if err := apiDecodeBody(r, &body, "workspace"); err != nil {
 		apiWriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}

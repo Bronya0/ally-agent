@@ -262,11 +262,12 @@ func TestCompactSessionConfigModelPrecedence(t *testing.T) {
 	const sessionID = "session-compact-precedence"
 	app.sessionModelConfigs = map[string]sessionModelConfig{
 		sessionID: sessionModelConfigFrom(ConfigState{
-			ProviderName: "FrozenProvider",
-			APIFormat:    apiFormatOpenAIChat,
-			BaseURL:      "https://frozen.example.com/v1",
-			APIKeys:      []string{"frozen-key"},
-			Model:        "frozen-model",
+			ProviderName:    "FrozenProvider",
+			APIFormat:       apiFormatOpenAIChat,
+			BaseURL:         "https://frozen.example.com/v1",
+			APIKeys:         []string{"frozen-key"},
+			Model:           "frozen-model",
+			ReasoningEffort: "high",
 		}),
 	}
 
@@ -293,7 +294,7 @@ func TestCompactSessionConfigModelPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compactSessionConfig() error = %v", err)
 	}
-	if got.Model != "frozen-model" || got.BaseURL != "https://frozen.example.com/v1" {
+	if got.ReasoningEffort != "high" || got.Model != "frozen-model" || got.BaseURL != "https://frozen.example.com/v1" {
 		t.Fatalf("frozen record lost: model=%q baseURL=%q", got.Model, got.BaseURL)
 	}
 

@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -65,42 +64,6 @@ func apiRequest(t *testing.T, handler http.Handler, method, path, token string, 
 	req := httptest.NewRequest(method, path, reader)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	// Model mutations require the identity from the current list, as real clients do.
-	index := -1
-	if method == "DELETE" && strings.HasPrefix(path, "/api/v1/models/") {
-		index, _ = strconv.Atoi(strings.TrimPrefix(path, "/api/v1/models/"))
-	} else if method == "POST" {
-		var input struct {
-			Index      *int `json:"index"`
-			ModelIndex *int `json:"modelIndex"`
-		}
-		if json.Unmarshal([]byte(body), &input) == nil {
-			if (path == "/api/v1/models" || path == "/api/v1/models/activate") && input.Index != nil {
-				index = *input.Index
-			}
-			if input.ModelIndex != nil {
-				index = *input.ModelIndex
-			}
-		}
-	}
-	if index >= 0 {
-		listReq := httptest.NewRequest("GET", "/api/v1/models", nil)
-		if token != "" {
-			listReq.Header.Set("Authorization", "Bearer "+token)
-		}
-		listRec := httptest.NewRecorder()
-		handler.ServeHTTP(listRec, listReq)
-		var list struct {
-			Data struct {
-				Models []struct {
-					Identity string `json:"identity"`
-				} `json:"models"`
-			} `json:"data"`
-		}
-		if json.Unmarshal(listRec.Body.Bytes(), &list) == nil && index < len(list.Data.Models) {
-			req.Header.Set("X-Model-Identity", list.Data.Models[index].Identity)
-		}
 	}
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -188,7 +151,7 @@ func TestApiCreateAndListSessions(t *testing.T) {
 	// 状态查询：空闲 + 404。
 	rec, payload = apiRequest(t, handler, "GET", "/api/v1/sessions/"+sessionID, token, "")
 	data = apiRequireOK(t, rec, payload)
-	if data["running"] != false || data["id"] != sessionID {
+	if data["running"] != false || data["id"] != sessionID || !reflect.DeepEqual(data["extraRoots"], []any{}) {
 		t.Fatalf("unexpected status payload: %s", rec.Body.String())
 	}
 	rec, _ = apiRequest(t, handler, "GET", "/api/v1/sessions/does-not-exist", token, "")
@@ -196,6 +159,10 @@ func TestApiCreateAndListSessions(t *testing.T) {
 		t.Fatalf("missing session: expected 404, got %d", rec.Code)
 	}
 
+	rec, payload = apiRequest(t, handler, "GET", "/api/v1/sessions/"+sessionID+"/messages", token, "")
+	if data := apiRequireOK(t, rec, payload); !reflect.DeepEqual(data["messages"], []any{}) {
+		t.Fatal(data)
+	}
 	// 任务结果：无历史时 status=done、result 为空。
 	rec, payload = apiRequest(t, handler, "GET", "/api/v1/sessions/"+sessionID+"/result", token, "")
 	data = apiRequireOK(t, rec, payload)
@@ -315,13 +282,13 @@ func TestApiCreateAndUpdateModelConfig(t *testing.T) {
 	rec, payload := apiRequest(t, handler, "POST", "/api/v1/models", token,
 		`{"model":{"providerName":"p","apiFormat":"chat","baseUrl":"http://x/v1","apiKey":"k1","model":"gpt-x"}}`)
 	data := apiRequireOK(t, rec, payload)
-	if int(data["index"].(float64)) != 0 {
-		t.Fatalf("expected new model at index 0: %s", rec.Body.String())
+	if data["modelId"] == "" || data["modelId"] != app.config.Models[0].ModelID {
+		t.Fatalf("expected new model ID: %s", rec.Body.String())
 	}
 
-	// 按下标更新整个条目。
+	// 按稳定 ID 更新条目。
 	rec, payload = apiRequest(t, handler, "POST", "/api/v1/models", token,
-		`{"index":0,"model":{"providerName":"p","apiFormat":"anthropic","model":"claude-x","apiKey":"k2"}}`)
+		`{"modelId":"`+presetID(app.config.Models[0])+`","model":{"providerName":"p","apiFormat":"anthropic","model":"claude-x","apiKey":"k2"}}`)
 	apiRequireOK(t, rec, payload)
 
 	app.mu.Lock()
@@ -335,9 +302,9 @@ func TestApiCreateAndUpdateModelConfig(t *testing.T) {
 	}
 
 	rec, _ = apiRequest(t, handler, "POST", "/api/v1/models", token,
-		`{"index":9,"model":{"model":"nope"}}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("out-of-range index: expected 400, got %d", rec.Code)
+		`{"modelId":"missing","model":{"model":"nope"}}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing model: expected 404, got %d", rec.Code)
 	}
 	rec, _ = apiRequest(t, handler, "POST", "/api/v1/models", token, `{"model":{"model":"  "}}`)
 	if rec.Code != http.StatusBadRequest {
@@ -354,7 +321,7 @@ func TestApiUpdateInUseModelKeepsIdentityInSync(t *testing.T) {
 	rec, payload := apiRequest(t, handler, "POST", "/api/v1/models", token,
 		`{"model":{"providerName":"p","apiFormat":"chat","baseUrl":"http://x/v1","apiKey":"k1","model":"gpt-x"}}`)
 	apiRequireOK(t, rec, payload)
-	rec, payload = apiRequest(t, handler, "POST", "/api/v1/models/activate", token, `{"index":0}`)
+	rec, payload = apiRequest(t, handler, "POST", "/api/v1/models/activate", token, `{"modelId":"`+presetID(app.config.Models[0])+`"}`)
 	apiRequireOK(t, rec, payload)
 	if app.config.LastUsedModel == nil || app.config.LastUsedModel.Model != "gpt-x" {
 		t.Fatalf("activate must record the identity, got %#v", app.config.LastUsedModel)
@@ -366,7 +333,7 @@ func TestApiUpdateInUseModelKeepsIdentityInSync(t *testing.T) {
 
 	// 改的正是当前使用的那一条：身份跟着新 id 走。
 	rec, payload = apiRequest(t, handler, "POST", "/api/v1/models", token,
-		`{"index":0,"model":{"providerName":"p","apiFormat":"chat","baseUrl":"http://x/v1","apiKey":"k1","model":"gpt-x-2"}}`)
+		`{"modelId":"`+presetID(app.config.Models[0])+`","model":{"providerName":"p","apiFormat":"chat","baseUrl":"http://x/v1","apiKey":"k1","model":"gpt-x-2"}}`)
 	apiRequireOK(t, rec, payload)
 	if app.config.LastUsedModel == nil || app.config.LastUsedModel.Model != "gpt-x-2" {
 		t.Fatalf("editing the in-use entry must move the identity with it, got %#v", app.config.LastUsedModel)
@@ -384,7 +351,7 @@ func TestApiUpdateInUseModelKeepsIdentityInSync(t *testing.T) {
 		`{"model":{"providerName":"p","apiFormat":"chat","baseUrl":"http://y/v1","apiKey":"k2","model":"other"}}`)
 	apiRequireOK(t, rec, payload)
 	rec, payload = apiRequest(t, handler, "POST", "/api/v1/models", token,
-		`{"index":1,"model":{"providerName":"p","apiFormat":"chat","baseUrl":"http://y/v1","apiKey":"k2","model":"other-2"}}`)
+		`{"modelId":"`+presetID(app.config.Models[1])+`","model":{"providerName":"p","apiFormat":"chat","baseUrl":"http://y/v1","apiKey":"k2","model":"other-2"}}`)
 	apiRequireOK(t, rec, payload)
 	if app.config.LastUsedModel == nil || app.config.LastUsedModel.Model != "gpt-x-2" {
 		t.Fatalf("editing another entry must not touch the identity, got %#v", app.config.LastUsedModel)
@@ -591,7 +558,11 @@ func TestApiToolsSubagentsWorkspace(t *testing.T) {
 }
 
 func TestApiServiceAndTaskEndpoints(t *testing.T) {
-	handler, _, token := newApiTestHandler(t)
+	handler, app, token := newApiTestHandler(t)
+	if err := app.startScheduledTaskManager(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.stopScheduledTaskManager)
 
 	rec, payload := apiRequest(t, handler, "GET", "/api/v1/services", token, "")
 	data := apiRequireOK(t, rec, payload)
@@ -616,8 +587,8 @@ func TestApiServiceAndTaskEndpoints(t *testing.T) {
 	}
 
 	rec, _ = apiRequest(t, handler, "DELETE", "/api/v1/tasks/no-such", token, "")
-	if rec.Code == http.StatusNotImplemented {
-		t.Fatalf("delete task should not be a placeholder, got %d", rec.Code)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing task deletion: got %d", rec.Code)
 	}
 }
 
@@ -786,7 +757,7 @@ func TestApiBusySessionAndQuestions(t *testing.T) {
 	if len(inputs) != 1 || len(inputs[0].Attachments) != 1 || inputs[0].Attachments[0].Text != "queued file contents" {
 		t.Fatalf("queued attachments lost: %+v", inputs)
 	}
-	for _, body := range []string{`{"message":"hi","modelIndex":0}`} {
+	for _, body := range []string{`{"message":"hi","modelId":"busy"}`} {
 		rec, _ := apiRequest(t, handler, "POST", "/api/v1/sessions/"+sid+"/messages", token, body)
 		if rec.Code != 409 {
 			t.Fatalf("expected 409: %s", rec.Body.String())
@@ -804,6 +775,15 @@ func TestApiBusySessionAndQuestions(t *testing.T) {
 	apiRequireOK(t, rec, payload)
 	if len(app.pendingAsks["ask"].answers) != 1 {
 		t.Fatal("answer not delivered")
+	}
+	<-app.pendingAsks["ask"].answers
+	rec, _ = apiRequest(t, handler, "POST", "/api/v1/sessions/"+sid+"/answers", token, `{"askId":"ask","answers":[{"questionId":"q1","selectedOptionIds":["yes"]}]}`)
+	if rec.Code != 400 {
+		t.Fatal("accepted duplicate after receiver drained its channel")
+	}
+	rec, payload = apiRequest(t, handler, "GET", "/api/v1/sessions/"+sid+"/questions", token, "")
+	if len(apiRequireOK(t, rec, payload)["questions"].([]any)) != 0 {
+		t.Fatal("submitted question still open")
 	}
 	app.releaseRun("run")
 	app.compactingSessions[sid] = struct{}{}
@@ -885,7 +865,7 @@ func TestApiAIAndSessionRoundTrips(t *testing.T) {
 	}
 	identity := identityOfModel(app.config.Models[0])
 	app.config.LastUsedModel = &identity
-	rec, payload := apiRequest(t, handler, "POST", "/api/v1/ai/complete", token, `{"modelIndex":1,"system":"test system","prompt":"hello"}`)
+	rec, payload := apiRequest(t, handler, "POST", "/api/v1/ai/complete", token, `{"modelId":"`+presetID(app.config.Models[1])+`","system":"test system","prompt":"hello"}`)
 	data := apiRequireOK(t, rec, payload)
 	if data["reply"] != "test reply" || data["totalTokens"] != float64(15) {
 		t.Fatalf("unexpected AI response: %s", rec.Body.String())
@@ -906,7 +886,7 @@ func TestApiAIAndSessionRoundTrips(t *testing.T) {
 		status string
 	}{{1, "done"}, {2, "error"}} {
 		rec, payload = apiRequest(t, handler, "POST", "/api/v1/sessions/"+sid+"/messages", token,
-			fmt.Sprintf(`{"message":"hello","modelIndex":%d}`, tc.index))
+			fmt.Sprintf(`{"message":"hello","modelId":%q}`, presetID(app.config.Models[tc.index])))
 		runID := apiRequireOK(t, rec, payload)["runId"]
 		deadline := time.Now().Add(10 * time.Second)
 		for {

@@ -219,6 +219,7 @@ type App struct {
 	sessionsDir          string
 	histories            map[string][]openai.ChatCompletionMessage
 	liveCommandContext   map[string]map[string]string // model projection only, while tools/run are in flight
+	sessionMutations     map[string]bool              // guarded by mu, present during API admission, true while releasing
 	sessionMu            sync.Mutex
 	sessionIndexRevision uint64 // guarded by sessionMu; rejects stale background repairs
 	sessionIndexCache    *sessionIndexCache
@@ -460,6 +461,8 @@ func minInt(a, b int) int {
 
 // ConfigState stores provider, workspace and runtime settings.
 type ModelConfig struct {
+	// ModelID identifies a local preset across edits. Model is the upstream name.
+	ModelID        string `json:"modelId,omitempty"`
 	AuthType       string `json:"authType,omitempty"`
 	OAuthAccountID string `json:"oauthAccountId,omitempty"`
 	DisplayName    string `json:"displayName,omitempty"`
@@ -752,7 +755,9 @@ type ChatRequest struct {
 	Config        ConfigState             `json:"config"`
 	SubagentModel *SubagentModelSelection `json:"-"` // nil follows this run's main model.
 	// HTTP callers have no frontend to persist the session list metadata.
-	syncSessionIndex bool
+	runTimeout time.Duration
+	apiRun     *apiRunRecord
+	askTimeout *time.Duration // nil keeps interactive desktop runs unbounded.
 }
 
 type ListFilesRequest struct {
@@ -1039,12 +1044,14 @@ type AskResult struct {
 	Answers []AskResolvedAnswer `json:"answers"`
 }
 
+type askTimeoutKey struct{}
+
 type pendingAsk struct {
-	sessionID string
-	request   AskRequest
-	answers   chan AskResult
-	mu        sync.Mutex
-	cancelled bool
+	sessionID, runID string
+	request          AskRequest
+	answers          chan AskResult
+	ctx              context.Context
+	submitted        bool // guarded by askMu, even after the receiver drains answers
 }
 
 type toolExecutionMeta struct {
@@ -1654,7 +1661,17 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithCancel(parent)
+	timeout := req.runTimeout
+	if timeout == 0 {
+		timeout = a.runtime.runTimeout
+	}
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if timeout > 0 {
+		ctx, cancel = context.WithTimeout(parent, timeout)
+	} else {
+		ctx, cancel = context.WithCancel(parent)
+	}
 	if a.stopping || parent.Err() != nil {
 		a.mu.Unlock()
 		cancel()
@@ -1664,7 +1681,8 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 	// 破坏模型上下文的消息顺序。前端在运行中的追问已走 InjectRunMessage
 	// 注入路径，不会触发本守卫；这是对其它事件下游（如网络端 sink）的
 	// 纵深防御，与 releaseSession 的活跃 run 检查保持对称。
-	if req.SessionID != "" && a.activeRunForSession(req.SessionID) != "" {
+	releasing, changing := a.sessionMutations[req.SessionID]
+	if req.SessionID != "" && (a.activeRunForSession(req.SessionID) != "" || releasing || changing && req.apiRun == nil) {
 		a.mu.Unlock()
 		cancel()
 		return "", errSessionBusy
@@ -1674,7 +1692,35 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 		cancel()
 		return "", errSessionCompacting
 	}
+	if a.runtime.maxRuns > 0 && len(a.runs) >= a.runtime.maxRuns {
+		a.mu.Unlock()
+		cancel()
+		return "", errRunLimit
+	}
+	// Count pending disk admissions against the same limit. The API owns
+	// the session reservation until publication. No filesystem IO under mu.
+	a.runs[runID] = cancel
+	initial := sessionRunOutcome{RunID: runID, Status: "running", UpdatedAt: time.Now().UnixMilli()}
+	if req.apiRun != nil {
+		a.mu.Unlock()
+		req.apiRun.Outcome = initial
+		if n := len(req.apiRun.Receipts); n > 0 && req.apiRun.Receipts[n-1].RunID == "" {
+			req.apiRun.Receipts[n-1].RunID = runID
+		}
+		if err := a.saveAPIRun(req.SessionID, *req.apiRun); err != nil {
+			a.releaseRun(runID)
+			return "", fmt.Errorf("%w: %v", errRunStorage, err)
+		}
+		// The input is already durable. Do not retain a second copy for the run.
+		req.apiRun.Input, req.apiRun.Attachments = "", nil
+		a.mu.Lock()
+	}
 	ctx = withSubagentModelForRun(ctx, subagent)
+	if req.askTimeout != nil {
+		ctx = context.WithValue(ctx, askTimeoutKey{}, *req.askTimeout)
+	} else if a.runtime.askTimeout > 0 {
+		ctx = context.WithValue(ctx, askTimeoutKey{}, a.runtime.askTimeout)
+	}
 	// Reserve the run before publishing its workspace/model so a rejected
 	// concurrent request cannot overwrite the active run's frozen context.
 	modelChanged := false
@@ -1684,10 +1730,12 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 		a.sessionWorkspaces[req.SessionID] = strings.TrimSpace(cfg.Workspace)
 		a.sessionModelConfigs[req.SessionID] = sessionModelConfigFrom(cfg)
 	}
-	a.sessionRunOutcomes[req.SessionID] = sessionRunOutcome{RunID: runID, Status: "running"}
-	a.runs[runID] = cancel
+	a.sessionRunOutcomes[req.SessionID] = initial
 	a.runSessions[runID] = req.SessionID
 	a.runInputs[runID] = make(chan runInput, runInputBufferSize)
+	if req.apiRun != nil {
+		delete(a.sessionMutations, req.SessionID)
+	}
 	a.mu.Unlock()
 	if req.SessionID != "" {
 		a.publishSessionExtraRoots(req.SessionID, cfg.ExtraRoots)
@@ -1705,12 +1753,14 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 // but classification now goes through the sentinel, not substring matching.
 var (
 	errAppStopping       = errors.New("application is shutting down")
+	errRunLimit          = errors.New("concurrent agent run limit reached")
 	errSessionBusy       = errors.New("session already has an active run")
 	errSessionRunning    = errors.New("session is still running")
 	errSessionCompacting = errors.New("session is compacting")
 )
 
 type sessionRunOutcome struct {
+	Reply     string // Last completed answer for this run only, shared with history.
 	RunID     string
 	Status    string
 	Error     string
@@ -1760,6 +1810,7 @@ func (o runOutcome) event() string {
 
 // runFinish is what finishRun needs beyond the run's final history and outcome.
 type runFinish struct {
+	apiRun    *apiRunRecord
 	ctx       context.Context
 	runID     string
 	sessionID string
@@ -1777,6 +1828,14 @@ type runFinish struct {
 func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, outcome runOutcome) {
 	// Stop admission before checkpointing. Inputs accepted before an error or
 	// cancellation still belong in history, even if the model never saw them.
+	if outcome.kind == "done" && f.handoffReply == "" && len(messages) > 0 {
+		if last := messages[len(messages)-1]; last.Role == openai.ChatMessageRoleAssistant && len(last.ToolCalls) == 0 {
+			f.handoffReply = last.Content
+		}
+	}
+	if errors.Is(f.ctx.Err(), context.DeadlineExceeded) {
+		outcome = runOutcome{kind: "error", message: "E_RUN_TIMEOUT: agent run deadline exceeded"}
+	}
 	inputs := a.drainRunInputs(f.runID, true)
 	if len(inputs) > 0 && len(messages) == 0 {
 		messages = a.loadSessionHistoryCopy(f.sessionID)
@@ -1811,11 +1870,28 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 	if outcome.kind == "done" {
 		a.finishWorkspaceHandoff(f)
 	}
-	// These stay in order: record the result, announce it, then free the run.
-	a.recordRunOutcome(f.runID, f.sessionID, outcome)
+	result := sessionRunOutcome{RunID: f.runID, Status: outcome.kind, Error: outcome.message, UpdatedAt: time.Now().UnixMilli(), Reply: strings.TrimSpace(f.handoffReply)}
+	if f.apiRun != nil {
+		f.apiRun.Outcome = result
+		if err := a.saveAPIRun(f.sessionID, *f.apiRun); err != nil {
+			outcome.kind = "error"
+			outcome.message = "save run result: " + err.Error()
+			result.Status, result.Error = outcome.kind, outcome.message
+		}
+	} else {
+		a.syncExistingAPIRun(f.sessionID, result)
+	}
+	// Headless clients may submit another task from the terminal event.
+	// Publish idle and the result in one critical section before notifying.
+	a.mu.Lock()
+	a.sessionRunOutcomes[f.sessionID] = result
+	delete(a.liveCommandContext, f.sessionID)
+	cancel := a.releaseRunLocked(f.runID)
+	a.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	a.emitRunEnd(f, outcome, durationMS, usage)
-	a.clearLiveCommandContext(f.sessionID)
-	a.releaseRun(f.runID)
 	// The usage sample belongs to this run: write it now instead of waiting for
 	// a timer to rewrite the day file while nothing new happened.
 	a.stats.flushNow()
@@ -1831,22 +1907,6 @@ func (a *App) syncRunSessionIndex(sessionID string, needed bool) error {
 		return err
 	}
 	return nil
-}
-
-// recordRunOutcome keeps the result that /result and status queries read.
-func (a *App) recordRunOutcome(runID, sessionID string, outcome runOutcome) {
-	a.mu.Lock()
-	a.sessionRunOutcomes[sessionID] = sessionRunOutcome{
-		RunID: runID, Status: outcome.kind, Error: outcome.message, UpdatedAt: time.Now().UnixMilli(),
-	}
-	a.mu.Unlock()
-}
-
-// clearLiveCommandContext drops the command context the next run rebuilds.
-func (a *App) clearLiveCommandContext(sessionID string) {
-	a.mu.Lock()
-	delete(a.liveCommandContext, sessionID)
-	a.mu.Unlock()
 }
 
 // emitRunEnd sends run:done or run:error with this run's duration and usage.
@@ -1870,10 +1930,20 @@ func (a *App) emitRunEnd(f runFinish, outcome runOutcome, durationMS int64, usag
 // releaseRun drops live registrations after finishRun has stopped input admission.
 func (a *App) releaseRun(runID string) {
 	a.mu.Lock()
+	cancel := a.releaseRunLocked(runID)
+	a.mu.Unlock()
+	// A completed child must detach from the long-lived server context too.
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (a *App) releaseRunLocked(runID string) context.CancelFunc {
+	cancel := a.runs[runID]
 	delete(a.runs, runID)
 	delete(a.runSessions, runID)
 	delete(a.runInputs, runID)
-	a.mu.Unlock()
+	return cancel
 }
 
 type runInput struct {
@@ -1980,7 +2050,30 @@ func (a *App) DeleteSession(sessionID string) error {
 	return a.releaseSession(sessionID, true)
 }
 
+// A release must not slip between an HTTP workspace lookup and run
+// registration. Keep only in-flight IDs and never hold mu over disk IO.
+func (a *App) beginSessionMutationLocked(id string, releasing bool) bool {
+	if _, ok := a.sessionMutations[id]; ok {
+		return false
+	}
+	if a.sessionMutations == nil {
+		a.sessionMutations = make(map[string]bool)
+	}
+	a.sessionMutations[id] = releasing
+	return true
+}
+
+func (a *App) endSessionMutation(id string) {
+	a.mu.Lock()
+	delete(a.sessionMutations, id)
+	a.mu.Unlock()
+}
+
 func (a *App) releaseSession(sessionID string, deleteHistory bool) error {
+	return a.releaseSessionIfIdle(sessionID, deleteHistory, time.Time{})
+}
+
+func (a *App) releaseSessionIfIdle(sessionID string, deleteHistory bool, observed time.Time) error {
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		return errors.New("session id is required")
@@ -1997,6 +2090,15 @@ func (a *App) releaseSession(sessionID string, deleteHistory bool) error {
 		a.mu.Unlock()
 		return errSessionCompacting
 	}
+	if !observed.IsZero() && a.sessionLastAccessLocked(sessionID) != observed {
+		a.mu.Unlock()
+		return errSessionBusy
+	}
+	if !a.beginSessionMutationLocked(sessionID, true) {
+		a.mu.Unlock()
+		return errSessionBusy
+	}
+	defer a.endSessionMutation(sessionID)
 	delete(a.histories, sessionID)
 	delete(a.liveCommandContext, sessionID)
 	delete(a.historyCacheStates, sessionID)
@@ -2048,40 +2150,44 @@ func (a *App) releaseSession(sessionID string, deleteHistory bool) error {
 // session-level LLM calls outside a run (manual compaction) must replay these
 // fields instead of re-deriving them from the persisted config.
 type sessionModelConfig struct {
-	authType       string
-	oauthAccountID string
-	providerName   string
-	apiFormat      string
-	baseURL        string
-	apiKey         string
-	apiKeys        []string
-	model          string
-	maxTokens      int
-	contextWindow  int
-	customHeaders  map[string]string
-	tokenParam     string
-	reasoningTag   string
-	visionCapable  *bool
+	modelID         string
+	reasoningEffort string
+	authType        string
+	oauthAccountID  string
+	providerName    string
+	apiFormat       string
+	baseURL         string
+	apiKey          string
+	apiKeys         []string
+	model           string
+	maxTokens       int
+	contextWindow   int
+	customHeaders   map[string]string
+	tokenParam      string
+	reasoningTag    string
+	visionCapable   *bool
 }
 
 // sessionModelConfigFrom snapshots the model-facing fields of cfg. Values are
 // already normalized by StartChat (effectiveConfig + normalizeAPIFormat).
 func sessionModelConfigFrom(cfg ConfigState) sessionModelConfig {
 	return sessionModelConfig{
-		authType:       cfg.AuthType,
-		oauthAccountID: cfg.OAuthAccountID,
-		providerName:   cfg.ProviderName,
-		apiFormat:      cfg.APIFormat,
-		baseURL:        cfg.BaseURL,
-		apiKey:         cfg.APIKey,
-		apiKeys:        cloneStringSlice(cfg.APIKeys),
-		model:          cfg.Model,
-		maxTokens:      cfg.MaxTokens,
-		contextWindow:  cfg.ContextWindow,
-		customHeaders:  normalizeCustomHeaders(cfg.CustomHeaders),
-		tokenParam:     cfg.TokenParam,
-		reasoningTag:   cfg.ReasoningTag,
-		visionCapable:  cfg.VisionCapable,
+		modelID:         activePresetID(cfg),
+		reasoningEffort: cfg.ReasoningEffort,
+		authType:        cfg.AuthType,
+		oauthAccountID:  cfg.OAuthAccountID,
+		providerName:    cfg.ProviderName,
+		apiFormat:       cfg.APIFormat,
+		baseURL:         cfg.BaseURL,
+		apiKey:          cfg.APIKey,
+		apiKeys:         cloneStringSlice(cfg.APIKeys),
+		model:           cfg.Model,
+		maxTokens:       cfg.MaxTokens,
+		contextWindow:   cfg.ContextWindow,
+		customHeaders:   normalizeCustomHeaders(cfg.CustomHeaders),
+		tokenParam:      cfg.TokenParam,
+		reasoningTag:    cfg.ReasoningTag,
+		visionCapable:   cfg.VisionCapable,
 	}
 }
 
@@ -2107,6 +2213,7 @@ func (m sessionModelConfig) apply(base ConfigState) ConfigState {
 	out.CustomHeaders = m.customHeaders
 	out.TokenParam = m.tokenParam
 	out.ReasoningTag = m.reasoningTag
+	out.ReasoningEffort = m.reasoningEffort
 	out.VisionCapable = m.visionCapable
 	return out
 }
@@ -2215,7 +2322,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	var planCheckRequest *openai.ChatCompletionMessage
 	finish := runFinish{
 		ctx: ctx, runID: runID, sessionID: sessionID, workspace: cfg.Workspace,
-		started: startTime, syncIndex: req.syncSessionIndex,
+		started: startTime, syncIndex: req.apiRun != nil, apiRun: req.apiRun,
 	}
 	defer func() {
 		closeBlackboard() // The synchronous tool/child execution barrier has drained.
@@ -2235,7 +2342,10 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	}()
 
 	var handoff string
-	handoff, finish.handoffPath = a.beginWorkspaceHandoff(req, cfg, runID, !sessionStarted)
+	// HTTP sessions may belong to unrelated jobs in the same workspace.
+	if req.apiRun == nil {
+		handoff, finish.handoffPath = a.beginWorkspaceHandoff(req, cfg, runID, !sessionStarted)
+	}
 	handoff = workspaceHandoffPromptBlock(handoff)
 	handoffEstimate := estimateTokensFromText(handoff)
 	if len(req.Messages) == 0 {
@@ -2744,6 +2854,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			meta := toolHistoryMetadataFor(call, toolPurposeFields(ctx)[normalizeToolName(call.Function.Name)], o.result, o.modelJSON)
 			a.reasoningStash.recordToolStatus(reasoningReplayScope(cfg), messages[len(messages)-1], o.result, meta)
 		}
+		// Never turn a missing human decision into permission to continue.
+		if len(outcomes) == 1 && outcomes[0].result.ErrorCode == "E_ASK_TIMEOUT" {
+			end = runOutcome{kind: "error", message: outcomes[0].result.Error}
+			return
+		}
 		// The batch's results are in the live slice now, so a microcompact call
 		// in this batch can see and rewrite them. Only calls that actually ran
 		// and passed validation may touch history: a refused call (bad
@@ -3191,36 +3306,61 @@ func (a *App) executeAsk(ctx context.Context, sessionID string, req AskRequest) 
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	var deadline int64
+	if timeout, bounded := ctx.Value(askTimeoutKey{}).(time.Duration); bounded {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+		until, _ := ctx.Deadline()
+		deadline = until.UnixMilli()
+	}
 	askID := newID()
-	pending := &pendingAsk{sessionID: sessionID, request: req, answers: make(chan AskResult, 1)}
+	meta, hasMeta := ctx.Value(toolExecutionMetaContextKey{}).(toolExecutionMeta)
+	pending := &pendingAsk{sessionID: sessionID, runID: meta.runID, ctx: ctx, request: req, answers: make(chan AskResult, 1)}
 	a.askMu.Lock()
 	a.pendingAsks[askID] = pending
 	a.askMu.Unlock()
+	reason := "answered"
 	defer func() {
 		a.askMu.Lock()
 		if a.pendingAsks[askID] == pending {
 			delete(a.pendingAsks, askID)
 		}
 		a.askMu.Unlock()
+		a.emit("ask:closed", map[string]any{"askId": askID, "sessionId": sessionID, "runId": pending.runID, "reason": reason})
 	}()
 
 	payload := map[string]any{"askId": askID, "sessionId": sessionID, "questions": req.Questions}
-	if meta, ok := ctx.Value(toolExecutionMetaContextKey{}).(toolExecutionMeta); ok {
+	if deadline != 0 {
+		payload["deadlineAt"] = deadline
+	}
+	if hasMeta {
 		payload["runId"] = meta.runID
 		payload["toolBatchId"] = meta.toolBatchID
 		payload["toolCallIndex"] = meta.toolCallIndex
 		payload["toolCallId"] = meta.toolCallID
 	}
-	a.emit("ask:ready", payload)
-
+	if ctx.Err() == nil {
+		a.emit("ask:ready", payload)
+	}
 	select {
 	case result := <-pending.answers:
 		return result, nil
 	case <-ctx.Done():
-		pending.mu.Lock()
-		pending.cancelled = true
-		pending.mu.Unlock()
-		a.emit("ask:closed", map[string]any{"askId": askID, "sessionId": sessionID})
+		// The winner of the submission/deadline race owns the decision.
+		a.askMu.Lock()
+		submitted := pending.submitted
+		a.askMu.Unlock()
+		if submitted {
+			return <-pending.answers, nil
+		}
+		reason = "cancelled"
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			reason = "timeout"
+		}
+		if reason == "timeout" {
+			return AskResult{}, codedToolError("E_ASK_TIMEOUT", errors.New("E_ASK_TIMEOUT: no answer received before the deadline"))
+		}
 		return AskResult{}, codedToolError("E_ASK_CANCELLED", errors.New("ask was cancelled"))
 	}
 }
@@ -3309,17 +3449,17 @@ func (a *App) SubmitAskResponse(req AskSubmitRequest) error {
 	if err != nil {
 		return err
 	}
-	pending.mu.Lock()
-	defer pending.mu.Unlock()
-	if pending.cancelled {
-		return codedToolError("E_ASK_CANCELLED", errors.New("ask was cancelled"))
-	}
-	select {
-	case pending.answers <- result:
-		return nil
-	default:
+	a.askMu.Lock()
+	defer a.askMu.Unlock()
+	if pending.submitted {
 		return codedToolError("E_ASK_ALREADY_SUBMITTED", errors.New("ask response was already submitted"))
 	}
+	if a.pendingAsks[askID] != pending || (pending.ctx != nil && pending.ctx.Err() != nil) {
+		return codedToolError("E_ASK_CANCELLED", errors.New("ask was cancelled"))
+	}
+	pending.submitted = true
+	pending.answers <- result
+	return nil
 }
 
 func (a *App) ListFiles(req ListFilesRequest) (ListFilesResult, error) {

@@ -23,6 +23,7 @@ type ServerConfig struct {
 	TokenFile string `json:"tokenFile"`
 	Workspace string `json:"workspace"`
 	DataDir   string `json:"dataDir"`
+	MaxRuns   int    `json:"maxRuns"`
 }
 
 // SplitHeadlessArgs decides the run mode before flag parsing: headless must not
@@ -84,6 +85,7 @@ func loadServerOptions(args []string, output io.Writer) (ServerConfig, error) {
 	fs.StringVar(&configPath, "config", "", "Optional server JSON configuration file")
 	fs.StringVar(&cfg.Host, "host", cfg.Host, "HTTP listen host")
 	fs.IntVar(&cfg.Port, "port", cfg.Port, "Fixed HTTP port (1-65535)")
+	fs.IntVar(&cfg.MaxRuns, "max-runs", 0, "Limit concurrent agent runs (0: unlimited)")
 	fs.StringVar(&cfg.Token, "token", "", "Bearer token (prefer --token-file)")
 	fs.StringVar(&cfg.TokenFile, "token-file", "", "Read bearer token from a file")
 	fs.StringVar(&cfg.Workspace, "workspace", "", "Default server-side workspace (optional; sessions may override)")
@@ -127,6 +129,8 @@ func loadServerOptions(args []string, output io.Writer) (ServerConfig, error) {
 	}
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
+		case "max-runs":
+			cfg.MaxRuns = cli.MaxRuns
 		case "host":
 			cfg.Host = cli.Host
 		case "port":
@@ -146,6 +150,9 @@ func loadServerOptions(args []string, output io.Writer) (ServerConfig, error) {
 	if cfg.Host == "" || strings.ContainsAny(cfg.Host, `/\`) || strings.IndexFunc(cfg.Host, unicode.IsSpace) >= 0 ||
 		(strings.Contains(cfg.Host, ":") && net.ParseIP(cfg.Host) == nil) {
 		return cfg, errors.New("host must be an IP address or hostname without a port")
+	}
+	if cfg.MaxRuns < 0 {
+		return cfg, errors.New("max-runs cannot be negative")
 	}
 	if cfg.Port < 1 || cfg.Port > 65535 {
 		return cfg, errors.New("port must be between 1 and 65535")

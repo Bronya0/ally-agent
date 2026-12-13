@@ -22,17 +22,22 @@ func TestServerOptionsPrecedenceAndValidation(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("file-secret\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(config, []byte(`{"host":"0.0.0.0","port":49001,"token":"config-secret"}`), 0600); err != nil {
+	if err := os.WriteFile(config, []byte(`{"host":"0.0.0.0","port":49001,"maxRuns":12,"token":"config-secret"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := loadServerOptions([]string{"--config", config, "--port", "49002", "--token-file", secret, "--data-dir", dir}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Host != "0.0.0.0" || cfg.Port != 49002 || cfg.Token != "file-secret" || cfg.DataDir != dir {
+	if cfg.Host != "0.0.0.0" || cfg.Port != 49002 || cfg.Token != "file-secret" || cfg.DataDir != dir || cfg.MaxRuns != 12 {
 		t.Fatal("server options did not honor explicit overrides")
 	}
+	cfg, err = loadServerOptions([]string{"--config", config, "--max-runs", "3"}, io.Discard)
+	if err != nil || cfg.MaxRuns != 3 {
+		t.Fatalf("max-runs override=%d: %v", cfg.MaxRuns, err)
+	}
 	for _, args := range [][]string{
+		{"--max-runs", "-1"},
 		{"--port", "0"}, {"--port", "65536"}, {"--host", ""}, {"--host", "1.2.3.4:5"}, {"--host", "host/name"}, {"--unknown"}, {"--token", "a", "--token-file", secret}, {"unexpected"},
 	} {
 		if _, err := loadServerOptions(args, io.Discard); err == nil {
@@ -55,7 +60,7 @@ func TestServerOptionsEnvironmentAndDefaults(t *testing.T) {
 	t.Setenv("WAILS_SERVER_HOST", "")
 	t.Setenv("WAILS_SERVER_PORT", "")
 	cfg, err := loadServerOptions(nil, io.Discard)
-	if err != nil || cfg.Host != "127.0.0.1" || cfg.Port != apiDefaultPort {
+	if err != nil || cfg.Host != "127.0.0.1" || cfg.Port != apiDefaultPort || cfg.MaxRuns != 0 {
 		t.Fatalf("default options: %+v %v", cfg, err)
 	}
 	t.Setenv("WAILS_SERVER_HOST", "localhost")

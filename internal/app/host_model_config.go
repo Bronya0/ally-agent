@@ -49,10 +49,10 @@ func (a *App) ImportNativeModels(models []ModelConfig) (int, int, error) {
 		for _, model := range models {
 			index := exactModelIndex(cfg.Models, identityOfModel(model))
 			if index < 0 {
-				cfg.Models = append(cfg.Models, model)
+				appendModelEntry(cfg, model)
 				added++
 			} else {
-				cfg.Models[index] = model
+				replaceModelEntry(cfg, index, model)
 				updated++
 			}
 		}
@@ -103,7 +103,7 @@ func (a *App) saveNativeModel(model ModelConfig, previous *ModelIdentity, baseli
 		if index >= 0 {
 			replaceModelEntry(cfg, index, copyModel)
 		} else {
-			cfg.Models = append(cfg.Models, copyModel)
+			appendModelEntry(cfg, copyModel)
 		}
 		if cfg.LastUsedModel == nil || previous != nil && sameModelIdentity(*cfg.LastUsedModel, *previous) {
 			cfg.LastUsedModel = &ModelIdentity{ProviderName: id.ProviderName, Model: id.Model, OAuthAccountID: id.OAuthAccountID}
@@ -120,10 +120,7 @@ func (a *App) DeleteNativeModel(id ModelIdentity) error {
 		if index < 0 {
 			return fmt.Errorf("%s", locales.Text("模型已不存在，请刷新列表"))
 		}
-		cfg.Models = append(cfg.Models[:index], cfg.Models[index+1:]...)
-		if cfg.LastUsedModel != nil && sameModelIdentity(*cfg.LastUsedModel, id) {
-			cfg.LastUsedModel = nil
-		}
+		removeModelEntry(cfg, index)
 		return nil
 	})
 }

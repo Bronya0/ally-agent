@@ -113,11 +113,11 @@ func TestAPISSHCredentialEditsAndModes(t *testing.T) {
 	if _, ok := a.sshCredentials.lookup(cacheKey); ok {
 		t.Fatal("edit did not invalidate credential cache")
 	}
-	// Legacy alias upserts must also preserve omitted credentials and identity.
-	save(map[string]any{"alias": "DEV", "group": "ops"})
-	node = apiSSHTestNode(t, a, "dev")
-	if node.ID != id || node.Password != "passphrase" || node.KeyPath != "/private/key" {
-		t.Fatal("alias upsert lost identity or credentials")
+	// Creating a node with a reused alias cannot patch another node.
+	rec, _ := apiRequest(t, h, "POST", "/api/v1/ssh/servers", token,
+		`{"alias":"DEV","host":"other.invalid","username":"other","description":"another host"}`)
+	if rec.Code != http.StatusConflict || apiSSHTestNode(t, a, "dev") != node {
+		t.Fatal("duplicate alias changed the existing node")
 	}
 	save(map[string]any{"id": id, "password": ""})
 	node = apiSSHTestNode(t, a, "dev")
@@ -156,7 +156,11 @@ func TestAPISSHAuthorizationIdentityAndDeletion(t *testing.T) {
 	rec, payload := apiRequest(t, h, "PUT", path, token, apiSSHTestJSON(t, map[string]any{"allowed": []string{node.ID}}))
 	data := apiRequireOK(t, rec, payload)
 	if !reflect.DeepEqual(data["allowed"], []any{node.ID}) {
-		t.Fatalf("alias was not canonicalized: %v", data)
+		t.Fatalf("unexpected authorized IDs: %v", data)
+	}
+	rec, payload = apiRequest(t, h, "PUT", path, token, apiSSHTestJSON(t, data))
+	if !reflect.DeepEqual(data, apiRequireOK(t, rec, payload)) {
+		t.Fatal("authorization round trip changed grants")
 	}
 	rec, payload = apiRequest(t, h, "POST", "/api/v1/ssh/servers", token,
 		apiSSHTestJSON(t, map[string]any{"id": node.ID, "alias": "renamed"}))

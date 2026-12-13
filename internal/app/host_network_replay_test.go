@@ -17,20 +17,19 @@ func TestNetworkReplayCursorAndOverflow(t *testing.T) {
 		sink.Emit("run:stream", map[string]any{"sessionId": "s"})
 	}
 	req := httptest.NewRequest("GET", "/events?since=0", nil)
-	if _, reset := sink.replayRequest(req); !reset {
+	if replay, next, reset := sink.replayRequest(req); !reset || next != 3 || len(replay) != 2 || replay[0].Seq != 1 {
 		t.Fatal("covered history must require resync")
 	}
 	req = httptest.NewRequest("GET", "/events", nil)
 	req.Header.Set("Last-Event-ID", fmt.Sprintf("%s:1", sink.instance))
-	since, reset := sink.replayRequest(req)
-	if since != 2 || reset {
-		t.Fatalf("resume cursor=%d reset=%v", since, reset)
+	events, next, reset := sink.replayRequest(req)
+	if len(events) != 1 || events[0].Seq != 2 || next != 3 || reset {
+		t.Fatalf("resume events=%v next=%d reset=%v", events, next, reset)
 	}
 	req.Header.Set("Last-Event-ID", "previous-process:1")
-	if _, reset := sink.replayRequest(req); !reset {
+	if replay, next, reset := sink.replayRequest(req); !reset || next != 3 || len(replay) != 2 || replay[0].Seq != 1 {
 		t.Fatal("restart must require resync")
 	}
-	events, _ := sink.ring.since(2)
 	var out bytes.Buffer
 	if err := writeSSE(&out, events[0]); err != nil {
 		t.Fatal(err)

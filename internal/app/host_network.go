@@ -117,6 +117,10 @@ func (r *eventRing) add(e networkEvent) networkEvent {
 func (r *eventRing) since(seq uint64) ([]networkEvent, uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.sinceLocked(seq)
+}
+
+func (r *eventRing) sinceLocked(seq uint64) ([]networkEvent, uint64) {
 	if seq >= r.next {
 		return []networkEvent{}, r.next
 	}
@@ -131,14 +135,9 @@ func (r *eventRing) since(seq uint64) ([]networkEvent, uint64) {
 	return out, r.next
 }
 
-// replayWindow lets clients distinguish retained replay from a silent gap.
-func (r *eventRing) replayWindow() (uint64, uint64) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.base, r.next
-}
-
-func (s *networkEventSink) replayRequest(r *http.Request) (uint64, bool) {
+// Validate and copy the same ring window. Otherwise a concurrent emit can
+// evict the requested event after validation and silently advance the cursor.
+func (s *networkEventSink) replayRequest(r *http.Request) ([]networkEvent, uint64, bool) {
 	since := parseSeq(r.URL.Query().Get("since"))
 	instance := r.URL.Query().Get("instance")
 	if last := r.Header.Get("Last-Event-ID"); last != "" && r.URL.Query().Get("since") == "" {
@@ -148,12 +147,15 @@ func (s *networkEventSink) replayRequest(r *http.Request) (uint64, bool) {
 			since = parseSeq(parts[1]) + 1
 		}
 	}
-	base, next := s.ring.replayWindow()
+	s.ring.mu.Lock()
+	defer s.ring.mu.Unlock()
+	base, next := s.ring.base, s.ring.next
 	reset := (instance != "" && instance != s.instance) || since < base || since > next
 	if instance != "" && instance != s.instance || since > next {
 		since = base
 	}
-	return since, reset
+	events, next := s.ring.sinceLocked(since)
+	return events, next, reset
 }
 
 func (s *networkEventSink) writeReset(w io.Writer) error {
@@ -217,11 +219,12 @@ func (s *networkEventSink) Emit(name string, payload any) {
 			SessionID  string `json:"sessionId,omitempty"`
 			RunID      string `json:"runId,omitempty"`
 			ToolCallID string `json:"toolCallId,omitempty"`
+			AskID      string `json:"askId,omitempty"`
 			Truncated  bool   `json:"truncated"`
 			Size       int    `json:"size"`
 		}
 		_ = json.Unmarshal(raw, &identity)
-		for _, id := range []*string{&identity.SessionID, &identity.RunID, &identity.ToolCallID} {
+		for _, id := range []*string{&identity.SessionID, &identity.RunID, &identity.ToolCallID, &identity.AskID} {
 			if len(*id) > 1024 {
 				*id = "" // An oversized identifier must not defeat the payload bound.
 			}
@@ -379,14 +382,13 @@ func (s *networkEventSink) handleSSE(w http.ResponseWriter, r *http.Request) {
 	// 实时事件 seq=0 不会被误判为重复而丢弃。
 	sub := s.subscribe()
 	defer s.unsubscribe(sub)
-	since, reset := s.replayRequest(r)
+	events, next, reset := s.replayRequest(r)
 	if reset {
 		if s.writeReset(w) != nil {
 			return
 		}
 		flusher.Flush()
 	}
-	events, next := s.ring.since(since)
 	skipBefore := next
 	if len(events) > 0 {
 		for _, e := range events {
@@ -407,6 +409,7 @@ func (s *networkEventSink) handleSSE(w http.ResponseWriter, r *http.Request) {
 				continue // 回放与订阅重叠区间的事件已补发过，跳过。
 			}
 			if e.Seq != expected {
+				_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
 				_ = s.writeReset(w)
 				flusher.Flush()
 				return
@@ -442,8 +445,7 @@ func (s *networkEventSink) handlePoll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	since, reset := s.replayRequest(r)
-	events, next := s.ring.since(since)
+	events, next, reset := s.replayRequest(r)
 	writeJSON(w, map[string]any{"events": events, "next": next, "instance": s.instance, "resyncRequired": reset})
 }
 

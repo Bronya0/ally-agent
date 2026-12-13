@@ -113,6 +113,7 @@ start "" /b /wait .\ally-native.exe --headless --port 47821 --data-dir "D:\AllyD
 {
   "host": "127.0.0.1",
   "port": 47821,
+  "maxRuns": 16,
   "dataDir": "/srv/ally/data",
   "workspace": "/srv/projects/demo",
   "tokenFile": "/srv/ally/token"
@@ -121,6 +122,7 @@ start "" /b /wait .\ally-native.exe --headless --port 47821 --data-dir "D:\AllyD
 
 - 监听参数优先级：命令行 > 指定的 JSON 文件 > `ALLY_SERVER_HOST` /
   `ALLY_SERVER_PORT` 环境变量（兼容旧 `WAILS_SERVER_HOST` / `WAILS_SERVER_PORT`） > 默认值（127.0.0.1:47821）。
+- `--max-runs 16` 或 JSON 的 `maxRuns` 限制同时运行的会话任务数，默认 0 不限。等待答题也占名额，满载时新任务返回 429。这个上限不覆盖直接模型补全、定时任务或子代理并行调用。
 - `--workspace` 可省略：保留已有配置的工作区；创建会话时可以指定各自的服务器工作区。
 - 数据目录默认 `~/.ally_agent`，也可用 `ALLY_DATA_DIR`；`--data-dir` 优先。
 - 认证可用 `--token` / JSON 的 `token`，或 `--token-file` / `tokenFile`，
@@ -167,30 +169,47 @@ TOKEN='<token>'
 # 1. 创建会话；工作区是服务端路径。
 curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json'   -d '{"title":"构建检查","workspace":"/srv/projects/demo"}' "$BASE/sessions"
 
-# 2. 将返回的 data.id 填入 SESSION，再发送任务。接口返回 data.runId。
+# 2. 填入 data.id。为每个新任务分配唯一业务键，网络重试沿用原键。
 SESSION='<sessionId>'
-curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json'   -d '{"message":"检查项目构建并修复错误"}' "$BASE/sessions/$SESSION/messages"
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: build-check-001' \
+  -d '{"message":"检查项目构建并修复错误","timeoutSeconds":900,"askTimeoutSeconds":120}' \
+  "$BASE/sessions/$SESSION/messages"
 
-# 3. SSE 实时过程；也可以在发送任务前就建立订阅。
-curl -N -H "Authorization: Bearer $TOKEN" "$BASE/events"
+# 3. 填入 data.runId。按需重复查询直到结束，实时事件流可在另一个终端订阅。
+RUN='<runId>'
+curl -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/result?runId=$RUN"
 
-# 4. 查询运行状态与结果，以及完整消息快照。
-curl -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/result"
-curl -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/messages"
-
-# 5. 取消，或查询待回答问题（包括人工审批）。
-curl -X POST -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/cancel"
+# 4. 仅在 waitingForAnswer=true 或收到 ask:ready 时执行。使用返回的实际 ID。
 curl -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/questions"
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"askId":"<askId>","answers":[{"questionId":"<问题ID>","selectedOptionIds":["<选项ID>"]}]}' \
+  "$BASE/sessions/$SESSION/answers"
+
+# 5. 如果要中止，指定本轮 ID。正常执行无需取消。
+# curl -X POST -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/cancel?runId=$RUN"
+
+# 6. 确认本轮结束后保存结果，按需释放内存。
+curl -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/messages"
+curl -X POST -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/release"
 ```
 
-首次使用需先通过 API 配置模型并选择最近使用模型，或在发送消息时指定 `modelIndex`。
-发送消息时可用 `subagentModelIndex` 为本轮子代理选择模型，并在 `X-Subagent-Model-Identity` 中传入对应条目的 `identity`。省略时子代理跟随本轮主代理。详见[发送消息接口](api.md#post-apiv1sessionsidmessages--给会话发送消息)。
+首次使用请先配置模型。调用 `GET /models`，保存目标条目的 `modelId`，以后每次下任务直接传 `{"message":"检查构建","modelId":"m_11d0be98fc634201"}`（替换为实际 ID）。重启、排序和编辑配置都不会改变 ID。删除重建会产生新 ID。
+
+省略 `modelId` 时使用最近使用模型。子代理默认跟随主代理，单独选择时传 `subagentModelId`。详见[发送消息接口](api.md#post-apiv1sessionsidmessages--给会话发送消息)。
+
 MCP 配置通过 `PUT /api/v1/mcp/config` 注册并应用，业务扩展无需重新编译 Ally。
 未选择默认工作区时，MCP 仍会加载用户配置；stdio 子进程的默认工作目录是独立的空临时目录，退出时清理。
 这不是文件系统沙箱：MCP 进程仍拥有服务账户的文件权限。
 MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔离。
 
-不同会话可同时执行；同一会话只能有一个运行，运行中发纯文本会排队追加。
+### 并发和无人值守
+
+- 每个独立业务任务使用独立会话。API 任务不自动带入同工作区上个会话的问答。用一条 SSE 连接按 `sessionId` 和 `runId` 分流，断线后按任务查询状态。
+- 每个会话保留最近 64 个新任务幂等键和最近一轮结果。开始下一轮前保存本轮结果。追问用 `/messages?runId=...`，不要带幂等键。普通 `/messages` 在运行中会排队，无法代答 `ask`。
+- 无头默认每批问题等 300 秒，整轮最多 3600 秒。无人值守可设 `askTimeoutSeconds: 0`，遇到需要回答的问题立即报错，不替用户选择。`ask:closed` 通知已回答、取消或超时。
+- 每分钟自动清理闲置 30 分钟或超出 128 个空闲名额的会话缓存。释放后可读磁盘历史和最近任务结果，下次发送会重建提示词和工具快照。高频列表查询用 `/sessions?indexOnly=true`。
+
 同工作区的并行会话共享文件，需要文件隔离时使用不同目录或 Git worktree。
 
 ## 事件协议与断线恢复
@@ -242,7 +261,7 @@ Linux/macOS 的 Ctrl+C / SIGTERM、Windows 的 Ctrl+C / Ctrl+Break 会关闭事�
 等待超时会记录错误，无头程序以非零状态退出。
 
 正常关闭后可在同一端口、同一数据目录重新启动并读取历史。
-中断的任务不会自动重新执行；需要业务确认后继续发送消息。
+API 接受新任务前写入首条输入及附件，结束后用结果替换。若进程异常退出，重启后 `/result?runId=...` 对未完成的记录返回 `interrupted` 和原始输入，不自动重放。先核对工具已执行的操作，再决定是否用新键重新提交。进行中的工具进度、追问和等待中的答题表单无法从该记录恢复。
 强制终止进程（kill -9、任务管理器强杀）不能保证执行有序关闭。
 
 

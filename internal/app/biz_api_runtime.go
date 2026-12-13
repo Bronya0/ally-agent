@@ -39,12 +39,12 @@ func (a *App) apiHandleCreateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name        string `json:"name"`
-		Instruction string `json:"instruction"`
-		Command     string `json:"command"`
-		Schedule    string `json:"schedule"`
-		Workspace   string `json:"workspace"`
-		ModelIndex  *int   `json:"modelIndex"`
+		Name        string     `json:"name"`
+		Instruction string     `json:"instruction"`
+		Command     string     `json:"command"`
+		Schedule    string     `json:"schedule"`
+		Workspace   string     `json:"workspace"`
+		ModelID     apiModelID `json:"modelId"`
 	}
 	if err := apiDecodeBody(r, &body); err != nil {
 		apiWriteError(w, http.StatusBadRequest, err.Error())
@@ -55,7 +55,7 @@ func (a *App) apiHandleCreateTask(w http.ResponseWriter, r *http.Request) {
 		apiWriteError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	cfg, err := a.apiModelConfig(r, body.ModelIndex)
+	cfg, err := a.apiModelConfig(body.ModelID)
 	if err != nil {
 		apiWriteError(w, apiModelErrorStatus(err), err.Error())
 		return

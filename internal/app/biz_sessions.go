@@ -291,6 +291,13 @@ func (a *App) LoadSession(sessionID string) (SessionSnapshot, error) {
 				}, nil
 			}
 		}
+		// A failed lookup must not keep a negative history cache entry per ID.
+		a.mu.Lock()
+		if state := a.historyCacheStates[sessionID]; state != nil && state.revision == 0 && state.loading == nil && len(a.histories[sessionID]) == 0 && a.activeRunForSession(sessionID) == "" {
+			delete(a.historyCacheStates, sessionID)
+			delete(a.histories, sessionID)
+		}
+		a.mu.Unlock()
 		return SessionSnapshot{}, os.ErrNotExist
 	}
 	snapshot := legacySessionSnapshot(sessionID, history)
@@ -342,6 +349,22 @@ func (a *App) syncSessionIndexFromHistory(sessionID string) error {
 func mergeSessionHistoryMessages(existing, history []map[string]any) []map[string]any {
 	if len(existing) == 0 {
 		return history
+	}
+	// Identical questions and answers in consecutive turns must not make
+	// the older snapshot appear up to date. Match its prefix in order first.
+	matched := 0
+	for _, row := range existing {
+		if row["role"] != "assistant" && row["role"] != "user" {
+			continue
+		}
+		if matched >= len(history) || row["role"] != history[matched]["role"] || row["content"] != history[matched]["content"] {
+			matched = 0
+			break
+		}
+		matched++
+	}
+	if matched > 0 {
+		return append(existing, history[matched:]...)
 	}
 	for i := len(existing) - 1; i >= 0; i-- {
 		role, _ := existing[i]["role"].(string)
@@ -544,6 +567,9 @@ func (a *App) deleteSessionRecords(sessionID string) error {
 	}
 	if a.sessionsDir == "" {
 		return nil
+	}
+	if err := os.Remove(a.apiRunPath(sessionID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	a.sessionIndexRevision++
 	if path := a.sessionSnapshotPath(sessionID); path != "" {
@@ -1243,6 +1269,10 @@ func writeCompressedJSONAtomic(path string, data []byte) error {
 }
 
 func writeAtomicBytes(path string, data []byte, mode os.FileMode) error {
+	return writeAtomicBytesWithSync(path, data, mode, false)
+}
+
+func writeAtomicBytesWithSync(path string, data []byte, mode os.FileMode, syncData bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -1264,6 +1294,12 @@ func writeAtomicBytes(path string, data []byte, mode os.FileMode) error {
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		return err
+	}
+	if syncData {
+		if err := tmp.Sync(); err != nil {
+			_ = tmp.Close()
+			return err
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		return err
@@ -1332,6 +1368,7 @@ func (a *App) saveHistory(sessionID string, messages []openai.ChatCompletionMess
 func (a *App) publishHistoryLocked(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, breakdown ContextBreakdown) {
 	state := a.historyCacheStateLocked(sessionID)
 	state.task = task
+	state.lastAccess = time.Now()
 	state.revision++
 	a.histories[sessionID] = cloneChatMessages(history)
 	a.liveBreakdown[sessionID] = breakdown
@@ -1423,6 +1460,7 @@ func writeCompressedHistoryPayload(diskPath string, payload any) error {
 // A per-session load ticket and revision. Release drops the ticket, so an
 // older disk load cannot resurrect a released/deleted session.
 type historyCacheState struct {
+	lastAccess              time.Time
 	microcompactNoticeAfter string // Latest tool call ID when cleanup was last offered.
 	task                    *historyTaskBoundary
 	revision                uint64
@@ -1450,7 +1488,13 @@ func (a *App) sessionHistorySnapshot(sessionID string) ([]openai.ChatCompletionM
 	}
 	for {
 		a.mu.Lock()
+		// Never repopulate from a file between dropping a session and unlinking it.
+		if a.sessionMutations[sessionID] {
+			a.mu.Unlock()
+			return nil, nil, 0
+		}
 		state := a.historyCacheStateLocked(sessionID)
+		state.lastAccess = time.Now()
 		if history, ok := a.histories[sessionID]; ok {
 			snapshot := cloneChatMessages(history)
 			revision := state.revision
@@ -1585,12 +1629,19 @@ func (a *App) TruncateSessionHistory(req TruncateSessionHistoryRequest) (int, er
 		return 0, errors.New("user message index must be non-negative")
 	}
 
-	// A compaction rewrites the same history on its own goroutine, so a truncate
-	// running concurrently would be overwritten by the compaction result —
-	// silently restoring the turns the user just deleted.
-	if a.compactSessionRunning(sessionID) {
+	// Reserve the entire rewrite so a concurrent run or compaction cannot
+	// restore the deleted turns or publish an inconsistent result.
+	a.mu.Lock()
+	if _, compacting := a.compactingSessions[sessionID]; compacting {
+		a.mu.Unlock()
 		return 0, codedToolError("E_SESSION_COMPACTING", errors.New("session is compacting; retry the deletion after the compaction finishes"))
 	}
+	if a.activeRunForSession(sessionID) != "" || !a.beginSessionMutationLocked(sessionID, false) {
+		a.mu.Unlock()
+		return 0, errSessionBusy
+	}
+	a.mu.Unlock()
+	defer a.endSessionMutation(sessionID)
 
 	// Load and decompress without holding the App mutex.
 	messages := a.loadSessionHistoryCopy(sessionID)
@@ -1636,6 +1687,10 @@ func (a *App) TruncateSessionHistory(req TruncateSessionHistoryRequest) (int, er
 	}); err != nil {
 		return 0, err
 	}
+	a.syncExistingAPIRun(sessionID, sessionRunOutcome{})
+	a.mu.Lock()
+	delete(a.sessionRunOutcomes, sessionID)
+	a.mu.Unlock()
 	return len(truncated), nil
 }
 

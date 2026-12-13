@@ -2,9 +2,8 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 )
@@ -35,21 +34,12 @@ func TestAPISendMessageRoutesSubagentModel(t *testing.T) {
 			path := "/api/v1/sessions/" + sessionID + "/messages"
 			body := `{"message":"Delegate a review"}`
 			if mode == "explicit" {
-				body = `{"message":"Delegate a review","modelIndex":0,"subagentModelIndex":1}`
-			}
-			req := httptest.NewRequest("POST", path, strings.NewReader(body))
-			req.Header.Set("Authorization", "Bearer "+token)
-			if mode == "explicit" {
 				rec, payload := apiRequest(t, handler, "GET", "/api/v1/models", token, "")
 				models := apiRequireOK(t, rec, payload)["models"].([]any)
-				req.Header.Set("X-Model-Identity", models[0].(map[string]any)["identity"].(string))
-				req.Header.Set("X-Subagent-Model-Identity", models[1].(map[string]any)["identity"].(string))
+				body = fmt.Sprintf(`{"message":"Delegate a review","modelId":%q,"subagentModelId":%q}`, models[0].(map[string]any)["modelId"], models[1].(map[string]any)["modelId"])
 			}
-			rec = httptest.NewRecorder()
-			handler.ServeHTTP(rec, req)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("send failed: %d %s", rec.Code, rec.Body.String())
-			}
+			rec, payload = apiRequest(t, handler, "POST", path, token, body)
+			apiRequireOK(t, rec, payload)
 			select {
 			case <-recorder.done:
 			case <-time.After(5 * time.Second):
@@ -87,42 +77,32 @@ func TestAPISendMessageRoutesSubagentModel(t *testing.T) {
 	}
 }
 
-func TestAPISendMessageValidatesSubagentModelIndex(t *testing.T) {
+func TestAPISendMessageValidatesSubagentModelID(t *testing.T) {
 	handler, a, token := newApiTestHandler(t)
 	a.config.Models = []ModelConfig{{Model: "current"}}
 	rec, payload := apiRequest(t, handler, "POST", "/api/v1/sessions", token, `{"title":"s"}`)
 	sessionID := apiRequireOK(t, rec, payload)["id"].(string)
 	path := "/api/v1/sessions/" + sessionID + "/messages"
-	correct := modelIdentityToken(a.config.Models[0])
-	stale := modelIdentityToken(ModelConfig{Model: "previous"})
-	send := func(body, mainToken, childToken string) *httptest.ResponseRecorder {
-		t.Helper()
-		req := httptest.NewRequest("POST", path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("X-Model-Identity", mainToken)
-		req.Header.Set("X-Subagent-Model-Identity", childToken)
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-		return rec
-	}
-	const selection = `{"message":"review","subagentModelIndex":0}`
 	for _, tc := range []struct {
-		name, body, mainToken, childToken string
-		status                            int
+		body   string
+		status int
 	}{
-		{"out of bounds", `{"message":"review","subagentModelIndex":1}`, "", correct, http.StatusBadRequest},
-		{"wrong field casing", `{"message":"review","SubagentModelIndex":0}`, "", correct, http.StatusBadRequest},
-		{"missing child identity", selection, correct, "", http.StatusConflict},
-		{"stale child identity", selection, "", stale, http.StatusConflict},
+		{`{"message":"review","modelId":"unknown"}`, 404},
+		{`{"message":"review","subagentModelId":"unknown"}`, 404},
+		{`{"message":"review","modelId":null}`, 400},
+		{`{"message":"review","subagentModelId":""}`, 400},
+		{`{"message":"review","SubagentModelId":"x"}`, 400},
+		{`{"message":"review","modelIndex":0}`, 400},
+		{`{"message":"review","subagentModelIndex":0}`, 400},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if rec := send(tc.body, tc.mainToken, tc.childToken); rec.Code != tc.status {
-				t.Fatalf("expected %d, got %d: %s", tc.status, rec.Code, rec.Body.String())
-			}
-		})
+		rec, _ := apiRequest(t, handler, "POST", path, token, tc.body)
+		if rec.Code != tc.status {
+			t.Fatalf("%s: expected %d, got %d: %s", tc.body, tc.status, rec.Code, rec.Body.String())
+		}
 	}
 	ch := registerApiRun(t, a, "run-1", sessionID)
-	if rec := send(selection, "", correct); rec.Code != http.StatusConflict || len(ch) != 0 {
+	rec, _ = apiRequest(t, handler, "POST", path, token, fmt.Sprintf(`{"message":"review","subagentModelId":%q}`, presetID(a.config.Models[0])))
+	if rec.Code != http.StatusConflict || len(ch) != 0 {
 		t.Fatalf("selection during active run: status %d, queued %d: %s", rec.Code, len(ch), rec.Body.String())
 	}
 }
