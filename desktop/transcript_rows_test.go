@@ -318,6 +318,21 @@ func TestRowOwnershipDecidesWhoDraws(t *testing.T) {
 	}
 }
 
+func TestWhitespaceAssistantDoesNotSplitToolGroup(t *testing.T) {
+	conv := &conversation{Messages: []map[string]any{
+		{"role": "tool_call", "name": "read", "toolCallId": "read-1"},
+		{"role": "assistant", "content": " "},
+		{"role": "tool_call", "name": "command", "toolCallId": "command-1"},
+	}}
+	rows := newTranscriptRows(conv)
+	if rows.kindAt(1) != rowSkipped || rows.kindAt(0) != rowReadGroup || rows.kindAt(2) != rowSkipped {
+		t.Fatalf("whitespace assistant split the tool group: %v %v %v", rows.kindAt(0), rows.kindAt(1), rows.kindAt(2))
+	}
+	if got := conv.blockStarts(); !slices.Equal(got, []int{0, 3}) {
+		t.Fatalf("whitespace assistant opened a history block: %v", got)
+	}
+}
+
 func TestSubagentChildIsFoundByAgentIDToo(t *testing.T) {
 	conv := &conversation{Messages: []map[string]any{
 		{"role": "tool_call", "name": "subagent", "toolCallId": "call-x", "result": map[string]any{"agentId": "agent-7"}},

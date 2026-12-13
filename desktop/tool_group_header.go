@@ -16,6 +16,8 @@ func toolGroupPreviewReady(m map[string]any, state string) bool {
 	return !boolOf(m, "argsStreaming") || (state != "running" && state != "pending")
 }
 
+// toolGroupSummary describes one folded group by positions in its member
+// list: latestReady is the newest member whose preview arguments arrived.
 type toolGroupSummary struct {
 	count, latestReady int
 	status             string
@@ -24,19 +26,17 @@ type toolGroupSummary struct {
 
 // The transcript fragment is rebuilt on tool events, not on layout. Read the
 // current group in one pass instead of replaying a second log of those events.
-func summarizeToolGroup(messages []map[string]any) toolGroupSummary {
+func summarizeToolGroup(t *conversation, members []int) toolGroupSummary {
 	summary := toolGroupSummary{latestReady: -1, status: "pending", allTrimmed: true}
 	var running, pending, read, command bool
-	for i, m := range messages {
-		if !isFoldableToolGroupItem(m) {
-			break
-		}
+	for pos, index := range members {
+		m := t.Messages[index]
 		state := toolState(m)
 		summary.status = state
 		running = running || state == "running"
 		pending = pending || state == "pending"
 		if toolGroupPreviewReady(m, state) {
-			summary.latestReady = i
+			summary.latestReady = pos
 		}
 		summary.count++
 		summary.allTrimmed = summary.allTrimmed && boolOf(m, "fastCompacted")
@@ -59,7 +59,7 @@ func summarizeToolGroup(messages []map[string]any) toolGroupSummary {
 // measured last time, and shows exactly those. Nothing is hidden or removed
 // while the row lays out: doing that marked the row dirty again mid-layout, so
 // a header that was full flickered as every tool event rebuilt it.
-func (a *desktop) toolGroupHeaderContent(t *conversation, messages []map[string]any, summary toolGroupSummary, entries []toolGroupEntry, open bool) {
+func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary toolGroupSummary, entries []toolGroupEntry, open bool) {
 	toolStatusGutter(summary.status)
 	room := t.uiState().toolGroupRoom
 	ink := a.secondaryInk()
@@ -71,17 +71,21 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, messages []map[string]
 	ui.DynamicOn(func() int { return int(room.Get() + 0.5) }, func(int) {
 		layout := &toolGroupHeaderLayout{room: room}
 		ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.AlignSelf(style.Stretch), style.Overflow(style.Clip)).Placer(layout).Children(func() {
-			for i := summary.latestReady; i >= 0 && layout.n < len(layout.previews); i-- {
-				m := messages[i]
+			for pos := summary.latestReady; pos >= 0 && layout.n < len(layout.previews); pos-- {
+				m := t.Messages[members[pos]]
 				if !toolGroupPreviewReady(m, toolState(m)) {
 					continue
 				}
 				category := toolGroupCategory(readGrepGroupName(m))
 				purpose := ""
-				if i < len(entries) {
-					purpose = entries[i].purpose
-				} else if purpose = toolPurpose(m, nil); purpose == "" {
-					purpose = toolPurpose(m, parseToolArgs(str(m, "args")))
+				if pos < len(entries) {
+					purpose = entries[pos].purpose
+				}
+				if purpose == "" {
+					purpose = toolPurpose(m, nil)
+					if purpose == "" {
+						purpose = toolPurpose(m, parseToolArgs(str(m, "args")))
+					}
 				}
 				if purpose == "" {
 					purpose = locales.Text(groupPurposeFallbacks[category])
@@ -89,7 +93,7 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, messages []map[string]
 				if strings.ContainsAny(purpose, "\r\n\u2028\u2029") {
 					purpose = strings.Join(strings.Fields(purpose), " ")
 				}
-				layout.previews[layout.n] = ui.Row().Key(i).Style(style.MinWidth(0), style.Gap(gapTight)).Children(func() {
+				layout.previews[layout.n] = ui.Row().Key(pos).Style(style.MinWidth(0), style.Gap(gapTight)).Children(func() {
 					disclosureIcon(groupToolIcons[category], accent)
 					ui.Text(purpose).Style(style.FontSize(fsTool), style.TextColor(ink), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0))
 				})

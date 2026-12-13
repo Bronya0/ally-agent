@@ -185,11 +185,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			before := str(m, "content")
 			m["content"] = appendStreamChunk(ui, len(t.Messages)-1, before, content)
 			t.publishChatBody(len(t.Messages)-1, false)
-			if before == "" {
-				// A row that starts drawing may open a history block: the cached
-				// block starts have to know without the transcript growing.
-				t.markHistoryAt(len(t.Messages) - 1)
-			}
+			t.noteStreamGrow(len(t.Messages)-1, before)
 			t.Status = locales.Text("正在回复…")
 		} else if n := int(num(p, "reasoningLen")); n > 0 {
 			ui.ThinkingBytes += n

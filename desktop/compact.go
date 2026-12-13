@@ -178,9 +178,7 @@ func (a *desktop) compactDelta(t *conversation, content string, reasoningLen int
 		before := str(row, "content")
 		row["content"] = appendStreamChunk(st, index, before, content)
 		t.publishChatBody(index, false)
-		if before == "" {
-			t.markHistoryAt(index)
-		}
+		t.noteStreamGrow(index, before)
 		st.CompactThinking = 0
 	}
 }

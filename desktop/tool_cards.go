@@ -406,16 +406,16 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 		st.releasePanelScroll(key)
 	}
 
-	summary := summarizeToolGroup(t.Messages[index:])
-	end := index + summary.count
+	members := t.cachedTranscriptRows().groupMembers(index)
+	summary := summarizeToolGroup(t, members)
 	rowLabel := baseLabel + key
 	if summary.mixed {
 		rowLabel = locales.Text("工具分组 ") + key
 	}
 	// Collapsing the group forgets its children's own disclosure state; both the
 	// header toggle and "Show less" drop it for the rows they hide.
-	collapseChildren := func(from, to int) {
-		for i := from; i < to; i++ {
+	collapseChildren := func(indices []int) {
+		for _, i := range indices {
 			child := toolCardKey(t, i, t.Messages[i])
 			delete(st.ToolOpen, child)
 			delete(st.ToolOpen, child+"-purpose")
@@ -427,10 +427,10 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	// header reads the few purposes it previews itself, and a long run is
 	// decoded once for both the header and the panel.
 	var entries []toolGroupEntry
-	visibleEnd := end
+	shown := len(members)
 	if open {
-		visibleEnd = min(end, index+100+extra())
-		entries = a.toolGroupEntries(t, index, visibleEnd)
+		shown = min(len(members), 100+extra())
+		entries = a.toolGroupEntries(t, members[:shown])
 	}
 
 	container := ui.Column().Key("tool-"+key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2))
@@ -438,7 +438,7 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	container.Children(func() {
 		row := ui.ButtonBase().Key(key+"-header").Label(rowLabel).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Justify(style.Start), style.Cursor(style.CursorPointer))
 		row.Children(func() {
-			a.toolGroupHeaderContent(t, t.Messages[index:end], summary, entries, open)
+			a.toolGroupHeaderContent(t, members, summary, entries, open)
 		})
 		row.OnClick(func() {
 			defer t.refreshTranscriptStructure(index)
@@ -446,7 +446,7 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 			a.holdTranscriptPlace()
 			if open {
 				st.releasePanelScroll(key)
-				collapseChildren(index, index+summarizeToolGroup(t.Messages[index:]).count)
+				collapseChildren(members)
 			}
 		})
 
@@ -469,7 +469,7 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 					}
 				})
 			})
-			if remaining := end - visibleEnd; remaining > 0 {
+			if remaining := len(members) - shown; remaining > 0 {
 				transcriptAction(key+"-more", fmt.Sprintf("Show more (%d)", remaining)).OnClick(func() {
 					st.setToolGroupExtra(key, extra()+100)
 					t.refreshTranscriptStructure(index)
@@ -481,21 +481,20 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 					a.holdTranscriptPlace()
 					st.setToolGroupExtra(key, 0)
 					defer t.refreshTranscriptStructure(index)
-					collapseChildren(index+100, index+summarizeToolGroup(t.Messages[index:]).count)
+					collapseChildren(members[min(100, len(members)):])
 				})
 			}
 		}).Key(key + "-reveal")
 	})
 }
 
-// toolGroupEntries decodes the calls a group shows from from to to.
-func (a *desktop) toolGroupEntries(t *conversation, from, to int) []toolGroupEntry {
-	to = min(to, len(t.Messages))
-	if from >= to {
+// toolGroupEntries decodes the calls listed in members, in order.
+func (a *desktop) toolGroupEntries(t *conversation, members []int) []toolGroupEntry {
+	if len(members) == 0 {
 		return nil
 	}
-	entries := make([]toolGroupEntry, 0, to-from)
-	for i := from; i < to; i++ {
+	entries := make([]toolGroupEntry, 0, len(members))
+	for _, i := range members {
 		m := t.Messages[i]
 		name := readGrepGroupName(m)
 		state := toolState(m)

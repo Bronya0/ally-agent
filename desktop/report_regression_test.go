@@ -30,6 +30,38 @@ func TestStreamedAnswerOpensHistoryBlock(t *testing.T) {
 	}
 }
 
+// A whitespace-only row draws nothing, so the first real text landing in it
+// is the moment it starts drawing: history paging has to learn that without
+// the transcript growing. Once real text lands, the row is ordinary prose
+// again and opens its own block, whatever precedes it.
+func TestStreamedWhitespaceThenAnswerOpensHistoryBlock(t *testing.T) {
+	conv := &conversation{ID: "stream-space", Messages: []map[string]any{
+		{"role": "user", "content": "问题"},
+		{"role": "assistant", "content": " "},
+	}}
+	a := &desktop{tabs: []*conversation{conv}}
+	if starts := conv.blockStarts(); len(starts) != 2 || starts[0] != 0 {
+		t.Fatalf("a whitespace-only answer opens no block: %v", starts)
+	}
+	a.applyEvent("run:stream", map[string]any{"sessionId": conv.ID, "content": "答"})
+	if starts := conv.blockStarts(); len(starts) != 3 || starts[1] != 1 {
+		t.Fatalf("the first real text in a whitespace row must open a block: %v", starts)
+	}
+
+	afterTool := &conversation{ID: "stream-space-tool", Messages: []map[string]any{
+		{"role": "tool_call", "name": "read", "toolCallId": "read-1"},
+	}}
+	b := &desktop{tabs: []*conversation{afterTool}}
+	b.applyEvent("run:stream", map[string]any{"sessionId": afterTool.ID, "content": " "})
+	if starts := afterTool.blockStarts(); len(starts) != 2 || starts[0] != 0 {
+		t.Fatalf("a whitespace-only row after a tool call must draw nothing: %v", starts)
+	}
+	b.applyEvent("run:stream", map[string]any{"sessionId": afterTool.ID, "content": "答"})
+	if starts := afterTool.blockStarts(); len(starts) != 3 || starts[1] != 1 {
+		t.Fatalf("real text in the row must make it draw: %v", starts)
+	}
+}
+
 // The same error is announced once, whether or not the reader is at the end.
 func TestRunErrorAppendsOnce(t *testing.T) {
 	conv := &conversation{}

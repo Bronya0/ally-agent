@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"testing"
@@ -142,6 +144,26 @@ func mixedReadTool(id, path string) map[string]any {
 	}
 }
 
+func TestWhitespaceAssistantKeepsToolGroupMembersTogether(t *testing.T) {
+	conv := &conversation{Messages: []map[string]any{
+		groupCommand("first", "command", "success"),
+		{"role": "assistant", "content": " "},
+		mixedReadTool("read", "main.go"),
+	}}
+	members := newTranscriptRows(conv).groupMembers(0)
+	if !slices.Equal(members, []int{0, 2}) {
+		t.Fatalf("whitespace assistant split group members: %v", members)
+	}
+	summary := summarizeToolGroup(conv, members)
+	if summary.count != 2 || !summary.mixed {
+		t.Fatalf("whitespace assistant split group summary: %+v", summary)
+	}
+	entries := (&desktop{}).toolGroupEntries(conv, members)
+	if len(entries) != 2 || entries[0].index != 0 || entries[1].index != 2 {
+		t.Fatalf("group entries lost a tool around whitespace: %+v", entries)
+	}
+}
+
 func TestToolGroupSummaryFollowsToolResults(t *testing.T) {
 	last := groupCommand("last", "command", "pending")
 	last["argsStreaming"] = true
@@ -156,7 +178,7 @@ func TestToolGroupSummaryFollowsToolResults(t *testing.T) {
 	check := func(ready int, status string, trimmed bool) {
 		t.Helper()
 		want := toolGroupSummary{count: 3, latestReady: ready, status: status, mixed: true, allTrimmed: trimmed}
-		if got := summarizeToolGroup(conv.Messages); got != want {
+		if got := summarizeToolGroup(conv, newTranscriptRows(conv).groupMembers(0)); got != want {
 			t.Fatalf("group summary = %+v, want %+v", got, want)
 		}
 	}

@@ -3,6 +3,7 @@ package desktop
 
 import (
 	"slices"
+	"strings"
 )
 
 // rowKind is the one answer to "who draws message i". The transcript renderer,
@@ -158,17 +159,51 @@ func (r *transcriptRows) foldsInto(i int) bool {
 	if r.nested[i] != "" {
 		return true
 	}
-	m, prev := r.t.Messages[i], r.t.Messages[i-1]
-	if !isToolRecord(m) || !isToolRecord(prev) {
+	m := r.t.Messages[i]
+	if !isToolRecord(m) {
 		return false
 	}
+	previous := i - 1
+	for previous >= 0 {
+		candidate := r.t.Messages[previous]
+		if str(candidate, "role") != "assistant" || !emptyAssistantRow(candidate) {
+			break
+		}
+		previous--
+	}
+	if previous < 0 {
+		return false
+	}
+	prev := r.t.Messages[previous]
 	return isFoldableToolGroupItem(prev) && isFoldableToolGroupItem(m)
 }
 
-// An empty assistant record is invisible even between two tool batches.
+// groupMembers lists the tool records the group headed by head draws, in
+// transcript order. Blank assistant rows between them draw nothing and do
+// not break the group; the only definition of blank is emptyAssistantRow
+// below, so callers never re-check it themselves.
+func (r *transcriptRows) groupMembers(head int) []int {
+	if head < 0 || head >= len(r.t.Messages) || !isFoldableToolGroupItem(r.t.Messages[head]) {
+		return nil
+	}
+	members := []int{head}
+	for i := head + 1; i < len(r.t.Messages); i++ {
+		m := r.t.Messages[i]
+		if str(m, "role") == "assistant" && emptyAssistantRow(m) {
+			continue
+		}
+		if !isFoldableToolGroupItem(m) || !r.foldsInto(i) {
+			break
+		}
+		members = append(members, i)
+	}
+	return members
+}
+
+// An empty or whitespace-only assistant record is invisible even between tool batches.
 func emptyAssistantRow(m map[string]any) bool {
 	_, welcome := m["welcome"]
-	return !welcome && str(m, "content") == "" && messageAttachmentCount(m) == 0
+	return !welcome && strings.TrimSpace(str(m, "content")) == "" && messageAttachmentCount(m) == 0
 }
 
 func (r *transcriptRows) attachSSHCommand(i int, m map[string]any) {
@@ -308,6 +343,18 @@ type historyBlocksKey struct {
 // markHistory records that a row changed in place, so the block starts cached
 // for the transcript are worked out again on the next frame.
 func (t *conversation) markHistory() { t.historyRev++ }
+
+// noteStreamGrow records a streamed append that made a row start drawing: a
+// row holding only whitespace draws nothing, so the first real text landing
+// in it is what opens its history block, at unchanged transcript length.
+func (t *conversation) noteStreamGrow(index int, before string) {
+	if index < 0 || index >= len(t.Messages) {
+		return
+	}
+	if strings.TrimSpace(before) == "" && strings.TrimSpace(str(t.Messages[index], "content")) != "" {
+		t.markHistoryAt(index)
+	}
+}
 
 // A new, unindexed row is already covered by the length key. An in-place
 // change to an indexed row still invalidates both complete views.
