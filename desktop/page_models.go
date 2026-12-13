@@ -170,8 +170,23 @@ func (a *desktop) addModel() {
 			return
 		}
 		a.editModel(-1)
+		list := buildChatModelList(a.config.Models, a.modelSearch.Peek(), a.recentChatModels())
+		if len(list.providers) > 0 {
+			a.modelDraft.ProviderName = list.providers[list.providerIndex(a.modelProvider.Peek())]
+		}
 		a.modelForm.Open.Set(true)
 	}
+}
+
+func (a *desktop) recentChatModels() []string {
+	if len(a.prefs.RecentModels) == 0 && a.config.LastUsedModel != nil {
+		for _, model := range a.config.Models {
+			if sameModelIdentity(modelIdentity(model), *a.config.LastUsedModel) {
+				return []string{modelOption(model)}
+			}
+		}
+	}
+	return a.prefs.RecentModels
 }
 
 func (a *desktop) modelResults(tab int) {
@@ -183,19 +198,11 @@ func (a *desktop) modelResults(tab int) {
 		var chatModels chatModelList
 		provider := ""
 		if tab == modelTabChat {
-			recent := a.prefs.RecentModels
-			if len(recent) == 0 && a.config.LastUsedModel != nil {
-				for _, model := range a.config.Models {
-					if sameModelIdentity(modelIdentity(model), *a.config.LastUsedModel) {
-						recent = []string{modelOption(model)}
-						break
-					}
-				}
-			}
+			recent := a.recentChatModels()
 			chatModels = list.get(len(a.config.Models), query+"\x00"+strings.Join(recent, "\x00"),
 				func(i int) chatModelListKey { return chatModelListKeyFor(a.config.Models[i]) },
 				func() chatModelList { return buildChatModelList(a.config.Models, query, recent) })
-			provider = a.chatModelProviderTabs(chatModels.providers, a.modelProvider.Get())
+			provider = a.chatModelProviderTabs(chatModels, a.modelProvider.Get())
 		}
 		a.pageScroller(pagePane{section: provider, query: query, tab: tab}).Children(func() {
 			ui.Column().Style(style.Gap(gapInline)).Children(func() {
@@ -218,16 +225,21 @@ func (a *desktop) openChatModelEditorIfNeeded() {
 	}
 }
 
-func (a *desktop) chatModelProviderTabs(order []string, selected string) string {
+func (list chatModelList) providerIndex(selected string) int {
+	for i, name := range list.providers {
+		if name == selected {
+			return i
+		}
+	}
+	return 0
+}
+
+func (a *desktop) chatModelProviderTabs(list chatModelList, selected string) string {
+	order := list.providers
 	if len(order) == 0 {
 		return selected
 	}
-	providerIndex := 0
-	for i, name := range order {
-		if name == selected {
-			providerIndex = i
-		}
-	}
+	providerIndex := list.providerIndex(selected)
 	// The search box filters the list, so the provider the user picked can drop out of
 	// order. Falling back to the first match here is display only: writing it back into
 	// a.modelProvider would silently replace the user's choice for good, and clearing the

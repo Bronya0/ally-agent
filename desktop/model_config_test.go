@@ -10,6 +10,30 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestAddModelUsesVisibleProvider(t *testing.T) {
+	a := &desktop{config: backend.ConfigState{Models: []backend.ModelConfig{
+		{ProviderName: "alpha", Model: "a1"}, {ProviderName: "beta", Model: "b1"},
+	}}}
+	a.config.LastUsedModel = modelIdentityPtr(a.config.Models[1])
+	check := func(want string) {
+		t.Helper()
+		a.addModel()
+		if got := a.modelDraft.ProviderName; got != want {
+			t.Fatalf("new model provider = %q, want %q", got, want)
+		}
+		a.closeChatModelEditor()
+	}
+	check("beta")
+	a.modelProvider.Set("alpha")
+	check("alpha")
+	a.modelSearch.Set("b1")
+	check("beta")
+	a.modelSearch.Set("")
+	check("alpha")
+	a.config.Models = nil
+	check(customProviderName)
+}
+
 func TestModelEditorPreservesExplicitTokenParameter(t *testing.T) {
 	for _, param := range []string{"auto", "max_tokens", "max_completion_tokens", "omit"} {
 		model := backend.ModelConfig{ProviderName: "custom", Model: "gpt-5", BaseURL: "https://example.invalid/v1", TokenParam: param, MaxTokens: 8192, ContextWindow: 128000}

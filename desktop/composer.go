@@ -996,9 +996,14 @@ func (a *desktop) modelSelector(t *conversation) {
 					a.subagentModelMenuHeader(m, t, selected, refresh)
 				})
 			})
-			prompt := locales.Text("搜索模型或供应商")
-			field := ui.TextInput(query).Placeholder(prompt)
-			uikit.InputChrome(field.Element).Key("model-menu-search").Label(prompt).Style(style.Height(uikit.ControlHeight), style.Width(style.Fill))
+			// MenuBase consumes letter and digit keys for type-ahead. Keep the
+			// field in its own input layer so Windows still delivers typed text.
+			slot := ui.Box().Style(style.Width(style.Fill), style.Height(uikit.ControlHeight), style.NoShrink(true))
+			ui.AttachTo(slot, ui.Placement{Side: ui.SideBottom, Offset: -uikit.ControlHeight, MatchWidth: true}, func(panel ui.Element) {
+				prompt := locales.Text("搜索模型或供应商")
+				field := ui.TextInput(query).Placeholder(prompt)
+				uikit.InputChrome(field.Element).Key("model-menu-search").Label(prompt).Style(style.Height(uikit.ControlHeight), style.Width(style.Fill))
+			})
 			ui.Dynamic(func() {
 				subagent := section.Get() == 1
 				selected, recent := a.modelMenuSelection(t, subagent, entries)
@@ -1198,6 +1203,7 @@ func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 	if t.Reasoning == "" {
 		t.Reasoning = "auto"
 	}
+	t.publishFooter()
 	id := modelIdentity(model)
 	a.config.LastUsedModel = &id
 	a.touchUI("welcome-summary")
@@ -1292,6 +1298,7 @@ func (a *desktop) rememberReasoning(t *conversation, level string) {
 				// next restart would not read back.
 				if t.Model == model && t.Reasoning == level {
 					t.Reasoning = persistedReasoning(a.config, model)
+					t.publishFooter()
 				}
 				a.notifyError(err.Error())
 				return
@@ -1301,6 +1308,7 @@ func (a *desktop) rememberReasoning(t *conversation, level string) {
 			case reasoningMissing:
 				if t.Model == model {
 					t.Reasoning = persistedReasoning(fresh, model)
+					t.publishFooter()
 				}
 				a.notify(locales.Text("这个模型已不在模型配置里，思考强度没改"))
 			case reasoningSaved:

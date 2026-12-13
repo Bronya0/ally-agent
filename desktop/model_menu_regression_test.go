@@ -26,6 +26,17 @@ func TestModelMenuSearchRefreshesChangedMetadata(t *testing.T) {
 	if err := tt.Click("搜索模型或供应商"); err != nil {
 		t.Fatal(err)
 	}
+	// A physical key precedes the text event. A matching provider must not
+	// take focus through the menu's type-ahead navigation.
+	tt.Key(0, ui.KeyB)
+	tt.Type("b")
+	if _, ok := tt.Find("alpha"); ok {
+		t.Fatal("typing b did not filter out alpha")
+	}
+	if _, ok := tt.Find("beta"); !ok {
+		t.Fatal("typing b hid the matching provider")
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("中文")
 	if _, ok := tt.Find("alpha"); !ok {
 		t.Fatal("search missed the model's display name")
@@ -48,7 +59,7 @@ func TestModelMenuSearchRefreshesChangedMetadata(t *testing.T) {
 		t.Fatal("search used the old display name after a configuration edit")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if conv.uiState().ModelOpen {
+	if _, open := tt.Find("搜索模型或供应商"); open || conv.uiState().ModelOpen {
 		t.Fatal("Escape failed with the search field focused")
 	}
 	if err := tt.Click("outside · model"); err != nil {
@@ -104,7 +115,12 @@ func TestModelMenuKeyboardSelectsProviderModel(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.modelSelector(conv)
+		ui.Row().Children(func() {
+			ui.DynamicOn(conv.footerValue().Get, func(uint64) {
+				a.modelSelector(conv)
+				a.reasoningSelector(conv)
+			})
+		})
 	}, 640, 480)
 	if err := tt.Click("outside · model"); err != nil {
 		t.Fatal(err)
@@ -118,6 +134,9 @@ func TestModelMenuKeyboardSelectsProviderModel(t *testing.T) {
 	tt.Key(0, ui.KeyHome)
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
+	if !tt.HasText("high") || tt.HasText("auto") {
+		t.Fatalf("thinking selector did not follow the selected model: %v", tt.Texts())
+	}
 	if conv.Model != "alpha / a2" || conv.Reasoning != "high" || conv.uiState().ModelOpen {
 		t.Fatalf("keyboard chose the wrong model or left the parent open: model=%q reasoning=%q open=%v", conv.Model, conv.Reasoning, conv.uiState().ModelOpen)
 	}

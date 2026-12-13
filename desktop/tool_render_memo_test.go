@@ -48,7 +48,8 @@ func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 	file := &workspaceFile{Path: "edited.go", Editor: &editor.State{Buffer: editor.NewBuffer("package edited")}}
 	a := &desktop{tabs: []*conversation{conv}, prefs: defaultPrefs(), workspaceFiles: map[string]*workspaceFile{workspaceKey(conv.Workspace): file}}
 	var diff strings.Builder
-	for i := 0; i < 30; i++ {
+	fmt.Fprintf(&diff, "+%s\n", strings.Repeat("x", 250))
+	for i := 1; i < 30; i++ {
 		fmt.Fprintf(&diff, "+change-%02d\n", i)
 	}
 	msg := map[string]any{"name": "edit", "toolCallId": "edit-call", "status": "success", "args": `{"files":[{"path":"edited.go"}]}`, "result": map[string]any{"diff": strings.TrimSuffix(diff.String(), "\n")}}
@@ -62,7 +63,7 @@ func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 	if tt.HasText("change-29") {
 		t.Fatal("diff initially rendered beyond its compact range")
 	}
-	if err := tt.Click("Show more 18 rows"); err != nil {
+	if err := tt.Click("Show more 18 lines"); err != nil {
 		t.Fatalf("%v; texts=%v", err, tt.Texts())
 	}
 	if !tt.HasText("change-29") {
@@ -76,6 +77,8 @@ func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 	}
 	conv.mountedChatList().ScrollToEnd()
 	tt.Frame()
+	// Scrolling a long line sideways must leave the collapse action reachable.
+	tt.Scroll(scrollAnchor(t, tt, "Edit diff").Center(), 400, 0)
 	if err := tt.Click("Show less"); err != nil {
 		t.Fatal(err)
 	}

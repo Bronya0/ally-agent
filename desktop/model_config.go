@@ -347,6 +347,7 @@ func (a *desktop) saveModelDraft() {
 		if first {
 			if t := target; t != nil && t.Model == "" {
 				t.Model = modelOption(m)
+				t.Reasoning = level
 			}
 		}
 		a.closeChatModelEditor()

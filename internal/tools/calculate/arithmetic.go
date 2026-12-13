@@ -57,26 +57,23 @@ func checkedArithmetic(args ...any) (any, error) {
 		return nil, errors.New("invalid arithmetic arguments")
 	}
 	var result any
+	var operate func(dst, x, y *big.Int) *big.Int
 	switch args[0] {
 	case "+":
 		result = runtime.Add(args[1], args[2])
+		operate = (*big.Int).Add
 	case "-":
 		result = runtime.Subtract(args[1], args[2])
+		operate = (*big.Int).Sub
 	case "*":
 		result = runtime.Multiply(args[1], args[2])
+		operate = (*big.Int).Mul
 	default:
 		return nil, errors.New("invalid arithmetic operator")
 	}
 	left, right := exactInteger(args[1]), exactInteger(args[2])
 	if left != nil && right != nil {
-		switch args[0] {
-		case "+":
-			left.Add(left, right)
-		case "-":
-			left.Sub(left, right)
-		case "*":
-			left.Mul(left, right)
-		}
+		operate(left, left, right)
 		actual := exactInteger(result)
 		if actual == nil || left.Cmp(actual) != 0 {
 			return nil, errors.New("integer overflow: result exceeds the supported integer range; use an arbitrary-precision calculator for exact large integers")

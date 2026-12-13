@@ -119,10 +119,6 @@ const (
 	// 编辑器和工具卡正文是 desktop 自己的尺度。
 	fsEditor float32 = 15
 	fsDiff   float32 = 13.5
-	// diff 文字以详情卡的次要色为底，只向增删色偏这么多。
-	diffInkBase = 0.35
-	// diff 上下文行向正文色靠这么多，比次要色亮一档。
-	diffContextLift = 0.4
 	// diff 记号列宽：一个等宽字符的宽度。
 	diffMarkerWidth float32 = 10
 	// diff 行高：记号、行号、代码共用，行高加上下内边距等于 diff 行的最小高度。

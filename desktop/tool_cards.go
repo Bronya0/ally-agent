@@ -2022,30 +2022,41 @@ func (a *desktop) toolListBody(index int, result map[string]any) {
 	})
 }
 
-// diffBlock draws a single-column unified diff. Each source line gets the full
-// card width, so long lines wrap in place while additions and removals keep
-// their own color and line number.
+// diffBlock scrolls long lines horizontally while keeping the actions below the viewport.
 func (a *desktop) diffBlock(key, diff string, compact bool) {
-	outer := ui.Column().Key(key).Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true))
 	memo := new(diffMemo)
 	lines := memo.display(diff)
-	extra := ui.NewSignal(0)
-	outer.Children(func() {
-		ui.DynamicOn(extra.Get, func(n int) {
-			memo.extra = n
-			visible := lines[:min(len(lines), memo.limit(compact))]
-			for _, line := range visible {
-				if strings.HasPrefix(line.text, "@@") || strings.HasPrefix(line.text, "---") || strings.HasPrefix(line.text, "+++") {
-					ui.Text(line.text).Style(style.Width(style.Fill), style.Padding(3, 8), style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk())).Selectable()
-				} else {
-					diffLine(line.text, line.changed, line.number, a.secondaryInk())
-				}
+	maxNumber := 0
+	for _, line := range lines {
+		maxNumber = max(maxNumber, line.number)
+	}
+	numberWidth := ui.ShapeText(strconv.Itoa(maxNumber), style.Of(style.Font(monoFamily), style.FontSize(fsSmall)), 0).Width
+	initial := memo.limit(compact)
+	limit := ui.NewSignal(initial)
+	ui.Column().Key(key).Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true)).Children(func() {
+		scroll := ui.ScrollView().Key(key+"-scroll").Label("Edit diff").Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), style.Overflow(style.ScrollX), style.Padding(0, 0, 6, 0))
+		viewport := scroll.Size()
+		scroll.Children(func() {
+			// Horizontal scrolling leaves width unbounded. Fill the viewport at minimum.
+			content := ui.Column().Style(style.MinWidth(func() float32 { return viewport.Get().Width }), style.NoShrink(true))
+			content.Children(func() {
+				ui.DynamicOn(limit.Get, func(n int) {
+					for _, line := range lines[:min(len(lines), n)] {
+						if strings.HasPrefix(line.text, "@@") || strings.HasPrefix(line.text, "---") || strings.HasPrefix(line.text, "+++") {
+							ui.Text(line.text).Style(style.NoShrink(true), style.NoWrap(true), style.Padding(3, 8), style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk())).Selectable()
+						} else {
+							diffLineLayout(line.text, line.changed, line.number, numberWidth, true, a.secondaryInk())
+						}
+					}
+				})
+			})
+		})
+		ui.DynamicOn(limit.Get, func(n int) {
+			if remaining := len(lines) - n; remaining > 0 {
+				transcriptAction(key+"-more", fmt.Sprintf("Show more %d lines", remaining)).OnClick(func() { a.holdTranscriptPlace(); limit.Set(n + 120) })
 			}
-			if remaining := len(lines) - len(visible); remaining > 0 {
-				transcriptAction(key+"-more", fmt.Sprintf("Show more %d rows", remaining)).OnClick(func() { a.holdTranscriptPlace(); extra.Set(n + 120) })
-			}
-			if n > 0 {
-				transcriptAction(key+"-less", "Show less").OnClick(func() { a.holdTranscriptPlace(); extra.Set(0) })
+			if n > initial {
+				transcriptAction(key+"-less", "Show less").OnClick(func() { a.holdTranscriptPlace(); limit.Set(initial) })
 			}
 		})
 	})
