@@ -59,3 +59,49 @@ func TestSettingsCompactThresholdSwitchPreservesValues(t *testing.T) {
 		t.Fatal("reopening saved absolute mode must preserve it without pending edits")
 	}
 }
+
+func TestSettingsCompactThresholdAcceptsPercentInputAndPresets(t *testing.T) {
+	saved := backend.ConfigState{CompactThreshold: .35, CompactThresholdTokens: 82_345}
+	a := &desktop{config: saved, configDraft: saved}
+	a.syncSettingsForm()
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(16), s.Gap(gapTight)).Children(func() { a.viewRegion("settings", a.settingsCompactThreshold) })
+	}, 400, 220)
+	tt.SetLocale("zh-Hans")
+
+	input, ok := tt.Find("压缩阈值")
+	if !ok {
+		t.Fatal("missing percentage input")
+	}
+	tt.ClickAt(ui.Point{X: input.X + 20, Y: input.Y + input.H/2})
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("42.5%")
+	if a.settings.Threshold != .425 {
+		t.Fatalf("typed threshold = %v, want .425", a.settings.Threshold)
+	}
+
+	if err := tt.Click("展开选项"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("80%"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.settings.Threshold != .8 || a.settings.ThresholdPercentInput != "80%" {
+		t.Fatalf("preset threshold = %v (%q), want .8 (80%%)", a.settings.Threshold, a.settings.ThresholdPercentInput)
+	}
+
+	input, ok = tt.Find("压缩阈值")
+	if !ok {
+		t.Fatal("percentage input disappeared")
+	}
+	tt.ClickAt(ui.Point{X: input.X + 20, Y: input.Y + input.H/2})
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("invalid")
+	if a.settings.Threshold != .8 {
+		t.Fatalf("invalid input changed threshold to %v", a.settings.Threshold)
+	}
+	if draft := a.settingsConfigDraft(); draft.CompactThreshold != .8 || draft.CompactThresholdTokens != 82_345 {
+		t.Fatalf("invalid percentage or mode change damaged saved values: %+v", draft)
+	}
+}

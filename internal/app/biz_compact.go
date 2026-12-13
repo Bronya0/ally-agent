@@ -38,6 +38,7 @@ const (
 	CompactThresholdModeTokens    = "tokens"
 	DefaultCompactThresholdTokens = 300_000
 	MaxCompactThresholdTokens     = 10_000_000
+	maxCompactThresholdRatio      = 0.95
 )
 
 func normalizeCompactThresholdMode(mode string) string {
@@ -66,10 +67,7 @@ func clampCompactThreshold(v float64) float64 {
 	if v < 0.2 {
 		return 0.2
 	}
-	if v > 0.95 {
-		return 0.95
-	}
-	return v
+	return min(v, maxCompactThresholdRatio)
 }
 
 const (
@@ -412,7 +410,13 @@ func compactionTimeout(cfg ConfigState) time.Duration {
 // auto-compaction triggers, using only the selected mode's threshold.
 func compactThresholdLimit(cfg ConfigState) int {
 	if normalizeCompactThresholdMode(cfg.CompactThresholdMode) == CompactThresholdModeTokens {
-		return clampCompactThresholdTokens(cfg.CompactThresholdTokens)
+		tokens := clampCompactThresholdTokens(cfg.CompactThresholdTokens)
+		// The trigger is strictly greater than the limit. Leave headroom if
+		// this model would fill its window before the trigger could fire.
+		if cfg.ContextWindow > 0 && tokens >= cfg.ContextWindow {
+			return max(1, int(float64(cfg.ContextWindow)*maxCompactThresholdRatio))
+		}
+		return tokens
 	}
 	maxCtx := cfg.ContextWindow
 	if maxCtx <= 0 {

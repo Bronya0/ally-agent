@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -370,32 +371,33 @@ type apiSettingsState struct {
 	revision uint64
 }
 
-// settingsForm holds numeric mirrors for the settings tab controls. Config
-// keeps the persisted values; these exist because NumberInput binds float64.
+// settingsForm holds input drafts and numeric mirrors for the settings tab.
+// Config keeps the persisted values; numeric controls bind to float64 fields.
 type settingsForm struct {
-	headlessShell   *ui.Signal[int]
-	AppearanceMode  int
-	ProxyModeIndex  int
-	Modules         map[string]int
-	Tab             string
-	Retries         float64
-	Concurrency     float64
-	CompactTimeout  float64
-	Threshold       float64
-	ThresholdMode   string
-	ThresholdTokens float64
-	FontMessage     float64
-	FontCode        float64
-	FontTool        float64
-	FontSub         float64
-	FontAux         float64
-	BgOpacity       float64
-	AllowPrivate    bool
-	AutoUpdate      bool
-	SendSessionID   bool
-	SendXSessionID  bool
-	Autostart       bool
-	Validation      map[string]bool
+	headlessShell         *ui.Signal[int]
+	AppearanceMode        int
+	ProxyModeIndex        int
+	Modules               map[string]int
+	Tab                   string
+	Retries               float64
+	Concurrency           float64
+	CompactTimeout        float64
+	Threshold             float64
+	ThresholdPercentInput string
+	ThresholdMode         string
+	ThresholdTokens       float64
+	FontMessage           float64
+	FontCode              float64
+	FontTool              float64
+	FontSub               float64
+	FontAux               float64
+	BgOpacity             float64
+	AllowPrivate          bool
+	AutoUpdate            bool
+	SendSessionID         bool
+	SendXSessionID        bool
+	Autostart             bool
+	Validation            map[string]bool
 
 	proxy viewData[proxyView]
 	api   apiSettingsState
@@ -444,6 +446,7 @@ func (a *desktop) syncSettingsForm() {
 	if f.Threshold <= 0 {
 		f.Threshold = 0.6
 	}
+	f.ThresholdPercentInput = strconv.FormatFloat(f.Threshold*100, 'f', -1, 64)
 	compactCfg := normalizeSettingsConfig(a.configDraft)
 	f.ThresholdMode = compactCfg.CompactThresholdMode
 	f.ThresholdTokens = float64(compactCfg.CompactThresholdTokens)

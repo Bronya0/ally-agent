@@ -5,9 +5,11 @@ import (
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
 	"fmt"
+	"math"
 	"net/url"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	backend "ally-dev/internal/app"
@@ -43,6 +45,8 @@ var autoCompactOptions = []uikit.Option{
 	{Value: "summary", Label: "LLM 全文总结"},
 	{Value: "recent", Label: "本地裁剪（默认，必要时回退总结）"},
 }
+
+var compactThresholdPercentPresets = []string{"30%", "50%", "60%", "80%", "90%"}
 
 var compactThresholdModes = []uikit.RadioOption[string]{
 	{Value: backend.CompactThresholdModeRatio, Label: "按比例（默认）"},
@@ -396,10 +400,19 @@ func (a *desktop) settingsCustomAvatarActions() {
 	})
 }
 
+func parseCompactThresholdPercent(value string) (float64, bool) {
+	value = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(value), "%"))
+	percent, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(percent) || percent < 20 || percent > 95 {
+		return 0, false
+	}
+	return percent / 100, true
+}
+
 func (a *desktop) settingsCompactThreshold() {
-	note := fmt.Sprintf(locales.Text("当前 %.0f%%；范围 20%%–95%%，默认 60%%。按模型上下文窗口的占用比例触发。"), a.settings.Threshold*100)
+	note := locales.Text("范围 20%%–95%%，默认 60%%。按模型上下文窗口的占用比例触发。")
 	if a.settings.ThresholdMode == backend.CompactThresholdModeTokens {
-		note = locales.Text("超过指定 token 数时触发，不随模型窗口变化。范围 1–10,000,000，默认 300,000 tokens。")
+		note = locales.Text("按 token 数设置；若达到模型上下文窗口上限，会提前按窗口的 95%% 触发。范围 1–10,000,000，默认 300,000 tokens。")
 	}
 	a.settingsRow("compact-threshold-row", locales.Text("上下文自动压缩阈值"), note, settingsControlWidth, func() ui.Element {
 		return ui.Column().Key("compact-threshold-controls").Style(s.Width(s.Fill), s.Gap(gapField)).Children(func() {
@@ -409,7 +422,18 @@ func (a *desktop) settingsCompactThreshold() {
 			if a.settings.ThresholdMode == backend.CompactThresholdModeTokens {
 				uikit.NumberInput("compact-threshold-tokens", locales.Text("压缩阈值（tokens）"), &a.settings.ThresholdTokens, 1, backend.MaxCompactThresholdTokens, 50_000, a.secondaryInk()).Style(s.AlignSelf(s.End))
 			} else {
-				uikit.Slider(&a.settings.Threshold, 0.2, 0.95).Key("compact-threshold").Label(locales.Text("压缩阈值")).Style(s.Width(s.Fill))
+				status := uikit.FieldNormal
+				if _, ok := parseCompactThresholdPercent(a.settings.ThresholdPercentInput); !ok {
+					status = uikit.FieldError
+				}
+				uikit.ComboboxFieldStatus(a.settings.ThresholdPercentInput, compactThresholdPercentPresets,
+					locales.Text("压缩阈值"), locales.Text("选择或输入"), status,
+					func(value string) {
+						a.settings.ThresholdPercentInput = value
+						if threshold, ok := parseCompactThresholdPercent(value); ok {
+							a.settings.Threshold = threshold
+						}
+					}, a.secondaryInk()).Key("compact-threshold").Style(s.Width(s.Fill))
 			}
 		})
 	})

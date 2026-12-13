@@ -24,7 +24,10 @@ func TestCompactThresholdLimitModes(t *testing.T) {
 		{"legacy default", ConfigState{}, 600_000},
 		{"legacy ratio", ConfigState{ContextWindow: 128_000, CompactThreshold: .35, CompactThresholdTokens: 1}, 44_800},
 		{"explicit ratio", ConfigState{CompactThresholdMode: "ratio", ContextWindow: 200_000, CompactThreshold: .5, CompactThresholdTokens: 1}, 100_000},
-		{"tokens ignore window and ratio", ConfigState{CompactThresholdMode: "tokens", ContextWindow: 10_000, CompactThreshold: .2, CompactThresholdTokens: 80_000}, 80_000},
+		{"tokens ignore ratio below window", ConfigState{CompactThresholdMode: "tokens", ContextWindow: 100_000, CompactThreshold: .2, CompactThresholdTokens: 80_000}, 80_000},
+		{"tokens above window", ConfigState{CompactThresholdMode: "tokens", ContextWindow: 10_000, CompactThreshold: .2, CompactThresholdTokens: 80_000}, 9_500},
+		{"tokens equal window", ConfigState{CompactThresholdMode: "tokens", ContextWindow: 80_000, CompactThresholdTokens: 80_000}, 76_000},
+		{"default tokens above window", ConfigState{CompactThresholdMode: "tokens", ContextWindow: 128_000}, 121_600},
 		{"tokens missing window", ConfigState{CompactThresholdMode: "tokens", CompactThresholdTokens: 80_000}, 80_000},
 		{"tokens default", ConfigState{CompactThresholdMode: "tokens"}, DefaultCompactThresholdTokens},
 		{"tokens invalid", ConfigState{CompactThresholdMode: "tokens", CompactThresholdTokens: -1}, DefaultCompactThresholdTokens},
@@ -92,7 +95,7 @@ func TestRunChatUsesSelectedCompactThreshold(t *testing.T) {
 	}{
 		{"ratio ignores token threshold", "ratio", 1, 1_000_000, 0},
 		{"tokens trigger below ratio", "tokens", 1, 1_000_000, 1},
-		{"tokens ignore ratio threshold", "tokens", 1_000_000, 1, 0},
+		{"tokens exceed window", "tokens", 1_000_000, 100, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newIsolatedChatTestApp(t)

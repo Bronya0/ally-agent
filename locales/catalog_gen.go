@@ -8748,13 +8748,13 @@ func (msgs Messages) UiF4d001843e47() string {
 	return Catalog.Format(msgs.locale, "ui_f4d001843e47", nil)
 }
 
-// UiD4c010689ae8 says "Current %.0[1]f%%; range 20%%–95%%, default 60%%. Triggered according to the occupied proportion of the model conte…"
+// UiD4c010689ae8 says "Range 20%%–95%%, default 60%%. Triggered according to the occupied proportion of the model context window."
 // in the language the app shows.
 func UiD4c010689ae8() string {
 	return i18n.Say(func(l string) string { return In(l).UiD4c010689ae8() })
 }
 
-// UiD4c010689ae8 says "Current %.0[1]f%%; range 20%%–95%%, default 60%%. Triggered according to the occupied proportion of the model conte…"
+// UiD4c010689ae8 says "Range 20%%–95%%, default 60%%. Triggered according to the occupied proportion of the model context window."
 // in the language of msgs.
 func (msgs Messages) UiD4c010689ae8() string {
 	return Catalog.Format(msgs.locale, "ui_d4c010689ae8", nil)
@@ -16776,13 +16776,13 @@ func (msgs Messages) Ui5497f7666dc1() string {
 	return Catalog.Format(msgs.locale, "ui_5497f7666dc1", nil)
 }
 
-// UiA470c8b9c684 says "Triggered when the specified token number is exceeded and does not change with the model window. Range 1–10,000,000…"
+// UiA470c8b9c684 says "Set an absolute token threshold. When it reaches or exceeds the model context window, compaction triggers at 95%% of …"
 // in the language the app shows.
 func UiA470c8b9c684() string {
 	return i18n.Say(func(l string) string { return In(l).UiA470c8b9c684() })
 }
 
-// UiA470c8b9c684 says "Triggered when the specified token number is exceeded and does not change with the model window. Range 1–10,000,000…"
+// UiA470c8b9c684 says "Set an absolute token threshold. When it reaches or exceeds the model context window, compaction triggers at 95%% of …"
 // in the language of msgs.
 func (msgs Messages) UiA470c8b9c684() string {
 	return Catalog.Format(msgs.locale, "ui_a470c8b9c684", nil)

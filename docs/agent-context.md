@@ -102,7 +102,11 @@ if usedTokens > compactThresholdLimit(cfg) { ... }      // 自动压缩
 
 func compactThresholdLimit(cfg ConfigState) int {       // biz_compact.go
     if normalizeCompactThresholdMode(cfg.CompactThresholdMode) == CompactThresholdModeTokens {
-        return clampCompactThresholdTokens(cfg.CompactThresholdTokens)
+        tokens := clampCompactThresholdTokens(cfg.CompactThresholdTokens)
+        if cfg.ContextWindow > 0 && tokens >= cfg.ContextWindow {
+            return max(1, int(float64(cfg.ContextWindow)*0.95))
+        }
+        return tokens
     }
     maxCtx := cfg.ContextWindow; if maxCtx <= 0 { maxCtx = 1000000 }
     return int(float64(maxCtx) * clampCompactThreshold(cfg.CompactThreshold))
@@ -111,7 +115,7 @@ func compactThresholdLimit(cfg ConfigState) int {       // biz_compact.go
 
 `clampCompactThreshold`（`biz_compact.go:32`）：`<=0` → 默认 0.6；否则夹到 `[0.2, 0.95]`（太低会反复抖、太高会等到 provider 直接报错）。配置合并时也会 clamp 一次（`biz_config.go:322`）。
 
-设置页通过单选切换按比例（`compactThresholdMode: "ratio"`，默认）或按绝对值（`"tokens"`）。绝对值读取 `compactThresholdTokens`，范围 1–10,000,000，未设置或非正数使用 100,000；不再乘模型窗口，也不与比例取最小值。两种数值分别保留，只使用选中模式。旧配置缺少模式时继续使用原来的比例。
+设置页通过单选切换按比例（`compactThresholdMode: "ratio"`，默认）或按绝对值（`"tokens"`）。绝对值读取 `compactThresholdTokens`，范围 1–10,000,000，未设置或非正数使用 100,000；当它大于或等于当前模型窗口时，运行时改用该窗口的 95% 作为触发阈值，配置值不变，小于窗口时仍按固定 token 数触发。两种数值分别保留，只使用选中模式。旧配置缺少模式时继续使用原来的比例。
 
 ## 六、压缩：三个入口，一套内核
 
