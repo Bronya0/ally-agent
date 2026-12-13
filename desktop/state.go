@@ -373,6 +373,7 @@ type apiSettingsState struct {
 // settingsForm holds numeric mirrors for the settings tab controls. Config
 // keeps the persisted values; these exist because NumberInput binds float64.
 type settingsForm struct {
+	headlessShell   *ui.Signal[int]
 	AppearanceMode  int
 	ProxyModeIndex  int
 	Modules         map[string]int

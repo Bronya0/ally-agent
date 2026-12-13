@@ -216,16 +216,100 @@ func (msgs Messages) UiHeadlessStart() string {
 	return Catalog.Format(msgs.locale, "ui_headless_start", nil)
 }
 
-// UiHeadlessIntro says "Headless mode runs without a window and enables the API without changing desktop API settings. Run in a terminal:"
+// UiHeadlessIntro says "Once headless mode starts, the API is ready. The enabled and port fields in api.json only apply to the desktop app. L…"
 // in the language the app shows.
 func UiHeadlessIntro() string {
 	return i18n.Say(func(l string) string { return In(l).UiHeadlessIntro() })
 }
 
-// UiHeadlessIntro says "Headless mode runs without a window and enables the API without changing desktop API settings. Run in a terminal:"
+// UiHeadlessIntro says "Once headless mode starts, the API is ready. The enabled and port fields in api.json only apply to the desktop app. L…"
 // in the language of msgs.
 func (msgs Messages) UiHeadlessIntro() string {
 	return Catalog.Format(msgs.locale, "ui_headless_intro", nil)
+}
+
+// UiHeadlessLaunch says "1. Open a terminal in the program folder and start Ally"
+// in the language the app shows.
+func UiHeadlessLaunch() string {
+	return i18n.Say(func(l string) string { return In(l).UiHeadlessLaunch() })
+}
+
+// UiHeadlessLaunch says "1. Open a terminal in the program folder and start Ally"
+// in the language of msgs.
+func (msgs Messages) UiHeadlessLaunch() string {
+	return Catalog.Format(msgs.locale, "ui_headless_launch", nil)
+}
+
+// UiHeadlessReady says "Keep this terminal open when API is running appears. Note the address and token file path. Creating api.json alone do…"
+// in the language the app shows.
+func UiHeadlessReady() string {
+	return i18n.Say(func(l string) string { return In(l).UiHeadlessReady() })
+}
+
+// UiHeadlessReady says "Keep this terminal open when API is running appears. Note the address and token file path. Creating api.json alone do…"
+// in the language of msgs.
+func (msgs Messages) UiHeadlessReady() string {
+	return Catalog.Format(msgs.locale, "ui_headless_ready", nil)
+}
+
+// UiHeadlessDefaults says "These commands use the default address and read the token from the default api.json. For custom settings, adjust them…"
+// in the language the app shows.
+func UiHeadlessDefaults() string {
+	return i18n.Say(func(l string) string { return In(l).UiHeadlessDefaults() })
+}
+
+// UiHeadlessDefaults says "These commands use the default address and read the token from the default api.json. For custom settings, adjust them…"
+// in the language of msgs.
+func (msgs Messages) UiHeadlessDefaults() string {
+	return Catalog.Format(msgs.locale, "ui_headless_defaults", nil)
+}
+
+// UiHeadlessCmd says "CMD uses the built-in Windows PowerShell to send requests."
+// in the language the app shows.
+func UiHeadlessCmd() string {
+	return i18n.Say(func(l string) string { return In(l).UiHeadlessCmd() })
+}
+
+// UiHeadlessCmd says "CMD uses the built-in Windows PowerShell to send requests."
+// in the language of msgs.
+func (msgs Messages) UiHeadlessCmd() string {
+	return Catalog.Format(msgs.locale, "ui_headless_cmd", nil)
+}
+
+// UiHeadlessUnix says "The commands below require Python 3 and curl."
+// in the language the app shows.
+func UiHeadlessUnix() string {
+	return i18n.Say(func(l string) string { return In(l).UiHeadlessUnix() })
+}
+
+// UiHeadlessUnix says "The commands below require Python 3 and curl."
+// in the language of msgs.
+func (msgs Messages) UiHeadlessUnix() string {
+	return Catalog.Format(msgs.locale, "ui_headless_unix", nil)
+}
+
+// UiHeadlessSuccess says "If ok is true (True in PowerShell), the API is ready. You can check connectivity without a model. Configure a model b…"
+// in the language the app shows.
+func UiHeadlessSuccess() string {
+	return i18n.Say(func(l string) string { return In(l).UiHeadlessSuccess() })
+}
+
+// UiHeadlessSuccess says "If ok is true (True in PowerShell), the API is ready. You can check connectivity without a model. Configure a model b…"
+// in the language of msgs.
+func (msgs Messages) UiHeadlessSuccess() string {
+	return Catalog.Format(msgs.locale, "ui_headless_success", nil)
+}
+
+// UiHeadlessCopy says "Copy all steps"
+// in the language the app shows.
+func UiHeadlessCopy() string {
+	return i18n.Say(func(l string) string { return In(l).UiHeadlessCopy() })
+}
+
+// UiHeadlessCopy says "Copy all steps"
+// in the language of msgs.
+func (msgs Messages) UiHeadlessCopy() string {
+	return Catalog.Format(msgs.locale, "ui_headless_copy", nil)
 }
 
 // UiHeadlessConnect says "Connection and configuration"
@@ -240,13 +324,13 @@ func (msgs Messages) UiHeadlessConnect() string {
 	return Catalog.Format(msgs.locale, "ui_headless_connect", nil)
 }
 
-// Ui2b7f90c1d4a3 says "Listens on this machine only by default; append any option below to the start command."
+// Ui2b7f90c1d4a3 says "Only local connections are allowed by default. Add options after --headless. In PowerShell, keep them inside the same…"
 // in the language the app shows.
 func Ui2b7f90c1d4a3() string {
 	return i18n.Say(func(l string) string { return In(l).Ui2b7f90c1d4a3() })
 }
 
-// Ui2b7f90c1d4a3 says "Listens on this machine only by default; append any option below to the start command."
+// Ui2b7f90c1d4a3 says "Only local connections are allowed by default. Add options after --headless. In PowerShell, keep them inside the same…"
 // in the language of msgs.
 func (msgs Messages) Ui2b7f90c1d4a3() string {
 	return Catalog.Format(msgs.locale, "ui_2b7f90c1d4a3", nil)
@@ -264,13 +348,13 @@ func (msgs Messages) Ui5c1e83f0a2b7() string {
 	return Catalog.Format(msgs.locale, "ui_5c1e83f0a2b7", nil)
 }
 
-// Ui9d0a64e2c8f1 says "Change it with --host and --port; the program exits when the port is taken, and a custom port is not written back to …"
+// Ui9d0a64e2c8f1 says "Use --host and --port to change the address. A busy port prevents startup. If the connection is refused, check the pr…"
 // in the language the app shows.
 func Ui9d0a64e2c8f1() string {
 	return i18n.Say(func(l string) string { return In(l).Ui9d0a64e2c8f1() })
 }
 
-// Ui9d0a64e2c8f1 says "Change it with --host and --port; the program exits when the port is taken, and a custom port is not written back to …"
+// Ui9d0a64e2c8f1 says "Use --host and --port to change the address. A busy port prevents startup. If the connection is refused, check the pr…"
 // in the language of msgs.
 func (msgs Messages) Ui9d0a64e2c8f1() string {
 	return Catalog.Format(msgs.locale, "ui_9d0a64e2c8f1", nil)
@@ -288,25 +372,25 @@ func (msgs Messages) Ui71b3c5e9d02a() string {
 	return Catalog.Format(msgs.locale, "ui_71b3c5e9d02a", nil)
 }
 
-// UiC4f8a1b6e973 says "Use --data-dir to move it; a desktop and a headless instance cannot share one directory."
+// UiC4f8a1b6e973 says "Change with --data-dir. To run alongside the desktop app, use a different data directory and port. A new directory ha…"
 // in the language the app shows.
 func UiC4f8a1b6e973() string {
 	return i18n.Say(func(l string) string { return In(l).UiC4f8a1b6e973() })
 }
 
-// UiC4f8a1b6e973 says "Use --data-dir to move it; a desktop and a headless instance cannot share one directory."
+// UiC4f8a1b6e973 says "Change with --data-dir. To run alongside the desktop app, use a different data directory and port. A new directory ha…"
 // in the language of msgs.
 func (msgs Messages) UiC4f8a1b6e973() string {
 	return Catalog.Format(msgs.locale, "ui_c4f8a1b6e973", nil)
 }
 
-// Ui0fa93c7e5128 says "Without it the default workspace is used; you can also choose one when creating a session. The first run needs a conf…"
+// Ui0fa93c7e5128 says "Choose where Ally works with files. Omit this option to use the configured workspace or specify one when creating a s…"
 // in the language the app shows.
 func Ui0fa93c7e5128() string {
 	return i18n.Say(func(l string) string { return In(l).Ui0fa93c7e5128() })
 }
 
-// Ui0fa93c7e5128 says "Without it the default workspace is used; you can also choose one when creating a session. The first run needs a conf…"
+// Ui0fa93c7e5128 says "Choose where Ally works with files. Omit this option to use the configured workspace or specify one when creating a s…"
 // in the language of msgs.
 func (msgs Messages) Ui0fa93c7e5128() string {
 	return Catalog.Format(msgs.locale, "ui_0fa93c7e5128", nil)
@@ -5664,13 +5748,13 @@ func (msgs Messages) Ui63b9f7d618dc() string {
 	return Catalog.Format(msgs.locale, "ui_63b9f7d618dc", nil)
 }
 
-// Ui2b6c116728ae says "Start or stop the local API monitoring."
+// Ui2b6c116728ae says "Controls the desktop API. This choice persists across restarts. Headless mode always enables the API."
 // in the language the app shows.
 func Ui2b6c116728ae() string {
 	return i18n.Say(func(l string) string { return In(l).Ui2b6c116728ae() })
 }
 
-// Ui2b6c116728ae says "Start or stop the local API monitoring."
+// Ui2b6c116728ae says "Controls the desktop API. This choice persists across restarts. Headless mode always enables the API."
 // in the language of msgs.
 func (msgs Messages) Ui2b6c116728ae() string {
 	return Catalog.Format(msgs.locale, "ui_2b6c116728ae", nil)
@@ -19380,13 +19464,13 @@ func (msgs Messages) UiF1c04f162615() string {
 	return Catalog.Format(msgs.locale, "ui_f1c04f162615", nil)
 }
 
-// Ui6bc9b6e4a431 says "Replace the program path with your installation path. On Windows, use Out-Host to wait and view output without openin…"
+// Ui6bc9b6e4a431 says "Copy these steps to a text editor, then quit Ally from the tray or menu. Only one instance can use a data directory a…"
 // in the language the app shows.
 func Ui6bc9b6e4a431() string {
 	return i18n.Say(func(l string) string { return In(l).Ui6bc9b6e4a431() })
 }
 
-// Ui6bc9b6e4a431 says "Replace the program path with your installation path. On Windows, use Out-Host to wait and view output without openin…"
+// Ui6bc9b6e4a431 says "Copy these steps to a text editor, then quit Ally from the tray or menu. Only one instance can use a data directory a…"
 // in the language of msgs.
 func (msgs Messages) Ui6bc9b6e4a431() string {
 	return Catalog.Format(msgs.locale, "ui_6bc9b6e4a431", nil)
@@ -19464,13 +19548,13 @@ func (msgs Messages) UiFd05bb8aa4cc() string {
 	return Catalog.Format(msgs.locale, "ui_fd05bb8aa4cc", nil)
 }
 
-// UiD17b4e6a83f9 says "When omitted, the token in api.json in the data directory is reused, generated and saved on first start; --token pass…"
+// UiD17b4e6a83f9 says "Ally reuses the token in api.json or creates one if missing. --token-file expects a plain text token, not api.json. F…"
 // in the language the app shows.
 func UiD17b4e6a83f9() string {
 	return i18n.Say(func(l string) string { return In(l).UiD17b4e6a83f9() })
 }
 
-// UiD17b4e6a83f9 says "When omitted, the token in api.json in the data directory is reused, generated and saved on first start; --token pass…"
+// UiD17b4e6a83f9 says "Ally reuses the token in api.json or creates one if missing. --token-file expects a plain text token, not api.json. F…"
 // in the language of msgs.
 func (msgs Messages) UiD17b4e6a83f9() string {
 	return Catalog.Format(msgs.locale, "ui_d17b4e6a83f9", nil)
@@ -19512,13 +19596,13 @@ func (msgs Messages) UiB9f0a2c7e318() string {
 	return Catalog.Format(msgs.locale, "ui_b9f0a2c7e318", nil)
 }
 
-// UiF01773c64512 says "Test the connection (replace token and URL)"
+// UiF01773c64512 says "2. Open a second terminal of the same type and check the connection"
 // in the language the app shows.
 func UiF01773c64512() string {
 	return i18n.Say(func(l string) string { return In(l).UiF01773c64512() })
 }
 
-// UiF01773c64512 says "Test the connection (replace token and URL)"
+// UiF01773c64512 says "2. Open a second terminal of the same type and check the connection"
 // in the language of msgs.
 func (msgs Messages) UiF01773c64512() string {
 	return Catalog.Format(msgs.locale, "ui_f01773c64512", nil)
@@ -19548,25 +19632,25 @@ func (msgs Messages) Ui1031952cfc4c() string {
 	return Catalog.Format(msgs.locale, "ui_1031952cfc4c", nil)
 }
 
-// UiFaf2b31cceaf says "Ctrl+C or SIGTERM on Linux/macOS stops accepting work, cancels runs and waits for sessions to save. Avoid forcibly ki…"
+// UiFaf2b31cceaf says "You can also press Ctrl+C in the first terminal. Wait for the process to exit before reopening the desktop app."
 // in the language the app shows.
 func UiFaf2b31cceaf() string {
 	return i18n.Say(func(l string) string { return In(l).UiFaf2b31cceaf() })
 }
 
-// UiFaf2b31cceaf says "Ctrl+C or SIGTERM on Linux/macOS stops accepting work, cancels runs and waits for sessions to save. Avoid forcibly ki…"
+// UiFaf2b31cceaf says "You can also press Ctrl+C in the first terminal. Wait for the process to exit before reopening the desktop app."
 // in the language of msgs.
 func (msgs Messages) UiFaf2b31cceaf() string {
 	return Catalog.Format(msgs.locale, "ui_faf2b31cceaf", nil)
 }
 
-// UiC2a5d0196c4d says "Shut down via API (replace token and URL)"
+// UiC2a5d0196c4d says "3. When finished, stop the service in the second terminal"
 // in the language the app shows.
 func UiC2a5d0196c4d() string {
 	return i18n.Say(func(l string) string { return In(l).UiC2a5d0196c4d() })
 }
 
-// UiC2a5d0196c4d says "Shut down via API (replace token and URL)"
+// UiC2a5d0196c4d says "3. When finished, stop the service in the second terminal"
 // in the language of msgs.
 func (msgs Messages) UiC2a5d0196c4d() string {
 	return Catalog.Format(msgs.locale, "ui_c2a5d0196c4d", nil)

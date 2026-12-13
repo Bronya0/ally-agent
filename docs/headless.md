@@ -4,16 +4,80 @@
 传入 `--headless`（放在哪个位置都识别，习惯上写在第一个），直接启动 Agent、API、MCP 和调度服务，
 不初始化 MyGo 图形环境，不创建窗口、托盘或桌面通知；Linux 无需 X11 / Wayland。
 
-```bash
-# 默认桌面模式
-./ally-native
+**看到 `"enabled": false` 无需修改。** `api.json` 中的 `enabled` 和 `port` 只用于桌面版。无头模式默认复用同一文件中的 `token`，首次缺少 Token 时会生成并保存。生成文件后仍有可能因端口占用而启动失败，请用下面的步骤确认。
 
-# 无头模式：API 强制开启，不受设置页中的 API 开关影响
-./ally-native --headless
+## 快速上手
 
-# 查看无头参数
-./ally-native --headless --help
+### 1. 在第一个终端启动 Ally
+
+先从托盘或菜单完全退出桌面版。同一数据目录只能运行一个实例。如果需要同时使用桌面版，给无头实例指定独立的 `--data-dir` 和 `--port`，并在第 2 步调整路径和端口。
+
+在程序所在目录打开终端，按使用的终端选一条命令。
+
+| 终端 | 启动命令 |
+| --- | --- |
+| Windows PowerShell | `Start-Process .\ally-native.exe -ArgumentList '--headless' -NoNewWindow -Wait` |
+| Windows CMD | `start "" /b /wait .\ally-native.exe --headless` |
+| Linux | `./ally-native --headless` |
+| macOS | `/Applications/Ally.app/Contents/MacOS/Ally --headless` |
+
+看到 Ally 字符图和 `API is running` 后，保持第一个终端打开。默认地址为 `http://127.0.0.1:47821/api/v1`。实际地址和 Token 文件路径以启动输出为准。无头模式不提供网页界面。
+
+### 2. 另开同类终端验证连接
+
+以下示例适用于默认地址和数据目录。它们在本机读取 `api.json` 的 `token` 字段，无需复制密钥。使用 `--token-file` 时请改从指定的纯文本文件读取。使用 `--token` 时请使用本次传入的值。
+
+**PowerShell**
+
+```powershell
+$t = (Get-Content -Raw (Join-Path $HOME '.ally_agent/api.json') | ConvertFrom-Json).token
+Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} -Uri http://127.0.0.1:47821/api/v1/health
 ```
+
+**CMD**（直接粘贴完整一行，调用系统自带的 Windows PowerShell）
+
+```bat
+powershell.exe -NoProfile -Command "$t = (Get-Content -Raw (Join-Path $HOME '.ally_agent/api.json') | ConvertFrom-Json).token; Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} -Uri http://127.0.0.1:47821/api/v1/health"
+```
+
+**Linux / macOS**（需要 Python 3 和 curl）
+
+```bash
+python3 -c 'import json, pathlib; print("Authorization: Bearer " + json.loads((pathlib.Path.home()/".ally_agent/api.json").read_text())["token"])' | curl -fsS -H @- http://127.0.0.1:47821/api/v1/health
+```
+
+| 结果 | 接下来怎么做 |
+| --- | --- |
+| `ok` 为 `true`，PowerShell 显示 `True` | API 已可用。检查连接无需模型。配置并选择模型后，即可[创建会话并发送任务](#下任务查看过程和结果)。 |
+| `401` | 核对 Token 来源和端口。浏览器直接访问不会自动带上 Bearer 请求头。 |
+| 连接被拒绝 | 检查第一个终端是否仍在运行，核对监听地址和端口。 |
+| `data directory already in use` | 完全退出占用同一数据目录的 Ally 实例，或换用独立数据目录。 |
+| `API listen` 报错 | 检查地址和端口是否可用。改用 `--port 49000` 时，验证和停止命令也要换成 `49000`。 |
+
+### 3. 用完后停止服务
+
+在第一个终端按 Ctrl+C，或在第二个终端运行下面的命令。看到 `Ally headless API stopped.` 表示已完成清理，可以重新启动或打开桌面版。如果只看到 `^C`，请用下面的命令停止。
+
+**PowerShell**
+
+```powershell
+$t = (Get-Content -Raw (Join-Path $HOME '.ally_agent/api.json') | ConvertFrom-Json).token
+Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} -Method Post -Uri http://127.0.0.1:47821/api/v1/shutdown
+```
+
+**CMD**
+
+```bat
+powershell.exe -NoProfile -Command "$t = (Get-Content -Raw (Join-Path $HOME '.ally_agent/api.json') | ConvertFrom-Json).token; Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} -Method Post -Uri http://127.0.0.1:47821/api/v1/shutdown"
+```
+
+**Linux / macOS**
+
+```bash
+python3 -c 'import json, pathlib; print("Authorization: Bearer " + json.loads((pathlib.Path.home()/".ally_agent/api.json").read_text())["token"])' | curl -fsS -H @- -X POST http://127.0.0.1:47821/api/v1/shutdown
+```
+
+## 程序与构建
 
 使用正常发布产物即可，也可以构建同一入口：
 
@@ -31,13 +95,19 @@ macOS 安装包可从终端运行 `/Applications/Ally.app/Contents/MacOS/Ally --
 ./ally-native --headless --host 127.0.0.1 --port 47821   --data-dir /srv/ally/data --workspace /srv/projects/demo   --token-file /srv/ally/token
 ```
 
-Windows 示例（参数含空格时加引号）：
+PowerShell 把参数写在 `-ArgumentList` 的同一对单引号内。路径中有空格时，给路径加双引号。用 `--headless --help` 查看所有参数。
 
-```text
-ally-native.exe --headless --port 47821 --data-dir "D:\AllyData" --workspace "D:\projects\demo" --token-file "D:\AllyData\token"
+```powershell
+Start-Process .\ally-native.exe -ArgumentList '--headless --data-dir .tmp1/' -NoNewWindow -Wait
 ```
 
-也可传 `--config server.json`：
+CMD 示例（参数含空格时加引号）。
+
+```bat
+start "" /b /wait .\ally-native.exe --headless --port 47821 --data-dir "D:\AllyData" --workspace "D:\projects\demo" --token-file "D:\AllyData\token"
+```
+
+也可传 `--config server.json`。这是单独编写的启动配置文件，不能直接传入 `api.json`。
 
 ```json
 {
@@ -69,8 +139,11 @@ ally-native.exe --headless --port 47821 --data-dir "D:\AllyData" --workspace "D:
 
 ```text
 Ally headless API listening: http://127.0.0.1:47821/api/v1
-Events: http://127.0.0.1:47821/api/v1/events (Bearer authentication required)
+Health: http://127.0.0.1:47821/api/v1/health (Bearer authentication required)
+Events: http://127.0.0.1:47821/api/v1/events
 API token file: /home/ally/.ally_agent/api.json (token field)
+api.json: enabled and port apply only to desktop mode.
+API is running. Keep this terminal open. Stop: Ctrl+C or POST /api/v1/shutdown.
 ```
 
 使用 `--token-file` 时输出该文件路径；使用 `--token` 时不回显密钥。
@@ -80,7 +153,7 @@ API token file: /home/ally/.ally_agent/api.json (token field)
 无头入口不提供网页界面或桌面 bindings。API、同端口事件流和生成图片资源
 均使用 Bearer 鉴权；没有旧 Wails 的框架路由。
 Windows 发布的同一个 GUI exe 会尝试附着调用终端以输出地址，不会另开控制台窗口。
-PowerShell 中建议使用 `& .\ally-native.exe --headless | Out-Host` 等待程序并查看输出；
+PowerShell 7 直接运行 GUI 程序时可能提前返回提示符。推荐使用上面的 `Start-Process` 命令，让终端等待 Ally 退出。避免用 `| Out-Host` 启动服务，按 Ctrl+C 中断管道时 PowerShell 可能强制终止进程。
 部署为服务时可重定向 stdout / stderr，并通过鉴权的关闭接口停止。
 
 ## 下任务、查看过程和结果

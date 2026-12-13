@@ -822,7 +822,7 @@ func (a *desktop) settingsAPI() {
 	api := &a.settings.api
 	busy := func() bool { return api.view.signal().Get().busy }
 	a.settingsCard("settings-api", locales.Text("API 服务"), locales.Text("仅监听 127.0.0.1，供本机工具调用；请求需带 Bearer Token。"), func() {
-		a.settingsRow("api-enabled", locales.Text("启用 API 服务"), locales.Text("启动或停止本机 API 监听。"), 40, func() ui.Element {
+		a.settingsRow("api-enabled", locales.Text("启用 API 服务"), locales.Text("控制桌面版 API，重启后记住此选择。无头模式始终启用 API。"), 40, func() ui.Element {
 
 			return ui.Box().Children(func() {
 				ui.DynamicOn(func() bool { return api.view.signal().Get().enabled }, func(enabled bool) {

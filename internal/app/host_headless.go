@@ -10,11 +10,18 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 )
+
+const headlessBanner = `
+     _    _ _
+    / \  | | |_   _
+   / _ \ | | | | | |
+  / ___ \| | | |_| |
+ /_/   \_\_|_|\__, |
+              |___/   HEADLESS
+`
 
 // RunHeadless shares the desktop binary and Agent runtime, without starting
 // MyGo's application loop, display connection, windows or tray.
@@ -34,13 +41,13 @@ func RunHeadless(args []string) int {
 			return 1
 		}
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 	a := NewApp()
 	if err := a.acquireRuntimeLock(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	ctx, stop := headlessConsoleContext()
+	defer stop()
 	if logger, _, logErr := InitErrorLogger(); logErr == nil {
 		a.SetErrorLogger(logger)
 	}
@@ -48,6 +55,7 @@ func RunHeadless(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	fmt.Fprintln(os.Stdout, "Ally headless API stopped.")
 	return 0
 }
 
@@ -108,14 +116,18 @@ func (a *App) serveHeadless(parent context.Context, cfg ServerConfig, output io.
 	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
-	address := listener.Addr().String()
-	fmt.Fprintln(output, "Ally headless API listening:", "http://"+address+"/api/v1")
-	fmt.Fprintln(output, "Events:", "http://"+address+"/api/v1/events", "(Bearer authentication required)")
+	base := "http://" + listener.Addr().String() + "/api/v1"
+	fmt.Fprint(output, headlessBanner)
+	fmt.Fprintln(output, "Ally headless API listening:", base)
+	fmt.Fprintln(output, "Health:", base+"/health", "(Bearer authentication required)")
+	fmt.Fprintln(output, "Events:", base+"/events")
 	if cfg.TokenFile != "" {
-		fmt.Fprintln(output, "API token file:", cfg.TokenFile)
+		fmt.Fprintln(output, "API token file:", cfg.TokenFile, "(plain text)")
 	} else if usingSavedToken {
 		fmt.Fprintln(output, "API token file:", apiSettingsPath(), "(token field)")
+		fmt.Fprintln(output, "api.json: enabled and port apply only to desktop mode.")
 	}
+	fmt.Fprintln(output, "API is running. Keep this terminal open. Stop: Ctrl+C or POST /api/v1/shutdown.")
 	select {
 	case <-ctx.Done():
 	case serveErr := <-served:
