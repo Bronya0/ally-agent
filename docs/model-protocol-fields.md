@@ -76,10 +76,9 @@
 | `stream:true` | SDK 流式接口补入 |
 | `system` | 仅映射首条 `system` 的非空内容，作为一个文本块 |
 | `tools` | 有工具时发送 `name`、非空 `description`、`input_schema`；schema 顶层归一为 object |
-| `thinking.type` | 依据模型族及档位发送 adaptive / enabled / disabled；auto 或未声明思考字段的族不发 |
+| `thinking.type` | 依据模型族及档位发送 adaptive / enabled / disabled；auto 或未声明思考字段的族不发。关闭思考一律发送 `disabled`，不做按模型例外，也不发送顶层 `reasoning` |
 | `thinking.budget_tokens` | 仅预算型分支；low=1024、medium=4096、high/xhigh/max=32000，再受 max_tokens 与保留回答空间约束；千问 switch-only 分支省略 |
 | `output_config.effort` | Claude adaptive 及支持此字段的兼容族按统一映射发送；Kimi 族仅用此字段表达思考档位 |
-| 顶层 `reasoning.effort:"none"` | **仅 DeepSeek 官方兼容端点且用户选择 off 时发送**；auto 及开启思考的档位不发送该关闭指令 |
 | 块内 `cache_control:{type:"ephemeral"}` | 最后一个工具、最后一个 system 块、最后一个可承载标记的历史内容块；没有对应内容就不产生该标记 |
 | 顶层 `cache_control:{type:"ephemeral"}` | 仅 Moonshot 端点额外发送，当前判定收口在 `anthropicTopLevelCacheControlEndpoint` |
 

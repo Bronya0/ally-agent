@@ -231,6 +231,19 @@ func (tr protocolTailTransport) RoundTrip(req *http.Request) (*http.Response, er
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(io.MultiReader(strings.NewReader(tr.body), protocolErrorReader{tr.tail})), Request: req}, nil
 }
 
+func TestChatRejectsInterruptedStreamWithPartialOutput(t *testing.T) {
+	for _, reason := range []string{"insufficient_system_resource", "aborted"} {
+		clientCfg := openai.DefaultConfig("mock-key")
+		clientCfg.HTTPClient = &http.Client{Transport: protocolTailTransport{body: sseChatChunk("partial") + sseChatFinishChunk(reason), tail: io.EOF}}
+		a := &App{reasoningStash: newReasoningStash()}
+		cfg := ConfigState{APIFormat: apiFormatOpenAIChat, Model: "deepseek-flash"}
+		r, _, err := a.openAIChatStreamAttempt(t.Context(), cfg, openai.NewClientWithConfig(clientCfg), openai.ChatCompletionRequest{Model: cfg.Model}, &sseDoneWatcher{}, nil)
+		if err != nil || r == nil || r.Content != "partial" || r.StopReason != reason || modelResponseStopError(cfg, r) == nil {
+			t.Fatalf("interruption %q: result=%+v err=%v", reason, r, err)
+		}
+	}
+}
+
 func TestChatKeepsTrailingUsageAndCompletedTransportErrors(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

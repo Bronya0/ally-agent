@@ -21,7 +21,6 @@ import (
 	"time"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
-	anthropicoption "github.com/anthropics/anthropic-sdk-go/option"
 	legacyopenai "github.com/sashabaranov/go-openai"
 
 	"ally-dev/internal/tools/toolcall"
@@ -1165,7 +1164,7 @@ func TestProviderMultimodalTextIsNotDuplicated(t *testing.T) {
 func TestConfigureAnthropicThinking(t *testing.T) {
 	// 1. Claude 3.7 Sonnet (budget model): sets Thinking.OfEnabled, does NOT set OutputConfig.Effort
 	var params37 anthropic.MessageNewParams
-	configureAnthropicThinking(&params37, "claude-3-7-sonnet-20250219", "high", 8192, anthropicOffPlan{})
+	configureAnthropicThinking(&params37, "claude-3-7-sonnet-20250219", "high", 8192)
 	if params37.Thinking.OfEnabled == nil {
 		t.Fatal("expected Thinking.OfEnabled for claude-3.7-sonnet")
 	}
@@ -1178,7 +1177,7 @@ func TestConfigureAnthropicThinking(t *testing.T) {
 
 	// 2. Claude 4.6 Sonnet (adaptive model): sets Thinking.OfAdaptive and OutputConfig.Effort
 	var params46 anthropic.MessageNewParams
-	configureAnthropicThinking(&params46, "claude-sonnet-4.6", "medium", 8192, anthropicOffPlan{})
+	configureAnthropicThinking(&params46, "claude-sonnet-4.6", "medium", 8192)
 	if params46.Thinking.OfAdaptive == nil {
 		t.Fatal("expected Thinking.OfAdaptive for claude-sonnet-4.6")
 	}
@@ -1188,92 +1187,11 @@ func TestConfigureAnthropicThinking(t *testing.T) {
 
 	// 3. Effort "off": the explicit "stop thinking" form (the UI's 关闭思考).
 	var paramsOff anthropic.MessageNewParams
-	if enabled := configureAnthropicThinking(&paramsOff, "claude-3-7-sonnet-20250219", "off", 8192, anthropicOffPlan{disabledThinking: true}); enabled {
+	if enabled := configureAnthropicThinking(&paramsOff, "claude-3-7-sonnet-20250219", "off", 8192); enabled {
 		t.Fatal("effort off must not report thinking as enabled")
 	}
 	if paramsOff.Thinking.OfDisabled == nil {
 		t.Fatal("expected Thinking.OfDisabled when effort is off")
-	}
-}
-
-// TestAnthropicOffPlanFollowsTheEndpoint pins the three ways "关闭思考" lands on the
-// Messages wire, all resolved from the same vendor tables the Chat and Responses wires
-// read (anthropicOffPlanFor): the thinking block where the endpoint documents that
-// switch, DeepSeek's top-level reasoning.effort (no SDK field carries it, so the
-// adapter adds the JSON key), the vendor's lowest level where its docs say the model
-// cannot stop thinking, and nothing at all where the docs call the field ineffective or
-// declare no such field.
-func TestAnthropicOffPlanFollowsTheEndpoint(t *testing.T) {
-	relay := ConfigState{APIFormat: apiFormatAnthropicMessages, BaseURL: "https://relay.example.com"}
-	deepseek := ConfigState{APIFormat: apiFormatAnthropicMessages, BaseURL: "https://api.deepseek.com/anthropic"}
-	tests := []struct {
-		name  string
-		cfg   ConfigState
-		model string
-		want  anthropicOffPlan
-	}{
-		{name: "a switch the endpoint documents", cfg: relay, model: "claude-3-7-sonnet-20250219", want: anthropicOffPlan{disabledThinking: true}},
-		{name: "千问 documents the block on this wire too", cfg: relay, model: "qwen3.8-max", want: anthropicOffPlan{disabledThinking: true}},
-		{name: "a relay keeps the generic block for a DeepSeek model", cfg: relay, model: "deepseek-v4-pro", want: anthropicOffPlan{disabledThinking: true}},
-		{name: "DeepSeek's own endpoint spells it as reasoning.effort", cfg: deepseek, model: "deepseek-v4-pro", want: anthropicOffPlan{reasoningEffort: reasoningEffortOffWireValue}},
-		{name: "Kimi K3 cannot stop thinking", cfg: relay, model: "kimi-k3", want: anthropicOffPlan{outputEffort: reasoningEffortLow}},
-		{name: "GLM-5.3 cannot stop thinking", cfg: relay, model: "glm-5.3", want: anthropicOffPlan{outputEffort: reasoningEffortLow}},
-		{name: "MiniMax M3.1 requires thinking", cfg: relay, model: "MiniMax-M3.1-Flash-Preview", want: anthropicOffPlan{outputEffort: reasoningEffortLow}},
-		// A vendor whose current generation cannot stop thinking lands on the lowest
-		// level whatever the generation: the row is keyed on the vendor, so a legacy id
-		// whose docs ignore the field gets the same treatment (it is one the vendor
-		// declares, just without a depth effect).
-		{name: "MiniMax lands on its lowest level for off", cfg: relay, model: "MiniMax-M2.7", want: anthropicOffPlan{outputEffort: reasoningEffortLow}},
-		{name: "MiMo declares no thinking field", cfg: relay, model: "mimo-v2.5-pro", want: anthropicOffPlan{}},
-	}
-	for _, tc := range tests {
-		if got := anthropicOffPlanFor(tc.cfg, tc.model); got != tc.want {
-			t.Errorf("%s: anthropicOffPlanFor(%q) = %+v, want %+v", tc.name, tc.model, got, tc.want)
-		}
-	}
-}
-
-// TestAnthropicReasoningEffortOptionLandsInTheBody covers the mechanism the DeepSeek
-// endpoint needs: MessageNewParams carries Thinking and OutputConfig only, so the
-// top-level `reasoning` object its docs spell 关闭思考 with has to be added as a raw JSON
-// key (the SDK does exactly the same for `stream`). The key must reach the serialized
-// body — the SDK refuses the option outright when the body is not a *bytes.Buffer, so a
-// broken wiring fails loudly instead of silently dropping the field.
-func TestAnthropicReasoningEffortOptionLandsInTheBody(t *testing.T) {
-	var mu sync.Mutex
-	var bodies []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		bodies = append(bodies, string(raw))
-		mu.Unlock()
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		fmt.Fprint(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
-	}))
-	defer server.Close()
-
-	client := anthropic.NewClient(
-		anthropicoption.WithAPIKey("test-key"),
-		anthropicoption.WithBaseURL(server.URL),
-		anthropicoption.WithMaxRetries(0),
-	)
-	stream := client.Messages.NewStreaming(context.Background(), anthropic.MessageNewParams{
-		Model:     anthropic.Model("deepseek-v4-pro"),
-		MaxTokens: 64,
-		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("hi"))},
-	}, anthropicoption.WithJSONSet("reasoning", map[string]string{"effort": reasoningEffortOffWireValue}))
-	for stream.Next() {
-	}
-	_ = stream.Close()
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(bodies) != 1 {
-		t.Fatalf("expected 1 request, got %d", len(bodies))
-	}
-	if want := `"reasoning":{"effort":"none"}`; !strings.Contains(bodies[0], want) {
-		t.Fatalf("request body must contain %s: %s", want, bodies[0])
 	}
 }
 
@@ -1793,7 +1711,7 @@ func TestModelUsageFromResponsesDerivesUncachedInput(t *testing.T) {
 // leave extended thinking unset instead of sending a request it rejects.
 func TestConfigureAnthropicThinkingTinyMaxTokens(t *testing.T) {
 	params := anthropic.MessageNewParams{}
-	if enabled := configureAnthropicThinking(&params, "claude-3-7-sonnet-20250219", "high", 512, anthropicOffPlan{}); enabled {
+	if enabled := configureAnthropicThinking(&params, "claude-3-7-sonnet-20250219", "high", 512); enabled {
 		t.Fatal("thinking must stay disabled when max_tokens cannot hold the minimum budget")
 	}
 	if params.Thinking.OfEnabled != nil || params.Thinking.OfAdaptive != nil {
@@ -2016,7 +1934,7 @@ func TestAnthropicTopLevelCacheControlOnlyForEndpointsThatDocumentIt(t *testing.
 // undocumented so it stays unset.
 func TestAnthropicThinkingShapeFollowsTheEndpointFamily(t *testing.T) {
 	var minimax anthropic.MessageNewParams
-	if enabled := configureAnthropicThinking(&minimax, "MiniMax-M2.7", "high", 8192, anthropicOffPlan{}); !enabled {
+	if enabled := configureAnthropicThinking(&minimax, "MiniMax-M2.7", "high", 8192); !enabled {
 		t.Fatal("effort high on MiniMax must report thinking as enabled")
 	}
 	if minimax.Thinking.OfAdaptive == nil {
@@ -2039,14 +1957,14 @@ func TestAnthropicThinkingShapeFollowsTheEndpointFamily(t *testing.T) {
 
 	// A Claude adaptive model uses the default display behavior.
 	var adaptiveClaude anthropic.MessageNewParams
-	configureAnthropicThinking(&adaptiveClaude, "claude-opus-4-6", "high", 8192, anthropicOffPlan{})
+	configureAnthropicThinking(&adaptiveClaude, "claude-opus-4-6", "high", 8192)
 	if adaptiveClaude.Thinking.OfAdaptive == nil || adaptiveClaude.Thinking.OfAdaptive.Display != "" {
 		t.Fatal("a Claude adaptive model must omit display")
 	}
 
 	// A budget-shape Claude model is untouched.
 	var budgetClaude anthropic.MessageNewParams
-	configureAnthropicThinking(&budgetClaude, "claude-3-7-sonnet-20250219", "high", 8192, anthropicOffPlan{})
+	configureAnthropicThinking(&budgetClaude, "claude-3-7-sonnet-20250219", "high", 8192)
 	if budgetClaude.Thinking.OfEnabled == nil {
 		t.Fatal("claude-3.7-sonnet must keep the budget_tokens shape")
 	}
@@ -2097,22 +2015,18 @@ func TestAnthropicThinkingFamiliesCarryTheLevelWhereTheEndpointDocumentsIt(t *te
 		{name: "an older 智谱 id takes the vendor row", model: "glm-4.7", level: "high", wantConfigured: true, wantShape: "enabled", wantEffort: "high"},
 		{name: "MiMo documents no thinking configuration, so nothing is written", model: "mimo-v2.5-pro", level: "high"},
 		{name: "an unknown relay model keeps the Claude shape", model: "some-relay-model", level: "high", wantConfigured: true, wantShape: "enabled"},
-		// A model whose docs say it cannot stop thinking lands on its lowest level,
-		// instead of a field the endpoint never declared (Kimi K3) or rejects (GLM-5.3).
-		{name: "off on Kimi K3 falls back to its lowest level", model: "kimi-k3", level: "off", wantEffort: "low"},
-		{name: "off on GLM-5.3 falls back to its lowest level", model: "glm-5.3", level: "off", wantEffort: "low"},
-		{name: "off keeps the thinking block where the docs declare it", model: "deepseek-v4-pro", level: "off", wantShape: "disabled"},
-		{name: "off on MiMo writes nothing", model: "mimo-v2.5-pro", level: "off"},
+		// 关闭思考不做按模型的例外：一律发 thinking.type=disabled，端点不支持就让它报错。
+		{name: "off on Kimi K3 sends disabled", model: "kimi-k3", level: "off", wantShape: "disabled"},
+		{name: "off on GLM-5.3 sends disabled", model: "glm-5.3", level: "off", wantShape: "disabled"},
+		{name: "off on DeepSeek sends disabled", model: "deepseek-v4-pro", level: "off", wantShape: "disabled"},
+		{name: "off on MiniMax sends disabled", model: "MiniMax-M3.1-Flash-Preview", level: "off", wantShape: "disabled"},
+		{name: "off on MiMo sends disabled", model: "mimo-v2.5-pro", level: "off", wantShape: "disabled"},
 		{name: "auto sends nothing", model: "deepseek-v4-pro", level: "auto"},
 	}
-	// The off plan is resolved from (endpoint, model) exactly as the adapter does it;
-	// this relay is not DeepSeek's own endpoint, so a DeepSeek model keeps the generic
-	// spelling there (see TestAnthropicOffPlanFollowsTheEndpoint).
-	relayCfg := ConfigState{APIFormat: apiFormatAnthropicMessages, BaseURL: "https://relay.example.com"}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var params anthropic.MessageNewParams
-			if got := configureAnthropicThinking(&params, tc.model, tc.level, 8192, anthropicOffPlanFor(relayCfg, tc.model)); got != tc.wantConfigured {
+			if got := configureAnthropicThinking(&params, tc.model, tc.level, 8192); got != tc.wantConfigured {
 				t.Fatalf("configured = %v, want %v", got, tc.wantConfigured)
 			}
 			// The shape is read off the marshalled block instead of the union's pointers:
@@ -2229,22 +2143,20 @@ func TestAnthropicRequestCarriesTheVendorEffortField(t *testing.T) {
 			absentBody: []string{`"thinking"`},
 		},
 		{
-			// K3 declares no thinking parameter and its docs say thinking cannot be turned
-			// off (“不希望思考太长就把 reasoning_effort 设为 low”), so off lands on the
-			// lowest level instead of a field the endpoint never declared.
-			name:       "Kimi K3 cannot stop thinking",
+			// 关闭思考不做按模型的例外：Kimi K3 也发 thinking.type=disabled，端点拒绝就报错。
+			name:       "Kimi K3 off sends disabled",
 			model:      "kimi-k3",
 			level:      "off",
-			wantBody:   []string{`"output_config":{"effort":"low"}`},
-			absentBody: []string{`"thinking"`},
+			wantBody:   []string{`"thinking":{"type":"disabled"}`},
+			absentBody: []string{`"output_config"`},
 		},
 		{
-			// GLM-5.3 rejects thinking.type=disabled on every wire it serves.
-			name:       "GLM-5.3 cannot stop thinking",
+			// GLM-5.3 同样不再退到最低档，直接发 disabled。
+			name:       "GLM-5.3 off sends disabled",
 			model:      "glm-5.3",
 			level:      "off",
-			wantBody:   []string{`"output_config":{"effort":"low"}`},
-			absentBody: []string{`"thinking"`},
+			wantBody:   []string{`"thinking":{"type":"disabled"}`},
+			absentBody: []string{`"output_config"`},
 		},
 	}
 	for _, tc := range tests {
@@ -2581,7 +2493,7 @@ func TestAnthropicUsageStateMergesByPresence(t *testing.T) {
 // room reserved under the shared max_tokens ceiling.
 func TestConfigureAnthropicThinkingOmitsDisplayAndKeepsAnswerRoom(t *testing.T) {
 	adaptive := anthropic.MessageNewParams{}
-	if !configureAnthropicThinking(&adaptive, "claude-opus-4-7", "high", 64000, anthropicOffPlan{}) {
+	if !configureAnthropicThinking(&adaptive, "claude-opus-4-7", "high", 64000) {
 		t.Fatal("an adaptive-thinking model must enable thinking")
 	}
 	if adaptive.Thinking.OfAdaptive == nil ||
@@ -2590,7 +2502,7 @@ func TestConfigureAnthropicThinkingOmitsDisplayAndKeepsAnswerRoom(t *testing.T) 
 	}
 
 	budgeted := anthropic.MessageNewParams{}
-	if !configureAnthropicThinking(&budgeted, "claude-3-7-sonnet-20250219", "high", 4096, anthropicOffPlan{}) {
+	if !configureAnthropicThinking(&budgeted, "claude-3-7-sonnet-20250219", "high", 4096) {
 		t.Fatal("a budget-thinking model must enable thinking")
 	}
 	if budgeted.Thinking.OfEnabled == nil {
@@ -2604,7 +2516,7 @@ func TestConfigureAnthropicThinkingOmitsDisplayAndKeepsAnswerRoom(t *testing.T) 
 	}
 
 	tiny := anthropic.MessageNewParams{}
-	if configureAnthropicThinking(&tiny, "claude-3-7-sonnet-20250219", "high", minAnthropicThinkingBudget, anthropicOffPlan{}) {
+	if configureAnthropicThinking(&tiny, "claude-3-7-sonnet-20250219", "high", minAnthropicThinkingBudget) {
 		t.Fatal("a cap too small for the budget floor plus the answer room must leave thinking unset")
 	}
 }
@@ -3474,16 +3386,21 @@ data: {"type":"message_stop"}
 			default:
 				t.Fatal("local proxy did not receive request")
 			}
-			if tc.level == "off" {
-				reasoning, _ := body["reasoning"].(map[string]any)
-				if reasoning["effort"] != "none" {
-					t.Fatalf("off switch missing: %v", body)
+			if _, present := body["reasoning"]; present {
+				t.Fatalf("Messages must not send Responses reasoning: %v", body)
+			}
+			thinking, _ := body["thinking"].(map[string]any)
+			switch {
+			case tc.level == "off":
+				if thinking["type"] != "disabled" || len(thinking) != 1 {
+					t.Fatalf("unexpected off switch: %v", thinking)
 				}
-				if _, present := body["thinking"]; present {
-					t.Fatalf("off carries thinking: %v", body)
+			case tc.outputEffort != "":
+				if thinking["type"] != "enabled" {
+					t.Fatalf("missing enabled switch: %v", thinking)
 				}
-			} else if _, present := body["reasoning"]; present {
-				t.Fatalf("non-off request must not carry the off switch: %v", body)
+			case body["thinking"] != nil:
+				t.Fatalf("auto must omit thinking: %v", thinking)
 			}
 			output, _ := body["output_config"].(map[string]any)
 			if tc.outputEffort == "" {

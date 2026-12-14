@@ -11,6 +11,7 @@ import (
 )
 
 const customProviderName = "custom"
+const defaultChatModelID = "deepseek-flash"
 
 // reasoningLevels is the one list of thinking levels: the composer selector, the
 // model form and the chess page offer the same words, so a level reads the same
@@ -122,7 +123,7 @@ func (a *desktop) editModel(index int) {
 			a.modelDraft.AuthType = "api_key"
 		}
 	} else {
-		a.modelDraft = backend.ModelConfig{AuthType: "api_key", ProviderName: customProviderName, APIFormat: backend.APIFormatOpenAIChat, BaseURL: "https://api.deepseek.com", Model: "deepseek-v4-flash", MaxTokens: 131072, ContextWindow: 1000000}
+		a.modelDraft = backend.ModelConfig{AuthType: "api_key", ProviderName: customProviderName, APIFormat: backend.APIFormatOpenAIChat, BaseURL: "https://api.deepseek.com", Model: defaultChatModelID, MaxTokens: 131072, ContextWindow: 1000000}
 	}
 	if a.modelDraft.TokenParam == "" {
 		a.modelDraft.TokenParam = "auto"

@@ -34,6 +34,21 @@ func TestAddModelUsesVisibleProvider(t *testing.T) {
 	check(customProviderName)
 }
 
+func TestModelEditorDeepSeekDefaultOnlyForNewModels(t *testing.T) {
+	a := &desktop{}
+	a.addModel()
+	if a.modelDraft.Model != "deepseek-flash" {
+		t.Fatalf("new model = %q", a.modelDraft.Model)
+	}
+	a.closeChatModelEditor()
+	a.config.Models = []backend.ModelConfig{{Model: "deepseek-v4-flash", BaseURL: "https://api.deepseek.com"}}
+	a.editModel(0)
+	got, err := a.preparedModelDraft()
+	if err != nil || got.Model != "deepseek-v4-flash" {
+		t.Fatalf("existing model = %q, err = %v", got.Model, err)
+	}
+}
+
 func TestModelEditorPreservesExplicitTokenParameter(t *testing.T) {
 	for _, param := range []string{"auto", "max_tokens", "max_completion_tokens", "omit"} {
 		model := backend.ModelConfig{ProviderName: "custom", Model: "gpt-5", BaseURL: "https://example.invalid/v1", TokenParam: param, MaxTokens: 8192, ContextWindow: 128000}

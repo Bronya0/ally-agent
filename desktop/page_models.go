@@ -666,7 +666,7 @@ func modelIDPlaceholder(format string) string {
 	case backend.APIFormatAnthropicMessages:
 		return "claude-sonnet-5"
 	}
-	return "deepseek-v4-flash"
+	return defaultChatModelID
 }
 
 func (a *desktop) fetchModelList() {

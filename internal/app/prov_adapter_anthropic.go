@@ -28,11 +28,6 @@ import (
 
 func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, onEvent func(modelStreamEvent)) (*modelStreamResult, error) {
 	baseURL := baseURLForAPIFormat(cfg)
-	// 「关闭思考」的落法：三条线共用同一套厂商判定（anthropicOffPlanFor）。这条端点的
-	// 开关是顶层 reasoning.effort 时（DeepSeek），在请求体里补一个 JSON 键 —— SDK 没有
-	// 这个字段（MessageNewParams 只带 Thinking / OutputConfig），键与值每次都一样，所以
-	// 前缀仍然稳定。
-	offPlan := anthropicOffPlanFor(cfg, model)
 	// 关闭 SDK 内置重试,改用本模块统一的重试循环以便发出 run:retry 事件。
 	clientOptions := []anthropicoption.RequestOption{
 		// 关掉环境默认值：SDK 会读 ANTHROPIC_API_KEY 等环境变量补凭据，没凭据时还会直接拒绝请求。
@@ -45,9 +40,6 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 	// 网关普遍只认 Authorization: Bearer，所以用 AuthToken 而不是 x-api-key。
 	if key := strings.TrimSpace(cfg.APIKey); key != "" {
 		clientOptions = append(clientOptions, anthropicoption.WithAuthToken(key))
-	}
-	if normalizeReasoningEffort(cfg.ReasoningEffort) == reasoningEffortOff && offPlan.reasoningEffort != "" {
-		clientOptions = append(clientOptions, anthropicoption.WithJSONSet("reasoning", map[string]string{"effort": offPlan.reasoningEffort}))
 	}
 	for key, value := range sessionAffinityHeaders(cfg) {
 		clientOptions = append(clientOptions, anthropicoption.WithHeader(key, value))
@@ -82,8 +74,7 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 	// output_config.effort, Claude 3.7 / 4.5 the documented budget_tokens shape
 	// (output_config.effort on 3.7 causes a 400), and the Anthropic-compatible
 	// endpoints (DeepSeek, Kimi, 千问, MiniMax) whichever of the two they document.
-	// "关闭思考" comes from offPlan above (see anthropicOffPlanFor).
-	thinkingEnabled := configureAnthropicThinking(&params, model, cfg.ReasoningEffort, cfg.MaxTokens, offPlan)
+	thinkingEnabled := configureAnthropicThinking(&params, model, cfg.ReasoningEffort, cfg.MaxTokens)
 
 	ctx = withModelRetryBudget(ctx, cfg)
 	maxRetries := effectiveLLMRetries(cfg)
@@ -576,63 +567,17 @@ func anthropicEnabledSwitchOnlyBlock() anthropic.ThinkingConfigParamUnion {
 	return param.Override[anthropic.ThinkingConfigParamUnion](json.RawMessage(`{"type":"enabled"}`))
 }
 
-// anthropicOffPlan is the Messages wire's answer for the "关闭思考" level. The decision
-// itself belongs to the shared vendor tables (reasoningOffHasNoEffect and
-// reasoningEffortFamily.offIsSubstitute); this struct only names the field that carries
-// it on this wire, so the adapter and the request-body addition cannot disagree.
-type anthropicOffPlan struct {
-	// disabledThinking writes thinking: {"type": "disabled"} — what most endpoints
-	// document as the switch（千问 §4 的 thinking.type、GLM-5.2 的 thinking.type=disabled）。
-	disabledThinking bool
-	// reasoningEffort is the value for the top-level `reasoning` object, which the SDK
-	// has no field for (see isDeepSeekAnthropicEndpoint).
-	reasoningEffort string
-	// outputEffort is the value for output_config.effort, used when the model cannot
-	// stop thinking: its lowest documented level（Kimi K3 / GLM-5.3 / MiniMax M3.1）。
-	outputEffort string
-}
-
-// anthropicOffPlanFor resolves the "关闭思考" level for one Messages endpoint. It is the
-// single source of that decision on this wire: the caller adds the JSON key from the
-// plan and configureAnthropicThinking writes the thinking configuration from it.
-func anthropicOffPlanFor(cfg ConfigState, model string) anthropicOffPlan {
-	switch {
-	case reasoningOffHasNoEffect(model):
-		// 这家站点根本没有这个开关（MiMo）：写出去只是发一个对方没声明的键，模型照旧思考。
-		// 还有档位可退的厂商不走这里（下面 offIsSubstitute 那条）。
-		return anthropicOffPlan{}
-	case isDeepSeekAnthropicEndpoint(cfg):
-		return anthropicOffPlan{reasoningEffort: reasoningEffortOffWireValue}
-	}
-	if family, ok := reasoningEffortFamilyFor(model); ok && family.offIsSubstitute() {
-		return anthropicOffPlan{outputEffort: family.offWireValue()}
-	}
-	return anthropicOffPlan{disabledThinking: true}
-}
-
 // configureAnthropicThinking applies the thinking configuration for the selected
 // effort level and reports whether this request carries a thinking configuration for
 // the model (the caller uses that to decide on the interleaved-thinking beta). It
 // returns false for an explicit "off" and for "auto": auto sends no thinking field
 // at all, so the model's own default applies.
-func configureAnthropicThinking(params *anthropic.MessageNewParams, model, rawEffort string, maxTokens int, off anthropicOffPlan) bool {
-	raw := strings.ToLower(strings.TrimSpace(rawEffort))
-	if normalizeReasoningEffort(raw) == reasoningEffortOff {
-		// 用户点了「关闭」，这个要求就交给端点 —— 但写法用这家能接受的那一种
-		// (anthropicOffPlanFor)。DeepSeek 的端点用 reasoning.effort，那个键已由调用方补进
-		// 请求体，这里不再写 thinking 块。剩下的（含 kimi-k2.7-code 这类只收 enabled 的
-		// 模型）照实写 thinking:{"type":"disabled"}：端点按自己的契约报 400，用户看到原文
-		// 后自己换档位，比静默改档更诚实。
-		switch {
-		case off.reasoningEffort != "":
-		case off.outputEffort != "":
-			params.OutputConfig = anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffort(off.outputEffort)}
-		case off.disabledThinking:
-			params.Thinking = anthropic.ThinkingConfigParamUnion{OfDisabled: &anthropic.ThinkingConfigDisabledParam{Type: "disabled"}}
-		}
+func configureAnthropicThinking(params *anthropic.MessageNewParams, model, rawEffort string, maxTokens int) bool {
+	effort := normalizeReasoningEffort(rawEffort)
+	if effort == reasoningEffortOff {
+		params.Thinking = anthropic.ThinkingConfigParamUnion{OfDisabled: &anthropic.ThinkingConfigDisabledParam{Type: "disabled"}}
 		return false
 	}
-	effort := normalizeReasoningEffort(rawEffort)
 	if effort == "" || effort == reasoningEffortAuto {
 		return false
 	}

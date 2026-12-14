@@ -1390,7 +1390,7 @@ type reasoningEffortFamily struct {
 var reasoningEffortFamilies = []reasoningEffortFamily{
 	{
 		// DeepSeek: reasoning_effort takes none/low/high/max, and its docs state the
-		// translations minimal→low, medium→high, xhigh→high; none is 关闭思考模式.
+		// translations medium→high, xhigh→high; none is 关闭思考模式.
 		name:    "deepseek",
 		matches: vendorModelPrefix("deepseek"),
 		accepts: []string{reasoningEffortLow, reasoningEffortHigh, reasoningEffortMax},
@@ -1653,17 +1653,6 @@ func isOfficialAnthropicEndpoint(cfg ConfigState) bool {
 	return base == defaultAnthropicMessagesURL || strings.HasPrefix(base, defaultAnthropicMessagesURL+"/")
 }
 
-// isDeepSeekAnthropicEndpoint reports whether this Messages request goes to DeepSeek's
-// own Anthropic-compatible endpoint. DeepSeek is the one platform that spells the
-// thinking switch on that wire as a top-level `reasoning` object instead of the
-// thinking block (docs/provider-api-fields.md DeepSeek §4/§6：思考模式开关 =
-// {"reasoning": {"effort": "none/low/high/max"}}（none 表示关闭思考模式），与 OpenAI
-// 格式不同），而 SDK 没有这个字段 —— 那边要按请求补一个 JSON 键，并且不能再写它认识的
-// thinking 块。
-func isDeepSeekAnthropicEndpoint(cfg ConfigState) bool {
-	return strings.Contains(strings.ToLower(baseURLForAPIFormat(cfg)), "api.deepseek.com")
-}
-
 // promptCacheKeyVendors lists the vendors whose own docs declare the
 // session-sticky prompt_cache_key, and on which wire. The field belongs to the OpenAI
 // protocol: the official API documents it, and three of the six platforms Ally
@@ -1789,6 +1778,8 @@ func modelResponseStopError(cfg ConfigState, result *modelStreamResult) error {
 			return errors.New("OpenAI-compatible response reached the Max Tokens limit; increase Max Tokens or shorten the conversation")
 		case "content_filter":
 			return errors.New("OpenAI-compatible response was stopped by the content filter")
+		case "insufficient_system_resource", "aborted":
+			return fmt.Errorf("OpenAI-compatible response interrupted (%s)", result.StopReason)
 		default:
 			if hasOutput {
 				return nil
