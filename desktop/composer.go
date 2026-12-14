@@ -833,6 +833,7 @@ func (a *desktop) runSpinner() {
 }
 
 func statusWave(color style.Color) {
+	var path ui.Path
 	reduced := uikit.StillMotion()
 	ui.Box().Style(style.Width(15), style.Height(16)).Draw(func(p *ui.Painter, r ui.Rect) {
 		if !reduced {
@@ -844,18 +845,18 @@ func statusWave(color style.Color) {
 			if !reduced {
 				height = thinkingBarHeight(elapsed, i)
 			}
-			drawThinkingBar(p, ui.Rect{X: r.X + float32(i)*6, Y: r.Y + (16-height)/2, W: 3, H: height}, color)
+			drawThinkingBar(p, &path, ui.Rect{X: r.X + float32(i)*6, Y: r.Y + (16-height)/2, W: 3, H: height}, color)
 		}
 	})
 }
 
 // Paths retain subpixel coverage; Fill snaps edges to whole device pixels,
 // making these small, slowly moving bars appear to stop and jump.
-func drawThinkingBar(p *ui.Painter, r ui.Rect, color style.Color) {
+func drawThinkingBar(p *ui.Painter, path *ui.Path, r ui.Rect, color style.Color) {
 	x, y, right, bottom := r.X, r.Y, r.X+r.W, r.Y+r.H
 	const radius = float32(1)
 	const k = float32(0.55228475) // Cubic approximation of a quarter circle.
-	var path ui.Path
+	path.Reset()
 	path.MoveTo(x+radius, y).LineTo(right-radius, y).
 		CubeTo(right-radius+k*radius, y, right, y+radius-k*radius, right, y+radius).
 		LineTo(right, bottom-radius).
@@ -864,7 +865,7 @@ func drawThinkingBar(p *ui.Painter, r ui.Rect, color style.Color) {
 		CubeTo(x+radius-k*radius, bottom, x, bottom-radius+k*radius, x, bottom-radius).
 		LineTo(x, y+radius).
 		CubeTo(x, y+radius-k*radius, x+radius-k*radius, y, x+radius, y).Close()
-	p.FillPath(&path, color)
+	p.FillPath(path, color)
 }
 
 func thinkingBarHeight(elapsed time.Duration, index int) float32 {

@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -416,14 +417,30 @@ func (a *App) saveSessionLocked(snapshot SessionSnapshot) error {
 	if err := writeCompressedJSONAtomic(a.sessionSnapshotPath(snapshot.ID), encoded); err != nil {
 		return err
 	}
-	entry := sessionIndexEntryFromSnapshot(snapshot)
-	entry.HasSnapshot = true
-	entries, err := a.readSessionIndexLocked()
+	return a.upsertSessionIndexLocked(sessionIndexEntryFromSnapshot(snapshot))
+}
+
+// Both the cache and the incoming entry are normalized. Reuse the sorted rows
+// without cloning every workspace's roots or rebuilding the deduplication map.
+func (a *App) upsertSessionIndexLocked(entry SessionIndexEntry) error {
+	cache, err := a.sessionIndexCacheLocked()
 	if err != nil {
 		return err
 	}
-	entries = replaceSessionIndexEntry(entries, entry)
-	return a.writeSessionIndexLocked(entries)
+	var entries []SessionIndexEntry
+	if cache != nil {
+		entries = cache.entries
+		for i := range entries {
+			if entries[i].ID == entry.ID && len(entries) <= maxSessionIndexEntries && reflect.DeepEqual(entries[i], entry) {
+				// A changed snapshot still invalidates any pending background repair.
+				a.sessionIndexRevision++
+				cache.revision = a.sessionIndexRevision
+				return nil
+			}
+		}
+	}
+	// replaceSessionIndexEntry builds a fresh slice, leaving the cache untouched.
+	return a.writeNormalizedSessionIndexLocked(replaceSessionIndexEntry(entries, entry))
 }
 
 // RenameSession updates both the compact index and any persisted snapshot so
@@ -529,11 +546,7 @@ func (a *App) SaveSessionIndex(entry SessionIndexEntry) error {
 
 	a.sessionMu.Lock()
 	defer a.sessionMu.Unlock()
-	entries, err := a.readSessionIndexLocked()
-	if err != nil {
-		return err
-	}
-	return a.writeSessionIndexLocked(replaceSessionIndexEntry(entries, entry))
+	return a.upsertSessionIndexLocked(entry)
 }
 
 func (a *App) deleteSessionRecords(sessionID string) error {
@@ -721,18 +734,21 @@ func (c *sessionIndexCache) sessionWorkspaceOverrides() map[string]sessionWorksp
 }
 
 func (a *App) writeSessionIndexLocked(entries []SessionIndexEntry) error {
+	return a.writeNormalizedSessionIndexLocked(normalizeSessionIndexEntries(entries))
+}
+
+func (a *App) writeNormalizedSessionIndexLocked(entries []SessionIndexEntry) error {
 	path := a.sessionIndexPath()
 	if path == "" {
 		return nil
 	}
-	entries = normalizeSessionIndexEntries(entries)
 	entries = pruneSessionIndexEntries(entries)
 	if err := writeSessionIndexFile(path, entries); err != nil {
 		return err
 	}
 	a.sessionIndexRevision++
 	// The normalized list just written is exactly what a re-read would produce,
-	// so the next read does not have to parse the file again. normalize returned
+	// so the next read does not have to parse the file again. The caller provided
 	// a fresh slice, so the cache owns it.
 	if info, err := os.Stat(path); err == nil {
 		a.sessionIndexCache = &sessionIndexCache{
@@ -794,10 +810,7 @@ func normalizeSessionIndexEntries(entries []SessionIndexEntry) []SessionIndexEnt
 		result = append(result, entry)
 	}
 	sort.SliceStable(result, func(i, j int) bool {
-		if result[i].UpdatedAt != result[j].UpdatedAt {
-			return result[i].UpdatedAt > result[j].UpdatedAt
-		}
-		return result[i].CreatedAt > result[j].CreatedAt
+		return sessionIndexBefore(result[i], result[j])
 	})
 	return result
 }
@@ -878,6 +891,13 @@ func normalizeSessionSnapshot(snapshot SessionSnapshot, fallbackID string) Sessi
 	return snapshot
 }
 
+func sessionIndexBefore(a, b SessionIndexEntry) bool {
+	if a.UpdatedAt != b.UpdatedAt {
+		return a.UpdatedAt > b.UpdatedAt
+	}
+	return a.CreatedAt > b.CreatedAt
+}
+
 func replaceSessionIndexEntry(entries []SessionIndexEntry, replacement SessionIndexEntry) []SessionIndexEntry {
 	result := make([]SessionIndexEntry, 0, len(entries)+1)
 	for _, entry := range entries {
@@ -885,7 +905,10 @@ func replaceSessionIndexEntry(entries []SessionIndexEntry, replacement SessionIn
 			result = append(result, entry)
 		}
 	}
-	result = append(result, replacement)
+	pos := sort.Search(len(result), func(i int) bool { return sessionIndexBefore(replacement, result[i]) })
+	result = append(result, SessionIndexEntry{})
+	copy(result[pos+1:], result[pos:])
+	result[pos] = replacement
 	return result
 }
 
@@ -899,10 +922,7 @@ func pruneSessionIndexEntries(entries []SessionIndexEntry) []SessionIndexEntry {
 		return entries
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
-		if entries[i].UpdatedAt != entries[j].UpdatedAt {
-			return entries[i].UpdatedAt > entries[j].UpdatedAt
-		}
-		return entries[i].CreatedAt > entries[j].CreatedAt
+		return sessionIndexBefore(entries[i], entries[j])
 	})
 	return entries[:maxSessionIndexEntries]
 }

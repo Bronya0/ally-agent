@@ -103,7 +103,7 @@ func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRow
 			a.holdTranscriptPlace()
 		})
 		ui.Show(func() bool { return !collapsed.Get() }, func() {
-			ui.Column().Key(key+"-branches").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 0, 0, 6), s.Gap(gapTight)).Children(func() {
+			ui.Column().Key(key+"-branches").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 0, 0, toolTreeInset), s.Gap(gapTight)).Children(func() {
 				for i := index; i < group.end; i++ {
 					if _, ok := rows.sshCommands[i]; ok {
 						a.sshCommandBranch(t, i, i == group.end-1)

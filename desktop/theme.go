@@ -43,14 +43,15 @@ const (
 	settingsNumberWidth  float32 = 200
 	// 间距与圆角刻度也只有一份，在 uikit 的 Gap*/Pad*/Radius*；这里只是别名。
 	// gapPage、padPage、radiusControl 是 desktop 自己的页面尺度，uikit 没有对应档。
-	gapTight           = uikit.GapTight
-	gapInline          = uikit.GapInline
-	gapField           = uikit.GapField
-	gapSection         = uikit.GapSection
-	gapPage    float32 = 18
-	padRow             = uikit.PadRow
-	padCard            = uikit.PadCard
-	padPage    float32 = 22
+	gapTight              = uikit.GapTight
+	toolTreeInset float32 = 6
+	gapInline             = uikit.GapInline
+	gapField              = uikit.GapField
+	gapSection            = uikit.GapSection
+	gapPage       float32 = 18
+	padRow                = uikit.PadRow
+	padCard               = uikit.PadCard
+	padPage       float32 = 22
 
 	radiusCard            = uikit.RadiusCard
 	radiusControl float32 = 7

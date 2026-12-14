@@ -589,6 +589,7 @@ func (a *desktop) discardAttachmentImagesOnShutdown() {
 		t.AttachmentImages = nil
 		t.PendingAttachmentImages = nil
 		t.AttachmentImageVersions = nil
+		t.attachmentDecodes = nil
 		t.AttachmentImageJobs = 0
 		t.AttachmentImagesNeedReload = false
 	}
@@ -630,6 +631,7 @@ func (a *desktop) finishAttachmentImageJob(t *conversation) {
 		// All result and completion callbacks have run, so no in-flight decode
 		// can still depend on these generation numbers. Reset them between batches.
 		t.AttachmentImageVersions = nil
+		t.attachmentDecodes = nil
 		if !a.shouldCacheAttachmentImages(t) {
 			a.releaseAttachmentImages(t)
 		} else if t.AttachmentImagesNeedReload {
@@ -924,6 +926,30 @@ func (a *desktop) loadSessionAttachmentImages(t *conversation) {
 		}
 	}
 }
+
+// Bound concurrent full-size decodes across conversations during restoration.
+var thumbnailSlots = make(chan struct{}, 2)
+
+type attachmentSource struct{ ref, dataURL string }
+
+func (t *conversation) beginThumbnail(id, ref, dataURL string) uint64 {
+	if ref != "" {
+		dataURL = ""
+	}
+	source := attachmentSource{ref, dataURL}
+	if current, ok := t.attachmentDecodes[id]; ok && current == source {
+		return 0
+	}
+	if t.attachmentDecodes == nil {
+		t.attachmentDecodes = make(map[string]attachmentSource)
+	}
+	t.attachmentDecodes[id] = source
+	ensureAttachmentMaps(t)
+	t.AttachmentImageVersions[id]++
+	t.AttachmentImageJobs++
+	return t.AttachmentImageVersions[id]
+}
+
 func (a *desktop) loadAttachmentImage(t *conversation, id, ref, dataURL string) {
 	if a.win == nil || t == nil || ref == "" && dataURL == "" {
 		return
@@ -932,16 +958,18 @@ func (a *desktop) loadAttachmentImage(t *conversation, id, ref, dataURL string) 
 		a.releaseAttachmentImages(t)
 		return
 	}
-	ensureAttachmentMaps(t)
-	t.AttachmentImageVersions[id]++
-	version := t.AttachmentImageVersions[id]
-	t.AttachmentImageJobs++
+	version := t.beginThumbnail(id, ref, dataURL)
+	if version == 0 {
+		return
+	}
 	if a.attachmentImageJobSessions == nil {
 		a.attachmentImageJobSessions = make(map[*conversation]struct{})
 	}
 	a.attachmentImageJobSessions[t] = struct{}{}
 	go func() {
+		thumbnailSlots <- struct{}{}
 		bitmap, restore, err := a.decodeAttachmentBitmap(ref, dataURL, attachmentThumbEdge)
+		<-thumbnailSlots
 		a.win.Update(func() {
 			a.completeAttachmentImage(t, id, version, bitmap, restore, err)
 		})
@@ -950,6 +978,9 @@ func (a *desktop) loadAttachmentImage(t *conversation, id, ref, dataURL string) 
 
 func (a *desktop) completeAttachmentImage(t *conversation, id string, version uint64, bitmap *ui.Bitmap, restore func() (image.Image, error), err error) {
 	defer a.finishAttachmentImageJob(t)
+	if t.AttachmentImageVersions[id] == version {
+		delete(t.attachmentDecodes, id)
+	}
 	if a.closing || t.AttachmentImages == nil || t.AttachmentImageVersions[id] != version {
 		return
 	}

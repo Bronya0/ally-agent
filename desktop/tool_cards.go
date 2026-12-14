@@ -599,7 +599,11 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 	if command == "" {
 		command = locales.Text("命令")
 	}
-	button := ui.ButtonBase().Key(key+"-group-row").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Padding(1, 8, 1, 16), style.Gap(gapInline), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Label(locales.Text("命令结果 ") + key + " " + toolStatusLabel(state) + " " + short(command, 120))
+	inset := toolTreeInset
+	if prefix == " " {
+		inset = 16
+	} // Nested command under its purpose.
+	button := ui.ButtonBase().Key(key+"-group-row").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Padding(1, 8, 1, inset), style.Gap(gapInline), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Label(locales.Text("命令结果 ") + key + " " + toolStatusLabel(state) + " " + short(command, 120))
 	// Same cache as toolCard: an expanded group redraws every frame, so the
 	// arguments must not be decoded again on each one.
 	args := entry.args
@@ -656,7 +660,7 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 	if open {
 		ui.Row().Key(key+"-group-output-row").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapInline)).Children(func() {
 
-			ui.Text(" ").Style(style.Padding(0, 8, 0, 16), style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+			ui.Text(" ").Style(style.Padding(0, 8, 0, inset), style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
 			ui.Column().Key(key+"-group-output").Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(0, 8, 0, 0)).Children(func() {
 				a.commandDetailView(t, entry.index, key, args, m)
 			})
@@ -1952,7 +1956,7 @@ func (a *desktop) toolTransferBody(result map[string]any) {
 			prefix = "└─"
 		}
 		ui.Column().Key(fmt.Sprintf("transfer-file-%d", i)).Style(style.Gap(1)).Children(func() {
-			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Padding(0, 0, 0, toolTreeInset), style.Gap(gapTight), style.Align(style.Center)).Children(func() {
 
 				ui.Text(prefix).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(ink), style.NoShrink(true))
 
@@ -2236,7 +2240,7 @@ func (a *desktop) subagentRow(t *conversation, index int, m map[string]any, task
 			prefix = "├─"
 		}
 	}
-	ui.Row().Key("sub-line-"+subID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapTight)).Children(func() {
+	ui.Row().Key("sub-line-"+subID).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(0, 0, 0, toolTreeInset), style.Gap(gapTight)).Children(func() {
 		// The junction sits on the card's title line, like the one in a tool
 		// group sits on its first text line.
 		ui.Box().Style(style.NoShrink(true), style.AlignSelf(style.Start), style.Padding(0)).Children(func() {

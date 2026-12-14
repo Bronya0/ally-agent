@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -919,6 +920,58 @@ func chatRequestRewriteNeeded(req legacyopenai.ChatCompletionRequest, reasoningK
 	return false
 }
 
+// readChatObject borrows raw values from the immutable request. Use offsets
+// into body because the decoder's ReadValue result expires on the next read.
+func readChatObject(d *jsontext.Decoder, body []byte) (map[string]json.RawMessage, bool) {
+	if tok, err := d.ReadToken(); err != nil || tok.Kind() != '{' {
+		return nil, false
+	}
+	fields := make(map[string]json.RawMessage)
+	for d.PeekKind() != '}' {
+		key, err := d.ReadToken()
+		if err != nil {
+			return nil, false
+		}
+		name := key.String()
+		raw, err := d.ReadValue()
+		if err != nil {
+			return nil, false
+		}
+		end := int(d.InputOffset())
+		fields[name] = body[end-len(raw) : end : end]
+	}
+	_, err := d.ReadToken()
+	return fields, err == nil
+}
+
+func parseChatRequest(body []byte) (map[string]json.RawMessage, []map[string]json.RawMessage, bool) {
+	d := jsontext.NewDecoder(bytes.NewBuffer(body))
+	payload, ok := readChatObject(d, body)
+	if !ok {
+		return nil, nil, false
+	}
+	if _, err := d.ReadToken(); err != io.EOF {
+		return nil, nil, false
+	}
+	raw := payload["messages"]
+	if bytes.Equal(raw, jsonNullBytes) {
+		return payload, nil, true
+	}
+	d.Reset(bytes.NewBuffer(raw))
+	if tok, err := d.ReadToken(); err != nil || tok.Kind() != '[' {
+		return nil, nil, false
+	}
+	messages := make([]map[string]json.RawMessage, 0)
+	for d.PeekKind() != ']' {
+		msg, ok := readChatObject(d, raw)
+		if !ok {
+			return nil, nil, false
+		}
+		messages = append(messages, msg)
+	}
+	return payload, messages, true
+}
+
 // patchChatRequestFields applies the Chat Completions request normalizations
 // described on chatRequestRewriteTransport. Returns the new body and whether it
 // changed.
@@ -960,16 +1013,8 @@ func chatRequestRewriteNeeded(req legacyopenai.ChatCompletionRequest, reasoningK
 //     prefix the provider hashes stays untouched, and it is only written when
 //     absent — the same bytes every request.
 func patchChatRequestFields(body []byte, defaultKey string, turnDetails map[string]json.RawMessage, promptCacheKey string, pinStore bool, stopThinking reasoningStopThinking) ([]byte, bool) {
-	var payload map[string]json.RawMessage
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return body, false
-	}
-	rawMessages, ok := payload["messages"]
+	payload, messages, ok := parseChatRequest(body)
 	if !ok {
-		return body, false
-	}
-	var messages []map[string]json.RawMessage
-	if err := json.Unmarshal(rawMessages, &messages); err != nil {
 		return body, false
 	}
 	changed := false
@@ -1038,6 +1083,9 @@ func patchChatRequestFields(body []byte, defaultKey string, turnDetails map[stri
 	// just the trailing turn's — keeps the message prefix byte-identical
 	// across agent steps, which is what the provider prompt cache hashes.
 	for i := range messages {
+		if len(turnDetails) == 0 {
+			break
+		}
 		if chatMessageRole(messages[i]) != legacyopenai.ChatMessageRoleAssistant || !chatMessageHasToolCalls(messages[i]) {
 			continue
 		}

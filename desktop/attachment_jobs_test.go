@@ -78,3 +78,23 @@ func TestSentAttachmentUpdatesMountedTile(t *testing.T) {
 		t.Fatal("tile did not show the decode error")
 	}
 }
+
+func TestAttachmentDeduplicatesOnlyCurrentSource(t *testing.T) {
+	c := &conversation{ID: "visible"}
+	a := &desktop{attachmentImageCacheSessions: []string{c.ID}}
+	old := c.beginThumbnail("image", "old", "")
+	if old == 0 || c.beginThumbnail("image", "old", "") != 0 || c.AttachmentImageJobs != 1 {
+		t.Fatal("duplicate decode was queued")
+	}
+	current := c.beginThumbnail("image", "new", "")
+	if current == 0 || current == old || c.AttachmentImageJobs != 2 {
+		t.Fatal("replacement decode was suppressed")
+	}
+	fresh := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 2, 2)))
+	defer fresh.ReleasePixels()
+	a.completeAttachmentImage(c, "image", current, fresh, nil, nil)
+	a.completeAttachmentImage(c, "image", old, nil, nil, nil)
+	if c.AttachmentImages["image"] != fresh || c.AttachmentImageJobs != 0 || len(c.attachmentDecodes) != 0 {
+		t.Fatal("stale completion replaced the image or retained a job")
+	}
+}

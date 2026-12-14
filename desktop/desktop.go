@@ -48,6 +48,7 @@ type conversation struct {
 	AttachmentImages                                  map[string]*ui.Bitmap
 	PendingAttachmentImages                           map[string]*ui.Bitmap
 	AttachmentImageVersions                           map[string]uint64
+	attachmentDecodes                                 map[string]attachmentSource
 	AttachmentImageJobs                               int
 	AttachmentImagesNeedReload                        bool
 	ask                                               *ui.Signal[*askForm]

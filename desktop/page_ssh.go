@@ -335,19 +335,17 @@ func (a *desktop) sshEditorDialog() {
 		fieldLabelRequired(locales.Text("用途描述"))
 		textArea("ssh-desc", locales.Text("用途描述"), locales.Text("例如：测试环境 Redis 节点，负责商品缓存"), &d.Description, 60)
 		fieldLabel(locales.Text("风险等级"))
-		ui.Row().Style(s.Gap(gapField)).Children(func() {
-			risk := "low"
-			if d.RiskLevel == "high" {
-				risk = "high"
-			}
-			selected := ui.NewSignal(risk)
-			ui.RadioGroup(func() {
-				choiceChipOn(ui.RadioBase(selected, "low"), "ssh-risk-0", locales.Text("常规"), s.Palette.Success, false).
-					OnChange(func() { d.RiskLevel = selected.Peek() })
-				choiceChipOn(ui.RadioBase(selected, "high"), "ssh-risk-1", locales.Text("生产（高危保护）"), s.Palette.Danger, false).
-					OnChange(func() { d.RiskLevel = selected.Peek() })
-			})
-		})
+		risk := "low"
+		if d.RiskLevel == "high" {
+			risk = "high"
+		}
+		selected := ui.NewSignal(risk)
+		ui.RadioGroup(func() {
+			choiceChipOn(ui.RadioBase(selected, "low"), "ssh-risk-0", locales.Text("常规"), s.Palette.Success, false).
+				OnChange(func() { d.RiskLevel = selected.Peek() })
+			choiceChipOn(ui.RadioBase(selected, "high"), "ssh-risk-1", locales.Text("生产（高危保护）"), s.Palette.Danger, false).
+				OnChange(func() { d.RiskLevel = selected.Peek() })
+		}).Style(s.Direction(s.Horizontal), s.Gap(gapField))
 	}, func() {
 		busyButtonWhen(locales.Text("测试"), btnSecondary, a.sshF.EditorTestBusy.Get, a.sshF.Busy.Get).OnClick(a.testSSHForm)
 		flat(locales.Text("取消")).OnClick(func() {

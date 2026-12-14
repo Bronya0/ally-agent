@@ -99,3 +99,52 @@ func TestSessionIndexRecoversAfterUnreadableFile(t *testing.T) {
 		t.Fatalf("index after recovery = %+v, want the healthy record", entries)
 	}
 }
+
+func TestSaveSessionDraftKeepsUnchangedIndex(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	s := SessionSnapshot{ID: "draft", CreatedAt: 10, UpdatedAt: 20, ExtraRoots: []string{"/a"}}
+	if err := a.SaveSession(s); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(a.sessionIndexPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision := a.sessionIndexRevision
+	s.Draft = "updated"
+	if err := a.SaveSession(s); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(a.sessionIndexPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) || a.sessionIndexRevision == revision {
+		t.Fatal("unchanged index was replaced or stale repair was not invalidated")
+	}
+	saved, err := readCompressedSessionSnapshot(a.sessionSnapshotPath(s.ID))
+	if err != nil || saved.Draft != s.Draft {
+		t.Fatalf("draft = %q, err = %v", saved.Draft, err)
+	}
+	s.ExtraRoots = []string{"/b"}
+	if err := a.SaveSession(s); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := a.ListSessionIndex()
+	if err != nil || len(entries) != 1 || len(entries[0].ExtraRoots) != 1 || entries[0].ExtraRoots[0] != "/b" {
+		t.Fatalf("index = %+v, err = %v", entries, err)
+	}
+}
+
+func TestSessionIndexReordersEditedEntry(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	for _, entry := range []SessionIndexEntry{{ID: "a", CreatedAt: 1, UpdatedAt: 4}, {ID: "b", CreatedAt: 2, UpdatedAt: 3}, {ID: "c", CreatedAt: 3, UpdatedAt: 5}, {ID: "b", CreatedAt: 2, UpdatedAt: 4}} {
+		if err := a.SaveSessionIndex(entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := a.ListSessionIndex()
+	if err != nil || len(rows) != 3 || rows[0].ID != "c" || rows[1].ID != "b" || rows[2].ID != "a" {
+		t.Fatalf("updated index = %+v, err = %v", rows, err)
+	}
+}

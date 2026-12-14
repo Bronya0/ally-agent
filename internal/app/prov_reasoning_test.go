@@ -1414,3 +1414,18 @@ func (t *rewriteCaptureTransport) RoundTrip(req *http.Request) (*http.Response, 
 		Request:    req,
 	}, nil
 }
+
+func TestPatchChatRequestPreservesNestedRawValues(t *testing.T) {
+	const parts = `[ {"type":"text","text":"中文\"} ]"}, {"n":1.2300e+08} ]`
+	body := []byte(` {"mess\u0061ges" : [ {"role":"user", "content" : ` + parts + ` }, {"role":"tool"} ], "extra": {"ok":true} } `)
+	original := bytes.Clone(body)
+	out, changed := patchChatRequestFields(body, "", nil, "", false, reasoningStopThinkingNone)
+	if !changed || !bytes.Equal(body, original) || !json.Valid(out) || !bytes.Contains(out, []byte(parts)) || !bytes.Contains(out, []byte(`"extra":{"ok":true}`)) || !bytes.Contains(out, []byte(`"content":""`)) {
+		t.Fatalf("unexpected rewrite: %s", out)
+	}
+	for _, bad := range [][]byte{append(original, '{'), []byte(`{"messages":[{"role":"tool"}, 1]}`)} {
+		if got, changed := patchChatRequestFields(bad, "", nil, "key", false, reasoningStopThinkingNone); changed || !bytes.Equal(got, bad) {
+			t.Fatal("rewrote malformed request")
+		}
+	}
+}
