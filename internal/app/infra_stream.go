@@ -58,10 +58,8 @@ func (buffers *streamTextBuffers) append(slot int, current, delta string) string
 // eventCadenceTable（就在本文件）。主对话（run:stream）与压缩总结
 // （compact:delta）共用它。
 //
-// 正文与思考各有一个节流桶：正文要跟得上打字机效果（64ms），思考只驱动一个
-// "思考中"标签与估算 token 数，却常常是长回合里事件量的大头，所以它走自己的
-// 宽窗口（200ms）。两者互不拖累：只带思考的增量按思考窗口发，带正文的增量按
-// 正文窗口发，任一个桶到点就发一条、把当时攒下的两部分一起带走。
+// 正文与思考分别按实时档和进度档计时。任一个桶到点就发一条合并事件，
+// 把当时攒下的两部分一起带走。
 //
 // 窗口起点是"这个桶上一次真的被发出去"的时刻：被顺手带走的桶也从这一刻重新
 // 计时（见 emitPending），否则一个总被别人带走的桶会永远停在零值窗口上。
@@ -375,21 +373,13 @@ type emitCadence struct {
 }
 
 const (
-	// runStreamInterval 是流式文本事件（正文 + 思考计数）的节流窗口。纯时间制：
-	// 第一个字节立即 flush，之后按窗口合并。64ms ≈ 15 FPS，打字机效果足够顺，
-	// 同时把事件量压到低位（每次事件都会触发一次界面刷新）。
-	runStreamInterval = 64 * time.Millisecond
-	// streamReasoningInterval 是思考增量自己的窗口，比正文宽：思考只驱动一个
-	// "思考中"标签与一个估算 token 数，不需要正文那样的 15FPS，而长回合里它
-	// 往往是事件量的大头（思考期 ≈5/s，而不是跟正文一起 15.6/s）。
-	streamReasoningInterval = 200 * time.Millisecond
-	// toolUpdateInterval 限制单个工具调用的参数/进度更新频率：窗口内、参数超过
-	// toolUpdateThreshold 的更新被丢弃（最终状态由 forceEvents 兜底）。
-	toolUpdateInterval = 200 * time.Millisecond
-	// toolUpdateThreshold 是参数/输出多大才算"贵"的门槛（字节）。
+	// 各事件共用间隔，独立计时。首个增量直接放行，收尾不等窗口。
+	realtimeInterval   = 50 * time.Millisecond  // 主对话与压缩摘要的正文
+	progressInterval   = 200 * time.Millisecond // 思考计数、工具参数与命令输出
+	backgroundInterval = 500 * time.Millisecond // 应用更新下载进度
+
+	// 小于该门槛的工具参数快照直接放行。命令输出始终按满载荷记账。
 	toolUpdateThreshold = 2048
-	// updateProgressInterval 是自更新下载进度的事件间隔。
-	updateProgressInterval = 500 * time.Millisecond
 	// commandOutputStreamingTailBytes 是命令执行时每次流式更新只带尾部这么多字节
 	// （完整输出在命令结束时随结果一次性返回）。隔多久发一次不在这里定：命令输出
 	// 走的是 tool:update 那一档，频率只由 eventCadenceTable 决定。
@@ -409,8 +399,7 @@ const (
 	updateProgressEvent = "update:progress"
 )
 
-// 流式文本事件走一对桶：正文用事件名本身当桶名，思考桶名加后缀，两者窗口不同
-// （正文 64ms / 思考 200ms），必须分开记账。
+// 流式文本事件走一对桶：正文用事件名本身当桶名，思考桶名加后缀，两者窗口不同。
 const reasoningBucketSuffix = "#reasoning"
 
 // reasoningBucketFor 返回一个流式事件对应的思考桶名。
@@ -428,16 +417,15 @@ var eventCadenceTable = buildEventCadenceTable()
 
 func buildEventCadenceTable() map[string]emitCadence {
 	table := map[string]emitCadence{
-		// 工具参数流与命令输出的进度：小载荷不节流（否则卡片半天不动），大载荷按
-		// 窗口限制。
-		toolUpdateEvent: {interval: toolUpdateInterval, byteThreshold: toolUpdateThreshold},
+		// 工具参数流与命令输出的进度：小参数直接放行，大参数和命令输出按窗口限制。
+		toolUpdateEvent: {interval: progressInterval, byteThreshold: toolUpdateThreshold},
 		// 下载进度：进度条不需要更密的更新。
-		updateProgressEvent: {interval: updateProgressInterval},
+		updateProgressEvent: {interval: backgroundInterval},
 	}
-	// 流式文本：正文全量、思考只发字符数（见 textDeltaCoalescer）。
+	// 思考与工具进度共用间隔，只有工具进度档带载荷门槛。
 	for _, event := range streamingTextEvents {
-		table[event] = emitCadence{interval: runStreamInterval}
-		table[reasoningBucketFor(event)] = emitCadence{interval: streamReasoningInterval}
+		table[event] = emitCadence{interval: realtimeInterval}
+		table[reasoningBucketFor(event)] = emitCadence{interval: progressInterval}
 	}
 	return table
 }

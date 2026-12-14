@@ -82,14 +82,14 @@ func TestStreamingTextEventsRegisterBothBuckets(t *testing.T) {
 		content, ok := eventCadenceTable[event]
 		if !ok {
 			t.Errorf("%s 没有登记正文档：它的增量不会被节流", event)
-		} else if content.interval != runStreamInterval {
-			t.Errorf("%s 的正文档 = %#v，期望间隔 %s", event, content, runStreamInterval)
+		} else if content.interval != realtimeInterval {
+			t.Errorf("%s 的正文档 = %#v，期望间隔 %s", event, content, realtimeInterval)
 		}
 		reasoning, ok := eventCadenceTable[reasoningBucketFor(event)]
 		if !ok {
 			t.Errorf("%s 没有登记思考桶：思考增量会静默地全量发出", event)
-		} else if reasoning.interval != streamReasoningInterval {
-			t.Errorf("%s 的思考桶 = %#v，期望间隔 %s", event, reasoning, streamReasoningInterval)
+		} else if reasoning.interval != progressInterval {
+			t.Errorf("%s 的思考桶 = %#v，期望间隔 %s", event, reasoning, progressInterval)
 		}
 	}
 	// 反向：不允许孤立的思考桶（删事件时忘了删桶一样是漂移）。
@@ -214,9 +214,6 @@ func TestCompactDeltaEmitterCoalescesThinking(t *testing.T) {
 func TestThinkingBucketIsWiderThanContent(t *testing.T) {
 	contentCadence := cadenceForEvent(runStreamEvent)
 	reasoningCadence := cadenceForEvent(reasoningBucketFor(runStreamEvent))
-	if contentCadence.interval != runStreamInterval || reasoningCadence.interval != streamReasoningInterval {
-		t.Fatalf("unexpected cadences: content=%#v reasoning=%#v", contentCadence, reasoningCadence)
-	}
 	if reasoningCadence.interval <= contentCadence.interval {
 		t.Fatal("the thinking bucket must be wider than the content bucket")
 	}
@@ -225,12 +222,12 @@ func TestThinkingBucketIsWiderThanContent(t *testing.T) {
 	emitter := newRunStreamDeltaEmitter("run-1", "session-1", func(string, map[string]any) { emitted++ })
 	// 两个窗口都刚被用过：只带思考的增量应该被思考窗口拦住。
 	emitter.reasoningThrottle.force(time.Now())
-	emitter.contentThrottle.force(time.Now().Add(-runStreamInterval))
+	emitter.contentThrottle.force(time.Now().Add(-contentCadence.interval))
 	emitter.addReasoning("x")
 	if emitted != 0 {
 		t.Fatalf("a thinking-only delta inside the thinking window must be buffered, got %d events", emitted)
 	}
-	// 正文窗口已过：正文增量照常发出，并带回锿着的思考计数。
+	// 正文窗口已过：正文增量照常发出，并带回累积的思考计数。
 	emitter.addContent("y")
 	if emitted != 1 {
 		t.Fatalf("a content delta past the content window must be emitted, got %d events", emitted)

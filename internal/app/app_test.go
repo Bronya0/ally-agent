@@ -835,7 +835,7 @@ func TestModelToolCallEventGateThrottlesLargeSnapshots(t *testing.T) {
 	if len(forwarded) != 1 {
 		t.Fatalf("expected rapid large tool snapshots to be throttled, got %d", len(forwarded))
 	}
-	gate.throttle.force(time.Now().Add(-toolUpdateInterval))
+	gate.throttle.force(time.Now().Add(-cadenceForEvent(toolUpdateEvent).interval))
 	gate.emit(modelStreamEvent{ToolCalls: calls})
 	if len(forwarded) != 2 {
 		t.Fatalf("expected snapshot after throttle window, got %d", len(forwarded))
