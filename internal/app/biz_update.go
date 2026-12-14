@@ -10,7 +10,9 @@ package app
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
 	"debug/macho"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -51,6 +53,8 @@ import (
 // keeps the existing "open browser" behavior.
 
 const (
+	allyReleaseAPI       = "https://api.github.com/repos/Bronya0/ally-agent/releases/"
+	allyReleaseProxy     = "https://gh-proxy.com/"
 	allyReleaseDownloads = "https://github.com/Bronya0/ally-agent/releases/download"
 	// allyReleasesAtom is the public Atom feed for releases. It does not go
 	// through the GitHub REST API and is therefore NOT subject to the 60/hour
@@ -64,7 +68,8 @@ const (
 	exeBackupSuffix       = ".bak"
 	appBackupSuffix       = ".bak"
 	updateDownloadTimeout = 30 * time.Minute
-	updateHTTPTimeout     = 60 * time.Second
+	updateMetadataTimeout = 10 * time.Second
+	updateIdleTimeout     = 30 * time.Second
 	maxUpdateArchiveBytes = 512 << 20
 	maxUpdateZipEntries   = 4096
 	maxUpdateExtractBytes = 1 << 30
@@ -233,13 +238,35 @@ func (a *App) ListUpdateAsset(tag string) UpdateAssetInfo {
 	return UpdateAssetInfo{OK: true, Name: name, URL: fmt.Sprintf("%s/%s/%s", allyReleaseDownloads, tag, name), Tag: tag}
 }
 
-// downloadAsset streams an asset URL to destPath using the proxy-aware client.
-// Progress is emitted via the update:progress event on the cadence declared for
-// that event in eventCadenceTable.
-func (a *App) downloadAsset(ctx context.Context, assetURL, destPath, version string, totalBytes int64) error {
-	cfg := updateNetworkConfig(a.effectiveConfigSafe())
-	client := updateHTTPClient(cfg, updateDownloadTimeout)
+// Only route public archives through the mirror. The tag, filename and digest
+// must come from GitHub independently of the server supplying the bytes.
+func (a *App) downloadAsset(ctx context.Context, client *http.Client, asset UpdateAssetInfo, destPath string) error {
 	ctx, cancel := context.WithTimeout(ctx, updateDownloadTimeout)
+	defer cancel()
+	release, err := fetchUpdateRelease(ctx, client, "tags/"+asset.Tag)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var digest string
+	if err == nil && release.Tag == asset.Tag {
+		digest = release.assetDigest(asset.Name)
+	}
+	if digest != "" {
+		err = a.downloadUpdateFrom(ctx, client, allyReleaseProxy+asset.URL, destPath, asset, digest)
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+		var diskErr *os.PathError
+		if errors.As(err, &diskErr) {
+			return err
+		}
+	}
+	// If the API is unavailable or rate limited, keep the original GitHub-only path.
+	return a.downloadUpdateFrom(ctx, client, asset.URL, destPath, asset, digest)
+}
+
+func (a *App) downloadUpdateFrom(ctx context.Context, client *http.Client, assetURL, destPath string, asset UpdateAssetInfo, digest string) error {
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, nil)
 	if err != nil {
@@ -247,15 +274,19 @@ func (a *App) downloadAsset(ctx context.Context, assetURL, destPath, version str
 	}
 	req.Header.Set("User-Agent", "ally-agent-update-download")
 	req.Header.Set("Accept", "application/octet-stream")
+	// Bound the wait for headers separately from a slow but active transfer.
+	timer := time.AfterFunc(updateIdleTimeout, cancel)
 	resp, err := client.Do(req)
+	timer.Stop()
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	body := newIdleTimeoutReader(resp.Body, updateIdleTimeout)
+	defer body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("download status %d", resp.StatusCode)
 	}
-	if totalBytes > maxUpdateArchiveBytes {
+	if asset.Size > maxUpdateArchiveBytes {
 		return fmt.Errorf("update archive exceeds %d bytes", maxUpdateArchiveBytes)
 	}
 	if resp.ContentLength > maxUpdateArchiveBytes {
@@ -275,7 +306,7 @@ func (a *App) downloadAsset(ctx context.Context, assetURL, destPath, version str
 	}()
 
 	// Determine total size for progress reporting.
-	total := totalBytes
+	total := asset.Size
 	if total <= 0 && resp.ContentLength > 0 {
 		total = resp.ContentLength
 	}
@@ -301,15 +332,16 @@ func (a *App) downloadAsset(ctx context.Context, assetURL, destPath, version str
 		}
 		a.emit(updateProgressEvent, map[string]any{
 			"stage":           "download",
-			"version":         version,
+			"version":         asset.Tag,
 			"bytesDownloaded": received,
 			"bytesTotal":      total,
 			"percent":         percent,
 		})
 	}
 	flushProgress(true)
+	hash := sha256.New()
 	for {
-		n, readErr := resp.Body.Read(buf)
+		n, readErr := body.Read(buf)
 		if n > 0 {
 			if received > maxUpdateArchiveBytes-int64(n) {
 				return fmt.Errorf("update response exceeds %d bytes", maxUpdateArchiveBytes)
@@ -317,6 +349,7 @@ func (a *App) downloadAsset(ctx context.Context, assetURL, destPath, version str
 			if _, werr := f.Write(buf[:n]); werr != nil {
 				return werr
 			}
+			hash.Write(buf[:n])
 			received += int64(n)
 			flushProgress(false)
 		}
@@ -329,6 +362,12 @@ func (a *App) downloadAsset(ctx context.Context, assetURL, destPath, version str
 	}
 	if total > 0 && received != total {
 		return errors.New("incomplete update download")
+	}
+	if digest != "" && hex.EncodeToString(hash.Sum(nil)) != digest {
+		return errors.New("update archive SHA-256 mismatch")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := f.Sync(); err != nil {
 		return err
@@ -539,7 +578,8 @@ func (a *App) DownloadUpdate(tag string) UpdateDownloadResult {
 		return UpdateDownloadResult{Error: msg}
 	}
 
-	if err := a.downloadAsset(dlCtx, asset.URL, archivePath, asset.Tag, asset.Size); err != nil {
+	client := updateHTTPClient(updateNetworkConfig(a.effectiveConfigSafe()), updateDownloadTimeout)
+	if err := a.downloadAsset(dlCtx, client, asset, archivePath); err != nil {
 		if cancelled() {
 			return UpdateDownloadResult{Error: "cancelled"}
 		}
@@ -1229,46 +1269,76 @@ func parseAtomLatestTag(body []byte) (string, error) {
 	return "", errors.New("could not locate release tag in atom feed")
 }
 
-// CheckForUpdates fetches the public GitHub releases Atom feed (no API token,
-// no rate limit) and reports the newest release tag. It uses a one-minute
-// timeout and never panics; the caller (frontend) treats any non-OK result as
-// "no update detected".
-//
-// On a network/parse failure, the last known tag persisted in
-// ~/.ally_agent/update_cache.json is returned so the UI still works.
-//
-// The result also reports whether automatic background download is enabled,
-// whether the latest tag was previously skipped, and the version currently
-// staged on disk (if any) so the frontend can decide whether to silently
-// download, prompt the user, or do nothing.
-func (a *App) CheckForUpdates() CheckForUpdatesResult {
-	cfg := updateNetworkConfig(a.effectiveConfigSafe())
-	client := updateHTTPClient(cfg, updateHTTPTimeout)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+func fetchUpdateMetadata(ctx context.Context, client *http.Client, url, accept string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, updateMetadataTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, allyReleasesAtom, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return a.fallbackUpdateResult(cfg, err.Error())
+		return nil, err
 	}
-	req.Header.Set("Accept", "application/atom+xml,application/xml,text/xml;q=0.9,*/*;q=0.8")
+	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", "ally-agent-update-check")
 	resp, err := client.Do(req)
 	if err != nil {
-		return a.fallbackUpdateResult(cfg, err.Error())
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return a.fallbackUpdateResult(cfg, fmt.Sprintf("atom feed status %d", resp.StatusCode))
+		return nil, fmt.Errorf("release metadata status %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+}
+
+type updateRelease struct {
+	Tag    string `json:"tag_name"`
+	Assets []struct {
+		Name   string `json:"name"`
+		Digest string `json:"digest"`
+	} `json:"assets"`
+}
+
+func fetchUpdateRelease(ctx context.Context, client *http.Client, endpoint string) (updateRelease, error) {
+	var release updateRelease
+	body, err := fetchUpdateMetadata(ctx, client, allyReleaseAPI+endpoint, "application/vnd.github+json")
 	if err != nil {
-		return a.fallbackUpdateResult(cfg, err.Error())
+		return release, err
 	}
-	tag, err := parseAtomLatestTag(body)
+	if err := json.Unmarshal(body, &release); err != nil {
+		return release, err
+	}
+	return release, validateUpdateTag(release.Tag)
+}
+
+func (r updateRelease) assetDigest(name string) string {
+	for _, asset := range r.Assets {
+		if asset.Name == name {
+			digest, ok := strings.CutPrefix(asset.Digest, "sha256:")
+			if decoded, err := hex.DecodeString(digest); ok && err == nil && len(decoded) == sha256.Size {
+				return strings.ToLower(digest)
+			}
+		}
+	}
+	return ""
+}
+
+// Prefer Atom for periodic checks. The API can still be reachable when
+// github.com times out, so try it before falling back to the local cache.
+func latestUpdateTag(ctx context.Context, client *http.Client) (string, error) {
+	body, err := fetchUpdateMetadata(ctx, client, allyReleasesAtom, "application/atom+xml,application/xml,text/xml;q=0.9,*/*;q=0.8")
+	if err == nil {
+		if tag, err := parseAtomLatestTag(body); err == nil && validateUpdateTag(tag) == nil {
+			return tag, nil
+		}
+	}
+	release, err := fetchUpdateRelease(ctx, client, "latest")
+	return release.Tag, err
+}
+
+func (a *App) CheckForUpdates() CheckForUpdatesResult {
+	cfg := updateNetworkConfig(a.effectiveConfigSafe())
+	client := updateHTTPClient(cfg, updateMetadataTimeout)
+	tag, err := latestUpdateTag(context.Background(), client)
 	if err != nil {
-		return a.fallbackUpdateResult(cfg, err.Error())
-	}
-	if err := validateUpdateTag(tag); err != nil {
 		return a.fallbackUpdateResult(cfg, err.Error())
 	}
 	cache := loadUpdateCache()
