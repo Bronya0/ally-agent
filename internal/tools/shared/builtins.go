@@ -26,6 +26,9 @@ const (
 	// wider range than the tool accepts.
 	MaxWaitSeconds           = 3600
 	MaxScheduledTaskListRows = 50
+	// MicrocompactMaxTrims bounds one micro_compact call. The schema and the
+	// executor read the same value; a larger set takes another call.
+	MicrocompactMaxTrims = 32
 	// MaxReadRangeLines bounds the read tool's per-file line range.
 	MaxReadRangeLines = 10000
 	MaxReadLineChars  = 2000
@@ -239,9 +242,9 @@ func chatToolsUncached() []openai.Tool {
 			"properties": map[string]any{
 				"path":      map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Workspace-relative file path."},
 				"content":   map[string]any{"type": "string", "description": "Full UTF-8 text (may be empty). Mixed line endings are normalized; no trailing newline is added."},
-				"overwrite": map[string]any{"type": "boolean", "description": "Set false for a new file. Set true only to replace an existing text file."},
+				"overwrite": map[string]any{"type": "boolean", "description": "Omit or set false to create a new file; an existing file is refused. Set true only to replace an existing text file."},
 			},
-			"required": []string{"path", "content", "overwrite"},
+			"required": []string{"path", "content"},
 		}),
 		functionTool("delete", "Delete files or directories in the workspace. Strictly prohibited from deleting drive roots, level 1 and level 2 system backbone directories (e.g. /etc, /var, /usr, /home/*, C:\\Windows, C:\\Users/*), or protected system targets (e.g. /dev, /proc, /sys, /etc/shadow, /var/local/libs)."+deleteBatchNote(), map[string]any{
 			"type": "object",
@@ -403,9 +406,9 @@ func chatToolsUncached() []openai.Tool {
 				"alias":     sshAliasSchema(),
 				"path":      map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Absolute remote path of the file to create, e.g. /srv/app/config.json."},
 				"content":   map[string]any{"type": "string", "description": "Full UTF-8 text (may be empty). Mixed line endings are normalized; no trailing newline is added."},
-				"overwrite": map[string]any{"type": "boolean", "description": "Set false for a new file. Set true only to replace the entire existing file. With false, an existing file fails with \"file already exists\". No confirmation is shown before a replacement."},
+				"overwrite": map[string]any{"type": "boolean", "description": "Omit or set false to create a new file; an existing file fails with \"file already exists\". Set true only to replace the entire existing file; no confirmation is shown before a replacement."},
 			},
-			"required": []string{"alias", "path", "content", "overwrite"},
+			"required": []string{"alias", "path", "content"},
 		}),
 		functionTool("remote_delete_path", "Delete one or more absolute paths over SFTP. Protected deletion is unavailable on Win32 OpenSSH because it cannot verify directory junctions over SFTP. Refuses filesystem roots and the protected system locations listed below; directories require recursive=true. Strictly prohibited from deleting filesystem roots, level 1 and level 2 system backbone directories (e.g. /etc, /var, /usr, /home/*), or protected system targets (e.g. /dev, /proc, /sys, /etc/shadow, /var/local/libs). Use remote deletion cautiously; it is destructive. Use this instead of bare deletion commands in remote_run_command."+deleteBatchNote(), map[string]any{
 			"type": "object",
@@ -504,11 +507,12 @@ func chatToolsUncached() []openai.Tool {
 				},
 			},
 		}),
-		functionTool("micro_compact", "Replace spent tool results with a one-line conclusion to free context. Use it when earlier results are no longer useful. You can batch it with independent tool calls. Use the `id=…` at the end of a result's first line, and send every id in one call: the provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. Cleanup is available once the tool-result quota is met. An id that matches nothing is skipped and reported; the ids that do match are still cleared. The conclusion is the only thing that survives, so it must carry what later steps still need: a vague one costs you the result.", map[string]any{
+		functionTool("micro_compact", "Replace spent tool results with a one-line conclusion to free context. Use it when earlier results are no longer useful. You can batch it with independent tool calls. Use the `id=…` at the end of a result's first line, and send every id of the batch in one call, at most "+fmt.Sprint(MicrocompactMaxTrims)+" (a larger set takes another call): the provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. Cleanup is available once the tool-result quota is met. An id that matches nothing is skipped and reported; the ids that do match are still cleared. The conclusion is the only thing that survives, so it must carry what later steps still need: a vague one costs you the result.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"trims": map[string]any{
-					"type": "array",
+					"type":     "array",
+					"maxItems": MicrocompactMaxTrims,
 					"items": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
@@ -518,7 +522,7 @@ func chatToolsUncached() []openai.Tool {
 							},
 							"reason": map[string]any{
 								"type":        "string",
-								"description": "The conclusion that replaces the result — what later steps still need: file paths, the command that ran, key values, an error's cause, and the fact that settled the question. Not 'not needed' or 'done'. Anything past 300 characters is cut, so put the answer first.",
+								"description": "The conclusion that replaces the result — what later steps still need: file paths, the command that ran, key values, an error's cause, and the fact that settled the question. Folding a turn also drops the reasoning behind it, so carry over the dead ends and pitfalls that reasoning held, not just the outcome. Not a justification for deleting it such as 'not needed' or 'done'. Anything past 300 characters is cut, so put the answer first.",
 							},
 						},
 					},

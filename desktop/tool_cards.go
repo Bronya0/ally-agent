@@ -1947,16 +1947,16 @@ func (a *desktop) toolTransferBody(result map[string]any) {
 	for i, file := range files {
 		from, to := transferFilePaths(file, action)
 		path := from + " → " + to
-		prefix := "├─ "
+		prefix := "├─"
 		if i == len(files)-1 {
-			prefix = "└─ "
+			prefix = "└─"
 		}
 		ui.Column().Key(fmt.Sprintf("transfer-file-%d", i)).Style(style.Gap(1)).Children(func() {
 			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
 
 				ui.Text(prefix).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(ink), style.NoShrink(true))
 
-				label := ui.Text(path).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(ink), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+				label := ui.Text(path).Style(style.Font(monoFamily), style.FontSize(fsTool), style.LineHeight(1.4), style.TextColor(ink), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 				uikit.Tooltip(label, path)
 				if size := int64(num(file, "totalBytes")); size > 0 && boolOf(file, "ok") {
 
@@ -2236,10 +2236,10 @@ func (a *desktop) subagentRow(t *conversation, index int, m map[string]any, task
 			prefix = "├─"
 		}
 	}
-	ui.Row().Key("sub-line-"+subID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapInline)).Children(func() {
+	ui.Row().Key("sub-line-"+subID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapTight)).Children(func() {
 		// The junction sits on the card's title line, like the one in a tool
 		// group sits on its first text line.
-		ui.Box().Style(style.NoShrink(true), style.AlignSelf(style.Start), style.Padding(11, 0)).Children(func() {
+		ui.Box().Style(style.NoShrink(true), style.AlignSelf(style.Start), style.Padding(0)).Children(func() {
 
 			ui.Text(prefix).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
 		})

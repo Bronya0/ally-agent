@@ -12,7 +12,6 @@ import (
 	"image/color"
 	_ "image/gif"
 	"image/jpeg"
-	"image/png"
 	"io"
 	"math"
 	"mime"
@@ -942,14 +941,14 @@ func (a *desktop) loadAttachmentImage(t *conversation, id, ref, dataURL string) 
 	}
 	a.attachmentImageJobSessions[t] = struct{}{}
 	go func() {
-		bitmap, err := a.decodeAttachmentBitmap(ref, dataURL, attachmentThumbEdge)
+		bitmap, restore, err := a.decodeAttachmentBitmap(ref, dataURL, attachmentThumbEdge)
 		a.win.Update(func() {
-			a.completeAttachmentImage(t, id, version, bitmap, err)
+			a.completeAttachmentImage(t, id, version, bitmap, restore, err)
 		})
 	}()
 }
 
-func (a *desktop) completeAttachmentImage(t *conversation, id string, version uint64, bitmap *ui.Bitmap, err error) {
+func (a *desktop) completeAttachmentImage(t *conversation, id string, version uint64, bitmap *ui.Bitmap, restore func() (image.Image, error), err error) {
 	defer a.finishAttachmentImageJob(t)
 	if a.closing || t.AttachmentImages == nil || t.AttachmentImageVersions[id] != version {
 		return
@@ -980,24 +979,26 @@ func (a *desktop) completeAttachmentImage(t *conversation, id string, version ui
 	}
 	t.AttachmentImages[id] = bitmap
 	t.publishAttachmentTiles()
-	a.releaseAttachmentPixels(t, id, bitmap)
+	a.releaseAttachmentPixels(t, id, bitmap, restore)
 }
 
 // decodeAttachmentBitmap reads the picture behind an attachment and decodes it
-// with its longer edge at most limit. DecodeBitmap keeps the encoded picture
-// rather than its pixels, so a shown bitmap can drop the CPU copies once they
-// have shown and decode them again from that data if a renderer asks, which
-// costs a fraction of the pixels.
-func (a *desktop) decodeAttachmentBitmap(ref, dataURL string, limit int) (*ui.Bitmap, error) {
+// with its longer edge at most limit. The bitmap is made of those pixels, with
+// a restore that decodes the picture again, so a shown bitmap can drop the CPU
+// copies once they have shown without a PNG round trip to keep them.
+func (a *desktop) decodeAttachmentBitmap(ref, dataURL string, limit int) (*ui.Bitmap, func() (image.Image, error), error) {
 	img, err := a.decodeAttachmentImage(ref, dataURL)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, resizeImage(img, limit)); err != nil {
-		return nil, err
+	restore := func() (image.Image, error) {
+		img, err := a.decodeAttachmentImage(ref, dataURL)
+		if err != nil {
+			return nil, err
+		}
+		return resizeImage(img, limit), nil
 	}
-	return ui.DecodeBitmap(encoded.Bytes())
+	return ui.NewBitmap(resizeImage(img, limit)), restore, nil
 }
 
 func (a *desktop) decodeAttachmentImage(ref, dataURL string) (image.Image, error) {
@@ -1044,10 +1045,10 @@ func (a *desktop) decodeAttachmentImage(ref, dataURL string) (image.Image, error
 // its CPU pixels go: the texture holds the picture from then on.
 const attachmentPixelReleaseDelay = 500 * time.Millisecond
 
-// releaseAttachmentPixels drops the CPU pixels of a shown preview, as
-// ui.Bitmap.ReleasePixels asks. A bitmap NewBitmap made keeps them, which is
-// why previews are decoded from encoded data instead.
-func (a *desktop) releaseAttachmentPixels(t *conversation, id string, bm *ui.Bitmap) {
+// releaseAttachmentPixels drops the CPU pixels of a shown preview once the
+// texture holds the picture, and has its restore decode the picture again if a
+// renderer asks.
+func (a *desktop) releaseAttachmentPixels(t *conversation, id string, bm *ui.Bitmap, restore func() (image.Image, error)) {
 	if a.win == nil {
 		return
 	}
@@ -1057,7 +1058,7 @@ func (a *desktop) releaseAttachmentPixels(t *conversation, id string, bm *ui.Bit
 			if a.closing || t.AttachmentImages[id] != bm {
 				return
 			}
-			bm.ReleasePixels()
+			bm.ReleasePixelsWith(restore)
 		})
 	})
 }

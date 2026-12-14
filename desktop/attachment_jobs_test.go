@@ -26,7 +26,7 @@ func TestAttachmentCompletionBalancesEverySuccessExit(t *testing.T) {
 			}
 			bm := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 2, 2)))
 			defer bm.ReleasePixels()
-			a.completeAttachmentImage(conv, "image", 1, bm, nil)
+			a.completeAttachmentImage(conv, "image", 1, bm, nil, nil)
 			if conv.AttachmentImageJobs != 0 || len(a.attachmentImageJobSessions) != 0 || conv.AttachmentImageVersions != nil {
 				t.Fatal("completed decode retained a job or session registration")
 			}
@@ -56,7 +56,7 @@ func TestSentAttachmentUpdatesMountedTile(t *testing.T) {
 	}
 
 	bm := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 64, 48)))
-	a.completeAttachmentImage(conv, id, 1, bm, nil)
+	a.completeAttachmentImage(conv, id, 1, bm, nil, nil)
 	tt.Frame()
 	if img, ok := tt.AccessByRole(ui.RoleImage, ""); !ok || img.Offscreen {
 		t.Fatal("decoded thumbnail did not replace the placeholder in the mounted tile")
@@ -72,7 +72,7 @@ func TestSentAttachmentUpdatesMountedTile(t *testing.T) {
 	conv.AttachmentImageJobs = 1
 	conv.AttachmentImageVersions[id] = 1
 	decodeErr := errors.New("test decode error")
-	a.completeAttachmentImage(conv, id, 1, nil, decodeErr)
+	a.completeAttachmentImage(conv, id, 1, nil, nil, decodeErr)
 	tt.Frame()
 	if !tt.HasText(decodeErr.Error()) {
 		t.Fatal("tile did not show the decode error")

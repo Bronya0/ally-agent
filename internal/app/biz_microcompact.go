@@ -15,6 +15,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	toolshared "ally-dev/internal/tools/shared"
+
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -50,8 +52,9 @@ const (
 	// and its per-request reminder.
 	microcompactQuota = 40
 	// microcompactMaxTrims bounds one call: a batch larger than this is a sign
-	// the model is guessing ids rather than reading them.
-	microcompactMaxTrims = 32
+	// the model is guessing ids rather than reading them. The tool schema reads
+	// the same value.
+	microcompactMaxTrims = toolshared.MicrocompactMaxTrims
 	// microcompactMaxReason bounds one conclusion. A longer reason is cut rather
 	// than dropped: refusing the entry would waste the clear the model just paid a
 	// call for, and the head of a summary is the part worth keeping.
@@ -628,7 +631,8 @@ func formatMicrocompactNotice(candidates []microcompactCandidate, clearable int)
 	var b strings.Builder
 	b.WriteString(turnNoticeMarker(microcompactName) + "available\n")
 	b.WriteString("Decide whether any of these tool results are no longer useful. Keep anything you may still need. If cleanup is worthwhile, call " + microcompactName + " with the spent results and a short conclusion for each. You can batch it with independent tool calls. Otherwise, proceed with the user's task.\n")
-	b.WriteString("A Turn block lists every clearable row of one assistant turn: name all of them in one call and that turn folds, freeing its reasoning too; naming only some of them folds nothing. Rows under \"Single results\" belong to turns that cannot fold, so clearing one frees only that result.\n")
+	fmt.Fprintf(&b, "Send at most %d trims per call; clear a larger set with another call.\n", microcompactMaxTrims)
+	b.WriteString("A Turn block lists every clearable row of one assistant turn: name all of them in one call and that turn folds, freeing its reasoning too; naming only some of them folds nothing. Because a fold also drops that turn's reasoning, each conclusion must keep what the reasoning established: the result, the failed attempts, and the pitfalls, not just the command that ran. Rows under \"Single results\" belong to turns that cannot fold, so clearing one frees only that result.\n")
 	if clearable > len(candidates) {
 		fmt.Fprintf(&b, "Clearable now: top %d of %d. Foldable turns first, then single results, biggest first in each (a turn's size includes the reasoning its fold frees):\n", len(candidates), clearable)
 	} else {

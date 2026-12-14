@@ -88,22 +88,45 @@ func parseGitUnifiedDiff(diff string) []gitDiffLine {
 	return out
 }
 
+// gitDiffInitialLines shows this much of a file's diff before asking to show
+// more: a 96KB diff can hold thousands of lines, and this panel builds every
+// row it shows.
+const gitDiffInitialLines = 400
+
 func gitUnifiedDiff(diff string, ink ...s.Color) {
-	holder := ui.Column().Key("git-unified-diff").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.MinWidth(0))
 	memo := new(gitUnifiedDiffMemo)
 	lines := memo.get(diff)
-	holder.Children(func() {
-
-		ui.List(indexRows(len(lines)), func(i int) int { return i }, func(i int, _ ui.ListRow) {
-			line := lines[i]
-
-			if line.hunk {
-				ui.Text(line.text).Style(s.Width(s.Fill), s.Padding(4, 8), s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(uikit.SecondaryInk(ink))).Selectable()
-				return
+	maxNumber := 0
+	for _, line := range lines {
+		maxNumber = max(maxNumber, line.number)
+	}
+	numberWidth := ui.ShapeText(strconv.Itoa(maxNumber), s.Of(s.Font(monoFamily), s.FontSize(fsSmall)), 0).Width
+	limit := ui.NewSignal(gitDiffInitialLines)
+	ui.Column().Key("git-unified-diff").Style(s.Width(s.Fill), s.MinWidth(0), s.Grow(1), s.MinHeight(0)).Children(func() {
+		// Long lines stay on one row and scroll sideways, as the edit card does:
+		// wrapping a diff hides the shape of the change behind its width.
+		scroll := ui.ScrollView().Key("git-unified-diff-scroll").Label("Git diff").Style(s.Width(s.Fill), s.MinWidth(0), s.Grow(1), s.MinHeight(0), s.NoShrink(true), s.Overflow(s.ScrollBoth), s.Padding(0, 0, 6, 0))
+		viewport := scroll.Size()
+		scroll.Children(func() {
+			// Horizontal scrolling leaves width unbounded. Fill the viewport at minimum.
+			content := ui.Column().Style(s.MinWidth(func() float32 { return viewport.Get().Width }), s.NoShrink(true))
+			content.Children(func() {
+				ui.DynamicOn(limit.Get, func(n int) {
+					for _, line := range lines[:min(len(lines), n)] {
+						if line.hunk {
+							ui.Text(line.text).Style(s.NoShrink(true), s.NoWrap(true), s.Padding(4, 8), s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(uikit.SecondaryInk(ink))).Selectable()
+							continue
+						}
+						diffLineLayout(line.text, line.changed, line.number, numberWidth, true, ink...)
+					}
+				})
+			})
+		})
+		ui.DynamicOn(limit.Get, func(n int) {
+			if remaining := len(lines) - n; remaining > 0 {
+				transcriptAction("git-diff-more", "Show more "+strconv.Itoa(remaining)+" lines").OnClick(func() { limit.Set(n + gitDiffInitialLines) })
 			}
-			diffLine(line.text, line.changed, line.number, ink...)
-		}).Key("git-diff-lines").
-			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.MinWidth(0)).Label("Git diff")
+		})
 	})
 }
 

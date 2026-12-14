@@ -126,12 +126,15 @@ func toolDeleteTree(args, result map[string]any, ink ...s.Color) {
 
 func toolPathTreeRow(index, count int, text string, color s.Color) {
 	c := ui.Current()
-	prefix := "├─ "
+	branch := "├─"
 	if index == count-1 {
-		prefix = "└─ "
+		branch = "└─"
 	}
-
-	ui.Text(prefix+text).Style(s.Font(monoFamily), s.FontSize(fsTool-2), s.TextColor(color.Mix(ui.Untrack(c.Theme).Text, 0.3)), s.Width(s.Fill), s.MinWidth(0), s.SingleLine(true)).Selectable()
+	ink := color.Mix(ui.Untrack(c.Theme).Text, 0.3)
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapTight)).Children(func() {
+		ui.Text(branch).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(ink), s.NoShrink(true))
+		ui.Text(text).Style(s.Font(monoFamily), s.FontSize(fsTool), s.LineHeight(1.4), s.TextColor(ink), s.MinWidth(0), s.SingleLine(true)).Selectable()
+	})
 }
 
 func toolReadTree(args, result map[string]any, ink s.Color) {

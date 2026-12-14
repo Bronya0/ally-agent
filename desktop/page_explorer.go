@@ -1457,23 +1457,21 @@ func (a *desktop) gitDiffFile(files []backend.GitDiffFile, path string) {
 		if path == "" || strings.ReplaceAll(file.Path, "\\", "/") != path {
 			continue
 		}
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Gap(gapInline)).Children(func() {
-				ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
-					ui.Text(file.Path).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.Grow(1), s.SingleLine(true))
-					if file.Binary {
-						statusBadge(locales.Text("二进制"), "warn")
-					}
-					if file.Truncated {
-						statusBadge(locales.Text("已截断"), "warn")
-					}
-				})
-				if file.Diff == "" {
-					fieldNote(locales.Text("无文本 diff。"), a.secondaryInk())
-					return
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(gapInline)).Children(func() {
+			ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
+				ui.Text(file.Path).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.Grow(1), s.SingleLine(true))
+				if file.Binary {
+					statusBadge(locales.Text("二进制"), "warn")
 				}
-				gitUnifiedDiff(file.Diff, a.secondaryInk())
+				if file.Truncated {
+					statusBadge(locales.Text("已截断"), "warn")
+				}
 			})
+			if file.Diff == "" {
+				fieldNote(locales.Text("无文本 diff。"), a.secondaryInk())
+				return
+			}
+			gitUnifiedDiff(file.Diff, a.secondaryInk())
 		})
 		return
 	}

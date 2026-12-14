@@ -20,7 +20,7 @@ import (
 	toolshared "ally-dev/internal/tools/shared"
 )
 
-func TestCreateRequiresExplicitOverwrite(t *testing.T) {
+func TestCreateOverwriteDefaultsFalse(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		base string
@@ -30,9 +30,10 @@ func TestCreateRequiresExplicitOverwrite(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, c := range []struct {
-				field string
-				ok    bool
-			}{{"", false}, {`,"overwrite":null`, false}, {`,"overwrite":false`, true}, {`,"overwrite":true`, true}} {
+				field     string
+				overwrite bool
+				wantErr   bool
+			}{{"", false, false}, {`,"overwrite":null`, false, false}, {`,"overwrite":false`, false, false}, {`,"overwrite":true`, true, false}, {`,"overwrite":"yes"`, false, true}} {
 				var req any
 				if tc.name == "create" {
 					req = &CreateFileRequest{}
@@ -40,8 +41,21 @@ func TestCreateRequiresExplicitOverwrite(t *testing.T) {
 					req = &RemoteCreateFileRequest{}
 				}
 				err, _ := decodeToolArguments(tc.name, []byte("{"+tc.base+c.field+"}"), req)
-				if (err == nil) != c.ok {
-					t.Fatalf("overwrite field %q: error=%v, want success=%v", c.field, err, c.ok)
+				if (err != nil) != c.wantErr {
+					t.Fatalf("overwrite field %q: error=%v, want error=%v", c.field, err, c.wantErr)
+				}
+				if err != nil {
+					continue
+				}
+				var got bool
+				switch r := req.(type) {
+				case *CreateFileRequest:
+					got = r.Overwrite
+				case *RemoteCreateFileRequest:
+					got = r.Overwrite
+				}
+				if got != c.overwrite {
+					t.Fatalf("overwrite field %q decoded to %v, want %v", c.field, got, c.overwrite)
 				}
 			}
 		})

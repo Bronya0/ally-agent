@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -125,6 +126,16 @@ func execDelete(a *App, call toolCall) (any, []string, error) {
 }
 
 func execCommand(a *App, call toolCall) (any, []string, error) {
+	// A model that passes alias to the local tool means to run remotely. The
+	// lenient decoder would only warn about the unknown field and then run the
+	// command on this machine, so refuse it and name the right tool. Read the
+	// raw value: a non-string alias must not slip through.
+	var probe map[string]json.RawMessage
+	if json.Unmarshal(call.args, &probe) == nil {
+		if raw, ok := probe["alias"]; ok && strings.TrimSpace(string(raw)) != "null" {
+			return nil, nil, codedToolError("E_BAD_ARGS", fmt.Errorf("command runs locally and takes no alias (got %s); use remote_run_command for remote work", strings.TrimSpace(string(raw))))
+		}
+	}
 	var req CommandRequest
 	err, warnings := decodeToolArguments(call.name, call.args, &req)
 	if err != nil {

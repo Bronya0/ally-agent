@@ -1,8 +1,6 @@
 package uikit
 
 import (
-	"time"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -39,26 +37,22 @@ func tooltipBody[V ui.StringValue](panel ui.Element, text V) {
 	ui.Text(text).Style(s.FontSize(FontSmall)).Unselectable()
 }
 
-// Native tooltips place themselves over their anchor. Side variants reuse
-// the native hover/focus layer and Placement of PreviewCardBase.
+// Native tooltips place themselves over their anchor; TooltipPlacement sets
+// where TooltipBase puts them.
 func TooltipWithPlacement(anchor ui.Element, text string, placement TooltipPlacement) ui.Element {
 	if text == "" {
 		return anchor
 	}
-	if placement == TooltipTop {
-		ui.TooltipBase(anchor, text, func(tip ui.Element) { tooltipBody(tip, text) })
-		return anchor
-	}
-	side := ui.SideRight
+	side, offset := ui.SideTop, float32(6)
 	switch placement {
 	case TooltipBottom:
-		side = ui.SideBottom
+		side, offset = ui.SideBottom, 8
 	case TooltipLeft:
-		side = ui.SideLeft
+		side, offset = ui.SideLeft, 8
+	case TooltipRight:
+		side, offset = ui.SideRight, 8
 	}
-	anchor.Description(text)
-	ui.PreviewCardBase(anchor, func(panel ui.Element) { tooltipBody(panel, text) }, ui.PreviewCardOptions{
-		Placement: ui.Placement{Side: side, Align: s.Center, Offset: 8}, Delay: 600 * time.Millisecond, CloseDelay: -1,
-	})
+	ui.TooltipBase(anchor, text, func(tip ui.Element) { tooltipBody(tip, text) })
+	anchor.TooltipPlacement(ui.Placement{Side: side, Align: s.Center, Offset: offset})
 	return anchor
 }

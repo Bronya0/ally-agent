@@ -579,9 +579,9 @@ func diffColors(t *ui.Theme, changed, removed bool) (s.Color, s.Color) {
 	}
 	if removed {
 		if t.Dark {
-			return s.Transparent, s.Hex("#f0b5b5")
+			return s.RGBA(232, 84, 84, 0.10), s.Hex("#f0b5b5")
 		}
-		return s.Transparent, s.Hex("#a33a3a")
+		return s.RGBA(220, 38, 38, 0.09), s.Hex("#a33a3a")
 	}
 	if t.Dark {
 		return s.RGBA(78, 200, 126, 0.10), s.Hex("#8fd4b4")
@@ -595,10 +595,6 @@ func diffGapText(rows int) string {
 		return "1 unchanged line"
 	}
 	return fmt.Sprintf("%d unchanged lines", rows)
-}
-
-func diffLine(text string, changed bool, number int, ink ...s.Color) {
-	diffLineLayout(text, changed, number, 42, false, ink...)
 }
 
 func diffLineLayout(text string, changed bool, number int, numberWidth float32, noWrap bool, ink ...s.Color) {

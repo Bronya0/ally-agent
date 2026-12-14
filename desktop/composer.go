@@ -798,7 +798,7 @@ func (a *desktop) composerStatusRow(t *conversation) {
 						return v
 					}
 					return locales.Text("正在压缩对话上下文…")
-				}).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0))
+				}).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0))
 			case mode.busy:
 				a.runSpinner()
 			}
@@ -810,7 +810,7 @@ func (a *desktop) composerStatusRow(t *conversation) {
 				return v.thinkingTokens
 			}
 			ui.Show(func() bool { return mode.retry == nil && tokenCount() > 0 }, func() {
-				ui.Text(func() string { return "Thinking " + fmtK(tokenCount()) + " tokens" }).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.SingleLine(true))
+				ui.Text(func() string { return "Thinking " + fmtK(tokenCount()) + " tokens" }).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.SingleLine(true))
 			})
 		})
 	})
@@ -823,7 +823,7 @@ func (a *desktop) thinkingTokensLine(count int) {
 		return
 	}
 
-	ui.Textf("Thinking %s tokens", fmtK(count)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.SingleLine(true))
+	ui.Textf("Thinking %s tokens", fmtK(count)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.SingleLine(true))
 }
 
 // runSpinner draws a continuous, staggered wave in a fixed 15x16 box.
@@ -1648,9 +1648,9 @@ func (a *desktop) contextMeter(t *conversation) contextMeter {
 		ratio = float64(used) / float64(window)
 	}
 	switch {
-	case ratio > 0.4:
+	case ratio > 0.75:
 		color = style.Palette.Danger
-	case ratio > 0.2:
+	case ratio > 0.3:
 		color = style.Palette.Warning
 	}
 	return contextMeter{label, color}
