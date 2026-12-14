@@ -410,9 +410,9 @@ func parseCompactThresholdPercent(value string) (float64, bool) {
 }
 
 func (a *desktop) settingsCompactThreshold() {
-	note := locales.Text("范围 20%%–95%%，默认 60%%。按模型上下文窗口的占用比例触发。")
+	note := strings.ReplaceAll(locales.Text("范围 20%%–95%%，默认 60%%。按模型上下文窗口的占用比例触发。"), "%%", "%")
 	if a.settings.ThresholdMode == backend.CompactThresholdModeTokens {
-		note = locales.Text("按 token 数设置；若达到模型上下文窗口上限，会提前按窗口的 95%% 触发。范围 1–10,000,000，默认 300,000 tokens。")
+		note = strings.ReplaceAll(locales.Text("按 token 数设置；若达到模型上下文窗口上限，会提前按窗口的 95%% 触发。范围 1–10,000,000，默认 300,000 tokens。"), "%%", "%")
 	}
 	a.settingsRow("compact-threshold-row", locales.Text("上下文自动压缩阈值"), note, settingsControlWidth, func() ui.Element {
 		return ui.Column().Key("compact-threshold-controls").Style(s.Width(s.Fill), s.Gap(gapField)).Children(func() {
