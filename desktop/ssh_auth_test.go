@@ -118,3 +118,19 @@ func TestSSHNodeSnapshotRefreshesMountedList(t *testing.T) {
 		t.Fatal("the mounted SSH list still contains the deleted node")
 	}
 }
+
+func TestSSHAuthSearchFiltersWithinAllowedGroup(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs(), sshServers: []backend.SSHServerNode{
+		{ID: "1", Alias: "east", Description: "Index", Group: " team "},
+		{ID: "2", Alias: "west", Description: "Index", Group: "team"},
+		{ID: "3", Alias: "south", Group: "team"},
+		{ID: "4", Alias: "north", Description: "Index"},
+	}}
+	a.sshF.AuthDraft = map[string]bool{"1": true, "3": true, "4": true}
+	a.sshF.AuthGroup = "team"
+	tt := ui.NewTester(func() { a.sshAuthResults(" INDEX ", true) }, 800, 500)
+	t.Cleanup(tt.Close)
+	if !tt.HasExactText("east") || tt.HasExactText("west") || tt.HasExactText("south") || tt.HasExactText("north") {
+		t.Fatalf("unexpected filtered servers: %v", tt.Texts())
+	}
+}

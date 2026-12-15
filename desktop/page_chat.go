@@ -243,6 +243,7 @@ func (a *desktop) userMessage(t *conversation, i int, m map[string]any) {
 		uikit.HoverFade(actions, opacity).Children(func() {
 			mutedIconAction("copy", locales.Text("复制提问"), "copy", 26, func() {
 				services.WriteClipboard(content)
+				services.Toast(locales.Text("已复制"))
 			}).IgnoreInput(func() bool { return !show() }).Style(style.NoShrink(true))
 			dangerIconAction("delete", locales.Text("删除该提问及之后"), "trash", 26, func() {
 				a.requestDeleteUserMessage(t, i)

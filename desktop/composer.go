@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	backend "ally-dev/internal/app"
 	"github.com/egoist/mygo/style"
@@ -266,7 +267,7 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 				k.SetText(text)
 				// Recalling history puts the caret after the recalled text, so
 				// typing continues it instead of prepending to it.
-				st.moveDraftCaret(len([]rune(text)))
+				st.moveDraftCaret(utf8.RuneCountInString(text))
 				return true
 			}
 		}
@@ -339,7 +340,7 @@ func mentionQuery(draft string) (string, bool) {
 		}
 	}
 	tail := draft[at+1:]
-	if strings.Contains(tail, "\n") || len([]rune(tail)) > 180 {
+	if strings.Contains(tail, "\n") || utf8.RuneCountInString(tail) > 180 {
 		return "", false
 	}
 	return strings.TrimPrefix(tail, "\""), true
@@ -493,7 +494,7 @@ func (a *desktop) completeCommand(t *conversation) {
 		// Enter or a click executes exactly what was completed.
 		st.CmdOpen.Set(true)
 	}
-	st.moveDraftCaret(len([]rune(t.Draft)))
+	st.moveDraftCaret(utf8.RuneCountInString(t.Draft))
 	st.CmdIndex = 0
 }
 

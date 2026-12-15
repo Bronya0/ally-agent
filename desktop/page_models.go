@@ -252,7 +252,11 @@ func (a *desktop) chatModelProviderTabs(list chatModelList, selected string) str
 
 func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int, provider string) {
 	if len(indices) == 0 {
-		emptyState(locales.Text("没有匹配的模型"), locales.Text("点击“添加”创建第一个模型。"), a.secondaryInk())
+		if len(models) > 0 {
+			emptyState(locales.Text("没有匹配的模型"), locales.Text("清空上方搜索框可查看全部模型。"), a.secondaryInk())
+			return
+		}
+		emptyState(locales.Text("尚未配置对话模型"), locales.Text("点击“添加”创建第一个模型。"), a.secondaryInk())
 		return
 	}
 

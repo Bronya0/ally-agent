@@ -46,8 +46,10 @@ func (a *desktop) imageModelsSection() {
 	})
 	models := a.filteredImageModels(s)
 
-	if len(models) == 0 {
+	if len(s.config.Models) == 0 {
 		emptyState(locales.Text("尚未配置生图模型"), locales.Text("点击“添加”创建第一个生图模型。"), a.secondaryInk())
+	} else if len(models) == 0 {
+		emptyState(locales.Text("没有匹配的模型"), locales.Text("清空上方搜索框可查看全部模型。"), a.secondaryInk())
 	} else {
 		for _, m := range models {
 			m := m
@@ -88,7 +90,7 @@ func (a *desktop) filteredImageModels(s *imageModelsState) []backend.ImageModelC
 	var out []backend.ImageModelConfig
 	for _, m := range s.config.Models {
 		if query != "" {
-			haystack := strings.ToLower(m.ProviderName + " " + m.Model + " " + m.BaseURL)
+			haystack := strings.ToLower(m.ProviderName + " " + m.Model + " " + m.BaseURL + " " + m.Protocol + " " + imageProtocolLabel(m.Protocol))
 			if !strings.Contains(haystack, query) {
 				continue
 			}

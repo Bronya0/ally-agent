@@ -236,7 +236,7 @@ func (a *desktop) renderMCPServerList(data mcpListData) {
 		entry := data.doc.Servers[name]
 		status := statuses[name]
 		if query != "" {
-			haystack := strings.ToLower(name + " " + entry.Command + " " + entry.URL + " " + entry.Transport + " " + mcpToolNames(status))
+			haystack := strings.ToLower(name + " " + entry.Command + " " + entry.URL + " " + entry.Transport + " " + mcpToolNames(status) + " " + mcpTransportLabel(entry, status))
 			if !strings.Contains(haystack, query) {
 				continue
 			}

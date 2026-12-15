@@ -76,7 +76,19 @@ func TestTaskPopupFooterAndLogFollowServiceEvents(t *testing.T) {
 	if !tt.HasText("starting index") {
 		t.Fatal("the log did not open on the service's output")
 	}
-	update("stopped", "index complete")
+	update("running", "\x1b[0m \n")
+	assertActionDisabled(t, tt, "复制", true)
+	tt.SetClipboard("keep")
+	_ = tt.Click("复制")
+	if tt.Clipboard() != "keep" {
+		t.Fatal("empty output replaced clipboard contents")
+	}
+	update("stopped", "  \x1b[32mindex complete\x1b[0m\n")
+	assertActionDisabled(t, tt, "复制", false)
+	click("复制")
+	if tt.Clipboard() != "  index complete\n" {
+		t.Fatalf("unexpected copied log: %q", tt.Clipboard())
+	}
 	if !tt.HasText("index complete") || tt.HasText("starting index") {
 		t.Fatal("the open log did not update on a service event")
 	}

@@ -172,7 +172,7 @@ func TestMCPOverviewTracksServerStatusUpdates(t *testing.T) {
 }
 
 func TestMCPSearchFiltersMountedList(t *testing.T) {
-	a := &desktop{ready: true, prefs: defaultPrefs(), page: "mcp", mcpText: `{"mcpServers":{"atlas":{"command":"atlas"},"compass":{"command":"compass"}}}`}
+	a := &desktop{ready: true, prefs: defaultPrefs(), page: "mcp", mcpText: `{"mcpServers":{"atlas":{"command":"atlas"},"compass":{"url":"https://example.invalid/mcp"}}}`}
 	tt := ui.NewTester(a.view, 960, 620)
 	t.Cleanup(tt.Close)
 	if err := tt.Click("搜索 MCP"); err != nil {
@@ -187,6 +187,11 @@ func TestMCPSearchFiltersMountedList(t *testing.T) {
 	tt.Key(0, ui.KeyBackspace)
 	if !tt.HasExactText("atlas") || !tt.HasExactText("compass") {
 		t.Fatal("clearing search did not restore the server list")
+	}
+	a.mcpF.Search.Set("Streamable HTTP")
+	tt.Frame()
+	if !tt.HasExactText("compass") || tt.HasExactText("atlas") {
+		t.Fatal("search did not match the inferred HTTP transport")
 	}
 	a.mcpF.Search.Set("atlas")
 	tt.Frame()

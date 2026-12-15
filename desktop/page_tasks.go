@@ -405,7 +405,7 @@ func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.Sc
 				fieldNote(task.ID, a.secondaryInk())
 				ui.Spacer()
 				if task.LastSummary != "" || task.LastError != "" {
-					cardFlat(locales.Text("查看完整日志")).OnClick(func() { a.openTaskLog(task) })
+					cardFlat(locales.Text("查看运行结果")).OnClick(func() { a.openTaskLog(task) })
 				}
 				busy := d.deleteBusy[task.ID]
 				label := locales.Text("删除任务")
@@ -579,6 +579,10 @@ func (a *desktop) taskLogContent(serviceID string) {
 	c := ui.Current()
 	size := c.Size()
 	log := &a.tasksF.log
+	var text memoOf[string, string]
+	plainText := func() string {
+		return text.get(log.get().body, asciiStrip)
+	}
 	var scroll ui.Element
 	ui.Row().Style(style.Align(style.Center)).Children(func() {
 		ui.Text(func() string { return log.get().title }).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
@@ -591,8 +595,14 @@ func (a *desktop) taskLogContent(serviceID string) {
 				}
 			})
 		}
-		flat(locales.Text("复制")).OnClick(func() {
-			c.WriteClipboard(log.peek().body)
+		flat(locales.Text("复制")).Disabled(func() bool {
+			return strings.TrimSpace(plainText()) == ""
+		}).OnClick(func() {
+			body := plainText()
+			if strings.TrimSpace(body) == "" {
+				return
+			}
+			c.WriteClipboard(body)
 			c.Toast(locales.Text("已复制日志"))
 		})
 	})
@@ -612,8 +622,8 @@ func (a *desktop) taskLogContent(serviceID string) {
 		scroll.FollowEnd()
 	}
 	scroll.Children(func() {
-		ui.DynamicOn(func() string { return log.get().body }, func(body string) {
-			toolCodeLines(asciiStrip(body), "", a.secondaryInk())
+		ui.DynamicOn(plainText, func(body string) {
+			toolCodeLines(body, "", a.secondaryInk())
 		})
 	})
 	modalActions(func() {
