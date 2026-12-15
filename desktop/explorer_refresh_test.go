@@ -71,3 +71,18 @@ func TestExplorerRefreshRemovesDeletedBranchesAndResetsWorkspace(t *testing.T) {
 		t.Fatal("workspace switch retained another workspace's tree")
 	}
 }
+
+func TestExplorerFolderRefreshRetainsRowsUntilReplacement(t *testing.T) {
+	a := &desktop{}
+	a.prepareFileTree(t.TempDir())
+	a.applyFileTreeEntries("", []backend.FileEntry{{Path: "src", Dir: true}})
+	a.applyFileTreeEntries("src", []backend.FileEntry{{Path: "src/old.go"}})
+	a.refreshFolder("src")
+	if kids := a.fileTreeKids("src"); len(kids) != 1 || kids[0] != "src/old.go" {
+		t.Fatalf("rows while refreshing: %v", kids)
+	}
+	a.applyFileTreeEntries("src", nil)
+	if kids, loaded := a.fileIndex.kids["src"]; !loaded || len(kids) != 0 {
+		t.Fatalf("empty directory not published: %v", kids)
+	}
+}

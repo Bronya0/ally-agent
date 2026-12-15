@@ -151,7 +151,7 @@ var commandEnvironmentState struct {
 // commandBaseEnv returns the memoized process environment every child-process
 // environment is derived from, **before** proxy settings are applied: os.Environ
 // with the login shell's PATH entries merged in, plus the discovered ripgrep
-// directory. Command shells and background services build on the bundled-rg
+// directory. Command shells and background services build on the bundled-tools
 // variant (commandToolEnvironment); MCP stdio filters this slice directly. The
 // probe is memoized process-wide so every child process does not rerun user
 // startup files.
@@ -176,14 +176,16 @@ func commandBaseEnv() []string {
 			}
 		}
 		executable, _ := os.Executable()
-		commandEnvironmentState.toolEnv = preferBundledRipgrep(commandEnvironmentState.env, executable)
+		commandEnvironmentState.toolEnv = preferBundledSearchTools(commandEnvironmentState.env, executable)
 	})
 	return commandEnvironmentState.env
 }
 
-func preferBundledRipgrep(base []string, executable string) []string {
-	if bundled, err := grep.FindBundled(executable); err == nil {
-		return addCommandToolPath(base, filepath.Dir(bundled), goruntime.GOOS, true)
+func preferBundledSearchTools(base []string, executable string) []string {
+	for _, name := range []string{"rg", "fd"} {
+		if bundled, err := grep.FindBundled(executable, name); err == nil {
+			return addCommandToolPath(base, filepath.Dir(bundled), goruntime.GOOS, true)
+		}
 	}
 	return base
 }
@@ -225,9 +227,8 @@ func addCommandToolPath(base []string, directory, platform string, first bool) [
 	return replaceEnvironmentValue(base, key, strings.Join(entries, separator))
 }
 
-// commandToolEnvironment applies the current proxy and puts the bundled rg
-// first on PATH. Command shells and background services share it so both
-// resolve the same ripgrep version.
+// commandToolEnvironment applies the current proxy and puts bundled rg and fd
+// first on PATH for command shells and background services.
 func commandToolEnvironment(cfg ConfigState) []string {
 	_ = commandBaseEnv()
 	return proxyEnvironment(cfg, commandEnvironmentState.toolEnv)

@@ -785,6 +785,17 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 		}
 	}
 	result := toolResult(m)
+	if name == "remote_transfer" && !isMCP {
+		if state == "running" && m["transferTotal"] != nil {
+			total := int64(num(m, "transferTotal"))
+			done := min(int64(num(m, "transferBytes")), total)
+			// The last write can still fail during close or atomic replacement.
+			percent := min(99, int(100*float64(done)/float64(max(1, total))))
+			summary = fmt.Sprintf("%d%% · %s / %s · %s", percent, fmtBytes(done), fmtBytes(total), summary)
+		} else if state == "success" && result["totalBytes"] != nil {
+			summary += " · 100% · " + fmtBytes(int64(num(result, "totalBytes")))
+		}
+	}
 	if name == "delete" || name == "remote_delete_path" {
 		if counted := deleteBatchSummary(result); counted != "" {
 			summary = counted

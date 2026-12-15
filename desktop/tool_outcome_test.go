@@ -125,3 +125,21 @@ func TestPartialTransferKeepsItsFileTable(t *testing.T) {
 		t.Fatalf("the partial transfer lost its table: %v", tt.Texts())
 	}
 }
+
+func TestTransferProgressKeepsCallAndResult(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	conv := &conversation{ID: "progress"}
+	const args = `{"alias":"dev","action":"download","files":[{"localPath":"a","remotePath":"/a"}]}`
+	a.applyToolEvent(conv, "tool:start", map[string]any{"toolCallId": "one", "name": "remote_transfer", "args": args})
+	update := map[string]any{"toolCallId": "one", "name": "remote_transfer", "transferBytes": int64(512), "transferTotal": int64(1024)}
+	a.applyToolEvent(conv, "tool:update", update)
+	m := conv.Messages[0]
+	if len(conv.Messages) != 1 || str(m, "args") != args || num(m, "transferBytes") != 512 || num(m, "transferTotal") != 1024 || toolState(m) != "running" {
+		t.Fatalf("progress: %+v", conv.Messages)
+	}
+	a.applyToolEvent(conv, "tool:result", map[string]any{"toolCallId": "one", "name": "remote_transfer", "result": map[string]any{"ok": true, "data": map[string]any{"totalBytes": 1024}}})
+	a.applyToolEvent(conv, "tool:update", update)
+	if toolState(m) != "success" || num(toolResult(m), "totalBytes") != 1024 {
+		t.Fatalf("completion: %+v", m)
+	}
+}

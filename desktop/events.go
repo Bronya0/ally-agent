@@ -476,7 +476,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		}
 		t.refreshTranscriptTool(index, previousOwner)
 	}()
-	for _, k := range []string{"name", "args", "result", "error", "errorCode", "outcome", "durationMs", "mcpServer", "mcpTool", "purposeField", "argsStreaming"} {
+	for _, k := range []string{"name", "args", "result", "error", "errorCode", "outcome", "durationMs", "mcpServer", "mcpTool", "purposeField", "argsStreaming", "transferBytes", "transferTotal"} {
 		if v, ok := p[k]; ok {
 			if k == "args" {
 				delete(m, "createPreviewTrimmed")

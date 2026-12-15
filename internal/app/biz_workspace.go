@@ -681,7 +681,7 @@ func (a *App) buildWorkspacePathIndex(root string) (*workspacePathIndex, error) 
 	ctx, cancel := context.WithTimeout(baseCtx, workspacePathIndexBuildTimeout)
 	defer cancel()
 	builder := newWorkspacePathIndexBuilder()
-	source, truncated, err := workspacePathFilesWithRipgrep(ctx, root, builder.addFile)
+	source, truncated, err := workspacePathFiles(ctx, root, builder.addFile)
 	if err != nil && ctx.Err() == nil {
 		builder = newWorkspacePathIndexBuilder()
 		source, truncated, err = workspacePathFilesWithWalkDir(ctx, root, builder.addFile)
@@ -769,7 +769,26 @@ func (b *workspacePathIndexBuilder) add(rel string, dir bool) bool {
 	return true
 }
 
-func workspacePathFilesWithRipgrep(ctx context.Context, root string, add func(string) bool) (string, bool, error) {
+var bundledFD = func() string {
+	exe, _ := os.Executable()
+	fd, _ := grep.FindBundled(exe, "fd")
+	return fd
+}
+
+func workspaceFDArgs() []string {
+	return []string{"--hidden", "--type", "f", "--type", "l", "--print0", "--strip-cwd-prefix=always", "--color", "never", "--threads", "2"}
+}
+
+func workspacePathFiles(ctx context.Context, root string, add func(string) bool) (string, bool, error) {
+	if fd := bundledFD(); fd != "" {
+		args := workspaceFDArgs()
+		args = append(args, "--exclude", ".git")
+		for _, dir := range workspacePathIndexIgnoredDirs() {
+			args = append(args, "--exclude", dir+"/")
+		}
+		return streamWorkspacePaths(ctx, root, "fd", fd, args, add)
+	}
+
 	args := []string{"--files", "--hidden", "-g", "!.git", "-g", "!.git/**"}
 	for _, dir := range workspacePathIndexIgnoredDirs() {
 		args = append(args, "-g", "!"+dir+"/**", "-g", "!**/"+dir+"/**")
@@ -784,10 +803,14 @@ func streamWorkspacePathsWithRipgrep(ctx context.Context, root string, args []st
 	if err != nil {
 		return "", false, grep.MissingError()
 	}
+	args = append(args, "--null", "--no-config", "--threads", "2")
+	return streamWorkspacePaths(ctx, root, "rg", rgPath, args, add)
+}
+
+func streamWorkspacePaths(ctx context.Context, root, tool, binary string, args []string, add func(string) bool) (string, bool, error) {
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	args = append(args, "--null", "--no-config", "--threads", "2")
-	cmd := exec.CommandContext(runCtx, rgPath, args...)
+	cmd := exec.CommandContext(runCtx, binary, args...)
 	cmd.Dir = root
 	hideCommandWindow(cmd)
 	stdout, err := cmd.StdoutPipe()
@@ -825,22 +848,22 @@ func streamWorkspacePathsWithRipgrep(ctx context.Context, root string, args []st
 	}
 	waitErr := cmd.Wait()
 	if ctx.Err() != nil {
-		return "rg", true, ctx.Err()
+		return tool, true, ctx.Err()
 	}
 	if scanErr != nil && !truncated {
 		return "", truncated, scanErr
 	}
-	if exit, ok := waitErr.(*exec.ExitError); ok && exit.ExitCode() == 1 && stderr.String() == "" {
+	if exit, ok := waitErr.(*exec.ExitError); ok && tool == "rg" && exit.ExitCode() == 1 && stderr.String() == "" {
 		waitErr = nil // rg reports an empty directory with exit status 1.
 	}
 	if waitErr != nil && !truncated {
 		msg := strings.TrimSpace(stderr.String())
 		if msg != "" {
-			return "", truncated, fmt.Errorf("rg --files failed: %s", msg)
+			return "", truncated, fmt.Errorf("%s failed: %s", tool, msg)
 		}
 		return "", truncated, waitErr
 	}
-	return "rg", truncated, nil
+	return tool, truncated, nil
 }
 
 func workspacePathFilesWithWalkDir(ctx context.Context, root string, add func(string) bool) (string, bool, error) {

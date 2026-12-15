@@ -87,7 +87,7 @@ const (
 		" Scope searches with relative paths from the command's working directory. Use -n --heading to show matching lines with line numbers and one path header per file. Omit both flags when only listing paths."
 	// ContentSearchGuidance also supplies the runtime rejection's next step.
 	ContentSearchGuidance = ContentSearchRule +
-		" Limit searches to relevant paths, including tests when needed. Use --files to list candidates and -g for path globs. To filter by path name, pipe the file list into rg -i -F -- 'keyword'; it inherits whatever --files already respected." +
+		" Limit searches to relevant paths, including tests when needed. Use --files to list candidates and -g for path globs." +
 		" Quote patterns and put -- before them. Use -F for literal text, -i to ignore case, -C for surrounding context, and -l to list only paths with matches." +
 		" Combine related patterns with regex alternation or repeated -e. Use --count-matches for occurrence counts. Narrow paths or patterns if output is truncated; -m limits matching lines per file, not globally." +
 		" An rg exit code of 1 means no matches, not an error. In a sequence, do not let it skip checks that do not depend on a match."

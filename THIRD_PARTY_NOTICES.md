@@ -18,6 +18,10 @@ Character images are preserved from the original Ally frontend. Each character's
 
 Official ripgrep release archives are retained under `tools/ripgrep/`. Copyright (c) 2015 Andrew Gallant. Ripgrep is available under the MIT License or the Unlicense; both texts are retained in `third_party/ripgrep/`. See `tools/ripgrep/README.md` for archive provenance.
 
+## fd
+
+Copyright (c) 2017-present The fd developers. The official archives in `tools/fd/` are available under the MIT License or Apache License 2.0. Both license texts are included in `third_party/fd/`. See `tools/fd/README.md` for the release and checksums.
+
 ## Inter fonts and HTML preview charts
 
 Inter weights 400/500/600/700 are preserved from the original frontend and converted from WOFF2 to TrueType for native font registration. Copyright 2016 The Inter Project Authors. Distributed under SIL Open Font License 1.1; see `resources/fonts/LICENSE.txt` and `resources/fonts/NOTICE.txt`.

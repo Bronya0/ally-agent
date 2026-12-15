@@ -25,7 +25,7 @@ Ally Agent는 Go와 [MyGo](https://github.com/egoist/mygo)로 만든 가벼운 �
 
 ### 로컬 코딩과 원격 개발
 
-- 프로젝트 파일 읽기, 검색, 생성, 편집, 삭제. 작업 공간 경계, 텍스트 일치 확인, 원자적 쓰기으로 쓰기를 보호합니다. ripgrep가 패키지에 포함되어 별도 설치가 필요 없습니다.
+- 프로젝트 파일 읽기, 검색, 생성, 편집, 삭제. 작업 공간 경계, 텍스트 일치 확인, 원자적 쓰기으로 쓰기를 보호합니다. ripgrep와 fd가 패키지에 포함되어 별도 설치가 필요 없습니다.
 - 채팅에서 시각적 Diff, 여러 파일의 변경, 명령 출력, 도구 오류를 확인하고 네이티브 파일 탐색기와 편집기를 사용할 수 있습니다.
 - 승인된 SSH 노드에서 원격 파일을 읽고 쓰며 명령을 실행하고, 로컬과 원격 사이에 파일이나 디렉터리를 전송합니다. 로컬 SSH 설정·Agent, 개인 키, 비밀번호 인증을 지원합니다.
 - 여러 작업 공간과 대화를 관리하고 복잡한 작업을 병렬 하위 에이전트에 맡깁니다. 단계, 도구 활동, Token 사용량, 결과를 실시간으로 확인합니다.
@@ -113,7 +113,7 @@ Go 1.27.3과 Python 3.9+가 필요합니다. UI는 [MyGo](https://github.com/ego
 
 | 플랫폼 | 스크립트 | 결과물 |
 | --- | --- | --- |
-| Windows | `scripts/build.bat` | `dist/ally-native.exe`, `dist/tools/rg.exe` |
+| Windows | `scripts/build.bat` | `dist/ally-native.exe`, `dist/tools/rg.exe`, `dist/tools/fd.exe` |
 | macOS | `scripts/build.command` | 현재 아키텍처용 `dist/Ally.app` |
 
 저장소 루트에서 실행:

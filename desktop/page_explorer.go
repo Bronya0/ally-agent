@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -667,7 +668,8 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 	}
 
 	row := ui.Row().Style(s.Width(s.Fill), s.Height(23), s.Gap(t.Space(0.5)), s.Align(s.Center),
-		s.PaddingStart(t.Space(1+4*float32(node.depth))), s.PaddingEnd(t.Space(2)), s.Radius(t.Radius))
+		s.PaddingStart(t.Space(1+4*float32(node.depth))), s.PaddingEnd(t.Space(2)), s.Radius(t.Radius),
+		s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), uikit.ColorTransition())
 	uikit.Tooltip(row, path)
 	// The arrow keeps the muted ink of every other row: the chosen row is
 	// only tinted, so there is no accent for the accent text to sit on.
@@ -990,18 +992,37 @@ func (a *desktop) toggleFolder(path string) {
 // the same workspace. Collapsed listings are invalidated for their next open.
 func (a *desktop) prepareFileTree(root string) {
 	a.selectFileTree(root)
+	before := len(a.fileChildren)
 	for path := range a.fileChildren {
 		if !a.expandedFiles().Has(path) {
 			delete(a.fileChildren, path)
 		}
 	}
 	a.fileLoading = map[string]bool{}
-	a.reindexFileTree()
+	if len(a.fileChildren) != before {
+		a.reindexFileTree()
+	}
 }
 
 // applyFileTreeEntries refreshes expanded descendants lazily, using the current
 // disclosure state so a user collapse during an in-flight refresh is respected.
 func (a *desktop) applyFileTreeEntries(parent string, entries []backend.FileEntry) {
+	previous, loaded := a.fileChildren[parent]
+	if parent == "" {
+		previous, loaded = a.files, true
+	}
+	if loaded && slices.Equal(previous, entries) {
+		// An unchanged parent can still contain a changed, expanded subdirectory.
+		for _, entry := range entries {
+			if entry.Dir {
+				path := strings.ReplaceAll(entry.Path, "\\", "/")
+				if a.fileBranchOpen(path) {
+					a.loadFolderChildren(path)
+				}
+			}
+		}
+		return
+	}
 	prefix := ""
 	if parent != "" {
 		prefix = parent + "/"
@@ -1065,12 +1086,8 @@ func (a *desktop) refreshFolder(path string) {
 		a.refreshFiles()
 		return
 	}
-	if a.fileChildren == nil {
-		a.fileChildren = map[string][]backend.FileEntry{}
-	}
+	// Keep the current rows visible while the replacement listing is in flight.
 	a.expandedFiles().Add(path)
-	delete(a.fileChildren, path)
-	a.reindexFileTree()
 	a.loadFolderChildren(path, true)
 }
 

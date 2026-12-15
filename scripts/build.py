@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / 'dist'
 RELEASE = DIST / 'release'
 WINRES = 'github.com/tc-hib/go-winres@v0.3.3'
-RG_TARGETS = {
+TOOLS = {'rg': 'ripgrep', 'fd': 'fd'}
+TOOL_TARGETS = {
     ('windows', 'amd64'): 'x86_64-pc-windows-msvc.zip',
     ('windows', 'arm64'): 'aarch64-pc-windows-msvc.zip',
     ('linux', 'amd64'): 'x86_64-unknown-linux-musl.tar.gz',
@@ -70,24 +71,25 @@ def bundled_release_notes(config, release=False):
         path.write_bytes(original)
 
 
-def ripgrep(goos, arch, destination):
+def extract_tool(tool, goos, arch, destination):
     """Extract the vendored binary without Node, network or host-specific tar."""
-    matches = list((ROOT / 'tools/ripgrep').glob('ripgrep-*-' + RG_TARGETS[(goos, arch)]))
+    project = TOOLS[tool]
+    matches = list((ROOT / 'tools' / project).glob(project + '-*-' + TOOL_TARGETS[(goos, arch)]))
     if len(matches) != 1:
-        raise RuntimeError('Expected one ripgrep archive for ' + goos + '/' + arch)
+        raise RuntimeError(f'Expected one {project} archive for ' + goos + '/' + arch)
     archive = matches[0]
-    binary = 'rg.exe' if goos == 'windows' else 'rg'
+    binary = tool + '.exe' if goos == 'windows' else tool
     if archive.suffix == '.zip':
         with zipfile.ZipFile(archive) as z:
             names = [n for n in z.namelist() if n.endswith('/' + binary)]
             if len(names) != 1:
-                raise RuntimeError('Missing/ambiguous rg in ' + str(archive))
+                raise RuntimeError(f'Missing/ambiguous {tool} in ' + str(archive))
             data = z.read(names[0])
     else:
         with tarfile.open(archive) as t:
             members = [m for m in t.getmembers() if m.isfile() and m.name.endswith('/' + binary)]
             if len(members) != 1:
-                raise RuntimeError('Missing/ambiguous rg in ' + str(archive))
+                raise RuntimeError(f'Missing/ambiguous {tool} in ' + str(archive))
             data = t.extractfile(members[0]).read()
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(data)
@@ -98,7 +100,8 @@ def legal_files(destination):
     destination.mkdir(parents=True, exist_ok=True)
     for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md'):
         shutil.copy2(ROOT / name, destination / name)
-    shutil.copytree(ROOT / 'third_party/ripgrep', destination / 'third_party/ripgrep', dirs_exist_ok=True)
+    for project in TOOLS.values():
+        shutil.copytree(ROOT / 'third_party' / project, destination / 'third_party' / project, dirs_exist_ok=True)
 
 
 def compile_binary(config, goos, arch, destination, build_time=''):
@@ -140,14 +143,15 @@ def release_tag(config):
 
 def verify_archive(archive, goos, arch=None):
     required = {'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md',
-                'third_party/ripgrep/LICENSE-MIT', 'third_party/ripgrep/UNLICENSE'}
+                'third_party/ripgrep/LICENSE-MIT', 'third_party/ripgrep/UNLICENSE',
+                'third_party/fd/LICENSE-MIT', 'third_party/fd/LICENSE-APACHE'}
     if goos == 'windows':
-        required |= {'Ally.exe', 'tools/rg.exe'}
+        required |= {'Ally.exe', 'tools/rg.exe', 'tools/fd.exe'}
         with zipfile.ZipFile(archive) as z:
             names = set(z.namelist())
             if not required <= names or any('-setup-' in n for n in names) or z.testzip():
                 raise RuntimeError('Invalid Windows portable ZIP: ' + str(archive))
-            for name in ('Ally.exe', 'tools/rg.exe'):
+            for name in ('Ally.exe', 'tools/rg.exe', 'tools/fd.exe'):
                 data = z.read(name)
                 if len(data) < 64 or not data.startswith(b'MZ'):
                     raise RuntimeError('Not a Windows executable: ' + name)
@@ -158,7 +162,7 @@ def verify_archive(archive, goos, arch=None):
                 if arch and machine != {'amd64': 0x8664, 'arm64': 0xaa64}[arch]:
                     raise RuntimeError('Wrong Windows architecture for ' + name + ': ' + hex(machine))
     else:
-        required |= {'Ally', 'tools/rg'}
+        required |= {'Ally', 'tools/rg', 'tools/fd'}
         with tarfile.open(archive) as t:
             roots = {m.name.split('/')[0] for m in t.getmembers()}
             if len(roots) != 1:
@@ -167,7 +171,7 @@ def verify_archive(archive, goos, arch=None):
             names = {m.name for m in t.getmembers()}
             if not {root + '/' + name for name in required} <= names:
                 raise RuntimeError('Incomplete Linux archive: ' + str(archive))
-            for name in ('Ally', 'tools/rg'):
+            for name in ('Ally', 'tools/rg', 'tools/fd'):
                 member = t.getmember(root + '/' + name)
                 if not member.mode & 0o111 or t.extractfile(member).read(4) != bytes([127, 69, 76, 70]):
                     raise RuntimeError('Invalid executable or missing execute bits: ' + name)
@@ -218,12 +222,15 @@ def windows_arch(config, arch, exe_only=False, build_time=''):
         stage = Path(work)
         exe = stage / 'Ally.exe'
         compile_binary(config, 'windows', arch, exe, build_time)
-        ripgrep('windows', arch, stage / 'tools/rg.exe')
+        for tool in TOOLS:
+            extract_tool(tool, 'windows', arch, stage / 'tools' / (tool + '.exe'))
         if exe_only:
             target = DIST / 'ally-native.exe'
             aside = place_build(exe, target)
             (DIST / 'tools').mkdir(exist_ok=True)
-            place_build(stage / 'tools/rg.exe', DIST / 'tools/rg.exe')
+            for tool in TOOLS:
+                path = Path('tools') / (tool + '.exe')
+                place_build(stage / path, DIST / path)
             print('Built:', target, flush=True)
             if aside:
                 print('The previous build was running; it still is as:', aside, flush=True)
@@ -243,11 +250,12 @@ def linux(config):
         with tempfile.TemporaryDirectory(prefix='ally-linux-', dir=DIST) as work:
             stage = Path(work) / name
             compile_binary(config, 'linux', arch, stage / 'Ally')
-            ripgrep('linux', arch, stage / 'tools/rg')
+            for tool in TOOLS:
+                extract_tool(tool, 'linux', arch, stage / 'tools' / tool)
             legal_files(stage)
             with tarfile.open(RELEASE / (name + '.tar.gz'), 'w:gz') as t:
                 def archive_mode(member):
-                    executable = member.name in (name + '/Ally', name + '/tools/rg')
+                    executable = member.name in (name + '/Ally', name + '/tools/rg', name + '/tools/fd')
                     member.mode = 0o755 if member.isdir() or executable else 0o644
                     return member
                 t.add(stage, arcname=name, filter=archive_mode)
@@ -266,16 +274,18 @@ def macos(config):
     run('go', 'tool', 'mygo', 'build', '-platform', 'darwin/universal', '-skip-dmg',
         '-skip-notarize', '-sign', '-', '-o', 'dist/native', env=build_env())
     app = DIST / 'native/darwin-universal' / (config['name'] + '.app')
-    rg = app / 'Contents/MacOS/tools/rg'
     with tempfile.TemporaryDirectory(prefix='ally-macos-', dir=DIST) as work:
         work = Path(work)
-        for arch in ('amd64', 'arm64'):
-            ripgrep('darwin', arch, work / arch)
-        rg.parent.mkdir(parents=True, exist_ok=True)
-        run('lipo', '-create', work / 'amd64', work / 'arm64', '-output', rg)
-        rg.chmod(0o755)
+        tools = app / 'Contents/MacOS/tools'
+        tools.mkdir(parents=True, exist_ok=True)
+        for tool in TOOLS:
+            for arch in ('amd64', 'arm64'):
+                extract_tool(tool, 'darwin', arch, work / arch / tool)
+            binary = tools / tool
+            run('lipo', '-create', work / 'amd64' / tool, work / 'arm64' / tool, '-output', binary)
+            binary.chmod(0o755)
+            verify_universal(binary)
         legal_files(app / 'Contents/Resources')
-        verify_universal(rg)
         verify_universal(app / 'Contents/MacOS' / config['name'])
         for name, arch in (('universal', None), ('amd64', 'x86_64'), ('arm64', 'arm64')):
             variant_root = work / ('package-' + name)
@@ -283,9 +293,9 @@ def macos(config):
             variant = variant_root / app.name
             shutil.copytree(app, variant, symlinks=True)
             executable = variant / 'Contents/MacOS' / config['name']
-            variant_rg = variant / 'Contents/MacOS/tools/rg'
+            variant_tools = [variant / 'Contents/MacOS/tools' / tool for tool in TOOLS]
             if arch:
-                for binary in (executable, variant_rg):
+                for binary in (executable, *variant_tools):
                     thin = variant_root / (binary.name + '.thin')
                     run('lipo', binary, '-thin', arch, '-output', thin)
                     thin.chmod(0o755)
@@ -295,8 +305,10 @@ def macos(config):
                         raise RuntimeError('Incorrect architecture in ' + str(binary) + ': ' + str(actual))
             else:
                 verify_universal(executable)
-                verify_universal(variant_rg)
-            run('codesign', '--force', '--sign', '-', '--timestamp=none', variant_rg)
+            for binary in variant_tools:
+                if not arch:
+                    verify_universal(binary)
+                run('codesign', '--force', '--sign', '-', '--timestamp=none', binary)
             run('codesign', '--force', '--deep', '--sign', '-', '--timestamp=none', variant)
             run('codesign', '--verify', '--deep', '--strict', variant)
             dmg_root = variant_root / 'dmg-root'
@@ -328,10 +340,11 @@ def macos_app(config, build_time=''):
             '-skip-dmg', '-skip-notarize', '-sign', '-', '-o', stage,
             env=build_env(extra_ldflags=extra_ldflags))
         app = stage / ('darwin-' + arch) / (config['name'] + '.app')
-        rg = app / 'Contents/MacOS/tools/rg'
-        ripgrep('darwin', arch, rg)
         legal_files(app / 'Contents/Resources')
-        run('codesign', '--force', '--sign', '-', '--timestamp=none', rg)
+        for tool in TOOLS:
+            binary = app / 'Contents/MacOS/tools' / tool
+            extract_tool(tool, 'darwin', arch, binary)
+            run('codesign', '--force', '--sign', '-', '--timestamp=none', binary)
         run('codesign', '--force', '--deep', '--sign', '-', '--timestamp=none', app)
         run('codesign', '--verify', '--deep', '--strict', app)
         target = DIST / (config['name'] + '.app')
