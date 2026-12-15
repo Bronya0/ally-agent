@@ -354,6 +354,86 @@ func TestLineNumberPrefixesAreDroppedOnlyWhenTheSnippetIsUnique(t *testing.T) {
 	}
 }
 
+func TestNoMatchReportsUniqueContextLine(t *testing.T) {
+	content := strings.Join([]string{
+		"header",
+		"\tcommonStep()",
+		"\tcommonStep()",
+		"\tconst distinctiveMarker = \"keep\"",
+		"tail",
+	}, "\n") + "\n"
+	oldText := "  commonStep()\n  const distinctiveMarker = \"keep\"\n  staleTail()"
+	result, _, err := ApplyBatchTextChanges(content, []TextChange{{OldText: oldText, NewText: "replacement"}})
+	if toolerrors.Code(err) != "E_NO_MATCH" {
+		t.Fatalf("code = %q, err = %v", toolerrors.Code(err), err)
+	}
+	if result != nil {
+		t.Fatal("failed edit must not return content")
+	}
+	for _, want := range []string{"line 4", "```", "\tconst distinctiveMarker = \"keep\"", "No changes were applied"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q does not contain %q", err, want)
+		}
+	}
+}
+
+func TestNoMatchTruncatesLongContextLineSafely(t *testing.T) {
+	line := "uniqueTargetPrefix" + strings.Repeat("界", 400) + "uniqueTargetSuffix"
+	content := "header\n\t" + line + "\n"
+	oldText := "  " + line + "\n  missingTail()"
+	_, _, err := ApplyBatchTextChanges(content, []TextChange{{OldText: oldText, NewText: "replacement"}})
+	if toolerrors.Code(err) != "E_NO_MATCH" {
+		t.Fatalf("code = %q, err = %v", toolerrors.Code(err), err)
+	}
+	message := err.Error()
+	if !utf8.ValidString(message) {
+		t.Fatalf("truncated diagnostic is not valid UTF-8: %q", message)
+	}
+	for _, want := range []string{"line 2", "truncated", "…", "```"} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("error %q does not contain %q", message, want)
+		}
+	}
+	if strings.Contains(message, "uniqueTargetSuffix") {
+		t.Fatalf("truncated diagnostic returned the whole long line: %q", message)
+	}
+	if len(message) > 2*1024 {
+		t.Fatalf("diagnostic grew too large: %d bytes", len(message))
+	}
+}
+
+func TestNoMatchDoesNotHintAmbiguousOrTrivialContextLines(t *testing.T) {
+	for _, tc := range []struct {
+		name, content, oldText string
+	}{
+		{
+			name:    "ambiguous lines",
+			content: "header\n\tdupAnchor()\n\tdupAnchor()\n",
+			oldText: "  dupAnchor()\n  missingTail()",
+		},
+		{
+			name:    "trivial punctuation",
+			content: "{\n}\n}\n",
+			oldText: "  }\n  )",
+		},
+		{
+			name:    "single line",
+			content: "func uniqueTarget() {}\n",
+			oldText: "uniqueTargetMISSING",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := ApplyBatchTextChanges(tc.content, []TextChange{{OldText: tc.oldText, NewText: "replacement"}})
+			if toolerrors.Code(err) != "E_NO_MATCH" {
+				t.Fatalf("code = %q, err = %v", toolerrors.Code(err), err)
+			}
+			if strings.Contains(err.Error(), "unique context line") {
+				t.Fatalf("unexpected context hint: %v", err)
+			}
+		})
+	}
+}
+
 func BenchmarkReplaceAllMillionMatches(b *testing.B) {
 	content := strings.Repeat("a\n", 1000000)
 	changes := []TextChange{{OldText: "a", NewText: "b", ReplaceAll: true}}

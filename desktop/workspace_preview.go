@@ -351,6 +351,15 @@ func documentWantsDarkOnly(document *xhtml.Node) bool {
 	return dark && !light
 }
 
+func retitleSVGPreview(document, oldName, newName string) string {
+	oldTitle := "<title>" + html.EscapeString(oldName) + "</title>"
+	newTitle := "<title>" + html.EscapeString(newName) + "</title>"
+	if oldTitle == newTitle {
+		return document
+	}
+	return strings.Replace(document, oldTitle, newTitle, 1)
+}
+
 func svgPreviewHTML(name, source string) (string, error) {
 	if len(source) > maxMarkupPreviewBytes {
 		return "", fmt.Errorf("%s", locales.Text("SVG 预览超过 2 MB 限制"))

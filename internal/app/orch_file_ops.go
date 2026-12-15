@@ -409,7 +409,7 @@ func copyDroppedTree(srcDir, dstDir string) error {
 		}
 		target := filepath.Join(dstDir, rel)
 		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
+			return os.Mkdir(target, 0o755)
 		}
 		info, err := d.Info()
 		if err != nil {

@@ -1708,6 +1708,10 @@ func (a *desktop) saveWorkspaceFile(root string, file *workspaceFile) {
 	if file == nil || file.Editor == nil || file.Editor.Buffer == nil || workspaceFileKindForPath(file.Path).isPreviewOnly() || file.Saving || !file.Editor.Buffer.Modified() {
 		return
 	}
+	if cut := a.filesF.Moving; cut != nil && sameWorkspace(root, cut.root) && workspacePathContains(cut.path, file.Path) {
+		a.notify(locales.Text("文件正在移动，请稍后保存"))
+		return
+	}
 	text := file.Editor.Buffer.String()
 	file.Saving = true
 	req := backend.SaveWorkspaceFileRequest{Workspace: root, Path: file.Path, Version: file.Version, Content: text}

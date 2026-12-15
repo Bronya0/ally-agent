@@ -80,3 +80,60 @@ func TestCopyDroppedDirectoryResolvesParentAliasesBeforeSelfCheck(t *testing.T) 
 		t.Fatalf("copied data changed: %q %v", data, err)
 	}
 }
+
+func TestExplorerMoveGuardsAndConflicts(t *testing.T) {
+	a := newApiTestApp(t)
+	root := t.TempDir()
+	for _, name := range []string{"src/sub", "dest"} {
+		if err := os.MkdirAll(filepath.Join(root, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{".", "../outside", root} {
+		if _, err := a.PrepareExplorerCut(root, name); err == nil {
+			t.Fatalf("allowed %q", name)
+		}
+	}
+	dir, err := a.PrepareExplorerCut(root, "src")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"../outside", "src", "src/sub", root} {
+		if _, err := a.MoveExplorerEntry(dir, target, nil); err == nil {
+			t.Fatalf("accepted %q", target)
+		}
+	}
+	if got, err := a.MoveExplorerEntry(dir, "", nil); err != nil || got != "src" {
+		t.Fatalf("same parent: %q %v", got, err)
+	}
+	write := func(rel, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, rel), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/a.txt", "original")
+	write("dest/a.txt", "existing")
+	cut, err := a.PrepareExplorerCut(root, "src/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := renameExplorerExclusive(filepath.Join(root, "src/a.txt"), filepath.Join(root, "dest/a.txt")); err == nil {
+		t.Fatal("overwrote destination")
+	}
+	if _, err := a.MoveExplorerEntry(cut, "dest", []string{"dest/a (2).txt"}); err == nil {
+		t.Fatal("replaced open buffer")
+	}
+	if got, err := a.MoveExplorerEntry(cut, "dest", nil); err != nil || got != "dest/a (2).txt" {
+		t.Fatalf("move: %q %v", got, err)
+	}
+	write("src/a.txt", "replacement")
+	if _, err := a.MoveExplorerEntry(cut, "dest", nil); err == nil {
+		t.Fatal("moved replacement")
+	}
+	for name, want := range map[string]string{"dest/a.txt": "existing", "dest/a (2).txt": "original", "src/a.txt": "replacement"} {
+		if got, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(got) != want {
+			t.Fatalf("%s: %q %v", name, got, err)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	backend "ally-dev/internal/app"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,16 +58,15 @@ func TestExplorerCopyFileClipboard(t *testing.T) {
 	if err := tt.RightClick("folder"); err != nil {
 		t.Fatal(err)
 	}
-	if _, exists := tt.Find("复制文件"); exists {
-		t.Fatal("directory exposes file-copy action")
+	if err := tt.Click("复制文件夹"); err != nil {
+		t.Fatal(err)
 	}
-	tt.Key(0, ui.KeyEscape)
+	want = filepath.Join(root, "folder")
+	assertFiles()
 	tt.Key(0, ui.KeyLeft)
-	tt.SetClipboard("keep directory clipboard unchanged")
+	tt.SetClipboard("old text")
 	tt.Key(ui.Cmd, ui.KeyC)
-	if tt.Clipboard() != "keep directory clipboard unchanged" {
-		t.Fatal("Ctrl+C copied a directory")
-	}
+	assertFiles()
 }
 
 func TestExplorerPasteFileDestinations(t *testing.T) {
@@ -88,8 +88,11 @@ func TestExplorerPasteFileDestinations(t *testing.T) {
 			if err := os.WriteFile(source, []byte("clipboard payload"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			directory := filepath.Join(external, "ignored-directory")
+			directory := filepath.Join(external, "incoming-folder")
 			if err := os.Mkdir(directory, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(directory, "nested.txt"), []byte("child"), 0600); err != nil {
 				t.Fatal(err)
 			}
 			a := &desktop{
@@ -149,9 +152,138 @@ func TestExplorerPasteFileDestinations(t *testing.T) {
 			if _, err := core.CopyFilesIntoWorkspace(backend.CopyFilesIntoWorkspaceRequest{Workspace: root}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := os.Stat(filepath.Join(root, target, filepath.Base(directory))); !os.IsNotExist(err) {
-				t.Fatal("clipboard paste copied a directory")
+			if got, err := os.ReadFile(filepath.Join(root, target, filepath.Base(directory), "nested.txt")); err != nil || string(got) != "child" {
+				t.Fatalf("pasted folder contents = %q, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestExplorerCutMoveFolder(t *testing.T) {
+	home, root := t.TempDir(), t.TempDir()
+	for _, key := range []string{"ALLY_DATA_DIR", "HOME", "USERPROFILE"} {
+		t.Setenv(key, home)
+	}
+	for _, name := range []string{"folder", "target/folder", "copyTarget"} {
+		if err := os.MkdirAll(filepath.Join(root, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := "folder/note.txt"
+	if err := os.WriteFile(filepath.Join(root, old), []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := &desktop{core: backend.NewApp(), tabs: []*conversation{{Workspace: root}}, files: []backend.FileEntry{{Name: "folder", Path: "folder", Dir: true}, {Name: "copyTarget", Path: "copyTarget", Dir: true}, {Name: "target", Path: "target", Dir: true}}}
+	if _, err := a.core.GetConfig(); err != nil {
+		t.Fatal(err)
+	}
+	file := &workspaceFile{Path: old}
+	a.editorDocuments(root)[old] = file
+	group := a.editorState(root).Groups[0]
+	group.Active, group.Tabs = old, []string{old}
+	a.reindexFileTree()
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() { a.fileTree() })
+	}, 320, 500)
+	t.Cleanup(tt.Close)
+	tt.ClickAt(ui.Point{X: 100, Y: 400})
+	tt.Key(0, ui.KeyDown)
+	tt.Key(ui.Cmd, ui.KeyX)
+	if a.filesF.Cut.Peek() == nil {
+		t.Fatal("Ctrl+X did not start a cut")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.filesF.Cut.Peek() != nil {
+		t.Fatal("Esc did not cancel the cut")
+	}
+	if _, err := tt.ClipboardData().Read(explorerCutFormat); err == nil {
+		t.Fatal("Esc left the cut marker on the clipboard")
+	}
+	if files, err := tt.ClipboardData().Files(); err != nil || len(files) != 1 || files[0] != filepath.Join(root, "folder") {
+		t.Fatalf("clipboard after Esc = %v, %v; want a plain copy of the folder", files, err)
+	}
+	stale, err := explorerCutClipboard(filepath.Join(root, "folder"), "stale-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.SetClipboardData(stale)
+	if err := tt.RightClick("copyTarget"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("粘贴文件"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(root, "copyTarget", "folder", "note.txt")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a stale cut marker did not paste as a normal copy")
+		}
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := tt.ClipboardData().Read(explorerCutFormat); err == nil {
+		t.Fatal("pasting a stale cut marker left the marker on the clipboard")
+	}
+	if err := tt.RightClick("folder"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("剪切"); err != nil {
+		t.Fatal(err)
+	}
+	if a.filesF.Cut.Peek() == nil {
+		t.Fatal("menu did not start cut")
+	}
+	if err := tt.RightClick("target"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("粘贴文件"); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for a.filesF.Cut.Peek() != nil && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	next := "target/folder (2)/note.txt"
+	if got, err := os.ReadFile(filepath.Join(root, next)); err != nil || string(got) != "original" {
+		t.Fatalf("move = %q %v; state %+v", got, err, a.filesF.Cut.Peek())
+	}
+	if _, err := os.Stat(filepath.Join(root, old)); !os.IsNotExist(err) {
+		t.Fatal("old file still exists")
+	}
+	if file.Path != next || group.Active != next || group.Tabs[0] != next || a.editorDocument(root, next) != file || a.editorDocument(root, old) != nil {
+		t.Fatal("open buffer did not follow move")
+	}
+	if _, err := tt.ClipboardData().Read(explorerCutFormat); err == nil {
+		t.Fatal("done move left the cut marker on the clipboard")
+	}
+	moved := filepath.Join(root, "target", "folder (2)")
+	if files, err := tt.ClipboardData().Files(); err != nil || len(files) != 1 || files[0] != moved {
+		t.Fatalf("clipboard after move = %v, %v; want a plain copy of %s", files, err, moved)
+	}
+}
+
+func TestRelocateExplorerDocumentsRetitlesSVGPreview(t *testing.T) {
+	root := t.TempDir()
+	document, err := svgPreviewHTML("old.svg", `<svg xmlns="http://www.w3.org/2000/svg"></svg>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := "old.svg"
+	file := &workspaceFile{Path: old, PreviewHTML: document}
+	a := &desktop{tabs: []*conversation{{Workspace: root}}}
+	a.editorDocuments(root)[old] = file
+	state := a.editorState(root)
+	state.Groups[0].Active = old
+	state.Groups[0].Tabs = []string{old}
+	a.relocateExplorerDocuments(root, old, "new.svg")
+	if file.Path != "new.svg" {
+		t.Fatalf("file path = %q, want new.svg", file.Path)
+	}
+	if !strings.Contains(file.PreviewHTML, "<title>new.svg</title>") || strings.Contains(file.PreviewHTML, "<title>old.svg</title>") {
+		t.Fatalf("SVG preview title did not follow the move: %s", file.PreviewHTML)
 	}
 }

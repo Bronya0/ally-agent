@@ -408,7 +408,11 @@ func (a *desktop) fileTree() {
 			// Configure the native selection itself; a child painted over the
 			// default accent arrives too late on the frame that takes focus.
 			tree.SelectionColor(selectionFill(p.accent))
-			tree.TrackScroll(a.fileScroll).OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyFileChosen(services) }).OnShortcut(ui.Cmd, ui.KeyV, func() { a.pasteBesideFileChosen(services) })
+			tree.TrackScroll(a.fileScroll).
+				OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyFileChosen(services) }).
+				OnShortcut(ui.Cmd, ui.KeyX, func() { a.cutExplorerFile(services, a.fileChosenPath()) }).
+				OnShortcut(0, ui.KeyEscape, func() { a.cancelExplorerCut(services) }).
+				OnShortcut(ui.Cmd, ui.KeyV, func() { a.pasteBesideFileChosen(services) })
 			// Listing follows the expansion set: this effect lists what is open
 			// once the tree shows, and again whenever that set changes. Reading it
 			// while rendering would start a read outside any binding.
@@ -457,8 +461,8 @@ func (a *desktop) fileTree() {
 					locales.Text("单击文件打开，单击目录展开"),
 					locales.Text("右键文件：复制文件 / 复制路径 / 重命名 / 删除 / 属性"),
 					locales.Text("右键空白处：复制工作区绝对路径 / 粘贴文件；同名文件自动另存副本"),
-					locales.Text("右键目录：粘贴文件；同名文件自动另存副本"),
-					locales.Text("Ctrl+C 复制聚焦文件，Ctrl+V 粘贴到聚焦目录（文件行则为其父目录）"),
+					locales.Text("文件和文件夹均可复制、剪切和粘贴，同名自动编号"),
+					locales.Text("Ctrl+C 复制，Ctrl+X 剪切，Ctrl+V 粘贴，Esc 取消剪切"),
 					locales.Text("Ctrl+S 保存当前文件（带版本校验）"),
 					locales.Text("Ctrl+Space 补全，悬停查看符号信息，F12 / ⌘或Ctrl+点击跳转 Go 定义"),
 					locales.Text("Markdown 可切换预览，图片直接预览"),
@@ -553,7 +557,7 @@ func (a *desktop) activateFileRow(path string) {
 // when the tree has no row of its own.
 func (a *desktop) copyFileChosen(services *ui.Context) {
 	if path := a.fileChosenPath(); path != "" {
-		if node, ok := a.fileIndex.nodes[path]; ok && !node.entry.Dir {
+		if _, ok := a.fileIndex.nodes[path]; ok {
 			a.copyExplorerFile(services, path)
 		}
 		return
@@ -669,7 +673,12 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 
 	row := ui.Row().Style(s.Width(s.Fill), s.Height(23), s.Gap(t.Space(0.5)), s.Align(s.Center),
 		s.PaddingStart(t.Space(1+4*float32(node.depth))), s.PaddingEnd(t.Space(2)), s.Radius(t.Radius),
-		s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), uikit.ColorTransition())
+		s.Background(s.Transparent),
+		s.When(func() bool { return !item.Selected() }, s.Hover(s.Background(s.Palette.SurfaceHover))), uikit.ColorTransition())
+	row.Style(s.When(func() bool {
+		cut := a.filesF.Cut.Get()
+		return cut != nil && cut.path == path && a.current() != nil && a.current().Workspace == cut.root
+	}, s.Opacity(0.5)))
 	uikit.Tooltip(row, path)
 	// The arrow keeps the muted ink of every other row: the chosen row is
 	// only tinted, so there is no accent for the accent text to sit on.
@@ -727,10 +736,13 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 			}
 		})
 		m.Separator()
-		if !entry.Dir {
-			m.Item(locales.Text("复制文件")).OnClick(func() {
-				a.copyExplorerFile(services, path)
-			})
+		copyLabel := locales.Text("复制文件")
+		if entry.Dir {
+			copyLabel = locales.Text("复制文件夹")
+		}
+		m.Item(copyLabel).OnClick(func() { a.copyExplorerFile(services, path) })
+		if !entry.Symlink {
+			m.Item(locales.Text("剪切")).OnClick(func() { a.cutExplorerFile(services, path) })
 		}
 		m.Item(locales.Text("粘贴文件")).OnClick(func() {
 			target := path
@@ -1142,6 +1154,7 @@ func (a *desktop) copyExplorerFile(services *ui.Context, path string) {
 		a.notifyError(locales.Text("复制文件失败：") + err.Error())
 		return
 	}
+	a.filesF.Cut.Set(nil)
 	services.Clipboard().SetData(data)
 	a.notifySuccess(locales.Text("文件已复制"))
 }
@@ -1153,7 +1166,30 @@ func (a *desktop) pasteFiles(services *ui.Context, target string) {
 	if t == nil {
 		return
 	}
-	sources, err := services.Clipboard().Data(transfer.FileList, transfer.URIList).Files()
+	data := services.Clipboard().Data(transfer.FileList, transfer.URIList, explorerCutFormat)
+	sources, err := data.Files()
+	staleCut := false
+	if token, e := data.Read(explorerCutFormat); e == nil {
+		cut := a.filesF.Cut.Peek()
+		if cut != nil && cut.token == string(token) {
+			if cut.root != t.Workspace {
+				a.notify(locales.Text("剪切仅支持同一工作区"))
+				return
+			}
+			if err == nil && len(sources) == 1 && filepath.Clean(sources[0]) == filepath.Join(cut.root, cut.path) {
+				a.pasteExplorerCut(services, cut, target)
+				return
+			}
+			a.filesF.Cut.Set(nil)
+		}
+		staleCut = true
+	}
+	a.filesF.Cut.Set(nil)
+	if staleCut {
+		if uri, readErr := data.Read(transfer.FileList); readErr == nil {
+			services.Clipboard().SetData(explorerFileListClipboard(uri))
+		}
+	}
 	if err != nil && !errors.Is(err, transfer.ErrFormat) {
 		a.notifyError(locales.Text("读取剪贴板失败：") + err.Error())
 		return
@@ -1165,7 +1201,7 @@ func (a *desktop) pasteFiles(services *ui.Context, target string) {
 	if a.core == nil {
 		return
 	}
-	req := backend.CopyFilesIntoWorkspaceRequest{Workspace: t.Workspace, TargetDir: target, Sources: sources, FilesOnly: true}
+	req := backend.CopyFilesIntoWorkspaceRequest{Workspace: t.Workspace, TargetDir: target, Sources: sources}
 	win := a.win
 	go func() {
 		result, err := a.core.CopyFilesIntoWorkspace(req)
@@ -1180,7 +1216,7 @@ func (a *desktop) pasteFiles(services *ui.Context, target string) {
 			if len(result.Failed) > 0 {
 				a.notifyError(fmt.Sprintf(locales.Text("已复制 %d 个文件，%d 项失败"), len(result.Copied), len(result.Failed)))
 			} else if len(result.Copied) == 0 {
-				a.notify(locales.Text("剪贴板中没有可复制的文件（不支持目录）"))
+				a.notify(locales.Text("剪贴板中没有文件"))
 			} else {
 				a.notifySuccess(fmt.Sprintf(locales.Text("已粘贴 %d 个文件"), len(result.Copied)))
 			}
@@ -1583,13 +1619,14 @@ func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile,
 	// The Git tree picks files the quiet way the file tree does; the default
 	// accent fill is loud beside the diff.
 	ui.Tree(nodes, func(node *gitTreeNode) string { return node.path }, func(node *gitTreeNode) []*gitTreeNode { return node.children }, func(node *gitTreeNode, row ui.TreeRow) {
-		row.Element().OnClick(func() {
+		rowEl := row.Element().OnClick(func() {
 			if node.index < 0 {
 				row.Toggle()
 			} else {
 				choice.Set(node.path)
 			}
 		})
+		rowEl.Style(s.When(func() bool { return !row.Selected() }, s.Hover(s.Background(s.Palette.SurfaceHover))), uikit.ColorTransition())
 		ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 		ui.Text(node.status).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 		if node.index >= 0 {

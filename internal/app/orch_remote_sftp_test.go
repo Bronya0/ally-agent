@@ -256,8 +256,8 @@ func TestRemoteSFTPDeletePreflight(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "child"), []byte("old"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.remoteDeletePath(t.Context(), RemoteDeletePathRequest{Alias: alias, Paths: []string{remotePath(p), remotePath(dir)}}); err == nil {
-		t.Fatal("non-recursive directory deletion passed batch preflight")
+	if _, err := a.remoteDeletePath(t.Context(), RemoteDeletePathRequest{Alias: alias, Paths: []string{remotePath(p), remotePath(dir)}}); toolErrorCode(err) != "E_DIR_REQUIRES_RECURSIVE" {
+		t.Fatalf("non-recursive directory deletion = %v, want E_DIR_REQUIRES_RECURSIVE", err)
 	}
 	requireTransferOriginal(t, p, []byte("old"))
 	result, err := a.remoteDeletePath(t.Context(), RemoteDeletePathRequest{Alias: alias, Recursive: true, Paths: []string{remotePath(p), remotePath(dir), remotePath(filepath.Join(root, "missing"))}})
