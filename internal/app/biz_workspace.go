@@ -10,7 +10,6 @@ package app
 import (
 	"bufio"
 	"bytes"
-	"container/heap"
 	"context"
 	"errors"
 	"fmt"
@@ -20,7 +19,6 @@ import (
 	"path"
 	"path/filepath"
 	goruntime "runtime"
-	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -32,25 +30,18 @@ import (
 	gitignore "github.com/go-git/go-git/v5/plumbing/format/gitignore"
 )
 
-// workspaceCacheHolder owns all workspace-map / path-index memoization state
-// (map TTL caches, path index, in-flight rebuild dedup, global index version).
+// workspaceCacheHolder owns all workspace-map memoization state (map TTL caches).
 // It lives in biz_workspace.go so that every cache's fields, TTL constants,
 // read/write logic, and invalidation stay in one file instead of spreading
 // across app.go's struct definition.
 type workspaceCacheHolder struct {
-	mapMu       sync.Mutex
-	mapCache    map[string]workspaceMapCacheEntry
-	pathMu      sync.Mutex
-	pathCache   map[string]*workspacePathIndex
-	pathBuilds  map[string]chan struct{}
-	pathVersion int64
+	mapMu    sync.Mutex
+	mapCache map[string]workspaceMapCacheEntry
 }
 
 func newWorkspaceCacheHolder() *workspaceCacheHolder {
 	return &workspaceCacheHolder{
-		mapCache:   map[string]workspaceMapCacheEntry{},
-		pathCache:  map[string]*workspacePathIndex{},
-		pathBuilds: map[string]chan struct{}{},
+		mapCache: map[string]workspaceMapCacheEntry{},
 	}
 }
 
@@ -399,36 +390,7 @@ func workspaceMapCacheKey(root string) string {
 	return key
 }
 
-type workspacePathIndex struct {
-	Entries       []workspacePathIndexedEntry
-	GeneratedAt   time.Time
-	BuildDuration time.Duration
-	Version       int64
-	Truncated     bool
-	Source        string
-}
-
-type workspacePathIndexedEntry struct {
-	Path      string
-	Name      string
-	LowerPath string
-	LowerName string
-	Dir       bool
-}
-
-type workspacePathCandidate struct {
-	Entry workspacePathIndexedEntry
-	Score int
-	Pos   int
-}
-
-type workspacePathIndexBuilder struct {
-	entries   []workspacePathIndexedEntry
-	seen      map[string]struct{}
-	truncated bool
-}
-
-func (a *App) searchWorkspacePaths(cfg ConfigState, req WorkspacePathSearchRequest) (WorkspacePathSearchResult, error) {
+func (a *App) searchWorkspacePaths(baseCtx context.Context, cfg ConfigState, req WorkspacePathSearchRequest) (WorkspacePathSearchResult, error) {
 	root, err := workspaceRoot(cfg)
 	if err != nil {
 		return WorkspacePathSearchResult{}, err
@@ -440,333 +402,46 @@ func (a *App) searchWorkspacePaths(cfg ConfigState, req WorkspacePathSearchReque
 	if limit > workspacePathSearchMaxLimit {
 		limit = workspacePathSearchMaxLimit
 	}
-	index, err := a.workspacePathIndex(root, req.Force)
-	if err != nil {
-		return WorkspacePathSearchResult{}, err
-	}
-	query := strings.TrimSpace(strings.TrimPrefix(req.Query, "@"))
-	query = strings.Trim(query, "\"'")
-	lowerQuery := strings.ToLower(filepath.ToSlash(query))
-	if lowerQuery == "" {
-		count := len(index.Entries)
-		if count > limit {
-			count = limit
-		}
-		entries := make([]WorkspacePathEntry, 0, count)
-		for _, entry := range index.Entries[:count] {
-			entries = append(entries, WorkspacePathEntry{Path: entry.Path, Name: entry.Name, Dir: entry.Dir})
-		}
-		return WorkspacePathSearchResult{
-			Entries:       entries,
-			Count:         len(index.Entries),
-			Total:         len(index.Entries),
-			Truncated:     index.Truncated || len(index.Entries) > len(entries),
-			IndexVersion:  index.Version,
-			IndexedAt:     index.GeneratedAt.Format(time.RFC3339),
-			BuildDuration: index.BuildDuration.Milliseconds(),
-			Source:        index.Source,
-		}, nil
-	}
-
-	candidateCap := min(max(limit*8, 64), 512)
-	candidates := make(workspacePathCandidateHeap, 0, min(candidateCap, len(index.Entries)))
-	count := 0
-	for pos, entry := range index.Entries {
-		score, ok := workspacePathMatchScore(entry, lowerQuery)
-		if !ok {
-			continue
-		}
-		count++
-		candidate := workspacePathCandidate{Entry: entry, Score: score, Pos: pos}
-		if len(candidates) < candidateCap {
-			candidates = append(candidates, candidate)
-			if len(candidates) == candidateCap {
-				heap.Init(&candidates)
-			}
-			continue
-		}
-		// Heap root is the worst candidate kept so far, in the same order the
-		// final sort uses; a better candidate replaces it in O(log cap).
-		if workspacePathCandidateLess(candidate, candidates[0]) {
-			candidates[0] = candidate
-			heap.Fix(&candidates, 0)
-		}
-	}
-	sort.Slice(candidates, func(i, j int) bool { return workspacePathCandidateLess(candidates[i], candidates[j]) })
-
-	if len(candidates) > limit {
-		candidates = candidates[:limit]
-	}
-	entries := make([]WorkspacePathEntry, 0, len(candidates))
-	for _, candidate := range candidates {
-		entry := candidate.Entry
-		entries = append(entries, WorkspacePathEntry{Path: entry.Path, Name: entry.Name, Dir: entry.Dir})
-	}
-	return WorkspacePathSearchResult{
-		Entries:       entries,
-		Count:         count,
-		Total:         len(index.Entries),
-		Truncated:     index.Truncated || count > len(entries),
-		IndexVersion:  index.Version,
-		IndexedAt:     index.GeneratedAt.Format(time.RFC3339),
-		BuildDuration: index.BuildDuration.Milliseconds(),
-		Source:        index.Source,
-	}, nil
-}
-
-func workspacePathCandidateLess(a, b workspacePathCandidate) bool {
-	if a.Score != b.Score {
-		return a.Score < b.Score
-	}
-	if a.Entry.Dir != b.Entry.Dir {
-		return a.Entry.Dir
-	}
-	if len(a.Entry.Path) != len(b.Entry.Path) {
-		return len(a.Entry.Path) < len(b.Entry.Path)
-	}
-	return a.Pos < b.Pos
-}
-
-// workspacePathCandidateHeap keeps the best candidateCap matches while the
-// index is scanned: Less is the inverse of workspacePathCandidateLess, so index
-// 0 is always the worst candidate kept — the one a better candidate replaces.
-// Pos is unique, so the order is a strict total order and the retained set is
-// the same one the previous full-scan version kept.
-type workspacePathCandidateHeap []workspacePathCandidate
-
-func (h workspacePathCandidateHeap) Len() int { return len(h) }
-
-func (h workspacePathCandidateHeap) Less(i, j int) bool {
-	return workspacePathCandidateLess(h[j], h[i])
-}
-
-func (h workspacePathCandidateHeap) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
-
-func (h *workspacePathCandidateHeap) Push(x any) { *h = append(*h, x.(workspacePathCandidate)) }
-
-func (h *workspacePathCandidateHeap) Pop() any {
-	old := *h
-	n := len(old)
-	item := old[n-1]
-	*h = old[:n-1]
-	return item
-}
-
-func workspacePathMatchScore(entry workspacePathIndexedEntry, query string) (int, bool) {
-	if query == "" {
-		if entry.Dir {
-			return 10, true
-		}
-		return 20, true
-	}
-	if strings.HasPrefix(entry.LowerName, query) {
-		return 0, true
-	}
-	if strings.HasPrefix(entry.LowerPath, query) {
-		return 1, true
-	}
-	if strings.Contains(entry.LowerPath, "/"+query) {
-		return 2, true
-	}
-	// Same segment set as strings.Split(entry.LowerPath, "/") without the
-	// per-entry slice: query is non-empty here (the "" case returns above), so
-	// empty segments can never match and are skipped.
-	for rest := entry.LowerPath; rest != ""; {
-		seg := rest
-		if idx := strings.IndexByte(rest, '/'); idx >= 0 {
-			seg, rest = rest[:idx], rest[idx+1:]
-		} else {
-			rest = ""
-		}
-		if strings.HasPrefix(seg, query) {
-			return 3, true
-		}
-	}
-	return 0, false
-}
-
-func (a *App) workspacePathIndex(root string, force bool) (*workspacePathIndex, error) {
-	key := workspaceMapCacheKey(root)
-	for {
-		a.workspaceCaches.pathMu.Lock()
-		cached := a.workspaceCaches.pathCache[key]
-		if !force && cached != nil {
-			if time.Since(cached.GeneratedAt) >= workspacePathIndexRefreshTTL(cached) && !isBroadWorkspacePathRoot(root) {
-				if _, ok := a.workspaceCaches.pathBuilds[key]; !ok {
-					waitCh := make(chan struct{})
-					a.workspaceCaches.pathBuilds[key] = waitCh
-					GoSafe("workspace path index", func() { a.rebuildWorkspacePathIndex(root, key, waitCh) })
-				}
-			}
-			a.workspaceCaches.pathMu.Unlock()
-			return cached, nil
-		}
-		if waitCh, ok := a.workspaceCaches.pathBuilds[key]; ok {
-			a.workspaceCaches.pathMu.Unlock()
-			<-waitCh
-			force = false
-			continue
-		}
-		waitCh := make(chan struct{})
-		a.workspaceCaches.pathBuilds[key] = waitCh
-		a.workspaceCaches.pathMu.Unlock()
-
-		index, err := a.buildWorkspacePathIndex(root)
-
-		a.workspaceCaches.pathMu.Lock()
-		a.finishWorkspacePathIndexBuildLocked(key, index, err)
-		close(waitCh)
-		a.workspaceCaches.pathMu.Unlock()
-		return index, err
-	}
-}
-
-func (a *App) rebuildWorkspacePathIndex(root, key string, waitCh chan struct{}) {
-	var index *workspacePathIndex
-	var err error
-	// 无论成败都要关闭 waitCh：并发调用方靠它判断“这次构建结束”，
-	// panic 时若跳过关闭，等待方会永久阻塞。
-	defer func() {
-		if r := recover(); r != nil {
-			logBackgroundPanic("workspace path index", r, debug.Stack())
-			index, err = nil, fmt.Errorf("path index build failed: %v", r)
-		}
-		a.workspaceCaches.pathMu.Lock()
-		a.finishWorkspacePathIndexBuildLocked(key, index, err)
-		close(waitCh)
-		a.workspaceCaches.pathMu.Unlock()
-	}()
-	index, err = a.buildWorkspacePathIndex(root)
-}
-
-func (a *App) finishWorkspacePathIndexBuildLocked(key string, index *workspacePathIndex, err error) {
-	delete(a.workspaceCaches.pathBuilds, key)
-	if err == nil && index != nil {
-		a.workspaceCaches.pathVersion++
-		index.Version = a.workspaceCaches.pathVersion
-		a.workspaceCaches.pathCache[key] = index
-	}
-}
-
-func workspacePathIndexRefreshTTL(index *workspacePathIndex) time.Duration {
-	if index != nil && index.Truncated {
-		return workspacePathTruncatedRefreshTTL
-	}
-	return workspacePathIndexTTL
-}
-
-func isBroadWorkspacePathRoot(root string) bool {
-	clean := filepath.Clean(strings.TrimSpace(root))
-	if clean == "." || clean == string(filepath.Separator) || filepath.Dir(clean) == clean {
-		return true
-	}
-	if home, err := os.UserHomeDir(); err == nil && samePath(clean, home) {
-		return true
-	}
-	vol := filepath.VolumeName(clean)
-	rest := strings.Trim(strings.TrimPrefix(clean, vol), `\/`)
-	if rest == "" {
-		return true
-	}
-	parts := strings.FieldsFunc(rest, func(r rune) bool { return r == '/' || r == '\\' })
-	return goruntime.GOOS == "windows" && len(parts) <= 1
-}
-
-func (a *App) buildWorkspacePathIndex(root string) (*workspacePathIndex, error) {
 	started := time.Now()
-	baseCtx := a.ctx
 	if baseCtx == nil {
 		baseCtx = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(baseCtx, workspacePathIndexBuildTimeout)
+	ctx, cancel := context.WithTimeout(baseCtx, 10*time.Second)
 	defer cancel()
-	builder := newWorkspacePathIndexBuilder()
-	source, truncated, err := workspacePathFiles(ctx, root, builder.addFile)
-	if err != nil && ctx.Err() == nil {
-		builder = newWorkspacePathIndexBuilder()
-		source, truncated, err = workspacePathFilesWithWalkDir(ctx, root, builder.addFile)
-	}
-	if err != nil && len(builder.entries) == 0 {
-		return nil, err
-	}
-	if err != nil {
-		truncated = true
-	}
-	if builder.truncated {
-		truncated = true
-	}
-	if source == "" {
-		source = "partial"
-	}
-	entries := builder.entries
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].Dir != entries[j].Dir {
-			return entries[i].Dir
-		}
-		return entries[i].LowerPath < entries[j].LowerPath
+	query := strings.TrimSpace(strings.TrimPrefix(req.Query, "@"))
+	query = strings.Trim(query, "\"'")
+	outcome, err := searchWorkspacePathHits(ctx, root, query, workspaceSearchOptions{
+		includeDirs: true,
+		showHidden:  false,
+		limit:       limit,
 	})
-	return &workspacePathIndex{Entries: entries, GeneratedAt: time.Now(), BuildDuration: time.Since(started), Truncated: truncated, Source: source}, nil
+	if searchErr := workspacePathSearchError(ctx, outcome, err); searchErr != nil {
+		return WorkspacePathSearchResult{}, searchErr
+	}
+	entries := make([]WorkspacePathEntry, 0, len(outcome.hits))
+	for _, hit := range outcome.hits {
+		entries = append(entries, WorkspacePathEntry{Path: hit.Path, Name: hit.Name, Dir: hit.Dir})
+	}
+	return WorkspacePathSearchResult{
+		Entries:       entries,
+		Count:         outcome.matched,
+		Total:         outcome.matched,
+		Truncated:     outcome.truncated || err != nil,
+		BuildDuration: time.Since(started).Milliseconds(),
+		Source:        outcome.source,
+	}, nil
 }
 
-func newWorkspacePathIndexBuilder() *workspacePathIndexBuilder {
-	return &workspacePathIndexBuilder{
-		entries: make([]workspacePathIndexedEntry, 0, 1024),
-		seen:    make(map[string]struct{}, 1024),
+// workspacePathSearchError keeps partial hits on timeout, while an explicit
+// cancellation always clears the result.
+func workspacePathSearchError(ctx context.Context, outcome workspaceSearchOutcome, err error) error {
+	if ctx.Err() == context.Canceled {
+		return ctx.Err()
 	}
-}
-
-func (b *workspacePathIndexBuilder) addFile(rel string) bool {
-	rel = strings.Trim(strings.TrimSpace(filepath.ToSlash(rel)), "/")
-	if rel == "" || rel == "." {
-		return true
+	if err != nil && len(outcome.hits) == 0 {
+		return err
 	}
-	if !b.add(rel, false) {
-		return false
-	}
-	parts := strings.Split(rel, "/")
-	if len(parts) <= 1 {
-		return true
-	}
-	cur := ""
-	for i := 0; i < len(parts)-1; i++ {
-		if cur == "" {
-			cur = parts[i]
-		} else {
-			cur += "/" + parts[i]
-		}
-		if !b.add(cur, true) {
-			return false
-		}
-	}
-	return true
-}
-
-func (b *workspacePathIndexBuilder) add(rel string, dir bool) bool {
-	rel = strings.Trim(strings.TrimSpace(filepath.ToSlash(rel)), "/")
-	if rel == "" || rel == "." {
-		return true
-	}
-	key := rel
-	if goruntime.GOOS == "windows" {
-		key = strings.ToLower(key)
-	}
-	if _, ok := b.seen[key]; ok {
-		return true
-	}
-	if len(b.entries) >= workspacePathIndexMaxEntries {
-		b.truncated = true
-		return false
-	}
-	b.seen[key] = struct{}{}
-	name := path.Base(rel)
-	b.entries = append(b.entries, workspacePathIndexedEntry{
-		Path:      rel,
-		Name:      name,
-		LowerPath: strings.ToLower(rel),
-		LowerName: strings.ToLower(name),
-		Dir:       dir,
-	})
-	return true
+	return nil
 }
 
 var bundledFD = func() string {
@@ -775,39 +450,7 @@ var bundledFD = func() string {
 	return fd
 }
 
-func workspaceFDArgs() []string {
-	return []string{"--hidden", "--type", "f", "--type", "l", "--print0", "--strip-cwd-prefix=always", "--color", "never", "--threads", "2"}
-}
-
-func workspacePathFiles(ctx context.Context, root string, add func(string) bool) (string, bool, error) {
-	if fd := bundledFD(); fd != "" {
-		args := workspaceFDArgs()
-		args = append(args, "--exclude", ".git")
-		for _, dir := range workspacePathIndexIgnoredDirs() {
-			args = append(args, "--exclude", dir+"/")
-		}
-		return streamWorkspacePaths(ctx, root, "fd", fd, args, add)
-	}
-
-	args := []string{"--files", "--hidden", "-g", "!.git", "-g", "!.git/**"}
-	for _, dir := range workspacePathIndexIgnoredDirs() {
-		args = append(args, "-g", "!"+dir+"/**", "-g", "!**/"+dir+"/**")
-	}
-	return streamWorkspacePathsWithRipgrep(ctx, root, args, add)
-}
-
-// streamWorkspacePathsWithRipgrep bounds process concurrency and reads one path
-// at a time. NUL delimiters preserve spaces and newlines in filenames.
-func streamWorkspacePathsWithRipgrep(ctx context.Context, root string, args []string, add func(string) bool) (string, bool, error) {
-	rgPath, err := grep.Find()
-	if err != nil {
-		return "", false, grep.MissingError()
-	}
-	args = append(args, "--null", "--no-config", "--threads", "2")
-	return streamWorkspacePaths(ctx, root, "rg", rgPath, args, add)
-}
-
-func streamWorkspacePaths(ctx context.Context, root, tool, binary string, args []string, add func(string) bool) (string, bool, error) {
+func streamWorkspacePaths(ctx context.Context, root, binary string, args []string, add func(string) bool) (bool, error) {
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	cmd := exec.CommandContext(runCtx, binary, args...)
@@ -815,12 +458,12 @@ func streamWorkspacePaths(ctx context.Context, root, tool, binary string, args [
 	hideCommandWindow(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return "", false, err
+		return false, err
 	}
 	stderr := &limitedBuffer{limit: 8 * 1024}
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
-		return "", false, err
+		return false, err
 	}
 	truncated := false
 	scanner := bufio.NewScanner(stdout)
@@ -848,59 +491,19 @@ func streamWorkspacePaths(ctx context.Context, root, tool, binary string, args [
 	}
 	waitErr := cmd.Wait()
 	if ctx.Err() != nil {
-		return tool, true, ctx.Err()
+		return true, ctx.Err()
 	}
 	if scanErr != nil && !truncated {
-		return "", truncated, scanErr
-	}
-	if exit, ok := waitErr.(*exec.ExitError); ok && tool == "rg" && exit.ExitCode() == 1 && stderr.String() == "" {
-		waitErr = nil // rg reports an empty directory with exit status 1.
+		return false, scanErr
 	}
 	if waitErr != nil && !truncated {
 		msg := strings.TrimSpace(stderr.String())
 		if msg != "" {
-			return "", truncated, fmt.Errorf("%s failed: %s", tool, msg)
+			return false, fmt.Errorf("fd failed: %s", msg)
 		}
-		return "", truncated, waitErr
+		return false, waitErr
 	}
-	return tool, truncated, nil
-}
-
-func workspacePathFilesWithWalkDir(ctx context.Context, root string, add func(string) bool) (string, bool, error) {
-	truncated := false
-	err := filepath.WalkDir(root, func(absPath string, d fs.DirEntry, walkErr error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if walkErr != nil || absPath == root {
-			return nil
-		}
-		name := d.Name()
-		if strings.HasPrefix(name, ".") {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			if grep.IsExcludedDir(name) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(root, absPath)
-		if err == nil && !add(rel) {
-			truncated = true
-			return fs.SkipAll
-		}
-		return nil
-	})
-	return "walkdir", truncated, err
-}
-
-// workspacePathIndexIgnoredDirs 与目录浏览、工作区地图共用重目录清单。
-func workspacePathIndexIgnoredDirs() []string {
-	return grep.ExcludedDirs()
+	return truncated, nil
 }
 
 func buildWorkspaceMapContext(root string) string {

@@ -80,23 +80,19 @@ const (
 	maxWaitSeconds     = toolshared.MaxWaitSeconds
 	// Response-size bounds shared with the built-in tool schemas: the schema is
 	// the contract the model reads, so both sides read one definition.
-	maxHTTPBodyBytes                 = toolshared.MaxHTTPBodyBytes
-	defaultHTTPMaxBody               = toolshared.DefaultHTTPMaxBody
-	defaultWebFetchBody              = toolshared.DefaultWebFetchBody
-	maxHTTPJSONPreview               = 24 * 1024
-	httpRateDelay                    = 1 * time.Second
-	defaultHTTPUA                    = "AllyAgent/1.0 (+user-controlled desktop app)"
-	workspaceMapDepth                = 3
-	workspaceMapLimit                = 320
-	workspaceMapTTL                  = 30 * time.Second
-	workspacePathIndexTTL            = 10 * time.Minute
-	workspacePathTruncatedRefreshTTL = 60 * time.Minute
-	workspacePathIndexBuildTimeout   = 8 * time.Second
-	workspacePathIndexMaxEntries     = 50000
-	workspacePathSearchDefaultLimit  = 30
-	workspacePathSearchMaxLimit      = 80
-	memoryIndexLimit                 = 200
-	maxAttachmentText                = 200 * 1024
+	maxHTTPBodyBytes                = toolshared.MaxHTTPBodyBytes
+	defaultHTTPMaxBody              = toolshared.DefaultHTTPMaxBody
+	defaultWebFetchBody             = toolshared.DefaultWebFetchBody
+	maxHTTPJSONPreview              = 24 * 1024
+	httpRateDelay                   = 1 * time.Second
+	defaultHTTPUA                   = "AllyAgent/1.0 (+user-controlled desktop app)"
+	workspaceMapDepth               = 3
+	workspaceMapLimit               = 320
+	workspaceMapTTL                 = 30 * time.Second
+	workspacePathSearchDefaultLimit = 30
+	workspacePathSearchMaxLimit     = 80
+	memoryIndexLimit                = 200
+	maxAttachmentText               = 200 * 1024
 	// maxReadImageBytes caps image files that the read tool will inline as a
 	// base64 data URL for multimodal model input. Base64 inflates by ~33%, and
 	// Anthropic's per-image limit is 5MB of base64 data, so the raw cap is
@@ -3471,11 +3467,15 @@ func (a *App) ListFiles(req ListFilesRequest) (ListFilesResult, error) {
 }
 
 func (a *App) SearchWorkspacePaths(req WorkspacePathSearchRequest) (WorkspacePathSearchResult, error) {
+	return a.SearchWorkspacePathsContext(a.ctx, req)
+}
+
+func (a *App) SearchWorkspacePathsContext(ctx context.Context, req WorkspacePathSearchRequest) (WorkspacePathSearchResult, error) {
 	cfg, err := a.configForWorkspace(req.Workspace)
 	if err != nil {
 		return WorkspacePathSearchResult{}, err
 	}
-	return a.searchWorkspacePaths(cfg, req)
+	return a.searchWorkspacePaths(ctx, cfg, req)
 }
 
 func (a *App) CreateFile(req CreateFileRequest) (EditResult, error) {

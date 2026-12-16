@@ -4,6 +4,7 @@ package desktop
 import (
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
+	"context"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -106,7 +107,7 @@ func (a *desktop) cancelConversation(t *conversation) {
 
 	if st.CmdOpen.Peek() || st.Mention.Open.Peek() || st.SessionsOpen.Peek() {
 		st.CmdOpen.Set(false)
-		st.Mention.Open.Set(false)
+		t.closeMentionSearch()
 		st.SessionsOpen.Set(false)
 		return
 	}
@@ -185,13 +186,13 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 		if st.CmdOpen.Peek() {
 			switch k.Key {
 			case ui.KeyUp:
-				if st.CmdIndex > 0 {
-					st.CmdIndex--
+				if n := len(a.filteredCommands(t)); n > 0 {
+					st.CmdIndex = (st.CmdIndex + n - 1) % n
 				}
 				return true
 			case ui.KeyDown:
-				if st.CmdIndex < len(a.filteredCommands(t))-1 {
-					st.CmdIndex++
+				if n := len(a.filteredCommands(t)); n > 0 {
+					st.CmdIndex = (st.CmdIndex + 1) % n
 				}
 				return true
 			case ui.KeyTab:
@@ -231,7 +232,7 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 					return true
 				}
 			case ui.KeyEscape:
-				st.Mention.Open.Set(false)
+				t.closeMentionSearch()
 				return true
 			}
 		}
@@ -284,13 +285,13 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 				a.runCommand(t, cmd)
 				k.SetText("")
 				st.CmdOpen.Set(false)
-				st.Mention.Open.Set(false)
+				t.closeMentionSearch()
 				return true
 			}
 			if a.send(t, k.Text()) {
 				k.SetText("")
 				st.CmdOpen.Set(false)
-				st.Mention.Open.Set(false)
+				t.closeMentionSearch()
 			}
 			return true
 		}
@@ -305,7 +306,7 @@ func (a *desktop) updateComposerMenus(t *conversation) {
 	st := t.uiState()
 	if st.SessionsOpen.Peek() {
 		st.CmdOpen.Set(false)
-		st.Mention.Open.Set(false)
+		t.closeMentionSearch()
 		return
 	}
 	draft := t.Draft
@@ -317,14 +318,14 @@ func (a *desktop) updateComposerMenus(t *conversation) {
 		st.CmdOpen.Set(false)
 	}
 	if st.CmdOpen.Peek() || st.SessionsOpen.Peek() {
-		st.Mention.Open.Set(false)
+		t.closeMentionSearch()
 		return
 	}
 	if query, ok := mentionQuery(draft); ok {
 		st.Mention.Open.Set(true)
 		a.searchMentions(t, query)
 	} else {
-		st.Mention.Open.Set(false)
+		t.closeMentionSearch()
 	}
 }
 
@@ -346,24 +347,48 @@ func mentionQuery(draft string) (string, bool) {
 	return strings.TrimPrefix(tail, "\""), true
 }
 
+// closeMentionSearch closes the @ menu and cancels any in-flight search.
+func (t *conversation) closeMentionSearch() {
+	st := t.uiState()
+	st.Mention.Open.Set(false)
+	if st.Mention.Cancel != nil {
+		st.Mention.Cancel()
+		st.Mention.Cancel = nil
+		st.Mention.Seq++
+		st.Mention.Loading = false
+	}
+}
+
 func (a *desktop) searchMentions(t *conversation, query string) {
 	st := t.uiState()
+	if st.Mention.Cancel != nil {
+		st.Mention.Cancel()
+	}
 	st.Mention.Seq++
 	seq := st.Mention.Seq
 	workspace := t.Workspace
 	st.Mention.Loading = true
+	ctx, cancel := context.WithCancel(context.Background())
+	st.Mention.Cancel = cancel
 	time.AfterFunc(90*time.Millisecond, func() {
 		a.win.Update(func() {
-			if st.Mention.Seq != seq || a.closing {
+			if st.Mention.Seq != seq || a.closing || ctx.Err() != nil {
+				cancel()
 				return
 			}
 			go func() {
-				result, err := a.core.SearchWorkspacePaths(backend.WorkspacePathSearchRequest{Workspace: workspace, Query: query, Limit: 30})
+				defer cancel()
+				result, err := a.core.SearchWorkspacePathsContext(ctx, backend.WorkspacePathSearchRequest{Workspace: workspace, Query: query, Limit: 30})
+				if ctx.Err() != nil {
+					return
+				}
 				a.win.Update(func() {
 					if st.Mention.Seq != seq {
 						return
 					}
+					defer a.publishComposerPickers(t)
 					st.Mention.Loading = false
+					st.Mention.Cancel = nil
 					if err != nil {
 						st.Mention.Meta = err.Error()
 						st.Mention.Entries = nil
@@ -371,7 +396,14 @@ func (a *desktop) searchMentions(t *conversation, query string) {
 					}
 					st.Mention.Entries = result.Entries
 					st.Mention.Index = 0
-					meta := fmt.Sprintf("%d/%d · %s", result.Count, result.Total, result.Source)
+					count := fmt.Sprintf("%d", result.Count)
+					if result.Truncated {
+						count += "+"
+					}
+					meta := fmt.Sprintf(locales.Text("%v 项"), count)
+					if result.Source != "" {
+						meta += " · " + result.Source
+					}
 					if dur := fmtDur(result.BuildDuration); dur != "" {
 						meta += " · " + dur
 					}
@@ -402,7 +434,7 @@ func (a *desktop) applyMention(t *conversation) bool {
 		return false
 	}
 	t.setDraft(t.Draft[:at] + replacement + " ")
-	st.Mention.Open.Set(false)
+	t.closeMentionSearch()
 	return true
 }
 
@@ -533,6 +565,13 @@ func (a *desktop) runCommand(t *conversation, cmd *slashCommand) {
 	}
 }
 
+func commandListKey(cmd slashCommand) string {
+	if cmd.Skill != "" {
+		return "skill:" + cmd.Skill
+	}
+	return "builtin:" + cmd.Label
+}
+
 func (a *desktop) commandMenu(t *conversation, anchor ui.Element) {
 	st := t.uiState()
 	a.composerPopover(anchor, &st.CmdOpen, locales.Text("指令面板"), 360, t.pickerValue(), func(panel ui.Element) {
@@ -548,39 +587,38 @@ func (a *desktop) commandMenu(t *conversation, anchor ui.Element) {
 		}
 		p := a.currentPalette()
 
-		selected := new(func() string { return "" }())
 		ui.Row().Style(style.Padding(gapInline, padCard), style.Gap(gapField)).Children(func() {
 
 			ui.Textf(locales.Text("指令 %d · 技能 %d"), builtin, skills).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 			ui.Spacer()
 			fieldNote(locales.Text("↑↓ 选择 · Enter 执行 · Tab 补全"), a.secondaryInk())
 		})
-		ui.ScrollView().Key("commands-list").Label(locales.Text("指令列表")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-
-			ui.Column().Style(style.Padding(0, 4, 4)).Style(style.Gap(1)).Children(func() {
-				if len(items) == 0 {
-					fieldNote(locales.Text("无匹配指令"), a.secondaryInk())
-				}
-
-				for i, item := range items {
-					i, item := i, item
-					row := ui.Row().Key(fmt.Sprintf("cmd-%s-%d", item.Label, i)).Style(style.Height(26), style.Padding(0, 10), style.Gap(gapField), style.Radius(radiusSmall), style.Align(style.Center))
-					hoverRow(row, i == st.CmdIndex)
-					if i == st.CmdIndex {
-						revealPickerRow(row, selected, item.Label)
-					}
-					row.Children(func() {
-
-						ui.Text("/"+item.Label).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(p.accent))
-
-						ui.Text(item.Desc).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-					})
-					row.OnClick(func() {
-						a.runCommand(t, &item)
-					})
-				}
+		if len(items) == 0 {
+			ui.Column().Style(style.Padding(0, 4, 4)).Children(func() {
+				fieldNote(locales.Text("无匹配指令"), a.secondaryInk())
 			})
-		})
+			return
+		}
+		idx := st.CmdIndex
+		if idx < 0 || idx >= len(items) {
+			idx = 0
+		}
+		sel := ui.NewSignal(commandListKey(items[idx]))
+		list := ui.List(items, commandListKey, func(item slashCommand, row ui.ListRow) {
+			row.Element().OnClick(func() {
+				a.runCommand(t, &item)
+			})
+			ui.Text("/"+item.Label).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(p.accent))
+			ui.Text(item.Desc).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+		}).Select(sel).KeepFocus().
+			RowHeight(26).
+			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, 10), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
+			SelectionColor(selectionFill(p.accent)).
+			RowLabel(func(item slashCommand) string { return "/" + item.Label }).
+			Label(locales.Text("指令列表")).
+			Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
+		list.Key("commands-list")
+		ui.Effect(func() { list.ScrollTo(idx, 0) })
 	})
 }
 
@@ -588,7 +626,6 @@ func (a *desktop) mentionMenu(t *conversation, anchor ui.Element) {
 	st := t.uiState()
 	a.composerPopover(anchor, &st.Mention.Open, locales.Text("文件引用面板"), 240, t.pickerValue(), func(panel ui.Element) {
 
-		selected := new(func() string { return "" }())
 		ui.Row().Style(style.Padding(gapInline, padCard)).Children(func() {
 
 			ui.Text(locales.Text("@ 文件和目录")).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
@@ -596,40 +633,45 @@ func (a *desktop) mentionMenu(t *conversation, anchor ui.Element) {
 
 			ui.Text(st.Mention.Meta).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 		})
-		ui.ScrollView().Key("mentions-list").Label(locales.Text("文件引用列表")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-
-			ui.Column().Style(style.Padding(0, 4, 4)).Style(style.Gap(1)).Children(func() {
-				if st.Mention.Loading && len(st.Mention.Entries) == 0 {
-					busyRow(locales.Text("索引中…"), a.secondaryInk())
-				} else if len(st.Mention.Entries) == 0 {
+		entries := st.Mention.Entries
+		if len(entries) == 0 {
+			ui.Column().Style(style.Padding(0, 4, 4)).Children(func() {
+				if st.Mention.Loading {
+					busyRow(locales.Text("正在搜索…"), a.secondaryInk())
+				} else {
 					fieldNote(locales.Text("没有匹配路径"), a.secondaryInk())
 				}
-
-				for i, entry := range st.Mention.Entries {
-					i, entry := i, entry
-					mark := "."
-					if entry.Dir {
-						mark = "/"
-					}
-					row := ui.Row().Key(fmt.Sprintf("mention-%d-%s", i, entry.Path)).Style(style.Height(24), style.Padding(0, 10), style.Gap(gapField), style.Radius(radiusSmall), style.Align(style.Center))
-					hoverRow(row, i == st.Mention.Index)
-					if i == st.Mention.Index {
-						revealPickerRow(row, selected, entry.Path)
-					}
-					row.Children(func() {
-
-						ui.Text(mark).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
-						ui.Text(entry.Path).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.SingleLine(true))
-					})
-
-					row.OnClick(func() {
-						st.Mention.Index = i
-						a.applyMention(t)
-					})
-				}
 			})
-		})
-	})
+			return
+		}
+		idx := st.Mention.Index
+		if idx < 0 || idx >= len(entries) {
+			idx = 0
+		}
+		p := a.currentPalette()
+		sel := ui.NewSignal(entries[idx].Path)
+		list := ui.List(entries, func(entry backend.WorkspacePathEntry) string { return entry.Path }, func(entry backend.WorkspacePathEntry, row ui.ListRow) {
+			i := row.Index()
+			row.Element().OnClick(func() {
+				st.Mention.Index = i
+				a.applyMention(t)
+			})
+			mark := "."
+			if entry.Dir {
+				mark = "/"
+			}
+			ui.Text(mark).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+			ui.Text(entry.Path).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.SingleLine(true))
+		}).Select(sel).KeepFocus().
+			RowHeight(24).
+			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, 10), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
+			SelectionColor(selectionFill(p.accent)).
+			RowLabel(func(entry backend.WorkspacePathEntry) string { return entry.Path }).
+			Label(locales.Text("文件引用列表")).
+			Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
+		list.Key("mentions-list")
+		ui.Effect(func() { list.ScrollTo(idx, 0) })
+	}, func() { t.closeMentionSearch() })
 }
 
 // openSessionsMenu opens the history picker with a row already selected. Both
@@ -640,7 +682,7 @@ func (a *desktop) openSessionsMenu(t *conversation) {
 	defer a.publishComposerPickers(t)
 	st := t.uiState()
 	st.CmdOpen.Set(false)
-	st.Mention.Open.Set(false)
+	t.closeMentionSearch()
 	st.SessionsOpen.Set(true)
 	st.SessionsIndex = 0
 	sessions, _ := a.workspaceSessions(t.Workspace)
@@ -681,7 +723,6 @@ func (a *desktop) sessionsMenu(t *conversation, anchor ui.Element) {
 		st.SessionsIndex = max(0, min(st.SessionsIndex, len(sessions)-1))
 		p := a.currentPalette()
 
-		selection := new(func() string { return "" }())
 		ui.Row().Style(style.Padding(gapInline, padCard), style.Align(style.Center)).Children(func() {
 
 			ui.Textf(locales.Text("会话 (%d)"), total).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
@@ -689,92 +730,87 @@ func (a *desktop) sessionsMenu(t *conversation, anchor ui.Element) {
 			fieldNote(locales.Text("↑↓ 选择 · Enter 打开"), a.secondaryInk())
 			iconAction("sess-close", locales.Text("关闭"), "close", 20, func() { st.SessionsOpen.Set(false) })
 		})
-		ui.ScrollView().Key("sessions-list").Label(locales.Text("历史会话列表")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-
-			ui.Column().Style(style.Padding(0, 4, 4)).Style(style.Gap(1)).Children(func() {
-				if len(sessions) == 0 {
-					fieldNote(locales.Text("当前工作区暂无历史会话"), a.secondaryInk())
-					other := 0
-					for _, s := range a.sessions {
-						if !sameWorkspace(s.Workspace, t.Workspace) {
-							other++
-						}
-					}
-					if other > 0 {
-						fieldNote(fmt.Sprintf(locales.Text("其他工作区还有 %d 个（切换工作区后可见）"), other), a.secondaryInk())
+		if len(sessions) == 0 {
+			ui.Column().Style(style.Padding(0, 4, 4)).Children(func() {
+				fieldNote(locales.Text("当前工作区暂无历史会话"), a.secondaryInk())
+				other := 0
+				for _, s := range a.sessions {
+					if !sameWorkspace(s.Workspace, t.Workspace) {
+						other++
 					}
 				}
-
-				for i, s := range sessions {
-					i, s := i, s
-					busy := sessionBusyID(a, s.ID) != ""
-					selected := i == st.SessionsIndex
-					row := ui.Row().Key("sess-"+s.ID).Style(style.Height(28), style.Padding(0, padRow), style.Gap(gapField), style.Radius(radiusSmall), style.Align(style.Center))
-
-					row.Style(style.Cursor(style.CursorPointer))
-					hoverRow(row, selected)
-					if selected {
-						revealPickerRow(row, selection, s.ID)
-					}
-					row.Children(func() {
-						// The rail reserves its width on every row, so selecting a row cannot
-						// shift the columns beside it.
-						rail := ui.Box().Style(style.Width(3), style.Height(13), style.NoShrink(true), style.Radius(2))
-						if selected {
-
-							rail.Style(style.Background(p.accent))
-						}
-						// 序号/时间/条数是固定列：标题变长时只能标题让位，不能把它们挤成省略号。
-
-						ui.Text(fmt.Sprint(i+1)).Style(style.Font(monoFamily), style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
-
-						ui.Text(fmtTime(s.UpdatedAt)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
-
-						ui.Textf(locales.Text("%d条"), s.MessageCount).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
-						title := s.Title
-						if title == "" {
-							title = locales.Text("会话")
-						}
-						// 不预先按字数截：行到底能给多宽由布局算，工具行同一套写法。
-						label := ui.Text(title).Style(style.FontSize(fsSmall), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
-						if selected {
-
-							label.Style(style.TextColor(p.accent)).Style(style.FontWeight(600))
-						}
-						uikit.Tooltip(label, title)
-						if s.ID == t.ID {
-							accentChip(locales.Text("当前"))
-						}
-						if busy {
-
-							ui.Box().Style(style.Width(5), style.Height(5), style.NoShrink(true), style.Radius(3), style.Background(p.accent))
-						}
-						ui.Spacer()
-						iconAction("sess-rename-"+s.ID, locales.Text("重命名会话"), "edit", 18, func() {
-							a.openSessionRename(s.ID, title)
-						}).Disabled(busy)
-						iconAction("sess-del-"+s.ID, locales.Text("删除会话"), "close", 18, func() {
-							a.deleteSession(s.ID, title)
-						}).Disabled(busy)
-					})
-
-					row.OnClick(func() {
-						st.SessionsOpen.Set(false)
-						a.chooseSession(s.ID)
-					})
+				if other > 0 {
+					fieldNote(fmt.Sprintf(locales.Text("其他工作区还有 %d 个（切换工作区后可见）"), other), a.secondaryInk())
 				}
 			})
-		})
+			return
+		}
+		idx := st.SessionsIndex
+		sel := ui.NewSignal(sessions[idx].ID)
+		list := ui.List(sessions, func(s backend.SessionIndexEntry) string { return s.ID }, func(s backend.SessionIndexEntry, row ui.ListRow) {
+			i := row.Index()
+			busy := sessionBusyID(a, s.ID) != ""
+			selected := i == st.SessionsIndex
+			row.Element().Style(style.Cursor(style.CursorPointer))
+			// The rail reserves its width on every row, so selecting a row cannot
+			// shift the columns beside it.
+			rail := ui.Box().Style(style.Width(3), style.Height(13), style.NoShrink(true), style.Radius(2))
+			if selected {
+
+				rail.Style(style.Background(p.accent))
+			}
+			// 序号/时间/条数是固定列：标题变长时只能标题让位，不能把它们挤成省略号。
+
+			ui.Text(fmt.Sprint(i+1)).Style(style.Font(monoFamily), style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
+
+			ui.Text(fmtTime(s.UpdatedAt)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
+
+			ui.Textf(locales.Text("%d条"), s.MessageCount).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
+			title := s.Title
+			if title == "" {
+				title = locales.Text("会话")
+			}
+			// 不预先按字数截：行到底能给多宽由布局算，工具行同一套写法。
+			label := ui.Text(title).Style(style.FontSize(fsSmall), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+			if selected {
+
+				label.Style(style.TextColor(p.accent)).Style(style.FontWeight(600))
+			}
+			uikit.Tooltip(label, title)
+			if s.ID == t.ID {
+				accentChip(locales.Text("当前"))
+			}
+			if busy {
+
+				ui.Box().Style(style.Width(5), style.Height(5), style.NoShrink(true), style.Radius(3), style.Background(p.accent))
+			}
+			ui.Spacer()
+			iconAction("sess-rename-"+s.ID, locales.Text("重命名会话"), "edit", 18, func() {
+				a.openSessionRename(s.ID, title)
+			}).Disabled(busy)
+			iconAction("sess-del-"+s.ID, locales.Text("删除会话"), "close", 18, func() {
+				a.deleteSession(s.ID, title)
+			}).Disabled(busy)
+
+			row.Element().OnClick(func() {
+				st.SessionsOpen.Set(false)
+				a.chooseSession(s.ID)
+			})
+		}).Select(sel).KeepFocus().
+			RowHeight(28).
+			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, padRow), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
+			SelectionColor(selectionFill(p.accent)).
+			RowLabel(func(s backend.SessionIndexEntry) string {
+				if s.Title != "" {
+					return s.Title
+				}
+				return locales.Text("会话")
+			}).
+			Label(locales.Text("历史会话列表")).
+			Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
+		list.Key("sessions-list")
+		ui.Effect(func() { list.ScrollTo(idx, 0) })
 	})
-}
-
-// Reveal only a new selection: ordinary redraws must not undo manual scrolling.
-func revealPickerRow(row ui.Element, previous *string, identity string) {
-	if *previous != identity {
-		*previous = identity
-
-		row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
-	}
 }
 
 // ---- Status, attachments, info bar --------------------------------------

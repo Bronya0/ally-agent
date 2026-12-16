@@ -375,7 +375,7 @@ func (a *desktop) fileTree() {
 			ui.Cmd, ui.KeyV, func() { a.pasteFiles(services, "") })
 		ui.Row().Style(s.Height(34), s.Padding(0, padRow), s.Gap(3), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 
-			search := uikit.SearchField(&a.filesF.Search.Input).Placeholder("").OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
+			search := uikit.Input(&a.filesF.Search.Input).Placeholder("").OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
 				Label(locales.Text("搜索工作区文件")).Style(s.Height(26)).Style(s.Padding(0, 6)).Style(s.FontSize(fsSmall)).Style(s.Grow(1))
 			uikit.Tooltip(search, locales.Text("输入文件名后回车搜索，清空后回车还原"))
 			uikit.IconButton("explorer-refresh", locales.Text("刷新"), iconImage("refresh"), 22, uikit.IconQuiet, func() { a.searchFiles(a.filesF.Search.Input) }, ink)
@@ -671,10 +671,11 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 		return p.muted.Mix(p.text, 0.25)
 	}
 
+	// Hover and selection paint on the tree row itself so both share the same
+	// full-width shape. The inner content row only carries the indent.
+	item.Element().Style(s.When(func() bool { return !item.Selected() }, s.Hover(s.Background(s.Palette.SurfaceHover))), uikit.ColorTransition())
 	row := ui.Row().Style(s.Width(s.Fill), s.Height(23), s.Gap(t.Space(0.5)), s.Align(s.Center),
-		s.PaddingStart(t.Space(1+4*float32(node.depth))), s.PaddingEnd(t.Space(2)), s.Radius(t.Radius),
-		s.Background(s.Transparent),
-		s.When(func() bool { return !item.Selected() }, s.Hover(s.Background(s.Palette.SurfaceHover))), uikit.ColorTransition())
+		s.PaddingStart(t.Space(1+4*float32(node.depth))), s.PaddingEnd(t.Space(2)))
 	row.Style(s.When(func() bool {
 		cut := a.filesF.Cut.Get()
 		return cut != nil && cut.path == path && a.current() != nil && a.current().Workspace == cut.root
@@ -1626,7 +1627,9 @@ func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile,
 				choice.Set(node.path)
 			}
 		})
-		rowEl.Style(s.When(func() bool { return !row.Selected() }, s.Hover(s.Background(s.Palette.SurfaceHover))), uikit.ColorTransition())
+		// Paint the text color explicitly before and after selection so the
+		// color transition never animates from an unset (transparent) value.
+		rowEl.Style(s.TextColor(s.Palette.Text), s.When(func() bool { return !row.Selected() }, s.Hover(s.Background(s.Palette.SurfaceHover))), uikit.ColorTransition())
 		ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 		ui.Text(node.status).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 		if node.index >= 0 {

@@ -239,14 +239,15 @@ type retryInfo struct {
 	TotalKeys   int
 }
 
-// mentionState holds the @-file menu: entries, loading state and the request
-// sequence used to discard stale searches.
+// mentionState holds the @-file menu: entries, loading state and the in-flight
+// search cancellation.
 type mentionState struct {
 	Open    surfaceState
 	Index   int
 	Entries []backend.WorkspacePathEntry
 	Meta    string
 	Loading bool
+	Cancel  context.CancelFunc
 	Seq     int
 }
 

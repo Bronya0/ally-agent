@@ -125,7 +125,7 @@ func (a *desktop) openChatSearch(t *conversation) {
 	}
 	st := t.uiState()
 	st.CmdOpen.Set(false)
-	st.Mention.Open.Set(false)
+	t.closeMentionSearch()
 	st.SessionsOpen.Set(false)
 	a.publishComposerPickers(t)
 	st.Search.Open.Set(true)

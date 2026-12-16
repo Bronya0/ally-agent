@@ -13,8 +13,10 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -245,11 +247,12 @@ func TestExplorerSearchLiteralFileNames(t *testing.T) {
 	}
 }
 
-func TestWorkspaceMentionIndexSearchAndReuse(t *testing.T) {
+func TestWorkspaceMentionSearchMatchesExplorer(t *testing.T) {
 	useBundledFDFixture(t)
 	a := newApiTestApp(t)
 	root := t.TempDir()
-	for _, name := range []string{"src/Needle.go", "vendor/needle.go", "node_modules/needle.go"} {
+	write := func(name string) {
+		t.Helper()
 		p := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 			t.Fatal(err)
@@ -258,6 +261,9 @@ func TestWorkspaceMentionIndexSearchAndReuse(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, name := range []string{"src/Needle.go", "vendor/needle.go", "node_modules/needle.go", "virtualenv/needle.py", ".venv/lib/needle.py", ".env/lib/needle.py", "docs/guide.md"} {
+		write(name)
+	}
 	result, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: "@needle"})
 	if err != nil || len(result.Entries) != 1 || result.Entries[0].Path != "src/Needle.go" {
 		t.Fatalf("matches = %+v, %v", result, err)
@@ -265,8 +271,252 @@ func TestWorkspaceMentionIndexSearchAndReuse(t *testing.T) {
 	if result.Source != "fd" {
 		t.Fatalf("bundled scan returned %q", result.Source)
 	}
-	again, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: "@src"})
-	if err != nil || again.IndexVersion != result.IndexVersion || len(again.Entries) == 0 || !again.Entries[0].Dir || again.Entries[0].Path != "src" {
-		t.Fatalf("directory matches = %+v, %v", again, err)
+	all, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: "@"})
+	if err != nil || len(all.Entries) != 2 || all.Entries[0].Path != "docs" || all.Entries[1].Path != "src" || !all.Entries[0].Dir || !all.Entries[1].Dir || all.Source != "fd" {
+		t.Fatalf("empty query matches = %+v, %v", all, err)
+	}
+	dir, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: "@sr"})
+	if err != nil || len(dir.Entries) != 1 || !dir.Entries[0].Dir || dir.Entries[0].Path != "src" {
+		t.Fatalf("directory matches = %+v, %v", dir, err)
+	}
+	// Extension and mid-name keywords use the same substring rule as the
+	// explorer search instead of only prefixing names.
+	write("src/app.py")
+	py, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: "@.py"})
+	if err != nil || len(py.Entries) != 1 || py.Entries[0].Path != "src/app.py" {
+		t.Fatalf("keyword matches = %+v, %v", py, err)
+	}
+	explorer, err := a.SearchExplorerFiles(t.Context(), root, ".py")
+	if err != nil || len(explorer.Entries) != 1 || explorer.Entries[0].Path != "src/app.py" {
+		t.Fatalf("explorer matches = %+v, %v", explorer, err)
+	}
+	// Path queries use fd --full-path with literal matching, and never match
+	// only the workspace's absolute path.
+	pathHit, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: "@src/needle"})
+	if err != nil || len(pathHit.Entries) != 1 || pathHit.Entries[0].Path != "src/Needle.go" || pathHit.Source != "fd" {
+		t.Fatalf("path matches = %+v, %v", pathHit, err)
+	}
+	write("src/-a[1].zip")
+	literal, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: "@src/-a[1]"})
+	if err != nil || len(literal.Entries) != 1 || literal.Entries[0].Path != "src/-a[1].zip" || literal.Source != "fd" {
+		t.Fatalf("literal path matches = %+v, %v", literal, err)
+	}
+	ancestor := strings.ToLower(filepath.Base(filepath.Dir(root)))
+	if ancestor != "" && ancestor != "." && ancestor != string(filepath.Separator) {
+		leaked, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: "@" + ancestor + "/"})
+		if err != nil || len(leaked.Entries) != 0 {
+			t.Fatalf("ancestor path leaked = %+v, %v", leaked, err)
+		}
+	}
+	// A file added after a search is visible on the next request.
+	write("src/fresh.py")
+	fresh, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: "@fresh"})
+	if err != nil || len(fresh.Entries) != 1 || fresh.Entries[0].Path != "src/fresh.py" {
+		t.Fatalf("fresh matches = %+v, %v", fresh, err)
+	}
+}
+
+func TestWorkspaceMentionFuzzySearchRules(t *testing.T) {
+	useBundledFDFixture(t)
+	a := newApiTestApp(t)
+	root := t.TempDir()
+	write := func(name string) {
+		t.Helper()
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{
+		"apps/desktop/package.json",
+		"examples/apps/demo.ts",
+		"src/api/index.ts",
+		"User.ts",
+		"addUser.ts",
+		"someuser2.ts",
+		"weird(1)[x]+.txt",
+		".dotenv",
+		".hidden/note.ts",
+		".git/config",
+		".gitignore",
+		"gitignored_top/a.ts",
+		"gitignored_top_file.txt",
+		"node_modules/ignored.ts",
+	} {
+		write(name)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("gitignored_top/\ngitignored_top_file.txt\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lastSource := ""
+	paths := func(query string) []string {
+		t.Helper()
+		result, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: query})
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		lastSource = result.Source
+		out := make([]string, 0, len(result.Entries))
+		for _, entry := range result.Entries {
+			out = append(out, entry.Path)
+		}
+		return out
+	}
+	has := func(list []string, want string) bool {
+		for _, item := range list {
+			if item == want {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Query path segments may skip workspace segments and match inside segments.
+	skipped := paths("@ap/de")
+	if len(skipped) != 4 || skipped[0] != "apps/desktop" || !has(skipped, "src/api/index.ts") || !has(skipped, "examples/apps/demo.ts") {
+		t.Fatalf("path segment matches = %v", skipped)
+	}
+	if lastSource != "fd" {
+		t.Fatalf("path query used %q", lastSource)
+	}
+	if trailing := paths("@apps/"); len(trailing) == 0 || trailing[0] != "apps" {
+		t.Fatalf("trailing slash matches = %v", trailing)
+	}
+	if lastSource != "fd" {
+		t.Fatalf("trailing slash query used %q", lastSource)
+	}
+
+	// Hidden entries only appear when the query itself starts with a dot.
+	plainDot := paths("@dot")
+	if has(plainDot, ".dotenv") || lastSource != "fd" {
+		t.Fatalf("hidden file leaked or backend = %v, %q", plainDot, lastSource)
+	}
+	dotQuery := paths("@.dot")
+	if !has(dotQuery, ".dotenv") || lastSource != "fd" {
+		t.Fatalf("dot query = %v, backend %q", dotQuery, lastSource)
+	}
+
+	// Exact-case matches rank first within the same tier.
+	if got := paths("@User"); len(got) != 3 || got[0] != "User.ts" || got[1] != "addUser.ts" || got[2] != "someuser2.ts" {
+		t.Fatalf("upper case ranking = %v", got)
+	}
+	if got := paths("@user"); len(got) != 3 || got[0] != "User.ts" || got[1] != "someuser2.ts" || got[2] != "addUser.ts" {
+		t.Fatalf("lower case ranking = %v", got)
+	}
+
+	// Regex metacharacters are matched literally by fd itself.
+	metachar := paths("@weird(1)[x]+")
+	if len(metachar) != 1 || metachar[0] != "weird(1)[x]+.txt" {
+		t.Fatalf("metachar matches = %v", metachar)
+	}
+	if lastSource != "fd" {
+		t.Fatalf("metachar query fell back to %q", lastSource)
+	}
+
+	// VCS metadata is never suggested.
+	if has(paths("@config"), ".git/config") {
+		t.Fatal("VCS metadata leaked into suggestions")
+	}
+	for _, p := range paths("@.git/") {
+		if p == ".git" || strings.HasPrefix(p, ".git/") {
+			t.Fatalf("VCS metadata query returned %q", p)
+		}
+	}
+
+	// The empty query uses the same fd ignore and exclusion rules.
+	top := paths("@")
+	if lastSource != "fd" {
+		t.Fatalf("empty query used %q", lastSource)
+	}
+	for _, want := range []string{"apps", "examples", "src"} {
+		if !has(top, want) {
+			t.Fatalf("empty query missing %q: %v", want, top)
+		}
+	}
+	for _, banned := range []string{"gitignored_top", "gitignored_top_file.txt", "node_modules", ".git", ".hidden", ".gitignore"} {
+		if has(top, banned) {
+			t.Fatalf("empty query leaked %q: %v", banned, top)
+		}
+	}
+	if got := paths("@gitignored_top"); len(got) != 0 {
+		t.Fatalf("gitignored query matched %v", got)
+	}
+}
+
+func TestWorkspaceMentionTopLevelDirectoryLink(t *testing.T) {
+	useBundledFDFixture(t)
+	a := newApiTestApp(t)
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "real"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "real", "note.ts"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := func(target, link string) {
+		t.Helper()
+		if runtime.GOOS == "windows" {
+			if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+				t.Skipf("directory junction unavailable: %v %s", err, out)
+			}
+			return
+		}
+		if err := os.Symlink(target, link); err != nil {
+			t.Skipf("directory symlink unavailable: %v", err)
+		}
+	}
+	linkDir(filepath.Join(root, "real"), filepath.Join(root, "linked"))
+	linkDir(t.TempDir(), filepath.Join(root, "outside"))
+	result, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: "@"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]bool, len(result.Entries))
+	for _, entry := range result.Entries {
+		got[entry.Path] = entry.Dir
+	}
+	if dir, ok := got["linked"]; !ok || !dir {
+		t.Fatalf("top-level dir link = %+v", result.Entries)
+	}
+	if !got["real"] {
+		t.Fatalf("top-level real dir missing: %+v", result.Entries)
+	}
+	if dir := got["outside"]; dir {
+		t.Fatalf("outside dir link treated as directory: %+v", result.Entries)
+	}
+}
+
+func TestWorkspacePathSearchErrorPolicy(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	partial := workspaceSearchOutcome{hits: []workspaceSearchHit{{Path: "a.ts"}}}
+	if err := workspacePathSearchError(ctx, partial, context.Canceled); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled partial search = %v", err)
+	}
+	deadline, stop := context.WithTimeout(context.Background(), -1)
+	defer stop()
+	if err := workspacePathSearchError(deadline, partial, context.DeadlineExceeded); err != nil {
+		t.Fatalf("deadline partial search = %v", err)
+	}
+	if err := workspacePathSearchError(context.Background(), workspaceSearchOutcome{}, context.DeadlineExceeded); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("deadline empty search = %v", err)
+	}
+}
+
+func TestSearchWorkspacePathsCanceledContext(t *testing.T) {
+	useBundledFDFixture(t)
+	a := newApiTestApp(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.ts"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	result, err := a.SearchWorkspacePathsContext(ctx, WorkspacePathSearchRequest{Workspace: root, Query: "@a"})
+	if !errors.Is(err, context.Canceled) || len(result.Entries) != 0 {
+		t.Fatalf("canceled search = %+v, %v", result, err)
 	}
 }

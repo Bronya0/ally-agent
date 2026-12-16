@@ -22,8 +22,8 @@ func surfaceFill() s.Color { return s.Palette.Surface }
 
 // Composer pickers share native dismissal and float above the input without
 // changing transcript layout. The whole composer anchor includes its trigger.
-func (a *desktop) composerPopover(anchor ui.Element, open *surfaceState, label string, height float32, revision *ui.Signal[uint64], build func(ui.Element)) {
-	ui.PopoverBase(anchor, open.signal(), func(panel ui.Element) {
+func (a *desktop) composerPopover(anchor ui.Element, open *surfaceState, label string, height float32, revision *ui.Signal[uint64], build func(ui.Element), onDismiss ...func()) {
+	ui.PopoverBase(anchor, open.signal(onDismiss...), func(panel ui.Element) {
 		bounds := anchor.Bounds()
 		width := chatMaxWidth - 40
 		if bounds.W > 40 {
@@ -33,18 +33,6 @@ func (a *desktop) composerPopover(anchor ui.Element, open *surfaceState, label s
 		panel.Label(label).KeepFocus().Style(s.Direction(s.Vertical), s.Padding(0), s.Gap(gapTight), s.Height(height), s.MaxHeight(s.Percent(85)), s.Overflow(s.Clip), uikit.PopupTransition())
 		ui.DynamicOn(revision.Get, func(uint64) { build(panel) })
 	}, ui.Placement{Side: ui.SideTop, Align: s.Center, Offset: 6})
-}
-
-// hoverRow paints the shared hover / selected tint on a row that already lays
-// out its own content, without touching its padding or height. A selected row
-// takes the accent tint the other one-of-N lists use: on the panel fill the
-// hover tint is barely a shade lighter, which read as "nothing is selected" in
-// a picker the arrow keys drive.
-func hoverRow(e ui.Element, selected bool) ui.Element {
-	if selected {
-		return e.Style(s.Background(selectionFill(s.Palette.Accent)))
-	}
-	return e.Style(s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
 }
 
 // ---- Badges --------------------------------------------------------------
