@@ -237,6 +237,7 @@ func (a *desktop) userMessage(t *conversation, i int, m map[string]any) {
 			}
 			return 0
 		}
+		activity := t.activityValue()
 		actions := ui.Row().Key("actions").Label(locales.Text("用户消息操作")).Style(style.Height(26), style.Gap(gapTight), style.NoShrink(true))
 		// IgnoreInput keeps an unseen button out of the pointer's way while a
 		// screen reader can still reach it, which Disabled takes away.
@@ -247,7 +248,7 @@ func (a *desktop) userMessage(t *conversation, i int, m map[string]any) {
 			}).IgnoreInput(func() bool { return !show() }).Style(style.NoShrink(true))
 			dangerIconAction("delete", locales.Text("删除该提问及之后"), "trash", 26, func() {
 				a.requestDeleteUserMessage(t, i)
-			}).IgnoreInput(func() bool { return !show() }).Disabled(t.Busy).Style(style.NoShrink(true))
+			}).IgnoreInput(func() bool { return !show() }).Disabled(func() bool { return activity.Get().busy }).Style(style.NoShrink(true))
 		})
 	})
 }
