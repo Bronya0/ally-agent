@@ -121,3 +121,109 @@ func TestImageModelEditorKeyRowsAndAdvancedDraft(t *testing.T) {
 		t.Fatal("cancelling left the editor visible")
 	}
 }
+
+func TestModelIdentityIncludesSourceBaseURL(t *testing.T) {
+	a := modelIdentity(backend.ModelConfig{ProviderName: "Relay", Model: "same", BaseURL: " https://a.example/v1/ "})
+	b := modelIdentity(backend.ModelConfig{ProviderName: "Relay", Model: "same", BaseURL: "https://b.example/v1"})
+	same := modelIdentity(backend.ModelConfig{ProviderName: "Relay", Model: "same", BaseURL: "https://a.example/v1"})
+	if a.BaseURL != "https://a.example/v1" || !sameModelIdentity(a, same) || sameModelIdentity(a, b) {
+		t.Fatalf("identity = %#v vs %#v", a, b)
+	}
+	if !sameModelSource(a, b) {
+		t.Fatal("same provider/model/account must share source fields")
+	}
+}
+
+func TestChatConfigResolvesSelectedSource(t *testing.T) {
+	first := backend.ModelConfig{ProviderName: "Relay", Model: "same", BaseURL: "https://a.example/v1", APIKey: "ka", ModelID: "m_a"}
+	second := backend.ModelConfig{ProviderName: "Relay", Model: "same", BaseURL: "https://b.example/v1", APIKey: "kb", ModelID: "m_b"}
+	a := &desktop{config: backend.ConfigState{Models: []backend.ModelConfig{first, second}}}
+	label := modelOption(first)
+	conv := &conversation{ID: "s", Model: label, ModelRef: modelIdentityPtr(second)}
+	cfg, ok := a.chatConfig(conv)
+	if !ok || cfg.BaseURL != second.BaseURL || cfg.APIKey != "kb" {
+		t.Fatalf("chat config = (%q, %q, %v)", cfg.BaseURL, cfg.APIKey, ok)
+	}
+	legacy := &conversation{ID: "legacy", Model: label}
+	if _, ok := a.chatConfig(legacy); ok {
+		t.Fatal("ambiguous legacy label selected a source")
+	}
+	a.config.Models = []backend.ModelConfig{first}
+	if cfg, ok := a.chatConfig(legacy); !ok || cfg.BaseURL != first.BaseURL || cfg.APIKey != "ka" {
+		t.Fatalf("unique legacy label = (%q, %q, %v)", cfg.BaseURL, cfg.APIKey, ok)
+	}
+}
+
+func TestModelReasoningResolvesBySourceIdentity(t *testing.T) {
+	first := backend.ModelConfig{ProviderName: "Relay", Model: "same", BaseURL: "https://a.example/v1", ReasoningEffort: "low"}
+	second := backend.ModelConfig{ProviderName: "Relay", Model: "same", BaseURL: "https://b.example/v1", ReasoningEffort: "high"}
+	cfg := backend.ConfigState{Models: []backend.ModelConfig{first, second}}
+	ref := modelIdentity(second)
+	if level, ok := modelReasoning(cfg, &ref, modelOption(second)); !ok || level != "high" {
+		t.Fatalf("source reasoning = (%q, %v)", level, ok)
+	}
+	if _, ok := modelReasoning(cfg, nil, modelOption(first)); ok {
+		t.Fatal("ambiguous legacy label resolved to a source")
+	}
+	single := backend.ConfigState{Models: []backend.ModelConfig{first}}
+	if level, ok := modelReasoning(single, nil, modelOption(first)); !ok || level != "low" {
+		t.Fatalf("unique legacy reasoning = (%q, %v)", level, ok)
+	}
+}
+
+func TestModelMenuKeysDistinguishIdenticalLabels(t *testing.T) {
+	models := []backend.ModelConfig{
+		{ProviderName: "Relay", Model: "same", BaseURL: "https://a.example/v1", ModelID: "m_a"},
+		{ProviderName: "Relay", Model: "same", BaseURL: "https://b.example/v1", ModelID: "m_b"},
+	}
+	var catalog modelMenuCatalog
+	catalog.refresh(models)
+	if len(catalog.entries) != 2 || catalog.entries[0].key == catalog.entries[1].key || !catalog.entries[0].dup || catalog.entries[1].source != "b.example/v1" {
+		t.Fatalf("entries = %+v", catalog.entries)
+	}
+	conv := &conversation{Model: modelOption(models[1]), ModelRef: modelIdentityPtr(models[1])}
+	if key := modelSelectionKey(conv, false, catalog.entries); key != "m_b" {
+		t.Fatalf("selected key = %q", key)
+	}
+	if !entryMatchesRecent(catalog.entries[0], modelOption(models[0])) || !entryMatchesRecent(catalog.entries[0], "m_a") || entryMatchesRecent(catalog.entries[0], "m_b") {
+		t.Fatal("recent matching lost old labels or confused sources")
+	}
+	a := &desktop{config: backend.ConfigState{Models: models}}
+	if got := a.modelLabelWithSource(conv.Model, conv.ModelRef); got != chatModelMenuLabel(conv.Model)+" · b.example/v1" {
+		t.Fatalf("button label = %q", got)
+	}
+	if got := a.modelLabelWithSource(modelOption(models[0]), modelIdentityPtr(models[0])); got != chatModelMenuLabel(conv.Model)+" · a.example/v1" {
+		t.Fatalf("first source label = %q", got)
+	}
+}
+
+func TestUpdateModelLabelsFollowsSourceEditOnlyForTarget(t *testing.T) {
+	first := backend.ModelConfig{ProviderName: "Relay", Model: "same", BaseURL: "https://a.example/v1"}
+	second := backend.ModelConfig{ProviderName: "Relay", Model: "same", BaseURL: "https://b.example/v1"}
+	edited := first
+	edited.BaseURL = "https://c.example/v1"
+	tabA := &conversation{Model: modelOption(first), ModelRef: modelIdentityPtr(first), SubagentModel: &backend.SubagentModelSelection{Model: modelIdentity(first), ReasoningEffort: "auto"}}
+	tabB := &conversation{Model: modelOption(second), ModelRef: modelIdentityPtr(second)}
+	a := &desktop{tabs: []*conversation{tabA, tabB}, openSessions: map[string]*conversation{"b": tabB}}
+	before := modelIdentity(first)
+	a.updateModelLabels(&before, edited)
+	if tabA.ModelRef == nil || tabA.ModelRef.BaseURL != edited.BaseURL || tabA.SubagentModel.Model.BaseURL != edited.BaseURL {
+		t.Fatalf("edited source did not follow: %+v %+v", tabA.ModelRef, tabA.SubagentModel)
+	}
+	if tabB.ModelRef == nil || tabB.ModelRef.BaseURL != second.BaseURL {
+		t.Fatalf("other source was rewritten: %+v", tabB.ModelRef)
+	}
+}
+
+func TestNormalizeRecentModelsAcrossUpgrade(t *testing.T) {
+	a := backend.ModelConfig{ModelID: "a", Model: "alpha"}
+	b := backend.ModelConfig{ModelID: "b", Model: "beta"}
+	c := backend.ModelConfig{ModelID: "c", Model: "beta", BaseURL: "https://other.example"}
+	models := []backend.ModelConfig{a, b, c}
+	for _, old := range [][]string{{"a", modelOption(a), modelOption(b), "c"}, {modelOption(a), "a", "c", modelOption(b)}} {
+		got := normalizeRecentModels(models, old)
+		if len(got) != 2 || got[0] != "a" || got[1] != "c" {
+			t.Fatalf("recent models = %v", got)
+		}
+	}
+}

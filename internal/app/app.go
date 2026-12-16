@@ -507,9 +507,10 @@ type ModelConfig struct {
 }
 
 type ConfigState struct {
-	chatGPTManager *chatgpt.Manager // request-only backend dependency, excluded from JSON
-	AuthType       string           `json:"authType,omitempty"`
-	OAuthAccountID string           `json:"oauthAccountId,omitempty"`
+	defaultURLPresetID string           // request-only identity before URL expansion
+	chatGPTManager     *chatgpt.Manager // request-only backend dependency, excluded from JSON
+	AuthType           string           `json:"authType,omitempty"`
+	OAuthAccountID     string           `json:"oauthAccountId,omitempty"`
 	// 下面这组模型字段是**请求级派生值**：config.json 只存 models[] + lastUsedModel，
 	// 它们由 effectiveConfig 按身份展开填充（expandLastUsedModel），落盘前由
 	// stripModelFields 清空。保留 JSON 标签是因为请求 overlay（前端 Tab 快照）
@@ -1637,9 +1638,7 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 	if strings.TrimSpace(cfg.Model) == "" {
 		return "", errors.New("model is required")
 	}
-	if strings.TrimSpace(cfg.BaseURL) == "" {
-		cfg.BaseURL = defaultBaseURLForAPIFormat(cfg.APIFormat)
-	}
+	cfg.fillDefaultModelURL()
 	if !hasModelCredential(cfg) {
 		return "", missingModelCredentialError()
 	}

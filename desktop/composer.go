@@ -972,10 +972,10 @@ func (a *desktop) composerInfoBarItems(t *conversation) {
 func (a *desktop) modelSelector(t *conversation) {
 	type selection struct{ main, child string }
 	selectionNow := func() selection {
-		m := selection{main: chatModelMenuLabel(t.Model)}
+		m := selection{main: a.modelLabelWithSource(t.Model, t.ModelRef)}
 		if t.SubagentModel != nil {
 			id := t.SubagentModel.Model
-			m.child = chatModelMenuLabel(modelLabel(id.ProviderName, id.Model))
+			m.child = a.modelLabelWithSource(modelLabel(id.ProviderName, id.Model), &id)
 		}
 		return m
 	}
@@ -1049,14 +1049,14 @@ func (a *desktop) modelSelector(t *conversation) {
 				first := true
 				for _, identity := range recent {
 					for i, e := range entries {
-						if e.option != identity || (needle != "" && !strings.Contains(e.search, needle)) {
+						if !entryMatchesRecent(e, identity) || (needle != "" && !strings.Contains(e.search, needle)) {
 							continue
 						}
 						if first {
 							ui.Text(locales.Text("最近使用")).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Padding(gapInline, padCard))
 							first = false
 						}
-						a.modelMenuItem(m, t, subagent, models[i], e, "recent-"+e.option, models[i].ProviderName, selected, refresh)
+						a.modelMenuItem(m, t, subagent, models[i], e, "recent-"+e.key, models[i].ProviderName, selected, refresh)
 						break
 					}
 				}
@@ -1077,7 +1077,7 @@ func (a *desktop) modelSelector(t *conversation) {
 						groups[e.provider] = append(groups[e.provider], i)
 					}
 					for pos, id := range recent {
-						if e.option == id {
+						if entryMatchesRecent(e, id) {
 							if old, ok := rank[e.provider]; !ok || pos < old {
 								rank[e.provider] = pos
 							}
@@ -1085,7 +1085,7 @@ func (a *desktop) modelSelector(t *conversation) {
 					}
 				}
 				for _, e := range entries {
-					if e.option == selected {
+					if e.key == selected {
 						rank[e.provider] = -1
 						break
 					}
@@ -1112,7 +1112,7 @@ func (a *desktop) modelSelector(t *conversation) {
 					uikit.MenuRow(child.Trigger.Key(name), name, false).Style(style.Gap(gapField)).Children(func() {
 						ink := style.Palette.Text
 						for _, i := range indices {
-							if entries[i].option == selected {
+							if entries[i].key == selected {
 								ink = style.Palette.Accent
 								break
 							}
@@ -1125,7 +1125,7 @@ func (a *desktop) modelSelector(t *conversation) {
 						uikit.MenuPanel(panel.Style(uikit.PopupTransition()), uikit.MenuOptions{Width: 260, MaxHeight: 360})
 						for _, i := range indices {
 							e := entries[i]
-							a.modelMenuItem(child, t, subagent, models[i], e, e.option, "", selected, refresh)
+							a.modelMenuItem(child, t, subagent, models[i], e, e.key, "", selected, refresh)
 						}
 					})
 				}
@@ -1153,16 +1153,13 @@ func subagentModelOption(model *backend.SubagentModelSelection, entries []modelM
 }
 
 func (a *desktop) modelMenuSelection(t *conversation, subagent bool, entries []modelMenuEntry) (string, []string) {
-	selected, recent := t.Model, a.prefs.RecentModels
+	selected, recent := modelSelectionKey(t, false, entries), a.prefs.RecentModels
 	if subagent {
-		selected, recent = subagentModelOption(t.SubagentModel, entries), a.prefs.RecentSubagentModels
+		selected, recent = modelSelectionKey(t, true, entries), a.prefs.RecentSubagentModels
 	}
 	if !subagent && len(recent) == 0 && a.config.LastUsedModel != nil {
-		for _, e := range entries {
-			if sameModelIdentity(e.identity, *a.config.LastUsedModel) {
-				recent = []string{e.option}
-				break
-			}
+		if key := modelKeyForIdentity(entries, *a.config.LastUsedModel); key != "" {
+			recent = []string{key}
 		}
 	}
 	if len(recent) == 0 && selected != "" {
@@ -1171,14 +1168,57 @@ func (a *desktop) modelMenuSelection(t *conversation, subagent bool, entries []m
 	return selected, recent[:min(len(recent), maxRecentModels)]
 }
 
+// modelSelectionKey 返回当前选中模型的稳定标识；没有来源身份的旧会话只在标签唯一命中时高亮。
+func modelSelectionKey(t *conversation, subagent bool, entries []modelMenuEntry) string {
+	if subagent {
+		if t.SubagentModel == nil {
+			return ""
+		}
+		return modelKeyForIdentity(entries, t.SubagentModel.Model)
+	}
+	if t.ModelRef != nil {
+		return modelKeyForIdentity(entries, *t.ModelRef)
+	}
+	key := ""
+	for _, e := range entries {
+		if e.option != t.Model {
+			continue
+		}
+		if key != "" {
+			return ""
+		}
+		key = e.key
+	}
+	return key
+}
+
+func modelKeyForIdentity(entries []modelMenuEntry, id backend.ModelIdentity) string {
+	for _, e := range entries {
+		if sameModelIdentity(e.identity, id) {
+			return e.key
+		}
+	}
+	return ""
+}
+
+func entryMatchesRecent(e modelMenuEntry, value string) bool {
+	return value != "" && (e.key == value || e.option == value)
+}
+
 func (a *desktop) modelMenuItem(m *ui.MenuParts, t *conversation, subagent bool, model backend.ModelConfig, entry modelMenuEntry, key, trailing, selected string, refresh func()) {
+	if entry.dup && entry.source != "" {
+		if trailing != "" {
+			trailing += " · "
+		}
+		trailing += entry.source
+	}
 	if model.OAuthAccountID != "" {
 		if trailing != "" {
 			trailing += " · "
 		}
 		trailing += model.OAuthAccountID
 	}
-	item := uikit.MenuItem(m, key, entry.name, uikit.MenuItemOptions{Choice: true, Selected: entry.option == selected, Trailing: trailing}, a.secondaryInk())
+	item := uikit.MenuItem(m, key, entry.name, uikit.MenuItemOptions{Choice: true, Selected: entry.key == selected, Trailing: trailing}, a.secondaryInk())
 	if trailing != "" {
 		item.Label(entry.name + " " + trailing)
 	}
@@ -1197,7 +1237,8 @@ func (a *desktop) modelMenuItem(m *ui.MenuParts, t *conversation, subagent bool,
 type modelMenuEntry struct {
 	identity                            backend.ModelIdentity
 	displayName, name, option, provider string
-	lowerModel, search                  string
+	key, source, lowerModel, search     string
+	dup                                 bool
 }
 
 type modelMenuCatalog struct{ entries []modelMenuEntry }
@@ -1206,7 +1247,7 @@ func (catalog *modelMenuCatalog) refresh(models []backend.ModelConfig) {
 	changed := len(catalog.entries) != len(models)
 	if !changed {
 		for i, model := range models {
-			if catalog.entries[i].identity != modelIdentity(model) || catalog.entries[i].displayName != model.DisplayName {
+			if catalog.entries[i].identity != modelIdentity(model) || catalog.entries[i].displayName != model.DisplayName || catalog.entries[i].key != modelKey(model) {
 				changed = true
 				break
 			}
@@ -1215,15 +1256,21 @@ func (catalog *modelMenuCatalog) refresh(models []backend.ModelConfig) {
 	if !changed {
 		return
 	}
+	counts := make(map[string]int, len(models))
+	for _, model := range models {
+		counts[modelOption(model)]++
+	}
 	catalog.entries = make([]modelMenuEntry, len(models))
 	for i, model := range models {
 		name := model.DisplayName
 		if name == "" {
 			name = model.Model
 		}
+		option := modelOption(model)
 		catalog.entries[i] = modelMenuEntry{identity: modelIdentity(model), displayName: model.DisplayName, name: name,
-			option: modelOption(model), provider: providerGroupName(model), lowerModel: strings.ToLower(model.Model),
-			search: strings.ToLower(model.ProviderName + " " + model.DisplayName + " " + model.Model)}
+			option: option, key: modelKey(model), source: modelSourceLabel(model), dup: counts[option] > 1,
+			provider: providerGroupName(model), lowerModel: strings.ToLower(model.Model),
+			search: strings.ToLower(model.ProviderName + " " + model.DisplayName + " " + model.Model + " " + model.BaseURL)}
 	}
 }
 
@@ -1237,6 +1284,7 @@ func providerGroupName(model backend.ModelConfig) string {
 
 func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 	t.Model = modelOption(model)
+	t.ModelRef = modelIdentityPtr(model)
 	t.Reasoning = model.ReasoningEffort
 	if t.Reasoning == "" {
 		t.Reasoning = "auto"
@@ -1245,7 +1293,7 @@ func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 	id := modelIdentity(model)
 	a.config.LastUsedModel = &id
 	a.touchUI("welcome-summary")
-	a.prefs.RecentModels = rememberRecentModel(a.prefs.RecentModels, t.Model)
+	a.prefs.RecentModels = rememberRecentModel(a.prefs.RecentModels, modelKey(model))
 	a.savePrefs()
 	if a.core == nil || a.win == nil {
 		return
@@ -1274,6 +1322,38 @@ func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 			}
 		})
 	}()
+}
+
+// 旧偏好使用显示标签。同名来源无法区分时跳过，保留其余记录的顺序。
+func normalizeRecentModels(models []backend.ModelConfig, recent []string) []string {
+	if len(recent) == 0 {
+		return nil
+	}
+	keys := make(map[string]string, len(models))
+	for _, m := range models {
+		label := modelOption(m)
+		if _, exists := keys[label]; exists {
+			keys[label] = ""
+		} else {
+			keys[label] = modelKey(m)
+		}
+	}
+	for _, m := range models {
+		key := modelKey(m)
+		keys[key] = key
+	}
+	seen := map[string]bool{}
+	var result []string
+	for _, old := range recent {
+		if key := keys[old]; key != "" && !seen[key] {
+			result = append(result, key)
+			seen[key] = true
+			if len(result) == maxRecentModels {
+				break
+			}
+		}
+	}
+	return result
 }
 
 func rememberRecentModel(previous []string, option string) []string {
@@ -1324,18 +1404,19 @@ func (a *desktop) rememberReasoning(t *conversation, level string) {
 		return
 	}
 	t.Reasoning = level
-	model := t.Model
+	ref := modelIdentityCopy(t.ModelRef)
+	label := t.Model
 	previous, done := a.configWriteSlot()
 	go func() {
 		defer close(done)
 		waitConfigWrite(previous)
-		fresh, status, err := a.writeReasoning(model, level)
+		fresh, status, err := a.writeReasoning(ref, label, level)
 		a.win.Update(func() {
 			if err != nil {
 				// The entry keeps the level it had, so the Tab may not show one the
 				// next restart would not read back.
-				if t.Model == model && t.Reasoning == level {
-					t.Reasoning = persistedReasoning(a.config, model)
+				if conversationModelIs(t, ref, label) && t.Reasoning == level {
+					t.Reasoning = persistedReasoning(a.config, ref, label)
 					t.publishFooter()
 				}
 				a.notifyError(err.Error())
@@ -1344,8 +1425,8 @@ func (a *desktop) rememberReasoning(t *conversation, level string) {
 			a.config = fresh
 			switch status {
 			case reasoningMissing:
-				if t.Model == model {
-					t.Reasoning = persistedReasoning(fresh, model)
+				if conversationModelIs(t, ref, label) {
+					t.Reasoning = persistedReasoning(fresh, ref, label)
 					t.publishFooter()
 				}
 				a.notify(locales.Text("这个模型已不在模型配置里，思考强度没改"))
@@ -1367,23 +1448,17 @@ const (
 
 // writeReasoning replays one thinking-level pick against the config on disk and
 // returns the config afterwards, so every save that landed before it survives.
-func (a *desktop) writeReasoning(model, level string) (backend.ConfigState, reasoningWrite, error) {
+func (a *desktop) writeReasoning(ref *backend.ModelIdentity, label, level string) (backend.ConfigState, reasoningWrite, error) {
 	cfg, err := a.core.GetConfig()
 	if err != nil {
 		return backend.ConfigState{}, reasoningSaved, err
 	}
-	var id *backend.ModelIdentity
-	for _, entry := range cfg.Models {
-		if modelOption(entry) == model {
-			value := modelIdentity(entry)
-			id = &value
-			break
-		}
-	}
-	if id == nil {
+	entry, ok := modelEntryForRef(cfg, ref, label)
+	if !ok {
 		return cfg, reasoningMissing, nil
 	}
-	found, changed, err := a.core.SetNativeModelReasoning(*id, level)
+	id := modelIdentity(entry)
+	found, changed, err := a.core.SetNativeModelReasoning(id, level)
 	if err != nil {
 		return backend.ConfigState{}, reasoningSaved, err
 	}
@@ -1397,25 +1472,23 @@ func (a *desktop) writeReasoning(model, level string) (backend.ConfigState, reas
 	return fresh, reasoningSaved, err
 }
 
-// modelReasoning is the level the model entry behind option holds, "auto" when it
+// modelReasoning is the level the model entry behind ref holds, "auto" when it
 // has none, and whether that entry is there at all.
-func modelReasoning(cfg backend.ConfigState, option string) (string, bool) {
-	for _, m := range cfg.Models {
-		if modelOption(m) != option {
-			continue
-		}
-		if m.ReasoningEffort == "" {
-			return "auto", true
-		}
-		return m.ReasoningEffort, true
+func modelReasoning(cfg backend.ConfigState, ref *backend.ModelIdentity, label string) (string, bool) {
+	entry, ok := modelEntryForRef(cfg, ref, label)
+	if !ok {
+		return "auto", false
 	}
-	return "auto", false
+	if entry.ReasoningEffort == "" {
+		return "auto", true
+	}
+	return entry.ReasoningEffort, true
 }
 
-// persistedReasoning is the level the model entry behind option holds, "auto"
+// persistedReasoning is the level the model entry behind ref holds, "auto"
 // when it has none or is gone.
-func persistedReasoning(cfg backend.ConfigState, option string) string {
-	level, _ := modelReasoning(cfg, option)
+func persistedReasoning(cfg backend.ConfigState, ref *backend.ModelIdentity, label string) string {
+	level, _ := modelReasoning(cfg, ref, label)
 	return level
 }
 
@@ -1666,11 +1739,8 @@ type contextMeter struct {
 func (a *desktop) contextMeter(t *conversation) contextMeter {
 	st := t.uiState()
 	window := 0
-	for _, model := range a.config.Models {
-		if modelOption(model) == t.Model {
-			window = model.ContextWindow
-			break
-		}
+	if model, ok := modelEntryForRef(a.config, t.ModelRef, t.Model); ok {
+		window = model.ContextWindow
 	}
 	used := st.Breakdown.Total
 	if used == 0 {

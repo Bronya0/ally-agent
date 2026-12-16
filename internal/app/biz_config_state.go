@@ -147,6 +147,11 @@ func loadedConfig(loaded ConfigState) ConfigState {
 	if cfg.LastUsedModel != nil {
 		cfg.LastUsedModel = normalizeModelIdentity(cfg.Models, *cfg.LastUsedModel)
 	}
+	if cfg.LastSubagentModel != nil {
+		if index := storedModelIndex(cfg.Models, cfg.LastSubagentModel.Model); index >= 0 {
+			cfg.LastSubagentModel.Model = identityOfModel(cfg.Models[index])
+		}
+	}
 	if cfg.LastUsedModel == nil {
 		migrateLegacyModelFields(&cfg, loaded)
 	}

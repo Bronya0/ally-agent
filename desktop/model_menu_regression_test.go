@@ -173,7 +173,7 @@ func TestSelectChatModelKeepsFiveRecentModels(t *testing.T) {
 		t.Fatalf("recent model count = %d, want %d: %v", len(a.prefs.RecentModels), maxRecentModels, a.prefs.RecentModels)
 	}
 	for i := range a.prefs.RecentModels {
-		want := modelOption(models[len(models)-1-i])
+		want := modelKey(models[len(models)-1-i])
 		if got := a.prefs.RecentModels[i]; got != want {
 			t.Fatalf("recent model %d = %q, want %q", i, got, want)
 		}

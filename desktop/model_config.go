@@ -53,14 +53,17 @@ func parseModelNumberInput(text string, max int, label string) (int, error) {
 }
 
 func modelIdentity(m backend.ModelConfig) backend.ModelIdentity {
-	return backend.ModelIdentity{ProviderName: m.ProviderName, Model: m.Model, OAuthAccountID: m.OAuthAccountID}
+	return m.Identity()
 }
 func modelIdentityPtr(m backend.ModelConfig) *backend.ModelIdentity {
 	id := modelIdentity(m)
 	return &id
 }
-func sameModelIdentity(a, b backend.ModelIdentity) bool {
+func sameModelSource(a, b backend.ModelIdentity) bool {
 	return strings.EqualFold(strings.TrimSpace(a.ProviderName), strings.TrimSpace(b.ProviderName)) && strings.EqualFold(strings.TrimSpace(a.Model), strings.TrimSpace(b.Model)) && a.OAuthAccountID == b.OAuthAccountID
+}
+func sameModelIdentity(a, b backend.ModelIdentity) bool {
+	return a.Equal(b)
 }
 
 // savedReasoning is the level the saved config holds for one model identity,
@@ -83,6 +86,118 @@ func modelOption(m backend.ModelConfig) string {
 	label := modelLabel(m.ProviderName, m.Model)
 	if m.OAuthAccountID != "" {
 		label += " · " + m.OAuthAccountID
+	}
+	return label
+}
+
+// modelKey 是一条模型配置的稳定标识：优先用落盘的 ModelID，内存态没有 ID 时
+// 才用来源字段兜底。
+func modelKey(m backend.ModelConfig) string {
+	if m.ModelID != "" {
+		return m.ModelID
+	}
+	return modelSourceKey(modelIdentity(m))
+}
+
+func modelSourceKey(id backend.ModelIdentity) string {
+	return "src:" + strings.ToLower(strings.TrimSpace(id.ProviderName)) + "|" +
+		strings.ToLower(strings.TrimSpace(id.Model)) + "|" +
+		id.OAuthAccountID + "|" +
+		id.BaseURL
+}
+
+func modelIdentityCopy(id *backend.ModelIdentity) *backend.ModelIdentity {
+	if id == nil {
+		return nil
+	}
+	copied := *id
+	return &copied
+}
+
+// modelEntryForRef 按会话记录的来源身份找模型条目；只有没记录身份的旧会话才退回
+// 显示标签，且标签必须唯一命中，同名多来源时不猜。
+func modelEntryForRef(cfg backend.ConfigState, ref *backend.ModelIdentity, label string) (backend.ModelConfig, bool) {
+	if ref != nil {
+		for _, m := range cfg.Models {
+			if sameModelIdentity(modelIdentity(m), *ref) {
+				return m, true
+			}
+		}
+		return backend.ModelConfig{}, false
+	}
+	if label == "" {
+		return backend.ModelConfig{}, false
+	}
+	found := -1
+	for i, m := range cfg.Models {
+		if modelOption(m) != label {
+			continue
+		}
+		if found >= 0 {
+			return backend.ModelConfig{}, false
+		}
+		found = i
+	}
+	if found < 0 {
+		return backend.ModelConfig{}, false
+	}
+	return cfg.Models[found], true
+}
+
+func conversationModelIs(t *conversation, ref *backend.ModelIdentity, label string) bool {
+	if ref != nil {
+		return t.ModelRef != nil && sameModelIdentity(*t.ModelRef, *ref)
+	}
+	return t.ModelRef == nil && t.Model == label
+}
+
+func conversationUsesModel(t *conversation, m backend.ModelConfig) bool {
+	if t == nil {
+		return false
+	}
+	if t.ModelRef != nil {
+		return sameModelIdentity(*t.ModelRef, modelIdentity(m))
+	}
+	return t.Model != "" && t.Model == modelOption(m)
+}
+
+func modelSourceLabel(m backend.ModelConfig) string {
+	base := strings.TrimRight(strings.TrimSpace(m.BaseURL), "/")
+	if base == "" {
+		return ""
+	}
+	lower := strings.ToLower(base)
+	for _, prefix := range []string{"https://", "http://"} {
+		if strings.HasPrefix(lower, prefix) {
+			return base[len(prefix):]
+		}
+	}
+	return base
+}
+
+// modelLabelWithSource 在配置里存在同名不同来源的模型时，给按钮标签加上来源地址，
+// 让用户看得出当前用的是哪一条。
+func (a *desktop) modelLabelWithSource(option string, ref *backend.ModelIdentity) string {
+	label := chatModelMenuLabel(option)
+	if ref == nil || option == "" {
+		return label
+	}
+	matches := 0
+	var entry backend.ModelConfig
+	for _, m := range a.config.Models {
+		if modelOption(m) != option {
+			continue
+		}
+		matches++
+		if sameModelIdentity(modelIdentity(m), *ref) {
+			entry = m
+		}
+	}
+	if matches < 2 {
+		return label
+	}
+	if source := modelSourceLabel(entry); source != "" {
+		return label + " · " + source
 	}
 	return label
 }
@@ -199,7 +314,12 @@ func (a *desktop) updateModelLabels(before *backend.ModelIdentity, after backend
 	oldLabel := modelOption(old)
 	newLabel := modelOption(after)
 	update := func(t *conversation) {
-		if t.Model == oldLabel {
+		if t.ModelRef != nil {
+			if sameModelIdentity(*t.ModelRef, *before) {
+				t.Model = newLabel
+				t.ModelRef = modelIdentityPtr(after)
+			}
+		} else if t.Model == oldLabel {
 			t.Model = newLabel
 		}
 		if t.SubagentModel != nil && sameModelIdentity(t.SubagentModel.Model, *before) {
@@ -272,7 +392,7 @@ func (a *desktop) preparedModelDraft() (backend.ModelConfig, error) {
 			return m, fmt.Errorf("%s", locales.Text("该账号尚未授权套餐调用"))
 		}
 		current := backend.ModelIdentity{ProviderName: "ChatGPT Official", Model: m.Model, OAuthAccountID: m.OAuthAccountID}
-		if !available && (a.modelPrevious == nil || !sameModelIdentity(*a.modelPrevious, current)) {
+		if !available && (a.modelPrevious == nil || !sameModelSource(*a.modelPrevious, current)) {
 			return m, fmt.Errorf("%s", locales.Text("请刷新并选择该账号可用的模型"))
 		}
 		m.ProviderName = "ChatGPT Official"
@@ -322,14 +442,13 @@ func (a *desktop) saveModelDraft() {
 		// after the rename, so Tabs under the old label are matched, and it covers
 		// the sessions of other workspaces the rename reached as well.
 		if old != nil && level != prevLevel {
-			label := modelOption(m)
 			for _, tab := range a.tabs {
-				if tab != nil && tab.Model == label {
+				if conversationUsesModel(tab, m) {
 					tab.Reasoning = level
 				}
 			}
 			for _, tab := range a.openSessions {
-				if tab != nil && tab.Model == label {
+				if conversationUsesModel(tab, m) {
 					tab.Reasoning = level
 				}
 			}
@@ -348,6 +467,7 @@ func (a *desktop) saveModelDraft() {
 		if first {
 			if t := target; t != nil && t.Model == "" {
 				t.Model = modelOption(m)
+				t.ModelRef = modelIdentityPtr(m)
 				t.Reasoning = level
 			}
 		}
@@ -369,8 +489,18 @@ func (a *desktop) deleteModel(model backend.ModelConfig) {
 func (a *desktop) applyChatModelDeletion(cfg backend.ConfigState, id backend.ModelIdentity, label string) {
 	a.invalidateModelBalance(id)
 	reset := func(t *conversation) {
-		if t != nil && t.Model == label {
+		if t == nil {
+			return
+		}
+		matches := false
+		if t.ModelRef != nil {
+			matches = sameModelIdentity(*t.ModelRef, id)
+		} else {
+			matches = t.Model == label
+		}
+		if matches {
 			t.Model = ""
+			t.ModelRef = nil
 			t.Reasoning = "auto"
 		}
 	}

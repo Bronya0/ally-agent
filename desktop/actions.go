@@ -104,6 +104,7 @@ func (a *desktop) forgetSessions(ids []string) {
 			a.releaseAttachmentImages(t)
 			next := a.freshConversation(t.Workspace)
 			next.Model, next.Reasoning = t.Model, t.Reasoning
+			next.ModelRef = modelIdentityCopy(t.ModelRef)
 			a.tabs[i] = next
 		}
 	}

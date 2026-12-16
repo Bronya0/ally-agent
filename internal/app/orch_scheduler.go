@@ -419,9 +419,14 @@ func (m *scheduledTaskManager) create(cfg ConfigState, req ScheduledTaskToolRequ
 	// LLM 委托型任务记下创建时正在使用的模型：任务存盘后跨重启存活，而配置里的
 	// "最近使用模型"会被用户切走，所以模型必须跟任务一起定下来（命令型任务不记）。
 	if task.Instruction != "" && strings.TrimSpace(cfg.Model) != "" {
-		identity := ModelIdentity{ProviderName: strings.TrimSpace(cfg.ProviderName), Model: strings.TrimSpace(cfg.Model), OAuthAccountID: cfg.OAuthAccountID}
+		identity := ModelIdentity{ProviderName: strings.TrimSpace(cfg.ProviderName), Model: strings.TrimSpace(cfg.Model), OAuthAccountID: cfg.OAuthAccountID, BaseURL: normalizeIdentityBaseURL(cfg.BaseURL)}
 		task.Model = &identity
 		task.ModelID = activePresetID(cfg)
+		// 尽量落到 models[] 里真实的那一条，带上完整来源地址和稳定 ID。
+		if index := presetIndex(cfg.Models, task.ModelID); index >= 0 {
+			resolved := identityOfModel(cfg.Models[index])
+			task.Model = &resolved
+		}
 	}
 	if task.Workspace == "" {
 		return nil, codedToolError("E_SCHEDULED_TASK_WORKSPACE", errors.New("workspace is required"))
@@ -967,7 +972,7 @@ func normalizeScheduledTask(task *ScheduledTask, now time.Time) error {
 	task.Workspace = strings.TrimSpace(task.Workspace)
 	// 模型身份字段去空格；空 model id 视为没记。
 	if task.Model != nil {
-		identity := ModelIdentity{ProviderName: strings.TrimSpace(task.Model.ProviderName), Model: strings.TrimSpace(task.Model.Model), OAuthAccountID: strings.TrimSpace(task.Model.OAuthAccountID)}
+		identity := ModelIdentity{ProviderName: strings.TrimSpace(task.Model.ProviderName), Model: strings.TrimSpace(task.Model.Model), OAuthAccountID: strings.TrimSpace(task.Model.OAuthAccountID), BaseURL: normalizeIdentityBaseURL(task.Model.BaseURL)}
 		if identity.Model == "" {
 			task.Model = nil
 		} else {
@@ -1055,7 +1060,7 @@ func modelConfigForTask(cfg ConfigState, task ScheduledTask) (ConfigState, bool)
 	case task.ModelID != "":
 		index = presetIndex(cfg.Models, task.ModelID)
 	case task.Model != nil && strings.TrimSpace(task.Model.Model) != "":
-		index = exactModelIndex(cfg.Models, *task.Model)
+		index = storedModelIndex(cfg.Models, *task.Model)
 	default:
 		return cfg, strings.TrimSpace(cfg.Model) != ""
 	}

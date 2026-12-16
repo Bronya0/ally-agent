@@ -182,7 +182,7 @@ func (a *desktop) recentChatModels() []string {
 	if len(a.prefs.RecentModels) == 0 && a.config.LastUsedModel != nil {
 		for _, model := range a.config.Models {
 			if sameModelIdentity(modelIdentity(model), *a.config.LastUsedModel) {
-				return []string{modelOption(model)}
+				return []string{modelKey(model)}
 			}
 		}
 	}
@@ -271,7 +271,7 @@ func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int,
 		if name != provider {
 			continue
 		}
-		rowCard("chat-model-"+modelOption(m), func() {
+		rowCard("chat-model-"+modelKey(m), func() {
 			ui.Row().Style(style.Gap(gapInline), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				ui.Text(modelTitle(m)).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
 				neutralChip(apiFormatLabel(m.APIFormat))
@@ -371,7 +371,7 @@ func buildChatModelList(models []backend.ModelConfig, search string, recent []st
 	seen := map[string]bool{}
 	for _, option := range recent {
 		for _, i := range out.indices {
-			if modelOption(models[i]) != option {
+			if modelKey(models[i]) != option && modelOption(models[i]) != option {
 				continue
 			}
 			provider := models[i].ProviderName

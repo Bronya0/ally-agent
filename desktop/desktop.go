@@ -33,6 +33,7 @@ var buildTime string
 
 type conversation struct {
 	ID, Workspace, Title, Draft, RunID, Model, Status string
+	ModelRef                                          *backend.ModelIdentity
 	Reasoning                                         string
 	SubagentModel                                     *backend.SubagentModelSelection
 	ContextTokens                                     int
@@ -513,6 +514,8 @@ func Run() {
 				plugins, pluginErr := a.core.ListPlugins()
 				a.win.Update(func() {
 					a.config = cfg
+					a.prefs.RecentModels = normalizeRecentModels(cfg.Models, a.prefs.RecentModels)
+					a.prefs.RecentSubagentModels = normalizeRecentModels(cfg.Models, a.prefs.RecentSubagentModels)
 					a.configDraft = cfg.Clone()
 					a.autostartValue = autostart
 					if autostartInitialized && !a.prefs.AutostartInitialized {
@@ -713,14 +716,10 @@ func (a *desktop) freshConversation(workspace string) *conversation {
 		for _, model := range a.config.Models {
 			if sameModelIdentity(modelIdentity(model), *a.config.LastUsedModel) {
 				t.Model = modelOption(model)
+				t.ModelRef = modelIdentityPtr(model)
+				t.Reasoning = model.ReasoningEffort
 				break
 			}
-		}
-	}
-	for _, m := range a.config.Models {
-		if modelOption(m) == t.Model {
-			t.Reasoning = m.ReasoningEffort
-			break
 		}
 	}
 	if t.Reasoning == "" {
@@ -770,6 +769,7 @@ func (a *desktop) newSession() {
 	next := a.freshConversation(t.Workspace)
 	a.core.RetryFailedMcpServers()
 	next.Model = t.Model
+	next.ModelRef = modelIdentityCopy(t.ModelRef)
 	next.Reasoning = t.Reasoning
 	a.focusValue().Set(next.ID)
 	keepInTabs := t.Busy || t.uiState().CompactBusy
@@ -922,32 +922,15 @@ func (a *desktop) chatConfig(t *conversation) (backend.ConfigState, bool) {
 	// Always send the session's list, including an explicit empty list. A new
 	// run publishes this config as its live roots and must not erase UI grants.
 	cfg.ExtraRoots = append([]string{}, a.extraRoots[t.ID]...)
-	for _, m := range cfg.Models {
-		if modelOption(m) != t.Model {
-			continue
-		}
-		cfg.AuthType = m.AuthType
-		cfg.OAuthAccountID = m.OAuthAccountID
-		cfg.ProviderName = m.ProviderName
-		cfg.Model = m.Model
-		cfg.APIFormat = m.APIFormat
-		cfg.BaseURL = m.BaseURL
-		cfg.APIKey = m.APIKey
-		cfg.APIKeys = append([]string(nil), m.APIKeys...)
-		cfg.MaxTokens = m.MaxTokens
-		cfg.ContextWindow = m.ContextWindow
-		cfg.TokenParam = m.TokenParam
-		cfg.ReasoningTag = m.ReasoningTag
-		cfg.ReasoningEffort = m.ReasoningEffort
-		if t.Reasoning != "" {
-			cfg.ReasoningEffort = t.Reasoning
-		}
-		cfg.CustomHeaders = m.CustomHeaders
-		cfg.VisionCapable = m.VisionCapable
-		cfg.LastUsedModel = modelIdentityPtr(m)
-		return cfg, cfg.Model != ""
+	model, found := modelEntryForRef(cfg, t.ModelRef, t.Model)
+	if !found {
+		return cfg, false
 	}
-	return cfg, false
+	cfg = cfg.WithChatModel(model)
+	if t.Reasoning != "" {
+		cfg.ReasoningEffort = t.Reasoning
+	}
+	return cfg, cfg.Model != ""
 }
 
 func (a *desktop) send(t *conversation, text string) bool {
@@ -1327,6 +1310,7 @@ func (a *desktop) showSession(next *conversation) {
 		}
 		if next.Model == "" {
 			next.Model = t.Model
+			next.ModelRef = modelIdentityCopy(t.ModelRef)
 		}
 		if i == a.active && blankTab(t) {
 			reuse = i

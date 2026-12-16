@@ -106,7 +106,8 @@ func (a *App) saveNativeModel(model ModelConfig, previous *ModelIdentity, baseli
 			appendModelEntry(cfg, copyModel)
 		}
 		if cfg.LastUsedModel == nil || previous != nil && sameModelIdentity(*cfg.LastUsedModel, *previous) {
-			cfg.LastUsedModel = &ModelIdentity{ProviderName: id.ProviderName, Model: id.Model, OAuthAccountID: id.OAuthAccountID}
+			used := id
+			cfg.LastUsedModel = &used
 		}
 		return nil
 	})

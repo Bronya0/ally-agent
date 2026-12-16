@@ -61,8 +61,7 @@ func (a *desktop) selectSubagentModel(t *conversation, model backend.ModelConfig
 	if level == "" {
 		level = "auto"
 	}
-	option := modelOption(model)
-	a.prefs.RecentSubagentModels = rememberRecentModel(a.prefs.RecentSubagentModels, option)
+	a.prefs.RecentSubagentModels = rememberRecentModel(a.prefs.RecentSubagentModels, modelKey(model))
 	a.savePrefs()
 	a.rememberSubagentModel(t, &backend.SubagentModelSelection{Model: id, ReasoningEffort: level})
 }

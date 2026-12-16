@@ -364,6 +364,72 @@ func TestLastUsedModelSurvivesReload(t *testing.T) {
 	}
 }
 
+func TestLegacyIdentityWithoutBaseURLFallsBackToUniqueSource(t *testing.T) {
+	models := []ModelConfig{
+		{ProviderName: "p", Model: "m", BaseURL: "https://a.example/v1"},
+		{ProviderName: "p", Model: "other", BaseURL: "https://a.example/v1"},
+	}
+	legacy := ModelIdentity{ProviderName: "p", Model: "m"}
+	got := normalizeModelIdentity(models, legacy)
+	if got == nil || got.BaseURL != "https://a.example/v1" {
+		t.Fatalf("legacy identity = %#v", got)
+	}
+	if index := storedModelIndex(models, legacy); index != 0 {
+		t.Fatalf("legacy stored identity index = %d", index)
+	}
+	multi := append(append([]ModelConfig(nil), models...), ModelConfig{ProviderName: "p", Model: "m", BaseURL: "https://b.example/v1"})
+	if got := normalizeModelIdentity(multi, legacy); got != nil {
+		t.Fatalf("ambiguous legacy identity picked %#v", got)
+	}
+	if index := storedModelIndex(multi, legacy); index >= 0 {
+		t.Fatalf("ambiguous stored identity picked index %d", index)
+	}
+	full := ModelIdentity{ProviderName: "p", Model: "m", BaseURL: "https://b.example/v1"}
+	if index := storedModelIndex(multi, full); index != 2 {
+		t.Fatalf("full identity index = %d", index)
+	}
+	plain := ModelConfig{ProviderName: "p", Model: "m"}
+	withURL := ModelConfig{ProviderName: "p", Model: "m", BaseURL: "https://b.example/v1"}
+	if presetID(plain) == "" || presetID(plain) != presetID(withURL) {
+		t.Fatalf("legacy presetId changed: %q vs %q", presetID(plain), presetID(withURL))
+	}
+}
+
+func TestLoadedConfigBackfillsLegacyLastUsedAndSubagentSource(t *testing.T) {
+	cfg := loadedConfig(ConfigState{
+		Models:        []ModelConfig{{ProviderName: "p", Model: "m", BaseURL: "https://a.example/v1"}},
+		LastUsedModel: &ModelIdentity{ProviderName: "p", Model: "m"},
+		LastSubagentModel: &SubagentModelSelection{
+			Model:           ModelIdentity{ProviderName: "p", Model: "m"},
+			ReasoningEffort: "high",
+		},
+	})
+	if cfg.LastUsedModel == nil || cfg.LastUsedModel.BaseURL != "https://a.example/v1" {
+		t.Fatalf("lastUsedModel = %#v", cfg.LastUsedModel)
+	}
+	if cfg.LastSubagentModel == nil || cfg.LastSubagentModel.Model.BaseURL != "https://a.example/v1" || cfg.LastSubagentModel.ReasoningEffort != "high" {
+		t.Fatalf("lastSubagentModel = %#v", cfg.LastSubagentModel)
+	}
+}
+
+func TestLegacySelectionFollowsEditAndDelete(t *testing.T) {
+	cfg := ConfigState{Models: []ModelConfig{
+		{ProviderName: "p", Model: "m", BaseURL: "https://a.example/v1"},
+		{ProviderName: "p", Model: "other", BaseURL: "https://a.example/v1"},
+	}}
+	cfg.LastUsedModel = &ModelIdentity{ProviderName: "p", Model: "m"}
+	cfg.LastSubagentModel = &SubagentModelSelection{Model: ModelIdentity{ProviderName: "p", Model: "m"}}
+	replaceModelEntry(&cfg, 0, ModelConfig{ProviderName: "p", Model: "renamed", BaseURL: "https://a.example/v1"})
+	if cfg.LastSubagentModel == nil || cfg.LastSubagentModel.Model.Model != "renamed" || cfg.LastSubagentModel.Model.BaseURL != "https://a.example/v1" {
+		t.Fatalf("subagent selection did not follow edit: %#v", cfg.LastSubagentModel)
+	}
+	cfg.LastUsedModel = &ModelIdentity{ProviderName: "p", Model: "renamed"}
+	removeModelEntry(&cfg, 0)
+	if cfg.LastUsedModel != nil || cfg.LastSubagentModel != nil {
+		t.Fatalf("legacy selections survived deletion: used=%#v sub=%#v", cfg.LastUsedModel, cfg.LastSubagentModel)
+	}
+}
+
 // Legacy tokens remain intact even though self-updates no longer call the API.
 func TestGitHubTokenSurvivesReloadAndMerge(t *testing.T) {
 	home := t.TempDir()
@@ -481,5 +547,33 @@ func TestOldTokenParamsConvertAtFileBoundaries(t *testing.T) {
 	}
 	if original.Models[0].TokenParam != "legacy" {
 		t.Fatal("load mutated caller config")
+	}
+}
+
+func TestChatModelSnapshotClearsPreviousSource(t *testing.T) {
+	previous := ModelConfig{ProviderName: "p", Model: "m", BaseURL: "https://relay.example", APIKey: "previous", CustomHeaders: map[string]string{"X-Source": "previous"}, ContextWindow: 12345, MaxTokens: 4096}
+	base := ConfigState{Workspace: "workspace"}.WithChatModel(previous)
+	selected := ModelConfig{ProviderName: "p", Model: "m"}
+	cfg := mergeConfig(base, ConfigState{}.WithChatModel(selected))
+	if cfg.BaseURL != "" || cfg.APIKey != "" || len(cfg.APIKeys) != 0 || len(cfg.CustomHeaders) != 0 || cfg.ContextWindow != 0 || cfg.MaxTokens != 0 || cfg.Workspace != "workspace" || cfg.Model != "m" {
+		t.Fatal("empty model fields inherited previous source or lost workspace")
+	}
+	selected.APIKey = "selected"
+	cfg = mergeConfig(base, ConfigState{}.WithChatModel(selected))
+	if cfg.APIKey != "selected" || cfg.BaseURL != "" || len(cfg.CustomHeaders) != 0 {
+		t.Fatal("new credential mixed with previous source")
+	}
+}
+
+func TestModelSourceURLCase(t *testing.T) {
+	m := ModelConfig{Model: "m", BaseURL: "https://EXAMPLE.com/TeamA/v1/"}
+	other := m
+	other.BaseURL = "https://example.com/TeamA/v1"
+	if !m.Identity().Equal(other.Identity()) {
+		t.Fatal("host case changed identity")
+	}
+	other.BaseURL = "https://example.com/teama/v1"
+	if m.Identity().Equal(other.Identity()) || modelIndexByIdentity([]ModelConfig{m}, other.Identity()) != -1 {
+		t.Fatal("distinct paths merged")
 	}
 }
