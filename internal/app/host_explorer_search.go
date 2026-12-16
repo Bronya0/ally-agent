@@ -359,6 +359,43 @@ type workspaceSuggestMatch struct {
 	positions []int
 }
 
+// substringPositions matches the query as one contiguous span in text.
+func substringPositions(text, query []rune) ([]int, bool) {
+	if len(query) == 0 {
+		return nil, true
+	}
+	if len(query) > len(text) {
+		return nil, false
+	}
+	for start := 0; start+len(query) <= len(text); start++ {
+		matched := true
+		for i, ch := range query {
+			if text[start+i] != ch {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			positions := make([]int, len(query))
+			for i := range positions {
+				positions[i] = start + i
+			}
+			return positions, true
+		}
+	}
+	return nil, false
+}
+
+// matchSuggestPositions keeps fuzzy subsequence matching for normal keywords,
+// but dot-prefixed segments (extensions or hidden names) must stay contiguous:
+// otherwise ".go" would match ".gitignore" via one dot, one g and a later o.
+func matchSuggestPositions(text, query []rune, literal bool) ([]int, bool) {
+	if literal {
+		return substringPositions(text, query)
+	}
+	return subsequencePositions(text, query)
+}
+
 func subsequencePositions(text, query []rune) ([]int, bool) {
 	positions := make([]int, 0, len(query))
 	idx := 0
@@ -397,7 +434,7 @@ func matchWorkspaceSuggestName(name, queryLower string) *workspaceSuggestMatch {
 	}
 	nameLower := strings.ToLower(name)
 	queryRunes := []rune(queryLower)
-	positions, ok := subsequencePositions([]rune(nameLower), queryRunes)
+	positions, ok := matchSuggestPositions([]rune(nameLower), queryRunes, strings.HasPrefix(queryLower, "."))
 	if !ok {
 		return nil
 	}
@@ -429,10 +466,11 @@ func matchWorkspaceSuggestPath(relPath string, querySegments []string) *workspac
 	lastSegPrefix := false
 	for _, querySeg := range querySegments {
 		queryRunes := []rune(querySeg)
+		literal := strings.HasPrefix(querySeg, ".")
 		matchedSeg := -1
 		var segPositions []int
 		for s := nextSeg; s < len(pathSegments); s++ {
-			pos, ok := subsequencePositions([]rune(pathSegments[s]), queryRunes)
+			pos, ok := matchSuggestPositions([]rune(pathSegments[s]), queryRunes, literal)
 			if ok {
 				matchedSeg = s
 				segPositions = pos

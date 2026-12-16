@@ -337,6 +337,7 @@ func TestWorkspaceMentionFuzzySearchRules(t *testing.T) {
 		"User.ts",
 		"addUser.ts",
 		"someuser2.ts",
+		"src/main.go",
 		"weird(1)[x]+.txt",
 		".dotenv",
 		".hidden/note.ts",
@@ -397,6 +398,9 @@ func TestWorkspaceMentionFuzzySearchRules(t *testing.T) {
 	dotQuery := paths("@.dot")
 	if !has(dotQuery, ".dotenv") || lastSource != "fd" {
 		t.Fatalf("dot query = %v, backend %q", dotQuery, lastSource)
+	}
+	if goFiles := paths("@.go"); len(goFiles) != 1 || goFiles[0] != "src/main.go" {
+		t.Fatalf(".go query matched unrelated files = %v", goFiles)
 	}
 
 	// Exact-case matches rank first within the same tier.
