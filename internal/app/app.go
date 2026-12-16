@@ -356,6 +356,7 @@ type App struct {
 
 	servicesStartMu sync.Mutex // serializes service publication with shutdown snapshots
 	servicesMu      sync.Mutex
+	serviceEventMu  sync.Mutex
 	services        map[string]*managedService
 	finishedQueue   []string // finished services, oldest first, capped at maxFinishedServices
 

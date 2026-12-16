@@ -304,11 +304,19 @@ func (a *App) startServiceWithConfigLocked(parent context.Context, cfg ConfigSta
 
 func (a *App) finalizeService(id string, service *managedService) {
 	info := service.snapshot()
+	// Serialize final status publication with record removal: otherwise a
+	// late exit callback could emit an update after the delete event and
+	// resurrect the row in the task center.
+	a.serviceEventMu.Lock()
+	defer a.serviceEventMu.Unlock()
 	// Do NOT drop the record: retain it as finished so the model can still
 	// list it and read its final output (the crash reason is almost always
 	// in the last few KiB of output). Only the most recent
 	// maxFinishedServices finished records survive; evicted ids are removed.
-	pruned := a.retainFinishedService(id)
+	pruned, present := a.retainFinishedService(id)
+	if !present {
+		return
+	}
 	for _, prunedID := range pruned {
 		if old := a.dropService(prunedID); old != nil {
 			a.emitServiceUpdate(old.snapshot())
@@ -327,16 +335,16 @@ func copyServiceOutput(wg *sync.WaitGroup, dst io.Writer, src io.Reader) {
 // maxFinishedServices (oldest first); the caller must remove them from the
 // registry. Idempotent: a stop-path call racing the waiter goroutine's
 // finalizeService for the same id does not double-queue.
-func (a *App) retainFinishedService(id string) []string {
+func (a *App) retainFinishedService(id string) ([]string, bool) {
 	a.servicesMu.Lock()
 	defer a.servicesMu.Unlock()
 	// 输出收尾可能晚于停止后的淘汰，不能把已移除记录重新排队并挤掉新记录。
 	if a.services[id] == nil {
-		return nil
+		return nil, false
 	}
 	for _, existing := range a.finishedQueue {
 		if existing == id {
-			return nil
+			return nil, true
 		}
 	}
 	a.finishedQueue = append(a.finishedQueue, id)
@@ -345,7 +353,7 @@ func (a *App) retainFinishedService(id string) []string {
 		pruned = append(pruned, a.finishedQueue[0])
 		a.finishedQueue = a.finishedQueue[1:]
 	}
-	return pruned
+	return pruned, true
 }
 
 // dropService removes a service from the registry and the finished queue and
@@ -692,6 +700,57 @@ func (a *App) readServiceOutput(req ServiceReadRequest) (ServiceReadResult, erro
 	}, nil
 }
 
+// stopAndRemoveWorkspaceServices stops active services bound to workspace and
+// drops their records (temporary workspace closes). A failed stop keeps the
+// record so the caller does not delete a directory still in use.
+func (a *App) stopAndRemoveWorkspaceServices(workspace string) error {
+	if strings.TrimSpace(workspace) == "" {
+		return nil
+	}
+	a.servicesStartMu.Lock()
+	defer a.servicesStartMu.Unlock()
+	a.servicesMu.Lock()
+	ids := make([]string, 0)
+	for id, service := range a.services {
+		service.mu.Lock()
+		owned := serviceBelongsToWorkspace(service.info.Workspace, workspace)
+		service.mu.Unlock()
+		if owned {
+			ids = append(ids, id)
+		}
+	}
+	a.servicesMu.Unlock()
+	if len(ids) == 0 {
+		return nil
+	}
+	sort.Strings(ids)
+	var stopErr error
+	for _, id := range ids {
+		a.servicesMu.Lock()
+		service := a.services[id]
+		a.servicesMu.Unlock()
+		if service == nil {
+			continue
+		}
+		service.mu.Lock()
+		status := service.info.Status
+		service.mu.Unlock()
+		if status == "starting" || status == "running" {
+			if _, err := a.stopService(StopServiceRequest{ID: id}); err != nil {
+				stopErr = errors.Join(stopErr, fmt.Errorf("stop service %s: %w", id, err))
+				continue
+			}
+		}
+		a.serviceEventMu.Lock()
+		dropped := a.dropService(id)
+		if dropped != nil {
+			a.emitServiceDeleted(id)
+		}
+		a.serviceEventMu.Unlock()
+	}
+	return stopErr
+}
+
 // stopAllServices 并发停止所有服务：各服务强杀后等待退出确认，
 // 串行会在应用退出时把这个时长乘以服务数。只停活跃服务；已结束记录留在内存里
 // 随进程退出一起消亡（它们无进程可停）。
@@ -768,6 +827,12 @@ func (s *managedService) outputSnapshot() (string, int64, bool) {
 func (a *App) emitServiceUpdate(info ServiceInfo) {
 	if a.ctx != nil && a.ctx.Err() == nil {
 		a.emit("service:update", map[string]any{"service": info})
+	}
+}
+
+func (a *App) emitServiceDeleted(id string) {
+	if a.ctx != nil && a.ctx.Err() == nil {
+		a.emit("service:update", map[string]any{"deleted": id})
 	}
 }
 

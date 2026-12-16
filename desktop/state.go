@@ -640,6 +640,11 @@ type scheduledTaskChange struct {
 	deleted bool
 }
 
+type serviceChange struct {
+	service backend.ServiceInfo
+	deleted bool
+}
+
 type taskViewData struct {
 	services                              []backend.ServiceInfo
 	tasks                                 []backend.ScheduledTask
@@ -661,7 +666,7 @@ type tasksForm struct {
 	// in flight; the completion handler starts that load instead of dropping it.
 	ManualPending    bool
 	ScheduledChanges map[string]scheduledTaskChange
-	ServiceChanges   map[string]backend.ServiceInfo
+	ServiceChanges   map[string]serviceChange
 	LogOpen          surfaceState
 	LogRequestSeq    uint64
 }

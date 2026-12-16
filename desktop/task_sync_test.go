@@ -102,6 +102,20 @@ func TestTaskPopupFooterAndLogFollowServiceEvents(t *testing.T) {
 	}
 }
 
+func TestServiceDeletedEventRemovesServiceAndBlocksStaleSnapshot(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	a.tasksF.ServiceChanges = make(map[string]serviceChange)
+	a.applyServiceInfo(backend.ServiceInfo{ID: "svc", Name: "worker", Workspace: t.TempDir(), Status: "running"})
+	a.tasksF.data.change(func(d *taskViewData) { d.loading = true })
+	a.applyEvent("service:update", map[string]any{"deleted": "svc"})
+	if services := a.tasksF.data.peek().services; len(services) != 0 {
+		t.Fatalf("deleted service still visible: %#v", services)
+	}
+	if !a.tasksF.ServiceChanges["svc"].deleted {
+		t.Fatal("deleted service was not recorded for the in-flight load")
+	}
+}
+
 func TestServiceLogFollowsUntilReaderScrollsUp(t *testing.T) {
 	a := &desktop{prefs: defaultPrefs()}
 	service := backend.ServiceInfo{ID: "worker", OutputTail: strings.Repeat("output\n", 40) + "newest line"}

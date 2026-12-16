@@ -293,8 +293,15 @@ func (m *scheduledTaskManager) load() error {
 		return nil
 	}
 	now := time.Now()
+	droppedEphemeral := false
 	for i := range stored {
 		task := &stored[i]
+		// 临时工作区的任务不在本次进程之外存活；旧版本落盘的这类记录直接丢弃，
+		// 不再作为无效任务常驻列表或反复记错。
+		if scheduledTaskEphemeral(task) {
+			droppedEphemeral = true
+			continue
+		}
 		// 落盘的运行标记（running / lastStatus=running）只说明上个进程死在执行中，
 		// 那次执行本身已经不存在：清标记并把状态改判为「已中断」。否则任务卡片会
 		// 一直显示一个没翻译的 running，还与「运行中 0」自相矛盾。
@@ -317,9 +324,9 @@ func (m *scheduledTaskManager) load() error {
 		if err := normalizeScheduledTask(task, now); err != nil {
 			continue
 		}
-		// 工作区已不在的任务不再排期：临时工作区随退出即删、项目目录也可能被移走，
-		// 留着只会在每次到点时白失败一次。保留在列表里标成 invalid 并把 NextRunAt
-		// 归零（不再触发），用户能看到原因并自行删除。
+		// 工作区已不在的任务不再排期：项目目录可能被移走，留着只会在每次到点时
+		// 白失败一次。保留在列表里标成 invalid 并把 NextRunAt 归零（不再触发），
+		// 用户能看到原因并自行删除。
 		if !scheduledTaskWorkspaceUsable(task.Workspace) {
 			task.NextRunAt = 0
 			task.LastStatus = "invalid"
@@ -333,11 +340,20 @@ func (m *scheduledTaskManager) load() error {
 		}
 		m.tasks[task.ID] = task
 	}
+	if droppedEphemeral {
+		_ = m.persistLocked()
+	}
 	return nil
 }
 
+// scheduledTaskEphemeral 报告任务是否绑定在临时工作区。临时工作区随标签关闭或
+// 进程退出删除，这类任务只在本次运行期间有效：不落盘，工作区删除时移除。
+func scheduledTaskEphemeral(task *ScheduledTask) bool {
+	return task != nil && isValidTempWorkspacePath(task.Workspace)
+}
+
 // scheduledTaskWorkspaceUsable 判断任务记录的工作区是否还是个目录。任务持久化
-// 之后会跨进程存活，而工作区可能先一步消失（临时工作区退出即删、项目目录被移走），
+// 之后会跨进程存活，而工作区可能先一步消失（项目目录被移走），
 // 这种任务每次到点都只会失败一次，没有重试价值。
 func scheduledTaskWorkspaceUsable(workspace string) bool {
 	trimmed := strings.TrimSpace(workspace)
@@ -439,11 +455,13 @@ func (m *scheduledTaskManager) create(cfg ConfigState, req ScheduledTaskToolRequ
 		m.mu.Unlock()
 		return nil, err
 	}
-	if err := m.persistLocked(); err != nil {
-		m.unregisterLocked(task.ID)
-		delete(m.tasks, task.ID)
-		m.mu.Unlock()
-		return nil, err
+	if !scheduledTaskEphemeral(task) {
+		if err := m.persistLocked(); err != nil {
+			m.unregisterLocked(task.ID)
+			delete(m.tasks, task.ID)
+			m.mu.Unlock()
+			return nil, err
+		}
 	}
 	copyTask := cloneScheduledTask(task)
 	m.queueEventLocked("scheduled:update", map[string]any{"task": copyTask})
@@ -479,10 +497,12 @@ func (m *scheduledTaskManager) delete(id string) error {
 		return codedToolError("E_SCHEDULED_TASK_NOT_FOUND", fmt.Errorf("scheduled task not found: %s", id))
 	}
 	delete(m.tasks, id)
-	if err := m.persistLocked(); err != nil {
-		m.tasks[id] = task
-		m.mu.Unlock()
-		return err
+	if !scheduledTaskEphemeral(task) {
+		if err := m.persistLocked(); err != nil {
+			m.tasks[id] = task
+			m.mu.Unlock()
+			return err
+		}
 	}
 	m.unregisterLocked(id)
 	if cancel := m.cancels[id]; cancel != nil {
@@ -493,6 +513,39 @@ func (m *scheduledTaskManager) delete(id string) error {
 	m.mu.Unlock()
 	m.flushEvents()
 	return nil
+}
+
+// removeWorkspace 移除绑定到指定工作区的内存任务（临时工作区删除时调用），
+// 停掉排期并取消正在执行的运行。
+func (m *scheduledTaskManager) removeWorkspace(workspace string) {
+	m.mu.Lock()
+	if m.stopped {
+		m.mu.Unlock()
+		return
+	}
+	removed := make([]string, 0)
+	for id, task := range m.tasks {
+		if !samePath(task.Workspace, workspace) {
+			continue
+		}
+		delete(m.tasks, id)
+		m.unregisterLocked(id)
+		if cancel := m.cancels[id]; cancel != nil {
+			cancel()
+			delete(m.cancels, id)
+		}
+		removed = append(removed, id)
+	}
+	if len(removed) == 0 {
+		m.mu.Unlock()
+		return
+	}
+	sort.Strings(removed)
+	for _, id := range removed {
+		m.queueEventLocked("scheduled:update", map[string]any{"deleted": id})
+	}
+	m.mu.Unlock()
+	m.flushEvents()
 }
 
 func (m *scheduledTaskManager) list() []ScheduledTask {
@@ -886,6 +939,9 @@ func (m *scheduledTaskManager) persistLocked() error {
 	// fired or elapsed they vanish, so restarts never re-run or catch them up.
 	stored := make([]ScheduledTask, 0, len(m.tasks))
 	for _, task := range m.tasks {
+		if scheduledTaskEphemeral(task) {
+			continue
+		}
 		if task.Schedule.Type == "once" && task.NextRunAt == 0 {
 			continue
 		}

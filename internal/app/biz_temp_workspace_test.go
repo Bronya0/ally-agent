@@ -9,6 +9,8 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,6 +98,202 @@ func TestDeleteTempWorkspaceRejectsInvalidPaths(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(decoyHome, "ally-temp-evil")); err != nil {
 		t.Fatalf("decoy directory was deleted: %v", err)
+	}
+}
+
+func TestTempWorkspaceScheduledTaskIsEphemeral(t *testing.T) {
+	redirectTempRoot(t)
+	root := t.TempDir()
+	app := NewApp()
+	app.configPath = filepath.Join(root, "config.json")
+	app.config = ConfigState{Workspace: root}
+	if err := app.startScheduledTaskManager(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.stopScheduledTaskManager)
+	t.Cleanup(func() {
+		tempWorkspaces.Lock()
+		tempWorkspaces.paths = map[string]struct{}{}
+		tempWorkspaces.Unlock()
+	})
+
+	tempDir, err := app.CreateTempWorkspace()
+	if err != nil {
+		t.Fatalf("CreateTempWorkspace: %v", err)
+	}
+
+	persistent, err := app.executeScheduledTaskTool(ConfigState{Workspace: root}, ScheduledTaskToolRequest{
+		Action: "create", Name: "keep", Instruction: "x", Schedule: "1h",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keepID := persistent.(ScheduledTaskToolResult).Task.ID
+	ephemeral, err := app.executeScheduledTaskTool(ConfigState{Workspace: tempDir}, ScheduledTaskToolRequest{
+		Action: "create", Name: "temp", Instruction: "x", Schedule: "1h",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tempID := ephemeral.(ScheduledTaskToolResult).Task.ID
+
+	data, err := os.ReadFile(filepath.Join(root, "scheduled_tasks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored []ScheduledTask
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 1 || stored[0].ID != keepID {
+		t.Fatalf("temp workspace task must not be persisted, store = %#v", stored)
+	}
+
+	if err := app.DeleteTempWorkspace(tempDir); err != nil {
+		t.Fatalf("DeleteTempWorkspace: %v", err)
+	}
+	tasks := app.ListScheduledTasks()
+	if len(tasks) != 1 || tasks[0].ID != keepID {
+		t.Fatalf("closing temp workspace must remove task %s, got %#v", tempID, tasks)
+	}
+
+	app.stopScheduledTaskManager()
+	app2 := NewApp()
+	app2.configPath = filepath.Join(root, "config.json")
+	app2.config = ConfigState{Workspace: root}
+	if err := app2.startScheduledTaskManager(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app2.stopScheduledTaskManager)
+	restored := app2.ListScheduledTasks()
+	if len(restored) != 1 || restored[0].ID != keepID {
+		t.Fatalf("restart must restore only persistent task, got %#v", restored)
+	}
+}
+
+func TestScheduledTaskLoadDropsTempWorkspaceTasks(t *testing.T) {
+	root := redirectTempRoot(t)
+	workspace := filepath.Join(root, "workspace")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tempDir, err := os.MkdirTemp("", tempWorkspacePrefix+"old-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "scheduled_tasks.json")
+	stored := []ScheduledTask{
+		{ID: "task_old_temp", Name: "temp", Instruction: "x", Workspace: tempDir,
+			Schedule: ScheduledTaskSchedule{Type: "interval", Every: "1h"}, LastStatus: "scheduled"},
+		{ID: "task_normal", Name: "normal", Instruction: "x", Workspace: workspace,
+			Schedule: ScheduledTaskSchedule{Type: "interval", Every: "1h"}, LastStatus: "scheduled"},
+	}
+	data, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp()
+	app.configPath = filepath.Join(root, "config.json")
+	app.config = ConfigState{Workspace: workspace}
+	if err := app.startScheduledTaskManager(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.stopScheduledTaskManager)
+
+	tasks := app.ListScheduledTasks()
+	if len(tasks) != 1 || tasks[0].ID != "task_normal" {
+		t.Fatalf("temp workspace task must not load, got %#v", tasks)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rewritten []ScheduledTask
+	if err := json.Unmarshal(data, &rewritten); err != nil {
+		t.Fatal(err)
+	}
+	if len(rewritten) != 1 || rewritten[0].ID != "task_normal" {
+		t.Fatalf("stale temp workspace task must be dropped from store, got %#v", rewritten)
+	}
+}
+
+func TestDeleteTempWorkspaceStopsAndRemovesServices(t *testing.T) {
+	redirectTempRoot(t)
+	app := NewApp()
+	app.configPath = filepath.Join(t.TempDir(), "config.json")
+	t.Cleanup(func() {
+		tempWorkspaces.Lock()
+		tempWorkspaces.paths = map[string]struct{}{}
+		tempWorkspaces.Unlock()
+	})
+	tempDir, err := app.CreateTempWorkspace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := false
+	app.services["svc_temp"] = &managedService{
+		info:     ServiceInfo{ID: "svc_temp", Workspace: tempDir, Status: "running"},
+		stopTree: func() error { stopped = true; return nil },
+	}
+	keepWorkspace := t.TempDir()
+	app.services["svc_keep"] = &managedService{
+		info: ServiceInfo{ID: "svc_keep", Workspace: keepWorkspace, Status: "exited"},
+	}
+	if err := app.DeleteTempWorkspace(tempDir); err != nil {
+		t.Fatal(err)
+	}
+	if !stopped {
+		t.Fatal("temp workspace service was not stopped")
+	}
+	services := app.ListServices().Services
+	if len(services) != 1 || services[0].ID != "svc_keep" {
+		t.Fatalf("temp workspace service record survived deletion: %#v", services)
+	}
+}
+
+func TestTempWorkspaceTaskCreationWarns(t *testing.T) {
+	redirectTempRoot(t)
+	app := newIsolatedToolTestApp(t)
+	if err := app.startScheduledTaskManager(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.stopScheduledTaskManager)
+	t.Cleanup(app.stopAllServices)
+	t.Cleanup(func() {
+		tempWorkspaces.Lock()
+		tempWorkspaces.paths = map[string]struct{}{}
+		tempWorkspaces.Unlock()
+	})
+	tempDir, err := app.CreateTempWorkspace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	cfg := ConfigState{Workspace: tempDir}
+
+	scheduledArgs := []byte(`{"action":"create","name":"temp task","instruction":"x","schedule":"1h"}`)
+	scheduled := app.executeTool(ctx, cfg, "s", "scheduled_task", scheduledArgs)
+	if !scheduled.OK || len(scheduled.Warnings) == 0 {
+		t.Fatalf("temp workspace scheduled task must carry a warning: %+v", scheduled)
+	}
+	if text := compactToolResultForModel("scheduled_task", scheduled, ""); !strings.Contains(text, "warnings=") {
+		t.Fatalf("model result lost warning: %s", text)
+	}
+	normal := app.executeTool(ctx, ConfigState{Workspace: app.config.Workspace}, "s", "scheduled_task", scheduledArgs)
+	if !normal.OK || len(normal.Warnings) != 0 {
+		t.Fatalf("normal workspace scheduled task must not warn: %+v", normal)
+	}
+
+	serviceArgs := []byte(`{"action":"start","description":"temp worker","command":"echo ok"}`)
+	service := app.executeTool(ctx, cfg, "s", "service", serviceArgs)
+	if !service.OK || len(service.Warnings) == 0 {
+		t.Fatalf("temp workspace service must carry a warning: %+v", service)
+	}
+	if text := compactToolResultForModel("service", service, ""); !strings.Contains(text, "warnings=") {
+		t.Fatalf("model result lost warning: %s", text)
 	}
 }
 

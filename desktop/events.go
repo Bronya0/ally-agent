@@ -567,6 +567,10 @@ func sameWorkspace(a, b string) bool {
 }
 
 func (a *desktop) applyServiceUpdate(p map[string]any) {
+	if id := str(p, "deleted"); id != "" {
+		a.removeService(id)
+		return
+	}
 	b, _ := json.Marshal(p["service"])
 	var service backend.ServiceInfo
 	if json.Unmarshal(b, &service) != nil || service.ID == "" {
@@ -579,7 +583,7 @@ func (a *desktop) applyServiceInfo(service backend.ServiceInfo) {
 	a.tasksF.data.change(func(d *taskViewData) {
 		d.services = upsertServiceInfo(slices.Clone(d.services), service)
 		if d.loading {
-			a.tasksF.ServiceChanges[service.ID] = service
+			a.tasksF.ServiceChanges[service.ID] = serviceChange{service: service}
 		}
 	})
 	log := a.tasksF.log.peek()
@@ -594,6 +598,17 @@ func (a *desktop) applyServiceInfo(service backend.ServiceInfo) {
 	a.tasksF.log.set(log)
 }
 
+func (a *desktop) removeService(id string) {
+	delete(a.tasksF.serviceDetails, id)
+	a.tasksF.data.change(func(d *taskViewData) {
+		d.services = removeServiceInfo(slices.Clone(d.services), id)
+		d.stopBusy = taskFlag(d.stopBusy, id, false)
+		if d.loading {
+			a.tasksF.ServiceChanges[id] = serviceChange{deleted: true}
+		}
+	})
+}
+
 func upsertServiceInfo(services []backend.ServiceInfo, service backend.ServiceInfo) []backend.ServiceInfo {
 	for i := range services {
 		if services[i].ID == service.ID {
@@ -602,6 +617,15 @@ func upsertServiceInfo(services []backend.ServiceInfo, service backend.ServiceIn
 		}
 	}
 	return append([]backend.ServiceInfo{service}, services...)
+}
+
+func removeServiceInfo(services []backend.ServiceInfo, id string) []backend.ServiceInfo {
+	for i := range services {
+		if services[i].ID == id {
+			return slices.Delete(services, i, i+1)
+		}
+	}
+	return services
 }
 
 func (a *desktop) applyMCPStatus(p map[string]any) {

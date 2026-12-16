@@ -41,6 +41,9 @@ const (
 	// staleTempWorkspaceAge 是启动清理的陈旧阈值：仅删除修改时间早于
 	// 该阈值的残留目录，避免误删并行运行的另一个 Ally 实例的活跃目录。
 	staleTempWorkspaceAge = 24 * time.Hour
+
+	tempWorkspaceScheduledTaskNotice = "注意：这个定时任务绑定在临时工作区，只在本次运行期间有效，不会保存，临时工作区关闭或退出后会自动移除。请告知用户。"
+	tempWorkspaceServiceNotice       = "注意：这个后台服务绑定在临时工作区，只在本次运行期间有效，临时工作区关闭或退出后会自动停止并移除。请告知用户。"
 )
 
 // tempWorkspaceErrorCode 是临时工作空间删除护栏拒绝时使用的稳定错误码。
@@ -101,6 +104,14 @@ func (a *App) DeleteTempWorkspace(path string) error {
 		return shared.Newf(tempWorkspaceErrorCode, "refusing to delete %q: not an ally temp workspace under the system temp root", path)
 	}
 	cleaned := filepath.Clean(strings.TrimSpace(path))
+	// 先停掉并移除绑定该工作区的后台服务和定时任务，再删目录；
+	// Windows 上仍被进程占用的目录无法删除。
+	if err := a.stopAndRemoveWorkspaceServices(cleaned); err != nil {
+		return err
+	}
+	if manager, err := a.scheduledTaskManager(); err == nil {
+		manager.removeWorkspace(cleaned)
+	}
 	// 即使上面的名字/层级校验通过，删除仍然走基目录断言：递归删除在全仓只有
 	// removeAllWithinBase 一条出口（目标必须是基目录的严格子目录）。
 	if err := removeTempTree(cleaned); err != nil {

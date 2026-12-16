@@ -61,7 +61,7 @@ func (a *desktop) loadTaskCenter(manual ...bool) {
 		return
 	}
 	a.tasksF.ScheduledChanges = make(map[string]scheduledTaskChange)
-	a.tasksF.ServiceChanges = make(map[string]backend.ServiceInfo)
+	a.tasksF.ServiceChanges = make(map[string]serviceChange)
 	a.tasksF.data.change(func(d *taskViewData) { d.loading = true })
 	go func() {
 		tasks := a.core.ListScheduledTasks()
@@ -77,8 +77,12 @@ func (a *desktop) loadTaskCenter(manual ...bool) {
 					tasks = upsertScheduledTask(tasks, change.task)
 				}
 			}
-			for _, service := range a.tasksF.ServiceChanges {
-				services = upsertServiceInfo(services, service)
+			for id, change := range a.tasksF.ServiceChanges {
+				if change.deleted {
+					services = removeServiceInfo(services, id)
+				} else {
+					services = upsertServiceInfo(services, change.service)
+				}
 			}
 			a.tasksF.ScheduledChanges = nil
 			a.tasksF.ServiceChanges = nil
