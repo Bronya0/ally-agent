@@ -612,8 +612,8 @@ func (a *desktop) commandMenu(t *conversation, anchor ui.Element) {
 			ui.Text(item.Desc).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 		}).Select(sel).KeepFocus().
 			RowHeight(26).
-			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, 10), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
 			SelectionColor(selectionFill(p.accent)).
+			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, 10), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
 			RowLabel(func(item slashCommand) string { return "/" + item.Label }).
 			Label(locales.Text("指令列表")).
 			Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
@@ -664,8 +664,8 @@ func (a *desktop) mentionMenu(t *conversation, anchor ui.Element) {
 			ui.Text(entry.Path).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.SingleLine(true))
 		}).Select(sel).KeepFocus().
 			RowHeight(24).
-			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, 10), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
 			SelectionColor(selectionFill(p.accent)).
+			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, 10), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
 			RowLabel(func(entry backend.WorkspacePathEntry) string { return entry.Path }).
 			Label(locales.Text("文件引用列表")).
 			Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
@@ -798,8 +798,8 @@ func (a *desktop) sessionsMenu(t *conversation, anchor ui.Element) {
 			})
 		}).Select(sel).KeepFocus().
 			RowHeight(28).
-			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, padRow), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
 			SelectionColor(selectionFill(p.accent)).
+			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, padRow), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
 			RowLabel(func(s backend.SessionIndexEntry) string {
 				if s.Title != "" {
 					return s.Title
