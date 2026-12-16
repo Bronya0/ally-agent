@@ -2,11 +2,55 @@
 package app
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestVoiceTranscriptionPreservesCompleteText(t *testing.T) {
+	want := strings.Repeat("A longer dictated sentence. ", 12) + "转写结尾。"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"text": want})
+	}))
+	defer server.Close()
+	model := VoiceModelConfig{Endpoint: server.URL, AuthMode: "none"}
+	var partial string
+	got, err := configTransactionApp(t).TestNativeVoiceModelAudioStream(model, makeSilenceWAV(4000, 16000), func(text string) { partial = text })
+	if err != nil || got != want || partial != want {
+		t.Fatalf("transcription was shortened: got=%q partial=%q err=%v", got, partial, err)
+	}
+}
+
+func TestVoiceSSEPreservesWhitespaceBetweenDeltas(t *testing.T) {
+	stream := `data: {"delta":"Hello"}
+
+data: {"delta":" "}
+
+data: {"delta":"world"}
+
+data: {"delta":"\n"}
+
+data: {"delta":"你好"}
+
+data: {"text":"Hello world\n你好"}
+
+data: [DONE]
+
+`
+	var partials []string
+	got, err := readVoiceSSE(strings.NewReader(stream), func(text string) { partials = append(partials, text) })
+	want := "Hello world\n你好"
+	if err != nil || got != want {
+		t.Fatalf("transcription=%q err=%v", got, err)
+	}
+	if !slices.Equal(partials, []string{"Hello", "Hello ", "Hello world", "Hello world\n", want, want}) {
+		t.Fatalf("partial transcriptions lost whitespace: %q", partials)
+	}
+}
 
 // A 200 with no transcript must come back empty. It used to return the test
 // dialog's placeholder sentence, which the dictation path then pasted into the

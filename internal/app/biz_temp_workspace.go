@@ -104,13 +104,15 @@ func (a *App) DeleteTempWorkspace(path string) error {
 		return shared.Newf(tempWorkspaceErrorCode, "refusing to delete %q: not an ally temp workspace under the system temp root", path)
 	}
 	cleaned := filepath.Clean(strings.TrimSpace(path))
-	// 先停掉并移除绑定该工作区的后台服务和定时任务，再删目录；
-	// Windows 上仍被进程占用的目录无法删除。
+	// 先取消并等待定时任务收尾：任务仍可能发布后台服务或持有目录。
+	// 再停止服务，避免漏掉任务退出前刚创建的服务。
+	if manager, err := a.scheduledTaskManager(); err == nil {
+		if err := manager.removeWorkspace(cleaned); err != nil {
+			return err
+		}
+	}
 	if err := a.stopAndRemoveWorkspaceServices(cleaned); err != nil {
 		return err
-	}
-	if manager, err := a.scheduledTaskManager(); err == nil {
-		manager.removeWorkspace(cleaned)
 	}
 	// 即使上面的名字/层级校验通过，删除仍然走基目录断言：递归删除在全仓只有
 	// removeAllWithinBase 一条出口（目标必须是基目录的严格子目录）。

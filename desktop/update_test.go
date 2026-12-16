@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -39,11 +40,20 @@ func TestSnapshotStoresDraftOutsideModelMessages(t *testing.T) {
 }
 
 func TestUpdatePreflightDoesNotProceedWhileFileIsSaving(t *testing.T) {
-	a := &desktop{workspaceFiles: map[string]*workspaceFile{"file": {Saving: true}}}
-	proceeded, cancelled := false, false
-	a.prepareWindowClose(func() { proceeded = true }, func() { cancelled = true })
-	if proceeded || !cancelled {
-		t.Fatal("updating proceeded before file save finished")
+	for _, inactive := range []bool{false, true} {
+		t.Run(fmt.Sprintf("inactive=%t", inactive), func(t *testing.T) {
+			file := &workspaceFile{Path: "saving.txt", Saving: true}
+			a := &desktop{workspaceFiles: map[string]*workspaceFile{"root": file}}
+			if inactive {
+				a.workspaceFiles["root"] = &workspaceFile{Path: "active.txt"}
+				a.editorDocumentsByWorkspace = map[string]map[string]*workspaceFile{"root": {file.Path: file}}
+			}
+			proceeded, cancelled := false, false
+			a.prepareWindowClose(func() { proceeded = true }, func() { cancelled = true })
+			if proceeded || !cancelled {
+				t.Fatal("updating proceeded before file save finished")
+			}
+		})
 	}
 }
 

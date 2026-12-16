@@ -1125,12 +1125,12 @@ func modelIndexByIdentity(models []ModelConfig, id ModelIdentity) int {
 		if !strings.EqualFold(strings.TrimSpace(models[i].Model), model) {
 			continue
 		}
-		if provider == "" || strings.EqualFold(strings.TrimSpace(models[i].ProviderName), provider) {
-			return i
+		// A renamed provider may fall back only to a unique source. The same
+		// model name can now occur at multiple endpoints (or providers).
+		if fallback >= 0 {
+			return -1
 		}
-		if fallback < 0 {
-			fallback = i
-		}
+		fallback = i
 	}
 	return fallback
 }

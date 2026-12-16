@@ -1011,7 +1011,7 @@ func (a *desktop) prepareFileTree(root string) {
 			delete(a.fileChildren, path)
 		}
 	}
-	a.fileLoading = map[string]bool{}
+	a.fileLoading = map[string]*explorerFolderRead{}
 	if len(a.fileChildren) != before {
 		a.reindexFileTree()
 	}
@@ -1046,14 +1046,27 @@ func (a *desktop) applyFileTreeEntries(parent string, entries []backend.FileEntr
 			dirs[strings.ReplaceAll(entry.Path, "\\", "/")] = true
 		}
 	}
-	for _, path := range a.expandedFiles().PeekKeys() {
+	removed := func(path string) bool {
 		if !strings.HasPrefix(path, prefix) {
-			continue
+			return false
 		}
 		child, _, _ := strings.Cut(strings.TrimPrefix(path, prefix), "/")
-		if !dirs[prefix+child] {
+		return !dirs[prefix+child]
+	}
+	for _, path := range a.expandedFiles().PeekKeys() {
+		if removed(path) {
 			a.expandedFiles().Delete(path)
+		}
+	}
+	// Collapsed branches retain cached rows too. Retire their listings and
+	// reads when the parent disappears or becomes a regular file.
+	for path := range a.fileChildren {
+		if removed(path) {
 			delete(a.fileChildren, path)
+		}
+	}
+	for path := range a.fileLoading {
+		if removed(path) {
 			delete(a.fileLoading, path)
 		}
 	}
@@ -1104,9 +1117,13 @@ func (a *desktop) refreshFolder(path string) {
 	a.loadFolderChildren(path, true)
 }
 
+type explorerFolderRead struct {
+	epoch int
+}
+
 // loadFolderChildren lists one directory into fileChildren.
 func (a *desktop) loadFolderChildren(path string, manual ...bool) {
-	if a.core == nil || a.fileLoading[path] || a.filesF.Search.Query != "" {
+	if a.core == nil || a.fileLoading[path] != nil || a.filesF.Search.Query != "" {
 		return
 	}
 	t := a.current()
@@ -1114,33 +1131,38 @@ func (a *desktop) loadFolderChildren(path string, manual ...bool) {
 		return
 	}
 	if a.fileLoading == nil {
-		a.fileLoading = map[string]bool{}
+		a.fileLoading = map[string]*explorerFolderRead{}
 	}
-	a.fileLoading[path] = true
-	root, epoch := t.Workspace, a.fileEpoch
+	read := &explorerFolderRead{epoch: a.fileEpoch}
+	a.fileLoading[path] = read
+	root := t.Workspace
 	go func() {
 		result, err := a.core.ListFiles(backend.ListFilesRequest{Workspace: root, Path: path, MaxDepth: 1, Limit: 1000, IncludeHidden: true, IncludeIgnored: true})
 		a.win.Update(func() {
-			if epoch != a.fileEpoch || !a.fileLoading[path] {
-				return
-			}
-			delete(a.fileLoading, path)
-			if err != nil {
-				// Stop frame-driven retries. Reopening the directory or refreshing
-				// explicitly starts another read.
-				a.expandedFiles().Delete(path)
-				a.notifyError(err.Error())
-				return
-			}
-			a.applyFileTreeEntries(path, result.Entries)
-			if len(manual) > 0 && manual[0] {
-				a.notifySuccess(locales.Text("目录已刷新"))
-			}
-			if result.Truncated {
-				a.notify(locales.Text("目录过大，仅显示前 1000 项"))
-			}
+			a.finishFolderChildren(path, read, result, err, len(manual) > 0 && manual[0])
 		})
 	}()
+}
+
+func (a *desktop) finishFolderChildren(path string, read *explorerFolderRead, result backend.ListFilesResult, err error, manual bool) {
+	if read.epoch != a.fileEpoch || a.fileLoading[path] != read {
+		return
+	}
+	delete(a.fileLoading, path)
+	if err != nil {
+		// Stop frame-driven retries. Reopening the directory or refreshing
+		// explicitly starts another read.
+		a.expandedFiles().Delete(path)
+		a.notifyError(err.Error())
+		return
+	}
+	a.applyFileTreeEntries(path, result.Entries)
+	if manual {
+		a.notifySuccess(locales.Text("目录已刷新"))
+	}
+	if result.Truncated {
+		a.notify(locales.Text("目录过大，仅显示前 1000 项"))
+	}
 }
 
 // copyExplorerFile publishes native file representations rather than path text,

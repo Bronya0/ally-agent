@@ -2,6 +2,7 @@ package desktop
 
 import (
 	backend "ally-dev/internal/app"
+	"errors"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ func TestExplorerRefreshPreservesExpandedDirectories(t *testing.T) {
 	a.fileChildren["src"] = []backend.FileEntry{{Path: "src/nested", Dir: true}}
 	a.fileChildren["src/nested"] = []backend.FileEntry{{Path: "src/nested/old.go"}}
 	a.fileChildren["closed"] = []backend.FileEntry{{Path: "closed/stale.go"}}
-	a.fileLoading["src"] = true
+	a.fileLoading["src"] = &explorerFolderRead{}
 	a.reindexFileTree()
 
 	a.prepareFileTree(root)
@@ -53,13 +54,13 @@ func TestExplorerRefreshRemovesDeletedBranchesAndResetsWorkspace(t *testing.T) {
 	for _, path := range []string{"gone", "gone/nested", "gone-other"} {
 		a.expandedFiles().Add(path)
 		a.fileChildren[path] = []backend.FileEntry{{Path: path + "/old.txt"}}
-		a.fileLoading[path] = true
+		a.fileLoading[path] = &explorerFolderRead{}
 	}
 	a.reindexFileTree()
 	// Replacing a directory with a file removes its old subtree as well.
 	a.applyFileTreeEntries("", []backend.FileEntry{{Path: "gone"}, {Path: "gone-other", Dir: true}})
 	for _, path := range []string{"gone", "gone/nested"} {
-		if a.expandedFiles().Has(path) || a.fileChildren[path] != nil || a.fileLoading[path] {
+		if a.expandedFiles().Has(path) || a.fileChildren[path] != nil || a.fileLoading[path] != nil {
 			t.Fatalf("deleted branch retained: %s", path)
 		}
 	}
@@ -84,5 +85,66 @@ func TestExplorerFolderRefreshRetainsRowsUntilReplacement(t *testing.T) {
 	a.applyFileTreeEntries("src", nil)
 	if kids, loaded := a.fileIndex.kids["src"]; !loaded || len(kids) != 0 {
 		t.Fatalf("empty directory not published: %v", kids)
+	}
+}
+
+func TestExplorerRefreshRemovesCollapsedBranchListings(t *testing.T) {
+	a := &desktop{}
+	a.prepareFileTree(t.TempDir())
+	a.applyFileTreeEntries("", []backend.FileEntry{{Path: "gone", Dir: true}, {Path: "gone-other", Dir: true}})
+	a.applyFileTreeEntries("gone", []backend.FileEntry{{Path: "gone/nested", Dir: true}})
+	a.applyFileTreeEntries("gone/nested", []backend.FileEntry{{Path: "gone/nested/old.txt"}})
+	a.applyFileTreeEntries("gone-other", []backend.FileEntry{{Path: "gone-other/keep.txt"}})
+	// Both listings remain cached after the user collapses the directories.
+	a.applyFileTreeEntries("", []backend.FileEntry{{Path: "gone"}, {Path: "gone-other", Dir: true}})
+	if kids := a.fileTreeKids("gone"); kids != nil {
+		t.Fatalf("regular file retained a disclosure arrow and stale children: %v", kids)
+	}
+	for _, path := range []string{"gone", "gone/nested"} {
+		if _, cached := a.fileChildren[path]; cached {
+			t.Fatalf("removed collapsed branch retained its listing: %s", path)
+		}
+	}
+	if kids := a.fileTreeKids("gone-other"); len(kids) != 1 || kids[0] != "gone-other/keep.txt" {
+		t.Fatalf("unrelated collapsed listing was lost: %v", kids)
+	}
+	// Recreating the directory must start with an unloaded branch.
+	a.applyFileTreeEntries("", []backend.FileEntry{{Path: "gone", Dir: true}, {Path: "gone-other", Dir: true}})
+	if kids := a.fileTreeKids("gone"); kids == nil || len(kids) != 0 {
+		t.Fatalf("recreated directory inherited the deleted tree: %v", kids)
+	}
+}
+
+func TestExplorerFolderReadIgnoresReplacedRequest(t *testing.T) {
+	for _, oldErr := range []error{nil, errors.New("old directory was removed")} {
+		name := "success"
+		if oldErr != nil {
+			name = "failure"
+		}
+		t.Run(name, func(t *testing.T) {
+			a := &desktop{}
+			a.prepareFileTree(t.TempDir())
+			entries := []backend.FileEntry{{Path: "src", Dir: true}}
+			a.applyFileTreeEntries("", entries)
+			a.expandedFiles().Add("src")
+			old := &explorerFolderRead{epoch: a.fileEpoch}
+			a.fileLoading["src"] = old
+			a.applyFileTreeEntries("", nil)
+			a.applyFileTreeEntries("", entries)
+			a.expandedFiles().Add("src")
+			current := &explorerFolderRead{epoch: a.fileEpoch}
+			a.fileLoading["src"] = current
+			a.finishFolderChildren("src", old, backend.ListFilesResult{Entries: []backend.FileEntry{{Path: "src/old.txt"}}}, oldErr, false)
+			if a.fileLoading["src"] != current || !a.expandedFiles().Has("src") {
+				t.Fatal("old response cleared the replacement read or collapsed its directory")
+			}
+			if _, loaded := a.fileChildren["src"]; loaded {
+				t.Fatal("old response published a deleted directory's children")
+			}
+			a.finishFolderChildren("src", current, backend.ListFilesResult{Entries: []backend.FileEntry{{Path: "src/new.txt"}}}, nil, false)
+			if kids := a.fileTreeKids("src"); len(kids) != 1 || kids[0] != "src/new.txt" || a.fileLoading["src"] != nil {
+				t.Fatalf("replacement read did not publish and finish: %v", kids)
+			}
+		})
 	}
 }

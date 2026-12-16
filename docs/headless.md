@@ -158,6 +158,29 @@ Windows 发布的同一个 GUI exe 会尝试附着调用终端以输出地址，
 PowerShell 7 直接运行 GUI 程序时可能提前返回提示符。推荐使用上面的 `Start-Process` 命令，让终端等待 Ally 退出。避免用 `| Out-Host` 启动服务，按 Ctrl+C 中断管道时 PowerShell 可能强制终止进程。
 部署为服务时可重定向 stdout / stderr，并通过鉴权的关闭接口停止。
 
+## 作为其他桌面产品的依赖
+
+宿主产品可以直接把 Ally 当作后台子进程使用：启动 `ally-native.exe --headless`，通过本机 HTTP API 调用能力，退出时调用关闭接口。**不需要额外开发启动器、SDK，也不需要注册 Windows 服务**；启动与退出逻辑直接放在宿主产品里即可。
+
+Windows 使用正常发布产物或 `python scripts/build.py dev` 构建的 GUI exe。无头模式不创建窗口、任务栏按钮、托盘图标或桌面通知，任务管理器仍能看到 Ally 进程。它只尝试附着已有控制台，不会新建控制台；宿主直接创建子进程并重定向 stdout / stderr 即可。自行用默认 `go build` 构建的控制台 exe 不具备相同的窗口行为。
+
+例如，宿主通过进程 API 分别传入可执行文件路径和以下参数（路径按实际安装位置替换）：
+
+```text
+ally-native.exe --headless --host 127.0.0.1 --port 49000 --data-dir "C:\Users\Alice\AppData\Local\MyProduct\ally" --token-file "C:\Users\Alice\AppData\Local\MyProduct\ally-token"
+```
+
+接入顺序：
+
+1. 为产品指定独立数据目录和端口。使用 `--token-file` 时，宿主先生成随机 Token 并写入仅当前用户可访问的纯文本文件；也可省略该参数，让 Ally 在独立数据目录的 `api.json` 中生成 Token。
+2. 直接启动 Ally 子进程，保存进程句柄并持续读取或重定向 stdout / stderr。带 Bearer Token 请求 `/api/v1/health`，确认就绪后再提交任务；就绪前若子进程退出，读取退出码和日志报告启动失败。
+3. 按 [API 文档](api.md) 创建会话、提交任务、接收事件和查询结果。不同业务任务使用独立会话。
+4. 宿主正常退出时调用 `POST /api/v1/shutdown`，等待进程退出。接口返回只表示开始关闭，不能立即强杀；当前 HTTP 关闭和运行时收尾分别最多等待 10 秒、20 秒，宿主等待应留出余量。
+
+固定端口被占用时 Ally 会启动失败，不会自动换端口；宿主应报告冲突或重新选择端口，不能仅凭端口上已有健康响应就把其他实例当作自己的子进程。同一数据目录不能同时由宿主子进程和 Ally 桌面版占用。
+
+若宿主崩溃后也必须回收 Ally 及其子进程，可由宿主增加 Windows Job Object 管理，作为异常退出的兜底；它不能替代正常退出时的关闭接口。只有需要开机常驻、无人登录也持续运行时，才考虑另行接入 Windows 服务生命周期，普通桌面产品集成无需这一步。
+
 ## 下任务、查看过程和结果
 
 完整业务接口见 [API 文档](api.md)。下面使用 Bash：

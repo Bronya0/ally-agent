@@ -1081,8 +1081,9 @@ def _end_of_line_break(raw):
     """行尾两个空格或反斜杠是 Markdown 硬换行，返回 (文本, 是否硬换行)。"""
     if raw.endswith("  "):
         return raw.strip(), True
-    if raw.rstrip().endswith("\\"):
-        return raw.rstrip()[:-1].strip(), True
+    backslashes = len(raw) - len(raw.rstrip("\\"))
+    if backslashes % 2:
+        return raw[:-1].strip(), True
     return raw.strip(), False
 
 

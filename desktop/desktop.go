@@ -187,7 +187,7 @@ type desktop struct {
 	fileIndex                     explorerIndex
 	fileRoot                      string
 	fileChildren                  map[string][]backend.FileEntry
-	fileLoading                   map[string]bool
+	fileLoading                   map[string]*explorerFolderRead
 	fileScroll                    *ui.ScrollState
 	workspaceTrees                map[string]*explorerTreeState
 	openSessions                  map[string]*conversation
@@ -606,12 +606,15 @@ func (a *desktop) shutdown() {
 
 // Both normal quit and updating check editor changes before replacing files.
 func (a *desktop) prepareWindowClose(proceed, cancel func()) {
-	for _, file := range a.workspaceFiles {
+	files := a.allWorkspaceFiles()
+	for _, file := range files {
 		if file.Saving {
 			cancel()
 			a.notify(locales.Text("文件正在保存，请稍后退出"))
 			return
 		}
+	}
+	for _, file := range files {
 		if file.Editor != nil && file.Editor.Buffer.Modified() {
 			go func() {
 				result, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageWarning, Title: locales.Text("未保存的文件"), Message: locales.Text("存在未保存的文件修改"), Detail: locales.Text("退出会放弃这些修改。"), Buttons: []string{locales.Text("取消"), locales.Text("放弃并退出")}, CancelButton: 0, DestructiveButtons: []int{1}})

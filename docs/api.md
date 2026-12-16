@@ -3,6 +3,7 @@
 Ally 提供一组本地 HTTP API，供 Ally 插件、脚本、IDE 与自动化平台调用 AI、会话、模型、MCP 与 Skill 等能力。这是插件调用业务能力的统一契约，不另提供 AI / 会话函数 SDK；插件接线方式见 [插件开发指南 §4.5](plugin-system.md#45-调用-ally-的-ai会话等-http-api)。
 
 无窗口部署、启动参数及同端口 SSE / 轮询事件接口见 [无头运行](headless.md)。
+其他桌面产品可直接启动无头子进程并调用本 API，无需额外启动器或 Windows 服务，见[作为其他桌面产品的依赖](headless.md#作为其他桌面产品的依赖)。
 
 通过 `ally-native --headless --port 47821` 启动时，API 始终开启，并在监听成功后打印地址；`api.json` 中的 `enabled` 和 `port` 只用于桌面版。看到 `"enabled": false` 无需修改。按[无头模式快速上手](headless.md#快速上手)验证实际连接。
 

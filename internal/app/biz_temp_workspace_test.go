@@ -254,6 +254,150 @@ func TestDeleteTempWorkspaceStopsAndRemovesServices(t *testing.T) {
 	}
 }
 
+func TestDeleteTempWorkspaceRemovesServicesStartedByCancellingTask(t *testing.T) {
+	redirectTempRoot(t)
+	app := newIsolatedTestApp(t)
+	app.configPath = filepath.Join(t.TempDir(), "config.json")
+	if err := app.startScheduledTaskManager(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.stopScheduledTaskManager)
+	dir, err := app.CreateTempWorkspace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.DeleteTempWorkspace(dir) })
+	m, _ := app.scheduledTaskManager()
+	m.tasks["closing-task"] = &ScheduledTask{ID: "closing-task", Workspace: dir, Running: true}
+	// Model a worker publishing its final service before acknowledging cancel.
+	stopped := false
+	m.cancels["closing-task"] = func() {
+		app.servicesMu.Lock()
+		app.services["late-service"] = &managedService{
+			info:     ServiceInfo{ID: "late-service", Workspace: dir, Status: "running"},
+			stopTree: func() error { stopped = true; return nil },
+		}
+		app.servicesMu.Unlock()
+	}
+	if err := app.DeleteTempWorkspace(dir); err != nil {
+		t.Fatal(err)
+	}
+	if services := app.ListServices().Services; !stopped || len(services) != 0 {
+		t.Fatalf("cancelled task left a service behind: stopped=%v services=%+v", stopped, services)
+	}
+}
+
+func TestDeleteTempWorkspaceWaitsForRunningScheduledCommand(t *testing.T) {
+	for _, deleted := range []bool{false, true} {
+		name := "listed"
+		if deleted {
+			name = "already-deleted"
+		}
+		t.Run(name, func(t *testing.T) { testDeleteTempWorkspaceWaitsForCommand(t, deleted) })
+	}
+}
+
+func testDeleteTempWorkspaceWaitsForCommand(t *testing.T, deleted bool) {
+	t.Helper()
+	redirectTempRoot(t)
+	app := newIsolatedTestApp(t)
+	app.configPath = filepath.Join(t.TempDir(), "config.json")
+	app.ctx = t.Context()
+	if err := app.startScheduledTaskManager(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.stopScheduledTaskManager)
+	dir, err := app.CreateTempWorkspace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.DeleteTempWorkspace(dir) })
+	task, err := app.scheduled.create(ConfigState{Workspace: dir}, ScheduledTaskToolRequest{
+		Name: "closing command", Command: "echo ready > ready.txt; sleep 5", Schedule: "1h",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := app.scheduled
+	m.trigger(task.ID)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	poll := time.NewTicker(5 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "ready.txt")); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("scheduled command did not start")
+		case <-poll.C:
+		}
+	}
+	if deleted {
+		if err := m.delete(task.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := app.DeleteTempWorkspace(dir); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.runSem) != 0 || len(m.list()) != 0 {
+		t.Fatal("workspace deletion returned before its scheduled worker stopped")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("workspace survived deletion: %v", err)
+	}
+}
+
+func TestDeleteTempWorkspaceFromScheduledEvent(t *testing.T) {
+	for _, event := range []string{"scheduled:run_start", "scheduled:run_done"} {
+		t.Run(event, func(t *testing.T) {
+			redirectTempRoot(t)
+			app := newIsolatedTestApp(t)
+			app.configPath = filepath.Join(t.TempDir(), "config.json")
+			app.ctx = t.Context()
+			if err := app.startScheduledTaskManager(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(app.stopScheduledTaskManager)
+			dir, err := app.CreateTempWorkspace()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = app.DeleteTempWorkspace(dir) })
+			m := app.scheduled
+			task, err := m.create(ConfigState{Workspace: dir}, ScheduledTaskToolRequest{
+				Name: "event cleanup", Command: "echo complete", Schedule: "1h",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			deleted := make(chan error, 1)
+			m.events = nativeEventSink{send: func(name string, _ any) {
+				if name == event {
+					deleted <- app.DeleteTempWorkspace(dir)
+				}
+			}}
+			go m.trigger(task.ID)
+			select {
+			case err := <-deleted:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("event callback waited for its own scheduled worker")
+			}
+			if len(m.list()) != 0 {
+				t.Fatal("event callback left its task behind")
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("event callback did not remove workspace: %v", err)
+			}
+		})
+	}
+}
+
 func TestTempWorkspaceTaskCreationWarns(t *testing.T) {
 	redirectTempRoot(t)
 	app := newIsolatedToolTestApp(t)

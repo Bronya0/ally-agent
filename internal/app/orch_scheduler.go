@@ -136,9 +136,15 @@ type scheduledTaskManager struct {
 	timers     map[string]*time.Timer
 	schedules  map[string]cron.Schedule
 	cancels    map[string]context.CancelFunc
+	active     map[string]scheduledTaskExecution // retained until worker cleanup, even after task deletion
 	runSem     chan struct{}
 	stopped    bool
 	workers    sync.WaitGroup
+}
+
+type scheduledTaskExecution struct {
+	workspace string
+	done      chan struct{}
 }
 
 type scheduledTaskEvent struct {
@@ -521,12 +527,14 @@ func (m *scheduledTaskManager) delete(id string) error {
 }
 
 // removeWorkspace 移除绑定到指定工作区的内存任务（临时工作区删除时调用），
-// 停掉排期并取消正在执行的运行。
-func (m *scheduledTaskManager) removeWorkspace(workspace string) {
+// 停掉排期并等待正在执行的运行收尾，然后才允许移除服务和工作区目录。
+func (m *scheduledTaskManager) removeWorkspace(workspace string) error {
 	m.mu.Lock()
-	if m.stopped {
-		m.mu.Unlock()
-		return
+	var pending []chan struct{}
+	for _, execution := range m.active {
+		if samePath(execution.workspace, workspace) {
+			pending = append(pending, execution.done)
+		}
 	}
 	removed := make([]string, 0)
 	for id, task := range m.tasks {
@@ -541,16 +549,22 @@ func (m *scheduledTaskManager) removeWorkspace(workspace string) {
 		}
 		removed = append(removed, id)
 	}
-	if len(removed) == 0 {
-		m.mu.Unlock()
-		return
-	}
 	sort.Strings(removed)
 	for _, id := range removed {
 		m.queueEventLocked("scheduled:update", map[string]any{"deleted": id})
 	}
 	m.mu.Unlock()
 	m.flushEvents()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for _, done := range pending {
+		select {
+		case <-done:
+		case <-timer.C:
+			return errors.New("timed out waiting for workspace scheduled tasks to stop")
+		}
+	}
+	return nil
 }
 
 func (m *scheduledTaskManager) list() []ScheduledTask {
@@ -679,10 +693,29 @@ func (m *scheduledTaskManager) trigger(id string) {
 	_ = m.persistLocked()
 	copyTask := cloneScheduledTask(task)
 	m.queueEventLocked("scheduled:run_start", map[string]any{"task": copyTask})
+	if m.active == nil {
+		m.active = make(map[string]scheduledTaskExecution)
+	}
+	done := make(chan struct{})
+	m.active[id] = scheduledTaskExecution{workspace: task.Workspace, done: done}
 	m.workers.Add(1)
 	m.mu.Unlock()
+	go func() {
+		defer m.workers.Done()
+		defer func() {
+			m.mu.Lock()
+			if m.active[id].done == done {
+				delete(m.active, id)
+			}
+			close(done)
+			m.mu.Unlock()
+			// Publish after cleanup so a synchronous event sink may close the
+			// workspace without waiting for the worker publishing that event.
+			m.flushEvents()
+		}()
+		m.run(copyTask)
+	}()
 	m.flushEvents()
-	go func() { defer m.workers.Done(); m.run(copyTask) }()
 }
 
 func (m *scheduledTaskManager) safeTrigger(id string) {
@@ -883,8 +916,11 @@ func (m *scheduledTaskManager) finish(id, status, summary, errText string) {
 		event = "scheduled:run_error"
 	}
 	m.queueEventLocked(event, map[string]any{"task": copyTask})
+	workerOwned := m.active[id].done != nil
 	m.mu.Unlock()
-	m.flushEvents()
+	if !workerOwned {
+		m.flushEvents()
+	}
 }
 
 // queueEventLocked records an event while the task mutation lock is held.

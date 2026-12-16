@@ -577,3 +577,21 @@ func TestModelSourceURLCase(t *testing.T) {
 		t.Fatal("distinct paths merged")
 	}
 }
+
+func TestLoadedModelIdentityFallbackRequiresUniqueSource(t *testing.T) {
+	models := []ModelConfig{
+		{ProviderName: "renamed", Model: "same", BaseURL: "https://a.example/v1"},
+		{ProviderName: "renamed", Model: "same", BaseURL: "https://b.example/v1"},
+	}
+	legacy := ModelIdentity{ProviderName: "previous", Model: "same"}
+	cfg := loadedConfig(ConfigState{Models: models, LastUsedModel: &legacy})
+	if cfg.LastUsedModel != nil || expandLastUsedModel(cfg).Model != "" {
+		t.Fatalf("ambiguous renamed identity selected a source: %#v", cfg.LastUsedModel)
+	}
+	// An old reference that already records its URL still identifies one source.
+	legacy.BaseURL = models[1].BaseURL
+	cfg = loadedConfig(ConfigState{Models: models, LastUsedModel: &legacy})
+	if cfg.LastUsedModel == nil || expandLastUsedModel(cfg).BaseURL != models[1].BaseURL {
+		t.Fatalf("URL-qualified renamed identity was lost: %#v", cfg.LastUsedModel)
+	}
+}

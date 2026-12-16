@@ -373,23 +373,38 @@ func (a *desktop) detachWorkspaceTab(index int) string {
 	if t.Busy {
 		return ""
 	}
-	previous := a.current()
-	a.rememberSession(t)
-	a.tabs = slices.Delete(a.tabs, index, index+1)
-	a.refreshNativeTray()
 	stillOpen := false
-	for _, tab := range a.tabs {
-		if sameWorkspace(tab.Workspace, t.Workspace) {
+	for i, tab := range a.tabs {
+		if i != index && sameWorkspace(tab.Workspace, t.Workspace) {
 			stillOpen = true
 			break
 		}
 	}
+	pending := false
+	if !stillOpen {
+		for _, file := range a.editorDocuments(t.Workspace) {
+			if file.Saving || file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
+				pending = true
+				break
+			}
+		}
+		// Closing the last temporary tab also deletes its directory. Keep it
+		// open until the user saves or explicitly discards the pending files.
+		if pending && tempWorkspace(t.Workspace) {
+			a.notify(locales.Text("存在未保存或正在保存的文件，请先保存或关闭文件后再关闭临时工作区"))
+			return ""
+		}
+	}
+	previous := a.current()
+	a.rememberSession(t)
+	a.tabs = slices.Delete(a.tabs, index, index+1)
+	a.refreshNativeTray()
 	if !stillOpen {
 		key := workspaceKey(t.Workspace)
 		a.releaseWorkspaceFileTree(t.Workspace)
 		a.workspacePreview.releaseWorkspace(key)
 		delete(a.mediaPlayback, key)
-		if file := a.workspaceFiles[key]; file != nil && !file.Saving && file.Editor != nil && !file.Editor.Buffer.Modified() {
+		if !pending {
 			a.releaseWorkspaceFile(t.Workspace)
 		}
 	}
