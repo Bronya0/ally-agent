@@ -428,6 +428,12 @@ func (a *App) SaveSSHServer(node SSHServerNode) error {
 	return a.saveSSHServer(node, "")
 }
 
+// SaveSSHServerSnapshot exposes the committed stable ID to the native editor,
+// which can keep editing while a create is being saved.
+func (a *App) SaveSSHServerSnapshot(node SSHServerNode) (SSHServerNode, error) {
+	return a.saveSSHServerSnapshot(node, "")
+}
+
 // SaveSSHServerForWorkspace atomically creates a new server node and grants it
 // to one workspace. The registration flow must not publish an authorized node
 // if only one of the two changes reached disk.

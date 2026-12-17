@@ -72,36 +72,61 @@ func (a *App) captureResponsesOutput(cfg ConfigState, model string, messages []o
 			ordinal++
 		}
 	}
-	output := make([]json.RawMessage, len(result.responsesOutput))
-	callIndex := 0
-	for i, raw := range result.responsesOutput {
-		var item map[string]json.RawMessage
-		if json.Unmarshal(raw, &item) != nil {
-			return
-		}
-		var kind string
-		_ = json.Unmarshal(item["type"], &kind)
-		if kind == "function_call" {
-			if callIndex >= len(result.ToolCalls) {
-				return
-			}
-			call := result.ToolCalls[callIndex]
-			callIndex++
-			item["call_id"], _ = json.Marshal(toolcall.ForResponsesCall(call.ID))
-			item["name"], _ = json.Marshal(call.Function.Name)
-			item["arguments"], _ = json.Marshal(call.Function.Arguments)
-			raw, _ = json.Marshal(item)
-		}
-		output[i] = append(json.RawMessage(nil), raw...)
-	}
-	if callIndex != len(result.ToolCalls) || !responsesOutputReplayable(output) {
-		return
-	}
 	m := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: result.Content, ToolCalls: result.ToolCalls}
 	if strings.TrimSpace(m.Content) == "" && len(m.ToolCalls) == 0 {
 		return
 	}
+	output := responsesOutputForReplay(result.responsesOutput, m, nil)
+	if len(output) == 0 || !responsesOutputReplayable(output) {
+		return
+	}
 	a.reasoningStash.appendResponses(reasoningReplayKey(cfg, model), responsesMessageKey(ordinal, m), output)
+}
+
+// Bind each native function item to the exact slot found during stream
+// reconciliation (item ID first, output index only when needed). The slice of
+// executed calls is in arrival order, not necessarily native output order.
+func bindResponsesOutputCalls(output []json.RawMessage, slots map[int]int, calls []openai.ToolCall) {
+	for i, slot := range slots {
+		call := calls[slot]
+		var item map[string]json.RawMessage
+		if json.Unmarshal(output[i], &item) != nil {
+			continue
+		}
+		item["call_id"], _ = json.Marshal(call.ID)
+		item["name"], _ = json.Marshal(call.Function.Name)
+		item["arguments"], _ = json.Marshal(call.Function.Arguments)
+		output[i], _ = json.Marshal(item)
+	}
+}
+
+func appendResponsesMessageText(dst *strings.Builder, raw json.RawMessage) {
+	var message struct {
+		Content json.RawMessage
+	}
+	if json.Unmarshal(raw, &message) != nil || len(message.Content) == 0 {
+		return
+	}
+	if message.Content[0] == '"' {
+		// Synthetic history uses the normal plain assistant-message shape.
+		var text string
+		if json.Unmarshal(message.Content, &text) == nil {
+			dst.WriteString(text)
+		}
+		return
+	}
+	var parts []struct{ Type, Text, Refusal string }
+	if json.Unmarshal(message.Content, &parts) != nil {
+		return
+	}
+	for _, part := range parts {
+		switch part.Type {
+		case "output_text":
+			dst.WriteString(part.Text)
+		case "refusal":
+			dst.WriteString(part.Refusal)
+		}
+	}
 }
 
 // An encrypted reasoning item needs its original following item's id. Relays
@@ -129,13 +154,87 @@ func responsesOutputReplayable(output []json.RawMessage) bool {
 	return true
 }
 
-func nativeResponsesInput(output []json.RawMessage) []any {
-	input := make([]any, 0, len(output))
-	for _, raw := range output {
-		// Preserve native items, including fields absent from SDK types.
-		input = append(input, raw)
+// Check that native output represents the visible turn and all its calls.
+// Some gateways stream text deltas without sending a native message. Preserve
+// the opaque reasoning/follower pair and prepend the missing plain text. This
+// also repairs native-only snapshots from before the text was retained.
+func responsesOutputForReplay(output []json.RawMessage, m openai.ChatCompletionMessage, wireIDs []string) []json.RawMessage {
+	if len(output) == 0 {
+		return nil
 	}
-	return input
+	byID := make(map[string]int, len(m.ToolCalls))
+	for i, call := range m.ToolCalls {
+		id := responsesCallID(call)
+		if _, exists := byID[id]; exists {
+			// Old snapshots with ambiguous canonical IDs cannot be repaired
+			// without the original stream's item-to-call mapping.
+			return nil
+		}
+		byID[id] = i
+	}
+	var text strings.Builder
+	var edited []json.RawMessage
+	for i, raw := range output {
+		var item struct {
+			Type   string `json:"type"`
+			CallID string `json:"call_id"`
+		}
+		if json.Unmarshal(raw, &item) != nil {
+			return nil
+		}
+		switch item.Type {
+		case "message":
+			appendResponsesMessageText(&text, raw)
+		case "function_call":
+			slot, ok := byID[item.CallID]
+			if !ok {
+				return nil
+			}
+			delete(byID, item.CallID)
+			if wireIDs != nil && wireIDs[slot] != item.CallID {
+				// Keep the provider's item ID, namespace and unknown fields.
+				var fields map[string]json.RawMessage
+				_ = json.Unmarshal(raw, &fields)
+				fields["call_id"], _ = json.Marshal(wireIDs[slot])
+				if edited == nil {
+					edited = append([]json.RawMessage(nil), output...)
+				}
+				edited[i], _ = json.Marshal(fields)
+			}
+		}
+	}
+	if len(byID) != 0 {
+		return nil
+	}
+	if edited != nil {
+		output = edited
+	}
+	visible, captured := messageText(m), text.String()
+	if strings.TrimSpace(captured) == strings.TrimSpace(visible) {
+		return output
+	}
+	tail, hasPrefix := strings.CutPrefix(visible, captured)
+	head, hasSuffix := strings.CutSuffix(visible, captured)
+	var missing string
+	atEnd := false
+	switch {
+	case strings.TrimSpace(captured) == "":
+		missing = visible
+	case hasPrefix && !hasSuffix:
+		missing, atEnd = tail, true
+	case hasSuffix && !hasPrefix:
+		missing = head
+	default:
+		// Divergent or ambiguous text has no reliable placement. Let the
+		// caller replay the visible turn instead.
+		return nil
+	}
+	message, _ := json.Marshal(openai.ResponseInputMessage{Type: "message", Role: "assistant", Content: missing})
+	if atEnd {
+		// Do not mutate a shared replay snapshot.
+		return append(append([]json.RawMessage(nil), output...), message)
+	}
+	return append([]json.RawMessage{message}, output...)
 }
 
 type responsesOutputCapture struct {

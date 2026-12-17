@@ -114,7 +114,7 @@ func ValidateSchedule(s Schedule) error {
 		if strings.HasPrefix(s.Cron, "@") {
 			return toolerrors.New("E_SCHEDULED_TASK_CRON", fmt.Errorf("@-descriptors (e.g. @every) are not allowed in cron; use the interval type with a duration >= %s", MinInterval))
 		}
-		if _, err := cron.ParseStandard(s.Cron); err != nil {
+		if _, err := ParseCron(s.Cron); err != nil {
 			return toolerrors.New("E_SCHEDULED_TASK_CRON", fmt.Errorf("invalid cron expression: %w", err))
 		}
 	default:
@@ -125,6 +125,13 @@ func ValidateSchedule(s Schedule) error {
 
 // ParseCron parses spec into a cron.Schedule for callers that need its Next().
 func ParseCron(spec string) (cron.Schedule, error) {
+	spec = strings.TrimSpace(spec)
+	if strings.HasPrefix(spec, "TZ=") || strings.HasPrefix(spec, "CRON_TZ=") {
+		// robfig/cron slices at the first space without checking that it exists.
+		if _, expression, ok := strings.Cut(spec, " "); !ok || strings.TrimSpace(expression) == "" {
+			return nil, errors.New("timezone prefix must be followed by a cron expression")
+		}
+	}
 	return cron.ParseStandard(spec)
 }
 

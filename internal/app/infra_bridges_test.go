@@ -41,6 +41,18 @@ func TestMergeConfigReasoningEffort(t *testing.T) {
 	}
 }
 
+func TestLimitedBufferDoesNotSpliceAfterUTF8Truncation(t *testing.T) {
+	for _, chunks := range [][]string{{"ab中", "cd"}, {"ab\xe4", "\xb8\xad", "cd"}} {
+		b := &limitedBuffer{limit: 4}
+		for _, chunk := range chunks {
+			_, _ = b.Write([]byte(chunk))
+		}
+		if got := b.String(); got != "ab" || !b.truncated || b.TotalBytes() != 7 {
+			t.Fatalf("chunks %q: got %q, truncated=%t, total=%d", chunks, got, b.truncated, b.TotalBytes())
+		}
+	}
+}
+
 func TestLimitedBufferSpillMatchesCompleteOutput(t *testing.T) {
 	const limit = 64
 	chunks := []string{

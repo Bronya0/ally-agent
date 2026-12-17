@@ -358,7 +358,10 @@ func mergeSessionHistoryMessages(existing, history []map[string]any) []map[strin
 		if row["role"] != "assistant" && row["role"] != "user" {
 			continue
 		}
-		if matched >= len(history) || row["role"] != history[matched]["role"] || row["content"] != history[matched]["content"] {
+		for matched < len(history) && history[matched]["role"] == "tool_call" {
+			matched++
+		}
+		if matched >= len(history) || row["role"] != history[matched]["role"] || !reflect.DeepEqual(row["content"], history[matched]["content"]) {
 			matched = 0
 			break
 		}
@@ -406,18 +409,27 @@ func (a *App) SaveSession(snapshot SessionSnapshot) error {
 // saveSessionLocked persists a normalized snapshot while sessionMu is held.
 func (a *App) saveSessionLocked(snapshot SessionSnapshot) error {
 	snapshot = a.sessionSnapshotForStorage(snapshot)
-	encoded, err := json.Marshal(snapshot)
+	encoded, err := marshalSessionSnapshot(snapshot, maxSessionSnapshotJSONBytes)
 	if err != nil {
 		return err
-	}
-	if len(encoded) > maxSessionSnapshotJSONBytes {
-		return fmt.Errorf("session snapshot exceeds %d bytes", maxSessionSnapshotJSONBytes)
 	}
 
 	if err := writeCompressedJSONAtomic(a.sessionSnapshotPath(snapshot.ID), encoded); err != nil {
 		return err
 	}
 	return a.upsertSessionIndexLocked(sessionIndexEntryFromSnapshot(snapshot))
+}
+
+// Keep all snapshot writes within the bounds of the snapshot reader.
+func marshalSessionSnapshot(snapshot SessionSnapshot, maxBytes int) ([]byte, error) {
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		return nil, err
+	}
+	if len(encoded) > maxBytes {
+		return nil, fmt.Errorf("session snapshot exceeds %d bytes", maxBytes)
+	}
+	return encoded, nil
 }
 
 // Both the cache and the incoming entry are normalized. Reuse the sorted rows
@@ -488,7 +500,7 @@ func (a *App) RenameSession(sessionID, title string) error {
 			return readErr
 		}
 		snapshot.Title = title
-		newSnapshot, err = json.Marshal(snapshot)
+		newSnapshot, err = marshalSessionSnapshot(snapshot, maxSessionSnapshotJSONBytes)
 		if err != nil {
 			return err
 		}

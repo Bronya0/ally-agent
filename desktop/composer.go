@@ -1618,6 +1618,7 @@ func (a *desktop) setExtraRoots(t *conversation, roots []string) error {
 		a.extraRoots = map[string][]string{}
 	}
 	a.extraRoots[t.ID] = append([]string{}, roots...)
+	t.publishFooter()
 	return nil
 }
 
@@ -1949,6 +1950,7 @@ func (a *desktop) compact(t *conversation, fast bool) {
 			cfg = resolved
 		}
 	}
+	t.publishActivity()
 	sid := t.ID
 	go func() {
 		var result map[string]any
@@ -1964,6 +1966,7 @@ func (a *desktop) compact(t *conversation, fast bool) {
 				a.refreshNativeTray()
 				st.CompactThinking = 0
 				st.CompactNote = ""
+				t.publishActivity()
 				a.notify(locales.Text("压缩失败：") + err.Error())
 				a.refreshSessionFooter(t)
 				return
@@ -1982,6 +1985,7 @@ func (a *desktop) finishCompact(t *conversation, result map[string]any, fast boo
 	st.CompactBusy = false
 	st.CompactThinking = 0
 	st.CompactNote = ""
+	defer t.publishActivity()
 	if fast && !boolOf(result, "changed") {
 		dropCompactPreview(t)
 		a.notify(fastCompactNoop(result))
@@ -2011,6 +2015,9 @@ func (a *desktop) composerSendRow(t *conversation) {
 func navigateInputHistory(t *conversation, draft string, up bool) (string, bool) {
 	st := t.uiState()
 	history := inputHistory(t)
+	if st.HistoryIndex >= len(history) {
+		st.HistoryIndex = -1 // History can shrink while a recalled draft is still open.
+	}
 	if len(history) == 0 {
 		return draft, false
 	}

@@ -578,6 +578,19 @@ func TestModelSourceURLCase(t *testing.T) {
 	}
 }
 
+func TestLegacySourceCollisionKeepsStablePresetIDsAcrossLoads(t *testing.T) {
+	raw := ConfigState{Models: []ModelConfig{
+		{ProviderName: "relay", Model: "same", BaseURL: "https://one.invalid/v1", TokenParam: "auto"},
+		{ProviderName: "relay", Model: "same", BaseURL: "https://two.invalid/v1", TokenParam: "auto"},
+		{ProviderName: "relay", Model: "same", BaseURL: "https://three.invalid/v1", ModelID: "existing-id", TokenParam: "auto"},
+	}}
+	one, two := loadedConfig(raw), loadedConfig(raw)
+	if one.Models[0].ModelID != presetID(raw.Models[0]) || one.Models[2].ModelID != "existing-id" ||
+		one.Models[1].ModelID == "" || one.Models[1].ModelID == one.Models[0].ModelID || one.Models[1].ModelID != two.Models[1].ModelID {
+		t.Fatalf("unstable or colliding preset identities: %q versus %q", one.Models[1].ModelID, two.Models[1].ModelID)
+	}
+}
+
 func TestLoadedModelIdentityFallbackRequiresUniqueSource(t *testing.T) {
 	models := []ModelConfig{
 		{ProviderName: "renamed", Model: "same", BaseURL: "https://a.example/v1"},

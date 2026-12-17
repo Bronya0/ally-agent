@@ -73,10 +73,12 @@ func (c *indexCache) Lookup(rt Runtime) (ListResult, bool) {
 	if !c.populated {
 		return ListResult{}, false
 	}
-	if info, err := os.Stat(rt.MemoriesDir()); err == nil {
-		if info.ModTime().After(c.dirMtime) {
-			return ListResult{}, false
-		}
+	dir := rt.MemoriesDir()
+	if filepath.ToSlash(dir) != c.result.Dir {
+		return ListResult{}, false
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() || !info.ModTime().Equal(c.dirMtime) {
+		return ListResult{}, false
 	}
 	return c.result, true
 }
@@ -150,7 +152,7 @@ func List(rt Runtime) (ListResult, error) {
 		}
 		entries = append(entries, IndexEntry{
 			Path:        filepath.ToSlash(path),
-			Description: desc,
+			Description: strings.Clone(desc), // Keep the index, not the backing file body.
 			SHA256:      read.HashBytes(data),
 			Size:        info.Size(),
 		})

@@ -54,8 +54,9 @@ func (a *desktop) settingsContextLoading() {
 		open, commit := uikit.Bind(&a.contextToolsOpen)
 		ui.Collapsible(locales.Text("内置工具开关"), open, func() {
 
-			uikit.Input(&a.builtinToolSearch).Placeholder(locales.Text("搜索")).Key("settings-builtin-search").Style(style.Width(style.Fill))
-			a.builtinToolsGrid()
+			uikit.Input(&a.builtinToolSearch).Placeholder(locales.Text("搜索")).Key("settings-builtin-search").Style(style.Width(style.Fill)).
+				OnChange(func() { a.touchUI("settings-builtin-grid") })
+			a.viewRegion("settings-builtin-grid", a.builtinToolsGrid)
 		}).Key("settings-builtin-tools").OnChange(commit).
 			Style(style.Width(style.Fill))
 	})
@@ -68,8 +69,7 @@ func (a *desktop) settingsContextLoading() {
 func (a *desktop) settingsContextCompact() {
 	a.settingsCard("settings-context", locales.Text("上下文管理"), locales.Text("在接近上下文上限时精简历史，为后续任务留出空间。"), func() {
 		a.settingsRow("compact-method-row", locales.Text("上下文自动压缩方式"), locales.Text("全文总结调用模型；本地裁剪优先在本机精简。悬浮选择框查看详情，修改对新任务生效。"), settingsControlWidth, func() ui.Element {
-			stored := a.configDraft.AutoCompactMethod
-			method := stored
+			method := a.configDraft.AutoCompactMethod
 			if method == "" {
 				method = backend.DefaultAutoCompactMethod
 			}
@@ -78,10 +78,8 @@ func (a *desktop) settingsContextCompact() {
 				options[i] = uikit.Option{Value: option.Value, Label: locales.Text(option.Label)}
 			}
 
-			control := uikit.SelectField(&method, options, a.secondaryInk()).Key("compact-method").Label(locales.Text("压缩方式")).Style(style.Width(style.Fill))
-			if method != stored && method != "" {
-				a.configDraft.AutoCompactMethod = method
-			}
+			control := uikit.SelectField(&method, options, a.secondaryInk()).Key("compact-method").Label(locales.Text("压缩方式")).Style(style.Width(style.Fill)).
+				OnChange(func() { a.configDraft.AutoCompactMethod = method })
 			return uikit.Tooltip(control, locales.Text("全文总结：调用模型生成摘要。本地裁剪：保留最近一轮完整任务，旧工具只留目的与结果元信息，移除旧推理，保留用户消息和助手回复正文；减不下来时自动回退到全文总结。"))
 		})
 		a.settingsCompactThreshold()

@@ -221,6 +221,20 @@ func replaceTranscript(t *conversation, summary string) {
 	followLatest(t)
 }
 
+// An automatic summary replaces the older transcript, not the new user input
+// that the backend accepted while it was writing the summary.
+func (a *desktop) applyAutoCompactionResult(t *conversation, result map[string]any) {
+	st := t.uiState()
+	inputs := st.AutoCompactInputs
+	st.AutoCompactInputs = nil
+	a.applyCompactionResult(t, result)
+	if len(inputs) > 0 && !strings.EqualFold(str(result, "tier"), "fast") && str(result, "summary") != "" {
+		t.Messages = append(t.Messages, inputs...)
+		t.markHistory()
+		followLatest(t)
+	}
+}
+
 // applyCompactionResult mirrors the backend's rewrite. A summary tier replaced
 // the history with one message, so the transcript becomes that message; the fast
 // tier trimmed older rows in place, so positions are preserved.

@@ -1275,19 +1275,27 @@ func mcpToolResultText(result *mcp.CallToolResult) string {
 			}
 		}
 	}
-	if result.StructuredContent != nil {
+	// Prefer the original JSON: the SDK's decoded value uses float64 by
+	// default and can irreversibly round large integer identifiers.
+	structured := canonicalMcpJSON(result.RawStructuredContent)
+	if structured == "null" {
+		structured = ""
+	}
+	if structured == "" && result.StructuredContent != nil {
 		if raw, err := json.Marshal(result.StructuredContent); err == nil {
-			canonical := canonicalMcpJSON(raw)
-			duplicate := false
-			for _, part := range parts {
-				if canonical != "" && canonicalMcpJSON([]byte(part)) == canonical {
-					duplicate = true
-					break
-				}
+			structured = canonicalMcpJSON(raw)
+		}
+	}
+	if structured != "" {
+		duplicate := false
+		for _, part := range parts {
+			if canonicalMcpJSON([]byte(part)) == structured {
+				duplicate = true
+				break
 			}
-			if !duplicate {
-				parts = append(parts, "structured output: "+string(raw))
-			}
+		}
+		if !duplicate {
+			parts = append(parts, "structured output: "+structured)
 		}
 	}
 	return strings.Join(parts, "\n")
@@ -2155,6 +2163,16 @@ func decodeExactJSONValue(raw []byte) (any, error) {
 
 // defaultMcpConfigJSON 是空配置的落盘形态。
 const defaultMcpConfigJSON = "{\"mcpServers\":{}}"
+
+// ValidateMcpImport checks raw input before a desktop editor round-trip can
+// coerce nulls to zero values. Empty input is not an importable document.
+func ValidateMcpImport(raw string) error {
+	if strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "\ufeff")) == "" {
+		return errors.New("empty MCP configuration file")
+	}
+	_, err := normalizeMcpConfigJSON(raw)
+	return err
+}
 
 // normalizeMcpConfigJSON 校验并规整一份 mcp.json：mcpServers 必须是对象，每个
 // server 的已知字段类型必须合法（写错了当场报错，而不是等到启动才发现全部加载

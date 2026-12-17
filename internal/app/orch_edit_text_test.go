@@ -11,6 +11,31 @@ import (
 	"ally-dev/internal/tools/edit"
 )
 
+func TestNoopEditNeverRewritesMixedLineEndings(t *testing.T) {
+	a := newIsolatedToolTestApp(t)
+	const original = "alpha\r\nbeta\n"
+	target := filepath.Join(a.config.Workspace, "source.txt")
+	if err := os.WriteFile(target, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	req := FileTextEdits{Path: "source.txt", Changes: []TextChange{{OldText: "alpha", NewText: "alpha"}}}
+	local, err := a.editFilesWithConfig(a.config, []FileTextEdits{req})
+	if err != nil || len(local.Files) != 1 || local.Files[0].Classification != "noop" ||
+		local.Files[0].AfterSHA256 != local.Files[0].BeforeSHA256 {
+		t.Fatalf("local no-op changed the source: %+v, %v", local, err)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != original {
+		t.Fatalf("unexpected on-disk bytes: %q, %v", got, err)
+	}
+	remote, err := applyRemoteEdit("example.invalid", req, remoteRawFile{Path: "/source.txt", Data: []byte(original)}, func([]byte, string) error {
+		t.Fatal("no-op remote edit wrote the file")
+		return nil
+	})
+	if err != nil || remote.Classification != "noop" || remote.AfterSHA256 != remote.BeforeSHA256 {
+		t.Fatalf("remote no-op changed the source: %+v, %v", remote, err)
+	}
+}
+
 func TestReadSnapshotSupportsTextDeletion(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedToolTestApp(t)

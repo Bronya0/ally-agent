@@ -30,16 +30,16 @@ const mcpAnimatedChecklistLimit = 40
 // mcpServerEntry mirrors the fields the editor owns; unknown keys survive in
 // Extra so a hand-edited mcp.json is round-tripped without loss.
 type mcpServerEntry struct {
-	Command       string            `json:"command,omitempty"`
-	Args          []string          `json:"args,omitempty"`
-	Env           map[string]string `json:"env,omitempty"`
-	Cwd           string            `json:"cwd,omitempty"`
-	Transport     string            `json:"transport,omitempty"`
-	URL           string            `json:"url,omitempty"`
-	Headers       map[string]string `json:"headers,omitempty"`
-	Enabled       *bool             `json:"enabled,omitempty"`
-	DisabledTools []string          `json:"disabledTools,omitempty"`
-	Extra         map[string]json.RawMessage
+	Command       string                     `json:"command,omitempty"`
+	Args          []string                   `json:"args,omitempty"`
+	Env           map[string]string          `json:"env,omitempty"`
+	Cwd           string                     `json:"cwd,omitempty"`
+	Transport     string                     `json:"transport,omitempty"`
+	URL           string                     `json:"url,omitempty"`
+	Headers       map[string]string          `json:"headers,omitempty"`
+	Enabled       *bool                      `json:"enabled,omitempty"`
+	DisabledTools []string                   `json:"disabledTools,omitempty"`
+	Extra         map[string]json.RawMessage `json:"-"`
 }
 
 func (e mcpServerEntry) transportName() string {
@@ -859,6 +859,9 @@ func readMCPImport(core *backend.App) (doc *mcpConfigDoc, baseRaw, problem strin
 	data, err := core.ReadLocalTextFile(path)
 	if err != nil {
 		return nil, "", err.Error()
+	}
+	if err := backend.ValidateMcpImport(data); err != nil {
+		return nil, "", locales.Text("无法导入：MCP 配置不是有效的 JSON") + " (" + err.Error() + ")"
 	}
 	doc, err = parseMCPConfig(data)
 	if err != nil {

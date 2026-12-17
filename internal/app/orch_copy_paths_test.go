@@ -8,6 +8,20 @@ import (
 	"testing"
 )
 
+func TestConflictingDotfileKeepsHiddenBasename(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{".gitignore", ".gitignore (2)", "plain.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{".gitignore": ".gitignore (3)", "plain.txt": "plain (2).txt"} {
+		if got := filepath.Base(nonConflictingDestPath(dir, name)); got != want {
+			t.Errorf("conflict name for %q = %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestClipboardFilesOnlyPreservesConflictsAndBoundary(t *testing.T) {
 	a := newApiTestApp(t)
 	root, sourceDir := t.TempDir(), t.TempDir()

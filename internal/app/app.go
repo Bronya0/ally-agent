@@ -2355,6 +2355,17 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		}
 		return latest != nil, err
 	}
+	appendInputsQueuedDuringCompaction := func() bool {
+		injected, err := appendPendingInputs()
+		if err != nil {
+			end = runOutcome{kind: "error", message: err.Error()}
+			return false
+		}
+		if injected {
+			a.emit("run:inject", map[string]any{"runId": runID, "sessionId": sessionID})
+		}
+		return true
+	}
 	a.emit("run:start", map[string]any{"runId": runID, "sessionId": sessionID})
 
 	if cfg.ImageGeneration != nil && cfg.ImageGeneration.Enabled {
@@ -2363,7 +2374,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			return
 		}
 	}
-	messages = a.buildMessages(req, cfg, a.listCachedSkillsForConfig(cfg))
+	// Keep original image parts in the run's history. Each provider request
+	// applies modality filtering without modifying that history.
+	messages = a.assembleMessages(req, cfg, a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg)))
 	a.beginHistoryTask(sessionID, messages)
 	if err := a.waitForSessionMcp(ctx, runID, sessionID); err != nil {
 		kind := "error"
@@ -2469,8 +2482,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				ctx = withBuiltinToolAvailability(ctx, tools)
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
 				messages = withCatalog(newMessages)
-				bd = syncBreakdown(messages, true)
 				a.emit("run:compacted", payload)
+				if !appendInputsQueuedDuringCompaction() {
+					return
+				}
+				bd = syncBreakdown(messages, true)
 			} else if !isCompactSkip(compactErr) {
 				failure := map[string]any{"sessionId": sessionID, "error": compactErr.Error()}
 				if a.compactFailureCount(sessionID) >= maxConsecutiveCompactFailures {
@@ -2631,8 +2647,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, nil)
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
 				messages = withCatalog(newMessages)
-				bd = syncBreakdown(messages, true)
 				a.emit("run:compacted", payload)
+				if !appendInputsQueuedDuringCompaction() {
+					return
+				}
+				bd = syncBreakdown(messages, true)
 				continue
 			}
 			// 轮次重试接管流中断或空响应，继续消耗同一份预算。

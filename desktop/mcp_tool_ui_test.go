@@ -10,6 +10,19 @@ import (
 	"testing"
 )
 
+func TestMCPEditorRoundTripsRealExtensionWithoutInventingExtra(t *testing.T) {
+	for _, raw := range []string{`{"command":"node"}`, `{"command":"node","extra":"custom","vendor":{"limit":5}}`} {
+		var entry mcpServerEntry
+		if err := json.Unmarshal([]byte(raw), &entry); err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(entry)
+		if err != nil || string(encoded) != raw {
+			t.Fatalf("MCP editor changed extensions: %s, %v", encoded, err)
+		}
+	}
+}
+
 func TestMCPURLValidRejectsAddressesTheTransportsCannotDial(t *testing.T) {
 	for _, test := range []struct {
 		url  string

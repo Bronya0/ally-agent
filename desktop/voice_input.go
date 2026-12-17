@@ -43,7 +43,7 @@ type voiceInputRuntime struct {
 // chat page has a composer to fill, so anywhere else the shortcut must stay out
 // of the way instead of eating the keystrokes.
 func (a *desktop) recordablePage() bool {
-	return a.ready && a.page == "chat" && a.prefs.VoiceInputEnabled && a.voiceInput.prepared != nil
+	return a.ready && !a.closing && a.page == "chat" && a.prefs.VoiceInputEnabled && a.voiceInput.prepared != nil
 }
 
 // syncVoiceRecordable publishes the current answer to the hook thread. It is called
@@ -129,7 +129,7 @@ func (a *desktop) configureVoiceInput() {
 				a.configureVoiceInput()
 				return
 			}
-			if !a.prefs.VoiceInputEnabled {
+			if !a.prefs.VoiceInputEnabled || a.closing {
 				if recorder != nil {
 					go recorder.Cancel()
 				}
@@ -182,6 +182,7 @@ func (a *desktop) disposeVoiceInput() {
 		a.voiceInput.prepared = nil
 		go r.Cancel()
 	}
+	a.syncVoiceRecordable()
 }
 
 func (a *desktop) refreshVoiceInputDevices() {
@@ -497,6 +498,9 @@ func (a *desktop) finishVoiceInput(timeout bool) {
 // voiceTake is one finished recording waiting to be transcribed. seq is assigned
 // when recording ends, so the queue can always publish in recording order.
 func (a *desktop) installVoiceHotkey() {
+	// A warmed/reused recorder can become ready while the hook is already live.
+	// Publish readiness even if we don't need to reinstall it.
+	a.syncVoiceRecordable()
 	// The capture hook owns the single low-level hook slot while the settings
 	// field is listening; it reinstalls the recording hook when it finishes.
 	if !a.prefs.VoiceInputEnabled || a.voiceInput.prepared == nil || a.voiceHotkeyCapturing || a.closing {
@@ -578,6 +582,7 @@ func (a *desktop) closeVoiceInput() {
 	a.voiceInput.active, a.voiceInput.prepared = nil, nil
 	a.voiceInput.preparedDeviceID = ""
 	a.voiceInput.pressed = false
+	a.syncVoiceRecordable()
 }
 
 // hotkeyKeycaps draws a chord the way shortcut editors do: one badge per key

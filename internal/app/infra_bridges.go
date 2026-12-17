@@ -78,32 +78,24 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	if b.limit <= 0 {
 		return len(p), nil
 	}
-	remaining := b.limit - b.buf.Len()
-	switch {
-	case remaining <= 0:
-		b.truncated = true
-		b.ensureSpillLocked()
-	case len(p) > remaining:
-		// 截断边界向左回退到 UTF-8 字符边界：在多字节序列中间切开会让
-		// utf8.ValidString 对纯 UTF-8 输出误报失败，下游 decodeConsoleOutput
-		// 把整段按 GB18030 重解码成乱码。回退出的字节照旧完整进入 spill。
-		// 末字节是孤立前导字节（如「中」只剩 \xe6）时 RuneStart 检查会提前
-		// 停住，所以用 DecodeLastRune 连前导字节一起回退。
-		head := p[:remaining]
-		for len(head) > 0 {
-			if r, size := utf8.DecodeLastRune(head); r == utf8.RuneError && size <= 1 {
-				head = head[:len(head)-1]
-				continue
+	if !b.truncated {
+		remaining := b.limit - b.buf.Len()
+		if len(p) <= remaining {
+			_, _ = b.buf.Write(p)
+		} else {
+			b.truncated = true
+			// Save the original prefix first. The complete current chunk is sent
+			// to the spill below, so neither retained nor trimmed bytes are lost.
+			b.ensureSpillLocked()
+			_, _ = b.buf.Write(p[:remaining])
+			prefix := b.buf.Bytes()
+			if incomplete := incompleteTrailingUTF8Len(prefix); incomplete > 0 &&
+				utf8.Valid(prefix[:len(prefix)-incomplete]) {
+				b.buf.Truncate(len(prefix) - incomplete)
 			}
-			break
+			// Do not backfill after truncation: that would splice unrelated bytes
+			// onto the preview instead of returning a prefix.
 		}
-		b.truncated = true
-		// 先捕获 spill 前缀（此刻 buf 尚不含 head），再把 head 写入缓冲：
-		// 随后落盘的完整 p 因此不会与已写入的字节重复。
-		b.ensureSpillLocked()
-		_, _ = b.buf.Write(head)
-	default:
-		_, _ = b.buf.Write(p)
 	}
 	if b.spill != nil {
 		if _, err := b.spill.Write(p); err != nil && b.spillErr == nil {

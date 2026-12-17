@@ -812,6 +812,13 @@ func (a *desktop) invalidateModelBalance(id backend.ModelIdentity) {
 	a.modelForm.entryBalance.Set(id, modelBalanceView{})
 }
 
+// Imported presets may replace a credential without changing model identity.
+func (a *desktop) invalidateImportedModelBalances(models []backend.ModelConfig) {
+	for _, model := range models {
+		a.invalidateModelBalance(modelIdentity(model))
+	}
+}
+
 // formatModelBalance turns the currency lines into what the card shows.
 func formatModelBalance(balances []backend.ModelBalance) string {
 	parts := make([]string, 0, len(balances))
@@ -914,6 +921,7 @@ func (a *desktop) importModels() {
 				added, updated, err = a.core.ImportNativeModels(models)
 				return err
 			}, func(cfg backend.ConfigState) {
+				a.invalidateImportedModelBalances(models)
 				a.publishModelConfig(cfg)
 				a.notifySuccess(fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated))
 			})

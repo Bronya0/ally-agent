@@ -125,7 +125,7 @@ func (a *desktop) pasteExplorerCut(c *ui.Context, cut *explorerCut, target strin
 	}
 	var open []string
 	for _, file := range a.editorDocuments(cut.root) {
-		if file.Saving && workspacePathContains(cut.path, file.Path) {
+		if file.Saving.Peek() && workspacePathContains(cut.path, file.Path) {
 			a.notify(locales.Text("文件正在保存，请稍后移动"))
 			return
 		}

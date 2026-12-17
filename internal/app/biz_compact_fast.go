@@ -151,14 +151,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 	toolEntries := map[int]fastCompactEntry{}
 	calls := map[string][]openai.ToolCall{}
 	reasoningCount, assistantCount, argumentCount := 0, 0, 0
-	latestPlanID := ""
-	for _, m := range history {
-		for _, call := range m.ToolCalls {
-			if call.Function.Name == planToolName {
-				latestPlanID = call.ID
-			}
-		}
-	}
+	latestPlan := latestPlanSnapshot(history)
 	out := make([]openai.ChatCompletionMessage, 0, len(history))
 	var entries []fastCompactEntry
 	flush := func() {
@@ -175,7 +168,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 				return nil, err
 			}
 		}
-		if isRunStatusNotice(m) {
+		if isRunStatusNotice(m) || isImageInjectionMessage(&m) {
 			continue
 		}
 		if isFastCompactHistory(m) {
@@ -247,7 +240,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 				content += "目的：" + meta.Purpose + "\n"
 			}
 			content += meta.Headers
-			if m.ToolCallID == latestPlanID && m.Content != toolResultPlaceholder {
+			if call.Function.Name == planToolName && latestPlan != "" && strings.TrimSpace(m.Content) == latestPlan {
 				content += "\n\n" + m.Content // Latest structured plan is durable task state.
 			}
 			cleanupInBatch = cleanupInBatch || isSuccessfulMicrocompactReceipt(m.Content)

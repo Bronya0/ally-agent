@@ -22,7 +22,7 @@ func TestClosingWorkspaceTabRetainsInactivePendingFiles(t *testing.T) {
 			if saving {
 				buffer.MarkSaved()
 			}
-			hidden := &workspaceFile{Path: "hidden.txt", Editor: &editor.State{Buffer: buffer}, Saving: saving}
+			hidden := &workspaceFile{Path: "hidden.txt", Editor: &editor.State{Buffer: buffer}, Saving: newViewValue(saving)}
 			active := &workspaceFile{Path: "active.txt", Editor: emptyFileEditor()}
 			a := &desktop{
 				ready: true, page: "plugin:test", prefs: defaultPrefs(),

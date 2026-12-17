@@ -719,7 +719,22 @@ func (a *App) SaveSkill(draft SkillDraft) (string, error) {
 	return a.saveSkill(ctx, draft)
 }
 
-func (a *App) saveSkill(ctx context.Context, draft SkillDraft) (string, error) {
+// SaveSkillForWorkspace pins project writes and duplicate detection to the
+// workspace shown in the native dialog, without changing the global config.
+func (a *App) SaveSkillForWorkspace(draft SkillDraft, workspace string) (string, error) {
+	if !strings.EqualFold(strings.TrimSpace(draft.Target), skillTargetProject) {
+		return a.SaveSkill(draft)
+	}
+	root, err := workspaceRoot(ConfigState{Workspace: workspace})
+	if err != nil {
+		return "", fmt.Errorf("no workspace is open: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return a.saveSkill(ctx, draft, root)
+}
+
+func (a *App) saveSkill(ctx context.Context, draft SkillDraft, projectRoot ...string) (string, error) {
 	name := strings.TrimSpace(draft.Name)
 	if err := validateSkillName(name); err != nil {
 		return "", err
@@ -742,7 +757,7 @@ func (a *App) saveSkill(ctx context.Context, draft SkillDraft) (string, error) {
 		}
 	}
 
-	root, err := a.skillWriteRoot(draft.Target)
+	root, err := a.skillWriteRoot(draft.Target, projectRoot...)
 	if err != nil {
 		return "", err
 	}
@@ -774,7 +789,7 @@ func (a *App) saveSkill(ctx context.Context, draft SkillDraft) (string, error) {
 	// 同名技能一律拒绝（任意来源，含内置）：三个根按顺序去重，放行只会让新技能
 	// 静默遮蔽或被遮蔽，而列表上看不出谁真正生效。判定前先清缓存，保证看到的是
 	// 刚写下的磁盘状态。
-	switch existing, err := a.findSkillByName(name); {
+	switch existing, err := a.findSkillByName(name, projectRoot...); {
 	case err != nil:
 		return "", err
 	case existing != nil:
@@ -833,7 +848,7 @@ func linkNewFile(path string, data []byte) error {
 // skillWriteRoot resolves the directory a new skill is written into. An empty
 // target means the user scope, so a caller that omits the field cannot end up
 // writing into a project by accident.
-func (a *App) skillWriteRoot(target string) (string, error) {
+func (a *App) skillWriteRoot(target string, projectRoot ...string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(target)) {
 	case "", skillTargetUser:
 		home, err := os.UserHomeDir()
@@ -842,6 +857,9 @@ func (a *App) skillWriteRoot(target string) (string, error) {
 		}
 		return filepath.Join(home, agentsSkillsSubdir), nil
 	case skillTargetProject:
+		if len(projectRoot) > 0 {
+			return filepath.Join(projectRoot[0], agentsSkillsSubdir), nil
+		}
 		cfg, err := a.getConfig()
 		if err != nil {
 			return "", err
@@ -859,9 +877,15 @@ func (a *App) skillWriteRoot(target string) (string, error) {
 // findSkillByName returns the first definition matching name across all skill
 // roots (project > user > builtin, same order as ListSkills), or nil. The cache
 // is cleared first so an external edit cannot keep a stale verdict for 30s.
-func (a *App) findSkillByName(name string) (*SkillDefinition, error) {
+func (a *App) findSkillByName(name string, projectRoot ...string) (*SkillDefinition, error) {
 	a.clearSkillListCache()
-	skills, err := a.ListSkills()
+	var skills []SkillDefinition
+	var err error
+	if len(projectRoot) > 0 {
+		skills, err = a.listSkillsForConfig(ConfigState{Workspace: projectRoot[0]})
+	} else {
+		skills, err = a.ListSkills()
+	}
 	if err != nil {
 		return nil, err
 	}

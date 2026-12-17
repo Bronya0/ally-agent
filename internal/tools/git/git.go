@@ -38,11 +38,11 @@ func ParseStatusZ(out string) []StatusEntry {
 			continue
 		}
 		x, y := part[0], part[1]
-		rel := strings.TrimSpace(part[3:])
+		rel := part[3:] // NUL-delimited paths are literal, including leading spaces.
 		if rel == "" {
 			continue
 		}
-		if x == 'R' || x == 'C' {
+		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
 			i++ // porcelain -z includes the original path as the next field.
 		}
 		status := "modified"
@@ -110,6 +110,13 @@ func SplitUnifiedDiffByPath(diff string) map[string]string {
 func unifiedDiffSectionPath(section string) string {
 	var oldPath string
 	for _, line := range strings.Split(section, "\n") {
+		if strings.HasPrefix(line, "@@") {
+			break
+		}
+		if strings.HasPrefix(line, "rename to ") || strings.HasPrefix(line, "copy to ") {
+			_, rest, _ := strings.Cut(line, " to ")
+			return unquotePatchPath(rest)
+		}
 		if strings.HasPrefix(line, "--- ") {
 			oldPath = DecodePatchPath(strings.TrimPrefix(line, "--- "))
 		}
@@ -129,27 +136,44 @@ func DecodePatchPath(value string) string {
 	if value == "" || value == "/dev/null" {
 		return ""
 	}
+	value = unquotePatchPath(value)
+	if strings.HasPrefix(value, "a/") || strings.HasPrefix(value, "b/") {
+		value = value[2:]
+	}
+	return value
+}
+
+func unquotePatchPath(value string) string {
 	if strings.HasPrefix(value, `"`) {
 		if decoded, err := strconv.Unquote(value); err == nil {
 			value = decoded
 		}
 	}
-	value = strings.TrimPrefix(value, "a/")
-	value = strings.TrimPrefix(value, "b/")
 	return filepath.ToSlash(value)
 }
 
 // LooksLikeBinaryDiff reports whether a diff section looks like a binary diff.
 func LooksLikeBinaryDiff(diff string) bool {
-	return strings.Contains(diff, "Binary files ") || strings.Contains(diff, "GIT binary patch")
+	for line := range strings.SplitSeq(diff, "\n") {
+		if line == "GIT binary patch" || (strings.HasPrefix(line, "Binary files ") && strings.HasSuffix(line, " differ")) {
+			return true
+		}
+	}
+	return false
 }
 
 // CountUnifiedDiffStats counts added/removed lines in a unified diff, skipping
 // the +++/--- headers.
 func CountUnifiedDiffStats(diff string) (int, int) {
 	added, deleted := 0, 0
-	for _, line := range strings.Split(diff, "\n") {
-		if strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") {
+	inHunk := false
+	for line := range strings.SplitSeq(diff, "\n") {
+		if strings.HasPrefix(line, "diff --git ") {
+			inHunk = false
+		} else if strings.HasPrefix(line, "@@") {
+			inHunk = true
+		}
+		if !inHunk {
 			continue
 		}
 		if strings.HasPrefix(line, "+") {

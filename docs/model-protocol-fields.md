@@ -32,6 +32,8 @@
 
 消息内部的 `role`、`content`、`tool_calls`、`tool_call_id` 与多模态内容按消息类型发送。助手工具调用及工具结果消息缺少 `content` 时补显式空串。非官方端点且非 off 时，助手消息缺少思考字段则按检测到的方言补空串；已有思考文本及按工具调用 ID 保存的 `reasoning_details` 继续回放。不要把“空字符串”改成“不存在的字段”。
 
+接收侧保留只发 `[DONE]` 或只发 `finish_reason` 的兼容终止方式，也保留有输出的自定义非错误终止原因。明确的错误终态不把已到达的部分输出当成功。工具增量按流内供应商 ID 归组，发送下一轮历史时使用会话内唯一的执行 ID。
+
 当前不主动发送 `tool_choice`、`parallel_tool_calls`、`temperature`、`top_p`、`n`、`stop`、`seed`、`response_format`、`verbosity`、`service_tier`、`metadata`、`user`、`logprobs`、`top_logprobs`、`prompt_cache_retention` 等可选项。
 
 <a id="responses"></a>
@@ -61,6 +63,8 @@
 - 自动附加的 `image_generation` 工具及其 `output_format:png`；现有响应解析能力不因此删除。
 - `reasoning.context`、`temperature`、`top_p`、`text.verbosity`、`service_tier`、`previous_response_id`、`conversation`、`background`。
 - `prompt_cache_options`、`prompt_cache_breakpoint`、`prompt_cache_retention`；没有显式缓存模式或 TTL 开关。
+
+接收 `response.incomplete` 时保留能解析到的部分输出和统计，不调度这一未完成回合的工具；缺少原因也不视为成功。终帧省略 `output` 或给空数组时，仍兼容已通过流式事件收齐的正常调用。
 
 订阅兼容层的允许名单可能比公共构造器实际发送集合更大；允许某键通过不等于当前会构造它。SIWC 要求及不支持字段以[官方预览限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)为外部参考，不把普通 API 能力直接推广到订阅路由。
 

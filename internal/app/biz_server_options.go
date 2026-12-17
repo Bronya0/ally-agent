@@ -65,10 +65,13 @@ func loadServerOptions(args []string, output io.Writer) (ServerConfig, error) {
 		portKey = "WAILS_SERVER_PORT"
 		port = os.Getenv(portKey)
 	}
+	const invalidEnvironmentPort = -1
+	var envPortErr error
 	if port != "" {
 		n, err := strconv.Atoi(port)
 		if err != nil {
-			return cfg, fmt.Errorf("%s: %w", portKey, err)
+			envPortErr = fmt.Errorf("%s: %w", portKey, err)
+			n = invalidEnvironmentPort
 		}
 		cfg.Port = n
 	}
@@ -153,6 +156,9 @@ func loadServerOptions(args []string, output io.Writer) (ServerConfig, error) {
 	}
 	if cfg.MaxRuns < 0 {
 		return cfg, errors.New("max-runs cannot be negative")
+	}
+	if envPortErr != nil && cfg.Port == invalidEnvironmentPort {
+		return cfg, envPortErr
 	}
 	if cfg.Port < 1 || cfg.Port > 65535 {
 		return cfg, errors.New("port must be between 1 and 65535")

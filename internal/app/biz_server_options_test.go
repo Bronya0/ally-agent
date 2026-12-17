@@ -11,6 +11,24 @@ import (
 	"time"
 )
 
+func TestServerOptionsHigherPriorityPortOverridesInvalidEnvironment(t *testing.T) {
+	t.Setenv("ALLY_SERVER_HOST", "")
+	t.Setenv("WAILS_SERVER_HOST", "")
+	t.Setenv("ALLY_SERVER_PORT", "invalid")
+	config := filepath.Join(t.TempDir(), "server.json")
+	if err := os.WriteFile(config, []byte(`{"port":49003}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--port", "49003"}, {"--config", config}} {
+		if got, err := loadServerOptions(args, io.Discard); err != nil || got.Port != 49003 {
+			t.Fatalf("valid higher-priority port was rejected: %v, %v", got.Port, err)
+		}
+	}
+	if _, err := loadServerOptions(nil, io.Discard); err == nil || !strings.Contains(err.Error(), "ALLY_SERVER_PORT") {
+		t.Fatalf("invalid default port not reported: %v", err)
+	}
+}
+
 func TestServerOptionsPrecedenceAndValidation(t *testing.T) {
 	t.Setenv("ALLY_SERVER_HOST", "")
 	t.Setenv("ALLY_SERVER_PORT", "")

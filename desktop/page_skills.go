@@ -60,7 +60,7 @@ func (a *desktop) skillsPageBody() {
 		ui.Spacer()
 		flat(locales.Text("刷新")).OnClick(func() { a.loadSkills(true) })
 		a.linkMenu("skills-market", [][2]string{{locales.Text("魔搭 ModelScope"), "https://modelscope.cn"}, {"OpenAgentSkill", "https://openagentskill.com"}, {"skills.sh Trending", "https://skills.sh"}})
-		primary(locales.Text("添加")).OnClick(func() { a.openSkillDialog() })
+		primary(locales.Text("添加")).Disabled(a.skillsF.AddBusy.Get).OnClick(func() { a.openSkillDialog() })
 	})
 	ui.Dynamic(func() {
 		a.viewRevision("skill-results").Get()
@@ -311,6 +311,13 @@ func (a *desktop) loadSkills(manual ...bool) {
 }
 
 func (a *desktop) openSkillDialog() {
+	if a.skillsF.AddBusy.Peek() {
+		return
+	}
+	a.skillsF.AddWorkspace = ""
+	if t := a.current(); t != nil {
+		a.skillsF.AddWorkspace = t.Workspace
+	}
 	defer a.skillsF.AddOpen.Set(true)
 	a.skillsF.AddTarget = "user"
 	a.skillsF.AddName = ""
@@ -334,10 +341,7 @@ func (a *desktop) skillDialog() {
 		a.viewRegion("skill-target-note", func() {
 			switch a.skillsF.AddTarget {
 			case "project":
-				root := ""
-				if t := a.current(); t != nil {
-					root = t.Workspace
-				}
+				root := a.skillsF.AddWorkspace
 				fieldNote(fmt.Sprintf(locales.Text("写入 %s/.agents/skills，只对当前工作区生效。"), root), a.secondaryInk())
 				if root == "" {
 					fieldNote(locales.Text("当前没有打开工作区，无法写入项目级技能。"), a.secondaryInk())
@@ -437,9 +441,10 @@ func (a *desktop) saveSkill() {
 		WhenToUse:   strings.TrimSpace(a.skillsF.AddWhen),
 		Content:     a.skillsF.AddContent,
 	}
+	workspace := a.skillsF.AddWorkspace
 	a.skillsF.AddBusy.Set(true)
 	go func() {
-		path, err := a.core.SaveSkill(draft)
+		path, err := a.core.SaveSkillForWorkspace(draft, workspace)
 		a.win.Update(func() {
 			a.skillsF.AddBusy.Set(false)
 			if err != nil {

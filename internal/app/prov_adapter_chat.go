@@ -100,7 +100,7 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 	// typed request keeps plain prompts on the SDK's original replayable body
 	// instead of copying and re-parsing the encoded JSON once more.
 	skipRewrite := !chatRequestRewriteNeeded(streamReq, reasoningKey, turnDetails, promptCacheKey, pinStore, stopThinking)
-	base.Transport = &chatRequestRewriteTransport{
+	base.Transport = chatSSEFramingTransport{base: &chatRequestRewriteTransport{
 		base:           rt,
 		reasoningKey:   reasoningKey,
 		turnDetails:    turnDetails,
@@ -110,7 +110,7 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 		streamDone:     streamDone,
 		stopThinking:   stopThinking,
 		skipRewrite:    skipRewrite,
-	}
+	}}
 	clientCfg.HTTPClient = base
 	client := legacyopenai.NewClientWithConfig(clientCfg)
 	// Note: Do NOT set streamReq.ToolChoice = "none" when len(tools) == 0.
@@ -235,6 +235,14 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 	hasOutput := func() bool {
 		return assistant.Len() > 0 || reasoning.Len() > 0 || len(toolCalls) > 0
 	}
+	appendText := func(content, thinking string) {
+		if content == "" && thinking == "" {
+			return
+		}
+		assistant.WriteString(content)
+		reasoning.WriteString(thinking)
+		emitModelStreamEvent(onEvent, modelStreamEvent{ContentDelta: content, ReasoningDelta: thinking})
+	}
 	for {
 		raw, err := stream.RecvRaw()
 		if errors.Is(err, io.EOF) {
@@ -254,19 +262,23 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 			// follow it. Keep reading for usage; a later transport failure must
 			// not regenerate a completed choice. Explicit API errors and user
 			// cancellation still fail normally.
+			var apiErr *legacyopenai.APIError
+			if errors.As(err, &apiErr) {
+				return nil, hasOutput(), newChatStreamError(apiErr, err)
+			}
 			var networkError net.Error
-			if gotFinishReason && ctx.Err() == nil && (errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, errStreamIdleTimeout) || errors.As(err, &networkError)) {
+			var decodeErr *llmStreamEventDecodeError
+			if gotFinishReason && ctx.Err() == nil && !errors.As(err, &decodeErr) &&
+				(errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, errStreamIdleTimeout) || errors.As(err, &networkError)) {
 				break
 			}
-			// 流内错误事件(如中转的 529 overloaded):错误信息只有文案、
-			// 不带状态码。是否重试由调用方按"是否已产出输出"统一判定。
 			return nil, hasOutput(), err
 		}
 		raw = bytes.TrimSpace(raw)
 		if len(raw) == 0 {
 			continue
 		}
-		var resp legacyopenai.ChatCompletionStreamResponse
+		var resp chatStreamChunk
 		if err := json.Unmarshal(raw, &resp); err != nil {
 			return nil, hasOutput(), wrapLLMStreamEventDecode(fmt.Errorf("decode chat stream event: %w", err))
 		}
@@ -276,6 +288,9 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 			if choiceUsage := extractChoiceUsageFromRaw(raw); choiceUsage != nil {
 				usage = modelUsageFromLegacy(choiceUsage, raw)
 			}
+		}
+		if providerErr := chatStreamErrorFromChunk(resp.Error); providerErr != nil {
+			return nil, hasOutput(), providerErr
 		}
 		if len(resp.Choices) == 0 {
 			if gotFinishReason && resp.Usage != nil {
@@ -288,6 +303,9 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 		if resp.Choices[0].FinishReason != "" {
 			gotFinishReason = true
 			stopReason = string(resp.Choices[0].FinishReason)
+			if strings.EqualFold(strings.TrimSpace(stopReason), "error") {
+				return nil, hasOutput(), errors.New("OpenAI-compatible Chat stream ended with finish_reason=error")
+			}
 		}
 		// Structured reasoning (OpenRouter reasoning_details, vLLM reasoning)
 		// arrives in every chunk: the text feeds the thinking panel, the detail
@@ -296,9 +314,23 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 		for _, detail := range streamReasoningDetails {
 			mergedDetails = appendChatReasoningDetail(mergedDetails, detail)
 		}
-		if reasoningState.tag != "" {
-			// Parse content-level reasoning tags embedded in delta.Content
-			// (e.g. <sink>...</sink> or any configured <tag>...</tag>).
+		reasoningText := delta.ReasoningContent
+		if reasoningText == "" {
+			reasoningText = streamReasoningText
+		}
+		reasoningPresent = reasoningPresent || reasoningText != ""
+		hasTagContent := reasoningState.tag != "" &&
+			(reasoningState.inTag || reasoningState.partial != "" || strings.Contains(delta.Content, "<"))
+		if hasTagContent {
+			// Parse inline tags even when the relay also sends reasoning in a
+			// separate delta field. Prefer the structured text for that chunk
+			// so a duplicated inline copy does not render twice.
+			appendText("", reasoningText)
+			appendInlineReasoning := func(text string) {
+				if reasoningText == "" {
+					appendText("", text)
+				}
+			}
 			text := delta.Content
 			if reasoningState.partial != "" {
 				text = reasoningState.partial + text
@@ -310,21 +342,18 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 					// Look for close tag.
 					idx := strings.Index(remaining, reasoningState.closeTag)
 					if idx >= 0 {
-						reasoning.WriteString(remaining[:idx])
-						emitModelStreamEvent(onEvent, modelStreamEvent{ReasoningDelta: remaining[:idx]})
+						appendInlineReasoning(remaining[:idx])
 						remaining = remaining[idx+len(reasoningState.closeTag):]
 						reasoningState.inTag = false
 					} else {
 						// Check if remaining ends with a partial close tag.
 						overlap := partialTagMatch(remaining, reasoningState.closeTag)
 						if overlap > 0 {
-							reasoning.WriteString(remaining[:len(remaining)-overlap])
-							emitModelStreamEvent(onEvent, modelStreamEvent{ReasoningDelta: remaining[:len(remaining)-overlap]})
+							appendInlineReasoning(remaining[:len(remaining)-overlap])
 							reasoningState.partial = remaining[len(remaining)-overlap:]
 							remaining = ""
 						} else {
-							reasoning.WriteString(remaining)
-							emitModelStreamEvent(onEvent, modelStreamEvent{ReasoningDelta: remaining})
+							appendInlineReasoning(remaining)
 							remaining = ""
 						}
 					}
@@ -333,8 +362,7 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 					idx := strings.Index(remaining, reasoningState.openTag)
 					if idx >= 0 {
 						if idx > 0 {
-							assistant.WriteString(remaining[:idx])
-							emitModelStreamEvent(onEvent, modelStreamEvent{ContentDelta: remaining[:idx]})
+							appendText(remaining[:idx], "")
 						}
 						remaining = remaining[idx+len(reasoningState.openTag):]
 						reasoningState.inTag = true
@@ -342,34 +370,21 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 						// Check if remaining ends with a partial open tag.
 						overlap := partialTagMatch(remaining, reasoningState.openTag)
 						if overlap > 0 && overlap < len(reasoningState.openTag) {
-							assistant.WriteString(remaining[:len(remaining)-overlap])
-							emitModelStreamEvent(onEvent, modelStreamEvent{ContentDelta: remaining[:len(remaining)-overlap]})
+							appendText(remaining[:len(remaining)-overlap], "")
 							reasoningState.partial = remaining[len(remaining)-overlap:]
 							remaining = ""
 						} else {
-							assistant.WriteString(remaining)
-							emitModelStreamEvent(onEvent, modelStreamEvent{ContentDelta: remaining})
+							appendText(remaining, "")
 							remaining = ""
 						}
 					}
 				}
 			}
+			// Refusal text is visible output, not an inline reasoning fragment.
+			appendText(delta.Refusal, "")
 		} else {
-			reasoningText := delta.ReasoningContent
-			if reasoningText == "" {
-				reasoningText = streamReasoningText
-			}
-			if delta.Content != "" {
-				assistant.WriteString(delta.Content)
-			}
-			if reasoningText != "" {
-				reasoning.WriteString(reasoningText)
-				reasoningPresent = true
-			}
 			// Keep the chunk atomic: its last reasoning must not follow its answer.
-			if delta.Content != "" || reasoningText != "" {
-				emitModelStreamEvent(onEvent, modelStreamEvent{ContentDelta: delta.Content, ReasoningDelta: reasoningText})
-			}
+			appendText(delta.Content+delta.Refusal, reasoningText)
 		}
 		if len(delta.ToolCalls) > 0 {
 			toolCalls = toolAcc.merge(delta.ToolCalls)
@@ -380,11 +395,9 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 	// Flush any residual partial tag content left in the streaming parser.
 	if reasoningState.tag != "" && reasoningState.partial != "" {
 		if reasoningState.inTag {
-			reasoning.WriteString(reasoningState.partial)
-			emitModelStreamEvent(onEvent, modelStreamEvent{ReasoningDelta: reasoningState.partial})
+			appendText("", reasoningState.partial)
 		} else {
-			assistant.WriteString(reasoningState.partial)
-			emitModelStreamEvent(onEvent, modelStreamEvent{ContentDelta: reasoningState.partial})
+			appendText(reasoningState.partial, "")
 		}
 	}
 

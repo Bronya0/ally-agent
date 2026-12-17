@@ -386,6 +386,9 @@ func nonConflictingDestPath(dir, name string) string {
 		return candidate
 	}
 	ext := filepath.Ext(name)
+	if ext == name {
+		ext = "" // A name like .gitignore is a hidden basename, not an extension.
+	}
 	base := strings.TrimSuffix(name, ext)
 	for i := 2; ; i++ {
 		candidate = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, i, ext))

@@ -29,6 +29,34 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
+func TestMcpImportRejectsLossyOrEmptyInput(t *testing.T) {
+	for _, raw := range []string{"\ufeff ", "null", `{"mcpServers":{"fixture":null}}`, `{"mcpServers":{"fixture":{"command":"tool","args":[null]}}}`} {
+		if err := ValidateMcpImport(raw); err == nil {
+			t.Fatalf("invalid import %q would overwrite the current MCP editor", raw)
+		}
+	}
+	for _, raw := range []string{`{"mcpServers":null}`, "\ufeff" + `{"mcpServers":{"fixture":{"command":"tool","extra":"custom"}}}`} {
+		if err := ValidateMcpImport(raw); err != nil {
+			t.Fatalf("valid MCP import %q rejected: %v", raw, err)
+		}
+	}
+}
+
+func TestMcpStructuredResultPreservesWireInteger(t *testing.T) {
+	const payload = `{"id":9007199254740993}`
+	var result mcp.CallToolResult
+	if err := json.Unmarshal([]byte(`{"structuredContent":`+payload+`}`), &result); err != nil {
+		t.Fatal(err)
+	}
+	if got := mcpToolResultText(&result); got != "structured output: "+payload {
+		t.Fatalf("structured result changed the ID: %q", got)
+	}
+	result.Content = []mcp.Content{mcp.NewTextContent(payload)}
+	if got := mcpToolResultText(&result); got != payload {
+		t.Fatalf("matching structured and text results were not deduplicated: %q", got)
+	}
+}
+
 func TestMcpTransportName(t *testing.T) {
 	tests := []struct {
 		cfg  McpServerConfig

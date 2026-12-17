@@ -294,6 +294,7 @@ type chatUI struct {
 	CompactNote         string
 	CompactBusy         bool
 	CompactThinking     int
+	AutoCompactInputs   []map[string]any // Non-nil only while an automatic summary is active.
 	Search              chatSearch
 	activity            *ui.Signal[chatActivity]
 	footer              *ui.Signal[uint64]
@@ -591,6 +592,7 @@ type skillsForm struct {
 	ToggleBusy     map[string]bool
 	AddOpen        surfaceState
 	AddTarget      string
+	AddWorkspace   string
 	AddName        string
 	AddDesc        string
 	AddWhen        string

@@ -421,21 +421,20 @@ func (a *desktop) saveSSHNode() {
 	if d.RiskLevel == "" {
 		d.RiskLevel = "low"
 	}
+	submitted := a.sshF.editorSnapshot()
 	a.sshF.Busy.Set(true)
 	go func() {
-		err := a.core.SaveSSHServer(d)
+		saved, err := a.core.SaveSSHServerSnapshot(d)
 		a.win.Update(func() {
 			a.sshF.Busy.Set(false)
 			if err != nil {
 				a.notifyError(err.Error())
 				return
 			}
-			a.sshF.EditorOpen.Set(false)
-			a.touchUI("ssh-editor")
-			a.sshF.CloneMode = false
-			a.sshF.CloneSource = ""
-			a.sshF.GroupName.Set(sshGroupName(d.Group))
-			a.touchUI("ssh-nodes")
+			if a.sshF.applySavedEditor(submitted, saved) {
+				a.touchUI("ssh-editor")
+				a.touchUI("ssh-nodes")
+			}
 			a.notifySuccess(locales.Text("服务器配置已保存"))
 		})
 	}()
@@ -469,15 +468,50 @@ func (a *desktop) testSSHForm() {
 	go func() {
 		result := a.core.TestSSHServer(node)
 		a.win.Update(func() {
-			if a.sshF.EditorTestSeq != seq {
-				return
-			}
-			a.sshF.EditorTestBusy.Set(false)
-			if a.sshF.EditorOpen.Peek() {
+			if a.sshF.finishEditorTest(seq, node) {
 				a.notifySSHTestResult(result)
 			}
 		})
 	}()
+}
+
+type sshEditorSnapshot struct {
+	seq   uint64
+	node  backend.SSHServerNode
+	port  float64
+	group string
+}
+
+func (f *sshForm) editorSnapshot() sshEditorSnapshot {
+	return sshEditorSnapshot{seq: f.EditorTestSeq, node: f.Draft, port: f.Port, group: f.GroupInput}
+}
+
+// An old save may refresh the stored inventory, but must not close a newer draft.
+func (f *sshForm) applySavedEditor(submitted sshEditorSnapshot, saved backend.SSHServerNode) bool {
+	if !f.EditorOpen.Peek() || f.EditorTestSeq != submitted.seq {
+		return false
+	}
+	if f.editorSnapshot() != submitted {
+		// Continue editing the same saved node, not a second new node.
+		f.EditingID = saved.ID
+		f.Draft.ID = saved.ID
+		f.Draft.CreatedAtMS = saved.CreatedAtMS
+		return false
+	}
+	f.EditorOpen.Set(false)
+	f.CloneMode = false
+	f.CloneSource = ""
+	f.GroupName.Set(sshGroupName(saved.Group))
+	return true
+}
+
+func (f *sshForm) finishEditorTest(seq uint64, tested backend.SSHServerNode) bool {
+	if f.EditorTestSeq != seq {
+		return false
+	}
+	f.EditorTestBusy.Set(false)
+	current, ok := sshTestDraft(f.Draft, f.Port)
+	return f.EditorOpen.Peek() && ok && current == tested
 }
 
 func sshTestDraft(node backend.SSHServerNode, port float64) (backend.SSHServerNode, bool) {

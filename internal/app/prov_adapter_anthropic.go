@@ -157,8 +157,12 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 							args = string(raw)
 						}
 					}
+					callID := block.ID
+					if strings.TrimSpace(callID) == "" {
+						callID = "call_" + newID()
+					}
 					toolCalls = append(toolCalls, legacyopenai.ToolCall{
-						ID:   block.ID,
+						ID:   callID,
 						Type: legacyopenai.ToolTypeFunction,
 						Function: legacyopenai.FunctionCall{
 							Name:      block.Name,
@@ -714,7 +718,7 @@ func buildAnthropicMessages(messages []legacyopenai.ChatCompletionMessage, repla
 			}
 			for _, call := range m.ToolCalls {
 				toolID := toolcall.ForAnthropic(toolcall.Effective(call.ID, call.Function.Name))
-				blocks = append(blocks, anthropic.NewToolUseBlock(toolID, toolcall.DecodeArguments(call.Function.Arguments), call.Function.Name))
+				blocks = append(blocks, anthropic.NewToolUseBlock(toolID, anthropicReplayArguments(call.Function.Arguments), call.Function.Name))
 			}
 			appendMessage(anthropic.MessageParamRoleAssistant, blocks)
 		case legacyopenai.ChatMessageRoleTool:

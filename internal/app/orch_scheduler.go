@@ -173,10 +173,12 @@ func (a *App) startScheduledTaskManager() error {
 		cancels:   map[string]context.CancelFunc{},
 		runSem:    make(chan struct{}, 1),
 	}
-	loadErr := manager.load()
+	if err := manager.load(); err != nil {
+		return err // Never publish an empty store that could overwrite the unread file on exit.
+	}
 	manager.cron.Start()
 	a.scheduled = manager
-	return loadErr
+	return nil
 }
 
 func (a *App) stopScheduledTaskManager() {
@@ -281,9 +283,8 @@ func (m *scheduledTaskManager) load() error {
 	// resume from "now" without catching up missed fires, pending one-shot tasks
 	// survive, fired one-shots are dropped, and past-due ones are reported as
 	// missed instead of firing late.
-	// 调用时机：startScheduledTaskManager 在把 manager 挂到 App 上之前调用它，此时
-	// 没有任何其他 goroutine 拿得到 m，所以下面 registerLocked 的 Locked 后缀遵循
-	// 的是「尚无并发」这一前提，而不是「调用方已持锁」。
+	// Restoring a one-shot can start its timer before the manager is published.
+	// Its callback must see the complete restored state.
 	data, err := os.ReadFile(m.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -295,9 +296,13 @@ func (m *scheduledTaskManager) load() error {
 	if err := json.Unmarshal(data, &stored); err != nil {
 		// Corrupt store: keep it aside as .bak and start empty instead of
 		// blocking startup.
-		_ = os.Rename(m.path, m.path+".bak")
+		if archiveErr := os.Rename(m.path, m.path+".bak"); archiveErr != nil {
+			return fmt.Errorf("preserve invalid scheduled task store: %w", archiveErr)
+		}
 		return nil
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	now := time.Now()
 	droppedEphemeral := false
 	for i := range stored {

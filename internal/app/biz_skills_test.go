@@ -624,6 +624,27 @@ func TestSaveSkillProjectTargetNeedsWorkspace(t *testing.T) {
 	}
 }
 
+func TestSaveSkillUsesPinnedDesktopWorkspace(t *testing.T) {
+	a := newApiTestApp(t)
+	active, global := t.TempDir(), t.TempDir()
+	a.config.Workspace = global
+	draft := SkillDraft{Target: "project", Name: "pin-project-regression", Description: "fixture"}
+	if _, err := a.SaveSkill(draft); err != nil {
+		t.Fatal(err)
+	}
+	// A duplicate in a different project must not block creation in the active one.
+	path, err := a.SaveSkillForWorkspace(draft, active)
+	if err != nil || path != filepath.Join(active, agentsSkillsSubdir, draft.Name, "SKILL.md") {
+		t.Fatalf("saved project skill to the wrong workspace: %q, %v", path, err)
+	}
+	if _, err := a.SaveSkillForWorkspace(draft, active); err == nil {
+		t.Fatal("a duplicate in the pinned workspace was accepted")
+	}
+	if a.config.Workspace != global {
+		t.Fatal("adding a skill changed the global workspace")
+	}
+}
+
 func TestSaveSkillWritesProjectSkillUnderWorkspace(t *testing.T) {
 	t.Parallel()
 	app := newApiTestApp(t)

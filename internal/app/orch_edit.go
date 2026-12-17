@@ -104,9 +104,13 @@ func (a *App) editFiles(ctx context.Context, cfg ConfigState, files []FileTextEd
 			err = fmt.Errorf("file %d (%s): %w", i+1, file.Path, err)
 			return MultiEditResult{}, withEditFileError(file.Path, err)
 		}
-		after, err := read.EncodeLike(rawBefore, applied.Content)
-		if err != nil {
-			return MultiEditResult{}, withEditFileError(file.Path, err)
+		after, afterHash := rawBefore, beforeHash
+		if applied.Content != text {
+			after, err = read.EncodeLike(rawBefore, applied.Content)
+			if err != nil {
+				return MultiEditResult{}, withEditFileError(file.Path, err)
+			}
+			afterHash = read.HashBytes(encodeText(applied.Content, ending, hadBOM))
 		}
 		diff, removed, added := edit.GenerateEditDiffPreviewWithCounts(text, applied.Content, maxToolOutput)
 		classification := "edit"
@@ -118,7 +122,6 @@ func (a *App) editFiles(ctx context.Context, cfg ConfigState, files []FileTextEd
 			classification = "deletion"
 		}
 		display := filepath.ToSlash(file.Path)
-		afterHash := read.HashBytes(encodeText(applied.Content, ending, hadBOM))
 		prepared = append(prepared, preparedFileEdit{
 			path:    resolved,
 			display: display,

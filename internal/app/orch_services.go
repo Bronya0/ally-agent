@@ -162,6 +162,9 @@ func (a *App) startServiceWithConfig(parent context.Context, cfg ConfigState, re
 // startServiceWithConfigLocked is the shared service startup path for callers
 // that already hold servicesStartMu, so restart can pair stop and start.
 func (a *App) startServiceWithConfigLocked(parent context.Context, cfg ConfigState, req StartServiceRequest) (ServiceInfo, error) {
+	if a.updateBlocksRuns() {
+		return ServiceInfo{}, errors.New("cannot start a service while applying an update")
+	}
 	if err := parent.Err(); err != nil {
 		return ServiceInfo{}, codedToolError("E_CANCELLED", err)
 	}
@@ -318,8 +321,8 @@ func (a *App) finalizeService(id string, service *managedService) {
 		return
 	}
 	for _, prunedID := range pruned {
-		if old := a.dropService(prunedID); old != nil {
-			a.emitServiceUpdate(old.snapshot())
+		if a.dropService(prunedID) != nil {
+			a.emitServiceDeleted(prunedID)
 		}
 	}
 	a.emitServiceUpdate(info)
@@ -461,6 +464,9 @@ func (a *App) restartServiceWithConfig(parent context.Context, cfg ConfigState, 
 	// respect to other service startups and shutdown.
 	a.servicesStartMu.Lock()
 	defer a.servicesStartMu.Unlock()
+	if a.updateBlocksRuns() {
+		return ServiceInfo{}, errors.New("cannot restart a service while applying an update")
+	}
 	for {
 		if err := parent.Err(); err != nil {
 			return ServiceInfo{}, codedToolError("E_CANCELLED", err)

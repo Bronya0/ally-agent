@@ -23,10 +23,11 @@ import (
 // `body` is everything after the closing `---`. If no frontmatter is present,
 // description is empty and body is the whole input.
 func ParseMarkdown(text string) (string, string) {
-	if !strings.HasPrefix(text, "---") {
+	content := strings.TrimPrefix(text, "\uFEFF")
+	if !strings.HasPrefix(content, "---") {
 		return "", text
 	}
-	rest := text[3:]
+	rest := content[3:]
 	end := strings.Index(rest, "\n---")
 	if end < 0 {
 		return "", text

@@ -106,9 +106,12 @@ func (a *desktop) editorGroupView(root string, group int) {
 								continue
 							}
 							documentID := editorDocumentKey(path)
-							label := filepath.Base(file.Path)
-							if file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
-								label += " ●"
+							label := func() string {
+								name := filepath.Base(file.Path)
+								if file.modified() {
+									name += " ●"
+								}
+								return name
 							}
 							el := ui.Row().OnClick(func() {
 								if strip.gesture.Panning {
@@ -116,7 +119,7 @@ func (a *desktop) editorGroupView(root string, group int) {
 								}
 								a.selectEditorDocument(root, file.Path, group, false)
 							})
-							el = uikit.WorkspaceTabOn(el, label, file.Path,
+							el = uikit.WorkspaceTabLabelOn(el, label, file.Path,
 								func() bool { return editorDocumentKey(pane.Active) == documentID },
 								func() bool { return false }, func() bool { return true }, iconImage("close"), func() {
 									if !strip.dragActive() {
@@ -258,9 +261,11 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 			a.workspaceMediaShortcuts(file, root, group)
 		}
 		ui.Row().Style(s.Height(fileEditorToolbarHeight), s.NoShrink(true), s.Padding(0, padRow), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			name := file.Path
-			if file.Editor.Buffer.Modified() {
-				name += " ●"
+			name := func() string {
+				if file.modified() {
+					return file.Path + " ●"
+				}
+				return file.Path
 			}
 			uikit.Tooltip(ui.Text(name).Key(toolbarKey+"-name").Style(s.FontSize(fsSmall), s.Grow(1), s.SingleLine(true), s.MinWidth(0)), file.Path)
 			if kind.hasMediaPlayer() {
@@ -279,7 +284,7 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 					a.toggleWorkspaceFileMarkupPreview(root, group, file)
 				})
 			}
-			flat(locales.Text("刷新")).Key(toolbarKey + "-refresh").Disabled(file.Saving).OnClick(func() {
+			flat(locales.Text("刷新")).Key(toolbarKey + "-refresh").Disabled(file.Saving.Get).OnClick(func() {
 				if !a.workspaceFileCurrent(root, file) || file.Editor == nil || file.Editor.Buffer == nil {
 					return
 				}
@@ -290,11 +295,9 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 					reload(false)
 				}
 			})
-			label := locales.Text("保存")
-			if file.Saving {
-				label = locales.Text("保存中…")
-			}
-			flat(label).Key(toolbarKey + "-save").Disabled(kind.isPreviewOnly() || file.Saving || file.Editor == nil || file.Editor.Buffer == nil || !file.Editor.Buffer.Modified()).OnClick(func() {
+			busyButtonWhen(locales.Text("保存"), btnSecondary, file.Saving.Get, func() bool {
+				return kind.isPreviewOnly() || !file.modified()
+			}).Key(toolbarKey + "-save").OnClick(func() {
 				if !a.workspaceFileCurrent(root, file) || file.Editor == nil || file.Editor.Buffer == nil {
 					return
 				}
@@ -345,7 +348,7 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 			a.workspaceFilePreviewView(file, root, group)
 			return
 		}
-		file.Editor.ReadOnly = a.closing || file.Saving
+		file.Editor.ReadOnly = a.closing || file.Saving.Peek()
 
 		editor.View(file.Editor).Key(fmt.Sprintf("editor-%s-%d-%s", workspaceKey(root), group, editorDocumentKey(file.Path))).Style(s.Grow(1)).Style(s.MinHeight(0)).Style(s.Width(s.Fill))
 	})
@@ -862,6 +865,20 @@ func (a *desktop) submitFilePrompt() {
 		if path == "" {
 			a.closeFilePrompt()
 			return
+		}
+	}
+	// Same-name rename is a no-op, not an external change that closes tabs.
+	if f.Rename && filepath.Base(filepath.FromSlash(path)) == name {
+		a.closeFilePrompt()
+		return
+	}
+	if f.Rename {
+		for _, open := range a.editorDocuments(workspace) {
+			if workspacePathContains(path, open.Path) && (open.Saving.Peek() ||
+				(open.Editor != nil && open.Editor.Buffer != nil && open.Editor.Buffer.Modified())) {
+				f.PromptErr.Set(locales.Text("请先保存此文件的修改，再重命名。"))
+				return
+			}
 		}
 	}
 	full := name

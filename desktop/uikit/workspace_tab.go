@@ -7,13 +7,18 @@ import (
 
 // WorkspaceTabOn styles a MyGo tab; TabsBase owns keyboard navigation and dragging.
 func WorkspaceTabOn(row ui.Element, label, tip string, active, busy, canClose func() bool, closeIcon *ui.SVG, close func(), secondary ...s.Color) ui.Element {
+	if tip == "" {
+		tip = label
+	}
+	return WorkspaceTabLabelOn(row, label, tip, active, busy, canClose, closeIcon, close, secondary...)
+}
+
+// WorkspaceTabLabelOn accepts a reactive label without remounting the tab.
+func WorkspaceTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, active, busy, canClose func() bool, closeIcon *ui.SVG, close func(), secondary ...s.Color) ui.Element {
 	c := ui.Current()
 	hover := ui.NewSignal(false)
 	row.Group().Label(label).Style(s.Height(44), s.NoShrink(true), s.MinWidth(64), s.MaxWidth(220),
 		s.Padding(0, GapSection), s.Gap(5), s.Align(s.Center), s.Cursor(s.CursorPointer)).OnHover(hover.Set)
-	if tip == "" {
-		tip = label
-	}
 	Tooltip(row, func() string {
 		if busy() {
 			return kitText("运行中\n") + tip

@@ -245,6 +245,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			t.Status = locales.Text("正在等待 MCP…")
 		}
 	case "run:compact":
+		ui.AutoCompactInputs = make([]map[string]any, 0)
 		// The automatic path announces its summary request before running it: this
 		// is a start, not a result. The result arrives as run:compacted.
 		ui.ThinkingBytes = 0
@@ -280,6 +281,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.CompactThinking = 0
 		ui.CompactNote = ""
 		if msg := str(p, "error"); msg != "" {
+			ui.AutoCompactInputs = nil
 			if t == a.current() {
 				a.notify(locales.Text("上下文压缩失败：") + msg)
 			}
@@ -289,7 +291,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		// The backend already replaced or trimmed the history: mirror that here,
 		// otherwise the transcript keeps showing a conversation the next request
 		// is no longer built from.
-		a.applyCompactionResult(t, p)
+		a.applyAutoCompactionResult(t, p)
 		a.persist(t)
 		a.refreshSessionFooter(t)
 		if t == a.current() {
@@ -299,6 +301,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.ThinkingBytes = 0
 		t.Status = locales.Text("已注入新消息，继续执行…")
 	case "run:done", "run:error":
+		ui.AutoCompactInputs = nil
 		defer a.refreshNativeTray()
 		t.trayOutcome = str(p, "status")
 		if t.trayOutcome == "" {

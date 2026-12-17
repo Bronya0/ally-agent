@@ -567,6 +567,8 @@ func (a *App) writePluginExport(id, dir string, includeData bool, dest string) e
 	if includeData {
 		if stored, readErr := os.ReadFile(plugin.DataPath(a.pluginRoot(), id)); readErr == nil {
 			data = stored
+		} else if !errors.Is(readErr, os.ErrNotExist) {
+			return fmt.Errorf("read plugin data for export: %w", readErr)
 		}
 	}
 	return writePluginExportFile(dest, func(w io.Writer) error {

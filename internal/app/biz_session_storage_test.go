@@ -10,6 +10,32 @@ import (
 	"testing"
 )
 
+func TestSessionSnapshotWriterHonorsReaderLimit(t *testing.T) {
+	short := SessionSnapshot{ID: "fixture", Title: "short"}
+	encoded, err := json.Marshal(short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := marshalSessionSnapshot(short, len(encoded)); err != nil {
+		t.Fatalf("exactly at the limit: %v", err)
+	}
+	short.Title += "-suffix"
+	if _, err := marshalSessionSnapshot(short, len(encoded)); err == nil {
+		t.Fatal("a bigger title would make the stored session unreadable")
+	}
+}
+
+func TestSessionMergeKeepsRepeatedTurnAfterCompactedToolRow(t *testing.T) {
+	q := map[string]any{"role": "user", "content": "same question"}
+	a := map[string]any{"role": "assistant", "content": "same answer"}
+	rich := map[string]any{"role": "tool_call", "content": "full saved card"}
+	archived := map[string]any{"role": "tool_call", "content": "local compact record"}
+	got := mergeSessionHistoryMessages([]map[string]any{q, rich, a}, []map[string]any{q, archived, a, q, a})
+	if len(got) != 5 || got[1]["content"] != rich["content"] || got[3]["role"] != "user" || got[4]["content"] != a["content"] {
+		t.Fatalf("new repeated turn or richer tool card lost: %v", got)
+	}
+}
+
 func TestSessionStorageProjectsDiskWithoutChangingLiveHistoryOrReplay(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedChatTestApp(t)

@@ -705,8 +705,11 @@ func isDirWritable(dir string) error {
 // abort the update instead of replacing an EXE while a run is still unwinding.
 func (a *App) stopAllRuns() error {
 	a.mu.Lock()
-	cancels := make([]context.CancelFunc, 0, len(a.runs))
+	cancels := make([]context.CancelFunc, 0, len(a.runs)+len(a.compactingCancels))
 	for _, cancel := range a.runs {
+		cancels = append(cancels, cancel)
+	}
+	for _, cancel := range a.compactingCancels {
 		cancels = append(cancels, cancel)
 	}
 	a.mu.Unlock()
@@ -718,7 +721,7 @@ func (a *App) stopAllRuns() error {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		a.mu.Lock()
-		remaining := len(a.runs)
+		remaining := len(a.runs) + len(a.compactingSessions)
 		a.mu.Unlock()
 		if remaining == 0 {
 			return nil
@@ -726,7 +729,7 @@ func (a *App) stopAllRuns() error {
 		time.Sleep(50 * time.Millisecond)
 	}
 	a.mu.Lock()
-	remaining := len(a.runs)
+	remaining := len(a.runs) + len(a.compactingSessions)
 	a.mu.Unlock()
 	return fmt.Errorf("timed out waiting for %d running task(s) to stop", remaining)
 }
@@ -861,7 +864,9 @@ func (a *App) applyWindowsUpdate(tag string) UpdateApplyResult {
 	if err := a.stopAllRuns(); err != nil {
 		return UpdateApplyResult{Error: err.Error()}
 	}
-	a.stopAllServices()
+	if err := a.stopAllServicesWithError(); err != nil {
+		return UpdateApplyResult{Error: err.Error()}
+	}
 	backupDir := filepath.Join(exeDir, ".ally-update-backup")
 	if err := removeAllWithinBase(exeDir, backupDir); err != nil {
 		return UpdateApplyResult{Error: err.Error()}
@@ -982,7 +987,10 @@ func (a *App) applyMacUpdate(tag string) UpdateApplyResult {
 		a.emit("update:error", map[string]any{"stage": "apply", "error": err.Error()})
 		return UpdateApplyResult{Error: err.Error()}
 	}
-	a.stopAllServices()
+	if err := a.stopAllServicesWithError(); err != nil {
+		a.emit("update:error", map[string]any{"stage": "apply", "error": err.Error()})
+		return UpdateApplyResult{Error: err.Error()}
+	}
 
 	mountPoint := filepath.Join(updateVersionDir(tag), "mnt")
 	mounted, err := mountDMG(archivePath, mountPoint)

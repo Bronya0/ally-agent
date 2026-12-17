@@ -55,6 +55,11 @@ func parseGitUnifiedDiff(diff string) []gitDiffLine {
 	lines := strings.Split(strings.ReplaceAll(diff, "\r\n", "\n"), "\n")
 	out := make([]gitDiffLine, 0, len(lines))
 	for _, line := range lines {
+		if strings.HasPrefix(line, "diff --git ") {
+			inHunk = false
+			oldLine, newLine = 0, 0
+			continue
+		}
 		if strings.HasPrefix(line, "@@") {
 			inHunk = true
 			fields := strings.Fields(line)

@@ -113,9 +113,8 @@ func (a *App) autoCompactAllowed(sessionID string) bool {
 	return a.compactFailureCount(sessionID) < maxConsecutiveCompactFailures
 }
 
-// compactFailureCount / noteCompactFailure / clearCompactFailures are the only
-// readers and writers of a.compactFailures. NewApp initializes it, which is what
-// makes the write path safe while a.mu is held.
+// NewApp initializes compactFailures. Access it under a.mu; a saved history
+// rewrite re-arms the breaker for the new history.
 func (a *App) compactFailureCount(sessionID string) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -128,12 +127,6 @@ func (a *App) noteCompactFailure(sessionID string) int {
 	failures := a.compactFailures[sessionID]
 	a.mu.Unlock()
 	return failures
-}
-
-func (a *App) clearCompactFailures(sessionID string) {
-	a.mu.Lock()
-	delete(a.compactFailures, sessionID)
-	a.mu.Unlock()
 }
 
 // CompactSession uses the same full-history LLM summary as automatic compaction.
@@ -222,6 +215,10 @@ func (a *App) compactSessionWithMode(parent context.Context, sessionID, instruct
 	// sanitize repair, new turns); compacting on top of it would interleave
 	// saveHistory calls and race the run's own message list.
 	a.mu.Lock()
+	if a.updateBlocksRuns() {
+		a.mu.Unlock()
+		return nil, errors.New("cannot compact while applying an update")
+	}
 	if a.stopping {
 		a.mu.Unlock()
 		return nil, errAppStopping
@@ -328,7 +325,6 @@ func (a *App) compactRunHistory(ctx context.Context, cfg ConfigState, sessionID,
 		if err != nil {
 			return nil, nil, err
 		}
-		a.clearCompactFailures(sessionID)
 		compacted := a.loadSessionHistoryCopy(sessionID)
 		messages := a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
 		messages = append(messages, compacted...)
@@ -346,15 +342,17 @@ func (a *App) compactRunHistory(ctx context.Context, cfg ConfigState, sessionID,
 		}
 		return nil, nil, err
 	}
-	// 成功即复位：历史已被这次压缩改写，之前“压不动”的结论不再成立。
-	a.clearCompactFailures(sessionID)
 	a.mu.Lock()
 	compacted := sanitizeHistoryMessages(a.histories[sessionID])
 	a.mu.Unlock()
 	messages := a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
 	messages = append(messages, compacted...)
-	if strings.TrimSpace(req.Message) != "" || len(req.Attachments) > 0 {
-		messages = appendUserMessageWithAttachments(messages, req.Message, req.Attachments)
+	if strings.TrimSpace(req.Message) != "" || len(req.Attachments) > 0 || len(req.Messages) > 0 {
+		if latest, ok := latestCompactUserInput(h); ok {
+			messages = append(messages, latest)
+		} else if strings.TrimSpace(req.Message) != "" || len(req.Attachments) > 0 {
+			messages = appendUserMessageWithAttachments(messages, req.Message, req.Attachments)
+		}
 	}
 	a.beginHistoryTask(sessionID, messages)
 	payload := map[string]any{
@@ -442,6 +440,7 @@ func (a *App) saveRewrittenHistory(sessionID string, history []openai.ChatComple
 	breakdown := computeLiveBreakdown(inMemory)
 	a.mu.Lock()
 	delete(a.contextAnchors, sessionID)
+	delete(a.compactFailures, sessionID)
 	a.invalidateSessionContextLockLocked(sessionID)
 	a.publishHistoryLocked(sessionID, inMemory, task, breakdown)
 	a.mu.Unlock()
@@ -624,41 +623,92 @@ const (
 	planSnapshotTagClose = "</ally-plan-snapshot>"
 )
 
-// latestPlanSnapshot returns the rendered result of the most recent plan tool
-// call in the history being summarized, or "" when the conversation never used
-// it. The plan is only addressable through the tool result that produced
-// it, so the call ids have to be collected from the assistant turns first.
+// latestPlanSnapshot carries forward the latest plan across ordinary turns,
+// local archives and prior summaries. Pair IDs within a tool batch: relays may
+// reuse an ID for a different tool in a later assistant message.
 func latestPlanSnapshot(messages []openai.ChatCompletionMessage) string {
-	planCallIDs := make(map[string]struct{})
-	for _, m := range messages {
-		if m.Role != openai.ChatMessageRoleAssistant {
-			continue
+	var latest string
+	pending := make(map[string][]bool)
+	remember := func(content string) {
+		if content = strings.TrimSpace(content); usablePlanSnapshot(content) {
+			latest = content
 		}
-		for _, tc := range m.ToolCalls {
-			if strings.EqualFold(strings.TrimSpace(tc.Function.Name), planToolName) {
-				planCallIDs[tc.ID] = struct{}{}
+	}
+	rememberPinned := func(text string) {
+		if content, ok := strings.CutSuffix(strings.TrimSpace(text), "\n"+planSnapshotTagClose); ok {
+			marker := "\n\n" + planSnapshotTagOpen + "\n"
+			if start := strings.LastIndex(content, marker); start >= 0 {
+				remember(content[start+len(marker):])
 			}
 		}
 	}
-	if len(planCallIDs) == 0 {
-		return ""
-	}
-	for i := len(messages) - 1; i >= 0; i-- {
-		m := messages[i]
+	for _, m := range messages {
 		if m.Role != openai.ChatMessageRoleTool {
-			continue
+			clear(pending)
 		}
-		if _, ok := planCallIDs[m.ToolCallID]; !ok {
-			continue
+		switch m.Role {
+		case openai.ChatMessageRoleAssistant:
+			for _, tc := range m.ToolCalls {
+				pending[tc.ID] = append(pending[tc.ID], strings.EqualFold(strings.TrimSpace(tc.Function.Name), planToolName))
+			}
+		case openai.ChatMessageRoleTool:
+			if queue := pending[m.ToolCallID]; len(queue) > 0 {
+				pending[m.ToolCallID] = queue[1:]
+				if queue[0] {
+					remember(m.Content)
+				}
+			}
+		case openai.ChatMessageRoleUser:
+			if entries, ok := decodeFastCompactHistory(m); ok {
+				for _, entry := range entries {
+					if entry.Role == openai.ChatMessageRoleUser {
+						rememberPinned(entry.Content)
+					}
+					if entry.Role == "tool_call" && entry.Name == planToolName && entry.Status != "error" {
+						if _, body, ok := strings.Cut(entry.Content, "\n\n"); ok {
+							remember(body)
+						}
+					}
+				}
+				continue
+			}
+			rememberPinned(m.Content)
 		}
-		content := strings.TrimSpace(m.Content)
-		// Placeholders carry no plan state; keep looking further back.
-		if content == "" || content == toolResultPlaceholder {
-			continue
-		}
-		return content
 	}
-	return ""
+	return latest
+}
+
+func usablePlanSnapshot(content string) bool {
+	if content == "" || content == toolResultPlaceholder ||
+		(strings.HasPrefix(content, "// id=") && strings.HasSuffix(content, "\n\n"+toolResultPlaceholder)) ||
+		isTrimmedResult(openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, Content: content}) {
+		return false
+	}
+	if first := firstToolHistoryLine(content); strings.HasPrefix(first, "// plan | ") {
+		for _, field := range strings.Split(first, " | ")[1:] {
+			if outcome, ok := strings.CutPrefix(field, "outcome="); ok && outcome != string(toolSucceeded) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Copy the newest real user input out of the history that the summarizer saw.
+// The original request can be stale after an injection, or hold its inputs in
+// Messages rather than Message. Generated notices and tool images are not input.
+func latestCompactUserInput(history []openai.ChatCompletionMessage) (openai.ChatCompletionMessage, bool) {
+	for i := len(history) - 1; i >= 0; i-- {
+		m := history[i]
+		if m.Role != openai.ChatMessageRoleUser || isFastCompactHistory(m) ||
+			isImageInjectionMessage(&m) || isRequestPrefixMessage(m) || isLegacyMcpCatalogMessage(m) {
+			continue
+		}
+		if _, _, notice := parseTurnNotice(m); !notice {
+			return m, true
+		}
+	}
+	return openai.ChatCompletionMessage{}, false
 }
 
 // intFromAny converts a JSON-decoded (float64) or native (int) numeric value

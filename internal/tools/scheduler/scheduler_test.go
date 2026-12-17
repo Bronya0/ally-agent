@@ -51,6 +51,17 @@ func TestValidateScheduleIntervalFloor(t *testing.T) {
 	}
 }
 
+func TestValidateScheduleRequiresExpressionAfterTimezone(t *testing.T) {
+	for _, prefix := range []string{"TZ=", "CRON_TZ="} {
+		if err := ValidateSchedule(Schedule{Type: "cron", Cron: prefix + "UTC"}); err == nil {
+			t.Fatalf("bare %s prefix unexpectedly accepted", prefix)
+		}
+		if err := ValidateSchedule(Schedule{Type: "cron", Cron: prefix + "UTC 0 9 * * *"}); err != nil {
+			t.Fatalf("valid %s schedule rejected: %v", prefix, err)
+		}
+	}
+}
+
 func TestValidateScheduleAcceptsStandardCron(t *testing.T) {
 	sched, err := ParseSchedule("*/15 * * * *")
 	if err != nil {

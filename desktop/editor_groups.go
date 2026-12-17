@@ -953,7 +953,7 @@ func (a *desktop) closeEditorGroup(root string, group int) {
 		if file == nil {
 			continue
 		}
-		if file.Saving {
+		if file.Saving.Peek() {
 			a.notify(locales.Text("文件正在保存，请稍后关闭"))
 			return
 		}
@@ -971,7 +971,7 @@ func (a *desktop) closeEditorGroup(root string, group int) {
 			if !a.workspaceFileCurrent(root, file) {
 				return
 			}
-			if file.Saving {
+			if file.Saving.Peek() {
 				a.notify(locales.Text("文件正在保存，请稍后关闭"))
 				return
 			}
@@ -1008,7 +1008,7 @@ func (a *desktop) closeEditorGroupNow(root string, group int, closed *editorGrou
 		if a.documentInOtherGroup(root, path, group) {
 			continue
 		}
-		if file := a.editorDocument(root, path); file != nil && file.Saving {
+		if file := a.editorDocument(root, path); file != nil && file.Saving.Peek() {
 			a.notify(locales.Text("文件正在保存，请稍后关闭"))
 			return
 		}
@@ -1121,7 +1121,7 @@ func (a *desktop) closeEditorTab(root, path string, group int) {
 		a.retainDocumentPreviews(root)
 		a.touchUI("active-file")
 	}
-	if file.Saving {
+	if file.Saving.Peek() {
 		a.notify(locales.Text("文件正在保存，请稍后关闭"))
 		return
 	}
@@ -1140,7 +1140,7 @@ func (a *desktop) closeEditorDocumentEverywhere(root string, file *workspaceFile
 	if file == nil {
 		return
 	}
-	if file.Saving {
+	if file.Saving.Peek() {
 		a.notify(locales.Text("文件正在保存，请稍后关闭"))
 		return
 	}

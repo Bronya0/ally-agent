@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func assertActionDisabled(t *testing.T, tt *ui.Tester, label string, want bool) {
@@ -44,6 +45,89 @@ func TestChatModelFetchUpdatesChoicesWithoutInterruptingDraft(t *testing.T) {
 	}
 	if a.modelDraft.Model != "fixture-end-listed" {
 		t.Fatalf("selected model = %q", a.modelDraft.Model)
+	}
+}
+
+func TestImportedModesDropOnlyAffectedCachedBalances(t *testing.T) {
+	a := &desktop{}
+	updated := backend.ModelConfig{ProviderName: "fixture", Model: "changed"}
+	other := backend.ModelConfig{ProviderName: "fixture", Model: "kept"}
+	cached := modelBalanceView{amount: "42", request: 9}
+	a.modelForm.entryBalance.Set(modelIdentity(updated), cached)
+	a.modelForm.entryBalance.Set(modelIdentity(other), cached)
+	a.invalidateImportedModelBalances([]backend.ModelConfig{updated})
+	if a.modelForm.entryBalance.Peek(modelIdentity(updated)) != (modelBalanceView{}) ||
+		a.modelForm.entryBalance.Peek(modelIdentity(other)) != cached {
+		t.Fatal("import kept stale credentials' balance or cleared a different model")
+	}
+}
+
+func TestQuitConfirmationKeepsLiveEventsUntilConfirmed(t *testing.T) {
+	conv := &conversation{ID: "fixture-running"}
+	a := &desktop{tabs: []*conversation{conv}, confirmingClose: true}
+	a.applyEvent("run:inject", map[string]any{"sessionId": conv.ID, "runId": "run"})
+	if conv.Status != locales.Text("已注入新消息，继续执行…") {
+		t.Fatalf("run event was lost during cancellable quit: %q", conv.Status)
+	}
+	conv.Status = ""
+	a.confirmingClose, a.closing = false, true
+	a.applyEvent("run:inject", map[string]any{"sessionId": conv.ID, "runId": "run"})
+	if conv.Status != "" {
+		t.Fatal("completed quit should still suppress chat events")
+	}
+}
+
+func TestContextCompactionMethodUpdatesSettingsDraft(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	a.configDraft.AutoCompactMethod = "recent"
+	tt := ui.NewTester(a.settingsContextCompact, 900, 550)
+	t.Cleanup(tt.Close)
+	if err := tt.Click(locales.Text("压缩方式")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(locales.Text("LLM 全文总结")); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.settingsConfigDraft().AutoCompactMethod; got != "summary" {
+		t.Fatalf("compact method selection was not saved in the draft: %q", got)
+	}
+}
+
+func TestMountedEditorSaveTracksEditsAndFailedSave(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	file := &workspaceFile{Path: "fixture.go", Editor: &editor.State{Buffer: editor.NewBuffer("initial"), Label: "fixture editor"}}
+	tt := ui.NewTester(func() { a.fileEditor(file, "", 0) }, 800, 400)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	assertActionDisabled(t, tt, "保存", true)
+	if err := tt.Click("fixture editor"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("x")
+	tt.Frame()
+	if !file.Editor.Buffer.Modified() {
+		t.Fatalf("fixture did not edit the mounted buffer: %q", file.Editor.Buffer.String())
+	}
+	assertActionDisabled(t, tt, "保存", false)
+	if !tt.HasExactText("fixture.go ●") {
+		t.Fatal("mounted editor did not show its dirty marker")
+	}
+	a.setWorkspaceFileSaving(file, true)
+	tt.Frame()
+	assertActionDisabled(t, tt, "保存", true)
+	a.setWorkspaceFileSaving(file, false) // Failed write: keep the edit and allow retry.
+	tt.Frame()
+	assertActionDisabled(t, tt, "保存", false)
+	if file.Editor.ReadOnly {
+		t.Fatal("editor remained read-only after the save failed")
+	}
+	a.setWorkspaceFileSaving(file, true)
+	file.Editor.Buffer.MarkSaved()
+	a.setWorkspaceFileSaving(file, false)
+	tt.Frame()
+	assertActionDisabled(t, tt, "保存", true)
+	if tt.HasExactText("fixture.go ●") {
+		t.Fatal("mounted editor still looks dirty after save")
 	}
 }
 

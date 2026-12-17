@@ -6,6 +6,18 @@ import (
 	"testing"
 )
 
+func TestAutoCompactionPreservesInputsAddedDuringSummary(t *testing.T) {
+	row := map[string]any{"role": "user", "content": "updated instruction", "attachments": []any{map[string]any{"name": "fixture.txt"}}}
+	tab := &conversation{Messages: []map[string]any{{"role": "user", "content": "earlier input"}, row}}
+	tab.uiState().AutoCompactInputs = []map[string]any{row}
+	a := &desktop{}
+	a.applyAutoCompactionResult(tab, map[string]any{"summary": "summary of prior input"})
+	if len(tab.Messages) != 2 || str(tab.Messages[1], "content") != "updated instruction" ||
+		len(messageAttachmentList(tab.Messages[1])) != 1 || tab.UI.AutoCompactInputs != nil {
+		t.Fatalf("automatic rewrite dropped or duplicated queued input: %v", tab.Messages)
+	}
+}
+
 func TestFastCompactionPreservesBodiesAndRetainedDuplicateID(t *testing.T) {
 	old := map[string]any{"role": "tool_call", "name": "command", "toolCallId": "reused", "status": "error", "args": `{"purpose":"old","command":"old command"}`, "result": map[string]any{"exitCode": 1, "output": "old output"}}
 	recent := map[string]any{"role": "tool_call", "name": "command", "toolCallId": "reused", "status": "success", "args": `{"purpose":"recent","command":"recent command"}`, "result": map[string]any{"exitCode": 0, "output": "recent output"}}

@@ -908,10 +908,13 @@ func (a *App) streamModelResponse(ctx context.Context, cfg ConfigState, model st
 			return nil, errors.New("a model request can only have one system message, at the beginning")
 		}
 	}
+	// Queued inputs, tool images and history rebuilds can add image parts after
+	// the initial request assembly. Apply the modality rule again at the wire.
+	messages = downgradeUnsupportedImages(messages, cfg)
 	result, err := a.streamModelResponseInner(ctx, cfg, model, wireRequestMessages(messages), tools, onEvent)
 	// Empty successful responses are retried by callers before their normal
 	// accounting path. Preserve any provider-reported spend for that attempt.
-	if err == nil && result != nil && result.Usage != nil && emptyModelResponseError(result) != nil {
+	if err == nil && result != nil && result.Usage != nil && modelResponseStopError(cfg, result) == nil && emptyModelResponseError(result) != nil {
 		a.recordLLMUsageContext(ctx, model, cfg.Workspace, result.Usage, 0)
 	}
 	return result, err
@@ -1780,6 +1783,8 @@ func modelResponseStopError(cfg ConfigState, result *modelStreamResult) error {
 			return errors.New("OpenAI-compatible response was stopped by the content filter")
 		case "insufficient_system_resource", "aborted":
 			return fmt.Errorf("OpenAI-compatible response interrupted (%s)", result.StopReason)
+		case "error":
+			return errors.New("OpenAI-compatible response reported a stream error")
 		default:
 			if hasOutput {
 				return nil
@@ -1795,6 +1800,8 @@ func modelResponseStopError(cfg ConfigState, result *modelStreamResult) error {
 			return errors.New("OpenAI Responses reached the Max Tokens limit; increase Max Tokens or shorten the conversation")
 		case "content_filter":
 			return errors.New("OpenAI Responses was stopped by the content filter")
+		case "incomplete":
+			return errors.New("OpenAI Responses ended incomplete without a reason")
 		default:
 			if hasOutput {
 				return nil
@@ -2043,7 +2050,8 @@ type toolCallAccumulator struct {
 	calls      []legacyopenai.ToolCall
 	argBuffers streamTextBuffers
 	byIndex    map[int]int
-	byID       map[string]int
+	byWireID   map[string]int // Provider IDs in this response; never rewritten execution IDs.
+	wireBySlot map[int]string
 	synthetic  map[int]bool
 	foundry    *toolcall.CallIDFoundry
 	notes      []string
@@ -2066,13 +2074,15 @@ const (
 
 func newToolCallAccumulator(existing []legacyopenai.ToolCall) *toolCallAccumulator {
 	acc := &toolCallAccumulator{
-		calls:     cloneToolCalls(existing),
-		byIndex:   map[int]int{},
-		byID:      map[string]int{},
-		synthetic: map[int]bool{},
-		foundry:   toolcall.NewCallIDFoundry(),
+		calls:      cloneToolCalls(existing),
+		byIndex:    map[int]int{},
+		byWireID:   map[string]int{},
+		wireBySlot: map[int]string{},
+		synthetic:  map[int]bool{},
+		foundry:    toolcall.NewCallIDFoundry(),
 	}
 	for i := range acc.calls {
+		acc.foundry.Seed(acc.calls[i].ID)
 		acc.bind(i, acc.calls[i].ID, nil)
 	}
 	return acc
@@ -2101,13 +2111,14 @@ func (acc *toolCallAccumulator) diagnostics() []string {
 	return append(notes, acc.notes...)
 }
 
-// bind registers a slot under the fragment's stream index and under an id.
-func (acc *toolCallAccumulator) bind(slot int, id string, index *int) {
+// bind registers a slot under the fragment's stream index and raw provider ID.
+func (acc *toolCallAccumulator) bind(slot int, wireID string, index *int) {
 	if index != nil {
 		acc.byIndex[*index] = slot
 	}
-	if id = strings.TrimSpace(id); id != "" {
-		acc.byID[id] = slot
+	if wireID = strings.TrimSpace(wireID); wireID != "" {
+		acc.byWireID[wireID] = slot
+		acc.wireBySlot[slot] = wireID
 	}
 }
 
@@ -2118,11 +2129,16 @@ func (acc *toolCallAccumulator) resolve(delta legacyopenai.ToolCall) (int, toolC
 	name := strings.TrimSpace(delta.Function.Name)
 	slotByID, hasID := -1, false
 	if id != "" {
-		slotByID, hasID = acc.byID[id]
+		slotByID, hasID = acc.byWireID[id]
 	}
 	slotByIndex, hasIndex := -1, false
 	if delta.Index != nil {
 		slotByIndex, hasIndex = acc.byIndex[*delta.Index]
+	}
+	// A reused raw ID may name multiple calls. An index can disambiguate
+	// only if that slot already belongs to the exact same provider ID.
+	if hasID && hasIndex && acc.wireBySlot[slotByIndex] == id {
+		slotByID = slotByIndex
 	}
 	// Rule 1: an id no open call owns starts a new call — unless the index still
 	// points at a call that is waiting for the provider id, because some relays
@@ -2200,33 +2216,31 @@ func (acc *toolCallAccumulator) appendCall(delta legacyopenai.ToolCall) {
 	if synthetic {
 		acc.synthetic[slot] = true
 	}
-	acc.bind(slot, id, delta.Index)
+	acc.bind(slot, delta.ID, delta.Index)
 }
 
-// adoptID replaces the id the foundry minted with the provider's own id for a
-// call whose id arrived late.
+// adoptID associates a late-arriving provider ID with the existing slot. It
+// too needs a unique execution ID if the raw ID was used in the conversation.
 func (acc *toolCallAccumulator) adoptID(slot int, rawID string) {
-	id := strings.TrimSpace(rawID)
-	if id == "" || slot < 0 || slot >= len(acc.calls) {
+	rawID = strings.TrimSpace(rawID)
+	if rawID == "" || slot < 0 || slot >= len(acc.calls) {
 		return
 	}
 	delete(acc.synthetic, slot)
-	acc.calls[slot].ID = id
-	acc.bind(slot, id, nil)
-	acc.note(fmt.Sprintf("adopted the tool call id %q that arrived after the call started", id))
+	if rawID != acc.calls[slot].ID {
+		acc.calls[slot].ID, _ = acc.foundry.Claim(rawID)
+	}
+	acc.bind(slot, rawID, nil)
+	acc.note(fmt.Sprintf("adopted the tool call id %q that arrived after the call started", rawID))
 }
 
-// mergeInto folds one fragment into an existing call: names and ids dedupe
-// through MergeRepeatedDelta (a relay that re-sends the full value must not
-// produce "http_requesthttp_request"), argument chunks concatenate, and an exact
+// mergeInto folds one fragment into an existing call without changing its
+// execution ID. Repeated names dedupe; argument chunks concatenate, and an exact
 // duplicate argument chunk is skipped. A prefix-based replace is NOT safe for
 // arguments: a legitimate continuation chunk can itself start with the
 // accumulated prefix (nested JSON objects).
 func (acc *toolCallAccumulator) mergeInto(slot int, delta legacyopenai.ToolCall) {
 	current := &acc.calls[slot]
-	if id := strings.TrimSpace(delta.ID); id != "" {
-		current.ID = toolcall.MergeRepeatedDelta(current.ID, id)
-	}
 	if delta.Type != "" {
 		current.Type = delta.Type
 	}
@@ -2234,7 +2248,7 @@ func (acc *toolCallAccumulator) mergeInto(slot int, delta legacyopenai.ToolCall)
 		current.Function.Name = toolcall.MergeRepeatedDelta(current.Function.Name, name)
 	}
 	acc.appendArguments(slot, delta.Function.Arguments)
-	acc.bind(slot, current.ID, delta.Index)
+	acc.bind(slot, delta.ID, delta.Index)
 }
 
 func (acc *toolCallAccumulator) appendArguments(slot int, fragment string) {

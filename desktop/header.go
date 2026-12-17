@@ -161,7 +161,7 @@ func (a *desktop) workspaceTabs() {
 						})
 						active := func() bool { return a.route.Get().conversation == tab }
 						activity := tab.activityValue()
-						busy := func() bool { return activity.Get().busy }
+						busy := func() bool { v := activity.Get(); return v.busy || v.compact }
 						uikit.WorkspaceTabOn(row, sessionTabLabel(tab), sessionTabTip(tab), active, busy, canClose, iconImage("close"), func() {
 							a.closeWorkspaceTab(slices.Index(a.tabs, tab))
 						}, a.secondaryInk()).Style(style.Height(style.Fill)).Label(locales.Text("工作区标签 ") + tab.ID)
@@ -370,7 +370,7 @@ func (a *desktop) detachWorkspaceTab(index int) string {
 		return ""
 	}
 	t := a.tabs[index]
-	if t.Busy {
+	if t.Busy || (t.UI != nil && t.UI.CompactBusy) {
 		return ""
 	}
 	stillOpen := false
@@ -383,7 +383,7 @@ func (a *desktop) detachWorkspaceTab(index int) string {
 	pending := false
 	if !stillOpen {
 		for _, file := range a.editorDocuments(t.Workspace) {
-			if file.Saving || file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
+			if file.Saving.Peek() || file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
 				pending = true
 				break
 			}

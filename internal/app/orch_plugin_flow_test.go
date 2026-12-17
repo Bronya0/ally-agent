@@ -203,6 +203,26 @@ func TestPluginLifecycleFlow(t *testing.T) {
 
 // 勾了「不包含数据」的导出必须真的不含数据——包括“上次导入时包里带进来的那一份”。
 // 这是凭据外泄路径：含数据导出 → 对方导入 → 对方默认导出，凭据一路流下去。
+func TestPluginExportReadFailureKeepsExistingPackage(t *testing.T) {
+	redirectAppStateDir(t)
+	a := NewApp()
+	const id = "demo-toolkit"
+	// Reading a directory as data fails even when tests run with elevated access.
+	if err := os.MkdirAll(plugin.DataPath(a.pluginRoot(), id), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "saved.zip")
+	if err := os.WriteFile(dest, []byte("previous backup"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.writePluginExport(id, demoPluginFixture, true, dest); err == nil {
+		t.Fatal("export claimed success without the requested data")
+	}
+	if data, err := os.ReadFile(dest); err != nil || string(data) != "previous backup" {
+		t.Fatalf("previous export was replaced: %q, %v", data, err)
+	}
+}
+
 func TestPluginExportNeverLeaksPackagedData(t *testing.T) {
 	redirectAppStateDir(t)
 	app := NewApp()

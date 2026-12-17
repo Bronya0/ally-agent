@@ -976,6 +976,18 @@ func presetID(m ModelConfig) string {
 	return fmt.Sprintf("m_%x", sum[:12])
 }
 
+// Duplicate legacy IDs need a stable replacement before any write-back. Keep
+// the original ID for the first entry; later ones can include source identity.
+func duplicatePresetID(base string, identity ModelIdentity, sequence int) string {
+	data, _ := json.Marshal(struct {
+		Base     string
+		Identity ModelIdentity
+		Sequence int
+	}{base, identity, sequence})
+	sum := sha256.Sum256(data)
+	return fmt.Sprintf("m_%x", sum[:12])
+}
+
 // Resolve the preset before a protocol default replaces its empty address.
 func (cfg *ConfigState) fillDefaultModelURL() {
 	if strings.TrimSpace(cfg.BaseURL) == "" {

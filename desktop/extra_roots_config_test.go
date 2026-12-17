@@ -14,9 +14,14 @@ func TestChatConfigCarriesSessionExtraRoots(t *testing.T) {
 	a := &desktop{core: backend.NewApp(), config: backend.ConfigState{Models: []backend.ModelConfig{model}}}
 	conv := &conversation{ID: "session", Workspace: t.TempDir(), Model: modelOption(model)}
 	extra := t.TempDir()
+	footer := conv.footerValue()
 	for _, roots := range [][]string{{extra}, {}, {extra}, {}} {
+		before := footer.Peek()
 		if err := a.setExtraRoots(conv, roots); err != nil {
 			t.Fatal(err)
+		}
+		if footer.Peek() == before {
+			t.Fatal("workspace root badge did not update after a successful change")
 		}
 		cfg, ok := a.chatConfig(conv)
 		if !ok || cfg.ExtraRoots == nil || !slices.Equal(cfg.ExtraRoots, roots) {

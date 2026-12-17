@@ -39,10 +39,30 @@ func TestSnapshotStoresDraftOutsideModelMessages(t *testing.T) {
 	}
 }
 
+func TestSnapshotRejectsInvalidTranscriptWithoutReturningAnEmptySave(t *testing.T) {
+	row := map[string]any{"role": "assistant", "content": "keep the previous snapshot"}
+	row["cycle"] = row
+	if s, err := snapshotForPersistence(&conversation{ID: "invalid", Messages: []map[string]any{row}}); err == nil || s.HasSnapshot {
+		t.Fatalf("invalid history was treated as a writable snapshot: %+v, %v", s, err)
+	}
+	if s, err := snapshotForPersistence(&conversation{ID: "valid-empty"}); err != nil || !s.HasSnapshot {
+		t.Fatalf("an intentionally empty conversation is valid: %+v, %v", s, err)
+	}
+}
+
+func TestQuitPreflightWaitsForHistoryDeletion(t *testing.T) {
+	a := &desktop{tabs: []*conversation{{ID: "deleting", deletingHistory: true}}}
+	proceeded, cancelled := false, false
+	a.prepareWindowClose(func() { proceeded = true }, func() { cancelled = true })
+	if proceeded || !cancelled {
+		t.Fatal("quit captured a stale transcript during history deletion")
+	}
+}
+
 func TestUpdatePreflightDoesNotProceedWhileFileIsSaving(t *testing.T) {
 	for _, inactive := range []bool{false, true} {
 		t.Run(fmt.Sprintf("inactive=%t", inactive), func(t *testing.T) {
-			file := &workspaceFile{Path: "saving.txt", Saving: true}
+			file := &workspaceFile{Path: "saving.txt", Saving: newViewValue(true)}
 			a := &desktop{workspaceFiles: map[string]*workspaceFile{"root": file}}
 			if inactive {
 				a.workspaceFiles["root"] = &workspaceFile{Path: "active.txt"}
