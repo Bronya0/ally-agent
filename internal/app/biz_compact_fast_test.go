@@ -151,6 +151,56 @@ func TestFastCompactTaskProvenanceSurvivesInjectedInputsAndRestart(t *testing.T)
 	}
 }
 
+func TestFastCompactStartsNewTaskAfterExtraRootsNotice(t *testing.T) {
+	t.Parallel()
+	a := newIsolatedChatTestApp(t)
+	const id = "new-task-after-roots-notice"
+	const question = "Start a different task."
+	previous := []openai.ChatCompletionMessage{
+		{Role: "user", Content: "An earlier task."},
+		{Role: "assistant", Content: strings.Repeat("Partial output from the earlier task. ", 100)},
+		cancelledTurnMarker(),
+	}
+	if err := a.saveHistory(id, previous); err != nil {
+		t.Fatal(err)
+	}
+	a.sessionRequestPrefixes = map[string]*sessionRequestPrefix{
+		id: {turnNotices: turnNoticeBaseline(ConfigState{})},
+	}
+	cfg := ConfigState{ExtraRoots: []string{t.TempDir()}}
+	messages := a.assembleMessages(ChatRequest{SessionID: id, Message: question}, cfg, nil)
+	start := len(previous) + 1
+	if len(messages) != start+1 {
+		t.Fatalf("expected the previous turn, a notice and a real prompt; got %d messages", len(messages))
+	}
+	if kind, _, ok := parseTurnNotice(messages[start-1]); !ok || kind != extraRootsTurnNotice.id || messages[start].Content != question {
+		t.Fatalf("expected the extra-roots notice before the fresh prompt")
+	}
+	a.beginHistoryTask(id, messages)
+	if task := a.historyTaskFor(id, messages); task == nil || task.Start != start {
+		t.Fatalf("new task boundary = %+v, want start=%d", task, start)
+	}
+	candidate, err := a.projectFastCompactHistory(t.Context(), id, messages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !candidate.messageChange || candidate.cutoff != start || !reflect.DeepEqual(candidate.history[candidate.tailStart:], messages[start:]) {
+		t.Fatalf("did not archive earlier history without modifying the new task: changed=%v cutoff=%d", candidate.messageChange, candidate.cutoff)
+	}
+	if err := a.saveHistory(id, messages); err != nil {
+		t.Fatal(err)
+	}
+	restarted := newIsolatedChatTestApp(t)
+	restarted.historiesDir = a.historiesDir
+	saved := restarted.loadSessionHistoryCopy(id)
+	if len(saved) != 2 || !isFastCompactHistory(saved[0]) || saved[1].Content != question {
+		t.Fatalf("restart did not keep the archive and new prompt separate: %v", saved)
+	}
+	if task := restarted.historyTaskFor(id, saved); task == nil || task.Start != 1 {
+		t.Fatalf("restart restored task boundary %+v, want start=1", task)
+	}
+}
+
 func TestFastCompactDoesNotCutSingleTaskOrImageInputs(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedChatTestApp(t)

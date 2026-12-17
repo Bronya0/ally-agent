@@ -1,9 +1,13 @@
 package desktop
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	backend "ally-dev/internal/app"
 )
@@ -198,5 +202,155 @@ func TestExistingSessionRevocationDoesNotDependOnSnapshotCapture(t *testing.T) {
 	saved, err := backend.NewApp().LoadSession(tab.ID)
 	if err != nil || saved.Draft != "saved" || len(saved.ExtraRoots) != 0 {
 		t.Fatalf("revocation was not persisted independently of the transcript: snapshot=%#v err=%v", saved, err)
+	}
+}
+
+func TestSuccessfulRootsWriteDoesNotHideUnsavedSessionAtQuit(t *testing.T) {
+	a, _ := desktopExtraRootsTestApp(t)
+	tab := &conversation{ID: "failed-transcript", Workspace: t.TempDir()}
+	tab.Messages = []map[string]any{{"role": "user", "content": "saved message"}}
+	a.persist(tab)
+	waitExtraRootsWrites(t, a)
+
+	cycle := map[string]any{"role": "assistant"}
+	cycle["cycle"] = cycle
+	tab.Messages = append(tab.Messages, cycle)
+	_, captureErr := snapshotForPersistence(tab)
+	if captureErr == nil {
+		t.Fatal("fixture transcript must not be capturable")
+	}
+	a.persist(tab)
+	root := filepath.ToSlash(t.TempDir())
+	if err := a.setExtraRoots(tab, []string{root}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := waitWindowWrites(ctx, []<-chan struct{}{a.persistTail}, &a.writeFailures); err == nil || !strings.Contains(err.Error(), captureErr.Error()) {
+		t.Fatalf("successful roots write hid the full snapshot error: %v", err)
+	}
+	saved, err := a.core.LoadSession(tab.ID)
+	if err != nil || len(saved.Messages) != 1 || !slices.Equal(saved.ExtraRoots, []string{root}) {
+		t.Fatalf("roots write did not independently update the existing snapshot: %+v (%v)", saved, err)
+	}
+
+	a.rememberSession(tab)
+	a.rememberSession(&conversation{ID: "another-closed-tab"})
+	for attempt := 1; attempt <= 2; attempt++ {
+		if err := a.flushWindowWritesNow(5 * time.Second); err == nil || !strings.Contains(err.Error(), captureErr.Error()) {
+			t.Fatalf("quit attempt %d lost the unsaved closed transcript: %v", attempt, err)
+		}
+	}
+	if a.openSessions[tab.ID] != tab {
+		t.Fatal("closing a different tab evicted the unsaved session")
+	}
+	delete(cycle, "cycle")
+	cycle["content"] = "recovered message"
+	if err := a.flushWindowWritesNow(5 * time.Second); err != nil {
+		t.Fatalf("successful full retry did not unblock quit: %v", err)
+	}
+	saved, err = a.core.LoadSession(tab.ID)
+	if err != nil || len(saved.Messages) != 2 || str(saved.Messages[1], "content") != "recovered message" || !slices.Equal(saved.ExtraRoots, []string{root}) {
+		t.Fatalf("full retry did not durably save transcript and roots: %+v (%v)", saved, err)
+	}
+	a.rememberSession(&conversation{ID: "last-closed-tab"})
+	if a.openSessions[tab.ID] != nil {
+		t.Fatal("closed session was retained after its transcript was saved")
+	}
+}
+
+func TestOlderSnapshotCompletionDoesNotMakeNewerSessionDisposable(t *testing.T) {
+	a, _ := desktopExtraRootsTestApp(t)
+	tab := &conversation{ID: "ordered-snapshots", Workspace: t.TempDir()}
+	tab.Messages = []map[string]any{{"role": "user", "content": "first version"}}
+	a.persist(tab)
+	older := a.persistTail
+	gate := make(chan struct{})
+	a.queueSessionWrite("test gate", func() error {
+		<-gate
+		return nil
+	})
+	defer func() {
+		close(gate)
+		waitExtraRootsWrites(t, a)
+	}()
+	tab.Messages = append(tab.Messages, map[string]any{"role": "assistant", "content": "newer unsaved reply"})
+	a.persist(tab)
+	<-older
+	a.rememberSession(tab)
+	a.rememberSession(&conversation{ID: "another-closed-tab"})
+	if a.openSessions[tab.ID] != tab {
+		t.Fatal("older successful snapshot made the newer pending transcript disposable")
+	}
+}
+
+func TestFailedRootsRevocationSurvivesTabEvictionAndQuitRetry(t *testing.T) {
+	for _, replaceBlank := range []bool{false, true} {
+		name := "close two tabs"
+		if replaceBlank {
+			name = "replace blank tab"
+		}
+		t.Run(name, func(t *testing.T) { testFailedRootsRevocationSurvivesTabEviction(t, replaceBlank) })
+	}
+}
+
+func testFailedRootsRevocationSurvivesTabEviction(t *testing.T, replaceBlank bool) {
+	t.Helper()
+	a, _ := desktopExtraRootsTestApp(t)
+	tab := &conversation{ID: "roots-revocation", Workspace: t.TempDir()}
+	if !replaceBlank {
+		tab.Messages = []map[string]any{{"role": "user", "content": "saved message"}}
+	}
+	root := filepath.ToSlash(t.TempDir())
+	if err := a.setExtraRoots(tab, []string{root}); err != nil {
+		t.Fatal(err)
+	}
+	waitExtraRootsWrites(t, a)
+
+	// A blocking file at the session directory stops reads and temp-file
+	// creation until storage is restored, without touching any real data.
+	dir := filepath.Join(a.core.AppDataDir(), "sessions")
+	backupPath := dir + ".saved"
+	if err := os.Rename(dir, backupPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.setExtraRoots(tab, nil); err != nil {
+		t.Fatal(err)
+	}
+	if replaceBlank {
+		a.tabs = []*conversation{tab}
+		next := &conversation{ID: "same-workspace-from-history", Workspace: tab.Workspace}
+		a.showSession(next)
+		if len(a.tabs) != 1 || a.current() != next {
+			t.Fatal("opening a saved session did not reuse the blank workspace tab")
+		}
+	} else {
+		a.rememberSession(tab)
+		a.rememberSession(&conversation{ID: "another-closed-tab"})
+	}
+	for attempt := 1; attempt <= 2; attempt++ {
+		if err := a.flushWindowWritesNow(5 * time.Second); err == nil {
+			t.Fatalf("quit attempt %d ignored an unsaved directory revocation", attempt)
+		}
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(backupPath, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.flushWindowWritesNow(5 * time.Second); err != nil {
+		t.Fatalf("successful retry did not unblock quit: %v", err)
+	}
+	saved, err := backend.NewApp().LoadSession(tab.ID)
+	if err != nil || len(saved.Messages) != len(tab.Messages) || len(saved.ExtraRoots) != 0 {
+		t.Fatalf("retry did not durably revoke the old root: %+v (%v)", saved, err)
+	}
+	a.rememberSession(&conversation{ID: "last-closed-tab"})
+	if a.openSessions[tab.ID] != nil {
+		t.Fatal("closed session was retained after its root revocation was saved")
 	}
 }

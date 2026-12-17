@@ -370,3 +370,101 @@ func TestScheduledTaskShutdownRetryWaitsForOutstandingWorker(t *testing.T) {
 	}
 	b.runtime.lock = nil
 }
+
+func TestPendingOneShotSurvivesUnavailableWorkspaceUntilItReturns(t *testing.T) {
+	for _, phase := range []string{"before_due", "after_due"} {
+		t.Run(phase, func(t *testing.T) {
+			root := t.TempDir()
+			project := filepath.Join(root, "project")
+			if err := os.Mkdir(project, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			configPath := filepath.Join(root, "config.json")
+			open := func() *App {
+				a := newIsolatedTestApp(t)
+				a.configPath = configPath
+				a.ctx = t.Context()
+				if err := a.startScheduledTaskManager(); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(a.stopScheduledTaskManager)
+				return a
+			}
+			stop := func(a *App) {
+				t.Helper()
+				if err := a.shutdownScheduledTasks(time.Second); err != nil {
+					t.Fatal(err)
+				}
+			}
+			original := open()
+			m, err := original.scheduledTaskManager()
+			if err != nil {
+				t.Fatal(err)
+			}
+			due := time.Now().Add(time.Hour).Truncate(time.Second)
+			task, err := m.create(ConfigState{Workspace: project}, ScheduledTaskToolRequest{
+				Name: "later", Instruction: "inspect", Schedule: due.Format(time.RFC3339),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop(original)
+			offline := filepath.Join(root, "offline-project")
+			if err := os.Rename(project, offline); err != nil {
+				t.Fatal(err)
+			}
+			unavailable := open()
+			if tasks := unavailable.ListScheduledTasks(); len(tasks) != 1 || tasks[0].LastStatus != "invalid" ||
+				tasks[0].NextRunAt != 0 || !strings.Contains(tasks[0].LastError, "workspace is no longer available") {
+				t.Fatalf("missing project should disable but keep the task: %+v", tasks)
+			}
+			stop(unavailable)
+
+			if phase == "after_due" {
+				// Emulate an unavailable directory spanning the due date
+				// without waiting in real time.
+				path := filepath.Join(root, "scheduled_tasks.json")
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var stored []ScheduledTask
+				if err := json.Unmarshal(data, &stored); err != nil {
+					t.Fatal(err)
+				}
+				if len(stored) != 1 {
+					t.Fatalf("pending condition was not persisted: %+v", stored)
+				}
+				stored[0].Schedule.At = due.Add(-2 * time.Hour).Format(time.RFC3339)
+				if err := os.WriteFile(path, mustJSON(stored), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Rename(offline, project); err != nil {
+				t.Fatal(err)
+			}
+			recovered := open()
+			tasks := recovered.ListScheduledTasks()
+			if len(tasks) != 1 || tasks[0].ID != task.ID || tasks[0].Running || tasks[0].RunCount != 0 || tasks[0].LastRunAt != 0 {
+				t.Fatalf("the retained task disappeared or ran before its next schedule: %+v", tasks)
+			}
+			if phase == "after_due" {
+				if tasks[0].NextRunAt != 0 || tasks[0].LastStatus != "missed" || !strings.Contains(tasks[0].LastError, "elapsed") {
+					t.Fatalf("elapsed task should be reported missed, not run late: %+v", tasks[0])
+				}
+			} else if tasks[0].NextRunAt != due.UnixMilli() || tasks[0].LastStatus != "scheduled" || tasks[0].LastError != "" {
+				t.Fatalf("the future task did not resume when its directory returned: %+v", tasks[0])
+			}
+			m, err = recovered.scheduledTaskManager()
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.mu.Lock()
+			timers := len(m.timers)
+			m.mu.Unlock()
+			if (phase == "after_due" && timers != 0) || (phase == "before_due" && timers != 1) {
+				t.Fatalf("expected no late timer or exactly one future timer, got %d", timers)
+			}
+		})
+	}
+}

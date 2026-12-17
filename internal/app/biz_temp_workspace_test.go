@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -523,8 +524,12 @@ func TestCleanupStaleTempWorkspacesPreservesOtherActiveProfile(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(nested, "work.txt"), []byte("still active"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		// Keep this test's App (and the workspace lease it owns) alive
+		// while the second process attempts startup cleanup.
+		runtime.GC()
 		fmt.Println(dir)
 		_, _ = io.Copy(io.Discard, os.Stdin)
+		runtime.KeepAlive(owner)
 		return
 	}
 
@@ -620,5 +625,91 @@ func TestCleanupTempWorkspacesOnExitKeepsOtherLocalRegistry(t *testing.T) {
 	}
 	if _, err := a.CreateTempWorkspace(); err == nil {
 		t.Fatal("a late request created another workspace after shutdown")
+	}
+}
+
+func TestTempWorkspaceDeletionPreservesActiveTaskDuringRuntimeStop(t *testing.T) {
+	redirectTempRoot(t)
+	a := newIsolatedChatTestApp(t)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var released bool
+	unblock := func() {
+		if !released {
+			close(release)
+			released = true
+		}
+	}
+	a.events = nativeEventSink{send: func(name string, _ any) {
+		if name == "sub:spawn" {
+			close(started)
+			<-release
+		}
+	}}
+	if err := a.startRuntime(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		unblock()
+		_ = a.stopRuntime(time.Second)
+	})
+	dir, err := a.CreateTempWorkspace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "still-needed.txt")
+	if err := os.WriteFile(file, []byte("still active"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := a.scheduledTaskManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := ConfigState{Workspace: dir, ProviderName: "fixture", Model: "fixture"}
+	cfg.Models = []ModelConfig{{ProviderName: cfg.ProviderName, Model: cfg.Model, APIFormat: apiFormatOpenAIChat}}
+	a.mu.Lock()
+	a.config.Models = cfg.Models
+	a.mu.Unlock()
+	task, err := m.create(cfg, ScheduledTaskToolRequest{Name: "fixture", Instruction: "local test only", Schedule: "1h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.trigger(task.ID)
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("actual scheduled worker did not start: %v", m.list())
+	}
+
+	quit := make(chan error, 1)
+	go func() { quit <- a.stopRuntime(3 * time.Second) }()
+	deadline := time.Now().Add(time.Second)
+	for {
+		a.scheduledMu.Lock()
+		closing := a.scheduledClosing
+		a.scheduledMu.Unlock()
+		if closing {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("runtime shutdown did not close scheduler admission")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	// A desktop last-tab close has already queued this backend call while
+	// quit is waiting for a scheduled worker to acknowledge cancellation.
+	if err := a.DeleteTempWorkspace(dir); err == nil {
+		t.Error("workspace deletion reported success during active task shutdown")
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "still active" {
+		t.Errorf("the runtime destroyed workspace data before the task stopped: %q, %v", data, err)
+	}
+	unblock()
+	if err := <-quit; err != nil {
+		t.Fatalf("runtime shutdown after the worker left: %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("workspace was not removed after the worker left: %v", err)
 	}
 }

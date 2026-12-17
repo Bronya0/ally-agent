@@ -129,7 +129,13 @@ func (a *App) DeleteTempWorkspace(path string) error {
 	cleaned := filepath.Clean(strings.TrimSpace(path))
 	// 先取消并等待定时任务收尾：任务仍可能发布后台服务或持有目录。
 	// 再停止服务，避免漏掉任务退出前刚创建的服务。
-	if manager, err := a.scheduledTaskManager(); err == nil {
+	manager, err := a.scheduledTaskManager()
+	if errors.Is(err, errScheduledTaskManagerClosing) {
+		// Shutdown still owns the workspace until scheduled workers stop.
+		// Normal shutdown deletes it afterwards; a timeout must leave it intact.
+		return err
+	}
+	if manager != nil {
 		if err := manager.removeWorkspace(cleaned); err != nil {
 			return err
 		}

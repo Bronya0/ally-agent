@@ -81,7 +81,11 @@ func (a *App) beginHistoryTask(sessionID string, messages []openai.ChatCompletio
 	previous := a.loadSessionHistoryCopy(sessionID)
 	history := sanitizeHistoryMessages(messages)
 	start := len(previous)
-	if start >= len(history) || historyTaskKey(history[start]) == "" {
+	// Generated notices can appear before the first input of this new run.
+	for start < len(history) && !isHistoryTaskInput(history[start]) {
+		start++
+	}
+	if start >= len(history) {
 		start = inferHistoryTaskStart(history)
 	}
 	if start < 0 || start >= len(history) || historyTaskKey(history[start]) == "" {

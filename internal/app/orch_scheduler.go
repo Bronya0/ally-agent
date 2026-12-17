@@ -153,11 +153,13 @@ type scheduledTaskEvent struct {
 	payload map[string]any
 }
 
+var errScheduledTaskManagerClosing = errors.New("scheduled task manager is shutting down")
+
 func (a *App) startScheduledTaskManager() error {
 	a.scheduledMu.Lock()
 	defer a.scheduledMu.Unlock()
 	if a.scheduledClosing {
-		return errors.New("scheduled task manager is shutting down")
+		return errScheduledTaskManagerClosing
 	}
 	if a.scheduled != nil {
 		return nil
@@ -221,7 +223,7 @@ func (a *App) scheduledTaskManager() (*scheduledTaskManager, error) {
 	manager, closing := a.scheduled, a.scheduledClosing
 	a.scheduledMu.Unlock()
 	if closing {
-		return nil, errors.New("scheduled task manager is shutting down")
+		return nil, errScheduledTaskManagerClosing
 	}
 	if manager == nil {
 		return nil, errors.New("scheduled task manager is not initialized")
@@ -364,10 +366,9 @@ func (m *scheduledTaskManager) load() error {
 		// 工作区已不在的任务不再排期：项目目录可能被移走，留着只会在每次到点时
 		// 白失败一次。保留在列表里标成 invalid 并把 NextRunAt 归零（不再触发），
 		// 用户能看到原因并自行删除。
-		const missingWorkspace = "workspace is no longer available: "
 		// Keep an observed one-shot outcome even if its workspace is gone.
 		if !terminalScheduledOneShot(task) && !scheduledTaskWorkspaceUsable(task.Workspace) {
-			keepInvalid(task, missingWorkspace+task.Workspace)
+			keepInvalid(task, scheduledTaskMissingWorkspacePrefix+task.Workspace)
 			m.app.logAppError("scheduled task workspace missing", "taskId", task.ID, "workspace", task.Workspace)
 			continue
 		}
@@ -377,9 +378,9 @@ func (m *scheduledTaskManager) load() error {
 			}
 			continue
 		}
-		// 工作区恢复后周期任务已重新排期，只清除上次启动时的目录缺失标记。
-		if task.Schedule.Type != "once" && task.NextRunAt > 0 &&
-			task.LastStatus == "invalid" && task.LastError == missingWorkspace+task.Workspace {
+		// A restored directory re-enables a pending task, but not a one-shot
+		// that has since become missed (registerLocked clears its next run).
+		if task.NextRunAt > 0 && scheduledTaskWorkspaceMissing(task) {
 			task.LastStatus, task.LastError = "scheduled", ""
 		}
 		m.tasks[task.ID] = task
@@ -394,6 +395,12 @@ func (m *scheduledTaskManager) load() error {
 // 进程退出删除，这类任务只在本次运行期间有效：不落盘，工作区删除时移除。
 func scheduledTaskEphemeral(task *ScheduledTask) bool {
 	return task != nil && isValidTempWorkspacePath(task.Workspace)
+}
+
+const scheduledTaskMissingWorkspacePrefix = "workspace is no longer available: "
+
+func scheduledTaskWorkspaceMissing(task *ScheduledTask) bool {
+	return task.LastStatus == "invalid" && task.LastError == scheduledTaskMissingWorkspacePrefix+task.Workspace
 }
 
 // scheduledTaskWorkspaceUsable 判断任务记录的工作区是否还是个目录。任务持久化
@@ -1042,14 +1049,15 @@ func (m *scheduledTaskManager) emit(name string, payload map[string]any) {
 }
 
 func (m *scheduledTaskManager) persistLocked() error {
-	// Keep pending one-shots and retain skipped/missed ones only for their
-	// result. Finished records still count toward the existing task limit.
+	// Keep pending one-shots, including tasks waiting for their directory
+	// to return. Skipped/missed ones are retained only for their result.
 	stored := make([]ScheduledTask, 0, len(m.tasks))
 	for _, task := range m.tasks {
 		if scheduledTaskEphemeral(task) {
 			continue
 		}
-		if task.Schedule.Type == "once" && task.NextRunAt == 0 && !terminalScheduledOneShot(task) {
+		if task.Schedule.Type == "once" && task.NextRunAt == 0 &&
+			!terminalScheduledOneShot(task) && !scheduledTaskWorkspaceMissing(task) {
 			continue
 		}
 		stored = append(stored, cloneScheduledTask(task))

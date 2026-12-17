@@ -1739,8 +1739,7 @@ func (a *desktop) setExtraRoots(t *conversation, roots []string) error {
 	if t.SnapshotQueued || t.Busy || (t.UI != nil && t.UI.CompactBusy) {
 		// An existing session needs only a metadata patch, even if its
 		// current transcript cannot be saved or is still streaming.
-		id, roots := t.ID, slices.Clone(t.ExtraRoots)
-		a.queueSessionWrite(id, func() error { return a.core.SaveSessionExtraRoots(id, roots) })
+		a.persistSessionExtraRoots(t)
 	} else {
 		a.persist(t)
 	}

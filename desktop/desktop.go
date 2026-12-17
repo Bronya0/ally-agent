@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	backend "ally-dev/internal/app"
@@ -47,6 +48,7 @@ type conversation struct {
 	SnapshotQueued                                    bool
 	ExtraRoots                                        []string
 	snapshotHadDraft                                  bool
+	snapshotWrite, rootsWrite                         *sessionWriteTicket
 	PendingAttachments                                []backend.AttachmentInput
 	AttachmentLoading                                 bool
 	AttachmentImages                                  map[string]*ui.Bitmap
@@ -808,12 +810,14 @@ func (a *desktop) rememberSession(t *conversation) {
 		a.releaseAttachmentImages(t)
 		a.forgetAttachmentImageCache(t.ID)
 	}
-	// Keep only the most recent disposable transcript. Unsaved input and
-	// running work must survive; older clean sessions can reload from disk.
+	// Keep only the most recent disposable transcript. Unsaved input, pending
+	// or failed snapshots, and running work must survive for another save.
 	for id, old := range a.openSessions {
 		if old != t && !old.Busy && !old.deletingHistory && old.Draft == "" && len(old.PendingAttachments) == 0 && !old.AttachmentLoading {
 			a.persistClearedDraft(old)
-			delete(a.openSessions, id)
+			if !old.sessionWritesUnsaved() {
+				delete(a.openSessions, id)
+			}
 		}
 	}
 	a.openSessions[t.ID] = t
@@ -1282,6 +1286,16 @@ func (a *desktop) persistClearedDraft(t *conversation) {
 	}
 }
 
+// Every queued write owns its own ticket. Finishing an earlier attempt must
+// not make a newer in-memory edit safe to evict.
+type sessionWriteTicket struct{ durable atomic.Bool }
+
+func (t *sessionWriteTicket) unsaved() bool { return t != nil && !t.durable.Load() }
+
+func (t *conversation) sessionWritesUnsaved() bool {
+	return t.snapshotWrite.unsaved() || t.rootsWrite.unsaved()
+}
+
 func (a *desktop) persist(t *conversation) {
 	if a.sessionDeleting[t.ID] {
 		return
@@ -1289,17 +1303,42 @@ func (a *desktop) persist(t *conversation) {
 	t.SnapshotQueued = true
 	t.snapshotHadDraft = t.Draft != ""
 	s, captureErr := snapshotForPersistence(t)
-	a.queueSessionWrite(t.ID, func() error {
+	write, roots := new(sessionWriteTicket), t.rootsWrite
+	t.snapshotWrite = write
+	id := t.ID
+	a.queueSessionWrite("session:"+id, func() error {
 		if captureErr != nil {
 			return captureErr
 		}
-		return a.core.SaveSession(s)
+		if err := a.core.SaveSession(s); err != nil {
+			return err
+		}
+		// A complete save covers the roots too. The reverse is not true.
+		a.writeFailures.record("session-roots:"+id, nil)
+		if roots != nil {
+			roots.durable.Store(true)
+		}
+		write.durable.Store(true)
+		return nil
+	})
+}
+
+func (a *desktop) persistSessionExtraRoots(t *conversation) {
+	write := new(sessionWriteTicket)
+	t.rootsWrite = write
+	id, roots := t.ID, slices.Clone(t.ExtraRoots)
+	a.queueSessionWrite("session-roots:"+id, func() error {
+		if err := a.core.SaveSessionExtraRoots(id, roots); err != nil {
+			return err
+		}
+		write.durable.Store(true)
+		return nil
 	})
 }
 
 // Grant edits and snapshots must reach disk in the same order, including
 // edits made while the transcript is still streaming.
-func (a *desktop) queueSessionWrite(id string, write func() error) {
+func (a *desktop) queueSessionWrite(resource string, write func() error) {
 	previous := a.persistTail
 	done := make(chan struct{})
 	a.persistTail = done
@@ -1309,7 +1348,7 @@ func (a *desktop) queueSessionWrite(id string, write func() error) {
 			<-previous
 		}
 		err := write()
-		a.writeFailures.record("session:"+id, err)
+		a.writeFailures.record(resource, err)
 		if a.win == nil {
 			return
 		}
@@ -1494,11 +1533,17 @@ func blankTab(t *conversation) bool {
 // itself stays and shows the session loaded into it.
 func (a *desktop) discardBlankTab(t *conversation) {
 	a.persistClearedDraft(t)
+	a.releaseSessionHTMLPreviews(t.ID)
+	if t.sessionWritesUnsaved() {
+		// Reuse the visible tab without losing a pending draft clear or grant
+		// edit. The retained conversation can retry on the quit barrier.
+		a.rememberSession(t)
+		return
+	}
 	if a.openSessions[t.ID] == t {
 		delete(a.openSessions, t.ID)
 	}
 	releaseCommandDetails(t)
-	a.releaseSessionHTMLPreviews(t.ID)
 	a.releaseAttachmentImages(t)
 	a.forgetAttachmentImageCache(t.ID)
 }
