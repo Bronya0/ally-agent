@@ -155,22 +155,13 @@ func (b *limitedBuffer) TailString(n int) string {
 		return text
 	}
 	p := b.buf.Bytes()
-	if len(p) <= n {
-		s := string(p)
-		b.mu.Unlock()
-		return s
-	}
-	tail := string(p[len(p)-n:])
+	// Keep a few bytes before the cut so TailString can distinguish
+	// a split UTF-8 rune from a complete GBK character.
+	start := max(0, len(p)-n)
+	tail := string(p[max(0, start-(utf8.UTFMax-1)):])
 	b.mu.Unlock()
-	// 与 Write 的截断同理：起点对齐到 UTF-8 字符边界，避免流式预览把多字节
-	// 字符切开后 decodeConsoleOutput 误判整段为 GBK。规则与其它截尾点同源
-	// （service.AlignRuneStart）：只对 UTF-8 文本前移，GBK/二进制原样保留。
-	return service.AlignRuneStart(tail)
+	return service.TailString(tail, n)
 }
-
-// alignRuneStart 是 service.AlignRuneStart 的包内入口：orch_services.go 的
-// 截尾点所在函数里，局部变量名 service 会遮蔽同名包，统一从这里取。
-func alignRuneStart(tail string) string { return service.AlignRuneStart(tail) }
 
 // ── Path / content-hash thin wrappers ────────────────────────
 

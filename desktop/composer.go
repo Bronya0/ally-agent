@@ -31,12 +31,28 @@ const (
 	modelMenuChrome    = 300
 )
 
+// homeComposer deliberately ignores drafts, attachment loading, and input/menu
+// focus. Only posted history or an active run leaves the centered start view.
+func (t *conversation) homeComposer() bool {
+	state := t.activityValue().Get()
+	return !state.busy && !state.compact && state.retry == nil && t.chatTimeline().Empty()
+}
+
+const (
+	homeComposerWidth     float32 = 760
+	homeComposerMinHeight float32 = 112
+	homeComposerMaxHeight float32 = 276
+	homeComposerRadius    float32 = 14
+)
+
 // composer is the input area: menus, attachments, run status, the editor and
 // the info bar with model, reasoning, workspace and context controls.
 func (a *desktop) composer(t *conversation) {
 	c := ui.Current()
 	st := t.uiState()
 	p := a.currentPalette()
+	home := ui.NewMemo(t.homeComposer)
+	windowSize := c.Size()
 	box := ui.Column().Key("composer").Style(style.NoShrink(true), style.Gap(gapInline)).Style(style.Padding(6, 20, 8))
 	box.Children(func() {
 		activity := t.activityValue()
@@ -64,33 +80,82 @@ func (a *desktop) composer(t *conversation) {
 			a.viewRegion("voice-status", a.voiceStatusRow)
 		}
 
-		ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End)).Children(func() {
-
-			draft := t.draftValue()
-			input := ui.TextAreaBase(draft).Placeholder(locales.Text(composerHint)).Lines(1, 24)
-			input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).
-				Style(style.MinHeight(58), style.MaxHeight(576), style.Padding(ui.Untrack(c.Theme).Space(1.5), ui.Untrack(c.Theme).Space(2.5)), style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Radius(radiusControl), style.Background(p.bg), style.Grow(1), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Focused(style.BorderColor(p.line.Mix(p.accent, 0.35))), uikit.ColorTransition()).Disabled(a.closing)
-			over := ui.NewSignal(false)
-			input.OnFileDrop(func(paths []string) { a.dropAttachments(t, paths) }).OnFileDragOver(over.Set).
-				Style(style.Dynamic(func() style.Attr {
-					if over.Get() {
-						return style.BorderColor(p.accent)
-					}
-					return style.Attr{}
-				}))
-			if st.caretChange == nil {
-				st.caretChange = ui.NewSignal(uint64(0))
+		var input *ui.TextAreaElement
+		card := ui.Column().Key("composer-card").Style(style.Gap(gapInline), uikit.ColorTransition(), style.Dynamic(func() style.Attr {
+			if home.Get() {
+				return style.Of(style.Padding(0, gapInline, gapInline), style.Radius(homeComposerRadius),
+					style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+					style.FocusWithin(style.BorderColor(p.line.Mix(p.accent, 0.32))))
 			}
-			ui.Watch(st.caretChange.Get, func(_, _ uint64) {
-				if st.RestoreCaret {
-					input.SetTextSelection(st.DraftCaret, st.DraftCaret)
-					st.RestoreCaret = false
+			return style.Attr{}
+		}))
+		cardSize := card.Size()
+		card.Children(func() {
+			ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End)).Children(func() {
+				draft := t.draftValue()
+				input = ui.TextAreaBase(draft).Placeholder(locales.Text(composerHint)).Lines(1, 24)
+				input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).
+					Style(style.Padding(ui.Untrack(c.Theme).Space(1.5), ui.Untrack(c.Theme).Space(2.5)),
+						style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Grow(1), uikit.ColorTransition(),
+						style.Dynamic(func() style.Attr {
+							if home.Get() {
+								return style.Of(style.MinHeight(homeComposerMinHeight),
+									style.MaxHeight(max(homeComposerMinHeight, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))),
+									style.Padding(gapSection, padCard), style.Background(style.Transparent), style.BorderWidth(0))
+							}
+							return style.Of(style.MinHeight(58), style.MaxHeight(576), style.Radius(radiusControl), style.Background(p.bg),
+								style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Focused(style.BorderColor(p.line.Mix(p.accent, 0.35))))
+						})).Disabled(a.closing)
+				over := ui.NewSignal(false)
+				input.OnFileDrop(func(paths []string) { a.dropAttachments(t, paths) }).OnFileDragOver(over.Set).
+					Style(style.Dynamic(func() style.Attr {
+						if over.Get() {
+							return style.Of(style.BorderWidth(1), style.BorderColor(p.accent))
+						}
+						return style.Attr{}
+					}))
+				if st.caretChange == nil {
+					st.caretChange = ui.NewSignal(uint64(0))
 				}
+				ui.Watch(st.caretChange.Get, func(_, _ uint64) {
+					if st.RestoreCaret {
+						input.SetTextSelection(st.DraftCaret, st.DraftCaret)
+						st.RestoreCaret = false
+					}
+				})
+				a.composerKeys(t, input)
 			})
-			a.composerKeys(t, input)
+			ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
+			a.composerInfoBar(t, home.Get)
+			ui.Show(home.Get, func() {
+				const avatarSize float32 = 128
+				// Keep the mascot large in a normal chat pane. It only scales
+				// down in a narrow split, without moving the card or text.
+				a.welcomeAvatar(avatarSize).Style(style.Position(style.Absolute), style.Left(padCard),
+					style.Dynamic(func() style.Attr {
+						size := avatarSize
+						if width := cardSize.Get().Width; width > 0 {
+							size = min(avatarSize, max(48, width*0.24))
+						}
+						return style.Of(style.Width(size), style.Height(size), style.Top(8-size))
+					}))
+			})
 		})
-		ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
-		a.composerInfoBar(t)
+		if a.core != nil && t.Workspace != "" {
+			ui.Show(home.Get, func() {
+				// The editable card only follows its own height. Loading or
+				// hiding suggestions doesn't change where the user is typing.
+				ui.Column().Key("composer-opening-prompts").Style(style.Position(style.Absolute),
+					style.Top(style.Percent(100)), style.Left(20), style.Right(20)).Children(func() {
+					a.workspacePrompts(t, a.core.WorkspaceOpeningSuggestions, func(text string) {
+						// IME preedit can still be live while the bound draft is empty.
+						if input != nil && !input.Composing() && a.send(t, text) {
+							a.focusValue().Set(t.ID)
+						}
+					})
+				})
+			})
+		}
 	})
 	a.sessionsMenu(t, box)
 	a.commandMenu(t, box)
@@ -927,24 +992,39 @@ func (a *desktop) retryBanner(info *retryInfo) {
 	}
 }
 
-func (a *desktop) composerInfoBar(t *conversation) {
+func (a *desktop) composerInfoBar(t *conversation, home func() bool) {
 	// Keep the footer's slot while stats update or the transcript fills the
 	// window. Only its contents are rebuilt, not the row itself.
-	ui.Row().Key("composer-footer").Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(26),
-		style.NoShrink(true), style.Gap(2), style.Align(style.Center)).Children(func() {
-		ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBarItems(t) })
+	footer := ui.Row().Key("composer-footer").Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(26),
+		style.NoShrink(true), style.Gap(2), style.Align(style.Center))
+	size := footer.Size()
+	width := func() float32 { return size.Get().Width }
+	footer.Style(style.Dynamic(func() style.Attr {
+		// The model label is flexible; reserve a second row only for splits
+		// too narrow to show the fixed controls and stats side by side.
+		if w := width(); home() && w > 0 && w < 580 {
+			return style.Of(style.Wrap(true), style.GapY(gapTight))
+		}
+		return style.Attr{}
+	})).Children(func() {
+		ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBarItems(t, home, width) })
 		a.contextUsage(t)
 	})
 }
 
-func (a *desktop) composerInfoBarItems(t *conversation) {
+func (a *desktop) composerInfoBarItems(t *conversation, home func() bool, width func() float32) {
 	p := a.currentPalette()
 	addButton("composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
 
 	iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
 		a.toggleSessionsMenu(t)
 	}).KeepFocus().Style(style.TextColor(p.muted))
-	a.modelSelector(t)
+	a.modelSelector(t).Style(style.Dynamic(func() style.Attr {
+		if home() {
+			return style.MaxWidth(min(176, max(96, width()*0.24)))
+		}
+		return style.Attr{}
+	}))
 	a.reasoningSelector(t)
 	a.workspaceButton(t)
 	a.extraRootsButton(t)
@@ -969,7 +1049,7 @@ func (a *desktop) composerInfoBarItems(t *conversation) {
 	a.gitButton(t)
 }
 
-func (a *desktop) modelSelector(t *conversation) {
+func (a *desktop) modelSelector(t *conversation) ui.Element {
 	type selection struct{ main, child string }
 	selectionNow := func() selection {
 		m := selection{main: a.modelLabelWithSource(t.Model, t.ModelRef)}
@@ -981,10 +1061,10 @@ func (a *desktop) modelSelector(t *conversation) {
 	}
 	current := ui.NewSignal(selectionNow())
 	refresh := func() { current.Set(selectionNow()) }
-	uikit.MenuButtonSignal(nil, uikit.MenuOptions{Width: 340, MaxHeight: modelMenuMaxHeight, NoScroll: true}, func(b ui.Element) {
+	return uikit.MenuButtonSignal(nil, uikit.MenuOptions{Width: 340, MaxHeight: modelMenuMaxHeight, NoScroll: true}, func(b ui.Element) {
 		ink := a.secondaryInk()
 		label := func() string { return short(current.Get().main, 34) }
-		b.Label(label).Disabled(t.Busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
+		b.Label(func() string { return current.Get().main }).Disabled(t.Busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
 			style.TextColor(ink), style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)), style.Cursor(style.CursorPointer)).Children(func() {
 			ui.Text(label).Style(style.FontSize(fsBody), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).Unselectable()
 			ui.Show(func() bool { return current.Get().child != "" }, func() {
@@ -996,7 +1076,7 @@ func (a *desktop) modelSelector(t *conversation) {
 		}
 		uikit.Tooltip(b, func() string {
 			m := current.Get()
-			tip := locales.Text("切换模型")
+			tip := locales.Text("切换模型") + " · " + m.main
 			if m.child != "" {
 				tip = locales.Text("主代理") + " · " + m.main + "\n" + locales.Text("子代理") + " · " + m.child
 			}

@@ -141,15 +141,13 @@ func (a *desktop) rail() {
 		})
 		return
 	}
-	a.railBody(&a.prefs.RailWidth)
+	a.railBody()
 }
 
-func (a *desktop) railBody(width *float32) {
+func (a *desktop) railBody() {
 	p := a.currentPalette()
-	// The split this rail sits in draws the line between it and the page, so the rail
-	// adds none of its own: two borders side by side read as one thick rule.
-
-	rail := ui.Column().Style(style.Width(*width), style.Height(style.Fill), style.NoShrink(true), style.Background(p.chromeColor()), style.Padding(4, 6), style.Gap(railModeGap))
+	// Split owns the width and separator, including while the rail is resized.
+	rail := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.NoShrink(true), style.Background(p.chromeColor()), style.Padding(4, 6), style.Gap(railModeGap))
 	rail.Children(func() {
 		a.railModes(true)
 		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Gap(gapInline)).Children(func() {
@@ -838,7 +836,7 @@ func (a *desktop) workspaceSessionEntries(workspace string) []backend.SessionInd
 	return a.wsSessionMemo.get(workspaceSessionKey{a.sessRev, workspace}, func(key workspaceSessionKey) []backend.SessionIndexEntry {
 		var entries []backend.SessionIndexEntry
 		for _, entry := range a.sessions {
-			if key.workspace == "" || strings.EqualFold(entry.Workspace, key.workspace) {
+			if key.workspace == "" || sameWorkspace(entry.Workspace, key.workspace) {
 				entries = append(entries, entry)
 			}
 		}

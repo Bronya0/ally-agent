@@ -682,3 +682,24 @@ func TestDiscoverRejectsDirNameCaseMismatch(t *testing.T) {
 		t.Fatalf("错误里要说清该改成什么名字：%q", installed[0].LoadError)
 	}
 }
+
+func TestWrappedPluginWithMacArchiveMetadata(t *testing.T) {
+	files := map[string]string{
+		"demo/plugin.json":         manifestJSON("demo", "index.js"),
+		"demo/index.js":            "export {}",
+		"__MACOSX/demo/._index.js": "AppleDouble",
+		"__MACOSX/._demo":          "folder metadata",
+		".DS_Store":                "Finder",
+	}
+	archive := filepath.Join(t.TempDir(), "demo.zip")
+	writeZipFile(t, archive, files)
+	info, err := InspectPackage(archive)
+	if err != nil || info.Prefix != "demo" || info.Manifest.ID != "demo" || len(info.Files) != len(files) {
+		t.Fatalf("Finder metadata must count towards package limits but not obscure the plugin folder: %+v, %v", info, err)
+	}
+	files["__MACOSX/another/index.js"] = "export {}"
+	writeZipFile(t, archive, files)
+	if _, err := InspectPackage(archive); err == nil {
+		t.Fatal("an extra top-level folder with ordinary files is not metadata")
+	}
+}

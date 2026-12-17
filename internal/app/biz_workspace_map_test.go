@@ -14,7 +14,28 @@ import (
 	goruntime "runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestWorkspaceMapCacheRetiresExpiredRoots(t *testing.T) {
+	a := &App{workspaceCaches: newWorkspaceCacheHolder()}
+	cold, warm, next := t.TempDir(), t.TempDir(), t.TempDir()
+	cache := a.workspaceCaches.mapCache
+	now := time.Now()
+	cache[workspaceMapCacheKey(cold)] = workspaceMapCacheEntry{content: "expired", generatedAt: now.Add(-workspaceMapTTL)}
+	cache[workspaceMapCacheKey(warm)] = workspaceMapCacheEntry{content: "warm", generatedAt: now}
+
+	a.workspaceMapContext(ConfigState{Workspace: next})
+	if _, ok := cache[workspaceMapCacheKey(cold)]; ok {
+		t.Fatal("expired map retained when caching another workspace")
+	}
+	if _, ok := cache[workspaceMapCacheKey(next)]; !ok {
+		t.Fatal("new workspace was not cached")
+	}
+	if got := a.workspaceMapContext(ConfigState{Workspace: warm}); got != "warm" {
+		t.Fatalf("warm map changed: %q", got)
+	}
+}
 
 // TestListFilesSkipsIgnoredByDefault 验证模型侧默认行为（includeIgnored=false）：
 // node_modules（硬编码兜底）与 .gitignore 命中路径被整棵跳过，正常源码保留；

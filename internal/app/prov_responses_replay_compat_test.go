@@ -226,3 +226,117 @@ func TestResponsesReplayCompatFinalWireIDs(t *testing.T) {
 		t.Fatalf("missing paired calls: %v", input)
 	}
 }
+
+func TestResponsesTerminalMixedRefusalAndText(t *testing.T) {
+	cfg := protocolConfig("https://mock.invalid/v1", apiFormatOpenAIResponses)
+	body := buildOpenAIResponsesRequest(cfg, cfg.Model, nil, nil, nil)
+	const parts = `[{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"refusal","refusal":"No. "},{"type":"output_text","text":"Other"}]}]`
+	for _, tc := range []struct{ name, kind, aggregate, delta, prefix, want string }{
+		{"terminal only", "response.completed", "", "", "", "No. Other"},
+		{"partial delta", "response.incomplete", "Other", "response.refusal.delta", "No", "No. Other"},
+		{"complete delta", "response.completed", "Other", "response.refusal.delta", "No. Other", "No. Other"},
+		{"gateway aggregate", "response.completed", "alternate", "", "", "alternate"},
+		{"text only before completion", "response.completed", "Other", "response.output_text.delta", "Ot", "Other"},
+		{"text only before incomplete", "response.incomplete", "", "response.output_text.delta", "Ot", "Other"},
+		{"divergent delta unchanged", "response.completed", "Other", "response.output_text.delta", "Different", "Different"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &App{reasoningStash: newReasoningStash()}
+			wire := ""
+			if tc.prefix != "" {
+				wire = responsesSSEEvent(`{"type":"` + tc.delta + `","delta":"` + tc.prefix + `"}`)
+			}
+			wire += responsesSSEEvent(`{"type":"` + tc.kind + `","response":{"output_text":"` + tc.aggregate + `","output":` + parts + `}}`)
+			var shown strings.Builder
+			r, _, err := a.consumeOpenAIResponsesStream(cfg, body, auditStream(wire, false), func(e modelStreamEvent) { shown.WriteString(e.ContentDelta) })
+			if err != nil || r == nil || r.Content != tc.want || shown.String() != tc.want {
+				t.Fatalf("shown %q, expected %q; result=%+v, err=%v", shown.String(), tc.want, r, err)
+			}
+		})
+	}
+}
+
+func TestResponsesTerminalReindexesOnlyExactCalls(t *testing.T) {
+	cfg := protocolConfig("https://mock.invalid/v1", apiFormatOpenAIResponses)
+	body := buildOpenAIResponsesRequest(cfg, cfg.Model, nil, nil, nil)
+	const first = `{"type":"function_call","call_id":"a","name":"calculate","arguments":"{\"expression\":\"1\"}"}`
+	const namedFirst = `{"type":"function_call","id":"fc_a","call_id":"a","name":"calculate","arguments":"{\"expression\":\"1\"}"}`
+	const second = `{"type":"function_call","call_id":"b","name":"calculate","arguments":"{\"expression\":\"2\"}"}`
+	const named = `{"type":"function_call","id":"fc_b","call_id":"b","name":"calculate","arguments":"{\"expression\":\"2\"}"}`
+	const conflict = `{"type":"function_call","id":"fc_other","call_id":"b","name":"calculate","arguments":"{\"expression\":\"2\"}"}`
+	const different = `{"type":"function_call","call_id":"a","name":"calculate","arguments":"{\"expression\":\"3\"}"}`
+	// The terminal array compacts sparse indexes. Live execution stays in
+	// declaration order while native replay follows the provider's final order.
+	for _, tc := range []struct{ name, first, streamed, final string }{
+		{"no item ids", first, second, second},
+		{"late item id", first, second, named},
+		{"mixed item ids", first, named, named},
+		{"omitted terminal ids", namedFirst, named, second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &App{reasoningStash: newReasoningStash()}
+			wire := responsesSSEEvent(`{"type":"response.output_item.done","output_index":2,"item":` + tc.first + `}`)
+			wire += responsesSSEEvent(`{"type":"response.output_item.done","output_index":3,"item":` + tc.streamed + `}`)
+			wire += nativeReply([]json.RawMessage{json.RawMessage(tc.final), json.RawMessage(first)})
+			r, _, err := a.consumeOpenAIResponsesStream(cfg, body, auditStream(wire, false), func(e modelStreamEvent) {
+				for i, c := range e.ToolCalls {
+					if i > 1 || c.ID != []string{"a", "b"}[i] {
+						t.Fatalf("live call changed: %+v", e.ToolCalls)
+					}
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := prepareToolCallsForExecution(r.ToolCalls)
+			if len(calls) != 2 || calls[0].ID != "a" || calls[1].ID != "b" {
+				t.Fatalf("prepared calls: %+v", calls)
+			}
+			a.captureResponsesOutput(cfg, cfg.Model, nil, r)
+			m := openai.ChatCompletionMessage{Role: "assistant", ToolCalls: calls}
+			output := a.reasoningStash.get(reasoningReplayKey(cfg, cfg.Model)).nativeResponses(0, m)
+			if len(output) != 2 || !reflect.DeepEqual(marshalResponsesRequest(t, output[0]), marshalResponsesRequest(t, json.RawMessage(tc.final))) ||
+				!reflect.DeepEqual(marshalResponsesRequest(t, output[1]), marshalResponsesRequest(t, json.RawMessage(first))) {
+				t.Fatalf("replay: %s", output)
+			}
+		})
+	}
+	// A reused call_id alone cannot prove a retransmission. In particular,
+	// a different, nonempty item ID remains a distinct call.
+	start := responsesSSEEvent(`{"type":"response.output_item.done","output_index":1,"item":` + first + `}`)
+	for _, tc := range []struct {
+		more  string
+		items []json.RawMessage
+		want  int
+	}{
+		{"", []json.RawMessage{json.RawMessage(different)}, 2},
+		{"", []json.RawMessage{json.RawMessage(first), json.RawMessage(first)}, 2},
+		{responsesSSEEvent(`{"type":"response.output_item.done","output_index":3,"item":` + named + `}`), []json.RawMessage{json.RawMessage(conflict), json.RawMessage(first)}, 3},
+	} {
+		a := &App{reasoningStash: newReasoningStash()}
+		r, _, err := a.consumeOpenAIResponsesStream(cfg, body, auditStream(start+tc.more+nativeReply(tc.items), false), nil)
+		if err != nil || len(r.ToolCalls) != tc.want || r.ToolCalls[0].ID == r.ToolCalls[1].ID {
+			t.Fatalf("different or repeated declarations were merged: %+v, %v", r, err)
+		}
+	}
+}
+
+func TestResponsesBlankDoneDoesNotEraseArguments(t *testing.T) {
+	cfg := protocolConfig("https://mock.invalid/v1", apiFormatOpenAIResponses)
+	body := buildOpenAIResponsesRequest(cfg, cfg.Model, nil, nil, nil)
+	a := &App{reasoningStash: newReasoningStash()}
+	wire := responsesSSEEvent(`{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"calculate"}}`)
+	wire += responsesSSEEvent(`{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":0,"delta":"{\"expression\":\"2+2\"}"}`)
+	wire += responsesSSEEvent(`{"type":"response.function_call_arguments.done","item_id":"fc_1","output_index":0,"arguments":" \t\n"}`)
+	wire += responsesSSEEvent(`{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"calculate"}}`)
+	wire += responsesSSEEvent(`{"type":"response.completed","response":{}}`)
+	r, _, err := a.consumeOpenAIResponsesStream(cfg, body, auditStream(wire, false), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"expression":"2+2"}`
+	calls := prepareToolCallsForExecution(r.ToolCalls)
+	if len(calls) != 1 || calls[0].Function.Arguments != want || len(r.responsesOutput) != 1 || marshalResponsesRequest(t, r.responsesOutput[0])["arguments"] != want {
+		t.Fatalf("lost arguments: execution=%+v, native=%s", calls, r.responsesOutput)
+	}
+}

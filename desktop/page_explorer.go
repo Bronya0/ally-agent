@@ -21,7 +21,7 @@ import (
 )
 
 func fileParent(path string) string {
-	return strings.Trim(strings.ReplaceAll(filepath.ToSlash(filepath.Dir(path)), "\\", "/"), "/")
+	return strings.Trim(filepath.ToSlash(filepath.Dir(path)), "/")
 }
 
 func normalizeExplorerPath(path string) string {
@@ -33,7 +33,7 @@ func normalizeExplorerPath(path string) string {
 // preview. Only then does the editor own the find shortcut: every preview kind
 // draws its own view and the editor's bar would be built behind it.
 func editorShown(file *workspaceFile) bool {
-	return file != nil && file.PreviewPath == "" && file.PreviewHTML == "" && file.Document == nil && workspaceFileKindForPath(file.Path) != workspaceFileDocument && !file.MarkupPreview
+	return file != nil && file.PreviewError == "" && file.PreviewPath == "" && file.PreviewHTML == "" && !workspaceFileKindForPath(file.Path).isOfficeDocument() && !file.MarkupPreview
 }
 
 const fileEditorToolbarHeight = 34
@@ -45,8 +45,15 @@ const editorTabStripHeight = 36
 // embedded preview slot. Markdown draws in the window, so several panes can show
 // their own without competing for it.
 func fileNeedsWebView(file *workspaceFile) bool {
-	if file == nil || workspaceFileKindForPath(file.Path) == workspaceFileMarkdown {
+	if file == nil {
 		return false
+	}
+	kind := workspaceFileKindForPath(file.Path)
+	if kind == workspaceFileMarkdown {
+		return false
+	}
+	if kind.isOfficeDocument() {
+		return true
 	}
 	return file.PreviewPath != "" || file.PreviewHTML != "" || file.MarkupPreview
 }
@@ -90,7 +97,7 @@ func (a *desktop) editorGroupView(root string, group int) {
 		// One region per pane: a document switch rebuilds this pane only, so the
 		// other panes keep their mounted previews.
 		a.viewRegion(editorGroupRegion(root, group), func() {
-			strip := a.tabStripOf(fmt.Sprintf("editor-documents-%s-%d", workspaceKey(root), group))
+			strip := &pane.strip
 			if pane.TabBounds == nil {
 				pane.TabBounds = map[string]func() ui.Rect{}
 			}
@@ -201,6 +208,10 @@ func (a *desktop) editorGroupView(root string, group int) {
 										drag := state.PaneDrag
 										state.PaneDrag = editorPaneDrag{}
 										notifyEditorPaneDragChanged(state)
+										// A blur cancels the gesture even over a valid target.
+										if ev.Kind == ui.PointerCancel {
+											break
+										}
 										if drag.Drop {
 											a.dockEditorTabToEdge(root, drag.Source, drag.FilePath, drag.Direction)
 										} else if drag.Merge {
@@ -271,7 +282,7 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 			if kind.hasMediaPlayer() {
 				a.workspaceMediaToolbar(file, root, group)
 			}
-			if kind.hasMarkupToggle() {
+			if kind.hasMarkupToggle() && !file.loadFailed {
 				label := locales.Text("预览")
 				if file.MarkupPreview {
 					label = locales.Text("编辑源码")
@@ -285,15 +296,7 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 				})
 			}
 			flat(locales.Text("刷新")).Key(toolbarKey + "-refresh").Disabled(file.Saving.Get).OnClick(func() {
-				if !a.workspaceFileCurrent(root, file) || file.Editor == nil || file.Editor.Buffer == nil {
-					return
-				}
-				reload := func(discardConfirmed bool) { a.loadWorkspaceFile(root, file.Path, file, discardConfirmed, group) }
-				if file.Editor.Buffer.Modified() {
-					a.confirmDiscardFile(root, file, func() { reload(true) })
-				} else {
-					reload(false)
-				}
+				a.refreshWorkspaceFile(root, file, group)
 			})
 			busyButtonWhen(locales.Text("保存"), btnSecondary, file.Saving.Get, func() bool {
 				return kind.isPreviewOnly() || !file.modified()
@@ -322,10 +325,11 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 							if !a.workspaceFileCurrent(root, file) {
 								return
 							}
-							file.PreviewError = ""
-							if kind == workspaceFileDocument {
-								a.loadWorkspaceFile(root, file.Path, file, false, group)
+							if file.loadFailed || kind.isOfficeDocument() {
+								a.refreshWorkspaceFile(root, file, group)
+								return
 							}
+							file.PreviewError = ""
 							a.touchUI(editorGroupRegion(root, group))
 						})
 						flat(locales.Text("用系统应用打开")).Key(toolbarKey + "-preview-system-open").OnClick(func() {
@@ -362,16 +366,12 @@ func (a *desktop) fileTree() {
 	}
 	p := a.currentPalette()
 	ink := p.muted.Mix(p.text, 0.25)
-	width := a.prefs.TreeWidth
-	if width < 150 || width > 600 {
-		width = 270
-	}
 	// Unselectable keeps the window-wide selectable text layer from claiming
 	// right-clicks: without it every secondary click opens the root text menu
 	// and neither a row menu nor the blank-area menu ever sees RightClicked.
-	// MyGo Split owns the separator; a left border here doubles its width.
-
-	ui.Column().Style(s.Width(width), s.Height(s.Fill), s.NoShrink(true), s.Background(colChrome(a))).Unselectable().Children(func() {
+	// Split owns the width and separator. A fixed width here would leave the
+	// toolbar outside the pane when the user drags the divider inwards.
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.NoShrink(true), s.Background(colChrome(a))).Unselectable().Children(func() {
 
 		services := c
 		ui.Shortcut( // TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
@@ -384,11 +384,16 @@ func (a *desktop) fileTree() {
 			uikit.IconButton("explorer-refresh", locales.Text("刷新"), iconImage("refresh"), 22, uikit.IconQuiet, func() { a.searchFiles(a.filesF.Search.Input) }, ink)
 			if t := a.current(); t != nil {
 				state := a.editorState(t.Workspace)
-				label := locales.Text("会话与编辑器并排")
-				if state.ChatVisible && !state.ChatOnly {
-					label = locales.Text("只显示编辑器")
-				}
-				uikit.IconButton("editor-layout-toggle-"+workspaceKey(t.Workspace), label, iconImage("grid"), 22, uikit.IconQuiet, func() { a.cycleExplorerLayout(t.Workspace) }, ink)
+				ui.DynamicOn(func() bool {
+					a.watchEditorSelection()
+					return state.ChatVisible && !state.ChatOnly
+				}, func(editorOnlyNext bool) {
+					label := locales.Text("会话与编辑器并排")
+					if editorOnlyNext {
+						label = locales.Text("只显示编辑器")
+					}
+					uikit.IconButton("editor-layout-toggle-"+workspaceKey(t.Workspace), label, iconImage("grid"), 22, uikit.IconQuiet, func() { a.cycleExplorerLayout(t.Workspace) }, ink)
+				})
 			}
 			uikit.IconButton("explorer-close", locales.Text("关闭文件栏"), iconImage("close"), 22, uikit.IconQuiet, func() { a.setExplorerOpen(false) }, ink)
 		})
@@ -506,7 +511,7 @@ type fileTreeEntry struct {
 }
 
 func newFileTreeEntry(entry backend.FileEntry) fileTreeEntry {
-	path := strings.ReplaceAll(entry.Path, "\\", "/")
+	path := filepath.ToSlash(entry.Path)
 	name := entry.Name
 	if name == "" {
 		name = filepath.Base(path)
@@ -956,6 +961,7 @@ func (a *desktop) deleteFileEntry(entry backend.FileEntry) {
 // Async file operations belong to their captured workspace even if another tab
 // is active when they finish. A renamed directory also invalidates descendants.
 func (a *desktop) explorerPathChanged(workspace, path string) {
+	a.cancelEditorLoadsUnder(workspace, path)
 	var affected []*workspaceFile
 	for _, file := range a.editorDocuments(workspace) {
 		if workspacePathContains(path, file.Path) {
@@ -1045,7 +1051,7 @@ func (a *desktop) applyFileTreeEntries(parent string, entries []backend.FileEntr
 		// An unchanged parent can still contain a changed, expanded subdirectory.
 		for _, entry := range entries {
 			if entry.Dir {
-				path := strings.ReplaceAll(entry.Path, "\\", "/")
+				path := filepath.ToSlash(entry.Path)
 				if a.fileBranchOpen(path) {
 					a.loadFolderChildren(path)
 				}
@@ -1060,7 +1066,7 @@ func (a *desktop) applyFileTreeEntries(parent string, entries []backend.FileEntr
 	dirs := map[string]bool{}
 	for _, entry := range entries {
 		if entry.Dir {
-			dirs[strings.ReplaceAll(entry.Path, "\\", "/")] = true
+			dirs[filepath.ToSlash(entry.Path)] = true
 		}
 	}
 	removed := func(path string) bool {
@@ -1138,6 +1144,15 @@ type explorerFolderRead struct {
 	epoch int
 }
 
+// The listing API treats blank input as the workspace root. Keep the tree key
+// verbatim and only disambiguate an actual whitespace-only directory at the call.
+func explorerFolderListPath(path string) string {
+	if path != "" && strings.TrimSpace(path) == "" {
+		return "./" + path
+	}
+	return path
+}
+
 // loadFolderChildren lists one directory into fileChildren.
 func (a *desktop) loadFolderChildren(path string, manual ...bool) {
 	if a.core == nil || a.fileLoading[path] != nil || a.filesF.Search.Query != "" {
@@ -1154,7 +1169,7 @@ func (a *desktop) loadFolderChildren(path string, manual ...bool) {
 	a.fileLoading[path] = read
 	root := t.Workspace
 	go func() {
-		result, err := a.core.ListFiles(backend.ListFilesRequest{Workspace: root, Path: path, MaxDepth: 1, Limit: 1000, IncludeHidden: true, IncludeIgnored: true})
+		result, err := a.core.ListFiles(backend.ListFilesRequest{Workspace: root, Path: explorerFolderListPath(path), MaxDepth: 1, Limit: 1000, IncludeHidden: true, IncludeIgnored: true})
 		a.win.Update(func() {
 			a.finishFolderChildren(path, read, result, err, len(manual) > 0 && manual[0])
 		})
@@ -1303,6 +1318,8 @@ func (a *desktop) closeFileInfo() {
 	a.filesF.InfoBusy = false
 	a.filesF.InfoError = ""
 	a.filesF.Info = backend.WorkspaceFileInfo{}
+	// Escape and outside clicks have already changed InfoOpen at this point.
+	a.resumeWorkspaceFilePreview()
 }
 
 func (a *desktop) loadFileInfo(details bool) {
@@ -1545,9 +1562,20 @@ func (a *desktop) gitDiffContent() {
 	})
 }
 
-func (a *desktop) gitDiffFile(files []backend.GitDiffFile, path string) {
-	for _, file := range files {
-		if path == "" || strings.ReplaceAll(file.Path, "\\", "/") != path {
+// ParseStatusZ sorts by path, keeping the tracked change before its possible
+// untracked replacement. Give that second row its own key without changing
+// a unique file's selection on refresh when it moves in or out of the index.
+func gitDiffFileKey(files []backend.GitDiffFile, index int) string {
+	path := files[index].Path
+	if index > 0 && files[index-1].Path == path {
+		return "replacement:" + path
+	}
+	return "file:" + path
+}
+
+func (a *desktop) gitDiffFile(files []backend.GitDiffFile, key string) {
+	for i, file := range files {
+		if gitDiffFileKey(files, i) != key {
 			continue
 		}
 		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(gapInline)).Children(func() {
@@ -1600,10 +1628,17 @@ type gitTreeNode struct {
 func buildGitTree(files []backend.GitDiffFile) []*gitTreeNode {
 	root := &gitTreeNode{index: -1}
 	for index, file := range files {
-		parts := strings.Split(strings.ReplaceAll(file.Path, "\\", "/"), "/")
+		parts := strings.Split(filepath.ToSlash(file.Path), "/")
 		node := root
 		for n, name := range parts {
-			path := strings.Join(parts[:n+1], "/")
+			// A deleted file and a new folder can have the same name.
+			if n == len(parts)-1 {
+				node.children = append(node.children, &gitTreeNode{
+					name: name, path: gitDiffFileKey(files, index), index: index, status: gitStatusLetter(file.Status),
+				})
+				break
+			}
+			path := "dir:" + strings.Join(parts[:n+1], "/")
 			var child *gitTreeNode
 			for _, existing := range node.children {
 				if existing.path == path {
@@ -1614,10 +1649,6 @@ func buildGitTree(files []backend.GitDiffFile) []*gitTreeNode {
 			if child == nil {
 				child = &gitTreeNode{name: name, path: path, index: -1}
 				node.children = append(node.children, child)
-			}
-			if n == len(parts)-1 {
-				child.index = index
-				child.status = gitStatusLetter(file.Status)
 			}
 			node = child
 		}

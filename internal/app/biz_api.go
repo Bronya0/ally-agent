@@ -22,6 +22,7 @@ package app
 //     也会释放端口，双保险。
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -40,6 +41,7 @@ import (
 	"sync"
 	"time"
 
+	"ally-dev/internal/tools/pathutil"
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -89,21 +91,27 @@ func apiSettingsPath() string {
 	return filepath.Join(appDataDir(), "api.json")
 }
 
-func loadApiSettings() apiSettings {
+func loadApiSettings() (apiSettings, error) {
 	settings := apiSettings{Port: apiDefaultPort}
-	data, err := os.ReadFile(apiSettingsPath())
+	path := apiSettingsPath()
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return settings
-	}
-	var saved apiSettings
-	if json.Unmarshal(data, &saved) == nil {
-		if saved.Port != 0 {
-			settings.Port = saved.Port
+		if errors.Is(err, os.ErrNotExist) {
+			// A dangling link is not a missing settings file: do not replace it.
+			if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
+				return settings, nil
+			}
 		}
-		settings.Token = strings.TrimSpace(saved.Token)
-		settings.Enabled = saved.Enabled
+		return apiSettings{}, fmt.Errorf("read API settings %s: %w", path, err)
 	}
-	return settings
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &settings); err != nil {
+		return apiSettings{}, fmt.Errorf("parse API settings %s: %w", path, err)
+	}
+	if settings.Port == 0 {
+		settings.Port = apiDefaultPort
+	}
+	settings.Token = strings.TrimSpace(settings.Token)
+	return settings, nil
 }
 
 func saveApiSettings(settings apiSettings) error {
@@ -142,21 +150,28 @@ func generateApiToken() (string, error) {
 
 // GetApiServiceState 返回当前服务状态与设置，供设置页渲染。
 func (a *App) GetApiServiceState() (ApiServiceState, error) {
-	settings := loadApiSettings()
-	state := ApiServiceState{
-		Port:  normalizeApiPort(settings.Port),
-		Token: settings.Token,
+	if state := runningApiServiceState(); state.Enabled {
+		return state, nil
 	}
+	settings, err := loadApiSettings()
+	if err != nil {
+		return ApiServiceState{}, err
+	}
+	return describeApiService(normalizeApiPort(settings.Port), settings.Token, false), nil
+}
+
+func runningApiServiceState() ApiServiceState {
 	apiSvc.mu.Lock()
-	state.Enabled = apiSvc.running
+	defer apiSvc.mu.Unlock()
 	if apiSvc.running {
-		state.Port = apiSvc.port
-		state.Token = apiSvc.token
+		return describeApiService(apiSvc.port, apiSvc.token, true)
 	}
-	apiSvc.mu.Unlock()
-	state.Addr = fmt.Sprintf("127.0.0.1:%d", state.Port)
-	state.BaseURL = fmt.Sprintf("http://127.0.0.1:%d", state.Port)
-	return state, nil
+	return ApiServiceState{}
+}
+
+func describeApiService(port int, token string, enabled bool) ApiServiceState {
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	return ApiServiceState{Enabled: enabled, Port: port, Token: token, Addr: addr, BaseURL: "http://" + addr}
 }
 
 // SaveApiSettings 持久化端口与 token；token 留空自动生成并落盘。服务若在
@@ -164,7 +179,10 @@ func (a *App) GetApiServiceState() (ApiServiceState, error) {
 func (a *App) SaveApiSettings(req ApiSettingsRequest) (ApiServiceState, error) {
 	apiSvc.opMu.Lock()
 	defer apiSvc.opMu.Unlock()
-	settings := loadApiSettings()
+	settings, err := loadApiSettings()
+	if err != nil {
+		return ApiServiceState{}, err
+	}
 	previous := settings
 	settings.Port = normalizeApiPort(req.Port)
 	settings.Token = strings.TrimSpace(req.Token)
@@ -196,19 +214,31 @@ func (a *App) SaveApiSettings(req ApiSettingsRequest) (ApiServiceState, error) {
 func (a *App) SetApiServiceEnabled(enabled bool) (ApiServiceState, error) {
 	apiSvc.opMu.Lock()
 	defer apiSvc.opMu.Unlock()
-	settings := loadApiSettings()
-	settings.Enabled = enabled
+	settings, err := loadApiSettings()
 	if !enabled {
-		if err := saveApiSettings(settings); err != nil {
+		state := runningApiServiceState()
+		stopApiListenerLocked()
+		if err == nil {
+			settings.Enabled = false
+			err = saveApiSettings(settings)
+		}
+		if err != nil {
+			if state.Enabled {
+				state.Enabled = false
+				return state, fmt.Errorf("API listener stopped for this run; could not save the disabled setting: %w", err)
+			}
 			return ApiServiceState{}, err
 		}
-		stopApiListenerLocked()
 		return a.GetApiServiceState()
 	}
+	if err != nil {
+		return ApiServiceState{}, err
+	}
+	// 首次启动可能先保存新 token；端口绑定成功前保留原来的启动偏好。
 	if err := a.startApiListenerLocked(settings); err != nil {
 		return ApiServiceState{}, err
 	}
-	// startApiListenerLocked 可能生成 token，必须保存那一份。
+	settings.Enabled = true
 	settings.Token = a.apiToken()
 	if err := saveApiSettings(settings); err != nil {
 		stopApiListenerLocked()
@@ -221,7 +251,11 @@ func (a *App) SetApiServiceEnabled(enabled bool) (ApiServiceState, error) {
 func (a *App) restoreApiService() {
 	apiSvc.opMu.Lock()
 	defer apiSvc.opMu.Unlock()
-	settings := loadApiSettings()
+	settings, err := loadApiSettings()
+	if err != nil {
+		log.Printf("[api] restore: %v", err)
+		return
+	}
 	if settings.Enabled {
 		if err := a.startApiListenerLocked(settings); err != nil {
 			log.Printf("[api] restore: %v", err)
@@ -394,6 +428,16 @@ func (a *App) apiMux() *http.ServeMux {
 			if _, ok := a.apiRuntimeContext(w); !ok {
 				return
 			}
+			// Match LoadSession's identity before looking up live runs, history
+			// or receipts. A padded ID must not start a second run for one session.
+			if strings.HasPrefix(route.path, "/api/v1/sessions/{id}") {
+				id := strings.TrimSpace(r.PathValue("id"))
+				if id == "" {
+					apiWriteError(w, http.StatusBadRequest, "session id is required")
+					return
+				}
+				r.SetPathValue("id", id)
+			}
 			route.handle(a, w, r)
 		})
 	}
@@ -562,7 +606,7 @@ func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (SessionSn
 	if len(history) > 0 {
 		snapshot.Messages = make([]map[string]any, 0, len(history))
 		for _, message := range history {
-			if isRequestPrefixMessage(message) || isRunStatusNotice(message) {
+			if isTranscriptContext(message) {
 				continue
 			}
 			if _, packed := decodeFastCompactHistory(message); packed {
@@ -619,7 +663,7 @@ func (a *App) apiHandleListSessions(w http.ResponseWriter, r *http.Request) {
 		active[sessionID] = true
 	}
 	a.mu.Unlock()
-	wsFilter := strings.TrimSpace(query.Get("workspace"))
+	wsFilter := pathutil.NormalizeWorkspacePath(query.Get("workspace"))
 	out := make([]map[string]any, 0, len(entries))
 	for _, entry := range entries {
 		if wsFilter != "" && entry.Workspace != wsFilter {
@@ -652,13 +696,14 @@ func (a *App) apiHandleCreateSession(w http.ResponseWriter, r *http.Request) {
 		apiWriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if strings.TrimSpace(body.Workspace) == "" {
+	body.Workspace = pathutil.NormalizeWorkspacePath(body.Workspace)
+	if body.Workspace == "" {
 		cfg, err := a.getConfig()
 		if err != nil {
 			apiWriteError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		body.Workspace = strings.TrimSpace(a.runtimeConfig(cfg).Workspace)
+		body.Workspace = pathutil.NormalizeWorkspacePath(a.runtimeConfig(cfg).Workspace)
 	}
 	if strings.TrimSpace(body.Title) == "" {
 		body.Title = workspaceBaseLabel(body.Workspace)
@@ -667,7 +712,7 @@ func (a *App) apiHandleCreateSession(w http.ResponseWriter, r *http.Request) {
 	entry := SessionSnapshot{
 		ID:         newID(),
 		Title:      body.Title,
-		Workspace:  strings.TrimSpace(body.Workspace),
+		Workspace:  body.Workspace,
 		ExtraRoots: normalizeExtraRoots(body.ExtraRoots),
 		CreatedAt:  now,
 		UpdatedAt:  now,
@@ -1244,13 +1289,19 @@ func (a *App) apiHandleSessionAnswers(w http.ResponseWriter, r *http.Request) {
 		apiWriteError(w, http.StatusNotFound, "pending question not found in this session")
 		return
 	}
-	if body.SessionID != "" && body.SessionID != sessionID {
+	if body.SessionID != "" && strings.TrimSpace(body.SessionID) != sessionID {
 		apiWriteError(w, http.StatusBadRequest, "sessionId does not match request path")
 		return
 	}
 	body.SessionID = sessionID
 	if err := a.SubmitAskResponse(body); err != nil {
-		apiWriteError(w, http.StatusBadRequest, err.Error())
+		// The question may close between the ownership check and submission.
+		status := http.StatusBadRequest
+		switch toolErrorCode(err) {
+		case "E_ASK_NOT_FOUND", "E_ASK_CANCELLED":
+			status = http.StatusNotFound
+		}
+		apiWriteError(w, status, err.Error())
 		return
 	}
 	apiWriteOK(w, map[string]any{"submitted": true})

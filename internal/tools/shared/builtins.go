@@ -237,7 +237,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"path", "changes"},
 		}),
-		functionTool("create", "Create a UTF-8 file and missing parent directories. Directories and symlinks are refused. Existing files require overwrite=true and must be readable text; prefer edit to modify them.", map[string]any{
+		functionTool("create", "Create a UTF-8 file and missing parent directories. Directories are refused. Existing files require overwrite=true and must be readable text; for a symlink to a file within the writable roots, this replaces the target, not the link. Prefer edit to modify existing files.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"path":      map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Workspace-relative file path."},

@@ -165,6 +165,11 @@ func (a *desktop) publishRoute() {
 // setConversationBusy keeps the tab controls and sidebar status in sync whether
 // the change comes from sending, a backend event, or failure to start a run.
 func (a *desktop) setConversationBusy(t *conversation, busy bool) {
+	if !busy {
+		// A rejected StartChat never emits a terminal event. Its pending Esc
+		// must expire here too, not cancel the next accepted run.
+		t.CancelRequested = false
+	}
 	if t.Busy == busy {
 		return
 	}

@@ -316,14 +316,27 @@ func (a *desktop) chatColumn(width float32) {
 	}
 	chatView := ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind == ui.PointerPress && ev.Button == 0 {
-			activateChatContent(a.editorStates[workspaceKey(t.Workspace)], true)
+			a.activateChatContent(a.editorStates[workspaceKey(t.Workspace)], true)
 		}
 	})
 	chatView.Children(func() {
 		a.chatMessages(t, width)
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(chatMaxWidth), s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
+		// Keep the composer in one retained subtree. Only this slot's flex
+		// sizing changes as the conversation starts, never the edit control.
+		ui.Column().Key("composer-slot").Style(s.Width(s.Fill), s.AlignSelf(s.Center), s.Dynamic(func() s.Attr {
+			if t.homeComposer() {
+				return s.Of(s.MaxWidth(homeComposerWidth), s.Grow(1), s.MinHeight(0),
+					s.Padding(0, 0, heightHeader), s.Justify(s.Center))
+			}
+			return s.Of(s.MaxWidth(chatMaxWidth), s.NoShrink(true))
+		})).Children(func() {
+			ui.Show(t.homeComposer, a.homeChatTitle)
 			a.composer(t)
 		})
 	})
-	activateChatContent(a.editorStates[workspaceKey(t.Workspace)], chatView.FocusWithin())
+	// Keyboard navigation can move focus into the retained chat pane without
+	// a pointer press or a layout rebuild. Route Find and Escape there too.
+	ui.Watch(chatView.FocusWithin, func(focused, _ bool) {
+		a.activateChatContent(a.editorStates[workspaceKey(t.Workspace)], focused)
+	})
 }

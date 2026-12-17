@@ -101,11 +101,13 @@
 
 ## 工作区、文件预览与界面状态
 
+- 空白对话的常用开场使用当前工作区的本地会话首句，按重复次数和近期记录排序；没有候选时不占位。不在渲染线程读取会话数据，不在 API 或模型配置中保存此开关，也不生成第二份提示词历史。点击后才走正常消息发送路径。
 - 文件树按打开的工作区保留目录展开、已加载子目录和滚动状态，切 tab 回来恢复原状态，搜索结果不覆盖普通目录树；入口见 [explorer_state.go](../desktop/explorer_state.go)。
 - 文件树用 `ui.Outline` 只建可见行，`children` 只查已加载的路径，展开目录的读取由 `Open` 集合的变化触发：Outline 每帧问所有可见行（含未展开的目录），在 `children` 里读盘会预读整屏目录；入口见 [page_explorer.go](../desktop/page_explorer.go) 的 `loadOpenedFileDirs`。
 - 路径归一化和“路径到条目”的索引在目录列表到达时建一次，行渲染只查表；目录列表写入 `files` / `fileChildren` 时必须调用 `reindexFileTree`。
 - 关闭工作区最后一个 tab 时释放目录树并清理当前别名引用，防止关闭后又把旧树写回缓存；迟到加载结果继续使用既有 epoch 检查。
-- 文件预览每个打开的工作区最多保留一个 WebView，同工作区图片或视频切换复用实例，切工作区、页面、隐藏或最小化保留已有页面和播放状态；入口见 [workspace_preview.go](../desktop/workspace_preview.go)。
+- 文件预览每个打开的工作区最多保留一个 WebView，同工作区图片或音频切换复用实例，视频走原生播放器；媒体在切工作区、页面、隐藏或最小化时保留已有页面和播放状态。入口见 [workspace_preview.go](../desktop/workspace_preview.go)。
+- Office 复用同一工作区 WebView 槽位。窗口隐藏、最小化、切页面或显示属性时释放 Office 实例及临时协议 URL，返回后仅恢复缺失的可见预览；离开工作区释放 Office 页面数据。支持范围见 [资源树文件预览](workspace-file-preview.md)。
 - 关闭预览、关闭资源管理器或关闭工作区最后一个 tab 时销毁对应文件预览，退出统一释放，损坏实例可重建，不用频繁创建销毁掩盖内存问题。
 - 图片切换先加载并解码新图片，再替换页面内图片节点，避免清空页面、重新导航和 WebView 重建导致的两次闪烁；入口见 [workspace_media.go](../desktop/workspace_media.go)。
 - 媒体播放状态、播放模式和一次性播放意图按工作区隔离，异步回调核对 token / generation，防止切换后旧事件控制新文件。
@@ -150,7 +152,7 @@
 - 200 次各 256 KB 的 read UI 消息，保留 fixture 并在前后 GC 后测堆：约 52949688 B → 458352 B，正文仍可存在于模型运行上下文中。
 - 性能比较同时记录 ns/op、B/op、allocs/op，必要时查看 CPU/heap profile，不能只凭任务管理器瞬时工作集判断是否泄漏。
 - 性能探针和基准文件用完删除，生成物留在忽略目录，保留的是必要行为回归，不为一次性能实验长期增加测试文件。
-- 主对话回归入口为 [transcript_rows_test.go](../desktop/transcript_rows_test.go)、[command_group_test.go](../desktop/command_group_test.go)、[tool_result_memory_test.go](../desktop/tool_result_memory_test.go)、[tool_render_memo_test.go](../desktop/tool_render_memo_test.go)、[markdown_theme_test.go](../desktop/markdown_theme_test.go) 和 [chat_search_test.go](../desktop/chat_search_test.go)。
+- 主对话回归入口为 [transcript_rows_test.go](../desktop/transcript_rows_test.go)、[command_group_test.go](../desktop/command_group_test.go)、[tool_result_memory_test.go](../desktop/tool_result_memory_test.go)、[tool_render_memo_test.go](../desktop/tool_render_memo_test.go)、[chat_search_markdown_test.go](../desktop/chat_search_markdown_test.go) 和 [chat_search_test.go](../desktop/chat_search_test.go)。
 - 预览与工作区回归入口为 [workspace_preview_retention_test.go](../desktop/workspace_preview_retention_test.go)、[workspace_preview_lifecycle_test.go](../desktop/workspace_preview_lifecycle_test.go)、[preview_failure_test.go](../desktop/preview_failure_test.go)、[explorer_state_test.go](../desktop/explorer_state_test.go) 和 [workspace_history_test.go](../desktop/workspace_history_test.go)。
 - 后端落盘和协议回归入口为 [prov_protocol_regression_test.go](../internal/app/prov_protocol_regression_test.go)，须确认调用配对、显式压缩摘录、旧受保护历史恢复及运行中原始证据都保留正确行为。
 - 新功能至少核对稳定帧、追加、就地修改、折叠/展开、滚动与跳转、删除后同数量补回、压缩成功/失败、切 tab、迟到回调和关闭路径中受影响的情况。

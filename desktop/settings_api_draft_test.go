@@ -40,6 +40,16 @@ func TestAPIStateRefreshPreservesDraft(t *testing.T) {
 	if a.settings.api.token.Peek() != updated.Token || a.settings.api.port.Peek() != float64(updated.Port) {
 		t.Fatal("clean fields did not follow the service state")
 	}
+
+	// A live stop can succeed while saving the setting fails.
+	a.settings.api.token.Set("unsaved")
+	a.settings.api.view.change(func(v *apiView) { v.busy = true })
+	updated.Enabled = false
+	const note = "could not save the disabled setting"
+	a.applyAPIState(updated, "unsaved", 8181, note)
+	if view := a.settings.api.view.peek(); view.enabled || view.busy || view.note != note || a.settings.api.token.Peek() != "unsaved" {
+		t.Fatal("a stop with a save error lost the actual state, notice, or draft")
+	}
 }
 
 func TestAPIRefreshUpdatesMountedStatusWithoutReplacingDraftInput(t *testing.T) {

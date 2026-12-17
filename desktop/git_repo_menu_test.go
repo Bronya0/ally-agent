@@ -97,3 +97,32 @@ func TestGitDiffCompletionAndSelectionKeepTheFileTree(t *testing.T) {
 		t.Fatal("Escape did not dismiss the diff and invalidate the request")
 	}
 }
+
+func TestGitTreeSeparatesSameNameChanges(t *testing.T) {
+	// git rm --cached notes leaves a staged deletion alongside an
+	// untracked file. Replacing "doc" by a directory also shares a name.
+	files := []backend.GitDiffFile{
+		{Path: "doc", Status: "deleted"},
+		{Path: "doc/intro", Status: "untracked"},
+		{Path: "notes", Status: "deleted", Diff: "@@ -1 +0,0 @@\n-original"},
+		{Path: "notes", Status: "untracked", Diff: "@@ -0,0 +1 @@\n+replacement"},
+	}
+	tree := buildGitTree(files)
+	if len(tree) != 4 || tree[0].index != -1 || len(tree[0].children) != 1 || tree[0].children[0].index != 1 ||
+		tree[1].index != 0 || tree[2].index != 2 || tree[3].index != 3 {
+		t.Fatalf("changes were merged by path: %+v", tree)
+	}
+	a := &desktop{ready: true, prefs: defaultPrefs(), page: "chat"}
+	a.filesF.GitOpen.Set(true)
+	a.filesF.GitTree = tree
+	a.filesF.GitData = backend.GitDiffResult{IsRepo: true, Files: files}
+	tt := ui.NewTester(a.view, 1000, 650)
+	t.Cleanup(tt.Close)
+	for i, want := range []string{"original", "replacement"} {
+		a.gitDiffChoice().Set(tree[i+2].path)
+		tt.Frame()
+		if !tt.HasText(want) || !tt.HasExactText("intro") {
+			t.Fatalf("missing %q or directory contents: %v", want, tt.Texts())
+		}
+	}
+}

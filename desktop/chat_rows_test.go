@@ -66,7 +66,16 @@ func TestChatRowsFoldToolRuns(t *testing.T) {
 // The welcome card takes the row of a transcript that has no welcome message,
 // and gives way to the message once one arrives.
 func TestChatRowsCarryTheWelcomeCard(t *testing.T) {
-	conv := &conversation{Messages: []map[string]any{{"role": "assistant", "content": "hello"}}}
+	conv := &conversation{}
+	timeline := conv.chatTimeline()
+	if !timeline.Empty() || len(conv.chatRows()) != 0 {
+		t.Fatal("a blank tab must leave the transcript empty for composer welcome")
+	}
+	conv.Messages = append(conv.Messages, map[string]any{"role": "assistant", "content": "hello"})
+	conv.publishChatRows()
+	if timeline.Empty() {
+		t.Fatal("populated history still triggers the composer welcome")
+	}
 	if rows := conv.chatRows(); rows[0].message != welcomeRow {
 		t.Fatalf("a transcript without a welcome message does not draw one: %+v", rows[0])
 	}

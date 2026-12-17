@@ -223,7 +223,7 @@ func PointIntoExcludedDir(workspaceRoot, searchRoot string) bool {
 	if err != nil {
 		return IsExcludedDir(filepath.Base(searchRoot))
 	}
-	rel = strings.TrimSpace(rel)
+	// rel is a filesystem path, not user input: " dist" is not "dist".
 	if rel == "" || rel == "." {
 		return false
 	}

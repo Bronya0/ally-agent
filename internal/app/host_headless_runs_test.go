@@ -127,7 +127,12 @@ func TestHeadlessAsk(t *testing.T) {
 	if d := c.call("GET", p, "", 200); d["modelId"] != mid || d["model"] != "audit" {
 		t.Fatal(d)
 	}
-	c.call("POST", p+"/answers", body, 200)
+	withSession := func(path string) string {
+		return fmt.Sprintf(`{"sessionId":%q,%s`, strings.TrimPrefix(path, "sessions/"), body[1:])
+	}
+	c.call("POST", p+"%20/answers", withSession(q+" "), 400)
+	c.call("POST", p+"%20/answers", withSession(" "), 400)
+	c.call("POST", p+"%20/answers", withSession(p+" "), 200)
 	if got := c.poll(p, id, "done"); got["result"] != "confirmed" {
 		t.Fatal(got)
 	}
@@ -365,8 +370,8 @@ func TestHeadlessRunIdempotency(t *testing.T) {
 		fmt.Fprint(w, subagentToolCallReply("ask", runTestAskArgs))
 	})
 	p := c.newSession()
-	submit := func(message string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("POST", "/api/v1/"+p+"/messages", strings.NewReader(fmt.Sprintf(`{"message":%q}`, message)))
+	submit := func(path, message string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/v1/"+path+"/messages", strings.NewReader(fmt.Sprintf(`{"message":%q}`, message)))
 		req.Header.Set("Authorization", "Bearer test")
 		req.Header.Set("Idempotency-Key", "job-1")
 		rec := httptest.NewRecorder()
@@ -375,7 +380,7 @@ func TestHeadlessRunIdempotency(t *testing.T) {
 	}
 	results := make(chan *httptest.ResponseRecorder, 8)
 	for range cap(results) {
-		go func() { results <- submit("job") }()
+		go func() { results <- submit(p, "job") }()
 	}
 	var id string
 	for range cap(results) {
@@ -398,10 +403,10 @@ func TestHeadlessRunIdempotency(t *testing.T) {
 		t.Fatal("no job accepted")
 	}
 	c.poll(p, id, "running")
-	if rec := submit("changed"); rec.Code != 409 {
+	if rec := submit(p, "changed"); rec.Code != 409 {
 		t.Fatal(rec.Body.String())
 	}
-	if rec := submit("job"); rec.Code != 200 || !strings.Contains(rec.Body.String(), id) {
+	if rec := submit(p, "job"); rec.Code != 200 || !strings.Contains(rec.Body.String(), id) {
 		t.Fatal(rec.Body.String())
 	}
 	if d := c.call("GET", p, "", 200); d["queuedMessages"] != float64(0) {
@@ -410,11 +415,20 @@ func TestHeadlessRunIdempotency(t *testing.T) {
 	c.call("POST", p+"/cancel?runId="+id, "", 200)
 	c.poll(p, id, "cancelled")
 	c.call("POST", p+"/release", "", 200)
-	if rec := submit("job"); rec.Code != 200 || !strings.Contains(rec.Body.String(), id) || calls.Load() != 1 {
+	if rec := submit(p, "job"); rec.Code != 200 || !strings.Contains(rec.Body.String(), id) || calls.Load() != 1 {
 		t.Fatal(rec.Body.String(), calls.Load())
 	}
+	c.call("GET", "sessions/%20/result", "", 400)
+	// A copied session ID with trailing whitespace still loads the same
+	// snapshot. Retrying it must use the same receipt and result, too.
+	if rec := submit(p+"%20", "job"); rec.Code != 200 || !strings.Contains(rec.Body.String(), id) {
+		t.Fatalf("retry lost the original run: %s", rec.Body.String())
+	}
+	if d := c.call("GET", p+"%20/result?runId="+id, "", 200); d["status"] != "cancelled" || calls.Load() != 1 {
+		t.Fatal(d, calls.Load())
+	}
 	c.call("DELETE", p, "", 200)
-	if rec := submit("job"); rec.Code != 404 {
+	if rec := submit(p, "job"); rec.Code != 404 {
 		t.Fatal(rec.Body.String())
 	}
 }

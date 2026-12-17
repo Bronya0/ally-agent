@@ -315,7 +315,15 @@ func (a *App) workspaceMapContext(cfg ConfigState) string {
 	content := buildWorkspaceMapContext(root)
 
 	a.workspaceCaches.mapMu.Lock()
-	a.workspaceCaches.mapCache[key] = workspaceMapCacheEntry{content: content, generatedAt: time.Now()}
+	// One-off workspaces may never be looked up again. Retire their expired
+	// maps on a miss; session-frozen prefixes have independent lifetimes.
+	now := time.Now()
+	for other, entry := range a.workspaceCaches.mapCache {
+		if now.Sub(entry.generatedAt) >= workspaceMapTTL {
+			delete(a.workspaceCaches.mapCache, other)
+		}
+	}
+	a.workspaceCaches.mapCache[key] = workspaceMapCacheEntry{content: content, generatedAt: now}
 	a.workspaceCaches.mapMu.Unlock()
 	return content
 }

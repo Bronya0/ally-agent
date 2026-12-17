@@ -6,10 +6,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ally-dev/desktop/uikit"
 	s "github.com/egoist/mygo/style"
 )
+
+func readPrefs(path string) uiPrefs {
+	p, _ := readPrefsFile(path)
+	return p
+}
 
 func TestKhakiPalettePersistsAndFollowsAppearance(t *testing.T) {
 	a := settingsSaveFixture(t)
@@ -85,6 +91,62 @@ func TestInitialAppearanceAndAvatar(t *testing.T) {
 	legacy := &desktop{prefs: readPrefs(path)}
 	if legacy.currentPalette().dark {
 		t.Fatal("legacy light selection was overwritten")
+	}
+}
+
+func TestUTF8BOMPreferencesSurviveWindowFlush(t *testing.T) {
+	a := settingsSaveFixture(t)
+	a.page = "chat"
+	path := a.prefsPath()
+	if err := os.WriteFile(path, []byte("\ufeff"+`{"appearance":"light","avatar":"bot","closeToTray":false}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.loadPrefs()
+	if err := a.flushWindowWritesNow(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	p := readPrefs(path)
+	if p.Appearance != "light" || p.Avatar != "bot" || p.CloseToTray {
+		t.Fatalf("the exit save discarded BOM preferences: %+v", p)
+	}
+}
+
+func TestUnreadablePreferencesDoNotOverwriteRestoredFileOrBlockExit(t *testing.T) {
+	a := settingsSaveFixture(t)
+	a.page = "chat"
+	path := a.prefsPath()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	a.loadPrefs()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	const original = `{"appearance":"light","avatar":"bot","closeToTray":false}`
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-a.savePrefs(); err == nil {
+		t.Error("save claimed to persist preferences that had not been loaded")
+	}
+	if err := a.flushWindowWritesNow(time.Second); err != nil {
+		t.Fatalf("protecting unread preferences must not block exit: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != original {
+		t.Fatalf("exit overwrote the unread preferences: %q (%v)", got, err)
+	}
+	reopened := &desktop{core: a.core}
+	reopened.loadPrefs()
+	reopened.prefs.Appearance = "dark"
+	if err := <-reopened.savePrefs(); err != nil {
+		t.Fatal(err)
+	}
+	p := readPrefs(path)
+	if p.Appearance != "dark" || p.Avatar != "bot" || p.CloseToTray {
+		t.Fatalf("save after restart did not preserve restored preferences: %+v", p)
 	}
 }
 
@@ -169,5 +231,27 @@ func TestCloseButtonQuitsWithoutATrayOrAnOptOut(t *testing.T) {
 	}
 	if !(&desktop{prefs: defaultPrefs(), tray: &uikit.TrayHost{}}).closeHidesToTray() {
 		t.Fatal("tray plus the default preference must hide")
+	}
+}
+
+func TestWorkspacePromptsPreferenceDefaultsOnAndPersists(t *testing.T) {
+	a := settingsSaveFixture(t)
+	a.page = "chat"
+	if got := readPrefs(a.prefsPath()); got.DisableWorkspacePrompts {
+		t.Fatal("workspace prompts should be enabled by default")
+	}
+	a.prefs.DisableWorkspacePrompts = true
+	if err := <-a.savePrefs(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readPrefs(a.prefsPath()); !got.DisableWorkspacePrompts {
+		t.Fatal("opt-out was lost on reload")
+	}
+	a.prefs.DisableWorkspacePrompts = false
+	if err := <-a.savePrefs(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readPrefs(a.prefsPath()); got.DisableWorkspacePrompts {
+		t.Fatal("opt-in was lost on reload")
 	}
 }

@@ -830,6 +830,36 @@ func TestToolCallAccumulatorIdentityTable(t *testing.T) {
 			wantArgs:  []string{`{"path":"a.go"}`},
 		},
 		{
+			name: "parallel calls to the same tool on separate indexes without ids",
+			batches: [][]legacyopenai.ToolCall{
+				{toolCallFragment(0, "", "read", `{"path":`), toolCallFragment(1, "", "read", `{"path":`)},
+				{toolCallFragment(0, "", "", `"a"}`), toolCallFragment(1, "", "", `"b"}`)},
+			},
+			wantIDs:   []string{"call_1", "call_2"},
+			wantNames: []string{"read", "read"},
+			wantArgs:  []string{`{"path":"a"}`, `{"path":"b"}`},
+		},
+		{
+			name: "repeated wire id with a changed index still denotes the same call",
+			batches: [][]legacyopenai.ToolCall{
+				{toolCallFragment(0, "call_a", "read", `{"path":`), toolCallFragment(1, "call_a", "read", `{"path":`)},
+				{toolCallFragment(1, "call_a", "", `"a"}`)},
+			},
+			wantIDs:   []string{"call_a"},
+			wantNames: []string{"read"},
+			wantArgs:  []string{`{"path":"a"}`},
+		},
+		{
+			name: "an index arriving later with a repeated name stays on the same call",
+			batches: [][]legacyopenai.ToolCall{
+				{toolCallFragment(-1, "", "read", `{"path":`)},
+				{toolCallFragment(1, "", "read", `"a"}`)},
+			},
+			wantIDs:   []string{"call_1"},
+			wantNames: []string{"read"},
+			wantArgs:  []string{`{"path":"a"}`},
+		},
+		{
 			name: "two id-less calls on one index are separated by their names and get unique ids",
 			batches: [][]legacyopenai.ToolCall{
 				{toolCallFragment(0, "", "read", `{"path":"a"}`)},

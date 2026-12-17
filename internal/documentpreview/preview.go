@@ -1,4 +1,4 @@
-// Package documentpreview reads bounded, offline Word document previews. It
+// Package documentpreview reads bounded, offline Office document previews. It
 // never extracts archives to disk, follows links or fetches external media.
 package documentpreview
 
@@ -8,9 +8,9 @@ import (
 	"encoding/binary"
 	"encoding/xml"
 	"errors"
-	"image"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -26,20 +26,6 @@ const (
 var ErrLimit = errors.New("document exceeds preview limit")
 var slots = make(chan struct{}, 1)
 
-type Paragraph struct {
-	Text    string
-	Heading int
-	Align   string
-	Runs    []Run
-	Image   string
-	Cells   [][]Paragraph
-}
-type Document struct {
-	Paragraphs []Paragraph
-	Truncated  bool
-	Images     map[string]image.Image
-}
-
 func Supported(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".docx":
@@ -48,51 +34,67 @@ func Supported(name string) bool {
 	return false
 }
 
-// Only one archive can be decoded at once, including across workspace changes.
-// Canceled callers waiting for the slot retain no archive or preview buffers.
-func Load(ctx context.Context, name string) (*Document, error) {
-	if !Supported(name) {
-		return nil, errors.New("unsupported document")
-	}
+// withArchive processes only one Office archive at a time. Canceled callers
+// waiting for the slot retain no archive or preview buffers.
+func withArchive(ctx context.Context, name string, visit func(*archive) error) error {
 	select {
 	case slots <- struct{}{}:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 	defer func() { <-slots }()
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
+	}
+	// Opening a FIFO can block before cancellation is possible, stalling all previews.
+	info, err := os.Stat(name)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return zip.ErrFormat
 	}
 	f, err := os.Open(name)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer f.Close()
-	info, err := f.Stat()
+	info, err = f.Stat()
 	if err != nil {
-		return nil, err
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return zip.ErrFormat
 	}
 	if info.Size() > MaxFileBytes {
-		return nil, ErrLimit
+		return ErrLimit
 	}
 	if err := checkDirectory(f, info.Size()); err != nil {
-		return nil, err
+		return err
 	}
 	z, err := zip.NewReader(f, info.Size())
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(z.File) > maxEntries {
-		return nil, ErrLimit
+		return ErrLimit
 	}
 	a := archive{ctx: ctx, files: make(map[string]*zip.File, len(z.File)), remaining: 12 << 20}
+	seen := make(map[string]struct{}, len(z.File))
 	for _, entry := range z.File {
+		part := strings.TrimSuffix(entry.Name, "/")
+		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, "/") ||
+			strings.HasPrefix(part, "../") || strings.ContainsAny(part, "\\:\x00") || path.Clean(part) != part {
+			return zip.ErrFormat
+		}
+		key := strings.ToLower(part)
+		if _, ok := seen[key]; ok {
+			return zip.ErrFormat
+		}
+		seen[key] = struct{}{}
 		a.files[entry.Name] = entry
 	}
-	if strings.EqualFold(filepath.Ext(name), ".docx") {
-		return a.word()
-	}
-	return nil, errors.New("unsupported document")
+	return visit(&a)
 }
 
 // Bound the central directory BEFORE archive/zip allocates one File per entry.
@@ -151,18 +153,31 @@ func (a *archive) xml(name string, visit func(xml.Token) (bool, error)) error {
 	if f.UncompressedSize64 > maxXMLBytes {
 		return ErrLimit
 	}
+	return a.streamXML(f, visit)
+}
+
+// A worksheet can be many MB. A caller that tolerates a partial preview can
+// stop at the visible prefix, still subject to both XML and archive budgets.
+func (a *archive) streamXML(f *zip.File, visit func(xml.Token) (bool, error)) error {
+	if f == nil {
+		return zip.ErrFormat
+	}
 	r, err := f.Open()
 	if err != nil {
 		return err
 	}
 	defer r.Close()
-	d := xml.NewDecoder(budgetReader{a, io.LimitReader(r, maxXMLBytes+1)})
+	limited := &io.LimitedReader{R: r, N: maxXMLBytes + 1}
+	d := xml.NewDecoder(budgetReader{a, limited})
 	depth := 0
 	for {
 		if err := a.ctx.Err(); err != nil {
 			return err
 		}
 		t, err := d.Token()
+		if limited.N == 0 {
+			return ErrLimit
+		}
 		if err == io.EOF {
 			return nil
 		}

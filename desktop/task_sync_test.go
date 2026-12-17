@@ -46,6 +46,19 @@ func TestTaskCenterReceivesScheduledLifecycle(t *testing.T) {
 	}
 }
 
+func TestDeleteRunningScheduledTaskReleasesOnlyItsAvatar(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	a.applyEvent("run:start", map[string]any{"runId": "other"})
+	a.applyEvent("scheduled:run_start", map[string]any{"task": map[string]any{"id": "task", "running": true}})
+	if len(a.pet.working) != 2 || a.tasksF.data.peek().counts().scheduled != 1 {
+		t.Fatalf("expected both activities: %v", a.pet.working)
+	}
+	a.applyEvent("scheduled:update", map[string]any{"deleted": "task"})
+	if a.tasksF.data.peek().counts().scheduled != 0 || len(a.pet.working) != 1 || !a.pet.working["run:other"] {
+		t.Fatalf("task center and avatar disagree after deletion: %v", a.pet.working)
+	}
+}
+
 func TestTaskPopupFooterAndLogFollowServiceEvents(t *testing.T) {
 	root := t.TempDir()
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{{Workspace: root}}}

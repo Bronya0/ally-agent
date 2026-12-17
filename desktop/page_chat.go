@@ -17,18 +17,31 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// chatMessages is the conversation viewport: history, welcome card, plan
+// chatMessages is the conversation viewport: history, plan
 // panel and the floating jump-to-bottom controls.
 func (a *desktop) chatMessages(t *conversation, _ float32) {
 	st := t.uiState()
 	feed := t.chatTimeline()
-	ui.Column().Key(t.ID+"-chat-viewport").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+	home := ui.NewMemo(t.homeComposer)
+	grow := func() float32 {
+		if home.Get() {
+			return 0
+		}
+		return 1
+	}
+	ui.Column().Key(t.ID+"-chat-viewport").Style(style.Grow(grow), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 		ui.Show(st.Search.Open.Get, func() {
 			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatMaxWidth), style.AlignSelf(style.Center), style.NoShrink(true), style.Padding(0, 20, 8)).Children(func() { a.chatSearchBar(t) })
 		})
 		list := feed.Mount(func(row chatRow, _ ui.ListRow) { a.chatRowView(t, row) })
 		list.Key(t.ID + "-messages").Label(locales.Text("聊天滚动区域"))
-		list.Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(18, 20, 14), style.Gap(10))
+		list.Style(style.Grow(grow), style.MinHeight(0), style.Width(style.Fill), style.Gap(10),
+			style.Dynamic(func() style.Attr {
+				if home.Get() {
+					return style.Of(style.Height(0), style.Padding(0), style.Overflow(style.Clip))
+				}
+				return style.Padding(18, 20, 14)
+			})).AccessHidden(home.Get)
 		if st.PendingPrompt {
 			if row := t.rowOfMessage(st.PendingPromptIdx); row >= 0 {
 				list.HoldPlace()
@@ -36,7 +49,7 @@ func (a *desktop) chatMessages(t *conversation, _ float32) {
 				st.PendingPrompt = false
 			}
 		}
-		ui.Show(func() bool { return !list.AtEnd() }, func() {
+		ui.Show(func() bool { return !home.Get() && !list.AtEnd() }, func() {
 			ui.Column().Style(style.Position(style.Absolute), style.Right(18), style.Bottom(12), style.Gap(gapTight)).Children(func() {
 				iconAction("chat-jump-up", locales.Text("跳到上一条提问"), "arrowup", 28, func() { a.jumpToPreviousPrompt(t) })
 				iconAction("chat-jump-down", locales.Text("回到最新"), "arrowdown", 28, feed.FollowLatest)
@@ -73,13 +86,7 @@ func (a *desktop) jumpToPreviousPrompt(t *conversation) {
 func (a *desktop) chatRowView(t *conversation, row chatRow) {
 	st := t.uiState()
 	ui.OnCleanup(func() {
-		if row.epoch != t.historyEpoch || row.message == askRow {
-			return
-		}
-		if row.message == welcomeRow {
-			a.welcomeMCP.Set(false)
-			a.welcomeSkills.Set(false)
-			a.welcomeTools.Set(false)
+		if row.epoch != t.historyEpoch || row.message == askRow || row.message == welcomeRow {
 			return
 		}
 		delete(t.MD, row.message)
@@ -547,36 +554,44 @@ func (a *desktop) requestDeleteUserMessage(t *conversation, index int) {
 	if t == nil || t.Busy || t.deletingHistory || index < 0 || index >= len(t.Messages) || str(t.Messages[index], "role") != "user" {
 		return
 	}
-	content := str(t.Messages[index], "content")
-	ordinal := 0
-	for i := 0; i < index && i < len(t.Messages); i++ {
-		if str(t.Messages[i], "role") == "user" {
-			ordinal++
+	request := backend.TruncateSessionHistoryRequest{SessionID: t.ID, ExpectedContent: str(t.Messages[index], "content")}
+	for _, message := range t.Messages[:index] {
+		if str(message, "role") == "user" {
+			request.UserMessageIndex++
+		}
+	}
+	// Full compaction can hide a model-only prefix of unknown length.
+	// For repeated questions only the suffix is unambiguous.
+	if boolOf(t.Messages[0], transcriptSummaryFlag) {
+		for _, message := range t.Messages[index:] {
+			if str(message, "role") == "user" {
+				request.UserTurnsFromEnd++
+			}
 		}
 	}
 	a.deletePrompt = &deletePromptState{
 		Open:         openedSurface(),
 		Conversation: t,
 		MessageIndex: index,
-		UserIndex:    ordinal,
-		Content:      content,
+		History:      historyKey{len(t.Messages), t.historyRev},
+		Request:      request,
 	}
 }
 
 func (a *desktop) deleteUserMessageDialog() {
 	d := a.deletePrompt
-	if d == nil {
+	if d == nil || !d.Open.Peek() {
+		a.deletePrompt = nil
 		return
 	}
-	// All dismissal paths release the conversation the confirmation targeted.
-	defer func() {
-		if !d.Open.Peek() && a.deletePrompt == d {
+	// A retained dialog does not rerun its builder on dismissal. Release
+	// both the owner and the mounted callbacks, including on Escape.
+	ui.Watch(d.Open.Get, func(open, _ bool) {
+		if !open && a.deletePrompt == d {
 			a.deletePrompt = nil
+			a.touchUI("delete-prompt")
 		}
-	}()
-	if !d.Open.Peek() {
-		return
-	}
+	})
 	a.modalCard(&d.Open, widthModalSmall, func() {
 		modalTitle(locales.Text("删除该提问及之后？"), "")
 
@@ -596,12 +611,14 @@ func (a *desktop) confirmDeleteUserMessage(d *deletePromptState) {
 	d.Open.Set(false)
 	t := d.Conversation
 	index := d.MessageIndex
-	if t == nil || t.Busy || t.deletingHistory || a.sessionDeleting[t.ID] || (t.UI != nil && t.UI.CompactBusy) || index < 0 || index >= len(t.Messages) || str(t.Messages[index], "content") != d.Content {
+	request := d.Request
+	if t == nil || t.Busy || t.deletingHistory || a.sessionDeleting[t.ID] || (t.UI != nil && t.UI.CompactBusy) ||
+		t.ID != request.SessionID || d.History != (historyKey{len(t.Messages), t.historyRev}) ||
+		index < 0 || index >= len(t.Messages) || str(t.Messages[index], "role") != "user" || str(t.Messages[index], "content") != request.ExpectedContent {
 		a.notify(locales.Text("对话已变化，请重新选择要删除的提问。"))
 		return
 	}
 	t.deletingHistory = true
-	request := backend.TruncateSessionHistoryRequest{SessionID: t.ID, UserMessageIndex: d.UserIndex, ExpectedContent: d.Content}
 	previous, done := a.persistTail, make(chan struct{})
 	a.persistTail = done
 	go func() {
@@ -631,6 +648,7 @@ func (a *desktop) finishChatHistoryDeletion(t *conversation, index int, err erro
 	invalidateChatSearch(t)
 	t.Messages = append([]map[string]any(nil), t.Messages[:index]...)
 	resetTranscriptAfterDelete(t, index)
+	a.refreshRewrittenSearch(t)
 	return true
 }
 
@@ -640,198 +658,220 @@ func (a *desktop) finishChatHistoryDeletion(t *conversation, index int, err erro
 // the first row of the visible page would otherwise leave VisibleStart past
 // the shortened transcript and collapse the history window.
 func resetTranscriptAfterDelete(t *conversation, index int) {
+	releaseCommandDetails(t)
+	resetTranscriptTail(t, index)
+	followLatest(t)
+}
+
+// A retry also replaces a suffix, but should not force a reader back to the end.
+func resetTranscriptTail(t *conversation, index int) {
 	t.historyEpoch++
-	defer t.publishChatRows()
 	t.resetTranscriptLookup()
 	t.markHistory()
 	releaseStaleStream(t)
 
-	releaseCommandDetails(t)
-	rounds := t.uiState().Round
+	// The history epoch changed, so recycled rows deliberately skip cleanup.
+	// Old Markdown options and expansion flags must not follow reused indices.
+	t.MD = nil
+	st := t.uiState()
+	for i := range st.PromptOpen {
+		if i >= index {
+			delete(st.PromptOpen, i)
+		}
+	}
+	rounds := st.Round
 	for k := range rounds {
 		if k >= index {
 			delete(rounds, k)
 		}
 	}
-	followLatest(t)
 }
 
 // ---- Welcome -------------------------------------------------------------
 
-func (a *desktop) welcomeView(t *conversation) {
-	now := time.Now()
-	greeting := locales.Text("上午好")
-	switch {
-	case now.Hour() < 6:
-		greeting = locales.Text("夜深了")
-	case now.Hour() < 12:
-		greeting = locales.Text("上午好")
-	case now.Hour() < 14:
-		greeting = locales.Text("中午好")
-	case now.Hour() < 18:
-		greeting = locales.Text("下午好")
-	default:
-		greeting = locales.Text("晚上好")
-	}
-
-	ui.Column().Key("welcome").Style(style.Padding(36, 0, 12)).Style(style.Gap(gapPage)).Children(func() {
-		ui.Row().Style(style.Gap(22), style.Align(style.Start)).Children(func() {
-			ui.Column().Style(style.Width(170), style.Align(style.Center), style.Gap(gapSection)).Children(func() {
-				img := ui.Column().Key("welcome-avatar").Style(style.Width(150), style.Height(150), style.Align(style.Center), style.Justify(style.Center)).Label(locales.Text("欢迎页头像"))
-				img.Children(func() { a.avatarDrawing() })
-				hint := locales.Text("点击头像：切换樱花特效")
-				if !a.prefs.Pet.Enabled {
-					hint = locales.Text("点击头像：摸摸头并切换樱花特效")
+func (a *desktop) homeChatTitle() {
+	row := ui.Row().Key("home-chat-title").Style(style.MinWidth(0), style.Align(style.Center), style.Justify(style.Center))
+	size := row.Size()
+	row.Style(style.Dynamic(func() style.Attr {
+		// Keep the headline centered on wide panes; on narrow ones give it
+		// the spare space between the mascot and the smaller tools button.
+		width := size.Get().Width
+		left := min(float32(124), max(float32(68), width*0.29))
+		right := left
+		if width < 520 {
+			right = 68
+		}
+		return style.Padding(0, right, gapField, left)
+	})).Children(func() {
+		ui.Text(locales.Text("Ally 今天有什么能帮你的？")).Style(style.MinWidth(0), style.FontWeight(600),
+			style.FontSize(func() float32 {
+				if size.Get().Width < 520 {
+					return 20
 				}
-
-				uikit.Tooltip(img.Style(style.Cursor(style.CursorPointer)), hint)
-				img.OnClick(func() {
-					a.togglePetals()
-					if !a.prefs.Pet.Enabled {
-						a.patAvatar(time.Now())
-					}
-				})
-
-				ui.Text(a.versionLabel).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
-			})
-			ui.Column().Style(style.Grow(1), style.BorderWidth(1), style.BorderColor(surfaceBorder()), style.Radius(radiusCard)).Children(func() {
-				a.viewRegion("welcome-summary", func() {
-					rows := [][4]string{
-						{locales.Text("工作区"), workspaceLabel(t.Workspace), "Bash", a.config.GitBashPath},
-						{locales.Text("模型"), strings.ReplaceAll(t.Model, " / ", " · "), locales.Text("MCP 工具池"), a.mcpPoolLabel()},
-						{locales.Text("技能"), fmt.Sprintf(locales.Text("%d 个可用"), len(a.enabledSkillNames())), locales.Text("内置工具"), fmt.Sprintf(locales.Text("%d 个可用"), a.builtinToolCount)},
-					}
-					if rows[0][3] == "" {
-						rows[0][3] = locales.Text("自动检测")
-					}
-
-					for i, row := range rows {
-						ui.Row().Key(fmt.Sprintf("welcome-row-%d", i)).Style(style.MinHeight(40), style.BorderColor(style.Palette.Border), style.Align(style.Center), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-							for j := 0; j < 2; j++ {
-								labelWidth := float32(64)
-								if j == 1 {
-									labelWidth = 112
-								}
-								ui.Box().Style(style.Width(labelWidth), style.MinHeight(40), style.Padding(10, 8), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 1, 0, 0)).Children(func() {
-									ui.Text(row[j*2]).Style(style.FontSize(fsSmall), style.FontWeight(style.Bold))
-								})
-								value := row[j*2+1]
-								cell := ui.Box().Style(style.MinHeight(40), style.Padding(10, 8), style.BorderColor(style.Palette.Border), style.Overflow(style.Clip), style.BorderWidth(0, 1, 0, 0))
-								if j == 0 {
-
-									cell.Style(style.Grow(1.4)).Style(style.Basis(0))
-								} else {
-
-									cell.Style(style.Grow(1)).Style(style.Basis(0))
-								}
-								var open *surfaceState
-								switch {
-								case i == 1 && j == 1:
-									open = &a.welcomeMCP
-								case i == 2 && j == 0:
-									open = &a.welcomeSkills
-								case i == 2 && j == 1:
-									open = &a.welcomeTools
-								}
-								if open != nil {
-
-									cell.Style(style.Cursor(style.CursorPointer))
-
-									cell.OnClick(func() {
-										next := !open.Peek()
-										for _, other := range []*surfaceState{&a.welcomeMCP, &a.welcomeSkills, &a.welcomeTools} {
-											if other != open {
-												other.Set(false)
-											}
-										}
-										open.Set(next)
-									})
-								}
-
-								cell.Children(func() {
-									e := uikit.Tooltip(ui.Text(value).Style(style.FontSize(fsSmall), style.SingleLine(true)), value)
-									if i == 2 || (i == 1 && j == 1) {
-										e.Style(style.TextColor(style.Palette.Accent))
-									}
-								})
-								if open != nil {
-									a.welcomePopover(t, cell, open, i, j)
-								}
-							}
-						})
-					}
-				})
-			})
-		})
-		ui.Textf(locales.Text("今天是 %d月%d日 %s，现在是 %02d:%02d。%s，我们把注意力放回眼前，先解决最重要的一件事。"),
-			now.Month(), now.Day(), []string{locales.Text("周日"), locales.Text("周一"), locales.Text("周二"), locales.Text("周三"), locales.Text("周四"), locales.Text("周五"), locales.Text("周六")}[now.Weekday()], now.Hour(), now.Minute(), greeting).
-			Style(style.FontSize(15), style.FontWeight(style.Bold), style.LineHeight(1.8))
+				return fsDisplay
+			}), style.TextAlign(style.Center))
+		ui.Row().Style(style.Position(style.Absolute), style.Right(20), style.Top(0), style.Bottom(gapField),
+			style.Align(style.Center)).Children(a.welcomeCapabilities)
 	})
 }
 
-func (a *desktop) welcomePopover(t *conversation, anchor ui.Element, open *surfaceState, row, col int) {
+func welcomeGreeting(hour int) string {
+	switch {
+	case hour < 6:
+		return locales.Text("夜深了")
+	case hour < 12:
+		return locales.Text("上午好")
+	case hour < 14:
+		return locales.Text("中午好")
+	case hour < 18:
+		return locales.Text("下午好")
+	default:
+		return locales.Text("晚上好")
+	}
+}
+
+func (a *desktop) welcomeView(t *conversation) {
+	ui.Row().Key("welcome").Style(style.Width(style.Fill), style.MinWidth(0),
+		style.Gap(gapSection), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapField), style.Align(style.Center)).Children(func() {
+			a.welcomeAvatar(40)
+			ui.Text(welcomeGreeting(time.Now().Hour())).Style(style.FontSize(fsDialogTitle), style.FontWeight(600), style.SingleLine(true))
+			a.viewRegion("welcome-summary", func() { a.welcomeWorkspace(t) })
+		})
+		a.welcomeCapabilities()
+	})
+}
+
+func (a *desktop) welcomeAvatar(size float32) ui.Element {
+	img := ui.ButtonBase().Key("welcome-avatar").Label(locales.Text("欢迎页头像")).
+		Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(radiusCard),
+			style.Cursor(style.CursorPointer), style.Hover(style.Background(style.Palette.SurfaceHover)))
+	img.Children(func() { a.avatarDrawing() })
+	hint := locales.Text("点击头像：切换樱花特效")
+	if !a.prefs.Pet.Enabled {
+		hint = locales.Text("点击头像：摸摸头并切换樱花特效")
+	}
+	if a.versionLabel != "" {
+		hint += "\n" + a.versionLabel
+	}
+	uikit.Tooltip(img, hint)
+	img.OnClick(func() {
+		a.togglePetals()
+		if !a.prefs.Pet.Enabled {
+			a.patAvatar(time.Now())
+		}
+	})
+	return img
+}
+
+func (a *desktop) welcomeWorkspace(t *conversation) {
+	name := ui.Text(sessionTabLabel(t)).Style(style.MinWidth(0), style.FontSize(fsSmall),
+		style.TextColor(a.secondaryInk()), style.SingleLine(true))
+	details := sessionTabTip(t)
+	if t.Model != "" {
+		details += "\n" + locales.Text("模型") + ": " + strings.ReplaceAll(t.Model, " / ", " · ")
+	}
+	bash := a.config.GitBashPath
+	if bash == "" {
+		bash = locales.Text("自动检测")
+	}
+	uikit.Tooltip(name, details+"\nBash: "+bash)
+}
+
+func (a *desktop) welcomeCapabilities() {
+	open := ui.NewSignal(false)
+	anchor, text := uikit.Button("welcome-capabilities", locales.Text("工具"), uikit.ButtonGhost, true, nil)
+	text.Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+	anchor.Style(style.AlignSelf(style.Center), style.Padding(0, gapField), style.Gap(gapTight), style.Radius(radiusControl)).
+		Children(func() {
+			iconGlyph("chevrondown", sizeCaretInline).Style(style.TextColor(a.secondaryInk()))
+		})
+	anchor.OnClick(func() { open.Set(!open.Peek()) })
 	ui.Watch(anchor.InView(ui.InViewOptions{}).Get, func(in, prev bool) {
 		if !in && prev {
 			open.Set(false)
 		}
 	})
-	a.popoverPanel(anchor, open, 320, func() {
-		title := locales.Text("MCP 工具池")
-		if row == 2 && col == 0 {
-			title = locales.Text("可用技能")
-		} else if row == 2 {
-			title = locales.Text("内置工具")
-		}
-		ui.Text(title).Style(style.FontSize(fsSection), style.FontWeight(style.Bold), style.Padding(gapInline, padCard))
-		ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
-			ui.Column().Style(style.Gap(3), style.Padding(4, 10)).Children(func() {
-				switch {
-				case row == 1:
-					a.mcpPoolTools()
-				case col == 0:
-					names := a.enabledSkillNames()
-					if len(names) == 0 {
-						fieldNote(locales.Text("当前没有可用技能"), a.secondaryInk())
-					}
-
-					for _, name := range names {
-						ui.Text(name).Style(style.FontSize(fsSmall))
-					}
-				default:
-					shown := false
-
-					for _, tool := range a.toolInventory {
-						if tool.Source != "built-in" {
-							continue
-						}
-						shown = true
-						suffix := ""
-						if !tool.Enabled {
-							suffix = locales.Text("（已停用）")
-						}
-						ui.Text(tool.Name + suffix).Style(style.FontSize(fsSmall))
-					}
-					if !shown {
-						fieldNote(locales.Text("暂无工具"), a.secondaryInk())
-					}
-				}
-			})
+	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		uikit.MenuPanel(panel.Style(style.Direction(style.Vertical), uikit.PopupTransition()), uikit.MenuOptions{
+			Width: 288, MaxHeight: 360, MaxHeightPercent: 60,
 		})
-		divider()
-		label, page := locales.Text("管理 MCP 服务"), "mcp"
-		if row == 2 && col == 0 {
-			label, page = locales.Text("管理技能"), "skills"
-		} else if row == 2 {
-			label, page = locales.Text("管理内置工具"), "settings"
-		}
-		popoverItem(fmt.Sprintf("welcome-manage-%d-%d", row, col), label, "", false, func() {
-			open.Set(false)
-			a.changePage(page)
-			if row == 2 && col == 1 {
-				a.focusBuiltinToolsSettings()
+		section := ui.NewSignal("")
+		a.viewRegion("welcome-summary", func() {
+			for _, item := range []struct {
+				id, title, count, action, page string
+			}{
+				{"mcp", locales.Text("MCP 工具池"), a.mcpPoolLabel(), locales.Text("管理 MCP 服务"), "mcp"},
+				{"skills", locales.Text("技能"), fmt.Sprintf(locales.Text("%d 个可用"), len(a.enabledSkillNames())), locales.Text("管理技能"), "skills"},
+				{"tools", locales.Text("内置工具"), fmt.Sprintf(locales.Text("%d 个可用"), a.builtinToolCount), locales.Text("管理内置工具"), "settings"},
+			} {
+				ui.Column().Key("welcome-metric-" + item.id).Style(style.Width(style.Fill)).Children(func() {
+					expanded := func() bool { return section.Get() == item.id }
+					row := uikit.MenuItemOn(ui.ButtonBase().Key("section"), item.title, uikit.MenuItemOptions{Trailing: item.count}, a.secondaryInk())
+					row.OnClick(func() {
+						if expanded() {
+							section.Set("")
+						} else {
+							section.Set(item.id)
+						}
+					}).Children(func() {
+						ui.DynamicOn(expanded, func(shown bool) {
+							icon := "chevron"
+							if shown {
+								icon = "chevrondown"
+							}
+							iconGlyph(icon, sizeCaretInline).Style(style.TextColor(a.secondaryInk()))
+						})
+					})
+					ui.Show(expanded, func() {
+						ui.ScrollView().Style(style.MaxHeight(144)).Children(func() {
+							ui.Column().Style(style.Padding(gapTight, padCard, gapInline), style.Gap(gapTight)).Children(func() {
+								a.welcomeCapabilityItems(item.id)
+							})
+						})
+						popoverItem("manage", item.action, "", false, func() {
+							open.Set(false)
+							a.changePage(item.page)
+							if item.id == "tools" {
+								a.focusBuiltinToolsSettings()
+							}
+						}, a.secondaryInk())
+					})
+				})
 			}
-		}, a.secondaryInk())
-	})
+		})
+	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: gapTight})
+}
+
+func (a *desktop) welcomeCapabilityItems(kind string) {
+	switch kind {
+	case "mcp":
+		a.mcpPoolTools()
+	case "skills":
+		names := a.enabledSkillNames()
+		if len(names) == 0 {
+			fieldNote(locales.Text("当前没有可用技能"), a.secondaryInk())
+		}
+		for _, name := range names {
+			ui.Text(name).Style(style.FontSize(fsSmall))
+		}
+	case "tools":
+		shown := false
+		for _, tool := range a.toolInventory {
+			if tool.Source != "built-in" {
+				continue
+			}
+			shown = true
+			name := tool.Name
+			if !tool.Enabled {
+				name += locales.Text("（已停用）")
+			}
+			ui.Text(name).Style(style.FontSize(fsSmall))
+		}
+		if !shown {
+			fieldNote(locales.Text("暂无工具"), a.secondaryInk())
+		}
+	}
 }
 
 func (a *desktop) enabledSkillNames() []string {

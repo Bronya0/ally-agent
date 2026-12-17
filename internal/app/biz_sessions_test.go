@@ -573,6 +573,27 @@ func TestHistoryLoadRepairsDanglingToolCalls(t *testing.T) {
 	}
 }
 
+func TestSessionIndexAndLegacyHistoryWithUTF8BOM(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	const id = "bom-history"
+	index := "\ufeff" + `[{"id":"bom-history","title":"Original title"}]`
+	if err := os.WriteFile(a.sessionIndexPath(), []byte(index), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	history := "\ufeff" + `[{"role":"user","content":"first question"}]`
+	if err := os.WriteFile(a.historyDiskPaths(id)[1], []byte(history), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := a.ListSessionIndex()
+	if err != nil || len(entries) != 1 || entries[0].Title != "Original title" {
+		t.Errorf("index lost: %+v (%v)", entries, err)
+	}
+	snapshot, err := a.LoadSession(id)
+	if err != nil || len(snapshot.Messages) != 1 || snapshot.Messages[0]["content"] != "first question" {
+		t.Errorf("legacy history lost: %+v (%v)", snapshot, err)
+	}
+}
+
 func TestSessionIndexUnreadableDegradesToEmpty(t *testing.T) {
 	t.Parallel()
 	app := newIsolatedTestApp(t)
@@ -760,6 +781,31 @@ func TestLegacyHistoryIsMaterializedAsSnapshotOnce(t *testing.T) {
 	}
 }
 
+func TestLegacySessionIndexReadsOriginalQuestionFromCompactedHistory(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	const id = "packed-index"
+	history := []openai.ChatCompletionMessage{
+		turnNoticeMessage(extraRootsTurnNotice, ConfigState{}),
+		encodeFastCompactHistory([]fastCompactEntry{
+			{Role: "user", Content: "first question"},
+			{Role: "tool_call", Name: "read", ToolCallID: "one"},
+			{Role: "assistant", Content: "answer"},
+		}),
+		{Role: "assistant"},
+		{Role: "user", Content: "next question"},
+	}
+	if err := writeCompressedHistoryPayload(a.historyDiskPaths(id)[0], history); err != nil {
+		t.Fatal(err)
+	}
+	got := a.legacySessionIndexEntry(id)
+	if got.Title != "first question" || got.FirstPrompt != got.Title || got.MessageCount != 3 {
+		t.Errorf("legacy index disagrees with the recovered transcript: %+v", got)
+	}
+	if prompt := firstPromptFromHistory(history); prompt != "first question" {
+		t.Fatalf("backfill exposed a compression wrapper as the prompt: %q", prompt)
+	}
+}
+
 func TestHistorySyncUpdatesPreviouslyMaterializedSnapshot(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedChatTestApp(t)
@@ -785,5 +831,107 @@ func TestHistorySyncUpdatesPreviouslyMaterializedSnapshot(t *testing.T) {
 	snapshot, err = a.LoadSession(id)
 	if err != nil || len(snapshot.Messages) != 5 || snapshot.Messages[2]["name"] != "read" || snapshot.Messages[4]["content"] != "answer two" {
 		t.Fatalf("history sync lost existing records or new messages: %+v, %v", snapshot, err)
+	}
+}
+
+func TestSessionWorkspacePreservesExactDirectoryName(t *testing.T) {
+	app := newIsolatedChatTestApp(t)
+	base := t.TempDir()
+	for i, suffix := range []string{"", "\u00a0"} {
+		root := filepath.Join(base, "Project"+suffix)
+		if err := os.Mkdir(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		id := []string{"plain", "spaced"}[i]
+		entry := SessionSnapshot{ID: id, Workspace: root, Messages: []map[string]any{{"role": "user", "content": "keep this"}}}
+		if err := app.SaveSession(entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Force disk reload, as after restarting the app.
+	app.sessionMu.Lock()
+	app.sessionIndexCache = nil
+	app.sessionMu.Unlock()
+
+	entries, err := app.ListSessionIndex()
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("list session index: %v, %v", entries, err)
+	}
+	for _, entry := range entries {
+		root := filepath.Join(base, "Project")
+		if entry.ID == "spaced" {
+			root += "\u00a0"
+		}
+		if entry.Workspace != root {
+			t.Errorf("index workspace for %s = %q, want %q", entry.ID, entry.Workspace, root)
+		}
+		loaded, err := app.LoadSession(entry.ID)
+		if err != nil || loaded.Workspace != root {
+			t.Errorf("reloaded workspace for %s = %q, %v; want %q", entry.ID, loaded.Workspace, err, root)
+		}
+	}
+}
+
+func TestSessionEditorWritesOnlyExactWorkspace(t *testing.T) {
+	app := newIsolatedChatTestApp(t)
+	base := t.TempDir()
+	plain := filepath.Join(base, "Project")
+	spaced := plain + "\u00a0"
+	for _, root := range []string{plain, spaced} {
+		if err := os.Mkdir(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("same"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if roots, err := workspaceRoots(ConfigState{Workspace: plain, ExtraRoots: normalizeExtraRoots([]string{spaced})}); err != nil || len(roots) != 2 || !samePath(roots[1], spaced) {
+		t.Errorf("extra root merged into its neighbor: %q, %v", roots, err)
+	}
+	if workspaceUsageKey(plain) == workspaceUsageKey(spaced) {
+		t.Error("neighboring workspaces share a token usage key")
+	}
+
+	// Use the same config write that persists an actual directory picker result.
+	if err := app.updateConfigAndPersist(func(cfg *ConfigState) { cfg.Workspace = spaced }); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := app.GetConfig()
+	if err != nil || cfg.Workspace != spaced {
+		t.Fatalf("configured workspace = %q, %v; want %q", cfg.Workspace, err, spaced)
+	}
+	if got := app.sessionContextConfig("new", cfg.Workspace).Workspace; got != spaced {
+		t.Errorf("explicit session workspace = %q, want %q", got, spaced)
+	}
+	snap, err := app.ReadWorkspaceFileAt(WorkspacePathRequest{Workspace: cfg.Workspace, Path: "note.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := SaveWorkspaceFileRequest{Workspace: cfg.Workspace, Path: "note.txt", Version: snap.Version, Content: "saved only here"}
+	if _, err := app.SaveWorkspaceFile(req); err != nil {
+		t.Fatal(err)
+	}
+	for root, want := range map[string]string{plain: "same", spaced: req.Content} {
+		data, err := os.ReadFile(filepath.Join(root, req.Path))
+		if err != nil || string(data) != want {
+			t.Errorf("workspace %q: %q, %v; want %q", root, data, err, want)
+		}
+	}
+	if err := os.Rename(spaced, filepath.Join(base, "Moved")); err != nil {
+		t.Fatal(err)
+	}
+	// Use the neighbors' identical initial version so a misrouted save cannot
+	// appear to pass this check merely by rejecting a stale edit.
+	if _, err := app.SaveWorkspaceFile(req); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("missing spaced workspace did not report not-exist: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(plain, req.Path)); err != nil || string(data) != "same" {
+		t.Errorf("neighbor changed after folder move: %q, %v", data, err)
+	}
+	// Keep support for padded human-entered paths that aren't absolute until trimmed.
+	if _, err := app.ReadWorkspaceFileAt(WorkspacePathRequest{Workspace: " " + plain + " ", Path: req.Path}); err != nil {
+		t.Errorf("padded input compatibility: %v", err)
 	}
 }

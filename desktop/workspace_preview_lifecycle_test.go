@@ -327,14 +327,15 @@ func TestHiddenWindowKeepsPreviewPagesUntilExplicitClose(t *testing.T) {
 	chartView := &fakePreviewSurface{}
 	a := &desktop{tabs: []*conversation{{Workspace: root}}}
 	media := a.workspaceMedia()
-	media.playing, media.autoplay = true, true
+	media.playing.Set(true)
+	media.autoplay = true
 	key := workspacePreviewTestKey(root, "one.mp3")
 	a.workspacePreview.mounted = map[string]*mountedWorkspacePreview{workspaceKey(root): {key: key, surface: fileView, autoplay: true}}
 	a.previews.entries = map[string]*previewEntry{"chart": {request: previewRequest{Key: "chart"}, surface: chartView}}
 	for i := 0; i < 2; i++ {
 		a.hideFilePreview() // The minimize handler uses the same operation.
 		a.releaseHiddenWindowResources()
-		if fileView.resets != 0 || fileView.body != "playing video" || fileView.destroys != 0 || chartView.destroys != 0 || !media.playing || !media.autoplay || a.workspacePreview.mountedFor(key) != fileView {
+		if fileView.resets != 0 || fileView.body != "playing video" || fileView.destroys != 0 || chartView.destroys != 0 || !media.playing.Peek() || !media.autoplay || a.workspacePreview.mountedFor(key) != fileView {
 			t.Fatal("hide/minimize retired a preview page or playback state")
 		}
 	}

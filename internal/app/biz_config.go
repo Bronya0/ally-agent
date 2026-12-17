@@ -117,7 +117,8 @@ func resolveGitBashPath(configured string) string {
 }
 
 func resolveConfigLoadPath(configPath string) (string, error) {
-	if _, err := os.Stat(configPath); err == nil {
+	// A dangling link is not a new install. Keep it for when its target returns.
+	if _, err := os.Lstat(configPath); err == nil {
 		return configPath, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
@@ -131,14 +132,15 @@ func readConfigFile(path string) (ConfigState, error) {
 		return ConfigState{}, err
 	}
 	loaded := defaultConfigState()
-	if err := json.Unmarshal(data, &loaded); err != nil {
+	if err := json.Unmarshal(bytesTrimUTF8BOM(data), &loaded); err != nil {
 		return ConfigState{}, err
 	}
 	loaded.ToolConcurrency = clampToolConcurrency(loaded.ToolConcurrency)
 	return loaded, nil
 }
 
-// handleUnreadableConfig decides what to do with a config that failed to load.
+// handleUnreadableConfig returns an error if the original is still in place
+// and must not be overwritten by a subsequent save based on fallback defaults.
 // Only content that cannot parse is moved aside — leaving a corrupt file in place
 // meant the next save overwrote it with defaults, so the user's settings were gone
 // for good. A transient read error (EACCES, EMFILE) says nothing about the
@@ -147,17 +149,18 @@ func readConfigFile(path string) (ConfigState, error) {
 // deliberately returns a single opaque error. Deliberately package-level and
 // lock-free: ensureInitialized holds a.mu here, so logAppError (which takes a.mu)
 // would self-deadlock.
-func handleUnreadableConfig(path string, cause error) {
-	if data, err := os.ReadFile(path); err != nil || json.Unmarshal(data, new(ConfigState)) == nil {
+func handleUnreadableConfig(path string, cause error) error {
+	if data, err := os.ReadFile(path); err != nil || json.Unmarshal(bytesTrimUTF8BOM(data), new(ConfigState)) == nil {
 		log.Printf("config file could not be read; leaving it in place: path=%s err=%v cause=%v", path, err, cause)
-		return
+		return cause
 	}
 	quarantined := fmt.Sprintf("%s.corrupt-%d", path, time.Now().UnixNano())
 	if err := os.Rename(path, quarantined); err != nil {
 		log.Printf("config file is invalid and could not be moved aside: path=%s err=%v cause=%v", path, err, cause)
-		return
+		return err
 	}
 	log.Printf("config file is invalid; moved aside: path=%s quarantined=%s cause=%v", path, quarantined, cause)
+	return nil
 }
 
 func appDataDir() string {
@@ -267,6 +270,10 @@ func (a *App) commitConfig(mutate func(*ConfigState) error) error {
 	a.configWriteMu.Lock()
 	defer a.configWriteMu.Unlock()
 	a.mu.Lock()
+	if err := a.configLoadErr; err != nil {
+		a.mu.Unlock()
+		return fmt.Errorf("settings were not loaded; restore access to config.json and restart Ally before saving: %w", err)
+	}
 	cfg := cloneConfig(a.config)
 	path := a.configPath
 	a.mu.Unlock()
@@ -1266,8 +1273,7 @@ func (a *App) configForWorkspace(workspace string) (ConfigState, error) {
 		return ConfigState{}, err
 	}
 	cfg := a.effectiveConfig(ConfigState{})
-	workspace = strings.TrimSpace(workspace)
-	if workspace == "" {
+	if strings.TrimSpace(workspace) == "" {
 		return cfg, nil
 	}
 	root, err := pathutil.RootFromConfig(workspace)

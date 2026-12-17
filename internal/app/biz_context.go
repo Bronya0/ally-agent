@@ -8,7 +8,6 @@
 package app
 
 import (
-	"ally-dev/internal/tools/schemautil"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,10 +18,13 @@ import (
 	goruntime "runtime"
 	"strings"
 	"sync"
-
-	toolshared "ally-dev/internal/tools/shared"
-	openai "github.com/sashabaranov/go-openai"
 	"unicode/utf8"
+
+	"ally-dev/internal/tools/pathutil"
+	"ally-dev/internal/tools/schemautil"
+	toolshared "ally-dev/internal/tools/shared"
+
+	openai "github.com/sashabaranov/go-openai"
 )
 
 // GetPlan returns the current plan for a session.
@@ -229,7 +231,7 @@ func (a *App) recordWorkspaceTokenUsage(workspace string, usage *modelUsage, fal
 }
 
 func workspaceUsageKey(workspace string) string {
-	workspace = strings.TrimSpace(workspace)
+	workspace = pathutil.NormalizeWorkspacePath(workspace)
 	if workspace == "" {
 		return "__default__"
 	}
@@ -428,7 +430,7 @@ func (a *App) sessionContextConfig(sessionID string, workspaceHint string) Confi
 	// The UI hint wins over both the in-memory run record and the session
 	// index: the frontend knows the Tab's exact workspace even before the
 	// session's first run (temp sessions have no index entry yet).
-	if hint := strings.TrimSpace(workspaceHint); hint != "" {
+	if hint := pathutil.NormalizeWorkspacePath(workspaceHint); hint != "" {
 		if override, ok := a.lookupSessionWorkspaceOverride(sessionID); ok {
 			cfg.ExtraRoots = cloneStringSlice(override.extraRoots)
 		}
@@ -1581,6 +1583,8 @@ func appendUserMessageWithAttachments(messages []openai.ChatCompletionMessage, t
 	return append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: content})
 }
 
+const attachmentContextHeader = "Attached files:\n"
+
 func buildAttachmentTextContext(text string, attachments []AttachmentInput) string {
 	base := strings.TrimSpace(text)
 	if len(attachments) == 0 {
@@ -1591,7 +1595,7 @@ func buildAttachmentTextContext(text string, attachments []AttachmentInput) stri
 		b.WriteString(base)
 		b.WriteString("\n\n")
 	}
-	b.WriteString("Attached files:\n")
+	b.WriteString(attachmentContextHeader)
 	for i, att := range attachments {
 		name := strings.TrimSpace(att.Name)
 		if name == "" {

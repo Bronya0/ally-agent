@@ -2124,7 +2124,7 @@ func (acc *toolCallAccumulator) bind(slot int, wireID string, index *int) {
 
 // resolve decides where one fragment belongs. It never mutates the accumulated
 // calls; merge applies the outcome.
-func (acc *toolCallAccumulator) resolve(delta legacyopenai.ToolCall) (int, toolCallAction) {
+func (acc *toolCallAccumulator) resolve(delta legacyopenai.ToolCall, priorIndexedName bool) (int, toolCallAction) {
 	id := strings.TrimSpace(delta.ID)
 	name := strings.TrimSpace(delta.Function.Name)
 	slotByID, hasID := -1, false
@@ -2158,6 +2158,12 @@ func (acc *toolCallAccumulator) resolve(delta legacyopenai.ToolCall) (int, toolC
 		slot, ok = slotByIndex, hasIndex
 	}
 	if !ok {
+		// A single tool_calls array can declare parallel calls to the same
+		// tool without IDs. Its next named, previously unseen index is a new
+		// call. Across chunks retain the late/missing-index relay fallback.
+		if priorIndexedName && delta.Index != nil && name != "" {
+			return 0, toolCallAppend
+		}
 		// Rule 2/3: no id and no usable index — the newest open call is the one a
 		// fragment belongs to, because a stream keeps a call's fragments adjacent.
 		if len(acc.calls) == 0 {
@@ -2181,8 +2187,12 @@ func (acc *toolCallAccumulator) resolve(delta legacyopenai.ToolCall) (int, toolC
 // outlive the whole stream: index-only deltas can only be matched across chunks
 // while the tables are kept alive.
 func (acc *toolCallAccumulator) merge(deltas []legacyopenai.ToolCall) []legacyopenai.ToolCall {
+	priorIndexedName := false
 	for _, delta := range deltas {
-		slot, action := acc.resolve(delta)
+		slot, action := acc.resolve(delta, priorIndexedName)
+		if delta.Index != nil && strings.TrimSpace(delta.Function.Name) != "" {
+			priorIndexedName = true
+		}
 		switch action {
 		case toolCallAppend:
 			acc.appendCall(delta)

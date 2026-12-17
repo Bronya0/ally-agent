@@ -4,7 +4,6 @@ package desktop
 import (
 	"crypto/rand"
 	"path/filepath"
-	"strings"
 
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
@@ -159,14 +158,9 @@ func (a *desktop) pasteExplorerCut(c *ui.Context, cut *explorerCut, target strin
 
 // Re-key the existing buffers in every pane, including unsaved descendants.
 func (a *desktop) relocateExplorerDocuments(root, from, to string) {
-	prefix := editorFileLoadKey(root, from)
-	for key, load := range a.editorFileLoads {
-		if key == prefix || strings.HasPrefix(key, prefix+"/") {
-			delete(a.editorFileLoads, key)
-			load.cancel()
-		}
-	}
+	a.cancelEditorLoadsUnder(root, from)
 	docs := a.editorDocuments(root)
+	state := a.editorStates[workspaceKey(root)]
 	paths := map[string]string{}
 	for key, file := range docs {
 		if !workspacePathContains(from, file.Path) {
@@ -178,6 +172,10 @@ func (a *desktop) relocateExplorerDocuments(root, from, to string) {
 		}
 		next := filepath.ToSlash(filepath.Join(to, rel))
 		oldName := filepath.Base(file.Path)
+		// Both the queued mount and native callbacks belong to the old path.
+		// Retire them before changing the key a subsequent close will use.
+		owner := state != nil && state.PreviewGroupSet && editorDocumentKey(state.PreviewFile) == key
+		a.workspacePreview.releaseDocument(workspaceFilePreviewKeyFor(root, file), owner)
 		paths[key] = next
 		delete(docs, key)
 		file.Path = next
@@ -198,7 +196,7 @@ func (a *desktop) relocateExplorerDocuments(root, from, to string) {
 		}
 		return path
 	}
-	if state := a.editorStates[workspaceKey(root)]; state != nil {
+	if state != nil {
 		state.PreviewFile = replace(state.PreviewFile)
 		for _, group := range state.Groups {
 			group.Active = replace(group.Active)
@@ -208,6 +206,10 @@ func (a *desktop) relocateExplorerDocuments(root, from, to string) {
 		}
 	}
 	if t := a.current(); t != nil && sameWorkspace(t.Workspace, root) {
+		if a.explorer {
+			// A visible Office tab may have lost its pending restore above.
+			a.retainDocumentPreviews(root)
+		}
 		a.refreshEditorLayout()
 		a.touchUI("active-file")
 	}

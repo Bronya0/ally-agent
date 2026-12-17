@@ -1,4 +1,8 @@
 {
+  "ui_ally_home_greeting": "오늘 Ally가 무엇을 도와드릴까요?",
+  "ui_workspace_opening_prompts_note": "현재 작업 공간의 이전 대화에서 첫 메시지만 사용합니다. 제안을 클릭해야 전송됩니다.",
+  "ui_workspace_opening_prompts": "자주 쓰는 첫 메시지 표시",
+  "ui_chat_home_title": "대화 홈",
   "ui_wait_current_task": "현재 작업이 완료될 때까지 기다려 주세요",
   "ui_mermaid_fullscreen": "전체 화면",
   "ui_mermaid_restore": "복원",

@@ -4,6 +4,10 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -133,5 +137,39 @@ func TestPurposeAccountingAndCompositeMCPContract(t *testing.T) {
 	}
 	if violations := schemautil.ValidateArgs(injected, []byte(`{"purpose":"business","_purpose":"用户可见说明"}`)); len(violations) != 0 {
 		t.Fatalf("closed branch rejected common metadata: %+v", violations)
+	}
+}
+
+func TestFetchPurposePreservesRawJSONBody(t *testing.T) {
+	const body = `{"text": "<a>&", "amount": 9007199254740993, "purpose": "payload"}`
+	received := make(chan string, 4)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		received <- string(raw)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+	cfg := ConfigState{Workspace: t.TempDir(), AllowPrivateNetwork: boolPtr(true)}
+	ctx := withBuiltinToolAvailability(t.Context(), (&App{}).buildToolsForConfig(cfg))
+	for _, tc := range []struct {
+		name, fields string
+		warnings     int
+	}{
+		{"native", `"json":` + body, 0},
+		{"unknown-key", `"ignored":true,"json":` + body, 1},
+		{"repaired-headers", `"headers":"{\"X-Test\":\"ok\"}","json":` + body, 1},
+		{"repaired-body", fmt.Sprintf(`"json":%q`, body), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newIsolatedTestApp(t)
+			args := fmt.Sprintf(`{"purpose":"fetch test","url":%q,"method":"POST",%s}`, target.URL, tc.fields)
+			got := a.executeTool(ctx, cfg, "fetch-body", "fetch", []byte(args))
+			if !got.OK {
+				t.Fatalf("fetch: %s", got.Error)
+			}
+			if raw := <-received; raw != body || len(got.Warnings) != tc.warnings {
+				t.Fatalf("raw body %q; warnings %v", raw, got.Warnings)
+			}
+		})
 	}
 }

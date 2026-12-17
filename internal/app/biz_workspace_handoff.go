@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"ally-dev/internal/tools/pathutil"
+
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -57,7 +59,7 @@ func writeWorkspaceHandoffMarker(path string, marker workspaceHandoffMarker) err
 
 // beginWorkspaceHandoff returns the pair this session sends with every request.
 func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID string, fresh bool) (string, string) {
-	workspace := strings.TrimSpace(cfg.Workspace)
+	workspace := pathutil.NormalizeWorkspacePath(cfg.Workspace)
 	if req.SessionID == "" || a.sessionsDir == "" || a.historiesDir == "" || workspace == "" {
 		return "", ""
 	}
@@ -157,7 +159,7 @@ func (r sessionHandoffRecord) contentForWorkspace(workspace string) string {
 	if r.SourceSessionID == "" || r.Workspace == "" || strings.TrimSpace(workspace) == "" {
 		return ""
 	}
-	root, err := filepath.Abs(strings.TrimSpace(workspace))
+	root, err := filepath.Abs(pathutil.NormalizeWorkspacePath(workspace))
 	if err != nil || !samePath(r.Workspace, root) {
 		return ""
 	}

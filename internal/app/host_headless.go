@@ -77,7 +77,10 @@ func (a *App) serveHeadless(parent context.Context, cfg ServerConfig, output io.
 	}()
 	usingSavedToken := cfg.Token == ""
 	if usingSavedToken {
-		saved := loadApiSettings()
+		saved, readErr := loadApiSettings()
+		if readErr != nil {
+			return readErr
+		}
 		cfg.Token = saved.Token
 		if cfg.Token == "" {
 			cfg.Token, err = generateApiToken()

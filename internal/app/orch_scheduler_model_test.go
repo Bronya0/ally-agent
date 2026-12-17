@@ -8,8 +8,10 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestScheduledTaskRecordsModelIdentity: 配置里只有「最近使用模型」身份、且它会被
@@ -123,5 +125,38 @@ func TestScheduledTaskModelSourceMatchesLegacyAndNewIdentities(t *testing.T) {
 	pinned := ScheduledTask{Model: &ModelIdentity{ProviderName: "Relay", Model: "same", BaseURL: "https://b.example/v1"}}
 	if cfg, ok := modelConfigForTask(ConfigState{Models: models}, pinned); !ok || cfg.BaseURL != "https://b.example/v1" {
 		t.Fatalf("pinned source not resolved, ok=%v cfg=%#v", ok, cfg)
+	}
+}
+
+func TestQueuedScheduledTaskKeepsCancelOrTimeoutStatus(t *testing.T) {
+	for _, want := range []string{"cancelled", "timed_out"} {
+		t.Run(want, func(t *testing.T) {
+			root := t.TempDir()
+			a := NewApp()
+			if want == "timed_out" {
+				ctx, cancel := context.WithDeadline(context.Background(), time.Now())
+				defer cancel()
+				a.ctx = ctx
+			} else {
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+				a.ctx = ctx
+			}
+			a.config = ConfigState{Workspace: root, Models: []ModelConfig{
+				{ModelID: "test-id", ProviderName: "test", Model: "test-model", APIFormat: apiFormatOpenAIChat},
+			}}
+			a.subSem = make(chan struct{}, 1)
+			a.subSem <- struct{}{} // Keep the task in the wait path without starting a model.
+			task := ScheduledTask{ID: "task", Workspace: root, Instruction: "queued", ModelID: "test-id", TimeoutSeconds: 10, Running: true}
+			m := &scheduledTaskManager{
+				app: a, path: filepath.Join(root, "tasks.json"), tasks: map[string]*ScheduledTask{task.ID: &task},
+				cancels: make(map[string]context.CancelFunc), runSem: make(chan struct{}, 1),
+			}
+			m.runSem <- struct{}{}
+			m.run(task)
+			if task.LastStatus != want || task.Running || task.LastError == "" {
+				t.Fatalf("queued task ended as %q (running=%v, error=%q), want %q", task.LastStatus, task.Running, task.LastError, want)
+			}
+		})
 	}
 }

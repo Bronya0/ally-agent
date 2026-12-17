@@ -43,6 +43,9 @@ func NewTimeline[T comparable, K comparable](rows []T, key func(T) K) *Timeline[
 // call it for changes in which rows draw, not for the content of a row.
 func (t *Timeline[T, K]) SetRows(rows []T) { t.rows.Set(rows) }
 
+// Empty tracks whether the list currently has any rows.
+func (t *Timeline[T, K]) Empty() bool { return len(t.rows.Get()) == 0 }
+
 // Mount delegates virtualization, user scroll intent, variable row heights,
 // scroll anchoring and follow animation to MyGo. TrackScroll saves the top
 // row and its intra-row offset when a conversation goes out of view.

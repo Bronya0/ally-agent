@@ -24,6 +24,28 @@ func TestExplorerPathChangeClosesOnlyOriginatingWorkspaceFile(t *testing.T) {
 	}
 }
 
+func TestEditorKeysFollowExplorerCaseRules(t *testing.T) {
+	a, b := "docs/file.md", "docs/FILE.md"
+	if (editorDocumentKey(a) == editorDocumentKey(b)) != workspacePathContains(a, b) {
+		t.Fatal("explorer and editor disagree on whether two names identify one file")
+	}
+}
+
+func TestExplorerPathChangeCancelsUnpublishedReads(t *testing.T) {
+	a := &desktop{}
+	root, other := t.TempDir(), t.TempDir()
+	file, ctx := a.beginEditorFileLoad(root, "dir/new.md")
+	sibling, _ := a.beginEditorFileLoad(root, "directory/new.md")
+	foreign, _ := a.beginEditorFileLoad(other, "dir/new.md")
+	a.explorerPathChanged(root, "dir")
+	if ctx.Err() == nil || a.finishEditorFileLoad(file) {
+		t.Fatal("a late first read could reopen a removed file")
+	}
+	if !a.finishEditorFileLoad(sibling) || !a.finishEditorFileLoad(foreign) {
+		t.Fatal("path change canceled a sibling directory or another workspace")
+	}
+}
+
 func TestWorkspacePreviewRetainsEachWorkspaceAndReusesMedia(t *testing.T) {
 	roots := []string{t.TempDir(), t.TempDir()}
 	var life workspacePreviewLifecycle
@@ -167,20 +189,20 @@ func TestWorkspaceMediaEventsStayWithRetainedWorkspace(t *testing.T) {
 	other := a.workspaceMedia()
 	a.handleWorkspaceMediaAction(surface, file, key, "first", "play")
 	first := a.mediaForWorkspace(root)
-	if !first.playing || other.playing {
+	if !first.playing.Peek() || other.playing.Peek() {
 		t.Fatal("background media event changed the active workspace")
 	}
 	a.handleWorkspaceMediaAction(surface, file, key, "retired", "pause")
-	if !first.playing {
+	if !first.playing.Peek() {
 		t.Fatal("retired document token changed playback")
 	}
 	a.active = 0
-	if !a.workspaceMedia().playing {
+	if !a.workspaceMedia().playing.Peek() {
 		t.Fatal("returning to workspace lost playback state")
 	}
 	a.active = 1
 	a.handleWorkspaceMediaAction(surface, file, key, "first", "ended")
-	if first.playing || other.playing {
+	if first.playing.Peek() || other.playing.Peek() {
 		t.Fatal("background end event did not update its own workspace")
 	}
 	a.releaseWorkspaceFile(root)
@@ -201,12 +223,12 @@ func TestRetainedWorkspacePreviewFailureDoesNotAffectActiveWorkspace(t *testing.
 	a.workspacePreview.mounted[workspaceKey(root)] = &mountedWorkspacePreview{key: key, surface: surface}
 	a.watchWorkspacePreviewFailure(surface, file, key)
 	first := a.mediaForWorkspace(root)
-	first.playing = true
+	first.playing.Set(true)
 	a.active = 1
 	other := a.workspaceMedia()
-	other.playing = true
+	other.playing.Set(true)
 	surface.failContent(surface.state.generation, errors.New("background renderer failed"), true)
-	if file.PreviewError == "" || first.playing || !other.playing || a.activeFile().PreviewError != "" {
+	if file.PreviewError == "" || first.playing.Peek() || !other.playing.Peek() || a.activeFile().PreviewError != "" {
 		t.Fatal("background preview failure was lost or changed the active workspace")
 	}
 }

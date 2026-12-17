@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -52,6 +53,17 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 	system, anthropicMessages := buildAnthropicMessages(messages, replay, officialEndpoint, a.reasoningStash.toolStatuses(reasoningReplayScope(cfg)))
 	if len(anthropicMessages) == 0 || anthropicMessages[0].Role != anthropic.MessageParamRoleUser {
 		anthropicMessages = append([]anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("..."))}, anthropicMessages...)
+	}
+	// Seed the actual wire IDs (including any remapped historical collisions)
+	// before a relay can reuse one and overwrite an earlier thinking signature.
+	callIDs := toolcall.NewCallIDFoundry()
+	for i := range anthropicMessages {
+		blocks := anthropicMessages[i].Content
+		for j := range blocks {
+			if tool := blocks[j].OfToolUse; tool != nil {
+				callIDs.Seed(tool.ID)
+			}
+		}
 	}
 	params := anthropic.MessageNewParams{
 		Model:     anthropic.Model(model),
@@ -114,21 +126,36 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 		// anthropic-messages.ts betas, kimi: anthropic/requester.ts baseline).
 		// Adaptive-thinking models interleave by default, so the flag is only
 		// sent for budget-based models.
-		streamOptions := []anthropicoption.RequestOption{}
+		var response *http.Response
+		streamOptions := []anthropicoption.RequestOption{anthropicoption.WithResponseInto(&response)}
 		if beta := anthropicInterleavedThinkingBeta(thinkingEnabled, len(tools) > 0, model); beta != "" {
 			streamOptions = append(streamOptions, anthropicoption.WithHeader("anthropic-beta", beta))
 		}
 		stream := client.Messages.NewStreaming(ctx, params, streamOptions...)
+	readEvents:
 		for stream.Next() {
 			event := stream.Current()
 			switch event.Type {
+			case "message_stop":
+				// The SDK keeps reading until HTTP EOF. Once both terminal
+				// signals arrived, a stalled or broken transport tail must
+				// not discard the answer and trigger another model request.
+				if stopReason != "" && ctx.Err() == nil {
+					if response != nil {
+						reusableSSETail(response).drainCompletedTail()
+					}
+					break readEvents
+				}
 			case "message_start":
 				ev := event.AsMessageStart()
 				usageState.mergeStart(ev.Message.Usage)
 			case "message_delta":
 				ev := event.AsMessageDelta()
 				usageState.mergeDelta(ev.Usage)
-				stopReason = string(ev.Delta.StopReason)
+				// A trailing usage-only delta does not revoke an earlier stop.
+				if reason := strings.TrimSpace(string(ev.Delta.StopReason)); reason != "" {
+					stopReason = reason
+				}
 			case "content_block_start":
 				ev := event.AsContentBlockStart()
 				block := ev.ContentBlock
@@ -152,8 +179,15 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 					idx := len(toolCalls)
 					toolIndexByBlock[ev.Index] = idx
 					args := ""
-					if block.Input != nil {
-						if raw, err := json.Marshal(block.Input); err == nil && string(raw) != "null" && string(raw) != "{}" {
+					// The SDK union decodes Input as any, rounding large integers.
+					// Marshal the raw field instead when available; compacting it
+					// still treats a spaced empty object as a delta placeholder.
+					input := block.Input
+					if raw := block.JSON.Input.Raw(); raw != "" {
+						input = json.RawMessage(raw)
+					}
+					if input != nil {
+						if raw, err := json.Marshal(input); err == nil && string(raw) != "null" && string(raw) != "{}" {
 							args = string(raw)
 						}
 					}
@@ -161,6 +195,7 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 					if strings.TrimSpace(callID) == "" {
 						callID = "call_" + newID()
 					}
+					callID = claimWireCallID(callIDs, callID, toolcall.ForAnthropic)
 					toolCalls = append(toolCalls, legacyopenai.ToolCall{
 						ID:   callID,
 						Type: legacyopenai.ToolTypeFunction,
@@ -668,6 +703,22 @@ func anthropicStopReasonError(reason string, hasOutput bool) error {
 func buildAnthropicMessages(messages []legacyopenai.ChatCompletionMessage, replay *sessionReasoningPayload, officialEndpoint bool, statuses ...map[string]bool) (string, []anthropic.MessageParam) {
 	system, messages := splitLeadingSystemMessage(messages)
 	out := []anthropic.MessageParam{}
+	// Reserve each existing wire ID before assigning suffixes. If two raw
+	// IDs sanitize alike, prefer the already valid one; a suffix must not
+	// steal a different historical call's ID.
+	ids := toolcall.NewCallIDFoundry()
+	owners := make(map[string]string)
+	for i := range messages {
+		for _, call := range messages[i].ToolCalls {
+			raw := strings.TrimSpace(toolcall.Effective(call.ID, call.Function.Name))
+			id := toolcall.ForAnthropic(raw)
+			if owners[id] == "" || raw == id {
+				owners[id] = raw
+				ids.Seed(id)
+			}
+		}
+	}
+	pending := make(map[string][]string)
 
 	appendMessage := func(role anthropic.MessageParamRole, blocks []anthropic.ContentBlockParamUnion) {
 		if len(blocks) == 0 {
@@ -697,6 +748,7 @@ func buildAnthropicMessages(messages []legacyopenai.ChatCompletionMessage, repla
 		m := messages[i]
 		switch m.Role {
 		case legacyopenai.ChatMessageRoleUser:
+			clear(pending)
 			blocks := anthropicBlocksFromMessage(m)
 			appendMessage(anthropic.MessageParamRoleUser, blocks)
 		case legacyopenai.ChatMessageRoleAssistant:
@@ -717,7 +769,14 @@ func buildAnthropicMessages(messages []legacyopenai.ChatCompletionMessage, repla
 				blocks = append(blocks, anthropic.NewTextBlock(text))
 			}
 			for _, call := range m.ToolCalls {
-				toolID := toolcall.ForAnthropic(toolcall.Effective(call.ID, call.Function.Name))
+				raw := strings.TrimSpace(toolcall.Effective(call.ID, call.Function.Name))
+				toolID := toolcall.ForAnthropic(raw)
+				if owners[toolID] == raw {
+					delete(owners, toolID)
+				} else {
+					toolID = claimWireCallID(ids, raw, toolcall.ForAnthropic)
+				}
+				pending[raw] = append(pending[raw], toolID)
 				blocks = append(blocks, anthropic.NewToolUseBlock(toolID, anthropicReplayArguments(call.Function.Arguments), call.Function.Name))
 			}
 			appendMessage(anthropic.MessageParamRoleAssistant, blocks)
@@ -729,7 +788,12 @@ func buildAnthropicMessages(messages []legacyopenai.ChatCompletionMessage, repla
 				if toolID == "" {
 					toolID = "tool_call"
 				}
-				toolID = toolcall.ForAnthropic(toolID)
+				if queue := pending[toolID]; len(queue) > 0 {
+					pending[toolID] = queue[1:]
+					toolID = queue[0]
+				} else {
+					toolID = toolcall.ForAnthropic(toolID)
+				}
 				blocks = append(blocks, anthropic.NewToolResultBlock(toolID, toolMsg.Content, len(statuses) > 0 && statuses[0][toolStatusIdentity(toolMsg)]))
 				i++
 			}

@@ -24,11 +24,16 @@ var demoPluginFixture = filepath.Join("..", "tools", "plugin", "testdata", "demo
 // buildDemoPackage 把 fixture 打成与用户手上那份形态一致的 zip（条目在包根）。
 func buildDemoPackage(t *testing.T, dest string) {
 	t.Helper()
+	buildDemoPackageWithData(t, dest, nil)
+}
+
+func buildDemoPackageWithData(t *testing.T, dest string, data []byte) {
+	t.Helper()
 	handle, err := os.Create(dest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := plugin.WritePackage(handle, demoPluginFixture, nil); err != nil {
+	if err := plugin.WritePackage(handle, demoPluginFixture, data); err != nil {
 		t.Fatalf("打包示例插件失败：%v", err)
 	}
 	if err := handle.Close(); err != nil {
@@ -231,16 +236,7 @@ func TestPluginExportNeverLeaksPackagedData(t *testing.T) {
 	}
 
 	pkg := filepath.Join(t.TempDir(), "with-data.zip")
-	handle, err := os.Create(pkg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := plugin.WritePackage(handle, demoPluginFixture, []byte(`{"token":"secret"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if err := handle.Close(); err != nil {
-		t.Fatal(err)
-	}
+	buildDemoPackageWithData(t, pkg, []byte(`{"token":"secret"}`))
 	if _, err := app.ImportPlugin(pkg); err != nil {
 		t.Fatalf("ImportPlugin: %v", err)
 	}
@@ -361,16 +357,7 @@ func TestPluginImportSurvivesBrokenPackagedData(t *testing.T) {
 
 	// 再导入一个带坏 data.json 的包（不是合法 JSON）。
 	broken := filepath.Join(t.TempDir(), "broken-data.zip")
-	handle, err := os.Create(broken)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := plugin.WritePackage(handle, demoPluginFixture, []byte("{ not json")); err != nil {
-		t.Fatal(err)
-	}
-	if err := handle.Close(); err != nil {
-		t.Fatal(err)
-	}
+	buildDemoPackageWithData(t, broken, []byte("{ not json"))
 	info, err := app.ImportPlugin(broken)
 	if err != nil {
 		t.Fatalf("带坏数据的包不该让导入失败（插件本体是好的）：%v", err)
@@ -388,4 +375,103 @@ func TestPluginImportSurvivesBrokenPackagedData(t *testing.T) {
 	if raw, err := app.PluginStoreGet("demo-toolkit"); err != nil || raw != `{"token":"keep-me"}` {
 		t.Fatalf("坏数据把现有数据弄没了：%q err = %v", raw, err)
 	}
+}
+
+func TestPluginDataInstallFailureRollsBack(t *testing.T) {
+	data := []byte(`{"setting":"new"}`)
+	pkg := filepath.Join(t.TempDir(), "backup.zip")
+	buildDemoPackageWithData(t, pkg, data)
+	src := t.TempDir()
+	if err := plugin.CopyTree(demoPluginFixture, src); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, plugin.DataName), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"zip", "dir"} {
+		t.Run(format, func(t *testing.T) {
+			a, old := isolatedPluginApp(t)
+			before, err := os.Stat(old.Dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 让数据目录无法创建，不依赖操作系统的只读权限语义。
+			blocked := filepath.Dir(plugin.DataPath(a.pluginRoot(), old.ID))
+			if err := os.WriteFile(blocked, []byte("keep"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			install := func() (PluginInfo, error) {
+				if format == "zip" {
+					return a.ImportPlugin(pkg)
+				}
+				return a.ImportPluginFromDir(src)
+			}
+			if _, err := install(); err == nil {
+				t.Fatal("expected settings write failure on upgrade")
+			}
+			if current, err := os.Stat(old.Dir); err != nil || !os.SameFile(before, current) {
+				t.Fatalf("failed upgrade replaced existing plugin: %v", err)
+			}
+			if err := a.checkPluginStoreVersion(old.ID, old.UpdatedAt); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.DeletePlugin(old.ID, false); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := install(); err == nil {
+				t.Fatal("expected settings write failure on fresh install")
+			}
+			if _, err := os.Stat(old.Dir); !os.IsNotExist(err) {
+				t.Fatalf("failed fresh install left a plugin: %v", err)
+			}
+			if got, err := os.ReadFile(blocked); err != nil || string(got) != "keep" {
+				t.Fatalf("existing data changed: %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestPluginBackupReadsUTF8BOMManifestAndData(t *testing.T) {
+	const marker = "\xef\xbb\xbf"
+	const payload = `{"setting":"from backup","inText":"\ufeffkeep"}`
+	t.Run("manifest in directory", func(t *testing.T) {
+		redirectAppStateDir(t)
+		app := NewApp()
+		dir := filepath.Join(t.TempDir(), "plugin")
+		if err := plugin.CopyTree(demoPluginFixture, dir); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, plugin.ManifestName)
+		old, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append([]byte(marker), old...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		info, err := app.ImportPluginFromDir(dir)
+		if err != nil || !info.Valid {
+			t.Fatalf("ordinary UTF-8 manifest did not install: %+v, %v", info, err)
+		}
+	})
+	t.Run("data inside backup ZIP", func(t *testing.T) {
+		redirectAppStateDir(t)
+		app := NewApp()
+		dest := filepath.Join(t.TempDir(), "backup.zip")
+		buildDemoPackageWithData(t, dest, []byte(marker+payload))
+		info, err := app.ImportPlugin(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := app.PluginStoreGet(info.ID); err != nil || got != payload {
+			t.Fatalf("backup data was lost: %q, %v", got, err)
+		}
+		// Previously exported files may also be copied to the store directly.
+		if err := os.WriteFile(plugin.DataPath(app.pluginRoot(), info.ID), []byte(marker+payload), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := app.PluginStoreGet(info.ID); err != nil || got != payload {
+			t.Fatalf("old store data is not usable as JSON: %q, %v", got, err)
+		}
+	})
 }

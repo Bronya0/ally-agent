@@ -56,22 +56,16 @@ func ComputeChangedLineRange(original, result string) ChangedLineRange {
 		lastRes--
 	}
 
-	// strings.Count uses an optimized scan (Rabin-Karp / byte cancellation)
-	// that is measurably faster than a per-byte Go loop over large texts, and
-	// it avoids allocating a slice like strings.Split would. Counting newlines
-	// in the prefix is O(prefix) regardless, but the constant is much smaller.
-	indexToLine := func(charIdx int, text string) int {
-		if charIdx <= 0 {
-			return 1
-		}
-		if charIdx > len(text) {
-			charIdx = len(text)
-		}
-		return strings.Count(text[:charIdx], "\n") + 1
+	// Count line breaks before the changed byte. A newline belongs to the
+	// line it terminates, and a pure deletion has no last byte in result.
+	firstChangedLine := 1 + strings.Count(result[:firstDiff], "\n")
+	if firstDiff == len(result) && strings.HasSuffix(result, "\n") {
+		firstChangedLine-- // deletion at EOF: anchor to the last visible line
 	}
-
-	firstChangedLine := indexToLine(firstDiff+1, result)
-	lastChangedLine := indexToLine(lastRes+1, result)
+	lastChangedLine := firstChangedLine
+	if lastRes > firstDiff {
+		lastChangedLine += strings.Count(result[firstDiff:lastRes], "\n")
+	}
 
 	return ChangedLineRange{FirstChangedLine: firstChangedLine, LastChangedLine: lastChangedLine}
 }
@@ -127,7 +121,25 @@ func GenerateEditDiffPreviewWithCounts(oldContent, newContent string, maxBytes i
 	// 保证大文件的耗时与内存都有界。
 	oldChangeStart, oldChangeEnd, newChangeStart, newChangeEnd, ok := changedLineSpans(oldLines, newLines)
 	if !ok {
-		return "", 0, 0
+		// The bytes differ but all visible lines match: only the final LF
+		// changed. Mark the unterminated side without inventing a blank line.
+		last := len(oldLines) - 1
+		start := max(0, last-editDiffContextLines)
+		var body []string
+		for _, line := range oldLines[start:last] {
+			body = append(body, clipLongLine(" "+line))
+		}
+		const missingLF = `\ No newline at end of file`
+		removed := clipLongLine("-" + oldLines[last])
+		added := "+" + removed[1:]
+		if strings.HasSuffix(oldContent, "\n") {
+			body = append(body, removed, added, missingLF)
+		} else {
+			body = append(body, removed, missingLF, added)
+		}
+		count := len(oldLines) - start
+		diff := formatUnifiedDiffHunk(start+1, count, start+1, count, body)
+		return truncateDiffText(diff, maxBytes), 1, 1
 	}
 
 	oldStart := maxInt(0, oldChangeStart-editDiffContextLines)
@@ -323,9 +335,13 @@ func tailLinesOf(text string, n int) []string {
 // （直接对原文 DiffMain 是字符级 diff，true→false 会碎成 -tru/+ fals/e）。
 func diffWindowToBody(oldWindow, newWindow []string) []string {
 	dmp := diffmatchpatch.New()
-	oldText := strings.Join(oldWindow, "\n") + "\n"
-	newText := strings.Join(newWindow, "\n") + "\n"
-	chars1, chars2, lineArray := dmp.DiffLinesToChars(oldText, newText)
+	joinLines := func(lines []string) string {
+		if len(lines) == 0 {
+			return "" // no lines is different from one empty line
+		}
+		return strings.Join(lines, "\n") + "\n"
+	}
+	chars1, chars2, lineArray := dmp.DiffLinesToChars(joinLines(oldWindow), joinLines(newWindow))
 	diffs := dmp.DiffMain(chars1, chars2, false)
 	// v1.4.0 的 DiffCharsToLines 返回新切片（不是就地修改），必须接收返回值。
 	diffs = dmp.DiffCharsToLines(diffs, lineArray)

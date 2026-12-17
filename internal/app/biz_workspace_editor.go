@@ -132,7 +132,11 @@ func (a *App) saveWorkspaceFileAt(workspace string, req SaveWorkspaceFileRequest
 	if err != nil {
 		return SaveWorkspaceFileResult{}, err
 	}
-	before, info, err := readTextFile(resolved)
+	rawBefore, info, err := read.ReadRawTextFile(resolved)
+	if err != nil {
+		return SaveWorkspaceFileResult{}, err
+	}
+	before, err := read.DecodeTextBytes(rawBefore)
 	if err != nil {
 		return SaveWorkspaceFileResult{}, err
 	}
@@ -140,16 +144,23 @@ func (a *App) saveWorkspaceFileAt(workspace string, req SaveWorkspaceFileRequest
 	if !strings.EqualFold(req.Version, currentVersion) {
 		return SaveWorkspaceFileResult{}, codedToolError("E_VERSION_MISMATCH", fmt.Errorf("file %s changed outside the editor; reopen it before saving", req.Path))
 	}
+	// Version and SHA256 use decoded bytes, as in ReadWorkspaceFileAt.
+	// Preserve the source encoding on disk and keep both representations readable.
 	_, ending, hadBOM := normalizeText(before)
-	after := encodeText(req.Content, ending, hadBOM)
-	if len(after) > workspaceEditorMaxBytes {
+	decodedAfter := encodeText(req.Content, ending, hadBOM)
+	after, err := read.EncodeLike(rawBefore, req.Content)
+	if err != nil {
+		return SaveWorkspaceFileResult{}, err
+	}
+	if len(decodedAfter) > workspaceEditorMaxBytes || len(after) > workspaceEditorMaxBytes {
 		return SaveWorkspaceFileResult{}, codedToolError("E_FILE_TOO_LARGE", fmt.Errorf("encoded content is larger than the %d MiB editor limit", workspaceEditorMaxBytes/(1024*1024)))
 	}
 	if err := safeWriteFile(resolved, after, info.Mode().Perm()); err != nil {
 		return SaveWorkspaceFileResult{}, err
 	}
-	sha := read.HashBytes(after)
+	sha := read.HashBytes(decodedAfter)
 	a.invalidateWorkspaceMapCache(cfg)
+	a.invalidateGitStatus(cfg.Workspace)
 	return SaveWorkspaceFileResult{
 		Path:    displayPathForConfig(cfg, resolved),
 		Version: sha,

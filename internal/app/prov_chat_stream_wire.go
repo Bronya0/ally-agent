@@ -170,6 +170,14 @@ func chatSSEData(line []byte) ([]byte, bool) {
 
 func (b *chatSSEFramingBody) nextLine() ([]byte, error) {
 	line, err := b.readLine()
+	// The SDK drops bytes returned together with EOF. Preserve a complete
+	// final data object without a newline (finish, usage or error), but do
+	// not invent a terminator or turn a partial object into success.
+	if errors.Is(err, io.EOF) && len(line) > 0 {
+		if data, ok := chatSSEData(line); ok && len(data) > 0 && data[0] == '{' && json.Valid(data) {
+			return chatSDKDataLine(append(line, '\n'), data), err
+		}
+	}
 	if err != nil {
 		return line, err
 	}

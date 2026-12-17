@@ -29,3 +29,7 @@ Inter weights 400/500/600/700 are preserved from the original frontend and conve
 The interactive HTML preview embeds Apache ECharts from the original frontend. Apache-2.0 license: `resources/preview/ECHARTS-LICENSE.txt`; the bundled JavaScript retains its own notices.
 
 Mermaid diagram previews embed Mermaid 12.2.0 (MIT). License: `resources/preview/MERMAID-LICENSE.txt`; the bundled JavaScript retains dependency notices.
+
+## Word layout preview
+
+The offline Word layout preview bundles docx-preview 0.4.1 (Apache-2.0) and JSZip 3.10.2 (MIT option, with upstream dependency notices). See `resources/preview/DOCX-PREVIEW-LICENSE.txt` and `resources/preview/JSZIP-LICENSE.txt`. These assets are embedded; opening a document does not download a library or upload document contents.

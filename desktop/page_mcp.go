@@ -148,7 +148,9 @@ func (d mcpConfigDoc) MarshalJSON() ([]byte, error) {
 
 func parseMCPConfig(raw string) (*mcpConfigDoc, error) {
 	doc := &mcpConfigDoc{Servers: map[string]mcpServerEntry{}}
-	if strings.TrimSpace(raw) == "" {
+	// GetMcpConfig returns the original file, including a possible UTF-8 BOM.
+	raw = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "\ufeff"))
+	if raw == "" {
 		return doc, nil
 	}
 	if err := json.Unmarshal([]byte(raw), doc); err != nil {
@@ -694,8 +696,16 @@ func parsePairs(raw, sep string) (map[string]string, error) {
 	}
 	out := map[string]string{}
 	if strings.HasPrefix(raw, "{") {
-		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		// Decoding directly into strings would silently turn JSON null into "".
+		var pairs map[string]*string
+		if err := json.Unmarshal([]byte(raw), &pairs); err != nil {
 			return nil, err
+		}
+		for name, value := range pairs {
+			if value == nil {
+				return nil, fmt.Errorf("value for %q must be a string", name)
+			}
+			out[name] = *value
 		}
 		return out, nil
 	}

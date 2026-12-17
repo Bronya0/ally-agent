@@ -24,32 +24,22 @@ import (
 // description is empty and body is the whole input.
 func ParseMarkdown(text string) (string, string) {
 	content := strings.TrimPrefix(text, "\uFEFF")
-	if !strings.HasPrefix(content, "---") {
+	// Match complete delimiter lines, not longer Markdown rules such as
+	// "-----". Non-frontmatter profiles must keep their full text.
+	first, rest, ok := strings.Cut(content, "\n")
+	if !ok || strings.TrimRight(first, " \t\r") != "---" {
 		return "", text
 	}
-	rest := content[3:]
-	end := strings.Index(rest, "\n---")
-	if end < 0 {
-		return "", text
-	}
-	front := rest[:end]
-	body := rest[end+len("\n---"):]
-	body = strings.TrimPrefix(body, "\r\n")
-	body = strings.TrimPrefix(body, "\n")
 	desc := ""
-	for _, line := range strings.Split(front, "\n") {
-		if v := parseYAMLField(strings.TrimSpace(line), "description"); v != "" {
-			desc = v
-			break
+	for rest != "" {
+		line, next, _ := strings.Cut(rest, "\n")
+		if strings.TrimRight(line, " \t\r") == "---" {
+			return desc, next
 		}
+		if desc == "" {
+			desc = shared.ParseFrontmatterField(strings.TrimSpace(line), "description")
+		}
+		rest = next
 	}
-	return desc, body
-}
-
-// parseYAMLField reads a single `field: value` line from YAML frontmatter.
-// It is a minimal implementation covering Ally's memory and skill frontmatter
-// usage; full YAML parsing is intentionally avoided. The canonical copy lives
-// in internal/tools/shared; memory keeps a thin alias for its callers.
-func parseYAMLField(line, field string) string {
-	return shared.ParseFrontmatterField(line, field)
+	return "", text
 }

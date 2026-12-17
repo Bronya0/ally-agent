@@ -61,7 +61,7 @@ func TestSelectingOtherEditorGroupKeepsMediaPreview(t *testing.T) {
 		workspaceFiles:             map[string]*workspaceFile{key: video},
 		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{key: {editorDocumentKey(video.Path): video, editorDocumentKey(text.Path): text}},
 		editorStates:               map[string]*workspaceEditorState{key: state},
-		mediaPlayback:              map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: true}},
+		mediaPlayback:              map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: newViewValue(true)}},
 	}
 	preview := &fakeWorkspacePreview{body: "playing"}
 	previewKey := workspacePreviewTestKey(root, video.Path)
@@ -72,7 +72,7 @@ func TestSelectingOtherEditorGroupKeepsMediaPreview(t *testing.T) {
 	}
 
 	a.selectEditorDocument(root, text.Path, 1, false)
-	if state.ActiveGroup != 1 || a.activeFile() != text || !a.mediaPlayback[key].playing {
+	if state.ActiveGroup != 1 || a.activeFile() != text || !a.mediaPlayback[key].playing.Peek() {
 		t.Fatal("selecting the other group did not activate its text file")
 	}
 	mounted := a.workspacePreview.mountedFor(previewKey)
@@ -104,7 +104,7 @@ func TestSelectingOrdinaryFileInMediaGroupPausesButRetainsPreview(t *testing.T) 
 		workspaceFiles:             map[string]*workspaceFile{key: other},
 		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{key: {editorDocumentKey(video.Path): video, editorDocumentKey(text.Path): text, editorDocumentKey(other.Path): other}},
 		editorStates:               map[string]*workspaceEditorState{key: state},
-		mediaPlayback:              map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: true, autoplay: true}},
+		mediaPlayback:              map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: newViewValue(true), autoplay: true}},
 	}
 	preview := &fakeWorkspacePreview{body: "paused video frame"}
 	previewKey := workspacePreviewTestKey(root, video.Path)
@@ -116,7 +116,7 @@ func TestSelectingOrdinaryFileInMediaGroupPausesButRetainsPreview(t *testing.T) 
 
 	a.selectEditorDocument(root, text.Path, 0, false)
 	media := a.mediaPlayback[key]
-	if state.ActiveGroup != 0 || a.activeFile() != text || media.playing || media.autoplay {
+	if state.ActiveGroup != 0 || a.activeFile() != text || media.playing.Peek() || media.autoplay {
 		t.Fatal("switching to text in the media group did not activate it and clear playback intent")
 	}
 	if a.workspacePreview.mountedFor(previewKey) != preview || preview.resets != 0 || preview.destroys != 0 {
@@ -262,6 +262,42 @@ func TestEditorTabDragDocksAtFrameEdge(t *testing.T) {
 	tester.Advance(16 * time.Millisecond)
 	if state.Layout.Direction != splitLeft || state.Layout.First.Group != 0 || state.Layout.Second.Group != 1 {
 		t.Fatalf("release did not dock the file tab at the editor frame's left edge: %+v", state.Layout)
+	}
+}
+
+func TestEditorTabDragCancelDoesNotDock(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		target ui.Point
+	}{
+		{"merge", ui.Point{X: 900, Y: 350}},
+		{"split", ui.Point{X: 600, Y: 696}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			left, right := markdownPaneFile("left.md", "LEFT"), markdownPaneFile("right.md", "RIGHT")
+			root, a, state := previewPaneFixture(t, left, right)
+			tester := ui.NewTester(func() {
+				ui.Current().SetTheme(a.theme())
+				ui.Current().DisableAnimations()
+				a.editorLayoutView(root, state.Layout)
+			}, 1200, 700)
+			t.Cleanup(tester.Close)
+			tester.Frame()
+			source, layout := state.Groups[0], state.Layout
+			tab := source.TabBounds[left.Path]()
+			tester.Press(ui.Point{X: tab.X + tab.W/3, Y: tab.Y + tab.H/2}, 0)
+			tester.MoveTo(tc.target)
+			if state.PaneDrag.Merge != (tc.name == "merge") || state.PaneDrag.Drop != (tc.name == "split") {
+				t.Fatalf("missing drag target: %+v", state.PaneDrag)
+			}
+			tester.SetFocused(false)
+			if state.PaneDrag != (editorPaneDrag{}) || source.DragMode != 0 || source.strip.pressID != "" {
+				t.Fatal("window blur left the drag pending")
+			}
+			if state.Layout != layout || len(state.Groups) != 2 || state.Groups[0].Active != left.Path || state.Groups[1].Active != right.Path {
+				t.Fatal("window blur committed the drag")
+			}
+		})
 	}
 }
 
@@ -773,7 +809,7 @@ func TestEditorLayoutModesCanBeSelected(t *testing.T) {
 	if state.ChatVisible || state.ChatOnly {
 		t.Fatal("the editor should be full-width by default")
 	}
-	activateChatContent(state, true)
+	a.activateChatContent(state, true)
 	a.toggleChatEditorLayout(root)
 	if !state.ChatOnly || !state.ChatVisible {
 		t.Fatal("layout toggle did not enable side-by-side while preserving the selected session")
@@ -790,7 +826,7 @@ func TestEditorLayoutModesCanBeSelected(t *testing.T) {
 	if state.ChatOnly || !state.ChatVisible {
 		t.Fatal("layout toggle did not enable side-by-side with the editor selected")
 	}
-	activateChatContent(state, true)
+	a.activateChatContent(state, true)
 	a.toggleChatEditorLayout(root)
 	if !state.ChatOnly || state.ChatVisible {
 		t.Fatal("layout toggle did not preserve the last selected session in single-pane mode")
@@ -1028,5 +1064,27 @@ func TestChatAndOpenedFileRenderTogether(t *testing.T) {
 	fileVisible := tester.HasText("editor.txt")
 	if !chatVisible || !fileVisible {
 		t.Fatalf("chat and opened file were not both visible: chat=%v file=%v", chatVisible, fileVisible)
+	}
+}
+
+func TestExplorerRemovalRebuildsRetainedEditorTabs(t *testing.T) {
+	root := t.TempDir()
+	removed := &workspaceFile{Path: "removed.txt", Editor: emptyFileEditor()}
+	kept := &workspaceFile{Path: "kept.txt", Editor: emptyFileEditor()}
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), explorer: true,
+		tabs:           []*conversation{{ID: "chat", Workspace: root}},
+		workspaceFiles: map[string]*workspaceFile{workspaceKey(root): kept}}
+	a.editorState(root)
+	a.installWorkspaceFile(root, removed, nil, 0)
+	tt := ui.NewTester(a.view, 1100, 560)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	if !tt.HasText(removed.Path) || !tt.HasText(kept.Path) {
+		t.Fatal("both tabs must be visible before removing one")
+	}
+	a.explorerPathChanged(root, removed.Path)
+	tt.Frame()
+	if a.activeFile() != kept || tt.HasText(removed.Path) || !tt.HasText(kept.Path) {
+		t.Fatal("removed file remains mounted in front of the surviving editor")
 	}
 }

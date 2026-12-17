@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -275,6 +276,20 @@ func (p *nativePreview) LoadHTML(source string) {
 	p.watchPage("about:blank", true)
 }
 
+// WebView2's NavigateToString is limited to 2 MB. Office previews use our
+// in-process protocol so documents with embedded assets don't hit that limit.
+func (p *nativePreview) loadOfficeDocument(source string) error {
+	p.retireContent()
+	p.state.begin()
+	p.documentURL = storePreviewDocument(source)
+	if err := p.browser.LoadURL(p.documentURL); err != nil {
+		p.retireContent()
+		return err
+	}
+	p.watchPage(p.documentURL, true)
+	return nil
+}
+
 func (p *nativePreview) watchPage(expectedURL string, readyOnProbe bool) {
 	generation, browser, update := p.state.generation, p.browser, p.update
 	p.watchFailures(expectedURL)
@@ -513,7 +528,7 @@ func (a *desktop) previewViewSized(req previewRequest, fullscreen bool) {
 	remove := func() {
 		for i, existing := range a.previewRequests {
 			if existing == req {
-				a.previewRequests = append(a.previewRequests[:i], a.previewRequests[i+1:]...)
+				a.previewRequests = slices.Delete(a.previewRequests, i, i+1)
 				a.schedulePreviewSync()
 				break
 			}

@@ -5,10 +5,56 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	openai "github.com/sashabaranov/go-openai"
 )
+
+func TestSubagentCompactionKeepsReusedCallIDsSeparateOnScreen(t *testing.T) {
+	redirectAppStateDir(t)
+	h := newSubagentReportHarness(t,
+		subagentToolCallReply("calculate", `{"expression":"1+1"}`),
+		overflowLengthError, subagentTextReply("checkpoint"),
+		subagentToolCallReply("calculate", `{}`),
+		subagentTextReply("done"),
+	)
+	a := newIsolatedTestApp(t)
+	a.stats = nil
+	var events []string
+	a.events = nativeEventSink{send: func(name string, payload any) {
+		switch name {
+		case "sub:tool:start", "sub:tool:result", "sub:tool:error":
+			events = append(events, name+":"+stringValue(payload.(map[string]any)["toolCallId"]))
+		}
+	}}
+	cfg := subagentReportBaseConfig(h.server.URL, t.TempDir())
+	cfg.LLMRetries = 1
+	_, err := a.executeDelegate(t.Context(), cfg, "parent", AgentDelegateRequest{
+		Task: "test", CleanContext: true, MaxSteps: 3, tools: []openai.Tool{subagentReportTool("calculate")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := a.GetSubagents()
+	if len(runs) != 1 || len(runs[0].ToolCalls) != 2 {
+		t.Fatalf("expected two tool rows in one subagent: %+v", runs)
+	}
+	rows := runs[0].ToolCalls
+	first, second := rows[0].ToolCallID, rows[1].ToolCallID
+	if first != "call_calculate" || second == "" || first == second || rows[0].Status != "success" || rows[1].Status != "error" {
+		t.Fatalf("reused call overwrote a previous outcome: %+v", rows)
+	}
+	if !slices.Equal(events, []string{"sub:tool:start:" + first, "sub:tool:result:" + first, "sub:tool:start:" + second, "sub:tool:error:" + second}) {
+		t.Fatalf("live events do not match snapshot: %v", events)
+	}
+	sent := h.recorded()
+	if len(sent) != 5 || !slices.ContainsFunc(sent[4].Messages, func(m openai.ChatCompletionMessage) bool {
+		return m.Role == openai.ChatMessageRoleTool && m.ToolCallID == first
+	}) {
+		t.Fatal("the post-compaction request must keep the provider's original call ID")
+	}
+}
 
 func TestSubagentCompactsAndContinuesWithoutResettingBudget(t *testing.T) {
 	const checkpoint = "checkpoint: first tool a success"

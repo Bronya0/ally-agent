@@ -5,6 +5,7 @@ import (
 	"ally-dev/locales"
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -111,7 +112,7 @@ func explorerSearchTree(files []backend.FileEntry) ([]backend.FileEntry, map[str
 	opened := map[string]bool{}
 	seen := map[string]bool{}
 	for _, file := range files {
-		path := strings.ReplaceAll(file.Path, "\\", "/")
+		path := filepath.ToSlash(file.Path)
 		parts := strings.Split(path, "/")
 		parent := ""
 		for i, name := range parts {

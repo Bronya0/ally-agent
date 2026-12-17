@@ -2,9 +2,81 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
+	"github.com/egoist/mygo/ui"
 )
+
+func TestMediaToolbarTracksPlaybackWithoutReplacingPlayer(t *testing.T) {
+	for _, name := range []string{"photo.jpg", "audio.mp3", "video.mp4"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			a := &desktop{tabs: []*conversation{{Workspace: root}}, page: "chat", explorer: true}
+			file := &workspaceFile{Path: name, PreviewPath: name, Editor: emptyFileEditor()}
+			a.installWorkspaceFile(root, file, nil, 0)
+			key := workspacePreviewTestKey(root, name)
+			var surface workspacePreviewSurface
+			if workspaceFileKindForPath(name) == workspaceFileVideo {
+				player, err := ui.NewVideoPlayer(&videoTestDecoder{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Keep the native polling loop out of this no-window fixture.
+				surface = &nativeVideoPreview{player: player, timer: time.NewTimer(time.Hour)}
+			} else {
+				web, _ := queuedPreview(t, &fakePreviewBrowser{})
+				web.mediaToken = "token"
+				surface = web
+			}
+			if err := a.workspacePreview.mount(key, true, func() (workspacePreviewSurface, error) {
+				return surface, nil
+			}, func(workspacePreviewSurface) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(a.releaseAllFilePreviews)
+			tt := ui.NewTester(func() {
+				ui.Current().DisableAnimations()
+				ui.Row().Children(func() { a.workspaceMediaToolbar(file, root, 0) })
+			}, 1200, 700)
+			t.Cleanup(tt.Close)
+			if err := tt.Click(locales.Text("播放")); err != nil {
+				t.Fatal(err)
+			}
+			if !a.workspaceMedia().playing.Peek() || !tt.HasExactText(locales.Text("暂停")) {
+				t.Fatal("play did not update the mounted toolbar")
+			}
+			if web, ok := surface.(*nativePreview); ok {
+				a.handleWorkspaceMediaAction(web, file, key, "token", "pause")
+			} else if err := tt.Click(locales.Text("暂停")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if a.workspaceMedia().playing.Peek() || !tt.HasExactText(locales.Text("播放")) {
+				t.Fatal("pause did not update the mounted toolbar")
+			}
+			if workspaceFileKindForPath(name) == workspaceFileImage {
+				entries := []backend.FileEntry{{Path: file.Path}, {Path: "another.jpg"}}
+				for _, n := range []int{1, 2, 1} {
+					a.applyFileTreeEntries("", entries[:n])
+					tt.Frame()
+					assertActionDisabled(t, tt, "上一个", n == 1)
+					assertActionDisabled(t, tt, "下一个", n == 1)
+				}
+				if err := tt.Click(locales.Text("画质增强：关")); err != nil {
+					t.Fatal(err)
+				}
+				if !a.media.enhance.Peek() || !tt.HasExactText(locales.Text("画质增强：开")) {
+					t.Fatal("enhancement control still shows the old state")
+				}
+			}
+			if a.workspacePreview.mountedFor(key) != surface {
+				t.Fatal("a toolbar action replaced the mounted player")
+			}
+		})
+	}
+}
 
 func TestMediaModeDefaultAndSelection(t *testing.T) {
 	var state workspaceMediaState
@@ -39,10 +111,10 @@ func TestMediaPlaybackEndPolicy(t *testing.T) {
 		{"paused random stays paused", mediaModeRandom, false, false, false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			state := workspaceMediaState{mode: tc.mode, playing: tc.playing, autoplay: tc.autoplay}
+			state := workspaceMediaState{mode: tc.mode, playing: newViewValue(tc.playing), autoplay: tc.autoplay}
 			advance := state.continueAfterEnd()
-			if advance != tc.advance || state.playing != tc.wantPlay || state.autoplay != tc.wantAuto {
-				t.Fatalf("advance=%v playing=%v autoplay=%v; want %v/%v/%v", advance, state.playing, state.autoplay, tc.advance, tc.wantPlay, tc.wantAuto)
+			if advance != tc.advance || state.playing.Peek() != tc.wantPlay || state.autoplay != tc.wantAuto {
+				t.Fatalf("advance=%v playing=%v autoplay=%v; want %v/%v/%v", advance, state.playing.Peek(), state.autoplay, tc.advance, tc.wantPlay, tc.wantAuto)
 			}
 		})
 	}
@@ -109,7 +181,7 @@ func TestInactiveImageEndEventAdvancesInOwnerGroup(t *testing.T) {
 		editorStates:               map[string]*workspaceEditorState{key: state},
 		files:                      []backend.FileEntry{{Path: first.Path}, {Path: next.Path}},
 		media:                      workspaceMediaState{mode: mediaModeSequential},
-		mediaPlayback:              map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: true}},
+		mediaPlayback:              map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: newViewValue(true)}},
 	}
 	surface, _ := queuedPreview(t, &fakePreviewBrowser{})
 	surface.mediaToken = "image-token"
@@ -151,7 +223,7 @@ func TestInactiveMediaPlaylistAdvancesInItsOwnGroup(t *testing.T) {
 				editorStates:               map[string]*workspaceEditorState{key: state},
 				files:                      []backend.FileEntry{{Path: first.Path}, {Path: next.Path}},
 				media:                      workspaceMediaState{mode: mediaModeSequential},
-				mediaPlayback:              map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: true}},
+				mediaPlayback:              map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: newViewValue(true)}},
 			}
 			preview := &fakeWorkspacePreview{body: "first frame"}
 			previewKey := workspacePreviewTestKey(root, first.Path)
@@ -161,8 +233,19 @@ func TestInactiveMediaPlaylistAdvancesInItsOwnGroup(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			tt := ui.NewTester(func() {
+				a.viewRegion(editorGroupRegion(root, 0), func() {
+					ui.Text(state.Groups[0].Active)
+				})
+			}, 400, 100)
+			t.Cleanup(tt.Close)
+			tt.Frame()
 			if !a.stepWorkspaceMedia(first, 1, true) {
 				t.Fatal("visible inactive-group media did not advance")
+			}
+			tt.Frame()
+			if !tt.HasExactText(next.Path) {
+				t.Fatal("playlist advanced but the inactive pane still shows the old file")
 			}
 			if state.ActiveGroup != 1 || state.Groups[1].Active != text.Path || state.Groups[0].Active != next.Path {
 				t.Fatalf("playlist transition disturbed the other group: active=%d groups=%+v", state.ActiveGroup, state.Groups)

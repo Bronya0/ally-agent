@@ -305,7 +305,7 @@ func ClampListLimit(limit int) int {
 func FilterWindows(windows []Window, opts ListOptions) (kept []Window, total int) {
 	needle := strings.ToLower(strings.TrimSpace(opts.Title))
 	limit := ClampListLimit(opts.Limit)
-	kept = make([]Window, 0, len(windows))
+	kept = make([]Window, 0, min(len(windows), limit))
 	for _, w := range windows {
 		if needle != "" && !strings.Contains(strings.ToLower(w.Title), needle) &&
 			!strings.Contains(strings.ToLower(w.Process), needle) {
@@ -322,8 +322,13 @@ func FilterWindows(windows []Window, opts ListOptions) (kept []Window, total int
 // clipTitle bounds one window title; titles come from other processes' UI
 // and are user data the model must see bounded.
 func clipTitle(w Window) Window {
-	if runes := []rune(w.Title); len(runes) > MaxTitleChars {
-		w.Title = string(runes[:MaxTitleChars]) + "…"
+	n := 0
+	for i := range w.Title {
+		if n == MaxTitleChars {
+			w.Title = w.Title[:i] + "…"
+			break
+		}
+		n++
 	}
 	return w
 }
@@ -338,23 +343,18 @@ func ResolveWindow(windows []Window, id int, title string) (Window, error) {
 	if ValidWindowID(id) {
 		for _, w := range windows {
 			if w.ID == id {
-				return w, nil
+				return clipTitle(w), nil
 			}
 		}
 		return Window{}, fmt.Errorf("%w: id %d is not in the current window list", ErrWindowNotFound, id)
 	}
-	needle := strings.ToLower(strings.TrimSpace(title))
-	if needle == "" {
+	if strings.TrimSpace(title) == "" {
 		return Window{}, errors.New("window target requires windowId or windowTitle")
 	}
-	var matches []Window
-	for _, w := range windows {
-		if strings.Contains(strings.ToLower(w.Title), needle) ||
-			strings.Contains(strings.ToLower(w.Process), needle) {
-			matches = append(matches, w)
-		}
-	}
-	switch len(matches) {
+	// Match the original title, then bound both success metadata and ambiguity
+	// diagnostics by the same limits as action=list.
+	matches, total := FilterWindows(windows, ListOptions{Title: title})
+	switch total {
 	case 1:
 		return matches[0], nil
 	case 0:
@@ -364,7 +364,10 @@ func ResolveWindow(windows []Window, id int, title string) (Window, error) {
 		for _, m := range matches {
 			names = append(names, fmt.Sprintf("id=%d %q", m.ID, m.Title))
 		}
-		return Window{}, fmt.Errorf("%w: %d matches — %s", ErrAmbiguousWindow, len(matches), strings.Join(names, "; "))
+		if total > len(matches) {
+			names = append(names, fmt.Sprintf("… %d more", total-len(matches)))
+		}
+		return Window{}, fmt.Errorf("%w: %d matches — %s", ErrAmbiguousWindow, total, strings.Join(names, "; "))
 	}
 }
 

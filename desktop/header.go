@@ -146,8 +146,13 @@ func (a *desktop) workspaceTabs() {
 							if a.page != "chat" || tab != a.current() {
 								a.hideFilePreview()
 							}
-							if state := a.editorStates[workspaceKey(tab.Workspace)]; state != nil && a.hasEditorFiles(tab.Workspace) {
-								state.ChatOnly = true
+							if state := a.editorStates[workspaceKey(tab.Workspace)]; state != nil && !state.ChatOnly && a.hasEditorFiles(tab.Workspace) {
+								a.activateChatContent(state, true)
+								// Reselecting this tab leaves the route unchanged.
+								if tab == a.current() && a.page == "chat" && !state.ChatVisible {
+									a.hideFilePreview()
+									a.refreshEditorLayout()
+								}
 							}
 							a.activateWorkspaceTab(slices.Index(a.tabs, tab))
 						}).OnDragging(func(started bool) {
@@ -554,6 +559,12 @@ func (a *desktop) updateDialog() {
 				})
 			})
 		})
+	}, func() {
+		// Escape and backdrop presses must respect the same lock as close:
+		// editing again after the update save barrier would lose changes.
+		if a.upd.status.peek().installing() {
+			a.upd.Open.Set(true)
+		}
 	})
 }
 

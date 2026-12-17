@@ -135,3 +135,27 @@ func TestAtomicReplaceFileKeepsExistingBackup(t *testing.T) {
 		t.Fatalf("the temp file must be installed at dst: %q (err=%v)", got, err)
 	}
 }
+
+func TestLimitedBufferTailUsesCutContext(t *testing.T) {
+	for _, rolling := range []bool{false, true} {
+		for _, tc := range []struct {
+			output string
+			size   int
+			want   string
+		}{
+			{"ok🚀", 3, ""},
+			{"ok🚀!", 4, "!"},
+			{"ok\x81\x40 end", 6, "\x81\x40 end"},
+			{"ok", 0, ""},
+		} {
+			b := &limitedBuffer{limit: 16}
+			if rolling {
+				b.tail = newRollingBuffer(b.limit)
+			}
+			_, _ = b.Write([]byte(tc.output))
+			if got := b.TailString(tc.size); got != tc.want {
+				t.Errorf("rolling=%v: %d-byte tail of % x = % x; want % x", rolling, tc.size, tc.output, got, tc.want)
+			}
+		}
+	}
+}

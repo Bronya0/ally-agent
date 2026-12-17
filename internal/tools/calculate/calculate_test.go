@@ -69,6 +69,8 @@ func TestEvaluateErrors(t *testing.T) {
 		"",
 		"   ",
 		"1 / 0",
+		`sqrt("4")`,
+		"pow(2, false)",
 		"invalid syntax +++",
 		"unknownFunc(123)",
 	}
@@ -192,6 +194,7 @@ func TestEvaluateRejectsIntegerOverflow(t *testing.T) {
 		"-(-9223372036854775807 - 1)",
 		"abs(-9223372036854775807 - 1)",
 		"sum([9223372036854775807, 1])",
+		"sqrt(9223372036854775807 + 1)",
 		"sum([9223372036854775807, 1], #)",
 		"reduce([9223372036854775807, 1], #acc + #, 0)",
 		"map([9999999999], # * #)[0]",
@@ -211,6 +214,13 @@ func TestEvaluateCheckedArithmeticPreservesValidExpressions(t *testing.T) {
 		{"-9223372036854775807 - 1", "-9223372036854775808"},
 		{"9007199254740993 + 2", "9007199254740995"},
 		{"sqrt(4 * 4)", "4"},
+		{"sqrt(abs(-9))", "3"},
+		{"let x = 9; sqrt(x)", "3"},
+		{"sqrt(sum([1, 3]))", "2"},
+		{"sqrt(9007199254740993 - 9007199254740992)", "1"},
+		{"pow(sum([1, 2]), abs(-2))", "9"},
+		{"atan2(0, abs(-1))", "0"},
+		{"pow(1.5, 2)", "2.25"},
 		{"pow(2 + 1, 2)", "9"},
 		{"abs(-3.5)", "3.5"},
 		{"sum([])", "0"},
@@ -231,5 +241,13 @@ func TestEvaluateCheckedArithmeticPreservesValidExpressions(t *testing.T) {
 		if _, err := Evaluate(Request{Expression: expression}); err == nil {
 			t.Fatalf("invalid expression %q must fail", expression)
 		}
+	}
+}
+
+func TestEvaluateAllowsParenthesesInsideQuotedText(t *testing.T) {
+	text := strings.Repeat("(", 101)
+	result, err := Evaluate(Request{Expression: "len(" + strconv.Quote(text) + ")"})
+	if err != nil || result.Text != "101" {
+		t.Fatalf("len of quoted text: result=%+v error=%v", result, err)
 	}
 }

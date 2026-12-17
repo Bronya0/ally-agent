@@ -12,12 +12,10 @@ import (
 const createPreviewMaxBytes = 8 << 10
 
 func isMCPDisplayTool(m map[string]any) bool {
-	name := str(m, "name")
-	if name == "" {
-		name = str(m, "toolName")
-	}
+	name := toolMessageName(m)
+	kind := toolKind(name)
 	return str(m, "mcpServer") != "" || str(m, "mcpTool") != "" || strings.HasPrefix(name, "mcp") ||
-		strings.EqualFold(name, mcpSearchToolKind) || strings.EqualFold(name, mcpExecToolKind)
+		kind == mcpSearchToolKind || kind == mcpExecToolKind
 }
 
 // MCP cards retain only arguments and outcome metadata. The runtime keeps the complete result

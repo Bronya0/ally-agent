@@ -446,3 +446,21 @@ func BenchmarkReplaceAllMillionMatches(b *testing.B) {
 		}
 	}
 }
+
+func TestLineNumberFallbackKeepsLiteralTimes(t *testing.T) {
+	for _, tc := range []struct{ content, old, replacement, want string }{
+		{"Alarm: 09:30", "12:30", "12:45", ""},
+		{"Alarm: 09:30", "09:30", "12:45", "Alarm: 12:45"},
+		{"old\n", "1: old", "12:45", "12:45\n"},
+		{"old\n", "1: old", "1: 12:45", "12:45\n"},
+	} {
+		result, _, err := ApplyBatchTextChanges(tc.content, []TextChange{{OldText: tc.old, NewText: tc.replacement}})
+		if tc.want == "" {
+			if result != nil || toolerrors.Code(err) != "E_NO_MATCH" {
+				t.Errorf("time that never appeared in source was edited: %+v %v", result, err)
+			}
+		} else if err != nil || result.Content != tc.want {
+			t.Errorf("replacing %q with %q: got %+v %v, want %q", tc.old, tc.replacement, result, err, tc.want)
+		}
+	}
+}

@@ -231,6 +231,7 @@ func (a *desktop) applyAutoCompactionResult(t *conversation, result map[string]a
 	if len(inputs) > 0 && !strings.EqualFold(str(result, "tier"), "fast") && str(result, "summary") != "" {
 		t.Messages = append(t.Messages, inputs...)
 		t.markHistory()
+		a.refreshRewrittenSearch(t)
 		followLatest(t)
 	}
 }
@@ -242,6 +243,7 @@ func (a *desktop) applyCompactionResult(t *conversation, result map[string]any) 
 	if result == nil {
 		return
 	}
+	defer a.refreshRewrittenSearch(t)
 	if strings.EqualFold(str(result, "tier"), "fast") {
 		if !boolOf(result, "changed") {
 			dropCompactPreview(t)

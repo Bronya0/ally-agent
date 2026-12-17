@@ -84,13 +84,48 @@ func detectWriteBatchConflicts(cfg ConfigState, calls []openai.ToolCall) map[int
 	return conflicts
 }
 
+// Batch planning and reporting see the original arguments, not the executor's
+// repaired copy. Use execution's exact top-level names even for incomplete
+// conflict probes, but on a type mismatch use its repairs and schema gate.
+// Start the retry fresh: Unmarshal may have populated part of dst on error.
+func decodeBatchArguments[T any](name, arguments string, dst *T) bool {
+	raw := []byte(arguments)
+	if schema, ok := toolshared.BuiltinSchema(name); ok {
+		var object map[string]json.RawMessage
+		if json.Unmarshal(raw, &object) != nil {
+			return false
+		}
+		// Purpose is not used by a typed probe; allow it to pass through
+		// unchanged unless another key requires reconstructing the object.
+		purpose := object["purpose"]
+		delete(object, "purpose")
+		if len(filterUndeclaredToolArguments(schema, object)) > 0 {
+			var err error
+			if purpose != nil {
+				object["purpose"] = purpose
+			}
+			raw, err = appendRawJSONObject(make([]byte, 0, len(raw)), object)
+			if err != nil {
+				return false
+			}
+		}
+	}
+	if json.Unmarshal(raw, dst) == nil {
+		return true
+	}
+	var zero T
+	*dst = zero
+	err, _ := decodeToolArguments(name, raw, dst)
+	return err == nil
+}
+
 // planBatchWriteSource reports whether a plan call would change the plan. It
 // asks the same classifier the handler runs (a blank finish is not a source), so
 // the batch rule cannot drift from the tool vocabulary and a call that only reads
 // the plan back never owns the batch.
 func planBatchWriteSource(arguments string) bool {
 	var req PlanRequest
-	if json.Unmarshal([]byte(arguments), &req) != nil {
+	if !decodeBatchArguments(planToolName, arguments, &req) {
 		return false
 	}
 	action, _, err := classifyPlanRequest(req)
@@ -269,7 +304,7 @@ func fileMutationTargets(cfg ConfigState, name, arguments string) []fileMutation
 		// The flat model-facing request carries exactly one file; conflict
 		// detection and execution share the same plan boundary.
 		var req FileTextEdits
-		if json.Unmarshal([]byte(arguments), &req) != nil {
+		if !decodeBatchArguments(name, arguments, &req) {
 			return nil
 		}
 		plan, err := planLocalEditBatch(cfg, []FileTextEdits{req}, localEditPlanForConflict)
@@ -280,7 +315,7 @@ func fileMutationTargets(cfg ConfigState, name, arguments string) []fileMutation
 	}
 	if name == "remote_transfer" {
 		var transArgs RemoteTransferRequest
-		if json.Unmarshal([]byte(arguments), &transArgs) != nil {
+		if !decodeBatchArguments(name, arguments, &transArgs) {
 			return nil
 		}
 		action := strings.ToLower(strings.TrimSpace(transArgs.Action))
@@ -313,7 +348,7 @@ func fileMutationTargets(cfg ConfigState, name, arguments string) []fileMutation
 		Path  string   `json:"path"`
 		Paths []string `json:"paths"`
 	}
-	if json.Unmarshal([]byte(arguments), &args) != nil {
+	if !decodeBatchArguments(name, arguments, &args) {
 		return nil
 	}
 	var paths []string

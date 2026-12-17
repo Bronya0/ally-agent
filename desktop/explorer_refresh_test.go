@@ -3,8 +3,65 @@ package desktop
 import (
 	backend "ally-dev/internal/app"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 )
+
+func TestExplorerKeepsLiteralBackslashInNativeListingAndSearch(t *testing.T) {
+	if os.PathSeparator == '\\' {
+		t.Skip("backslash is a path separator on Windows")
+	}
+	const dir = "docs\\work"
+	const child = dir + "/notes.md"
+	const other = "docs/work/notes.md"
+	a := &desktop{}
+	a.prepareFileTree(t.TempDir())
+	entries := []backend.FileEntry{{Path: dir, Dir: true}, {Path: "docs", Dir: true}}
+	a.applyFileTreeEntries("", entries)
+	a.expandedFiles().Add(dir)
+	a.applyFileTreeEntries(dir, []backend.FileEntry{{Path: child}})
+	a.applyFileTreeEntries("docs/work", []backend.FileEntry{{Path: other}})
+	a.applyFileTreeEntries("", append(slices.Clone(entries), backend.FileEntry{Path: "extra.txt"}))
+	if !a.expandedFiles().Has(dir) || !slices.Equal(a.fileTreeKids(dir), []string{child}) ||
+		!slices.Equal(a.fileTreeKids("docs/work"), []string{other}) || a.fileIndex.nodes[dir].depth != 0 ||
+		fileParent(child) != dir || fileParent(dir) != "." {
+		t.Fatalf("literal and nested paths collided: roots=%q literal=%q nested=%q", a.fileIndex.roots, a.fileTreeKids(dir), a.fileTreeKids("docs/work"))
+	}
+	_, children, _ := explorerSearchTree([]backend.FileEntry{{Path: child}, {Path: other}})
+	if literal, nested := children[dir], children["docs/work"]; len(literal) != 1 || literal[0].Path != child || len(nested) != 1 || nested[0].Path != other {
+		t.Fatalf("search synthetic parents merged two native paths: %v", children)
+	}
+}
+
+func TestExplorerFolderRequestListsWhitespaceDirectoryNotRoot(t *testing.T) {
+	if os.PathSeparator == '\\' {
+		t.Skip("use literal POSIX directory names")
+	}
+	home := t.TempDir()
+	t.Setenv("ALLY_DATA_DIR", home)
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	const dir = " \u00a0"
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dir + "/child.txt", "root-only.txt"} {
+		if err := os.WriteFile(filepath.Join(root, path), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	core := backend.NewApp()
+	result, err := core.ListFiles(backend.ListFilesRequest{Workspace: root, Path: explorerFolderListPath(dir), MaxDepth: 1})
+	if err != nil || len(result.Entries) != 1 || result.Entries[0].Path != dir+"/child.txt" {
+		t.Fatalf("expanded directory should list only its child: entries=%v err=%v", result.Entries, err)
+	}
+	if explorerFolderListPath("") != "" || explorerFolderListPath(" dir ") != " dir " {
+		t.Fatal("root request or nonblank path changed")
+	}
+}
 
 func TestExplorerRefreshPreservesExpandedDirectories(t *testing.T) {
 	root := t.TempDir()

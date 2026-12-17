@@ -125,3 +125,23 @@ func TestChatStreamCompatIgnoresEmptyErrorPlaceholders(t *testing.T) {
 		})
 	}
 }
+
+func TestChatStreamCompatFinalObjectWithoutNewline(t *testing.T) {
+	done := `data: {"choices":[{"delta":{"content":"!"},"finish_reason":"stop"}]}`
+	result, _, err, _ := consumeChatStreamCompatFixture(t, sseChatChunk("hello")+done, "")
+	if err != nil || result == nil || result.Content != "hello!" || result.StopReason != "stop" {
+		t.Fatalf("final answer or finish reason lost: %+v, %v", result, err)
+	}
+	usage := `data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":2,"total_tokens":10}}`
+	result, _, err, _ = consumeChatStreamCompatFixture(t, done+"\n\n"+usage, "")
+	if err != nil || result == nil || result.Usage == nil || result.Usage.TotalTokens != 10 {
+		t.Fatalf("final usage lost: %+v, %v", result, err)
+	}
+	failure := `data: {"error":{"code":429,"message":"busy"}}`
+	if _, _, err, _ := consumeChatStreamCompatFixture(t, done+"\n\n"+failure, ""); retryHTTPStatus(err) != 429 {
+		t.Fatalf("explicit final error ignored: %v", err)
+	}
+	if _, _, err, _ := consumeChatStreamCompatFixture(t, strings.TrimSpace(sseChatChunk("unfinished")), ""); err == nil {
+		t.Fatal("a final line is not itself a completion signal")
+	}
+}

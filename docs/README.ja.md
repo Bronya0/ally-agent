@@ -19,7 +19,17 @@ Ally Agent は、Go と [MyGo](https://github.com/egoist/mygo) で作られた�
 
 [GitHub Releases](https://github.com/Bronya0/ally-agent/releases) から Windows、macOS、Linux 向けパッケージをダウンロードできます。
 
-![Ally Agent の実行デモ（7.5 秒）](imgs/preview-7.5s.gif)
+## 画面プレビュー
+
+<p align="center">
+  <a href="imgs/desktop-themes/light-blue.webp"><img src="imgs/desktop-themes/light-blue.webp" width="44%" alt="Ally: ライト・ブルー"></a> &nbsp;
+  <a href="imgs/desktop-themes/light-amber.webp"><img src="imgs/desktop-themes/light-amber.webp" width="44%" alt="Ally: ライト・アンバー"></a>
+</p>
+
+<p align="center">
+  <a href="imgs/desktop-themes/dark-blue.webp"><img src="imgs/desktop-themes/dark-blue.webp" width="44%" alt="Ally: ダーク・ブルー"></a> &nbsp;
+  <a href="imgs/desktop-themes/dark-amber.webp"><img src="imgs/desktop-themes/dark-amber.webp" width="44%" alt="Ally: ダーク・アンバー"></a>
+</p>
 
 ## 主な機能
 

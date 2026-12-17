@@ -102,7 +102,9 @@ func prepareToolPurpose(ctx context.Context, name string, args []byte) []byte {
 		return args
 	}
 	delete(object, field)
-	encoded, err := json.Marshal(object)
+	// A fetch JSON body is wire data: re-marshalling RawMessage would
+	// compact it and HTML-escape literal characters inside the payload.
+	encoded, err := appendRawJSONObject(make([]byte, 0, len(args)), object)
 	if err != nil {
 		return args
 	}

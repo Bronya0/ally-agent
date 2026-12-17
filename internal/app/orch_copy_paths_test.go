@@ -151,3 +151,75 @@ func TestExplorerMoveGuardsAndConflicts(t *testing.T) {
 		}
 	}
 }
+
+func TestRenamePathRefusesAnotherEntryForSameFile(t *testing.T) {
+	a := newApiTestApp(t)
+	for _, tc := range []struct {
+		name string
+		link func(string, string) error
+	}{
+		{"symbolic", os.Symlink},
+		{"hard", os.Link},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			source := filepath.Join(root, "original.txt")
+			alias := filepath.Join(root, "alias.txt")
+			if err := os.WriteFile(source, []byte("keep"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.link(source, alias); err != nil {
+				t.Skipf("links unavailable: %v", err)
+			}
+			cfg := ConfigState{Workspace: root}
+			got, err := a.renamePathWithConfig(cfg, RenamePathRequest{Path: "original.txt", NewName: "alias.txt"})
+			if err == nil || toolErrorCode(err) != "E_EXISTS" {
+				t.Fatalf("rename onto a different existing entry = %q, %v; want E_EXISTS", got, err)
+			}
+			for _, p := range []string{source, alias} {
+				if data, err := os.ReadFile(p); err != nil || string(data) != "keep" {
+					t.Fatalf("%s changed: %q, %v", p, data, err)
+				}
+			}
+		})
+	}
+}
+
+func TestExplorerUsesExactSelectedPaths(t *testing.T) {
+	a := newApiTestApp(t)
+	root, incoming := t.TempDir(), t.TempDir()
+	for _, name := range []string{"docs", " docs"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name, "note.txt"), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	renamed, err := a.RenamePath(RenamePathRequest{Workspace: root, Path: " docs/note.txt", NewName: "new.txt"})
+	if err != nil || renamed != " docs/new.txt" {
+		t.Errorf("rename selected the wrong entry: %q, %v", renamed, err)
+	}
+	for rel, want := range map[string]string{"docs/note.txt": "docs", " docs/new.txt": " docs"} {
+		if got, err := os.ReadFile(filepath.Join(root, rel)); err != nil || string(got) != want {
+			t.Errorf("%q = %q, %v", rel, got, err)
+		}
+	}
+
+	// A non-breaking space is a valid filename suffix even on Windows.
+	source := filepath.Join(incoming, "report.txt")
+	for _, suffix := range []string{"", "\u00a0"} {
+		if err := os.WriteFile(source+suffix, []byte("report"+suffix), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := a.CopyFilesIntoWorkspace(CopyFilesIntoWorkspaceRequest{
+		Workspace: root, TargetDir: " docs", Sources: []string{source + "\u00a0"},
+	})
+	if err != nil || len(result.Copied) != 1 || result.Copied[0] != " docs/report.txt\u00a0" {
+		t.Fatalf("copy selected a different file or destination: %+v, %v", result, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, result.Copied[0])); err != nil || string(got) != "report\u00a0" {
+		t.Fatalf("copied %q, %v", got, err)
+	}
+}

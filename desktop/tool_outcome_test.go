@@ -143,3 +143,88 @@ func TestTransferProgressKeepsCallAndResult(t *testing.T) {
 		t.Fatalf("completion: %+v", m)
 	}
 }
+
+// A rejected delete has only the requested paths, never per-path evidence of
+// removal. This also applies to the running card before any result arrives.
+func TestDeleteRequestPathsDoNotClaimSuccess(t *testing.T) {
+	for _, phase := range []string{"tool:start", "tool:error"} {
+		for _, name := range []string{"delete", "remote_delete_path"} {
+			t.Run(name+"/"+phase, func(t *testing.T) {
+				a := &desktop{prefs: defaultPrefs()}
+				conv := &conversation{ID: "delete-request"}
+				a.applyToolEvent(conv, phase, map[string]any{
+					"toolCallId": "delete-one", "name": name, "args": `{"paths":["keep.txt"]}`,
+					"error": "permission refused",
+				})
+				tt := renderToolCards(a, conv)
+				defer tt.Close()
+				if tt.HasText("keep.txt · ok") || !tt.HasText("keep.txt") {
+					t.Fatalf("a request was presented as a successful removal: %v", tt.Texts())
+				}
+				if phase == "tool:error" && !tt.HasText("permission refused") {
+					t.Fatalf("the actual failure was hidden: %v", tt.Texts())
+				}
+			})
+		}
+	}
+}
+
+func TestPartialDeleteKeepsActualPerPathOutcomes(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	conv := &conversation{ID: "delete-partial", Messages: []map[string]any{{
+		"role": "tool_call", "name": "delete", "toolCallId": "delete-mixed", "status": "error",
+		"result": map[string]any{"outcome": "partial", "results": []any{
+			map[string]any{"path": "removed.txt", "ok": true},
+			map[string]any{"path": "already-absent.txt", "ok": true, "absent": true},
+			map[string]any{"path": "keep.txt", "ok": false, "error": "permission refused"},
+		}},
+	}}}
+	tt := renderToolCards(a, conv)
+	defer tt.Close()
+	for _, text := range []string{"removed.txt · ok", "already-absent.txt · absent", "keep.txt · failed", "keep.txt · permission refused"} {
+		if !tt.HasText(text) {
+			t.Fatalf("missing %q: %v", text, tt.Texts())
+		}
+	}
+}
+
+func TestBuiltinToolsKeepPresentationWithProviderSpelling(t *testing.T) {
+	a := &desktop{}
+	t.Run("read projection", func(t *testing.T) {
+		conv := &conversation{ID: "read-spelling"}
+		a.applyToolEvent(conv, "tool:result", map[string]any{
+			"toolCallId": "read", "name": " Read ", "args": `{"files":[{"path":"sample.txt"}]}`,
+			"result": `{"ok":true,"data":{"files":[{"path":"sample.txt","content":"large private body","startLine":1,"endLine":1}]}}`,
+		})
+		row := conv.Messages[0]
+		if !isFoldableReadTool(row) || str(row, "name") != " Read " {
+			t.Fatalf("the UI lost builtin identity or mutated the wire name: %v", row)
+		}
+		file := list(toolResult(row), "files")[0].(map[string]any)
+		if str(file, "path") != "sample.txt" || str(file, "content") != "" {
+			t.Fatalf("read card kept the wrong fields: %v", file)
+		}
+	})
+	t.Run("screenshot attachment", func(t *testing.T) {
+		conv := &conversation{ID: "screenshot-spelling"}
+		a.applyToolEvent(conv, "tool:result", map[string]any{
+			"toolCallId": "capture", "name": "Screenshot",
+			"result": `{"ok":true,"data":{"imageRef":"fixture.png","mime":"image/png"}}`,
+		})
+		attachments := messageAttachmentList(conv.Messages[0])
+		if len(attachments) != 1 || str(attachments[0], "imageRef") != "fixture.png" {
+			t.Fatalf("the capture did not attach its image: %v", conv.Messages)
+		}
+	})
+	t.Run("known aliases and opaque names", func(t *testing.T) {
+		for input, expected := range map[string]string{
+			" Bash ": "command", " LIST_FILES ": "list", "MicroCompact": "micro_compact",
+			" ToolExec ": mcpExecToolKind, " ToolSearch ": mcpSearchToolKind,
+			"mcp__MixedCaseServer__SomeTool": "mcp__MixedCaseServer__SomeTool", " Custom ": " Custom ",
+		} {
+			if got := toolKind(input); got != expected {
+				t.Errorf("toolKind(%q) = %q, want %q", input, got, expected)
+			}
+		}
+	})
+}

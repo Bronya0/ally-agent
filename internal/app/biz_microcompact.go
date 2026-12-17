@@ -792,10 +792,11 @@ func TrimmedTurnBlock(content string) (text string, conclusions []string, collap
 // turns collapsed, and the call ids whose reasoning ledger turns no longer have
 // a message to attach to.
 type microcompactApplyResult struct {
-	receipt  string
-	trimmed  []microcompactTrim
-	collapse int
-	dropped  []string
+	receipt     string
+	trimmed     []microcompactTrim
+	collapse    int
+	dropped     []string
+	statusEdits map[string]string
 }
 
 // applyMicrocompact replaces the requested tool results in the live message
@@ -823,10 +824,17 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		return messages, applied
 	}
 
+	applied.statusEdits = make(map[string]string)
+	replaceResult := func(m *openai.ChatCompletionMessage, text string) {
+		previous := toolStatusIdentity(*m)
+		m.Content = text
+		applied.statusEdits[previous] = toolStatusIdentity(*m)
+	}
 	writeReceipt := func(list []openai.ChatCompletionMessage, text string) {
-		for i := range list {
+		for i := len(list) - 1; i >= 0; i-- {
 			if list[i].Role == openai.ChatMessageRoleTool && list[i].ToolCallID == myCallID {
-				list[i].Content = text
+				replaceResult(&list[i], text)
+				return
 			}
 		}
 	}
@@ -1000,7 +1008,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		}
 		idx := clearable[id]
 		before := microcompactCost(messages[idx])
-		messages[idx].Content = microcompactMarkerPrefix + reason + microcompactMarkerSuffix
+		replaceResult(&messages[idx], microcompactMarkerPrefix+reason+microcompactMarkerSuffix)
 		if after := microcompactCost(messages[idx]); before > after {
 			freed += before - after
 		}
@@ -1011,6 +1019,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	out = make([]openai.ChatCompletionMessage, 0, len(messages))
 	for i, m := range messages {
 		if drop[i] {
+			applied.statusEdits[toolStatusIdentity(m)] = ""
 			continue
 		}
 		out = append(out, m)

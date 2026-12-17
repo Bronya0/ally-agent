@@ -1,4 +1,8 @@
 {
+  "ui_ally_home_greeting": "How can Ally help you today?",
+  "ui_workspace_opening_prompts_note": "Suggestions use the first messages of previous chats in this workspace only. Click a suggestion to send it.",
+  "ui_workspace_opening_prompts": "Show frequent openers",
+  "ui_chat_home_title": "Chat home",
   "ui_wait_current_task": "Wait for the current task to finish",
   "ui_mermaid_fullscreen": "Full screen",
   "ui_mermaid_restore": "Restore",

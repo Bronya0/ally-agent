@@ -41,6 +41,10 @@ const (
 	SummaryLimit   = 128 * 1024
 )
 
+// ErrCronIntervalTooShort identifies a cron duration below MinInterval.
+// The task store uses it to retain legacy tasks without rearming them.
+var ErrCronIntervalTooShort = fmt.Errorf("interval must be at least %s", MinInterval)
+
 // Schedule is the pure, app-agnostic representation of a scheduled-task
 // schedule. It mirrors app.ScheduledTaskSchedule but lives here so the pure
 // parsing/validation logic has no app dependency.
@@ -132,7 +136,13 @@ func ParseCron(spec string) (cron.Schedule, error) {
 			return nil, errors.New("timezone prefix must be followed by a cron expression")
 		}
 	}
-	return cron.ParseStandard(spec)
+	schedule, err := cron.ParseStandard(spec)
+	// robfig strips TZ before interpreting descriptors. Preserve historical
+	// timezone-qualified schedules, but enforce the same minimum as interval.
+	if every, ok := schedule.(cron.ConstantDelaySchedule); ok && every.Delay < MinInterval {
+		return nil, ErrCronIntervalTooShort
+	}
+	return schedule, err
 }
 
 // EveryDuration returns the cron.Schedule for a duration-based interval.

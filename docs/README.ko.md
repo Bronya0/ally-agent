@@ -19,7 +19,17 @@ Ally Agent는 Go와 [MyGo](https://github.com/egoist/mygo)로 만든 가벼운 �
 
 [GitHub Releases](https://github.com/Bronya0/ally-agent/releases)에서 Windows, macOS, Linux 패키지를 다운로드하세요.
 
-![Ally Agent 실행 데모 — 7.5초](imgs/preview-7.5s.gif)
+## 화면 미리보기
+
+<p align="center">
+  <a href="imgs/desktop-themes/light-blue.webp"><img src="imgs/desktop-themes/light-blue.webp" width="44%" alt="Ally: 라이트 모드 · 블루"></a> &nbsp;
+  <a href="imgs/desktop-themes/light-amber.webp"><img src="imgs/desktop-themes/light-amber.webp" width="44%" alt="Ally: 라이트 모드 · 앰버"></a>
+</p>
+
+<p align="center">
+  <a href="imgs/desktop-themes/dark-blue.webp"><img src="imgs/desktop-themes/dark-blue.webp" width="44%" alt="Ally: 다크 모드 · 블루"></a> &nbsp;
+  <a href="imgs/desktop-themes/dark-amber.webp"><img src="imgs/desktop-themes/dark-amber.webp" width="44%" alt="Ally: 다크 모드 · 앰버"></a>
+</p>
 
 ## 주요 기능
 

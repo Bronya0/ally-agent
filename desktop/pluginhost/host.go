@@ -13,6 +13,7 @@ import (
 
 	backend "ally-dev/internal/app"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 type Input struct {
@@ -44,6 +45,7 @@ type Host struct {
 	create          func(backend.PluginInfo, string, Theme) (*page, error)
 	failureRevision pluginRevision
 	failure         string
+	pageChanges     ui.Signal[struct{}]
 }
 
 func New(core *backend.App, win *mygo.Window, notify func(string, string)) *Host {
@@ -94,7 +96,11 @@ func (h *Host) schedule() {
 		})
 	})
 }
+
+// Page tracks changes to the visible result for retained native views.
+// A window update by itself does not rebuild the plugin's loading indicator.
 func (h *Host) Page(id string) (*mygo.WebView, error) {
+	h.pageChanges.Get()
 	if p := h.pages[id]; p != nil && p.surface != nil {
 		if !p.surface.IsDestroyed() && p.ready {
 			return p.view, nil
@@ -112,8 +118,9 @@ func (h *Host) Page(id string) (*mygo.WebView, error) {
 }
 
 func (h *Host) markPageReady(p *page) {
-	if !h.closed && h.pages[p.info.ID] == p {
+	if !h.closed && h.pages[p.info.ID] == p && !p.ready {
 		p.ready = true
+		h.pageChanges.Notify()
 	}
 }
 func (h *Host) Reload(id string) {
@@ -127,6 +134,7 @@ func (h *Host) Reload(id string) {
 		h.destroyPage(p)
 		delete(h.pages, id)
 	}
+	h.pageChanges.Notify()
 	h.schedule()
 }
 
@@ -241,6 +249,7 @@ func (h *Host) failPage(p *page, err error) {
 	h.failureRevision, h.failure = revisionOf(p.info), locales.Text("插件页面失效：")+err.Error()
 	h.destroyPage(p)
 	delete(h.pages, p.info.ID)
+	h.pageChanges.Notify()
 }
 func (h *Host) destroyPage(p *page) {
 	p.mu.Lock()
@@ -315,6 +324,7 @@ func (h *Host) sync(input Input) {
 	if h.closed {
 		return
 	}
+	defer h.pageChanges.Notify()
 	var current *backend.PluginInfo
 	for i := range input.Plugins {
 		p := &input.Plugins[i]

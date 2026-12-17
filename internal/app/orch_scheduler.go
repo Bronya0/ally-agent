@@ -27,6 +27,7 @@ import (
 	"github.com/robfig/cron/v3"
 	openai "github.com/sashabaranov/go-openai"
 
+	"ally-dev/internal/tools/pathutil"
 	"ally-dev/internal/tools/scheduler"
 	toolshared "ally-dev/internal/tools/shared"
 )
@@ -293,7 +294,7 @@ func (m *scheduledTaskManager) load() error {
 		return err
 	}
 	var stored []ScheduledTask
-	if err := json.Unmarshal(data, &stored); err != nil {
+	if err := json.Unmarshal(bytesTrimUTF8BOM(data), &stored); err != nil {
 		// Corrupt store: keep it aside as .bak and start empty instead of
 		// blocking startup.
 		if archiveErr := os.Rename(m.path, m.path+".bak"); archiveErr != nil {
@@ -305,6 +306,12 @@ func (m *scheduledTaskManager) load() error {
 	defer m.mu.Unlock()
 	now := time.Now()
 	droppedEphemeral := false
+	keepInvalid := func(task *ScheduledTask, reason string) {
+		task.NextRunAt = 0
+		task.LastStatus = "invalid"
+		task.LastError = reason
+		m.tasks[task.ID] = task
+	}
 	for i := range stored {
 		task := &stored[i]
 		// 临时工作区的任务不在本次进程之外存活；旧版本落盘的这类记录直接丢弃，
@@ -333,21 +340,32 @@ func (m *scheduledTaskManager) load() error {
 			}
 		}
 		if err := normalizeScheduledTask(task, now); err != nil {
+			// Older releases accepted sub-minute @every schedules with a
+			// timezone prefix. Keep the record, but don't register it.
+			if errors.Is(err, scheduler.ErrCronIntervalTooShort) {
+				keepInvalid(task, scheduler.ErrCronIntervalTooShort.Error())
+			}
 			continue
 		}
 		// 工作区已不在的任务不再排期：项目目录可能被移走，留着只会在每次到点时
 		// 白失败一次。保留在列表里标成 invalid 并把 NextRunAt 归零（不再触发），
 		// 用户能看到原因并自行删除。
+		const missingWorkspace = "workspace is no longer available: "
 		if !scheduledTaskWorkspaceUsable(task.Workspace) {
-			task.NextRunAt = 0
-			task.LastStatus = "invalid"
-			task.LastError = "workspace is no longer available: " + task.Workspace
+			keepInvalid(task, missingWorkspace+task.Workspace)
 			m.app.logAppError("scheduled task workspace missing", "taskId", task.ID, "workspace", task.Workspace)
-			m.tasks[task.ID] = task
 			continue
 		}
 		if err := m.registerLocked(task, now); err != nil {
+			if errors.Is(err, errCronNoNextRun) {
+				keepInvalid(task, errCronNoNextRun.Error())
+			}
 			continue
+		}
+		// 工作区恢复后周期任务已重新排期，只清除上次启动时的目录缺失标记。
+		if task.Schedule.Type != "once" && task.NextRunAt > 0 &&
+			task.LastStatus == "invalid" && task.LastError == missingWorkspace+task.Workspace {
+			task.LastStatus, task.LastError = "scheduled", ""
 		}
 		m.tasks[task.ID] = task
 	}
@@ -367,11 +385,11 @@ func scheduledTaskEphemeral(task *ScheduledTask) bool {
 // 之后会跨进程存活，而工作区可能先一步消失（项目目录被移走），
 // 这种任务每次到点都只会失败一次，没有重试价值。
 func scheduledTaskWorkspaceUsable(workspace string) bool {
-	trimmed := strings.TrimSpace(workspace)
-	if trimmed == "" {
+	workspace = pathutil.NormalizeWorkspacePath(workspace)
+	if workspace == "" {
 		return false
 	}
-	info, err := os.Stat(trimmed)
+	info, err := os.Stat(workspace)
 	return err == nil && info.IsDir()
 }
 
@@ -412,7 +430,6 @@ func (m *scheduledTaskManager) create(cfg ConfigState, req ScheduledTaskToolRequ
 		Name:           strings.TrimSpace(req.Name),
 		Instruction:    strings.TrimSpace(req.Instruction),
 		Command:        strings.TrimSpace(req.Command),
-		Workspace:      strings.TrimSpace(cfg.Workspace),
 		Schedule:       schedule,
 		MaxSteps:       defaultScheduledTaskSteps,
 		TimeoutSeconds: defaultScheduledTaskTimeout,
@@ -439,7 +456,7 @@ func (m *scheduledTaskManager) create(cfg ConfigState, req ScheduledTaskToolRequ
 			task.Model = &resolved
 		}
 	}
-	if task.Workspace == "" {
+	if strings.TrimSpace(cfg.Workspace) == "" {
 		return nil, codedToolError("E_SCHEDULED_TASK_WORKSPACE", errors.New("workspace is required"))
 	}
 	root, err := workspaceRoot(cfg)
@@ -594,6 +611,8 @@ func (m *scheduledTaskManager) list() []ScheduledTask {
 	return tasks
 }
 
+var errCronNoNextRun = errors.New("cron expression has no next run within the scheduler's search window")
+
 func (m *scheduledTaskManager) registerLocked(task *ScheduledTask, now time.Time) error {
 	m.unregisterLocked(task.ID)
 	switch task.Schedule.Type {
@@ -630,9 +649,15 @@ func (m *scheduledTaskManager) registerLocked(task *ScheduledTask, now time.Time
 		if err != nil {
 			return codedToolError("E_SCHEDULED_TASK_CRON", fmt.Errorf("invalid cron expression: %w", err))
 		}
+		// A syntactically valid cron (e.g. February 31) can have no
+		// occurrence. Do not publish a zero time as a negative timestamp.
+		next := schedule.Next(now)
+		if next.IsZero() {
+			return codedToolError("E_SCHEDULED_TASK_CRON", errCronNoNextRun)
+		}
 		m.schedules[task.ID] = schedule
 		m.entries[task.ID] = m.cron.Schedule(schedule, cron.FuncJob(func() { m.safeTrigger(task.ID) }))
-		task.NextRunAt = schedule.Next(now).UnixMilli()
+		task.NextRunAt = next.UnixMilli()
 		return nil
 	default:
 		return codedToolError("E_SCHEDULED_TASK_TYPE", errors.New("schedule.type must be once, interval, or cron"))
@@ -799,7 +824,14 @@ func (m *scheduledTaskManager) run(task ScheduledTask) {
 	}
 
 	if err := m.app.acquireSubagentSlot(ctx); err != nil {
-		m.finish(task.ID, "failed", "", err.Error())
+		status, message := "failed", err.Error()
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			status, message = "timed_out", "timed out waiting for an execution slot"
+		case errors.Is(err, context.Canceled):
+			status = "cancelled"
+		}
+		m.finish(task.ID, status, "", message)
 		finished = true
 		return
 	}
@@ -852,16 +884,22 @@ func (m *scheduledTaskManager) run(task ScheduledTask) {
 	finished = true
 }
 
+// CommandTimeoutSeconds reports the command runner's effective limit without
+// changing the persisted task budget.
+func (task ScheduledTask) CommandTimeoutSeconds() int {
+	if task.TimeoutSeconds <= 0 || task.TimeoutSeconds > scheduledCommandTimeoutSeconds {
+		return scheduledCommandTimeoutSeconds
+	}
+	return task.TimeoutSeconds
+}
+
 // runCommandTask executes a command-mode scheduled task through the same
 // boundary as the command tool (safety AST, workspace cwd, bounded output,
 // process-tree kill on cancel) and maps the CommandResult onto the task's
 // status/summary fields.
 func (m *scheduledTaskManager) runCommandTask(task ScheduledTask, ctx context.Context, cfg ConfigState, timeoutC <-chan time.Time) {
 	// Scheduled commands stop at this limit instead of becoming background services.
-	timeout := task.TimeoutSeconds
-	if timeout <= 0 || timeout > scheduledCommandTimeoutSeconds {
-		timeout = scheduledCommandTimeoutSeconds
-	}
+	timeout := task.CommandTimeoutSeconds()
 	result, runErr := m.app.runCommandWithTimer(ctx, cfg, CommandRequest{
 		Command: task.Command,
 		Timeout: timeout,
@@ -1010,7 +1048,7 @@ func normalizeScheduledTask(task *ScheduledTask, now time.Time) error {
 	task.Name = strings.TrimSpace(task.Name)
 	task.Instruction = strings.TrimSpace(task.Instruction)
 	task.Command = strings.TrimSpace(task.Command)
-	task.Workspace = strings.TrimSpace(task.Workspace)
+	task.Workspace = pathutil.NormalizeWorkspacePath(task.Workspace)
 	// 模型身份字段去空格；空 model id 视为没记。
 	if task.Model != nil {
 		identity := ModelIdentity{ProviderName: strings.TrimSpace(task.Model.ProviderName), Model: strings.TrimSpace(task.Model.Model), OAuthAccountID: strings.TrimSpace(task.Model.OAuthAccountID), BaseURL: normalizeIdentityBaseURL(task.Model.BaseURL)}

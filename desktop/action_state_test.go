@@ -77,6 +77,128 @@ func TestQuitConfirmationKeepsLiveEventsUntilConfirmed(t *testing.T) {
 	}
 }
 
+func TestStartFailureDropsPendingCancellation(t *testing.T) {
+	conv := &conversation{ID: "session", startSequence: 1}
+	a := &desktop{tabs: []*conversation{conv}, sessionDeleting: map[string]bool{conv.ID: true}} // No disk writes.
+	a.setConversationBusy(conv, true)
+	a.cancelConversation(conv) // Esc before the backend supplies a run ID.
+	a.setConversationBusy(conv, true)
+	if !conv.CancelRequested {
+		t.Fatal("the starting run lost its pending cancellation")
+	}
+	a.finishChatStart(conv, 1, "", errors.New("rejected"))
+	if conv.Busy || conv.trayOutcome != "error" || len(conv.Messages) != 1 || str(conv.Messages[0], "content") != "rejected" {
+		t.Fatal("an ordinary rejection must end the turn and report the failed send")
+	}
+	conv.startSequence++
+	a.setConversationBusy(conv, true)
+	if conv.CancelRequested {
+		t.Fatal("the retry inherited the rejected run's cancellation")
+	}
+	a.finishChatStart(conv, 2, "retry", nil)
+	if conv.RunID != "retry" {
+		t.Fatal("a current acknowledgment should enable follow-up input before run:start")
+	}
+	a.applyEvent("run:start", map[string]any{"sessionId": conv.ID, "runId": "retry"})
+	if !conv.Busy || conv.RunID != "retry" {
+		t.Fatal("the retry did not take ownership of the conversation")
+	}
+}
+
+func TestLateChatStartCannotReplaceAnotherRun(t *testing.T) {
+	for _, result := range []string{"rejected", "accepted"} {
+		t.Run(result, func(t *testing.T) {
+			conv := &conversation{ID: "session", Busy: true, startSequence: 1}
+			a := &desktop{tabs: []*conversation{conv}, sessionDeleting: map[string]bool{conv.ID: true}}
+			if result == "accepted" {
+				a.applyEvent("run:start", map[string]any{"sessionId": conv.ID, "runId": "first"})
+				a.applyEvent("run:done", map[string]any{"sessionId": conv.ID, "runId": "first"})
+			}
+			api := map[string]any{"sessionId": conv.ID, "runId": "api"}
+			a.applyEvent("run:start", api)
+			a.applyEvent("run:retry", api)
+			status := conv.Status
+			if result == "accepted" {
+				a.finishChatStart(conv, 1, "first", nil)
+			} else {
+				a.finishChatStart(conv, 1, "", errors.New("session already has an active run"))
+				if len(a.notifications) == 0 {
+					t.Fatal("the local send failure was not reported")
+				}
+			}
+			if !conv.Busy || conv.RunID != "api" || conv.Status != status || conv.trayOutcome != "" || len(conv.Messages) != 0 {
+				t.Fatal("the late start callback changed the active API run")
+			}
+			a.applyEvent("run:done", api)
+			if conv.Busy || conv.trayOutcome != "done" {
+				t.Fatal("lost the API run's completion")
+			}
+		})
+	}
+}
+
+func TestLateChatStartCannotClaimNextPendingSend(t *testing.T) {
+	conv := &conversation{ID: "session", Busy: true, startSequence: 2}
+	a := &desktop{tabs: []*conversation{conv}, sessionDeleting: map[string]bool{conv.ID: true}}
+	a.finishChatStart(conv, 1, "old", nil)
+	if conv.RunID != "" {
+		t.Fatal("an old run took ownership of the next send")
+	}
+	a.cancelConversation(conv)
+	a.finishChatStart(conv, 1, "", errors.New("old rejection"))
+	if !conv.Busy || !conv.CancelRequested {
+		t.Fatal("the next send lost its queued Esc")
+	}
+}
+
+func TestLateTerminalCannotFinishSuccessorRun(t *testing.T) {
+	for _, terminal := range []string{"run:done", "run:error"} {
+		conv := &conversation{ID: "session"}
+		// Suppress disk writes when the current run finishes in this fixture.
+		a := &desktop{tabs: []*conversation{conv}, sessionDeleting: map[string]bool{conv.ID: true}}
+		emit := func(event, runID string) {
+			a.applyEvent(event, map[string]any{"sessionId": conv.ID, "runId": runID})
+		}
+		emit("run:start", "old")
+		emit("run:start", "new")
+		emit("run:retry", "new")
+		emit(terminal, "old")
+		if !conv.Busy || conv.RunID != "new" || conv.uiState().Retry == nil || len(conv.Messages) != 0 {
+			t.Fatalf("late %s changed the new run", terminal)
+		}
+		if a.pet.working["run:old"] || !a.pet.working["run:new"] {
+			t.Fatalf("global activity lost the actual completion: %v", a.pet.working)
+		}
+		emit(terminal, "new")
+		if conv.Busy || conv.RunID != "" || conv.uiState().Retry != nil {
+			t.Fatalf("current %s was ignored", terminal)
+		}
+		status, verdict, rows := conv.Status, conv.trayOutcome, len(conv.Messages)
+		if terminal == "run:done" {
+			emit("run:error", "old")
+		} else {
+			emit("run:done", "old")
+		}
+		if conv.Status != status || conv.trayOutcome != verdict || len(conv.Messages) != rows {
+			t.Fatalf("late terminal changed the verdict after %s", terminal)
+		}
+		// An explicit terminal without a matching start may still be legitimate
+		// (e.g. a tab mounted after the run began).
+		a.applyEvent("run:error", map[string]any{"sessionId": conv.ID, "runId": "unobserved", "error": "unobserved failure"})
+		if conv.trayOutcome != "error" || conv.Status != "unobserved failure" {
+			t.Fatal("a terminal from an unseen run was ignored")
+		}
+		emit("run:start", "next")
+		if !conv.Busy || conv.RunID != "next" {
+			t.Fatal("a subsequent run did not start")
+		}
+		emit("run:done", "")
+		if conv.Busy || conv.RunID != "" || conv.trayOutcome != "done" {
+			t.Fatal("terminal without a run ID no longer works")
+		}
+	}
+}
+
 func TestContextCompactionMethodUpdatesSettingsDraft(t *testing.T) {
 	a := &desktop{prefs: defaultPrefs()}
 	a.configDraft.AutoCompactMethod = "recent"

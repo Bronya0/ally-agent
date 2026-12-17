@@ -9,6 +9,7 @@ package screenshot
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"math/rand"
 	"strings"
@@ -285,5 +286,28 @@ func TestSanitizeTitleStripsControlChars(t *testing.T) {
 	got := SanitizeTitle("doc\x01\x1b[31m - \ttab")
 	if got != "doc  [31m -  tab" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestCaptureMatchesFullTitleButBoundsReturnedMetadata(t *testing.T) {
+	windows := make([]Window, MaxListWindows+1)
+	prefix := strings.Repeat("窗", MaxTitleChars)
+	for i := range windows {
+		windows[i] = Window{ID: i + 1, Title: prefix + "match"}
+	}
+	windows[0].Title += " unique"
+	for _, selection := range []struct {
+		id    int
+		title string
+	}{{1, ""}, {0, "unique"}} {
+		w, err := ResolveWindow(windows, selection.id, selection.title)
+		if err != nil || w.ID != 1 || w.Title != prefix+"…" {
+			t.Fatalf("window id=%d title runes=%d error=%v", w.ID, len([]rune(w.Title)), err)
+		}
+	}
+	_, err := ResolveWindow(windows, 0, "match")
+	if !errors.Is(err, ErrAmbiguousWindow) || strings.Count(err.Error(), "id=") != MaxListWindows ||
+		!strings.Contains(err.Error(), fmt.Sprintf("%d matches", len(windows))) || strings.Contains(err.Error(), "unique") {
+		t.Fatalf("must report full match count but cap candidate metadata: %v", err)
 	}
 }

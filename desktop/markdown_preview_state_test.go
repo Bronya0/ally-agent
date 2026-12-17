@@ -62,3 +62,46 @@ func TestMarkdownPreviewKeepsItsReadingPosition(t *testing.T) {
 		t.Fatalf("reading position %v lost on rebuild, now %v", y, got)
 	}
 }
+
+func TestFirstMarkdownOpenUsesPreviewAndToolbarTracksMode(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), explorer: true,
+		tabs: []*conversation{{ID: "notes", Workspace: root}}}
+	tt := ui.NewTester(a.view, 1100, 700)
+	t.Cleanup(tt.Close)
+	file := &workspaceFile{Path: "notes.MARKDOWN", Editor: &editor.State{Buffer: editor.NewBuffer("# First view heading")}}
+	a.installWorkspaceFile(root, file, nil, 0)
+	tt.Frame()
+
+	if a.activeFile() != file || editorShown(file) || !tt.HasExactText("First view heading") {
+		t.Fatalf("the loaded Markdown should open rendered: %v", tt.Texts())
+	}
+	if err := tt.Click(locales.Text("编辑源码")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !editorShown(file) || tt.HasExactText(locales.Text("编辑源码")) {
+		t.Fatal("the source editor and markup toolbar did not switch together")
+	}
+
+	reloaded := &workspaceFile{Path: file.Path, Editor: &editor.State{Buffer: editor.NewBuffer("# Reloaded heading")}}
+	a.installWorkspaceFile(root, reloaded, file, 0)
+	tt.Frame()
+	if !editorShown(reloaded) {
+		t.Fatal("refresh reset the user's selected source mode")
+	}
+	if err := tt.Click(locales.Text("预览")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if editorShown(reloaded) || !tt.HasExactText("Reloaded heading") || !tt.HasExactText(locales.Text("编辑源码")) {
+		t.Fatalf("the refreshed buffer and preview toolbar did not switch together: %v", tt.Texts())
+	}
+
+	html := &workspaceFile{Path: "example.html", Editor: &editor.State{Buffer: editor.NewBuffer("<p>example</p>")}}
+	a.installWorkspaceFile(root, html, nil, 0)
+	tt.Frame()
+	if a.activeFile() != html || !editorShown(html) {
+		t.Fatal("the Markdown default changed HTML source mode")
+	}
+}

@@ -243,10 +243,11 @@ func (a *desktop) toggleSkill(name string, enabled bool) {
 	}
 	a.skillsF.ToggleBusy[name] = true
 	a.touchUI("skill-results")
+	workspace := a.skillsWorkspace
 	go func() {
 		var err error
 		if enabled {
-			_, err = a.core.ActivateSkill(name)
+			_, err = a.core.ActivateSkillForWorkspace(name, workspace)
 		} else {
 			err = a.core.DeactivateSkill(name)
 		}
@@ -278,22 +279,30 @@ func (a *desktop) publishSkillState(state backend.SkillState) {
 	}
 }
 
+// The welcome list and slash picker must never offer another tab's skills
+// while its replacement is still loading.
+func (a *desktop) selectSkillWorkspace(workspace string) {
+	if a.skillsWorkspace == workspace || a.win == nil || a.core == nil || a.closing {
+		return
+	}
+	a.skillsWorkspace = workspace
+	a.skillsF.ViewRequestSeq++
+	a.skillsF.ViewOpen.Set(false)
+	a.publishSkillState(backend.SkillState{})
+	a.loadSkills()
+}
+
 func (a *desktop) loadSkills(manual ...bool) {
 	a.skillsF.LoadRevision++
 	revision := a.skillsF.LoadRevision
+	workspace := a.skillsWorkspace
 	a.skillsF.Loading = true
 	a.touchUI("skill-results")
 	refresh := len(manual) > 0 && manual[0]
 	go func() {
-		var state backend.SkillState
-		var err error
-		if refresh {
-			state, err = a.core.RefreshSkillState()
-		} else {
-			state, err = a.core.GetSkillState()
-		}
+		state, err := a.core.SkillStateForWorkspace(workspace, refresh)
 		a.win.Update(func() {
-			if revision != a.skillsF.LoadRevision {
+			if a.closing || revision != a.skillsF.LoadRevision || workspace != a.skillsWorkspace {
 				return
 			}
 			a.skillsF.Loading = false
@@ -376,10 +385,11 @@ func (a *desktop) viewSkill(name string) {
 	seq := a.skillsF.ViewRequestSeq
 	a.skillsF.view.set(skillDocument{name: name, loading: true})
 	a.skillsF.ViewOpen.Set(true)
+	workspace := a.skillsWorkspace
 	go func() {
-		content, err := a.core.GetSkill(name)
+		content, err := a.core.GetSkillForWorkspace(name, workspace)
 		a.win.Update(func() {
-			if !a.skillsF.ViewOpen.Peek() || a.skillsF.ViewRequestSeq != seq {
+			if a.closing || !a.skillsF.ViewOpen.Peek() || a.skillsF.ViewRequestSeq != seq || workspace != a.skillsWorkspace {
 				return
 			}
 			doc := skillDocument{name: name, content: content}

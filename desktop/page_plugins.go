@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -333,14 +334,27 @@ func (a *desktop) pluginPageBody() {
 		if a.pluginHost == nil {
 			return
 		}
-		view, err := a.pluginHost.Page(p.ID)
-
-		if err != nil {
-			notice("error", err.Error(), a.secondaryInk())
-		} else if view != nil {
-			ui.WebView(view).Key("plugin-surface-"+p.ID).Style(s.Grow(1), s.Width(s.Fill))
-		} else {
-			busyRow(locales.Text("正在加载插件…"), a.secondaryInk())
+		// Background plugin events and palette updates must not remount
+		// an unchanged WebView.
+		type surface struct {
+			view    *mygo.WebView
+			message string
 		}
+		ui.DynamicOn(func() surface {
+			view, err := a.pluginHost.Page(p.ID)
+			if err != nil {
+				return surface{message: err.Error()}
+			}
+			return surface{view: view}
+		}, func(current surface) {
+			switch {
+			case current.message != "":
+				notice("error", current.message, a.secondaryInk())
+			case current.view != nil:
+				ui.WebView(current.view).Key("plugin-surface-"+p.ID).Style(s.Grow(1), s.Width(s.Fill))
+			default:
+				busyRow(locales.Text("正在加载插件…"), a.secondaryInk())
+			}
+		})
 	})
 }

@@ -27,6 +27,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"ally-dev/internal/tools/pathutil"
 	"ally-dev/internal/tools/service"
 	toolshared "ally-dev/internal/tools/shared"
 )
@@ -123,7 +124,7 @@ func serviceWorkspace(cfg ConfigState) (string, error) {
 	if strings.TrimSpace(cfg.Workspace) == "" {
 		return "", codedToolError("E_WORKSPACE_REQUIRED", errors.New("workspace is required to manage services"))
 	}
-	return filepath.Abs(strings.TrimSpace(cfg.Workspace))
+	return filepath.Abs(pathutil.NormalizeWorkspacePath(cfg.Workspace))
 }
 
 func serviceBelongsToWorkspace(owner, workspace string) bool {
@@ -673,22 +674,7 @@ func (a *App) readServiceOutput(req ServiceReadRequest) (ServiceReadResult, erro
 	// the returned slice starts within the *current* buffer; the model can
 	// infer how much older output was already discarded by comparing
 	// totalBytes (process-lifetime output) and bufferBytes (current retained).
-	bufferBytes := int64(len(output))
-	fromByte := 0
-	if bufferBytes > int64(tailBytes) {
-		fromByte = int(bufferBytes) - tailBytes
-	}
-	returned := output
-	if fromByte > 0 {
-		returned = output[fromByte:]
-		// output 已解码为 UTF-8，按字节切会把首个多字节字符切碎（中文/emoji
-		// 必中）。与 infra_bridges 的截尾同源：只对 UTF-8 前移，GBK/二进制原样
-		// 保留；fromByte 同步右移，保证它描述的仍是 returned 的真实起点。
-		if aligned := alignRuneStart(returned); len(aligned) < len(returned) {
-			fromByte += len(returned) - len(aligned)
-			returned = aligned
-		}
-	}
+	returned := tailString(output, tailBytes)
 	service.mu.Lock()
 	status := service.info.Status
 	name := service.info.Name
@@ -698,11 +684,11 @@ func (a *App) readServiceOutput(req ServiceReadRequest) (ServiceReadResult, erro
 		Name:          name,
 		Output:        returned,
 		ReturnedBytes: len(returned),
-		BufferBytes:   bufferBytes,
+		BufferBytes:   int64(len(output)),
 		TotalBytes:    total,
 		Truncated:     truncated,
 		Status:        status,
-		FromByte:      fromByte,
+		FromByte:      len(output) - len(returned),
 	}, nil
 }
 

@@ -4,6 +4,7 @@ package desktop
 import (
 	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
+	toolshared "ally-dev/internal/tools/shared"
 	"ally-dev/locales"
 	"encoding/json"
 	"fmt"
@@ -83,21 +84,15 @@ func toolSSHAlias(args map[string]any) string {
 }
 
 func toolKind(name string) string {
-	// Both MCP entry points arrive with their declared capitalisation; the table
-	// and every card rule key on the lower-case kind.
-	if strings.EqualFold(name, mcpSearchToolKind) {
-		return mcpSearchToolKind
-	}
-	if strings.EqualFold(name, mcpExecToolKind) {
-		return mcpExecToolKind
-	}
-	switch name {
+	// Execution normalizes builtin spellings; display must select the same
+	// card even if the provider's original spelling is stored in the event.
+	// Unknown names (including the case-sensitive MCP target) stay opaque.
+	kind := toolshared.NormalizeName(name)
+	switch kind {
 	case "list_files":
 		return "list"
-	case "Bash":
+	case "bash":
 		return "command"
-	case "Skill":
-		return "skill"
 	case "replace_exact", "replace_lines":
 		return "edit"
 	case "start_service", "stop_service", "list_services":
@@ -106,6 +101,11 @@ func toolKind(name string) string {
 	// still carry that name, and every card rule keys on the current one.
 	case "microcompact":
 		return "micro_compact"
+	case "batch_read", "grep":
+		return kind // historical transcript kinds without dedicated cards
+	}
+	if _, ok := toolTable[kind]; ok {
+		return kind
 	}
 	return name
 }
@@ -1127,7 +1127,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					notice("error", reason, a.secondaryInk())
 				}
 			case name == "delete" || name == "remote_delete_path":
-				toolDeleteTree(args, result, a.secondaryInk())
+				toolDeleteTree(args, result, state, a.secondaryInk())
 				if state == "error" {
 					reason := str(m, "error")
 					if reason == "" {
@@ -2056,7 +2056,7 @@ func (a *desktop) diffBlock(key, diff string, compact bool) {
 			content.Children(func() {
 				ui.DynamicOn(limit.Get, func(n int) {
 					for _, line := range lines[:min(len(lines), n)] {
-						if strings.HasPrefix(line.text, "@@") || strings.HasPrefix(line.text, "---") || strings.HasPrefix(line.text, "+++") {
+						if line.metadata {
 							ui.Text(line.text).Style(style.NoShrink(true), style.NoWrap(true), style.Padding(3, 8), style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk())).Selectable()
 						} else {
 							diffLineLayout(line.text, line.changed, line.number, numberWidth, true, a.secondaryInk())
@@ -2079,8 +2079,9 @@ func (a *desktop) diffBlock(key, diff string, compact bool) {
 // diffVisibleLine is one rendered diff row, or a collapsed gap of unchanged
 // rows summarized by its count.
 type diffVisibleLine struct {
-	text string
-	gap  int
+	text     string
+	gap      int
+	metadata bool
 }
 
 // diffVisibleLines mirrors main's DiffView clustering: changed rows show with 3
@@ -2090,10 +2091,28 @@ type diffVisibleLine struct {
 // then drops the headers themselves. limit trims a diff that has no changes at
 // all; limit <= 0 keeps every row.
 func diffVisibleLines(lines []string, limit int, full bool) []diffVisibleLine {
+	metadata := make([]bool, len(lines))
+	inHunk := false
+	for i, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "diff --git "):
+			inHunk, metadata[i] = false, true
+		case isHunkHeader(line):
+			inHunk, metadata[i] = true, true
+		case line == `\ No newline at end of file`:
+			metadata[i] = true
+		default:
+			// Inside a hunk, leading ---/+++ belongs to the changed text.
+			metadata[i] = !inHunk && (strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "+++ "))
+		}
+	}
+	record := func(i int) diffVisibleLine {
+		return diffVisibleLine{text: lines[i], gap: foldedDiffLineCount(lines[i]), metadata: metadata[i]}
+	}
 	if full || (limit > 0 && len(lines) <= limit) {
 		out := make([]diffVisibleLine, 0, len(lines))
-		for _, l := range lines {
-			out = append(out, diffVisibleLine{text: l, gap: foldedDiffLineCount(l)})
+		for i := range lines {
+			out = append(out, record(i))
 		}
 		return out
 	}
@@ -2101,7 +2120,7 @@ func diffVisibleLines(lines []string, limit int, full bool) []diffVisibleLine {
 	keep := make([]bool, len(lines))
 	changed := 0
 	for i, l := range lines {
-		if strings.HasPrefix(l, "+++") || strings.HasPrefix(l, "---") || strings.HasPrefix(l, "@@") {
+		if metadata[i] {
 			keep[i] = true
 			continue
 		}
@@ -2121,7 +2140,7 @@ func diffVisibleLines(lines []string, limit int, full bool) []diffVisibleLine {
 		}
 		out := make([]diffVisibleLine, 0, n)
 		for i := 0; i < n; i++ {
-			out = append(out, diffVisibleLine{text: lines[i], gap: foldedDiffLineCount(lines[i])})
+			out = append(out, record(i))
 		}
 		return out
 	}
@@ -2143,7 +2162,7 @@ func diffVisibleLines(lines []string, limit int, full bool) []diffVisibleLine {
 			continue
 		}
 		flush()
-		out = append(out, diffVisibleLine{text: l, gap: foldedDiffLineCount(l)})
+		out = append(out, record(i))
 	}
 	flush()
 	return out

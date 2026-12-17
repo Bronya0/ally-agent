@@ -23,6 +23,37 @@ func TestMCPEditorRoundTripsRealExtensionWithoutInventingExtra(t *testing.T) {
 	}
 }
 
+func TestMCPListAndEditorAcceptBOMWithoutChangingValues(t *testing.T) {
+	raw := "\ufeff" + `{"mcpServers":{"demo":{"command":"node","env":{"X":"\ufeffkeep"},"vendor":null}}}`
+	list := prepareMCPList(raw)
+	if list.err != nil || len(list.names) != 1 || list.names[0] != "demo" {
+		t.Fatalf("MCP list: %v, %v", list.names, list.err)
+	}
+	if string(list.doc.Servers["demo"].Extra["vendor"]) != "null" {
+		t.Fatal("lost extension field")
+	}
+	a := &desktop{mcpText: raw}
+	a.openMCPEditor("demo")
+	env, err := parsePairs(a.mcpF.Env, "=")
+	if !a.mcpF.EditorOpen.Peek() || a.mcpF.Command != "node" || err != nil || env["X"] != "\ufeffkeep" {
+		t.Fatalf("MCP editor changed the server: %q, %v", env, err)
+	}
+}
+
+func TestMCPEditorRejectsNullPairValuesOnly(t *testing.T) {
+	for _, sep := range []string{"=", ":"} {
+		if _, err := parsePairs(`{"X":null}`, sep); err == nil {
+			t.Fatal("JSON null silently replaced a string")
+		}
+		for _, raw := range []string{`{"X":"","Y":"null"}`, "X" + sep + "\nY" + sep + "null"} {
+			got, err := parsePairs(raw, sep)
+			if err != nil || !reflect.DeepEqual(got, map[string]string{"X": "", "Y": "null"}) {
+				t.Fatalf("changed %q: %q, %v", raw, got, err)
+			}
+		}
+	}
+}
+
 func TestMCPURLValidRejectsAddressesTheTransportsCannotDial(t *testing.T) {
 	for _, test := range []struct {
 		url  string

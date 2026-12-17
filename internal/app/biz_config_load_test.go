@@ -62,6 +62,93 @@ func TestCorruptConfigIsQuarantined(t *testing.T) {
 	if want := defaultConfigState(); app.config.Workspace != want.Workspace {
 		t.Fatalf("a corrupt config must fall back to defaults, got workspace %q", app.config.Workspace)
 	}
+	if err := app.SaveConfig(app.config); err != nil {
+		t.Fatalf("a successful quarantine must allow saving new settings: %v", err)
+	}
+}
+
+func TestConfigReadFailureCannotOverwriteRestoredSettings(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	// A directory gives a deterministic non-ENOENT read failure even as root.
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	app := newAppState(dir)
+	fallback, err := app.GetConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, path+".unavailable"); err != nil {
+		t.Fatal(err)
+	}
+	const original = `{"customPrompt":"keep me"}`
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fallback.CustomPrompt = "unloaded edit"
+	if err := app.SaveConfig(fallback); err == nil {
+		t.Error("settings opened from defaults must not overwrite an unread config")
+	}
+	if err := app.updateConfigAndPersist(func(cfg *ConfigState) { cfg.CustomPrompt = "autosave" }); err == nil {
+		t.Error("a partial save must not overwrite an unread config")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != original {
+		t.Fatalf("original file changed: %q (%v)", got, err)
+	}
+	if app.config.CustomPrompt != defaultConfigState().CustomPrompt {
+		t.Fatal("a rejected save changed the in-memory settings")
+	}
+	restarted := newAppState(dir)
+	cfg, err := restarted.GetConfig()
+	if err != nil || cfg.CustomPrompt != "keep me" {
+		t.Fatalf("restart failed to recover settings: %q (%v)", cfg.CustomPrompt, err)
+	}
+	cfg.CustomPrompt = "new edit"
+	if err := restarted.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readConfigFile(path); err != nil || got.CustomPrompt != cfg.CustomPrompt {
+		t.Fatalf("save after recovery: %q (%v)", got.CustomPrompt, err)
+	}
+}
+
+func TestConfigFirstRunDistinguishesMissingFileAndDanglingLink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "config.json")
+	linkedDir := t.TempDir()
+	link := filepath.Join(linkedDir, "config.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := newAppState(linkedDir).SaveConfig(defaultConfigState()); err == nil {
+		t.Fatal("a missing link target must not be treated as a fresh install")
+	}
+	cfg := defaultConfigState()
+	cfg.CustomPrompt = "first save"
+	if err := newAppState(dir).SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := newAppState(linkedDir).GetConfig(); err != nil || got.CustomPrompt != cfg.CustomPrompt {
+		t.Fatalf("link was not preserved or first save failed: %q (%v)", got.CustomPrompt, err)
+	}
+}
+
+func TestConfigWithUTF8BOMIsNotQuarantined(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	const original = "\ufeff" + `{"customPrompt":"\ufeffkeep me"}`
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := newAppState(dir).GetConfig()
+	if err != nil || cfg.CustomPrompt != "\ufeffkeep me" {
+		t.Fatalf("BOM config not loaded: %q (%v)", cfg.CustomPrompt, err)
+	}
+	handleUnreadableConfig(path, os.ErrPermission)
+	if got, err := os.ReadFile(path); err != nil || string(got) != original {
+		t.Fatalf("healthy config changed or quarantined: %q (%v)", got, err)
+	}
 }
 
 // TestConfigLoadKeepsHealthyFile: the quarantine path must not fire on a valid

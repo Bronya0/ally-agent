@@ -33,8 +33,8 @@ var mediaModes = []string{mediaModeNone, mediaModeSequential, mediaModeRandom, m
 // Playback options live only in this desktop instance, never in persisted prefs.
 type workspaceMediaState struct {
 	mode     string
-	playing  bool
-	enhance  bool
+	playing  viewValue[bool]
+	enhance  viewValue[bool]
 	autoplay bool
 }
 
@@ -50,7 +50,7 @@ func (a *desktop) mediaForWorkspace(workspace string) *workspaceMediaState {
 		a.mediaPlayback[key] = state
 	}
 	a.media.ensureMode()
-	state.mode, state.enhance = a.media.mode, a.media.enhance
+	state.mode = a.media.mode
 	return state
 }
 
@@ -68,15 +68,20 @@ func (s *workspaceMediaState) ensureMode() {
 	}
 }
 
+func (s *workspaceMediaState) stopPlayback() {
+	s.autoplay = false
+	s.playing.Set(false)
+}
+
 // continueAfterEnd preserves playback intent across a playlist transition.
 // Single-repeat stays in the current element; no-repeat stops at the end.
 func (s *workspaceMediaState) continueAfterEnd() bool {
 	s.ensureMode()
 	if s.mode == mediaModeNone {
-		s.playing, s.autoplay = false, false
+		s.stopPlayback()
 		return false
 	}
-	if !s.playing || s.mode == mediaModeSingle {
+	if !s.playing.Peek() || s.mode == mediaModeSingle {
 		return false
 	}
 	s.autoplay = true
@@ -167,8 +172,9 @@ func (a *desktop) stepWorkspaceMedia(file *workspaceFile, delta int, automatic b
 	if group < 0 {
 		return false
 	}
-	media.autoplay = automatic || media.playing
-	if media.playing {
+	playing := media.playing.Peek()
+	media.autoplay = automatic || playing
+	if playing {
 		a.pauseWorkspaceMediaTransport(root, file)
 	}
 	a.openWorkspaceMediaInGroup(root, target, group)
@@ -180,16 +186,8 @@ func (a *desktop) openWorkspaceMediaInGroup(root, path string, group int) {
 	if state.Groups[group] == nil || !editorLayoutHasGroup(state.Layout, group) {
 		return
 	}
-	state.ChatOnly = false
 	if file := a.editorDocument(root, path); file != nil {
-		if state.ActiveGroup == group {
-			a.selectEditorDocument(root, file.Path, group, true)
-			return
-		}
-		if a.addEditorDocumentToGroup(root, file.Path, group) {
-			state.Groups[group].Active = file.Path
-			a.prepareWorkspacePreviewSelection(root, file, group)
-		}
+		a.openLoadedEditorDocument(root, file.Path, group)
 		return
 	}
 	a.loadWorkspaceFile(root, path, nil, false, group)
@@ -197,7 +195,7 @@ func (a *desktop) openWorkspaceMediaInGroup(root, path string, group int) {
 
 func (a *desktop) pauseWorkspaceMediaPreview(root string, file *workspaceFile) {
 	media := a.mediaForWorkspace(root)
-	media.playing, media.autoplay = false, false
+	media.stopPlayback()
 	a.pauseWorkspaceMediaTransport(root, file)
 }
 
@@ -239,42 +237,52 @@ func (a *desktop) workspaceMediaToolbar(file *workspaceFile, root string, group 
 		a.selectEditorDocument(root, file.Path, group, false)
 		return true
 	}
-	previous, next := a.mediaNeighbours(file)
+	// The directory can arrive or change after the pane is mounted. Both
+	// directions wrap, so their availability is independent of the loop mode.
+	noNeighbour := ui.NewMemo(func() bool {
+		a.viewRevision("file-tree").Get()
+		paths, index := a.mediaPlaylist(file)
+		return index < 0 || len(paths) < 2
+	})
 	localizedSelect(&a.media.mode, mediaModes).Key(key + "-mode").Style(style.Width(108)).OnChange(func() {
 		if activate() {
 			a.syncMediaOptions(file)
 		}
 	})
-	label := locales.Text("播放")
-	if a.workspaceMedia().playing {
-		label = locales.Text("暂停")
-	}
-	uikit.Tooltip(flat(label).Key(key+"-play").OnClick(func() {
-		if activate() {
-			a.toggleMediaPlayback(file)
+	ui.DynamicOn(a.mediaForWorkspace(root).playing.Get, func(playing bool) {
+		label := locales.Text("播放")
+		if playing {
+			label = locales.Text("暂停")
 		}
-	}), locales.Text("空格：播放/暂停；← →：切换同目录同类型媒体；图片每 5 秒切换"))
-	flat(locales.Text("上一个")).Key(key + "-previous").Disabled(previous == "").OnClick(func() {
+		uikit.Tooltip(flat(label).Key(key+"-play").OnClick(func() {
+			if activate() {
+				a.toggleMediaPlayback(file)
+			}
+		}), locales.Text("空格：播放/暂停；← →：切换同目录同类型媒体；图片每 5 秒切换"))
+	})
+	flat(locales.Text("上一个")).Key(key + "-previous").Disabled(noNeighbour.Get).OnClick(func() {
 		if activate() {
 			a.stepWorkspaceMedia(file, -1, false)
 		}
 	})
-	flat(locales.Text("下一个")).Key(key + "-next").Disabled(next == "").OnClick(func() {
+	flat(locales.Text("下一个")).Key(key + "-next").Disabled(noNeighbour.Get).OnClick(func() {
 		if activate() {
 			a.stepWorkspaceMedia(file, 1, false)
 		}
 	})
 	if workspaceFileKindForPath(file.Path) == workspaceFileImage {
-		label := locales.Text("画质增强：关")
-		if a.media.enhance {
-			label = locales.Text("画质增强：开")
-		}
-		uikit.Tooltip(flat(label).Key(key+"-enhance").OnClick(func() {
-			if activate() {
-				a.media.enhance = !a.media.enhance
-				a.syncMediaOptions(file)
+		ui.DynamicOn(a.media.enhance.Get, func(enhance bool) {
+			label := locales.Text("画质增强：关")
+			if enhance {
+				label = locales.Text("画质增强：开")
 			}
-		}), locales.Text("轻微减淡与锐化，仅影响预览"))
+			uikit.Tooltip(flat(label).Key(key+"-enhance").OnClick(func() {
+				if activate() {
+					a.media.enhance.Set(!a.media.enhance.Peek())
+					a.syncMediaOptions(file)
+				}
+			}), locales.Text("轻微减淡与锐化，仅影响预览"))
+		})
 	}
 }
 
@@ -288,9 +296,10 @@ func (a *desktop) workspaceMediaShortcuts(file *workspaceFile, root string, grou
 
 func (a *desktop) toggleMediaPlayback(file *workspaceFile) {
 	media := a.workspaceMedia()
-	media.playing = !media.playing
+	playing := !media.playing.Peek()
+	media.playing.Set(playing)
 	if p := a.nativeVideoFor(file); p != nil && p.player != nil {
-		if media.playing {
+		if playing {
 			if p.ended {
 				p.player.Seek(0)
 				p.ended = false
@@ -305,7 +314,7 @@ func (a *desktop) toggleMediaPlayback(file *workspaceFile) {
 		}
 		return
 	}
-	a.mediaCommand(file, fmt.Sprintf("window.allyMedia?.play(%t)", media.playing))
+	a.mediaCommand(file, fmt.Sprintf("window.allyMedia?.play(%t)", playing))
 }
 
 func (a *desktop) syncMediaOptions(file *workspaceFile) {
@@ -313,7 +322,7 @@ func (a *desktop) syncMediaOptions(file *workspaceFile) {
 		p.player.SetLoop(a.media.mode == mediaModeSingle)
 		return
 	}
-	a.mediaCommand(file, fmt.Sprintf("window.allyMedia?.configure(%t,%t)", a.media.mode == mediaModeSingle, a.media.enhance))
+	a.mediaCommand(file, fmt.Sprintf("window.allyMedia?.configure(%t,%t)", a.media.mode == mediaModeSingle, a.media.enhance.Peek()))
 }
 
 func workspaceMediaAction(title, token string) (string, bool) {
@@ -359,17 +368,13 @@ func (a *desktop) handleWorkspaceMediaAction(surface *nativePreview, file *works
 		return
 	}
 	media := a.mediaForWorkspace(workspace)
-	if action == "play" {
-		media.playing = true
-		return
-	}
-	if action == "pause" {
-		media.playing = false
+	if action == "play" || action == "pause" {
+		media.playing.Set(action == "play")
 		return
 	}
 	if !a.workspaceMediaPreviewVisible(file) {
 		if action == "ended" {
-			media.playing, media.autoplay = false, false
+			media.stopPlayback()
 		}
 		return
 	}

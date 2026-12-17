@@ -22,7 +22,7 @@ func (a *App) OpenWorkspaceTerminalAt(req WorkspacePathRequest) error {
 	if err := a.ensureInitialized(); err != nil {
 		return err
 	}
-	cfg, err := a.configForWorkspace(strings.TrimSpace(req.Workspace))
+	cfg, err := a.configForWorkspace(req.Workspace)
 	if err != nil {
 		return err
 	}

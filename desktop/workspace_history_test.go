@@ -76,7 +76,7 @@ func TestRailWorkspaceGroupFoldsAndOpensSession(t *testing.T) {
 	a.prefs.RecentWorkspaces = []string{root}
 	a.sessions = []backend.SessionIndexEntry{{ID: "s1", Workspace: root, Title: "first"}}
 	tt := ui.NewTester(func() {
-		ui.Column().Style(s.Width(240)).Children(func() { a.viewRegion("rail", func() { a.railBody(&a.prefs.RailWidth) }) })
+		ui.Column().Style(s.Width(240)).Children(func() { a.viewRegion("rail", a.railBody) })
 	}, 300, 600)
 	t.Cleanup(tt.Close)
 	label := workspaceLabel(root)
@@ -382,7 +382,7 @@ func TestRailWorkspaceDeleteDoesNotFoldTheGroup(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.viewRegion("rail", func() { a.railBody(&a.prefs.RailWidth) }) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.viewRegion("rail", a.railBody) })
 	}, 500, 700)
 	tt.SetPreferences(ui.Preferences{TextScale: 1})
 	tt.Frame()
@@ -400,5 +400,32 @@ func TestRailWorkspaceDeleteDoesNotFoldTheGroup(t *testing.T) {
 	tt.Frame()
 	if open, ok := a.prefs.RailGroupOpen[workspaceKey(root)]; ok && !open {
 		t.Fatal("the delete action folded the group")
+	}
+}
+
+func TestWorkspaceHistoryListsSavedSessionWithEquivalentPathSpelling(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "Ally Project")
+	neighbor := filepath.Join(root, "Ally Project Copy")
+	for _, path := range []string{project, neighbor} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &desktop{prefs: defaultPrefs(), page: "chat"}
+	a.rememberWorkspace(project)
+	a.setSessionIndex([]backend.SessionIndexEntry{
+		{ID: "project-chat", Workspace: project + string(filepath.Separator), Title: "Project conversation"},
+		{ID: "neighbor-chat", Workspace: neighbor, Title: "Other workspace conversation"},
+	})
+	if got := a.workspaceHistoryRoots(); !reflect.DeepEqual(got, []string{project, neighbor}) {
+		t.Fatalf("workspace rows = %q", got)
+	}
+	if got := startupWorkspace(a.prefs.RecentWorkspaces, a.sessions, ""); got != project {
+		t.Fatalf("restored workspace = %q, want %q", got, project)
+	}
+	sessions := a.workspaceSessionEntries(project)
+	if len(sessions) != 1 || sessions[0].ID != "project-chat" {
+		t.Fatalf("saved sessions for restored workspace = %#v", sessions)
 	}
 }

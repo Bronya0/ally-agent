@@ -478,3 +478,39 @@ func TestSanitizeRequestMessagesKeepsTheRequestHead(t *testing.T) {
 		}
 	})
 }
+
+func TestHistoryFilteredCallConsumesOnlyItsOwnResult(t *testing.T) {
+	for _, broken := range []openai.FunctionCall{{Name: "read", Arguments: `{"path":`}, {Name: "readedit", Arguments: "{}"}} {
+		history := []openai.ChatCompletionMessage{
+			{Role: "user", Content: "begin"},
+			{Role: "assistant", ToolCalls: []openai.ToolCall{
+				{ID: "same", Type: "function", Function: broken},
+				{ID: "same", Type: "function", Function: openai.FunctionCall{Name: "plan", Arguments: "{}"}},
+				{ID: "other", Type: "function", Function: openai.FunctionCall{Name: "read", Arguments: "{}"}},
+			}},
+			{Role: "tool", ToolCallID: "same", Content: "failed call"},
+			{Role: "tool", ToolCallID: "other", Content: "read result"},
+			{Role: "tool", ToolCallID: "same", Content: "plan result"},
+		}
+		for _, profile := range []historyProfile{historyProfileMemory, historyProfileProtected, historyProfileDisk} {
+			m, o := sanitizeHistoryMessagesWithOrigins(history, profile)
+			if len(m) != 4 || len(m[1].ToolCalls) != 2 || m[1].ToolCalls[0].Function.Name != "plan" || m[2].ToolCallID != "other" || o[2] != 3 || m[3].ToolCallID != "same" || o[3] != 4 {
+				t.Fatalf("%s profile %d: lost declaration/result pairing, origins=%v", broken.Name, profile, o)
+			}
+			read, plan := "read result", "plan result"
+			if profile != historyProfileMemory {
+				read = toolResultPlaceholder
+			}
+			if profile == historyProfileDisk {
+				plan = toolResultPlaceholder
+			}
+			if m[2].Content != read || m[3].Content != plan {
+				t.Fatalf("%s profile %d: wrong projected results %q, %q", broken.Name, profile, m[2].Content, m[3].Content)
+			}
+			m, o = sanitizeHistoryMessagesWithOrigins(history[:3], profile)
+			if len(m) != 1 || len(o) != 1 || o[0] != 0 {
+				t.Fatalf("%s profile %d: a rejected result answered a dangling call; origins=%v", broken.Name, profile, o)
+			}
+		}
+	}
+}

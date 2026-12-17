@@ -52,6 +52,8 @@ const (
 	statsUnknownName          = "unknown"
 )
 
+var errStatsFlushTimeout = errors.New("timed out flushing token statistics")
+
 func statsDir() string { return filepath.Join(appDataDir(), statsSubDir) }
 
 func statsDateKey(ts int64) string { return time.UnixMilli(ts).Format("2006-01-02") }
@@ -79,6 +81,7 @@ type statsRecord struct {
 // telemetry sample is preferable to ever delaying a model response.
 type statsRecorder struct {
 	mu            sync.Mutex
+	drainMu       sync.Mutex
 	lifecycleMu   sync.Mutex
 	lifecycleCond *sync.Cond
 	accepting     bool
@@ -91,6 +94,7 @@ type statsRecorder struct {
 	stopOnce      sync.Once
 	cancel        context.CancelFunc
 	done          chan struct{}
+	stopped       chan struct{}
 	storageDir    string
 }
 
@@ -103,6 +107,7 @@ func newStatsRecorder(storageDir string) *statsRecorder {
 		queue:      make(chan statsRecord, statsQueueSize),
 		flushCh:    make(chan struct{}, 1),
 		done:       make(chan struct{}),
+		stopped:    make(chan struct{}),
 		storageDir: storageDir,
 	}
 	s.lifecycleCond = sync.NewCond(&s.lifecycleMu)
@@ -209,7 +214,6 @@ func (s *statsRecorder) start(parent context.Context) {
 }
 
 func (s *statsRecorder) stop(timeout time.Duration) error {
-	started := false
 	s.startOnce.Do(func() {
 		// A recorder that was never started has nothing to flush.
 		close(s.done)
@@ -220,23 +224,31 @@ func (s *statsRecorder) stop(timeout time.Duration) error {
 		s.lifecycleCond.Wait()
 	}
 	s.lifecycleMu.Unlock()
-	if s.cancel != nil {
-		started = true
-		s.stopOnce.Do(s.cancel)
-	}
-	if !started {
+	if s.cancel == nil {
 		return nil
 	}
+	s.stopOnce.Do(func() {
+		s.cancel()
+		// Runtime cancellation can stop the loop before providers report
+		// their final usage. After admission closes, wait for the sole
+		// writer and flush any late samples within the same stop budget.
+		GoSafe("stats shutdown", func() {
+			defer close(s.stopped)
+			<-s.done
+			s.drainQueue()
+			s.flushIfDirty()
+		})
+	})
 	if timeout <= 0 {
 		timeout = statsShutdownTimeout
 	}
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case <-s.done:
+	case <-s.stopped:
 		return nil
 	case <-timer.C:
-		return errors.New("timed out flushing token statistics")
+		return errStatsFlushTimeout
 	}
 }
 
@@ -254,15 +266,9 @@ func (s *statsRecorder) run(ctx context.Context) {
 			s.drainQueue()
 			s.flush()
 		case <-ctx.Done():
-			for {
-				select {
-				case r := <-s.queue:
-					s.appendRecord(r)
-				default:
-					s.flush()
-					return
-				}
-			}
+			s.drainQueue()
+			s.flush()
+			return
 		case <-ticker.C:
 			s.flushIfDirty()
 		}
@@ -273,6 +279,10 @@ func (s *statsRecorder) run(ctx context.Context) {
 // without waiting. It is used before an explicit dashboard query so the view
 // includes the most recent completed model response.
 func (s *statsRecorder) drainQueue() {
+	// A dashboard query may have dequeued a sample but not yet appended
+	// it. The final drain must not pass that query before its append.
+	s.drainMu.Lock()
+	defer s.drainMu.Unlock()
 	for {
 		select {
 		case r := <-s.queue:
@@ -549,6 +559,7 @@ func validLoadedStatsRecord(record statsRecord, dateStr string) bool {
 		record.OutputTokens >= 0 && record.OutputTokens <= statsMaxTokensPerRecord &&
 		record.CacheHitTokens >= 0 && record.CacheHitTokens <= statsMaxTokensPerRecord &&
 		record.CacheMissTokens >= 0 && record.CacheMissTokens <= statsMaxTokensPerRecord &&
+		record.CacheWriteTokens >= 0 && record.CacheWriteTokens <= statsMaxTokensPerRecord &&
 		record.Requests > 0 && record.Requests <= statsMaxRequestsPerRecord
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/expr-lang/expr"
 	"github.com/expr-lang/expr/file"
 	"github.com/expr-lang/expr/parser/lexer"
+	"github.com/expr-lang/expr/vm/runtime"
 )
 
 type Request struct {
@@ -29,6 +30,17 @@ type Result struct {
 	Text       string  `json:"text"`
 }
 
+// expr can pass computed integers (e.g. sum, abs or a let binding) without
+// coercing them like numeric literals. Convert only at the math boundary:
+// integer expressions still run through checkedArithmetic first.
+func unaryMath(fn func(float64) float64) func(any) float64 {
+	return func(x any) float64 { return fn(runtime.ToFloat64(x)) }
+}
+
+func binaryMath(fn func(float64, float64) float64) func(any, any) float64 {
+	return func(x, y any) float64 { return fn(runtime.ToFloat64(x), runtime.ToFloat64(y)) }
+}
+
 // defaultEnv exposes standard math functions and constants to the evaluation environment.
 var defaultEnv = map[string]any{
 	// Constants
@@ -38,25 +50,25 @@ var defaultEnv = map[string]any{
 	"E":  math.E,
 
 	// Power & roots
-	"sqrt": math.Sqrt,
-	"cbrt": math.Cbrt,
-	"pow":  math.Pow,
+	"sqrt": unaryMath(math.Sqrt),
+	"cbrt": unaryMath(math.Cbrt),
+	"pow":  binaryMath(math.Pow),
 
 	// Trigonometric
-	"sin":   math.Sin,
-	"cos":   math.Cos,
-	"tan":   math.Tan,
-	"asin":  math.Asin,
-	"acos":  math.Acos,
-	"atan":  math.Atan,
-	"atan2": math.Atan2,
+	"sin":   unaryMath(math.Sin),
+	"cos":   unaryMath(math.Cos),
+	"tan":   unaryMath(math.Tan),
+	"asin":  unaryMath(math.Asin),
+	"acos":  unaryMath(math.Acos),
+	"atan":  unaryMath(math.Atan),
+	"atan2": binaryMath(math.Atan2),
 
 	// Exponential & logarithmic
-	"log":   math.Log,
-	"ln":    math.Log,
-	"log10": math.Log10,
-	"log2":  math.Log2,
-	"exp":   math.Exp,
+	"log":   unaryMath(math.Log),
+	"ln":    unaryMath(math.Log),
+	"log10": unaryMath(math.Log10),
+	"log2":  unaryMath(math.Log2),
+	"exp":   unaryMath(math.Exp),
 }
 
 // Evaluate evaluates an expression using the expr-lang engine.
@@ -68,10 +80,6 @@ func Evaluate(req Request) (Result, error) {
 	if len(raw) > 4096 {
 		return Result{}, errors.New("expression exceeds maximum length (4096 chars)")
 	}
-	if err := checkNestingDepth(raw, 100); err != nil {
-		return Result{}, err
-	}
-
 	// Reject comment syntax before compiling, so that a python-style `13 // 5`
 	// can never come back as a valid answer of 13.
 	tokens, err := lexer.Lex(file.NewSource(raw))
@@ -79,6 +87,9 @@ func Evaluate(req Request) (Result, error) {
 		return Result{}, fmt.Errorf("invalid expression: %w", err)
 	}
 	if err := rejectComments(raw, tokens); err != nil {
+		return Result{}, err
+	}
+	if err := checkNestingDepth(tokens, 100); err != nil {
 		return Result{}, err
 	}
 
@@ -193,15 +204,21 @@ func formatOutput(out any) (float64, string, error) {
 	}
 }
 
-func checkNestingDepth(s string, maxDepth int) error {
+// The lexer already distinguishes syntax from text. A parenthesis in a
+// quoted string must not consume the parser's nesting allowance.
+func checkNestingDepth(tokens []lexer.Token, maxDepth int) error {
 	depth := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == '(' {
+	for _, token := range tokens {
+		if token.Kind != lexer.Bracket {
+			continue
+		}
+		switch token.Value {
+		case "(":
 			depth++
 			if depth > maxDepth {
 				return errors.New("expression nesting too deep")
 			}
-		} else if s[i] == ')' {
+		case ")":
 			depth--
 		}
 	}

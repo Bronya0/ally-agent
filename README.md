@@ -19,7 +19,17 @@ Ally Agent 是一款轻量的原生桌面 AI 编程助手，使用 Go 与 [MyGo]
 
 前往 [Releases 页面](https://github.com/Bronya0/ally-agent/releases)下载 Windows、macOS 或 Linux 安装包。
 
-![Ally Agent 实际运行演示（7.5 秒）](docs/imgs/preview-7.5s.gif)
+## 界面预览
+
+<p align="center">
+  <a href="docs/imgs/desktop-themes/light-blue.webp"><img src="docs/imgs/desktop-themes/light-blue.webp" width="44%" alt="Ally: 浅色 · 蓝色点缀"></a> &nbsp;
+  <a href="docs/imgs/desktop-themes/light-amber.webp"><img src="docs/imgs/desktop-themes/light-amber.webp" width="44%" alt="Ally: 浅色 · 琥珀点缀"></a>
+</p>
+
+<p align="center">
+  <a href="docs/imgs/desktop-themes/dark-blue.webp"><img src="docs/imgs/desktop-themes/dark-blue.webp" width="44%" alt="Ally: 深色 · 蓝色点缀"></a> &nbsp;
+  <a href="docs/imgs/desktop-themes/dark-amber.webp"><img src="docs/imgs/desktop-themes/dark-amber.webp" width="44%" alt="Ally: 深色 · 琥珀点缀"></a>
+</p>
 
 ## 主要功能
 

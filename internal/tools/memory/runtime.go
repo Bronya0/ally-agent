@@ -124,17 +124,9 @@ func List(rt Runtime) (ListResult, error) {
 		if strings.ToLower(filepath.Ext(path)) != ".md" {
 			return nil
 		}
-		// Reuse the DirEntry's own FileInfo instead of calling os.Stat
-		// again inside read.ReadTextFile. On a directory with many memory
-		// files this halves the stat syscalls.
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		if info.Size() > read.MaxReadBytes {
-			return nil
-		}
-		data, err := os.ReadFile(path)
+		// Apply the limit to the bytes actually read, not a symlink's own
+		// metadata or a stale size recorded before the file grew.
+		data, _, err := read.ReadRawTextFile(path)
 		if err != nil {
 			return nil
 		}
@@ -154,7 +146,7 @@ func List(rt Runtime) (ListResult, error) {
 			Path:        filepath.ToSlash(path),
 			Description: strings.Clone(desc), // Keep the index, not the backing file body.
 			SHA256:      read.HashBytes(data),
-			Size:        info.Size(),
+			Size:        int64(len(data)),
 		})
 		return nil
 	})

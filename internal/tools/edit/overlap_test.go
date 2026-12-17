@@ -43,3 +43,13 @@ func TestUnicodeEditsMayShareUnchangedAnchors(t *testing.T) {
 		t.Fatalf("unchanged canonical anchors caused an overlap: %+v %d %v", result, count, err)
 	}
 }
+
+func TestUnicodeEditsRejectTwoInsertionsAtSameBoundary(t *testing.T) {
+	result, _, err := ApplyBatchTextChanges("cafe\u0301\n", []TextChange{
+		{OldText: "café", NewText: "café A"},
+		{OldText: "café", NewText: "café B"},
+	})
+	if result != nil || toolerrors.Code(err) != "E_OVERLAPPING_CHANGES" {
+		t.Fatalf("ambiguous insertion order at same anchor: %+v %v", result, err)
+	}
+}

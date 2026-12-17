@@ -477,6 +477,7 @@ func (a *desktop) activateTab(index int) {
 	a.rememberWorkspace(next.Workspace)
 	a.revealRailGroup(next.Workspace)
 	a.selectFileTree(next.Workspace)
+	a.selectSkillWorkspace(next.Workspace)
 	a.ensureSSHWorkspaceLoaded(next.Workspace)
 	a.touchAttachmentImageCache(next.ID)
 	a.trimAttachmentImageCache()
@@ -863,8 +864,8 @@ func (a *desktop) recordGeneratedImage(t *conversation, p map[string]any) {
 		return
 	}
 	var m map[string]any
-	if n := len(t.Messages); n > 0 && str(t.Messages[n-1], "role") == "assistant" && str(t.Messages[n-1], "toolCallId") == "" {
-		m = t.Messages[n-1]
+	if !t.startsAssistantRow() {
+		m = t.Messages[len(t.Messages)-1]
 	} else {
 		invalidateChatSearch(t)
 		m = map[string]any{"role": "assistant", "content": ""}

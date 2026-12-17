@@ -459,7 +459,9 @@ func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.Sc
 			if task.ConsecutiveFailures > 0 {
 				facts = append(facts, fmt.Sprintf(locales.Text("连续失败 %d 次"), task.ConsecutiveFailures))
 			}
-			if task.MaxSteps > 0 || task.TimeoutSeconds > 0 {
+			if task.Command != "" {
+				facts = append(facts, fmt.Sprintf("%s %ds", locales.Text("超时"), task.CommandTimeoutSeconds()))
+			} else if task.MaxSteps > 0 || task.TimeoutSeconds > 0 {
 				facts = append(facts, fmt.Sprintf(locales.Text("单次 %d 步 · %d 秒"), task.MaxSteps, task.TimeoutSeconds))
 			}
 			fieldNote(strings.Join(facts, "  ·  "), a.secondaryInk())
@@ -498,11 +500,11 @@ func taskStatusLabel(status string) string {
 		return locales.Text("运行中")
 	case "done", "completed":
 		return locales.Text("已完成")
-	case "pending", "waiting":
+	case "pending", "waiting", "scheduled":
 		return locales.Text("等待中")
 	case "failed", "error":
 		return locales.Text("失败")
-	case "timeout":
+	case "timeout", "timed_out":
 		return locales.Text("超时")
 	case "cancelled", "canceled":
 		return locales.Text("已取消")

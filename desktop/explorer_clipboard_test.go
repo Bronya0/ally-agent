@@ -287,3 +287,50 @@ func TestRelocateExplorerDocumentsRetitlesSVGPreview(t *testing.T) {
 		t.Fatalf("SVG preview title did not follow the move: %s", file.PreviewHTML)
 	}
 }
+
+func TestMovedDocumentRetiresOnlyItsOldPreview(t *testing.T) {
+	file := &workspaceFile{Path: "old/report.xlsx", PreviewHTML: "sheet", Editor: emptyFileEditor()}
+	root, a, state := previewPaneFixture(t, file, markdownPaneFile("notes.md", "Notes"))
+	a.tabs = []*conversation{{Workspace: root}}
+	state.PreviewGroupSet, state.PreviewFile = true, file.Path
+	old, other := &fakeWorkspacePreview{}, &fakeWorkspacePreview{}
+	oldKey := workspacePreviewTestKey(root, file.Path)
+	otherRoot := t.TempDir()
+	otherKey := workspacePreviewTestKey(otherRoot, file.Path)
+	a.workspacePreview.mounted = map[string]*mountedWorkspacePreview{
+		workspaceKey(root):      {key: oldKey, surface: old},
+		workspaceKey(otherRoot): {key: otherKey, surface: other},
+	}
+	t.Cleanup(a.releaseAllFilePreviews)
+	a.relocateExplorerDocuments(root, "old", "next/old")
+	if file.Path != "next/old/report.xlsx" || state.PreviewFile != file.Path || file.PreviewHTML != "sheet" {
+		t.Fatal("the open sheet lost its tab or parsed preview when moved")
+	}
+	// Close before a new mount can replace the old surface.
+	a.closeEditorTab(root, file.Path, 0)
+	if old.destroys != 1 || a.workspacePreview.mountedFor(otherKey) != other {
+		t.Fatal("closing the moved preview retained its old slot or retired a different workspace")
+	}
+}
+
+func TestMoveRestartsVisibleOfficeLoad(t *testing.T) {
+	t.Setenv("ALLY_DATA_DIR", t.TempDir())
+	file := &workspaceFile{Path: "old/report.docx", Editor: emptyFileEditor()}
+	root, a, state := previewPaneFixture(t, file, markdownPaneFile("notes.md", "Notes"))
+	a.tabs = []*conversation{{Workspace: root}}
+	a.core = backend.NewApp()
+	if _, err := a.core.GetConfig(); err != nil {
+		t.Fatal(err)
+	}
+	state.PreviewGroupSet, state.PreviewFile = true, file.Path
+	original, ctx := a.beginEditorFileLoad(root, file.Path)
+	a.relocateExplorerDocuments(root, "old", "next/old")
+	pending := a.editorFileLoads[editorFileLoadKey(root, file.Path)]
+	if ctx.Err() == nil || a.finishEditorFileLoad(original) || pending == nil || pending.ctx.Err() != nil {
+		t.Fatal("the visible Word preview did not restart its pending read at the new path")
+	}
+	a.closeEditorTab(root, file.Path, 0)
+	if pending.ctx.Err() == nil || a.finishEditorFileLoad(pending) {
+		t.Fatal("closing the moved tab did not cancel its restarted read")
+	}
+}

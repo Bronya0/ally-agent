@@ -61,16 +61,28 @@ func summarizeToolGroup(t *conversation, members []int) toolGroupSummary {
 // a header that was full flickered as every tool event rebuilt it.
 func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary toolGroupSummary, entries []toolGroupEntry, open bool) {
 	toolStatusGutter(summary.status)
-	room := t.uiState().toolGroupRoom
 	ink := a.secondaryInk()
 	accent := a.currentPalette().accent
 	caret := "chevron"
 	if open {
 		caret = "chevrondown"
 	}
-	ui.DynamicOn(func() int { return int(room.Get() + 0.5) }, func(int) {
-		layout := &toolGroupHeaderLayout{room: room}
-		ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.AlignSelf(style.Stretch), style.Overflow(style.Clip)).Placer(layout).Children(func() {
+	layout := &toolGroupHeaderLayout{}
+	content := ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.AlignSelf(style.Stretch), style.Overflow(style.Clip)).Placer(layout)
+	size := content.Size()
+	content.Children(func() {
+		// Size publishes after layout. Updating a signal from Place would
+		// rebuild these children while MyGo was still arranging the old ones.
+		st := t.uiState()
+		ui.DynamicOn(func() int {
+			width := int(size.Get().Width + 0.5)
+			if width > 0 {
+				st.toolGroupWidth = width
+				return width
+			}
+			return st.toolGroupWidth
+		}, func(width int) {
+			*layout = toolGroupHeaderLayout{}
 			for pos := summary.latestReady; pos >= 0 && layout.n < len(layout.previews); pos-- {
 				m := t.Messages[members[pos]]
 				if !toolGroupPreviewReady(m, toolState(m)) {
@@ -103,7 +115,7 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 			if summary.allTrimmed {
 				layout.trimmed = neutralChip(locales.Text(fastCompactChip))
 			}
-			layout.fit()
+			layout.fit(float32(width))
 		})
 	})
 }
@@ -111,10 +123,11 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 // Fit a prefix of the previews, then put the caret after its actual end, not
 // at the end of the width reserved for text. The button owns the full hit area.
 type toolGroupHeaderLayout struct {
-	room           *ui.Signal[float32]
 	previews       [toolGroupPreviewLimit]ui.Element
+	sizes          [toolGroupPreviewLimit]ui.Size
 	n              int
 	caret, trimmed ui.Element
+	trimmedSize    ui.Size
 }
 
 // Before the row is laid out: the width is unknown yet, so assume a wide one.
@@ -128,14 +141,14 @@ func (*toolGroupHeaderLayout) ContentSize() (float32, float32) { return 0, 0 }
 
 // fit keeps the previews that fit the width measured last time and drops the
 // rest from the tree, so laying the header out never changes its structure.
-func (l *toolGroupHeaderLayout) fit() {
-	room := l.room.Peek()
+func (l *toolGroupHeaderLayout) fit(room float32) {
 	if room <= 0 {
 		room = toolGroupHeaderFirstRoom
 	}
 	room = max(0, room-sizeCaretGroupCard)
 	if l.trimmed.Valid() {
-		w, _ := l.trimmed.MeasureWithin(room, toolGroupHeaderHeight)
+		w, h := l.trimmed.MeasureWithin(room, toolGroupHeaderHeight)
+		l.trimmedSize = ui.Size{Width: w, Height: h}
 		room = max(0, room-w-gapTight)
 	}
 	limit := room
@@ -144,11 +157,12 @@ func (l *toolGroupHeaderLayout) fit() {
 	}
 	x, gap := float32(0), float32(0)
 	shown := 0
-	for _, preview := range l.previews[:l.n] {
-		pw, _ := preview.MeasureWithin(limit, toolGroupHeaderHeight)
+	for i, preview := range l.previews[:l.n] {
+		pw, ph := preview.MeasureWithin(limit, toolGroupHeaderHeight)
 		if pw <= 0 || x+gap+pw > room {
 			break
 		}
+		l.sizes[i] = ui.Size{Width: pw, Height: ph}
 		x += pw + gap
 		gap = gapInline
 		shown++
@@ -159,24 +173,20 @@ func (l *toolGroupHeaderLayout) fit() {
 	l.n = shown
 }
 
-func (l *toolGroupHeaderLayout) Place(w, h float32) {
-	if l.room != nil && (l.room.Peek() < w-0.5 || l.room.Peek() > w+0.5) {
-		l.room.Set(w)
-	}
+func (l *toolGroupHeaderLayout) Place(_, h float32) {
 	x, gap := float32(0), float32(0)
-	for _, preview := range l.previews[:l.n] {
-		pw, ph := preview.MeasureWithin(w, h)
-		if pw <= 0 {
-			continue
-		}
+	// Use the constraints under which fit accepted each child: measuring
+	// again at full width lets the first long purpose clip everything after it.
+	for i, preview := range l.previews[:l.n] {
+		size := l.sizes[i]
 		x += gap
-		preview.Place(x, (h-ph)/2, pw, ph)
-		x += pw
+		preview.Place(x, (h-size.Height)/2, size.Width, size.Height)
+		x += size.Width
 		gap = gapInline
 	}
 	l.caret.Place(x, (h-sizeCaretGroupCard)/2, sizeCaretGroupCard, sizeCaretGroupCard)
 	if l.trimmed.Valid() {
-		chipW, chipH := l.trimmed.MeasureWithin(w, h)
-		l.trimmed.Place(x+sizeCaretGroupCard+gapTight, (h-chipH)/2, chipW, chipH)
+		size := l.trimmedSize
+		l.trimmed.Place(x+sizeCaretGroupCard+gapTight, (h-size.Height)/2, size.Width, size.Height)
 	}
 }

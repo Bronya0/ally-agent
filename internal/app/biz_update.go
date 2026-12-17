@@ -84,6 +84,18 @@ func validateUpdateTag(tag string) error {
 	return nil
 }
 
+// Discovery and download must agree on which releases can be installed.
+// Keep accepting older tag formats for skip lists and staging cleanup.
+func validateStableUpdateTag(tag string) error {
+	if err := validateUpdateTag(tag); err != nil {
+		return err
+	}
+	if strings.ContainsAny(tag, "-+") {
+		return errors.New("automatic update requires a numeric release tag")
+	}
+	return nil
+}
+
 // UpdateAssetInfo describes a single release asset matched for the current platform.
 type UpdateAssetInfo struct {
 	OK    bool   `json:"ok"`
@@ -228,11 +240,8 @@ func (a *App) ListUpdateAsset(tag string) UpdateAssetInfo {
 		return UpdateAssetInfo{Error: "automatic update is only supported on Windows x64/ARM64 and macOS"}
 	}
 	tag = strings.TrimSpace(tag)
-	if err := validateUpdateTag(tag); err != nil {
+	if err := validateStableUpdateTag(tag); err != nil {
 		return UpdateAssetInfo{Error: err.Error()}
-	}
-	if strings.ContainsAny(tag, "-+") {
-		return UpdateAssetInfo{Error: "automatic update requires a numeric release tag"}
 	}
 	name := expectedAssetName(tag)
 	return UpdateAssetInfo{OK: true, Name: name, URL: fmt.Sprintf("%s/%s/%s", allyReleaseDownloads, tag, name), Tag: tag}
@@ -929,9 +938,13 @@ func rollbackReplacedResources(backupDir, exeDir string, replaced []string, back
 	defer live.Close()
 	backup, err := os.OpenRoot(backupDir)
 	if err != nil {
-		return err.Error()
+		// Resource history is unknown, but the executable backup lives in
+		// the installation directory and can still be restored independently.
+		failures = append(failures, err.Error())
+		replaced = nil
+	} else {
+		defer backup.Close()
 	}
-	defer backup.Close()
 	for i := len(replaced) - 1; i >= 0; i-- {
 		name := replaced[i]
 		if err := updateNoLinks(live, name, true); err != nil {
@@ -1139,10 +1152,9 @@ func cleanupUpdateBackup() {
 	}
 }
 
-// findStagedUpdate scans ~/.ally_agent/updates/<tag>/staged/ for any directory
-// whose staged Ally.exe still exists, and returns the most recently modified
-// tag. Returns empty string if none found.
-func (a *App) findStagedUpdate() string {
+// Prefer the requested release over other, more recently modified downloads.
+// Only advertise a staged version if its receipt matches.
+func (a *App) findStagedUpdate(preferred string) string {
 	rootDir := updateBaseDir()
 	entries, err := os.ReadDir(rootDir)
 	if err != nil {
@@ -1155,6 +1167,9 @@ func (a *App) findStagedUpdate() string {
 			continue
 		}
 		tag := entry.Name()
+		if validateUpdateTag(tag) != nil {
+			continue
+		}
 		var probe string
 		if goruntime.GOOS == "darwin" {
 			probe = updateAssetPath(tag)
@@ -1162,13 +1177,17 @@ func (a *App) findStagedUpdate() string {
 			probe = filepath.Join(updateStagedDir(tag), "Ally.exe")
 		}
 		info, err := os.Stat(probe)
-		if err != nil {
+		if err != nil || !info.Mode().IsRegular() || (tag != preferred && bestTag != "" && !info.ModTime().After(bestMod)) {
 			continue
 		}
-		if bestTag == "" || info.ModTime().After(bestMod) {
-			bestTag = tag
-			bestMod = info.ModTime()
+		if _, err := updateReceiptDigest(updateAssetPath(tag), tag, expectedAssetName(tag)); err != nil {
+			continue
 		}
+		if tag == preferred {
+			return tag
+		}
+		bestTag = tag
+		bestMod = info.ModTime()
 	}
 	return bestTag
 }
@@ -1314,7 +1333,7 @@ func fetchUpdateRelease(ctx context.Context, client *http.Client, endpoint strin
 	if err := json.Unmarshal(body, &release); err != nil {
 		return release, err
 	}
-	return release, validateUpdateTag(release.Tag)
+	return release, validateStableUpdateTag(release.Tag)
 }
 
 func (r updateRelease) assetDigest(name string) string {
@@ -1334,7 +1353,7 @@ func (r updateRelease) assetDigest(name string) string {
 func latestUpdateTag(ctx context.Context, client *http.Client) (string, error) {
 	body, err := fetchUpdateMetadata(ctx, client, allyReleasesAtom, "application/atom+xml,application/xml,text/xml;q=0.9,*/*;q=0.8")
 	if err == nil {
-		if tag, err := parseAtomLatestTag(body); err == nil && validateUpdateTag(tag) == nil {
+		if tag, err := parseAtomLatestTag(body); err == nil && validateStableUpdateTag(tag) == nil {
 			return tag, nil
 		}
 	}
@@ -1361,7 +1380,7 @@ func (a *App) CheckForUpdates() CheckForUpdatesResult {
 // available, it returns the original error.
 func (a *App) fallbackUpdateResult(cfg ConfigState, errMsg string) CheckForUpdatesResult {
 	cache := loadUpdateCache()
-	if tag := strings.TrimSpace(cache.LastTag); tag != "" {
+	if tag := strings.TrimSpace(cache.LastTag); validateStableUpdateTag(tag) == nil {
 		return a.buildUpdateResult(cfg, tag)
 	}
 	return CheckForUpdatesResult{Error: errMsg}
@@ -1383,7 +1402,7 @@ func (a *App) buildUpdateResult(cfg ConfigState, tag string) CheckForUpdatesResu
 			break
 		}
 	}
-	if staged := a.findStagedUpdate(); staged != "" {
+	if staged := a.findStagedUpdate(tag); staged != "" {
 		result.StagedVersion = staged
 	}
 	return result

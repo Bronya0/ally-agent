@@ -41,7 +41,7 @@ class PublicationTests(unittest.TestCase):
                 gh.assert_not_called()
 
     def test_publish_only_after_all_uploads_are_verified(self):
-        for broken in (None, 'missing', 'wrong-size', 'unfinished'):
+        for broken in (None, 'missing', 'wrong-size', 'unfinished', 'late-missing', 'draft-gone'):
             with self.subTest(broken=broken), tempfile.TemporaryDirectory() as directory:
                 root=Path(directory);folder=root/'dist/release';folder.mkdir(parents=True)
                 names=release.asset_names(self.tag)
@@ -60,6 +60,11 @@ class PublicationTests(unittest.TestCase):
                     calls.append(args)
                     if args[:2]==('api','--paginate'):
                         list_calls += 1
+                        if list_calls == 3:
+                            if broken == 'late-missing':
+                                return self.records(assets[:-1])
+                            if broken == 'draft-gone':
+                                return [[]]
                         return self.records(assets if list_calls > 1 else None)
                     return ''
                 with mock.patch.object(release, 'ROOT', root), mock.patch.object(release, 'gh', side_effect=gh):

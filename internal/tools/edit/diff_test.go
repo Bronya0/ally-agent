@@ -182,3 +182,54 @@ func TestGenerateEditDiffPreviewSamplesAHugeSpan(t *testing.T) {
 		t.Fatalf("expected 1200 removed / 1200 added, got %d/%d", removed, added)
 	}
 }
+
+func TestChangedRangeTracksActualLineAtNewlineBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		before, after string
+		first, last   int
+	}{
+		{"abc\nnext\n", "ab\nnext\n", 1, 1},
+		{"x\nab\n", "x\na\n", 2, 2},
+		{"ab", "ab\n", 1, 1},
+		{"a\nb\n", "a\n", 1, 1},
+		{"x\nend\n", "x\ny\nz\nend\n", 2, 3},
+	} {
+		if got := ComputeChangedLineRange(tc.before, tc.after); got.FirstChangedLine != tc.first || got.LastChangedLine != tc.last {
+			t.Errorf("%q -> %q gave %+v, want %d-%d", tc.before, tc.after, got, tc.first, tc.last)
+		}
+	}
+}
+
+func TestEditDiffEmptyFileHasNoPhantomBlankLine(t *testing.T) {
+	for _, tc := range []struct{ before, after, body string }{
+		{"", "first\n", "+first"},
+		{"first\n", "", "-first"},
+		{"", "\n", "+"},
+		{"\n", "", "-"},
+	} {
+		diff, _, _ := GenerateEditDiffPreviewWithCounts(tc.before, tc.after, 1024)
+		if _, body, ok := strings.Cut(diff, "\n"); !ok || body != tc.body {
+			t.Errorf("%q -> %q gave %q, want body %q", tc.before, tc.after, diff, tc.body)
+		}
+	}
+}
+
+func TestEditDiffFinalNewlineOnly(t *testing.T) {
+	const text = "one\ntwo\nthree\nfour\n末行"
+	const head = "@@ -2,4 +2,4 @@\n two\n three\n four\n"
+	const marker = `\ No newline at end of file`
+	for _, tc := range []struct{ before, after, want string }{
+		{text, text + "\n", head + "-末行\n" + marker + "\n+末行"},
+		{text + "\n", text, head + "-末行\n+末行\n" + marker},
+	} {
+		diff, removed, added := GenerateEditDiffPreviewWithCounts(tc.before, tc.after, 1024)
+		if diff != tc.want || removed != 1 || added != 1 {
+			t.Errorf("got -%d/+%d %q, want -1/+1 %q", removed, added, diff, tc.want)
+		}
+	}
+	long := strings.Repeat("长", 500)
+	diff, _, _ := GenerateEditDiffPreviewWithCounts(long, long+"\n", 256)
+	if len(diff) > 256 || !utf8.ValidString(diff) || !strings.Contains(diff, "[diff truncated") {
+		t.Errorf("unbounded or invalid UTF-8 preview: %q", diff)
+	}
+}

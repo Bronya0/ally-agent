@@ -47,3 +47,22 @@ func TestEveryBuiltinToolHasOneTableEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestToolSummariesPreserveTypedAndHistoryResults(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data any
+		want string
+	}{
+		{"read", &BatchReadResult{Files: []BatchReadResultItem{{Path: "a"}, {Path: "b", Error: "failed"}}}, "2 files, 1 failed"},
+		{"replace_exact", EditResult{AddedLines: 2, RemovedLines: 1}, "+2 -1"},
+		{"grep", GrepResult{Hits: 3, MatchedLines: 2}, "3 hits in 2 matching lines"},
+		{"remote_run_command", &CommandResult{Cancelled: true}, "cancelled"},
+		{"list_files", ListFilesResult{Count: 4}, "4 entries"},
+		{"command", map[string]any{"exitCode": 2}, "exit 2"},
+	} {
+		if got := toolResultSummary(tc.name, &toolResult{OK: true, Data: tc.data}); got != tc.want {
+			t.Errorf("%s summary = %q; want %q", tc.name, got, tc.want)
+		}
+	}
+}

@@ -13,6 +13,24 @@ import (
 	"testing"
 )
 
+func TestRollbackReplacedResourcesMissingBackupStillRestoresExe(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "Ally.exe")
+	res := filepath.Join(dir, "resource.txt")
+	updateTestFile(t, exe+".bak", "original")
+	updateTestFile(t, res, "replacement")
+	msg := rollbackReplacedResources(filepath.Join(dir, "missing"), dir, []string{"resource.txt"}, exe+".bak", exe)
+	if msg == "" {
+		t.Fatal("missing resource backups not reported")
+	}
+	if data, err := os.ReadFile(exe); err != nil || string(data) != "original" {
+		t.Fatalf("executable not restored: %q, %v", data, err)
+	}
+	if data, err := os.ReadFile(res); err != nil || string(data) != "replacement" {
+		t.Fatalf("resource changed without backup information: %q, %v", data, err)
+	}
+}
+
 func TestRollbackReplacedResourcesRestoresFilesAndExe(t *testing.T) {
 	exeDir := t.TempDir()
 	backupDir := t.TempDir()

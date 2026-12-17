@@ -3,6 +3,7 @@ package desktop
 
 import (
 	"ally-dev/desktop/uikit"
+	"ally-dev/internal/tools/git"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,7 @@ func toolWarning(text string, ink ...s.Color) {
 type gitDiffLine struct {
 	text    string
 	number  int
+	markers int
 	changed bool
 	hunk    bool
 }
@@ -50,20 +52,21 @@ func (m *gitUnifiedDiffMemo) get(diff string) []gitDiffLine {
 }
 
 func parseGitUnifiedDiff(diff string) []gitDiffLine {
-	oldLine, newLine := 0, 0
+	oldLine, newLine, parents := 0, 0, 0
 	inHunk := false
 	lines := strings.Split(strings.ReplaceAll(diff, "\r\n", "\n"), "\n")
 	out := make([]gitDiffLine, 0, len(lines))
 	for _, line := range lines {
-		if strings.HasPrefix(line, "diff --git ") {
+		if git.IsDiffSectionHeader(line) {
 			inHunk = false
-			oldLine, newLine = 0, 0
+			oldLine, newLine, parents = 0, 0, 0
 			continue
 		}
 		if strings.HasPrefix(line, "@@") {
 			inHunk = true
+			parents, newLine = git.CombinedHunkStart(line)
 			fields := strings.Fields(line)
-			if len(fields) >= 3 {
+			if parents == 0 && len(fields) >= 3 {
 				oldLine, _ = strconv.Atoi(strings.Split(strings.TrimPrefix(fields[1], "-"), ",")[0])
 				newLine, _ = strconv.Atoi(strings.Split(strings.TrimPrefix(fields[2], "+"), ",")[0])
 			}
@@ -71,6 +74,19 @@ func parseGitUnifiedDiff(diff string) []gitDiffLine {
 			continue
 		}
 		if !inHunk && (strings.HasPrefix(line, "diff ") || strings.HasPrefix(line, "index ") || strings.HasPrefix(line, "---") || strings.HasPrefix(line, "+++")) {
+			continue
+		}
+		if parents > 0 {
+			added, removed, ok := git.CombinedLineChanges(line, parents)
+			row := gitDiffLine{text: line}
+			if ok {
+				row.markers, row.changed = parents, added || removed
+				if !removed {
+					row.number = newLine
+					newLine++
+				}
+			}
+			out = append(out, row)
 			continue
 		}
 		number, changed := newLine, false
@@ -122,7 +138,12 @@ func gitUnifiedDiff(diff string, ink ...s.Color) {
 							ui.Text(line.text).Style(s.NoShrink(true), s.NoWrap(true), s.Padding(4, 8), s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(uikit.SecondaryInk(ink))).Selectable()
 							continue
 						}
-						diffLineLayout(line.text, line.changed, line.number, numberWidth, true, ink...)
+						if n := line.markers; n > 0 {
+							// Parent columns are gutter metadata, not selectable source.
+							diffLineWithMarkers(line.text[:n], line.text[n:], line.changed, line.number, numberWidth, true, ink...)
+						} else {
+							diffLineLayout(line.text, line.changed, line.number, numberWidth, true, ink...)
+						}
 					}
 				})
 			})
@@ -163,6 +184,15 @@ func (a *desktop) workspaceTabArrowsAvailable(t *conversation, draft string) boo
 	return file == nil || file.Editor == nil || !file.Editor.Focused()
 }
 
+func (a *desktop) editorSelected() bool {
+	t := a.current()
+	if t == nil || a.page != "chat" || !a.explorer || a.mermaidFullscreen != nil {
+		return false
+	}
+	state := a.editorStates[workspaceKey(t.Workspace)]
+	return (state == nil || !state.ChatOnly) && a.hasEditorFiles(t.Workspace)
+}
+
 func (a *desktop) globalShortcuts() {
 	if !a.ready || a.closing {
 		return
@@ -200,7 +230,7 @@ func (a *desktop) globalShortcuts() {
 			if a.page != "chat" {
 				return
 			}
-			if f := a.activeFile(); a.explorer && editorShown(f) && f.Editor != nil {
+			if f := a.activeFile(); a.editorSelected() && editorShown(f) && f.Editor != nil {
 				f.Editor.Run(editor.Find)
 				return
 			}
@@ -209,12 +239,13 @@ func (a *desktop) globalShortcuts() {
 	// Escape belongs to the visible editor when it is the selected single-pane
 	// target; registering it globally would swallow editor actions such as closing
 	// its find bar. In chat, close transcript search first, then cancel the run.
-	escapeToEditor := false
-	if t := a.current(); t != nil && a.page == "chat" && a.explorer {
-		state := a.editorStates[workspaceKey(t.Workspace)]
-		escapeToEditor = state != nil && a.hasEditorFiles(t.Workspace) && !state.ChatOnly
-	}
-	if !escapeToEditor {
+	ui.Show(func() bool {
+		if a.route != nil {
+			a.route.Get()
+		}
+		a.watchEditorSelection()
+		return !a.editorSelected()
+	}, func() {
 		ui.
 			// Escape closes the find bar, and cancels the run otherwise. It has to be one
 			// registration: the window keeps only the first handler of a chord, so a
@@ -231,7 +262,7 @@ func (a *desktop) globalShortcuts() {
 				}
 				a.cancelConversation(a.current())
 			})
-	}
+	})
 	ui.Shortcut(ui.Ctrl, ui.KeyTab, func() {
 		if len(a.tabs) > 0 {
 			a.activateWorkspaceTab((a.active + 1) % len(a.tabs))

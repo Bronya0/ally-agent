@@ -9,7 +9,11 @@ package app
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -41,6 +45,11 @@ func TestParseGitStatusV2(t *testing.T) {
 			want: GitStatus{IsRepo: true, Branch: "main", Modified: 2},
 		},
 		{
+			name: "unmerged entries and type changes are not clean",
+			out:  "# branch.head main\x00u UU N... 1 2 3 4 5 file-conflict\x001 .T N... 1 2 3 4 5 file-type\x00",
+			want: GitStatus{IsRepo: true, Branch: "main", Modified: 2},
+		},
+		{
 			name: "detached head without upstream",
 			out:  "# branch.oid abc\x00# branch.head (detached)\x00",
 			want: GitStatus{IsRepo: true, Branch: "(detached)"},
@@ -61,6 +70,34 @@ func TestParseGitStatusV2(t *testing.T) {
 	}
 }
 
+func TestGetGitDiffBeforeFirstCommit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	root := t.TempDir()
+	runGitTestCommand(t, root, "init", "-q")
+	runGitTestCommand(t, root, "symbolic-ref", "HEAD", "refs/heads/fresh")
+	runGitTestCommand(t, root, "config", "diff.noprefix", "true")
+	runGitTestCommand(t, root, "config", "color.ui", "always")
+	if err := os.Mkdir(filepath.Join(root, "a"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "a", "test.txt")
+	if err := os.WriteFile(file, []byte("staged\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGitTestCommand(t, root, "add", "a/test.txt")
+	if err := os.WriteFile(file, []byte("working\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got := newIsolatedTestApp(t).GetGitDiff(root, "")
+	if !got.IsRepo || got.Error != "" || got.Branch != "fresh" || len(got.Files) != 1 ||
+		got.Files[0].Path != "a/test.txt" || !strings.Contains(got.Files[0].Diff, "+staged") ||
+		!strings.Contains(got.Files[0].Diff, "+working") {
+		t.Fatalf("unborn HEAD lost its branch or staged/unstaged changes: %+v", got)
+	}
+}
+
 func TestComputeMultiRepoGitStatusEmptyOrNonRepo(t *testing.T) {
 	tempDir := t.TempDir()
 	// Test on an empty folder with no repos
@@ -68,5 +105,43 @@ func TestComputeMultiRepoGitStatusEmptyOrNonRepo(t *testing.T) {
 	st := computeMultiRepoGitStatusWithContext(ctx, discoverSubRepos(ctx, tempDir))
 	if st.IsRepo {
 		t.Fatalf("expected IsRepo=false for empty dir, got %#v", st)
+	}
+}
+
+func TestGetGitDiffShowsCombinedConflicts(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("LC_ALL", "C")
+	root := t.TempDir()
+	runGitTestCommand(t, root, "init", "-q")
+	runGitTestCommand(t, root, "symbolic-ref", "HEAD", "refs/heads/main")
+	runGitTestCommand(t, root, "config", "user.name", "Ally test")
+	runGitTestCommand(t, root, "config", "user.email", "test@example.invalid")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, "shared notes.txt"), []byte(text+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		runGitTestCommand(t, root, "add", "shared notes.txt")
+		runGitTestCommand(t, root, "-c", "commit.gpgsign=false", "commit", "-qm", text)
+	}
+	write("base")
+	runGitTestCommand(t, root, "checkout", "-qb", "side")
+	write("branch version")
+	runGitTestCommand(t, root, "checkout", "-q", "main")
+	write("local version")
+	merge := exec.Command("git", "-c", "rerere.enabled=false", "merge", "--no-edit", "side")
+	merge.Dir = root
+	if output, err := merge.CombinedOutput(); err == nil || !strings.Contains(string(output), "CONFLICT") {
+		t.Fatalf("expected a real merge conflict: %s (%v)", output, err)
+	}
+	got := newIsolatedTestApp(t).GetGitDiff(root, "")
+	if got.Error != "" || len(got.Files) != 1 || got.Files[0].Path != "shared notes.txt" ||
+		!strings.Contains(got.Files[0].Diff, "local version") ||
+		!strings.Contains(got.Files[0].Diff, "branch version") {
+		t.Fatalf("missing conflict diff: %+v", got)
 	}
 }

@@ -314,10 +314,6 @@ func (a *App) ImportPlugin(srcPath string) (PluginInfo, error) {
 			return PluginInfo{}, removeErr
 		}
 	}
-	// 包里的 data.json 坏了按「没带数据」降级，不中断安装（见 adoptPackagedData）。
-	if err := a.adoptPackagedData(info.Manifest.ID, target); err != nil {
-		return PluginInfo{}, err
-	}
 	return a.pluginInfoByID(info.Manifest.ID)
 }
 
@@ -379,20 +375,14 @@ func (a *App) ImportPluginFromDir(dir string) (PluginInfo, error) {
 		}
 		contentDir = nested
 	}
-	target, err := a.installPluginContent(info.Manifest.ID, contentDir)
-	if err != nil {
-		return PluginInfo{}, err
-	}
-	// 源目录里若有 data.json，同样按“插件数据”处理（与 zip 路径一致）。
-	if err := a.adoptPackagedData(info.Manifest.ID, target); err != nil {
+	if _, err := a.installPluginContent(info.Manifest.ID, contentDir); err != nil {
 		return PluginInfo{}, err
 	}
 	return a.pluginInfoByID(info.Manifest.ID)
 }
 
 // installPluginContent 把已校验的内容目录搬到 plugins/<id>/，旧版本先挪到 .old 备份。
-// 第二步失败时把备份挪回原位——否则插件会在安装位置凭空消失（既不能用也回不去），
-// 界面上表现为“插件自己没了”。
+// 新内容落位和有效 data.json 写入都成功才算安装完成；否则恢复原来的安装状态。
 //
 // 体积与条目数在这里按**真实字节**复验一次（两条安装路径共用这处，不会漏）：zip
 // 头声明的尺寸是可伪造的，而 extractZip 用的是自更新那套宽松限额，所以解包前那道
@@ -418,15 +408,23 @@ func (a *App) installPluginContent(id, contentDir string) (string, error) {
 		}
 		backup = previous
 	}
-	if err := os.Rename(contentDir, target); err != nil {
-		if backup != "" {
-			if restoreErr := os.Rename(backup, target); restoreErr != nil {
-				return "", fmt.Errorf("%w（旧版本回滚也失败：%v）", err, restoreErr)
-			}
+	err := os.Rename(contentDir, target)
+	if err == nil {
+		if err = a.adoptPackagedData(id, target); err == nil {
+			return target, nil
 		}
-		return "", err
+		// 数据原子写入失败，原有设置未变。把新内容退回调用方负责清理的
+		// 暂存目录，首次安装也不会留下一个显示失败却已启用的插件。
+		if rollbackErr := os.Rename(target, contentDir); rollbackErr != nil {
+			return "", fmt.Errorf("%w（撤回新版本也失败：%v）", err, rollbackErr)
+		}
 	}
-	return target, nil
+	if backup != "" {
+		if restoreErr := os.Rename(backup, target); restoreErr != nil {
+			return "", fmt.Errorf("%w（旧版本回滚也失败：%v）", err, restoreErr)
+		}
+	}
+	return "", err
 }
 
 // storePristinePackage 把导入的包留一份供导出直接复制（round-trip 逐字节一致）。
@@ -477,16 +475,14 @@ func (a *App) adoptPackagedData(id, target string) error {
 		return nil
 	}
 	data, readErr := os.ReadFile(packaged)
-	valid := readErr == nil && json.Valid(data) && len(data) <= plugin.MaxStoreBytes
+	rawSize := len(data)
+	data = bytesTrimUTF8BOM(data)
+	valid := readErr == nil && json.Valid(data) && rawSize <= plugin.MaxStoreBytes
 	if valid {
 		if err := os.Remove(packaged); err != nil {
 			return err
 		}
-		path := plugin.DataPath(a.pluginRoot(), id)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
-		}
-		return writeAtomicBytes(path, data, 0o600)
+		return writeAtomicBytes(plugin.DataPath(a.pluginRoot(), id), data, 0o600)
 	}
 	// 坏的 / 读不出来的：留在插件目录里会被下一次导出带出去（导出按目录重新打包），
 	// 所以照样删掉；删不掉才报错（那时插件目录本身也有问题）。
@@ -495,7 +491,7 @@ func (a *App) adoptPackagedData(id, target string) error {
 	} else if !json.Valid(data) {
 		a.logAppError("plugin packaged data is not valid JSON, ignored", "id", id)
 	} else {
-		a.logAppError("plugin packaged data exceeds store limit, ignored", "id", id, "bytes", len(data))
+		a.logAppError("plugin packaged data exceeds store limit, ignored", "id", id, "bytes", rawSize)
 	}
 	if err := os.Remove(packaged); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -565,6 +561,27 @@ func (a *App) writePluginExport(id, dir string, includeData bool, dest string) e
 	// 重新打包的两种情况：目录安装来的插件没有原始包；或用户要连数据一起导。
 	var data []byte
 	if includeData {
+		// 含数据的备份不能写回插件本体：覆盖 package.zip 会污染后续的
+		// 默认导出，另取文件名也会在按目录重新打包时一起被收进去。
+		// 原子写入替换的是目录项，因此解析目标父目录而非最后的文件名。
+		resolveDir := func(path string) (string, error) {
+			abs, err := filepath.Abs(path)
+			if err != nil {
+				return "", err
+			}
+			return evalExistingPrefix(abs)
+		}
+		sourceDir, err := resolveDir(dir)
+		if err != nil {
+			return err
+		}
+		destDir, err := resolveDir(filepath.Dir(dest))
+		if err != nil {
+			return err
+		}
+		if insideRoot(sourceDir, destDir) {
+			return errors.New("包含数据的插件包请保存到插件安装目录之外")
+		}
 		if stored, readErr := os.ReadFile(plugin.DataPath(a.pluginRoot(), id)); readErr == nil {
 			data = stored
 		} else if !errors.Is(readErr, os.ErrNotExist) {
@@ -689,7 +706,7 @@ func (a *App) PluginStoreGetForVersion(id, version string) (string, error) {
 		}
 		return "", err
 	}
-	return string(data), nil
+	return string(bytesTrimUTF8BOM(data)), nil
 }
 
 // PluginStoreSet 写插件自己的 data.json（要求是合法 JSON，且有体积上限）。

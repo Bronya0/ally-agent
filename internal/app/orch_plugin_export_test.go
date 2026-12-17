@@ -2,10 +2,51 @@
 package app
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"ally-dev/internal/tools/plugin"
 )
+
+func TestPluginExportKeepsDataBackupsOutsideInstallation(t *testing.T) {
+	a, info := isolatedPluginApp(t)
+	if err := a.PluginStoreSet(info.ID, `{"display":"compact"}`); err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	nested := filepath.Join(info.Dir, "backups", "export.zip")
+	if err := a.writePluginExport(info.ID, info.Dir, true, nested); err == nil {
+		t.Fatal("allowed a backup inside the directory that is repackaged on export")
+	}
+	if _, err := os.Stat(filepath.Dir(nested)); !os.IsNotExist(err) {
+		t.Fatalf("rejected export changed the installation: %v", err)
+	}
+	installed := filepath.Join(info.Dir, plugin.PackageName)
+	buildDemoPackage(t, installed)
+	before, err := os.ReadFile(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.writePluginExport(info.ID, info.Dir, true, installed); err == nil {
+		t.Fatal("allowed replacing the original package with a data backup")
+	}
+	backup := filepath.Join(tmp, "backup.zip")
+	if err := a.writePluginExport(info.ID, info.Dir, true, backup); err != nil {
+		t.Fatal(err)
+	}
+	if pkg, err := plugin.InspectPackage(backup); err != nil || !plugin.ContainsFile(pkg.Files, plugin.DataName) {
+		t.Fatalf("external backup missing settings: %v, %v", pkg.Files, err)
+	}
+	plain := filepath.Join(tmp, "plain.zip")
+	if err := a.writePluginExport(info.ID, info.Dir, false, plain); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(plain); err != nil || !bytes.Equal(got, before) {
+		t.Fatalf("default export no longer matches the original package: %v", err)
+	}
+}
 
 func TestCopyFilePreservesDestinationOnFailure(t *testing.T) {
 	root := t.TempDir()

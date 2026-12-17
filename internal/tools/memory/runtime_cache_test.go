@@ -41,3 +41,32 @@ func TestIndexCacheKeepsMemoryRootsSeparate(t *testing.T) {
 		t.Fatal("cache retained an index after directory mtime moved backwards")
 	}
 }
+
+func TestListReportsBytesOfLinkedMarkdown(t *testing.T) {
+	root := t.TempDir()
+	const text = "---\ndescription: the memory\n---\nsome text\n"
+	if err := os.WriteFile(filepath.Join(root, "body.txt"), []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("body.txt", filepath.Join(root, "note.md")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	list, err := List(cacheTestRuntime(root))
+	if err != nil || len(list.Memories) != 1 || list.Memories[0].Size != int64(len(text)) || list.Memories[0].Description != "the memory" {
+		t.Fatalf("link metadata must describe the same bytes as the index: %+v, %v", list, err)
+	}
+}
+
+func TestMemoryFrontmatterNeedsWholeDelimiterLines(t *testing.T) {
+	for _, text := range []string{
+		"-----\n- language: 中文\n-----\n- style: short",
+		"---\n- language: 中文\n----\n- style: short",
+	} {
+		if desc, body := ParseMarkdown(text); desc != "" || body != text {
+			t.Errorf("ordinary Markdown changed: desc %q, body %q", desc, body)
+		}
+	}
+	if desc, body := ParseMarkdown("--- \r\ndescription: sample\r\n--- \r\n\ntext"); desc != "sample" || body != "\ntext" {
+		t.Errorf("lost header or changed body: desc %q, body %q", desc, body)
+	}
+}

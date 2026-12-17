@@ -20,6 +20,49 @@ func toolStatusScope(scope string) string {
 	return reasoningStashScope(scope) + "\x1ftool-status"
 }
 
+// Tool outcomes belong to specific result bodies, not just a relay's call ID.
+// A rewind supplies only the surviving identities. A micro-compact supplies
+// only edits: a new identity for a replacement, or "" for a collapsed result.
+func (s *reasoningStash) rewriteToolStatuses(scope string, keys map[string]string, keepUnchanged bool) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := toolStatusScope(scope)
+	entry := s.entries[key]
+	if entry == nil || entry.payload == nil {
+		return
+	}
+	p := entry.payload
+	rewriteToolLedger(p.toolResults, keys, keepUnchanged)
+	rewriteToolLedger(p.toolMetadata, keys, keepUnchanged)
+	if len(p.toolResults) == 0 && len(p.toolMetadata) == 0 {
+		delete(s.entries, key)
+	}
+}
+
+func rewriteToolLedger[T any](ledger map[string]T, keys map[string]string, keepUnchanged bool) {
+	if !keepUnchanged {
+		for key := range ledger {
+			if _, kept := keys[key]; !kept {
+				delete(ledger, key)
+			}
+		}
+		return
+	}
+	// Micro-compaction only edits unique calls. Updating those keys in place
+	// keeps the cost independent of the rest of a long session.
+	for src, dst := range keys {
+		if value, ok := ledger[src]; ok {
+			delete(ledger, src)
+			if dst != "" {
+				ledger[dst] = value
+			}
+		}
+	}
+}
+
 func (s *reasoningStash) toolStatuses(scope string) map[string]bool {
 	if s == nil {
 		return nil

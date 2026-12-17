@@ -64,11 +64,27 @@ var userSkillScanDirs = []struct {
 }
 
 func (a *App) ListSkills() ([]SkillDefinition, error) {
-	cfg, err := a.getConfig()
+	return a.listSkillsForWorkspace("")
+}
+
+func (a *App) listSkillsForWorkspace(workspace string) ([]SkillDefinition, error) {
+	cfg, err := a.skillConfigForWorkspace(workspace)
 	if err != nil {
 		return nil, err
 	}
-	return a.listSkillsForConfig(a.runtimeConfig(cfg))
+	return a.listSkillsForConfig(cfg)
+}
+
+func (a *App) skillConfigForWorkspace(workspace string) (ConfigState, error) {
+	cfg, err := a.getConfig()
+	if err != nil {
+		return ConfigState{}, err
+	}
+	cfg = a.runtimeConfig(cfg)
+	if workspace != "" {
+		cfg.Workspace = workspace
+	}
+	return cfg, nil
 }
 
 func (a *App) listSkillsForConfig(cfg ConfigState) ([]SkillDefinition, error) {
@@ -120,20 +136,25 @@ func (a *App) cachedSkillsForRoot(root string, scan func(string) []SkillDefiniti
 }
 
 func scanAvailableSkills(root string) []SkillDefinition {
+	return scanSkillRoots(root, make(map[string]string))
+}
+
+// reservedDirs includes valid directories whose declared name was already
+// seen. They still participate in precedence even though they aren't listed.
+func scanSkillRoots(root string, reservedDirs map[string]string) []SkillDefinition {
 	skills := []SkillDefinition{}
 	seen := map[string]bool{}
-	seenDirs := map[string]bool{}
 
 	// Project skills (the same relative roots under <workspace>)
 	if root != "" {
 		for _, sub := range skillScanDirs {
-			scanSkillDir(filepath.Join(root, sub), "project", &skills, seen, seenDirs)
+			scanSkillDir(filepath.Join(root, sub), "project", &skills, seen, reservedDirs)
 		}
 	}
 	// User skills (~/.agents/skills/, ~/.claude/skills/, ~/.codex/skills/)
 	if homeDir, err := os.UserHomeDir(); err == nil {
 		for _, d := range userSkillScanDirs {
-			scanSkillDir(filepath.Join(homeDir, d.path), d.source, &skills, seen, seenDirs)
+			scanSkillDir(filepath.Join(homeDir, d.path), d.source, &skills, seen, reservedDirs)
 		}
 	}
 	// Built-in skills (embedded). Added last so user/project skills with the
@@ -192,7 +213,11 @@ func readSkillContent(sk SkillDefinition) (string, error) {
 }
 
 func (a *App) GetSkill(name string) (string, error) {
-	skills, err := a.ListSkills()
+	return a.GetSkillForWorkspace(name, "")
+}
+
+func (a *App) GetSkillForWorkspace(name, workspace string) (string, error) {
+	skills, err := a.listSkillsForWorkspace(workspace)
 	if err != nil {
 		return "", err
 	}
@@ -205,7 +230,11 @@ func (a *App) GetSkill(name string) (string, error) {
 }
 
 func (a *App) ActivateSkill(name string) (string, error) {
-	skills, err := a.ListSkills()
+	return a.ActivateSkillForWorkspace(name, "")
+}
+
+func (a *App) ActivateSkillForWorkspace(name, workspace string) (string, error) {
+	skills, err := a.listSkillsForWorkspace(workspace)
 	if err != nil {
 		return "", err
 	}
@@ -235,7 +264,16 @@ type SkillState struct {
 
 // GetSkillState returns the list and its enabled names from one scan/snapshot.
 func (a *App) GetSkillState() (SkillState, error) {
-	skills, err := a.ListSkills()
+	return a.SkillStateForWorkspace("", false)
+}
+
+// SkillStateForWorkspace pins desktop reads to the tab, without changing the
+// global/API workspace or any session's frozen skill list.
+func (a *App) SkillStateForWorkspace(workspace string, refresh bool) (SkillState, error) {
+	if refresh {
+		a.clearSkillListCache()
+	}
+	skills, err := a.listSkillsForWorkspace(workspace)
 	if err != nil {
 		return SkillState{}, err
 	}
@@ -248,8 +286,7 @@ func (a *App) GetSkillState() (SkillState, error) {
 
 // RefreshSkillState bypasses the listing TTL for an explicit user refresh.
 func (a *App) RefreshSkillState() (SkillState, error) {
-	a.clearSkillListCache()
-	return a.GetSkillState()
+	return a.SkillStateForWorkspace("", true)
 }
 
 func (a *App) GetActiveSkills() []string {
@@ -472,7 +509,7 @@ func renderSkillLoadedBlock(skillName, source, dir, args, content string) string
 	return modelResultBody(header, content)
 }
 
-func scanSkillDir(dir string, source string, skills *[]SkillDefinition, seen, seenDirs map[string]bool) {
+func scanSkillDir(dir string, source string, skills *[]SkillDefinition, seen map[string]bool, reservedDirs map[string]string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -481,19 +518,20 @@ func scanSkillDir(dir string, source string, skills *[]SkillDefinition, seen, se
 		dirKey := strings.ToLower(entry.Name())
 		// Directory identity wins before opening lower-priority copies, even
 		// when their frontmatter declares a different skill name.
-		if !entry.IsDir() || seenDirs[dirKey] {
+		if !entry.IsDir() || reservedDirs[dirKey] != "" {
 			continue
 		}
-		meta := parseSkillFile(filepath.Join(dir, entry.Name(), "SKILL.md"))
+		skillDir := filepath.Join(dir, entry.Name())
+		meta := parseSkillFile(filepath.Join(skillDir, "SKILL.md"))
 		if meta.Name == "" {
 			continue // Missing/unreadable entries must not hide a valid fallback.
 		}
-		seenDirs[dirKey] = true
+		reservedDirs[dirKey] = skillDir
 		// Different directories may still declare the same name.
 		if key := strings.ToLower(meta.Name); !seen[key] {
 			seen[key] = true
 			meta.Source = source
-			meta.Dir = filepath.Join(dir, entry.Name())
+			meta.Dir = skillDir
 			*skills = append(*skills, meta)
 		}
 	}
@@ -722,11 +760,11 @@ func (a *App) SaveSkill(draft SkillDraft) (string, error) {
 // SaveSkillForWorkspace pins project writes and duplicate detection to the
 // workspace shown in the native dialog, without changing the global config.
 func (a *App) SaveSkillForWorkspace(draft SkillDraft, workspace string) (string, error) {
-	if !strings.EqualFold(strings.TrimSpace(draft.Target), skillTargetProject) {
-		return a.SaveSkill(draft)
-	}
 	root, err := workspaceRoot(ConfigState{Workspace: workspace})
 	if err != nil {
+		if !strings.EqualFold(strings.TrimSpace(draft.Target), skillTargetProject) {
+			return a.SaveSkill(draft)
+		}
 		return "", fmt.Errorf("no workspace is open: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -786,14 +824,9 @@ func (a *App) saveSkill(ctx context.Context, draft SkillDraft, projectRoot ...st
 		return "", fmt.Errorf("cannot check the skill path %s: %w", path, err)
 	}
 
-	// 同名技能一律拒绝（任意来源，含内置）：三个根按顺序去重，放行只会让新技能
-	// 静默遮蔽或被遮蔽，而列表上看不出谁真正生效。判定前先清缓存，保证看到的是
-	// 刚写下的磁盘状态。
-	switch existing, err := a.findSkillByName(name, projectRoot...); {
-	case err != nil:
+	// 技能名或目录身份冲突一律拒绝，避免新技能静默遮蔽或被遮蔽。
+	if err := a.checkSkillConflict(name, projectRoot...); err != nil {
 		return "", err
-	case existing != nil:
-		return "", fmt.Errorf("skill %q already exists in the %s scope: %s", name, existing.Source, skillDisplayDir(*existing))
 	}
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -874,27 +907,28 @@ func (a *App) skillWriteRoot(target string, projectRoot ...string) (string, erro
 	}
 }
 
-// findSkillByName returns the first definition matching name across all skill
-// roots (project > user > builtin, same order as ListSkills), or nil. The cache
-// is cleared first so an external edit cannot keep a stale verdict for 30s.
-func (a *App) findSkillByName(name string, projectRoot ...string) (*SkillDefinition, error) {
-	a.clearSkillListCache()
-	var skills []SkillDefinition
-	var err error
+// checkSkillConflict uses a fresh scan to include reserved directories hidden
+// from the listing by declared-name deduplication.
+func (a *App) checkSkillConflict(name string, projectRoot ...string) error {
+	var workspace string
 	if len(projectRoot) > 0 {
-		skills, err = a.listSkillsForConfig(ConfigState{Workspace: projectRoot[0]})
-	} else {
-		skills, err = a.ListSkills()
+		workspace = projectRoot[0]
 	}
+	cfg, err := a.skillConfigForWorkspace(workspace)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for i := range skills {
-		if strings.EqualFold(skills[i].Name, name) {
-			return &skills[i], nil
+	root, _ := workspaceRoot(cfg)
+	reservedDirs := make(map[string]string)
+	for _, sk := range scanSkillRoots(root, reservedDirs) {
+		if strings.EqualFold(sk.Name, name) {
+			return fmt.Errorf("skill %q already exists in the %s scope: %s", name, sk.Source, skillDisplayDir(sk))
 		}
 	}
-	return nil, nil
+	if dir := reservedDirs[strings.ToLower(name)]; dir != "" {
+		return fmt.Errorf("skill %q already exists: %s", name, dir)
+	}
+	return nil
 }
 
 // skillDisplayDir names where an existing skill lives, for error messages.

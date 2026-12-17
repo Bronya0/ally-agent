@@ -25,6 +25,7 @@ import (
 
 	"ally-dev/internal/tools/command"
 	"ally-dev/internal/tools/edit"
+	"ally-dev/internal/tools/pathutil"
 	"ally-dev/internal/tools/read"
 	"ally-dev/internal/tools/sshclient"
 )
@@ -192,7 +193,7 @@ func toolSessionID(ctx context.Context) string {
 type toolWorkspaceContextKey struct{}
 
 func withToolWorkspace(ctx context.Context, workspace string) context.Context {
-	return context.WithValue(ctx, toolWorkspaceContextKey{}, strings.TrimSpace(workspace))
+	return context.WithValue(ctx, toolWorkspaceContextKey{}, pathutil.NormalizeWorkspacePath(workspace))
 }
 
 func toolWorkspace(ctx context.Context) string {
@@ -200,7 +201,7 @@ func toolWorkspace(ctx context.Context) string {
 		return ""
 	}
 	workspace, _ := ctx.Value(toolWorkspaceContextKey{}).(string)
-	return strings.TrimSpace(workspace)
+	return workspace
 }
 
 // A fingerprint mismatch happens before an operation can be sent.

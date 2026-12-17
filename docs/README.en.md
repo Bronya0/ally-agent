@@ -19,7 +19,17 @@ Ally Agent is a lightweight native desktop AI coding assistant built with Go and
 
 Download a Windows, macOS or Linux package from [GitHub Releases](https://github.com/Bronya0/ally-agent/releases).
 
-![Ally Agent in action — 7.5-second demo](imgs/preview-7.5s.gif)
+## Desktop preview
+
+<p align="center">
+  <a href="imgs/desktop-themes/light-blue.webp"><img src="imgs/desktop-themes/light-blue.webp" width="44%" alt="Ally: Light mode, blue accent"></a> &nbsp;
+  <a href="imgs/desktop-themes/light-amber.webp"><img src="imgs/desktop-themes/light-amber.webp" width="44%" alt="Ally: Light mode, amber accent"></a>
+</p>
+
+<p align="center">
+  <a href="imgs/desktop-themes/dark-blue.webp"><img src="imgs/desktop-themes/dark-blue.webp" width="44%" alt="Ally: Dark mode, blue accent"></a> &nbsp;
+  <a href="imgs/desktop-themes/dark-amber.webp"><img src="imgs/desktop-themes/dark-amber.webp" width="44%" alt="Ally: Dark mode, amber accent"></a>
+</p>
 
 ## Features
 

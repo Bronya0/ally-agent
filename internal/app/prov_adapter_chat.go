@@ -23,9 +23,67 @@ import (
 	"time"
 
 	"ally-dev/internal/tools/schemautil"
+	"ally-dev/internal/tools/toolcall"
 
 	legacyopenai "github.com/sashabaranov/go-openai"
 )
+
+// Historical relays sometimes numbered calls from zero on every turn.
+// Reserve every original ID before remapping repeats, so a suffix cannot
+// steal a later real call's ID or its reasoning_details. Keep this wire-only:
+// saved tool cards and status metadata use the original identities.
+func chatReplayMessages(messages []legacyopenai.ChatCompletionMessage) []legacyopenai.ChatCompletionMessage {
+	first := make(map[string]bool)
+	duplicate := false
+	for _, m := range messages {
+		for _, call := range m.ToolCalls {
+			if id := strings.TrimSpace(call.ID); id != "" {
+				duplicate = duplicate || first[id]
+				first[id] = true
+			}
+		}
+	}
+	if !duplicate {
+		return messages
+	}
+	ids := toolcall.NewCallIDFoundry()
+	for id := range first {
+		ids.Seed(id)
+	}
+	// Match results in declaration order within their own batch, exactly
+	// as repairDanglingToolCalls does for old histories with reused IDs.
+	out := cloneChatMessages(messages)
+	pending := make(map[string][]string)
+	for i := range out {
+		m := &out[i]
+		if m.Role != legacyopenai.ChatMessageRoleTool {
+			clear(pending)
+		}
+		switch m.Role {
+		case legacyopenai.ChatMessageRoleAssistant:
+			for j := range m.ToolCalls {
+				call := &m.ToolCalls[j]
+				raw := call.ID
+				id := strings.TrimSpace(raw)
+				if id == "" {
+					continue
+				}
+				if first[id] {
+					delete(first, id)
+				} else {
+					call.ID, _ = ids.Claim(id)
+				}
+				pending[raw] = append(pending[raw], call.ID)
+			}
+		case legacyopenai.ChatMessageRoleTool:
+			if queue := pending[m.ToolCallID]; len(queue) > 0 {
+				pending[m.ToolCallID] = queue[1:]
+				m.ToolCallID = queue[0]
+			}
+		}
+	}
+	return out
+}
 
 func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, onEvent func(modelStreamEvent)) (*modelStreamResult, error) {
 	ctx = withModelRetryBudget(ctx, cfg)
@@ -65,7 +123,7 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 
 	streamReq := legacyopenai.ChatCompletionRequest{
 		Model:         model,
-		Messages:      messages,
+		Messages:      chatReplayMessages(messages),
 		StreamOptions: &legacyopenai.StreamOptions{IncludeUsage: true},
 	}
 	if chatStreamOptionsUnsupported(cfg, model, false) {

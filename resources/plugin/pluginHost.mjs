@@ -20,8 +20,19 @@
 // 从 main 的 pluginHost.mjs 复用 v1 契约；传输改为当前页面专属的本地 RPC，管理操作保留在原生 UI。
 
 const rpc = async (method, ...args) => {
- const r = await fetch('/rpc', {method:'POST', headers:{'Content-Type':'application/json','X-Ally-Plugin':window.pluginConfig.token}, body:JSON.stringify({method,args})});
- const v = await r.json(); if(!r.ok) throw new Error(v.error || r.statusText); return v;
+  const r = await fetch('/rpc', {method:'POST', headers:{'Content-Type':'application/json','X-Ally-Plugin':window.pluginConfig.token}, body:JSON.stringify({method,args})});
+  if (r.ok) return r.json();
+
+  // Early rejections (for example, a retired page) are plain text.
+  const body = (await r.text()).trim();
+  let message = body;
+  try {
+    const error = JSON.parse(body)?.error;
+    if (typeof error === 'string' && error) message = error;
+  } catch {
+    // Keep the server's original plain-text error.
+  }
+  throw new Error(message || r.statusText || `HTTP ${r.status}`);
 };
 const [GetWorkspaceFileInfoAt,GetWorkspaceMediaURL,ListFiles,LogFrontendError,OpenPathInFileManager,PluginHTTPRequest,PluginStoreGet,PluginStoreSet,ReadWorkspaceFileAt] =
  ["GetWorkspaceFileInfoAt", "GetWorkspaceMediaURL", "ListFiles", "LogFrontendError", "OpenPathInFileManager", "PluginHTTPRequest", "PluginStoreGet", "PluginStoreSet", "ReadWorkspaceFileAt"].map(name => (...args) => rpc(name,...args));

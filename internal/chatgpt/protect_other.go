@@ -19,17 +19,14 @@ var processSystemProtector systemProtector
 
 func NewSystemProtector() Protector { return &processSystemProtector }
 
-// macOS: Keychain; Linux: Secret Service. No file-based master-key fallback.
+const (
+	vaultService = "io.github.bronya0.ally.chatgpt"
+	vaultAccount = "vault-key-v1"
+)
+
+// Use the system keyring only. Never substitute a file-based master key.
 func secureAEAD(create bool) (cipher.AEAD, error) {
-	encoded, err := keyring.Get("io.github.bronya0.ally.chatgpt", "vault-key-v1")
-	if errors.Is(err, keyring.ErrNotFound) && create {
-		key := make([]byte, 32)
-		if _, err = rand.Read(key); err != nil {
-			return nil, err
-		}
-		encoded = base64.RawStdEncoding.EncodeToString(key)
-		err = keyring.Set("io.github.bronya0.ally.chatgpt", "vault-key-v1", encoded)
-	}
+	encoded, err := vaultKey(create)
 	if err != nil {
 		return nil, err
 	}
@@ -43,6 +40,29 @@ func secureAEAD(create bool) (cipher.AEAD, error) {
 	}
 	return cipher.NewGCM(block)
 }
+
+func keyringVaultKey(create bool) (string, error) {
+	return loadVaultKey(create,
+		func() (string, error) { return keyring.Get(vaultService, vaultAccount) },
+		func(value string) error { return keyring.Set(vaultService, vaultAccount, value) })
+}
+
+func loadVaultKey(create bool, get func() (string, error), set func(string) error) (string, error) {
+	encoded, err := get()
+	if errors.Is(err, keyring.ErrNotFound) && create {
+		key := make([]byte, 32)
+		if _, err = rand.Read(key); err != nil {
+			return "", err
+		}
+		encoded = base64.RawStdEncoding.EncodeToString(key)
+		err = set(encoded)
+	}
+	if err != nil {
+		return "", err
+	}
+	return encoded, nil
+}
+
 func (p *systemProtector) Seal(data []byte) ([]byte, error) {
 	aead, err := p.cache.get(true, secureAEAD)
 	if err != nil {

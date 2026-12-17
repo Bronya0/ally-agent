@@ -85,10 +85,6 @@ func cardFlatBusyWhen(label string, loading, disabled func() bool) ui.Element {
 		LoadingWhen: loading, DisabledWhen: disabled}).Key("card-action-" + label)
 }
 
-func flatBusy(label string, loading, disabled bool) ui.Element {
-	return buttonWithState(label, btnSecondary, loading, disabled)
-}
-
 func primaryBusy(label string, loading, disabled bool) ui.Element {
 	return buttonWithState(label, btnPrimary, loading, disabled)
 }

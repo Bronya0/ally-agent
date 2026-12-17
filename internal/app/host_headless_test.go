@@ -2,6 +2,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -112,7 +113,7 @@ func TestHeadlessListenerAlwaysEnabledAndPreservesDesktopSettings(t *testing.T) 
 			t.Fatal("headless listener did not stop")
 		}
 		cancel()
-		if got := loadApiSettings(); got != saved {
+		if got := mustLoadApiSettings(t); got != saved {
 			t.Fatalf("headless rewrote desktop settings: %+v", got)
 		}
 		out.mu.Lock()
@@ -143,6 +144,37 @@ func TestHeadlessOccupiedPortFailsAndReleasesDataLock(t *testing.T) {
 	}
 	if err := b.stopRuntime(time.Second); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHeadlessStartupPreservesExistingAPISettings(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	cfg := ServerConfig{Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port}
+	for _, tc := range []struct {
+		name, content, wantError string
+	}{
+		{"BOM", "\xef\xbb\xbf" + `{"enabled":true,"port":49005,"token":"saved"}`, "API listen"},
+		{"invalid JSON", `{"enabled":true,"port":49005,"token":"saved"`, "api.json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ALLY_DATA_DIR", t.TempDir())
+			path := apiSettingsPath()
+			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err := NewApp().serveHeadless(t.Context(), cfg, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Errorf("startup error = %v; want %s", err, tc.wantError)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(data, []byte(tc.content)) {
+				t.Fatalf("existing API settings were not preserved: %v", err)
+			}
+		})
 	}
 }
 

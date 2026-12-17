@@ -118,7 +118,7 @@ func (a *desktop) watchWorkspaceVideo(p *nativeVideoPreview, file *workspaceFile
 					file.PreviewError = err.Error()
 					workspace, _, _ := strings.Cut(key, "\x00")
 					state := a.mediaForWorkspace(workspace)
-					state.playing, state.autoplay = false, false
+					state.stopPlayback()
 					a.workspacePreview.releaseVideo(key)
 					if group := a.editorGroupContaining(workspace, file.Path); group >= 0 {
 						a.touchUI(editorGroupRegion(workspace, group))
@@ -146,7 +146,7 @@ func (a *desktop) watchWorkspaceVideo(p *nativeVideoPreview, file *workspaceFile
 					}
 					workspace, _, _ := strings.Cut(key, "\x00")
 					state := a.mediaForWorkspace(workspace)
-					state.playing, state.autoplay = false, false
+					state.stopPlayback()
 					p.paused = true
 					p.watchGeneration++
 					p.timer = nil

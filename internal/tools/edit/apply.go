@@ -104,7 +104,10 @@ func stripLineNumberPrefixes(text string) (string, string) {
 		for digits < len(line) && line[digits] >= '0' && line[digits] <= '9' {
 			digits++
 		}
-		if digits == 0 || digits >= len(line) || line[digits] != ':' {
+		// read prints a space after the colon. Without it, literal times
+		// such as "12:30" could silently match "30" elsewhere in the file.
+		if digits == 0 || digits >= len(line) || line[digits] != ':' ||
+			(digits+1 < len(line) && line[digits+1] != ' ') {
 			return "", ""
 		}
 		number, err := strconv.Atoi(line[:digits])
@@ -774,6 +777,7 @@ func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, 
 	walk := func(visit func(locatedChange)) (int, int64, error) {
 		streams := append([]locatedChange(nil), located...)
 		cursor, previous, count := 0, 0, 0
+		previousInsertion := false
 		size := int64(len(content))
 		for len(streams) > 0 {
 			first := 0
@@ -783,7 +787,10 @@ func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, 
 				}
 			}
 			c := streams[first]
-			if c.start < cursor {
+			// NFC matching can reduce a replacement to an insertion by
+			// preserving its anchors. Two insertions at the same byte have
+			// no unambiguous order, even though neither consumes a byte.
+			if c.start < cursor || (previousInsertion && c.start == cursor && c.end == cursor) {
 				return 0, 0, toolerrors.New("E_OVERLAPPING_CHANGES", fmt.Errorf("changes %d and %d match overlapping source text; merge them into one replacement", previous+1, c.index+1))
 			}
 			if visit != nil {
@@ -791,6 +798,7 @@ func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, 
 			}
 			size += int64(len(c.newText)) - int64(c.end-c.start)
 			cursor, previous = c.end, c.index
+			previousInsertion = c.start == c.end
 			count++
 			if c.repeat != "" {
 				if next := strings.Index(content[c.end:], c.repeat); next >= 0 {

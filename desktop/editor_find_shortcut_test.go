@@ -4,6 +4,7 @@ package desktop
 import (
 	"testing"
 
+	"ally-dev/locales"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -69,5 +70,51 @@ func TestPreviewPanelKeepsTheTranscriptSearch(t *testing.T) {
 
 	if !conv.uiState().Search.Open.Peek() {
 		t.Fatal("Ctrl+F must still open the transcript search over a preview")
+	}
+}
+
+func TestRetainedWindowRoutesEditorAndChatShortcutsAfterSelection(t *testing.T) {
+	root := t.TempDir()
+	conv := &conversation{ID: "editor-switch", Workspace: root, Busy: true}
+	file := &workspaceFile{Path: "reopen.txt", Editor: &editor.State{Buffer: editor.NewBuffer("demo")}}
+	a := &desktop{ready: true, prefs: defaultPrefs(), page: "chat", explorer: true, tabs: []*conversation{conv},
+		workspaceFiles: map[string]*workspaceFile{workspaceKey(root): file}}
+	a.editorState(root).ChatOnly = true
+	tt := ui.NewTester(a.view, 1100, 580)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	a.openFile(file.Path)
+	tt.Frame()
+	if !tt.HasText(file.Path) {
+		t.Error("opening a cached editor did not switch the mounted chat-only view")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if conv.CancelRequested {
+		t.Error("Escape in a newly opened editor canceled the hidden conversation")
+		conv.CancelRequested = false
+	}
+	if err := tt.Click(locales.Text("工作区标签 ") + conv.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText(locales.Text("消息输入框")) || tt.HasText(file.Path) {
+		t.Error("clicking the active workspace tab did not restore the chat")
+	}
+	tt.Key(ui.Cmd, ui.KeyF)
+	if !conv.uiState().Search.Open.Peek() {
+		t.Error("find was routed to the hidden editor instead of the visible chat")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if conv.CancelRequested || conv.uiState().Search.Open.Peek() {
+		t.Error("Escape should close transcript search without canceling the run")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if !conv.CancelRequested {
+		t.Error("a second Escape should cancel the run")
+	}
+	if err := tt.Click(locales.Text("会话与编辑器并排")); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText(locales.Text("只显示编辑器")) {
+		t.Error("layout toggle label did not update in the retained file tree")
 	}
 }

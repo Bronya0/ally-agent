@@ -36,6 +36,19 @@ func TestSessionMergeKeepsRepeatedTurnAfterCompactedToolRow(t *testing.T) {
 	}
 }
 
+func TestSessionMergeDoesNotDuplicateTrailingCompactedTools(t *testing.T) {
+	q := map[string]any{"role": "user", "content": "inspect files"}
+	rich := map[string]any{"role": "tool_call", "name": "read", "toolCallId": "a", "body": "full saved card"}
+	archived := map[string]any{"role": "tool_call", "name": "read", "toolCallId": "a", "body": "compacted"}
+	next := map[string]any{"role": "tool_call", "name": "read", "toolCallId": "b"}
+	history := []map[string]any{q, archived, next}
+	got := mergeSessionHistoryMessages([]map[string]any{q, rich}, history)
+	got = mergeSessionHistoryMessages(got, history)
+	if !reflect.DeepEqual(got, []map[string]any{q, rich, next}) {
+		t.Fatalf("repeated sync must keep the richer card and append only missing tools: %v", got)
+	}
+}
+
 func TestSessionStorageProjectsDiskWithoutChangingLiveHistoryOrReplay(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedChatTestApp(t)

@@ -235,3 +235,21 @@ func TestReadTextFileRejectsBinaryAndUTF32(t *testing.T) {
 		})
 	}
 }
+
+func TestEncodeLikeDoesNotSilentlyRepairUnpairedSurrogates(t *testing.T) {
+	for _, tc := range []struct{ source, valid []byte }{
+		{append([]byte{0xff, 0xfe, 0x00, 0xd8}, utf16LE(" old")...), append([]byte{0xff, 0xfe}, utf16LE("\uFFFD old")...)},
+		{append([]byte{0xfe, 0xff, 0xdc, 0x00}, utf16BE(" old")...), append([]byte{0xfe, 0xff}, utf16BE("\uFFFD old")...)},
+	} {
+		if preview, err := DecodeTextBytes(tc.source); err != nil || string(preview) != "\uFFFD old" {
+			t.Fatalf("lossy preview must stay available: %q %v", preview, err)
+		}
+		if got, err := EncodeLike(tc.source, "\uFFFD new"); got != nil || toolerrors.Code(err) != "E_EDIT_ENCODING" {
+			t.Errorf("unrelated edit silently rewrote unpaired surrogate: %x %v", got, err)
+		}
+		got, err := EncodeLike(tc.valid, "\uFFFD new")
+		if err != nil || len(got) != len(tc.valid) || !bytes.Equal(got[:4], tc.valid[:4]) {
+			t.Errorf("literal replacement character did not round-trip: %x %v", got, err)
+		}
+	}
+}
