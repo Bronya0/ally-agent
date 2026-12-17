@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"ally-dev/internal/tools/pathutil"
@@ -105,6 +106,81 @@ func planRemoteTransferFiles(workspace, action string, files []RemoteTransferFil
 	return plan, nil
 }
 
+// Size discovery is best effort. Leave validation and stop-on-error ordering to the batch.
+func remoteTransferSize(ctx context.Context, client *sshclient.SFTPClient, workspace, action string, plan []remoteTransferFilePlan) (int64, bool) {
+	var root *os.Root
+	if action == "upload" {
+		var err error
+		root, err = os.OpenRoot(workspace)
+		if err != nil {
+			return 0, false
+		}
+		defer root.Close()
+	}
+	var total int64
+	for _, file := range plan {
+		if blocked, _ := blockedSensitiveRead(file.localAbs); blocked || ctx.Err() != nil {
+			return 0, false
+		}
+		var info os.FileInfo
+		var err error
+		if action == "upload" {
+			rel, e := filepath.Rel(workspace, file.localAbs)
+			if e != nil {
+				return 0, false
+			}
+			info, err = root.Lstat(rel)
+		} else {
+			info, err = client.Lstat(wireRemotePath(file.RemotePath))
+		}
+		if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || total+info.Size() < total {
+			return 0, false
+		}
+		total += info.Size()
+	}
+	return total, true
+}
+
+type transferCounter struct{ bytes atomic.Int64 }
+
+func (c *transferCounter) Write(p []byte) (int, error) {
+	c.bytes.Add(int64(len(p)))
+	return len(p), nil
+}
+
+func (a *App) trackRemoteTransfer(ctx context.Context, meta toolExecutionMeta, total int64) (*transferCounter, func()) {
+	counter := &transferCounter{}
+	emit := func(done int64) {
+		a.emit(toolUpdateEvent, map[string]any{
+			"runId": meta.runID, "sessionId": meta.sessionID, "toolBatchId": meta.toolBatchID,
+			"toolCallIndex": meta.toolCallIndex, "toolCallId": meta.toolCallID, "name": meta.toolName,
+			"transferBytes": done, "transferTotal": total,
+		})
+	}
+	emit(0)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		var last int64
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if n := counter.bytes.Load(); n != last {
+					emit(n)
+					last = n
+				}
+			}
+		}
+	}()
+	return counter, func() { close(stop); <-stopped }
+}
+
 func (a *App) executeRemoteTransfer(ctx context.Context, req RemoteTransferRequest) (RemoteTransferResult, error) {
 	req.Action = strings.ToLower(strings.TrimSpace(req.Action))
 	if req.Action != "upload" && req.Action != "download" {
@@ -127,10 +203,21 @@ func (a *App) executeRemoteTransfer(ctx context.Context, req RemoteTransferReque
 	}
 	var result RemoteTransferResult
 	err = a.withRemoteSFTP(ctx, rt, func(ioCtx context.Context, client *sshclient.SFTPClient) error {
+		var counter *transferCounter
+		if meta, ok := ctx.Value(toolExecutionMetaContextKey{}).(toolExecutionMeta); ok && meta.toolCallID != "" && a.events != nil {
+			if total, known := remoteTransferSize(ioCtx, client, workspace, req.Action, plan); known {
+				var stop func()
+				counter, stop = a.trackRemoteTransfer(ioCtx, meta, total)
+				defer stop()
+			}
+		}
 		result = runRemoteTransferBatch(ioCtx, req, plan, func(file remoteTransferFilePlan) (int64, error) {
 			return transferRemoteFile(ioCtx, req.Action, workspace, file.localAbs, file.RemotePath, req.Overwrite,
 				func(p remoteTransferSpec, src io.Reader, dst io.Writer) (remoteTransferStats, error) {
 					if req.Action == "upload" {
+						if counter != nil {
+							src = io.TeeReader(src, counter)
+						}
 						_, err := sftpWriteFile(ioCtx, client, p.path, src, remoteWriteOptions{
 							overwrite: req.Overwrite, mkdirs: true, size: p.TotalBytes,
 							mode: os.FileMode(p.Mode), mtime: time.Unix(p.ModTime, 0),
@@ -139,6 +226,9 @@ func (a *App) executeRemoteTransfer(ctx context.Context, req RemoteTransferReque
 							return remoteTransferStats{}, err
 						}
 						return p.remoteTransferStats, nil
+					}
+					if counter != nil {
+						dst = io.MultiWriter(dst, counter)
 					}
 					return sftpDownloadFile(ioCtx, client, p.path, dst)
 				})

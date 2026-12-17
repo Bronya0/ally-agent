@@ -25,6 +25,7 @@ import (
 
 	"ally-dev/internal/tools/command"
 	"ally-dev/internal/tools/edit"
+	"ally-dev/internal/tools/pathutil"
 	"ally-dev/internal/tools/read"
 	"ally-dev/internal/tools/sshclient"
 )
@@ -192,7 +193,7 @@ func toolSessionID(ctx context.Context) string {
 type toolWorkspaceContextKey struct{}
 
 func withToolWorkspace(ctx context.Context, workspace string) context.Context {
-	return context.WithValue(ctx, toolWorkspaceContextKey{}, strings.TrimSpace(workspace))
+	return context.WithValue(ctx, toolWorkspaceContextKey{}, pathutil.NormalizeWorkspacePath(workspace))
 }
 
 func toolWorkspace(ctx context.Context) string {
@@ -200,7 +201,7 @@ func toolWorkspace(ctx context.Context) string {
 		return ""
 	}
 	workspace, _ := ctx.Value(toolWorkspaceContextKey{}).(string)
-	return strings.TrimSpace(workspace)
+	return workspace
 }
 
 // A fingerprint mismatch happens before an operation can be sent.
@@ -389,11 +390,14 @@ func applyRemoteEdit(host string, req FileTextEdits, file remoteRawFile, publish
 	if err != nil {
 		return EditResult{}, err
 	}
-	after, err := read.EncodeLike(file.rawBytes(), result.Content)
-	if err != nil {
-		return EditResult{}, err
+	after, afterHash := file.rawBytes(), beforeHash
+	if result.Content != text {
+		after, err = read.EncodeLike(file.rawBytes(), result.Content)
+		if err != nil {
+			return EditResult{}, err
+		}
+		afterHash = read.HashBytes(encodeText(result.Content, ending, hadBOM))
 	}
-	afterHash := read.HashBytes(encodeText(result.Content, ending, hadBOM))
 	// An all-no-op batch (every change ignored as identical) succeeds without
 	// writing, mirroring the local edit contract instead of failing E_NOOP.
 	noop := bytes.Equal(file.rawBytes(), after)

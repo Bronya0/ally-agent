@@ -14,6 +14,7 @@
 package service
 
 import (
+	"math"
 	"sync"
 	"unicode/utf8"
 )
@@ -25,7 +26,7 @@ const (
 	MaxActive     = 32
 )
 
-// RollingBuffer is a thread-safe byte buffer that keeps at most `limit` bytes
+// RollingBuffer is a thread-safe byte buffer that exposes at most `limit` bytes
 // of the most recent output. Writes beyond the limit drop the oldest bytes and
 // mark the buffer as truncated. It is safe for concurrent use.
 type RollingBuffer struct {
@@ -38,7 +39,14 @@ type RollingBuffer struct {
 
 // NewRollingBuffer returns a buffer that retains the last `limit` bytes.
 func NewRollingBuffer(limit int) *RollingBuffer {
-	return &RollingBuffer{limit: limit}
+	return &RollingBuffer{limit: max(0, limit)}
+}
+
+// Keep up to three bytes before the visible window to tell whether the
+// first retained byte actually belonged to a split UTF-8 rune.
+func (b *RollingBuffer) storageLimit() int {
+	const extra = utf8.UTFMax - 1
+	return min(b.limit, math.MaxInt-extra) + extra
 }
 
 // Write appends p to the buffer, dropping older bytes if needed.
@@ -49,15 +57,15 @@ func (b *RollingBuffer) Write(p []byte) (int, error) {
 	if b.limit <= 0 {
 		return len(p), nil
 	}
-	if len(p) >= b.limit {
-		b.buf = append(b.buf[:0], p[len(p)-b.limit:]...)
-		b.truncated = true
+	b.truncated = b.truncated || len(p) > b.limit-len(b.buf)
+	keep := b.storageLimit()
+	if len(p) >= keep {
+		b.buf = append(b.buf[:0], p[len(p)-keep:]...)
 		return len(p), nil
 	}
-	if overflow := len(b.buf) + len(p) - b.limit; overflow > 0 {
+	if overflow := len(b.buf) - (keep - len(p)); overflow > 0 {
 		copy(b.buf, b.buf[overflow:])
 		b.buf = b.buf[:len(b.buf)-overflow]
-		b.truncated = true
 	}
 	b.buf = append(b.buf, p...)
 	return len(p), nil
@@ -82,10 +90,14 @@ func (b *RollingBuffer) Snapshot() (string, int64, bool) {
 func (b *RollingBuffer) TailSnapshot(limit int) (string, int64, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if limit > 0 && len(b.buf) > limit {
-		return AlignRuneStart(string(b.buf[len(b.buf)-limit:])), b.total, b.truncated
+	if limit <= 0 || limit > b.limit {
+		limit = b.limit
 	}
-	return string(b.buf), b.total, b.truncated
+	start := max(0, len(b.buf)-limit)
+	if start > 0 && start < len(b.buf) && !utf8.RuneStart(b.buf[start]) {
+		start = max(0, start-(utf8.UTFMax-1))
+	}
+	return TailString(string(b.buf[start:]), limit), b.total, b.truncated
 }
 
 // Restore replaces the buffer state with the given output. Used when
@@ -94,14 +106,11 @@ func (b *RollingBuffer) Restore(output []byte, total int64, truncated bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if len(output) > b.limit {
-		output = output[len(output)-b.limit:]
+		output = output[max(0, len(output)-b.storageLimit()):]
 		truncated = true
 	}
 	b.buf = append(b.buf[:0], output...)
-	b.total = total
-	if b.total < int64(len(output)) {
-		b.total = int64(len(output))
-	}
+	b.total = max(total, int64(min(len(output), b.limit)))
 	b.truncated = truncated
 }
 
@@ -112,7 +121,23 @@ func TailString(s string, limit int) string {
 	if limit <= 0 || len(s) <= limit {
 		return s
 	}
-	return AlignRuneStart(s[len(s)-limit:])
+	// If not even the last rune fits, all retained bytes are continuations.
+	// AlignRuneStart alone cannot distinguish this case from a raw GBK tail.
+	if limit < utf8.UTFMax {
+		if _, size := utf8.DecodeLastRuneInString(s); size > limit {
+			return ""
+		}
+	}
+	tail := s[len(s)-limit:]
+	aligned := AlignRuneStart(tail)
+	// A GBK lead byte can also look like a UTF-8 continuation. Require
+	// a complete UTF-8 rune spanning the cut, not just a valid suffix.
+	if dropped := len(tail) - len(aligned); dropped > 0 {
+		if _, size := utf8.DecodeLastRuneInString(s[:len(s)-len(aligned)]); size > dropped {
+			return aligned
+		}
+	}
+	return tail
 }
 
 // AlignRuneStart repairs a tail produced by a byte-boundary cut: such a tail can
@@ -120,18 +145,16 @@ func TailString(s string, limit int) string {
 // makes the whole string invalid UTF-8 — callers that then guess the encoding
 // (decodeConsoleOutput's GB18030 fallback) or JSON-encode it turn readable text
 // into mojibake (zh-CN logs land on a mid-character cut roughly two times out of
-// three). The tail moves forward by at most utf8.UTFMax-1 bytes, and only when
-// the shifted result is valid UTF-8: non-UTF-8 input (GBK log lines, binary
-// output) is returned byte-identical, so its own decoding path still sees every
-// byte.
+// three). Without the preceding bytes this is necessarily a heuristic:
+// remove only leading continuation bytes followed by valid UTF-8. Call
+// TailString instead when the original bytes are available.
 func AlignRuneStart(tail string) string {
-	if utf8.ValidString(tail) {
-		return tail
+	n := 0
+	for n < len(tail) && n < utf8.UTFMax-1 && !utf8.RuneStart(tail[n]) {
+		n++
 	}
-	for n := 1; n < utf8.UTFMax && n < len(tail); n++ {
-		if utf8.ValidString(tail[n:]) {
-			return tail[n:]
-		}
+	if n > 0 && n < len(tail) && utf8.ValidString(tail[n:]) {
+		return tail[n:]
 	}
 	return tail
 }

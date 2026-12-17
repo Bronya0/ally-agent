@@ -87,7 +87,7 @@ const (
 		" Scope searches with relative paths from the command's working directory. Use -n --heading to show matching lines with line numbers and one path header per file. Omit both flags when only listing paths."
 	// ContentSearchGuidance also supplies the runtime rejection's next step.
 	ContentSearchGuidance = ContentSearchRule +
-		" Limit searches to relevant paths, including tests when needed. Use --files to list candidates and -g for path globs. To filter by path name, pipe the file list into rg -i -F -- 'keyword'; it inherits whatever --files already respected." +
+		" Limit searches to relevant paths, including tests when needed. Use --files to list candidates and -g for path globs." +
 		" Quote patterns and put -- before them. Use -F for literal text, -i to ignore case, -C for surrounding context, and -l to list only paths with matches." +
 		" Combine related patterns with regex alternation or repeated -e. Use --count-matches for occurrence counts. Narrow paths or patterns if output is truncated; -m limits matching lines per file, not globally." +
 		" An rg exit code of 1 means no matches, not an error. In a sequence, do not let it skip checks that do not depend on a match."
@@ -237,7 +237,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"path", "changes"},
 		}),
-		functionTool("create", "Create a UTF-8 file and missing parent directories. Directories and symlinks are refused. Existing files require overwrite=true and must be readable text; prefer edit to modify them.", map[string]any{
+		functionTool("create", "Create a UTF-8 file and missing parent directories. Directories are refused. Existing files require overwrite=true and must be readable text; for a symlink to a file within the writable roots, this replaces the target, not the link. Prefer edit to modify existing files.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"path":      map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Workspace-relative file path."},
@@ -246,11 +246,11 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"path", "content"},
 		}),
-		functionTool("delete", "Delete files or directories in the workspace. Strictly prohibited from deleting drive roots, level 1 and level 2 system backbone directories (e.g. /etc, /var, /usr, /home/*, C:\\Windows, C:\\Users/*), or protected system targets (e.g. /dev, /proc, /sys, /etc/shadow, /var/local/libs)."+deleteBatchNote(), map[string]any{
+		functionTool("delete", "Delete files or directories in the workspace. Use this tool instead of shell deletion commands, even for temporary cleanup. Strictly prohibited from deleting drive roots, any top-level or second-level directory outside temporary directories, or protected system targets (e.g. /dev, /proc, /sys, /etc/shadow, /var/local/libs)."+deleteBatchNote(), map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"paths":     deletePathsSchema("Workspace-relative path or absolute path inside an authorized root."),
-				"recursive": map[string]any{"type": "boolean", "description": "Required when deleting a directory; applies to every path in the call."},
+				"recursive": map[string]any{"type": "boolean", "description": "Required when deleting a directory; applies to every path in the call. Shallow directories remain blocked even with recursive=true."},
 			},
 			"required": []string{"paths"},
 		}),
@@ -276,10 +276,10 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"name", "arguments"},
 		}),
-		functionTool("command", "Run a shell command or related shell sequence. Keep writes and cleanup out of exploration sequences. Each call starts in the primary workspace root. Prefer relative paths or the command's own directory option. Use cd with a relative subdirectory only when the command needs to run from there. Directory changes last only for that call. Windows uses Git Bash when available, otherwise PowerShell; macOS/Linux use bash. "+ContentSearchGuidance+" Keep temporary files, logs and other outputs in the workspace or active session extra roots; reading an external path does not authorize writing to it. Use delete for unmanaged shell deletion; managed contexts such as git rm, docker rm and kubectl delete follow their own rules. Follow a rejection reason instead of retrying unchanged. "+modelOutputNote+" The call waits for the command to finish. Timeout or run cancellation terminates the process tree. Use service start explicitly for persistent processes. Commands that touch the same files or bind the same port need separate responses.", map[string]any{
+		functionTool("command", "Run a shell command or related shell sequence. Keep writes and cleanup out of exploration sequences; prefer a new temporary directory over cleaning old ones. Each call starts in the primary workspace root. Prefer relative paths or the command's own directory option. Use cd with a relative subdirectory only when the command needs to run from there. Directory changes last only for that call. Windows uses Git Bash when available, otherwise PowerShell; macOS/Linux use bash. "+ContentSearchGuidance+" Keep temporary files, logs and other outputs in the workspace or active session extra roots; reading an external path does not authorize writing to it. Use delete for unmanaged shell deletion; managed contexts such as git rm, docker rm and kubectl delete follow their own rules. Follow a rejection reason instead of retrying unchanged. "+modelOutputNote+" The call waits for the command to finish. Timeout or run cancellation terminates the process tree. Use service start explicitly for persistent processes. Commands that touch the same files or bind the same port need separate responses.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"command": map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Shell command to run."},
+				"command": map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Shell command to run. Never use bare deletion commands (rm, rmdir, unlink, del), even for temporary cleanup, compound commands, or find -exec rm; use delete. Use rg for every content filter, including pipes (e.g. curl URL | rg -o PATTERN). Prefer a new temporary directory over cleanup."},
 				"timeout": commandTimeoutSchema("Hard deadline: the process tree is terminated when exceeded."),
 			},
 			"required": []string{"command"},
@@ -300,7 +300,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"action"},
 		}),
-		functionTool("wait", "Pause the current agent run for a short, cancellable delay. Use between checks for foreground monitoring. To wait after preceding operations, make the wait call in a later response; wait has no implicit ordering. A delay does not verify readiness; check the expected condition afterward.", map[string]any{
+		functionTool("wait", "Pause the current agent run for a short, cancellable delay. Both seconds and reason are required. Use between checks for foreground monitoring. To wait after preceding operations, make the wait call in a later response; wait has no implicit ordering. A delay does not verify readiness; check the expected condition afterward.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxWaitSeconds, "description": "Delay in whole seconds, from 1 to 3600."},
@@ -410,20 +410,20 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"alias", "path", "content"},
 		}),
-		functionTool("remote_delete_path", "Delete one or more absolute paths over SFTP. Protected deletion is unavailable on Win32 OpenSSH because it cannot verify directory junctions over SFTP. Refuses filesystem roots and the protected system locations listed below; directories require recursive=true. Strictly prohibited from deleting filesystem roots, level 1 and level 2 system backbone directories (e.g. /etc, /var, /usr, /home/*), or protected system targets (e.g. /dev, /proc, /sys, /etc/shadow, /var/local/libs). Use remote deletion cautiously; it is destructive. Use this instead of bare deletion commands in remote_run_command."+deleteBatchNote(), map[string]any{
+		functionTool("remote_delete_path", "Delete one or more absolute paths over SFTP. Protected deletion is unavailable on Win32 OpenSSH because it cannot verify directory junctions over SFTP. Refuses filesystem roots and the protected system locations listed below; directories require recursive=true. Strictly prohibited from deleting filesystem roots, any top-level or second-level directory outside temporary directories (for example /root/job), or protected system targets (e.g. /dev, /proc, /sys, /etc/shadow, /var/local/libs). Use remote deletion cautiously; it is destructive. Use this instead of bare deletion commands in remote_run_command, including temporary cleanup, compound commands, and find -exec rm."+deleteBatchNote(), map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"alias":     sshAliasSchema(),
 				"paths":     deletePathsSchema("Absolute remote path to delete, e.g. /srv/app/build."),
-				"recursive": map[string]any{"type": "boolean", "description": "Required for deleting directories; applies to every path in the call. System level 1/2 directories are always blocked."},
+				"recursive": map[string]any{"type": "boolean", "description": "Required for deleting directories; applies to every path in the call. Top-level and second-level directories remain blocked even with recursive=true."},
 			},
 			"required": []string{"alias", "paths"},
 		}),
-		functionTool("remote_run_command", "Run a non-interactive shell command on a remote SSH server. Each call starts a fresh shell in the remote login user's home directory; use cd /absolute/path && command when needed. A cd does not persist between calls. Do not include bare deletion commands (rm, rmdir, unlink, del), even for temporary cleanup in a sequence. Use a separate remote_delete_path call for authorized deletion of absolute host paths; never pass container paths as host paths. Managed contexts such as git rm, docker rm and kubectl delete follow their own rules. There is no remote workspace directory boundary. A timeout or cancellation requests termination through the original SSH session. If remote-exit=unconfirmed appears, inspect the remote state before retrying. Output keeps its head and tail. When a log path is returned, use local read with tailLines as needed. Partial logs are marked.", map[string]any{
+		functionTool("remote_run_command", "Run a non-interactive shell command on a remote SSH server. Each call starts a fresh shell in the remote login user's home directory; use cd /absolute/path && command when needed. A cd does not persist between calls. Do not include bare deletion commands (rm, rmdir, unlink, del), even for temporary cleanup, compound commands, or find -exec rm; prefer a new temporary directory over cleanup. Use a separate remote_delete_path call for authorized deletion of absolute host paths; never pass container paths as host paths. Managed contexts such as git rm, docker rm and kubectl delete follow their own rules. There is no remote workspace directory boundary. A timeout or cancellation requests termination through the original SSH session. If remote-exit=unconfirmed appears, inspect the remote state before retrying. Output keeps its head and tail. When a log path is returned, use local read with tailLines as needed. Partial logs are marked.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"alias":   sshAliasSchema(),
-				"command": map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Shell command to run on the remote host."},
+				"command": map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Shell command to run on the remote host. Never use bare deletion commands (rm, rmdir, unlink, del), even for temporary cleanup, compound commands, or find -exec rm; use remote_delete_path."},
 				"shell":   map[string]any{"type": "string", "enum": []string{"/bin/bash", "/bin/sh", "/usr/bin/bash", "/usr/bin/sh", "/bin/zsh", "/usr/bin/zsh", ""}, "description": "Optional absolute shell path on Unix. The default is Bash or sh. On Windows omit shell to use the configured SSH login shell."},
 				"timeout": commandTimeoutSchema("Ally requests termination on timeout and reports whether SSH confirmed an exit."),
 			},
@@ -496,14 +496,14 @@ func chatToolsUncached() []openai.Tool {
 					"maxItems": MaxPlanSteps,
 					"items":    map[string]any{"type": "string", "minLength": 1, "maxLength": MaxPlanStepTitleChars, "pattern": ".*\\S.*"},
 					"description": fmt.Sprintf("The whole plan, in order, as step titles: the first step starts immediately and the rest wait their turn. "+
-						"A title is how a later call names a step, so keep every title unique (titles that differ only by case or surrounding spaces count as the same) and within %d characters, and the whole plan within %d steps. "+
+						"A title is how a later call names a step, so keep each title short and unique (titles that differ only by case or surrounding spaces count as the same) and within %d characters, and the whole plan within %d steps. "+
 						"Send it to start a plan or to replace one — including after the plan drifted from the work; a replacement starts over, so it does not carry progress across. An empty array clears the plan.", MaxPlanStepTitleChars, MaxPlanSteps),
 				},
 				"finish": map[string]any{
 					"type":      "string",
 					"maxLength": MaxPlanStepTitleChars,
-					"description": "Where the work got to: the title of the step the work reached. That step and every step before it are done, and the step after it becomes current — so naming the last step ends the plan with every step done. " +
-						"The title is matched ignoring case and surrounding spaces; a title the plan does not carry is refused, and an empty value counts as not sending it.",
+					"description": "Where the work got to: copy the exact title of an existing step; do not summarize or rename it. That step and every step before it are done, and the step after it becomes current — so naming the last step ends the plan with every step done. " +
+						"The title is matched ignoring case and surrounding spaces; a title the plan does not carry is refused, and an empty value counts as not sending it. If unsure of the exact title, call plan with no arguments to read it.",
 				},
 			},
 		}),
@@ -583,6 +583,7 @@ var builtinToolExamples = map[string]string{
 	"render_html":        `{"html":"<div id=\"chart\" style=\"width:100%;height:350px;\"></div><script>const c=echarts.init(document.getElementById('chart'),'dark');c.setOption({title:{text:'Metrics'},xAxis:{data:['Mon','Tue','Wed','Thu','Fri']},yAxis:{},series:[{type:'bar',data:[12,34,56,78,90]}]});</script>"}`,
 	"screenshot":         `list: {"action":"list"}; a window by id: {"windowId":131076}; by unique title: {"windowTitle":"ally-agent"}; region: {"region":{"x":0,"y":0,"width":1280,"height":800}}`,
 	"plan":               `start: {"steps":["Inspect code","Run tests"]}; report progress: {"finish":"Inspect code"}; read: {}`,
+	"wait":               `{"seconds":10,"reason":"等待构建任务完成"}`,
 	"micro_compact":      `{"trims":[{"id":"r1","reason":"package.json has no test script; only the build config matters"}]}`,
 }
 

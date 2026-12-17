@@ -85,11 +85,22 @@ func normalizeStoredConfig(cfg ConfigState) ConfigState {
 	cfg.AuxFontSize = clampFontSize(cfg.AuxFontSize, defaultAuxFontSize, 10, 20)
 	cfg.DisabledSkills = normalizeSkillNameList(cfg.DisabledSkills)
 	seen := make(map[string]bool, len(cfg.Models))
+	reserved := make(map[string]bool, len(cfg.Models))
+	for _, model := range cfg.Models {
+		reserved[presetID(model)] = true
+	}
 	for i := range cfg.Models {
 		m := normalizeModelEntry(cfg.Models[i])
 		m.ModelID = presetID(m)
 		if seen[m.ModelID] {
-			m.ModelID = "m_" + newID()
+			base := m.ModelID
+			for sequence := 1; ; sequence++ {
+				id := duplicatePresetID(base, identityOfModel(m), sequence)
+				if !reserved[id] && !seen[id] {
+					m.ModelID = id
+					break
+				}
+			}
 		}
 		seen[m.ModelID] = true
 		cfg.Models[i] = m
@@ -146,6 +157,11 @@ func loadedConfig(loaded ConfigState) ConfigState {
 	cfg := loaded
 	if cfg.LastUsedModel != nil {
 		cfg.LastUsedModel = normalizeModelIdentity(cfg.Models, *cfg.LastUsedModel)
+	}
+	if cfg.LastSubagentModel != nil {
+		if index := storedModelIndex(cfg.Models, cfg.LastSubagentModel.Model); index >= 0 {
+			cfg.LastSubagentModel.Model = identityOfModel(cfg.Models[index])
+		}
 	}
 	if cfg.LastUsedModel == nil {
 		migrateLegacyModelFields(&cfg, loaded)

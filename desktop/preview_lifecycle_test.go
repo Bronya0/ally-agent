@@ -158,6 +158,9 @@ func TestPreviewDemandOnlyAfterVisibleGeometry(t *testing.T) {
 	if len(a.previewRequests) != 0 {
 		t.Fatal("hidden preview retained demand")
 	}
+	if cap(a.previewRequests) > 0 && a.previewRequests[:1][0].Source != "" {
+		t.Fatal("unmounted preview retained its source in the backing array")
+	}
 }
 
 func TestMermaidMarkdownOpenFence(t *testing.T) {

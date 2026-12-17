@@ -1,9 +1,35 @@
 package desktop
 
 import (
-	backend "ally-dev/internal/app"
 	"testing"
+
+	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo"
 )
+
+func TestClosingMoreTabsKeepsHistoryDeletionVisibleToQuit(t *testing.T) {
+	root := t.TempDir()
+	deleting := &conversation{ID: "deleting", Workspace: root, deletingHistory: true,
+		Messages: []map[string]any{{"role": "user", "content": "remove"}}}
+	a := &desktop{page: "chat", tabs: []*conversation{
+		{ID: "active", Workspace: root}, deleting, {ID: "other", Workspace: root}, {ID: "last", Workspace: root},
+	}}
+	a.detachWorkspaceTab(1)
+	a.detachWorkspaceTab(1)
+	proceeded, canceled := false, false
+	a.prepareWindowClose(func() { proceeded = true }, func() { canceled = true })
+	if proceeded || !canceled || a.openSessions[deleting.ID] != deleting {
+		t.Fatal("closing another tab bypassed the in-flight history deletion guard")
+	}
+
+	if !a.finishChatHistoryDeletion(deleting, 0, nil) {
+		t.Fatal("history deletion did not finish")
+	}
+	a.detachWorkspaceTab(1)
+	if a.openSessions[deleting.ID] != nil || a.openSessions["other"] != nil || a.openSessions["last"] == nil {
+		t.Fatal("completed deletion still pinned an older transcript")
+	}
+}
 
 func TestShowSessionKeepsMultipleSessionsFromSameWorkspace(t *testing.T) {
 	workspace := t.TempDir()
@@ -62,6 +88,39 @@ func TestBlankTabKeepsItsPlaceWhenItHoldsWork(t *testing.T) {
 			a.showSession(saved)
 			if len(a.tabs) != 2 || a.tabs[0] != tab || a.current() != saved {
 				t.Fatalf("%s: the tab was taken over: tabs=%d active=%d", name, len(a.tabs), a.active)
+			}
+		})
+	}
+}
+
+func TestClearingSavedDraftSurvivesSessionEviction(t *testing.T) {
+	for _, name := range []string{"replace blank", "close two tabs"} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("ALLY_DATA_DIR", home)
+			tab := &conversation{ID: "draft", Workspace: t.TempDir(), Draft: "discarded text"}
+			a := &desktop{core: backend.NewApp(), win: &mygo.Window{}, page: "chat", tabs: []*conversation{tab}}
+			if name == "close two tabs" {
+				tab.Messages = []map[string]any{{"role": "user", "content": "kept"}}
+			}
+			a.persist(tab)
+			<-a.persistTail
+			if saved, err := a.core.LoadSession(tab.ID); err != nil || saved.Draft != tab.Draft {
+				t.Fatalf("failed to seed saved draft: %q, %v", saved.Draft, err)
+			}
+			tab.setDraft("")
+			if name == "replace blank" {
+				a.discardBlankTab(tab)
+			} else {
+				a.rememberSession(tab)
+				a.rememberSession(&conversation{ID: "next", Workspace: tab.Workspace})
+			}
+			<-a.persistTail
+			saved, err := a.core.LoadSession(tab.ID)
+			if err != nil || saved.Draft != "" || len(saved.Messages) != len(tab.Messages) {
+				t.Fatalf("reopening after eviction: draft=%q messages=%d err=%v", saved.Draft, len(saved.Messages), err)
 			}
 		})
 	}

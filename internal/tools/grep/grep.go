@@ -90,17 +90,16 @@ func FindForOS(goos string) (string, error) {
 }
 
 // FindBundled resolves only the executable shipped in Ally's tools directory.
-func FindBundled(executable string) (string, error) {
+func FindBundled(executable, name string) (string, error) {
 	if !filepath.IsAbs(executable) {
 		return "", os.ErrNotExist
 	}
-	return exec.LookPath(bundledRipgrepPath(executable, runtime.GOOS))
+	return exec.LookPath(bundledToolPath(executable, runtime.GOOS, name))
 }
 
-func bundledRipgrepPath(executable, goos string) string {
-	name := "rg"
+func bundledToolPath(executable, goos, name string) string {
 	if goos == "windows" {
-		name = "rg.exe"
+		name += ".exe"
 	}
 	return filepath.Join(filepath.Dir(executable), "tools", name)
 }
@@ -113,7 +112,7 @@ func CandidatesForOS(goos string) []string {
 	}
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
-		bundled := bundledRipgrepPath(exe, goos)
+		bundled := bundledToolPath(exe, goos, "rg")
 		candidates = append(candidates, bundled, filepath.Join(dir, filepath.Base(bundled)))
 		if goos == "windows" {
 			candidates = append(candidates, filepath.Join(dir, "tools", "rg"), filepath.Join(dir, "rg"))
@@ -184,6 +183,14 @@ func ExcludedDirs() []string {
 		"__pycache__",
 		".venv",
 		"venv",
+		".env",
+		".virtualenv",
+		"virtualenv",
+		".tox",
+		".nox",
+		".eggs",
+		"__pypackages__",
+		"jspm_packages",
 		".cache",
 		"coverage",
 		".pytest_cache",
@@ -216,7 +223,7 @@ func PointIntoExcludedDir(workspaceRoot, searchRoot string) bool {
 	if err != nil {
 		return IsExcludedDir(filepath.Base(searchRoot))
 	}
-	rel = strings.TrimSpace(rel)
+	// rel is a filesystem path, not user input: " dist" is not "dist".
 	if rel == "" || rel == "." {
 		return false
 	}

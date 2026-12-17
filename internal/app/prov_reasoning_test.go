@@ -21,6 +21,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	anthropic "github.com/anthropics/anthropic-sdk-go"
 )
 
 // ── OpenAI Chat: reasoning_content replay in the tool loop ──────────────────
@@ -730,6 +732,16 @@ func TestAnthropicThinkingBlockParams(t *testing.T) {
 // trailing turn is dropped from that (now older) message in the next request —
 // the prefix bytes change and the provider prompt cache is lost from that
 // message onward, re-billing the recent tool output on every agent step.
+func TestAnthropicReplayPreservesLargeJSONToolArguments(t *testing.T) {
+	args := `{"id":9007199254740993}`
+	input := anthropicReplayArguments(args)
+	block := anthropic.NewToolUseBlock("call_one", input, "read")
+	data, err := json.Marshal(block)
+	if err != nil || !strings.Contains(string(data), `"id":9007199254740993`) {
+		t.Fatalf("Anthropic SDK changed the tool argument: %s, %v", data, err)
+	}
+}
+
 func TestBuildAnthropicMessagesReplaysThinkingPerTurn(t *testing.T) {
 	t.Parallel()
 	replay := &sessionReasoningPayload{turns: []reasoningTurn{

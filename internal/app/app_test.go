@@ -169,17 +169,26 @@ func (r *runEventRecorder) Emit(name string, _ any) {
 
 // TestRunChatSuccessfulSuggestEndsRun 验证成功的唯一 suggest 调用直接结束
 // run：chips 渲染在上一条 assistant 消息下方，之后不得再有任何模型输出。
-// 伪造的 OpenAI 兼容服务对每个请求都返回 suggest 工具调用；若 chat loop
-// 违约在 suggest 之后又发起模型请求，请求数断言会失败。
+// 结束判断与执行器接受相同的工具名大小写，不能在成功后再次请求模型。
 func TestRunChatSuccessfulSuggestEndsRun(t *testing.T) {
 	t.Parallel()
+	for _, name := range []string{"suggest", "Suggest"} {
+		t.Run(name, func(t *testing.T) { checkSuccessfulSuggestEndsRun(t, name) })
+	}
+}
+
+func checkSuccessfulSuggestEndsRun(t *testing.T, toolName string) {
+	t.Helper()
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		requests.Add(1)
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
+		if requests.Add(1) > 1 {
+			fmt.Fprint(w, sseChatChunk("unexpected follow-up"), sseChatFinishChunk("stop"), sseDone)
+			return
+		}
 		fmt.Fprint(w, sseChatChunk("Here is the answer."))
-		fmt.Fprint(w, sseChatToolCallChunk("call_suggest_1", "suggest", `{"items":["Run the tests"]}`))
+		fmt.Fprint(w, sseChatToolCallChunk("call_suggest_1", toolName, `{"items":["Run the tests"]}`))
 		fmt.Fprint(w, sseChatFinishChunk("tool_calls"))
 		fmt.Fprint(w, sseDone)
 	}))

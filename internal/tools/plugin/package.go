@@ -285,6 +285,11 @@ func loadManifestFromList(names []string, read func(name string) ([]byte, error)
 func commonTopDir(names []string) string {
 	top := ""
 	for _, name := range names {
+		// Finder archives add AppleDouble sidecars outside the wrapped folder.
+		// Ignore only these for layout detection, never for validation or limits.
+		if name == ".DS_Store" || (strings.HasPrefix(name, "__MACOSX/") && strings.HasPrefix(path.Base(name), "._")) {
+			continue
+		}
 		head, _, ok := strings.Cut(name, "/")
 		if !ok {
 			return ""

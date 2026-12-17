@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"ally-dev/internal/tools/read"
@@ -30,6 +31,8 @@ const (
 	maxMatchDiagnosticCandidates   = 3
 	maxMatchDiagnosticPreviewBytes = 512
 	maxMatchDiagnosticTotalBytes   = 4 * 1024
+	maxContextLineCandidates       = 8
+	minContextLineRunes            = 6
 )
 
 // MatchCandidate is one bounded source hint for an edit that could not be applied.
@@ -101,7 +104,10 @@ func stripLineNumberPrefixes(text string) (string, string) {
 		for digits < len(line) && line[digits] >= '0' && line[digits] <= '9' {
 			digits++
 		}
-		if digits == 0 || digits >= len(line) || line[digits] != ':' {
+		// read prints a space after the colon. Without it, literal times
+		// such as "12:30" could silently match "30" elsewhere in the file.
+		if digits == 0 || digits >= len(line) || line[digits] != ':' ||
+			(digits+1 < len(line) && line[digits+1] != ' ') {
 			return "", ""
 		}
 		number, err := strconv.Atoi(line[:digits])
@@ -172,6 +178,172 @@ func scanExactMatches(content, needle string, limit int) ([]exactMatch, int) {
 		}
 	}
 	return matches, count
+}
+
+func forEachSourceLine(text string, visit func(line string, number int) bool) {
+	for start, number := 0, 1; start < len(text); number++ {
+		end := strings.IndexByte(text[start:], '\n')
+		if end < 0 {
+			visit(text[start:], number)
+			return
+		}
+		if !visit(text[start:start+end], number) {
+			return
+		}
+		start += end + 1
+	}
+}
+
+func distinctiveContextLine(line string) bool {
+	if utf8.RuneCountInString(line) < minContextLineRunes {
+		return false
+	}
+	for _, r := range line {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func contextLineCandidates(oldText string) []string {
+	candidates := make([]string, 0, maxContextLineCandidates)
+	forEachSourceLine(oldText, func(line string, _ int) bool {
+		trimmed := strings.TrimSpace(line)
+		if !distinctiveContextLine(trimmed) {
+			return true
+		}
+		for _, existing := range candidates {
+			if existing == trimmed {
+				return true
+			}
+		}
+		if len(candidates) < maxContextLineCandidates {
+			candidates = append(candidates, trimmed)
+			return true
+		}
+		shortest := 0
+		for i := 1; i < len(candidates); i++ {
+			if len(candidates[i]) < len(candidates[shortest]) {
+				shortest = i
+			}
+		}
+		if len(trimmed) > len(candidates[shortest]) {
+			candidates[shortest] = trimmed
+		}
+		return true
+	})
+	return candidates
+}
+
+type contextLineHint struct {
+	line      int
+	preview   string
+	truncated bool
+}
+
+func codeFenceForLine(line string) string {
+	longest, current := 0, 0
+	for _, r := range line {
+		if r == '`' {
+			current++
+			if current > longest {
+				longest = current
+			}
+			continue
+		}
+		current = 0
+	}
+	if longest < 3 {
+		return "```"
+	}
+	return strings.Repeat("`", longest+1)
+}
+
+// uniqueContextLineHint locates a bounded unique source line from a multiline
+// oldText so an unmatched edit can point the model at the right area. It never
+// authorizes a replacement.
+func uniqueContextLineHint(content, oldText string) contextLineHint {
+	if !strings.Contains(oldText, "\n") {
+		return contextLineHint{}
+	}
+	candidates := contextLineCandidates(oldText)
+	if len(candidates) == 0 {
+		return contextLineHint{}
+	}
+	index := make(map[string]int, len(candidates))
+	for i, line := range candidates {
+		index[line] = i
+	}
+	counts := make([]int, len(candidates))
+	lines := make([]int, len(candidates))
+	rawLines := make([]string, len(candidates))
+	ambiguous := 0
+	forEachSourceLine(content, func(line string, number int) bool {
+		i, ok := index[strings.TrimSpace(line)]
+		if !ok {
+			return true
+		}
+		counts[i]++
+		if counts[i] == 1 {
+			lines[i] = number
+			rawLines[i] = line
+		} else if counts[i] == 2 {
+			ambiguous++
+			if ambiguous == len(candidates) {
+				return false
+			}
+		}
+		return true
+	})
+	best := -1
+	for i, count := range counts {
+		if count == 1 && (best < 0 || len(candidates[i]) > len(candidates[best])) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return contextLineHint{}
+	}
+	raw := rawLines[best]
+	trimmed := candidates[best]
+	start := strings.Index(raw, trimmed)
+	if start < 0 {
+		start = 0
+	}
+	preview, before, after := utf8Window(raw, 0, len(raw), start, start+len(trimmed), maxMatchDiagnosticPreviewBytes)
+	truncated := before || after
+	if before {
+		preview = "…" + preview
+	}
+	if after {
+		preview += "…"
+	}
+	return contextLineHint{line: lines[best], preview: preview, truncated: truncated}
+}
+
+func noMatchMessage(prefix, content, oldText string, linePrefixNote bool) string {
+	message := prefix
+	hasHint := false
+	if hint := uniqueContextLineHint(content, oldText); hint.line > 0 {
+		hasHint = true
+		fence := codeFenceForLine(hint.preview)
+		if hint.truncated {
+			message += fmt.Sprintf("; a unique context line was found at line %d (truncated, … marks omitted text):\n%s\n%s\n%s\nRead line %d to get the omitted text before retrying", hint.line, fence, hint.preview, fence, hint.line)
+		} else {
+			message += fmt.Sprintf("; a unique context line was found at line %d:\n%s\n%s\n%s\nUse the shown source line as an anchor when retrying", hint.line, fence, hint.preview, fence)
+		}
+	} else {
+		message += "; re-read the target lines and copy exact source text"
+	}
+	if linePrefixNote {
+		if hasHint {
+			message += "; drop the displayed N: line prefixes from oldText"
+		} else {
+			message += " without displayed N: line prefixes"
+		}
+	}
+	return message + ". No changes were applied."
 }
 
 // FormatMatchLines renders a human-readable "at lines X, Y" suffix.
@@ -532,7 +704,7 @@ func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, 
 		}
 
 		if change.ReplaceAll {
-			return nil, 0, toolerrors.New("E_NO_MATCH", fmt.Errorf("change %d oldText has no exact match in the file; re-read the target lines and copy the source text", i+1))
+			return nil, 0, toolerrors.New("E_NO_MATCH", errors.New(noMatchMessage(fmt.Sprintf("change %d oldText has no exact match in the file", i+1), source, oldText, false)))
 		}
 		indentMatches := IndentationInsensitiveMatches(source, oldText, 9)
 		switch len(indentMatches) {
@@ -562,7 +734,7 @@ func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, 
 						continue
 					}
 				}
-				return nil, 0, toolerrors.New("E_NO_MATCH", fmt.Errorf("change %d oldText was not found in the file; re-read the target lines and copy exact source text without displayed N: line prefixes", i+1))
+				return nil, 0, toolerrors.New("E_NO_MATCH", errors.New(noMatchMessage(fmt.Sprintf("change %d oldText was not found in the file", i+1), source, oldText, true)))
 			}
 			located = append(located, locatedChange{index: i, start: match.start, end: match.end, newText: match.newText})
 			warnings = append(warnings, fmt.Sprintf("change %d matched uniquely after Unicode normalization; unchanged context kept its original bytes", i+1))
@@ -605,6 +777,7 @@ func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, 
 	walk := func(visit func(locatedChange)) (int, int64, error) {
 		streams := append([]locatedChange(nil), located...)
 		cursor, previous, count := 0, 0, 0
+		previousInsertion := false
 		size := int64(len(content))
 		for len(streams) > 0 {
 			first := 0
@@ -614,7 +787,10 @@ func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, 
 				}
 			}
 			c := streams[first]
-			if c.start < cursor {
+			// NFC matching can reduce a replacement to an insertion by
+			// preserving its anchors. Two insertions at the same byte have
+			// no unambiguous order, even though neither consumes a byte.
+			if c.start < cursor || (previousInsertion && c.start == cursor && c.end == cursor) {
 				return 0, 0, toolerrors.New("E_OVERLAPPING_CHANGES", fmt.Errorf("changes %d and %d match overlapping source text; merge them into one replacement", previous+1, c.index+1))
 			}
 			if visit != nil {
@@ -622,6 +798,7 @@ func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, 
 			}
 			size += int64(len(c.newText)) - int64(c.end-c.start)
 			cursor, previous = c.end, c.index
+			previousInsertion = c.start == c.end
 			count++
 			if c.repeat != "" {
 				if next := strings.Index(content[c.end:], c.repeat); next >= 0 {

@@ -32,7 +32,7 @@ func resolveSubagentModelForRun(cfg ConfigState, selection *SubagentModelSelecti
 		return nil
 	}
 	resolved := &subagentModelForRun{}
-	if index := exactModelIndex(cfg.Models, selection.Model); index >= 0 {
+	if index := storedModelIndex(cfg.Models, selection.Model); index >= 0 {
 		resolved.model = cfg.Models[index]
 		if selection.ReasoningEffort != "" {
 			resolved.model.ReasoningEffort = selection.ReasoningEffort
@@ -63,9 +63,7 @@ func subagentRunConfig(ctx context.Context, cfg ConfigState) (ConfigState, bool,
 	cfg.ContextWindow = 0 // A zero window on the entry must not carry over the parent's limit.
 	applyModelEntry(&cfg, resolved.model)
 	normalizeModelAuth(&cfg)
-	if cfg.BaseURL == "" {
-		cfg.BaseURL = defaultBaseURLForAPIFormat(cfg.APIFormat)
-	}
+	cfg.fillDefaultModelURL()
 	if !hasModelCredential(cfg) {
 		return cfg, true, codedToolError("E_SUBAGENT_MODEL", missingModelCredentialError())
 	}

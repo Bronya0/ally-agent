@@ -19,13 +19,23 @@ Ally Agent 是一款轻量的原生桌面 AI 编程助手，使用 Go 与 [MyGo]
 
 前往 [Releases 页面](https://github.com/Bronya0/ally-agent/releases)下载 Windows、macOS 或 Linux 安装包。
 
-![Ally Agent 实际运行演示（7.5 秒）](docs/imgs/preview-7.5s.gif)
+## 界面预览
+
+<p align="center">
+  <a href="docs/imgs/desktop-themes/light-blue.webp"><img src="docs/imgs/desktop-themes/light-blue.webp" width="44%" alt="Ally: 浅色 · 蓝色点缀"></a> &nbsp;
+  <a href="docs/imgs/desktop-themes/light-amber.webp"><img src="docs/imgs/desktop-themes/light-amber.webp" width="44%" alt="Ally: 浅色 · 琥珀点缀"></a>
+</p>
+
+<p align="center">
+  <a href="docs/imgs/desktop-themes/dark-blue.webp"><img src="docs/imgs/desktop-themes/dark-blue.webp" width="44%" alt="Ally: 深色 · 蓝色点缀"></a> &nbsp;
+  <a href="docs/imgs/desktop-themes/dark-amber.webp"><img src="docs/imgs/desktop-themes/dark-amber.webp" width="44%" alt="Ally: 深色 · 琥珀点缀"></a>
+</p>
 
 ## 主要功能
 
 ### 本地编程与远程开发
 
-- 读取、搜索、创建、编辑及删除项目文件，写入受工作区边界、文本匹配和原子写入保护；发行包内置 ripgrep，无需额外安装。
+- 读取、搜索、创建、编辑及删除项目文件，写入受工作区边界、文本匹配和原子写入保护；发行包内置 ripgrep 和 fd，无需额外安装。
 - 在聊天中查看可视化 Diff、多文件修改、命令输出与工具失败原因，配合原生文件浏览器和编辑器处理项目。
 - 授权 SSH 节点后，读写远程文件、执行命令，并在本机与远端之间批量传输普通文件；支持本机免密、私钥和密码认证。
 - 同时管理多个工作区和聊天会话，将复杂任务交给并行子代理，实时查看步骤、工具活动、Token 用量与结果。
@@ -113,7 +123,7 @@ Ally Agent 沿用原版的 `~/.ally_agent` 配置和会话数据。常用快捷�
 
 | 系统 | 入口 | 产物 |
 | --- | --- | --- |
-| Windows | `scripts/build.bat` | `dist/ally-native.exe` 与 `dist/tools/rg.exe` |
+| Windows | `scripts/build.bat` | `dist/ally-native.exe` 与 `dist/tools/rg.exe`、`dist/tools/fd.exe` |
 | macOS | `scripts/build.command` | 当前机器架构的 `dist/Ally.app` |
 
 也可以从命令行运行：

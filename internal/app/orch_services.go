@@ -27,6 +27,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"ally-dev/internal/tools/pathutil"
 	"ally-dev/internal/tools/service"
 	toolshared "ally-dev/internal/tools/shared"
 )
@@ -123,7 +124,7 @@ func serviceWorkspace(cfg ConfigState) (string, error) {
 	if strings.TrimSpace(cfg.Workspace) == "" {
 		return "", codedToolError("E_WORKSPACE_REQUIRED", errors.New("workspace is required to manage services"))
 	}
-	return filepath.Abs(strings.TrimSpace(cfg.Workspace))
+	return filepath.Abs(pathutil.NormalizeWorkspacePath(cfg.Workspace))
 }
 
 func serviceBelongsToWorkspace(owner, workspace string) bool {
@@ -162,6 +163,9 @@ func (a *App) startServiceWithConfig(parent context.Context, cfg ConfigState, re
 // startServiceWithConfigLocked is the shared service startup path for callers
 // that already hold servicesStartMu, so restart can pair stop and start.
 func (a *App) startServiceWithConfigLocked(parent context.Context, cfg ConfigState, req StartServiceRequest) (ServiceInfo, error) {
+	if a.updateBlocksRuns() {
+		return ServiceInfo{}, errors.New("cannot start a service while applying an update")
+	}
 	if err := parent.Err(); err != nil {
 		return ServiceInfo{}, codedToolError("E_CANCELLED", err)
 	}
@@ -304,14 +308,22 @@ func (a *App) startServiceWithConfigLocked(parent context.Context, cfg ConfigSta
 
 func (a *App) finalizeService(id string, service *managedService) {
 	info := service.snapshot()
+	// Serialize final status publication with record removal: otherwise a
+	// late exit callback could emit an update after the delete event and
+	// resurrect the row in the task center.
+	a.serviceEventMu.Lock()
+	defer a.serviceEventMu.Unlock()
 	// Do NOT drop the record: retain it as finished so the model can still
 	// list it and read its final output (the crash reason is almost always
 	// in the last few KiB of output). Only the most recent
 	// maxFinishedServices finished records survive; evicted ids are removed.
-	pruned := a.retainFinishedService(id)
+	pruned, present := a.retainFinishedService(id)
+	if !present {
+		return
+	}
 	for _, prunedID := range pruned {
-		if old := a.dropService(prunedID); old != nil {
-			a.emitServiceUpdate(old.snapshot())
+		if a.dropService(prunedID) != nil {
+			a.emitServiceDeleted(prunedID)
 		}
 	}
 	a.emitServiceUpdate(info)
@@ -327,16 +339,16 @@ func copyServiceOutput(wg *sync.WaitGroup, dst io.Writer, src io.Reader) {
 // maxFinishedServices (oldest first); the caller must remove them from the
 // registry. Idempotent: a stop-path call racing the waiter goroutine's
 // finalizeService for the same id does not double-queue.
-func (a *App) retainFinishedService(id string) []string {
+func (a *App) retainFinishedService(id string) ([]string, bool) {
 	a.servicesMu.Lock()
 	defer a.servicesMu.Unlock()
 	// 输出收尾可能晚于停止后的淘汰，不能把已移除记录重新排队并挤掉新记录。
 	if a.services[id] == nil {
-		return nil
+		return nil, false
 	}
 	for _, existing := range a.finishedQueue {
 		if existing == id {
-			return nil
+			return nil, true
 		}
 	}
 	a.finishedQueue = append(a.finishedQueue, id)
@@ -345,7 +357,7 @@ func (a *App) retainFinishedService(id string) []string {
 		pruned = append(pruned, a.finishedQueue[0])
 		a.finishedQueue = a.finishedQueue[1:]
 	}
-	return pruned
+	return pruned, true
 }
 
 // dropService removes a service from the registry and the finished queue and
@@ -453,6 +465,9 @@ func (a *App) restartServiceWithConfig(parent context.Context, cfg ConfigState, 
 	// respect to other service startups and shutdown.
 	a.servicesStartMu.Lock()
 	defer a.servicesStartMu.Unlock()
+	if a.updateBlocksRuns() {
+		return ServiceInfo{}, errors.New("cannot restart a service while applying an update")
+	}
 	for {
 		if err := parent.Err(); err != nil {
 			return ServiceInfo{}, codedToolError("E_CANCELLED", err)
@@ -659,22 +674,7 @@ func (a *App) readServiceOutput(req ServiceReadRequest) (ServiceReadResult, erro
 	// the returned slice starts within the *current* buffer; the model can
 	// infer how much older output was already discarded by comparing
 	// totalBytes (process-lifetime output) and bufferBytes (current retained).
-	bufferBytes := int64(len(output))
-	fromByte := 0
-	if bufferBytes > int64(tailBytes) {
-		fromByte = int(bufferBytes) - tailBytes
-	}
-	returned := output
-	if fromByte > 0 {
-		returned = output[fromByte:]
-		// output 已解码为 UTF-8，按字节切会把首个多字节字符切碎（中文/emoji
-		// 必中）。与 infra_bridges 的截尾同源：只对 UTF-8 前移，GBK/二进制原样
-		// 保留；fromByte 同步右移，保证它描述的仍是 returned 的真实起点。
-		if aligned := alignRuneStart(returned); len(aligned) < len(returned) {
-			fromByte += len(returned) - len(aligned)
-			returned = aligned
-		}
-	}
+	returned := tailString(output, tailBytes)
 	service.mu.Lock()
 	status := service.info.Status
 	name := service.info.Name
@@ -684,12 +684,63 @@ func (a *App) readServiceOutput(req ServiceReadRequest) (ServiceReadResult, erro
 		Name:          name,
 		Output:        returned,
 		ReturnedBytes: len(returned),
-		BufferBytes:   bufferBytes,
+		BufferBytes:   int64(len(output)),
 		TotalBytes:    total,
 		Truncated:     truncated,
 		Status:        status,
-		FromByte:      fromByte,
+		FromByte:      len(output) - len(returned),
 	}, nil
+}
+
+// stopAndRemoveWorkspaceServices stops active services bound to workspace and
+// drops their records (temporary workspace closes). A failed stop keeps the
+// record so the caller does not delete a directory still in use.
+func (a *App) stopAndRemoveWorkspaceServices(workspace string) error {
+	if strings.TrimSpace(workspace) == "" {
+		return nil
+	}
+	a.servicesStartMu.Lock()
+	defer a.servicesStartMu.Unlock()
+	a.servicesMu.Lock()
+	ids := make([]string, 0)
+	for id, service := range a.services {
+		service.mu.Lock()
+		owned := serviceBelongsToWorkspace(service.info.Workspace, workspace)
+		service.mu.Unlock()
+		if owned {
+			ids = append(ids, id)
+		}
+	}
+	a.servicesMu.Unlock()
+	if len(ids) == 0 {
+		return nil
+	}
+	sort.Strings(ids)
+	var stopErr error
+	for _, id := range ids {
+		a.servicesMu.Lock()
+		service := a.services[id]
+		a.servicesMu.Unlock()
+		if service == nil {
+			continue
+		}
+		service.mu.Lock()
+		status := service.info.Status
+		service.mu.Unlock()
+		if status == "starting" || status == "running" {
+			if _, err := a.stopService(StopServiceRequest{ID: id}); err != nil {
+				stopErr = errors.Join(stopErr, fmt.Errorf("stop service %s: %w", id, err))
+				continue
+			}
+		}
+		a.serviceEventMu.Lock()
+		dropped := a.dropService(id)
+		if dropped != nil {
+			a.emitServiceDeleted(id)
+		}
+		a.serviceEventMu.Unlock()
+	}
+	return stopErr
 }
 
 // stopAllServices 并发停止所有服务：各服务强杀后等待退出确认，
@@ -768,6 +819,12 @@ func (s *managedService) outputSnapshot() (string, int64, bool) {
 func (a *App) emitServiceUpdate(info ServiceInfo) {
 	if a.ctx != nil && a.ctx.Err() == nil {
 		a.emit("service:update", map[string]any{"service": info})
+	}
+}
+
+func (a *App) emitServiceDeleted(id string) {
+	if a.ctx != nil && a.ctx.Err() == nil {
+		a.emit("service:update", map[string]any{"deleted": id})
 	}
 }
 

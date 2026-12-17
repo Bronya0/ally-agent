@@ -176,10 +176,9 @@ func cleanRenameSegment(raw string) (string, error) {
 // renamePathWithConfig renames a file or directory in place and returns the new
 // workspace-relative slash path. A rename never moves an entry to another
 // directory: the name is validated as a bare segment, so the destination is
-// always the source's parent plus that name. The source goes through
-// resolveDeletablePath (must exist) and the destination
-// through resolveWritableFilePath (the same guards create uses), so renaming can
-// not become a way around either side's guard.
+// always the source's parent plus that name. Resolve both directory entries
+// without following a final symlink: unlike a file save, a rename must treat
+// an existing alias as an occupied name, even when it points at the source.
 func (a *App) renamePathWithConfig(cfg ConfigState, req RenamePathRequest) (string, error) {
 	name, err := cleanRenameSegment(req.NewName)
 	if err != nil {
@@ -187,20 +186,24 @@ func (a *App) renamePathWithConfig(cfg ConfigState, req RenamePathRequest) (stri
 	}
 	// 树节点路径固定是工作区内相对路径（/ 分隔）；Windows 上把客户端可能给出的
 	// 反斜杠一并归一（Linux 上 \ 是合法文件名字符，filepath.ToSlash 不会动它）。
-	rel := path.Clean(filepath.ToSlash(strings.TrimSpace(req.Path)))
-	if rel == "" || rel == "." || rel == ".." || path.IsAbs(rel) || strings.HasPrefix(rel, "../") {
+	// 选中的路径来自文件系统，不是文本输入；去掉空白可能改到另一个同名项。
+	rel := path.Clean(filepath.ToSlash(req.Path))
+	if strings.TrimSpace(rel) == "" || rel == "." || rel == ".." || path.IsAbs(rel) || strings.HasPrefix(rel, "../") {
 		return "", codedToolError("E_BAD_PATH", errors.New("rename requires a workspace-relative path"))
 	}
 	roots, err := workspaceRoots(cfg)
 	if err != nil {
 		return "", err
 	}
-	source, err := resolveDeletablePath(roots, rel)
+	source, sourceInfo, err := resolveDeleteTarget(roots, rel)
 	if err != nil {
 		return "", err
 	}
+	if sourceInfo == nil {
+		return "", codedToolError("E_PATH_NOT_FOUND", fmt.Errorf("path does not exist: %s", rel))
+	}
 	targetRel := path.Join(path.Dir(rel), name)
-	target, err := resolveWritableFilePath(roots, targetRel)
+	target, targetInfo, err := resolveDeleteTarget(roots, targetRel)
 	if err != nil {
 		return "", err
 	}
@@ -209,19 +212,10 @@ func (a *App) renamePathWithConfig(cfg ConfigState, req RenamePathRequest) (stri
 	if pathutil.SamePath(source, target) && filepath.Base(source) == filepath.Base(target) {
 		return targetRel, nil
 	}
-	sourceInfo, err := os.Lstat(source)
-	if err != nil {
-		return "", err
-	}
-	if targetInfo, lstatErr := os.Lstat(target); lstatErr == nil {
-		// 目标已存在即拒绝：改名不覆盖（与 create 的 overwrite=false 同语义）。
-		// 例外是同一个文件本身——Windows/macOS 上只改大小写时 Lstat 到的目标
-		// 就是源文件，必须放行，否则文件名大小写永远改不了。
-		if !os.SameFile(sourceInfo, targetInfo) {
-			return "", codedToolError("E_EXISTS", fmt.Errorf("path already exists: %s", targetRel))
-		}
-	} else if !errors.Is(lstatErr, os.ErrNotExist) {
-		return "", lstatErr
+	// 仅给不区分大小写的文件系统放行同一项改大小写。不同名的硬链接
+	// 也会通过 SameFile，但 Rename 在其间可能返回成功而不改动任何名称。
+	if targetInfo != nil && (!os.SameFile(sourceInfo, targetInfo) || !strings.EqualFold(filepath.Base(source), name)) {
+		return "", codedToolError("E_EXISTS", fmt.Errorf("path already exists: %s", targetRel))
 	}
 	if err := os.Rename(source, target); err != nil {
 		return "", err
@@ -291,9 +285,14 @@ func (a *App) copyFilesIntoWorkspaceWithConfig(cfg ConfigState, req CopyFilesInt
 	if err != nil {
 		return CopyFilesIntoWorkspaceResult{}, err
 	}
-	targetDir := strings.TrimSpace(req.TargetDir)
+	// Preserve whitespace in native paths. Only the empty target denotes the
+	// workspace root; a blank-only directory cannot be represented by SafeJoin.
+	targetDir := req.TargetDir
 	targetAbs := roots[0]
 	if targetDir != "" {
+		if strings.TrimSpace(targetDir) == "" {
+			return CopyFilesIntoWorkspaceResult{}, codedToolError("E_BAD_PATH", errors.New("drop target cannot be blank"))
+		}
 		abs, err := resolveWritableFilePath(roots, targetDir)
 		if err != nil {
 			return CopyFilesIntoWorkspaceResult{}, err
@@ -309,8 +308,7 @@ func (a *App) copyFilesIntoWorkspaceWithConfig(cfg ConfigState, req CopyFilesInt
 	}
 	result := CopyFilesIntoWorkspaceResult{TargetDir: filepath.ToSlash(targetDir)}
 	for _, src := range req.Sources {
-		src = strings.TrimSpace(src)
-		if src == "" {
+		if strings.TrimSpace(src) == "" {
 			continue
 		}
 		if req.FilesOnly {
@@ -386,6 +384,9 @@ func nonConflictingDestPath(dir, name string) string {
 		return candidate
 	}
 	ext := filepath.Ext(name)
+	if ext == name {
+		ext = "" // A name like .gitignore is a hidden basename, not an extension.
+	}
 	base := strings.TrimSuffix(name, ext)
 	for i := 2; ; i++ {
 		candidate = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, i, ext))
@@ -409,7 +410,7 @@ func copyDroppedTree(srcDir, dstDir string) error {
 		}
 		target := filepath.Join(dstDir, rel)
 		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
+			return os.Mkdir(target, 0o755)
 		}
 		info, err := d.Info()
 		if err != nil {
@@ -1391,19 +1392,6 @@ func resolveDeleteTarget(roots []string, p string) (string, os.FileInfo, error) 
 		return "", nil, codedToolError("E_PROTECTED_PATH", errors.New("cannot modify the Ally runtime lock file"))
 	}
 	return abs, info, nil
-}
-
-// resolveDeletablePath 是「目标必须存在」的那一面：rename 的源路径这类调用方要
-// 的是能用的路径，不是「它本来就不在」这个答案。
-func resolveDeletablePath(roots []string, p string) (string, error) {
-	abs, info, err := resolveDeleteTarget(roots, p)
-	if err != nil {
-		return "", err
-	}
-	if info == nil {
-		return "", codedToolError("E_PATH_NOT_FOUND", fmt.Errorf("path does not exist: %s", p))
-	}
-	return abs, nil
 }
 
 // formatAllowedRoots 把 roots 列表格式化为换行分隔的字符串，用于错误信息提示。

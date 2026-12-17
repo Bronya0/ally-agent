@@ -19,13 +19,23 @@ Ally Agent is a lightweight native desktop AI coding assistant built with Go and
 
 Download a Windows, macOS or Linux package from [GitHub Releases](https://github.com/Bronya0/ally-agent/releases).
 
-![Ally Agent in action — 7.5-second demo](imgs/preview-7.5s.gif)
+## Desktop preview
+
+<p align="center">
+  <a href="imgs/desktop-themes/light-blue.webp"><img src="imgs/desktop-themes/light-blue.webp" width="44%" alt="Ally: Light mode, blue accent"></a> &nbsp;
+  <a href="imgs/desktop-themes/light-amber.webp"><img src="imgs/desktop-themes/light-amber.webp" width="44%" alt="Ally: Light mode, amber accent"></a>
+</p>
+
+<p align="center">
+  <a href="imgs/desktop-themes/dark-blue.webp"><img src="imgs/desktop-themes/dark-blue.webp" width="44%" alt="Ally: Dark mode, blue accent"></a> &nbsp;
+  <a href="imgs/desktop-themes/dark-amber.webp"><img src="imgs/desktop-themes/dark-amber.webp" width="44%" alt="Ally: Dark mode, amber accent"></a>
+</p>
 
 ## Features
 
 ### Local coding and remote development
 
-- Read, search, create, edit and delete project files. Workspace boundaries, text matching and atomic writes protect writes. Packages include ripgrep, so no separate installation is needed.
+- Read, search, create, edit and delete project files. Workspace boundaries, text matching and atomic writes protect writes. Packages include ripgrep and fd, so no separate installation is needed.
 - Inspect visual diffs, changes across files, command output and tool errors in chat, alongside a native file explorer and editor.
 - Authorize SSH nodes to read and write remote files, run commands and transfer files or directories. Authentication supports local SSH configuration/Agent, private keys and passwords.
 - Manage multiple workspaces and chat sessions, delegate complex tasks to parallel subagents, and follow steps, tool activity, Token usage and results in real time.
@@ -113,7 +123,7 @@ Requires Go 1.27.3 and Python 3.9+. The native UI uses [MyGo](https://github.com
 
 | Platform | Script | Output |
 | --- | --- | --- |
-| Windows | `scripts/build.bat` | `dist/ally-native.exe` and `dist/tools/rg.exe` |
+| Windows | `scripts/build.bat` | `dist/ally-native.exe`, `dist/tools/rg.exe` and `dist/tools/fd.exe` |
 | macOS | `scripts/build.command` | `dist/Ally.app` for the current architecture |
 
 From the repository root:

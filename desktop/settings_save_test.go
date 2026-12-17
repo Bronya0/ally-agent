@@ -293,6 +293,75 @@ func TestSettingsReentryCanRevertAnInFlightCommit(t *testing.T) {
 	}
 }
 
+func TestSettingsRetryRevertsLastSuccessfulQueuedCommit(t *testing.T) {
+	for _, order := range []string{"retry-after-error", "retry-already-queued"} {
+		t.Run(order, func(t *testing.T) {
+			a := settingsSaveFixture(t)
+			host := &settingsTestHost{App: a.core}
+			enqueue := func() settingsCommit {
+				plan := a.prepareSettingsCommit()
+				a.settingsSaveSequence++
+				plan.sequence = a.settingsSaveSequence
+				a.settingsInFlight = &plan
+				return plan
+			}
+			a.settings.Retries, a.settings.Autostart = 5, true
+			first := enqueue()
+			a.beginSettings()
+			a.settings.Retries, a.settings.Autostart = 3, false
+			a.configDraft.ProxyMode, a.configDraft.ProxyURL = "manual", "invalid://proxy"
+			second := enqueue()
+
+			correct := func() settingsCommit {
+				a.beginSettings()
+				a.configDraft.ProxyURL = "http://127.0.0.1:7890"
+				return enqueue()
+			}
+			var retry settingsCommit
+			if order == "retry-already-queued" {
+				retry = correct()
+			}
+			result := first.persist(host)
+			if err := result.err(); err != nil {
+				t.Fatal(err)
+			}
+			a.applySettingsSave(first, result)
+			result = second.persist(host)
+			if result.err() == nil {
+				t.Fatal("expected invalid proxy error")
+			}
+			a.applySettingsSave(second, result)
+			if order == "retry-after-error" {
+				retry = correct()
+			}
+			// A field untouched by all three drafts must not be rolled back.
+			committed, err := a.core.GetConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			committed.CustomPrompt = "newer external edit"
+			if err := a.core.SaveConfig(committed); err != nil {
+				t.Fatal(err)
+			}
+			result = retry.persist(host)
+			if err := result.err(); err != nil {
+				t.Fatal(err)
+			}
+			a.applySettingsSave(retry, result)
+			stored, err := a.core.GetConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stored.CustomPrompt != committed.CustomPrompt {
+				t.Fatal("retry replaced an unrelated edit")
+			}
+			if stored.LLMRetries != 3 || host.autostart.enabled || stored.ProxyMode != "manual" || a.settingsPendingEdits() {
+				t.Fatalf("retry lost a revert: retries=%d autostart=%v proxy=%q pending=%v", stored.LLMRetries, host.autostart.enabled, stored.ProxyMode, a.settingsPendingEdits())
+			}
+		})
+	}
+}
+
 func TestSettingsSaveRebasesProxyChangedByTray(t *testing.T) {
 	a := settingsSaveFixture(t)
 	a.settings.Retries = 5

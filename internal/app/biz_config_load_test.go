@@ -62,6 +62,93 @@ func TestCorruptConfigIsQuarantined(t *testing.T) {
 	if want := defaultConfigState(); app.config.Workspace != want.Workspace {
 		t.Fatalf("a corrupt config must fall back to defaults, got workspace %q", app.config.Workspace)
 	}
+	if err := app.SaveConfig(app.config); err != nil {
+		t.Fatalf("a successful quarantine must allow saving new settings: %v", err)
+	}
+}
+
+func TestConfigReadFailureCannotOverwriteRestoredSettings(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	// A directory gives a deterministic non-ENOENT read failure even as root.
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	app := newAppState(dir)
+	fallback, err := app.GetConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, path+".unavailable"); err != nil {
+		t.Fatal(err)
+	}
+	const original = `{"customPrompt":"keep me"}`
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fallback.CustomPrompt = "unloaded edit"
+	if err := app.SaveConfig(fallback); err == nil {
+		t.Error("settings opened from defaults must not overwrite an unread config")
+	}
+	if err := app.updateConfigAndPersist(func(cfg *ConfigState) { cfg.CustomPrompt = "autosave" }); err == nil {
+		t.Error("a partial save must not overwrite an unread config")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != original {
+		t.Fatalf("original file changed: %q (%v)", got, err)
+	}
+	if app.config.CustomPrompt != defaultConfigState().CustomPrompt {
+		t.Fatal("a rejected save changed the in-memory settings")
+	}
+	restarted := newAppState(dir)
+	cfg, err := restarted.GetConfig()
+	if err != nil || cfg.CustomPrompt != "keep me" {
+		t.Fatalf("restart failed to recover settings: %q (%v)", cfg.CustomPrompt, err)
+	}
+	cfg.CustomPrompt = "new edit"
+	if err := restarted.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readConfigFile(path); err != nil || got.CustomPrompt != cfg.CustomPrompt {
+		t.Fatalf("save after recovery: %q (%v)", got.CustomPrompt, err)
+	}
+}
+
+func TestConfigFirstRunDistinguishesMissingFileAndDanglingLink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "config.json")
+	linkedDir := t.TempDir()
+	link := filepath.Join(linkedDir, "config.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := newAppState(linkedDir).SaveConfig(defaultConfigState()); err == nil {
+		t.Fatal("a missing link target must not be treated as a fresh install")
+	}
+	cfg := defaultConfigState()
+	cfg.CustomPrompt = "first save"
+	if err := newAppState(dir).SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := newAppState(linkedDir).GetConfig(); err != nil || got.CustomPrompt != cfg.CustomPrompt {
+		t.Fatalf("link was not preserved or first save failed: %q (%v)", got.CustomPrompt, err)
+	}
+}
+
+func TestConfigWithUTF8BOMIsNotQuarantined(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	const original = "\ufeff" + `{"customPrompt":"\ufeffkeep me"}`
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := newAppState(dir).GetConfig()
+	if err != nil || cfg.CustomPrompt != "\ufeffkeep me" {
+		t.Fatalf("BOM config not loaded: %q (%v)", cfg.CustomPrompt, err)
+	}
+	handleUnreadableConfig(path, os.ErrPermission)
+	if got, err := os.ReadFile(path); err != nil || string(got) != original {
+		t.Fatalf("healthy config changed or quarantined: %q (%v)", got, err)
+	}
 }
 
 // TestConfigLoadKeepsHealthyFile: the quarantine path must not fire on a valid
@@ -364,6 +451,72 @@ func TestLastUsedModelSurvivesReload(t *testing.T) {
 	}
 }
 
+func TestLegacyIdentityWithoutBaseURLFallsBackToUniqueSource(t *testing.T) {
+	models := []ModelConfig{
+		{ProviderName: "p", Model: "m", BaseURL: "https://a.example/v1"},
+		{ProviderName: "p", Model: "other", BaseURL: "https://a.example/v1"},
+	}
+	legacy := ModelIdentity{ProviderName: "p", Model: "m"}
+	got := normalizeModelIdentity(models, legacy)
+	if got == nil || got.BaseURL != "https://a.example/v1" {
+		t.Fatalf("legacy identity = %#v", got)
+	}
+	if index := storedModelIndex(models, legacy); index != 0 {
+		t.Fatalf("legacy stored identity index = %d", index)
+	}
+	multi := append(append([]ModelConfig(nil), models...), ModelConfig{ProviderName: "p", Model: "m", BaseURL: "https://b.example/v1"})
+	if got := normalizeModelIdentity(multi, legacy); got != nil {
+		t.Fatalf("ambiguous legacy identity picked %#v", got)
+	}
+	if index := storedModelIndex(multi, legacy); index >= 0 {
+		t.Fatalf("ambiguous stored identity picked index %d", index)
+	}
+	full := ModelIdentity{ProviderName: "p", Model: "m", BaseURL: "https://b.example/v1"}
+	if index := storedModelIndex(multi, full); index != 2 {
+		t.Fatalf("full identity index = %d", index)
+	}
+	plain := ModelConfig{ProviderName: "p", Model: "m"}
+	withURL := ModelConfig{ProviderName: "p", Model: "m", BaseURL: "https://b.example/v1"}
+	if presetID(plain) == "" || presetID(plain) != presetID(withURL) {
+		t.Fatalf("legacy presetId changed: %q vs %q", presetID(plain), presetID(withURL))
+	}
+}
+
+func TestLoadedConfigBackfillsLegacyLastUsedAndSubagentSource(t *testing.T) {
+	cfg := loadedConfig(ConfigState{
+		Models:        []ModelConfig{{ProviderName: "p", Model: "m", BaseURL: "https://a.example/v1"}},
+		LastUsedModel: &ModelIdentity{ProviderName: "p", Model: "m"},
+		LastSubagentModel: &SubagentModelSelection{
+			Model:           ModelIdentity{ProviderName: "p", Model: "m"},
+			ReasoningEffort: "high",
+		},
+	})
+	if cfg.LastUsedModel == nil || cfg.LastUsedModel.BaseURL != "https://a.example/v1" {
+		t.Fatalf("lastUsedModel = %#v", cfg.LastUsedModel)
+	}
+	if cfg.LastSubagentModel == nil || cfg.LastSubagentModel.Model.BaseURL != "https://a.example/v1" || cfg.LastSubagentModel.ReasoningEffort != "high" {
+		t.Fatalf("lastSubagentModel = %#v", cfg.LastSubagentModel)
+	}
+}
+
+func TestLegacySelectionFollowsEditAndDelete(t *testing.T) {
+	cfg := ConfigState{Models: []ModelConfig{
+		{ProviderName: "p", Model: "m", BaseURL: "https://a.example/v1"},
+		{ProviderName: "p", Model: "other", BaseURL: "https://a.example/v1"},
+	}}
+	cfg.LastUsedModel = &ModelIdentity{ProviderName: "p", Model: "m"}
+	cfg.LastSubagentModel = &SubagentModelSelection{Model: ModelIdentity{ProviderName: "p", Model: "m"}}
+	replaceModelEntry(&cfg, 0, ModelConfig{ProviderName: "p", Model: "renamed", BaseURL: "https://a.example/v1"})
+	if cfg.LastSubagentModel == nil || cfg.LastSubagentModel.Model.Model != "renamed" || cfg.LastSubagentModel.Model.BaseURL != "https://a.example/v1" {
+		t.Fatalf("subagent selection did not follow edit: %#v", cfg.LastSubagentModel)
+	}
+	cfg.LastUsedModel = &ModelIdentity{ProviderName: "p", Model: "renamed"}
+	removeModelEntry(&cfg, 0)
+	if cfg.LastUsedModel != nil || cfg.LastSubagentModel != nil {
+		t.Fatalf("legacy selections survived deletion: used=%#v sub=%#v", cfg.LastUsedModel, cfg.LastSubagentModel)
+	}
+}
+
 // Legacy tokens remain intact even though self-updates no longer call the API.
 func TestGitHubTokenSurvivesReloadAndMerge(t *testing.T) {
 	home := t.TempDir()
@@ -481,5 +634,64 @@ func TestOldTokenParamsConvertAtFileBoundaries(t *testing.T) {
 	}
 	if original.Models[0].TokenParam != "legacy" {
 		t.Fatal("load mutated caller config")
+	}
+}
+
+func TestChatModelSnapshotClearsPreviousSource(t *testing.T) {
+	previous := ModelConfig{ProviderName: "p", Model: "m", BaseURL: "https://relay.example", APIKey: "previous", CustomHeaders: map[string]string{"X-Source": "previous"}, ContextWindow: 12345, MaxTokens: 4096}
+	base := ConfigState{Workspace: "workspace"}.WithChatModel(previous)
+	selected := ModelConfig{ProviderName: "p", Model: "m"}
+	cfg := mergeConfig(base, ConfigState{}.WithChatModel(selected))
+	if cfg.BaseURL != "" || cfg.APIKey != "" || len(cfg.APIKeys) != 0 || len(cfg.CustomHeaders) != 0 || cfg.ContextWindow != 0 || cfg.MaxTokens != 0 || cfg.Workspace != "workspace" || cfg.Model != "m" {
+		t.Fatal("empty model fields inherited previous source or lost workspace")
+	}
+	selected.APIKey = "selected"
+	cfg = mergeConfig(base, ConfigState{}.WithChatModel(selected))
+	if cfg.APIKey != "selected" || cfg.BaseURL != "" || len(cfg.CustomHeaders) != 0 {
+		t.Fatal("new credential mixed with previous source")
+	}
+}
+
+func TestModelSourceURLCase(t *testing.T) {
+	m := ModelConfig{Model: "m", BaseURL: "https://EXAMPLE.com/TeamA/v1/"}
+	other := m
+	other.BaseURL = "https://example.com/TeamA/v1"
+	if !m.Identity().Equal(other.Identity()) {
+		t.Fatal("host case changed identity")
+	}
+	other.BaseURL = "https://example.com/teama/v1"
+	if m.Identity().Equal(other.Identity()) || modelIndexByIdentity([]ModelConfig{m}, other.Identity()) != -1 {
+		t.Fatal("distinct paths merged")
+	}
+}
+
+func TestLegacySourceCollisionKeepsStablePresetIDsAcrossLoads(t *testing.T) {
+	raw := ConfigState{Models: []ModelConfig{
+		{ProviderName: "relay", Model: "same", BaseURL: "https://one.invalid/v1", TokenParam: "auto"},
+		{ProviderName: "relay", Model: "same", BaseURL: "https://two.invalid/v1", TokenParam: "auto"},
+		{ProviderName: "relay", Model: "same", BaseURL: "https://three.invalid/v1", ModelID: "existing-id", TokenParam: "auto"},
+	}}
+	one, two := loadedConfig(raw), loadedConfig(raw)
+	if one.Models[0].ModelID != presetID(raw.Models[0]) || one.Models[2].ModelID != "existing-id" ||
+		one.Models[1].ModelID == "" || one.Models[1].ModelID == one.Models[0].ModelID || one.Models[1].ModelID != two.Models[1].ModelID {
+		t.Fatalf("unstable or colliding preset identities: %q versus %q", one.Models[1].ModelID, two.Models[1].ModelID)
+	}
+}
+
+func TestLoadedModelIdentityFallbackRequiresUniqueSource(t *testing.T) {
+	models := []ModelConfig{
+		{ProviderName: "renamed", Model: "same", BaseURL: "https://a.example/v1"},
+		{ProviderName: "renamed", Model: "same", BaseURL: "https://b.example/v1"},
+	}
+	legacy := ModelIdentity{ProviderName: "previous", Model: "same"}
+	cfg := loadedConfig(ConfigState{Models: models, LastUsedModel: &legacy})
+	if cfg.LastUsedModel != nil || expandLastUsedModel(cfg).Model != "" {
+		t.Fatalf("ambiguous renamed identity selected a source: %#v", cfg.LastUsedModel)
+	}
+	// An old reference that already records its URL still identifies one source.
+	legacy.BaseURL = models[1].BaseURL
+	cfg = loadedConfig(ConfigState{Models: models, LastUsedModel: &legacy})
+	if cfg.LastUsedModel == nil || expandLastUsedModel(cfg).BaseURL != models[1].BaseURL {
+		t.Fatalf("URL-qualified renamed identity was lost: %#v", cfg.LastUsedModel)
 	}
 }

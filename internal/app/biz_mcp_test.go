@@ -10,11 +10,13 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -28,6 +30,34 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 	openai "github.com/sashabaranov/go-openai"
 )
+
+func TestMcpImportRejectsLossyOrEmptyInput(t *testing.T) {
+	for _, raw := range []string{"\ufeff ", "null", `{"mcpServers":{"fixture":null}}`, `{"mcpServers":{"fixture":{"command":"tool","args":[null]}}}`} {
+		if err := ValidateMcpImport(raw); err == nil {
+			t.Fatalf("invalid import %q would overwrite the current MCP editor", raw)
+		}
+	}
+	for _, raw := range []string{`{"mcpServers":null}`, "\ufeff" + `{"mcpServers":{"fixture":{"command":"tool","extra":"custom"}}}`} {
+		if err := ValidateMcpImport(raw); err != nil {
+			t.Fatalf("valid MCP import %q rejected: %v", raw, err)
+		}
+	}
+}
+
+func TestMcpStructuredResultPreservesWireInteger(t *testing.T) {
+	const payload = `{"id":9007199254740993}`
+	var result mcp.CallToolResult
+	if err := json.Unmarshal([]byte(`{"structuredContent":`+payload+`}`), &result); err != nil {
+		t.Fatal(err)
+	}
+	if got := mcpToolResultText(&result); got != "structured output: "+payload {
+		t.Fatalf("structured result changed the ID: %q", got)
+	}
+	result.Content = []mcp.Content{mcp.NewTextContent(payload)}
+	if got := mcpToolResultText(&result); got != payload {
+		t.Fatalf("matching structured and text results were not deduplicated: %q", got)
+	}
+}
 
 func TestMcpTransportName(t *testing.T) {
 	tests := []struct {
@@ -475,6 +505,32 @@ func TestMcpServerConfigEqualNormalizesEnabledFlag(t *testing.T) {
 	}
 }
 
+func TestMcpServerConfigEqualEditorRoundTrip(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		before     McpServerConfig
+		after      McpServerConfig
+		equivalent bool
+	}{
+		{"inferred stdio", McpServerConfig{Command: "uvx"}, McpServerConfig{Command: "uvx", Transport: "stdio"}, true},
+		{"inferred HTTP", McpServerConfig{URL: "https://example.invalid/mcp", Headers: map[string]string{}}, McpServerConfig{Transport: "http", URL: "https://example.invalid/mcp"}, true},
+		{"HTTP alias", McpServerConfig{Transport: "rest", URL: "https://example.invalid/mcp"}, McpServerConfig{Transport: "http", URL: "https://example.invalid/mcp"}, true},
+		{"empty args and environment", McpServerConfig{Command: "uvx", Args: []string{}, Env: map[string]string{}}, McpServerConfig{Command: "uvx", DisabledTools: []string{"write_file"}}, true},
+		{"actual transport change", McpServerConfig{Transport: "sse", URL: "https://example.invalid/mcp"}, McpServerConfig{Transport: "http", URL: "https://example.invalid/mcp"}, false},
+		{"actual argument change", McpServerConfig{Command: "uvx", Args: []string{" a ", ""}}, McpServerConfig{Command: "uvx", Args: []string{"a", ""}}, false},
+		{"empty argument is not absent", McpServerConfig{Command: "uvx", Args: []string{""}}, McpServerConfig{Command: "uvx"}, false},
+		{"actual environment change", McpServerConfig{Command: "uvx", Env: map[string]string{"MODE": "v1"}}, McpServerConfig{Command: "uvx", Env: map[string]string{"MODE": "v2"}}, false},
+		{"actual header change", McpServerConfig{Transport: "http", Headers: map[string]string{"X-Mode": "v1"}}, McpServerConfig{Transport: "http", Headers: map[string]string{"X-Mode": "v2"}}, false},
+		{"actual timeout change", McpServerConfig{Command: "uvx", ToolTimeoutSec: 1}, McpServerConfig{Command: "uvx", ToolTimeoutSec: 2}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := mcpServerConfigEqual(test.before, test.after); got != test.equivalent {
+				t.Fatalf("mcpServerConfigEqual = %v, want %v", got, test.equivalent)
+			}
+		})
+	}
+}
+
 // disabledTools 只影响注入过滤：相等性比较必须忽略它，否则勾选一个工具
 // 就会触发 reconcile 断开重连（stdio 场景重启子进程）。
 func TestMcpServerConfigEqualIgnoresDisabledTools(t *testing.T) {
@@ -717,6 +773,7 @@ func TestMcpStdioDir(t *testing.T) {
 	}{
 		{"默认用工作区根", root, "", root},
 		{"相对 cwd 相对工作区根解析", root, "sub/dir", filepath.Join(root, "sub", "dir")},
+		{"相对 cwd 保留绝对工作区根的末尾空格", root + " ", "sub/dir", filepath.Join(root+" ", "sub", "dir")},
 		{"绝对 cwd 原样使用", root, "/opt/mcp", "/opt/mcp"},
 		{"没有工作区根且没写 cwd 时不设目录", "", "", ""},
 		{"没有工作区根时绝对 cwd 仍可用", "", "/opt/mcp", "/opt/mcp"},
@@ -1043,6 +1100,78 @@ func TestMcpStdioEnvLetsExplicitEnvOverrideBaseline(t *testing.T) {
 	}
 	if got, ok := mcpTestEnvValue(env, "EXTRA"); !ok || got != "1" {
 		t.Fatalf("白名单外的新键只能靠显式声明带进来：got %q ok=%v", got, ok)
+	}
+}
+
+func TestMcpStdioStartsUsingEffectivePATH(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture requires a symlink to the host Python executable")
+	}
+	dir := t.TempDir()
+	const command = "ally-test-stdio-only-on-mcp-path"
+	if err := os.Symlink(mcpTestPython(t), filepath.Join(dir, command)); err != nil {
+		t.Fatal(err)
+	}
+	manager := NewMcpManager(dir, nil)
+	t.Cleanup(manager.Shutdown)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	manager.connectOne(ctx, "mock", McpServerConfig{
+		Command: command,
+		Args:    []string{"-c", mcpStdioTestServerScript},
+		Env:     map[string]string{"PATH": dir},
+	})
+	if status := manager.GetServerStatuses()[0]; status["status"] != "connected" {
+		t.Fatalf("mock command only on child PATH did not start: %v", status["error"])
+	}
+}
+
+func TestMcpStdioCommandPreservesExistingResolution(t *testing.T) {
+	ctx := context.Background()
+	parent, child, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Chdir(cwd)
+	t.Setenv("GODEBUG", "execerrdot=1")
+	name := "ally-test-mcp-command"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	create := func(dir string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("# fixture\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	parentCommand, childCommand := create(parent), create(child)
+	env := []string{"PATH=" + child}
+	t.Setenv("PATH", parent)
+	if cmd := mcpStdioCommand(ctx, name, env, nil); cmd.Err != nil || cmd.Path != parentCommand {
+		t.Fatalf("existing process PATH resolution changed: %q, %v", cmd.Path, cmd.Err)
+	}
+	explicit := "." + string(filepath.Separator) + name
+	if cmd := mcpStdioCommand(ctx, explicit, env, nil); cmd.Err != nil || cmd.Path != explicit {
+		t.Fatalf("explicit relative path changed: %q, %v", cmd.Path, cmd.Err)
+	}
+	if cmd := mcpStdioCommand(ctx, childCommand, env, nil); cmd.Err != nil || cmd.Path != childCommand {
+		t.Fatalf("explicit absolute path changed: %q, %v", cmd.Path, cmd.Err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if err := os.Mkdir("relative", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	create("relative")
+	if cmd := mcpStdioCommand(ctx, name, []string{"PATH=relative"}, nil); !errors.Is(cmd.Err, exec.ErrNotFound) {
+		t.Fatalf("relative child PATH entry must not be searched: %q, %v", cmd.Path, cmd.Err)
+	}
+	env = append([]string{"PATH=" + parent}, env...)
+	if cmd := mcpStdioCommand(ctx, name, env, []string{" a "}); cmd.Err != nil || cmd.Path != childCommand || cmd.Args[0] != name || cmd.Args[1] != " a " {
+		t.Fatalf("fallback must honor the last PATH without changing argv: %q, %q, %v", cmd.Path, cmd.Args, cmd.Err)
+	}
+	create(cwd)
+	t.Setenv("PATH", ".")
+	if cmd := mcpStdioCommand(ctx, name, env, nil); !errors.Is(cmd.Err, exec.ErrDot) {
+		t.Fatalf("child PATH must not bypass ErrDot: %q, %v", cmd.Path, cmd.Err)
 	}
 }
 

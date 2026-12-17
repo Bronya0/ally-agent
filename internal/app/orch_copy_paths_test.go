@@ -8,6 +8,20 @@ import (
 	"testing"
 )
 
+func TestConflictingDotfileKeepsHiddenBasename(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{".gitignore", ".gitignore (2)", "plain.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{".gitignore": ".gitignore (3)", "plain.txt": "plain (2).txt"} {
+		if got := filepath.Base(nonConflictingDestPath(dir, name)); got != want {
+			t.Errorf("conflict name for %q = %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestClipboardFilesOnlyPreservesConflictsAndBoundary(t *testing.T) {
 	a := newApiTestApp(t)
 	root, sourceDir := t.TempDir(), t.TempDir()
@@ -78,5 +92,134 @@ func TestCopyDroppedDirectoryResolvesParentAliasesBeforeSelfCheck(t *testing.T) 
 	data, err := os.ReadFile(filepath.Join(root, "destination", "source", "file.txt"))
 	if err != nil || string(data) != "contents" {
 		t.Fatalf("copied data changed: %q %v", data, err)
+	}
+}
+
+func TestExplorerMoveGuardsAndConflicts(t *testing.T) {
+	a := newApiTestApp(t)
+	root := t.TempDir()
+	for _, name := range []string{"src/sub", "dest"} {
+		if err := os.MkdirAll(filepath.Join(root, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{".", "../outside", root} {
+		if _, err := a.PrepareExplorerCut(root, name); err == nil {
+			t.Fatalf("allowed %q", name)
+		}
+	}
+	dir, err := a.PrepareExplorerCut(root, "src")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"../outside", "src", "src/sub", root} {
+		if _, err := a.MoveExplorerEntry(dir, target, nil); err == nil {
+			t.Fatalf("accepted %q", target)
+		}
+	}
+	if got, err := a.MoveExplorerEntry(dir, "", nil); err != nil || got != "src" {
+		t.Fatalf("same parent: %q %v", got, err)
+	}
+	write := func(rel, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, rel), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/a.txt", "original")
+	write("dest/a.txt", "existing")
+	cut, err := a.PrepareExplorerCut(root, "src/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := renameExplorerExclusive(filepath.Join(root, "src/a.txt"), filepath.Join(root, "dest/a.txt")); err == nil {
+		t.Fatal("overwrote destination")
+	}
+	if _, err := a.MoveExplorerEntry(cut, "dest", []string{"dest/a (2).txt"}); err == nil {
+		t.Fatal("replaced open buffer")
+	}
+	if got, err := a.MoveExplorerEntry(cut, "dest", nil); err != nil || got != "dest/a (2).txt" {
+		t.Fatalf("move: %q %v", got, err)
+	}
+	write("src/a.txt", "replacement")
+	if _, err := a.MoveExplorerEntry(cut, "dest", nil); err == nil {
+		t.Fatal("moved replacement")
+	}
+	for name, want := range map[string]string{"dest/a.txt": "existing", "dest/a (2).txt": "original", "src/a.txt": "replacement"} {
+		if got, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(got) != want {
+			t.Fatalf("%s: %q %v", name, got, err)
+		}
+	}
+}
+
+func TestRenamePathRefusesAnotherEntryForSameFile(t *testing.T) {
+	a := newApiTestApp(t)
+	for _, tc := range []struct {
+		name string
+		link func(string, string) error
+	}{
+		{"symbolic", os.Symlink},
+		{"hard", os.Link},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			source := filepath.Join(root, "original.txt")
+			alias := filepath.Join(root, "alias.txt")
+			if err := os.WriteFile(source, []byte("keep"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.link(source, alias); err != nil {
+				t.Skipf("links unavailable: %v", err)
+			}
+			cfg := ConfigState{Workspace: root}
+			got, err := a.renamePathWithConfig(cfg, RenamePathRequest{Path: "original.txt", NewName: "alias.txt"})
+			if err == nil || toolErrorCode(err) != "E_EXISTS" {
+				t.Fatalf("rename onto a different existing entry = %q, %v; want E_EXISTS", got, err)
+			}
+			for _, p := range []string{source, alias} {
+				if data, err := os.ReadFile(p); err != nil || string(data) != "keep" {
+					t.Fatalf("%s changed: %q, %v", p, data, err)
+				}
+			}
+		})
+	}
+}
+
+func TestExplorerUsesExactSelectedPaths(t *testing.T) {
+	a := newApiTestApp(t)
+	root, incoming := t.TempDir(), t.TempDir()
+	for _, name := range []string{"docs", " docs"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name, "note.txt"), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	renamed, err := a.RenamePath(RenamePathRequest{Workspace: root, Path: " docs/note.txt", NewName: "new.txt"})
+	if err != nil || renamed != " docs/new.txt" {
+		t.Errorf("rename selected the wrong entry: %q, %v", renamed, err)
+	}
+	for rel, want := range map[string]string{"docs/note.txt": "docs", " docs/new.txt": " docs"} {
+		if got, err := os.ReadFile(filepath.Join(root, rel)); err != nil || string(got) != want {
+			t.Errorf("%q = %q, %v", rel, got, err)
+		}
+	}
+
+	// A non-breaking space is a valid filename suffix even on Windows.
+	source := filepath.Join(incoming, "report.txt")
+	for _, suffix := range []string{"", "\u00a0"} {
+		if err := os.WriteFile(source+suffix, []byte("report"+suffix), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := a.CopyFilesIntoWorkspace(CopyFilesIntoWorkspaceRequest{
+		Workspace: root, TargetDir: " docs", Sources: []string{source + "\u00a0"},
+	})
+	if err != nil || len(result.Copied) != 1 || result.Copied[0] != " docs/report.txt\u00a0" {
+		t.Fatalf("copy selected a different file or destination: %+v, %v", result, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, result.Copied[0])); err != nil || string(got) != "report\u00a0" {
+		t.Fatalf("copied %q, %v", got, err)
 	}
 }

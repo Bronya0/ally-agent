@@ -117,7 +117,8 @@ func resolveGitBashPath(configured string) string {
 }
 
 func resolveConfigLoadPath(configPath string) (string, error) {
-	if _, err := os.Stat(configPath); err == nil {
+	// A dangling link is not a new install. Keep it for when its target returns.
+	if _, err := os.Lstat(configPath); err == nil {
 		return configPath, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
@@ -131,14 +132,15 @@ func readConfigFile(path string) (ConfigState, error) {
 		return ConfigState{}, err
 	}
 	loaded := defaultConfigState()
-	if err := json.Unmarshal(data, &loaded); err != nil {
+	if err := json.Unmarshal(bytesTrimUTF8BOM(data), &loaded); err != nil {
 		return ConfigState{}, err
 	}
 	loaded.ToolConcurrency = clampToolConcurrency(loaded.ToolConcurrency)
 	return loaded, nil
 }
 
-// handleUnreadableConfig decides what to do with a config that failed to load.
+// handleUnreadableConfig returns an error if the original is still in place
+// and must not be overwritten by a subsequent save based on fallback defaults.
 // Only content that cannot parse is moved aside — leaving a corrupt file in place
 // meant the next save overwrote it with defaults, so the user's settings were gone
 // for good. A transient read error (EACCES, EMFILE) says nothing about the
@@ -147,17 +149,18 @@ func readConfigFile(path string) (ConfigState, error) {
 // deliberately returns a single opaque error. Deliberately package-level and
 // lock-free: ensureInitialized holds a.mu here, so logAppError (which takes a.mu)
 // would self-deadlock.
-func handleUnreadableConfig(path string, cause error) {
-	if data, err := os.ReadFile(path); err != nil || json.Unmarshal(data, new(ConfigState)) == nil {
+func handleUnreadableConfig(path string, cause error) error {
+	if data, err := os.ReadFile(path); err != nil || json.Unmarshal(bytesTrimUTF8BOM(data), new(ConfigState)) == nil {
 		log.Printf("config file could not be read; leaving it in place: path=%s err=%v cause=%v", path, err, cause)
-		return
+		return cause
 	}
 	quarantined := fmt.Sprintf("%s.corrupt-%d", path, time.Now().UnixNano())
 	if err := os.Rename(path, quarantined); err != nil {
 		log.Printf("config file is invalid and could not be moved aside: path=%s err=%v cause=%v", path, err, cause)
-		return
+		return err
 	}
 	log.Printf("config file is invalid; moved aside: path=%s quarantined=%s cause=%v", path, quarantined, cause)
+	return nil
 }
 
 func appDataDir() string {
@@ -267,6 +270,10 @@ func (a *App) commitConfig(mutate func(*ConfigState) error) error {
 	a.configWriteMu.Lock()
 	defer a.configWriteMu.Unlock()
 	a.mu.Lock()
+	if err := a.configLoadErr; err != nil {
+		a.mu.Unlock()
+		return fmt.Errorf("settings were not loaded; restore access to config.json and restart Ally before saving: %w", err)
+	}
 	cfg := cloneConfig(a.config)
 	path := a.configPath
 	a.mu.Unlock()
@@ -326,6 +333,11 @@ func sanitizeHiddenModes(modes []string) []string {
 func mergeConfig(base, overlay ConfigState) ConfigState {
 	base = cloneConfig(base)
 	overlay = cloneConfig(overlay)
+	// 桌面会话携带完整模型快照，空字段也属于当前来源。
+	if overlay.Model != "" && overlay.LastUsedModel != nil {
+		stripModelFields(&base)
+		base.LastUsedModel = overlay.LastUsedModel
+	}
 	// Explicit API-key snapshots must clear a previously active OAuth identity.
 	if overlay.AuthType != "" || overlay.Model != "" {
 		base.AuthType = overlay.AuthType
@@ -843,16 +855,42 @@ func (a *App) effectiveConfig(overlay ConfigState) ConfigState {
 
 // ── 最近使用模型（models[] 里的一条）─────────────────────────
 
-// ModelIdentity 记录 providerName + model id；OAuth 模型另按账号区分，
-// 不复制连接字段与密钥（否则又是第二份会漂移的模型配置）。
+// ModelIdentity 记录模型来源：providerName + model id，OAuth 模型另按账号区分，
+// 其余按 baseUrl 区分同分组下的不同来源。不复制连接字段与密钥（否则又是第二份
+// 会漂移的模型配置）。
 type ModelIdentity struct {
 	ProviderName   string `json:"providerName,omitempty"`
 	Model          string `json:"model"`
 	OAuthAccountID string `json:"oauthAccountId,omitempty"`
+	BaseURL        string `json:"baseUrl,omitempty"`
 }
 
+// normalizeIdentityBaseURL 让同一地址的写法差异（首尾空格、末尾斜杠）不产生
+// 第二个来源；空值仍表示未设置（按协议取默认地址）。
+func normalizeIdentityBaseURL(value string) string {
+	value = strings.TrimSpace(value)
+	// 只折叠协议和主机名。保留路径转义、查询参数及用户信息的大小写。
+	end := len(value)
+	if i := strings.IndexAny(value, "?#"); i >= 0 {
+		end = i
+	}
+	base := strings.TrimRight(value[:end], "/")
+	if scheme, rest, ok := strings.Cut(base, "://"); ok {
+		authority, _, _ := strings.Cut(rest, "/")
+		hostStart := strings.LastIndexByte(authority, '@') + 1
+		host := authority[hostStart:]
+		if lowerScheme, lowerHost := strings.ToLower(scheme), strings.ToLower(host); lowerScheme != scheme || lowerHost != host {
+			base = lowerScheme + "://" + authority[:hostStart] + lowerHost + rest[len(authority):]
+		}
+	}
+	return base + value[end:]
+}
+
+// Identity returns the same source identity used by the model registry.
+func (m ModelConfig) Identity() ModelIdentity { return identityOfModel(m) }
+
 func identityOfModel(m ModelConfig) ModelIdentity {
-	return ModelIdentity{ProviderName: strings.TrimSpace(m.ProviderName), Model: strings.TrimSpace(m.Model), OAuthAccountID: m.OAuthAccountID}
+	return ModelIdentity{ProviderName: strings.TrimSpace(m.ProviderName), Model: strings.TrimSpace(m.Model), OAuthAccountID: m.OAuthAccountID, BaseURL: normalizeIdentityBaseURL(m.BaseURL)}
 }
 
 // migrateLegacyModelFields 把旧版 config.json 的顶层模型字段收敛成新形状：先按身份
@@ -865,7 +903,7 @@ func identityOfModel(m ModelConfig) ModelIdentity {
 // 第二份，也没有备份）。没有密钥时不物化：旧版的顶层字段当年只有配上密钥才跑得
 // 通（发送会报缺 key），凭一份空密钥凭空多出一条 preset 只会污染模型列表。
 func migrateLegacyModelFields(cfg *ConfigState, legacy ConfigState) {
-	identity := ModelIdentity{ProviderName: legacy.ProviderName, Model: legacy.Model}
+	identity := ModelIdentity{ProviderName: legacy.ProviderName, Model: legacy.Model, BaseURL: normalizeIdentityBaseURL(legacy.BaseURL)}
 	if strings.TrimSpace(identity.Model) == "" {
 		return
 	}
@@ -907,8 +945,31 @@ func modelEntryFromLegacyFields(legacy ConfigState) ModelConfig {
 	return entry
 }
 
+func (a ModelIdentity) Equal(b ModelIdentity) bool { return sameModelIdentity(a, b) }
+
 func sameModelIdentity(a, b ModelIdentity) bool {
+	if !sameModelSource(a, b) {
+		return false
+	}
+	// OAuth 模型按账号区分，地址固定由协议决定；旧身份不带 baseUrl 也应命中。
+	if a.OAuthAccountID != "" || b.OAuthAccountID != "" {
+		return true
+	}
+	return normalizeIdentityBaseURL(a.BaseURL) == normalizeIdentityBaseURL(b.BaseURL)
+}
+
+// sameModelSource 比较加入 baseUrl 之前的身份字段。历史落盘的最近使用、
+// 子代理选择和旧任务只带这三项，回退匹配沿用它们。
+func sameModelSource(a, b ModelIdentity) bool {
 	return strings.EqualFold(strings.TrimSpace(a.ProviderName), strings.TrimSpace(b.ProviderName)) && strings.EqualFold(strings.TrimSpace(a.Model), strings.TrimSpace(b.Model)) && a.OAuthAccountID == b.OAuthAccountID
+}
+
+// legacyModelIDIdentity 固定旧版身份 JSON 的字段，老条目的 modelId 由它哈希
+// 得到；baseUrl 加入身份后不能改变已经算出来的 ID。
+type legacyModelIDIdentity struct {
+	ProviderName   string `json:"providerName,omitempty"`
+	Model          string `json:"model"`
+	OAuthAccountID string `json:"oauthAccountId,omitempty"`
 }
 
 // Legacy presets need the same ID even across read-only restarts before the
@@ -917,13 +978,36 @@ func presetID(m ModelConfig) string {
 	if m.ModelID != "" || m.Model == "" {
 		return m.ModelID
 	}
-	data, _ := json.Marshal(identityOfModel(m))
+	data, _ := json.Marshal(legacyModelIDIdentity{ProviderName: strings.TrimSpace(m.ProviderName), Model: strings.TrimSpace(m.Model), OAuthAccountID: m.OAuthAccountID})
 	sum := sha256.Sum256(data)
 	return fmt.Sprintf("m_%x", sum[:12])
 }
 
+// Duplicate legacy IDs need a stable replacement before any write-back. Keep
+// the original ID for the first entry; later ones can include source identity.
+func duplicatePresetID(base string, identity ModelIdentity, sequence int) string {
+	data, _ := json.Marshal(struct {
+		Base     string
+		Identity ModelIdentity
+		Sequence int
+	}{base, identity, sequence})
+	sum := sha256.Sum256(data)
+	return fmt.Sprintf("m_%x", sum[:12])
+}
+
+// Resolve the preset before a protocol default replaces its empty address.
+func (cfg *ConfigState) fillDefaultModelURL() {
+	if strings.TrimSpace(cfg.BaseURL) == "" {
+		cfg.defaultURLPresetID = activePresetID(*cfg)
+		cfg.BaseURL = defaultBaseURLForAPIFormat(cfg.APIFormat)
+	}
+}
+
 func activePresetID(cfg ConfigState) string {
-	identity := ModelIdentity{ProviderName: cfg.ProviderName, Model: cfg.Model, OAuthAccountID: cfg.OAuthAccountID}
+	if cfg.defaultURLPresetID != "" {
+		return cfg.defaultURLPresetID
+	}
+	identity := ModelIdentity{ProviderName: cfg.ProviderName, Model: cfg.Model, OAuthAccountID: cfg.OAuthAccountID, BaseURL: cfg.BaseURL}
 	if i := exactModelIndex(cfg.Models, identity); i >= 0 {
 		return presetID(cfg.Models[i])
 	}
@@ -945,23 +1029,38 @@ func appendModelEntry(cfg *ConfigState, model ModelConfig) string {
 	return model.ModelID
 }
 
+// identityPointsToModel 判断一份落盘身份是否指向 models[index]：完整身份精确
+// 比较；旧数据没有 baseUrl 时，只有三字段唯一命中该条目才算。
+func identityPointsToModel(models []ModelConfig, id ModelIdentity, index int) bool {
+	if index < 0 || index >= len(models) {
+		return false
+	}
+	if sameModelIdentity(id, identityOfModel(models[index])) {
+		return true
+	}
+	if normalizeIdentityBaseURL(id.BaseURL) != "" {
+		return false
+	}
+	legacy, ambiguous := legacyModelIndex(models, id)
+	return !ambiguous && legacy == index
+}
+
 // replaceModelEntry keeps the saved subagent override attached to the entry
 // through identity changes in either the native editor or the API.
 func replaceModelEntry(cfg *ConfigState, index int, model ModelConfig) {
-	previous := identityOfModel(cfg.Models[index])
-	model.ModelID = presetID(cfg.Models[index])
-	cfg.Models[index] = model
-	if selection := cfg.LastSubagentModel; selection != nil && sameModelIdentity(selection.Model, previous) {
+	previous := cfg.Models[index]
+	model.ModelID = presetID(previous)
+	if selection := cfg.LastSubagentModel; selection != nil && identityPointsToModel(cfg.Models, selection.Model, index) {
 		selection.Model = identityOfModel(model)
 	}
+	cfg.Models[index] = model
 }
 
 func removeModelEntry(cfg *ConfigState, index int) {
-	id := identityOfModel(cfg.Models[index])
-	if cfg.LastUsedModel != nil && sameModelIdentity(*cfg.LastUsedModel, id) {
+	if cfg.LastUsedModel != nil && identityPointsToModel(cfg.Models, *cfg.LastUsedModel, index) {
 		cfg.LastUsedModel = nil
 	}
-	if choice := cfg.LastSubagentModel; choice != nil && sameModelIdentity(choice.Model, id) {
+	if choice := cfg.LastSubagentModel; choice != nil && identityPointsToModel(cfg.Models, choice.Model, index) {
 		cfg.LastSubagentModel = nil
 	}
 	cfg.Models = append(cfg.Models[:index], cfg.Models[index+1:]...)
@@ -976,6 +1075,38 @@ func exactModelIndex(models []ModelConfig, id ModelIdentity) int {
 	return -1
 }
 
+// legacyModelIndex 按旧三字段身份（providerName + model + OAuth 账号）定位。
+// 只有唯一命中才返回条目；同身份已有多个来源时 ambiguous 为 true，不猜。
+func legacyModelIndex(models []ModelConfig, id ModelIdentity) (index int, ambiguous bool) {
+	index = -1
+	for i := range models {
+		if !sameModelSource(identityOfModel(models[i]), id) {
+			continue
+		}
+		if index >= 0 {
+			return -1, true
+		}
+		index = i
+	}
+	return index, false
+}
+
+// storedModelIndex 定位落盘时记录的身份：先按完整身份（含 baseUrl）匹配，
+// 旧数据没有 baseUrl 时按三字段唯一回退。找不到或有歧义返回 -1。
+func storedModelIndex(models []ModelConfig, id ModelIdentity) int {
+	if index := exactModelIndex(models, id); index >= 0 {
+		return index
+	}
+	if normalizeIdentityBaseURL(id.BaseURL) != "" {
+		return -1
+	}
+	index, ambiguous := legacyModelIndex(models, id)
+	if ambiguous {
+		return -1
+	}
+	return index
+}
+
 // modelIndexByIdentity 按身份定位 models[] 里的一条：先 provider + model 全匹配
 // （不区分大小写、忽略首尾空格），失败再退一步只按 model id 匹配——用户改了
 // provider 标签不该让"最近使用"失效。找不到返回 -1。
@@ -985,11 +1116,19 @@ func modelIndexByIdentity(models []ModelConfig, id ModelIdentity) int {
 	if index := exactModelIndex(models, id); index >= 0 {
 		return index
 	}
+	if normalizeIdentityBaseURL(id.BaseURL) == "" {
+		if index, ambiguous := legacyModelIndex(models, id); ambiguous {
+			return -1
+		} else if index >= 0 {
+			return index
+		}
+	}
 	model := strings.TrimSpace(id.Model)
 	if model == "" {
 		return -1
 	}
 	provider := strings.TrimSpace(id.ProviderName)
+	baseURL := normalizeIdentityBaseURL(id.BaseURL)
 	fallback := -1
 	for i := range models {
 		if id.OAuthAccountID != "" && models[i].OAuthAccountID != id.OAuthAccountID {
@@ -999,15 +1138,18 @@ func modelIndexByIdentity(models []ModelConfig, id ModelIdentity) int {
 		if id.OAuthAccountID == "" && strings.HasPrefix(provider, "ChatGPT · ") && models[i].OAuthAccountID != strings.TrimPrefix(provider, "ChatGPT · ") {
 			continue
 		}
+		if baseURL != "" && normalizeIdentityBaseURL(models[i].BaseURL) != baseURL {
+			continue
+		}
 		if !strings.EqualFold(strings.TrimSpace(models[i].Model), model) {
 			continue
 		}
-		if provider == "" || strings.EqualFold(strings.TrimSpace(models[i].ProviderName), provider) {
-			return i
+		// A renamed provider may fall back only to a unique source. The same
+		// model name can now occur at multiple endpoints (or providers).
+		if fallback >= 0 {
+			return -1
 		}
-		if fallback < 0 {
-			fallback = i
-		}
+		fallback = i
 	}
 	return fallback
 }
@@ -1023,9 +1165,19 @@ func normalizeModelIdentity(models []ModelConfig, id ModelIdentity) *ModelIdenti
 	return &identity
 }
 
+// WithChatModel builds a complete session snapshot, including empty fields.
+func (cfg ConfigState) WithChatModel(m ModelConfig) ConfigState {
+	stripModelFields(&cfg)
+	applyModelEntry(&cfg, m)
+	id := identityOfModel(m)
+	cfg.LastUsedModel = &id
+	return cfg
+}
+
 // applyModelEntry 把一条模型配置展开到请求级模型字段上。SwitchModel 与
 // expandLastUsedModel 共用这一处，避免两处各列一份字段表而漂移。
 func applyModelEntry(cfg *ConfigState, m ModelConfig) {
+	cfg.defaultURLPresetID = ""
 	syncModelAPIKeyFields(&m)
 	cfg.AuthType = m.AuthType
 	cfg.OAuthAccountID = m.OAuthAccountID
@@ -1080,6 +1232,7 @@ func expandLastUsedModel(cfg ConfigState) ConfigState {
 // stripModelFields 清空请求级模型字段：保证它们既不进 config.json，也不留在
 // a.config 里（单一来源是 models[] + lastUsedModel）。
 func stripModelFields(cfg *ConfigState) {
+	cfg.defaultURLPresetID = ""
 	cfg.AuthType = ""
 	cfg.OAuthAccountID = ""
 	cfg.ProviderName = ""
@@ -1120,8 +1273,7 @@ func (a *App) configForWorkspace(workspace string) (ConfigState, error) {
 		return ConfigState{}, err
 	}
 	cfg := a.effectiveConfig(ConfigState{})
-	workspace = strings.TrimSpace(workspace)
-	if workspace == "" {
+	if strings.TrimSpace(workspace) == "" {
 		return cfg, nil
 	}
 	root, err := pathutil.RootFromConfig(workspace)

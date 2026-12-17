@@ -134,7 +134,7 @@ func ReadTextTail(path string) ([]byte, int64, error) {
 // Results must decode to the exact canonical text bytes used for read/edit.
 // In particular, a BOM-less UTF-16 edit may lose the cues needed to recognize it.
 func EncodeLike(original []byte, text string) ([]byte, error) {
-	decoded, err := DecodeTextBytes(original)
+	decoded, err := decodeTextBytes(original, true)
 	if err != nil {
 		return nil, err
 	}
@@ -191,6 +191,10 @@ func EncodeLike(original []byte, text string) ([]byte, error) {
 //     odd UTF-16 byte length, or decodes to content that is not text-like
 //   - E_NOT_UTF8: data is not valid UTF-8 after decoding
 func DecodeTextBytes(data []byte) ([]byte, error) {
+	return decodeTextBytes(data, false)
+}
+
+func decodeTextBytes(data []byte, forEdit bool) ([]byte, error) {
 	if len(data) >= 4 {
 		if data[0] == 0xFF && data[1] == 0xFE && data[2] == 0x00 && data[3] == 0x00 {
 			return nil, toolerrors.New("E_BINARY_FILE", errors.New("UTF-32 files are not supported"))
@@ -201,14 +205,14 @@ func DecodeTextBytes(data []byte) ([]byte, error) {
 	}
 	if len(data) >= 2 {
 		if data[0] == 0xFF && data[1] == 0xFE {
-			return decodeUTF16(data[2:], true)
+			return decodeUTF16(data[2:], true, forEdit)
 		}
 		if data[0] == 0xFE && data[1] == 0xFF {
-			return decodeUTF16(data[2:], false)
+			return decodeUTF16(data[2:], false, forEdit)
 		}
 	}
 	if le, be, hasNUL := probeUTF16(data); le || be {
-		return decodeUTF16(data, le)
+		return decodeUTF16(data, le, forEdit)
 	} else if hasNUL {
 		return nil, toolerrors.New("E_BINARY_FILE", errors.New("binary file is not supported; read handles text and images (jpg, png, gif, webp) only — use command (file, xxd) for other binaries"))
 	}
@@ -264,7 +268,7 @@ func probeUTF16(data []byte) (le, be, hasNUL bool) {
 // dropping a byte. Unpaired surrogates decode as U+FFFD. The decoded result
 // must still look like text: binary whose 16-bit pairs happen to skew NULs
 // (e.g. PCM samples) otherwise slips past the post-decode NUL guard.
-func decodeUTF16(data []byte, littleEndian bool) ([]byte, error) {
+func decodeUTF16(data []byte, littleEndian, forEdit bool) ([]byte, error) {
 	if len(data)%2 != 0 {
 		return nil, toolerrors.New("E_BINARY_FILE", errors.New("malformed UTF-16: odd byte length"))
 	}
@@ -277,6 +281,19 @@ func decodeUTF16(data []byte, littleEndian bool) ([]byte, error) {
 		}
 	}
 	decoded := string(utf16.Decode(units))
+	// Keep lossy previews readable, but never turn an unrelated edit into
+	// a silent rewrite of malformed UTF-16. A literal U+FFFD is valid.
+	if forEdit && strings.ContainsRune(decoded, utf8.RuneError) {
+		for i := 0; i < len(units); i++ {
+			if !utf16.IsSurrogate(rune(units[i])) {
+				continue
+			}
+			if i+1 == len(units) || utf16.DecodeRune(rune(units[i]), rune(units[i+1])) == utf8.RuneError {
+				return nil, toolerrors.New("E_EDIT_ENCODING", errors.New("source contains unpaired UTF-16 surrogates; repair the encoding before editing. Nothing was written"))
+			}
+			i++
+		}
+	}
 	if !plausibleText(decoded) {
 		return nil, toolerrors.New("E_BINARY_FILE", errors.New("decoded content is not text"))
 	}

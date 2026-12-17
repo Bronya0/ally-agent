@@ -218,6 +218,42 @@ func TestMcpDiscoveryProgressShrinksAndShutdownWakesWaiter(t *testing.T) {
 	}
 }
 
+func TestMcpDiscoveryWakesWhenQueuedServerRemoved(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "mcp.json")
+	m := NewMcpManager(root, nil)
+	m.configPaths = []string{path}
+	// Hold the dial before it can publish its handle. No server is started.
+	defer m.lockServerDial("queued")()
+	defer m.Shutdown()
+	if err := m.StartAll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	save := func(raw string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.ReconcileConfigs(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(`{"mcpServers":{"queued":{"command":"unused"}}}`)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	waited := false
+	err := m.waitForDiscovery(ctx, func(names []string) {
+		if strings.Join(names, ",") != "queued" {
+			t.Fatalf("unexpected pending servers: %v", names)
+		}
+		waited = true
+		save(`{"mcpServers":{}}`)
+	})
+	if !waited || err != nil {
+		t.Fatalf("removing the queued server did not release discovery: waited=%t err=%v", waited, err)
+	}
+}
+
 func TestMcpReloadFailureRetainsLiveServersAndSnapshot(t *testing.T) {
 	t.Parallel()
 	a := newApiTestApp(t)

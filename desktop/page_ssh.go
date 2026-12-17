@@ -79,6 +79,14 @@ func (a *desktop) sshNodeList(selected string) {
 	})
 }
 
+func sshNodeMatches(node backend.SSHServerNode, query string) bool {
+	if query == "" {
+		return true
+	}
+	fields := node.Alias + " " + node.Host + " " + node.Username + " " + node.Description + " " + node.Group
+	return strings.Contains(strings.ToLower(fields), query)
+}
+
 func (a *desktop) sshResults(groups []string, active, search string) {
 	query := strings.ToLower(strings.TrimSpace(search))
 	shown := 0
@@ -87,11 +95,8 @@ func (a *desktop) sshResults(groups []string, active, search string) {
 		if len(groups) > 1 && sshGroupName(node.Group) != active {
 			continue
 		}
-		if query != "" {
-			haystack := strings.ToLower(node.Alias + " " + node.Host + " " + node.Username + " " + node.Description + " " + node.Group)
-			if !strings.Contains(haystack, query) {
-				continue
-			}
+		if !sshNodeMatches(node, query) {
+			continue
 		}
 		shown++
 		node := node
@@ -416,21 +421,20 @@ func (a *desktop) saveSSHNode() {
 	if d.RiskLevel == "" {
 		d.RiskLevel = "low"
 	}
+	submitted := a.sshF.editorSnapshot()
 	a.sshF.Busy.Set(true)
 	go func() {
-		err := a.core.SaveSSHServer(d)
+		saved, err := a.core.SaveSSHServerSnapshot(d)
 		a.win.Update(func() {
 			a.sshF.Busy.Set(false)
 			if err != nil {
 				a.notifyError(err.Error())
 				return
 			}
-			a.sshF.EditorOpen.Set(false)
-			a.touchUI("ssh-editor")
-			a.sshF.CloneMode = false
-			a.sshF.CloneSource = ""
-			a.sshF.GroupName.Set(sshGroupName(d.Group))
-			a.touchUI("ssh-nodes")
+			if a.sshF.applySavedEditor(submitted, saved) {
+				a.touchUI("ssh-editor")
+				a.touchUI("ssh-nodes")
+			}
 			a.notifySuccess(locales.Text("服务器配置已保存"))
 		})
 	}()
@@ -464,15 +468,50 @@ func (a *desktop) testSSHForm() {
 	go func() {
 		result := a.core.TestSSHServer(node)
 		a.win.Update(func() {
-			if a.sshF.EditorTestSeq != seq {
-				return
-			}
-			a.sshF.EditorTestBusy.Set(false)
-			if a.sshF.EditorOpen.Peek() {
+			if a.sshF.finishEditorTest(seq, node) {
 				a.notifySSHTestResult(result)
 			}
 		})
 	}()
+}
+
+type sshEditorSnapshot struct {
+	seq   uint64
+	node  backend.SSHServerNode
+	port  float64
+	group string
+}
+
+func (f *sshForm) editorSnapshot() sshEditorSnapshot {
+	return sshEditorSnapshot{seq: f.EditorTestSeq, node: f.Draft, port: f.Port, group: f.GroupInput}
+}
+
+// An old save may refresh the stored inventory, but must not close a newer draft.
+func (f *sshForm) applySavedEditor(submitted sshEditorSnapshot, saved backend.SSHServerNode) bool {
+	if !f.EditorOpen.Peek() || f.EditorTestSeq != submitted.seq {
+		return false
+	}
+	if f.editorSnapshot() != submitted {
+		// Continue editing the same saved node, not a second new node.
+		f.EditingID = saved.ID
+		f.Draft.ID = saved.ID
+		f.Draft.CreatedAtMS = saved.CreatedAtMS
+		return false
+	}
+	f.EditorOpen.Set(false)
+	f.CloneMode = false
+	f.CloneSource = ""
+	f.GroupName.Set(sshGroupName(saved.Group))
+	return true
+}
+
+func (f *sshForm) finishEditorTest(seq uint64, tested backend.SSHServerNode) bool {
+	if f.EditorTestSeq != seq {
+		return false
+	}
+	f.EditorTestBusy.Set(false)
+	current, ok := sshTestDraft(f.Draft, f.Port)
+	return f.EditorOpen.Peek() && ok && current == tested
 }
 
 func sshTestDraft(node backend.SSHServerNode, port float64) (backend.SSHServerNode, bool) {
@@ -706,71 +745,61 @@ func (a *desktop) sshAuthResults(search string, onlyAllowed bool) {
 		}
 		return fmt.Sprintf(locales.Text("已授权 %d 台"), count)
 	}).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
-	groups := []string{}
-	seen := map[string]bool{}
-	for _, node := range a.sshServers {
+	servers := a.sshServers
+	var groups []string
+	matches := make(map[string][]int)
+	for i, node := range servers {
 		if onlyAllowed && !a.sshF.AuthDraft[node.ID] {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(node.Alias+" "+node.Host+" "+node.Username+" "+node.Description+" "+node.Group), query) {
+		if !sshNodeMatches(node, query) {
 			continue
 		}
-		group := strings.TrimSpace(node.Group)
-		if group == "" {
-			group = sshUngrouped
-		}
-		if !seen[group] {
-			seen[group] = true
+		group := sshGroupName(node.Group)
+		if len(matches[group]) == 0 {
 			groups = append(groups, group)
 		}
+		matches[group] = append(matches[group], i)
 	}
 	sort.Strings(groups)
-	if len(groups) > 0 {
-		// Pin the selected group before drawing the strip: the strip
-		// must sit above the list exactly like MCP's, never between
-		// the note lines, or its height shifts with the selection.
-		index := 0
+	if len(groups) == 0 {
+		switch {
+		case len(a.sshServers) == 0:
+			emptyState(locales.Text("暂无配置的 SSH 服务器"), locales.Text("先在 SSH 页面添加服务器。"), a.secondaryInk())
+		case onlyAllowed && query == "":
+			emptyState(locales.Text("暂无已授权的服务器"), "", a.secondaryInk())
+		default:
+			emptyState(locales.Text("无匹配结果"), "", a.secondaryInk())
+		}
+		return
+	}
+	// Pin the selected group before drawing the strip: the strip
+	// must sit above the list exactly like MCP's, never between
+	// the note lines, or its height shifts with the selection.
+	index := 0
+	for i, group := range groups {
+		if group == a.sshF.AuthGroup {
+			index = i
+			break
+		}
+	}
+	a.sshF.AuthGroup = groups[index]
+	a.scrollTabs("ssh-auth-groups", &index, func() {
 		for i, group := range groups {
-			if group == a.sshF.AuthGroup {
-				index = i
-				break
+			if i == index {
+				a.sshF.AuthGroup = group
 			}
 		}
-		a.sshF.AuthGroup = groups[index]
-		a.scrollTabs("ssh-auth-groups", &index, func() {
-			for i, group := range groups {
-				if i == index {
-					a.sshF.AuthGroup = group
-				}
-			}
-			a.touchUI("ssh-auth-results")
-		}, groups...)
-	}
+		a.touchUI("ssh-auth-results")
+	}, groups...)
 	// The tab strip and its list stay outside the scroller: only the rows
 	// scroll (main caps .ssh-auth-scroll at 52vh). The list gets a fixed
 	// height so switching tabs never moves the tab strip.
 	ui.ScrollView().Style(s.MaxHeight(380)).Children(func() {
 		ui.Column().Style(s.Gap(1)).Children(func() {
-
-			for _, node := range a.sshServers {
-				node := node
-				group := strings.TrimSpace(node.Group)
-				if group == "" {
-					group = sshUngrouped
-				}
-				if len(groups) > 1 && group != a.sshF.AuthGroup {
-					continue
-				}
+			for _, i := range matches[a.sshF.AuthGroup] {
+				node := servers[i]
 				checked := a.sshF.AuthDraft[node.ID]
-				if onlyAllowed && !checked {
-					continue
-				}
-				if query != "" {
-					haystack := strings.ToLower(node.Alias + " " + node.Host + " " + node.Username + " " + node.Description + " " + node.Group)
-					if !strings.Contains(haystack, query) {
-						continue
-					}
-				}
 				row := ui.Row().Key("ssh-auth-"+node.ID).Style(s.Height(28), s.Padding(0, padRow), s.Gap(gapField), s.Align(s.Center), s.Radius(radiusSmall))
 
 				row.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
@@ -800,9 +829,6 @@ func (a *desktop) sshAuthResults(search string, onlyAllowed bool) {
 			}
 		})
 	})
-	if len(a.sshServers) == 0 {
-		emptyState(locales.Text("暂无配置的 SSH 服务器"), locales.Text("先在 SSH 页面添加服务器。"), a.secondaryInk())
-	}
 }
 
 func (a *desktop) commitSSHAuth(workspace string) {

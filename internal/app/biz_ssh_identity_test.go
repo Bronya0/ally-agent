@@ -24,6 +24,31 @@ func newSSHIdentityTestApp(t *testing.T) *App {
 	return a
 }
 
+func TestSSHSaveFailureDiscardsStagedInventory(t *testing.T) {
+	a := newSSHIdentityTestApp(t)
+	dir := t.TempDir()
+	a.configPath = filepath.Join(dir, "config.json")
+	// A directory at the destination lets staging succeed but prevents rename.
+	path := a.sshClustersFilePath()
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	node := SSHServerNode{Alias: "dev", Host: "example.invalid", Username: "user", Description: "test"}
+	if err := a.SaveSSHServer(node); err == nil {
+		t.Fatal("expected inventory commit to fail")
+	}
+	if _, ok := a.GetSSHServer(node.Alias); ok {
+		t.Fatal("failed save changed the inventory")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(path) || !entries[0].IsDir() {
+		t.Fatalf("failed save changed destination or left staged inventory: %v", entries)
+	}
+}
+
 func TestSSHGrantSaveFailureKeepsPreviousAuthorization(t *testing.T) {
 	a := newSSHIdentityTestApp(t)
 	if err := a.SaveSSHServer(SSHServerNode{Alias: "dev", Host: "example.invalid", Username: "user", Description: "test"}); err != nil {

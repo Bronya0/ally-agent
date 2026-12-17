@@ -4,8 +4,11 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strconv"
 	"strings"
 
+	"ally-dev/locales"
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -60,40 +63,90 @@ func encodeFastCompactHistory(entries []fastCompactEntry) openai.ChatCompletionM
 	return openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: fastCompactHistoryMarker + string(data)}
 }
 
+// The UI records the original question, while buildAttachmentTextContext
+// appends a manifest and optionally the entire file. Match only the visible
+// question, never a substring from a file. Require the first metadata row.
+func splitHistoryAttachments(content string) (prompt, firstName string) {
+	const first = attachmentContextHeader + "1. "
+	rest, onlyFiles := strings.CutPrefix(content, first)
+	if !onlyFiles {
+		var ok bool
+		prompt, rest, ok = strings.Cut(content, "\n\n"+first)
+		if !ok {
+			return content, ""
+		}
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	meta, _, ok := strings.Cut(line, " bytes): ")
+	start, comma := strings.LastIndex(meta, " ("), strings.LastIndex(meta, ", ")
+	if !ok || start <= 0 || comma <= start+2 {
+		return content, ""
+	}
+	if _, err := strconv.ParseUint(meta[comma+2:], 10, 64); err != nil {
+		return content, ""
+	}
+	return prompt, meta[:start]
+}
+
 // User deletion addresses the visible transcript, including original questions
 // inside a compacted reference record. Never match assistant/tool text there as
 // if it were the user's question, or count the wrapper as another user input.
+// Negative ordinals select a strictly verified suffix position (-1 = last).
 func locateHistoryUser(messages []openai.ChatCompletionMessage, ordinal int, expected string) (messageIndex, entryIndex int) {
 	messageIndex, entryIndex = -1, -1
-	seen := 0
-	match := func(content string) bool {
-		if expected != "" {
-			return strings.Contains(strings.TrimSpace(content), expected)
+	fromEnd := ordinal < 0
+	order := slices.All(messages)
+	if fromEnd {
+		if expected == "" {
+			return
 		}
-		return seen == ordinal
+		order = slices.Backward(messages)
+		ordinal = -(ordinal + 1)
 	}
-	for i, m := range messages {
+	seen := 0
+	foundExact := false
+	match := func(i, j int, content string) bool {
+		atTarget := seen == ordinal
+		seen++
+		if fromEnd && !atTarget {
+			return false
+		}
+		content = strings.TrimSpace(content)
+		var firstName string
+		if expected != "" && content != expected {
+			content, firstName = splitHistoryAttachments(content)
+		}
+		exact := expected != "" && content == expected
+		attachmentOnly := content == "" && firstName != "" && expected == locales.Text("附件：")+firstName
+		if atTarget && (expected == "" || exact || attachmentOnly) {
+			messageIndex, entryIndex = i, j
+			return true
+		}
+		if fromEnd {
+			return true // A stale suffix is not permission to delete a different turn.
+		}
+		if exact || (!foundExact && expected != "" && strings.Contains(content, expected)) {
+			messageIndex, entryIndex = i, j
+			foundExact = exact
+		}
+		return false
+	}
+	for i, m := range order {
 		if entries, ok := decodeFastCompactHistory(m); ok {
-			for j, entry := range entries {
-				if entry.Role != openai.ChatMessageRoleUser || isRunStatusNotice(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}) {
+			entryOrder := slices.All(entries)
+			if fromEnd {
+				entryOrder = slices.Backward(entries)
+			}
+			for j, entry := range entryOrder {
+				if entry.Role != openai.ChatMessageRoleUser || isTranscriptContext(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}) {
 					continue
 				}
-				if match(entry.Content) {
-					messageIndex, entryIndex = i, j
-					if expected == "" {
-						return
-					}
-				}
-				seen++
-			}
-		} else if m.Role == openai.ChatMessageRoleUser && !isRunStatusNotice(m) {
-			if match(textFromMessage(m)) {
-				messageIndex, entryIndex = i, -1
-				if expected == "" {
+				if match(i, j, entry.Content) {
 					return
 				}
 			}
-			seen++
+		} else if m.Role == openai.ChatMessageRoleUser && !isTranscriptContext(m) && match(i, -1, textFromMessage(m)) {
+			return
 		}
 	}
 	return
@@ -151,14 +204,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 	toolEntries := map[int]fastCompactEntry{}
 	calls := map[string][]openai.ToolCall{}
 	reasoningCount, assistantCount, argumentCount := 0, 0, 0
-	latestPlanID := ""
-	for _, m := range history {
-		for _, call := range m.ToolCalls {
-			if call.Function.Name == planToolName {
-				latestPlanID = call.ID
-			}
-		}
-	}
+	latestPlan := latestPlanSnapshot(history)
 	out := make([]openai.ChatCompletionMessage, 0, len(history))
 	var entries []fastCompactEntry
 	flush := func() {
@@ -175,7 +221,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 				return nil, err
 			}
 		}
-		if isRunStatusNotice(m) {
+		if isRunStatusNotice(m) || isImageInjectionMessage(&m) {
 			continue
 		}
 		if isFastCompactHistory(m) {
@@ -247,7 +293,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 				content += "目的：" + meta.Purpose + "\n"
 			}
 			content += meta.Headers
-			if m.ToolCallID == latestPlanID && m.Content != toolResultPlaceholder {
+			if call.Function.Name == planToolName && latestPlan != "" && strings.TrimSpace(m.Content) == latestPlan {
 				content += "\n\n" + m.Content // Latest structured plan is durable task state.
 			}
 			cleanupInBatch = cleanupInBatch || isSuccessfulMicrocompactReceipt(m.Content)

@@ -51,6 +51,17 @@ func TestValidateScheduleIntervalFloor(t *testing.T) {
 	}
 }
 
+func TestValidateScheduleRequiresExpressionAfterTimezone(t *testing.T) {
+	for _, prefix := range []string{"TZ=", "CRON_TZ="} {
+		if err := ValidateSchedule(Schedule{Type: "cron", Cron: prefix + "UTC"}); err == nil {
+			t.Fatalf("bare %s prefix unexpectedly accepted", prefix)
+		}
+		if err := ValidateSchedule(Schedule{Type: "cron", Cron: prefix + "UTC 0 9 * * *"}); err != nil {
+			t.Fatalf("valid %s schedule rejected: %v", prefix, err)
+		}
+	}
+}
+
 func TestValidateScheduleAcceptsStandardCron(t *testing.T) {
 	sched, err := ParseSchedule("*/15 * * * *")
 	if err != nil {
@@ -61,5 +72,19 @@ func TestValidateScheduleAcceptsStandardCron(t *testing.T) {
 	}
 	if err := ValidateSchedule(sched); err != nil {
 		t.Fatalf("standard cron must pass validation: %v", err)
+	}
+}
+
+func TestCronTimezoneCannotScheduleSubMinuteIntervals(t *testing.T) {
+	for _, prefix := range []string{"TZ=UTC ", "CRON_TZ=UTC   "} {
+		if err := ValidateSchedule(Schedule{Type: "cron", Cron: prefix + "@every 10s"}); err == nil {
+			t.Errorf("accepted sub-minute interval with %q", prefix)
+		}
+		// Existing time-zone-qualified schedules at or above the floor must still load.
+		for _, expr := range []string{"@every 2m", "@daily", "0 9 * * *"} {
+			if err := ValidateSchedule(Schedule{Type: "cron", Cron: prefix + expr}); err != nil {
+				t.Errorf("rejected existing schedule %q: %v", prefix+expr, err)
+			}
+		}
 	}
 }

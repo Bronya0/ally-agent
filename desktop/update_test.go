@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -38,12 +39,41 @@ func TestSnapshotStoresDraftOutsideModelMessages(t *testing.T) {
 	}
 }
 
-func TestUpdatePreflightDoesNotProceedWhileFileIsSaving(t *testing.T) {
-	a := &desktop{workspaceFiles: map[string]*workspaceFile{"file": {Saving: true}}}
+func TestSnapshotRejectsInvalidTranscriptWithoutReturningAnEmptySave(t *testing.T) {
+	row := map[string]any{"role": "assistant", "content": "keep the previous snapshot"}
+	row["cycle"] = row
+	if s, err := snapshotForPersistence(&conversation{ID: "invalid", Messages: []map[string]any{row}}); err == nil || s.HasSnapshot {
+		t.Fatalf("invalid history was treated as a writable snapshot: %+v, %v", s, err)
+	}
+	if s, err := snapshotForPersistence(&conversation{ID: "valid-empty"}); err != nil || !s.HasSnapshot {
+		t.Fatalf("an intentionally empty conversation is valid: %+v, %v", s, err)
+	}
+}
+
+func TestQuitPreflightWaitsForHistoryDeletion(t *testing.T) {
+	a := &desktop{tabs: []*conversation{{ID: "deleting", deletingHistory: true}}}
 	proceeded, cancelled := false, false
 	a.prepareWindowClose(func() { proceeded = true }, func() { cancelled = true })
 	if proceeded || !cancelled {
-		t.Fatal("updating proceeded before file save finished")
+		t.Fatal("quit captured a stale transcript during history deletion")
+	}
+}
+
+func TestUpdatePreflightDoesNotProceedWhileFileIsSaving(t *testing.T) {
+	for _, inactive := range []bool{false, true} {
+		t.Run(fmt.Sprintf("inactive=%t", inactive), func(t *testing.T) {
+			file := &workspaceFile{Path: "saving.txt", Saving: newViewValue(true)}
+			a := &desktop{workspaceFiles: map[string]*workspaceFile{"root": file}}
+			if inactive {
+				a.workspaceFiles["root"] = &workspaceFile{Path: "active.txt"}
+				a.editorDocumentsByWorkspace = map[string]map[string]*workspaceFile{"root": {file.Path: file}}
+			}
+			proceeded, cancelled := false, false
+			a.prepareWindowClose(func() { proceeded = true }, func() { cancelled = true })
+			if proceeded || !cancelled {
+				t.Fatal("updating proceeded before file save finished")
+			}
+		})
 	}
 }
 
@@ -62,6 +92,9 @@ func TestUpdateCheckDecisions(t *testing.T) {
 		{"legacy-dismissed", true, true, false, true, false, true, false, "available", false},
 		{"already-staged", true, true, false, false, true, true, false, "ready", true},
 		{"skipped-staged", true, true, true, false, true, true, false, "available", false},
+		{"manual-available", true, true, false, false, false, false, true, "available", true},
+		{"manual-disabled", true, false, false, false, false, false, false, "available", true},
+		{"manual-staged", true, true, false, false, true, false, false, "ready", true},
 		{"manual-skipped", true, true, true, false, false, false, false, "available", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -82,6 +115,46 @@ func TestUpdateCheckDecisions(t *testing.T) {
 	a := &desktop{}
 	if a.acceptUpdateCheck(backend.CheckForUpdatesResult{OK: true, Tag: "v1.27.0"}, "1.28.0", true) || a.upd.status.peek().Tag != "" || a.upd.status.peek().State != "latest" {
 		t.Fatal("offered a downgrade")
+	}
+}
+
+func TestUpdateReopenPreservesPendingWork(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status updateStatus
+		action string
+	}{
+		{"check", updateStatus{State: "checking", CheckBusy: true}, "正在检查更新…"},
+		{"download", updateStatus{State: "downloading", Busy: true, Progress: 42}, "取消下载"},
+		{"later", updateStatus{State: "ready", Progress: 100}, "跳过此版本"},
+		{"save failed", updateStatus{State: "error", RetryApply: true, Error: "save"}, "重试"},
+		{"quit failed", updateStatus{State: "error", Applied: true, RetryApply: true, Error: "quit"}, "重试"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// No backend is needed to reopen a dialog; a second job must not start.
+			a := &desktop{prefs: defaultPrefs()}
+			tt := ui.NewTester(a.updateDialog, 720, 500)
+			t.Cleanup(tt.Close)
+			s := tc.status
+			s.Tag, s.CanAuto = "v1.29.0", true
+			a.upd.status.set(s)
+			a.startUpdate() // Header badge after closing the dialog.
+			tt.Frame()
+			if !tt.HasExactText(tc.action) || a.upd.status.peek() != s {
+				t.Fatalf("reopen lost %q or changed the operation: %v, %+v", tc.action, tt.Texts(), a.upd.status.peek())
+			}
+			if s.Applied || s.Busy || s.CheckBusy {
+				a.upd.Open.Set(false)
+				a.checkUpdates(true)
+				if a.upd.Open.Peek() {
+					t.Fatal("automatic check opened a hidden update")
+				}
+				a.checkUpdates(false) // Settings and tray.
+				if !a.upd.Open.Peek() || a.upd.status.peek() != s {
+					t.Fatal("manual check did not restore the existing operation")
+				}
+			}
+		})
 	}
 }
 
@@ -111,6 +184,10 @@ func TestUpdateEventsKeepOwnershipAndProgress(t *testing.T) {
 	a.applyEvent("update:cancelled", map[string]any{"version": "v1.29.0"})
 	if !a.upd.status.peek().Busy {
 		t.Fatal("event released ownership before worker completed")
+	}
+	a.finishUpdateDownload(backend.UpdateDownloadResult{Error: "cancelled"})
+	if s := a.upd.status.peek(); s.Busy || s.Cancelling || s.State != "idle" || a.upd.Open.Peek() {
+		t.Fatalf("cancelled worker left a blank dialog or busy state: %+v", s)
 	}
 }
 
@@ -167,4 +244,52 @@ func TestWindowWriteBarrierTimesOut(t *testing.T) {
 			t.Fatalf("missing timeout: %v", err)
 		}
 	})
+}
+
+func TestUpdateRetryChecksEditorsBeforeRestart(t *testing.T) {
+	for _, applied := range []bool{false, true} {
+		file := &workspaceFile{Path: "notes.txt", Editor: emptyFileEditor(), Saving: newViewValue(true)}
+		file.Editor.Buffer.Set("edited after restart failed")
+		a := &desktop{workspaceFiles: map[string]*workspaceFile{"root": file}}
+		a.upd.status.set(updateStatus{State: "preparing", Busy: true, RetryApply: true, Applied: applied, Error: "restart failed"})
+		proceeded := false
+		a.prepareUpdateClose(func() { proceeded = true })
+		s := a.upd.status.peek()
+		if proceeded || s.Busy || s.Applied != applied || !s.RetryApply || !file.Editor.Buffer.Modified() {
+			t.Fatalf("update failed to protect dirty buffer: proceeded=%t status=%+v", proceeded, s)
+		}
+		if (applied && (s.State != "error" || s.Error != "restart failed")) || (!applied && s.State != "ready") {
+			t.Fatalf("saving file did not leave update retryable: proceeded=%t status=%+v", proceeded, s)
+		}
+		file.Editor.Buffer.MarkSaved()
+		file.Saving.Set(false)
+		a.prepareUpdateClose(func() { proceeded = true })
+		if !proceeded || a.upd.status.peek().Applied != applied {
+			t.Fatal("retry after save must resume without forgetting an applied update")
+		}
+	}
+}
+
+func TestUpdateModalDismissalFollowsInstallationState(t *testing.T) {
+	for _, dismiss := range []string{"Escape", "outside"} {
+		t.Run(dismiss, func(t *testing.T) {
+			a := &desktop{prefs: defaultPrefs()}
+			tt := ui.NewTester(a.updateDialog, 720, 500)
+			t.Cleanup(tt.Close)
+			for _, stage := range []string{"downloading", "preparing", "applying", "restarting", "error"} {
+				a.upd.Open.Set(true)
+				a.upd.status.set(updateStatus{State: stage, Busy: stage != "error"})
+				tt.Frame()
+				if dismiss == "Escape" {
+					tt.Key(0, ui.KeyEscape)
+				} else {
+					tt.ClickAt(ui.Point{X: 5, Y: 5})
+				}
+				tt.Frame()
+				if a.upd.Open.Peek() != (stage != "error" && stage != "downloading") {
+					t.Fatalf("%s: unexpected update visibility after %s", stage, dismiss)
+				}
+			}
+		})
+	}
 }

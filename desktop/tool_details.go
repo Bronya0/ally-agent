@@ -67,18 +67,21 @@ func (a *desktop) attachToolImage(t *conversation, m map[string]any) {
 	}
 }
 
-func toolDeleteTree(args, result map[string]any, ink ...s.Color) {
+func toolDeleteTree(args, result map[string]any, state string, ink ...s.Color) {
 	rows := list(result, "paths")
 	if len(rows) == 0 {
 		rows = list(result, "results")
 	}
+	reported := len(rows) > 0
 	if len(rows) == 0 {
 		rows = list(args, "paths")
 	}
 	if len(rows) == 0 {
 		path := str(result, "deleted")
+		reported = path != ""
 		if path == "" {
 			path = str(result, "path")
+			reported = path != "" && state == "success"
 		}
 		if path == "" {
 			path = str(args, "path")
@@ -90,7 +93,10 @@ func toolDeleteTree(args, result map[string]any, ink ...s.Color) {
 	var failures []string
 	for n, raw := range rows {
 		path := ""
-		suffix := " · ok"
+		suffix := ""
+		if reported {
+			suffix = " · ok"
+		}
 		color := uikit.SecondaryInk(ink)
 		// The common row is an object: read its path before anything formats
 		// the value, since printing a map sorts its keys on every frame.
@@ -100,10 +106,10 @@ func toolDeleteTree(args, result map[string]any, ink ...s.Color) {
 			if path == "" {
 				path = str(row, "deleted")
 			}
-			if boolOf(row, "absent") {
+			if reported && boolOf(row, "absent") {
 				suffix = " · absent"
 			}
-			if v, ok := row["ok"]; ok && v == false {
+			if reported && row["ok"] == false {
 				suffix = " · failed"
 				color = s.Palette.Danger
 				// The row stays short; what went wrong is worth its own line.

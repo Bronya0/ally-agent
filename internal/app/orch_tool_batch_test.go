@@ -359,3 +359,92 @@ func TestAgentLoopsKeepPeersWhenACallFails(t *testing.T) {
 		})
 	}
 }
+
+// The executor accepts common relay encodings of arrays. Planning must see
+// exactly those writes too, without rewriting the call stored for replay.
+func TestBatchRecognizesRepairedWrites(t *testing.T) {
+	cfg := ConfigState{Workspace: t.TempDir()}
+	local := newToolCall("create", `{"path":"a.txt","content":"x"}`)
+	remote := newToolCall("remote_create_file", `{"alias":"dev","path":"/tmp/a.txt","content":"x"}`)
+	for _, tc := range []struct {
+		first, second openai.ToolCall
+		target        any
+	}{
+		{newToolCall("edit", `{"path":"a.txt","changes":{"oldText":"x","newText":"y"}}`), local, &FileTextEdits{}},
+		{newToolCall("delete", `{"paths":"[\"a.txt\"]"}`), local, &DeletePathRequest{}},
+		{newToolCall("remote_delete_path", `{"alias":"dev","paths":"[\"/tmp/a.txt\"]"}`), remote, &RemoteDeletePathRequest{}},
+		{newToolCall("remote_transfer", `{"alias":"dev","action":"download","files":{"localPath":"a.txt","remotePath":"/tmp/a.txt"}}`), local, &RemoteTransferRequest{}},
+	} {
+		t.Run(tc.first.Function.Name, func(t *testing.T) {
+			if err, warnings := decodeToolArguments(tc.first.Function.Name, []byte(tc.first.Function.Arguments), tc.target); err != nil || len(warnings) == 0 {
+				t.Fatalf("expected repairable call, got %v, %v", err, warnings)
+			}
+			conflicts := detectToolBatchConflicts(cfg, []openai.ToolCall{tc.first, tc.second})
+			if len(conflicts) != 1 || toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
+				t.Fatalf("repaired write did not own its target: %v", conflicts)
+			}
+		})
+	}
+	plan := newToolCall("plan", `{"steps":"[\"Read\",\"Test\"]"}`)
+	if result := newIsolatedTestApp(t).executeTool(t.Context(), cfg, "plan-repair", "plan", []byte(plan.Function.Arguments)); !result.OK {
+		t.Fatalf("plan was not repairable: %+v", result)
+	}
+	for _, tc := range []struct {
+		steps string
+		want  string
+	}{
+		{plan.Function.Arguments, "E_PLAN_BATCH_CONFLICT"},
+		{`{"steps":"not an array"}`, ""},
+	} {
+		conflicts := detectToolBatchConflicts(cfg, []openai.ToolCall{newToolCall("plan", tc.steps), newToolCall("plan", `{"finish":"Read"}`)})
+		if code := toolErrorCode(conflicts[1]); code != tc.want {
+			t.Fatalf("plan %s: unexpected conflicts %v", tc.steps, conflicts)
+		}
+	}
+}
+
+func TestBatchTracksRepairedEditAfterExecution(t *testing.T) {
+	cfg := ConfigState{Workspace: t.TempDir(), AutoValidationJSON: boolPtr(true)}
+	a := newIsolatedTestApp(t)
+	writeToolTestFile(t, cfg.Workspace, "a.json", `{"status":"old"}`)
+	call := newToolCall("edit", `{"path":"a.json","changes":"[{\"oldText\":\"old\",\"newText\":\"new\"}]"}`)
+	var result toolResult
+	a.executeToolBatch(t.Context(), cfg, []openai.ToolCall{call}, nil,
+		func(ctx context.Context, _ int, c openai.ToolCall) toolResult {
+			return a.executeTool(ctx, cfg, "edit-repair", c.Function.Name, []byte(c.Function.Arguments))
+		}, func(_ int, _ openai.ToolCall, r toolResult, _ int64) { result = r })
+	var edited MultiEditResult
+	if !result.OK || !decodeToolData(result.Data, &edited) || edited.Validation == "" {
+		t.Errorf("repaired edit must report the batch validation: %+v", result)
+	}
+	var reads, edits []string
+	trackFileFromToolResult(call.Function.Name, call.Function.Arguments, &result, &reads, &edits, map[string]bool{}, map[string]bool{})
+	if !reflect.DeepEqual(edits, []string{"a.json"}) {
+		t.Errorf("edited file missing from subagent report: %v", edits)
+	}
+}
+
+func TestBatchUsesDeclaredMutationPaths(t *testing.T) {
+	cfg := ConfigState{Workspace: t.TempDir()}
+	first := newToolCall("create", `{"path":"actual.txt","Path":"ignored.txt","content":"x"}`)
+	actual := newToolCall("create", `{"path":"actual.txt","content":"y"}`)
+	ignored := newToolCall("create", `{"path":"ignored.txt","content":"z"}`)
+	var req CreateFileRequest
+	if err, warnings := decodeToolArguments("create", []byte(first.Function.Arguments), &req); err != nil || len(warnings) != 1 || req.Path != "actual.txt" {
+		t.Fatalf("execution contract: %+v %v %v", req, err, warnings)
+	}
+	calls := []openai.ToolCall{first, actual, ignored}
+	conflicts := detectToolBatchConflicts(cfg, calls)
+	if len(conflicts) != 1 || toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
+		t.Errorf("only the declared path must conflict: %v", conflicts)
+	}
+	if paths := localMutationPathsForValidation(first); !reflect.DeepEqual(paths, []string{"actual.txt"}) {
+		t.Errorf("validation uses undeclared path: %v", paths)
+	}
+	var reads, edits []string
+	trackFileFromToolResult(first.Function.Name, first.Function.Arguments, &toolResult{OK: true},
+		&reads, &edits, map[string]bool{}, map[string]bool{})
+	if !reflect.DeepEqual(edits, []string{"actual.txt"}) {
+		t.Errorf("subagent report uses undeclared path: %v", edits)
+	}
+}

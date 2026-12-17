@@ -62,14 +62,16 @@ func (a *desktop) prepareSettingsCommit() settingsCommit {
 	plan.request.Base = a.settingsBaseline().Clone()
 	plan.request.Draft = normalizeSettingsConfig(a.settingsConfigDraft()).Clone()
 	if submitted := a.settingsInFlight; submitted != nil {
-		plan.request.Base = settingsRevertBaseline(plan.request.Base, submitted.request.Draft, plan.request.Draft)
+		plan.request.Base = settingsRevertBaseline(plan.request.Base, submitted.request, plan.request.Draft)
 	}
 	plan.configChanged = a.settings.BackgroundPath != nil || !reflect.DeepEqual(plan.request.Base, plan.request.Draft)
 	if path := a.settings.BackgroundPath; path != nil {
 		copy := *path
 		plan.request.BackgroundPath = &copy
 	}
-	if a.settings.Autostart != a.autostartValue || a.settingsInFlight != nil && a.settings.Autostart != a.settingsInFlight.autostartValue {
+	pending := a.settingsInFlight
+	autostartPending := pending != nil && (pending.autostart != nil || a.settings.Autostart != pending.autostartValue)
+	if a.settings.Autostart != a.autostartValue || autostartPending {
 		plan.autostart = boolPtr(a.settings.Autostart)
 	}
 	a.configDraft = plan.request.Draft.Clone()
@@ -79,18 +81,25 @@ func (a *desktop) prepareSettingsCommit() settingsCommit {
 // A user can return while an earlier save is queued and revert a value to its
 // original state. Include that revert in the next transaction, while keeping
 // other pending edits eligible for retry if the earlier transaction failed.
-func settingsRevertBaseline(base, submitted, draft backend.ConfigState) backend.ConfigState {
-	result := base.Clone()
-	previous, desired := reflect.ValueOf(submitted), reflect.ValueOf(draft)
-	dest := reflect.ValueOf(&result).Elem()
+// Carry both ends of the pending change: its draft can already be a revert
+// that has not reached disk yet.
+func settingsRevertBaseline(base backend.ConfigState, submitted backend.NativeSettingsRequest, draft backend.ConfigState) backend.ConfigState {
+	previous := [2]reflect.Value{reflect.ValueOf(submitted.Draft), reflect.ValueOf(submitted.Base)}
+	desired := reflect.ValueOf(draft)
+	dest := reflect.ValueOf(&base).Elem()
 	for i := 0; i < dest.NumField(); i++ {
 		field := dest.Field(i)
-		if field.CanSet() && reflect.DeepEqual(field.Interface(), desired.Field(i).Interface()) &&
-			!reflect.DeepEqual(previous.Field(i).Interface(), desired.Field(i).Interface()) {
-			field.Set(previous.Field(i))
+		if !field.CanSet() || !reflect.DeepEqual(field.Interface(), desired.Field(i).Interface()) {
+			continue
+		}
+		for _, prior := range previous {
+			if !reflect.DeepEqual(prior.Field(i).Interface(), desired.Field(i).Interface()) {
+				field.Set(prior.Field(i))
+				break
+			}
 		}
 	}
-	return result
+	return base
 }
 
 func (plan settingsCommit) persist(host settingsConfigHost) settingsSaveResult {
@@ -171,29 +180,32 @@ func (a *desktop) applySettingsSave(plan settingsCommit, result settingsSaveResu
 	if result.configErr == nil && result.autostartErr == nil && plan.autostart != nil {
 		a.autostartValue = *plan.autostart
 	}
-	if plan.sequence != a.settingsSaveSequence {
-		return
+	latest := plan.sequence == a.settingsSaveSequence
+	if latest {
+		a.settingsInFlight = nil
+		if result.prefsErr != nil {
+			a.prefsPending = true
+		}
 	}
-	a.settingsInFlight = nil
-	if result.configErr == nil {
+	// Writes complete in order. Even while a newer edit is queued, a successful
+	// write becomes the retry baseline if that newer edit fails. Only the latest
+	// completion may change the live form.
+	if result.configErr == nil && (latest || a.settingsInFlight != nil && result.config != nil) {
 		baseline := plan.request.Draft
 		// A queued tray action may have changed the proxy while this form
 		// saved other fields. Rebase the mode and preserve any newer edit.
-		if a.configDraft.ProxyMode == baseline.ProxyMode {
+		if latest && a.configDraft.ProxyMode == baseline.ProxyMode {
 			a.setProxyModeDraft(a.config.ProxyMode)
 		}
 		baseline.ProxyMode = a.config.ProxyMode
 		if path := plan.request.BackgroundPath; path != nil && result.config != nil {
 			baseline.BackgroundImage = result.config.BackgroundImage
-			if current := a.settings.BackgroundPath; current != nil && *current == *path {
+			if current := a.settings.BackgroundPath; latest && current != nil && *current == *path {
 				a.settings.BackgroundPath = nil
 				a.configDraft.BackgroundImage = baseline.BackgroundImage
 			}
 		}
 		a.settingsBase = &baseline
-	}
-	if result.prefsErr != nil {
-		a.prefsPending = true
 	}
 }
 

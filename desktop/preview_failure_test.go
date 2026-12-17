@@ -239,9 +239,10 @@ func TestWorkspacePreviewFailurePublishesOnlyToCurrentFile(t *testing.T) {
 	a.watchWorkspacePreviewFailure(p, file, key)
 	old := p.onFailure
 	media := a.workspaceMedia()
-	media.playing, media.autoplay = true, true
+	media.playing.Set(true)
+	media.autoplay = true
 	p.failContent(p.state.generation, errors.New("renderer failed"), true)
-	if file.PreviewError == "" || media.playing || media.autoplay {
+	if file.PreviewError == "" || media.playing.Peek() || media.autoplay {
 		t.Fatal("file failure remained blank/playing")
 	}
 	replacement := &workspaceFile{Path: "two.mp3"}

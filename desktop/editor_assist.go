@@ -431,50 +431,48 @@ func (a *desktop) installEditorAssist(root string, file *workspaceFile, buffer *
 	file.Assist = index
 }
 
-// installWorkspaceFile commits a completed read in one step. Switching between
-// compatible native previews keeps the workspace's existing surface.
-func (a *desktop) installWorkspaceFile(root string, file *workspaceFile) {
-	key := workspaceKey(root)
-	old := a.workspaceFiles[key]
-	kind := workspaceFileKindForPath(file.Path)
-	if old != nil && old.Path == file.Path && kind.hasMarkupToggle() && file.PreviewError == "" {
-		file.MarkupPreview = old.MarkupPreview
-	}
-	if file.Document != nil {
-		for other, previous := range a.workspaceFiles {
-			if other != key && previous.Document != nil {
-				a.releaseWorkspaceFile(other)
-			}
-		}
-	}
-	if file.PreviewPath == "" && file.PreviewHTML == "" && !(file.MarkupPreview && kind == workspaceFileHTML) {
-		a.workspacePreview.releaseWorkspace(key)
-		delete(a.mediaPlayback, key)
-	}
-	if a.workspaceFiles == nil {
-		a.workspaceFiles = map[string]*workspaceFile{}
-	}
+// installWorkspaceFile publishes a completed read after its version was checked.
+// Refresh replaces the document, not the selection: the user may have moved
+// to another tab or pane while the read was running.
+func (a *desktop) installWorkspaceFile(root string, file, expected *workspaceFile, group int) {
 	docs := a.editorDocuments(root)
-	if old != nil && old != file && editorDocumentKey(old.Path) != editorDocumentKey(file.Path) {
-		delete(docs, editorDocumentKey(old.Path))
-		releaseWorkspaceFileValue(old)
-	}
-	a.workspaceFiles[key] = file
 	docs[editorDocumentKey(file.Path)] = file
-	state := a.editorState(root)
-	group := a.editorGroupIndex(root)
-	if pane := state.Groups[group]; pane != nil {
-		if !editorGroupContainsDocument(pane, file.Path) {
-			pane.Tabs = append(pane.Tabs, file.Path)
+	if expected == nil {
+		// Start newly opened Markdown in the native reading view. A
+		// refresh uses the existing tab's explicitly selected mode below.
+		if workspaceFileKindForPath(file.Path) == workspaceFileMarkdown {
+			file.MarkupPreview = true
 		}
-		pane.Active = file.Path
+		a.openLoadedEditorDocument(root, file.Path, group)
+		return
 	}
-	state.ChatOnly = false
-	a.prepareWorkspacePreviewSelection(root, file, group)
-	if a.activeFile() == file {
-		a.syncFileRowChoice()
+
+	key := workspaceKey(root)
+	if a.workspaceFiles[key] == expected {
+		// editorDocuments seeds itself from this pointer. Replace it before
+		// releasing the previous editor, even if the path did not change.
+		a.workspaceFiles[key] = file
 	}
-	a.touchUI("active-file")
+	file.MarkupPreview = expected.MarkupPreview
+	previewKey := workspaceFilePreviewKeyFor(root, file)
+	if pending := a.workspacePreview.scheduled; pending != nil && pending.key == previewKey {
+		a.workspacePreview.cancelScheduled()
+	}
+	if a.workspacePreview.mountedFor(previewKey) != nil {
+		a.workspacePreview.suspendMounted(root, file.Path)
+	}
+
+	state := a.editorState(root)
+	if expected.loadFailed && fileNeedsWebView(file) && a.activeFile() == file {
+		a.prepareWorkspacePreviewSelection(root, file, state.ActiveGroup)
+		a.touchUI("active-file")
+	}
+	releaseWorkspaceFileValue(expected)
+	for id, pane := range state.Groups {
+		if editorGroupContainsDocument(pane, file.Path) {
+			a.touchUI(editorGroupRegion(root, id))
+		}
+	}
 }
 
 func (a *desktop) releaseWorkspaceDocument(root string, file *workspaceFile) {
@@ -486,10 +484,7 @@ func (a *desktop) releaseWorkspaceDocument(root string, file *workspaceFile) {
 	previewKey := key + "\x00" + normalizeExplorerPath(file.Path)
 	state := a.editorStates[key]
 	previewOwner := state != nil && state.PreviewGroupSet && editorDocumentKey(state.PreviewFile) == editorDocumentKey(file.Path)
-	previewReleased := a.workspacePreview.mountedFor(previewKey) != nil || previewOwner && a.workspacePreview.retainedImageFor(previewKey) != nil
-	if previewReleased {
-		a.workspacePreview.releaseWorkspace(key)
-	}
+	previewReleased := a.workspacePreview.releaseDocument(previewKey, previewOwner)
 	mediaOwnerReleased := previewOwner || a.workspaceFiles[key] == file && (state == nil || !state.PreviewGroupSet)
 	if workspaceFileKindForPath(file.Path).hasMediaPlayer() && (previewReleased || mediaOwnerReleased) {
 		delete(a.mediaPlayback, key)
@@ -546,6 +541,11 @@ func (a *desktop) releaseWorkspaceFile(root string) {
 	}
 	delete(a.workspaceFiles, key)
 	delete(a.editorDocumentsByWorkspace, key)
+	if state := a.editorStates[key]; state != nil {
+		for group := range state.Groups {
+			a.dropEditorGroupRegion(root, group)
+		}
+	}
 	delete(a.editorStates, key)
 }
 
@@ -571,7 +571,6 @@ func releaseWorkspaceFileValue(file *workspaceFile) {
 	file.mdSourceText = ""
 	file.mdThemeKey = ""
 	file.Assist = nil
-	file.Document, file.DocumentImages = nil, nil
 	file.Editor = nil
 }
 

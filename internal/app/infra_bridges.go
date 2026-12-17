@@ -78,32 +78,24 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	if b.limit <= 0 {
 		return len(p), nil
 	}
-	remaining := b.limit - b.buf.Len()
-	switch {
-	case remaining <= 0:
-		b.truncated = true
-		b.ensureSpillLocked()
-	case len(p) > remaining:
-		// 截断边界向左回退到 UTF-8 字符边界：在多字节序列中间切开会让
-		// utf8.ValidString 对纯 UTF-8 输出误报失败，下游 decodeConsoleOutput
-		// 把整段按 GB18030 重解码成乱码。回退出的字节照旧完整进入 spill。
-		// 末字节是孤立前导字节（如「中」只剩 \xe6）时 RuneStart 检查会提前
-		// 停住，所以用 DecodeLastRune 连前导字节一起回退。
-		head := p[:remaining]
-		for len(head) > 0 {
-			if r, size := utf8.DecodeLastRune(head); r == utf8.RuneError && size <= 1 {
-				head = head[:len(head)-1]
-				continue
+	if !b.truncated {
+		remaining := b.limit - b.buf.Len()
+		if len(p) <= remaining {
+			_, _ = b.buf.Write(p)
+		} else {
+			b.truncated = true
+			// Save the original prefix first. The complete current chunk is sent
+			// to the spill below, so neither retained nor trimmed bytes are lost.
+			b.ensureSpillLocked()
+			_, _ = b.buf.Write(p[:remaining])
+			prefix := b.buf.Bytes()
+			if incomplete := incompleteTrailingUTF8Len(prefix); incomplete > 0 &&
+				utf8.Valid(prefix[:len(prefix)-incomplete]) {
+				b.buf.Truncate(len(prefix) - incomplete)
 			}
-			break
+			// Do not backfill after truncation: that would splice unrelated bytes
+			// onto the preview instead of returning a prefix.
 		}
-		b.truncated = true
-		// 先捕获 spill 前缀（此刻 buf 尚不含 head），再把 head 写入缓冲：
-		// 随后落盘的完整 p 因此不会与已写入的字节重复。
-		b.ensureSpillLocked()
-		_, _ = b.buf.Write(head)
-	default:
-		_, _ = b.buf.Write(p)
 	}
 	if b.spill != nil {
 		if _, err := b.spill.Write(p); err != nil && b.spillErr == nil {
@@ -163,22 +155,13 @@ func (b *limitedBuffer) TailString(n int) string {
 		return text
 	}
 	p := b.buf.Bytes()
-	if len(p) <= n {
-		s := string(p)
-		b.mu.Unlock()
-		return s
-	}
-	tail := string(p[len(p)-n:])
+	// Keep a few bytes before the cut so TailString can distinguish
+	// a split UTF-8 rune from a complete GBK character.
+	start := max(0, len(p)-n)
+	tail := string(p[max(0, start-(utf8.UTFMax-1)):])
 	b.mu.Unlock()
-	// 与 Write 的截断同理：起点对齐到 UTF-8 字符边界，避免流式预览把多字节
-	// 字符切开后 decodeConsoleOutput 误判整段为 GBK。规则与其它截尾点同源
-	// （service.AlignRuneStart）：只对 UTF-8 文本前移，GBK/二进制原样保留。
-	return service.AlignRuneStart(tail)
+	return service.TailString(tail, n)
 }
-
-// alignRuneStart 是 service.AlignRuneStart 的包内入口：orch_services.go 的
-// 截尾点所在函数里，局部变量名 service 会遮蔽同名包，统一从这里取。
-func alignRuneStart(tail string) string { return service.AlignRuneStart(tail) }
 
 // ── Path / content-hash thin wrappers ────────────────────────
 

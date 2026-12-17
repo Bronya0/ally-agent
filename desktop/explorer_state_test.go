@@ -27,7 +27,7 @@ func TestExplorerTabSwitchRestoresTreeAndScroll(t *testing.T) {
 	a.reindexFileTree()
 	a.fileScroll.ScrollTo(0, 100)
 	first, epoch := a.fileScroll, a.fileEpoch
-	a.fileLoading = map[string]bool{"src": true}
+	a.fileLoading = map[string]*explorerFolderRead{"src": {}}
 	a.activateTab(1)
 	second := a.fileScroll
 	if second == first || a.fileEpoch <= epoch || len(a.fileLoading) != 0 || a.expandedFiles().Len() != 0 {

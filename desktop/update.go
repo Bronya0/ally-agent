@@ -65,11 +65,31 @@ func (a *desktop) scheduleUpdateCheck(delay time.Duration) {
 	})
 }
 
-func (a *desktop) startUpdate() { a.downloadUpdate(false) }
+// Reopening a hidden operation must not start a second worker. In particular,
+// once the files were replaced, only the save/quit retry may run.
+func (a *desktop) handleActiveUpdate(s updateStatus, silent bool) bool {
+	if !s.Busy && !s.Applied && !s.CheckBusy {
+		return false
+	}
+	if !silent && (s.Busy || s.Applied || s.State == "checking") {
+		a.upd.Open.Set(true)
+	}
+	return true
+}
+
+func (a *desktop) startUpdate() {
+	s := a.upd.status.peek()
+	// "Later" keeps the staged archive. Downloading again would delete it.
+	if !a.closing && (s.State == "ready" || s.State == "error" && s.RetryApply) {
+		a.upd.Open.Set(true)
+		return
+	}
+	a.downloadUpdate(false)
+}
 
 func (a *desktop) downloadUpdate(silent bool) {
 	state := a.upd.status.peek()
-	if a.closing || state.Busy || state.CheckBusy || state.Applied || a.core == nil || a.win == nil {
+	if a.closing || a.handleActiveUpdate(state, silent) || a.core == nil || a.win == nil {
 		return
 	}
 	tag := state.Tag
@@ -90,18 +110,7 @@ func (a *desktop) downloadUpdate(silent bool) {
 	a.upd.Open.Set(!silent)
 	backend.GoSafe("update download", func() {
 		result := a.core.DownloadUpdate(tag)
-		a.win.Update(func() {
-			if a.upd.status.peek().Cancelling || result.Error == "cancelled" {
-				a.upd.status.change(func(u *updateStatus) { u.State, u.Cancelling, u.Busy = "idle", false, false })
-				return
-			}
-			if !result.OK {
-				a.updateFailed(result.Error)
-				return
-			}
-			a.upd.status.change(func(u *updateStatus) { u.State, u.Progress, u.Busy = "ready", 100, false })
-			a.upd.Open.Set(true)
-		})
+		a.win.Update(func() { a.finishUpdateDownload(result) })
 	}, func() {
 		a.win.Update(func() {
 			a.upd.status.change(func(u *updateStatus) {
@@ -112,6 +121,20 @@ func (a *desktop) downloadUpdate(silent bool) {
 			})
 		})
 	})
+}
+
+func (a *desktop) finishUpdateDownload(result backend.UpdateDownloadResult) {
+	if a.upd.status.peek().Cancelling || result.Error == "cancelled" {
+		a.upd.status.change(func(u *updateStatus) { u.State, u.Cancelling, u.Busy = "idle", false, false })
+		a.upd.Open.Set(false)
+		return
+	}
+	if !result.OK {
+		a.updateFailed(result.Error)
+		return
+	}
+	a.upd.status.change(func(u *updateStatus) { u.State, u.Progress, u.Busy = "ready", 100, false })
+	a.upd.Open.Set(true)
 }
 
 func (a *desktop) updateFailed(message string) {
@@ -181,12 +204,19 @@ func (a *desktop) applyUpdate() {
 			})
 		})
 	}
-	if a.upd.status.peek().Applied {
-		proceed()
-		return
-	}
+	a.prepareUpdateClose(proceed)
+}
+
+func (a *desktop) prepareUpdateClose(proceed func()) {
+	// A failed restart leaves the editor usable. Applied skips replacing the
+	// binary, never the check for unsaved edits made since the last attempt.
 	a.prepareWindowClose(proceed, func() {
-		a.upd.status.change(func(u *updateStatus) { u.Busy, u.State = false, "ready" })
+		a.upd.status.change(func(u *updateStatus) {
+			u.Busy, u.State = false, "ready"
+			if u.Applied {
+				u.State = "error"
+			}
+		})
 	})
 }
 
@@ -223,7 +253,7 @@ func (a *desktop) skipUpdate() {
 
 func (a *desktop) checkUpdates(silent bool) {
 	state := a.upd.status.peek()
-	if a.core == nil || a.win == nil || a.closing || state.CheckBusy || state.Busy || state.Applied {
+	if a.closing || a.handleActiveUpdate(state, silent) || a.core == nil || a.win == nil {
 		return
 	}
 	if !a.installedRelease() {

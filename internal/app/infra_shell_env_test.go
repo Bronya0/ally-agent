@@ -251,10 +251,30 @@ func TestCommandRipgrepPrefersUsableBundle(t *testing.T) {
 				}
 			}
 			cmd := exec.Command("/bin/sh", "-c", "rg --version")
-			cmd.Env = preferBundledRipgrep([]string{"PATH=" + systemDir}, filepath.Join(installDir, "Ally"))
+			cmd.Env = preferBundledSearchTools([]string{"PATH=" + systemDir}, filepath.Join(installDir, "Ally"))
 			if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != tc.want {
 				t.Fatalf("rg output = %q, err = %v; want %q", out, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestCommandFDOnlyBundleTakesPriority(t *testing.T) {
+	root := t.TempDir()
+	tools := filepath.Join(root, "tools")
+	if err := os.Mkdir(tools, 0700); err != nil {
+		t.Fatal(err)
+	}
+	name := "fd"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(tools, name), []byte("fixture"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	system := t.TempDir()
+	env := preferBundledSearchTools([]string{"PATH=" + system}, filepath.Join(root, "Ally"))
+	if !reflect.DeepEqual(filepath.SplitList(strings.TrimPrefix(env[0], "PATH=")), []string{tools, system}) {
+		t.Fatalf("unexpected PATH %v", env)
 	}
 }

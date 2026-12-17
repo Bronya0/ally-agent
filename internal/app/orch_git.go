@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -37,13 +38,12 @@ const gitStatusCacheTTL = 2 * time.Second
 // temp tabs never write config.workspace, so the composer footer must ask for
 // the Tab's own directory instead.
 func (a *App) GetGitStatus(workspace string) GitStatus {
-	workspacePath := strings.TrimSpace(workspace)
-	if workspacePath == "" {
+	if strings.TrimSpace(workspace) == "" {
 		a.mu.Lock()
-		workspacePath = a.config.Workspace
+		workspace = a.config.Workspace
 		a.mu.Unlock()
 	}
-	return a.getGitStatus(workspacePath)
+	return a.getGitStatus(workspace)
 }
 
 // gitStatusWaitBudget bounds one status request's waits, retries and worker
@@ -373,7 +373,7 @@ func applyGitStatusV2XY(st *GitStatus, token string) {
 		st.Deleted++
 	case x == 'R' || y == 'R' || x == 'C' || y == 'C':
 		st.Modified++
-	case x == 'M' || y == 'M':
+	case x == 'M' || y == 'M' || x == 'T' || y == 'T' || x == 'U' || y == 'U':
 		st.Modified++
 	}
 }
@@ -437,8 +437,8 @@ func (a *App) GetGitDiff(workspace string, repoPath string) GitDiffResult {
 	a.mu.Lock()
 	cfg := cloneConfig(a.config)
 	a.mu.Unlock()
-	if trimmed := strings.TrimSpace(workspace); trimmed != "" {
-		cfg.Workspace = trimmed
+	if strings.TrimSpace(workspace) != "" {
+		cfg.Workspace = workspace
 	}
 	workspaceDir, err := workspaceRoot(cfg)
 	if err != nil {
@@ -446,9 +446,13 @@ func (a *App) GetGitDiff(workspace string, repoPath string) GitDiffResult {
 	}
 
 	targetDir := workspaceDir
-	if rel := strings.TrimSpace(repoPath); rel != "" {
-		// Validate safe subpath within workspace
-		sub, safeErr := safeJoin([]string{workspaceDir}, rel)
+	if repoPath != "" {
+		// The repository menu passes a literal directory name. Resolve it
+		// before safeJoin treats whitespace-only input as the workspace.
+		if !filepath.IsAbs(repoPath) {
+			repoPath = filepath.Join(workspaceDir, repoPath)
+		}
+		sub, safeErr := safeJoin([]string{workspaceDir}, repoPath)
 		if safeErr == nil {
 			targetDir = sub
 		}
@@ -463,8 +467,13 @@ func (a *App) GetGitDiff(workspace string, repoPath string) GitDiffResult {
 	}
 
 	branchOut, _, err := runGitLimited(ctx, root, 16*1024, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil && ctx.Err() == nil {
+		// A newly initialized repository has a named HEAD but no commit
+		// for rev-parse to resolve. Its staged and local diffs are valid.
+		branchOut, _, err = runGitLimited(ctx, root, 16*1024, "symbolic-ref", "--quiet", "--short", "HEAD")
+	}
 	if err != nil {
-		return GitDiffResult{IsRepo: false, Error: err.Error()}
+		return GitDiffResult{IsRepo: true, Error: err.Error()}
 	}
 	result := GitDiffResult{IsRepo: true, Branch: strings.TrimSpace(branchOut)}
 
@@ -483,8 +492,12 @@ func (a *App) GetGitDiff(workspace string, repoPath string) GitDiffResult {
 	// Fetch tracked changes in two repository-wide calls. The previous
 	// implementation spawned two git processes per file, which is especially
 	// expensive on Windows and could approach the request's 10-second timeout.
-	unstagedOut, unstagedTruncated, unstagedErr := runGitLimited(ctx, root, maxAggregateDiffBytes, "diff", "--no-ext-diff", "--find-renames", "--find-copies")
-	stagedOut, stagedTruncated, stagedErr := runGitLimited(ctx, root, maxAggregateDiffBytes, "diff", "--cached", "--no-ext-diff", "--find-renames", "--find-copies")
+	// The parser expects plain unified headers and the a/ and b/ prefixes,
+	// regardless of the user's terminal color and prefix preferences.
+	diffArgs := []string{"diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--no-ext-diff"}
+	stagedMode, unstagedMode := gitDiffRenameModes(entries)
+	unstagedOut, unstagedTruncated, unstagedErr := runGitLimited(ctx, root, maxAggregateDiffBytes, append(diffArgs, unstagedMode)...)
+	stagedOut, stagedTruncated, stagedErr := runGitLimited(ctx, root, maxAggregateDiffBytes, append(diffArgs, "--cached", stagedMode)...)
 	unstagedByPath := git.SplitUnifiedDiffByPath(unstagedOut)
 	stagedByPath := git.SplitUnifiedDiffByPath(stagedOut)
 	if unstagedTruncated || stagedTruncated {
@@ -547,12 +560,35 @@ func (a *App) GetGitDiff(workspace string, repoPath string) GitDiffResult {
 	return result
 }
 
+// Follow the pairings reported by status on each side of the index. Forcing
+// rename detection for separate D/A rows leaves the deleted path without a diff.
+func gitDiffRenameModes(entries []git.StatusEntry) (staged, unstaged string) {
+	modes := [2]string{"--no-renames", "--no-renames"}
+	for _, entry := range entries {
+		for side, code := range entry.XY {
+			switch code {
+			case 'C':
+				modes[side] = "--find-copies" // Includes rename detection.
+			case 'R':
+				if modes[side] != "--find-copies" {
+					modes[side] = "--find-renames"
+				}
+			}
+		}
+	}
+	return modes[0], modes[1]
+}
+
 func gitRepoRoot(ctx context.Context, workspace string) (string, error) {
 	out, _, err := runGitLimited(ctx, workspace, 64*1024, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
-	root := strings.TrimSpace(out)
+	// rev-parse writes the literal path followed by a line terminator.
+	root := strings.TrimSuffix(out, "\n")
+	if runtime.GOOS == "windows" {
+		root = strings.TrimSuffix(root, "\r")
+	}
 	if root == "" {
 		return "", fmt.Errorf("git repository root is empty")
 	}
@@ -606,9 +642,16 @@ func (a *App) endGitDiffRequest(runID int64, cancel context.CancelFunc) {
 // diff synthesis to git. File IO and workspace path resolution stay here;
 // pure diff construction lives in internal/tools/git.
 func synthesizeUntrackedDiffApp(root, rel string, limit int) (string, bool, bool, string) {
-	fullPath, err := safeJoin([]string{root}, rel)
+	// Porcelain reports literal repo-relative filenames. Keep a whitespace-only
+	// name distinct from safeJoin's empty workspace selector.
+	fullPath, err := safeJoin([]string{root}, filepath.Join(root, rel))
 	if err != nil {
 		return "", false, false, err.Error()
+	}
+	// A symlink's Git blob is the literal link text, even for a dangling link.
+	if info, statErr := os.Lstat(fullPath); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		target, linkErr := os.Readlink(fullPath)
+		return git.SynthesizeUntrackedLinkDiff(rel, target, linkErr, limit)
 	}
 	data, _, err := readTextFile(fullPath)
 	if err != nil {
@@ -628,12 +671,18 @@ func runGitLimited(ctx context.Context, root string, limit int, args ...string) 
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	cmd.Dir = root
 	hideCommandWindow(cmd)
-	buf := git.NewLimitedBuffer(limit)
-	cmd.Stdout = buf
-	cmd.Stderr = buf
+	// Warnings and traces can accompany successful commands. Never parse
+	// them as paths, porcelain records or patch lines. On failure the caller
+	// still needs stderr to distinguish a non-repository from other errors.
+	stdout := git.NewLimitedBuffer(limit)
+	stderr := git.NewLimitedBuffer(min(limit, 16*1024))
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
-	return buf.String(), buf.Truncated(), err
+	if err != nil {
+		return stderr.String(), stderr.Truncated(), err
+	}
+	return stdout.String(), stdout.Truncated(), nil
 }

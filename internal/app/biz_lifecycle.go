@@ -256,7 +256,9 @@ waitRuns:
 		}
 		return cleanupErr
 	})
-	if errors.Is(err, context.DeadlineExceeded) {
+	// The stats writer can exhaust its shorter budget while the runtime
+	// deadline is still open. Keep the directory locked until it finishes.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errStatsFlushTimeout) {
 		return errors.Join(shutdownErr, servicesErr, err)
 	}
 	err = errors.Join(shutdownErr, servicesErr, err)

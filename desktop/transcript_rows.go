@@ -165,6 +165,11 @@ func (r *transcriptRows) foldsInto(i int) bool {
 	}
 	previous := i - 1
 	for previous >= 0 {
+		// A child is drawn inside its parent card. It cannot bridge two
+		// top-level groups, even when it contains only whitespace.
+		if r.nested[previous] != "" {
+			return false
+		}
 		candidate := r.t.Messages[previous]
 		if str(candidate, "role") != "assistant" || !emptyAssistantRow(candidate) {
 			break
@@ -188,6 +193,9 @@ func (r *transcriptRows) groupMembers(head int) []int {
 	}
 	members := []int{head}
 	for i := head + 1; i < len(r.t.Messages); i++ {
+		if r.nested[i] != "" {
+			break
+		}
 		m := r.t.Messages[i]
 		if str(m, "role") == "assistant" && emptyAssistantRow(m) {
 			continue

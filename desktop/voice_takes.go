@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	backend "ally-dev/internal/app"
 )
@@ -146,7 +147,7 @@ func (a *desktop) publishVoiceTranscript(take voiceTake, text string, err error)
 		return
 	}
 	target.setDraft(appendVoiceTranscript(target.Draft, text))
-	target.uiState().moveDraftCaret(len([]rune(target.Draft)))
+	target.uiState().moveDraftCaret(utf8.RuneCountInString(target.Draft))
 	a.focusValue().Set(target.ID)
 }
 

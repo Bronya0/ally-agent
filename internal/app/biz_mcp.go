@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -31,6 +32,7 @@ import (
 	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
 
+	"ally-dev/internal/tools/pathutil"
 	toolshared "ally-dev/internal/tools/shared"
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -382,21 +384,27 @@ func (m *McpManager) StartAll(ctx context.Context) error {
 }
 
 func mcpServerConfigEqual(a, b McpServerConfig) bool {
-	// Normalize the omitted-vs-explicit enabled flag: both mean enabled, and a
-	// cosmetic JSON rewrite must not tear down a live connection.
-	if a.Enabled == nil {
-		enabled := true
-		a.Enabled = &enabled
+	normalize := func(cfg McpServerConfig) McpServerConfig {
+		// The editor may make an inferred transport explicit, rewrite an
+		// alias, or omit empty fields. These do not change the connection.
+		cfg.Transport = cfg.TransportName()
+		if cfg.Enabled != nil && *cfg.Enabled {
+			cfg.Enabled = nil
+		}
+		if len(cfg.Args) == 0 {
+			cfg.Args = nil
+		}
+		if len(cfg.Env) == 0 {
+			cfg.Env = nil
+		}
+		if len(cfg.Headers) == 0 {
+			cfg.Headers = nil
+		}
+		// Tool filters update the existing handle, not its transport.
+		cfg.DisabledTools = nil
+		return cfg
 	}
-	if b.Enabled == nil {
-		enabled := true
-		b.Enabled = &enabled
-	}
-	// disabledTools 只影响注入过滤，不影响连接本身：勾选变化必须走
-	// ReconcileConfigs 的原地更新路径，绝不能触发断开重连（stdio 会重启子进程）。
-	a.DisabledTools = nil
-	b.DisabledTools = nil
-	return reflect.DeepEqual(a, b)
+	return reflect.DeepEqual(normalize(a), normalize(b))
 }
 
 // normalizeDisabledTools 归一化注入黑名单：去空白、丢空项、按首次出现去重。
@@ -472,6 +480,12 @@ func (m *McpManager) ReconcileConfigs(ctx context.Context) (int, error) {
 		delete(m.clients, name)
 		m.catalogReady = false
 		touched[name] = true
+	}
+	// A queued dial may be removed from configSnapshot before it publishes
+	// a handle. It will exit silently, so wake discovery even if there's no
+	// stale client to notify the UI about.
+	if len(stale) == 0 {
+		m.wakeDiscoveryLocked()
 	}
 	m.mu.Unlock()
 	// 刷新槽按 server 名长期保留，删除服务端时顺手清掉（它由 refreshMu 守护，
@@ -743,8 +757,7 @@ func (m *McpManager) newMcpClient(ctx context.Context, name string, cfg McpServe
 		// orphan protection as the service tool).
 		stdioTransport := transport.NewStdioWithOptions(cfg.Command, env, cfg.Args,
 			transport.WithCommandFunc(func(ctx context.Context, command string, cmdEnv []string, args []string) (*exec.Cmd, error) {
-				cmd := exec.CommandContext(ctx, command, args...)
-				cmd.Env = cmdEnv
+				cmd := mcpStdioCommand(ctx, command, cmdEnv, args)
 				cmd.Dir = m.mcpStdioDir(cfg)
 				hideCommandWindow(cmd)
 				stdioJob = prepareServiceCommand(cmd)
@@ -833,6 +846,35 @@ func (m *McpManager) newMcpClient(ctx context.Context, name string, cfg McpServe
 	return mcpClient, nil
 }
 
+func mcpStdioCommand(ctx context.Context, command string, env, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, command, args...)
+	cmd.Env = env
+	// CommandContext resolves a bare name before Env can be set. Keep any
+	// existing process PATH resolution (including ErrDot) and explicit paths;
+	// on a miss, also try the absolute directories in the child's PATH.
+	if !errors.Is(cmd.Err, exec.ErrNotFound) || filepath.Base(command) != command ||
+		filepath.VolumeName(command) != "" || command == "." || command == ".." {
+		return cmd
+	}
+	var path string
+	for _, item := range env {
+		key, value, ok := strings.Cut(item, "=")
+		if ok && (key == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(key, "PATH")) {
+			path = value // os/exec uses the last occurrence of an environment key.
+		}
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		if resolved, err := exec.LookPath(filepath.Join(dir, command)); err == nil {
+			cmd.Path, cmd.Err = resolved, nil
+			break
+		}
+	}
+	return cmd
+}
+
 // mcpStdioDir 决定 stdio 服务端的工作目录：显式 cwd 优先（相对路径相对工作区
 // 根解析，绝对路径原样，不展开 ~），否则用工作区根；两者都空时返回 ""，交给
 // exec 继承当前目录。
@@ -852,7 +894,7 @@ func (m *McpManager) mcpStdioDir(cfg McpServerConfig) string {
 	if strings.HasPrefix(dir, "/") {
 		return filepath.ToSlash(filepath.Clean(dir))
 	}
-	base := strings.TrimSpace(m.workDir)
+	base := pathutil.NormalizeWorkspacePath(m.workDir)
 	if base == "" {
 		return ""
 	}
@@ -1084,11 +1126,14 @@ func (m *McpManager) runToolRefresh(serverName string, slot *mcpToolRefreshSlot,
 	}
 }
 
-// refreshServerTools 重拉一个已连接服务端的工具清单。连接已被替换（token 不
-// 匹配）或当前不是 connected 时直接放弃——那不是这条连接的活。拉取失败不做
-// 任何状态变更：一次临时失败不该把一个好好的连接翻成 failed，等下一次通知或
-// 重连即可。
+// Only these transport errors require a new connection. RPC errors and
+// cancellation or timeout of an individual request leave the connection live.
+func mcpTransportTerminated(err error) bool {
+	return errors.Is(err, transport.ErrTransportClosed) || errors.Is(err, transport.ErrSessionTerminated)
+}
 
+// refreshServerTools 只刷新当前连接。临时失败保留状态和清单；确认断线时只
+// 标记失败，等下一轮对话或用户操作触发重拨。
 func (m *McpManager) refreshServerTools(serverName string, token *mcpConnToken) {
 	m.mu.RLock()
 	handle, ok := m.clients[serverName]
@@ -1105,6 +1150,9 @@ func (m *McpManager) refreshServerTools(serverName string, token *mcpConnToken) 
 	defer cancel()
 	discovered, err := listMcpTools(ctx, serverName, mcpClient)
 	if err != nil {
+		if mcpTransportTerminated(err) {
+			m.handleConnectionLost(serverName, token, "MCP tools/list failed: "+err.Error())
+		}
 		return
 	}
 	m.mu.Lock()
@@ -1220,7 +1268,7 @@ func (m *McpManager) callToolOnce(ctx context.Context, serverName, toolName stri
 		// Mark only the status — this call is never re-sent (the server may
 		// already have run it); the redial happens later, off the call path.
 		// Protocol rejections are not connection failures and stay untouched.
-		if errors.Is(err, transport.ErrTransportClosed) || errors.Is(err, transport.ErrSessionTerminated) {
+		if mcpTransportTerminated(err) {
 			m.handleConnectionLost(serverName, token, "MCP call failed: "+err.Error())
 		}
 		return "", fmt.Errorf("MCP call failed: %w", err)
@@ -1275,19 +1323,27 @@ func mcpToolResultText(result *mcp.CallToolResult) string {
 			}
 		}
 	}
-	if result.StructuredContent != nil {
+	// Prefer the original JSON: the SDK's decoded value uses float64 by
+	// default and can irreversibly round large integer identifiers.
+	structured := canonicalMcpJSON(result.RawStructuredContent)
+	if structured == "null" {
+		structured = ""
+	}
+	if structured == "" && result.StructuredContent != nil {
 		if raw, err := json.Marshal(result.StructuredContent); err == nil {
-			canonical := canonicalMcpJSON(raw)
-			duplicate := false
-			for _, part := range parts {
-				if canonical != "" && canonicalMcpJSON([]byte(part)) == canonical {
-					duplicate = true
-					break
-				}
+			structured = canonicalMcpJSON(raw)
+		}
+	}
+	if structured != "" {
+		duplicate := false
+		for _, part := range parts {
+			if canonicalMcpJSON([]byte(part)) == structured {
+				duplicate = true
+				break
 			}
-			if !duplicate {
-				parts = append(parts, "structured output: "+string(raw))
-			}
+		}
+		if !duplicate {
+			parts = append(parts, "structured output: "+structured)
 		}
 	}
 	return strings.Join(parts, "\n")
@@ -1583,12 +1639,16 @@ func (cfg McpServerConfig) TransportName() string {
 	return name
 }
 
-func (m *McpManager) notifyChange() {
-	m.mu.Lock()
+func (m *McpManager) wakeDiscoveryLocked() {
 	if m.changed != nil {
 		close(m.changed)
 	}
 	m.changed = make(chan struct{})
+}
+
+func (m *McpManager) notifyChange() {
+	m.mu.Lock()
+	m.wakeDiscoveryLocked()
 	m.mu.Unlock()
 	if m.listener == nil {
 		return
@@ -2155,6 +2215,16 @@ func decodeExactJSONValue(raw []byte) (any, error) {
 
 // defaultMcpConfigJSON 是空配置的落盘形态。
 const defaultMcpConfigJSON = "{\"mcpServers\":{}}"
+
+// ValidateMcpImport checks raw input before a desktop editor round-trip can
+// coerce nulls to zero values. Empty input is not an importable document.
+func ValidateMcpImport(raw string) error {
+	if strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "\ufeff")) == "" {
+		return errors.New("empty MCP configuration file")
+	}
+	_, err := normalizeMcpConfigJSON(raw)
+	return err
+}
 
 // normalizeMcpConfigJSON 校验并规整一份 mcp.json：mcpServers 必须是对象，每个
 // server 的已知字段类型必须合法（写错了当场报错，而不是等到启动才发现全部加载

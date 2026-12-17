@@ -161,3 +161,16 @@ func TestModelManagementPublishesChatModelDeletionInPlace(t *testing.T) {
 		t.Fatal("deleting a chat model affected the image registry")
 	}
 }
+
+func TestImageModelSearchByProtocol(t *testing.T) {
+	a := &desktop{}
+	s := &imageModelsState{}
+	s.config.Models = []backend.ImageModelConfig{
+		{Model: "first", Protocol: "xai-images"},
+		{Model: "second", Protocol: "openai-images"},
+	}
+	a.modelSearch.Set(" xAI ")
+	if got := a.filteredImageModels(s); len(got) != 1 || got[0].Model != "first" {
+		t.Fatalf("unexpected protocol matches: %v", got)
+	}
+}

@@ -36,6 +36,54 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// UiAllyHomeGreeting says "How can Ally help you today?"
+// in the language the app shows.
+func UiAllyHomeGreeting() string {
+	return i18n.Say(func(l string) string { return In(l).UiAllyHomeGreeting() })
+}
+
+// UiAllyHomeGreeting says "How can Ally help you today?"
+// in the language of msgs.
+func (msgs Messages) UiAllyHomeGreeting() string {
+	return Catalog.Format(msgs.locale, "ui_ally_home_greeting", nil)
+}
+
+// UiWorkspaceOpeningPromptsNote says "Suggestions use the first messages of previous chats in this workspace only. Click a suggestion to send it."
+// in the language the app shows.
+func UiWorkspaceOpeningPromptsNote() string {
+	return i18n.Say(func(l string) string { return In(l).UiWorkspaceOpeningPromptsNote() })
+}
+
+// UiWorkspaceOpeningPromptsNote says "Suggestions use the first messages of previous chats in this workspace only. Click a suggestion to send it."
+// in the language of msgs.
+func (msgs Messages) UiWorkspaceOpeningPromptsNote() string {
+	return Catalog.Format(msgs.locale, "ui_workspace_opening_prompts_note", nil)
+}
+
+// UiWorkspaceOpeningPrompts says "Show frequent openers"
+// in the language the app shows.
+func UiWorkspaceOpeningPrompts() string {
+	return i18n.Say(func(l string) string { return In(l).UiWorkspaceOpeningPrompts() })
+}
+
+// UiWorkspaceOpeningPrompts says "Show frequent openers"
+// in the language of msgs.
+func (msgs Messages) UiWorkspaceOpeningPrompts() string {
+	return Catalog.Format(msgs.locale, "ui_workspace_opening_prompts", nil)
+}
+
+// UiChatHomeTitle says "Chat home"
+// in the language the app shows.
+func UiChatHomeTitle() string {
+	return i18n.Say(func(l string) string { return In(l).UiChatHomeTitle() })
+}
+
+// UiChatHomeTitle says "Chat home"
+// in the language of msgs.
+func (msgs Messages) UiChatHomeTitle() string {
+	return Catalog.Format(msgs.locale, "ui_chat_home_title", nil)
+}
+
 // UiWaitCurrentTask says "Wait for the current task to finish"
 // in the language the app shows.
 func UiWaitCurrentTask() string {
@@ -12142,6 +12190,54 @@ func UiC729cf91619e() string {
 // in the language of msgs.
 func (msgs Messages) UiC729cf91619e() string {
 	return Catalog.Format(msgs.locale, "ui_c729cf91619e", nil)
+}
+
+// Ui188b7eb5ae6c says "View run result"
+// in the language the app shows.
+func Ui188b7eb5ae6c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui188b7eb5ae6c() })
+}
+
+// Ui188b7eb5ae6c says "View run result"
+// in the language of msgs.
+func (msgs Messages) Ui188b7eb5ae6c() string {
+	return Catalog.Format(msgs.locale, "ui_188b7eb5ae6c", nil)
+}
+
+// Ui1a573f4f6d8a says "No chat models configured"
+// in the language the app shows.
+func Ui1a573f4f6d8a() string {
+	return i18n.Say(func(l string) string { return In(l).Ui1a573f4f6d8a() })
+}
+
+// Ui1a573f4f6d8a says "No chat models configured"
+// in the language of msgs.
+func (msgs Messages) Ui1a573f4f6d8a() string {
+	return Catalog.Format(msgs.locale, "ui_1a573f4f6d8a", nil)
+}
+
+// UiFf95403de129 says "Clear the search box above to see all models."
+// in the language the app shows.
+func UiFf95403de129() string {
+	return i18n.Say(func(l string) string { return In(l).UiFf95403de129() })
+}
+
+// UiFf95403de129 says "Clear the search box above to see all models."
+// in the language of msgs.
+func (msgs Messages) UiFf95403de129() string {
+	return Catalog.Format(msgs.locale, "ui_ff95403de129", nil)
+}
+
+// Ui8ab06472c22c says "No authorized servers"
+// in the language the app shows.
+func Ui8ab06472c22c() string {
+	return i18n.Say(func(l string) string { return In(l).Ui8ab06472c22c() })
+}
+
+// Ui8ab06472c22c says "No authorized servers"
+// in the language of msgs.
+func (msgs Messages) Ui8ab06472c22c() string {
+	return Catalog.Format(msgs.locale, "ui_8ab06472c22c", nil)
 }
 
 // Ui3edb3ad95f9b says "View full log"

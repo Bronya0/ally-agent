@@ -333,6 +333,31 @@ func TestWhitespaceAssistantDoesNotSplitToolGroup(t *testing.T) {
 	}
 }
 
+func TestToolGroupsDoNotCrossSubagentOwnership(t *testing.T) {
+	for _, child := range []map[string]any{
+		{"role": "assistant", "content": " ", "parentToolCallId": "parent"},
+		{"role": "tool_call", "name": "read", "toolCallId": "child", "parentToolCallId": "parent"},
+	} {
+		conv := &conversation{Messages: []map[string]any{
+			{"role": "tool_call", "name": "subagent", "toolCallId": "parent"},
+			{"role": "tool_call", "name": "read", "toolCallId": "before"},
+			child,
+			{"role": "assistant", "content": " "},
+			{"role": "tool_call", "name": "command", "toolCallId": "after"},
+		}}
+		rows := conv.cachedTranscriptRows()
+		if rows.kindAt(4) != rowCommandGroup || rows.toolOwner(4) != 4 {
+			t.Fatalf("main tool lost its own row after child %v", child)
+		}
+		if got := rows.groupMembers(1); !slices.Equal(got, []int{1}) {
+			t.Fatalf("main group claimed subagent records: %v", got)
+		}
+		if got := rows.childrenOf("parent"); !slices.Equal(got, []int{2}) {
+			t.Fatalf("parent lost its child: %v", got)
+		}
+	}
+}
+
 func TestSubagentChildIsFoundByAgentIDToo(t *testing.T) {
 	conv := &conversation{Messages: []map[string]any{
 		{"role": "tool_call", "name": "subagent", "toolCallId": "call-x", "result": map[string]any{"agentId": "agent-7"}},

@@ -66,6 +66,100 @@ func releaseStaleStream(t *conversation) {
 	}
 }
 
+// A provider attempt may be retried after rendering partial output. Its
+// boundary is not necessarily the last user message: one run can execute
+// several model steps and the user can queue more input while it streams.
+type responseAttempt struct {
+	runID string
+	first int
+	slots map[attemptToolSlot]int
+}
+
+// The provider ID can be empty or reused until the adapter emits the
+// execution ID. Only the batch and call index are stable during streaming.
+type attemptToolSlot struct {
+	batch string
+	index int
+}
+
+func (t *conversation) toolEventTarget(name string, p map[string]any) (int, string) {
+	id := str(p, "toolCallId")
+	index := t.toolCallIndex(id)
+	attempt := t.uiState().attempt
+	batch := str(p, "toolBatchId")
+	if attempt == nil || attempt.runID == "" || attempt.runID != str(p, "runId") || batch == "" || p["toolCallIndex"] == nil {
+		return index, id
+	}
+	slot := attemptToolSlot{batch, int(num(p, "toolCallIndex"))}
+	row, known := attempt.slots[slot]
+	if !known {
+		if name != "tool:start" {
+			return index, id
+		}
+		if attempt.slots == nil {
+			attempt.slots = make(map[attemptToolSlot]int)
+		}
+		attempt.slots[slot] = len(t.Messages)
+		row = -1 // Each newly started slot owns a distinct card.
+	} else if row >= len(t.Messages) {
+		return index, id
+	}
+	if index >= 0 && index != row && boolOf(p, "argsStreaming") {
+		id = "" // Use the row's fallback key until the adapter disambiguates.
+	}
+	return row, id
+}
+
+func (t *conversation) startsAssistantRow() bool {
+	n := len(t.Messages)
+	if n == 0 || (t.UI != nil && t.UI.attempt != nil && n == t.UI.attempt.first) {
+		return true
+	}
+	last := t.Messages[n-1]
+	return str(last, "role") != "assistant" || str(last, "toolCallId") != "" || boolOf(last, transcriptSummaryFlag)
+}
+
+func (a *desktop) discardResponse(t *conversation, runID string) {
+	st := t.uiState()
+	attempt := st.attempt
+	if attempt == nil || attempt.runID != runID || runID == "" {
+		return // No proven boundary: never guess which earlier answer to delete.
+	}
+	st.attempt = nil
+	if attempt.first >= len(t.Messages) {
+		return
+	}
+	kept := t.Messages[:attempt.first]
+	for offset, m := range t.Messages[attempt.first:] {
+		switch {
+		case str(m, "role") == "assistant" && !boolOf(m, transcriptSummaryFlag) && !boolOf(m, compactPreviewFlag):
+			for _, att := range messageAttachmentList(m) {
+				id := str(att, "id")
+				if boolOf(att, "generated") && t.AttachmentImageVersions[id] != 0 {
+					t.AttachmentImageVersions[id]++ // Ignore a late thumbnail decode.
+					delete(t.attachmentDecodes, id)
+					delete(t.AttachmentImages, id)
+				}
+			}
+		case str(m, "role") == "tool_call" && boolOf(m, "argsStreaming"):
+			key := toolCardKey(t, attempt.first+offset, m)
+			delete(st.ToolOpen, key)
+			delete(st.CommandDetails, key)
+		default:
+			kept = append(kept, m)
+		}
+	}
+	if len(kept) == len(t.Messages) {
+		return
+	}
+	clear(t.Messages[len(kept):])
+	t.Messages = kept
+	st.Stream = nil
+	invalidateChatSearch(t)
+	resetTranscriptTail(t, attempt.first)
+	a.refreshRewrittenSearch(t)
+}
+
 func (a *desktop) applyEvent(name string, p map[string]any) {
 	if a.closing && name != "service:update" {
 		return
@@ -116,6 +210,19 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		// surface for its progress and nothing to report.
 		return
 	}
+	// finishRun releases the session before dispatching its terminal event.
+	// An API successor can already own this tab, including its retry notice.
+	if name == "run:done" || name == "run:error" || name == "run:attempt" || name == "run:retry" {
+		if id := str(p, "runId"); id != "" {
+			if t.RunID != "" {
+				if id != t.RunID {
+					return
+				}
+			} else if t.UI != nil && slices.Contains(t.UI.supersededRunIDs, id) {
+				return // The successor may already have finished too.
+			}
+		}
+	}
 	defer t.publishChatRows()
 	defer t.publishActivity()
 	if name == "run:context" {
@@ -141,12 +248,23 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			ui.setPlan(steps)
 		}
 	case "run:start":
+		ui.attempt = nil
 		t.trayOutcome = ""
 		wasStarting := t.Busy
 		if !wasStarting {
 			defer a.refreshNativeTray()
 		}
-		t.RunID = str(p, "runId")
+		id := str(p, "runId")
+		if id != "" && t.RunID != "" && id != t.RunID {
+			const keep = 8
+			ids := ui.supersededRunIDs
+			if len(ids) == keep {
+				copy(ids, ids[1:])
+				ids = ids[:keep-1]
+			}
+			ui.supersededRunIDs = append(ids, t.RunID)
+		}
+		t.RunID = id
 		a.setConversationBusy(t, true)
 		t.Status = locales.Text("正在连接模型…")
 		if t.CancelRequested && t.RunID != "" {
@@ -162,6 +280,10 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			followLatest(t)
 		}
 		ui.CompactNote = ""
+	case "run:attempt":
+		t.finishChatBody()
+		ui.Stream = nil
+		ui.attempt = &responseAttempt{runID: str(p, "runId"), first: len(t.Messages)}
 	case "run:attachment":
 		a.recordAttachmentReference(t, p)
 	case "run:image":
@@ -172,10 +294,9 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		if content != "" {
 			invalidateChatSearchTail(t)
 			ui.ThinkingBytes = 0
-			n := len(t.Messages)
 			// A summary that replaced the transcript is not this run's answer: the
 			// next delta opens a fresh row instead of growing the summary.
-			if n == 0 || str(t.Messages[n-1], "role") != "assistant" || str(t.Messages[n-1], "toolCallId") != "" || boolOf(t.Messages[n-1], transcriptSummaryFlag) {
+			if t.startsAssistantRow() {
 				t.finishChatBody()
 				t.Messages = append(t.Messages, map[string]any{"role": "assistant", "content": ""})
 			}
@@ -215,6 +336,9 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			}
 		}
 	case "run:retry":
+		if boolOf(p, "discardCurrentResponse") {
+			a.discardResponse(t, str(p, "runId"))
+		}
 		ui.ThinkingBytes = 0
 		ui.Retry = &retryInfo{
 			Attempt:     int(num(p, "attempt")),
@@ -245,6 +369,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			t.Status = locales.Text("正在等待 MCP…")
 		}
 	case "run:compact":
+		ui.AutoCompactInputs = make([]map[string]any, 0)
 		// The automatic path announces its summary request before running it: this
 		// is a start, not a result. The result arrives as run:compacted.
 		ui.ThinkingBytes = 0
@@ -280,6 +405,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.CompactThinking = 0
 		ui.CompactNote = ""
 		if msg := str(p, "error"); msg != "" {
+			ui.AutoCompactInputs = nil
 			if t == a.current() {
 				a.notify(locales.Text("上下文压缩失败：") + msg)
 			}
@@ -289,7 +415,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		// The backend already replaced or trimmed the history: mirror that here,
 		// otherwise the transcript keeps showing a conversation the next request
 		// is no longer built from.
-		a.applyCompactionResult(t, p)
+		a.applyAutoCompactionResult(t, p)
 		a.persist(t)
 		a.refreshSessionFooter(t)
 		if t == a.current() {
@@ -299,6 +425,8 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.ThinkingBytes = 0
 		t.Status = locales.Text("已注入新消息，继续执行…")
 	case "run:done", "run:error":
+		ui.attempt = nil
+		ui.AutoCompactInputs = nil
 		defer a.refreshNativeTray()
 		t.trayOutcome = str(p, "status")
 		if t.trayOutcome == "" {
@@ -313,7 +441,6 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		settleRunningToolMessages(t, str(p, "status"), str(p, "error"))
 		a.setConversationBusy(t, false)
 		t.RunID = ""
-		t.CancelRequested = false
 		if t.ask != nil {
 			t.ask.Set(nil)
 		}
@@ -438,9 +565,8 @@ func (a *desktop) applyToolTrimmed(t *conversation, p map[string]any) {
 }
 
 func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any) {
-	id := str(p, "toolCallId")
+	index, id := t.toolEventTarget(name, p)
 	var m map[string]any
-	index := t.toolCallIndex(id)
 	if index >= 0 {
 		m = t.Messages[index]
 	}
@@ -453,6 +579,15 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		m = map[string]any{"role": "tool_call", "toolCallId": id}
 		t.Messages = append(t.Messages, m)
 		index = len(t.Messages) - 1
+	} else if id != "" && id != str(m, "toolCallId") {
+		old := toolCardKey(t, index, m)
+		if st := t.uiState(); st.ToolOpen[old] {
+			st.ToolOpen[id] = true
+			delete(st.ToolOpen, old)
+		}
+		m["toolCallId"] = id
+		t.resetTranscriptLookup()
+		t.markHistoryAt(index)
 	}
 	// Tool kind, SSH target and sub-agent identity can arrive after the
 	// transcript has already decided which rows open a block.
@@ -476,7 +611,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		}
 		t.refreshTranscriptTool(index, previousOwner)
 	}()
-	for _, k := range []string{"name", "args", "result", "error", "errorCode", "outcome", "durationMs", "mcpServer", "mcpTool", "purposeField", "argsStreaming"} {
+	for _, k := range []string{"name", "args", "result", "error", "errorCode", "outcome", "durationMs", "mcpServer", "mcpTool", "purposeField", "argsStreaming", "transferBytes", "transferTotal"} {
 		if v, ok := p[k]; ok {
 			if k == "args" {
 				delete(m, "createPreviewTrimmed")
@@ -567,6 +702,10 @@ func sameWorkspace(a, b string) bool {
 }
 
 func (a *desktop) applyServiceUpdate(p map[string]any) {
+	if id := str(p, "deleted"); id != "" {
+		a.removeService(id)
+		return
+	}
 	b, _ := json.Marshal(p["service"])
 	var service backend.ServiceInfo
 	if json.Unmarshal(b, &service) != nil || service.ID == "" {
@@ -579,7 +718,7 @@ func (a *desktop) applyServiceInfo(service backend.ServiceInfo) {
 	a.tasksF.data.change(func(d *taskViewData) {
 		d.services = upsertServiceInfo(slices.Clone(d.services), service)
 		if d.loading {
-			a.tasksF.ServiceChanges[service.ID] = service
+			a.tasksF.ServiceChanges[service.ID] = serviceChange{service: service}
 		}
 	})
 	log := a.tasksF.log.peek()
@@ -594,6 +733,17 @@ func (a *desktop) applyServiceInfo(service backend.ServiceInfo) {
 	a.tasksF.log.set(log)
 }
 
+func (a *desktop) removeService(id string) {
+	delete(a.tasksF.serviceDetails, id)
+	a.tasksF.data.change(func(d *taskViewData) {
+		d.services = removeServiceInfo(slices.Clone(d.services), id)
+		d.stopBusy = taskFlag(d.stopBusy, id, false)
+		if d.loading {
+			a.tasksF.ServiceChanges[id] = serviceChange{deleted: true}
+		}
+	})
+}
+
 func upsertServiceInfo(services []backend.ServiceInfo, service backend.ServiceInfo) []backend.ServiceInfo {
 	for i := range services {
 		if services[i].ID == service.ID {
@@ -602,6 +752,15 @@ func upsertServiceInfo(services []backend.ServiceInfo, service backend.ServiceIn
 		}
 	}
 	return append([]backend.ServiceInfo{service}, services...)
+}
+
+func removeServiceInfo(services []backend.ServiceInfo, id string) []backend.ServiceInfo {
+	for i := range services {
+		if services[i].ID == id {
+			return slices.Delete(services, i, i+1)
+		}
+	}
+	return services
 }
 
 func (a *desktop) applyMCPStatus(p map[string]any) {
@@ -720,7 +879,10 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	if role := str(p, "role"); role != "" {
 		row["subagentRole"] = role
 	}
-	if step := num(p, "step"); step > 0 {
+	// The final report counts its own turn in "steps"; progress uses "step".
+	if steps, ok := p["steps"]; ok {
+		row["steps"] = steps
+	} else if step := num(p, "step"); step > 0 {
 		row["steps"] = step
 	}
 	switch name {
@@ -784,31 +946,39 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 		// can show it.
 		backend.GoSafe("subagent run refresh", func() {
 			runs := a.core.GetSubagents()
-			a.win.Update(func() {
-				if !a.hasSubagentConversation(t, sid) {
-					return
-				}
-				for _, run := range runs {
-					if run == nil || run.SessionID != sid {
-						continue
-					}
-					if i := t.subagentIndex(run.ID); i >= 0 {
-						msg := t.Messages[i]
-						msg["steps"] = run.Steps
-						msg["summary"] = run.Summary
-						msg["error"] = run.Error
-						msg["stopReason"] = run.StopReason
-						msg["inputTokens"] = run.InputTokens
-						msg["outputTokens"] = run.OutputTokens
-						msg["contextTokens"] = run.ContextTokens
-						msg["cacheHitTokens"] = run.CacheHitTokens
-						msg["cacheMissTokens"] = run.CacheMissTokens
-						msg["status"] = strings.ToLower(run.Status)
-						mergeSubagentBlackboardRun(msg, run)
-					}
-				}
-			})
+			a.win.Update(func() { a.applySubagentSnapshot(t, sid, id, runs) })
 		})
+	}
+}
+
+// Only the run that triggered this refresh was already terminal at capture.
+// A sibling may have finished while the snapshot waited for the UI thread.
+func (a *desktop) applySubagentSnapshot(t *conversation, sid, id string, runs []*backend.SubagentRun) {
+	if !a.hasSubagentConversation(t, sid) {
+		return
+	}
+	i := t.subagentIndex(id)
+	if i < 0 {
+		return
+	}
+	for _, run := range runs {
+		if run == nil || run.SessionID != sid || run.ID != id {
+			continue
+		}
+		msg := t.Messages[i]
+		msg["steps"] = run.Steps
+		msg["summary"] = run.Summary
+		msg["error"] = run.Error
+		msg["stopReason"] = run.StopReason
+		msg["inputTokens"] = run.InputTokens
+		msg["outputTokens"] = run.OutputTokens
+		msg["contextTokens"] = run.ContextTokens
+		msg["cacheHitTokens"] = run.CacheHitTokens
+		msg["cacheMissTokens"] = run.CacheMissTokens
+		msg["status"] = strings.ToLower(run.Status)
+		mergeSubagentBlackboardRun(msg, run)
+		t.refreshTranscriptTool(i, -1)
+		return
 	}
 }
 

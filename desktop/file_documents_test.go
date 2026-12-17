@@ -2,26 +2,27 @@ package desktop
 
 import (
 	backend "ally-dev/internal/app"
-	"ally-dev/internal/documentpreview"
 	"ally-dev/locales"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	xhtml "golang.org/x/net/html"
 )
 
 func TestClosingDocumentPreviewReleasesDocument(t *testing.T) {
 	root := t.TempDir()
-	document := &documentpreview.Document{Paragraphs: []documentpreview.Paragraph{{Text: "正文"}}}
-	file := &workspaceFile{Path: "report.docx", Document: document}
+	file := &workspaceFile{Path: "report.docx", PreviewHTML: "<p>正文</p>"}
 	a := &desktop{prefs: defaultPrefs(), tabs: []*conversation{{Workspace: root}}, workspaceFiles: map[string]*workspaceFile{workspaceKey(root): file}}
 	a.releaseWorkspaceFile(root)
-	if a.activeFile() != nil || file.Document != nil || file.PreviewPath != "" || file.PreviewHTML != "" {
+	if a.activeFile() != nil || file.PreviewPath != "" || file.PreviewHTML != "" {
 		t.Fatal("closing preview retained document data")
 	}
 }
@@ -44,7 +45,7 @@ func TestMissingFileLoadPreservesCurrentEditorAndPreview(t *testing.T) {
 				if err == nil {
 					t.Fatal("test target unexpectedly exists")
 				}
-				a.handleFileLoadError(root, path, workspaceFileKindForPath(path), fmt.Errorf("load: %w", err))
+				a.handleFileLoadError(root, path, workspaceFileKindForPath(path), fmt.Errorf("load: %w", err), 0, a.filesF.InfoGeneration)
 				if a.activeFile() != old || !retain && len(a.workspaceFiles) != 0 {
 					t.Fatal("missing file replaced the current editor or created an empty one")
 				}
@@ -59,18 +60,58 @@ func TestMissingFileLoadPreservesCurrentEditorAndPreview(t *testing.T) {
 	}
 }
 
+func TestBinaryFallbackFollowsPropertiesOwner(t *testing.T) {
+	first, second := t.TempDir(), t.TempDir()
+	t.Setenv("ALLY_DATA_DIR", t.TempDir())
+	const name = "data.dat"
+	if err := os.WriteFile(filepath.Join(first, name), []byte{0, 1, 2, 3}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	core := backend.NewApp()
+	_, err := core.ReadWorkspaceFileAt(backend.WorkspacePathRequest{Workspace: first, Path: name})
+	if backend.WorkspaceFilePreviewNote(err) == "" {
+		t.Fatalf("expected binary file fallback, got %v", err)
+	}
+	for _, action := range []string{"current", "switch", "newer", "dismissed"} {
+		t.Run(action, func(t *testing.T) {
+			a := &desktop{core: core, explorer: true, page: "chat", tabs: []*conversation{{Workspace: first}, {Workspace: second}}}
+			load, _ := a.beginEditorFileLoad(first, name)
+			generation := a.filesF.InfoGeneration
+			defer a.closeFileInfo()
+			switch action {
+			case "switch":
+				a.active = 1
+				a.selectFileTree(second)
+			case "newer", "dismissed":
+				a.openFileInfo("kept.txt")
+				if action == "dismissed" {
+					a.closeFileInfo()
+				}
+			}
+			if !a.finishEditorFileLoad(load) {
+				t.Fatal("an independent document read was canceled")
+			}
+			a.handleFileLoadError(first, name, workspaceFileText, err, 0, generation)
+			wantOpen := action == "current" || action == "newer"
+			if a.filesF.InfoOpen.Peek() != wantOpen || (action == "current") != (a.filesF.InfoPath == name) {
+				t.Fatalf("unexpected fallback: path=%q open=%v", a.filesF.InfoPath, a.filesF.InfoOpen.Peek())
+			}
+		})
+	}
+}
+
 func TestMediaLoadFailureOnlyClearsPendingAutoplay(t *testing.T) {
 	for _, autoplay := range []bool{false, true} {
 		t.Run(fmt.Sprintf("autoplay=%t", autoplay), func(t *testing.T) {
 			root := t.TempDir()
 			key := workspaceKey(root)
-			state := &workspaceMediaState{playing: true, autoplay: autoplay}
+			state := &workspaceMediaState{playing: newViewValue(true), autoplay: autoplay}
 			a := &desktop{mediaPlayback: map[string]*workspaceMediaState{key: state}}
-			a.handleFileLoadError(root, "missing.mp4", workspaceFileKindForPath("missing.mp4"), os.ErrNotExist)
-			if autoplay && (state.playing || state.autoplay) {
+			a.handleFileLoadError(root, "missing.mp4", workspaceFileKindForPath("missing.mp4"), os.ErrNotExist, 0, a.filesF.InfoGeneration)
+			if autoplay && (state.playing.Peek() || state.autoplay) {
 				t.Fatal("failed playlist transition retained its automatic playback intent")
 			}
-			if !autoplay && !state.playing {
+			if !autoplay && !state.playing.Peek() {
 				t.Fatal("unrelated failed media open cleared the current playback state")
 			}
 		})
@@ -96,7 +137,7 @@ func TestClosingInactiveMediaPreviewClearsPlaybackIntent(t *testing.T) {
 		workspaceFiles:             map[string]*workspaceFile{key: text},
 		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{key: {editorDocumentKey(video.Path): video, editorDocumentKey(text.Path): text}},
 		editorStates:               map[string]*workspaceEditorState{key: state},
-		mediaPlayback:              map[string]*workspaceMediaState{key: {playing: true, autoplay: true}},
+		mediaPlayback:              map[string]*workspaceMediaState{key: {playing: newViewValue(true), autoplay: true}},
 	}
 	preview := &fakeWorkspacePreview{}
 	previewKey := workspacePreviewTestKey(root, video.Path)
@@ -131,7 +172,7 @@ func TestClosingInactiveImageDoesNotReleaseOtherPreview(t *testing.T) {
 		workspaceFiles:             map[string]*workspaceFile{key: other},
 		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{key: {editorDocumentKey(current.Path): current, editorDocumentKey(other.Path): other}},
 		editorStates:               map[string]*workspaceEditorState{key: state},
-		mediaPlayback:              map[string]*workspaceMediaState{key: {playing: true}},
+		mediaPlayback:              map[string]*workspaceMediaState{key: {playing: newViewValue(true)}},
 	}
 	preview := &fakeWorkspacePreview{body: "current image"}
 	previewKey := workspacePreviewTestKey(root, current.Path)
@@ -142,7 +183,7 @@ func TestClosingInactiveImageDoesNotReleaseOtherPreview(t *testing.T) {
 	}
 
 	a.releaseWorkspaceDocument(root, other)
-	if a.workspacePreview.mountedFor(previewKey) != preview || preview.destroys != 0 || a.mediaPlayback[key] == nil || !a.mediaPlayback[key].playing {
+	if a.workspacePreview.mountedFor(previewKey) != preview || preview.destroys != 0 || a.mediaPlayback[key] == nil || !a.mediaPlayback[key].playing.Peek() {
 		t.Fatal("closing a non-owner image released the active preview or playback state")
 	}
 }
@@ -152,7 +193,8 @@ func TestClosingActiveFileClearsPlaybackIntent(t *testing.T) {
 	file := &workspaceFile{Path: "one.mp4"}
 	a := &desktop{tabs: []*conversation{{Workspace: root}}, workspaceFiles: map[string]*workspaceFile{workspaceKey(root): file}}
 	a.media.mode = mediaModeRandom
-	a.workspaceMedia().playing, a.workspaceMedia().autoplay = true, true
+	a.workspaceMedia().playing.Set(true)
+	a.workspaceMedia().autoplay = true
 	a.releaseWorkspaceFile(root)
 	if len(a.mediaPlayback) != 0 || a.media.mode != mediaModeRandom {
 		t.Fatal("closing a file retained play intent or erased the app's mode selection")
@@ -220,5 +262,42 @@ func TestFileInfoDialogPublishesCurrentRead(t *testing.T) {
 				t.Fatal("properties could not be closed after the result arrived")
 			}
 		})
+	}
+}
+
+func TestHTMLPreviewLimitIncludesSerializedMarkup(t *testing.T) {
+	doc, err := xhtml.Parse(strings.NewReader("<p>one &amp; two</p>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := limitedPreviewBuffer{limit: 16}
+	if err := xhtml.Render(&out, doc); !errors.Is(err, errMarkupPreviewLimit) {
+		t.Fatalf("expected markup and escaped characters to count against the budget, got %v", err)
+	}
+}
+
+func TestScheduledPreviewUsesLatestPane(t *testing.T) {
+	var life workspacePreviewLifecycle
+	t.Cleanup(life.release)
+	update := make(chan func(), 2)
+	key := workspacePreviewTestKey(t.TempDir(), "sheet.xlsx")
+	var complete int
+	mount := func(group int) {
+		life.schedule(func(fn func()) { update <- fn }, key, false,
+			func() bool { return group == 2 },
+			func() (workspacePreviewSurface, error) { return &fakeWorkspacePreview{}, nil },
+			func(workspacePreviewSurface) error { return nil },
+			func(error) { complete = group })
+	}
+	mount(1)
+	mount(2)
+	select {
+	case fn := <-update:
+		fn()
+	case <-time.After(time.Second):
+		t.Fatal("preview did not schedule")
+	}
+	if complete != 2 || life.mountedFor(key) == nil {
+		t.Fatal("the original pane swallowed the new pane's scheduled preview")
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -207,7 +208,13 @@ func TestRemoteSFTPTransferRoundTrip(t *testing.T) {
 				files[i].LocalPath = "download/" + files[i].LocalPath
 			}
 		}
-		result, err := a.executeRemoteTransfer(t.Context(), RemoteTransferRequest{Alias: alias, Action: action, Files: files})
+		sink := &captureEventSink{}
+		a.events = sink
+		ctx := context.WithValue(t.Context(), toolExecutionMetaContextKey{}, toolExecutionMeta{toolCallID: "batch", toolName: "remote_transfer"})
+		result, err := a.executeRemoteTransfer(ctx, RemoteTransferRequest{Alias: alias, Action: action, Files: files})
+		if event, ok := sink.payload.(map[string]any); !ok || sink.name != toolUpdateEvent || event["transferTotal"] != count || event["toolCallId"] != "batch" {
+			t.Fatalf("%s progress: %+v", action, sink)
+		}
 		if err != nil || result.FileCount != len(files) || result.FailedCount != 0 || result.TotalBytes != count {
 			t.Fatalf("%s = %+v, %v", action, result, err)
 		}
@@ -249,8 +256,8 @@ func TestRemoteSFTPDeletePreflight(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "child"), []byte("old"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.remoteDeletePath(t.Context(), RemoteDeletePathRequest{Alias: alias, Paths: []string{remotePath(p), remotePath(dir)}}); err == nil {
-		t.Fatal("non-recursive directory deletion passed batch preflight")
+	if _, err := a.remoteDeletePath(t.Context(), RemoteDeletePathRequest{Alias: alias, Paths: []string{remotePath(p), remotePath(dir)}}); toolErrorCode(err) != "E_DIR_REQUIRES_RECURSIVE" {
+		t.Fatalf("non-recursive directory deletion = %v, want E_DIR_REQUIRES_RECURSIVE", err)
 	}
 	requireTransferOriginal(t, p, []byte("old"))
 	result, err := a.remoteDeletePath(t.Context(), RemoteDeletePathRequest{Alias: alias, Recursive: true, Paths: []string{remotePath(p), remotePath(dir), remotePath(filepath.Join(root, "missing"))}})
@@ -503,4 +510,25 @@ func TestRemoteSFTPMixedLargeFileRanges(t *testing.T) {
 			t.Fatalf("mixed read: %+v %v", got, err)
 		}
 	}
+}
+
+func TestRemoteTransferProgressCadence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sink := &captureEventSink{}
+		a := &App{events: sink}
+		counter, stop := a.trackRemoteTransfer(t.Context(), toolExecutionMeta{}, 100)
+		defer stop()
+		counter.Write(make([]byte, 15))
+		<-time.After(500 * time.Millisecond)
+		synctest.Wait()
+		if sink.count != 1 || sink.payload.(map[string]any)["transferBytes"] != int64(0) {
+			t.Fatalf("initial progress: %+v", sink)
+		}
+		counter.Write(make([]byte, 25))
+		<-time.After(500 * time.Millisecond)
+		synctest.Wait()
+		if sink.count != 2 || sink.payload.(map[string]any)["transferBytes"] != int64(40) {
+			t.Fatalf("one second progress: %+v", sink)
+		}
+	})
 }

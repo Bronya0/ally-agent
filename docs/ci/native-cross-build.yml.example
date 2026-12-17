@@ -2,8 +2,15 @@
 name: Native desktop cross-build
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable tag to build and publish (e.g. v1.28.0)
+        required: true
+        type: string
 permissions:
   contents: write
 jobs:
   build:
     uses: ./.github/workflows/build.yml
+    with:
+      tag: ${{ inputs.tag }}

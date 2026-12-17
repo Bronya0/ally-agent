@@ -83,7 +83,7 @@ func sharedCommandRules() string {
 	return "- Use `command` for builds, tests, inspection and work without a matching tool. Use `service` for long-running processes when available.\n" +
 		"- " + toolshared.ContentSearchRule + " Never recursively search `~`, `/`, `C:\\`, system directories or broad home directories.\n" +
 		"- Plan the next exploration batch before calling tools: merge related read-only shell checks into one `command` call instead of one call per check, keeping each check's output scoped and distinguishable so a later success cannot mask an earlier failure; independent work that can run alongside still goes out together in parallel.\n" +
-		"- Use `rg --files` to locate unknown file paths and `rg` to search content. Stop exploring once the output is sufficient; use `read` only for file ranges you still need, batching them in one call.\n\n"
+		"- Stop exploring once the output is sufficient; use `read` only for file ranges you still need, batching them in one call.\n\n"
 }
 
 // sharedOutputStyleRules excludes user-interaction tools and user-facing
@@ -296,6 +296,7 @@ func buildPlatformInfo(gitBashPath string) string {
 	b.WriteString(".\n\n")
 
 	b.WriteString("Use this shell's syntax; invoke another shell explicitly when needed.\n")
+	b.WriteString("Local `command` includes bundled `fd` and ripgrep (`rg`); use them directly as needed.\n")
 	if usingBash && osName == "windows" {
 		b.WriteString("Windows Git Bash uses /c/... drive paths.\n")
 	}

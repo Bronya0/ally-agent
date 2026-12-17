@@ -43,11 +43,20 @@ type Runtime interface {
 // statically resolved.
 const IsWindows = goruntime.GOOS == "windows"
 
+// NormalizeWorkspacePath preserves native absolute paths, including their
+// whitespace. Relative and padded text input retains legacy trimming.
+func NormalizeWorkspacePath(workspace string) string {
+	if filepath.IsAbs(workspace) {
+		return workspace
+	}
+	return strings.TrimSpace(workspace)
+}
+
 // RootFromConfig resolves the primary workspace root from a workspace string
 // (the cfg.Workspace field). Returns an error if the workspace is empty,
 // missing, or not a directory.
 func RootFromConfig(workspace string) (string, error) {
-	root := strings.TrimSpace(workspace)
+	root := NormalizeWorkspacePath(workspace)
 	if root == "" {
 		return "", errors.New("workspace is required")
 	}
@@ -82,32 +91,19 @@ func RootsFromConfig(workspace string, extraRoots []string) ([]string, error) {
 		}
 		return clean
 	}
-	addRoot := func(path string) {
-		abs, err := filepath.Abs(strings.TrimSpace(path))
-		if err != nil {
-			return
-		}
-		clean := filepath.Clean(abs)
-		info, err := os.Stat(clean)
-		if err != nil {
-			return // 不存在的附加目录被跳过
-		}
-		if !info.IsDir() {
-			return
-		}
-		key := markKey(clean)
+	addRoot := func(root string) {
+		key := markKey(root)
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		roots = append(roots, clean)
+		roots = append(roots, root)
 	}
 	addRoot(primary)
 	for _, extra := range extraRoots {
-		if strings.TrimSpace(extra) == "" {
-			continue
+		if root, err := RootFromConfig(extra); err == nil {
+			addRoot(root)
 		}
-		addRoot(extra)
 	}
 	return roots, nil
 }

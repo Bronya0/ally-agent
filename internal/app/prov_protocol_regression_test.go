@@ -949,3 +949,94 @@ func TestProtectedReplayRebasesOnlyUnchangedTurns(t *testing.T) {
 		})
 	}
 }
+
+// Even a fully parsed tool call is only a preview until a terminal event.
+// Conversely a broken HTTP tail must not force regeneration after completion.
+func TestModelStreamToolCallsAtInterruptedTransport(t *testing.T) {
+	const anthropicPrefix = "event: content_block_start\ndata: " + `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"seen"}}` + "\n\n" +
+		"event: content_block_stop\ndata: " + `{"type":"content_block_stop","index":0}` + "\n\n" +
+		"event: content_block_start\ndata: " + `{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call_1","name":"read","input":{}}}` + "\n\n" +
+		"event: content_block_stop\ndata: " + `{"type":"content_block_stop","index":1}` + "\n\n"
+	const reason = "event: message_delta\ndata: " + `{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":12}}` + "\n\n"
+	const stop = "event: message_stop\ndata: " + `{"type":"message_stop"}` + "\n\n"
+	const failure = "event: error\ndata: " + `{"type":"error","error":{"type":"api_error","message":"failed"}}` + "\n\n"
+	for _, tc := range []struct {
+		name, format, frames string
+		completed            bool
+	}{
+		{"chat", apiFormatOpenAIChat, sseChatChunk("seen") + sseChatToolCallChunk("call_1", "read", "{}"), false},
+		{"responses", apiFormatOpenAIResponses, `data: {"type":"response.output_text.delta","delta":"seen"}` + "\n\n" +
+			`data: {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"read","arguments":"{}"}}` + "\n\n", false},
+		{"anthropic", apiFormatAnthropicMessages, anthropicPrefix, false},
+		{"anthropic_error_before_stop", apiFormatAnthropicMessages, anthropicPrefix + reason + failure, false},
+		{"anthropic_after_stop", apiFormatAnthropicMessages, anthropicPrefix + reason + stop, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Header().Set("Content-Length", fmt.Sprint(len(tc.frames)+1)) // transport returns unexpected EOF
+				io.WriteString(w, tc.frames)
+			}))
+			defer server.Close()
+			a := newIsolatedChatTestApp(t)
+			cfg := protocolConfig(server.URL, tc.format)
+			cfg.Workspace = a.config.Workspace
+			var visible strings.Builder
+			preview := false
+			r, err := a.streamModelResponse(t.Context(), cfg, cfg.Model, nil, nil, func(e modelStreamEvent) {
+				visible.WriteString(e.ContentDelta)
+				preview = preview || len(e.ToolCalls) > 0
+			})
+			if visible.String() != "seen" || !preview || requests.Load() != 1 {
+				t.Fatalf("visible=%q preview=%v requests=%d, err=%v", visible.String(), preview, requests.Load(), err)
+			}
+			if !tc.completed {
+				if err == nil || r != nil {
+					t.Fatalf("interrupted stream returned executable data: %+v err=%v", r, err)
+				}
+			} else if err != nil || r == nil || r.Content != "seen" || len(r.ToolCalls) != 1 || r.ToolCalls[0].ID != "call_1" || r.Usage == nil || r.Usage.CompletionTokens != 12 {
+				t.Fatalf("terminal result lost: %+v err=%v", r, err)
+			}
+		})
+	}
+}
+
+func TestResponsesFinalImageEventsDoNotRepeat(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	cfg := protocolConfig("https://mock.invalid/v1", apiFormatOpenAIResponses)
+	wire := ""
+	for _, event := range []string{
+		`{"type":"response.image_generation_call.partial_image","item_id":"img_a","partial_image_b64":"YQ=="}`,
+		`{"type":"response.image_generation_call.partial_image","item_id":"img_a","partial_image_b64":"YQ=="}`,
+		`{"type":"response.output_item.done","output_index":0,"item":{"type":"image_generation_call","id":"img_a","result":"YQ=="}}`,
+		`{"type":"response.output_item.done","output_index":1,"item":{"type":"image_generation_call","id":"img_b","result":"Yg=="}}`,
+		`{"type":"response.completed","response":{"output":[{"type":"image_generation_call","id":"img_a","result":"YQ=="},{"type":"image_generation_call","id":"img_b","result":"Yw=="},{"type":"image_generation_call","id":"img_c","result":"YQ=="}]}}`,
+	} {
+		wire += "data: " + event + "\n\n"
+	}
+	var emitted []modelImage
+	r, _, err := a.consumeOpenAIResponsesStream(cfg, buildOpenAIResponsesRequest(cfg, cfg.Model, nil, nil, nil), auditStream(wire, false), func(e modelStreamEvent) {
+		if e.Image != nil {
+			emitted = append(emitted, *e.Image)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := func(id, data string, partial bool) modelImage {
+		return modelImage{ID: id, DataURL: "data:image/png;base64," + data, MimeType: "image/png", Partial: partial}
+	}
+	want := []modelImage{
+		image("img_a", "YQ==", true), image("img_a", "YQ==", true), image("img_a", "YQ==", false),
+		image("img_b", "Yg==", false), image("img_b", "Yw==", false), image("img_c", "YQ==", false),
+	}
+	if !reflect.DeepEqual(emitted, want) {
+		t.Fatalf("image events = %+v, want %+v", emitted, want)
+	}
+	want = []modelImage{want[2], want[4], want[5]}
+	if !reflect.DeepEqual(r.Images, want) {
+		t.Fatalf("final images = %+v, want %+v", r.Images, want)
+	}
+}

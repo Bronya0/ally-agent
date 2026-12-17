@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"ally-dev/internal/tools/toolcall"
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -204,6 +205,10 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 	var filesEdited []string
 	seenReads := map[string]bool{}
 	seenEdits := map[string]bool{}
+	// A compacted transcript can reuse a provider ID while its old row is
+	// still on screen. Only the events and snapshot share this longer ID
+	// lifetime; retain the adapter's IDs in the model history and replay ledger.
+	eventIDs := toolcall.NewCallIDFoundry()
 	step := 0
 	for step < budget {
 		select {
@@ -331,20 +336,22 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 		toolConflicts := detectToolBatchConflicts(cfg, assistantMessage.ToolCalls, purposeFields)
 
 		// Register the batch in call order so every call has a row to update.
-		for _, call := range assistantMessage.ToolCalls {
+		rowIDs := make([]string, len(assistantMessage.ToolCalls))
+		for i, call := range assistantMessage.ToolCalls {
+			rowIDs[i], _ = eventIDs.Claim(call.ID)
 			name := call.Function.Name
 			args := call.Function.Arguments
 			a.subRunsMu.Lock()
-			run.ToolCalls = append(run.ToolCalls, SubToolEvent{ToolCallID: call.ID, Name: name, Args: truncateRunes(args, 4096), Status: "running"})
+			run.ToolCalls = append(run.ToolCalls, SubToolEvent{ToolCallID: rowIDs[i], Name: name, Args: truncateRunes(args, 4096), Status: "running"})
 			if len(run.ToolCalls) > maxSubagentToolCalls {
 				run.ToolCalls = append([]SubToolEvent(nil), run.ToolCalls[len(run.ToolCalls)-maxSubagentToolCalls:]...)
 			}
 			a.subRunsMu.Unlock()
 		}
-		emitSubStart := func(call openai.ToolCall) {
+		emitSubStart := func(idx int, call openai.ToolCall) {
 			name := call.Function.Name
 			field := purposeFields[normalizeToolName(name)]
-			a.emit("sub:tool:start", map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": call.ID, "name": name, "args": call.Function.Arguments, "purposeField": field, "purpose": toolHistoryPurpose(call, field)})
+			a.emit("sub:tool:start", map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": rowIDs[idx], "name": name, "args": call.Function.Arguments, "purposeField": field, "purpose": toolHistoryPurpose(call, field)})
 		}
 
 		// Shared batch scheduler; model-facing outcomes remain in call order.
@@ -368,36 +375,32 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 		// concurrency-safe, so this is safe to call from multiple goroutines.
 		emitSubOutcome := func(idx int) {
 			o := subOutcomes[idx]
+			rowID := rowIDs[idx]
+			summary := o.result.Error
 			if o.result.OK {
-				summary := toolResultSummary(o.name, &o.result)
-				a.subRunsMu.Lock()
-				for ti := range run.ToolCalls {
-					if run.ToolCalls[ti].ToolCallID == o.callID {
-						run.ToolCalls[ti].Status = o.result.outcome().displayStatus()
-						run.ToolCalls[ti].Summary = truncateRunes(summary, 2048)
-						run.ToolCalls[ti].DurationMS = o.duration
-						break
-					}
+				summary = toolResultSummary(o.name, &o.result)
+			}
+			a.subRunsMu.Lock()
+			for ti := range run.ToolCalls {
+				if run.ToolCalls[ti].ToolCallID == rowID {
+					run.ToolCalls[ti].Status = o.result.outcome().displayStatus()
+					run.ToolCalls[ti].Summary = truncateRunes(summary, 2048)
+					run.ToolCalls[ti].DurationMS = o.duration
+					break
 				}
-				a.subRunsMu.Unlock()
-				a.emit("sub:tool:result", map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": o.callID, "name": o.name, "summary": summary, "outcome": o.result.outcome(), "durationMs": o.duration})
+			}
+			a.subRunsMu.Unlock()
+			payload := map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": rowID, "name": o.name, "durationMs": o.duration}
+			if o.result.OK {
+				payload["summary"], payload["outcome"] = summary, o.result.outcome()
+				a.emit("sub:tool:result", payload)
 			} else {
-				a.subRunsMu.Lock()
-				for ti := range run.ToolCalls {
-					if run.ToolCalls[ti].ToolCallID == o.callID {
-						run.ToolCalls[ti].Status = o.result.outcome().displayStatus()
-						run.ToolCalls[ti].Summary = truncateRunes(o.result.Error, 2048)
-						run.ToolCalls[ti].DurationMS = o.duration
-						break
-					}
-				}
-				a.subRunsMu.Unlock()
-				a.emitToolError("sub:tool:error", map[string]any{"id": subID, "sessionId": sessionID, "toolCallId": o.callID, "name": o.name, "durationMs": o.duration}, o.result)
+				a.emitToolError("sub:tool:error", payload, o.result)
 			}
 		}
 
-		executeSubCall := func(callCtx context.Context, _ int, c openai.ToolCall) toolResult {
-			emitSubStart(c)
+		executeSubCall := func(callCtx context.Context, idx int, c openai.ToolCall) toolResult {
+			emitSubStart(idx, c)
 			return a.executeTool(callCtx, cfg, sessionID, c.Function.Name, []byte(c.Function.Arguments))
 		}
 		publishSubCall := func(idx int, c openai.ToolCall, r toolResult, duration int64) {
@@ -782,7 +785,7 @@ func trackFileFromToolResult(name string, args string, result *toolResult, files
 			Alias string `json:"alias"`
 		}
 		if name == "remote_read" {
-			_ = json.Unmarshal([]byte(args), &target)
+			_ = decodeBatchArguments(name, args, &target)
 		}
 		var read BatchReadResult
 		if decodeToolData(result.Data, &read) {
@@ -798,7 +801,7 @@ func trackFileFromToolResult(name string, args string, result *toolResult, files
 		}
 	case "edit":
 		var req FileTextEdits
-		if json.Unmarshal([]byte(args), &req) == nil && req.Path != "" {
+		if decodeBatchArguments(name, args, &req) && req.Path != "" {
 			addPath(filesEdited, seenEdits, req.Path)
 		}
 	case "remote_edit", "remote_create_file":
@@ -806,14 +809,14 @@ func trackFileFromToolResult(name string, args string, result *toolResult, files
 			Alias string `json:"alias"`
 			Path  string `json:"path"`
 		}
-		if json.Unmarshal([]byte(args), &req) == nil && req.Alias != "" && req.Path != "" {
+		if decodeBatchArguments(name, args, &req) && req.Alias != "" && req.Path != "" {
 			addPath(filesEdited, seenEdits, req.Alias+" :: "+req.Path)
 		}
 	case "create", "replace_exact", "replace_lines":
 		var req struct {
 			Path string `json:"path"`
 		}
-		if json.Unmarshal([]byte(args), &req) == nil && req.Path != "" {
+		if decodeBatchArguments(name, args, &req) && req.Path != "" {
 			addPath(filesEdited, seenEdits, req.Path)
 		}
 	}

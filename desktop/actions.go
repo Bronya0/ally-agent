@@ -104,6 +104,7 @@ func (a *desktop) forgetSessions(ids []string) {
 			a.releaseAttachmentImages(t)
 			next := a.freshConversation(t.Workspace)
 			next.Model, next.Reasoning = t.Model, t.Reasoning
+			next.ModelRef = modelIdentityCopy(t.ModelRef)
 			a.tabs[i] = next
 		}
 	}
@@ -112,8 +113,13 @@ func (a *desktop) forgetSessions(ids []string) {
 
 // setSessionIndex publishes the same index to history lookups and the mounted tree.
 func (a *desktop) setSessionIndex(list []backend.SessionIndexEntry) {
+	previous := a.sessions
 	a.sessions, a.sessRev = list, a.sessRev+1
 	a.touchUI("rail-workspace-tree")
+	if t := a.current(); t != nil && len(t.Messages) == 0 && !a.prefs.DisableWorkspacePrompts &&
+		!sameOpeningIndex(t.Workspace, previous, list) {
+		a.touchUI("workspace-prompts")
+	}
 	if t := a.current(); t != nil && t.UI != nil && t.UI.SessionsOpen.Peek() {
 		a.publishComposerPickers(t)
 	}

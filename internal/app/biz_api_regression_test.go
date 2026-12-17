@@ -4,7 +4,9 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +15,27 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 )
+
+func TestAPIFailedFirstEnableKeepsStartupDisabled(t *testing.T) {
+	a := newApiTestApp(t)
+	t.Setenv("ALLY_DATA_DIR", a.AppDataDir())
+	// Reserve a loopback port without serving any requests.
+	reserved := httptest.NewUnstartedServer(nil)
+	defer reserved.Close()
+	addr := reserved.Listener.Addr().(*net.TCPAddr)
+	if addr.IP.String() != "127.0.0.1" || addr.Port < 1024 {
+		t.Skip("requires an unprivileged IPv4 loopback port")
+	}
+	if err := saveApiSettings(apiSettings{Port: addr.Port}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SetApiServiceEnabled(true); err == nil {
+		t.Fatal("expected occupied port error")
+	}
+	if saved := mustLoadApiSettings(t); saved.Enabled || saved.Port != addr.Port {
+		t.Fatal("failed first enable changed the startup preference or port")
+	}
+}
 
 func TestAPIRegisteredRoutesRequireAuthentication(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
@@ -157,6 +180,58 @@ func TestAPIHeadlessSkillsUseRuntimeWorkspaceAndRefresh(t *testing.T) {
 	apiRequireOK(t, rec, payload)
 	rec, payload = apiRequest(t, h, "GET", "/api/v1/skills/new-skill", "", "")
 	apiRequireOK(t, rec, payload)
+}
+
+func TestAPIAnswerAfterCancellationBeforeAskCleanup(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	if err := a.SaveSessionIndex(SessionIndexEntry{ID: "s", Workspace: a.config.Workspace}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	ask := &pendingAsk{sessionID: "s", ctx: ctx, answers: make(chan AskResult, 1)}
+	if err := json.Unmarshal([]byte(runTestAskArgs), &ask.request); err != nil {
+		t.Fatal(err)
+	}
+	a.pendingAsks["ask"] = ask
+	cancel() // executeAsk has not yet removed the entry from pendingAsks.
+
+	h := a.apiMux()
+	rec, payload := apiRequest(t, h, "GET", "/api/v1/sessions/s/questions", "", "")
+	if len(apiRequireOK(t, rec, payload)["questions"].([]any)) != 0 {
+		t.Fatal("cancelled question is still listed")
+	}
+	rec, _ = apiRequest(t, h, "POST", "/api/v1/sessions/s/answers", "",
+		`{"askId":"ask","answers":[{"questionId":"q1","customText":"yes"}]}`)
+	if rec.Code != http.StatusNotFound || len(ask.answers) != 0 {
+		t.Fatalf("cancelled question: status=%d delivered=%d", rec.Code, len(ask.answers))
+	}
+}
+
+func TestAPISessionMessagesExcludeHostInputs(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	const id = "host-inputs"
+	const question = "<ally-cancelled>example</ally-cancelled>"
+	if err := a.SaveSession(SessionSnapshot{ID: id, Workspace: a.config.Workspace}); err != nil {
+		t.Fatal(err)
+	}
+	image := readImageInjectionMessage([]readImageCandidate{{Path: "a.png", DataURL: "data:image/png;base64,YQ=="}})
+	if err := a.saveHistory(id, []openai.ChatCompletionMessage{
+		{Role: "user", Content: "first"}, *image, turnNoticeMessage(extraRootsTurnNotice, ConfigState{}),
+		cancelledTurnMarker(), {Role: "user", Content: question},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := a.apiMux()
+	path := "/api/v1/sessions/" + id
+	rec, payload := apiRequest(t, h, "GET", path+"/messages", "", "")
+	rows := apiRequireOK(t, rec, payload)["messages"].([]any)
+	if len(rows) != 2 || rows[0].(map[string]any)["content"] != "first" || rows[1].(map[string]any)["content"] != question {
+		t.Fatalf("expected only user-authored messages, got %v", rows)
+	}
+	rec, payload = apiRequest(t, h, "GET", path, "", "")
+	if count := apiRequireOK(t, rec, payload)["messageCount"]; count != float64(len(rows)) {
+		t.Fatalf("status message count: %v", count)
+	}
 }
 
 func TestAPIResultAndMessagesUnpackFastCompaction(t *testing.T) {

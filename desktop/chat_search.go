@@ -125,7 +125,7 @@ func (a *desktop) openChatSearch(t *conversation) {
 	}
 	st := t.uiState()
 	st.CmdOpen.Set(false)
-	st.Mention.Open.Set(false)
+	t.closeMentionSearch()
 	st.SessionsOpen.Set(false)
 	a.publishComposerPickers(t)
 	st.Search.Open.Set(true)
@@ -185,6 +185,20 @@ func (s *chatSearch) messageRevision(message int) uint64 {
 		return revision
 	}
 	return 0
+}
+
+// A destructive history rewrite cannot reuse streamed results, even for
+// the normal 150ms throttle window: those offsets may name deleted messages.
+func (a *desktop) refreshRewrittenSearch(t *conversation) {
+	if t.UI == nil {
+		return
+	}
+	s := &t.UI.Search
+	s.frameDoc, s.frameKey, s.cacheKey = nil, "", ""
+	s.cache, s.byMessage = nil, nil
+	if s.Open.Peek() {
+		a.updateChatSearch(t, false)
+	}
 }
 
 func (a *desktop) updateChatSearch(t *conversation, jump bool) {

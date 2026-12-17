@@ -230,6 +230,31 @@ func TestStatsRecorderStopFlushesPendingRecords(t *testing.T) {
 		t.Fatalf("flushed records = %#v", records)
 	}
 }
+
+func TestStatsRecorderStopFlushesAfterRuntimeCancellation(t *testing.T) {
+	r := newStatsRecorder(t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	r.start(ctx)
+	cancel()
+	<-r.done // stopRuntime cancels workers before waiting for active providers.
+
+	now := time.Now().UnixMilli()
+	r.record(statsRecord{Ts: now, InputTokens: 42})
+	r.drainQueue() // A dashboard read may already have consumed a late record.
+	r.record(statsRecord{Ts: now, InputTokens: 7})
+	r.flushNow()
+	for range 2 {
+		if err := r.stop(2 * time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	date := statsDateKey(now)
+	records, err := readStatsDayFile(filepath.Join(r.storageDir, date+".json"), date)
+	if err != nil || len(records) != 2 || records[0].InputTokens != 42 || records[1].InputTokens != 7 {
+		t.Fatalf("late records = %#v, err = %v", records, err)
+	}
+}
+
 func TestReadStatsDayFileFiltersInvalidRecords(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
@@ -239,6 +264,8 @@ func TestReadStatsDayFileFiltersInvalidRecords(t *testing.T) {
 		{Model: "valid", Ts: now.UnixMilli(), InputTokens: 5, Requests: 1},
 		{Model: "negative", Ts: now.UnixMilli(), InputTokens: -1, Requests: 1},
 		{Model: "oversized", Ts: now.UnixMilli(), InputTokens: statsMaxTokensPerRecord + 1, Requests: 1},
+		{Model: "negative-write", Ts: now.UnixMilli(), CacheWriteTokens: -1, Requests: 1},
+		{Model: "oversized-write", Ts: now.UnixMilli(), CacheWriteTokens: statsMaxTokensPerRecord + 1, Requests: 1},
 		{Model: "wrong-day", Ts: now.AddDate(0, 0, -1).UnixMilli(), InputTokens: 1, Requests: 1},
 	}
 	data, err := json.Marshal(records)

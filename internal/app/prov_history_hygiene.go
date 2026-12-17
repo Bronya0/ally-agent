@@ -84,10 +84,6 @@ func sanitizeHistoryMessagesFor(messages []openai.ChatCompletionMessage, profile
 // since identical assistant text cannot safely identify a turn after filtering.
 func sanitizeHistoryMessagesWithOrigins(messages []openai.ChatCompletionMessage, profile historyProfile) ([]openai.ChatCompletionMessage, []int) {
 	flattenImages := profile != historyProfileMemory
-	var transientCalls map[string][]bool
-	if profile == historyProfileProtected {
-		transientCalls = make(map[string][]bool)
-	}
 	filtered := make([]openai.ChatCompletionMessage, 0, len(messages))
 	var origins []int
 	for sourceIndex, original := range messages {
@@ -122,73 +118,10 @@ func sanitizeHistoryMessagesWithOrigins(messages []openai.ChatCompletionMessage,
 		if strings.TrimSpace(m.Content) == "" && len(m.MultiContent) == 0 && len(m.ToolCalls) == 0 && m.Role != openai.ChatMessageRoleTool {
 			continue
 		}
-		m.ToolCalls = append([]openai.ToolCall(nil), m.ToolCalls...)
-		// Histories written before the truncation repair may still carry a
-		// tool call whose arguments were cut off mid-stream, or a function
-		// name repeated N times by a relay that re-sent the name in every
-		// streaming delta, or a name that is the concatenation of two
-		// different tool names produced by a relay that sent multiple
-		// tool_calls with the same Index; providers that parse tool_calls
-		// server-side would keep rejecting every request for the session,
-		// so repair them on load as well.
-		for i := range m.ToolCalls {
-			m.ToolCalls[i].Function.Name = collapseRepeatedName(m.ToolCalls[i].Function.Name)
-			m.ToolCalls[i].Function.Arguments = toolcall.RepairTruncatedArguments(m.ToolCalls[i].Function.Arguments)
-		}
-		// 丢弃拼接工具名的 tool_call 和截断参数标记的 tool_call：
-		// 两者都不会通过服务商校验，repairDanglingToolCalls 会自动清除
-		// 对应的孤儿 tool 结果消息。
-		if len(m.ToolCalls) > 0 {
-			kept := make([]openai.ToolCall, 0, len(m.ToolCalls))
-			for _, call := range m.ToolCalls {
-				if isConcatenatedKnownToolNames(call.Function.Name) {
-					continue
-				}
-				if toolcall.IsTruncatedArguments(call.Function.Arguments) {
-					continue
-				}
-				kept = append(kept, call)
-			}
-			m.ToolCalls = kept
-		}
-		omitResult := profile == historyProfileDisk
-		if transientCalls != nil {
-			if m.Role != openai.ChatMessageRoleTool {
-				clear(transientCalls)
-			} else if queue := transientCalls[m.ToolCallID]; len(queue) > 0 {
-				// Match the pairing repair's declaration-order rule, including
-				// different tools sharing one ID in the same assistant turn.
-				omitResult = queue[0]
-				if len(queue) == 1 {
-					delete(transientCalls, m.ToolCallID)
-				} else {
-					transientCalls[m.ToolCallID] = queue[1:]
-				}
-			}
-		}
-		if m.Role == openai.ChatMessageRoleTool && omitResult {
-			// Explicit compaction excerpts, microcompact conclusions, and durable
-			// generated-image metadata remain useful after restart; raw
-			// read/command output does not.
-			switch {
-			case isSuccessfulMicrocompactReceipt(m.Content):
-				// Only the count is needed to retain the quota boundary.
-				count, _, _ := strings.Cut(strings.TrimPrefix(m.Content, microcompactReceiptPrefix), " | ")
-				m.Content = microcompactReceiptPrefix + count
-			case strings.HasPrefix(m.Content, fastCompactToolMarker), isTrimmedResult(m), isGeneratedImageHistory(m.Content):
-			default:
-				m.Content = toolResultContentForModel(toolResultPlaceholder, microcompactShortID(m.Content))
-			}
-		}
-		if transientCalls != nil && m.Role == openai.ChatMessageRoleAssistant {
-			for _, call := range m.ToolCalls {
-				transientCalls[call.ID] = append(transientCalls[call.ID], toolshared.OmitToolResultOnDisk(call.Function.Name))
-			}
-		}
 		filtered = append(filtered, m)
 		origins = append(origins, sourceIndex)
 	}
-	cleaned, retained := repairDanglingToolCallsWithOrigins(filtered)
+	cleaned, retained := repairDanglingToolCallsWithOrigins(filtered, &profile)
 	for i, filteredIndex := range retained {
 		retained[i] = origins[filteredIndex]
 	}
@@ -211,11 +144,14 @@ func sanitizeHistoryMessagesWithOrigins(messages []openai.ChatCompletionMessage,
 // entry was gone, so the call that was never answered stayed in the history — a
 // permanent 400 that this function was supposed to repair.
 func repairDanglingToolCalls(messages []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
-	cleaned, _ := repairDanglingToolCallsWithOrigins(messages)
+	cleaned, _ := repairDanglingToolCallsWithOrigins(messages, nil)
 	return cleaned
 }
 
-func repairDanglingToolCallsWithOrigins(messages []openai.ChatCompletionMessage) ([]openai.ChatCompletionMessage, []int) {
+// A nil profile repairs pairing only (the session rewind path). During
+// sanitization, decide whether to keep a call and how to project its result
+// together, before filtered declarations can shift another same-ID result.
+func repairDanglingToolCallsWithOrigins(messages []openai.ChatCompletionMessage, profile *historyProfile) ([]openai.ChatCompletionMessage, []int) {
 	out := make([]openai.ChatCompletionMessage, 0, len(messages))
 	var origins []int
 	// pending maps toolCallID -> the declared calls still awaiting a result, in
@@ -231,6 +167,9 @@ func repairDanglingToolCallsWithOrigins(messages []openai.ChatCompletionMessage)
 		strip := make(map[int]map[int]bool, len(pending))
 		for _, queue := range pending {
 			for _, call := range queue {
+				if call.callIndex < 0 {
+					continue
+				}
 				if strip[call.msgIndex] == nil {
 					strip[call.msgIndex] = map[int]bool{}
 				}
@@ -251,15 +190,34 @@ func repairDanglingToolCallsWithOrigins(messages []openai.ChatCompletionMessage)
 		pending = make(map[string][]pendingToolCall)
 	}
 	for sourceIndex, m := range messages {
-		switch m.Role {
-		case openai.ChatMessageRoleAssistant:
+		if m.Role != openai.ChatMessageRoleTool {
 			closeTurn()
-			out = append(out, m)
-			assistantIndex := len(out) - 1
-			for i, call := range m.ToolCalls {
-				pending[call.ID] = append(pending[call.ID], pendingToolCall{msgIndex: assistantIndex, callIndex: i})
+		}
+		calls := m.ToolCalls
+		if profile != nil && len(calls) > 0 {
+			m.ToolCalls = make([]openai.ToolCall, 0, len(calls))
+		}
+		for i, call := range calls {
+			entry := pendingToolCall{msgIndex: len(out), callIndex: i}
+			if profile != nil {
+				// Older relays sometimes repeated names or cut JSON mid-stream.
+				// Repair on a copy; never change the source history.
+				call.Function.Name = collapseRepeatedName(call.Function.Name)
+				call.Function.Arguments = toolcall.RepairTruncatedArguments(call.Function.Arguments)
+				if isConcatenatedKnownToolNames(call.Function.Name) || toolcall.IsTruncatedArguments(call.Function.Arguments) {
+					// Reserve this result position, not a place in history.
+					entry.callIndex = -1
+				} else {
+					entry.callIndex = len(m.ToolCalls)
+					entry.omitResult = *profile == historyProfileDisk || (*profile == historyProfileProtected && toolshared.OmitToolResultOnDisk(call.Function.Name))
+					m.ToolCalls = append(m.ToolCalls, call)
+				}
 			}
-		case openai.ChatMessageRoleTool:
+			if m.Role == openai.ChatMessageRoleAssistant {
+				pending[call.ID] = append(pending[call.ID], entry)
+			}
+		}
+		if m.Role == openai.ChatMessageRoleTool {
 			queue := pending[m.ToolCallID]
 			if len(queue) == 0 {
 				// Orphan tool result: no pending call, or one more result than the
@@ -272,11 +230,25 @@ func repairDanglingToolCallsWithOrigins(messages []openai.ChatCompletionMessage)
 			} else {
 				pending[m.ToolCallID] = queue[1:]
 			}
-			out = append(out, m)
-		default:
-			closeTurn()
-			out = append(out, m)
+			if queue[0].callIndex < 0 {
+				continue
+			}
+			if queue[0].omitResult {
+				// Explicit compaction excerpts, microcompact conclusions, and durable
+				// generated-image metadata remain useful after restart; raw
+				// read/command output does not.
+				switch {
+				case isSuccessfulMicrocompactReceipt(m.Content):
+					// Only the count is needed to retain the quota boundary.
+					count, _, _ := strings.Cut(strings.TrimPrefix(m.Content, microcompactReceiptPrefix), " | ")
+					m.Content = microcompactReceiptPrefix + count
+				case strings.HasPrefix(m.Content, fastCompactToolMarker), isTrimmedResult(m), isGeneratedImageHistory(m.Content):
+				default:
+					m.Content = toolResultContentForModel(toolResultPlaceholder, microcompactShortID(m.Content))
+				}
+			}
 		}
+		out = append(out, m)
 		origins = append(origins, sourceIndex)
 	}
 	closeTurn()
@@ -298,8 +270,9 @@ func repairDanglingToolCallsWithOrigins(messages []openai.ChatCompletionMessage)
 // it (an index into the message list being built) and its position inside that
 // message's ToolCalls slice.
 type pendingToolCall struct {
-	msgIndex  int
-	callIndex int
+	msgIndex   int
+	callIndex  int // -1 consumes the matching result of a rejected declaration.
+	omitResult bool
 }
 
 func textFromMultiContent(parts []openai.ChatMessagePart) string {

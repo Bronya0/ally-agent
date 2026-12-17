@@ -30,16 +30,16 @@ const mcpAnimatedChecklistLimit = 40
 // mcpServerEntry mirrors the fields the editor owns; unknown keys survive in
 // Extra so a hand-edited mcp.json is round-tripped without loss.
 type mcpServerEntry struct {
-	Command       string            `json:"command,omitempty"`
-	Args          []string          `json:"args,omitempty"`
-	Env           map[string]string `json:"env,omitempty"`
-	Cwd           string            `json:"cwd,omitempty"`
-	Transport     string            `json:"transport,omitempty"`
-	URL           string            `json:"url,omitempty"`
-	Headers       map[string]string `json:"headers,omitempty"`
-	Enabled       *bool             `json:"enabled,omitempty"`
-	DisabledTools []string          `json:"disabledTools,omitempty"`
-	Extra         map[string]json.RawMessage
+	Command       string                     `json:"command,omitempty"`
+	Args          []string                   `json:"args,omitempty"`
+	Env           map[string]string          `json:"env,omitempty"`
+	Cwd           string                     `json:"cwd,omitempty"`
+	Transport     string                     `json:"transport,omitempty"`
+	URL           string                     `json:"url,omitempty"`
+	Headers       map[string]string          `json:"headers,omitempty"`
+	Enabled       *bool                      `json:"enabled,omitempty"`
+	DisabledTools []string                   `json:"disabledTools,omitempty"`
+	Extra         map[string]json.RawMessage `json:"-"`
 }
 
 func (e mcpServerEntry) transportName() string {
@@ -148,7 +148,9 @@ func (d mcpConfigDoc) MarshalJSON() ([]byte, error) {
 
 func parseMCPConfig(raw string) (*mcpConfigDoc, error) {
 	doc := &mcpConfigDoc{Servers: map[string]mcpServerEntry{}}
-	if strings.TrimSpace(raw) == "" {
+	// GetMcpConfig returns the original file, including a possible UTF-8 BOM.
+	raw = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "\ufeff"))
+	if raw == "" {
 		return doc, nil
 	}
 	if err := json.Unmarshal([]byte(raw), doc); err != nil {
@@ -236,7 +238,7 @@ func (a *desktop) renderMCPServerList(data mcpListData) {
 		entry := data.doc.Servers[name]
 		status := statuses[name]
 		if query != "" {
-			haystack := strings.ToLower(name + " " + entry.Command + " " + entry.URL + " " + entry.Transport + " " + mcpToolNames(status))
+			haystack := strings.ToLower(name + " " + entry.Command + " " + entry.URL + " " + entry.Transport + " " + mcpToolNames(status) + " " + mcpTransportLabel(entry, status))
 			if !strings.Contains(haystack, query) {
 				continue
 			}
@@ -694,8 +696,16 @@ func parsePairs(raw, sep string) (map[string]string, error) {
 	}
 	out := map[string]string{}
 	if strings.HasPrefix(raw, "{") {
-		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		// Decoding directly into strings would silently turn JSON null into "".
+		var pairs map[string]*string
+		if err := json.Unmarshal([]byte(raw), &pairs); err != nil {
 			return nil, err
+		}
+		for name, value := range pairs {
+			if value == nil {
+				return nil, fmt.Errorf("value for %q must be a string", name)
+			}
+			out[name] = *value
 		}
 		return out, nil
 	}
@@ -859,6 +869,9 @@ func readMCPImport(core *backend.App) (doc *mcpConfigDoc, baseRaw, problem strin
 	data, err := core.ReadLocalTextFile(path)
 	if err != nil {
 		return nil, "", err.Error()
+	}
+	if err := backend.ValidateMcpImport(data); err != nil {
+		return nil, "", locales.Text("无法导入：MCP 配置不是有效的 JSON") + " (" + err.Error() + ")"
 	}
 	doc, err = parseMCPConfig(data)
 	if err != nil {

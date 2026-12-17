@@ -8,6 +8,29 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestInputHistoryNavigationAfterHistoryShrinks(t *testing.T) {
+	conv := &conversation{Messages: []map[string]any{{"role": "user", "content": "kept"}}}
+	for _, up := range []bool{false, true} {
+		conv.uiState().HistoryIndex = 3
+		if got, moved := navigateInputHistory(conv, "existing draft", up); moved || got != "existing draft" {
+			t.Fatalf("stale history cursor consumed draft: %q, %v", got, moved)
+		}
+	}
+	if got, moved := navigateInputHistory(conv, "", true); !moved || got != "kept" {
+		t.Fatalf("fresh recall no longer works: %q, %v", got, moved)
+	}
+}
+
+func TestManualCompactionDoesNotConsumeDraftOrAttachments(t *testing.T) {
+	conv := &conversation{ID: "compacting", Model: "fixture", PendingAttachments: []backend.AttachmentInput{{Name: "fixture.txt"}}}
+	a := &desktop{}
+	conv.setDraft("do not lose this")
+	conv.uiState().CompactBusy = true
+	if a.send(conv, "do not lose this") || len(conv.Messages) != 0 || len(conv.PendingAttachments) != 1 {
+		t.Fatal("attempted send consumed text or attachments while compacting")
+	}
+}
+
 // A built-in command used to reach the model as plain text whenever the menu was
 // closed, as it is after Tab completion or a trailing space. Enter must run it.
 func TestTypedBuiltinCommandRunsInsteadOfSending(t *testing.T) {

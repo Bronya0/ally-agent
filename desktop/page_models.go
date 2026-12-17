@@ -182,7 +182,7 @@ func (a *desktop) recentChatModels() []string {
 	if len(a.prefs.RecentModels) == 0 && a.config.LastUsedModel != nil {
 		for _, model := range a.config.Models {
 			if sameModelIdentity(modelIdentity(model), *a.config.LastUsedModel) {
-				return []string{modelOption(model)}
+				return []string{modelKey(model)}
 			}
 		}
 	}
@@ -252,7 +252,11 @@ func (a *desktop) chatModelProviderTabs(list chatModelList, selected string) str
 
 func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int, provider string) {
 	if len(indices) == 0 {
-		emptyState(locales.Text("没有匹配的模型"), locales.Text("点击“添加”创建第一个模型。"), a.secondaryInk())
+		if len(models) > 0 {
+			emptyState(locales.Text("没有匹配的模型"), locales.Text("清空上方搜索框可查看全部模型。"), a.secondaryInk())
+			return
+		}
+		emptyState(locales.Text("尚未配置对话模型"), locales.Text("点击“添加”创建第一个模型。"), a.secondaryInk())
 		return
 	}
 
@@ -267,7 +271,7 @@ func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int,
 		if name != provider {
 			continue
 		}
-		rowCard("chat-model-"+modelOption(m), func() {
+		rowCard("chat-model-"+modelKey(m), func() {
 			ui.Row().Style(style.Gap(gapInline), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				ui.Text(modelTitle(m)).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
 				neutralChip(apiFormatLabel(m.APIFormat))
@@ -367,7 +371,7 @@ func buildChatModelList(models []backend.ModelConfig, search string, recent []st
 	seen := map[string]bool{}
 	for _, option := range recent {
 		for _, i := range out.indices {
-			if modelOption(models[i]) != option {
+			if modelKey(models[i]) != option && modelOption(models[i]) != option {
 				continue
 			}
 			provider := models[i].ProviderName
@@ -808,6 +812,13 @@ func (a *desktop) invalidateModelBalance(id backend.ModelIdentity) {
 	a.modelForm.entryBalance.Set(id, modelBalanceView{})
 }
 
+// Imported presets may replace a credential without changing model identity.
+func (a *desktop) invalidateImportedModelBalances(models []backend.ModelConfig) {
+	for _, model := range models {
+		a.invalidateModelBalance(modelIdentity(model))
+	}
+}
+
 // formatModelBalance turns the currency lines into what the card shows.
 func formatModelBalance(balances []backend.ModelBalance) string {
 	parts := make([]string, 0, len(balances))
@@ -910,6 +921,7 @@ func (a *desktop) importModels() {
 				added, updated, err = a.core.ImportNativeModels(models)
 				return err
 			}, func(cfg backend.ConfigState) {
+				a.invalidateImportedModelBalances(models)
 				a.publishModelConfig(cfg)
 				a.notifySuccess(fmt.Sprintf(locales.Text("导入完成：新增 %d 个，更新 %d 个"), added, updated))
 			})

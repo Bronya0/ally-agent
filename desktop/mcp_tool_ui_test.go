@@ -10,6 +10,50 @@ import (
 	"testing"
 )
 
+func TestMCPEditorRoundTripsRealExtensionWithoutInventingExtra(t *testing.T) {
+	for _, raw := range []string{`{"command":"node"}`, `{"command":"node","extra":"custom","vendor":{"limit":5}}`} {
+		var entry mcpServerEntry
+		if err := json.Unmarshal([]byte(raw), &entry); err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(entry)
+		if err != nil || string(encoded) != raw {
+			t.Fatalf("MCP editor changed extensions: %s, %v", encoded, err)
+		}
+	}
+}
+
+func TestMCPListAndEditorAcceptBOMWithoutChangingValues(t *testing.T) {
+	raw := "\ufeff" + `{"mcpServers":{"demo":{"command":"node","env":{"X":"\ufeffkeep"},"vendor":null}}}`
+	list := prepareMCPList(raw)
+	if list.err != nil || len(list.names) != 1 || list.names[0] != "demo" {
+		t.Fatalf("MCP list: %v, %v", list.names, list.err)
+	}
+	if string(list.doc.Servers["demo"].Extra["vendor"]) != "null" {
+		t.Fatal("lost extension field")
+	}
+	a := &desktop{mcpText: raw}
+	a.openMCPEditor("demo")
+	env, err := parsePairs(a.mcpF.Env, "=")
+	if !a.mcpF.EditorOpen.Peek() || a.mcpF.Command != "node" || err != nil || env["X"] != "\ufeffkeep" {
+		t.Fatalf("MCP editor changed the server: %q, %v", env, err)
+	}
+}
+
+func TestMCPEditorRejectsNullPairValuesOnly(t *testing.T) {
+	for _, sep := range []string{"=", ":"} {
+		if _, err := parsePairs(`{"X":null}`, sep); err == nil {
+			t.Fatal("JSON null silently replaced a string")
+		}
+		for _, raw := range []string{`{"X":"","Y":"null"}`, "X" + sep + "\nY" + sep + "null"} {
+			got, err := parsePairs(raw, sep)
+			if err != nil || !reflect.DeepEqual(got, map[string]string{"X": "", "Y": "null"}) {
+				t.Fatalf("changed %q: %q, %v", raw, got, err)
+			}
+		}
+	}
+}
+
 func TestMCPURLValidRejectsAddressesTheTransportsCannotDial(t *testing.T) {
 	for _, test := range []struct {
 		url  string
@@ -172,7 +216,7 @@ func TestMCPOverviewTracksServerStatusUpdates(t *testing.T) {
 }
 
 func TestMCPSearchFiltersMountedList(t *testing.T) {
-	a := &desktop{ready: true, prefs: defaultPrefs(), page: "mcp", mcpText: `{"mcpServers":{"atlas":{"command":"atlas"},"compass":{"command":"compass"}}}`}
+	a := &desktop{ready: true, prefs: defaultPrefs(), page: "mcp", mcpText: `{"mcpServers":{"atlas":{"command":"atlas"},"compass":{"url":"https://example.invalid/mcp"}}}`}
 	tt := ui.NewTester(a.view, 960, 620)
 	t.Cleanup(tt.Close)
 	if err := tt.Click("搜索 MCP"); err != nil {
@@ -187,6 +231,11 @@ func TestMCPSearchFiltersMountedList(t *testing.T) {
 	tt.Key(0, ui.KeyBackspace)
 	if !tt.HasExactText("atlas") || !tt.HasExactText("compass") {
 		t.Fatal("clearing search did not restore the server list")
+	}
+	a.mcpF.Search.Set("Streamable HTTP")
+	tt.Frame()
+	if !tt.HasExactText("compass") || tt.HasExactText("atlas") {
+		t.Fatal("search did not match the inferred HTTP transport")
 	}
 	a.mcpF.Search.Set("atlas")
 	tt.Frame()

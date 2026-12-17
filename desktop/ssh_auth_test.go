@@ -22,6 +22,30 @@ func TestSSHTestDraftUsesEditedConnection(t *testing.T) {
 	}
 }
 
+func TestSSHAsyncCompletionCannotOverwriteNewerDraft(t *testing.T) {
+	a := &desktop{}
+	a.openSSHEditor("", "")
+	first := a.sshF.editorSnapshot()
+	a.openSSHEditor("", "second")
+	second := a.sshF.editorSnapshot()
+	saved := backend.SSHServerNode{ID: "saved-id", Group: "first"}
+	if a.sshF.applySavedEditor(first, saved) || !a.sshF.EditorOpen.Peek() || a.sshF.editorSnapshot() != second {
+		t.Fatal("previous save closed or changed the newer editor")
+	}
+	tested, _ := sshTestDraft(a.sshF.Draft, a.sshF.Port)
+	a.sshF.EditorTestBusy.Set(true)
+	a.sshF.Port = 2222
+	if a.sshF.finishEditorTest(second.seq, tested) || a.sshF.EditorTestBusy.Peek() {
+		t.Fatal("stale test result applied or left the test action busy")
+	}
+	if a.sshF.applySavedEditor(second, saved) || !a.sshF.EditorOpen.Peek() || a.sshF.Port != 2222 || a.sshF.Draft.ID != "saved-id" {
+		t.Fatal("same-editor edits made during save did not survive as an edit of the committed node")
+	}
+	if !a.sshF.applySavedEditor(a.sshF.editorSnapshot(), saved) || a.sshF.EditorOpen.Peek() {
+		t.Fatal("unchanged saved draft did not close")
+	}
+}
+
 func TestSSHAuthCanonicalID(t *testing.T) {
 	a := &desktop{sshServers: []backend.SSHServerNode{{ID: "node-id", Alias: "dev", Host: "example.invalid", Username: "user", Port: 22}}}
 	a.sshF.AuthOpen.Set(true)
@@ -116,5 +140,21 @@ func TestSSHNodeSnapshotRefreshesMountedList(t *testing.T) {
 	tt.Frame()
 	if tt.HasExactText(renamed.Host) {
 		t.Fatal("the mounted SSH list still contains the deleted node")
+	}
+}
+
+func TestSSHAuthSearchFiltersWithinAllowedGroup(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs(), sshServers: []backend.SSHServerNode{
+		{ID: "1", Alias: "east", Description: "Index", Group: " team "},
+		{ID: "2", Alias: "west", Description: "Index", Group: "team"},
+		{ID: "3", Alias: "south", Group: "team"},
+		{ID: "4", Alias: "north", Description: "Index"},
+	}}
+	a.sshF.AuthDraft = map[string]bool{"1": true, "3": true, "4": true}
+	a.sshF.AuthGroup = "team"
+	tt := ui.NewTester(func() { a.sshAuthResults(" INDEX ", true) }, 800, 500)
+	t.Cleanup(tt.Close)
+	if !tt.HasExactText("east") || tt.HasExactText("west") || tt.HasExactText("south") || tt.HasExactText("north") {
+		t.Fatalf("unexpected filtered servers: %v", tt.Texts())
 	}
 }

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	backend "ally-dev/internal/app"
-	"ally-dev/internal/documentpreview"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -57,9 +56,9 @@ func (a *desktop) mediaPlayerOptions(file *workspaceFile, token string) (workspa
 		return workspaceMediaOptions{}, false
 	}
 	media := a.workspaceMedia()
-	options := workspaceMediaOptions{Source: source, Token: token, Single: media.mode == mediaModeSingle, Enhance: media.enhance && kind == workspaceFileImage, Start: media.autoplay}
+	options := workspaceMediaOptions{Source: source, Token: token, Single: media.mode == mediaModeSingle, Enhance: a.media.enhance.Peek() && kind == workspaceFileImage, Start: media.autoplay}
 	// Keep the pending play intent until the new player confirms play or pause.
-	media.playing = media.autoplay
+	media.playing.Set(media.autoplay)
 	media.autoplay = false
 	return options, true
 }
@@ -99,27 +98,6 @@ func emptyFileEditor() *editor.State {
 	return &editor.State{Buffer: editor.NewBuffer(""), Font: editor.Font{Family: appFontFamily, Size: fsEditor}}
 }
 
-func documentHeadingSize(level int) float32 {
-	switch {
-	case level <= 1:
-		return fsPageTitle
-	case level == 2:
-		return fsHeading
-	case level == 3:
-		return fsSubtitle
-	default:
-		return fsBody
-	}
-}
-
-// documentPreviewScroll is the reading position of a document preview.
-func documentPreviewScroll(file *workspaceFile) *ui.ScrollState {
-	if file.PreviewScroll == nil {
-		file.PreviewScroll = ui.NewScrollState()
-	}
-	return file.PreviewScroll
-}
-
 // configureReadingMarkdownOnce configures the Markdown options only when what
 // they read changed: a rebuild of the pane is not a reason to rebuild them.
 func (a *desktop) configureReadingMarkdownOnce(file *workspaceFile) {
@@ -134,95 +112,23 @@ func (a *desktop) configureReadingMarkdownOnce(file *workspaceFile) {
 	file.mdThemeKey = key
 }
 
-func documentParagraph(p documentpreview.Paragraph, images map[string]*ui.Bitmap) {
-	if p.Image != "" {
-		if bm := images[p.Image]; bm != nil {
-			w, h := bm.Size()
-			ui.Image(bm).Fit(ui.Contain).Style(s.Width(s.Fill), s.MaxWidth(w), s.AspectRatio(float32(w)/float32(h)), s.AlignSelf(s.Center))
-		}
-		return
-	}
-	if len(p.Cells) > 0 {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
-			for _, cell := range p.Cells {
-				ui.Column().Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Padding(gapInline), s.BorderWidth(0.5), s.BorderColor(s.Palette.Border)).Children(func() {
-					for _, part := range cell {
-						documentParagraph(part, images)
-					}
-				})
-			}
-		})
-		return
-	}
-	attrs := []s.Attr{s.Width(s.Fill), s.LineHeight(1.55)}
-	if p.Heading > 0 {
-		attrs = append(attrs, s.FontSize(documentHeadingSize(p.Heading)), s.FontWeight(s.Bold))
-	}
-	switch p.Align {
-	case "center":
-		attrs = append(attrs, s.TextAlign(s.Center))
-	case "right", "end":
-		attrs = append(attrs, s.TextAlign(s.End))
-	}
-	if len(p.Runs) == 0 {
-		ui.Text(p.Text).Style(attrs...)
-		return
-	}
-	spans := make([]ui.Span, len(p.Runs))
-	for i, r := range p.Runs {
-		style := s.Of(s.Italic(r.Italic), s.Underline(r.Underline), s.Strikethrough(r.Strike))
-		if r.Bold {
-			style = s.Of(style, s.FontWeight(s.Bold))
-		}
-		spans[i] = ui.Span{Text: r.Text, Style: style}
-	}
-	ui.Spans(spans).Style(attrs...)
-}
-
-func (a *desktop) documentFilePreviewView(file *workspaceFile, suffix string) {
-	doc := file.Document
-	ui.Column().Key("file-preview-document-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(gapSection, 0, 0, 0)).Children(func() {
-		if doc == nil {
-			fieldNote(locales.Text("正在加载预览…"), a.secondaryInk())
-			return
-		}
-		if doc.Truncated {
-			fieldNote(locales.Text("预览内容已截断，可用“系统打开”查看完整文档。"), a.secondaryInk())
-		}
-		if len(doc.Paragraphs) == 0 {
-			emptyState(locales.Text("没有可预览的正文"), locales.Text("可用“系统打开”查看完整文档。"), a.secondaryInk())
-			return
-		}
-		// Build only visible rows, including native formatted spans and images.
-		ui.List(indexRows(len(doc.Paragraphs)), func(i int) int { return i }, func(i int, _ ui.ListRow) {
-			p := doc.Paragraphs[i]
-			row := ui.Column().Key(i).Style(s.Width(s.Fill), s.Padding(0, padPage, gapField, padPage))
-			if p.Heading > 0 {
-				row.Style(s.Padding(gapSection, padPage, gapField/2, padPage))
-			}
-			if len(p.Cells) > 0 {
-				row.Style(s.Padding(0, padPage))
-			}
-			row.Children(func() { documentParagraph(p, file.DocumentImages) })
-		}).Key("file-preview-document-body-"+suffix).TrackScroll(documentPreviewScroll(file)).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
-	})
-}
-
 type limitedPreviewBuffer struct {
-	bytes.Buffer
+	// Do not embed bytes.Buffer: its promoted WriteString and WriteByte
+	// would let html.Render skip our Write budget.
+	buf   bytes.Buffer
 	limit int
 }
 
 func (w *limitedPreviewBuffer) Write(p []byte) (int, error) {
-	remaining := w.limit - w.Len()
+	remaining := w.limit - w.buf.Len()
 	if remaining <= 0 {
 		return 0, errMarkupPreviewLimit
 	}
 	if len(p) > remaining {
-		n, _ := w.Buffer.Write(p[:remaining])
+		n, _ := w.buf.Write(p[:remaining])
 		return n, errMarkupPreviewLimit
 	}
-	return w.Buffer.Write(p)
+	return w.buf.Write(p)
 }
 
 func htmlFilePreview(source string) (string, error) {
@@ -267,7 +173,7 @@ func htmlFilePreview(source string) (string, error) {
 		}
 		return "", fmt.Errorf(locales.Text("序列化 HTML 预览失败：%w"), err)
 	}
-	return rendered.String(), nil
+	return rendered.buf.String(), nil
 }
 
 func findHTMLRoot(document *xhtml.Node) *xhtml.Node {
@@ -351,6 +257,15 @@ func documentWantsDarkOnly(document *xhtml.Node) bool {
 	return dark && !light
 }
 
+func retitleSVGPreview(document, oldName, newName string) string {
+	oldTitle := "<title>" + html.EscapeString(oldName) + "</title>"
+	newTitle := "<title>" + html.EscapeString(newName) + "</title>"
+	if oldTitle == newTitle {
+		return document
+	}
+	return strings.Replace(document, oldTitle, newTitle, 1)
+}
+
 func svgPreviewHTML(name, source string) (string, error) {
 	if len(source) > maxMarkupPreviewBytes {
 		return "", fmt.Errorf("%s", locales.Text("SVG 预览超过 2 MB 限制"))
@@ -369,7 +284,7 @@ func (a *desktop) toggleWorkspaceFileMarkupPreview(root string, group int, file 
 	before := editorPreviewOwnerOf(state)
 	file.MarkupPreview = !file.MarkupPreview
 	file.PreviewError = ""
-	if !file.MarkupPreview {
+	if !file.MarkupPreview && workspaceFileKindForPath(file.Path) == workspaceFileHTML && a.workspacePreviewFileAllowed(root, file, group) {
 		a.releaseFilePreview()
 	}
 	a.prepareWorkspacePreviewSelection(root, file, group)
@@ -481,6 +396,7 @@ type scheduledWorkspacePreview struct {
 	key      string
 	autoplay bool
 	timer    *time.Timer
+	run      func()
 }
 
 // workspacePreviewLifecycle is the sole owner of file-preview resources.
@@ -539,13 +455,21 @@ func (l *workspacePreviewLifecycle) schedule(
 	load func(workspacePreviewSurface) error,
 	complete func(error),
 ) {
+	run := func() {
+		if visible() {
+			complete(l.mount(key, autoplay, create, load))
+		}
+	}
 	if l.scheduled != nil {
 		if l.scheduled.key == key && l.scheduled.autoplay == autoplay {
+			// The same file may move panes while its mount is queued.
+			// Keep the deadline, but publish only to the latest owner.
+			l.scheduled.run = run
 			return
 		}
 		l.cancelScheduled()
 	}
-	request := &scheduledWorkspacePreview{key: key, autoplay: autoplay}
+	request := &scheduledWorkspacePreview{key: key, autoplay: autoplay, run: run}
 	l.scheduled = request
 	request.timer = time.AfterFunc(16*time.Millisecond, func() {
 		update(func() {
@@ -553,10 +477,7 @@ func (l *workspacePreviewLifecycle) schedule(
 				return
 			}
 			l.scheduled = nil
-			if !visible() {
-				return
-			}
-			complete(l.mount(request.key, request.autoplay, create, load))
+			request.run()
 		})
 	})
 }
@@ -613,10 +534,7 @@ func (l *workspacePreviewLifecycle) mountVideo(key string, autoplay bool, create
 	if entry != nil && !entry.stale && entry.key == key && entry.surface != nil && !entry.surface.IsDestroyed() {
 		return nil
 	}
-	if entry != nil && entry.surface != nil && !entry.surface.IsDestroyed() {
-		entry.surface.Destroy()
-	}
-	delete(l.videos, workspace)
+	releasePreviewSlot(l.videos, workspace)
 	surface, err := create()
 	if err != nil {
 		if surface != nil {
@@ -644,10 +562,7 @@ func (l *workspacePreviewLifecycle) releaseVideo(key string) {
 	if entry == nil || entry.key != key {
 		return
 	}
-	if entry.surface != nil && !entry.surface.IsDestroyed() {
-		entry.surface.Destroy()
-	}
-	delete(l.videos, workspace)
+	releasePreviewSlot(l.videos, workspace)
 }
 
 func (l *workspacePreviewLifecycle) mountedEntryFor(key string) *mountedWorkspacePreview {
@@ -759,12 +674,34 @@ func (l *workspacePreviewLifecycle) cancelScheduled() {
 func (l *workspacePreviewLifecycle) releaseMountedWorkspace(workspace string) {
 	key := workspaceKey(workspace)
 	for _, entries := range []map[string]*mountedWorkspacePreview{l.mounted, l.videos} {
-		mounted := entries[key]
-		if mounted != nil && mounted.surface != nil && !mounted.surface.IsDestroyed() {
-			mounted.surface.Destroy()
-		}
-		delete(entries, key)
+		releasePreviewSlot(entries, key)
 	}
+}
+
+func releasePreviewSlot(entries map[string]*mountedWorkspacePreview, workspace string) {
+	if entry := entries[workspace]; entry != nil && entry.surface != nil && !entry.surface.IsDestroyed() {
+		entry.surface.Destroy()
+	}
+	delete(entries, workspace)
+}
+
+// Closing a tab releases its own slot, including an already reset page.
+// A different tab may still be using the other kind of surface.
+func (l *workspacePreviewLifecycle) releaseDocument(key string, owner bool) bool {
+	workspace, path, _ := strings.Cut(key, "\x00")
+	if l.scheduled != nil && l.scheduled.key == key {
+		l.cancelScheduled()
+	}
+	if l.pending != nil && l.pending.workspace == workspace && l.pending.path == path {
+		l.cancelLoad(workspace)
+	}
+	retained := owner && l.retainedImageFor(key) != nil
+	released := retained || l.mountedFor(key) != nil
+	if entry := l.mounted[workspace]; retained || entry != nil && entry.key == key && !entry.retainingImage {
+		releasePreviewSlot(l.mounted, workspace)
+	}
+	l.releaseVideo(key)
+	return released
 }
 
 func (l *workspacePreviewLifecycle) cancelScheduledWorkspace(workspace string) {
@@ -806,12 +743,11 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, root string, 
 	if a.win == nil || a.closing || a.mainWindowHidden || a.win.IsMinimized() || !a.explorer || a.filesF.InfoOpen.Peek() || a.page != "chat" || file == nil || file.PreviewError != "" || !a.workspacePreviewFileAllowed(root, file, group) {
 		return
 	}
-	// Markdown and Word previews draw in the window, so they never own a web view.
-	switch workspaceFileKindForPath(file.Path) {
-	case workspaceFileMarkdown, workspaceFileDocument:
+	kind := workspaceFileKindForPath(file.Path)
+	if kind == workspaceFileMarkdown {
 		return
 	}
-	if file.PreviewPath == "" && file.PreviewHTML == "" && file.Document == nil && !file.MarkupPreview {
+	if file.PreviewPath == "" && file.PreviewHTML == "" && !file.MarkupPreview {
 		return
 	}
 	if tab := a.current(); tab != nil && a.workspacePreview.loadingWorkspace(tab.Workspace) {
@@ -826,7 +762,7 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, root string, 
 		func() bool {
 			return !a.closing && !a.mainWindowHidden && !a.win.IsMinimized() && a.explorer && !a.filesF.InfoOpen.Peek() && a.page == "chat" &&
 				a.workspacePreviewFileAllowed(root, file, group) &&
-				(file.PreviewPath != "" || file.PreviewHTML != "" || file.Document != nil || file.MarkupPreview)
+				(file.PreviewPath != "" || file.PreviewHTML != "" || file.MarkupPreview)
 		},
 		func() (workspacePreviewSurface, error) {
 			if workspaceFileKindForPath(file.Path) == workspaceFileVideo {
@@ -844,7 +780,8 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, root string, 
 				if !state.autoplay {
 					videoSurface.player.Pause()
 				}
-				state.playing, state.autoplay = state.autoplay, false
+				state.playing.Set(state.autoplay)
+				state.autoplay = false
 				a.watchWorkspaceVideo(videoSurface, file, key)
 				file.PreviewError = ""
 				return nil
@@ -875,6 +812,14 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, root string, 
 				} else if err := surface.LoadFile(file.PreviewPath); err != nil {
 					return err
 				}
+			case kind.isOfficeDocument():
+				native, ok := surface.(*nativePreview)
+				if !ok {
+					return errors.New(locales.Text("预览未创建 WebView"))
+				}
+				if err := native.loadOfficeDocument(document); err != nil {
+					return err
+				}
 			default:
 				surface.LoadHTML(document)
 			}
@@ -901,8 +846,18 @@ func (a *desktop) watchWorkspacePreviewFailure(surface *nativePreview, file *wor
 			return
 		}
 		file.PreviewError = err.Error()
+		// A healthy but reset WebView shows about:blank. It can be reused
+		// on retry, but must no longer count as the loaded document.
+		mounted.stale, mounted.retainingImage = true, false
 		media := a.mediaForWorkspace(workspace)
-		media.playing, media.autoplay = false, false
+		media.stopPlayback()
+		if state := a.editorStates[workspace]; state != nil {
+			for group, pane := range state.Groups {
+				if pane != nil && a.editorDocument(workspace, pane.Active) == file {
+					a.touchUI(editorGroupRegion(workspace, group))
+				}
+			}
+		}
 	}
 }
 
@@ -919,10 +874,39 @@ func (a *desktop) releaseAllFilePreviews() {
 	a.mediaPlayback = nil
 }
 
-// Hidden pages keep their native surface and document. Only pending creation
-// is canceled; MyGo stops placing the view while its workspace is not visible.
+// Preserve existing media/browser behavior; Office previews can be remounted
+// from their bounded snapshot without keeping a hidden WebView.
 func (a *desktop) hideFilePreview() {
 	a.workspacePreview.cancelScheduled()
+	a.workspacePreview.releaseOfficeSurfaces()
+}
+
+// Neither window visibility nor a modal close remounts retained editor panes.
+// Rebuild only a missing preview, never a surviving player or a failed page.
+func (a *desktop) resumeWorkspaceFilePreview() {
+	t := a.current()
+	if t == nil || a.closing || a.mainWindowHidden || a.win != nil && a.win.IsMinimized() || !a.explorer || a.page != "chat" || a.filesF.InfoOpen.Peek() {
+		return
+	}
+	state := a.editorStates[workspaceKey(t.Workspace)]
+	if state == nil || state.ChatOnly && !state.ChatVisible {
+		return
+	}
+	group := state.ActiveGroup
+	if state.PreviewGroupSet {
+		group = state.PreviewGroup
+	}
+	pane := state.Groups[group]
+	if pane == nil {
+		return
+	}
+	file := a.editorDocument(t.Workspace, pane.Active)
+	if !fileNeedsWebView(file) || file.PreviewError != "" || !a.workspacePreviewFileAllowed(t.Workspace, file, group) {
+		return
+	}
+	if a.workspacePreview.mountedFor(a.workspaceFilePreviewKey(file)) == nil {
+		a.touchUI(editorGroupRegion(t.Workspace, group))
+	}
 }
 
 // panePreviewKey identifies one pane's document, so two panes showing a preview
@@ -936,9 +920,6 @@ func (a *desktop) workspaceFilePreviewView(file *workspaceFile, root string, gro
 	switch workspaceFileKindForPath(file.Path) {
 	case workspaceFileMarkdown:
 		a.markdownFilePreviewView(file, suffix)
-		return
-	case workspaceFileDocument:
-		a.documentFilePreviewView(file, suffix)
 		return
 	}
 	a.requestWorkspaceFilePreview(file, root, group)

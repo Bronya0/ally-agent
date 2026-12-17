@@ -46,6 +46,19 @@ func TestTaskCenterReceivesScheduledLifecycle(t *testing.T) {
 	}
 }
 
+func TestDeleteRunningScheduledTaskReleasesOnlyItsAvatar(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	a.applyEvent("run:start", map[string]any{"runId": "other"})
+	a.applyEvent("scheduled:run_start", map[string]any{"task": map[string]any{"id": "task", "running": true}})
+	if len(a.pet.working) != 2 || a.tasksF.data.peek().counts().scheduled != 1 {
+		t.Fatalf("expected both activities: %v", a.pet.working)
+	}
+	a.applyEvent("scheduled:update", map[string]any{"deleted": "task"})
+	if a.tasksF.data.peek().counts().scheduled != 0 || len(a.pet.working) != 1 || !a.pet.working["run:other"] {
+		t.Fatalf("task center and avatar disagree after deletion: %v", a.pet.working)
+	}
+}
+
 func TestTaskPopupFooterAndLogFollowServiceEvents(t *testing.T) {
 	root := t.TempDir()
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{{Workspace: root}}}
@@ -76,7 +89,19 @@ func TestTaskPopupFooterAndLogFollowServiceEvents(t *testing.T) {
 	if !tt.HasText("starting index") {
 		t.Fatal("the log did not open on the service's output")
 	}
-	update("stopped", "index complete")
+	update("running", "\x1b[0m \n")
+	assertActionDisabled(t, tt, "复制", true)
+	tt.SetClipboard("keep")
+	_ = tt.Click("复制")
+	if tt.Clipboard() != "keep" {
+		t.Fatal("empty output replaced clipboard contents")
+	}
+	update("stopped", "  \x1b[32mindex complete\x1b[0m\n")
+	assertActionDisabled(t, tt, "复制", false)
+	click("复制")
+	if tt.Clipboard() != "  index complete\n" {
+		t.Fatalf("unexpected copied log: %q", tt.Clipboard())
+	}
 	if !tt.HasText("index complete") || tt.HasText("starting index") {
 		t.Fatal("the open log did not update on a service event")
 	}
@@ -87,6 +112,20 @@ func TestTaskPopupFooterAndLogFollowServiceEvents(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	if a.taskPopup.Peek() || !tt.HasText("后台服务 · 运行中 0") {
 		t.Fatal("the footer still shows the old count after the service stopped")
+	}
+}
+
+func TestServiceDeletedEventRemovesServiceAndBlocksStaleSnapshot(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	a.tasksF.ServiceChanges = make(map[string]serviceChange)
+	a.applyServiceInfo(backend.ServiceInfo{ID: "svc", Name: "worker", Workspace: t.TempDir(), Status: "running"})
+	a.tasksF.data.change(func(d *taskViewData) { d.loading = true })
+	a.applyEvent("service:update", map[string]any{"deleted": "svc"})
+	if services := a.tasksF.data.peek().services; len(services) != 0 {
+		t.Fatalf("deleted service still visible: %#v", services)
+	}
+	if !a.tasksF.ServiceChanges["svc"].deleted {
+		t.Fatal("deleted service was not recorded for the in-flight load")
 	}
 }
 

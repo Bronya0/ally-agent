@@ -18,6 +18,10 @@ Character images are preserved from the original Ally frontend. Each character's
 
 Official ripgrep release archives are retained under `tools/ripgrep/`. Copyright (c) 2015 Andrew Gallant. Ripgrep is available under the MIT License or the Unlicense; both texts are retained in `third_party/ripgrep/`. See `tools/ripgrep/README.md` for archive provenance.
 
+## fd
+
+Copyright (c) 2017-present The fd developers. The official archives in `tools/fd/` are available under the MIT License or Apache License 2.0. Both license texts are included in `third_party/fd/`. See `tools/fd/README.md` for the release and checksums.
+
 ## Inter fonts and HTML preview charts
 
 Inter weights 400/500/600/700 are preserved from the original frontend and converted from WOFF2 to TrueType for native font registration. Copyright 2016 The Inter Project Authors. Distributed under SIL Open Font License 1.1; see `resources/fonts/LICENSE.txt` and `resources/fonts/NOTICE.txt`.
@@ -25,3 +29,7 @@ Inter weights 400/500/600/700 are preserved from the original frontend and conve
 The interactive HTML preview embeds Apache ECharts from the original frontend. Apache-2.0 license: `resources/preview/ECHARTS-LICENSE.txt`; the bundled JavaScript retains its own notices.
 
 Mermaid diagram previews embed Mermaid 12.2.0 (MIT). License: `resources/preview/MERMAID-LICENSE.txt`; the bundled JavaScript retains dependency notices.
+
+## Word layout preview
+
+The offline Word layout preview bundles docx-preview 0.4.1 (Apache-2.0) and JSZip 3.10.2 (MIT option, with upstream dependency notices). See `resources/preview/DOCX-PREVIEW-LICENSE.txt` and `resources/preview/JSZIP-LICENSE.txt`. These assets are embedded; opening a document does not download a library or upload document contents.

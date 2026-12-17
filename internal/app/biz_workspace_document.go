@@ -6,16 +6,21 @@ import (
 	"context"
 )
 
-func (a *App) ReadWorkspaceDocument(ctx context.Context, req WorkspacePathRequest) (*documentpreview.Document, error) {
+// ReadWorkspaceOfficeHTML resolves the file within the current workspace before
+// giving a local path to the offline renderer.
+func (a *App) ReadWorkspaceOfficeHTML(ctx context.Context, req WorkspacePathRequest) (string, error) {
 	cfg, err := a.configForWorkspace(req.Workspace)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	resolved, err := resolveReadPath(cfg, req.Path)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return documentpreview.Load(ctx, resolved)
+	if documentpreview.Supported(req.Path) {
+		return documentpreview.LoadWordHTML(ctx, resolved)
+	}
+	return documentpreview.LoadSpreadsheetHTML(ctx, resolved)
 }
 
 // These are expected editor limitations, not failed user operations. Keep the

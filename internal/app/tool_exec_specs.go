@@ -152,7 +152,8 @@ func execService(a *App, call toolCall) (any, []string, error) {
 		return nil, warnings, err
 	}
 	var data any
-	switch strings.ToLower(strings.TrimSpace(req.Action)) {
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	switch action {
 	case "start":
 		data, err = a.startServiceWithConfig(call.ctx, call.cfg, StartServiceRequest{
 			Name:        req.Name,
@@ -176,6 +177,11 @@ func execService(a *App, call toolCall) (any, []string, error) {
 		}
 	default:
 		err = codedToolError("E_BAD_BACKGROUND_ACTION", errors.New("action must be start, stop, restart, list, or read"))
+	}
+	if err == nil && (action == "start" || action == "restart") {
+		if info, ok := data.(ServiceInfo); ok && isValidTempWorkspacePath(info.Workspace) {
+			warnings = append(warnings, tempWorkspaceServiceNotice)
+		}
 	}
 	return data, warnings, err
 }
@@ -222,6 +228,11 @@ func execScheduledTask(a *App, call toolCall) (any, []string, error) {
 		return nil, warnings, err
 	}
 	data, err := a.executeScheduledTaskTool(call.cfg, req)
+	if err == nil && strings.EqualFold(strings.TrimSpace(req.Action), "create") {
+		if result, ok := data.(ScheduledTaskToolResult); ok && result.Task != nil && isValidTempWorkspacePath(result.Task.Workspace) {
+			warnings = append(warnings, tempWorkspaceScheduledTaskNotice)
+		}
+	}
 	return data, warnings, err
 }
 

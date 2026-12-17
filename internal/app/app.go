@@ -80,23 +80,19 @@ const (
 	maxWaitSeconds     = toolshared.MaxWaitSeconds
 	// Response-size bounds shared with the built-in tool schemas: the schema is
 	// the contract the model reads, so both sides read one definition.
-	maxHTTPBodyBytes                 = toolshared.MaxHTTPBodyBytes
-	defaultHTTPMaxBody               = toolshared.DefaultHTTPMaxBody
-	defaultWebFetchBody              = toolshared.DefaultWebFetchBody
-	maxHTTPJSONPreview               = 24 * 1024
-	httpRateDelay                    = 1 * time.Second
-	defaultHTTPUA                    = "AllyAgent/1.0 (+user-controlled desktop app)"
-	workspaceMapDepth                = 3
-	workspaceMapLimit                = 320
-	workspaceMapTTL                  = 30 * time.Second
-	workspacePathIndexTTL            = 10 * time.Minute
-	workspacePathTruncatedRefreshTTL = 60 * time.Minute
-	workspacePathIndexBuildTimeout   = 8 * time.Second
-	workspacePathIndexMaxEntries     = 50000
-	workspacePathSearchDefaultLimit  = 30
-	workspacePathSearchMaxLimit      = 80
-	memoryIndexLimit                 = 200
-	maxAttachmentText                = 200 * 1024
+	maxHTTPBodyBytes                = toolshared.MaxHTTPBodyBytes
+	defaultHTTPMaxBody              = toolshared.DefaultHTTPMaxBody
+	defaultWebFetchBody             = toolshared.DefaultWebFetchBody
+	maxHTTPJSONPreview              = 24 * 1024
+	httpRateDelay                   = 1 * time.Second
+	defaultHTTPUA                   = "AllyAgent/1.0 (+user-controlled desktop app)"
+	workspaceMapDepth               = 3
+	workspaceMapLimit               = 320
+	workspaceMapTTL                 = 30 * time.Second
+	workspacePathSearchDefaultLimit = 30
+	workspacePathSearchMaxLimit     = 80
+	memoryIndexLimit                = 200
+	maxAttachmentText               = 200 * 1024
 	// maxReadImageBytes caps image files that the read tool will inline as a
 	// base64 data URL for multimodal model input. Base64 inflates by ~33%, and
 	// Anthropic's per-image limit is 5MB of base64 data, so the raw cap is
@@ -187,6 +183,7 @@ type App struct {
 	mu            sync.Mutex
 	config        ConfigState
 	configPath    string
+	configLoadErr error // guarded by mu; defaults must not replace a config we could not load
 	// pluginMu 串行化插件的安装/删除/启停。安装不是原子操作（挪旧版本到 .old → 新内容
 	// rename 上位），两条导入并发跑时第二次会先 RemoveAll 掉第一次刚挪过去的备份、随后
 	// rename 失败滚进回滚分支——只有串行能把这一串变成原子的。持锁期间只调不会再拿
@@ -289,6 +286,7 @@ type App struct {
 
 	sshClustersMu         sync.RWMutex
 	sshClusters           map[string]SSHServerNode // keyed by stable node ID; alias is only a lookup/display name
+	sshClustersLoadErr    error                    // guarded by sshClustersMu; an unloaded inventory must not be written
 	sshWorkspaceAllowedMu sync.RWMutex
 	sshWorkspaceAllowed   map[string]map[string]bool // workspace -> node ID -> allowed
 
@@ -360,6 +358,7 @@ type App struct {
 
 	servicesStartMu sync.Mutex // serializes service publication with shutdown snapshots
 	servicesMu      sync.Mutex
+	serviceEventMu  sync.Mutex
 	services        map[string]*managedService
 	finishedQueue   []string // finished services, oldest first, capped at maxFinishedServices
 
@@ -510,9 +509,10 @@ type ModelConfig struct {
 }
 
 type ConfigState struct {
-	chatGPTManager *chatgpt.Manager // request-only backend dependency, excluded from JSON
-	AuthType       string           `json:"authType,omitempty"`
-	OAuthAccountID string           `json:"oauthAccountId,omitempty"`
+	defaultURLPresetID string           // request-only identity before URL expansion
+	chatGPTManager     *chatgpt.Manager // request-only backend dependency, excluded from JSON
+	AuthType           string           `json:"authType,omitempty"`
+	OAuthAccountID     string           `json:"oauthAccountId,omitempty"`
 	// 下面这组模型字段是**请求级派生值**：config.json 只存 models[] + lastUsedModel，
 	// 它们由 effectiveConfig 按身份展开填充（expandLastUsedModel），落盘前由
 	// stripModelFields 清空。保留 JSON 标签是因为请求 overlay（前端 Tab 快照）
@@ -1589,7 +1589,7 @@ func (a *App) ensureInitialized() error {
 	os.MkdirAll(a.memoriesDir(), 0755)
 
 	a.config = defaultConfigState()
-
+	a.configLoadErr = nil
 	if loadPath, err := resolveConfigLoadPath(a.configPath); err == nil {
 		var loaded ConfigState
 		if loaded, err = readConfigFile(loadPath); err == nil {
@@ -1610,8 +1610,10 @@ func (a *App) ensureInitialized() error {
 			// 内容坏掉的配置不能留在原地：这次用了默认值，之后任意一次保存都会把
 			// 默认值写回同一个文件，用户的原设置就永久消失了。改名保留 + 记一行
 			// 日志，至少还能手工捞回来（瞬时 I/O 错误不算，见 handleUnreadableConfig）。
-			handleUnreadableConfig(loadPath, err)
+			a.configLoadErr = handleUnreadableConfig(loadPath, err)
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		a.configLoadErr = err
 	}
 	a.disabledSkills = normalizeSkillNameList(a.config.DisabledSkills)
 	a.config.DisabledSkills = cloneStringSlice(a.disabledSkills)
@@ -1640,9 +1642,7 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 	if strings.TrimSpace(cfg.Model) == "" {
 		return "", errors.New("model is required")
 	}
-	if strings.TrimSpace(cfg.BaseURL) == "" {
-		cfg.BaseURL = defaultBaseURLForAPIFormat(cfg.APIFormat)
-	}
+	cfg.fillDefaultModelURL()
 	if !hasModelCredential(cfg) {
 		return "", missingModelCredentialError()
 	}
@@ -1727,7 +1727,7 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 	if req.SessionID != "" {
 		prev, hasPrev := a.sessionModelConfigs[req.SessionID]
 		modelChanged = hasPrev && isCrossModelSwitch(prev, cfg)
-		a.sessionWorkspaces[req.SessionID] = strings.TrimSpace(cfg.Workspace)
+		a.sessionWorkspaces[req.SessionID] = pathutil.NormalizeWorkspacePath(cfg.Workspace)
 		a.sessionModelConfigs[req.SessionID] = sessionModelConfigFrom(cfg)
 	}
 	a.sessionRunOutcomes[req.SessionID] = initial
@@ -2359,6 +2359,17 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		}
 		return latest != nil, err
 	}
+	appendInputsQueuedDuringCompaction := func() bool {
+		injected, err := appendPendingInputs()
+		if err != nil {
+			end = runOutcome{kind: "error", message: err.Error()}
+			return false
+		}
+		if injected {
+			a.emit("run:inject", map[string]any{"runId": runID, "sessionId": sessionID})
+		}
+		return true
+	}
 	a.emit("run:start", map[string]any{"runId": runID, "sessionId": sessionID})
 
 	if cfg.ImageGeneration != nil && cfg.ImageGeneration.Enabled {
@@ -2367,7 +2378,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			return
 		}
 	}
-	messages = a.buildMessages(req, cfg, a.listCachedSkillsForConfig(cfg))
+	// Keep original image parts in the run's history. Each provider request
+	// applies modality filtering without modifying that history.
+	messages = a.assembleMessages(req, cfg, a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg)))
 	a.beginHistoryTask(sessionID, messages)
 	if err := a.waitForSessionMcp(ctx, runID, sessionID); err != nil {
 		kind := "error"
@@ -2473,8 +2486,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				ctx = withBuiltinToolAvailability(ctx, tools)
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
 				messages = withCatalog(newMessages)
-				bd = syncBreakdown(messages, true)
 				a.emit("run:compacted", payload)
+				if !appendInputsQueuedDuringCompaction() {
+					return
+				}
+				bd = syncBreakdown(messages, true)
 			} else if !isCompactSkip(compactErr) {
 				failure := map[string]any{"sessionId": sessionID, "error": compactErr.Error()}
 				if a.compactFailureCount(sessionID) >= maxConsecutiveCompactFailures {
@@ -2522,8 +2538,21 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				}
 			}
 			emittedEvents := false
+			completedImage := false
 			streamDeltas := a.runStreamEmitter(runID, sessionID)
 			toolProgress = newToolCallProgressTracker()
+			// Keep references to published text chunks, not another full copy
+			// of a healthy reply. Only the final failed attempt needs a copy
+			// in history: adapters return no result on a broken stream.
+			var partialReply []string
+			checkpointPartialReply := func() {
+				if len(partialReply) == 0 {
+					return
+				}
+				if text := strings.Join(partialReply, ""); strings.TrimSpace(text) != "" {
+					messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: text})
+				}
+			}
 			// 前缀冻结核：发之前与同一泳道上一次的指纹对一次，任何"改掉了已经发出去的
 			// 那段"都会留下一条可定位的记录（见 biz_context_lock.go）。只记录，不改请求
 			// 内容、也不拦请求。
@@ -2542,7 +2571,13 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					bd = syncBreakdown(messages, false)
 				}
 			}
+			// Delimit retries from earlier completed model steps. The
+			// transcript can now discard exactly this attempt's live rows.
+			a.emit("run:attempt", map[string]any{"runId": runID, "sessionId": sessionID})
 			modelResp, err = a.streamModelResponse(perfReason(retryCtx, requestTrigger), cfg, cfg.Model, wireMessages, tools, func(event modelStreamEvent) {
+				if event.ContentDelta != "" {
+					partialReply = append(partialReply, event.ContentDelta)
+				}
 				if event.ContentDelta != "" || event.ReasoningDelta != "" {
 					emittedEvents = true
 					streamDeltas.add(event.ContentDelta, event.ReasoningDelta)
@@ -2562,6 +2597,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				}
 				if event.Image != nil && event.Image.DataURL != "" {
 					emittedEvents = true
+					completedImage = completedImage || !event.Image.Partial
 					streamDeltas.flush()
 					a.emitStreamImage(runID, sessionID, cfg.Model, event.Image)
 				}
@@ -2585,11 +2621,12 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				break
 			}
 			if errors.Is(err, context.Canceled) {
+				checkpointPartialReply()
 				messages = append(messages, cancelledTurnMarker())
 				end = runOutcome{kind: "cancelled", message: "已取消"}
 				return
 			}
-			if hasModelRetry(retryCtx) && isProvider400Error(err) && !sanitizedThisStep {
+			if !completedImage && hasModelRetry(retryCtx) && isProvider400Error(err) && !sanitizedThisStep {
 				sanitizedThisStep = true
 				if isAnthropicSignatureRejectionError(err) {
 					takeModelRetry(retryCtx)
@@ -2598,7 +2635,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					a.reasoningStash.clearReasoningScope(reasoningReplayScope(cfg))
 					messages = stripReasoningContent(messages)
 					bd = syncBreakdown(messages, true)
-					a.emit("run:retry", map[string]any{"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1, "httpStatus": retryHTTPStatus(err), "reason": "reasoning signature cleared after provider 400"})
+					a.emit("run:retry", map[string]any{
+						"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1,
+						"httpStatus": retryHTTPStatus(err), "reason": "reasoning signature cleared after provider 400",
+						"discardCurrentResponse": emittedEvents,
+					})
 					continue
 				}
 				// 修复只清洗历史：开头的系统段是这份请求自己的（见
@@ -2610,7 +2651,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					requestTrigger = "history_recovery"
 					messages = repaired
 					bd = syncBreakdown(messages, true)
-					a.emit("run:retry", map[string]any{"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1, "httpStatus": retryHTTPStatus(err), "reason": "context sanitized after provider 400"})
+					a.emit("run:retry", map[string]any{
+						"runId": runID, "sessionId": sessionID, "attempt": 1, "maxAttempts": 1,
+						"httpStatus": retryHTTPStatus(err), "reason": "context sanitized after provider 400",
+						"discardCurrentResponse": emittedEvents,
+					})
 					continue
 				}
 			}
@@ -2635,12 +2680,18 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, nil)
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
 				messages = withCatalog(newMessages)
-				bd = syncBreakdown(messages, true)
 				a.emit("run:compacted", payload)
+				if !appendInputsQueuedDuringCompaction() {
+					return
+				}
+				bd = syncBreakdown(messages, true)
 				continue
 			}
 			// 轮次重试接管流中断或空响应，继续消耗同一份预算。
-			if !hasModelRetry(retryCtx) || !retryModelTurn(err, emittedEvents) {
+			// A completed image is already a delivered provider-side result;
+			// silently retrying this turn can generate and charge for it again.
+			if completedImage || ctx.Err() != nil || !hasModelRetry(retryCtx) || !retryModelTurn(err, emittedEvents) {
+				checkpointPartialReply()
 				// 上游模型服务的报错带来源标记，界面据此提示"这是服务方返回的错误"，
 				// 与 Ally 自身的报错区分开(见 upstreamError)。
 				end = runOutcome{kind: "error", message: err.Error()}
@@ -2872,6 +2923,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		var microcompactApplied microcompactApplyResult
 		messages, microcompactApplied = a.applyMicrocompact(messages, microcompactCalls)
 		if microcompactApplied.receipt != "" {
+			a.reasoningStash.rewriteToolStatuses(reasoningReplayScope(cfg), microcompactApplied.statusEdits, true)
 			// The rewrite invalidates both the provider measurement and the
 			// incrementally accumulated counts; rebuild them from the live
 			// messages so the meter moves with the cleared results.
@@ -2919,7 +2971,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// model can recover from the error. The end-of-run plan check is
 		// deliberately absent for the same reason: its round would land
 		// after the chips.
-		if len(outcomes) == 1 && outcomes[0].name == "suggest" && outcomes[0].result.OK {
+		if len(outcomes) == 1 && normalizeToolName(outcomes[0].name) == "suggest" && outcomes[0].result.OK {
 			injected, inputErr := appendPendingInputs()
 			if inputErr != nil {
 				end = runOutcome{kind: "error", message: inputErr.Error()}
@@ -3471,11 +3523,15 @@ func (a *App) ListFiles(req ListFilesRequest) (ListFilesResult, error) {
 }
 
 func (a *App) SearchWorkspacePaths(req WorkspacePathSearchRequest) (WorkspacePathSearchResult, error) {
+	return a.SearchWorkspacePathsContext(a.ctx, req)
+}
+
+func (a *App) SearchWorkspacePathsContext(ctx context.Context, req WorkspacePathSearchRequest) (WorkspacePathSearchResult, error) {
 	cfg, err := a.configForWorkspace(req.Workspace)
 	if err != nil {
 		return WorkspacePathSearchResult{}, err
 	}
-	return a.searchWorkspacePaths(cfg, req)
+	return a.searchWorkspacePaths(ctx, cfg, req)
 }
 
 func (a *App) CreateFile(req CreateFileRequest) (EditResult, error) {
@@ -3690,7 +3746,7 @@ func repairToolArgJSON(args []byte, typeErr *json.UnmarshalTypeError) ([]byte, b
 	if !repairJSONFieldAtPath(root, path, wantSlice) {
 		return nil, false
 	}
-	out, err := json.Marshal(root)
+	out, err := appendRawJSONObject(make([]byte, 0, len(args)), root)
 	if err != nil {
 		return nil, false
 	}
@@ -3714,7 +3770,7 @@ func repairHTTPRequestJSONArg(args []byte) ([]byte, bool) {
 		return args, false
 	}
 	root["json"] = fixed
-	out, err := json.Marshal(root)
+	out, err := appendRawJSONObject(make([]byte, 0, len(args)), root)
 	if err != nil {
 		return args, false
 	}
@@ -3866,6 +3922,22 @@ func goJSONTypeName(t reflect.Type) string {
 	return "the declared type"
 }
 
+// filterUndeclaredToolArguments applies only the declared top-level keys.
+// Planning shares this with execution, but still accepts incomplete probes.
+func filterUndeclaredToolArguments(schema map[string]any, rawMap map[string]json.RawMessage) (ignored []string) {
+	if schema["additionalProperties"] != false {
+		return nil
+	}
+	properties, _ := schema["properties"].(map[string]any)
+	for key := range rawMap {
+		if _, known := properties[key]; !known {
+			delete(rawMap, key)
+			ignored = append(ignored, key)
+		}
+	}
+	return ignored
+}
+
 func decodeToolArguments(name string, args []byte, v any) (error, []string) {
 	// Missing arguments decode as an empty object so the gate reports the
 	// absent required parameters explicitly instead of letting the handler
@@ -3891,33 +3963,16 @@ func decodeToolArguments(name string, args []byte, v any) (error, []string) {
 	}
 	schema, builtin := toolshared.BuiltinSchema(name)
 	cur := rawArgs
-	var ignored []string
-	if builtin && schema["additionalProperties"] == false {
-		properties, _ := schema["properties"].(map[string]any)
-		for key := range rawMap {
-			if _, known := properties[key]; !known {
-				delete(rawMap, key)
-				ignored = append(ignored, key)
-			}
+	ignored := filterUndeclaredToolArguments(schema, rawMap)
+	if len(ignored) > 0 {
+		// Filter before Go's case-insensitive struct decode can bind an
+		// undeclared key. Preserve raw values such as the fetch JSON body.
+		filtered, err := appendRawJSONObject(make([]byte, 0, len(rawArgs)), rawMap)
+		if err != nil {
+			return toolArgDecodeError(name, rawArgs, err), nil
 		}
-		if len(ignored) > 0 {
-			// Filter before Go's case-insensitive struct decode can bind an
-			// undeclared key. Preserve raw values such as the fetch JSON body.
-			var filtered bytes.Buffer
-			filtered.WriteByte('{')
-			for key, value := range rawMap {
-				if filtered.Len() > 1 {
-					filtered.WriteByte(',')
-				}
-				quoted, _ := json.Marshal(key)
-				filtered.Write(quoted)
-				filtered.WriteByte(':')
-				filtered.Write(value)
-			}
-			filtered.WriteByte('}')
-			cur = filtered.Bytes()
-			sort.Strings(ignored)
-		}
+		cur = filtered
+		sort.Strings(ignored)
 	}
 	// Decode into the target, repairing double-encoded values as needed.
 	var repairedFields []string

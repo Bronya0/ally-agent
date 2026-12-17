@@ -33,6 +33,18 @@ func TestUpdateCheckFallsBackToGitHubAPI(t *testing.T) {
 	}
 }
 
+func TestUpdateCheckFallsBackToStableRelease(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() == allyReleasesAtom {
+			return updateTestResponse(200, `<feed><entry><id>tag:github.com,2008:Repository/1/v2.7.0-rc.1</id></entry></feed>`), nil
+		}
+		return updateTestResponse(200, `{"tag_name":"v2.6.0"}`), nil
+	})}
+	if tag, err := latestUpdateTag(t.Context(), client); err != nil || tag != "v2.6.0" {
+		t.Fatalf("prerelease hid stable update: tag = %q, err = %v", tag, err)
+	}
+}
+
 func TestUpdateDownloadRoutesAndIntegrity(t *testing.T) {
 	const tag = "v2.6.0"
 	const name = "Ally-v2.6.0-windows-x64.zip"

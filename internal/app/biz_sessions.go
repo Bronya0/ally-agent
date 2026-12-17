@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"log"
 	"net/url"
 	"os"
@@ -25,6 +26,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ally-dev/internal/tools/pathutil"
 
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -245,6 +248,22 @@ func (a *App) reconcileSessionEntries(ctx context.Context, entries []SessionInde
 	return normalizeSessionIndexEntries(entries), changed, nil
 }
 
+// Host-generated inputs have a user role only on the model wire. Keep
+// transcript recovery and user-turn deletion on the same visible ordinals.
+func isTranscriptContext(m openai.ChatCompletionMessage) bool {
+	if isRequestPrefixMessage(m) || isImageInjectionMessage(&m) {
+		return true
+	}
+	// ESC is retained for the next model request, not as a user question.
+	// Match the two shipped notices exactly; users may discuss the XML tag.
+	const legacyCancel = "<ally-cancelled>\n上一条提问已被用户取消\n</ally-cancelled>"
+	if m.Role == openai.ChatMessageRoleUser && (m.Content == cancelledTurnMarker().Content || m.Content == legacyCancel) {
+		return true
+	}
+	id, _, ok := parseTurnNotice(m)
+	return ok && (id == "run-status" || id == extraRootsTurnNotice.id)
+}
+
 // LoadSession loads exactly one session snapshot from disk. Legacy model
 // history files are converted to a minimal display snapshot on demand.
 func (a *App) LoadSession(sessionID string) (SessionSnapshot, error) {
@@ -355,10 +374,22 @@ func mergeSessionHistoryMessages(existing, history []map[string]any) []map[strin
 	// the older snapshot appear up to date. Match its prefix in order first.
 	matched := 0
 	for _, row := range existing {
+		// An interrupted turn can end at a tool, with no assistant row
+		// after it to advance the prefix. Consume only that exact card.
+		if row["role"] == "tool_call" && matched > 0 && matched < len(history) {
+			next := history[matched]
+			id, _ := row["toolCallId"].(string)
+			if id != "" && next["role"] == "tool_call" && id == next["toolCallId"] && row["name"] == next["name"] {
+				matched++
+			}
+		}
 		if row["role"] != "assistant" && row["role"] != "user" {
 			continue
 		}
-		if matched >= len(history) || row["role"] != history[matched]["role"] || row["content"] != history[matched]["content"] {
+		for matched < len(history) && history[matched]["role"] == "tool_call" {
+			matched++
+		}
+		if matched >= len(history) || row["role"] != history[matched]["role"] || !reflect.DeepEqual(row["content"], history[matched]["content"]) {
 			matched = 0
 			break
 		}
@@ -406,18 +437,27 @@ func (a *App) SaveSession(snapshot SessionSnapshot) error {
 // saveSessionLocked persists a normalized snapshot while sessionMu is held.
 func (a *App) saveSessionLocked(snapshot SessionSnapshot) error {
 	snapshot = a.sessionSnapshotForStorage(snapshot)
-	encoded, err := json.Marshal(snapshot)
+	encoded, err := marshalSessionSnapshot(snapshot, maxSessionSnapshotJSONBytes)
 	if err != nil {
 		return err
-	}
-	if len(encoded) > maxSessionSnapshotJSONBytes {
-		return fmt.Errorf("session snapshot exceeds %d bytes", maxSessionSnapshotJSONBytes)
 	}
 
 	if err := writeCompressedJSONAtomic(a.sessionSnapshotPath(snapshot.ID), encoded); err != nil {
 		return err
 	}
 	return a.upsertSessionIndexLocked(sessionIndexEntryFromSnapshot(snapshot))
+}
+
+// Keep all snapshot writes within the bounds of the snapshot reader.
+func marshalSessionSnapshot(snapshot SessionSnapshot, maxBytes int) ([]byte, error) {
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		return nil, err
+	}
+	if len(encoded) > maxBytes {
+		return nil, fmt.Errorf("session snapshot exceeds %d bytes", maxBytes)
+	}
+	return encoded, nil
 }
 
 // Both the cache and the incoming entry are normalized. Reuse the sorted rows
@@ -488,7 +528,7 @@ func (a *App) RenameSession(sessionID, title string) error {
 			return readErr
 		}
 		snapshot.Title = title
-		newSnapshot, err = json.Marshal(snapshot)
+		newSnapshot, err = marshalSessionSnapshot(snapshot, maxSessionSnapshotJSONBytes)
 		if err != nil {
 			return err
 		}
@@ -681,7 +721,7 @@ func (a *App) sessionIndexCacheLocked() (*sessionIndexCache, error) {
 		return &sessionIndexCache{path: path, entries: []SessionIndexEntry{}}, nil
 	}
 	var parsed []SessionIndexEntry
-	if err := json.Unmarshal(data, &parsed); err != nil {
+	if err := json.Unmarshal(bytesTrimUTF8BOM(data), &parsed); err != nil {
 		// An unreadable index (truncated write, manual edit) must never fail
 		// every session operation. Degrade to empty: ListSessions() rescans
 		// snapshots and histories from disk and the next index write replaces
@@ -819,7 +859,9 @@ func normalizeSessionIndexEntry(entry SessionIndexEntry) SessionIndexEntry {
 	entry.ID = strings.TrimSpace(entry.ID)
 	entry.Title = normalizeSessionIndexTitle(entry.Title)
 	entry.FirstPrompt = normalizeSessionIndexPreview(entry.FirstPrompt)
-	entry.Workspace = strings.TrimSpace(entry.Workspace)
+	// A workspace is a filesystem identity, not a label. In particular,
+	// "Project" and "Project " may be different existing directories.
+	entry.Workspace = pathutil.NormalizeWorkspacePath(entry.Workspace)
 	entry.ExtraRoots = cloneStringSlice(entry.ExtraRoots)
 	now := time.Now().UnixMilli()
 	if entry.CreatedAt <= 0 {
@@ -976,17 +1018,43 @@ func summarizeSessionMessages(messages []map[string]any) (int, string, string) {
 	return count, firstPrompt, latestPrompt
 }
 
+// Index recovery and snapshot recovery must see the same original speakers.
+// Iterate lazily so backfilling a title doesn't build an entire UI snapshot.
+func historyTranscriptEntries(history []openai.ChatCompletionMessage) iter.Seq[fastCompactEntry] {
+	return func(yield func(fastCompactEntry) bool) {
+		for _, m := range history {
+			if isTranscriptContext(m) {
+				continue
+			}
+			if entries, ok := decodeFastCompactHistory(m); ok {
+				for _, e := range entries {
+					if isTranscriptContext(openai.ChatCompletionMessage{Role: e.Role, Content: e.Content}) {
+						continue
+					}
+					if !yield(e) {
+						return
+					}
+				}
+				continue
+			}
+			if m.Role != openai.ChatMessageRoleUser && m.Role != openai.ChatMessageRoleAssistant {
+				continue
+			}
+			content := m.Content
+			if content == "" && len(m.MultiContent) > 0 {
+				content = textFromMultiContent(m.MultiContent)
+			}
+			if strings.TrimSpace(content) != "" && !yield(fastCompactEntry{Role: m.Role, Content: content}) {
+				return
+			}
+		}
+	}
+}
+
 func firstPromptFromHistory(history []openai.ChatCompletionMessage) string {
-	for _, message := range history {
-		if message.Role != openai.ChatMessageRoleUser {
-			continue
-		}
-		content := strings.TrimSpace(message.Content)
-		if content == "" && len(message.MultiContent) > 0 {
-			content = strings.TrimSpace(textFromMultiContent(message.MultiContent))
-		}
-		if content != "" {
-			return content
+	for entry := range historyTranscriptEntries(history) {
+		if entry.Role == openai.ChatMessageRoleUser && strings.TrimSpace(entry.Content) != "" {
+			return strings.TrimSpace(entry.Content)
 		}
 	}
 	return ""
@@ -1082,29 +1150,17 @@ func (a *App) legacySessionIndexEntry(sessionID string) SessionIndexEntry {
 	entry := SessionIndexEntry{ID: sessionID, Title: "Session"}
 	history, _ := a.readHistoryFromDisk(sessionID)
 	if len(history) > 0 {
-		count := 0
-		firstPrompt := ""
-		for _, message := range history {
+		for message := range historyTranscriptEntries(history) {
 			if message.Role != openai.ChatMessageRoleUser && message.Role != openai.ChatMessageRoleAssistant {
 				continue
 			}
-			count++
-			if message.Role == openai.ChatMessageRoleUser {
-				content := strings.TrimSpace(message.Content)
-				if content == "" {
-					content = strings.TrimSpace(textFromMultiContent(message.MultiContent))
-				}
-				if content != "" {
-					if firstPrompt == "" {
-						firstPrompt = content
-					}
-				}
+			entry.MessageCount++
+			if message.Role == openai.ChatMessageRoleUser && entry.FirstPrompt == "" {
+				entry.FirstPrompt = strings.TrimSpace(message.Content)
 			}
 		}
-		entry.MessageCount = count
-		if firstPrompt != "" {
-			entry.Title = firstPrompt
-			entry.FirstPrompt = firstPrompt
+		if entry.FirstPrompt != "" {
+			entry.Title = entry.FirstPrompt
 		}
 		entry.ContextTokens = estimateTokensFromMessages(history)
 	}
@@ -1120,39 +1176,15 @@ func (a *App) legacySessionIndexEntry(sessionID string) SessionIndexEntry {
 
 func legacySessionSnapshot(sessionID string, history []openai.ChatCompletionMessage) SessionSnapshot {
 	messages := make([]map[string]any, 0, len(history))
-	for _, message := range history {
-		if isRequestPrefixMessage(message) || isRunStatusNotice(message) {
-			continue
-		}
-		if entries, ok := decodeFastCompactHistory(message); ok {
-			for _, entry := range entries {
-				if isRunStatusNotice(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}) {
-					continue
-				}
-				if entry.Role == openai.ChatMessageRoleUser || entry.Role == openai.ChatMessageRoleAssistant {
-					messages = append(messages, map[string]any{"role": entry.Role, "content": entry.Content, "done": true})
-				} else if entry.Role == "tool_call" {
-					messages = append(messages, map[string]any{
-						"role": "tool_call", "name": entry.Name, "toolCallId": entry.ToolCallID,
-						"purpose": entry.Purpose, "status": entry.Status, "body": entry.Content,
-						"result": map[string]any{"_text": entry.Content}, "fastCompacted": true,
-					})
-				}
-			}
-			continue
-		}
-		content := message.Content
-		if content == "" && len(message.MultiContent) > 0 {
-			content = textFromMultiContent(message.MultiContent)
-		}
-		if message.Role == openai.ChatMessageRoleUser || message.Role == openai.ChatMessageRoleAssistant {
-			if strings.TrimSpace(content) == "" {
-				continue
-			}
+	for entry := range historyTranscriptEntries(history) {
+		switch entry.Role {
+		case openai.ChatMessageRoleUser, openai.ChatMessageRoleAssistant:
+			messages = append(messages, map[string]any{"role": entry.Role, "content": entry.Content, "done": true})
+		case "tool_call":
 			messages = append(messages, map[string]any{
-				"role":    message.Role,
-				"content": content,
-				"done":    true,
+				"role": "tool_call", "name": entry.Name, "toolCallId": entry.ToolCallID,
+				"purpose": entry.Purpose, "status": entry.Status, "body": entry.Content,
+				"result": map[string]any{"_text": entry.Content}, "fastCompacted": true,
 			})
 		}
 	}
@@ -1161,6 +1193,7 @@ func legacySessionSnapshot(sessionID string, history []openai.ChatCompletionMess
 	entry.MessageCount = count
 	if firstPrompt != "" {
 		entry.Title = firstPrompt
+		entry.FirstPrompt = firstPrompt
 	}
 	entry = normalizeSessionIndexEntry(entry)
 	return SessionSnapshot{
@@ -1611,6 +1644,7 @@ func (a *App) readHistoryFromDisk(sessionID string) ([]openai.ChatCompletionMess
 			_ = zr.Close()
 		}
 		_ = file.Close()
+		data = bytesTrimUTF8BOM(data)
 		if readErr != nil || json.Unmarshal(data, &messages) != nil {
 			continue
 		}
@@ -1631,6 +1665,9 @@ type TruncateSessionHistoryRequest struct {
 	SessionID        string `json:"sessionId"`
 	UserMessageIndex int    `json:"userMessageIndex"`
 	ExpectedContent  string `json:"expectedContent"`
+	// A desktop summary may conceal a model-only prefix. Count the visible
+	// suffix including the selected turn (1 = last); zero keeps legacy lookup.
+	UserTurnsFromEnd int `json:"-"`
 }
 
 // TruncateSessionHistory cuts the saved model history (memory + disk) so the
@@ -1645,7 +1682,7 @@ func (a *App) TruncateSessionHistory(req TruncateSessionHistoryRequest) (int, er
 	if sessionID == "" {
 		return 0, errors.New("session id is required")
 	}
-	if req.UserMessageIndex < 0 {
+	if req.UserMessageIndex < 0 || req.UserTurnsFromEnd < 0 {
 		return 0, errors.New("user message index must be non-negative")
 	}
 
@@ -1669,15 +1706,18 @@ func (a *App) TruncateSessionHistory(req TruncateSessionHistoryRequest) (int, er
 		return 0, errors.New("session has no saved history")
 	}
 
-	// Locate the target user turn. Prefer content matching over the index
-	// because the frontend's session.messages may include locally injected
-	// user turns (e.g. /init, /note) that the backend history reorders or
-	// drops, so the user-turn ordinal is not a reliable locator. With content
-	// we find the LAST user turn containing it — that is the one the user is
-	// hovering (the most recent occurrence).
+	// Prefer the selected occurrence when its text agrees. For shifted ordinals
+	// (e.g. /init, /note), use the last exact match, then the last substring.
 	expected := strings.TrimSpace(req.ExpectedContent)
-	targetIndex, entryIndex := locateHistoryUser(messages, req.UserMessageIndex, expected)
+	ordinal := req.UserMessageIndex
+	if req.UserTurnsFromEnd > 0 {
+		ordinal = -req.UserTurnsFromEnd
+	}
+	targetIndex, entryIndex := locateHistoryUser(messages, ordinal, expected)
 	if targetIndex < 0 {
+		if req.UserTurnsFromEnd > 0 {
+			return 0, errors.New("session history no longer matches the selected question")
+		}
 		if expected != "" {
 			return 0, fmt.Errorf("no user message contains expected content")
 		}
@@ -1703,7 +1743,18 @@ func (a *App) TruncateSessionHistory(req TruncateSessionHistoryRequest) (int, er
 
 	// Keep the current history and its replay state intact if writing fails.
 	if err := a.saveRewrittenHistory(sessionID, truncated, a.historyTaskFor(sessionID, truncated), 0, func() {
-		a.reasoningStash.clearSession(sessionID)
+		// Invalidate signed reasoning as before, but not execution outcomes
+		// for the exact tool results the rewind retained on disk.
+		scope := openAIResponsesPromptCacheKey(sessionID)
+		a.reasoningStash.clearReasoningScope(scope)
+		kept := make(map[string]string)
+		for _, m := range truncated {
+			if m.Role == openai.ChatMessageRoleTool {
+				key := toolStatusIdentity(m)
+				kept[key] = key
+			}
+		}
+		a.reasoningStash.rewriteToolStatuses(scope, kept, false)
 	}); err != nil {
 		return 0, err
 	}

@@ -29,6 +29,17 @@ func (a *desktop) updatePetForEvent(event string, p map[string]any) {
 	}
 	previousPose := ""
 	switch event {
+	case "scheduled:update":
+		// Deleting a running task cancels it without a subsequent run_done/error.
+		id := str(p, "deleted")
+		if id != "" && a.pet.working["scheduled:"+id] {
+			now := time.Now()
+			a.beginAvatarTransition(now)
+			delete(a.pet.working, "scheduled:"+id)
+			a.pet.lastActivity = now
+			a.invalidateAvatar()
+		}
+		return
 	case "run:start", "scheduled:run_start":
 		now := time.Now()
 		a.beginAvatarTransition(now)

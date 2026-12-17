@@ -142,18 +142,12 @@ func (m *diffMemo) noteSource(source string) {
 func (m *diffMemo) display(source string) []diffDisplayLine {
 	m.noteSource(source)
 	return m.displayRows.get(source, func(source string) []diffDisplayLine {
-		return singleColumnDiffRows(splitDiffPairs(source))
+		lines := strings.Split(source, "\n")
+		for i := range lines {
+			lines[i] = strings.TrimSuffix(lines[i], "\r")
+		}
+		return renderDiffRows(diffVisibleLines(lines, 0, false))
 	})
-}
-
-// splitDiffPairs groups adjacent removed/added lines into pairs, retaining their
-// source order so the card can flatten them back into a unified single column.
-func splitDiffPairs(source string) []splitDiffRow {
-	lines := strings.Split(source, "\n")
-	for i := range lines {
-		lines[i] = strings.TrimSuffix(lines[i], "\r")
-	}
-	return splitDiffRows(diffVisibleLines(lines, 0, false))
 }
 
 func (m *diffMemo) limit(compact bool) int {

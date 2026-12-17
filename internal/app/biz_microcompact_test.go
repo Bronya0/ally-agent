@@ -798,6 +798,21 @@ func TestMicrocompactShortIDsAreUniqueAndReadable(t *testing.T) {
 	}
 }
 
+func TestMicrocompactSkipsReusedProviderID(t *testing.T) {
+	history := microcompactSizedHistory(microcompactQuota)
+	history[2].ToolCalls[0].ID = history[0].ToolCalls[0].ID
+	history[3].ToolCallID = history[1].ToolCallID
+	addresses := microcompactAddresses(history, microcompactResultUses(history))
+	for _, id := range []string{"r1", "r2"} {
+		if addresses[id] != "" {
+			t.Fatalf("ambiguous short address %s still clears a reused call: %v", id, addresses[id])
+		}
+	}
+	if addresses["r3"] == "" {
+		t.Fatal("remaining independent tool result should stay addressable")
+	}
+}
+
 func TestMicrocompactSkipsConflictingAddresses(t *testing.T) {
 	history := microcompactSizedHistory(microcompactQuota)
 	history[2].ToolCalls[0].ID = "r1"

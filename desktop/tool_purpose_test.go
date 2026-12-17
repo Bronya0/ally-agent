@@ -222,14 +222,41 @@ func TestGroupHeaderDoesNotGoBlankWhenLatestPurposeIsTooWide(t *testing.T) {
 	emit("next", long, false)
 	tt.Frame()
 	tt.Resize(240, 400)
+	tt.Frame() // The size callback refits the previews for the next paint.
 	if !tt.HasExactText(strings.TrimSpace(long)) || !tt.HasExactText(earlier) || tt.HasExactText(fmt.Sprintf(locales.Text("%d 个工具"), 2)) {
 		t.Fatalf("the wide description crowded out a preview or showed the group count: %v", tt.Texts())
 	}
-	if err := tt.Click("读取分组 overflow-readgroup-0"); err != nil {
+	const label = "读取分组 overflow-readgroup-0"
+	// Texts includes clipped descendants. Check that both actual hitboxes
+	// are tall/wide enough and lie inside the header at narrow and normal sizes.
+	checkBounds := func() {
+		t.Helper()
+		header, ok := tt.Find(label)
+		if !ok {
+			t.Fatal("folded header disappeared after finalizing tool arguments")
+		}
+		for _, purpose := range []string{strings.TrimSpace(long), earlier} {
+			preview, ok := tt.Find(purpose)
+			if !ok || preview.W <= 0 || preview.H <= 0 ||
+				preview.Intersect(header) != preview {
+				t.Fatalf("folded preview was clipped: preview=%+v header=%+v", preview, header)
+			}
+		}
+	}
+	checkBounds()
+	if err := tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if !tt.HasExactText(earlier) {
 		t.Fatalf("could not reveal the earlier tool from the narrow header: %v", tt.Texts())
 	}
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	checkBounds()
+	tt.Resize(800, 400)
+	tt.Frame()
+	checkBounds()
 }

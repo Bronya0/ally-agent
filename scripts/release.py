@@ -61,14 +61,7 @@ def prepare(repo, tag):
     print('Prepared draft:', tag)
 
 
-def publish(repo, tag):
-    names = asset_names(tag)
-    paths = [ROOT / 'dist/release' / name for name in names]
-    if any(not p.is_file() or p.stat().st_size == 0 for p in paths):
-        raise RuntimeError('All seven non-empty release packages are required before uploading.')
-    if release_context(repo, tag) is None:
-        raise RuntimeError('Prepare the draft before publishing.')
-    gh('release', 'upload', tag, '--repo', repo, '--clobber', *paths)
+def verify_draft_assets(repo, tag, paths):
     # GitHub's release-by-tag endpoint can return 404 for an unpublished draft.
     # The releases list includes drafts and their assets, so re-read it after
     # upload and verify the draft that release_context already recognizes.
@@ -82,7 +75,20 @@ def publish(repo, tag):
         asset = assets.get(path.name, {})
         if asset.get('size') != path.stat().st_size or asset.get('state') != 'uploaded':
             raise RuntimeError('Uploaded asset is missing or incomplete: ' + path.name)
-    release_context(repo, tag)
+
+
+def publish(repo, tag):
+    names = asset_names(tag)
+    paths = [ROOT / 'dist/release' / name for name in names]
+    if any(not p.is_file() or p.stat().st_size == 0 for p in paths):
+        raise RuntimeError('All seven non-empty release packages are required before uploading.')
+    if release_context(repo, tag) is None:
+        raise RuntimeError('Prepare the draft before publishing.')
+    gh('release', 'upload', tag, '--repo', repo, '--clobber', *paths)
+    verify_draft_assets(repo, tag, paths)
+    # The final version check also returns a fresh draft snapshot. Never
+    # publish if it no longer contains the seven assets just verified.
+    verify_draft_assets(repo, tag, paths)
     gh('release', 'edit', tag, '--repo', repo, '--draft=false', '--prerelease=false', '--latest')
     print('Published complete release:', tag)
 

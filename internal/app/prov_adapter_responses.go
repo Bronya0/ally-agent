@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptrace"
+	"slices"
 	"strings"
 
 	"ally-dev/internal/tools/schemautil"
@@ -48,7 +49,7 @@ func (a *App) streamOpenAIResponses(ctx context.Context, cfg ConfigState, model 
 	body := buildOpenAIResponsesRequest(cfg, model, messages, tools, replay)
 
 	maxRetries := effectiveLLMRetries(cfg)
-	result, emitted, err := a.openAIResponsesStreamAttempt(ctx, cfg, body, messages, onEvent)
+	result, emitted, err := a.openAIResponsesStreamAttempt(ctx, cfg, body, onEvent)
 	// 只重试"尚未产出任何输出"的失败:建流失败,或消费阶段在产出内容前
 	// 失败(流内 error/response.failed 事件等)。此时重试无重复输出风险;
 	// 已产出内容的中断交给上层 runChat 做整轮重试。
@@ -63,7 +64,7 @@ func (a *App) streamOpenAIResponses(ctx context.Context, cfg ConfigState, model 
 		if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {
 			return nil, waitErr
 		}
-		result, emitted, err = a.openAIResponsesStreamAttempt(ctx, cfg, body, messages, onEvent)
+		result, emitted, err = a.openAIResponsesStreamAttempt(ctx, cfg, body, onEvent)
 	}
 	if err != nil {
 		return nil, err
@@ -75,7 +76,7 @@ func (a *App) streamOpenAIResponses(ctx context.Context, cfg ConfigState, model 
 // openAIResponsesStreamAttempt 执行一次完整的 Responses 建流与消费。第二个
 // 返回值报告本次尝试是否已产出输出(文本/推理/工具调用/图片任一非空),
 // 调用方据此判定适配器内重试是否安全(无输出则重试不会造成重复)。
-func (a *App) openAIResponsesStreamAttempt(ctx context.Context, cfg ConfigState, body legacyopenai.CreateResponseRequest, messages []legacyopenai.ChatCompletionMessage, onEvent func(modelStreamEvent)) (result *modelStreamResult, emitted bool, err error) {
+func (a *App) openAIResponsesStreamAttempt(ctx context.Context, cfg ConfigState, body legacyopenai.CreateResponseRequest, onEvent func(modelStreamEvent)) (result *modelStreamResult, emitted bool, err error) {
 	diagnostic := beginPerfAttempt(ctx, cfg, string(body.Model))
 	defer func() { diagnostic.finish(err) }()
 	if diagnostic != nil {
@@ -92,13 +93,6 @@ func (a *App) openAIResponsesStreamAttempt(ctx context.Context, cfg ConfigState,
 			a.recordLLMUsageContext(ctx, string(body.Model), cfg.Workspace, stream.observedUsage, 0)
 		}
 	}()
-	stream.callIDs = toolcall.NewCallIDFoundry()
-	for _, m := range messages {
-		for _, call := range m.ToolCalls {
-			stream.callIDs.Seed(call.ID)
-		}
-		stream.callIDs.Seed(m.ToolCallID)
-	}
 	stream.diagnostic = diagnostic
 	return a.consumeOpenAIResponsesStream(cfg, body, stream, onEvent)
 }
@@ -111,10 +105,6 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 	// reasoningItems captures completed reasoning items (with encrypted
 	// content) for replay on the next request of this tool loop.
 	reasoningItems := []responsesReasoningItem{}
-	// toolItemIDs maps the call id of every function call of this response to the
-	// item id (fc_…) the model emitted for it, for the pair-preserving replay of
-	// the captured reasoning items (see responseInputItemParamOfFunctionCall).
-	toolItemIDs := map[string]string{}
 	toolCalls := []legacyopenai.ToolCall{}
 	var argumentBuffers streamTextBuffers
 	toolIndexByOutput := map[int64]int{}
@@ -134,17 +124,25 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 	images := []modelImage{}
 	imageIndexes := map[string]int{}
 	emitImage := func(id, b64 string, partial bool) {
+		const dataPrefix = "data:image/png;base64,"
 		id = strings.TrimSpace(id)
 		b64 = strings.TrimSpace(b64)
 		if id == "" || b64 == "" {
 			return
 		}
-		img := modelImage{ID: id, DataURL: "data:image/png;base64," + b64, MimeType: "image/png", Partial: partial}
-		if idx, ok := imageIndexes[id]; ok {
-			images[idx] = img
-		} else {
+		idx, exists := imageIndexes[id]
+		// item.done and completed can carry the same final image. Each final
+		// event is persisted, so skip an identical repeat, but keep previews
+		// and changed or newly completed results.
+		if exists && !partial && !images[idx].Partial && images[idx].DataURL[len(dataPrefix):] == b64 {
+			return
+		}
+		img := modelImage{ID: id, DataURL: dataPrefix + b64, MimeType: "image/png", Partial: partial}
+		if !exists {
 			imageIndexes[id] = len(images)
 			images = append(images, img)
+		} else {
+			images[idx] = img
 		}
 		emitModelStreamEvent(onEvent, modelStreamEvent{Image: &img})
 	}
@@ -202,7 +200,6 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 			if event.Item != nil && event.Item.Type == "function_call" {
 				idx := ensureResponsesToolCall(&toolCalls, toolIndexByOutput, toolIndexByItemID, int64(event.OutputIndex), event.Item.ID)
 				updateToolCallFromResponsesItem(&toolCalls[idx], *event.Item)
-				captureResponsesToolItemID(toolItemIDs, toolCalls[idx], *event.Item)
 				toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
 			}
 		case "response.function_call_arguments.delta":
@@ -219,7 +216,7 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 			// outright, openai-responses.ts:973-980; pi falls back to the
 			// terminal item, openai-responses-shared.ts:711). A non-empty final
 			// value always wins, exactly like pi's overwrite.
-			if event.Arguments != "" {
+			if strings.TrimSpace(event.Arguments) != "" {
 				toolCalls[idx].Function.Arguments = event.Arguments
 			}
 			toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
@@ -227,7 +224,6 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 			if event.Item != nil && event.Item.Type == "function_call" {
 				idx := ensureResponsesToolCall(&toolCalls, toolIndexByOutput, toolIndexByItemID, int64(event.OutputIndex), event.Item.ID)
 				updateToolCallFromResponsesItem(&toolCalls[idx], *event.Item)
-				captureResponsesToolItemID(toolItemIDs, toolCalls[idx], *event.Item)
 				toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
 			} else if event.Item != nil && event.Item.Type == "reasoning" {
 				// Capture the completed reasoning item (its encrypted_content is
@@ -244,36 +240,6 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 			}
 		case "response.image_generation_call.partial_image":
 			emitImage(event.ItemID, event.PartialImageB64, true)
-		case "response.completed":
-			gotTerminalEvent = true
-			stopReason = "stop"
-			response := responsesTerminal(rawEvent)
-			usage = modelUsageFromResponses(response.Usage)
-			// Read the original event for compatible providers' additional usage
-			// counters and field-presence semantics.
-			if rawUsage := modelUsageFromResponsesEvent(rawEvent); rawUsage != nil {
-				usage = rawUsage
-			}
-			finalOutputText = response.GetOutputText()
-			// Some compatible Responses gateways omit output_text.delta and only
-			// include the final text in response.completed. Forward the missing
-			// suffix so the frontend does not end on a blank assistant message.
-			if finalOutputText != "" {
-				seen := assistant.String()
-				missing := ""
-				if seen == "" {
-					missing = finalOutputText
-				} else if strings.HasPrefix(finalOutputText, seen) {
-					missing = finalOutputText[len(seen):]
-				}
-				if missing != "" {
-					assistant.WriteString(missing)
-					emitModelStreamEvent(onEvent, modelStreamEvent{ContentDelta: missing})
-				}
-			}
-			for _, imageCall := range responsesTerminalImages(rawEvent) {
-				emitImage(imageCall.ID, imageCall.Result, false)
-			}
 		case "error":
 			// code/message/param formatting matches kimi-code
 			// (openai-responses.ts:228-236, 1004-1012) so the text keeps the
@@ -295,29 +261,41 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 				}
 			}
 			streamErr = errors.New("OpenAI Responses response.failed: " + responsesErrorText(code, message, ""))
-		case "response.incomplete":
+		case "response.completed", "response.incomplete":
 			gotTerminalEvent = true
 			response := responsesTerminal(rawEvent)
+			if len(toolCalls) > 0 && len(response.Output) > 0 {
+				if indexes := responsesTerminalToolIndexes(response.Output, toolCalls, toolIndexByItemID); indexes != nil {
+					toolIndexByOutput = indexes
+				}
+			}
 			usage = modelUsageFromResponses(response.Usage)
+			// Read the original event for compatible providers' additional usage
+			// counters and field-presence semantics.
 			if rawUsage := modelUsageFromResponsesEvent(rawEvent); rawUsage != nil {
 				usage = rawUsage
 			}
-			finalOutputText = response.GetOutputText()
-			if finalOutputText != "" {
-				seen := assistant.String()
-				missing := ""
-				if seen == "" {
-					missing = finalOutputText
-				} else if strings.HasPrefix(finalOutputText, seen) {
-					missing = finalOutputText[len(seen):]
-				}
-				if missing != "" {
-					assistant.WriteString(missing)
-					emitModelStreamEvent(onEvent, modelStreamEvent{ContentDelta: missing})
-				}
+			// Some gateways omit deltas. The SDK aggregate excludes refusal
+			// parts, so preserve their order before emitting a terminal suffix.
+			finalOutputText = responsesTerminalText(response)
+			shown := assistant.String()
+			missing, matches := strings.CutPrefix(finalOutputText, shown)
+			if !matches {
+				// A relay may have streamed only text, even though its final
+				// parts interleave a refusal. Recover the known text suffix
+				// without inserting any content before the displayed prefix.
+				missing, matches = strings.CutPrefix(response.GetOutputText(), shown)
+			}
+			if matches && missing != "" {
+				assistant.WriteString(missing)
+				emitModelStreamEvent(onEvent, modelStreamEvent{ContentDelta: missing})
 			}
 			for _, imageCall := range responsesTerminalImages(rawEvent) {
 				emitImage(imageCall.ID, imageCall.Result, false)
+			}
+			if event.Type == "response.completed" {
+				stopReason = "stop"
+				break
 			}
 			reason := response.IncompleteDetails.Reason
 			// "max_output_tokens" is the Responses API equivalent of
@@ -328,6 +306,9 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 			// instead of as a stream error that would be retried.
 			switch reason {
 			case "":
+				// A relay may omit the reason, but this is still not a
+				// successful turn. Keep the partial output for the caller.
+				stopReason = "incomplete"
 			case "max_output_tokens":
 				stopReason = "length"
 			case "content_filter":
@@ -374,6 +355,7 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 	// events from compatible gateways. Reconcile by item id, never by index
 	// alone, before the result is executed or stored for replay.
 	nativeOutput, nativeIndexes := outputCapture.indexedOutput()
+	nativeCallSlots := make(map[int]int)
 	if len(nativeOutput) > 0 {
 		reasoningItems = nil
 		var finalText strings.Builder
@@ -386,25 +368,13 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 			case "function_call":
 				idx := ensureResponsesToolCall(&toolCalls, toolIndexByOutput, toolIndexByItemID, nativeIndexes[i], item.ID)
 				updateToolCallFromResponsesItem(&toolCalls[idx], item.ResponseOutputItem)
-				captureResponsesToolItemID(toolItemIDs, toolCalls[idx], item.ResponseOutputItem)
+				nativeCallSlots[i] = idx
 			case "reasoning":
 				if captured, ok := captureResponsesReasoningItem(item); ok {
 					reasoningItems = append(reasoningItems, captured)
 				}
 			case "message":
-				var message struct {
-					Content []struct{ Type, Text, Refusal string }
-				}
-				if json.Unmarshal(raw, &message) == nil {
-					for _, part := range message.Content {
-						if part.Type == "output_text" {
-							finalText.WriteString(part.Text)
-						}
-						if part.Type == "refusal" {
-							finalText.WriteString(part.Refusal)
-						}
-					}
-				}
+				appendResponsesMessageText(&finalText, raw)
 			}
 		}
 		if text := finalText.String(); text != "" && strings.HasPrefix(text, assistant.String()) {
@@ -421,22 +391,16 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 		stream.callIDs = toolcall.NewCallIDFoundry()
 	}
 	toolCalls = normalizeToolCalls(toolCalls)
-	claimedItems := make(map[string]string)
 	for i := range toolCalls {
-		oldKey := toolcall.ForResponsesCall(toolcall.Effective(toolCalls[i].ID, toolCalls[i].Function.Name))
-		toolCalls[i].ID, _ = stream.callIDs.Claim(toolCalls[i].ID)
-		newKey := toolcall.ForResponsesCall(toolCalls[i].ID)
-		if id := toolItemIDs[oldKey]; id != "" {
-			claimedItems[newKey] = id
-		}
+		toolCalls[i].ID = claimWireCallID(stream.callIDs, toolCalls[i].ID, toolcall.ForResponsesCall)
 	}
 	// Item identity disambiguates multiple calls with the same provider call_id.
+	toolItemIDs := make(map[string]string)
 	for itemID, index := range toolIndexByItemID {
-		if index >= 0 && index < len(toolCalls) && toolcall.IsSafeResponsesItemID(itemID) {
-			claimedItems[toolcall.ForResponsesCall(toolCalls[index].ID)] = itemID
-		}
+		call := toolCalls[index]
+		captureResponsesToolItemID(toolItemIDs, call, legacyopenai.ResponseOutputItem{ID: itemID, CallID: call.ID})
 	}
-	toolItemIDs = claimedItems
+	bindResponsesOutputCalls(nativeOutput, nativeCallSlots, toolCalls)
 	if len(toolCalls) > 0 {
 		toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
 	}
@@ -461,6 +425,44 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 		Usage:            usage,
 		StopReason:       stopReason,
 	}, hasOutput(), nil
+}
+
+// Interleave refusals only when the terminal text parts match the SDK
+// aggregate exactly. Keep a divergent gateway aggregate authoritative and
+// avoid copying the usual answer (without refusals) into another buffer.
+func responsesTerminalText(response legacyopenai.CreateResponseResponse) string {
+	text := response.GetOutputText()
+	var visible strings.Builder
+	start, offset := 0, 0
+	for _, raw := range response.Output {
+		item, _ := raw.(map[string]any)
+		if item["type"] != "message" {
+			continue
+		}
+		parts, _ := item["content"].([]any)
+		for _, rawPart := range parts {
+			part, _ := rawPart.(map[string]any)
+			switch part["type"] {
+			case "refusal":
+				if value, _ := part["refusal"].(string); value != "" {
+					visible.WriteString(text[start:offset])
+					visible.WriteString(value)
+					start = offset
+				}
+			case "output_text":
+				value, _ := part["text"].(string)
+				if !strings.HasPrefix(text[offset:], value) {
+					return text
+				}
+				offset += len(value)
+			}
+		}
+	}
+	if visible.Len() == 0 || offset != len(text) {
+		return text
+	}
+	visible.WriteString(text[start:])
+	return visible.String()
 }
 
 // responsesErrorText formats a Responses error the way kimi-code does
@@ -766,7 +768,17 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 	if cfg.AuthType == authChatGPTOAuth && resp.Request != nil {
 		authorization = resp.Request.Header.Get("Authorization")
 	}
-	return &openAIResponsesSSEStream{decoder: decoder, tail: reusableSSETail(resp), authorization: authorization, requestID: resp.Header.Get("x-request-id")}, nil
+	// Seed the IDs actually sent, not the old local IDs. Several different
+	// historical IDs can normalize to the same value on the Responses wire.
+	callIDs := toolcall.NewCallIDFoundry()
+	if items, ok := requestBody["input"].([]any); ok {
+		for _, raw := range items {
+			item, _ := raw.(map[string]any)
+			id, _ := item["call_id"].(string)
+			callIDs.Seed(id)
+		}
+	}
+	return &openAIResponsesSSEStream{decoder: decoder, tail: reusableSSETail(resp), authorization: authorization, requestID: resp.Header.Get("x-request-id"), callIDs: callIDs}, nil
 }
 
 func responseInputItemParamOfFunctionCallOutput(callID, output string) legacyopenai.ResponseFunctionCallOutput {
@@ -842,11 +854,13 @@ func responsesTurnItemsComplete(turn *reasoningTurn, calls []legacyopenai.ToolCa
 	if turn == nil || len(turn.responses) == 0 {
 		return false
 	}
+	seen := make(map[string]bool, len(calls))
 	for _, call := range calls {
-		key := toolcall.ForResponsesCall(toolcall.Effective(call.ID, call.Function.Name))
-		if strings.TrimSpace(turn.responsesItems[key]) == "" {
+		id := strings.TrimSpace(turn.responsesItems[responsesCallID(call)])
+		if id == "" || seen[id] {
 			return false
 		}
+		seen[id] = true
 	}
 	return true
 }
@@ -892,45 +906,75 @@ func responsesReplaySkips(messages []legacyopenai.ChatCompletionMessage, replay 
 	return skips
 }
 
+// claimWireCallID reserves the wire representation, so distinct raw IDs
+// that normalize to the same value (including compound IDs) cannot alias. A
+// duplicate suffix can exceed the protocol limit; claim its shortened form too.
+func claimWireCallID(foundry *toolcall.CallIDFoundry, raw string, normalize func(string) string) string {
+	if strings.TrimSpace(raw) != "" {
+		raw = normalize(raw)
+	}
+	for {
+		id, _ := foundry.Claim(raw)
+		raw = normalize(id)
+		if id == raw {
+			return id
+		}
+	}
+}
+
+func responsesCallID(call legacyopenai.ToolCall) string {
+	return toolcall.ForResponsesCall(toolcall.Effective(call.ID, call.Function.Name))
+}
+
 func buildOpenAIResponsesInput(messages []legacyopenai.ChatCompletionMessage, replay *sessionReasoningPayload) (string, []any) {
 	instructions, conversation := splitLeadingSystemMessage(messages)
 	input := []any{}
+	foundry := toolcall.NewCallIDFoundry()
+	// Assign IDs in declaration order, without looking at later turns. Extending
+	// history cannot change the cached prefix or detach a result from its call.
+	pending := make(map[string][]string)
 	assistantOrdinal := 0
 	for _, m := range conversation {
 		role := strings.TrimSpace(m.Role)
 		switch role {
 		case legacyopenai.ChatMessageRoleUser, legacyopenai.ChatMessageRoleAssistant:
+			clear(pending)
 			if role == legacyopenai.ChatMessageRoleAssistant {
+				wireIDs := make([]string, len(m.ToolCalls))
+				for i, call := range m.ToolCalls {
+					raw := strings.TrimSpace(toolcall.Effective(call.ID, call.Function.Name))
+					wireIDs[i] = claimWireCallID(foundry, raw, toolcall.ForResponsesCall)
+					pending[raw] = append(pending[raw], wireIDs[i])
+				}
 				native := replay.nativeResponses(assistantOrdinal, m)
 				assistantOrdinal++
-				if len(native) > 0 {
-					input = append(input, nativeResponsesInput(native)...)
+				if output := responsesOutputForReplay(native, m, wireIDs); len(output) > 0 {
+					for _, item := range output {
+						input = append(input, item)
+					}
 					continue
 				}
-			}
-			if role == legacyopenai.ChatMessageRoleAssistant && len(m.ToolCalls) > 0 {
-				if text := messageText(m); text != "" {
-					input = append(input, legacyopenai.ResponseInputMessage{Type: "message", Role: "assistant", Content: text})
+				if len(m.ToolCalls) > 0 {
+					if text := messageText(m); text != "" {
+						input = append(input, legacyopenai.ResponseInputMessage{Type: "message", Role: "assistant", Content: text})
+					}
+					// Retain the reasoning and follower IDs together, or
+					// replay the calls without IDs as on another endpoint.
+					turn := replay.turnForAny(toolCallIDsOf(m.ToolCalls))
+					var itemIDs map[string]string
+					if items := responsesTurnReplay(turn, m.ToolCalls); len(items) > 0 {
+						for _, item := range items {
+							input = append(input, responsesReasoningInputItem(item))
+						}
+						itemIDs = turn.responsesItems
+					}
+					for i, call := range m.ToolCalls {
+						item := responseInputItemParamOfFunctionCall(call, itemIDs)
+						item.CallID = wireIDs[i]
+						input = append(input, item)
+					}
+					continue
 				}
-				// The turn's captured reasoning items replay right before its
-				// function_call outputs — on every request that still carries
-				// the turn, so the input prefix stays byte-identical across
-				// agent steps. The all-or-nothing guard keeps a reasoning item
-				// from being sent without its follower item id.
-				turn := replay.turnForAny(toolCallIDsOf(m.ToolCalls))
-				if items := responsesTurnReplay(turn, m.ToolCalls); len(items) > 0 {
-					for _, item := range turn.responses {
-						input = append(input, responsesReasoningInputItem(item))
-					}
-					for _, call := range m.ToolCalls {
-						input = append(input, responseInputItemParamOfFunctionCall(call, turn.responsesItems))
-					}
-				} else {
-					for _, call := range m.ToolCalls {
-						input = append(input, responseInputItemParamOfFunctionCall(call, nil))
-					}
-				}
-				continue
 			}
 			if len(m.MultiContent) > 0 {
 				content := openAIResponsesContentFromMulti(m)
@@ -941,9 +985,16 @@ func buildOpenAIResponsesInput(messages []legacyopenai.ChatCompletionMessage, re
 				input = append(input, legacyopenai.ResponseInputMessage{Type: "message", Role: role, Content: text})
 			}
 		case legacyopenai.ChatMessageRoleTool:
-			if strings.TrimSpace(m.ToolCallID) != "" {
-				input = append(input, responseInputItemParamOfFunctionCallOutput(toolcall.ForResponsesCall(m.ToolCallID), m.Content))
+			raw := strings.TrimSpace(m.ToolCallID)
+			if raw == "" {
+				continue
 			}
+			id := toolcall.ForResponsesCall(raw)
+			if queue := pending[raw]; len(queue) > 0 {
+				id = queue[0]
+				pending[raw] = queue[1:]
+			}
+			input = append(input, responseInputItemParamOfFunctionCallOutput(id, m.Content))
 		}
 	}
 	return instructions, input
@@ -954,7 +1005,7 @@ func responseInputItemParamOfFunctionCall(call legacyopenai.ToolCall, toolItemID
 	if args == "" {
 		args = "{}"
 	}
-	callID := toolcall.ForResponsesCall(toolcall.Effective(call.ID, call.Function.Name))
+	callID := responsesCallID(call)
 	p := legacyopenai.ResponseOutputItem{Type: "function_call", Arguments: args, CallID: callID, Name: call.Function.Name}
 	// A replayed reasoning item is paired with its follower BY ID: sending the
 	// reasoning item's id back without the id of the function_call it precedes
@@ -1012,6 +1063,71 @@ func convertToolsToOpenAIResponses(tools []legacyopenai.Tool) []legacyopenai.Res
 		out = append(out, next)
 	}
 	return out
+}
+
+// A relay missing item IDs may compact sparse output indexes in its final
+// array. Rebind only if that array repeats the exact same set of calls, once
+// each. A call_id alone is not unique on all relays; when in doubt keep the
+// original stream bindings. Never reorder the calls already shown to the user.
+func responsesTerminalToolIndexes(output []any, calls []legacyopenai.ToolCall, byItemID map[string]int) map[int64]int {
+	// The ordinary fully identified stream needs no index repair.
+	if len(byItemID) == len(calls) && !slices.ContainsFunc(output, func(raw any) bool {
+		item, _ := raw.(map[string]any)
+		id, _ := item["id"].(string)
+		return item["type"] == "function_call" && strings.TrimSpace(id) == ""
+	}) {
+		return nil
+	}
+	slots := make(map[string]int, len(calls))
+	for i, call := range calls {
+		if _, seen := slots[call.ID]; seen || strings.TrimSpace(call.ID) == "" {
+			return nil
+		}
+		slots[call.ID] = i
+	}
+	indexes := make(map[int64]int, len(calls))
+	seen := make(map[string]bool)
+	for i, raw := range output {
+		item, _ := raw.(map[string]any)
+		itemID, _ := item["id"].(string)
+		itemID = strings.TrimSpace(itemID)
+		if itemID != "" {
+			if seen[itemID] {
+				return nil
+			}
+			seen[itemID] = true
+		}
+		if item["type"] != "function_call" {
+			continue
+		}
+		id, _ := item["call_id"].(string)
+		slot, ok := slots[id]
+		if !ok {
+			return nil
+		}
+		// A final item ID can name an unnamed slot, never rename a
+		// different one or steal an existing ID from another slot.
+		if itemID != "" {
+			if known, found := byItemID[itemID]; found {
+				if known != slot {
+					return nil
+				}
+			} else if responsesSlotHasItemID(byItemID, slot) {
+				return nil
+			}
+		}
+		fn := calls[slot].Function
+		args, _ := item["arguments"].(string)
+		if item["name"] != fn.Name || strings.TrimSpace(args) != strings.TrimSpace(fn.Arguments) {
+			return nil
+		}
+		delete(slots, id)
+		indexes[int64(i)] = slot
+	}
+	if len(slots) != 0 {
+		return nil
+	}
+	return indexes
 }
 
 // ensureResponsesToolCall resolves the tool call a Responses event belongs to. The
@@ -1079,7 +1195,7 @@ func captureResponsesToolItemID(ids map[string]string, call legacyopenai.ToolCal
 	if !toolcall.IsSafeResponsesItemID(item.ID) {
 		return
 	}
-	ids[toolcall.ForResponsesCall(toolcall.Effective(call.ID, call.Function.Name))] = item.ID
+	ids[responsesCallID(call)] = item.ID
 }
 
 func updateToolCallFromResponsesItem(call *legacyopenai.ToolCall, item legacyopenai.ResponseOutputItem) {

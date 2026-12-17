@@ -15,6 +15,11 @@ func (a *desktop) changePage(page string) {
 	}
 	if page != "chat" {
 		if a.page == "chat" {
+			// Leaving a search forgets the tree owner. A different workspace
+			// can be selected before this one is shown again.
+			if a.filesF.Search.Query != "" {
+				a.dropWorkspaceOfficePreviews(a.fileRoot)
+			}
 			a.resetFileExplorer()
 		}
 		a.hideFilePreview()

@@ -27,6 +27,7 @@ func TestPointIntoExcludedDir(t *testing.T) {
 		{name: "普通父目录", root: workspace, search: filepath.Join(workspace, "frontend")},
 		{name: "子目录里的普通目录", root: workspace, search: filepath.Join(workspace, "src", "internal")},
 		{name: "依赖目录本身", root: workspace, search: filepath.Join(workspace, "node_modules"), want: true},
+		{name: "带前导空格的普通目录", root: workspace, search: filepath.Join(workspace, " dist")},
 		{name: "依赖目录之下", root: workspace, search: filepath.Join(workspace, "frontend", "node_modules", "pkg"), want: true},
 		{name: "venv 之下", root: workspace, search: filepath.Join(workspace, "svc", ".venv", "lib"), want: true},
 		{name: "组件名大小写不一致", root: workspace, search: filepath.Join(workspace, "Node_Modules"), want: true},

@@ -4,12 +4,14 @@ package desktop
 import (
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
+	"context"
 	"fmt"
 	"math"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	backend "ally-dev/internal/app"
 	"github.com/egoist/mygo/style"
@@ -29,12 +31,28 @@ const (
 	modelMenuChrome    = 300
 )
 
+// homeComposer deliberately ignores drafts, attachment loading, and input/menu
+// focus. Only posted history or an active run leaves the centered start view.
+func (t *conversation) homeComposer() bool {
+	state := t.activityValue().Get()
+	return !state.busy && !state.compact && state.retry == nil && t.chatTimeline().Empty()
+}
+
+const (
+	homeComposerWidth     float32 = 760
+	homeComposerMinHeight float32 = 112
+	homeComposerMaxHeight float32 = 276
+	homeComposerRadius    float32 = 14
+)
+
 // composer is the input area: menus, attachments, run status, the editor and
 // the info bar with model, reasoning, workspace and context controls.
 func (a *desktop) composer(t *conversation) {
 	c := ui.Current()
 	st := t.uiState()
 	p := a.currentPalette()
+	home := ui.NewMemo(t.homeComposer)
+	windowSize := c.Size()
 	box := ui.Column().Key("composer").Style(style.NoShrink(true), style.Gap(gapInline)).Style(style.Padding(6, 20, 8))
 	box.Children(func() {
 		activity := t.activityValue()
@@ -62,33 +80,82 @@ func (a *desktop) composer(t *conversation) {
 			a.viewRegion("voice-status", a.voiceStatusRow)
 		}
 
-		ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End)).Children(func() {
-
-			draft := t.draftValue()
-			input := ui.TextAreaBase(draft).Placeholder(locales.Text(composerHint)).Lines(1, 24)
-			input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).
-				Style(style.MinHeight(58), style.MaxHeight(576), style.Padding(ui.Untrack(c.Theme).Space(1.5), ui.Untrack(c.Theme).Space(2.5)), style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Radius(radiusControl), style.Background(p.bg), style.Grow(1), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Focused(style.BorderColor(p.line.Mix(p.accent, 0.35))), uikit.ColorTransition()).Disabled(a.closing)
-			over := ui.NewSignal(false)
-			input.OnFileDrop(func(paths []string) { a.dropAttachments(t, paths) }).OnFileDragOver(over.Set).
-				Style(style.Dynamic(func() style.Attr {
-					if over.Get() {
-						return style.BorderColor(p.accent)
-					}
-					return style.Attr{}
-				}))
-			if st.caretChange == nil {
-				st.caretChange = ui.NewSignal(uint64(0))
+		var input *ui.TextAreaElement
+		card := ui.Column().Key("composer-card").Style(style.Gap(gapInline), uikit.ColorTransition(), style.Dynamic(func() style.Attr {
+			if home.Get() {
+				return style.Of(style.Padding(0, gapInline, gapInline), style.Radius(homeComposerRadius),
+					style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+					style.FocusWithin(style.BorderColor(p.line.Mix(p.accent, 0.32))))
 			}
-			ui.Watch(st.caretChange.Get, func(_, _ uint64) {
-				if st.RestoreCaret {
-					input.SetTextSelection(st.DraftCaret, st.DraftCaret)
-					st.RestoreCaret = false
+			return style.Attr{}
+		}))
+		cardSize := card.Size()
+		card.Children(func() {
+			ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End)).Children(func() {
+				draft := t.draftValue()
+				input = ui.TextAreaBase(draft).Placeholder(locales.Text(composerHint)).Lines(1, 24)
+				input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).
+					Style(style.Padding(ui.Untrack(c.Theme).Space(1.5), ui.Untrack(c.Theme).Space(2.5)),
+						style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Grow(1), uikit.ColorTransition(),
+						style.Dynamic(func() style.Attr {
+							if home.Get() {
+								return style.Of(style.MinHeight(homeComposerMinHeight),
+									style.MaxHeight(max(homeComposerMinHeight, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))),
+									style.Padding(gapSection, padCard), style.Background(style.Transparent), style.BorderWidth(0))
+							}
+							return style.Of(style.MinHeight(58), style.MaxHeight(576), style.Radius(radiusControl), style.Background(p.bg),
+								style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Focused(style.BorderColor(p.line.Mix(p.accent, 0.35))))
+						})).Disabled(a.closing)
+				over := ui.NewSignal(false)
+				input.OnFileDrop(func(paths []string) { a.dropAttachments(t, paths) }).OnFileDragOver(over.Set).
+					Style(style.Dynamic(func() style.Attr {
+						if over.Get() {
+							return style.Of(style.BorderWidth(1), style.BorderColor(p.accent))
+						}
+						return style.Attr{}
+					}))
+				if st.caretChange == nil {
+					st.caretChange = ui.NewSignal(uint64(0))
 				}
+				ui.Watch(st.caretChange.Get, func(_, _ uint64) {
+					if st.RestoreCaret {
+						input.SetTextSelection(st.DraftCaret, st.DraftCaret)
+						st.RestoreCaret = false
+					}
+				})
+				a.composerKeys(t, input)
 			})
-			a.composerKeys(t, input)
+			ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
+			a.composerInfoBar(t, home.Get)
+			ui.Show(home.Get, func() {
+				const avatarSize float32 = 128
+				// Keep the mascot large in a normal chat pane. It only scales
+				// down in a narrow split, without moving the card or text.
+				a.welcomeAvatar(avatarSize).Style(style.Position(style.Absolute), style.Left(padCard),
+					style.Dynamic(func() style.Attr {
+						size := avatarSize
+						if width := cardSize.Get().Width; width > 0 {
+							size = min(avatarSize, max(48, width*0.24))
+						}
+						return style.Of(style.Width(size), style.Height(size), style.Top(8-size))
+					}))
+			})
 		})
-		ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
-		a.composerInfoBar(t)
+		if a.core != nil && t.Workspace != "" {
+			ui.Show(home.Get, func() {
+				// The editable card only follows its own height. Loading or
+				// hiding suggestions doesn't change where the user is typing.
+				ui.Column().Key("composer-opening-prompts").Style(style.Position(style.Absolute),
+					style.Top(style.Percent(100)), style.Left(20), style.Right(20)).Children(func() {
+					a.workspacePrompts(t, a.core.WorkspaceOpeningSuggestions, func(text string) {
+						// IME preedit can still be live while the bound draft is empty.
+						if input != nil && !input.Composing() && a.send(t, text) {
+							a.focusValue().Set(t.ID)
+						}
+					})
+				})
+			})
+		}
 	})
 	a.sessionsMenu(t, box)
 	a.commandMenu(t, box)
@@ -105,7 +172,7 @@ func (a *desktop) cancelConversation(t *conversation) {
 
 	if st.CmdOpen.Peek() || st.Mention.Open.Peek() || st.SessionsOpen.Peek() {
 		st.CmdOpen.Set(false)
-		st.Mention.Open.Set(false)
+		t.closeMentionSearch()
 		st.SessionsOpen.Set(false)
 		return
 	}
@@ -184,13 +251,13 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 		if st.CmdOpen.Peek() {
 			switch k.Key {
 			case ui.KeyUp:
-				if st.CmdIndex > 0 {
-					st.CmdIndex--
+				if n := len(a.filteredCommands(t)); n > 0 {
+					st.CmdIndex = (st.CmdIndex + n - 1) % n
 				}
 				return true
 			case ui.KeyDown:
-				if st.CmdIndex < len(a.filteredCommands(t))-1 {
-					st.CmdIndex++
+				if n := len(a.filteredCommands(t)); n > 0 {
+					st.CmdIndex = (st.CmdIndex + 1) % n
 				}
 				return true
 			case ui.KeyTab:
@@ -230,7 +297,7 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 					return true
 				}
 			case ui.KeyEscape:
-				st.Mention.Open.Set(false)
+				t.closeMentionSearch()
 				return true
 			}
 		}
@@ -266,7 +333,7 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 				k.SetText(text)
 				// Recalling history puts the caret after the recalled text, so
 				// typing continues it instead of prepending to it.
-				st.moveDraftCaret(len([]rune(text)))
+				st.moveDraftCaret(utf8.RuneCountInString(text))
 				return true
 			}
 		}
@@ -283,13 +350,13 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 				a.runCommand(t, cmd)
 				k.SetText("")
 				st.CmdOpen.Set(false)
-				st.Mention.Open.Set(false)
+				t.closeMentionSearch()
 				return true
 			}
 			if a.send(t, k.Text()) {
 				k.SetText("")
 				st.CmdOpen.Set(false)
-				st.Mention.Open.Set(false)
+				t.closeMentionSearch()
 			}
 			return true
 		}
@@ -304,7 +371,7 @@ func (a *desktop) updateComposerMenus(t *conversation) {
 	st := t.uiState()
 	if st.SessionsOpen.Peek() {
 		st.CmdOpen.Set(false)
-		st.Mention.Open.Set(false)
+		t.closeMentionSearch()
 		return
 	}
 	draft := t.Draft
@@ -316,14 +383,14 @@ func (a *desktop) updateComposerMenus(t *conversation) {
 		st.CmdOpen.Set(false)
 	}
 	if st.CmdOpen.Peek() || st.SessionsOpen.Peek() {
-		st.Mention.Open.Set(false)
+		t.closeMentionSearch()
 		return
 	}
 	if query, ok := mentionQuery(draft); ok {
 		st.Mention.Open.Set(true)
 		a.searchMentions(t, query)
 	} else {
-		st.Mention.Open.Set(false)
+		t.closeMentionSearch()
 	}
 }
 
@@ -339,30 +406,54 @@ func mentionQuery(draft string) (string, bool) {
 		}
 	}
 	tail := draft[at+1:]
-	if strings.Contains(tail, "\n") || len([]rune(tail)) > 180 {
+	if strings.Contains(tail, "\n") || utf8.RuneCountInString(tail) > 180 {
 		return "", false
 	}
 	return strings.TrimPrefix(tail, "\""), true
 }
 
+// closeMentionSearch closes the @ menu and cancels any in-flight search.
+func (t *conversation) closeMentionSearch() {
+	st := t.uiState()
+	st.Mention.Open.Set(false)
+	if st.Mention.Cancel != nil {
+		st.Mention.Cancel()
+		st.Mention.Cancel = nil
+		st.Mention.Seq++
+		st.Mention.Loading = false
+	}
+}
+
 func (a *desktop) searchMentions(t *conversation, query string) {
 	st := t.uiState()
+	if st.Mention.Cancel != nil {
+		st.Mention.Cancel()
+	}
 	st.Mention.Seq++
 	seq := st.Mention.Seq
 	workspace := t.Workspace
 	st.Mention.Loading = true
+	ctx, cancel := context.WithCancel(context.Background())
+	st.Mention.Cancel = cancel
 	time.AfterFunc(90*time.Millisecond, func() {
 		a.win.Update(func() {
-			if st.Mention.Seq != seq || a.closing {
+			if st.Mention.Seq != seq || a.closing || ctx.Err() != nil {
+				cancel()
 				return
 			}
 			go func() {
-				result, err := a.core.SearchWorkspacePaths(backend.WorkspacePathSearchRequest{Workspace: workspace, Query: query, Limit: 30})
+				defer cancel()
+				result, err := a.core.SearchWorkspacePathsContext(ctx, backend.WorkspacePathSearchRequest{Workspace: workspace, Query: query, Limit: 30})
+				if ctx.Err() != nil {
+					return
+				}
 				a.win.Update(func() {
 					if st.Mention.Seq != seq {
 						return
 					}
+					defer a.publishComposerPickers(t)
 					st.Mention.Loading = false
+					st.Mention.Cancel = nil
 					if err != nil {
 						st.Mention.Meta = err.Error()
 						st.Mention.Entries = nil
@@ -370,7 +461,14 @@ func (a *desktop) searchMentions(t *conversation, query string) {
 					}
 					st.Mention.Entries = result.Entries
 					st.Mention.Index = 0
-					meta := fmt.Sprintf("%d/%d · %s", result.Count, result.Total, result.Source)
+					count := fmt.Sprintf("%d", result.Count)
+					if result.Truncated {
+						count += "+"
+					}
+					meta := fmt.Sprintf(locales.Text("%v 项"), count)
+					if result.Source != "" {
+						meta += " · " + result.Source
+					}
 					if dur := fmtDur(result.BuildDuration); dur != "" {
 						meta += " · " + dur
 					}
@@ -401,7 +499,7 @@ func (a *desktop) applyMention(t *conversation) bool {
 		return false
 	}
 	t.setDraft(t.Draft[:at] + replacement + " ")
-	st.Mention.Open.Set(false)
+	t.closeMentionSearch()
 	return true
 }
 
@@ -493,7 +591,7 @@ func (a *desktop) completeCommand(t *conversation) {
 		// Enter or a click executes exactly what was completed.
 		st.CmdOpen.Set(true)
 	}
-	st.moveDraftCaret(len([]rune(t.Draft)))
+	st.moveDraftCaret(utf8.RuneCountInString(t.Draft))
 	st.CmdIndex = 0
 }
 
@@ -532,6 +630,13 @@ func (a *desktop) runCommand(t *conversation, cmd *slashCommand) {
 	}
 }
 
+func commandListKey(cmd slashCommand) string {
+	if cmd.Skill != "" {
+		return "skill:" + cmd.Skill
+	}
+	return "builtin:" + cmd.Label
+}
+
 func (a *desktop) commandMenu(t *conversation, anchor ui.Element) {
 	st := t.uiState()
 	a.composerPopover(anchor, &st.CmdOpen, locales.Text("指令面板"), 360, t.pickerValue(), func(panel ui.Element) {
@@ -547,39 +652,38 @@ func (a *desktop) commandMenu(t *conversation, anchor ui.Element) {
 		}
 		p := a.currentPalette()
 
-		selected := new(func() string { return "" }())
 		ui.Row().Style(style.Padding(gapInline, padCard), style.Gap(gapField)).Children(func() {
 
 			ui.Textf(locales.Text("指令 %d · 技能 %d"), builtin, skills).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 			ui.Spacer()
 			fieldNote(locales.Text("↑↓ 选择 · Enter 执行 · Tab 补全"), a.secondaryInk())
 		})
-		ui.ScrollView().Key("commands-list").Label(locales.Text("指令列表")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-
-			ui.Column().Style(style.Padding(0, 4, 4)).Style(style.Gap(1)).Children(func() {
-				if len(items) == 0 {
-					fieldNote(locales.Text("无匹配指令"), a.secondaryInk())
-				}
-
-				for i, item := range items {
-					i, item := i, item
-					row := ui.Row().Key(fmt.Sprintf("cmd-%s-%d", item.Label, i)).Style(style.Height(26), style.Padding(0, 10), style.Gap(gapField), style.Radius(radiusSmall), style.Align(style.Center))
-					hoverRow(row, i == st.CmdIndex)
-					if i == st.CmdIndex {
-						revealPickerRow(row, selected, item.Label)
-					}
-					row.Children(func() {
-
-						ui.Text("/"+item.Label).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(p.accent))
-
-						ui.Text(item.Desc).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-					})
-					row.OnClick(func() {
-						a.runCommand(t, &item)
-					})
-				}
+		if len(items) == 0 {
+			ui.Column().Style(style.Padding(0, 4, 4)).Children(func() {
+				fieldNote(locales.Text("无匹配指令"), a.secondaryInk())
 			})
-		})
+			return
+		}
+		idx := st.CmdIndex
+		if idx < 0 || idx >= len(items) {
+			idx = 0
+		}
+		sel := ui.NewSignal(commandListKey(items[idx]))
+		list := ui.List(items, commandListKey, func(item slashCommand, row ui.ListRow) {
+			row.Element().OnClick(func() {
+				a.runCommand(t, &item)
+			})
+			ui.Text("/"+item.Label).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(p.accent))
+			ui.Text(item.Desc).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+		}).Select(sel).KeepFocus().
+			RowHeight(26).
+			SelectionColor(selectionFill(p.accent)).
+			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, 10), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
+			RowLabel(func(item slashCommand) string { return "/" + item.Label }).
+			Label(locales.Text("指令列表")).
+			Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
+		list.Key("commands-list")
+		ui.Effect(func() { list.ScrollTo(idx, 0) })
 	})
 }
 
@@ -587,7 +691,6 @@ func (a *desktop) mentionMenu(t *conversation, anchor ui.Element) {
 	st := t.uiState()
 	a.composerPopover(anchor, &st.Mention.Open, locales.Text("文件引用面板"), 240, t.pickerValue(), func(panel ui.Element) {
 
-		selected := new(func() string { return "" }())
 		ui.Row().Style(style.Padding(gapInline, padCard)).Children(func() {
 
 			ui.Text(locales.Text("@ 文件和目录")).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
@@ -595,40 +698,45 @@ func (a *desktop) mentionMenu(t *conversation, anchor ui.Element) {
 
 			ui.Text(st.Mention.Meta).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 		})
-		ui.ScrollView().Key("mentions-list").Label(locales.Text("文件引用列表")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-
-			ui.Column().Style(style.Padding(0, 4, 4)).Style(style.Gap(1)).Children(func() {
-				if st.Mention.Loading && len(st.Mention.Entries) == 0 {
-					busyRow(locales.Text("索引中…"), a.secondaryInk())
-				} else if len(st.Mention.Entries) == 0 {
+		entries := st.Mention.Entries
+		if len(entries) == 0 {
+			ui.Column().Style(style.Padding(0, 4, 4)).Children(func() {
+				if st.Mention.Loading {
+					busyRow(locales.Text("正在搜索…"), a.secondaryInk())
+				} else {
 					fieldNote(locales.Text("没有匹配路径"), a.secondaryInk())
 				}
-
-				for i, entry := range st.Mention.Entries {
-					i, entry := i, entry
-					mark := "."
-					if entry.Dir {
-						mark = "/"
-					}
-					row := ui.Row().Key(fmt.Sprintf("mention-%d-%s", i, entry.Path)).Style(style.Height(24), style.Padding(0, 10), style.Gap(gapField), style.Radius(radiusSmall), style.Align(style.Center))
-					hoverRow(row, i == st.Mention.Index)
-					if i == st.Mention.Index {
-						revealPickerRow(row, selected, entry.Path)
-					}
-					row.Children(func() {
-
-						ui.Text(mark).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
-						ui.Text(entry.Path).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.SingleLine(true))
-					})
-
-					row.OnClick(func() {
-						st.Mention.Index = i
-						a.applyMention(t)
-					})
-				}
 			})
-		})
-	})
+			return
+		}
+		idx := st.Mention.Index
+		if idx < 0 || idx >= len(entries) {
+			idx = 0
+		}
+		p := a.currentPalette()
+		sel := ui.NewSignal(entries[idx].Path)
+		list := ui.List(entries, func(entry backend.WorkspacePathEntry) string { return entry.Path }, func(entry backend.WorkspacePathEntry, row ui.ListRow) {
+			i := row.Index()
+			row.Element().OnClick(func() {
+				st.Mention.Index = i
+				a.applyMention(t)
+			})
+			mark := "."
+			if entry.Dir {
+				mark = "/"
+			}
+			ui.Text(mark).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+			ui.Text(entry.Path).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.SingleLine(true))
+		}).Select(sel).KeepFocus().
+			RowHeight(24).
+			SelectionColor(selectionFill(p.accent)).
+			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, 10), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
+			RowLabel(func(entry backend.WorkspacePathEntry) string { return entry.Path }).
+			Label(locales.Text("文件引用列表")).
+			Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
+		list.Key("mentions-list")
+		ui.Effect(func() { list.ScrollTo(idx, 0) })
+	}, func() { t.closeMentionSearch() })
 }
 
 // openSessionsMenu opens the history picker with a row already selected. Both
@@ -639,7 +747,7 @@ func (a *desktop) openSessionsMenu(t *conversation) {
 	defer a.publishComposerPickers(t)
 	st := t.uiState()
 	st.CmdOpen.Set(false)
-	st.Mention.Open.Set(false)
+	t.closeMentionSearch()
 	st.SessionsOpen.Set(true)
 	st.SessionsIndex = 0
 	sessions, _ := a.workspaceSessions(t.Workspace)
@@ -680,7 +788,6 @@ func (a *desktop) sessionsMenu(t *conversation, anchor ui.Element) {
 		st.SessionsIndex = max(0, min(st.SessionsIndex, len(sessions)-1))
 		p := a.currentPalette()
 
-		selection := new(func() string { return "" }())
 		ui.Row().Style(style.Padding(gapInline, padCard), style.Align(style.Center)).Children(func() {
 
 			ui.Textf(locales.Text("会话 (%d)"), total).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
@@ -688,92 +795,87 @@ func (a *desktop) sessionsMenu(t *conversation, anchor ui.Element) {
 			fieldNote(locales.Text("↑↓ 选择 · Enter 打开"), a.secondaryInk())
 			iconAction("sess-close", locales.Text("关闭"), "close", 20, func() { st.SessionsOpen.Set(false) })
 		})
-		ui.ScrollView().Key("sessions-list").Label(locales.Text("历史会话列表")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-
-			ui.Column().Style(style.Padding(0, 4, 4)).Style(style.Gap(1)).Children(func() {
-				if len(sessions) == 0 {
-					fieldNote(locales.Text("当前工作区暂无历史会话"), a.secondaryInk())
-					other := 0
-					for _, s := range a.sessions {
-						if !sameWorkspace(s.Workspace, t.Workspace) {
-							other++
-						}
-					}
-					if other > 0 {
-						fieldNote(fmt.Sprintf(locales.Text("其他工作区还有 %d 个（切换工作区后可见）"), other), a.secondaryInk())
+		if len(sessions) == 0 {
+			ui.Column().Style(style.Padding(0, 4, 4)).Children(func() {
+				fieldNote(locales.Text("当前工作区暂无历史会话"), a.secondaryInk())
+				other := 0
+				for _, s := range a.sessions {
+					if !sameWorkspace(s.Workspace, t.Workspace) {
+						other++
 					}
 				}
-
-				for i, s := range sessions {
-					i, s := i, s
-					busy := sessionBusyID(a, s.ID) != ""
-					selected := i == st.SessionsIndex
-					row := ui.Row().Key("sess-"+s.ID).Style(style.Height(28), style.Padding(0, padRow), style.Gap(gapField), style.Radius(radiusSmall), style.Align(style.Center))
-
-					row.Style(style.Cursor(style.CursorPointer))
-					hoverRow(row, selected)
-					if selected {
-						revealPickerRow(row, selection, s.ID)
-					}
-					row.Children(func() {
-						// The rail reserves its width on every row, so selecting a row cannot
-						// shift the columns beside it.
-						rail := ui.Box().Style(style.Width(3), style.Height(13), style.NoShrink(true), style.Radius(2))
-						if selected {
-
-							rail.Style(style.Background(p.accent))
-						}
-						// 序号/时间/条数是固定列：标题变长时只能标题让位，不能把它们挤成省略号。
-
-						ui.Text(fmt.Sprint(i+1)).Style(style.Font(monoFamily), style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
-
-						ui.Text(fmtTime(s.UpdatedAt)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
-
-						ui.Textf(locales.Text("%d条"), s.MessageCount).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
-						title := s.Title
-						if title == "" {
-							title = locales.Text("会话")
-						}
-						// 不预先按字数截：行到底能给多宽由布局算，工具行同一套写法。
-						label := ui.Text(title).Style(style.FontSize(fsSmall), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
-						if selected {
-
-							label.Style(style.TextColor(p.accent)).Style(style.FontWeight(600))
-						}
-						uikit.Tooltip(label, title)
-						if s.ID == t.ID {
-							accentChip(locales.Text("当前"))
-						}
-						if busy {
-
-							ui.Box().Style(style.Width(5), style.Height(5), style.NoShrink(true), style.Radius(3), style.Background(p.accent))
-						}
-						ui.Spacer()
-						iconAction("sess-rename-"+s.ID, locales.Text("重命名会话"), "edit", 18, func() {
-							a.openSessionRename(s.ID, title)
-						}).Disabled(busy)
-						iconAction("sess-del-"+s.ID, locales.Text("删除会话"), "close", 18, func() {
-							a.deleteSession(s.ID, title)
-						}).Disabled(busy)
-					})
-
-					row.OnClick(func() {
-						st.SessionsOpen.Set(false)
-						a.chooseSession(s.ID)
-					})
+				if other > 0 {
+					fieldNote(fmt.Sprintf(locales.Text("其他工作区还有 %d 个（切换工作区后可见）"), other), a.secondaryInk())
 				}
 			})
-		})
+			return
+		}
+		idx := st.SessionsIndex
+		sel := ui.NewSignal(sessions[idx].ID)
+		list := ui.List(sessions, func(s backend.SessionIndexEntry) string { return s.ID }, func(s backend.SessionIndexEntry, row ui.ListRow) {
+			i := row.Index()
+			busy := sessionBusyID(a, s.ID) != ""
+			selected := i == st.SessionsIndex
+			row.Element().Style(style.Cursor(style.CursorPointer))
+			// The rail reserves its width on every row, so selecting a row cannot
+			// shift the columns beside it.
+			rail := ui.Box().Style(style.Width(3), style.Height(13), style.NoShrink(true), style.Radius(2))
+			if selected {
+
+				rail.Style(style.Background(p.accent))
+			}
+			// 序号/时间/条数是固定列：标题变长时只能标题让位，不能把它们挤成省略号。
+
+			ui.Text(fmt.Sprint(i+1)).Style(style.Font(monoFamily), style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
+
+			ui.Text(fmtTime(s.UpdatedAt)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
+
+			ui.Textf(locales.Text("%d条"), s.MessageCount).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true))
+			title := s.Title
+			if title == "" {
+				title = locales.Text("会话")
+			}
+			// 不预先按字数截：行到底能给多宽由布局算，工具行同一套写法。
+			label := ui.Text(title).Style(style.FontSize(fsSmall), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+			if selected {
+
+				label.Style(style.TextColor(p.accent)).Style(style.FontWeight(600))
+			}
+			uikit.Tooltip(label, title)
+			if s.ID == t.ID {
+				accentChip(locales.Text("当前"))
+			}
+			if busy {
+
+				ui.Box().Style(style.Width(5), style.Height(5), style.NoShrink(true), style.Radius(3), style.Background(p.accent))
+			}
+			ui.Spacer()
+			iconAction("sess-rename-"+s.ID, locales.Text("重命名会话"), "edit", 18, func() {
+				a.openSessionRename(s.ID, title)
+			}).Disabled(busy)
+			iconAction("sess-del-"+s.ID, locales.Text("删除会话"), "close", 18, func() {
+				a.deleteSession(s.ID, title)
+			}).Disabled(busy)
+
+			row.Element().OnClick(func() {
+				st.SessionsOpen.Set(false)
+				a.chooseSession(s.ID)
+			})
+		}).Select(sel).KeepFocus().
+			RowHeight(28).
+			SelectionColor(selectionFill(p.accent)).
+			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, padRow), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
+			RowLabel(func(s backend.SessionIndexEntry) string {
+				if s.Title != "" {
+					return s.Title
+				}
+				return locales.Text("会话")
+			}).
+			Label(locales.Text("历史会话列表")).
+			Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
+		list.Key("sessions-list")
+		ui.Effect(func() { list.ScrollTo(idx, 0) })
 	})
-}
-
-// Reveal only a new selection: ordinary redraws must not undo manual scrolling.
-func revealPickerRow(row ui.Element, previous *string, identity string) {
-	if *previous != identity {
-		*previous = identity
-
-		row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
-	}
 }
 
 // ---- Status, attachments, info bar --------------------------------------
@@ -890,24 +992,39 @@ func (a *desktop) retryBanner(info *retryInfo) {
 	}
 }
 
-func (a *desktop) composerInfoBar(t *conversation) {
+func (a *desktop) composerInfoBar(t *conversation, home func() bool) {
 	// Keep the footer's slot while stats update or the transcript fills the
 	// window. Only its contents are rebuilt, not the row itself.
-	ui.Row().Key("composer-footer").Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(26),
-		style.NoShrink(true), style.Gap(2), style.Align(style.Center)).Children(func() {
-		ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBarItems(t) })
+	footer := ui.Row().Key("composer-footer").Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(26),
+		style.NoShrink(true), style.Gap(2), style.Align(style.Center))
+	size := footer.Size()
+	width := func() float32 { return size.Get().Width }
+	footer.Style(style.Dynamic(func() style.Attr {
+		// The model label is flexible; reserve a second row only for splits
+		// too narrow to show the fixed controls and stats side by side.
+		if w := width(); home() && w > 0 && w < 580 {
+			return style.Of(style.Wrap(true), style.GapY(gapTight))
+		}
+		return style.Attr{}
+	})).Children(func() {
+		ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBarItems(t, home, width) })
 		a.contextUsage(t)
 	})
 }
 
-func (a *desktop) composerInfoBarItems(t *conversation) {
+func (a *desktop) composerInfoBarItems(t *conversation, home func() bool, width func() float32) {
 	p := a.currentPalette()
 	addButton("composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
 
 	iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
 		a.toggleSessionsMenu(t)
 	}).KeepFocus().Style(style.TextColor(p.muted))
-	a.modelSelector(t)
+	a.modelSelector(t).Style(style.Dynamic(func() style.Attr {
+		if home() {
+			return style.MaxWidth(min(176, max(96, width()*0.24)))
+		}
+		return style.Attr{}
+	}))
 	a.reasoningSelector(t)
 	a.workspaceButton(t)
 	a.extraRootsButton(t)
@@ -932,22 +1049,22 @@ func (a *desktop) composerInfoBarItems(t *conversation) {
 	a.gitButton(t)
 }
 
-func (a *desktop) modelSelector(t *conversation) {
+func (a *desktop) modelSelector(t *conversation) ui.Element {
 	type selection struct{ main, child string }
 	selectionNow := func() selection {
-		m := selection{main: chatModelMenuLabel(t.Model)}
+		m := selection{main: a.modelLabelWithSource(t.Model, t.ModelRef)}
 		if t.SubagentModel != nil {
 			id := t.SubagentModel.Model
-			m.child = chatModelMenuLabel(modelLabel(id.ProviderName, id.Model))
+			m.child = a.modelLabelWithSource(modelLabel(id.ProviderName, id.Model), &id)
 		}
 		return m
 	}
 	current := ui.NewSignal(selectionNow())
 	refresh := func() { current.Set(selectionNow()) }
-	uikit.MenuButtonSignal(nil, uikit.MenuOptions{Width: 340, MaxHeight: modelMenuMaxHeight, NoScroll: true}, func(b ui.Element) {
+	return uikit.MenuButtonSignal(nil, uikit.MenuOptions{Width: 340, MaxHeight: modelMenuMaxHeight, NoScroll: true}, func(b ui.Element) {
 		ink := a.secondaryInk()
 		label := func() string { return short(current.Get().main, 34) }
-		b.Label(label).Disabled(t.Busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
+		b.Label(func() string { return current.Get().main }).Disabled(t.Busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
 			style.TextColor(ink), style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)), style.Cursor(style.CursorPointer)).Children(func() {
 			ui.Text(label).Style(style.FontSize(fsBody), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).Unselectable()
 			ui.Show(func() bool { return current.Get().child != "" }, func() {
@@ -959,7 +1076,7 @@ func (a *desktop) modelSelector(t *conversation) {
 		}
 		uikit.Tooltip(b, func() string {
 			m := current.Get()
-			tip := locales.Text("切换模型")
+			tip := locales.Text("切换模型") + " · " + m.main
 			if m.child != "" {
 				tip = locales.Text("主代理") + " · " + m.main + "\n" + locales.Text("子代理") + " · " + m.child
 			}
@@ -1012,14 +1129,14 @@ func (a *desktop) modelSelector(t *conversation) {
 				first := true
 				for _, identity := range recent {
 					for i, e := range entries {
-						if e.option != identity || (needle != "" && !strings.Contains(e.search, needle)) {
+						if !entryMatchesRecent(e, identity) || (needle != "" && !strings.Contains(e.search, needle)) {
 							continue
 						}
 						if first {
 							ui.Text(locales.Text("最近使用")).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Padding(gapInline, padCard))
 							first = false
 						}
-						a.modelMenuItem(m, t, subagent, models[i], e, "recent-"+e.option, models[i].ProviderName, selected, refresh)
+						a.modelMenuItem(m, t, subagent, models[i], e, "recent-"+e.key, models[i].ProviderName, selected, refresh)
 						break
 					}
 				}
@@ -1040,7 +1157,7 @@ func (a *desktop) modelSelector(t *conversation) {
 						groups[e.provider] = append(groups[e.provider], i)
 					}
 					for pos, id := range recent {
-						if e.option == id {
+						if entryMatchesRecent(e, id) {
 							if old, ok := rank[e.provider]; !ok || pos < old {
 								rank[e.provider] = pos
 							}
@@ -1048,7 +1165,7 @@ func (a *desktop) modelSelector(t *conversation) {
 					}
 				}
 				for _, e := range entries {
-					if e.option == selected {
+					if e.key == selected {
 						rank[e.provider] = -1
 						break
 					}
@@ -1075,7 +1192,7 @@ func (a *desktop) modelSelector(t *conversation) {
 					uikit.MenuRow(child.Trigger.Key(name), name, false).Style(style.Gap(gapField)).Children(func() {
 						ink := style.Palette.Text
 						for _, i := range indices {
-							if entries[i].option == selected {
+							if entries[i].key == selected {
 								ink = style.Palette.Accent
 								break
 							}
@@ -1088,7 +1205,7 @@ func (a *desktop) modelSelector(t *conversation) {
 						uikit.MenuPanel(panel.Style(uikit.PopupTransition()), uikit.MenuOptions{Width: 260, MaxHeight: 360})
 						for _, i := range indices {
 							e := entries[i]
-							a.modelMenuItem(child, t, subagent, models[i], e, e.option, "", selected, refresh)
+							a.modelMenuItem(child, t, subagent, models[i], e, e.key, "", selected, refresh)
 						}
 					})
 				}
@@ -1116,16 +1233,13 @@ func subagentModelOption(model *backend.SubagentModelSelection, entries []modelM
 }
 
 func (a *desktop) modelMenuSelection(t *conversation, subagent bool, entries []modelMenuEntry) (string, []string) {
-	selected, recent := t.Model, a.prefs.RecentModels
+	selected, recent := modelSelectionKey(t, false, entries), a.prefs.RecentModels
 	if subagent {
-		selected, recent = subagentModelOption(t.SubagentModel, entries), a.prefs.RecentSubagentModels
+		selected, recent = modelSelectionKey(t, true, entries), a.prefs.RecentSubagentModels
 	}
 	if !subagent && len(recent) == 0 && a.config.LastUsedModel != nil {
-		for _, e := range entries {
-			if sameModelIdentity(e.identity, *a.config.LastUsedModel) {
-				recent = []string{e.option}
-				break
-			}
+		if key := modelKeyForIdentity(entries, *a.config.LastUsedModel); key != "" {
+			recent = []string{key}
 		}
 	}
 	if len(recent) == 0 && selected != "" {
@@ -1134,14 +1248,57 @@ func (a *desktop) modelMenuSelection(t *conversation, subagent bool, entries []m
 	return selected, recent[:min(len(recent), maxRecentModels)]
 }
 
+// modelSelectionKey 返回当前选中模型的稳定标识；没有来源身份的旧会话只在标签唯一命中时高亮。
+func modelSelectionKey(t *conversation, subagent bool, entries []modelMenuEntry) string {
+	if subagent {
+		if t.SubagentModel == nil {
+			return ""
+		}
+		return modelKeyForIdentity(entries, t.SubagentModel.Model)
+	}
+	if t.ModelRef != nil {
+		return modelKeyForIdentity(entries, *t.ModelRef)
+	}
+	key := ""
+	for _, e := range entries {
+		if e.option != t.Model {
+			continue
+		}
+		if key != "" {
+			return ""
+		}
+		key = e.key
+	}
+	return key
+}
+
+func modelKeyForIdentity(entries []modelMenuEntry, id backend.ModelIdentity) string {
+	for _, e := range entries {
+		if sameModelIdentity(e.identity, id) {
+			return e.key
+		}
+	}
+	return ""
+}
+
+func entryMatchesRecent(e modelMenuEntry, value string) bool {
+	return value != "" && (e.key == value || e.option == value)
+}
+
 func (a *desktop) modelMenuItem(m *ui.MenuParts, t *conversation, subagent bool, model backend.ModelConfig, entry modelMenuEntry, key, trailing, selected string, refresh func()) {
+	if entry.dup && entry.source != "" {
+		if trailing != "" {
+			trailing += " · "
+		}
+		trailing += entry.source
+	}
 	if model.OAuthAccountID != "" {
 		if trailing != "" {
 			trailing += " · "
 		}
 		trailing += model.OAuthAccountID
 	}
-	item := uikit.MenuItem(m, key, entry.name, uikit.MenuItemOptions{Choice: true, Selected: entry.option == selected, Trailing: trailing}, a.secondaryInk())
+	item := uikit.MenuItem(m, key, entry.name, uikit.MenuItemOptions{Choice: true, Selected: entry.key == selected, Trailing: trailing}, a.secondaryInk())
 	if trailing != "" {
 		item.Label(entry.name + " " + trailing)
 	}
@@ -1160,7 +1317,8 @@ func (a *desktop) modelMenuItem(m *ui.MenuParts, t *conversation, subagent bool,
 type modelMenuEntry struct {
 	identity                            backend.ModelIdentity
 	displayName, name, option, provider string
-	lowerModel, search                  string
+	key, source, lowerModel, search     string
+	dup                                 bool
 }
 
 type modelMenuCatalog struct{ entries []modelMenuEntry }
@@ -1169,7 +1327,7 @@ func (catalog *modelMenuCatalog) refresh(models []backend.ModelConfig) {
 	changed := len(catalog.entries) != len(models)
 	if !changed {
 		for i, model := range models {
-			if catalog.entries[i].identity != modelIdentity(model) || catalog.entries[i].displayName != model.DisplayName {
+			if catalog.entries[i].identity != modelIdentity(model) || catalog.entries[i].displayName != model.DisplayName || catalog.entries[i].key != modelKey(model) {
 				changed = true
 				break
 			}
@@ -1178,15 +1336,21 @@ func (catalog *modelMenuCatalog) refresh(models []backend.ModelConfig) {
 	if !changed {
 		return
 	}
+	counts := make(map[string]int, len(models))
+	for _, model := range models {
+		counts[modelOption(model)]++
+	}
 	catalog.entries = make([]modelMenuEntry, len(models))
 	for i, model := range models {
 		name := model.DisplayName
 		if name == "" {
 			name = model.Model
 		}
+		option := modelOption(model)
 		catalog.entries[i] = modelMenuEntry{identity: modelIdentity(model), displayName: model.DisplayName, name: name,
-			option: modelOption(model), provider: providerGroupName(model), lowerModel: strings.ToLower(model.Model),
-			search: strings.ToLower(model.ProviderName + " " + model.DisplayName + " " + model.Model)}
+			option: option, key: modelKey(model), source: modelSourceLabel(model), dup: counts[option] > 1,
+			provider: providerGroupName(model), lowerModel: strings.ToLower(model.Model),
+			search: strings.ToLower(model.ProviderName + " " + model.DisplayName + " " + model.Model + " " + model.BaseURL)}
 	}
 }
 
@@ -1200,6 +1364,7 @@ func providerGroupName(model backend.ModelConfig) string {
 
 func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 	t.Model = modelOption(model)
+	t.ModelRef = modelIdentityPtr(model)
 	t.Reasoning = model.ReasoningEffort
 	if t.Reasoning == "" {
 		t.Reasoning = "auto"
@@ -1208,7 +1373,7 @@ func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 	id := modelIdentity(model)
 	a.config.LastUsedModel = &id
 	a.touchUI("welcome-summary")
-	a.prefs.RecentModels = rememberRecentModel(a.prefs.RecentModels, t.Model)
+	a.prefs.RecentModels = rememberRecentModel(a.prefs.RecentModels, modelKey(model))
 	a.savePrefs()
 	if a.core == nil || a.win == nil {
 		return
@@ -1237,6 +1402,38 @@ func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 			}
 		})
 	}()
+}
+
+// 旧偏好使用显示标签。同名来源无法区分时跳过，保留其余记录的顺序。
+func normalizeRecentModels(models []backend.ModelConfig, recent []string) []string {
+	if len(recent) == 0 {
+		return nil
+	}
+	keys := make(map[string]string, len(models))
+	for _, m := range models {
+		label := modelOption(m)
+		if _, exists := keys[label]; exists {
+			keys[label] = ""
+		} else {
+			keys[label] = modelKey(m)
+		}
+	}
+	for _, m := range models {
+		key := modelKey(m)
+		keys[key] = key
+	}
+	seen := map[string]bool{}
+	var result []string
+	for _, old := range recent {
+		if key := keys[old]; key != "" && !seen[key] {
+			result = append(result, key)
+			seen[key] = true
+			if len(result) == maxRecentModels {
+				break
+			}
+		}
+	}
+	return result
 }
 
 func rememberRecentModel(previous []string, option string) []string {
@@ -1287,18 +1484,19 @@ func (a *desktop) rememberReasoning(t *conversation, level string) {
 		return
 	}
 	t.Reasoning = level
-	model := t.Model
+	ref := modelIdentityCopy(t.ModelRef)
+	label := t.Model
 	previous, done := a.configWriteSlot()
 	go func() {
 		defer close(done)
 		waitConfigWrite(previous)
-		fresh, status, err := a.writeReasoning(model, level)
+		fresh, status, err := a.writeReasoning(ref, label, level)
 		a.win.Update(func() {
 			if err != nil {
 				// The entry keeps the level it had, so the Tab may not show one the
 				// next restart would not read back.
-				if t.Model == model && t.Reasoning == level {
-					t.Reasoning = persistedReasoning(a.config, model)
+				if conversationModelIs(t, ref, label) && t.Reasoning == level {
+					t.Reasoning = persistedReasoning(a.config, ref, label)
 					t.publishFooter()
 				}
 				a.notifyError(err.Error())
@@ -1307,8 +1505,8 @@ func (a *desktop) rememberReasoning(t *conversation, level string) {
 			a.config = fresh
 			switch status {
 			case reasoningMissing:
-				if t.Model == model {
-					t.Reasoning = persistedReasoning(fresh, model)
+				if conversationModelIs(t, ref, label) {
+					t.Reasoning = persistedReasoning(fresh, ref, label)
 					t.publishFooter()
 				}
 				a.notify(locales.Text("这个模型已不在模型配置里，思考强度没改"))
@@ -1330,23 +1528,17 @@ const (
 
 // writeReasoning replays one thinking-level pick against the config on disk and
 // returns the config afterwards, so every save that landed before it survives.
-func (a *desktop) writeReasoning(model, level string) (backend.ConfigState, reasoningWrite, error) {
+func (a *desktop) writeReasoning(ref *backend.ModelIdentity, label, level string) (backend.ConfigState, reasoningWrite, error) {
 	cfg, err := a.core.GetConfig()
 	if err != nil {
 		return backend.ConfigState{}, reasoningSaved, err
 	}
-	var id *backend.ModelIdentity
-	for _, entry := range cfg.Models {
-		if modelOption(entry) == model {
-			value := modelIdentity(entry)
-			id = &value
-			break
-		}
-	}
-	if id == nil {
+	entry, ok := modelEntryForRef(cfg, ref, label)
+	if !ok {
 		return cfg, reasoningMissing, nil
 	}
-	found, changed, err := a.core.SetNativeModelReasoning(*id, level)
+	id := modelIdentity(entry)
+	found, changed, err := a.core.SetNativeModelReasoning(id, level)
 	if err != nil {
 		return backend.ConfigState{}, reasoningSaved, err
 	}
@@ -1360,25 +1552,23 @@ func (a *desktop) writeReasoning(model, level string) (backend.ConfigState, reas
 	return fresh, reasoningSaved, err
 }
 
-// modelReasoning is the level the model entry behind option holds, "auto" when it
+// modelReasoning is the level the model entry behind ref holds, "auto" when it
 // has none, and whether that entry is there at all.
-func modelReasoning(cfg backend.ConfigState, option string) (string, bool) {
-	for _, m := range cfg.Models {
-		if modelOption(m) != option {
-			continue
-		}
-		if m.ReasoningEffort == "" {
-			return "auto", true
-		}
-		return m.ReasoningEffort, true
+func modelReasoning(cfg backend.ConfigState, ref *backend.ModelIdentity, label string) (string, bool) {
+	entry, ok := modelEntryForRef(cfg, ref, label)
+	if !ok {
+		return "auto", false
 	}
-	return "auto", false
+	if entry.ReasoningEffort == "" {
+		return "auto", true
+	}
+	return entry.ReasoningEffort, true
 }
 
-// persistedReasoning is the level the model entry behind option holds, "auto"
+// persistedReasoning is the level the model entry behind ref holds, "auto"
 // when it has none or is gone.
-func persistedReasoning(cfg backend.ConfigState, option string) string {
-	level, _ := modelReasoning(cfg, option)
+func persistedReasoning(cfg backend.ConfigState, ref *backend.ModelIdentity, label string) string {
+	level, _ := modelReasoning(cfg, ref, label)
 	return level
 }
 
@@ -1508,6 +1698,7 @@ func (a *desktop) setExtraRoots(t *conversation, roots []string) error {
 		a.extraRoots = map[string][]string{}
 	}
 	a.extraRoots[t.ID] = append([]string{}, roots...)
+	t.publishFooter()
 	return nil
 }
 
@@ -1629,11 +1820,8 @@ type contextMeter struct {
 func (a *desktop) contextMeter(t *conversation) contextMeter {
 	st := t.uiState()
 	window := 0
-	for _, model := range a.config.Models {
-		if modelOption(model) == t.Model {
-			window = model.ContextWindow
-			break
-		}
+	if model, ok := modelEntryForRef(a.config, t.ModelRef, t.Model); ok {
+		window = model.ContextWindow
 	}
 	used := st.Breakdown.Total
 	if used == 0 {
@@ -1842,6 +2030,7 @@ func (a *desktop) compact(t *conversation, fast bool) {
 			cfg = resolved
 		}
 	}
+	t.publishActivity()
 	sid := t.ID
 	go func() {
 		var result map[string]any
@@ -1857,6 +2046,7 @@ func (a *desktop) compact(t *conversation, fast bool) {
 				a.refreshNativeTray()
 				st.CompactThinking = 0
 				st.CompactNote = ""
+				t.publishActivity()
 				a.notify(locales.Text("压缩失败：") + err.Error())
 				a.refreshSessionFooter(t)
 				return
@@ -1875,6 +2065,7 @@ func (a *desktop) finishCompact(t *conversation, result map[string]any, fast boo
 	st.CompactBusy = false
 	st.CompactThinking = 0
 	st.CompactNote = ""
+	defer t.publishActivity()
 	if fast && !boolOf(result, "changed") {
 		dropCompactPreview(t)
 		a.notify(fastCompactNoop(result))
@@ -1904,6 +2095,9 @@ func (a *desktop) composerSendRow(t *conversation) {
 func navigateInputHistory(t *conversation, draft string, up bool) (string, bool) {
 	st := t.uiState()
 	history := inputHistory(t)
+	if st.HistoryIndex >= len(history) {
+		st.HistoryIndex = -1 // History can shrink while a recalled draft is still open.
+	}
 	if len(history) == 0 {
 		return draft, false
 	}

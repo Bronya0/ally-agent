@@ -11,7 +11,48 @@ import (
 
 	backend "ally-dev/internal/app"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
+
+func TestRetainedPluginPageReceivesLifecycleChanges(t *testing.T) {
+	h, info, _, queue := queuedPluginHost(t)
+	p := &page{info: info, surface: &fakePluginSurface{}, view: new(mygo.WebView)}
+	h.pages = map[string]*page{info.ID: p}
+	tt := ui.NewTester(func() {
+		ui.Dynamic(func() {
+			view, err := h.Page(info.ID)
+			switch {
+			case err != nil:
+				ui.Text("failed")
+			case view != nil:
+				ui.Text("ready")
+			default:
+				ui.Text("loading")
+			}
+		})
+	}, 320, 240)
+	t.Cleanup(tt.Close)
+	check := func(want string) {
+		t.Helper()
+		tt.Frame()
+		if !tt.HasExactText(want) {
+			t.Fatalf("retained plugin pane did not transition to %q", want)
+		}
+	}
+	check("loading")
+	h.markPageReady(p)
+	check("ready")
+	h.failPage(p, errors.New("renderer stopped"))
+	check("failed")
+	h.Reload(info.ID)
+	check("loading")
+	h.create = func(backend.PluginInfo, string, Theme) (*page, error) {
+		return nil, errors.New("create failed")
+	}
+	pumpPluginUI(t, queue, func() bool { return h.retiring[info.ID] == nil })
+	h.sync(Input{Page: info.Mode, Plugins: []backend.PluginInfo{info}})
+	check("failed")
+}
 
 func TestPluginReadySignalRequiresCurrentPage(t *testing.T) {
 	h, info, workspace, queue := queuedPluginHost(t)

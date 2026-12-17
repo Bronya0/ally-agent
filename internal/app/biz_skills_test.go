@@ -258,7 +258,7 @@ func TestScanSkillDirIgnoresUnrelatedMarkdown(t *testing.T) {
 
 	var skills []SkillDefinition
 	seen := map[string]bool{}
-	scanSkillDir(root, "user", &skills, seen, map[string]bool{})
+	scanSkillDir(root, "user", &skills, seen, map[string]string{})
 
 	names := map[string]bool{}
 	for _, s := range skills {
@@ -340,7 +340,7 @@ func TestScanSkillDirDedupsCaseInsensitively(t *testing.T) {
 
 	skills := []SkillDefinition{}
 	seen := map[string]bool{}
-	scanSkillDir(root, "project", &skills, seen, map[string]bool{})
+	scanSkillDir(root, "project", &skills, seen, map[string]string{})
 	if len(skills) != 1 {
 		t.Fatalf("case-differing duplicate names must dedup to one skill, got %d: %+v", len(skills), skills)
 	}
@@ -360,7 +360,7 @@ func TestScanSkillDirSkipsDuplicateDirectoriesBeforeParsing(t *testing.T) {
 	}
 	writeSkillTestFile(t, second, "fallback/SKILL.md", "# fallback")
 	var skills []SkillDefinition
-	seen, seenDirs := map[string]bool{}, map[string]bool{}
+	seen, seenDirs := map[string]bool{}, map[string]string{}
 	scanSkillDir(first, "user", &skills, seen, seenDirs)
 	scanSkillDir(second, "project", &skills, seen, seenDirs)
 	if len(skills) != 2 {
@@ -431,7 +431,7 @@ func TestScanSkillDirKeepsMultipleDirectorySkillsWithoutFrontmatter(t *testing.T
 	writeSkillTestFile(t, root, filepath.Join("beta-skill", "SKILL.md"), "# beta\n")
 
 	skills := []SkillDefinition{}
-	scanSkillDir(root, "project", &skills, map[string]bool{}, map[string]bool{})
+	scanSkillDir(root, "project", &skills, map[string]bool{}, map[string]string{})
 	names := map[string]bool{}
 	for _, skill := range skills {
 		names[skill.Name] = true
@@ -573,6 +573,49 @@ func TestSaveSkillRejectsDuplicateNamesAcrossScopes(t *testing.T) {
 	}
 }
 
+func TestSaveSkillRejectsDuplicateDirectoryAcrossScopes(t *testing.T) {
+	for _, target := range []string{"user", "project"} {
+		t.Run(target, func(t *testing.T) {
+			home := redirectAppStateDir(t)
+			app := newApiTestApp(t)
+			app.config.Workspace = t.TempDir()
+			existing, destination := app.config.Workspace, home
+			if target == "project" {
+				existing, destination = home, app.config.Workspace
+			}
+			writeSkillTestFile(t, existing, ".claude/skills/Shared/SKILL.md", "---\nname: original-skill\n---\nbody")
+			findSkill(t, mustListSkills(t, app), "original-skill")
+			if _, err := app.SaveSkill(SkillDraft{Target: target, Name: "shared", Description: "new skill"}); err == nil {
+				t.Error("a duplicate directory with a different declared skill name was accepted")
+			}
+			if _, err := os.Stat(filepath.Join(destination, agentsSkillsSubdir, "shared")); !os.IsNotExist(err) {
+				t.Fatalf("rejected save left a directory: %v", err)
+			}
+			findSkill(t, mustListSkills(t, app), "original-skill")
+		})
+	}
+}
+
+func TestSaveSkillRejectsDirectoryHiddenByDeclaredName(t *testing.T) {
+	home := redirectAppStateDir(t)
+	a := newApiTestApp(t)
+	workspace := t.TempDir()
+	a.config.Workspace = workspace
+	for _, dir := range []string{"alpha", "beta"} {
+		writeSkillTestFile(t, workspace, filepath.Join(agentsSkillsSubdir, dir, "SKILL.md"), "---\nname: shared-name\n---\nbody")
+	}
+	if sk := findSkill(t, mustListSkills(t, a), "shared-name"); filepath.Base(sk.Dir) != "alpha" {
+		t.Fatalf("declared-name precedence changed: %+v", sk)
+	}
+	_, err := a.SaveSkill(SkillDraft{Target: "user", Name: "beta", Description: "new skill"})
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(workspace, agentsSkillsSubdir, "beta")) {
+		t.Fatalf("expected the hidden directory conflict, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, agentsSkillsSubdir, "beta")); !os.IsNotExist(err) {
+		t.Fatalf("rejected save left a directory: %v", err)
+	}
+}
+
 func TestSaveSkillRejectsUnsafeNames(t *testing.T) {
 	t.Parallel()
 	app := newApiTestApp(t)
@@ -621,6 +664,65 @@ func TestSaveSkillProjectTargetNeedsWorkspace(t *testing.T) {
 	}
 	if _, err := app.SaveSkill(SkillDraft{Target: "nowhere", Name: "proj-skill", Description: "d"}); err == nil {
 		t.Fatal("expected unknown target to fail")
+	}
+}
+
+func TestSaveSkillUsesPinnedDesktopWorkspace(t *testing.T) {
+	a := newApiTestApp(t)
+	active, global := t.TempDir(), t.TempDir()
+	a.config.Workspace = global
+	draft := SkillDraft{Target: "project", Name: "pin-project-regression", Description: "fixture"}
+	if _, err := a.SaveSkill(draft); err != nil {
+		t.Fatal(err)
+	}
+	// A duplicate in a different project must not block creation in the active one.
+	path, err := a.SaveSkillForWorkspace(draft, active)
+	if err != nil || path != filepath.Join(active, agentsSkillsSubdir, draft.Name, "SKILL.md") {
+		t.Fatalf("saved project skill to the wrong workspace: %q, %v", path, err)
+	}
+	if _, err := a.SaveSkillForWorkspace(draft, active); err == nil {
+		t.Fatal("a duplicate in the pinned workspace was accepted")
+	}
+	if a.config.Workspace != global {
+		t.Fatal("adding a skill changed the global workspace")
+	}
+}
+
+func TestSkillPanelTracksPinnedProjectAfterSave(t *testing.T) {
+	redirectAppStateDir(t)
+	a := newApiTestApp(t)
+	active, global := t.TempDir(), t.TempDir()
+	a.config.Workspace = global
+	const name = "active-skill"
+	draft := SkillDraft{Target: "project", Name: name, Description: "active", Content: "ACTIVE BODY"}
+	if _, err := a.SaveSkillForWorkspace(draft, active); err != nil {
+		t.Fatal(err)
+	}
+	draft.Target = "user"
+	if _, err := a.SaveSkillForWorkspace(draft, active); err == nil {
+		t.Fatal("user save did not check for a conflict in the active tab")
+	}
+	if err := a.DeactivateSkill(name); err != nil {
+		t.Fatal(err)
+	}
+	state, err := a.SkillStateForWorkspace(active, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sk := findSkill(t, state.Skills, name); sk.Source != "project" || skillNameInList(state.Active, name) {
+		t.Fatalf("expected disabled project skill: %+v", sk)
+	}
+	if content, err := a.GetSkillForWorkspace(name, active); err != nil || !strings.Contains(content, "ACTIVE BODY") {
+		t.Fatalf("view project skill: %q, %v", content, err)
+	}
+	if _, err := a.ActivateSkillForWorkspace(name, active); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := a.SkillStateForWorkspace(active, false); err != nil || !skillNameInList(state.Active, name) {
+		t.Fatalf("skill not enabled after reload: %v", err)
+	}
+	if _, err := a.GetSkill(name); err == nil || a.config.Workspace != global {
+		t.Fatal("desktop panel changed the global skill workspace")
 	}
 }
 
@@ -882,7 +984,7 @@ func TestAllyNativeSkillWinsOverClaudeSkillOnNameConflict(t *testing.T) {
 
 	var skills []SkillDefinition
 	seen := map[string]bool{}
-	seenDirs := map[string]bool{}
+	seenDirs := map[string]string{}
 	// Production order: .agents/skills first, then compatibility roots.
 	for _, sub := range skillScanDirs {
 		scanSkillDir(filepath.Join(root, sub), "project", &skills, seen, seenDirs)

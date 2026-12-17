@@ -7,6 +7,20 @@ import (
 	backend "ally-dev/internal/app"
 )
 
+func TestVoiceRecorderReadinessChangesWithoutHookReinstall(t *testing.T) {
+	a := &desktop{ready: true, page: "chat", voiceHotkeyCapturing: true}
+	a.prefs.VoiceInputEnabled = true
+	a.voiceInput.prepared = voiceRecorderReuseStub{reusable: true}
+	a.installVoiceHotkey() // Capture owns the slot; don't install an actual hook.
+	if !a.voiceInput.recordable.Load() {
+		t.Fatal("warmed recorder not published to the hook")
+	}
+	a.disposeVoiceInput()
+	if a.voiceInput.recordable.Load() {
+		t.Fatal("disposed recorder still looks available")
+	}
+}
+
 type voiceRecorderReuseStub struct{ reusable bool }
 
 func (voiceRecorderReuseStub) Start() error           { return nil }

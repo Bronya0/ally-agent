@@ -19,13 +19,23 @@ Ally Agent は、Go と [MyGo](https://github.com/egoist/mygo) で作られた�
 
 [GitHub Releases](https://github.com/Bronya0/ally-agent/releases) から Windows、macOS、Linux 向けパッケージをダウンロードできます。
 
-![Ally Agent の実行デモ（7.5 秒）](imgs/preview-7.5s.gif)
+## 画面プレビュー
+
+<p align="center">
+  <a href="imgs/desktop-themes/light-blue.webp"><img src="imgs/desktop-themes/light-blue.webp" width="44%" alt="Ally: ライト・ブルー"></a> &nbsp;
+  <a href="imgs/desktop-themes/light-amber.webp"><img src="imgs/desktop-themes/light-amber.webp" width="44%" alt="Ally: ライト・アンバー"></a>
+</p>
+
+<p align="center">
+  <a href="imgs/desktop-themes/dark-blue.webp"><img src="imgs/desktop-themes/dark-blue.webp" width="44%" alt="Ally: ダーク・ブルー"></a> &nbsp;
+  <a href="imgs/desktop-themes/dark-amber.webp"><img src="imgs/desktop-themes/dark-amber.webp" width="44%" alt="Ally: ダーク・アンバー"></a>
+</p>
 
 ## 主な機能
 
 ### ローカル開発とリモート開発
 
-- プロジェクトファイルの読み取り、検索、作成、編集、削除。書き込みにはワークスペース境界、テキスト照合、アトミックな書き込みを適用します。配布パッケージに ripgrep を同梱しているため、別途インストールする必要はありません。
+- プロジェクトファイルの読み取り、検索、作成、編集、削除。書き込みにはワークスペース境界、テキスト照合、アトミックな書き込みを適用します。配布パッケージに ripgrep と fd を同梱しているため、別途インストールする必要はありません。
 - チャット内で差分、複数ファイルの変更、コマンド出力、ツールのエラーを確認。ネイティブのファイルエクスプローラーとエディターも利用できます。
 - 許可した SSH ノードでファイルの読み書きとコマンド実行が可能。ローカルとの間でファイルやディレクトリを転送できます。ローカルの SSH 設定・Agent、秘密鍵、パスワード認証に対応します。
 - 複数のワークスペースと会話を管理し、複雑な作業を並列サブエージェントに委任。手順、ツールの動作、Token 使用量、結果をリアルタイムに確認できます。
@@ -113,7 +123,7 @@ Go 1.27.3 と Python 3.9+ が必要です。UI は [MyGo](https://github.com/ego
 
 | 環境 | スクリプト | 出力 |
 | --- | --- | --- |
-| Windows | `scripts/build.bat` | `dist/ally-native.exe`、`dist/tools/rg.exe` |
+| Windows | `scripts/build.bat` | `dist/ally-native.exe`、`dist/tools/rg.exe`、`dist/tools/fd.exe` |
 | macOS | `scripts/build.command` | 現在のアーキテクチャ向け `dist/Ally.app` |
 
 リポジトリのルートで実行:

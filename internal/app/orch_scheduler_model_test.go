@@ -8,8 +8,10 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestScheduledTaskRecordsModelIdentity: 配置里只有「最近使用模型」身份、且它会被
@@ -39,6 +41,8 @@ func TestScheduledTaskRecordsModelIdentity(t *testing.T) {
 		Model:        "relay-model",
 		Models:       app.config.Models,
 	}
+	runCfg.Models = append(runCfg.Models, ModelConfig{ModelID: "explicit", ProviderName: "Relay", Model: "relay-model", BaseURL: defaultBaseURLForAPIFormat(apiFormatOpenAIChat)})
+	runCfg.fillDefaultModelURL()
 	if _, err := app.executeScheduledTaskTool(runCfg, ScheduledTaskToolRequest{
 		Action:      "create",
 		Name:        "llm",
@@ -84,7 +88,7 @@ func TestScheduledTaskRecordsModelIdentity(t *testing.T) {
 	if _, ok := modelConfigForTask(ConfigState{Models: []ModelConfig{{Model: "other-model"}}}, llm); ok {
 		t.Fatal("a dangling identity must not silently fall back to another model")
 	}
-	if llm.ModelID == "" {
+	if llm.ModelID != presetID(app.config.Models[0]) || llm.Model.BaseURL != "" {
 		t.Fatal("missing stable model ID")
 	}
 	if cfg, ok := modelConfigForTask(ConfigState{Models: []ModelConfig{{ModelID: llm.ModelID, Model: "renamed"}}}, llm); !ok || cfg.Model != "renamed" {
@@ -103,5 +107,56 @@ func TestScheduledTaskRecordsModelIdentity(t *testing.T) {
 	}
 	if _, ok := modelConfigForTask(ConfigState{}, ScheduledTask{}); ok {
 		t.Fatal("no recorded identity and no configured model must be reported as unusable")
+	}
+}
+
+func TestScheduledTaskModelSourceMatchesLegacyAndNewIdentities(t *testing.T) {
+	models := []ModelConfig{
+		{ProviderName: "Relay", Model: "same", BaseURL: "https://a.example/v1"},
+		{ProviderName: "Relay", Model: "same", BaseURL: "https://b.example/v1"},
+	}
+	legacy := ScheduledTask{Model: &ModelIdentity{ProviderName: "Relay", Model: "same"}}
+	if _, ok := modelConfigForTask(ConfigState{Models: models}, legacy); ok {
+		t.Fatal("ambiguous legacy task identity must not guess a source")
+	}
+	if cfg, ok := modelConfigForTask(ConfigState{Models: models[:1]}, legacy); !ok || cfg.BaseURL != "https://a.example/v1" {
+		t.Fatalf("legacy task identity must match the unique source, ok=%v cfg=%#v", ok, cfg)
+	}
+	pinned := ScheduledTask{Model: &ModelIdentity{ProviderName: "Relay", Model: "same", BaseURL: "https://b.example/v1"}}
+	if cfg, ok := modelConfigForTask(ConfigState{Models: models}, pinned); !ok || cfg.BaseURL != "https://b.example/v1" {
+		t.Fatalf("pinned source not resolved, ok=%v cfg=%#v", ok, cfg)
+	}
+}
+
+func TestQueuedScheduledTaskKeepsCancelOrTimeoutStatus(t *testing.T) {
+	for _, want := range []string{"cancelled", "timed_out"} {
+		t.Run(want, func(t *testing.T) {
+			root := t.TempDir()
+			a := NewApp()
+			if want == "timed_out" {
+				ctx, cancel := context.WithDeadline(context.Background(), time.Now())
+				defer cancel()
+				a.ctx = ctx
+			} else {
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+				a.ctx = ctx
+			}
+			a.config = ConfigState{Workspace: root, Models: []ModelConfig{
+				{ModelID: "test-id", ProviderName: "test", Model: "test-model", APIFormat: apiFormatOpenAIChat},
+			}}
+			a.subSem = make(chan struct{}, 1)
+			a.subSem <- struct{}{} // Keep the task in the wait path without starting a model.
+			task := ScheduledTask{ID: "task", Workspace: root, Instruction: "queued", ModelID: "test-id", TimeoutSeconds: 10, Running: true}
+			m := &scheduledTaskManager{
+				app: a, path: filepath.Join(root, "tasks.json"), tasks: map[string]*ScheduledTask{task.ID: &task},
+				cancels: make(map[string]context.CancelFunc), runSem: make(chan struct{}, 1),
+			}
+			m.runSem <- struct{}{}
+			m.run(task)
+			if task.LastStatus != want || task.Running || task.LastError == "" {
+				t.Fatalf("queued task ended as %q (running=%v, error=%q), want %q", task.LastStatus, task.Running, task.LastError, want)
+			}
+		})
 	}
 }

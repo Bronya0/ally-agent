@@ -1051,9 +1051,6 @@ func (a *App) TestNativeVoiceModelAudioStream(model VoiceModelConfig, audio []by
 		// An HTML page in a 200 is a proxy or login error, not a transcript.
 		return "", errors.New("语音服务返回了 HTML 页面而不是转写结果，请检查 Endpoint 与网络代理")
 	}
-	// Truncate by rune: a byte slice can cut a Chinese character or emoji in half and
-	// leave the dialog showing a replacement glyph.
-	text = truncateRunes(text, 180)
 	if onText != nil {
 		onText(text)
 	}
@@ -1091,7 +1088,6 @@ func readVoiceSSE(body io.Reader, onText func(string)) (string, error) {
 			isDelta = false
 			part, _ = event["text"].(string)
 		}
-		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
 		}

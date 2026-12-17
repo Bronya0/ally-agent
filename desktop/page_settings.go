@@ -336,6 +336,15 @@ func (a *desktop) settingsGeneralContent(selected int) {
 		})
 	}
 	if selected == 3 {
+		a.settingsCard("settings-chat-home", locales.Text("对话首页"), "", func() {
+			enabled := !a.prefs.DisableWorkspacePrompts
+			a.settingsSwitch("workspace-opening-prompts", locales.Text("显示常用开场"),
+				locales.Text("仅根据当前工作区以往对话的首句生成建议。点击才会发送。"), &enabled).OnChange(func() {
+				a.prefs.DisableWorkspacePrompts = !enabled
+				a.savePrefs()
+				a.touchUI("workspace-prompts")
+			})
+		})
 		a.settingsCard("settings-execution", locales.Text("请求与执行"), locales.Text("控制请求失败后的重试，以及同时运行的工具数量。"), func() {
 			a.settingsRow("llm-retries-row", locales.Text("LLM 请求重试次数"), locales.Text("0 表示不重试；默认 6 次，最多 10 次。"), settingsNumberWidth, func() ui.Element {
 				return uikit.NumberInput("llm-retries", locales.Text("LLM 请求重试次数"), &a.settings.Retries, 0, 10, 1, a.secondaryInk())
@@ -1038,7 +1047,12 @@ func (a *desktop) setAPIServiceEnabled(enabled bool) {
 				return
 			}
 			if err != nil {
-				api.view.change(func(v *apiView) { v.busy, v.enabled, v.note = false, current.enabled, err.Error() })
+				if state.Port != 0 {
+					// A stop can succeed for this run even if saving failed.
+					a.applyAPIState(state, token, port, err.Error())
+				} else {
+					api.view.change(func(v *apiView) { v.busy, v.enabled, v.note = false, current.enabled, err.Error() })
+				}
 				a.notifyError(err.Error())
 				return
 			}

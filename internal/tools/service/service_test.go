@@ -107,3 +107,58 @@ func TestTailStringKeepsRuneBoundaries(t *testing.T) {
 		t.Fatalf("non-UTF-8 tail must keep its bytes: got % x want % x", got, want)
 	}
 }
+
+func TestRollingBufferAlignsActualCutsOnly(t *testing.T) {
+	b := NewRollingBuffer(5)
+	_, _ = b.Write([]byte("hello"))
+	if text, total, truncated := b.Snapshot(); text != "hello" || total != 5 || truncated {
+		t.Fatalf("exact fit must not be reported as clipped: %q %d %v", text, total, truncated)
+	}
+	for _, chunks := range [][]string{
+		{"中文"}, {"中", "文"}, {"prefix中", "文"}, {"prefix\xe4", "\xb8\xad文"},
+	} {
+		log := NewRollingBuffer(5)
+		for _, chunk := range chunks {
+			_, _ = log.Write([]byte(chunk))
+		}
+		if text, total, truncated := log.Snapshot(); text != "文" || total != int64(len(strings.Join(chunks, ""))) || !truncated {
+			t.Errorf("UTF-8 cut must not corrupt the rest of the snapshot: % x %d %v", text, total, truncated)
+		}
+	}
+	// The latest window starts at the last byte of a four-byte rune.
+	restored := NewRollingBuffer(4)
+	const text = "prefix🚀文"
+	restored.Restore([]byte(text), int64(len(text)), false)
+	if got, total, clipped := restored.Snapshot(); got != "文" || total != int64(len(text)) || !clipped {
+		t.Errorf("restored output: % x %d %v", got, total, clipped)
+	}
+	// A complete GBK character is not a split UTF-8 rune, even when
+	// its lead byte could look like a UTF-8 continuation byte.
+	for _, gbk := range []string{"\xd6\xd0 ok", "\x81\x40 ok"} {
+		if tail := TailString("prefix"+gbk, len(gbk)); tail != gbk {
+			t.Errorf("lost GBK bytes: got % x, want % x", tail, gbk)
+		}
+		log := NewRollingBuffer(len(gbk))
+		_, _ = log.Write([]byte("prefix"))
+		_, _ = log.Write([]byte(gbk))
+		if text, _, _ := log.Snapshot(); text != gbk {
+			t.Errorf("lost GBK bytes after rollover: got % x, want % x", text, gbk)
+		}
+	}
+}
+
+func TestTailStringEntireCutIsPartialRune(t *testing.T) {
+	for _, r := range []string{"é", "中", "🚀"} {
+		for n := 1; n < len(r); n++ {
+			if got := TailString("log"+r, n); got != "" {
+				t.Errorf("last %d bytes of %q contain no complete rune: got % x", n, r, got)
+			}
+		}
+		if got := TailString("log"+r, len(r)); got != r {
+			t.Errorf("exact fit %q: got % x", r, got)
+		}
+	}
+	if got := TailString("log\x81\x81", 1); got != "\x81" {
+		t.Errorf("lost non UTF-8 bytes: % x", got)
+	}
+}

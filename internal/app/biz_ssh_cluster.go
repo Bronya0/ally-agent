@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"ally-dev/internal/tools/pathutil"
+	"ally-dev/internal/tools/read"
 	"ally-dev/internal/tools/sshclient"
 	"github.com/google/uuid"
 )
@@ -125,7 +127,7 @@ type sshClusterStore struct {
 }
 
 func normalizeWorkspaceKey(ws string) string {
-	ws = strings.TrimSpace(ws)
+	ws = pathutil.NormalizeWorkspacePath(ws)
 	if ws == "" {
 		return ""
 	}
@@ -203,25 +205,31 @@ func (a *App) sshClustersFilePath() string {
 }
 
 // loadSSHClusters loads the cluster configuration from disk into memory.
-func (a *App) loadSSHClusters() error {
+func (a *App) loadSSHClusters() (err error) {
+	a.sshClustersMu.Lock()
+	defer func() {
+		a.sshClustersLoadErr = err
+		a.sshClustersMu.Unlock()
+	}()
 	path := a.sshClustersFilePath()
 	if path == "" {
 		return nil
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
+		if errors.Is(err, os.ErrNotExist) {
+			// A dangling link is an existing configuration, not a first run.
+			if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
+				return nil
+			}
 		}
 		return fmt.Errorf("read ssh clusters: %w", err)
 	}
 	var store sshClusterStore
-	if err := json.Unmarshal(data, &store); err != nil {
+	if err := json.Unmarshal(bytesTrimUTF8BOM(data), &store); err != nil {
 		return fmt.Errorf("unmarshal ssh clusters: %w", err)
 	}
 
-	a.sshClustersMu.Lock()
-	defer a.sshClustersMu.Unlock()
 	servers := make(map[string]SSHServerNode, len(store.Servers))
 	aliases := make(map[string]string, len(store.Servers))
 	idCounts := make(map[string]int, len(store.Servers))
@@ -286,6 +294,7 @@ func (a *App) loadSSHClusters() error {
 	// Persist generated IDs before exposing them, so restarting cannot change
 	// identity or lose a migrated selection even when no user edit follows.
 	if migrated {
+		a.sshClustersLoadErr = nil // this reload supplied a complete inventory
 		if err := a.saveSSHClustersLocked(); err != nil {
 			a.sshWorkspaceAllowedMu.Lock()
 			a.sshClusters, a.sshWorkspaceAllowed = previousServers, previousAllowed
@@ -299,6 +308,9 @@ func (a *App) loadSSHClusters() error {
 // saveSSHClustersLocked writes the in-memory cluster map to disk atomically.
 // Must be called with a.sshClustersMu held.
 func (a *App) saveSSHClustersLocked() error {
+	if err := a.sshClustersLoadErr; err != nil {
+		return fmt.Errorf("SSH configuration was not loaded; restore it and restart Ally before saving: %w", err)
+	}
 	path := a.sshClustersFilePath()
 	if path == "" {
 		return nil
@@ -339,11 +351,7 @@ func (a *App) saveSSHClustersLocked() error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmpFile := filepath.Join(dir, fmt.Sprintf(".ssh_clusters.%d.tmp", time.Now().UnixNano()))
-	if err := os.WriteFile(tmpFile, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmpFile, path)
+	return read.SafeWritePreparedFile(path, data, 0o600)
 }
 
 // sortedSSHServersLocked snapshots nodes in case-insensitive alias order, shared
@@ -426,6 +434,12 @@ func (a *App) sshServerByAliasLocked(alias string) (SSHServerNode, bool) {
 // SaveSSHServer creates or updates a server node in the cluster.
 func (a *App) SaveSSHServer(node SSHServerNode) error {
 	return a.saveSSHServer(node, "")
+}
+
+// SaveSSHServerSnapshot exposes the committed stable ID to the native editor,
+// which can keep editing while a create is being saved.
+func (a *App) SaveSSHServerSnapshot(node SSHServerNode) (SSHServerNode, error) {
+	return a.saveSSHServerSnapshot(node, "")
 }
 
 // SaveSSHServerForWorkspace atomically creates a new server node and grants it

@@ -146,8 +146,13 @@ func (a *desktop) workspaceTabs() {
 							if a.page != "chat" || tab != a.current() {
 								a.hideFilePreview()
 							}
-							if state := a.editorStates[workspaceKey(tab.Workspace)]; state != nil && a.hasEditorFiles(tab.Workspace) {
-								state.ChatOnly = true
+							if state := a.editorStates[workspaceKey(tab.Workspace)]; state != nil && !state.ChatOnly && a.hasEditorFiles(tab.Workspace) {
+								a.activateChatContent(state, true)
+								// Reselecting this tab leaves the route unchanged.
+								if tab == a.current() && a.page == "chat" && !state.ChatVisible {
+									a.hideFilePreview()
+									a.refreshEditorLayout()
+								}
 							}
 							a.activateWorkspaceTab(slices.Index(a.tabs, tab))
 						}).OnDragging(func(started bool) {
@@ -161,7 +166,7 @@ func (a *desktop) workspaceTabs() {
 						})
 						active := func() bool { return a.route.Get().conversation == tab }
 						activity := tab.activityValue()
-						busy := func() bool { return activity.Get().busy }
+						busy := func() bool { v := activity.Get(); return v.busy || v.compact }
 						uikit.WorkspaceTabOn(row, sessionTabLabel(tab), sessionTabTip(tab), active, busy, canClose, iconImage("close"), func() {
 							a.closeWorkspaceTab(slices.Index(a.tabs, tab))
 						}, a.secondaryInk()).Style(style.Height(style.Fill)).Label(locales.Text("工作区标签 ") + tab.ID)
@@ -370,26 +375,41 @@ func (a *desktop) detachWorkspaceTab(index int) string {
 		return ""
 	}
 	t := a.tabs[index]
-	if t.Busy {
+	if t.Busy || (t.UI != nil && t.UI.CompactBusy) {
 		return ""
+	}
+	stillOpen := false
+	for i, tab := range a.tabs {
+		if i != index && sameWorkspace(tab.Workspace, t.Workspace) {
+			stillOpen = true
+			break
+		}
+	}
+	pending := false
+	if !stillOpen {
+		for _, file := range a.editorDocuments(t.Workspace) {
+			if file.Saving.Peek() || file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
+				pending = true
+				break
+			}
+		}
+		// Closing the last temporary tab also deletes its directory. Keep it
+		// open until the user saves or explicitly discards the pending files.
+		if pending && tempWorkspace(t.Workspace) {
+			a.notify(locales.Text("存在未保存或正在保存的文件，请先保存或关闭文件后再关闭临时工作区"))
+			return ""
+		}
 	}
 	previous := a.current()
 	a.rememberSession(t)
 	a.tabs = slices.Delete(a.tabs, index, index+1)
 	a.refreshNativeTray()
-	stillOpen := false
-	for _, tab := range a.tabs {
-		if sameWorkspace(tab.Workspace, t.Workspace) {
-			stillOpen = true
-			break
-		}
-	}
 	if !stillOpen {
 		key := workspaceKey(t.Workspace)
 		a.releaseWorkspaceFileTree(t.Workspace)
 		a.workspacePreview.releaseWorkspace(key)
 		delete(a.mediaPlayback, key)
-		if file := a.workspaceFiles[key]; file != nil && !file.Saving && file.Editor != nil && !file.Editor.Buffer.Modified() {
+		if !pending {
 			a.releaseWorkspaceFile(t.Workspace)
 		}
 	}
@@ -539,6 +559,12 @@ func (a *desktop) updateDialog() {
 				})
 			})
 		})
+	}, func() {
+		// Escape and backdrop presses must respect the same lock as close:
+		// editing again after the update save barrier would lose changes.
+		if a.upd.status.peek().installing() {
+			a.upd.Open.Set(true)
+		}
 	})
 }
 

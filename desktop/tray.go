@@ -91,6 +91,8 @@ func (a *desktop) mainWindowShown() {
 	a.mainWindowHidden = false
 	a.syncPluginHost()
 	a.restoreAttachmentImages(a.current())
+	a.resumeWorkspaceFilePreview()
+	a.schedulePreviewSync()
 }
 
 // Release attachment bitmaps, but retain preview pages for the next show.

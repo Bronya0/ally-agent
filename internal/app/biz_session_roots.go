@@ -11,6 +11,8 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+
+	"ally-dev/internal/tools/pathutil"
 )
 
 // SetSessionExtraRoots publishes the session's current extra write roots.
@@ -72,7 +74,7 @@ func normalizeExtraRoots(roots []string) []string {
 	out := make([]string, 0, len(roots))
 	seen := make(map[string]bool, len(roots))
 	for _, root := range roots {
-		root = strings.TrimSpace(root)
+		root = pathutil.NormalizeWorkspacePath(root)
 		if root == "" {
 			continue
 		}

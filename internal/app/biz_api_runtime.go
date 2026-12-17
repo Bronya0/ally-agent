@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+
+	"ally-dev/internal/tools/pathutil"
 )
 
 // Runtime mutations belong to the application, not the HTTP request lifetime.
@@ -61,7 +63,7 @@ func (a *App) apiHandleCreateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg = a.runtimeConfig(cfg)
-	if workspace := strings.TrimSpace(body.Workspace); workspace != "" {
+	if workspace := pathutil.NormalizeWorkspacePath(body.Workspace); workspace != "" {
 		cfg.Workspace = workspace
 	}
 	if strings.TrimSpace(body.Instruction) != "" && (strings.TrimSpace(cfg.Model) == "" || !hasModelCredential(cfg)) {
@@ -120,7 +122,7 @@ func (a *App) apiHandleStartService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg = a.runtimeConfig(cfg)
-	if workspace := strings.TrimSpace(body.Workspace); workspace != "" {
+	if workspace := pathutil.NormalizeWorkspacePath(body.Workspace); workspace != "" {
 		cfg.Workspace = workspace
 	}
 	info, err := a.startServiceWithConfig(ctx, cfg, body.StartServiceRequest)
@@ -169,7 +171,7 @@ func (a *App) apiHandleRestartService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg = a.runtimeConfig(cfg)
-	cfg.Workspace = strings.TrimSpace(body.Workspace)
+	cfg.Workspace = pathutil.NormalizeWorkspacePath(body.Workspace)
 	if cfg.Workspace == "" {
 		cfg.Workspace = original.Workspace
 	}

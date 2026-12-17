@@ -61,7 +61,7 @@ func (a *desktop) loadTaskCenter(manual ...bool) {
 		return
 	}
 	a.tasksF.ScheduledChanges = make(map[string]scheduledTaskChange)
-	a.tasksF.ServiceChanges = make(map[string]backend.ServiceInfo)
+	a.tasksF.ServiceChanges = make(map[string]serviceChange)
 	a.tasksF.data.change(func(d *taskViewData) { d.loading = true })
 	go func() {
 		tasks := a.core.ListScheduledTasks()
@@ -77,8 +77,12 @@ func (a *desktop) loadTaskCenter(manual ...bool) {
 					tasks = upsertScheduledTask(tasks, change.task)
 				}
 			}
-			for _, service := range a.tasksF.ServiceChanges {
-				services = upsertServiceInfo(services, service)
+			for id, change := range a.tasksF.ServiceChanges {
+				if change.deleted {
+					services = removeServiceInfo(services, id)
+				} else {
+					services = upsertServiceInfo(services, change.service)
+				}
 			}
 			a.tasksF.ScheduledChanges = nil
 			a.tasksF.ServiceChanges = nil
@@ -405,7 +409,7 @@ func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.Sc
 				fieldNote(task.ID, a.secondaryInk())
 				ui.Spacer()
 				if task.LastSummary != "" || task.LastError != "" {
-					cardFlat(locales.Text("查看完整日志")).OnClick(func() { a.openTaskLog(task) })
+					cardFlat(locales.Text("查看运行结果")).OnClick(func() { a.openTaskLog(task) })
 				}
 				busy := d.deleteBusy[task.ID]
 				label := locales.Text("删除任务")
@@ -455,7 +459,9 @@ func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.Sc
 			if task.ConsecutiveFailures > 0 {
 				facts = append(facts, fmt.Sprintf(locales.Text("连续失败 %d 次"), task.ConsecutiveFailures))
 			}
-			if task.MaxSteps > 0 || task.TimeoutSeconds > 0 {
+			if task.Command != "" {
+				facts = append(facts, fmt.Sprintf("%s %ds", locales.Text("超时"), task.CommandTimeoutSeconds()))
+			} else if task.MaxSteps > 0 || task.TimeoutSeconds > 0 {
 				facts = append(facts, fmt.Sprintf(locales.Text("单次 %d 步 · %d 秒"), task.MaxSteps, task.TimeoutSeconds))
 			}
 			fieldNote(strings.Join(facts, "  ·  "), a.secondaryInk())
@@ -494,11 +500,11 @@ func taskStatusLabel(status string) string {
 		return locales.Text("运行中")
 	case "done", "completed":
 		return locales.Text("已完成")
-	case "pending", "waiting":
+	case "pending", "waiting", "scheduled":
 		return locales.Text("等待中")
 	case "failed", "error":
 		return locales.Text("失败")
-	case "timeout":
+	case "timeout", "timed_out":
 		return locales.Text("超时")
 	case "cancelled", "canceled":
 		return locales.Text("已取消")
@@ -579,6 +585,10 @@ func (a *desktop) taskLogContent(serviceID string) {
 	c := ui.Current()
 	size := c.Size()
 	log := &a.tasksF.log
+	var text memoOf[string, string]
+	plainText := func() string {
+		return text.get(log.get().body, asciiStrip)
+	}
 	var scroll ui.Element
 	ui.Row().Style(style.Align(style.Center)).Children(func() {
 		ui.Text(func() string { return log.get().title }).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
@@ -591,8 +601,14 @@ func (a *desktop) taskLogContent(serviceID string) {
 				}
 			})
 		}
-		flat(locales.Text("复制")).OnClick(func() {
-			c.WriteClipboard(log.peek().body)
+		flat(locales.Text("复制")).Disabled(func() bool {
+			return strings.TrimSpace(plainText()) == ""
+		}).OnClick(func() {
+			body := plainText()
+			if strings.TrimSpace(body) == "" {
+				return
+			}
+			c.WriteClipboard(body)
 			c.Toast(locales.Text("已复制日志"))
 		})
 	})
@@ -612,8 +628,8 @@ func (a *desktop) taskLogContent(serviceID string) {
 		scroll.FollowEnd()
 	}
 	scroll.Children(func() {
-		ui.DynamicOn(func() string { return log.get().body }, func(body string) {
-			toolCodeLines(asciiStrip(body), "", a.secondaryInk())
+		ui.DynamicOn(plainText, func(body string) {
+			toolCodeLines(body, "", a.secondaryInk())
 		})
 	})
 	modalActions(func() {

@@ -3,7 +3,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -350,9 +349,8 @@ func modelBodySkill(name string, result *toolResult, fullJSON string) string {
 // ── 界面摘要 ───────────────────────────────────────────────
 
 func summaryBatchRead(result *toolResult) string {
-	data, _ := json.Marshal(result.Data)
 	var r BatchReadResult
-	if json.Unmarshal(data, &r) != nil {
+	if !decodeToolData(result.Data, &r) {
 		return ""
 	}
 	failed := 0
@@ -384,9 +382,8 @@ func summaryRemoteTransfer(result *toolResult) string {
 }
 
 func summaryEditResult(result *toolResult) string {
-	data, _ := json.Marshal(result.Data)
 	var r EditResult
-	if json.Unmarshal(data, &r) != nil {
+	if !decodeToolData(result.Data, &r) {
 		return ""
 	}
 	parts := []string{}
@@ -400,9 +397,8 @@ func summaryEditResult(result *toolResult) string {
 }
 
 func summaryGrep(result *toolResult) string {
-	data, _ := json.Marshal(result.Data)
 	var r GrepResult
-	if json.Unmarshal(data, &r) != nil {
+	if !decodeToolData(result.Data, &r) {
 		return ""
 	}
 	if r.Hits > 0 && r.Hits != r.MatchedLines {
@@ -412,9 +408,8 @@ func summaryGrep(result *toolResult) string {
 }
 
 func summaryCommand(result *toolResult) string {
-	data, _ := json.Marshal(result.Data)
 	var r CommandResult
-	if json.Unmarshal(data, &r) != nil {
+	if !decodeToolData(result.Data, &r) {
 		return ""
 	}
 	exit := fmt.Sprintf("exit %d", r.ExitCode)
@@ -488,9 +483,8 @@ func summaryScheduledTask(result *toolResult) string {
 }
 
 func summaryListFiles(result *toolResult) string {
-	data, _ := json.Marshal(result.Data)
 	var r ListFilesResult
-	if json.Unmarshal(data, &r) == nil {
+	if decodeToolData(result.Data, &r) {
 		return fmt.Sprintf("%d entries", r.Count)
 	}
 	return ""

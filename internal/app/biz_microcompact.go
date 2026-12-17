@@ -257,7 +257,17 @@ func microcompactShortID(content string) string {
 
 // microcompactAddresses maps displayed ids to their protocol call ids. An
 // empty value marks an ambiguous address.
-func microcompactAddresses(messages []openai.ChatCompletionMessage) map[string]string {
+func microcompactResultUses(messages []openai.ChatCompletionMessage) map[string]int {
+	uses := make(map[string]int)
+	for _, m := range messages {
+		if m.Role == openai.ChatMessageRoleTool && m.ToolCallID != "" {
+			uses[m.ToolCallID]++
+		}
+	}
+	return uses
+}
+
+func microcompactAddresses(messages []openai.ChatCompletionMessage, uses map[string]int) map[string]string {
 	addresses := make(map[string]string)
 	for _, m := range messages {
 		if m.Role != openai.ChatMessageRoleTool || m.ToolCallID == "" {
@@ -267,7 +277,7 @@ func microcompactAddresses(messages []openai.ChatCompletionMessage) map[string]s
 		if id == "" {
 			continue
 		}
-		if existing, ok := addresses[id]; ok && existing != m.ToolCallID {
+		if existing, ok := addresses[id]; uses[m.ToolCallID] > 1 || (ok && existing != m.ToolCallID) {
 			addresses[id] = ""
 		} else {
 			addresses[id] = m.ToolCallID
@@ -449,14 +459,15 @@ func microcompactCallPurpose(arguments string) string {
 func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) ([]microcompactCandidate, int) {
 	names := map[string]string{}
 	callArgs := map[string]string{}
-	addresses := microcompactAddresses(messages)
+	uses := microcompactResultUses(messages)
+	addresses := microcompactAddresses(messages, uses)
 	// Results an earlier call already cleared. Naming the rest of their turn
 	// still folds it, which is exactly what applyMicrocompact's `already` map
 	// allows, so they do not make a turn unfoldable.
 	already := map[string]bool{}
 	for i := range messages {
 		m := messages[i]
-		if m.Role == openai.ChatMessageRoleTool && isTrimmedResult(m) {
+		if m.Role == openai.ChatMessageRoleTool && uses[m.ToolCallID] == 1 && isTrimmedResult(m) {
 			already[m.ToolCallID] = true
 		}
 		if m.Role != openai.ChatMessageRoleAssistant {
@@ -781,10 +792,11 @@ func TrimmedTurnBlock(content string) (text string, conclusions []string, collap
 // turns collapsed, and the call ids whose reasoning ledger turns no longer have
 // a message to attach to.
 type microcompactApplyResult struct {
-	receipt  string
-	trimmed  []microcompactTrim
-	collapse int
-	dropped  []string
+	receipt     string
+	trimmed     []microcompactTrim
+	collapse    int
+	dropped     []string
+	statusEdits map[string]string
 }
 
 // applyMicrocompact replaces the requested tool results in the live message
@@ -812,10 +824,17 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		return messages, applied
 	}
 
+	applied.statusEdits = make(map[string]string)
+	replaceResult := func(m *openai.ChatCompletionMessage, text string) {
+		previous := toolStatusIdentity(*m)
+		m.Content = text
+		applied.statusEdits[previous] = toolStatusIdentity(*m)
+	}
 	writeReceipt := func(list []openai.ChatCompletionMessage, text string) {
-		for i := range list {
+		for i := len(list) - 1; i >= 0; i-- {
 			if list[i].Role == openai.ChatMessageRoleTool && list[i].ToolCallID == myCallID {
-				list[i].Content = text
+				replaceResult(&list[i], text)
+				return
 			}
 		}
 	}
@@ -844,10 +863,11 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	// so a turn can collapse once all of its results have been cleared.
 	clearable := make(map[string]int, len(messages))
 	already := make(map[string]string, len(messages))
-	addresses := microcompactAddresses(messages)
+	uses := microcompactResultUses(messages)
+	addresses := microcompactAddresses(messages, uses)
 	for i := range messages {
 		m := messages[i]
-		if m.Role != openai.ChatMessageRoleTool || m.ToolCallID == "" || m.ToolCallID == myCallID {
+		if m.Role != openai.ChatMessageRoleTool || m.ToolCallID == "" || m.ToolCallID == myCallID || uses[m.ToolCallID] != 1 {
 			continue
 		}
 		if isTrimmedResult(m) {
@@ -988,7 +1008,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		}
 		idx := clearable[id]
 		before := microcompactCost(messages[idx])
-		messages[idx].Content = microcompactMarkerPrefix + reason + microcompactMarkerSuffix
+		replaceResult(&messages[idx], microcompactMarkerPrefix+reason+microcompactMarkerSuffix)
 		if after := microcompactCost(messages[idx]); before > after {
 			freed += before - after
 		}
@@ -999,6 +1019,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	out = make([]openai.ChatCompletionMessage, 0, len(messages))
 	for i, m := range messages {
 		if drop[i] {
+			applied.statusEdits[toolStatusIdentity(m)] = ""
 			continue
 		}
 		out = append(out, m)

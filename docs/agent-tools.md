@@ -33,7 +33,7 @@ flowchart LR
 | 结果信封 | `internal/app/infra_result.go`；模型正文与摘要见 `tool_specs.go` |
 | 批次策略 | `internal/app/orch_batch_policy.go` |
 
-本地内容搜索统一通过 `command` 执行 `rg`；内置 `grep` 已移除。本地命令和后台服务在执行前拒绝 `grep` / `egrep` / `fgrep`，返回 `E_COMMAND_BLOCKED`。英文用法由 `ContentSearchRule` 与 `ContentSearchGuidance` 提供，主对话和子代理共用定位与批量读取规则。远端通过 `remote_run_command` 默认使用 `grep`；仅在已知服务器安装了 `rg` 时使用它，不为搜索额外探测或安装。本地 `command` 与后台 `service` 都优先使用 Ally 可执行文件旁的 `tools/rg`（Windows 为 `tools/rg.exe`）：有可执行的随包版才把该目录置于命令的 `PATH` 最前，否则保持原有顺序并回退到系统版。不会修改系统 `PATH`。
+本地内容搜索统一通过 `command` 执行 `rg`；内置 `grep` 已移除。本地命令和后台服务在执行前拒绝 `grep` / `egrep` / `fgrep`，返回 `E_COMMAND_BLOCKED`。英文用法由 `ContentSearchRule` 与 `ContentSearchGuidance` 提供，主对话和子代理共用定位与批量读取规则。远端通过 `remote_run_command` 默认使用 `grep`；仅在已知服务器安装了 `rg` 时使用它，不为搜索额外探测或安装。本地 `command` 与后台 `service` 都优先使用 Ally 可执行文件旁的 `tools/rg` 和 `tools/fd`（Windows 带 `.exe` 后缀）：有可执行的随包版才把该目录置于命令的 `PATH` 最前，否则保持原有顺序并回退到系统版。不会修改系统 `PATH`。本地 `command` 自带随包的 `fd` 和 ripgrep（`rg`），按需直接使用，不依赖用户自行安装的版本；前置 `user` 的 `platform` 块说明这一点。
 
 本地 `command` 每次在主工作区根目录启动 shell，根目录下直接执行命令即可；进入子目录用 `cd`，切目录只影响本次调用。工具没有 `cwd` 参数，围栏解析相对目标也以工作区根为基准。
 

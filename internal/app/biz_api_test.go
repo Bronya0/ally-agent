@@ -592,6 +592,66 @@ func TestApiServiceAndTaskEndpoints(t *testing.T) {
 	}
 }
 
+func mustLoadApiSettings(t *testing.T) apiSettings {
+	t.Helper()
+	settings, err := loadApiSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return settings
+}
+
+func TestApiSettingsRefusesToOverwriteUnreadableJSON(t *testing.T) {
+	t.Setenv("ALLY_DATA_DIR", t.TempDir())
+	path := apiSettingsPath()
+	const malformed = `{"enabled":true,"port":49005,`
+	if err := os.WriteFile(path, []byte(malformed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := new(App)
+	if _, err := app.SaveApiSettings(ApiSettingsRequest{}); err == nil || !strings.Contains(err.Error(), "api.json") {
+		t.Errorf("saving malformed settings returned %v", err)
+	}
+	if _, err := app.SetApiServiceEnabled(false); err == nil || !strings.Contains(err.Error(), "api.json") {
+		t.Errorf("disabling with malformed settings returned %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != malformed {
+		t.Fatalf("existing API settings were not preserved: %v", err)
+	}
+}
+
+func TestApiSettingsUnreadableWhileListenerRunning(t *testing.T) {
+	t.Setenv("ALLY_DATA_DIR", t.TempDir())
+	path := apiSettingsPath()
+	const broken = `{"enabled":true,`
+	if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	apiSvc.mu.Lock()
+	apiSvc.running, apiSvc.port, apiSvc.token = true, 49005, "in-memory"
+	apiSvc.mu.Unlock()
+	t.Cleanup(stopApiListenerLocked)
+
+	app := new(App)
+	state, err := app.GetApiServiceState()
+	if err != nil || !state.Enabled || state.Port != 49005 || state.Token != "in-memory" {
+		t.Errorf("running state = %+v, err = %v", state, err)
+	}
+	state, err = app.SetApiServiceEnabled(false)
+	if err == nil || !strings.Contains(err.Error(), "api.json") || state.Enabled || state.Port != 49005 {
+		t.Errorf("result of disabling = %+v, err = %v", state, err)
+	}
+	apiSvc.mu.Lock()
+	running := apiSvc.running
+	apiSvc.mu.Unlock()
+	if running {
+		t.Error("listener must stop even if disabling cannot be saved")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != broken {
+		t.Fatalf("existing API settings were not preserved: %v", err)
+	}
+}
+
 func TestApiSettingsPersistenceAndListenerLifecycle(t *testing.T) {
 	app := newApiTestApp(t)
 
@@ -653,7 +713,7 @@ func TestApiSettingsPersistenceAndListenerLifecycle(t *testing.T) {
 	if !state.Enabled {
 		t.Fatalf("expected enabled after start: %+v", state)
 	}
-	if !loadApiSettings().Enabled {
+	if !mustLoadApiSettings(t).Enabled {
 		t.Fatal("enabled choice must persist")
 	}
 	// Simulate process shutdown without changing the persisted preference.
@@ -672,7 +732,7 @@ func TestApiSettingsPersistenceAndListenerLifecycle(t *testing.T) {
 	if _, err := app.SaveApiSettings(ApiSettingsRequest{Port: occupied.Addr().(*net.TCPAddr).Port, Token: "new-token"}); err == nil {
 		t.Fatal("expected occupied-port error")
 	}
-	if saved := loadApiSettings(); saved.Port != port || saved.Token != "tok-lifecycle" || !saved.Enabled {
+	if saved := mustLoadApiSettings(t); saved.Port != port || saved.Token != "tok-lifecycle" || !saved.Enabled {
 		t.Fatalf("failed update replaced settings: %+v", saved)
 	}
 
@@ -707,7 +767,7 @@ func TestApiSettingsPersistenceAndListenerLifecycle(t *testing.T) {
 	if state.Enabled {
 		t.Fatal("expected disabled after stop")
 	}
-	if loadApiSettings().Enabled {
+	if mustLoadApiSettings(t).Enabled {
 		t.Fatal("disabled choice must persist")
 	}
 	app.restoreApiService()

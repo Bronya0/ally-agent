@@ -94,7 +94,7 @@ func prepareSFTPDeletion(client *sshclient.SFTPClient, p string, recursive bool)
 		}
 	}
 	if item.typeBits.IsDir() && !recursive {
-		return item, fmt.Errorf("%s is a directory; set recursive=true", p)
+		return item, codedToolError("E_DIR_REQUIRES_RECURSIVE", fmt.Errorf("%s is a directory; set recursive=true", p))
 	}
 	return item, nil
 }

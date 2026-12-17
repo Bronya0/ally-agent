@@ -306,3 +306,37 @@ func TestAPIStableModelID(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIModelsAllowSameModelAtDifferentSources(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	h := apiModelsTestHandler(a)
+	for _, body := range []string{
+		`{"model":{"providerName":"relay","model":"same","baseUrl":"https://a.example/v1"}}`,
+		`{"model":{"providerName":"relay","model":"same","baseUrl":"https://b.example/v1/"}}`,
+	} {
+		rec, payload := apiRequest(t, h, "POST", "/api/v1/models", "", body)
+		apiRequireOK(t, rec, payload)
+	}
+	if len(a.config.Models) != 2 || a.config.Models[0].BaseURL != "https://a.example/v1" || a.config.Models[1].BaseURL != "https://b.example/v1/" {
+		t.Fatalf("models = %+v", a.config.Models)
+	}
+	if presetID(a.config.Models[0]) == presetID(a.config.Models[1]) {
+		t.Fatal("different sources got the same modelId")
+	}
+	before := cloneConfig(a.config)
+	for _, body := range []string{
+		`{"model":{"providerName":"relay","model":"same","baseUrl":" https://a.example/v1/ "}}`,
+		`{"modelId":"` + presetID(a.config.Models[0]) + `","model":{"baseUrl":"https://b.example/v1"}}`,
+	} {
+		rec, _ := apiRequest(t, h, "POST", "/api/v1/models", "", body)
+		if rec.Code != http.StatusConflict || !reflect.DeepEqual(before, a.config) {
+			t.Fatalf("duplicate source status = %d", rec.Code)
+		}
+	}
+	rec, payload := apiRequest(t, h, "GET", "/api/v1/models", "", "")
+	data := apiRequireOK(t, rec, payload)
+	models := data["models"].([]any)
+	if len(models) != 2 || models[0].(map[string]any)["baseUrl"] != "https://a.example/v1" || models[1].(map[string]any)["baseUrl"] != "https://b.example/v1/" {
+		t.Fatalf("listed models = %#v", models)
+	}
+}

@@ -41,6 +41,18 @@ func TestMergeConfigReasoningEffort(t *testing.T) {
 	}
 }
 
+func TestLimitedBufferDoesNotSpliceAfterUTF8Truncation(t *testing.T) {
+	for _, chunks := range [][]string{{"ab中", "cd"}, {"ab\xe4", "\xb8\xad", "cd"}} {
+		b := &limitedBuffer{limit: 4}
+		for _, chunk := range chunks {
+			_, _ = b.Write([]byte(chunk))
+		}
+		if got := b.String(); got != "ab" || !b.truncated || b.TotalBytes() != 7 {
+			t.Fatalf("chunks %q: got %q, truncated=%t, total=%d", chunks, got, b.truncated, b.TotalBytes())
+		}
+	}
+}
+
 func TestLimitedBufferSpillMatchesCompleteOutput(t *testing.T) {
 	const limit = 64
 	chunks := []string{
@@ -121,5 +133,29 @@ func TestAtomicReplaceFileKeepsExistingBackup(t *testing.T) {
 	}
 	if got, err := os.ReadFile(dst); err != nil || string(got) != "new\n" {
 		t.Fatalf("the temp file must be installed at dst: %q (err=%v)", got, err)
+	}
+}
+
+func TestLimitedBufferTailUsesCutContext(t *testing.T) {
+	for _, rolling := range []bool{false, true} {
+		for _, tc := range []struct {
+			output string
+			size   int
+			want   string
+		}{
+			{"ok🚀", 3, ""},
+			{"ok🚀!", 4, "!"},
+			{"ok\x81\x40 end", 6, "\x81\x40 end"},
+			{"ok", 0, ""},
+		} {
+			b := &limitedBuffer{limit: 16}
+			if rolling {
+				b.tail = newRollingBuffer(b.limit)
+			}
+			_, _ = b.Write([]byte(tc.output))
+			if got := b.TailString(tc.size); got != tc.want {
+				t.Errorf("rolling=%v: %d-byte tail of % x = % x; want % x", rolling, tc.size, tc.output, got, tc.want)
+			}
+		}
 	}
 }

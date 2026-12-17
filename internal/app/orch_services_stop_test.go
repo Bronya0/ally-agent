@@ -11,10 +11,32 @@ import (
 	"time"
 )
 
+func TestUpdateRejectsNewServiceWithoutStartingAProcess(t *testing.T) {
+	a := newApiTestApp(t)
+	if err := a.beginUpdateOperation("applying"); err != nil {
+		t.Fatal(err)
+	}
+	defer a.endUpdateOperation()
+	if _, err := a.startServiceWithConfig(t.Context(), a.config, StartServiceRequest{}); err == nil || !strings.Contains(err.Error(), "applying an update") {
+		t.Fatalf("service admission was not blocked: %v", err)
+	}
+}
+
 func TestStoppedServicesRespectFinishedRetentionBeforeOutputDrain(t *testing.T) {
 	t.Parallel()
 	a := newApiTestApp(t)
+	a.ctx = context.Background()
 	var oldest *managedService
+	deleted := map[string]bool{}
+	a.events = apiSSHTestEventSink(func(name string, payload any) {
+		if name == "service:update" {
+			if row, ok := payload.(map[string]any); ok {
+				if id, ok := row["deleted"].(string); ok {
+					deleted[id] = true
+				}
+			}
+		}
+	})
 	for i := 0; i < maxFinishedServices+3; i++ {
 		id := fmt.Sprintf("stopped-%d", i)
 		svc := &managedService{
@@ -35,6 +57,9 @@ func TestStoppedServicesRespectFinishedRetentionBeforeOutputDrain(t *testing.T) 
 	}
 	if _, err := a.GetServiceOutput(oldest.info.ID); !errors.Is(err, errServiceNotFound) {
 		t.Fatalf("evicted service output still retained: %v", err)
+	}
+	if !deleted[oldest.info.ID] {
+		t.Fatalf("retention did not remove the evicted card: %v", deleted)
 	}
 	// A delayed output-drain callback must not requeue an already evicted record.
 	a.finalizeService(oldest.info.ID, oldest)

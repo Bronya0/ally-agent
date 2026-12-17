@@ -129,9 +129,6 @@ const (
 	fsTool float32 = 15
 )
 
-// Semantic colours derived from the theme rather than fixed per page.
-func colLine(a *desktop) style.Color { return a.currentPalette().line }
-
 // secondaryInk is the tone of secondary text: timestamps, counts, captions.
 // It stays at the palette's muted while Theme.TextMuted carries the fainter
 // placeholder tone, so pass it down to leaf helpers that only see the context.

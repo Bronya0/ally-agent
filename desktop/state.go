@@ -5,8 +5,11 @@ import (
 	backend "ally-dev/internal/app"
 	"ally-dev/internal/tools/read"
 	"ally-dev/locales"
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,14 +34,15 @@ type uiPrefs struct {
 	// RailGroupOpen remembers which workspaces show their sessions in the rail's
 	// tree. A workspace without an entry follows the current one: only the
 	// workspace in use is open, so a long history stays a short list.
-	RailGroupOpen        map[string]bool `json:"railGroupOpen,omitempty"`
-	Avatar               string          `json:"avatar"`
-	RecentModels         []string        `json:"recentModels"`
-	RecentSubagentModels []string        `json:"recentSubagentModels,omitempty"`
-	RecentWorkspaces     []string        `json:"recentWorkspaces,omitempty"`
-	TreeWidth            float32         `json:"treeWidth"`
-	SeenReleaseNotes     string          `json:"seenReleaseNotes"`
-	DismissedUpdateTag   string          `json:"dismissedUpdateTag"`
+	RailGroupOpen           map[string]bool `json:"railGroupOpen,omitempty"`
+	Avatar                  string          `json:"avatar"`
+	RecentModels            []string        `json:"recentModels"`
+	RecentSubagentModels    []string        `json:"recentSubagentModels,omitempty"`
+	RecentWorkspaces        []string        `json:"recentWorkspaces,omitempty"`
+	DisableWorkspacePrompts bool            `json:"disableWorkspacePrompts,omitempty"`
+	TreeWidth               float32         `json:"treeWidth"`
+	SeenReleaseNotes        string          `json:"seenReleaseNotes"`
+	DismissedUpdateTag      string          `json:"dismissedUpdateTag"`
 	// AutostartInitialized gates the one-time default, not the current OS state.
 	AutostartInitialized bool   `json:"autostartInitialized"`
 	VoiceInputEnabled    bool   `json:"voiceInputEnabled,omitempty"`
@@ -74,19 +78,29 @@ func (a *desktop) prefsPath() string {
 	return filepath.Join(dir, "native-ui.json")
 }
 
-func (a *desktop) loadPrefs() { a.prefs = readPrefs(a.prefsPath()) }
+func (a *desktop) loadPrefs() {
+	a.prefs, a.prefsLoadErr = readPrefsFile(a.prefsPath())
+	if a.prefsLoadErr != nil {
+		log.Print(a.prefsLoadErr)
+	}
+}
 
-func readPrefs(path string) uiPrefs {
+func readPrefsFile(path string) (uiPrefs, error) {
 	if path == "" {
-		return defaultPrefs()
+		return defaultPrefs(), nil
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		p := defaultPrefs()
 		// Only a missing file establishes a new installation; other read errors
-		// must not turn an existing opt-out back on.
-		p.AutostartInitialized = !os.IsNotExist(err)
-		return p
+		// (including a dangling link) must not turn an existing opt-out back on.
+		if os.IsNotExist(err) {
+			if _, statErr := os.Lstat(path); os.IsNotExist(statErr) {
+				return defaultPrefs(), nil
+			}
+		}
+		p := defaultPrefs()
+		p.AutostartInitialized = true
+		return p, fmt.Errorf("could not load UI preferences; restore access to native-ui.json and restart Ally before saving: %w", err)
 	}
 	p := defaultPrefs()
 	// Existing records predate the default-on behavior. Keep their OS state,
@@ -94,10 +108,10 @@ func readPrefs(path string) uiPrefs {
 	p.AutostartInitialized = true
 	// Older records infer appearance from the palette when this field is absent.
 	p.Appearance = ""
-	if json.Unmarshal(data, &p) != nil {
+	if json.Unmarshal(bytes.TrimPrefix(data, []byte("\ufeff")), &p) != nil {
 		p = defaultPrefs()
 		p.AutostartInitialized = true
-		return p
+		return p, nil
 	}
 	if p.RailWidth < 160 || p.RailWidth > 360 {
 		p.RailWidth = 220
@@ -127,7 +141,7 @@ func readPrefs(path string) uiPrefs {
 	if len(p.RecentWorkspaces) > maxRecentWorkspaces {
 		p.RecentWorkspaces = p.RecentWorkspaces[:maxRecentWorkspaces]
 	}
-	return p
+	return p, nil
 }
 
 // savePrefs writes an owned snapshot asynchronously. Failures are reported
@@ -144,6 +158,14 @@ func (a *desktop) savePrefs(notice ...string) <-chan error {
 	if a.page == "settings" && !a.committingSettings {
 		a.prefsPending = true
 		return nil
+	}
+	if err := a.prefsLoadErr; err != nil {
+		// There is no queued write to retry. Report the refusal to callers
+		// without making the quit/update barrier wait or fail indefinitely.
+		a.prefsPending = false
+		result := make(chan error, 1)
+		result <- err
+		return result
 	}
 	p := a.prefs
 	p.RecentModels = append([]string(nil), p.RecentModels...)
@@ -239,14 +261,15 @@ type retryInfo struct {
 	TotalKeys   int
 }
 
-// mentionState holds the @-file menu: entries, loading state and the request
-// sequence used to discard stale searches.
+// mentionState holds the @-file menu: entries, loading state and the in-flight
+// search cancellation.
 type mentionState struct {
 	Open    surfaceState
 	Index   int
 	Entries []backend.WorkspacePathEntry
 	Meta    string
 	Loading bool
+	Cancel  context.CancelFunc
 	Seq     int
 }
 
@@ -266,7 +289,7 @@ type chatUI struct {
 	ToolOpen            map[string]bool
 	toolExtra           map[string]int
 	groupScroll         map[string]*ui.ScrollState
-	toolGroupRoom       *ui.Signal[float32]
+	toolGroupWidth      int // Last positive width; a hint for a newly mounted header only.
 	CommandDetails      map[string]*commandDetail
 	GroupOpen           map[string]bool
 	CmdOpen             surfaceState
@@ -283,6 +306,8 @@ type chatUI struct {
 	ToolUsageOpen       bool
 	ExtraRootsOpen      bool
 	Retry               *retryInfo
+	attempt             *responseAttempt
+	supersededRunIDs    []string // Recent runs whose terminal events may still be queued.
 	Git                 backend.GitStatus
 	GitLoaded           bool
 	Usage               backend.WorkspaceTokenUsage
@@ -293,6 +318,7 @@ type chatUI struct {
 	CompactNote         string
 	CompactBusy         bool
 	CompactThinking     int
+	AutoCompactInputs   []map[string]any // Non-nil only while an automatic summary is active.
 	Search              chatSearch
 	activity            *ui.Signal[chatActivity]
 	footer              *ui.Signal[uint64]
@@ -324,8 +350,8 @@ type deletePromptState struct {
 	Open         surfaceState
 	Conversation *conversation
 	MessageIndex int
-	UserIndex    int
-	Content      string
+	History      historyKey
+	Request      backend.TruncateSessionHistoryRequest
 }
 
 func newChatUI() chatUI {
@@ -333,7 +359,6 @@ func newChatUI() chatUI {
 	return chatUI{
 		Round:          map[int]*roundStat{},
 		roundPlacement: ui.NewSignal(chatRowsKey{}),
-		toolGroupRoom:  ui.NewSignal(float32(0)),
 		PromptOpen:     map[int]bool{},
 
 		ToolOpen:  map[string]bool{},
@@ -590,6 +615,7 @@ type skillsForm struct {
 	ToggleBusy     map[string]bool
 	AddOpen        surfaceState
 	AddTarget      string
+	AddWorkspace   string
 	AddName        string
 	AddDesc        string
 	AddWhen        string
@@ -639,6 +665,11 @@ type scheduledTaskChange struct {
 	deleted bool
 }
 
+type serviceChange struct {
+	service backend.ServiceInfo
+	deleted bool
+}
+
 type taskViewData struct {
 	services                              []backend.ServiceInfo
 	tasks                                 []backend.ScheduledTask
@@ -660,7 +691,7 @@ type tasksForm struct {
 	// in flight; the completion handler starts that load instead of dropping it.
 	ManualPending    bool
 	ScheduledChanges map[string]scheduledTaskChange
-	ServiceChanges   map[string]backend.ServiceInfo
+	ServiceChanges   map[string]serviceChange
 	LogOpen          surfaceState
 	LogRequestSeq    uint64
 }
@@ -698,6 +729,8 @@ type updateUI struct {
 
 // fileUI holds explorer-only state that is not part of the workspace files.
 type fileUI struct {
+	Cut              viewValue[*explorerCut]
+	Moving           *explorerCut
 	Search           explorerSearch
 	TreeSelection    int
 	InfoGeneration   uint64

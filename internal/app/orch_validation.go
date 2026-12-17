@@ -282,7 +282,7 @@ func localMutationPathsForValidation(call openai.ToolCall) []string {
 	switch normalizeToolName(call.Function.Name) {
 	case "edit":
 		var req FileTextEdits
-		if json.Unmarshal([]byte(call.Function.Arguments), &req) != nil || strings.TrimSpace(req.Path) == "" {
+		if !decodeBatchArguments("edit", call.Function.Arguments, &req) || strings.TrimSpace(req.Path) == "" {
 			return nil
 		}
 		return []string{req.Path}
@@ -290,7 +290,7 @@ func localMutationPathsForValidation(call openai.ToolCall) []string {
 		var req struct {
 			Path string `json:"path"`
 		}
-		if json.Unmarshal([]byte(call.Function.Arguments), &req) != nil || strings.TrimSpace(req.Path) == "" {
+		if !decodeBatchArguments("create", call.Function.Arguments, &req) || strings.TrimSpace(req.Path) == "" {
 			return nil
 		}
 		return []string{req.Path}

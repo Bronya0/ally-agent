@@ -193,6 +193,15 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(doc.paragraphs[0].text, '见 https://example.com/a 说明')
         self.assertEqual(doc.paragraphs[0].hyperlinks[0].url, 'https://example.com/a')
 
+    def test_escaped_trailing_backslashes_preserve_text_and_breaks(self):
+        slash = chr(92)
+        for count in (2, 3):
+            with self.subTest(count=count):
+                blocks, notes = md.parse_md('a' + slash * count + '\nb')
+                doc = roundtrip(md.build_docx(blocks, notes))
+                expected = 'a' + slash + ('\n' if count == 3 else ' ') + 'b'
+                self.assertEqual(doc.paragraphs[0].text, expected)
+
     def test_footnote_marker_inside_table_cell(self):
         blocks, footnotes = md.parse_md('| 列 |\n|---|\n| 内容[^t] |\n\n[^t]: 表内脚注')
         doc = roundtrip(md.build_docx(blocks, footnotes))

@@ -11,9 +11,9 @@ const deferred = () => {
   return {promise, resolve, reject};
 };
 const turn = () => new Promise(resolve => setImmediate(resolve));
-async function hostModule(mount) {
+async function hostModule(mount, fetch) {
   let stops=0;
-  const context=vm.createContext({console, window:{pluginConfig:{token:'test'}}});
+  const context=vm.createContext({console, fetch, window:{pluginConfig:{token:'test'}}});
   const theme=new vm.SyntheticModule(['themeSnapshot','onThemeChange'], function() {
     this.setExport('themeSnapshot', () => ({tokens:{}}));
     this.setExport('onThemeChange', () => () => {stops++;});
@@ -27,7 +27,7 @@ async function hostModule(mount) {
   const module=new vm.SourceTextModule(source, {context, importModuleDynamically:() => entry});
   await module.link(name => name.includes('Theme') ? theme : paths);
   await module.evaluate();
-  return {mountPlugin:module.namespace.mountPlugin, stops:() => stops};
+  return {mountPlugin:module.namespace.mountPlugin, notifyNative:module.namespace.notifyNative, stops:() => stops};
 }
 
 test('dispose is one promise and waits for asynchronous unmount before clearing', async () => {
@@ -83,4 +83,16 @@ test('allyDispose waits for in-flight mount and then its cleanup', async () => {
   await evaluating; await turn();
   assert.equal(disposals,1); assert.equal(shown,0); assert.equal(done,false);
   cleaned.resolve(); await first; assert.equal(done,true);
+});
+
+test('plugin RPC preserves plain-text transport errors and JSON application errors', async () => {
+  const replies = [
+    new Response('closed\n', {status: 410}),
+    Response.json({error: 'plugin operation failed'}, {status: 400}),
+    Response.json(null),
+  ];
+  const mod = await hostModule(() => {}, async () => replies.shift());
+  await assert.rejects(mod.notifyNative('message'), {message: 'closed'});
+  await assert.rejects(mod.notifyNative('message'), {message: 'plugin operation failed'});
+  assert.equal(await mod.notifyNative('message'), null);
 });

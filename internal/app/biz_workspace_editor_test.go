@@ -25,8 +25,8 @@ func TestWorkspaceEditorReadSavePreservesTextShape(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := newWorkspaceEditorTestApp(dir)
-	snapshot, err := app.ReadWorkspaceFileAt(WorkspacePathRequest{Path: "sample.txt"})
+	app := newWorkspaceEditorTestApp(t.TempDir()) // The active tab can differ from the configured workspace.
+	snapshot, err := app.ReadWorkspaceFileAt(WorkspacePathRequest{Workspace: dir, Path: "sample.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,10 +34,13 @@ func TestWorkspaceEditorReadSavePreservesTextShape(t *testing.T) {
 		t.Fatalf("unexpected normalized snapshot: content=%q ending=%q", snapshot.Content, snapshot.LineEnding)
 	}
 
+	events := &captureEventSink{}
+	app.events = events
 	result, err := app.SaveWorkspaceFile(SaveWorkspaceFileRequest{
-		Path:    "sample.txt",
-		Version: snapshot.Version,
-		Content: "alpha\nBETA\n",
+		Workspace: dir,
+		Path:      "sample.txt",
+		Version:   snapshot.Version,
+		Content:   "alpha\nBETA\n",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -52,6 +55,64 @@ func TestWorkspaceEditorReadSavePreservesTextShape(t *testing.T) {
 	expected := append([]byte{0xEF, 0xBB, 0xBF}, []byte("alpha\r\nBETA\r\n")...)
 	if !bytes.Equal(written, expected) {
 		t.Fatalf("save did not preserve BOM/CRLF: %q", written)
+	}
+	payload, _ := events.payload.(map[string]any)
+	if events.count != 1 || events.name != "git:changed" || payload["workspace"] != workspaceMapCacheKey(dir) {
+		t.Fatalf("save did not refresh workspace Git status: %q %#v", events.name, events.payload)
+	}
+}
+
+func TestWorkspaceEditorPreservesUTF16AndSnapshotVersion(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sample.txt")
+	original := []byte{0xff, 0xfe, 'a', 0, '\r', 0, '\n', 0}
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := newWorkspaceEditorTestApp(dir)
+	req := WorkspacePathRequest{Path: "sample.txt"}
+	snapshot, err := app.ReadWorkspaceFileAt(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := app.SaveWorkspaceFile(SaveWorkspaceFileRequest{Path: req.Path, Version: snapshot.Version, Content: "汉\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []byte{0xff, 0xfe, 0x49, 0x6c, '\r', 0, '\n', 0}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("UTF-16LE on disk = %x, want %x, err=%v", got, want, err)
+	}
+	next, err := app.ReadWorkspaceFileAt(req)
+	if err != nil || next.Content != "汉\n" || result.Version != next.Version ||
+		result.SHA256 != next.SHA256 || result.Size != next.Size {
+		t.Fatalf("save and reopen disagree: %+v, %+v, %v", result, next, err)
+	}
+}
+
+func TestWorkspaceEditorRejectsUnrecoverableEncoding(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sample.txt")
+	original := []byte{'a', 0, 'b', 0} // Without a BOM, replacing all ASCII loses UTF-16 detection.
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := newWorkspaceEditorTestApp(dir)
+	snapshot, err := app.ReadWorkspaceFileAt(WorkspacePathRequest{Path: "sample.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := &captureEventSink{}
+	app.events = events
+	_, err = app.SaveWorkspaceFile(SaveWorkspaceFileRequest{Path: "sample.txt", Version: snapshot.Version, Content: "汉字"})
+	if toolErrorCode(err) != "E_EDIT_ENCODING" {
+		t.Fatalf("save should reject unreadable output, got %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("failed save changed the original: %x, %v", got, err)
+	}
+	if events.name == "git:changed" {
+		t.Fatal("failed save signaled a Git change")
 	}
 }
 

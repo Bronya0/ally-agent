@@ -73,9 +73,11 @@ class WindowsReleaseTests(unittest.TestCase):
             archive = Path(directory) / 'portable.zip'
             with zipfile.ZipFile(archive, 'w') as z:
                 for name in ('LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md',
-                             'third_party/ripgrep/LICENSE-MIT', 'third_party/ripgrep/UNLICENSE'):
+                             'third_party/ripgrep/LICENSE-MIT', 'third_party/ripgrep/UNLICENSE',
+                             'third_party/fd/LICENSE-MIT', 'third_party/fd/LICENSE-APACHE'):
                     z.writestr(name, 'license')
                 z.writestr('Ally.exe', self.binary(0xaa64))
+                z.writestr('tools/fd.exe', self.binary(0xaa64))
                 z.writestr('tools/rg.exe', self.binary(0x8664))
             with self.assertRaisesRegex(RuntimeError, 'Wrong Windows architecture'):
                 build.verify_archive(archive, 'windows', 'arm64')
@@ -102,7 +104,7 @@ class MacReleaseTests(unittest.TestCase):
                 elif args[:2] == ('hdiutil', 'create'):
                     Path(args[-1]).write_bytes(b'dmg')
 
-            def fake_rg(system, arch, path):
+            def fake_tool(tool, system, arch, path):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b'macho')
 
@@ -116,7 +118,7 @@ class MacReleaseTests(unittest.TestCase):
             with mock.patch.object(build, 'DIST', dist), mock.patch.object(build, 'RELEASE', release), \
                     mock.patch.object(build.platform, 'system', return_value='Darwin'), \
                     mock.patch.object(build, 'run', side_effect=fake_run), \
-                    mock.patch.object(build, 'ripgrep', side_effect=fake_rg), \
+                    mock.patch.object(build, 'extract_tool', side_effect=fake_tool), \
                     mock.patch.object(build, 'legal_files', side_effect=fake_legal), \
                     mock.patch.object(Path, 'symlink_to'), \
                     mock.patch.object(build.subprocess, 'check_output', side_effect=fake_archs), \
@@ -128,9 +130,9 @@ class MacReleaseTests(unittest.TestCase):
                 'Ally-1.2.3-macos-arm64.dmg',
             })
             thin_calls = [a for a in calls if a[0] == 'lipo' and '-thin' in a]
-            self.assertEqual(len(thin_calls), 4)
+            self.assertEqual(len(thin_calls), 6)
             for arch in ('x86_64', 'arm64'):
-                self.assertEqual(sum(a[a.index('-thin') + 1] == arch for a in thin_calls), 2)
+                self.assertEqual(sum(a[a.index('-thin') + 1] == arch for a in thin_calls), 3)
             app_signs = [a for a in calls if a[0] == 'codesign' and '--deep' in a and '--force' in a]
             self.assertEqual(len(app_signs), 3)
             self.assertEqual(len([a for a in calls if a[:2] == ('hdiutil', 'verify')]), 3)
@@ -194,14 +196,15 @@ class DevelopmentBuildTests(unittest.TestCase):
                     binary.parent.mkdir(parents=True)
                     binary.write_bytes(b'macho')
 
-            def fake_rg(system, arch, path):
+            def fake_tool(tool, system, arch, path):
                 self.assertEqual((system, arch), ('darwin', 'arm64'))
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(b'rg')
+                path.write_bytes(tool.encode())
 
-            with mock.patch.object(build, 'DIST', dist),                     mock.patch.object(build.platform, 'machine', return_value='arm64'),                     mock.patch.object(build, 'run', side_effect=fake_run),                     mock.patch.object(build, 'ripgrep', side_effect=fake_rg),                     mock.patch.object(build, 'legal_files'):
+            with mock.patch.object(build, 'DIST', dist),                     mock.patch.object(build.platform, 'machine', return_value='arm64'),                     mock.patch.object(build, 'run', side_effect=fake_run),                     mock.patch.object(build, 'extract_tool', side_effect=fake_tool),                     mock.patch.object(build, 'legal_files'):
                 build.macos_app({'name': 'Ally'})
             self.assertFalse((target / 'old-build').exists())
+            self.assertEqual((target / 'Contents/MacOS/tools/fd').read_bytes(), b'fd')
             self.assertEqual((target / 'Contents/MacOS/tools/rg').read_bytes(), b'rg')
             self.assertTrue(any(a[0] == 'codesign' and '--verify' in a for a in calls))
             self.assertFalse(any(a[0] in ('lipo', 'hdiutil') for a in calls))

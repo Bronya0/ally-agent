@@ -36,7 +36,8 @@ type chatRowsKey struct {
 
 // chatRows answers which rows the transcript draws, in order: one per history
 // block, one per row a round's statistics land on when the block that ends it
-// is drawn by another row, and the welcome card while the transcript has none.
+// is drawn by another row, and a welcome card for populated histories without
+// one of their own. Blank tabs show their welcome beside the composer instead.
 // The list builds only the rows in view. The snapshot changes only when
 // history or round statistics change, never for a text-only delta.
 func (t *conversation) chatRows() []chatRow {
@@ -46,7 +47,7 @@ func (t *conversation) chatRows() []chatRow {
 		// Published descriptors belong to the native List until the next
 		// publication. Never overwrite the backing array of the prior snapshot.
 		rows := make([]chatRow, 0, min(len(st.chatRowsMemo.value)+1, len(t.Messages)+1))
-		if len(t.Messages) == 0 || !hasWelcomeMessage(t) {
+		if len(t.Messages) > 0 && !hasWelcomeMessage(t) {
 			rows = append(rows, t.chatRowAt(welcomeRow))
 		}
 		starts := t.blockStarts()

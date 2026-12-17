@@ -1,0 +1,71 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-{{nonce}}'; style-src 'unsafe-inline'; img-src blob:; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; background: #eff1f4 }
+  @media (prefers-color-scheme:dark) { :root { background: #25272b } }
+  body { margin: 0 }
+  aside { padding: 2rem 1rem; font: 14px system-ui; text-align: center }
+  main { color-scheme: light; min-width: min-content }
+  main .docx-wrapper { background: none; padding: 12px 10px 0; gap: 14px }
+  main .docx-wrapper > section.docx {
+    width: 210mm; min-height: 297mm; padding: 24mm;
+    margin-bottom: 0; box-shadow: 0 1px 5px #0003;
+    font-family: Calibri, "Times New Roman", SimSun, "Songti SC", serif
+  }
+  main .docx-wrapper > section.docx:last-child { margin-bottom: 12px }
+</style>
+</head><body>
+<aside id="pending" role="status">{{loading}}</aside>
+<aside id="failed" role="alert" hidden>{{failed}}<br>{{open-in-system}}</aside>
+<main></main>
+<script type="application/octet-stream" id="package">{{archive}}</script>
+<script nonce="{{nonce}}">
+{{libraries}}
+(async () => {
+  const root = document.querySelector('main');
+  const packet = document.getElementById('package');
+  const options = {
+    ignoreLastRenderedPageBreak: false, ignoreFonts: true,
+    renderAltChunks: false, renderComments: false
+  };
+  try {
+    const bytes = Uint8Array.from(atob(packet.textContent), c => c.charCodeAt(0));
+    packet.remove();
+    const model = await docx.parseAsync(bytes, options);
+    // A running header or repeated logo must not decode the same image for every page.
+    const images = new Map();
+    const loadImage = model.loadDocumentImage.bind(model);
+    model.loadDocumentImage = (id, part) => {
+      const key = model.getPathById(part ?? model.documentPart, id);
+      if (!key || !key.startsWith('word/media/')) return Promise.resolve(null);
+      if (!images.has(key)) images.set(key, loadImage(id, part));
+      return images.get(key);
+    };
+    const nodes = await docx.renderDocument(model, options);
+    const fragment = document.createDocumentFragment();
+    fragment.append(...nodes);
+    // Keep link runs and formatting but never navigate away from this preview.
+    for (const a of fragment.querySelectorAll('a')) a.removeAttribute('href');
+    const pages = fragment.querySelectorAll('section.docx');
+    if (!pages.length) throw new Error();
+    root.append(fragment);
+    const paperWidth = Math.max(...Array.from(pages, page => page.offsetWidth));
+    function fit() {
+      root.style.zoom = String(Math.max(.5, Math.min(1, document.documentElement.clientWidth / (paperWidth + 22))));
+    }
+    fit();
+    window.addEventListener('resize', fit);
+    document.documentElement.dataset.allyPreview = 'ready';
+  } catch {
+    document.getElementById('failed').hidden = false;
+    document.documentElement.dataset.allyPreview = 'failed';
+  } finally {
+    document.getElementById('pending').remove();
+    window.__allyPreviewReady?.();
+  }
+})();
+</script>
+</body></html>

@@ -789,10 +789,6 @@ func cardFlat(s string) ui.Element {
 
 	return uikit.Action(s, uikit.ActionOptions{Style: uikit.Quaternary, Small: true}).Key("card-action-" + s)
 }
-func cardFlatBusy(s string, loading bool) ui.Element {
-
-	return uikit.Action(s, uikit.ActionOptions{Style: uikit.Quaternary, Small: true, Loading: loading, LoadingOverlay: true}).Key("card-action-" + s)
-}
 func cardDanger(s string) ui.Element {
 
 	return uikit.Action(s, uikit.ActionOptions{Style: uikit.Quaternary, Tone: uikit.Error, Small: true}).Key("card-action-" + s)
@@ -819,14 +815,6 @@ func hoverOrFocus(el ui.Element) func() bool {
 	hover := ui.NewSignal(false)
 	el.OnHover(hover.Set)
 	return func() bool { return hover.Get() || el.FocusWithin() }
-}
-
-func indexRows(n int) []int {
-	rows := make([]int, n)
-	for i := range rows {
-		rows[i] = i
-	}
-	return rows
 }
 
 func secondClock() func() time.Time {

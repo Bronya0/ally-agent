@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	backend "ally-dev/internal/app"
-	"ally-dev/internal/documentpreview"
 )
 
 type workspaceFileKind uint8
@@ -23,12 +22,11 @@ const (
 	workspaceFileAudio
 	workspaceFileVideo
 	workspaceFilePDF
-	workspaceFileDocument
+	workspaceFileOffice
 	workspaceFileProperties
 )
 
-// Keep extension routing in one place. The document preview package owns its
-// supported Word format; all other UI paths use this table.
+// Keep file-extension routing in one place.
 var workspaceFileKindsByExtension = map[string]workspaceFileKind{
 	".md": workspaceFileMarkdown, ".markdown": workspaceFileMarkdown,
 	".html": workspaceFileHTML, ".htm": workspaceFileHTML,
@@ -41,7 +39,8 @@ var workspaceFileKindsByExtension = map[string]workspaceFileKind{
 	".mp4": workspaceFileVideo, ".m4v": workspaceFileVideo, ".mov": workspaceFileVideo,
 	".webm": workspaceFileVideo, ".ogv": workspaceFileVideo,
 	".pdf": workspaceFilePDF,
-	".doc": workspaceFileProperties, ".xls": workspaceFileProperties, ".xlsx": workspaceFileProperties,
+	".doc": workspaceFileProperties, ".xls": workspaceFileProperties, ".xlsm": workspaceFileProperties,
+	".docx": workspaceFileOffice, ".xlsx": workspaceFileOffice,
 	".ppt": workspaceFileProperties, ".pptx": workspaceFileProperties,
 	".zip": workspaceFileProperties, ".7z": workspaceFileProperties,
 	".rar": workspaceFileProperties, ".gz": workspaceFileProperties,
@@ -54,9 +53,6 @@ var workspaceFileKindsByExtension = map[string]workspaceFileKind{
 func workspaceFileKindForPath(name string) workspaceFileKind {
 	if kind, ok := workspaceFileKindsByExtension[strings.ToLower(filepath.Ext(name))]; ok {
 		return kind
-	}
-	if documentpreview.Supported(name) {
-		return workspaceFileDocument
 	}
 	return workspaceFileText
 }
@@ -72,12 +68,16 @@ func (kind workspaceFileKind) isDirectWebViewFile() bool {
 }
 
 func (kind workspaceFileKind) isPreviewOnly() bool {
-	return kind.isDirectWebViewFile() || kind == workspaceFileSVG || kind == workspaceFileDocument
+	return kind.isDirectWebViewFile() || kind == workspaceFileSVG || kind.isOfficeDocument()
 }
 
-// Markdown and Word previews draw in the window itself; only these kinds need a web view.
+func (kind workspaceFileKind) isOfficeDocument() bool {
+	return kind == workspaceFileOffice
+}
+
+// Office documents use the same embedded slot as other WebView previews.
 func (kind workspaceFileKind) hasWebViewPreview() bool {
-	return kind.isDirectWebViewFile() || kind == workspaceFileSVG || kind == workspaceFileHTML
+	return kind.isDirectWebViewFile() || kind == workspaceFileSVG || kind == workspaceFileHTML || kind.isOfficeDocument()
 }
 
 func (kind workspaceFileKind) hasMarkupToggle() bool {
@@ -102,10 +102,11 @@ func (a *desktop) setExplorerOpen(open bool) {
 	// Preserve tabs and reading positions, but drop the parsed rows and
 	// thumbnails for every workspace when closing the explorer.
 	for _, file := range a.allWorkspaceFiles() {
-		file.Document, file.DocumentImages = nil, nil
+		clearOfficePreview(file)
 	}
 	for key, load := range a.editorFileLoads {
-		if documentpreview.Supported(key) {
+		_, path, _ := strings.Cut(key, "\x00")
+		if workspaceFileKindForPath(path).isOfficeDocument() {
 			delete(a.editorFileLoads, key)
 			load.cancel()
 		}
@@ -115,10 +116,10 @@ func (a *desktop) setExplorerOpen(open bool) {
 // Called only after a current load completes on the UI thread. A tool can be
 // clicked before its file is created or after deletion; neither case replaces
 // the existing editor with an empty or broken preview.
-func (a *desktop) handleFileLoadError(root, path string, kind workspaceFileKind, err error, groups ...int) {
+func (a *desktop) handleFileLoadError(root, path string, kind workspaceFileKind, err error, group int, infoGeneration uint64) {
 	if kind.hasMediaPlayer() {
 		if media := a.mediaPlayback[workspaceKey(root)]; media != nil && media.autoplay {
-			media.playing, media.autoplay = false, false
+			media.stopPlayback()
 		}
 	}
 	if errors.Is(err, os.ErrNotExist) {
@@ -126,17 +127,18 @@ func (a *desktop) handleFileLoadError(root, path string, kind workspaceFileKind,
 		return
 	}
 	if kind.hasWebViewPreview() {
-		failed := &workspaceFile{Path: path, PreviewError: err.Error(), Editor: emptyFileEditor()}
+		failed := &workspaceFile{Path: path, PreviewError: err.Error(), Editor: emptyFileEditor(), loadFailed: true}
 		a.editorDocuments(root)[editorDocumentKey(path)] = failed
-		group := a.editorGroupIndex(root)
-		if len(groups) > 0 {
-			group = groups[0]
-		}
 		a.openLoadedEditorDocument(root, path, group)
 		a.notifyError(locales.Text("文件预览失败：") + err.Error())
 		return
 	}
 	if note := backend.WorkspaceFilePreviewNote(err); note != "" {
+		// A late fallback must not resolve a relative path in another workspace
+		// or supersede a newer properties dialog, even after it was dismissed.
+		if t := a.current(); t == nil || filepath.Clean(t.Workspace) != filepath.Clean(root) || a.filesF.InfoGeneration != infoGeneration {
+			return
+		}
 		a.openFileInfoWithNote(path, note)
 	} else {
 		a.notifyError(locales.Text("打开文件失败：") + err.Error())

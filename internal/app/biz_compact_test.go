@@ -412,6 +412,95 @@ func TestLatestPlanSnapshot(t *testing.T) {
 	}
 }
 
+func TestLatestPlanSnapshotSurvivesFurtherCompaction(t *testing.T) {
+	const previous = "Todos:\n- [ ] carry state"
+	const archived = "Todos:\n- [x] carry state"
+	messages := []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleUser, Content: "Previous summary\n\n" + planSnapshotTagOpen + "\n" + previous + "\n" + planSnapshotTagClose},
+	}
+	if got := latestPlanSnapshot(messages); got != previous {
+		t.Fatalf("plan in prior summary lost: %q", got)
+	}
+	if got := latestPlanSnapshot([]openai.ChatCompletionMessage{encodeFastCompactHistory([]fastCompactEntry{
+		{Role: "user", Content: messages[0].Content},
+	})}); got != previous {
+		t.Fatalf("plan in archived prior summary lost: %q", got)
+	}
+	messages = append(messages, encodeFastCompactHistory([]fastCompactEntry{
+		{Role: "tool_call", Name: "plan", Content: fastCompactRecordMarker + "// plan\n\n" + archived},
+	}))
+	messages = append(messages,
+		openai.ChatCompletionMessage{Role: "assistant", ToolCalls: []openai.ToolCall{{ID: "p1", Function: openai.FunctionCall{Name: "plan"}}}},
+		openai.ChatCompletionMessage{Role: "tool", ToolCallID: "p1", Content: "// id=p1\n\n" + toolResultPlaceholder},
+		openai.ChatCompletionMessage{Role: "assistant", ToolCalls: []openai.ToolCall{{ID: "p1", Function: openai.FunctionCall{Name: "read"}}}},
+		openai.ChatCompletionMessage{Role: "tool", ToolCallID: "p1", Content: "not plan state"},
+		openai.ChatCompletionMessage{Role: "assistant", ToolCalls: []openai.ToolCall{{ID: "p3", Function: openai.FunctionCall{Name: "plan"}}}},
+		openai.ChatCompletionMessage{Role: "tool", ToolCallID: "p3", Content: "// plan | outcome=failed | id=p3\n\nnot a valid plan"},
+	)
+	if got := latestPlanSnapshot(messages); got != archived {
+		t.Fatalf("newest archived plan lost or replaced by a reused ID: %q", got)
+	}
+}
+
+func TestLatestCompactUserInputSkipsGeneratedUserMessages(t *testing.T) {
+	latest := openai.ChatCompletionMessage{Role: "user", MultiContent: []openai.ChatMessagePart{
+		{Type: openai.ChatMessagePartTypeText, Text: "Actually do the new thing"},
+	}}
+	messages := []openai.ChatCompletionMessage{
+		{Role: "user", Content: "original request"},
+		{Role: "assistant", Content: "previous response"},
+		latest,
+		{Role: "user", Content: turnNoticeMarker("run-status") + "snapshot\ncontext status"},
+		encodeFastCompactHistory([]fastCompactEntry{{Role: "assistant", Content: "archived"}}),
+	}
+	got, ok := latestCompactUserInput(messages)
+	if !ok || len(got.MultiContent) != 1 || got.MultiContent[0].Text != latest.MultiContent[0].Text {
+		t.Fatalf("wrong active user input recovered: %+v, %v", got, ok)
+	}
+}
+
+func TestUpdateStopsAndRejectsManualCompaction(t *testing.T) {
+	a := newModelTestApp(t)
+	const sessionID = "compacting"
+	a.compactingSessions[sessionID] = struct{}{}
+	cancelled := false
+	a.compactingCancels[sessionID] = func() {
+		cancelled = true
+		a.mu.Lock()
+		delete(a.compactingSessions, sessionID)
+		delete(a.compactingCancels, sessionID)
+		a.mu.Unlock()
+	}
+	if err := a.stopAllRuns(); err != nil || !cancelled {
+		t.Fatalf("update did not stop manual compaction: %v, cancelled=%t", err, cancelled)
+	}
+	if err := a.beginUpdateOperation("applying"); err != nil {
+		t.Fatal(err)
+	}
+	defer a.endUpdateOperation()
+	if _, err := a.FastCompactSession(sessionID); err == nil || !strings.Contains(err.Error(), "applying an update") {
+		t.Fatalf("new manual compaction not blocked by update: %v", err)
+	}
+}
+
+func TestSuccessfulHistoryRewriteRearmsCompaction(t *testing.T) {
+	a := newModelTestApp(t)
+	const sessionID = "rearm-compact"
+	for range maxConsecutiveCompactFailures {
+		a.noteCompactFailure(sessionID)
+	}
+	if a.autoCompactAllowed(sessionID) {
+		t.Fatal("breaker did not open")
+	}
+	history := []openai.ChatCompletionMessage{{Role: "user", Content: "retained request"}}
+	if err := a.saveRewrittenHistory(sessionID, history, nil, 0, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	if !a.autoCompactAllowed(sessionID) {
+		t.Fatal("committed rewrite did not rearm threshold compaction")
+	}
+}
+
 // TestCompactRunHistoryBreakerStopsRepeatFailures pins the threshold tier's
 // circuit breaker. The threshold is re-evaluated at the top of every agent step
 // (maxAgentSteps), so a persistent failure used to pay for a fresh long-context

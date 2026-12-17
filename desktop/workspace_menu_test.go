@@ -120,7 +120,8 @@ func TestWorkspaceMenuSwitchesEntryWithoutTwoPanels(t *testing.T) {
 		c := ui.Current()
 		c.DisableAnimations()
 		a.view()
-	}, 900, 120)
+	}, 900, 620) // Use the real window minimum so the home composer cannot overlap the header.
+	t.Cleanup(tt.Close)
 
 	if err := tt.Click("打开工作区历史"); err != nil {
 		t.Fatalf("the plus beside the last tab: %v", err)

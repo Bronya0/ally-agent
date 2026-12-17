@@ -4,7 +4,9 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 )
 
 func updateTestFile(t *testing.T, path, content string) {
@@ -32,6 +34,64 @@ func TestUpdateReceiptDetectsChangesAndCrossVersionReuse(t *testing.T) {
 	updateTestFile(t, path, "tampered!! contents") // Same byte count, different hash.
 	if err := verifyUpdateReceipt(path, "v2.0.0", "Ally-v2.0.0-windows-x64.zip"); err == nil {
 		t.Fatal("modified archive accepted")
+	}
+}
+
+func TestUpdateCheckIgnoresIncompleteStaging(t *testing.T) {
+	t.Setenv("ALLY_DATA_DIR", t.TempDir())
+	const older, latest = "v2.0.0", "v2.1.0"
+	for i, tag := range []string{older, latest} {
+		path := updateAssetPath(tag)
+		updateTestFile(t, path, "archive")
+		if runtime.GOOS != "darwin" {
+			path = filepath.Join(updateStagedDir(tag), "Ally.exe")
+			updateTestFile(t, path, "staged")
+		}
+		// An older release can have a newer mtime after a retry or migration.
+		when := time.Unix(int64(100-i), 0)
+		if err := os.Chtimes(path, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save := func(tag string) {
+		t.Helper()
+		if err := saveUpdateReceipt(updateAssetPath(tag), tag, expectedAssetName(tag)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want string) {
+		t.Helper()
+		got := new(App).buildUpdateResult(ConfigState{}, latest)
+		if got.StagedVersion != want {
+			t.Fatalf("staged version %q, want %q", got.StagedVersion, want)
+		}
+	}
+	check("") // Interrupted after download but before writing the receipt.
+	save(older)
+	check(older)
+	save(latest)
+	check(latest)
+	updateTestFile(t, updateAssetPath(latest), "short")
+	check(older)
+}
+
+func TestUpdateCheckDoesNotReadvertiseKnownBadArchive(t *testing.T) {
+	t.Setenv("ALLY_DATA_DIR", t.TempDir())
+	const tag = "v2.1.0"
+	path := updateAssetPath(tag)
+	updateTestFile(t, path, "archive")
+	if runtime.GOOS != "darwin" {
+		updateTestFile(t, filepath.Join(updateStagedDir(tag), "Ally.exe"), "staged")
+	}
+	if err := saveUpdateReceipt(path, tag, expectedAssetName(tag)); err != nil {
+		t.Fatal(err)
+	}
+	updateTestFile(t, path, "changed") // Same size; only apply-time hashing can detect it.
+	if err := verifyStagedUpdate(tag); err == nil {
+		t.Fatal("modified archive accepted")
+	}
+	if got := new(App).buildUpdateResult(ConfigState{}, tag).StagedVersion; got != "" {
+		t.Fatalf("update still marked ready after digest failure: %q", got)
 	}
 }
 

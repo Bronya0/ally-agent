@@ -104,6 +104,41 @@ func TestMcpRegistryPaginationSearchAndLiveSchema(t *testing.T) {
 	}
 }
 
+func TestMcpRefreshMarksOnlyTerminatedTransportsFailed(t *testing.T) {
+	for _, tc := range []struct {
+		err        error
+		replaced   bool
+		wantStatus string
+	}{
+		{context.DeadlineExceeded, false, "connected"},
+		{context.Canceled, false, "connected"},
+		{fmt.Errorf("RPC: %s", transport.ErrTransportClosed), false, "connected"},
+		{fmt.Errorf("list: %w", transport.ErrSessionTerminated), false, "failed"},
+		{transport.ErrTransportClosed, false, "failed"},
+		{transport.ErrSessionTerminated, true, "connected"},
+	} {
+		m := NewMcpManager("", nil)
+		token := &mcpConnToken{}
+		h := &McpClientHandle{ServerName: "demo", Status: "connected", token: token,
+			ToolDefs: []McpDiscoveredTool{{ServerName: "demo", Name: "echo"}}}
+		var calls int
+		h.Client = client.NewClient(mcpRegistryTransport{send: func(_ context.Context, req transport.JSONRPCRequest) (string, error) {
+			calls++
+			if tc.replaced {
+				// A reconnect completes while the old tools/list is in flight.
+				m.clients["demo"] = &McpClientHandle{ServerName: "demo", Status: "connected", token: &mcpConnToken{}}
+			}
+			return "", tc.err
+		}}, client.WithSession())
+		m.clients["demo"] = h
+		m.refreshServerTools("demo", token)
+		current := m.clients["demo"]
+		if calls != 1 || current.Status != tc.wantStatus || len(h.ToolDefs) != 1 || h.ToolDefs[0].Name != "echo" {
+			t.Errorf("%v (replaced=%t): calls=%d status=%s tools=%v", tc.err, tc.replaced, calls, current.Status, h.ToolDefs)
+		}
+	}
+}
+
 func TestMcpExecParallelTargetsAndDedup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()

@@ -451,3 +451,88 @@ func TestTestSSHServerValidationAndLookup(t *testing.T) {
 		t.Fatalf("expected empty key path error, got %q", resEmptyKey.Error)
 	}
 }
+
+func TestSSHClusterLoadsBOMWithoutLosingServersOrGrants(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("ALLY_DATA_DIR", dir)
+	a := newAppState(dir)
+	file := filepath.Join(dir, "ssh_clusters.json")
+	const fixture = "\ufeff{\"version\":2,\"servers\":[{\"id\":\"ssh_fixture\",\"alias\":\"keep\",\"host\":\"127.0.0.1\",\"username\":\"test\",\"description\":\"test\"}],\"workspaceAllowed\":{\"workspace\":[\"ssh_fixture\"]}}"
+	if err := os.WriteFile(file, []byte(fixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.GetConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SaveSSHServer(SSHServerNode{Alias: "new", Host: "127.0.0.1", Username: "test", Description: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	b := newAppState(dir)
+	if _, err := b.GetConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.ListAllSSHServers()) != 2 || !b.IsServerAuthorizedForWorkspace("workspace", "ssh_fixture") {
+		t.Fatal("adding a server lost the BOM file's old server or its grant")
+	}
+}
+
+func TestSSHClusterWriteCannotReplaceAnUnloadedInventory(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("ALLY_DATA_DIR", dir)
+	for _, kind := range []string{"read error", "invalid JSON", "dangling link"} {
+		t.Run(kind, func(t *testing.T) {
+			path := t.TempDir()
+			a := newAppState(path)
+			file := filepath.Join(path, "ssh_clusters.json")
+			switch kind {
+			case "read error":
+				if err := os.Mkdir(file, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			case "invalid JSON":
+				if err := os.WriteFile(file, []byte("{bad JSON"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "dangling link":
+				if err := os.Symlink(filepath.Join(path, "missing-ssh.json"), file); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+			}
+			if _, err := a.GetConfig(); err != nil {
+				t.Fatalf("unavailable SSH inventory broke general startup: %v", err)
+			}
+			if kind != "invalid JSON" {
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The read failure is repaired externally while this process still holds
+			// an uninitialized index. It must not replace the now-writable file.
+			const restored = `{"version":2,"servers":[{"id":"ssh_fixture","alias":"keep","host":"127.0.0.1","username":"test","description":"test"}]}`
+			if err := os.WriteFile(file, []byte(restored), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			node := SSHServerNode{Alias: "new", Host: "127.0.0.1", Username: "test", Description: "test"}
+			if err := a.SaveSSHServer(node); err == nil {
+				t.Error("write replaced a file this process never successfully loaded")
+			}
+			if data, err := os.ReadFile(file); err != nil || string(data) != restored {
+				t.Fatalf("existing inventory changed: error=%v", err)
+			}
+			if len(a.ListAllSSHServers()) != 0 {
+				t.Error("failed write leaked an in-memory server")
+			}
+			b := newAppState(path)
+			if _, err := b.GetConfig(); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.SaveSSHServer(node); err != nil || len(b.ListAllSSHServers()) != 2 {
+				t.Fatalf("restarting did not restore writable inventory: error=%v", err)
+			}
+		})
+	}
+}
