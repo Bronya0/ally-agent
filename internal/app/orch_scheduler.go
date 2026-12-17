@@ -156,6 +156,9 @@ type scheduledTaskEvent struct {
 func (a *App) startScheduledTaskManager() error {
 	a.scheduledMu.Lock()
 	defer a.scheduledMu.Unlock()
+	if a.scheduledClosing {
+		return errors.New("scheduled task manager is shutting down")
+	}
 	if a.scheduled != nil {
 		return nil
 	}
@@ -191,18 +194,35 @@ func (a *App) stopScheduledTaskManager() {
 func (a *App) shutdownScheduledTasks(timeout time.Duration) error {
 	a.scheduledMu.Lock()
 	manager := a.scheduled
-	a.scheduled = nil
-	a.scheduledMu.Unlock()
 	if manager != nil {
-		return manager.stopAndWait(timeout)
+		a.scheduledClosing = true
 	}
+	a.scheduledMu.Unlock()
+	if manager == nil {
+		return nil
+	}
+
+	// A timeout does not complete shutdown. Retain the old manager so a
+	// retry waits for its outstanding workers before releasing the data lock.
+	if err := manager.stopAndWait(timeout); err != nil {
+		return err
+	}
+	a.scheduledMu.Lock()
+	if a.scheduled == manager {
+		a.scheduled = nil
+		a.scheduledClosing = false
+	}
+	a.scheduledMu.Unlock()
 	return nil
 }
 
 func (a *App) scheduledTaskManager() (*scheduledTaskManager, error) {
 	a.scheduledMu.Lock()
-	manager := a.scheduled
+	manager, closing := a.scheduled, a.scheduledClosing
 	a.scheduledMu.Unlock()
+	if closing {
+		return nil, errors.New("scheduled task manager is shutting down")
+	}
 	if manager == nil {
 		return nil, errors.New("scheduled task manager is not initialized")
 	}
@@ -282,8 +302,8 @@ func (a *App) executeScheduledTaskTool(cfg ConfigState, req ScheduledTaskToolReq
 func (m *scheduledTaskManager) load() error {
 	// Scheduled tasks persist across restarts: recurring tasks (interval/cron)
 	// resume from "now" without catching up missed fires, pending one-shot tasks
-	// survive, fired one-shots are dropped, and past-due ones are reported as
-	// missed instead of firing late.
+	// survive, fired one-shots are dropped, and skipped or missed one-shots
+	// retain their result. Past-due pending one-shots are not fired late.
 	// Restoring a one-shot can start its timer before the manager is published.
 	// Its callback must see the complete restored state.
 	data, err := os.ReadFile(m.path)
@@ -323,21 +343,15 @@ func (m *scheduledTaskManager) load() error {
 		// 落盘的运行标记（running / lastStatus=running）只说明上个进程死在执行中，
 		// 那次执行本身已经不存在：清标记并把状态改判为「已中断」。否则任务卡片会
 		// 一直显示一个没翻译的 running，还与「运行中 0」自相矛盾。
-		task.Running = false
-		if task.LastStatus == "running" {
+		if task.Running || task.LastStatus == "running" {
 			task.LastStatus = "interrupted"
 			task.LastError = "Ally exited while this task was running"
 		}
-		if task.Schedule.Type == "once" {
-			at, atErr := time.Parse(time.RFC3339, task.Schedule.At)
-			if atErr != nil {
-				continue
-			}
-			// 已执行过的一次性任务不再回到列表；到点时 Ally 没开着的（LastRunAt 仍为
-			// 0）留给 registerLocked 标成 missed，用户能看到它错过了什么。
-			if !at.After(now) && task.LastRunAt != 0 {
-				continue
-			}
+		task.Running = false
+		// A one-shot that started is never rearmed, even if the clock has
+		// moved back since its recorded execution.
+		if task.Schedule.Type == "once" && task.LastRunAt != 0 {
+			continue
 		}
 		if err := normalizeScheduledTask(task, now); err != nil {
 			// Older releases accepted sub-minute @every schedules with a
@@ -351,7 +365,8 @@ func (m *scheduledTaskManager) load() error {
 		// 白失败一次。保留在列表里标成 invalid 并把 NextRunAt 归零（不再触发），
 		// 用户能看到原因并自行删除。
 		const missingWorkspace = "workspace is no longer available: "
-		if !scheduledTaskWorkspaceUsable(task.Workspace) {
+		// Keep an observed one-shot outcome even if its workspace is gone.
+		if !terminalScheduledOneShot(task) && !scheduledTaskWorkspaceUsable(task.Workspace) {
 			keepInvalid(task, missingWorkspace+task.Workspace)
 			m.app.logAppError("scheduled task workspace missing", "taskId", task.ID, "workspace", task.Workspace)
 			continue
@@ -613,6 +628,10 @@ func (m *scheduledTaskManager) list() []ScheduledTask {
 
 var errCronNoNextRun = errors.New("cron expression has no next run within the scheduler's search window")
 
+func terminalScheduledOneShot(task *ScheduledTask) bool {
+	return task.Schedule.Type == "once" && (task.LastStatus == "skipped" || task.LastStatus == "missed")
+}
+
 func (m *scheduledTaskManager) registerLocked(task *ScheduledTask, now time.Time) error {
 	m.unregisterLocked(task.ID)
 	switch task.Schedule.Type {
@@ -621,9 +640,13 @@ func (m *scheduledTaskManager) registerLocked(task *ScheduledTask, now time.Time
 		if err != nil {
 			return codedToolError("E_SCHEDULED_TASK_AT", fmt.Errorf("invalid RFC3339 time: %w", err))
 		}
+		if terminalScheduledOneShot(task) {
+			// Do not rearm a skipped/missed one-shot if the wall clock moved back.
+			task.NextRunAt = 0
+			return nil
+		}
 		if !at.After(now) {
-			// 到点时进程没开着（load 把这类没执行过的一次性任务送到这里）：标成
-			// missed 且不再排期，而不是静默丢弃，用户能看到它错过了。
+			// Report an untriggered one-shot as missed instead of firing late.
 			task.NextRunAt = 0
 			if task.LastRunAt == 0 {
 				task.LastStatus = "missed"
@@ -1019,14 +1042,14 @@ func (m *scheduledTaskManager) emit(name string, payload map[string]any) {
 }
 
 func (m *scheduledTaskManager) persistLocked() error {
-	// One-shot tasks live on disk only while pending (NextRunAt > 0); once
-	// fired or elapsed they vanish, so restarts never re-run or catch them up.
+	// Keep pending one-shots and retain skipped/missed ones only for their
+	// result. Finished records still count toward the existing task limit.
 	stored := make([]ScheduledTask, 0, len(m.tasks))
 	for _, task := range m.tasks {
 		if scheduledTaskEphemeral(task) {
 			continue
 		}
-		if task.Schedule.Type == "once" && task.NextRunAt == 0 {
+		if task.Schedule.Type == "once" && task.NextRunAt == 0 && !terminalScheduledOneShot(task) {
 			continue
 		}
 		stored = append(stored, cloneScheduledTask(task))

@@ -42,10 +42,9 @@ func (a *App) apiHandleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"proxyMode": normalizeProxyMode(cfg.ProxyMode), "proxyNoProxy": cfg.ProxyNoProxy, "userAgent": cfg.UserAgent,
 		"sendSessionIdHeader": boolDefault(cfg.SendSessionIDHeader, true), "sendXSessionIdHeader": boolDefault(cfg.SendXSessionIDHeader, true),
 		"llmRetries": cfg.LLMRetries, "toolConcurrency": clampToolConcurrency(cfg.ToolConcurrency), "autoUpdate": cfg.autoUpdateEnabled(),
-		"autoValidationPython": validationEnabled(cfg.AutoValidationPython), "autoValidationGo": validationEnabled(cfg.AutoValidationGo),
-		"autoValidationJavaScript": validationEnabled(cfg.AutoValidationJavaScript), "autoValidationTypeScript": validationEnabled(cfg.AutoValidationTypeScript),
-		"autoValidationVue": validationEnabled(cfg.AutoValidationVue), "autoValidationJava": validationEnabled(cfg.AutoValidationJava),
-		"autoValidationJson": validationEnabled(cfg.AutoValidationJSON), "autoValidationYaml": validationEnabled(cfg.AutoValidationYAML), "autoValidationXml": validationEnabled(cfg.AutoValidationXML),
+	}
+	for _, binding := range validationPreferenceBindings {
+		out[binding.key] = validationEnabled(*binding.configField(&cfg))
 	}
 	// A proxy URL can contain credentials. Omitting it preserves secrets when
 	// clients round-trip a GET response, while still allowing explicit updates.
@@ -135,32 +134,10 @@ func (a *App) apiHandlePutSettings(w http.ResponseWriter, r *http.Request) {
 		if req.AutoUpdate != nil {
 			c.AutoUpdate = req.AutoUpdate
 		}
-		if req.AutoValidationPython != nil {
-			c.AutoValidationPython = req.AutoValidationPython
-		}
-		if req.AutoValidationGo != nil {
-			c.AutoValidationGo = req.AutoValidationGo
-		}
-		if req.AutoValidationJavaScript != nil {
-			c.AutoValidationJavaScript = req.AutoValidationJavaScript
-		}
-		if req.AutoValidationTypeScript != nil {
-			c.AutoValidationTypeScript = req.AutoValidationTypeScript
-		}
-		if req.AutoValidationVue != nil {
-			c.AutoValidationVue = req.AutoValidationVue
-		}
-		if req.AutoValidationJava != nil {
-			c.AutoValidationJava = req.AutoValidationJava
-		}
-		if req.AutoValidationJSON != nil {
-			c.AutoValidationJSON = req.AutoValidationJSON
-		}
-		if req.AutoValidationYAML != nil {
-			c.AutoValidationYAML = req.AutoValidationYAML
-		}
-		if req.AutoValidationXML != nil {
-			c.AutoValidationXML = req.AutoValidationXML
+		for _, binding := range validationPreferenceBindings {
+			if value := binding.apiValue(&req); value != nil {
+				*binding.configField(c) = value
+			}
 		}
 		if err := validateStoredConfig(*c); err != nil {
 			return fmt.Errorf("%w: %v", invalid, err)

@@ -31,7 +31,7 @@ type trayMenuMonitorInfo struct {
 
 // Capture once in the tray callback, before creating/laying out the flyout.
 // Later pointer movement must not move the open menu or its FitContent anchor.
-func capturePosition(submenuWidth int) func(*mygo.Window) {
+func capturePosition(submenuWidth func() int) func(*mygo.Window) {
 	var at trayMenuPoint
 	if r, ok := callProc(procTrayMenuGetCursorPos, uintptr(unsafe.Pointer(&at))); !ok || r == 0 {
 		return nil // retain the platform icon anchor if coordinates are unavailable
@@ -51,7 +51,7 @@ func callProc(p *windows.LazyProc, args ...uintptr) (uintptr, bool) {
 
 // Keep MyGo's tray flyout lifecycle, but override its icon-based placement.
 // Native resize/move callbacks also run before a hidden FitContent flyout shows.
-func bindTrayMenuPosition(win *mygo.Window, at image.Point, submenuWidth int) {
+func bindTrayMenuPosition(win *mygo.Window, at image.Point, submenuWidth func() int) {
 	placing := false
 	place := func() {
 		if placing || win.IsDestroyed() {
@@ -79,7 +79,7 @@ func bindTrayMenuPosition(win *mygo.Window, at image.Point, submenuWidth int) {
 			dpi = int(d)
 		}
 		inset := (int(TrayMenuShadowInset)*dpi + 48) / 96
-		leftInset := ((int(TrayMenuShadowInset)+submenuWidth)*dpi + 48) / 96
+		leftInset := ((int(TrayMenuShadowInset)+submenuWidth())*dpi + 48) / 96
 		// A tray click is over the taskbar, outside rcWork. Use the monitor
 		// bounds so the panel can actually touch that click, as a context menu.
 		bounds := image.Rect(int(info.Monitor.Left), int(info.Monitor.Top), int(info.Monitor.Right), int(info.Monitor.Bottom))

@@ -342,3 +342,26 @@ func TestConfigSettingsExcludeRequestState(t *testing.T) {
 		t.Fatal("settings persisted request or picker-owned fields")
 	}
 }
+
+func TestConfigFontPreferencesKeepStoredAndOverlayRules(t *testing.T) {
+	fonts := func(cfg ConfigState) [5]float64 {
+		return [5]float64{cfg.MessageFontSize, cfg.CodeFontSize, cfg.ToolFontSize, cfg.SubFontSize, cfg.AuxFontSize}
+	}
+	base := ConfigState{MessageFontSize: 17, CodeFontSize: 22, ToolFontSize: 28, SubFontSize: 14, AuxFontSize: 10}
+	overlay := ConfigState{MessageFontSize: -1, CodeFontSize: 40, SubFontSize: 10, AuxFontSize: 33}
+	for _, test := range []struct {
+		name string
+		cfg  ConfigState
+		want [5]float64
+	}{
+		{"defaults", defaultConfigState(), [5]float64{15.5, 14, 15, 13, 12}},
+		{"stored normalization", normalizeStoredConfig(base), [5]float64{17, 22, 24, 14, 10}},
+		{"omit all overrides", mergeConfig(base, ConfigState{}), fonts(base)},
+		{"request overrides", mergeConfig(base, overlay), [5]float64{15.5, 24, 28, 11, 20}},
+		{"settings save", settingsConfig(base, overlay), [5]float64{15.5, 24, 24, 11, 20}},
+	} {
+		if got := fonts(test.cfg); got != test.want {
+			t.Errorf("%s: font sizes %v, want %v", test.name, got, test.want)
+		}
+	}
+}

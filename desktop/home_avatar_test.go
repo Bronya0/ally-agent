@@ -36,3 +36,26 @@ func TestHomeComposerAvatarStaysInteractiveWithoutDuplicatingInHistory(t *testin
 		t.Fatal("the conversation mascot lost its click action")
 	}
 }
+
+func TestWelcomeAvatarRemainsAKeyboardButton(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	tt := ui.NewTester(func() { a.welcomeAvatar(128) }, 220, 200)
+	t.Cleanup(tt.Close)
+	name := locales.Text("欢迎页头像")
+	button, ok := tt.AccessByRole(ui.RoleButton, name)
+	if !ok {
+		t.Fatal("welcome mascot is no longer exposed as a button")
+	}
+	tt.MoveTo(button.Bounds.Center())
+	if tt.Cursor() != s.CursorPointer {
+		t.Fatal("the transparent mascot no longer shows its pointer affordance")
+	}
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused(name) {
+		t.Fatal("the welcome mascot was not reachable by keyboard")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if !a.petals.Peek() {
+		t.Fatal("keyboard activation did not invoke the mascot action")
+	}
+}

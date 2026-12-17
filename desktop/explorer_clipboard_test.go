@@ -2,6 +2,7 @@ package desktop
 
 import (
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	"os"
 	"path/filepath"
 	"strings"
@@ -332,5 +333,46 @@ func TestMoveRestartsVisibleOfficeLoad(t *testing.T) {
 	a.closeEditorTab(root, file.Path, 0)
 	if pending.ctx.Err() == nil || a.finishEditorFileLoad(pending) {
 		t.Fatal("closing the moved tab did not cancel its restarted read")
+	}
+}
+
+func TestExplorerCreationUsesChosenDirectory(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{
+		tabs: []*conversation{{Workspace: root}},
+		files: []backend.FileEntry{
+			{Name: "nested", Path: "nested", Dir: true},
+			{Name: "plain.txt", Path: "plain.txt"},
+		},
+	}
+	a.reindexFileTree()
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() { a.fileTree() })
+	}, 360, 500)
+	t.Cleanup(tt.Close)
+
+	label := locales.Text("新建目录")
+	check := func(want string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		if !a.filesF.NewOpen.Peek() || !a.filesF.NewDir || a.filesF.NewParent != want {
+			t.Fatalf("create folder prompt targets %q, want %q", a.filesF.NewParent, want)
+		}
+		a.closeFilePrompt()
+		tt.Frame()
+	}
+	tt.RightClickAt(ui.Point{X: 100, Y: 400})
+	check("")
+	if err := tt.RightClick("nested"); err != nil {
+		t.Fatal(err)
+	}
+	check("nested")
+	if err := tt.RightClick("plain.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if tt.HasExactText(label) {
+		t.Fatal("file row incorrectly offers to create a subdirectory")
 	}
 }

@@ -325,7 +325,7 @@ func (a *desktop) chatColumn(width float32) {
 		// sizing changes as the conversation starts, never the edit control.
 		ui.Column().Key("composer-slot").Style(s.Width(s.Fill), s.AlignSelf(s.Center), s.Dynamic(func() s.Attr {
 			if t.homeComposer() {
-				return s.Of(s.MaxWidth(homeComposerWidth), s.Grow(1), s.MinHeight(0),
+				return s.Of(s.MaxWidth(a.homeComposerSize().Width), s.Grow(1), s.MinHeight(0),
 					s.Padding(0, 0, heightHeader), s.Justify(s.Center))
 			}
 			return s.Of(s.MaxWidth(chatMaxWidth), s.NoShrink(true))

@@ -131,10 +131,10 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 			return
 		}
 		idx, exists := imageIndexes[id]
-		// item.done and completed can carry the same final image. Each final
-		// event is persisted, so skip an identical repeat, but keep previews
-		// and changed or newly completed results.
-		if exists && !partial && !images[idx].Partial && images[idx].DataURL[len(dataPrefix):] == b64 {
+		// Do not let a late preview replace a final image. item.done and
+		// completed can also carry the same final image; keep changed finals
+		// but do not persist a duplicate of the existing one.
+		if exists && !images[idx].Partial && (partial || images[idx].DataURL[len(dataPrefix):] == b64) {
 			return
 		}
 		img := modelImage{ID: id, DataURL: dataPrefix + b64, MimeType: "image/png", Partial: partial}
@@ -415,16 +415,20 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 	if content == "" && finalOutputText != "" {
 		content = finalOutputText
 	}
+	emitted := hasOutput()
+	// Previews are streamed to the UI, but never make an otherwise empty
+	// terminal response a success: no usable image was delivered.
+	finalImages := slices.DeleteFunc(images, func(image modelImage) bool { return image.Partial })
 	return &modelStreamResult{
 		responsesOutput:  nativeOutput,
 		Content:          content,
 		Reasoning:        reasoning.String(),
 		ReasoningPresent: len(reasoningItems) > 0,
 		ToolCalls:        toolCalls,
-		Images:           images,
+		Images:           finalImages,
 		Usage:            usage,
 		StopReason:       stopReason,
-	}, hasOutput(), nil
+	}, emitted, nil
 }
 
 // Interleave refusals only when the terminal text parts match the SDK

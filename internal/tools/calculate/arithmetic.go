@@ -3,8 +3,10 @@ package calculate
 
 import (
 	"errors"
+	"math"
 	"math/big"
 	"reflect"
+	"strconv"
 
 	"github.com/expr-lang/expr/ast"
 	"github.com/expr-lang/expr/builtin"
@@ -28,6 +30,8 @@ func (checkedArithmeticPatcher) Visit(node *ast.Node) {
 		switch n.Name {
 		case "abs":
 			ast.Patch(node, &ast.CallNode{Callee: &ast.IdentifierNode{Value: "__ally_abs"}, Arguments: n.Arguments})
+		case "int":
+			ast.Patch(node, &ast.CallNode{Callee: &ast.IdentifierNode{Value: "__ally_int"}, Arguments: n.Arguments})
 		case "sum":
 			if len(n.Arguments) < 1 || len(n.Arguments) > 2 {
 				return // Let the expression checker report invalid arguments.
@@ -90,6 +94,38 @@ func checkedAbs(args ...any) (any, error) {
 		return checkedArithmetic("-", 0, args[0])
 	}
 	return builtin.Abs(args[0]), nil
+}
+
+func checkedInt(args ...any) (any, error) {
+	if len(args) != 1 {
+		return nil, errors.New("int expects one argument")
+	}
+	switch value := args[0].(type) {
+	case float64:
+		return checkedFloatToInt(value)
+	case float32:
+		return checkedFloatToInt(float64(value))
+	default:
+		if n := exactInteger(value); n != nil {
+			if !n.IsInt64() || int64(int(n.Int64())) != n.Int64() {
+				return nil, errors.New("integer conversion out of range")
+			}
+			return int(n.Int64()), nil
+		}
+		return builtin.Int(value), nil
+	}
+}
+
+func checkedFloatToInt(value float64) (int, error) {
+	value = math.Trunc(value)
+	// The upper bound is exclusive. Converting MaxInt to float64 on a
+	// 64-bit host rounds to that bound, so comparing to <= float64(MaxInt)
+	// would accept a number int cannot represent. NaN fails both comparisons.
+	limit := math.Ldexp(1, strconv.IntSize-1)
+	if !(value >= -limit && value < limit) {
+		return 0, errors.New("integer conversion out of range")
+	}
+	return int(value), nil
 }
 
 func exactInteger(value any) *big.Int {

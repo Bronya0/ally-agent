@@ -227,3 +227,68 @@ func TestNormalizeRecentModelsAcrossUpgrade(t *testing.T) {
 		}
 	}
 }
+
+func TestChatModelEditorRetainsKeyAndHeaderDrafts(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	a.editModel(-1)
+	a.modelForm.Open.Set(true)
+	tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.chatModelDialog() }, 1000, 860)
+	t.Cleanup(tt.Close)
+	clickModelControl(t, tt, "API Key 1")
+	tt.Type("first-fixture")
+	clickModelControl(t, tt, "＋ 添加 Key")
+	clickModelControl(t, tt, "API Key 2")
+	tt.Type("second-fixture")
+	if !slices.Equal(a.modelKeys, []string{"first-fixture", "second-fixture"}) {
+		t.Fatal("adding a key changed the existing draft")
+	}
+	clickModelControl(t, tt, "移除密钥")
+	if !slices.Equal(a.modelKeys, []string{"second-fixture"}) {
+		t.Fatal("removing the first key did not preserve the other")
+	}
+	clickModelControl(t, tt, "API Key 1")
+	tt.Type("-edited")
+	if !slices.Equal(a.modelKeys, []string{"second-fixture-edited"}) {
+		t.Fatal("the remaining key input did not rebind after removal")
+	}
+	key, ok := tt.Find("API Key 1")
+	if !ok {
+		t.Fatal("missing remaining key input")
+	}
+	tt.Scroll(key.Center(), 0, 500)
+	clickModelControl(t, tt, "高级设置")
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused(locales.Text("自定义请求头")) {
+		field, _ := tt.AccessByRole(ui.RoleTextField, locales.Text("自定义请求头"))
+		t.Fatalf("the expanded header editor is not reachable from the disclosure: %+v", field)
+	}
+	const headers = `{"X-Test": "sample"}`
+	tt.Type(headers)
+	if a.modelHeaders != headers || !a.modelForm.AdvancedOpen {
+		t.Fatal("advanced header editing did not update the chat model draft")
+	}
+	clickModelControl(t, tt, "取消")
+	if a.modelForm.Open.Peek() || len(a.config.Models) != 0 {
+		t.Fatal("cancelling the editor changed the configured models")
+	}
+}
+
+func TestImageModelProtocolSelectionKeepsPresetEndpoints(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	a.ensureImageModels()
+	state := a.imageModels
+	state.openForm(-1)
+	tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.imageModelDialog() }, 1000, 860)
+	t.Cleanup(tt.Close)
+	for _, choice := range []struct{ label, protocol, base string }{
+		{"xAI Images", "xai-images", "https://api.x.ai/v1"},
+		{"MiniMax Images", "minimax-images", "https://api.minimax.io/v1"},
+		{"OpenAI Images", "openai-images", "https://api.openai.com/v1"},
+	} {
+		clickModelRole(t, tt, ui.RolePopUpButton, "生图协议")
+		clickModelControl(t, tt, choice.label)
+		if state.draft.Protocol != choice.protocol || state.draft.BaseURL != choice.base {
+			t.Fatalf("%s selected %q with base %q", choice.label, state.draft.Protocol, state.draft.BaseURL)
+		}
+	}
+}

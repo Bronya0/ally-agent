@@ -40,8 +40,7 @@ func (a *App) WorkspaceOpeningSuggestions(ctx context.Context, workspace string)
 	byPreview := make(map[string][]*SessionIndexEntry)
 	for i := range entries {
 		e := &entries[i]
-		if e.HasSnapshot && filepath.Clean(e.Workspace) == workspace &&
-			!strings.HasPrefix(e.ID, "scheduled:") && eligibleOpeningText(e.FirstPrompt) {
+		if eligibleOpeningSession(e, workspace) {
 			byPreview[e.FirstPrompt] = append(byPreview[e.FirstPrompt], e)
 		}
 	}
@@ -97,6 +96,11 @@ func (a *App) WorkspaceOpeningSuggestions(ctx context.Context, workspace string)
 		return nil
 	}
 	return result
+}
+
+func eligibleOpeningSession(e *SessionIndexEntry, workspace string) bool {
+	return e.HasSnapshot && filepath.Clean(e.Workspace) == workspace &&
+		!strings.HasPrefix(e.ID, "scheduled:") && eligibleOpeningText(e.FirstPrompt)
 }
 
 func eligibleOpeningText(text string) bool {

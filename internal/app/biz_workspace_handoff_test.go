@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -169,6 +171,142 @@ func TestWorkspaceHandoffLatestPair(t *testing.T) {
 	}
 	if seen != 1 {
 		t.Fatalf("a restarted session sent its handoff %d times, want 1", seen)
+	}
+}
+
+func TestWorkspaceHandoffWindowsCaseSpelling(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("requires Windows case-insensitive path lookup")
+	}
+	for _, mode := range []string{"alternate spelling", "obsolete alternate marker", "canonical marker wins", "disabled clears both", "disable then alternate spelling"} {
+		t.Run(mode, func(t *testing.T) {
+			a := newIsolatedChatTestApp(t)
+			cfg, run := handoffTestRunner(t, a)
+			root := filepath.Join(cfg.Workspace, "CaseWorkspace")
+			if err := os.Mkdir(root, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			root, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			alias := filepath.Join(filepath.Dir(root), "caseworkspace")
+			originalInfo, err := os.Stat(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			aliasInfo, err := os.Stat(alias)
+			if errors.Is(err, os.ErrNotExist) || (err == nil && !os.SameFile(originalInfo, aliasInfo)) {
+				t.Skip("test temp directory does not resolve case-only spellings to the same directory")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			cfg.Workspace = root
+			const question, answer = "prior workspace question", "prior workspace reply"
+			run(a, cfg, ChatRequest{SessionID: "source", Message: question}, handoffTestResult{answer, "stop"})
+			cfg.Workspace = alias
+			markerDir := filepath.Join(a.sessionsDir, "handoff")
+			canonical := filepath.Join(markerDir, workspaceHandoffDigest(root)+".json")
+			legacy := filepath.Join(markerDir, workspaceHandoffDigest(alias)+".json")
+			if mode != "alternate spelling" {
+				data, err := os.ReadFile(canonical)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(legacy, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch mode {
+			case "obsolete alternate marker":
+				if err := os.Remove(canonical); err != nil {
+					t.Fatal(err)
+				}
+			case "canonical marker wins":
+				if err := writeWorkspaceHandoffMarker(canonical, workspaceHandoffMarker{RunID: "pending", SessionID: "newer-source"}); err != nil {
+					t.Fatal(err)
+				}
+			case "disable then alternate spelling":
+				cfg.Workspace = root
+				fallthrough
+			case "disabled clears both":
+				cfg.DisabledContext = append(cfg.DisabledContext, workspaceHandoffContext)
+			}
+
+			wire := run(a, cfg, ChatRequest{SessionID: "destination", Message: "new question"}, handoffTestResult{"new reply", "stop"})
+			switch mode {
+			case "alternate spelling":
+				if len(wire) < 2 || !strings.Contains(wire[len(wire)-2].Content, question) || !strings.Contains(wire[len(wire)-2].Content, answer) {
+					t.Fatal("destination did not receive the prior conversation from the same workspace")
+				}
+			case "obsolete alternate marker", "canonical marker wins", "disabled clears both", "disable then alternate spelling":
+				assertNoHandoffText(t, wire, question, answer)
+			}
+			markerSession := "destination"
+			if mode == "disable then alternate spelling" {
+				cfg.Workspace = alias
+				cfg.DisabledContext = cfg.DisabledContext[:len(cfg.DisabledContext)-1]
+				markerSession = "reenabled"
+				wire := run(a, cfg, ChatRequest{SessionID: markerSession, Message: "question after re-enabling"}, handoffTestResult{"another reply", "stop"})
+				assertNoHandoffText(t, wire, question, answer)
+			}
+			if _, err := os.Stat(legacy); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("legacy marker was not removed: %v", err)
+			}
+			marker := readWorkspaceHandoffMarker(canonical)
+			if mode == "disabled clears both" {
+				if _, err := os.Stat(canonical); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("disabling handoff did not remove the canonical marker: %v", err)
+				}
+			} else if marker.SessionID != markerSession || marker.FinishedAt <= 0 {
+				t.Fatalf("destination did not complete the canonical marker: %+v", marker)
+			}
+			if mode == "alternate spelling" {
+				cfg.Workspace = root
+				if bd := a.GetContextBreakdown("destination", root); bd.WorkspaceHandoff == 0 {
+					t.Fatal("preview lost the captured handoff for the same workspace")
+				}
+				wire := run(a, cfg, ChatRequest{SessionID: "destination", Message: "follow-up"}, handoffTestResult{"follow-up reply", "stop"})
+				if len(wire) < 2 || !strings.Contains(wire[1].Content, question) || !strings.Contains(wire[1].Content, answer) {
+					t.Fatal("continuing with the original spelling lost the captured handoff")
+				}
+			}
+		})
+	}
+}
+
+func TestWorkspaceHandoffDistinguishesCaseSensitiveDirectories(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	cfg, run := handoffTestRunner(t, a)
+	other := cfg.Clone()
+	cfg.Workspace, other.Workspace = filepath.Join(cfg.Workspace, "CaseWorkspace"), filepath.Join(cfg.Workspace, "caseworkspace")
+	if err := os.Mkdir(cfg.Workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(other.Workspace, 0o700); errors.Is(err, os.ErrExist) {
+		t.Skip("test temp directory is not case sensitive")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	const question, answer = "other workspace question", "other workspace reply"
+	run(a, cfg, ChatRequest{SessionID: "source", Message: question}, handoffTestResult{answer, "stop"})
+	recipient := ChatRequest{SessionID: "recipient", Message: "new question in original workspace"}
+	wire := run(a, cfg, recipient, handoffTestResult{"new reply", "stop"})
+	if len(wire) < 2 || !strings.Contains(wire[len(wire)-2].Content, question) {
+		t.Fatal("original workspace did not capture the handoff")
+	}
+	wire = run(a, other, ChatRequest{SessionID: "destination", Message: "new question"}, handoffTestResult{"new reply", "stop"})
+	assertNoHandoffText(t, wire, question, answer)
+	if bd := a.GetContextBreakdown(recipient.SessionID, other.Workspace); bd.WorkspaceHandoff != 0 {
+		t.Fatalf("preview reused the handoff from the distinct workspace: %d tokens", bd.WorkspaceHandoff)
+	}
+	recipient.Message = "follow-up in distinct workspace"
+	wire = run(a, other, recipient, handoffTestResult{"follow-up reply", "stop"})
+	assertNoHandoffText(t, wire, question, answer)
+	if _, err := os.Stat(a.sessionHandoffPath(recipient.SessionID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("continuing in a separate workspace kept the old handoff: %v", err)
 	}
 }
 

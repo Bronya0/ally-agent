@@ -411,7 +411,7 @@ func (a *desktop) fileTree() {
 			expanded, chosen := a.expandedFiles(), a.selectedFileValue()
 			tree := ui.Tree(a.fileIndex.roots, func(path string) string { return path }, a.fileTreeKids, func(path string, row ui.TreeRow) { a.fileTreeRow(path, row, p) }).
 				Expanded(expanded).Select(chosen).RowHeight(23).Prefix(func(ui.TreeRow) {}).
-				RowLabel(func(path string) string { return a.fileIndex.nodes[path].name }).OnActivate(a.activateFileRow).
+				RowLabel(func(path string) string { return a.fileIndex.nodes[path].name }).OnActivate(func(path string) { a.activateFileRow(services, path) }).
 				Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Label(locales.Text("工作区文件列表"))
 			// Configure the native selection itself; a child painted over the
 			// default accent arrives too late on the frame that takes focus.
@@ -432,15 +432,7 @@ func (a *desktop) fileTree() {
 			})
 		})
 		uikit.ContextMenu(area, func(m *ui.Menu) {
-			m.Item(locales.Text("新建文件")).OnClick(func() {
-				a.openFilePrompt(false, "")
-			})
-			m.Item(locales.Text("新建目录")).OnClick(func() {
-				a.openFilePrompt(true, "")
-			})
-			m.Item(locales.Text("打开目录")).OnClick(func() {
-				a.openInManager("")
-			})
+			a.explorerFolderActions(m, "", true)
 			m.Item(locales.Text("复制绝对路径")).OnClick(func() {
 				if t := a.current(); t != nil && t.Workspace != "" {
 					full, err := filepath.Abs(t.Workspace)
@@ -535,21 +527,11 @@ type explorerIndex struct {
 // way: Outline shows one for every item whose children are not nil.
 var emptyFileKids = []string{}
 
-// syncFileRowChoice puts the tree's chosen row on the file the editor shows,
-// so the row a shortcut or Enter acts on is the file being read. A row the user
-// moved to with the keys stays there until another file opens, and a file
-// inside a collapsed directory is looked for again once the rows change.
-func (a *desktop) syncFileRowChoice() {
-	if file := a.activeFile(); file != nil {
-		a.selectedFileValue().Set(normalizeExplorerPath(file.Path))
-	}
-}
-
 func (a *desktop) fileChosenPath() string { return a.selectedFileValue().Get() }
 
 // activateFileRow does what a click on a row does: a file opens, a directory
 // expands or collapses.
-func (a *desktop) activateFileRow(path string) {
+func (a *desktop) activateFileRow(services *ui.Context, path string) {
 	node, ok := a.fileIndex.nodes[path]
 	if !ok {
 		return
@@ -558,7 +540,7 @@ func (a *desktop) activateFileRow(path string) {
 		a.toggleFolder(path)
 		return
 	}
-	a.openFile(node.entry.Path)
+	a.openFile(node.entry.Path, workspaceFileLoadOptions{preferHTMLPreview: true, post: services.Post})
 }
 
 // copyFileChosen copies the file the tree is on, or the file the editor shows
@@ -725,25 +707,15 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 	// the tree before opening; keyboard navigation continues from that row.
 	row.OnClick(func() {
 		a.selectedFileValue().Set(path)
-		a.activateFileRow(path)
+		a.activateFileRow(services, path)
 	})
 	// The shared menu keeps row-specific actions ahead of the viewport's.
 	uikit.ContextMenu(row, func(m *ui.Menu) {
-		if entry.Dir {
-			m.Item(locales.Text("新建文件")).OnClick(func() {
-				a.openFilePrompt(false, path)
-			})
-			m.Item(locales.Text("新建目录")).OnClick(func() {
-				a.openFilePrompt(true, path)
-			})
+		target := path
+		if !entry.Dir {
+			target = fileParent(path)
 		}
-		m.Item(locales.Text("打开目录")).OnClick(func() {
-			if entry.Dir {
-				a.openInManager(path)
-			} else {
-				a.openInManager(fileParent(path))
-			}
-		})
+		a.explorerFolderActions(m, target, entry.Dir)
 		m.Separator()
 		copyLabel := locales.Text("复制文件")
 		if entry.Dir {
@@ -753,13 +725,7 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 		if !entry.Symlink {
 			m.Item(locales.Text("剪切")).OnClick(func() { a.cutExplorerFile(services, path) })
 		}
-		m.Item(locales.Text("粘贴文件")).OnClick(func() {
-			target := path
-			if !entry.Dir {
-				target = fileParent(path)
-			}
-			a.pasteFiles(services, target)
-		})
+		m.Item(locales.Text("粘贴文件")).OnClick(func() { a.pasteFiles(services, target) })
 		m.Separator()
 		m.Item(locales.Text("复制相对路径")).OnClick(func() {
 			services.WriteClipboard(path)
@@ -788,6 +754,15 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 			})
 		}
 	})
+}
+
+// Both the tree's blank area and directory rows expose these folder actions.
+func (a *desktop) explorerFolderActions(m *ui.Menu, path string, canCreate bool) {
+	if canCreate {
+		m.Item(locales.Text("新建文件")).OnClick(func() { a.openFilePrompt(false, path) })
+		m.Item(locales.Text("新建目录")).OnClick(func() { a.openFilePrompt(true, path) })
+	}
+	m.Item(locales.Text("打开目录")).OnClick(func() { a.openInManager(path) })
 }
 
 func (a *desktop) openInManager(path string) {

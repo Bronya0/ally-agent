@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	toolshared "ally-dev/internal/tools/shared"
@@ -692,31 +693,33 @@ func TestAgentDelegateSemaphoreRespectsCancelledContext(t *testing.T) {
 }
 
 func TestRunStreamDeltaEmitterBatchesRapidDeltas(t *testing.T) {
-	type event struct {
-		name    string
-		content string
-	}
-	events := []event{}
-	emitter := newRunStreamDeltaEmitter("run-1", "session-1", func(name string, payload map[string]any) {
-		events = append(events, event{name: name, content: payload["content"].(string)})
+	synctest.Test(t, func(t *testing.T) {
+		type event struct {
+			name    string
+			content string
+		}
+		events := []event{}
+		emitter := newRunStreamDeltaEmitter("run-1", "session-1", func(name string, payload map[string]any) {
+			events = append(events, event{name: name, content: payload["content"].(string)})
+		})
+
+		emitter.addContent("你")
+		emitter.addContent("好")
+		if len(events) != 1 {
+			t.Fatalf("expected first delta to emit immediately and second to buffer, got %#v", events)
+		}
+		if events[0].name != runStreamEvent || events[0].content != "你" {
+			t.Fatalf("unexpected first event: %#v", events[0])
+		}
+
+		emitter.flush()
+		if len(events) != 2 {
+			t.Fatalf("expected flush to emit buffered delta, got %#v", events)
+		}
+		if events[1].name != runStreamEvent || events[1].content != "好" {
+			t.Fatalf("unexpected flushed event: %#v", events[1])
+		}
 	})
-
-	emitter.addContent("你")
-	emitter.addContent("好")
-	if len(events) != 1 {
-		t.Fatalf("expected first delta to emit immediately and second to buffer, got %#v", events)
-	}
-	if events[0].name != runStreamEvent || events[0].content != "你" {
-		t.Fatalf("unexpected first event: %#v", events[0])
-	}
-
-	emitter.flush()
-	if len(events) != 2 {
-		t.Fatalf("expected flush to emit buffered delta, got %#v", events)
-	}
-	if events[1].name != runStreamEvent || events[1].content != "好" {
-		t.Fatalf("unexpected flushed event: %#v", events[1])
-	}
 }
 
 // TestRunStreamDeltaEmitterMergesReasoningAndContent verifies the streaming
@@ -724,51 +727,53 @@ func TestRunStreamDeltaEmitterBatchesRapidDeltas(t *testing.T) {
 // and a later event can still carry both fields in a single IPC (halving the
 // event count versus separate run:reasoning + run:delta emissions).
 func TestRunStreamDeltaEmitterMergesReasoningAndContent(t *testing.T) {
-	type captured struct {
-		name      string
-		reasonLen int
-		content   string
-		hasBoth   bool
-	}
-	var got []captured
-	emitter := newRunStreamDeltaEmitter("run-1", "session-1", func(name string, payload map[string]any) {
-		c := captured{name: name}
-		if v, ok := payload["reasoningLen"].(int); ok {
-			c.reasonLen = v
+	synctest.Test(t, func(t *testing.T) {
+		type captured struct {
+			name      string
+			reasonLen int
+			content   string
+			hasBoth   bool
 		}
-		if v, ok := payload["content"].(string); ok {
-			c.content = v
+		var got []captured
+		emitter := newRunStreamDeltaEmitter("run-1", "session-1", func(name string, payload map[string]any) {
+			c := captured{name: name}
+			if v, ok := payload["reasoningLen"].(int); ok {
+				c.reasonLen = v
+			}
+			if v, ok := payload["content"].(string); ok {
+				c.content = v
+			}
+			c.hasBoth = c.reasonLen > 0 && c.content != ""
+			got = append(got, c)
+		})
+
+		// The first delta of each part emits immediately (its own window starts
+		// empty); later deltas stay buffered inside their own window.
+		emitter.addReasoning("think")
+		emitter.addContent("a")
+		emitter.addReasoning("more")
+		emitter.addContent("b")
+		emitter.flush()
+
+		if len(got) != 3 {
+			t.Fatalf("expected 3 events (thinking, content, merged flush), got %d: %#v", len(got), got)
 		}
-		c.hasBoth = c.reasonLen > 0 && c.content != ""
-		got = append(got, c)
+		if got[0].content != "" || got[0].reasonLen != len("think") {
+			t.Fatalf("expected the first event to carry thinking only, got %#v", got[0])
+		}
+		if got[1].content != "a" || got[1].reasonLen != 0 {
+			t.Fatalf("expected the second event to carry content only, got %#v", got[1])
+		}
+		if !got[2].hasBoth {
+			t.Fatalf("expected the flush to merge reasoning+content in one event, got %#v", got[2])
+		}
+		if got[2].name != runStreamEvent {
+			t.Fatalf("expected merged event name %q, got %q", runStreamEvent, got[2].name)
+		}
+		if got[2].reasonLen != len("more") || got[2].content != "b" {
+			t.Fatalf("unexpected merged payload: %#v", got[2])
+		}
 	})
-
-	// The first delta of each part emits immediately (its own window starts
-	// empty); later deltas stay buffered inside their own window.
-	emitter.addReasoning("think")
-	emitter.addContent("a")
-	emitter.addReasoning("more")
-	emitter.addContent("b")
-	emitter.flush()
-
-	if len(got) != 3 {
-		t.Fatalf("expected 3 events (thinking, content, merged flush), got %d: %#v", len(got), got)
-	}
-	if got[0].content != "" || got[0].reasonLen != len("think") {
-		t.Fatalf("expected the first event to carry thinking only, got %#v", got[0])
-	}
-	if got[1].content != "a" || got[1].reasonLen != 0 {
-		t.Fatalf("expected the second event to carry content only, got %#v", got[1])
-	}
-	if !got[2].hasBoth {
-		t.Fatalf("expected the flush to merge reasoning+content in one event, got %#v", got[2])
-	}
-	if got[2].name != runStreamEvent {
-		t.Fatalf("expected merged event name %q, got %q", runStreamEvent, got[2].name)
-	}
-	if got[2].reasonLen != len("more") || got[2].content != "b" {
-		t.Fatalf("unexpected merged payload: %#v", got[2])
-	}
 }
 
 func TestToolCallProgressTrackerEmitsStreamingUpdates(t *testing.T) {

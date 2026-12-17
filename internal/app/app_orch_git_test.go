@@ -15,6 +15,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"ally-dev/internal/tools/git"
 )
 
 func TestParseGitStatusV2(t *testing.T) {
@@ -67,6 +69,40 @@ func TestParseGitStatusV2(t *testing.T) {
 				t.Fatalf("parseGitStatusV2 = %#v, want %#v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestGitStatusPriorityAcrossPorcelainVersions(t *testing.T) {
+	for _, tc := range []struct {
+		xy, v1Status             string
+		added, deleted, modified int
+	}{
+		{"AD", "added", 1, 0, 0},
+		{"RD", "deleted", 0, 1, 0},
+		{"RC", "renamed", 0, 0, 1},
+		{"C.", "copied", 0, 0, 1},
+		{".T", "modified", 0, 0, 1},
+		{"UU", "modified", 0, 0, 1},
+		{".M", "modified", 0, 0, 1},
+		{"..", "modified", 0, 0, 0},
+	} {
+		// -z adds a source path only for rename/copy entries; paths are
+		// otherwise irrelevant to the priority test.
+		tail, prefix := " target.txt\x00", "1 "
+		if strings.ContainsAny(tc.xy, "RC") {
+			tail += "source.txt\x00"
+			prefix = "2 "
+		} else if tc.xy == "UU" {
+			prefix = "u "
+		}
+		rows := git.ParseStatusZ(strings.ReplaceAll(tc.xy, ".", " ") + tail)
+		if len(rows) != 1 || rows[0].Status != tc.v1Status {
+			t.Errorf("v1 %s: got %+v, want %s", tc.xy, rows, tc.v1Status)
+		}
+		v2 := parseGitStatusV2(prefix + tc.xy + tail)
+		if v2.Added != tc.added || v2.Deleted != tc.deleted || v2.Modified != tc.modified {
+			t.Errorf("v2 %s: got %+v, want +%d/-%d/~%d", tc.xy, v2, tc.added, tc.deleted, tc.modified)
+		}
 	}
 }
 

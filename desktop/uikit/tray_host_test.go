@@ -3,6 +3,7 @@ package uikit
 import (
 	"bytes"
 	"image/png"
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -113,5 +114,35 @@ func TestStalePopupCannotCloseReplacement(t *testing.T) {
 	tray.CloseMenu()
 	if tray.popup != nil || current.open {
 		t.Fatal("closing did not clear popup")
+	}
+}
+
+func TestOpenTrayMenuRefreshKeepsRowsAndActionsTogether(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		t.Skip("Linux uses the system tray menu rather than the native-UI flyout")
+	}
+	host := &TrayHost{options: TrayOptions{MenuLabel: "Tray"}}
+	var chosen string
+	set := func(label string) {
+		t.Helper()
+		if err := host.SetItems([]TrayItem{{Key: "same-key", Label: label, OnClick: func() { chosen = label }}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("Original action")
+	open := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		host.popupMenu(open, func(action func()) { action() })
+	}, 300, 180)
+	t.Cleanup(tt.Close)
+	// While a popup is already mounted, the same stable row key may now
+	// represent a different value. Its label and handler must agree.
+	set("Replacement action")
+	tt.Frame()
+	if err := tt.Click("Replacement action"); err != nil {
+		t.Fatalf("open tray did not show the updated action: %v", err)
+	}
+	if chosen != "Replacement action" {
+		t.Fatalf("clicked updated action, ran %q instead", chosen)
 	}
 }

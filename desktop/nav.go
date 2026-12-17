@@ -13,6 +13,7 @@ func (a *desktop) changePage(page string) {
 	if !a.ready {
 		return
 	}
+	a.beginSessionNavigation()
 	if page != "chat" {
 		if a.page == "chat" {
 			// Leaving a search forgets the tree owner. A different workspace
@@ -108,4 +109,16 @@ func waitConfigWrite(previous chan struct{}) {
 	if previous != nil {
 		<-previous
 	}
+}
+
+// A saved session loads off the UI thread. Later navigation takes ownership of
+// the visible page, even if it selects the tab that was already active.
+func (a *desktop) beginSessionNavigation() uint64 {
+	a.sessionNavigationSequence++
+	a.pendingSessionOpenID = ""
+	return a.sessionNavigationSequence
+}
+
+func (a *desktop) ownsSessionNavigation(sequence uint64) bool {
+	return !a.closing && !a.quitReady && a.sessionNavigationSequence == sequence
 }

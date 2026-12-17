@@ -193,3 +193,24 @@ func TestBuildVoiceHotkey(t *testing.T) {
 		t.Fatal("plain-key chord must be rejected without a modifier")
 	}
 }
+
+func TestVoiceStopCannotReuseRecorderAfterMicrophoneSwitch(t *testing.T) {
+	a := &desktop{ready: true, page: "chat", voiceHotkeyCapturing: true}
+	a.prefs.VoiceInputEnabled = true
+	a.prefs.VoiceInputDeviceID = "mic-a"
+	recorder := &voiceRecorderReuseStub{reusable: true}
+	stopRevision := a.voiceInput.recorderRevision
+
+	a.prefs.VoiceInputDeviceID = "mic-b"
+	a.resetVoiceInputDeviceSession()
+	if a.reuseStoppedVoiceRecorder(recorder, stopRevision) || a.voiceInput.prepared != nil || a.voiceInput.recordable.Load() {
+		t.Fatal("a completed recording reinstalled the old microphone after a device switch")
+	}
+
+	newRecorder := &voiceRecorderReuseStub{reusable: true}
+	a.voiceInput.busy = true
+	a.finishVoiceRecorderStop(newRecorder, a.voiceInput.recorderRevision)
+	if a.voiceInput.busy || a.voiceInput.prepared != newRecorder || a.voiceInput.preparedDeviceID != "mic-b" || !a.voiceInput.recordable.Load() {
+		t.Fatal("a stop on the current device did not make its recorder reusable again")
+	}
+}

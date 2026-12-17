@@ -116,8 +116,9 @@ func (a *desktop) setExplorerOpen(open bool) {
 // Called only after a current load completes on the UI thread. A tool can be
 // clicked before its file is created or after deletion; neither case replaces
 // the existing editor with an empty or broken preview.
-func (a *desktop) handleFileLoadError(root, path string, kind workspaceFileKind, err error, group int, infoGeneration uint64) {
-	if kind.hasMediaPlayer() {
+func (a *desktop) handleFileLoadError(root, path string, kind workspaceFileKind, err error, group int, infoGeneration uint64, intent *editorOpenIntent) {
+	stale := intent != nil && intent.stale(a.editorState(root).Groups[group])
+	if kind.hasMediaPlayer() && !stale {
 		if media := a.mediaPlayback[workspaceKey(root)]; media != nil && media.autoplay {
 			media.stopPlayback()
 		}
@@ -127,16 +128,17 @@ func (a *desktop) handleFileLoadError(root, path string, kind workspaceFileKind,
 		return
 	}
 	if kind.hasWebViewPreview() {
-		failed := &workspaceFile{Path: path, PreviewError: err.Error(), Editor: emptyFileEditor(), loadFailed: true}
+		failed := &workspaceFile{Path: path, PreviewError: err.Error(), Editor: emptyFileEditor(), loadFailed: true,
+			MarkupPreview: intent.previewMarkupByDefault(kind)}
 		a.editorDocuments(root)[editorDocumentKey(path)] = failed
-		a.openLoadedEditorDocument(root, path, group)
+		a.openLoadedEditorDocument(root, path, group, intent)
 		a.notifyError(locales.Text("文件预览失败：") + err.Error())
 		return
 	}
 	if note := backend.WorkspaceFilePreviewNote(err); note != "" {
 		// A late fallback must not resolve a relative path in another workspace
 		// or supersede a newer properties dialog, even after it was dismissed.
-		if t := a.current(); t == nil || filepath.Clean(t.Workspace) != filepath.Clean(root) || a.filesF.InfoGeneration != infoGeneration {
+		if t := a.current(); stale || t == nil || !sameWorkspace(t.Workspace, root) || a.filesF.InfoGeneration != infoGeneration {
 			return
 		}
 		a.openFileInfoWithNote(path, note)

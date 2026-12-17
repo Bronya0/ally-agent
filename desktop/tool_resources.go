@@ -175,23 +175,6 @@ func buildCodeSpans(text, path string, base s.Color) []ui.Span {
 
 var toolFieldLabels = map[string]string{"action": "操作", "localPath": "本地路径", "remotePath": "远端路径", "files": "文件", "dirs": "目录", "bytes": "大小", "command": "命令", "cwd": "工作目录", "pid": "PID", "schedule": "调度", "nextRunAt": "下次执行", "prompt": "任务", "host": "主机", "port": "端口", "user": "用户", "description": "说明", "id": "ID", "instruction": "任务内容", "username": "用户", "fileCount": "文件", "dirCount": "目录", "totalBytes": "大小", "target": "目标", "alias": "服务器", "riskLevel": "风险级别", "timeoutSeconds": "超时秒数", "outputBytes": "输出大小", "exitCode": "退出码", "model": "模型", "width": "宽度", "height": "高度", "error": "失败原因"}
 
-func toolFields(data map[string]any, keys []string, ink ...s.Color) {
-	for _, k := range keys {
-		valueText := resourceFieldValue(k, data)
-		if valueText == "" {
-			continue
-		}
-		label := locales.Text(toolFieldLabels[k])
-		if label == "" {
-			label = k
-		}
-		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapField), s.Align(s.Start)).Children(func() {
-			ui.Text(label+":").Style(s.Width(76), s.NoShrink(true), s.FontSize(fsTiny), s.TextColor(uikit.SecondaryInk(ink)))
-			ui.Text(valueText).Style(s.FontSize(fsSmall), s.Grow(1), s.MinWidth(0)).Selectable()
-		})
-	}
-}
-
 func (a *desktop) toolResourceCards(key, kind string, result map[string]any, open bool) {
 	collection := map[string]string{"service": "services", "scheduled_task": "tasks", "ssh_cluster": "servers"}[kind]
 	items, isList := result[collection].([]any)
@@ -313,7 +296,7 @@ var (
 var riskLevelText = map[string]string{"low": "低", "high": "高", "medium": "中"}
 
 // resourceFieldValue 把字段渲染成一行文本。schedule、nextRunAt 和字节数在这里
-// 统一转换，三类卡片和 toolFields 因此不会各写一份格式。先判字段是否存在，
+// 统一转换，三类卡片不必各写一份格式。先判字段是否存在，
 // 所以 nextRunAt 为 0 能显示成“—”，而缺失的字段什么都不画。
 func resourceFieldValue(k string, item map[string]any) string {
 	raw, exists := item[k]

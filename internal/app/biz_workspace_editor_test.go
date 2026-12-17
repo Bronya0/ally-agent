@@ -186,3 +186,54 @@ func TestWorkspaceSVGReadIsBoundedAndCancellationAware(t *testing.T) {
 		t.Fatalf("oversized SVG should stay bounded, got %v", err)
 	}
 }
+
+func TestWorkspaceEditorSaveUnchangedMixedLineEndings(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "mixed.txt")
+	original := []byte("\uFEFFfirst\r\nsecond\nthird\r")
+	if err := os.WriteFile(p, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := newWorkspaceEditorTestApp(dir)
+	snapshot, err := app.ReadWorkspaceFileAt(WorkspacePathRequest{Path: "mixed.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := &captureEventSink{}
+	app.events = events
+	result, err := app.SaveWorkspaceFile(SaveWorkspaceFileRequest{Path: "mixed.txt", Version: snapshot.Version, Content: snapshot.Content})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(p); err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("unchanged editor save rewrote bytes: %q %v", got, err)
+	}
+	if result.Version != snapshot.Version || result.Size != snapshot.Size || events.count != 0 {
+		t.Fatalf("unchanged save changed the snapshot or emitted an event: %+v, %d", result, events.count)
+	}
+}
+
+func TestWorkspaceEditorPreservesLegacyCRLineEndings(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "legacy.txt")
+	if err := os.WriteFile(p, []byte("first\rsecond\r"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := newWorkspaceEditorTestApp(dir)
+	req := WorkspacePathRequest{Path: "legacy.txt"}
+	snapshot, err := app.ReadWorkspaceFileAt(req)
+	if err != nil || snapshot.Content != "first\nsecond\n" {
+		t.Fatalf("read legacy text: %+v, %v", snapshot, err)
+	}
+	result, err := app.SaveWorkspaceFile(SaveWorkspaceFileRequest{Path: req.Path, Version: snapshot.Version, Content: "first\nSECOND\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(p); err != nil || string(got) != "first\rSECOND\r" {
+		t.Fatalf("legacy CR changed on save: %q %v", got, err)
+	}
+	next, err := app.ReadWorkspaceFileAt(req)
+	if err != nil || next.Version != result.Version || next.LineEnding != "CR" {
+		t.Fatalf("saved version did not match reopened CR text: %+v, %+v, %v", result, next, err)
+	}
+}

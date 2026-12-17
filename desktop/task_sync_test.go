@@ -166,3 +166,45 @@ func TestServiceLogFollowsUntilReaderScrollsUp(t *testing.T) {
 	appendOutput()
 	assertLatest(true)
 }
+
+func TestTaskSectionsPreserveScopeAndRowOrder(t *testing.T) {
+	root, other := t.TempDir(), t.TempDir()
+	a := &desktop{tabs: []*conversation{{Workspace: root}}}
+	localService := backend.ServiceInfo{ID: "local-service", Name: "Old service", Workspace: root, Status: "running"}
+	localTask := backend.ScheduledTask{ID: "local-task", Name: "Old task", Workspace: root, Running: true}
+	taskEvent := func(task backend.ScheduledTask) {
+		a.applyScheduledUpdate(map[string]any{"task": task})
+	}
+	a.applyServiceInfo(localService)
+	a.applyServiceInfo(backend.ServiceInfo{ID: "foreign-service", Workspace: other, Status: "stopped"})
+	taskEvent(localTask)
+	taskEvent(backend.ScheduledTask{ID: "foreign-task", Workspace: other, Running: true})
+	before := a.tasksF.data.peek()
+
+	localService.Name, localTask.Name = "Updated service", "Updated task"
+	a.applyServiceInfo(localService)
+	taskEvent(localTask)
+	after := a.tasksF.data.peek()
+	if before.services[1].Name != "Old service" || before.tasks[0].Name != "Old task" {
+		t.Fatal("publishing a new task-center snapshot modified its previous rows")
+	}
+	if len(after.services) != 2 || after.services[0].ID != "foreign-service" || after.services[1].Name != localService.Name ||
+		len(after.tasks) != 2 || after.tasks[0].Name != localTask.Name || after.tasks[1].ID != "foreign-task" {
+		t.Fatal("updating existing rows changed service prepend or scheduled append order")
+	}
+	for _, scope := range []int{0, 1} {
+		sel := taskSelection{workspace: root, scope: scope}
+		view := taskViewData{services: after.filteredServices(sel), tasks: after.filteredTasks(sel)}
+		if counts := view.counts(); counts.services != 1 || counts.scheduled != 1+scope ||
+			len(view.services) != 1+scope || len(view.tasks) != 1+scope {
+			t.Fatalf("task scope %d: wrong rows or running counts: %+v", scope, counts)
+		}
+	}
+	a.removeService(localService.ID)
+	a.removeTask(localTask.ID)
+	removed := a.tasksF.data.peek()
+	if len(after.services) != 2 || len(after.tasks) != 2 || len(removed.services) != 1 || removed.services[0].ID != "foreign-service" ||
+		len(removed.tasks) != 1 || removed.tasks[0].ID != "foreign-task" {
+		t.Fatal("removing a row affected another entry or an earlier snapshot")
+	}
+}

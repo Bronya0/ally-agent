@@ -15,7 +15,7 @@ func TestMediaToolbarTracksPlaybackWithoutReplacingPlayer(t *testing.T) {
 			root := t.TempDir()
 			a := &desktop{tabs: []*conversation{{Workspace: root}}, page: "chat", explorer: true}
 			file := &workspaceFile{Path: name, PreviewPath: name, Editor: emptyFileEditor()}
-			a.installWorkspaceFile(root, file, nil, 0)
+			a.installWorkspaceFile(root, file, nil, 0, nil)
 			key := workspacePreviewTestKey(root, name)
 			var surface workspacePreviewSurface
 			if workspaceFileKindForPath(name) == workspaceFileVideo {

@@ -72,6 +72,11 @@ func sheetNumber(raw, code string, epoch1904 bool) string {
 		}
 	}
 	mask := code[start : start+len(syntax)]
+	// An explicitly empty number section hides that value. This is different
+	// from an absent format, which displays the original number.
+	if mask == "" {
+		return ""
+	}
 	// Bracketed time units count elapsed days too. Handle them before
 	// stripping directives, or "[h]:mm" turns into a calendar month.
 	if strings.Contains(syntax, "[") && sheetElapsedToken.MatchString(syntax) {

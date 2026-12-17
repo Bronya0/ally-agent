@@ -243,15 +243,11 @@ type App struct {
 	// chat Tab) and the footer showed that Tab's stats. Guarded by mu.
 	sessionWorkspaces map[string]string
 
-	// sessionExtraRoots holds each session's currently effective extra write
-	// roots (sessionID → roots). StartChat seeds it from the request overlay and
-	// the composer panel publishes every add/remove through SetSessionExtraRoots
-	// the moment it happens; runChat reads it per tool batch. A run's cfg is a
-	// start-of-run snapshot, so without this record a root added while the run
-	// was paused (e.g. the model waiting in ask) took effect only in the next
-	// run — the fence kept refusing writes into the directory the user had just
-	// approved. Guarded by mu.
-	sessionExtraRoots map[string][]string
+	// StartChat seeds each live fence from the request, unless the composer
+	// has explicitly published a newer source of truth for that session.
+	// A live edit takes effect at the next tool batch, including during ask.
+	// Guarded by mu.
+	sessionExtraRoots map[string]liveExtraRoots
 
 	// sessionModelConfigs freezes the model-facing connection fields each
 	// session's runs actually used (sessionID → fields), written by StartChat
@@ -365,8 +361,11 @@ type App struct {
 	keyStateMu   sync.Mutex
 	keyCooldowns map[string]time.Time // endpoint\x00key → cooldown until
 
-	scheduledMu sync.Mutex
-	scheduled   *scheduledTaskManager
+	scheduledMu      sync.Mutex
+	scheduledClosing bool
+	scheduled        *scheduledTaskManager
+
+	tempWorkspaces tempWorkspaceRegistry
 
 	// stats asynchronously records LLM token usage for the stats dashboard.
 	// Its bounded non-blocking queue keeps telemetry off the chat hot path;
@@ -420,7 +419,7 @@ func newAppState(dataDir string) *App {
 		// 条目，sessionContextConfig 若只回退 a.config 会把上下文统计算到
 		// 上一个 chat Tab 的工作区上。run 路径写入后它成为内存级第一优先。
 		sessionWorkspaces:   map[string]string{},
-		sessionExtraRoots:   map[string][]string{},
+		sessionExtraRoots:   map[string]liveExtraRoots{},
 		sessionModelConfigs: map[string]sessionModelConfig{},
 		sessionRunOutcomes:  map[string]sessionRunOutcome{},
 		pendingAsks:         map[string]*pendingAsk{},
@@ -646,7 +645,7 @@ type ConfigState struct {
 	CompactTimeoutSeconds int `json:"compactTimeoutSeconds,omitempty"`
 	// MessageFontSize is the AI message body / welcome greeting font size in
 	// px. Zero means "use default" (15.5); the effective value is exposed via
-	// clampMessageFontSize and applied by the frontend as a CSS variable.
+	// applyConfigFontSizes and applied by the frontend as a CSS variable.
 	MessageFontSize float64 `json:"messageFontSize,omitempty"`
 	// CodeFontSize / ToolFontSize / SubFontSize / AuxFontSize are the UI
 	// font sizes (px) for code content, tool cards, secondary text, and
@@ -665,37 +664,6 @@ type ConfigState struct {
 	// scope because the ledger replaces a turn by its first tool-call id, and two
 	// concurrent runs can mint the same id (see reasoningReplayKey).
 	reasoningScope string
-}
-
-// clampMessageFontSize normalizes the message font size (px). Zero (field
-// absent in legacy config) falls back to the default; values outside the
-// readable range are clamped to [12, 24].
-func clampMessageFontSize(v float64) float64 {
-	if v <= 0 {
-		return defaultMessageFontSize
-	}
-	if v < 12 {
-		return 12
-	}
-	if v > 24 {
-		return 24
-	}
-	return v
-}
-
-// clampFontSize normalizes a UI font size (px): zero (field absent in legacy
-// config) falls back to def, then clamps to [min, max].
-func clampFontSize(v, def, min, max float64) float64 {
-	if v <= 0 {
-		return def
-	}
-	if v < min {
-		return min
-	}
-	if v > max {
-		return max
-	}
-	return v
 }
 
 // autoUpdateEnabled returns true unless AutoUpdate was explicitly set to false.
@@ -1729,6 +1697,7 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 		modelChanged = hasPrev && isCrossModelSwitch(prev, cfg)
 		a.sessionWorkspaces[req.SessionID] = pathutil.NormalizeWorkspacePath(cfg.Workspace)
 		a.sessionModelConfigs[req.SessionID] = sessionModelConfigFrom(cfg)
+		cfg.ExtraRoots = a.seedSessionExtraRootsLocked(req.SessionID, cfg.ExtraRoots)
 	}
 	a.sessionRunOutcomes[req.SessionID] = initial
 	a.runSessions[runID] = req.SessionID
@@ -1737,11 +1706,8 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 		delete(a.sessionMutations, req.SessionID)
 	}
 	a.mu.Unlock()
-	if req.SessionID != "" {
-		a.publishSessionExtraRoots(req.SessionID, cfg.ExtraRoots)
-		if modelChanged {
-			a.stripSessionReasoning(req.SessionID)
-		}
+	if modelChanged {
+		a.stripSessionReasoning(req.SessionID)
 	}
 
 	go a.runChat(ctx, runID, req, cfg)
@@ -2372,16 +2338,22 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	}
 	a.emit("run:start", map[string]any{"runId": runID, "sessionId": sessionID})
 
+	var attachmentErr error
 	if cfg.ImageGeneration != nil && cfg.ImageGeneration.Enabled {
-		if err := a.persistRunImageAttachments(&req, runID); err != nil {
-			end = runOutcome{kind: "error", message: err.Error()}
-			return
+		withImageRefs := req // Keep the accepted input if preparing its refs fails.
+		attachmentErr = a.persistRunImageAttachments(&withImageRefs, runID)
+		if attachmentErr == nil {
+			req = withImageRefs
 		}
 	}
 	// Keep original image parts in the run's history. Each provider request
 	// applies modality filtering without modifying that history.
 	messages = a.assembleMessages(req, cfg, a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg)))
 	a.beginHistoryTask(sessionID, messages)
+	if attachmentErr != nil {
+		end = runOutcome{kind: "error", message: attachmentErr.Error()}
+		return
+	}
 	if err := a.waitForSessionMcp(ctx, runID, sessionID); err != nil {
 		kind := "error"
 		if ctx.Err() != nil {
@@ -2545,13 +2517,15 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// of a healthy reply. Only the final failed attempt needs a copy
 			// in history: adapters return no result on a broken stream.
 			var partialReply []string
-			checkpointPartialReply := func() {
+			checkpointPartialReply := func() bool {
 				if len(partialReply) == 0 {
-					return
+					return false
 				}
 				if text := strings.Join(partialReply, ""); strings.TrimSpace(text) != "" {
 					messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: text})
+					return true
 				}
+				return false
 			}
 			// 前缀冻结核：发之前与同一泳道上一次的指纹对一次，任何"改掉了已经发出去的
 			// 那段"都会留下一条可定位的记录（见 biz_context_lock.go）。只记录，不改请求
@@ -2574,7 +2548,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// Delimit retries from earlier completed model steps. The
 			// transcript can now discard exactly this attempt's live rows.
 			a.emit("run:attempt", map[string]any{"runId": runID, "sessionId": sessionID})
-			modelResp, err = a.streamModelResponse(perfReason(retryCtx, requestTrigger), cfg, cfg.Model, wireMessages, tools, func(event modelStreamEvent) {
+			onModelEvent := func(event modelStreamEvent) {
 				if event.ContentDelta != "" {
 					partialReply = append(partialReply, event.ContentDelta)
 				}
@@ -2608,8 +2582,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 						a.emit(toolEvent.Name, toolEvent.Payload)
 					}
 				}
-			})
-			streamDeltas.flush()
+			}
+			func() {
+				defer streamDeltas.finish()
+				modelResp, err = a.streamModelResponse(perfReason(retryCtx, requestTrigger), cfg, cfg.Model, wireMessages, tools, onModelEvent)
+			}()
 			// Provider-declared terminal failures (for example finish_reason=length)
 			// are reported below with their usage intact. Only a nominally valid
 			// response with no visible output enters the transient retry path.
@@ -2691,7 +2668,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// A completed image is already a delivered provider-side result;
 			// silently retrying this turn can generate and charge for it again.
 			if completedImage || ctx.Err() != nil || !hasModelRetry(retryCtx) || !retryModelTurn(err, emittedEvents) {
-				checkpointPartialReply()
+				if checkpointPartialReply() {
+					messages = append(messages, incompleteReplyMarker())
+				}
 				// 上游模型服务的报错带来源标记，界面据此提示"这是服务方返回的错误"，
 				// 与 Ally 自身的报错区分开(见 upstreamError)。
 				end = runOutcome{kind: "error", message: err.Error()}
@@ -2742,6 +2721,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					ReasoningContent: reasoning,
 				})
 				a.recordContextAnchor(sessionID, messages, modelResp.Usage)
+				if strings.TrimSpace(content) != "" {
+					messages = append(messages, incompleteReplyMarker())
+				}
 			}
 			end = runOutcome{kind: "error", message: stopErr.Error(), extra: map[string]any{"stopReason": modelResp.StopReason}}
 			return

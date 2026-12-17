@@ -434,16 +434,16 @@ func (a *desktop) installEditorAssist(root string, file *workspaceFile, buffer *
 // installWorkspaceFile publishes a completed read after its version was checked.
 // Refresh replaces the document, not the selection: the user may have moved
 // to another tab or pane while the read was running.
-func (a *desktop) installWorkspaceFile(root string, file, expected *workspaceFile, group int) {
+func (a *desktop) installWorkspaceFile(root string, file, expected *workspaceFile, group int, intent *editorOpenIntent) {
 	docs := a.editorDocuments(root)
 	docs[editorDocumentKey(file.Path)] = file
 	if expected == nil {
-		// Start newly opened Markdown in the native reading view. A
-		// refresh uses the existing tab's explicitly selected mode below.
-		if workspaceFileKindForPath(file.Path) == workspaceFileMarkdown {
+		// Only a new open applies the default. Selecting or refreshing an
+		// existing file keeps the user's current preview or source choice.
+		if intent.previewMarkupByDefault(workspaceFileKindForPath(file.Path)) {
 			file.MarkupPreview = true
 		}
-		a.openLoadedEditorDocument(root, file.Path, group)
+		a.openLoadedEditorDocument(root, file.Path, group, intent)
 		return
 	}
 

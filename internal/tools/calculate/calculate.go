@@ -99,7 +99,8 @@ func Evaluate(req Request) (Result, error) {
 	program, err := expr.Compile(raw, expr.Env(defaultEnv), expr.MaxNodes(200),
 		expr.Patch(checkedArithmeticPatcher{}),
 		expr.Function("__ally_arithmetic", checkedArithmetic),
-		expr.Function("__ally_abs", checkedAbs))
+		expr.Function("__ally_abs", checkedAbs),
+		expr.Function("__ally_int", checkedInt))
 	if err != nil {
 		return Result{}, fmt.Errorf("invalid expression: %w", err)
 	}

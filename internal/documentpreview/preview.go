@@ -168,14 +168,21 @@ func (a *archive) streamXML(f *zip.File, visit func(xml.Token) (bool, error)) er
 	}
 	defer r.Close()
 	limited := &io.LimitedReader{R: r, N: maxXMLBytes + 1}
-	d := xml.NewDecoder(budgetReader{a, limited})
+	return walkXML(a.ctx, xml.NewDecoder(budgetReader{a, limited}), limited, func(t xml.Token, _ int) (bool, error) {
+		return visit(t)
+	})
+}
+
+// walkXML applies the same cancellation and depth limit to buffered Word
+// parts and streamed XML. A stream can also enforce its byte budget.
+func walkXML(ctx context.Context, d *xml.Decoder, limited *io.LimitedReader, visit func(xml.Token, int) (bool, error)) error {
 	depth := 0
 	for {
-		if err := a.ctx.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		t, err := d.Token()
-		if limited.N == 0 {
+		if limited != nil && limited.N == 0 {
 			return ErrLimit
 		}
 		if err == io.EOF {
@@ -193,7 +200,7 @@ func (a *archive) streamXML(f *zip.File, visit func(xml.Token) (bool, error)) er
 		case xml.EndElement:
 			depth--
 		}
-		stop, err := visit(t)
+		stop, err := visit(t, depth)
 		if err != nil {
 			return err
 		}

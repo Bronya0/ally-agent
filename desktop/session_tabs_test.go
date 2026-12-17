@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"testing"
 
 	backend "ally-dev/internal/app"
@@ -123,5 +124,81 @@ func TestClearingSavedDraftSurvivesSessionEviction(t *testing.T) {
 				t.Fatalf("reopening after eviction: draft=%q messages=%d err=%v", saved.Draft, len(saved.Messages), err)
 			}
 		})
+	}
+}
+
+func TestLateSessionOpenCannotOverrideNewerNavigation(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		navigate func(*desktop)
+		page     string
+		index    int
+	}{
+		{"workspace tab", func(a *desktop) { a.activateWorkspaceTab(1) }, "chat", 1},
+		{"existing session", func(a *desktop) { a.openSession("latest") }, "chat", 1},
+		{"same tab", func(a *desktop) { a.activateWorkspaceTab(0) }, "chat", 0},
+		{"other page", func(a *desktop) { a.changePage("plugins") }, "plugins", 0},
+		{"window closing", func(a *desktop) { a.closing = true }, "chat", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			a := &desktop{ready: true, page: "chat", tabs: []*conversation{
+				{ID: "first", Workspace: root, Draft: "keep this"},
+				{ID: "latest", Workspace: root},
+			}}
+			pending := a.beginSessionNavigation()
+			loaded := backend.SessionSnapshot{ID: "old-cold", Workspace: root}
+			tc.navigate(a)
+			// Deliver the previously queued success and failure after the
+			// user's newer action. Neither result is still entitled to publish.
+			a.finishSessionOpen(pending, loaded, nil)
+			a.finishSessionOpen(pending, backend.SessionSnapshot{}, errors.New("obsolete failure"))
+			if a.page != tc.page || a.active != tc.index || len(a.tabs) != 2 || len(a.notifications) != 0 {
+				t.Fatalf("stale completion changed state: page=%q active=%d tabs=%d notifications=%d", a.page, a.active, len(a.tabs), len(a.notifications))
+			}
+			if a.tabs[0].Draft != "keep this" {
+				t.Fatal("stale completion replaced the current draft")
+			}
+		})
+	}
+}
+
+func TestCurrentSessionOpenStillPublishes(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{ready: true, page: "chat", tabs: []*conversation{{ID: "blank", Workspace: root}}}
+	current := a.beginSessionNavigation()
+	loaded := backend.SessionSnapshot{ID: "saved", Title: "Saved session", Workspace: root, Draft: "restored draft"}
+	a.finishSessionOpen(current, loaded, nil)
+	if tab := a.current(); tab.ID != loaded.ID || tab.Draft != loaded.Draft || tab.Title != loaded.Title {
+		t.Fatalf("the current load did not restore its session: %q / %q / %q", tab.ID, tab.Title, tab.Draft)
+	}
+}
+
+func TestLateTempConversationDoesNotOverrideCurrentTab(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{ready: true, page: "chat", tabs: []*conversation{{ID: "first", Workspace: root}, {ID: "latest", Workspace: root}}}
+	pending := a.beginSessionNavigation()
+	a.activateWorkspaceTab(1)
+	a.finishTempConversation(pending, "", errors.New("obsolete creation failure"))
+	if a.current().ID != "latest" || len(a.tabs) != 2 || len(a.notifications) != 0 {
+		t.Fatal("obsolete temporary workspace intent affected the newer tab")
+	}
+}
+
+func TestDeletingOnlyThePendingSessionRetiresItsOpen(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{page: "chat", tabs: []*conversation{{ID: "blank", Workspace: root}}}
+	pending := a.beginSessionNavigation()
+	a.pendingSessionOpenID = "cold"
+	if !a.beginSessionDeletion([]string{"other"}) || !a.ownsSessionNavigation(pending) {
+		t.Fatal("deleting another session retired the pending open")
+	}
+	if !a.beginSessionDeletion([]string{"cold"}) || a.ownsSessionNavigation(pending) || a.pendingSessionOpenID != "" {
+		t.Fatal("deleting the target session did not retire its pending open")
+	}
+	a.finishSessionOpen(pending, backend.SessionSnapshot{ID: "cold", Workspace: root}, nil)
+	a.openSession("cold") // clicking a stale history row during deletion must do nothing
+	if a.current().ID != "blank" || len(a.tabs) != 1 || a.pendingSessionOpenID != "" {
+		t.Fatal("a stale or newly clicked load reopened the deleting session")
 	}
 }

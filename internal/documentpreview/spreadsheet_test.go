@@ -134,3 +134,29 @@ func TestSpreadsheetTypedBlankCellsStayEmpty(t *testing.T) {
 		t.Fatal("blank shared-string/boolean cells became missing data or false values")
 	}
 }
+
+func TestSpreadsheetRespectsExplicitlyHiddenValues(t *testing.T) {
+	parts := sheetFixture(`<worksheet><sheetData><row>
+		<c s="1"><v>0</v></c><c s="1"><v>-12</v></c><c s="1"><v>34</v></c>
+		<c s="2"><v>0</v></c><c s="2"><v>-56</v></c>
+		<c s="3"><v>98765</v></c><c s="3" t="inlineStr"><is><t>hidden-cell-text</t></is></c>
+	</row></sheetData></worksheet>`)
+	parts["xl/styles.xml"] = `<styleSheet><numFmts>
+		<numFmt numFmtId="164" formatCode="0;-0;;@"/><numFmt numFmtId="165" formatCode="0;;0"/>
+		<numFmt numFmtId="166" formatCode=";;;"/>
+	</numFmts><cellXfs><xf/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/></cellXfs></styleSheet>`
+	page, err := LoadSpreadsheetHTML(t.Context(), archiveFixture(t, ".xlsx", parts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`class="num s1"></td>`, `class="num s1">-12</td>`, `class="num s1">34</td>`, `class="num s2">0</td>`, `class="num s2"></td>`, `class="num s3"></td>`, `class="s3"></td>`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("missing preview cell %q", want)
+		}
+	}
+	for _, bad := range []string{`class="num s1">0</td>`, "-56</td>", "98765", "hidden-cell-text"} {
+		if strings.Contains(page, bad) {
+			t.Errorf("unexpected hidden value %q", bad)
+		}
+	}
+}

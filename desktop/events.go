@@ -6,7 +6,6 @@ import (
 	"ally-dev/locales"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -182,7 +181,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	case "ssh:clusters-changed":
 		a.refreshSSH()
 	case "git:changed":
-		if t := a.current(); t != nil && strings.EqualFold(str(p, "workspace"), t.Workspace) {
+		if t := a.current(); t != nil && sameWorkspace(str(p, "workspace"), t.Workspace) {
 			a.refreshGit(t)
 		}
 	case "scheduled:update", "scheduled:run_start", "scheduled:run_done", "scheduled:run_error":
@@ -698,7 +697,7 @@ func sameWorkspace(a, b string) bool {
 	if a == "" || b == "" {
 		return a == b
 	}
-	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	return workspaceKey(a) == workspaceKey(b)
 }
 
 func (a *desktop) applyServiceUpdate(p map[string]any) {
@@ -745,20 +744,16 @@ func (a *desktop) removeService(id string) {
 }
 
 func upsertServiceInfo(services []backend.ServiceInfo, service backend.ServiceInfo) []backend.ServiceInfo {
-	for i := range services {
-		if services[i].ID == service.ID {
-			services[i] = service
-			return services
-		}
+	if i := slices.IndexFunc(services, func(row backend.ServiceInfo) bool { return row.ID == service.ID }); i >= 0 {
+		services[i] = service
+		return services
 	}
 	return append([]backend.ServiceInfo{service}, services...)
 }
 
 func removeServiceInfo(services []backend.ServiceInfo, id string) []backend.ServiceInfo {
-	for i := range services {
-		if services[i].ID == id {
-			return slices.Delete(services, i, i+1)
-		}
+	if i := slices.IndexFunc(services, func(row backend.ServiceInfo) bool { return row.ID == id }); i >= 0 {
+		return slices.Delete(services, i, i+1)
 	}
 	return services
 }
@@ -805,20 +800,16 @@ func (a *desktop) removeTask(id string) {
 }
 
 func upsertScheduledTask(tasks []backend.ScheduledTask, task backend.ScheduledTask) []backend.ScheduledTask {
-	for i := range tasks {
-		if tasks[i].ID == task.ID {
-			tasks[i] = task
-			return tasks
-		}
+	if i := slices.IndexFunc(tasks, func(row backend.ScheduledTask) bool { return row.ID == task.ID }); i >= 0 {
+		tasks[i] = task
+		return tasks
 	}
 	return append(tasks, task)
 }
 
 func removeScheduledTask(tasks []backend.ScheduledTask, id string) []backend.ScheduledTask {
-	for i := range tasks {
-		if tasks[i].ID == id {
-			return slices.Delete(tasks, i, i+1)
-		}
+	if i := slices.IndexFunc(tasks, func(row backend.ScheduledTask) bool { return row.ID == id }); i >= 0 {
+		return slices.Delete(tasks, i, i+1)
 	}
 	return tasks
 }

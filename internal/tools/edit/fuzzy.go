@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"ally-dev/internal/tools/read"
 	toolerrors "ally-dev/internal/tools/shared"
 	"golang.org/x/text/unicode/norm"
 )
@@ -127,8 +128,13 @@ func fuzzyLocateInNormalized(content, normContent, oldText, newText string, chan
 		endLine = lineIndexOfOffset(normContent, repEnd-1)
 	}
 
-	origBlockStart := lineStartOffset(content, startLine)
-	origBlockEnd := lineEndOffsetInclusive(content, endLine)
+	origBlockStart := read.LineStartOffset(content, startLine)
+	endLineStart := read.LineStartOffset(content, endLine)
+	endContent := lineContentEnd(content, endLineStart)
+	origBlockEnd := endContent
+	if origBlockEnd < len(content) {
+		origBlockEnd++ // include the terminating newline
+	}
 	if origBlockStart > origBlockEnd || origBlockEnd > len(content) {
 		return normalizedMatch{}, false, nil
 	}
@@ -136,20 +142,20 @@ func fuzzyLocateInNormalized(content, normContent, oldText, newText string, chan
 	// Map the match boundaries back onto original byte offsets inside their lines so
 	// that everything outside the match keeps its original bytes.
 	startInLine, startOK := mapNormOffsetInLine(
-		content[lineStartOffset(content, startLine):lineContentEnd(content, startLine)],
-		repStart-lineStartOffset(normContent, startLine),
+		content[origBlockStart:lineContentEnd(content, origBlockStart)],
+		repStart-read.LineStartOffset(normContent, startLine),
 	)
-	origMatchStart := lineStartOffset(content, startLine) + startInLine
+	origMatchStart := origBlockStart + startInLine
 
 	origMatchEnd := origBlockEnd
 	endOK := true
 	if !endsWithNewline {
 		var endInLine int
 		endInLine, endOK = mapNormOffsetInLine(
-			content[lineStartOffset(content, endLine):lineContentEnd(content, endLine)],
-			repEnd-lineStartOffset(normContent, endLine),
+			content[endLineStart:endContent],
+			repEnd-read.LineStartOffset(normContent, endLine),
 		)
-		origMatchEnd = lineStartOffset(content, endLine) + endInLine
+		origMatchEnd = endLineStart + endInLine
 	}
 
 	if !startOK || !endOK || origMatchStart > origMatchEnd || origMatchEnd > origBlockEnd {
@@ -216,46 +222,12 @@ func lineIndexOfOffset(text string, off int) int {
 	return strings.Count(text[:off], "\n")
 }
 
-// lineStartOffset returns the byte offset of the start of the 0-based line.
-func lineStartOffset(text string, line int) int {
-	if line <= 0 {
-		return 0
-	}
-	offset := 0
-	for current := 0; current < line; current++ {
-		rel := strings.IndexByte(text[offset:], '\n')
-		if rel < 0 {
-			return len(text)
-		}
-		offset += rel + 1
-	}
-	if offset > len(text) {
-		return len(text)
-	}
-	return offset
-}
-
-// lineEndOffsetInclusive returns the byte offset just past the end of the
-// 0-based line, including its terminating newline when present.
-func lineEndOffsetInclusive(text string, line int) int {
-	start := lineStartOffset(text, line)
-	if start >= len(text) {
-		return len(text)
-	}
+// lineContentEnd excludes the newline following the given line start.
+func lineContentEnd(text string, start int) int {
 	if rel := strings.IndexByte(text[start:], '\n'); rel >= 0 {
-		return start + rel + 1
+		return start + rel
 	}
 	return len(text)
-}
-
-// lineContentEnd returns the byte offset just past the content of the 0-based
-// line, excluding its terminating newline.
-func lineContentEnd(text string, line int) int {
-	end := lineEndOffsetInclusive(text, line)
-	if end > lineStartOffset(text, line) && text[end-1] == '\n' {
-		return end - 1
-	}
-	return end
 }
 
 // mapNormOffsetInLine accepts only complete NFC segment boundaries. Whitespace
@@ -279,8 +251,8 @@ func mapNormOffsetInLine(origLine string, normOff int) (int, bool) {
 
 func originalNormalizedOffset(content, normalized string, offset int) (int, bool) {
 	line := lineIndexOfOffset(normalized, offset)
-	start := lineStartOffset(content, line)
-	inLine, ok := mapNormOffsetInLine(content[start:lineContentEnd(content, line)], offset-lineStartOffset(normalized, line))
+	start := read.LineStartOffset(content, line)
+	inLine, ok := mapNormOffsetInLine(content[start:lineContentEnd(content, start)], offset-read.LineStartOffset(normalized, line))
 	return start + inLine, ok
 }
 
@@ -289,8 +261,8 @@ func originalNormalizedOffset(content, normalized string, offset int) (int, bool
 // whitespace cannot map back to the same bytes and are refused.
 func normalizedSourceOffset(text string, offset int) (int, bool) {
 	line := lineIndexOfOffset(text, offset)
-	start := lineStartOffset(text, line)
-	original := text[start:lineContentEnd(text, line)]
+	start := read.LineStartOffset(text, line)
+	original := text[start:lineContentEnd(text, start)]
 	trimmed := strings.TrimRightFunc(original, unicode.IsSpace)
 	var iter norm.Iter
 	iter.InitString(norm.NFC, trimmed)

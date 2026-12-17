@@ -2,10 +2,13 @@
 package app
 
 import (
+	"cmp"
+	"container/heap"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -148,11 +151,7 @@ func searchWorkspaceTopLevel(ctx context.Context, root, fd string, opts workspac
 	args := append(workspaceFDArgs(opts.showHidden, opts.includeDirs), "--max-depth", "1")
 	var hits []workspaceSearchHit
 	streamTruncated, err := streamWorkspacePaths(ctx, root, fd, args, func(raw string) bool {
-		normalized := normalizeExplorerSearchPath(raw)
-		dir := strings.HasSuffix(normalized, "/")
-		if dir {
-			normalized = strings.TrimSuffix(normalized, "/")
-		}
+		normalized, dir := normalizeExplorerSearchPath(raw)
 		if normalized == "" || normalized == "." {
 			return true
 		}
@@ -186,7 +185,7 @@ func searchWorkspaceTopLevel(ctx context.Context, root, fd string, opts workspac
 type workspaceSuggestCollector struct {
 	query     workspaceSuggestQuery
 	limit     int
-	heap      *workspaceSuggestTopHeap
+	top       workspaceSuggestHeap
 	seenFiles map[string]struct{}
 	seenDirs  map[string]struct{}
 	matched   int
@@ -198,7 +197,6 @@ func newWorkspaceSuggestCollector(query workspaceSuggestQuery, limit int) *works
 	return &workspaceSuggestCollector{
 		query:     query,
 		limit:     limit,
-		heap:      newWorkspaceSuggestTopHeap(limit),
 		seenFiles: map[string]struct{}{},
 		seenDirs:  map[string]struct{}{},
 		budget:    query.matchBudget(),
@@ -224,7 +222,15 @@ func (c *workspaceSuggestCollector) push(rel string, dir bool) bool {
 		return true
 	}
 	c.matched++
-	c.heap.push(candidate)
+	// The root is the worst kept result. Replace it only for a strictly
+	// better match, keeping the same bounded top-k and tie behavior.
+	switch {
+	case len(c.top) < c.limit:
+		heap.Push(&c.top, candidate)
+	case len(c.top) > 0 && compareWorkspaceSuggestCandidates(c.top[0], candidate) > 0:
+		c.top[0] = candidate
+		heap.Fix(&c.top, 0)
+	}
 	if c.budget > 0 && c.matched >= c.budget {
 		c.truncated = true
 		return false
@@ -238,7 +244,11 @@ func (c *workspaceSuggestCollector) outcome(source string, streamTruncated bool)
 		truncated: c.truncated || streamTruncated || c.matched > c.limit,
 		source:    source,
 	}
-	for _, candidate := range c.heap.drain() {
+	ranked := slices.Clone(c.top)
+	sort.Slice(ranked, func(i, j int) bool {
+		return compareWorkspaceSuggestCandidates(ranked[i], ranked[j]) < 0
+	})
+	for _, candidate := range ranked {
 		outcome.hits = append(outcome.hits, candidate.Hit)
 	}
 	return outcome
@@ -254,11 +264,7 @@ func searchWorkspacePathFD(ctx context.Context, root, fd string, query workspace
 
 	collector := newWorkspaceSuggestCollector(query, opts.limit)
 	streamTruncated, err := streamWorkspacePaths(ctx, root, fd, args, func(raw string) bool {
-		normalized := normalizeExplorerSearchPath(raw)
-		dir := strings.HasSuffix(normalized, "/")
-		if dir {
-			normalized = strings.TrimSuffix(normalized, "/")
-		}
+		normalized, dir := normalizeExplorerSearchPath(raw)
 		if normalized == "" || normalized == "." {
 			return true
 		}
@@ -285,8 +291,8 @@ func workspaceFDCaseFoldDir(dir string) string {
 	return pattern.String()
 }
 
-func normalizeExplorerSearchPath(path string) string {
-	return strings.TrimPrefix(strings.ReplaceAll(path, "\\", "/"), "./")
+func normalizeExplorerSearchPath(path string) (string, bool) {
+	return strings.CutSuffix(strings.TrimPrefix(strings.ReplaceAll(path, "\\", "/"), "./"), "/")
 }
 
 var workspaceVCSMetadataDirs = []string{".git", ".jj", ".svn", ".hg", ".bzr"}
@@ -308,27 +314,27 @@ const (
 type workspaceSuggestQuery struct {
 	nameQuery    string
 	pathSegments []string
-	rawQuery     string
+	rawChars     []rune
 	showHidden   bool
 }
 
 func newWorkspaceSuggestQuery(raw string, showHidden bool) (workspaceSuggestQuery, bool) {
 	lower := strings.ToLower(raw)
-	q := workspaceSuggestQuery{rawQuery: raw, showHidden: showHidden || strings.HasPrefix(lower, ".")}
-	if strings.Contains(lower, "/") {
-		for _, seg := range strings.Split(lower, "/") {
-			if seg != "" {
-				q.pathSegments = append(q.pathSegments, seg)
-			}
+	q := workspaceSuggestQuery{nameQuery: lower, showHidden: showHidden || strings.HasPrefix(lower, ".")}
+	for _, ch := range raw {
+		if ch != '/' {
+			q.rawChars = append(q.rawChars, ch)
 		}
-		q.nameQuery = lower
-		if len(q.pathSegments) == 0 {
-			return q, false
-		}
+	}
+	if !strings.Contains(lower, "/") {
 		return q, true
 	}
-	q.nameQuery = lower
-	return q, true
+	for _, seg := range strings.Split(lower, "/") {
+		if seg != "" {
+			q.pathSegments = append(q.pathSegments, seg)
+		}
+	}
+	return q, len(q.pathSegments) > 0
 }
 
 func (q workspaceSuggestQuery) pathMode() bool { return len(q.pathSegments) > 0 }
@@ -368,14 +374,7 @@ func substringPositions(text, query []rune) ([]int, bool) {
 		return nil, false
 	}
 	for start := 0; start+len(query) <= len(text); start++ {
-		matched := true
-		for i, ch := range query {
-			if text[start+i] != ch {
-				matched = false
-				break
-			}
-		}
-		if matched {
+		if slices.Equal(text[start:start+len(query)], query) {
 			positions := make([]int, len(query))
 			for i := range positions {
 				positions[i] = start + i
@@ -400,32 +399,14 @@ func subsequencePositions(text, query []rune) ([]int, bool) {
 	positions := make([]int, 0, len(query))
 	idx := 0
 	for _, ch := range query {
-		found := -1
-		for i := idx; i < len(text); i++ {
-			if text[i] == ch {
-				found = i
-				break
-			}
-		}
-		if found < 0 {
+		rel := slices.Index(text[idx:], ch)
+		if rel < 0 {
 			return nil, false
 		}
-		positions = append(positions, found)
-		idx = found + 1
+		positions = append(positions, idx+rel)
+		idx += rel + 1
 	}
 	return positions, true
-}
-
-func runesHavePrefix(text, prefix []rune) bool {
-	if len(prefix) > len(text) {
-		return false
-	}
-	for i, ch := range prefix {
-		if text[i] != ch {
-			return false
-		}
-	}
-	return true
 }
 
 func matchWorkspaceSuggestName(name, queryLower string) *workspaceSuggestMatch {
@@ -433,15 +414,15 @@ func matchWorkspaceSuggestName(name, queryLower string) *workspaceSuggestMatch {
 		return nil
 	}
 	nameLower := strings.ToLower(name)
-	queryRunes := []rune(queryLower)
-	positions, ok := matchSuggestPositions([]rune(nameLower), queryRunes, strings.HasPrefix(queryLower, "."))
+	nameRunes, queryRunes := []rune(nameLower), []rune(queryLower)
+	positions, ok := matchSuggestPositions(nameRunes, queryRunes, strings.HasPrefix(queryLower, "."))
 	if !ok {
 		return nil
 	}
 	tier := 1
 	if nameLower == queryLower {
 		tier = 3
-	} else if runesHavePrefix([]rune(nameLower), queryRunes) {
+	} else if len(queryRunes) <= len(nameRunes) && slices.Equal(nameRunes[:len(queryRunes)], queryRunes) {
 		tier = 2
 	}
 	return &workspaceSuggestMatch{
@@ -538,21 +519,15 @@ func evaluateWorkspaceSuggestCandidate(relPath string, dir bool, query workspace
 	}
 	nameLen := utf8.RuneCountInString(name)
 
-	rawChars := make([]rune, 0, len(query.rawQuery))
-	for _, ch := range query.rawQuery {
-		if ch != '/' {
-			rawChars = append(rawChars, ch)
-		}
-	}
 	var matchedRunes []rune
 	if query.pathMode() {
 		matchedRunes = []rune(relPath)
 	} else {
 		matchedRunes = []rune(name)
 	}
-	exactCase := len(rawChars) == len(match.positions)
+	exactCase := len(query.rawChars) == len(match.positions)
 	if exactCase {
-		for i, ch := range rawChars {
+		for i, ch := range query.rawChars {
 			pos := match.positions[i]
 			if pos < 0 || pos >= len(matchedRunes) || matchedRunes[pos] != ch {
 				exactCase = false
@@ -583,92 +558,33 @@ func compareWorkspaceSuggestCandidates(a, b workspaceSuggestCandidate) int {
 		}
 		return 1
 	}
-	if a.depth != b.depth {
-		if a.depth < b.depth {
-			return -1
-		}
-		return 1
+	if order := cmp.Compare(a.depth, b.depth); order != 0 {
+		return order
 	}
-	if a.nameLen != b.nameLen {
-		if a.nameLen < b.nameLen {
-			return -1
-		}
-		return 1
+	if order := cmp.Compare(a.nameLen, b.nameLen); order != 0 {
+		return order
 	}
-	if a.span != b.span {
-		if a.span < b.span {
-			return -1
-		}
-		return 1
+	if order := cmp.Compare(a.span, b.span); order != 0 {
+		return order
 	}
 	return strings.Compare(a.Hit.Path, b.Hit.Path)
 }
 
-// workspaceSuggestTopHeap keeps the best cap candidates with the worst one at
-// index 0, so a better candidate replaces it in O(log cap).
-type workspaceSuggestTopHeap struct {
-	heap []workspaceSuggestCandidate
-	cap  int
-}
+// workspaceSuggestHeap orders the worst candidate first.
+type workspaceSuggestHeap []workspaceSuggestCandidate
 
-func newWorkspaceSuggestTopHeap(cap int) *workspaceSuggestTopHeap {
-	return &workspaceSuggestTopHeap{cap: cap}
+func (h workspaceSuggestHeap) Len() int { return len(h) }
+func (h workspaceSuggestHeap) Less(i, j int) bool {
+	return compareWorkspaceSuggestCandidates(h[i], h[j]) > 0
 }
-
-func (h *workspaceSuggestTopHeap) push(candidate workspaceSuggestCandidate) {
-	if h.cap <= 0 {
-		return
-	}
-	if len(h.heap) < h.cap {
-		h.heap = append(h.heap, candidate)
-		h.siftUp(len(h.heap) - 1)
-		return
-	}
-	if compareWorkspaceSuggestCandidates(h.heap[0], candidate) <= 0 {
-		return
-	}
-	h.heap[0] = candidate
-	h.siftDown(0)
-}
-
-func (h *workspaceSuggestTopHeap) siftUp(index int) {
-	i := index
-	for i > 0 {
-		parent := (i - 1) >> 1
-		if compareWorkspaceSuggestCandidates(h.heap[parent], h.heap[i]) >= 0 {
-			break
-		}
-		h.heap[parent], h.heap[i] = h.heap[i], h.heap[parent]
-		i = parent
-	}
-}
-
-func (h *workspaceSuggestTopHeap) siftDown(index int) {
-	i := index
-	for {
-		left := i*2 + 1
-		right := left + 1
-		worst := i
-		if left < len(h.heap) && compareWorkspaceSuggestCandidates(h.heap[left], h.heap[worst]) > 0 {
-			worst = left
-		}
-		if right < len(h.heap) && compareWorkspaceSuggestCandidates(h.heap[right], h.heap[worst]) > 0 {
-			worst = right
-		}
-		if worst == i {
-			break
-		}
-		h.heap[worst], h.heap[i] = h.heap[i], h.heap[worst]
-		i = worst
-	}
-}
-
-func (h *workspaceSuggestTopHeap) drain() []workspaceSuggestCandidate {
-	out := append([]workspaceSuggestCandidate(nil), h.heap...)
-	sort.Slice(out, func(i, j int) bool {
-		return compareWorkspaceSuggestCandidates(out[i], out[j]) < 0
-	})
-	return out
+func (h workspaceSuggestHeap) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h *workspaceSuggestHeap) Push(x any)   { *h = append(*h, x.(workspaceSuggestCandidate)) }
+func (h *workspaceSuggestHeap) Pop() any {
+	last := len(*h) - 1
+	item := (*h)[last]
+	(*h)[last] = workspaceSuggestCandidate{}
+	*h = (*h)[:last]
+	return item
 }
 
 const workspaceFDRegexMeta = `.*+?^${}()|[]\`

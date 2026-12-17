@@ -67,12 +67,7 @@ type readPreviewResult struct {
 	EmptyRange            bool
 }
 
-type pendingReadItem struct {
-	path string
-	req  ReadFileRequest
-}
-
-func collectPendingBatchReads(req BatchReadRequest) ([]pendingReadItem, error) {
+func collectPendingBatchReads(req BatchReadRequest) ([]ReadFileRequest, error) {
 	pathCount := len(req.Files)
 	if pathCount == 0 {
 		return nil, errors.New("read requires at least one file in files")
@@ -87,23 +82,8 @@ func collectPendingBatchReads(req BatchReadRequest) ([]pendingReadItem, error) {
 		EndLine   int
 	}
 
-	seen := map[batchReadKey]bool{}
-	readKey := func(path string, readReq ReadFileRequest) batchReadKey {
-		return batchReadKey{
-			Path:      filepath.ToSlash(filepath.Clean(path)),
-			StartLine: readReq.StartLine,
-			EndLine:   readReq.EndLine,
-		}
-	}
-	addIfNotSeen := func(key batchReadKey) bool {
-		if seen[key] {
-			return false
-		}
-		seen[key] = true
-		return true
-	}
-
-	pending := make([]pendingReadItem, 0, pathCount)
+	seen := make(map[batchReadKey]bool, pathCount)
+	pending := make([]ReadFileRequest, 0, pathCount)
 	for _, file := range req.Files {
 		startLine, rangeErr := resolveReadStartLine(file.StartLine, file.EndLine, file.TailLines)
 		if rangeErr != nil {
@@ -113,16 +93,31 @@ func collectPendingBatchReads(req BatchReadRequest) ([]pendingReadItem, error) {
 		}
 		// The range is whatever this entry asked for: there is no request-level
 		// range to inherit (see BatchReadRequest).
-		fileReq := ReadFileRequest{
-			Path:      file.Path,
-			StartLine: startLine,
-			EndLine:   file.EndLine,
-		}
-		if addIfNotSeen(readKey(file.Path, fileReq)) {
-			pending = append(pending, pendingReadItem{path: file.Path, req: fileReq})
+		key := batchReadKey{filepath.Clean(file.Path), startLine, file.EndLine}
+		if !seen[key] {
+			seen[key] = true
+			pending = append(pending, ReadFileRequest{Path: file.Path, StartLine: startLine, EndLine: file.EndLine})
 		}
 	}
 	return pending, nil
+}
+
+// batchReadGroups shares snapshots only between requests for the same
+// lexical path. Windows directories can be case-sensitive; differently cased
+// names may refer to different files, so a cache-style case fold is unsafe.
+func batchReadGroups(pending []ReadFileRequest) [][]int {
+	var groups [][]int
+	positions := make(map[string]int, len(pending))
+	for i, p := range pending {
+		key := filepath.Clean(p.Path)
+		if index, ok := positions[key]; ok {
+			groups[index] = append(groups[index], i)
+		} else {
+			positions[key] = len(groups)
+			groups = append(groups, []int{i})
+		}
+	}
+	return groups
 }
 
 // resolveReadStartLine folds the model-facing tailLines form into the negative
@@ -157,17 +152,7 @@ func (a *App) batchReadFilesWithContext(ctx context.Context, cfg ConfigState, re
 	}
 
 	results := make([]BatchReadResultItem, len(pending))
-	var groups [][]int
-	positions := map[string]int{}
-	for i, p := range pending {
-		key := workspaceMapCacheKey(p.path)
-		if index, ok := positions[key]; ok {
-			groups[index] = append(groups[index], i)
-		} else {
-			positions[key] = len(groups)
-			groups = append(groups, []int{i})
-		}
-	}
+	groups := batchReadGroups(pending)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, clampToolConcurrency(cfg.ToolConcurrency))
 	for _, indices := range groups {
@@ -175,7 +160,7 @@ func (a *App) batchReadFilesWithContext(ctx context.Context, cfg ConfigState, re
 		case sem <- struct{}{}:
 		case <-ctx.Done():
 			for _, i := range indices {
-				results[i] = BatchReadResultItem{Req: pending[i].req, Path: pending[i].path, Error: ctx.Err().Error(), ErrorCode: "E_CANCELLED"}
+				results[i] = BatchReadResultItem{Req: pending[i], Path: pending[i].Path, Error: ctx.Err().Error(), ErrorCode: "E_CANCELLED"}
 			}
 			continue
 		}
@@ -302,17 +287,7 @@ func batchReadErrorCode(err error) string {
 	return ""
 }
 
-func (a *App) batchReadOneWithConfig(cfg ConfigState, path string, req ReadFileRequest) BatchReadResultItem {
-	return a.batchReadOneWithContext(context.Background(), cfg, path, req)
-}
-
-func (a *App) batchReadOneWithContext(ctx context.Context, cfg ConfigState, path string, req ReadFileRequest) BatchReadResultItem {
-	results := make([]BatchReadResultItem, 1)
-	a.batchReadGroup(ctx, cfg, []pendingReadItem{{path: path, req: req}}, []int{0}, results)
-	return results[0]
-}
-
-func (a *App) batchReadGroup(ctx context.Context, cfg ConfigState, pending []pendingReadItem, indices []int, results []BatchReadResultItem) {
+func (a *App) batchReadGroup(ctx context.Context, cfg ConfigState, pending []ReadFileRequest, indices []int, results []BatchReadResultItem) {
 	var readErr error
 	defer func() {
 		if p := recover(); p != nil {
@@ -320,7 +295,7 @@ func (a *App) batchReadGroup(ctx context.Context, cfg ConfigState, pending []pen
 		}
 		if readErr != nil {
 			for _, i := range indices {
-				results[i] = BatchReadResultItem{Req: pending[i].req, Path: pending[i].path, Error: readErr.Error(), ErrorCode: batchReadErrorCode(readErr)}
+				results[i] = BatchReadResultItem{Req: pending[i], Path: pending[i].Path, Error: readErr.Error(), ErrorCode: batchReadErrorCode(readErr)}
 			}
 		}
 	}()
@@ -341,10 +316,10 @@ func (a *App) batchReadGroup(ctx context.Context, cfg ConfigState, pending []pen
 		readErr = codedToolError("E_CANCELLED", err)
 		return
 	}
-	req := pending[indices[0]].req
+	req := pending[indices[0]]
 	for _, i := range indices {
-		if pending[i].req.StartLine < 0 {
-			req = pending[i].req
+		if pending[i].StartLine < 0 {
+			req = pending[i]
 			break
 		}
 	}
@@ -355,11 +330,11 @@ func (a *App) batchReadGroup(ctx context.Context, cfg ConfigState, pending []pen
 	}
 	for _, i := range indices {
 		item := pending[i]
-		result, err := snapshot(item.req)
+		result, err := snapshot(item)
 		if err != nil {
-			results[i] = BatchReadResultItem{Req: item.req, Path: item.path, Error: err.Error(), ErrorCode: batchReadErrorCode(err)}
+			results[i] = BatchReadResultItem{Req: item, Path: item.Path, Error: err.Error(), ErrorCode: batchReadErrorCode(err)}
 		} else {
-			results[i] = batchReadResultItem(item.req, result)
+			results[i] = batchReadResultItem(item, result)
 		}
 	}
 }
@@ -703,11 +678,7 @@ func (a *App) loadReadFileSnapshot(cfg ConfigState, req ReadFileRequest) (readFi
 
 func buildReadOnlyTailResult(path string, data []byte, size int64, lines int) ReadFileResult {
 	text, _, _ := normalizeText(data)
-	parts, _ := splitLines(text)
-	if len(parts) > lines {
-		parts = parts[len(parts)-lines:]
-	}
-	body := strings.Join(parts, "\n")
+	body := strings.TrimSuffix(text[read.LastLinesStart(text, lines):], "\n")
 	if len(body) > maxReadPreviewBytes {
 		body = tailString(body, maxReadPreviewBytes)
 	}
@@ -767,17 +738,6 @@ func documentExtensionInRead(path string) bool {
 	}
 }
 
-func countPlainTextLines(text string) int {
-	if text == "" {
-		return 0
-	}
-	lines := strings.Count(text, "\n") + 1
-	if strings.HasSuffix(text, "\n") {
-		lines--
-	}
-	return lines
-}
-
 func formatLineNumberReadPreviewRangeWithBudget(content string, req readRangeRequest, budgetBytes int) (readPreviewResult, error) {
 	if req.LineCount > 0 && req.EndLine > 0 {
 		return readPreviewResult{}, errors.New("lineCount and endLine are mutually exclusive")
@@ -810,7 +770,7 @@ func formatLineNumberReadPreviewRangeWithBudget(content string, req readRangeReq
 	// Count visible lines without strings.Split. A split would allocate one
 	// string header per line (about 16 MiB for one million short lines) even
 	// when the caller requests only a tiny range near EOF.
-	total := countPlainTextLines(content)
+	total := read.CountLines(content)
 
 	startLine := req.StartLine
 	if tailRequest {
@@ -879,9 +839,9 @@ func formatLineNumberReadPreviewRangeWithBudget(content string, req readRangeReq
 
 	var rangeStartOffset int
 	if tailRequest {
-		rangeStartOffset = lineStartOffsetFromTail(content, total, start)
+		rangeStartOffset = read.LastLinesStart(content, total-start+1)
 	} else {
-		rangeStartOffset = lineStartOffset(content, start)
+		rangeStartOffset = read.LineStartOffset(content, start-1)
 	}
 	lineOffset := rangeStartOffset
 	var numbered strings.Builder
@@ -1015,34 +975,6 @@ func formatLineNumberReadPreviewRangeWithBudget(content string, req readRangeReq
 	}, nil
 }
 
-// lineStartOffsetFromTail locates a visible line by scanning backwards. It
-// avoids materializing line indexes and makes negative startLine reads cheap for
-// files with many lines: one forward count plus one bounded-memory reverse scan.
-func lineStartOffsetFromTail(content string, totalLines, startLine int) int {
-	if startLine <= 1 {
-		return 0
-	}
-	needed := totalLines - startLine + 1
-	if needed <= 0 {
-		return len(content)
-	}
-	index := len(content) - 1
-	if index >= 0 && content[index] == '\n' {
-		index--
-	}
-	found := 0
-	for ; index >= 0; index-- {
-		if content[index] != '\n' {
-			continue
-		}
-		found++
-		if found == needed {
-			return index + 1
-		}
-	}
-	return 0
-}
-
 // truncateReadLine keeps a bounded, UTF-8-valid preview of a single line. The
 // scan stops as soon as the line exceeds the cap, so short lines pay only one
 // pass and very long lines do not allocate a proportional copy.
@@ -1071,24 +1003,6 @@ func truncateReadLine(line string, maxChars int) (rendered, raw string, truncate
 		}
 	}
 	return line, line, false
-}
-
-// lineStartOffset returns the byte offset of a visible 1-based line. Callers
-// validate lineNum against countPlainTextLines first. It performs one linear
-// scan and allocates no per-line metadata.
-func lineStartOffset(content string, lineNum int) int {
-	if lineNum <= 1 {
-		return 0
-	}
-	offset := 0
-	for current := 1; current < lineNum; current++ {
-		rel := strings.IndexByte(content[offset:], '\n')
-		if rel < 0 {
-			return len(content)
-		}
-		offset += rel + 1
-	}
-	return offset
 }
 
 func utf8Prefix(text string, maxBytes int) string {

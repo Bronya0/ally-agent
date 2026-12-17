@@ -65,25 +65,20 @@ func defaultConfigState() ConfigState {
 	// （见 ConfigState 的注释），一条模型都没有时就是空的。前端"未配置模型"
 	// 的占位显示由 utils/config.mjs 的 placeholderModel 提供，不进配置。
 	cfg := ConfigState{
-		LLMRetries:            defaultLLMRetries,
-		ToolConcurrency:       defaultToolConcurrency,
-		AllowPrivateNetwork:   boolPtr(true),
-		SendSessionIDHeader:   boolPtr(true),
-		SendXSessionIDHeader:  boolPtr(true),
-		ProxyMode:             proxyModeOff,
-		BackgroundOpacity:     defaultBackgroundOpacity,
-		CompactThreshold:      defaultCompactThreshold,
-		AutoCompactMethod:     autoCompactMethodRecent,
-		CompactTimeoutSeconds: defaultCompactTimeoutSeconds,
-		MessageFontSize:       defaultMessageFontSize,
-		CodeFontSize:          defaultCodeFontSize,
-		ToolFontSize:          defaultToolFontSize,
-		SubFontSize:           defaultSubFontSize,
-		AuxFontSize:           defaultAuxFontSize,
-
+		LLMRetries:             defaultLLMRetries,
+		ToolConcurrency:        defaultToolConcurrency,
+		AllowPrivateNetwork:    boolPtr(true),
+		SendSessionIDHeader:    boolPtr(true),
+		SendXSessionIDHeader:   boolPtr(true),
+		ProxyMode:              proxyModeOff,
+		BackgroundOpacity:      defaultBackgroundOpacity,
+		CompactThreshold:       defaultCompactThreshold,
+		AutoCompactMethod:      autoCompactMethodRecent,
+		CompactTimeoutSeconds:  defaultCompactTimeoutSeconds,
 		CompactThresholdMode:   CompactThresholdModeRatio,
 		CompactThresholdTokens: DefaultCompactThresholdTokens,
 	}
+	applyConfigFontSizes(&cfg, nil)
 	if goruntime.GOOS == "windows" {
 		cfg.GitBashPath = resolveGitBashPath("")
 	}
@@ -455,33 +450,7 @@ func mergeConfig(base, overlay ConfigState) ConfigState {
 	if overlay.LLMRetries > 0 {
 		base.LLMRetries = overlay.LLMRetries
 	}
-	if overlay.AutoValidationPython != nil {
-		base.AutoValidationPython = overlay.AutoValidationPython
-	}
-	if overlay.AutoValidationGo != nil {
-		base.AutoValidationGo = overlay.AutoValidationGo
-	}
-	if overlay.AutoValidationJavaScript != nil {
-		base.AutoValidationJavaScript = overlay.AutoValidationJavaScript
-	}
-	if overlay.AutoValidationTypeScript != nil {
-		base.AutoValidationTypeScript = overlay.AutoValidationTypeScript
-	}
-	if overlay.AutoValidationVue != nil {
-		base.AutoValidationVue = overlay.AutoValidationVue
-	}
-	if overlay.AutoValidationJava != nil {
-		base.AutoValidationJava = overlay.AutoValidationJava
-	}
-	if overlay.AutoValidationYAML != nil {
-		base.AutoValidationYAML = overlay.AutoValidationYAML
-	}
-	if overlay.AutoValidationXML != nil {
-		base.AutoValidationXML = overlay.AutoValidationXML
-	}
-	if overlay.AutoValidationJSON != nil {
-		base.AutoValidationJSON = overlay.AutoValidationJSON
-	}
+	applyValidationPreferences(&base, &overlay)
 	if overlay.AutoUpdate != nil {
 		base.AutoUpdate = overlay.AutoUpdate
 	}
@@ -532,27 +501,7 @@ func mergeConfig(base, overlay ConfigState) ConfigState {
 	if overlay.CompactTimeoutSeconds != 0 {
 		base.CompactTimeoutSeconds = clampCompactTimeoutSeconds(overlay.CompactTimeoutSeconds)
 	}
-	// MessageFontSize: zero overlay means "field absent" (legacy / older
-	// build), so base is preserved; non-zero values are clamped to a
-	// readable range.
-	if overlay.MessageFontSize != 0 {
-		base.MessageFontSize = clampMessageFontSize(overlay.MessageFontSize)
-	}
-	// CodeFontSize / ToolFontSize / SubFontSize / AuxFontSize follow the
-	// same zero-means-absent pattern; non-zero values are clamped to readable
-	// ranges.
-	if overlay.CodeFontSize != 0 {
-		base.CodeFontSize = clampFontSize(overlay.CodeFontSize, defaultCodeFontSize, 12, 24)
-	}
-	if overlay.ToolFontSize != 0 {
-		base.ToolFontSize = clampFontSize(overlay.ToolFontSize, defaultToolFontSize, 12, 24)
-	}
-	if overlay.SubFontSize != 0 {
-		base.SubFontSize = clampFontSize(overlay.SubFontSize, defaultSubFontSize, 11, 18)
-	}
-	if overlay.AuxFontSize != 0 {
-		base.AuxFontSize = clampFontSize(overlay.AuxFontSize, defaultAuxFontSize, 10, 20)
-	}
+	applyConfigFontSizes(&base, &overlay)
 	if overlay.WindowWidth > 0 && overlay.WindowHeight > 0 {
 		base.WindowWidth = overlay.WindowWidth
 		base.WindowHeight = overlay.WindowHeight

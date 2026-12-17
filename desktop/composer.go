@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -39,11 +40,17 @@ func (t *conversation) homeComposer() bool {
 }
 
 const (
-	homeComposerWidth     float32 = 760
-	homeComposerMinHeight float32 = 112
 	homeComposerMaxHeight float32 = 276
 	homeComposerRadius    float32 = 14
 )
+
+// Keep the empty-home layout roomy only when the user expands the window.
+func (a *desktop) homeComposerSize() ui.Size {
+	if a.windowExpanded.Get() {
+		return ui.Size{Width: 900, Height: 140}
+	}
+	return ui.Size{Width: 800, Height: 120}
+}
 
 // composer is the input area: menus, attachments, run status, the editor and
 // the info bar with model, reasoning, workspace and context controls.
@@ -91,7 +98,8 @@ func (a *desktop) composer(t *conversation) {
 		}))
 		cardSize := card.Size()
 		card.Children(func() {
-			ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End)).Children(func() {
+			inputRow := ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End))
+			inputRow.Children(func() {
 				draft := t.draftValue()
 				input = ui.TextAreaBase(draft).Placeholder(locales.Text(composerHint)).Lines(1, 24)
 				input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).
@@ -99,8 +107,9 @@ func (a *desktop) composer(t *conversation) {
 						style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Grow(1), uikit.ColorTransition(),
 						style.Dynamic(func() style.Attr {
 							if home.Get() {
-								return style.Of(style.MinHeight(homeComposerMinHeight),
-									style.MaxHeight(max(homeComposerMinHeight, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))),
+								height := a.homeComposerSize().Height
+								return style.Of(style.MinHeight(height),
+									style.MaxHeight(max(height, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))),
 									style.Padding(gapSection, padCard), style.Background(style.Transparent), style.BorderWidth(0))
 							}
 							return style.Of(style.MinHeight(58), style.MaxHeight(576), style.Radius(radiusControl), style.Background(p.bg),
@@ -125,8 +134,10 @@ func (a *desktop) composer(t *conversation) {
 				})
 				a.composerKeys(t, input)
 			})
+			a.commandMenu(t, inputRow)
+			a.mentionMenu(t, inputRow)
 			ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
-			a.composerInfoBar(t, home.Get)
+			a.composerInfoBar(t)
 			ui.Show(home.Get, func() {
 				const avatarSize float32 = 128
 				// Keep the mascot large in a normal chat pane. It only scales
@@ -157,9 +168,6 @@ func (a *desktop) composer(t *conversation) {
 			})
 		}
 	})
-	a.sessionsMenu(t, box)
-	a.commandMenu(t, box)
-	a.mentionMenu(t, box)
 }
 
 func (a *desktop) cancelConversation(t *conversation) {
@@ -992,47 +1000,74 @@ func (a *desktop) retryBanner(info *retryInfo) {
 	}
 }
 
-func (a *desktop) composerInfoBar(t *conversation, home func() bool) {
-	// Keep the footer's slot while stats update or the transcript fills the
-	// window. Only its contents are rebuilt, not the row itself.
-	footer := ui.Row().Key("composer-footer").Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(26),
-		style.NoShrink(true), style.Gap(2), style.Align(style.Center))
-	size := footer.Size()
-	width := func() float32 { return size.Get().Width }
-	footer.Style(style.Dynamic(func() style.Attr {
-		// The model label is flexible; reserve a second row only for splits
-		// too narrow to show the fixed controls and stats side by side.
-		if w := width(); home() && w > 0 && w < 580 {
-			return style.Of(style.Wrap(true), style.GapY(gapTight))
-		}
-		return style.Attr{}
-	})).Children(func() {
-		ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBarItems(t, home, width) })
+const composerBarGap float32 = 2
+
+func (a *desktop) composerInfoBar(t *conversation) {
+	// The meter never scrolls with the tools. Keep the same mounted input
+	// and toolbar when resizing; the lane scrolls only if its controls don't fit.
+	footer := ui.Row().Key("composer-footer").Style(style.Width(style.Fill), style.MinWidth(0),
+		style.NoShrink(true), style.Gap(composerBarGap), style.Align(style.Start))
+	footer.Children(func() {
+		lane := ui.ScrollView().Key("composer-tools").Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX),
+			style.Basis(0), style.Grow(1), style.MinWidth(0), style.MinHeight(uikit.ButtonHeightSmall), style.Align(style.Center)).
+			Scrollbars(false)
+		size := lane.Size()
+		width := func() float32 { return size.Get().Width }
+		lane.Children(func() {
+			// ScrollX measures its content at natural width. Give the inner
+			// row at least the viewport width so spare space pushes the
+			// badges right without preventing genuine overflow from scrolling.
+			ui.Row().Style(style.MinWidth(width), style.NoShrink(true), style.Gap(composerBarGap),
+				style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+				group := style.Of(style.NoShrink(true), style.Gap(composerBarGap), style.Align(style.Center))
+				actions, badges := ui.Row().Style(group), ui.Row().Style(group)
+				badgeSize := badges.Size()
+				actions.Children(func() {
+					ui.DynamicOn(t.footerValue().Get, func(uint64) {
+						a.composerInfoBarActions(t, func() float32 { return width() - badgeSize.Get().Width - composerBarGap })
+					})
+				})
+				badges.Children(func() {
+					ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBarBadges(t, width) })
+				})
+			})
+		})
 		a.contextUsage(t)
+	})
+	// The history list remains pane-wide, but opens immediately above the
+	// toolbar that contains the history button, not above the text area.
+	a.sessionsMenu(t, footer)
+}
+
+func (a *desktop) composerInfoBarActions(t *conversation, available func() float32) {
+	group := style.Of(style.NoShrink(true), style.Gap(composerBarGap), style.Align(style.Center))
+	prefix, model, suffix := ui.Row().Style(group), ui.Row().Style(group), ui.Row().Style(group)
+	prefix.Children(func() {
+		addButton("composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
+		iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
+			a.toggleSessionsMenu(t)
+		}).KeepFocus().Style(style.TextColor(a.currentPalette().muted))
+	})
+	suffix.Children(func() {
+		a.reasoningSelector(t)
+		a.workspaceButton(t)
+		a.extraRootsButton(t)
+		mutedIconAction("composer-terminal", locales.Text("在终端中打开工作区"), "terminal", 26, func() {
+			req := backend.WorkspacePathRequest{Workspace: t.Workspace}
+			a.job(func() error { return a.core.OpenWorkspaceTerminalAt(req) })
+		})
+	})
+	left, right := prefix.Size(), suffix.Size()
+	model.Children(func() {
+		// Measure only fixed siblings, never the model itself. In a split,
+		// reserve a usable model trigger and let the lane scroll the rest.
+		a.modelSelector(t).Style(style.MaxWidth(func() float32 {
+			return max(96, available()-left.Get().Width-right.Get().Width-2*composerBarGap)
+		}))
 	})
 }
 
-func (a *desktop) composerInfoBarItems(t *conversation, home func() bool, width func() float32) {
-	p := a.currentPalette()
-	addButton("composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
-
-	iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
-		a.toggleSessionsMenu(t)
-	}).KeepFocus().Style(style.TextColor(p.muted))
-	a.modelSelector(t).Style(style.Dynamic(func() style.Attr {
-		if home() {
-			return style.MaxWidth(min(176, max(96, width()*0.24)))
-		}
-		return style.Attr{}
-	}))
-	a.reasoningSelector(t)
-	a.workspaceButton(t)
-	a.extraRootsButton(t)
-	mutedIconAction("composer-terminal", locales.Text("在终端中打开工作区"), "terminal", 26, func() {
-		req := backend.WorkspacePathRequest{Workspace: t.Workspace}
-		a.job(func() error { return a.core.OpenWorkspaceTerminalAt(req) })
-	})
-	ui.Spacer()
+func (a *desktop) composerInfoBarBadges(t *conversation, width func() float32) {
 	ui.DynamicOn(func() taskCounts { return a.tasksF.data.signal().Get().counts() }, func(counts taskCounts) {
 		footerBadge("footer-services", "S", fmt.Sprint(counts.services), style.Hex("#6486d8"), fmt.Sprintf(locales.Text("后台服务 · 运行中 %d"), counts.services), func() {
 			a.tasksF.tab.Set(0)
@@ -1046,7 +1081,7 @@ func (a *desktop) composerInfoBarItems(t *conversation, home func() bool, width 
 		}, a.secondaryInk())
 	})
 	a.viewRegion("ssh-grants", func() { a.sshChip(t) })
-	a.gitButton(t)
+	a.gitButton(t, width)
 }
 
 func (a *desktop) modelSelector(t *conversation) ui.Element {
@@ -1063,8 +1098,8 @@ func (a *desktop) modelSelector(t *conversation) ui.Element {
 	refresh := func() { current.Set(selectionNow()) }
 	return uikit.MenuButtonSignal(nil, uikit.MenuOptions{Width: 340, MaxHeight: modelMenuMaxHeight, NoScroll: true}, func(b ui.Element) {
 		ink := a.secondaryInk()
-		label := func() string { return short(current.Get().main, 34) }
-		b.Label(func() string { return current.Get().main }).Disabled(t.Busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
+		label := func() string { return current.Get().main }
+		b.Label(label).Disabled(t.Busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
 			style.TextColor(ink), style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)), style.Cursor(style.CursorPointer)).Children(func() {
 			ui.Text(label).Style(style.FontSize(fsBody), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).Unselectable()
 			ui.Show(func() bool { return current.Get().child != "" }, func() {
@@ -1594,7 +1629,7 @@ func (a *desktop) extraRootsButton(t *conversation) {
 		return
 	}
 	p := a.currentPalette()
-	roots := a.extraRoots[t.ID]
+	roots := t.ExtraRoots
 	count := len(roots)
 	tip := locales.Text("附加目录：会话级附加工作区，添加后允许写入其他工作区。")
 	if count > 0 {
@@ -1657,17 +1692,21 @@ func (a *desktop) addExtraRoot(t *conversation) {
 			return
 		}
 		a.win.Update(func() {
+			// A directory picker can outlive its tab or a session deletion.
+			if a.openSessions[t.ID] != t && !slices.Contains(a.tabs, t) {
+				return
+			}
 			if sameWorkspace(p, t.Workspace) {
 				a.notify(locales.Text("该目录就是当前主工作区"))
 				return
 			}
-			for _, existing := range a.extraRoots[t.ID] {
+			for _, existing := range t.ExtraRoots {
 				if sameWorkspace(existing, p) {
 					a.notify(locales.Text("该目录已在附加工作区中"))
 					return
 				}
 			}
-			roots := append(append([]string(nil), a.extraRoots[t.ID]...), p)
+			roots := append(slices.Clone(t.ExtraRoots), p)
 			if err := a.setExtraRoots(t, roots); err != nil {
 				a.notifyError(err.Error())
 			}
@@ -1677,7 +1716,7 @@ func (a *desktop) addExtraRoot(t *conversation) {
 
 func (a *desktop) removeExtraRoot(t *conversation, root string) {
 	var kept []string
-	for _, item := range a.extraRoots[t.ID] {
+	for _, item := range t.ExtraRoots {
 		if !sameWorkspace(item, root) {
 			kept = append(kept, item)
 		}
@@ -1687,18 +1726,24 @@ func (a *desktop) removeExtraRoot(t *conversation, root string) {
 	}
 }
 
-// This setter only publishes in-memory state under a short backend lock.
-// Commit the UI after the fence has accepted the list; asynchronous jobs can
-// otherwise publish add/remove operations in the wrong order.
+// Publish immediately for the active fence, then queue the durable update.
 func (a *desktop) setExtraRoots(t *conversation, roots []string) error {
+	if a.sessionDeleting[t.ID] || a.closing {
+		return nil
+	}
 	if err := a.core.SetSessionExtraRoots(t.ID, roots); err != nil {
 		return err
 	}
-	if a.extraRoots == nil {
-		a.extraRoots = map[string][]string{}
-	}
-	a.extraRoots[t.ID] = append([]string{}, roots...)
+	t.ExtraRoots = slices.Clone(roots)
 	t.publishFooter()
+	if t.SnapshotQueued || t.Busy || (t.UI != nil && t.UI.CompactBusy) {
+		// An existing session needs only a metadata patch, even if its
+		// current transcript cannot be saved or is still streaming.
+		id, roots := t.ID, slices.Clone(t.ExtraRoots)
+		a.queueSessionWrite(id, func() error { return a.core.SaveSessionExtraRoots(id, roots) })
+	} else {
+		a.persist(t)
+	}
 	return nil
 }
 
@@ -1714,7 +1759,7 @@ func (a *desktop) sshChip(t *conversation) {
 	}, a.secondaryInk())
 }
 
-func (a *desktop) gitButton(t *conversation) {
+func (a *desktop) gitButton(t *conversation, width func() float32) {
 	st := t.uiState()
 	if !st.GitLoaded {
 		muted("…", fsTiny, a.secondaryInk())
@@ -1731,12 +1776,12 @@ func (a *desktop) gitButton(t *conversation) {
 	if label == "" {
 		label = "git"
 	}
+	tip := locales.Text("查看 Git 改动") + " · " + label
 	trigger := func(b ui.Element) {
-
-		b = uikit.Tooltip(b.Style(style.Height(22)).Style(style.Padding(1, 7)).Style(style.Radius(11)).Style(style.Background(style.Palette.Surface)).Style(style.Cursor(style.CursorPointer)), locales.Text("查看 Git 改动"))
+		b = uikit.Tooltip(b.Style(style.Height(22), style.MinWidth(0), style.MaxWidth(width)).Style(style.Padding(1, 7)).Style(style.Radius(11)).Style(style.Background(style.Palette.Surface)).Style(style.Cursor(style.CursorPointer)).Label(tip), tip)
 		b.Children(func() {
-			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
-				ui.Text(short(label, 22)).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Accent), style.SingleLine(true))
+			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center), style.MinWidth(0), style.Shrink(1)).Children(func() {
+				ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Accent), style.MaxWidth(104), style.MinWidth(0), style.Shrink(1), style.SingleLine(true))
 				for _, part := range []struct {
 					value  int
 					symbol string
@@ -1744,7 +1789,7 @@ func (a *desktop) gitButton(t *conversation) {
 				}{{git.Ahead, "↑", a.secondaryInk()}, {git.Behind, "↓", a.secondaryInk()}, {git.Added, "+", style.Palette.Success}, {git.Modified, "~", style.Palette.Warning}, {git.Deleted, "-", style.Palette.Danger}} {
 					if part.value > 0 {
 
-						ui.Textf("%s%d", part.symbol, part.value).Style(style.FontSize(fsTiny), style.TextColor(part.color), style.NoWrap(true))
+						ui.Textf("%s%d", part.symbol, part.value).Style(style.FontSize(fsTiny), style.TextColor(part.color), style.NoWrap(true), style.NoShrink(true))
 					}
 				}
 			})
@@ -1769,7 +1814,7 @@ func (a *desktop) gitButton(t *conversation) {
 			repo := repo
 			gitRepoMenuItem(m.Item().Key(repo.Path), repo, a.secondaryInk()).OnClick(func() { openRepo(repo.Path) })
 		}
-	}).Key("footer-git-repositories")
+	}).Key("footer-git-repositories").Style(style.MinWidth(0), style.MaxWidth(width))
 
 }
 

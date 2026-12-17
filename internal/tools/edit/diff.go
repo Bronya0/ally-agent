@@ -13,6 +13,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"ally-dev/internal/tools/read"
+
 	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
@@ -27,13 +29,13 @@ func ComputeChangedLineRange(original, result string) ChangedLineRange {
 	}
 
 	if len(original) == 0 {
-		return ChangedLineRange{FirstChangedLine: 1, LastChangedLine: visibleLineCount(result)}
+		return ChangedLineRange{FirstChangedLine: 1, LastChangedLine: read.CountLines(result)}
 	}
 
 	if strings.HasPrefix(result, original) && strings.HasSuffix(original, "\n") {
 		return ChangedLineRange{
-			FirstChangedLine: visibleLineCount(original) + 1,
-			LastChangedLine:  visibleLineCount(result),
+			FirstChangedLine: read.CountLines(original) + 1,
+			LastChangedLine:  read.CountLines(result),
 		}
 	}
 
@@ -110,8 +112,8 @@ func GenerateEditDiffPreviewWithCounts(oldContent, newContent string, maxBytes i
 	if oldContent == newContent {
 		return "", 0, 0
 	}
-	oldLines := contentLinesForDiff(oldContent)
-	newLines := contentLinesForDiff(newContent)
+	oldLines, _ := read.SplitLines(oldContent)
+	newLines, _ := read.SplitLines(newContent)
 	if len(oldLines) == 0 && len(newLines) == 0 {
 		return "", 0, 0
 	}
@@ -142,10 +144,10 @@ func GenerateEditDiffPreviewWithCounts(oldContent, newContent string, maxBytes i
 		return truncateDiffText(diff, maxBytes), 1, 1
 	}
 
-	oldStart := maxInt(0, oldChangeStart-editDiffContextLines)
-	oldEnd := minInt(len(oldLines), oldChangeEnd+editDiffContextLines)
-	newStart := maxInt(0, newChangeStart-editDiffContextLines)
-	newEnd := minInt(len(newLines), newChangeEnd+editDiffContextLines)
+	oldStart := max(0, oldChangeStart-editDiffContextLines)
+	oldEnd := min(len(oldLines), oldChangeEnd+editDiffContextLines)
+	newStart := max(0, newChangeStart-editDiffContextLines)
+	newEnd := min(len(newLines), newChangeEnd+editDiffContextLines)
 
 	// 真实变更量（multiset 差，O(n+m)）和窗口文本字节都受限时才用 go-diff（Myers
 	// 行级），否则走采样路径，保证耗时与内存有界。变更量算一次：判据、采样行上的
@@ -176,28 +178,6 @@ func windowTextBytes(oldWindow, newWindow []string) int {
 		n += len(l) + 1
 	}
 	return n
-}
-
-func contentLinesForDiff(content string) []string {
-	if content == "" {
-		return []string{}
-	}
-	// 预分配行数容量，避免 split 过程中反复扩容；用 IndexByte 切分
-	// （SIMD 优化）替代 strings.Split 的逐段查找，行为完全一致：
-	// 以 \n 结尾时末尾空段不产生。
-	lines := make([]string, 0, strings.Count(content, "\n")+1)
-	start := 0
-	for {
-		idx := strings.IndexByte(content[start:], '\n')
-		if idx < 0 {
-			if start < len(content) {
-				lines = append(lines, content[start:])
-			}
-			return lines
-		}
-		lines = append(lines, content[start:start+idx])
-		start += idx + 1
-	}
 }
 
 // inlineDiffPair renders a -/+ line pair. When either line exceeds the long
@@ -255,77 +235,6 @@ func clipTail(r []rune, n int) string {
 	return "…" + string(r[len(r)-n:])
 }
 
-// splitDiffTextLines 把 diff 段文本按行拆分（去掉末尾空串，保留行内空行）。
-func splitDiffTextLines(text string) []string {
-	lines := strings.Split(text, "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-	return lines
-}
-
-// countTextLines 统计文本行数（与 splitDiffTextLines 结果一致），
-// 只做 O(n) 扫描，不分配行切片。
-func countTextLines(text string) int {
-	if text == "" {
-		return 0
-	}
-	n := strings.Count(text, "\n")
-	if !strings.HasSuffix(text, "\n") {
-		n++
-	}
-	return n
-}
-
-// headLinesOf 返回文本前 n 行（不含换行符），不足 n 行时返回全部。
-func headLinesOf(text string, n int) []string {
-	out := make([]string, 0, n)
-	start := 0
-	for len(out) < n {
-		idx := strings.IndexByte(text[start:], '\n')
-		if idx < 0 {
-			out = append(out, text[start:])
-			return out
-		}
-		out = append(out, text[start:start+idx])
-		start += idx + 1
-	}
-	return out
-}
-
-// tailLinesOf 返回文本后 n 行（不含换行符），不足 n 行时返回全部。
-// 与 splitDiffTextLines 的末尾语义一致：末尾换行不产生空尾行。
-func tailLinesOf(text string, n int) []string {
-	s := text
-	if strings.HasSuffix(s, "\n") {
-		s = s[:len(s)-1]
-	}
-	// 从尾部往前找第 n 个换行，确定起始位置。
-	pos := len(s)
-	seen := 0
-	for pos > 0 && seen < n {
-		pos--
-		if s[pos] == '\n' {
-			seen++
-			if seen == n {
-				pos++
-				break
-			}
-		}
-	}
-	out := make([]string, 0, n)
-	start := pos
-	for {
-		idx := strings.IndexByte(s[start:], '\n')
-		if idx < 0 {
-			out = append(out, s[start:])
-			return out
-		}
-		out = append(out, s[start:start+idx])
-		start += idx + 1
-	}
-}
-
 // diffWindowToBody 用 go-diff 对变更窗口做严格的行级 diff，转成 unified
 // body 行。窗口按行拼成文本时末尾补一个换行，保证与按行切片行数一致
 // （包括以空行结尾的窗口）。
@@ -364,27 +273,30 @@ func diffsToBody(diffs []diffmatchpatch.Diff) []string {
 		case diffmatchpatch.DiffEqual:
 			// 先只数行数（O(n) 不分配）；折叠时只需头尾几行，
 			// 避免对几十万行的大段相同内容做全量 split。
-			n := countTextLines(d.Text)
+			n := read.CountLines(d.Text)
 			if n > unchangedRunFoldThreshold+2*editDiffContextLines {
-				for _, l := range headLinesOf(d.Text, editDiffContextLines) {
+				head := strings.SplitN(d.Text, "\n", editDiffContextLines+1)
+				for _, l := range head[:editDiffContextLines] {
 					body = append(body, clipLongLine(" "+l))
 				}
 				body = append(body, fmt.Sprintf(" … %d unchanged lines …", n-2*editDiffContextLines))
-				for _, l := range tailLinesOf(d.Text, editDiffContextLines) {
+				tail, _ := read.SplitLines(d.Text[read.LastLinesStart(d.Text, editDiffContextLines):])
+				for _, l := range tail {
 					body = append(body, clipLongLine(" "+l))
 				}
 			} else {
-				for _, l := range splitDiffTextLines(d.Text) {
+				lines, _ := read.SplitLines(d.Text)
+				for _, l := range lines {
 					body = append(body, clipLongLine(" "+l))
 				}
 			}
 			i++
 		case diffmatchpatch.DiffDelete:
-			dels := splitDiffTextLines(d.Text)
+			dels, _ := read.SplitLines(d.Text)
 			i++
 			var adds []string
 			if i < len(diffs) && diffs[i].Type == diffmatchpatch.DiffInsert {
-				adds = splitDiffTextLines(diffs[i].Text)
+				adds, _ = read.SplitLines(diffs[i].Text)
 				i++
 			}
 			n := len(dels)
@@ -402,7 +314,7 @@ func diffsToBody(diffs []diffmatchpatch.Diff) []string {
 				body = append(body, clipLongLine("+"+l))
 			}
 		case diffmatchpatch.DiffInsert:
-			lines := splitDiffTextLines(d.Text)
+			lines, _ := read.SplitLines(d.Text)
 			for _, l := range lines {
 				body = append(body, clipLongLine("+"+l))
 			}
@@ -500,20 +412,6 @@ func truncateDiffText(diff string, maxBytes int) string {
 		cut--
 	}
 	return strings.TrimRight(diff[:cut], "\n") + marker
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // lineSetDeltaCounts returns the true number of removed and added lines

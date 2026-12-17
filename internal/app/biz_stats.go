@@ -730,17 +730,20 @@ func (a *App) GetTokenStats() TokenStatsResult {
 		all = append(all, records...)
 	}
 
-	result := TokenStatsResult{OK: true}
-	result.SummaryToday = summarizeStatsRecords(statsRecordsInRange(all, midnight.UnixMilli(), nowMs))
-	result.Summary7Days = summarizeStatsRecords(statsRecordsInRange(all, midnight.AddDate(0, 0, -6).UnixMilli(), nowMs))
-	result.SummaryMonth = summarizeStatsRecords(statsRecordsInRange(all, monthStartMs, nowMs))
-	result.Daily = buildStatsDaily(statsRecordsInRange(all, dailyStart.UnixMilli(), nowMs), dailyStart, statsDailyRangeDays)
-	result.MonthDaily = buildStatsDaily(statsRecordsInRange(all, monthStartMs, nowMs), monthStart, now.Day())
-	result.WorkspaceWeek = buildStatsDimension(statsRecordsInRange(all, weekStartMs, nowMs), workspaceKey, workspaceDisplayName)
-	result.WorkspaceMonth = buildStatsDimension(statsRecordsInRange(all, monthStartMs, nowMs), workspaceKey, workspaceDisplayName)
-	result.ModelWeek = buildStatsDimension(statsRecordsInRange(all, weekStartMs, nowMs), modelKey, nil)
-	result.ModelMonth = buildStatsDimension(statsRecordsInRange(all, monthStartMs, nowMs), modelKey, nil)
-	return result
+	week := statsRecordsInRange(all, weekStartMs, nowMs)
+	month := statsRecordsInRange(all, monthStartMs, nowMs)
+	return TokenStatsResult{
+		OK:             true,
+		SummaryToday:   summarizeStatsRecords(statsRecordsInRange(all, midnight.UnixMilli(), nowMs)),
+		Summary7Days:   summarizeStatsRecords(statsRecordsInRange(all, midnight.AddDate(0, 0, -6).UnixMilli(), nowMs)),
+		SummaryMonth:   summarizeStatsRecords(month),
+		Daily:          buildStatsDaily(statsRecordsInRange(all, dailyStart.UnixMilli(), nowMs), dailyStart, statsDailyRangeDays),
+		MonthDaily:     buildStatsDaily(month, monthStart, now.Day()),
+		WorkspaceWeek:  buildStatsDimension(week, workspaceKey, workspaceDisplayName),
+		WorkspaceMonth: buildStatsDimension(month, workspaceKey, workspaceDisplayName),
+		ModelWeek:      buildStatsDimension(week, modelKey, nil),
+		ModelMonth:     buildStatsDimension(month, modelKey, nil),
+	}
 }
 
 func workspaceKey(r statsRecord) string { return r.Workspace }
@@ -857,25 +860,18 @@ func buildStatsDimension(records []statsRecord, keyFn func(statsRecord) string, 
 		}
 		i, ok := index[key]
 		if !ok {
-			index[key] = len(items)
-			items = append(items, TokenDimensionStat{
-				Name:         name,
-				FullName:     key,
-				InputTokens:  r.InputTokens,
-				OutputTokens: r.OutputTokens,
-				Requests:     r.Requests,
-			})
-			continue
+			i = len(items)
+			index[key] = i
+			item := TokenDimensionStat{Name: name}
+			if name != key {
+				item.FullName = key
+			}
+			items = append(items, item)
 		}
 		it := &items[i]
 		it.InputTokens += r.InputTokens
 		it.OutputTokens += r.OutputTokens
 		it.Requests += r.Requests
-	}
-	for i := range items {
-		if items[i].FullName == items[i].Name {
-			items[i].FullName = ""
-		}
 	}
 	sort.Slice(items, func(i, j int) bool {
 		return statsDimensionTotal(items[i]) > statsDimensionTotal(items[j])

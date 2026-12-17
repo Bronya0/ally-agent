@@ -77,16 +77,16 @@ func workspacePromptRow(items []string, send func(string)) {
 		style.Gap(gapInline), style.Wrap(true), style.Padding(0, 0, gapTight)).Children(func() {
 		var labels []string
 		for i, text := range items[:min(3, len(items))] {
-			// Never give two different one-click messages the same label.
-			caption := short(text, 18)
-			if slices.Contains(labels, caption) {
+			// Only the native single-line text layout may shorten the display.
+			// Different prompts may share a prefix but are separate actions.
+			if slices.Contains(labels, text) {
 				continue
 			}
-			labels = append(labels, caption)
+			labels = append(labels, text)
 			tip := locales.Text("发送消息") + " · " + text
-			b, label := uikit.ButtonWithOptions(i, caption, uikit.ButtonSecondary, true, nil, uikit.ActionOptions{Round: true})
+			b, label := uikit.ButtonWithOptions(i, text, uikit.ButtonSecondary, true, nil, uikit.ActionOptions{Round: true})
 			label.Style(style.FontSize(fsSmall), style.MinWidth(0))
-			b.Label(tip).Style(style.MinWidth(0), style.MaxWidth(260), style.Padding(0, 12))
+			b.Label(tip).Style(style.MinWidth(0), style.MaxWidth(style.Percent(100)), style.Padding(0, 12))
 			uikit.Tooltip(b, tip).OnClick(func() {
 				if b.Valid() {
 					send(text)

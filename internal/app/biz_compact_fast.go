@@ -270,6 +270,11 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 			if meta.Status != "" {
 				status = meta.Status
 			}
+			// Older histories may only have the formatted successful suggest result.
+			// Preserve its outcome before replacing the tool result body with an excerpt.
+			if status == "unknown" && normalizeToolName(call.Function.Name) == "suggest" && strings.HasPrefix(m.Content, suggestResultPrefix) {
+				status = "success"
+			}
 			if meta.Headers == "" {
 				// Legacy records have no producer provenance. Keep a known formatted
 				// first header only; never scan a body for more header-looking lines.

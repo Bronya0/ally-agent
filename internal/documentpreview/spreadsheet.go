@@ -248,7 +248,7 @@ func (b *workbook) readSheet(a *archive, part string, remaining int) (*worksheet
 	var style int
 	var typ, field string
 	var cached, formula strings.Builder
-	var phonetic, inCell, rootSeen bool
+	var phonetic, inCell, rootSeen, hasCachedValue bool
 	var colRuns int
 	err := a.streamXML(a.files[part], func(tok xml.Token) (bool, error) {
 		switch t := tok.(type) {
@@ -292,13 +292,17 @@ func (b *workbook) readSheet(a *archive, part string, remaining int) (*worksheet
 					pos.col++
 				}
 				inCell = true
+				hasCachedValue = false
 				field = ""
 				typ, style = attr(t, "t"), xlsxInt(attr(t, "s"))
 				cached.Reset()
 				formula.Reset()
 			case "rPh":
 				phonetic = true
-			case "v", "f", "t":
+			case "v":
+				hasCachedValue = inCell
+				field = "v"
+			case "f", "t":
 				field = t.Name.Local
 			case "mergeCell":
 				left, right, ok := strings.Cut(attr(t, "ref"), ":")
@@ -343,7 +347,9 @@ func (b *workbook) readSheet(a *archive, part string, remaining int) (*worksheet
 				}
 				value := cached.String()
 				number := false
-				if value == "" && formula.Len() != 0 {
+				// A present <v/> is a valid blank result for a string formula.
+				// An absent cache or an empty numeric cache still needs the formula fallback.
+				if value == "" && formula.Len() != 0 && !(typ == "str" && hasCachedValue) {
 					value = "=" + formula.String()
 				} else if value != "" {
 					switch typ {

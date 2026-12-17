@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,6 +40,66 @@ func TestScheduledTaskRestoreWithUTF8BOM(t *testing.T) {
 	}
 	if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
 		t.Fatalf("unexpected archive of valid task store: %v", err)
+	}
+}
+
+func TestScheduledTaskRestoreKeepsOneShotSkippedWhileBusy(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "scheduled_tasks.json")
+	newManager := func() *scheduledTaskManager {
+		return &scheduledTaskManager{
+			path: path, cron: cron.New(), tasks: map[string]*ScheduledTask{},
+			entries: map[string]cron.EntryID{}, schedules: map[string]cron.Schedule{},
+			timers: map[string]*time.Timer{}, runSem: make(chan struct{}, 1), app: &App{},
+		}
+	}
+	at := time.Now().Add(-time.Hour)
+	pending := ScheduledTask{
+		ID: "missed", Workspace: root, Instruction: "inspect", LastStatus: "scheduled",
+		Schedule: ScheduledTaskSchedule{Type: "once", At: at.Format(time.RFC3339)}, NextRunAt: at.UnixMilli(),
+	}
+	busy := pending
+	busy.ID = "busy"
+	rolledBack := busy
+	rolledBack.ID = "clock-rollback"
+	// Simulate a timer callback after the wall clock moved back.
+	future := at.Add(2 * time.Hour)
+	rolledBack.Schedule.At = future.Format(time.RFC3339)
+	rolledBack.NextRunAt = future.UnixMilli()
+	missingWorkspace := busy
+	missingWorkspace.ID = "workspace-removed"
+	missingWorkspace.Workspace = filepath.Join(root, "removed-project")
+	if err := os.Mkdir(missingWorkspace.Workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	before := newManager()
+	before.tasks[pending.ID] = &pending
+	before.runSem <- struct{}{}
+	skipped := []*ScheduledTask{&busy, &rolledBack, &missingWorkspace}
+	for _, task := range skipped {
+		before.tasks[task.ID] = task
+		before.trigger(task.ID)
+		if task.LastStatus != "skipped" || task.LastError == "" || task.NextRunAt != 0 || task.LastRunAt != 0 {
+			t.Fatalf("busy one-shot should be skipped without running or retrying: %+v", task)
+		}
+	}
+
+	if err := os.Remove(missingWorkspace.Workspace); err != nil {
+		t.Fatal(err)
+	}
+	after := newManager()
+	if err := after.load(); err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range skipped {
+		defer after.unregisterLocked(task.ID)
+		if got := after.tasks[task.ID]; got == nil || got.LastStatus != task.LastStatus ||
+			got.LastError != task.LastError || got.NextRunAt != 0 || got.LastRunAt != 0 || after.timers[task.ID] != nil {
+			t.Errorf("restore should retain the terminal skip and its reason (%s): %+v", task.ID, got)
+		}
+	}
+	if got := after.tasks[pending.ID]; got == nil || got.LastStatus != "missed" || got.NextRunAt != 0 {
+		t.Errorf("an untriggered one-shot should still be marked missed: %+v", got)
 	}
 }
 
@@ -176,4 +237,136 @@ func TestScheduledTaskRejectsCronWithNoNextRunButKeepsLegacy(t *testing.T) {
 			t.Fatalf("%q should still schedule across years: %+v, %v", spec, task, err)
 		}
 	}
+}
+
+func TestScheduledTaskRestoreReportsRunningExecutionAfterOverlappingTick(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "scheduled_tasks.json")
+	newManager := func() *scheduledTaskManager {
+		return &scheduledTaskManager{
+			path: path, cron: cron.New(), app: &App{},
+			tasks: map[string]*ScheduledTask{}, entries: map[string]cron.EntryID{},
+			schedules: map[string]cron.Schedule{}, timers: map[string]*time.Timer{},
+		}
+	}
+	before := newManager()
+	task := &ScheduledTask{
+		ID: "interval", Name: "inspect", Instruction: "inspect", Workspace: root,
+		Schedule:   ScheduledTaskSchedule{Type: "interval", Every: "1h"},
+		LastStatus: "running", Running: true, LastRunAt: time.Now().UnixMilli(),
+	}
+	before.tasks[task.ID] = task
+	if err := before.registerLocked(task, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	before.trigger(task.ID)
+	if !task.Running || task.LastStatus != "skipped" {
+		t.Fatalf("an overlapping tick must skip while the previous execution remains active: %+v", task)
+	}
+
+	after := newManager()
+	if err := after.load(); err != nil {
+		t.Fatal(err)
+	}
+	got := after.tasks[task.ID]
+	if got == nil || got.Running || got.LastStatus != "interrupted" || got.NextRunAt == 0 || !strings.Contains(got.LastError, "exited") {
+		t.Fatalf("after restart, report the interrupted execution and continue scheduling: %+v", got)
+	}
+}
+
+func TestScheduledTaskRestoreRetainsMissedOneShotAcrossCleanRestarts(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "project")
+	if err := os.Mkdir(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-time.Hour)
+	task := ScheduledTask{
+		ID: "missed", Name: "inspect", Instruction: "inspect", Workspace: workspace,
+		Schedule:   ScheduledTaskSchedule{Type: "once", At: past.Format(time.RFC3339)},
+		LastStatus: "scheduled", NextRunAt: past.UnixMilli(),
+	}
+	path := filepath.Join(root, "scheduled_tasks.json")
+	if err := os.WriteFile(path, mustJSON([]ScheduledTask{task}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	restore := func() ScheduledTask {
+		t.Helper()
+		a := NewApp()
+		a.configPath = filepath.Join(root, "config.json")
+		if err := a.startScheduledTaskManager(); err != nil {
+			t.Fatal(err)
+		}
+		tasks := a.ListScheduledTasks()
+		if err := a.shutdownScheduledTasks(time.Second); err != nil {
+			t.Fatal(err)
+		}
+		if len(tasks) != 1 || tasks[0].ID != task.ID || tasks[0].LastStatus != "missed" ||
+			tasks[0].LastError == "" || tasks[0].NextRunAt != 0 || tasks[0].LastRunAt != 0 || tasks[0].Running {
+			t.Fatalf("a missed one-shot must remain visible without being scheduled: %+v", tasks)
+		}
+		return tasks[0]
+	}
+	first := restore()
+	if err := os.Remove(workspace); err != nil {
+		t.Fatal(err)
+	}
+	if after := restore(); after.LastError != first.LastError {
+		t.Fatalf("restore after workspace removal changed the observed result: %+v", after)
+	}
+
+	// A persisted missed outcome is terminal even if the wall clock now
+	// precedes its due time.
+	ahead := first
+	ahead.Schedule.At = time.Now().Add(time.Hour).Format(time.RFC3339)
+	if err := os.WriteFile(path, mustJSON([]ScheduledTask{ahead}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	restore()
+}
+
+func TestScheduledTaskShutdownRetryWaitsForOutstandingWorker(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	if err := a.acquireRuntimeLock(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.startScheduledTaskManager(); err != nil {
+		t.Fatal(err)
+	}
+	m, err := a.scheduledTaskManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Model the tail of a worker that still owns checkpoint cleanup after
+	// it has received cancellation. Cleanup must not release the data lock.
+	m.workers.Add(1)
+	release := sync.OnceFunc(m.workers.Done)
+	t.Cleanup(func() {
+		release()
+		_ = a.stopRuntime(time.Second)
+	})
+	if err := a.stopRuntime(50 * time.Millisecond); err == nil || !strings.Contains(err.Error(), "scheduler shutdown timed out") {
+		t.Fatalf("first stop must preserve the outstanding worker: %v", err)
+	}
+	if err := a.stopRuntime(50 * time.Millisecond); err == nil || !strings.Contains(err.Error(), "scheduler shutdown timed out") {
+		t.Errorf("retry must preserve the outstanding worker too: %v", err)
+	}
+	b := newAppState(a.AppDataDir())
+	if err := b.acquireRuntimeLock(); err == nil {
+		_ = b.runtime.lock.Unlock()
+		b.runtime.lock = nil
+		t.Error("another runtime acquired the directory while scheduler cleanup was still pending")
+	}
+
+	release()
+	if err := a.stopRuntime(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.acquireRuntimeLock(); err != nil {
+		t.Fatalf("completed shutdown did not release the directory: %v", err)
+	}
+	if err := b.runtime.lock.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	b.runtime.lock = nil
 }

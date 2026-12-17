@@ -358,22 +358,18 @@ func parseGitStatusV2(out string) GitStatus {
 	return st
 }
 
-// applyGitStatusV2XY maps a porcelain v2 XY status pair (bytes 2 and 3 of a
-// "1 "/"2 "/"u " entry line) to footer counters, mirroring the priority of the
-// old v1 parser: added > deleted > renamed/copied > modified.
+// applyGitStatusV2XY maps a tracked porcelain v2 record to footer counters
+// using the same XY priority as the v1 diff list.
 func applyGitStatusV2XY(st *GitStatus, token string) {
 	if len(token) < 4 {
 		return
 	}
-	x, y := token[2], token[3]
-	switch {
-	case x == 'A' || y == 'A':
+	switch git.TrackedStatus(token[2], token[3]) {
+	case "added":
 		st.Added++
-	case x == 'D' || y == 'D':
+	case "deleted":
 		st.Deleted++
-	case x == 'R' || y == 'R' || x == 'C' || y == 'C':
-		st.Modified++
-	case x == 'M' || y == 'M' || x == 'T' || y == 'T' || x == 'U' || y == 'U':
+	case "renamed", "copied", "modified":
 		st.Modified++
 	}
 }
@@ -494,7 +490,9 @@ func (a *App) GetGitDiff(workspace string, repoPath string) GitDiffResult {
 	// expensive on Windows and could approach the request's 10-second timeout.
 	// The parser expects plain unified headers and the a/ and b/ prefixes,
 	// regardless of the user's terminal color and prefix preferences.
-	diffArgs := []string{"diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--no-ext-diff"}
+	// Gitlinks also need short patches: log/inline modes have no section
+	// keyed to the changed submodule path.
+	diffArgs := []string{"diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--no-ext-diff", "--submodule=short"}
 	stagedMode, unstagedMode := gitDiffRenameModes(entries)
 	unstagedOut, unstagedTruncated, unstagedErr := runGitLimited(ctx, root, maxAggregateDiffBytes, append(diffArgs, unstagedMode)...)
 	stagedOut, stagedTruncated, stagedErr := runGitLimited(ctx, root, maxAggregateDiffBytes, append(diffArgs, "--cached", stagedMode)...)

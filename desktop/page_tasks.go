@@ -191,12 +191,7 @@ func (f *tasksForm) serviceDetail(id string) *ui.Signal[bool] {
 }
 
 func (a *desktop) servicesSection(d taskViewData, scope int, services []backend.ServiceInfo) {
-	running := 0
-	for _, s := range services {
-		if s.Status == "running" {
-			running++
-		}
-	}
+	running := (taskViewData{services: services}).counts().services
 	fieldNote(fmt.Sprintf(locales.Text("运行中 %d"), running), a.secondaryInk())
 	if len(services) == 0 {
 		emptyState(locales.Text("暂无后台服务"), locales.Text("模型通过 service 工具启动的后台进程会出现在这里。"), a.secondaryInk())
@@ -265,15 +260,17 @@ func (a *desktop) servicesSection(d taskViewData, scope int, services []backend.
 	}
 }
 
-func (d taskViewData) filteredServices(sel taskSelection) []backend.ServiceInfo {
-	var out []backend.ServiceInfo
-	for _, s := range d.services {
-		if sel.scope == 0 && !sameWorkspace(s.Workspace, sel.workspace) {
-			continue
+func taskRowsInScope[T any](rows []T, sel taskSelection, workspace func(T) string) (out []T) {
+	for _, row := range rows {
+		if sel.scope != 0 || sameWorkspace(workspace(row), sel.workspace) {
+			out = append(out, row)
 		}
-		out = append(out, s)
 	}
 	return out
+}
+
+func (d taskViewData) filteredServices(sel taskSelection) []backend.ServiceInfo {
+	return taskRowsInScope(d.services, sel, func(service backend.ServiceInfo) string { return service.Workspace })
 }
 
 func serviceStatusLabel(status string) string {
@@ -379,12 +376,7 @@ func serviceMeta(service backend.ServiceInfo) string {
 }
 
 func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.ScheduledTask) {
-	running := 0
-	for _, task := range tasks {
-		if task.Running {
-			running++
-		}
-	}
+	running := (taskViewData{tasks: tasks}).counts().scheduled
 	fieldNote(fmt.Sprintf(locales.Text("运行中 %d · 任务会持久保存，重新启动 Ally 后继续运行"), running), a.secondaryInk())
 	if len(tasks) == 0 {
 		emptyState(locales.Text("暂无定时任务"), locales.Text("可以让模型通过 scheduled_task 工具创建。"), a.secondaryInk())
@@ -469,29 +461,8 @@ func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.Sc
 	}
 }
 
-type taskInstructionPreview struct {
-	text      string
-	truncated bool
-}
-
-func compactTaskInstructionPreview(s string) taskInstructionPreview {
-	flat := strings.Join(strings.Fields(s), " ")
-	preview, truncated := cutRunes(flat, 140)
-	if truncated {
-		preview = strings.TrimRight(preview, " ,.;:，。；：") + "…"
-	}
-	return taskInstructionPreview{text: preview, truncated: truncated}
-}
-
 func (d taskViewData) filteredTasks(sel taskSelection) []backend.ScheduledTask {
-	var out []backend.ScheduledTask
-	for _, task := range d.tasks {
-		if sel.scope == 0 && !sameWorkspace(task.Workspace, sel.workspace) {
-			continue
-		}
-		out = append(out, task)
-	}
-	return out
+	return taskRowsInScope(d.tasks, sel, func(task backend.ScheduledTask) string { return task.Workspace })
 }
 
 func taskStatusLabel(status string) string {

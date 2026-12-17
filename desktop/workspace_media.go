@@ -187,10 +187,10 @@ func (a *desktop) openWorkspaceMediaInGroup(root, path string, group int) {
 		return
 	}
 	if file := a.editorDocument(root, path); file != nil {
-		a.openLoadedEditorDocument(root, file.Path, group)
+		a.openLoadedEditorDocument(root, file.Path, group, nil)
 		return
 	}
-	a.loadWorkspaceFile(root, path, nil, false, group)
+	a.loadWorkspaceFile(root, path, nil, group, workspaceFileLoadOptions{})
 }
 
 func (a *desktop) pauseWorkspaceMediaPreview(root string, file *workspaceFile) {

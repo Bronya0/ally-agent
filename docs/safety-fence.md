@@ -13,7 +13,7 @@
 | 校验 | 圈外一律拒 | 路径形态 + 删除保护；SSH 账号权限仍由远端执行 |
 
 - 代码：`workspaceRoots`（`orch_file_ops.go`）= 主工作区 + `ExtraRoots`；`~/.ally_agent` 由 `pathutil.InsideWriteRoot` 追加。
-- 附加目录的**当前**列表来自会话活记录（`biz_session_roots.go`：`StartChat` 播种、面板增删经 `SetSessionExtraRoots` 即时上报），run 内每个工具批次都按它重算，所以**运行中（含模型 `ask` 暂停期间）加/删当轮生效**；只靠“下次请求带新列表”会让当轮围栏一直按旧圈判（会话忙时会话索引不落盘，那条路根本带不动这个变更）。
+- 附加目录的**当前**列表来自会话活记录（`biz_session_roots.go`：`StartChat` 播种、面板增删经 `SetSessionExtraRoots` 即时上报），run 内每个工具批次都按它重算，所以**运行中（含模型 `ask` 暂停期间）加/删当轮生效**；只靠“下次请求带新列表”会让当轮围栏一直按旧圈判。附加目录也会写入会话快照和索引；会话忙时单独写附加目录，不保存尚在生成的消息。
 - `parseRemoteTarget`（`orch_remote.go`）接受服务器别名、`[user@]host[:port]` 或 `ssh://user@host:port`。`resolveAndAuthorizeRemoteTarget` 对已登记节点检查请求所属本地工作区的授权，未登记端点仍按原有免密方式直连。不接受带目录的端点；文件路径必须独立传入绝对路径。
 
 ## 二、判定顺序（顺序即优先级）

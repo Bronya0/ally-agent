@@ -7,6 +7,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// ContextMenu uses MyGo's measured, themed menu layout for application menus.
+// Keep native keyboard navigation and dismissal without Windows owner-draw
+// menu metrics, which can leave too little room for the last label glyph.
+func ContextMenu(anchor ui.Element, build func(*ui.Menu)) ui.Element {
+	return anchor.PopoverMenu(build)
+}
+
 // MenuOptions controls the surface without replacing menu input handling.
 type MenuOptions struct {
 	Width, MinWidth, MaxHeight, MaxHeightPercent float32
@@ -30,11 +37,7 @@ func (o MenuOptions) placement() ui.Placement {
 // MenuButton mirrors native menu changes into a legacy form field. Use
 // MenuButtonSignal when the host can also change the open state.
 func MenuButton(open *bool, o MenuOptions, trigger func(ui.Element), build func(*ui.MenuParts)) ui.Element {
-	value, commit := Bind(open)
-	if open != nil {
-		ui.Watch(value.Get, func(bool, bool) { commit() })
-	}
-	return MenuButtonSignal(value, o, trigger, build)
+	return MenuButtonSignal(bindOpen(open), o, trigger, build)
 }
 
 // MenuButtonSignal leaves keyboard, pointer, dismissal and focus with MyGo.

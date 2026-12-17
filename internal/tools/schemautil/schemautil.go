@@ -26,6 +26,7 @@ package schemautil
 
 import (
 	"encoding/json"
+	"reflect"
 	"sort"
 	"strings"
 )
@@ -87,18 +88,16 @@ var topLevelComposites = []string{"oneOf", "anyOf", "allOf"}
 
 // FlattenTopLevelComposites rewrites a schema whose root states its shape as a
 // set of branches into a plain object schema and drops the branches: each
-// branch's properties are merged into the root (a declaration already on the root
-// wins, because a branch states a narrowing that only holds inside that branch),
-// and `required` keeps what every alternative demands (oneOf/anyOf) or what any
+// branch's properties are merged into the root. A declaration already on the
+// root wins. Differing definitions of the same field in alternative branches
+// survive as a nested anyOf rather than narrowing to the first one. The
+// `required` list keeps what every alternative demands (oneOf/anyOf) or what any
 // conjunct demands (allOf). A branch carrying neither properties nor required — a
 // `not` guard, a scalar alternative — contributes nothing.
 //
 // Anthropic's Messages API needs this (see topLevelComposites); the Chat and
 // Responses wire formats accept the composite forms as they are, so the repair
-// lives at that one boundary instead of on the declarations themselves, which the
-// argument gate still validates untouched. The result only ever *weakens* the
-// root — it accepts a superset of what the root stated — so it can never refuse
-// an argument the runtime accepts.
+// lives at that one boundary instead of changing the original declarations.
 //
 // The schema it is given is not mutated: the root, its properties and its
 // required list are rebuilt, while the nested schemas are shared because they are
@@ -160,10 +159,10 @@ func FlattenTopLevelComposites(schema map[string]any) map[string]any {
 	}
 
 	for _, branches := range alternatives {
+		mergeAlternativeProperties(properties, branches)
 		var shared map[string]bool
 		for index, branch := range branches {
 			branchMap, _ := branch.(map[string]any)
-			mergeBranchProperties(properties, branchMap)
 			names := branchRequiredNames(branchMap)
 			if index == 0 {
 				shared = names
@@ -215,11 +214,34 @@ func branchList(value any) []any {
 	return nil
 }
 
-// mergeBranchProperties adds the properties one composite branch declares to the
-// flattened root. A name the root — or an earlier branch — already declares is
-// kept as it is: a branch property narrows the same field inside that branch
-// only, and carrying the narrowing over would apply it to the alternatives it
-// does not belong to.
+// Only nested composition is accepted by the Anthropic tool input schema.
+// Keep the order of property variants in the declaration for stable caching.
+func mergeAlternativeProperties(target map[string]any, branches []any) {
+	options := map[string][]any{}
+	for _, branch := range branches {
+		branchMap, _ := branch.(map[string]any)
+		declared, _ := branchMap["properties"].(map[string]any)
+		for name, property := range declared {
+			if _, exists := target[name]; exists {
+				continue
+			}
+			choices := options[name]
+			if len(choices) == 0 || !reflect.DeepEqual(choices[len(choices)-1], property) {
+				options[name] = append(choices, property)
+			}
+		}
+	}
+	for name, choices := range options {
+		if len(choices) == 1 {
+			target[name] = choices[0]
+		} else {
+			target[name] = map[string]any{"anyOf": choices}
+		}
+	}
+}
+
+// A conjunct's property constraint applies to every valid argument. Preserve
+// one when the root and earlier merges did not already describe that field.
 func mergeBranchProperties(target map[string]any, branch map[string]any) {
 	declared, ok := branch["properties"].(map[string]any)
 	if !ok {

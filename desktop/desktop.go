@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,6 +45,7 @@ type conversation struct {
 	CancelRequested                                   bool
 	Created                                           int64
 	SnapshotQueued                                    bool
+	ExtraRoots                                        []string
 	snapshotHadDraft                                  bool
 	PendingAttachments                                []backend.AttachmentInput
 	AttachmentLoading                                 bool
@@ -158,7 +160,6 @@ type desktop struct {
 	modelProvider                 viewValue[string]
 	modelProviderPreset           string
 	modelProviderModel            string
-	extraRoots                    map[string][]string
 	sshAllowed                    map[string][]string
 	prefs                         uiPrefs
 	autoAppearance                autoAppearanceState
@@ -226,6 +227,7 @@ type desktop struct {
 
 	core                                                *backend.App
 	win                                                 *mygo.Window
+	windowExpanded                                      viewValue[bool]
 	tray                                                *uikit.TrayHost
 	ready, closing, quitReady, confirmingClose          bool
 	mainWindowHidden                                    bool
@@ -272,6 +274,8 @@ type desktop struct {
 	skills                                              []backend.SkillDefinition
 	skillsWorkspace                                     string
 	pageEpoch                                           int
+	sessionNavigationSequence                           uint64
+	pendingSessionOpenID                                string
 	persistTail                                         chan struct{}
 	sshAuthTail                                         chan struct{}
 	sshRefreshSeq                                       uint64
@@ -331,7 +335,7 @@ func Run() {
 		return
 	}
 	applyMemorySoftLimit()
-	a := &desktop{core: backend.NewApp(), page: "chat", modelEdit: -1, explorer: true, subRuns: map[string]*backend.SubagentRun{}, prefs: defaultPrefs(), extraRoots: map[string][]string{}, sshAllowed: map[string][]string{}}
+	a := &desktop{core: backend.NewApp(), page: "chat", modelEdit: -1, explorer: true, subRuns: map[string]*backend.SubagentRun{}, prefs: defaultPrefs(), sshAllowed: map[string][]string{}}
 	mygo.App.OnSecondInstance(func([]string, string) { a.showMainWindow() })
 	// MyGo keys its single-instance handoff by the application name. Include the
 	// data-directory identity for the lock, then restore the visible app name.
@@ -385,12 +389,23 @@ func Run() {
 			opts.TrafficLightPosition = &mygo.Point{X: 14, Y: (headerBarHeight - 16) / 2}
 		}
 		a.win = mygo.NewWindow(opts)
+		publishWindowExpanded := func() {
+			a.windowExpanded.Set(a.win.IsMaximized() || a.win.IsFullScreen())
+		}
+		publishWindowExpanded()
+		a.win.OnMaximize(publishWindowExpanded)
+		a.win.OnUnmaximize(publishWindowExpanded)
+		a.win.OnEnterFullScreen(publishWindowExpanded)
+		a.win.OnLeaveFullScreen(publishWindowExpanded)
 		a.win.OnHide(func() {
 			a.mainWindowHidden = true
 			a.releaseHiddenWindowResources()
 			a.releaseMemory()
 		})
-		a.win.OnShow(a.mainWindowShown)
+		a.win.OnShow(func() {
+			publishWindowExpanded()
+			a.mainWindowShown()
+		})
 		// Hiding or minimizing keeps preview pages and playback positions intact.
 		a.win.OnMinimize(func() {
 			a.hideFilePreview()
@@ -702,22 +717,18 @@ func (a *desktop) current() *conversation {
 	return a.tabs[a.active]
 }
 func (a *desktop) newConversation(workspace string) {
+	if a.closing || a.quitReady {
+		return
+	}
 	defer a.publishRoute()
+	sequence := a.beginSessionNavigation()
 	if a.page == "models" {
 		a.cancelOAuthWhenLeaving()
 	}
 	if workspace == "" {
 		go func() {
-			p, err := a.core.CreateTempWorkspace()
-			if err != nil {
-				a.fail(err)
-				return
-			}
-			a.win.Update(func() {
-				if !a.closing {
-					a.newConversation(p)
-				}
-			})
+			root, err := a.core.CreateTempWorkspace()
+			a.win.Update(func() { a.finishTempConversation(sequence, root, err) })
 		}()
 		return
 	}
@@ -738,6 +749,29 @@ func (a *desktop) newConversation(workspace string) {
 	a.refreshSessionFooter(t)
 	a.refreshGit(t)
 	a.releaseMemory()
+}
+
+func (a *desktop) finishTempConversation(sequence uint64, root string, err error) {
+	if !a.ownsSessionNavigation(sequence) {
+		a.discardUnopenedTempWorkspace(root)
+		return
+	}
+	if err != nil {
+		a.notifyError(err.Error())
+		return
+	}
+	a.newConversation(root)
+}
+
+// Only pass a workspace created for this request, not an existing session root.
+func (a *desktop) discardUnopenedTempWorkspace(root string) {
+	if root != "" {
+		go func() {
+			if err := a.core.DeleteTempWorkspace(root); err != nil {
+				log.Printf("retire unused session workspace: %v", err)
+			}
+		}()
+	}
 }
 
 func (a *desktop) freshConversation(workspace string) *conversation {
@@ -956,7 +990,7 @@ func (a *desktop) chatConfig(t *conversation) (backend.ConfigState, bool) {
 	cfg.Workspace = t.Workspace
 	// Always send the session's list, including an explicit empty list. A new
 	// run publishes this config as its live roots and must not erase UI grants.
-	cfg.ExtraRoots = append([]string{}, a.extraRoots[t.ID]...)
+	cfg.ExtraRoots = append([]string{}, t.ExtraRoots...)
 	model, found := modelEntryForRef(cfg, t.ModelRef, t.Model)
 	if !found {
 		return cfg, false
@@ -1127,7 +1161,7 @@ func snapshotForPersistence(t *conversation) (backend.SessionSnapshot, error) {
 			}
 		}
 	}
-	return backend.SessionSnapshot{ID: t.ID, Title: t.Title, Draft: t.Draft, Workspace: t.Workspace, CreatedAt: t.Created, UpdatedAt: time.Now().UnixMilli(), ContextTokens: t.ContextTokens, HasSnapshot: true, Messages: msgs}, nil
+	return backend.SessionSnapshot{ID: t.ID, Title: t.Title, Draft: t.Draft, Workspace: t.Workspace, ExtraRoots: slices.Clone(t.ExtraRoots), CreatedAt: t.Created, UpdatedAt: time.Now().UnixMilli(), ContextTokens: t.ContextTokens, HasSnapshot: true, Messages: msgs}, nil
 }
 
 const maxSnapshotCloneDepth = 10_000
@@ -1165,47 +1199,9 @@ func cloneSnapshotJSONValue(value any, depth int, active map[snapshotCloneVisit]
 		}
 		return mapCopy, nil
 	case []any:
-		if value == nil {
-			return []any(nil), nil
-		}
-		visit := snapshotCloneVisit{kind: reflect.Slice, ptr: reflect.ValueOf(value).Pointer()}
-		if len(value) > 0 {
-			if _, exists := active[visit]; exists {
-				return nil, fmt.Errorf("session snapshot contains a cycle")
-			}
-			active[visit] = struct{}{}
-			defer delete(active, visit)
-		}
-		sliceCopy := make([]any, len(value))
-		for i, nested := range value {
-			cloned, err := cloneSnapshotJSONValue(nested, depth+1, active)
-			if err != nil {
-				return nil, err
-			}
-			sliceCopy[i] = cloned
-		}
-		return sliceCopy, nil
+		return cloneSnapshotJSONArray(value, depth, active)
 	case []map[string]any:
-		if value == nil {
-			return []any(nil), nil
-		}
-		visit := snapshotCloneVisit{kind: reflect.Slice, ptr: reflect.ValueOf(value).Pointer()}
-		if len(value) > 0 {
-			if _, exists := active[visit]; exists {
-				return nil, fmt.Errorf("session snapshot contains a cycle")
-			}
-			active[visit] = struct{}{}
-			defer delete(active, visit)
-		}
-		sliceCopy := make([]any, len(value))
-		for i, nested := range value {
-			cloned, err := cloneSnapshotJSONValue(nested, depth+1, active)
-			if err != nil {
-				return nil, err
-			}
-			sliceCopy[i] = cloned
-		}
-		return sliceCopy, nil
+		return cloneSnapshotJSONArray(value, depth, active)
 	case nil, bool, string:
 		return value, nil
 	case time.Time:
@@ -1254,6 +1250,30 @@ func cloneSnapshotJSONValue(value any, depth int, active map[snapshotCloneVisit]
 	}
 }
 
+// Snapshot arrays accept either source slice shape but always write []any.
+func cloneSnapshotJSONArray[T any](value []T, depth int, active map[snapshotCloneVisit]struct{}) (any, error) {
+	if value == nil {
+		return []any(nil), nil
+	}
+	visit := snapshotCloneVisit{kind: reflect.Slice, ptr: reflect.ValueOf(value).Pointer()}
+	if len(value) > 0 {
+		if _, exists := active[visit]; exists {
+			return nil, fmt.Errorf("session snapshot contains a cycle")
+		}
+		active[visit] = struct{}{}
+		defer delete(active, visit)
+	}
+	sliceCopy := make([]any, len(value))
+	for i, nested := range value {
+		cloned, err := cloneSnapshotJSONValue(nested, depth+1, active)
+		if err != nil {
+			return nil, err
+		}
+		sliceCopy[i] = cloned
+	}
+	return sliceCopy, nil
+}
+
 // An empty draft can still be a change. Flush it before evicting the
 // conversation: the window's final save can no longer see it afterwards.
 func (a *desktop) persistClearedDraft(t *conversation) {
@@ -1269,6 +1289,17 @@ func (a *desktop) persist(t *conversation) {
 	t.SnapshotQueued = true
 	t.snapshotHadDraft = t.Draft != ""
 	s, captureErr := snapshotForPersistence(t)
+	a.queueSessionWrite(t.ID, func() error {
+		if captureErr != nil {
+			return captureErr
+		}
+		return a.core.SaveSession(s)
+	})
+}
+
+// Grant edits and snapshots must reach disk in the same order, including
+// edits made while the transcript is still streaming.
+func (a *desktop) queueSessionWrite(id string, write func() error) {
 	previous := a.persistTail
 	done := make(chan struct{})
 	a.persistTail = done
@@ -1277,11 +1308,11 @@ func (a *desktop) persist(t *conversation) {
 		if previous != nil {
 			<-previous
 		}
-		err := captureErr
-		if err == nil {
-			err = a.core.SaveSession(s)
+		err := write()
+		a.writeFailures.record("session:"+id, err)
+		if a.win == nil {
+			return
 		}
-		a.writeFailures.record("session:"+s.ID, err)
 		if err != nil {
 			a.fail(err)
 			return
@@ -1292,6 +1323,10 @@ func (a *desktop) persist(t *conversation) {
 	}()
 }
 func (a *desktop) openSession(id string) {
+	if a.closing || a.quitReady || a.sessionDeleting[id] {
+		return
+	}
+	sequence := a.beginSessionNavigation()
 	if a.page == "models" {
 		a.cancelOAuthWhenLeaving()
 	}
@@ -1312,6 +1347,7 @@ func (a *desktop) openSession(id string) {
 		a.showSession(t)
 		return
 	}
+	a.pendingSessionOpenID = id
 	// An immediate reopen must not outrun an evicted draft's write.
 	previous := a.persistTail
 	go func() {
@@ -1319,42 +1355,69 @@ func (a *desktop) openSession(id string) {
 			<-previous
 		}
 		s, err := a.core.LoadSession(id)
-		if err != nil {
-			a.fail(err)
-			return
-		}
 		// Only replace a cleaned temporary workspace. Never silently route a
 		// missing project to a different directory.
-		if info, statErr := os.Stat(s.Workspace); (s.Workspace == "" || tempWorkspace(s.Workspace)) && (statErr != nil || !info.IsDir()) {
-			root, tempErr := a.core.CreateTempWorkspace()
-			if tempErr != nil {
-				a.fail(tempErr)
+		if err == nil && (s.Workspace == "" || tempWorkspace(s.Workspace)) {
+			if info, statErr := os.Stat(s.Workspace); statErr != nil || !info.IsDir() {
+				a.win.Update(func() { a.restoreSessionTempWorkspace(sequence, s) })
+				return
+			}
+		}
+		a.win.Update(func() { a.finishSessionOpen(sequence, s, err) })
+	}()
+}
+
+func (a *desktop) restoreSessionTempWorkspace(sequence uint64, s backend.SessionSnapshot) {
+	if !a.ownsSessionNavigation(sequence) {
+		return
+	}
+	go func() {
+		root, err := a.core.CreateTempWorkspace()
+		a.win.Update(func() {
+			if !a.ownsSessionNavigation(sequence) {
+				a.discardUnopenedTempWorkspace(root)
 				return
 			}
 			s.Workspace = root
-		}
-		a.win.Update(func() {
-			t := a.freshConversation(s.Workspace)
-			t.ID, t.Title, t.Created, t.Messages, t.ContextTokens = s.ID, s.Title, s.CreatedAt, s.Messages, s.ContextTokens
-			t.setDraft(s.Draft)
-			t.SnapshotQueued = true
-			t.snapshotHadDraft = s.Draft != ""
-			for _, message := range t.Messages {
-				if str(message, "role") == "tool_call" || str(message, "toolCallId") != "" {
-					normalizeToolMessage(message)
-				}
-				normalizeLoadedCancellation(message)
-				prepareCompactionDisplay(message)
-				if !retainMCPDisplaySummary(message) && !isMCPDisplayTool(message) {
-					retainSnapshotToolSummary(message)
-				}
-				retainCreateDisplayPreview(message)
-				normalizeSubagentBlackboard(message)
-			}
-			restoreRoundStats(t)
-			a.showSession(t)
+			a.finishSessionOpen(sequence, s, err)
 		})
 	}()
+}
+
+func (a *desktop) finishSessionOpen(sequence uint64, s backend.SessionSnapshot, err error) {
+	if !a.ownsSessionNavigation(sequence) {
+		return
+	}
+	a.pendingSessionOpenID = ""
+	if err != nil {
+		a.notifyError(err.Error())
+		return
+	}
+	t := a.conversationFromSnapshot(s)
+	for _, message := range t.Messages {
+		if str(message, "role") == "tool_call" || str(message, "toolCallId") != "" {
+			normalizeToolMessage(message)
+		}
+		normalizeLoadedCancellation(message)
+		prepareCompactionDisplay(message)
+		if !retainMCPDisplaySummary(message) && !isMCPDisplayTool(message) {
+			retainSnapshotToolSummary(message)
+		}
+		retainCreateDisplayPreview(message)
+		normalizeSubagentBlackboard(message)
+	}
+	restoreRoundStats(t)
+	a.showSession(t)
+}
+
+func (a *desktop) conversationFromSnapshot(s backend.SessionSnapshot) *conversation {
+	t := a.freshConversation(s.Workspace)
+	t.ID, t.Title, t.Created, t.Messages, t.ContextTokens = s.ID, s.Title, s.CreatedAt, s.Messages, s.ContextTokens
+	t.ExtraRoots = slices.Clone(s.ExtraRoots)
+	t.setDraft(s.Draft)
+	t.SnapshotQueued = true
+	t.snapshotHadDraft = s.Draft != ""
+	return t
 }
 
 func (a *desktop) showSession(next *conversation) {
@@ -1485,7 +1548,14 @@ func (a *desktop) refreshFiles(manual ...bool) {
 		})
 	}()
 }
-func (a *desktop) openFile(path string) {
+
+type workspaceFileLoadOptions struct {
+	discardConfirmed  bool
+	preferHTMLPreview bool
+	post              func(func())
+}
+
+func (a *desktop) openFile(path string, options workspaceFileLoadOptions) {
 	t := a.current()
 	if t == nil {
 		return
@@ -1508,10 +1578,19 @@ func (a *desktop) openFile(path string) {
 		a.selectEditorDocument(root, file.Path, group, true)
 		return
 	}
-	a.loadWorkspaceFile(root, path, nil, false, group)
+	a.loadWorkspaceFile(root, path, nil, group, options)
 }
 
-func workspaceKey(root string) string { return strings.ToLower(filepath.Clean(root)) }
+func workspaceKey(root string) string { return workspaceKeyForOS(root, runtime.GOOS) }
+
+func workspaceKeyForOS(root, goos string) string {
+	root = filepath.Clean(root)
+	// Match the desktop editor's case policy without conflating distinct Linux paths.
+	if goos == "windows" || goos == "darwin" {
+		return strings.ToLower(root)
+	}
+	return root
+}
 
 func (a *desktop) activeFile() *workspaceFile {
 	t := a.current()
@@ -1533,9 +1612,28 @@ func (a *desktop) activeFile() *workspaceFile {
 	return a.workspaceFiles[key]
 }
 
-func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, discardConfirmed bool, group int) {
+func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, group int, options workspaceFileLoadOptions) {
+	post := options.post
+	if a.win != nil {
+		post = a.win.Update
+	}
+	if a.core == nil {
+		return
+	}
 	kind := workspaceFileKindForPath(path)
 	pendingLoad, ctx := a.beginEditorFileLoad(root, path)
+	// Keep the pending load cancellable even for a detached editor. Without
+	// a window or view dispatcher there is nowhere to deliver the read.
+	if post == nil {
+		return
+	}
+	var openIntent *editorOpenIntent
+	if expected == nil {
+		openIntent = a.beginEditorOpen(root, group)
+		if openIntent != nil {
+			openIntent.preferHTMLPreview = options.preferHTMLPreview
+		}
+	}
 	infoGeneration := a.filesF.InfoGeneration
 	expectedVersion := uint64(0)
 	if expected != nil && expected.Editor != nil && expected.Editor.Buffer != nil {
@@ -1588,7 +1686,7 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 			}
 			return
 		}
-		a.win.Update(func() {
+		post(func() {
 			if ctx.Err() != nil {
 				if newFile != nil {
 					releaseWorkspaceFileValue(newFile)
@@ -1607,7 +1705,7 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 				}
 				return
 			}
-			if !a.workspaceFileLoadStillCurrent(root, path, expected, expectedVersion, discardConfirmed) {
+			if !a.workspaceFileLoadStillCurrent(root, path, expected, expectedVersion, options.discardConfirmed) {
 				if newFile != nil {
 					releaseWorkspaceFileValue(newFile)
 				}
@@ -1624,7 +1722,7 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 					a.notifyError(locales.Text("打开文件失败：") + previewErr.Error())
 					return
 				}
-				a.handleFileLoadError(root, path, kind, previewErr, group, infoGeneration)
+				a.handleFileLoadError(root, path, kind, previewErr, group, infoGeneration, openIntent)
 				return
 			}
 			if newFile == nil {
@@ -1637,7 +1735,7 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 				newFile.Editor = &editor.State{Buffer: buffer, Font: editor.Font{Family: appFontFamily, Size: fsEditor}, Label: locales.Text("文件编辑器"), NoScrollPastEnd: true}
 				a.configureEditorAssist(root, newFile)
 			}
-			a.installWorkspaceFile(root, newFile, expected, group)
+			a.installWorkspaceFile(root, newFile, expected, group, openIntent)
 
 			if !kind.isPreviewOnly() {
 				// Display the file before preparing completions and symbols. The
@@ -1645,7 +1743,7 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 				version := buffer.Version()
 				go func(file *workspaceFile, source string) {
 					index := buildEditorAssistIndex(path, source, version)
-					a.win.Update(func() { a.installEditorAssist(root, file, buffer, index) })
+					post(func() { a.installEditorAssist(root, file, buffer, index) })
 				}(newFile, loadedText)
 			}
 			if expected != nil && expected.Path == path {
@@ -1714,24 +1812,12 @@ func (a *desktop) refreshWorkspaceFile(root string, file *workspaceFile, group i
 		return
 	}
 	if file.Editor.Buffer.Modified() {
-		a.confirmDiscardFile(root, file, func() { a.loadWorkspaceFile(root, file.Path, file, true, group) })
+		a.confirmDiscardFile(root, file, func() {
+			a.loadWorkspaceFile(root, file.Path, file, group, workspaceFileLoadOptions{discardConfirmed: true})
+		})
 		return
 	}
-	a.loadWorkspaceFile(root, file.Path, file, false, group)
-}
-
-func (a *desktop) closeFile() {
-	t := a.current()
-	if t == nil {
-		return
-	}
-	a.closeWorkspaceFile(t.Workspace)
-}
-
-func (a *desktop) closeWorkspaceFile(root string) {
-	for _, file := range a.editorDocuments(root) {
-		a.closeEditorDocumentEverywhere(root, file)
-	}
+	a.loadWorkspaceFile(root, file.Path, file, group, workspaceFileLoadOptions{})
 }
 
 func (a *desktop) saveFile() {

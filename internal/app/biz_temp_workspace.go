@@ -9,6 +9,8 @@
 package app
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +18,8 @@ import (
 	"time"
 
 	"ally-dev/internal/tools/shared"
+
+	"github.com/gofrs/flock"
 )
 
 // 临时工作空间（temp workspace）：一个随 Tab 创建/销毁的沙箱目录，
@@ -26,7 +30,7 @@ import (
 //     打开一个 kind:'temp' 的 Tab；
 //   - Tab 关闭（且后台 run 已结束）时调用 DeleteTempWorkspace 删除目录；
 //     会话记录留在磁盘上，重开时由桌面端为已消失的目录重建一个。
-//   - Ally 进程退出（ctx 取消）时删除本进程创建的全部临时目录；
+//   - Ally 退出时删除当前运行实例创建的临时目录；
 //   - 崩溃/强杀残留的目录由下次启动的陈旧清理回收（默认 24 小时阈值，
 //     dev 与打包版可能并行运行，绝不误删活跃实例的目录）。
 //
@@ -38,8 +42,8 @@ import (
 const (
 	// tempWorkspacePrefix 是 Ally 创建的临时工作空间目录名前缀。
 	tempWorkspacePrefix = "ally-temp-"
-	// staleTempWorkspaceAge 是启动清理的陈旧阈值：仅删除修改时间早于
-	// 该阈值的残留目录，避免误删并行运行的另一个 Ally 实例的活跃目录。
+	// Only scan aged directories; the owner lock, not the directory mtime,
+	// distinguishes an abandoned workspace from another live instance's.
 	staleTempWorkspaceAge = 24 * time.Hour
 
 	tempWorkspaceScheduledTaskNotice = "注意：这个定时任务绑定在临时工作区，只在本次运行期间有效，不会保存，临时工作区关闭或退出后会自动移除。请告知用户。"
@@ -49,13 +53,17 @@ const (
 // tempWorkspaceErrorCode 是临时工作空间删除护栏拒绝时使用的稳定错误码。
 const tempWorkspaceErrorCode = "E_TEMP_WORKSPACE_INVALID"
 
-// tempWorkspaces 记录本进程创建的临时工作空间（绝对路径 -> true）。
-// 进程退出时统一删除；DeleteTempWorkspace 对成员与非成员一视同仁，
-// 只要路径通过护栏即允许删除。
-var tempWorkspaces = struct {
-	sync.Mutex
-	paths map[string]struct{}
-}{paths: map[string]struct{}{}}
+type tempWorkspaceRegistry struct {
+	mu      sync.Mutex
+	leases  map[string]*flock.Flock
+	closing bool
+}
+
+// Keep the advisory lock beside the workspace. An open lock must not prevent
+// deleting the workspace itself on Windows, and it isn't a project file.
+func tempWorkspaceLeasePath(dir string) string {
+	return filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+".lock")
+}
 
 // isValidTempWorkspacePath 校验 path 是否是「临时根下的 ally-temp-* 直接
 // 子目录」。目录分隔符归一后按平台大小写语义比较（Windows 不区分大小写），
@@ -81,9 +89,15 @@ func isValidTempWorkspacePath(path string) bool {
 	return dirName == tempRoot
 }
 
-// CreateTempWorkspace 创建一个临时工作空间目录并返回其绝对路径。
-// 目录记入进程集合，随 Ally 退出或 Tab 关闭删除。
+// CreateTempWorkspace creates a new directory and holds its lease until
+// this runtime removes it or the process exits.
 func (a *App) CreateTempWorkspace() (string, error) {
+	registry := &a.tempWorkspaces
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	if registry.closing {
+		return "", errors.New("temporary workspace registry is shutting down")
+	}
 	dir, err := os.MkdirTemp("", tempWorkspacePrefix+"*")
 	if err != nil {
 		return "", err
@@ -91,9 +105,18 @@ func (a *App) CreateTempWorkspace() (string, error) {
 	if abs, absErr := filepath.Abs(dir); absErr == nil {
 		dir = abs
 	}
-	tempWorkspaces.Lock()
-	tempWorkspaces.paths[dir] = struct{}{}
-	tempWorkspaces.Unlock()
+	lease := flock.New(tempWorkspaceLeasePath(dir), flock.SetFlag(os.O_CREATE|os.O_EXCL|os.O_RDWR))
+	owned, err := lease.TryLock()
+	if err != nil || !owned {
+		if err == nil {
+			err = errors.New("workspace is already leased")
+		}
+		return "", errors.Join(fmt.Errorf("lease temporary workspace: %w", err), removeTempTree(dir))
+	}
+	if registry.leases == nil {
+		registry.leases = make(map[string]*flock.Flock)
+	}
+	registry.leases[dir] = lease
 	return dir, nil
 }
 
@@ -114,29 +137,128 @@ func (a *App) DeleteTempWorkspace(path string) error {
 	if err := a.stopAndRemoveWorkspaceServices(cleaned); err != nil {
 		return err
 	}
-	// 即使上面的名字/层级校验通过，删除仍然走基目录断言：递归删除在全仓只有
-	// removeAllWithinBase 一条出口（目标必须是基目录的严格子目录）。
-	if err := removeTempTree(cleaned); err != nil {
-		return err
-	}
-	tempWorkspaces.Lock()
-	delete(tempWorkspaces.paths, cleaned)
-	tempWorkspaces.Unlock()
-	return nil
+	return a.removeTempWorkspaceDir(cleaned)
 }
 
-// cleanupTempWorkspacesOnExit 在进程生命周期结束时删除本进程创建的全部
-// 临时工作空间。由 ServiceStartup 的 ctx.Done 监听调用；失败仅记日志。
+func (a *App) removeTempWorkspaceDir(dir string) error {
+	registry := &a.tempWorkspaces
+	registry.mu.Lock()
+	lease := registry.leases[dir]
+	if lease != nil {
+		if err := removeTempTree(dir); err != nil {
+			registry.mu.Unlock()
+			return err
+		}
+		delete(registry.leases, dir)
+		err := discardTempWorkspaceLease(lease)
+		registry.mu.Unlock()
+		return err
+	}
+	registry.mu.Unlock()
+	removed, err := removeAbandonedTempWorkspace(dir, time.Time{})
+	if err == nil && !removed {
+		return errors.New("temporary workspace is in use by another runtime")
+	}
+	return err
+}
+
+func discardTempWorkspaceLease(lease *flock.Flock) error {
+	if err := lease.Close(); err != nil {
+		return err
+	}
+	err := os.Remove(lease.Path())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// removeAbandonedTempWorkspace keeps any live owner's directory untouched.
+// Legacy workspaces without a lease keep the old stale-cleanup behavior.
+func removeAbandonedTempWorkspace(dir string, cutoff time.Time) (bool, error) {
+	original, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	removeUnchanged := func() (bool, error) {
+		current, err := os.Lstat(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		// Another cleaner may have removed the scanned directory while
+		// we were acquiring its old lease. Never delete a replacement.
+		if !os.SameFile(original, current) || (!cutoff.IsZero() && current.ModTime().After(cutoff)) {
+			return false, nil
+		}
+		err = removeTempTree(dir)
+		return err == nil, err
+	}
+
+	lockPath := tempWorkspaceLeasePath(dir)
+	info, err := os.Lstat(lockPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return removeUnchanged()
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, errors.New("temporary workspace lease is not a regular file")
+	}
+	lease := flock.New(lockPath, flock.SetFlag(os.O_RDWR))
+	owned, err := lease.TryLock()
+	if errors.Is(err, os.ErrNotExist) {
+		// The owner removed its lease and directory while we were checking it.
+		return true, nil
+	}
+	if err != nil || !owned {
+		return false, err
+	}
+	// An opener of a stale lease on POSIX could acquire the unlinked
+	// inode after a competing cleanup. It no longer protects this path.
+	locked, err := os.Lstat(lockPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, lease.Close()
+	}
+	if err != nil || !os.SameFile(info, locked) {
+		return false, errors.Join(err, lease.Close())
+	}
+	removed, err := removeUnchanged()
+	if !removed || err != nil {
+		return false, errors.Join(err, lease.Close())
+	}
+	return true, discardTempWorkspaceLease(lease)
+}
+
+// cleanupTempWorkspacesOnExit removes only this runtime's directories. Do not
+// close other profiles' leases or let a late create escape this shutdown pass.
 func (a *App) cleanupTempWorkspacesOnExit() {
-	tempWorkspaces.Lock()
-	paths := make([]string, 0, len(tempWorkspaces.paths))
-	for dir := range tempWorkspaces.paths {
+	registry := &a.tempWorkspaces
+	registry.mu.Lock()
+	registry.closing = true
+	paths := make([]string, 0, len(registry.leases))
+	for dir := range registry.leases {
 		paths = append(paths, dir)
 	}
-	tempWorkspaces.paths = map[string]struct{}{}
-	tempWorkspaces.Unlock()
+	registry.mu.Unlock()
 	for _, dir := range paths {
-		if err := removeTempTree(dir); err != nil {
+		if err := a.removeTempWorkspaceDir(dir); err != nil {
+			// Shutdown has already stopped the runtime's tasks and services.
+			// If the OS still prevents deletion, leave the marker in place
+			// but release its lease so a later startup can reclaim the tree.
+			registry.mu.Lock()
+			lease := registry.leases[dir]
+			delete(registry.leases, dir)
+			registry.mu.Unlock()
+			if lease != nil {
+				err = errors.Join(err, lease.Close())
+			}
 			a.logAppError("temp workspace cleanup on exit failed", "error", err, "path", dir)
 		}
 	}
@@ -161,12 +283,10 @@ func (a *App) cleanupStaleTempWorkspaces() {
 		if statErr != nil {
 			continue
 		}
-		// ModTime 取目录自身修改时间：目录内文件增删会刷新它，活跃
-		// 工作区几乎不可能连续 24h 无任何顶层变化。
 		if info.ModTime().After(cutoff) {
 			continue
 		}
-		if err := removeTempTree(full); err != nil {
+		if _, err := removeAbandonedTempWorkspace(full, cutoff); err != nil {
 			a.logAppError("stale temp workspace cleanup failed", "error", err, "path", full)
 		}
 	}

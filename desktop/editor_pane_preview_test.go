@@ -331,7 +331,7 @@ func TestLateOpenInOtherPaneKeepsFocusedPreview(t *testing.T) {
 	tt.Frame()
 	// A read started on the right finishes after the user returned to the left.
 	right := &workspaceFile{Path: "report.docx", PreviewHTML: "report", Editor: emptyFileEditor()}
-	a.installWorkspaceFile(root, right, nil, 1)
+	a.installWorkspaceFile(root, right, nil, 1, nil)
 	tt.Frame()
 	if !tt.HasText(right.Path) || a.activeFile() != left || !a.workspacePreviewFileAllowed(root, left, 0) ||
 		!tt.HasText(locales.Text("该工作区一次只能显示一个内嵌预览，请选中此文件组查看。")) {

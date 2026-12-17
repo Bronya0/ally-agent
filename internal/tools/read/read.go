@@ -134,9 +134,17 @@ func ReadTextTail(path string) ([]byte, int64, error) {
 // Results must decode to the exact canonical text bytes used for read/edit.
 // In particular, a BOM-less UTF-16 edit may lose the cues needed to recognize it.
 func EncodeLike(original []byte, text string) ([]byte, error) {
-	decoded, err := decodeTextBytes(original, true)
+	encoded, _, err := EncodeLikeWithDecoded(original, text)
+	return encoded, err
+}
+
+// EncodeLikeWithDecoded also returns the verified UTF-8 representation used
+// by file snapshots, so callers can hash or size it without encoding again.
+// The two results may share storage when the original encoding was UTF-8.
+func EncodeLikeWithDecoded(original []byte, text string) (encoded, decoded []byte, err error) {
+	decoded, err = decodeTextBytes(original, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	_, ending, bom := NormalizeText(decoded)
 	expected := EncodeText(text, ending, bom)
@@ -155,7 +163,7 @@ func EncodeLike(original []byte, text string) ([]byte, error) {
 			size += 2
 		}
 		if size > MaxReadBytes {
-			return nil, toolerrors.New("E_FILE_TOO_LARGE", errors.New("edited file exceeds the 32 MiB text limit"))
+			return nil, nil, toolerrors.New("E_FILE_TOO_LARGE", errors.New("edited file exceeds the 32 MiB text limit"))
 		}
 		data = make([]byte, 0, size)
 		if bom16 {
@@ -170,13 +178,13 @@ func EncodeLike(original []byte, text string) ([]byte, error) {
 		}
 	}
 	if len(data) > MaxReadBytes {
-		return nil, toolerrors.New("E_FILE_TOO_LARGE", errors.New("edited file exceeds the 32 MiB text limit"))
+		return nil, nil, toolerrors.New("E_FILE_TOO_LARGE", errors.New("edited file exceeds the 32 MiB text limit"))
 	}
 	roundTrip, decodeErr := DecodeTextBytes(data)
 	if decodeErr != nil || !bytes.Equal(roundTrip, expected) {
-		return nil, toolerrors.New("E_EDIT_ENCODING", errors.New("edited text cannot be read back faithfully in the source encoding; nothing was written. Remove binary/NUL content, or explicitly convert the source to UTF-8 or BOM-marked UTF-16 before retrying"))
+		return nil, nil, toolerrors.New("E_EDIT_ENCODING", errors.New("edited text cannot be read back faithfully in the source encoding; nothing was written. Remove binary/NUL content, or explicitly convert the source to UTF-8 or BOM-marked UTF-16 before retrying"))
 	}
-	return data, nil
+	return data, expected, nil
 }
 
 // DecodeTextBytes decodes raw file bytes into UTF-8 text bytes. UTF-16 LE/BE
@@ -321,8 +329,9 @@ func plausibleText(s string) bool {
 }
 
 // NormalizeText normalizes CRLF/CR to LF, strips a leading UTF-8 BOM, and
-// reports the original dominant line ending ("LF" or "CRLF") plus whether a
-// BOM was present so callers can preserve both on write.
+// reports a write-back line ending ("LF", "CRLF", or legacy "CR") plus
+// whether a BOM was present. For mixed files this is a preferred style, not
+// a map of each original line ending.
 //
 // The BOM is stripped so read previews and edit matching never expose the
 // invisible U+FEFF prefix to the model (the model cannot copy it into
@@ -333,6 +342,8 @@ func NormalizeText(data []byte) (string, string, bool) {
 	ending := "LF"
 	if hasCRLF {
 		ending = "CRLF"
+	} else if !strings.ContainsRune(s, '\n') && strings.ContainsRune(s, '\r') {
+		ending = "CR"
 	}
 	hadBOM := false
 	if strings.HasPrefix(s, "\uFEFF") {
@@ -351,7 +362,7 @@ func NormalizeText(data []byte) (string, string, bool) {
 	return s, ending, hadBOM
 }
 
-// EncodeText re-encodes LF to the requested ending ("LF" or "CRLF") and
+// EncodeText re-encodes LF to the requested ending ("LF", "CRLF", or "CR") and
 // re-prepends the UTF-8 BOM when the original had one. Used when writing
 // edited or created files back to disk so round-trips preserve byte shape.
 func EncodeText(text, ending string, hadBOM bool) []byte {
@@ -361,15 +372,61 @@ func EncodeText(text, ending string, hadBOM bool) []byte {
 	return EncodeLineEnding(text, ending)
 }
 
-// EncodeLineEnding re-encodes LF to the requested ending ("LF" or "CRLF"),
+// EncodeLineEnding re-encodes LF to the requested ending ("LF", "CRLF", or "CR"),
 // first normalizing any stray CR. Used when writing files back to disk.
 func EncodeLineEnding(text, ending string) []byte {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
-	if ending == "CRLF" {
+	switch ending {
+	case "CRLF":
 		text = strings.ReplaceAll(text, "\n", "\r\n")
+	case "CR":
+		text = strings.ReplaceAll(text, "\n", "\r")
 	}
 	return []byte(text)
+}
+
+// LineStartOffset returns the start of a zero-based LF-delimited line, or
+// len(text) if it is beyond EOF. It never allocates line metadata.
+func LineStartOffset(text string, line int) int {
+	offset := 0
+	for ; line > 0; line-- {
+		next := strings.IndexByte(text[offset:], '\n')
+		if next < 0 {
+			return len(text)
+		}
+		offset += next + 1
+	}
+	return offset
+}
+
+// LastLinesStart is the start of the last n visible LF-delimited lines.
+// A final LF terminates a line but does not create another empty line.
+func LastLinesStart(text string, n int) int {
+	if n <= 0 {
+		return len(text)
+	}
+	end := len(strings.TrimSuffix(text, "\n"))
+	for ; n > 0; n-- {
+		end = strings.LastIndexByte(text[:end], '\n')
+		if end < 0 {
+			return 0
+		}
+	}
+	return end + 1
+}
+
+// CountLines counts the lines SplitLines would return without allocating a slice.
+// An empty input and the extra empty segment after a final LF do not count.
+func CountLines(text string) int {
+	if text == "" {
+		return 0
+	}
+	n := strings.Count(text, "\n")
+	if !strings.HasSuffix(text, "\n") {
+		n++
+	}
+	return n
 }
 
 // SplitLines splits text on \n and reports whether it ended with a trailing
@@ -442,16 +499,8 @@ func EvalExistingPrefix(target string) (string, error) {
 // creating parent directories as needed. perm is applied to the temp file; 0
 // defaults to 0o644.
 func SafeWriteFile(path string, data []byte, perm os.FileMode) error {
-	return SafeWriteFileWithDir(path, data, perm, true)
-}
-
-// SafeWriteFileWithDir is like SafeWriteFile but lets the caller opt out of
-// parent-directory creation via mkdirs=false.
-func SafeWriteFileWithDir(path string, data []byte, perm os.FileMode, mkdirs bool) error {
-	if mkdirs {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
 	}
 	return SafeWritePreparedFile(path, data, perm)
 }
@@ -459,7 +508,7 @@ func SafeWriteFileWithDir(path string, data []byte, perm os.FileMode, mkdirs boo
 // SafeWriteNewFile writes data to path only if path does not already exist.
 // Returns E_EXISTS (coded) if the destination is present.
 func SafeWriteNewFile(path string, data []byte, perm os.FileMode) error {
-	tmpName, err := writeTempSibling(path, data, perm, false)
+	tmpName, err := writeTempSibling(path, data, perm)
 	if err != nil {
 		return err
 	}
@@ -476,7 +525,7 @@ func SafeWriteNewFile(path string, data []byte, perm os.FileMode) error {
 // SafeWritePreparedFile overwrites path atomically via temp sibling + rename.
 // Caller is responsible for parent directory existence.
 func SafeWritePreparedFile(path string, data []byte, perm os.FileMode) error {
-	tmpName, err := writeTempSibling(path, data, perm, false)
+	tmpName, err := writeTempSibling(path, data, perm)
 	if err != nil {
 		return err
 	}
@@ -493,12 +542,7 @@ func SafeWritePreparedFile(path string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
-func writeTempSibling(path string, data []byte, perm os.FileMode, mkdirs bool) (string, error) {
-	if mkdirs {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return "", err
-		}
-	}
+func writeTempSibling(path string, data []byte, perm os.FileMode) (string, error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".agent-write-*")
 	if err != nil {
 		return "", err

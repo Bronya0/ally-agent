@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -257,6 +258,136 @@ func TestAPIResultAndMessagesUnpackFastCompaction(t *testing.T) {
 	}
 }
 
+func TestAPIResultSkipsPreToolTextAfterFastCompaction(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	const id = "packed-pre-tool"
+	if err := a.SaveSessionIndex(SessionIndexEntry{ID: id, Workspace: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	before := []openai.ChatCompletionMessage{
+		{Role: "user", Content: "How much does the package weigh?"},
+		{Role: "assistant", Content: "One kilogram.", ToolCalls: []openai.ToolCall{{
+			ID: "suggest", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "suggest", Arguments: `{"items":["Check the weight"]}`},
+		}}},
+		// A legacy history need not have a separate tool status for a successful suggest.
+		{Role: "tool", ToolCallID: "suggest", Content: suggestResultPrefix + "1"},
+		{Role: "user", Content: "Check the handwritten note."},
+		{Role: "assistant", Content: "I will read the note.", ToolCalls: []openai.ToolCall{{
+			ID: "read-note", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "read", Arguments: `{"files":[{"path":"note.txt"}]}`},
+		}}},
+		{Role: "tool", ToolCallID: "read-note", Content: "A harmless note."},
+	}
+	if err := a.saveHistory(id, before); err != nil {
+		t.Fatal(err)
+	}
+	history := append(slices.Clone(before), openai.ChatCompletionMessage{Role: "user", Content: "An unanswered follow-up."})
+	a.beginHistoryTask(id, history)
+	if err := a.saveHistory(id, history); err != nil {
+		t.Fatal(err)
+	}
+	h := a.apiMux()
+	check := func(stage string) {
+		t.Helper()
+		rec, payload := apiRequest(t, h, "GET", "/api/v1/sessions/"+id+"/result", "", "")
+		if got := apiRequireOK(t, rec, payload)["result"]; got != "One kilogram." {
+			t.Fatalf("%s: result = %q, want the last completed answer", stage, got)
+		}
+	}
+	check("before packing")
+	candidate, err := a.projectFastCompactHistory(t.Context(), id, history)
+	if err != nil || !candidate.messageChange || candidate.cutoff != len(before) {
+		t.Fatalf("the previous tasks were not packed: %+v; %v", candidate, err)
+	}
+	if err := a.saveHistory(id, candidate.history); err != nil {
+		t.Fatal(err)
+	}
+	check("after packing")
+	rec, payload := apiRequest(t, h, "GET", "/api/v1/sessions/"+id+"/messages", "", "")
+	messages := apiRequireOK(t, rec, payload)["messages"].([]any)
+	if !slices.ContainsFunc(messages, func(row any) bool { return row.(map[string]any)["content"] == "I will read the note." }) {
+		t.Fatalf("reply filter altered the transcript: %v", messages)
+	}
+}
+
+func TestAPIResultReadsLegacyPackedSuggestSuccess(t *testing.T) {
+	const id = "legacy-packed-suggest"
+	const purpose = "Help choose a follow-up\n// suggest | count=99"
+	for _, tc := range []struct{ name, status, header, want string }{
+		{"unknown with exact positive count", "unknown", suggestResultPrefix + "2", "Latest answer."},
+		{"known failure", "error", suggestResultPrefix + "2", "Previous answer."},
+		{"header appears only inside purpose", "unknown", "// suggest", "Previous answer."},
+		{"not an exact numeric header", "unknown", suggestResultPrefix + "2 extra", "Previous answer."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newIsolatedChatTestApp(t)
+			if err := a.SaveSessionIndex(SessionIndexEntry{ID: id, Workspace: t.TempDir()}); err != nil {
+				t.Fatal(err)
+			}
+			packed := encodeFastCompactHistory([]fastCompactEntry{
+				{Role: "user", Content: "Earlier question."},
+				{Role: "assistant", Content: "Previous answer."},
+				{Role: "user", Content: "Latest question."},
+				{Role: "assistant", Content: "Latest answer."},
+				{Role: "tool_call", Name: "suggest", ToolCallID: "s", Purpose: purpose, Status: tc.status,
+					Content: fastCompactRecordMarker + "目的：" + purpose + "\n" + tc.header},
+			})
+			if err := a.saveHistory(id, []openai.ChatCompletionMessage{packed}); err != nil {
+				t.Fatal(err)
+			}
+			rec, payload := apiRequest(t, a.apiMux(), "GET", "/api/v1/sessions/"+id+"/result", "", "")
+			if got := apiRequireOK(t, rec, payload)["result"]; got != tc.want {
+				t.Fatalf("result = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAPIResultSkipsPreToolTextInSavedSnapshot(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		call   any
+		result map[string]any
+	}{
+		{"decoded calls", []map[string]any{{"name": "read", "id": "read-note"}}, map[string]any{"role": "tool", "content": "A harmless note.", "toolCallId": "read-note"}},
+		{"desktop tool card", nil, map[string]any{"role": "tool_call", "name": "read", "status": "success", "toolCallId": "read-note"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newIsolatedChatTestApp(t)
+			const id = "snapshot-pre-tool"
+			if err := a.SaveSession(SessionSnapshot{ID: id, Workspace: t.TempDir(), Messages: []map[string]any{
+				{"role": "user", "content": "How much does the package weigh?"},
+				{"role": "assistant", "content": "One kilogram.", "done": true},
+				{"role": "user", "content": "Read the note."},
+				{"role": "assistant", "content": "I will read the note.", "done": true, "toolCalls": tc.call},
+				tc.result,
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			rec, payload := apiRequest(t, a.apiMux(), "GET", "/api/v1/sessions/"+id+"/result", "", "")
+			if got := apiRequireOK(t, rec, payload)["result"]; got != "One kilogram." {
+				t.Fatalf("result = %q, want the last completed answer", got)
+			}
+		})
+	}
+}
+
+func TestAPIResultSkipsDesktopRunErrorsInSavedSnapshot(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	const id = "snapshot-run-error"
+	if err := a.SaveSession(SessionSnapshot{ID: id, Workspace: t.TempDir(), Messages: []map[string]any{
+		{"role": "user", "content": "How much does the package weigh?"},
+		{"role": "assistant", "content": "One kilogram."},
+		{"role": "user", "content": "Read the note."},
+		{"role": "assistant", "content": "Selected model is no longer configured.", "error": true},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	rec, payload := apiRequest(t, a.apiMux(), "GET", "/api/v1/sessions/"+id+"/result", "", "")
+	if got := apiRequireOK(t, rec, payload)["result"]; got != "One kilogram." {
+		t.Fatalf("result = %q, want the last completed answer", got)
+	}
+}
+
 func TestAPIResultKeepsReplyWithSuccessfulSuggest(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	const id = "suggest-result"
@@ -364,5 +495,29 @@ func TestAPINoArgumentActionsValidateBodies(t *testing.T) {
 				t.Fatalf("%s %s accepted %s: %d", target.method, target.path, body, rec.Code)
 			}
 		}
+	}
+}
+
+func TestAPIContextSettingsKeepsExactDecodeAndRangeErrors(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	h := a.apiMux()
+	for _, tc := range []struct{ body, want string }{
+		{`{"options":[]}`, "provide at least one context setting"},
+		{`{"other":false}`, "unknown context setting: other"},
+		{`{"other":null}`, "null is not a setting value"},
+		{`{"customPrompt":7}`, "json: cannot unmarshal number into Go value of type string"},
+		{`{"disabledTools":"fetch"}`, "json: cannot unmarshal string into Go value of type []string"},
+		{`{"compactThreshold":"0.7"}`, "json: cannot unmarshal string into Go value of type float64"},
+		{`{"compactThresholdTokens":"30"}`, "json: cannot unmarshal string into Go value of type int"},
+		{`{"compactThreshold":0.8,"compactTimeoutSeconds":29}`, "compactTimeoutSeconds must be between 30 and 3600"},
+	} {
+		rec, payload := apiRequest(t, h, "PUT", "/api/v1/context/settings", "", tc.body)
+		if rec.Code != http.StatusBadRequest || payload["error"] != tc.want {
+			t.Errorf("%s: %d %v; want 400 %q", tc.body, rec.Code, payload["error"], tc.want)
+		}
+	}
+	cfg, err := a.GetConfig()
+	if err != nil || cfg.CompactThreshold != defaultCompactThreshold {
+		t.Fatalf("invalid partial update changed the threshold: %v, %v", cfg.CompactThreshold, err)
 	}
 }

@@ -20,19 +20,14 @@ func surfaceBorder() s.Color {
 }
 func surfaceFill() s.Color { return s.Palette.Surface }
 
-// Composer pickers share native dismissal and float above the input without
-// changing transcript layout. The whole composer anchor includes its trigger.
+// Composer pickers share native dismissal and track the width and position of
+// the row they belong to, without changing transcript layout.
 func (a *desktop) composerPopover(anchor ui.Element, open *surfaceState, label string, height float32, revision *ui.Signal[uint64], build func(ui.Element), onDismiss ...func()) {
 	ui.PopoverBase(anchor, open.signal(onDismiss...), func(panel ui.Element) {
-		bounds := anchor.Bounds()
-		width := chatMaxWidth - 40
-		if bounds.W > 40 {
-			width = min(width, bounds.W-40)
-		}
-		popoverChrome(panel, width)
-		panel.Label(label).KeepFocus().Style(s.Direction(s.Vertical), s.Padding(0), s.Gap(gapTight), s.Height(height), s.MaxHeight(s.Percent(85)), s.Overflow(s.Clip), uikit.PopupTransition())
+		uikit.MenuPanel(panel, uikit.MenuOptions{MaxHeight: height, MaxHeightPercent: 85, NoScroll: true})
+		panel.Label(label).KeepFocus().Style(s.Direction(s.Vertical), s.Padding(0), s.Gap(gapTight), s.Height(height), s.MaxWidth(s.Percent(100)), s.Overflow(s.Clip), uikit.PopupTransition())
 		ui.DynamicOn(revision.Get, func(uint64) { build(panel) })
-	}, ui.Placement{Side: ui.SideTop, Align: s.Center, Offset: 6})
+	}, ui.Placement{Side: ui.SideTop, Align: s.Center, Offset: 6, MatchWidth: true})
 }
 
 // ---- Badges --------------------------------------------------------------

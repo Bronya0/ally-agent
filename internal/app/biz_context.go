@@ -1312,6 +1312,17 @@ func cancelledTurnMarker() openai.ChatCompletionMessage {
 	}
 }
 
+// This control message marks persisted assistant text the provider did not finish.
+const incompleteReplyNotice = "<ally-incomplete-reply>\nThe preceding assistant text is incomplete because the model request failed.\n</ally-incomplete-reply>"
+
+func incompleteReplyMarker() openai.ChatCompletionMessage {
+	return openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: incompleteReplyNotice}
+}
+
+func isIncompleteReplyMarker(m openai.ChatCompletionMessage) bool {
+	return m.Role == openai.ChatMessageRoleUser && m.Content == incompleteReplyNotice
+}
+
 func (a *App) buildSessionPrefixMessages(sessionID string, cfg ConfigState, allSkills []SkillDefinition) []openai.ChatCompletionMessage {
 	preload := a.sessionContextForRequest(sessionID, cfg, allSkills)
 	return sessionPrefixMessages(preload, a.sessionWorkspaceMap(sessionID, cfg))
@@ -1405,6 +1416,9 @@ func (a *App) loadSessionHistoryCopy(sessionID string) []openai.ChatCompletionMe
 func appendFrontendHistoryDelta(messages []openai.ChatCompletionMessage, backend []openai.ChatCompletionMessage, frontend []ChatMessageInput) []openai.ChatCompletionMessage {
 	backendKeys := make([]string, 0, len(backend))
 	for _, m := range backend {
+		if isTranscriptContext(m) {
+			continue
+		}
 		// MultiContent messages (attachment images kept in memory history)
 		// compare by their text projection so frontend delta alignment sees
 		// them the same way as the frontend's plain-content messages.

@@ -18,6 +18,7 @@ import (
 type voiceInputRuntime struct {
 	prepared         nativeAudioRecording
 	preparedDeviceID string
+	recorderRevision uint64
 	active           nativeAudioRecording
 	target           *conversation
 	timer            *time.Timer
@@ -116,17 +117,17 @@ func (a *desktop) configureVoiceInput() {
 		return
 	}
 	a.voiceInput.busy = true
-	deviceID := a.prefs.VoiceInputDeviceID
+	deviceID, revision := a.prefs.VoiceInputDeviceID, a.voiceInput.recorderRevision
 	go func() {
 		recorder, err := startNativeAudioRecording(deviceID)
 		a.win.Update(func() {
 			a.voiceInput.busy = false
 			a.voiceInput.quietWarmup = false
-			if deviceID != a.prefs.VoiceInputDeviceID {
+			if revision != a.voiceInput.recorderRevision || deviceID != a.prefs.VoiceInputDeviceID {
 				if recorder != nil {
 					go recorder.Cancel()
 				}
-				a.configureVoiceInput()
+				a.resumeVoiceWarmup()
 				return
 			}
 			if !a.prefs.VoiceInputEnabled || a.closing {
@@ -158,6 +159,7 @@ func (a *desktop) configureVoiceInput() {
 // dictation preference. Shared by the disabled branch and the no-ASR branch so
 // clearing the preference cannot leave a warmed-up recorder behind.
 func (a *desktop) disposeVoiceInput() {
+	a.voiceInput.recorderRevision++
 	a.voiceInput.quietWarmup = false
 	a.voiceInput.preparedDeviceID = ""
 	a.dropQueuedTakes()
@@ -223,7 +225,7 @@ func (a *desktop) refreshVoiceInputDevices() {
 // discover a dead device (warm-up, start, rescan) goes through this one path.
 func (a *desktop) fallBackToDefaultVoiceDevice() {
 	a.prefs.VoiceInputDeviceID = ""
-	a.voiceInput.preparedDeviceID = ""
+	a.resetVoiceInputDeviceSession()
 	a.savePrefs()
 	a.notify(locales.Text("所选麦克风不可用，已切换到系统默认输入设备"))
 	a.configureVoiceInput()
@@ -251,6 +253,7 @@ func (a *desktop) selectVoiceInputDevice(id string) {
 }
 
 func (a *desktop) resetVoiceInputDeviceSession() {
+	a.voiceInput.recorderRevision++
 	if a.voiceInput.stopHotkey != nil {
 		a.voiceInput.stopHotkey()
 		a.voiceInput.stopHotkey = nil
@@ -294,7 +297,7 @@ func (a *desktop) beginVoiceInput(t *conversation) {
 	a.voiceInput.busy = true
 	a.voiceInput.target = t
 	a.voiceInput.pressed = true
-	deviceID := a.voiceInput.preparedDeviceID
+	deviceID, revision := a.voiceInput.preparedDeviceID, a.voiceInput.recorderRevision
 	go func() {
 		err := r.Start()
 		if err != nil {
@@ -302,20 +305,15 @@ func (a *desktop) beginVoiceInput(t *conversation) {
 		}
 		a.win.Update(func() {
 			a.voiceInput.busy = false
-			if a.voiceInput.aborted {
-				// The take was cancelled while the device was starting; do not start it
-				// again or finish it.
-				if err == nil {
-					go r.Cancel()
-				}
-				return
-			}
-			if deviceID != a.prefs.VoiceInputDeviceID {
+			if a.voiceInput.aborted || revision != a.voiceInput.recorderRevision || deviceID != a.prefs.VoiceInputDeviceID {
+				// A cancelled or superseded start cannot enter the take queue.
+				// Warm a replacement once its native capture slot is released.
 				if err == nil {
 					go r.Cancel()
 				}
 				a.voiceInput.pressed = false
-				a.configureVoiceInput()
+				a.voiceInput.target = nil
+				a.resumeVoiceWarmup()
 				return
 			}
 			if !a.prefs.VoiceInputEnabled || a.closing {
@@ -339,11 +337,6 @@ func (a *desktop) beginVoiceInput(t *conversation) {
 			a.voiceInput.levelStop = make(chan struct{})
 			levelStop := a.voiceInput.levelStop
 			a.voiceInput.timer = time.AfterFunc(voiceCaptureMaxDuration, func() { a.win.Update(func() { a.finishVoiceInput(true) }) })
-			if a.voiceInput.aborted {
-				// Aborted while starting: retire it without enqueueing a take.
-				a.abortVoiceInput()
-				return
-			}
 			if !a.voiceInput.pressed {
 				a.finishVoiceInput(false)
 			}
@@ -393,29 +386,13 @@ func (a *desktop) abortVoiceInput() {
 	if r == nil {
 		return
 	}
-	// The session is reused when it can be, so the next press still starts fast.
+	// Keep ownership while Stop holds the Windows capture slot. A device
+	// switch can choose the next mic now, but must wait to warm it up.
+	a.voiceInput.busy = true
+	revision := a.voiceInput.recorderRevision
 	go func() {
 		_, _ = r.Stop()
-		if recorderCanReuse(r) {
-			a.win.Update(func() {
-				if a.closing || !a.prefs.VoiceInputEnabled {
-					go r.Cancel()
-					return
-				}
-				a.voiceInput.prepared = r
-				a.syncVoiceRecordable()
-				a.installVoiceHotkey()
-			})
-			return
-		}
-		go r.Cancel()
-		a.win.Update(func() {
-			if a.closing || !a.prefs.VoiceInputEnabled {
-				return
-			}
-			a.voiceInput.quietWarmup = true
-			a.configureVoiceInput()
-		})
+		a.win.Update(func() { a.finishVoiceRecorderStop(r, revision) })
 	}()
 }
 
@@ -460,22 +437,15 @@ func (a *desktop) finishVoiceInput(timeout bool) {
 	// the first one's text.
 	take := voiceTake{seq: a.voiceInput.nextTakeSeq(), model: model, target: target, timeout: timeout}
 	a.voiceInput.beginTake()
+	a.voiceInput.busy = true
+	revision := a.voiceInput.recorderRevision
 	go func() {
 		wav, err := r.Stop()
-		canReuse := recorderCanReuse(r)
 		a.win.Update(func() {
+			a.finishVoiceRecorderStop(r, revision)
 			if !a.prefs.VoiceInputEnabled || a.closing {
-				go r.Cancel()
 				a.voiceInput.finishTake()
 				return
-			}
-			if canReuse {
-				a.voiceInput.prepared = r
-				a.installVoiceHotkey()
-			} else {
-				go r.Cancel()
-				a.voiceInput.quietWarmup = true
-				a.configureVoiceInput()
 			}
 			if err != nil {
 				a.voiceInput.finishTake()
@@ -493,6 +463,31 @@ func (a *desktop) finishVoiceInput(timeout bool) {
 			a.enqueueVoiceTake(take)
 		})
 	}()
+}
+
+func (a *desktop) resumeVoiceWarmup() {
+	if a.prefs.VoiceInputEnabled && !a.closing {
+		a.voiceInput.quietWarmup = true
+		a.configureVoiceInput()
+	}
+}
+
+func (a *desktop) finishVoiceRecorderStop(r nativeAudioRecording, revision uint64) {
+	a.voiceInput.busy = false
+	if !a.reuseStoppedVoiceRecorder(r, revision) {
+		go r.Cancel()
+		a.resumeVoiceWarmup()
+	}
+}
+
+func (a *desktop) reuseStoppedVoiceRecorder(r nativeAudioRecording, revision uint64) bool {
+	if revision != a.voiceInput.recorderRevision || !a.prefs.VoiceInputEnabled || a.closing || !recorderCanReuse(r) {
+		return false
+	}
+	a.voiceInput.prepared = r
+	a.voiceInput.preparedDeviceID = a.prefs.VoiceInputDeviceID
+	a.installVoiceHotkey()
+	return true
 }
 
 // voiceTake is one finished recording waiting to be transcribed. seq is assigned
@@ -558,6 +553,7 @@ func (a *desktop) restartVoiceHotkey() {
 }
 
 func (a *desktop) closeVoiceInput() {
+	a.voiceInput.recorderRevision++
 	a.dropQueuedTakes()
 	if a.voiceHotkeyCapturing {
 		a.finishVoiceHotkeyCapture("")

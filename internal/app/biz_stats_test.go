@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -495,5 +496,30 @@ func TestDropOldestStatsRecord(t *testing.T) {
 	}
 	if len(days["2026-01-01"]) != 1 || days["2026-01-01"][0].Model != "old-2" {
 		t.Fatalf("remaining oldest day = %#v", days["2026-01-01"])
+	}
+}
+
+func TestStatsDimensionKeepsDisplayLabelsAndGroupedTotals(t *testing.T) {
+	records := []statsRecord{
+		{Workspace: "/alpha/src", Model: "m1", InputTokens: 12, OutputTokens: 1, Requests: 1},
+		{Workspace: "/beta/src", Model: "m2", InputTokens: 7, OutputTokens: 3, Requests: 2},
+		{Workspace: "/alpha/src", Model: "m1", InputTokens: 5, OutputTokens: 2, Requests: 2},
+		{InputTokens: 1, Requests: 1},
+	}
+	wantWorkspace := []TokenDimensionStat{
+		{Name: "src", FullName: "/alpha/src", InputTokens: 17, OutputTokens: 3, Requests: 3},
+		{Name: "src", FullName: "/beta/src", InputTokens: 7, OutputTokens: 3, Requests: 2},
+		{Name: statsUnknownName, InputTokens: 1, Requests: 1},
+	}
+	wantModel := []TokenDimensionStat{
+		{Name: "m1", InputTokens: 17, OutputTokens: 3, Requests: 3},
+		{Name: "m2", InputTokens: 7, OutputTokens: 3, Requests: 2},
+		{Name: statsUnknownName, InputTokens: 1, Requests: 1},
+	}
+	if got := buildStatsDimension(records, workspaceKey, workspaceDisplayName); !slices.Equal(got, wantWorkspace) {
+		t.Fatalf("workspace breakdown: %+v, want %+v", got, wantWorkspace)
+	}
+	if got := buildStatsDimension(records, modelKey, nil); !slices.Equal(got, wantModel) {
+		t.Fatalf("model breakdown: %+v, want %+v", got, wantModel)
 	}
 }

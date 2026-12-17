@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,7 +30,7 @@ func TestWorkspacePromptsClickOnlySendsOriginalToBlankOwner(t *testing.T) {
 		tt.Frame()
 		click := func() {
 			t.Helper()
-			if err := tt.Click(short(prompt, 18)); err != nil {
+			if err := tt.Click(locales.Text("发送消息") + " · " + prompt); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -123,3 +123,14 @@ func TestLanguageChangePreservesModelDraft(t *testing.T) {
 		})
 	}
 }
+
+func TestLanguageSettingShowsSystemChoiceInsteadOfEffectiveLanguage(t *testing.T) {
+	a := &desktop{}
+	tt := ui.NewTester(a.languageSetting, 820, 240)
+	t.Cleanup(tt.Close)
+	t.Cleanup(func() { tt.SetLocale("") })
+	tt.SetLocale("ja")
+	if !tt.HasExactText(locales.Text("跟随系统")) {
+		t.Fatal("system language mode appeared as an explicit choice of the window's effective language")
+	}
+}

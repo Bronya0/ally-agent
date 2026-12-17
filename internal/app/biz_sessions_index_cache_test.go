@@ -5,6 +5,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -146,5 +149,57 @@ func TestSessionIndexReordersEditedEntry(t *testing.T) {
 	rows, err := a.ListSessionIndex()
 	if err != nil || len(rows) != 3 || rows[0].ID != "c" || rows[1].ID != "b" || rows[2].ID != "a" {
 		t.Fatalf("updated index = %+v, err = %v", rows, err)
+	}
+}
+
+func TestSessionListAndSnapshotKeepDifferentPromptSources(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	const glyph = "\u754c"
+	snapshot := SessionSnapshot{
+		ID: "prompt-priority", Title: strings.Repeat(glyph, maxSessionIndexTitleChars+4),
+		FirstPrompt: "  saved\tpreview  ", CreatedAt: 1000, ContextTokens: 12,
+		Messages: []map[string]any{{"role": "user", "content": "actual\nquestion"}},
+	}
+	if err := a.SaveSession(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.LoadSession(snapshot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := a.ListSessionIndex()
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("session list: %+v, %v", entries, err)
+	}
+	wantTitle := strings.Repeat(glyph, maxSessionIndexTitleChars-1) + "\u2026"
+	if got.FirstPrompt != "saved preview" || entries[0].FirstPrompt != "actual question" ||
+		got.Title != wantTitle || entries[0].Title != wantTitle ||
+		got.CreatedAt != 1000 || entries[0].UpdatedAt != 1000 || entries[0].ContextTokens != 12 {
+		t.Fatalf("snapshot: %+v, index: %+v", got, entries[0])
+	}
+}
+
+func TestSessionDiskIDScanSeparatesSnapshotsAndLegacyHistory(t *testing.T) {
+	a := &App{sessionsDir: t.TempDir(), historiesDir: t.TempDir()}
+	for dir, names := range map[string][]string{
+		a.sessionsDir:  {"b.json.gz", "a%20draft.json.gz", "ignored.json"},
+		a.historiesDir: {"b.json.gz", "b.json", "a%20draft.json", "%20.json.gz", "broken%XX.json"},
+	} {
+		for _, name := range names {
+			if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// A directory that looks like a snapshot is not a record.
+		if err := os.Mkdir(filepath.Join(dir, "nested.json.gz"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"a draft", "b"}
+	if got := a.diskSnapshotSessionIDs(); !slices.Equal(got, want) {
+		t.Fatalf("snapshot IDs: %q, want %q", got, want)
+	}
+	if got := a.diskHistorySessionIDs(); !slices.Equal(got, want) {
+		t.Fatalf("history IDs: %q, want %q", got, want)
 	}
 }

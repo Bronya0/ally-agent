@@ -70,7 +70,7 @@ func TestRefreshingAndClosingMarkdownKeepsTheCurrentEditor(t *testing.T) {
 			t.Fatal("repeated refresh interrupted the pending read")
 		}
 		next := newFile("# Reloaded markdown")
-		a.installWorkspaceFile(root, next, file, 0)
+		a.installWorkspaceFile(root, next, file, 0, nil)
 		a.refreshWorkspaceFile(root, file, 0) // a late action from the replaced toolbar
 		tt.Frame()
 		if a.activeFile() != next || next.MarkupPreview != preview || !a.workspaceFileCurrent(root, next) {
@@ -99,7 +99,7 @@ func TestRefreshingHiddenEditorPreservesSelectionAndMode(t *testing.T) {
 
 	next := markdownPaneFile(old.Path, "RELOADED")
 	next.MarkupPreview = false
-	a.installWorkspaceFile(root, next, old, 0)
+	a.installWorkspaceFile(root, next, old, 0, nil)
 	if a.activeFile() != other || state.Groups[0].Active != other.Path || !next.MarkupPreview {
 		t.Fatal("a background refresh changed selection or lost the old tab's preview mode")
 	}
@@ -112,7 +112,7 @@ func TestRefreshingHiddenEditorPreservesSelectionAndMode(t *testing.T) {
 func TestRetryUnreadableHTMLRequiresSourceBeforeEditing(t *testing.T) {
 	root := t.TempDir()
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), explorer: true, tabs: []*conversation{{Workspace: root}}}
-	a.handleFileLoadError(root, "broken.html", workspaceFileHTML, errors.New("failed read"), 0, a.filesF.InfoGeneration)
+	a.handleFileLoadError(root, "broken.html", workspaceFileHTML, errors.New("failed read"), 0, a.filesF.InfoGeneration, nil)
 	failed := a.activeFile()
 	if failed == nil || editorShown(failed) || !failed.loadFailed {
 		t.Fatal("source read error exposed an empty, editable file")
@@ -130,7 +130,7 @@ func TestRetryUnreadableHTMLRequiresSourceBeforeEditing(t *testing.T) {
 		t.Fatal("retry while reading replaced the error with an empty preview")
 	}
 	next := &workspaceFile{Path: failed.Path, Editor: &editor.State{Buffer: editor.NewBuffer("<p>OK</p>")}}
-	a.installWorkspaceFile(root, next, failed, 0)
+	a.installWorkspaceFile(root, next, failed, 0, nil)
 	tt.Frame()
 	if a.activeFile() != next || !editorShown(next) || tt.HasText("failed read") {
 		t.Fatal("successful retry did not restore the editor")

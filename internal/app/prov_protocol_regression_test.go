@@ -1012,6 +1012,7 @@ func TestResponsesFinalImageEventsDoNotRepeat(t *testing.T) {
 		`{"type":"response.image_generation_call.partial_image","item_id":"img_a","partial_image_b64":"YQ=="}`,
 		`{"type":"response.output_item.done","output_index":0,"item":{"type":"image_generation_call","id":"img_a","result":"YQ=="}}`,
 		`{"type":"response.output_item.done","output_index":1,"item":{"type":"image_generation_call","id":"img_b","result":"Yg=="}}`,
+		`{"type":"response.image_generation_call.partial_image","item_id":"img_a","partial_image_b64":"Yw=="}`,
 		`{"type":"response.completed","response":{"output":[{"type":"image_generation_call","id":"img_a","result":"YQ=="},{"type":"image_generation_call","id":"img_b","result":"Yw=="},{"type":"image_generation_call","id":"img_c","result":"YQ=="}]}}`,
 	} {
 		wire += "data: " + event + "\n\n"

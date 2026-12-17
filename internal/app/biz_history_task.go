@@ -16,8 +16,16 @@ type historyTaskBoundary struct {
 	Key   string `json:"key"`
 }
 
+func isHistoryTaskInput(m openai.ChatCompletionMessage) bool {
+	if m.Role != openai.ChatMessageRoleUser || isFastCompactHistory(m) || isTranscriptContext(m) || isLegacyMcpCatalogMessage(m) {
+		return false
+	}
+	_, _, notice := parseTurnNotice(m)
+	return !notice
+}
+
 func historyTaskKey(m openai.ChatCompletionMessage) string {
-	if m.Role != openai.ChatMessageRoleUser || isRequestPrefixMessage(m) || isImageInjectionMessage(&m) || isLegacyMcpCatalogMessage(m) {
+	if !isHistoryTaskInput(m) {
 		return ""
 	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(messageText(m))))
@@ -98,10 +106,10 @@ func inferHistoryTaskStart(history []openai.ChatCompletionMessage) int {
 		case openai.ChatMessageRoleAssistant:
 			answered = len(m.ToolCalls) == 0 && messageText(m) != ""
 		case openai.ChatMessageRoleUser:
-			if isImageInjectionMessage(&m) {
-				continue
+			if isCancelledTurnMarker(m) || isIncompleteReplyMarker(m) {
+				answered = false // The preceding partial text did not complete this task.
 			}
-			if _, _, notice := parseTurnNotice(m); notice {
+			if !isHistoryTaskInput(m) {
 				continue
 			}
 			if start < 0 || answered {

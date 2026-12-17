@@ -45,7 +45,7 @@ func TestMissingFileLoadPreservesCurrentEditorAndPreview(t *testing.T) {
 				if err == nil {
 					t.Fatal("test target unexpectedly exists")
 				}
-				a.handleFileLoadError(root, path, workspaceFileKindForPath(path), fmt.Errorf("load: %w", err), 0, a.filesF.InfoGeneration)
+				a.handleFileLoadError(root, path, workspaceFileKindForPath(path), fmt.Errorf("load: %w", err), 0, a.filesF.InfoGeneration, nil)
 				if a.activeFile() != old || !retain && len(a.workspaceFiles) != 0 {
 					t.Fatal("missing file replaced the current editor or created an empty one")
 				}
@@ -91,7 +91,7 @@ func TestBinaryFallbackFollowsPropertiesOwner(t *testing.T) {
 			if !a.finishEditorFileLoad(load) {
 				t.Fatal("an independent document read was canceled")
 			}
-			a.handleFileLoadError(first, name, workspaceFileText, err, 0, generation)
+			a.handleFileLoadError(first, name, workspaceFileText, err, 0, generation, nil)
 			wantOpen := action == "current" || action == "newer"
 			if a.filesF.InfoOpen.Peek() != wantOpen || (action == "current") != (a.filesF.InfoPath == name) {
 				t.Fatalf("unexpected fallback: path=%q open=%v", a.filesF.InfoPath, a.filesF.InfoOpen.Peek())
@@ -107,7 +107,7 @@ func TestMediaLoadFailureOnlyClearsPendingAutoplay(t *testing.T) {
 			key := workspaceKey(root)
 			state := &workspaceMediaState{playing: newViewValue(true), autoplay: autoplay}
 			a := &desktop{mediaPlayback: map[string]*workspaceMediaState{key: state}}
-			a.handleFileLoadError(root, "missing.mp4", workspaceFileKindForPath("missing.mp4"), os.ErrNotExist, 0, a.filesF.InfoGeneration)
+			a.handleFileLoadError(root, "missing.mp4", workspaceFileKindForPath("missing.mp4"), os.ErrNotExist, 0, a.filesF.InfoGeneration, nil)
 			if autoplay && (state.playing.Peek() || state.autoplay) {
 				t.Fatal("failed playlist transition retained its automatic playback intent")
 			}

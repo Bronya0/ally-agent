@@ -459,17 +459,7 @@ func (a *desktop) chatModelFields() {
 					})
 				})
 			})
-			ui.Column().Style(style.Gap(gapTight)).Children(func() {
-				fieldLabel(locales.Text("思考强度"))
-
-				localizedSelect(&a.modelDraft.ReasoningEffort, reasoningLevels, a.secondaryInk()).Label(locales.Text("思考强度")).Style(style.Width(style.Fill))
-			})
-			ui.Column().Style(style.Gap(gapTight)).Children(func() {
-				fieldLabel(locales.Text("上下文窗口"))
-				if err := modelNumberCombobox("oauth-context-window", locales.Text("上下文窗口"), &a.modelForm.ContextInput, &a.modelContextWindow, modelContextWindowPresets, 10_000_000, a.secondaryInk()); err != nil {
-					inlineError("oauth-context-window-error", err.Error())
-				}
-			})
+			a.modelReasoningContextFields("oauth-context-window")
 		})
 	} else {
 		fieldLabel(locales.Text("供应商快速配置"))
@@ -539,29 +529,7 @@ func (a *desktop) chatModelFields() {
 			})
 			fieldRowRequired("base-url", "Base URL", &a.modelDraft.BaseURL)
 		})
-		fieldLabel("API Keys")
-		a.viewRegion("chat-model-keys", func() {
-			for i := range a.modelKeys {
-				i := i
-				ui.Row().Key(fmt.Sprintf("chat-key-%d-%d", a.modelForm.KeyEpoch, i)).Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
-
-					ui.Text(fmt.Sprint(i+1)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Width(14))
-					uikit.PasswordInputInk("password", fmt.Sprintf("API Key %d", i+1), &a.modelKeys[i], a.secondaryInk()).Style(style.Grow(1))
-					if len(a.modelKeys) > 1 {
-						dangerIconAction("remove-key-"+fmt.Sprint(i), locales.Text("移除密钥"), "close", 22, func() {
-							a.modelKeys = append(a.modelKeys[:i], a.modelKeys[i+1:]...)
-							a.modelForm.KeyEpoch++
-							a.touchUI("chat-model-keys")
-						})
-					}
-				})
-			}
-		})
-		flat(locales.Text("＋ 添加 Key")).OnClick(func() {
-			a.modelKeys = append(a.modelKeys, "")
-			a.touchUI("chat-model-keys")
-		})
-		fieldNote(locales.Text("可留空（本地推理无需鉴权）。多个 Key 按顺序故障切换，只在尚未开始输出时切换。"), a.secondaryInk())
+		a.modelKeyFields("chat", "remove-key-", "API Key %d", &a.modelKeys, &a.modelForm.KeyEpoch)
 		ui.Box().Key("model-parameters").Style(style.Columns(style.Tracks(style.Fr(1), style.Fr(1))), style.Width(style.Fill), style.Gap(gapSection)).Children(func() {
 			ui.Column().Style(style.Gap(gapTight)).Children(func() {
 				fieldLabel("Max Tokens")
@@ -585,35 +553,71 @@ func (a *desktop) chatModelFields() {
 			uikit.SelectField(&a.modelDraft.TokenParam, options, a.secondaryInk()).Key("token-param").Label(locales.Text("Token 参数")).Style(style.Width(style.Fill))
 		}
 		ui.Box().Key("model-effort-context").Style(style.Columns(style.Tracks(style.Fr(1), style.Fr(1))), style.Width(style.Fill), style.Gap(gapSection)).Children(func() {
-			ui.Column().Style(style.Gap(gapTight)).Children(func() {
-				fieldLabel(locales.Text("思考强度"))
+			a.modelReasoningContextFields("context-window")
+		})
+		a.modelHeaderFields("model", "custom-headers", &a.modelForm.AdvancedOpen, &a.modelHeaders, 90,
+			"随该模型每个 API 请求发送，可覆盖 Authorization / User-Agent；传输层头会被忽略。")
+	}
+}
 
-				localizedSelect(&a.modelDraft.ReasoningEffort, reasoningLevels, a.secondaryInk()).Label(locales.Text("思考强度")).Style(style.Width(style.Fill))
-			})
-			ui.Column().Style(style.Gap(gapTight)).Children(func() {
-				fieldLabel(locales.Text("上下文窗口"))
-				if err := modelNumberCombobox("context-window", locales.Text("上下文窗口"), &a.modelForm.ContextInput, &a.modelContextWindow, modelContextWindowPresets, 10_000_000, a.secondaryInk()); err != nil {
-					inlineError("context-window-error", err.Error())
+// modelKeyFields shares the per-editor key rows without sharing draft data,
+// changing region identity, or reusing an input after its index is removed.
+func (a *desktop) modelKeyFields(kind, removePrefix, label string, keys *[]string, epoch *int) {
+	region := kind + "-model-keys"
+	fieldLabel("API Keys")
+	a.viewRegion(region, func() {
+		for i := range *keys {
+			ui.Row().Key(fmt.Sprintf("%s-key-%d-%d", kind, *epoch, i)).Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+				ui.Text(fmt.Sprint(i+1)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Width(14))
+				uikit.PasswordInputInk("password", fmt.Sprintf(label, i+1), &(*keys)[i], a.secondaryInk()).Style(style.Grow(1))
+				if len(*keys) > 1 {
+					dangerIconAction(removePrefix+fmt.Sprint(i), locales.Text("移除密钥"), "close", 22, func() {
+						*keys = append((*keys)[:i], (*keys)[i+1:]...)
+						(*epoch)++
+						a.touchUI(region)
+					})
 				}
 			})
+		}
+	})
+	flat(locales.Text("＋ 添加 Key")).OnClick(func() {
+		*keys = append(*keys, "")
+		a.touchUI(region)
+	})
+	fieldNote(locales.Text("可留空（本地推理无需鉴权）。多个 Key 按顺序故障切换，只在尚未开始输出时切换。"), a.secondaryInk())
+}
+
+func (a *desktop) modelReasoningContextFields(contextKey string) {
+	ui.Column().Style(style.Gap(gapTight)).Children(func() {
+		label := locales.Text("思考强度")
+		fieldLabel(label)
+		localizedSelect(&a.modelDraft.ReasoningEffort, reasoningLevels, a.secondaryInk()).Label(label).Style(style.Width(style.Fill))
+	})
+	ui.Column().Style(style.Gap(gapTight)).Children(func() {
+		label := locales.Text("上下文窗口")
+		fieldLabel(label)
+		if err := modelNumberCombobox(contextKey, label, &a.modelForm.ContextInput, &a.modelContextWindow, modelContextWindowPresets, 10_000_000, a.secondaryInk()); err != nil {
+			inlineError(contextKey+"-error", err.Error())
+		}
+	})
+}
+
+func (a *desktop) modelHeaderFields(kind, fieldKey string, open *bool, headers *string, height float32, note string) {
+	key := kind + "-advanced"
+	advanced, commit := uikit.Bind(open)
+	ui.Column().Key(key + "-group").Style(style.Width(style.Fill)).Children(func() {
+		liveDisclosure(key, locales.Text("高级设置"), disclosureFlat, advanced).Style(style.AlignSelf(style.Start)).OnClick(func() {
+			advanced.Set(!advanced.Peek())
+			commit()
 		})
-		advanced, commitAdvanced := uikit.Bind(&a.modelForm.AdvancedOpen)
-		ui.Column().Key("model-advanced-group").Style(style.Width(style.Fill)).Children(func() {
-			liveDisclosure("model-advanced", locales.Text("高级设置"), disclosureFlat, advanced).Style(style.AlignSelf(style.Start)).OnClick(func() {
-				advanced.Set(!advanced.Peek())
-				commitAdvanced()
+		uikit.Reveal(advanced, func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(16)).Style(style.Padding(16, 0, 0)).Children(func() {
+				fieldLabel(locales.Text("自定义请求头（JSON）"))
+				textArea(fieldKey, locales.Text("自定义请求头"), `{"X-Header": "value"}`, headers, height)
+				fieldNote(locales.Text(note), a.secondaryInk())
 			})
-			uikit.Reveal(advanced, func() {
-
-				ui.Column().Style(style.Width(style.Fill), style.Gap(16)).Style(style.Padding(16, 0, 0)).Children(func() {
-					fieldLabel(locales.Text("自定义请求头（JSON）"))
-					textArea("custom-headers", locales.Text("自定义请求头"), `{"X-Header": "value"}`, &a.modelHeaders, 90)
-					fieldNote(locales.Text("随该模型每个 API 请求发送，可覆盖 Authorization / User-Agent；传输层头会被忽略。"), a.secondaryInk())
-				})
-			}).Key("model-advanced-details")
-
-		})
-	}
+		}).Key(key + "-details")
+	})
 }
 
 func (a *desktop) chatModelActions() {

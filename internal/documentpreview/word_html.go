@@ -224,29 +224,14 @@ func (p *wordPackage) add(name string) error {
 // Bound DOM work too: a small deflated XML part can describe a very large
 // tree. Validate without re-encoding, preserving the OOXML namespace prefixes.
 func (p *wordPackage) checkXML(name string, data []byte) error {
-	d := xml.NewDecoder(bytes.NewReader(data))
-	depth, roots := 0, 0
+	roots := 0
 	body := name != "word/document.xml"
 	repeating := strings.HasPrefix(name, "word/header") || strings.HasPrefix(name, "word/footer")
-	for {
-		if err := p.ctx.Err(); err != nil {
-			return err
-		}
-		t, err := d.Token()
-		if err == io.EOF {
-			if roots != 1 || !body {
-				return zip.ErrFormat
-			}
-			return nil
-		}
-		if err != nil {
-			return err
-		}
+	err := walkXML(p.ctx, xml.NewDecoder(bytes.NewReader(data)), nil, func(t xml.Token, depth int) (bool, error) {
 		switch e := t.(type) {
 		case xml.Directive:
-			return zip.ErrFormat
+			return false, zip.ErrFormat
 		case xml.StartElement:
-			depth++
 			if depth == 1 {
 				roots++
 			}
@@ -269,12 +254,15 @@ func (p *wordPackage) checkXML(name string, data []byte) error {
 					p.pageBreaks++
 				}
 			}
-			if depth > 128 || p.nodes > 80000 || p.paragraphs > maxParagraphs ||
+			if p.nodes > 80000 || p.paragraphs > maxParagraphs ||
 				p.pictures > 128 || p.pageBreaks > 256 || p.repeatingNodes*p.pageBreaks > 80000 {
-				return ErrLimit
+				return false, ErrLimit
 			}
-		case xml.EndElement:
-			depth--
 		}
+		return false, nil
+	})
+	if err == nil && (roots != 1 || !body) {
+		return zip.ErrFormat
 	}
+	return err
 }

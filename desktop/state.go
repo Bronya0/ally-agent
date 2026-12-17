@@ -458,39 +458,26 @@ func (a *desktop) syncSettingsForm() {
 		f.AppearanceMode = 2
 	}
 	a.setProxyModeDraft(a.configDraft.ProxyMode)
+	cfg := normalizeSettingsConfig(a.configDraft)
 	f.Tab = a.settingsTab
-	f.Retries = float64(a.configDraft.LLMRetries)
-	f.Concurrency = float64(a.configDraft.ToolConcurrency)
-	f.AllowPrivate = boolValue(a.configDraft.AllowPrivateNetwork)
-	f.AutoUpdate = a.configDraft.AutoUpdate == nil || *a.configDraft.AutoUpdate
+	f.Retries = float64(cfg.LLMRetries)
+	f.Concurrency = float64(cfg.ToolConcurrency)
+	f.AllowPrivate = boolValue(cfg.AllowPrivateNetwork)
+	f.AutoUpdate = boolValue(cfg.AutoUpdate)
 	f.Autostart = a.autostartValue
-	f.SendSessionID = a.configDraft.SendSessionIDHeader == nil || *a.configDraft.SendSessionIDHeader
-	f.SendXSessionID = a.configDraft.SendXSessionIDHeader == nil || *a.configDraft.SendXSessionIDHeader
-	f.CompactTimeout = float64(a.configDraft.CompactTimeoutSeconds)
-	f.Threshold = a.configDraft.CompactThreshold
-	if f.Threshold <= 0 {
-		f.Threshold = 0.6
-	}
+	f.SendSessionID = cfg.SendSessionIDHeader == nil || *cfg.SendSessionIDHeader
+	f.SendXSessionID = cfg.SendXSessionIDHeader == nil || *cfg.SendXSessionIDHeader
+	f.CompactTimeout = float64(cfg.CompactTimeoutSeconds)
+	f.Threshold = cfg.CompactThreshold
 	f.ThresholdPercentInput = strconv.FormatFloat(f.Threshold*100, 'f', -1, 64)
-	compactCfg := normalizeSettingsConfig(a.configDraft)
-	f.ThresholdMode = compactCfg.CompactThresholdMode
-	f.ThresholdTokens = float64(compactCfg.CompactThresholdTokens)
-	messageSize, codeSize := readingSizes(a.configDraft.MessageFontSize, a.configDraft.CodeFontSize)
-	f.FontMessage, f.FontCode = float64(messageSize), float64(codeSize)
-	f.FontTool = clampView(a.configDraft.ToolFontSize, 15)
-	f.FontSub = clampView(a.configDraft.SubFontSize, 13)
-	f.FontAux = clampView(a.configDraft.AuxFontSize, 12)
-	f.BgOpacity = a.configDraft.BackgroundOpacity
-	f.Validation = map[string]bool{
-		"Python":     boolValue(a.configDraft.AutoValidationPython),
-		"Go":         boolValue(a.configDraft.AutoValidationGo),
-		"JavaScript": boolValue(a.configDraft.AutoValidationJavaScript),
-		"TypeScript": boolValue(a.configDraft.AutoValidationTypeScript),
-		"Vue":        boolValue(a.configDraft.AutoValidationVue),
-		"Java":       boolValue(a.configDraft.AutoValidationJava),
-		"JSON":       boolValue(a.configDraft.AutoValidationJSON),
-		"YAML":       boolValue(a.configDraft.AutoValidationYAML),
-		"XML":        boolValue(a.configDraft.AutoValidationXML),
+	f.ThresholdMode = cfg.CompactThresholdMode
+	f.ThresholdTokens = float64(cfg.CompactThresholdTokens)
+	f.FontMessage, f.FontCode = cfg.MessageFontSize, cfg.CodeFontSize
+	f.FontTool, f.FontSub, f.FontAux = cfg.ToolFontSize, cfg.SubFontSize, cfg.AuxFontSize
+	f.BgOpacity = cfg.BackgroundOpacity
+	f.Validation = make(map[string]bool, len(settingsValidationBindings))
+	for _, lang := range settingsValidationBindings {
+		f.Validation[lang.key] = boolValue(*lang.field(&cfg))
 	}
 	if f.Tab == "" {
 		f.Tab = "通用"
@@ -507,8 +494,8 @@ func clampView(v, def float64) float64 {
 }
 
 // normalizeSettingsConfig maps a saved config onto the values the settings form
-// shows, so comparing it with the form's projection does not report nil
-// pointers and unset defaults as edits. Keep it in step with syncSettingsForm.
+// shows. Both the input mirrors and the dirty check treat unset values as
+// the same defaults, without changing the raw draft on load.
 func normalizeSettingsConfig(cfg backend.ConfigState) backend.ConfigState {
 	if cfg.AllowPrivateNetwork == nil {
 		cfg.AllowPrivateNetwork = boolPtr(false)
@@ -516,11 +503,8 @@ func normalizeSettingsConfig(cfg backend.ConfigState) backend.ConfigState {
 	if cfg.AutoUpdate == nil {
 		cfg.AutoUpdate = boolPtr(true)
 	}
-	for _, field := range []**bool{
-		&cfg.AutoValidationPython, &cfg.AutoValidationGo, &cfg.AutoValidationJavaScript,
-		&cfg.AutoValidationTypeScript, &cfg.AutoValidationVue, &cfg.AutoValidationJava,
-		&cfg.AutoValidationJSON, &cfg.AutoValidationYAML, &cfg.AutoValidationXML,
-	} {
+	for _, lang := range settingsValidationBindings {
+		field := lang.field(&cfg)
 		if *field == nil {
 			*field = boolPtr(false)
 		}

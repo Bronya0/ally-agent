@@ -25,10 +25,10 @@ import (
 
 const maxMarkupPreviewBytes = 2 << 20
 
-// maxMarkdownPreviewBytes bounds a native Markdown preview. Parsing and building
-// its blocks costs about 0.3 s per 100 KiB and 7.8 s at 1.5 MiB, and it runs on
-// the UI thread when the pane is rebuilt, so the reading limit stays small.
-const maxMarkdownPreviewBytes = 256 << 10
+// maxMarkdownPreviewBytes bounds work on the UI thread. In the Windows UI
+// tester, 512 KiB of Markdown took about 310–455 ms to build the first frame
+// from an existing buffer, excluding native screen presentation.
+const maxMarkdownPreviewBytes = 512 << 10
 const maxDocumentPreviewHTML = 2 << 20
 
 var errMarkupPreviewLimit = errors.New("预览内容超过大小上限")

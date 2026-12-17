@@ -5,7 +5,7 @@
 | 类型 | 显示方式 |
 | --- | --- |
 | 文本、代码、JSON、CSV 等可识别文本 | MyGo 编辑器，可搜索、编辑 |
-| Markdown（.md/.markdown） | MyGo 原生预览，可切回源码；预览上限 256 KiB |
+| Markdown（.md/.markdown） | MyGo 原生预览，可切回源码；预览上限 512 KiB |
 | 视频（.mp4/.m4v/.mov/.webm/.ogv） | MyGo 原生播放器；是否可解码取决于系统 |
 | 图片（.png/.jpg/.jpeg/.gif/.webp/.bmp/.ico/.svg）、音频（.mp3/.wav/.m4a/.aac/.flac/.ogg/.oga/.opus）、PDF | 复用工作区预览；媒体和 PDF 的可用性取决于系统运行时 |
 | HTML（.html/.htm） | 复用工作区预览，可切回源码；HTML/SVG 源文件上限 2 MiB |

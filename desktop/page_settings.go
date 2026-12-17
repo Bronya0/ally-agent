@@ -17,7 +17,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var settingsSections = []string{"通用", "高级", "网络", "API", "无头模式", "安全围栏", "版本亮点", "支持开源", "关于"}
+// One navigation entry owns the persistent section ID, its rail caption and
+// the corresponding renderer. The tabbed pages supply their own viewport.
+var settingsSections = [...]struct {
+	id, caption string
+	tabbed      bool
+	body        func(*desktop)
+}{
+	{"通用", "", true, (*desktop).settingsGeneral},
+	{"高级", "", true, (*desktop).settingsAdvanced},
+	{"网络", "", false, func(a *desktop) { a.viewRegion("settings-network", a.settingsNetwork) }},
+	{"API", "", false, (*desktop).settingsAPI},
+	{"无头模式", "", false, (*desktop).settingsHeadless},
+	{"安全围栏", "安全", false, (*desktop).settingsFence},
+	{"版本亮点", "版本", false, (*desktop).settingsReleaseNotes},
+	{"支持开源", "", false, (*desktop).settingsDonate},
+	{"关于", "", false, (*desktop).settingsAbout},
+}
 
 // settingsGeneralSections 是「通用」分区标签的源文案。下标只在这里决定：
 // 欢迎页按名称定位「上下文」，增删分区不会让入口指错页面。
@@ -64,46 +80,31 @@ func (a *desktop) settingsPageBody() {
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(gapSection), s.Align(s.Stretch), s.Justify(s.Start)).Children(func() {
 		ui.Column().Style(s.Width(140), s.NoShrink(true), s.Gap(3), s.Justify(s.Start)).Children(func() {
 			for _, section := range settingsSections {
-				section := section
-				label := section
-				if section == "安全围栏" {
-					label = "安全"
-				} else if section == "版本亮点" {
-					label = "版本"
-				} else if section == "支持开源" {
+				label := section.caption
+				if label == "" {
+					label = section.id
+				}
+				if section.id == "支持开源" {
 					label = locales.Text(label) + " ☕"
 				}
-				selectionRow("settings-"+section, label, a.settings.Tab == section, a.secondaryInk()).
-					OnClick(func() { a.selectSettingsSection(section) })
+				selectionRow("settings-"+section.id, label, a.settings.Tab == section.id, a.secondaryInk()).
+					OnClick(func() { a.selectSettingsSection(section.id) })
 			}
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Justify(s.Start)).Children(func() {
 			a.updateSettingsNote()
-			switch a.settings.Tab {
-			case "通用":
-				a.settingsGeneral()
-			case "高级":
-				a.settingsAdvanced()
-			default:
-				a.settingsContent(0, func() {
-					switch a.settings.Tab {
-					case "网络":
-						a.viewRegion("settings-network", a.settingsNetwork)
-					case "安全围栏":
-						a.settingsFence()
-					case "API":
-						a.settingsAPI()
-					case "无头模式":
-						a.settingsHeadless()
-					case "版本亮点":
-						a.settingsReleaseNotes()
-					case "支持开源":
-						a.settingsDonate()
-					case "关于":
-						a.settingsAbout()
-					}
-				})
+			for _, section := range settingsSections {
+				if section.id != a.settings.Tab {
+					continue
+				}
+				if section.tabbed {
+					section.body(a)
+				} else {
+					a.settingsContent(0, func() { section.body(a) })
+				}
+				return
 			}
+			a.settingsContent(0, func() {})
 		})
 	})
 }
@@ -159,15 +160,9 @@ func (a *desktop) settingsConfigDraft() backend.ConfigState {
 	cfg.SubFontSize = a.settings.FontSub
 	cfg.AuxFontSize = a.settings.FontAux
 	cfg.BackgroundOpacity = a.settings.BgOpacity
-	cfg.AutoValidationPython = boolPtr(a.settings.Validation["Python"])
-	cfg.AutoValidationGo = boolPtr(a.settings.Validation["Go"])
-	cfg.AutoValidationJavaScript = boolPtr(a.settings.Validation["JavaScript"])
-	cfg.AutoValidationTypeScript = boolPtr(a.settings.Validation["TypeScript"])
-	cfg.AutoValidationVue = boolPtr(a.settings.Validation["Vue"])
-	cfg.AutoValidationJava = boolPtr(a.settings.Validation["Java"])
-	cfg.AutoValidationJSON = boolPtr(a.settings.Validation["JSON"])
-	cfg.AutoValidationYAML = boolPtr(a.settings.Validation["YAML"])
-	cfg.AutoValidationXML = boolPtr(a.settings.Validation["XML"])
+	for _, lang := range settingsValidationBindings {
+		*lang.field(&cfg) = boolPtr(a.settings.Validation[lang.key])
+	}
 	return cfg
 }
 
@@ -383,14 +378,7 @@ func (a *desktop) settingsGeneralContent(selected int) {
 			if runtime.GOOS == "windows" {
 				a.settingsSwitch("auto-update", locales.Text("自动更新"), locales.Text("有新版本时后台下载，完成提示重启。"), &a.settings.AutoUpdate)
 			}
-			ui.Row().Style(s.Wrap(true), s.Gap(gapField), s.Padding(gapSection, 0, gapSection, 0)).Children(func() {
-				settingsAction(locales.Text("检查更新")).OnClick(func() {
-					a.checkUpdates(false)
-				})
-				if strings.TrimSpace(a.upd.ReleaseBody) != "" {
-					settingsAction(locales.Text("查看更新日志")).OnClick(func() { a.selectSettingsSection("版本亮点") })
-				}
-			})
+			ui.Row().Style(s.Wrap(true), s.Gap(gapField), s.Padding(gapSection, 0, gapSection, 0)).Children(a.settingsUpdateActions)
 		})
 		a.settingsCard("settings-startup", locales.Text("启动"), "", func() {
 			a.settingsSwitch("autostart", locales.Text("开机自启"), locales.Text("登录系统时自动启动 Ally，新用户默认开启。"), &a.settings.Autostart)
@@ -610,6 +598,23 @@ func (a *desktop) settingsVoiceInput() {
 
 // ---- Advanced ------------------------------------------------------------
 
+// The advanced form, draft projection and default handling share field
+// bindings so a language cannot silently be missing from one direction.
+var settingsValidationBindings = [...]struct {
+	key, label, note string
+	field            func(*backend.ConfigState) **bool
+}{
+	{"Python", "Python", "对改动的 .py 执行语法检查（py_compile）。", func(cfg *backend.ConfigState) **bool { return &cfg.AutoValidationPython }},
+	{"Go", "Go", "对受影响包执行 go vet，不下载依赖。", func(cfg *backend.ConfigState) **bool { return &cfg.AutoValidationGo }},
+	{"JavaScript", "JavaScript", "使用工作区依赖做语法检查。", func(cfg *backend.ConfigState) **bool { return &cfg.AutoValidationJavaScript }},
+	{"TypeScript", "TypeScript / TSX", "使用工作区依赖做类型检查。", func(cfg *backend.ConfigState) **bool { return &cfg.AutoValidationTypeScript }},
+	{"Vue", "Vue", "使用工作区依赖检查单文件组件。", func(cfg *backend.ConfigState) **bool { return &cfg.AutoValidationVue }},
+	{"Java", "Java", "使用工作区构建工具做编译检查。", func(cfg *backend.ConfigState) **bool { return &cfg.AutoValidationJava }},
+	{"JSON", "JSON", "解析 JSON 文件确认结构合法。", func(cfg *backend.ConfigState) **bool { return &cfg.AutoValidationJSON }},
+	{"YAML", "YAML", "解析 YAML 文件确认结构合法。", func(cfg *backend.ConfigState) **bool { return &cfg.AutoValidationYAML }},
+	{"XML", "XML", "解析 XML 文件确认结构合法。", func(cfg *backend.ConfigState) **bool { return &cfg.AutoValidationXML }},
+}
+
 func (a *desktop) settingsAdvanced() {
 	selected := a.settingsModule("settingsAdvanced", locales.Text("代码校验"), locales.Text("页面显隐"))
 
@@ -619,26 +624,12 @@ func (a *desktop) settingsAdvanced() {
 func (a *desktop) settingsAdvancedContent(selected int) {
 	if selected == 0 {
 		a.settingsCard("settings-validation", locales.Text("自动代码校验"), locales.Text("写入文件后做轻量语法检查，默认全部关闭。"), func() {
-			languages := []struct{ key, label, note string }{
-				{"Python", "Python", locales.Text("对改动的 .py 执行语法检查（py_compile）。")},
-				{"Go", "Go", locales.Text("对受影响包执行 go vet，不下载依赖。")},
-				{"JavaScript", "JavaScript", locales.Text("使用工作区依赖做语法检查。")},
-				{"TypeScript", "TypeScript / TSX", locales.Text("使用工作区依赖做类型检查。")},
-				{"Vue", "Vue", locales.Text("使用工作区依赖检查单文件组件。")},
-				{"Java", "Java", locales.Text("使用工作区构建工具做编译检查。")},
-				{"JSON", "JSON", locales.Text("解析 JSON 文件确认结构合法。")},
-				{"YAML", "YAML", locales.Text("解析 YAML 文件确认结构合法。")},
-				{"XML", "XML", locales.Text("解析 XML 文件确认结构合法。")},
-			}
-			for _, lang := range languages {
+			for _, lang := range settingsValidationBindings {
 				v := a.settings.Validation[lang.key]
-				{
-
-					sw := a.settingsSwitch("validation-"+lang.key, lang.label, lang.note, &v)
-					sw.OnChange(func() {
-						a.settings.Validation[lang.key] = v
-					})
-				}
+				sw := a.settingsSwitch("validation-"+lang.key, lang.label, locales.Text(lang.note), &v)
+				sw.OnChange(func() {
+					a.settings.Validation[lang.key] = v
+				})
 			}
 		})
 	}
@@ -1145,12 +1136,7 @@ func (a *desktop) settingsAbout() {
 		card("settings-update", func() {
 			sectionTitle(locales.Text("更新"))
 			ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
-				settingsAction(locales.Text("检查更新")).OnClick(func() {
-					a.checkUpdates(false)
-				})
-				if strings.TrimSpace(a.upd.ReleaseBody) != "" {
-					settingsAction(locales.Text("查看更新日志")).OnClick(func() { a.selectSettingsSection("版本亮点") })
-				}
+				a.settingsUpdateActions()
 				ui.Spacer()
 				a.updateSettingsNote()
 			})
@@ -1171,6 +1157,13 @@ func (a *desktop) settingsModule(key string, labels ...string) int {
 		}, labels...)
 	})
 	return index
+}
+
+func (a *desktop) settingsUpdateActions() {
+	settingsAction(locales.Text("检查更新")).OnClick(func() { a.checkUpdates(false) })
+	if strings.TrimSpace(a.upd.ReleaseBody) != "" {
+		settingsAction(locales.Text("查看更新日志")).OnClick(func() { a.selectSettingsSection("版本亮点") })
+	}
 }
 
 func (a *desktop) updateSettingsNote() {

@@ -524,3 +524,33 @@ func TestSearchWorkspacePathsCanceledContext(t *testing.T) {
 		t.Fatalf("canceled search = %+v, %v", result, err)
 	}
 }
+
+func TestWorkspaceMentionBoundedRankingMatchesFullResults(t *testing.T) {
+	useBundledFDFixture(t)
+	root := t.TempDir()
+	for _, name := range []string{"Report.md", "report.go", "reports.go", "xreport.go", "report-extra-long.md", "src/report.go", "src/REPORT.md", "lib/utils/report.go", "docs/report-old.md", "docs/myreport.md", "a/r-e-p-o-r-t.md"} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := newApiTestApp(t)
+	req := WorkspacePathSearchRequest{Workspace: root, Query: "@report", Limit: 40}
+	full, err := app.SearchWorkspacePaths(req)
+	if err != nil || full.Source != "fd" || full.Truncated || len(full.Entries) != 11 {
+		t.Fatalf("full FD ranking: %+v, %v", full, err)
+	}
+	req.Limit = 4
+	small, err := app.SearchWorkspacePaths(req)
+	if err != nil || !small.Truncated || small.Total != full.Total || len(small.Entries) != req.Limit {
+		t.Fatalf("bounded FD ranking: %+v, %v", small, err)
+	}
+	for i, got := range small.Entries {
+		if got != full.Entries[i] {
+			t.Fatalf("rank %d: got %+v, want %+v", i, got, full.Entries[i])
+		}
+	}
+}

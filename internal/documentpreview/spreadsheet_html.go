@@ -213,8 +213,14 @@ func (b *workbook) table(ctx context.Context, out *strings.Builder, s *worksheet
 				class := "s" + strconv.Itoa(cell.style)
 				if cell.number {
 					class = "num " + class
-					if cell.style < len(b.styles) {
-						text = sheetNumber(text, b.styles[cell.style].format, b.date1904)
+				}
+				if cell.style < len(b.styles) {
+					format := b.styles[cell.style].format
+					if cell.number {
+						text = sheetNumber(text, format, b.date1904)
+					} else if format == ";;;" {
+						// Excel's hide-all format applies to text as well as numbers.
+						text = ""
 					}
 				}
 				out.WriteString(` class="` + class + `">`)

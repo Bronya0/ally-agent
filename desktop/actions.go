@@ -50,19 +50,8 @@ func (a *desktop) deleteSession(id, label string) {
 // Drain old snapshots and block new ones for the target IDs until the deletion
 // completes, so a pending draft write cannot recreate a deleted session.
 func (a *desktop) deleteConfirmedSessions(ids []string, apply func(deleted, failures []string)) {
-	if a.closing {
+	if !a.beginSessionDeletion(ids) {
 		return
-	}
-	for _, id := range ids {
-		if a.sessionDeleting[id] {
-			return
-		}
-	}
-	if a.sessionDeleting == nil {
-		a.sessionDeleting = make(map[string]bool)
-	}
-	for _, id := range ids {
-		a.sessionDeleting[id] = true
 	}
 	previous, done := a.persistTail, make(chan struct{})
 	a.persistTail = done
@@ -79,6 +68,27 @@ func (a *desktop) deleteConfirmedSessions(ids []string, apply func(deleted, fail
 			apply(deleted, failures)
 		})
 	}()
+}
+
+func (a *desktop) beginSessionDeletion(ids []string) bool {
+	if a.closing {
+		return false
+	}
+	for _, id := range ids {
+		if a.sessionDeleting[id] {
+			return false
+		}
+	}
+	if a.sessionDeleting == nil {
+		a.sessionDeleting = make(map[string]bool)
+	}
+	for _, id := range ids {
+		a.sessionDeleting[id] = true
+	}
+	if a.pendingSessionOpenID != "" && slices.Contains(ids, a.pendingSessionOpenID) {
+		a.beginSessionNavigation()
+	}
+	return true
 }
 
 // forgetSessions drops every in-memory trace of deleted sessions and replaces
@@ -123,21 +133,4 @@ func (a *desktop) setSessionIndex(list []backend.SessionIndexEntry) {
 	if t := a.current(); t != nil && t.UI != nil && t.UI.SessionsOpen.Peek() {
 		a.publishComposerPickers(t)
 	}
-}
-
-// reloadSessions refreshes the index the rail and the workspace menu read.
-func (a *desktop) reloadSessions() {
-	if a.core == nil || a.win == nil {
-		// No backend and no window to report through: headless fixtures and the
-		// window's first frames.
-		return
-	}
-	go func() {
-		list, err := a.core.ListSessionIndex()
-		if err != nil {
-			a.fail(err)
-			return
-		}
-		a.win.Update(func() { a.setSessionIndex(list) })
-	}()
 }

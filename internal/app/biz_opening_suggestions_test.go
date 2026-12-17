@@ -62,7 +62,6 @@ func TestWorkspaceOpeningSuggestionsRequireExactFirstUserText(t *testing.T) {
 		saveOpeningFixture(t, a, root, "context"+id, 1, map[string]any{
 			"role": "user", "name": requestContextMessageName, "content": "preload",
 		})
-		saveOpeningFixture(t, a, root, "scheduled:"+id, 1, openingUser("scheduled"))
 		saveOpeningFixture(t, a, root, "api"+id, 1, openingUser("automated"))
 		if err := a.saveAPIRun("api"+id, apiRunRecord{}); err != nil {
 			t.Fatal(err)
@@ -73,6 +72,20 @@ func TestWorkspaceOpeningSuggestionsRequireExactFirstUserText(t *testing.T) {
 	}
 	if got := a.WorkspaceOpeningSuggestions(t.Context(), root); len(got) != 0 {
 		t.Fatalf("unexpected replayable text: %q", got)
+	}
+}
+
+func TestWorkspaceOpeningSuggestionsExcludeScheduledSessions(t *testing.T) {
+	root := t.TempDir()
+	entry := SessionIndexEntry{ID: "ordinary", Workspace: root, HasSnapshot: true, FirstPrompt: "inspect"}
+	if !eligibleOpeningSession(&entry, root) {
+		t.Fatal("an ordinary session with this prompt should be eligible")
+	}
+	// Check the index filter in memory: a colon cannot be part of a
+	// snapshot filename on Windows.
+	entry.ID = "scheduled:1"
+	if eligibleOpeningSession(&entry, root) {
+		t.Fatal("scheduled sessions must not contribute opening suggestions")
 	}
 }
 

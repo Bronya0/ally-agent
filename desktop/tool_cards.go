@@ -1274,24 +1274,7 @@ func toolStatusIcon(state string) {
 	mark := ui.Box().Style(style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center)).Label(label).Children(func() {
 		switch state {
 		case "running":
-			color := style.Palette.Accent
-			// Drawn instead of a Loop on a box: Loop asks for a frame that
-			// rebuilds the whole view, which a thinking model would do at the
-			// display's rate. Reduced motion keeps the dot steady.
-			still := uikit.StillMotion()
-			ui.Box().Style(style.Width(toolStatusDot), style.Height(toolStatusDot)).Draw(func(p *ui.Painter, r ui.Rect) {
-				level := float32(0.75)
-				if !still {
-					p.AnimationFrameRate(30)
-					ms := float64(p.Now().UnixMilli()%1200) / 1200
-					tri := ms * 2
-					if tri > 1 {
-						tri = 2 - tri
-					}
-					level = 0.3 + 0.7*easeInOut(float32(tri))
-				}
-				p.Fill(r, color.Alpha(level), toolStatusDot/2)
-			})
+			runningToolStatusDot(toolStatusDot)
 		default:
 			tone := pillNeutral
 			switch state {
@@ -1304,6 +1287,26 @@ func toolStatusIcon(state string) {
 		}
 	})
 	uikit.Tooltip(mark, label)
+}
+
+// Paint only the status dot, without animating its retained layout node.
+// Reduced motion keeps the dot steady.
+func runningToolStatusDot(size float32) {
+	color := style.Palette.Accent
+	still := uikit.StillMotion()
+	ui.Box().Style(style.Width(size), style.Height(size)).Draw(func(p *ui.Painter, r ui.Rect) {
+		level := float32(0.75)
+		if !still {
+			p.AnimationFrameRate(30)
+			ms := float64(p.Now().UnixMilli()%1200) / 1200
+			tri := ms * 2
+			if tri > 1 {
+				tri = 2 - tri
+			}
+			level = 0.3 + 0.7*easeInOut(float32(tri))
+		}
+		p.Fill(r, color.Alpha(level), size/2)
+	})
 }
 
 func parseToolArgs(raw string) map[string]any {
@@ -2290,21 +2293,7 @@ func (a *desktop) subagentRow(t *conversation, index int, m map[string]any, task
 				}
 
 				if dot == "running" {
-					color := style.Palette.Accent
-					still := uikit.StillMotion()
-					ui.Box().Style(style.Width(6), style.Height(6)).Draw(func(p *ui.Painter, r ui.Rect) {
-						level := float32(0.75)
-						if !still {
-							p.AnimationFrameRate(30)
-							ms := float64(p.Now().UnixMilli()%1200) / 1200
-							tri := ms * 2
-							if tri > 1 {
-								tri = 2 - tri
-							}
-							level = 0.3 + 0.7*easeInOut(float32(tri))
-						}
-						p.Fill(r, color.Alpha(level), 3)
-					})
+					runningToolStatusDot(6)
 				} else {
 
 					ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(pillDotColor(pillToneOf(status))))
@@ -2428,28 +2417,6 @@ func tailLines(s string, n int) string {
 		start = previous + 1
 	}
 	return s[start:end]
-}
-
-func unifiedSnippet(diff string, context int) string {
-	var out []string
-	// Scanned line by line instead of split into a slice of every line: this runs
-	// for a collapsed card on every frame, and only the +/- rows are kept.
-	for rest := diff; rest != ""; {
-		line := rest
-		if i := strings.IndexByte(rest, '\n'); i >= 0 {
-			line, rest = rest[:i], rest[i+1:]
-		} else {
-			rest = ""
-		}
-		line = strings.TrimSuffix(line, "\r")
-		if strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-") || strings.HasPrefix(line, "@@") {
-			out = append(out, line)
-		}
-	}
-	if len(out) == 0 {
-		return diff
-	}
-	return strings.Join(out, "\n")
 }
 
 func isFoldableCommand(m map[string]any) bool {

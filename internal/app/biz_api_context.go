@@ -41,19 +41,19 @@ func (a *App) apiSessionReadState(id string) apiSessionRead {
 	return apiSessionRead{changing: changing, runID: runID, outcome: a.sessionRunOutcomes[id], compacting: compacting, history: history, revision: revision, queued: queued, model: model.model, provider: model.providerName, modelID: model.modelID}
 }
 
-func (a *App) apiStableSessionSnapshot(w http.ResponseWriter, id string) (SessionSnapshot, apiSessionRead, bool) {
+func (a *App) apiStableSessionSnapshot(w http.ResponseWriter, id string) (apiSessionSnapshot, apiSessionRead, bool) {
 	for attempt := 0; attempt < 3; attempt++ {
 		before := a.apiSessionReadState(id)
 		snapshot, ok := a.apiLoadSession(w, id)
 		if !ok {
-			return SessionSnapshot{}, apiSessionRead{}, false
+			return apiSessionSnapshot{}, apiSessionRead{}, false
 		}
 		if before == a.apiSessionReadState(id) {
 			return snapshot, before, true
 		}
 	}
 	apiWriteError(w, http.StatusConflict, "session changed while reading; retry the request")
-	return SessionSnapshot{}, apiSessionRead{}, false
+	return apiSessionSnapshot{}, apiSessionRead{}, false
 }
 
 func (a *App) apiHandleSessionContext(w http.ResponseWriter, r *http.Request) {
@@ -154,6 +154,38 @@ func (a *App) apiHandleContextSettings(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Each context field binds JSON input to one config member. Decode into a
+// patch first; op-specific validation must finish before committing anything.
+type apiContextSetting struct {
+	target func(*ConfigState) any
+	apply  func(*ConfigState, *ConfigState)
+}
+
+func contextSettingField[T any](field func(*ConfigState) *T, normalize func(T) T) apiContextSetting {
+	return apiContextSetting{
+		target: func(patch *ConfigState) any { return field(patch) },
+		apply: func(cfg, patch *ConfigState) {
+			value := *field(patch)
+			if normalize != nil {
+				value = normalize(value)
+			}
+			*field(cfg) = value
+		},
+	}
+}
+
+var apiContextSettings = map[string]apiContextSetting{
+	"disabledContext": contextSettingField(func(cfg *ConfigState) *[]string { return &cfg.DisabledContext },
+		func(values []string) []string { return append([]string{}, values...) }),
+	"disabledTools":          contextSettingField(func(cfg *ConfigState) *[]string { return &cfg.DisabledTools }, toolshared.SanitizeDisabledTools),
+	"customPrompt":           contextSettingField(func(cfg *ConfigState) *string { return &cfg.CustomPrompt }, nil),
+	"autoCompactMethod":      contextSettingField(func(cfg *ConfigState) *string { return &cfg.AutoCompactMethod }, nil),
+	"compactThresholdMode":   contextSettingField(func(cfg *ConfigState) *string { return &cfg.CompactThresholdMode }, nil),
+	"compactThreshold":       contextSettingField(func(cfg *ConfigState) *float64 { return &cfg.CompactThreshold }, nil),
+	"compactThresholdTokens": contextSettingField(func(cfg *ConfigState) *int { return &cfg.CompactThresholdTokens }, nil),
+	"compactTimeoutSeconds":  contextSettingField(func(cfg *ConfigState) *int { return &cfg.CompactTimeoutSeconds }, nil),
+}
+
 func (a *App) apiHandlePutContextSettings(w http.ResponseWriter, r *http.Request) {
 	var body map[string]json.RawMessage
 	if err := apiDecodeBody(r, &body); err != nil {
@@ -165,59 +197,39 @@ func (a *App) apiHandlePutContextSettings(w http.ResponseWriter, r *http.Request
 		apiWriteError(w, http.StatusBadRequest, "provide at least one context setting")
 		return
 	}
-	var disabledContext, disabledTools []string
-	var prompt string
-	var autoCompactMethod, compactThresholdMode string
-	var compactThreshold float64
-	var compactThresholdTokens, compactTimeoutSeconds int
+	var patch ConfigState
 	for key, raw := range body {
-		var err error
 		if string(raw) == "null" {
-			err = errors.New("null is not a setting value")
-		} else {
-			switch key {
-			case "disabledContext":
-				err = json.Unmarshal(raw, &disabledContext)
-			case "disabledTools":
-				err = json.Unmarshal(raw, &disabledTools)
-			case "customPrompt":
-				err = json.Unmarshal(raw, &prompt)
-			case "autoCompactMethod":
-				err = json.Unmarshal(raw, &autoCompactMethod)
-			case "compactThresholdMode":
-				err = json.Unmarshal(raw, &compactThresholdMode)
-			case "compactThreshold":
-				err = json.Unmarshal(raw, &compactThreshold)
-			case "compactThresholdTokens":
-				err = json.Unmarshal(raw, &compactThresholdTokens)
-			case "compactTimeoutSeconds":
-				err = json.Unmarshal(raw, &compactTimeoutSeconds)
-			default:
-				err = errors.New("unknown context setting: " + key)
-			}
+			apiWriteError(w, http.StatusBadRequest, "null is not a setting value")
+			return
 		}
-		if err != nil {
+		field, known := apiContextSettings[key]
+		if !known {
+			apiWriteError(w, http.StatusBadRequest, "unknown context setting: "+key)
+			return
+		}
+		if err := json.Unmarshal(raw, field.target(&patch)); err != nil {
 			apiWriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
-	if _, ok := body["autoCompactMethod"]; ok && autoCompactMethod != autoCompactMethodRecent && autoCompactMethod != autoCompactMethodSummary {
+	if _, ok := body["autoCompactMethod"]; ok && patch.AutoCompactMethod != autoCompactMethodRecent && patch.AutoCompactMethod != autoCompactMethodSummary {
 		apiWriteError(w, http.StatusBadRequest, "autoCompactMethod must be recent or summary")
 		return
 	}
-	if _, ok := body["compactThresholdMode"]; ok && compactThresholdMode != CompactThresholdModeRatio && compactThresholdMode != CompactThresholdModeTokens {
+	if _, ok := body["compactThresholdMode"]; ok && patch.CompactThresholdMode != CompactThresholdModeRatio && patch.CompactThresholdMode != CompactThresholdModeTokens {
 		apiWriteError(w, http.StatusBadRequest, "compactThresholdMode must be ratio or tokens")
 		return
 	}
-	if _, ok := body["compactThreshold"]; ok && (compactThreshold < 0.2 || compactThreshold > 0.95) {
+	if _, ok := body["compactThreshold"]; ok && (patch.CompactThreshold < 0.2 || patch.CompactThreshold > 0.95) {
 		apiWriteError(w, http.StatusBadRequest, "compactThreshold must be between 0.2 and 0.95")
 		return
 	}
-	if _, ok := body["compactThresholdTokens"]; ok && (compactThresholdTokens < 1 || compactThresholdTokens > MaxCompactThresholdTokens) {
+	if _, ok := body["compactThresholdTokens"]; ok && (patch.CompactThresholdTokens < 1 || patch.CompactThresholdTokens > MaxCompactThresholdTokens) {
 		apiWriteError(w, http.StatusBadRequest, "compactThresholdTokens must be between 1 and 10000000")
 		return
 	}
-	if _, ok := body["compactTimeoutSeconds"]; ok && (compactTimeoutSeconds < 30 || compactTimeoutSeconds > maxCompactTimeoutSeconds) {
+	if _, ok := body["compactTimeoutSeconds"]; ok && (patch.CompactTimeoutSeconds < 30 || patch.CompactTimeoutSeconds > maxCompactTimeoutSeconds) {
 		apiWriteError(w, http.StatusBadRequest, "compactTimeoutSeconds must be between 30 and 3600")
 		return
 	}
@@ -225,42 +237,21 @@ func (a *App) apiHandlePutContextSettings(w http.ResponseWriter, r *http.Request
 	for _, option := range ContextLoadingOptions() {
 		known[option.ID] = true
 	}
-	for _, id := range disabledContext {
+	for _, id := range patch.DisabledContext {
 		if !known[id] {
 			apiWriteError(w, http.StatusBadRequest, "unknown context source: "+id)
 			return
 		}
 	}
-	for _, name := range disabledTools {
+	for _, name := range patch.DisabledTools {
 		if !toolshared.IsBuiltinTool(toolshared.NormalizeName(name)) {
 			apiWriteError(w, http.StatusBadRequest, "unknown built-in tool: "+name)
 			return
 		}
 	}
 	err := a.commitConfig(func(cfg *ConfigState) error {
-		if _, ok := body["disabledContext"]; ok {
-			cfg.DisabledContext = append([]string{}, disabledContext...)
-		}
-		if _, ok := body["disabledTools"]; ok {
-			cfg.DisabledTools = toolshared.SanitizeDisabledTools(disabledTools)
-		}
-		if _, ok := body["customPrompt"]; ok {
-			cfg.CustomPrompt = prompt
-		}
-		if _, ok := body["autoCompactMethod"]; ok {
-			cfg.AutoCompactMethod = autoCompactMethod
-		}
-		if _, ok := body["compactThresholdMode"]; ok {
-			cfg.CompactThresholdMode = compactThresholdMode
-		}
-		if _, ok := body["compactThreshold"]; ok {
-			cfg.CompactThreshold = compactThreshold
-		}
-		if _, ok := body["compactThresholdTokens"]; ok {
-			cfg.CompactThresholdTokens = compactThresholdTokens
-		}
-		if _, ok := body["compactTimeoutSeconds"]; ok {
-			cfg.CompactTimeoutSeconds = compactTimeoutSeconds
+		for key := range body {
+			apiContextSettings[key].apply(cfg, &patch)
 		}
 		return nil
 	})

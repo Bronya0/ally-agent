@@ -4,6 +4,7 @@ package app
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 )
@@ -50,5 +51,50 @@ func TestAPISettingsRejectInvalidUpdatesAtomically(t *testing.T) {
 	cfg, _ := a.getConfig()
 	if cfg.UserAgent != "" || cfg.ProxyMode != proxyModeOff {
 		t.Fatal("invalid update changed configuration")
+	}
+}
+
+func TestAPISettingsEveryValidationPreferenceKeepsItsWireKey(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	h := a.apiMux()
+	keys := []string{
+		"autoValidationPython", "autoValidationGo", "autoValidationJavaScript",
+		"autoValidationTypeScript", "autoValidationVue", "autoValidationJava",
+		"autoValidationJson", "autoValidationYaml", "autoValidationXml",
+	}
+	rec, payload := apiRequest(t, h, "GET", "/api/v1/settings", "", "")
+	got := apiRequireOK(t, rec, payload)
+	for _, key := range keys {
+		if got[key] != false {
+			t.Fatalf("unset %s is not reported as false: %v", key, got[key])
+		}
+	}
+	var touched = map[string]bool{}
+	for _, key := range keys {
+		for _, enabled := range []bool{true, false} {
+			body, err := json.Marshal(map[string]bool{key: enabled})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec, payload := apiRequest(t, h, "PUT", "/api/v1/settings", "", string(body))
+			got := apiRequireOK(t, rec, payload)
+			touched[key] = enabled
+			data, err := os.ReadFile(a.configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stored map[string]any
+			if err := json.Unmarshal(data, &stored); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range keys {
+				want, wasSet := touched[name]
+				value, exists := stored[name]
+				if got[name] != want || exists != wasSet || (wasSet && value != want) {
+					t.Fatalf("setting %s=%t: %s got API=%v disk=%v; want %t (on disk: %t)",
+						key, enabled, name, got[name], value, want, wasSet)
+				}
+			}
+		}
 	}
 }

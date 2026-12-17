@@ -33,8 +33,12 @@ func imageModelSelect(value *string, options []string, ink ...s.Color) ui.Elemen
 }
 
 func (a *desktop) languageSetting() {
-	c := ui.Current()
-	current := c.Locale()
+	// The effective language cannot distinguish following the system from
+	// an explicit choice. ChosenLocale requires the running MyGo loop.
+	current := ""
+	if mygo.App.IsReady() {
+		current = mygo.App.ChosenLocale()
+	}
 	uikit.Card("settings-language", uikit.PadForm, uikit.RadiusCard, func() {
 		a.settingsRow("language", locales.Text("界面语言"), locales.Text("语言切换立即生效。聊天内容、代码和模型返回的消息保留原文。"), settingsControlWidth, func() ui.Element {
 			options := []uikit.Option{

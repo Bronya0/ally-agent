@@ -13,3 +13,13 @@ func Bind[T comparable](field *T) (value *ui.Signal[T], commit func()) {
 	value = ui.NewSignal(*field)
 	return value, func() { *field = value.Peek() }
 }
+
+// bindOpen mirrors native disclosure and dismissal events into a legacy field.
+// Signal-based owners should pass their signal directly to the native widget.
+func bindOpen(open *bool) *ui.Signal[bool] {
+	value, commit := Bind(open)
+	if open != nil {
+		ui.Watch(value.Get, func(bool, bool) { commit() })
+	}
+	return value
+}

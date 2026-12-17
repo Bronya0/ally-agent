@@ -24,27 +24,9 @@ func SelectedFill(accent s.Color) s.Color { return accent.Alpha(SelectedTint) }
 // SelectedStrokeColor is the hairline of a selected control, in its own accent.
 func SelectedStrokeColor(accent s.Color) s.Color { return accent.Alpha(SelectedStroke) }
 
-// chromeFade is the shared hover and focus colour transition for form controls,
-// matching the desktop's own widgets so nothing snaps when it lights up.
-const chromeFade = HoverDuration
-
 var chevronDown = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="m4.5 6 3.5 3.5L11.5 6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`))
 var eyeIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.3 8s2.3-4 6.7-4 6.7 4 6.7 4-2.3 4-6.7 4S1.3 8 1.3 8Z" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`))
 var eyeOffIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.3 8s2.3-4 6.7-4 6.7 4 6.7 4-2.3 4-6.7 4S1.3 8 1.3 8Z M2 2l12 12" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`))
-
-// PopupTransition applies the same motion to menus, dialogs and popovers.
-func PopupTransition() s.Attr {
-	return s.Of(
-		s.Enter(s.Opacity(0), s.Y(6)), s.Exit(s.Opacity(0), s.Y(4)),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: OverlayDuration, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
-	)
-}
-
-func Popup(panel ui.Element) {
-	panel.Style(s.Padding(6), s.Gap(2), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Background(s.Palette.Surface), s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.25)}),
-		s.MaxHeight(320), PopupTransition())
-}
 
 func option(item ui.Element, text string, selected func() bool, ink ...s.Color) {
 	label := text
@@ -84,7 +66,7 @@ func SelectField(value *string, options []Option, ink ...s.Color) ui.Element {
 func SelectFieldStatus(value *string, options []Option, status FieldStatus, ink ...s.Color) ui.Element {
 	selected, commit := Bind(value)
 	sel := ui.SelectBase(selected)
-	b := InputChromeStatus(sel.Trigger, status).OnChange(commit).Style(s.Height(ControlHeight), s.Padding(4, 10),
+	b := singleLineFieldChrome(sel.Trigger, status).OnChange(commit).Style(s.Padding(4, 10),
 		s.Gap(GapField), s.Align(s.Center), s.Cursor(s.CursorPointer))
 	b.Children(func() {
 		ui.Text(func() string {
@@ -168,7 +150,7 @@ func ComboboxFieldOptions(value string, options func() []string, label, placehol
 
 func comboboxField(value string, choices func() []string, label, placeholder string, status FieldStatus, changed func(string), ink ...s.Color) ui.Element {
 	text := ui.NewSignal(value)
-	root := InputChromeStatus(ui.Row(), status).Style(s.Width(s.Fill), s.Height(ControlHeight), s.Align(s.Center), s.Gap(0))
+	root := singleLineFieldChrome(ui.Row(), status).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(0))
 	root.Children(func() {
 		cb := ui.ComboboxBase(text)
 		cb.Input.Placeholder(placeholder).OnChange(func() {
@@ -292,15 +274,6 @@ func TextArea(value *string, placeholder string, height float32) ui.Element {
 	return Area(value).Placeholder(placeholder).Style(s.Width(s.Fill), s.NoShrink(true), s.FontSize(FontBody), s.Height(height))
 }
 
-// DialogPanel styles the surface; the caller chooses whether it animates.
-func DialogPanel(panel ui.Element, width float32) {
-	size := ui.Current().Size()
-	panel.Style(s.Width(func() float32 { w := size.Get().Width; return min(max(width, w*0.55), w*0.92) }),
-		s.MaxWidth(func() float32 { return max(200, size.Get().Width-24) }), s.MaxHeight(func() float32 { return max(180, size.Get().Height*0.9) }),
-		s.Padding(14), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8),
-		s.Shadow(s.BoxShadow{Y: 10, Blur: 30, Color: s.RGBA(0, 0, 0, 0.25)}))
-}
-
 // FieldStatus is visual; the host owns validation and its explanation.
 type FieldStatus uint8
 
@@ -309,6 +282,12 @@ const (
 	FieldWarning
 	FieldError
 )
+
+// singleLineFieldChrome adds the standard fixed height. Multiline inputs
+// and token fields only use InputChromeStatus so they can grow.
+func singleLineFieldChrome(e ui.Element, status FieldStatus) ui.Element {
+	return InputChromeStatus(e, status).Style(s.Height(ControlHeight))
+}
 
 func InputChrome(e ui.Element) ui.Element { return InputChromeStatus(e, FieldNormal) }
 
@@ -331,6 +310,25 @@ func InputChromeStatus(e ui.Element, status FieldStatus) ui.Element {
 		}))
 }
 
+func SearchField(value *string) *ui.TextInputElement {
+	return SearchFieldStatus(value, FieldNormal)
+}
+
+func SearchFieldStatus(value *string, status FieldStatus) *ui.TextInputElement {
+	sig, commit := Bind(value)
+	return searchFieldSignal(sig, status).OnChange(commit)
+}
+
+func SearchFieldSignal(value *ui.Signal[string]) *ui.TextInputElement {
+	return searchFieldSignal(value, FieldNormal)
+}
+
+func searchFieldSignal(value *ui.Signal[string], status FieldStatus) *ui.TextInputElement {
+	field := ui.SearchField(value)
+	singleLineFieldChrome(field.Element, status)
+	return field
+}
+
 func Input(value *string) *ui.TextInputElement { return InputStatus(value, FieldNormal) }
 func InputStatus(value *string, status FieldStatus) *ui.TextInputElement {
 	v, commit := Bind(value)
@@ -343,7 +341,7 @@ func InputSignal(value *ui.Signal[string]) *ui.TextInputElement {
 
 func inputSignal(value *ui.Signal[string], status FieldStatus) *ui.TextInputElement {
 	input := ui.TextInput(value)
-	InputChromeStatus(input.Element, status).Style(s.Height(ControlHeight))
+	singleLineFieldChrome(input.Element, status)
 	return input
 }
 
@@ -367,7 +365,7 @@ func PasswordInputInk(key, label string, value *string, ink s.Color, placeholder
 func passwordInputInk(key, label string, value *string, status FieldStatus, tone []s.Color, placeholder ...string) ui.Element {
 	ink := SecondaryInk(tone)
 	visible := ui.NewSignal(false)
-	root := InputChromeStatus(ui.Row().Key(key), status).Style(s.Height(ControlHeight), s.Align(s.Center), s.Gap(0))
+	root := singleLineFieldChrome(ui.Row().Key(key), status).Style(s.Align(s.Center), s.Gap(0))
 	root.Children(func() {
 		text, commit := Bind(value)
 		input := ui.TextInputBase(text).Password(func() bool { return !visible.Get() }).OnChange(commit)

@@ -110,10 +110,12 @@ func Divider() {
 // Card 是统一的卡片：面板底色 + 一条跟分隔线同色的细边 + 卡片圆角。底色和
 // 描边都走渐变动画，悬停或主题切换都不会硬跳。
 func Card(key any, padding, radius float32, build func()) ui.Element {
-	e := ui.Column().Key(key).Style(style.Padding(padding), style.Gap(GapField), style.Radius(radius))
+	return cardSurface(key, padding, radius, GapField).Children(build)
+}
 
-	e.Style(style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), ColorTransition())
-	return e.Children(build)
+func cardSurface(key any, padding, radius, gap float32) ui.Element {
+	return ui.Column().Key(key).Style(style.Padding(padding), style.Gap(gap), style.Radius(radius),
+		style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), ColorTransition())
 }
 
 // FormCard groups related settings without inheriting the compact spacing of
@@ -160,9 +162,7 @@ func InlineField(key any, title string, build func() ui.Element) ui.Element {
 
 // RowCard 是可悬停高亮的列表行卡片。
 func RowCard(key any, padding, radius float32, build func()) ui.Element {
-	return ui.Column().Key(key).Style(style.Padding(padding), style.Gap(GapInline), style.Radius(radius),
-		style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
-		style.Hover(style.Background(style.Palette.SurfaceHover)), ColorTransition()).Children(build)
+	return cardSurface(key, padding, radius, GapInline).Style(style.Hover(style.Background(style.Palette.SurfaceHover))).Children(build)
 }
 
 // HoverRow 只给已经自己排好版的行上底色，不动它的内边距和高度。

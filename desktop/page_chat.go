@@ -331,8 +331,7 @@ func (p *promptCounts) get(content string) promptCounts {
 var transcriptStreamReveal = markdown.Reveal{Unit: markdown.AtOnce}
 
 func (a *desktop) assistantMessage(t *conversation, i int, m map[string]any) {
-	_, conclusions, collapsed := backend.TrimmedTurnBlock(rawDisplayContent(m))
-	content := messageDisplayContent(m)
+	content, conclusions, collapsed := backend.TrimmedTurnBlock(rawDisplayContent(m))
 	attachmentCount := messageAttachmentCount(m)
 	if content == "" && attachmentCount == 0 && !collapsed {
 		return
@@ -745,7 +744,7 @@ func (a *desktop) welcomeView(t *conversation) {
 func (a *desktop) welcomeAvatar(size float32) ui.Element {
 	img := ui.ButtonBase().Key("welcome-avatar").Label(locales.Text("欢迎页头像")).
 		Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(radiusCard),
-			style.Cursor(style.CursorPointer), style.Hover(style.Background(style.Palette.SurfaceHover)))
+			style.Cursor(style.CursorPointer))
 	img.Children(func() { a.avatarDrawing() })
 	hint := locales.Text("点击头像：切换樱花特效")
 	if !a.prefs.Pet.Enabled {
@@ -1035,10 +1034,7 @@ func userCancelledMessage(m map[string]any) bool {
 			return true
 		}
 	}
-	if boolOf(m, "cancelled") || boolOf(m, "canceled") || str(m, "errorCode") == "E_CANCELLED" {
-		return true
-	}
-	return false
+	return boolOf(m, "cancelled") || boolOf(m, "canceled") || str(m, "errorCode") == "E_CANCELLED"
 }
 func cancelledResult(ink ...style.Color) {
 	ui.Text(locales.Text("用户已取消")).Style(style.FontSize(fsSmall), style.TextColor(uikit.SecondaryInk(ink))).Selectable()

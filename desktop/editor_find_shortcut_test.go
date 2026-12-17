@@ -83,7 +83,7 @@ func TestRetainedWindowRoutesEditorAndChatShortcutsAfterSelection(t *testing.T) 
 	tt := ui.NewTester(a.view, 1100, 580)
 	t.Cleanup(tt.Close)
 	tt.Frame()
-	a.openFile(file.Path)
+	a.openFile(file.Path, workspaceFileLoadOptions{})
 	tt.Frame()
 	if !tt.HasText(file.Path) {
 		t.Error("opening a cached editor did not switch the mounted chat-only view")

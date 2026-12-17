@@ -60,8 +60,8 @@ func TestOfficePreviewFollowsWorkspaceWithUnsavedDraft(t *testing.T) {
 			draft := &workspaceFile{Path: "draft.txt", Editor: emptyFileEditor()}
 			draft.Editor.Buffer.Set("unsaved")
 			book := &workspaceFile{Path: "book.xlsx", Editor: emptyFileEditor(), PreviewHTML: "old"}
-			a.installWorkspaceFile(root, draft, nil, 0)
-			a.installWorkspaceFile(root, book, nil, 0)
+			a.installWorkspaceFile(root, draft, nil, 0, nil)
+			a.installWorkspaceFile(root, book, nil, 0, nil)
 			_, ctx := a.beginEditorFileLoad(root, book.Path)
 			switch action {
 			case "close":
@@ -107,7 +107,7 @@ func TestLateTextOpenCannotRestartHiddenOfficeRead(t *testing.T) {
 	a.core, a.win = backend.NewApp(), &mygo.Window{}
 	defer a.cancelEditorFileLoads(root)
 	// A separate text read in the right pane may finish after the switch.
-	a.installWorkspaceFile(root, markdownPaneFile("late.md", "late"), nil, 1)
+	a.installWorkspaceFile(root, markdownPaneFile("late.md", "late"), nil, 1, nil)
 	if book.PreviewHTML != "" || a.editorFileLoads[editorFileLoadKey(root, book.Path)] != nil {
 		t.Fatal("a background pane restored an Office preview in the previous workspace")
 	}

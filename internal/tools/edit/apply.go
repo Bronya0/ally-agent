@@ -527,7 +527,7 @@ func IndentationInsensitiveMatches(content, oldText string, limit int) []indenta
 	if len(oldLines) < 2 {
 		return nil
 	}
-	matches := make([]indentationMatch, 0, minInt(limit, 4))
+	matches := make([]indentationMatch, 0, min(limit, 4))
 	firstOffset := 0
 	firstLine := 1
 	for firstOffset < len(content) && len(matches) < limit {
@@ -845,22 +845,6 @@ func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, 
 	}, replacements, nil
 }
 
-func visibleLineCount(content string) int {
-	if content == "" {
-		return 0
-	}
-	count := strings.Count(content, "\n") + 1
-	if strings.HasSuffix(content, "\n") {
-		count--
-	}
-	return count
-}
-
-// FormatNumberedLine returns "<lineNum>: <line>".
-func FormatNumberedLine(lineNum int, line string, width int) string {
-	return strconv.Itoa(lineNum) + ": " + line
-}
-
 // extractLineRange returns only the requested visible lines and the actual
 // ending line. It deliberately avoids strings.Split on the whole edited file;
 // changed-line previews are capped at a handful of lines.
@@ -880,7 +864,7 @@ func extractLineRange(content string, startLine, endLine int) ([]string, int) {
 	if offset >= len(content) {
 		return nil, 0
 	}
-	lines := make([]string, 0, minInt(endLine-startLine+1, changedLineMaxOutputLines))
+	lines := make([]string, 0, min(endLine-startLine+1, changedLineMaxOutputLines))
 	actualEnd := startLine - 1
 	for line <= endLine && offset < len(content) {
 		rel := strings.IndexByte(content[offset:], '\n')
@@ -917,12 +901,13 @@ func BuildLineNumberContextBlockBounded(result string, firstLine, lastLine int) 
 		return ""
 	}
 	end = actualEnd
-	width := len(strconv.Itoa(end))
 	var b strings.Builder
 	fmt.Fprintf(&b, "--- Changed lines %d-%d ---", start, end)
 	for i, line := range lines {
 		b.WriteString("\n")
-		b.WriteString(FormatNumberedLine(start+i, line, width))
+		b.WriteString(strconv.Itoa(start + i))
+		b.WriteString(": ")
+		b.WriteString(line)
 	}
 	if b.Len() > changedLineTextBudgetBytes {
 		return "Changed lines omitted; use read for follow-up edits."

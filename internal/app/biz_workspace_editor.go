@@ -146,9 +146,18 @@ func (a *App) saveWorkspaceFileAt(workspace string, req SaveWorkspaceFileRequest
 	}
 	// Version and SHA256 use decoded bytes, as in ReadWorkspaceFileAt.
 	// Preserve the source encoding on disk and keep both representations readable.
-	_, ending, hadBOM := normalizeText(before)
-	decodedAfter := encodeText(req.Content, ending, hadBOM)
-	after, err := read.EncodeLike(rawBefore, req.Content)
+	text, _, _ := normalizeText(before)
+	if req.Content == text {
+		// An unchanged normalized editor buffer has no reason to rewrite the
+		// file. In particular, preserve every original line ending in mixed files.
+		return SaveWorkspaceFileResult{
+			Path:    displayPathForConfig(cfg, resolved),
+			Version: currentVersion,
+			SHA256:  currentVersion,
+			Size:    int64(len(rawBefore)),
+		}, nil
+	}
+	after, decodedAfter, err := read.EncodeLikeWithDecoded(rawBefore, req.Content)
 	if err != nil {
 		return SaveWorkspaceFileResult{}, err
 	}
@@ -169,45 +178,16 @@ func (a *App) saveWorkspaceFileAt(workspace string, req SaveWorkspaceFileRequest
 	}, nil
 }
 
-var imageExtensions = map[string]string{
+var mediaExtensions = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 	".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp",
 	".svg": "image/svg+xml", ".ico": "image/x-icon",
-}
-
-var videoExtensions = map[string]string{
 	".mp4": "video/mp4", ".webm": "video/webm", ".ogv": "video/ogg",
 	".mov": "video/quicktime", ".m4v": "video/mp4",
-}
-
-var pdfExtensions = map[string]string{
 	".pdf": "application/pdf",
-}
-
-var audioExtensions = map[string]string{
 	".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
 	".aac": "audio/aac", ".flac": "audio/flac", ".ogg": "audio/ogg",
 	".oga": "audio/ogg", ".opus": "audio/ogg",
-}
-
-func imageExtMime(path string) string {
-	ext := strings.ToLower(filepath.Ext(path))
-	return imageExtensions[ext]
-}
-
-func videoExtMime(path string) string {
-	ext := strings.ToLower(filepath.Ext(path))
-	return videoExtensions[ext]
-}
-
-func pdfExtMime(path string) string {
-	ext := strings.ToLower(filepath.Ext(path))
-	return pdfExtensions[ext]
-}
-
-func audioExtMime(path string) string {
-	ext := strings.ToLower(filepath.Ext(path))
-	return audioExtensions[ext]
 }
 
 // ── 插件媒体流式服务 ──
@@ -293,11 +273,7 @@ func (a *App) resolveWorkspaceMediaPath(req WorkspacePathRequest) (string, error
 	if strings.TrimSpace(req.Path) == "" {
 		return "", codedToolError("E_BAD_PATH", errors.New("path is required"))
 	}
-	cfg, err := a.configForWorkspace(req.Workspace)
-	if err != nil {
-		return "", err
-	}
-	resolved, err := resolveReadPath(cfg, req.Path)
+	resolved, err := a.resolveWorkspacePreviewPath(req)
 	if err != nil {
 		return "", err
 	}
@@ -315,16 +291,7 @@ func (a *App) resolveWorkspaceMediaPath(req WorkspacePathRequest) (string, error
 }
 
 func mediaExtMime(path string) string {
-	if m := imageExtMime(path); m != "" {
-		return m
-	}
-	if m := audioExtMime(path); m != "" {
-		return m
-	}
-	if m := videoExtMime(path); m != "" {
-		return m
-	}
-	return pdfExtMime(path)
+	return mediaExtensions[strings.ToLower(filepath.Ext(path))]
 }
 
 // ensureMediaServer 幂等启动回环媒体服务（已运行直接返回）。

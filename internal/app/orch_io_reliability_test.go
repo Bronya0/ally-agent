@@ -373,3 +373,40 @@ func TestCommandLogFailureKeepsTailAndReportsPartial(t *testing.T) {
 		t.Fatalf("dishonest or stale output: %s", model)
 	}
 }
+
+func TestBatchReadGroupsKeepPathCase(t *testing.T) {
+	groups := batchReadGroups([]ReadFileRequest{{Path: "ReadMe.txt"}, {Path: "README.txt"}, {Path: "./ReadMe.txt"}})
+	if len(groups) != 2 || len(groups[0]) != 2 || groups[0][0] != 0 || groups[0][1] != 2 ||
+		len(groups[1]) != 1 || groups[1][0] != 1 {
+		t.Fatalf("grouped distinct paths, or failed to share identical paths: %v", groups)
+	}
+}
+
+func TestLocalBatchReadKeepsDistinctCaseSensitiveFiles(t *testing.T) {
+	a := newIsolatedToolTestApp(t)
+	dir := a.config.Workspace
+	if err := os.WriteFile(filepath.Join(dir, "ReadMe.txt"), []byte("mixed case\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "README.txt"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if os.IsExist(err) {
+		t.Skip("test filesystem does not have distinct case-sensitive file names")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := f.WriteString("capital letters\n")
+	if err := f.Close(); writeErr != nil || err != nil {
+		t.Fatalf("write case-sensitive fixture: %v, %v", writeErr, err)
+	}
+	paths := []BatchReadFileRequest{{Path: "ReadMe.txt", StartLine: 1, EndLine: 1}, {Path: "README.txt", StartLine: 1, EndLine: 1}}
+	result, err := a.batchReadFilesWithContext(t.Context(), a.config, BatchReadRequest{Files: paths})
+	if err != nil || len(result.Files) != 2 {
+		t.Fatalf("batch did not retain both files: %+v, %v", result, err)
+	}
+	for i, want := range []string{"1: mixed case", "1: capital letters"} {
+		if file := result.Files[i]; file.Path != paths[i].Path || !strings.Contains(file.Content, want) {
+			t.Fatalf("file %d = %q / %q, want %q / %q", i, file.Path, file.Content, paths[i].Path, want)
+		}
+	}
+}

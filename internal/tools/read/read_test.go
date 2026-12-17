@@ -83,6 +83,25 @@ func TestEncodeLikePreservesUTF16EncodingAndBOM(t *testing.T) {
 	}
 }
 
+func TestEncodeLikeWithDecodedMatchesReadSnapshot(t *testing.T) {
+	for _, tc := range []struct {
+		original, disk, decoded []byte
+	}{
+		{[]byte("\uFEFFone\r\n"), []byte("\uFEFFtwo\r\n"), []byte("\uFEFFtwo\r\n")},
+		{[]byte("one\r"), []byte("two\r"), []byte("two\r")},
+		{append([]byte{0xff, 0xfe}, utf16LE("one\r\n")...), append([]byte{0xff, 0xfe}, utf16LE("two\r\n")...), []byte("two\r\n")},
+	} {
+		disk, decoded, err := EncodeLikeWithDecoded(tc.original, "two\n")
+		if err != nil || !bytes.Equal(disk, tc.disk) || !bytes.Equal(decoded, tc.decoded) {
+			t.Fatalf("source %x: disk=%x decoded=%x err=%v", tc.original, disk, decoded, err)
+		}
+		reopened, err := DecodeTextBytes(disk)
+		if err != nil || !bytes.Equal(decoded, reopened) {
+			t.Fatalf("snapshot changed after reopening: %x != %x, %v", decoded, reopened, err)
+		}
+	}
+}
+
 func TestNormalizeTextStripsBOMAndReportsIt(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -95,7 +114,7 @@ func TestNormalizeTextStripsBOMAndReportsIt(t *testing.T) {
 		{"bom lf", []byte("\uFEFFa\nb\n"), "a\nb\n", "LF", true},
 		{"bom crlf", []byte("\uFEFFa\r\nb\r\n"), "a\nb\n", "CRLF", true},
 		{"bom only", []byte("\uFEFF"), "", "LF", true},
-		{"cr only", []byte("a\rb\r"), "a\nb\n", "LF", false},
+		{"cr only", []byte("a\rb\r"), "a\nb\n", "CR", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -105,6 +124,27 @@ func TestNormalizeTextStripsBOMAndReportsIt(t *testing.T) {
 					c.data, got, ending, hadBOM, c.want, c.ending, c.hadBOM)
 			}
 		})
+	}
+}
+
+func TestCountLinesMatchesSplitLines(t *testing.T) {
+	for _, tc := range []struct {
+		text     string
+		count    int
+		trailing bool
+	}{
+		{"", 0, false},
+		{"one", 1, false},
+		{"one\n", 1, true},
+		{"\n", 1, true},
+		{"\n\n", 2, true},
+		{"one\n\nthree", 3, false},
+		{"one\n\nthree\n", 3, true},
+	} {
+		lines, trailing := SplitLines(tc.text)
+		if count := CountLines(tc.text); count != tc.count || len(lines) != tc.count || trailing != tc.trailing {
+			t.Errorf("text %q: count=%d, split=%q, trailing=%v", tc.text, count, lines, trailing)
+		}
 	}
 }
 
@@ -118,6 +158,7 @@ func TestEncodeTextRestoresBOMAndLineEnding(t *testing.T) {
 	}{
 		{"lf no bom", "a\nb\n", "LF", false, []byte("a\nb\n")},
 		{"crlf no bom", "a\nb\n", "CRLF", false, []byte("a\r\nb\r\n")},
+		{"cr no bom", "a\nb\n", "CR", false, []byte("a\rb\r")},
 		{"lf bom", "a\nb\n", "LF", true, []byte("\uFEFFa\nb\n")},
 		{"crlf bom", "a\nb\n", "CRLF", true, []byte("\uFEFFa\r\nb\r\n")},
 		{"empty with bom", "", "LF", true, []byte("\uFEFF")},

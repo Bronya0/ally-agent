@@ -75,13 +75,6 @@ func trayMenuSubmenuWidth(entries []TrayMenuEntry) float32 {
 	return 0
 }
 
-type trayMenuMeasure struct {
-	font, locale string
-	fontSize     float32
-	labels       []string
-	width, row   float32
-}
-
 // TrayMenu measures one ordinary root for Flyout's FitContent and uses
 // native menus for activation, submenus, focus, keyboard and dismissal.
 func TrayMenu(open *ui.Signal[bool], label string, entries []TrayMenuEntry, onChoose func(int), options ...TrayMenuOptions) {
@@ -92,18 +85,17 @@ func TrayMenu(open *ui.Signal[bool], label string, entries []TrayMenuEntry, onCh
 			maxWidth = max(trayMenuMinWidth, v)
 		}
 	}
-	var memo trayMenuMeasure
-	memo.measure(entries)
-	width := min(memo.width, maxWidth)
+	width, rowHeight := measureTrayMenu(entries)
+	width = min(width, maxWidth)
 	height := 2 * (trayMenuPadY + trayMenuBorder)
 	childHeight := float32(0)
 	for i, e := range entries {
-		height += memo.row
+		height += rowHeight
 		if i > 0 && e.SeparatorBefore {
 			height++
 		}
 		if len(e.Children) > 0 {
-			childHeight = max(childHeight, 2*(trayMenuPadY+trayMenuBorder)+float32(min(len(e.Children), 8))*memo.row)
+			childHeight = max(childHeight, 2*(trayMenuPadY+trayMenuBorder)+float32(min(len(e.Children), 8))*rowHeight)
 		}
 	}
 	childWidth := trayMenuSubmenuWidth(entries)
@@ -134,7 +126,7 @@ func TrayMenu(open *ui.Signal[bool], label string, entries []TrayMenuEntry, onCh
 					m.Separator().Style(s.Height(1), s.NoShrink(true))
 				}
 				if len(e.Children) == 0 {
-					trayMenuRow(m.Item(), e, memo.row).OnClick(func() {
+					trayMenuRow(m.Item(), e, rowHeight).OnClick(func() {
 						if onChoose != nil {
 							onChoose(i)
 						}
@@ -142,11 +134,11 @@ func TrayMenu(open *ui.Signal[bool], label string, entries []TrayMenuEntry, onCh
 					continue
 				}
 				sub := m.Submenu()
-				trayMenuRow(sub.Trigger, e, memo.row)
+				trayMenuRow(sub.Trigger, e, rowHeight)
 				sub.Popup(func(panel ui.Element) {
 					panelStyle(panel, childWidth)
 					for j, child := range e.Children {
-						trayMenuRow(sub.Item(), child, memo.row).OnClick(func() {
+						trayMenuRow(sub.Item(), child, rowHeight).OnClick(func() {
 							if onChoose != nil {
 								onChoose(start + j)
 							}
@@ -196,37 +188,22 @@ func trayMenuRow(row ui.Element, entry TrayMenuEntry, height float32) ui.Element
 	return row
 }
 
-// Cache actual text measurements by the labels and font, not rune counts. This
-// keeps English/CJK labels intact without shaping text again on every hover.
-func (m *trayMenuMeasure) measure(entries []TrayMenuEntry) {
+// Shape labels once when building the menu. Hover changes only the painted
+// styles, so it does not rebuild or measure the labels.
+func measureTrayMenu(entries []TrayMenuEntry) (width, row float32) {
 	c := ui.Current()
-	// The flyout measures each menu when it opens, against that session’s font.
 	t := ui.Untrack(c.Theme)
-	changed := m.font != t.Font || m.fontSize != t.FontSize || m.locale != c.Locale() || len(m.labels) != len(entries)
-	if !changed {
-		for i, entry := range entries {
-			if m.labels[i] != entry.Label {
-				changed = true
-				break
-			}
-		}
-	}
-	if !changed {
-		return
-	}
-	m.font, m.fontSize, m.locale = t.Font, t.FontSize, c.Locale()
-	m.labels = m.labels[:0]
-	m.width, m.row = trayMenuMinWidth, trayMenuRowHeight
+	_ = c.Locale() // Rebuild for a change to the window's language.
+	width, row = trayMenuMinWidth, trayMenuRowHeight
+	font := s.Of(s.Font(t.Font), s.FontSize(t.FontSize))
 	for _, entry := range entries {
-
-		layout := ui.ShapeText(entry.Label, s.Of(s.Font(t.Font), s.FontSize(t.FontSize)), 0)
-		w, h := layout.Width, layout.Height
-		width := float32(math.Ceil(float64(w))) + 2*(trayMenuBorder+trayMenuRowInset+trayMenuRowPad) + trayMenuIconSize + trayMenuIconGap
+		layout := ui.ShapeText(entry.Label, font, 0)
+		w := float32(math.Ceil(float64(layout.Width))) + 2*(trayMenuBorder+trayMenuRowInset+trayMenuRowPad) + trayMenuIconSize + trayMenuIconGap
 		if len(entry.Children) > 0 {
-			width += trayMenuIconGap + t.FontSize
+			w += trayMenuIconGap + t.FontSize
 		}
-		m.width = max(m.width, width)
-		m.row = max(m.row, float32(math.Ceil(float64(h)))+2*trayMenuTextPadY)
-		m.labels = append(m.labels, entry.Label)
+		width = max(width, w)
+		row = max(row, float32(math.Ceil(float64(layout.Height)))+2*trayMenuTextPadY)
 	}
+	return width, row
 }

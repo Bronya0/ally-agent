@@ -13,8 +13,10 @@ package app
 
 import (
 	"hash/fnv"
+	"log"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -68,6 +70,13 @@ func (buffers *streamTextBuffers) append(slot int, current, delta string) string
 // "计数 / 3"估 token，对 ASCII 正好，对 CJK 也落在合理区间；换成 rune 数会让
 // 中文思考的估算低到三分之一。
 type textDeltaCoalescer struct {
+	// Hold mu through emission to serialize timer deliveries with incoming
+	// deltas and with the flush before the caller publishes a boundary event.
+	mu       sync.Mutex
+	timer    *time.Timer
+	deadline time.Time
+	closed   bool
+
 	event             string
 	contentCadence    emitCadence
 	reasoningCadence  emitCadence
@@ -135,6 +144,11 @@ func (e *textDeltaCoalescer) add(contentDelta, reasoningDelta string) {
 	if e == nil || e.emit == nil || (contentDelta == "" && reasoningDelta == "") {
 		return
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return
+	}
 	if contentDelta != "" {
 		e.content.WriteString(contentDelta)
 	}
@@ -144,27 +158,88 @@ func (e *textDeltaCoalescer) add(contentDelta, reasoningDelta string) {
 			e.reasoningText.WriteString(reasoningDelta)
 		}
 	}
-	now := time.Now()
-	// 只有真正有待发内容的那一部分参与判窗：空桶不参与，否则它会把另一部分提前
-	// 带走（"首个增量立即发出"靠的就是各自窗口初始为空）。
-	due := false
-	if e.content.Len() > 0 && e.contentThrottle.allow(now, e.contentCadence, 0) {
-		due = true
+	e.emitOrSchedule(time.Now())
+}
+
+// emitOrSchedule runs under mu. Only nonempty buckets can bring a deadline
+// forward; an empty content bucket must not release buffered reasoning early.
+func (e *textDeltaCoalescer) emitOrSchedule(now time.Time) {
+	next := func(throttle *emitThrottle, cadence emitCadence) time.Time {
+		if throttle.wouldAllow(now, cadence, 0) {
+			return now
+		}
+		return throttle.last.Add(cadence.interval)
 	}
-	if !due && e.reasoning > 0 && e.reasoningThrottle.allow(now, e.reasoningCadence, 0) {
-		due = true
+	var deadline time.Time
+	if e.content.Len() > 0 {
+		deadline = next(&e.contentThrottle, e.contentCadence)
 	}
-	if due {
+	if e.reasoning > 0 {
+		reasoning := next(&e.reasoningThrottle, e.reasoningCadence)
+		if deadline.IsZero() || reasoning.Before(deadline) {
+			deadline = reasoning
+		}
+	}
+	if deadline.IsZero() || !deadline.After(now) {
+		e.stopTimer()
 		e.emitPending(now)
+		return
+	}
+	if e.timer != nil && deadline.Equal(e.deadline) {
+		return
+	}
+	e.stopTimer()
+	e.deadline = deadline
+	var timer *time.Timer
+	timer = time.AfterFunc(time.Until(deadline), func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		// Stop cannot join an already started callback. Only the current
+		// timer can emit; a superseded callback may still acquire mu.
+		if e.timer != timer {
+			return
+		}
+		e.timer = nil
+		// This goroutine is outside the caller's stream recovery boundary.
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("stream timer: event sink panicked on %q: %v", e.event, r)
+			}
+		}()
+		e.emitOrSchedule(time.Now())
+	})
+	e.timer = timer
+}
+
+func (e *textDeltaCoalescer) stopTimer() {
+	if e.timer != nil {
+		e.timer.Stop()
+		e.timer = nil
 	}
 }
 
-// flush 无视窗口收尾：流结束、出错、被取消时必须调用，否则尾巴留在窗口里。
-// 没有待发内容时它什么也不做，所以可以无条件调用。
+// flush publishes pending text before a non-text event within a stream.
 func (e *textDeltaCoalescer) flush() {
-	if e == nil || e.emit == nil || (e.content.Len() == 0 && e.reasoning == 0) {
+	e.drain(false)
+}
+
+// finish drains the tail and closes the emitter before the caller publishes a
+// terminal event or starts another attempt, including on error/cancellation.
+func (e *textDeltaCoalescer) finish() {
+	e.drain(true)
+}
+
+func (e *textDeltaCoalescer) drain(finish bool) {
+	if e == nil || e.emit == nil {
 		return
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return
+	}
+	e.closed = finish
+	e.stopTimer()
 	e.emitPending(time.Now())
 }
 

@@ -57,6 +57,34 @@ func writeWorkspaceHandoffMarker(path string, marker workspaceHandoffMarker) err
 	return writeAtomicBytes(path, data, 0o600)
 }
 
+func workspaceHandoffRootKey(root string) string {
+	if pathutil.IsWindows {
+		// Windows EvalSymlinks also recovers the on-disk casing. Keep the
+		// lexical workspace identity: don't use a resolved path that changes
+		// more than casing, or fold the case of distinct NTFS directories.
+		if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root && pathutil.SamePath(root, resolved) {
+			originalInfo, originalErr := os.Stat(root)
+			resolvedInfo, resolvedErr := os.Stat(resolved)
+			if originalErr == nil && resolvedErr == nil && os.SameFile(originalInfo, resolvedInfo) {
+				return resolved
+			}
+		}
+	}
+	return root
+}
+
+func workspaceHandoffMarkerPaths(sessionsDir, root string) (path, legacyPath string) {
+	rootKey := workspaceHandoffRootKey(root)
+	dir := filepath.Join(sessionsDir, "handoff")
+	path = filepath.Join(dir, workspaceHandoffDigest(rootKey)+".json")
+	if rootKey != root {
+		// Remove a legacy marker for this exact spelling if present, but never
+		// read it: handoff could have been disabled using a different spelling.
+		legacyPath = filepath.Join(dir, workspaceHandoffDigest(root)+".json")
+	}
+	return path, legacyPath
+}
+
 // beginWorkspaceHandoff returns the pair this session sends with every request.
 func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID string, fresh bool) (string, string) {
 	workspace := pathutil.NormalizeWorkspacePath(cfg.Workspace)
@@ -67,7 +95,7 @@ func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID stri
 	if err != nil {
 		return "", ""
 	}
-	path := filepath.Join(a.sessionsDir, "handoff", workspaceHandoffDigest(root)+".json")
+	path, legacyPath := workspaceHandoffMarkerPaths(a.sessionsDir, root)
 	enabled := cfg.ContextEnabled(workspaceHandoffContext)
 	hasInput := strings.TrimSpace(req.Message) != "" || len(req.Attachments) != 0
 	readPrevious := enabled && fresh && len(req.Messages) == 0 && hasInput && !a.hasWorkspaceHandoffHistory(req.SessionID)
@@ -80,6 +108,9 @@ func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID stri
 	a.sessionMu.Lock()
 	if !enabled {
 		_ = os.Remove(path)
+		if legacyPath != "" {
+			_ = os.Remove(legacyPath)
+		}
 		_ = os.Remove(sessionPath)
 		a.sessionMu.Unlock()
 		return "", ""
@@ -96,6 +127,9 @@ func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID stri
 	markerErr := writeWorkspaceHandoffMarker(path, workspaceHandoffMarker{RunID: runID, SessionID: req.SessionID})
 	if markerErr != nil {
 		_ = os.Remove(path)
+	}
+	if legacyPath != "" {
+		_ = os.Remove(legacyPath)
 	}
 	a.sessionMu.Unlock()
 	if markerErr != nil {
@@ -160,7 +194,11 @@ func (r sessionHandoffRecord) contentForWorkspace(workspace string) string {
 		return ""
 	}
 	root, err := filepath.Abs(pathutil.NormalizeWorkspacePath(workspace))
-	if err != nil || !samePath(r.Workspace, root) {
+	if err != nil {
+		return ""
+	}
+	savedRoot := filepath.Clean(r.Workspace)
+	if savedRoot != root && (!pathutil.IsWindows || !pathutil.SamePath(savedRoot, root) || workspaceHandoffRootKey(savedRoot) != workspaceHandoffRootKey(root)) {
 		return ""
 	}
 	if !utf8.ValidString(r.Content) || estimateTokensFromText(r.Content) > workspaceHandoffTokenLimit {

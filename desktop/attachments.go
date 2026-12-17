@@ -467,6 +467,7 @@ func (a *desktop) activateTab(index int) {
 	if index < 0 || index >= len(a.tabs) {
 		return
 	}
+	a.beginSessionNavigation()
 	previous := a.current()
 	next := a.tabs[index]
 	if previous != nil && previous != next {

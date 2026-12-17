@@ -20,23 +20,23 @@ const (
 // Reveal uses the native conditional lifecycle. An exiting panel is painted
 // by the transition and cannot keep focus or receive input.
 func Reveal[V ui.BoolValue](open V, build func()) ui.Element {
-	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)).Children(func() {
-		ui.Show(open, func() {
-			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Overflow(s.ClipY),
-				s.Enter(s.Collapse(true), s.Opacity(0)), s.Exit(s.Collapse(true), s.Opacity(0)),
-				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: DisclosureDuration, Ease: ui.EaseOut}, Size: true, Opacity: true}),
-			).Children(build)
-		})
-	})
+	return reveal(open, build, s.Of(
+		s.Enter(s.Collapse(true), s.Opacity(0)), s.Exit(s.Collapse(true), s.Opacity(0)),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: DisclosureDuration, Ease: ui.EaseOut}, Size: true, Opacity: true}),
+	))
 }
 
 // RevealStill is Reveal without motion, for a panel that lives in the
 // transcript's list: the list measures a row as it mounts and keeps that
 // height, so a panel growing from a transition was clipped away there.
 func RevealStill[V ui.BoolValue](open V, build func()) ui.Element {
+	return reveal(open, build, s.Attr{})
+}
+
+func reveal[V ui.BoolValue](open V, build func(), motion s.Attr) ui.Element {
 	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)).Children(func() {
 		ui.Show(open, func() {
-			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Overflow(s.ClipY)).Children(build)
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Overflow(s.ClipY), motion).Children(build)
 		})
 	})
 }

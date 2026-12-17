@@ -37,6 +37,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -582,18 +583,38 @@ func (a *App) apiRequireSession(w http.ResponseWriter, sessionID string) bool {
 	return true
 }
 
+// Keep control messages private while retaining their effect on /result.
+type apiSessionSnapshot struct {
+	SessionSnapshot
+	incompleteReplies map[int]bool
+}
+
+func (s *apiSessionSnapshot) skipHistoryContext(message openai.ChatCompletionMessage) bool {
+	if !isTranscriptContext(message) {
+		return false
+	}
+	if end := len(s.Messages) - 1; end >= 0 && (isCancelledTurnMarker(message) || isIncompleteReplyMarker(message)) && stringValue(s.Messages[end]["role"]) == openai.ChatMessageRoleAssistant {
+		if s.incompleteReplies == nil {
+			s.incompleteReplies = make(map[int]bool)
+		}
+		s.incompleteReplies[end] = true
+	}
+	return true
+}
+
 // apiLoadSession keeps metadata from the UI snapshot while reading conversation
 // data from backend history. API-only runs do not write UI snapshots.
-func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (SessionSnapshot, bool) {
-	snapshot, err := a.LoadSession(sessionID)
+func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (apiSessionSnapshot, bool) {
+	stored, err := a.LoadSession(sessionID)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, os.ErrNotExist) {
 			status = http.StatusNotFound
 		}
 		apiWriteError(w, status, err.Error())
-		return SessionSnapshot{}, false
+		return apiSessionSnapshot{}, false
 	}
+	snapshot := apiSessionSnapshot{SessionSnapshot: stored}
 	history := a.loadSessionHistoryCopy(sessionID)
 	// A truncate to zero turns can precede the desktop snapshot write.
 	// Only fall back to UI-only messages when no history file exists.
@@ -606,11 +627,18 @@ func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (SessionSn
 	if len(history) > 0 {
 		snapshot.Messages = make([]map[string]any, 0, len(history))
 		for _, message := range history {
-			if isTranscriptContext(message) {
+			if snapshot.skipHistoryContext(message) {
 				continue
 			}
-			if _, packed := decodeFastCompactHistory(message); packed {
-				snapshot.Messages = append(snapshot.Messages, legacySessionSnapshot(sessionID, []openai.ChatCompletionMessage{message}).Messages...)
+			if entries, packed := decodeFastCompactHistory(message); packed {
+				for _, entry := range entries {
+					if snapshot.skipHistoryContext(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}) {
+						continue
+					}
+					if row := legacySessionMessageRow(entry); row != nil {
+						snapshot.Messages = append(snapshot.Messages, row)
+					}
+				}
 				continue
 			}
 			content := message.Content
@@ -1021,6 +1049,13 @@ func (a *App) apiHandleSessionResult(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(stringValue(message["role"])) != openai.ChatMessageRoleAssistant {
 			continue
 		}
+		if snapshot.incompleteReplies[i] {
+			continue
+		}
+		// The desktop puts failed starts in the transcript, not in a run checkpoint.
+		if failed, _ := message["error"].(bool); failed {
+			continue
+		}
 		if done, exists := message["done"].(bool); exists && !done {
 			continue
 		}
@@ -1028,10 +1063,8 @@ func (a *App) apiHandleSessionResult(w http.ResponseWriter, r *http.Request) {
 		if content == "" {
 			continue
 		}
-		if calls, _ := message["toolCalls"].([]map[string]any); len(calls) > 0 {
-			if i+1 == len(snapshot.Messages) || !a.apiSuggestSucceeded(sessionID, calls, snapshot.Messages[i+1]) {
-				continue
-			}
+		if !a.apiHistoryMessageIsFinal(sessionID, snapshot.Messages, i) {
+			continue
 		}
 		result = content
 		break
@@ -1047,14 +1080,69 @@ func (a *App) apiHandleSessionResult(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// A successful sole suggest call ends a run with the answer in the same message.
-// Match its result before treating the accompanying text as a completed reply.
-func (a *App) apiSuggestSucceeded(sessionID string, calls []map[string]any, next map[string]any) bool {
-	if len(calls) != 1 || normalizeToolName(stringValue(calls[0]["name"])) != "suggest" || stringValue(next["role"]) != openai.ChatMessageRoleTool {
+// API history has typed calls, JSON snapshots have untyped calls, and legacy
+// compacted history keeps only the following tool cards. In all three cases the
+// preceding assistant text is a preamble, except for a successful sole suggest.
+func (a *App) apiHistoryMessageIsFinal(sessionID string, messages []map[string]any, i int) bool {
+	var next map[string]any
+	if i+1 < len(messages) {
+		next = messages[i+1]
+	}
+	var call map[string]any
+	var count int
+	switch calls := messages[i]["toolCalls"].(type) {
+	case []map[string]any:
+		count = len(calls)
+		if count == 1 {
+			call = calls[0]
+		}
+	case []any:
+		count = len(calls)
+		if count == 1 {
+			call, _ = calls[0].(map[string]any)
+		}
+	}
+	if count > 0 {
+		return count == 1 && a.apiSuggestSucceeded(sessionID, stringValue(call["name"]), stringValue(call["id"]), next)
+	}
+	if stringValue(next["role"]) != "tool_call" {
+		return true
+	}
+	if i+2 < len(messages) && stringValue(messages[i+2]["role"]) == "tool_call" {
 		return false
 	}
-	id := stringValue(calls[0]["id"])
-	if id == "" || stringValue(next["toolCallId"]) != id {
+	return a.apiSuggestSucceeded(sessionID, stringValue(next["name"]), stringValue(next["toolCallId"]), next)
+}
+
+// A successful sole suggest call ends a run with the answer in the same message.
+// Match its result before treating the accompanying text as a completed reply.
+func (a *App) apiSuggestSucceeded(sessionID, name, id string, next map[string]any) bool {
+	if normalizeToolName(name) != "suggest" || id == "" || stringValue(next["toolCallId"]) != id {
+		return false
+	}
+	switch stringValue(next["role"]) {
+	case "tool_call":
+		if normalizeToolName(stringValue(next["name"])) != "suggest" {
+			return false
+		}
+		status := stringValue(next["status"])
+		if status == "success" {
+			return true
+		}
+		if packed, _ := next["fastCompacted"].(bool); status != "unknown" || !packed {
+			return false
+		}
+		// Older compacted records can retain the exact successful result header
+		// without a status. Consume the purpose as a field, not as header text.
+		prefix := fastCompactRecordMarker
+		if purpose := stringValue(next["purpose"]); purpose != "" {
+			prefix += "目的：" + purpose + "\n"
+		}
+		countText, ok := strings.CutPrefix(stringValue(next["body"]), prefix+suggestResultPrefix)
+		count, err := strconv.Atoi(countText)
+		return ok && err == nil && count > 0 && strconv.Itoa(count) == countText
+	case openai.ChatMessageRoleTool:
+	default:
 		return false
 	}
 	result := openai.ChatCompletionMessage{ToolCallID: id, Content: stringValue(next["content"])}

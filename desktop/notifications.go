@@ -78,17 +78,7 @@ func completionTitle(event string, payload map[string]any) string {
 		if name == "" {
 			name = str(task, "id")
 		}
-		result := locales.Text("已完成")
-		if event == "scheduled:run_error" {
-			result = locales.Text("出错")
-			if str(task, "lastStatus") == "cancelled" {
-				result = locales.Text("已取消")
-			}
-		}
-		if name == "" {
-			return locales.Text("定时任务") + result
-		}
-		return locales.Text("定时任务「") + name + "」" + result
+		return scheduledCompletionTitle(event, name, str(task, "lastStatus"))
 	}
 	switch event {
 	case "run:done":
@@ -101,4 +91,22 @@ func completionTitle(event string, payload map[string]any) string {
 	default:
 		return ""
 	}
+}
+
+func scheduledCompletionTitle(event, name, status string) string {
+	result := completionOutcome(event == "scheduled:run_error", status)
+	if name == "" {
+		return locales.Text("定时任务") + result
+	}
+	return locales.Text("定时任务「") + name + "」" + result
+}
+
+func completionOutcome(failed bool, status string) string {
+	if !failed {
+		return locales.Text("已完成")
+	}
+	if status == "cancelled" {
+		return locales.Text("已取消")
+	}
+	return locales.Text("出错")
 }

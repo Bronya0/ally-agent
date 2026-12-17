@@ -38,7 +38,7 @@ func (a *desktop) openToolFile(t *conversation, path string) {
 		return
 	}
 	a.setExplorerOpen(true)
-	a.openFile(path)
+	a.openFile(path, workspaceFileLoadOptions{})
 }
 
 // attachToolImage runs on event/session ingestion, never during rendering.

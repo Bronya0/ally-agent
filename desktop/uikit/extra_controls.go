@@ -18,7 +18,7 @@ func Autocomplete(value *string, suggestions []string) ui.Element {
 // AutocompleteStatus applies the shared validation state to autocomplete.
 func AutocompleteStatus(value *string, suggestions []string, status FieldStatus) ui.Element {
 	v, commit := Bind(value)
-	return InputChromeStatus(ui.Autocomplete(v, suggestions).OnChange(commit).Element, status).Style(s.Height(ControlHeight))
+	return singleLineFieldChrome(ui.Autocomplete(v, suggestions).OnChange(commit).Element, status)
 }
 
 func DecimalInput(value *string, lo, hi, step string) ui.Element {
@@ -68,6 +68,13 @@ func ColorWell(value *s.Color) ui.Element {
 	return ui.ColorWell(v).OnChange(commit)
 }
 
+func Slider(value *float64, lo, hi float64) ui.Element {
+	sig, commit := Bind(value)
+	return ui.Slider(sig, lo, hi).OnChange(commit)
+}
+
+func Progress(value float64) ui.Element { return ui.ProgressBar(value) }
+
 func StepSlider(value *float64, lo, hi, step float64) ui.Element {
 	v, commit := Bind(value)
 	return ui.StepSlider(v, lo, hi, step).OnChange(commit)
@@ -92,6 +99,16 @@ func Rating(value *int, maximum int) ui.Element {
 func Toggle(value *bool, label string) ui.Element {
 	v, commit := Bind(value)
 	return ui.Toggle(v, label).OnChange(commit).Style(s.FontSize(FontBody))
+}
+
+func Checkbox(checked *bool, label string) ui.Element {
+	value, commit := Bind(checked)
+	return ui.Checkbox(value, label).OnChange(commit).Style(s.FontSize(FontBody))
+}
+
+func CheckboxState(state *ui.CheckState, label string) ui.Element {
+	value, commit := Bind(state)
+	return ui.CheckboxState(value, label).OnChange(commit).Style(s.FontSize(FontBody))
 }
 
 func ToggleGroup(build func()) ui.Element { return ui.ToggleGroup(build).Element }
@@ -127,9 +144,7 @@ func SidebarItem(id string, icon *ui.SVG, label string) ui.Element {
 	return ui.SidebarItem(id, icon, label).Style(s.FontSize(FontBody))
 }
 func SidebarSection(title string, open *bool, build func()) ui.Element {
-	v, commit := Bind(open)
-	ui.Watch(v.Get, func(bool, bool) { commit() })
-	return ui.SidebarSection(title, v, build).Style(s.FontSize(FontBody))
+	return ui.SidebarSection(title, bindOpen(open), build).Style(s.FontSize(FontBody))
 }
 
 func Avatar(name string, image *ui.Bitmap) ui.Element {
@@ -161,7 +176,7 @@ func TextInputBuffer(value *ui.TextBuffer) ui.Element {
 	return TextInputBufferStatus(value, FieldNormal)
 }
 func TextInputBufferStatus(value *ui.TextBuffer, status FieldStatus) ui.Element {
-	return InputChromeStatus(ui.TextInputBuffer(value).Element, status).Style(s.Height(ControlHeight))
+	return singleLineFieldChrome(ui.TextInputBuffer(value).Element, status)
 }
 func TextAreaBuffer(value *ui.TextBuffer) ui.Element {
 	return TextAreaBufferStatus(value, FieldNormal)
@@ -179,14 +194,10 @@ func AlertDialog(open *ui.Signal[bool], title, message string, buttons ...ui.Ale
 
 func Accordion(build func()) ui.Element { return ui.Accordion(build).Style(s.FontSize(FontBody)) }
 func AccordionItem(label string, open *bool, build func()) ui.Element {
-	v, commit := Bind(open)
-	ui.Watch(v.Get, func(bool, bool) { commit() })
-	return ui.AccordionItem(label, v, build).Style(s.FontSize(FontBody))
+	return ui.AccordionItem(label, bindOpen(open), build).Style(s.FontSize(FontBody))
 }
 func Collapsible(label string, open *bool, build func()) ui.Element {
-	v, commit := Bind(open)
-	ui.Watch(v.Get, func(bool, bool) { commit() })
-	return ui.Collapsible(label, v, build).Style(s.FontSize(FontBody))
+	return ui.Collapsible(label, bindOpen(open), build).Style(s.FontSize(FontBody))
 }
 func Field(label string, build func()) ui.Element {
 	return ui.Field(label, build).Element.Style(s.FontSize(FontBody))

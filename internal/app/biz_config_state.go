@@ -38,17 +38,38 @@ func cloneConfig(cfg ConfigState) ConfigState {
 	cfg.AllowPrivateNetwork = cloneConfigPointer(cfg.AllowPrivateNetwork)
 	cfg.SendSessionIDHeader = cloneConfigPointer(cfg.SendSessionIDHeader)
 	cfg.SendXSessionIDHeader = cloneConfigPointer(cfg.SendXSessionIDHeader)
-	cfg.AutoValidationPython = cloneConfigPointer(cfg.AutoValidationPython)
-	cfg.AutoValidationGo = cloneConfigPointer(cfg.AutoValidationGo)
-	cfg.AutoValidationJavaScript = cloneConfigPointer(cfg.AutoValidationJavaScript)
-	cfg.AutoValidationTypeScript = cloneConfigPointer(cfg.AutoValidationTypeScript)
-	cfg.AutoValidationVue = cloneConfigPointer(cfg.AutoValidationVue)
-	cfg.AutoValidationJava = cloneConfigPointer(cfg.AutoValidationJava)
-	cfg.AutoValidationJSON = cloneConfigPointer(cfg.AutoValidationJSON)
-	cfg.AutoValidationYAML = cloneConfigPointer(cfg.AutoValidationYAML)
-	cfg.AutoValidationXML = cloneConfigPointer(cfg.AutoValidationXML)
+	for _, binding := range validationPreferenceBindings {
+		field := binding.configField(&cfg)
+		*field = cloneConfigPointer(*field)
+	}
 	cfg.AutoUpdate = cloneConfigPointer(cfg.AutoUpdate)
 	return cfg
+}
+
+// Share validation preferences between owned config copies, partial overlays
+// and the runtime settings API. Wire decoding remains in apiRuntimeSettings.
+var validationPreferenceBindings = [...]struct {
+	key         string
+	configField func(*ConfigState) **bool
+	apiValue    func(*apiRuntimeSettings) *bool
+}{
+	{"autoValidationPython", func(c *ConfigState) **bool { return &c.AutoValidationPython }, func(r *apiRuntimeSettings) *bool { return r.AutoValidationPython }},
+	{"autoValidationGo", func(c *ConfigState) **bool { return &c.AutoValidationGo }, func(r *apiRuntimeSettings) *bool { return r.AutoValidationGo }},
+	{"autoValidationJavaScript", func(c *ConfigState) **bool { return &c.AutoValidationJavaScript }, func(r *apiRuntimeSettings) *bool { return r.AutoValidationJavaScript }},
+	{"autoValidationTypeScript", func(c *ConfigState) **bool { return &c.AutoValidationTypeScript }, func(r *apiRuntimeSettings) *bool { return r.AutoValidationTypeScript }},
+	{"autoValidationVue", func(c *ConfigState) **bool { return &c.AutoValidationVue }, func(r *apiRuntimeSettings) *bool { return r.AutoValidationVue }},
+	{"autoValidationJava", func(c *ConfigState) **bool { return &c.AutoValidationJava }, func(r *apiRuntimeSettings) *bool { return r.AutoValidationJava }},
+	{"autoValidationJson", func(c *ConfigState) **bool { return &c.AutoValidationJSON }, func(r *apiRuntimeSettings) *bool { return r.AutoValidationJSON }},
+	{"autoValidationYaml", func(c *ConfigState) **bool { return &c.AutoValidationYAML }, func(r *apiRuntimeSettings) *bool { return r.AutoValidationYAML }},
+	{"autoValidationXml", func(c *ConfigState) **bool { return &c.AutoValidationXML }, func(r *apiRuntimeSettings) *bool { return r.AutoValidationXML }},
+}
+
+func applyValidationPreferences(dst, src *ConfigState) {
+	for _, binding := range validationPreferenceBindings {
+		if value := *binding.configField(src); value != nil {
+			*binding.configField(dst) = value
+		}
+	}
 }
 
 func cloneConfigPointer[T any](value *T) *T {
@@ -78,11 +99,7 @@ func normalizeStoredConfig(cfg ConfigState) ConfigState {
 	cfg.CompactThresholdMode = normalizeCompactThresholdMode(cfg.CompactThresholdMode)
 	cfg.CompactThresholdTokens = clampCompactThresholdTokens(cfg.CompactThresholdTokens)
 	cfg.CompactTimeoutSeconds = clampCompactTimeoutSeconds(cfg.CompactTimeoutSeconds)
-	cfg.MessageFontSize = clampMessageFontSize(cfg.MessageFontSize)
-	cfg.CodeFontSize = clampFontSize(cfg.CodeFontSize, defaultCodeFontSize, 12, 24)
-	cfg.ToolFontSize = clampFontSize(cfg.ToolFontSize, defaultToolFontSize, 12, 24)
-	cfg.SubFontSize = clampFontSize(cfg.SubFontSize, defaultSubFontSize, 11, 18)
-	cfg.AuxFontSize = clampFontSize(cfg.AuxFontSize, defaultAuxFontSize, 10, 20)
+	applyConfigFontSizes(&cfg, nil)
 	cfg.DisabledSkills = normalizeSkillNameList(cfg.DisabledSkills)
 	seen := make(map[string]bool, len(cfg.Models))
 	reserved := make(map[string]bool, len(cfg.Models))
@@ -107,6 +124,48 @@ func normalizeStoredConfig(cfg ConfigState) ConfigState {
 	}
 	cfg.VoiceModels = normalizeVoiceModels(cfg.VoiceModels)
 	return cfg
+}
+
+var configFontSizes = [...]struct {
+	field         func(*ConfigState) *float64
+	def, min, max float64
+}{
+	{func(cfg *ConfigState) *float64 { return &cfg.MessageFontSize }, defaultMessageFontSize, 12, 24},
+	{func(cfg *ConfigState) *float64 { return &cfg.CodeFontSize }, defaultCodeFontSize, 12, 24},
+	{func(cfg *ConfigState) *float64 { return &cfg.ToolFontSize }, defaultToolFontSize, 12, 24},
+	{func(cfg *ConfigState) *float64 { return &cfg.SubFontSize }, defaultSubFontSize, 11, 18},
+	{func(cfg *ConfigState) *float64 { return &cfg.AuxFontSize }, defaultAuxFontSize, 10, 20},
+}
+
+// With no overlay, normalize every stored size, including legacy zeros.
+// A non-nil overlay leaves a size alone when its field is zero or omitted.
+func applyConfigFontSizes(cfg, overlay *ConfigState) {
+	for _, rule := range configFontSizes {
+		target := rule.field(cfg)
+		value := *target
+		if overlay != nil {
+			value = *rule.field(overlay)
+			if value == 0 {
+				continue
+			}
+		}
+		*target = clampFontSize(value, rule.def, rule.min, rule.max)
+	}
+}
+
+// clampFontSize normalizes a UI font size (px): zero (field absent in legacy
+// config) falls back to def, then clamps to [min, max].
+func clampFontSize(v, def, min, max float64) float64 {
+	if v <= 0 {
+		return def
+	}
+	if v < min {
+		return min
+	}
+	if v > max {
+		return max
+	}
+	return v
 }
 
 // Called only on owned model entries by stored and request normalization.
@@ -222,33 +281,7 @@ func settingsConfig(base, req ConfigState) ConfigState {
 	if req.AllowPrivateNetwork != nil {
 		cfg.AllowPrivateNetwork = req.AllowPrivateNetwork
 	}
-	if req.AutoValidationPython != nil {
-		cfg.AutoValidationPython = req.AutoValidationPython
-	}
-	if req.AutoValidationGo != nil {
-		cfg.AutoValidationGo = req.AutoValidationGo
-	}
-	if req.AutoValidationJavaScript != nil {
-		cfg.AutoValidationJavaScript = req.AutoValidationJavaScript
-	}
-	if req.AutoValidationTypeScript != nil {
-		cfg.AutoValidationTypeScript = req.AutoValidationTypeScript
-	}
-	if req.AutoValidationVue != nil {
-		cfg.AutoValidationVue = req.AutoValidationVue
-	}
-	if req.AutoValidationJava != nil {
-		cfg.AutoValidationJava = req.AutoValidationJava
-	}
-	if req.AutoValidationYAML != nil {
-		cfg.AutoValidationYAML = req.AutoValidationYAML
-	}
-	if req.AutoValidationXML != nil {
-		cfg.AutoValidationXML = req.AutoValidationXML
-	}
-	if req.AutoValidationJSON != nil {
-		cfg.AutoValidationJSON = req.AutoValidationJSON
-	}
+	applyValidationPreferences(&cfg, &req)
 	if req.AutoUpdate != nil {
 		cfg.AutoUpdate = req.AutoUpdate
 	}
@@ -268,21 +301,7 @@ func settingsConfig(base, req ConfigState) ConfigState {
 	if req.CompactTimeoutSeconds != 0 {
 		cfg.CompactTimeoutSeconds = req.CompactTimeoutSeconds
 	}
-	if req.MessageFontSize != 0 {
-		cfg.MessageFontSize = req.MessageFontSize
-	}
-	if req.CodeFontSize != 0 {
-		cfg.CodeFontSize = req.CodeFontSize
-	}
-	if req.ToolFontSize != 0 {
-		cfg.ToolFontSize = req.ToolFontSize
-	}
-	if req.SubFontSize != 0 {
-		cfg.SubFontSize = req.SubFontSize
-	}
-	if req.AuxFontSize != 0 {
-		cfg.AuxFontSize = req.AuxFontSize
-	}
+	applyConfigFontSizes(&cfg, &req)
 	if req.AutoCompactMethod != "" {
 		cfg.AutoCompactMethod = req.AutoCompactMethod
 	}

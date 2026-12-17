@@ -37,7 +37,7 @@ func TestEditorGroupsKeepMultipleFileBuffers(t *testing.T) {
 
 	second.Editor.Buffer.Set("package second\n// retained edit")
 	a.selectEditorDocument(root, second.Path, 0, false)
-	a.openLoadedEditorDocument(root, third.Path, 1)
+	a.openLoadedEditorDocument(root, third.Path, 1, nil)
 	if a.editorGroupIndex(root) != 0 || a.activeFile() != second || !second.Editor.Buffer.Modified() || third.Editor.Buffer.String() != "package third" {
 		t.Fatal("switching editor groups lost an independent file buffer")
 	}
@@ -890,7 +890,7 @@ func TestOpeningFileFromChatOnlyReturnsToEditor(t *testing.T) {
 		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{workspaceKey(root): {editorDocumentKey(file.Path): file}},
 		editorStates:               map[string]*workspaceEditorState{workspaceKey(root): state},
 	}
-	a.openFile(file.Path)
+	a.openFile(file.Path, workspaceFileLoadOptions{})
 	if state.ChatOnly || a.activeFile() != file {
 		t.Fatalf("opening a file did not return to its editor: chatOnly=%v active=%p", state.ChatOnly, a.activeFile())
 	}
@@ -1075,7 +1075,7 @@ func TestExplorerRemovalRebuildsRetainedEditorTabs(t *testing.T) {
 		tabs:           []*conversation{{ID: "chat", Workspace: root}},
 		workspaceFiles: map[string]*workspaceFile{workspaceKey(root): kept}}
 	a.editorState(root)
-	a.installWorkspaceFile(root, removed, nil, 0)
+	a.installWorkspaceFile(root, removed, nil, 0, nil)
 	tt := ui.NewTester(a.view, 1100, 560)
 	t.Cleanup(tt.Close)
 	tt.Frame()
@@ -1086,5 +1086,55 @@ func TestExplorerRemovalRebuildsRetainedEditorTabs(t *testing.T) {
 	tt.Frame()
 	if a.activeFile() != kept || tt.HasText(removed.Path) || !tt.HasText(kept.Path) {
 		t.Fatal("removed file remains mounted in front of the surviving editor")
+	}
+}
+
+func TestLateEditorOpenKeepsNewerSamePaneSelection(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{tabs: []*conversation{{Workspace: root}}}
+	current := &workspaceFile{Path: "current.txt", Editor: emptyFileEditor()}
+	selected := &workspaceFile{Path: "selected.txt", Editor: emptyFileEditor()}
+	a.installWorkspaceFile(root, selected, nil, 0, nil)
+	a.installWorkspaceFile(root, current, nil, 0, nil)
+
+	// The first read is pending while the user returns to an existing tab.
+	pending := a.beginEditorOpen(root, 0)
+	a.selectEditorDocument(root, selected.Path, 0, false)
+	loaded := &workspaceFile{Path: "slow.txt", Editor: emptyFileEditor()}
+	a.installWorkspaceFile(root, loaded, nil, 0, pending)
+
+	pane := a.editorState(root).Groups[0]
+	if a.activeFile() != selected || !slices.Contains(pane.Tabs, loaded.Path) {
+		t.Fatalf("late open selected %q (want %q) or did not keep its tab: %v", pane.Active, selected.Path, pane.Tabs)
+	}
+}
+
+func TestLatestEditorOpenStillSelectsAndKeepsEarlierTab(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{tabs: []*conversation{{Workspace: root}}}
+	first := a.beginEditorOpen(root, 0)
+	second := a.beginEditorOpen(root, 0)
+	for _, load := range []struct {
+		name   string
+		intent *editorOpenIntent
+	}{{"newer.txt", second}, {"older.txt", first}} {
+		a.installWorkspaceFile(root, &workspaceFile{Path: load.name, Editor: emptyFileEditor()}, nil, 0, load.intent)
+	}
+	pane := a.editorState(root).Groups[0]
+	if pane.Active != "newer.txt" || !slices.Contains(pane.Tabs, "older.txt") {
+		t.Fatalf("selection = %q, tabs = %v; want newer.txt selected and both tabs retained", pane.Active, pane.Tabs)
+	}
+}
+
+func TestClosingOneCopyOfADirtyEditorTabKeepsTheEdit(t *testing.T) {
+	file := &workspaceFile{Path: "shared.txt", Editor: &editor.State{Buffer: editor.NewBuffer("original")}}
+	file.Editor.Buffer.Set("unsaved edit")
+	root, a, state := previewPaneFixture(t, file, file)
+	a.tabs = []*conversation{{Workspace: root}}
+
+	a.closeEditorTab(root, file.Path, 0)
+	if len(state.Groups) != 1 || a.activeFile() != file || file.discardPending || file.Editor == nil ||
+		!file.Editor.Buffer.Modified() || file.Editor.Buffer.String() != "unsaved edit" {
+		t.Fatal("closing one copy asked to discard or lost the edit in the remaining pane")
 	}
 }

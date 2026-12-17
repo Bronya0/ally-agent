@@ -70,3 +70,29 @@ func TestDocumentPreviewLimitsAndCancellation(t *testing.T) {
 		}
 	})
 }
+
+func TestOfficeXMLDepthBoundaryIsShared(t *testing.T) {
+	for _, tc := range []struct {
+		depth int
+		over  bool
+	}{{128, false}, {129, true}} {
+		open, close := strings.Repeat("<ext>", tc.depth-2), strings.Repeat("</ext>", tc.depth-2)
+		word := archiveFixture(t, ".docx", map[string]string{
+			"word/document.xml": "<document><body>" + open + close + "<p>page</p></body></document>",
+		})
+		xlsx := archiveFixture(t, ".xlsx", sheetFixture("<worksheet><extLst>"+open+close+"</extLst><sheetData><row><c><v>42</v></c></row></sheetData></worksheet>"))
+		for format, load := range map[string]func() (string, error){
+			"Word":  func() (string, error) { return LoadWordHTML(t.Context(), word) },
+			"Excel": func() (string, error) { return LoadSpreadsheetHTML(t.Context(), xlsx) },
+		} {
+			page, err := load()
+			if tc.over {
+				if !errors.Is(err, ErrLimit) {
+					t.Errorf("%s depth %d: expected ErrLimit, got %v", format, tc.depth, err)
+				}
+			} else if err != nil || page == "" {
+				t.Errorf("%s depth %d: expected a preview, got %v", format, tc.depth, err)
+			}
+		}
+	}
+}

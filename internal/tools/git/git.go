@@ -29,6 +29,24 @@ type StatusEntry struct {
 	Untracked bool
 }
 
+// TrackedStatus classifies the index/worktree XY pair common to porcelain
+// versions. Unknown or unchanged pairs need a caller-specific fallback.
+func TrackedStatus(x, y byte) string {
+	switch {
+	case x == 'A' || y == 'A':
+		return "added"
+	case x == 'D' || y == 'D':
+		return "deleted"
+	case x == 'R' || y == 'R':
+		return "renamed"
+	case x == 'C' || y == 'C':
+		return "copied"
+	case x == 'M' || y == 'M' || x == 'T' || y == 'T' || x == 'U' || y == 'U':
+		return "modified"
+	}
+	return ""
+}
+
 // ParseStatusZ parses `git status --porcelain=v1 -z` output into entries.
 func ParseStatusZ(out string) []StatusEntry {
 	parts := strings.Split(out, "\x00")
@@ -47,20 +65,11 @@ func ParseStatusZ(out string) []StatusEntry {
 		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
 			i++ // porcelain -z includes the original path as the next field.
 		}
-		status := "modified"
+		status := TrackedStatus(x, y)
 		untracked := x == '?' && y == '?'
-		switch {
-		case untracked:
+		if untracked {
 			status = "untracked"
-		case x == 'A' || y == 'A':
-			status = "added"
-		case x == 'D' || y == 'D':
-			status = "deleted"
-		case x == 'R' || y == 'R':
-			status = "renamed"
-		case x == 'C' || y == 'C':
-			status = "copied"
-		case x == 'M' || y == 'M':
+		} else if status == "" {
 			status = "modified"
 		}
 		entries = append(entries, StatusEntry{Path: rel, Status: status, XY: [2]byte{x, y}, Untracked: untracked})

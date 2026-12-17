@@ -41,3 +41,18 @@ func TestTrayMenuUsesThePanelAnchorWhenOpenedBeforeTheFirstFrame(t *testing.T) {
 		t.Fatalf("the main panel covered the space reserved for the submenu: %v", panel)
 	}
 }
+
+func TestTrayMenuKeepsDistinctActionsWithDuplicateLabels(t *testing.T) {
+	open, choice := ui.NewSignal(true), -1
+	entries := []TrayMenuEntry{
+		{Key: "first", Label: "Same workspace"},
+		{Key: "second", Label: "Same workspace"},
+	}
+	tt := ui.NewTester(func() { TrayMenu(open, "Tray", entries, func(i int) { choice = i }) }, 300, 180)
+	t.Cleanup(tt.Close)
+	tt.Key(0, ui.KeyEnd)
+	tt.Key(0, ui.KeyEnter)
+	if open.Peek() || choice != 1 {
+		t.Fatalf("the second identical label lost its action: open=%v choice=%d", open.Peek(), choice)
+	}
+}

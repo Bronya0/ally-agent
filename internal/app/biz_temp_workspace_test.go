@@ -9,9 +9,14 @@
 package app
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,12 +37,7 @@ func redirectTempRoot(t *testing.T) string {
 func TestCreateAndDeleteTempWorkspace(t *testing.T) {
 	root := redirectTempRoot(t)
 	a := NewApp()
-	defer func() {
-		// 清空进程集合，避免影响其他测试对全局状态的假设。
-		tempWorkspaces.Lock()
-		tempWorkspaces.paths = map[string]struct{}{}
-		tempWorkspaces.Unlock()
-	}()
+	t.Cleanup(a.cleanupTempWorkspacesOnExit)
 
 	dir, err := a.CreateTempWorkspace()
 	if err != nil {
@@ -111,11 +111,7 @@ func TestTempWorkspaceScheduledTaskIsEphemeral(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(app.stopScheduledTaskManager)
-	t.Cleanup(func() {
-		tempWorkspaces.Lock()
-		tempWorkspaces.paths = map[string]struct{}{}
-		tempWorkspaces.Unlock()
-	})
+	t.Cleanup(app.cleanupTempWorkspacesOnExit)
 
 	tempDir, err := app.CreateTempWorkspace()
 	if err != nil {
@@ -224,11 +220,7 @@ func TestDeleteTempWorkspaceStopsAndRemovesServices(t *testing.T) {
 	redirectTempRoot(t)
 	app := NewApp()
 	app.configPath = filepath.Join(t.TempDir(), "config.json")
-	t.Cleanup(func() {
-		tempWorkspaces.Lock()
-		tempWorkspaces.paths = map[string]struct{}{}
-		tempWorkspaces.Unlock()
-	})
+	t.Cleanup(app.cleanupTempWorkspacesOnExit)
 	tempDir, err := app.CreateTempWorkspace()
 	if err != nil {
 		t.Fatal(err)
@@ -404,13 +396,9 @@ func TestTempWorkspaceTaskCreationWarns(t *testing.T) {
 	if err := app.startScheduledTaskManager(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(app.stopScheduledTaskManager)
+	t.Cleanup(app.cleanupTempWorkspacesOnExit)
 	t.Cleanup(app.stopAllServices)
-	t.Cleanup(func() {
-		tempWorkspaces.Lock()
-		tempWorkspaces.paths = map[string]struct{}{}
-		tempWorkspaces.Unlock()
-	})
+	t.Cleanup(app.stopScheduledTaskManager)
 	tempDir, err := app.CreateTempWorkspace()
 	if err != nil {
 		t.Fatal(err)
@@ -438,6 +426,22 @@ func TestTempWorkspaceTaskCreationWarns(t *testing.T) {
 	}
 	if text := compactToolResultForModel("service", service, ""); !strings.Contains(text, "warnings=") {
 		t.Fatalf("model result lost warning: %s", text)
+	}
+	// Allow the short-lived process to release its Windows working-directory
+	// handle before the test's temporary workspace teardown.
+	app.servicesMu.Lock()
+	var done <-chan struct{}
+	for _, proc := range app.services {
+		done = proc.waitDone
+	}
+	app.servicesMu.Unlock()
+	if done == nil {
+		t.Fatal("temporary workspace service was not registered")
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("temporary workspace service did not finish")
 	}
 }
 
@@ -488,5 +492,133 @@ func TestCleanupStaleTempWorkspaces(t *testing.T) {
 	}
 	if _, err := os.Stat(foreign); err != nil {
 		t.Fatalf("foreign dir was wrongly deleted: %v", err)
+	}
+}
+
+func TestCleanupStaleTempWorkspacesPreservesOtherActiveProfile(t *testing.T) {
+	const fixtureEnv = "ALLY_TEST_STALE_TEMP_SHARED_ROOT"
+	if root := os.Getenv(fixtureEnv); root != "" {
+		t.Setenv("TMPDIR", root)
+		t.Setenv("TEMP", root)
+		t.Setenv("TMP", root)
+		owner := newAppState(filepath.Join(root, "owner-appdata"))
+		if err := owner.acquireRuntimeLock(); err != nil {
+			t.Fatal(err)
+		}
+		// Do not run normal temp cleanup in this helper: its descendants
+		// should look abandoned to the other profile once the process exits.
+		defer owner.runtime.lock.Unlock()
+		dir, err := owner.CreateTempWorkspace()
+		if err != nil {
+			t.Fatal(err)
+		}
+		nested := filepath.Join(dir, "nested")
+		if err := os.Mkdir(nested, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		stale := time.Now().Add(-staleTempWorkspaceAge - time.Hour)
+		if err := os.Chtimes(dir, stale, stale); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(nested, "work.txt"), []byte("still active"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println(dir)
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		return
+	}
+
+	root := redirectTempRoot(t)
+	other := newAppState(filepath.Join(root, "other-appdata"))
+	if err := other.acquireRuntimeLock(); err != nil {
+		t.Fatal(err)
+	}
+	defer other.runtime.lock.Unlock()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCleanupStaleTempWorkspacesPreservesOtherActiveProfile$")
+	cmd.Env = append(os.Environ(), fixtureEnv+"="+root)
+	var childErrors bytes.Buffer
+	cmd.Stderr = &childErrors
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waited := false
+	defer func() {
+		_ = in.Close()
+		if !waited {
+			_ = cmd.Wait()
+		}
+	}()
+	scanner := bufio.NewScanner(out)
+	if !scanner.Scan() {
+		_ = cmd.Wait()
+		waited = true
+		t.Fatalf("workspace owner did not start: %v; %s", scanner.Err(), childErrors.String())
+	}
+	dir := scanner.Text()
+	if !isValidTempWorkspacePath(dir) || !samePath(filepath.Dir(dir), root) {
+		t.Fatalf("unexpected workspace outside fixture: %q", dir)
+	}
+	other.cleanupStaleTempWorkspaces()
+	if err := other.DeleteTempWorkspace(dir); err == nil {
+		t.Error("a second profile was allowed to delete the live workspace")
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "nested", "work.txt")); err != nil || string(data) != "still active" {
+		t.Errorf("an independent running profile's aging workspace was deleted: %q, %v", data, err)
+	}
+
+	if err := in.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Drain the test executable's final PASS output before waiting.
+	_, _ = io.Copy(io.Discard, out)
+	err = cmd.Wait()
+	waited = true
+	if err != nil {
+		t.Fatalf("workspace owner subprocess: %v; %s", err, childErrors.String())
+	}
+	other.cleanupStaleTempWorkspaces()
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("workspace remained after its owner exited: %v", err)
+	}
+	if _, err := os.Stat(tempWorkspaceLeasePath(dir)); !os.IsNotExist(err) {
+		t.Fatalf("lease remained after the stale workspace was removed: %v", err)
+	}
+}
+
+func TestCleanupTempWorkspacesOnExitKeepsOtherLocalRegistry(t *testing.T) {
+	root := redirectTempRoot(t)
+	a, b := newAppState(filepath.Join(root, "first")), newAppState(filepath.Join(root, "second"))
+	t.Cleanup(b.cleanupTempWorkspacesOnExit)
+	first, err := a.CreateTempWorkspace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := b.CreateTempWorkspace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.cleanupTempWorkspacesOnExit()
+	if _, err := os.Stat(first); !os.IsNotExist(err) {
+		t.Fatalf("first runtime's workspace remained: %v", err)
+	}
+	if _, err := os.Stat(tempWorkspaceLeasePath(first)); !os.IsNotExist(err) {
+		t.Fatalf("first runtime's workspace lease remained: %v", err)
+	}
+	if _, err := os.Stat(second); err != nil {
+		t.Fatalf("second runtime's workspace was removed: %v", err)
+	}
+	if _, err := a.CreateTempWorkspace(); err == nil {
+		t.Fatal("a late request created another workspace after shutdown")
 	}
 }

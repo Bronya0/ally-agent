@@ -489,3 +489,90 @@ func TestSettingsValidationMirrorsEveryConfigLanguage(t *testing.T) {
 		})
 	}
 }
+
+func TestSettingsValidationPersistsTrueAndExplicitFalseForEveryLanguage(t *testing.T) {
+	a := settingsSaveFixture(t)
+	host := &settingsTestHost{App: a.core}
+	advanced := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(a.theme())
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.settingsAdvanced() })
+	}, 1100, 1600)
+	defaults := reflect.ValueOf(normalizeSettingsConfig(backend.ConfigState{}))
+	for i := 0; i < defaults.NumField(); i++ {
+		field := defaults.Type().Field(i)
+		language, ok := strings.CutPrefix(field.Name, "AutoValidation")
+		if !ok {
+			continue
+		}
+		if defaults.Field(i).IsNil() || defaults.Field(i).Elem().Bool() {
+			t.Fatalf("unset %s validation should default to false", language)
+		}
+		label := language
+		if language == "TypeScript" {
+			label = "TypeScript / TSX"
+		}
+		if _, ok := advanced.AccessByRole(ui.RoleSwitch, label); !ok {
+			t.Fatalf("%s validation is missing from the advanced settings page", label)
+		}
+	}
+
+	for _, enabled := range []bool{true, false} {
+		for language := range a.settings.Validation {
+			a.settings.Validation[language] = enabled
+		}
+		plan := a.prepareSettingsCommit()
+		result := plan.persist(host)
+		if err := result.err(); err != nil {
+			t.Fatal(err)
+		}
+		a.applySettingsSave(plan, result)
+		var stored backend.ConfigState
+		data, err := os.ReadFile(filepath.Join(a.core.AppDataDir(), "config.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, &stored); err != nil {
+			t.Fatal(err)
+		}
+		reopened, err := backend.NewApp().GetConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for language := range a.settings.Validation {
+			field := "AutoValidation" + language
+			for _, cfg := range []backend.ConfigState{stored, reopened} {
+				value := reflect.ValueOf(cfg).FieldByName(field)
+				if value.IsNil() || value.Elem().Bool() != enabled {
+					t.Fatalf("%s did not persist explicit %t", language, enabled)
+				}
+			}
+		}
+		a.configDraft = reopened
+		a.syncSettingsForm()
+		for language, actual := range a.settings.Validation {
+			if actual != enabled {
+				t.Fatalf("reopening %s: got %t, want %t", language, actual, enabled)
+			}
+		}
+	}
+}
+
+func TestSettingsRailKeepsShortCaptionsMappedToFullSections(t *testing.T) {
+	a := settingsLayoutFixture()
+	a.ready = true
+	tt := ui.NewTester(a.view, 1000, 620)
+	t.Cleanup(tt.Close)
+	for _, section := range []struct{ rail, id, heading string }{
+		{"安全", "安全围栏", "安全围栏机制"},
+		{"版本", "版本亮点", "版本亮点"},
+		{"支持开源 ☕", "支持开源", "在 GitHub 点个 Star"},
+	} {
+		if err := tt.Click(section.rail); err != nil {
+			t.Fatal(err)
+		}
+		if a.settings.Tab != section.id || !tt.HasExactText(section.heading) {
+			t.Fatalf("%q did not mount its section: selection=%q", section.rail, a.settings.Tab)
+		}
+	}
+}

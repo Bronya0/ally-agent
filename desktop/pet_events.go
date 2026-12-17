@@ -113,14 +113,7 @@ func (a *desktop) petCompletionText(event string, p map[string]any) string {
 			name = str(task, "id")
 		}
 		if name = petShortTitle(name); name != "" {
-			result := locales.Text("已完成")
-			if event == "scheduled:run_error" {
-				result = locales.Text("出错")
-				if str(task, "lastStatus") == "cancelled" {
-					result = locales.Text("已取消")
-				}
-			}
-			label = locales.Text("定时任务「") + name + "」" + result
+			label = scheduledCompletionTitle(event, name, str(task, "lastStatus"))
 		}
 		start, end := int64(num(task, "lastRunAt")), int64(num(task, "updatedAt"))
 		if start > 0 && end >= start {
@@ -132,14 +125,7 @@ func (a *desktop) petCompletionText(event string, p map[string]any) string {
 		// 名字比会话标题更能说明这些活发生在哪个项目里。
 		if ws := strings.TrimSpace(str(p, "workspace")); ws != "" {
 			if name := petShortTitle(workspaceLabel(ws)); name != "" {
-				result := locales.Text("已完成")
-				if event == "run:error" {
-					result = locales.Text("出错")
-					if str(p, "status") == "cancelled" {
-						result = locales.Text("已取消")
-					}
-				}
-				label = locales.Text("工作区「") + name + "」" + result
+				label = locales.Text("工作区「") + name + "」" + completionOutcome(event == "run:error", str(p, "status"))
 			}
 		}
 	}

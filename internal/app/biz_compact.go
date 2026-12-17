@@ -470,9 +470,11 @@ func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, in
 		"timeoutMs": int(compactionTimeout(cfg).Milliseconds()),
 	})
 	deltaEmitter := newCompactDeltaEmitter(sessionID, a.emitMap())
-	fullSummary, usage, err := a.summarizeCompactHistory(ctx, cfg, instruction, history, deltaEmitter.add)
-	// Remaining coalesced deltas must reach the UI before compact:done.
-	deltaEmitter.flush()
+	fullSummary, usage, err := func() (string, *modelUsage, error) {
+		// Remaining coalesced deltas must reach the UI before compact:done.
+		defer deltaEmitter.finish()
+		return a.summarizeCompactHistory(ctx, cfg, instruction, history, deltaEmitter.add)
+	}()
 	if err != nil {
 		return nil, err
 	}
@@ -700,11 +702,7 @@ func usablePlanSnapshot(content string) bool {
 func latestCompactUserInput(history []openai.ChatCompletionMessage) (openai.ChatCompletionMessage, bool) {
 	for i := len(history) - 1; i >= 0; i-- {
 		m := history[i]
-		if m.Role != openai.ChatMessageRoleUser || isFastCompactHistory(m) ||
-			isImageInjectionMessage(&m) || isRequestPrefixMessage(m) || isLegacyMcpCatalogMessage(m) {
-			continue
-		}
-		if _, _, notice := parseTurnNotice(m); !notice {
+		if isHistoryTaskInput(m) {
 			return m, true
 		}
 	}

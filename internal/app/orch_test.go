@@ -26,6 +26,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"ally-dev/internal/tools/read"
 	"ally-dev/internal/tools/toolcall"
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -2549,12 +2550,31 @@ func TestBatchReadSupportsNegativeTailRange(t *testing.T) {
 
 func TestLineStartOffsetFromTailMatchesForwardScan(t *testing.T) {
 	content := "one\ntwo\nthree\n\nfive\n"
-	total := countPlainTextLines(content)
+	const total = 5
 	for line := 1; line <= total; line++ {
-		forward := lineStartOffset(content, line)
-		backward := lineStartOffsetFromTail(content, total, line)
+		forward := read.LineStartOffset(content, line-1)
+		backward := read.LastLinesStart(content, total-line+1)
 		if forward != backward {
 			t.Fatalf("line %d: forward=%d tail=%d", line, forward, backward)
+		}
+	}
+}
+
+func TestReadOnlyTailPreservesVisibleEmptyAndUnicodeLines(t *testing.T) {
+	for _, tc := range []struct {
+		text, want string
+		lines      int
+	}{
+		{"", "", 2},
+		{"a\n\n中\n", "\n中", 2},
+		{"a\r\nb\r\nc\r\n", "b\nc", 2},
+		{"a\nb\n", "a\nb", 10},
+		{"a\n\n", "", 1},
+	} {
+		r := buildReadOnlyTailResult("log.txt", []byte(tc.text), int64(len(tc.text)), tc.lines)
+		_, rendered, found := strings.Cut(r.Content, "\n")
+		if !found || rendered != tc.want || r.Editable || r.RangeStatus != "read_only_tail" {
+			t.Errorf("tail of %q (n=%d): %+v; expected %q", tc.text, tc.lines, r, tc.want)
 		}
 	}
 }

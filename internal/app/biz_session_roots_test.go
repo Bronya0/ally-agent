@@ -10,9 +10,15 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 )
 
 func TestToolExecutionRefreshesLiveExtraRoots(t *testing.T) {
@@ -131,5 +137,86 @@ func TestSetSessionExtraRootsRequiresSessionID(t *testing.T) {
 	}
 	if len(app.sessionExtraRoots) != 0 {
 		t.Fatalf("a refused publish must not write anything, got %v", app.sessionExtraRoots)
+	}
+}
+
+func TestSaveSessionExtraRootsUpdatesIndexOnlyWithoutRecreatingMissingSession(t *testing.T) {
+	t.Setenv("ALLY_DATA_DIR", t.TempDir())
+	a := newIsolatedTestApp(t)
+	entry := SessionIndexEntry{ID: "index-only", Workspace: t.TempDir(), Title: "Keep title", ExtraRoots: []string{t.TempDir()}}
+	if err := a.SaveSessionIndex(entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SaveSessionExtraRoots(entry.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := a.LoadSession(entry.ID)
+	if err != nil || saved.HasSnapshot || saved.Title != entry.Title || len(saved.ExtraRoots) != 0 {
+		t.Fatalf("index-only revoke: snapshot=%#v err=%v", saved, err)
+	}
+	if err := a.SaveSessionExtraRoots("missing", entry.ExtraRoots); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing session update error = %v, want os.ErrNotExist", err)
+	}
+	if _, err := a.LoadSession("missing"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a discarded update recreated the session: %v", err)
+	}
+}
+
+// Model the actual ordering without racing the scheduler: capture the request,
+// publish the composer's edit, then admit the request with its old config.
+func TestChatAdmissionDoesNotUndoExplicitExtraRootsEdit(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"id\":\"test\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ready\"}}]}\n\ndata: {\"id\":\"test\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	finished := make(chan string, 4)
+	a.events = nativeEventSink{send: func(name string, _ any) {
+		if name == "run:done" || name == "run:error" {
+			finished <- name
+		}
+	}}
+	t.Cleanup(func() {
+		if err := a.ShutdownNative(); err != nil {
+			t.Error(err)
+		}
+	})
+	extra, replacement := filepath.ToSlash(t.TempDir()), filepath.ToSlash(t.TempDir())
+	for _, tc := range []struct {
+		name, session string
+		requested     []string
+		edit          bool
+		want          []string
+	}{
+		{"initial seed", "ordinary", []string{extra}, false, []string{extra}},
+		{"next seed without an edit", "ordinary", []string{replacement}, false, []string{replacement}},
+		{"revocation", "revoked", []string{extra}, true, nil},
+		{"replacement", "replacement", []string{extra}, true, []string{replacement}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := ConfigState{Workspace: a.config.Workspace, ProviderName: "test", Model: "mock", APIFormat: "openai",
+				BaseURL: srv.URL, APIKey: "test", MaxTokens: 128, ExtraRoots: tc.requested}
+			req := ChatRequest{SessionID: tc.session, Message: "hello", Config: cfg}
+			if tc.edit {
+				if err := a.SetSessionExtraRoots(req.SessionID, tc.want); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := a.StartChat(req); err != nil {
+				t.Fatal(err)
+			}
+			if got := a.cfgWithLiveExtraRoots(req.SessionID, cfg).ExtraRoots; got == nil || !slices.Equal(got, tc.want) {
+				t.Errorf("live roots after admission = %#v, want %#v", got, tc.want)
+			}
+			select {
+			case e := <-finished:
+				if e != "run:done" {
+					t.Fatalf("test model run ended in %s", e)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("local test model did not finish")
+			}
+		})
 	}
 }

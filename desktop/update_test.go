@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,6 +49,46 @@ func TestSnapshotRejectsInvalidTranscriptWithoutReturningAnEmptySave(t *testing.
 	}
 	if s, err := snapshotForPersistence(&conversation{ID: "valid-empty"}); err != nil || !s.HasSnapshot {
 		t.Fatalf("an intentionally empty conversation is valid: %+v, %v", s, err)
+	}
+}
+
+func TestSnapshotClonesBothTranscriptArrayShapes(t *testing.T) {
+	original := map[string]any{"text": "before"}
+	row := map[string]any{
+		"role": "assistant",
+		"meta": []any{[]map[string]any(nil), []map[string]any{}, []any(nil), []any{},
+			[]map[string]any{original}, []any{original}},
+	}
+	stored, err := snapshotForPersistence(&conversation{ID: "arrays", Messages: []map[string]any{row}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	original["text"] = "after"
+	meta, err := json.Marshal(stored.Messages[0]["meta"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "[null,[],null,[],[{\"text\":\"before\"}],[{\"text\":\"before\"}]]"
+	if string(meta) != want {
+		t.Fatalf("saved arrays lost ownership or JSON shape: %s, want %s", meta, want)
+	}
+}
+
+func TestSnapshotRejectsSliceCyclesAndNestingLimit(t *testing.T) {
+	untyped := make([]any, 1)
+	untyped[0] = untyped
+	typed := []map[string]any{{}}
+	typed[0]["next"] = typed
+	for _, value := range []any{untyped, typed} {
+		row := map[string]any{"role": "assistant", "meta": value}
+		stored, err := snapshotForPersistence(&conversation{ID: "cycle", Messages: []map[string]any{row}})
+		if err == nil || !strings.Contains(err.Error(), "session snapshot contains a cycle") || stored.HasSnapshot {
+			t.Fatalf("array cycle must not yield a writable snapshot: %+v, %v", stored, err)
+		}
+	}
+	got, err := cloneSnapshotJSONValue([]any{"too deep"}, maxSnapshotCloneDepth, make(map[snapshotCloneVisit]struct{}))
+	if got != nil || err == nil || !strings.Contains(err.Error(), "session snapshot nesting exceeds") {
+		t.Fatalf("nested array did not keep the depth limit and nil result: %v, %v", got, err)
 	}
 }
 
@@ -289,6 +331,39 @@ func TestUpdateModalDismissalFollowsInstallationState(t *testing.T) {
 				if a.upd.Open.Peek() != (stage != "error" && stage != "downloading") {
 					t.Fatalf("%s: unexpected update visibility after %s", stage, dismiss)
 				}
+			}
+		})
+	}
+}
+
+func TestSettingsUpdateActionsFromBothSections(t *testing.T) {
+	for _, section := range []string{"通用", "关于"} {
+		t.Run(section, func(t *testing.T) {
+			a := settingsLayoutFixture()
+			a.settings.Tab = section
+			a.settings.Modules["settingsGeneral"] = settingsGeneralSection("应用")
+			a.upd.ReleaseBody = "Bundled release test notes"
+			pending := updateStatus{State: "checking", CheckBusy: true}
+			a.upd.status.set(pending)
+
+			tt := ui.NewTester(func() {
+				ui.Current().SetTheme(a.theme())
+				a.viewRegion("settings", a.settingsPageBody)
+			}, 1060, 820)
+			t.Cleanup(tt.Close)
+			if err := tt.Click(locales.Text("检查更新")); err != nil {
+				t.Fatal(err)
+			}
+			if !a.upd.Open.Peek() || a.upd.status.peek() != pending {
+				t.Fatal("settings did not reopen the in-progress check")
+			}
+			a.upd.Open.Set(false)
+			if err := tt.Click(locales.Text("查看更新日志")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if a.settings.Tab != "版本亮点" || !tt.HasText(a.upd.ReleaseBody) {
+				t.Fatal("settings did not open the bundled release notes")
 			}
 		})
 	}

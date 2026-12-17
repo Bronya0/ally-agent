@@ -9,7 +9,9 @@ package app
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"ally-dev/internal/tools/pathutil"
@@ -17,12 +19,8 @@ import (
 
 // SetSessionExtraRoots publishes the session's current extra write roots.
 //
-// The composer panel calls this the moment a root is added or removed, because
-// the session-index write that normally carries the list is skipped while the
-// session is busy (a running or compacting session never persists). Without
-// this channel a root approved during a run — e.g. while the model waits in ask
-// — reached the backend only with the next StartChat, so every command of the
-// current run was still fenced against the old list.
+// The composer calls this before queuing its disk write. The current run,
+// including one waiting in ask, must use the new fence immediately.
 func (a *App) SetSessionExtraRoots(sessionID string, roots []string) error {
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
@@ -30,6 +28,68 @@ func (a *App) SetSessionExtraRoots(sessionID string, roots []string) error {
 	}
 	a.publishSessionExtraRoots(sessionID, roots)
 	return nil
+}
+
+// SaveSessionExtraRoots updates an existing session's grants without
+// rewriting its transcript from the UI's in-memory draft or streaming state.
+func (a *App) SaveSessionExtraRoots(sessionID string, roots []string) error {
+	if err := a.ensureInitialized(); err != nil {
+		return err
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return errors.New("session id is required")
+	}
+	if a.sessionsDir == "" {
+		return errors.New("session storage is not initialized")
+	}
+	roots = normalizeExtraRoots(roots)
+	a.sessionMu.Lock()
+	defer a.sessionMu.Unlock()
+	snapshot, err := readCompressedSessionSnapshot(a.sessionSnapshotPath(sessionID))
+	if err == nil {
+		snapshot = normalizeSessionSnapshot(snapshot, sessionID)
+		snapshot.ExtraRoots = roots
+		return a.writeSessionSnapshotLocked(snapshot)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	// A legacy/index-only session has no snapshot to patch. Update the index
+	// or fail rather than recreating a session that has been deleted.
+	entries, err := a.readSessionIndexLocked()
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.ID == sessionID {
+			entry.ExtraRoots = roots
+			return a.upsertSessionIndexLocked(entry)
+		}
+	}
+	return os.ErrNotExist
+}
+
+type liveExtraRoots struct {
+	roots  []string
+	edited bool // An explicit composer edit supersedes any captured request list.
+}
+
+// seedSessionExtraRootsLocked publishes the request's list at admission only
+// when no explicit edit has taken ownership. The composer can revoke a grant
+// after a request captures its config but before the asynchronous start (or
+// the API admission's disk write) completes. Never undo that revocation.
+func (a *App) seedSessionExtraRootsLocked(sessionID string, roots []string) []string {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return roots
+	}
+	current := a.sessionExtraRoots[sessionID]
+	if !current.edited {
+		current.roots = normalizeExtraRoots(roots)
+		a.sessionExtraRoots[sessionID] = current
+	}
+	return slices.Clone(current.roots)
 }
 
 // publishSessionExtraRoots writes the session's live root list. An empty list is
@@ -43,7 +103,7 @@ func (a *App) publishSessionExtraRoots(sessionID string, roots []string) {
 	}
 	normalized := normalizeExtraRoots(roots)
 	a.mu.Lock()
-	a.sessionExtraRoots[sessionID] = normalized
+	a.sessionExtraRoots[sessionID] = liveExtraRoots{roots: normalized, edited: true}
 	a.mu.Unlock()
 }
 
@@ -54,8 +114,8 @@ func (a *App) cfgWithLiveExtraRoots(sessionID string, cfg ConfigState) ConfigSta
 		return cfg
 	}
 	a.mu.Lock()
-	roots, ok := a.sessionExtraRoots[sessionID]
-	roots = cloneStringSlice(roots)
+	record, ok := a.sessionExtraRoots[sessionID]
+	roots := slices.Clone(record.roots)
 	a.mu.Unlock()
 	if !ok {
 		return cfg

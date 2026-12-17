@@ -61,14 +61,19 @@ type trayPopupState struct {
 	open, pending bool
 }
 
+// One immutable snapshot supplies both the menu's rows and their actions.
+type trayMenuSnapshot struct {
+	items   []TrayItem
+	entries []TrayMenuEntry
+}
+
 // TrayHost owns the native tray, its event subscriptions and any open flyout.
 type TrayHost struct {
 	native             *mygo.Tray
 	options            TrayOptions
 	baseTheme          *ui.Theme
 	nativeIcons        map[*ui.SVG]*mygo.MenuIcon
-	items              []TrayItem
-	entries            []TrayMenuEntry
+	menu               *ui.Signal[*trayMenuSnapshot]
 	popup              *trayPopupState
 	offClick, offRight func()
 	closed             bool
@@ -94,7 +99,7 @@ func NewTray(o TrayOptions) (*TrayHost, error) {
 		o.IconIsTemplate = true
 	}
 	o.Items = nil
-	t := &TrayHost{options: o, baseTheme: TrayMenuTheme(o.Font), items: items, entries: menuEntries(items)}
+	t := &TrayHost{options: o, baseTheme: TrayMenuTheme(o.Font), menu: ui.NewSignal(&trayMenuSnapshot{items: items, entries: menuEntries(items)})}
 	var menu *mygo.Menu
 	if runtime.GOOS == "linux" {
 		t.nativeIcons = make(map[*ui.SVG]*mygo.MenuIcon)
@@ -156,11 +161,11 @@ func (t *TrayHost) SetItems(items []TrayItem) error {
 		}
 		t.native.SetMenu(menu)
 	}
-	t.items = items
-	t.entries = menuEntries(items)
-	if t.popup != nil && t.popup.win != nil {
-
-		t.popup.win.Invalidate()
+	snapshot := &trayMenuSnapshot{items: items, entries: menuEntries(items)}
+	if t.menu == nil {
+		t.menu = ui.NewSignal(snapshot)
+	} else {
+		t.menu.Set(snapshot)
 	}
 	return nil
 }
@@ -292,7 +297,8 @@ func (t *TrayHost) ToggleMenu() {
 			return
 		}
 	}
-	submenuWidth := int(trayMenuSubmenuWidth(t.entries))
+	menu := t.menu.Peek()
+	submenuWidth := func() int { return int(trayMenuSubmenuWidth(t.menu.Peek().entries)) }
 	var position func(*mygo.Window)
 	if capture := t.options.CapturePosition; capture != nil {
 		position = capture()
@@ -302,13 +308,13 @@ func (t *TrayHost) ToggleMenu() {
 	p := &trayPopupState{open: true}
 	t.popup = p
 	separators := 0
-	for i, item := range t.items {
+	for i, item := range menu.items {
 		if i > 0 && item.SeparatorBefore {
 			separators++
 		}
 	}
-	width, height := TrayMenuInitialSize(len(t.items), separators)
-	width += submenuWidth
+	width, height := TrayMenuInitialSize(len(menu.items), separators)
+	width += submenuWidth()
 	placement := mygo.PlacementBottom
 	if t.options.Placement != nil {
 		placement = *t.options.Placement
@@ -327,9 +333,7 @@ func (t *TrayHost) ToggleMenu() {
 			c.Root().Style(s.Background(s.Transparent))
 
 			open := ui.NewSignal(p.open)
-			TrayMenu(open, t.options.MenuLabel, t.entries, func(choice int) {
-				t.finish(p, trayAction(t.items, choice))
-			}, TrayMenuOptions{MaxWidth: t.options.MaxWidth})
+			t.popupMenu(open, func(action func()) { t.finish(p, action) })
 			ui.Watch(open.Get, func(shown, _ bool) {
 				p.open = shown
 				if !shown {
@@ -347,6 +351,14 @@ func (t *TrayHost) ToggleMenu() {
 		position(p.win)
 	}
 	p.win.Show()
+}
+
+func (t *TrayHost) popupMenu(open *ui.Signal[bool], choose func(func())) {
+	ui.DynamicOn(t.menu.Get, func(menu *trayMenuSnapshot) {
+		TrayMenu(open, t.options.MenuLabel, menu.entries, func(choice int) {
+			choose(trayAction(menu.items, choice))
+		}, TrayMenuOptions{MaxWidth: t.options.MaxWidth})
+	})
 }
 
 func trayAction(items []TrayItem, choice int) func() {

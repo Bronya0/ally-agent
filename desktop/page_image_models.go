@@ -100,12 +100,21 @@ func (a *desktop) filteredImageModels(s *imageModelsState) []backend.ImageModelC
 	return out
 }
 
+// Keep picker, badge and editable endpoint presets tied to the same IDs.
+var imageProtocolViews = [...]struct {
+	option          uikit.Option
+	badge, endpoint string
+}{
+	{uikit.Option{Value: "openai-images", Label: "OpenAI Images"}, "OpenAI", "https://api.openai.com/v1"},
+	{uikit.Option{Value: "xai-images", Label: "xAI Images"}, "xAI", "https://api.x.ai/v1"},
+	{uikit.Option{Value: "minimax-images", Label: "MiniMax Images"}, "MiniMax", "https://api.minimax.io/v1"},
+}
+
 func imageProtocolLabel(protocol string) string {
-	switch protocol {
-	case "xai-images":
-		return "xAI"
-	case "minimax-images":
-		return "MiniMax"
+	for _, item := range imageProtocolViews {
+		if item.option.Value == protocol {
+			return item.badge
+		}
 	}
 	return "OpenAI"
 }
@@ -140,66 +149,24 @@ func (a *desktop) imageModelFields(s *imageModelsState) {
 	a.viewRegion("image-protocol-choice", func() {
 		ui.Column().Style(style.Gap(gapTight)).Children(func() {
 			fieldLabelRequired(locales.Text("生图协议"))
-			// Values stay the three the backend validates; the labels say which
-			// service each one talks to, as the model cards already do.
-			protocols := []uikit.Option{
-				{Value: "openai-images", Label: "OpenAI Images"},
-				{Value: "xai-images", Label: "xAI Images"},
-				{Value: "minimax-images", Label: "MiniMax Images"},
+			protocols := make([]uikit.Option, len(imageProtocolViews))
+			for i, item := range imageProtocolViews {
+				protocols[i] = item.option
 			}
 			uikit.SelectField(&s.draft.Protocol, protocols, a.secondaryInk()).Key("image-protocol").Label(locales.Text("生图协议")).Style(style.Width(style.Fill)).OnChange(func() {
-				switch s.draft.Protocol {
-				case "openai-images":
-					s.draft.BaseURL = "https://api.openai.com/v1"
-				case "xai-images":
-					s.draft.BaseURL = "https://api.x.ai/v1"
-				case "minimax-images":
-					s.draft.BaseURL = "https://api.minimax.io/v1"
+				for _, item := range imageProtocolViews {
+					if item.option.Value == s.draft.Protocol {
+						s.draft.BaseURL = item.endpoint
+						break
+					}
 				}
 				a.touchUI("image-endpoint")
 			})
 		})
 	})
 	a.viewRegion("image-endpoint", func() { fieldRowRequired("image-base-url", "Base URL", &s.draft.BaseURL) })
-	fieldLabel("API Keys")
-
-	a.viewRegion("image-model-keys", func() {
-		for i := range s.draftKeys {
-			i := i
-			ui.Row().Key(fmt.Sprintf("image-key-%d-%d", s.keyEpoch, i)).Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
-
-				ui.Text(fmt.Sprint(i+1)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Width(14))
-				uikit.PasswordInputInk("password", fmt.Sprintf(locales.Text("图片 API Key %d"), i+1), &s.draftKeys[i], a.secondaryInk()).Style(style.Grow(1))
-				if len(s.draftKeys) > 1 {
-					dangerIconAction("image-remove-key-"+fmt.Sprint(i), locales.Text("移除密钥"), "close", 22, func() {
-						s.draftKeys = append(s.draftKeys[:i], s.draftKeys[i+1:]...)
-						s.keyEpoch++
-						a.touchUI("image-model-keys")
-					})
-				}
-			})
-		}
-	})
-	flat(locales.Text("＋ 添加 Key")).OnClick(func() {
-		s.draftKeys = append(s.draftKeys, "")
-		a.touchUI("image-model-keys")
-	})
-	fieldNote(locales.Text("可留空（本地推理无需鉴权）。多个 Key 按顺序故障切换，只在尚未开始输出时切换。"), a.secondaryInk())
-	advanced, commitAdvanced := uikit.Bind(&s.advancedOpen)
-	ui.Column().Key("image-advanced-group").Style(style.Width(style.Fill)).Children(func() {
-		liveDisclosure("image-advanced", locales.Text("高级设置"), disclosureFlat, advanced).Style(style.AlignSelf(style.Start)).OnClick(func() {
-			advanced.Set(!advanced.Peek())
-			commitAdvanced()
-		})
-		uikit.Reveal(advanced, func() {
-
-			ui.Column().Style(style.Width(style.Fill), style.Gap(16)).Style(style.Padding(16, 0, 0)).Children(func() {
-				fieldLabel(locales.Text("自定义请求头（JSON）"))
-				textArea("image-headers", locales.Text("自定义请求头"), `{"X-Header": "value"}`, &s.headers, 80)
-			})
-		}).Key("image-advanced-details")
-
-	})
+	a.modelKeyFields("image", "image-remove-key-", locales.Text("图片 API Key %d"), &s.draftKeys, &s.keyEpoch)
+	a.modelHeaderFields("image", "image-headers", &s.advancedOpen, &s.headers, 80, "")
 }
 
 func inferImageProtocolView(model string) string {
