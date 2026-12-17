@@ -121,11 +121,24 @@ func cardSurface(key any, padding, radius, gap float32) ui.Element {
 // FormCard groups related settings without inheriting the compact spacing of
 // tool cards. MyGo draws the row dividers; the fields keep their natural height.
 func FormCard(key any, title, note string, build func(), ink ...style.Color) ui.Element {
+	return FormCardWithAction(key, title, note, nil, build, ink...)
+}
+
+// FormCardWithAction places an optional control at the top right of the heading.
+func FormCardWithAction(key any, title, note string, action, build func(), ink ...style.Color) ui.Element {
 	return Card(key, PadForm, RadiusCard, func() {
-		ui.Column().Key("heading").Style(style.Gap(GapTight)).Children(func() {
+		caption := func() {
 			ui.Text(title).Style(style.FontSize(FontSubtitle), style.FontWeight(600))
 			FieldNote(note, ink...)
-		})
+		}
+		if action == nil {
+			ui.Column().Key("heading").Style(style.Gap(GapTight)).Children(caption)
+		} else {
+			ui.Row().Key("heading-row").Style(style.MinWidth(0), style.Align(style.Start), style.Gap(GapSection)).Children(func() {
+				ui.Column().Key("heading").Style(style.MinWidth(0), style.Grow(1), style.Gap(GapTight)).Children(caption)
+				action()
+			})
+		}
 		ui.Column().Key("fields").Style(style.Gap(0)).Dividers(style.Rule{Width: 1, Color: style.Palette.Border}).Children(build)
 	}).Style(style.MinWidth(0), style.NoShrink(true), style.Gap(GapSection)).Role(ui.RoleGroup).Label(title)
 }

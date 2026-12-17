@@ -28,14 +28,29 @@ func toggledDisabledItem(items []string, id string, enabled bool) []string {
 	return result
 }
 
-func (a *desktop) settingsContextLoading() {
-	a.settingsCard("settings-context-sources", locales.Text("上下文加载"), locales.Text("默认开启；离开设置后保存，仅新会话生效。关闭自动加载不限制按需读取文件。"), func() {
+func (a *desktop) settingsContextSources() {
+	title := locales.Text("上下文加载")
+	note := locales.Text("默认开启；离开设置后保存，仅新会话生效。关闭自动加载不限制按需读取文件。")
+	uikit.FormCardWithAction("settings-context-sources", title, note, func() {
+		enabled := slices.ContainsFunc(contextLoadingOptions, func(option backend.ContextLoadingOption) bool {
+			return a.configDraft.ContextEnabled(option.ID)
+		})
+		uikit.Switch(&enabled, title).Key("context-all").Description(note).OnChange(func() {
+			disabled := a.configDraft.DisabledContext
+			for _, option := range contextLoadingOptions {
+				disabled = toggledDisabledItem(disabled, option.ID, enabled)
+			}
+			a.configDraft.DisabledContext = disabled
+			a.touchUI("settings-context-sources")
+		})
+	}, func() {
 		for _, option := range contextLoadingOptions {
 			enabled := a.configDraft.ContextEnabled(option.ID)
 
 			a.settingsSwitch("context-"+option.ID, locales.Text(option.Label), locales.Text(option.Description), &enabled).OnChange(func() {
 				if enabled {
 					a.configDraft.DisabledContext = toggledDisabledItem(a.configDraft.DisabledContext, option.ID, true)
+					a.touchUI("settings-context-sources")
 					return
 				}
 				// Every source carries the same consequence, so one shared warning
@@ -47,7 +62,11 @@ func (a *desktop) settingsContextLoading() {
 		}
 		fieldNote(locales.Text("内置系统规则和平台环境始终加载。MCP 连接与工具权限由 MCP 页管理。"), a.secondaryInk())
 		fieldNote(fmt.Sprintf(locales.Text("自动加载合计上限 %d KiB；超限会提示，不静默丢弃项目规则或清单项。"), backend.AutomaticContextBudgetBytes/1024), a.secondaryInk())
-	})
+	}, a.secondaryInk()).Style(style.MaxWidth(settingsMaxWidth))
+}
+
+func (a *desktop) settingsContextLoading() {
+	a.viewRegion("settings-context-sources", a.settingsContextSources)
 	a.settingsContextCompact()
 	a.settingsCard("settings-context-tools", locales.Text("内置工具 Schema"), locales.Text("每个工具单独控制，新会话生效；核心文件与命令工具始终可用。"), func() {
 

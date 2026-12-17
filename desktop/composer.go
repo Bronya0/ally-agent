@@ -78,11 +78,26 @@ func (a *desktop) composer(t *conversation) {
 		).AccessHidden(func() bool { return !statusOpen() }).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, gapInline)).Children(func() { a.composerStatusRow(t) })
 		})
-		ui.DynamicOn(func() int { return activity.Get().attachments }, func(n int) {
-			if n > 0 {
+		pendingAttachments := func(inCard bool) {
+			ui.DynamicOn(func() int {
+				if home.Get() != inCard {
+					return 0
+				}
+				return activity.Get().attachments
+			}, func(n int) {
+				if n == 0 {
+					return
+				}
+				if inCard {
+					// Keep long, wrapped batches from displacing the whole composer.
+					ui.ScrollView().Key("home-pending-attachments").Style(style.Width(style.Fill), style.MinWidth(0),
+						style.MaxHeight(120), style.NoShrink(true)).Children(func() { a.pendingAttachmentRow(t) })
+					return
+				}
 				a.pendingAttachmentRow(t)
-			}
-		})
+			})
+		}
+		pendingAttachments(false)
 		if a.prefs.VoiceInputEnabled {
 			a.viewRegion("voice-status", a.voiceStatusRow)
 		}
@@ -136,6 +151,7 @@ func (a *desktop) composer(t *conversation) {
 			})
 			a.commandMenu(t, inputRow)
 			a.mentionMenu(t, inputRow)
+			pendingAttachments(true)
 			ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
 			a.composerInfoBar(t)
 			ui.Show(home.Get, func() {

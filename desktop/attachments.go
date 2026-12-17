@@ -642,14 +642,15 @@ func (a *desktop) finishAttachmentImageJob(t *conversation) {
 	}
 }
 func (a *desktop) pendingAttachmentRow(t *conversation) {
-	ui.Row().Style(style.Gap(gapInline), style.Wrap(true)).Children(func() {
-
+	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapInline), style.Wrap(true)).Children(func() {
 		for _, att := range t.PendingAttachments {
-			ui.Row().Key(att.ID).Style(style.Padding(5, 8), style.Gap(7), style.Align(style.Center), style.NoShrink(true), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(radiusSmall)).Label(locales.Text("待发送附件 ") + att.Name).Children(func() {
+			ui.Row().Key(att.ID).Style(style.Padding(5, 8), style.Gap(7), style.Align(style.Center), style.NoShrink(true),
+				style.MaxWidth(style.Percent(100)), style.Background(style.Palette.Surface), style.BorderWidth(1),
+				style.BorderColor(style.Palette.Border), style.Radius(radiusSmall)).Label(locales.Text("待发送附件 ") + att.Name).Children(func() {
 				if bm := t.PendingAttachmentImages[att.ID]; bm != nil {
 					ui.Image(bm).Fit(ui.Contain).Style(style.Width(36), style.Height(32), style.NoShrink(true))
 				}
-				ui.Column().Style(style.Gap(2)).Children(func() {
+				ui.Column().Style(style.Gap(2), style.MinWidth(0), style.Shrink(1)).Children(func() {
 					uikit.Tooltip(ui.Text(short(att.Name, 18)).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Text), style.SingleLine(true)), att.Name)
 					if att.Error != "" {
 						uikit.Tooltip(ui.Text(short(att.Error, 18)).Style(style.FontSize(fsMicro), style.TextColor(style.Palette.Danger)), att.Error)
