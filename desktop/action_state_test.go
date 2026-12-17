@@ -6,6 +6,7 @@ import (
 	"ally-dev/locales"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -344,5 +345,137 @@ func TestImageTestResultUpdatesOnlyCurrentDialog(t *testing.T) {
 	assertActionDisabled(t, tt, "文生图", false)
 	if !tt.HasExactText("fixture failure") || !tt.Focused(locales.Text("提示词")) || current.prompt.Peek() != "fixture prompt" {
 		t.Fatal("image test failure did not reach the dialog without disturbing the prompt")
+	}
+}
+
+func TestNormalQuitWaitsForTranscriptTerminationBeforeSaving(t *testing.T) {
+	a, _ := desktopExtraRootsTestApp(t)
+	tab := &conversation{ID: "quit-completion", Workspace: t.TempDir(), RunID: "existing-run", Busy: true,
+		Messages: []map[string]any{{"role": "user", "content": "question"}, {"role": "assistant", "content": "first "}}}
+	untouched := &conversation{ID: "not-active"}
+	a.tabs = []*conversation{tab, untouched}
+	a.closing = true
+	a.quitDrain = a.collectQuitTranscripts()
+	if err := a.core.SaveSession(snapshot(tab)); err != nil {
+		t.Fatal(err)
+	}
+	if !a.quitDrain.pending() {
+		t.Fatal("pre-run-end snapshot cannot be final")
+	}
+	a.applyEvent("run:start", map[string]any{"sessionId": untouched.ID, "runId": "unrelated-run"})
+	if untouched.Busy {
+		t.Fatal("quit must not start tracking unrelated runs")
+	}
+	a.applyEvent("run:delta", map[string]any{"sessionId": tab.ID, "runId": "unrelated-run", "content": "wrong"})
+	a.applyEvent("run:delta", map[string]any{"sessionId": tab.ID, "runId": tab.RunID, "content": "last"})
+	if !a.quitDrain.pending() {
+		t.Fatal("a late delta does not finish the run")
+	}
+	a.applyEvent("sub:done", map[string]any{"sessionId": tab.ID, "id": "child", "summary": "kept child summary"})
+	a.applyEvent("run:done", map[string]any{"sessionId": tab.ID, "runId": tab.RunID})
+	if a.quitDrain.pending() || tab.Busy {
+		t.Fatal("terminal event should allow the final snapshot")
+	}
+	var saveErr error
+	saves := 0
+	drain := a.quitDrain
+	afterDrain := func() {
+		saves++
+		saveErr = a.flushWindowWritesNow(windowWriteTimeout)
+	}
+	a.checkQuitTranscripts(drain, afterDrain)
+	a.checkQuitTranscripts(drain, afterDrain) // A stale poll cannot start another final save.
+	if saves != 1 || saveErr != nil {
+		t.Fatalf("normal quit did not finish with one successful save: calls=%d err=%v", saves, saveErr)
+	}
+	restored, err := a.core.LoadSession(tab.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(restored.Messages) != 3 || str(restored.Messages[1], "content") != "first last" || restored.Messages[1]["roundStats"] == nil || str(restored.Messages[2], "summary") != "kept child summary" {
+		t.Fatalf("normal quit lost late terminal data: %+v", restored.Messages)
+	}
+}
+
+func TestNormalQuitWaitsForWindowCompactionResult(t *testing.T) {
+	a, _ := desktopExtraRootsTestApp(t)
+	tab := &conversation{ID: "compaction-quit", Workspace: t.TempDir(), Draft: "next prompt",
+		Messages: []map[string]any{{"role": "user", "content": "old request"}}}
+	other := &conversation{ID: "second-tab", Workspace: t.TempDir()}
+	st := tab.uiState()
+	st.CompactBusy, st.compactResultWait = true, true
+	a.ready, a.tabs = true, []*conversation{tab, other}
+	a.applyEvent("compact:done", map[string]any{"sessionId": tab.ID, "ok": true})
+	if !st.CompactBusy {
+		t.Fatal("progress completion released the manual compaction before applying its result")
+	}
+	if a.send(tab, tab.Draft) || tab.Draft != "next prompt" || len(a.notifications) != 0 {
+		t.Fatal("the pending result must block a new send without touching the draft")
+	}
+	a.detachWorkspaceTab(0)
+	a.newSession()
+	if len(a.tabs) != 3 || a.tabs[0] != tab {
+		t.Fatal("detaching or creating a conversation hid the pending compaction tab")
+	}
+
+	a.closing, a.quitDrain = true, a.collectQuitTranscripts()
+	if !a.quitDrain.pending() {
+		t.Fatal("normal quit did not retain the pending manual result")
+	}
+	a.finishCompact(tab, map[string]any{"summary": "saved compaction result"}, false)
+	if a.quitDrain.pending() {
+		t.Fatal("an applied compaction must not block quit")
+	}
+	called := false
+	a.checkQuitTranscripts(a.quitDrain, func() {
+		called = true
+		if err := a.flushWindowWritesNow(windowWriteTimeout); err != nil {
+			t.Fatal(err)
+		}
+	})
+	restored, err := a.core.LoadSession(tab.ID)
+	if !called || err != nil || len(restored.Messages) != 1 ||
+		str(restored.Messages[0], "content") != "saved compaction result" || restored.Draft != "next prompt" {
+		t.Fatalf("quit lost the applied summary or draft: %+v, err=%v", restored, err)
+	}
+}
+
+func TestNormalQuitStandaloneCompactionStopsWaitingOnTerminalEvent(t *testing.T) {
+	tab := &conversation{ID: "api-compaction"}
+	tab.uiState().CompactBusy = true
+	a := &desktop{tabs: []*conversation{tab}}
+	a.closing, a.quitDrain = true, a.collectQuitTranscripts()
+	if !a.quitDrain.pending() {
+		t.Fatal("quit did not track the already running API compaction")
+	}
+	a.applyEvent("compact:done", map[string]any{"sessionId": tab.ID, "ok": false})
+	if a.quitDrain.pending() {
+		t.Fatal("quit must not wait for a desktop-only result callback for API compaction")
+	}
+}
+
+func TestNormalQuitTimeoutKeepsWindowOpenAndAllowsRetry(t *testing.T) {
+	a, _ := desktopExtraRootsTestApp(t)
+	tab := &conversation{ID: "timeout-quit", Workspace: t.TempDir(), RunID: "slow", Busy: true}
+	a.tabs = []*conversation{tab}
+	a.closing, a.quitDrain = true, a.collectQuitTranscripts()
+	drain := a.quitDrain
+	drain.deadline = time.Now().Add(-time.Second)
+	a.checkQuitTranscripts(drain, func() { t.Fatal("timed-out quit must not start the final save") })
+	if a.closing || a.quitDrain != nil || a.quitReady || !tab.Busy || len(a.notifications) == 0 {
+		t.Fatal("timeout should preserve the live tab and show why the window stayed open")
+	}
+	a.applyEvent("run:done", map[string]any{"sessionId": tab.ID, "runId": tab.RunID})
+	if tab.Busy {
+		t.Fatal("the original run should still be able to finish after a quit timeout")
+	}
+	done := false
+	a.closing = true
+	a.drainQuitTranscripts(func() { done = true })
+	if !done {
+		t.Fatal("retry after the run finished should proceed directly")
+	}
+	if err := a.flushWindowWritesNow(windowWriteTimeout); err != nil {
+		t.Fatal(err)
 	}
 }

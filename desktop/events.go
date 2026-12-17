@@ -160,11 +160,14 @@ func (a *desktop) discardResponse(t *conversation, runID string) {
 }
 
 func (a *desktop) applyEvent(name string, p map[string]any) {
-	if a.closing && name != "service:update" {
-		return
+	if a.closing {
+		if name != "service:update" && !a.quitDrain.accepts(name, p) {
+			return
+		}
+	} else {
+		a.notifyRunCompletion(name, p)
+		a.updatePetForEvent(name, p)
 	}
-	a.notifyRunCompletion(name, p)
-	a.updatePetForEvent(name, p)
 
 	switch name {
 	case "service:update":
@@ -390,7 +393,9 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		// written instead of a frozen timer.
 		a.compactDelta(t, str(p, "content"), int(num(p, "reasoningLen")))
 	case "compact:done":
-		ui.CompactBusy = false
+		// A manual request may have one more UI callback that applies its
+		// result. Do not admit a new send or drop the tab in that gap.
+		ui.CompactBusy = ui.compactResultWait
 		ui.CompactThinking = 0
 		ui.CompactNote = ""
 		if ok, _ := p["ok"].(bool); !ok {

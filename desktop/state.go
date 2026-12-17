@@ -317,6 +317,7 @@ type chatUI struct {
 	FooterPending       bool
 	CompactNote         string
 	CompactBusy         bool
+	compactResultWait   bool // Until the manual compaction result is applied in the window.
 	CompactThinking     int
 	AutoCompactInputs   []map[string]any // Non-nil only while an automatic summary is active.
 	Search              chatSearch

@@ -232,6 +232,7 @@ type desktop struct {
 	windowExpanded                                      viewValue[bool]
 	tray                                                *uikit.TrayHost
 	ready, closing, quitReady, confirmingClose          bool
+	quitDrain                                           *quitTranscriptDrain
 	mainWindowHidden                                    bool
 	page, filter                                        string
 	config                                              backend.ConfigState
@@ -623,7 +624,7 @@ func (a *desktop) shutdown() {
 		a.confirmingClose = false
 		a.closing = true
 		a.closeVoiceInput()
-		a.finishShutdown()
+		a.drainQuitTranscripts(a.finishShutdown)
 	}, func() { a.confirmingClose = false })
 }
 
@@ -680,11 +681,7 @@ func (a *desktop) prepareWindowClose(proceed, cancel func()) {
 func (a *desktop) finishShutdown() {
 	a.flushWindowWrites(func(err error) {
 		if err != nil {
-			a.closing = false
-			if voiceInputSupported() && a.prefs.VoiceInputEnabled {
-				a.configureVoiceInput()
-			}
-			a.notifyError(locales.Text("保存失败，窗口保持打开：") + err.Error())
+			a.abortNormalQuit(locales.Text("保存失败，窗口保持打开：") + err.Error())
 			return
 		}
 		a.finishQuit()
@@ -824,6 +821,9 @@ func (a *desktop) rememberSession(t *conversation) {
 }
 
 func (a *desktop) newSession() {
+	if a.closing {
+		return
+	}
 	defer a.publishRoute()
 	if a.page == "models" {
 		a.cancelOAuthWhenLeaving()

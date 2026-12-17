@@ -2056,10 +2056,10 @@ func contextPartFold(key, name string, tokens int, open *ui.Signal[bool], change
 
 func (a *desktop) compact(t *conversation, fast bool) {
 	st := t.uiState()
-	if t.Busy || st.CompactBusy || t.deletingHistory || a.sessionDeleting[t.ID] {
+	if a.closing || t.Busy || st.CompactBusy || st.compactResultWait || t.deletingHistory || a.sessionDeleting[t.ID] {
 		return
 	}
-	st.CompactBusy = true
+	st.CompactBusy, st.compactResultWait = true, true
 	a.refreshNativeTray()
 	st.CompactThinking = 0
 	// The summarising model is the Tab's, exactly as a chat request would use it:
@@ -2086,7 +2086,7 @@ func (a *desktop) compact(t *conversation, fast bool) {
 		}
 		a.win.Update(func() {
 			if err != nil {
-				st.CompactBusy = false
+				st.CompactBusy, st.compactResultWait = false, false
 				a.refreshNativeTray()
 				st.CompactThinking = 0
 				st.CompactNote = ""
@@ -2106,7 +2106,7 @@ func (a *desktop) compact(t *conversation, fast bool) {
 func (a *desktop) finishCompact(t *conversation, result map[string]any, fast bool) {
 	defer a.refreshNativeTray()
 	st := t.uiState()
-	st.CompactBusy = false
+	st.CompactBusy, st.compactResultWait = false, false
 	st.CompactThinking = 0
 	st.CompactNote = ""
 	defer t.publishActivity()

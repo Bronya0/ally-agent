@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -117,4 +118,109 @@ func (a *desktop) captureWindowWrites() []<-chan struct{} {
 		store(t)
 	}
 	return []<-chan struct{}{a.configSaveTail, a.persistTail, a.prefsSaveTail, a.sshAuthTail}
+}
+
+// Keep receiving the transcript of work already in flight. The model's
+// checkpoint and the richer desktop snapshot are separate files; the final
+// window save must run after the UI handles those runs' terminal results.
+type quitTranscriptDrain struct {
+	sessions map[string]*conversation
+	deadline time.Time
+}
+
+func (a *desktop) collectQuitTranscripts() *quitTranscriptDrain {
+	drain := &quitTranscriptDrain{sessions: map[string]*conversation{}, deadline: time.Now().Add(windowWriteTimeout)}
+	for _, t := range a.tabs {
+		if quitTranscriptBusy(t) {
+			drain.sessions[t.ID] = t
+		}
+	}
+	return drain
+}
+
+func quitTranscriptBusy(t *conversation) bool {
+	return t != nil && (t.Busy || t.UI != nil && (t.UI.CompactBusy || t.UI.compactResultWait))
+}
+
+func (d *quitTranscriptDrain) accepts(name string, p map[string]any) bool {
+	if d == nil {
+		return false
+	}
+	t := d.sessions[str(p, "sessionId")]
+	if !quitTranscriptBusy(t) {
+		return false
+	}
+	if runID := str(p, "runId"); runID != "" && t.RunID != "" && runID != t.RunID {
+		return false
+	}
+	for _, prefix := range []string{"run:", "tool:", "compact:", "ask:", "sub:"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return name == "plan:update"
+}
+
+func (d *quitTranscriptDrain) pending() bool {
+	for _, t := range d.sessions {
+		if quitTranscriptBusy(t) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *desktop) drainQuitTranscripts(done func()) {
+	drain := a.collectQuitTranscripts()
+	if len(drain.sessions) == 0 {
+		done()
+		return
+	}
+	a.quitDrain = drain
+	for _, t := range drain.sessions {
+		if !t.Busy {
+			continue
+		}
+		if id := t.RunID; id == "" {
+			// Both admission and run:start already honor this pending cancel.
+			t.CancelRequested = true
+		} else {
+			go func() { _ = a.core.CancelRun(id) }()
+		}
+	}
+	a.checkQuitTranscripts(drain, done)
+}
+
+func (a *desktop) checkQuitTranscripts(drain *quitTranscriptDrain, done func()) {
+	if a.quitDrain != drain {
+		return
+	}
+	if !drain.pending() {
+		a.quitDrain = nil
+		done()
+		return
+	}
+	if !time.Now().Before(drain.deadline) {
+		a.abortNormalQuit(fmt.Errorf(locales.Text("等待保存超时，尚未退出：%w"), context.DeadlineExceeded).Error())
+		return
+	}
+	for sid, t := range drain.sessions {
+		if !t.Busy && quitTranscriptBusy(t) {
+			// A close click may come before the backend registers compaction.
+			// Keep asking while a local or API compaction is outstanding.
+			go func() { _ = a.core.CancelCompaction(sid) }()
+		}
+	}
+	time.AfterFunc(50*time.Millisecond, func() { a.win.Update(func() { a.checkQuitTranscripts(drain, done) }) })
+}
+
+func (a *desktop) abortNormalQuit(message string) {
+	a.quitDrain, a.closing = nil, false
+	if a.win != nil && (!a.win.IsVisible() || a.win.IsMinimized()) {
+		a.showMainWindow()
+	}
+	if voiceInputSupported() && a.prefs.VoiceInputEnabled {
+		a.configureVoiceInput()
+	}
+	a.notifyError(message)
 }
