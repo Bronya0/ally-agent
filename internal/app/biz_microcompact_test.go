@@ -178,6 +178,23 @@ func TestMicrocompactRefusedBelowQuota(t *testing.T) {
 	}
 }
 
+func TestMicrocompactRetryAfterFailureClearsBatch(t *testing.T) {
+	ids := make([]string, microcompactMaxTrims)
+	for i := range ids {
+		ids[i] = microcompactMintID("read", i+1)
+	}
+	messages, calls := microcompactHistory(microcompactQuota, ids...)
+	// A failed call has no short result ID and must not reset the quota.
+	messages = append(messages[:len(messages)-2], append([]openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{{ID: "failed"}}},
+		{Role: openai.ChatMessageRoleTool, ToolCallID: "failed", Content: `{"error":"E_TRUNCATED_ARGS"}`},
+	}, messages[len(messages)-2:]...)...)
+	got, applied := (&App{}).applyMicrocompact(messages, calls)
+	if len(applied.trimmed) != microcompactMaxTrims || !strings.Contains(lastToolContent(got), "cleared=40") {
+		t.Fatalf("retry did not clear all results: trimmed=%d receipt=%q", len(applied.trimmed), lastToolContent(got))
+	}
+}
+
 func TestMicrocompactCollapsesAFullyClearedTurn(t *testing.T) {
 	messages, calls := microcompactHistory(microcompactQuota, "r1")
 	got, applied := (&App{}).applyMicrocompact(messages, calls)

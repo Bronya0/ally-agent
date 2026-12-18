@@ -65,13 +65,20 @@ func TestMicrocompactBatchHonorsSchemaLimit(t *testing.T) {
 	for i := range trims {
 		trims[i] = map[string]string{"id": "r" + strconv.Itoa(i), "reason": "conclusion"}
 	}
-	args, err := json.Marshal(map[string]any{"trims": trims})
-	if err != nil {
-		t.Fatal(err)
-	}
 	app := newIsolatedTestApp(t)
-	result := app.executeTool(context.Background(), ConfigState{}, "", "micro_compact", args)
-	if result.ErrorCode != "E_BAD_ARGS" {
+	call := func() toolResult {
+		args, err := json.Marshal(map[string]any{"trims": trims})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return app.executeTool(context.Background(), ConfigState{}, "", "micro_compact", args)
+	}
+	if result := call(); result.ErrorCode != "E_BAD_ARGS" {
 		t.Fatalf("a batch above the schema limit should fail validation, got %+v", result)
+	}
+	trims = trims[:len(trims)-1]
+	trims[len(trims)-1] = trims[0]
+	if result := call(); !result.OK {
+		t.Fatalf("a duplicate within the limit should be skipped, got %+v", result)
 	}
 }

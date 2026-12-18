@@ -26,9 +26,8 @@ const (
 	// wider range than the tool accepts.
 	MaxWaitSeconds           = 3600
 	MaxScheduledTaskListRows = 50
-	// MicrocompactMaxTrims bounds one micro_compact call. The schema and the
-	// executor read the same value; a larger set takes another call.
-	MicrocompactMaxTrims = 32
+	// MicrocompactMaxTrims bounds the input array in one call.
+	MicrocompactMaxTrims = 40
 	// MaxReadRangeLines bounds the read tool's per-file line range.
 	MaxReadRangeLines = 10000
 	MaxReadLineChars  = 2000
@@ -507,7 +506,7 @@ func chatToolsUncached() []openai.Tool {
 				},
 			},
 		}),
-		functionTool("micro_compact", "Replace spent tool results with a one-line conclusion to free context. Use it when earlier results are no longer useful. You can batch it with independent tool calls. Use the `id=…` at the end of a result's first line, and send every id of the batch in one call, at most "+fmt.Sprint(MicrocompactMaxTrims)+" (a larger set takes another call): the provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. Cleanup is available once the tool-result quota is met. An id that matches nothing is skipped and reported; the ids that do match are still cleared. The conclusion is the only thing that survives, so it must carry what later steps still need: a vague one costs you the result.", map[string]any{
+		functionTool("micro_compact", "Replace spent tool results with a one-line conclusion to free context. Use it when earlier results are no longer useful. You can batch it with independent tool calls. Use the `id=…` at the end of a result's first line, up to "+fmt.Sprint(MicrocompactMaxTrims)+" entries per call; duplicates are skipped. Keep conclusions concise to avoid truncated output. A successful clear resets the quota; a failed call can be retried immediately. The provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. Cleanup is available once the tool-result quota is met. An id that matches nothing is skipped and reported; the ids that do match are still cleared. The conclusion is the only thing that survives, so it must carry what later steps still need: a vague one costs you the result.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"trims": map[string]any{

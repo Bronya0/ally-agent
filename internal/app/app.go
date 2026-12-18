@@ -3051,6 +3051,9 @@ func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name 
 	// 工具收到垃圾参数并报错，错误结果进历史后可能毒化会话。直接返回
 	// 截断错误，让模型重新调用。
 	if toolcall.IsTruncatedArguments(string(args)) {
+		if name == microcompactName {
+			return toolErrorResult(codedToolError("E_TRUNCATED_ARGS", fmt.Errorf("micro_compact arguments were truncated; retry now with fewer items and concise conclusions; a failed call does not reset the cleanup quota")))
+		}
 		return toolErrorResult(codedToolError("E_TRUNCATED_ARGS",
 			fmt.Errorf("tool arguments were truncated during streaming; please re-send the call with complete parameters (merge small changes, split large edits into separate calls)")))
 	}
