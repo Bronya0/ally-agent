@@ -81,7 +81,7 @@ func TestFirstMarkdownOpenUsesPreviewAndToolbarTracksMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !editorShown(file) || tt.HasExactText(locales.Text("编辑源码")) {
+	if !editorShown(file) || tt.HasExactText(locales.Text("编辑源码")) || tt.HasExactText(locales.Text("目录")) {
 		t.Fatal("the source editor and markup toolbar did not switch together")
 	}
 
@@ -98,6 +98,16 @@ func TestFirstMarkdownOpenUsesPreviewAndToolbarTracksMode(t *testing.T) {
 	if editorShown(reloaded) || !tt.HasExactText("Reloaded heading") || !tt.HasExactText(locales.Text("编辑源码")) {
 		t.Fatalf("the refreshed buffer and preview toolbar did not switch together: %v", tt.Texts())
 	}
+	if err := tt.Click(locales.Text("目录")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleMenuItem, "Reloaded heading"); !ok {
+		t.Fatal("contents did not follow the replaced file buffer")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleMenuItem, "First view heading"); ok {
+		t.Fatal("contents retained headings from the previous file buffer")
+	}
+	tt.Key(0, ui.KeyEscape)
 
 	html := &workspaceFile{Path: "example.html", Editor: &editor.State{Buffer: editor.NewBuffer("<p>example</p>")}}
 	a.installWorkspaceFile(root, html, nil, 0, nil)

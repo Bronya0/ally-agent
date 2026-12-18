@@ -267,6 +267,7 @@ func (a *desktop) editorGroupView(root string, group int) {
 func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 	kind := workspaceFileKindForPath(file.Path)
 	toolbarKey := fmt.Sprintf("file-toolbar-%s-%d-%s", workspaceKey(root), group, editorDocumentKey(file.Path))
+	var contentsSlot ui.Element
 	ui.Column().Key(fmt.Sprintf("file-editor-%s-%d", workspaceKey(root), group)).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
 		if kind.hasMediaPlayer() && a.editorGroupIndex(root) == group {
 			a.workspaceMediaShortcuts(file, root, group)
@@ -281,6 +282,9 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 			uikit.Tooltip(ui.Text(name).Key(toolbarKey+"-name").Style(s.FontSize(fsSmall), s.Grow(1), s.SingleLine(true), s.MinWidth(0)), file.Path)
 			if kind.hasMediaPlayer() {
 				a.workspaceMediaToolbar(file, root, group)
+			}
+			if kind == workspaceFileMarkdown && !editorShown(file) && file.PreviewError == "" {
+				contentsSlot = ui.Row().Key(toolbarKey + "-contents").Style(s.NoShrink(true))
 			}
 			if kind.hasMarkupToggle() && !file.loadFailed {
 				label := locales.Text("预览")
@@ -349,7 +353,9 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 			return
 		}
 		if !editorShown(file) {
-			a.workspaceFilePreviewView(file, root, group)
+			if md := a.workspaceFilePreviewView(file, root, group); md != nil && contentsSlot.Valid() {
+				contentsSlot.Children(func() { markdownPreviewContents(md) })
+			}
 			return
 		}
 		file.Editor.ReadOnly = a.closing || file.Saving.Peek()

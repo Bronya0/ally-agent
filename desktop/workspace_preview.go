@@ -346,7 +346,7 @@ func markdownPreviewSource(file *workspaceFile) string {
 
 // A markdown preview draws in the window: no web view, no HTML round trip, so
 // it keeps the app theme and works where WebView2 is missing.
-func (a *desktop) markdownFilePreviewView(file *workspaceFile, suffix string) {
+func (a *desktop) markdownFilePreviewView(file *workspaceFile, suffix string) *markdown.ViewElement {
 	if file.PreviewScroll == nil {
 		file.PreviewScroll = ui.NewScrollState()
 	}
@@ -358,15 +358,74 @@ func (a *desktop) markdownFilePreviewView(file *workspaceFile, suffix string) {
 		ui.Box().Key("file-preview-markdown-limit-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Padding(padPage), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			fieldNote(fmt.Sprintf(locales.Text("Markdown 预览超过 %d KiB 限制，可用“系统打开”查看全文。"), maxMarkdownPreviewBytes>>10), a.secondaryInk())
 		})
-		return
+		return nil
 	}
 	a.configureReadingMarkdownOnce(file)
+	var view *markdown.ViewElement
 	scroll.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(padPage)).Children(func() {
-
-			markdown.View(source, file.MD).Key("file-preview-markdown-body-" + suffix).Style(s.Width(s.Fill)).Style(s.MinWidth(0))
+			view = markdown.View(source, file.MD)
+			view.Key("file-preview-markdown-body-"+suffix).Style(s.Width(s.Fill), s.MinWidth(0))
 		})
 	})
+	return view
+}
+
+// Build the outline from the mounted preview's own anchors, not a separate
+// parser: duplicate and formatted headings must resolve just like body links.
+func markdownPreviewContents(view *markdown.ViewElement) {
+	isEntry := func(h markdown.Heading) bool {
+		return h.Anchor != "" && strings.TrimSpace(h.Text) != ""
+	}
+	ui.Show(func() bool {
+		for _, h := range view.Headings() {
+			if isEntry(h) {
+				return true
+			}
+		}
+		return false
+	}, func() {
+		flat(locales.Text("目录")).Key("markdown-contents").PopoverMenuButton(func(menu *ui.Menu) {
+			headings := view.Headings()
+			n := 0
+			for _, h := range headings {
+				if isEntry(h) {
+					headings[n] = h
+					n++
+				}
+			}
+			markdownContentsMenu(menu, view, headings[:n], 0)
+		}, ui.PopoverMenuButtonOptions{
+			Placement: ui.Placement{Align: s.End},
+			Panel:     s.Of(s.MaxHeight(280), s.MaxWidth(340)),
+		})
+	})
+}
+
+// Bound the number of native menu rows mounted at once, without dropping
+// headings from large documents. Common documents stay in a single list.
+func markdownContentsMenu(menu *ui.Menu, view *markdown.ViewElement, headings []markdown.Heading, offset int) {
+	const pageSize = 80
+	menu.MaxWidth(340)
+	if len(headings) > pageSize {
+		stride := max(pageSize, (len(headings)+pageSize-1)/pageSize)
+		for start := 0; start < len(headings); start += stride {
+			end := min(start+stride, len(headings))
+			label := fmt.Sprintf("%d–%d", offset+start+1, offset+end)
+			menu.Submenu(label, func(child *ui.Menu) {
+				markdownContentsMenu(child, view, headings[start:end], offset+start)
+			}).Tooltip(short(headings[start].Text, 200))
+		}
+		return
+	}
+	for _, h := range headings {
+		text := short(h.Text, 80)
+		label := strings.Repeat("\u00a0\u00a0", h.Level-1) + text
+		item := menu.Item(label).ID(h.Anchor).OnClick(func() { view.ScrollToAnchor(h.Anchor) })
+		if text != h.Text {
+			item.Tooltip(short(h.Text, 200))
+		}
+	}
 }
 
 type pendingWorkspaceFileLoad struct {
@@ -915,12 +974,11 @@ func panePreviewKey(root string, group int, file *workspaceFile) string {
 	return fmt.Sprintf("%s-%d-%s", workspaceKey(root), group, editorDocumentKey(file.Path))
 }
 
-func (a *desktop) workspaceFilePreviewView(file *workspaceFile, root string, group int) {
+func (a *desktop) workspaceFilePreviewView(file *workspaceFile, root string, group int) *markdown.ViewElement {
 	suffix := panePreviewKey(root, group, file)
 	switch workspaceFileKindForPath(file.Path) {
 	case workspaceFileMarkdown:
-		a.markdownFilePreviewView(file, suffix)
-		return
+		return a.markdownFilePreviewView(file, suffix)
 	}
 	a.requestWorkspaceFilePreview(file, root, group)
 	key := workspaceFilePreviewKeyFor(root, file)
@@ -932,10 +990,10 @@ func (a *desktop) workspaceFilePreviewView(file *workspaceFile, root string, gro
 	if surface != nil {
 		if videoSurface, ok := surface.(*nativeVideoPreview); ok {
 			a.workspaceVideoView(file, videoSurface)
-			return
+			return nil
 		}
 		ui.WebView(surface.Native()).Key("workspace-file-preview").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
-		return
+		return nil
 	}
 	ui.Box().Key("workspace-file-preview-loading-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Align(s.Center), s.Gap(gapField)).Children(func() {
@@ -944,4 +1002,5 @@ func (a *desktop) workspaceFilePreviewView(file *workspaceFile, root string, gro
 			ui.Text(locales.Text("正在加载预览…")).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
 		})
 	})
+	return nil
 }
