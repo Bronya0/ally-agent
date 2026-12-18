@@ -79,6 +79,9 @@ func (a *desktop) headerBar() {
 
 		ui.Row().Key("header-rail").Label(locales.Text("标题栏侧栏区")).Style(style.Width(leading), style.NoShrink(true), style.Height(style.Fill), style.Padding(0, 0, 0, logoInset), style.Align(style.Center)).Children(func() {
 			logoWidth := float32(64)
+			if a.prefs.RailExpanded && !a.prefs.TopNavigation {
+				logoWidth = 52
+			}
 			if a.prefs.TopNavigation {
 				logoWidth = 45
 			}

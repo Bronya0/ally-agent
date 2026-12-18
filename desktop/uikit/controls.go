@@ -99,7 +99,7 @@ func CompactMenu(value *string, options []string, locked bool, onChosen func(str
 	color := SecondaryInk(ink)
 	selected, commit := Bind(value)
 	var trigger ui.Element
-	MenuButton(nil, MenuOptions{Width: 180, MaxHeight: 320}, func(b ui.Element) {
+	MenuButton(nil, MenuOptions{Width: 180, MaxHeight: 320, Placement: ui.Placement{Side: ui.SideTop, Offset: 6}}, func(b ui.Element) {
 		cursor := s.CursorPointer
 		if locked {
 			cursor = s.CursorDefault
