@@ -2062,7 +2062,7 @@ func (a *desktop) diffBlock(key, diff string, compact bool) {
 						if line.metadata {
 							ui.Text(line.text).Style(style.NoShrink(true), style.NoWrap(true), style.Padding(3, 8), style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk())).Selectable()
 						} else {
-							diffLineLayout(line.text, line.changed, line.number, numberWidth, true, a.secondaryInk())
+							editDiffLineLayout(line.text, line.changed, line.number, numberWidth, true, a.secondaryInk())
 						}
 					}
 				})

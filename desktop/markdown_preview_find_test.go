@@ -33,6 +33,23 @@ func TestMarkdownPreviewFindUsesRenderedText(t *testing.T) {
 	}
 }
 
+func TestMarkdownPreviewFindExcerptTracksOccurrence(t *testing.T) {
+	var st markdownPreviewFind
+	st.match("第一处 ÄLLY 中间，第二处 Älly 结尾", "älly", 0)
+	before, found, after := st.findExcerpt(0)
+	if before != "第一处 " || found != "ÄLLY" || !strings.HasPrefix(after, " 中间") {
+		t.Fatalf("first excerpt = %q %q %q", before, found, after)
+	}
+	before, found, after = st.findExcerpt(1)
+	if !strings.HasSuffix(before, "第二处 ") || found != "Älly" || after != " 结尾" {
+		t.Fatalf("second excerpt = %q %q %q", before, found, after)
+	}
+	st.match("no match", "älly", 0)
+	if _, found, _ := st.findExcerpt(0); found != "" {
+		t.Fatalf("unexpected excerpt: %q", found)
+	}
+}
+
 func TestMarkdownPreviewFindIsolatedAcrossFileTabs(t *testing.T) {
 	root := t.TempDir()
 	conv := &conversation{ID: "markdown-find", Workspace: root}

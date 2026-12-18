@@ -79,9 +79,6 @@ func (a *desktop) headerBar() {
 
 		ui.Row().Key("header-rail").Label(locales.Text("标题栏侧栏区")).Style(style.Width(leading), style.NoShrink(true), style.Height(style.Fill), style.Padding(0, 0, 0, logoInset), style.Align(style.Center)).Children(func() {
 			logoWidth := float32(64)
-			if bar.Left > 0 && !a.prefs.TopNavigation {
-				logoWidth = leading
-			}
 			if a.prefs.TopNavigation {
 				logoWidth = 45
 			}
@@ -107,6 +104,13 @@ func (a *desktop) headerBar() {
 			wordmark.OnClick(func() {
 				a.changePage("chat")
 			})
+			if a.prefs.RailExpanded && !a.prefs.TopNavigation && a.version != "" {
+				ui.ButtonBase().Key("header-version").Label(a.version).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Justify(style.Start), style.Cursor(style.CursorPointer)).OnClick(func() {
+					c.OpenURL("https://github.com/Bronya0/ally-agent")
+				}).Children(func() {
+					ui.Text(a.version).Style(style.MinWidth(0), style.Grow(1), style.SingleLine(true), style.FontSize(fsTiny), style.TextColor(a.secondaryInk())).TooltipTruncated()
+				})
+			}
 			if a.prefs.TopNavigation {
 				a.topNavigationMenu()
 			}

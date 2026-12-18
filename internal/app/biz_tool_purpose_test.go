@@ -93,7 +93,7 @@ func TestPurposeMetadataCannotBlockExecution(t *testing.T) {
 	}
 }
 
-func TestPurposePreservesMCPBusinessArgumentsAndDedup(t *testing.T) {
+func TestPurposePreservesMCPBusinessArguments(t *testing.T) {
 	schema := map[string]any{"type": "object", "properties": map[string]any{"purpose": map[string]any{"type": "string"}, "value": map[string]any{"type": "string"}}, "required": []string{"purpose"}, "additionalProperties": false}
 	tools := withToolPurposes([]openai.Tool{rawFunctionTool("mcp__s__t", "", schema)})
 	ctx := withBuiltinToolAvailability(context.Background(), tools)
@@ -106,19 +106,12 @@ func TestPurposePreservesMCPBusinessArgumentsAndDedup(t *testing.T) {
 	if json.Unmarshal(stripped, &object) != nil || object["purpose"] != "server-owned" || object["value"] != "<raw>" || object["_purpose"] != "" {
 		t.Fatalf("business parameters altered: %s", stripped)
 	}
-	calls := []openai.ToolCall{newToolCall("mcp__s__t", args), newToolCall("mcp__s__t", strings.Replace(args, "说明调用目的", "另一个说明", 1))}
-	if got := detectToolBatchConflicts(ConfigState{}, calls, toolPurposeFields(ctx)); toolErrorCode(got[1]) != "E_DUPLICATE_TOOL_CALL" {
-		t.Fatalf("presentation changed semantic identity: %v", got)
-	}
 	// Without an injected contract, server-owned fields remain untouched.
 	unchanged := prepareToolPurpose(context.Background(), "mcp__s__t", []byte(args))
 	if string(unchanged) != args {
 		t.Fatal("legacy MCP arguments changed")
 	}
-	builtins := []openai.ToolCall{newToolCall("calculate", `{"expression":"1+1","purpose":"一次计算"}`), newToolCall("calculate", `{"expression":"1+1","purpose":"再次计算"}`)}
-	if got := detectToolBatchConflicts(ConfigState{}, builtins); toolErrorCode(got[1]) != "E_DUPLICATE_TOOL_CALL" {
-		t.Fatal("builtin purpose bypassed dedup")
-	}
+
 }
 
 func TestPurposeAccountingAndCompositeMCPContract(t *testing.T) {
@@ -157,8 +150,6 @@ func TestFetchPurposePreservesRawJSONBody(t *testing.T) {
 	}{
 		{"native", `"json":` + body, 0},
 		{"unknown-key", `"ignored":true,"json":` + body, 1},
-		{"repaired-headers", `"headers":"{\"X-Test\":\"ok\"}","json":` + body, 1},
-		{"repaired-body", fmt.Sprintf(`"json":%q`, body), 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newIsolatedTestApp(t)

@@ -533,25 +533,3 @@ func mcpExecEventMeta(function, arguments string) map[string]any {
 	}
 	return map[string]any{"mcpServer": server, "mcpTool": tool}
 }
-
-// Compare the actual MCP operation. Preserve exact numbers and nested
-// arguments, including any field named purpose.
-func mcpExecDedupKey(arguments string) (string, bool) {
-	var request struct {
-		Name      string
-		Arguments map[string]any
-	}
-	if !json.Valid([]byte(arguments)) {
-		return "", false
-	}
-	decoder := json.NewDecoder(strings.NewReader(arguments))
-	decoder.UseNumber()
-	if decoder.Decode(&request) != nil || request.Arguments == nil {
-		return "", false
-	}
-	if _, _, ok := SplitMcpToolID(request.Name); !ok {
-		return "", false
-	}
-	key, err := json.Marshal(request)
-	return mcpExecName + "\x00" + string(key), err == nil
-}

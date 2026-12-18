@@ -9,9 +9,8 @@ package app
 
 // Section 11: Tool batch policy (was batch_policy.go); Section 10: Edit batch plan
 // (was file_edit_plan.go)
-// App-owned tool-batch conflict detection: same-path mutation barriers, the
-// ask/suggest exclusive-barrier rule, and
-// semantic dedup of equivalent tool calls.
+// App-owned tool-batch conflict detection: same-path mutation barriers and the
+// ask/suggest exclusive-barrier rule.
 //
 // planLocalEditBatch 把一个 edit 调用摊成多少次写入、每个写入
 // 落在哪条路径（localMutationTarget）——冲突检测与真正落盘用的是同一份计划。
@@ -74,7 +73,7 @@ func detectWriteBatchConflicts(cfg ConfigState, calls []openai.ToolCall) map[int
 	for _, refs := range groups {
 		// Refs are appended in tool-call index order, so refs[0] is the
 		// earliest mutation for this path. It executes; later same-path calls
-		// are skipped and reported, mirroring E_DUPLICATE_TOOL_CALL: the model
+		// are skipped and reported: the model
 		// sees which call won and re-sends the skipped change in a later
 		// response once it knows the path's new state.
 		for _, ref := range refs[1:] {
@@ -84,10 +83,8 @@ func detectWriteBatchConflicts(cfg ConfigState, calls []openai.ToolCall) map[int
 	return conflicts
 }
 
-// Batch planning and reporting see the original arguments, not the executor's
-// repaired copy. Use execution's exact top-level names even for incomplete
-// conflict probes, but on a type mismatch use its repairs and schema gate.
-// Start the retry fresh: Unmarshal may have populated part of dst on error.
+// Batch planning uses execution's exact top-level names, even for incomplete
+// conflict probes. Arguments with invalid Go types do not describe a write.
 func decodeBatchArguments[T any](name, arguments string, dst *T) bool {
 	raw := []byte(arguments)
 	if schema, ok := toolshared.BuiltinSchema(name); ok {
@@ -110,13 +107,7 @@ func decodeBatchArguments[T any](name, arguments string, dst *T) bool {
 			}
 		}
 	}
-	if json.Unmarshal(raw, dst) == nil {
-		return true
-	}
-	var zero T
-	*dst = zero
-	err, _ := decodeToolArguments(name, raw, dst)
-	return err == nil
+	return json.Unmarshal(raw, dst) == nil
 }
 
 // planBatchWriteSource reports whether a plan call would change the plan. It
@@ -132,7 +123,7 @@ func planBatchWriteSource(arguments string) bool {
 	return err == nil && action != planActionRead
 }
 
-func detectToolBatchConflicts(cfg ConfigState, calls []openai.ToolCall, purposeFields ...map[string]string) map[int]error {
+func detectToolBatchConflicts(cfg ConfigState, calls []openai.ToolCall) map[int]error {
 	conflicts := detectWriteBatchConflicts(cfg, calls)
 	if len(calls) <= 1 {
 		return conflicts
@@ -200,86 +191,7 @@ func detectToolBatchConflicts(cfg ConfigState, calls []openai.ToolCall, purposeF
 		}
 		conflicts[i] = codedToolError("E_MICROCOMPACT_BATCH_CONFLICT", fmt.Errorf("one response carries one microcompact; toolCallIndex %d already clears this batch's spent results. This call was skipped — send every id in that one call instead", firstMicrocompact))
 	}
-	// Deduplicate calls with semantically identical arguments within the same batch.
-	// Models occasionally emit two or more tool calls that mean the same thing but
-	// differ in JSON serialization: field order ({"url":"X","method":"GET"} vs
-	// {"method":"GET","url":"X"}), whitespace ({"url": "X"} vs {"url":"X"}), or
-	// default-value fields ({"url":"X"} vs {"url":"X","method":"GET"} when GET is
-	// the default). Running them again wastes resources, races on side effects,
-	// and complicates the model's own reasoning. Keep the first occurrence; reject
-	// the rest with E_DUPLICATE_TOOL_CALL so the model can see the dedup happened
-	// and stop retrying.
-	//
-	// The dedup key normalizes the arguments by parsing the JSON (when parseable)
-	// and reserializing with sorted keys and no extra whitespace. This catches
-	// field-order and whitespace differences for free. Default-value normalization
-	// is intentionally NOT done here because it would require per-tool knowledge
-	// and could mask legitimately different intents; the UI is responsible for
-	// making any remaining differences visible.
-	seen := map[string]int{}
-	for i, call := range calls {
-		if _, conflict := conflicts[i]; conflict {
-			continue
-		}
-		args := call.Function.Arguments
-		field := ""
-		if toolshared.IsBuiltinTool(normalizeToolName(call.Function.Name)) {
-			field = "purpose"
-		}
-		if len(purposeFields) > 0 {
-			if injected := purposeFields[0][normalizeToolName(call.Function.Name)]; injected != "" {
-				field = injected
-			}
-		}
-		if field != "" {
-			var object map[string]json.RawMessage
-			if json.Unmarshal([]byte(args), &object) == nil && object != nil {
-				delete(object, field)
-				encoded, _ := json.Marshal(object)
-				args = string(encoded)
-			}
-		}
-		key := normalizeToolName(call.Function.Name) + "\x00" + normalizeToolArgsForDedup(args)
-		if normalizeToolName(call.Function.Name) == mcpExecName {
-			if targetKey, ok := mcpExecDedupKey(args); ok {
-				key = targetKey
-			}
-		}
-		first, ok := seen[key]
-		if !ok {
-			seen[key] = i
-			continue
-		}
-		conflicts[i] = codedToolError("E_DUPLICATE_TOOL_CALL", fmt.Errorf("this tool call is a semantic duplicate of toolCallIndex %d in the same batch (same function and equivalent arguments after JSON normalization) and was skipped; reuse that result instead of re-running the identical call", first))
-	}
 	return conflicts
-}
-
-// normalizeToolArgsForDedup returns a canonical form of a tool-call arguments
-// JSON string used only for deduplication. It parses the JSON and reserializes
-// it with sorted keys and no extra whitespace, so that field-order differences
-// and whitespace differences are treated as identical. If the input is not
-// valid JSON, the raw string is returned unchanged so non-JSON or malformed
-// arguments still dedup on exact bytes.
-func normalizeToolArgsForDedup(args string) string {
-	trimmed := strings.TrimSpace(args)
-	if trimmed == "" {
-		return ""
-	}
-	if !json.Valid([]byte(trimmed)) {
-		return trimmed
-	}
-	var parsed any
-	decoder := json.NewDecoder(strings.NewReader(trimmed))
-	decoder.UseNumber()
-	if err := decoder.Decode(&parsed); err != nil {
-		return trimmed
-	}
-	canonical, err := json.Marshal(parsed)
-	if err != nil {
-		return trimmed
-	}
-	return string(canonical)
 }
 
 type fileMutationTarget struct{ key, display string }

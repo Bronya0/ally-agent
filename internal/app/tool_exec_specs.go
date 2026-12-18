@@ -70,7 +70,7 @@ func execEdit(a *App, call toolCall) (any, []string, error) {
 	if err != nil {
 		return res, warnings, err
 	}
-	var data any = attachValidation(res, a.validateChangedFilesForCall(call.ctx, call.cfg, []string{req.Path}))
+	var data any = attachValidation(res, a.validateChangedFiles(call.ctx, call.cfg, []string{req.Path}))
 	a.invalidateWorkspaceMapCache(call.cfg)
 	a.invalidateGitStatus(call.cfg.Workspace)
 	return data, warnings, nil
@@ -93,7 +93,7 @@ func execCreate(a *App, call toolCall) (any, []string, error) {
 	if err != nil {
 		return data, warnings, err
 	}
-	data = attachValidation(data, a.validateChangedFilesForCall(call.ctx, call.cfg, []string{req.Path}))
+	data = attachValidation(data, a.validateChangedFiles(call.ctx, call.cfg, []string{req.Path}))
 	a.invalidateWorkspaceMapCache(call.cfg)
 	a.invalidateGitStatus(call.cfg.Workspace)
 	return data, warnings, nil
@@ -242,10 +242,8 @@ func execFetch(a *App, call toolCall) (any, []string, error) {
 	if err != nil {
 		return nil, warnings, err
 	}
-	normalized, repaired := normalizeJSONBodyArg(req.JSON)
-	req.JSON = normalized
-	if repaired {
-		warnings = append(warnings, "参数 json 应为 JSON 对象，却收到了带引号的字符串，已自动修复并照常执行；后续调用请直接传 JSON 对象，不要序列化成字符串。")
+	if string(req.JSON) == "null" {
+		req.JSON = nil
 	}
 	var data any
 	if call.name == "http_request" {

@@ -695,7 +695,6 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 		cut := a.filesF.Cut.Get()
 		return cut != nil && cut.path == path && a.current() != nil && a.current().Workspace == cut.root
 	}, s.Opacity(0.5)))
-	uikit.Tooltip(row, path)
 	// The arrow keeps the muted ink of every other row: the chosen row is
 	// only tinted, so there is no accent for the accent text to sit on.
 	arrowInk := s.Palette.TextMuted
@@ -723,7 +722,7 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 		} else {
 			ui.Box().Style(s.Width(t.Space(4)), s.Height(t.Space(4)), s.NoShrink(true))
 		}
-		text := ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.TextColor(ink))
+		text := ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.TextColor(ink)).TooltipTruncated()
 		if hidden {
 			text.Style(s.Opacity(0.55))
 		}
@@ -769,7 +768,7 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 		m.Item(locales.Text("重命名")).OnClick(func() {
 			a.openRenamePrompt(path)
 		})
-		m.Item(locales.Text("删除")).OnClick(func() {
+		m.Item(locales.Text("删除")).Danger().OnClick(func() {
 			a.deleteFileEntry(entry)
 		})
 		if entry.Dir {
@@ -1700,7 +1699,7 @@ func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile,
 		// Paint the text color explicitly before and after selection so the
 		// color transition never animates from an unset (transparent) value.
 		rowEl.Style(s.TextColor(s.Palette.Text), s.When(func() bool { return !row.Selected() }, s.Hover(s.Background(s.Palette.SurfaceHover))), uikit.ColorTransition())
-		ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).TooltipTruncated()
 		ui.Text(node.status).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 		if node.index >= 0 {
 			file := files[node.index]

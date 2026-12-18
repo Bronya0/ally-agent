@@ -36,21 +36,15 @@ func (a *App) executeToolBatch(ctx context.Context, cfg ConfigState, calls []ope
 	publish func(int, openai.ToolCall, toolResult, int64),
 ) {
 	sem := make(chan struct{}, clampToolConcurrency(cfg.ToolConcurrency))
-	budget := &batchValidationBudget{remaining: autoValidationTimeout}
 	results := make([]toolResult, len(calls))
 	durations := make([]int64, len(calls))
-	published := make([]bool, len(calls))
 	var wg sync.WaitGroup
 	for index := range calls {
 		wg.Add(1)
 		go func(index int) {
 			defer wg.Done()
-			// Calls without local write validation retain immediate UI updates.
 			defer func() {
-				if !results[index].OK || len(localMutationPathsForValidation(calls[index])) == 0 {
-					publish(index, calls[index], results[index], durations[index])
-					published[index] = true
-				}
+				publish(index, calls[index], results[index], durations[index])
 			}()
 			if err := conflicts[index]; err != nil {
 				results[index] = toolErrorResult(err)
@@ -68,29 +62,9 @@ func (a *App) executeToolBatch(ctx context.Context, cfg ConfigState, calls []ope
 				return
 			}
 			started := time.Now()
-			// Validate successful local writes together after all peers finish;
-			// validators must never race another write in the same batch.
-			callCtx := context.WithValue(ctx, batchValidationPathsContextKey{}, []string{})
-			results[index] = execute(callCtx, index, calls[index])
+			results[index] = execute(ctx, index, calls[index])
 			durations[index] = time.Since(started).Milliseconds()
 		}(index)
 	}
 	wg.Wait()
-	skip := make(map[int]bool, len(calls))
-	for index := range calls {
-		skip[index] = !results[index].OK
-	}
-	roots, _ := workspaceRoots(cfg)
-	validationPlan := planBatchValidation(roots, calls, skip)
-	for index := range calls {
-		if paths := validationPlan[index]; len(paths) > 0 {
-			started := time.Now()
-			checkCtx := context.WithValue(ctx, batchValidationBudgetContextKey{}, budget)
-			results[index].Data = attachValidation(results[index].Data, a.validateChangedFilesForCall(checkCtx, cfg, paths))
-			durations[index] += time.Since(started).Milliseconds()
-		}
-		if !published[index] {
-			publish(index, calls[index], results[index], durations[index])
-		}
-	}
 }

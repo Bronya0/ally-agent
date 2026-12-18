@@ -139,10 +139,10 @@ func TestMcpRefreshMarksOnlyTerminatedTransportsFailed(t *testing.T) {
 	}
 }
 
-func TestMcpExecParallelTargetsAndDedup(t *testing.T) {
+func TestMcpExecParallelTargets(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	entered := make(chan string, 3)
+	entered := make(chan string, 4)
 	release := make(chan struct{})
 	var calls atomic.Int32
 	c := client.NewClient(mcpRegistryTransport{send: func(ctx context.Context, req transport.JSONRPCRequest) (string, error) {
@@ -163,7 +163,7 @@ func TestMcpExecParallelTargetsAndDedup(t *testing.T) {
 		m.clients[server] = &McpClientHandle{ServerName: server, Status: "connected", Client: c,
 			ToolDefs: []McpDiscoveredTool{{ServerName: server, Name: tool, Schema: map[string]any{"type": "object"}}}}
 	}
-	cfg := ConfigState{ToolConcurrency: 2}
+	cfg := ConfigState{ToolConcurrency: 4}
 	ctx = withBuiltinToolAvailability(ctx, app.buildToolsForConfig(cfg))
 	var batch []openai.ToolCall
 	for _, args := range []string{
@@ -178,13 +178,13 @@ func TestMcpExecParallelTargetsAndDedup(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		conflicts := detectToolBatchConflicts(cfg, batch, toolPurposeFields(ctx))
+		conflicts := detectToolBatchConflicts(cfg, batch)
 		app.executeToolBatch(ctx, cfg, batch, conflicts, func(callCtx context.Context, _ int, call openai.ToolCall) toolResult {
 			return app.executeTool(callCtx, cfg, "", call.Function.Name, []byte(call.Function.Arguments))
 		}, func(i int, _ openai.ToolCall, result toolResult, _ int64) { results[i] = result })
 	}()
 	var started []string
-	for range 2 {
+	for range 4 {
 		select {
 		case name := <-entered:
 			started = append(started, name)
@@ -196,8 +196,7 @@ func TestMcpExecParallelTargetsAndDedup(t *testing.T) {
 	<-done
 	targets := strings.Join(started, "\n")
 	if !strings.Contains(targets, `"name":"c"`) || !strings.Contains(targets, `"name":"b.c"`) ||
-		calls.Load() != 2 || !results[0].OK || !results[1].OK ||
-		results[2].ErrorCode != "E_DUPLICATE_TOOL_CALL" || results[3].ErrorCode != "E_DUPLICATE_TOOL_CALL" {
+		calls.Load() != 4 || !results[0].OK || !results[1].OK || !results[2].OK || !results[3].OK {
 		t.Fatalf("started = %v, results = %+v, calls = %d", started, results, calls.Load())
 	}
 }

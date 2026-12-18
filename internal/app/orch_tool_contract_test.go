@@ -229,46 +229,6 @@ func TestRepairAskArgsClipsDisplayText(t *testing.T) {
 	}
 }
 
-// TestDisplayClippingRunsAfterTypeRepair guards the order inside the gate. A
-// stringified payload is only unwrapped by the type repair, so clipping that runs
-// first sees a string and clips nothing, leaving the gate to reject the call with
-// exactly the error the clipping exists to remove.
-func TestDisplayClippingRunsAfterTypeRepair(t *testing.T) {
-	longItem := strings.Repeat("x", toolshared.MaxSuggestItemChars+2)
-	items, err := json.Marshal(map[string]any{"items": "[\"" + longItem + "\"]"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var suggest struct {
-		Items []string `json:"items"`
-	}
-	if err, _ := decodeToolArguments("suggest", items, &suggest); err != nil {
-		t.Fatalf("a stringified items array must be repaired, got %v", err)
-	}
-	if len(suggest.Items) != 1 || utf8.RuneCountInString(suggest.Items[0]) != toolshared.MaxSuggestItemChars {
-		t.Fatalf("expected one clipped item, got %q", suggest.Items)
-	}
-
-	inner, err := json.Marshal([]any{map[string]any{"question": "q", "options": []any{
-		map[string]any{"label": strings.Repeat("a", toolshared.MaxAskOptionLabelChars+5), "description": "d"},
-		map[string]any{"label": "b", "description": "d2"},
-	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	questions, err := json.Marshal(map[string]any{"questions": string(inner)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ask AskRequest
-	if err, _ := decodeToolArguments("ask", questions, &ask); err != nil {
-		t.Fatalf("a stringified questions array must be repaired, got %v", err)
-	}
-	if n := utf8.RuneCountInString(ask.Questions[0].Options[0].Label); n != toolshared.MaxAskOptionLabelChars {
-		t.Fatalf("expected the label clipped to %d runes, got %d", toolshared.MaxAskOptionLabelChars, n)
-	}
-}
-
 // TestRenderHTMLRejectsBlankAndOversizedTitle closes the other two schema
 // promises the runtime ignored: a blank snippet rendered an empty card, and an
 // over-long title reached the UI unfiltered.

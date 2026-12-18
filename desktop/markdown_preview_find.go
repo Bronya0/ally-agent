@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
@@ -17,13 +19,16 @@ import (
 const markdownFindAnchor = "ally-preview-find"
 
 type markdownFindBlock struct {
-	index int
-	text  string // folded visible text, not its Markdown delimiters or link target
+	index  int
+	text   string // visible text, not its Markdown delimiters or link target
+	folded string
 }
 
 type markdownFindHit struct {
-	block int
-	end   int // cumulative match count; multiple occurrences can share a block
+	block  int
+	text   string
+	folded string
+	end    int // cumulative match count; multiple occurrences can share a block
 }
 
 type markdownPreviewFind struct {
@@ -123,7 +128,7 @@ func (st *markdownPreviewFind) match(source, query string, ext parser.Extensions
 		st.blocks = make([]markdownFindBlock, 0)
 		for i := 1; i < doc.Len(); i++ {
 			if text := markdownFindText(doc, i); text != "" {
-				st.blocks = append(st.blocks, markdownFindBlock{i, strings.ToLower(text)})
+				st.blocks = append(st.blocks, markdownFindBlock{i, text, strings.ToLower(text)})
 			}
 		}
 	}
@@ -132,11 +137,86 @@ func (st *markdownPreviewFind) match(source, query string, ext parser.Extensions
 	}
 	st.needle, st.hits, st.total = q, st.hits[:0], 0
 	for _, b := range st.blocks {
-		if n := strings.Count(b.text, q); n > 0 {
+		if n := strings.Count(b.folded, q); n > 0 {
 			st.total += n
-			st.hits = append(st.hits, markdownFindHit{b.index, st.total})
+			st.hits = append(st.hits, markdownFindHit{b.index, b.text, b.folded, st.total})
 		}
 	}
+}
+
+// findExcerpt shows the selected occurrence in context without changing or
+// reparsing the mounted Markdown. Offsets are converted through runes because
+// Unicode case folding can change UTF-8 byte lengths.
+func (st *markdownPreviewFind) findExcerpt(current int) (string, string, string) {
+	if st.total == 0 || st.needle == "" {
+		return "", "", ""
+	}
+	current = min(max(current, 0), st.total-1)
+	j := sort.Search(len(st.hits), func(j int) bool { return st.hits[j].end > current })
+	hit := st.hits[j]
+	previous := 0
+	if j > 0 {
+		previous = st.hits[j-1].end
+	}
+	start := 0
+	for n := previous; n <= current; n++ {
+		pos := strings.Index(hit.folded[start:], st.needle)
+		if pos < 0 {
+			return "", "", ""
+		}
+		start += pos
+		if n < current {
+			start += len(st.needle)
+		}
+	}
+	from := utf8.RuneCountInString(hit.folded[:start])
+	to := from + utf8.RuneCountInString(st.needle)
+	// Find byte boundaries without allocating a rune slice for the whole block.
+	left, matchStart, matchEnd, end, right := -1, -1, -1, -1, -1
+	leftRune, matchEndRune := max(0, from-35), min(to, from+80)
+	for i, n := 0, 0; ; n++ {
+		if n == leftRune {
+			left = i
+		}
+		if n == from {
+			matchStart = i
+		}
+		if n == matchEndRune {
+			matchEnd = i
+		}
+		if n == to {
+			end = i
+		}
+		if n == to+35 || i == len(hit.text) {
+			right = i
+			break
+		}
+		_, size := utf8.DecodeRuneInString(hit.text[i:])
+		i += size
+	}
+	if matchStart < 0 || matchEnd < 0 || end < 0 {
+		return "", "", ""
+	}
+	before, after := hit.text[left:matchStart], hit.text[end:right]
+	if leftRune > 0 {
+		before = "…" + before
+	}
+	if right < len(hit.text) {
+		after += "…"
+	}
+	match := hit.text[matchStart:matchEnd]
+	if matchEndRune < to {
+		match += "…"
+	}
+	oneLine := func(text string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsSpace(r) {
+				return ' '
+			}
+			return r
+		}, text)
+	}
+	return oneLine(before), oneLine(match), oneLine(after)
 }
 
 func (a *desktop) markdownFindBar(st *markdownPreviewFind, file *workspaceFile, root string, group int, view *markdown.ViewElement) {
@@ -193,6 +273,18 @@ func (a *desktop) markdownFindBar(st *markdownPreviewFind, file *workspaceFile, 
 			flat("↑").Label(locales.Text("上一个")).KeepFocus().OnClick(func() { step(-1) })
 			flat("↓").Label(locales.Text("下一个")).KeepFocus().OnClick(func() { step(1) })
 			iconAction("markdown-find-close", locales.Text("关闭"), "close", 22, closeFind)
+		})
+		ui.Dynamic(func() {
+			st.match(source, st.query.Get(), file.MD.Extensions)
+			before, match, after := st.findExcerpt(st.current.Get())
+			if match == "" {
+				return
+			}
+			ui.Spans([]ui.Span{
+				{Text: before},
+				{Text: match, Style: s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.Background))},
+				{Text: after},
+			}).Key("markdown-find-excerpt").Style(s.Width(s.Fill), s.Padding(2, 8, 5, 8), s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
 		})
 	})
 }

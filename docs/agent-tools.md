@@ -111,7 +111,7 @@ return toolResult{OK: true, Data: data, Warnings: argWarnings}
 | 情况 | 处理 |
 |---|---|
 | 未知参数键 | 忽略并进 `Warnings`（报出键名与路径），工具照常执行；缺必填、类型、范围、枚举等仍然失败 |
-| 值被双重编码（`{"files":"[{...}]"}`） | 按字段路径自动修复一次并记 warning（`repairToolArgJSON`、`maxToolArgRepairRounds`）；校验跑在修复后的载荷上 |
+| 值被双重编码（`{"files":"[{...}]"}`） | 返回参数类型错误，由模型按声明的格式重试 |
 | JSON 被流截断（`isIncompleteStreamJSON`） | 明确报 "tool arguments JSON was truncated"，edit 类工具附可操作建议 |
 | 类型 / schema 错 | 失败报错，且**不能**误标成截断（历史上这个混淆让老的 `oldString` 调用看起来像耗尽了 max_tokens） |
 | 参数是截断标记 | `E_TRUNCATED_ARGS` 直接拒绝执行 |
@@ -133,7 +133,7 @@ return toolResult{OK: true, Data: data, Warnings: argWarnings}
 | 关注点 | 收口位置 |
 |---|---|
 | 工作区写串行 | `withFileOpsLock`（`app.go:2369`）；用 defer 解锁，因为 executeTool 会把 panic 转成错误，手写 Unlock 会在那条路径上永久卡死 |
-| 编辑后验证 | `attachValidation` + `validateChangedFilesForCall`（`orch_validation.go:170`）；批次里由 `planBatchValidation`（`orch_validation.go:189`）摊到「最后一次触碰该目录的变更」上，避免每个 edit 都跑一遍 `go vet` / `tsc` |
+| 编辑后验证 | `attachValidation` + `validateChangedFiles`（`orch_validation.go`）；每次成功写入后独立校验，完成后发布该调用结果 |
 | 命令安全围栏 | `checkCommandSafetyAtCwd`（`orch_fence.go:48`）：**唯一入口**，本地命令与后台服务共用；受保护位置是一张表（`protectedLocations`：每项带 `remove` / `scan` 两列，删除守卫只登记深度规则兜不住的目标，搜索守卫没有深度概念、逐个点名一级系统树；远端删除也使用 `protectedLocations`），`isDangerousDeletePath` / `isDangerousSearchRoot` 各取一列，同在 `orch_fence.go` |
 | 密钥/凭据禁读（三平台） | `pathutil.SensitiveReadReason`（`internal/tools/pathutil`）：`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.kube`、`~/.docker/config.json`、`~/.netrc`、`~/.git-credentials`、`~/.npmrc`、`~/.pypirc`、`~/.config/{gcloud,gh,glab-cli}`、平台钥匙串、Ally 自己的 `config/api/mcp/ssh_clusters.json`。读取与命令搜索共用同一份判定：命令围栏（`firstSensitiveReadTarget` + `command.DisclosingPathOperands`，只算「可能把内容交回来」的操作数：`ssh -i KEY`、`chmod 600 KEY`、`ls ~/.ssh` 这类只是用密钥不算读，照常放行；`cat ~/.ssh/id_rsa` 仍拦）、`read`；`memories/` 与 `USER.md` 照旧可读 |
 | 路径保护 | `pathutil`：`CanonicalPath` 统一路径形态；本地、SSH 工具与传输不对 `.git/.svn/.hg` 做特殊限制或跳过 |
@@ -208,11 +208,12 @@ type toolResult struct {                       // infra_result.go:19
 1. **独占工具**：`ask` / `suggest` 必须独占整个响应，否则所有调用均返回相应的独占冲突码，不产生副作用。
 2. **同路径多写**：本地和远端按规范化目标检测，只允许最早的调用执行，其他返回 `E_WRITE_BATCH_CONFLICT`；仍需满足文本匹配、路径与授权契约。
 3. **计划写入**：`steps` / `finish` 每次响应最多一个写操作，其余返回 `E_PLAN_BATCH_CONFLICT`；只读计划调用不算写入。
-4. **重复调用**：JSON 参数规范化后去重，重复调用返回 `E_DUPLICATE_TOOL_CALL` 通知，原始调用的成败仍然有效。
+
+相同参数的独立调用不会通用去重；同路径写冲突仍按上述规则处理。
 
 参数被截断或无法解析的调用由 `executeTool` 单独报错，同伴照常执行。每次调用都保留模型侧结果。
 
-文件写入完成后，`planBatchValidation` 仅合并本批成功写入的校验单元，再串行校验；整批共享 12 秒校验预算，写入不消耗校验预算。同一单元再次修改需要重新校验，不能拿上一次结果证明新内容正确。
+本地 `edit` 和 `create` 成功写入后分别运行已启用的自动校验，每次校验最多 12 秒，完成后立即发布该调用的结果。同批其他调用继续并发执行，整个批次结束后才开始下一轮模型请求。
 
 ## 八、可复用的设计原则
 

@@ -20,7 +20,6 @@ import (
 	"reflect"
 	"runtime/debug"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -2806,7 +2805,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// paused would otherwise be judged against the old list and only take
 		// effect in the next run.
 		toolCfg := a.cfgWithLiveExtraRoots(sessionID, cfg)
-		toolConflicts := detectToolBatchConflicts(toolCfg, toolCalls, toolPurposeFields(ctx))
+		toolConflicts := detectToolBatchConflicts(toolCfg, toolCalls)
 		blackboardNames, toolConflicts := a.reserveBlackboardDelegates(ctx, toolCfg, toolCalls, toolConflicts)
 
 		// emitOutcome pushes a single tool's result/error to the frontend as
@@ -3063,9 +3062,8 @@ func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name 
 
 	args = prepareToolPurpose(ctx, name, args)
 
-	// Lenient decode: unknown argument keys and auto-repaired argument values
-	// are reported once on the successful result envelope instead of failing the
-	// whole call. Missing/invalid required parameters still fail loudly.
+	// Unknown argument keys are reported on successful results; display-only
+	// bounds are clipped. Missing or invalid required parameters still fail.
 	// 每条工具的执行体在 tool_exec_specs.go，登记在这张表里。
 	spec, ok := toolSpecs[name]
 	if !ok || spec.execute == nil {
@@ -3700,155 +3698,6 @@ func collectValidJSONFields(v any) map[string]struct{} {
 	return result
 }
 
-// maxToolArgRepairRounds bounds the auto-repair loop for model-emitted tool
-// arguments. Each round repairs one reported field path; chained mistakes
-// (e.g. "files" emitted as a string whose items also encode "changes" as a
-// string) need one round per layer.
-const maxToolArgRepairRounds = 4
-
-// repairToolArgJSON fixes common model JSON mistakes in tool arguments,
-// guided by the *json.UnmarshalTypeError field path: a field expected to be
-// a JSON array/object was emitted as a quoted JSON string, or a single
-// object was emitted where an array is expected. Only values named by the
-// type error are rewritten, so legitimate string arguments are never touched.
-func repairToolArgJSON(args []byte, typeErr *json.UnmarshalTypeError) ([]byte, bool) {
-	if typeErr == nil || typeErr.Field == "" {
-		return nil, false
-	}
-	// encoding/json reports array indices as numeric path segments
-	// ("files.0.changes"). Drop them: the same encoding mistake usually
-	// repeats across array items, so the repair applies to every element.
-	var path []string
-	for _, seg := range strings.Split(typeErr.Field, ".") {
-		if seg == "" {
-			return nil, false
-		}
-		if _, err := strconv.Atoi(seg); err == nil {
-			continue
-		}
-		path = append(path, seg)
-	}
-	if len(path) == 0 {
-		return nil, false
-	}
-	var root map[string]json.RawMessage
-	if err := json.Unmarshal(args, &root); err != nil {
-		return nil, false
-	}
-	wantSlice := typeErr.Type != nil && typeErr.Type.Kind() == reflect.Slice
-	if !repairJSONFieldAtPath(root, path, wantSlice) {
-		return nil, false
-	}
-	out, err := appendRawJSONObject(make([]byte, 0, len(args)), root)
-	if err != nil {
-		return nil, false
-	}
-	return out, true
-}
-
-// repairHTTPRequestJSONArg unwraps a double-encoded string in the "json"
-// parameter of http_request so the schema validator sees the native JSON value
-// rather than rejecting a string.
-func repairHTTPRequestJSONArg(args []byte) ([]byte, bool) {
-	var root map[string]json.RawMessage
-	if err := json.Unmarshal(args, &root); err != nil {
-		return args, false
-	}
-	raw, ok := root["json"]
-	if !ok {
-		return args, false
-	}
-	fixed, changed := repairJSONLeaf(raw, false)
-	if !changed {
-		return args, false
-	}
-	root["json"] = fixed
-	out, err := appendRawJSONObject(make([]byte, 0, len(args)), root)
-	if err != nil {
-		return args, false
-	}
-	return out, true
-}
-
-// repairJSONFieldAtPath walks the dotted field path through nested objects
-// and arrays of objects (the same field name applies to every element) and
-// repairs the leaf value. Reports whether anything changed.
-func repairJSONFieldAtPath(obj map[string]json.RawMessage, path []string, wantSlice bool) bool {
-	raw, ok := obj[path[0]]
-	if !ok {
-		return false
-	}
-	if len(path) == 1 {
-		fixed, changed := repairJSONLeaf(raw, wantSlice)
-		if changed {
-			obj[path[0]] = fixed
-		}
-		return changed
-	}
-	// Nested object: descend one segment.
-	var nested map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &nested); err == nil {
-		if repairJSONFieldAtPath(nested, path[1:], wantSlice) {
-			if out, err := json.Marshal(nested); err == nil {
-				obj[path[0]] = out
-				return true
-			}
-		}
-		return false
-	}
-	// Array of objects: the remaining path applies to every element.
-	var arr []json.RawMessage
-	if err := json.Unmarshal(raw, &arr); err != nil {
-		return false
-	}
-	changed := false
-	for i, el := range arr {
-		var item map[string]json.RawMessage
-		if json.Unmarshal(el, &item) != nil {
-			continue
-		}
-		if repairJSONFieldAtPath(item, path[1:], wantSlice) {
-			if out, err := json.Marshal(item); err == nil {
-				arr[i] = out
-				changed = true
-			}
-		}
-	}
-	if changed {
-		if out, err := json.Marshal(arr); err == nil {
-			obj[path[0]] = out
-			return true
-		}
-	}
-	return false
-}
-
-// repairJSONLeaf rewrites one value: a quoted string whose content is itself
-// valid JSON array/object text becomes the decoded value (wrapped in an
-// array when a slice is expected), and a bare object becomes a one-element
-// array when a slice is expected.
-func repairJSONLeaf(raw json.RawMessage, wantSlice bool) (json.RawMessage, bool) {
-	trim := bytes.TrimSpace(raw)
-	var s string
-	if err := json.Unmarshal(trim, &s); err == nil {
-		inner := strings.TrimSpace(s)
-		if !strings.HasPrefix(inner, "[") && !strings.HasPrefix(inner, "{") {
-			return raw, false
-		}
-		if !json.Valid([]byte(inner)) {
-			return raw, false
-		}
-		if wantSlice && strings.HasPrefix(inner, "{") {
-			inner = "[" + inner + "]"
-		}
-		return json.RawMessage(inner), true
-	}
-	if wantSlice && bytes.HasPrefix(trim, []byte("{")) {
-		return append(append([]byte("["), trim...), ']'), true
-	}
-	return raw, false
-}
-
 // Sub-agent frontend bindings (GetSubagents, cloneSubagentRun) moved to
 // orch_subagent.go.
 
@@ -3967,34 +3816,10 @@ func decodeToolArguments(name string, args []byte, v any) (error, []string) {
 		cur = filtered
 		sort.Strings(ignored)
 	}
-	// Decode into the target, repairing double-encoded values as needed.
-	var repairedFields []string
-	if name == "fetch" || name == "http_request" {
-		if fixed, ok := repairHTTPRequestJSONArg(cur); ok {
-			cur = fixed
-			repairedFields = append(repairedFields, "json")
-		}
+	if err := json.Unmarshal(cur, v); err != nil {
+		return toolArgDecodeError(name, cur, err), nil
 	}
-	for round := 0; ; round++ {
-		err := json.Unmarshal(cur, v)
-		if err == nil {
-			break
-		}
-		var typeErr *json.UnmarshalTypeError
-		if !errors.As(err, &typeErr) || round >= maxToolArgRepairRounds {
-			return toolArgDecodeError(name, cur, err), nil
-		}
-		fixed, ok := repairToolArgJSON(cur, typeErr)
-		if !ok {
-			return toolArgDecodeError(name, cur, err), nil
-		}
-		cur = fixed
-		repairedFields = append(repairedFields, typeErr.Field)
-	}
-	// Display-only bounds are clamped instead of refused (see
-	// repairDisplayBounds). This runs after the type repair, so a stringified
-	// payload is already an array here, and the re-decode hands the handler the
-	// clipped text the gate is about to approve.
+	// Display-only bounds are clamped instead of refused.
 	if fixed, ok := repairDisplayBounds(name, cur); ok {
 		cur = fixed
 		if err := json.Unmarshal(cur, v); err != nil {
@@ -4002,13 +3827,7 @@ func decodeToolArguments(name string, args []byte, v any) (error, []string) {
 		}
 	}
 	var warnings []string
-	if len(repairedFields) > 0 {
-		warnings = append(warnings, fmt.Sprintf(
-			"参数 %s 的格式有误（应为 JSON 数组/对象，却收到了带引号的字符串），已自动修复并照常执行；后续调用请直接传 JSON 数组或对象，不要序列化成字符串。",
-			strings.Join(repairedFields, ", ")))
-	}
-	// Schema gate: validate the repaired payload so the stringified-array
-	// repair above still lands, and so every keyword the declaration uses
+	// Schema gate: validate the payload so every keyword the declaration uses
 	// (required, ranges, patterns, enum, const) is enforced exactly as written.
 	//
 	// Undeclared keys never reach a handler, so they are collected into one
@@ -4035,8 +3854,7 @@ func decodeToolArguments(name string, args []byte, v any) (error, []string) {
 	}
 	// No declared schema (MCP tools, legacy aliases): keep the tolerant
 	// path. Only top-level extra keys are visible without a schema, which is
-	// why this check reads the target struct's tags. Repair only rewrites
-	// values, never keys, so the original rawMap stays authoritative here.
+	// why this check reads the target struct's tags.
 	validFields := collectValidJSONFields(v)
 	extraFields := make([]string, 0, len(rawMap))
 	for k := range rawMap {

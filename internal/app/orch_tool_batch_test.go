@@ -125,31 +125,15 @@ func TestBatchFailureDoesNotStopQueuedPeers(t *testing.T) {
 	}
 }
 
-func TestBatchDuplicateNoticeDoesNotMaskOriginalOutcome(t *testing.T) {
-	for _, originalFails := range []bool{false, true} {
-		t.Run(fmt.Sprintf("originalFails=%v", originalFails), func(t *testing.T) {
-			calls := []openai.ToolCall{
-				newToolCall("calculate", `{"expression":"1+1"}`),
-				newToolCall("calculate", `{"expression":"1+1"}`),
-				newToolCall("command", `{"command":"true"}`),
-			}
-			conflicts := detectToolBatchConflicts(ConfigState{}, calls)
-			if toolErrorCode(conflicts[1]) != "E_DUPLICATE_TOOL_CALL" {
-				t.Fatalf("expected duplicate: %v", conflicts)
-			}
-			results := make([]toolResult, len(calls))
-			a := &App{}
-			a.executeToolBatch(context.Background(), ConfigState{}, calls, conflicts,
-				func(_ context.Context, i int, _ openai.ToolCall) toolResult {
-					if i == 1 {
-						t.Error("duplicate executed")
-					}
-					return toolResult{OK: !(i == 0 && originalFails)}
-				}, func(i int, _ openai.ToolCall, r toolResult, _ int64) { results[i] = r })
-			if results[0].OK == originalFails || results[1].ErrorCode != "E_DUPLICATE_TOOL_CALL" || !results[2].OK {
-				t.Fatalf("duplicate changed the outcome of its peers: %+v", results)
-			}
-		})
+func TestBatchRunsIdenticalCalls(t *testing.T) {
+	calls := []openai.ToolCall{newToolCall("command", `{"command":"echo hello"}`), newToolCall("command", `{"command":"echo hello"}`)}
+	var count atomic.Int32
+	results := make([]toolResult, len(calls))
+	(&App{}).executeToolBatch(t.Context(), ConfigState{ToolConcurrency: 2}, calls, detectToolBatchConflicts(ConfigState{}, calls),
+		func(context.Context, int, openai.ToolCall) toolResult { count.Add(1); return toolResult{OK: true} },
+		func(i int, _ openai.ToolCall, result toolResult, _ int64) { results[i] = result })
+	if count.Load() != 2 || !results[0].OK || !results[1].OK {
+		t.Fatalf("both calls must run: count=%d results=%+v", count.Load(), results)
 	}
 }
 
@@ -227,6 +211,54 @@ func TestBatchPublishesFileFailureBeforePeerFinishes(t *testing.T) {
 	case <-done:
 	case <-ctx.Done():
 		t.Fatal("peer did not finish")
+	}
+}
+
+func TestBatchPublishesValidatedEditBeforePeerFinishes(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cfg := ConfigState{Workspace: t.TempDir(), ToolConcurrency: 2, AutoValidationJSON: boolPtr(true)}
+	writeToolTestFile(t, cfg.Workspace, "a.json", `{"status":"old"}`)
+	calls := []openai.ToolCall{
+		newToolCall("edit", `{"path":"a.json","changes":[{"oldText":"old","newText":"new"}]}`),
+		newToolCall("remote_run_command", `{}`),
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	published, done := make(chan toolResult, 1), make(chan struct{})
+	a := newIsolatedTestApp(t)
+	go func() {
+		defer close(done)
+		a.executeToolBatch(ctx, cfg, calls, nil, func(ctx context.Context, i int, call openai.ToolCall) toolResult {
+			if i == 1 {
+				close(started)
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+				return toolResult{OK: true}
+			}
+			<-started
+			return a.executeTool(ctx, cfg, "batch", call.Function.Name, []byte(call.Function.Arguments))
+		}, func(i int, _ openai.ToolCall, result toolResult, _ int64) {
+			if i == 0 {
+				published <- result
+			}
+		})
+	}()
+	select {
+	case result := <-published:
+		var edited MultiEditResult
+		if !result.OK || !decodeToolData(result.Data, &edited) || edited.Validation == "" {
+			t.Fatalf("edit must include its validation: %+v", result)
+		}
+	case <-ctx.Done():
+		t.Fatal("validated edit waited for its peer")
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("batch did not finish")
 	}
 }
 
@@ -360,70 +392,6 @@ func TestAgentLoopsKeepPeersWhenACallFails(t *testing.T) {
 	}
 }
 
-// The executor accepts common relay encodings of arrays. Planning must see
-// exactly those writes too, without rewriting the call stored for replay.
-func TestBatchRecognizesRepairedWrites(t *testing.T) {
-	cfg := ConfigState{Workspace: t.TempDir()}
-	local := newToolCall("create", `{"path":"a.txt","content":"x"}`)
-	remote := newToolCall("remote_create_file", `{"alias":"dev","path":"/tmp/a.txt","content":"x"}`)
-	for _, tc := range []struct {
-		first, second openai.ToolCall
-		target        any
-	}{
-		{newToolCall("edit", `{"path":"a.txt","changes":{"oldText":"x","newText":"y"}}`), local, &FileTextEdits{}},
-		{newToolCall("delete", `{"paths":"[\"a.txt\"]"}`), local, &DeletePathRequest{}},
-		{newToolCall("remote_delete_path", `{"alias":"dev","paths":"[\"/tmp/a.txt\"]"}`), remote, &RemoteDeletePathRequest{}},
-		{newToolCall("remote_transfer", `{"alias":"dev","action":"download","files":{"localPath":"a.txt","remotePath":"/tmp/a.txt"}}`), local, &RemoteTransferRequest{}},
-	} {
-		t.Run(tc.first.Function.Name, func(t *testing.T) {
-			if err, warnings := decodeToolArguments(tc.first.Function.Name, []byte(tc.first.Function.Arguments), tc.target); err != nil || len(warnings) == 0 {
-				t.Fatalf("expected repairable call, got %v, %v", err, warnings)
-			}
-			conflicts := detectToolBatchConflicts(cfg, []openai.ToolCall{tc.first, tc.second})
-			if len(conflicts) != 1 || toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
-				t.Fatalf("repaired write did not own its target: %v", conflicts)
-			}
-		})
-	}
-	plan := newToolCall("plan", `{"steps":"[\"Read\",\"Test\"]"}`)
-	if result := newIsolatedTestApp(t).executeTool(t.Context(), cfg, "plan-repair", "plan", []byte(plan.Function.Arguments)); !result.OK {
-		t.Fatalf("plan was not repairable: %+v", result)
-	}
-	for _, tc := range []struct {
-		steps string
-		want  string
-	}{
-		{plan.Function.Arguments, "E_PLAN_BATCH_CONFLICT"},
-		{`{"steps":"not an array"}`, ""},
-	} {
-		conflicts := detectToolBatchConflicts(cfg, []openai.ToolCall{newToolCall("plan", tc.steps), newToolCall("plan", `{"finish":"Read"}`)})
-		if code := toolErrorCode(conflicts[1]); code != tc.want {
-			t.Fatalf("plan %s: unexpected conflicts %v", tc.steps, conflicts)
-		}
-	}
-}
-
-func TestBatchTracksRepairedEditAfterExecution(t *testing.T) {
-	cfg := ConfigState{Workspace: t.TempDir(), AutoValidationJSON: boolPtr(true)}
-	a := newIsolatedTestApp(t)
-	writeToolTestFile(t, cfg.Workspace, "a.json", `{"status":"old"}`)
-	call := newToolCall("edit", `{"path":"a.json","changes":"[{\"oldText\":\"old\",\"newText\":\"new\"}]"}`)
-	var result toolResult
-	a.executeToolBatch(t.Context(), cfg, []openai.ToolCall{call}, nil,
-		func(ctx context.Context, _ int, c openai.ToolCall) toolResult {
-			return a.executeTool(ctx, cfg, "edit-repair", c.Function.Name, []byte(c.Function.Arguments))
-		}, func(_ int, _ openai.ToolCall, r toolResult, _ int64) { result = r })
-	var edited MultiEditResult
-	if !result.OK || !decodeToolData(result.Data, &edited) || edited.Validation == "" {
-		t.Errorf("repaired edit must report the batch validation: %+v", result)
-	}
-	var reads, edits []string
-	trackFileFromToolResult(call.Function.Name, call.Function.Arguments, &result, &reads, &edits, map[string]bool{}, map[string]bool{})
-	if !reflect.DeepEqual(edits, []string{"a.json"}) {
-		t.Errorf("edited file missing from subagent report: %v", edits)
-	}
-}
-
 func TestBatchUsesDeclaredMutationPaths(t *testing.T) {
 	cfg := ConfigState{Workspace: t.TempDir()}
 	first := newToolCall("create", `{"path":"actual.txt","Path":"ignored.txt","content":"x"}`)
@@ -437,9 +405,6 @@ func TestBatchUsesDeclaredMutationPaths(t *testing.T) {
 	conflicts := detectToolBatchConflicts(cfg, calls)
 	if len(conflicts) != 1 || toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
 		t.Errorf("only the declared path must conflict: %v", conflicts)
-	}
-	if paths := localMutationPathsForValidation(first); !reflect.DeepEqual(paths, []string{"actual.txt"}) {
-		t.Errorf("validation uses undeclared path: %v", paths)
 	}
 	var reads, edits []string
 	trackFileFromToolResult(first.Function.Name, first.Function.Arguments, &toolResult{OK: true},

@@ -226,24 +226,6 @@ exports.flattenDiagnosticMessageText = text => text;
 	}
 }
 
-func TestValidationBudgetDoesNotCancelWrites(t *testing.T) {
-	t.Parallel()
-	root := validationSandbox(t)
-	a := newIsolatedTestApp(t)
-	enabled := true
-	cfg := ConfigState{Workspace: root, AutoValidationJSON: &enabled}
-	call := openai.ToolCall{Function: openai.FunctionCall{Name: "create", Arguments: `{"path":"bad.json","content":"{","overwrite":false}`}}
-	ctx := context.WithValue(context.Background(), batchValidationBudgetContextKey{}, &batchValidationBudget{})
-	r := a.executeTool(ctx, cfg, "", call.Function.Name, []byte(call.Function.Arguments))
-	if !r.OK {
-		t.Fatalf("write canceled by check deadline: %+v", r)
-	}
-	edit, ok := r.Data.(EditResult)
-	if !ok || !strings.Contains(edit.Validation, "超时") {
-		t.Fatalf("expected skipped check: %+v", r)
-	}
-}
-
 func TestValidationIgnoresOnlyGeneratedPathsInsideWorkspace(t *testing.T) {
 	t.Parallel()
 	base := validationSandbox(t)

@@ -718,24 +718,6 @@ func TestMicrocompactClearsTheIDsItGotRight(t *testing.T) {
 	assertToolPairing(t, got)
 }
 
-// A batch where nothing matches still leaves the history byte-identical.
-// The executor repairs a stringified trims array and queues the call, so the
-// apply pass has to read it with the same decoder — otherwise the receipt says
-// "nothing to clear" right behind a queued result.
-func TestMicrocompactAppliesAStringifiedTrimList(t *testing.T) {
-	messages, calls := microcompactHistory(microcompactQuota)
-	calls[0].Function.Arguments = `{"trims":"[{\"id\":\"r1\",\"reason\":\"not needed\"}]"}`
-	messages[len(messages)-2].ToolCalls = []openai.ToolCall{calls[0]}
-	got, applied := (&App{}).applyMicrocompact(messages, calls)
-	if len(applied.trimmed) != 1 || applied.trimmed[0].ID != "call_0" {
-		t.Fatalf("a repaired trim list must still clear: %+v", applied)
-	}
-	if receipt := lastToolContent(got); !strings.Contains(receipt, "cleared=1") {
-		t.Fatalf("unexpected receipt: %q", receipt)
-	}
-	assertToolPairing(t, got)
-}
-
 func TestMicrocompactAllUnknownIDsLeaveHistoryUntouched(t *testing.T) {
 	messages, calls := microcompactHistory(microcompactQuota, "call_nope", "call_nada")
 	before := append([]openai.ChatCompletionMessage(nil), messages...)

@@ -487,14 +487,26 @@ func diffColors(t *ui.Theme, changed, removed bool) (s.Color, s.Color) {
 }
 
 func diffLineLayout(text string, changed bool, number int, numberWidth float32, noWrap bool, ink ...s.Color) {
+	diffLineLayoutTone(text, changed, number, numberWidth, noWrap, false, ink...)
+}
+
+func editDiffLineLayout(text string, changed bool, number int, numberWidth float32, noWrap bool, ink ...s.Color) {
+	diffLineLayoutTone(text, changed, number, numberWidth, noWrap, true, ink...)
+}
+
+func diffLineLayoutTone(text string, changed bool, number int, numberWidth float32, noWrap, soften bool, ink ...s.Color) {
 	marker, body := " ", text
 	if text != "" && (text[0] == '+' || text[0] == '-' || text[0] == ' ') {
 		marker, body = text[:1], text[1:]
 	}
-	diffLineWithMarkers(marker, body, changed, number, numberWidth, noWrap, ink...)
+	diffLineWithMarkersTone(marker, body, changed, number, numberWidth, noWrap, soften, ink...)
 }
 
 func diffLineWithMarkers(marker, body string, changed bool, number int, numberWidth float32, noWrap bool, ink ...s.Color) {
+	diffLineWithMarkersTone(marker, body, changed, number, numberWidth, noWrap, false, ink...)
+}
+
+func diffLineWithMarkersTone(marker, body string, changed bool, number int, numberWidth float32, noWrap, soften bool, ink ...s.Color) {
 	c := ui.Current()
 	if body == "" {
 		body = " "
@@ -515,9 +527,13 @@ func diffLineWithMarkers(marker, body string, changed bool, number int, numberWi
 		row.Children(func() {
 			ui.Text(marker).Style(s.Width(diffMarkerWidth*float32(len(marker))), s.NoShrink(true), s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(color)).Unselectable()
 			ui.Text(label).Style(s.Width(numberWidth), s.NoShrink(true), s.TextAlign(s.End), s.Font(monoFamily), s.FontSize(fsSmall), s.FixedLineHeight(diffLineHeight), s.TextColor(uikit.SecondaryInk(ink))).Unselectable()
-			textStyle := s.Of(s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(color), s.Grow(1), s.MinWidth(0))
+			bodyColor := color
+			if soften {
+				bodyColor = color.Mix(theme.Background, 0.08)
+			}
+			textStyle := s.Of(s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(bodyColor), s.Grow(1), s.MinWidth(0))
 			if noWrap {
-				textStyle = s.Of(s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(color), s.NoShrink(true), s.NoWrap(true))
+				textStyle = s.Of(s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(bodyColor), s.NoShrink(true), s.NoWrap(true))
 			}
 			ui.Text(body).Style(textStyle).Selectable()
 		})

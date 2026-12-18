@@ -171,6 +171,7 @@ type desktop struct {
 	tasksF                        tasksForm
 	pluginsF                      pluginsForm
 	versionLabel                  string
+	version                       string
 	upd                           updateUI
 	filesF                        fileUI
 	statsChart                    statsBarsData
@@ -369,6 +370,7 @@ func Run() {
 	mygo.App.WhenReady(func() {
 		a.versionLabel = "Ally Native"
 		if v := strings.TrimSpace(mygo.App.Version()); v != "" {
+			a.version = v
 			a.versionLabel = "Ally Native · " + v
 		}
 		if buildTime != "" {

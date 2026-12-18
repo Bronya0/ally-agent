@@ -333,7 +333,7 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 		}
 		messages = append(messages, assistantMessage)
 		purposeFields := toolPurposeFields(ctx)
-		toolConflicts := detectToolBatchConflicts(cfg, assistantMessage.ToolCalls, purposeFields)
+		toolConflicts := detectToolBatchConflicts(cfg, assistantMessage.ToolCalls)
 
 		// Register the batch in call order so every call has a row to update.
 		rowIDs := make([]string, len(assistantMessage.ToolCalls))

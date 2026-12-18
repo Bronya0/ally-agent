@@ -452,7 +452,7 @@ var iconPaths = map[string]string{
 	"folderopen":  `<path d="M3 6h7l2 2h9l-2 11H3zM3 6V4h7l2 2h7v2"/>`,
 	"addfolder":   `<path d="M3 6h7l2 2h9v5M3 6V4h7l2 2h7v2M3 6v13h8m7-5v8m-4-4h8"/>`,
 	"history":     `<path d="M3 5v5h5M3 10a9 9 0 1 1 1 8M12 6v6l4 2"/>`,
-	"plus":        `<path d="M12 4v16M4 12h16"/>`,
+	"plus":        `<path fill="currentColor" stroke="none" d="M11.2 4h1.6v7.2H20v1.6h-7.2V20h-1.6v-7.2H4v-1.6h7.2z"/>`,
 	"home":        `<path d="m4 9 8-6 8 6v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM9 15h6"/>`,
 	"menu":        `<path d="M4 6h16M4 12h16M4 18h16"/>`,
 	"expand":      `<path d="m5 5 7 7-7 7m7-14 7 7-7 7"/>`,
