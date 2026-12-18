@@ -198,7 +198,10 @@ func TestRunChatKeepsMixedReasoningAndContentTogether(t *testing.T) {
 		t.Fatalf("mixed chunk must not emit thinking after its answer: %#v", deltas)
 	}
 	history := a.histories["mixed-session"]
-	last := history[len(history)-1]
+	if n := len(history); n < 2 || !isRunStatusNotice(history[n-1]) {
+		t.Fatal("missing the run completion notice")
+	}
+	last := history[len(history)-2]
 	if last.Content != "answer" || last.ReasoningContent != "tail" {
 		t.Fatalf("mixed chunk lost model history: %+v", last)
 	}

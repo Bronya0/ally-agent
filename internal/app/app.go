@@ -1812,8 +1812,12 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 	if len(inputs) > 0 && outcome.kind == "done" {
 		outcome.kind, outcome.message = "error", "run ended before processing queued messages"
 	}
-	durationMS := time.Since(f.started).Milliseconds()
+	finishedAt := time.Now()
+	durationMS := finishedAt.Sub(f.started).Milliseconds()
 	usage := snapshotRunModelUsage(f.ctx)
+	if outcome.kind == "done" && usage != nil && usage.calls > 0 {
+		messages = append(messages, completedTurnNotice(finishedAt, durationMS, usage))
+	}
 	// History: the final version on success, the checkpoint save otherwise.
 	var historyErr, indexErr error
 	if outcome.kind == "done" || len(sanitizeHistoryMessages(messages)) > 0 {
@@ -1857,7 +1861,7 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 	if cancel != nil {
 		cancel()
 	}
-	a.emitRunEnd(f, outcome, durationMS, usage)
+	a.emitRunEnd(f, outcome, finishedAt, durationMS, usage)
 	// The usage sample belongs to this run: write it now instead of waiting for
 	// a timer to rewrite the day file while nothing new happened.
 	a.stats.flushNow()
@@ -1875,9 +1879,9 @@ func (a *App) syncRunSessionIndex(sessionID string, needed bool) error {
 	return nil
 }
 
-// emitRunEnd sends run:done or run:error with this run's duration and usage.
-func (a *App) emitRunEnd(f runFinish, outcome runOutcome, durationMS int64, usage *modelRunUsageTotals) {
-	payload := make(map[string]any, len(outcome.extra)+6)
+// emitRunEnd sends the terminal event with this run's timing and usage.
+func (a *App) emitRunEnd(f runFinish, outcome runOutcome, finishedAt time.Time, durationMS int64, usage *modelRunUsageTotals) {
+	payload := make(map[string]any, len(outcome.extra)+7)
 	for key, value := range outcome.extra {
 		payload[key] = value
 	}
@@ -1886,6 +1890,7 @@ func (a *App) emitRunEnd(f runFinish, outcome runOutcome, durationMS int64, usag
 	payload["sessionId"] = f.sessionID
 	payload["workspace"] = f.workspace
 	payload["durationMs"] = durationMS
+	payload["completedAt"] = finishedAt.Format(time.RFC3339)
 	if outcome.message != "" {
 		payload["error"] = outcome.message
 	}

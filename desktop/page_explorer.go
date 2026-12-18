@@ -126,9 +126,9 @@ func (a *desktop) editorGroupView(root string, group int) {
 								}
 								a.selectEditorDocument(root, file.Path, group, false)
 							})
-							el = uikit.WorkspaceTabLabelOn(el, label, file.Path,
+							el = uikit.FileTabLabelOn(el, label, file.Path,
 								func() bool { return editorDocumentKey(pane.Active) == documentID },
-								func() bool { return false }, func() bool { return true }, iconImage("close"), func() {
+								iconImage("close"), func() {
 									if !strip.dragActive() {
 										a.closeEditorTab(root, file.Path, group)
 									}
@@ -268,6 +268,10 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 	kind := workspaceFileKindForPath(file.Path)
 	toolbarKey := fmt.Sprintf("file-toolbar-%s-%d-%s", workspaceKey(root), group, editorDocumentKey(file.Path))
 	var contentsSlot ui.Element
+	var find *markdownPreviewFind
+	if markdownFindAvailable(file) {
+		find = a.fileMarkdownFind(root, group, file)
+	}
 	ui.Column().Key(fmt.Sprintf("file-editor-%s-%d", workspaceKey(root), group)).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
 		if kind.hasMediaPlayer() && a.editorGroupIndex(root) == group {
 			a.workspaceMediaShortcuts(file, root, group)
@@ -285,6 +289,12 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 			}
 			if kind == workspaceFileMarkdown && !editorShown(file) && file.PreviewError == "" {
 				contentsSlot = ui.Row().Key(toolbarKey + "-contents").Style(s.NoShrink(true))
+				if find != nil {
+					flat(locales.Text("搜索")).Key(toolbarKey + "-find").OnClick(func() {
+						a.selectEditorDocument(root, file.Path, group, false)
+						a.openMarkdownFind(root, group, file)
+					})
+				}
 			}
 			if kind.hasMarkupToggle() && !file.loadFailed {
 				label := locales.Text("预览")
@@ -353,8 +363,17 @@ func (a *desktop) fileEditor(file *workspaceFile, root string, group int) {
 			return
 		}
 		if !editorShown(file) {
-			if md := a.workspaceFilePreviewView(file, root, group); md != nil && contentsSlot.Valid() {
-				contentsSlot.Children(func() { markdownPreviewContents(md) })
+			var findSlot ui.Element
+			if find != nil {
+				findSlot = ui.Column().Key(toolbarKey+"-find-slot").Style(s.Width(s.Fill), s.NoShrink(true))
+			}
+			if md := a.workspaceFilePreviewView(file, root, group); md != nil {
+				if contentsSlot.Valid() {
+					contentsSlot.Children(func() { markdownPreviewContents(md) })
+				}
+				if findSlot.Valid() {
+					findSlot.Children(func() { a.markdownFindBar(find, file, root, group, md) })
+				}
 			}
 			return
 		}

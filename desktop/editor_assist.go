@@ -517,6 +517,7 @@ func (a *desktop) releaseWorkspaceDocument(root string, file *workspaceFile) {
 				}
 			}
 			group.Tabs = filtered
+			delete(group.markdownFind, editorDocumentKey(file.Path))
 			if editorDocumentKey(group.Active) == editorDocumentKey(file.Path) {
 				group.Active = ""
 				if len(group.Tabs) > 0 {
@@ -565,7 +566,6 @@ func releaseWorkspaceFileValue(file *workspaceFile) {
 	file.PreviewError = ""
 	file.MarkupPreview = false
 	file.MD = nil
-	file.PreviewScroll = nil
 	file.mdSourceBuffer = nil
 	file.mdSourceVersion = 0
 	file.mdSourceText = ""

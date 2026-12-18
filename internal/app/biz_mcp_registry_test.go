@@ -222,8 +222,8 @@ func TestMcpCatalogPreservesRequestPrefix(t *testing.T) {
 		t.Fatal("MCP catalog is not isolated in the automatic context or its external data was not escaped")
 	}
 	saved := a.loadSessionHistoryCopy(req.SessionID)
-	if len(saved) != 2 || saved[0].Content != req.Message || saved[1].Content != answer {
-		t.Fatal("automatic catalog leaked into saved history")
+	if len(saved) != 3 || saved[0].Content != req.Message || saved[1].Content != answer || !isRunStatusNotice(saved[2]) {
+		t.Fatal("saved history should contain only the exchange and its completion notice, not the automatic catalog")
 	}
 	m.mu.Lock()
 	m.clients["srv"].Config.DisabledTools = []string{"lookup-fixture"}
@@ -231,8 +231,9 @@ func TestMcpCatalogPreservesRequestPrefix(t *testing.T) {
 	m.mu.Unlock()
 	req.Message = "second question"
 	next := run(a, cfg, req, handoffTestResult{"second answer", "stop"})
-	if len(next) != 5 || !reflect.DeepEqual(next[:3], initial) || next[3].Content != answer || next[4].Content != req.Message {
-		t.Fatal("a catalog change rewrote the existing prefix or inserted a chat message")
+	if len(next) != 6 || !reflect.DeepEqual(next[:3], initial) || next[3].Content != answer ||
+		next[4].Content != saved[2].Content || next[5].Content != req.Message {
+		t.Fatal("a catalog change rewrote the existing prefix or inserted an unexpected message")
 	}
 	tools := a.buildToolsForSession(req.SessionID, cfg)
 	ctx := withBuiltinToolAvailability(t.Context(), tools)

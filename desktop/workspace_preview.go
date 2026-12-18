@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/google/uuid"
 	xhtml "golang.org/x/net/html"
 )
@@ -103,6 +104,12 @@ func emptyFileEditor() *editor.State {
 func (a *desktop) configureReadingMarkdownOnce(file *workspaceFile) {
 	if file.MD == nil {
 		file.MD = a.readingMarkdownOptions("file-preview:" + file.Path)
+		file.MD.AnchorBlock = func(_ *parser.Document, anchor string) int {
+			if anchor == markdownFindAnchor && file.mdFindJump != 0 {
+				return file.mdFindJump
+			}
+			return -1
+		}
 	}
 	key := fmt.Sprintf("%d/%t/%g/%g", a.prefs.Palette, a.currentPalette().dark, a.config.MessageFontSize, a.config.CodeFontSize)
 	if file.mdThemeKey == key {
@@ -346,11 +353,8 @@ func markdownPreviewSource(file *workspaceFile) string {
 
 // A markdown preview draws in the window: no web view, no HTML round trip, so
 // it keeps the app theme and works where WebView2 is missing.
-func (a *desktop) markdownFilePreviewView(file *workspaceFile, suffix string) *markdown.ViewElement {
-	if file.PreviewScroll == nil {
-		file.PreviewScroll = ui.NewScrollState()
-	}
-	scroll := ui.ScrollView().Key("file-preview-markdown-"+suffix).TrackScroll(file.PreviewScroll).
+func (a *desktop) markdownFilePreviewView(file *workspaceFile, suffix string, position *ui.ScrollState) *markdown.ViewElement {
+	scroll := ui.ScrollView().Key("file-preview-markdown-"+suffix).TrackScroll(position).
 		Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 	source := markdownPreviewSource(file)
 
@@ -978,7 +982,11 @@ func (a *desktop) workspaceFilePreviewView(file *workspaceFile, root string, gro
 	suffix := panePreviewKey(root, group, file)
 	switch workspaceFileKindForPath(file.Path) {
 	case workspaceFileMarkdown:
-		return a.markdownFilePreviewView(file, suffix)
+		var position *ui.ScrollState
+		if tab := a.fileMarkdownFind(root, group, file); tab != nil {
+			position = tab.scroll
+		}
+		return a.markdownFilePreviewView(file, suffix, position)
 	}
 	a.requestWorkspaceFilePreview(file, root, group)
 	key := workspaceFilePreviewKeyFor(root, file)

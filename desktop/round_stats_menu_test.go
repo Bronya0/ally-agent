@@ -3,6 +3,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"ally-dev/locales"
 
@@ -86,4 +87,50 @@ func TestRoundStatsMenuAnswersWithoutAHoveredRow(t *testing.T) {
 	if !tester.HasText(locales.Text("保持代码整洁")) {
 		t.Fatalf("the footer stayed inert: %v", tester.Texts())
 	}
+}
+
+func TestRoundStatsCompletionTimeFromLiveEventAndSavedHistory(t *testing.T) {
+	a, _ := desktopExtraRootsTestApp(t)
+	const timestamp = "2026-12-18T13:24:56+08:00"
+	initial := &conversation{ID: "round-time", Workspace: t.TempDir(), Busy: true, RunID: "r",
+		Messages: []map[string]any{{"role": "user", "content": "question"}, {"role": "assistant", "content": "answer"}}}
+	a.tabs = []*conversation{initial}
+	a.applyEvent("run:done", map[string]any{"runId": "r", "sessionId": initial.ID, "completedAt": timestamp,
+		"durationMs": 1500, "inputTokens": 20, "outputTokens": 120})
+	check := func(conv *conversation, want string) {
+		t.Helper()
+		tt := ui.NewTester(func() {
+			ui.Current().SetTheme(a.theme())
+			a.roundStatsRow(conv, 1, conv.uiState().Round[1], func() bool { return true })
+		}, 720, 100)
+		defer tt.Close()
+		if !tt.HasExactText(want) || !tt.HasExactText("↑20 ↓120") {
+			t.Fatalf("completion time and token counts must appear together: %v", tt.Texts())
+		}
+	}
+	check(initial, "13:24")
+	if err := a.core.SaveSession(snapshot(initial)); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := a.core.LoadSession(initial.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := &conversation{ID: saved.ID, Messages: saved.Messages}
+	restoreRoundStats(restored)
+	check(restored, "13:24")
+
+	oldNative := &conversation{ID: "old-native", Messages: []map[string]any{
+		{"role": "user"},
+		{"role": "assistant", "roundDoneAt": int64(1797571496000), "roundStats": map[string]any{"inputTokens": 20, "outputTokens": 120}},
+	}}
+	restoreRoundStats(oldNative)
+	check(oldNative, time.UnixMilli(1797571496000).Format("15:04"))
+
+	oldWeb := &conversation{ID: "old-web", Messages: []map[string]any{
+		{"role": "user"},
+		{"role": "assistant", "completedAtText": "09:37", "roundDurationText": "1.5s", "runInputTokens": 20, "runOutputTokens": 120},
+	}}
+	restoreRoundStats(oldWeb)
+	check(oldWeb, "09:37")
 }

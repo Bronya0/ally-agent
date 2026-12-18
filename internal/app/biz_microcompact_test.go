@@ -677,8 +677,8 @@ func TestMicrocompactSizeTextKeepsSmallResultsReadable(t *testing.T) {
 		{999950, "1.0M"},
 		{1500000, "1.5M"},
 	} {
-		if got := microcompactSizeText(tc.tokens); got != tc.want {
-			t.Fatalf("microcompactSizeText(%d) = %q, want %q", tc.tokens, got, tc.want)
+		if got := compactTokenCount(tc.tokens); got != tc.want {
+			t.Fatalf("compactTokenCount(%d) = %q, want %q", tc.tokens, got, tc.want)
 		}
 	}
 }

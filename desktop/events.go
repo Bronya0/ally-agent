@@ -464,7 +464,12 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		}
 		idx := lastContentIndex(t.Messages)
 		if idx >= 0 {
+			finishedAt, err := time.Parse(time.RFC3339, str(p, "completedAt"))
+			if err != nil {
+				finishedAt = time.Now()
+			}
 			stat := &roundStat{
+				CompletedAt:     finishedAt.Format(time.RFC3339),
 				DurationMS:      int64(num(p, "durationMs")),
 				ModelDurationMS: int64(num(p, "modelDurationMs")),
 				InputTokens:     int(num(p, "inputTokens")),
@@ -476,8 +481,8 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			ui.Round[idx] = stat
 			ui.roundVersion++
 			if m := t.Messages[idx]; name == "run:done" {
-				m["roundDoneAt"] = time.Now().UnixMilli()
-				m["roundStats"] = map[string]any{"durationMs": stat.DurationMS, "modelDurationMs": stat.ModelDurationMS, "inputTokens": stat.InputTokens, "outputTokens": stat.OutputTokens, "cacheHit": stat.CacheHit, "cacheMiss": stat.CacheMiss}
+				m["roundDoneAt"] = finishedAt.UnixMilli()
+				m["roundStats"] = map[string]any{"completedAt": stat.CompletedAt, "durationMs": stat.DurationMS, "modelDurationMs": stat.ModelDurationMS, "inputTokens": stat.InputTokens, "outputTokens": stat.OutputTokens, "cacheHit": stat.CacheHit, "cacheMiss": stat.CacheMiss}
 			}
 		}
 		a.persist(t)

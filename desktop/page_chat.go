@@ -440,6 +440,12 @@ func (a *desktop) roundStatsRow(t *conversation, i int, stat *roundStat, show fu
 
 		uikit.Tooltip(ui.Text(fmtDur(stat.DurationMS)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), locales.Text("本轮耗时"))
 
+		if completed, err := time.Parse(time.RFC3339, stat.CompletedAt); err == nil {
+			uikit.Tooltip(ui.Text(completed.Format("15:04")).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), stat.CompletedAt)
+		} else if stat.LegacyTime != "" {
+			ui.Text(stat.LegacyTime).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+		}
+
 		if hit := stat.CacheHit + stat.CacheMiss; hit > 0 {
 
 			uikit.Tooltip(ui.Textf("cache %.1f%%", float64(stat.CacheHit)*100/float64(hit)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), fmt.Sprintf("cache hit %d / miss %d", stat.CacheHit, stat.CacheMiss))

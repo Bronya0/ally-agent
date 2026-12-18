@@ -45,8 +45,8 @@ func TestMarkdownPreviewContentsJumpsInsideNarrowPane(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 	bounds, visible := tt.Find("Second section body.")
-	if !visible || bounds.Y < 0 || bounds.Y+bounds.H > 340 || file.PreviewScroll.Y() <= 0 {
-		t.Fatalf("the duplicate anchor did not scroll to its own section: bounds=%+v visible=%t scroll=%v", bounds, visible, file.PreviewScroll.Y())
+	if !visible || bounds.Y < 0 || bounds.Y+bounds.H > 340 || a.fileMarkdownFind(root, 0, file).scroll.Y() <= 0 {
+		t.Fatalf("the duplicate anchor did not scroll to its own section: bounds=%+v visible=%t scroll=%v", bounds, visible, a.fileMarkdownFind(root, 0, file).scroll.Y())
 	}
 	if tt.HasExactText(row) {
 		t.Fatal("outline should close after selecting a heading")
@@ -112,7 +112,7 @@ func TestMarkdownPreviewContentsKeepsLastHeadingInLargeOutline(t *testing.T) {
 	tt.ClickAt(ui.Point{X: menuEntry.Bounds.X + menuEntry.Bounds.W/2, Y: menuEntry.Bounds.Y + menuEntry.Bounds.H/2})
 	tt.Advance(time.Second)
 	b, ok := tt.Find("Body of section 82.")
-	if !ok || b.Y < 0 || b.Y+b.H > 380 || file.PreviewScroll.Y() <= 0 {
+	if !ok || b.Y < 0 || b.Y+b.H > 380 || a.fileMarkdownFind(root, 0, file).scroll.Y() <= 0 {
 		t.Fatalf("last heading did not scroll inside the pane: %+v, found=%t", b, ok)
 	}
 }

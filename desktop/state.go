@@ -241,7 +241,9 @@ func (a *desktop) scheduleGeometryPrefsSave() {
 
 // roundStat mirrors one finished turn's numbers shown in the round footer.
 type roundStat struct {
-	DurationMS int64
+	CompletedAt string // RFC3339, including the time zone at completion
+	LegacyTime  string // HH:mm from the old web UI
+	DurationMS  int64
 	// ModelDurationMS sums provider-call time and excludes local tool execution.
 	ModelDurationMS int64
 	InputTokens     int

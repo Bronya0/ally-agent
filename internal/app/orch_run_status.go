@@ -3,6 +3,8 @@ package app
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -25,6 +27,41 @@ func appendRunStatus(messages []openai.ChatCompletionMessage, step, used int, cf
 	}
 	status += " Plan appropriately and optimize tool use according to the task, for example by retrieving only the output needed. Preserve task quality and obtain necessary evidence; avoid unnecessary context growth."
 	return append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: status})
+}
+
+// An immutable tail notice gives the next request the previous run's
+// timing and usage without rewriting the cached prefix or the visible answer.
+func completedTurnNotice(finishedAt time.Time, durationMS int64, usage *modelRunUsageTotals) openai.ChatCompletionMessage {
+	input := runStatusTokenCount(usage.input)
+	if usage.unknown == usage.calls {
+		input = "unknown"
+	} else if usage.unknown > 0 {
+		input += " (partial)"
+	}
+	cache := "unknown"
+	if usage.hit+usage.miss > 0 {
+		cache = fmt.Sprintf("%s hit / %s miss", runStatusTokenCount(usage.hit), runStatusTokenCount(usage.miss))
+	}
+	text := fmt.Sprintf("Previous run (no reply needed) | completed at %s | elapsed %s | model %s | input %s / output %s tokens | cache %s",
+		finishedAt.Format(runCompletionMinute), runStatusDuration(durationMS), runStatusDuration(usage.modelDuration.Milliseconds()), input, runStatusTokenCount(usage.output), cache)
+	return openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: turnNoticeMarker("run-status") + "snapshot\n" + text}
+}
+
+const runCompletionMinute = "2006-01-02T15:04Z07:00"
+
+func runStatusDuration(ms int64) string {
+	if text := FormatDurationMS(ms); text != "" {
+		return text
+	}
+	return "0s"
+}
+
+func runStatusTokenCount(n int) string {
+	text := compactTokenCount(n)
+	if value, unit, ok := strings.Cut(text, ".0"); ok && (unit == "K" || unit == "M") {
+		text = value + unit
+	}
+	return strings.ToLower(text)
 }
 
 func isRunStatusNotice(message openai.ChatCompletionMessage) bool {

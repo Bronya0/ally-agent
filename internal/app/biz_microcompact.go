@@ -120,22 +120,6 @@ func microcompactClip(text string, limit int) (string, bool) {
 	return strings.TrimSpace(string(runes[:limit-1])) + "…", true
 }
 
-// microcompactSizeText renders a token count the way a person reads one: exact
-// below a thousand, one decimal K or M above. A long session is mostly small
-// results, and rounding every one of them to 0.0K would erase the ranking the
-// hint is built on. A value that would round to 1000.0K is shown as M instead
-// of spilling into a fourth digit.
-func microcompactSizeText(tokens int) string {
-	if tokens < 1000 {
-		return strconv.Itoa(tokens)
-	}
-	k := float64(tokens) / 1000
-	if k >= 999.95 {
-		return fmt.Sprintf("%.1fM", k/1000)
-	}
-	return fmt.Sprintf("%.1fK", k)
-}
-
 // microcompactCost is what one message costs the request, including the call
 // arguments and the reasoning text that estimateMessageBodyTokens deliberately
 // leaves out: collapsing a turn frees exactly those, and a receipt counting
@@ -671,7 +655,7 @@ func formatMicrocompactNotice(candidates []microcompactCandidate, clearable int)
 		if rows == 1 {
 			noun = "row"
 		}
-		fmt.Fprintf(&b, "Turn %d: %d %s, %s\n", turn, rows, noun, microcompactSizeText(sum))
+		fmt.Fprintf(&b, "Turn %d: %d %s, %s\n", turn, rows, noun, compactTokenCount(sum))
 		for _, c := range candidates[i:end] {
 			b.WriteString(microcompactRowLine(c, "  "))
 		}
@@ -690,7 +674,7 @@ func formatMicrocompactNotice(candidates []microcompactCandidate, clearable int)
 // command, the path or the output — only what the model needs to name the
 // result and decide whether clearing it is worth a call.
 func microcompactRowLine(c microcompactCandidate, indent string) string {
-	line := fmt.Sprintf("%s- id=%s tool=%s size=%s", indent, c.id, c.tool, microcompactSizeText(c.tokens))
+	line := fmt.Sprintf("%s- id=%s tool=%s size=%s", indent, c.id, c.tool, compactTokenCount(c.tokens))
 	if c.purpose != "" {
 		line += " purpose=" + c.purpose
 	}

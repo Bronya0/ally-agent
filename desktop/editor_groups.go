@@ -46,6 +46,7 @@ func (a *desktop) beginEditorOpen(root string, group int) *editorOpenIntent {
 }
 
 type editorGroupState struct {
+	markdownFind      map[string]*markdownPreviewFind // keyed by each tab in this pane
 	selectionRevision uint64
 	// A pane can remount, but a retired pane's ID is never reused.
 	strip         tabStrip
@@ -945,7 +946,9 @@ func (a *desktop) dockEditorTabToEdge(root string, source int, path string, dire
 		pane.Active = pane.Tabs[0]
 	}
 	newGroup := addEditorGroup(state)
-	state.Groups[newGroup] = &editorGroupState{Tabs: []string{file.Path}, Active: file.Path}
+	target := &editorGroupState{Tabs: []string{file.Path}, Active: file.Path}
+	moveMarkdownFind(pane, target, file.Path, false)
+	state.Groups[newGroup] = target
 	node := &editorLayoutNode{ID: nextEditorLayoutID(state), Direction: direction, SplitSize: 480}
 	fileLeaf := &editorLayoutNode{Group: newGroup}
 	if direction == splitLeft || direction == splitUp {
@@ -990,6 +993,7 @@ func (a *desktop) mergeEditorTabIntoGroup(root string, source, target int, path 
 		}
 	}
 	sourcePane.Tabs = filtered
+	moveMarkdownFind(sourcePane, targetPane, path, alreadyOpen)
 	if editorDocumentKey(sourcePane.Active) == editorDocumentKey(path) {
 		sourcePane.Active = ""
 		if len(sourcePane.Tabs) > 0 {
@@ -1188,6 +1192,7 @@ func (a *desktop) closeEditorTab(root, path string, group int) {
 			}
 		}
 		g.Tabs = filtered
+		delete(g.markdownFind, editorDocumentKey(path))
 		if editorDocumentKey(g.Active) == editorDocumentKey(path) {
 			g.Active = ""
 			if len(g.Tabs) > 0 {

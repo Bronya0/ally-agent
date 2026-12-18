@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -61,7 +62,7 @@ func TestSubagentPeriodicStatusSurvivesOverflow(t *testing.T) {
 	}
 }
 
-func TestMainRunReportsUsageOutsideModelHistory(t *testing.T) {
+func TestMainRunSendsCompletedAtWithUsageOnNextRequest(t *testing.T) {
 	const usageChunk = `data: {"choices":[],"usage":{"prompt_tokens":12000,"completion_tokens":500,"prompt_tokens_details":{"cached_tokens":9000}}}` + "\n\n"
 	toolReply := strings.TrimSuffix(subagentToolCallReply("unknown_tool", `{}`), sseDone) + usageChunk + sseDone
 	answer := strings.TrimSuffix(subagentTextReply("finished"), sseDone) + usageChunk + sseDone
@@ -81,14 +82,25 @@ func TestMainRunReportsUsageOutsideModelHistory(t *testing.T) {
 	if done["modelRequests"] != 6 || done["inputTokens"] != 72_000 || done["outputTokens"] != 3_000 || done["cacheHit"] != 54_000 || done["cacheMiss"] != 18_000 {
 		t.Fatalf("first run usage = %v", done)
 	}
-	history, _ := a.readHistoryFromDisk(session)
-	if len(history) == 0 || history[len(history)-1].Role != openai.ChatMessageRoleAssistant || history[len(history)-1].Content != "finished" {
-		t.Fatalf("saved history did not end with the finished answer: %+v", history)
+	completedAt, _ := done["completedAt"].(string)
+	stamp, err := time.Parse(time.RFC3339, completedAt)
+	if err != nil || time.Since(stamp) > time.Minute {
+		t.Fatalf("invalid completion timestamp: %q", completedAt)
 	}
-	for _, m := range history {
-		if isRunStatusNotice(m) {
-			t.Fatal("run usage entered the persisted model history")
+	history, _ := a.readHistoryFromDisk(session)
+	if n := len(history); n < 2 || history[n-2].Content != "finished" || !isRunStatusNotice(history[n-1]) {
+		t.Fatalf("the answer and its completion notice were not saved in order: %+v", history)
+	}
+	notice := history[len(history)-1]
+	for _, want := range []string{"completed at " + stamp.Format(runCompletionMinute) + " |", "elapsed " + runStatusDuration(done["durationMs"].(int64)),
+		"model " + runStatusDuration(done["modelDurationMs"].(int64)), "input 72k / output 3k tokens", "cache 54k hit / 18k miss"} {
+		if !strings.Contains(notice.Content, want) {
+			t.Fatalf("saved notice did not match terminal event (%q): %q", want, notice.Content)
 		}
+	}
+	transcript := legacySessionSnapshot(session, history)
+	if len(transcript.Messages) != 2 || transcript.Messages[1]["content"] != "finished" {
+		t.Fatalf("stats leaked into visible history: %+v", transcript.Messages)
 	}
 	a.runChat(t.Context(), "second-run", ChatRequest{SessionID: session, Message: "second question"}, cfg)
 	requests := h.recorded()
@@ -96,10 +108,14 @@ func TestMainRunReportsUsageOutsideModelHistory(t *testing.T) {
 		t.Fatalf("requests = %d, want 7", len(requests))
 	}
 	for i, request := range requests {
+		var notices int
 		for _, m := range request.Messages {
 			if isRunStatusNotice(m) {
-				t.Fatalf("request %d sent run usage as a conversation message", i+1)
+				notices++
 			}
+		}
+		if (i < 6 && notices != 0) || (i == 6 && notices != 1) {
+			t.Fatalf("request %d got %d completion notices", i+1, notices)
 		}
 		if i > 0 {
 			prev := requests[i-1].Messages
@@ -109,7 +125,7 @@ func TestMainRunReportsUsageOutsideModelHistory(t *testing.T) {
 		}
 	}
 	next := requests[6].Messages
-	if len(next) < 2 || next[len(next)-2].Content != "finished" || next[len(next)-1].Content != "second question" {
+	if len(next) < 3 || next[len(next)-3].Content != "finished" || next[len(next)-2].Content != notice.Content || next[len(next)-1].Content != "second question" {
 		t.Fatalf("next request did not continue from the previous answer: %+v", next)
 	}
 }
@@ -176,6 +192,25 @@ func TestRunStatusIsNotAUserTurnDuringDeletionOrCompaction(t *testing.T) {
 					t.Fatal("compaction retained an obsolete status notice")
 				}
 			}
+		}
+	}
+}
+
+func TestCompletedTurnNoticeUsesReadableUnits(t *testing.T) {
+	finishedAt := time.Date(2026, 12, 18, 13, 24, 56, 0, time.FixedZone("UTC+8", 8*60*60))
+	usage := &modelRunUsageTotals{input: 1_250_000, output: 999, hit: 1_000, miss: 350, calls: 2, unknown: 1,
+		modelDuration: 59*time.Second + 800*time.Millisecond}
+	notice := completedTurnNotice(finishedAt, (time.Hour + 2*time.Minute + 3*time.Second).Milliseconds(), usage)
+	want := "[ally-notice:run-status] snapshot\nPrevious run (no reply needed) | completed at 2026-12-18T13:24+08:00 | elapsed 1h02m03s | model 1m00s | input 1.2m (partial) / output 999 tokens | cache 1k hit / 350 miss"
+	if notice.Content != want {
+		t.Fatalf("notice = %q, want %q", notice.Content, want)
+	}
+	for _, tc := range []struct {
+		ms   int64
+		want string
+	}{{0, "0s"}, {250, "<1s"}, {1500, "2s"}, {3_599_500, "1h00m00s"}} {
+		if got := runStatusDuration(tc.ms); got != tc.want {
+			t.Errorf("%dms = %q, want %q", tc.ms, got, tc.want)
 		}
 	}
 }

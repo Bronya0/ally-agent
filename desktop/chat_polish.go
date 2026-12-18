@@ -6,6 +6,7 @@ import (
 	"ally-dev/internal/tools/git"
 	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -230,38 +231,65 @@ func (a *desktop) globalShortcuts() {
 			if a.page != "chat" {
 				return
 			}
-			if f := a.activeFile(); a.editorSelected() && editorShown(f) && f.Editor != nil {
-				f.Editor.Run(editor.Find)
-				return
+			if f := a.activeFile(); a.editorSelected() {
+				if editorShown(f) && f.Editor != nil {
+					f.Editor.Run(editor.Find)
+					return
+				}
+				if markdownFindAvailable(f) {
+					root := a.current().Workspace
+					a.openMarkdownFind(root, a.editorGroupIndex(root), f)
+					return
+				}
 			}
 			a.openChatSearch(a.current())
 		})
-	// Escape belongs to the visible editor when it is the selected single-pane
-	// target; registering it globally would swallow editor actions such as closing
-	// its find bar. In chat, close transcript search first, then cancel the run.
+	// Keep one Escape registration: source editors own the key; the
+	// selected Markdown find bar or transcript handles it elsewhere.
+	markdownFindTarget := func() (string, int, *workspaceFile, *markdownPreviewFind) {
+		t := a.current()
+		if t == nil || !a.editorSelected() {
+			return "", 0, nil, nil
+		}
+		root := t.Workspace
+		group := a.editorGroupIndex(root)
+		a.viewRevision(editorGroupRegion(root, group)).Get()
+		pane := a.editorState(root).Groups[group]
+		if pane == nil {
+			return "", 0, nil, nil
+		}
+		file := a.editorDocument(root, pane.Active)
+		if !markdownFindAvailable(file) {
+			return "", 0, nil, nil
+		}
+		return root, group, file, a.fileMarkdownFind(root, group, file)
+	}
 	ui.Show(func() bool {
 		if a.route != nil {
 			a.route.Get()
 		}
 		a.watchEditorSelection()
-		return !a.editorSelected()
+		_, _, _, st := markdownFindTarget()
+		return !a.editorSelected() || (st != nil && st.open.Get())
 	}, func() {
-		ui.
-			// Escape closes the find bar, and cancels the run otherwise. It has to be one
-			// registration: the window keeps only the first handler of a chord, so a
-			// separate Escape here would swallow the cancel.
-			Shortcut(0, ui.KeyEscape, func() {
-				if a.mermaidFullscreen != nil {
-					a.mermaidFullscreen = nil
-					a.publishRoute()
-					return
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			if a.editorSelected() {
+				if root, group, file, st := markdownFindTarget(); st != nil && st.open.Peek() {
+					a.closeMarkdownFind(root, group, file, st)
 				}
-				if t := a.current(); t != nil && a.page == "chat" && t.uiState().Search.Open.Peek() {
-					a.closeChatSearch(t)
-					return
-				}
-				a.cancelConversation(a.current())
-			})
+				return
+			}
+			if a.mermaidFullscreen != nil {
+				a.mermaidFullscreen = nil
+				a.publishRoute()
+				return
+			}
+			if t := a.current(); t != nil && a.page == "chat" && t.uiState().Search.Open.Peek() {
+				a.closeChatSearch(t)
+				return
+			}
+			a.cancelConversation(a.current())
+		})
 	})
 	ui.Shortcut(ui.Ctrl, ui.KeyTab, func() {
 		if len(a.tabs) > 0 {
@@ -289,12 +317,16 @@ func restoreRoundStats(t *conversation) {
 		if !ok {
 			if num(msg, "roundDurationMs") > 0 || str(msg, "roundDurationText") != "" {
 				raw = map[string]any{"durationMs": num(msg, "roundDurationMs"), "inputTokens": num(msg, "runInputTokens"), "outputTokens": num(msg, "runOutputTokens"), "cacheHit": num(msg, "cacheHit"), "cacheMiss": num(msg, "cacheMiss")}
-			} else if num(msg, "roundDoneAt") > 0 {
+			} else if num(msg, "roundDoneAt") > 0 || str(msg, "completedAtText") != "" {
 				raw = map[string]any{}
 			} else {
 				continue
 			}
 		}
-		st.Round[i] = &roundStat{DurationMS: int64(num(raw, "durationMs")), ModelDurationMS: int64(num(raw, "modelDurationMs")), InputTokens: int(num(raw, "inputTokens")), OutputTokens: int(num(raw, "outputTokens")), CacheHit: int(num(raw, "cacheHit")), CacheMiss: int(num(raw, "cacheMiss")), Done: true}
+		completed := str(raw, "completedAt")
+		if ms := int64(num(msg, "roundDoneAt")); completed == "" && ms > 0 {
+			completed = time.UnixMilli(ms).Format(time.RFC3339)
+		}
+		st.Round[i] = &roundStat{CompletedAt: completed, LegacyTime: str(msg, "completedAtText"), DurationMS: int64(num(raw, "durationMs")), ModelDurationMS: int64(num(raw, "modelDurationMs")), InputTokens: int(num(raw, "inputTokens")), OutputTokens: int(num(raw, "outputTokens")), CacheHit: int(num(raw, "cacheHit")), CacheMiss: int(num(raw, "cacheMiss")), Done: true}
 	}
 }

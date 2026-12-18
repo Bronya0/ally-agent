@@ -32,12 +32,13 @@ func TestMarkdownPreviewKeepsItsReadingPosition(t *testing.T) {
 	file := &workspaceFile{Path: "long.md", MarkupPreview: true,
 		Editor: &editor.State{Buffer: editor.NewBuffer(strings.Repeat("# heading\n\nbody text\n\n", 200))}}
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), explorer: true}
+	position := ui.NewScrollState()
 	render := func() *ui.Tester {
 		return ui.NewTester(func() {
 			c := ui.Current()
 			c.SetTheme(a.theme())
 			c.DisableAnimations()
-			a.markdownFilePreviewView(file, "pane-0-long")
+			a.markdownFilePreviewView(file, "pane-0-long", position)
 		}, 800, 600)
 	}
 	first := render()
@@ -50,16 +51,16 @@ func TestMarkdownPreviewKeepsItsReadingPosition(t *testing.T) {
 	}
 	first.Scroll(ui.Point{X: body.X + body.W/2, Y: body.Y + body.H/2}, 0, 1200)
 	first.Frame()
-	if file.PreviewScroll == nil || file.PreviewScroll.Y() <= 0 {
-		t.Fatalf("the preview did not scroll: %v", file.PreviewScroll)
+	if position.Y() <= 0 {
+		t.Fatalf("the preview did not scroll: %v", position)
 	}
-	y := file.PreviewScroll.Y()
+	y := position.Y()
 	first.Close()
 
 	second := render() // a rebuild of the pane, as a document switch makes
 	defer second.Close()
 	second.Frame()
-	if got := file.PreviewScroll.Y(); got != y {
+	if got := position.Y(); got != y {
 		t.Fatalf("reading position %v lost on rebuild, now %v", y, got)
 	}
 }
