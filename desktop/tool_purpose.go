@@ -49,12 +49,13 @@ func (a *desktop) toolPurposeText(key, purpose string) {
 	uikit.Tooltip(text, purpose)
 }
 
-func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, open bool) ui.Element {
+func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, number int, open bool) ui.Element {
 	button := ui.ButtonBase().Key(key+"-row").Style(s.Width(s.Fill), s.MinWidth(0), s.Height(24), s.Padding(1, 0, 1, toolTreeInset), s.Gap(gapTight), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer)).Label(locales.Text("工具目的 ") + key)
 	button.Children(func() {
 
 		ui.Text(prefix).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.NoShrink(true))
 		disclosureIcon(groupToolIcons[toolGroupCategory(name)], a.secondaryInk())
+		ui.Text(fmt.Sprintf("%d.", number)).Style(s.FontSize(fsTool), s.TextColor(a.secondaryInk()), s.NoShrink(true))
 		a.toolPurposeText(key+"-text", purpose)
 		if state == "running" || state == "pending" || state == "error" || state == "cancelled" {
 			toolStatusIcon(state)
@@ -82,7 +83,7 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 	if title == "" {
 		title = entry.verb
 	}
-	a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, open).OnClick(func() {
+	a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, entry.number, open).OnClick(func() {
 		t.uiState().ToolOpen[key] = !open
 		a.holdTranscriptPlace()
 		t.refreshTranscriptStructure(entry.index)

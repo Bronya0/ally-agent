@@ -105,10 +105,11 @@ func (a *desktop) headerBar() {
 				a.changePage("chat")
 			})
 			if a.prefs.RailExpanded && !a.prefs.TopNavigation && a.version != "" {
-				ui.ButtonBase().Key("header-version").Label(a.version).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Justify(style.Start), style.Cursor(style.CursorPointer)).OnClick(func() {
+				version := "v" + strings.TrimPrefix(a.version, "v")
+				ui.ButtonBase().Key("header-version").Label(version).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Padding(4, 0, 0, 0), style.Justify(style.Start), style.Cursor(style.CursorPointer)).OnClick(func() {
 					c.OpenURL("https://github.com/Bronya0/ally-agent")
 				}).Children(func() {
-					ui.Text(a.version).Style(style.MinWidth(0), style.Grow(1), style.SingleLine(true), style.FontSize(fsTiny), style.TextColor(a.secondaryInk())).TooltipTruncated()
+					ui.Text(version).Style(style.MinWidth(0), style.Grow(1), style.SingleLine(true), style.FontSize(fsTiny), style.TextColor(a.secondaryInk())).TooltipTruncated()
 				})
 			}
 			if a.prefs.TopNavigation {

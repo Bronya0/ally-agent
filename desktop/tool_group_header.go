@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"fmt"
 	"strings"
 
 	"ally-dev/locales"
@@ -107,6 +108,7 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 				}
 				layout.previews[layout.n] = ui.Row().Key(pos).Style(style.MinWidth(0), style.Gap(gapTight)).Children(func() {
 					disclosureIcon(groupToolIcons[category], accent)
+					ui.Text(fmt.Sprintf("%d.", pos+1)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
 					ui.Text(purpose).Style(style.FontSize(fsTool), style.TextColor(ink), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0))
 				})
 				layout.n++

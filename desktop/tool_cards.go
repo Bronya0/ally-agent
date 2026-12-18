@@ -284,6 +284,7 @@ const groupScrollMaxHeight float32 = 360
 
 type toolGroupEntry struct {
 	index   int
+	number  int
 	message map[string]any
 	name    string
 	verb    string
@@ -494,7 +495,7 @@ func (a *desktop) toolGroupEntries(t *conversation, members []int) []toolGroupEn
 		return nil
 	}
 	entries := make([]toolGroupEntry, 0, len(members))
-	for _, i := range members {
+	for pos, i := range members {
 		m := t.Messages[i]
 		name := readGrepGroupName(m)
 		state := toolState(m)
@@ -506,10 +507,10 @@ func (a *desktop) toolGroupEntries(t *conversation, members []int) []toolGroupEn
 			title = str(m, "title")
 		}
 		if name == "command" {
-			entries = append(entries, toolGroupEntry{index: i, message: m, name: name, verb: "Command", title: title, purpose: toolPurpose(m, args), args: args, state: state})
+			entries = append(entries, toolGroupEntry{index: i, number: pos + 1, message: m, name: name, verb: "Command", title: title, purpose: toolPurpose(m, args), args: args, state: state})
 			continue
 		}
-		entry := toolGroupEntry{index: i, message: m, name: name, title: title, purpose: toolPurpose(m, args), args: args, state: state}
+		entry := toolGroupEntry{index: i, number: pos + 1, message: m, name: name, title: title, purpose: toolPurpose(m, args), args: args, state: state}
 		switch name {
 		case "grep":
 			entry.verb = "Grep"
@@ -571,7 +572,7 @@ func (a *desktop) toolGroupCommandEntry(t *conversation, entry toolGroupEntry, p
 	}
 	key := toolCardKey(t, entry.index, entry.message)
 	open := t.uiState().ToolOpen[key+"-purpose"]
-	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, open).OnClick(func() {
+	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, entry.number, open).OnClick(func() {
 		defer t.refreshTranscriptStructure(entry.index)
 		t.uiState().ToolOpen[key+"-purpose"] = !open
 		a.holdTranscriptPlace()
@@ -614,6 +615,9 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 		commandRow.Children(func() {
 			ink := a.secondaryInk()
 			disclosureIcon("terminal", ink)
+			if prefix != " " {
+				ui.Text(fmt.Sprintf("%d.", entry.number)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
+			}
 
 			uikit.Tooltip(ui.Text(short(command, 120)).Style(style.Font(monoFamily), style.FontSize(fsTool), style.TextColor(ink), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)), command)
 			if boolOf(m, "fastCompacted") {
