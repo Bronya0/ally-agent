@@ -1851,6 +1851,9 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 	} else {
 		a.syncExistingAPIRun(f.sessionID, result)
 	}
+	if outcome.kind == "error" {
+		a.logAppError("agent run failed", "runId", f.runID, "session", f.sessionID, "error", logHead(outcome.message, 500))
+	}
 	// Headless clients may submit another task from the terminal event.
 	// Publish idle and the result in one critical section before notifying.
 	a.mu.Lock()

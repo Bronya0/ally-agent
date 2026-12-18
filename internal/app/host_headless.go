@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -50,8 +51,11 @@ func RunHeadless(args []string) int {
 	defer stop()
 	if logger, _, logErr := InitErrorLogger(); logErr == nil {
 		a.SetErrorLogger(logger)
+	} else {
+		log.Printf("initialize error log: %v", logErr)
 	}
 	if err := a.serveHeadless(ctx, cfg, os.Stdout); err != nil {
+		a.logAppError("headless runtime failed", "error", logHead(err.Error(), 500))
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -781,6 +782,7 @@ func (m *scheduledTaskManager) trigger(id string) {
 func (m *scheduledTaskManager) safeTrigger(id string) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			logBackgroundPanic("scheduler trigger", recovered, debug.Stack())
 			m.finish(id, "failed", "", fmt.Sprintf("scheduler panic: %v", recovered))
 		}
 	}()
@@ -799,8 +801,11 @@ func (m *scheduledTaskManager) run(task ScheduledTask) {
 	defer func() { <-m.runSem }()
 	finished := false
 	defer func() {
-		if recovered := recover(); recovered != nil && !finished {
-			m.finish(task.ID, "failed", "", fmt.Sprintf("scheduled task panic: %v", recovered))
+		if recovered := recover(); recovered != nil {
+			logBackgroundPanic("scheduled task", recovered, debug.Stack())
+			if !finished {
+				m.finish(task.ID, "failed", "", fmt.Sprintf("scheduled task panic: %v", recovered))
+			}
 		}
 	}()
 
@@ -991,6 +996,9 @@ func (m *scheduledTaskManager) finish(id, status, summary, errText string) {
 	m.queueEventLocked(event, map[string]any{"task": copyTask})
 	workerOwned := m.active[id].done != nil
 	m.mu.Unlock()
+	if status == "failed" || status == "timed_out" {
+		m.app.logAppError("scheduled task failed", "taskId", id, "status", status, "error", logHead(errText, 500))
+	}
 	if !workerOwned {
 		m.flushEvents()
 	}

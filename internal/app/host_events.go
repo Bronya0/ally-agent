@@ -8,7 +8,7 @@
 package app
 
 import (
-	"log"
+	"runtime/debug"
 	"sync"
 )
 
@@ -90,7 +90,7 @@ func (f *fanoutEventSink) Emit(name string, payload any) {
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
-					log.Printf("fanout event sink: downstream %T panicked on %q: %v", s, name, r)
+					logBackgroundPanic("fanout event sink", r, debug.Stack())
 				}
 			}()
 			s.Emit(name, payload)

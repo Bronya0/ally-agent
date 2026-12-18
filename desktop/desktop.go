@@ -349,6 +349,11 @@ func Run() {
 		log.Print(err)
 		return
 	}
+	if logger, _, err := backend.InitErrorLogger(); err == nil {
+		a.core.SetErrorLogger(logger)
+	} else {
+		log.Printf("initialize error log: %v", err)
+	}
 	// The menu is the macOS one: a menu accelerator is handled before the window
 	// sees the press, so Cmd+W had to move off Close Window. Elsewhere MyGo's
 	// default menu stays installed instead of being replaced by nil.
@@ -509,18 +514,17 @@ func Run() {
 				}()
 			}
 			go func() {
-				if logger, _, err := backend.InitErrorLogger(); err == nil {
-					a.core.SetErrorLogger(logger)
-				}
 				avatarPath := filepath.Join(a.core.AppDataDir(), "native-avatar")
 				_, avatarErr := os.Stat(avatarPath)
 				err := a.core.StartNative(context.Background(), a.onEvent)
 				if err != nil {
+					log.Printf("start runtime: %v", err)
 					a.win.Update(func() { a.startupError = locales.Text("启动失败：") + err.Error(); a.publishRoute() })
 					return
 				}
 				cfg, err := a.core.GetConfig()
 				if err != nil {
+					log.Printf("load startup config: %v", err)
 					a.win.Update(func() { a.startupError = locales.Text("读取配置失败：") + err.Error(); a.publishRoute() })
 					return
 				}

@@ -23,6 +23,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -291,6 +292,7 @@ func (a *App) batchReadGroup(ctx context.Context, cfg ConfigState, pending []Rea
 	var readErr error
 	defer func() {
 		if p := recover(); p != nil {
+			logBackgroundPanic("batch read", p, debug.Stack())
 			readErr = codedToolError("E_TOOL_PANIC", fmt.Errorf("read panic: %v", p))
 		}
 		if readErr != nil {

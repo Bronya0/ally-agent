@@ -11,11 +11,13 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -29,19 +31,21 @@ import (
 // and App.errorLogger) permanently writes to the active file without needing its
 // Handler or logger instance replaced.
 type rotatingErrorWriter struct {
-	mu   sync.Mutex
-	file *os.File
-	path string
-	date string // YYYY-MM-DD
+	mu          sync.Mutex
+	file        *os.File
+	path        string
+	date        string // YYYY-MM-DD
+	crashOutput bool
 }
 
 var globalRotatingErrorWriter = &rotatingErrorWriter{}
 var globalErrorLogger *slog.Logger
+var errorLoggerInitMu sync.Mutex
 
 const errorLogPrefix = "error-"
 const errorLogSuffix = ".log"
 
-// maxErrorLogBytes caps one day's file. Daily cleanup drops yesterday, but a
+// maxErrorLogBytes caps one day's file. Even with daily cleanup, a
 // single long session that logs tool failures can fill a day on its own, and a
 // diagnostic log must never be the reason the disk runs out.
 const maxErrorLogBytes = 64 << 20
@@ -90,6 +94,11 @@ func (w *rotatingErrorWriter) rotateLocked(today string) error {
 	w.file = f
 	w.path = path
 	w.date = today
+	if w.crashOutput {
+		if err := debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
+			fmt.Fprintln(os.Stderr, "configure crash log:", err)
+		}
+	}
 	if old != nil {
 		_ = old.Close()
 	}
@@ -101,15 +110,18 @@ func (w *rotatingErrorWriter) rotateLocked(today string) error {
 // ~/.ally_agent/logs/error-YYYY-MM-DD.log. Daily file rotation and cleanup
 // are managed transparently via rotatingErrorWriter.
 func InitErrorLogger() (*slog.Logger, string, error) {
-	globalRotatingErrorWriter.mu.Lock()
-	defer globalRotatingErrorWriter.mu.Unlock()
+	errorLoggerInitMu.Lock()
+	defer errorLoggerInitMu.Unlock()
 
 	if globalErrorLogger != nil {
 		return globalErrorLogger, globalRotatingErrorWriter.path, nil
 	}
 
 	today := todayDate()
-	if err := globalRotatingErrorWriter.rotateLocked(today); err != nil {
+	globalRotatingErrorWriter.mu.Lock()
+	err := globalRotatingErrorWriter.rotateLocked(today)
+	globalRotatingErrorWriter.mu.Unlock()
+	if err != nil {
 		return nil, "", err
 	}
 
@@ -117,7 +129,15 @@ func InitErrorLogger() (*slog.Logger, string, error) {
 		Level:     slog.LevelError,
 		AddSource: false,
 	})
+	globalRotatingErrorWriter.mu.Lock()
+	if err := debug.SetCrashOutput(globalRotatingErrorWriter.file, debug.CrashOptions{}); err != nil {
+		fmt.Fprintln(os.Stderr, "configure crash log:", err)
+	} else {
+		globalRotatingErrorWriter.crashOutput = true
+	}
+	globalRotatingErrorWriter.mu.Unlock()
 	globalErrorLogger = slog.New(handler)
+	log.SetOutput(io.MultiWriter(globalRotatingErrorWriter, log.Writer()))
 	return globalErrorLogger, globalRotatingErrorWriter.path, nil
 }
 
@@ -126,17 +146,20 @@ func InitErrorLogger() (*slog.Logger, string, error) {
 // that merely look similar but are not our dated error logs.
 var errorLogNameRe = regexp.MustCompile(`^error-(\d{4}-\d{2}-\d{2})\.log$`)
 
-// cleanupOldErrorLogs removes error logs from days strictly before today so
-// that only the current day's file remains. Deletion is deliberately
+// cleanupOldErrorLogs keeps the current day and six previous days. Deletion is deliberately
 // conservative:
 //   - only files matching errorLogNameRe are ever considered;
 //   - the embedded date must parse as a real calendar date;
-//   - only dates strictly before today are removed (today and any future-dated
-//     file are left untouched).
+//   - only dates before the retention window are removed.
 //
-// today is todayDate(), so a valid YYYY-MM-DD compares as a date too.
+// ISO dates compare chronologically.
 // Unrelated files (service.log, error-foo.log, subdirs, …) are never touched.
 func cleanupOldErrorLogs(dir, today string) {
+	current, err := time.Parse("2006-01-02", today)
+	if err != nil {
+		return
+	}
+	cutoff := current.AddDate(0, 0, -6).Format("2006-01-02")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -152,8 +175,8 @@ func cleanupOldErrorLogs(dir, today string) {
 		if _, perr := time.Parse("2006-01-02", m[1]); perr != nil {
 			continue // unparseable date — leave it alone
 		}
-		if m[1] >= today {
-			continue // today or future — never delete
+		if m[1] >= cutoff {
+			continue // retained or future — never delete
 		}
 		_ = os.Remove(filepath.Join(dir, e.Name())) // best-effort
 	}

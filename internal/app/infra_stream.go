@@ -13,7 +13,7 @@ package app
 
 import (
 	"hash/fnv"
-	"log"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -203,7 +203,7 @@ func (e *textDeltaCoalescer) emitOrSchedule(now time.Time) {
 		// This goroutine is outside the caller's stream recovery boundary.
 		defer func() {
 			if r := recover(); r != nil {
-				log.Printf("stream timer: event sink panicked on %q: %v", e.event, r)
+				logBackgroundPanic("stream timer event sink", r, debug.Stack())
 			}
 		}()
 		e.emitOrSchedule(time.Now())
