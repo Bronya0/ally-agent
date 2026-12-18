@@ -1777,7 +1777,12 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 			if kind.isPreviewOnly() {
 				newFile.Editor = emptyFileEditor()
 			} else {
-				newFile.Editor = &editor.State{Buffer: buffer, Font: editor.Font{Family: appFontFamily, Size: fsEditor}, Label: locales.Text("文件编辑器"), NoScrollPastEnd: true}
+				newFile.Editor = &editor.State{
+					Buffer: buffer, Font: editor.Font{Family: appFontFamily, Size: fsEditor},
+					Label: locales.Text("文件编辑器"), NoScrollPastEnd: true,
+					// MyGo beta14 enables sticky scope headers by default. Keep Ally's existing viewport.
+					NoStickyScroll: true,
+				}
 				a.configureEditorAssist(root, newFile)
 			}
 			a.installWorkspaceFile(root, newFile, expected, group, openIntent)

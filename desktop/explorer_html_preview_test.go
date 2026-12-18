@@ -81,7 +81,9 @@ func TestExplorerHTMLOpensPreviewAndKeepsTheToolbarInSync(t *testing.T) {
 				t.Fatal("Edit Source did not restore the original buffer and Preview action")
 			}
 			click(other)
-			active(other)
+			if text := active(other); !file.Editor.NoStickyScroll || !text.Editor.NoStickyScroll {
+				t.Fatal("the MyGo upgrade must not enable sticky scope headers in source or text editors")
+			}
 			click(document)
 			if active(document) != file || !editorShown(file) || !tt.HasExactText(previewLabel) {
 				t.Fatal("reselecting open HTML overrode the user's source mode")
