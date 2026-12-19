@@ -483,6 +483,7 @@ func (a *desktop) activateTab(index int) {
 	a.touchAttachmentImageCache(next.ID)
 	a.trimAttachmentImageCache()
 	a.restoreAttachmentImages(next)
+	a.refreshDirtyDraftFooter()
 	if a.win != nil {
 		a.syncMediaOptions(a.activeFile())
 	}

@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-func TestFilterToolsDropsDisabledButNeverProtected(t *testing.T) {
+func TestFilterToolsDropsEveryDisabledBuiltin(t *testing.T) {
 	tools := Builtins()
 	all := make([]string, 0, len(tools))
 	for _, tool := range tools {
@@ -21,34 +21,12 @@ func TestFilterToolsDropsDisabledButNeverProtected(t *testing.T) {
 		}
 	}
 
-	// Every builtin except the protected five can be filtered out.
-	disabled := make([]string, 0, len(all))
-	for _, name := range all {
-		if !IsProtectedTool(name) {
-			disabled = append(disabled, name)
-		}
+	if filtered := FilterTools(tools, all); len(filtered) != 0 {
+		t.Fatalf("filtering all built-ins left %d tools", len(filtered))
 	}
-	filtered := FilterTools(tools, disabled)
-	if len(filtered) != 5 {
-		t.Fatalf("filtering everything toggleable must leave the 5 protected tools, got %d", len(filtered))
-	}
-	for _, tool := range filtered {
-		if !IsProtectedTool(tool.Function.Name) {
-			t.Fatalf("non-protected tool %q survived", tool.Function.Name)
-		}
-	}
-
-	// Naming the protected tools is refused: the core five survive any config.
-	filtered = FilterTools(tools, []string{"read", "EDIT", " command "})
-	for _, want := range []string{"read", "edit", "command"} {
-		found := false
-		for _, tool := range filtered {
-			if tool.Function != nil && tool.Function.Name == want {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("protected tool %q must never be filtered", want)
+	for _, tool := range FilterTools(tools, []string{"read", "EDIT", " command "}) {
+		if tool.Function != nil && slices.Contains([]string{"read", "edit", "command"}, tool.Function.Name) {
+			t.Fatalf("disabled tool %q survived", tool.Function.Name)
 		}
 	}
 
@@ -58,14 +36,24 @@ func TestFilterToolsDropsDisabledButNeverProtected(t *testing.T) {
 	}
 }
 
+func TestNetworkFetchDisableKeyMatchesEverySchema(t *testing.T) {
+	for _, name := range []string{"fetch", "web_fetch", "http_request"} {
+		for _, tool := range FilterTools(Builtins(), SanitizeDisabledTools([]string{name})) {
+			if tool.Function != nil && (tool.Function.Name == "fetch" || tool.Function.Name == "web_fetch") {
+				t.Errorf("disabling %s left %s in the request", name, tool.Function.Name)
+			}
+		}
+	}
+}
+
 func TestSanitizeDisabledTools(t *testing.T) {
 	got := SanitizeDisabledTools([]string{
 		" WAIT ", "wait", // dedupe, normalize
-		"read", "command", // protected: dropped
+		"read", "command", // core tools are ordinary built-ins
 		"not_a_tool", "", // unknown/blank: dropped
 		"screenshot", // kept
 	})
-	want := []string{"wait", "screenshot"}
+	want := []string{"wait", "read", "command", "screenshot"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}

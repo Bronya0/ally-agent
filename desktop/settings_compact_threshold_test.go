@@ -9,6 +9,26 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestSettingsCompactThresholdDisplayDoesNotRoundSavedValue(t *testing.T) {
+	for _, tc := range []struct {
+		ratio float64
+		want  string
+	}{{.6, "60%"}, {.425, "42.5%"}, {.34697982370853424, "34.7%"}, {.34687, "34.69%"}} {
+		saved := backend.ConfigState{
+			CompactThreshold: tc.ratio, CompactThresholdTokens: backend.DefaultCompactThresholdTokens,
+			SendSessionIDHeader: boolPtr(true), SendXSessionIDHeader: boolPtr(true),
+		}
+		a := &desktop{config: saved, configDraft: saved}
+		a.syncSettingsForm()
+		if got := a.settings.ThresholdPercentInput; got != tc.want {
+			t.Errorf("display of %v = %q, want %q", tc.ratio, got, tc.want)
+		}
+		if got := a.settingsConfigDraft().CompactThreshold; got != tc.ratio || a.settingsPendingEdits() {
+			t.Errorf("display of %v caused a settings edit: %v", tc.ratio, got)
+		}
+	}
+}
+
 func TestSettingsCompactThresholdSwitchPreservesValues(t *testing.T) {
 	saved := backend.ConfigState{
 		CompactThreshold: .35, CompactThresholdTokens: 82_345,

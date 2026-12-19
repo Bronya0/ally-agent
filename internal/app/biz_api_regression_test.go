@@ -69,8 +69,8 @@ func TestAPIContextSettingsPreserveChoicesAndValidateInput(t *testing.T) {
 	rec, payload := apiRequest(t, h, "PUT", "/api/v1/context/settings", "", `{"disabledContext":["skills"],"disabledTools":["fetch","read"],"customPrompt":"custom"}`)
 	apiRequireOK(t, rec, payload)
 	latest, _ := a.getConfig()
-	if latest.ContextEnabled("skills") || latest.CustomPrompt != "custom" || len(latest.DisabledTools) != 1 || latest.DisabledTools[0] != "fetch" {
-		t.Fatal("context settings not applied or core tool disabled")
+	if latest.ContextEnabled("skills") || latest.CustomPrompt != "custom" || len(latest.DisabledTools) != 2 || latest.DisabledTools[0] != "fetch" || latest.DisabledTools[1] != "read" {
+		t.Fatal("context settings did not retain both tool switches")
 	}
 	old := a.contextSettingsForSession("old", latest, false)
 	if !old.ContextEnabled("skills") || len(old.DisabledTools) != 0 {

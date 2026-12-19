@@ -78,6 +78,8 @@ var apiRoutes = []apiRoute{
 	{"DELETE", "/api/v1/models/{modelId}", "删除模型", apiNoArgs((*App).apiHandleDeleteModel)},
 	{"GET", "/api/v1/mcp", "MCP 状态", (*App).apiHandleGetMcp},
 	{"PUT", "/api/v1/mcp/config", "保存 MCP 配置", (*App).apiHandlePutMcpConfig},
+	{"PUT", "/api/v1/mcp/servers/{name}", "保存单个 MCP 服务器", (*App).apiHandlePutMcpServer},
+	{"DELETE", "/api/v1/mcp/servers/{name}", "删除单个 MCP 服务器", apiNoArgs((*App).apiHandleDeleteMcpServer)},
 	{"POST", "/api/v1/mcp/reconnect", "重新连接", apiNoArgs((*App).apiHandleReconnectMcp)},
 	{"GET", "/api/v1/skills", "技能列表", (*App).apiHandleListSkills},
 	{"POST", "/api/v1/skills/refresh", "刷新", apiNoArgs((*App).apiHandleRefreshSkills)},

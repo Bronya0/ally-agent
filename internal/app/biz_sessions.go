@@ -1331,6 +1331,7 @@ func (a *App) publishHistoryLocked(sessionID string, history []openai.ChatComple
 	state.task = task
 	state.lastAccess = time.Now()
 	state.revision++
+	state.historyPresent = true
 	a.histories[sessionID] = cloneChatMessages(history)
 	a.liveBreakdown[sessionID] = breakdown
 }
@@ -1390,6 +1391,7 @@ func writeCompressedHistoryPayload(diskPath string, payload any) error {
 // A per-session load ticket and revision. Release drops the ticket, so an
 // older disk load cannot resurrect a released/deleted session.
 type historyCacheState struct {
+	historyPresent          bool // Published history or a successfully decoded disk checkpoint, even when empty.
 	lastAccess              time.Time
 	microcompactNoticeAfter string // Latest tool call ID when cleanup was last offered.
 	task                    *historyTaskBoundary
@@ -1413,23 +1415,28 @@ func (a *App) historyCacheStateLocked(sessionID string) *historyCacheState {
 }
 
 func (a *App) sessionHistorySnapshot(sessionID string) ([]openai.ChatCompletionMessage, *historyCacheState, uint64) {
+	messages, state, revision, _ := a.sessionHistorySnapshotWithPresence(sessionID)
+	return messages, state, revision
+}
+
+func (a *App) sessionHistorySnapshotWithPresence(sessionID string) ([]openai.ChatCompletionMessage, *historyCacheState, uint64, bool) {
 	if sessionID == "" {
-		return nil, nil, 0
+		return nil, nil, 0, false
 	}
 	for {
 		a.mu.Lock()
 		// Never repopulate from a file between dropping a session and unlinking it.
 		if a.sessionMutations[sessionID] {
 			a.mu.Unlock()
-			return nil, nil, 0
+			return nil, nil, 0, false
 		}
 		state := a.historyCacheStateLocked(sessionID)
 		state.lastAccess = time.Now()
 		if history, ok := a.histories[sessionID]; ok {
 			snapshot := cloneChatMessages(history)
-			revision := state.revision
+			revision, present := state.revision, state.historyPresent
 			a.mu.Unlock()
-			return snapshot, state, revision
+			return snapshot, state, revision, present
 		}
 		if state.loading != nil {
 			ready := state.loading
@@ -1439,7 +1446,7 @@ func (a *App) sessionHistorySnapshot(sessionID string) ([]openai.ChatCompletionM
 			current := a.historyCacheStates[sessionID] == state
 			a.mu.Unlock()
 			if !current {
-				return nil, nil, 0
+				return nil, nil, 0, false
 			}
 			continue
 		}
@@ -1448,7 +1455,7 @@ func (a *App) sessionHistorySnapshot(sessionID string) ([]openai.ChatCompletionM
 		revision := state.revision
 		a.mu.Unlock()
 
-		history, restoreReplay := a.readHistoryFromDisk(sessionID)
+		history, restoreReplay, present := a.readHistoryFromDiskWithPresence(sessionID)
 		a.mu.Lock()
 		current := a.historyCacheStates[sessionID] == state
 		if current && state.revision == revision {
@@ -1457,6 +1464,7 @@ func (a *App) sessionHistorySnapshot(sessionID string) ([]openai.ChatCompletionM
 			}
 			a.invalidateSessionContextLockLocked(sessionID)
 			a.histories[sessionID] = history
+			state.historyPresent = present
 			if restoreReplay != nil {
 				restoreReplay()
 			}
@@ -1465,7 +1473,7 @@ func (a *App) sessionHistorySnapshot(sessionID string) ([]openai.ChatCompletionM
 		close(ready)
 		a.mu.Unlock()
 		if !current {
-			return nil, nil, 0
+			return nil, nil, 0, false
 		}
 	}
 }
@@ -1494,8 +1502,13 @@ func (a *App) savedHistoryBreakdown(sessionID string) ContextBreakdown {
 }
 
 func (a *App) readHistoryFromDisk(sessionID string) ([]openai.ChatCompletionMessage, func()) {
+	messages, restore, _ := a.readHistoryFromDiskWithPresence(sessionID)
+	return messages, restore
+}
+
+func (a *App) readHistoryFromDiskWithPresence(sessionID string) ([]openai.ChatCompletionMessage, func(), bool) {
 	if a.historiesDir == "" {
-		return nil, nil
+		return nil, nil, false
 	}
 	paths := a.historyDiskPaths(sessionID)
 	var messages []openai.ChatCompletionMessage
@@ -1530,9 +1543,9 @@ func (a *App) readHistoryFromDisk(sessionID string) ([]openai.ChatCompletionMess
 		break
 	}
 	if !loaded {
-		return nil, nil
+		return nil, nil, false
 	}
-	return sanitizeHistoryMessages(messages), restoreReplay
+	return sanitizeHistoryMessages(messages), restoreReplay, true
 }
 
 // TruncateSessionHistoryRequest identifies which user turn to keep as the last

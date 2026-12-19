@@ -217,6 +217,9 @@ func TestMcpCatalogPreservesRequestPrefix(t *testing.T) {
 		t.Fatalf("expected system, automatic context, then unmodified user question; got %d messages", len(initial))
 	}
 	preload := initial[1].Content
+	if !strings.Contains(preload, "srv.lookup-fixture") || !strings.Contains(m.toolCatalog(false), "srv.lookup-fixture") {
+		t.Fatal("MCP catalog did not expose a complete registered tool ID in both modes")
+	}
 	if strings.Contains(initial[0].Content, "lookup-fixture") || strings.Contains(preload, req.Message) || !strings.Contains(preload, "lookup-fixture") || !strings.Contains(preload, "&lt;/prompt-block&gt;") {
 		t.Fatal("MCP catalog is not isolated in the automatic context or its external data was not escaped")
 	}

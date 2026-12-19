@@ -838,7 +838,7 @@ func (a *desktop) refreshMCPInventory() {
 	revision := a.mcpF.ToolRevision
 	go func() {
 		tools := a.core.ListTools()
-		a.updateRegions([]string{"mcp-content"}, func() {
+		a.updateRegions([]string{"mcp-content", "settings-builtin-master", "settings-builtin-grid"}, func() {
 			if a.closing || revision != a.mcpF.ToolRevision {
 				return
 			}

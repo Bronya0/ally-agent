@@ -760,24 +760,6 @@ func OmitToolResultOnDisk(name string) bool {
 	return false
 }
 
-// protectedToolNames is the set of local file/command tools that must never
-// leave the model's toolset: without read/edit/create/delete/command the
-// agent cannot inspect or change the workspace at all, so Settings never
-// offers them for disabling and the filter refuses them as a backstop.
-var protectedToolNames = map[string]bool{
-	"read":    true,
-	"edit":    true,
-	"create":  true,
-	"delete":  true,
-	"command": true,
-}
-
-// IsProtectedTool reports whether the named tool is one of the core local
-// file/command tools that must stay enabled.
-func IsProtectedTool(name string) bool {
-	return protectedToolNames[NormalizeName(name)]
-}
-
 // IsBuiltinTool reports whether name is a built-in tool's canonical name.
 // Only names with a declared schema are builtins.
 func IsBuiltinTool(name string) bool {
@@ -785,22 +767,26 @@ func IsBuiltinTool(name string) bool {
 	return ok
 }
 
-// FilterTools drops the disabled non-protected builtins from a tool list.
-// Disabled names are normalized (lower/trim); unknown names and protected
-// tools are ignored — the config may carry stale entries after upgrades, and
-// the core five must survive any config content.
+// BuiltinDisableKey keeps the existing shared switch for the network-fetch
+// tools consistent between configuration, schema filtering, and execution.
+func BuiltinDisableKey(name string) string {
+	switch name := NormalizeName(name); name {
+	case "web_fetch", "http_request":
+		return "fetch"
+	default:
+		return name
+	}
+}
+
+// FilterTools drops the disabled tools from a tool list, normalizing names.
 func FilterTools(tools []openai.Tool, disabled []string) []openai.Tool {
 	if len(disabled) == 0 || len(tools) == 0 {
 		return tools
 	}
 	off := make(map[string]bool, len(disabled))
 	for _, name := range disabled {
-		name = NormalizeName(name)
-		if name != "" && !protectedToolNames[name] {
+		if name = BuiltinDisableKey(name); name != "" {
 			off[name] = true
-			if name == "web_fetch" || name == "http_request" {
-				off["fetch"] = true
-			}
 		}
 	}
 	if len(off) == 0 {
@@ -808,7 +794,7 @@ func FilterTools(tools []openai.Tool, disabled []string) []openai.Tool {
 	}
 	filtered := make([]openai.Tool, 0, len(tools))
 	for _, tool := range tools {
-		if tool.Function != nil && off[NormalizeName(tool.Function.Name)] {
+		if tool.Function != nil && off[BuiltinDisableKey(tool.Function.Name)] {
 			continue
 		}
 		filtered = append(filtered, tool)
@@ -817,17 +803,13 @@ func FilterTools(tools []openai.Tool, disabled []string) []openai.Tool {
 }
 
 // SanitizeDisabledTools normalizes a disabled-tools list for persistence:
-// trims, lower-cases, dedupes, and drops entries that are not toggleable
-// builtins (protected tools and unknown names). Order is not meaningful.
+// trims, lower-cases, dedupes, and drops names not declared as builtins.
 func SanitizeDisabledTools(names []string) []string {
 	out := make([]string, 0, len(names))
 	seen := map[string]bool{}
 	for _, name := range names {
-		name = NormalizeName(name)
-		if name == "web_fetch" || name == "http_request" {
-			name = "fetch"
-		}
-		if name == "" || seen[name] || protectedToolNames[name] || !IsBuiltinTool(name) {
+		name = BuiltinDisableKey(name)
+		if name == "" || seen[name] || !IsBuiltinTool(name) {
 			continue
 		}
 		seen[name] = true

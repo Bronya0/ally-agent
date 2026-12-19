@@ -223,10 +223,12 @@ curl -X POST -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/release"
 
 省略 `modelId` 时使用最近使用模型。子代理默认跟随主代理，单独选择时传 `subagentModelId`。详见[发送消息接口](api.md#post-apiv1sessionsidmessages--给会话发送消息)。
 
-MCP 配置通过 `PUT /api/v1/mcp/config` 注册并应用，业务扩展无需重新编译 Ally。
+MCP 可通过 `PUT /api/v1/mcp/servers/{name}` 新增或替换单个服务器，或通过 `DELETE /api/v1/mcp/servers/{name}` 删除；原 `PUT /api/v1/mcp/config` 仍用于整份替换。业务扩展无需重新编译 Ally。
 未选择默认工作区时，MCP 仍会加载用户配置；stdio 子进程的默认工作目录是独立的空临时目录，退出时清理。
 这不是文件系统沙箱：MCP 进程仍拥有服务账户的文件权限。
 MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔离。
+
+宿主提交会话任务后，如果结果返回 `waitingForAnswer:true`，应查询问题、提交答案，再继续查询同一个 `runId`；详见 [API 的 ask 处理流程](api.md#会话任务遇到-ask-时怎么处理)。
 
 ### 并发和无人值守
 

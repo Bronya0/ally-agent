@@ -277,6 +277,9 @@ func (a *App) SkillStateForWorkspace(workspace string, refresh bool) (SkillState
 	if err != nil {
 		return SkillState{}, err
 	}
+	if refresh {
+		a.emitContextChange()
+	}
 	active := make([]string, 0, len(skills))
 	for _, sk := range a.enabledSkillsFrom(skills) {
 		active = append(active, sk.Name)
@@ -836,6 +839,7 @@ func (a *App) saveSkill(ctx context.Context, draft SkillDraft, projectRoot ...st
 		return "", fmt.Errorf("failed to write skill: %w", err)
 	}
 	a.clearSkillListCache()
+	a.emitContextChange()
 	return path, nil
 }
 

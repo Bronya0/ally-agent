@@ -175,6 +175,11 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		return
 	case "mcp:status":
 		a.applyMCPStatus(p)
+		a.invalidateDraftFooters()
+		return
+	case backend.ContextChangedEvent:
+		a.invalidateDraftFooters()
+		return
 	case "config:warning":
 		if msg := str(p, "message"); msg != "" {
 			a.notify(msg)
@@ -983,7 +988,33 @@ func (a *desktop) applySubagentSnapshot(t *conversation, sid, id string, runs []
 	}
 }
 
+func (a *desktop) draftFooterCandidate(t *conversation) bool {
+	return t != nil && !t.Busy && t.RunID == "" && len(t.Messages) == 0 &&
+		(a.core == nil || !a.core.SessionContextStarted(t.ID))
+}
+
+func (a *desktop) invalidateDraftFooters() {
+	for _, t := range a.tabs {
+		if a.draftFooterCandidate(t) {
+			t.uiState().FooterDirty = true
+		}
+	}
+	a.refreshDirtyDraftFooter()
+}
+
+func (a *desktop) refreshDirtyDraftFooter() {
+	t := a.current()
+	if a.page == "chat" && a.draftFooterCandidate(t) &&
+		t.uiState().FooterDirty && !t.uiState().FooterBusy {
+		a.loadSessionFooter(t, true)
+	}
+}
+
 func (a *desktop) refreshSessionFooter(t *conversation) {
+	a.loadSessionFooter(t, false)
+}
+
+func (a *desktop) loadSessionFooter(t *conversation, draftOnly bool) {
 	if t == nil || a.core == nil || a.win == nil {
 		// No backend to ask: headless fixtures and the window's first frames.
 		return
@@ -997,28 +1028,47 @@ func (a *desktop) refreshSessionFooter(t *conversation) {
 		ui.FooterPending = true
 		return
 	}
-	ui.FooterBusy = true
+	ui.FooterBusy, ui.FooterDirty = true, false
 	sid, workspace := t.ID, t.Workspace
 	backend.GoSafe("session footer refresh", func() {
-		breakdown := a.core.GetContextBreakdown(sid, workspace)
+		var breakdown backend.ContextBreakdown
+		valid := true
+		if draftOnly {
+			breakdown, valid = a.core.DraftContextBreakdown(sid, workspace)
+		} else {
+			breakdown = a.core.GetContextBreakdown(sid, workspace)
+		}
 		usage := a.core.GetWorkspaceTokenUsage(workspace)
 		a.win.Update(func() {
-			ui.FooterBusy = false
-			ui.FooterLoaded = true
-			ui.Breakdown = breakdown
-			ui.Usage = usage
-			defer t.publishFooter()
-			if breakdown.Total > 0 {
-				t.ContextTokens = breakdown.Total
-			}
-			if ui.FooterPending {
-				ui.FooterPending = false
-				a.refreshSessionFooter(t)
-			}
+			a.completeSessionFooter(t, sid, workspace, draftOnly, valid, breakdown, usage)
 		})
 	}, func() {
 		a.win.Update(func() { ui.FooterBusy = false })
 	})
+}
+
+func (a *desktop) completeSessionFooter(t *conversation, sid, workspace string, draftOnly, valid bool, breakdown backend.ContextBreakdown, usage backend.WorkspaceTokenUsage) {
+	ui := t.uiState()
+	ui.FooterBusy = false
+	if t.ID == sid && sameWorkspace(t.Workspace, workspace) && slices.Contains(a.tabs, t) {
+		stillDraft := a.draftFooterCandidate(t)
+		if valid && (!draftOnly || stillDraft) && (!ui.FooterDirty || !stillDraft) {
+			ui.FooterLoaded = true
+			ui.Breakdown, ui.Usage = breakdown, usage
+			if breakdown.Total > 0 || stillDraft {
+				t.ContextTokens = breakdown.Total
+			}
+			t.publishFooter()
+		}
+		if !stillDraft {
+			ui.FooterDirty = false
+		}
+		if ui.FooterPending {
+			ui.FooterPending = false
+			a.refreshSessionFooter(t)
+		}
+	}
+	a.refreshDirtyDraftFooter()
 }
 
 func (a *desktop) refreshGit(t *conversation) {

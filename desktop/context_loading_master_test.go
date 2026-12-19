@@ -95,16 +95,110 @@ func TestContextLoadingMasterSwitchFollowsDraft(t *testing.T) {
 	click(firstLabel)
 	check("one on", func(id string) bool { return id == first.ID })
 	click(firstLabel)
-	if !a.settings.ContextLoadingConfirmOpen.Peek() || !a.configDraft.ContextEnabled(first.ID) {
-		t.Fatal("individual off changed state before confirmation")
-	}
-	if err := tt.Click(locales.Text("仍然关闭")); err != nil {
-		t.Fatal(err)
+	if first.ID != backend.BuiltinSystemContext || a.settings.ContextLoadingConfirmOpen.Peek() || a.configDraft.ContextEnabled(first.ID) {
+		t.Fatal("the first switch must directly turn off the built-in system context")
 	}
 	check("last off", none)
 	click(title)
 	check("all on", all)
 	if !slices.Equal(a.configDraft.DisabledContext, []string{unknown}) {
 		t.Fatalf("master changed the unrelated ID: %v", a.configDraft.DisabledContext)
+	}
+}
+
+func TestBuiltinToolsMasterSwitchFollowsUnfilteredTools(t *testing.T) {
+	saved := backend.ConfigState{
+		DisabledTools:   []string{"wait", "future-tool", "mcp-demo"},
+		DisabledContext: []string{contextLoadingOptions[0].ID},
+	}
+	a := &desktop{
+		config: saved, configDraft: saved, contextToolsOpen: true, builtinToolSearch: "wait",
+		toolInventory: []backend.ToolDefinitionSummary{
+			{Name: "calculate"}, {Name: "wait"}, {Name: "read"}, {Name: "ToolExec"}, {Name: "ToolSearch"},
+			{Name: "image_generate", AvailabilityReason: "Unavailable"},
+			{Name: "mcp-demo", Source: "mcp"},
+		},
+	}
+	tt := ui.NewTester(func() { a.settingsBuiltinTools() }, 1000, 700)
+	t.Cleanup(tt.Close)
+
+	master := locales.Text("内置工具 Schema")
+	switchFor := func(label string) ui.AccessInfo {
+		t.Helper()
+		info, ok := tt.AccessByRole(ui.RoleSwitch, label)
+		if !ok {
+			t.Fatalf("missing switch %q", label)
+		}
+		return info
+	}
+	expect := func(label string, want bool) {
+		t.Helper()
+		if got := switchFor(label).Checked; got != want {
+			t.Fatalf("switch %q = %v, want %v", label, got, want)
+		}
+	}
+	click := func(label string) {
+		t.Helper()
+		tt.ClickAt(switchFor(label).Bounds.Center())
+	}
+
+	expect("wait", false)
+	expect(master, true) // The only enabled optional tool is filtered out.
+	click(master)
+	expect(master, false)
+	if !a.contextToolsOpen || a.builtinToolSearch != "wait" || !slices.Contains(a.configDraft.DisabledTools, "calculate") {
+		t.Fatal("master action did not preserve the list view or missed a hidden tool")
+	}
+
+	a.builtinToolSearch = ""
+	a.touchUI("settings-builtin-grid")
+	tt.Frame()
+	expect("read", false)
+	expect("ToolExec", false)
+	expect("ToolSearch", false)
+	if !tt.HasText(locales.Text("执行 MCP 工具")) || !tt.HasText(locales.Text("查找 MCP 工具")) {
+		t.Fatal("MCP action cards must display readable names alongside their tool IDs")
+	}
+	if !slices.Contains(a.configDraft.DisabledTools, "toolexec") || !slices.Contains(a.configDraft.DisabledTools, "toolsearch") {
+		t.Fatal("master did not use the same IDs as persistence")
+	}
+	click("ToolExec")
+	expect("ToolExec", true)
+	expect("ToolSearch", false)
+	click("ToolSearch")
+	expect("ToolSearch", true)
+	click("ToolExec")
+	expect("ToolExec", false)
+	expect("ToolSearch", false)
+	if slices.Contains(a.configDraft.DisabledTools, "toolsearch") {
+		t.Fatal("turning off ToolExec rewrote ToolSearch's own preference")
+	}
+	click("ToolExec")
+	expect("ToolSearch", true)
+	click("ToolSearch")
+	expect("ToolSearch", false)
+	click("ToolExec")
+	expect("ToolExec", false)
+	expect("image_generate", false)
+	click("read")
+	expect(master, true)
+	expect("wait", false)
+	click("read")
+	expect(master, false)
+	click(master)
+	expect(master, true)
+	expect("calculate", true)
+	expect("wait", true)
+	expect("read", true)
+	expect("ToolExec", true)
+	expect("ToolSearch", true)
+	expect("image_generate", false)
+	for _, id := range []string{"image_generate", "future-tool", "mcp-demo"} {
+		if !slices.Contains(a.configDraft.DisabledTools, id) {
+			t.Errorf("master changed unrelated or unavailable tool %q", id)
+		}
+	}
+	if !slices.Equal(a.configDraft.DisabledContext, saved.DisabledContext) || !slices.Equal(a.config.DisabledTools, []string{"wait", "future-tool", "mcp-demo"}) {
+		t.Fatal("tool controls altered context settings or the saved configuration")
 	}
 }

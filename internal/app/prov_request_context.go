@@ -25,28 +25,42 @@ func isRequestPrefixMessage(m openai.ChatCompletionMessage) bool {
 }
 
 func leadingRequestPrefixCount(messages []openai.ChatCompletionMessage) int {
-	if len(messages) == 0 || messages[0].Role != openai.ChatMessageRoleSystem {
-		return 0
+	count := 0
+	if len(messages) > 0 && messages[0].Role == openai.ChatMessageRoleSystem {
+		count++
 	}
-	if len(messages) > 1 && isRequestContextMessage(messages[1]) {
-		return 2
+	if count < len(messages) && isRequestContextMessage(messages[count]) {
+		count++
 	}
-	return 1
+	return count
 }
 
-// withSessionContextBlock adds host-owned preload data inside the existing
-// user-priority prefix, never after or as part of a real user message.
+// sessionContextBlockCost matches withSessionContextBlock without copying the
+// request messages or rebuilding the entire prefix for a budget estimate.
+func sessionContextBlockCost(messages []openai.ChatCompletionMessage, block string) int {
+	n := leadingRequestPrefixCount(messages)
+	if n > 0 && isRequestContextMessage(messages[n-1]) {
+		return len(promptBlockGap) + len(block)
+	}
+	return len(sessionContextOpen) + len(block) + len(promptBlockClose)
+}
+
+// withSessionContextBlock keeps late automatic data before the real user turn.
 func withSessionContextBlock(messages []openai.ChatCompletionMessage, block string) []openai.ChatCompletionMessage {
-	if block == "" || leadingRequestPrefixCount(messages) != 2 {
+	if block == "" {
 		return messages
 	}
-	body, ok := strings.CutSuffix(messages[1].Content, promptBlockClose)
-	if !ok {
-		return messages
-	}
+	n := leadingRequestPrefixCount(messages)
 	out := slices.Clone(messages)
-	out[1].Content = body + promptBlockGap + block + promptBlockClose
-	return out
+	if n > 0 && isRequestContextMessage(out[n-1]) {
+		body, ok := strings.CutSuffix(out[n-1].Content, promptBlockClose)
+		if !ok {
+			return messages
+		}
+		out[n-1].Content = body + promptBlockGap + block + promptBlockClose
+		return out
+	}
+	return slices.Insert(out, n, newRequestContextMessage(sessionContextOpen+block+promptBlockClose))
 }
 
 // splitLeadingSystemMessage extracts the single system message checked by
@@ -61,10 +75,11 @@ func splitLeadingSystemMessage(messages []openai.ChatCompletionMessage) (string,
 // wireRequestMessages strips the internal marker without joining the automatic
 // context and the user's own message. Neither gets written back to history here.
 func wireRequestMessages(messages []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
-	if leadingRequestPrefixCount(messages) != 2 {
+	n := leadingRequestPrefixCount(messages)
+	if n == 0 || !isRequestContextMessage(messages[n-1]) {
 		return messages
 	}
 	wire := slices.Clone(messages)
-	wire[1].Name = ""
+	wire[n-1].Name = ""
 	return wire
 }

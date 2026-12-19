@@ -29,6 +29,7 @@ type contextPart struct {
 }
 
 type sessionContext struct {
+	system      string
 	environment string
 	parts       []contextPart
 }
@@ -52,6 +53,9 @@ func promptBlock(name, priority, content string) string {
 var sessionContextOpen = promptBlockOpen("session-context", "background")
 
 func (c *sessionContext) text(workspaceMap string) string {
+	if c.environment == "" && len(c.parts) == 0 && workspaceMap == "" {
+		return ""
+	}
 	var b strings.Builder
 	b.WriteString(sessionContextOpen)
 	b.WriteString(c.environment)
@@ -184,7 +188,11 @@ func buildMainSystemPrompt() string {
 }
 
 func (a *App) buildSessionContext(cfg ConfigState, allSkills []SkillDefinition) *sessionContext {
-	result := &sessionContext{environment: sessionEnvironment(cfg)}
+	result := &sessionContext{}
+	if cfg.ContextEnabled(BuiltinSystemContext) {
+		result.system = mainSystemPrompt
+		result.environment = sessionEnvironment(cfg)
+	}
 	workspaceRoot := cfg.Workspace
 
 	// Inject skills metadata listing (not full content).

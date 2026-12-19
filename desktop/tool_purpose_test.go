@@ -237,8 +237,13 @@ func TestGroupHeaderDoesNotGoBlankWhenLatestPurposeIsTooWide(t *testing.T) {
 		}
 		for _, purpose := range []string{strings.TrimSpace(long), earlier} {
 			preview, ok := tt.Find(purpose)
+			// Compare edges rather than reconstructing W/H through Intersect:
+			// fractional DPI coordinates can lose a float32 ULP on subtraction.
+			const rounding = 0.001
 			if !ok || preview.W <= 0 || preview.H <= 0 ||
-				preview.Intersect(header) != preview {
+				preview.X < header.X-rounding || preview.Y < header.Y-rounding ||
+				preview.X+preview.W > header.X+header.W+rounding ||
+				preview.Y+preview.H > header.Y+header.H+rounding {
 				t.Fatalf("folded preview was clipped: preview=%+v header=%+v", preview, header)
 			}
 		}

@@ -408,6 +408,94 @@ func TestApiMcpEndpoints(t *testing.T) {
 	}
 }
 
+func TestApiMcpServerConfigEditsOneServer(t *testing.T) {
+	handler, app, token := newApiTestHandler(t)
+	app.ctx = context.Background()
+	if err := app.SaveMcpConfig(`{"extra":{"keep":1},"mcpServers":{"untouched":{"enabled":false,"vendor":{"keep":true}}}}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.ReconcileMcpServers(); err != nil {
+		t.Fatal(err)
+	}
+	manager := app.activeMcpManager()
+	t.Cleanup(manager.Shutdown)
+	manager.mu.RLock()
+	untouched := manager.clients["untouched"]
+	manager.mu.RUnlock()
+
+	const route = "/api/v1/mcp/servers/demo%2Ftools"
+	const config = `{"config":{"command":"unused","enabled":false,"vendor":42}}`
+	for _, tc := range []struct {
+		path, token, body string
+		status            int
+	}{
+		{route, "", config, http.StatusUnauthorized},
+		{route, token, `{}`, http.StatusBadRequest},
+		{route, token, `{"config":null}`, http.StatusBadRequest},
+		{route, token, `{"config":{"args":[null]}}`, http.StatusBadRequest},
+		{"/api/v1/mcp/servers/%20", token, config, http.StatusBadRequest},
+	} {
+		rec, _ := apiRequest(t, handler, "PUT", tc.path, tc.token, tc.body)
+		if rec.Code != tc.status {
+			t.Fatalf("PUT %s %s: got %d, want %d: %s", tc.path, tc.body, rec.Code, tc.status, rec.Body.String())
+		}
+	}
+	checkDocument := func(want string) {
+		t.Helper()
+		got, err := app.GetMcpConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal, err := equalMcpConfig(got, want)
+		if err != nil || !equal {
+			t.Fatalf("unexpected config: %s (err=%v), want %s", got, err, want)
+		}
+	}
+	const original = `{"extra":{"keep":1},"mcpServers":{"untouched":{"enabled":false,"vendor":{"keep":true}}}}`
+	checkDocument(original)
+
+	// Two clients can write distinct keys without downloading a stale document.
+	done := make(chan *httptest.ResponseRecorder, 2)
+	for name, body := range map[string]string{route: config, "/api/v1/mcp/servers/other": `{"config":{"enabled":false}}`} {
+		go func() {
+			req := httptest.NewRequest("PUT", name, strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+token)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			done <- rec
+		}()
+	}
+	for range 2 {
+		if rec := <-done; rec.Code != http.StatusOK {
+			t.Fatalf("concurrent PUT: %d: %s", rec.Code, rec.Body.String())
+		}
+	}
+	checkDocument(`{"extra":{"keep":1},"mcpServers":{"untouched":{"enabled":false,"vendor":{"keep":true}},"demo/tools":{"command":"unused","enabled":false,"vendor":42},"other":{"enabled":false}}}`)
+	manager.mu.RLock()
+	live := manager.clients["demo/tools"]
+	unchanged := manager.clients["untouched"] == untouched
+	manager.mu.RUnlock()
+	if !unchanged || live == nil || live.Status != "disabled" {
+		t.Fatal("single server update did not reconcile without touching the other server")
+	}
+
+	rec, payload := apiRequest(t, handler, "PUT", route, token, `{"config":{"enabled":false,"vendor":43}}`)
+	if data := apiRequireOK(t, rec, payload); data["name"] != "demo/tools" || data["applied"] != true {
+		t.Fatalf("unexpected PUT response: %v", data)
+	}
+	checkDocument(`{"extra":{"keep":1},"mcpServers":{"untouched":{"enabled":false,"vendor":{"keep":true}},"demo/tools":{"enabled":false,"vendor":43},"other":{"enabled":false}}}`)
+	for _, target := range []string{route, route, "/api/v1/mcp/servers/other"} {
+		rec, payload := apiRequest(t, handler, "DELETE", target, token, "")
+		apiRequireOK(t, rec, payload)
+	}
+	checkDocument(original)
+	manager.mu.RLock()
+	defer manager.mu.RUnlock()
+	if len(manager.clients) != 1 || manager.clients["untouched"] != untouched {
+		t.Fatal("single server deletion changed the wrong live entry or stayed connected")
+	}
+}
+
 // TestApiMcpConfigRejectsEmptyPayload: a missing or empty config must not be read
 // as "clear every server". SaveMcpConfig normalizes an empty string to
 // {"mcpServers":{}}, so PUTting back a partial object (or an empty body) used to

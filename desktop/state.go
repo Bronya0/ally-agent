@@ -12,7 +12,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"time"
 
@@ -35,6 +34,7 @@ type uiPrefs struct {
 	// tree. A workspace without an entry follows the current one: only the
 	// workspace in use is open, so a long history stays a short list.
 	RailGroupOpen           map[string]bool `json:"railGroupOpen,omitempty"`
+	HideWelcomeAvatar       bool            `json:"hideWelcomeAvatar,omitempty"`
 	Avatar                  string          `json:"avatar"`
 	RecentModels            []string        `json:"recentModels"`
 	RecentSubagentModels    []string        `json:"recentSubagentModels,omitempty"`
@@ -80,6 +80,7 @@ func (a *desktop) prefsPath() string {
 
 func (a *desktop) loadPrefs() {
 	a.prefs, a.prefsLoadErr = readPrefsFile(a.prefsPath())
+	a.welcomeAvatarHidden.Set(a.prefs.HideWelcomeAvatar)
 	if a.prefsLoadErr != nil {
 		log.Print(a.prefsLoadErr)
 	}
@@ -317,6 +318,7 @@ type chatUI struct {
 	FooterLoaded        bool
 	FooterBusy          bool
 	FooterPending       bool
+	FooterDirty         bool // unstarted context preview invalidated by a source change
 	CompactNote         string
 	CompactBusy         bool
 	compactResultWait   bool // Until the manual compaction result is applied in the window.
@@ -472,7 +474,7 @@ func (a *desktop) syncSettingsForm() {
 	f.SendXSessionID = cfg.SendXSessionIDHeader == nil || *cfg.SendXSessionIDHeader
 	f.CompactTimeout = float64(cfg.CompactTimeoutSeconds)
 	f.Threshold = cfg.CompactThreshold
-	f.ThresholdPercentInput = strconv.FormatFloat(f.Threshold*100, 'f', -1, 64)
+	f.ThresholdPercentInput = formatCompactThresholdPercent(f.Threshold)
 	f.ThresholdMode = cfg.CompactThresholdMode
 	f.ThresholdTokens = float64(cfg.CompactThresholdTokens)
 	f.FontMessage, f.FontCode = cfg.MessageFontSize, cfg.CodeFontSize

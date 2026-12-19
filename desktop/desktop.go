@@ -154,6 +154,7 @@ type desktop struct {
 	noticeSequence                uint64
 	taskPopup                     surfaceState
 	petals                        viewValue[bool]
+	welcomeAvatarHidden           viewValue[bool]
 	ShowAllMessages               bool
 	modelSearch                   viewValue[string]
 	modelTab                      *ui.Signal[int]

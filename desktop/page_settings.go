@@ -257,6 +257,12 @@ func (a *desktop) settingsGeneralContent(selected int) {
 		})
 		a.settingsCard("settings-avatar", locales.Text("欢迎页形象"), locales.Text("点击头像可以切换樱花特效；桌宠未开启时也可以摸摸头。"), func() {
 			ui.Column().Style(s.Padding(gapField, 0, gapField, 0), s.Gap(gapSection)).Children(func() {
+				visible := !a.prefs.HideWelcomeAvatar
+				a.settingsSwitch("welcome-avatar-visible", locales.Text("显示欢迎页形象"), "", &visible).OnChange(func() {
+					a.prefs.HideWelcomeAvatar = !visible
+					a.welcomeAvatarHidden.Set(!visible)
+					a.savePrefs()
+				})
 				selected := a.avatarSelection()
 				ui.RadioGroup(func() {
 					for _, item := range []struct{ id, label string }{{"eye", "大眼睛"}, {"whale", "大肥鱼"}, {"bot", "小机器人"}, {"gpt", "GPT 龙娘"}, {"claude", "Claude 橙花娘"}, {"deepseek", "DeepSeek 女仆"}, {"gemini", "Gemini 星猫娘"}, {"glm", "GLM 狐狸女仆"}, {"qwen", "千问千金"}} {
@@ -395,6 +401,11 @@ func (a *desktop) settingsCustomAvatarActions() {
 			settingsAction(locales.Text("删除自定义形象"), uikit.Error).Disabled(a.customAvatarBusy).OnClick(a.deleteCustomAvatar)
 		}
 	})
+}
+
+func formatCompactThresholdPercent(ratio float64) string {
+	percent := strconv.FormatFloat(ratio*100, 'f', 2, 64)
+	return strings.TrimRight(strings.TrimRight(percent, "0"), ".") + "%"
 }
 
 func parseCompactThresholdPercent(value string) (float64, bool) {

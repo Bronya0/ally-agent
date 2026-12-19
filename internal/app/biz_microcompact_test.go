@@ -932,6 +932,53 @@ func TestMainRunOffersMicrocompactAtTheIntervalMidTask(t *testing.T) {
 	}
 }
 
+func TestMainRunMicrocompactNoticeFollowsWireToolList(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		disabled, frozenOn bool
+	}{
+		{name: "enabled"},
+		{name: "disabled", disabled: true},
+		{name: "already started with tool", disabled: true, frozenOn: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newSubagentReportHarness(t, subagentTextReply("done"))
+			a := newIsolatedChatTestApp(t)
+			a.stats = nil
+			cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
+			cfg.ContextWindow = 200_000
+			const session = "microcompact-wire"
+			history := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "earlier task"}}
+			history = append(history, microcompactSizedHistory(microcompactQuota)...)
+			history = append(history, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: "earlier answer"})
+			if err := a.saveHistory(session, history); err != nil {
+				t.Fatal(err)
+			}
+			if tc.frozenOn {
+				a.buildToolsForSession(session, cfg)
+			}
+			if tc.disabled {
+				cfg.DisabledTools = []string{microcompactName}
+			}
+			a.runChat(t.Context(), "run", ChatRequest{SessionID: session, Message: "continue"}, cfg)
+			requests := h.recorded()
+			if len(requests) != 1 {
+				t.Fatalf("got %d model requests, expected one", len(requests))
+			}
+			var notice bool
+			for _, message := range requests[0].Messages {
+				if id, _, ok := parseTurnNotice(message); ok && id == microcompactName {
+					notice = true
+				}
+			}
+			want := !tc.disabled || tc.frozenOn
+			if listed := toolsContainBuiltin(requests[0].Tools, microcompactName); listed != want || notice != listed {
+				t.Fatalf("tool=%t, notice=%t, want both %t", listed, notice, want)
+			}
+		})
+	}
+}
+
 func TestMicrocompactLegacyNameFollowsInjectedAvailability(t *testing.T) {
 	a := newIsolatedTestApp(t)
 	cfg := ConfigState{DisabledTools: []string{microcompactName}}

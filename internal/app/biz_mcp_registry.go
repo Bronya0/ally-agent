@@ -391,7 +391,7 @@ func (m *McpManager) toolCatalog(canSearch bool) string {
 		return content()
 	}
 	var catalog strings.Builder
-	server := ""
+	server, exampleID := "", ""
 	for _, tool := range m.collectToolsLocked(true) {
 		if catalog.Len() > AutomaticContextBudgetBytes {
 			break // Keep an over-budget preview; the request guard refuses it.
@@ -403,6 +403,11 @@ func (m *McpManager) toolCatalog(canSearch bool) string {
 			server = tool.ServerName
 			fmt.Fprintf(&catalog, "[%s]\n", html.EscapeString(mcpServerID(server)))
 		}
+		if exampleID == "" && tool.Name != "" && strings.TrimSpace(tool.Name) == tool.Name {
+			if id := mcpServerID(server) + "." + tool.Name; len(id) <= 128 {
+				exampleID = id
+			}
+		}
 		description := strings.Join(strings.Fields(tool.Description), " ")
 		if description == "" {
 			description = strings.Join(strings.Fields(tool.Title), " ")
@@ -412,8 +417,8 @@ func (m *McpManager) toolCatalog(canSearch bool) string {
 		// server_id.tool_name ID the model passes to ToolExec.
 		appendAutomaticContextText(&catalog, fmt.Sprintf("- %s: %s\n", catalogToolName(tool.Name), html.EscapeString(shortMcpDescription(description))))
 	}
-	m.catalog = mcpCatalogContent(catalog.String(), true)
-	m.catalogExecOnly = mcpCatalogContent(catalog.String(), false)
+	m.catalog = mcpCatalogContent(catalog.String(), exampleID, true)
+	m.catalogExecOnly = mcpCatalogContent(catalog.String(), exampleID, false)
 	m.catalogReady = true
 	return content()
 }
@@ -455,7 +460,7 @@ func isLegacyMcpCatalogMessage(msg openai.ChatCompletionMessage) bool {
 		strings.HasPrefix(msg.Content, legacyMcpCatalogPrefix) && strings.HasSuffix(msg.Content, "\n</mcp_tools>")
 }
 
-func mcpCatalogContent(catalog string, canSearch bool) string {
+func mcpCatalogContent(catalog, exampleID string, canSearch bool) string {
 	if catalog == "" {
 		return ""
 	}
@@ -463,6 +468,10 @@ func mcpCatalogContent(catalog string, canSearch bool) string {
 		"Use ToolExec with an exact server_id.tool_name ID and a JSON arguments object when you know the current schema.\n"
 	if canSearch {
 		content += "Use ToolSearch to look up full definitions for one or more exact IDs in one call.\n"
+	}
+	if exampleID != "" {
+		content += "Join the server ID (without brackets) and exact tool name with a dot. Example ID: " +
+			html.EscapeString(fmt.Sprintf("%q", exampleID)) + ".\n"
 	}
 	return promptBlock("mcp-tools", "reference-only", content+"\n"+strings.TrimRight(catalog, "\n"))
 }

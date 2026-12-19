@@ -615,14 +615,13 @@ func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (apiSessio
 		return apiSessionSnapshot{}, false
 	}
 	snapshot := apiSessionSnapshot{SessionSnapshot: stored}
-	history := a.loadSessionHistoryCopy(sessionID)
-	// A truncate to zero turns can precede the desktop snapshot write.
-	// Only fall back to UI-only messages when no history file exists.
-	if len(history) == 0 && len(snapshot.Messages) > 0 && a.historiesDir != "" {
-		if _, err := os.Stat(a.historyDiskPaths(sessionID)[0]); err == nil {
-			snapshot.Messages = []map[string]any{}
-			snapshot.ContextTokens = 0
-		}
+	history, _, _, present := a.sessionHistorySnapshotWithPresence(sessionID)
+	history = sanitizeHistoryMessages(history)
+	// A valid empty checkpoint can precede the desktop snapshot write after
+	// truncation. A missing or unreadable checkpoint cannot override that snapshot.
+	if present && len(history) == 0 {
+		snapshot.Messages = []map[string]any{}
+		snapshot.ContextTokens = 0
 	}
 	if len(history) > 0 {
 		snapshot.Messages = make([]map[string]any, 0, len(history))
@@ -1190,7 +1189,12 @@ func (a *App) apiHandlePutMcpConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.SaveMcpConfig(*body.Config); err != nil {
-		apiWriteError(w, http.StatusBadRequest, err.Error())
+		status := http.StatusInternalServerError
+		var invalid mcpConfigValidationError
+		if errors.As(err, &invalid) {
+			status = http.StatusBadRequest
+		}
+		apiWriteError(w, status, err.Error())
 		return
 	}
 	if err := a.ReconcileMcpServers(); err != nil {
@@ -1198,6 +1202,43 @@ func (a *App) apiHandlePutMcpConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiWriteOK(w, map[string]any{"applied": true})
+}
+
+func (a *App) apiHandlePutMcpServer(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Config json.RawMessage `json:"config"`
+	}
+	if err := apiDecodeBody(r, &body); err != nil {
+		apiWriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	name := r.PathValue("name")
+	if err := validateMcpServerConfig(name, body.Config); err != nil {
+		apiWriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	a.apiApplyMcpServerConfig(w, name, body.Config)
+}
+
+func (a *App) apiHandleDeleteMcpServer(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if strings.TrimSpace(name) == "" {
+		apiWriteError(w, http.StatusBadRequest, "MCP server name is required")
+		return
+	}
+	a.apiApplyMcpServerConfig(w, name, nil)
+}
+
+func (a *App) apiApplyMcpServerConfig(w http.ResponseWriter, name string, entry json.RawMessage) {
+	if err := a.saveMcpServerConfig(name, entry); err != nil {
+		apiWriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := a.ReconcileMcpServers(); err != nil {
+		apiWriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	apiWriteOK(w, map[string]any{"name": name, "applied": true})
 }
 
 // ── Skills ──
@@ -1415,6 +1456,8 @@ func (a *App) apiHandleCompactSession(w http.ResponseWriter, r *http.Request) {
 		status := http.StatusBadRequest
 		if errors.Is(err, errSessionRunning) || errors.Is(err, errSessionCompacting) {
 			status = http.StatusConflict
+		} else if errors.Is(err, errAppStopping) {
+			status = http.StatusServiceUnavailable
 		}
 		apiWriteError(w, status, err.Error())
 		return

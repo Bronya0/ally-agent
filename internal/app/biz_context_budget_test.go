@@ -19,7 +19,7 @@ func TestAutomaticContextBudgetChecksTheWireBeforeCallingProvider(t *testing.T) 
 		{"exact limit", []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes)}}, false},
 		{"system overflow", []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes+1)}}, true},
 		{"combined prefix", []openai.ChatCompletionMessage{{Role: "system", Content: strings.Repeat("x", AutomaticContextBudgetBytes/2)}, newRequestContextMessage(strings.Repeat("y", AutomaticContextBudgetBytes/2+1))}, true},
-		{"MCP catalog", []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, newRequestContextMessage(mcpCatalogContent(strings.Repeat("x", AutomaticContextBudgetBytes), true))}, true},
+		{"MCP catalog", []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, newRequestContextMessage(mcpCatalogContent(strings.Repeat("x", AutomaticContextBudgetBytes), "", true))}, true},
 		{"child environment", []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, newRequestContextMessage(strings.Repeat("x", AutomaticContextBudgetBytes)), {Role: "user", Content: "task"}}, true},
 		{"history is not automatic context", []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, {Role: "user", Content: strings.Repeat("history", AutomaticContextBudgetBytes/7+1)}}, false},
 	} {
@@ -48,7 +48,7 @@ func TestAutomaticContextBudgetChecksTheWireBeforeCallingProvider(t *testing.T) 
 }
 
 func TestWorkspaceHandoffFitsOnlyInRemainingBudget(t *testing.T) {
-	catalog := mcpCatalogContent("catalog", true)
+	catalog := mcpCatalogContent("catalog", "", true)
 	preload := promptBlock("session-context", "background", catalog)
 	handoff := workspaceHandoffPromptBlock("previous conversation")
 	extraBytes := len(promptBlockGap) + len(handoff)

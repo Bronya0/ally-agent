@@ -154,11 +154,14 @@ func (a *desktop) composer(t *conversation) {
 			pendingAttachments(true)
 			ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
 			a.composerInfoBar(t)
-			ui.Show(home.Get, func() {
+			ui.Show(func() bool { return home.Get() && !a.welcomeAvatarHidden.Get() }, func() {
 				const avatarSize float32 = 128
 				// Keep the mascot large in a normal chat pane. It only scales
 				// down in a narrow split, without moving the card or text.
 				a.welcomeAvatar(avatarSize).Style(style.Position(style.Absolute), style.Left(padCard),
+					style.Opacity(0.72), style.Blur(0.5),
+					style.Hover(style.Opacity(1), style.Blur(0)),
+					style.FocusVisible(style.Opacity(1), style.Blur(0)),
 					style.Dynamic(func() style.Attr {
 						size := avatarSize
 						if width := cardSize.Get().Width; width > 0 {

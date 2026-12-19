@@ -347,17 +347,30 @@ func (m *McpManager) registerDisabledServer(name string, cfg McpServerConfig) {
 }
 
 func (m *McpManager) StartAll(ctx context.Context) error {
+	return m.startAll(ctx, nil)
+}
+
+// beforeConnect publishes a replacement only after this exact snapshot loads.
+// The caller must serialize replacement with other app-level reconciliations.
+func (m *McpManager) startAll(ctx context.Context, beforeConnect func()) error {
+	published := beforeConnect == nil
 	defer func() {
 		m.mu.Lock()
 		m.initialLoading = false
 		m.mu.Unlock()
-		m.notifyChange()
+		if published {
+			m.notifyChange()
+		}
 	}()
 	m.configMu.Lock()
 	configs, err := m.loadConfigs()
 	if err != nil {
 		m.configMu.Unlock()
 		return err
+	}
+	if beforeConnect != nil {
+		beforeConnect()
+		published = true
 	}
 	m.notifyChange()
 	if len(configs) == 0 {
@@ -1760,7 +1773,7 @@ func (a *App) waitForSessionMcp(ctx context.Context, runID, sessionID string) er
 // ── MCP tool exposure and frontend bindings ──────────────────
 
 // builtinToolsForConfig is the shared availability rule for schema injection
-// and UI inventory. The local read/edit/create/delete/command core survives.
+// and UI inventory.
 func builtinToolsForConfig(cfg ConfigState) []openai.Tool {
 	builtins := toolshared.FilterTools(chatTools(), cfg.DisabledTools)
 	filtered := make([]openai.Tool, 0, len(builtins))
@@ -1815,12 +1828,9 @@ func builtinToolDisabled(ctx context.Context, cfg ConfigState, name string) bool
 		return !enabled[name]
 	}
 	// Direct/stateless callers have no injected snapshot.
-	if toolshared.IsProtectedTool(name) {
-		return false
-	}
+	key := toolshared.BuiltinDisableKey(name)
 	for _, disabled := range cfg.DisabledTools {
-		disabledName := normalizeToolName(disabled)
-		if disabledName == name || ((name == "fetch" || name == "http_request" || name == "web_fetch") && (disabledName == "fetch" || disabledName == "http_request" || disabledName == "web_fetch")) {
+		if toolshared.BuiltinDisableKey(disabled) == key {
 			return true
 		}
 	}
@@ -1951,11 +1961,15 @@ func (a *App) ListTools() []ToolDefinitionSummary {
 			Description:        strings.TrimSpace(tool.Function.Description),
 			Source:             "built-in",
 			Enabled:            enabled[tool.Function.Name],
-			Protected:          toolshared.IsProtectedTool(tool.Function.Name),
 			AvailabilityReason: availabilityReason,
 		})
 	}
 	if manager := a.activeMcpManager(); manager != nil {
+		executorEnabled := !builtinToolDisabled(context.Background(), cfg, mcpExecName)
+		reason := ""
+		if !executorEnabled {
+			reason = "ToolExec is disabled"
+		}
 		mcpTools := manager.GetAllTools()
 		sort.Slice(mcpTools, func(i, j int) bool {
 			if mcpTools[i].ServerName == mcpTools[j].ServerName {
@@ -1973,11 +1987,12 @@ func (a *App) ListTools() []ToolDefinitionSummary {
 				description = fmt.Sprintf("MCP tool %s from %s", tool.Name, tool.ServerName)
 			}
 			tools = append(tools, ToolDefinitionSummary{
-				Name:        name,
-				Description: description,
-				Source:      "mcp",
-				Server:      tool.ServerName,
-				Enabled:     !manager.IsToolDisabled(tool.ServerName, tool.Name),
+				Name:               name,
+				Description:        description,
+				Source:             "mcp",
+				Server:             tool.ServerName,
+				Enabled:            executorEnabled && !manager.IsToolDisabled(tool.ServerName, tool.Name),
+				AvailabilityReason: reason,
 			})
 		}
 	}
@@ -2057,6 +2072,39 @@ func (a *App) MergeMcpConfig(baseRaw, proposedRaw string) (string, error) {
 	return string(merged), nil
 }
 
+// saveMcpServerConfig updates just one server in the latest document. A nil
+// entry removes it. The same lock protects legacy saves and desktop edits.
+func (a *App) saveMcpServerConfig(name string, entry json.RawMessage) error {
+	a.mcpConfigMu.Lock()
+	defer a.mcpConfigMu.Unlock()
+
+	current, err := a.readMcpConfigLocked()
+	if err != nil {
+		return err
+	}
+	doc, servers, err := decodeMcpConfigDocument(current)
+	if err != nil {
+		return err
+	}
+	if entry == nil {
+		if _, exists := servers[name]; !exists {
+			return nil
+		}
+		delete(servers, name)
+	} else {
+		servers[name] = entry
+	}
+	doc["mcpServers"], err = json.Marshal(servers)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	return a.saveMcpConfigLocked(string(raw))
+}
+
 // SaveMcpConfigIfUnchanged is used for intentional whole-document replacement
 // such as import. It rejects a stale base so changes made while the file picker
 // was open are not erased by the imported document.
@@ -2078,10 +2126,12 @@ func (a *App) SaveMcpConfigIfUnchanged(expectedRaw, proposedRaw string) error {
 	return a.saveMcpConfigLocked(proposedRaw)
 }
 
+type mcpConfigValidationError struct{ error }
+
 func (a *App) saveMcpConfigLocked(raw string) error {
 	data, err := normalizeMcpConfigJSON(raw)
 	if err != nil {
-		return err
+		return mcpConfigValidationError{err}
 	}
 	path := a.mcpUserConfigPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -2254,48 +2304,8 @@ func normalizeMcpConfigJSON(raw string) ([]byte, error) {
 		servers = map[string]json.RawMessage{}
 	}
 	for name, rawServer := range servers {
-		if strings.TrimSpace(name) == "" {
-			return nil, errors.New("invalid MCP server: name must not be blank")
-		}
-		// server 值是 null（而不是对象）也是写错：它会变成一个既无 command
-		// 也无 url 的"服务端"，启动时只报一句难以定位的错。
-		if trimmed := strings.TrimSpace(string(rawServer)); trimmed == "null" {
-			return nil, fmt.Errorf("invalid MCP server %q (expected an object, got null)", name)
-		}
-		var cfg McpServerConfig
-		if err := json.Unmarshal(rawServer, &cfg); err != nil {
-			return nil, fmt.Errorf("invalid MCP server %q: %w", name, err)
-		}
-		// encoding/json accepts null for strings/bools and null elements in
-		// string lists/maps. Reject those explicitly instead of changing data.
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(rawServer, &fields); err != nil {
-			return nil, fmt.Errorf("invalid MCP server %q: %w", name, err)
-		}
-		for _, key := range []string{"command", "args", "env", "cwd", "transport", "url", "headers", "startupTimeoutSec", "toolTimeoutSec", "enabled", "disabledTools"} {
-			value, ok := fields[key]
-			if !ok {
-				continue
-			}
-			if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-				return nil, fmt.Errorf("invalid MCP server %q: %s must not be null", name, key)
-			}
-			var values []json.RawMessage
-			switch key {
-			case "args", "disabledTools":
-				_ = json.Unmarshal(value, &values)
-			case "env", "headers":
-				var entries map[string]json.RawMessage
-				_ = json.Unmarshal(value, &entries)
-				for _, entry := range entries {
-					values = append(values, entry)
-				}
-			}
-			for _, entry := range values {
-				if bytes.Equal(bytes.TrimSpace(entry), []byte("null")) {
-					return nil, fmt.Errorf("invalid MCP server %q: %s contains null", name, key)
-				}
-			}
+		if err := validateMcpServerConfig(name, rawServer); err != nil {
+			return nil, err
 		}
 	}
 	rawServers, err := json.Marshal(servers)
@@ -2317,6 +2327,53 @@ func normalizeMcpConfigJSON(raw string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+func validateMcpServerConfig(name string, rawServer json.RawMessage) error {
+	if strings.TrimSpace(name) == "" {
+		return errors.New("invalid MCP server: name must not be blank")
+	}
+	// server 值是 null（而不是对象）也是写错：它会变成一个既无 command
+	// 也无 url 的"服务端"，启动时只报一句难以定位的错。
+	if trimmed := strings.TrimSpace(string(rawServer)); trimmed == "null" {
+		return fmt.Errorf("invalid MCP server %q (expected an object, got null)", name)
+	}
+	var cfg McpServerConfig
+	if err := json.Unmarshal(rawServer, &cfg); err != nil {
+		return fmt.Errorf("invalid MCP server %q: %w", name, err)
+	}
+	// encoding/json accepts null for strings/bools and null elements in
+	// string lists/maps. Reject those explicitly instead of changing data.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(rawServer, &fields); err != nil {
+		return fmt.Errorf("invalid MCP server %q: %w", name, err)
+	}
+	for _, key := range []string{"command", "args", "env", "cwd", "transport", "url", "headers", "startupTimeoutSec", "toolTimeoutSec", "enabled", "disabledTools"} {
+		value, ok := fields[key]
+		if !ok {
+			continue
+		}
+		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return fmt.Errorf("invalid MCP server %q: %s must not be null", name, key)
+		}
+		var values []json.RawMessage
+		switch key {
+		case "args", "disabledTools":
+			_ = json.Unmarshal(value, &values)
+		case "env", "headers":
+			var entries map[string]json.RawMessage
+			_ = json.Unmarshal(value, &entries)
+			for _, entry := range entries {
+				values = append(values, entry)
+			}
+		}
+		for _, entry := range values {
+			if bytes.Equal(bytes.TrimSpace(entry), []byte("null")) {
+				return fmt.Errorf("invalid MCP server %q: %s contains null", name, key)
+			}
+		}
+	}
+	return nil
+}
+
 // MCP HTTP tools do not require a selected project. Stdio servers use the
 // a dedicated temporary directory until a default workspace has been selected.
 func (a *App) mcpWorkspaceRoot(cfg ConfigState) (string, error) {
@@ -2329,6 +2386,12 @@ func (a *App) mcpWorkspaceRoot(cfg ConfigState) (string, error) {
 }
 
 func (a *App) RestartMcpServers() error {
+	a.mcpRestartMu.Lock()
+	defer a.mcpRestartMu.Unlock()
+	return a.restartMcpServersLocked()
+}
+
+func (a *App) restartMcpServersLocked() error {
 	cfg, err := a.getConfig()
 	if err != nil {
 		return err
@@ -2340,15 +2403,6 @@ func (a *App) RestartMcpServers() error {
 	if a.ctx == nil {
 		return errors.New("application context is not ready")
 	}
-	// 重启互斥（见 App.mcpRestartMu）：第二条重启必须等第一条把新 manager
-	// 完整落地（StartAll 返回）再动手，否则它 Shutdown 的是前者刚建好、还在
-	// 拨号中的 manager，整轮拨号白跑。调用方都是后台路径（网络配置变更、
-	// manager 缺失时的 Reconcile），串行等待可接受。
-	a.mcpRestartMu.Lock()
-	defer a.mcpRestartMu.Unlock()
-	if old := a.activeMcpManager(); old != nil {
-		old.Shutdown()
-	}
 	manager := NewMcpManager(root, func() {
 		a.emitMcpStatus()
 	})
@@ -2359,14 +2413,20 @@ func (a *App) RestartMcpServers() error {
 	manager.SetWarningHandler(func(message string) {
 		a.emit("config:warning", map[string]any{"field": "mcp", "message": message})
 	})
-	// 指针发布持 a.mu：全仓读点都经 activeMcpManager 持锁读，运行期换指针
-	// 必须与它们同步（此前裸赋值是与所有读点的数据竞争）。
-	a.mu.Lock()
-	a.mcpManager = manager
-	a.mu.Unlock()
-	err = manager.StartAll(a.ctx)
+	err = manager.startAll(a.ctx, func() {
+		if old := a.activeMcpManager(); old != nil {
+			old.Shutdown()
+		}
+		a.mu.Lock()
+		a.mcpManager = manager
+		a.mu.Unlock()
+	})
+	if err != nil {
+		manager.Shutdown()
+		return err
+	}
 	a.emitMcpStatus()
-	return err
+	return nil
 }
 
 // ReconcileMcpServers converges the running servers onto the saved config:
@@ -2380,9 +2440,13 @@ func (a *App) ReconcileMcpServers() error {
 	if a.ctx == nil {
 		return errors.New("application context is not ready")
 	}
+	// A saved edit must reconcile against the published manager, not one
+	// about to be replaced from an earlier configuration snapshot.
+	a.mcpRestartMu.Lock()
+	defer a.mcpRestartMu.Unlock()
 	manager := a.activeMcpManager()
 	if manager == nil {
-		return a.RestartMcpServers()
+		return a.restartMcpServersLocked()
 	}
 	_, err := manager.ReconcileConfigs(a.ctx)
 	a.emitMcpStatus()

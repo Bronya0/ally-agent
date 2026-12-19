@@ -4,6 +4,7 @@ package desktop
 import (
 	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
+	toolshared "ally-dev/internal/tools/shared"
 	"ally-dev/locales"
 	"fmt"
 	"github.com/egoist/mygo/style"
@@ -48,8 +49,8 @@ func (a *desktop) settingsContextSources() {
 			enabled := a.configDraft.ContextEnabled(option.ID)
 
 			a.settingsSwitch("context-"+option.ID, locales.Text(option.Label), locales.Text(option.Description), &enabled).OnChange(func() {
-				if enabled {
-					a.configDraft.DisabledContext = toggledDisabledItem(a.configDraft.DisabledContext, option.ID, true)
+				if enabled || option.ID == backend.BuiltinSystemContext {
+					a.configDraft.DisabledContext = toggledDisabledItem(a.configDraft.DisabledContext, option.ID, enabled)
 					a.touchUI("settings-context-sources")
 					return
 				}
@@ -60,7 +61,7 @@ func (a *desktop) settingsContextSources() {
 				a.touchUI("settings")
 			})
 		}
-		fieldNote(locales.Text("内置系统规则和平台环境始终加载。MCP 连接与工具权限由 MCP 页管理。"), a.secondaryInk())
+		fieldNote(locales.Text("MCP 连接与工具权限由 MCP 页管理。"), a.secondaryInk())
 		fieldNote(fmt.Sprintf(locales.Text("自动加载合计上限 %d KiB；超限会提示，不静默丢弃项目规则或清单项。"), backend.AutomaticContextBudgetBytes/1024), a.secondaryInk())
 	}, a.secondaryInk()).Style(style.MaxWidth(settingsMaxWidth))
 }
@@ -68,8 +69,36 @@ func (a *desktop) settingsContextSources() {
 func (a *desktop) settingsContextLoading() {
 	a.viewRegion("settings-context-sources", a.settingsContextSources)
 	a.settingsContextCompact()
-	a.settingsCard("settings-context-tools", locales.Text("内置工具 Schema"), locales.Text("每个工具单独控制，新会话生效；核心文件与命令工具始终可用。"), func() {
+	a.settingsBuiltinTools()
+}
 
+func (a *desktop) settingsBuiltinTools() {
+	title := locales.Text("内置工具 Schema")
+	note := locales.Text("所有内置工具均可单独开关，也可一键切换；仅新会话生效。")
+	uikit.FormCardWithAction("settings-context-tools", title, note, func() {
+		a.viewRegion("settings-builtin-master", func() {
+			available, enabled := false, false
+			for _, tool := range a.toolInventory {
+				if !isBuiltinToolEntry(tool) || tool.AvailabilityReason != "" {
+					continue
+				}
+				available = true
+				enabled = enabled || a.builtinToolEnabled(tool)
+			}
+			uikit.SwitchWithOptions(&enabled, title, uikit.SwitchOptions{Disabled: !available}).
+				Key("builtin-all").Description(note).OnChange(func() {
+				disabled := a.configDraft.DisabledTools
+				for _, tool := range a.toolInventory {
+					if isBuiltinToolEntry(tool) && (!enabled || tool.AvailabilityReason == "") {
+						disabled = toggledBuiltinTool(disabled, tool.Name, enabled)
+					}
+				}
+				a.configDraft.DisabledTools = disabled
+				a.touchUI("settings-builtin-master")
+				a.touchUI("settings-builtin-grid")
+			})
+		})
+	}, func() {
 		open, commit := uikit.Bind(&a.contextToolsOpen)
 		ui.Collapsible(locales.Text("内置工具开关"), open, func() {
 
@@ -78,7 +107,7 @@ func (a *desktop) settingsContextLoading() {
 			a.viewRegion("settings-builtin-grid", a.builtinToolsGrid)
 		}).Key("settings-builtin-tools").OnChange(commit).
 			Style(style.Width(style.Fill))
-	})
+	}, a.secondaryInk()).Style(style.MaxWidth(settingsMaxWidth))
 }
 
 // settingsContextCompact is the trimming half of the context tab: when history
@@ -170,11 +199,6 @@ type builtinToolKey struct {
 	sum   uint64
 }
 
-type builtinToolLists struct {
-	core []backend.ToolDefinitionSummary
-	rest []backend.ToolDefinitionSummary
-}
-
 // builtinToolKeyFor fingerprints the inventory without allocating. The pointer
 // moves and every keystroke repaint the grid, so neither may re-lower and re-sort
 // the whole inventory.
@@ -200,37 +224,24 @@ func builtinToolKeyFor(inventory []backend.ToolDefinitionSummary, query string) 
 			// the model was configured must not outlive it and refuse the toggle.
 			mix(tool.AvailabilityReason)
 		}
-		flags := uint64(0)
-		if tool.Enabled {
-			flags |= 1
-		}
-		if tool.Protected {
-			flags |= 2
-		}
-		key.sum = (key.sum ^ flags) * 1099511628211
 	}
 	return key
 }
 
 // builtinToolListsFor filters and sorts the inventory once per key.
-func (a *desktop) builtinToolListsFor(key builtinToolKey) builtinToolLists {
-	var lists builtinToolLists
+func (a *desktop) builtinToolListsFor(key builtinToolKey) []backend.ToolDefinitionSummary {
+	var tools []backend.ToolDefinitionSummary
 	for _, tool := range a.toolInventory {
-		if tool.Source == "mcp" {
+		if !isBuiltinToolEntry(tool) {
 			continue
 		}
-		if key.query != "" && !strings.Contains(strings.ToLower(tool.Name+" "+tool.Description), key.query) {
+		if key.query != "" && !strings.Contains(strings.ToLower(builtinToolLabel(tool.Name)+" "+tool.Name+" "+tool.Description), key.query) {
 			continue
 		}
-		if tool.Protected {
-			lists.core = append(lists.core, tool)
-		} else {
-			lists.rest = append(lists.rest, tool)
-		}
+		tools = append(tools, tool)
 	}
-	sort.SliceStable(lists.rest, func(i, j int) bool { return lists.rest[i].Name < lists.rest[j].Name })
-	sort.SliceStable(lists.core, func(i, j int) bool { return lists.core[i].Name < lists.core[j].Name })
-	return lists
+	sort.SliceStable(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
+	return tools
 }
 
 func (a *desktop) builtinToolsGrid() {
@@ -238,48 +249,33 @@ func (a *desktop) builtinToolsGrid() {
 	// built-in list is filtered and sorted once per change, not once per repaint.
 	holder := ui.Column().Key("builtin-tools-list").Style(style.Gap(gapInline))
 	query := strings.ToLower(strings.TrimSpace(a.builtinToolSearch))
-	lists := new(memoOf[builtinToolKey, builtinToolLists]).get(builtinToolKeyFor(a.toolInventory, query), a.builtinToolListsFor)
+	tools := new(memoOf[builtinToolKey, []backend.ToolDefinitionSummary]).get(builtinToolKeyFor(a.toolInventory, query), a.builtinToolListsFor)
 	holder.Children(func() {
-		core, rest := lists.core, lists.rest
 		render := func(tool backend.ToolDefinitionSummary) {
 			rowCard("builtin-"+tool.Name, func() {
 				ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
 					uikit.Tooltip(ui.Text(builtinToolLabel(tool.Name)).Style(style.FontSize(fsSmall), style.FontWeight(style.Bold)), tool.Name)
 					ui.Spacer()
-					enabled := !slices.Contains(a.configDraft.DisabledTools, tool.Name) && tool.AvailabilityReason == ""
-					if tool.Protected {
-						enabled = true
-					}
-					if tool.Protected {
-
-						uikit.Switch(&enabled, "").Key("builtin-switch-" + tool.Name).Disabled(true).Label(tool.Name)
-					} else {
-						uikit.Switch(&enabled, "").Key("builtin-switch-" + tool.Name).Label(tool.Name).OnChange(func() { a.setBuiltinToolEnabled(tool, enabled) })
+					enabled := a.builtinToolEnabled(tool)
+					blocked := a.builtinToolDependencyBlocked(tool)
+					switchControl := uikit.SwitchWithOptions(&enabled, "", uikit.SwitchOptions{Disabled: blocked}).
+						Key("builtin-switch-" + tool.Name).Label(tool.Name).OnChange(func() { a.setBuiltinToolEnabled(tool, enabled) })
+					if blocked {
+						uikit.Tooltip(switchControl, locales.Text("先启用「执行 MCP 工具」。"))
 					}
 				})
 				ui.Row().Style(style.Gap(gapInline), style.Align(style.Center)).Children(func() {
 					neutralChip(tool.Name)
-					if tool.Protected {
-						fieldNote(locales.Text("核心工具，不可停用"), a.secondaryInk())
-					}
 				})
 			})
 		}
 
-		if len(core) > 0 {
-			fieldNote(locales.Text("核心工具始终可用。"), a.secondaryInk())
-			ui.Box().Key("builtin-core").Style(style.Columns(style.Repeat(3, style.Fr(1))), style.Gap(gapField)).Children(func() {
-				for _, tool := range core {
-					render(tool)
-				}
-			})
-		}
 		ui.Box().Key("builtin-rest").Style(style.Columns(style.Repeat(3, style.Fr(1))), style.Gap(gapField)).Children(func() {
-			for _, tool := range rest {
+			for _, tool := range tools {
 				render(tool)
 			}
 		})
-		if len(core)+len(rest) == 0 {
+		if len(tools) == 0 {
 			emptyState(locales.Text("没有匹配的工具"), "", a.secondaryInk())
 		}
 	})
@@ -291,8 +287,9 @@ var builtinToolLabels = map[string]string{
 	"service": "后台服务", "wait": "等待", "ask": "提问", "suggest": "建议", "scheduled_task": "计划任务",
 	"fetch": "网络请求", "http_request": "网络请求", "web_fetch": "抓取网页", "remote_read": "远程读取", "remote_edit": "远程编辑",
 	"remote_create_file": "远程创建", "remote_delete_path": "远程删除", "remote_run_command": "远程命令",
-	"remote_transfer": "远程传输", "ssh_cluster": "SSH", "calculate": "计算器", "render_html": "渲染 HTML",
+	"remote_transfer": "远程传输", "ssh_cluster": "列出 SSH 节点", "calculate": "计算器", "render_html": "渲染 HTML",
 	"plan": "计划", "subagent": "子代理", "skill": "技能",
+	"ToolExec": "执行 MCP 工具", "ToolSearch": "查找 MCP 工具", "micro_compact": "微压缩",
 }
 
 func builtinToolLabel(name string) string {
@@ -302,13 +299,43 @@ func builtinToolLabel(name string) string {
 	return name
 }
 
+func isBuiltinToolEntry(tool backend.ToolDefinitionSummary) bool {
+	return tool.Source != "mcp"
+}
+
+func builtinNameMatches(name string) func(string) bool {
+	canonical := toolshared.BuiltinDisableKey(name)
+	return func(candidate string) bool { return toolshared.BuiltinDisableKey(candidate) == canonical }
+}
+
+func toggledBuiltinTool(disabled []string, name string, enabled bool) []string {
+	result := slices.DeleteFunc(slices.Clone(disabled), builtinNameMatches(name))
+	if !enabled {
+		result = append(result, toolshared.BuiltinDisableKey(name))
+	}
+	return result
+}
+
+func (a *desktop) builtinToolDependencyBlocked(tool backend.ToolDefinitionSummary) bool {
+	return toolshared.NormalizeName(tool.Name) == "toolsearch" &&
+		slices.ContainsFunc(a.configDraft.DisabledTools, builtinNameMatches("ToolExec"))
+}
+
+func (a *desktop) builtinToolEnabled(tool backend.ToolDefinitionSummary) bool {
+	return tool.AvailabilityReason == "" && !a.builtinToolDependencyBlocked(tool) &&
+		!slices.ContainsFunc(a.configDraft.DisabledTools, builtinNameMatches(tool.Name))
+}
+
 func (a *desktop) setBuiltinToolEnabled(tool backend.ToolDefinitionSummary, enabled bool) {
-	if tool.Protected {
+	if !isBuiltinToolEntry(tool) {
 		return
 	}
 	if enabled && tool.AvailabilityReason != "" {
 		a.notify(locales.Text(tool.AvailabilityReason))
+		a.touchUI("settings-builtin-grid")
 		return
 	}
-	a.configDraft.DisabledTools = toggledDisabledItem(a.configDraft.DisabledTools, tool.Name, enabled)
+	a.configDraft.DisabledTools = toggledBuiltinTool(a.configDraft.DisabledTools, tool.Name, enabled)
+	a.touchUI("settings-builtin-master")
+	a.touchUI("settings-builtin-grid")
 }

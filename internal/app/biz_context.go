@@ -527,12 +527,20 @@ func measureSessionPrefix(preload *sessionContext, workspaceMap string) (total i
 			parts = append(parts, ContextBreakdownPart{Label: label, Tokens: tokens})
 		}
 	}
-	appendPart("内置系统提示词与运行环境", mainSystemPrompt, sessionContextOpen, preload.environment, promptBlockClose)
+	framing := []string{sessionContextOpen, promptBlockClose}
+	if preload.system != "" {
+		appendPart("内置系统提示词与运行环境", preload.system, sessionContextOpen, preload.environment, promptBlockClose)
+		framing = nil
+	}
+	appendContext := func(label, content string) {
+		appendPart(label, append(framing, promptBlockGap, content)...)
+		framing = nil
+	}
 	for _, part := range preload.parts {
-		appendPart(part.label, promptBlockGap, part.content)
+		appendContext(part.label, part.content)
 	}
 	if workspaceMap != "" {
-		appendPart(workspaceMapPartLabel, promptBlockGap, promptBlock("workspace-map", "background", workspaceMap))
+		appendContext(workspaceMapPartLabel, promptBlock("workspace-map", "background", workspaceMap))
 	}
 	return total, parts, bytes
 }
@@ -633,8 +641,13 @@ func (a *App) getContextBreakdown(sessionID string, workspaceHint string) Contex
 	catalog := a.sessionMcpCatalog(context.Background(), sessionID, catalogCfg, false)
 	result.MCPCatalog = catalog.tokens
 	catalogBytes := 0
+	framingBytes := len(promptBlockGap)
+	if systemBytes == 0 {
+		framingBytes = len(sessionContextOpen) + len(promptBlockClose)
+	}
 	if catalog.content != "" {
-		catalogBytes = len(promptBlockGap) + len(catalog.content)
+		catalogBytes = framingBytes + len(catalog.content)
+		framingBytes = len(promptBlockGap)
 	}
 	if record := a.loadSessionHandoffRecord(sessionID); record.Content != "" {
 		if cfg.Workspace == "" {
@@ -642,7 +655,7 @@ func (a *App) getContextBreakdown(sessionID string, workspaceHint string) Contex
 		}
 		if cfg.ContextEnabled(workspaceHandoffContext) {
 			handoff := workspaceHandoffPromptBlock(record.contentForWorkspace(cfg.Workspace))
-			fits := systemBytes+catalogBytes+len(promptBlockGap)+len(handoff) <= AutomaticContextBudgetBytes
+			fits := systemBytes+catalogBytes+framingBytes+len(handoff) <= AutomaticContextBudgetBytes
 			if live.hasRequestContext {
 				fits = live.WorkspaceHandoff > 0
 			}
@@ -1329,10 +1342,14 @@ func (a *App) buildSessionPrefixMessages(sessionID string, cfg ConfigState, allS
 }
 
 func sessionPrefixMessages(preload *sessionContext, workspaceMap string) []openai.ChatCompletionMessage {
-	return []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleSystem, Content: mainSystemPrompt},
-		newRequestContextMessage(preload.text(workspaceMap)),
+	var messages []openai.ChatCompletionMessage
+	if preload.system != "" {
+		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleSystem, Content: preload.system})
 	}
+	if body := preload.text(workspaceMap); body != "" {
+		messages = append(messages, newRequestContextMessage(body))
+	}
+	return messages
 }
 
 func skillsForSessionContext(cfg ConfigState, skills []SkillDefinition) []SkillDefinition {

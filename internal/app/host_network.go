@@ -347,15 +347,27 @@ func (s *networkEventSink) handleSSE(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	// SSE owns per-write deadlines; the HTTP server's whole-response deadline
-	// would otherwise terminate healthy long-lived streams.
-	controller := http.NewResponseController(w)
-	_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	controller := http.NewResponseController(w)
+	// Limit writes to slow clients without leaving a deadline armed while
+	// waiting for the next event or heartbeat.
+	withWriteDeadline := func(write func() error) error {
+		_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
+		defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
+		return write()
+	}
+	writeAndFlush := func(write func() error) error {
+		return withWriteDeadline(func() error {
+			if err := write(); err != nil {
+				return err
+			}
+			return controller.Flush()
+		})
+	}
+	writeReset := func() error { return writeAndFlush(func() error { return s.writeReset(w) }) }
 	// 并发连接上限：慢客户端不读会让 writeSSE 阻塞，长期占用 goroutine。
 	s.mu.Lock()
 	if s.sses >= maxSSEConnections {
@@ -373,8 +385,12 @@ func (s *networkEventSink) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
+	if err := writeAndFlush(func() error {
+		w.WriteHeader(http.StatusOK)
+		return nil
+	}); err != nil {
+		return
+	}
 
 	// 先订阅再补发历史：补发与订阅之间发出的事件会进入 channel，
 	// 由 seq 去重（< 回放下限的跳过），避免回放快照与订阅之间的丢事件窗口。
@@ -383,21 +399,19 @@ func (s *networkEventSink) handleSSE(w http.ResponseWriter, r *http.Request) {
 	sub := s.subscribe()
 	defer s.unsubscribe(sub)
 	events, next, reset := s.replayRequest(r)
-	if reset {
-		if s.writeReset(w) != nil {
-			return
-		}
-		flusher.Flush()
+	if reset && writeReset() != nil {
+		return
 	}
 	skipBefore := next
 	if len(events) > 0 {
 		for _, e := range events {
-			_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
-			if writeSSE(w, e) != nil {
+			if err := withWriteDeadline(func() error { return writeSSE(w, e) }); err != nil {
 				return
 			}
 		}
-		flusher.Flush()
+		if err := withWriteDeadline(controller.Flush); err != nil {
+			return
+		}
 	}
 	expected := skipBefore
 	ticker := time.NewTicker(SSEKeepaliveInterval)
@@ -409,28 +423,23 @@ func (s *networkEventSink) handleSSE(w http.ResponseWriter, r *http.Request) {
 				continue // 回放与订阅重叠区间的事件已补发过，跳过。
 			}
 			if e.Seq != expected {
-				_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
-				_ = s.writeReset(w)
-				flusher.Flush()
+				_ = writeReset()
 				return
 			}
 			expected = e.Seq + 1
-			_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
-			if writeSSE(w, e) != nil {
+			if err := writeAndFlush(func() error { return writeSSE(w, e) }); err != nil {
 				return
 			}
-			flusher.Flush()
 		case <-ticker.C:
 			// SSE 注释行心跳，防止代理/客户端超时断开。
-			_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
-			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
+			if err := writeAndFlush(func() error {
+				_, err := io.WriteString(w, ": keepalive\n\n")
+				return err
+			}); err != nil {
 				return
 			}
-			flusher.Flush()
 		case <-sub.overflow:
-			_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
-			_ = s.writeReset(w)
-			flusher.Flush()
+			_ = writeReset()
 			return
 		case <-s.done:
 			return

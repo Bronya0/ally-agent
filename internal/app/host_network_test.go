@@ -15,6 +15,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -446,6 +448,65 @@ func TestNetworkEventSinkSSEFirstLiveEventNotDropped(t *testing.T) {
 		}
 	}
 	t.Fatal("first live event (seq 0) was dropped")
+}
+
+type sseFlushFixture struct {
+	*httptest.ResponseRecorder
+	steps       []string
+	flushes     int
+	failAt      int
+	legacyFlush bool
+}
+
+func (w *sseFlushFixture) SetWriteDeadline(deadline time.Time) error {
+	step := "arm"
+	if deadline.IsZero() {
+		step = "clear"
+	}
+	w.steps = append(w.steps, step)
+	return nil
+}
+
+func (w *sseFlushFixture) Flush() {
+	w.legacyFlush = true
+}
+
+func (w *sseFlushFixture) FlushError() error {
+	w.steps = append(w.steps, "flush")
+	w.flushes++
+	if w.flushes == w.failAt {
+		return io.ErrClosedPipe
+	}
+	return nil
+}
+
+func TestNetworkEventSinkSSEFlushFailureReleasesStream(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		failAt int
+		steps  []string
+	}{
+		{"headers", 1, []string{"arm", "flush", "clear"}},
+		{"replay", 2, []string{"arm", "flush", "clear", "arm", "clear", "arm", "flush", "clear"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := newNetworkEventSink("127.0.0.1:0", "", 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Emit("run:start", nil)
+			w := &sseFlushFixture{ResponseRecorder: httptest.NewRecorder(), failAt: tc.failAt}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			s.handleSSE(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/events", nil))
+			if ctx.Err() != nil || w.legacyFlush || !slices.Equal(w.steps, tc.steps) {
+				t.Fatalf("stream did not stop on flush failure with cleared deadline: ctx=%v, legacy=%v, got %v, want %v", ctx.Err(), w.legacyFlush, w.steps, tc.steps)
+			}
+			if s.sses != 0 || len(s.subs) != 0 {
+				t.Fatalf("failed stream leaked connection or subscriber: connections=%d subscribers=%d", s.sses, len(s.subs))
+			}
+		})
+	}
 }
 
 // SSE 并发连接数达到上限后，新连接应被拒绝（503）。

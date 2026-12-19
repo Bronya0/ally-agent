@@ -47,7 +47,7 @@
 - `disabledTools` 按对端原始工具名持久化，实时决定运行时目录、ToolSearch 和 ToolExec 的目标权限，对端新增工具默认启用。勾选变化保留连接。协议 tools 保持内置工具集合。MCP 目录放在前置 `user` 的 `mcp-tools` 子块，不写入对话。已有会话复用目录快照，成功压缩后重建；工具变动不改写已有快照。删除/编辑服务器影响共享连接，旧定义不能授权调用。
 - MCP 不附加聊天历史或按轮次维护业务状态；连接与握手的 Session ID 由 manager 复用，不要每次调用重建连接，也不要因勾选或未变化的配置保存重启服务端。
 - 连接生命周期、启动超时、单次调用超时分别管理。断线按现有规则恢复；已发出的调用可能已完成副作用，不能无条件重放；工具自身的业务错误不等于传输故障。
-- 内置工具关闭后同时停止注入与执行，返回 `E_TOOL_DISABLED`。执行检查复用 `withBuiltinToolAvailability` 的本轮清单；本地 read/edit/create/delete/command 核心工具不能被无效配置关闭。
+- 内置工具关闭后同时停止注入与执行，返回 `E_TOOL_DISABLED`。执行检查复用 `withBuiltinToolAvailability` 的本轮清单；本地 read/edit/create/delete/command 与其他内置工具一样可停用；启用后仍需通过原有权限和安全围栏。
 
 ## 微压缩（micro_compact）
 

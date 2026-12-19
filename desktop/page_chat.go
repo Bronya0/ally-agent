@@ -701,6 +701,9 @@ func (a *desktop) homeChatTitle() {
 		// Keep the headline centered on wide panes; on narrow ones give it
 		// the spare space between the mascot and the smaller tools button.
 		width := size.Get().Width
+		if a.welcomeAvatarHidden.Get() {
+			return style.Padding(0, 68, gapField, 68)
+		}
 		left := min(float32(124), max(float32(68), width*0.29))
 		right := left
 		if width < 520 {
@@ -739,7 +742,7 @@ func (a *desktop) welcomeView(t *conversation) {
 	ui.Row().Key("welcome").Style(style.Width(style.Fill), style.MinWidth(0),
 		style.Gap(gapSection), style.Align(style.Center)).Children(func() {
 		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapField), style.Align(style.Center)).Children(func() {
-			a.welcomeAvatar(40)
+			ui.Show(func() bool { return !a.welcomeAvatarHidden.Get() }, func() { a.welcomeAvatar(40) })
 			ui.Text(welcomeGreeting(time.Now().Hour())).Style(style.FontSize(fsDialogTitle), style.FontWeight(600), style.SingleLine(true))
 			a.viewRegion("welcome-summary", func() { a.welcomeWorkspace(t) })
 		})

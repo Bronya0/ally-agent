@@ -17,6 +17,7 @@ import (
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"reflect"
 	goruntime "runtime"
 	"runtime/debug"
 	"slices"
@@ -263,7 +264,13 @@ func persistConfigFile(path string, cfg ConfigState) error {
 // write leaves both the published config and its derived mirrors unchanged.
 func (a *App) commitConfig(mutate func(*ConfigState) error) error {
 	a.configWriteMu.Lock()
-	defer a.configWriteMu.Unlock()
+	contextChanged := false
+	defer func() {
+		a.configWriteMu.Unlock()
+		if contextChanged {
+			a.emitContextChange()
+		}
+	}()
 	a.mu.Lock()
 	if err := a.configLoadErr; err != nil {
 		a.mu.Unlock()
@@ -283,10 +290,20 @@ func (a *App) commitConfig(mutate func(*ConfigState) error) error {
 		return err
 	}
 	a.mu.Lock()
+	contextChanged = contextInputsChanged(a.config, cfg)
 	a.config = cloneConfig(cfg)
 	a.disabledSkills = cloneStringSlice(cfg.DisabledSkills)
 	a.mu.Unlock()
 	return nil
+}
+
+// Only configuration used by the unstarted request preview belongs here.
+func contextInputsChanged(old, next ConfigState) bool {
+	return !slices.Equal(old.DisabledContext, next.DisabledContext) ||
+		!slices.Equal(old.DisabledTools, next.DisabledTools) ||
+		!slices.Equal(old.DisabledSkills, next.DisabledSkills) ||
+		old.CustomPrompt != next.CustomPrompt || old.GitBashPath != next.GitBashPath ||
+		!reflect.DeepEqual(old.ImageGeneration, next.ImageGeneration)
 }
 
 func (a *App) updateConfigAndPersist(mutate func(*ConfigState)) error {

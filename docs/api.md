@@ -188,13 +188,21 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 
 ### `GET /api/v1/sessions/{id}/messages` — 获取完整消息快照
 
-返回 `data.{id,title,workspace,createdAt,updatedAt,contextTokens,messages}`。有后端模型历史时优先返回该历史，避免 API 执行后仍读到旧 UI 快照。`messages[]` 包含 `role`、`content`、`done`；assistant 工具调用为 `toolCalls: [{id,name,arguments}]`（arguments 是 JSON 字符串），tool 结果带 `toolCallId`。不含系统提示词或供应商思考签名。重启后工具输出使用落盘占位内容，图片不恢复；没有模型历史时回落 UI 快照（可能带界面展示字段）。这不是实时 token 流，只返回已保存的检查点；只要回答用 `/result`。没有消息时 `messages` 为 `[]`。
+返回 `data.{id,title,workspace,createdAt,updatedAt,contextTokens,messages}`。有后端模型历史时优先返回该历史，避免 API 执行后仍读到旧 UI 快照。`messages[]` 包含 `role`、`content`、`done`；assistant 工具调用为 `toolCalls: [{id,name,arguments}]`（arguments 是 JSON 字符串），tool 结果带 `toolCallId`。不含系统提示词或供应商思考签名。重启后工具输出使用落盘占位内容，图片不恢复；模型历史缺失或无法读取时回退到可用的 UI 快照（可能带界面展示字段）；完整可读的空历史仍优先于旧快照。这不是实时 token 流，只返回已保存的检查点；只要回答用 `/result`。没有消息时 `messages` 为 `[]`。
 
 ### `GET /api/v1/sessions/{id}/todos` — 查询会话计划
 
 响应 `data.todos`：`[{ "title": "步骤一", "status": "in_progress" }]`，`status` 取值 `pending` / `in_progress` / `done`。
 
 计划为当前进程内状态，重启后未恢复运行时可能为空；会话不存在返回 404。
+
+### 会话任务遇到 `ask` 时怎么处理
+
+1. 发送消息后保存 `runId`，轮询 `GET /api/v1/sessions/{id}/result?runId=...`。当 `waitingForAnswer: true` 时，`status` 仍是 `running`，不是任务卡死。
+2. `GET /api/v1/sessions/{id}/questions`，选出同一个 `runId` 的问题，展示给用户。
+3. `POST /api/v1/sessions/{id}/answers` 提交该批问题的 `askId` 和每题答案，再继续查询原 `runId`。不要用普通消息代替回答，也不要重发任务。
+
+无头模式默认每批等待 300 秒，仍受本轮总时限约束。无人值守且遇到提问应直接失败时，在发送消息时传 `"askTimeoutSeconds": 0`；本轮会以 `E_ASK_TIMEOUT` 结束。`POST /api/v1/tasks` 创建的定时任务不提供 `ask` 工具。
 
 ### `GET /api/v1/sessions/{id}/questions` — 查询待回答的问题
 
@@ -262,7 +270,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 |------|------|------|------|
 | `instruction` | string | 否 | 压缩时给 LLM 的总结要求 |
 
-成功返回 `{"tier":"summary","summary":"…","tokensBefore":12000,"tokensAfter":2500}`。
+成功返回 `{"tier":"summary","summary":"…","tokensBefore":12000,"tokensAfter":2500}`。应用已开始退出时返回 503。
 
 **同步接口**：等待 LLM 完成历史总结才返回，断开 HTTP 连接会取消。使用会话本进程冻结的模型配置，没有记录时用最近使用模型；原样保留思考档位。不存在返回 404，运行 / 压缩中返回 409，条件不满足返回 400。可能超过插件 HTTP 代理的 120 秒上限，调用方应处理超时。
 
@@ -360,9 +368,16 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 |------|------|------|------|
 | `config` | string | 是 | `mcp.json` 完整原文（JSON 字符串，顶层结构 `{"mcpServers": {...}}`） |
 
-保存后自动执行增量 reconcile：只重连新增/删除/变更的服务器，未动的保持连接。`GET /mcp` 返回的只读 `servers` 可以原样回传，保存时忽略。响应 `data`：`{ "applied": true }`；JSON 非法返回 400。
+保存后自动执行增量 reconcile：只重连新增/删除/变更的服务器，未动的保持连接。`GET /mcp` 返回的只读 `servers` 可以原样回传，保存时忽略。响应 `data`：`{ "applied": true }`；JSON 非法返回 400，保存或应用失败返回 500。
 
 ---
+
+### `PUT /api/v1/mcp/servers/{name}`、`DELETE /api/v1/mcp/servers/{name}` — 新增、替换或删除单个 MCP 服务器
+
+- `PUT` 请求体示例：`{"config":{"command":"python","args":["my_mcp.py"],"enabled":true}}`。`config` 是单个服务器的完整配置对象，字段和 `mcp.json` 中的服务器条目相同；已有同名条目时替换该条目，不做字段合并。
+- `DELETE` 无请求体；服务器已经不存在时也返回成功。服务器名区分大小写，包含特殊字符时按 URL 路径段编码。
+- 两个接口只更改同名条目，保留其他服务器和顶层字段，并增量应用配置。成功返回 `{"name":"my-tool","applied":true}`；连接仍在后台建立，请通过 `GET /api/v1/mcp` 确认 `connected` 和工具清单。请求格式错误返回 400；保存或应用失败返回 500，应用失败时配置可能已保存，可重试。
+- 旧的 `PUT /api/v1/mcp/config` 保持兼容，仍会整份覆盖。多个客户端分别管理不同服务器时，请统一使用新接口，避免拿陈旧副本覆盖新修改。
 
 ## Skill
 
@@ -384,7 +399,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 ### `GET /api/v1/tools` — 查询工具清单
 
-返回 `data.count` 和 `data.tools[]`，每项包含 `{name,description,source,server?,enabled,protected,availabilityReason?}`。`protected` 标识不可关闭的工具，`availabilityReason` 说明不可用原因，`source` 为 `built-in` 或 `mcp`（MCP 条目带 `server` 名，`name` 保留原有 `mcp__...` 清单标识，模型调用使用目录里的 `server_id.tool_name`）；`enabled=false` 表示当前配置下未启用该工具，已禁用的内置工具和 MCP 工具在清单中仍可见。
+返回 `data.count` 和 `data.tools[]`，每项包含 `{name,description,source,server?,enabled,protected,availabilityReason?}`。`protected` 保留作兼容字段，目前为 false，`availabilityReason` 说明不可用原因，`source` 为 `built-in` 或 `mcp`（MCP 条目带 `server` 名，`name` 保留原有 `mcp__...` 清单标识，模型调用使用目录里的 `server_id.tool_name`）；`enabled=false` 表示当前配置下未启用该工具，已禁用的内置工具和 MCP 工具在清单中仍可见。关闭 `ToolExec` 后，MCP 工具在此清单中显示 `enabled:false`，不会改动服务器自身的开关；查找 MCP 工具依赖执行 MCP 工具。网络请求与抓取网页共享禁用项，读取到的规范 ID 为 `fetch`。
 
 ### `GET /api/v1/subagents` — 查询子代理运行状态
 
@@ -500,8 +515,10 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 
 更新时至少提供一个可编辑字段。成功后返回与 GET 相同结构的新设置。
 未提供字段保留；显式 `[]` 清空禁用项，空字符串清空自定义提示词，`null` 和未知字段/名称返回 400。GET 返回的只读 `options` 可以原样回传，保存时忽略，不计入至少一个可编辑字段的要求。
-核心文件与命令工具不能被禁用，复用现有规范化规则。
-选择对新会话生效，现有会话保持首次请求的选择，压缩重建也沿用该选择；快照在内存中，释放后清理。
+包括文件与命令工具在内的所有内置工具均可禁用，复用现有规范化规则。
+这些设置在 Ally 实例内共享，不按客户端、工作区或会话分别配置。选择对新会话生效，现有会话保持首次请求的选择，压缩重建也沿用该选择；快照在内存中，释放后清理。
+
+将 `builtin_system_prompt` 加入 `disabledContext` 可关掉主会话的 Ally 内置系统提示词与运行环境。默认开启；不改变工具 Schema、执行权限或其他上下文加载项的配置。
 
 ### `GET /api/v1/sessions/{id}/context` — 查询会话上下文统计
 
@@ -536,8 +553,8 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 
 ### `POST /api/v1/mcp/reconnect` — 手动重连 MCP
 
-复用既有重启入口，成功返回 `{ "reconnected":true }`。只有显式调用才强制重连；
-普通 MCP 配置保存仍按增删改进行 reconcile，工具黑名单勾选不重启未变化连接。
+读取新配置失败时返回 500，并保留当前连接。重连流程完成后仍返回 `{ "reconnected":true }`；该字段不保证每个服务器握手成功，请用 `GET /api/v1/mcp` 检查各服务器状态。
+普通 MCP 配置保存仍按增删改增量应用，工具黑名单勾选不重启未变化连接。
 
 ## SSH 节点与工作区授权
 

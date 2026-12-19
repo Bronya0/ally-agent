@@ -573,9 +573,7 @@ type ConfigState struct {
 	// General → Context loading. Disabled names are dropped from the tool
 	// schemas injected for NEW sessions (the session prefix freezes a session's
 	// set at its first request, so existing sessions keep what they were
-	// frozen with); MCP tools are never covered by this list. The local
-	// read/edit/create/delete/command core is protected: the Settings UI
-	// offers no switch and the filter/sanitizers refuse those names.
+	// frozen with); the list covers all built-ins, not individual MCP tools.
 	DisabledTools   []string `json:"disabledTools,omitempty"`
 	DisabledContext []string `json:"disabledContext,omitempty"`
 	// DisabledPlugins 是用户在插件页关掉的插件 id。被禁用的插件从侧栏消失且不可
@@ -688,9 +686,10 @@ type ToolDefinitionSummary struct {
 	Source      string `json:"source"`
 	Server      string `json:"server,omitempty"`
 	// Enabled reports whether a built-in is injected or an MCP tool is enabled.
+	Enabled bool `json:"enabled"`
+	// Protected is retained for API compatibility; all built-ins are toggleable.
+	Protected bool `json:"protected"`
 	// AvailabilityReason explains why an image tool cannot be turned on yet.
-	Enabled            bool   `json:"enabled"`
-	Protected          bool   `json:"protected"`
 	AvailabilityReason string `json:"availabilityReason,omitempty"`
 }
 
@@ -2402,7 +2401,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		b.MCPCatalog = catalogTokens
 		b.SystemPrompt, _, _ = a.sessionPrefixBreakdown(sessionID, cfg, nil)
 		b.hasRequestContext = true
-		if handoff != "" && automaticContextFits(msgs, len(promptBlockGap)+len(handoff)) {
+		if handoff != "" && automaticContextFits(msgs, sessionContextBlockCost(msgs, handoff)) {
 			b.WorkspaceHandoff = handoffEstimate
 		}
 		a.finalizeSessionBreakdown(sessionID, &b, msgs)

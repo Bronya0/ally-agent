@@ -8,7 +8,10 @@
 package app
 
 import (
+	"context"
 	"testing"
+
+	toolshared "ally-dev/internal/tools/shared"
 )
 
 func TestBuildToolsForConfigHonorsDisabledTools(t *testing.T) {
@@ -22,12 +25,12 @@ func TestBuildToolsForConfigHonorsDisabledTools(t *testing.T) {
 			names[tool.Function.Name] = true
 		}
 	}
-	if names["wait"] || names["calculate"] {
+	if names["wait"] || names["calculate"] || names["read"] {
 		t.Fatal("disabled tools must not be injected")
 	}
-	for _, want := range []string{"read", "edit", "command"} {
+	for _, want := range []string{"edit", "command"} {
 		if !names[want] {
-			t.Fatalf("protected tool %q must survive", want)
+			t.Fatalf("non-disabled tool %q must stay", want)
 		}
 	}
 	if !names["fetch"] {
@@ -75,14 +78,43 @@ func TestBuildToolsForSessionFreezesDisabledTools(t *testing.T) {
 }
 
 func TestMergeConfigSanitizesDisabledTools(t *testing.T) {
-	// mergeConfig 是请求级 overlay 的入口：受保护工具与未知名字在这里就被
+	// mergeConfig 是请求级 overlay 的入口：未知名字在这里就被
 	// 拒绝，不落盘、不触真实路径（单测隔离铁律）。
 	got := mergeConfig(ConfigState{}, ConfigState{DisabledTools: []string{"read", "WAIT", "bogus_tool", "wait"}}).DisabledTools
 	set := map[string]bool{}
 	for _, name := range got {
 		set[name] = true
 	}
-	if len(got) != 1 || !set["wait"] || set["read"] || set["bogus_tool"] {
-		t.Fatalf("mergeConfig.DisabledTools = %v, want only [wait]", got)
+	if len(got) != 2 || !set["wait"] || !set["read"] || set["bogus_tool"] {
+		t.Fatalf("mergeConfig.DisabledTools = %v, want only [read wait]", got)
+	}
+}
+
+func TestAllDisabledToolsStayOffInFrozenSession(t *testing.T) {
+	t.Parallel()
+	a := newIsolatedTestApp(t)
+	on := ConfigState{Workspace: t.TempDir()}
+	off := on
+	for _, tool := range toolshared.Builtins() {
+		if tool.Function != nil {
+			off.DisabledTools = append(off.DisabledTools, tool.Function.Name)
+		}
+	}
+	tools := a.buildToolsForSession("all-off", off)
+	if len(tools) != 0 || len(a.buildToolsForSession("all-off", on)) != 0 || len(a.buildToolsForSession("new-on", on)) == 0 {
+		t.Fatal("empty tool list must freeze without disabling other sessions")
+	}
+
+	direct := context.Background()
+	frozen := withBuiltinToolAvailability(direct, tools)
+	for _, name := range []string{"read", "edit", "create", "delete", "command"} {
+		for _, result := range []toolResult{
+			a.executeTool(direct, off, "direct", name, []byte("{}")),
+			a.executeTool(frozen, on, "all-off", name, []byte("{}")),
+		} {
+			if result.OK || result.ErrorCode != "E_TOOL_DISABLED" {
+				t.Fatalf("%s bypassed the tool switch: %+v", name, result)
+			}
+		}
 	}
 }

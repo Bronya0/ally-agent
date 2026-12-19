@@ -321,8 +321,8 @@ func TestContextLoadingChoicesSurviveRefreshAndRelease(t *testing.T) {
 	cfg.DisabledTools = []string{"fetch"}
 	const sid = "loading-choices"
 	messages := app.buildSessionPrefixMessages(sid, cfg, nil)
-	if len(messages) != 2 || messages[0].Role != openai.ChatMessageRoleSystem || !isRequestContextMessage(messages[1]) {
-		t.Fatal("expected fixed rules and a runtime-only user context")
+	if len(messages) != 0 {
+		t.Fatal("all disabled inputs should produce no prefix")
 	}
 	old := app.buildToolsForSession(sid, cfg)
 	for _, tool := range old {
@@ -334,7 +334,7 @@ func TestContextLoadingChoicesSurviveRefreshAndRelease(t *testing.T) {
 	live.DisabledContext, live.DisabledTools = []string{}, []string{}
 	live.CustomPrompt = "current custom setting"
 	app.refreshSessionPromptPrefix(sid)
-	if got := app.buildSessionPrefixMessages(sid, live, nil); got[1].Content != messages[1].Content {
+	if got := app.buildSessionPrefixMessages(sid, live, nil); len(got) != 0 {
 		t.Fatal("refresh changed the session's loading choices")
 	}
 	for _, tool := range app.buildToolsForSession(sid, live) {
