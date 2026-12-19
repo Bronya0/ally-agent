@@ -849,10 +849,10 @@ func (a *desktop) newSession() {
 	next.ModelRef = modelIdentityCopy(t.ModelRef)
 	next.Reasoning = t.Reasoning
 	a.focusValue().Set(next.ID)
-	keepInTabs := t.Busy || t.uiState().CompactBusy
+	keepInTabs := t.Busy || t.uiState().CompactBusy || t.hasPendingInput()
 	if keepInTabs {
-		// Active sessions must stay in tabs: event dispatch routes their
-		// streaming output and completion by session ID through this list.
+		// Active runs need their event target. An unsent draft can have no
+		// history entry yet, and pending attachments live only in memory.
 		a.appendWorkspaceTab(next)
 	} else {
 		a.rememberSession(t)
@@ -864,6 +864,7 @@ func (a *desktop) newSession() {
 		a.activateTab(len(a.tabs) - 1)
 	} else {
 		a.activateTab(a.active)
+		a.revealCurrentChat()
 	}
 	a.notifySuccess(locales.Text("已新建会话"))
 	if a.win != nil {
@@ -1391,11 +1392,7 @@ func (a *desktop) openSession(id string) {
 			if a.page == "settings" {
 				a.commitSettingsOnLeave()
 			}
-			a.page = "chat"
-			a.activateTab(i)
-			a.refreshFiles()
-			a.refreshSessionFooter(t)
-			a.refreshGit(t)
+			a.activateSessionTab(i)
 			return
 		}
 	}
@@ -1477,6 +1474,15 @@ func (a *desktop) conversationFromSnapshot(s backend.SessionSnapshot) *conversat
 	return t
 }
 
+func (a *desktop) activateSessionTab(index int) {
+	a.page = "chat"
+	a.activateTab(index)
+	a.revealCurrentChat()
+	a.refreshFiles()
+	a.refreshSessionFooter(a.current())
+	a.refreshGit(a.current())
+}
+
 func (a *desktop) showSession(next *conversation) {
 	defer a.publishRoute()
 	if a.page == "settings" {
@@ -1488,11 +1494,7 @@ func (a *desktop) showSession(next *conversation) {
 	reuse := -1
 	for i, t := range a.tabs {
 		if t.ID == next.ID {
-			a.page = "chat"
-			a.activateTab(i)
-			a.refreshFiles()
-			a.refreshSessionFooter(t)
-			a.refreshGit(t)
+			a.activateSessionTab(i)
 			return
 		}
 		if !sameWorkspace(t.Workspace, next.Workspace) {
@@ -1514,37 +1516,26 @@ func (a *desktop) showSession(next *conversation) {
 	// beside the session it opened made one project read as two workspaces.
 	if reuse >= 0 {
 		a.discardBlankTab(a.tabs[reuse])
-		a.hideFilePreview()
 		a.replaceWorkspaceTabSession(reuse, next)
 		a.refreshNativeTray()
-		a.page = "chat"
-		a.activateTab(reuse)
-		a.refreshFiles()
-		a.refreshSessionFooter(next)
-		a.refreshGit(next)
+		a.activateSessionTab(reuse)
 		return
 	}
 	a.appendWorkspaceTab(next)
 	a.core.RetryFailedMcpServers()
 	a.refreshNativeTray()
-	a.page = "chat"
-	a.activateTab(len(a.tabs) - 1)
-	a.refreshFiles()
-	a.refreshSessionFooter(next)
-	a.refreshGit(next)
+	a.activateSessionTab(len(a.tabs) - 1)
+}
+
+func (t *conversation) hasPendingInput() bool {
+	return t.Draft != "" || t.AttachmentLoading || len(t.PendingAttachments) != 0 || len(t.PendingAttachmentImages) != 0
 }
 
 // blankTab reports a conversation that holds nothing yet: no message, no draft,
 // no attachment waiting to be sent and no work in flight. Its tab can carry the
 // session the user opens in its place.
 func blankTab(t *conversation) bool {
-	if t.Busy || t.uiState().CompactBusy || t.AttachmentLoading {
-		return false
-	}
-	if len(t.Messages) > 0 || t.Draft != "" {
-		return false
-	}
-	return len(t.PendingAttachments) == 0 && len(t.PendingAttachmentImages) == 0
+	return !t.Busy && !t.uiState().CompactBusy && len(t.Messages) == 0 && !t.hasPendingInput()
 }
 
 // discardBlankTab releases what the replaced conversation still holds; the tab

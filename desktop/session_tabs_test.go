@@ -94,6 +94,25 @@ func TestBlankTabKeepsItsPlaceWhenItHoldsWork(t *testing.T) {
 	}
 }
 
+func TestNewSessionKeepsUnsentInputReachable(t *testing.T) {
+	for _, tab := range []*conversation{
+		{ID: "draft", Draft: "unfinished"},
+		{ID: "attachment", PendingAttachments: []backend.AttachmentInput{{Name: "notes.txt"}}},
+	} {
+		tab.Workspace = t.TempDir()
+		a := &desktop{page: "chat"}
+		a.appendWorkspaceTab(tab)
+		a.newSession()
+		if len(a.tabs) != 2 || a.current() == tab || !blankTab(a.current()) {
+			t.Fatal("new session replaced or inherited pending input")
+		}
+		a.activateTab(0)
+		if a.current() != tab || !tab.hasPendingInput() {
+			t.Fatal("the original draft is no longer accessible")
+		}
+	}
+}
+
 func TestClearingSavedDraftSurvivesSessionEviction(t *testing.T) {
 	for _, name := range []string{"replace blank", "close two tabs"} {
 		t.Run(name, func(t *testing.T) {

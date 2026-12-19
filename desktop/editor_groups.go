@@ -347,6 +347,22 @@ func (a *desktop) activateChatContent(state *workspaceEditorState, interacting b
 	}
 }
 
+// An explicit conversation choice brings chat forward. Ordinary tab switches
+// keep the layout the user left in each tab.
+func (a *desktop) revealCurrentChat() {
+	scope := editorScopeForTab(a.current())
+	state := a.editorStates[scope.key()]
+	if state == nil {
+		return
+	}
+	hidden := !state.ChatOnly && !state.ChatVisible && a.hasEditorFiles(scope)
+	a.activateChatContent(state, true)
+	if hidden {
+		a.hideFilePreview()
+		a.refreshEditorLayout()
+	}
+}
+
 // The retained window and file tree outlive both the pane layout and selection.
 func (a *desktop) watchEditorSelection() {
 	a.viewRevision("editor-layout").Get()

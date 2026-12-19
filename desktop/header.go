@@ -157,14 +157,7 @@ func (a *desktop) workspaceTabs() {
 							// Reselecting the already active tab still returns to chat.
 							// Switching to a different tab restores its own layout instead.
 							if tab == a.current() && a.page == "chat" {
-								scope := editorScopeForTab(tab)
-								if state := a.editorStates[scope.key()]; state != nil && !state.ChatOnly && a.hasEditorFiles(scope) {
-									a.activateChatContent(state, true)
-									if !state.ChatVisible {
-										a.hideFilePreview()
-										a.refreshEditorLayout()
-									}
-								}
+								a.revealCurrentChat()
 							}
 							a.activateWorkspaceTab(index)
 						}).OnDragging(func(started bool) {

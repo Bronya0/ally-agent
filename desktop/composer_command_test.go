@@ -8,6 +8,34 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestMentionWaitsForResultsAndLeavesCaretAfterPath(t *testing.T) {
+	conv := &conversation{ID: "mention", Draft: "查看 @ma"}
+	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
+	tt := ui.NewTester(func() { a.composer(conv) }, 800, 400)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("消息输入框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnd)
+	mention := &conv.uiState().Mention
+	mention.Loading = true
+	mention.Open.Set(true)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	if len(a.notifications) != 0 || conv.Draft != "查看 @ma" || !mention.Open.Peek() {
+		t.Fatal("Enter reached send while the file lookup was pending")
+	}
+	mention.Loading = false
+	mention.Entries = []backend.WorkspacePathEntry{{Path: "src/main.go"}}
+	a.publishComposerPickers(conv)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("这里")
+	if conv.Draft != "查看 @src/main.go 这里" || mention.Open.Peek() {
+		t.Fatalf("typing after completion changed the path or reopened the picker: %q", conv.Draft)
+	}
+}
+
 // A skill takes arguments, so completing one leaves the space that starts them and
 // hands the input back; a built-in command must stay whole so Enter runs it.
 func TestTabCompletionAddsSpaceOnlyForSkills(t *testing.T) {

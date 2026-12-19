@@ -334,10 +334,9 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 				}
 				return true
 			case ui.KeyTab, ui.KeyEnter:
-				if st.Mention.Loading && len(st.Mention.Entries) == 0 && k.Key == ui.KeyTab {
-					return true
-				}
-				if !st.Mention.Loading && a.applyMention(t) {
+				// A pending lookup still owns Enter. Only a completed lookup
+				// without a match can fall through to sending the draft.
+				if st.Mention.Loading || a.applyMention(t) {
 					return true
 				}
 			case ui.KeyEscape:
@@ -453,7 +452,12 @@ func mentionQuery(draft string) (string, bool) {
 	if strings.Contains(tail, "\n") || utf8.RuneCountInString(tail) > 180 {
 		return "", false
 	}
-	return strings.TrimPrefix(tail, "\""), true
+	// Completion ends with a space. Keep subsequent prose out of the
+	// lookup, while allowing spaces inside a quoted path.
+	if quoted, ok := strings.CutPrefix(tail, "\""); ok {
+		return quoted, !strings.Contains(quoted, "\"")
+	}
+	return tail, !strings.ContainsAny(tail, " \t")
 }
 
 // closeMentionSearch closes the @ menu and cancels any in-flight search.
@@ -477,6 +481,7 @@ func (a *desktop) searchMentions(t *conversation, query string) {
 	seq := st.Mention.Seq
 	workspace := t.Workspace
 	st.Mention.Loading = true
+	st.Mention.Entries, st.Mention.Index, st.Mention.Meta = nil, 0, ""
 	ctx, cancel := context.WithCancel(context.Background())
 	st.Mention.Cancel = cancel
 	time.AfterFunc(90*time.Millisecond, func() {
@@ -543,6 +548,7 @@ func (a *desktop) applyMention(t *conversation) bool {
 		return false
 	}
 	t.setDraft(t.Draft[:at] + replacement + " ")
+	st.moveDraftCaret(utf8.RuneCountInString(t.Draft))
 	t.closeMentionSearch()
 	return true
 }

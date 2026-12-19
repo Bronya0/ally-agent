@@ -143,6 +143,34 @@ func TestEditorSlotKeepsFilesWhenReplacingConversationButNotWhenOpeningAnotherTa
 	}
 }
 
+func TestExplicitSessionChoiceRevealsChatAndKeepsEditor(t *testing.T) {
+	a, scope, _ := duplicateWorkspaceTabs(t)
+	old := a.current()
+	file := &workspaceFile{Path: "draft.txt", Editor: emptyFileEditor()}
+	file.Editor.Buffer.Set("unsaved")
+	a.installWorkspaceFile(scope, file, nil, 0, nil)
+	view := ui.NewTester(a.view, 1200, 720)
+	t.Cleanup(view.Close)
+	composer := locales.Text("消息输入框")
+	if view.HasText(composer) || !view.HasText(file.Path) {
+		t.Fatal("expected the editor alone before selecting a conversation")
+	}
+	view.Key(ui.Cmd, ui.KeyN)
+	if a.current() == old || !view.HasText(composer) {
+		t.Fatal("new session did not reveal its composer")
+	}
+	saved := &conversation{ID: "saved", Workspace: scope.root}
+	for _, choose := range []func(){func() { a.showSession(saved) }, func() { a.openSession(saved.ID) }} {
+		a.showEditorOnly(scope)
+		view.Frame()
+		choose()
+		view.Frame()
+		if a.current() != saved || !view.HasText(composer) || a.activeFile() != file || !file.Editor.Buffer.Modified() {
+			t.Fatal("choosing history must show chat and retain the unsaved editor")
+		}
+	}
+}
+
 func TestSameWorkspaceTabDoesNotInheritExplorerSearch(t *testing.T) {
 	a, _, _ := duplicateWorkspaceTabs(t)
 	a.activateTab(0)
