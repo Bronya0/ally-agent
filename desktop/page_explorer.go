@@ -36,7 +36,11 @@ func editorShown(file *workspaceFile) bool {
 	return file != nil && file.PreviewError == "" && file.PreviewPath == "" && file.PreviewHTML == "" && !workspaceFileKindForPath(file.Path).isOfficeDocument() && !file.MarkupPreview
 }
 
-const fileEditorToolbarHeight = 34
+// Give all controls breathing room between the tab strip and toolbar dividers.
+const (
+	fileEditorToolbarInset  = 3
+	fileEditorToolbarHeight = uikit.ControlHeight + 2*fileEditorToolbarInset
+)
 
 // editorTabStripHeight is the document tab row above one editor group.
 const editorTabStripHeight = 36
@@ -276,7 +280,7 @@ func (a *desktop) fileEditor(file *workspaceFile, scope editorScope, group int) 
 		if kind.hasMediaPlayer() && a.editorGroupIndex(scope) == group {
 			a.workspaceMediaShortcuts(file, scope, group)
 		}
-		ui.Row().Style(s.Height(fileEditorToolbarHeight), s.NoShrink(true), s.Padding(0, padRow), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Row().Style(s.Height(fileEditorToolbarHeight), s.NoShrink(true), s.Padding(fileEditorToolbarInset, padRow), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			name := func() string {
 				if file.modified() {
 					return file.Path + " ●"
