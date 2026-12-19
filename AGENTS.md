@@ -4,7 +4,8 @@
 
 - `main.go` 只做入口：`--headless` 交给 `app.RunHeadless`，否则 `desktop.Run()`。
 - 原生界面只用 `github.com/egoist/mygo/ui`；禁止 HTML/JS 前端与 Wails。经用户授权，render_html、Mermaid 预览可用受控 WebView：仅可见时创建、限量复用。
-- 文件预览每个工作区最多一个 WebView：同工作区切图片/视频复用；切工作区、切页面、隐藏/最小化不销毁页面；关闭预览、资源管理器或最后一个 tab 时销毁；退出统一释放，损坏实例可重建；播放状态按工作区隔离。
+- 文件编辑器、分屏、查找和预览按顶层 Tab 的稳定槽位 ID 隔离，不按工作区路径或会话 ID 绑定。在原 Tab 更换会话时保留槽位，新开 Tab 不继承编辑状态。目录树、目录文件操作仍属于工作区；跨标签文件操作要核对同目录的所有打开副本。异步文件读取捕获 Tab 与分屏归属，关闭后取消并拒绝迟到结果。
+- 每个顶层 Tab 的文件预览最多一个 WebView 槽位；视频走原生播放器。关闭预览或所属 Tab 只释放对应实例，关闭资源管理器或退出统一释放。加回归时用两个指向同目录的 Tab，验证预览恢复、后台读取和关闭互不影响。
 - 模块路径保持 `ally-dev`。`desktop/` 可依赖 `internal/app`；工具与纯逻辑包不得反向依赖 app/desktop。app 内非 `host_*` 文件保持宿主中立，桌面适配放 `internal/app/host_*.go`。
 - 页面文件用 `page_*.go`，共享样式与组件收口在 `theme.go`、`widgets.go`，外观微调放 `desktop/uikit`。优先复用 MyGo 组件，不重实现选择、键盘导航、焦点、浮层与滚动。
 - UI 状态只在主线程修改；后台结果经 `Window.Update` 发布并更新对应 Signal/片段。Element 仅由挂载期所有者保存，不从后台操作；动态控件用稳定键。

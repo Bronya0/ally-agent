@@ -190,8 +190,8 @@ func (a *desktop) editorSelected() bool {
 	if t == nil || a.page != "chat" || !a.explorer || a.mermaidFullscreen != nil {
 		return false
 	}
-	state := a.editorStates[workspaceKey(t.Workspace)]
-	return (state == nil || !state.ChatOnly) && a.hasEditorFiles(t.Workspace)
+	state := a.editorStates[editorScopeForTab(t).key()]
+	return (state == nil || !state.ChatOnly) && a.hasEditorFiles(editorScopeForTab(t))
 }
 
 func (a *desktop) globalShortcuts() {
@@ -237,8 +237,8 @@ func (a *desktop) globalShortcuts() {
 					return
 				}
 				if markdownFindAvailable(f) {
-					root := a.current().Workspace
-					a.openMarkdownFind(root, a.editorGroupIndex(root), f)
+					scope := editorScopeForTab(a.current())
+					a.openMarkdownFind(scope, a.editorGroupIndex(scope), f)
 					return
 				}
 			}
@@ -246,23 +246,23 @@ func (a *desktop) globalShortcuts() {
 		})
 	// Keep one Escape registration: source editors own the key; the
 	// selected Markdown find bar or transcript handles it elsewhere.
-	markdownFindTarget := func() (string, int, *workspaceFile, *markdownPreviewFind) {
+	markdownFindTarget := func() (editorScope, int, *workspaceFile, *markdownPreviewFind) {
 		t := a.current()
 		if t == nil || !a.editorSelected() {
-			return "", 0, nil, nil
+			return editorScope{}, 0, nil, nil
 		}
-		root := t.Workspace
-		group := a.editorGroupIndex(root)
-		a.viewRevision(editorGroupRegion(root, group)).Get()
-		pane := a.editorState(root).Groups[group]
+		scope := editorScopeForTab(t)
+		group := a.editorGroupIndex(scope)
+		a.viewRevision(editorGroupRegion(scope, group)).Get()
+		pane := a.editorState(scope).Groups[group]
 		if pane == nil {
-			return "", 0, nil, nil
+			return editorScope{}, 0, nil, nil
 		}
-		file := a.editorDocument(root, pane.Active)
+		file := a.editorDocument(scope, pane.Active)
 		if !markdownFindAvailable(file) {
-			return "", 0, nil, nil
+			return editorScope{}, 0, nil, nil
 		}
-		return root, group, file, a.fileMarkdownFind(root, group, file)
+		return scope, group, file, a.fileMarkdownFind(scope, group, file)
 	}
 	ui.Show(func() bool {
 		if a.route != nil {
@@ -278,8 +278,8 @@ func (a *desktop) globalShortcuts() {
 				return
 			}
 			if a.editorSelected() {
-				if root, group, file, st := markdownFindTarget(); st != nil && st.open.Peek() {
-					a.closeMarkdownFind(root, group, file, st)
+				if scope, group, file, st := markdownFindTarget(); st != nil && st.open.Peek() {
+					a.closeMarkdownFind(scope, group, file, st)
 				}
 				return
 			}

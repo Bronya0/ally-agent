@@ -34,9 +34,9 @@ func TestEditorKeysFollowExplorerCaseRules(t *testing.T) {
 func TestExplorerPathChangeCancelsUnpublishedReads(t *testing.T) {
 	a := &desktop{}
 	root, other := t.TempDir(), t.TempDir()
-	file, ctx := a.beginEditorFileLoad(root, "dir/new.md")
-	sibling, _ := a.beginEditorFileLoad(root, "directory/new.md")
-	foreign, _ := a.beginEditorFileLoad(other, "dir/new.md")
+	file, ctx := a.beginEditorFileLoad(editorScope{root: root}, "dir/new.md")
+	sibling, _ := a.beginEditorFileLoad(editorScope{root: root}, "directory/new.md")
+	foreign, _ := a.beginEditorFileLoad(editorScope{root: other}, "dir/new.md")
 	a.explorerPathChanged(root, "dir")
 	if ctx.Err() == nil || a.finishEditorFileLoad(file) {
 		t.Fatal("a late first read could reopen a removed file")
@@ -137,7 +137,7 @@ func TestWorkspacePreviewNavigationPreservesPages(t *testing.T) {
 			}
 		}
 	}
-	a.releaseFilePreview()
+	a.releaseFilePreview(editorScopeForTab(a.current()))
 	if views[0].destroys != 1 || views[1].destroys != 0 {
 		t.Fatal("closing active preview affected another workspace")
 	}
@@ -151,7 +151,7 @@ func TestWorkspacePreviewExplorerCloseReleasesAllPages(t *testing.T) {
 	}
 }
 
-func TestWorkspacePreviewTabCloseReleasesOnlyLastWorkspaceTab(t *testing.T) {
+func TestWorkspacePreviewTabCloseReleasesOnlyItsSurface(t *testing.T) {
 	for _, index := range []int{0, 1} {
 		t.Run([]string{"active", "inactive"}[index], func(t *testing.T) {
 			a, views := retainedPreviewDesktop(t)
@@ -162,16 +162,21 @@ func TestWorkspacePreviewTabCloseReleasesOnlyLastWorkspaceTab(t *testing.T) {
 			}
 		})
 	}
-	a, views := retainedPreviewDesktop(t)
+	a, one, two := duplicateWorkspaceTabs(t)
 	a.page = "plugin:test"
-	a.tabs = append(a.tabs, &conversation{ID: "same-workspace", Workspace: a.tabs[0].Workspace})
-	a.closeWorkspaceTab(0)
-	if views[0].destroys != 0 || len(a.workspacePreview.mounted) != 2 {
-		t.Fatal("closing a sibling tab retired a workspace still open")
+	file := func() *workspaceFile { return &workspaceFile{Path: "preview.mp3", Editor: emptyFileEditor()} }
+	x, y := file(), file()
+	a.installWorkspaceFile(one, x, nil, 0, nil)
+	a.installWorkspaceFile(two, y, nil, 0, nil)
+	first, second := &fakeWorkspacePreview{}, &fakeWorkspacePreview{}
+	key1, key2 := workspaceFilePreviewKeyFor(one, x), workspaceFilePreviewKeyFor(two, y)
+	a.workspacePreview.mounted = map[string]*mountedWorkspacePreview{
+		one.key(): {key: key1, surface: first},
+		two.key(): {key: key2, surface: second},
 	}
-	a.closeWorkspaceTab(1)
-	if views[0].destroys != 1 || views[1].destroys != 0 {
-		t.Fatal("last workspace tab did not release its preview")
+	a.closeWorkspaceTab(0)
+	if first.destroys != 1 || second.destroys != 0 || a.workspacePreview.mountedFor(key2) != second {
+		t.Fatal("closing one of two same-directory tabs released the wrong preview")
 	}
 }
 
@@ -205,7 +210,7 @@ func TestWorkspaceMediaEventsStayWithRetainedWorkspace(t *testing.T) {
 	if first.playing.Peek() || other.playing.Peek() {
 		t.Fatal("background end event did not update its own workspace")
 	}
-	a.releaseWorkspaceFile(root)
+	a.releaseWorkspaceFile(editorScope{root: root})
 	a.handleWorkspaceMediaAction(surface, file, key, "first", "play")
 	if a.mediaPlayback[workspaceKey(root)] != nil {
 		t.Fatal("late event revived playback after preview closed")

@@ -123,12 +123,14 @@ func (a *desktop) pasteExplorerCut(c *ui.Context, cut *explorerCut, target strin
 		return
 	}
 	var open []string
-	for _, file := range a.editorDocuments(cut.root) {
-		if file.Saving.Peek() && workspacePathContains(cut.path, file.Path) {
-			a.notify(locales.Text("文件正在保存，请稍后移动"))
-			return
+	for _, scope := range a.editorScopesInWorkspace(cut.root) {
+		for _, file := range a.editorDocuments(scope) {
+			if file.Saving.Peek() && workspacePathContains(cut.path, file.Path) {
+				a.notify(locales.Text("文件正在保存，请稍后移动"))
+				return
+			}
+			open = append(open, file.Path)
 		}
-		open = append(open, file.Path)
 	}
 	a.filesF.Moving = cut
 	post := c.Post
@@ -159,8 +161,14 @@ func (a *desktop) pasteExplorerCut(c *ui.Context, cut *explorerCut, target strin
 // Re-key the existing buffers in every pane, including unsaved descendants.
 func (a *desktop) relocateExplorerDocuments(root, from, to string) {
 	a.cancelEditorLoadsUnder(root, from)
-	docs := a.editorDocuments(root)
-	state := a.editorStates[workspaceKey(root)]
+	for _, scope := range a.editorScopesInWorkspace(root) {
+		a.relocateEditorTabDocuments(scope, from, to)
+	}
+}
+
+func (a *desktop) relocateEditorTabDocuments(scope editorScope, from, to string) {
+	docs := a.editorDocuments(scope)
+	state := a.editorStates[scope.key()]
 	paths := map[string]string{}
 	for key, file := range docs {
 		if !workspacePathContains(from, file.Path) {
@@ -175,12 +183,12 @@ func (a *desktop) relocateExplorerDocuments(root, from, to string) {
 		// Both the queued mount and native callbacks belong to the old path.
 		// Retire them before changing the key a subsequent close will use.
 		owner := state != nil && state.PreviewGroupSet && editorDocumentKey(state.PreviewFile) == key
-		a.workspacePreview.releaseDocument(workspaceFilePreviewKeyFor(root, file), owner)
+		a.workspacePreview.releaseDocument(workspaceFilePreviewKeyFor(scope, file), owner)
 		paths[key] = next
 		delete(docs, key)
 		file.Path = next
 		if file.PreviewPath != "" {
-			file.PreviewPath = filepath.Join(root, next)
+			file.PreviewPath = filepath.Join(scope.root, next)
 		}
 		if file.PreviewHTML != "" && workspaceFileKindForPath(next) == workspaceFileSVG {
 			file.PreviewHTML = retitleSVGPreview(file.PreviewHTML, oldName, filepath.Base(next))
@@ -201,14 +209,19 @@ func (a *desktop) relocateExplorerDocuments(root, from, to string) {
 		for _, group := range state.Groups {
 			group.Active = replace(group.Active)
 			for i, path := range group.Tabs {
-				group.Tabs[i] = replace(path)
+				next := replace(path)
+				group.Tabs[i] = next
+				if search := group.markdownFind[editorDocumentKey(path)]; search != nil && editorDocumentKey(path) != editorDocumentKey(next) {
+					delete(group.markdownFind, editorDocumentKey(path))
+					group.markdownFind[editorDocumentKey(next)] = search
+				}
 			}
 		}
 	}
-	if t := a.current(); t != nil && sameWorkspace(t.Workspace, root) {
+	if scope.owns(a.current()) {
 		if a.explorer {
 			// A visible Office tab may have lost its pending restore above.
-			a.retainDocumentPreviews(root)
+			a.retainDocumentPreviews(scope)
 		}
 		a.refreshEditorLayout()
 		a.touchUI("active-file")

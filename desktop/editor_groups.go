@@ -14,6 +14,9 @@ import (
 
 type pendingEditorFileLoad struct {
 	key    string
+	scope  editorScope
+	path   string
+	pane   *editorGroupState
 	ctx    context.Context
 	cancel context.CancelFunc
 }
@@ -32,10 +35,10 @@ func (i *editorOpenIntent) stale(pane *editorGroupState) bool {
 	return i != nil && (i.pane != pane || i.revision != pane.selectionRevision)
 }
 
-func (a *desktop) beginEditorOpen(root string, group int) *editorOpenIntent {
-	state := a.editorState(root)
+func (a *desktop) beginEditorOpen(scope editorScope, group int) *editorOpenIntent {
+	state := a.editorState(scope)
 	if state.Groups[group] == nil || !editorLayoutHasGroup(state.Layout, group) {
-		group = a.editorGroupIndex(root)
+		group = a.editorGroupIndex(scope)
 	}
 	pane := state.Groups[group]
 	if pane == nil {
@@ -187,12 +190,12 @@ func (a *desktop) resolveEditorPaneDrag(state *workspaceEditorState) {
 	}
 }
 
-func editorFileLoadKey(root, path string) string {
-	return workspaceKey(root) + "\x00" + editorDocumentKey(path)
+func editorFileLoadKey(scope editorScope, path string) string {
+	return scope.key() + "\x00" + editorDocumentKey(path)
 }
 
-func (a *desktop) beginEditorFileLoad(root, path string) (*pendingEditorFileLoad, context.Context) {
-	key := editorFileLoadKey(root, path)
+func (a *desktop) beginEditorFileLoad(scope editorScope, path string) (*pendingEditorFileLoad, context.Context) {
+	key := editorFileLoadKey(scope, path)
 	if a.editorFileLoads == nil {
 		a.editorFileLoads = make(map[string]*pendingEditorFileLoad)
 	}
@@ -201,7 +204,7 @@ func (a *desktop) beginEditorFileLoad(root, path string) (*pendingEditorFileLoad
 		previous.cancel()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	load := &pendingEditorFileLoad{key: key, ctx: ctx, cancel: cancel}
+	load := &pendingEditorFileLoad{key: key, scope: scope, path: path, ctx: ctx, cancel: cancel}
 	a.editorFileLoads[key] = load
 	return load, ctx
 }
@@ -215,18 +218,18 @@ func (a *desktop) finishEditorFileLoad(load *pendingEditorFileLoad) bool {
 	return true
 }
 
-func (a *desktop) cancelEditorFileLoad(root, path string) {
-	key := editorFileLoadKey(root, path)
+func (a *desktop) cancelEditorFileLoad(scope editorScope, path string) {
+	key := editorFileLoadKey(scope, path)
 	if load := a.editorFileLoads[key]; load != nil {
 		delete(a.editorFileLoads, key)
 		load.cancel()
 	}
 }
 
-func (a *desktop) cancelEditorFileLoads(root string) {
-	prefix := workspaceKey(root) + "\x00"
+func (a *desktop) cancelEditorFileLoads(scope editorScope) {
+	prefix := scope.key() + "\x00"
 	for key, load := range a.editorFileLoads {
-		if root == "" || strings.HasPrefix(key, prefix) {
+		if scope == (editorScope{}) || strings.HasPrefix(key, prefix) {
 			delete(a.editorFileLoads, key)
 			load.cancel()
 		}
@@ -236,14 +239,26 @@ func (a *desktop) cancelEditorFileLoads(root string) {
 // A first read has no document to close yet. Invalidate it alongside
 // existing buffers so a late result cannot reopen the old path after a move.
 func (a *desktop) cancelEditorLoadsUnder(root, path string) {
-	workspace := workspaceKey(root)
 	for key, load := range a.editorFileLoads {
-		owner, child, _ := strings.Cut(key, "\x00")
-		if owner == workspace && workspacePathContains(path, child) {
+		if sameWorkspace(load.scope.root, root) && workspacePathContains(path, load.path) {
 			delete(a.editorFileLoads, key)
 			load.cancel()
 		}
 	}
+}
+
+func (a *desktop) editorOpenPaneExists(scope editorScope, intent *editorOpenIntent) bool {
+	if intent == nil {
+		return true
+	}
+	if state := a.editorStates[scope.key()]; state != nil {
+		for _, pane := range state.Groups {
+			if pane == intent.pane {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func editorDocumentKey(path string) string {
@@ -256,8 +271,8 @@ func editorDocumentKey(path string) string {
 	return path
 }
 
-func (a *desktop) editorState(root string) *workspaceEditorState {
-	key := workspaceKey(root)
+func (a *desktop) editorState(scope editorScope) *workspaceEditorState {
+	key := scope.key()
 	if a.editorStates == nil {
 		a.editorStates = make(map[string]*workspaceEditorState)
 	}
@@ -272,7 +287,7 @@ func (a *desktop) editorState(root string) *workspaceEditorState {
 		}
 		a.editorStates[key] = state
 		if current := a.workspaceFiles[key]; current != nil {
-			docs := a.editorDocuments(root)
+			docs := a.editorDocuments(scope)
 			docs[editorDocumentKey(current.Path)] = current
 			state.Groups[0] = &editorGroupState{Tabs: []string{current.Path}, Active: current.Path}
 		}
@@ -280,15 +295,15 @@ func (a *desktop) editorState(root string) *workspaceEditorState {
 	return state
 }
 
-func (a *desktop) editorDocuments(root string) map[string]*workspaceFile {
-	key := workspaceKey(root)
-	if a.editorDocumentsByWorkspace == nil {
-		a.editorDocumentsByWorkspace = make(map[string]map[string]*workspaceFile)
+func (a *desktop) editorDocuments(scope editorScope) map[string]*workspaceFile {
+	key := scope.key()
+	if a.editorDocumentsByTab == nil {
+		a.editorDocumentsByTab = make(map[string]map[string]*workspaceFile)
 	}
-	docs := a.editorDocumentsByWorkspace[key]
+	docs := a.editorDocumentsByTab[key]
 	if docs == nil {
 		docs = make(map[string]*workspaceFile)
-		a.editorDocumentsByWorkspace[key] = docs
+		a.editorDocumentsByTab[key] = docs
 	}
 	if current := a.workspaceFiles[key]; current != nil {
 		docs[editorDocumentKey(current.Path)] = current
@@ -296,12 +311,12 @@ func (a *desktop) editorDocuments(root string) map[string]*workspaceFile {
 	return docs
 }
 
-func (a *desktop) editorDocument(root, path string) *workspaceFile {
+func (a *desktop) editorDocument(scope editorScope, path string) *workspaceFile {
 	if path == "" {
 		return nil
 	}
-	key := workspaceKey(root)
-	if docs := a.editorDocumentsByWorkspace[key]; docs != nil {
+	key := scope.key()
+	if docs := a.editorDocumentsByTab[key]; docs != nil {
 		return docs[editorDocumentKey(path)]
 	}
 	if file := a.workspaceFiles[key]; file != nil && editorDocumentKey(file.Path) == editorDocumentKey(path) {
@@ -393,8 +408,8 @@ func editorGroupContainsDocument(group *editorGroupState, path string) bool {
 	return false
 }
 
-func (a *desktop) editorGroupContaining(root, path string) int {
-	state := a.editorStates[workspaceKey(root)]
+func (a *desktop) editorGroupContaining(scope editorScope, path string) int {
+	state := a.editorStates[scope.key()]
 	if state == nil || path == "" {
 		return -1
 	}
@@ -409,8 +424,8 @@ func (a *desktop) editorGroupContaining(root, path string) int {
 	return -1
 }
 
-func (a *desktop) workspacePreviewFileAllowed(root string, file *workspaceFile, group int) bool {
-	state := a.editorStates[workspaceKey(root)]
+func (a *desktop) workspacePreviewFileAllowed(scope editorScope, file *workspaceFile, group int) bool {
+	state := a.editorStates[scope.key()]
 	if state == nil || file == nil || state.Groups[group] == nil ||
 		!editorLayoutHasGroup(state.Layout, group) || editorDocumentKey(state.Groups[group].Active) != editorDocumentKey(file.Path) {
 		return false
@@ -426,22 +441,22 @@ func (a *desktop) workspaceMediaPreviewVisible(file *workspaceFile) bool {
 	if t == nil || file == nil || !a.explorer || a.page != "chat" || a.mainWindowHidden || a.win != nil && a.win.IsMinimized() {
 		return false
 	}
-	state := a.editorStates[workspaceKey(t.Workspace)]
+	state := a.editorStates[editorScopeForTab(t).key()]
 	if state == nil {
 		return false
 	}
-	group := a.editorGroupContaining(t.Workspace, file.Path)
+	group := a.editorGroupContaining(editorScopeForTab(t), file.Path)
 	if state.PreviewGroupSet && editorDocumentKey(state.PreviewFile) == editorDocumentKey(file.Path) {
 		group = state.PreviewGroup
 	}
-	if !a.workspacePreviewFileAllowed(t.Workspace, file, group) {
+	if a.editorDocument(editorScopeForTab(t), file.Path) != file || !a.workspacePreviewFileAllowed(editorScopeForTab(t), file, group) {
 		return false
 	}
 	return a.workspacePreview.mountedFor(a.workspaceFilePreviewKey(file)) != nil
 }
 
-func (a *desktop) reconcileWorkspacePreviewGroup(root string) {
-	state := a.editorStates[workspaceKey(root)]
+func (a *desktop) reconcileWorkspacePreviewGroup(scope editorScope) {
+	state := a.editorStates[scope.key()]
 	if state == nil || !state.PreviewGroupSet {
 		return
 	}
@@ -449,15 +464,15 @@ func (a *desktop) reconcileWorkspacePreviewGroup(root string) {
 		editorGroupContainsDocument(state.Groups[state.PreviewGroup], state.PreviewFile) {
 		return
 	}
-	if group := a.editorGroupContaining(root, state.PreviewFile); group >= 0 {
+	if group := a.editorGroupContaining(scope, state.PreviewFile); group >= 0 {
 		state.PreviewGroup = group
 		return
 	}
 	state.PreviewGroupSet, state.PreviewFile = false, ""
 }
 
-func (a *desktop) editorGroupIndex(root string) int {
-	state := a.editorStates[workspaceKey(root)]
+func (a *desktop) editorGroupIndex(scope editorScope) int {
+	state := a.editorStates[scope.key()]
 	if state != nil && state.Groups[state.ActiveGroup] != nil && editorLayoutHasGroup(state.Layout, state.ActiveGroup) {
 		return state.ActiveGroup
 	}
@@ -556,12 +571,12 @@ func moveEditorTabToIndex(paths *[]string, draggedID string, destination int) bo
 	return true
 }
 
-func (a *desktop) addEditorDocumentToGroup(root, path string, group int) bool {
-	state := a.editorState(root)
+func (a *desktop) addEditorDocumentToGroup(scope editorScope, path string, group int) bool {
+	state := a.editorState(scope)
 	if state.Groups[group] == nil || !editorLayoutHasGroup(state.Layout, group) {
-		group = a.editorGroupIndex(root)
+		group = a.editorGroupIndex(scope)
 	}
-	file := a.editorDocument(root, path)
+	file := a.editorDocument(scope, path)
 	if file == nil || state.Groups[group] == nil {
 		return false
 	}
@@ -575,44 +590,44 @@ func (a *desktop) addEditorDocumentToGroup(root, path string, group int) bool {
 	return true
 }
 
-func (a *desktop) prepareWorkspacePreviewSelection(root string, file *workspaceFile, group int) {
-	state := a.editorState(root)
+func (a *desktop) prepareWorkspacePreviewSelection(scope editorScope, file *workspaceFile, group int) {
+	state := a.editorState(scope)
 	if fileNeedsWebView(file) {
-		a.workspacePreview.suspendMountedExcept(root, file.Path)
+		a.workspacePreview.suspendMountedExcept(scope.key(), file.Path)
 		state.PreviewGroup, state.PreviewFile, state.PreviewGroupSet = group, file.Path, true
 		return
 	}
 	if !state.PreviewGroupSet || state.PreviewGroup != group {
 		if !state.PreviewGroupSet {
-			a.workspacePreview.suspendMounted(root, "")
+			a.workspacePreview.suspendMounted(scope.key(), "")
 		}
 		return
 	}
-	preview := a.editorDocument(root, state.PreviewFile)
+	preview := a.editorDocument(scope, state.PreviewFile)
 	if preview != nil && workspaceFileKindForPath(preview.Path).hasMediaPlayer() {
-		a.pauseWorkspaceMediaPreview(root, preview)
+		a.pauseWorkspaceMediaPreview(scope, preview)
 		return
 	}
-	a.workspacePreview.suspendMounted(root, "")
+	a.workspacePreview.suspendMounted(scope.key(), "")
 	state.PreviewGroupSet, state.PreviewFile = false, ""
 }
 
 // editorGroupRegion is the view region of one editor pane, so a document switch
 // rebuilds that pane and leaves the other panes' previews mounted.
-func editorGroupRegion(root string, group int) string {
-	return fmt.Sprintf("editor-group-%s-%d", workspaceKey(root), group)
+func editorGroupRegion(scope editorScope, group int) string {
+	return fmt.Sprintf("editor-group-%s-%d", scope.key(), group)
 }
 
-func (a *desktop) dropEditorGroupRegion(root string, group int) {
-	delete(a.viewRevisions, editorGroupRegion(root, group))
+func (a *desktop) dropEditorGroupRegion(scope editorScope, group int) {
+	delete(a.viewRevisions, editorGroupRegion(scope, group))
 }
 
 // Keep parsed documents only in visible panes. A tab can also become visible
 // indirectly when another tab closes or the pane layout changes.
-func (a *desktop) retainDocumentPreviews(root string) {
-	state := a.editorStates[workspaceKey(root)]
+func (a *desktop) retainDocumentPreviews(scope editorScope) {
+	state := a.editorStates[scope.key()]
 	// A delayed read in a sibling pane can still finish after a switch.
-	if tab := a.current(); state == nil || !a.explorer || tab != nil && !sameWorkspace(tab.Workspace, root) {
+	if tab := a.current(); state == nil || !a.explorer || tab != nil && !scope.owns(tab) {
 		return
 	}
 	shown := make(map[string]int, len(state.Groups))
@@ -621,30 +636,30 @@ func (a *desktop) retainDocumentPreviews(root string) {
 			shown[editorDocumentKey(pane.Active)] = group
 		}
 	}
-	for key, file := range a.editorDocuments(root) {
+	for key, file := range a.editorDocuments(scope) {
 		if !workspaceFileKindForPath(file.Path).isOfficeDocument() {
 			continue
 		}
 		group, visible := shown[key]
 		if !visible {
 			clearOfficePreview(file)
-			a.cancelEditorFileLoad(root, file.Path)
-		} else if a.core != nil && file.PreviewHTML == "" && file.PreviewError == "" && a.editorFileLoads[editorFileLoadKey(root, file.Path)] == nil {
-			a.loadWorkspaceFile(root, file.Path, file, group, workspaceFileLoadOptions{})
+			a.cancelEditorFileLoad(scope, file.Path)
+		} else if a.core != nil && file.PreviewHTML == "" && file.PreviewError == "" && a.editorFileLoads[editorFileLoadKey(scope, file.Path)] == nil {
+			a.loadWorkspaceFile(scope, file.Path, file, group, workspaceFileLoadOptions{})
 		}
 	}
 }
 
 // Restore the existing tab without selecting a pane from a background completion.
-func (a *desktop) publishDocumentPreview(root string, file, loaded *workspaceFile, err error) {
-	state := a.editorStates[workspaceKey(root)]
+func (a *desktop) publishDocumentPreview(scope editorScope, file, loaded *workspaceFile, err error) {
+	state := a.editorStates[scope.key()]
 	if state == nil {
 		return
 	}
 	groups := layoutGroupIDs(state.Layout)
 	visible := false
 	for _, group := range groups {
-		if pane := state.Groups[group]; pane != nil && a.editorDocument(root, pane.Active) == file {
+		if pane := state.Groups[group]; pane != nil && a.editorDocument(scope, pane.Active) == file {
 			visible = true
 			break
 		}
@@ -653,7 +668,7 @@ func (a *desktop) publishDocumentPreview(root string, file, loaded *workspaceFil
 		releaseWorkspaceFileValue(loaded)
 		return
 	}
-	a.workspacePreview.invalidateOffice(root, file.Path)
+	a.workspacePreview.invalidateOffice(scope.key(), file.Path)
 	file.loadFailed = err != nil
 	if err != nil {
 		file.PreviewHTML, file.PreviewError = "", err.Error()
@@ -661,16 +676,16 @@ func (a *desktop) publishDocumentPreview(root string, file, loaded *workspaceFil
 		file.PreviewHTML, file.PreviewError = loaded.PreviewHTML, ""
 	}
 	for _, group := range groups {
-		if pane := state.Groups[group]; pane != nil && a.editorDocument(root, pane.Active) == file {
-			a.touchUI(editorGroupRegion(root, group))
+		if pane := state.Groups[group]; pane != nil && a.editorDocument(scope, pane.Active) == file {
+			a.touchUI(editorGroupRegion(scope, group))
 		}
 	}
 }
 
-func (a *desktop) selectEditorDocument(root, path string, group int, add bool) {
-	state := a.editorState(root)
+func (a *desktop) selectEditorDocument(scope editorScope, path string, group int, add bool) {
+	state := a.editorState(scope)
 	if state.Groups[group] == nil || !editorLayoutHasGroup(state.Layout, group) {
-		group = a.editorGroupIndex(root)
+		group = a.editorGroupIndex(scope)
 	}
 	if state.Groups[group] == nil {
 		return
@@ -679,7 +694,7 @@ func (a *desktop) selectEditorDocument(root, path string, group int, add bool) {
 	pane.selectionRevision++
 	// Pressing inside the editor it already shows must not rebuild the area:
 	// the rebuild would replace the tab strip under the pointer mid-gesture.
-	wasHidden := state.ChatOnly && !state.ChatVisible && a.hasEditorFiles(root)
+	wasHidden := state.ChatOnly && !state.ChatVisible && a.hasEditorFiles(scope)
 	groupChanged := state.ActiveGroup != group || state.ChatOnly
 	documentChanged := editorDocumentKey(pane.Active) != editorDocumentKey(path)
 	previewBefore := [3]any{state.PreviewGroupSet, state.PreviewGroup, state.PreviewFile}
@@ -690,92 +705,98 @@ func (a *desktop) selectEditorDocument(root, path string, group int, add bool) {
 		// The preview may move between panes, which changes what the other panes
 		// may show; that repaints the whole area. A document switch inside one
 		// pane only rebuilds that pane.
+		if !a.isCurrentEditorScope(scope) {
+			return
+		}
 		previewMoved := previewBefore != [3]any{state.PreviewGroupSet, state.PreviewGroup, state.PreviewFile}
-		if groupChanged || previewMoved || !a.hasEditorFiles(root) {
+		if groupChanged || previewMoved || !a.hasEditorFiles(scope) {
 			a.touchUI("active-file")
-			if wasHidden || !a.hasEditorFiles(root) {
+			if wasHidden || !a.hasEditorFiles(scope) {
 				a.refreshEditorLayout()
 			}
 			return
 		}
 		if documentChanged {
-			a.touchUI(editorGroupRegion(root, group))
+			a.touchUI(editorGroupRegion(scope, group))
 		}
 	}
 	if path == "" {
-		a.prepareWorkspacePreviewSelection(root, nil, group)
+		a.prepareWorkspacePreviewSelection(scope, nil, group)
 		state.Groups[group].Active = ""
-		delete(a.workspaceFiles, workspaceKey(root))
-		a.retainDocumentPreviews(root)
+		delete(a.workspaceFiles, scope.key())
+		a.retainDocumentPreviews(scope)
 		refresh()
 		return
 	}
-	file := a.editorDocument(root, path)
-	if file == nil || add && !a.addEditorDocumentToGroup(root, path, group) {
+	file := a.editorDocument(scope, path)
+	if file == nil || add && !a.addEditorDocumentToGroup(scope, path, group) {
 		return
 	}
 	state.Groups[group].Active = file.Path
-	a.prepareWorkspacePreviewSelection(root, file, group)
-	a.retainDocumentPreviews(root)
+	a.prepareWorkspacePreviewSelection(scope, file, group)
+	a.retainDocumentPreviews(scope)
 	refresh()
-	key := workspaceKey(root)
+	key := scope.key()
 	if a.workspaceFiles == nil {
 		a.workspaceFiles = make(map[string]*workspaceFile)
 	}
 	a.workspaceFiles[key] = file
 }
 
-func (a *desktop) openLoadedEditorDocument(root, path string, group int, intent *editorOpenIntent) {
-	state := a.editorState(root)
-	if !a.hasEditorFiles(root) {
+func (a *desktop) openLoadedEditorDocument(scope editorScope, path string, group int, intent *editorOpenIntent) {
+	if !a.editorOpenPaneExists(scope, intent) {
+		return
+	}
+	state := a.editorState(scope)
+	if a.isCurrentEditorScope(scope) && !a.hasEditorFiles(scope) {
 		defer a.refreshEditorLayout()
 	}
 	if state.Groups[group] == nil || !editorLayoutHasGroup(state.Layout, group) {
-		group = a.editorGroupIndex(root)
+		group = a.editorGroupIndex(scope)
 	}
 	pane := state.Groups[group]
 	if intent.stale(pane) {
 		// Finish the requested open in the background without changing the
 		// selection or preview chosen since the read started.
-		if a.addEditorDocumentToGroup(root, path, group) {
+		if a.addEditorDocumentToGroup(scope, path, group) {
 			if pane.Active == "" {
 				pane.Active = path
 			}
-			a.touchUI(editorGroupRegion(root, group))
+			a.touchUI(editorGroupRegion(scope, group))
 		}
 		return
 	}
 	if state.ActiveGroup != group {
-		if a.addEditorDocumentToGroup(root, path, group) {
-			if file := a.editorDocument(root, path); file != nil {
+		if a.addEditorDocumentToGroup(scope, path, group) {
+			if file := a.editorDocument(scope, path); file != nil {
 				pane.selectionRevision++
 				// The user left this pane while its read was pending. Don't
 				// displace a visible preview in another pane on completion.
-				owner := a.editorDocument(root, state.PreviewFile)
+				owner := a.editorDocument(scope, state.PreviewFile)
 				keepPreview := state.PreviewGroupSet && state.PreviewGroup != group &&
-					owner != nil && owner.PreviewError == "" && a.workspacePreviewFileAllowed(root, owner, state.PreviewGroup)
+					owner != nil && owner.PreviewError == "" && a.workspacePreviewFileAllowed(scope, owner, state.PreviewGroup)
 				if !keepPreview {
-					a.prepareWorkspacePreviewSelection(root, file, group)
+					a.prepareWorkspacePreviewSelection(scope, file, group)
 				}
 				state.Groups[group].Active = file.Path
-				a.retainDocumentPreviews(root)
-				a.touchUI(editorGroupRegion(root, group))
+				a.retainDocumentPreviews(scope)
+				a.touchUI(editorGroupRegion(scope, group))
 			}
 		}
 		return
 	}
-	a.selectEditorDocument(root, path, group, true)
+	a.selectEditorDocument(scope, path, group, true)
 }
 
-func (a *desktop) focusEditorGroup(root string, group int) {
-	state := a.editorState(root)
+func (a *desktop) focusEditorGroup(scope editorScope, group int) {
+	state := a.editorState(scope)
 	if state.Groups[group] == nil || !editorLayoutHasGroup(state.Layout, group) {
 		return
 	}
 	if path := state.Groups[group].Active; path != "" {
-		a.selectEditorDocument(root, path, group, false)
+		a.selectEditorDocument(scope, path, group, false)
 	} else {
-		a.selectEditorDocument(root, "", group, false)
+		a.selectEditorDocument(scope, "", group, false)
 	}
 }
 
@@ -824,25 +845,25 @@ func (s *workspaceEditorState) groupWithActiveFile(preferred int) int {
 // refreshEditorLayout rebuilds the shell that decides between chat and editors.
 func (a *desktop) refreshEditorLayout() { a.touchUI("editor-layout") }
 
-func (a *desktop) toggleChatEditorLayout(root string) {
-	state := a.editorState(root)
+func (a *desktop) toggleChatEditorLayout(scope editorScope) {
+	state := a.editorState(scope)
 	state.ChatVisible = !state.ChatVisible
 	a.refreshEditorLayout()
 }
 
-func (a *desktop) cycleExplorerLayout(root string) {
-	state := a.editorState(root)
+func (a *desktop) cycleExplorerLayout(scope editorScope) {
+	state := a.editorState(scope)
 	if state.ChatOnly {
 		state.ChatOnly = false
 		state.ChatVisible = true
 		a.refreshEditorLayout()
 		return
 	}
-	a.toggleChatEditorLayout(root)
+	a.toggleChatEditorLayout(scope)
 }
 
-func (a *desktop) showEditorOnly(root string) {
-	state := a.editorState(root)
+func (a *desktop) showEditorOnly(scope editorScope) {
+	state := a.editorState(scope)
 	state.ChatOnly = false
 	state.ChatVisible = false
 	a.refreshEditorLayout()
@@ -900,9 +921,9 @@ func addEditorGroup(state *workspaceEditorState) int {
 	return group
 }
 
-func (a *desktop) splitEditorGroup(root string, direction editorSplitDirection) {
-	state := a.editorState(root)
-	active := a.editorGroupIndex(root)
+func (a *desktop) splitEditorGroup(scope editorScope, direction editorSplitDirection) {
+	state := a.editorState(scope)
+	active := a.editorGroupIndex(scope)
 	newGroup := addEditorGroup(state)
 	node := newEditorSplitNode(state, direction, active, newGroup)
 	if !replaceEditorLayoutLeaf(&state.Layout, active, node) {
@@ -914,10 +935,10 @@ func (a *desktop) splitEditorGroup(root string, direction editorSplitDirection) 
 	a.touchUI("active-file")
 }
 
-func (a *desktop) dockEditorTabToEdge(root string, source int, path string, direction editorSplitDirection) {
-	state := a.editorState(root)
+func (a *desktop) dockEditorTabToEdge(scope editorScope, source int, path string, direction editorSplitDirection) {
+	state := a.editorState(scope)
 	pane := state.Groups[source]
-	file := a.editorDocument(root, path)
+	file := a.editorDocument(scope, path)
 	if pane == nil || file == nil || !editorLayoutHasGroup(state.Layout, source) {
 		return
 	}
@@ -932,7 +953,7 @@ func (a *desktop) dockEditorTabToEdge(root string, source int, path string, dire
 		return
 	}
 	if len(pane.Tabs) == 1 {
-		a.dockEditorGroupToEdge(root, source, direction)
+		a.dockEditorGroupToEdge(scope, source, direction)
 		return
 	}
 	filtered := pane.Tabs[:0]
@@ -961,14 +982,14 @@ func (a *desktop) dockEditorTabToEdge(root string, source int, path string, dire
 	state.ActiveGroup = newGroup
 	state.ChatOnly = false
 	state.Split = true
-	a.selectEditorDocument(root, file.Path, newGroup, false)
+	a.selectEditorDocument(scope, file.Path, newGroup, false)
 	state.ActiveGroupPinned = true
 }
 
-func (a *desktop) mergeEditorTabIntoGroup(root string, source, target int, path string) {
-	state := a.editorState(root)
+func (a *desktop) mergeEditorTabIntoGroup(scope editorScope, source, target int, path string) {
+	state := a.editorState(scope)
 	sourcePane, targetPane := state.Groups[source], state.Groups[target]
-	file := a.editorDocument(root, path)
+	file := a.editorDocument(scope, path)
 	if source == target || sourcePane == nil || targetPane == nil || file == nil ||
 		!editorLayoutHasGroup(state.Layout, source) || !editorLayoutHasGroup(state.Layout, target) {
 		return
@@ -1002,19 +1023,19 @@ func (a *desktop) mergeEditorTabIntoGroup(root string, source, target int, path 
 	}
 	targetPane.Active = file.Path
 	if len(sourcePane.Tabs) == 0 && removeEditorLayoutLeaf(&state.Layout, source) {
-		a.dropEditorGroupRegion(root, source)
+		a.dropEditorGroupRegion(scope, source)
 		delete(state.Groups, source)
 	}
 	state.ActiveGroup = target
 	state.ChatOnly = false
 	state.Split = len(state.Groups) > 1
-	a.selectEditorDocument(root, file.Path, target, false)
+	a.selectEditorDocument(scope, file.Path, target, false)
 	state.ActiveGroupPinned = true
 	a.touchUI("active-file")
 }
 
-func (a *desktop) dockEditorGroupToEdge(root string, source int, direction editorSplitDirection) {
-	state := a.editorState(root)
+func (a *desktop) dockEditorGroupToEdge(scope editorScope, source int, direction editorSplitDirection) {
+	state := a.editorState(scope)
 	if state.Groups[source] == nil || !editorLayoutHasGroup(state.Layout, source) {
 		return
 	}
@@ -1042,13 +1063,13 @@ func (a *desktop) dockEditorGroupToEdge(root string, source int, direction edito
 	state.ActiveGroup = source
 	state.ChatOnly = false
 	state.Split = len(state.Groups) > 1
-	a.selectEditorDocument(root, state.Groups[source].Active, source, false)
+	a.selectEditorDocument(scope, state.Groups[source].Active, source, false)
 	state.ActiveGroupPinned = true
 	a.touchUI("active-file")
 }
 
-func (a *desktop) closeEditorGroup(root string, group int) {
-	state := a.editorState(root)
+func (a *desktop) closeEditorGroup(scope editorScope, group int) {
+	state := a.editorState(scope)
 	closed := state.Groups[group]
 	if closed == nil || !editorLayoutHasGroup(state.Layout, group) {
 		return
@@ -1062,10 +1083,10 @@ func (a *desktop) closeEditorGroup(root string, group int) {
 			continue
 		}
 		seen[key] = struct{}{}
-		if a.documentInOtherGroup(root, path, group) {
+		if a.documentInOtherGroup(scope, path, group) {
 			continue
 		}
-		file := a.editorDocument(root, path)
+		file := a.editorDocument(scope, path)
 		if file == nil {
 			continue
 		}
@@ -1084,7 +1105,7 @@ func (a *desktop) closeEditorGroup(root string, group int) {
 		}
 		for index < len(dirty) {
 			file := dirty[index]
-			if !a.workspaceFileCurrent(root, file) {
+			if !a.workspaceFileCurrent(scope, file) {
 				return
 			}
 			if file.Saving.Peek() {
@@ -1092,12 +1113,12 @@ func (a *desktop) closeEditorGroup(root string, group int) {
 				return
 			}
 			if file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
-				a.confirmDiscardFile(root, file, func() { confirmNext(index + 1) })
+				a.confirmDiscardFile(scope, file, func() { confirmNext(index + 1) })
 				return
 			}
 			index++
 		}
-		a.closeEditorGroupNow(root, group, closed, paths)
+		a.closeEditorGroupNow(scope, group, closed, paths)
 	}
 	confirmNext(0)
 }
@@ -1114,22 +1135,28 @@ func sameEditorGroupTabs(group *editorGroupState, paths []string) bool {
 	return true
 }
 
-func (a *desktop) closeEditorGroupNow(root string, group int, closed *editorGroupState, paths []string) {
-	state := a.editorStates[workspaceKey(root)]
+func (a *desktop) closeEditorGroupNow(scope editorScope, group int, closed *editorGroupState, paths []string) {
+	state := a.editorStates[scope.key()]
 	if state == nil || state.Groups[group] != closed ||
 		!editorLayoutHasGroup(state.Layout, group) || !sameEditorGroupTabs(closed, paths) {
 		return
 	}
 	for _, path := range paths {
-		if a.documentInOtherGroup(root, path, group) {
+		if a.documentInOtherGroup(scope, path, group) {
 			continue
 		}
-		if file := a.editorDocument(root, path); file != nil && file.Saving.Peek() {
+		if file := a.editorDocument(scope, path); file != nil && file.Saving.Peek() {
 			a.notify(locales.Text("文件正在保存，请稍后关闭"))
 			return
 		}
 	}
-	a.dropEditorGroupRegion(root, group)
+	a.dropEditorGroupRegion(scope, group)
+	for key, load := range a.editorFileLoads {
+		if load.scope.key() == scope.key() && load.pane == closed {
+			delete(a.editorFileLoads, key)
+			load.cancel()
+		}
+	}
 	if len(state.Groups) == 1 {
 		delete(state.Groups, group)
 		state.Split = false
@@ -1140,11 +1167,11 @@ func (a *desktop) closeEditorGroupNow(root string, group int, closed *editorGrou
 		state.PaneDrag = editorPaneDrag{}
 		state.ChatVisible = false
 		for _, path := range paths {
-			if file := a.editorDocument(root, path); file != nil {
-				a.releaseWorkspaceDocument(root, file)
+			if file := a.editorDocument(scope, path); file != nil {
+				a.releaseWorkspaceDocument(scope, file)
 			}
 		}
-		a.selectEditorDocument(root, "", newGroup, false)
+		a.selectEditorDocument(scope, "", newGroup, false)
 		state.ChatOnly = true
 		a.refreshEditorLayout()
 		return
@@ -1155,13 +1182,13 @@ func (a *desktop) closeEditorGroupNow(root string, group int, closed *editorGrou
 	}
 	delete(state.Groups, group)
 	for _, path := range paths {
-		if !a.documentInOtherGroup(root, path, group) {
-			if file := a.editorDocument(root, path); file != nil {
-				a.releaseWorkspaceDocument(root, file)
+		if !a.documentInOtherGroup(scope, path, group) {
+			if file := a.editorDocument(scope, path); file != nil {
+				a.releaseWorkspaceDocument(scope, file)
 			}
 		}
 	}
-	a.reconcileWorkspacePreviewGroup(root)
+	a.reconcileWorkspacePreviewGroup(scope)
 	state.Split = len(state.Groups) > 1
 	activeGroup := state.ActiveGroup
 	if wasActive || state.Groups[activeGroup] == nil || !editorLayoutHasGroup(state.Layout, activeGroup) {
@@ -1170,17 +1197,17 @@ func (a *desktop) closeEditorGroupNow(root string, group int, closed *editorGrou
 	activeGroup = state.groupWithActiveFile(activeGroup)
 	state.ActiveGroup = activeGroup
 	state.ActiveGroupPinned = false
-	a.selectEditorDocument(root, state.Groups[activeGroup].Active, activeGroup, false)
+	a.selectEditorDocument(scope, state.Groups[activeGroup].Active, activeGroup, false)
 	a.touchUI("active-file")
 }
 
-func (a *desktop) closeEditorTab(root, path string, group int) {
-	file := a.editorDocument(root, path)
+func (a *desktop) closeEditorTab(scope editorScope, path string, group int) {
+	file := a.editorDocument(scope, path)
 	if file == nil {
 		return
 	}
 	close := func() {
-		state := a.editorState(root)
+		state := a.editorState(scope)
 		g := state.Groups[group]
 		if g == nil || !editorLayoutHasGroup(state.Layout, group) {
 			return
@@ -1199,33 +1226,33 @@ func (a *desktop) closeEditorTab(root, path string, group int) {
 				g.Active = g.Tabs[0]
 			}
 		}
-		if !a.documentInOtherGroup(root, path, group) {
-			a.releaseWorkspaceDocument(root, file)
+		if !a.documentInOtherGroup(scope, path, group) {
+			a.releaseWorkspaceDocument(scope, file)
 		}
-		a.reconcileWorkspacePreviewGroup(root)
+		a.reconcileWorkspacePreviewGroup(scope)
 		if len(g.Tabs) == 0 {
-			a.closeEditorGroup(root, group)
+			a.closeEditorGroup(scope, group)
 			return
 		}
 		if state.ActiveGroup == group {
 			state.ActiveGroup = state.groupWithActiveFile(group)
 		}
-		a.selectEditorDocument(root, state.Groups[state.ActiveGroup].Active, state.ActiveGroup, false)
-		a.retainDocumentPreviews(root)
+		a.selectEditorDocument(scope, state.Groups[state.ActiveGroup].Active, state.ActiveGroup, false)
+		a.retainDocumentPreviews(scope)
 		a.touchUI("active-file")
 	}
-	a.closeEditorReference(root, file, !a.documentInOtherGroup(root, path, group), close)
+	a.closeEditorReference(scope, file, !a.documentInOtherGroup(scope, path, group), close)
 }
 
-func (a *desktop) closeEditorDocumentEverywhere(root string, file *workspaceFile) {
+func (a *desktop) closeEditorDocumentEverywhere(scope editorScope, file *workspaceFile) {
 	if file == nil {
 		return
 	}
-	a.closeEditorReference(root, file, true, func() {
+	a.closeEditorReference(scope, file, true, func() {
 		tab := a.current()
-		mounted := tab != nil && sameWorkspace(tab.Workspace, root) && a.editorGroupContaining(root, file.Path) >= 0
-		a.releaseWorkspaceDocument(root, file)
-		state := a.editorStates[workspaceKey(root)]
+		mounted := scope.owns(tab) && a.editorGroupContaining(scope, file.Path) >= 0
+		a.releaseWorkspaceDocument(scope, file)
+		state := a.editorStates[scope.key()]
 		if state == nil {
 			return
 		}
@@ -1240,10 +1267,10 @@ func (a *desktop) closeEditorDocumentEverywhere(root string, file *workspaceFile
 			return
 		}
 		current := state.Groups[state.ActiveGroup].Active
-		a.selectEditorDocument(root, current, state.ActiveGroup, false)
+		a.selectEditorDocument(scope, current, state.ActiveGroup, false)
 		// releaseWorkspaceDocument already selected the remaining tab, so
 		// selectEditorDocument cannot detect the change to the mounted strip.
-		if mounted && a.hasEditorFiles(root) {
+		if mounted && a.hasEditorFiles(scope) {
 			a.touchUI("active-file")
 		}
 	})
@@ -1251,20 +1278,20 @@ func (a *desktop) closeEditorDocumentEverywhere(root string, file *workspaceFile
 
 // Removing a pane's reference may leave the same buffer (and its edits) open
 // elsewhere. Ask before discarding an edit only when that buffer will be lost.
-func (a *desktop) closeEditorReference(root string, file *workspaceFile, lastReference bool, close func()) {
+func (a *desktop) closeEditorReference(scope editorScope, file *workspaceFile, lastReference bool, close func()) {
 	if file.Saving.Peek() {
 		a.notify(locales.Text("文件正在保存，请稍后关闭"))
 		return
 	}
 	if lastReference && file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
-		a.confirmDiscardFile(root, file, close)
+		a.confirmDiscardFile(scope, file, close)
 		return
 	}
 	close()
 }
 
-func (a *desktop) documentInOtherGroup(root, path string, group int) bool {
-	state := a.editorStates[workspaceKey(root)]
+func (a *desktop) documentInOtherGroup(scope editorScope, path string, group int) bool {
+	state := a.editorStates[scope.key()]
 	if state == nil {
 		return false
 	}
@@ -1276,10 +1303,10 @@ func (a *desktop) documentInOtherGroup(root, path string, group int) bool {
 	return false
 }
 
-func (a *desktop) hasEditorFiles(root string) bool {
-	state := a.editorStates[workspaceKey(root)]
+func (a *desktop) hasEditorFiles(scope editorScope) bool {
+	state := a.editorStates[scope.key()]
 	if state == nil {
-		return a.workspaceFiles[workspaceKey(root)] != nil
+		return a.workspaceFiles[scope.key()] != nil
 	}
 	return state.groupWithActiveFile(-1) >= 0
 }
@@ -1300,7 +1327,7 @@ func (a *desktop) allWorkspaceFiles() []*workspaceFile {
 	for _, file := range a.workspaceFiles {
 		add(file)
 	}
-	for _, docs := range a.editorDocumentsByWorkspace {
+	for _, docs := range a.editorDocumentsByTab {
 		for _, file := range docs {
 			add(file)
 		}

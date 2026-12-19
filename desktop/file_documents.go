@@ -93,7 +93,7 @@ func (a *desktop) setExplorerOpen(open bool) {
 	a.explorer = open
 	if open {
 		if t := a.current(); t != nil {
-			a.retainDocumentPreviews(t.Workspace)
+			a.retainDocumentPreviews(editorScopeForTab(t))
 		}
 		a.refreshFiles()
 		return
@@ -116,10 +116,10 @@ func (a *desktop) setExplorerOpen(open bool) {
 // Called only after a current load completes on the UI thread. A tool can be
 // clicked before its file is created or after deletion; neither case replaces
 // the existing editor with an empty or broken preview.
-func (a *desktop) handleFileLoadError(root, path string, kind workspaceFileKind, err error, group int, infoGeneration uint64, intent *editorOpenIntent) {
-	stale := intent != nil && intent.stale(a.editorState(root).Groups[group])
+func (a *desktop) handleFileLoadError(scope editorScope, path string, kind workspaceFileKind, err error, group int, infoGeneration uint64, intent *editorOpenIntent) {
+	stale := intent != nil && intent.stale(a.editorState(scope).Groups[group])
 	if kind.hasMediaPlayer() && !stale {
-		if media := a.mediaPlayback[workspaceKey(root)]; media != nil && media.autoplay {
+		if media := a.mediaPlayback[scope.key()]; media != nil && media.autoplay {
 			media.stopPlayback()
 		}
 	}
@@ -130,15 +130,15 @@ func (a *desktop) handleFileLoadError(root, path string, kind workspaceFileKind,
 	if kind.hasWebViewPreview() {
 		failed := &workspaceFile{Path: path, PreviewError: err.Error(), Editor: emptyFileEditor(), loadFailed: true,
 			MarkupPreview: intent.previewMarkupByDefault(kind)}
-		a.editorDocuments(root)[editorDocumentKey(path)] = failed
-		a.openLoadedEditorDocument(root, path, group, intent)
+		a.editorDocuments(scope)[editorDocumentKey(path)] = failed
+		a.openLoadedEditorDocument(scope, path, group, intent)
 		a.notifyError(locales.Text("文件预览失败：") + err.Error())
 		return
 	}
 	if note := backend.WorkspaceFilePreviewNote(err); note != "" {
 		// A late fallback must not resolve a relative path in another workspace
 		// or supersede a newer properties dialog, even after it was dismissed.
-		if t := a.current(); stale || t == nil || !sameWorkspace(t.Workspace, root) || a.filesF.InfoGeneration != infoGeneration {
+		if t := a.current(); stale || t == nil || !scope.owns(t) || a.filesF.InfoGeneration != infoGeneration {
 			return
 		}
 		a.openFileInfoWithNote(path, note)

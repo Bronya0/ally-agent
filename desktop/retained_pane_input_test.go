@@ -39,7 +39,7 @@ func TestSplitChatKeyboardFocusRoutesFindAndEscape(t *testing.T) {
 	file := &workspaceFile{Path: "file.go", Editor: &editor.State{Buffer: editor.NewBuffer("demo")}}
 	a := &desktop{ready: true, prefs: defaultPrefs(), page: "chat", explorer: true, tabs: []*conversation{conv},
 		workspaceFiles: map[string]*workspaceFile{workspaceKey(root): file}}
-	a.editorState(root).ChatVisible = true
+	a.editorState(editorScope{root: root}).ChatVisible = true
 	tt := ui.NewTester(a.view, 1380, 720)
 	t.Cleanup(tt.Close)
 

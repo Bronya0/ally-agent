@@ -150,19 +150,23 @@ func (a *desktop) workspaceTabs() {
 				}).Children(func() {
 					ui.For(a.viewTabs.get, func(tab *conversation) *conversation { return tab }, func(tab *conversation) {
 						row := tabs.Tab().OnClick(func() {
-							// Clicking the current tab also returns from other pages.
-							if a.page != "chat" || tab != a.current() {
-								a.hideFilePreview()
+							index := slices.Index(a.tabs, tab)
+							if index < 0 {
+								return
 							}
-							if state := a.editorStates[workspaceKey(tab.Workspace)]; state != nil && !state.ChatOnly && a.hasEditorFiles(tab.Workspace) {
-								a.activateChatContent(state, true)
-								// Reselecting this tab leaves the route unchanged.
-								if tab == a.current() && a.page == "chat" && !state.ChatVisible {
-									a.hideFilePreview()
-									a.refreshEditorLayout()
+							// Reselecting the already active tab still returns to chat.
+							// Switching to a different tab restores its own layout instead.
+							if tab == a.current() && a.page == "chat" {
+								scope := editorScopeForTab(tab)
+								if state := a.editorStates[scope.key()]; state != nil && !state.ChatOnly && a.hasEditorFiles(scope) {
+									a.activateChatContent(state, true)
+									if !state.ChatVisible {
+										a.hideFilePreview()
+										a.refreshEditorLayout()
+									}
 								}
 							}
-							a.activateWorkspaceTab(slices.Index(a.tabs, tab))
+							a.activateWorkspaceTab(index)
 						}).OnDragging(func(started bool) {
 							if started {
 								dragging = true
@@ -393,33 +397,33 @@ func (a *desktop) detachWorkspaceTab(index int) string {
 			break
 		}
 	}
-	pending := false
-	if !stillOpen {
-		for _, file := range a.editorDocuments(t.Workspace) {
-			if file.Saving.Peek() || file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
-				pending = true
-				break
+	scope := editorScopeForTab(t)
+	// A closed tab can no longer own an unsaved buffer. Let the user
+	// save it or explicitly discard it from its file tab before closing.
+	for _, file := range a.editorDocuments(scope) {
+		if file.Saving.Peek() || file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified() {
+			if file.Saving.Peek() {
+				a.notify(locales.Text("文件正在保存，请稍后关闭"))
+			} else {
+				a.notify(locales.Text("未保存的文件") + "：" + file.Path)
 			}
-		}
-		// Closing the last temporary tab also deletes its directory. Keep it
-		// open until the user saves or explicitly discards the pending files.
-		if pending && tempWorkspace(t.Workspace) {
-			a.notify(locales.Text("存在未保存或正在保存的文件，请先保存或关闭文件后再关闭临时工作区"))
 			return ""
 		}
 	}
 	previous := a.current()
+	if previous == t {
+		a.clearFileInfo()
+		a.closeFilePrompt()
+		if a.filesF.Search.Query != "" {
+			a.resetFileSearch()
+		}
+	}
 	a.rememberSession(t)
 	a.tabs = slices.Delete(a.tabs, index, index+1)
 	a.refreshNativeTray()
+	a.releaseWorkspaceFile(scope)
 	if !stillOpen {
-		key := workspaceKey(t.Workspace)
 		a.releaseWorkspaceFileTree(t.Workspace)
-		a.workspacePreview.releaseWorkspace(key)
-		delete(a.mediaPlayback, key)
-		if !pending {
-			a.releaseWorkspaceFile(t.Workspace)
-		}
 	}
 	sessionStillOpen := false
 	for _, tab := range a.tabs {

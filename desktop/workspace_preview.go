@@ -283,23 +283,23 @@ func svgPreviewHTML(name, source string) (string, error) {
 // toggleWorkspaceFileMarkupPreview switches one pane's document between its
 // preview and its source. The pane repaints alone, unless the workspace's single
 // embedded preview moves, which the other panes must see too.
-func (a *desktop) toggleWorkspaceFileMarkupPreview(root string, group int, file *workspaceFile) {
+func (a *desktop) toggleWorkspaceFileMarkupPreview(scope editorScope, group int, file *workspaceFile) {
 	if file == nil || file.Editor == nil || file.Editor.Buffer == nil {
 		return
 	}
-	state := a.editorStates[workspaceKey(root)]
+	state := a.editorStates[scope.key()]
 	before := editorPreviewOwnerOf(state)
 	file.MarkupPreview = !file.MarkupPreview
 	file.PreviewError = ""
-	if !file.MarkupPreview && workspaceFileKindForPath(file.Path) == workspaceFileHTML && a.workspacePreviewFileAllowed(root, file, group) {
-		a.releaseFilePreview()
+	if !file.MarkupPreview && workspaceFileKindForPath(file.Path) == workspaceFileHTML && a.workspacePreviewFileAllowed(scope, file, group) {
+		a.releaseFilePreview(scope)
 	}
-	a.prepareWorkspacePreviewSelection(root, file, group)
+	a.prepareWorkspacePreviewSelection(scope, file, group)
 	if editorPreviewOwnerOf(state) != before {
 		a.touchUI("active-file")
 		return
 	}
-	a.touchUI(editorGroupRegion(root, group))
+	a.touchUI(editorGroupRegion(scope, group))
 }
 
 // editorPreviewOwner names which pane holds the workspace's embedded preview.
@@ -792,18 +792,18 @@ func (a *desktop) workspaceFilePreviewKey(file *workspaceFile) string {
 	if tab == nil {
 		return ""
 	}
-	return workspaceFilePreviewKeyFor(tab.Workspace, file)
+	return workspaceFilePreviewKeyFor(editorScopeForTab(tab), file)
 }
 
-func workspaceFilePreviewKeyFor(root string, file *workspaceFile) string {
-	if file == nil || root == "" {
+func workspaceFilePreviewKeyFor(scope editorScope, file *workspaceFile) string {
+	if file == nil || scope == (editorScope{}) {
 		return ""
 	}
-	return workspaceKey(root) + "\x00" + normalizeExplorerPath(file.Path)
+	return scope.key() + "\x00" + normalizeExplorerPath(file.Path)
 }
 
-func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, root string, group int) {
-	if a.win == nil || a.closing || a.mainWindowHidden || a.win.IsMinimized() || !a.explorer || a.filesF.InfoOpen.Peek() || a.page != "chat" || file == nil || file.PreviewError != "" || !a.workspacePreviewFileAllowed(root, file, group) {
+func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, scope editorScope, group int) {
+	if a.win == nil || a.closing || a.mainWindowHidden || a.win.IsMinimized() || !a.explorer || a.filesF.InfoOpen.Peek() || a.page != "chat" || file == nil || file.PreviewError != "" || !a.isCurrentEditorScope(scope) || !a.workspacePreviewFileAllowed(scope, file, group) {
 		return
 	}
 	kind := workspaceFileKindForPath(file.Path)
@@ -813,10 +813,10 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, root string, 
 	if file.PreviewPath == "" && file.PreviewHTML == "" && !file.MarkupPreview {
 		return
 	}
-	if tab := a.current(); tab != nil && a.workspacePreview.loadingWorkspace(tab.Workspace) {
+	if a.workspacePreview.loadingWorkspace(scope.key()) {
 		return
 	}
-	key := a.workspaceFilePreviewKey(file)
+	key := workspaceFilePreviewKeyFor(scope, file)
 	if a.workspacePreview.mountedFor(key) != nil {
 		return
 	}
@@ -824,7 +824,7 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, root string, 
 	a.workspacePreview.schedule(a.win.Update, key, autoplay,
 		func() bool {
 			return !a.closing && !a.mainWindowHidden && !a.win.IsMinimized() && a.explorer && !a.filesF.InfoOpen.Peek() && a.page == "chat" &&
-				a.workspacePreviewFileAllowed(root, file, group) &&
+				a.isCurrentEditorScope(scope) && a.workspacePreviewFileAllowed(scope, file, group) &&
 				(file.PreviewPath != "" || file.PreviewHTML != "" || file.MarkupPreview)
 		},
 		func() (workspacePreviewSurface, error) {
@@ -897,7 +897,7 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, root string, 
 			if err != nil {
 				file.PreviewError = err.Error()
 			}
-			a.touchUI(editorGroupRegion(root, group))
+			a.touchUI(editorGroupRegion(scope, group))
 		},
 	)
 }
@@ -905,7 +905,7 @@ func (a *desktop) watchWorkspacePreviewFailure(surface *nativePreview, file *wor
 	surface.onFailure = func(err error) {
 		workspace, _, _ := strings.Cut(key, "\x00")
 		mounted := a.workspacePreview.mountedEntryFor(key)
-		if a.closing || !a.workspaceFileCurrent(workspace, file) || mounted == nil || mounted.surface != surface {
+		if a.closing || !a.workspaceFileCurrent(editorScopeForKey(workspace), file) || mounted == nil || mounted.surface != surface {
 			return
 		}
 		file.PreviewError = err.Error()
@@ -916,20 +916,18 @@ func (a *desktop) watchWorkspacePreviewFailure(surface *nativePreview, file *wor
 		media.stopPlayback()
 		if state := a.editorStates[workspace]; state != nil {
 			for group, pane := range state.Groups {
-				if pane != nil && a.editorDocument(workspace, pane.Active) == file {
-					a.touchUI(editorGroupRegion(workspace, group))
+				if pane != nil && a.editorDocument(editorScopeForKey(workspace), pane.Active) == file {
+					a.touchUI(editorGroupRegion(editorScopeForKey(workspace), group))
 				}
 			}
 		}
 	}
 }
 
-// Explicitly closing a preview releases only the current workspace's surface.
-func (a *desktop) releaseFilePreview() {
-	if tab := a.current(); tab != nil {
-		a.workspacePreview.releaseWorkspace(tab.Workspace)
-		delete(a.mediaPlayback, workspaceKey(tab.Workspace))
-	}
+// Explicitly closing a preview releases only the current editor tab's surface.
+func (a *desktop) releaseFilePreview(scope editorScope) {
+	a.workspacePreview.releaseWorkspace(scope.key())
+	delete(a.mediaPlayback, scope.key())
 }
 
 func (a *desktop) releaseAllFilePreviews() {
@@ -951,7 +949,7 @@ func (a *desktop) resumeWorkspaceFilePreview() {
 	if t == nil || a.closing || a.mainWindowHidden || a.win != nil && a.win.IsMinimized() || !a.explorer || a.page != "chat" || a.filesF.InfoOpen.Peek() {
 		return
 	}
-	state := a.editorStates[workspaceKey(t.Workspace)]
+	state := a.editorStates[editorScopeForTab(t).key()]
 	if state == nil || state.ChatOnly && !state.ChatVisible {
 		return
 	}
@@ -963,33 +961,33 @@ func (a *desktop) resumeWorkspaceFilePreview() {
 	if pane == nil {
 		return
 	}
-	file := a.editorDocument(t.Workspace, pane.Active)
-	if !fileNeedsWebView(file) || file.PreviewError != "" || !a.workspacePreviewFileAllowed(t.Workspace, file, group) {
+	file := a.editorDocument(editorScopeForTab(t), pane.Active)
+	if !fileNeedsWebView(file) || file.PreviewError != "" || !a.workspacePreviewFileAllowed(editorScopeForTab(t), file, group) {
 		return
 	}
 	if a.workspacePreview.mountedFor(a.workspaceFilePreviewKey(file)) == nil {
-		a.touchUI(editorGroupRegion(t.Workspace, group))
+		a.touchUI(editorGroupRegion(editorScopeForTab(t), group))
 	}
 }
 
 // panePreviewKey identifies one pane's document, so two panes showing a preview
 // never share element keys.
-func panePreviewKey(root string, group int, file *workspaceFile) string {
-	return fmt.Sprintf("%s-%d-%s", workspaceKey(root), group, editorDocumentKey(file.Path))
+func panePreviewKey(scope editorScope, group int, file *workspaceFile) string {
+	return fmt.Sprintf("%s-%d-%s", scope.key(), group, editorDocumentKey(file.Path))
 }
 
-func (a *desktop) workspaceFilePreviewView(file *workspaceFile, root string, group int) *markdown.ViewElement {
-	suffix := panePreviewKey(root, group, file)
+func (a *desktop) workspaceFilePreviewView(file *workspaceFile, scope editorScope, group int) *markdown.ViewElement {
+	suffix := panePreviewKey(scope, group, file)
 	switch workspaceFileKindForPath(file.Path) {
 	case workspaceFileMarkdown:
 		var position *ui.ScrollState
-		if tab := a.fileMarkdownFind(root, group, file); tab != nil {
+		if tab := a.fileMarkdownFind(scope, group, file); tab != nil {
 			position = tab.scroll
 		}
 		return a.markdownFilePreviewView(file, suffix, position)
 	}
-	a.requestWorkspaceFilePreview(file, root, group)
-	key := workspaceFilePreviewKeyFor(root, file)
+	a.requestWorkspaceFilePreview(file, scope, group)
+	key := workspaceFilePreviewKeyFor(scope, file)
 	surface := a.workspacePreview.mountedFor(key)
 	if surface == nil {
 		surface = a.workspacePreview.retainedImageFor(key)

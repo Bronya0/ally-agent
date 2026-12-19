@@ -82,11 +82,11 @@ func (a *desktop) nativeVideoFor(file *workspaceFile) *nativeVideoPreview {
 	if t == nil {
 		return nil
 	}
-	return a.nativeVideoForWorkspace(t.Workspace, file)
+	return a.nativeVideoForWorkspace(editorScopeForTab(t), file)
 }
 
-func (a *desktop) nativeVideoForWorkspace(root string, file *workspaceFile) *nativeVideoPreview {
-	p, _ := a.workspacePreview.mountedFor(workspaceFilePreviewKeyFor(root, file)).(*nativeVideoPreview)
+func (a *desktop) nativeVideoForWorkspace(scope editorScope, file *workspaceFile) *nativeVideoPreview {
+	p, _ := a.workspacePreview.mountedFor(workspaceFilePreviewKeyFor(scope, file)).(*nativeVideoPreview)
 	return p
 }
 
@@ -120,8 +120,8 @@ func (a *desktop) watchWorkspaceVideo(p *nativeVideoPreview, file *workspaceFile
 					state := a.mediaForWorkspace(workspace)
 					state.stopPlayback()
 					a.workspacePreview.releaseVideo(key)
-					if group := a.editorGroupContaining(workspace, file.Path); group >= 0 {
-						a.touchUI(editorGroupRegion(workspace, group))
+					if group := a.editorGroupContaining(editorScopeForKey(workspace), file.Path); group >= 0 {
+						a.touchUI(editorGroupRegion(editorScopeForKey(workspace), group))
 					}
 					return
 				}

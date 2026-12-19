@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-func TestClosingWorkspaceTabRetainsInactivePendingFiles(t *testing.T) {
+func TestClosingWorkspaceTabBlocksWhileAnInactiveFileHasPendingChanges(t *testing.T) {
 	for _, saving := range []bool{false, true} {
 		name := "modified"
 		if saving {
@@ -26,15 +26,15 @@ func TestClosingWorkspaceTabRetainsInactivePendingFiles(t *testing.T) {
 			active := &workspaceFile{Path: "active.txt", Editor: emptyFileEditor()}
 			a := &desktop{
 				ready: true, page: "plugin:test", prefs: defaultPrefs(),
-				tabs:                       []*conversation{{ID: "closed", Workspace: root}, {ID: "kept", Workspace: t.TempDir()}},
-				workspaceFiles:             map[string]*workspaceFile{key: active},
-				editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{key: {editorDocumentKey(active.Path): active, editorDocumentKey(hidden.Path): hidden}},
+				tabs:                 []*conversation{{ID: "closed", Workspace: root}, {ID: "kept", Workspace: t.TempDir()}},
+				workspaceFiles:       map[string]*workspaceFile{key: active},
+				editorDocumentsByTab: map[string]map[string]*workspaceFile{key: {editorDocumentKey(active.Path): active, editorDocumentKey(hidden.Path): hidden}},
 			}
 			a.detachWorkspaceTab(0)
-			if len(a.tabs) != 1 || a.tabs[0].ID != "kept" {
-				t.Fatal("workspace tab did not close")
+			if len(a.tabs) != 2 || a.tabs[0].ID != "closed" || len(a.notifications) == 0 {
+				t.Fatal("workspace tab closed or did not warn with a pending file")
 			}
-			if a.editorDocument(root, hidden.Path) != hidden || hidden.Editor == nil || hidden.Editor.Buffer != buffer || buffer.String() != "unsaved edit" || buffer.Modified() == saving {
+			if a.editorDocument(editorScope{root: root}, hidden.Path) != hidden || hidden.Editor == nil || hidden.Editor.Buffer != buffer || buffer.String() != "unsaved edit" || buffer.Modified() == saving {
 				t.Fatal("closing a workspace discarded an inactive file with pending changes")
 			}
 		})
@@ -49,8 +49,8 @@ func TestClosingLastTemporaryWorkspaceTabProtectsPendingFiles(t *testing.T) {
 	file := &workspaceFile{Path: "hidden.txt", Editor: &editor.State{Buffer: buffer}}
 	a := &desktop{
 		ready: true, page: "plugin:test", prefs: defaultPrefs(),
-		tabs:                       []*conversation{{ID: "temporary", Workspace: root}, {ID: "other", Workspace: t.TempDir()}},
-		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{key: {editorDocumentKey(file.Path): file}},
+		tabs:                 []*conversation{{ID: "temporary", Workspace: root}, {ID: "other", Workspace: t.TempDir()}},
+		editorDocumentsByTab: map[string]map[string]*workspaceFile{key: {editorDocumentKey(file.Path): file}},
 	}
 	if removed := a.detachWorkspaceTab(0); removed != "" || len(a.tabs) != 2 || len(a.notifications) == 0 {
 		t.Fatalf("closed a temporary workspace with pending edits: removed=%q tabs=%d", removed, len(a.tabs))

@@ -27,9 +27,9 @@ func previewPaneFixture(t *testing.T, files ...*workspaceFile) (string, *desktop
 		ActiveGroup: 0, ChatWidth: 620,
 	}
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), explorer: true,
-		workspaceFiles:             map[string]*workspaceFile{key: files[0]},
-		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{key: docs},
-		editorStates:               map[string]*workspaceEditorState{key: state},
+		workspaceFiles:       map[string]*workspaceFile{key: files[0]},
+		editorDocumentsByTab: map[string]map[string]*workspaceFile{key: docs},
+		editorStates:         map[string]*workspaceEditorState{key: state},
 	}
 	return root, a, state
 }
@@ -49,7 +49,7 @@ func TestEachPaneDrawsItsOwnMarkdownPreview(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.editorLayoutView(root, state.Layout)
+		a.editorLayoutView(editorScope{root: root}, state.Layout)
 	}, 1400, 800)
 	tester.Frame()
 	if !tester.HasText("LEFT_PANE_MARKER") || !tester.HasText("RIGHT_PANE_MARKER") {
@@ -66,18 +66,18 @@ func TestRemovedEditorPaneDropsViewState(t *testing.T) {
 			tester := ui.NewTester(func() {
 				ui.Current().SetTheme(a.theme())
 				ui.Current().DisableAnimations()
-				a.viewRegion("active-file", func() { a.editorLayoutView(root, state.Layout) })
+				a.viewRegion("active-file", func() { a.editorLayoutView(editorScope{root: root}, state.Layout) })
 			}, 1200, 600)
 			tester.Frame()
-			source, target := editorGroupRegion(root, 0), editorGroupRegion(root, 1)
+			source, target := editorGroupRegion(editorScope{root: root}, 0), editorGroupRegion(editorScope{root: root}, 1)
 			revision, scroll := a.viewRevisions[target], state.Groups[1].strip.scroll
 			if a.viewRevisions[source] == nil || revision == nil || scroll == nil {
 				t.Fatal("both panes must be mounted")
 			}
 			if op == "close" {
-				a.closeEditorTab(root, left.Path, 0)
+				a.closeEditorTab(editorScope{root: root}, left.Path, 0)
 			} else {
-				a.mergeEditorTabIntoGroup(root, 0, 1, left.Path)
+				a.mergeEditorTabIntoGroup(editorScope{root: root}, 0, 1, left.Path)
 			}
 			tester.Frame()
 			if a.viewRevisions[source] != nil || len(a.tabStrips) != 0 {
@@ -86,7 +86,7 @@ func TestRemovedEditorPaneDropsViewState(t *testing.T) {
 			if a.viewRevisions[target] != revision || state.Groups[1].strip.scroll != scroll {
 				t.Fatal("removing a pane reset the remaining pane")
 			}
-			a.releaseWorkspaceFile(root)
+			a.releaseWorkspaceFile(editorScope{root: root})
 			if a.viewRevisions[target] != nil {
 				t.Fatal("closed workspace retained its last pane revision")
 			}
@@ -103,9 +103,9 @@ func TestOnlyShownPanesKeepParsedDocuments(t *testing.T) {
 	left, right, hidden := doc("left.docx"), doc("right.docx"), doc("hidden.docx")
 	root, a, state := previewPaneFixture(t, left, right)
 	state.Groups[0].Tabs = append(state.Groups[0].Tabs, hidden.Path)
-	a.editorDocuments(root)[editorDocumentKey(hidden.Path)] = hidden
+	a.editorDocuments(editorScope{root: root})[editorDocumentKey(hidden.Path)] = hidden
 
-	a.selectEditorDocument(root, hidden.Path, 0, false)
+	a.selectEditorDocument(editorScope{root: root}, hidden.Path, 0, false)
 	if hidden.PreviewHTML == "" {
 		t.Fatal("the newly shown document lost its preview")
 	}
@@ -128,7 +128,7 @@ func TestEditorPanesFillTheirPaneHeight(t *testing.T) {
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			a.editorLayoutView(root, state.Layout)
+			a.editorLayoutView(editorScope{root: root}, state.Layout)
 		})
 	}, 1400, 800)
 	tester.Frame()
@@ -145,39 +145,39 @@ func TestDocumentTabRestorePublishesWithoutStealingFocus(t *testing.T) {
 	root, a, state := previewPaneFixture(t, file, other)
 	notes := markdownPaneFile("notes.md", "NOTES")
 	state.Groups[0].Tabs = append(state.Groups[0].Tabs, notes.Path)
-	a.editorDocuments(root)[editorDocumentKey(notes.Path)] = notes
-	a.selectEditorDocument(root, notes.Path, 0, false)
+	a.editorDocuments(editorScope{root: root})[editorDocumentKey(notes.Path)] = notes
+	a.selectEditorDocument(editorScope{root: root}, notes.Path, 0, false)
 	if file.PreviewHTML != "" {
 		t.Fatal("hidden document held content")
 	}
-	a.selectEditorDocument(root, file.Path, 0, false)
+	a.selectEditorDocument(editorScope{root: root}, file.Path, 0, false)
 	if editorShown(file) {
 		t.Fatal("loading Word preview exposed the empty editor")
 	}
-	pending, ctx := a.beginEditorFileLoad(root, file.Path)
-	a.selectEditorDocument(root, notes.Path, 0, false)
+	pending, ctx := a.beginEditorFileLoad(editorScope{root: root}, file.Path)
+	a.selectEditorDocument(editorScope{root: root}, notes.Path, 0, false)
 	if ctx.Err() == nil || a.finishEditorFileLoad(pending) {
 		t.Fatal("hidden load was not canceled")
 	}
-	a.selectEditorDocument(root, file.Path, 0, false)
-	a.selectEditorDocument(root, other.Path, 1, false)
-	tester := ui.NewTester(func() { ui.Current().SetTheme(a.theme()); a.editorLayoutView(root, state.Layout) }, 1200, 620)
+	a.selectEditorDocument(editorScope{root: root}, file.Path, 0, false)
+	a.selectEditorDocument(editorScope{root: root}, other.Path, 1, false)
+	tester := ui.NewTester(func() { ui.Current().SetTheme(a.theme()); a.editorLayoutView(editorScope{root: root}, state.Layout) }, 1200, 620)
 	t.Cleanup(tester.Close)
-	if !a.workspaceFileLoadStillCurrent(root, file.Path, file, file.Editor.Buffer.Version(), false) {
+	if !a.workspaceFileLoadStillCurrent(editorScope{root: root}, file.Path, file, file.Editor.Buffer.Version(), false) {
 		t.Fatal("existing tab rejected its reload")
 	}
-	a.publishDocumentPreview(root, file, nil, errors.New("load failed"))
+	a.publishDocumentPreview(editorScope{root: root}, file, nil, errors.New("load failed"))
 	tester.Frame()
 	if !tester.HasText(locales.Text("用系统应用打开")) || !tester.HasText("load failed") || file.PreviewHTML != "" || editorShown(file) {
 		t.Fatal("read error did not show a system-open action without another renderer")
 	}
 	loaded := &workspaceFile{PreviewHTML: "<p>RESTORED_WORD</p>"}
-	a.publishDocumentPreview(root, file, loaded, nil)
-	if file.PreviewHTML != "<p>RESTORED_WORD</p>" || file.PreviewError != "" || state.ActiveGroup != 1 || a.editorDocument(root, file.Path) != file {
+	a.publishDocumentPreview(editorScope{root: root}, file, loaded, nil)
+	if file.PreviewHTML != "<p>RESTORED_WORD</p>" || file.PreviewError != "" || state.ActiveGroup != 1 || a.editorDocument(editorScope{root: root}, file.Path) != file {
 		t.Fatal("restored preview lost data, displaced focus or replaced the tab")
 	}
-	a.selectEditorDocument(root, notes.Path, 0, false)
-	a.publishDocumentPreview(root, file, &workspaceFile{PreviewHTML: "<p>late</p>"}, nil)
+	a.selectEditorDocument(editorScope{root: root}, notes.Path, 0, false)
+	a.publishDocumentPreview(editorScope{root: root}, file, &workspaceFile{PreviewHTML: "<p>late</p>"}, nil)
 	if file.PreviewHTML != "" || state.Groups[0].Active != notes.Path {
 		t.Fatal("late result restored a hidden preview")
 	}
@@ -186,9 +186,9 @@ func TestDocumentTabRestorePublishesWithoutStealingFocus(t *testing.T) {
 func TestClosingExplorerReleasesDocumentResources(t *testing.T) {
 	file := &workspaceFile{Path: "report.docx", Editor: emptyFileEditor(), PreviewHTML: "<p>word content</p>"}
 	root, a, _ := previewPaneFixture(t, file, markdownPaneFile("notes.md", "SECOND_PANE"))
-	_, ctx := a.beginEditorFileLoad(root, file.Path)
+	_, ctx := a.beginEditorFileLoad(editorScope{root: root}, file.Path)
 	a.setExplorerOpen(false)
-	if ctx.Err() == nil || file.PreviewHTML != "" || a.editorDocument(root, file.Path) != file {
+	if ctx.Err() == nil || file.PreviewHTML != "" || a.editorDocument(editorScope{root: root}, file.Path) != file {
 		t.Fatal("closing explorer should free Office resources but preserve the tab")
 	}
 }
@@ -203,7 +203,7 @@ func TestMarkdownSourceDoesNotReleaseAnotherPanePreview(t *testing.T) {
 	surface := &fakeWorkspacePreview{body: right.PreviewHTML}
 	a.workspacePreview.mounted = map[string]*mountedWorkspacePreview{workspaceKey(root): {key: key, surface: surface}}
 	t.Cleanup(a.workspacePreview.release)
-	a.toggleWorkspaceFileMarkupPreview(root, 0, left)
+	a.toggleWorkspaceFileMarkupPreview(editorScope{root: root}, 0, left)
 	if left.MarkupPreview || a.workspacePreview.mountedFor(key) != surface || surface.destroys != 0 || surface.resets != 0 {
 		t.Fatal("editing Markdown in a different pane retired the visible worksheet")
 	}
@@ -215,7 +215,7 @@ func TestAsyncPreviewFailureUpdatesPaneAndAllowsRetry(t *testing.T) {
 	a.tabs = []*conversation{{Workspace: root}}
 	tester := ui.NewTester(func() {
 		ui.Current().SetTheme(a.theme())
-		a.editorLayoutView(root, state.Layout)
+		a.editorLayoutView(editorScope{root: root}, state.Layout)
 	}, 1200, 620)
 	t.Cleanup(tester.Close)
 	tester.Frame()
@@ -252,13 +252,13 @@ func TestClosingRetiredOfficeTabReleasesOnlyItsOwnSurface(t *testing.T) {
 	key, videoKey := workspacePreviewTestKey(root, file.Path), workspacePreviewTestKey(root, other.Path)
 	office, video := &fakeWorkspacePreview{}, &fakeWorkspacePreview{}
 	a.workspacePreview.mounted = map[string]*mountedWorkspacePreview{workspaceKey(root): {key: key, surface: office}}
-	a.selectEditorDocument(root, other.Path, 1, false)
+	a.selectEditorDocument(editorScope{root: root}, other.Path, 1, false)
 	a.workspacePreview.videos = map[string]*mountedWorkspacePreview{workspaceKey(root): {key: videoKey, surface: video}}
 	t.Cleanup(a.workspacePreview.release)
 	if !state.PreviewGroupSet || state.PreviewGroup != 1 || office.resets != 1 {
 		t.Fatal("setup: switching to video did not retire office page")
 	}
-	a.releaseWorkspaceDocument(root, file)
+	a.releaseWorkspaceDocument(editorScope{root: root}, file)
 	if office.destroys != 1 || a.workspacePreview.mounted[workspaceKey(root)] != nil || a.workspacePreview.mountedFor(videoKey) != video {
 		t.Fatal("closing retired Office tab leaked its slot or interrupted the current video")
 	}
@@ -269,8 +269,8 @@ func TestOfficePreviewResumesInItsPaneAfterWindowOrDialogHidesIt(t *testing.T) {
 	root, a, state := previewPaneFixture(t, markdownPaneFile("text.md", "Text"), file)
 	a.tabs = []*conversation{{Workspace: root}}
 	state.PreviewGroup, state.PreviewGroupSet, state.PreviewFile = 1, true, file.Path
-	owner := a.viewRevision(editorGroupRegion(root, 1))
-	other := a.viewRevision(editorGroupRegion(root, 0))
+	owner := a.viewRevision(editorGroupRegion(editorScope{root: root}, 1))
+	other := a.viewRevision(editorGroupRegion(editorScope{root: root}, 0))
 	key := workspacePreviewTestKey(root, file.Path)
 	mount := func() {
 		a.workspacePreview.mounted = map[string]*mountedWorkspacePreview{workspaceKey(root): {key: key, surface: &fakeWorkspacePreview{}}}
@@ -322,24 +322,24 @@ func TestLateOpenInOtherPaneKeepsFocusedPreview(t *testing.T) {
 	left := &workspaceFile{Path: "graph.svg", PreviewHTML: "graph", Editor: emptyFileEditor()}
 	root, a, state := previewPaneFixture(t, left, markdownPaneFile("right.md", "NOTES"))
 	a.tabs = []*conversation{{Workspace: root}}
-	a.selectEditorDocument(root, left.Path, 0, false)
+	a.selectEditorDocument(editorScope{root: root}, left.Path, 0, false)
 	tt := ui.NewTester(func() {
 		ui.Current().SetTheme(a.theme())
-		a.viewRegion("active-file", func() { a.editorLayoutView(root, state.Layout) })
+		a.viewRegion("active-file", func() { a.editorLayoutView(editorScope{root: root}, state.Layout) })
 	}, 1350, 620)
 	t.Cleanup(tt.Close)
 	tt.Frame()
 	// A read started on the right finishes after the user returned to the left.
 	right := &workspaceFile{Path: "report.docx", PreviewHTML: "report", Editor: emptyFileEditor()}
-	a.installWorkspaceFile(root, right, nil, 1, nil)
+	a.installWorkspaceFile(editorScope{root: root}, right, nil, 1, nil)
 	tt.Frame()
-	if !tt.HasText(right.Path) || a.activeFile() != left || !a.workspacePreviewFileAllowed(root, left, 0) ||
+	if !tt.HasText(right.Path) || a.activeFile() != left || !a.workspacePreviewFileAllowed(editorScope{root: root}, left, 0) ||
 		!tt.HasText(locales.Text("该工作区一次只能显示一个内嵌预览，请选中此文件组查看。")) {
 		t.Fatal("background read displaced the selected preview instead of showing a placeholder in the other pane")
 	}
-	a.focusEditorGroup(root, 1)
+	a.focusEditorGroup(editorScope{root: root}, 1)
 	tt.Frame()
-	if !a.workspacePreviewFileAllowed(root, right, 1) || a.workspacePreviewFileAllowed(root, left, 0) {
+	if !a.workspacePreviewFileAllowed(editorScope{root: root}, right, 1) || a.workspacePreviewFileAllowed(editorScope{root: root}, left, 0) {
 		t.Fatal("selecting the newly loaded document did not transfer preview ownership")
 	}
 }

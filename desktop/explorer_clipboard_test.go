@@ -179,8 +179,8 @@ func TestExplorerCutMoveFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := &workspaceFile{Path: old}
-	a.editorDocuments(root)[old] = file
-	group := a.editorState(root).Groups[0]
+	a.editorDocuments(editorScope{root: root})[old] = file
+	group := a.editorState(editorScope{root: root}).Groups[0]
 	group.Active, group.Tabs = old, []string{old}
 	a.reindexFileTree()
 	tt := ui.NewTester(func() {
@@ -255,7 +255,7 @@ func TestExplorerCutMoveFolder(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, old)); !os.IsNotExist(err) {
 		t.Fatal("old file still exists")
 	}
-	if file.Path != next || group.Active != next || group.Tabs[0] != next || a.editorDocument(root, next) != file || a.editorDocument(root, old) != nil {
+	if file.Path != next || group.Active != next || group.Tabs[0] != next || a.editorDocument(editorScope{root: root}, next) != file || a.editorDocument(editorScope{root: root}, old) != nil {
 		t.Fatal("open buffer did not follow move")
 	}
 	if _, err := tt.ClipboardData().Read(explorerCutFormat); err == nil {
@@ -276,8 +276,8 @@ func TestRelocateExplorerDocumentsRetitlesSVGPreview(t *testing.T) {
 	old := "old.svg"
 	file := &workspaceFile{Path: old, PreviewHTML: document}
 	a := &desktop{tabs: []*conversation{{Workspace: root}}}
-	a.editorDocuments(root)[old] = file
-	state := a.editorState(root)
+	a.editorDocuments(editorScope{root: root})[old] = file
+	state := a.editorState(editorScope{root: root})
 	state.Groups[0].Active = old
 	state.Groups[0].Tabs = []string{old}
 	a.relocateExplorerDocuments(root, old, "new.svg")
@@ -308,7 +308,7 @@ func TestMovedDocumentRetiresOnlyItsOldPreview(t *testing.T) {
 		t.Fatal("the open sheet lost its tab or parsed preview when moved")
 	}
 	// Close before a new mount can replace the old surface.
-	a.closeEditorTab(root, file.Path, 0)
+	a.closeEditorTab(editorScope{root: root}, file.Path, 0)
 	if old.destroys != 1 || a.workspacePreview.mountedFor(otherKey) != other {
 		t.Fatal("closing the moved preview retained its old slot or retired a different workspace")
 	}
@@ -324,13 +324,13 @@ func TestMoveRestartsVisibleOfficeLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.PreviewGroupSet, state.PreviewFile = true, file.Path
-	original, ctx := a.beginEditorFileLoad(root, file.Path)
+	original, ctx := a.beginEditorFileLoad(editorScope{root: root}, file.Path)
 	a.relocateExplorerDocuments(root, "old", "next/old")
-	pending := a.editorFileLoads[editorFileLoadKey(root, file.Path)]
+	pending := a.editorFileLoads[editorFileLoadKey(editorScope{root: root}, file.Path)]
 	if ctx.Err() == nil || a.finishEditorFileLoad(original) || pending == nil || pending.ctx.Err() != nil {
 		t.Fatal("the visible Word preview did not restart its pending read at the new path")
 	}
-	a.closeEditorTab(root, file.Path, 0)
+	a.closeEditorTab(editorScope{root: root}, file.Path, 0)
 	if pending.ctx.Err() == nil || a.finishEditorFileLoad(pending) {
 		t.Fatal("closing the moved tab did not cancel its restarted read")
 	}

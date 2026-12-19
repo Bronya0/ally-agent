@@ -79,7 +79,7 @@ func TestRetainedWindowRoutesEditorAndChatShortcutsAfterSelection(t *testing.T) 
 	file := &workspaceFile{Path: "reopen.txt", Editor: &editor.State{Buffer: editor.NewBuffer("demo")}}
 	a := &desktop{ready: true, prefs: defaultPrefs(), page: "chat", explorer: true, tabs: []*conversation{conv},
 		workspaceFiles: map[string]*workspaceFile{workspaceKey(root): file}}
-	a.editorState(root).ChatOnly = true
+	a.editorState(editorScope{root: root}).ChatOnly = true
 	tt := ui.NewTester(a.view, 1100, 580)
 	t.Cleanup(tt.Close)
 	tt.Frame()

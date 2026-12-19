@@ -38,7 +38,7 @@ type workspaceMediaState struct {
 	autoplay bool
 }
 
-// Playback belongs to the workspace; mode and enhancement remain window-wide.
+// Playback belongs to the editor tab; mode and enhancement remain window-wide.
 func (a *desktop) mediaForWorkspace(workspace string) *workspaceMediaState {
 	key := workspaceKey(workspace)
 	if a.mediaPlayback == nil {
@@ -56,7 +56,7 @@ func (a *desktop) mediaForWorkspace(workspace string) *workspaceMediaState {
 
 func (a *desktop) workspaceMedia() *workspaceMediaState {
 	if tab := a.current(); tab != nil {
-		return a.mediaForWorkspace(tab.Workspace)
+		return a.mediaForWorkspace(editorScopeForTab(tab).key())
 	}
 	a.media.ensureMode()
 	return &a.media
@@ -140,7 +140,7 @@ func (a *desktop) stepWorkspaceMedia(file *workspaceFile, delta int, automatic b
 	if !a.workspaceMediaPreviewVisible(file) {
 		return false
 	}
-	media := a.mediaForWorkspace(a.current().Workspace)
+	media := a.mediaForWorkspace(editorScopeForTab(a.current()).key())
 	if automatic && !media.continueAfterEnd() {
 		return false
 	}
@@ -163,9 +163,9 @@ func (a *desktop) stepWorkspaceMedia(file *workspaceFile, delta int, automatic b
 		}
 		return false
 	}
-	root := a.current().Workspace
-	state := a.editorStates[workspaceKey(root)]
-	group := a.editorGroupContaining(root, file.Path)
+	scope := editorScopeForTab(a.current())
+	state := a.editorStates[scope.key()]
+	group := a.editorGroupContaining(scope, file.Path)
 	if state != nil && state.PreviewGroupSet && editorDocumentKey(state.PreviewFile) == editorDocumentKey(file.Path) {
 		group = state.PreviewGroup
 	}
@@ -175,46 +175,46 @@ func (a *desktop) stepWorkspaceMedia(file *workspaceFile, delta int, automatic b
 	playing := media.playing.Peek()
 	media.autoplay = automatic || playing
 	if playing {
-		a.pauseWorkspaceMediaTransport(root, file)
+		a.pauseWorkspaceMediaTransport(scope, file)
 	}
-	a.openWorkspaceMediaInGroup(root, target, group)
+	a.openWorkspaceMediaInGroup(scope, target, group)
 	return true
 }
 
-func (a *desktop) openWorkspaceMediaInGroup(root, path string, group int) {
-	state := a.editorState(root)
+func (a *desktop) openWorkspaceMediaInGroup(scope editorScope, path string, group int) {
+	state := a.editorState(scope)
 	if state.Groups[group] == nil || !editorLayoutHasGroup(state.Layout, group) {
 		return
 	}
-	if file := a.editorDocument(root, path); file != nil {
-		a.openLoadedEditorDocument(root, file.Path, group, nil)
+	if file := a.editorDocument(scope, path); file != nil {
+		a.openLoadedEditorDocument(scope, file.Path, group, nil)
 		return
 	}
-	a.loadWorkspaceFile(root, path, nil, group, workspaceFileLoadOptions{})
+	a.loadWorkspaceFile(scope, path, nil, group, workspaceFileLoadOptions{})
 }
 
-func (a *desktop) pauseWorkspaceMediaPreview(root string, file *workspaceFile) {
-	media := a.mediaForWorkspace(root)
+func (a *desktop) pauseWorkspaceMediaPreview(scope editorScope, file *workspaceFile) {
+	media := a.mediaForWorkspace(scope.key())
 	media.stopPlayback()
-	a.pauseWorkspaceMediaTransport(root, file)
+	a.pauseWorkspaceMediaTransport(scope, file)
 }
 
-func (a *desktop) pauseWorkspaceMediaTransport(root string, file *workspaceFile) {
-	if p := a.nativeVideoForWorkspace(root, file); p != nil && p.player != nil {
+func (a *desktop) pauseWorkspaceMediaTransport(scope editorScope, file *workspaceFile) {
+	if p := a.nativeVideoForWorkspace(scope, file); p != nil && p.player != nil {
 		p.pause()
 		return
 	}
-	a.mediaCommandForWorkspace(root, file, "window.allyMedia?.play(false)")
+	a.mediaCommandForWorkspace(scope, file, "window.allyMedia?.play(false)")
 }
 
 func (a *desktop) mediaCommand(file *workspaceFile, command string) {
 	if tab := a.current(); tab != nil {
-		a.mediaCommandForWorkspace(tab.Workspace, file, command)
+		a.mediaCommandForWorkspace(editorScopeForTab(tab), file, command)
 	}
 }
 
-func (a *desktop) mediaCommandForWorkspace(root string, file *workspaceFile, command string) {
-	surface, ok := a.workspacePreview.mountedFor(workspaceFilePreviewKeyFor(root, file)).(*nativePreview)
+func (a *desktop) mediaCommandForWorkspace(scope editorScope, file *workspaceFile, command string) {
+	surface, ok := a.workspacePreview.mountedFor(workspaceFilePreviewKeyFor(scope, file)).(*nativePreview)
 	if !ok || surface.mediaToken == "" || surface.view == nil {
 		return
 	}
@@ -228,13 +228,13 @@ func (a *desktop) mediaCommandForWorkspace(root string, file *workspaceFile, com
 	}()
 }
 
-func (a *desktop) workspaceMediaToolbar(file *workspaceFile, root string, group int) {
-	key := fmt.Sprintf("media-toolbar-%s-%d-%s", workspaceKey(root), group, editorDocumentKey(file.Path))
+func (a *desktop) workspaceMediaToolbar(file *workspaceFile, scope editorScope, group int) {
+	key := fmt.Sprintf("media-toolbar-%s-%d-%s", scope.key(), group, editorDocumentKey(file.Path))
 	activate := func() bool {
-		if !a.workspaceFileCurrent(root, file) {
+		if !a.workspaceFileCurrent(scope, file) {
 			return false
 		}
-		a.selectEditorDocument(root, file.Path, group, false)
+		a.selectEditorDocument(scope, file.Path, group, false)
 		return true
 	}
 	// The directory can arrive or change after the pane is mounted. Both
@@ -249,7 +249,7 @@ func (a *desktop) workspaceMediaToolbar(file *workspaceFile, root string, group 
 			a.syncMediaOptions(file)
 		}
 	})
-	ui.DynamicOn(a.mediaForWorkspace(root).playing.Get, func(playing bool) {
+	ui.DynamicOn(a.mediaForWorkspace(scope.key()).playing.Get, func(playing bool) {
 		label := locales.Text("播放")
 		if playing {
 			label = locales.Text("暂停")
@@ -286,8 +286,8 @@ func (a *desktop) workspaceMediaToolbar(file *workspaceFile, root string, group 
 	}
 }
 
-func (a *desktop) workspaceMediaShortcuts(file *workspaceFile, root string, group int) {
-	activate := func() { a.selectEditorDocument(root, file.Path, group, false) }
+func (a *desktop) workspaceMediaShortcuts(file *workspaceFile, scope editorScope, group int) {
+	activate := func() { a.selectEditorDocument(scope, file.Path, group, false) }
 	ui.
 		Shortcut(0, ui.KeyLeft, func() { activate(); a.stepWorkspaceMedia(file, -1, false) })
 	ui.Shortcut(0, ui.KeyRight, func() { activate(); a.stepWorkspaceMedia(file, 1, false) })
@@ -364,7 +364,7 @@ func (a *desktop) attachWorkspaceMedia(surface *nativePreview, file *workspaceFi
 
 func (a *desktop) handleWorkspaceMediaAction(surface *nativePreview, file *workspaceFile, key, token, action string) {
 	workspace, _, _ := strings.Cut(key, "\x00")
-	if surface.IsDestroyed() || surface.mediaToken != token || !a.workspaceFileCurrent(workspace, file) || a.workspacePreview.mountedFor(key) != surface {
+	if surface.IsDestroyed() || surface.mediaToken != token || !a.workspaceFileCurrent(editorScopeForKey(workspace), file) || a.workspacePreview.mountedFor(key) != surface {
 		return
 	}
 	media := a.mediaForWorkspace(workspace)

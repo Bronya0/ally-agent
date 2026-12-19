@@ -13,8 +13,8 @@ func TestActiveFilePreviewTabFollowsSelection(t *testing.T) {
 	a := &desktop{ready: true, page: "chat", explorer: true, prefs: defaultPrefs(), tabs: []*conversation{{Workspace: root}}}
 	first := &workspaceFile{Path: "one.md", Editor: emptyFileEditor()}
 	second := &workspaceFile{Path: "two.md", Editor: emptyFileEditor()}
-	a.installWorkspaceFile(root, first, nil, 0, nil)
-	a.installWorkspaceFile(root, second, nil, 0, nil)
+	a.installWorkspaceFile(editorScope{root: root}, first, nil, 0, nil)
+	a.installWorkspaceFile(editorScope{root: root}, second, nil, 0, nil)
 
 	tt := ui.NewTester(a.view, 1100, 650)
 	t.Cleanup(tt.Close)

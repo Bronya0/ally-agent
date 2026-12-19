@@ -58,7 +58,7 @@ func TestComposerHistoryPopoverFollowsFooter(t *testing.T) {
 			if split {
 				a.explorer = true
 				a.workspaceFiles = map[string]*workspaceFile{workspaceKey(root): {Path: "side-editor.txt", Editor: emptyFileEditor()}}
-				state := a.editorState(root)
+				state := a.editorState(editorScope{root: root})
 				state.ChatVisible, state.ChatWidth = true, 400
 				chat.Messages = []map[string]any{{"role": "user", "content": "Existing conversation"}}
 			} else {

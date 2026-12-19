@@ -94,7 +94,7 @@ func TestHomePendingAttachmentBatchScrollsInActualSplit(t *testing.T) {
 	chat := &conversation{ID: "home-attachment-split", Workspace: t.TempDir()}
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), explorer: true, tabs: []*conversation{chat}}
 	a.workspaceFiles = map[string]*workspaceFile{workspaceKey(chat.Workspace): {Path: "split-editor.txt", Editor: emptyFileEditor()}}
-	state := a.editorState(chat.Workspace)
+	state := a.editorState(editorScopeForTab(chat))
 	state.ChatVisible, state.ChatWidth = true, 320
 	thumb := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 36, 32)))
 	t.Cleanup(thumb.ReleasePixels)

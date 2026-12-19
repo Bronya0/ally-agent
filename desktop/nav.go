@@ -19,7 +19,7 @@ func (a *desktop) changePage(page string) {
 			// Leaving a search forgets the tree owner. A different workspace
 			// can be selected before this one is shown again.
 			if a.filesF.Search.Query != "" {
-				a.dropWorkspaceOfficePreviews(a.fileRoot)
+				a.dropWorkspaceOfficePreviews(editorScopeForTab(a.current()))
 			}
 			a.resetFileExplorer()
 		}

@@ -33,6 +33,7 @@ import (
 var buildTime string
 
 type conversation struct {
+	editorTabID                                       string // stable top-level slot, independent of conversation ID
 	ID, Workspace, Title, Draft, RunID, Model, Status string
 	ModelRef                                          *backend.ModelIdentity
 	Reasoning                                         string
@@ -245,7 +246,7 @@ type desktop struct {
 	startupError                                        string
 	files                                               []backend.FileEntry
 	workspaceFiles                                      map[string]*workspaceFile // currently selected file by workspace
-	editorDocumentsByWorkspace                          map[string]map[string]*workspaceFile
+	editorDocumentsByTab                                map[string]map[string]*workspaceFile
 	editorStates                                        map[string]*workspaceEditorState
 	editorFileLoads                                     map[string]*pendingEditorFileLoad
 	workspacePreview                                    workspacePreviewLifecycle
@@ -747,7 +748,7 @@ func (a *desktop) newConversation(workspace string) {
 		a.core.RetryFailedMcpServers()
 	}
 	a.focusValue().Set(t.ID)
-	a.tabs = append(a.tabs, t)
+	a.appendWorkspaceTab(t)
 	a.refreshNativeTray()
 	a.page = "chat"
 	a.activateTab(len(a.tabs) - 1)
@@ -852,10 +853,10 @@ func (a *desktop) newSession() {
 	if keepInTabs {
 		// Active sessions must stay in tabs: event dispatch routes their
 		// streaming output and completion by session ID through this list.
-		a.tabs = append(a.tabs, next)
+		a.appendWorkspaceTab(next)
 	} else {
 		a.rememberSession(t)
-		a.tabs[a.active] = next
+		a.replaceWorkspaceTabSession(a.active, next)
 	}
 	a.refreshNativeTray()
 	a.page = "chat"
@@ -1514,7 +1515,7 @@ func (a *desktop) showSession(next *conversation) {
 	if reuse >= 0 {
 		a.discardBlankTab(a.tabs[reuse])
 		a.hideFilePreview()
-		a.tabs[reuse] = next
+		a.replaceWorkspaceTabSession(reuse, next)
 		a.refreshNativeTray()
 		a.page = "chat"
 		a.activateTab(reuse)
@@ -1523,7 +1524,7 @@ func (a *desktop) showSession(next *conversation) {
 		a.refreshGit(next)
 		return
 	}
-	a.tabs = append(a.tabs, next)
+	a.appendWorkspaceTab(next)
 	a.core.RetryFailedMcpServers()
 	a.refreshNativeTray()
 	a.page = "chat"
@@ -1622,7 +1623,6 @@ func (a *desktop) openFile(path string, options workspaceFileLoadOptions) {
 	if t == nil {
 		return
 	}
-	root := t.Workspace
 	if workspaceFileKindForPath(path) == workspaceFileProperties {
 		a.openFileInfo(path)
 		return
@@ -1632,15 +1632,16 @@ func (a *desktop) openFile(path string, options workspaceFileLoadOptions) {
 	if workspaceFileKindForPath(path).hasMediaPlayer() {
 		a.media.ensureMode()
 	}
-	group := a.editorGroupIndex(root)
-	if file := a.editorDocument(root, path); file != nil {
-		if existingGroup := a.editorGroupContaining(root, file.Path); existingGroup >= 0 {
+	scope := editorScopeForTab(t)
+	group := a.editorGroupIndex(scope)
+	if file := a.editorDocument(scope, path); file != nil {
+		if existingGroup := a.editorGroupContaining(scope, file.Path); existingGroup >= 0 {
 			group = existingGroup
 		}
-		a.selectEditorDocument(root, file.Path, group, true)
+		a.selectEditorDocument(scope, file.Path, group, true)
 		return
 	}
-	a.loadWorkspaceFile(root, path, nil, group, options)
+	a.loadWorkspaceFile(scope, path, nil, group, options)
 }
 
 func workspaceKey(root string) string { return workspaceKeyForOS(root, runtime.GOOS) }
@@ -1659,22 +1660,23 @@ func (a *desktop) activeFile() *workspaceFile {
 	if t == nil {
 		return nil
 	}
-	key := workspaceKey(t.Workspace)
+	scope := editorScopeForTab(t)
+	key := scope.key()
 	if state := a.editorStates[key]; state != nil {
-		group := a.editorGroupIndex(t.Workspace)
-		path := state.Groups[group].Active
-		if path == "" {
+		group := a.editorGroupIndex(scope)
+		pane := state.Groups[group]
+		if pane == nil || pane.Active == "" {
 			return nil
 		}
-		if docs := a.editorDocumentsByWorkspace[key]; docs != nil {
-			return docs[editorDocumentKey(path)]
+		if docs := a.editorDocumentsByTab[key]; docs != nil {
+			return docs[editorDocumentKey(pane.Active)]
 		}
 		return nil
 	}
 	return a.workspaceFiles[key]
 }
 
-func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, group int, options workspaceFileLoadOptions) {
+func (a *desktop) loadWorkspaceFile(scope editorScope, path string, expected *workspaceFile, group int, options workspaceFileLoadOptions) {
 	post := options.post
 	if a.win != nil {
 		post = a.win.Update
@@ -1683,7 +1685,7 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 		return
 	}
 	kind := workspaceFileKindForPath(path)
-	pendingLoad, ctx := a.beginEditorFileLoad(root, path)
+	pendingLoad, ctx := a.beginEditorFileLoad(scope, path)
 	// Keep the pending load cancellable even for a detached editor. Without
 	// a window or view dispatcher there is nowhere to deliver the read.
 	if post == nil {
@@ -1691,9 +1693,10 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 	}
 	var openIntent *editorOpenIntent
 	if expected == nil {
-		openIntent = a.beginEditorOpen(root, group)
+		openIntent = a.beginEditorOpen(scope, group)
 		if openIntent != nil {
 			openIntent.preferHTMLPreview = options.preferHTMLPreview
+			pendingLoad.pane = openIntent.pane
 		}
 	}
 	infoGeneration := a.filesF.InfoGeneration
@@ -1702,7 +1705,7 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 		expectedVersion = expected.Editor.Buffer.Version()
 	}
 	go func() {
-		req := backend.WorkspacePathRequest{Workspace: root, Path: path}
+		req := backend.WorkspacePathRequest{Workspace: scope.root, Path: path}
 		var newFile *workspaceFile
 		var previewErr error
 		var buffer *editor.Buffer
@@ -1767,14 +1770,14 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 				}
 				return
 			}
-			if !a.workspaceFileLoadStillCurrent(root, path, expected, expectedVersion, options.discardConfirmed) {
+			if !a.editorOpenPaneExists(scope, openIntent) || !a.workspaceFileLoadStillCurrent(scope, path, expected, expectedVersion, options.discardConfirmed) {
 				if newFile != nil {
 					releaseWorkspaceFileValue(newFile)
 				}
 				return
 			}
 			if kind.isOfficeDocument() && expected != nil && (newFile != nil || previewErr != nil) {
-				a.publishDocumentPreview(root, expected, newFile, previewErr)
+				a.publishDocumentPreview(scope, expected, newFile, previewErr)
 				return
 			}
 			if previewErr != nil {
@@ -1784,7 +1787,7 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 					a.notifyError(locales.Text("打开文件失败：") + previewErr.Error())
 					return
 				}
-				a.handleFileLoadError(root, path, kind, previewErr, group, infoGeneration, openIntent)
+				a.handleFileLoadError(scope, path, kind, previewErr, group, infoGeneration, openIntent)
 				return
 			}
 			if newFile == nil {
@@ -1800,9 +1803,9 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 					// MyGo beta14 enables sticky scope headers by default. Keep Ally's existing viewport.
 					NoStickyScroll: true,
 				}
-				a.configureEditorAssist(root, newFile)
+				a.configureEditorAssist(scope, newFile)
 			}
-			a.installWorkspaceFile(root, newFile, expected, group, openIntent)
+			a.installWorkspaceFile(scope, newFile, expected, group, openIntent)
 
 			if !kind.isPreviewOnly() {
 				// Display the file before preparing completions and symbols. The
@@ -1810,7 +1813,7 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 				version := buffer.Version()
 				go func(file *workspaceFile, source string) {
 					index := buildEditorAssistIndex(path, source, version)
-					post(func() { a.installEditorAssist(root, file, buffer, index) })
+					post(func() { a.installEditorAssist(scope, file, buffer, index) })
 				}(newFile, loadedText)
 			}
 			if expected != nil && expected.Path == path {
@@ -1820,8 +1823,8 @@ func (a *desktop) loadWorkspaceFile(root, path string, expected *workspaceFile, 
 	}()
 }
 
-func (a *desktop) workspaceFileLoadStillCurrent(root, path string, expected *workspaceFile, version uint64, discardConfirmed bool) bool {
-	current := a.editorDocument(root, path)
+func (a *desktop) workspaceFileLoadStillCurrent(scope editorScope, path string, expected *workspaceFile, version uint64, discardConfirmed bool) bool {
+	current := a.editorDocument(scope, path)
 	if current != expected {
 		return false
 	}
@@ -1846,8 +1849,8 @@ func (a *desktop) workspaceFileLoadStillCurrent(root, path string, expected *wor
 	return !discardConfirmed || modified
 }
 
-func (a *desktop) confirmDiscardFile(root string, file *workspaceFile, action func()) {
-	if !a.workspaceFileCurrent(root, file) || file.discardPending {
+func (a *desktop) confirmDiscardFile(scope editorScope, file *workspaceFile, action func()) {
+	if !a.workspaceFileCurrent(scope, file) || file.discardPending {
 		return
 	}
 	file.discardPending = true
@@ -1855,7 +1858,7 @@ func (a *desktop) confirmDiscardFile(root string, file *workspaceFile, action fu
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageWarning, Title: locales.Text("未保存的文件"), Message: locales.Text("放弃对 ") + file.Path + locales.Text(" 的修改？"), Buttons: []string{locales.Text("取消"), locales.Text("放弃修改")}, CancelButton: 0, DestructiveButtons: []int{1}})
 		a.win.Update(func() {
 			file.discardPending = false
-			if !a.workspaceFileCurrent(root, file) {
+			if !a.workspaceFileCurrent(scope, file) {
 				return
 			}
 			if err != nil {
@@ -1871,20 +1874,20 @@ func (a *desktop) confirmDiscardFile(root string, file *workspaceFile, action fu
 
 // refreshWorkspaceFile ignores presses still queued for a replaced or closed
 // editor. A repeated press during the same load need not cancel and restart it.
-func (a *desktop) refreshWorkspaceFile(root string, file *workspaceFile, group int) {
-	if !a.workspaceFileCurrent(root, file) || file.Saving.Peek() || file.Editor == nil || file.Editor.Buffer == nil {
+func (a *desktop) refreshWorkspaceFile(scope editorScope, file *workspaceFile, group int) {
+	if !a.workspaceFileCurrent(scope, file) || file.Saving.Peek() || file.Editor == nil || file.Editor.Buffer == nil {
 		return
 	}
-	if a.editorFileLoads[editorFileLoadKey(root, file.Path)] != nil {
+	if a.editorFileLoads[editorFileLoadKey(scope, file.Path)] != nil {
 		return
 	}
 	if file.Editor.Buffer.Modified() {
-		a.confirmDiscardFile(root, file, func() {
-			a.loadWorkspaceFile(root, file.Path, file, group, workspaceFileLoadOptions{discardConfirmed: true})
+		a.confirmDiscardFile(scope, file, func() {
+			a.loadWorkspaceFile(scope, file.Path, file, group, workspaceFileLoadOptions{discardConfirmed: true})
 		})
 		return
 	}
-	a.loadWorkspaceFile(root, file.Path, file, group, workspaceFileLoadOptions{})
+	a.loadWorkspaceFile(scope, file.Path, file, group, workspaceFileLoadOptions{})
 }
 
 func (a *desktop) saveFile() {
@@ -1893,7 +1896,7 @@ func (a *desktop) saveFile() {
 	if t == nil || file == nil {
 		return
 	}
-	a.saveWorkspaceFile(t.Workspace, file)
+	a.saveWorkspaceFile(editorScopeForTab(t), file)
 }
 
 // modified also subscribes mounted labels and actions to buffer changes.
@@ -1914,17 +1917,17 @@ func (a *desktop) setWorkspaceFileSaving(file *workspaceFile, saving bool) {
 	}
 }
 
-func (a *desktop) saveWorkspaceFile(root string, file *workspaceFile) {
+func (a *desktop) saveWorkspaceFile(scope editorScope, file *workspaceFile) {
 	if file == nil || file.Editor == nil || file.Editor.Buffer == nil || workspaceFileKindForPath(file.Path).isPreviewOnly() || file.Saving.Peek() || !file.Editor.Buffer.Modified() {
 		return
 	}
-	if cut := a.filesF.Moving; cut != nil && sameWorkspace(root, cut.root) && workspacePathContains(cut.path, file.Path) {
+	if cut := a.filesF.Moving; cut != nil && sameWorkspace(scope.root, cut.root) && workspacePathContains(cut.path, file.Path) {
 		a.notify(locales.Text("文件正在移动，请稍后保存"))
 		return
 	}
 	text := file.Editor.Buffer.String()
 	a.setWorkspaceFileSaving(file, true)
-	req := backend.SaveWorkspaceFileRequest{Workspace: root, Path: file.Path, Version: file.Version, Content: text}
+	req := backend.SaveWorkspaceFileRequest{Workspace: scope.root, Path: file.Path, Version: file.Version, Content: text}
 	go func() {
 		result, err := a.core.SaveWorkspaceFile(req)
 		a.win.Update(func() {

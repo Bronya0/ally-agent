@@ -25,7 +25,7 @@ func TestMarkdownPreviewContentsJumpsInsideNarrowPane(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.fileEditor(file, root, 0) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.fileEditor(file, editorScope{root: root}, 0) })
 	}, 330, 340)
 	t.Cleanup(tt.Close)
 
@@ -45,8 +45,8 @@ func TestMarkdownPreviewContentsJumpsInsideNarrowPane(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 	bounds, visible := tt.Find("Second section body.")
-	if !visible || bounds.Y < 0 || bounds.Y+bounds.H > 340 || a.fileMarkdownFind(root, 0, file).scroll.Y() <= 0 {
-		t.Fatalf("the duplicate anchor did not scroll to its own section: bounds=%+v visible=%t scroll=%v", bounds, visible, a.fileMarkdownFind(root, 0, file).scroll.Y())
+	if !visible || bounds.Y < 0 || bounds.Y+bounds.H > 340 || a.fileMarkdownFind(editorScope{root: root}, 0, file).scroll.Y() <= 0 {
+		t.Fatalf("the duplicate anchor did not scroll to its own section: bounds=%+v visible=%t scroll=%v", bounds, visible, a.fileMarkdownFind(editorScope{root: root}, 0, file).scroll.Y())
 	}
 	if tt.HasExactText(row) {
 		t.Fatal("outline should close after selecting a heading")
@@ -72,7 +72,7 @@ func TestMarkdownPreviewContentsOnlyShowsForRenderedHeadings(t *testing.T) {
 			root := t.TempDir()
 			tt := ui.NewTester(func() {
 				ui.Current().SetTheme(a.theme())
-				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.fileEditor(file, root, 0) })
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.fileEditor(file, editorScope{root: root}, 0) })
 			}, 520, 420)
 			t.Cleanup(tt.Close)
 			if got := tt.HasExactText(locales.Text("目录")); got != tc.show {
@@ -94,7 +94,7 @@ func TestMarkdownPreviewContentsKeepsLastHeadingInLargeOutline(t *testing.T) {
 	tt := ui.NewTester(func() {
 		ui.Current().SetTheme(a.theme())
 		ui.Current().DisableAnimations()
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.fileEditor(file, root, 0) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.fileEditor(file, editorScope{root: root}, 0) })
 	}, 520, 380)
 	t.Cleanup(tt.Close)
 	click := func(label string) {
@@ -112,7 +112,7 @@ func TestMarkdownPreviewContentsKeepsLastHeadingInLargeOutline(t *testing.T) {
 	tt.ClickAt(ui.Point{X: menuEntry.Bounds.X + menuEntry.Bounds.W/2, Y: menuEntry.Bounds.Y + menuEntry.Bounds.H/2})
 	tt.Advance(time.Second)
 	b, ok := tt.Find("Body of section 82.")
-	if !ok || b.Y < 0 || b.Y+b.H > 380 || a.fileMarkdownFind(root, 0, file).scroll.Y() <= 0 {
+	if !ok || b.Y < 0 || b.Y+b.H > 380 || a.fileMarkdownFind(editorScope{root: root}, 0, file).scroll.Y() <= 0 {
 		t.Fatalf("last heading did not scroll inside the pane: %+v, found=%t", b, ok)
 	}
 }

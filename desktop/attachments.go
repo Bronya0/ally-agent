@@ -471,13 +471,30 @@ func (a *desktop) activateTab(index int) {
 	previous := a.current()
 	next := a.tabs[index]
 	if previous != nil && previous != next {
+		scope := editorScopeForTab(previous)
+		if state := a.editorStates[scope.key()]; state != nil && state.PreviewGroupSet {
+			if file := a.editorDocument(scope, state.PreviewFile); file != nil && workspaceFileKindForPath(file.Path).hasMediaPlayer() {
+				a.pauseWorkspaceMediaPreview(scope, file)
+			}
+		}
+		a.dropWorkspaceOfficePreviews(scope)
 		a.hideFilePreview()
+		a.clearFileInfo()
+		a.closeFilePrompt()
+		// The ordinary folder tree is shared by design, but a transient
+		// search must not replace it in a different tab of the same folder.
+		if sameWorkspace(previous.Workspace, next.Workspace) && a.filesF.Search.Query != "" {
+			a.resetFileSearch()
+		}
 		a.touchAttachmentImageCache(previous.ID)
 	}
 	a.active = index
 	a.rememberWorkspace(next.Workspace)
 	a.revealRailGroup(next.Workspace)
 	a.selectFileTree(next.Workspace)
+	if a.explorer {
+		a.retainDocumentPreviews(editorScopeForTab(next))
+	}
 	a.selectSkillWorkspace(next.Workspace)
 	a.ensureSSHWorkspaceLoaded(next.Workspace)
 	a.touchAttachmentImageCache(next.ID)

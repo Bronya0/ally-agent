@@ -72,7 +72,7 @@ func TestFirstMarkdownOpenUsesPreviewAndToolbarTracksMode(t *testing.T) {
 	tt := ui.NewTester(a.view, 1100, 700)
 	t.Cleanup(tt.Close)
 	file := &workspaceFile{Path: "notes.MARKDOWN", Editor: &editor.State{Buffer: editor.NewBuffer("# First view heading")}}
-	a.installWorkspaceFile(root, file, nil, 0, nil)
+	a.installWorkspaceFile(editorScope{root: root}, file, nil, 0, nil)
 	tt.Frame()
 
 	if a.activeFile() != file || editorShown(file) || !tt.HasExactText("First view heading") {
@@ -87,7 +87,7 @@ func TestFirstMarkdownOpenUsesPreviewAndToolbarTracksMode(t *testing.T) {
 	}
 
 	reloaded := &workspaceFile{Path: file.Path, Editor: &editor.State{Buffer: editor.NewBuffer("# Reloaded heading")}}
-	a.installWorkspaceFile(root, reloaded, file, 0, nil)
+	a.installWorkspaceFile(editorScope{root: root}, reloaded, file, 0, nil)
 	tt.Frame()
 	if !editorShown(reloaded) {
 		t.Fatal("refresh reset the user's selected source mode")
@@ -111,7 +111,7 @@ func TestFirstMarkdownOpenUsesPreviewAndToolbarTracksMode(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 
 	html := &workspaceFile{Path: "example.html", Editor: &editor.State{Buffer: editor.NewBuffer("<p>example</p>")}}
-	a.installWorkspaceFile(root, html, nil, 0, nil)
+	a.installWorkspaceFile(editorScope{root: root}, html, nil, 0, nil)
 	tt.Frame()
 	if a.activeFile() != html || !editorShown(html) {
 		t.Fatal("the Markdown default changed HTML source mode")
@@ -140,7 +140,7 @@ func TestMarkdownPreviewSizeBoundary(t *testing.T) {
 			a := &desktop{prefs: defaultPrefs()}
 			tt := ui.NewTester(func() {
 				ui.Current().SetTheme(a.theme())
-				a.workspaceFilePreviewView(file, "", 0)
+				a.workspaceFilePreviewView(file, editorScope{}, 0)
 			}, 800, 600)
 			t.Cleanup(tt.Close)
 			warning := fmt.Sprintf(locales.Text("Markdown 预览超过 %d KiB 限制，可用“系统打开”查看全文。"), limit>>10)

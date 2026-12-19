@@ -15,7 +15,7 @@ func TestMediaToolbarTracksPlaybackWithoutReplacingPlayer(t *testing.T) {
 			root := t.TempDir()
 			a := &desktop{tabs: []*conversation{{Workspace: root}}, page: "chat", explorer: true}
 			file := &workspaceFile{Path: name, PreviewPath: name, Editor: emptyFileEditor()}
-			a.installWorkspaceFile(root, file, nil, 0, nil)
+			a.installWorkspaceFile(editorScope{root: root}, file, nil, 0, nil)
 			key := workspacePreviewTestKey(root, name)
 			var surface workspacePreviewSurface
 			if workspaceFileKindForPath(name) == workspaceFileVideo {
@@ -38,7 +38,7 @@ func TestMediaToolbarTracksPlaybackWithoutReplacingPlayer(t *testing.T) {
 			t.Cleanup(a.releaseAllFilePreviews)
 			tt := ui.NewTester(func() {
 				ui.Current().DisableAnimations()
-				ui.Row().Children(func() { a.workspaceMediaToolbar(file, root, 0) })
+				ui.Row().Children(func() { a.workspaceMediaToolbar(file, editorScope{root: root}, 0) })
 			}, 1200, 700)
 			t.Cleanup(tt.Close)
 			if err := tt.Click(locales.Text("播放")); err != nil {
@@ -173,15 +173,15 @@ func TestInactiveImageEndEventAdvancesInOwnerGroup(t *testing.T) {
 		ActiveGroup: 1, PreviewGroup: 0, PreviewFile: first.Path, PreviewGroupSet: true,
 	}
 	a := &desktop{
-		tabs:                       []*conversation{{Workspace: root}},
-		page:                       "chat",
-		explorer:                   true,
-		workspaceFiles:             map[string]*workspaceFile{key: text},
-		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{key: {editorDocumentKey(first.Path): first, editorDocumentKey(next.Path): next, editorDocumentKey(text.Path): text}},
-		editorStates:               map[string]*workspaceEditorState{key: state},
-		files:                      []backend.FileEntry{{Path: first.Path}, {Path: next.Path}},
-		media:                      workspaceMediaState{mode: mediaModeSequential},
-		mediaPlayback:              map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: newViewValue(true)}},
+		tabs:                 []*conversation{{Workspace: root}},
+		page:                 "chat",
+		explorer:             true,
+		workspaceFiles:       map[string]*workspaceFile{key: text},
+		editorDocumentsByTab: map[string]map[string]*workspaceFile{key: {editorDocumentKey(first.Path): first, editorDocumentKey(next.Path): next, editorDocumentKey(text.Path): text}},
+		editorStates:         map[string]*workspaceEditorState{key: state},
+		files:                []backend.FileEntry{{Path: first.Path}, {Path: next.Path}},
+		media:                workspaceMediaState{mode: mediaModeSequential},
+		mediaPlayback:        map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: newViewValue(true)}},
 	}
 	surface, _ := queuedPreview(t, &fakePreviewBrowser{})
 	surface.mediaToken = "image-token"
@@ -215,15 +215,15 @@ func TestInactiveMediaPlaylistAdvancesInItsOwnGroup(t *testing.T) {
 				ActiveGroup: 1, PreviewGroup: 0, PreviewFile: first.Path, PreviewGroupSet: true,
 			}
 			a := &desktop{
-				tabs:                       []*conversation{{Workspace: root}},
-				page:                       "chat",
-				explorer:                   true,
-				workspaceFiles:             map[string]*workspaceFile{key: text},
-				editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{key: {editorDocumentKey(first.Path): first, editorDocumentKey(next.Path): next, editorDocumentKey(text.Path): text}},
-				editorStates:               map[string]*workspaceEditorState{key: state},
-				files:                      []backend.FileEntry{{Path: first.Path}, {Path: next.Path}},
-				media:                      workspaceMediaState{mode: mediaModeSequential},
-				mediaPlayback:              map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: newViewValue(true)}},
+				tabs:                 []*conversation{{Workspace: root}},
+				page:                 "chat",
+				explorer:             true,
+				workspaceFiles:       map[string]*workspaceFile{key: text},
+				editorDocumentsByTab: map[string]map[string]*workspaceFile{key: {editorDocumentKey(first.Path): first, editorDocumentKey(next.Path): next, editorDocumentKey(text.Path): text}},
+				editorStates:         map[string]*workspaceEditorState{key: state},
+				files:                []backend.FileEntry{{Path: first.Path}, {Path: next.Path}},
+				media:                workspaceMediaState{mode: mediaModeSequential},
+				mediaPlayback:        map[string]*workspaceMediaState{key: {mode: mediaModeSequential, playing: newViewValue(true)}},
 			}
 			preview := &fakeWorkspacePreview{body: "first frame"}
 			previewKey := workspacePreviewTestKey(root, first.Path)
@@ -234,7 +234,7 @@ func TestInactiveMediaPlaylistAdvancesInItsOwnGroup(t *testing.T) {
 			}
 
 			tt := ui.NewTester(func() {
-				a.viewRegion(editorGroupRegion(root, 0), func() {
+				a.viewRegion(editorGroupRegion(editorScope{root: root}, 0), func() {
 					ui.Text(state.Groups[0].Active)
 				})
 			}, 400, 100)

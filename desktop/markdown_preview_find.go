@@ -50,8 +50,8 @@ func markdownFindAvailable(file *workspaceFile) bool {
 		file.Editor.Buffer != nil && file.Editor.Buffer.Len() <= maxMarkdownPreviewBytes
 }
 
-func (a *desktop) fileMarkdownFind(root string, group int, file *workspaceFile) *markdownPreviewFind {
-	pane := a.editorState(root).Groups[group]
+func (a *desktop) fileMarkdownFind(scope editorScope, group int, file *workspaceFile) *markdownPreviewFind {
+	pane := a.editorState(scope).Groups[group]
 	if pane == nil {
 		return nil
 	}
@@ -67,21 +67,21 @@ func (a *desktop) fileMarkdownFind(root string, group int, file *workspaceFile) 
 	return st
 }
 
-func markdownFindFocus(root string, group int, file *workspaceFile) string {
-	return "markdown-search-" + panePreviewKey(root, group, file)
+func markdownFindFocus(scope editorScope, group int, file *workspaceFile) string {
+	return "markdown-search-" + panePreviewKey(scope, group, file)
 }
 
-func (a *desktop) openMarkdownFind(root string, group int, file *workspaceFile) {
-	if st := a.fileMarkdownFind(root, group, file); st != nil {
+func (a *desktop) openMarkdownFind(scope editorScope, group int, file *workspaceFile) {
+	if st := a.fileMarkdownFind(scope, group, file); st != nil {
 		st.open.Set(true)
-		a.focusValue().Set(markdownFindFocus(root, group, file))
+		a.focusValue().Set(markdownFindFocus(scope, group, file))
 	}
 }
 
-func (a *desktop) closeMarkdownFind(root string, group int, file *workspaceFile, st *markdownPreviewFind) {
+func (a *desktop) closeMarkdownFind(scope editorScope, group int, file *workspaceFile, st *markdownPreviewFind) {
 	st.open.Set(false)
 	st.source, st.needle, st.blocks, st.hits, st.total = "", "", nil, nil, 0
-	if key := markdownFindFocus(root, group, file); a.focusValue().Peek() == key {
+	if key := markdownFindFocus(scope, group, file); a.focusValue().Peek() == key {
 		a.focusValue().Set("")
 	}
 }
@@ -219,7 +219,7 @@ func (st *markdownPreviewFind) findExcerpt(current int) (string, string, string)
 	return oneLine(before), oneLine(match), oneLine(after)
 }
 
-func (a *desktop) markdownFindBar(st *markdownPreviewFind, file *workspaceFile, root string, group int, view *markdown.ViewElement) {
+func (a *desktop) markdownFindBar(st *markdownPreviewFind, file *workspaceFile, scope editorScope, group int, view *markdown.ViewElement) {
 	ui.Show(st.open.Get, func() {
 		source := markdownPreviewSource(file)
 		step := func(delta int) {
@@ -240,7 +240,7 @@ func (a *desktop) markdownFindBar(st *markdownPreviewFind, file *workspaceFile, 
 			view.ScrollToAnchor(markdownFindAnchor)
 			file.mdFindJump = 0
 		}
-		closeFind := func() { a.closeMarkdownFind(root, group, file, st) }
+		closeFind := func() { a.closeMarkdownFind(scope, group, file, st) }
 		count := func() string {
 			st.match(source, st.query.Get(), file.MD.Extensions)
 			n := st.total
@@ -253,7 +253,7 @@ func (a *desktop) markdownFindBar(st *markdownPreviewFind, file *workspaceFile, 
 			label := locales.Text("搜索")
 			input := uikit.InputSignal(st.query).Placeholder(label)
 			input.Key("markdown-find-query").Label(label).Style(s.MinWidth(0), s.Grow(1), s.Height(26)).
-				FocusBind(a.focusValue(), markdownFindFocus(root, group, file))
+				FocusBind(a.focusValue(), markdownFindFocus(scope, group, file))
 			input.OnChange(func() { step(0) }).OnTextKey(func(key ui.TextKey) bool {
 				switch key.Key {
 				case ui.KeyEscape:

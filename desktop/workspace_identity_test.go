@@ -46,12 +46,12 @@ func TestCaseDistinctLinuxWorkspacesKeepTheirOwnEditorAndHistory(t *testing.T) {
 	upper := &workspaceFile{Path: "README.md", Editor: &editor.State{Buffer: editor.NewBuffer("upper")}}
 	lower := &workspaceFile{Path: "README.md", Editor: &editor.State{Buffer: editor.NewBuffer("lower")}}
 	a.activateWorkspaceTab(0)
-	a.installWorkspaceFile(first, upper, nil, 0, nil)
+	a.installWorkspaceFile(editorScope{root: first}, upper, nil, 0, nil)
 	a.activateWorkspaceTab(1)
 	if a.activeFile() != nil {
 		t.Fatal("the second workspace inherited the first workspace's editor")
 	}
-	a.installWorkspaceFile(second, lower, nil, 0, nil)
+	a.installWorkspaceFile(editorScope{root: second}, lower, nil, 0, nil)
 	if a.activeFile() != lower {
 		t.Fatal("the second workspace did not show its own document")
 	}

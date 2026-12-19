@@ -49,9 +49,6 @@ func (a *desktop) selectFileTree(root string) {
 		return
 	}
 	a.rememberFileTree()
-	// Resetting an active search clears fileRoot, so retire that workspace's
-	// Office reads and parsed documents while we still know their owner.
-	a.dropWorkspaceOfficePreviews(a.fileRoot)
 	a.resetFileExplorer()
 	a.hideFilePreview()
 	state := a.workspaceTrees[key]
@@ -60,9 +57,6 @@ func (a *desktop) selectFileTree(root string) {
 		state = &explorerTreeState{children: map[string][]backend.FileEntry{}, scroll: ui.NewScrollState()}
 	}
 	a.fileRoot = key
-	if a.explorer {
-		a.retainDocumentPreviews(root)
-	}
 	a.files, a.fileChildren, a.fileScroll = state.files, state.children, state.scroll
 	a.resetFileOutline()
 	for _, path := range state.open {
@@ -73,8 +67,6 @@ func (a *desktop) selectFileTree(root string) {
 
 func (a *desktop) releaseWorkspaceFileTree(root string) {
 	key := workspaceKey(root)
-	// The last tab may retain modified text buffers, but not Office snapshots.
-	a.dropWorkspaceOfficePreviews(root)
 	delete(a.workspaceTrees, key)
 	if a.fileRoot != key {
 		return

@@ -57,8 +57,8 @@ func TestMarkdownPreviewFindIsolatedAcrossFileTabs(t *testing.T) {
 	padding := strings.Repeat("Spacer line.\n\n", 65)
 	first := &workspaceFile{Path: "first.md", Editor: &editor.State{Buffer: editor.NewBuffer("# First\n\nOne needle.\n\n" + padding + "Second needle.\n\n" + padding)}}
 	second := &workspaceFile{Path: "second.md", Editor: &editor.State{Buffer: editor.NewBuffer("# Second\n\nHaystack alpha.\n\nHaystack bravo.\n\nHaystack charlie.")}}
-	a.installWorkspaceFile(root, first, nil, 0, nil)
-	a.installWorkspaceFile(root, second, nil, 0, nil)
+	a.installWorkspaceFile(editorScope{root: root}, first, nil, 0, nil)
+	a.installWorkspaceFile(editorScope{root: root}, second, nil, 0, nil)
 	tt := ui.NewTester(a.view, 1100, 650)
 	t.Cleanup(tt.Close)
 	selectTab := func(path string) {
@@ -85,7 +85,7 @@ func TestMarkdownPreviewFindIsolatedAcrossFileTabs(t *testing.T) {
 	tt.Advance(time.Second)
 	wantText("2/2")
 	spot, found := tt.Find("Second needle.")
-	if !found || spot.Y < 0 || spot.Y+spot.H > 650 || a.fileMarkdownFind(root, 0, first).scroll.Y() <= 0 {
+	if !found || spot.Y < 0 || spot.Y+spot.H > 650 || a.fileMarkdownFind(editorScope{root: root}, 0, first).scroll.Y() <= 0 {
 		t.Fatalf("matched paragraph did not scroll into view: %+v, found=%t", spot, found)
 	}
 
@@ -101,8 +101,8 @@ func TestMarkdownPreviewFindIsolatedAcrossFileTabs(t *testing.T) {
 
 	selectTab(first.Path)
 	wantText("2/2")
-	firstFind := a.fileMarkdownFind(root, 0, first)
-	secondFind := a.fileMarkdownFind(root, 0, second)
+	firstFind := a.fileMarkdownFind(editorScope{root: root}, 0, first)
+	secondFind := a.fileMarkdownFind(editorScope{root: root}, 0, second)
 	if firstFind.query.Peek() != "needle" || secondFind.query.Peek() != "haystack" {
 		t.Fatal("tab switch changed a retained query")
 	}
@@ -128,15 +128,15 @@ func TestMarkdownPreviewFindSameFileInTwoPanes(t *testing.T) {
 	root := t.TempDir()
 	a := &desktop{ready: true, page: "chat", explorer: true, tabs: []*conversation{{ID: "preview", Workspace: root}}}
 	file := &workspaceFile{Path: "notes.md", Editor: &editor.State{Buffer: editor.NewBuffer("# note\n\n" + strings.Repeat("Spacer.\n\n", 100) + "Distant match.\n\n" + strings.Repeat("Spacer.\n\n", 100))}}
-	a.installWorkspaceFile(root, file, nil, 0, nil)
-	a.splitEditorGroup(root, splitRight)
-	right := a.editorGroupIndex(root)
+	a.installWorkspaceFile(editorScope{root: root}, file, nil, 0, nil)
+	a.splitEditorGroup(editorScope{root: root}, splitRight)
+	right := a.editorGroupIndex(editorScope{root: root})
 	if right == 0 {
 		t.Fatal("editor did not split")
 	}
-	a.selectEditorDocument(root, file.Path, right, true)
-	leftFind := a.fileMarkdownFind(root, 0, file)
-	rightFind := a.fileMarkdownFind(root, right, file)
+	a.selectEditorDocument(editorScope{root: root}, file.Path, right, true)
+	leftFind := a.fileMarkdownFind(editorScope{root: root}, 0, file)
+	rightFind := a.fileMarkdownFind(editorScope{root: root}, right, file)
 	tt := ui.NewTester(a.view, 1100, 650)
 	t.Cleanup(tt.Close)
 	tt.Key(ui.Cmd, ui.KeyF)
@@ -147,8 +147,8 @@ func TestMarkdownPreviewFindSameFileInTwoPanes(t *testing.T) {
 		t.Fatalf("two copies shared search or scroll: left %v/%v, right %v/%v",
 			leftFind.query.Peek(), leftFind.scroll.Y(), rightFind.query.Peek(), rightFind.scroll.Y())
 	}
-	a.closeEditorTab(root, file.Path, 0)
-	if a.editorDocument(root, file.Path) != file || a.fileMarkdownFind(root, right, file) != rightFind {
+	a.closeEditorTab(editorScope{root: root}, file.Path, 0)
+	if a.editorDocument(editorScope{root: root}, file.Path) != file || a.fileMarkdownFind(editorScope{root: root}, right, file) != rightFind {
 		t.Fatal("closing one copy removed another pane's search")
 	}
 }

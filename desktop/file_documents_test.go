@@ -21,7 +21,7 @@ func TestClosingDocumentPreviewReleasesDocument(t *testing.T) {
 	root := t.TempDir()
 	file := &workspaceFile{Path: "report.docx", PreviewHTML: "<p>正文</p>"}
 	a := &desktop{prefs: defaultPrefs(), tabs: []*conversation{{Workspace: root}}, workspaceFiles: map[string]*workspaceFile{workspaceKey(root): file}}
-	a.releaseWorkspaceFile(root)
+	a.releaseWorkspaceFile(editorScope{root: root})
 	if a.activeFile() != nil || file.PreviewPath != "" || file.PreviewHTML != "" {
 		t.Fatal("closing preview retained document data")
 	}
@@ -45,7 +45,7 @@ func TestMissingFileLoadPreservesCurrentEditorAndPreview(t *testing.T) {
 				if err == nil {
 					t.Fatal("test target unexpectedly exists")
 				}
-				a.handleFileLoadError(root, path, workspaceFileKindForPath(path), fmt.Errorf("load: %w", err), 0, a.filesF.InfoGeneration, nil)
+				a.handleFileLoadError(editorScope{root: root}, path, workspaceFileKindForPath(path), fmt.Errorf("load: %w", err), 0, a.filesF.InfoGeneration, nil)
 				if a.activeFile() != old || !retain && len(a.workspaceFiles) != 0 {
 					t.Fatal("missing file replaced the current editor or created an empty one")
 				}
@@ -75,7 +75,7 @@ func TestBinaryFallbackFollowsPropertiesOwner(t *testing.T) {
 	for _, action := range []string{"current", "switch", "newer", "dismissed"} {
 		t.Run(action, func(t *testing.T) {
 			a := &desktop{core: core, explorer: true, page: "chat", tabs: []*conversation{{Workspace: first}, {Workspace: second}}}
-			load, _ := a.beginEditorFileLoad(first, name)
+			load, _ := a.beginEditorFileLoad(editorScope{root: first}, name)
 			generation := a.filesF.InfoGeneration
 			defer a.closeFileInfo()
 			switch action {
@@ -91,7 +91,7 @@ func TestBinaryFallbackFollowsPropertiesOwner(t *testing.T) {
 			if !a.finishEditorFileLoad(load) {
 				t.Fatal("an independent document read was canceled")
 			}
-			a.handleFileLoadError(first, name, workspaceFileText, err, 0, generation, nil)
+			a.handleFileLoadError(editorScope{root: first}, name, workspaceFileText, err, 0, generation, nil)
 			wantOpen := action == "current" || action == "newer"
 			if a.filesF.InfoOpen.Peek() != wantOpen || (action == "current") != (a.filesF.InfoPath == name) {
 				t.Fatalf("unexpected fallback: path=%q open=%v", a.filesF.InfoPath, a.filesF.InfoOpen.Peek())
@@ -107,7 +107,7 @@ func TestMediaLoadFailureOnlyClearsPendingAutoplay(t *testing.T) {
 			key := workspaceKey(root)
 			state := &workspaceMediaState{playing: newViewValue(true), autoplay: autoplay}
 			a := &desktop{mediaPlayback: map[string]*workspaceMediaState{key: state}}
-			a.handleFileLoadError(root, "missing.mp4", workspaceFileKindForPath("missing.mp4"), os.ErrNotExist, 0, a.filesF.InfoGeneration, nil)
+			a.handleFileLoadError(editorScope{root: root}, "missing.mp4", workspaceFileKindForPath("missing.mp4"), os.ErrNotExist, 0, a.filesF.InfoGeneration, nil)
 			if autoplay && (state.playing.Peek() || state.autoplay) {
 				t.Fatal("failed playlist transition retained its automatic playback intent")
 			}
@@ -133,11 +133,11 @@ func TestClosingInactiveMediaPreviewClearsPlaybackIntent(t *testing.T) {
 		PreviewGroup: 0, PreviewFile: video.Path, PreviewGroupSet: true,
 	}
 	a := &desktop{
-		tabs:                       []*conversation{{Workspace: root}},
-		workspaceFiles:             map[string]*workspaceFile{key: text},
-		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{key: {editorDocumentKey(video.Path): video, editorDocumentKey(text.Path): text}},
-		editorStates:               map[string]*workspaceEditorState{key: state},
-		mediaPlayback:              map[string]*workspaceMediaState{key: {playing: newViewValue(true), autoplay: true}},
+		tabs:                 []*conversation{{Workspace: root}},
+		workspaceFiles:       map[string]*workspaceFile{key: text},
+		editorDocumentsByTab: map[string]map[string]*workspaceFile{key: {editorDocumentKey(video.Path): video, editorDocumentKey(text.Path): text}},
+		editorStates:         map[string]*workspaceEditorState{key: state},
+		mediaPlayback:        map[string]*workspaceMediaState{key: {playing: newViewValue(true), autoplay: true}},
 	}
 	preview := &fakeWorkspacePreview{}
 	previewKey := workspacePreviewTestKey(root, video.Path)
@@ -147,7 +147,7 @@ func TestClosingInactiveMediaPreviewClearsPlaybackIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a.releaseWorkspaceDocument(root, video)
+	a.releaseWorkspaceDocument(editorScope{root: root}, video)
 	if _, ok := a.mediaPlayback[key]; ok || preview.destroys != 1 {
 		t.Fatal("closing the inactive media owner retained playback state or its preview")
 	}
@@ -168,11 +168,11 @@ func TestClosingInactiveImageDoesNotReleaseOtherPreview(t *testing.T) {
 		PreviewGroup: 0, PreviewFile: current.Path, PreviewGroupSet: true,
 	}
 	a := &desktop{
-		tabs:                       []*conversation{{Workspace: root}},
-		workspaceFiles:             map[string]*workspaceFile{key: other},
-		editorDocumentsByWorkspace: map[string]map[string]*workspaceFile{key: {editorDocumentKey(current.Path): current, editorDocumentKey(other.Path): other}},
-		editorStates:               map[string]*workspaceEditorState{key: state},
-		mediaPlayback:              map[string]*workspaceMediaState{key: {playing: newViewValue(true)}},
+		tabs:                 []*conversation{{Workspace: root}},
+		workspaceFiles:       map[string]*workspaceFile{key: other},
+		editorDocumentsByTab: map[string]map[string]*workspaceFile{key: {editorDocumentKey(current.Path): current, editorDocumentKey(other.Path): other}},
+		editorStates:         map[string]*workspaceEditorState{key: state},
+		mediaPlayback:        map[string]*workspaceMediaState{key: {playing: newViewValue(true)}},
 	}
 	preview := &fakeWorkspacePreview{body: "current image"}
 	previewKey := workspacePreviewTestKey(root, current.Path)
@@ -182,7 +182,7 @@ func TestClosingInactiveImageDoesNotReleaseOtherPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a.releaseWorkspaceDocument(root, other)
+	a.releaseWorkspaceDocument(editorScope{root: root}, other)
 	if a.workspacePreview.mountedFor(previewKey) != preview || preview.destroys != 0 || a.mediaPlayback[key] == nil || !a.mediaPlayback[key].playing.Peek() {
 		t.Fatal("closing a non-owner image released the active preview or playback state")
 	}
@@ -195,7 +195,7 @@ func TestClosingActiveFileClearsPlaybackIntent(t *testing.T) {
 	a.media.mode = mediaModeRandom
 	a.workspaceMedia().playing.Set(true)
 	a.workspaceMedia().autoplay = true
-	a.releaseWorkspaceFile(root)
+	a.releaseWorkspaceFile(editorScope{root: root})
 	if len(a.mediaPlayback) != 0 || a.media.mode != mediaModeRandom {
 		t.Fatal("closing a file retained play intent or erased the app's mode selection")
 	}
@@ -205,7 +205,7 @@ func TestClosingWorkspaceCancelsPendingPreviewAndProperties(t *testing.T) {
 	root := t.TempDir()
 	a := &desktop{}
 	ctx, _ := a.workspacePreview.beginLoad(root, "pending.txt")
-	a.releaseWorkspaceFile(root)
+	a.releaseWorkspaceFile(editorScope{root: root})
 	if ctx.Err() == nil || a.workspacePreview.pending != nil {
 		t.Fatal("pending preview can reappear after closing workspace")
 	}

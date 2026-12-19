@@ -260,13 +260,13 @@ func firstRune(s string) rune {
 	return r
 }
 
-func (a *desktop) configureEditorAssist(root string, file *workspaceFile) {
+func (a *desktop) configureEditorAssist(scope editorScope, file *workspaceFile) {
 	if file == nil || file.Editor == nil || file.Editor.Buffer == nil {
 		return
 	}
 	st := file.Editor
 	st.OnCompletion = func(req editor.CompletionRequest) {
-		if !a.workspaceFileCurrent(root, file) {
+		if !a.workspaceFileCurrent(scope, file) {
 			return
 		}
 		snapshot := st.Buffer.Snapshot()
@@ -301,7 +301,7 @@ func (a *desktop) configureEditorAssist(root string, file *workspaceFile) {
 		st.ShowCompletions(req.Offset-len(req.Prefix), completions)
 	}
 	st.OnHover = func(req editor.HoverRequest) {
-		if !a.workspaceFileCurrent(root, file) {
+		if !a.workspaceFileCurrent(scope, file) {
 			return
 		}
 		snapshot := st.Buffer.Snapshot()
@@ -330,7 +330,7 @@ func (a *desktop) configureEditorAssist(root string, file *workspaceFile) {
 		st.ShowHover(start, end, text, nil)
 	}
 	st.OnDefinition = func(offset int) {
-		if !a.workspaceFileCurrent(root, file) || !strings.EqualFold(filepath.Ext(file.Path), ".go") {
+		if !a.workspaceFileCurrent(scope, file) || !strings.EqualFold(filepath.Ext(file.Path), ".go") {
 			return
 		}
 		snapshot := st.Buffer.Snapshot()
@@ -409,18 +409,18 @@ func (a *desktop) editorAssistForSnapshot(file *workspaceFile, snapshot editor.S
 	return index
 }
 
-func (a *desktop) workspaceFileCurrent(root string, file *workspaceFile) bool {
+func (a *desktop) workspaceFileCurrent(scope editorScope, file *workspaceFile) bool {
 	if a.closing || file == nil {
 		return false
 	}
-	if docs := a.editorDocumentsByWorkspace[workspaceKey(root)]; docs != nil {
+	if docs := a.editorDocumentsByTab[scope.key()]; docs != nil {
 		return docs[editorDocumentKey(file.Path)] == file
 	}
-	return a.workspaceFiles[workspaceKey(root)] == file
+	return a.workspaceFiles[scope.key()] == file
 }
 
-func (a *desktop) installEditorAssist(root string, file *workspaceFile, buffer *editor.Buffer, index *editorAssistIndex) {
-	if index == nil || buffer == nil || !a.workspaceFileCurrent(root, file) || file.Editor == nil || file.Editor.Buffer != buffer {
+func (a *desktop) installEditorAssist(scope editorScope, file *workspaceFile, buffer *editor.Buffer, index *editorAssistIndex) {
+	if index == nil || buffer == nil || !a.workspaceFileCurrent(scope, file) || file.Editor == nil || file.Editor.Buffer != buffer {
 		return
 	}
 	// Completion can use the original index after edits, as it did before;
@@ -434,8 +434,12 @@ func (a *desktop) installEditorAssist(root string, file *workspaceFile, buffer *
 // installWorkspaceFile publishes a completed read after its version was checked.
 // Refresh replaces the document, not the selection: the user may have moved
 // to another tab or pane while the read was running.
-func (a *desktop) installWorkspaceFile(root string, file, expected *workspaceFile, group int, intent *editorOpenIntent) {
-	docs := a.editorDocuments(root)
+func (a *desktop) installWorkspaceFile(scope editorScope, file, expected *workspaceFile, group int, intent *editorOpenIntent) {
+	if !a.editorOpenPaneExists(scope, intent) {
+		releaseWorkspaceFileValue(file)
+		return
+	}
+	docs := a.editorDocuments(scope)
 	docs[editorDocumentKey(file.Path)] = file
 	if expected == nil {
 		// Only a new open applies the default. Selecting or refreshing an
@@ -443,44 +447,44 @@ func (a *desktop) installWorkspaceFile(root string, file, expected *workspaceFil
 		if intent.previewMarkupByDefault(workspaceFileKindForPath(file.Path)) {
 			file.MarkupPreview = true
 		}
-		a.openLoadedEditorDocument(root, file.Path, group, intent)
+		a.openLoadedEditorDocument(scope, file.Path, group, intent)
 		return
 	}
 
-	key := workspaceKey(root)
+	key := scope.key()
 	if a.workspaceFiles[key] == expected {
 		// editorDocuments seeds itself from this pointer. Replace it before
 		// releasing the previous editor, even if the path did not change.
 		a.workspaceFiles[key] = file
 	}
 	file.MarkupPreview = expected.MarkupPreview
-	previewKey := workspaceFilePreviewKeyFor(root, file)
+	previewKey := workspaceFilePreviewKeyFor(scope, file)
 	if pending := a.workspacePreview.scheduled; pending != nil && pending.key == previewKey {
 		a.workspacePreview.cancelScheduled()
 	}
 	if a.workspacePreview.mountedFor(previewKey) != nil {
-		a.workspacePreview.suspendMounted(root, file.Path)
+		a.workspacePreview.suspendMounted(scope.key(), file.Path)
 	}
 
-	state := a.editorState(root)
+	state := a.editorState(scope)
 	if expected.loadFailed && fileNeedsWebView(file) && a.activeFile() == file {
-		a.prepareWorkspacePreviewSelection(root, file, state.ActiveGroup)
+		a.prepareWorkspacePreviewSelection(scope, file, state.ActiveGroup)
 		a.touchUI("active-file")
 	}
 	releaseWorkspaceFileValue(expected)
 	for id, pane := range state.Groups {
 		if editorGroupContainsDocument(pane, file.Path) {
-			a.touchUI(editorGroupRegion(root, id))
+			a.touchUI(editorGroupRegion(scope, id))
 		}
 	}
 }
 
-func (a *desktop) releaseWorkspaceDocument(root string, file *workspaceFile) {
+func (a *desktop) releaseWorkspaceDocument(scope editorScope, file *workspaceFile) {
 	if file == nil {
 		return
 	}
-	key := workspaceKey(root)
-	a.cancelEditorFileLoad(root, file.Path)
+	key := scope.key()
+	a.cancelEditorFileLoad(scope, file.Path)
 	previewKey := key + "\x00" + normalizeExplorerPath(file.Path)
 	state := a.editorStates[key]
 	previewOwner := state != nil && state.PreviewGroupSet && editorDocumentKey(state.PreviewFile) == editorDocumentKey(file.Path)
@@ -489,10 +493,10 @@ func (a *desktop) releaseWorkspaceDocument(root string, file *workspaceFile) {
 	if workspaceFileKindForPath(file.Path).hasMediaPlayer() && (previewReleased || mediaOwnerReleased) {
 		delete(a.mediaPlayback, key)
 	}
-	if docs := a.editorDocumentsByWorkspace[key]; docs != nil {
+	if docs := a.editorDocumentsByTab[key]; docs != nil {
 		delete(docs, editorDocumentKey(file.Path))
 		if len(docs) == 0 {
-			delete(a.editorDocumentsByWorkspace, key)
+			delete(a.editorDocumentsByTab, key)
 		}
 	}
 	if a.workspaceFiles[key] == file {
@@ -500,7 +504,7 @@ func (a *desktop) releaseWorkspaceDocument(root string, file *workspaceFile) {
 		if state := a.editorStates[key]; state != nil {
 			for _, groupID := range layoutGroupIDs(state.Layout) {
 				if group := state.Groups[groupID]; group != nil {
-					if next := a.editorDocument(root, group.Active); next != nil {
+					if next := a.editorDocument(scope, group.Active); next != nil {
 						a.workspaceFiles[key] = next
 						break
 					}
@@ -525,26 +529,24 @@ func (a *desktop) releaseWorkspaceDocument(root string, file *workspaceFile) {
 				}
 			}
 		}
-		a.reconcileWorkspacePreviewGroup(root)
+		a.reconcileWorkspacePreviewGroup(scope)
 	}
 	releaseWorkspaceFileValue(file)
 }
 
-func (a *desktop) releaseWorkspaceFile(root string) {
-	key := workspaceKey(root)
-	a.cancelEditorFileLoads(root)
+func (a *desktop) releaseWorkspaceFile(scope editorScope) {
+	key := scope.key()
+	a.cancelEditorFileLoads(scope)
 	a.workspacePreview.releaseWorkspace(key)
 	delete(a.mediaPlayback, key)
-	for _, file := range a.allWorkspaceFiles() {
-		if a.editorDocumentsByWorkspace[key] != nil && a.editorDocumentsByWorkspace[key][editorDocumentKey(file.Path)] == file || a.workspaceFiles[key] == file {
-			releaseWorkspaceFileValue(file)
-		}
+	for _, file := range a.editorDocuments(scope) {
+		releaseWorkspaceFileValue(file)
 	}
 	delete(a.workspaceFiles, key)
-	delete(a.editorDocumentsByWorkspace, key)
+	delete(a.editorDocumentsByTab, key)
 	if state := a.editorStates[key]; state != nil {
 		for group := range state.Groups {
-			a.dropEditorGroupRegion(root, group)
+			a.dropEditorGroupRegion(scope, group)
 		}
 	}
 	delete(a.editorStates, key)
@@ -575,13 +577,13 @@ func releaseWorkspaceFileValue(file *workspaceFile) {
 }
 
 func (a *desktop) releaseWorkspaceFiles() {
-	a.cancelEditorFileLoads("")
+	a.cancelEditorFileLoads(editorScope{})
 	a.releaseAllFilePreviews()
 	a.closeFileInfo()
 	for _, file := range a.allWorkspaceFiles() {
 		releaseWorkspaceFileValue(file)
 	}
 	a.workspaceFiles = nil
-	a.editorDocumentsByWorkspace = nil
+	a.editorDocumentsByTab = nil
 	a.editorStates = nil
 }

@@ -115,7 +115,7 @@ func (a *desktop) forgetSessions(ids []string) {
 			next := a.freshConversation(t.Workspace)
 			next.Model, next.Reasoning = t.Model, t.Reasoning
 			next.ModelRef = modelIdentityCopy(t.ModelRef)
-			a.tabs[i] = next
+			a.replaceWorkspaceTabSession(i, next)
 		}
 	}
 	a.setSessionIndex(slices.DeleteFunc(slices.Clone(a.sessions), func(entry backend.SessionIndexEntry) bool { return removed[entry.ID] }))

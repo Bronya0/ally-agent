@@ -219,7 +219,7 @@ func TestContextCompactionMethodUpdatesSettingsDraft(t *testing.T) {
 func TestMountedEditorSaveTracksEditsAndFailedSave(t *testing.T) {
 	a := &desktop{prefs: defaultPrefs()}
 	file := &workspaceFile{Path: "fixture.go", Editor: &editor.State{Buffer: editor.NewBuffer("initial"), Label: "fixture editor"}}
-	tt := ui.NewTester(func() { a.fileEditor(file, "", 0) }, 800, 400)
+	tt := ui.NewTester(func() { a.fileEditor(file, editorScope{}, 0) }, 800, 400)
 	t.Cleanup(tt.Close)
 	tt.Frame()
 	assertActionDisabled(t, tt, "保存", true)

@@ -9,12 +9,12 @@ func clearOfficePreview(file *workspaceFile) {
 	}
 }
 
-func (a *desktop) dropWorkspaceOfficePreviews(root string) {
-	if root == "" {
+func (a *desktop) dropWorkspaceOfficePreviews(scope editorScope) {
+	if scope == (editorScope{}) {
 		return
 	}
-	key := workspaceKey(root)
-	for _, file := range a.editorDocumentsByWorkspace[key] {
+	key := scope.key()
+	for _, file := range a.editorDocumentsByTab[key] {
 		clearOfficePreview(file)
 	}
 	for id, load := range a.editorFileLoads {

@@ -67,7 +67,7 @@ func TestExplorerHTMLOpensPreviewAndKeepsTheToolbarInSync(t *testing.T) {
 
 			click(document)
 			file := active(document)
-			if editorShown(file) || !a.workspacePreviewFileAllowed(root, file, 0) || !tt.HasExactText(editLabel) || tt.HasExactText(previewLabel) {
+			if editorShown(file) || !a.workspacePreviewFileAllowed(editorScope{root: root}, file, 0) || !tt.HasExactText(editLabel) || tt.HasExactText(previewLabel) {
 				t.Fatal("HTML tree open did not select preview mode and its Edit Source action")
 			}
 			html, err := workspaceFilePreviewHTML(file)

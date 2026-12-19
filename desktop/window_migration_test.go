@@ -63,17 +63,17 @@ func TestRefreshingAndClosingMarkdownKeepsTheCurrentEditor(t *testing.T) {
 		}
 		// The file read is in flight; presses reach the real toolbar while
 		// the completion is held here so there is no test-time I/O race.
-		request, ctx := a.beginEditorFileLoad(root, file.Path)
+		request, ctx := a.beginEditorFileLoad(editorScope{root: root}, file.Path)
 		click("刷新")
 		click("刷新")
 		if ctx.Err() != nil || !a.finishEditorFileLoad(request) {
 			t.Fatal("repeated refresh interrupted the pending read")
 		}
 		next := newFile("# Reloaded markdown")
-		a.installWorkspaceFile(root, next, file, 0, nil)
-		a.refreshWorkspaceFile(root, file, 0) // a late action from the replaced toolbar
+		a.installWorkspaceFile(editorScope{root: root}, next, file, 0, nil)
+		a.refreshWorkspaceFile(editorScope{root: root}, file, 0) // a late action from the replaced toolbar
 		tt.Frame()
-		if a.activeFile() != next || next.MarkupPreview != preview || !a.workspaceFileCurrent(root, next) {
+		if a.activeFile() != next || next.MarkupPreview != preview || !a.workspaceFileCurrent(editorScope{root: root}, next) {
 			t.Fatal("refresh lost the current file or changed its mode")
 		}
 		file = next
@@ -94,16 +94,16 @@ func TestRefreshingHiddenEditorPreservesSelectionAndMode(t *testing.T) {
 	root, a, state := previewPaneFixture(t, old, markdownPaneFile("right.md", "RIGHT"))
 	a.tabs = []*conversation{{Workspace: root}}
 	other := markdownPaneFile("new.md", "OTHER")
-	a.editorDocuments(root)[editorDocumentKey(other.Path)] = other
-	a.selectEditorDocument(root, other.Path, 0, true)
+	a.editorDocuments(editorScope{root: root})[editorDocumentKey(other.Path)] = other
+	a.selectEditorDocument(editorScope{root: root}, other.Path, 0, true)
 
 	next := markdownPaneFile(old.Path, "RELOADED")
 	next.MarkupPreview = false
-	a.installWorkspaceFile(root, next, old, 0, nil)
+	a.installWorkspaceFile(editorScope{root: root}, next, old, 0, nil)
 	if a.activeFile() != other || state.Groups[0].Active != other.Path || !next.MarkupPreview {
 		t.Fatal("a background refresh changed selection or lost the old tab's preview mode")
 	}
-	a.selectEditorDocument(root, old.Path, 0, false)
+	a.selectEditorDocument(editorScope{root: root}, old.Path, 0, false)
 	if a.activeFile() != next || old.Editor != nil {
 		t.Fatal("reselecting a refreshed tab retained the released editor")
 	}
@@ -112,17 +112,17 @@ func TestRefreshingHiddenEditorPreservesSelectionAndMode(t *testing.T) {
 func TestRetryUnreadableHTMLRequiresSourceBeforeEditing(t *testing.T) {
 	root := t.TempDir()
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), explorer: true, tabs: []*conversation{{Workspace: root}}}
-	a.handleFileLoadError(root, "broken.html", workspaceFileHTML, errors.New("failed read"), 0, a.filesF.InfoGeneration, nil)
+	a.handleFileLoadError(editorScope{root: root}, "broken.html", workspaceFileHTML, errors.New("failed read"), 0, a.filesF.InfoGeneration, nil)
 	failed := a.activeFile()
 	if failed == nil || editorShown(failed) || !failed.loadFailed {
 		t.Fatal("source read error exposed an empty, editable file")
 	}
 	tt := ui.NewTester(func() {
 		ui.Current().SetTheme(a.theme())
-		a.editorLayoutView(root, a.editorState(root).Layout)
+		a.editorLayoutView(editorScope{root: root}, a.editorState(editorScope{root: root}).Layout)
 	}, 900, 500)
 	t.Cleanup(tt.Close)
-	pending, ctx := a.beginEditorFileLoad(root, failed.Path)
+	pending, ctx := a.beginEditorFileLoad(editorScope{root: root}, failed.Path)
 	if err := tt.Click(locales.Text("重试预览")); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestRetryUnreadableHTMLRequiresSourceBeforeEditing(t *testing.T) {
 		t.Fatal("retry while reading replaced the error with an empty preview")
 	}
 	next := &workspaceFile{Path: failed.Path, Editor: &editor.State{Buffer: editor.NewBuffer("<p>OK</p>")}}
-	a.installWorkspaceFile(root, next, failed, 0, nil)
+	a.installWorkspaceFile(editorScope{root: root}, next, failed, 0, nil)
 	tt.Frame()
 	if a.activeFile() != next || !editorShown(next) || tt.HasText("failed read") {
 		t.Fatal("successful retry did not restore the editor")
@@ -175,7 +175,7 @@ func TestSavedEditorRejectsOlderConfirmedRefresh(t *testing.T) {
 	root := t.TempDir()
 	file := &workspaceFile{Path: "notes.txt", Editor: &editor.State{Buffer: editor.NewBuffer("old"), Label: "notes editor"}}
 	a := &desktop{prefs: defaultPrefs(), workspaceFiles: map[string]*workspaceFile{workspaceKey(root): file}}
-	tt := ui.NewTester(func() { a.fileEditor(file, root, 0) }, 800, 400)
+	tt := ui.NewTester(func() { a.fileEditor(file, editorScope{root: root}, 0) }, 800, 400)
 	t.Cleanup(tt.Close)
 	if err := tt.Click("notes editor"); err != nil {
 		t.Fatal(err)
@@ -185,16 +185,16 @@ func TestSavedEditorRejectsOlderConfirmedRefresh(t *testing.T) {
 	assertActionDisabled(t, tt, "保存", false)
 	// The user confirmed refresh, then saved before the older read returned.
 	version := file.Editor.Buffer.Version()
-	if !a.workspaceFileLoadStillCurrent(root, file.Path, file, version, true) {
+	if !a.workspaceFileLoadStillCurrent(editorScope{root: root}, file.Path, file, version, true) {
 		t.Fatal("confirmed reload of an unchanged dirty buffer was rejected")
 	}
 	a.setWorkspaceFileSaving(file, true)
 	file.Editor.Buffer.MarkSaved()
 	a.setWorkspaceFileSaving(file, false)
-	if a.workspaceFileLoadStillCurrent(root, file.Path, file, version, true) {
+	if a.workspaceFileLoadStillCurrent(editorScope{root: root}, file.Path, file, version, true) {
 		t.Fatal("a stale refresh can replace the saved editor with pre-save text")
 	}
-	if !a.workspaceFileLoadStillCurrent(root, file.Path, file, version, false) {
+	if !a.workspaceFileLoadStillCurrent(editorScope{root: root}, file.Path, file, version, false) {
 		t.Fatal("a new refresh after saving should still work")
 	}
 }

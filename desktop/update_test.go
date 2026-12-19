@@ -108,7 +108,7 @@ func TestUpdatePreflightDoesNotProceedWhileFileIsSaving(t *testing.T) {
 			a := &desktop{workspaceFiles: map[string]*workspaceFile{"root": file}}
 			if inactive {
 				a.workspaceFiles["root"] = &workspaceFile{Path: "active.txt"}
-				a.editorDocumentsByWorkspace = map[string]map[string]*workspaceFile{"root": {file.Path: file}}
+				a.editorDocumentsByTab = map[string]map[string]*workspaceFile{"root": {file.Path: file}}
 			}
 			proceeded, cancelled := false, false
 			a.prepareWindowClose(func() { proceeded = true }, func() { cancelled = true })

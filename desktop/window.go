@@ -177,13 +177,13 @@ func (a *desktop) pageScroller(pane pagePane) ui.Element {
 }
 
 // chatPage hosts the conversation, optional explorer tree and one or more editor groups.
-func (a *desktop) editorLayoutView(root string, node *editorLayoutNode) {
+func (a *desktop) editorLayoutView(scope editorScope, node *editorLayoutNode) {
 	if node == nil {
 		return
 	}
-	state := a.editorStates[workspaceKey(root)]
+	state := a.editorStates[scope.key()]
 	if state == nil {
-		a.editorLayoutNodeView(root, node)
+		a.editorLayoutNodeView(scope, node)
 		return
 	}
 	// One registration for the whole area: a chord belongs to the window, and the
@@ -192,14 +192,14 @@ func (a *desktop) editorLayoutView(root string, node *editorLayoutNode) {
 	if state.PaneDragRevision == nil {
 		state.PaneDragRevision = ui.NewSignal(uint64(0))
 	}
-	layoutView := ui.Column().Key("editor-layout-root-"+workspaceKey(root)).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	layoutView := ui.Column().Key("editor-layout-root-"+scope.key()).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
 	ui.Watch(state.PaneDragRevision.Get, func(_, _ uint64) { layoutView.Repaint() })
 	if state.GroupBounds == nil {
 		state.GroupBounds = map[int]func() ui.Rect{}
 	} else {
 		clear(state.GroupBounds)
 	}
-	layoutView.Children(func() { a.editorLayoutNodeView(root, node) })
+	layoutView.Children(func() { a.editorLayoutNodeView(scope, node) })
 	state.LayoutBounds = layoutView.Bounds
 	if state.PaneDrag.Active {
 		a.resolveEditorPaneDrag(state)
@@ -227,17 +227,17 @@ func (a *desktop) editorLayoutView(root string, node *editorLayoutNode) {
 	})
 }
 
-func (a *desktop) editorLayoutNodeView(root string, node *editorLayoutNode) {
+func (a *desktop) editorLayoutNodeView(scope editorScope, node *editorLayoutNode) {
 	if node == nil {
 		return
 	}
 	if node.leaf() {
-		a.editorGroupView(root, node.Group)
+		a.editorGroupView(scope, node.Group)
 		return
 	}
-	key := fmt.Sprintf("editor-layout-%s-%d", workspaceKey(root), node.ID)
-	first := func() { a.editorLayoutNodeView(root, node.First) }
-	second := func() { a.editorLayoutNodeView(root, node.Second) }
+	key := fmt.Sprintf("editor-layout-%s-%d", scope.key(), node.ID)
+	first := func() { a.editorLayoutNodeView(scope, node.First) }
+	second := func() { a.editorLayoutNodeView(scope, node.Second) }
 	size, commit := uikit.Bind(&node.SplitSize)
 	vertical := node.Direction == splitDown || node.Direction == splitUp
 	if vertical {
@@ -259,7 +259,7 @@ func (a *desktop) chatPage(width float32) {
 	if a.prefs.TreeWidth < 150 || a.prefs.TreeWidth > 600 {
 		a.prefs.TreeWidth = 270
 	}
-	root := t.Workspace
+	scope := editorScopeForTab(t)
 	// Split sizes its first pane. RTL places the explorer on the right; restore
 	// normal direction in the content pane before splitting chat and editors.
 	ui.Column().Key("explorer-layout").Direction(ui.RightToLeft).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
@@ -270,19 +270,19 @@ func (a *desktop) chatPage(width float32) {
 				a.fileInfoDialog()
 			})
 		}, func() {
-			ui.Column().Key("chat-editor-area").Direction(ui.LeftToRight).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+			ui.Column().Key("chat-editor-area-"+scope.key()).Direction(ui.LeftToRight).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
 				// The shell decides whether chat or editors show; the editor area
 				// rebuilds on its own when only the selected document changes, so a
 				// click inside an editor never rebuilds the transcript.
 				a.viewRegion("editor-layout", func() {
-					if !a.hasEditorFiles(root) {
+					if !a.hasEditorFiles(scope) {
 						chat()
 						return
 					}
-					state := a.editorState(root)
+					state := a.editorState(scope)
 					editorArea := func() {
 						ui.Column().Key("editor-area").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-							a.viewRegion("active-file", func() { a.editorLayoutView(root, state.Layout) })
+							a.viewRegion("active-file", func() { a.editorLayoutView(scope, state.Layout) })
 						})
 					}
 					if state.ChatVisible {
@@ -316,7 +316,7 @@ func (a *desktop) chatColumn(width float32) {
 	}
 	chatView := ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind == ui.PointerPress && ev.Button == 0 {
-			a.activateChatContent(a.editorStates[workspaceKey(t.Workspace)], true)
+			a.activateChatContent(a.editorStates[editorScopeForTab(t).key()], true)
 		}
 	})
 	chatView.Children(func() {
@@ -337,6 +337,6 @@ func (a *desktop) chatColumn(width float32) {
 	// Keyboard navigation can move focus into the retained chat pane without
 	// a pointer press or a layout rebuild. Route Find and Escape there too.
 	ui.Watch(chatView.FocusWithin, func(focused, _ bool) {
-		a.activateChatContent(a.editorStates[workspaceKey(t.Workspace)], focused)
+		a.activateChatContent(a.editorStates[editorScopeForTab(t).key()], focused)
 	})
 }
