@@ -661,7 +661,9 @@ func (a *App) deleteSessionRecords(sessionID string) error {
 		return err
 	}
 	a.sessionIndexRevision++
-	for _, path := range []string{a.sessionSnapshotPath(sessionID), a.legacySessionSnapshotPath(sessionID)} {
+	// Keep the latest transcript if removing a retained legacy copy fails.
+	// It also continues to mask that legacy snapshot on subsequent opens.
+	for _, path := range []string{a.legacySessionSnapshotPath(sessionID), a.sessionSnapshotPath(sessionID)} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

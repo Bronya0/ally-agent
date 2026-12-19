@@ -59,12 +59,23 @@ func projectSessionSnapshotForStorage(snapshot SessionSnapshot, historyPayload j
 		snapshot.FirstPrompt = ""
 	}
 	rows := make([]map[string]any, len(snapshot.Messages))
+	beforeOpening := true
 	for i, row := range snapshot.Messages {
 		rows[i] = row
 		role, _ := row["role"].(string)
+		opening := beforeOpening && role == "user"
+		if role != "system" && role != "notice" || row["transcriptSummary"] == true {
+			beforeOpening = false
+		}
 		switch role {
 		case "user", "assistant":
 			text, _ := row["content"].(string)
+			// Keep just the bounded opening candidate readable in the snapshot
+			// prefix. Looking up a reference can require the entire transcript.
+			if opening && row["name"] != requestContextMessageName &&
+				len(text) <= 4*openingPromptRunes && eligibleOpeningText(strings.TrimSpace(text)) {
+				continue
+			}
 			if ref, found := refs[sessionSharedText{role, text}]; found && text != "" {
 				copy := maps.Clone(row)
 				delete(copy, "content")

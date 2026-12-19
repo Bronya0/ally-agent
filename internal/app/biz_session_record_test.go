@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ import (
 
 func TestCanonicalSessionLegacyReadAndLazyWrite(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
-	const id, prompt = "legacy-migration", "unique ordinary user message"
+	const id, prompt = "legacy-migration", "unique ordinary user message that exceeds the short opening candidate limit"
 	oldSnapshot := SessionSnapshot{
 		ID: id, Title: "legacy title", Draft: "draft",
 		Messages: []map[string]any{{"role": "user", "content": prompt}},
@@ -133,5 +134,32 @@ func TestCanonicalSessionSnapshotLimitIsIndependentOfHistoryRefs(t *testing.T) {
 		if err := record.setPresentationWithLimit(snapshot, cap); err == nil || record.Snapshot != nil {
 			t.Fatalf("oversized logical snapshot should be rejected before publishing; err=%v", err)
 		}
+	}
+}
+
+func TestDeleteMigratedSessionKeepsCanonicalWhenLegacyCannotBeRemoved(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	const id = "blocked-legacy-delete"
+	if err := a.SaveSession(SessionSnapshot{ID: id, Draft: "latest draft"}); err != nil {
+		t.Fatal(err)
+	}
+	path := a.sessionSnapshotPath(id)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := a.legacySessionSnapshotPath(id)
+	if err := os.MkdirAll(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, "occupied"), []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.deleteSessionRecords(id); err == nil {
+		t.Fatal("expected legacy cleanup to fail")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("failed cleanup changed canonical record: %v", err)
 	}
 }

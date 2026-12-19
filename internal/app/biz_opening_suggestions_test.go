@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	openai "github.com/sashabaranov/go-openai"
 )
 
 func saveOpeningFixture(t *testing.T, a *App, root, id string, created int64, rows ...map[string]any) {
@@ -154,5 +156,29 @@ func TestWorkspaceOpeningSuggestionsBoundedRead(t *testing.T) {
 	}
 	if got := a.WorkspaceOpeningSuggestions(t.Context(), root); len(got) != 0 {
 		t.Fatalf("read beyond the snapshot prefix: %q", got)
+	}
+}
+
+func TestWorkspaceOpeningSuggestionsFromLongUnifiedSessions(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	root := a.config.Workspace
+	const prompt = "review  changes"
+	for i, id := range []string{"long-unified-one", "long-unified-two"} {
+		// Both saved views exceed the suggestion read cap, although their first
+		// visible user row is short. Include a small system row as in old snapshots.
+		long := strings.Repeat(id+" ", openingSnapshotBytes/len(id)+1)
+		if err := a.saveHistory(id, []openai.ChatCompletionMessage{
+			{Role: "user", Content: prompt},
+			{Role: "assistant", Content: long},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		saveOpeningFixture(t, a, root, id, int64(i+1),
+			map[string]any{"role": "system", "content": "context"},
+			openingUser(prompt), map[string]any{"role": "assistant", "content": long},
+			openingUser(strings.Repeat("x", openingSnapshotBytes+1)))
+	}
+	if got := a.WorkspaceOpeningSuggestions(t.Context(), root); !slices.Equal(got, []string{prompt}) {
+		t.Fatalf("long canonical sessions lost the exact opening suggestion: %q", got)
 	}
 }

@@ -658,6 +658,21 @@ func TestEscapeCancelsRunWhenSearchClosed(t *testing.T) {
 	}
 }
 
+func TestEscapeOutsideChatDoesNotCancelHiddenConversation(t *testing.T) {
+	conv := &conversation{ID: "esc-hidden-chat", Workspace: t.TempDir(), Busy: true}
+	a := &desktop{ready: true, page: "settings", tabs: []*conversation{conv}}
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(a.theme())
+		c.DisableAnimations()
+		a.globalShortcuts()
+	}, 800, 400)
+	tester.Key(0, ui.KeyEscape)
+	if conv.CancelRequested {
+		t.Fatal("Escape in settings cancelled a hidden conversation")
+	}
+}
+
 func TestEscapeInEditorDoesNotCancelConversation(t *testing.T) {
 	conv := &conversation{ID: "esc-editor", Workspace: t.TempDir()}
 	conv.Busy = true

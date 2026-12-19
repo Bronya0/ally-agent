@@ -15,7 +15,7 @@ import (
 )
 
 func TestUnifiedProjectionPreservesRowsAndDeduplicatesVisibleText(t *testing.T) {
-	prompt := "Repeated question"
+	prompt := "Repeated question that exceeds the length of a short opening candidate"
 	prepared := buildAttachmentTextContext(prompt, []AttachmentInput{{Name: "example.txt", Type: "text/plain", Kind: "file"}})
 	history, err := json.Marshal([]openai.ChatCompletionMessage{
 		{Role: "user", Content: prompt},
@@ -56,7 +56,7 @@ func TestUnifiedSessionOneBodyAndNoRawToolOutput(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	a.modelHistoryCodec = nil
 	const id = "single-physical-session"
-	const user = "unique persisted question"
+	const user = "unique persisted question that exceeds the short opening candidate limit"
 	const assistant = "unique persisted answer"
 	const raw = "LOUD_RAW_TOOL_PAYLOAD"
 	history := []openai.ChatCompletionMessage{
