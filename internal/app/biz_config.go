@@ -239,9 +239,16 @@ func persistableConfig(cfg ConfigState) ConfigState {
 	cfg.ExtraRoots = nil
 	cfg.chatGPTManager = nil
 	cfg.DisabledTools = toolshared.SanitizeDisabledTools(cfg.DisabledTools)
+	cfg.SubagentDisabledTools = sanitizeSubagentDisabledTools(cfg.SubagentDisabledTools)
 	cfg.HiddenModes = sanitizeHiddenModes(cfg.HiddenModes)
 	cfg.DisabledPlugins = plugin.NormalizeIDList(cfg.DisabledPlugins)
 	return cfg
+}
+
+// Fixed-disabled names are never stored as a user choice; turning on a
+// tool in this list does not grant a fixed-disabled child capability.
+func sanitizeSubagentDisabledTools(names []string) []string {
+	return slices.DeleteFunc(toolshared.SanitizeDisabledTools(names), SubagentToolFixedDisabled)
 }
 
 // persistConfigFile 把一份配置写进磁盘：目录兜底 + 缩进序列化 + 原子写（临时文件 +
@@ -449,6 +456,9 @@ func mergeConfig(base, overlay ConfigState) ConfigState {
 	}
 	if overlay.DisabledTools != nil {
 		base.DisabledTools = toolshared.SanitizeDisabledTools(overlay.DisabledTools)
+	}
+	if overlay.SubagentDisabledTools != nil {
+		base.SubagentDisabledTools = sanitizeSubagentDisabledTools(overlay.SubagentDisabledTools)
 	}
 	if overlay.DisabledContext != nil {
 		base.DisabledContext = cloneStringSlice(overlay.DisabledContext)

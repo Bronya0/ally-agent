@@ -187,14 +187,16 @@ type App struct {
 	// rename 上位），两条导入并发跑时第二次会先 RemoveAll 掉第一次刚挪过去的备份、随后
 	// rename 失败滚进回滚分支——只有串行能把这一串变成原子的。持锁期间只调不会再拿
 	// pluginMu 的助手（它们内部拿 a.mu，顺序恒为 pluginMu → a.mu，不存在反向等待）。
-	pluginMu    sync.Mutex
-	runs        map[string]context.CancelFunc
-	runSessions map[string]string
+	pluginMu             sync.Mutex
+	runs                 map[string]context.CancelFunc
+	desktopRunInterrupts map[string]*desktopRunInterrupt
+	runSessions          map[string]string
 	// runInputs queues user messages injected into a live run (runID → buffered
 	// channel). runChat drains it at the top of every agent step so injected
 	// messages enter the model context only after the current tool batch
 	// completes, and they are persisted with the rest of the run history.
-	runInputs map[string]chan runInput
+	runInputs     map[string]chan runInput
+	delegateWakes map[string]chan struct{}
 	// compactingSessions holds the session IDs with a compaction LLM call in
 	// flight. Compaction is a session-scoped operation, so the composer run
 	// indicator and the /compact guard must be keyed per session instead of
@@ -285,10 +287,12 @@ type App struct {
 	sshWorkspaceAllowedMu sync.RWMutex
 	sshWorkspaceAllowed   map[string]map[string]bool // workspace -> node ID -> allowed
 
-	subRuns   map[string]*SubagentRun // subId → run
-	subRunsMu sync.Mutex
-	subSem    chan struct{} // concurrency limiter (cap 4)
-	fileOpsMu sync.Mutex    // serializes write ops (edit, create, delete) to prevent lost updates
+	subRuns        map[string]*SubagentRun // subId → run
+	subRunsMu      sync.Mutex
+	subagentIDs    subagentIDSequence
+	delegateWrites map[string]int // in-flight structured file writes, guarded by subRunsMu
+	subSem         chan struct{}  // concurrency limiter (cap 4)
+	fileOpsMu      sync.Mutex     // serializes write ops (edit, create, delete) to prevent lost updates
 
 	gitDiffMu     sync.Mutex
 	gitDiffCancel context.CancelFunc
@@ -405,6 +409,7 @@ func newAppState(dataDir string) *App {
 		runs:               map[string]context.CancelFunc{},
 		runSessions:        map[string]string{},
 		runInputs:          map[string]chan runInput{},
+		delegateWakes:      map[string]chan struct{}{},
 		compactingSessions: map[string]struct{}{},
 		compactingCancels:  map[string]context.CancelFunc{},
 		compactFailures:    map[string]int{},
@@ -574,8 +579,11 @@ type ConfigState struct {
 	// schemas injected for NEW sessions (the session prefix freezes a session's
 	// set at its first request, so existing sessions keep what they were
 	// frozen with); the list covers all built-ins, not individual MCP tools.
-	DisabledTools   []string `json:"disabledTools,omitempty"`
-	DisabledContext []string `json:"disabledContext,omitempty"`
+	DisabledTools []string `json:"disabledTools,omitempty"`
+	// The child schema has its own settings; the main tool list never
+	// changes them. Fixed-disabled child tools are always excluded.
+	SubagentDisabledTools []string `json:"subagentDisabledTools,omitempty"`
+	DisabledContext       []string `json:"disabledContext,omitempty"`
 	// DisabledPlugins 是用户在插件页关掉的插件 id。被禁用的插件从侧栏消失且不可
 	// 进入（页面可见性判定与隐藏页面同源）。清洗收口在 persistableConfig，所以
 	// 每条落盘路径共用同一条规则；加载侧直接读配置，不另设内存镜像。
@@ -1452,28 +1460,53 @@ func (f *PlanFinish) UnmarshalJSON(data []byte) error {
 }
 
 type AgentDelegateRequest struct {
-	Task         string `json:"task"`
-	Role         string `json:"role"`
-	CleanContext bool   `json:"cleanContext,omitempty"`
-	MaxSteps     int    `json:"maxSteps,omitempty"`
-	description  string // Internal label for scheduled runs.
-	tools        []openai.Tool
+	Action string `json:"action,omitempty"`
+	ID     string `json:"id,omitempty"`
+
+	Task        string `json:"task"`
+	Role        string `json:"role"`
+	MaxSteps    int    `json:"maxSteps,omitempty"`
+	description string // Internal label for scheduled runs.
+	tools       []openai.Tool
 }
 
 type AgentDelegateResult struct {
-	AgentID     string   `json:"agentId"`
-	Role        string   `json:"role"`
-	Status      string   `json:"status"`
-	StopReason  string   `json:"stopReason,omitempty"`
-	Steps       int      `json:"steps"`
-	Summary     string   `json:"summary"`
-	FilesRead   []string `json:"filesRead,omitempty"`
-	FilesEdited []string `json:"filesEdited,omitempty"`
-	Error       string   `json:"error,omitempty"`
+	Action            string   `json:"action,omitempty"`
+	AgentID           string   `json:"agentId"`
+	Role              string   `json:"role"`
+	Status            string   `json:"status"`
+	StopReason        string   `json:"stopReason,omitempty"`
+	Steps             int      `json:"steps"`
+	MaxSteps          int      `json:"maxSteps,omitempty"`
+	InputTokens       int      `json:"inputTokens"`
+	OutputTokens      int      `json:"outputTokens"`
+	ContextTokens     int      `json:"contextTokens,omitempty"`
+	ContextWindow     int      `json:"contextWindow,omitempty"`
+	LatestToolName    string   `json:"latestToolName,omitempty"`
+	LatestToolPurpose string   `json:"latestToolPurpose,omitempty"`
+	DurationMS        int64    `json:"durationMs"`
+	Summary           string   `json:"summary"`
+	FilesRead         []string `json:"filesRead,omitempty"`
+	FilesEdited       []string `json:"filesEdited,omitempty"`
+	Error             string   `json:"error,omitempty"`
 }
 
 // SubagentRun tracks a running/complete sub-agent instance.
 type SubagentRun struct {
+	control           *delegateControl
+	Task              string `json:"task,omitempty"`
+	Blocker           string `json:"blocker,omitempty"`
+	Progress          string `json:"progress,omitempty"`
+	LatestTool        string `json:"latestTool,omitempty"`
+	LatestToolName    string `json:"latestToolName,omitempty"`
+	LatestToolPurpose string `json:"latestToolPurpose,omitempty"`
+	MaxSteps          int    `json:"maxSteps,omitempty"`
+	// A zero window means the effective child model has no configured limit.
+	ContextWindow    int               `json:"contextWindow,omitempty"`
+	DurationMS       int64             `json:"durationMs"`
+	Exchange         []DelegateMessage `json:"exchange,omitempty"`
+	exchangeRevision int
+
 	ID                                       string                    `json:"id"`
 	Name                                     string                    `json:"name,omitempty"`
 	SessionID                                string                    `json:"sessionId,omitempty"`
@@ -1484,7 +1517,7 @@ type SubagentRun struct {
 	ReasoningEffort                          string                    `json:"reasoningEffort,omitempty"`
 	IndependentModel                         bool                      `json:"independentModel,omitempty"`
 	Role                                     string                    `json:"role,omitempty"`
-	Status                                   string                    `json:"status"` // running, completed, failed
+	Status                                   string                    `json:"status"`
 	StopReason                               string                    `json:"stopReason,omitempty"`
 	Steps                                    int                       `json:"steps"`
 	Summary                                  string                    `json:"summary,omitempty"`
@@ -1506,9 +1539,8 @@ type SubagentRun struct {
 	// inside miss (see modelUsage).
 	CacheHitTokens  int `json:"cacheHitTokens,omitempty"`
 	CacheMissTokens int `json:"cacheMissTokens,omitempty"`
-	// ContextTokens is the prompt-token count of the latest model turn: how big
-	// this sub-agent's context is right now. InputTokens sums every step and so
-	// cannot answer that.
+	// ContextTokens is the live conversation footprint, anchored to provider
+	// prompt usage when available. InputTokens sums every step instead.
 	ContextTokens int `json:"contextTokens,omitempty"`
 }
 
@@ -1550,7 +1582,6 @@ func (a *App) ensureInitialized() error {
 	a.configPath = filepath.Join(cfgDir, "config.json")
 	a.historiesDir = filepath.Join(cfgDir, "histories")
 	a.sessionsDir = filepath.Join(cfgDir, "sessions")
-	os.MkdirAll(a.historiesDir, 0755)
 	os.MkdirAll(a.sessionsDir, 0755)
 	os.MkdirAll(a.memoriesDir(), 0755)
 
@@ -1700,6 +1731,12 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 	a.sessionRunOutcomes[req.SessionID] = initial
 	a.runSessions[runID] = req.SessionID
 	a.runInputs[runID] = make(chan runInput, runInputBufferSize)
+	if req.apiRun == nil {
+		if a.desktopRunInterrupts == nil {
+			a.desktopRunInterrupts = make(map[string]*desktopRunInterrupt)
+		}
+		a.desktopRunInterrupts[runID] = &desktopRunInterrupt{}
+	}
 	if req.apiRun != nil {
 		delete(a.sessionMutations, req.SessionID)
 	}
@@ -1913,6 +1950,7 @@ func (a *App) releaseRun(runID string) {
 func (a *App) releaseRunLocked(runID string) context.CancelFunc {
 	cancel := a.runs[runID]
 	delete(a.runs, runID)
+	delete(a.desktopRunInterrupts, runID)
 	delete(a.runSessions, runID)
 	delete(a.runInputs, runID)
 	return cancel
@@ -1933,12 +1971,16 @@ func (a *App) InjectRunMessage(runID string, text string, attachments ...Attachm
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if p := a.desktopRunInterrupts[runID]; p != nil && p.interrupted {
+		return errors.New("主代理已停止；请等待子代理结束，或再按 Esc 停止子代理后继续")
+	}
 	ch := a.runInputs[runID]
 	if ch == nil {
 		return errors.New("run not found or already finished")
 	}
 	select {
 	case ch <- runInput{Text: text, Attachments: append([]AttachmentInput(nil), attachments...)}:
+		signalDelegate(a.delegateWakes[runID])
 		return nil
 	default:
 		return fmt.Errorf("run message queue is full (limit %d)", runInputBufferSize)
@@ -2094,7 +2136,7 @@ func (a *App) releaseSessionIfIdle(sessionID string, deleteHistory bool, observe
 
 	a.subRunsMu.Lock()
 	for id, run := range a.subRuns {
-		if run != nil && run.SessionID == sessionID && run.Status != "running" {
+		if run != nil && run.SessionID == sessionID && run.control == nil && run.Status != "running" {
 			delete(a.subRuns, id)
 		}
 	}
@@ -2267,11 +2309,23 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	a.mu.Unlock()
 	cfg = a.contextSettingsForSession(req.SessionID, cfg, true)
 	ctx, closeBlackboard := newRunBlackboard(ctx)
+	ctx, stopDelegates := context.WithCancel(ctx)
+	group := newDelegateGroup()
+	if req.apiRun == nil {
+		group.workerLifetime = ctx
+	}
+	ctx = context.WithValue(ctx, delegateGroupKey{}, group)
+	a.mu.Lock()
+	a.delegateWakes[runID] = group.wake
+	a.mu.Unlock()
 	ctx = withModelRunUsage(ctx)
 	ctx, finishPerf := beginPerfRun(ctx, runID)
 	defer finishPerf()
 	sessionID := req.SessionID
 	cfg.responsesPromptCacheKey = openAIResponsesPromptCacheKey(sessionID)
+	outerCtx := ctx
+	ctx, stopParent := a.desktopParentContext(ctx, runID)
+	defer stopParent()
 	// end records how this run finished (see runOutcome). Interrupted runs
 	// (ESC/cancel, provider errors, stop reasons, step limits) fall through to
 	// the same checkpoint save, so work completed before the interruption
@@ -2293,11 +2347,23 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	// reaches the model (see requestMessages below).
 	var planCheckRequest *openai.ChatCompletionMessage
 	finish := runFinish{
-		ctx: ctx, runID: runID, sessionID: sessionID, workspace: cfg.Workspace,
+		ctx: outerCtx, runID: runID, sessionID: sessionID, workspace: cfg.Workspace,
 		started: startTime, syncIndex: req.apiRun != nil, apiRun: req.apiRun,
 	}
 	defer func() {
-		closeBlackboard() // The synchronous tool/child execution barrier has drained.
+		if a.desktopParentFinished(runID) {
+			end = runOutcome{kind: "cancelled", message: "已取消"}
+			a.waitAfterDesktopParentInterrupt(outerCtx, runID, sessionID, group)
+		}
+		if end.kind == "done" {
+			a.suppressDelegateCancellationReports(group)
+		}
+		stopDelegates()
+		group.workers.Wait()
+		closeBlackboard()
+		a.mu.Lock()
+		delete(a.delegateWakes, runID)
+		a.mu.Unlock()
 		// Every end-of-run step lives in finishRun: nothing else may run after
 		// it, so an interrupted run cannot leave the session half-written.
 		a.finishRun(finish, messages, end)
@@ -2480,6 +2546,13 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 		}
 
+		// Keep notices intact across compaction and retry. Commit only the
+		// batch that actually reached the parent, never child tool traffic.
+		updates := a.takeDelegateUpdatesForSession(group, sessionID)
+		var updateMessage openai.ChatCompletionMessage
+		if len(updates) > 0 {
+			updateMessage = delegateUpdateMessage(updates)
+		}
 		requestTrigger := "agent_step"
 		if planChecked {
 			requestTrigger = "plan_check_followup"
@@ -2490,6 +2563,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			requestTrigger = "plan_check"
 		}
 
+		delegateNoticeCount := len(updates)
 		var modelResp *modelStreamResult
 		var toolProgress *toolCallProgressTracker
 		toolBatchID := fmt.Sprintf("%d", step)
@@ -2506,8 +2580,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// Keep them through retries, but never append them to saved messages.
 			requestMessages := messages
 			notice, noticeAfter := a.microcompactNotice(sessionID, messages, tools)
-			if stepPlanCheck != nil || notice != "" {
-				requestMessages = append(make([]openai.ChatCompletionMessage, 0, len(messages)+2), messages...)
+			if len(updates) > 0 || stepPlanCheck != nil || notice != "" {
+				requestMessages = append(make([]openai.ChatCompletionMessage, 0, len(messages)+3), messages...)
+				if len(updates) > 0 {
+					requestMessages = append(requestMessages, updateMessage)
+				}
 				if stepPlanCheck != nil {
 					requestMessages = append(requestMessages, *stepPlanCheck)
 				}
@@ -2553,7 +2630,14 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 			// Delimit retries from earlier completed model steps. The
 			// transcript can now discard exactly this attempt's live rows.
-			a.emit("run:attempt", map[string]any{"runId": runID, "sessionId": sessionID})
+			attempt := map[string]any{"runId": runID, "sessionId": sessionID}
+			if delegateNoticeCount > 0 {
+				// Explain the next parent response once, before its first streamed
+				// event. Retries carry the same updates, not a new UI notice.
+				attempt["delegateUpdateCount"] = delegateNoticeCount
+				delegateNoticeCount = 0
+			}
+			a.emit("run:attempt", attempt)
 			onModelEvent := func(event modelStreamEvent) {
 				if event.ContentDelta != "" {
 					partialReply = append(partialReply, event.ContentDelta)
@@ -2734,6 +2818,10 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			end = runOutcome{kind: "error", message: stopErr.Error(), extra: map[string]any{"stopReason": modelResp.StopReason}}
 			return
 		}
+		if len(updates) > 0 {
+			messages = append(messages, updateMessage)
+			a.confirmDelegateUpdates(updates)
+		}
 		if len(toolCalls) == 0 {
 			if content != "" {
 				messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: content, ReasoningContent: reasoning})
@@ -2764,7 +2852,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				}
 			}
 			// finishRun saves this history, then emits run:done.
-			if !a.closeRunInputIfEmpty(runID) {
+			if a.awaitDelegateUpdate(ctx, runID, group) || !a.closeRunInputIfEmpty(runID) {
 				continue
 			}
 			completeRun(content)
@@ -2970,7 +3058,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				continue
 			}
 			// finishRun saves this history, then emits run:done.
-			if !a.closeRunInputIfEmpty(runID) {
+			if a.awaitDelegateUpdate(ctx, runID, group) || !a.closeRunInputIfEmpty(runID) {
 				continue
 			}
 			completeRun(content)
@@ -3067,6 +3155,15 @@ func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name 
 	spec, ok := toolSpecs[name]
 	if !ok || spec.execute == nil {
 		return toolErrorResult(fmt.Errorf("unknown tool: %s", name))
+	}
+	if isFileMutationTool(name) || normalizeToolName(name) == "fetch" || normalizeToolName(name) == "http_request" {
+		release, err := a.guardDelegateWrites(ctx, cfg, name, args)
+		if err != nil {
+			return toolErrorResult(err)
+		}
+		if release != nil {
+			defer release()
+		}
 	}
 	data, argWarnings, err := spec.execute(a, toolCall{ctx: ctx, cfg: cfg, sessionID: sessionID, name: name, args: args})
 	if err != nil {

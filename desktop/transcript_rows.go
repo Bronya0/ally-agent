@@ -71,7 +71,11 @@ func (r *transcriptRows) addParent(m map[string]any) {
 		}
 		r.cards[id] = true
 	}
-	if id := str(toolResult(m), "agentId"); id != "" {
+	result := toolResult(m)
+	if str(result, "action") != "" {
+		return
+	}
+	if id := str(result, "agentId"); id != "" {
 		if r.agents == nil {
 			r.agents = map[string]string{}
 		}
@@ -254,11 +258,16 @@ func (r *transcriptRows) attachSSHCommand(i int, m map[string]any) {
 	r.sshTail = i + 1
 }
 
+// Child execution rows and retired waits are not operation receipts.
+func hiddenSubagentRecord(m map[string]any) bool {
+	return str(m, "role") == "subagent" || boolOf(m, "legacySubagentWait")
+}
+
 // kindAt reports how message i appears: a run of folded tool calls keeps one
 // group card, on its head, so every other member of the run draws nothing.
 func (r *transcriptRows) kindAt(i int) rowKind {
 	m := r.t.Messages[i]
-	if r.nested[i] != "" {
+	if r.nested[i] != "" || hiddenSubagentRecord(m) {
 		return rowSkipped
 	}
 	switch role := str(m, "role"); {
@@ -267,7 +276,7 @@ func (r *transcriptRows) kindAt(i int) rowKind {
 			return rowSkipped
 		}
 		return rowPlain
-	case role == "user", role == "notice", role == "subagent":
+	case role == "user", role == "notice":
 		return rowPlain
 	case isToolRecord(m):
 		if group, ok := r.sshCommands[i]; ok {
@@ -296,7 +305,7 @@ func (r *transcriptRows) kindAt(i int) rowKind {
 // toolOwner resolves an update to the row that actually renders the card.
 // In particular, a subagent may be far from its parent's chronological index.
 func (r *transcriptRows) toolOwner(index int) int {
-	if index < 0 || index >= len(r.t.Messages) {
+	if index < 0 || index >= len(r.t.Messages) || hiddenSubagentRecord(r.t.Messages[index]) {
 		return -1
 	}
 	for hops := 0; r.nested[index] != ""; hops++ {
@@ -308,6 +317,9 @@ func (r *transcriptRows) toolOwner(index int) int {
 			return -1
 		}
 		index = p
+	}
+	if hiddenSubagentRecord(r.t.Messages[index]) {
+		return -1
 	}
 	if r.kindAt(index) != rowSkipped {
 		return index

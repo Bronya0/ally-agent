@@ -28,6 +28,7 @@ func cloneConfig(cfg ConfigState) ConfigState {
 	}
 	cfg.DisabledSkills = slices.Clone(cfg.DisabledSkills)
 	cfg.DisabledTools = slices.Clone(cfg.DisabledTools)
+	cfg.SubagentDisabledTools = slices.Clone(cfg.SubagentDisabledTools)
 	cfg.DisabledContext = slices.Clone(cfg.DisabledContext)
 	cfg.DisabledPlugins = slices.Clone(cfg.DisabledPlugins)
 	cfg.HiddenModes = slices.Clone(cfg.HiddenModes)
@@ -265,6 +266,9 @@ func settingsConfig(base, req ConfigState) ConfigState {
 	}
 	if req.DisabledTools != nil {
 		cfg.DisabledTools = req.DisabledTools
+	}
+	if req.SubagentDisabledTools != nil {
+		cfg.SubagentDisabledTools = req.SubagentDisabledTools
 	}
 	if req.DisabledContext != nil {
 		cfg.DisabledContext = req.DisabledContext

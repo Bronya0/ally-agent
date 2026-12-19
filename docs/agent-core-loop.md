@@ -166,7 +166,7 @@ if len(toolCalls) == 0 { ... saveHistory; run:done; return }               // �
 |---|---|---|
 | 无工具调用 | `app.go:2029` | `saveHistory` + `run:done` |
 | 单个成功的 `suggest` | `app.go:2185` | `run:done` |
-| 用户 ESC / 取消 | `app.go:1798`、`1924`、`1978` | 追加上一轮中断标记 + `run:error(cancelled)` |
+| 桌面 Esc / 取消 | `orch_desktop_interrupt.go`、`CancelRun` | 桌面 Esc 优先停止主代理；主代理已等待时再停剩余子代理。HTTP 取消停止整个运行。停止后记录中断，未收到的子代理结果在下轮补投。 |
 | 供应商终止原因异常 | `app.go:2017` | `run:error`，usage 保留 |
 | 达到最大步数 | `app.go:2198` | `run:error`（`maxAgentSteps = 9999`，`app.go:55`） |
 | 不可重试的错误 | `app.go:1965` | `run:error` |

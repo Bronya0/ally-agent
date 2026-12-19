@@ -817,7 +817,9 @@ func hoverOrFocus(el ui.Element) func() bool {
 	return func() bool { return hover.Get() || el.FocusWithin() }
 }
 
-func secondClock() func() time.Time {
+func secondClock() func() time.Time { return secondClockWhile(nil) }
+
+func secondClockWhile(active func() bool) func() time.Time {
 	c := ui.Current()
 	now := ui.NewSignal(c.Now())
 	var cancel func()
@@ -826,8 +828,24 @@ func secondClock() func() time.Time {
 		cancel = c.After(time.Second, tick)
 		now.Set(c.Now())
 	}
-	cancel = c.After(time.Second, tick)
-	ui.OnCleanup(func() { cancel() })
+	stop := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+	}
+	if active == nil {
+		cancel = c.After(time.Second, tick)
+	} else {
+		ui.Watch(active, func(on, _ bool) {
+			if on {
+				tick()
+			} else {
+				stop()
+			}
+		})
+	}
+	ui.OnCleanup(stop)
 	return now.Get
 }
 

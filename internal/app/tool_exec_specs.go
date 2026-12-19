@@ -202,6 +202,10 @@ func execAsk(a *App, call toolCall) (any, []string, error) {
 	if err != nil {
 		return nil, warnings, err
 	}
+	if child := delegateAskInvocationFromContext(call.ctx); child != nil {
+		data, err := a.executeDelegateAsk(call.ctx, child, req)
+		return data, warnings, err
+	}
 	data, err := a.executeAsk(call.ctx, call.sessionID, req)
 	return data, warnings, err
 }
@@ -400,6 +404,17 @@ func execSubagent(a *App, call toolCall) (any, []string, error) {
 	if err != nil {
 		return nil, warnings, err
 	}
+	if !req.spawn() {
+		result, err := a.controlDelegate(call.sessionID, req)
+		return result, warnings, err
+	}
+	if req.ID != "" || strings.TrimSpace(req.Task) == "" || strings.TrimSpace(req.Role) == "" {
+		return nil, warnings, codedToolError("E_BAD_ARGS", errors.New("spawn requires task and role, without id"))
+	}
+	if delegateGroupFrom(call.ctx) != nil {
+		res, err := a.executeDelegate(call.ctx, call.cfg, call.sessionID, req)
+		return res, warnings, err
+	}
 	if err := a.acquireSubagentSlot(call.ctx); err != nil {
 		return nil, warnings, err
 	}
@@ -428,6 +443,10 @@ func execSkill(a *App, call toolCall) (any, []string, error) {
 	err, warnings := decodeToolArguments(call.name, call.args, &req)
 	if err != nil {
 		return nil, warnings, err
+	}
+	if scope, ok := call.ctx.Value(delegateSkillScopeKey{}).(delegateSkillScope); ok {
+		data, err := a.loadSkillFromDefinitions(scope.skills, req.Skill, req.Args)
+		return data, warnings, err
 	}
 	data, err := a.handleSkillToolCall(call.cfg, call.sessionID, req.Skill, req.Args)
 	return data, warnings, err

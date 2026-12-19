@@ -26,9 +26,7 @@ func newRunBlackboard(ctx context.Context) (context.Context, func()) {
 	board := blackboard.New()
 	ctx = context.WithValue(ctx, runBlackboardContextKey{}, board)
 	return ctx, func() {
-		// executeToolBatch drains its workers; executeDelegate and each
-		// child's own tool batches are synchronous. runChat reaches this cleanup
-		// only after ALL child executions return, including on cancellation.
+		// runChat drains all delegate workers before retiring their shared board.
 		cancel()
 		board.Close()
 	}
@@ -59,7 +57,7 @@ func (a *App) reserveBlackboardDelegates(ctx context.Context, cfg ConfigState, c
 			continue
 		}
 		var req AgentDelegateRequest
-		if err, _ := decodeToolArguments(name, []byte(call.Function.Arguments), &req); err != nil || strings.TrimSpace(req.Task) == "" {
+		if err, _ := decodeToolArguments(name, []byte(call.Function.Arguments), &req); err != nil || !req.spawn() || strings.TrimSpace(req.Task) == "" {
 			continue
 		}
 		identity, err := board.Reserve("")

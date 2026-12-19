@@ -33,7 +33,7 @@ func TestToolEventsRefreshCachedRowOwnership(t *testing.T) {
 				t.Fatalf("result did not refresh child ownership: %v", rows.childrenOf("parent"))
 			}
 			if got := conv.blockStarts(); !slices.Equal(got, []int{0, 2}) {
-				t.Fatalf("history still counts the nested child as a block: %v", got)
+				t.Fatalf("history still counts child activity as a block: %v", got)
 			}
 			// Status and repeated results do not change ownership or require a scan.
 			a.applyToolEvent(conv, "tool:result", payload)
@@ -47,8 +47,8 @@ func TestToolEventsRefreshCachedRowOwnership(t *testing.T) {
 				if got := conv.cachedTranscriptRows().childrenOf("parent"); len(got) != 0 {
 					t.Fatalf("changed agent ID retained the old child: %v", got)
 				}
-				if got := conv.blockStarts(); !slices.Equal(got, []int{0, 1, 2}) {
-					t.Fatalf("detached child did not regain its history block: %v", got)
+				if got := conv.blockStarts(); !slices.Equal(got, []int{0, 2}) {
+					t.Fatalf("detached child should remain outside the transcript: %v", got)
 				}
 			}
 		})
@@ -296,8 +296,8 @@ func TestRowOwnershipDecidesWhoDraws(t *testing.T) {
 		want  rowKind
 		why   string
 	}{
-		{0, rowPlain, "a sub-agent card draws itself"},
-		{1, rowSkipped, "drawn inside its parent's card"},
+		{0, rowPlain, "subagent calls have one operation line"},
+		{1, rowSkipped, "the status panel owns the child"},
 		{2, rowPlain, "a prompt draws itself"},
 		{3, rowSkipped, "an empty assistant message draws nothing"},
 		{4, rowPlain, "the welcome card draws itself"},

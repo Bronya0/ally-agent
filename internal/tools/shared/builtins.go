@@ -60,6 +60,8 @@ const (
 	// package may import, so the declared maximum cannot drift from what the
 	// runtimes enforce.
 	MaxDelegateStepBudget = 1000
+	// DefaultDelegateStepBudget is the chat delegation budget when omitted.
+	DefaultDelegateStepBudget = 40
 
 	DefaultServiceReadTailBytes = 8 * 1024
 	MaxServiceReadTailBytes     = 32 * 1024
@@ -299,7 +301,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"action"},
 		}),
-		functionTool("wait", "Pause the current agent run for a short, cancellable delay. Both seconds and reason are required. Use between checks for foreground monitoring. To wait after preceding operations, make the wait call in a later response; wait has no implicit ordering. A delay does not verify readiness; check the expected condition afterward.", map[string]any{
+		functionTool("wait", "Pause the current agent run for a short, cancellable delay. Both seconds and reason are required. Use between checks for foreground monitoring. Never use this tool to wait for subagents; Ally delivers their questions and results automatically. To wait after preceding operations, make the wait call in a later response; wait has no implicit ordering. A delay does not verify readiness; check the expected condition afterward.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxWaitSeconds, "description": "Delay in whole seconds, from 1 to 3600."},
@@ -529,15 +531,15 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"trims"},
 		}),
-		functionTool("subagent", "Run an isolated child task. The parent waits for the tool batch; calls in one response can run concurrently. Children in the same chat run share a temporary Blackboard, not conversation history. Describe collaboration by role; Ally assigns peer addresses. The child uses built-in and MCP tools, but cannot use ask, suggest, subagent, plan, skill, scheduled_task, render_html or screenshot. Verify its report and stopReason.", map[string]any{
+		functionTool("subagent", fmt.Sprintf("Spawn (default) asynchronously with task and role; optional maxSteps defaults to %d. Child sees no chat history. Child inherits enabled tools allowed by its settings. Use task to define disjoint responsibilities; write preconditions and workspace permissions still apply. Use only the id returned by spawn for send, status, result, and cancel. In user-facing replies refer to children by role or task, not internal IDs. Do not call wait or poll for subagents. Continue independent work, or finish your reply if none remains; Ally resumes you when a child update is ready to deliver. Resolve questions from context when possible; use ask only for missing user decisions, then send the relevant answer to the originating child. Cancel work you no longer need.", DefaultDelegateStepBudget), map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"task":         map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "The task for the child agent. Be specific — include file paths and expected outcomes."},
-				"role":         map[string]any{"type": "string", "minLength": 1, "maxLength": 80, "pattern": ".*\\S.*", "description": "What the sub-agent is, as a short role name such as \"researcher\", \"code reviewer\", or \"tester\", not a sentence about the task. It is injected into the sub-agent's system prompt."},
-				"maxSteps":     map[string]any{"type": "integer", "minimum": 1, "maximum": MaxDelegateStepBudget, "description": "Required tool-call-round budget, chosen by task difficulty: small lookups ~5-10, normal tasks ~15-30, large multi-file work ~40-80. After the budget is exhausted, Ally can request a final report up to 3 times without running more tools."},
-				"cleanContext": map[string]any{"type": "boolean", "description": "If true, skip the workspace file listing, project code graph and lessons; project and custom instructions still apply. Parent conversation history is always isolated. Default false."},
+				"action":   map[string]any{"type": "string", "enum": []string{"spawn", "status", "send", "result", "cancel"}},
+				"id":       map[string]any{"type": "string"},
+				"task":     map[string]any{"type": "string", "minLength": 1},
+				"role":     map[string]any{"type": "string", "minLength": 1, "maxLength": 80},
+				"maxSteps": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxDelegateStepBudget},
 			},
-			"required": []string{"task", "role", "maxSteps"},
 		}),
 		functionTool("skill", "Invoke a registered skill from the current skill listing. Use when the user wants to call a skill, or when you need instructions for a specific task covered by a skill.", map[string]any{
 			"type": "object",

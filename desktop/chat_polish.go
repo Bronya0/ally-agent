@@ -273,6 +273,10 @@ func (a *desktop) globalShortcuts() {
 		return !a.editorSelected() || (st != nil && st.open.Get())
 	}, func() {
 		ui.Shortcut(0, ui.KeyEscape, func() {
+			// Holding Escape is one interruption, not confirmation of the next layer.
+			if ui.Current().ShortcutRepeated() {
+				return
+			}
 			if a.editorSelected() {
 				if root, group, file, st := markdownFindTarget(); st != nil && st.open.Peek() {
 					a.closeMarkdownFind(root, group, file, st)

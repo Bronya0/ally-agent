@@ -658,10 +658,8 @@ func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (apiSessio
 			snapshot.Messages = append(snapshot.Messages, item)
 		}
 		snapshot.ContextTokens = estimateTokensFromMessages(history)
-		for _, path := range a.historyDiskPaths(sessionID) {
-			if info, err := os.Stat(path); err == nil && info.ModTime().UnixMilli() > snapshot.UpdatedAt {
-				snapshot.UpdatedAt = info.ModTime().UnixMilli()
-			}
+		if updated := a.sessionHistoryModTime(sessionID).UnixMilli(); updated > snapshot.UpdatedAt {
+			snapshot.UpdatedAt = updated
 		}
 	}
 	return snapshot, true

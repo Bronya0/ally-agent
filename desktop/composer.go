@@ -63,7 +63,7 @@ func (a *desktop) composer(t *conversation) {
 	box := ui.Column().Key("composer").Style(style.NoShrink(true), style.Gap(gapInline)).Style(style.Padding(6, 20, 8))
 	box.Children(func() {
 		activity := t.activityValue()
-		statusOpen := func() bool { v := activity.Get(); return v.busy || v.compact || v.retry != nil }
+		statusOpen := func() bool { return activity.Get().showStatus() }
 		// Match the transcript's spring as the status disappears and the round footer arrives.
 		ui.Column().Key(t.ID+"-composer-status").Style(
 			style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), style.Overflow(style.ClipY),
@@ -209,13 +209,30 @@ func (a *desktop) cancelConversation(t *conversation) {
 			t.CancelRequested = true
 		} else {
 			id := t.RunID
-			a.job(func() error { return a.core.CancelRun(id) })
+			a.job(func() error { return a.core.InterruptDesktopRun(id) })
 		}
 	} else if st.CompactBusy {
 		st.CompactNote = locales.Text("正在取消压缩…")
 		sid := t.ID
 		a.job(func() error { return a.core.CancelCompaction(sid) })
 	}
+}
+
+// Window shutdown must still cancel the entire run; a pending Escape
+// uses the same two-layer backend entry point as an admitted chat.
+func (a *desktop) dispatchPendingConversationCancel(t *conversation) bool {
+	if !t.CancelRequested || t.RunID == "" {
+		return false
+	}
+	id, hard := t.RunID, t.hardCancelRequested
+	t.CancelRequested, t.hardCancelRequested = false, false
+	a.job(func() error {
+		if hard {
+			return a.core.CancelRun(id)
+		}
+		return a.core.InterruptDesktopRun(id)
+	})
+	return true
 }
 
 func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
@@ -911,12 +928,15 @@ const composerStatusRowHeight = 18
 
 func (a *desktop) composerStatusRow(t *conversation) {
 	type statusMode struct {
-		busy, compact bool
-		retry         *retryInfo
+		busy, compact, parentInterrupted bool
+		retry                            *retryInfo
 	}
 	value := t.activityValue()
 	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(composerStatusRowHeight), style.Gap(gapField), style.Align(style.Center)).Children(func() {
-		ui.DynamicOn(func() statusMode { v := value.Get(); return statusMode{v.busy, v.compact, v.retry} }, func(mode statusMode) {
+		ui.DynamicOn(func() statusMode {
+			v := value.Get()
+			return statusMode{busy: v.busy && !v.waitingChildren, compact: v.compact, parentInterrupted: v.busy && v.parentInterrupted, retry: v.retry}
+		}, func(mode statusMode) {
 			switch {
 			case mode.retry != nil:
 				a.retryBanner(mode.retry)
@@ -928,6 +948,10 @@ func (a *desktop) composerStatusRow(t *conversation) {
 					}
 					return locales.Text("正在压缩对话上下文…")
 				}).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0))
+			case mode.parentInterrupted:
+				ui.Text(locales.Text("主代理已中断，再按 Esc 停止子代理")).Style(
+					style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.MinWidth(0), style.SingleLine(true),
+				)
 			case mode.busy:
 				a.runSpinner()
 			}
@@ -938,7 +962,7 @@ func (a *desktop) composerStatusRow(t *conversation) {
 				}
 				return v.thinkingTokens
 			}
-			ui.Show(func() bool { return mode.retry == nil && tokenCount() > 0 }, func() {
+			ui.Show(func() bool { return mode.retry == nil && (mode.busy || mode.compact) && tokenCount() > 0 }, func() {
 				ui.Text(func() string { return "Thinking " + fmtK(tokenCount()) + " tokens" }).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.SingleLine(true))
 			})
 		})
@@ -2235,15 +2259,23 @@ func (t *conversation) setDraft(text string) {
 
 // This small snapshot is independent of the transcript and native text edit.
 type chatActivity struct {
-	busy, compact, attachmentLoading           bool
-	retry                                      *retryInfo
-	compactNote                                string
-	thinkingTokens, compactTokens, attachments int
+	busy, waitingChildren, parentInterrupted, compact, attachmentLoading bool
+	retry                                                                *retryInfo
+	compactNote                                                          string
+	thinkingTokens, compactTokens, attachments                           int
+}
+
+func (s chatActivity) showStatus() bool {
+	return (s.busy && (!s.waitingChildren || s.parentInterrupted)) || s.compact || s.retry != nil
 }
 
 func (t *conversation) activitySnapshot() chatActivity {
 	st := t.uiState()
-	return chatActivity{t.Busy, st.CompactBusy, t.AttachmentLoading, st.Retry, st.CompactNote, (st.ThinkingBytes + 3) / 4, compactThinkingTokens(st), len(t.PendingAttachments)}
+	return chatActivity{
+		busy: t.Busy, waitingChildren: st.WaitingChildren, parentInterrupted: st.ParentInterrupted, compact: st.CompactBusy,
+		attachmentLoading: t.AttachmentLoading, retry: st.Retry, compactNote: st.CompactNote,
+		thinkingTokens: (st.ThinkingBytes + 3) / 4, compactTokens: compactThinkingTokens(st), attachments: len(t.PendingAttachments),
+	}
 }
 
 func (t *conversation) activityValue() *ui.Signal[chatActivity] {

@@ -130,14 +130,14 @@ func TestCompactionWriteFailureKeepsSessionHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			path := a.historyDiskPaths(sid)[0]
+			path := a.sessionSnapshotPath(sid)
 			before, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			dir := a.historiesDir
-			a.historiesDir = filepath.Join(t.TempDir(), "not-a-directory")
-			if err := os.WriteFile(a.historiesDir, nil, 0o600); err != nil {
+			dir := a.sessionsDir
+			a.sessionsDir = filepath.Join(t.TempDir(), "not-a-directory")
+			if err := os.WriteFile(a.sessionsDir, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
 
@@ -150,7 +150,7 @@ func TestCompactionWriteFailureKeepsSessionHistory(t *testing.T) {
 			case "summary":
 				result, err = a.CompactSession(sid, "", ConfigState{})
 			}
-			a.historiesDir = dir
+			a.sessionsDir = dir
 			var writeErr *os.PathError
 			if !errors.As(err, &writeErr) || result != nil {
 				t.Fatalf("compaction returned %v, %v, want a write error without a result", result, err)

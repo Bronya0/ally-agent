@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -60,18 +61,38 @@ func (c *subagentCompaction) prepareTurn(a *App, ctx context.Context, cfg Config
 	}
 }
 
-func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigState, run *SubagentRun, messages *[]openai.ChatCompletionMessage, tools []openai.Tool, resumeNotice string, step, budget int) (*modelStreamResult, bool, error) {
+func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigState, run *SubagentRun, messages *[]openai.ChatCompletionMessage, instructions []openai.ChatCompletionMessage, tools []openai.Tool, resumeNotice string, step, budget int) (*modelStreamResult, bool, error) {
 	ctx = withModelRetryBudget(ctx, cfg)
 	for {
 		emitted := false
-		resp, err := a.streamSubagentModelResponse(ctx, cfg, cfg.Model, messages, tools, func(event modelStreamEvent) {
+		var partial strings.Builder
+		// The first valid response acknowledges these exact instructions.
+		// Keep them out of history until then so overflow cannot summarize them.
+		request := append(*messages, instructions...)
+		a.publishSubagentContext(run, c.tokens(request))
+		resp, err := a.streamSubagentModelResponse(ctx, cfg, cfg.Model, &request, tools, func(event modelStreamEvent) {
+			// Keep only bounded public text if the stream breaks. Reasoning
+			// and incomplete tool calls never become a partial report.
+			if event.ContentDelta != "" && partial.Len() < 2048 {
+				partial.WriteString(utf8Prefix(event.ContentDelta, 2048-partial.Len()))
+			}
 			if event.ContentDelta != "" || event.ReasoningDelta != "" || len(event.ToolCalls) > 0 || event.Image != nil {
 				emitted = true
 			}
 		})
+		if err != nil && partial.Len() > 0 {
+			if text := strings.TrimSpace(partial.String()); text != "" {
+				a.subRunsMu.Lock()
+				run.Progress = truncateRunes(text, 512)
+				a.subRunsMu.Unlock()
+			}
+		}
 		if !hasModelRetry(ctx) || !shouldRecoverContextOverflow(err, emitted, c.recovered) {
-			if err == nil && resp != nil && resp.Usage != nil && resp.Usage.PromptTokens > 0 && modelResponseStopError(cfg, resp) == nil {
-				c.anchor = contextAnchor{covered: conversationMessageCount(*messages), tokens: resp.Usage.PromptTokens}
+			if err == nil && resp != nil && modelResponseStopError(cfg, resp) == nil && emptyModelResponseError(resp) == nil {
+				*messages = request // Includes any acknowledged blackboard entries.
+				if resp.Usage != nil && resp.Usage.PromptTokens > 0 {
+					c.anchor = contextAnchor{covered: conversationMessageCount(request), tokens: resp.Usage.PromptTokens}
+				}
 			}
 			return resp, emitted, err
 		}

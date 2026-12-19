@@ -8,12 +8,10 @@
 package app
 
 import (
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1026,6 +1024,7 @@ func TestLoadHistoryLockedSanitizesSystemMessages(t *testing.T) {
 	t.Parallel()
 	app := newModelTestApp(t)
 	sessionID := "session-disk-system"
+	app.sessionsDir = t.TempDir()
 	app.historiesDir = t.TempDir()
 	diskPath := filepath.Join(app.historiesDir, url.PathEscape(sessionID)+".json")
 	data, err := json.Marshal([]openai.ChatCompletionMessage{
@@ -1061,24 +1060,24 @@ func TestSubagentInstructionContextIncludesProjectAndCustomInstructions(t *testi
 	app := newModelTestApp(t)
 	cfg := ConfigState{Workspace: root, CustomPrompt: "Custom rule: concise summaries."}
 
-	got := app.buildSubagentInstructionContext(cfg, true)
+	got := app.subagentPrefix(t.Context(), cfg, "", "worker instructions")[1].Content
 	for _, want := range []string{"Project rule: use focused tests.", "Custom rule: concise summaries.", `name="code-graph"`, "# Code Graph", "entry: main.go"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("expected %q in subagent context, got %q", want, got)
 		}
 	}
 
-	// cleanContext asks for a context that carries no project structure, so the
-	// code graph must not ride along with the instructions it does keep.
-	clean := app.buildSubagentInstructionContext(cfg, false)
+	// Disabled context sources must be omitted while other rules remain.
+	cfg.DisabledContext = []string{"code_graph"}
+	clean := app.subagentPrefix(t.Context(), cfg, "", "worker instructions")[1].Content
 	for _, banned := range []string{`name="code-graph"`, "entry: main.go"} {
 		if strings.Contains(clean, banned) {
-			t.Fatalf("cleanContext must skip %q, got %q", banned, clean)
+			t.Fatalf("disabled setting must skip %q, got %q", banned, clean)
 		}
 	}
 	for _, want := range []string{"Project rule: use focused tests.", "Custom rule: concise summaries."} {
 		if !strings.Contains(clean, want) {
-			t.Fatalf("cleanContext must keep %q, got %q", want, clean)
+			t.Fatalf("disabled setting must keep %q, got %q", want, clean)
 		}
 	}
 }
@@ -1329,42 +1328,39 @@ func TestAppendFrontendHistoryDeltaAfterCompactionUsesOnlyRequestTail(t *testing
 	}
 }
 
-func TestSaveHistoryUsesGzipAndLoadsLegacyJSON(t *testing.T) {
+func TestSaveHistoryUsesCanonicalGzipAndLoadsLegacyJSON(t *testing.T) {
 	t.Parallel()
 	app := newModelTestApp(t)
+	app.sessionsDir = t.TempDir()
 	app.historiesDir = t.TempDir()
 	sessionID := "compressed-history"
 	messages := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: strings.Repeat("compressible history ", 200)},
 		{Role: openai.ChatMessageRoleAssistant, Content: "done"},
 	}
-	app.saveHistory(sessionID, messages)
-	// A second save must replace the compressed file on Windows as well.
+	if err := app.saveHistory(sessionID, messages); err != nil {
+		t.Fatal(err)
+	}
+	// A second save must replace the compressed record on Windows as well.
 	messages[1].Content = "done twice"
-	app.saveHistory(sessionID, messages)
+	if err := app.saveHistory(sessionID, messages); err != nil {
+		t.Fatal(err)
+	}
 
 	paths := app.historyDiskPaths(sessionID)
-	compressed, err := os.Open(paths[0])
+	record, err := readDiskSessionRecord(app.sessionSnapshotPath(sessionID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	zr, err := gzip.NewReader(compressed)
-	if err != nil {
-		_ = compressed.Close()
-		t.Fatal(err)
-	}
-	decoded, err := io.ReadAll(zr)
-	_ = zr.Close()
-	_ = compressed.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	decoded := record.History
 	var roundTrip []openai.ChatCompletionMessage
 	if err := json.Unmarshal(decoded, &roundTrip); err != nil || len(roundTrip) != 2 || roundTrip[1].Content != "done twice" {
 		t.Fatalf("invalid compressed history: err=%v messages=%#v", err, roundTrip)
 	}
-	if _, err := os.Stat(paths[1]); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("legacy JSON should not remain after gzip save, stat err=%v", err)
+	for _, path := range paths {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("new history wrote a legacy file, stat err=%v", err)
+		}
 	}
 
 	legacyID := "legacy-history"

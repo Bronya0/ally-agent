@@ -428,7 +428,7 @@ func compactThresholdLimit(cfg ConfigState) int {
 func (a *App) saveRewrittenHistory(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, replayOffset int, commitReplay func()) error {
 	inMemory, origins := sanitizeHistoryMessagesWithOrigins(history, historyProfileMemory)
 	task = projectHistoryTask(task, history, inMemory, origins)
-	if a.historiesDir != "" {
+	if a.sessionsDir != "" {
 		disk := sanitizeHistoryMessagesForDisk(inMemory)
 		payload := a.modelHistoryPayloadForStorage(sessionID, disk, inMemory, task, replayOffset)
 		if err := a.writeSessionHistory(sessionID, payload); err != nil {

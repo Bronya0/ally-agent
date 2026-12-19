@@ -192,6 +192,7 @@ func TestFastCompactStartsNewTaskAfterExtraRootsNotice(t *testing.T) {
 	}
 	restarted := newIsolatedChatTestApp(t)
 	restarted.historiesDir = a.historiesDir
+	restarted.sessionsDir = a.sessionsDir
 	saved := restarted.loadSessionHistoryCopy(id)
 	if len(saved) != 2 || !isFastCompactHistory(saved[0]) || saved[1].Content != question {
 		t.Fatalf("restart did not keep the archive and new prompt separate: %v", saved)
@@ -254,7 +255,7 @@ func TestFastCompactDropsOpaqueOldReasoningWithoutVisibleSummary(t *testing.T) {
 	cfg := ConfigState{Model: "m", APIFormat: apiFormatOpenAIResponses, responsesPromptCacheKey: openAIResponsesPromptCacheKey(sid)}
 	key := reasoningReplayKey(cfg, "m")
 	a.reasoningStash.appendResponses(key, responsesMessageKey(0, history[1]), []json.RawMessage{json.RawMessage(`{"type":"reasoning","id":"rs_old","encrypted_content":"opaque","summary":[]}`), json.RawMessage(`{"type":"message","id":"msg_old"}`)})
-	a.reasoningStash.appendResponses(key, responsesMessageKey(1, history[3]), []json.RawMessage{json.RawMessage(`{"type":"message","id":"msg_recent"}`)})
+	a.reasoningStash.appendResponses(key, responsesMessageKey(1, history[3]), []json.RawMessage{json.RawMessage(`{"type":"message","id":"msg_recent","role":"assistant","content":"ok"}`)})
 	if err := a.saveHistory(sid, history); err != nil {
 		t.Fatal(err)
 	}
@@ -273,6 +274,7 @@ func TestFastCompactDropsOpaqueOldReasoningWithoutVisibleSummary(t *testing.T) {
 
 	restarted := newIsolatedChatTestApp(t)
 	restarted.historiesDir = a.historiesDir
+	restarted.sessionsDir = a.sessionsDir
 	restarted.modelHistoryCodec = a.modelHistoryCodec
 	loaded := restarted.loadSessionHistoryCopy(sid)
 	if !reflect.DeepEqual(loaded, after) {

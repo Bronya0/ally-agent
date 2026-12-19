@@ -100,15 +100,37 @@ func TestSessionStorageProjectsDiskWithoutChangingLiveHistoryOrReplay(t *testing
 		}
 	}
 	b := newIsolatedChatTestApp(t)
-	b.historiesDir, b.modelHistoryCodec = a.historiesDir, a.modelHistoryCodec
+	b.sessionsDir, b.historiesDir, b.modelHistoryCodec = a.sessionsDir, a.historiesDir, a.modelHistoryCodec
 	restored := b.loadSessionHistoryCopy(sid)
 	if len(restored) != 5 || !isFastCompactHistory(restored[0]) || restored[2].ToolCalls[0].ID != "call-5" {
 		t.Fatal("restart lost current task pairing")
 	}
 	payload := b.reasoningStash.get(key)
-	if len(payload.responsesNative) != 1 || len(payload.nativeResponses(0, restored[2])) != 2 {
+	if payload == nil || len(payload.responsesNative) != 1 || len(payload.nativeResponses(0, restored[2])) != 2 {
 		t.Fatal("restart resurrected old replay or lost reindexed current replay")
 	}
+	// The original native pair has no message item. Replay should still
+	// synthesize the visible disk answer at the provider boundary.
+	_, input := buildOpenAIResponsesInput(restored, payload)
+	wireJSON, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire []map[string]any
+	if err := json.Unmarshal(wireJSON, &wire); err != nil {
+		t.Fatal(err)
+	}
+	for i, item := range wire {
+		if item["encrypted_content"] != "recent" {
+			continue
+		}
+		if i == 0 || i+1 == len(wire) || wire[i-1]["content"] != "answer-5" ||
+			wire[i+1]["id"] != "fc_recent" || wire[i+1]["call_id"] != "call-5" {
+			t.Fatalf("wire replay did not restore visible text and adjacent native pair: %s", wireJSON)
+		}
+		return
+	}
+	t.Fatalf("wire request lost the recent encrypted reasoning: %s", wireJSON)
 }
 
 func TestSessionSnapshotStorageOnlyTrimsOldToolRows(t *testing.T) {
@@ -139,7 +161,7 @@ func TestSessionSnapshotStorageOnlyTrimsOldToolRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restored.Messages[2]["args"] != nil || restored.Messages[3]["args"] != "recent args" || restored.Draft != snapshot.Draft {
+	if restored.Messages[2]["args"] != nil || restored.Messages[3]["args"] != "recent args" || restored.Messages[3]["result"].(map[string]any)["output"] != nil || restored.Draft != snapshot.Draft {
 		t.Fatal("snapshot save did not use the shared projection")
 	}
 }

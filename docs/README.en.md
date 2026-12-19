@@ -38,7 +38,7 @@ Download a Windows, macOS or Linux package from [GitHub Releases](https://github
 - Read, search, create, edit and delete project files. Workspace boundaries, text matching and atomic writes protect writes. Packages include ripgrep and fd, so no separate installation is needed.
 - Inspect visual diffs, changes across files, command output and tool errors in chat, alongside a native file explorer and editor.
 - Authorize SSH nodes to read and write remote files, run commands and transfer files or directories. Authentication supports local SSH configuration/Agent, private keys and passwords.
-- Manage multiple workspaces and chat sessions, delegate complex tasks to parallel subagents, and follow steps, tool activity, Token usage and results in real time.
+- Manage multiple workspaces and chat sessions, and delegate complex tasks to parallel subagents. The card above the composer shows the latest tool, elapsed time, context, steps and results, and lets you stop each subagent separately. The main agent handles subagent questions and only asks you when it needs a decision.
 - Run short commands and background processes, with logs in the task center. Windows detects Git Bash automatically and falls back to PowerShell when needed.
 
 ### Models and conversations
@@ -77,7 +77,9 @@ Download a Windows, macOS or Linux package from [GitHub Releases](https://github
 
 On Windows, extract the ZIP and run `Ally.exe`. On macOS, open the DMG and drag `Ally.app` into Applications. The app uses ad-hoc signing and is not notarized; if macOS blocks the first launch, verify the download source and choose **Open Anyway** in **System Settings → Privacy & Security**. Linux packages are available for x64 and ARM64 and currently require manual downloads and replacement.
 
-Ally Agent retains the original `~/.ally_agent` configuration and session data. Shortcuts: Enter to send, Ctrl+Enter for a new line, Esc to interrupt the current session or tool call.
+Ally Agent retains the existing `~/.ally_agent` configuration and can still read old sessions. New saves use one compact record per session; opening an old session does not rewrite it.
+
+Shortcuts: Enter to send and Ctrl+Enter for a new line. In desktop chat, Esc interrupts the main agent while it is working; press Esc again to stop remaining subagents. If the main agent is already waiting on subagents, Esc stops the remaining subagents directly.
 
 ## Code with Big Whale
 

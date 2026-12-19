@@ -17,8 +17,8 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// chatMessages is the conversation viewport: history, plan
-// panel and the floating jump-to-bottom controls.
+// chatMessages is the conversation viewport: history, composer status panels,
+// and the floating jump-to-bottom controls.
 func (a *desktop) chatMessages(t *conversation, _ float32) {
 	st := t.uiState()
 	feed := t.chatTimeline()
@@ -57,6 +57,7 @@ func (a *desktop) chatMessages(t *conversation, _ float32) {
 		})
 		ui.Column().Key(t.ID+"-plan-slot").Style(style.Width(style.Fill), style.MaxWidth(chatMaxWidth), style.AlignSelf(style.Center), style.NoShrink(true), style.Padding(0, 20)).Children(func() {
 			a.planPanel(t)
+			a.subagentPanel(t)
 		})
 	})
 }
@@ -160,12 +161,18 @@ func (a *desktop) messageBody(t *conversation, i int, m map[string]any, role str
 		a.assistantMessage(t, i, m)
 	case "notice":
 		tone := str(m, "tone")
+		if tone == "subagent" {
+			ink := a.secondaryInk()
+			ui.Row().Style(style.Align(style.Center), style.Gap(gapField)).Children(func() {
+				iconGlyph("chat", 14).Style(style.NoShrink(true), style.TextColor(ink))
+				ui.Text(str(m, "content")).Style(style.FontSize(fsSmall), style.TextColor(ink))
+			})
+			return
+		}
 		if tone == "" {
 			tone = "warn"
 		}
 		notice(tone, str(m, "content"), a.secondaryInk())
-	case "subagent":
-		a.subagentRow(t, i, m, "")
 	default:
 		if isToolRecord(m) {
 			a.toolCard(t, i, m)
@@ -651,8 +658,12 @@ func (a *desktop) finishChatHistoryDeletion(t *conversation, index int, err erro
 		return false
 	}
 	invalidateChatSearch(t)
+	// The detached reports are from the older, compacted transcript. A cut
+	// at a still-visible prompt must not discard those earlier reports.
+	detached := t.uiState().agents.detachedRows(t.Messages)
 	t.Messages = append([]map[string]any(nil), t.Messages[:index]...)
 	resetTranscriptAfterDelete(t, index)
+	t.uiState().agents.restore(t.Messages, detached, false)
 	a.refreshRewrittenSearch(t)
 	return true
 }
@@ -929,11 +940,30 @@ func (st *chatUI) setPlan(steps []backend.PlanStep) {
 	st.plan.set(next)
 }
 
+func chatStatusPanelLayout() style.Attr {
+	return style.Of(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), ui.Animate(&ui.Transition{Animation: ui.Smooth}))
+}
+
+// Keep the panel content mounted while its height transitions, including on close.
+func chatStatusPanelBody(open func() bool, build func()) {
+	closed := func() bool { return !open() }
+	ui.Column().Style(chatStatusPanelLayout(), style.Collapse(closed)).AccessHidden(closed).Children(build)
+}
+
+func chatStatusPanelChevron(open func() bool) {
+	turn := ui.AnimateTo(func() float32 {
+		if open() {
+			return 0
+		}
+		return -90
+	}, ui.Animation{Duration: uikit.DisclosureDuration, Ease: ui.EaseOut})
+	iconGlyph("chevrondown", sizeCaretBlock).Style(style.NoShrink(true), style.Rotate(turn.Get))
+}
+
 func (a *desktop) planPanel(t *conversation) {
 	st := t.uiState()
 	empty := func() bool { return len(st.plan.get().steps) == 0 }
-	closed := func() bool { return !st.planOpen.Get() }
-	layout := style.Of(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), ui.Animate(&ui.Transition{Animation: ui.Smooth}))
+	layout := chatStatusPanelLayout()
 	// Keep both boxes mounted so the plan can animate in and its steps can
 	// update while either box is moving.
 	ui.Column().Key("plan-"+t.ID).Style(
@@ -941,7 +971,7 @@ func (a *desktop) planPanel(t *conversation) {
 		style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(radiusCard), style.Background(style.Palette.Surface),
 	).AccessHidden(empty).Children(func() {
 		a.planPanelHeader(st)
-		ui.Column().Style(layout, style.Collapse(closed)).AccessHidden(closed).Children(func() {
+		chatStatusPanelBody(st.planOpen.Get, func() {
 			ui.ScrollView().Style(style.MaxHeight(150), style.Gap(gapInline), style.Padding(0, 6, 4)).Children(func() {
 				st.plan.show(func(plan planPanelData) {
 					// Toggling the panel leaves the reader's scroll position alone.
@@ -971,13 +1001,7 @@ func (a *desktop) planPanelHeader(st *chatUI) {
 			}).Style(style.FontSize(fsTiny), style.TextColor(ink))
 			ui.Spacer()
 
-			turn := ui.AnimateTo(func() float32 {
-				if st.planOpen.Get() {
-					return 0
-				}
-				return -90
-			}, ui.Animation{Duration: uikit.DisclosureDuration, Ease: ui.EaseOut})
-			iconGlyph("chevrondown", sizeCaretBlock).Style(style.Rotate(turn.Get))
+			chatStatusPanelChevron(st.planOpen.Get)
 		})
 	})
 }

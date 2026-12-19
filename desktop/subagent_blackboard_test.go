@@ -112,98 +112,82 @@ func TestSubagentBlackboardSnapshotAndHistoryRestore(t *testing.T) {
 	}
 }
 
-func TestSubagentBlackboardNativeDisclosure(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		a := &desktop{prefs: defaultPrefs()}
-		if dark {
-			a.prefs.Appearance = "dark"
-		} else {
-			a.prefs.Appearance = "light"
-		}
-		row := map[string]any{"role": "subagent", "subId": "sub", "status": "running"}
-		conv := &conversation{ID: "session", Messages: []map[string]any{row}}
-		tt := ui.NewTester(func() {
-			c := ui.Current()
-			c.DisableAnimations()
-			c.SetTheme(a.theme())
-			ui.Column().Style(s.Width(s.Fill), s.Padding(20)).Children(func() { a.chatMessages(conv, 0) })
-		}, 850, 700)
-		if _, ok := tt.Find("子代理黑板 sub"); ok {
-			t.Fatal("silent agent exposed a blackboard entrance")
-		}
-		event := blackboardEvent(1, "received")
-		event["replyTo"], event["body"], event["truncated"] = 9, "BLACKBOARD_BODY", true
-		applySubagentBlackboard(row, map[string]any{"blackboardReceived": 1, "blackboardEvent": event})
-		conv.refreshTranscriptTool(0, -1)
-		tt.Frame()
-		if tt.HasText("BLACKBOARD_BODY") {
-			t.Fatal("collapsed card constructed log entries")
-		}
-		if err := tt.Click("子代理黑板 sub"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if !tt.HasText("BLACKBOARD_BODY") || !conv.uiState().ToolOpen["sub-blackboard-sub"] {
-			t.Fatalf("running agent's blackboard did not open: %v", tt.Texts())
-		}
-		entry := list(row, "blackboardEvents")[0].(map[string]any)
-		if !tt.HasText(str(entry, "_blackboardHeading")) || !tt.HasText(str(entry, "_blackboardRoute")) {
-			t.Fatal("communication metadata did not render")
-		}
-		row["status"], row["summary"] = "success", "REPORT_BODY"
-		conv.refreshTranscriptTool(0, -1)
-		tt.Frame()
-		if err := tt.Click("子代理报告 sub"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if !tt.HasText("REPORT_BODY") || tt.HasText("BLACKBOARD_BODY") || conv.uiState().ToolOpen["sub-blackboard-sub"] {
-			t.Fatal("report did not exclusively replace the blackboard")
-		}
-		if err := tt.Click("子代理黑板 sub"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if tt.HasText("REPORT_BODY") || !tt.HasText("BLACKBOARD_BODY") || conv.uiState().ToolOpen["sub-sub"] {
-			t.Fatal("blackboard did not exclusively replace the report")
-		}
-		if err := tt.Click("子代理黑板 sub"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if conv.uiState().ToolOpen["sub-blackboard-sub"] || tt.HasText("BLACKBOARD_BODY") {
-			t.Fatal("second click did not collapse the log")
-		}
+func TestSubagentBlackboardIsRetainedWithoutDisclosure(t *testing.T) {
+	for _, appearance := range []string{"light", "dark"} {
+		t.Run(appearance, func(t *testing.T) {
+			a := &desktop{prefs: defaultPrefs()}
+			a.prefs.Appearance = appearance
+			conv := &conversation{ID: "session"}
+			a.tabs = []*conversation{conv}
+			a.applyEvent("sub:spawn", map[string]any{"sessionId": conv.ID, "id": "sub", "status": "running"})
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				c.DisableAnimations()
+				c.SetTheme(a.theme())
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.chatMessages(conv, 0) })
+			}, 850, 1000)
+			defer tt.Close()
+			click := func(label string) {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+			}
+			click("子代理详情 sub")
+			if _, ok := tt.Find("子代理黑板 sub"); ok {
+				t.Fatal("silent agent exposed a blackboard entrance")
+			}
+			event := blackboardEvent(1, "received")
+			event["replyTo"], event["body"], event["truncated"] = 9, "BLACKBOARD_BODY", true
+			a.applyEvent("sub:blackboard", map[string]any{"sessionId": conv.ID, "id": "sub", "blackboardReceived": 1, "blackboardEvent": event})
+			tt.Frame()
+			click("结果")
+			if tt.HasText("BLACKBOARD_BODY") || tt.HasText("子代理黑板 sub") {
+				t.Fatal("detail exposed blackboard messages")
+			}
+			entry := list(conv.Messages[0], "blackboardEvents")[0].(map[string]any)
+			if str(entry, "body") != "BLACKBOARD_BODY" || str(entry, "_blackboardHeading") == "" || str(entry, "_blackboardRoute") == "" {
+				t.Fatal("removed display changed the stored communication metadata")
+			}
+		})
 	}
 }
 
-// A run knows its model as soon as it spawns. That is not a report, so the
-// entrance stays shut until the run has something to show.
+// A run knows its model at spawn; that doesn't create or replace its report.
 func TestSubagentReportWaitsForItsReport(t *testing.T) {
 	a := &desktop{prefs: defaultPrefs()}
-	row := map[string]any{
-		"role": "subagent", "subId": "run", "status": "running", "description": "task",
-		"model": "fixture-model", "providerName": "fixture",
-	}
-	conv := &conversation{ID: "session", Messages: []map[string]any{row}}
+	conv := &conversation{ID: "session"}
+	a.tabs = []*conversation{conv}
+	a.applyEvent("sub:spawn", map[string]any{"sessionId": conv.ID, "id": "run", "status": "running", "task": "task", "model": "fixture-model"})
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.theme())
-		ui.Column().Style(s.Width(s.Fill), s.Padding(20)).Children(func() { a.chatMessages(conv, 0) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.chatMessages(conv, 0) })
 	}, 850, 700)
 	defer tt.Close()
-	assertActionDisabled(t, tt, "子代理报告 run", true)
-
-	row["status"], row["summary"] = "success", "REPORT_BODY"
-	conv.refreshTranscriptTool(0, -1)
-	tt.Frame()
-	assertActionDisabled(t, tt, "子代理报告 run", false)
-	if err := tt.Click("子代理报告 run"); err != nil {
-		t.Fatal(err)
+	for _, label := range []string{"子代理详情 run"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
 	}
+	if tt.HasText("REPORT_BODY") {
+		t.Fatal("running child displayed a final report")
+	}
+	a.applyEvent("sub:done", map[string]any{"sessionId": conv.ID, "id": "run", "summary": "REPORT_BODY"})
 	tt.Frame()
+	if conv.uiState().agents.open.Peek() {
+		t.Fatal("completed child left the panel open")
+	}
+	for _, label := range []string{"子代理", "结果"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
 	if !tt.HasText("REPORT_BODY") {
-		t.Fatalf("the finished run did not show its report: %v", tt.Texts())
+		t.Fatalf("finished child did not show its report: %v", tt.Texts())
 	}
 }

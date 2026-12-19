@@ -877,11 +877,10 @@ func (m *scheduledTaskManager) run(task ScheduledTask) {
 	result, runErr := func() (*AgentDelegateResult, error) {
 		defer m.app.releaseSubagentSlot()
 		return m.app.executeDelegate(ctx, cfg, "scheduled:"+task.ID, AgentDelegateRequest{
-			Task:         "You are executing a scheduled task in isolated fresh context. The task persists across Ally restarts. Do not create, list, or delete scheduled tasks. Complete the instruction and finish with a concise report for the user.\n\n" + task.Instruction,
-			description:  "Scheduled: " + task.Name,
-			CleanContext: false,
-			MaxSteps:     task.MaxSteps,
-			tools:        m.app.scheduledTaskTools(cfg),
+			Task:        "You are executing a scheduled task in isolated fresh context. The task persists across Ally restarts. Do not create, list, or delete scheduled tasks. Complete the instruction and finish with a concise report for the user.\n\n" + task.Instruction,
+			description: "Scheduled: " + task.Name,
+			MaxSteps:    task.MaxSteps,
+			tools:       m.app.scheduledTaskTools(cfg),
 		})
 	}()
 	if result != nil && result.AgentID != "" {

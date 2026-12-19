@@ -6,6 +6,7 @@ import (
 	"ally-dev/locales"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -219,7 +220,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	}
 	// finishRun releases the session before dispatching its terminal event.
 	// An API successor can already own this tab, including its retry notice.
-	if name == "run:done" || name == "run:error" || name == "run:attempt" || name == "run:retry" {
+	if name == "run:done" || name == "run:error" || name == "run:attempt" || name == "run:retry" || name == "run:waiting_children" {
 		if id := str(p, "runId"); id != "" {
 			if t.RunID != "" {
 				if id != t.RunID {
@@ -255,6 +256,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			ui.setPlan(steps)
 		}
 	case "run:start":
+		ui.WaitingChildren, ui.ParentInterrupted = false, false
 		ui.attempt = nil
 		t.trayOutcome = ""
 		wasStarting := t.Busy
@@ -274,10 +276,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		t.RunID = id
 		a.setConversationBusy(t, true)
 		t.Status = locales.Text("正在连接模型…")
-		if t.CancelRequested && t.RunID != "" {
-			id := t.RunID
-			t.CancelRequested = false
-			a.job(func() error { return a.core.CancelRun(id) })
+		if a.dispatchPendingConversationCancel(t) {
 			t.Status = ""
 		}
 		ui.ThinkingBytes = 0
@@ -288,8 +287,16 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		}
 		ui.CompactNote = ""
 	case "run:attempt":
+		ui.WaitingChildren, ui.ParentInterrupted = false, false
 		t.finishChatBody()
 		ui.Stream = nil
+		if count := int(num(p, "delegateUpdateCount")); count > 0 && t.Busy {
+			invalidateChatSearch(t)
+			t.Messages = append(t.Messages, map[string]any{
+				"role": "notice", "tone": "subagent",
+				"content": fmt.Sprintf(locales.Text("已向主代理转交 %d 条子代理更新"), count),
+			})
+		}
 		ui.attempt = &responseAttempt{runID: str(p, "runId"), first: len(t.Messages)}
 	case "run:attachment":
 		a.recordAttachmentReference(t, p)
@@ -430,10 +437,24 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		if t == a.current() {
 			a.notify(compactionToast(p))
 		}
+	case "run:waiting_children":
+		if !t.Busy {
+			return
+		}
+		ui.WaitingChildren, ui.ParentInterrupted = true, boolOf(p, "parentInterrupted")
+		t.finishChatBody()
+		ui.Stream = nil
+		ui.ThinkingBytes = 0
+		if ui.ParentInterrupted {
+			t.Status = locales.Text("主代理已中断，再按 Esc 停止子代理")
+		} else {
+			t.Status = locales.Text("等待子代理，可继续对话")
+		}
 	case "run:inject":
 		ui.ThinkingBytes = 0
 		t.Status = locales.Text("已注入新消息，继续执行…")
 	case "run:done", "run:error":
+		ui.WaitingChildren, ui.ParentInterrupted = false, false
 		ui.attempt = nil
 		ui.AutoCompactInputs = nil
 		defer a.refreshNativeTray()
@@ -606,6 +627,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	// Tool kind, SSH target and sub-agent identity can arrive after the
 	// transcript has already decided which rows open a block.
 	beforeKind := readGrepGroupName(m)
+	beforeHidden := hiddenSubagentRecord(m)
 	beforeAlias := ""
 	beforeAwaitingSSHArgs := false
 	if beforeKind == "remote_run_command" {
@@ -618,7 +640,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	}
 	defer func() {
 		afterKind := readGrepGroupName(m)
-		if beforeKind != afterKind ||
+		if beforeKind != afterKind || beforeHidden != hiddenSubagentRecord(m) ||
 			(afterKind == "subagent" && beforeAgent != str(toolResult(m), "agentId")) ||
 			(afterKind == "remote_run_command" && (beforeAlias != sshCommandAlias(m) || beforeAwaitingSSHArgs != sshCommandAwaitingArgs(m))) {
 			t.markHistoryAt(index)
@@ -852,10 +874,25 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	if index >= 0 {
 		row = t.Messages[index]
 	}
-	previousOwner := t.mountedToolOwner(index)
-	defer func() { t.refreshTranscriptTool(index, previousOwner) }()
+	panel := &t.uiState().agents
+	if row == nil {
+		if item := panel.item(id); item != nil {
+			row = maps.Clone(item.data.peek())
+		}
+	}
+	defer func() {
+		if row == nil {
+			return
+		}
+		panel.publish(row)
+	}()
 	if name == "sub:blackboard" {
 		if row != nil {
+			// Only identity-bearing events may consume this name. Tool starts
+			// carry the same counters but their name identifies the tool.
+			if name := str(p, "name"); name != "" {
+				row["subagentName"] = name
+			}
 			applySubagentBlackboard(row, p)
 		}
 		return
@@ -866,21 +903,29 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 		t.Messages = append(t.Messages, row)
 		index = len(t.Messages) - 1
 	}
+	if rev := num(p, "revision"); rev > num(row, "revision") {
+		row["exchange"], row["revision"] = p["exchange"], rev
+	}
 	if _, hasCounts := p["blackboardSent"]; hasCounts {
 		applySubagentBlackboard(row, p)
 	}
 	// "error" is deliberately absent: a sub:tool:error carries the failing
 	// tool's message, and copying it here marked the whole run failed while it
 	// was still working. Terminal events set the row's error explicitly below.
-	for _, k := range []string{"description", "profile", "status", "maxSteps", "startTime", "stopReason", "summary", "step", "model", "providerName", "reasoningEffort", "independentModel"} {
+	for _, k := range []string{"description", "task", "progress", "blocker", "filesEdited", "profile", "status", "maxSteps", "startTime", "stopReason", "step", "model", "providerName", "reasoningEffort", "independentModel"} {
 		if v, ok := p[k]; ok {
 			row[k] = v
 		}
 	}
-	for _, k := range []string{"inputTokens", "outputTokens", "totalTokens", "contextTokens", "cacheHitTokens", "cacheMissTokens", "durationMs"} {
+	for _, k := range []string{"inputTokens", "outputTokens", "totalTokens", "contextTokens", "contextWindow", "cacheHitTokens", "cacheMissTokens", "durationMs"} {
 		if v, ok := p[k]; ok {
 			row[k] = v
 		}
+	}
+	if tool := str(p, "latestToolName"); tool != "" {
+		row["latestToolName"], row["latestToolPurpose"] = tool, str(p, "latestToolPurpose")
+	} else if label := str(p, "latestTool"); label != "" && str(row, "latestToolName") == "" {
+		row["latestTool"] = label
 	}
 	if role := str(p, "role"); role != "" {
 		row["subagentRole"] = role
@@ -891,9 +936,15 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	} else if step := num(p, "step"); step > 0 {
 		row["steps"] = step
 	}
+	if name == "sub:done" || name == "sub:error" {
+		row["summary"] = str(p, "summary")
+	}
 	switch name {
 	case "sub:spawn":
-		row["status"] = "running"
+		row["subagentName"] = str(p, "name")
+		if str(p, "status") == "" {
+			row["status"] = "running"
+		}
 	case "sub:compact":
 		row["compacting"] = true
 	case "sub:compacted":
@@ -914,16 +965,17 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	case "sub:error":
 		delete(row, "compacting")
 		row["status"] = "error"
+		if str(p, "status") == "cancelled" || str(p, "error") == "cancelled" {
+			row["status"] = "cancelled"
+		}
 		if e := str(p, "error"); e != "" {
 			row["error"] = e
 		}
 	case "sub:tool:start", "sub:tool:result", "sub:tool:error":
 		if name == "sub:tool:start" {
-			latest := describeTool(str(p, "name")).label
-			if purpose := str(p, "purpose"); purpose != "" {
-				latest += " · " + purpose
-			}
-			row["latestTool"] = latest
+			// The start event names the tool that actually began executing.
+			row["latestToolName"], row["latestToolPurpose"] = str(p, "name"), str(p, "purpose")
+			row["latestTool"] = agentLatestTool(row)
 		}
 		tools, _ := row["toolCalls"].([]any)
 		var entry map[string]any
@@ -945,11 +997,14 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 		entry["state"] = name
 		entry["toolState"] = strings.TrimPrefix(name, "sub:")
 		entry["status"] = toolState(entry)
+		if len(tools) > 100 {
+			tools = slices.Clone(tools[len(tools)-100:])
+		}
 		row["toolCalls"] = tools
 	}
-	if (name == "sub:done" || name == "sub:error") && a.core != nil && a.win != nil {
-		// The backend keeps the full report; pull it once so the expanded card
-		// can show it.
+	// Terminal events carry the result. Repair only missing board entries.
+	if (name == "sub:done" || name == "sub:error") && index >= 0 && a.core != nil && a.win != nil &&
+		len(list(row, "blackboardEvents")) < min(backend.MaxSubagentBlackboardEvents, int(num(row, "blackboardSent")+num(row, "blackboardReceived"))) {
 		backend.GoSafe("subagent run refresh", func() {
 			runs := a.core.GetSubagents()
 			a.win.Update(func() { a.applySubagentSnapshot(t, sid, id, runs) })
@@ -979,11 +1034,23 @@ func (a *desktop) applySubagentSnapshot(t *conversation, sid, id string, runs []
 		msg["inputTokens"] = run.InputTokens
 		msg["outputTokens"] = run.OutputTokens
 		msg["contextTokens"] = run.ContextTokens
+		if run.ContextWindow > 0 {
+			msg["contextWindow"] = run.ContextWindow
+		}
+		if run.MaxSteps > 0 {
+			msg["maxSteps"] = run.MaxSteps
+		}
+		if run.DurationMS > 0 {
+			msg["durationMs"] = run.DurationMS
+		}
+		if run.LatestToolName != "" {
+			msg["latestToolName"], msg["latestToolPurpose"] = run.LatestToolName, run.LatestToolPurpose
+		}
 		msg["cacheHitTokens"] = run.CacheHitTokens
 		msg["cacheMissTokens"] = run.CacheMissTokens
 		msg["status"] = strings.ToLower(run.Status)
 		mergeSubagentBlackboardRun(msg, run)
-		t.refreshTranscriptTool(i, -1)
+		t.uiState().agents.publish(msg)
 		return
 	}
 }

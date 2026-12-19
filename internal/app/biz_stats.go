@@ -581,9 +581,33 @@ func withUsageIdentity(ctx context.Context, sessionID, runID string) context.Con
 }
 
 func (a *App) recordLLMUsageContext(ctx context.Context, model, workspace string, usage *modelUsage, fallbackOutput int) {
+	if run := subagentUsageRun(ctx); run != nil {
+		a.accumulateSubagentTokenUsage(run, usage, fallbackOutput)
+	}
 	a.recordWorkspaceTokenUsage(workspace, usage, fallbackOutput)
 	identity, _ := ctx.Value(usageIdentityKey{}).(usageIdentity)
 	a.recordTokenStatsForIdentity(model, workspace, usage, fallbackOutput, identity)
+}
+
+// llmTokenCounts uses provider prompt usage and, where output usage is
+// missing, the observed text estimate. Never invent a billable input count.
+func llmTokenCounts(usage *modelUsage, fallbackOutput int) (input, output int) {
+	output = fallbackOutput
+	if usage != nil {
+		input = max(0, usage.PromptTokens)
+		if usage.CompletionTokens > 0 {
+			output = usage.CompletionTokens
+		}
+	}
+	return input, max(0, output)
+}
+
+func (a *App) recordModelResultUsage(ctx context.Context, model, workspace string, result *modelStreamResult) {
+	fallbackOutput := 0
+	if result.Usage == nil || result.Usage.CompletionTokens <= 0 {
+		fallbackOutput = estimateCompletionTokens(result.Content, result.Reasoning, result.ToolCalls)
+	}
+	a.recordLLMUsageContext(ctx, model, workspace, result.Usage, fallbackOutput)
 }
 
 // recordTokenStats is a fire-and-forget hook called after each LLM step. It never
@@ -602,18 +626,11 @@ func (a *App) recordTokenStatsForIdentity(model, workspace string, usage *modelU
 	if a.stats == nil {
 		return
 	}
-	input := 0
-	output := fallbackOutput
+	input, output := llmTokenCounts(usage, fallbackOutput)
 	cacheHit := 0
 	cacheMiss := 0
 	cacheWrite := 0
 	if usage != nil {
-		if usage.PromptTokens > 0 {
-			input = usage.PromptTokens
-		}
-		if usage.CompletionTokens > 0 {
-			output = usage.CompletionTokens
-		}
 		cacheHit = usage.CacheHitTokens
 		cacheMiss = usage.CacheMissTokens
 		cacheWrite = usage.CacheWriteTokens

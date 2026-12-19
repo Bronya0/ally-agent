@@ -183,7 +183,7 @@ func (a *desktop) drainQuitTranscripts(done func()) {
 		}
 		if id := t.RunID; id == "" {
 			// Both admission and run:start already honor this pending cancel.
-			t.CancelRequested = true
+			t.CancelRequested, t.hardCancelRequested = true, true
 		} else {
 			go func() { _ = a.core.CancelRun(id) }()
 		}

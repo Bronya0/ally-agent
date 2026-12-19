@@ -126,6 +126,7 @@ func TestToolStatusSurvivesSessionRewind(t *testing.T) {
 	}
 	restarted := newIsolatedChatTestApp(t)
 	restarted.historiesDir = a.historiesDir
+	restarted.sessionsDir = a.sessionsDir
 	for _, app := range []*App{a, restarted} {
 		got := app.loadSessionHistoryCopy(id)
 		statuses := app.reasoningStash.toolStatuses(scope)

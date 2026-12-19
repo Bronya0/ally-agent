@@ -36,10 +36,238 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// UiAgentQueued says "Queued"
+// in the language the app shows.
+func UiAgentQueued() string {
+	return Catalog.Say("ui_agent_queued", nil)
+}
+
+// UiAgentQueued says "Queued"
+// in the language of msgs.
+func (msgs Messages) UiAgentQueued() string {
+	return Catalog.Format(msgs.locale, "ui_agent_queued", nil)
+}
+
+// UiAgentInput says "Needs input"
+// in the language the app shows.
+func UiAgentInput() string {
+	return Catalog.Say("ui_agent_input", nil)
+}
+
+// UiAgentInput says "Needs input"
+// in the language of msgs.
+func (msgs Messages) UiAgentInput() string {
+	return Catalog.Format(msgs.locale, "ui_agent_input", nil)
+}
+
+// UiAgentDetails says "Subagent details"
+// in the language the app shows.
+func UiAgentDetails() string {
+	return Catalog.Say("ui_agent_details", nil)
+}
+
+// UiAgentDetails says "Subagent details"
+// in the language of msgs.
+func (msgs Messages) UiAgentDetails() string {
+	return Catalog.Format(msgs.locale, "ui_agent_details", nil)
+}
+
+// UiAgentCancel says "Cancel subagent and keep existing changes"
+// in the language the app shows.
+func UiAgentCancel() string {
+	return Catalog.Say("ui_agent_cancel", nil)
+}
+
+// UiAgentCancel says "Cancel subagent and keep existing changes"
+// in the language of msgs.
+func (msgs Messages) UiAgentCancel() string {
+	return Catalog.Format(msgs.locale, "ui_agent_cancel", nil)
+}
+
+// UiAgentIssue says "Blocker"
+// in the language the app shows.
+func UiAgentIssue() string {
+	return Catalog.Say("ui_agent_issue", nil)
+}
+
+// UiAgentIssue says "Blocker"
+// in the language of msgs.
+func (msgs Messages) UiAgentIssue() string {
+	return Catalog.Format(msgs.locale, "ui_agent_issue", nil)
+}
+
+// UiAgentProgress says "Recent progress"
+// in the language the app shows.
+func UiAgentProgress() string {
+	return Catalog.Say("ui_agent_progress", nil)
+}
+
+// UiAgentProgress says "Recent progress"
+// in the language of msgs.
+func (msgs Messages) UiAgentProgress() string {
+	return Catalog.Format(msgs.locale, "ui_agent_progress", nil)
+}
+
+// UiAgentPartial says "Partial results"
+// in the language the app shows.
+func UiAgentPartial() string {
+	return Catalog.Say("ui_agent_partial", nil)
+}
+
+// UiAgentPartial says "Partial results"
+// in the language of msgs.
+func (msgs Messages) UiAgentPartial() string {
+	return Catalog.Format(msgs.locale, "ui_agent_partial", nil)
+}
+
+// UiAgentChanges says "Changed files"
+// in the language the app shows.
+func UiAgentChanges() string {
+	return Catalog.Say("ui_agent_changes", nil)
+}
+
+// UiAgentChanges says "Changed files"
+// in the language of msgs.
+func (msgs Messages) UiAgentChanges() string {
+	return Catalog.Format(msgs.locale, "ui_agent_changes", nil)
+}
+
+// UiAgentConversation says "Messages with the main agent"
+// in the language the app shows.
+func UiAgentConversation() string {
+	return Catalog.Say("ui_agent_conversation", nil)
+}
+
+// UiAgentConversation says "Messages with the main agent"
+// in the language of msgs.
+func (msgs Messages) UiAgentConversation() string {
+	return Catalog.Format(msgs.locale, "ui_agent_conversation", nil)
+}
+
+// UiAgentReceiptPending says "Pending"
+// in the language the app shows.
+func UiAgentReceiptPending() string {
+	return Catalog.Say("ui_agent_receipt_pending", nil)
+}
+
+// UiAgentReceiptPending says "Pending"
+// in the language of msgs.
+func (msgs Messages) UiAgentReceiptPending() string {
+	return Catalog.Format(msgs.locale, "ui_agent_receipt_pending", nil)
+}
+
+// UiAgentReceipt says "Received"
+// in the language the app shows.
+func UiAgentReceipt() string {
+	return Catalog.Say("ui_agent_receipt", nil)
+}
+
+// UiAgentReceipt says "Received"
+// in the language of msgs.
+func (msgs Messages) UiAgentReceipt() string {
+	return Catalog.Format(msgs.locale, "ui_agent_receipt", nil)
+}
+
+// UiAgentNoReceipt says "Unconfirmed"
+// in the language the app shows.
+func UiAgentNoReceipt() string {
+	return Catalog.Say("ui_agent_no_receipt", nil)
+}
+
+// UiAgentNoReceipt says "Unconfirmed"
+// in the language of msgs.
+func (msgs Messages) UiAgentNoReceipt() string {
+	return Catalog.Format(msgs.locale, "ui_agent_no_receipt", nil)
+}
+
+// UiAgentReceiptNote says "Received means the model responded. Verification is separate."
+// in the language the app shows.
+func UiAgentReceiptNote() string {
+	return Catalog.Say("ui_agent_receipt_note", nil)
+}
+
+// UiAgentReceiptNote says "Received means the model responded. Verification is separate."
+// in the language of msgs.
+func (msgs Messages) UiAgentReceiptNote() string {
+	return Catalog.Format(msgs.locale, "ui_agent_receipt_note", nil)
+}
+
+// UiAgentMainInterrupted says "Main agent interrupted. Press Esc again to stop subagents."
+// in the language the app shows.
+func UiAgentMainInterrupted() string {
+	return Catalog.Say("ui_agent_main_interrupted", nil)
+}
+
+// UiAgentMainInterrupted says "Main agent interrupted. Press Esc again to stop subagents."
+// in the language of msgs.
+func (msgs Messages) UiAgentMainInterrupted() string {
+	return Catalog.Format(msgs.locale, "ui_agent_main_interrupted", nil)
+}
+
+// UiAgentWaiting says "Waiting for subagents. You can keep chatting."
+// in the language the app shows.
+func UiAgentWaiting() string {
+	return Catalog.Say("ui_agent_waiting", nil)
+}
+
+// UiAgentWaiting says "Waiting for subagents. You can keep chatting."
+// in the language of msgs.
+func (msgs Messages) UiAgentWaiting() string {
+	return Catalog.Format(msgs.locale, "ui_agent_waiting", nil)
+}
+
+// UiAgentUpdatesForwarded says "Forwarded subagent updates to the main agent (%d)"
+// in the language the app shows.
+func UiAgentUpdatesForwarded() string {
+	return Catalog.Say("ui_agent_updates_forwarded", nil)
+}
+
+// UiAgentUpdatesForwarded says "Forwarded subagent updates to the main agent (%d)"
+// in the language of msgs.
+func (msgs Messages) UiAgentUpdatesForwarded() string {
+	return Catalog.Format(msgs.locale, "ui_agent_updates_forwarded", nil)
+}
+
+// UiAgentSummary says "Summary sent"
+// in the language the app shows.
+func UiAgentSummary() string {
+	return Catalog.Say("ui_agent_summary", nil)
+}
+
+// UiAgentSummary says "Summary sent"
+// in the language of msgs.
+func (msgs Messages) UiAgentSummary() string {
+	return Catalog.Format(msgs.locale, "ui_agent_summary", nil)
+}
+
+// UiAgentDispatch says "Assignment"
+// in the language the app shows.
+func UiAgentDispatch() string {
+	return Catalog.Say("ui_agent_dispatch", nil)
+}
+
+// UiAgentDispatch says "Assignment"
+// in the language of msgs.
+func (msgs Messages) UiAgentDispatch() string {
+	return Catalog.Format(msgs.locale, "ui_agent_dispatch", nil)
+}
+
+// UiShowWelcomeAvatar says "Show welcome avatar"
+// in the language the app shows.
+func UiShowWelcomeAvatar() string {
+	return Catalog.Say("ui_show_welcome_avatar", nil)
+}
+
+// UiShowWelcomeAvatar says "Show welcome avatar"
+// in the language of msgs.
+func (msgs Messages) UiShowWelcomeAvatar() string {
+	return Catalog.Format(msgs.locale, "ui_show_welcome_avatar", nil)
+}
+
 // UiAllyHomeGreeting says "How can Ally help you today?"
 // in the language the app shows.
 func UiAllyHomeGreeting() string {
-	return i18n.Say(func(l string) string { return In(l).UiAllyHomeGreeting() })
+	return Catalog.Say("ui_ally_home_greeting", nil)
 }
 
 // UiAllyHomeGreeting says "How can Ally help you today?"
@@ -51,7 +279,7 @@ func (msgs Messages) UiAllyHomeGreeting() string {
 // UiWorkspaceOpeningPromptsNote says "Suggestions use the first messages of previous chats in this workspace only. Click a suggestion to send it."
 // in the language the app shows.
 func UiWorkspaceOpeningPromptsNote() string {
-	return i18n.Say(func(l string) string { return In(l).UiWorkspaceOpeningPromptsNote() })
+	return Catalog.Say("ui_workspace_opening_prompts_note", nil)
 }
 
 // UiWorkspaceOpeningPromptsNote says "Suggestions use the first messages of previous chats in this workspace only. Click a suggestion to send it."
@@ -63,7 +291,7 @@ func (msgs Messages) UiWorkspaceOpeningPromptsNote() string {
 // UiWorkspaceOpeningPrompts says "Show frequent openers"
 // in the language the app shows.
 func UiWorkspaceOpeningPrompts() string {
-	return i18n.Say(func(l string) string { return In(l).UiWorkspaceOpeningPrompts() })
+	return Catalog.Say("ui_workspace_opening_prompts", nil)
 }
 
 // UiWorkspaceOpeningPrompts says "Show frequent openers"
@@ -75,7 +303,7 @@ func (msgs Messages) UiWorkspaceOpeningPrompts() string {
 // UiChatHomeTitle says "Chat home"
 // in the language the app shows.
 func UiChatHomeTitle() string {
-	return i18n.Say(func(l string) string { return In(l).UiChatHomeTitle() })
+	return Catalog.Say("ui_chat_home_title", nil)
 }
 
 // UiChatHomeTitle says "Chat home"
@@ -87,7 +315,7 @@ func (msgs Messages) UiChatHomeTitle() string {
 // UiWaitCurrentTask says "Wait for the current task to finish"
 // in the language the app shows.
 func UiWaitCurrentTask() string {
-	return i18n.Say(func(l string) string { return In(l).UiWaitCurrentTask() })
+	return Catalog.Say("ui_wait_current_task", nil)
 }
 
 // UiWaitCurrentTask says "Wait for the current task to finish"
@@ -99,7 +327,7 @@ func (msgs Messages) UiWaitCurrentTask() string {
 // UiMermaidFullscreen says "Full screen"
 // in the language the app shows.
 func UiMermaidFullscreen() string {
-	return i18n.Say(func(l string) string { return In(l).UiMermaidFullscreen() })
+	return Catalog.Say("ui_mermaid_fullscreen", nil)
 }
 
 // UiMermaidFullscreen says "Full screen"
@@ -111,7 +339,7 @@ func (msgs Messages) UiMermaidFullscreen() string {
 // UiMermaidRestore says "Restore"
 // in the language the app shows.
 func UiMermaidRestore() string {
-	return i18n.Say(func(l string) string { return In(l).UiMermaidRestore() })
+	return Catalog.Say("ui_mermaid_restore", nil)
 }
 
 // UiMermaidRestore says "Restore"
@@ -123,7 +351,7 @@ func (msgs Messages) UiMermaidRestore() string {
 // UiProjectConclusions says "Document project conclusions"
 // in the language the app shows.
 func UiProjectConclusions() string {
-	return i18n.Say(func(l string) string { return In(l).UiProjectConclusions() })
+	return Catalog.Say("ui_project_conclusions", nil)
 }
 
 // UiProjectConclusions says "Document project conclusions"
@@ -135,7 +363,7 @@ func (msgs Messages) UiProjectConclusions() string {
 // UiProjectConclusionsPrompt says "Review this round and identify confirmed conclusions that are significant or useful for future reference, such as dep…"
 // in the language the app shows.
 func UiProjectConclusionsPrompt() string {
-	return i18n.Say(func(l string) string { return In(l).UiProjectConclusionsPrompt() })
+	return Catalog.Say("ui_project_conclusions_prompt", nil)
 }
 
 // UiProjectConclusionsPrompt says "Review this round and identify confirmed conclusions that are significant or useful for future reference, such as dep…"
@@ -147,7 +375,7 @@ func (msgs Messages) UiProjectConclusionsPrompt() string {
 // Ui1c87b4613673 says "Plan snapshot"
 // in the language the app shows.
 func Ui1c87b4613673() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1c87b4613673() })
+	return Catalog.Say("ui_1c87b4613673", nil)
 }
 
 // Ui1c87b4613673 says "Plan snapshot"
@@ -159,7 +387,7 @@ func (msgs Messages) Ui1c87b4613673() string {
 // UiDc9591e56d50 says "In progress"
 // in the language the app shows.
 func UiDc9591e56d50() string {
-	return i18n.Say(func(l string) string { return In(l).UiDc9591e56d50() })
+	return Catalog.Say("ui_dc9591e56d50", nil)
 }
 
 // UiDc9591e56d50 says "In progress"
@@ -171,7 +399,7 @@ func (msgs Messages) UiDc9591e56d50() string {
 // Ui5b715411b1f9 says "Pending"
 // in the language the app shows.
 func Ui5b715411b1f9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5b715411b1f9() })
+	return Catalog.Say("ui_5b715411b1f9", nil)
 }
 
 // Ui5b715411b1f9 says "Pending"
@@ -183,7 +411,7 @@ func (msgs Messages) Ui5b715411b1f9() string {
 // Ui707ff823ca87 says "%d earlier steps omitted"
 // in the language the app shows.
 func Ui707ff823ca87() string {
-	return i18n.Say(func(l string) string { return In(l).Ui707ff823ca87() })
+	return Catalog.Say("ui_707ff823ca87", nil)
 }
 
 // Ui707ff823ca87 says "%d earlier steps omitted"
@@ -195,7 +423,7 @@ func (msgs Messages) Ui707ff823ca87() string {
 // Ui01fb3a24e08c says "%d later steps omitted"
 // in the language the app shows.
 func Ui01fb3a24e08c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui01fb3a24e08c() })
+	return Catalog.Say("ui_01fb3a24e08c", nil)
 }
 
 // Ui01fb3a24e08c says "%d later steps omitted"
@@ -207,7 +435,7 @@ func (msgs Messages) Ui01fb3a24e08c() string {
 // UiNavPosition says "Navigation"
 // in the language the app shows.
 func UiNavPosition() string {
-	return i18n.Say(func(l string) string { return In(l).UiNavPosition() })
+	return Catalog.Say("ui_nav_position", nil)
 }
 
 // UiNavPosition says "Navigation"
@@ -219,7 +447,7 @@ func (msgs Messages) UiNavPosition() string {
 // UiNavNote says "The sidebar stays on the left; the top menu hides it and opens the menu from the button beside the logo."
 // in the language the app shows.
 func UiNavNote() string {
-	return i18n.Say(func(l string) string { return In(l).UiNavNote() })
+	return Catalog.Say("ui_nav_note", nil)
 }
 
 // UiNavNote says "The sidebar stays on the left; the top menu hides it and opens the menu from the button beside the logo."
@@ -231,7 +459,7 @@ func (msgs Messages) UiNavNote() string {
 // UiNavSidebar says "Sidebar"
 // in the language the app shows.
 func UiNavSidebar() string {
-	return i18n.Say(func(l string) string { return In(l).UiNavSidebar() })
+	return Catalog.Say("ui_nav_sidebar", nil)
 }
 
 // UiNavSidebar says "Sidebar"
@@ -243,7 +471,7 @@ func (msgs Messages) UiNavSidebar() string {
 // UiNavTopMenu says "Top menu"
 // in the language the app shows.
 func UiNavTopMenu() string {
-	return i18n.Say(func(l string) string { return In(l).UiNavTopMenu() })
+	return Catalog.Say("ui_nav_top_menu", nil)
 }
 
 // UiNavTopMenu says "Top menu"
@@ -255,7 +483,7 @@ func (msgs Messages) UiNavTopMenu() string {
 // UiHeadlessStart says "Start headless mode"
 // in the language the app shows.
 func UiHeadlessStart() string {
-	return i18n.Say(func(l string) string { return In(l).UiHeadlessStart() })
+	return Catalog.Say("ui_headless_start", nil)
 }
 
 // UiHeadlessStart says "Start headless mode"
@@ -267,7 +495,7 @@ func (msgs Messages) UiHeadlessStart() string {
 // UiHeadlessIntro says "Once headless mode starts, the API is ready. The enabled and port fields in api.json only apply to the desktop app. L…"
 // in the language the app shows.
 func UiHeadlessIntro() string {
-	return i18n.Say(func(l string) string { return In(l).UiHeadlessIntro() })
+	return Catalog.Say("ui_headless_intro", nil)
 }
 
 // UiHeadlessIntro says "Once headless mode starts, the API is ready. The enabled and port fields in api.json only apply to the desktop app. L…"
@@ -279,7 +507,7 @@ func (msgs Messages) UiHeadlessIntro() string {
 // UiHeadlessLaunch says "1. Open a terminal in the program folder and start Ally"
 // in the language the app shows.
 func UiHeadlessLaunch() string {
-	return i18n.Say(func(l string) string { return In(l).UiHeadlessLaunch() })
+	return Catalog.Say("ui_headless_launch", nil)
 }
 
 // UiHeadlessLaunch says "1. Open a terminal in the program folder and start Ally"
@@ -291,7 +519,7 @@ func (msgs Messages) UiHeadlessLaunch() string {
 // UiHeadlessReady says "Keep this terminal open when API is running appears. Note the address and token file path. Creating api.json alone do…"
 // in the language the app shows.
 func UiHeadlessReady() string {
-	return i18n.Say(func(l string) string { return In(l).UiHeadlessReady() })
+	return Catalog.Say("ui_headless_ready", nil)
 }
 
 // UiHeadlessReady says "Keep this terminal open when API is running appears. Note the address and token file path. Creating api.json alone do…"
@@ -303,7 +531,7 @@ func (msgs Messages) UiHeadlessReady() string {
 // UiHeadlessDefaults says "These commands use the default address and read the token from the default api.json. For custom settings, adjust them…"
 // in the language the app shows.
 func UiHeadlessDefaults() string {
-	return i18n.Say(func(l string) string { return In(l).UiHeadlessDefaults() })
+	return Catalog.Say("ui_headless_defaults", nil)
 }
 
 // UiHeadlessDefaults says "These commands use the default address and read the token from the default api.json. For custom settings, adjust them…"
@@ -315,7 +543,7 @@ func (msgs Messages) UiHeadlessDefaults() string {
 // UiHeadlessCmd says "CMD uses the built-in Windows PowerShell to send requests."
 // in the language the app shows.
 func UiHeadlessCmd() string {
-	return i18n.Say(func(l string) string { return In(l).UiHeadlessCmd() })
+	return Catalog.Say("ui_headless_cmd", nil)
 }
 
 // UiHeadlessCmd says "CMD uses the built-in Windows PowerShell to send requests."
@@ -327,7 +555,7 @@ func (msgs Messages) UiHeadlessCmd() string {
 // UiHeadlessUnix says "The commands below require Python 3 and curl."
 // in the language the app shows.
 func UiHeadlessUnix() string {
-	return i18n.Say(func(l string) string { return In(l).UiHeadlessUnix() })
+	return Catalog.Say("ui_headless_unix", nil)
 }
 
 // UiHeadlessUnix says "The commands below require Python 3 and curl."
@@ -339,7 +567,7 @@ func (msgs Messages) UiHeadlessUnix() string {
 // UiHeadlessSuccess says "If ok is true (True in PowerShell), the API is ready. You can check connectivity without a model. Configure a model b…"
 // in the language the app shows.
 func UiHeadlessSuccess() string {
-	return i18n.Say(func(l string) string { return In(l).UiHeadlessSuccess() })
+	return Catalog.Say("ui_headless_success", nil)
 }
 
 // UiHeadlessSuccess says "If ok is true (True in PowerShell), the API is ready. You can check connectivity without a model. Configure a model b…"
@@ -351,7 +579,7 @@ func (msgs Messages) UiHeadlessSuccess() string {
 // UiHeadlessCopy says "Copy all steps"
 // in the language the app shows.
 func UiHeadlessCopy() string {
-	return i18n.Say(func(l string) string { return In(l).UiHeadlessCopy() })
+	return Catalog.Say("ui_headless_copy", nil)
 }
 
 // UiHeadlessCopy says "Copy all steps"
@@ -363,7 +591,7 @@ func (msgs Messages) UiHeadlessCopy() string {
 // UiHeadlessConnect says "Connection and configuration"
 // in the language the app shows.
 func UiHeadlessConnect() string {
-	return i18n.Say(func(l string) string { return In(l).UiHeadlessConnect() })
+	return Catalog.Say("ui_headless_connect", nil)
 }
 
 // UiHeadlessConnect says "Connection and configuration"
@@ -375,7 +603,7 @@ func (msgs Messages) UiHeadlessConnect() string {
 // Ui2b7f90c1d4a3 says "Only local connections are allowed by default. Add options after --headless. In PowerShell, keep them inside the same…"
 // in the language the app shows.
 func Ui2b7f90c1d4a3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2b7f90c1d4a3() })
+	return Catalog.Say("ui_2b7f90c1d4a3", nil)
 }
 
 // Ui2b7f90c1d4a3 says "Only local connections are allowed by default. Add options after --headless. In PowerShell, keep them inside the same…"
@@ -387,7 +615,7 @@ func (msgs Messages) Ui2b7f90c1d4a3() string {
 // Ui5c1e83f0a2b7 says "Listen address"
 // in the language the app shows.
 func Ui5c1e83f0a2b7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5c1e83f0a2b7() })
+	return Catalog.Say("ui_5c1e83f0a2b7", nil)
 }
 
 // Ui5c1e83f0a2b7 says "Listen address"
@@ -399,7 +627,7 @@ func (msgs Messages) Ui5c1e83f0a2b7() string {
 // Ui9d0a64e2c8f1 says "Use --host and --port to change the address. A busy port prevents startup. If the connection is refused, check the pr…"
 // in the language the app shows.
 func Ui9d0a64e2c8f1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9d0a64e2c8f1() })
+	return Catalog.Say("ui_9d0a64e2c8f1", nil)
 }
 
 // Ui9d0a64e2c8f1 says "Use --host and --port to change the address. A busy port prevents startup. If the connection is refused, check the pr…"
@@ -411,7 +639,7 @@ func (msgs Messages) Ui9d0a64e2c8f1() string {
 // Ui71b3c5e9d02a says "Data directory"
 // in the language the app shows.
 func Ui71b3c5e9d02a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui71b3c5e9d02a() })
+	return Catalog.Say("ui_71b3c5e9d02a", nil)
 }
 
 // Ui71b3c5e9d02a says "Data directory"
@@ -423,7 +651,7 @@ func (msgs Messages) Ui71b3c5e9d02a() string {
 // UiC4f8a1b6e973 says "Change with --data-dir. To run alongside the desktop app, use a different data directory and port. A new directory ha…"
 // in the language the app shows.
 func UiC4f8a1b6e973() string {
-	return i18n.Say(func(l string) string { return In(l).UiC4f8a1b6e973() })
+	return Catalog.Say("ui_c4f8a1b6e973", nil)
 }
 
 // UiC4f8a1b6e973 says "Change with --data-dir. To run alongside the desktop app, use a different data directory and port. A new directory ha…"
@@ -435,7 +663,7 @@ func (msgs Messages) UiC4f8a1b6e973() string {
 // Ui0fa93c7e5128 says "Choose where Ally works with files. Omit this option to use the configured workspace or specify one when creating a s…"
 // in the language the app shows.
 func Ui0fa93c7e5128() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0fa93c7e5128() })
+	return Catalog.Say("ui_0fa93c7e5128", nil)
 }
 
 // Ui0fa93c7e5128 says "Choose where Ally works with files. Omit this option to use the configured workspace or specify one when creating a s…"
@@ -447,7 +675,7 @@ func (msgs Messages) Ui0fa93c7e5128() string {
 // Ui6f28c0b3a94d says "Authentication"
 // in the language the app shows.
 func Ui6f28c0b3a94d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6f28c0b3a94d() })
+	return Catalog.Say("ui_6f28c0b3a94d", nil)
 }
 
 // Ui6f28c0b3a94d says "Authentication"
@@ -459,7 +687,7 @@ func (msgs Messages) Ui6f28c0b3a94d() string {
 // UiHeadlessAddresses says "API and event addresses are printed in the terminal. For remote access, replace 0.0.0.0 with the server IP or domain.…"
 // in the language the app shows.
 func UiHeadlessAddresses() string {
-	return i18n.Say(func(l string) string { return In(l).UiHeadlessAddresses() })
+	return Catalog.Say("ui_headless_addresses", nil)
 }
 
 // UiHeadlessAddresses says "API and event addresses are printed in the terminal. For remote access, replace 0.0.0.0 with the server IP or domain.…"
@@ -471,7 +699,7 @@ func (msgs Messages) UiHeadlessAddresses() string {
 // UiSupportFeedback says "Share feedback"
 // in the language the app shows.
 func UiSupportFeedback() string {
-	return i18n.Say(func(l string) string { return In(l).UiSupportFeedback() })
+	return Catalog.Say("ui_support_feedback", nil)
 }
 
 // UiSupportFeedback says "Share feedback"
@@ -483,7 +711,7 @@ func (msgs Messages) UiSupportFeedback() string {
 // UiSettingsSecurity says "Security"
 // in the language the app shows.
 func UiSettingsSecurity() string {
-	return i18n.Say(func(l string) string { return In(l).UiSettingsSecurity() })
+	return Catalog.Say("ui_settings_security", nil)
 }
 
 // UiSettingsSecurity says "Security"
@@ -495,7 +723,7 @@ func (msgs Messages) UiSettingsSecurity() string {
 // UiSettingsVersion says "Version"
 // in the language the app shows.
 func UiSettingsVersion() string {
-	return i18n.Say(func(l string) string { return In(l).UiSettingsVersion() })
+	return Catalog.Say("ui_settings_version", nil)
 }
 
 // UiSettingsVersion says "Version"
@@ -507,7 +735,7 @@ func (msgs Messages) UiSettingsVersion() string {
 // UiSupportOpenSource says "Support"
 // in the language the app shows.
 func UiSupportOpenSource() string {
-	return i18n.Say(func(l string) string { return In(l).UiSupportOpenSource() })
+	return Catalog.Say("ui_support_open_source", nil)
 }
 
 // UiSupportOpenSource says "Support"
@@ -519,7 +747,7 @@ func (msgs Messages) UiSupportOpenSource() string {
 // UiSupportStarTitle says "Star on GitHub"
 // in the language the app shows.
 func UiSupportStarTitle() string {
-	return i18n.Say(func(l string) string { return In(l).UiSupportStarTitle() })
+	return Catalog.Say("ui_support_star_title", nil)
 }
 
 // UiSupportStarTitle says "Star on GitHub"
@@ -531,7 +759,7 @@ func (msgs Messages) UiSupportStarTitle() string {
 // UiSupportStarDescription says "Enjoying Ally? Give it a Star so more people can discover it. Thank you!"
 // in the language the app shows.
 func UiSupportStarDescription() string {
-	return i18n.Say(func(l string) string { return In(l).UiSupportStarDescription() })
+	return Catalog.Say("ui_support_star_description", nil)
 }
 
 // UiSupportStarDescription says "Enjoying Ally? Give it a Star so more people can discover it. Thank you!"
@@ -543,7 +771,7 @@ func (msgs Messages) UiSupportStarDescription() string {
 // UiSupportStarAction says "Star on GitHub"
 // in the language the app shows.
 func UiSupportStarAction() string {
-	return i18n.Say(func(l string) string { return In(l).UiSupportStarAction() })
+	return Catalog.Say("ui_support_star_action", nil)
 }
 
 // UiSupportStarAction says "Star on GitHub"
@@ -555,7 +783,7 @@ func (msgs Messages) UiSupportStarAction() string {
 // UiDonate says "Donate"
 // in the language the app shows.
 func UiDonate() string {
-	return i18n.Say(func(l string) string { return In(l).UiDonate() })
+	return Catalog.Say("ui_donate", nil)
 }
 
 // UiDonate says "Donate"
@@ -567,7 +795,7 @@ func (msgs Messages) UiDonate() string {
 // UiDonateTitle says "Support Ally"
 // in the language the app shows.
 func UiDonateTitle() string {
-	return i18n.Say(func(l string) string { return In(l).UiDonateTitle() })
+	return Catalog.Say("ui_donate_title", nil)
 }
 
 // UiDonateTitle says "Support Ally"
@@ -579,7 +807,7 @@ func (msgs Messages) UiDonateTitle() string {
 // UiDonateDescription says "If you like, you can treat the developer to afternoon tea and help Ally keep growing. Every bit of support means a lo…"
 // in the language the app shows.
 func UiDonateDescription() string {
-	return i18n.Say(func(l string) string { return In(l).UiDonateDescription() })
+	return Catalog.Say("ui_donate_description", nil)
 }
 
 // UiDonateDescription says "If you like, you can treat the developer to afternoon tea and help Ally keep growing. Every bit of support means a lo…"
@@ -591,7 +819,7 @@ func (msgs Messages) UiDonateDescription() string {
 // UiDonateWechat says "WeChat Pay"
 // in the language the app shows.
 func UiDonateWechat() string {
-	return i18n.Say(func(l string) string { return In(l).UiDonateWechat() })
+	return Catalog.Say("ui_donate_wechat", nil)
 }
 
 // UiDonateWechat says "WeChat Pay"
@@ -603,7 +831,7 @@ func (msgs Messages) UiDonateWechat() string {
 // UiDonateUnavailable says "The payment QR code is currently unavailable."
 // in the language the app shows.
 func UiDonateUnavailable() string {
-	return i18n.Say(func(l string) string { return In(l).UiDonateUnavailable() })
+	return Catalog.Say("ui_donate_unavailable", nil)
 }
 
 // UiDonateUnavailable says "The payment QR code is currently unavailable."
@@ -615,7 +843,7 @@ func (msgs Messages) UiDonateUnavailable() string {
 // UiEeb91398e9ba says "\n…(Content truncated)"
 // in the language the app shows.
 func UiEeb91398e9ba() string {
-	return i18n.Say(func(l string) string { return In(l).UiEeb91398e9ba() })
+	return Catalog.Say("ui_eeb91398e9ba", nil)
 }
 
 // UiEeb91398e9ba says "\n…(Content truncated)"
@@ -627,7 +855,7 @@ func (msgs Messages) UiEeb91398e9ba() string {
 // Ui9b832b18851f says "\nThe last move was illegal:"
 // in the language the app shows.
 func Ui9b832b18851f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9b832b18851f() })
+	return Catalog.Say("ui_9b832b18851f", nil)
 }
 
 // Ui9b832b18851f says "\nThe last move was illegal:"
@@ -639,7 +867,7 @@ func (msgs Messages) Ui9b832b18851f() string {
 // UiC49091e3def8 says "\nYou execute %[1]s."
 // in the language the app shows.
 func UiC49091e3def8() string {
-	return i18n.Say(func(l string) string { return In(l).UiC49091e3def8() })
+	return Catalog.Say("ui_c49091e3def8", nil)
 }
 
 // UiC49091e3def8 says "\nYou execute %[1]s."
@@ -651,7 +879,7 @@ func (msgs Messages) UiC49091e3def8() string {
 // UiA7afd1c78c76 says "\nPlease output only one JSON object and do not include other text."
 // in the language the app shows.
 func UiA7afd1c78c76() string {
-	return i18n.Say(func(l string) string { return In(l).UiA7afd1c78c76() })
+	return Catalog.Say("ui_a7afd1c78c76", nil)
 }
 
 // UiA7afd1c78c76 says "\nPlease output only one JSON object and do not include other text."
@@ -663,7 +891,7 @@ func (msgs Messages) UiA7afd1c78c76() string {
 // UiF656d67c68ee says "      1 2 3 4 5 6 7 8 9 ←Column\n"
 // in the language the app shows.
 func UiF656d67c68ee() string {
-	return i18n.Say(func(l string) string { return In(l).UiF656d67c68ee() })
+	return Catalog.Say("ui_f656d67c68ee", nil)
 }
 
 // UiF656d67c68ee says "      1 2 3 4 5 6 7 8 9 ←Column\n"
@@ -675,7 +903,7 @@ func (msgs Messages) UiF656d67c68ee() string {
 // Ui1aed8020bb3a says " / miss "
 // in the language the app shows.
 func Ui1aed8020bb3a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1aed8020bb3a() })
+	return Catalog.Say("ui_1aed8020bb3a", nil)
 }
 
 // Ui1aed8020bb3a says " / miss "
@@ -687,7 +915,7 @@ func (msgs Messages) Ui1aed8020bb3a() string {
 // Ui49cfda2ab48d says " · reply #"
 // in the language the app shows.
 func Ui49cfda2ab48d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui49cfda2ab48d() })
+	return Catalog.Say("ui_49cfda2ab48d", nil)
 }
 
 // Ui49cfda2ab48d says " · reply #"
@@ -699,7 +927,7 @@ func (msgs Messages) Ui49cfda2ab48d() string {
 // Ui9da63a708591 says " · Truncated"
 // in the language the app shows.
 func Ui9da63a708591() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9da63a708591() })
+	return Catalog.Say("ui_9da63a708591", nil)
 }
 
 // Ui9da63a708591 says " · Truncated"
@@ -711,7 +939,7 @@ func (msgs Messages) Ui9da63a708591() string {
 // UiDe2d2dcc90d9 says " · Display once when the new version is first launched"
 // in the language the app shows.
 func UiDe2d2dcc90d9() string {
-	return i18n.Say(func(l string) string { return In(l).UiDe2d2dcc90d9() })
+	return Catalog.Say("ui_de2d2dcc90d9", nil)
 }
 
 // UiDe2d2dcc90d9 says " · Display once when the new version is first launched"
@@ -723,7 +951,7 @@ func (msgs Messages) UiDe2d2dcc90d9() string {
 // Ui39f9a246c172 says " · Built on "
 // in the language the app shows.
 func Ui39f9a246c172() string {
-	return i18n.Say(func(l string) string { return In(l).Ui39f9a246c172() })
+	return Catalog.Say("ui_39f9a246c172", nil)
 }
 
 // Ui39f9a246c172 says " · Built on "
@@ -735,7 +963,7 @@ func (msgs Messages) Ui39f9a246c172() string {
 // Ui7ad1234b886f says " · Click to shrink"
 // in the language the app shows.
 func Ui7ad1234b886f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7ad1234b886f() })
+	return Catalog.Say("ui_7ad1234b886f", nil)
 }
 
 // Ui7ad1234b886f says " · Click to shrink"
@@ -747,7 +975,7 @@ func (msgs Messages) Ui7ad1234b886f() string {
 // Ui3d2cd5b21fcf says " · Click to enlarge"
 // in the language the app shows.
 func Ui3d2cd5b21fcf() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3d2cd5b21fcf() })
+	return Catalog.Say("ui_3d2cd5b21fcf", nil)
 }
 
 // Ui3d2cd5b21fcf says " · Click to enlarge"
@@ -759,7 +987,7 @@ func (msgs Messages) Ui3d2cd5b21fcf() string {
 // UiE74f885c34da says " · Click to remove"
 // in the language the app shows.
 func UiE74f885c34da() string {
-	return i18n.Say(func(l string) string { return In(l).UiE74f885c34da() })
+	return Catalog.Say("ui_e74f885c34da", nil)
 }
 
 // UiE74f885c34da says " · Click to remove"
@@ -771,7 +999,7 @@ func (msgs Messages) UiE74f885c34da() string {
 // UiEda33e69933b says " Download completed"
 // in the language the app shows.
 func UiEda33e69933b() string {
-	return i18n.Say(func(l string) string { return In(l).UiEda33e69933b() })
+	return Catalog.Say("ui_eda33e69933b", nil)
 }
 
 // UiEda33e69933b says " Download completed"
@@ -783,7 +1011,7 @@ func (msgs Messages) UiEda33e69933b() string {
 // Ui624bee9cbd84 says " strip)"
 // in the language the app shows.
 func Ui624bee9cbd84() string {
-	return i18n.Say(func(l string) string { return In(l).Ui624bee9cbd84() })
+	return Catalog.Say("ui_624bee9cbd84", nil)
 }
 
 // Ui624bee9cbd84 says " strip)"
@@ -795,7 +1023,7 @@ func (msgs Messages) Ui624bee9cbd84() string {
 // Ui70aab5b6f183 says " requests"
 // in the language the app shows.
 func Ui70aab5b6f183() string {
-	return i18n.Say(func(l string) string { return In(l).Ui70aab5b6f183() })
+	return Catalog.Say("ui_70aab5b6f183", nil)
 }
 
 // Ui70aab5b6f183 says " requests"
@@ -807,7 +1035,7 @@ func (msgs Messages) Ui70aab5b6f183() string {
 // UiF27ce181d555 says " modification?"
 // in the language the app shows.
 func UiF27ce181d555() string {
-	return i18n.Say(func(l string) string { return In(l).UiF27ce181d555() })
+	return Catalog.Say("ui_f27ce181d555", nil)
 }
 
 // UiF27ce181d555 says " modification?"
@@ -819,7 +1047,7 @@ func (msgs Messages) UiF27ce181d555() string {
 // Ui1f6f3170abe4 says " Request header?"
 // in the language the app shows.
 func Ui1f6f3170abe4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1f6f3170abe4() })
+	return Catalog.Say("ui_1f6f3170abe4", nil)
 }
 
 // Ui1f6f3170abe4 says " Request header?"
@@ -831,7 +1059,7 @@ func (msgs Messages) Ui1f6f3170abe4() string {
 // UiA7b81cf433db says " It needs to be paired with at least one modifier key (Ctrl/Alt/Shift/Win) to avoid missing keys."
 // in the language the app shows.
 func UiA7b81cf433db() string {
-	return i18n.Say(func(l string) string { return In(l).UiA7b81cf433db() })
+	return Catalog.Say("ui_a7b81cf433db", nil)
 }
 
 // UiA7b81cf433db says " It needs to be paired with at least one modifier key (Ctrl/Alt/Shift/Win) to avoid missing keys."
@@ -843,7 +1071,7 @@ func (msgs Messages) UiA7b81cf433db() string {
 // UiD381921bc918 says " | Workspace "
 // in the language the app shows.
 func UiD381921bc918() string {
-	return i18n.Say(func(l string) string { return In(l).UiD381921bc918() })
+	return Catalog.Say("ui_d381921bc918", nil)
 }
 
 // UiD381921bc918 says " | Workspace "
@@ -855,7 +1083,7 @@ func (msgs Messages) UiD381921bc918() string {
 // Ui59320ce5962b says "## you\n\n"
 // in the language the app shows.
 func Ui59320ce5962b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui59320ce5962b() })
+	return Catalog.Say("ui_59320ce5962b", nil)
 }
 
 // Ui59320ce5962b says "## you\n\n"
@@ -867,7 +1095,7 @@ func (msgs Messages) Ui59320ce5962b() string {
 // UiB7599356b853 says "%.3[1]f / 10 stars · Daily companionship +0.020, first three head touches each +0.005, first three completed tasks e…"
 // in the language the app shows.
 func UiB7599356b853() string {
-	return i18n.Say(func(l string) string { return In(l).UiB7599356b853() })
+	return Catalog.Say("ui_b7599356b853", nil)
 }
 
 // UiB7599356b853 says "%.3[1]f / 10 stars · Daily companionship +0.020, first three head touches each +0.005, first three completed tasks e…"
@@ -879,7 +1107,7 @@ func (msgs Messages) UiB7599356b853() string {
 // UiF086a8877819 says "%[1]d / %[2]d windows"
 // in the language the app shows.
 func UiF086a8877819() string {
-	return i18n.Say(func(l string) string { return In(l).UiF086a8877819() })
+	return Catalog.Say("ui_f086a8877819", nil)
 }
 
 // UiF086a8877819 says "%[1]d / %[2]d windows"
@@ -891,7 +1119,7 @@ func (msgs Messages) UiF086a8877819() string {
 // Ui6742be38749b says "%[1]d of %[2]d (only search former %[3]d MiB)"
 // in the language the app shows.
 func Ui6742be38749b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6742be38749b() })
+	return Catalog.Say("ui_6742be38749b", nil)
 }
 
 // Ui6742be38749b says "%[1]d of %[2]d (only search former %[3]d MiB)"
@@ -903,7 +1131,7 @@ func (msgs Messages) Ui6742be38749b() string {
 // Ui07b2b799cc25 says "%[1]d of %[2]d (too many regular candidates, search has been truncated)"
 // in the language the app shows.
 func Ui07b2b799cc25() string {
-	return i18n.Say(func(l string) string { return In(l).Ui07b2b799cc25() })
+	return Catalog.Say("ui_07b2b799cc25", nil)
 }
 
 // Ui07b2b799cc25 says "%[1]d of %[2]d (too many regular candidates, search has been truncated)"
@@ -915,7 +1143,7 @@ func (msgs Messages) Ui07b2b799cc25() string {
 // Ui3e9536d70c01 says "%[1]d available"
 // in the language the app shows.
 func Ui3e9536d70c01() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3e9536d70c01() })
+	return Catalog.Say("ui_3e9536d70c01", nil)
 }
 
 // Ui3e9536d70c01 says "%[1]d available"
@@ -927,7 +1155,7 @@ func (msgs Messages) Ui3e9536d70c01() string {
 // Ui4063ec8d3b9d says "%[1]d tools"
 // in the language the app shows.
 func Ui4063ec8d3b9d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4063ec8d3b9d() })
+	return Catalog.Say("ui_4063ec8d3b9d", nil)
 }
 
 // Ui4063ec8d3b9d says "%[1]d tools"
@@ -939,7 +1167,7 @@ func (msgs Messages) Ui4063ec8d3b9d() string {
 // Ui12b208cd9209 says "%[1]d enabled · %[2]d available"
 // in the language the app shows.
 func Ui12b208cd9209() string {
-	return i18n.Say(func(l string) string { return In(l).Ui12b208cd9209() })
+	return Catalog.Say("ui_12b208cd9209", nil)
 }
 
 // Ui12b208cd9209 says "%[1]d enabled · %[2]d available"
@@ -951,7 +1179,7 @@ func (msgs Messages) Ui12b208cd9209() string {
 // UiBbc07ce898c9 says "%[1]d installed"
 // in the language the app shows.
 func UiBbc07ce898c9() string {
-	return i18n.Say(func(l string) string { return In(l).UiBbc07ce898c9() })
+	return Catalog.Say("ui_bbc07ce898c9", nil)
 }
 
 // UiBbc07ce898c9 says "%[1]d installed"
@@ -963,7 +1191,7 @@ func (msgs Messages) UiBbc07ce898c9() string {
 // UiC4507de2b6a0 says "%[1]d paths failed to be deleted"
 // in the language the app shows.
 func UiC4507de2b6a0() string {
-	return i18n.Say(func(l string) string { return In(l).UiC4507de2b6a0() })
+	return Catalog.Say("ui_c4507de2b6a0", nil)
 }
 
 // UiC4507de2b6a0 says "%[1]d paths failed to be deleted"
@@ -975,7 +1203,7 @@ func (msgs Messages) UiC4507de2b6a0() string {
 // UiC943aa6faa9c says "%[1]d questions"
 // in the language the app shows.
 func UiC943aa6faa9c() string {
-	return i18n.Say(func(l string) string { return In(l).UiC943aa6faa9c() })
+	return Catalog.Say("ui_c943aa6faa9c", nil)
 }
 
 // UiC943aa6faa9c says "%[1]d questions"
@@ -987,7 +1215,7 @@ func (msgs Messages) UiC943aa6faa9c() string {
 // UiE7b075bf273e says "%[1]d steps"
 // in the language the app shows.
 func UiE7b075bf273e() string {
-	return i18n.Say(func(l string) string { return In(l).UiE7b075bf273e() })
+	return Catalog.Say("ui_e7b075bf273e", nil)
 }
 
 // UiE7b075bf273e says "%[1]d steps"
@@ -999,7 +1227,7 @@ func (msgs Messages) UiE7b075bf273e() string {
 // UiC6f2bc56ed30 says "%[1]d/%[2]d answered"
 // in the language the app shows.
 func UiC6f2bc56ed30() string {
-	return i18n.Say(func(l string) string { return In(l).UiC6f2bc56ed30() })
+	return Catalog.Say("ui_c6f2bc56ed30", nil)
 }
 
 // UiC6f2bc56ed30 says "%[1]d/%[2]d answered"
@@ -1011,7 +1239,7 @@ func (msgs Messages) UiC6f2bc56ed30() string {
 // Ui0aa722bc5e26 says "%[1]d/%[2]d steps"
 // in the language the app shows.
 func Ui0aa722bc5e26() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0aa722bc5e26() })
+	return Catalog.Say("ui_0aa722bc5e26", nil)
 }
 
 // Ui0aa722bc5e26 says "%[1]d/%[2]d steps"
@@ -1023,7 +1251,7 @@ func (msgs Messages) Ui0aa722bc5e26() string {
 // UiAb94fcf19d8f says "%[1]d entries"
 // in the language the app shows.
 func UiAb94fcf19d8f() string {
-	return i18n.Say(func(l string) string { return In(l).UiAb94fcf19d8f() })
+	return Catalog.Say("ui_ab94fcf19d8f", nil)
 }
 
 // UiAb94fcf19d8f says "%[1]d entries"
@@ -1035,7 +1263,7 @@ func (msgs Messages) UiAb94fcf19d8f() string {
 // Ui18e91744dee8 says "%[1]s\n%[2]s · %[3]d Articles"
 // in the language the app shows.
 func Ui18e91744dee8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui18e91744dee8() })
+	return Catalog.Say("ui_18e91744dee8", nil)
 }
 
 // Ui18e91744dee8 says "%[1]s\n%[2]s · %[3]d Articles"
@@ -1047,7 +1275,7 @@ func (msgs Messages) Ui18e91744dee8() string {
 // UiEe88319551c4 says "%[1]s · %[2]d images"
 // in the language the app shows.
 func UiEe88319551c4() string {
-	return i18n.Say(func(l string) string { return In(l).UiEe88319551c4() })
+	return Catalog.Say("ui_ee88319551c4", nil)
 }
 
 // UiEe88319551c4 says "%[1]s · %[2]d images"
@@ -1059,7 +1287,7 @@ func (msgs Messages) UiEe88319551c4() string {
 // Ui5e10c036f6dc says "%[1]s · %[2]s · %[3]d/%[4]d tools enabled"
 // in the language the app shows.
 func Ui5e10c036f6dc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5e10c036f6dc() })
+	return Catalog.Say("ui_5e10c036f6dc", nil)
 }
 
 // Ui5e10c036f6dc says "%[1]s · %[2]s · %[3]d/%[4]d tools enabled"
@@ -1071,7 +1299,7 @@ func (msgs Messages) Ui5e10c036f6dc() string {
 // Ui6ac93aa67f79 says "%[1]s · Input %[2]s · Output %[3]s tokens"
 // in the language the app shows.
 func Ui6ac93aa67f79() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6ac93aa67f79() })
+	return Catalog.Say("ui_6ac93aa67f79", nil)
 }
 
 // Ui6ac93aa67f79 says "%[1]s · Input %[2]s · Output %[3]s tokens"
@@ -1083,7 +1311,7 @@ func (msgs Messages) Ui6ac93aa67f79() string {
 // UiF8281b99a472 says "%[1]s · Input %[2]s · Output %[3]s · %[4]s"
 // in the language the app shows.
 func UiF8281b99a472() string {
-	return i18n.Say(func(l string) string { return In(l).UiF8281b99a472() })
+	return Catalog.Say("ui_f8281b99a472", nil)
 }
 
 // UiF8281b99a472 says "%[1]s · Input %[2]s · Output %[3]s · %[4]s"
@@ -1095,7 +1323,7 @@ func (msgs Messages) UiF8281b99a472() string {
 // UiD8c2e6638619 says "%[1]s · Input %[2]s · Output %[3]s · Total %[4]s tokens"
 // in the language the app shows.
 func UiD8c2e6638619() string {
-	return i18n.Say(func(l string) string { return In(l).UiD8c2e6638619() })
+	return Catalog.Say("ui_d8c2e6638619", nil)
 }
 
 // UiD8c2e6638619 says "%[1]s · Input %[2]s · Output %[3]s · Total %[4]s tokens"
@@ -1107,7 +1335,7 @@ func (msgs Messages) UiD8c2e6638619() string {
 // Ui347dfe980808 says "%[1]s cannot exceed %[2]d"
 // in the language the app shows.
 func Ui347dfe980808() string {
-	return i18n.Say(func(l string) string { return In(l).Ui347dfe980808() })
+	return Catalog.Say("ui_347dfe980808", nil)
 }
 
 // Ui347dfe980808 says "%[1]s cannot exceed %[2]d"
@@ -1119,7 +1347,7 @@ func (msgs Messages) Ui347dfe980808() string {
 // UiB888b327328f says "%[1]s must be a non-negative integer, you can use K or M suffix"
 // in the language the app shows.
 func UiB888b327328f() string {
-	return i18n.Say(func(l string) string { return In(l).UiB888b327328f() })
+	return Catalog.Say("ui_b888b327328f", nil)
 }
 
 // UiB888b327328f says "%[1]s must be a non-negative integer, you can use K or M suffix"
@@ -1131,7 +1359,7 @@ func (msgs Messages) UiB888b327328f() string {
 // UiC00079aa009f says "%[2]d sessions of %[1]s will be permanently deleted and cannot be recovered. Sessions that are running or compressed …"
 // in the language the app shows.
 func UiC00079aa009f() string {
-	return i18n.Say(func(l string) string { return In(l).UiC00079aa009f() })
+	return Catalog.Say("ui_c00079aa009f", nil)
 }
 
 // UiC00079aa009f says "%[2]d sessions of %[1]s will be permanently deleted and cannot be recovered. Sessions that are running or compressed …"
@@ -1143,7 +1371,7 @@ func (msgs Messages) UiC00079aa009f() string {
 // Ui3ea5d4475c2a says "%[1]s skill failed: %[2]s"
 // in the language the app shows.
 func Ui3ea5d4475c2a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3ea5d4475c2a() })
+	return Catalog.Say("ui_3ea5d4475c2a", nil)
 }
 
 // Ui3ea5d4475c2a says "%[1]s skill failed: %[2]s"
@@ -1155,7 +1383,7 @@ func (msgs Messages) Ui3ea5d4475c2a() string {
 // UiF668c4be5fa7 says "%[1]s (keep the latest part)"
 // in the language the app shows.
 func UiF668c4be5fa7() string {
-	return i18n.Say(func(l string) string { return In(l).UiF668c4be5fa7() })
+	return Catalog.Say("ui_f668c4be5fa7", nil)
 }
 
 // UiF668c4be5fa7 says "%[1]s (keep the latest part)"
@@ -1167,7 +1395,7 @@ func (msgs Messages) UiF668c4be5fa7() string {
 // Ui4af12974a423 says "%[1]v items"
 // in the language the app shows.
 func Ui4af12974a423() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4af12974a423() })
+	return Catalog.Say("ui_4af12974a423", nil)
 }
 
 // Ui4af12974a423 says "%[1]v items"
@@ -1179,7 +1407,7 @@ func (msgs Messages) Ui4af12974a423() string {
 // Ui984d80f82945 says "(no output)"
 // in the language the app shows.
 func Ui984d80f82945() string {
-	return i18n.Say(func(l string) string { return In(l).Ui984d80f82945() })
+	return Catalog.Say("ui_984d80f82945", nil)
 }
 
 // Ui984d80f82945 says "(no output)"
@@ -1191,7 +1419,7 @@ func (msgs Messages) Ui984d80f82945() string {
 // Ui6a45e4a14a95 says "0 disables retries; the default is 6, with a maximum of 10."
 // in the language the app shows.
 func Ui6a45e4a14a95() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6a45e4a14a95() })
+	return Catalog.Say("ui_6a45e4a14a95", nil)
 }
 
 // Ui6a45e4a14a95 says "0 disables retries; the default is 6, with a maximum of 10."
@@ -1203,7 +1431,7 @@ func (msgs Messages) Ui6a45e4a14a95() string {
 // Ui0c878380d35c says "07:00–17:59 light, 18:00–06:59 dark."
 // in the language the app shows.
 func Ui0c878380d35c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0c878380d35c() })
+	return Catalog.Say("ui_0c878380d35c", nil)
 }
 
 // Ui0c878380d35c says "07:00–17:59 light, 18:00–06:59 dark."
@@ -1215,7 +1443,7 @@ func (msgs Messages) Ui0c878380d35c() string {
 // Ui12f48e4a62e1 says "@ Files and Directories"
 // in the language the app shows.
 func Ui12f48e4a62e1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui12f48e4a62e1() })
+	return Catalog.Say("ui_12f48e4a62e1", nil)
 }
 
 // Ui12f48e4a62e1 says "@ Files and Directories"
@@ -1227,7 +1455,7 @@ func (msgs Messages) Ui12f48e4a62e1() string {
 // Ui16a2008008a3 says "AI Reply"
 // in the language the app shows.
 func Ui16a2008008a3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui16a2008008a3() })
+	return Catalog.Say("ui_16a2008008a3", nil)
 }
 
 // Ui16a2008008a3 says "AI Reply"
@@ -1239,7 +1467,7 @@ func (msgs Messages) Ui16a2008008a3() string {
 // UiF8869f03a8d7 says "API Key authentication"
 // in the language the app shows.
 func UiF8869f03a8d7() string {
-	return i18n.Say(func(l string) string { return In(l).UiF8869f03a8d7() })
+	return Catalog.Say("ui_f8869f03a8d7", nil)
 }
 
 // UiF8869f03a8d7 says "API Key authentication"
@@ -1251,7 +1479,7 @@ func (msgs Messages) UiF8869f03a8d7() string {
 // Ui502c15998eac says "API Token Regenerated and saved"
 // in the language the app shows.
 func Ui502c15998eac() string {
-	return i18n.Say(func(l string) string { return In(l).Ui502c15998eac() })
+	return Catalog.Say("ui_502c15998eac", nil)
 }
 
 // Ui502c15998eac says "API Token Regenerated and saved"
@@ -1263,7 +1491,7 @@ func (msgs Messages) Ui502c15998eac() string {
 // Ui59e78838e1d5 says "API Service"
 // in the language the app shows.
 func Ui59e78838e1d5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui59e78838e1d5() })
+	return Catalog.Say("ui_59e78838e1d5", nil)
 }
 
 // Ui59e78838e1d5 says "API Service"
@@ -1275,7 +1503,7 @@ func (msgs Messages) Ui59e78838e1d5() string {
 // UiE4e08a8622a3 says "API service has been closed"
 // in the language the app shows.
 func UiE4e08a8622a3() string {
-	return i18n.Say(func(l string) string { return In(l).UiE4e08a8622a3() })
+	return Catalog.Say("ui_e4e08a8622a3", nil)
 }
 
 // UiE4e08a8622a3 says "API service has been closed"
@@ -1287,7 +1515,7 @@ func (msgs Messages) UiE4e08a8622a3() string {
 // Ui1bab5e98a2d4 says "API service has been started"
 // in the language the app shows.
 func Ui1bab5e98a2d4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1bab5e98a2d4() })
+	return Catalog.Say("ui_1bab5e98a2d4", nil)
 }
 
 // Ui1bab5e98a2d4 says "API service has been started"
@@ -1299,7 +1527,7 @@ func (msgs Messages) Ui1bab5e98a2d4() string {
 // UiF929507576a3 says "API status has been refreshed"
 // in the language the app shows.
 func UiF929507576a3() string {
-	return i18n.Say(func(l string) string { return In(l).UiF929507576a3() })
+	return Catalog.Say("ui_f929507576a3", nil)
 }
 
 // UiF929507576a3 says "API status has been refreshed"
@@ -1311,7 +1539,7 @@ func (msgs Messages) UiF929507576a3() string {
 // UiC42c07f7d2c7 says "API port"
 // in the language the app shows.
 func UiC42c07f7d2c7() string {
-	return i18n.Say(func(l string) string { return In(l).UiC42c07f7d2c7() })
+	return Catalog.Say("ui_c42c07f7d2c7", nil)
 }
 
 // UiC42c07f7d2c7 says "API port"
@@ -1323,7 +1551,7 @@ func (msgs Messages) UiC42c07f7d2c7() string {
 // Ui54a456e90607 says "API settings saved"
 // in the language the app shows.
 func Ui54a456e90607() string {
-	return i18n.Say(func(l string) string { return In(l).Ui54a456e90607() })
+	return Catalog.Say("ui_54a456e90607", nil)
 }
 
 // Ui54a456e90607 says "API settings saved"
@@ -1335,7 +1563,7 @@ func (msgs Messages) Ui54a456e90607() string {
 // UiA4ef2012bdd1 says "Ally Native · Click to open"
 // in the language the app shows.
 func UiA4ef2012bdd1() string {
-	return i18n.Say(func(l string) string { return In(l).UiA4ef2012bdd1() })
+	return Catalog.Say("ui_a4ef2012bdd1", nil)
 }
 
 // UiA4ef2012bdd1 says "Ally Native · Click to open"
@@ -1347,7 +1575,7 @@ func (msgs Messages) UiA4ef2012bdd1() string {
 // Ui7fc03e9f1883 says "Ally built-in tools"
 // in the language the app shows.
 func Ui7fc03e9f1883() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7fc03e9f1883() })
+	return Catalog.Say("ui_7fc03e9f1883", nil)
 }
 
 // Ui7fc03e9f1883 says "Ally built-in tools"
@@ -1359,7 +1587,7 @@ func (msgs Messages) Ui7fc03e9f1883() string {
 // Ui24ddd9ecc968 says "Ally Pet News"
 // in the language the app shows.
 func Ui24ddd9ecc968() string {
-	return i18n.Say(func(l string) string { return In(l).Ui24ddd9ecc968() })
+	return Catalog.Say("ui_24ddd9ecc968", nil)
 }
 
 // Ui24ddd9ecc968 says "Ally Pet News"
@@ -1371,7 +1599,7 @@ func (msgs Messages) Ui24ddd9ecc968() string {
 // UiC4e1b3b1b711 says "Ally Desktop Pet"
 // in the language the app shows.
 func UiC4e1b3b1b711() string {
-	return i18n.Say(func(l string) string { return In(l).UiC4e1b3b1b711() })
+	return Catalog.Say("ui_c4e1b3b1b711", nil)
 }
 
 // UiC4e1b3b1b711 says "Ally Desktop Pet"
@@ -1383,7 +1611,7 @@ func (msgs Messages) UiC4e1b3b1b711() string {
 // UiEbe4b2cf53a9 says "Ally needs your input"
 // in the language the app shows.
 func UiEbe4b2cf53a9() string {
-	return i18n.Say(func(l string) string { return In(l).UiEbe4b2cf53a9() })
+	return Catalog.Say("ui_ebe4b2cf53a9", nil)
 }
 
 // UiEbe4b2cf53a9 says "Ally needs your input"
@@ -1395,7 +1623,7 @@ func (msgs Messages) UiEbe4b2cf53a9() string {
 // Ui7ad2f070d47e says "AllyAgent (default)"
 // in the language the app shows.
 func Ui7ad2f070d47e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7ad2f070d47e() })
+	return Catalog.Say("ui_7ad2f070d47e", nil)
 }
 
 // Ui7ad2f070d47e says "AllyAgent (default)"
@@ -1407,7 +1635,7 @@ func (msgs Messages) Ui7ad2f070d47e() string {
 // UiE7f723ef4bd4 says "ChatGPT model"
 // in the language the app shows.
 func UiE7f723ef4bd4() string {
-	return i18n.Say(func(l string) string { return In(l).UiE7f723ef4bd4() })
+	return Catalog.Say("ui_e7f723ef4bd4", nil)
 }
 
 // UiE7f723ef4bd4 says "ChatGPT model"
@@ -1419,7 +1647,7 @@ func (msgs Messages) UiE7f723ef4bd4() string {
 // Ui08d93a0408c6 says "ChatGPT Login"
 // in the language the app shows.
 func Ui08d93a0408c6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui08d93a0408c6() })
+	return Catalog.Say("ui_08d93a0408c6", nil)
 }
 
 // Ui08d93a0408c6 says "ChatGPT Login"
@@ -1431,7 +1659,7 @@ func (msgs Messages) Ui08d93a0408c6() string {
 // Ui1dcf32a35486 says "ChatGPT account"
 // in the language the app shows.
 func Ui1dcf32a35486() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1dcf32a35486() })
+	return Catalog.Say("ui_1dcf32a35486", nil)
 }
 
 // Ui1dcf32a35486 says "ChatGPT account"
@@ -1443,7 +1671,7 @@ func (msgs Messages) Ui1dcf32a35486() string {
 // Ui97eb959cabba says "Claude Orange Blossom Girl"
 // in the language the app shows.
 func Ui97eb959cabba() string {
-	return i18n.Say(func(l string) string { return In(l).Ui97eb959cabba() })
+	return Catalog.Say("ui_97eb959cabba", nil)
 }
 
 // Ui97eb959cabba says "Claude Orange Blossom Girl"
@@ -1455,7 +1683,7 @@ func (msgs Messages) Ui97eb959cabba() string {
 // Ui3feb27ef0ec3 says "Ctrl+C copies the focused file, Ctrl+V pastes it into the focused directory (the file line is its parent directory)"
 // in the language the app shows.
 func Ui3feb27ef0ec3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3feb27ef0ec3() })
+	return Catalog.Say("ui_3feb27ef0ec3", nil)
 }
 
 // Ui3feb27ef0ec3 says "Ctrl+C copies the focused file, Ctrl+V pastes it into the focused directory (the file line is its parent directory)"
@@ -1467,7 +1695,7 @@ func (msgs Messages) Ui3feb27ef0ec3() string {
 // Ui6013bc75aec3 says "Ctrl+S Save the current file (with version verification)"
 // in the language the app shows.
 func Ui6013bc75aec3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6013bc75aec3() })
+	return Catalog.Say("ui_6013bc75aec3", nil)
 }
 
 // Ui6013bc75aec3 says "Ctrl+S Save the current file (with version verification)"
@@ -1479,7 +1707,7 @@ func (msgs Messages) Ui6013bc75aec3() string {
 // Ui25ad3d4ecdd9 says "Ctrl+Space completion, hover to view symbol information, F12 / ⌘ or Ctrl+click to jump to Go definition"
 // in the language the app shows.
 func Ui25ad3d4ecdd9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui25ad3d4ecdd9() })
+	return Catalog.Say("ui_25ad3d4ecdd9", nil)
 }
 
 // Ui25ad3d4ecdd9 says "Ctrl+Space completion, hover to view symbol information, F12 / ⌘ or Ctrl+click to jump to Go definition"
@@ -1491,7 +1719,7 @@ func (msgs Messages) Ui25ad3d4ecdd9() string {
 // UiC5041b3ed502 says "DeepSeek Maid"
 // in the language the app shows.
 func UiC5041b3ed502() string {
-	return i18n.Say(func(l string) string { return In(l).UiC5041b3ed502() })
+	return Catalog.Say("ui_c5041b3ed502", nil)
 }
 
 // UiC5041b3ed502 says "DeepSeek Maid"
@@ -1503,7 +1731,7 @@ func (msgs Messages) UiC5041b3ed502() string {
 // Ui04bb32e64797 says "Endpoint is not a valid URL and the model list address cannot be derived."
 // in the language the app shows.
 func Ui04bb32e64797() string {
-	return i18n.Say(func(l string) string { return In(l).Ui04bb32e64797() })
+	return Catalog.Say("ui_04bb32e64797", nil)
 }
 
 // Ui04bb32e64797 says "Endpoint is not a valid URL and the model list address cannot be derived."
@@ -1515,7 +1743,7 @@ func (msgs Messages) Ui04bb32e64797() string {
 // UiE190c572bccf says "Endpoint must be a valid http:// or https:// URL, and cannot contain username and password"
 // in the language the app shows.
 func UiE190c572bccf() string {
-	return i18n.Say(func(l string) string { return In(l).UiE190c572bccf() })
+	return Catalog.Say("ui_e190c572bccf", nil)
 }
 
 // UiE190c572bccf says "Endpoint must be a valid http:// or https:// URL, and cannot contain username and password"
@@ -1527,7 +1755,7 @@ func (msgs Messages) UiE190c572bccf() string {
 // Ui3177d30c05df says "The Endpoint check will not upload the recording; after passing it, the microphone recording test can be started."
 // in the language the app shows.
 func Ui3177d30c05df() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3177d30c05df() })
+	return Catalog.Say("ui_3177d30c05df", nil)
 }
 
 // Ui3177d30c05df says "The Endpoint check will not upload the recording; after passing it, the microphone recording test can be started."
@@ -1539,7 +1767,7 @@ func (msgs Messages) Ui3177d30c05df() string {
 // Ui99fc5d5e5436 says "Endpoint check failed:"
 // in the language the app shows.
 func Ui99fc5d5e5436() string {
-	return i18n.Say(func(l string) string { return In(l).Ui99fc5d5e5436() })
+	return Catalog.Say("ui_99fc5d5e5436", nil)
 }
 
 // Ui99fc5d5e5436 says "Endpoint check failed:"
@@ -1551,7 +1779,7 @@ func (msgs Messages) Ui99fc5d5e5436() string {
 // Ui843d1b58904a says "Endpoint returns HTTP 404: There is no corresponding route for HEAD/POST, please confirm the path (such as /v1/audio/…"
 // in the language the app shows.
 func Ui843d1b58904a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui843d1b58904a() })
+	return Catalog.Say("ui_843d1b58904a", nil)
 }
 
 // Ui843d1b58904a says "Endpoint returns HTTP 404: There is no corresponding route for HEAD/POST, please confirm the path (such as /v1/audio/…"
@@ -1563,7 +1791,7 @@ func (msgs Messages) Ui843d1b58904a() string {
 // UiF7df82205169 says "GLM Fox Maid"
 // in the language the app shows.
 func UiF7df82205169() string {
-	return i18n.Say(func(l string) string { return In(l).UiF7df82205169() })
+	return Catalog.Say("ui_f7df82205169", nil)
 }
 
 // UiF7df82205169 says "GLM Fox Maid"
@@ -1575,7 +1803,7 @@ func (msgs Messages) UiF7df82205169() string {
 // Ui877d6a7cea39 says "GPT Dragon Girl"
 // in the language the app shows.
 func Ui877d6a7cea39() string {
-	return i18n.Say(func(l string) string { return In(l).Ui877d6a7cea39() })
+	return Catalog.Say("ui_877d6a7cea39", nil)
 }
 
 // Ui877d6a7cea39 says "GPT Dragon Girl"
@@ -1587,7 +1815,7 @@ func (msgs Messages) Ui877d6a7cea39() string {
 // Ui3baaa4013c88 says "Gemini Star Cat Girl"
 // in the language the app shows.
 func Ui3baaa4013c88() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3baaa4013c88() })
+	return Catalog.Say("ui_3baaa4013c88", nil)
 }
 
 // Ui3baaa4013c88 says "Gemini Star Cat Girl"
@@ -1599,7 +1827,7 @@ func (msgs Messages) Ui3baaa4013c88() string {
 // UiBf4855dc0e88 says "Git Bash path"
 // in the language the app shows.
 func UiBf4855dc0e88() string {
-	return i18n.Say(func(l string) string { return In(l).UiBf4855dc0e88() })
+	return Catalog.Say("ui_bf4855dc0e88", nil)
 }
 
 // UiBf4855dc0e88 says "Git Bash path"
@@ -1611,7 +1839,7 @@ func (msgs Messages) UiBf4855dc0e88() string {
 // UiCd585c790a55 says "Git changes"
 // in the language the app shows.
 func UiCd585c790a55() string {
-	return i18n.Say(func(l string) string { return In(l).UiCd585c790a55() })
+	return Catalog.Say("ui_cd585c790a55", nil)
 }
 
 // UiCd585c790a55 says "Git changes"
@@ -1623,7 +1851,7 @@ func (msgs Messages) UiCd585c790a55() string {
 // Ui93bdebaf65b0 says "Git changes refreshed"
 // in the language the app shows.
 func Ui93bdebaf65b0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui93bdebaf65b0() })
+	return Catalog.Say("ui_93bdebaf65b0", nil)
 }
 
 // Ui93bdebaf65b0 says "Git changes refreshed"
@@ -1635,7 +1863,7 @@ func (msgs Messages) Ui93bdebaf65b0() string {
 // UiBa06a9a6ace9 says "HTML preview result exceeds 2 MB limit"
 // in the language the app shows.
 func UiBa06a9a6ace9() string {
-	return i18n.Say(func(l string) string { return In(l).UiBa06a9a6ace9() })
+	return Catalog.Say("ui_ba06a9a6ace9", nil)
 }
 
 // UiBa06a9a6ace9 says "HTML preview result exceeds 2 MB limit"
@@ -1647,7 +1875,7 @@ func (msgs Messages) UiBa06a9a6ace9() string {
 // Ui5b27e8186040 says "HTML preview missing head node"
 // in the language the app shows.
 func Ui5b27e8186040() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5b27e8186040() })
+	return Catalog.Say("ui_5b27e8186040", nil)
 }
 
 // Ui5b27e8186040 says "HTML preview missing head node"
@@ -1659,7 +1887,7 @@ func (msgs Messages) Ui5b27e8186040() string {
 // Ui6d39dd3b32a0 says "HTML preview exceeds 2 MB limit"
 // in the language the app shows.
 func Ui6d39dd3b32a0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6d39dd3b32a0() })
+	return Catalog.Say("ui_6d39dd3b32a0", nil)
 }
 
 // Ui6d39dd3b32a0 says "HTML preview exceeds 2 MB limit"
@@ -1671,7 +1899,7 @@ func (msgs Messages) Ui6d39dd3b32a0() string {
 // UiD322a387227a says "HTTP Request"
 // in the language the app shows.
 func UiD322a387227a() string {
-	return i18n.Say(func(l string) string { return In(l).UiD322a387227a() })
+	return Catalog.Say("ui_d322a387227a", nil)
 }
 
 // UiD322a387227a says "HTTP Request"
@@ -1683,7 +1911,7 @@ func (msgs Messages) UiD322a387227a() string {
 // Ui905fd891ddf0 says "JSON object also supports KEY=value per row."
 // in the language the app shows.
 func Ui905fd891ddf0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui905fd891ddf0() })
+	return Catalog.Say("ui_905fd891ddf0", nil)
 }
 
 // Ui905fd891ddf0 says "JSON object also supports KEY=value per row."
@@ -1695,7 +1923,7 @@ func (msgs Messages) Ui905fd891ddf0() string {
 // Ui053206f0809c says "JSON object, also supports Key:Value per row."
 // in the language the app shows.
 func Ui053206f0809c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui053206f0809c() })
+	return Catalog.Say("ui_053206f0809c", nil)
 }
 
 // Ui053206f0809c says "JSON object, also supports Key:Value per row."
@@ -1707,7 +1935,7 @@ func (msgs Messages) Ui053206f0809c() string {
 // Ui1d00d2c68c0c says "Java Syntax"
 // in the language the app shows.
 func Ui1d00d2c68c0c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1d00d2c68c0c() })
+	return Catalog.Say("ui_1d00d2c68c0c", nil)
 }
 
 // Ui1d00d2c68c0c says "Java Syntax"
@@ -1719,7 +1947,7 @@ func (msgs Messages) Ui1d00d2c68c0c() string {
 // Ui3f436cc9056b says "JavaScript syntax"
 // in the language the app shows.
 func Ui3f436cc9056b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3f436cc9056b() })
+	return Catalog.Say("ui_3f436cc9056b", nil)
 }
 
 // Ui3f436cc9056b says "JavaScript syntax"
@@ -1731,7 +1959,7 @@ func (msgs Messages) Ui3f436cc9056b() string {
 // UiFcc0e52ba0f5 says "LLM full text summary (default)"
 // in the language the app shows.
 func UiFcc0e52ba0f5() string {
-	return i18n.Say(func(l string) string { return In(l).UiFcc0e52ba0f5() })
+	return Catalog.Say("ui_fcc0e52ba0f5", nil)
 }
 
 // UiFcc0e52ba0f5 says "LLM full text summary (default)"
@@ -1743,7 +1971,7 @@ func (msgs Messages) UiFcc0e52ba0f5() string {
 // Ui83369b6205d0 says "Number of LLM request retries"
 // in the language the app shows.
 func Ui83369b6205d0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui83369b6205d0() })
+	return Catalog.Say("ui_83369b6205d0", nil)
 }
 
 // Ui83369b6205d0 says "Number of LLM request retries"
@@ -1755,7 +1983,7 @@ func (msgs Messages) Ui83369b6205d0() string {
 // Ui46f58da219aa says "MCP list has been refreshed"
 // in the language the app shows.
 func Ui46f58da219aa() string {
-	return i18n.Say(func(l string) string { return In(l).Ui46f58da219aa() })
+	return Catalog.Say("ui_46f58da219aa", nil)
 }
 
 // Ui46f58da219aa says "MCP list has been refreshed"
@@ -1767,7 +1995,7 @@ func (msgs Messages) Ui46f58da219aa() string {
 // Ui6b3549933571 says "MCP Service"
 // in the language the app shows.
 func Ui6b3549933571() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6b3549933571() })
+	return Catalog.Say("ui_6b3549933571", nil)
 }
 
 // Ui6b3549933571 says "MCP Service"
@@ -1779,7 +2007,7 @@ func (msgs Messages) Ui6b3549933571() string {
 // UiA203f86cf6a6 says "MCP Server"
 // in the language the app shows.
 func UiA203f86cf6a6() string {
-	return i18n.Say(func(l string) string { return In(l).UiA203f86cf6a6() })
+	return Catalog.Say("ui_a203f86cf6a6", nil)
 }
 
 // UiA203f86cf6a6 says "MCP Server"
@@ -1791,7 +2019,7 @@ func (msgs Messages) UiA203f86cf6a6() string {
 // UiFd130b81b26e says "MCP status"
 // in the language the app shows.
 func UiFd130b81b26e() string {
-	return i18n.Say(func(l string) string { return In(l).UiFd130b81b26e() })
+	return Catalog.Say("ui_fd130b81b26e", nil)
 }
 
 // UiFd130b81b26e says "MCP status"
@@ -1803,7 +2031,7 @@ func (msgs Messages) UiFd130b81b26e() string {
 // Ui139d5160fec7 says "MCP configuration has changed during editing, please refresh and try again"
 // in the language the app shows.
 func Ui139d5160fec7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui139d5160fec7() })
+	return Catalog.Say("ui_139d5160fec7", nil)
 }
 
 // Ui139d5160fec7 says "MCP configuration has changed during editing, please refresh and try again"
@@ -1815,7 +2043,7 @@ func (msgs Messages) Ui139d5160fec7() string {
 // Ui53e978e25e67 says "MCP configuration saved"
 // in the language the app shows.
 func Ui53e978e25e67() string {
-	return i18n.Say(func(l string) string { return In(l).Ui53e978e25e67() })
+	return Catalog.Say("ui_53e978e25e67", nil)
 }
 
 // Ui53e978e25e67 says "MCP configuration saved"
@@ -1827,7 +2055,7 @@ func (msgs Messages) Ui53e978e25e67() string {
 // UiA376cd33d914 says "Markdown can switch preview, and pictures can be previewed directly"
 // in the language the app shows.
 func UiA376cd33d914() string {
-	return i18n.Say(func(l string) string { return In(l).UiA376cd33d914() })
+	return Catalog.Say("ui_a376cd33d914", nil)
 }
 
 // UiA376cd33d914 says "Markdown can switch preview, and pictures can be previewed directly"
@@ -1839,7 +2067,7 @@ func (msgs Messages) UiA376cd33d914() string {
 // Ui040563c9c5bb says "Markdown previews over %d KiB are not shown here; use \"Open with system app\" to read the full text."
 // in the language the app shows.
 func Ui040563c9c5bb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui040563c9c5bb() })
+	return Catalog.Say("ui_040563c9c5bb", nil)
 }
 
 // Ui040563c9c5bb says "Markdown previews over %d KiB are not shown here; use \"Open with system app\" to read the full text."
@@ -1851,7 +2079,7 @@ func (msgs Messages) Ui040563c9c5bb() string {
 // Ui2a0d41065407 says "Mermaid diagram"
 // in the language the app shows.
 func Ui2a0d41065407() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2a0d41065407() })
+	return Catalog.Say("ui_2a0d41065407", nil)
 }
 
 // Ui2a0d41065407 says "Mermaid diagram"
@@ -1863,7 +2091,7 @@ func (msgs Messages) Ui2a0d41065407() string {
 // Ui269c243dcb57 says "OpenAI format chat/completions (non-real-time)"
 // in the language the app shows.
 func Ui269c243dcb57() string {
-	return i18n.Say(func(l string) string { return In(l).Ui269c243dcb57() })
+	return Catalog.Say("ui_269c243dcb57", nil)
 }
 
 // Ui269c243dcb57 says "OpenAI format chat/completions (non-real-time)"
@@ -1875,7 +2103,7 @@ func (msgs Messages) Ui269c243dcb57() string {
 // Ui6b43a76506f9 says "OpenAI format (multipart upload)"
 // in the language the app shows.
 func Ui6b43a76506f9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6b43a76506f9() })
+	return Catalog.Say("ui_6b43a76506f9", nil)
 }
 
 // Ui6b43a76506f9 says "OpenAI format (multipart upload)"
@@ -1887,7 +2115,7 @@ func (msgs Messages) Ui6b43a76506f9() string {
 // UiDba44e1c9bde says "Python syntax"
 // in the language the app shows.
 func UiDba44e1c9bde() string {
-	return i18n.Say(func(l string) string { return In(l).UiDba44e1c9bde() })
+	return Catalog.Say("ui_dba44e1c9bde", nil)
 }
 
 // UiDba44e1c9bde says "Python syntax"
@@ -1899,7 +2127,7 @@ func (msgs Messages) UiDba44e1c9bde() string {
 // Ui69d0450165bb says "SKILL.md content"
 // in the language the app shows.
 func Ui69d0450165bb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui69d0450165bb() })
+	return Catalog.Say("ui_69d0450165bb", nil)
 }
 
 // Ui69d0450165bb says "SKILL.md content"
@@ -1911,7 +2139,7 @@ func (msgs Messages) Ui69d0450165bb() string {
 // Ui0fa1962dc9e5 says "SSH list has been refreshed"
 // in the language the app shows.
 func Ui0fa1962dc9e5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0fa1962dc9e5() })
+	return Catalog.Say("ui_0fa1962dc9e5", nil)
 }
 
 // Ui0fa1962dc9e5 says "SSH list has been refreshed"
@@ -1923,7 +2151,7 @@ func (msgs Messages) Ui0fa1962dc9e5() string {
 // UiSshRemotePlatforms says "Supported remote systems"
 // in the language the app shows.
 func UiSshRemotePlatforms() string {
-	return i18n.Say(func(l string) string { return In(l).UiSshRemotePlatforms() })
+	return Catalog.Say("ui_ssh_remote_platforms", nil)
 }
 
 // UiSshRemotePlatforms says "Supported remote systems"
@@ -1935,7 +2163,7 @@ func (msgs Messages) UiSshRemotePlatforms() string {
 // Ui38013d5034de says "SSH Authorization"
 // in the language the app shows.
 func Ui38013d5034de() string {
-	return i18n.Say(func(l string) string { return In(l).Ui38013d5034de() })
+	return Catalog.Say("ui_38013d5034de", nil)
 }
 
 // Ui38013d5034de says "SSH Authorization"
@@ -1947,7 +2175,7 @@ func (msgs Messages) Ui38013d5034de() string {
 // Ui394abce4fd8b says "SSH connectivity test failed:"
 // in the language the app shows.
 func Ui394abce4fd8b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui394abce4fd8b() })
+	return Catalog.Say("ui_394abce4fd8b", nil)
 }
 
 // Ui394abce4fd8b says "SSH connectivity test failed:"
@@ -1959,7 +2187,7 @@ func (msgs Messages) Ui394abce4fd8b() string {
 // Ui824811a560c0 says "SSH connectivity test passed"
 // in the language the app shows.
 func Ui824811a560c0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui824811a560c0() })
+	return Catalog.Say("ui_824811a560c0", nil)
 }
 
 // Ui824811a560c0 says "SSH connectivity test passed"
@@ -1971,7 +2199,7 @@ func (msgs Messages) Ui824811a560c0() string {
 // Ui9b48013dbc72 says "SVG preview exceeds 2 MB limit"
 // in the language the app shows.
 func Ui9b48013dbc72() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9b48013dbc72() })
+	return Catalog.Say("ui_9b48013dbc72", nil)
 }
 
 // Ui9b48013dbc72 says "SVG preview exceeds 2 MB limit"
@@ -1983,7 +2211,7 @@ func (msgs Messages) Ui9b48013dbc72() string {
 // UiD5f64e9e5d4c says "Token Parameters"
 // in the language the app shows.
 func UiD5f64e9e5d4c() string {
-	return i18n.Say(func(l string) string { return In(l).UiD5f64e9e5d4c() })
+	return Catalog.Say("ui_d5f64e9e5d4c", nil)
 }
 
 // UiD5f64e9e5d4c says "Token Parameters"
@@ -1995,7 +2223,7 @@ func (msgs Messages) UiD5f64e9e5d4c() string {
 // Ui7de8c200996c says "Token Copied"
 // in the language the app shows.
 func Ui7de8c200996c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7de8c200996c() })
+	return Catalog.Say("ui_7de8c200996c", nil)
 }
 
 // Ui7de8c200996c says "Token Copied"
@@ -2007,7 +2235,7 @@ func (msgs Messages) Ui7de8c200996c() string {
 // UiAddf3a5d55fd says "Vue/TypeScript syntax"
 // in the language the app shows.
 func UiAddf3a5d55fd() string {
-	return i18n.Say(func(l string) string { return In(l).UiAddf3a5d55fd() })
+	return Catalog.Say("ui_addf3a5d55fd", nil)
 }
 
 // UiAddf3a5d55fd says "Vue/TypeScript syntax"
@@ -2019,7 +2247,7 @@ func (msgs Messages) UiAddf3a5d55fd() string {
 // Ui95b75c44ddb6 says "append(s []T, values ...T) []T\nAppend elements to the slice and return the possibly expanded slice."
 // in the language the app shows.
 func Ui95b75c44ddb6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui95b75c44ddb6() })
+	return Catalog.Say("ui_95b75c44ddb6", nil)
 }
 
 // Ui95b75c44ddb6 says "append(s []T, values ...T) []T\nAppend elements to the slice and return the possibly expanded slice."
@@ -2031,7 +2259,7 @@ func (msgs Messages) Ui95b75c44ddb6() string {
 // UiEd64480566b9 says "cap(v) int\nReturns the capacity of an array, slice, channel, or array of pointers."
 // in the language the app shows.
 func UiEd64480566b9() string {
-	return i18n.Say(func(l string) string { return In(l).UiEd64480566b9() })
+	return Catalog.Say("ui_ed64480566b9", nil)
 }
 
 // UiEd64480566b9 says "cap(v) int\nReturns the capacity of an array, slice, channel, or array of pointers."
@@ -2043,7 +2271,7 @@ func (msgs Messages) UiEd64480566b9() string {
 // Ui569d4451180c says "card-action-details-"
 // in the language the app shows.
 func Ui569d4451180c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui569d4451180c() })
+	return Catalog.Say("ui_569d4451180c", nil)
 }
 
 // Ui569d4451180c says "card-action-details-"
@@ -2055,7 +2283,7 @@ func (msgs Messages) Ui569d4451180c() string {
 // UiDff21caf637a says "clear(m) / clear(s)\nClears the map, or sets slice elements to zero values."
 // in the language the app shows.
 func UiDff21caf637a() string {
-	return i18n.Say(func(l string) string { return In(l).UiDff21caf637a() })
+	return Catalog.Say("ui_dff21caf637a", nil)
 }
 
 // UiDff21caf637a says "clear(m) / clear(s)\nClears the map, or sets slice elements to zero values."
@@ -2067,7 +2295,7 @@ func (msgs Messages) UiDff21caf637a() string {
 // UiC98d2c2b4657 says "close(ch)\nCloses the channel; the receiver can determine whether the channel has been closed through the second retur…"
 // in the language the app shows.
 func UiC98d2c2b4657() string {
-	return i18n.Say(func(l string) string { return In(l).UiC98d2c2b4657() })
+	return Catalog.Say("ui_c98d2c2b4657", nil)
 }
 
 // UiC98d2c2b4657 says "close(ch)\nCloses the channel; the receiver can determine whether the channel has been closed through the second retur…"
@@ -2079,7 +2307,7 @@ func (msgs Messages) UiC98d2c2b4657() string {
 // Ui989fa8924841 says "copy(dst, src) int\nCopies the slice element and returns the actual number copied."
 // in the language the app shows.
 func Ui989fa8924841() string {
-	return i18n.Say(func(l string) string { return In(l).Ui989fa8924841() })
+	return Catalog.Say("ui_989fa8924841", nil)
 }
 
 // Ui989fa8924841 says "copy(dst, src) int\nCopies the slice element and returns the actual number copied."
@@ -2091,7 +2319,7 @@ func (msgs Messages) Ui989fa8924841() string {
 // Ui57c8a75c7da0 says "delete(m, key)\nDelete the key from the map; no operation is performed when the key does not exist."
 // in the language the app shows.
 func Ui57c8a75c7da0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui57c8a75c7da0() })
+	return Catalog.Say("ui_57c8a75c7da0", nil)
 }
 
 // Ui57c8a75c7da0 says "delete(m, key)\nDelete the key from the map; no operation is performed when the key does not exist."
@@ -2103,7 +2331,7 @@ func (msgs Messages) Ui57c8a75c7da0() string {
 // Ui1b176bece6d5 says "host.files does not accept parent directory references"
 // in the language the app shows.
 func Ui1b176bece6d5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1b176bece6d5() })
+	return Catalog.Say("ui_1b176bece6d5", nil)
 }
 
 // Ui1b176bece6d5 says "host.files does not accept parent directory references"
@@ -2115,7 +2343,7 @@ func (msgs Messages) Ui1b176bece6d5() string {
 // UiC45807ee2d7c says "host.files only accepts relative paths within the workspace"
 // in the language the app shows.
 func UiC45807ee2d7c() string {
-	return i18n.Say(func(l string) string { return In(l).UiC45807ee2d7c() })
+	return Catalog.Say("ui_c45807ee2d7c", nil)
 }
 
 // UiC45807ee2d7c says "host.files only accepts relative paths within the workspace"
@@ -2127,7 +2355,7 @@ func (msgs Messages) UiC45807ee2d7c() string {
 // Ui032d1bb1a2d6 says "k Thousands / M Millions / B Billions / T Trillions · Hover to see exact value"
 // in the language the app shows.
 func Ui032d1bb1a2d6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui032d1bb1a2d6() })
+	return Catalog.Say("ui_032d1bb1a2d6", nil)
 }
 
 // Ui032d1bb1a2d6 says "k Thousands / M Millions / B Billions / T Trillions · Hover to see exact value"
@@ -2139,7 +2367,7 @@ func (msgs Messages) Ui032d1bb1a2d6() string {
 // Ui475a97c9bde3 says "len(v) int\nReturns the length of a string, array, slice, map, or channel."
 // in the language the app shows.
 func Ui475a97c9bde3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui475a97c9bde3() })
+	return Catalog.Say("ui_475a97c9bde3", nil)
 }
 
 // Ui475a97c9bde3 says "len(v) int\nReturns the length of a string, array, slice, map, or channel."
@@ -2151,7 +2379,7 @@ func (msgs Messages) Ui475a97c9bde3() string {
 // Ui43826ce044d2 says "make(T, size...) T\nCreate and initialize a slice, map or channel."
 // in the language the app shows.
 func Ui43826ce044d2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui43826ce044d2() })
+	return Catalog.Say("ui_43826ce044d2", nil)
 }
 
 // Ui43826ce044d2 says "make(T, size...) T\nCreate and initialize a slice, map or channel."
@@ -2163,7 +2391,7 @@ func (msgs Messages) Ui43826ce044d2() string {
 // Ui29ed9c59fe51 says "max(x, y, ...)\nReturns the maximum value among the ordered type parameters."
 // in the language the app shows.
 func Ui29ed9c59fe51() string {
-	return i18n.Say(func(l string) string { return In(l).Ui29ed9c59fe51() })
+	return Catalog.Say("ui_29ed9c59fe51", nil)
 }
 
 // Ui29ed9c59fe51 says "max(x, y, ...)\nReturns the maximum value among the ordered type parameters."
@@ -2175,7 +2403,7 @@ func (msgs Messages) Ui29ed9c59fe51() string {
 // UiC58176487cb6 says "min(x, y, ...)\nReturns the minimum value among the ordered type parameters."
 // in the language the app shows.
 func UiC58176487cb6() string {
-	return i18n.Say(func(l string) string { return In(l).UiC58176487cb6() })
+	return Catalog.Say("ui_c58176487cb6", nil)
 }
 
 // UiC58176487cb6 says "min(x, y, ...)\nReturns the minimum value among the ordered type parameters."
@@ -2187,7 +2415,7 @@ func (msgs Messages) UiC58176487cb6() string {
 // Ui6179e91f6012 says "Destructive commands such as mkfs, shutdown, reboot, and dd will all be blocked."
 // in the language the app shows.
 func Ui6179e91f6012() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6179e91f6012() })
+	return Catalog.Say("ui_6179e91f6012", nil)
 }
 
 // Ui6179e91f6012 says "Destructive commands such as mkfs, shutdown, reboot, and dd will all be blocked."
@@ -2199,7 +2427,7 @@ func (msgs Messages) Ui6179e91f6012() string {
 // Ui2584624d2fa3 says "new(T) *T\nAllocates a zero value of T and returns a pointer to it."
 // in the language the app shows.
 func Ui2584624d2fa3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2584624d2fa3() })
+	return Catalog.Say("ui_2584624d2fa3", nil)
 }
 
 // Ui2584624d2fa3 says "new(T) *T\nAllocates a zero value of T and returns a pointer to it."
@@ -2211,7 +2439,7 @@ func (msgs Messages) Ui2584624d2fa3() string {
 // UiCb02aad88b93 says "panic(v)\nstarts the panic process; the defer of the current goroutine will still run."
 // in the language the app shows.
 func UiCb02aad88b93() string {
-	return i18n.Say(func(l string) string { return In(l).UiCb02aad88b93() })
+	return Catalog.Say("ui_cb02aad88b93", nil)
 }
 
 // UiCb02aad88b93 says "panic(v)\nstarts the panic process; the defer of the current goroutine will still run."
@@ -2223,7 +2451,7 @@ func (msgs Messages) UiCb02aad88b93() string {
 // UiB28fbdfb583b says "recover() any\ncaptures the panic of the current goroutine in the deferred function."
 // in the language the app shows.
 func UiB28fbdfb583b() string {
-	return i18n.Say(func(l string) string { return In(l).UiB28fbdfb583b() })
+	return Catalog.Say("ui_b28fbdfb583b", nil)
 }
 
 // UiB28fbdfb583b says "recover() any\ncaptures the panic of the current goroutine in the deferred function."
@@ -2235,7 +2463,7 @@ func (msgs Messages) UiB28fbdfb583b() string {
 // Ui2d038f7b1021 says "url cannot be empty"
 // in the language the app shows.
 func Ui2d038f7b1021() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2d038f7b1021() })
+	return Catalog.Say("ui_2d038f7b1021", nil)
 }
 
 // Ui2d038f7b1021 says "url cannot be empty"
@@ -2247,7 +2475,7 @@ func (msgs Messages) Ui2d038f7b1021() string {
 // Ui6f5eade8d6ec says "… %[1]d row unchanged …"
 // in the language the app shows.
 func Ui6f5eade8d6ec() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6f5eade8d6ec() })
+	return Catalog.Say("ui_6f5eade8d6ec", nil)
 }
 
 // Ui6f5eade8d6ec says "… %[1]d row unchanged …"
@@ -2259,7 +2487,7 @@ func (msgs Messages) Ui6f5eade8d6ec() string {
 // UiD2522ab2cdb5 says "↑↓ Select · Enter Open"
 // in the language the app shows.
 func UiD2522ab2cdb5() string {
-	return i18n.Say(func(l string) string { return In(l).UiD2522ab2cdb5() })
+	return Catalog.Say("ui_d2522ab2cdb5", nil)
 }
 
 // UiD2522ab2cdb5 says "↑↓ Select · Enter Open"
@@ -2271,7 +2499,7 @@ func (msgs Messages) UiD2522ab2cdb5() string {
 // Ui545519340583 says "↑↓ Select · Enter Execute · Tab completion"
 // in the language the app shows.
 func Ui545519340583() string {
-	return i18n.Say(func(l string) string { return In(l).Ui545519340583() })
+	return Catalog.Say("ui_545519340583", nil)
 }
 
 // Ui545519340583 says "↑↓ Select · Enter Execute · Tab completion"
@@ -2283,7 +2511,7 @@ func (msgs Messages) Ui545519340583() string {
 // Ui2bbdfa4b1d57 says "\"? This operation is irreversible."
 // in the language the app shows.
 func Ui2bbdfa4b1d57() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2bbdfa4b1d57() })
+	return Catalog.Say("ui_2bbdfa4b1d57", nil)
 }
 
 // Ui2bbdfa4b1d57 says "\"? This operation is irreversible."
@@ -2295,7 +2523,7 @@ func (msgs Messages) Ui2bbdfa4b1d57() string {
 // Ui171fc0472cb0 says "\"Copy; a new server configuration will be created after saving."
 // in the language the app shows.
 func Ui171fc0472cb0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui171fc0472cb0() })
+	return Catalog.Say("ui_171fc0472cb0", nil)
 }
 
 // Ui171fc0472cb0 says "\"Copy; a new server configuration will be created after saving."
@@ -2307,7 +2535,7 @@ func (msgs Messages) Ui171fc0472cb0() string {
 // Ui51a75f4634df says "Mon"
 // in the language the app shows.
 func Ui51a75f4634df() string {
-	return i18n.Say(func(l string) string { return In(l).Ui51a75f4634df() })
+	return Catalog.Say("ui_51a75f4634df", nil)
 }
 
 // Ui51a75f4634df says "Mon"
@@ -2319,7 +2547,7 @@ func (msgs Messages) Ui51a75f4634df() string {
 // UiA4c3313deb18 says "Wed"
 // in the language the app shows.
 func UiA4c3313deb18() string {
-	return i18n.Say(func(l string) string { return In(l).UiA4c3313deb18() })
+	return Catalog.Say("ui_a4c3313deb18", nil)
 }
 
 // UiA4c3313deb18 says "Wed"
@@ -2331,7 +2559,7 @@ func (msgs Messages) UiA4c3313deb18() string {
 // UiD7f44a52dc59 says "Customize the page you want in three minutes, such as company OA, BUG management page, work schedule, etc."
 // in the language the app shows.
 func UiD7f44a52dc59() string {
-	return i18n.Say(func(l string) string { return In(l).UiD7f44a52dc59() })
+	return Catalog.Say("ui_d7f44a52dc59", nil)
 }
 
 // UiD7f44a52dc59 says "Customize the page you want in three minutes, such as company OA, BUG management page, work schedule, etc."
@@ -2343,7 +2571,7 @@ func (msgs Messages) UiD7f44a52dc59() string {
 // UiBd4b9718f1f0 says "Previous"
 // in the language the app shows.
 func UiBd4b9718f1f0() string {
-	return i18n.Say(func(l string) string { return In(l).UiBd4b9718f1f0() })
+	return Catalog.Say("ui_bd4b9718f1f0", nil)
 }
 
 // UiBd4b9718f1f0 says "Previous"
@@ -2355,7 +2583,7 @@ func (msgs Messages) UiBd4b9718f1f0() string {
 // Ui64d57ad378df says "Previous match"
 // in the language the app shows.
 func Ui64d57ad378df() string {
-	return i18n.Say(func(l string) string { return In(l).Ui64d57ad378df() })
+	return Catalog.Say("ui_64d57ad378df", nil)
 }
 
 // Ui64d57ad378df says "Previous match"
@@ -2367,7 +2595,7 @@ func (msgs Messages) Ui64d57ad378df() string {
 // Ui39b1c2253dc3 says "Previous question"
 // in the language the app shows.
 func Ui39b1c2253dc3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui39b1c2253dc3() })
+	return Catalog.Say("ui_39b1c2253dc3", nil)
 }
 
 // Ui39b1c2253dc3 says "Previous question"
@@ -2379,7 +2607,7 @@ func (msgs Messages) Ui39b1c2253dc3() string {
 // Ui47f7f8fd52a8 says "Context "
 // in the language the app shows.
 func Ui47f7f8fd52a8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui47f7f8fd52a8() })
+	return Catalog.Say("ui_47f7f8fd52a8", nil)
 }
 
 // Ui47f7f8fd52a8 says "Context "
@@ -2391,7 +2619,7 @@ func (msgs Messages) Ui47f7f8fd52a8() string {
 // UiB04767693b9a says "Context usage details"
 // in the language the app shows.
 func UiB04767693b9a() string {
-	return i18n.Say(func(l string) string { return In(l).UiB04767693b9a() })
+	return Catalog.Say("ui_b04767693b9a", nil)
 }
 
 // UiB04767693b9a says "Context usage details"
@@ -2403,7 +2631,7 @@ func (msgs Messages) UiB04767693b9a() string {
 // UiC02db5ffa3f5 says "Context usage (click to view details)"
 // in the language the app shows.
 func UiC02db5ffa3f5() string {
-	return i18n.Say(func(l string) string { return In(l).UiC02db5ffa3f5() })
+	return Catalog.Say("ui_c02db5ffa3f5", nil)
 }
 
 // UiC02db5ffa3f5 says "Context usage (click to view details)"
@@ -2415,7 +2643,7 @@ func (msgs Messages) UiC02db5ffa3f5() string {
 // UiAad534d281b5 says "Context compression failed:"
 // in the language the app shows.
 func UiAad534d281b5() string {
-	return i18n.Say(func(l string) string { return In(l).UiAad534d281b5() })
+	return Catalog.Say("ui_aad534d281b5", nil)
 }
 
 // UiAad534d281b5 says "Context compression failed:"
@@ -2427,7 +2655,7 @@ func (msgs Messages) UiAad534d281b5() string {
 // UiDe774fe14db5 says "Context compressed: %[1]s → %[2]s tokens"
 // in the language the app shows.
 func UiDe774fe14db5() string {
-	return i18n.Say(func(l string) string { return In(l).UiDe774fe14db5() })
+	return Catalog.Say("ui_de774fe14db5", nil)
 }
 
 // UiDe774fe14db5 says "Context compressed: %[1]s → %[2]s tokens"
@@ -2439,7 +2667,7 @@ func (msgs Messages) UiDe774fe14db5() string {
 // Ui752f10b3c870 says "Context composition"
 // in the language the app shows.
 func Ui752f10b3c870() string {
-	return i18n.Say(func(l string) string { return In(l).Ui752f10b3c870() })
+	return Catalog.Say("ui_752f10b3c870", nil)
 }
 
 // Ui752f10b3c870 says "Context composition"
@@ -2451,7 +2679,7 @@ func (msgs Messages) Ui752f10b3c870() string {
 // UiBb074b86a98f says "Context Window"
 // in the language the app shows.
 func UiBb074b86a98f() string {
-	return i18n.Say(func(l string) string { return In(l).UiBb074b86a98f() })
+	return Catalog.Say("ui_bb074b86a98f", nil)
 }
 
 // UiBb074b86a98f says "Context Window"
@@ -2463,7 +2691,7 @@ func (msgs Messages) UiBb074b86a98f() string {
 // Ui29dde6e6d8b8 says "Context Management"
 // in the language the app shows.
 func Ui29dde6e6d8b8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui29dde6e6d8b8() })
+	return Catalog.Say("ui_29dde6e6d8b8", nil)
 }
 
 // Ui29dde6e6d8b8 says "Context Management"
@@ -2475,7 +2703,7 @@ func (msgs Messages) Ui29dde6e6d8b8() string {
 // Ui7d896001afcb says "Context automatic compression method"
 // in the language the app shows.
 func Ui7d896001afcb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7d896001afcb() })
+	return Catalog.Say("ui_7d896001afcb", nil)
 }
 
 // Ui7d896001afcb says "Context automatic compression method"
@@ -2487,7 +2715,7 @@ func (msgs Messages) Ui7d896001afcb() string {
 // UiD39b543ca2b8 says "Context automatic compression threshold"
 // in the language the app shows.
 func UiD39b543ca2b8() string {
-	return i18n.Say(func(l string) string { return In(l).UiD39b543ca2b8() })
+	return Catalog.Say("ui_d39b543ca2b8", nil)
 }
 
 // UiD39b543ca2b8 says "Context automatic compression threshold"
@@ -2499,7 +2727,7 @@ func (msgs Messages) UiD39b543ca2b8() string {
 // Ui974b6776aaf0 says "Upload a custom image"
 // in the language the app shows.
 func Ui974b6776aaf0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui974b6776aaf0() })
+	return Catalog.Say("ui_974b6776aaf0", nil)
 }
 
 // Ui974b6776aaf0 says "Upload a custom image"
@@ -2511,7 +2739,7 @@ func (msgs Messages) Ui974b6776aaf0() string {
 // UiF09d069bf52c says "Good morning"
 // in the language the app shows.
 func UiF09d069bf52c() string {
-	return i18n.Say(func(l string) string { return In(l).UiF09d069bf52c() })
+	return Catalog.Say("ui_f09d069bf52c", nil)
 }
 
 // UiF09d069bf52c says "Good morning"
@@ -2523,7 +2751,7 @@ func (msgs Messages) UiF09d069bf52c() string {
 // Ui9d1ca0df7d58 says "Last run %[1]s"
 // in the language the app shows.
 func Ui9d1ca0df7d58() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9d1ca0df7d58() })
+	return Catalog.Say("ui_9d1ca0df7d58", nil)
 }
 
 // Ui9d1ca0df7d58 says "Last run %[1]s"
@@ -2535,7 +2763,7 @@ func (msgs Messages) Ui9d1ca0df7d58() string {
 // UiA898d7c3d78c says "Next"
 // in the language the app shows.
 func UiA898d7c3d78c() string {
-	return i18n.Say(func(l string) string { return In(l).UiA898d7c3d78c() })
+	return Catalog.Say("ui_a898d7c3d78c", nil)
 }
 
 // UiA898d7c3d78c says "Next"
@@ -2547,7 +2775,7 @@ func (msgs Messages) UiA898d7c3d78c() string {
 // Ui84cb6a31b9f5 says "Next match"
 // in the language the app shows.
 func Ui84cb6a31b9f5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui84cb6a31b9f5() })
+	return Catalog.Say("ui_84cb6a31b9f5", nil)
 }
 
 // Ui84cb6a31b9f5 says "Next match"
@@ -2559,7 +2787,7 @@ func (msgs Messages) Ui84cb6a31b9f5() string {
 // UiF82c68c72b8f says "Next question"
 // in the language the app shows.
 func UiF82c68c72b8f() string {
-	return i18n.Say(func(l string) string { return In(l).UiF82c68c72b8f() })
+	return Catalog.Say("ui_f82c68c72b8f", nil)
 }
 
 // UiF82c68c72b8f says "Next question"
@@ -2571,7 +2799,7 @@ func (msgs Messages) UiF82c68c72b8f() string {
 // Ui552594ef8057 says "Good afternoon"
 // in the language the app shows.
 func Ui552594ef8057() string {
-	return i18n.Say(func(l string) string { return In(l).Ui552594ef8057() })
+	return Catalog.Say("ui_552594ef8057", nil)
 }
 
 // Ui552594ef8057 says "Good afternoon"
@@ -2583,7 +2811,7 @@ func (msgs Messages) Ui552594ef8057() string {
 // UiB8e094966dc0 says "Next run"
 // in the language the app shows.
 func UiB8e094966dc0() string {
-	return i18n.Say(func(l string) string { return In(l).UiB8e094966dc0() })
+	return Catalog.Say("ui_b8e094966dc0", nil)
 }
 
 // UiB8e094966dc0 says "Next run"
@@ -2595,7 +2823,7 @@ func (msgs Messages) UiB8e094966dc0() string {
 // Ui2387bd35039b says "Next run "
 // in the language the app shows.
 func Ui2387bd35039b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2387bd35039b() })
+	return Catalog.Say("ui_2387bd35039b", nil)
 }
 
 // Ui2387bd35039b says "Next run "
@@ -2607,7 +2835,7 @@ func (msgs Messages) Ui2387bd35039b() string {
 // Ui833d680fe5a9 says "Download original image"
 // in the language the app shows.
 func Ui833d680fe5a9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui833d680fe5a9() })
+	return Catalog.Say("ui_833d680fe5a9", nil)
 }
 
 // Ui833d680fe5a9 says "Download original image"
@@ -2619,7 +2847,7 @@ func (msgs Messages) Ui833d680fe5a9() string {
 // UiA78b542de282 says "Download updates"
 // in the language the app shows.
 func UiA78b542de282() string {
-	return i18n.Say(func(l string) string { return In(l).UiA78b542de282() })
+	return Catalog.Say("ui_a78b542de282", nil)
 }
 
 // UiA78b542de282 says "Download updates"
@@ -2631,7 +2859,7 @@ func (msgs Messages) UiA78b542de282() string {
 // Ui9c96d1d0b808 says "Proxy bypass addresses"
 // in the language the app shows.
 func Ui9c96d1d0b808() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9c96d1d0b808() })
+	return Catalog.Say("ui_9c96d1d0b808", nil)
 }
 
 // Ui9c96d1d0b808 says "Proxy bypass addresses"
@@ -2643,7 +2871,7 @@ func (msgs Messages) Ui9c96d1d0b808() string {
 // Ui8ab8a6097837 says "no longer triggers"
 // in the language the app shows.
 func Ui8ab8a6097837() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8ab8a6097837() })
+	return Catalog.Say("ui_8ab8a6097837", nil)
 }
 
 // Ui8ab8a6097837 says "no longer triggers"
@@ -2655,7 +2883,7 @@ func (msgs Messages) Ui8ab8a6097837() string {
 // Ui34da3e719fde says "When unchecked, reinstalling the plug-in can continue to use the original data."
 // in the language the app shows.
 func Ui34da3e719fde() string {
-	return i18n.Say(func(l string) string { return In(l).Ui34da3e719fde() })
+	return Catalog.Say("ui_34da3e719fde", nil)
 }
 
 // Ui34da3e719fde says "When unchecked, reinstalling the plug-in can continue to use the original data."
@@ -2667,7 +2895,7 @@ func (msgs Messages) Ui34da3e719fde() string {
 // Ui460b3574e4bd says "Not available"
 // in the language the app shows.
 func Ui460b3574e4bd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui460b3574e4bd() })
+	return Catalog.Say("ui_460b3574e4bd", nil)
 }
 
 // Ui460b3574e4bd says "Not available"
@@ -2679,7 +2907,7 @@ func (msgs Messages) Ui460b3574e4bd() string {
 // Ui9762607dc70a says "No repeat"
 // in the language the app shows.
 func Ui9762607dc70a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9762607dc70a() })
+	return Catalog.Say("ui_9762607dc70a", nil)
 }
 
 // Ui9762607dc70a says "No repeat"
@@ -2691,7 +2919,7 @@ func (msgs Messages) Ui9762607dc70a() string {
 // Ui7abccd7661aa says "Does not support microphone audio format %[1]d"
 // in the language the app shows.
 func Ui7abccd7661aa() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7abccd7661aa() })
+	return Catalog.Say("ui_7abccd7661aa", nil)
 }
 
 // Ui7abccd7661aa says "Does not support microphone audio format %[1]d"
@@ -2703,7 +2931,7 @@ func (msgs Messages) Ui7abccd7661aa() string {
 // Ui77af2f337c1d says "No"
 // in the language the app shows.
 func Ui77af2f337c1d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui77af2f337c1d() })
+	return Catalog.Say("ui_77af2f337c1d", nil)
 }
 
 // Ui77af2f337c1d says "No"
@@ -2715,7 +2943,7 @@ func (msgs Messages) Ui77af2f337c1d() string {
 // Ui7620cfae86a6 says "Uses the same session ID as session-id, can be turned off independently, and is turned on by default."
 // in the language the app shows.
 func Ui7620cfae86a6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7620cfae86a6() })
+	return Catalog.Say("ui_7620cfae86a6", nil)
 }
 
 // Ui7620cfae86a6 says "Uses the same session ID as session-id, can be turned off independently, and is turned on by default."
@@ -2727,7 +2955,7 @@ func (msgs Messages) Ui7620cfae86a6() string {
 // UiA567bdaa1136 says "Medium"
 // in the language the app shows.
 func UiA567bdaa1136() string {
-	return i18n.Say(func(l string) string { return In(l).UiA567bdaa1136() })
+	return Catalog.Say("ui_a567bdaa1136", nil)
 }
 
 // UiA567bdaa1136 says "Medium"
@@ -2739,7 +2967,7 @@ func (msgs Messages) UiA567bdaa1136() string {
 // UiFceb19622c49 says "Good afternoon"
 // in the language the app shows.
 func UiFceb19622c49() string {
-	return i18n.Say(func(l string) string { return In(l).UiFceb19622c49() })
+	return Catalog.Say("ui_fceb19622c49", nil)
 }
 
 // UiFceb19622c49 says "Good afternoon"
@@ -2751,7 +2979,7 @@ func (msgs Messages) UiFceb19622c49() string {
 // Ui0ccf2064fe49 says "Temporary"
 // in the language the app shows.
 func Ui0ccf2064fe49() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0ccf2064fe49() })
+	return Catalog.Say("ui_0ccf2064fe49", nil)
 }
 
 // Ui0ccf2064fe49 says "Temporary"
@@ -2763,7 +2991,7 @@ func (msgs Messages) Ui0ccf2064fe49() string {
 // UiF4eda40910f7 says "Temporary work area"
 // in the language the app shows.
 func UiF4eda40910f7() string {
-	return i18n.Say(func(l string) string { return In(l).UiF4eda40910f7() })
+	return Catalog.Say("ui_f4eda40910f7", nil)
 }
 
 // UiF4eda40910f7 says "Temporary work area"
@@ -2775,7 +3003,7 @@ func (msgs Messages) UiF4eda40910f7() string {
 // UiE87d9f23a3f5 says "Host"
 // in the language the app shows.
 func UiE87d9f23a3f5() string {
-	return i18n.Say(func(l string) string { return In(l).UiE87d9f23a3f5() })
+	return Catalog.Say("ui_e87d9f23a3f5", nil)
 }
 
 // UiE87d9f23a3f5 says "Host"
@@ -2787,7 +3015,7 @@ func (msgs Messages) UiE87d9f23a3f5() string {
 // Ui63af8d798aad says "Host required"
 // in the language the app shows.
 func Ui63af8d798aad() string {
-	return i18n.Say(func(l string) string { return In(l).Ui63af8d798aad() })
+	return Catalog.Say("ui_63af8d798aad", nil)
 }
 
 // Ui63af8d798aad says "Host required"
@@ -2799,7 +3027,7 @@ func (msgs Messages) Ui63af8d798aad() string {
 // UiCc003e11f3f5 says "Theme and colors"
 // in the language the app shows.
 func UiCc003e11f3f5() string {
-	return i18n.Say(func(l string) string { return In(l).UiCc003e11f3f5() })
+	return Catalog.Say("ui_cc003e11f3f5", nil)
 }
 
 // UiCc003e11f3f5 says "Theme and colors"
@@ -2811,7 +3039,7 @@ func (msgs Messages) UiCc003e11f3f5() string {
 // Ui084b42f6e95e says "Tue"
 // in the language the app shows.
 func Ui084b42f6e95e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui084b42f6e95e() })
+	return Catalog.Say("ui_084b42f6e95e", nil)
 }
 
 // Ui084b42f6e95e says "Tue"
@@ -2823,7 +3051,7 @@ func (msgs Messages) Ui084b42f6e95e() string {
 // UiD9b89d613992 says "Binary"
 // in the language the app shows.
 func UiD9b89d613992() string {
-	return i18n.Say(func(l string) string { return In(l).UiD9b89d613992() })
+	return Catalog.Say("ui_d9b89d613992", nil)
 }
 
 // UiD9b89d613992 says "Binary"
@@ -2835,7 +3063,7 @@ func (msgs Messages) UiD9b89d613992() string {
 // UiC9b87f516a38 says "Fri"
 // in the language the app shows.
 func UiC9b87f516a38() string {
-	return i18n.Say(func(l string) string { return In(l).UiC9b87f516a38() })
+	return Catalog.Say("ui_c9b87f516a38", nil)
 }
 
 // UiC9b87f516a38 says "Fri"
@@ -2847,7 +3075,7 @@ func (msgs Messages) UiC9b87f516a38() string {
 // Ui026b44d85ab8 says "Handover"
 // in the language the app shows.
 func Ui026b44d85ab8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui026b44d85ab8() })
+	return Catalog.Say("ui_026b44d85ab8", nil)
 }
 
 // Ui026b44d85ab8 says "Handover"
@@ -2859,7 +3087,7 @@ func (msgs Messages) Ui026b44d85ab8() string {
 // Ui300cb577254e says "Light"
 // in the language the app shows.
 func Ui300cb577254e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui300cb577254e() })
+	return Catalog.Say("ui_300cb577254e", nil)
 }
 
 // Ui300cb577254e says "Light"
@@ -2871,7 +3099,7 @@ func (msgs Messages) Ui300cb577254e() string {
 // Ui4d52073b1707 says "Only ASR models available for dictation are listed."
 // in the language the app shows.
 func Ui4d52073b1707() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4d52073b1707() })
+	return Catalog.Say("ui_4d52073b1707", nil)
 }
 
 // Ui4d52073b1707 says "Only ASR models available for dictation are listed."
@@ -2883,7 +3111,7 @@ func (msgs Messages) Ui4d52073b1707() string {
 // Ui5a53244f95cb says "Only supports PNG, JPEG or WebP"
 // in the language the app shows.
 func Ui5a53244f95cb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5a53244f95cb() })
+	return Catalog.Say("ui_5a53244f95cb", nil)
 }
 
 // Ui5a53244f95cb says "Only supports PNG, JPEG or WebP"
@@ -2895,7 +3123,7 @@ func (msgs Messages) Ui5a53244f95cb() string {
 // Ui5a42d782dfb0 says "Only supports Windows desktop version"
 // in the language the app shows.
 func Ui5a42d782dfb0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5a42d782dfb0() })
+	return Catalog.Say("ui_5a42d782dfb0", nil)
 }
 
 // Ui5a42d782dfb0 says "Only supports Windows desktop version"
@@ -2907,7 +3135,7 @@ func (msgs Messages) Ui5a42d782dfb0() string {
 // Ui3491e84156d3 says "Only the results during this opening period are displayed, and the original image is automatically saved locally."
 // in the language the app shows.
 func Ui3491e84156d3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3491e84156d3() })
+	return Catalog.Say("ui_3491e84156d3", nil)
 }
 
 // Ui3491e84156d3 says "Only the results during this opening period are displayed, and the original image is automatically saved locally."
@@ -2919,7 +3147,7 @@ func (msgs Messages) Ui3491e84156d3() string {
 // UiDd99fe4e681f says "Only listens to 127.0.0.1 for calling by local tools; the request must include Bearer Token."
 // in the language the app shows.
 func UiDd99fe4e681f() string {
-	return i18n.Say(func(l string) string { return In(l).UiDd99fe4e681f() })
+	return Catalog.Say("ui_dd99fe4e681f", nil)
 }
 
 // UiDd99fe4e681f says "Only listens to 127.0.0.1 for calling by local tools; the request must include Bearer Token."
@@ -2931,7 +3159,7 @@ func (msgs Messages) UiDd99fe4e681f() string {
 // Ui13f94cb3d187 says "You’ve had a hard day today, remember to drink water."
 // in the language the app shows.
 func Ui13f94cb3d187() string {
-	return i18n.Say(func(l string) string { return In(l).Ui13f94cb3d187() })
+	return Catalog.Say("ui_13f94cb3d187", nil)
 }
 
 // Ui13f94cb3d187 says "You’ve had a hard day today, remember to drink water."
@@ -2943,7 +3171,7 @@ func (msgs Messages) Ui13f94cb3d187() string {
 // UiBdd4e62059e6 says "Today is %[1]d month %[2]d day %[3]s, now it is %02[4]d:%02[5]d. %[6]s, let’s put our attention back to the present…"
 // in the language the app shows.
 func UiBdd4e62059e6() string {
-	return i18n.Say(func(l string) string { return In(l).UiBdd4e62059e6() })
+	return Catalog.Say("ui_bdd4e62059e6", nil)
 }
 
 // UiBdd4e62059e6 says "Today is %[1]d month %[2]d day %[3]s, now it is %02[4]d:%02[5]d. %[6]s, let’s put our attention back to the present…"
@@ -2955,7 +3183,7 @@ func (msgs Messages) UiBdd4e62059e6() string {
 // Ui5c9cf5e0dd47 says "Today"
 // in the language the app shows.
 func Ui5c9cf5e0dd47() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5c9cf5e0dd47() })
+	return Catalog.Say("ui_5c9cf5e0dd47", nil)
 }
 
 // Ui5c9cf5e0dd47 says "Today"
@@ -2967,7 +3195,7 @@ func (msgs Messages) Ui5c9cf5e0dd47() string {
 // Ui9cac78290c7c says "From \""
 // in the language the app shows.
 func Ui9cac78290c7c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9cac78290c7c() })
+	return Catalog.Say("ui_9cac78290c7c", nil)
 }
 
 // Ui9cac78290c7c says "From \""
@@ -2979,7 +3207,7 @@ func (msgs Messages) Ui9cac78290c7c() string {
 // UiA5215e953bb3 says "Copied from \"%[1]s\"; enter the API Key again, and the Model ID must differ from the source."
 // in the language the app shows.
 func UiA5215e953bb3() string {
-	return i18n.Say(func(l string) string { return In(l).UiA5215e953bb3() })
+	return Catalog.Say("ui_a5215e953bb3", nil)
 }
 
 // UiA5215e953bb3 says "Copied from \"%[1]s\"; enter the API Key again, and the Model ID must differ from the source."
@@ -2991,7 +3219,7 @@ func (msgs Messages) UiA5215e953bb3() string {
 // Ui19a8a28fc696 says "Install from the plug-in source code directory anywhere on the machine"
 // in the language the app shows.
 func Ui19a8a28fc696() string {
-	return i18n.Say(func(l string) string { return In(l).Ui19a8a28fc696() })
+	return Catalog.Say("ui_19a8a28fc696", nil)
 }
 
 // Ui19a8a28fc696 says "Install from the plug-in source code directory anywhere on the machine"
@@ -3003,7 +3231,7 @@ func (msgs Messages) Ui19a8a28fc696() string {
 // Ui73686cb94d4d says "Install from directory"
 // in the language the app shows.
 func Ui73686cb94d4d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui73686cb94d4d() })
+	return Catalog.Say("ui_73686cb94d4d", nil)
 }
 
 // Ui73686cb94d4d says "Install from directory"
@@ -3015,7 +3243,7 @@ func (msgs Messages) Ui73686cb94d4d() string {
 // UiB9af2de88d90 says "Proxy address"
 // in the language the app shows.
 func UiB9af2de88d90() string {
-	return i18n.Say(func(l string) string { return In(l).UiB9af2de88d90() })
+	return Catalog.Say("ui_b9af2de88d90", nil)
 }
 
 // UiB9af2de88d90 says "Proxy address"
@@ -3027,7 +3255,7 @@ func (msgs Messages) UiB9af2de88d90() string {
 // UiCec64165f7ed says "Proxy detection results"
 // in the language the app shows.
 func UiCec64165f7ed() string {
-	return i18n.Say(func(l string) string { return In(l).UiCec64165f7ed() })
+	return Catalog.Say("ui_cec64165f7ed", nil)
 }
 
 // UiCec64165f7ed says "Proxy detection results"
@@ -3039,7 +3267,7 @@ func (msgs Messages) UiCec64165f7ed() string {
 // Ui9fbd3b4f0eb2 says "Proxy mode"
 // in the language the app shows.
 func Ui9fbd3b4f0eb2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9fbd3b4f0eb2() })
+	return Catalog.Say("ui_9fbd3b4f0eb2", nil)
 }
 
 // Ui9fbd3b4f0eb2 says "Proxy mode"
@@ -3051,7 +3279,7 @@ func (msgs Messages) Ui9fbd3b4f0eb2() string {
 // UiDdb4a628815d says "Code Blocks"
 // in the language the app shows.
 func UiDdb4a628815d() string {
-	return i18n.Say(func(l string) string { return In(l).UiDdb4a628815d() })
+	return Catalog.Say("ui_ddb4a628815d", nil)
 }
 
 // UiDdb4a628815d says "Code Blocks"
@@ -3063,7 +3291,7 @@ func (msgs Messages) UiDdb4a628815d() string {
 // Ui1fa3244c050f says "Code Review"
 // in the language the app shows.
 func Ui1fa3244c050f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1fa3244c050f() })
+	return Catalog.Say("ui_1fa3244c050f", nil)
 }
 
 // Ui1fa3244c050f says "Code Review"
@@ -3075,7 +3303,7 @@ func (msgs Messages) Ui1fa3244c050f() string {
 // Ui888d331c0789 says "Code verification"
 // in the language the app shows.
 func Ui888d331c0789() string {
-	return i18n.Say(func(l string) string { return In(l).Ui888d331c0789() })
+	return Catalog.Say("ui_888d331c0789", nil)
 }
 
 // Ui888d331c0789 says "Code verification"
@@ -3087,7 +3315,7 @@ func (msgs Messages) Ui888d331c0789() string {
 // Ui5253040db864 says "Tasks"
 // in the language the app shows.
 func Ui5253040db864() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5253040db864() })
+	return Catalog.Say("ui_5253040db864", nil)
 }
 
 // Ui5253040db864 says "Tasks"
@@ -3099,7 +3327,7 @@ func (msgs Messages) Ui5253040db864() string {
 // Ui2b7e32bffda6 says "Task content"
 // in the language the app shows.
 func Ui2b7e32bffda6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2b7e32bffda6() })
+	return Catalog.Say("ui_2b7e32bffda6", nil)
 }
 
 // Ui2b7e32bffda6 says "Task content"
@@ -3111,7 +3339,7 @@ func (msgs Messages) Ui2b7e32bffda6() string {
 // UiEa7b78fb9e7b says "Task error"
 // in the language the app shows.
 func UiEa7b78fb9e7b() string {
-	return i18n.Say(func(l string) string { return In(l).UiEa7b78fb9e7b() })
+	return Catalog.Say("ui_ea7b78fb9e7b", nil)
 }
 
 // UiEa7b78fb9e7b says "Task error"
@@ -3123,7 +3351,7 @@ func (msgs Messages) UiEa7b78fb9e7b() string {
 // Ui876646d8efe4 says "Task list has been refreshed"
 // in the language the app shows.
 func Ui876646d8efe4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui876646d8efe4() })
+	return Catalog.Say("ui_876646d8efe4", nil)
 }
 
 // Ui876646d8efe4 says "Task list has been refreshed"
@@ -3135,7 +3363,7 @@ func (msgs Messages) Ui876646d8efe4() string {
 // Ui324225eef1d7 says "Task completed"
 // in the language the app shows.
 func Ui324225eef1d7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui324225eef1d7() })
+	return Catalog.Say("ui_324225eef1d7", nil)
 }
 
 // Ui324225eef1d7 says "Task completed"
@@ -3147,7 +3375,7 @@ func (msgs Messages) Ui324225eef1d7() string {
 // Ui6f96c2add214 says "Task canceled"
 // in the language the app shows.
 func Ui6f96c2add214() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6f96c2add214() })
+	return Catalog.Say("ui_6f96c2add214", nil)
 }
 
 // Ui6f96c2add214 says "Task canceled"
@@ -3159,7 +3387,7 @@ func (msgs Messages) Ui6f96c2add214() string {
 // UiA63280253f17 says "Sessions"
 // in the language the app shows.
 func UiA63280253f17() string {
-	return i18n.Say(func(l string) string { return In(l).UiA63280253f17() })
+	return Catalog.Say("ui_a63280253f17", nil)
 }
 
 // UiA63280253f17 says "Sessions"
@@ -3171,7 +3399,7 @@ func (msgs Messages) UiA63280253f17() string {
 // UiSessionRenameTitle says "Rename session"
 // in the language the app shows.
 func UiSessionRenameTitle() string {
-	return i18n.Say(func(l string) string { return In(l).UiSessionRenameTitle() })
+	return Catalog.Say("ui_session_rename_title", nil)
 }
 
 // UiSessionRenameTitle says "Rename session"
@@ -3183,7 +3411,7 @@ func (msgs Messages) UiSessionRenameTitle() string {
 // UiSessionRenameHint says "Choose a descriptive name for this session."
 // in the language the app shows.
 func UiSessionRenameHint() string {
-	return i18n.Say(func(l string) string { return In(l).UiSessionRenameHint() })
+	return Catalog.Say("ui_session_rename_hint", nil)
 }
 
 // UiSessionRenameHint says "Choose a descriptive name for this session."
@@ -3195,7 +3423,7 @@ func (msgs Messages) UiSessionRenameHint() string {
 // UiSessionRenameName says "Session name"
 // in the language the app shows.
 func UiSessionRenameName() string {
-	return i18n.Say(func(l string) string { return In(l).UiSessionRenameName() })
+	return Catalog.Say("ui_session_rename_name", nil)
 }
 
 // UiSessionRenameName says "Session name"
@@ -3207,7 +3435,7 @@ func (msgs Messages) UiSessionRenameName() string {
 // UiEb756d567884 says "Session (%[1]d)"
 // in the language the app shows.
 func UiEb756d567884() string {
-	return i18n.Say(func(l string) string { return In(l).UiEb756d567884() })
+	return Catalog.Say("ui_eb756d567884", nil)
 }
 
 // UiEb756d567884 says "Session (%[1]d)"
@@ -3219,7 +3447,7 @@ func (msgs Messages) UiEb756d567884() string {
 // UiC980de330fcb says "Conversation List"
 // in the language the app shows.
 func UiC980de330fcb() string {
-	return i18n.Say(func(l string) string { return In(l).UiC980de330fcb() })
+	return Catalog.Say("ui_c980de330fcb", nil)
 }
 
 // UiC980de330fcb says "Conversation List"
@@ -3231,7 +3459,7 @@ func (msgs Messages) UiC980de330fcb() string {
 // Ui83c86b8893b3 says "Session request header"
 // in the language the app shows.
 func Ui83c86b8893b3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui83c86b8893b3() })
+	return Catalog.Say("ui_83c86b8893b3", nil)
 }
 
 // Ui83c86b8893b3 says "Session request header"
@@ -3243,7 +3471,7 @@ func (msgs Messages) Ui83c86b8893b3() string {
 // Ui3d06b4747de4 says "is sent to the model with each conversation, such as language, reply length, and encoding preferences."
 // in the language the app shows.
 func Ui3d06b4747de4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3d06b4747de4() })
+	return Catalog.Say("ui_3d06b4747de4", nil)
 }
 
 // Ui3d06b4747de4 says "is sent to the model with each conversation, such as language, reply length, and encoding preferences."
@@ -3255,7 +3483,7 @@ func (msgs Messages) Ui3d06b4747de4() string {
 // Ui84dada05d8d5 says "Transport"
 // in the language the app shows.
 func Ui84dada05d8d5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui84dada05d8d5() })
+	return Catalog.Say("ui_84dada05d8d5", nil)
 }
 
 // Ui84dada05d8d5 says "Transport"
@@ -3267,7 +3495,7 @@ func (msgs Messages) Ui84dada05d8d5() string {
 // UiAa9e366f68d3 says "Low"
 // in the language the app shows.
 func UiAa9e366f68d3() string {
-	return i18n.Say(func(l string) string { return In(l).UiAa9e366f68d3() })
+	return Catalog.Say("ui_aa9e366f68d3", nil)
 }
 
 // UiAa9e366f68d3 says "Low"
@@ -3279,7 +3507,7 @@ func (msgs Messages) UiAa9e366f68d3() string {
 // Ui2f9165199dfd says "Low risk"
 // in the language the app shows.
 func Ui2f9165199dfd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2f9165199dfd() })
+	return Catalog.Say("ui_2f9165199dfd", nil)
 }
 
 // Ui2f9165199dfd says "Low risk"
@@ -3291,7 +3519,7 @@ func (msgs Messages) Ui2f9165199dfd() string {
 // UiF8c7d9cae183 says "When to use (optional)"
 // in the language the app shows.
 func UiF8c7d9cae183() string {
-	return i18n.Say(func(l string) string { return In(l).UiF8c7d9cae183() })
+	return Catalog.Say("ui_f8c7d9cae183", nil)
 }
 
 // UiF8c7d9cae183 says "When to use (optional)"
@@ -3303,7 +3531,7 @@ func (msgs Messages) UiF8c7d9cae183() string {
 // Ui73b7e45b9fae says "Author "
 // in the language the app shows.
 func Ui73b7e45b9fae() string {
-	return i18n.Say(func(l string) string { return In(l).Ui73b7e45b9fae() })
+	return Catalog.Say("ui_73b7e45b9fae", nil)
 }
 
 // Ui73b7e45b9fae says "Author "
@@ -3315,7 +3543,7 @@ func (msgs Messages) Ui73b7e45b9fae() string {
 // UiE288d73c987b says "You are free to use, study, modify and distribute this software; derivative works must be open source under the same …"
 // in the language the app shows.
 func UiE288d73c987b() string {
-	return i18n.Say(func(l string) string { return In(l).UiE288d73c987b() })
+	return Catalog.Say("ui_e288d73c987b", nil)
 }
 
 // UiE288d73c987b says "You are free to use, study, modify and distribute this software; derivative works must be open source under the same …"
@@ -3327,7 +3555,7 @@ func (msgs Messages) UiE288d73c987b() string {
 // Ui40f869d39cb3 says "You play Chinese chess with humans. Board 9 columns × 10 rows: columns 1-9 from left to right, rows 1-10 from top to…"
 // in the language the app shows.
 func Ui40f869d39cb3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui40f869d39cb3() })
+	return Catalog.Say("ui_40f869d39cb3", nil)
 }
 
 // Ui40f869d39cb3 says "You play Chinese chess with humans. Board 9 columns × 10 rows: columns 1-9 from left to right, rows 1-10 from top to…"
@@ -3339,7 +3567,7 @@ func (msgs Messages) Ui40f869d39cb3() string {
 // Ui8724e2500ecd says "You are playing backgammon (15×15 board) with a human. Both sides take turns to place stones at the empty intersecti…"
 // in the language the app shows.
 func Ui8724e2500ecd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8724e2500ecd() })
+	return Catalog.Say("ui_8724e2500ecd", nil)
 }
 
 // Ui8724e2500ecd says "You are playing backgammon (15×15 board) with a human. Both sides take turns to place stones at the empty intersecti…"
@@ -3351,7 +3579,7 @@ func (msgs Messages) Ui8724e2500ecd() string {
 // UiDe33eada319a says "You are playing Go (a small 9×9 board) with a human. Black goes first. ”.” is an empty point, ”X” is a black sto…"
 // in the language the app shows.
 func UiDe33eada319a() string {
-	return i18n.Say(func(l string) string { return In(l).UiDe33eada319a() })
+	return Catalog.Say("ui_de33eada319a", nil)
 }
 
 // UiDe33eada319a says "You are playing Go (a small 9×9 board) with a human. Black goes first. ”.” is an empty point, ”X” is a black sto…"
@@ -3363,7 +3591,7 @@ func (msgs Messages) UiDe33eada319a() string {
 // Ui92baa8bbc9fb says "You are playing Landlords. Card values \u200b\u200b3-15 represent 3-2 respectively, 16 is the king, and 17 is the king. The…"
 // in the language the app shows.
 func Ui92baa8bbc9fb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui92baa8bbc9fb() })
+	return Catalog.Say("ui_92baa8bbc9fb", nil)
 }
 
 // Ui92baa8bbc9fb says "You are playing Landlords. Card values \u200b\u200b3-15 represent 3-2 respectively, 16 is the king, and 17 is the king. The…"
@@ -3375,7 +3603,7 @@ func (msgs Messages) Ui92baa8bbc9fb() string {
 // Ui22bb0f0e355c says "Your hand: %[1]s\nPrevious hand: %[2]s\nYour seat: %[3]d"
 // in the language the app shows.
 func Ui22bb0f0e355c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui22bb0f0e355c() })
+	return Catalog.Say("ui_22bb0f0e355c", nil)
 }
 
 // Ui22bb0f0e355c says "Your hand: %[1]s\nPrevious hand: %[2]s\nYour seat: %[3]d"
@@ -3387,7 +3615,7 @@ func (msgs Messages) Ui22bb0f0e355c() string {
 // Ui3c32e734bdf0 says "Use ChatGPT package and quota. After logging in, add models in model management."
 // in the language the app shows.
 func Ui3c32e734bdf0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3c32e734bdf0() })
+	return Catalog.Say("ui_3c32e734bdf0", nil)
 }
 
 // Ui3c32e734bdf0 says "Use ChatGPT package and quota. After logging in, add models in model management."
@@ -3399,7 +3627,7 @@ func (msgs Messages) Ui3c32e734bdf0() string {
 // Ui88c526b7a08a says "Log in using ChatGPT"
 // in the language the app shows.
 func Ui88c526b7a08a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui88c526b7a08a() })
+	return Catalog.Say("ui_88c526b7a08a", nil)
 }
 
 // Ui88c526b7a08a says "Log in using ChatGPT"
@@ -3411,7 +3639,7 @@ func (msgs Messages) Ui88c526b7a08a() string {
 // Ui448e65757929 says "Use workspace dependencies for type checking."
 // in the language the app shows.
 func Ui448e65757929() string {
-	return i18n.Say(func(l string) string { return In(l).Ui448e65757929() })
+	return Catalog.Say("ui_448e65757929", nil)
 }
 
 // Ui448e65757929 says "Use workspace dependencies for type checking."
@@ -3423,7 +3651,7 @@ func (msgs Messages) Ui448e65757929() string {
 // Ui8e7487f89992 says "Use workspace dependencies for syntax checking."
 // in the language the app shows.
 func Ui8e7487f89992() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8e7487f89992() })
+	return Catalog.Say("ui_8e7487f89992", nil)
 }
 
 // Ui8e7487f89992 says "Use workspace dependencies for syntax checking."
@@ -3435,7 +3663,7 @@ func (msgs Messages) Ui8e7487f89992() string {
 // Ui2344877fc0c0 says "Use the workspace dependency checklist file component."
 // in the language the app shows.
 func Ui2344877fc0c0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2344877fc0c0() })
+	return Catalog.Say("ui_2344877fc0c0", nil)
 }
 
 // Ui2344877fc0c0 says "Use the workspace dependency checklist file component."
@@ -3447,7 +3675,7 @@ func (msgs Messages) Ui2344877fc0c0() string {
 // UiCeb346a65790 says "Use the workspace build tool to do compilation checks."
 // in the language the app shows.
 func UiCeb346a65790() string {
-	return i18n.Say(func(l string) string { return In(l).UiCeb346a65790() })
+	return Catalog.Say("ui_ceb346a65790", nil)
 }
 
 // UiCeb346a65790 says "Use the workspace build tool to do compilation checks."
@@ -3459,7 +3687,7 @@ func (msgs Messages) UiCeb346a65790() string {
 // Ui0038376a8e95 says "Use the local ~/.ssh/config, default private key or SSH Agent without filling in the password or private key."
 // in the language the app shows.
 func Ui0038376a8e95() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0038376a8e95() })
+	return Catalog.Say("ui_0038376a8e95", nil)
 }
 
 // Ui0038376a8e95 says "Use the local ~/.ssh/config, default private key or SSH Agent without filling in the password or private key."
@@ -3471,7 +3699,7 @@ func (msgs Messages) Ui0038376a8e95() string {
 // Ui25ffa8f5ee97 says "Using regular expressions"
 // in the language the app shows.
 func Ui25ffa8f5ee97() string {
-	return i18n.Say(func(l string) string { return In(l).Ui25ffa8f5ee97() })
+	return Catalog.Say("ui_25ffa8f5ee97", nil)
 }
 
 // Ui25ffa8f5ee97 says "Using regular expressions"
@@ -3483,7 +3711,7 @@ func (msgs Messages) Ui25ffa8f5ee97() string {
 // UiA062f7188467 says "Use image generation"
 // in the language the app shows.
 func UiA062f7188467() string {
-	return i18n.Say(func(l string) string { return In(l).UiA062f7188467() })
+	return Catalog.Say("ui_a062f7188467", nil)
 }
 
 // UiA062f7188467 says "Use image generation"
@@ -3495,7 +3723,7 @@ func (msgs Messages) UiA062f7188467() string {
 // UiF6f9f7aae40e says "Using a custom image"
 // in the language the app shows.
 func UiF6f9f7aae40e() string {
-	return i18n.Say(func(l string) string { return In(l).UiF6f9f7aae40e() })
+	return Catalog.Say("ui_f6f9f7aae40e", nil)
 }
 
 // UiF6f9f7aae40e says "Using a custom image"
@@ -3507,7 +3735,7 @@ func (msgs Messages) UiF6f9f7aae40e() string {
 // Ui66857d506fc6 says "For example http://127.0.0.1:7890 or socks5://127.0.0.1:7891."
 // in the language the app shows.
 func Ui66857d506fc6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui66857d506fc6() })
+	return Catalog.Say("ui_66857d506fc6", nil)
 }
 
 // Ui66857d506fc6 says "For example http://127.0.0.1:7890 or socks5://127.0.0.1:7891."
@@ -3519,7 +3747,7 @@ func (msgs Messages) Ui66857d506fc6() string {
 // Ui17b05aebe491 says "For example, http://127.0.0.1:9121/mcp（SSE is usually /sse)."
 // in the language the app shows.
 func Ui17b05aebe491() string {
-	return i18n.Say(func(l string) string { return In(l).Ui17b05aebe491() })
+	return Catalog.Say("ui_17b05aebe491", nil)
 }
 
 // Ui17b05aebe491 says "For example, http://127.0.0.1:9121/mcp（SSE is usually /sse)."
@@ -3531,7 +3759,7 @@ func (msgs Messages) Ui17b05aebe491() string {
 // Ui56b804603622 says "Example: Development Server"
 // in the language the app shows.
 func Ui56b804603622() string {
-	return i18n.Say(func(l string) string { return In(l).Ui56b804603622() })
+	return Catalog.Say("ui_56b804603622", nil)
 }
 
 // Ui56b804603622 says "Example: Development Server"
@@ -3543,7 +3771,7 @@ func (msgs Messages) Ui56b804603622() string {
 // Ui2e42121ba519 says "Example: My configuration"
 // in the language the app shows.
 func Ui2e42121ba519() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2e42121ba519() })
+	return Catalog.Say("ui_2e42121ba519", nil)
 }
 
 // Ui2e42121ba519 says "Example: My configuration"
@@ -3555,7 +3783,7 @@ func (msgs Messages) Ui2e42121ba519() string {
 // Ui5fba93b38edc says "For example: Test environment Redis node, responsible for product caching"
 // in the language the app shows.
 func Ui5fba93b38edc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5fba93b38edc() })
+	return Catalog.Say("ui_5fba93b38edc", nil)
 }
 
 // Ui5fba93b38edc says "For example: Test environment Redis node, responsible for product caching"
@@ -3567,7 +3795,7 @@ func (msgs Messages) Ui5fba93b38edc() string {
 // Ui88d06006b888 says "For example: Please answer in Chinese and keep your reply concise"
 // in the language the app shows.
 func Ui88d06006b888() string {
-	return i18n.Say(func(l string) string { return In(l).Ui88d06006b888() })
+	return Catalog.Say("ui_88d06006b888", nil)
 }
 
 // Ui88d06006b888 says "For example: Please answer in Chinese and keep your reply concise"
@@ -3579,7 +3807,7 @@ func (msgs Messages) Ui88d06006b888() string {
 // UiCbb2ff384b74 says "Provider name"
 // in the language the app shows.
 func UiCbb2ff384b74() string {
-	return i18n.Say(func(l string) string { return In(l).UiCbb2ff384b74() })
+	return Catalog.Say("ui_cbb2ff384b74", nil)
 }
 
 // UiCbb2ff384b74 says "Provider name"
@@ -3591,7 +3819,7 @@ func (msgs Messages) UiCbb2ff384b74() string {
 // Ui2189b213673e says "Provider presets"
 // in the language the app shows.
 func Ui2189b213673e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2189b213673e() })
+	return Catalog.Say("ui_2189b213673e", nil)
 }
 
 // Ui2189b213673e says "Provider presets"
@@ -3603,7 +3831,7 @@ func (msgs Messages) Ui2189b213673e() string {
 // Ui117b97f99b5d says "Provider models"
 // in the language the app shows.
 func Ui117b97f99b5d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui117b97f99b5d() })
+	return Catalog.Say("ui_117b97f99b5d", nil)
 }
 
 // Ui117b97f99b5d says "Provider models"
@@ -3615,7 +3843,7 @@ func (msgs Messages) Ui117b97f99b5d() string {
 // Ui6b130d948959 says "Shared by all sessions, the original image and each editing result are saved locally. MiniMax only supports Vincent p…"
 // in the language the app shows.
 func Ui6b130d948959() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6b130d948959() })
+	return Catalog.Say("ui_6b130d948959", nil)
 }
 
 // Ui6b130d948959 says "Shared by all sessions, the original image and each editing result are saved locally. MiniMax only supports Vincent p…"
@@ -3627,7 +3855,7 @@ func (msgs Messages) Ui6b130d948959() string {
 // UiA3030bf8f16d says "Save"
 // in the language the app shows.
 func UiA3030bf8f16d() string {
-	return i18n.Say(func(l string) string { return In(l).UiA3030bf8f16d() })
+	return Catalog.Say("ui_a3030bf8f16d", nil)
 }
 
 // UiA3030bf8f16d says "Save"
@@ -3639,7 +3867,7 @@ func (msgs Messages) UiA3030bf8f16d() string {
 // Ui6ad720b1bc73 says "Save MCP configuration"
 // in the language the app shows.
 func Ui6ad720b1bc73() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6ad720b1bc73() })
+	return Catalog.Say("ui_6ad720b1bc73", nil)
 }
 
 // Ui6ad720b1bc73 says "Save MCP configuration"
@@ -3651,7 +3879,7 @@ func (msgs Messages) Ui6ad720b1bc73() string {
 // Ui8154efa2bb0c says "Failed to save MCP configuration:"
 // in the language the app shows.
 func Ui8154efa2bb0c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8154efa2bb0c() })
+	return Catalog.Say("ui_8154efa2bb0c", nil)
 }
 
 // Ui8154efa2bb0c says "Failed to save MCP configuration:"
@@ -3663,7 +3891,7 @@ func (msgs Messages) Ui8154efa2bb0c() string {
 // UiFf509c9ba052 says "Saving…"
 // in the language the app shows.
 func UiFf509c9ba052() string {
-	return i18n.Say(func(l string) string { return In(l).UiFf509c9ba052() })
+	return Catalog.Say("ui_ff509c9ba052", nil)
 }
 
 // UiFf509c9ba052 says "Saving…"
@@ -3675,7 +3903,7 @@ func (msgs Messages) UiFf509c9ba052() string {
 // Ui0b7e2876922e says "Save location"
 // in the language the app shows.
 func Ui0b7e2876922e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0b7e2876922e() })
+	return Catalog.Say("ui_0b7e2876922e", nil)
 }
 
 // Ui0b7e2876922e says "Save location"
@@ -3687,7 +3915,7 @@ func (msgs Messages) Ui0b7e2876922e() string {
 // Ui991bb7cfe5a8 says "Save changes"
 // in the language the app shows.
 func Ui991bb7cfe5a8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui991bb7cfe5a8() })
+	return Catalog.Say("ui_991bb7cfe5a8", nil)
 }
 
 // Ui991bb7cfe5a8 says "Save changes"
@@ -3699,7 +3927,7 @@ func (msgs Messages) Ui991bb7cfe5a8() string {
 // Ui3b1ccae783f1 says "Save original image"
 // in the language the app shows.
 func Ui3b1ccae783f1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3b1ccae783f1() })
+	return Catalog.Say("ui_3b1ccae783f1", nil)
 }
 
 // Ui3b1ccae783f1 says "Save original image"
@@ -3711,7 +3939,7 @@ func (msgs Messages) Ui3b1ccae783f1() string {
 // Ui4ff5cf1d4a2a says "After saving, it will take effect on subsequent tasks; manually configured request headers with the same name will no…"
 // in the language the app shows.
 func Ui4ff5cf1d4a2a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4ff5cf1d4a2a() })
+	return Catalog.Say("ui_4ff5cf1d4a2a", nil)
 }
 
 // Ui4ff5cf1d4a2a says "After saving, it will take effect on subsequent tasks; manually configured request headers with the same name will no…"
@@ -3723,7 +3951,7 @@ func (msgs Messages) Ui4ff5cf1d4a2a() string {
 // Ui850de13a01d9 says "Save picture"
 // in the language the app shows.
 func Ui850de13a01d9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui850de13a01d9() })
+	return Catalog.Say("ui_850de13a01d9", nil)
 }
 
 // Ui850de13a01d9 says "Save picture"
@@ -3735,7 +3963,7 @@ func (msgs Messages) Ui850de13a01d9() string {
 // Ui857860d16da4 says "Failed to save appearance preferences:"
 // in the language the app shows.
 func Ui857860d16da4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui857860d16da4() })
+	return Catalog.Say("ui_857860d16da4", nil)
 }
 
 // Ui857860d16da4 says "Failed to save appearance preferences:"
@@ -3747,7 +3975,7 @@ func (msgs Messages) Ui857860d16da4() string {
 // UiC8e9442ec54c says "Save failed, window remains open:"
 // in the language the app shows.
 func UiC8e9442ec54c() string {
-	return i18n.Say(func(l string) string { return In(l).UiC8e9442ec54c() })
+	return Catalog.Say("ui_c8e9442ec54c", nil)
 }
 
 // UiC8e9442ec54c says "Save failed, window remains open:"
@@ -3759,7 +3987,7 @@ func (msgs Messages) UiC8e9442ec54c() string {
 // Ui6ade7baf8737 says "Saving failed:"
 // in the language the app shows.
 func Ui6ade7baf8737() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6ade7baf8737() })
+	return Catalog.Say("ui_6ade7baf8737", nil)
 }
 
 // Ui6ade7baf8737 says "Saving failed:"
@@ -3771,7 +3999,7 @@ func (msgs Messages) Ui6ade7baf8737() string {
 // Ui374326e54bd2 says "Failed to save skills:"
 // in the language the app shows.
 func Ui374326e54bd2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui374326e54bd2() })
+	return Catalog.Say("ui_374326e54bd2", nil)
 }
 
 // Ui374326e54bd2 says "Failed to save skills:"
@@ -3783,7 +4011,7 @@ func (msgs Messages) Ui374326e54bd2() string {
 // UiF5c2506e70b1 says "Save model"
 // in the language the app shows.
 func UiF5c2506e70b1() string {
-	return i18n.Say(func(l string) string { return In(l).UiF5c2506e70b1() })
+	return Catalog.Say("ui_f5c2506e70b1", nil)
 }
 
 // UiF5c2506e70b1 says "Save model"
@@ -3795,7 +4023,7 @@ func (msgs Messages) UiF5c2506e70b1() string {
 // UiDf2453940c6c says "Failed to save settings:"
 // in the language the app shows.
 func UiDf2453940c6c() string {
-	return i18n.Say(func(l string) string { return In(l).UiDf2453940c6c() })
+	return Catalog.Say("ui_df2453940c6c", nil)
 }
 
 // UiDf2453940c6c says "Failed to save settings:"
@@ -3807,7 +4035,7 @@ func (msgs Messages) UiDf2453940c6c() string {
 // Ui8d0a98b4fe66 says "Save long-term memory"
 // in the language the app shows.
 func Ui8d0a98b4fe66() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8d0a98b4fe66() })
+	return Catalog.Say("ui_8d0a98b4fe66", nil)
 }
 
 // Ui8d0a98b4fe66 says "Save long-term memory"
@@ -3819,7 +4047,7 @@ func (msgs Messages) Ui8d0a98b4fe66() string {
 // Ui37090f456516 says "Modification"
 // in the language the app shows.
 func Ui37090f456516() string {
-	return i18n.Say(func(l string) string { return In(l).Ui37090f456516() })
+	return Catalog.Say("ui_37090f456516", nil)
 }
 
 // Ui37090f456516 says "Modification"
@@ -3831,7 +4059,7 @@ func (msgs Messages) Ui37090f456516() string {
 // Ui257bbcc44c83 says "Modification time"
 // in the language the app shows.
 func Ui257bbcc44c83() string {
-	return i18n.Say(func(l string) string { return In(l).Ui257bbcc44c83() })
+	return Catalog.Say("ui_257bbcc44c83", nil)
 }
 
 // Ui257bbcc44c83 says "Modification time"
@@ -3843,7 +4071,7 @@ func (msgs Messages) Ui257bbcc44c83() string {
 // UiBa0e2ff8201b says "Modifier keys"
 // in the language the app shows.
 func UiBa0e2ff8201b() string {
-	return i18n.Say(func(l string) string { return In(l).UiBa0e2ff8201b() })
+	return Catalog.Say("ui_ba0e2ff8201b", nil)
 }
 
 // UiBa0e2ff8201b says "Modifier keys"
@@ -3855,7 +4083,7 @@ func (msgs Messages) UiBa0e2ff8201b() string {
 // UiCa4d973c0b00 says "Stop"
 // in the language the app shows.
 func UiCa4d973c0b00() string {
-	return i18n.Say(func(l string) string { return In(l).UiCa4d973c0b00() })
+	return Catalog.Say("ui_ca4d973c0b00", nil)
 }
 
 // UiCa4d973c0b00 says "Stop"
@@ -3867,7 +4095,7 @@ func (msgs Messages) UiCa4d973c0b00() string {
 // Ui02099d7931da says "Stopping…"
 // in the language the app shows.
 func Ui02099d7931da() string {
-	return i18n.Say(func(l string) string { return In(l).Ui02099d7931da() })
+	return Catalog.Say("ui_02099d7931da", nil)
 }
 
 // Ui02099d7931da says "Stopping…"
@@ -3879,7 +4107,7 @@ func (msgs Messages) Ui02099d7931da() string {
 // Ui31d59ae8a08e says "Stop and transcribe"
 // in the language the app shows.
 func Ui31d59ae8a08e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui31d59ae8a08e() })
+	return Catalog.Say("ui_31d59ae8a08e", nil)
 }
 
 // Ui31d59ae8a08e says "Stop and transcribe"
@@ -3891,7 +4119,7 @@ func (msgs Messages) Ui31d59ae8a08e() string {
 // UiEad6529e790b says "Stop time"
 // in the language the app shows.
 func UiEad6529e790b() string {
-	return i18n.Say(func(l string) string { return In(l).UiEad6529e790b() })
+	return Catalog.Say("ui_ead6529e790b", nil)
 }
 
 // UiEad6529e790b says "Stop time"
@@ -3903,7 +4131,7 @@ func (msgs Messages) UiEad6529e790b() string {
 // UiD5b42940b065 says "Stop service"
 // in the language the app shows.
 func UiD5b42940b065() string {
-	return i18n.Say(func(l string) string { return In(l).UiD5b42940b065() })
+	return Catalog.Say("ui_d5b42940b065", nil)
 }
 
 // UiD5b42940b065 says "Stop service"
@@ -3915,7 +4143,7 @@ func (msgs Messages) UiD5b42940b065() string {
 // Ui4e6fd0e28c55 says "Disable"
 // in the language the app shows.
 func Ui4e6fd0e28c55() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4e6fd0e28c55() })
+	return Catalog.Say("ui_4e6fd0e28c55", nil)
 }
 
 // Ui4e6fd0e28c55 says "Disable"
@@ -3927,7 +4155,7 @@ func (msgs Messages) Ui4e6fd0e28c55() string {
 // Ui49df3ae10b25 says "After deactivation, new sessions will no longer be injected into the tool; existing sessions remain frozen and the MC…"
 // in the language the app shows.
 func Ui49df3ae10b25() string {
-	return i18n.Say(func(l string) string { return In(l).Ui49df3ae10b25() })
+	return Catalog.Say("ui_49df3ae10b25", nil)
 }
 
 // Ui49df3ae10b25 says "After deactivation, new sessions will no longer be injected into the tool; existing sessions remain frozen and the MC…"
@@ -3939,7 +4167,7 @@ func (msgs Messages) Ui49df3ae10b25() string {
 // UiDa7d17db5d64 says "Health Check"
 // in the language the app shows.
 func UiDa7d17db5d64() string {
-	return i18n.Say(func(l string) string { return In(l).UiDa7d17db5d64() })
+	return Catalog.Say("ui_da7d17db5d64", nil)
 }
 
 // UiDa7d17db5d64 says "Health Check"
@@ -3951,7 +4179,7 @@ func (msgs Messages) UiDa7d17db5d64() string {
 // Ui12f9e61aca88 says "Allow HTTP tool and MCP to access the intranet. When closed, HTTP/SSE connections will reject localhost and intranet …"
 // in the language the app shows.
 func Ui12f9e61aca88() string {
-	return i18n.Say(func(l string) string { return In(l).Ui12f9e61aca88() })
+	return Catalog.Say("ui_12f9e61aca88", nil)
 }
 
 // Ui12f9e61aca88 says "Allow HTTP tool and MCP to access the intranet. When closed, HTTP/SSE connections will reject localhost and intranet …"
@@ -3963,7 +4191,7 @@ func (msgs Messages) Ui12f9e61aca88() string {
 // Ui3487dbe40d42 says "Allow access to intranet address"
 // in the language the app shows.
 func Ui3487dbe40d42() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3487dbe40d42() })
+	return Catalog.Say("ui_3487dbe40d42", nil)
 }
 
 // Ui3487dbe40d42 says "Allow access to intranet address"
@@ -3975,7 +4203,7 @@ func (msgs Messages) Ui3487dbe40d42() string {
 // Ui816cd817c252 says "First add the server on the SSH page."
 // in the language the app shows.
 func Ui816cd817c252() string {
-	return i18n.Say(func(l string) string { return In(l).Ui816cd817c252() })
+	return Catalog.Say("ui_816cd817c252", nil)
 }
 
 // Ui816cd817c252 says "First add the server on the SSH page."
@@ -3987,7 +4215,7 @@ func (msgs Messages) Ui816cd817c252() string {
 // Ui08b602275aee says "All"
 // in the language the app shows.
 func Ui08b602275aee() string {
-	return i18n.Say(func(l string) string { return In(l).Ui08b602275aee() })
+	return Catalog.Say("ui_08b602275aee", nil)
 }
 
 // Ui08b602275aee says "All"
@@ -3999,7 +4227,7 @@ func (msgs Messages) Ui08b602275aee() string {
 // UiE336f7d53f32 says "The full text summarizes the calling model; local cropping is prioritized and streamlined on the local machine. Hover…"
 // in the language the app shows.
 func UiE336f7d53f32() string {
-	return i18n.Say(func(l string) string { return In(l).UiE336f7d53f32() })
+	return Catalog.Say("ui_e336f7d53f32", nil)
 }
 
 // UiE336f7d53f32 says "The full text summarizes the calling model; local cropping is prioritized and streamlined on the local machine. Hover…"
@@ -4011,7 +4239,7 @@ func (msgs Messages) UiE336f7d53f32() string {
 // Ui5000beb98f9c says "Full summary calls the model. Local trimming preserves the latest complete task, user messages and assistant replies;…"
 // in the language the app shows.
 func Ui5000beb98f9c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5000beb98f9c() })
+	return Catalog.Say("ui_5000beb98f9c", nil)
 }
 
 // Ui5000beb98f9c says "Full summary calls the model. Local trimming preserves the latest complete task, user messages and assistant replies;…"
@@ -4023,7 +4251,7 @@ func (msgs Messages) Ui5000beb98f9c() string {
 // Ui7fff7e76a48a says "Whole word matching"
 // in the language the app shows.
 func Ui7fff7e76a48a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7fff7e76a48a() })
+	return Catalog.Say("ui_7fff7e76a48a", nil)
 }
 
 // Ui7fff7e76a48a says "Whole word matching"
@@ -4035,7 +4263,7 @@ func (msgs Messages) Ui7fff7e76a48a() string {
 // Ui5c55a67935af says "All"
 // in the language the app shows.
 func Ui5c55a67935af() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5c55a67935af() })
+	return Catalog.Say("ui_5c55a67935af", nil)
 }
 
 // Ui5c55a67935af says "All"
@@ -4047,7 +4275,7 @@ func (msgs Messages) Ui5c55a67935af() string {
 // UiDe07b5383874 says "Sat"
 // in the language the app shows.
 func UiDe07b5383874() string {
-	return i18n.Say(func(l string) string { return In(l).UiDe07b5383874() })
+	return Catalog.Say("ui_de07b5383874", nil)
 }
 
 // UiDe07b5383874 says "Sat"
@@ -4059,7 +4287,7 @@ func (msgs Messages) UiDe07b5383874() string {
 // Ui52d25a9e30ba says "About"
 // in the language the app shows.
 func Ui52d25a9e30ba() string {
-	return i18n.Say(func(l string) string { return In(l).Ui52d25a9e30ba() })
+	return Catalog.Say("ui_52d25a9e30ba", nil)
 }
 
 // Ui52d25a9e30ba says "About"
@@ -4071,7 +4299,7 @@ func (msgs Messages) Ui52d25a9e30ba() string {
 // UiC90a68784d7a says "About Ally"
 // in the language the app shows.
 func UiC90a68784d7a() string {
-	return i18n.Say(func(l string) string { return In(l).UiC90a68784d7a() })
+	return Catalog.Say("ui_c90a68784d7a", nil)
 }
 
 // UiC90a68784d7a says "About Ally"
@@ -4083,7 +4311,7 @@ func (msgs Messages) UiC90a68784d7a() string {
 // Ui3fd47edce45b says "Close"
 // in the language the app shows.
 func Ui3fd47edce45b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3fd47edce45b() })
+	return Catalog.Say("ui_3fd47edce45b", nil)
 }
 
 // Ui3fd47edce45b says "Close"
@@ -4095,7 +4323,7 @@ func (msgs Messages) Ui3fd47edce45b() string {
 // Ui6b7c3d1ced81 says "Close "
 // in the language the app shows.
 func Ui6b7c3d1ced81() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6b7c3d1ced81() })
+	return Catalog.Say("ui_6b7c3d1ced81", nil)
 }
 
 // Ui6b7c3d1ced81 says "Close "
@@ -4107,7 +4335,7 @@ func (msgs Messages) Ui6b7c3d1ced81() string {
 // Ui91e319d832da says "Close SSH authorization"
 // in the language the app shows.
 func Ui91e319d832da() string {
-	return i18n.Say(func(l string) string { return In(l).Ui91e319d832da() })
+	return Catalog.Say("ui_91e319d832da", nil)
 }
 
 // Ui91e319d832da says "Close SSH authorization"
@@ -4119,7 +4347,7 @@ func (msgs Messages) Ui91e319d832da() string {
 // Ui4c3933d49fb5 says "Disable proxy"
 // in the language the app shows.
 func Ui4c3933d49fb5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4c3933d49fb5() })
+	return Catalog.Say("ui_4c3933d49fb5", nil)
 }
 
 // Ui4c3933d49fb5 says "Disable proxy"
@@ -4131,7 +4359,7 @@ func (msgs Messages) Ui4c3933d49fb5() string {
 // UiB4ddb7071d90 says "Turn off the proxy, follow the system, or fill in the address manually."
 // in the language the app shows.
 func UiB4ddb7071d90() string {
-	return i18n.Say(func(l string) string { return In(l).UiB4ddb7071d90() })
+	return Catalog.Say("ui_b4ddb7071d90", nil)
 }
 
 // UiB4ddb7071d90 says "Turn off the proxy, follow the system, or fill in the address manually."
@@ -4143,7 +4371,7 @@ func (msgs Messages) UiB4ddb7071d90() string {
 // UiC526380dab56 says "When turned off, session routing for services such as OpenCode, GPT (ChatGPT), and OpenRouter may be affected, severe…"
 // in the language the app shows.
 func UiC526380dab56() string {
-	return i18n.Say(func(l string) string { return In(l).UiC526380dab56() })
+	return Catalog.Say("ui_c526380dab56", nil)
 }
 
 // UiC526380dab56 says "When turned off, session routing for services such as OpenCode, GPT (ChatGPT), and OpenRouter may be affected, severe…"
@@ -4155,7 +4383,7 @@ func (msgs Messages) UiC526380dab56() string {
 // Ui07af31ec09e0 says "Close properties"
 // in the language the app shows.
 func Ui07af31ec09e0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui07af31ec09e0() })
+	return Catalog.Say("ui_07af31ec09e0", nil)
 }
 
 // Ui07af31ec09e0 says "Close properties"
@@ -4167,7 +4395,7 @@ func (msgs Messages) Ui07af31ec09e0() string {
 // UiA79c9512ab99 says "Close the file bar"
 // in the language the app shows.
 func UiA79c9512ab99() string {
-	return i18n.Say(func(l string) string { return In(l).UiA79c9512ab99() })
+	return Catalog.Say("ui_a79c9512ab99", nil)
 }
 
 // UiA79c9512ab99 says "Close the file bar"
@@ -4179,7 +4407,7 @@ func (msgs Messages) UiA79c9512ab99() string {
 // Ui3eb702b50941 says "Close search (Esc)"
 // in the language the app shows.
 func Ui3eb702b50941() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3eb702b50941() })
+	return Catalog.Say("ui_3eb702b50941", nil)
 }
 
 // Ui3eb702b50941 says "Close search (Esc)"
@@ -4191,7 +4419,7 @@ func (msgs Messages) Ui3eb702b50941() string {
 // UiBad9590d244c says "Close tab"
 // in the language the app shows.
 func UiBad9590d244c() string {
-	return i18n.Say(func(l string) string { return In(l).UiBad9590d244c() })
+	return Catalog.Say("ui_bad9590d244c", nil)
 }
 
 // UiBad9590d244c says "Close tab"
@@ -4203,7 +4431,7 @@ func (msgs Messages) UiBad9590d244c() string {
 // Ui8d17ce875910 says "Disable desktop pet"
 // in the language the app shows.
 func Ui8d17ce875910() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8d17ce875910() })
+	return Catalog.Say("ui_8d17ce875910", nil)
 }
 
 // Ui8d17ce875910 says "Disable desktop pet"
@@ -4215,7 +4443,7 @@ func (msgs Messages) Ui8d17ce875910() string {
 // Ui7951c0e8608a says "Close the editor"
 // in the language the app shows.
 func Ui7951c0e8608a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7951c0e8608a() })
+	return Catalog.Say("ui_7951c0e8608a", nil)
 }
 
 // Ui7951c0e8608a says "Close the editor"
@@ -4227,7 +4455,7 @@ func (msgs Messages) Ui7951c0e8608a() string {
 // Ui5b43c02074fc says "Soldier"
 // in the language the app shows.
 func Ui5b43c02074fc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5b43c02074fc() })
+	return Catalog.Say("ui_5b43c02074fc", nil)
 }
 
 // Ui5b43c02074fc says "Soldier"
@@ -4239,7 +4467,7 @@ func (msgs Messages) Ui5b43c02074fc() string {
 // UiD2909f1647e7 says "Others"
 // in the language the app shows.
 func UiD2909f1647e7() string {
-	return i18n.Say(func(l string) string { return In(l).UiD2909f1647e7() })
+	return Catalog.Say("ui_d2909f1647e7", nil)
 }
 
 // UiD2909f1647e7 says "Others"
@@ -4251,7 +4479,7 @@ func (msgs Messages) UiD2909f1647e7() string {
 // Ui4de0ea42b78b says "There are %[1]d other workspaces (visible after switching workspaces)"
 // in the language the app shows.
 func Ui4de0ea42b78b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4de0ea42b78b() })
+	return Catalog.Say("ui_4de0ea42b78b", nil)
 }
 
 // Ui4de0ea42b78b says "There are %[1]d other workspaces (visible after switching workspaces)"
@@ -4263,7 +4491,7 @@ func (msgs Messages) Ui4de0ea42b78b() string {
 // Ui152bf3b084ed says "Memory Diagnosis"
 // in the language the app shows.
 func Ui152bf3b084ed() string {
-	return i18n.Say(func(l string) string { return In(l).Ui152bf3b084ed() })
+	return Catalog.Say("ui_152bf3b084ed", nil)
 }
 
 // Ui152bf3b084ed says "Memory Diagnosis"
@@ -4275,7 +4503,7 @@ func (msgs Messages) Ui152bf3b084ed() string {
 // Ui1516b728b726 says "Memory diagnostic failed:"
 // in the language the app shows.
 func Ui1516b728b726() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1516b728b726() })
+	return Catalog.Say("ui_1516b728b726", nil)
 }
 
 // Ui1516b728b726 says "Memory diagnostic failed:"
@@ -4287,7 +4515,7 @@ func (msgs Messages) Ui1516b728b726() string {
 // UiA6d9af081662 says "Memory diagnostics exported:"
 // in the language the app shows.
 func UiA6d9af081662() string {
-	return i18n.Say(func(l string) string { return In(l).UiA6d9af081662() })
+	return Catalog.Say("ui_a6d9af081662", nil)
 }
 
 // UiA6d9af081662 says "Memory diagnostics exported:"
@@ -4299,7 +4527,7 @@ func (msgs Messages) UiA6d9af081662() string {
 // UiBe21a776d825 says "Intranet access"
 // in the language the app shows.
 func UiBe21a776d825() string {
-	return i18n.Say(func(l string) string { return In(l).UiBe21a776d825() })
+	return Catalog.Say("ui_be21a776d825", nil)
 }
 
 // UiBe21a776d825 says "Intranet access"
@@ -4311,7 +4539,7 @@ func (msgs Messages) UiBe21a776d825() string {
 // Ui95e35aabd9a9 says "Built-in"
 // in the language the app shows.
 func Ui95e35aabd9a9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui95e35aabd9a9() })
+	return Catalog.Say("ui_95e35aabd9a9", nil)
 }
 
 // Ui95e35aabd9a9 says "Built-in"
@@ -4323,7 +4551,7 @@ func (msgs Messages) Ui95e35aabd9a9() string {
 // UiC188b81f5e94 says "Built-in skills are released with the application"
 // in the language the app shows.
 func UiC188b81f5e94() string {
-	return i18n.Say(func(l string) string { return In(l).UiC188b81f5e94() })
+	return Catalog.Say("ui_c188b81f5e94", nil)
 }
 
 // UiC188b81f5e94 says "Built-in skills are released with the application"
@@ -4335,7 +4563,7 @@ func (msgs Messages) UiC188b81f5e94() string {
 // UiB16def1fe158 says "Write %[1]s/.agents/skills, which only takes effect in the current workspace."
 // in the language the app shows.
 func UiB16def1fe158() string {
-	return i18n.Say(func(l string) string { return In(l).UiB16def1fe158() })
+	return Catalog.Say("ui_b16def1fe158", nil)
 }
 
 // UiB16def1fe158 says "Write %[1]s/.agents/skills, which only takes effect in the current workspace."
@@ -4347,7 +4575,7 @@ func (msgs Messages) UiB16def1fe158() string {
 // UiB3c58434b493 says "Writing to .git / .svn / .hg will be blocked."
 // in the language the app shows.
 func UiB3c58434b493() string {
-	return i18n.Say(func(l string) string { return In(l).UiB3c58434b493() })
+	return Catalog.Say("ui_b3c58434b493", nil)
 }
 
 // UiB3c58434b493 says "Writing to .git / .svn / .hg will be blocked."
@@ -4359,7 +4587,7 @@ func (msgs Messages) UiB3c58434b493() string {
 // UiA2c90796d765 says "Write ~/.agents/skills/ (one subdirectory for each skill, SKILL.md inside), and all workspaces of this machine will b…"
 // in the language the app shows.
 func UiA2c90796d765() string {
-	return i18n.Say(func(l string) string { return In(l).UiA2c90796d765() })
+	return Catalog.Say("ui_a2c90796d765", nil)
 }
 
 // UiA2c90796d765 says "Write ~/.agents/skills/ (one subdirectory for each skill, SKILL.md inside), and all workspaces of this machine will b…"
@@ -4371,7 +4599,7 @@ func (msgs Messages) UiA2c90796d765() string {
 // UiF1bd2f02c963 says "Writing to targets that already exist outside the workspace will be blocked."
 // in the language the app shows.
 func UiF1bd2f02c963() string {
-	return i18n.Say(func(l string) string { return In(l).UiF1bd2f02c963() })
+	return Catalog.Say("ui_f1bd2f02c963", nil)
 }
 
 // UiF1bd2f02c963 says "Writing to targets that already exist outside the workspace will be blocked."
@@ -4383,7 +4611,7 @@ func (msgs Messages) UiF1bd2f02c963() string {
 // Ui8b77a3714147 says "Perform lightweight syntax checking after writing files, all turned off by default."
 // in the language the app shows.
 func Ui8b77a3714147() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8b77a3714147() })
+	return Catalog.Say("ui_8b77a3714147", nil)
 }
 
 // Ui8b77a3714147 says "Perform lightweight syntax checking after writing files, all turned off by default."
@@ -4395,7 +4623,7 @@ func (msgs Messages) Ui8b77a3714147() string {
 // Ui19c66a08c0bc says "The writable range of the writing tool = workspace + Ally data directory."
 // in the language the app shows.
 func Ui19c66a08c0bc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui19c66a08c0bc() })
+	return Catalog.Say("ui_19c66a08c0bc", nil)
 }
 
 // Ui19c66a08c0bc says "The writable range of the writing tool = workspace + Ally data directory."
@@ -4407,7 +4635,7 @@ func (msgs Messages) Ui19c66a08c0bc() string {
 // Ui710fba34d594 says "Decision"
 // in the language the app shows.
 func Ui710fba34d594() string {
-	return i18n.Say(func(l string) string { return In(l).Ui710fba34d594() })
+	return Catalog.Say("ui_710fba34d594", nil)
 }
 
 // Ui710fba34d594 says "Decision"
@@ -4419,7 +4647,7 @@ func (msgs Messages) Ui710fba34d594() string {
 // UiB0b73322fa42 says "Ready. Allow microphone access after pressing start and speak another sentence."
 // in the language the app shows.
 func UiB0b73322fa42() string {
-	return i18n.Say(func(l string) string { return In(l).UiB0b73322fa42() })
+	return Catalog.Say("ui_b0b73322fa42", nil)
 }
 
 // UiB0b73322fa42 says "Ready. Allow microphone access after pressing start and speak another sentence."
@@ -4431,7 +4659,7 @@ func (msgs Messages) UiB0b73322fa42() string {
 // UiC9c6ad5968c4 says "Prepare to record"
 // in the language the app shows.
 func UiC9c6ad5968c4() string {
-	return i18n.Say(func(l string) string { return In(l).UiC9c6ad5968c4() })
+	return Catalog.Say("ui_c9c6ad5968c4", nil)
 }
 
 // UiC9c6ad5968c4 says "Prepare to record"
@@ -4443,7 +4671,7 @@ func (msgs Messages) UiC9c6ad5968c4() string {
 // Ui01ad2bc5d2bf says "Error"
 // in the language the app shows.
 func Ui01ad2bc5d2bf() string {
-	return i18n.Say(func(l string) string { return In(l).Ui01ad2bc5d2bf() })
+	return Catalog.Say("ui_01ad2bc5d2bf", nil)
 }
 
 // Ui01ad2bc5d2bf says "Error"
@@ -4455,7 +4683,7 @@ func (msgs Messages) Ui01ad2bc5d2bf() string {
 // Ui32c3ecd9fe01 says "Analyze the project and generate AGENTS.md"
 // in the language the app shows.
 func Ui32c3ecd9fe01() string {
-	return i18n.Say(func(l string) string { return In(l).Ui32c3ecd9fe01() })
+	return Catalog.Say("ui_32c3ecd9fe01", nil)
 }
 
 // Ui32c3ecd9fe01 says "Analyze the project and generate AGENTS.md"
@@ -4467,7 +4695,7 @@ func (msgs Messages) Ui32c3ecd9fe01() string {
 // Ui399ee6934772 says "Group"
 // in the language the app shows.
 func Ui399ee6934772() string {
-	return i18n.Say(func(l string) string { return In(l).Ui399ee6934772() })
+	return Catalog.Say("ui_399ee6934772", nil)
 }
 
 // Ui399ee6934772 says "Group"
@@ -4479,7 +4707,7 @@ func (msgs Messages) Ui399ee6934772() string {
 // Ui7122a29a7508 says "Switch model"
 // in the language the app shows.
 func Ui7122a29a7508() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7122a29a7508() })
+	return Catalog.Say("ui_7122a29a7508", nil)
 }
 
 // Ui7122a29a7508 says "Switch model"
@@ -4491,7 +4719,7 @@ func (msgs Messages) Ui7122a29a7508() string {
 // Ui85e999f55b3c says "List directory"
 // in the language the app shows.
 func Ui85e999f55b3c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui85e999f55b3c() })
+	return Catalog.Say("ui_85e999f55b3c", nil)
 }
 
 // Ui85e999f55b3c says "List directory"
@@ -4503,7 +4731,7 @@ func (msgs Messages) Ui85e999f55b3c() string {
 // UiCde2cd071d25 says "Create"
 // in the language the app shows.
 func UiCde2cd071d25() string {
-	return i18n.Say(func(l string) string { return In(l).UiCde2cd071d25() })
+	return Catalog.Say("ui_cde2cd071d25", nil)
 }
 
 // UiCde2cd071d25 says "Create"
@@ -4515,7 +4743,7 @@ func (msgs Messages) UiCde2cd071d25() string {
 // UiDc14e5fc2897 says "Create session"
 // in the language the app shows.
 func UiDc14e5fc2897() string {
-	return i18n.Say(func(l string) string { return In(l).UiDc14e5fc2897() })
+	return Catalog.Say("ui_dc14e5fc2897", nil)
 }
 
 // UiDc14e5fc2897 says "Create session"
@@ -4527,7 +4755,7 @@ func (msgs Messages) UiDc14e5fc2897() string {
 // UiD3d6463fe128 says "Create file"
 // in the language the app shows.
 func UiD3d6463fe128() string {
-	return i18n.Say(func(l string) string { return In(l).UiD3d6463fe128() })
+	return Catalog.Say("ui_d3d6463fe128", nil)
 }
 
 // UiD3d6463fe128 says "Create file"
@@ -4539,7 +4767,7 @@ func (msgs Messages) UiD3d6463fe128() string {
 // Ui07ec86e0f1d4 says "Creation time"
 // in the language the app shows.
 func Ui07ec86e0f1d4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui07ec86e0f1d4() })
+	return Catalog.Say("ui_07ec86e0f1d4", nil)
 }
 
 // Ui07ec86e0f1d4 says "Creation time"
@@ -4551,7 +4779,7 @@ func (msgs Messages) Ui07ec86e0f1d4() string {
 // UiD824f60ce30d says "Initialization failed:"
 // in the language the app shows.
 func UiD824f60ce30d() string {
-	return i18n.Say(func(l string) string { return In(l).UiD824f60ce30d() })
+	return Catalog.Say("ui_d824f60ce30d", nil)
 }
 
 // UiD824f60ce30d says "Initialization failed:"
@@ -4563,7 +4791,7 @@ func (msgs Messages) UiD824f60ce30d() string {
 // Ui15dac77bf3ad says "Initialization of recording device timed out, session is exiting"
 // in the language the app shows.
 func Ui15dac77bf3ad() string {
-	return i18n.Say(func(l string) string { return In(l).Ui15dac77bf3ad() })
+	return Catalog.Say("ui_15dac77bf3ad", nil)
 }
 
 // Ui15dac77bf3ad says "Initialization of recording device timed out, session is exiting"
@@ -4575,7 +4803,7 @@ func (msgs Messages) Ui15dac77bf3ad() string {
 // Ui2f9daa828907 says "Delete"
 // in the language the app shows.
 func Ui2f9daa828907() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2f9daa828907() })
+	return Catalog.Say("ui_2f9daa828907", nil)
 }
 
 // Ui2f9daa828907 says "Delete"
@@ -4587,7 +4815,7 @@ func (msgs Messages) Ui2f9daa828907() string {
 // Ui5e8e7af57abb says "Deleting…"
 // in the language the app shows.
 func Ui5e8e7af57abb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5e8e7af57abb() })
+	return Catalog.Say("ui_5e8e7af57abb", nil)
 }
 
 // Ui5e8e7af57abb says "Deleting…"
@@ -4599,7 +4827,7 @@ func (msgs Messages) Ui5e8e7af57abb() string {
 // Ui29dfebea0fda says "Delete task"
 // in the language the app shows.
 func Ui29dfebea0fda() string {
-	return i18n.Say(func(l string) string { return In(l).Ui29dfebea0fda() })
+	return Catalog.Say("ui_29dfebea0fda", nil)
 }
 
 // Ui29dfebea0fda says "Delete task"
@@ -4611,7 +4839,7 @@ func (msgs Messages) Ui29dfebea0fda() string {
 // UiD51250d14a51 says "Delete session"
 // in the language the app shows.
 func UiD51250d14a51() string {
-	return i18n.Say(func(l string) string { return In(l).UiD51250d14a51() })
+	return Catalog.Say("ui_d51250d14a51", nil)
 }
 
 // UiD51250d14a51 says "Delete session"
@@ -4623,7 +4851,7 @@ func (msgs Messages) UiD51250d14a51() string {
 // UiB8cbdc4781f1 says "Delete history"
 // in the language the app shows.
 func UiB8cbdc4781f1() string {
-	return i18n.Say(func(l string) string { return In(l).UiB8cbdc4781f1() })
+	return Catalog.Say("ui_b8cbdc4781f1", nil)
 }
 
 // UiB8cbdc4781f1 says "Delete history"
@@ -4635,7 +4863,7 @@ func (msgs Messages) UiB8cbdc4781f1() string {
 // UiDb7629a61f74 says "Deletion will cancel the running task and cannot be restored."
 // in the language the app shows.
 func UiDb7629a61f74() string {
-	return i18n.Say(func(l string) string { return In(l).UiDb7629a61f74() })
+	return Catalog.Say("ui_db7629a61f74", nil)
 }
 
 // UiDb7629a61f74 says "Deletion will cancel the running task and cannot be restored."
@@ -4647,7 +4875,7 @@ func (msgs Messages) UiDb7629a61f74() string {
 // UiC2ce5ae96ca4 says "After deletion, the sidebar entry will disappear; re-import the same package to restore it."
 // in the language the app shows.
 func UiC2ce5ae96ca4() string {
-	return i18n.Say(func(l string) string { return In(l).UiC2ce5ae96ca4() })
+	return Catalog.Say("ui_c2ce5ae96ca4", nil)
 }
 
 // UiC2ce5ae96ca4 says "After deletion, the sidebar entry will disappear; re-import the same package to restore it."
@@ -4659,7 +4887,7 @@ func (msgs Messages) UiC2ce5ae96ca4() string {
 // Ui86fcf7d40bf4 says "Block all deletion commands and use the delete tool instead."
 // in the language the app shows.
 func Ui86fcf7d40bf4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui86fcf7d40bf4() })
+	return Catalog.Say("ui_86fcf7d40bf4", nil)
 }
 
 // Ui86fcf7d40bf4 says "Block all deletion commands and use the delete tool instead."
@@ -4671,7 +4899,7 @@ func (msgs Messages) Ui86fcf7d40bf4() string {
 // UiD4efa17cb054 says "Delete picture model"
 // in the language the app shows.
 func UiD4efa17cb054() string {
-	return i18n.Say(func(l string) string { return In(l).UiD4efa17cb054() })
+	return Catalog.Say("ui_d4efa17cb054", nil)
 }
 
 // UiD4efa17cb054 says "Delete picture model"
@@ -4683,7 +4911,7 @@ func (msgs Messages) UiD4efa17cb054() string {
 // Ui1c8557bec7b8 says "Delete scheduled tasks"
 // in the language the app shows.
 func Ui1c8557bec7b8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1c8557bec7b8() })
+	return Catalog.Say("ui_1c8557bec7b8", nil)
 }
 
 // Ui1c8557bec7b8 says "Delete scheduled tasks"
@@ -4695,7 +4923,7 @@ func (msgs Messages) Ui1c8557bec7b8() string {
 // Ui589076e7ab6b says "Delete plug-in "
 // in the language the app shows.
 func Ui589076e7ab6b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui589076e7ab6b() })
+	return Catalog.Say("ui_589076e7ab6b", nil)
 }
 
 // Ui589076e7ab6b says "Delete plug-in "
@@ -4707,7 +4935,7 @@ func (msgs Messages) Ui589076e7ab6b() string {
 // Ui98fbe2d66cc1 says "Delete server"
 // in the language the app shows.
 func Ui98fbe2d66cc1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui98fbe2d66cc1() })
+	return Catalog.Say("ui_98fbe2d66cc1", nil)
 }
 
 // Ui98fbe2d66cc1 says "Delete server"
@@ -4719,7 +4947,7 @@ func (msgs Messages) Ui98fbe2d66cc1() string {
 // Ui1b5932b8946d says "Delete model"
 // in the language the app shows.
 func Ui1b5932b8946d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1b5932b8946d() })
+	return Catalog.Say("ui_1b5932b8946d", nil)
 }
 
 // Ui1b5932b8946d says "Delete model"
@@ -4731,7 +4959,7 @@ func (msgs Messages) Ui1b5932b8946d() string {
 // UiD174111eae5a says "Delete custom image"
 // in the language the app shows.
 func UiD174111eae5a() string {
-	return i18n.Say(func(l string) string { return In(l).UiD174111eae5a() })
+	return Catalog.Say("ui_d174111eae5a", nil)
 }
 
 // UiD174111eae5a says "Delete custom image"
@@ -4743,7 +4971,7 @@ func (msgs Messages) UiD174111eae5a() string {
 // Ui295259978cdd says "Delete all sessions in this workspace"
 // in the language the app shows.
 func Ui295259978cdd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui295259978cdd() })
+	return Catalog.Say("ui_295259978cdd", nil)
 }
 
 // Ui295259978cdd says "Delete all sessions in this workspace"
@@ -4755,7 +4983,7 @@ func (msgs Messages) Ui295259978cdd() string {
 // Ui7f453c4a41ca says "Delete this question and after"
 // in the language the app shows.
 func Ui7f453c4a41ca() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7f453c4a41ca() })
+	return Catalog.Say("ui_7f453c4a41ca", nil)
 }
 
 // Ui7f453c4a41ca says "Delete this question and after"
@@ -4767,7 +4995,7 @@ func (msgs Messages) Ui7f453c4a41ca() string {
 // Ui3682798905bc says "Delete this question and beyond?"
 // in the language the app shows.
 func Ui3682798905bc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3682798905bc() })
+	return Catalog.Say("ui_3682798905bc", nil)
 }
 
 // Ui3682798905bc says "Delete this question and beyond?"
@@ -4779,7 +5007,7 @@ func (msgs Messages) Ui3682798905bc() string {
 // Ui68dbad4d8eb5 says "Delete voice model"
 // in the language the app shows.
 func Ui68dbad4d8eb5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui68dbad4d8eb5() })
+	return Catalog.Say("ui_68dbad4d8eb5", nil)
 }
 
 // Ui68dbad4d8eb5 says "Delete voice model"
@@ -4791,7 +5019,7 @@ func (msgs Messages) Ui68dbad4d8eb5() string {
 // Ui752848e8042f says "Delete path"
 // in the language the app shows.
 func Ui752848e8042f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui752848e8042f() })
+	return Catalog.Say("ui_752848e8042f", nil)
 }
 
 // Ui752848e8042f says "Delete path"
@@ -4803,7 +5031,7 @@ func (msgs Messages) Ui752848e8042f() string {
 // UiAee887434131 says "Refresh"
 // in the language the app shows.
 func UiAee887434131() string {
-	return i18n.Say(func(l string) string { return In(l).UiAee887434131() })
+	return Catalog.Say("ui_aee887434131", nil)
 }
 
 // UiAee887434131 says "Refresh"
@@ -4815,7 +5043,7 @@ func (msgs Messages) UiAee887434131() string {
 // UiA76952e53abf says "Refresh model"
 // in the language the app shows.
 func UiA76952e53abf() string {
-	return i18n.Say(func(l string) string { return In(l).UiA76952e53abf() })
+	return Catalog.Say("ui_a76952e53abf", nil)
 }
 
 // UiA76952e53abf says "Refresh model"
@@ -4827,7 +5055,7 @@ func (msgs Messages) UiA76952e53abf() string {
 // UiDc54091453cc says "Refresh device"
 // in the language the app shows.
 func UiDc54091453cc() string {
-	return i18n.Say(func(l string) string { return In(l).UiDc54091453cc() })
+	return Catalog.Say("ui_dc54091453cc", nil)
 }
 
 // UiDc54091453cc says "Refresh device"
@@ -4839,7 +5067,7 @@ func (msgs Messages) UiDc54091453cc() string {
 // Ui55c561dc5546 says "Go to download"
 // in the language the app shows.
 func Ui55c561dc5546() string {
-	return i18n.Say(func(l string) string { return In(l).Ui55c561dc5546() })
+	return Catalog.Say("ui_55c561dc5546", nil)
 }
 
 // Ui55c561dc5546 says "Go to download"
@@ -4851,7 +5079,7 @@ func (msgs Messages) Ui55c561dc5546() string {
 // Ui80ac2fe9764b says "%[1]ds remaining"
 // in the language the app shows.
 func Ui80ac2fe9764b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui80ac2fe9764b() })
+	return Catalog.Say("ui_80ac2fe9764b", nil)
 }
 
 // Ui80ac2fe9764b says "%[1]ds remaining"
@@ -4863,7 +5091,7 @@ func (msgs Messages) Ui80ac2fe9764b() string {
 // UiD5dbe0040f19 says "There is no copyable file in the clipboard (directories are not supported)"
 // in the language the app shows.
 func UiD5dbe0040f19() string {
-	return i18n.Say(func(l string) string { return In(l).UiD5dbe0040f19() })
+	return Catalog.Say("ui_d5dbe0040f19", nil)
 }
 
 // UiD5dbe0040f19 says "There is no copyable file in the clipboard (directories are not supported)"
@@ -4875,7 +5103,7 @@ func (msgs Messages) UiD5dbe0040f19() string {
 // Ui034a5867a853 says "No file in clipboard"
 // in the language the app shows.
 func Ui034a5867a853() string {
-	return i18n.Say(func(l string) string { return In(l).Ui034a5867a853() })
+	return Catalog.Say("ui_034a5867a853", nil)
 }
 
 // Ui034a5867a853 says "No file in clipboard"
@@ -4887,7 +5115,7 @@ func (msgs Messages) Ui034a5867a853() string {
 // UiA5a7a960b3c8 says "Clipboard picture.png"
 // in the language the app shows.
 func UiA5a7a960b3c8() string {
-	return i18n.Say(func(l string) string { return In(l).UiA5a7a960b3c8() })
+	return Catalog.Say("ui_a5a7a960b3c8", nil)
 }
 
 // UiA5a7a960b3c8 says "Clipboard picture.png"
@@ -4899,7 +5127,7 @@ func (msgs Messages) UiA5a7a960b3c8() string {
 // Ui984720d654dc says "Loading pictures"
 // in the language the app shows.
 func Ui984720d654dc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui984720d654dc() })
+	return Catalog.Say("ui_984720d654dc", nil)
 }
 
 // Ui984720d654dc says "Loading pictures"
@@ -4911,7 +5139,7 @@ func (msgs Messages) Ui984720d654dc() string {
 // Ui45a630ca066a says "The checked tools are injected into the model context and will be deactivated when unchecked; new tools added by the …"
 // in the language the app shows.
 func Ui45a630ca066a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui45a630ca066a() })
+	return Catalog.Say("ui_45a630ca066a", nil)
 }
 
 // Ui45a630ca066a says "The checked tools are injected into the model context and will be deactivated when unchecked; new tools added by the …"
@@ -4923,7 +5151,7 @@ func (msgs Messages) Ui45a630ca066a() string {
 // Ui1b919069a91a says "Checked tools are injected into the model context and deactivated when unchecked; new tools added by the peer are ena…"
 // in the language the app shows.
 func Ui1b919069a91a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1b919069a91a() })
+	return Catalog.Say("ui_1b919069a91a", nil)
 }
 
 // Ui1b919069a91a says "Checked tools are injected into the model context and deactivated when unchecked; new tools added by the peer are ena…"
@@ -4935,7 +5163,7 @@ func (msgs Messages) Ui1b919069a91a() string {
 // Ui3bd4673356af says "The checked server allows session use in the current workspace; credentials are managed by Ally and will not be passe…"
 // in the language the app shows.
 func Ui3bd4673356af() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3bd4673356af() })
+	return Catalog.Say("ui_3bd4673356af", nil)
 }
 
 // Ui3bd4673356af says "The checked server allows session use in the current workspace; credentials are managed by Ally and will not be passe…"
@@ -4947,7 +5175,7 @@ func (msgs Messages) Ui3bd4673356af() string {
 // UiEe9c6842b1cd says "Pack "
 // in the language the app shows.
 func UiEe9c6842b1cd() string {
-	return i18n.Say(func(l string) string { return In(l).UiEe9c6842b1cd() })
+	return Catalog.Say("ui_ee9c6842b1cd", nil)
 }
 
 // UiEe9c6842b1cd says "Pack "
@@ -4959,7 +5187,7 @@ func (msgs Messages) UiEe9c6842b1cd() string {
 // Ui8c7e3447ec67 says "Case sensitive"
 // in the language the app shows.
 func Ui8c7e3447ec67() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8c7e3447ec67() })
+	return Catalog.Say("ui_8c7e3447ec67", nil)
 }
 
 // Ui8c7e3447ec67 says "Case sensitive"
@@ -4971,7 +5199,7 @@ func (msgs Messages) Ui8c7e3447ec67() string {
 // Ui8aa2cbd3eb67 says "Qianwen Qiangjin"
 // in the language the app shows.
 func Ui8aa2cbd3eb67() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8aa2cbd3eb67() })
+	return Catalog.Say("ui_8aa2cbd3eb67", nil)
 }
 
 // Ui8aa2cbd3eb67 says "Qianwen Qiangjin"
@@ -4983,7 +5211,7 @@ func (msgs Messages) Ui8aa2cbd3eb67() string {
 // UiD277f39b1da0 says "Repeat one"
 // in the language the app shows.
 func UiD277f39b1da0() string {
-	return i18n.Say(func(l string) string { return In(l).UiD277f39b1da0() })
+	return Catalog.Say("ui_d277f39b1da0", nil)
 }
 
 // UiD277f39b1da0 says "Repeat one"
@@ -4995,7 +5223,7 @@ func (msgs Messages) UiD277f39b1da0() string {
 // Ui1426c00d99d3 says "Click the file to open, click the directory to expand"
 // in the language the app shows.
 func Ui1426c00d99d3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1426c00d99d3() })
+	return Catalog.Say("ui_1426c00d99d3", nil)
 }
 
 // Ui1426c00d99d3 says "Click the file to open, click the directory to expand"
@@ -5007,7 +5235,7 @@ func (msgs Messages) Ui1426c00d99d3() string {
 // UiB7ff2a3c750d says "Single %[1]d steps · %[2]d seconds"
 // in the language the app shows.
 func UiB7ff2a3c750d() string {
-	return i18n.Say(func(l string) string { return In(l).UiB7ff2a3c750d() })
+	return Catalog.Say("ui_b7ff2a3c750d", nil)
 }
 
 // UiB7ff2a3c750d says "Single %[1]d steps · %[2]d seconds"
@@ -5019,7 +5247,7 @@ func (msgs Messages) UiB7ff2a3c750d() string {
 // Ui49c55888c2c5 says "Single · "
 // in the language the app shows.
 func Ui49c55888c2c5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui49c55888c2c5() })
+	return Catalog.Say("ui_49c55888c2c5", nil)
 }
 
 // Ui49c55888c2c5 says "Single · "
@@ -5031,7 +5259,7 @@ func (msgs Messages) Ui49c55888c2c5() string {
 // Ui098542ea6648 says "Single average"
 // in the language the app shows.
 func Ui098542ea6648() string {
-	return i18n.Say(func(l string) string { return In(l).Ui098542ea6648() })
+	return Catalog.Say("ui_098542ea6648", nil)
 }
 
 // Ui098542ea6648 says "Single average"
@@ -5043,7 +5271,7 @@ func (msgs Messages) Ui098542ea6648() string {
 // UiAe60ac104403 says "takes up space"
 // in the language the app shows.
 func UiAe60ac104403() string {
-	return i18n.Say(func(l string) string { return In(l).UiAe60ac104403() })
+	return Catalog.Say("ui_ae60ac104403", nil)
 }
 
 // UiAe60ac104403 says "takes up space"
@@ -5055,7 +5283,7 @@ func (msgs Messages) UiAe60ac104403() string {
 // Ui0eccd0db7b81 says "History Conversations"
 // in the language the app shows.
 func Ui0eccd0db7b81() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0eccd0db7b81() })
+	return Catalog.Say("ui_0eccd0db7b81", nil)
 }
 
 // Ui0eccd0db7b81 says "History Conversations"
@@ -5067,7 +5295,7 @@ func (msgs Messages) Ui0eccd0db7b81() string {
 // UiB7763ececf26 says "Historical conversation list"
 // in the language the app shows.
 func UiB7763ececf26() string {
-	return i18n.Say(func(l string) string { return In(l).UiB7763ececf26() })
+	return Catalog.Say("ui_b7763ececf26", nil)
 }
 
 // UiB7763ececf26 says "Historical conversation list"
@@ -5079,7 +5307,7 @@ func (msgs Messages) UiB7763ececf26() string {
 // Ui895b184905be says "History Session Panel"
 // in the language the app shows.
 func Ui895b184905be() string {
-	return i18n.Say(func(l string) string { return In(l).Ui895b184905be() })
+	return Catalog.Say("ui_895b184905be", nil)
 }
 
 // Ui895b184905be says "History Session Panel"
@@ -5091,7 +5319,7 @@ func (msgs Messages) Ui895b184905be() string {
 // UiEc47f13596e2 says "History display"
 // in the language the app shows.
 func UiEc47f13596e2() string {
-	return i18n.Say(func(l string) string { return In(l).UiEc47f13596e2() })
+	return Catalog.Say("ui_ec47f13596e2", nil)
 }
 
 // UiEc47f13596e2 says "History display"
@@ -5103,7 +5331,7 @@ func (msgs Messages) UiEc47f13596e2() string {
 // Ui22721e76b195 says "The historical result text is not saved."
 // in the language the app shows.
 func Ui22721e76b195() string {
-	return i18n.Say(func(l string) string { return In(l).Ui22721e76b195() })
+	return Catalog.Say("ui_22721e76b195", nil)
 }
 
 // Ui22721e76b195 says "The historical result text is not saved."
@@ -5115,7 +5343,7 @@ func (msgs Messages) Ui22721e76b195() string {
 // UiD36946e07f6e says "Compact context"
 // in the language the app shows.
 func UiD36946e07f6e() string {
-	return i18n.Say(func(l string) string { return In(l).UiD36946e07f6e() })
+	return Catalog.Say("ui_d36946e07f6e", nil)
 }
 
 // UiD36946e07f6e says "Compact context"
@@ -5127,7 +5355,7 @@ func (msgs Messages) UiD36946e07f6e() string {
 // UiF314a476fc4e says "Compression context (fast)"
 // in the language the app shows.
 func UiF314a476fc4e() string {
-	return i18n.Say(func(l string) string { return In(l).UiF314a476fc4e() })
+	return Catalog.Say("ui_f314a476fc4e", nil)
 }
 
 // UiF314a476fc4e says "Compression context (fast)"
@@ -5139,7 +5367,7 @@ func (msgs Messages) UiF314a476fc4e() string {
 // Ui4e42ff02b301 says "Compression context (call model summary)"
 // in the language the app shows.
 func Ui4e42ff02b301() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4e42ff02b301() })
+	return Catalog.Say("ui_4e42ff02b301", nil)
 }
 
 // Ui4e42ff02b301 says "Compression context (call model summary)"
@@ -5151,7 +5379,7 @@ func (msgs Messages) Ui4e42ff02b301() string {
 // UiFe55f7be071b says "The compressed image exceeds 5 MB and cannot be sent."
 // in the language the app shows.
 func UiFe55f7be071b() string {
-	return i18n.Say(func(l string) string { return In(l).UiFe55f7be071b() })
+	return Catalog.Say("ui_fe55f7be071b", nil)
 }
 
 // UiFe55f7be071b says "The compressed image exceeds 5 MB and cannot be sent."
@@ -5163,7 +5391,7 @@ func (msgs Messages) UiFe55f7be071b() string {
 // Ui170abf56ce3e says "Compression failed:"
 // in the language the app shows.
 func Ui170abf56ce3e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui170abf56ce3e() })
+	return Catalog.Say("ui_170abf56ce3e", nil)
 }
 
 // Ui170abf56ce3e says "Compression failed:"
@@ -5175,7 +5403,7 @@ func (msgs Messages) Ui170abf56ce3e() string {
 // UiB36eb44abae4 says "Compress conversation context and replace historical messages with summaries"
 // in the language the app shows.
 func UiB36eb44abae4() string {
-	return i18n.Say(func(l string) string { return In(l).UiB36eb44abae4() })
+	return Catalog.Say("ui_b36eb44abae4", nil)
 }
 
 // UiB36eb44abae4 says "Compress conversation context and replace historical messages with summaries"
@@ -5187,7 +5415,7 @@ func (msgs Messages) UiB36eb44abae4() string {
 // UiC40704c839f1 says "Compress and summarize project experience and lessons"
 // in the language the app shows.
 func UiC40704c839f1() string {
-	return i18n.Say(func(l string) string { return In(l).UiC40704c839f1() })
+	return Catalog.Say("ui_c40704c839f1", nil)
 }
 
 // UiC40704c839f1 says "Compress and summarize project experience and lessons"
@@ -5199,7 +5427,7 @@ func (msgs Messages) UiC40704c839f1() string {
 // UiAe2e035b3647 says "Compression Lessons"
 // in the language the app shows.
 func UiAe2e035b3647() string {
-	return i18n.Say(func(l string) string { return In(l).UiAe2e035b3647() })
+	return Catalog.Say("ui_ae2e035b3647", nil)
 }
 
 // UiAe2e035b3647 says "Compression Lessons"
@@ -5211,7 +5439,7 @@ func (msgs Messages) UiAe2e035b3647() string {
 // Ui764500db7e6c says "Compression method"
 // in the language the app shows.
 func Ui764500db7e6c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui764500db7e6c() })
+	return Catalog.Say("ui_764500db7e6c", nil)
 }
 
 // Ui764500db7e6c says "Compression method"
@@ -5223,7 +5451,7 @@ func (msgs Messages) Ui764500db7e6c() string {
 // Ui8206fdf9a497 says "Compression timeout"
 // in the language the app shows.
 func Ui8206fdf9a497() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8206fdf9a497() })
+	return Catalog.Say("ui_8206fdf9a497", nil)
 }
 
 // Ui8206fdf9a497 says "Compression timeout"
@@ -5235,7 +5463,7 @@ func (msgs Messages) Ui8206fdf9a497() string {
 // UiB5652753a0c1 says "Compression threshold"
 // in the language the app shows.
 func UiB5652753a0c1() string {
-	return i18n.Say(func(l string) string { return In(l).UiB5652753a0c1() })
+	return Catalog.Say("ui_b5652753a0c1", nil)
 }
 
 // UiB5652753a0c1 says "Compression threshold"
@@ -5247,7 +5475,7 @@ func (msgs Messages) UiB5652753a0c1() string {
 // UiB7f7cbc4d4d9 says "Compression threshold (tokens)"
 // in the language the app shows.
 func UiB7f7cbc4d4d9() string {
-	return i18n.Say(func(l string) string { return In(l).UiB7f7cbc4d4d9() })
+	return Catalog.Say("ui_b7f7cbc4d4d9", nil)
 }
 
 // UiB7f7cbc4d4d9 says "Compression threshold (tokens)"
@@ -5259,7 +5487,7 @@ func (msgs Messages) UiB7f7cbc4d4d9() string {
 // Ui70d185742873 says "Original server configuration"
 // in the language the app shows.
 func Ui70d185742873() string {
-	return i18n.Say(func(l string) string { return In(l).Ui70d185742873() })
+	return Catalog.Say("ui_70d185742873", nil)
 }
 
 // Ui70d185742873 says "Original server configuration"
@@ -5271,7 +5499,7 @@ func (msgs Messages) Ui70d185742873() string {
 // Ui9634fb0832be says "Parameters"
 // in the language the app shows.
 func Ui9634fb0832be() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9634fb0832be() })
+	return Catalog.Say("ui_9634fb0832be", nil)
 }
 
 // Ui9634fb0832be says "Parameters"
@@ -5283,7 +5511,7 @@ func (msgs Messages) Ui9634fb0832be() string {
 // Ui7c3f56e6c739 says "The parameter must be a JSON string array:"
 // in the language the app shows.
 func Ui7c3f56e6c739() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7c3f56e6c739() })
+	return Catalog.Say("ui_7c3f56e6c739", nil)
 }
 
 // Ui7c3f56e6c739 says "The parameter must be a JSON string array:"
@@ -5295,7 +5523,7 @@ func (msgs Messages) Ui7c3f56e6c739() string {
 // Ui0271678492b8 says "issued"
 // in the language the app shows.
 func Ui0271678492b8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0271678492b8() })
+	return Catalog.Say("ui_0271678492b8", nil)
 }
 
 // Ui0271678492b8 says "issued"
@@ -5307,7 +5535,7 @@ func (msgs Messages) Ui0271678492b8() string {
 // Ui10493d06b90f says "Discovered"
 // in the language the app shows.
 func Ui10493d06b90f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui10493d06b90f() })
+	return Catalog.Say("ui_10493d06b90f", nil)
 }
 
 // Ui10493d06b90f says "Discovered"
@@ -5319,7 +5547,7 @@ func (msgs Messages) Ui10493d06b90f() string {
 // Ui596dd46cfde5 says "New version found "
 // in the language the app shows.
 func Ui596dd46cfde5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui596dd46cfde5() })
+	return Catalog.Say("ui_596dd46cfde5", nil)
 }
 
 // Ui596dd46cfde5 says "New version found "
@@ -5331,7 +5559,7 @@ func (msgs Messages) Ui596dd46cfde5() string {
 // UiE14fc254e8c5 says "Release Notes"
 // in the language the app shows.
 func UiE14fc254e8c5() string {
-	return i18n.Say(func(l string) string { return In(l).UiE14fc254e8c5() })
+	return Catalog.Say("ui_e14fc254e8c5", nil)
 }
 
 // UiE14fc254e8c5 says "Release Notes"
@@ -5343,7 +5571,7 @@ func (msgs Messages) UiE14fc254e8c5() string {
 // Ui008814832cf7 says "Send message"
 // in the language the app shows.
 func Ui008814832cf7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui008814832cf7() })
+	return Catalog.Say("ui_008814832cf7", nil)
 }
 
 // Ui008814832cf7 says "Send message"
@@ -5355,7 +5583,7 @@ func (msgs Messages) Ui008814832cf7() string {
 // Ui2cd0f3be8738 says "Cancel"
 // in the language the app shows.
 func Ui2cd0f3be8738() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2cd0f3be8738() })
+	return Catalog.Say("ui_2cd0f3be8738", nil)
 }
 
 // Ui2cd0f3be8738 says "Cancel"
@@ -5367,7 +5595,7 @@ func (msgs Messages) Ui2cd0f3be8738() string {
 // Ui14d1e349b140 says "Cancel download"
 // in the language the app shows.
 func Ui14d1e349b140() string {
-	return i18n.Say(func(l string) string { return In(l).Ui14d1e349b140() })
+	return Catalog.Say("ui_14d1e349b140", nil)
 }
 
 // Ui14d1e349b140 says "Cancel download"
@@ -5379,7 +5607,7 @@ func (msgs Messages) Ui14d1e349b140() string {
 // Ui7d48e332bbf7 says "Cancel replacement"
 // in the language the app shows.
 func Ui7d48e332bbf7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7d48e332bbf7() })
+	return Catalog.Say("ui_7d48e332bbf7", nil)
 }
 
 // Ui7d48e332bbf7 says "Cancel replacement"
@@ -5391,7 +5619,7 @@ func (msgs Messages) Ui7d48e332bbf7() string {
 // Ui531c764f9b4e says "Cancel login"
 // in the language the app shows.
 func Ui531c764f9b4e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui531c764f9b4e() })
+	return Catalog.Say("ui_531c764f9b4e", nil)
 }
 
 // Ui531c764f9b4e says "Cancel login"
@@ -5403,7 +5631,7 @@ func (msgs Messages) Ui531c764f9b4e() string {
 // Ui15a3277ed96d says "Cancel operation"
 // in the language the app shows.
 func Ui15a3277ed96d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui15a3277ed96d() })
+	return Catalog.Say("ui_15a3277ed96d", nil)
 }
 
 // Ui15a3277ed96d says "Cancel operation"
@@ -5415,7 +5643,7 @@ func (msgs Messages) Ui15a3277ed96d() string {
 // Ui6e8d6c8119b7 says "There are %[1]d stopped services, expand the card to view"
 // in the language the app shows.
 func Ui6e8d6c8119b7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6e8d6c8119b7() })
+	return Catalog.Say("ui_6e8d6c8119b7", nil)
 }
 
 // Ui6e8d6c8119b7 says "There are %[1]d stopped services, expand the card to view"
@@ -5427,7 +5655,7 @@ func (msgs Messages) Ui6e8d6c8119b7() string {
 // Ui6430b5c9f07d says "Only affects the interface display, does not delete the history, and does not change the model context."
 // in the language the app shows.
 func Ui6430b5c9f07d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6430b5c9f07d() })
+	return Catalog.Say("ui_6430b5c9f07d", nil)
 }
 
 // Ui6430b5c9f07d says "Only affects the interface display, does not delete the history, and does not change the model context."
@@ -5439,7 +5667,7 @@ func (msgs Messages) Ui6430b5c9f07d() string {
 // Ui8b18d6b6de1c says "View only authorized"
 // in the language the app shows.
 func Ui8b18d6b6de1c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8b18d6b6de1c() })
+	return Catalog.Say("ui_8b18d6b6de1c", nil)
 }
 
 // Ui8b18d6b6de1c says "View only authorized"
@@ -5451,7 +5679,7 @@ func (msgs Messages) Ui8b18d6b6de1c() string {
 // UiF489fa133182 says "Only recognize the right side"
 // in the language the app shows.
 func UiF489fa133182() string {
-	return i18n.Say(func(l string) string { return In(l).UiF489fa133182() })
+	return Catalog.Say("ui_f489fa133182", nil)
 }
 
 // UiF489fa133182 says "Only recognize the right side"
@@ -5463,7 +5691,7 @@ func (msgs Messages) UiF489fa133182() string {
 // Ui2f8bd93918c1 says "Only recognize the left side"
 // in the language the app shows.
 func Ui2f8bd93918c1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2f8bd93918c1() })
+	return Catalog.Say("ui_2f8bd93918c1", nil)
 }
 
 // Ui2f8bd93918c1 says "Only recognize the left side"
@@ -5475,7 +5703,7 @@ func (msgs Messages) Ui2f8bd93918c1() string {
 // Ui3b5ec3533b0e says "Read only"
 // in the language the app shows.
 func Ui3b5ec3533b0e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3b5ec3533b0e() })
+	return Catalog.Say("ui_3b5ec3533b0e", nil)
 }
 
 // Ui3b5ec3533b0e says "Read only"
@@ -5487,7 +5715,7 @@ func (msgs Messages) Ui3b5ec3533b0e() string {
 // Ui992db5a24a4d says "Just fill in API Key"
 // in the language the app shows.
 func Ui992db5a24a4d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui992db5a24a4d() })
+	return Catalog.Say("ui_992db5a24a4d", nil)
 }
 
 // Ui992db5a24a4d says "Just fill in API Key"
@@ -5499,7 +5727,7 @@ func (msgs Messages) Ui992db5a24a4d() string {
 // UiB957e68aed46 says "Models can be created using the scheduled_task tool."
 // in the language the app shows.
 func UiB957e68aed46() string {
-	return i18n.Say(func(l string) string { return In(l).UiB957e68aed46() })
+	return Catalog.Say("ui_b957e68aed46", nil)
 }
 
 // UiB957e68aed46 says "Models can be created using the scheduled_task tool."
@@ -5511,7 +5739,7 @@ func (msgs Messages) UiB957e68aed46() string {
 // UiD32cb6466ba7 says "You can use \"System Open\" to view the complete document."
 // in the language the app shows.
 func UiD32cb6466ba7() string {
-	return i18n.Say(func(l string) string { return In(l).UiD32cb6466ba7() })
+	return Catalog.Say("ui_d32cb6466ba7", nil)
 }
 
 // UiD32cb6466ba7 says "You can use \"System Open\" to view the complete document."
@@ -5523,7 +5751,7 @@ func (msgs Messages) UiD32cb6466ba7() string {
 // Ui113db9dc3197 says "Available Skills"
 // in the language the app shows.
 func Ui113db9dc3197() string {
-	return i18n.Say(func(l string) string { return In(l).Ui113db9dc3197() })
+	return Catalog.Say("ui_113db9dc3197", nil)
 }
 
 // Ui113db9dc3197 says "Available Skills"
@@ -5535,7 +5763,7 @@ func (msgs Messages) Ui113db9dc3197() string {
 // UiD891a8ddc400 says "Available host capabilities"
 // in the language the app shows.
 func UiD891a8ddc400() string {
-	return i18n.Say(func(l string) string { return In(l).UiD891a8ddc400() })
+	return Catalog.Say("ui_d891a8ddc400", nil)
 }
 
 // UiD891a8ddc400 says "Available host capabilities"
@@ -5547,7 +5775,7 @@ func (msgs Messages) UiD891a8ddc400() string {
 // UiBedd67ac2d43 says "Can be left blank (local inference does not require authentication). Multiple keys failover sequentially, switching o…"
 // in the language the app shows.
 func UiBedd67ac2d43() string {
-	return i18n.Say(func(l string) string { return In(l).UiBedd67ac2d43() })
+	return Catalog.Say("ui_bedd67ac2d43", nil)
 }
 
 // UiBedd67ac2d43 says "Can be left blank (local inference does not require authentication). Multiple keys failover sequentially, switching o…"
@@ -5559,7 +5787,7 @@ func (msgs Messages) UiBedd67ac2d43() string {
 // Ui770948fad38d says "Optional preset or custom; only used for model API requests, HTTP tools are not affected."
 // in the language the app shows.
 func Ui770948fad38d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui770948fad38d() })
+	return Catalog.Say("ui_770948fad38d", nil)
 }
 
 // Ui770948fad38d says "Optional preset or custom; only used for model API requests, HTTP tools are not affected."
@@ -5571,7 +5799,7 @@ func (msgs Messages) Ui770948fad38d() string {
 // Ui14ab1f2bce0a says "Right"
 // in the language the app shows.
 func Ui14ab1f2bce0a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui14ab1f2bce0a() })
+	return Catalog.Say("ui_14ab1f2bce0a", nil)
 }
 
 // Ui14ab1f2bce0a says "Right"
@@ -5583,7 +5811,7 @@ func (msgs Messages) Ui14ab1f2bce0a() string {
 // UiA8666f12acca says "Right-click the file: Copy file / Copy path / Rename / Delete / Properties"
 // in the language the app shows.
 func UiA8666f12acca() string {
-	return i18n.Say(func(l string) string { return In(l).UiA8666f12acca() })
+	return Catalog.Say("ui_a8666f12acca", nil)
 }
 
 // UiA8666f12acca says "Right-click the file: Copy file / Copy path / Rename / Delete / Properties"
@@ -5595,7 +5823,7 @@ func (msgs Messages) UiA8666f12acca() string {
 // UiCebd2897969f says "Right-click the directory: paste the file; the file with the same name will automatically save a copy"
 // in the language the app shows.
 func UiCebd2897969f() string {
-	return i18n.Say(func(l string) string { return In(l).UiCebd2897969f() })
+	return Catalog.Say("ui_cebd2897969f", nil)
 }
 
 // UiCebd2897969f says "Right-click the directory: paste the file; the file with the same name will automatically save a copy"
@@ -5607,7 +5835,7 @@ func (msgs Messages) UiCebd2897969f() string {
 // UiA348c276deeb says "Right-click on the blank space: copy the absolute path of the workspace / paste the file; the file with the same name…"
 // in the language the app shows.
 func UiA348c276deeb() string {
-	return i18n.Say(func(l string) string { return In(l).UiA348c276deeb() })
+	return Catalog.Say("ui_a348c276deeb", nil)
 }
 
 // UiA348c276deeb says "Right-click on the blank space: copy the absolute path of the workspace / paste the file; the file with the same name…"
@@ -5619,7 +5847,7 @@ func (msgs Messages) UiA348c276deeb() string {
 // UiF24484139648 says "Each platform uses the same set of rules and will not be relaxed due to different systems."
 // in the language the app shows.
 func UiF24484139648() string {
-	return i18n.Say(func(l string) string { return In(l).UiF24484139648() })
+	return Catalog.Say("ui_f24484139648", nil)
 }
 
 // UiF24484139648 says "Each platform uses the same set of rules and will not be relaxed due to different systems."
@@ -5631,7 +5859,7 @@ func (msgs Messages) UiF24484139648() string {
 // UiAb7b15328eb3 says "Up to 4 previews can be loaded on the same screen, automatically loaded after scrolling"
 // in the language the app shows.
 func UiAb7b15328eb3() string {
-	return i18n.Say(func(l string) string { return In(l).UiAb7b15328eb3() })
+	return Catalog.Say("ui_ab7b15328eb3", nil)
 }
 
 // UiAb7b15328eb3 says "Up to 4 previews can be loaded on the same screen, automatically loaded after scrolling"
@@ -5643,7 +5871,7 @@ func (msgs Messages) UiAb7b15328eb3() string {
 // Ui96192d4c74ae says "Also delete the data saved by the plug-in (account, token, etc.)"
 // in the language the app shows.
 func Ui96192d4c74ae() string {
-	return i18n.Say(func(l string) string { return In(l).Ui96192d4c74ae() })
+	return Catalog.Say("ui_96192d4c74ae", nil)
 }
 
 // Ui96192d4c74ae says "Also delete the data saved by the plug-in (account, token, etc.)"
@@ -5655,7 +5883,7 @@ func (msgs Messages) Ui96192d4c74ae() string {
 // Ui33fa6c76d15c says "Number of tools executed simultaneously, range 1–16, default 4."
 // in the language the app shows.
 func Ui33fa6c76d15c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui33fa6c76d15c() })
+	return Catalog.Say("ui_33fa6c76d15c", nil)
 }
 
 // Ui33fa6c76d15c says "Number of tools executed simultaneously, range 1–16, default 4."
@@ -5667,7 +5895,7 @@ func (msgs Messages) Ui33fa6c76d15c() string {
 // UiD44e9b3d3b31 says "Name"
 // in the language the app shows.
 func UiD44e9b3d3b31() string {
-	return i18n.Say(func(l string) string { return In(l).UiD44e9b3d3b31() })
+	return Catalog.Say("ui_d44e9b3d3b31", nil)
 }
 
 // UiD44e9b3d3b31 says "Name"
@@ -5679,7 +5907,7 @@ func (msgs Messages) UiD44e9b3d3b31() string {
 // Ui7980a5d9171d says "The name does not contain path separators."
 // in the language the app shows.
 func Ui7980a5d9171d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7980a5d9171d() })
+	return Catalog.Say("ui_7980a5d9171d", nil)
 }
 
 // Ui7980a5d9171d says "The name does not contain path separators."
@@ -5691,7 +5919,7 @@ func (msgs Messages) Ui7980a5d9171d() string {
 // Ui3f0e835d5ed7 says "Invalid name, please enter a name without path"
 // in the language the app shows.
 func Ui3f0e835d5ed7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3f0e835d5ed7() })
+	return Catalog.Say("ui_3f0e835d5ed7", nil)
 }
 
 // Ui3f0e835d5ed7 says "Invalid name, please enter a name without path"
@@ -5703,7 +5931,7 @@ func (msgs Messages) Ui3f0e835d5ed7() string {
 // Ui6b76017847b1 says "Background services"
 // in the language the app shows.
 func Ui6b76017847b1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6b76017847b1() })
+	return Catalog.Say("ui_6b76017847b1", nil)
 }
 
 // Ui6b76017847b1 says "Background services"
@@ -5715,7 +5943,7 @@ func (msgs Messages) Ui6b76017847b1() string {
 // Ui7f9803f76bc4 says "Background service (%[1]d/%[2]d)"
 // in the language the app shows.
 func Ui7f9803f76bc4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7f9803f76bc4() })
+	return Catalog.Say("ui_7f9803f76bc4", nil)
 }
 
 // Ui7f9803f76bc4 says "Background service (%[1]d/%[2]d)"
@@ -5727,7 +5955,7 @@ func (msgs Messages) Ui7f9803f76bc4() string {
 // Ui769574a38736 says "Background service · Running %[1]d"
 // in the language the app shows.
 func Ui769574a38736() string {
-	return i18n.Say(func(l string) string { return In(l).Ui769574a38736() })
+	return Catalog.Say("ui_769574a38736", nil)
 }
 
 // Ui769574a38736 says "Background service · Running %[1]d"
@@ -5739,7 +5967,7 @@ func (msgs Messages) Ui769574a38736() string {
 // Ui72f6a2ef0238 says "Background services are also subject to workspace and proxy settings."
 // in the language the app shows.
 func Ui72f6a2ef0238() string {
-	return i18n.Say(func(l string) string { return In(l).Ui72f6a2ef0238() })
+	return Catalog.Say("ui_72f6a2ef0238", nil)
 }
 
 // Ui72f6a2ef0238 says "Background services are also subject to workspace and proxy settings."
@@ -5751,7 +5979,7 @@ func (msgs Messages) Ui72f6a2ef0238() string {
 // Ui0c70665b6eb6 says "No"
 // in the language the app shows.
 func Ui0c70665b6eb6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0c70665b6eb6() })
+	return Catalog.Say("ui_0c70665b6eb6", nil)
 }
 
 // Ui0c70665b6eb6 says "No"
@@ -5763,7 +5991,7 @@ func (msgs Messages) Ui0c70665b6eb6() string {
 // Ui56410fc65314 says "Start"
 // in the language the app shows.
 func Ui56410fc65314() string {
-	return i18n.Say(func(l string) string { return In(l).Ui56410fc65314() })
+	return Catalog.Say("ui_56410fc65314", nil)
 }
 
 // Ui56410fc65314 says "Start"
@@ -5775,7 +6003,7 @@ func (msgs Messages) Ui56410fc65314() string {
 // Ui33439d263173 says "Starting"
 // in the language the app shows.
 func Ui33439d263173() string {
-	return i18n.Say(func(l string) string { return In(l).Ui33439d263173() })
+	return Catalog.Say("ui_33439d263173", nil)
 }
 
 // Ui33439d263173 says "Starting"
@@ -5787,7 +6015,7 @@ func (msgs Messages) Ui33439d263173() string {
 // Ui63b9f7d618dc says "Startup failed:"
 // in the language the app shows.
 func Ui63b9f7d618dc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui63b9f7d618dc() })
+	return Catalog.Say("ui_63b9f7d618dc", nil)
 }
 
 // Ui63b9f7d618dc says "Startup failed:"
@@ -5799,7 +6027,7 @@ func (msgs Messages) Ui63b9f7d618dc() string {
 // Ui2b6c116728ae says "Controls the desktop API. This choice persists across restarts. Headless mode always enables the API."
 // in the language the app shows.
 func Ui2b6c116728ae() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2b6c116728ae() })
+	return Catalog.Say("ui_2b6c116728ae", nil)
 }
 
 // Ui2b6c116728ae says "Controls the desktop API. This choice persists across restarts. Headless mode always enables the API."
@@ -5811,7 +6039,7 @@ func (msgs Messages) Ui2b6c116728ae() string {
 // Ui14aedaac76f0 says "Startup time"
 // in the language the app shows.
 func Ui14aedaac76f0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui14aedaac76f0() })
+	return Catalog.Say("ui_14aedaac76f0", nil)
 }
 
 // Ui14aedaac76f0 says "Startup time"
@@ -5823,7 +6051,7 @@ func (msgs Messages) Ui14aedaac76f0() string {
 // Ui725504200db8 says "Failed to start microphone:"
 // in the language the app shows.
 func Ui725504200db8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui725504200db8() })
+	return Catalog.Say("ui_725504200db8", nil)
 }
 
 // Ui725504200db8 says "Failed to start microphone:"
@@ -5835,7 +6063,7 @@ func (msgs Messages) Ui725504200db8() string {
 // UiF4f0ead1116b says "Enable"
 // in the language the app shows.
 func UiF4f0ead1116b() string {
-	return i18n.Say(func(l string) string { return In(l).UiF4f0ead1116b() })
+	return Catalog.Say("ui_f4f0ead1116b", nil)
 }
 
 // UiF4f0ead1116b says "Enable"
@@ -5847,7 +6075,7 @@ func (msgs Messages) UiF4f0ead1116b() string {
 // Ui99d63ea41429 says "Enable "
 // in the language the app shows.
 func Ui99d63ea41429() string {
-	return i18n.Say(func(l string) string { return In(l).Ui99d63ea41429() })
+	return Catalog.Say("ui_99d63ea41429", nil)
 }
 
 // Ui99d63ea41429 says "Enable "
@@ -5859,7 +6087,7 @@ func (msgs Messages) Ui99d63ea41429() string {
 // Ui79c7c6c03372 says "Enable API service"
 // in the language the app shows.
 func Ui79c7c6c03372() string {
-	return i18n.Say(func(l string) string { return In(l).Ui79c7c6c03372() })
+	return Catalog.Say("ui_79c7c6c03372", nil)
 }
 
 // Ui79c7c6c03372 says "Enable API service"
@@ -5871,7 +6099,7 @@ func (msgs Messages) Ui79c7c6c03372() string {
 // Ui77cb740a5a11 says "Use subscription"
 // in the language the app shows.
 func Ui77cb740a5a11() string {
-	return i18n.Say(func(l string) string { return In(l).Ui77cb740a5a11() })
+	return Catalog.Say("ui_77cb740a5a11", nil)
 }
 
 // Ui77cb740a5a11 says "Use subscription"
@@ -5883,7 +6111,7 @@ func (msgs Messages) Ui77cb740a5a11() string {
 // UiFf4bbea76f35 says "Enable skills"
 // in the language the app shows.
 func UiFf4bbea76f35() string {
-	return i18n.Say(func(l string) string { return In(l).UiFf4bbea76f35() })
+	return Catalog.Say("ui_ff4bbea76f35", nil)
 }
 
 // UiFf4bbea76f35 says "Enable skills"
@@ -5895,7 +6123,7 @@ func (msgs Messages) UiFf4bbea76f35() string {
 // UiC430f4c12eaa says "Monday"
 // in the language the app shows.
 func UiC430f4c12eaa() string {
-	return i18n.Say(func(l string) string { return In(l).UiC430f4c12eaa() })
+	return Catalog.Say("ui_c430f4c12eaa", nil)
 }
 
 // UiC430f4c12eaa says "Monday"
@@ -5907,7 +6135,7 @@ func (msgs Messages) UiC430f4c12eaa() string {
 // Ui2961168962be says "Wednesday"
 // in the language the app shows.
 func Ui2961168962be() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2961168962be() })
+	return Catalog.Say("ui_2961168962be", nil)
 }
 
 // Ui2961168962be says "Wednesday"
@@ -5919,7 +6147,7 @@ func (msgs Messages) Ui2961168962be() string {
 // UiD1378a68e620 says "Tuesday"
 // in the language the app shows.
 func UiD1378a68e620() string {
-	return i18n.Say(func(l string) string { return In(l).UiD1378a68e620() })
+	return Catalog.Say("ui_d1378a68e620", nil)
 }
 
 // UiD1378a68e620 says "Tuesday"
@@ -5931,7 +6159,7 @@ func (msgs Messages) UiD1378a68e620() string {
 // Ui572388f3b096 says "Friday"
 // in the language the app shows.
 func Ui572388f3b096() string {
-	return i18n.Say(func(l string) string { return In(l).Ui572388f3b096() })
+	return Catalog.Say("ui_572388f3b096", nil)
 }
 
 // Ui572388f3b096 says "Friday"
@@ -5943,7 +6171,7 @@ func (msgs Messages) Ui572388f3b096() string {
 // UiF9aa11dbb15c says "Saturday"
 // in the language the app shows.
 func UiF9aa11dbb15c() string {
-	return i18n.Say(func(l string) string { return In(l).UiF9aa11dbb15c() })
+	return Catalog.Say("ui_f9aa11dbb15c", nil)
 }
 
 // UiF9aa11dbb15c says "Saturday"
@@ -5955,7 +6183,7 @@ func (msgs Messages) UiF9aa11dbb15c() string {
 // UiE9d3b01a5a00 says "Thursday"
 // in the language the app shows.
 func UiE9d3b01a5a00() string {
-	return i18n.Say(func(l string) string { return In(l).UiE9d3b01a5a00() })
+	return Catalog.Say("ui_e9d3b01a5a00", nil)
 }
 
 // UiE9d3b01a5a00 says "Thursday"
@@ -5967,7 +6195,7 @@ func (msgs Messages) UiE9d3b01a5a00() string {
 // UiEe239f394329 says "Sunday"
 // in the language the app shows.
 func UiEe239f394329() string {
-	return i18n.Say(func(l string) string { return In(l).UiEe239f394329() })
+	return Catalog.Say("ui_ee239f394329", nil)
 }
 
 // UiEe239f394329 says "Sunday"
@@ -5979,7 +6207,7 @@ func (msgs Messages) UiEe239f394329() string {
 // Ui036144607b66 says "Hit "
 // in the language the app shows.
 func Ui036144607b66() string {
-	return i18n.Say(func(l string) string { return In(l).Ui036144607b66() })
+	return Catalog.Say("ui_036144607b66", nil)
 }
 
 // Ui036144607b66 says "Hit "
@@ -5991,7 +6219,7 @@ func (msgs Messages) Ui036144607b66() string {
 // Ui928f87d4507b says "Command"
 // in the language the app shows.
 func Ui928f87d4507b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui928f87d4507b() })
+	return Catalog.Say("ui_928f87d4507b", nil)
 }
 
 // Ui928f87d4507b says "Command"
@@ -6003,7 +6231,7 @@ func (msgs Messages) Ui928f87d4507b() string {
 // Ui7d8ba667c5dc says "Commands and file changes are uniformly subject to the following rules, and the model cannot be bypassed."
 // in the language the app shows.
 func Ui7d8ba667c5dc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7d8ba667c5dc() })
+	return Catalog.Say("ui_7d8ba667c5dc", nil)
 }
 
 // Ui7d8ba667c5dc says "Commands and file changes are uniformly subject to the following rules, and the model cannot be bypassed."
@@ -6015,7 +6243,7 @@ func (msgs Messages) Ui7d8ba667c5dc() string {
 // Ui03b7c7f1ce7f says "Command grouping\nThe "
 // in the language the app shows.
 func Ui03b7c7f1ce7f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui03b7c7f1ce7f() })
+	return Catalog.Say("ui_03b7c7f1ce7f", nil)
 }
 
 // Ui03b7c7f1ce7f says "Command grouping\nThe "
@@ -6027,7 +6255,7 @@ func (msgs Messages) Ui03b7c7f1ce7f() string {
 // Ui16e096e7531d says "A timeout or cancellation terminates the entire process group. Start a service explicitly to run in the background."
 // in the language the app shows.
 func Ui16e096e7531d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui16e096e7531d() })
+	return Catalog.Say("ui_16e096e7531d", nil)
 }
 
 // Ui16e096e7531d says "A timeout or cancellation terminates the entire process group. Start a service explicitly to run in the background."
@@ -6039,7 +6267,7 @@ func (msgs Messages) Ui16e096e7531d() string {
 // UiA2c9aed02005 says "Command result "
 // in the language the app shows.
 func UiA2c9aed02005() string {
-	return i18n.Say(func(l string) string { return In(l).UiA2c9aed02005() })
+	return Catalog.Say("ui_a2c9aed02005", nil)
 }
 
 // UiA2c9aed02005 says "Command result "
@@ -6051,7 +6279,7 @@ func (msgs Messages) UiA2c9aed02005() string {
 // UiB03b52f9c27d says "Talk to me"
 // in the language the app shows.
 func UiB03b52f9c27d() string {
-	return i18n.Say(func(l string) string { return In(l).UiB03b52f9c27d() })
+	return Catalog.Say("ui_b03b52f9c27d", nil)
 }
 
 // UiB03b52f9c27d says "Talk to me"
@@ -6063,7 +6291,7 @@ func (msgs Messages) UiB03b52f9c27d() string {
 // UiA216ccb00045 says "Hey, stay with me for a while longer."
 // in the language the app shows.
 func UiA216ccb00045() string {
-	return i18n.Say(func(l string) string { return In(l).UiA216ccb00045() })
+	return Catalog.Say("ui_a216ccb00045", nil)
 }
 
 // UiA216ccb00045 says "Hey, stay with me for a while longer."
@@ -6075,7 +6303,7 @@ func (msgs Messages) UiA216ccb00045() string {
 // Ui754a9d5828d5 says "Thu"
 // in the language the app shows.
 func Ui754a9d5828d5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui754a9d5828d5() })
+	return Catalog.Say("ui_754a9d5828d5", nil)
 }
 
 // Ui754a9d5828d5 says "Thu"
@@ -6087,7 +6315,7 @@ func (msgs Messages) Ui754a9d5828d5() string {
 // Ui1c59875d3a15 says "Back to latest"
 // in the language the app shows.
 func Ui1c59875d3a15() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1c59875d3a15() })
+	return Catalog.Say("ui_1c59875d3a15", nil)
 }
 
 // Ui1c59875d3a15 says "Back to latest"
@@ -6099,7 +6327,7 @@ func (msgs Messages) Ui1c59875d3a15() string {
 // UiD24c10d37db0 says "Images"
 // in the language the app shows.
 func UiD24c10d37db0() string {
-	return i18n.Say(func(l string) string { return In(l).UiD24c10d37db0() })
+	return Catalog.Say("ui_d24c10d37db0", nil)
 }
 
 // UiD24c10d37db0 says "Images"
@@ -6111,7 +6339,7 @@ func (msgs Messages) UiD24c10d37db0() string {
 // Ui3e5dd99c8f7c says "Picture API Key %[1]d"
 // in the language the app shows.
 func Ui3e5dd99c8f7c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3e5dd99c8f7c() })
+	return Catalog.Say("ui_3e5dd99c8f7c", nil)
 }
 
 // Ui3e5dd99c8f7c says "Picture API Key %[1]d"
@@ -6123,7 +6351,7 @@ func (msgs Messages) Ui3e5dd99c8f7c() string {
 // UiB29092cc82b5 says "The total image size must not exceed 20 MiB"
 // in the language the app shows.
 func UiB29092cc82b5() string {
-	return i18n.Say(func(l string) string { return In(l).UiB29092cc82b5() })
+	return Catalog.Say("ui_b29092cc82b5", nil)
 }
 
 // UiB29092cc82b5 says "The total image size must not exceed 20 MiB"
@@ -6135,7 +6363,7 @@ func (msgs Messages) UiB29092cc82b5() string {
 // Ui0a65c560afa5 says "Image size needs to be less than 5 MiB"
 // in the language the app shows.
 func Ui0a65c560afa5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0a65c560afa5() })
+	return Catalog.Say("ui_0a65c560afa5", nil)
 }
 
 // Ui0a65c560afa5 says "Image size needs to be less than 5 MiB"
@@ -6147,7 +6375,7 @@ func (msgs Messages) Ui0a65c560afa5() string {
 // UiE3c0a952df69 says "Invalid image size"
 // in the language the app shows.
 func UiE3c0a952df69() string {
-	return i18n.Say(func(l string) string { return In(l).UiE3c0a952df69() })
+	return Catalog.Say("ui_e3c0a952df69", nil)
 }
 
 // UiE3c0a952df69 says "Invalid image size"
@@ -6159,7 +6387,7 @@ func (msgs Messages) UiE3c0a952df69() string {
 // Ui962fb35d556b says "Image size is too large"
 // in the language the app shows.
 func Ui962fb35d556b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui962fb35d556b() })
+	return Catalog.Say("ui_962fb35d556b", nil)
 }
 
 // Ui962fb35d556b says "Image size is too large"
@@ -6171,7 +6399,7 @@ func (msgs Messages) Ui962fb35d556b() string {
 // Ui571ddb8fc728 says "The image size is too large and cannot be previewed"
 // in the language the app shows.
 func Ui571ddb8fc728() string {
-	return i18n.Say(func(l string) string { return In(l).Ui571ddb8fc728() })
+	return Catalog.Say("ui_571ddb8fc728", nil)
 }
 
 // Ui571ddb8fc728 says "The image size is too large and cannot be previewed"
@@ -6183,7 +6411,7 @@ func (msgs Messages) Ui571ddb8fc728() string {
 // UiB5277ecbf497 says "The image cannot be read or is too large"
 // in the language the app shows.
 func UiB5277ecbf497() string {
-	return i18n.Say(func(l string) string { return In(l).UiB5277ecbf497() })
+	return Catalog.Say("ui_b5277ecbf497", nil)
 }
 
 // UiB5277ecbf497 says "The image cannot be read or is too large"
@@ -6195,7 +6423,7 @@ func (msgs Messages) UiB5277ecbf497() string {
 // Ui43a96b34e0bd says "Image replacement not completed"
 // in the language the app shows.
 func Ui43a96b34e0bd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui43a96b34e0bd() })
+	return Catalog.Say("ui_43a96b34e0bd", nil)
 }
 
 // Ui43a96b34e0bd says "Image replacement not completed"
@@ -6207,7 +6435,7 @@ func (msgs Messages) Ui43a96b34e0bd() string {
 // Ui48156e412e6b says "Image models"
 // in the language the app shows.
 func Ui48156e412e6b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui48156e412e6b() })
+	return Catalog.Say("ui_48156e412e6b", nil)
 }
 
 // Ui48156e412e6b says "Image models"
@@ -6219,7 +6447,7 @@ func (msgs Messages) Ui48156e412e6b() string {
 // Ui0e9db5a3b69a says "Image model configuration has been saved"
 // in the language the app shows.
 func Ui0e9db5a3b69a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0e9db5a3b69a() })
+	return Catalog.Say("ui_0e9db5a3b69a", nil)
 }
 
 // Ui0e9db5a3b69a says "Image model configuration has been saved"
@@ -6231,7 +6459,7 @@ func (msgs Messages) Ui0e9db5a3b69a() string {
 // Ui1ff475d91bac says "Image exceeds 16 MiB preview limit"
 // in the language the app shows.
 func Ui1ff475d91bac() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1ff475d91bac() })
+	return Catalog.Say("ui_1ff475d91bac", nil)
 }
 
 // Ui1ff475d91bac says "Image exceeds 16 MiB preview limit"
@@ -6243,7 +6471,7 @@ func (msgs Messages) Ui1ff475d91bac() string {
 // UiBe4002e108cf says "The image exceeds the preview size limit"
 // in the language the app shows.
 func UiBe4002e108cf() string {
-	return i18n.Say(func(l string) string { return In(l).UiBe4002e108cf() })
+	return Catalog.Say("ui_be4002e108cf", nil)
 }
 
 // UiBe4002e108cf says "The image exceeds the preview size limit"
@@ -6255,7 +6483,7 @@ func (msgs Messages) UiBe4002e108cf() string {
 // UiEfd31001e0b1 says "Image conversion failed:"
 // in the language the app shows.
 func UiEfd31001e0b1() string {
-	return i18n.Say(func(l string) string { return In(l).UiEfd31001e0b1() })
+	return Catalog.Say("ui_efd31001e0b1", nil)
 }
 
 // UiEfd31001e0b1 says "Image conversion failed:"
@@ -6267,7 +6495,7 @@ func (msgs Messages) UiEfd31001e0b1() string {
 // UiE02a81a77ffc says "The picture is too large (%[1]d million pixels), please crop or reduce it before sending"
 // in the language the app shows.
 func UiE02a81a77ffc() string {
-	return i18n.Say(func(l string) string { return In(l).UiE02a81a77ffc() })
+	return Catalog.Say("ui_e02a81a77ffc", nil)
 }
 
 // UiE02a81a77ffc says "The picture is too large (%[1]d million pixels), please crop or reduce it before sending"
@@ -6279,7 +6507,7 @@ func (msgs Messages) UiE02a81a77ffc() string {
 // UiFedf5aee0fef says "The image is too large and cannot be read (maximum 64 MB)"
 // in the language the app shows.
 func UiFedf5aee0fef() string {
-	return i18n.Say(func(l string) string { return In(l).UiFedf5aee0fef() })
+	return Catalog.Say("ui_fedf5aee0fef", nil)
 }
 
 // UiFedf5aee0fef says "The image is too large and cannot be read (maximum 64 MB)"
@@ -6291,7 +6519,7 @@ func (msgs Messages) UiFedf5aee0fef() string {
 // Ui329b5c69fcb7 says "The picture is too large and cannot be previewed (maximum 20MB)"
 // in the language the app shows.
 func Ui329b5c69fcb7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui329b5c69fcb7() })
+	return Catalog.Say("ui_329b5c69fcb7", nil)
 }
 
 // Ui329b5c69fcb7 says "The picture is too large and cannot be previewed (maximum 20MB)"
@@ -6303,7 +6531,7 @@ func (msgs Messages) Ui329b5c69fcb7() string {
 // Ui9832099c433c says "Image preview failed to load: %[1]w"
 // in the language the app shows.
 func Ui9832099c433c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9832099c433c() })
+	return Catalog.Say("ui_9832099c433c", nil)
 }
 
 // Ui9832099c433c says "Image preview failed to load: %[1]w"
@@ -6315,7 +6543,7 @@ func (msgs Messages) Ui9832099c433c() string {
 // UiF06ddf987f49 says "Invalid image preview source"
 // in the language the app shows.
 func UiF06ddf987f49() string {
-	return i18n.Say(func(l string) string { return In(l).UiF06ddf987f49() })
+	return Catalog.Say("ui_f06ddf987f49", nil)
 }
 
 // UiF06ddf987f49 says "Invalid image preview source"
@@ -6327,7 +6555,7 @@ func (msgs Messages) UiF06ddf987f49() string {
 // Ui085a60559506 says "Image to image"
 // in the language the app shows.
 func Ui085a60559506() string {
-	return i18n.Say(func(l string) string { return In(l).Ui085a60559506() })
+	return Catalog.Say("ui_085a60559506", nil)
 }
 
 // Ui085a60559506 says "Image to image"
@@ -6339,7 +6567,7 @@ func (msgs Messages) Ui085a60559506() string {
 // Ui48b6e56bfd6d says "The chart has not been rendered yet."
 // in the language the app shows.
 func Ui48b6e56bfd6d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui48b6e56bfd6d() })
+	return Catalog.Say("ui_48b6e56bfd6d", nil)
 }
 
 // Ui48b6e56bfd6d says "The chart has not been rendered yet."
@@ -6351,7 +6579,7 @@ func (msgs Messages) Ui48b6e56bfd6d() string {
 // Ui3e1fdc6322fa says "Diagram rendering failed. Check the Mermaid syntax:\n"
 // in the language the app shows.
 func Ui3e1fdc6322fa() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3e1fdc6322fa() })
+	return Catalog.Say("ui_3e1fdc6322fa", nil)
 }
 
 // Ui3e1fdc6322fa says "Diagram rendering failed. Check the Mermaid syntax:\n"
@@ -6363,7 +6591,7 @@ func (msgs Messages) Ui3e1fdc6322fa() string {
 // Ui6782f9b0be9e says "Add the server to this group in \"Add\"."
 // in the language the app shows.
 func Ui6782f9b0be9e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6782f9b0be9e() })
+	return Catalog.Say("ui_6782f9b0be9e", nil)
 }
 
 // Ui6782f9b0be9e says "Add the server to this group in \"Add\"."
@@ -6375,7 +6603,7 @@ func (msgs Messages) Ui6782f9b0be9e() string {
 // UiEfd1d8f8d7b1 says "Find in conversation"
 // in the language the app shows.
 func UiEfd1d8f8d7b1() string {
-	return i18n.Say(func(l string) string { return In(l).UiEfd1d8f8d7b1() })
+	return Catalog.Say("ui_efd1d8f8d7b1", nil)
 }
 
 // UiEfd1d8f8d7b1 says "Find in conversation"
@@ -6387,7 +6615,7 @@ func (msgs Messages) UiEfd1d8f8d7b1() string {
 // UiD03f6227c6f2 says "Streamline history when approaching the context limit, leaving room for follow-up tasks."
 // in the language the app shows.
 func UiD03f6227c6f2() string {
-	return i18n.Say(func(l string) string { return In(l).UiD03f6227c6f2() })
+	return Catalog.Say("ui_d03f6227c6f2", nil)
 }
 
 // UiD03f6227c6f2 says "Streamline history when approaching the context limit, leaving room for follow-up tasks."
@@ -6399,7 +6627,7 @@ func (msgs Messages) UiD03f6227c6f2() string {
 // UiC812f0333369 says "Open the workspace in the file manager"
 // in the language the app shows.
 func UiC812f0333369() string {
-	return i18n.Say(func(l string) string { return In(l).UiC812f0333369() })
+	return Catalog.Say("ui_c812f0333369", nil)
 }
 
 // UiC812f0333369 says "Open the workspace in the file manager"
@@ -6411,7 +6639,7 @@ func (msgs Messages) UiC812f0333369() string {
 // Ui2743ed2d54a7 says "Open the workspace in the file manager:"
 // in the language the app shows.
 func Ui2743ed2d54a7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2743ed2d54a7() })
+	return Catalog.Say("ui_2743ed2d54a7", nil)
 }
 
 // Ui2743ed2d54a7 says "Open the workspace in the file manager:"
@@ -6423,7 +6651,7 @@ func (msgs Messages) Ui2743ed2d54a7() string {
 // UiC744c961f0ab says "Open in browser"
 // in the language the app shows.
 func UiC744c961f0ab() string {
-	return i18n.Say(func(l string) string { return In(l).UiC744c961f0ab() })
+	return Catalog.Say("ui_c744c961f0ab", nil)
 }
 
 // UiC744c961f0ab says "Open in browser"
@@ -6435,7 +6663,7 @@ func (msgs Messages) UiC744c961f0ab() string {
 // Ui9d61b0068001 says "Open the plug-in development document in the browser"
 // in the language the app shows.
 func Ui9d61b0068001() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9d61b0068001() })
+	return Catalog.Say("ui_9d61b0068001", nil)
 }
 
 // Ui9d61b0068001 says "Open the plug-in development document in the browser"
@@ -6447,7 +6675,7 @@ func (msgs Messages) Ui9d61b0068001() string {
 // Ui8f44b2279746 says "Create a sandbox in the system temporary directory and delete it automatically when the tab is closed"
 // in the language the app shows.
 func Ui8f44b2279746() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8f44b2279746() })
+	return Catalog.Say("ui_8f44b2279746", nil)
 }
 
 // Ui8f44b2279746 says "Create a sandbox in the system temporary directory and delete it automatically when the tab is closed"
@@ -6459,7 +6687,7 @@ func (msgs Messages) Ui8f44b2279746() string {
 // UiF9918ef41aec says "Open the workspace in the terminal"
 // in the language the app shows.
 func UiF9918ef41aec() string {
-	return i18n.Say(func(l string) string { return In(l).UiF9918ef41aec() })
+	return Catalog.Say("ui_f9918ef41aec", nil)
 }
 
 // UiF9918ef41aec says "Open the workspace in the terminal"
@@ -6471,7 +6699,7 @@ func (msgs Messages) UiF9918ef41aec() string {
 // Ui9436fc02ba18 says "Open in editor "
 // in the language the app shows.
 func Ui9436fc02ba18() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9436fc02ba18() })
+	return Catalog.Say("ui_9436fc02ba18", nil)
 }
 
 // Ui9436fc02ba18 says "Open in editor "
@@ -6483,7 +6711,7 @@ func (msgs Messages) Ui9436fc02ba18() string {
 // Ui0f7d7860cbd3 says "block size"
 // in the language the app shows.
 func Ui0f7d7860cbd3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0f7d7860cbd3() })
+	return Catalog.Say("ui_0f7d7860cbd3", nil)
 }
 
 // Ui0f7d7860cbd3 says "block size"
@@ -6495,7 +6723,7 @@ func (msgs Messages) Ui0f7d7860cbd3() string {
 // UiFcefe81b70b2 says "Number of blocks"
 // in the language the app shows.
 func UiFcefe81b70b2() string {
-	return i18n.Say(func(l string) string { return In(l).UiFcefe81b70b2() })
+	return Catalog.Say("ui_fcefe81b70b2", nil)
 }
 
 // UiFcefe81b70b2 says "Number of blocks"
@@ -6507,7 +6735,7 @@ func (msgs Messages) UiFcefe81b70b2() string {
 // UiE8df05872569 says "Basic information"
 // in the language the app shows.
 func UiE8df05872569() string {
-	return i18n.Say(func(l string) string { return In(l).UiE8df05872569() })
+	return Catalog.Say("ui_e8df05872569", nil)
 }
 
 // UiE8df05872569 says "Basic information"
@@ -6519,7 +6747,7 @@ func (msgs Messages) UiE8df05872569() string {
 // Ui63d90d977348 says "Copy"
 // in the language the app shows.
 func Ui63d90d977348() string {
-	return i18n.Say(func(l string) string { return In(l).Ui63d90d977348() })
+	return Catalog.Say("ui_63d90d977348", nil)
 }
 
 // Ui63d90d977348 says "Copy"
@@ -6531,7 +6759,7 @@ func (msgs Messages) Ui63d90d977348() string {
 // Ui16f46c8e1ad4 says "Copy SSH server"
 // in the language the app shows.
 func Ui16f46c8e1ad4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui16f46c8e1ad4() })
+	return Catalog.Say("ui_16f46c8e1ad4", nil)
 }
 
 // Ui16f46c8e1ad4 says "Copy SSH server"
@@ -6543,7 +6771,7 @@ func (msgs Messages) Ui16f46c8e1ad4() string {
 // UiAffad28dddd5 says "Copy full path"
 // in the language the app shows.
 func UiAffad28dddd5() string {
-	return i18n.Say(func(l string) string { return In(l).UiAffad28dddd5() })
+	return Catalog.Say("ui_affad28dddd5", nil)
 }
 
 // UiAffad28dddd5 says "Copy full path"
@@ -6555,7 +6783,7 @@ func (msgs Messages) UiAffad28dddd5() string {
 // UiF33083f276e4 says "Failed to copy workspace path:"
 // in the language the app shows.
 func UiF33083f276e4() string {
-	return i18n.Say(func(l string) string { return In(l).UiF33083f276e4() })
+	return Catalog.Say("ui_f33083f276e4", nil)
 }
 
 // UiF33083f276e4 says "Failed to copy workspace path:"
@@ -6567,7 +6795,7 @@ func (msgs Messages) UiF33083f276e4() string {
 // UiE543a676d077 says "Copy summary"
 // in the language the app shows.
 func UiE543a676d077() string {
-	return i18n.Say(func(l string) string { return In(l).UiE543a676d077() })
+	return Catalog.Say("ui_e543a676d077", nil)
 }
 
 // UiE543a676d077 says "Copy summary"
@@ -6579,7 +6807,7 @@ func (msgs Messages) UiE543a676d077() string {
 // Ui8a3b0be2f535 says "Copy question"
 // in the language the app shows.
 func Ui8a3b0be2f535() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8a3b0be2f535() })
+	return Catalog.Say("ui_8a3b0be2f535", nil)
 }
 
 // Ui8a3b0be2f535 says "Copy question"
@@ -6591,7 +6819,7 @@ func (msgs Messages) Ui8a3b0be2f535() string {
 // Ui4429a06d3cb4 says "Copy model"
 // in the language the app shows.
 func Ui4429a06d3cb4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4429a06d3cb4() })
+	return Catalog.Say("ui_4429a06d3cb4", nil)
 }
 
 // Ui4429a06d3cb4 says "Copy model"
@@ -6603,7 +6831,7 @@ func (msgs Messages) Ui4429a06d3cb4() string {
 // Ui0b28fc7ccbd4 says "Copy files"
 // in the language the app shows.
 func Ui0b28fc7ccbd4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0b28fc7ccbd4() })
+	return Catalog.Say("ui_0b28fc7ccbd4", nil)
 }
 
 // Ui0b28fc7ccbd4 says "Copy files"
@@ -6615,7 +6843,7 @@ func (msgs Messages) Ui0b28fc7ccbd4() string {
 // Ui7dde3fc31529 says "Failed to copy file:"
 // in the language the app shows.
 func Ui7dde3fc31529() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7dde3fc31529() })
+	return Catalog.Say("ui_7dde3fc31529", nil)
 }
 
 // Ui7dde3fc31529 says "Failed to copy file:"
@@ -6627,7 +6855,7 @@ func (msgs Messages) Ui7dde3fc31529() string {
 // Ui02bcdbc5a145 says "Copy relative path"
 // in the language the app shows.
 func Ui02bcdbc5a145() string {
-	return i18n.Say(func(l string) string { return In(l).Ui02bcdbc5a145() })
+	return Catalog.Say("ui_02bcdbc5a145", nil)
 }
 
 // Ui02bcdbc5a145 says "Copy relative path"
@@ -6639,7 +6867,7 @@ func (msgs Messages) Ui02bcdbc5a145() string {
 // Ui09d0deda381b says "Copy absolute path"
 // in the language the app shows.
 func Ui09d0deda381b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui09d0deda381b() })
+	return Catalog.Say("ui_09d0deda381b", nil)
 }
 
 // Ui09d0deda381b says "Copy absolute path"
@@ -6651,7 +6879,7 @@ func (msgs Messages) Ui09d0deda381b() string {
 // Ui5c0353623bf7 says "Copy the full text of the error"
 // in the language the app shows.
 func Ui5c0353623bf7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5c0353623bf7() })
+	return Catalog.Say("ui_5c0353623bf7", nil)
 }
 
 // Ui5c0353623bf7 says "Copy the full text of the error"
@@ -6663,7 +6891,7 @@ func (msgs Messages) Ui5c0353623bf7() string {
 // Ui86a63f23a076 says "Appearance"
 // in the language the app shows.
 func Ui86a63f23a076() string {
-	return i18n.Say(func(l string) string { return In(l).Ui86a63f23a076() })
+	return Catalog.Say("ui_86a63f23a076", nil)
 }
 
 // Ui86a63f23a076 says "Appearance"
@@ -6675,7 +6903,7 @@ func (msgs Messages) Ui86a63f23a076() string {
 // Ui97cefbbbfb55 says "Appearance mode"
 // in the language the app shows.
 func Ui97cefbbbfb55() string {
-	return i18n.Say(func(l string) string { return In(l).Ui97cefbbbfb55() })
+	return Catalog.Say("ui_97cefbbbfb55", nil)
 }
 
 // Ui97cefbbbfb55 says "Appearance mode"
@@ -6687,7 +6915,7 @@ func (msgs Messages) Ui97cefbbbfb55() string {
 // UiB267cbc413b0 says "Separate multiple addresses with commas, such as localhost,127.0.0.1,::1."
 // in the language the app shows.
 func UiB267cbc413b0() string {
-	return i18n.Say(func(l string) string { return In(l).UiB267cbc413b0() })
+	return Catalog.Say("ui_b267cbc413b0", nil)
 }
 
 // UiB267cbc413b0 says "Separate multiple addresses with commas, such as localhost,127.0.0.1,::1."
@@ -6699,7 +6927,7 @@ func (msgs Messages) UiB267cbc413b0() string {
 // Ui659983ea3282 says "It’s late at night"
 // in the language the app shows.
 func Ui659983ea3282() string {
-	return i18n.Say(func(l string) string { return In(l).Ui659983ea3282() })
+	return Catalog.Say("ui_659983ea3282", nil)
 }
 
 // Ui659983ea3282 says "It’s late at night"
@@ -6711,7 +6939,7 @@ func (msgs Messages) Ui659983ea3282() string {
 // Ui7d4ca7f48eff says "Large"
 // in the language the app shows.
 func Ui7d4ca7f48eff() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7d4ca7f48eff() })
+	return Catalog.Say("ui_7d4ca7f48eff", nil)
 }
 
 // Ui7d4ca7f48eff says "Large"
@@ -6723,7 +6951,7 @@ func (msgs Messages) Ui7d4ca7f48eff() string {
 // Ui50db7447b966 says "Size"
 // in the language the app shows.
 func Ui50db7447b966() string {
-	return i18n.Say(func(l string) string { return In(l).Ui50db7447b966() })
+	return Catalog.Say("ui_50db7447b966", nil)
 }
 
 // Ui50db7447b966 says "Size"
@@ -6735,7 +6963,7 @@ func (msgs Messages) Ui50db7447b966() string {
 // Ui9e76ca0f9b77 says "Big eyes"
 // in the language the app shows.
 func Ui9e76ca0f9b77() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9e76ca0f9b77() })
+	return Catalog.Say("ui_9e76ca0f9b77", nil)
 }
 
 // Ui9e76ca0f9b77 says "Big eyes"
@@ -6747,7 +6975,7 @@ func (msgs Messages) Ui9e76ca0f9b77() string {
 // UiB9b8ac7e05f7 says "Big Whale"
 // in the language the app shows.
 func UiB9b8ac7e05f7() string {
-	return i18n.Say(func(l string) string { return In(l).UiB9b8ac7e05f7() })
+	return Catalog.Say("ui_b9b8ac7e05f7", nil)
 }
 
 // UiB9b8ac7e05f7 says "Big Whale"
@@ -6759,7 +6987,7 @@ func (msgs Messages) UiB9b8ac7e05f7() string {
 // Ui28384d7afd2e says "failed"
 // in the language the app shows.
 func Ui28384d7afd2e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui28384d7afd2e() })
+	return Catalog.Say("ui_28384d7afd2e", nil)
 }
 
 // Ui28384d7afd2e says "failed"
@@ -6771,7 +6999,7 @@ func (msgs Messages) Ui28384d7afd2e() string {
 // UiBb8c4e5583b4 says "Reason for failure"
 // in the language the app shows.
 func UiBb8c4e5583b4() string {
-	return i18n.Say(func(l string) string { return In(l).UiBb8c4e5583b4() })
+	return Catalog.Say("ui_bb8c4e5583b4", nil)
 }
 
 // UiBb8c4e5583b4 says "Reason for failure"
@@ -6783,7 +7011,7 @@ func (msgs Messages) UiBb8c4e5583b4() string {
 // Ui10ab1caee38e says "Affection"
 // in the language the app shows.
 func Ui10ab1caee38e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui10ab1caee38e() })
+	return Catalog.Say("ui_10ab1caee38e", nil)
 }
 
 // Ui10ab1caee38e says "Affection"
@@ -6795,7 +7023,7 @@ func (msgs Messages) Ui10ab1caee38e() string {
 // UiAcd37b4c796c says "Subagent"
 // in the language the app shows.
 func UiAcd37b4c796c() string {
-	return i18n.Say(func(l string) string { return In(l).UiAcd37b4c796c() })
+	return Catalog.Say("ui_acd37b4c796c", nil)
 }
 
 // UiAcd37b4c796c says "Subagent"
@@ -6807,7 +7035,7 @@ func (msgs Messages) UiAcd37b4c796c() string {
 // UiD6d85379ea97 says "Subagent Report "
 // in the language the app shows.
 func UiD6d85379ea97() string {
-	return i18n.Say(func(l string) string { return In(l).UiD6d85379ea97() })
+	return Catalog.Say("ui_d6d85379ea97", nil)
 }
 
 // UiD6d85379ea97 says "Subagent Report "
@@ -6819,7 +7047,7 @@ func (msgs Messages) UiD6d85379ea97() string {
 // UiA8dffc38ca3c says "Subagent operation record"
 // in the language the app shows.
 func UiA8dffc38ca3c() string {
-	return i18n.Say(func(l string) string { return In(l).UiA8dffc38ca3c() })
+	return Catalog.Say("ui_a8dffc38ca3c", nil)
 }
 
 // UiA8dffc38ca3c says "Subagent operation record"
@@ -6831,7 +7059,7 @@ func (msgs Messages) UiA8dffc38ca3c() string {
 // Ui6d46656998bf says "Subagent Blackboard "
 // in the language the app shows.
 func Ui6d46656998bf() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6d46656998bf() })
+	return Catalog.Say("ui_6d46656998bf", nil)
 }
 
 // Ui6d46656998bf says "Subagent Blackboard "
@@ -6843,7 +7071,7 @@ func (msgs Messages) Ui6d46656998bf() string {
 // UiAcbc99c6e589 says "Subagent Blackboard Record "
 // in the language the app shows.
 func UiAcbc99c6e589() string {
-	return i18n.Say(func(l string) string { return In(l).UiAcbc99c6e589() })
+	return Catalog.Say("ui_acbc99c6e589", nil)
 }
 
 // UiAcbc99c6e589 says "Subagent Blackboard Record "
@@ -6855,7 +7083,7 @@ func (msgs Messages) UiAcbc99c6e589() string {
 // Ui0ab204deaedd says "Number of subdirectories"
 // in the language the app shows.
 func Ui0ab204deaedd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0ab204deaedd() })
+	return Catalog.Say("ui_0ab204deaedd", nil)
 }
 
 // Ui0ab204deaedd says "Number of subdirectories"
@@ -6867,7 +7095,7 @@ func (msgs Messages) Ui0ab204deaedd() string {
 // UiBd6d16331375 says "Storage and permissions"
 // in the language the app shows.
 func UiBd6d16331375() string {
-	return i18n.Say(func(l string) string { return In(l).UiBd6d16331375() })
+	return Catalog.Say("ui_bd6d16331375", nil)
 }
 
 // UiBd6d16331375 says "Storage and permissions"
@@ -6879,7 +7107,7 @@ func (msgs Messages) UiBd6d16331375() string {
 // Ui1cefd09ae5dd says "The storage content is empty"
 // in the language the app shows.
 func Ui1cefd09ae5dd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1cefd09ae5dd() })
+	return Catalog.Say("ui_1cefd09ae5dd", nil)
 }
 
 // Ui1cefd09ae5dd says "The storage content is empty"
@@ -6891,7 +7119,7 @@ func (msgs Messages) Ui1cefd09ae5dd() string {
 // UiE674a968010d says "The stored content must be legal JSON"
 // in the language the app shows.
 func UiE674a968010d() string {
-	return i18n.Say(func(l string) string { return In(l).UiE674a968010d() })
+	return Catalog.Say("ui_e674a968010d", nil)
 }
 
 // UiE674a968010d says "The stored content must be legal JSON"
@@ -6903,7 +7131,7 @@ func (msgs Messages) UiE674a968010d() string {
 // UiD35aee962001 says "There are unsaved file modifications"
 // in the language the app shows.
 func UiD35aee962001() string {
-	return i18n.Say(func(l string) string { return In(l).UiD35aee962001() })
+	return Catalog.Say("ui_d35aee962001", nil)
 }
 
 // UiD35aee962001 says "There are unsaved file modifications"
@@ -6915,7 +7143,7 @@ func (msgs Messages) UiD35aee962001() string {
 // Ui25f84ce21775 says "Safety boundaries"
 // in the language the app shows.
 func Ui25f84ce21775() string {
-	return i18n.Say(func(l string) string { return In(l).Ui25f84ce21775() })
+	return Catalog.Say("ui_25f84ce21775", nil)
 }
 
 // Ui25f84ce21775 says "Safety boundaries"
@@ -6927,7 +7155,7 @@ func (msgs Messages) Ui25f84ce21775() string {
 // Ui9288a7e1ee7f says "The security fence has blocked: command does not allow direct execution of file deletion commands.\nCause: Shell delet…"
 // in the language the app shows.
 func Ui9288a7e1ee7f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9288a7e1ee7f() })
+	return Catalog.Say("ui_9288a7e1ee7f", nil)
 }
 
 // Ui9288a7e1ee7f says "The security fence has blocked: command does not allow direct execution of file deletion commands.\nCause: Shell delet…"
@@ -6939,7 +7167,7 @@ func (msgs Messages) Ui9288a7e1ee7f() string {
 // Ui8849e8080987 says "Safety Fence Mechanism"
 // in the language the app shows.
 func Ui8849e8080987() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8849e8080987() })
+	return Catalog.Say("ui_8849e8080987", nil)
 }
 
 // Ui8849e8080987 says "Safety Fence Mechanism"
@@ -6951,7 +7179,7 @@ func (msgs Messages) Ui8849e8080987() string {
 // Ui1890b99a0107 says "Installed in "
 // in the language the app shows.
 func Ui1890b99a0107() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1890b99a0107() })
+	return Catalog.Say("ui_1890b99a0107", nil)
 }
 
 // Ui1890b99a0107 says "Installed in "
@@ -6963,7 +7191,7 @@ func (msgs Messages) Ui1890b99a0107() string {
 // Ui2abe98ca862e says "Save sessions, drafts and settings before installation. Exit after installation, please reopen Ally."
 // in the language the app shows.
 func Ui2abe98ca862e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2abe98ca862e() })
+	return Catalog.Say("ui_2abe98ca862e", nil)
 }
 
 // Ui2abe98ca862e says "Save sessions, drafts and settings before installation. Exit after installation, please reopen Ally."
@@ -6975,7 +7203,7 @@ func (msgs Messages) Ui2abe98ca862e() string {
 // UiE3a6c233072d says "Save sessions, drafts and settings before installation, and automatically reopen Ally after completion."
 // in the language the app shows.
 func UiE3a6c233072d() string {
-	return i18n.Say(func(l string) string { return In(l).UiE3a6c233072d() })
+	return Catalog.Say("ui_e3a6c233072d", nil)
 }
 
 // UiE3a6c233072d says "Save sessions, drafts and settings before installation, and automatically reopen Ally after completion."
@@ -6987,7 +7215,7 @@ func (msgs Messages) UiE3a6c233072d() string {
 // UiB5e59ee02aad says "Install updates and exit"
 // in the language the app shows.
 func UiB5e59ee02aad() string {
-	return i18n.Say(func(l string) string { return In(l).UiB5e59ee02aad() })
+	return Catalog.Say("ui_b5e59ee02aad", nil)
 }
 
 // UiB5e59ee02aad says "Install updates and exit"
@@ -6999,7 +7227,7 @@ func (msgs Messages) UiB5e59ee02aad() string {
 // UiCdce6ef1d896 says "Full path"
 // in the language the app shows.
 func UiCdce6ef1d896() string {
-	return i18n.Say(func(l string) string { return In(l).UiCdce6ef1d896() })
+	return Catalog.Say("ui_cdce6ef1d896", nil)
 }
 
 // UiCdce6ef1d896 says "Full path"
@@ -7011,7 +7239,7 @@ func (msgs Messages) UiCdce6ef1d896() string {
 // Ui3c39e9bde120 says "Scheduled tasks"
 // in the language the app shows.
 func Ui3c39e9bde120() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3c39e9bde120() })
+	return Catalog.Say("ui_3c39e9bde120", nil)
 }
 
 // Ui3c39e9bde120 says "Scheduled tasks"
@@ -7023,7 +7251,7 @@ func (msgs Messages) Ui3c39e9bde120() string {
 // UiC3b8971aa7ad says "Scheduled tasks (%[1]d/%[2]d)"
 // in the language the app shows.
 func UiC3b8971aa7ad() string {
-	return i18n.Say(func(l string) string { return In(l).UiC3b8971aa7ad() })
+	return Catalog.Say("ui_c3b8971aa7ad", nil)
 }
 
 // UiC3b8971aa7ad says "Scheduled tasks (%[1]d/%[2]d)"
@@ -7035,7 +7263,7 @@ func (msgs Messages) UiC3b8971aa7ad() string {
 // UiD012d9f078e2 says "Scheduled task · Running %[1]d"
 // in the language the app shows.
 func UiD012d9f078e2() string {
-	return i18n.Say(func(l string) string { return In(l).UiD012d9f078e2() })
+	return Catalog.Say("ui_d012d9f078e2", nil)
 }
 
 // UiD012d9f078e2 says "Scheduled task · Running %[1]d"
@@ -7047,7 +7275,7 @@ func (msgs Messages) UiD012d9f078e2() string {
 // UiF3a1e8fda4bb says "Scheduled tasks"
 // in the language the app shows.
 func UiF3a1e8fda4bb() string {
-	return i18n.Say(func(l string) string { return In(l).UiF3a1e8fda4bb() })
+	return Catalog.Say("ui_f3a1e8fda4bb", nil)
 }
 
 // UiF3a1e8fda4bb says "Scheduled tasks"
@@ -7059,7 +7287,7 @@ func (msgs Messages) UiF3a1e8fda4bb() string {
 // UiE44efb44eea8 says "Real-time microphone test currently only supports Windows desktop version"
 // in the language the app shows.
 func UiE44efb44eea8() string {
-	return i18n.Say(func(l string) string { return In(l).UiE44efb44eea8() })
+	return Catalog.Say("ui_e44efb44eea8", nil)
 }
 
 // UiE44efb44eea8 says "Real-time microphone test currently only supports Windows desktop version"
@@ -7071,7 +7299,7 @@ func (msgs Messages) UiE44efb44eea8() string {
 // Ui65e1ab9c62c3 says "Pet size"
 // in the language the app shows.
 func Ui65e1ab9c62c3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui65e1ab9c62c3() })
+	return Catalog.Say("ui_65e1ab9c62c3", nil)
 }
 
 // Ui65e1ab9c62c3 says "Pet size"
@@ -7083,7 +7311,7 @@ func (msgs Messages) Ui65e1ab9c62c3() string {
 // Ui2a12d27fd49e says "Pet settings"
 // in the language the app shows.
 func Ui2a12d27fd49e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2a12d27fd49e() })
+	return Catalog.Say("ui_2a12d27fd49e", nil)
 }
 
 // Ui2a12d27fd49e says "Pet settings"
@@ -7095,7 +7323,7 @@ func (msgs Messages) Ui2a12d27fd49e() string {
 // Ui580db6452684 says "Review current changes"
 // in the language the app shows.
 func Ui580db6452684() string {
-	return i18n.Say(func(l string) string { return In(l).Ui580db6452684() })
+	return Catalog.Say("ui_580db6452684", nil)
 }
 
 // Ui580db6452684 says "Review current changes"
@@ -7107,7 +7335,7 @@ func (msgs Messages) Ui580db6452684() string {
 // Ui3b730da0ad1a says "Width"
 // in the language the app shows.
 func Ui3b730da0ad1a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3b730da0ad1a() })
+	return Catalog.Say("ui_3b730da0ad1a", nil)
 }
 
 // Ui3b730da0ad1a says "Width"
@@ -7119,7 +7347,7 @@ func (msgs Messages) Ui3b730da0ad1a() string {
 // UiA621ab606db2 says "Password"
 // in the language the app shows.
 func UiA621ab606db2() string {
-	return i18n.Say(func(l string) string { return In(l).UiA621ab606db2() })
+	return Catalog.Say("ui_a621ab606db2", nil)
 }
 
 // UiA621ab606db2 says "Password"
@@ -7131,7 +7359,7 @@ func (msgs Messages) UiA621ab606db2() string {
 // UiE61c4661a76b says "Key and credential locations are prohibited from being read."
 // in the language the app shows.
 func UiE61c4661a76b() string {
-	return i18n.Say(func(l string) string { return In(l).UiE61c4661a76b() })
+	return Catalog.Say("ui_e61c4661a76b", nil)
 }
 
 // UiE61c4661a76b says "Key and credential locations are prohibited from being read."
@@ -7143,7 +7371,7 @@ func (msgs Messages) UiE61c4661a76b() string {
 // UiEbf3f4b2b636 says "Execute go vet on the affected package without downloading dependencies."
 // in the language the app shows.
 func UiEbf3f4b2b636() string {
-	return i18n.Say(func(l string) string { return In(l).UiEbf3f4b2b636() })
+	return Catalog.Say("ui_ebf3f4b2b636", nil)
 }
 
 // UiEbf3f4b2b636 says "Execute go vet on the affected package without downloading dependencies."
@@ -7155,7 +7383,7 @@ func (msgs Messages) UiEbf3f4b2b636() string {
 // Ui124de79194c6 says "Perform syntax check (py_compile) on modified .py."
 // in the language the app shows.
 func Ui124de79194c6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui124de79194c6() })
+	return Catalog.Say("ui_124de79194c6", nil)
 }
 
 // Ui124de79194c6 says "Perform syntax check (py_compile) on modified .py."
@@ -7167,7 +7395,7 @@ func (msgs Messages) Ui124de79194c6() string {
 // UiB0532f4645c3 says "The conversation has changed, please reselect the question you want to delete."
 // in the language the app shows.
 func UiB0532f4645c3() string {
-	return i18n.Say(func(l string) string { return In(l).UiB0532f4645c3() })
+	return Catalog.Say("ui_b0532f4645c3", nil)
 }
 
 // UiB0532f4645c3 says "The conversation has changed, please reselect the question you want to delete."
@@ -7179,7 +7407,7 @@ func (msgs Messages) UiB0532f4645c3() string {
 // Ui49c8ef0f683e says "Conversation search"
 // in the language the app shows.
 func Ui49c8ef0f683e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui49c8ef0f683e() })
+	return Catalog.Say("ui_49c8ef0f683e", nil)
 }
 
 // Ui49c8ef0f683e says "Conversation search"
@@ -7191,7 +7419,7 @@ func (msgs Messages) Ui49c8ef0f683e() string {
 // UiEb399b119559 says "Chat models"
 // in the language the app shows.
 func UiEb399b119559() string {
-	return i18n.Say(func(l string) string { return In(l).UiEb399b119559() })
+	return Catalog.Say("ui_eb399b119559", nil)
 }
 
 // UiEb399b119559 says "Chat models"
@@ -7203,7 +7431,7 @@ func (msgs Messages) UiEb399b119559() string {
 // Ui3bfd658b3bc9 says "Chat background"
 // in the language the app shows.
 func Ui3bfd658b3bc9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3bfd658b3bc9() })
+	return Catalog.Say("ui_3bfd658b3bc9", nil)
 }
 
 // Ui3bfd658b3bc9 says "Chat background"
@@ -7215,7 +7443,7 @@ func (msgs Messages) Ui3bfd658b3bc9() string {
 // Ui379424cf7e1b says "Chat behavior"
 // in the language the app shows.
 func Ui379424cf7e1b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui379424cf7e1b() })
+	return Catalog.Say("ui_379424cf7e1b", nil)
 }
 
 // Ui379424cf7e1b says "Chat behavior"
@@ -7227,7 +7455,7 @@ func (msgs Messages) Ui379424cf7e1b() string {
 // Ui576d81bb0631 says "Import"
 // in the language the app shows.
 func Ui576d81bb0631() string {
-	return i18n.Say(func(l string) string { return In(l).Ui576d81bb0631() })
+	return Catalog.Say("ui_576d81bb0631", nil)
 }
 
 // Ui576d81bb0631 says "Import"
@@ -7239,7 +7467,7 @@ func (msgs Messages) Ui576d81bb0631() string {
 // UiCa7ad76ed3c1 says "Import MCP configuration"
 // in the language the app shows.
 func UiCa7ad76ed3c1() string {
-	return i18n.Say(func(l string) string { return In(l).UiCa7ad76ed3c1() })
+	return Catalog.Say("ui_ca7ad76ed3c1", nil)
 }
 
 // UiCa7ad76ed3c1 says "Import MCP configuration"
@@ -7251,7 +7479,7 @@ func (msgs Messages) UiCa7ad76ed3c1() string {
 // UiFa526f31a9d0 says "Import SSH configuration"
 // in the language the app shows.
 func UiFa526f31a9d0() string {
-	return i18n.Say(func(l string) string { return In(l).UiFa526f31a9d0() })
+	return Catalog.Say("ui_fa526f31a9d0", nil)
 }
 
 // UiFa526f31a9d0 says "Import SSH configuration"
@@ -7263,7 +7491,7 @@ func (msgs Messages) UiFa526f31a9d0() string {
 // Ui59ae212557a2 says "Import image model"
 // in the language the app shows.
 func Ui59ae212557a2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui59ae212557a2() })
+	return Catalog.Say("ui_59ae212557a2", nil)
 }
 
 // Ui59ae212557a2 says "Import image model"
@@ -7275,7 +7503,7 @@ func (msgs Messages) Ui59ae212557a2() string {
 // UiC8fffaacec7c says "Import completed: %[1]d added, %[2]d updated"
 // in the language the app shows.
 func UiC8fffaacec7c() string {
-	return i18n.Say(func(l string) string { return In(l).UiC8fffaacec7c() })
+	return Catalog.Say("ui_c8fffaacec7c", nil)
 }
 
 // UiC8fffaacec7c says "Import completed: %[1]d added, %[2]d updated"
@@ -7287,7 +7515,7 @@ func (msgs Messages) UiC8fffaacec7c() string {
 // Ui5eed6bd000cd says "Import completed: Added %[1]d, updated %[2]d"
 // in the language the app shows.
 func Ui5eed6bd000cd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5eed6bd000cd() })
+	return Catalog.Say("ui_5eed6bd000cd", nil)
 }
 
 // Ui5eed6bd000cd says "Import completed: Added %[1]d, updated %[2]d"
@@ -7299,7 +7527,7 @@ func (msgs Messages) Ui5eed6bd000cd() string {
 // UiFcabeb55a024 says "Import model configuration"
 // in the language the app shows.
 func UiFcabeb55a024() string {
-	return i18n.Say(func(l string) string { return In(l).UiFcabeb55a024() })
+	return Catalog.Say("ui_fcabeb55a024", nil)
 }
 
 // UiFcabeb55a024 says "Import model configuration"
@@ -7311,7 +7539,7 @@ func (msgs Messages) UiFcabeb55a024() string {
 // Ui6284fc65a03e says "Import speech model configuration"
 // in the language the app shows.
 func Ui6284fc65a03e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6284fc65a03e() })
+	return Catalog.Say("ui_6284fc65a03e", nil)
 }
 
 // Ui6284fc65a03e says "Import speech model configuration"
@@ -7323,7 +7551,7 @@ func (msgs Messages) Ui6284fc65a03e() string {
 // Ui76420433f22d says "Export"
 // in the language the app shows.
 func Ui76420433f22d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui76420433f22d() })
+	return Catalog.Say("ui_76420433f22d", nil)
 }
 
 // Ui76420433f22d says "Export"
@@ -7335,7 +7563,7 @@ func (msgs Messages) Ui76420433f22d() string {
 // Ui3b8e1b29f9ca says "Export Go heap and allocation call stack, coroutine and memory data before and after recycling; garbage collection wi…"
 // in the language the app shows.
 func Ui3b8e1b29f9ca() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3b8e1b29f9ca() })
+	return Catalog.Say("ui_3b8e1b29f9ca", nil)
 }
 
 // Ui3b8e1b29f9ca says "Export Go heap and allocation call stack, coroutine and memory data before and after recycling; garbage collection wi…"
@@ -7347,7 +7575,7 @@ func (msgs Messages) Ui3b8e1b29f9ca() string {
 // UiAa02b7597403 says "Export HTML"
 // in the language the app shows.
 func UiAa02b7597403() string {
-	return i18n.Say(func(l string) string { return In(l).UiAa02b7597403() })
+	return Catalog.Say("ui_aa02b7597403", nil)
 }
 
 // UiAa02b7597403 says "Export HTML"
@@ -7359,7 +7587,7 @@ func (msgs Messages) UiAa02b7597403() string {
 // Ui5a61f98bac78 says "Export SVG"
 // in the language the app shows.
 func Ui5a61f98bac78() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5a61f98bac78() })
+	return Catalog.Say("ui_5a61f98bac78", nil)
 }
 
 // Ui5a61f98bac78 says "Export SVG"
@@ -7371,7 +7599,7 @@ func (msgs Messages) Ui5a61f98bac78() string {
 // Ui2fd39ace06ea says "Export session"
 // in the language the app shows.
 func Ui2fd39ace06ea() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2fd39ace06ea() })
+	return Catalog.Say("ui_2fd39ace06ea", nil)
 }
 
 // Ui2fd39ace06ea says "Export session"
@@ -7383,7 +7611,7 @@ func (msgs Messages) Ui2fd39ace06ea() string {
 // Ui2b8e9367118a says "Export memory diagnostics"
 // in the language the app shows.
 func Ui2b8e9367118a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2b8e9367118a() })
+	return Catalog.Say("ui_2b8e9367118a", nil)
 }
 
 // Ui2b8e9367118a says "Export memory diagnostics"
@@ -7395,7 +7623,7 @@ func (msgs Messages) Ui2b8e9367118a() string {
 // UiFf97c1c19140 says "Export answers"
 // in the language the app shows.
 func UiFf97c1c19140() string {
-	return i18n.Say(func(l string) string { return In(l).UiFf97c1c19140() })
+	return Catalog.Say("ui_ff97c1c19140", nil)
 }
 
 // UiFf97c1c19140 says "Export answers"
@@ -7407,7 +7635,7 @@ func (msgs Messages) UiFf97c1c19140() string {
 // Ui842f50c7f80e says "Export context"
 // in the language the app shows.
 func Ui842f50c7f80e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui842f50c7f80e() })
+	return Catalog.Say("ui_842f50c7f80e", nil)
 }
 
 // Ui842f50c7f80e says "Export context"
@@ -7419,7 +7647,7 @@ func (msgs Messages) Ui842f50c7f80e() string {
 // Ui5881ee222d81 says "Export image model"
 // in the language the app shows.
 func Ui5881ee222d81() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5881ee222d81() })
+	return Catalog.Say("ui_5881ee222d81", nil)
 }
 
 // Ui5881ee222d81 says "Export image model"
@@ -7431,7 +7659,7 @@ func (msgs Messages) Ui5881ee222d81() string {
 // Ui649256d26f02 says "Export plug-in package"
 // in the language the app shows.
 func Ui649256d26f02() string {
-	return i18n.Say(func(l string) string { return In(l).Ui649256d26f02() })
+	return Catalog.Say("ui_649256d26f02", nil)
 }
 
 // Ui649256d26f02 says "Export plug-in package"
@@ -7443,7 +7671,7 @@ func (msgs Messages) Ui649256d26f02() string {
 // Ui5fc9b86fafc1 says "Export file"
 // in the language the app shows.
 func Ui5fc9b86fafc1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5fc9b86fafc1() })
+	return Catalog.Say("ui_5fc9b86fafc1", nil)
 }
 
 // Ui5fc9b86fafc1 says "Export file"
@@ -7455,7 +7683,7 @@ func (msgs Messages) Ui5fc9b86fafc1() string {
 // UiSshExport says "Export SSH configuration"
 // in the language the app shows.
 func UiSshExport() string {
-	return i18n.Say(func(l string) string { return In(l).UiSshExport() })
+	return Catalog.Say("ui_ssh_export", nil)
 }
 
 // UiSshExport says "Export SSH configuration"
@@ -7467,7 +7695,7 @@ func (msgs Messages) UiSshExport() string {
 // UiSshExportAllGroups says "All groups"
 // in the language the app shows.
 func UiSshExportAllGroups() string {
-	return i18n.Say(func(l string) string { return In(l).UiSshExportAllGroups() })
+	return Catalog.Say("ui_ssh_export_all_groups", nil)
 }
 
 // UiSshExportAllGroups says "All groups"
@@ -7479,7 +7707,7 @@ func (msgs Messages) UiSshExportAllGroups() string {
 // Ui7cd5bf8403d1 says "The exported file contains clear text of credentials such as passwords, please keep them properly."
 // in the language the app shows.
 func Ui7cd5bf8403d1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7cd5bf8403d1() })
+	return Catalog.Say("ui_7cd5bf8403d1", nil)
 }
 
 // Ui7cd5bf8403d1 says "The exported file contains clear text of credentials such as passwords, please keep them properly."
@@ -7491,7 +7719,7 @@ func (msgs Messages) Ui7cd5bf8403d1() string {
 // Ui1ec303566b03 says "There is no available speech model in the exported file"
 // in the language the app shows.
 func Ui1ec303566b03() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1ec303566b03() })
+	return Catalog.Say("ui_1ec303566b03", nil)
 }
 
 // Ui1ec303566b03 says "There is no available speech model in the exported file"
@@ -7503,7 +7731,7 @@ func (msgs Messages) Ui1ec303566b03() string {
 // Ui173e89db9492 says "Export (only package body)"
 // in the language the app shows.
 func Ui173e89db9492() string {
-	return i18n.Say(func(l string) string { return In(l).Ui173e89db9492() })
+	return Catalog.Say("ui_173e89db9492", nil)
 }
 
 // Ui173e89db9492 says "Export (only package body)"
@@ -7515,7 +7743,7 @@ func (msgs Messages) Ui173e89db9492() string {
 // Ui8dbbf1fb5d0a says "Export (including plug-in data)"
 // in the language the app shows.
 func Ui8dbbf1fb5d0a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8dbbf1fb5d0a() })
+	return Catalog.Say("ui_8dbbf1fb5d0a", nil)
 }
 
 // Ui8dbbf1fb5d0a says "Export (including plug-in data)"
@@ -7527,7 +7755,7 @@ func (msgs Messages) Ui8dbbf1fb5d0a() string {
 // Ui75527e5b5cba says "General"
 // in the language the app shows.
 func Ui75527e5b5cba() string {
-	return i18n.Say(func(l string) string { return In(l).Ui75527e5b5cba() })
+	return Catalog.Say("ui_75527e5b5cba", nil)
 }
 
 // Ui75527e5b5cba says "General"
@@ -7539,7 +7767,7 @@ func (msgs Messages) Ui75527e5b5cba() string {
 // UiBf3377f5c00b says "This question and all subsequent conversations will be deleted, and the model context will be cleared simultaneously.…"
 // in the language the app shows.
 func UiBf3377f5c00b() string {
-	return i18n.Say(func(l string) string { return In(l).UiBf3377f5c00b() })
+	return Catalog.Say("ui_bf3377f5c00b", nil)
 }
 
 // UiBf3377f5c00b says "This question and all subsequent conversations will be deleted, and the model context will be cleared simultaneously.…"
@@ -7551,7 +7779,7 @@ func (msgs Messages) UiBf3377f5c00b() string {
 // Ui6a7339bb7597 says "Small"
 // in the language the app shows.
 func Ui6a7339bb7597() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6a7339bb7597() })
+	return Catalog.Say("ui_6a7339bb7597", nil)
 }
 
 // Ui6a7339bb7597 says "Small"
@@ -7563,7 +7791,7 @@ func (msgs Messages) Ui6a7339bb7597() string {
 // Ui9f3485ffd634 says "Small robot"
 // in the language the app shows.
 func Ui9f3485ffd634() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9f3485ffd634() })
+	return Catalog.Say("ui_9f3485ffd634", nil)
 }
 
 // Ui9f3485ffd634 says "Small robot"
@@ -7575,7 +7803,7 @@ func (msgs Messages) Ui9f3485ffd634() string {
 // Ui9b50cb5e0e4b says "No additional workspace has been added yet"
 // in the language the app shows.
 func Ui9b50cb5e0e4b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9b50cb5e0e4b() })
+	return Catalog.Say("ui_9b50cb5e0e4b", nil)
 }
 
 // Ui9b50cb5e0e4b says "No additional workspace has been added yet"
@@ -7587,7 +7815,7 @@ func (msgs Messages) Ui9b50cb5e0e4b() string {
 // UiE99e681c16a1 says "No workspace selected yet"
 // in the language the app shows.
 func UiE99e681c16a1() string {
-	return i18n.Say(func(l string) string { return In(l).UiE99e681c16a1() })
+	return Catalog.Say("ui_e99e681c16a1", nil)
 }
 
 // UiE99e681c16a1 says "No workspace selected yet"
@@ -7599,7 +7827,7 @@ func (msgs Messages) UiE99e681c16a1() string {
 // Ui99f14460d71a says "No available image model has been configured yet. Please go to \"Model → Image Model\" to add and enable it."
 // in the language the app shows.
 func Ui99f14460d71a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui99f14460d71a() })
+	return Catalog.Say("ui_99f14460d71a", nil)
 }
 
 // Ui99f14460d71a says "No available image model has been configured yet. Please go to \"Model → Image Model\" to add and enable it."
@@ -7611,7 +7839,7 @@ func (msgs Messages) Ui99f14460d71a() string {
 // Ui5b470f6792fc says "No image model configured"
 // in the language the app shows.
 func Ui5b470f6792fc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5b470f6792fc() })
+	return Catalog.Say("ui_5b470f6792fc", nil)
 }
 
 // Ui5b470f6792fc says "No image model configured"
@@ -7623,7 +7851,7 @@ func (msgs Messages) Ui5b470f6792fc() string {
 // UiFef29c719b15 says "The voice model has not been configured yet"
 // in the language the app shows.
 func UiFef29c719b15() string {
-	return i18n.Say(func(l string) string { return In(l).UiFef29c719b15() })
+	return Catalog.Say("ui_fef29c719b15", nil)
 }
 
 // UiFef29c719b15 says "The voice model has not been configured yet"
@@ -7635,7 +7863,7 @@ func (msgs Messages) UiFef29c719b15() string {
 // Ui0b0b0bd83309 says "Expand the sidebar (display menu name)"
 // in the language the app shows.
 func Ui0b0b0bd83309() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0b0b0bd83309() })
+	return Catalog.Say("ui_0b0b0bd83309", nil)
 }
 
 // Ui0b0b0bd83309 says "Expand the sidebar (display menu name)"
@@ -7647,7 +7875,7 @@ func (msgs Messages) Ui0b0b0bd83309() string {
 // UiB0bb03a8b403 says "Expand the complete question (%[1]d lines, %[2]d words)"
 // in the language the app shows.
 func UiB0bb03a8b403() string {
-	return i18n.Say(func(l string) string { return In(l).UiB0bb03a8b403() })
+	return Catalog.Say("ui_b0bb03a8b403", nil)
 }
 
 // UiB0bb03a8b403 says "Expand the complete question (%[1]d lines, %[2]d words)"
@@ -7659,7 +7887,7 @@ func (msgs Messages) UiB0bb03a8b403() string {
 // UiAfe499d8c716 says "Expand command"
 // in the language the app shows.
 func UiAfe499d8c716() string {
-	return i18n.Say(func(l string) string { return In(l).UiAfe499d8c716() })
+	return Catalog.Say("ui_afe499d8c716", nil)
 }
 
 // UiAfe499d8c716 says "Expand command"
@@ -7671,7 +7899,7 @@ func (msgs Messages) UiAfe499d8c716() string {
 // Ui22baf5d89ca4 says "Expand options"
 // in the language the app shows.
 func Ui22baf5d89ca4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui22baf5d89ca4() })
+	return Catalog.Say("ui_22baf5d89ca4", nil)
 }
 
 // Ui22baf5d89ca4 says "Expand options"
@@ -7683,7 +7911,7 @@ func (msgs Messages) Ui22baf5d89ca4() string {
 // Ui86de52d17820 says "Properties"
 // in the language the app shows.
 func Ui86de52d17820() string {
-	return i18n.Say(func(l string) string { return In(l).Ui86de52d17820() })
+	return Catalog.Say("ui_86de52d17820", nil)
 }
 
 // Ui86de52d17820 says "Properties"
@@ -7695,7 +7923,7 @@ func (msgs Messages) Ui86de52d17820() string {
 // Ui37979829426b says "Workspace"
 // in the language the app shows.
 func Ui37979829426b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui37979829426b() })
+	return Catalog.Say("ui_37979829426b", nil)
 }
 
 // Ui37979829426b says "Workspace"
@@ -7707,7 +7935,7 @@ func (msgs Messages) Ui37979829426b() string {
 // Ui48d1a50af2d7 says "Workspace = main workspace + session additional workspace."
 // in the language the app shows.
 func Ui48d1a50af2d7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui48d1a50af2d7() })
+	return Catalog.Say("ui_48d1a50af2d7", nil)
 }
 
 // Ui48d1a50af2d7 says "Workspace = main workspace + session additional workspace."
@@ -7719,7 +7947,7 @@ func (msgs Messages) Ui48d1a50af2d7() string {
 // Ui8bf91ca621d0 says "Workspace · "
 // in the language the app shows.
 func Ui8bf91ca621d0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8bf91ca621d0() })
+	return Catalog.Say("ui_8bf91ca621d0", nil)
 }
 
 // Ui8bf91ca621d0 says "Workspace · "
@@ -7731,7 +7959,7 @@ func (msgs Messages) Ui8bf91ca621d0() string {
 // Ui9d9f2e63c575 says "Workspace · This month"
 // in the language the app shows.
 func Ui9d9f2e63c575() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9d9f2e63c575() })
+	return Catalog.Say("ui_9d9f2e63c575", nil)
 }
 
 // Ui9d9f2e63c575 says "Workspace · This month"
@@ -7743,7 +7971,7 @@ func (msgs Messages) Ui9d9f2e63c575() string {
 // Ui065ec4195ba2 says "Workspace · Last 7 days"
 // in the language the app shows.
 func Ui065ec4195ba2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui065ec4195ba2() })
+	return Catalog.Say("ui_065ec4195ba2", nil)
 }
 
 // Ui065ec4195ba2 says "Workspace · Last 7 days"
@@ -7755,7 +7983,7 @@ func (msgs Messages) Ui065ec4195ba2() string {
 // UiB6df4952d6c5 says "Workspace"
 // in the language the app shows.
 func UiB6df4952d6c5() string {
-	return i18n.Say(func(l string) string { return In(l).UiB6df4952d6c5() })
+	return Catalog.Say("ui_b6df4952d6c5", nil)
 }
 
 // UiB6df4952d6c5 says "Workspace"
@@ -7767,7 +7995,7 @@ func (msgs Messages) UiB6df4952d6c5() string {
 // Ui9347458e6e0f says "Workspace information"
 // in the language the app shows.
 func Ui9347458e6e0f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9347458e6e0f() })
+	return Catalog.Say("ui_9347458e6e0f", nil)
 }
 
 // Ui9347458e6e0f says "Workspace information"
@@ -7779,7 +8007,7 @@ func (msgs Messages) Ui9347458e6e0f() string {
 // Ui368004ec8666 says "Workspace History Menu"
 // in the language the app shows.
 func Ui368004ec8666() string {
-	return i18n.Say(func(l string) string { return In(l).Ui368004ec8666() })
+	return Catalog.Say("ui_368004ec8666", nil)
 }
 
 // Ui368004ec8666 says "Workspace History Menu"
@@ -7791,7 +8019,7 @@ func (msgs Messages) Ui368004ec8666() string {
 // Ui0d6403411056 says "Workspace file list"
 // in the language the app shows.
 func Ui0d6403411056() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0d6403411056() })
+	return Catalog.Say("ui_0d6403411056", nil)
 }
 
 // Ui0d6403411056 says "Workspace file list"
@@ -7803,7 +8031,7 @@ func (msgs Messages) Ui0d6403411056() string {
 // UiF8f78da33764 says "Workspace file structure"
 // in the language the app shows.
 func UiF8f78da33764() string {
-	return i18n.Say(func(l string) string { return In(l).UiF8f78da33764() })
+	return Catalog.Say("ui_f8f78da33764", nil)
 }
 
 // UiF8f78da33764 says "Workspace file structure"
@@ -7815,7 +8043,7 @@ func (msgs Messages) UiF8f78da33764() string {
 // Ui5a40f5d3c9e7 says "Workspace tab "
 // in the language the app shows.
 func Ui5a40f5d3c9e7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5a40f5d3c9e7() })
+	return Catalog.Say("ui_5a40f5d3c9e7", nil)
 }
 
 // Ui5a40f5d3c9e7 says "Workspace tab "
@@ -7827,7 +8055,7 @@ func (msgs Messages) Ui5a40f5d3c9e7() string {
 // Ui3db7b06b5f6d says "Working directory"
 // in the language the app shows.
 func Ui3db7b06b5f6d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3db7b06b5f6d() })
+	return Catalog.Say("ui_3db7b06b5f6d", nil)
 }
 
 // Ui3db7b06b5f6d says "Working directory"
@@ -7839,7 +8067,7 @@ func (msgs Messages) Ui3db7b06b5f6d() string {
 // Ui5ca6730d4415 says "Tools"
 // in the language the app shows.
 func Ui5ca6730d4415() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5ca6730d4415() })
+	return Catalog.Say("ui_5ca6730d4415", nil)
 }
 
 // Ui5ca6730d4415 says "Tools"
@@ -7851,7 +8079,7 @@ func (msgs Messages) Ui5ca6730d4415() string {
 // UiEf7fdec835eb says "Tools %[1]d/%[2]d"
 // in the language the app shows.
 func UiEf7fdec835eb() string {
-	return i18n.Say(func(l string) string { return In(l).UiEf7fdec835eb() })
+	return Catalog.Say("ui_ef7fdec835eb", nil)
 }
 
 // UiEf7fdec835eb says "Tools %[1]d/%[2]d"
@@ -7863,7 +8091,7 @@ func (msgs Messages) UiEf7fdec835eb() string {
 // UiCc13d9ad6e35 says "Tool Grouping "
 // in the language the app shows.
 func UiCc13d9ad6e35() string {
-	return i18n.Say(func(l string) string { return In(l).UiCc13d9ad6e35() })
+	return Catalog.Say("ui_cc13d9ad6e35", nil)
 }
 
 // UiCc13d9ad6e35 says "Tool Grouping "
@@ -7875,7 +8103,7 @@ func (msgs Messages) UiCc13d9ad6e35() string {
 // Ui279fbaf25966 says "Tool Card"
 // in the language the app shows.
 func Ui279fbaf25966() string {
-	return i18n.Say(func(l string) string { return In(l).Ui279fbaf25966() })
+	return Catalog.Say("ui_279fbaf25966", nil)
 }
 
 // Ui279fbaf25966 says "Tool Card"
@@ -7887,7 +8115,7 @@ func (msgs Messages) Ui279fbaf25966() string {
 // UiA04fdd69a58f says "Tool execution concurrency"
 // in the language the app shows.
 func UiA04fdd69a58f() string {
-	return i18n.Say(func(l string) string { return In(l).UiA04fdd69a58f() })
+	return Catalog.Say("ui_a04fdd69a58f", nil)
 }
 
 // UiA04fdd69a58f says "Tool execution concurrency"
@@ -7899,7 +8127,7 @@ func (msgs Messages) UiA04fdd69a58f() string {
 // Ui388dac1d2296 says "Tool List"
 // in the language the app shows.
 func Ui388dac1d2296() string {
-	return i18n.Say(func(l string) string { return In(l).Ui388dac1d2296() })
+	return Catalog.Say("ui_388dac1d2296", nil)
 }
 
 // Ui388dac1d2296 says "Tool List"
@@ -7911,7 +8139,7 @@ func (msgs Messages) Ui388dac1d2296() string {
 // UiD7fea1743a9d says "Tool results"
 // in the language the app shows.
 func UiD7fea1743a9d() string {
-	return i18n.Say(func(l string) string { return In(l).UiD7fea1743a9d() })
+	return Catalog.Say("ui_d7fea1743a9d", nil)
 }
 
 // UiD7fea1743a9d says "Tool results"
@@ -7923,7 +8151,7 @@ func (msgs Messages) UiD7fea1743a9d() string {
 // Ui029bdee69c88 says "Tool settings have been saved and take effect in new sessions"
 // in the language the app shows.
 func Ui029bdee69c88() string {
-	return i18n.Say(func(l string) string { return In(l).Ui029bdee69c88() })
+	return Catalog.Say("ui_029bdee69c88", nil)
 }
 
 // Ui029bdee69c88 says "Tool settings have been saved and take effect in new sessions"
@@ -7935,7 +8163,7 @@ func (msgs Messages) Ui029bdee69c88() string {
 // Ui6ca06e6bb0da says "Tool details "
 // in the language the app shows.
 func Ui6ca06e6bb0da() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6ca06e6bb0da() })
+	return Catalog.Say("ui_6ca06e6bb0da", nil)
 }
 
 // Ui6ca06e6bb0da says "Tool details "
@@ -7947,7 +8175,7 @@ func (msgs Messages) Ui6ca06e6bb0da() string {
 // Ui5763740da068 says "Tool output "
 // in the language the app shows.
 func Ui5763740da068() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5763740da068() })
+	return Catalog.Say("ui_5763740da068", nil)
 }
 
 // Ui5763740da068 says "Tool output "
@@ -7959,7 +8187,7 @@ func (msgs Messages) Ui5763740da068() string {
 // UiE2e0c454e5d5 says "Left"
 // in the language the app shows.
 func UiE2e0c454e5d5() string {
-	return i18n.Say(func(l string) string { return In(l).UiE2e0c454e5d5() })
+	return Catalog.Say("ui_e2e0c454e5d5", nil)
 }
 
 // UiE2e0c454e5d5 says "Left"
@@ -7971,7 +8199,7 @@ func (msgs Messages) UiE2e0c454e5d5() string {
 // Ui3400d5a45ce1 says "Valid for both left and right"
 // in the language the app shows.
 func Ui3400d5a45ce1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3400d5a45ce1() })
+	return Catalog.Say("ui_3400d5a45ce1", nil)
 }
 
 // Ui3400d5a45ce1 says "Valid for both left and right"
@@ -7983,7 +8211,7 @@ func (msgs Messages) Ui3400d5a45ce1() string {
 // Ui7ed011efa0bb says "Downloaded "
 // in the language the app shows.
 func Ui7ed011efa0bb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7ed011efa0bb() })
+	return Catalog.Say("ui_7ed011efa0bb", nil)
 }
 
 // Ui7ed011efa0bb says "Downloaded "
@@ -7995,7 +8223,7 @@ func (msgs Messages) Ui7ed011efa0bb() string {
 // UiAbe35b98f054 says "The earliest recording has been discarded (the most queued "
 // in the language the app shows.
 func UiAbe35b98f054() string {
-	return i18n.Say(func(l string) string { return In(l).UiAbe35b98f054() })
+	return Catalog.Say("ui_abe35b98f054", nil)
 }
 
 // UiAbe35b98f054 says "The earliest recording has been discarded (the most queued "
@@ -8007,7 +8235,7 @@ func (msgs Messages) UiAbe35b98f054() string {
 // Ui88cf2dc00c34 says "Interrupted"
 // in the language the app shows.
 func Ui88cf2dc00c34() string {
-	return i18n.Say(func(l string) string { return In(l).Ui88cf2dc00c34() })
+	return Catalog.Say("ui_88cf2dc00c34", nil)
 }
 
 // Ui88cf2dc00c34 says "Interrupted"
@@ -8019,7 +8247,7 @@ func (msgs Messages) Ui88cf2dc00c34() string {
 // Ui7c10ff08be19 says "The interface address, format and model parameters of %[1]s have been filled in from the built-in directory; the API …"
 // in the language the app shows.
 func Ui7c10ff08be19() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7c10ff08be19() })
+	return Catalog.Say("ui_7c10ff08be19", nil)
 }
 
 // Ui7c10ff08be19 says "The interface address, format and model parameters of %[1]s have been filled in from the built-in directory; the API …"
@@ -8031,7 +8259,7 @@ func (msgs Messages) Ui7c10ff08be19() string {
 // UiF006455e3baf says "Stopped"
 // in the language the app shows.
 func UiF006455e3baf() string {
-	return i18n.Say(func(l string) string { return In(l).UiF006455e3baf() })
+	return Catalog.Say("ui_f006455e3baf", nil)
 }
 
 // UiF006455e3baf says "Stopped"
@@ -8043,7 +8271,7 @@ func (msgs Messages) UiF006455e3baf() string {
 // UiA8c3698b5b8c says "Deactivated"
 // in the language the app shows.
 func UiA8c3698b5b8c() string {
-	return i18n.Say(func(l string) string { return In(l).UiA8c3698b5b8c() })
+	return Catalog.Say("ui_a8c3698b5b8c", nil)
 }
 
 // UiA8c3698b5b8c says "Deactivated"
@@ -8055,7 +8283,7 @@ func (msgs Messages) UiA8c3698b5b8c() string {
 // Ui49f4ff2d9a39 says "The microphone has been switched and this recording has been discarded."
 // in the language the app shows.
 func Ui49f4ff2d9a39() string {
-	return i18n.Say(func(l string) string { return In(l).Ui49f4ff2d9a39() })
+	return Catalog.Say("ui_49f4ff2d9a39", nil)
 }
 
 // Ui49f4ff2d9a39 says "The microphone has been switched and this recording has been discarded."
@@ -8067,7 +8295,7 @@ func (msgs Messages) Ui49f4ff2d9a39() string {
 // Ui576a4a3ca211 says "Created "
 // in the language the app shows.
 func Ui576a4a3ca211() string {
-	return i18n.Say(func(l string) string { return In(l).Ui576a4a3ca211() })
+	return Catalog.Say("ui_576a4a3ca211", nil)
 }
 
 // Ui576a4a3ca211 says "Created "
@@ -8079,7 +8307,7 @@ func (msgs Messages) Ui576a4a3ca211() string {
 // Ui077a6d37719a says "Deleted"
 // in the language the app shows.
 func Ui077a6d37719a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui077a6d37719a() })
+	return Catalog.Say("ui_077a6d37719a", nil)
 }
 
 // Ui077a6d37719a says "Deleted"
@@ -8091,7 +8319,7 @@ func (msgs Messages) Ui077a6d37719a() string {
 // UiA0ab013a74de says "%[1]d conversations deleted"
 // in the language the app shows.
 func UiA0ab013a74de() string {
-	return i18n.Say(func(l string) string { return In(l).UiA0ab013a74de() })
+	return Catalog.Say("ui_a0ab013a74de", nil)
 }
 
 // UiA0ab013a74de says "%[1]d conversations deleted"
@@ -8103,7 +8331,7 @@ func (msgs Messages) UiA0ab013a74de() string {
 // UiDeeaf9a8f9fc says "%[1]d conversations deleted, %[2]d failed to delete: %[3]s"
 // in the language the app shows.
 func UiDeeaf9a8f9fc() string {
-	return i18n.Say(func(l string) string { return In(l).UiDeeaf9a8f9fc() })
+	return Catalog.Say("ui_deeaf9a8f9fc", nil)
 }
 
 // UiDeeaf9a8f9fc says "%[1]d conversations deleted, %[2]d failed to delete: %[3]s"
@@ -8115,7 +8343,7 @@ func (msgs Messages) UiDeeaf9a8f9fc() string {
 // Ui6506682359f7 says "Plug-in deleted "
 // in the language the app shows.
 func Ui6506682359f7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6506682359f7() })
+	return Catalog.Say("ui_6506682359f7", nil)
 }
 
 // Ui6506682359f7 says "Plug-in deleted "
@@ -8127,7 +8355,7 @@ func (msgs Messages) Ui6506682359f7() string {
 // UiA37778f17c5f says "Canceled"
 // in the language the app shows.
 func UiA37778f17c5f() string {
-	return i18n.Say(func(l string) string { return In(l).UiA37778f17c5f() })
+	return Catalog.Say("ui_a37778f17c5f", nil)
 }
 
 // UiA37778f17c5f says "Canceled"
@@ -8139,7 +8367,7 @@ func (msgs Messages) UiA37778f17c5f() string {
 // Ui4ffb3ce1d19c says "Enabled "
 // in the language the app shows.
 func Ui4ffb3ce1d19c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4ffb3ce1d19c() })
+	return Catalog.Say("ui_4ffb3ce1d19c", nil)
 }
 
 // Ui4ffb3ce1d19c says "Enabled "
@@ -8151,7 +8379,7 @@ func (msgs Messages) Ui4ffb3ce1d19c() string {
 // Ui8f6f8d979c98 says "Copied"
 // in the language the app shows.
 func Ui8f6f8d979c98() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8f6f8d979c98() })
+	return Catalog.Say("ui_8f6f8d979c98", nil)
 }
 
 // Ui8f6f8d979c98 says "Copied"
@@ -8163,7 +8391,7 @@ func (msgs Messages) Ui8f6f8d979c98() string {
 // UiB44afebb48fc says "%[1]d files copied, %[2]d items failed"
 // in the language the app shows.
 func UiB44afebb48fc() string {
-	return i18n.Say(func(l string) string { return In(l).UiB44afebb48fc() })
+	return Catalog.Say("ui_b44afebb48fc", nil)
 }
 
 // UiB44afebb48fc says "%[1]d files copied, %[2]d items failed"
@@ -8175,7 +8403,7 @@ func (msgs Messages) UiB44afebb48fc() string {
 // Ui4f5a6b6a0437 says "Log copied"
 // in the language the app shows.
 func Ui4f5a6b6a0437() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4f5a6b6a0437() })
+	return Catalog.Say("ui_4f5a6b6a0437", nil)
 }
 
 // Ui4f5a6b6a0437 says "Log copied"
@@ -8187,7 +8415,7 @@ func (msgs Messages) Ui4f5a6b6a0437() string {
 // Ui5f826accafb5 says "Final summary copied"
 // in the language the app shows.
 func Ui5f826accafb5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5f826accafb5() })
+	return Catalog.Say("ui_5f826accafb5", nil)
 }
 
 // Ui5f826accafb5 says "Final summary copied"
@@ -8199,7 +8427,7 @@ func (msgs Messages) Ui5f826accafb5() string {
 // UiE373be70e8a9 says "A service with the same name MCP already exists, please use another name"
 // in the language the app shows.
 func UiE373be70e8a9() string {
-	return i18n.Say(func(l string) string { return In(l).UiE373be70e8a9() })
+	return Catalog.Say("ui_e373be70e8a9", nil)
 }
 
 // UiE373be70e8a9 says "A service with the same name MCP already exists, please use another name"
@@ -8211,7 +8439,7 @@ func (msgs Messages) UiE373be70e8a9() string {
 // UiF28461bb49c8 says "Completed"
 // in the language the app shows.
 func UiF28461bb49c8() string {
-	return i18n.Say(func(l string) string { return In(l).UiF28461bb49c8() })
+	return Catalog.Say("ui_f28461bb49c8", nil)
 }
 
 // UiF28461bb49c8 says "Completed"
@@ -8223,7 +8451,7 @@ func (msgs Messages) UiF28461bb49c8() string {
 // Ui2a9010137d7b says "Imported "
 // in the language the app shows.
 func Ui2a9010137d7b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2a9010137d7b() })
+	return Catalog.Say("ui_2a9010137d7b", nil)
 }
 
 // Ui2a9010137d7b says "Imported "
@@ -8235,7 +8463,7 @@ func (msgs Messages) Ui2a9010137d7b() string {
 // UiF72a901767e9 says "Plug-in imported "
 // in the language the app shows.
 func UiF72a901767e9() string {
-	return i18n.Say(func(l string) string { return In(l).UiF72a901767e9() })
+	return Catalog.Say("ui_f72a901767e9", nil)
 }
 
 // UiF72a901767e9 says "Plug-in imported "
@@ -8247,7 +8475,7 @@ func (msgs Messages) UiF72a901767e9() string {
 // Ui3a7dfd8c9307 says "%[1]d image models have been exported"
 // in the language the app shows.
 func Ui3a7dfd8c9307() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3a7dfd8c9307() })
+	return Catalog.Say("ui_3a7dfd8c9307", nil)
 }
 
 // Ui3a7dfd8c9307 says "%[1]d image models have been exported"
@@ -8259,7 +8487,7 @@ func (msgs Messages) Ui3a7dfd8c9307() string {
 // Ui961ef8b1bc21 says "Exported to "
 // in the language the app shows.
 func Ui961ef8b1bc21() string {
-	return i18n.Say(func(l string) string { return In(l).Ui961ef8b1bc21() })
+	return Catalog.Say("ui_961ef8b1bc21", nil)
 }
 
 // Ui961ef8b1bc21 says "Exported to "
@@ -8271,7 +8499,7 @@ func (msgs Messages) Ui961ef8b1bc21() string {
 // Ui507f38175618 says "Exported:"
 // in the language the app shows.
 func Ui507f38175618() string {
-	return i18n.Say(func(l string) string { return In(l).Ui507f38175618() })
+	return Catalog.Say("ui_507f38175618", nil)
 }
 
 // Ui507f38175618 says "Exported:"
@@ -8283,7 +8511,7 @@ func (msgs Messages) Ui507f38175618() string {
 // Ui251f0bb424c1 says "Quickly compressed"
 // in the language the app shows.
 func Ui251f0bb424c1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui251f0bb424c1() })
+	return Catalog.Say("ui_251f0bb424c1", nil)
 }
 
 // Ui251f0bb424c1 says "Quickly compressed"
@@ -8295,7 +8523,7 @@ func (msgs Messages) Ui251f0bb424c1() string {
 // Ui4fb9aa6ebc50 says "Truncated"
 // in the language the app shows.
 func Ui4fb9aa6ebc50() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4fb9aa6ebc50() })
+	return Catalog.Say("ui_4fb9aa6ebc50", nil)
 }
 
 // Ui4fb9aa6ebc50 says "Truncated"
@@ -8307,7 +8535,7 @@ func (msgs Messages) Ui4fb9aa6ebc50() string {
 // Ui521e65ffc7d0 says "Authorized"
 // in the language the app shows.
 func Ui521e65ffc7d0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui521e65ffc7d0() })
+	return Catalog.Say("ui_521e65ffc7d0", nil)
 }
 
 // Ui521e65ffc7d0 says "Authorized"
@@ -8319,7 +8547,7 @@ func (msgs Messages) Ui521e65ffc7d0() string {
 // Ui71fdcbc2294a says "Authorized %[1]d station"
 // in the language the app shows.
 func Ui71fdcbc2294a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui71fdcbc2294a() })
+	return Catalog.Say("ui_71fdcbc2294a", nil)
 }
 
 // Ui71fdcbc2294a says "Authorized %[1]d station"
@@ -8331,7 +8559,7 @@ func (msgs Messages) Ui71fdcbc2294a() string {
 // Ui789b1467ed6b says "Authorized package call"
 // in the language the app shows.
 func Ui789b1467ed6b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui789b1467ed6b() })
+	return Catalog.Say("ui_789b1467ed6b", nil)
 }
 
 // Ui789b1467ed6b says "Authorized package call"
@@ -8343,7 +8571,7 @@ func (msgs Messages) Ui789b1467ed6b() string {
 // UiF31c618bf73f says "A new session has been created"
 // in the language the app shows.
 func UiF31c618bf73f() string {
-	return i18n.Say(func(l string) string { return In(l).UiF31c618bf73f() })
+	return Catalog.Say("ui_f31c618bf73f", nil)
 }
 
 // UiF31c618bf73f says "A new session has been created"
@@ -8355,7 +8583,7 @@ func (msgs Messages) UiF31c618bf73f() string {
 // UiBc310480b4ce says "is the latest version"
 // in the language the app shows.
 func UiBc310480b4ce() string {
-	return i18n.Say(func(l string) string { return In(l).UiBc310480b4ce() })
+	return Catalog.Say("ui_bc310480b4ce", nil)
 }
 
 // UiBc310480b4ce says "is the latest version"
@@ -8367,7 +8595,7 @@ func (msgs Messages) UiBc310480b4ce() string {
 // UiFd783053ae25 says "New message has been injected, continue execution..."
 // in the language the app shows.
 func UiFd783053ae25() string {
-	return i18n.Say(func(l string) string { return In(l).UiFd783053ae25() })
+	return Catalog.Say("ui_fd783053ae25", nil)
 }
 
 // UiFd783053ae25 says "New message has been injected, continue execution..."
@@ -8379,7 +8607,7 @@ func (msgs Messages) UiFd783053ae25() string {
 // Ui6d6f9dbb1e0e says "New Token has been generated"
 // in the language the app shows.
 func Ui6d6f9dbb1e0e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6d6f9dbb1e0e() })
+	return Catalog.Say("ui_6d6f9dbb1e0e", nil)
 }
 
 // Ui6d6f9dbb1e0e says "New Token has been generated"
@@ -8391,7 +8619,7 @@ func (msgs Messages) Ui6d6f9dbb1e0e() string {
 // Ui9a7e8d8fcc37 says "Already logged in, unauthorized package call"
 // in the language the app shows.
 func Ui9a7e8d8fcc37() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9a7e8d8fcc37() })
+	return Catalog.Say("ui_9a7e8d8fcc37", nil)
 }
 
 // Ui9a7e8d8fcc37 says "Already logged in, unauthorized package call"
@@ -8403,7 +8631,7 @@ func (msgs Messages) Ui9a7e8d8fcc37() string {
 // UiAe5dbf67e68c says "Already logged in; if you need to use package calling, please click \"Enable Package Calling\" and complete the authori…"
 // in the language the app shows.
 func UiAe5dbf67e68c() string {
-	return i18n.Say(func(l string) string { return In(l).UiAe5dbf67e68c() })
+	return Catalog.Say("ui_ae5dbf67e68c", nil)
 }
 
 // UiAe5dbf67e68c says "Already logged in; if you need to use package calling, please click \"Enable Package Calling\" and complete the authori…"
@@ -8415,7 +8643,7 @@ func (msgs Messages) UiAe5dbf67e68c() string {
 // UiBc5a87a757a5 says "Disabled"
 // in the language the app shows.
 func UiBc5a87a757a5() string {
-	return i18n.Say(func(l string) string { return In(l).UiBc5a87a757a5() })
+	return Catalog.Say("ui_bc5a87a757a5", nil)
 }
 
 // UiBc5a87a757a5 says "Disabled"
@@ -8427,7 +8655,7 @@ func (msgs Messages) UiBc5a87a757a5() string {
 // UiC0ecf00334db says "Disabled "
 // in the language the app shows.
 func UiC0ecf00334db() string {
-	return i18n.Say(func(l string) string { return In(l).UiC0ecf00334db() })
+	return Catalog.Say("ui_c0ecf00334db", nil)
 }
 
 // UiC0ecf00334db says "Disabled "
@@ -8439,7 +8667,7 @@ func (msgs Messages) UiC0ecf00334db() string {
 // Ui5b1bc892017d says "%[1]d files pasted"
 // in the language the app shows.
 func Ui5b1bc892017d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5b1bc892017d() })
+	return Catalog.Say("ui_5b1bc892017d", nil)
 }
 
 // Ui5b1bc892017d says "%[1]d files pasted"
@@ -8451,7 +8679,7 @@ func (msgs Messages) Ui5b1bc892017d() string {
 // Ui394846587ba7 says "%[1]d models have been obtained and can be selected in the Model drop-down list."
 // in the language the app shows.
 func Ui394846587ba7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui394846587ba7() })
+	return Catalog.Say("ui_394846587ba7", nil)
 }
 
 // Ui394846587ba7 says "%[1]d models have been obtained and can be selected in the Model drop-down list."
@@ -8463,7 +8691,7 @@ func (msgs Messages) Ui394846587ba7() string {
 // Ui05c51d992cc3 says "%[1]d voice models have been obtained; if you want to see all models, please check \"All\"."
 // in the language the app shows.
 func Ui05c51d992cc3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui05c51d992cc3() })
+	return Catalog.Say("ui_05c51d992cc3", nil)
 }
 
 // Ui05c51d992cc3 says "%[1]d voice models have been obtained; if you want to see all models, please check \"All\"."
@@ -8475,7 +8703,7 @@ func (msgs Messages) Ui05c51d992cc3() string {
 // Ui01270680bc23 says "All %[1]d models have been obtained. You can also enter the model name directly."
 // in the language the app shows.
 func Ui01270680bc23() string {
-	return i18n.Say(func(l string) string { return In(l).Ui01270680bc23() })
+	return Catalog.Say("ui_01270680bc23", nil)
 }
 
 // Ui01270680bc23 says "All %[1]d models have been obtained. You can also enter the model name directly."
@@ -8487,7 +8715,7 @@ func (msgs Messages) Ui01270680bc23() string {
 // UiE83b8ab29369 says "Compaction complete: %d older tool records were folded into their purpose and result metadata and their old reasoning…"
 // in the language the app shows.
 func UiE83b8ab29369() string {
-	return i18n.Say(func(l string) string { return In(l).UiE83b8ab29369() })
+	return Catalog.Say("ui_e83b8ab29369", nil)
 }
 
 // UiE83b8ab29369 says "Compaction complete: %d older tool records were folded into their purpose and result metadata and their old reasoning…"
@@ -8499,7 +8727,7 @@ func (msgs Messages) UiE83b8ab29369() string {
 // Ui6801eed1a16f says "Already set:"
 // in the language the app shows.
 func Ui6801eed1a16f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6801eed1a16f() })
+	return Catalog.Say("ui_6801eed1a16f", nil)
 }
 
 // Ui6801eed1a16f says "Already set:"
@@ -8511,7 +8739,7 @@ func (msgs Messages) Ui6801eed1a16f() string {
 // Ui71e95b289aad says "Skipped"
 // in the language the app shows.
 func Ui71e95b289aad() string {
-	return i18n.Say(func(l string) string { return In(l).Ui71e95b289aad() })
+	return Catalog.Say("ui_71e95b289aad", nil)
 }
 
 // Ui71e95b289aad says "Skipped"
@@ -8523,7 +8751,7 @@ func (msgs Messages) Ui71e95b289aad() string {
 // Ui742a90867679 says "Transferred to background service"
 // in the language the app shows.
 func Ui742a90867679() string {
-	return i18n.Say(func(l string) string { return In(l).Ui742a90867679() })
+	return Catalog.Say("ui_742a90867679", nil)
 }
 
 // Ui742a90867679 says "Transferred to background service"
@@ -8535,7 +8763,7 @@ func (msgs Messages) Ui742a90867679() string {
 // Ui5be0323e8adc says "Connected"
 // in the language the app shows.
 func Ui5be0323e8adc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5be0323e8adc() })
+	return Catalog.Say("ui_5be0323e8adc", nil)
 }
 
 // Ui5be0323e8adc says "Connected"
@@ -8547,7 +8775,7 @@ func (msgs Messages) Ui5be0323e8adc() string {
 // UiAb531dc11919 says "has been added and will continue to be executed this round..."
 // in the language the app shows.
 func UiAb531dc11919() string {
-	return i18n.Say(func(l string) string { return In(l).UiAb531dc11919() })
+	return Catalog.Say("ui_ab531dc11919", nil)
 }
 
 // UiAb531dc11919 says "has been added and will continue to be executed this round..."
@@ -8559,7 +8787,7 @@ func (msgs Messages) UiAb531dc11919() string {
 // Ui3b2ee82dd97c says "Selected "
 // in the language the app shows.
 func Ui3b2ee82dd97c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3b2ee82dd97c() })
+	return Catalog.Say("ui_3b2ee82dd97c", nil)
 }
 
 // Ui3b2ee82dd97c says "Selected "
@@ -8571,7 +8799,7 @@ func (msgs Messages) Ui3b2ee82dd97c() string {
 // Ui1ba1f5d1c5f7 says "The selected device is unavailable (please select another device)"
 // in the language the app shows.
 func Ui1ba1f5d1c5f7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1ba1f5d1c5f7() })
+	return Catalog.Say("ui_1ba1f5d1c5f7", nil)
 }
 
 // Ui1ba1f5d1c5f7 says "The selected device is unavailable (please select another device)"
@@ -8583,7 +8811,7 @@ func (msgs Messages) Ui1ba1f5d1c5f7() string {
 // Ui27586f180db1 says "Renamed"
 // in the language the app shows.
 func Ui27586f180db1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui27586f180db1() })
+	return Catalog.Say("ui_27586f180db1", nil)
 }
 
 // Ui27586f180db1 says "Renamed"
@@ -8595,7 +8823,7 @@ func (msgs Messages) Ui27586f180db1() string {
 // Ui67330e9d7654 says "Missed"
 // in the language the app shows.
 func Ui67330e9d7654() string {
-	return i18n.Say(func(l string) string { return In(l).Ui67330e9d7654() })
+	return Catalog.Say("ui_67330e9d7654", nil)
 }
 
 // Ui67330e9d7654 says "Missed"
@@ -8607,7 +8835,7 @@ func (msgs Messages) Ui67330e9d7654() string {
 // Ui9c1e8bd22488 says "Market"
 // in the language the app shows.
 func Ui9c1e8bd22488() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9c1e8bd22488() })
+	return Catalog.Say("ui_9c1e8bd22488", nil)
 }
 
 // Ui9c1e8bd22488 says "Market"
@@ -8619,7 +8847,7 @@ func (msgs Messages) Ui9c1e8bd22488() string {
 // Ui40fae00b7c6d says "Regular"
 // in the language the app shows.
 func Ui40fae00b7c6d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui40fae00b7c6d() })
+	return Catalog.Say("ui_40fae00b7c6d", nil)
 }
 
 // Ui40fae00b7c6d says "Regular"
@@ -8631,7 +8859,7 @@ func (msgs Messages) Ui40fae00b7c6d() string {
 // Ui1dc39f629cf3 says "Serialized HTML preview failed: %[1]w"
 // in the language the app shows.
 func Ui1dc39f629cf3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1dc39f629cf3() })
+	return Catalog.Say("ui_1dc39f629cf3", nil)
 }
 
 // Ui1dc39f629cf3 says "Serialized HTML preview failed: %[1]w"
@@ -8643,7 +8871,7 @@ func (msgs Messages) Ui1dc39f629cf3() string {
 // Ui49b41ba21172 says "The serial number is only valid in this round; only the most recent %[1]d entries are retained, and the count is the …"
 // in the language the app shows.
 func Ui49b41ba21172() string {
-	return i18n.Say(func(l string) string { return In(l).Ui49b41ba21172() })
+	return Catalog.Say("ui_49b41ba21172", nil)
 }
 
 // Ui49b41ba21172 says "The serial number is only valid in this round; only the most recent %[1]d entries are retained, and the count is the …"
@@ -8655,7 +8883,7 @@ func (msgs Messages) Ui49b41ba21172() string {
 // Ui63c73c4730f4 says "Application"
 // in the language the app shows.
 func Ui63c73c4730f4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui63c73c4730f4() })
+	return Catalog.Say("ui_63c73c4730f4", nil)
 }
 
 // Ui63c73c4730f4 says "Application"
@@ -8667,7 +8895,7 @@ func (msgs Messages) Ui63c73c4730f4() string {
 // Ui4f6af7695721 says "Application Logo"
 // in the language the app shows.
 func Ui4f6af7695721() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4f6af7695721() })
+	return Catalog.Say("ui_4f6af7695721", nil)
 }
 
 // Ui4f6af7695721 says "Application Logo"
@@ -8679,7 +8907,7 @@ func (msgs Messages) Ui4f6af7695721() string {
 // UiDbb7d539bc54 says "Applies to models, HTTP tools, MCP, commands and background services."
 // in the language the app shows.
 func UiDbb7d539bc54() string {
-	return i18n.Say(func(l string) string { return In(l).UiDbb7d539bc54() })
+	return Catalog.Say("ui_dbb7d539bc54", nil)
 }
 
 // UiDbb7d539bc54 says "Applies to models, HTTP tools, MCP, commands and background services."
@@ -8691,7 +8919,7 @@ func (msgs Messages) UiDbb7d539bc54() string {
 // Ui64c230d22567 says "Apply updates"
 // in the language the app shows.
 func Ui64c230d22567() string {
-	return i18n.Say(func(l string) string { return In(l).Ui64c230d22567() })
+	return Catalog.Say("ui_64c230d22567", nil)
 }
 
 // Ui64c230d22567 says "Apply updates"
@@ -8703,7 +8931,7 @@ func (msgs Messages) Ui64c230d22567() string {
 // UiAbee4974732a says "Suggestions"
 // in the language the app shows.
 func UiAbee4974732a() string {
-	return i18n.Say(func(l string) string { return In(l).UiAbee4974732a() })
+	return Catalog.Say("ui_abee4974732a", nil)
 }
 
 // UiAbee4974732a says "Suggestions"
@@ -8715,7 +8943,7 @@ func (msgs Messages) UiAbee4974732a() string {
 // UiC9784108dcf0 says "Development Tutorial"
 // in the language the app shows.
 func UiC9784108dcf0() string {
-	return i18n.Say(func(l string) string { return In(l).UiC9784108dcf0() })
+	return Catalog.Say("ui_c9784108dcf0", nil)
 }
 
 // UiC9784108dcf0 says "Development Tutorial"
@@ -8727,7 +8955,7 @@ func (msgs Messages) UiC9784108dcf0() string {
 // Ui1aa428ac548e says "For development and build, please manually install the official release version"
 // in the language the app shows.
 func Ui1aa428ac548e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1aa428ac548e() })
+	return Catalog.Say("ui_1aa428ac548e", nil)
 }
 
 // Ui1aa428ac548e says "For development and build, please manually install the official release version"
@@ -8739,7 +8967,7 @@ func (msgs Messages) Ui1aa428ac548e() string {
 // Ui62bfca97ab89 says "After starting the conversation, the token usage and cache hit rate will be displayed here."
 // in the language the app shows.
 func Ui62bfca97ab89() string {
-	return i18n.Say(func(l string) string { return In(l).Ui62bfca97ab89() })
+	return Catalog.Say("ui_62bfca97ab89", nil)
 }
 
 // Ui62bfca97ab89 says "After starting the conversation, the token usage and cache hit rate will be displayed here."
@@ -8751,7 +8979,7 @@ func (msgs Messages) Ui62bfca97ab89() string {
 // UiEe9247035880 says "Start recording"
 // in the language the app shows.
 func UiEe9247035880() string {
-	return i18n.Say(func(l string) string { return In(l).UiEe9247035880() })
+	return Catalog.Say("ui_ee9247035880", nil)
 }
 
 // UiEe9247035880 says "Start recording"
@@ -8763,7 +8991,7 @@ func (msgs Messages) UiEe9247035880() string {
 // UiDe38b92ad247 says "Start automatically after power on"
 // in the language the app shows.
 func UiDe38b92ad247() string {
-	return i18n.Say(func(l string) string { return In(l).UiDe38b92ad247() })
+	return Catalog.Say("ui_de38b92ad247", nil)
 }
 
 // UiDe38b92ad247 says "Start automatically after power on"
@@ -8775,7 +9003,7 @@ func (msgs Messages) UiDe38b92ad247() string {
 // UiCb62ebd689ee says "Current"
 // in the language the app shows.
 func UiCb62ebd689ee() string {
-	return i18n.Say(func(l string) string { return In(l).UiCb62ebd689ee() })
+	return Catalog.Say("ui_cb62ebd689ee", nil)
 }
 
 // UiCb62ebd689ee says "Current"
@@ -8787,7 +9015,7 @@ func (msgs Messages) UiCb62ebd689ee() string {
 // UiF4d001843e47 says "Currently %.0[1]f%%, the bigger it is, the more obvious it is."
 // in the language the app shows.
 func UiF4d001843e47() string {
-	return i18n.Say(func(l string) string { return In(l).UiF4d001843e47() })
+	return Catalog.Say("ui_f4d001843e47", nil)
 }
 
 // UiF4d001843e47 says "Currently %.0[1]f%%, the bigger it is, the more obvious it is."
@@ -8799,7 +9027,7 @@ func (msgs Messages) UiF4d001843e47() string {
 // UiD4c010689ae8 says "Range 20%%–95%%, default 60%%. Triggered according to the occupied proportion of the model context window."
 // in the language the app shows.
 func UiD4c010689ae8() string {
-	return i18n.Say(func(l string) string { return In(l).UiD4c010689ae8() })
+	return Catalog.Say("ui_d4c010689ae8", nil)
 }
 
 // UiD4c010689ae8 says "Range 20%%–95%%, default 60%%. Triggered according to the occupied proportion of the model context window."
@@ -8811,7 +9039,7 @@ func (msgs Messages) UiD4c010689ae8() string {
 // UiB9c25fc28148 says "This command result no longer exists in the current context."
 // in the language the app shows.
 func UiB9c25fc28148() string {
-	return i18n.Say(func(l string) string { return In(l).UiB9c25fc28148() })
+	return Catalog.Say("ui_b9c25fc28148", nil)
 }
 
 // UiB9c25fc28148 says "This command result no longer exists in the current context."
@@ -8823,7 +9051,7 @@ func (msgs Messages) UiB9c25fc28148() string {
 // Ui9bbd42da1bba says "The current context is temporarily unavailable"
 // in the language the app shows.
 func Ui9bbd42da1bba() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9bbd42da1bba() })
+	return Catalog.Say("ui_9bbd42da1bba", nil)
 }
 
 // Ui9bbd42da1bba says "The current context is temporarily unavailable"
@@ -8835,7 +9063,7 @@ func (msgs Messages) Ui9bbd42da1bba() string {
 // UiB0433815baa8 says "Current situation:\n"
 // in the language the app shows.
 func UiB0433815baa8() string {
-	return i18n.Say(func(l string) string { return In(l).UiB0433815baa8() })
+	return Catalog.Say("ui_b0433815baa8", nil)
 }
 
 // UiB0433815baa8 says "Current situation:\n"
@@ -8847,7 +9075,7 @@ func (msgs Messages) UiB0433815baa8() string {
 // Ui150dd0cecdc8 says "Current workspace"
 // in the language the app shows.
 func Ui150dd0cecdc8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui150dd0cecdc8() })
+	return Catalog.Say("ui_150dd0cecdc8", nil)
 }
 
 // Ui150dd0cecdc8 says "Current workspace"
@@ -8859,7 +9087,7 @@ func (msgs Messages) Ui150dd0cecdc8() string {
 // Ui343c45af02be says "Current workspace authorization has been updated"
 // in the language the app shows.
 func Ui343c45af02be() string {
-	return i18n.Say(func(l string) string { return In(l).Ui343c45af02be() })
+	return Catalog.Say("ui_343c45af02be", nil)
 }
 
 // Ui343c45af02be says "Current workspace authorization has been updated"
@@ -8871,7 +9099,7 @@ func (msgs Messages) Ui343c45af02be() string {
 // Ui0f9b18d81d97 says "There are no historical sessions in the current workspace."
 // in the language the app shows.
 func Ui0f9b18d81d97() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0f9b18d81d97() })
+	return Catalog.Say("ui_0f9b18d81d97", nil)
 }
 
 // Ui0f9b18d81d97 says "There are no historical sessions in the current workspace."
@@ -8883,7 +9111,7 @@ func (msgs Messages) Ui0f9b18d81d97() string {
 // UiA08d65c76802 says "For the current platform, please download the compressed package and update manually."
 // in the language the app shows.
 func UiA08d65c76802() string {
-	return i18n.Say(func(l string) string { return In(l).UiA08d65c76802() })
+	return Catalog.Say("ui_a08d65c76802", nil)
 }
 
 // UiA08d65c76802 says "For the current platform, please download the compressed package and update manually."
@@ -8895,7 +9123,7 @@ func (msgs Messages) UiA08d65c76802() string {
 // Ui7323f38aaaed says "There are currently no Git changes"
 // in the language the app shows.
 func Ui7323f38aaaed() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7323f38aaaed() })
+	return Catalog.Say("ui_7323f38aaaed", nil)
 }
 
 // Ui7323f38aaaed says "There are currently no Git changes"
@@ -8907,7 +9135,7 @@ func (msgs Messages) Ui7323f38aaaed() string {
 // Ui6de4b8e0f6c8 says "There are currently no skills available"
 // in the language the app shows.
 func Ui6de4b8e0f6c8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6de4b8e0f6c8() })
+	return Catalog.Say("ui_6de4b8e0f6c8", nil)
 }
 
 // Ui6de4b8e0f6c8 says "There are currently no skills available"
@@ -8919,7 +9147,7 @@ func (msgs Messages) Ui6de4b8e0f6c8() string {
 // Ui286bc90d8151 says "There is currently no workspace open and project-level skills cannot be written."
 // in the language the app shows.
 func Ui286bc90d8151() string {
-	return i18n.Say(func(l string) string { return In(l).Ui286bc90d8151() })
+	return Catalog.Say("ui_286bc90d8151", nil)
 }
 
 // Ui286bc90d8151 says "There is currently no workspace open and project-level skills cannot be written."
@@ -8931,7 +9159,7 @@ func (msgs Messages) Ui286bc90d8151() string {
 // UiAc10bffb3367 says "The current directory is not a Git repository"
 // in the language the app shows.
 func UiAc10bffb3367() string {
-	return i18n.Say(func(l string) string { return In(l).UiAc10bffb3367() })
+	return Catalog.Say("ui_ac10bffb3367", nil)
 }
 
 // UiAc10bffb3367 says "The current directory is not a Git repository"
@@ -8943,7 +9171,7 @@ func (msgs Messages) UiAc10bffb3367() string {
 // UiFbee86b2e24b says "Heat map of the month"
 // in the language the app shows.
 func UiFbee86b2e24b() string {
-	return i18n.Say(func(l string) string { return In(l).UiFbee86b2e24b() })
+	return Catalog.Say("ui_fbee86b2e24b", nil)
 }
 
 // UiFbee86b2e24b says "Heat map of the month"
@@ -8955,7 +9183,7 @@ func (msgs Messages) UiFbee86b2e24b() string {
 // Ui8e08018dfcb5 says "Recording WAV is invalid or exceeds 20 MiB"
 // in the language the app shows.
 func Ui8e08018dfcb5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8e08018dfcb5() })
+	return Catalog.Say("ui_8e08018dfcb5", nil)
 }
 
 // Ui8e08018dfcb5 says "Recording WAV is invalid or exceeds 20 MiB"
@@ -8967,7 +9195,7 @@ func (msgs Messages) Ui8e08018dfcb5() string {
 // UiE35a149d9bc7 says "Recording"
 // in the language the app shows.
 func UiE35a149d9bc7() string {
-	return i18n.Say(func(l string) string { return In(l).UiE35a149d9bc7() })
+	return Catalog.Say("ui_e35a149d9bc7", nil)
 }
 
 // UiE35a149d9bc7 says "Recording"
@@ -8979,7 +9207,7 @@ func (msgs Messages) UiE35a149d9bc7() string {
 // UiEa1073c03ca5 says "Recording · %[1]d seconds / %[2]d seconds"
 // in the language the app shows.
 func UiEa1073c03ca5() string {
-	return i18n.Say(func(l string) string { return In(l).UiEa1073c03ca5() })
+	return Catalog.Say("ui_ea1073c03ca5", nil)
 }
 
 // UiEa1073c03ca5 says "Recording · %[1]d seconds / %[2]d seconds"
@@ -8991,7 +9219,7 @@ func (msgs Messages) UiEa1073c03ca5() string {
 // UiDb1da5ef1337 says "Failed to start recording:"
 // in the language the app shows.
 func UiDb1da5ef1337() string {
-	return i18n.Say(func(l string) string { return In(l).UiDb1da5ef1337() })
+	return Catalog.Say("ui_db1da5ef1337", nil)
 }
 
 // UiDb1da5ef1337 says "Failed to start recording:"
@@ -9003,7 +9231,7 @@ func (msgs Messages) UiDb1da5ef1337() string {
 // UiEe0ac7fd8ce4 says "Recording device session has been closed"
 // in the language the app shows.
 func UiEe0ac7fd8ce4() string {
-	return i18n.Say(func(l string) string { return In(l).UiEe0ac7fd8ce4() })
+	return Catalog.Say("ui_ee0ac7fd8ce4", nil)
 }
 
 // UiEe0ac7fd8ce4 says "Recording device session has been closed"
@@ -9015,7 +9243,7 @@ func (msgs Messages) UiEe0ac7fd8ce4() string {
 // UiE59866c4953f says "The recording device is not responding. This recording has been abandoned."
 // in the language the app shows.
 func UiE59866c4953f() string {
-	return i18n.Say(func(l string) string { return In(l).UiE59866c4953f() })
+	return Catalog.Say("ui_e59866c4953f", nil)
 }
 
 // UiE59866c4953f says "The recording device is not responding. This recording has been abandoned."
@@ -9027,7 +9255,7 @@ func (msgs Messages) UiE59866c4953f() string {
 // Ui499c07b8e520 says "Attachment to be sent "
 // in the language the app shows.
 func Ui499c07b8e520() string {
-	return i18n.Say(func(l string) string { return In(l).Ui499c07b8e520() })
+	return Catalog.Say("ui_499c07b8e520", nil)
 }
 
 // Ui499c07b8e520 says "Attachment to be sent "
@@ -9039,7 +9267,7 @@ func (msgs Messages) Ui499c07b8e520() string {
 // UiDcb49342a5e5 says "Pending approval"
 // in the language the app shows.
 func UiDcb49342a5e5() string {
-	return i18n.Say(func(l string) string { return In(l).UiDcb49342a5e5() })
+	return Catalog.Say("ui_dcb49342a5e5", nil)
 }
 
 // UiDcb49342a5e5 says "Pending approval"
@@ -9051,7 +9279,7 @@ func (msgs Messages) UiDcb49342a5e5() string {
 // Ui84647f9a5366 says "When you finish something, it’s worth giving yourself a reward."
 // in the language the app shows.
 func Ui84647f9a5366() string {
-	return i18n.Say(func(l string) string { return In(l).Ui84647f9a5366() })
+	return Catalog.Say("ui_84647f9a5366", nil)
 }
 
 // Ui84647f9a5366 says "When you finish something, it’s worth giving yourself a reward."
@@ -9063,7 +9291,7 @@ func (msgs Messages) Ui84647f9a5366() string {
 // UiBb50dc4a5d87 says "Quick message"
 // in the language the app shows.
 func UiBb50dc4a5d87() string {
-	return i18n.Say(func(l string) string { return In(l).UiBb50dc4a5d87() })
+	return Catalog.Say("ui_bb50dc4a5d87", nil)
 }
 
 // UiBb50dc4a5d87 says "Quick message"
@@ -9075,7 +9303,7 @@ func (msgs Messages) UiBb50dc4a5d87() string {
 // Ui792929d1934e says "The shortcut key contains an unsupported modifier key"
 // in the language the app shows.
 func Ui792929d1934e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui792929d1934e() })
+	return Catalog.Say("ui_792929d1934e", nil)
 }
 
 // Ui792929d1934e says "The shortcut key contains an unsupported modifier key"
@@ -9087,7 +9315,7 @@ func (msgs Messages) Ui792929d1934e() string {
 // UiF1a28335236f says "The shortcut key contains unsupported keys"
 // in the language the app shows.
 func UiF1a28335236f() string {
-	return i18n.Say(func(l string) string { return In(l).UiF1a28335236f() })
+	return Catalog.Say("ui_f1a28335236f", nil)
 }
 
 // UiF1a28335236f says "The shortcut key contains unsupported keys"
@@ -9099,7 +9327,7 @@ func (msgs Messages) UiF1a28335236f() string {
 // Ui5e48e7b354bb says "The shortcut key format is invalid"
 // in the language the app shows.
 func Ui5e48e7b354bb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5e48e7b354bb() })
+	return Catalog.Say("ui_5e48e7b354bb", nil)
 }
 
 // Ui5e48e7b354bb says "The shortcut key format is invalid"
@@ -9111,7 +9339,7 @@ func (msgs Messages) Ui5e48e7b354bb() string {
 // Ui361a82d3dbf2 says "What to think about"
 // in the language the app shows.
 func Ui361a82d3dbf2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui361a82d3dbf2() })
+	return Catalog.Say("ui_361a82d3dbf2", nil)
 }
 
 // Ui361a82d3dbf2 says "What to think about"
@@ -9123,7 +9351,7 @@ func (msgs Messages) Ui361a82d3dbf2() string {
 // Ui9c41b3a9e12a says "Reasoning effort"
 // in the language the app shows.
 func Ui9c41b3a9e12a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9c41b3a9e12a() })
+	return Catalog.Say("ui_9c41b3a9e12a", nil)
 }
 
 // Ui9c41b3a9e12a says "Reasoning effort"
@@ -9135,7 +9363,7 @@ func (msgs Messages) Ui9c41b3a9e12a() string {
 // Ui6c3094c37397 says "Thinking intensity has been changed to "
 // in the language the app shows.
 func Ui6c3094c37397() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6c3094c37397() })
+	return Catalog.Say("ui_6c3094c37397", nil)
 }
 
 // Ui6c3094c37397 says "Thinking intensity has been changed to "
@@ -9147,7 +9375,7 @@ func (msgs Messages) Ui6c3094c37397() string {
 // Ui90feca685ca7 says "Thinking intensity (needs model support, please keep auto for unsupported models)"
 // in the language the app shows.
 func Ui90feca685ca7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui90feca685ca7() })
+	return Catalog.Say("ui_90feca685ca7", nil)
 }
 
 // Ui90feca685ca7 says "Thinking intensity (needs model support, please keep auto for unsupported models)"
@@ -9159,7 +9387,7 @@ func (msgs Messages) Ui90feca685ca7() string {
 // UiFfff18d1c2d1 says "Total size"
 // in the language the app shows.
 func UiFfff18d1c2d1() string {
-	return i18n.Say(func(l string) string { return In(l).UiFfff18d1c2d1() })
+	return Catalog.Say("ui_ffff18d1c2d1", nil)
 }
 
 // UiFfff18d1c2d1 says "Total size"
@@ -9171,7 +9399,7 @@ func (msgs Messages) UiFfff18d1c2d1() string {
 // Ui7e8c26460cdd says "Summarize the pitfalls and update LESSONS.md"
 // in the language the app shows.
 func Ui7e8c26460cdd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7e8c26460cdd() })
+	return Catalog.Say("ui_7e8c26460cdd", nil)
 }
 
 // Ui7e8c26460cdd says "Summarize the pitfalls and update LESSONS.md"
@@ -9183,7 +9411,7 @@ func (msgs Messages) Ui7e8c26460cdd() string {
 // UiA8ebb501d326 says "Take your time and let’s get things done together."
 // in the language the app shows.
 func UiA8ebb501d326() string {
-	return i18n.Say(func(l string) string { return In(l).UiA8ebb501d326() })
+	return Catalog.Say("ui_a8ebb501d326", nil)
 }
 
 // UiA8ebb501d326 says "Take your time and let’s get things done together."
@@ -9195,7 +9423,7 @@ func (msgs Messages) UiA8ebb501d326() string {
 // Ui053461ce86d2 says "Success"
 // in the language the app shows.
 func Ui053461ce86d2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui053461ce86d2() })
+	return Catalog.Say("ui_053461ce86d2", nil)
 }
 
 // Ui053461ce86d2 says "Success"
@@ -9207,7 +9435,7 @@ func (msgs Messages) Ui053461ce86d2() string {
 // Ui617301eb5b1e says "Our favorability is %.3[1]f / 10 stars."
 // in the language the app shows.
 func Ui617301eb5b1e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui617301eb5b1e() })
+	return Catalog.Say("ui_617301eb5b1e", nil)
 }
 
 // Ui617301eb5b1e says "Our favorability is %.3[1]f / 10 stars."
@@ -9219,7 +9447,7 @@ func (msgs Messages) Ui617301eb5b1e() string {
 // UiC771221a5702 says "I just looked at you quietly, luckily everything went well."
 // in the language the app shows.
 func UiC771221a5702() string {
-	return i18n.Say(func(l string) string { return In(l).UiC771221a5702() })
+	return Catalog.Say("ui_c771221a5702", nil)
 }
 
 // UiC771221a5702 says "I just looked at you quietly, luckily everything went well."
@@ -9231,7 +9459,7 @@ func (msgs Messages) UiC771221a5702() string {
 // Ui5139d83f738c says "I”m here with you, you can call me anytime."
 // in the language the app shows.
 func Ui5139d83f738c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5139d83f738c() })
+	return Catalog.Say("ui_5139d83f738c", nil)
 }
 
 // Ui5139d83f738c says "I”m here with you, you can call me anytime."
@@ -9243,7 +9471,7 @@ func (msgs Messages) Ui5139d83f738c() string {
 // UiC95dc99afe57 says "Screenshot"
 // in the language the app shows.
 func UiC95dc99afe57() string {
-	return i18n.Say(func(l string) string { return In(l).UiC95dc99afe57() })
+	return Catalog.Say("ui_c95dc99afe57", nil)
 }
 
 // UiC95dc99afe57 says "Screenshot"
@@ -9255,7 +9483,7 @@ func (msgs Messages) UiC95dc99afe57() string {
 // Ui061e48c58a2f says "The selected recording device is unavailable"
 // in the language the app shows.
 func Ui061e48c58a2f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui061e48c58a2f() })
+	return Catalog.Say("ui_061e48c58a2f", nil)
 }
 
 // Ui061e48c58a2f says "The selected recording device is unavailable"
@@ -9267,7 +9495,7 @@ func (msgs Messages) Ui061e48c58a2f() string {
 // Ui866b74ac839a says "The selected model no longer exists, please select again."
 // in the language the app shows.
 func Ui866b74ac839a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui866b74ac839a() })
+	return Catalog.Say("ui_866b74ac839a", nil)
 }
 
 // Ui866b74ac839a says "The selected model no longer exists, please select again."
@@ -9279,7 +9507,7 @@ func (msgs Messages) Ui866b74ac839a() string {
 // Ui98f0825424ae says "The selected voice model is no longer available, please select again in the settings."
 // in the language the app shows.
 func Ui98f0825424ae() string {
-	return i18n.Say(func(l string) string { return In(l).Ui98f0825424ae() })
+	return Catalog.Say("ui_98f0825424ae", nil)
 }
 
 // Ui98f0825424ae says "The selected voice model is no longer available, please select again in the settings."
@@ -9291,7 +9519,7 @@ func (msgs Messages) Ui98f0825424ae() string {
 // Ui3d39ebd00c65 says "The selected authentication method needs to fill in API Key"
 // in the language the app shows.
 func Ui3d39ebd00c65() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3d39ebd00c65() })
+	return Catalog.Say("ui_3d39ebd00c65", nil)
 }
 
 // Ui3d39ebd00c65 says "The selected authentication method needs to fill in API Key"
@@ -9303,7 +9531,7 @@ func (msgs Messages) Ui3d39ebd00c65() string {
 // UiEf34245c79eb says "The selected microphone is unavailable and has been switched to the system default input device."
 // in the language the app shows.
 func UiEf34245c79eb() string {
-	return i18n.Say(func(l string) string { return In(l).UiEf34245c79eb() })
+	return Catalog.Say("ui_ef34245c79eb", nil)
 }
 
 // UiEf34245c79eb says "The selected microphone is unavailable and has been switched to the system default input device."
@@ -9315,7 +9543,7 @@ func (msgs Messages) UiEf34245c79eb() string {
 // Ui85d0dcc5afcd says "Manual proxy"
 // in the language the app shows.
 func Ui85d0dcc5afcd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui85d0dcc5afcd() })
+	return Catalog.Say("ui_85d0dcc5afcd", nil)
 }
 
 // Ui85d0dcc5afcd says "Manual proxy"
@@ -9327,7 +9555,7 @@ func (msgs Messages) Ui85d0dcc5afcd() string {
 // UiC1cbffb35882 says "Open the GitHub project homepage"
 // in the language the app shows.
 func UiC1cbffb35882() string {
-	return i18n.Say(func(l string) string { return In(l).UiC1cbffb35882() })
+	return Catalog.Say("ui_c1cbffb35882", nil)
 }
 
 // UiC1cbffb35882 says "Open the GitHub project homepage"
@@ -9339,7 +9567,7 @@ func (msgs Messages) UiC1cbffb35882() string {
 // UiAe034b0e7ca6 says "Open the main interface"
 // in the language the app shows.
 func UiAe034b0e7ca6() string {
-	return i18n.Say(func(l string) string { return In(l).UiAe034b0e7ca6() })
+	return Catalog.Say("ui_ae034b0e7ca6", nil)
 }
 
 // UiAe034b0e7ca6 says "Open the main interface"
@@ -9351,7 +9579,7 @@ func (msgs Messages) UiAe034b0e7ca6() string {
 // UiF6b64b637ba7 says "Open the main window"
 // in the language the app shows.
 func UiF6b64b637ba7() string {
-	return i18n.Say(func(l string) string { return In(l).UiF6b64b637ba7() })
+	return Catalog.Say("ui_f6b64b637ba7", nil)
 }
 
 // UiF6b64b637ba7 says "Open the main window"
@@ -9363,7 +9591,7 @@ func (msgs Messages) UiF6b64b637ba7() string {
 // UiAbe8a5c248c9 says "Open the workspace "
 // in the language the app shows.
 func UiAbe8a5c248c9() string {
-	return i18n.Say(func(l string) string { return In(l).UiAbe8a5c248c9() })
+	return Catalog.Say("ui_abe8a5c248c9", nil)
 }
 
 // UiAbe8a5c248c9 says "Open the workspace "
@@ -9375,7 +9603,7 @@ func (msgs Messages) UiAbe8a5c248c9() string {
 // Ui4f6c5d1fb4ad says "Open workspace history"
 // in the language the app shows.
 func Ui4f6c5d1fb4ad() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4f6c5d1fb4ad() })
+	return Catalog.Say("ui_4f6c5d1fb4ad", nil)
 }
 
 // Ui4f6c5d1fb4ad says "Open workspace history"
@@ -9387,7 +9615,7 @@ func (msgs Messages) Ui4f6c5d1fb4ad() string {
 // UiFbb758f01c3e says "Open the workspace file browser"
 // in the language the app shows.
 func UiFbb758f01c3e() string {
-	return i18n.Say(func(l string) string { return In(l).UiFbb758f01c3e() })
+	return Catalog.Say("ui_fbb758f01c3e", nil)
 }
 
 // UiFbb758f01c3e says "Open the workspace file browser"
@@ -9399,7 +9627,7 @@ func (msgs Messages) UiFbb758f01c3e() string {
 // UiDa6c1c6534f9 says "Failed to open file:"
 // in the language the app shows.
 func UiDa6c1c6534f9() string {
-	return i18n.Say(func(l string) string { return In(l).UiDa6c1c6534f9() })
+	return Catalog.Say("ui_da6c1c6534f9", nil)
 }
 
 // UiDa6c1c6534f9 says "Failed to open file:"
@@ -9411,7 +9639,7 @@ func (msgs Messages) UiDa6c1c6534f9() string {
 // Ui73d728ddf681 says "Failed to open file: file content not returned"
 // in the language the app shows.
 func Ui73d728ddf681() string {
-	return i18n.Say(func(l string) string { return In(l).Ui73d728ddf681() })
+	return Catalog.Say("ui_73d728ddf681", nil)
 }
 
 // Ui73d728ddf681 says "Failed to open file: file content not returned"
@@ -9423,7 +9651,7 @@ func (msgs Messages) Ui73d728ddf681() string {
 // Ui7d0d5850515d says "Open directory"
 // in the language the app shows.
 func Ui7d0d5850515d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7d0d5850515d() })
+	return Catalog.Say("ui_7d0d5850515d", nil)
 }
 
 // Ui7d0d5850515d says "Open directory"
@@ -9435,7 +9663,7 @@ func (msgs Messages) Ui7d0d5850515d() string {
 // Ui37aa6ad6a36d says "Open settings"
 // in the language the app shows.
 func Ui37aa6ad6a36d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui37aa6ad6a36d() })
+	return Catalog.Say("ui_37aa6ad6a36d", nil)
 }
 
 // Ui37aa6ad6a36d says "Open settings"
@@ -9447,7 +9675,7 @@ func (msgs Messages) Ui37aa6ad6a36d() string {
 // UiBe12f84c407f says "Execute command"
 // in the language the app shows.
 func UiBe12f84c407f() string {
-	return i18n.Say(func(l string) string { return In(l).UiBe12f84c407f() })
+	return Catalog.Say("ui_be12f84c407f", nil)
 }
 
 // UiBe12f84c407f says "Execute command"
@@ -9459,7 +9687,7 @@ func (msgs Messages) UiBe12f84c407f() string {
 // Ui203edde9c4a6 says "Execute command %[1]d times"
 // in the language the app shows.
 func Ui203edde9c4a6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui203edde9c4a6() })
+	return Catalog.Say("ui_203edde9c4a6", nil)
 }
 
 // Ui203edde9c4a6 says "Execute command %[1]d times"
@@ -9471,7 +9699,7 @@ func (msgs Messages) Ui203edde9c4a6() string {
 // Ui7320ed110808 says "Found %[1]d files"
 // in the language the app shows.
 func Ui7320ed110808() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7320ed110808() })
+	return Catalog.Say("ui_7320ed110808", nil)
 }
 
 // Ui7320ed110808 says "Found %[1]d files"
@@ -9483,7 +9711,7 @@ func (msgs Messages) Ui7320ed110808() string {
 // Ui99aea2f9131a says "Skills"
 // in the language the app shows.
 func Ui99aea2f9131a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui99aea2f9131a() })
+	return Catalog.Say("ui_99aea2f9131a", nil)
 }
 
 // Ui99aea2f9131a says "Skills"
@@ -9495,7 +9723,7 @@ func (msgs Messages) Ui99aea2f9131a() string {
 // Ui04b1771449dd says "Skill %[1]s has been %[2]s"
 // in the language the app shows.
 func Ui04b1771449dd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui04b1771449dd() })
+	return Catalog.Say("ui_04b1771449dd", nil)
 }
 
 // Ui04b1771449dd says "Skill %[1]s has been %[2]s"
@@ -9507,7 +9735,7 @@ func (msgs Messages) Ui04b1771449dd() string {
 // Ui45e40d8788ff says "Skill content is empty"
 // in the language the app shows.
 func Ui45e40d8788ff() string {
-	return i18n.Say(func(l string) string { return In(l).Ui45e40d8788ff() })
+	return Catalog.Say("ui_45e40d8788ff", nil)
 }
 
 // Ui45e40d8788ff says "Skill content is empty"
@@ -9519,7 +9747,7 @@ func (msgs Messages) Ui45e40d8788ff() string {
 // UiEa7e00c27290 says "Skill List"
 // in the language the app shows.
 func UiEa7e00c27290() string {
-	return i18n.Say(func(l string) string { return In(l).UiEa7e00c27290() })
+	return Catalog.Say("ui_ea7e00c27290", nil)
 }
 
 // UiEa7e00c27290 says "Skill List"
@@ -9531,7 +9759,7 @@ func (msgs Messages) UiEa7e00c27290() string {
 // Ui39079a598b87 says "Skill list has been refreshed"
 // in the language the app shows.
 func Ui39079a598b87() string {
-	return i18n.Say(func(l string) string { return In(l).Ui39079a598b87() })
+	return Catalog.Say("ui_39079a598b87", nil)
 }
 
 // Ui39079a598b87 says "Skill list has been refreshed"
@@ -9543,7 +9771,7 @@ func (msgs Messages) Ui39079a598b87() string {
 // UiF38af9534c0c says "The skill list uses it to explain when this skill should be used."
 // in the language the app shows.
 func UiF38af9534c0c() string {
-	return i18n.Say(func(l string) string { return In(l).UiF38af9534c0c() })
+	return Catalog.Say("ui_f38af9534c0c", nil)
 }
 
 // UiF38af9534c0c says "The skill list uses it to explain when this skill should be used."
@@ -9555,7 +9783,7 @@ func (msgs Messages) UiF38af9534c0c() string {
 // Ui8903bd65c280 says "Skill saved:"
 // in the language the app shows.
 func Ui8903bd65c280() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8903bd65c280() })
+	return Catalog.Say("ui_8903bd65c280", nil)
 }
 
 // Ui8903bd65c280 says "Skill saved:"
@@ -9567,7 +9795,7 @@ func (msgs Messages) Ui8903bd65c280() string {
 // Ui292aa24fa0cb says "Skill scan directory\n\nProject level (current workspace)\n<workspace>/.agents/skills/\n<workspace>/.claude/skills/\n<work…"
 // in the language the app shows.
 func Ui292aa24fa0cb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui292aa24fa0cb() })
+	return Catalog.Say("ui_292aa24fa0cb", nil)
 }
 
 // Ui292aa24fa0cb says "Skill scan directory\n\nProject level (current workspace)\n<workspace>/.agents/skills/\n<workspace>/.claude/skills/\n<work…"
@@ -9579,7 +9807,7 @@ func (msgs Messages) Ui292aa24fa0cb() string {
 // Ui5351f33671ae says "Skill source help"
 // in the language the app shows.
 func Ui5351f33671ae() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5351f33671ae() })
+	return Catalog.Say("ui_5351f33671ae", nil)
 }
 
 // Ui5351f33671ae says "Skill source help"
@@ -9591,7 +9819,7 @@ func (msgs Messages) Ui5351f33671ae() string {
 // Ui903a7e11b996 says "Turn Ally into your own console"
 // in the language the app shows.
 func Ui903a7e11b996() string {
-	return i18n.Say(func(l string) string { return In(l).Ui903a7e11b996() })
+	return Catalog.Say("ui_903a7e11b996", nil)
 }
 
 // Ui903a7e11b996 says "Turn Ally into your own console"
@@ -9603,7 +9831,7 @@ func (msgs Messages) Ui903a7e11b996() string {
 // Ui6e82e98cd77b says "Put SKILL.md into ~/.agents/skills or .agents/skills of the project."
 // in the language the app shows.
 func Ui6e82e98cd77b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6e82e98cd77b() })
+	return Catalog.Say("ui_6e82e98cd77b", nil)
 }
 
 // Ui6e82e98cd77b says "Put SKILL.md into ~/.agents/skills or .agents/skills of the project."
@@ -9615,7 +9843,7 @@ func (msgs Messages) Ui6e82e98cd77b() string {
 // UiB6c36ad78039 says "Crawl web pages"
 // in the language the app shows.
 func UiB6c36ad78039() string {
-	return i18n.Say(func(l string) string { return In(l).UiB6c36ad78039() })
+	return Catalog.Say("ui_b6c36ad78039", nil)
 }
 
 // UiB6c36ad78039 says "Crawl web pages"
@@ -9627,7 +9855,7 @@ func (msgs Messages) UiB6c36ad78039() string {
 // UiA7509a5551f4 says "Collapse icon "
 // in the language the app shows.
 func UiA7509a5551f4() string {
-	return i18n.Say(func(l string) string { return In(l).UiA7509a5551f4() })
+	return Catalog.Say("ui_a7509a5551f4", nil)
 }
 
 // UiA7509a5551f4 says "Collapse icon "
@@ -9639,7 +9867,7 @@ func (msgs Messages) UiA7509a5551f4() string {
 // Ui1e8ddd10bafe says "Report"
 // in the language the app shows.
 func Ui1e8ddd10bafe() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1e8ddd10bafe() })
+	return Catalog.Say("ui_1e8ddd10bafe", nil)
 }
 
 // Ui1e8ddd10bafe says "Report"
@@ -9651,7 +9879,7 @@ func (msgs Messages) Ui1e8ddd10bafe() string {
 // Ui1e87002da93f says "Retrieving…"
 // in the language the app shows.
 func Ui1e87002da93f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1e87002da93f() })
+	return Catalog.Say("ui_1e87002da93f", nil)
 }
 
 // Ui1e87002da93f says "Retrieving…"
@@ -9663,7 +9891,7 @@ func (msgs Messages) Ui1e87002da93f() string {
 // UiD4a9097d3689 says "Pull or manually fill in the model name"
 // in the language the app shows.
 func UiD4a9097d3689() string {
-	return i18n.Say(func(l string) string { return In(l).UiD4a9097d3689() })
+	return Catalog.Say("ui_d4a9097d3689", nil)
 }
 
 // UiD4a9097d3689 says "Pull or manually fill in the model name"
@@ -9675,7 +9903,7 @@ func (msgs Messages) UiD4a9097d3689() string {
 // Ui64af2e0f6b0a says "Pull model"
 // in the language the app shows.
 func Ui64af2e0f6b0a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui64af2e0f6b0a() })
+	return Catalog.Say("ui_64af2e0f6b0a", nil)
 }
 
 // Ui64af2e0f6b0a says "Pull model"
@@ -9687,7 +9915,7 @@ func (msgs Messages) Ui64af2e0f6b0a() string {
 // UiC153d64a402d says "Failed to pull model list:"
 // in the language the app shows.
 func UiC153d64a402d() string {
-	return i18n.Say(func(l string) string { return In(l).UiC153d64a402d() })
+	return Catalog.Say("ui_c153d64a402d", nil)
 }
 
 // UiC153d64a402d says "Failed to pull model list:"
@@ -9699,7 +9927,7 @@ func (msgs Messages) UiC153d64a402d() string {
 // Ui845a99222057 says "Failed to pull model list: Custom request header must be JSON object"
 // in the language the app shows.
 func Ui845a99222057() string {
-	return i18n.Say(func(l string) string { return In(l).Ui845a99222057() })
+	return Catalog.Say("ui_845a99222057", nil)
 }
 
 // Ui845a99222057 says "Failed to pull model list: Custom request header must be JSON object"
@@ -9711,7 +9939,7 @@ func (msgs Messages) Ui845a99222057() string {
 // Ui5817e54ec989 says "Drag pet position"
 // in the language the app shows.
 func Ui5817e54ec989() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5817e54ec989() })
+	return Catalog.Say("ui_5817e54ec989", nil)
 }
 
 // Ui5817e54ec989 says "Drag pet position"
@@ -9723,7 +9951,7 @@ func (msgs Messages) Ui5817e54ec989() string {
 // UiD2fcaa08517a says "Command %[1]d · Skill %[2]d"
 // in the language the app shows.
 func UiD2fcaa08517a() string {
-	return i18n.Say(func(l string) string { return In(l).UiD2fcaa08517a() })
+	return Catalog.Say("ui_d2fcaa08517a", nil)
 }
 
 // UiD2fcaa08517a says "Command %[1]d · Skill %[2]d"
@@ -9735,7 +9963,7 @@ func (msgs Messages) UiD2fcaa08517a() string {
 // Ui945e6f8b3e4e says "Command List"
 // in the language the app shows.
 func Ui945e6f8b3e4e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui945e6f8b3e4e() })
+	return Catalog.Say("ui_945e6f8b3e4e", nil)
 }
 
 // Ui945e6f8b3e4e says "Command List"
@@ -9747,7 +9975,7 @@ func (msgs Messages) Ui945e6f8b3e4e() string {
 // UiCb792ee76044 says "Command Panel"
 // in the language the app shows.
 func UiCb792ee76044() string {
-	return i18n.Say(func(l string) string { return In(l).UiCb792ee76044() })
+	return Catalog.Say("ui_cb792ee76044", nil)
 }
 
 // UiCb792ee76044 says "Command Panel"
@@ -9759,7 +9987,7 @@ func (msgs Messages) UiCb792ee76044() string {
 // Ui3d0bdae09e85 says "Manage dialogue models and graph models by Provider"
 // in the language the app shows.
 func Ui3d0bdae09e85() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3d0bdae09e85() })
+	return Catalog.Say("ui_3d0bdae09e85", nil)
 }
 
 // Ui3d0bdae09e85 says "Manage dialogue models and graph models by Provider"
@@ -9771,7 +9999,7 @@ func (msgs Messages) Ui3d0bdae09e85() string {
 // Ui685b81e179e7 says "Counted from the latest display block forward, not by the number of dialogue rounds or tool calls.\n• Each user mess…"
 // in the language the app shows.
 func Ui685b81e179e7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui685b81e179e7() })
+	return Catalog.Say("ui_685b81e179e7", nil)
 }
 
 // Ui685b81e179e7 says "Counted from the latest display block forward, not by the number of dialogue rounds or tool calls.\n• Each user mess…"
@@ -9783,7 +10011,7 @@ func (msgs Messages) Ui685b81e179e7() string {
 // UiA06a0044ab14 says "Press and hold the recording shortcut key"
 // in the language the app shows.
 func UiA06a0044ab14() string {
-	return i18n.Say(func(l string) string { return In(l).UiA06a0044ab14() })
+	return Catalog.Say("ui_a06a0044ab14", nil)
 }
 
 // UiA06a0044ab14 says "Press and hold the recording shortcut key"
@@ -9795,7 +10023,7 @@ func (msgs Messages) UiA06a0044ab14() string {
 // Ui2a80c82ef0c8 says "Press and hold the shortcut key to speak, release it and transcribe and fill in the input box."
 // in the language the app shows.
 func Ui2a80c82ef0c8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2a80c82ef0c8() })
+	return Catalog.Say("ui_2a80c82ef0c8", nil)
 }
 
 // Ui2a80c82ef0c8 says "Press and hold the shortcut key to speak, release it and transcribe and fill in the input box."
@@ -9807,7 +10035,7 @@ func (msgs Messages) Ui2a80c82ef0c8() string {
 // Ui0f5b0144e4db says "Limit the range by text type and save it when leaving the settings page."
 // in the language the app shows.
 func Ui0f5b0144e4db() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0f5b0144e4db() })
+	return Catalog.Say("ui_0f5b0144e4db", nil)
 }
 
 // Ui0f5b0144e4db says "Limit the range by text type and save it when leaving the settings page."
@@ -9819,7 +10047,7 @@ func (msgs Messages) Ui0f5b0144e4db() string {
 // Ui06c2adca7e6c says "Proportional (default)"
 // in the language the app shows.
 func Ui06c2adca7e6c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui06c2adca7e6c() })
+	return Catalog.Say("ui_06c2adca7e6c", nil)
 }
 
 // Ui06c2adca7e6c says "Proportional (default)"
@@ -9831,7 +10059,7 @@ func (msgs Messages) Ui06c2adca7e6c() string {
 // UiB9dee14696da says "By absolute value"
 // in the language the app shows.
 func UiB9dee14696da() string {
-	return i18n.Say(func(l string) string { return In(l).UiB9dee14696da() })
+	return Catalog.Say("ui_b9dee14696da", nil)
 }
 
 // UiB9dee14696da says "By absolute value"
@@ -9843,7 +10071,7 @@ func (msgs Messages) UiB9dee14696da() string {
 // Ui6bf790511de1 says "Interface list"
 // in the language the app shows.
 func Ui6bf790511de1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6bf790511de1() })
+	return Catalog.Say("ui_6bf790511de1", nil)
 }
 
 // Ui6bf790511de1 says "Interface list"
@@ -9855,7 +10083,7 @@ func (msgs Messages) Ui6bf790511de1() string {
 // Ui96d6e12d6f4e says "Interface documentation"
 // in the language the app shows.
 func Ui96d6e12d6f4e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui96d6e12d6f4e() })
+	return Catalog.Say("ui_96d6e12d6f4e", nil)
 }
 
 // Ui96d6e12d6f4e says "Interface documentation"
@@ -9867,7 +10095,7 @@ func (msgs Messages) Ui96d6e12d6f4e() string {
 // Ui2f0ce59c23cc says "The interface does not return any model"
 // in the language the app shows.
 func Ui2f0ce59c23cc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2f0ce59c23cc() })
+	return Catalog.Say("ui_2f0ce59c23cc", nil)
 }
 
 // Ui2f0ce59c23cc says "The interface does not return any model"
@@ -9879,7 +10107,7 @@ func (msgs Messages) Ui2f0ce59c23cc() string {
 // Ui77ff2042727b says "Interface format"
 // in the language the app shows.
 func Ui77ff2042727b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui77ff2042727b() })
+	return Catalog.Say("ui_77ff2042727b", nil)
 }
 
 // Ui77ff2042727b says "Interface format"
@@ -9891,7 +10119,7 @@ func (msgs Messages) Ui77ff2042727b() string {
 // UiEb2f6c73ca6b says "Control retries after failed requests and the number of tools running simultaneously."
 // in the language the app shows.
 func UiEb2f6c73ca6b() string {
-	return i18n.Say(func(l string) string { return In(l).UiEb2f6c73ca6b() })
+	return Catalog.Say("ui_eb2f6c73ca6b", nil)
 }
 
 // UiEb2f6c73ca6b says "Control retries after failed requests and the number of tools running simultaneously."
@@ -9903,7 +10131,7 @@ func (msgs Messages) UiEb2f6c73ca6b() string {
 // Ui04fa392807f4 says "Inference Tags"
 // in the language the app shows.
 func Ui04fa392807f4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui04fa392807f4() })
+	return Catalog.Say("ui_04fa392807f4", nil)
 }
 
 // Ui04fa392807f4 says "Inference Tags"
@@ -9915,7 +10143,7 @@ func (msgs Messages) Ui04fa392807f4() string {
 // Ui1452deafc6d9 says "Recommended"
 // in the language the app shows.
 func Ui1452deafc6d9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1452deafc6d9() })
+	return Catalog.Say("ui_1452deafc6d9", nil)
 }
 
 // Ui1452deafc6d9 says "Recommended"
@@ -9927,7 +10155,7 @@ func (msgs Messages) Ui1452deafc6d9() string {
 // UiFface19a7683 says "Enter a JSON string array to preserve spaces and commas in arguments. Leave blank for no arguments."
 // in the language the app shows.
 func UiFface19a7683() string {
-	return i18n.Say(func(l string) string { return In(l).UiFface19a7683() })
+	return Catalog.Say("ui_fface19a7683", nil)
 }
 
 // UiFface19a7683 says "Enter a JSON string array to preserve spaces and commas in arguments. Leave blank for no arguments."
@@ -9939,7 +10167,7 @@ func (msgs Messages) UiFface19a7683() string {
 // UiDc2ba467fc7a says "Description"
 // in the language the app shows.
 func UiDc2ba467fc7a() string {
-	return i18n.Say(func(l string) string { return In(l).UiDc2ba467fc7a() })
+	return Catalog.Say("ui_dc2ba467fc7a", nil)
 }
 
 // UiDc2ba467fc7a says "Description"
@@ -9951,7 +10179,7 @@ func (msgs Messages) UiDc2ba467fc7a() string {
 // UiBc35de8e57b8 says "Describe the image to be generated or edited…"
 // in the language the app shows.
 func UiBc35de8e57b8() string {
-	return i18n.Say(func(l string) string { return In(l).UiBc35de8e57b8() })
+	return Catalog.Say("ui_bc35de8e57b8", nil)
 }
 
 // UiBc35de8e57b8 says "Describe the image to be generated or edited…"
@@ -9963,7 +10191,7 @@ func (msgs Messages) UiBc35de8e57b8() string {
 // Ui0c1762dddc4f says "Submit answer"
 // in the language the app shows.
 func Ui0c1762dddc4f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0c1762dddc4f() })
+	return Catalog.Say("ui_0c1762dddc4f", nil)
 }
 
 // Ui0c1762dddc4f says "Submit answer"
@@ -9975,7 +10203,7 @@ func (msgs Messages) Ui0c1762dddc4f() string {
 // Ui9915a1653459 says "Submit and push"
 // in the language the app shows.
 func Ui9915a1653459() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9915a1653459() })
+	return Catalog.Say("ui_9915a1653459", nil)
 }
 
 // Ui9915a1653459 says "Submit and push"
@@ -9987,7 +10215,7 @@ func (msgs Messages) Ui9915a1653459() string {
 // UiA4e7e797575a says "Submit comments/feedback Issue"
 // in the language the app shows.
 func UiA4e7e797575a() string {
-	return i18n.Say(func(l string) string { return In(l).UiA4e7e797575a() })
+	return Catalog.Say("ui_a4e7e797575a", nil)
 }
 
 // UiA4e7e797575a says "Submit comments/feedback Issue"
@@ -9999,7 +10227,7 @@ func (msgs Messages) UiA4e7e797575a() string {
 // Ui4b47dbae97ba says "Prompt words"
 // in the language the app shows.
 func Ui4b47dbae97ba() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4b47dbae97ba() })
+	return Catalog.Say("ui_4b47dbae97ba", nil)
 }
 
 // Ui4b47dbae97ba says "Prompt words"
@@ -10011,7 +10239,7 @@ func (msgs Messages) Ui4b47dbae97ba() string {
 // Ui8a04725a5ad5 says "The prompt word cannot be empty and cannot exceed 16,000 words."
 // in the language the app shows.
 func Ui8a04725a5ad5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8a04725a5ad5() })
+	return Catalog.Say("ui_8a04725a5ad5", nil)
 }
 
 // Ui8a04725a5ad5 says "The prompt word cannot be empty and cannot exceed 16,000 words."
@@ -10023,7 +10251,7 @@ func (msgs Messages) Ui8a04725a5ad5() string {
 // Ui38744132b501 says "Question"
 // in the language the app shows.
 func Ui38744132b501() string {
-	return i18n.Say(func(l string) string { return In(l).Ui38744132b501() })
+	return Catalog.Say("ui_38744132b501", nil)
 }
 
 // Ui38744132b501 says "Question"
@@ -10035,7 +10263,7 @@ func (msgs Messages) Ui38744132b501() string {
 // UiE806fbbe8ec6 says "Plugins"
 // in the language the app shows.
 func UiE806fbbe8ec6() string {
-	return i18n.Say(func(l string) string { return In(l).UiE806fbbe8ec6() })
+	return Catalog.Say("ui_e806fbbe8ec6", nil)
 }
 
 // UiE806fbbe8ec6 says "Plugins"
@@ -10047,7 +10275,7 @@ func (msgs Messages) UiE806fbbe8ec6() string {
 // Ui428c44715d69 says "Plug-in HTTP can only access the domain name declared in the manifest."
 // in the language the app shows.
 func Ui428c44715d69() string {
-	return i18n.Say(func(l string) string { return In(l).Ui428c44715d69() })
+	return Catalog.Say("ui_428c44715d69", nil)
 }
 
 // Ui428c44715d69 says "Plug-in HTTP can only access the domain name declared in the manifest."
@@ -10059,7 +10287,7 @@ func (msgs Messages) Ui428c44715d69() string {
 // UiA4e056649847 says "The plug-in does not exist or has been disabled"
 // in the language the app shows.
 func UiA4e056649847() string {
-	return i18n.Say(func(l string) string { return In(l).UiA4e056649847() })
+	return Catalog.Say("ui_a4e056649847", nil)
 }
 
 // UiA4e056649847 says "The plug-in does not exist or has been disabled"
@@ -10071,7 +10299,7 @@ func (msgs Messages) UiA4e056649847() string {
 // Ui568694a48897 says "Plug-in list loading failed:"
 // in the language the app shows.
 func Ui568694a48897() string {
-	return i18n.Say(func(l string) string { return In(l).Ui568694a48897() })
+	return Catalog.Say("ui_568694a48897", nil)
 }
 
 // Ui568694a48897 says "Plug-in list loading failed:"
@@ -10083,7 +10311,7 @@ func (msgs Messages) Ui568694a48897() string {
 // Ui1027c09fd2eb says "Plug-in list has been refreshed"
 // in the language the app shows.
 func Ui1027c09fd2eb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1027c09fd2eb() })
+	return Catalog.Say("ui_1027c09fd2eb", nil)
 }
 
 // Ui1027c09fd2eb says "Plug-in list has been refreshed"
@@ -10095,7 +10323,7 @@ func (msgs Messages) Ui1027c09fd2eb() string {
 // UiB6dcee2346cf says "The plug-in package path is empty"
 // in the language the app shows.
 func UiB6dcee2346cf() string {
-	return i18n.Say(func(l string) string { return In(l).UiB6dcee2346cf() })
+	return Catalog.Say("ui_b6dcee2346cf", nil)
 }
 
 // UiB6dcee2346cf says "The plug-in package path is empty"
@@ -10107,7 +10335,7 @@ func (msgs Messages) UiB6dcee2346cf() string {
 // Ui617b2b458d42 says "The plug-in installation has been changed and the old page cannot access the storage."
 // in the language the app shows.
 func Ui617b2b458d42() string {
-	return i18n.Say(func(l string) string { return In(l).Ui617b2b458d42() })
+	return Catalog.Say("ui_617b2b458d42", nil)
 }
 
 // Ui617b2b458d42 says "The plug-in installation has been changed and the old page cannot access the storage."
@@ -10119,7 +10347,7 @@ func (msgs Messages) Ui617b2b458d42() string {
 // Ui0d0c318107a5 says "The plug-in does not have workspace read permissions"
 // in the language the app shows.
 func Ui0d0c318107a5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0d0c318107a5() })
+	return Catalog.Say("ui_0d0c318107a5", nil)
 }
 
 // Ui0d0c318107a5 says "The plug-in does not have workspace read permissions"
@@ -10131,7 +10359,7 @@ func (msgs Messages) Ui0d0c318107a5() string {
 // Ui35fcbd57d58a says "Plug-in management"
 // in the language the app shows.
 func Ui35fcbd57d58a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui35fcbd57d58a() })
+	return Catalog.Say("ui_35fcbd57d58a", nil)
 }
 
 // Ui35fcbd57d58a says "Plug-in management"
@@ -10143,7 +10371,7 @@ func (msgs Messages) Ui35fcbd57d58a() string {
 // UiA955a42c49e8 says "Plug-in system v1"
 // in the language the app shows.
 func UiA955a42c49e8() string {
-	return i18n.Say(func(l string) string { return In(l).UiA955a42c49e8() })
+	return Catalog.Say("ui_a955a42c49e8", nil)
 }
 
 // UiA955a42c49e8 says "Plug-in system v1"
@@ -10155,7 +10383,7 @@ func (msgs Messages) UiA955a42c49e8() string {
 // UiE8a84ecbd83c says "Plug-in page creation failed:"
 // in the language the app shows.
 func UiE8a84ecbd83c() string {
-	return i18n.Say(func(l string) string { return In(l).UiE8a84ecbd83c() })
+	return Catalog.Say("ui_e8a84ecbd83c", nil)
 }
 
 // UiE8a84ecbd83c says "Plug-in page creation failed:"
@@ -10167,7 +10395,7 @@ func (msgs Messages) UiE8a84ecbd83c() string {
 // UiD47ea53711e9 says "The plug-in page is invalid:"
 // in the language the app shows.
 func UiD47ea53711e9() string {
-	return i18n.Say(func(l string) string { return In(l).UiD47ea53711e9() })
+	return Catalog.Say("ui_d47ea53711e9", nil)
 }
 
 // UiD47ea53711e9 says "The plug-in page is invalid:"
@@ -10179,7 +10407,7 @@ func (msgs Messages) UiD47ea53711e9() string {
 // Ui93616c59db5a says "The plug-in page has expired, please reload."
 // in the language the app shows.
 func Ui93616c59db5a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui93616c59db5a() })
+	return Catalog.Say("ui_93616c59db5a", nil)
 }
 
 // Ui93616c59db5a says "The plug-in page has expired, please reload."
@@ -10191,7 +10419,7 @@ func (msgs Messages) Ui93616c59db5a() string {
 // Ui44ce7ae909bb says "Search"
 // in the language the app shows.
 func Ui44ce7ae909bb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui44ce7ae909bb() })
+	return Catalog.Say("ui_44ce7ae909bb", nil)
 }
 
 // Ui44ce7ae909bb says "Search"
@@ -10203,7 +10431,7 @@ func (msgs Messages) Ui44ce7ae909bb() string {
 // Ui0eda7b7444a3 says "Search %[1]d times"
 // in the language the app shows.
 func Ui0eda7b7444a3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0eda7b7444a3() })
+	return Catalog.Say("ui_0eda7b7444a3", nil)
 }
 
 // Ui0eda7b7444a3 says "Search %[1]d times"
@@ -10215,7 +10443,7 @@ func (msgs Messages) Ui0eda7b7444a3() string {
 // UiC4722ef1899b says "Search MCP"
 // in the language the app shows.
 func UiC4722ef1899b() string {
-	return i18n.Say(func(l string) string { return In(l).UiC4722ef1899b() })
+	return Catalog.Say("ui_c4722ef1899b", nil)
 }
 
 // UiC4722ef1899b says "Search MCP"
@@ -10227,7 +10455,7 @@ func (msgs Messages) UiC4722ef1899b() string {
 // UiBef775637e06 says "Search SSH server"
 // in the language the app shows.
 func UiBef775637e06() string {
-	return i18n.Say(func(l string) string { return In(l).UiBef775637e06() })
+	return Catalog.Say("ui_bef775637e06", nil)
 }
 
 // UiBef775637e06 says "Search SSH server"
@@ -10239,7 +10467,7 @@ func (msgs Messages) UiBef775637e06() string {
 // UiB445ac0cb759 says "Search content"
 // in the language the app shows.
 func UiB445ac0cb759() string {
-	return i18n.Say(func(l string) string { return In(l).UiB445ac0cb759() })
+	return Catalog.Say("ui_b445ac0cb759", nil)
 }
 
 // UiB445ac0cb759 says "Search content"
@@ -10251,7 +10479,7 @@ func (msgs Messages) UiB445ac0cb759() string {
 // UiB63379c9abe6 says "Search workspace files"
 // in the language the app shows.
 func UiB63379c9abe6() string {
-	return i18n.Say(func(l string) string { return In(l).UiB63379c9abe6() })
+	return Catalog.Say("ui_b63379c9abe6", nil)
 }
 
 // UiB63379c9abe6 says "Search workspace files"
@@ -10263,7 +10491,7 @@ func (msgs Messages) UiB63379c9abe6() string {
 // Ui43b9d66b88a8 says "Search skills"
 // in the language the app shows.
 func Ui43b9d66b88a8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui43b9d66b88a8() })
+	return Catalog.Say("ui_43b9d66b88a8", nil)
 }
 
 // Ui43b9d66b88a8 says "Search skills"
@@ -10275,7 +10503,7 @@ func (msgs Messages) Ui43b9d66b88a8() string {
 // Ui0191c754eec0 says "Search Server"
 // in the language the app shows.
 func Ui0191c754eec0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0191c754eec0() })
+	return Catalog.Say("ui_0191c754eec0", nil)
 }
 
 // Ui0191c754eec0 says "Search Server"
@@ -10287,7 +10515,7 @@ func (msgs Messages) Ui0191c754eec0() string {
 // Ui4985012a0ee5 says "Search not completed:"
 // in the language the app shows.
 func Ui4985012a0ee5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4985012a0ee5() })
+	return Catalog.Say("ui_4985012a0ee5", nil)
 }
 
 // Ui4985012a0ee5 says "Search not completed:"
@@ -10299,7 +10527,7 @@ func (msgs Messages) Ui4985012a0ee5() string {
 // Ui93a8734cce30 says "Search Model"
 // in the language the app shows.
 func Ui93a8734cce30() string {
-	return i18n.Say(func(l string) string { return In(l).Ui93a8734cce30() })
+	return Catalog.Say("ui_93a8734cce30", nil)
 }
 
 // Ui93a8734cce30 says "Search Model"
@@ -10311,7 +10539,7 @@ func (msgs Messages) Ui93a8734cce30() string {
 // Ui7e2299398b19 says "Search model or supplier"
 // in the language the app shows.
 func Ui7e2299398b19() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7e2299398b19() })
+	return Catalog.Say("ui_7e2299398b19", nil)
 }
 
 // Ui7e2299398b19 says "Search model or supplier"
@@ -10323,7 +10551,7 @@ func (msgs Messages) Ui7e2299398b19() string {
 // Ui1e49d5041449 says "Touch your head"
 // in the language the app shows.
 func Ui1e49d5041449() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1e49d5041449() })
+	return Catalog.Say("ui_1e49d5041449", nil)
 }
 
 // Ui1e49d5041449 says "Touch your head"
@@ -10335,7 +10563,7 @@ func (msgs Messages) Ui1e49d5041449() string {
 // UiF341d1e2f315 says "I touched my head and received it, thank you master!"
 // in the language the app shows.
 func UiF341d1e2f315() string {
-	return i18n.Say(func(l string) string { return In(l).UiF341d1e2f315() })
+	return Catalog.Say("ui_f341d1e2f315", nil)
 }
 
 // UiF341d1e2f315 says "I touched my head and received it, thank you master!"
@@ -10347,7 +10575,7 @@ func (msgs Messages) UiF341d1e2f315() string {
 // Ui869c363ff25c says "Touch your pet’s head"
 // in the language the app shows.
 func Ui869c363ff25c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui869c363ff25c() })
+	return Catalog.Say("ui_869c363ff25c", nil)
 }
 
 // Ui869c363ff25c says "Touch your pet’s head"
@@ -10359,7 +10587,7 @@ func (msgs Messages) Ui869c363ff25c() string {
 // UiC3396195e91c says "Play"
 // in the language the app shows.
 func UiC3396195e91c() string {
-	return i18n.Say(func(l string) string { return In(l).UiC3396195e91c() })
+	return Catalog.Say("ui_c3396195e91c", nil)
 }
 
 // UiC3396195e91c says "Play"
@@ -10371,7 +10599,7 @@ func (msgs Messages) UiC3396195e91c() string {
 // UiEd31fbb483ee says "Operation"
 // in the language the app shows.
 func UiEd31fbb483ee() string {
-	return i18n.Say(func(l string) string { return In(l).UiEd31fbb483ee() })
+	return Catalog.Say("ui_ed31fbb483ee", nil)
 }
 
 // UiEd31fbb483ee says "Operation"
@@ -10383,7 +10611,7 @@ func (msgs Messages) UiEd31fbb483ee() string {
 // UiB81d6b9ec3bc says "Support stdio / SSE / Streamable HTTP; only tools with successful connection will inject AI, changes will be automati…"
 // in the language the app shows.
 func UiB81d6b9ec3bc() string {
-	return i18n.Say(func(l string) string { return In(l).UiB81d6b9ec3bc() })
+	return Catalog.Say("ui_b81d6b9ec3bc", nil)
 }
 
 // UiB81d6b9ec3bc says "Support stdio / SSE / Streamable HTTP; only tools with successful connection will inject AI, changes will be automati…"
@@ -10395,7 +10623,7 @@ func (msgs Messages) UiB81d6b9ec3bc() string {
 // UiE2c6751f828b says "Received"
 // in the language the app shows.
 func UiE2c6751f828b() string {
-	return i18n.Say(func(l string) string { return In(l).UiE2c6751f828b() })
+	return Catalog.Say("ui_e2c6751f828b", nil)
 }
 
 // UiE2c6751f828b says "Received"
@@ -10407,7 +10635,7 @@ func (msgs Messages) UiE2c6751f828b() string {
 // UiCe1d67c2703c says "Collapse sidebar"
 // in the language the app shows.
 func UiCe1d67c2703c() string {
-	return i18n.Say(func(l string) string { return In(l).UiCe1d67c2703c() })
+	return Catalog.Say("ui_ce1d67c2703c", nil)
 }
 
 // UiCe1d67c2703c says "Collapse sidebar"
@@ -10419,7 +10647,7 @@ func (msgs Messages) UiCe1d67c2703c() string {
 // Ui6f0357c397ed says "Collapse command"
 // in the language the app shows.
 func Ui6f0357c397ed() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6f0357c397ed() })
+	return Catalog.Say("ui_6f0357c397ed", nil)
 }
 
 // Ui6f0357c397ed says "Collapse command"
@@ -10431,7 +10659,7 @@ func (msgs Messages) Ui6f0357c397ed() string {
 // Ui13b5aeb531ab says "Close the question"
 // in the language the app shows.
 func Ui13b5aeb531ab() string {
-	return i18n.Say(func(l string) string { return In(l).Ui13b5aeb531ab() })
+	return Catalog.Say("ui_13b5aeb531ab", nil)
 }
 
 // Ui13b5aeb531ab says "Close the question"
@@ -10443,7 +10671,7 @@ func (msgs Messages) Ui13b5aeb531ab() string {
 // UiF24f48828782 says "Receive: The only message that has entered the model context; Send: The release is successful, but it does not mean t…"
 // in the language the app shows.
 func UiF24f48828782() string {
-	return i18n.Say(func(l string) string { return In(l).UiF24f48828782() })
+	return Catalog.Say("ui_f24f48828782", nil)
 }
 
 // UiF24f48828782 says "Receive: The only message that has entered the model context; Send: The release is successful, but it does not mean t…"
@@ -10455,7 +10683,7 @@ func (msgs Messages) UiF24f48828782() string {
 // Ui9b7824cefa1e says "Give up modification"
 // in the language the app shows.
 func Ui9b7824cefa1e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9b7824cefa1e() })
+	return Catalog.Say("ui_9b7824cefa1e", nil)
 }
 
 // Ui9b7824cefa1e says "Give up modification"
@@ -10467,7 +10695,7 @@ func (msgs Messages) Ui9b7824cefa1e() string {
 // UiDf6607790ec4 says "Give up on "
 // in the language the app shows.
 func UiDf6607790ec4() string {
-	return i18n.Say(func(l string) string { return In(l).UiDf6607790ec4() })
+	return Catalog.Say("ui_df6607790ec4", nil)
 }
 
 // UiDf6607790ec4 says "Give up on "
@@ -10479,7 +10707,7 @@ func (msgs Messages) UiDf6607790ec4() string {
 // UiF53c4be78aca says "Give up and quit"
 // in the language the app shows.
 func UiF53c4be78aca() string {
-	return i18n.Say(func(l string) string { return In(l).UiF53c4be78aca() })
+	return Catalog.Say("ui_f53c4be78aca", nil)
 }
 
 // UiF53c4be78aca says "Give up and quit"
@@ -10491,7 +10719,7 @@ func (msgs Messages) UiF53c4be78aca() string {
 // Ui312f9be6f726 says "Organize index"
 // in the language the app shows.
 func Ui312f9be6f726() string {
-	return i18n.Say(func(l string) string { return In(l).Ui312f9be6f726() })
+	return Catalog.Say("ui_312f9be6f726", nil)
 }
 
 // Ui312f9be6f726 says "Organize index"
@@ -10503,7 +10731,7 @@ func (msgs Messages) Ui312f9be6f726() string {
 // Ui7ef7285a3f14 says "Organize information, retrieve and maintain knowledge indexes."
 // in the language the app shows.
 func Ui7ef7285a3f14() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7ef7285a3f14() })
+	return Catalog.Say("ui_7ef7285a3f14", nil)
 }
 
 // Ui7ef7285a3f14 says "Organize information, retrieve and maintain knowledge indexes."
@@ -10515,7 +10743,7 @@ func (msgs Messages) Ui7ef7285a3f14() string {
 // Ui39932f24fe11 says "Documents"
 // in the language the app shows.
 func Ui39932f24fe11() string {
-	return i18n.Say(func(l string) string { return In(l).Ui39932f24fe11() })
+	return Catalog.Say("ui_39932f24fe11", nil)
 }
 
 // Ui39932f24fe11 says "Documents"
@@ -10527,7 +10755,7 @@ func (msgs Messages) Ui39932f24fe11() string {
 // Ui3703e47860f6 says "File does not exist"
 // in the language the app shows.
 func Ui3703e47860f6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3703e47860f6() })
+	return Catalog.Say("ui_3703e47860f6", nil)
 }
 
 // Ui3703e47860f6 says "File does not exist"
@@ -10539,7 +10767,7 @@ func (msgs Messages) Ui3703e47860f6() string {
 // UiE600d7884701 says "The file does not exist. It may not have been created or it may have been deleted:"
 // in the language the app shows.
 func UiE600d7884701() string {
-	return i18n.Say(func(l string) string { return In(l).UiE600d7884701() })
+	return Catalog.Say("ui_e600d7884701", nil)
 }
 
 // UiE600d7884701 says "The file does not exist. It may not have been created or it may have been deleted:"
@@ -10551,7 +10779,7 @@ func (msgs Messages) UiE600d7884701() string {
 // Ui800e19b42961 says "File information"
 // in the language the app shows.
 func Ui800e19b42961() string {
-	return i18n.Say(func(l string) string { return In(l).Ui800e19b42961() })
+	return Catalog.Say("ui_800e19b42961", nil)
 }
 
 // Ui800e19b42961 says "File information"
@@ -10563,7 +10791,7 @@ func (msgs Messages) Ui800e19b42961() string {
 // Ui1fce095cf065 says "The content has changed during file loading and the replacement has been cancelled."
 // in the language the app shows.
 func Ui1fce095cf065() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1fce095cf065() })
+	return Catalog.Say("ui_1fce095cf065", nil)
 }
 
 // Ui1fce095cf065 says "The content has changed during file loading and the replacement has been cancelled."
@@ -10575,7 +10803,7 @@ func (msgs Messages) Ui1fce095cf065() string {
 // Ui273c65ddc3f1 says "File name"
 // in the language the app shows.
 func Ui273c65ddc3f1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui273c65ddc3f1() })
+	return Catalog.Say("ui_273c65ddc3f1", nil)
 }
 
 // Ui273c65ddc3f1 says "File name"
@@ -10587,7 +10815,7 @@ func (msgs Messages) Ui273c65ddc3f1() string {
 // Ui2553a785fef2 says "File saved"
 // in the language the app shows.
 func Ui2553a785fef2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2553a785fef2() })
+	return Catalog.Say("ui_2553a785fef2", nil)
 }
 
 // Ui2553a785fef2 says "File saved"
@@ -10599,7 +10827,7 @@ func (msgs Messages) Ui2553a785fef2() string {
 // Ui4cbb4d64c61e says "File refreshed"
 // in the language the app shows.
 func Ui4cbb4d64c61e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4cbb4d64c61e() })
+	return Catalog.Say("ui_4cbb4d64c61e", nil)
 }
 
 // Ui4cbb4d64c61e says "File refreshed"
@@ -10611,7 +10839,7 @@ func (msgs Messages) Ui4cbb4d64c61e() string {
 // Ui49eccc2ab28e says "File copied"
 // in the language the app shows.
 func Ui49eccc2ab28e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui49eccc2ab28e() })
+	return Catalog.Say("ui_49eccc2ab28e", nil)
 }
 
 // Ui49eccc2ab28e says "File copied"
@@ -10623,7 +10851,7 @@ func (msgs Messages) Ui49eccc2ab28e() string {
 // UiBd469c6b8097 says "File reference list"
 // in the language the app shows.
 func UiBd469c6b8097() string {
-	return i18n.Say(func(l string) string { return In(l).UiBd469c6b8097() })
+	return Catalog.Say("ui_bd469c6b8097", nil)
 }
 
 // UiBd469c6b8097 says "File reference list"
@@ -10635,7 +10863,7 @@ func (msgs Messages) UiBd469c6b8097() string {
 // UiD98133deb50f says "File Reference Panel"
 // in the language the app shows.
 func UiD98133deb50f() string {
-	return i18n.Say(func(l string) string { return In(l).UiD98133deb50f() })
+	return Catalog.Say("ui_d98133deb50f", nil)
 }
 
 // UiD98133deb50f says "File Reference Panel"
@@ -10647,7 +10875,7 @@ func (msgs Messages) UiD98133deb50f() string {
 // UiB3fa95f830ed says "Number of files"
 // in the language the app shows.
 func UiB3fa95f830ed() string {
-	return i18n.Say(func(l string) string { return In(l).UiB3fa95f830ed() })
+	return Catalog.Say("ui_b3fa95f830ed", nil)
 }
 
 // UiB3fa95f830ed says "Number of files"
@@ -10659,7 +10887,7 @@ func (msgs Messages) UiB3fa95f830ed() string {
 // Ui2934c28fbfe3 says "The file has unsaved modifications and the replacement has been cancelled."
 // in the language the app shows.
 func Ui2934c28fbfe3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2934c28fbfe3() })
+	return Catalog.Say("ui_2934c28fbfe3", nil)
 }
 
 // Ui2934c28fbfe3 says "The file has unsaved modifications and the replacement has been cancelled."
@@ -10671,7 +10899,7 @@ func (msgs Messages) Ui2934c28fbfe3() string {
 // Ui79f138619ea4 says "The file format is incorrect, JSON containing the nodes array is required."
 // in the language the app shows.
 func Ui79f138619ea4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui79f138619ea4() })
+	return Catalog.Say("ui_79f138619ea4", nil)
 }
 
 // Ui79f138619ea4 says "The file format is incorrect, JSON containing the nodes array is required."
@@ -10683,7 +10911,7 @@ func (msgs Messages) Ui79f138619ea4() string {
 // UiEa3c39131a34 says "The file is being saved, please close it later."
 // in the language the app shows.
 func UiEa3c39131a34() string {
-	return i18n.Say(func(l string) string { return In(l).UiEa3c39131a34() })
+	return Catalog.Say("ui_ea3c39131a34", nil)
 }
 
 // UiEa3c39131a34 says "The file is being saved, please close it later."
@@ -10695,7 +10923,7 @@ func (msgs Messages) UiEa3c39131a34() string {
 // Ui0bf37a7cf1c6 says "The file is being saved, please open other files later."
 // in the language the app shows.
 func Ui0bf37a7cf1c6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0bf37a7cf1c6() })
+	return Catalog.Say("ui_0bf37a7cf1c6", nil)
 }
 
 // Ui0bf37a7cf1c6 says "The file is being saved, please open other files later."
@@ -10707,7 +10935,7 @@ func (msgs Messages) Ui0bf37a7cf1c6() string {
 // UiEd9bb8614735 says "The file is being saved, please exit later."
 // in the language the app shows.
 func UiEd9bb8614735() string {
-	return i18n.Say(func(l string) string { return In(l).UiEd9bb8614735() })
+	return Catalog.Say("ui_ed9bb8614735", nil)
 }
 
 // UiEd9bb8614735 says "The file is being saved, please exit later."
@@ -10719,7 +10947,7 @@ func (msgs Messages) UiEd9bb8614735() string {
 // UiB086216c946e says "File has no HTML preview"
 // in the language the app shows.
 func UiB086216c946e() string {
-	return i18n.Say(func(l string) string { return In(l).UiB086216c946e() })
+	return Catalog.Say("ui_b086216c946e", nil)
 }
 
 // UiB086216c946e says "File has no HTML preview"
@@ -10731,7 +10959,7 @@ func (msgs Messages) UiB086216c946e() string {
 // UiA1e585ab6100 says "File Browser Help"
 // in the language the app shows.
 func UiA1e585ab6100() string {
-	return i18n.Say(func(l string) string { return In(l).UiA1e585ab6100() })
+	return Catalog.Say("ui_a1e585ab6100", nil)
 }
 
 // UiA1e585ab6100 says "File Browser Help"
@@ -10743,7 +10971,7 @@ func (msgs Messages) UiA1e585ab6100() string {
 // Ui38800682043a says "The file status has changed and loading has been cancelled."
 // in the language the app shows.
 func Ui38800682043a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui38800682043a() })
+	return Catalog.Say("ui_38800682043a", nil)
 }
 
 // Ui38800682043a says "The file status has changed and loading has been cancelled."
@@ -10755,7 +10983,7 @@ func (msgs Messages) Ui38800682043a() string {
 // UiD30d65f78c5c says "File Editor"
 // in the language the app shows.
 func UiD30d65f78c5c() string {
-	return i18n.Say(func(l string) string { return In(l).UiD30d65f78c5c() })
+	return Catalog.Say("ui_d30d65f78c5c", nil)
 }
 
 // UiD30d65f78c5c says "File Editor"
@@ -10767,7 +10995,7 @@ func (msgs Messages) UiD30d65f78c5c() string {
 // Ui52716bda8cb8 says "File exceeds 2 MB"
 // in the language the app shows.
 func Ui52716bda8cb8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui52716bda8cb8() })
+	return Catalog.Say("ui_52716bda8cb8", nil)
 }
 
 // Ui52716bda8cb8 says "File exceeds 2 MB"
@@ -10779,7 +11007,7 @@ func (msgs Messages) Ui52716bda8cb8() string {
 // UiA18d7a9a089e says "Too many files, the directory list only displays the first 1000 items"
 // in the language the app shows.
 func UiA18d7a9a089e() string {
-	return i18n.Say(func(l string) string { return In(l).UiA18d7a9a089e() })
+	return Catalog.Say("ui_a18d7a9a089e", nil)
 }
 
 // UiA18d7a9a089e says "Too many files, the directory list only displays the first 1000 items"
@@ -10791,7 +11019,7 @@ func (msgs Messages) UiA18d7a9a089e() string {
 // Ui68451a044aec says "The file is too large (maximum 2MB)"
 // in the language the app shows.
 func Ui68451a044aec() string {
-	return i18n.Say(func(l string) string { return In(l).Ui68451a044aec() })
+	return Catalog.Say("ui_68451a044aec", nil)
 }
 
 // Ui68451a044aec says "The file is too large (maximum 2MB)"
@@ -10803,7 +11031,7 @@ func (msgs Messages) Ui68451a044aec() string {
 // Ui1967d5f5a124 says "File preview failed:"
 // in the language the app shows.
 func Ui1967d5f5a124() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1967d5f5a124() })
+	return Catalog.Say("ui_1967d5f5a124", nil)
 }
 
 // Ui1967d5f5a124 says "File preview failed:"
@@ -10815,7 +11043,7 @@ func (msgs Messages) Ui1967d5f5a124() string {
 // UiEf89a99a5589 says "The text is not a valid UTF-8 encoding"
 // in the language the app shows.
 func UiEf89a99a5589() string {
-	return i18n.Say(func(l string) string { return In(l).UiEf89a99a5589() })
+	return Catalog.Say("ui_ef89a99a5589", nil)
 }
 
 // UiEf89a99a5589 says "The text is not a valid UTF-8 encoding"
@@ -10827,7 +11055,7 @@ func (msgs Messages) UiEf89a99a5589() string {
 // UiD4e41e7fdb32 says "The text attachment exceeds 200 KB and cannot be sent."
 // in the language the app shows.
 func UiD4e41e7fdb32() string {
-	return i18n.Say(func(l string) string { return In(l).UiD4e41e7fdb32() })
+	return Catalog.Say("ui_d4e41e7fdb32", nil)
 }
 
 // UiD4e41e7fdb32 says "The text attachment exceeds 200 KB and cannot be sent."
@@ -10839,7 +11067,7 @@ func (msgs Messages) UiD4e41e7fdb32() string {
 // Ui34485225b5da says "Vincentian Pictures"
 // in the language the app shows.
 func Ui34485225b5da() string {
-	return i18n.Say(func(l string) string { return In(l).Ui34485225b5da() })
+	return Catalog.Say("ui_34485225b5da", nil)
 }
 
 // Ui34485225b5da says "Vincentian Pictures"
@@ -10851,7 +11079,7 @@ func (msgs Messages) Ui34485225b5da() string {
 // UiEa4b29f58f87 says "New conversation"
 // in the language the app shows.
 func UiEa4b29f58f87() string {
-	return i18n.Say(func(l string) string { return In(l).UiEa4b29f58f87() })
+	return Catalog.Say("ui_ea4b29f58f87", nil)
 }
 
 // UiEa4b29f58f87 says "New conversation"
@@ -10863,7 +11091,7 @@ func (msgs Messages) UiEa4b29f58f87() string {
 // Ui58e21b8737cc says "Create new session"
 // in the language the app shows.
 func Ui58e21b8737cc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui58e21b8737cc() })
+	return Catalog.Say("ui_58e21b8737cc", nil)
 }
 
 // Ui58e21b8737cc says "Create new session"
@@ -10875,7 +11103,7 @@ func (msgs Messages) Ui58e21b8737cc() string {
 // Ui9ed653ca13ac says "Create a new session and clear the context"
 // in the language the app shows.
 func Ui9ed653ca13ac() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9ed653ca13ac() })
+	return Catalog.Say("ui_9ed653ca13ac", nil)
 }
 
 // Ui9ed653ca13ac says "Create a new session and clear the context"
@@ -10887,7 +11115,7 @@ func (msgs Messages) Ui9ed653ca13ac() string {
 // Ui6ddd1eaccab1 says "Create new file"
 // in the language the app shows.
 func Ui6ddd1eaccab1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6ddd1eaccab1() })
+	return Catalog.Say("ui_6ddd1eaccab1", nil)
 }
 
 // Ui6ddd1eaccab1 says "Create new file"
@@ -10899,7 +11127,7 @@ func (msgs Messages) Ui6ddd1eaccab1() string {
 // UiD5f6f645ff5e says "Create new directory"
 // in the language the app shows.
 func UiD5f6f645ff5e() string {
-	return i18n.Say(func(l string) string { return In(l).UiD5f6f645ff5e() })
+	return Catalog.Say("ui_d5f6f645ff5e", nil)
 }
 
 // UiD5f6f645ff5e says "Create new directory"
@@ -10911,7 +11139,7 @@ func (msgs Messages) UiD5f6f645ff5e() string {
 // Ui32493ceb3254 says "New version "
 // in the language the app shows.
 func Ui32493ceb3254() string {
-	return i18n.Say(func(l string) string { return In(l).Ui32493ceb3254() })
+	return Catalog.Say("ui_32493ceb3254", nil)
 }
 
 // Ui32493ceb3254 says "New version "
@@ -10923,7 +11151,7 @@ func (msgs Messages) Ui32493ceb3254() string {
 // Ui1121471a0ff4 says "Direction"
 // in the language the app shows.
 func Ui1121471a0ff4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1121471a0ff4() })
+	return Catalog.Say("ui_1121471a0ff4", nil)
 }
 
 // Ui1121471a0ff4 says "Direction"
@@ -10935,7 +11163,7 @@ func (msgs Messages) Ui1121471a0ff4() string {
 // Ui484d55613910 says "None"
 // in the language the app shows.
 func Ui484d55613910() string {
-	return i18n.Say(func(l string) string { return In(l).Ui484d55613910() })
+	return Catalog.Say("ui_484d55613910", nil)
 }
 
 // Ui484d55613910 says "None"
@@ -10947,7 +11175,7 @@ func (msgs Messages) Ui484d55613910() string {
 // UiEc243ecd1e8d says "No MCP service"
 // in the language the app shows.
 func UiEc243ecd1e8d() string {
-	return i18n.Say(func(l string) string { return In(l).UiEc243ecd1e8d() })
+	return Catalog.Say("ui_ec243ecd1e8d", nil)
 }
 
 // UiEc243ecd1e8d says "No MCP service"
@@ -10959,7 +11187,7 @@ func (msgs Messages) UiEc243ecd1e8d() string {
 // Ui9ddd20ede7da says "No matching command"
 // in the language the app shows.
 func Ui9ddd20ede7da() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9ddd20ede7da() })
+	return Catalog.Say("ui_9ddd20ede7da", nil)
 }
 
 // Ui9ddd20ede7da says "No matching command"
@@ -10971,7 +11199,7 @@ func (msgs Messages) Ui9ddd20ede7da() string {
 // Ui255c8d56e8bb says "No matching results"
 // in the language the app shows.
 func Ui255c8d56e8bb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui255c8d56e8bb() })
+	return Catalog.Say("ui_255c8d56e8bb", nil)
 }
 
 // Ui255c8d56e8bb says "No matching results"
@@ -10983,7 +11211,7 @@ func (msgs Messages) Ui255c8d56e8bb() string {
 // UiD29f7e4ee099 says "No history"
 // in the language the app shows.
 func UiD29f7e4ee099() string {
-	return i18n.Say(func(l string) string { return In(l).UiD29f7e4ee099() })
+	return Catalog.Say("ui_d29f7e4ee099", nil)
 }
 
 // UiD29f7e4ee099 says "No history"
@@ -10995,7 +11223,7 @@ func (msgs Messages) UiD29f7e4ee099() string {
 // Ui8ae96d747e59 says "No description"
 // in the language the app shows.
 func Ui8ae96d747e59() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8ae96d747e59() })
+	return Catalog.Say("ui_8ae96d747e59", nil)
 }
 
 // Ui8ae96d747e59 says "No description"
@@ -11007,7 +11235,7 @@ func (msgs Messages) Ui8ae96d747e59() string {
 // Ui2c1bdb2ae6a3 says "Invalid"
 // in the language the app shows.
 func Ui2c1bdb2ae6a3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2c1bdb2ae6a3() })
+	return Catalog.Say("ui_2c1bdb2ae6a3", nil)
 }
 
 // Ui2c1bdb2ae6a3 says "Invalid"
@@ -11019,7 +11247,7 @@ func (msgs Messages) Ui2c1bdb2ae6a3() string {
 // Ui81e7b58717df says "No text diff."
 // in the language the app shows.
 func Ui81e7b58717df() string {
-	return i18n.Say(func(l string) string { return In(l).Ui81e7b58717df() })
+	return Catalog.Say("ui_81e7b58717df", nil)
 }
 
 // Ui81e7b58717df says "No text diff."
@@ -11031,7 +11259,7 @@ func (msgs Messages) Ui81e7b58717df() string {
 // Ui274a18ab258d says "Unable to import, please select a valid Ally dialogue model configuration file."
 // in the language the app shows.
 func Ui274a18ab258d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui274a18ab258d() })
+	return Catalog.Say("ui_274a18ab258d", nil)
 }
 
 // Ui274a18ab258d says "Unable to import, please select a valid Ally dialogue model configuration file."
@@ -11043,7 +11271,7 @@ func (msgs Messages) Ui274a18ab258d() string {
 // Ui41bd295a7f1b says "Unable to import, please select a valid Ally graph model configuration file."
 // in the language the app shows.
 func Ui41bd295a7f1b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui41bd295a7f1b() })
+	return Catalog.Say("ui_41bd295a7f1b", nil)
 }
 
 // Ui41bd295a7f1b says "Unable to import, please select a valid Ally graph model configuration file."
@@ -11055,7 +11283,7 @@ func (msgs Messages) Ui41bd295a7f1b() string {
 // Ui7a5b0c1373d9 says "Unable to import, please select a valid model configuration file."
 // in the language the app shows.
 func Ui7a5b0c1373d9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7a5b0c1373d9() })
+	return Catalog.Say("ui_7a5b0c1373d9", nil)
 }
 
 // Ui7a5b0c1373d9 says "Unable to import, please select a valid model configuration file."
@@ -11067,7 +11295,7 @@ func (msgs Messages) Ui7a5b0c1373d9() string {
 // UiBad63d15f914 says "Unable to import: MCP configuration is not a valid JSON"
 // in the language the app shows.
 func UiBad63d15f914() string {
-	return i18n.Say(func(l string) string { return In(l).UiBad63d15f914() })
+	return Catalog.Say("ui_bad63d15f914", nil)
 }
 
 // UiBad63d15f914 says "Unable to import: MCP configuration is not a valid JSON"
@@ -11079,7 +11307,7 @@ func (msgs Messages) UiBad63d15f914() string {
 // Ui7555c79771e0 says "Unable to start recording shortcut keys:"
 // in the language the app shows.
 func Ui7555c79771e0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7555c79771e0() })
+	return Catalog.Say("ui_7555c79771e0", nil)
 }
 
 // Ui7555c79771e0 says "Unable to start recording shortcut keys:"
@@ -11091,7 +11319,7 @@ func (msgs Messages) Ui7555c79771e0() string {
 // UiAde2cdfb85ea says "Unable to parse image model file: %[1]w"
 // in the language the app shows.
 func UiAde2cdfb85ea() string {
-	return i18n.Say(func(l string) string { return In(l).UiAde2cdfb85ea() })
+	return Catalog.Say("ui_ade2cdfb85ea", nil)
 }
 
 // UiAde2cdfb85ea says "Unable to parse image model file: %[1]w"
@@ -11103,7 +11331,7 @@ func (msgs Messages) UiAde2cdfb85ea() string {
 // Ui6d65cf48d90c says "Unable to parse voice model configuration: %[1]w"
 // in the language the app shows.
 func Ui6d65cf48d90c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6d65cf48d90c() })
+	return Catalog.Say("ui_6d65cf48d90c", nil)
 }
 
 // Ui6d65cf48d90c says "Unable to parse voice model configuration: %[1]w"
@@ -11115,7 +11343,7 @@ func (msgs Messages) Ui6d65cf48d90c() string {
 // Ui7c6a44402ecf says "Unable to read image:"
 // in the language the app shows.
 func Ui7c6a44402ecf() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7c6a44402ecf() })
+	return Catalog.Say("ui_7c6a44402ecf", nil)
 }
 
 // Ui7c6a44402ecf says "Unable to read image:"
@@ -11127,7 +11355,7 @@ func (msgs Messages) Ui7c6a44402ecf() string {
 // Ui66bbfd8d5f2a says "Unable to read image: %[1]w"
 // in the language the app shows.
 func Ui66bbfd8d5f2a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui66bbfd8d5f2a() })
+	return Catalog.Say("ui_66bbfd8d5f2a", nil)
 }
 
 // Ui66bbfd8d5f2a says "Unable to read image: %[1]w"
@@ -11139,7 +11367,7 @@ func (msgs Messages) Ui66bbfd8d5f2a() string {
 // Ui959e0764a641 says "This file cannot be previewed"
 // in the language the app shows.
 func Ui959e0764a641() string {
-	return i18n.Say(func(l string) string { return In(l).Ui959e0764a641() })
+	return Catalog.Say("ui_959e0764a641", nil)
 }
 
 // Ui959e0764a641 says "This file cannot be previewed"
@@ -11151,7 +11379,7 @@ func (msgs Messages) Ui959e0764a641() string {
 // UiF1c9cc430f6e says "No result"
 // in the language the app shows.
 func UiF1c9cc430f6e() string {
-	return i18n.Say(func(l string) string { return In(l).UiF1c9cc430f6e() })
+	return Catalog.Say("ui_f1c9cc430f6e", nil)
 }
 
 // UiF1c9cc430f6e says "No result"
@@ -11163,7 +11391,7 @@ func (msgs Messages) UiF1c9cc430f6e() string {
 // Ui85217f7aff77 says "Sun"
 // in the language the app shows.
 func Ui85217f7aff77() string {
-	return i18n.Say(func(l string) string { return In(l).Ui85217f7aff77() })
+	return Catalog.Say("ui_85217f7aff77", nil)
 }
 
 // Ui85217f7aff77 says "Sun"
@@ -11175,7 +11403,7 @@ func (msgs Messages) Ui85217f7aff77() string {
 // Ui8b6ff498515b says "time"
 // in the language the app shows.
 func Ui8b6ff498515b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8b6ff498515b() })
+	return Catalog.Say("ui_8b6ff498515b", nil)
 }
 
 // Ui8b6ff498515b says "time"
@@ -11187,7 +11415,7 @@ func (msgs Messages) Ui8b6ff498515b() string {
 // UiE88294b941ee says "The clear text is saved in the local configuration directory. Please do not share this file."
 // in the language the app shows.
 func UiE88294b941ee() string {
-	return i18n.Say(func(l string) string { return In(l).UiE88294b941ee() })
+	return Catalog.Say("ui_e88294b941ee", nil)
 }
 
 // UiE88294b941ee says "The clear text is saved in the local configuration directory. Please do not share this file."
@@ -11199,7 +11427,7 @@ func (msgs Messages) UiE88294b941ee() string {
 // UiB5141d3d19e9 says "Yes"
 // in the language the app shows.
 func UiB5141d3d19e9() string {
-	return i18n.Say(func(l string) string { return In(l).UiB5141d3d19e9() })
+	return Catalog.Say("ui_b5141d3d19e9", nil)
 }
 
 // UiB5141d3d19e9 says "Yes"
@@ -11211,7 +11439,7 @@ func (msgs Messages) UiB5141d3d19e9() string {
 // Ui7a1e2b964b67 says "Nickname"
 // in the language the app shows.
 func Ui7a1e2b964b67() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7a1e2b964b67() })
+	return Catalog.Say("ui_7a1e2b964b67", nil)
 }
 
 // Ui7a1e2b964b67 says "Nickname"
@@ -11223,7 +11451,7 @@ func (msgs Messages) Ui7a1e2b964b67() string {
 // UiCeacb6956851 says "Nickname is required"
 // in the language the app shows.
 func UiCeacb6956851() string {
-	return i18n.Say(func(l string) string { return In(l).UiCeacb6956851() })
+	return Catalog.Say("ui_ceacb6956851", nil)
 }
 
 // UiCeacb6956851 says "Nickname is required"
@@ -11235,7 +11463,7 @@ func (msgs Messages) UiCeacb6956851() string {
 // Ui2166772cf952 says "Show "
 // in the language the app shows.
 func Ui2166772cf952() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2166772cf952() })
+	return Catalog.Say("ui_2166772cf952", nil)
 }
 
 // Ui2166772cf952 says "Show "
@@ -11247,7 +11475,7 @@ func (msgs Messages) Ui2166772cf952() string {
 // UiB38dd6d2c500 says "Show desktop pets"
 // in the language the app shows.
 func UiB38dd6d2c500() string {
-	return i18n.Say(func(l string) string { return In(l).UiB38dd6d2c500() })
+	return Catalog.Say("ui_b38dd6d2c500", nil)
 }
 
 // UiB38dd6d2c500 says "Show desktop pets"
@@ -11259,7 +11487,7 @@ func (msgs Messages) UiB38dd6d2c500() string {
 // UiD8e9a7fa2086 says "Good evening"
 // in the language the app shows.
 func UiD8e9a7fa2086() string {
-	return i18n.Say(func(l string) string { return In(l).UiD8e9a7fa2086() })
+	return Catalog.Say("ui_d8e9a7fa2086", nil)
 }
 
 // UiD8e9a7fa2086 says "Good evening"
@@ -11271,7 +11499,7 @@ func (msgs Messages) UiD8e9a7fa2086() string {
 // Ui42c7b6177bdb says "This type of attachment is not supported yet; please select an image or text file"
 // in the language the app shows.
 func Ui42c7b6177bdb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui42c7b6177bdb() })
+	return Catalog.Say("ui_42c7b6177bdb", nil)
 }
 
 // Ui42c7b6177bdb says "This type of attachment is not supported yet; please select an image or text file"
@@ -11283,7 +11511,7 @@ func (msgs Messages) Ui42c7b6177bdb() string {
 // Ui2af6c287d103 says "This voice protocol is not supported yet"
 // in the language the app shows.
 func Ui2af6c287d103() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2af6c287d103() })
+	return Catalog.Say("ui_2af6c287d103", nil)
 }
 
 // Ui2af6c287d103 says "This voice protocol is not supported yet"
@@ -11295,7 +11523,7 @@ func (msgs Messages) Ui2af6c287d103() string {
 // Ui8d12fc0d4eb2 says "Pause"
 // in the language the app shows.
 func Ui8d12fc0d4eb2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8d12fc0d4eb2() })
+	return Catalog.Say("ui_8d12fc0d4eb2", nil)
 }
 
 // Ui8d12fc0d4eb2 says "Pause"
@@ -11307,7 +11535,7 @@ func (msgs Messages) Ui8d12fc0d4eb2() string {
 // Ui53250c2518cc says "No MCP service yet"
 // in the language the app shows.
 func Ui53250c2518cc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui53250c2518cc() })
+	return Catalog.Say("ui_53250c2518cc", nil)
 }
 
 // Ui53250c2518cc says "No MCP service yet"
@@ -11319,7 +11547,7 @@ func (msgs Messages) Ui53250c2518cc() string {
 // UiBfa06e4c4e90 says "No skills available yet"
 // in the language the app shows.
 func UiBfa06e4c4e90() string {
-	return i18n.Say(func(l string) string { return In(l).UiBfa06e4c4e90() })
+	return Catalog.Say("ui_bfa06e4c4e90", nil)
 }
 
 // UiBfa06e4c4e90 says "No skills available yet"
@@ -11331,7 +11559,7 @@ func (msgs Messages) UiBfa06e4c4e90() string {
 // Ui4b26f6b09d7e says "No background service yet"
 // in the language the app shows.
 func Ui4b26f6b09d7e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4b26f6b09d7e() })
+	return Catalog.Say("ui_4b26f6b09d7e", nil)
 }
 
 // Ui4b26f6b09d7e says "No background service yet"
@@ -11343,7 +11571,7 @@ func (msgs Messages) Ui4b26f6b09d7e() string {
 // UiD55f6399fa4b says "No scheduled tasks yet"
 // in the language the app shows.
 func UiD55f6399fa4b() string {
-	return i18n.Say(func(l string) string { return In(l).UiD55f6399fa4b() })
+	return Catalog.Say("ui_d55f6399fa4b", nil)
 }
 
 // UiD55f6399fa4b says "No scheduled tasks yet"
@@ -11355,7 +11583,7 @@ func (msgs Messages) UiD55f6399fa4b() string {
 // UiDae2b2c5b5a2 says "No tools yet"
 // in the language the app shows.
 func UiDae2b2c5b5a2() string {
-	return i18n.Say(func(l string) string { return In(l).UiDae2b2c5b5a2() })
+	return Catalog.Say("ui_dae2b2c5b5a2", nil)
 }
 
 // UiDae2b2c5b5a2 says "No tools yet"
@@ -11367,7 +11595,7 @@ func (msgs Messages) UiDae2b2c5b5a2() string {
 // UiF648ec92336f says "No usage data yet"
 // in the language the app shows.
 func UiF648ec92336f() string {
-	return i18n.Say(func(l string) string { return In(l).UiF648ec92336f() })
+	return Catalog.Say("ui_f648ec92336f", nil)
 }
 
 // UiF648ec92336f says "No usage data yet"
@@ -11379,7 +11607,7 @@ func (msgs Messages) UiF648ec92336f() string {
 // Ui46ca86da52b3 says "No record yet"
 // in the language the app shows.
 func Ui46ca86da52b3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui46ca86da52b3() })
+	return Catalog.Say("ui_46ca86da52b3", nil)
 }
 
 // Ui46ca86da52b3 says "No record yet"
@@ -11391,7 +11619,7 @@ func (msgs Messages) Ui46ca86da52b3() string {
 // Ui0eacad21fc21 says "There is currently no configured SSH server"
 // in the language the app shows.
 func Ui0eacad21fc21() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0eacad21fc21() })
+	return Catalog.Say("ui_0eacad21fc21", nil)
 }
 
 // Ui0eacad21fc21 says "There is currently no configured SSH server"
@@ -11403,7 +11631,7 @@ func (msgs Messages) Ui0eacad21fc21() string {
 // Ui916afcd85322 says "Replacement"
 // in the language the app shows.
 func Ui916afcd85322() string {
-	return i18n.Say(func(l string) string { return In(l).Ui916afcd85322() })
+	return Catalog.Say("ui_916afcd85322", nil)
 }
 
 // Ui916afcd85322 says "Replacement"
@@ -11415,7 +11643,7 @@ func (msgs Messages) Ui916afcd85322() string {
 // Ui4c5bfb10fc88 says "Change picture"
 // in the language the app shows.
 func Ui4c5bfb10fc88() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4c5bfb10fc88() })
+	return Catalog.Say("ui_4c5bfb10fc88", nil)
 }
 
 // Ui4c5bfb10fc88 says "Change picture"
@@ -11427,7 +11655,7 @@ func (msgs Messages) Ui4c5bfb10fc88() string {
 // Ui3055a035f0eb says "Update"
 // in the language the app shows.
 func Ui3055a035f0eb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3055a035f0eb() })
+	return Catalog.Say("ui_3055a035f0eb", nil)
 }
 
 // Ui3055a035f0eb says "Update"
@@ -11439,7 +11667,7 @@ func (msgs Messages) Ui3055a035f0eb() string {
 // Ui263903dcdfa0 says "Update CODEGRAPH.md navigation"
 // in the language the app shows.
 func Ui263903dcdfa0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui263903dcdfa0() })
+	return Catalog.Say("ui_263903dcdfa0", nil)
 }
 
 // Ui263903dcdfa0 says "Update CODEGRAPH.md navigation"
@@ -11451,7 +11679,7 @@ func (msgs Messages) Ui263903dcdfa0() string {
 // UiA10debf684ca says "Verify summary and source of update package before applying."
 // in the language the app shows.
 func UiA10debf684ca() string {
-	return i18n.Say(func(l string) string { return In(l).UiA10debf684ca() })
+	return Catalog.Say("ui_a10debf684ca", nil)
 }
 
 // UiA10debf684ca says "Verify summary and source of update package before applying."
@@ -11463,7 +11691,7 @@ func (msgs Messages) UiA10debf684ca() string {
 // Ui9cac1adaaf5d says "Update map"
 // in the language the app shows.
 func Ui9cac1adaaf5d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9cac1adaaf5d() })
+	return Catalog.Say("ui_9cac1adaaf5d", nil)
 }
 
 // Ui9cac1adaaf5d says "Update map"
@@ -11475,7 +11703,7 @@ func (msgs Messages) Ui9cac1adaaf5d() string {
 // UiEc99e5c45d64 says "Update failed"
 // in the language the app shows.
 func UiEc99e5c45d64() string {
-	return i18n.Say(func(l string) string { return In(l).UiEc99e5c45d64() })
+	return Catalog.Say("ui_ec99e5c45d64", nil)
 }
 
 // UiEc99e5c45d64 says "Update failed"
@@ -11487,7 +11715,7 @@ func (msgs Messages) UiEc99e5c45d64() string {
 // Ui4f2e8a8d4cb3 says "Update failed:"
 // in the language the app shows.
 func Ui4f2e8a8d4cb3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4f2e8a8d4cb3() })
+	return Catalog.Say("ui_4f2e8a8d4cb3", nil)
 }
 
 // Ui4f2e8a8d4cb3 says "Update failed:"
@@ -11499,7 +11727,7 @@ func (msgs Messages) Ui4f2e8a8d4cb3() string {
 // UiDdb6246662f9 says "The update has been installed and is exiting; please reopen Ally."
 // in the language the app shows.
 func UiDdb6246662f9() string {
-	return i18n.Say(func(l string) string { return In(l).UiDdb6246662f9() })
+	return Catalog.Say("ui_ddb6246662f9", nil)
 }
 
 // UiDdb6246662f9 says "The update has been installed and is exiting; please reopen Ally."
@@ -11511,7 +11739,7 @@ func (msgs Messages) UiDdb6246662f9() string {
 // Ui1c0062b24af8 says "Update news"
 // in the language the app shows.
 func Ui1c0062b24af8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1c0062b24af8() })
+	return Catalog.Say("ui_1c0062b24af8", nil)
 }
 
 // Ui1c0062b24af8 says "Update news"
@@ -11523,7 +11751,7 @@ func (msgs Messages) Ui1c0062b24af8() string {
 // UiFc55ea182ed4 says "Update progress"
 // in the language the app shows.
 func UiFc55ea182ed4() string {
-	return i18n.Say(func(l string) string { return In(l).UiFc55ea182ed4() })
+	return Catalog.Say("ui_fc55ea182ed4", nil)
 }
 
 // UiFc55ea182ed4 says "Update progress"
@@ -11535,7 +11763,7 @@ func (msgs Messages) UiFc55ea182ed4() string {
 // UiEc40e3dc402b says "Older message (%[1]d block)"
 // in the language the app shows.
 func UiEc40e3dc402b() string {
-	return i18n.Say(func(l string) string { return In(l).UiEc40e3dc402b() })
+	return Catalog.Say("ui_ec40e3dc402b", nil)
 }
 
 // UiEc40e3dc402b says "Older message (%[1]d block)"
@@ -11547,7 +11775,7 @@ func (msgs Messages) UiEc40e3dc402b() string {
 // Ui08779aa9cbf1 says "Add up to 5 pictures"
 // in the language the app shows.
 func Ui08779aa9cbf1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui08779aa9cbf1() })
+	return Catalog.Say("ui_08779aa9cbf1", nil)
 }
 
 // Ui08779aa9cbf1 says "Add up to 5 pictures"
@@ -11559,7 +11787,7 @@ func (msgs Messages) Ui08779aa9cbf1() string {
 // Ui82c4aa13b7ca says "Maximize"
 // in the language the app shows.
 func Ui82c4aa13b7ca() string {
-	return i18n.Say(func(l string) string { return In(l).Ui82c4aa13b7ca() })
+	return Catalog.Say("ui_82c4aa13b7ca", nil)
 }
 
 // Ui82c4aa13b7ca says "Maximize"
@@ -11571,7 +11799,7 @@ func (msgs Messages) Ui82c4aa13b7ca() string {
 // UiAc29e57a46f4 says "Minimize"
 // in the language the app shows.
 func UiAc29e57a46f4() string {
-	return i18n.Say(func(l string) string { return In(l).UiAc29e57a46f4() })
+	return Catalog.Say("ui_ac29e57a46f4", nil)
 }
 
 // UiAc29e57a46f4 says "Minimize"
@@ -11583,7 +11811,7 @@ func (msgs Messages) UiAc29e57a46f4() string {
 // Ui39a9046f9c8c says "Recently used"
 // in the language the app shows.
 func Ui39a9046f9c8c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui39a9046f9c8c() })
+	return Catalog.Say("ui_39a9046f9c8c", nil)
 }
 
 // Ui39a9046f9c8c says "Recently used"
@@ -11595,7 +11823,7 @@ func (msgs Messages) Ui39a9046f9c8c() string {
 // Ui5b96efc4e53b says "The master is here and I am very happy today."
 // in the language the app shows.
 func Ui5b96efc4e53b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5b96efc4e53b() })
+	return Catalog.Say("ui_5b96efc4e53b", nil)
 }
 
 // Ui5b96efc4e53b says "The master is here and I am very happy today."
@@ -11607,7 +11835,7 @@ func (msgs Messages) Ui5b96efc4e53b() string {
 // UiAa2662f02c72 says "Use Tushengtu when there is a reference picture. Maximum 5 PNG/JPEG/WebP, total 20 MiB."
 // in the language the app shows.
 func UiAa2662f02c72() string {
-	return i18n.Say(func(l string) string { return In(l).UiAa2662f02c72() })
+	return Catalog.Say("ui_aa2662f02c72", nil)
 }
 
 // UiAa2662f02c72 says "Use Tushengtu when there is a reference picture. Maximum 5 PNG/JPEG/WebP, total 20 MiB."
@@ -11619,7 +11847,7 @@ func (msgs Messages) UiAa2662f02c72() string {
 // UiF6abac866b50 says "When a new version is available, it will be downloaded in the background, and you will be prompted to restart after c…"
 // in the language the app shows.
 func UiF6abac866b50() string {
-	return i18n.Say(func(l string) string { return In(l).UiF6abac866b50() })
+	return Catalog.Say("ui_f6abac866b50", nil)
 }
 
 // UiF6abac866b50 says "When a new version is available, it will be downloaded in the background, and you will be prompted to restart after c…"
@@ -11631,7 +11859,7 @@ func (msgs Messages) UiF6abac866b50() string {
 // Ui245bcc45943d says "Sometimes inspiration comes when you stop and think about it."
 // in the language the app shows.
 func Ui245bcc45943d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui245bcc45943d() })
+	return Catalog.Say("ui_245bcc45943d", nil)
 }
 
 // Ui245bcc45943d says "Sometimes inspiration comes when you stop and think about it."
@@ -11643,7 +11871,7 @@ func (msgs Messages) Ui245bcc45943d() string {
 // Ui5df7bfb4b708 says "Service name"
 // in the language the app shows.
 func Ui5df7bfb4b708() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5df7bfb4b708() })
+	return Catalog.Say("ui_5df7bfb4b708", nil)
 }
 
 // Ui5df7bfb4b708 says "Service name"
@@ -11655,7 +11883,7 @@ func (msgs Messages) Ui5df7bfb4b708() string {
 // Ui258e7e3c1791 says "Server configuration saved"
 // in the language the app shows.
 func Ui258e7e3c1791() string {
-	return i18n.Say(func(l string) string { return In(l).Ui258e7e3c1791() })
+	return Catalog.Say("ui_258e7e3c1791", nil)
 }
 
 // Ui258e7e3c1791 says "Server configuration saved"
@@ -11667,7 +11895,7 @@ func (msgs Messages) Ui258e7e3c1791() string {
 // Ui15caa07be0d4 says "Service address:"
 // in the language the app shows.
 func Ui15caa07be0d4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui15caa07be0d4() })
+	return Catalog.Say("ui_15caa07be0d4", nil)
 }
 
 // Ui15caa07be0d4 says "Service address:"
@@ -11679,7 +11907,7 @@ func (msgs Messages) Ui15caa07be0d4() string {
 // UiE96762d0997e says "Service has stopped"
 // in the language the app shows.
 func UiE96762d0997e() string {
-	return i18n.Say(func(l string) string { return In(l).UiE96762d0997e() })
+	return Catalog.Say("ui_e96762d0997e", nil)
 }
 
 // UiE96762d0997e says "Service has stopped"
@@ -11691,7 +11919,7 @@ func (msgs Messages) UiE96762d0997e() string {
 // UiB53710696b67 says "Service Log"
 // in the language the app shows.
 func UiB53710696b67() string {
-	return i18n.Say(func(l string) string { return In(l).UiB53710696b67() })
+	return Catalog.Say("ui_b53710696b67", nil)
 }
 
 // UiB53710696b67 says "Service Log"
@@ -11703,7 +11931,7 @@ func (msgs Messages) UiB53710696b67() string {
 // Ui42910cbc1cab says "Service Default"
 // in the language the app shows.
 func Ui42910cbc1cab() string {
-	return i18n.Say(func(l string) string { return In(l).Ui42910cbc1cab() })
+	return Catalog.Say("ui_42910cbc1cab", nil)
 }
 
 // Ui42910cbc1cab says "Service Default"
@@ -11715,7 +11943,7 @@ func (msgs Messages) Ui42910cbc1cab() string {
 // UiDaf96efc3dc8 says "Unsaved files"
 // in the language the app shows.
 func UiDaf96efc3dc8() string {
-	return i18n.Say(func(l string) string { return In(l).UiDaf96efc3dc8() })
+	return Catalog.Say("ui_daf96efc3dc8", nil)
 }
 
 // UiDaf96efc3dc8 says "Unsaved files"
@@ -11727,7 +11955,7 @@ func (msgs Messages) UiDaf96efc3dc8() string {
 // Ui5ab69b26eaf8 says "Unnamed model"
 // in the language the app shows.
 func Ui5ab69b26eaf8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5ab69b26eaf8() })
+	return Catalog.Say("ui_5ab69b26eaf8", nil)
 }
 
 // Ui5ab69b26eaf8 says "Unnamed model"
@@ -11739,7 +11967,7 @@ func (msgs Messages) Ui5ab69b26eaf8() string {
 // Ui1457bb74ee49 says "Not found (only search for previous %[1]d MiB)"
 // in the language the app shows.
 func Ui1457bb74ee49() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1457bb74ee49() })
+	return Catalog.Say("ui_1457bb74ee49", nil)
 }
 
 // Ui1457bb74ee49 says "Not found (only search for previous %[1]d MiB)"
@@ -11751,7 +11979,7 @@ func (msgs Messages) Ui1457bb74ee49() string {
 // Ui7ea6a81a8b32 says "Not found (too many regular candidates, search has been truncated)"
 // in the language the app shows.
 func Ui7ea6a81a8b32() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7ea6a81a8b32() })
+	return Catalog.Say("ui_7ea6a81a8b32", nil)
 }
 
 // Ui7ea6a81a8b32 says "Not found (too many regular candidates, search has been truncated)"
@@ -11763,7 +11991,7 @@ func (msgs Messages) Ui7ea6a81a8b32() string {
 // UiC1f658373079 says "Not logged in"
 // in the language the app shows.
 func UiC1f658373079() string {
-	return i18n.Say(func(l string) string { return In(l).UiC1f658373079() })
+	return Catalog.Say("ui_c1f658373079", nil)
 }
 
 // UiC1f658373079 says "Not logged in"
@@ -11775,7 +12003,7 @@ func (msgs Messages) UiC1f658373079() string {
 // Ui2f5f1d6fbfb0 says "Not set"
 // in the language the app shows.
 func Ui2f5f1d6fbfb0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2f5f1d6fbfb0() })
+	return Catalog.Say("ui_2f5f1d6fbfb0", nil)
 }
 
 // Ui2f5f1d6fbfb0 says "Not set"
@@ -11787,7 +12015,7 @@ func (msgs Messages) Ui2f5f1d6fbfb0() string {
 // Ui2e158f4ceb50 says "No background image set"
 // in the language the app shows.
 func Ui2e158f4ceb50() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2e158f4ceb50() })
+	return Catalog.Say("ui_2e158f4ceb50", nil)
 }
 
 // Ui2e158f4ceb50 says "No background image set"
@@ -11799,7 +12027,7 @@ func (msgs Messages) Ui2e158f4ceb50() string {
 // Ui62cdc8713bcf says "Not running"
 // in the language the app shows.
 func Ui62cdc8713bcf() string {
-	return i18n.Say(func(l string) string { return In(l).Ui62cdc8713bcf() })
+	return Catalog.Say("ui_62cdc8713bcf", nil)
 }
 
 // Ui62cdc8713bcf says "Not running"
@@ -11811,7 +12039,7 @@ func (msgs Messages) Ui62cdc8713bcf() string {
 // Ui3d52574ce150 says "Not connected"
 // in the language the app shows.
 func Ui3d52574ce150() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3d52574ce150() })
+	return Catalog.Say("ui_3d52574ce150", nil)
 }
 
 // Ui3d52574ce150 says "Not connected"
@@ -11823,7 +12051,7 @@ func (msgs Messages) Ui3d52574ce150() string {
 // UiAabb54158c84 says "No workspace selected"
 // in the language the app shows.
 func UiAabb54158c84() string {
-	return i18n.Say(func(l string) string { return In(l).UiAabb54158c84() })
+	return Catalog.Say("ui_aabb54158c84", nil)
 }
 
 // UiAabb54158c84 says "No workspace selected"
@@ -11835,7 +12063,7 @@ func (msgs Messages) UiAabb54158c84() string {
 // Ui9bb63745df8f says "No model selected"
 // in the language the app shows.
 func Ui9bb63745df8f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9bb63745df8f() })
+	return Catalog.Say("ui_9bb63745df8f", nil)
 }
 
 // Ui9bb63745df8f says "No model selected"
@@ -11847,7 +12075,7 @@ func (msgs Messages) Ui9bb63745df8f() string {
 // UiC24dbb02c63b says "Base URL not configured"
 // in the language the app shows.
 func UiC24dbb02c63b() string {
-	return i18n.Say(func(l string) string { return In(l).UiC24dbb02c63b() })
+	return Catalog.Say("ui_c24dbb02c63b", nil)
 }
 
 // UiC24dbb02c63b says "Base URL not configured"
@@ -11859,7 +12087,7 @@ func (msgs Messages) UiC24dbb02c63b() string {
 // UiD3b0129abc69 says "Local ASR (OpenAI format)"
 // in the language the app shows.
 func UiD3b0129abc69() string {
-	return i18n.Say(func(l string) string { return In(l).UiD3b0129abc69() })
+	return Catalog.Say("ui_d3b0129abc69", nil)
 }
 
 // UiD3b0129abc69 says "Local ASR (OpenAI format)"
@@ -11871,7 +12099,7 @@ func (msgs Messages) UiD3b0129abc69() string {
 // Ui2fbee191632d says "Local Services"
 // in the language the app shows.
 func Ui2fbee191632d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2fbee191632d() })
+	return Catalog.Say("ui_2fbee191632d", nil)
 }
 
 // Ui2fbee191632d says "Local Services"
@@ -11883,7 +12111,7 @@ func (msgs Messages) Ui2fbee191632d() string {
 // UiDac73efe793d says "Local clipping context, no model adjustment"
 // in the language the app shows.
 func UiDac73efe793d() string {
-	return i18n.Say(func(l string) string { return In(l).UiDac73efe793d() })
+	return Catalog.Say("ui_dac73efe793d", nil)
 }
 
 // UiDac73efe793d says "Local clipping context, no model adjustment"
@@ -11895,7 +12123,7 @@ func (msgs Messages) UiDac73efe793d() string {
 // Ui45972fa75102 says "Preserve the latest complete task; older tools keep only purpose and result metadata. Remove old reasoning without ca…"
 // in the language the app shows.
 func Ui45972fa75102() string {
-	return i18n.Say(func(l string) string { return In(l).Ui45972fa75102() })
+	return Catalog.Say("ui_45972fa75102", nil)
 }
 
 // Ui45972fa75102 says "Preserve the latest complete task; older tools keep only purpose and result metadata. Remove old reasoning without ca…"
@@ -11907,7 +12135,7 @@ func (msgs Messages) Ui45972fa75102() string {
 // UiFcdc66e32274 says "Local cropping (return to summary if necessary)"
 // in the language the app shows.
 func UiFcdc66e32274() string {
-	return i18n.Say(func(l string) string { return In(l).UiFcdc66e32274() })
+	return Catalog.Say("ui_fcdc66e32274", nil)
 }
 
 // UiFcdc66e32274 says "Local cropping (return to summary if necessary)"
@@ -11919,7 +12147,7 @@ func (msgs Messages) UiFcdc66e32274() string {
 // Ui7d8b080fac0c says "The local account has been logged out and the remote authorization has not been revoked."
 // in the language the app shows.
 func Ui7d8b080fac0c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7d8b080fac0c() })
+	return Catalog.Say("ui_7d8b080fac0c", nil)
 }
 
 // Ui7d8b080fac0c says "The local account has been logged out and the remote authorization has not been revoked."
@@ -11931,7 +12159,7 @@ func (msgs Messages) Ui7d8b080fac0c() string {
 // UiBa437ecbf0a3 says "Local path"
 // in the language the app shows.
 func UiBa437ecbf0a3() string {
-	return i18n.Say(func(l string) string { return In(l).UiBa437ecbf0a3() })
+	return Catalog.Say("ui_ba437ecbf0a3", nil)
 }
 
 // UiBa437ecbf0a3 says "Local path"
@@ -11943,7 +12171,7 @@ func (msgs Messages) UiBa437ecbf0a3() string {
 // Ui258e2d5769ce says "Doesn’t exist"
 // in the language the app shows.
 func Ui258e2d5769ce() string {
-	return i18n.Say(func(l string) string { return In(l).Ui258e2d5769ce() })
+	return Catalog.Say("ui_258e2d5769ce", nil)
 }
 
 // Ui258e2d5769ce says "Doesn’t exist"
@@ -11955,7 +12183,7 @@ func (msgs Messages) Ui258e2d5769ce() string {
 // Ui0eeecd26f2ba says "This month"
 // in the language the app shows.
 func Ui0eeecd26f2ba() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0eeecd26f2ba() })
+	return Catalog.Say("ui_0eeecd26f2ba", nil)
 }
 
 // Ui0eeecd26f2ba says "This month"
@@ -11967,7 +12195,7 @@ func (msgs Messages) Ui0eeecd26f2ba() string {
 // UiD8a68611ae2a says "This machine is password-free"
 // in the language the app shows.
 func UiD8a68611ae2a() string {
-	return i18n.Say(func(l string) string { return In(l).UiD8a68611ae2a() })
+	return Catalog.Say("ui_d8a68611ae2a", nil)
 }
 
 // UiD8a68611ae2a says "This machine is password-free"
@@ -11979,7 +12207,7 @@ func (msgs Messages) UiD8a68611ae2a() string {
 // UiD228d227d9a2 says "This recording has ended"
 // in the language the app shows.
 func UiD228d227d9a2() string {
-	return i18n.Say(func(l string) string { return In(l).UiD228d227d9a2() })
+	return Catalog.Say("ui_d228d227d9a2", nil)
 }
 
 // UiD228d227d9a2 says "This recording has ended"
@@ -11991,7 +12219,7 @@ func (msgs Messages) UiD228d227d9a2() string {
 // UiC4bef1b5cec7 says "This update"
 // in the language the app shows.
 func UiC4bef1b5cec7() string {
-	return i18n.Say(func(l string) string { return In(l).UiC4bef1b5cec7() })
+	return Catalog.Say("ui_c4bef1b5cec7", nil)
 }
 
 // UiC4bef1b5cec7 says "This update"
@@ -12003,7 +12231,7 @@ func (msgs Messages) UiC4bef1b5cec7() string {
 // Ui96eedfe52653 says "This round is starting, please add again later."
 // in the language the app shows.
 func Ui96eedfe52653() string {
-	return i18n.Say(func(l string) string { return In(l).Ui96eedfe52653() })
+	return Catalog.Say("ui_96eedfe52653", nil)
 }
 
 // Ui96eedfe52653 says "This round is starting, please add again later."
@@ -12015,7 +12243,7 @@ func (msgs Messages) Ui96eedfe52653() string {
 // Ui17f2d10ed619 says "Time taken for this round"
 // in the language the app shows.
 func Ui17f2d10ed619() string {
-	return i18n.Say(func(l string) string { return In(l).Ui17f2d10ed619() })
+	return Catalog.Say("ui_17f2d10ed619", nil)
 }
 
 // Ui17f2d10ed619 says "Time taken for this round"
@@ -12027,7 +12255,7 @@ func (msgs Messages) Ui17f2d10ed619() string {
 // Ui978cbca6265d says "Permissions"
 // in the language the app shows.
 func Ui978cbca6265d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui978cbca6265d() })
+	return Catalog.Say("ui_978cbca6265d", nil)
 }
 
 // Ui978cbca6265d says "Permissions"
@@ -12039,7 +12267,7 @@ func (msgs Messages) Ui978cbca6265d() string {
 // Ui52283028470b says "Permission: Network "
 // in the language the app shows.
 func Ui52283028470b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui52283028470b() })
+	return Catalog.Say("ui_52283028470b", nil)
 }
 
 // Ui52283028470b says "Permission: Network "
@@ -12051,7 +12279,7 @@ func (msgs Messages) Ui52283028470b() string {
 // UiA488e93d69cc says "Source"
 // in the language the app shows.
 func UiA488e93d69cc() string {
-	return i18n.Say(func(l string) string { return In(l).UiA488e93d69cc() })
+	return Catalog.Say("ui_a488e93d69cc", nil)
 }
 
 // UiA488e93d69cc says "Source"
@@ -12063,7 +12291,7 @@ func (msgs Messages) UiA488e93d69cc() string {
 // Ui14ac182c4557 says "Release the shortcut key to end"
 // in the language the app shows.
 func Ui14ac182c4557() string {
-	return i18n.Say(func(l string) string { return In(l).Ui14ac182c4557() })
+	return Catalog.Say("ui_14ac182c4557", nil)
 }
 
 // Ui14ac182c4557 says "Release the shortcut key to end"
@@ -12075,7 +12303,7 @@ func (msgs Messages) Ui14ac182c4557() string {
 // UiDb8db0530432 says "View"
 // in the language the app shows.
 func UiDb8db0530432() string {
-	return i18n.Say(func(l string) string { return In(l).UiDb8db0530432() })
+	return Catalog.Say("ui_db8db0530432", nil)
 }
 
 // UiDb8db0530432 says "View"
@@ -12087,7 +12315,7 @@ func (msgs Messages) UiDb8db0530432() string {
 // Ui9dac028e1043 says "View Git changes"
 // in the language the app shows.
 func Ui9dac028e1043() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9dac028e1043() })
+	return Catalog.Say("ui_9dac028e1043", nil)
 }
 
 // Ui9dac028e1043 says "View Git changes"
@@ -12099,7 +12327,7 @@ func (msgs Messages) Ui9dac028e1043() string {
 // UiD9e30d963053 says "View SKILL.md content"
 // in the language the app shows.
 func UiD9e30d963053() string {
-	return i18n.Say(func(l string) string { return In(l).UiD9e30d963053() })
+	return Catalog.Say("ui_d9e30d963053", nil)
 }
 
 // UiD9e30d963053 says "View SKILL.md content"
@@ -12111,7 +12339,7 @@ func (msgs Messages) UiD9e30d963053() string {
 // UiB3a216961d13 says "View/switch historical conversations"
 // in the language the app shows.
 func UiB3a216961d13() string {
-	return i18n.Say(func(l string) string { return In(l).UiB3a216961d13() })
+	return Catalog.Say("ui_b3a216961d13", nil)
 }
 
 // UiB3a216961d13 says "View/switch historical conversations"
@@ -12123,7 +12351,7 @@ func (msgs Messages) UiB3a216961d13() string {
 // UiD7edb46dc9a9 says "View supplier documentation"
 // in the language the app shows.
 func UiD7edb46dc9a9() string {
-	return i18n.Say(func(l string) string { return In(l).UiD7edb46dc9a9() })
+	return Catalog.Say("ui_d7edb46dc9a9", nil)
 }
 
 // UiD7edb46dc9a9 says "View supplier documentation"
@@ -12135,7 +12363,7 @@ func (msgs Messages) UiD7edb46dc9a9() string {
 // Ui96625878bb4d says "View available skills"
 // in the language the app shows.
 func Ui96625878bb4d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui96625878bb4d() })
+	return Catalog.Say("ui_96625878bb4d", nil)
 }
 
 // Ui96625878bb4d says "View available skills"
@@ -12147,7 +12375,7 @@ func (msgs Messages) Ui96625878bb4d() string {
 // Ui35fdde0f00c4 says "View and switch historical conversations"
 // in the language the app shows.
 func Ui35fdde0f00c4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui35fdde0f00c4() })
+	return Catalog.Say("ui_35fdde0f00c4", nil)
 }
 
 // Ui35fdde0f00c4 says "View and switch historical conversations"
@@ -12159,7 +12387,7 @@ func (msgs Messages) Ui35fdde0f00c4() string {
 // Ui7e972b88f068 says "View chart"
 // in the language the app shows.
 func Ui7e972b88f068() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7e972b88f068() })
+	return Catalog.Say("ui_7e972b88f068", nil)
 }
 
 // Ui7e972b88f068 says "View chart"
@@ -12171,7 +12399,7 @@ func (msgs Messages) Ui7e972b88f068() string {
 // Ui6b39cb560eda says "Check package usage"
 // in the language the app shows.
 func Ui6b39cb560eda() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6b39cb560eda() })
+	return Catalog.Say("ui_6b39cb560eda", nil)
 }
 
 // Ui6b39cb560eda says "Check package usage"
@@ -12183,7 +12411,7 @@ func (msgs Messages) Ui6b39cb560eda() string {
 // UiC729cf91619e says "Check the favorability score"
 // in the language the app shows.
 func UiC729cf91619e() string {
-	return i18n.Say(func(l string) string { return In(l).UiC729cf91619e() })
+	return Catalog.Say("ui_c729cf91619e", nil)
 }
 
 // UiC729cf91619e says "Check the favorability score"
@@ -12195,7 +12423,7 @@ func (msgs Messages) UiC729cf91619e() string {
 // Ui188b7eb5ae6c says "View run result"
 // in the language the app shows.
 func Ui188b7eb5ae6c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui188b7eb5ae6c() })
+	return Catalog.Say("ui_188b7eb5ae6c", nil)
 }
 
 // Ui188b7eb5ae6c says "View run result"
@@ -12207,7 +12435,7 @@ func (msgs Messages) Ui188b7eb5ae6c() string {
 // Ui1a573f4f6d8a says "No chat models configured"
 // in the language the app shows.
 func Ui1a573f4f6d8a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1a573f4f6d8a() })
+	return Catalog.Say("ui_1a573f4f6d8a", nil)
 }
 
 // Ui1a573f4f6d8a says "No chat models configured"
@@ -12219,7 +12447,7 @@ func (msgs Messages) Ui1a573f4f6d8a() string {
 // UiFf95403de129 says "Clear the search box above to see all models."
 // in the language the app shows.
 func UiFf95403de129() string {
-	return i18n.Say(func(l string) string { return In(l).UiFf95403de129() })
+	return Catalog.Say("ui_ff95403de129", nil)
 }
 
 // UiFf95403de129 says "Clear the search box above to see all models."
@@ -12231,7 +12459,7 @@ func (msgs Messages) UiFf95403de129() string {
 // Ui8ab06472c22c says "No authorized servers"
 // in the language the app shows.
 func Ui8ab06472c22c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8ab06472c22c() })
+	return Catalog.Say("ui_8ab06472c22c", nil)
 }
 
 // Ui8ab06472c22c says "No authorized servers"
@@ -12243,7 +12471,7 @@ func (msgs Messages) Ui8ab06472c22c() string {
 // Ui3edb3ad95f9b says "View full log"
 // in the language the app shows.
 func Ui3edb3ad95f9b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3edb3ad95f9b() })
+	return Catalog.Say("ui_3edb3ad95f9b", nil)
 }
 
 // Ui3edb3ad95f9b says "View full log"
@@ -12255,7 +12483,7 @@ func (msgs Messages) Ui3edb3ad95f9b() string {
 // UiF22ac5fce734 says "View skills"
 // in the language the app shows.
 func UiF22ac5fce734() string {
-	return i18n.Say(func(l string) string { return In(l).UiF22ac5fce734() })
+	return Catalog.Say("ui_f22ac5fce734", nil)
 }
 
 // UiF22ac5fce734 says "View skills"
@@ -12267,7 +12495,7 @@ func (msgs Messages) UiF22ac5fce734() string {
 // UiBd50eff4af46 says "View update log"
 // in the language the app shows.
 func UiBd50eff4af46() string {
-	return i18n.Say(func(l string) string { return In(l).UiBd50eff4af46() })
+	return Catalog.Say("ui_bd50eff4af46", nil)
 }
 
 // UiBd50eff4af46 says "View update log"
@@ -12279,7 +12507,7 @@ func (msgs Messages) UiBd50eff4af46() string {
 // Ui13d4df8bf58a says "View source code and license"
 // in the language the app shows.
 func Ui13d4df8bf58a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui13d4df8bf58a() })
+	return Catalog.Say("ui_13d4df8bf58a", nil)
 }
 
 // Ui13d4df8bf58a says "View source code and license"
@@ -12291,7 +12519,7 @@ func (msgs Messages) Ui13d4df8bf58a() string {
 // Ui921c3b62f1f7 says "View source code"
 // in the language the app shows.
 func Ui921c3b62f1f7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui921c3b62f1f7() })
+	return Catalog.Say("ui_921c3b62f1f7", nil)
 }
 
 // Ui921c3b62f1f7 says "View source code"
@@ -12303,7 +12531,7 @@ func (msgs Messages) Ui921c3b62f1f7() string {
 // Ui910c51566448 says "View source of material"
 // in the language the app shows.
 func Ui910c51566448() string {
-	return i18n.Say(func(l string) string { return In(l).Ui910c51566448() })
+	return Catalog.Say("ui_910c51566448", nil)
 }
 
 // Ui910c51566448 says "View source of material"
@@ -12315,7 +12543,7 @@ func (msgs Messages) Ui910c51566448() string {
 // Ui7cf1f7b4e648 says "Identifier · "
 // in the language the app shows.
 func Ui7cf1f7b4e648() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7cf1f7b4e648() })
+	return Catalog.Say("ui_7cf1f7b4e648", nil)
 }
 
 // Ui7cf1f7b4e648 says "Identifier · "
@@ -12327,7 +12555,7 @@ func (msgs Messages) Ui7cf1f7b4e648() string {
 // Ui8de25ffbe31c says "Title bar sidebar area"
 // in the language the app shows.
 func Ui8de25ffbe31c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8de25ffbe31c() })
+	return Catalog.Say("ui_8de25ffbe31c", nil)
 }
 
 // Ui8de25ffbe31c says "Title bar sidebar area"
@@ -12339,7 +12567,7 @@ func (msgs Messages) Ui8de25ffbe31c() string {
 // UiF203a7fab35c says "Checksum"
 // in the language the app shows.
 func UiF203a7fab35c() string {
-	return i18n.Say(func(l string) string { return In(l).UiF203a7fab35c() })
+	return Catalog.Say("ui_f203a7fab35c", nil)
 }
 
 // UiF203a7fab35c says "Checksum"
@@ -12348,34 +12576,10 @@ func (msgs Messages) UiF203a7fab35c() string {
 	return Catalog.Format(msgs.locale, "ui_f203a7fab35c", nil)
 }
 
-// UiBcdf7a3c3b22 says "Core tools are always available."
-// in the language the app shows.
-func UiBcdf7a3c3b22() string {
-	return i18n.Say(func(l string) string { return In(l).UiBcdf7a3c3b22() })
-}
-
-// UiBcdf7a3c3b22 says "Core tools are always available."
-// in the language of msgs.
-func (msgs Messages) UiBcdf7a3c3b22() string {
-	return Catalog.Format(msgs.locale, "ui_bcdf7a3c3b22", nil)
-}
-
-// Ui63eb129438ed says "Core tools, cannot be deactivated"
-// in the language the app shows.
-func Ui63eb129438ed() string {
-	return i18n.Say(func(l string) string { return In(l).Ui63eb129438ed() })
-}
-
-// Ui63eb129438ed says "Core tools, cannot be deactivated"
-// in the language of msgs.
-func (msgs Messages) Ui63eb129438ed() string {
-	return Catalog.Format(msgs.locale, "ui_63eb129438ed", nil)
-}
-
 // Ui5f7482df88a3 says "Desktop pet"
 // in the language the app shows.
 func Ui5f7482df88a3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5f7482df88a3() })
+	return Catalog.Say("ui_5f7482df88a3", nil)
 }
 
 // Ui5f7482df88a3 says "Desktop pet"
@@ -12387,7 +12591,7 @@ func (msgs Messages) Ui5f7482df88a3() string {
 // UiAb9426799f8a says "Check for new versions and view the change log."
 // in the language the app shows.
 func UiAb9426799f8a() string {
-	return i18n.Say(func(l string) string { return In(l).UiAb9426799f8a() })
+	return Catalog.Say("ui_ab9426799f8a", nil)
 }
 
 // UiAb9426799f8a says "Check for new versions and view the change log."
@@ -12399,7 +12603,7 @@ func (msgs Messages) UiAb9426799f8a() string {
 // Ui7f68ebad19ba says "Check for updates"
 // in the language the app shows.
 func Ui7f68ebad19ba() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7f68ebad19ba() })
+	return Catalog.Say("ui_7f68ebad19ba", nil)
 }
 
 // Ui7f68ebad19ba says "Check for updates"
@@ -12411,7 +12615,7 @@ func (msgs Messages) Ui7f68ebad19ba() string {
 // Ui56ca614669a9 says "Failed to check for updates:"
 // in the language the app shows.
 func Ui56ca614669a9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui56ca614669a9() })
+	return Catalog.Say("ui_56ca614669a9", nil)
 }
 
 // Ui56ca614669a9 says "Failed to check for updates:"
@@ -12423,7 +12627,7 @@ func (msgs Messages) Ui56ca614669a9() string {
 // Ui1eaf3fc8005f says "PAC auto-configuration is detected, but the current version does not execute PAC scripts yet."
 // in the language the app shows.
 func Ui1eaf3fc8005f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1eaf3fc8005f() })
+	return Catalog.Say("ui_1eaf3fc8005f", nil)
 }
 
 // Ui1eaf3fc8005f says "PAC auto-configuration is detected, but the current version does not execute PAC scripts yet."
@@ -12435,7 +12639,7 @@ func (msgs Messages) Ui1eaf3fc8005f() string {
 // Ui06796c8d95a1 says "Detect system proxy"
 // in the language the app shows.
 func Ui06796c8d95a1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui06796c8d95a1() })
+	return Catalog.Say("ui_06796c8d95a1", nil)
 }
 
 // Ui06796c8d95a1 says "Detect system proxy"
@@ -12447,7 +12651,7 @@ func (msgs Messages) Ui06796c8d95a1() string {
 // Ui3bfbf21e2f00 says "Forest"
 // in the language the app shows.
 func Ui3bfbf21e2f00() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3bfbf21e2f00() })
+	return Catalog.Say("ui_3bfbf21e2f00", nil)
 }
 
 // Ui3bfbf21e2f00 says "Forest"
@@ -12459,7 +12663,7 @@ func (msgs Messages) Ui3bfbf21e2f00() string {
 // UiC98e118e0a43 says "Model"
 // in the language the app shows.
 func UiC98e118e0a43() string {
-	return i18n.Say(func(l string) string { return In(l).UiC98e118e0a43() })
+	return Catalog.Say("ui_c98e118e0a43", nil)
 }
 
 // UiC98e118e0a43 says "Model"
@@ -12471,7 +12675,7 @@ func (msgs Messages) UiC98e118e0a43() string {
 // Ui2333a9aacf6b says "Model A"
 // in the language the app shows.
 func Ui2333a9aacf6b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2333a9aacf6b() })
+	return Catalog.Say("ui_2333a9aacf6b", nil)
 }
 
 // Ui2333a9aacf6b says "Model A"
@@ -12483,7 +12687,7 @@ func (msgs Messages) Ui2333a9aacf6b() string {
 // Ui0ccf72c153c1 says "Models · This Month"
 // in the language the app shows.
 func Ui0ccf72c153c1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0ccf72c153c1() })
+	return Catalog.Say("ui_0ccf72c153c1", nil)
 }
 
 // Ui0ccf72c153c1 says "Models · This Month"
@@ -12495,7 +12699,7 @@ func (msgs Messages) Ui0ccf72c153c1() string {
 // Ui40f85eefb757 says "Models · Last 7 days"
 // in the language the app shows.
 func Ui40f85eefb757() string {
-	return i18n.Say(func(l string) string { return In(l).Ui40f85eefb757() })
+	return Catalog.Say("ui_40f85eefb757", nil)
 }
 
 // Ui40f85eefb757 says "Models · Last 7 days"
@@ -12507,7 +12711,7 @@ func (msgs Messages) Ui40f85eefb757() string {
 // UiEa4bf042d1bc says "Model list"
 // in the language the app shows.
 func UiEa4bf042d1bc() string {
-	return i18n.Say(func(l string) string { return In(l).UiEa4bf042d1bc() })
+	return Catalog.Say("ui_ea4bf042d1bc", nil)
 }
 
 // UiEa4bf042d1bc says "Model list"
@@ -12519,7 +12723,7 @@ func (msgs Messages) UiEa4bf042d1bc() string {
 // Ui90bd954a5853 says "Model name"
 // in the language the app shows.
 func Ui90bd954a5853() string {
-	return i18n.Say(func(l string) string { return In(l).Ui90bd954a5853() })
+	return Catalog.Say("ui_90bd954a5853", nil)
 }
 
 // Ui90bd954a5853 says "Model name"
@@ -12531,7 +12735,7 @@ func (msgs Messages) Ui90bd954a5853() string {
 // UiB2fd936b6a54 says "The model no longer exists, please refresh the list"
 // in the language the app shows.
 func UiB2fd936b6a54() string {
-	return i18n.Say(func(l string) string { return In(l).UiB2fd936b6a54() })
+	return Catalog.Say("ui_b2fd936b6a54", nil)
 }
 
 // UiB2fd936b6a54 says "The model no longer exists, please refresh the list"
@@ -12543,7 +12747,7 @@ func (msgs Messages) UiB2fd936b6a54() string {
 // Ui31ebdbfa17b8 says "Model has been saved"
 // in the language the app shows.
 func Ui31ebdbfa17b8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui31ebdbfa17b8() })
+	return Catalog.Say("ui_31ebdbfa17b8", nil)
 }
 
 // Ui31ebdbfa17b8 says "Model has been saved"
@@ -12555,7 +12759,7 @@ func (msgs Messages) Ui31ebdbfa17b8() string {
 // UiDf82cf644d5a says "The model has been modified or deleted, please refresh and try again."
 // in the language the app shows.
 func UiDf82cf644d5a() string {
-	return i18n.Say(func(l string) string { return In(l).UiDf82cf644d5a() })
+	return Catalog.Say("ui_df82cf644d5a", nil)
 }
 
 // UiDf82cf644d5a says "The model has been modified or deleted, please refresh and try again."
@@ -12567,7 +12771,7 @@ func (msgs Messages) UiDf82cf644d5a() string {
 // Ui487b8c76a84f says "The background process started by the model through the service tool will appear here."
 // in the language the app shows.
 func Ui487b8c76a84f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui487b8c76a84f() })
+	return Catalog.Say("ui_487b8c76a84f", nil)
 }
 
 // Ui487b8c76a84f says "The background process started by the model through the service tool will appear here."
@@ -12579,7 +12783,7 @@ func (msgs Messages) Ui487b8c76a84f() string {
 // Ui2a845bd8e225 says "Model:"
 // in the language the app shows.
 func Ui2a845bd8e225() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2a845bd8e225() })
+	return Catalog.Say("ui_2a845bd8e225", nil)
 }
 
 // Ui2a845bd8e225 says "Model:"
@@ -12591,7 +12795,7 @@ func (msgs Messages) Ui2a845bd8e225() string {
 // Ui47a270081ab2 says "Mode"
 // in the language the app shows.
 func Ui47a270081ab2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui47a270081ab2() })
+	return Catalog.Say("ui_47a270081ab2", nil)
 }
 
 // Ui47a270081ab2 says "Mode"
@@ -12603,7 +12807,7 @@ func (msgs Messages) Ui47a270081ab2() string {
 // Ui1f76ceae5d44 says "Secondary text"
 // in the language the app shows.
 func Ui1f76ceae5d44() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1f76ceae5d44() })
+	return Catalog.Say("ui_1f76ceae5d44", nil)
 }
 
 // Ui1f76ceae5d44 says "Secondary text"
@@ -12615,7 +12819,7 @@ func (msgs Messages) Ui1f76ceae5d44() string {
 // Ui662706f3476d says "Welcome page avatar"
 // in the language the app shows.
 func Ui662706f3476d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui662706f3476d() })
+	return Catalog.Say("ui_662706f3476d", nil)
 }
 
 // Ui662706f3476d says "Welcome page avatar"
@@ -12627,7 +12831,7 @@ func (msgs Messages) Ui662706f3476d() string {
 // Ui7fa9edb7caf9 says "Welcome avatar"
 // in the language the app shows.
 func Ui7fa9edb7caf9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7fa9edb7caf9() })
+	return Catalog.Say("ui_7fa9edb7caf9", nil)
 }
 
 // Ui7fa9edb7caf9 says "Welcome avatar"
@@ -12639,7 +12843,7 @@ func (msgs Messages) Ui7fa9edb7caf9() string {
 // Ui8f57b7dc0de8 says "Welcome page image material signature"
 // in the language the app shows.
 func Ui8f57b7dc0de8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8f57b7dc0de8() })
+	return Catalog.Say("ui_8f57b7dc0de8", nil)
 }
 
 // Ui8f57b7dc0de8 says "Welcome page image material signature"
@@ -12651,7 +12855,7 @@ func (msgs Messages) Ui8f57b7dc0de8() string {
 // Ui08bca5c80a6b says "The welcome page vertical painting uses the original project materials, and the license is CC BY-NC-SA 4.0: Attributi…"
 // in the language the app shows.
 func Ui08bca5c80a6b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui08bca5c80a6b() })
+	return Catalog.Say("ui_08bca5c80a6b", nil)
 }
 
 // Ui08bca5c80a6b says "The welcome page vertical painting uses the original project materials, and the license is CC BY-NC-SA 4.0: Attributi…"
@@ -12663,7 +12867,7 @@ func (msgs Messages) Ui08bca5c80a6b() string {
 // Ui30883b1deb90 says "The regular expression is wrong"
 // in the language the app shows.
 func Ui30883b1deb90() string {
-	return i18n.Say(func(l string) string { return In(l).Ui30883b1deb90() })
+	return Catalog.Say("ui_30883b1deb90", nil)
 }
 
 // Ui30883b1deb90 says "The regular expression is wrong"
@@ -12675,7 +12879,7 @@ func (msgs Messages) Ui30883b1deb90() string {
 // UiB2857363096f says "Downloading updates…"
 // in the language the app shows.
 func UiB2857363096f() string {
-	return i18n.Say(func(l string) string { return In(l).UiB2857363096f() })
+	return Catalog.Say("ui_b2857363096f", nil)
 }
 
 // UiB2857363096f says "Downloading updates…"
@@ -12687,7 +12891,7 @@ func (msgs Messages) UiB2857363096f() string {
 // Ui45601160483a says "in use "
 // in the language the app shows.
 func Ui45601160483a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui45601160483a() })
+	return Catalog.Say("ui_45601160483a", nil)
 }
 
 // Ui45601160483a says "in use "
@@ -12699,7 +12903,7 @@ func (msgs Messages) Ui45601160483a() string {
 // Ui120a97c6e89e says "Saving session and settings…"
 // in the language the app shows.
 func Ui120a97c6e89e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui120a97c6e89e() })
+	return Catalog.Say("ui_120a97c6e89e", nil)
 }
 
 // Ui120a97c6e89e says "Saving session and settings…"
@@ -12711,7 +12915,7 @@ func (msgs Messages) Ui120a97c6e89e() string {
 // Ui8ee3d2da606b says "Preparing for update, please wait for completion"
 // in the language the app shows.
 func Ui8ee3d2da606b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8ee3d2da606b() })
+	return Catalog.Say("ui_8ee3d2da606b", nil)
 }
 
 // Ui8ee3d2da606b says "Preparing for update, please wait for completion"
@@ -12723,7 +12927,7 @@ func (msgs Messages) Ui8ee3d2da606b() string {
 // UiA40bacb5064e says "Loading diff…"
 // in the language the app shows.
 func UiA40bacb5064e() string {
-	return i18n.Say(func(l string) string { return In(l).UiA40bacb5064e() })
+	return Catalog.Say("ui_a40bacb5064e", nil)
 }
 
 // UiA40bacb5064e says "Loading diff…"
@@ -12735,7 +12939,7 @@ func (msgs Messages) UiA40bacb5064e() string {
 // UiDd4859d64393 says "Loading charts…"
 // in the language the app shows.
 func UiDd4859d64393() string {
-	return i18n.Say(func(l string) string { return In(l).UiDd4859d64393() })
+	return Catalog.Say("ui_dd4859d64393", nil)
 }
 
 // UiDd4859d64393 says "Loading charts…"
@@ -12747,7 +12951,7 @@ func (msgs Messages) UiDd4859d64393() string {
 // UiF56e41234af7 says "Loading chart preview"
 // in the language the app shows.
 func UiF56e41234af7() string {
-	return i18n.Say(func(l string) string { return In(l).UiF56e41234af7() })
+	return Catalog.Say("ui_f56e41234af7", nil)
 }
 
 // UiF56e41234af7 says "Loading chart preview"
@@ -12759,7 +12963,7 @@ func (msgs Messages) UiF56e41234af7() string {
 // UiBed701933f1e says "Loading plugin…"
 // in the language the app shows.
 func UiBed701933f1e() string {
-	return i18n.Say(func(l string) string { return In(l).UiBed701933f1e() })
+	return Catalog.Say("ui_bed701933f1e", nil)
 }
 
 // UiBed701933f1e says "Loading plugin…"
@@ -12771,7 +12975,7 @@ func (msgs Messages) UiBed701933f1e() string {
 // Ui8e141609917b says "Loading preview…"
 // in the language the app shows.
 func Ui8e141609917b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8e141609917b() })
+	return Catalog.Say("ui_8e141609917b", nil)
 }
 
 // Ui8e141609917b says "Loading preview…"
@@ -12783,7 +12987,7 @@ func (msgs Messages) Ui8e141609917b() string {
 // UiA32ab701b325 says "Compressing conversation context…"
 // in the language the app shows.
 func UiA32ab701b325() string {
-	return i18n.Say(func(l string) string { return In(l).UiA32ab701b325() })
+	return Catalog.Say("ui_a32ab701b325", nil)
 }
 
 // UiA32ab701b325 says "Compressing conversation context…"
@@ -12795,7 +12999,7 @@ func (msgs Messages) UiA32ab701b325() string {
 // Ui14fd7fe95078 says "Compressing conversation context (%[1]d messages, approximately %[2]s tokens)…"
 // in the language the app shows.
 func Ui14fd7fe95078() string {
-	return i18n.Say(func(l string) string { return In(l).Ui14fd7fe95078() })
+	return Catalog.Say("ui_14fd7fe95078", nil)
 }
 
 // Ui14fd7fe95078 says "Compressing conversation context (%[1]d messages, approximately %[2]s tokens)…"
@@ -12807,7 +13011,7 @@ func (msgs Messages) Ui14fd7fe95078() string {
 // UiE8e08b0f61dd says "Canceling…"
 // in the language the app shows.
 func UiE8e08b0f61dd() string {
-	return i18n.Say(func(l string) string { return In(l).UiE8e08b0f61dd() })
+	return Catalog.Say("ui_e8e08b0f61dd", nil)
 }
 
 // UiE8e08b0f61dd says "Canceling…"
@@ -12819,7 +13023,7 @@ func (msgs Messages) UiE8e08b0f61dd() string {
 // Ui790ed95c35bb says "Canceling compression…"
 // in the language the app shows.
 func Ui790ed95c35bb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui790ed95c35bb() })
+	return Catalog.Say("ui_790ed95c35bb", nil)
 }
 
 // Ui790ed95c35bb says "Canceling compression…"
@@ -12831,7 +13035,7 @@ func (msgs Messages) Ui790ed95c35bb() string {
 // Ui13f41d1066f6 says "Replying…"
 // in the language the app shows.
 func Ui13f41d1066f6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui13f41d1066f6() })
+	return Catalog.Say("ui_13f41d1066f6", nil)
 }
 
 // Ui13f41d1066f6 says "Replying…"
@@ -12843,7 +13047,7 @@ func (msgs Messages) Ui13f41d1066f6() string {
 // Ui574ec7517de1 says "Processing…"
 // in the language the app shows.
 func Ui574ec7517de1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui574ec7517de1() })
+	return Catalog.Say("ui_574ec7517de1", nil)
 }
 
 // Ui574ec7517de1 says "Processing…"
@@ -12855,7 +13059,7 @@ func (msgs Messages) Ui574ec7517de1() string {
 // UiAe7110ea955c says "Processing recording and requesting speech model…"
 // in the language the app shows.
 func UiAe7110ea955c() string {
-	return i18n.Say(func(l string) string { return In(l).UiAe7110ea955c() })
+	return Catalog.Say("ui_ae7110ea955c", nil)
 }
 
 // UiAe7110ea955c says "Processing recording and requesting speech model…"
@@ -12867,7 +13071,7 @@ func (msgs Messages) UiAe7110ea955c() string {
 // Ui115d092c75a1 says "Processing plugin…"
 // in the language the app shows.
 func Ui115d092c75a1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui115d092c75a1() })
+	return Catalog.Say("ui_115d092c75a1", nil)
 }
 
 // Ui115d092c75a1 says "Processing plugin…"
@@ -12879,7 +13083,7 @@ func (msgs Messages) Ui115d092c75a1() string {
 // UiD3135362dced says "Processing attachment…"
 // in the language the app shows.
 func UiD3135362dced() string {
-	return i18n.Say(func(l string) string { return In(l).UiD3135362dced() })
+	return Catalog.Say("ui_d3135362dced", nil)
 }
 
 // UiD3135362dced says "Processing attachment…"
@@ -12891,7 +13095,7 @@ func (msgs Messages) UiD3135362dced() string {
 // UiA6bf31169c57 says "Applying updates…"
 // in the language the app shows.
 func UiA6bf31169c57() string {
-	return i18n.Say(func(l string) string { return In(l).UiA6bf31169c57() })
+	return Catalog.Say("ui_a6bf31169c57", nil)
 }
 
 // UiA6bf31169c57 says "Applying updates…"
@@ -12903,7 +13107,7 @@ func (msgs Messages) UiA6bf31169c57() string {
 // Ui3169aa202961 says "Inputting: Press the desired combination and release it to take effect; Esc cancels."
 // in the language the app shows.
 func Ui3169aa202961() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3169aa202961() })
+	return Catalog.Say("ui_3169aa202961", nil)
 }
 
 // Ui3169aa202961 says "Inputting: Press the desired combination and release it to take effect; Esc cancels."
@@ -12915,7 +13119,7 @@ func (msgs Messages) Ui3169aa202961() string {
 // Ui7ee05857ee3c says "Recording…"
 // in the language the app shows.
 func Ui7ee05857ee3c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7ee05857ee3c() })
+	return Catalog.Say("ui_7ee05857ee3c", nil)
 }
 
 // Ui7ee05857ee3c says "Recording…"
@@ -12927,7 +13131,7 @@ func (msgs Messages) Ui7ee05857ee3c() string {
 // UiE58d374b3b22 says "Trimming older tool records and reasoning while preserving the latest complete task…"
 // in the language the app shows.
 func UiE58d374b3b22() string {
-	return i18n.Say(func(l string) string { return In(l).UiE58d374b3b22() })
+	return Catalog.Say("ui_e58d374b3b22", nil)
 }
 
 // UiE58d374b3b22 says "Trimming older tool records and reasoning while preserving the latest complete task…"
@@ -12939,7 +13143,7 @@ func (msgs Messages) UiE58d374b3b22() string {
 // UiE2ee1b6e1281 says "Thinking…"
 // in the language the app shows.
 func UiE2ee1b6e1281() string {
-	return i18n.Say(func(l string) string { return In(l).UiE2ee1b6e1281() })
+	return Catalog.Say("ui_e2ee1b6e1281", nil)
 }
 
 // UiE2ee1b6e1281 says "Thinking…"
@@ -12951,7 +13155,7 @@ func (msgs Messages) UiE2ee1b6e1281() string {
 // UiC37059a3d9df says "Searching…"
 // in the language the app shows.
 func UiC37059a3d9df() string {
-	return i18n.Say(func(l string) string { return In(l).UiC37059a3d9df() })
+	return Catalog.Say("ui_c37059a3d9df", nil)
 }
 
 // UiC37059a3d9df says "Searching…"
@@ -12963,7 +13167,7 @@ func (msgs Messages) UiC37059a3d9df() string {
 // Ui556667b4671e says "Checking Endpoint (recording will not be uploaded)…"
 // in the language the app shows.
 func Ui556667b4671e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui556667b4671e() })
+	return Catalog.Say("ui_556667b4671e", nil)
 }
 
 // Ui556667b4671e says "Checking Endpoint (recording will not be uploaded)…"
@@ -12975,7 +13179,7 @@ func (msgs Messages) Ui556667b4671e() string {
 // Ui6b72c3d6855c says "Checking…"
 // in the language the app shows.
 func Ui6b72c3d6855c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6b72c3d6855c() })
+	return Catalog.Say("ui_6b72c3d6855c", nil)
 }
 
 // Ui6b72c3d6855c says "Checking…"
@@ -12987,7 +13191,7 @@ func (msgs Messages) Ui6b72c3d6855c() string {
 // Ui91834aebecab says "Checking for updates…"
 // in the language the app shows.
 func Ui91834aebecab() string {
-	return i18n.Say(func(l string) string { return In(l).Ui91834aebecab() })
+	return Catalog.Say("ui_91834aebecab", nil)
 }
 
 // Ui91834aebecab says "Checking for updates…"
@@ -12999,7 +13203,7 @@ func (msgs Messages) Ui91834aebecab() string {
 // Ui41e506fc1d4a says "Testing proxy…"
 // in the language the app shows.
 func Ui41e506fc1d4a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui41e506fc1d4a() })
+	return Catalog.Say("ui_41e506fc1d4a", nil)
 }
 
 // Ui41e506fc1d4a says "Testing proxy…"
@@ -13011,7 +13215,7 @@ func (msgs Messages) Ui41e506fc1d4a() string {
 // UiB9eb433b4257 says "Generating page…"
 // in the language the app shows.
 func UiB9eb433b4257() string {
-	return i18n.Say(func(l string) string { return In(l).UiB9eb433b4257() })
+	return Catalog.Say("ui_b9eb433b4257", nil)
 }
 
 // UiB9eb433b4257 says "Generating page…"
@@ -13023,7 +13227,7 @@ func (msgs Messages) UiB9eb433b4257() string {
 // Ui84768f9f06d9 says "Waiting for MCP…"
 // in the language the app shows.
 func Ui84768f9f06d9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui84768f9f06d9() })
+	return Catalog.Say("ui_84768f9f06d9", nil)
 }
 
 // Ui84768f9f06d9 says "Waiting for MCP…"
@@ -13035,7 +13239,7 @@ func (msgs Messages) Ui84768f9f06d9() string {
 // Ui28d9d1ced7c1 says "Waiting for MCP:"
 // in the language the app shows.
 func Ui28d9d1ced7c1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui28d9d1ced7c1() })
+	return Catalog.Say("ui_28d9d1ced7c1", nil)
 }
 
 // Ui28d9d1ced7c1 says "Waiting for MCP:"
@@ -13047,7 +13251,7 @@ func (msgs Messages) Ui28d9d1ced7c1() string {
 // Ui00a485252377 says "Unzipping and updating…"
 // in the language the app shows.
 func Ui00a485252377() string {
-	return i18n.Say(func(l string) string { return In(l).Ui00a485252377() })
+	return Catalog.Say("ui_00a485252377", nil)
 }
 
 // Ui00a485252377 says "Unzipping and updating…"
@@ -13059,7 +13263,7 @@ func (msgs Messages) Ui00a485252377() string {
 // Ui19dc6fbc0821 says "Recognizing recording…"
 // in the language the app shows.
 func Ui19dc6fbc0821() string {
-	return i18n.Say(func(l string) string { return In(l).Ui19dc6fbc0821() })
+	return Catalog.Say("ui_19dc6fbc0821", nil)
 }
 
 // Ui19dc6fbc0821 says "Recognizing recording…"
@@ -13071,7 +13275,7 @@ func (msgs Messages) Ui19dc6fbc0821() string {
 // UiCbb35f9cf386 says "Requesting microphone permission…"
 // in the language the app shows.
 func UiCbb35f9cf386() string {
-	return i18n.Say(func(l string) string { return In(l).UiCbb35f9cf386() })
+	return Catalog.Say("ui_cbb35f9cf386", nil)
 }
 
 // UiCbb35f9cf386 says "Requesting microphone permission…"
@@ -13083,7 +13287,7 @@ func (msgs Messages) UiCbb35f9cf386() string {
 // Ui71cec06ed4be says "Reading context results…"
 // in the language the app shows.
 func Ui71cec06ed4be() string {
-	return i18n.Say(func(l string) string { return In(l).Ui71cec06ed4be() })
+	return Catalog.Say("ui_71cec06ed4be", nil)
 }
 
 // Ui71cec06ed4be says "Reading context results…"
@@ -13095,7 +13299,7 @@ func (msgs Messages) Ui71cec06ed4be() string {
 // Ui105a0c05b10b says "Reading workspace authorization..."
 // in the language the app shows.
 func Ui105a0c05b10b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui105a0c05b10b() })
+	return Catalog.Say("ui_105a0c05b10b", nil)
 }
 
 // Ui105a0c05b10b says "Reading workspace authorization..."
@@ -13107,7 +13311,7 @@ func (msgs Messages) Ui105a0c05b10b() string {
 // Ui82909837bb65 says "Loading skills..."
 // in the language the app shows.
 func Ui82909837bb65() string {
-	return i18n.Say(func(l string) string { return In(l).Ui82909837bb65() })
+	return Catalog.Say("ui_82909837bb65", nil)
 }
 
 // Ui82909837bb65 says "Loading skills..."
@@ -13119,7 +13323,7 @@ func (msgs Messages) Ui82909837bb65() string {
 // Ui19f948cd8f5d says "Reading skill content..."
 // in the language the app shows.
 func Ui19f948cd8f5d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui19f948cd8f5d() })
+	return Catalog.Say("ui_19f948cd8f5d", nil)
 }
 
 // Ui19f948cd8f5d says "Reading skill content..."
@@ -13131,7 +13335,7 @@ func (msgs Messages) Ui19f948cd8f5d() string {
 // UiCc1eba5971ec says "Reading file information..."
 // in the language the app shows.
 func UiCc1eba5971ec() string {
-	return i18n.Say(func(l string) string { return In(l).UiCc1eba5971ec() })
+	return Catalog.Say("ui_cc1eba5971ec", nil)
 }
 
 // UiCc1eba5971ec says "Reading file information..."
@@ -13143,7 +13347,7 @@ func (msgs Messages) UiCc1eba5971ec() string {
 // Ui56e361475040 says "Transcribing…"
 // in the language the app shows.
 func Ui56e361475040() string {
-	return i18n.Say(func(l string) string { return In(l).Ui56e361475040() })
+	return Catalog.Say("ui_56e361475040", nil)
 }
 
 // Ui56e361475040 says "Transcribing…"
@@ -13155,7 +13359,7 @@ func (msgs Messages) Ui56e361475040() string {
 // Ui89d03535210b says "Transcribing... (there are %[1]d queued)"
 // in the language the app shows.
 func Ui89d03535210b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui89d03535210b() })
+	return Catalog.Say("ui_89d03535210b", nil)
 }
 
 // Ui89d03535210b says "Transcribing... (there are %[1]d queued)"
@@ -13167,7 +13371,7 @@ func (msgs Messages) Ui89d03535210b() string {
 // UiE721c6e2ae00 says "Connecting model…"
 // in the language the app shows.
 func UiE721c6e2ae00() string {
-	return i18n.Say(func(l string) string { return In(l).UiE721c6e2ae00() })
+	return Catalog.Say("ui_e721c6e2ae00", nil)
 }
 
 // UiE721c6e2ae00 says "Connecting model…"
@@ -13179,7 +13383,7 @@ func (msgs Messages) UiE721c6e2ae00() string {
 // UiE50d3966de5b says "Restarting Ally…"
 // in the language the app shows.
 func UiE50d3966de5b() string {
-	return i18n.Say(func(l string) string { return In(l).UiE50d3966de5b() })
+	return Catalog.Say("ui_e50d3966de5b", nil)
 }
 
 // UiE50d3966de5b says "Restarting Ally…"
@@ -13191,7 +13395,7 @@ func (msgs Messages) UiE50d3966de5b() string {
 // Ui28dd7a2e5933 says "The text has been truncated, only the preview is shown"
 // in the language the app shows.
 func Ui28dd7a2e5933() string {
-	return i18n.Say(func(l string) string { return In(l).Ui28dd7a2e5933() })
+	return Catalog.Say("ui_28dd7a2e5933", nil)
 }
 
 // Ui28dd7a2e5933 says "The text has been truncated, only the preview is shown"
@@ -13203,7 +13407,7 @@ func (msgs Messages) Ui28dd7a2e5933() string {
 // Ui5c435ad1b04e says "Text extraction preview, excluding images, headers, footers and original pagination."
 // in the language the app shows.
 func Ui5c435ad1b04e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5c435ad1b04e() })
+	return Catalog.Say("ui_5c435ad1b04e", nil)
 }
 
 // Ui5c435ad1b04e says "Text extraction preview, excluding images, headers, footers and original pagination."
@@ -13215,7 +13419,7 @@ func (msgs Messages) Ui5c435ad1b04e() string {
 // Ui551075f10838 says "The previous recording device session has not been exited and a new session cannot be safely started; if this continu…"
 // in the language the app shows.
 func Ui551075f10838() string {
-	return i18n.Say(func(l string) string { return In(l).Ui551075f10838() })
+	return Catalog.Say("ui_551075f10838", nil)
 }
 
 // Ui551075f10838 says "The previous recording device session has not been exited and a new session cannot be safely started; if this continu…"
@@ -13227,7 +13431,7 @@ func (msgs Messages) Ui551075f10838() string {
 // Ui3bddac35cbde says "There is no WebView preview for this file type"
 // in the language the app shows.
 func Ui3bddac35cbde() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3bddac35cbde() })
+	return Catalog.Say("ui_3bddac35cbde", nil)
 }
 
 // Ui3bddac35cbde says "There is no WebView preview for this file type"
@@ -13239,7 +13443,7 @@ func (msgs Messages) Ui3bddac35cbde() string {
 // Ui4add0b0e9012 says "This build does not have a built-in changelog."
 // in the language the app shows.
 func Ui4add0b0e9012() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4add0b0e9012() })
+	return Catalog.Say("ui_4add0b0e9012", nil)
 }
 
 // Ui4add0b0e9012 says "This build does not have a built-in changelog."
@@ -13251,7 +13455,7 @@ func (msgs Messages) Ui4add0b0e9012() string {
 // Ui98a95e926b71 says "This model only supports Vincentian diagrams."
 // in the language the app shows.
 func Ui98a95e926b71() string {
-	return i18n.Say(func(l string) string { return In(l).Ui98a95e926b71() })
+	return Catalog.Say("ui_98a95e926b71", nil)
 }
 
 // Ui98a95e926b71 says "This model only supports Vincentian diagrams."
@@ -13263,7 +13467,7 @@ func (msgs Messages) Ui98a95e926b71() string {
 // UiFc5a3e330e3d says "The number of steps has been exhausted"
 // in the language the app shows.
 func UiFc5a3e330e3d() string {
-	return i18n.Say(func(l string) string { return In(l).UiFc5a3e330e3d() })
+	return Catalog.Say("ui_fc5a3e330e3d", nil)
 }
 
 // UiFc5a3e330e3d says "The number of steps has been exhausted"
@@ -13275,7 +13479,7 @@ func (msgs Messages) UiFc5a3e330e3d() string {
 // Ui0a97ef128fc4 says "each "
 // in the language the app shows.
 func Ui0a97ef128fc4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0a97ef128fc4() })
+	return Catalog.Say("ui_0a97ef128fc4", nil)
 }
 
 // Ui0a97ef128fc4 says "each "
@@ -13287,7 +13491,7 @@ func (msgs Messages) Ui0a97ef128fc4() string {
 // UiBfa9a31389b6 says "Add up to 8 attachments per message"
 // in the language the app shows.
 func UiBfa9a31389b6() string {
-	return i18n.Say(func(l string) string { return In(l).UiBfa9a31389b6() })
+	return Catalog.Say("ui_bfa9a31389b6", nil)
 }
 
 // UiBfa9a31389b6 says "Add up to 8 attachments per message"
@@ -13299,7 +13503,7 @@ func (msgs Messages) UiBfa9a31389b6() string {
 // Ui5936f45f7ed4 says "Number of display blocks per page"
 // in the language the app shows.
 func Ui5936f45f7ed4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5936f45f7ed4() })
+	return Catalog.Say("ui_5936f45f7ed4", nil)
 }
 
 // Ui5936f45f7ed4 says "Number of display blocks per page"
@@ -13311,7 +13515,7 @@ func (msgs Messages) Ui5936f45f7ed4() string {
 // Ui82a59f3d1c16 says "Ratio"
 // in the language the app shows.
 func Ui82a59f3d1c16() string {
-	return i18n.Say(func(l string) string { return In(l).Ui82a59f3d1c16() })
+	return Catalog.Say("ui_82a59f3d1c16", nil)
 }
 
 // Ui82a59f3d1c16 says "Ratio"
@@ -13323,7 +13527,7 @@ func (msgs Messages) Ui82a59f3d1c16() string {
 // Ui2d88d6c2bbbf says "No matching tool"
 // in the language the app shows.
 func Ui2d88d6c2bbbf() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2d88d6c2bbbf() })
+	return Catalog.Say("ui_2d88d6c2bbbf", nil)
 }
 
 // Ui2d88d6c2bbbf says "No matching tool"
@@ -13335,7 +13539,7 @@ func (msgs Messages) Ui2d88d6c2bbbf() string {
 // Ui4b5e0ae1288a says "No matching model"
 // in the language the app shows.
 func Ui4b5e0ae1288a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4b5e0ae1288a() })
+	return Catalog.Say("ui_4b5e0ae1288a", nil)
 }
 
 // Ui4b5e0ae1288a says "No matching model"
@@ -13347,7 +13551,7 @@ func (msgs Messages) Ui4b5e0ae1288a() string {
 // Ui28aac8566303 says "No matching speech model"
 // in the language the app shows.
 func Ui28aac8566303() string {
-	return i18n.Say(func(l string) string { return In(l).Ui28aac8566303() })
+	return Catalog.Say("ui_28aac8566303", nil)
 }
 
 // Ui28aac8566303 says "No matching speech model"
@@ -13359,7 +13563,7 @@ func (msgs Messages) Ui28aac8566303() string {
 // UiE0ea2738ad5d says "No matching path"
 // in the language the app shows.
 func UiE0ea2738ad5d() string {
-	return i18n.Say(func(l string) string { return In(l).UiE0ea2738ad5d() })
+	return Catalog.Say("ui_e0ea2738ad5d", nil)
 }
 
 // UiE0ea2738ad5d says "No matching path"
@@ -13371,7 +13575,7 @@ func (msgs Messages) UiE0ea2738ad5d() string {
 // UiCdfedd9e4b24 says "No older content to compact (the latest complete task is preserved)."
 // in the language the app shows.
 func UiCdfedd9e4b24() string {
-	return i18n.Say(func(l string) string { return In(l).UiCdfedd9e4b24() })
+	return Catalog.Say("ui_cdfedd9e4b24", nil)
 }
 
 // UiCdfedd9e4b24 says "No older content to compact (the latest complete task is preserved)."
@@ -13383,7 +13587,7 @@ func (msgs Messages) UiCdfedd9e4b24() string {
 // Ui7506e59fa7c2 says "No content to display."
 // in the language the app shows.
 func Ui7506e59fa7c2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7506e59fa7c2() })
+	return Catalog.Say("ui_7506e59fa7c2", nil)
 }
 
 // Ui7506e59fa7c2 says "No content to display."
@@ -13395,7 +13599,7 @@ func (msgs Messages) Ui7506e59fa7c2() string {
 // Ui89757b61a809 says "No text to preview"
 // in the language the app shows.
 func Ui89757b61a809() string {
-	return i18n.Say(func(l string) string { return In(l).Ui89757b61a809() })
+	return Catalog.Say("ui_89757b61a809", nil)
 }
 
 // Ui89757b61a809 says "No text to preview"
@@ -13407,7 +13611,7 @@ func (msgs Messages) Ui89757b61a809() string {
 // Ui5f98023ce2c6 says "There is no text that can be previewed. You can use \"System Open\" to view the complete document."
 // in the language the app shows.
 func Ui5f98023ce2c6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5f98023ce2c6() })
+	return Catalog.Say("ui_5f98023ce2c6", nil)
 }
 
 // Ui5f98023ce2c6 says "There is no text that can be previewed. You can use \"System Open\" to view the complete document."
@@ -13419,7 +13623,7 @@ func (msgs Messages) Ui5f98023ce2c6() string {
 // Ui7a803e08c3ce says "No audio was recorded, please check the microphone permissions and input device"
 // in the language the app shows.
 func Ui7a803e08c3ce() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7a803e08c3ce() })
+	return Catalog.Say("ui_7a803e08c3ce", nil)
 }
 
 // Ui7a803e08c3ce says "No audio was recorded, please check the microphone permissions and input device"
@@ -13431,7 +13635,7 @@ func (msgs Messages) Ui7a803e08c3ce() string {
 // UiAa0819dfc4d8 says "Light"
 // in the language the app shows.
 func UiAa0819dfc4d8() string {
-	return i18n.Say(func(l string) string { return In(l).UiAa0819dfc4d8() })
+	return Catalog.Say("ui_aa0819dfc4d8", nil)
 }
 
 // UiAa0819dfc4d8 says "Light"
@@ -13443,7 +13647,7 @@ func (msgs Messages) UiAa0819dfc4d8() string {
 // Ui6aa8f49cc992 says "Test"
 // in the language the app shows.
 func Ui6aa8f49cc992() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6aa8f49cc992() })
+	return Catalog.Say("ui_6aa8f49cc992", nil)
 }
 
 // Ui6aa8f49cc992 says "Test"
@@ -13455,7 +13659,7 @@ func (msgs Messages) Ui6aa8f49cc992() string {
 // UiA863b9531bf3 says "Test Endpoint"
 // in the language the app shows.
 func UiA863b9531bf3() string {
-	return i18n.Say(func(l string) string { return In(l).UiA863b9531bf3() })
+	return Catalog.Say("ui_a863b9531bf3", nil)
 }
 
 // UiA863b9531bf3 says "Test Endpoint"
@@ -13467,7 +13671,7 @@ func (msgs Messages) UiA863b9531bf3() string {
 // Ui000fe7606376 says "Test transcription"
 // in the language the app shows.
 func Ui000fe7606376() string {
-	return i18n.Say(func(l string) string { return In(l).Ui000fe7606376() })
+	return Catalog.Say("ui_000fe7606376", nil)
 }
 
 // Ui000fe7606376 says "Test transcription"
@@ -13479,7 +13683,7 @@ func (msgs Messages) Ui000fe7606376() string {
 // Ui0a98a48eaaac says "Test connection"
 // in the language the app shows.
 func Ui0a98a48eaaac() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0a98a48eaaac() })
+	return Catalog.Say("ui_0a98a48eaaac", nil)
 }
 
 // Ui0a98a48eaaac says "Test connection"
@@ -13491,7 +13695,7 @@ func (msgs Messages) Ui0a98a48eaaac() string {
 // Ui44467431f287 says "Ocean"
 // in the language the app shows.
 func Ui44467431f287() string {
-	return i18n.Say(func(l string) string { return In(l).Ui44467431f287() })
+	return Catalog.Say("ui_44467431f287", nil)
 }
 
 // Ui44467431f287 says "Ocean"
@@ -13503,7 +13707,7 @@ func (msgs Messages) Ui44467431f287() string {
 // UiC0b621d9093d says "Message text"
 // in the language the app shows.
 func UiC0b621d9093d() string {
-	return i18n.Say(func(l string) string { return In(l).UiC0b621d9093d() })
+	return Catalog.Say("ui_c0b621d9093d", nil)
 }
 
 // UiC0b621d9093d says "Message text"
@@ -13515,7 +13719,7 @@ func (msgs Messages) UiC0b621d9093d() string {
 // Ui1817f0f80020 says "Message input box"
 // in the language the app shows.
 func Ui1817f0f80020() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1817f0f80020() })
+	return Catalog.Say("ui_1817f0f80020", nil)
 }
 
 // Ui1817f0f80020 says "Message input box"
@@ -13527,7 +13731,7 @@ func (msgs Messages) Ui1817f0f80020() string {
 // Ui0de27ac355c8 says "Light color is used in the background of the conversation area. It is recommended not to exceed 12 MB."
 // in the language the app shows.
 func Ui0de27ac355c8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0de27ac355c8() })
+	return Catalog.Say("ui_0de27ac355c8", nil)
 }
 
 // Ui0de27ac355c8 says "Light color is used in the background of the conversation area. It is recommended not to exceed 12 MB."
@@ -13539,7 +13743,7 @@ func (msgs Messages) Ui0de27ac355c8() string {
 // UiA6b75d068032 says "Dark"
 // in the language the app shows.
 func UiA6b75d068032() string {
-	return i18n.Say(func(l string) string { return In(l).UiA6b75d068032() })
+	return Catalog.Say("ui_a6b75d068032", nil)
 }
 
 // UiA6b75d068032 says "Dark"
@@ -13551,7 +13755,7 @@ func (msgs Messages) UiA6b75d068032() string {
 // Ui7a8a11ead507 says "Add"
 // in the language the app shows.
 func Ui7a8a11ead507() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7a8a11ead507() })
+	return Catalog.Say("ui_7a8a11ead507", nil)
 }
 
 // Ui7a8a11ead507 says "Add"
@@ -13563,7 +13767,7 @@ func (msgs Messages) Ui7a8a11ead507() string {
 // Ui770be61c615c says "Add MCP service"
 // in the language the app shows.
 func Ui770be61c615c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui770be61c615c() })
+	return Catalog.Say("ui_770be61c615c", nil)
 }
 
 // Ui770be61c615c says "Add MCP service"
@@ -13575,7 +13779,7 @@ func (msgs Messages) Ui770be61c615c() string {
 // UiF1c30ffaad10 says "Add SSH server"
 // in the language the app shows.
 func UiF1c30ffaad10() string {
-	return i18n.Say(func(l string) string { return In(l).UiF1c30ffaad10() })
+	return Catalog.Say("ui_f1c30ffaad10", nil)
 }
 
 // UiF1c30ffaad10 says "Add SSH server"
@@ -13587,7 +13791,7 @@ func (msgs Messages) UiF1c30ffaad10() string {
 // UiBc35022a3a30 says "Add reference picture"
 // in the language the app shows.
 func UiBc35022a3a30() string {
-	return i18n.Say(func(l string) string { return In(l).UiBc35022a3a30() })
+	return Catalog.Say("ui_bc35022a3a30", nil)
 }
 
 // UiBc35022a3a30 says "Add reference picture"
@@ -13599,7 +13803,7 @@ func (msgs Messages) UiBc35022a3a30() string {
 // Ui7afb72a4b5b2 says "Add workspace"
 // in the language the app shows.
 func Ui7afb72a4b5b2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7afb72a4b5b2() })
+	return Catalog.Say("ui_7afb72a4b5b2", nil)
 }
 
 // Ui7afb72a4b5b2 says "Add workspace"
@@ -13611,7 +13815,7 @@ func (msgs Messages) Ui7afb72a4b5b2() string {
 // Ui71b3a207d7fe says "Add skills"
 // in the language the app shows.
 func Ui71b3a207d7fe() string {
-	return i18n.Say(func(l string) string { return In(l).Ui71b3a207d7fe() })
+	return Catalog.Say("ui_71b3a207d7fe", nil)
 }
 
 // Ui71b3a207d7fe says "Add skills"
@@ -13623,7 +13827,7 @@ func (msgs Messages) Ui71b3a207d7fe() string {
 // Ui1048c3a9f32c says "After adding the server, check Authorization at the bottom of the dialog, and the model can use the SSH tool of Ally;…"
 // in the language the app shows.
 func Ui1048c3a9f32c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1048c3a9f32c() })
+	return Catalog.Say("ui_1048c3a9f32c", nil)
 }
 
 // Ui1048c3a9f32c says "After adding the server, check Authorization at the bottom of the dialog, and the model can use the SSH tool of Ally;…"
@@ -13635,7 +13839,7 @@ func (msgs Messages) Ui1048c3a9f32c() string {
 // Ui168e845a86bc says "Add model"
 // in the language the app shows.
 func Ui168e845a86bc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui168e845a86bc() })
+	return Catalog.Say("ui_168e845a86bc", nil)
 }
 
 // Ui168e845a86bc says "Add model"
@@ -13647,7 +13851,7 @@ func (msgs Messages) Ui168e845a86bc() string {
 // Ui1d1a3b16f29c says "Add image model"
 // in the language the app shows.
 func Ui1d1a3b16f29c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1d1a3b16f29c() })
+	return Catalog.Say("ui_1d1a3b16f29c", nil)
 }
 
 // Ui1d1a3b16f29c says "Add image model"
@@ -13659,7 +13863,7 @@ func (msgs Messages) Ui1d1a3b16f29c() string {
 // UiFf9e2a9429e0 says "Add voice model"
 // in the language the app shows.
 func UiFf9e2a9429e0() string {
-	return i18n.Say(func(l string) string { return In(l).UiFf9e2a9429e0() })
+	return Catalog.Say("ui_ff9e2a9429e0", nil)
 }
 
 // UiFf9e2a9429e0 says "Add voice model"
@@ -13671,7 +13875,7 @@ func (msgs Messages) UiFf9e2a9429e0() string {
 // UiC8a47d001848 says "Add attachment"
 // in the language the app shows.
 func UiC8a47d001848() string {
-	return i18n.Say(func(l string) string { return In(l).UiC8a47d001848() })
+	return Catalog.Say("ui_c8a47d001848", nil)
 }
 
 // UiC8a47d001848 says "Add attachment"
@@ -13683,7 +13887,7 @@ func (msgs Messages) UiC8a47d001848() string {
 // UiE2633f64e1a7 says "Clear the search box above to view all voice models."
 // in the language the app shows.
 func UiE2633f64e1a7() string {
-	return i18n.Say(func(l string) string { return In(l).UiE2633f64e1a7() })
+	return Catalog.Say("ui_e2633f64e1a7", nil)
 }
 
 // UiE2633f64e1a7 says "Clear the search box above to view all voice models."
@@ -13695,7 +13899,7 @@ func (msgs Messages) UiE2633f64e1a7() string {
 // Ui581b6f06c7c4 says "Clear background image"
 // in the language the app shows.
 func Ui581b6f06c7c4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui581b6f06c7c4() })
+	return Catalog.Say("ui_581b6f06c7c4", nil)
 }
 
 // Ui581b6f06c7c4 says "Clear background image"
@@ -13707,7 +13911,7 @@ func (msgs Messages) Ui581b6f06c7c4() string {
 // Ui03a6c373233d says "Rendering HTML"
 // in the language the app shows.
 func Ui03a6c373233d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui03a6c373233d() })
+	return Catalog.Say("ui_03a6c373233d", nil)
 }
 
 // Ui03a6c373233d says "Rendering HTML"
@@ -13719,7 +13923,7 @@ func (msgs Messages) Ui03a6c373233d() string {
 // Ui68f5e37652ef says "Volcengine Volcengine"
 // in the language the app shows.
 func Ui68f5e37652ef() string {
-	return i18n.Say(func(l string) string { return In(l).Ui68f5e37652ef() })
+	return Catalog.Say("ui_68f5e37652ef", nil)
 }
 
 // Ui68f5e37652ef says "Volcengine Volcengine"
@@ -13731,7 +13935,7 @@ func (msgs Messages) Ui68f5e37652ef() string {
 // Ui2deb927a8316 says "Click the logo to return to the Agent page"
 // in the language the app shows.
 func Ui2deb927a8316() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2deb927a8316() })
+	return Catalog.Say("ui_2deb927a8316", nil)
 }
 
 // Ui2deb927a8316 says "Click the logo to return to the Agent page"
@@ -13743,7 +13947,7 @@ func (msgs Messages) Ui2deb927a8316() string {
 // Ui2b52b06772ce says "Click \"Add\" to create the first service."
 // in the language the app shows.
 func Ui2b52b06772ce() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2b52b06772ce() })
+	return Catalog.Say("ui_2b52b06772ce", nil)
 }
 
 // Ui2b52b06772ce says "Click \"Add\" to create the first service."
@@ -13755,7 +13959,7 @@ func (msgs Messages) Ui2b52b06772ce() string {
 // Ui75acbf99d423 says "Click \"Add\" to create the first model."
 // in the language the app shows.
 func Ui75acbf99d423() string {
-	return i18n.Say(func(l string) string { return In(l).Ui75acbf99d423() })
+	return Catalog.Say("ui_75acbf99d423", nil)
 }
 
 // Ui75acbf99d423 says "Click \"Add\" to create the first model."
@@ -13767,7 +13971,7 @@ func (msgs Messages) Ui75acbf99d423() string {
 // UiEf776188742c says "Click \"Add\" to create the first raw graph model."
 // in the language the app shows.
 func UiEf776188742c() string {
-	return i18n.Say(func(l string) string { return In(l).UiEf776188742c() })
+	return Catalog.Say("ui_ef776188742c", nil)
 }
 
 // UiEf776188742c says "Click \"Add\" to create the first raw graph model."
@@ -13779,7 +13983,7 @@ func (msgs Messages) UiEf776188742c() string {
 // Ui586ed6a1c561 says "Click \"Add\" to enter the first server."
 // in the language the app shows.
 func Ui586ed6a1c561() string {
-	return i18n.Say(func(l string) string { return In(l).Ui586ed6a1c561() })
+	return Catalog.Say("ui_586ed6a1c561", nil)
 }
 
 // Ui586ed6a1c561 says "Click \"Add\" to enter the first server."
@@ -13791,7 +13995,7 @@ func (msgs Messages) Ui586ed6a1c561() string {
 // UiBfaefd2e9f4f says "Click to open in file manager: "
 // in the language the app shows.
 func UiBfaefd2e9f4f() string {
-	return i18n.Say(func(l string) string { return In(l).UiBfaefd2e9f4f() })
+	return Catalog.Say("ui_bfaefd2e9f4f", nil)
 }
 
 // UiBfaefd2e9f4f says "Click to open in file manager: "
@@ -13803,7 +14007,7 @@ func (msgs Messages) UiBfaefd2e9f4f() string {
 // Ui6f5046aadcd6 says "Click on the avatar to switch the cherry blossom effects; you can also touch the head when the table pet is not turne…"
 // in the language the app shows.
 func Ui6f5046aadcd6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6f5046aadcd6() })
+	return Catalog.Say("ui_6f5046aadcd6", nil)
 }
 
 // Ui6f5046aadcd6 says "Click on the avatar to switch the cherry blossom effects; you can also touch the head when the table pet is not turne…"
@@ -13815,7 +14019,7 @@ func (msgs Messages) Ui6f5046aadcd6() string {
 // UiBb5dba1d327f says "Click on the avatar: switch cherry blossom effects"
 // in the language the app shows.
 func UiBb5dba1d327f() string {
-	return i18n.Say(func(l string) string { return In(l).UiBb5dba1d327f() })
+	return Catalog.Say("ui_bb5dba1d327f", nil)
 }
 
 // UiBb5dba1d327f says "Click on the avatar: switch cherry blossom effects"
@@ -13827,7 +14031,7 @@ func (msgs Messages) UiBb5dba1d327f() string {
 // Ui4c835d8ab536 says "Click on the avatar: touch your head and switch cherry blossom effects"
 // in the language the app shows.
 func Ui4c835d8ab536() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4c835d8ab536() })
+	return Catalog.Say("ui_4c835d8ab536", nil)
 }
 
 // Ui4c835d8ab536 says "Click on the avatar: touch your head and switch cherry blossom effects"
@@ -13839,7 +14043,7 @@ func (msgs Messages) Ui4c835d8ab536() string {
 // Ui1b27056a6d86 says "After clicking Start, the microphone waveform will be displayed in real time, with a maximum recording time of 20 sec…"
 // in the language the app shows.
 func Ui1b27056a6d86() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1b27056a6d86() })
+	return Catalog.Say("ui_1b27056a6d86", nil)
 }
 
 // Ui1b27056a6d86 says "After clicking Start, the microphone waveform will be displayed in real time, with a maximum recording time of 20 sec…"
@@ -13851,7 +14055,7 @@ func (msgs Messages) Ui1b27056a6d86() string {
 // UiB29f3c6e5316 says "Version "
 // in the language the app shows.
 func UiB29f3c6e5316() string {
-	return i18n.Say(func(l string) string { return In(l).UiB29f3c6e5316() })
+	return Catalog.Say("ui_b29f3c6e5316", nil)
 }
 
 // UiB29f3c6e5316 says "Version "
@@ -13863,7 +14067,7 @@ func (msgs Messages) UiB29f3c6e5316() string {
 // UiA03106d6173e says "Version Highlights"
 // in the language the app shows.
 func UiA03106d6173e() string {
-	return i18n.Say(func(l string) string { return In(l).UiA03106d6173e() })
+	return Catalog.Say("ui_a03106d6173e", nil)
 }
 
 // UiA03106d6173e says "Version Highlights"
@@ -13875,7 +14079,7 @@ func (msgs Messages) UiA03106d6173e() string {
 // UiE301e285d8ee says "Version highlights text"
 // in the language the app shows.
 func UiE301e285d8ee() string {
-	return i18n.Say(func(l string) string { return In(l).UiE301e285d8ee() })
+	return Catalog.Say("ui_e301e285d8ee", nil)
 }
 
 // UiE301e285d8ee says "Version highlights text"
@@ -13887,7 +14091,7 @@ func (msgs Messages) UiE301e285d8ee() string {
 // UiAe27b474ea4d says "Environment variables"
 // in the language the app shows.
 func UiAe27b474ea4d() string {
-	return i18n.Say(func(l string) string { return In(l).UiAe27b474ea4d() })
+	return Catalog.Say("ui_ae27b474ea4d", nil)
 }
 
 // UiAe27b474ea4d says "Environment variables"
@@ -13899,7 +14103,7 @@ func (msgs Messages) UiAe27b474ea4d() string {
 // Ui83862bd5095f says "The environment variable must be a JSON string object:"
 // in the language the app shows.
 func Ui83862bd5095f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui83862bd5095f() })
+	return Catalog.Say("ui_83862bd5095f", nil)
 }
 
 // Ui83862bd5095f says "The environment variable must be a JSON string object:"
@@ -13911,7 +14115,7 @@ func (msgs Messages) Ui83862bd5095f() string {
 // Ui7777709a8448 says "Donut chart"
 // in the language the app shows.
 func Ui7777709a8448() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7777709a8448() })
+	return Catalog.Say("ui_7777709a8448", nil)
 }
 
 // Ui7777709a8448 says "Donut chart"
@@ -13923,7 +14127,7 @@ func (msgs Messages) Ui7777709a8448() string {
 // Ui089f621992ac says "Amber"
 // in the language the app shows.
 func Ui089f621992ac() string {
-	return i18n.Say(func(l string) string { return In(l).Ui089f621992ac() })
+	return Catalog.Say("ui_089f621992ac", nil)
 }
 
 // Ui089f621992ac says "Amber"
@@ -13935,7 +14139,7 @@ func (msgs Messages) Ui089f621992ac() string {
 // Ui57ff0f3e1afa says "Production (high risk protection)"
 // in the language the app shows.
 func Ui57ff0f3e1afa() string {
-	return i18n.Say(func(l string) string { return In(l).Ui57ff0f3e1afa() })
+	return Catalog.Say("ui_57ff0f3e1afa", nil)
 }
 
 // Ui57ff0f3e1afa says "Production (high risk protection)"
@@ -13947,7 +14151,7 @@ func (msgs Messages) Ui57ff0f3e1afa() string {
 // Ui3344b8fa0915 says "Image protocol"
 // in the language the app shows.
 func Ui3344b8fa0915() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3344b8fa0915() })
+	return Catalog.Say("ui_3344b8fa0915", nil)
 }
 
 // Ui3344b8fa0915 says "Image protocol"
@@ -13959,7 +14163,7 @@ func (msgs Messages) Ui3344b8fa0915() string {
 // Ui71c9cf3da9ea says "Generate pictures"
 // in the language the app shows.
 func Ui71c9cf3da9ea() string {
-	return i18n.Say(func(l string) string { return In(l).Ui71c9cf3da9ea() })
+	return Catalog.Say("ui_71c9cf3da9ea", nil)
 }
 
 // Ui71c9cf3da9ea says "Generate pictures"
@@ -13971,7 +14175,7 @@ func (msgs Messages) Ui71c9cf3da9ea() string {
 // Ui638506224324 says "Generated pictures"
 // in the language the app shows.
 func Ui638506224324() string {
-	return i18n.Say(func(l string) string { return In(l).Ui638506224324() })
+	return Catalog.Say("ui_638506224324", nil)
 }
 
 // Ui638506224324 says "Generated pictures"
@@ -13983,7 +14187,7 @@ func (msgs Messages) Ui638506224324() string {
 // UiC36bdb2f4c13 says "Used for backend routing and cache reuse in the same session, enabled by default."
 // in the language the app shows.
 func UiC36bdb2f4c13() string {
-	return i18n.Say(func(l string) string { return In(l).UiC36bdb2f4c13() })
+	return Catalog.Say("ui_c36bdb2f4c13", nil)
 }
 
 // UiC36bdb2f4c13 says "Used for backend routing and cache reuse in the same session, enabled by default."
@@ -13995,7 +14199,7 @@ func (msgs Messages) UiC36bdb2f4c13() string {
 // Ui0d0e1a86b3aa says "User"
 // in the language the app shows.
 func Ui0d0e1a86b3aa() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0d0e1a86b3aa() })
+	return Catalog.Say("ui_0d0e1a86b3aa", nil)
 }
 
 // Ui0d0e1a86b3aa says "User"
@@ -14007,7 +14211,7 @@ func (msgs Messages) Ui0d0e1a86b3aa() string {
 // UiD8ccc062b1d5 says "User cancellation"
 // in the language the app shows.
 func UiD8ccc062b1d5() string {
-	return i18n.Say(func(l string) string { return In(l).UiD8ccc062b1d5() })
+	return Catalog.Say("ui_d8ccc062b1d5", nil)
 }
 
 // UiD8ccc062b1d5 says "User cancellation"
@@ -14019,7 +14223,7 @@ func (msgs Messages) UiD8ccc062b1d5() string {
 // Ui1a3f0617d6de says "Username"
 // in the language the app shows.
 func Ui1a3f0617d6de() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1a3f0617d6de() })
+	return Catalog.Say("ui_1a3f0617d6de", nil)
 }
 
 // Ui1a3f0617d6de says "Username"
@@ -14031,7 +14235,7 @@ func (msgs Messages) Ui1a3f0617d6de() string {
 // UiCefea9da152e says "Username required"
 // in the language the app shows.
 func UiCefea9da152e() string {
-	return i18n.Say(func(l string) string { return In(l).UiCefea9da152e() })
+	return Catalog.Say("ui_cefea9da152e", nil)
 }
 
 // UiCefea9da152e says "Username required"
@@ -14043,7 +14247,7 @@ func (msgs Messages) UiCefea9da152e() string {
 // UiAc25a3e979bc says "User has canceled"
 // in the language the app shows.
 func UiAc25a3e979bc() string {
-	return i18n.Say(func(l string) string { return In(l).UiAc25a3e979bc() })
+	return Catalog.Say("ui_ac25a3e979bc", nil)
 }
 
 // UiAc25a3e979bc says "User has canceled"
@@ -14055,7 +14259,7 @@ func (msgs Messages) UiAc25a3e979bc() string {
 // UiFd0c05044c0c says "User questions"
 // in the language the app shows.
 func UiFd0c05044c0c() string {
-	return i18n.Say(func(l string) string { return In(l).UiFd0c05044c0c() })
+	return Catalog.Say("ui_fd0c05044c0c", nil)
 }
 
 // UiFd0c05044c0c says "User questions"
@@ -14067,7 +14271,7 @@ func (msgs Messages) UiFd0c05044c0c() string {
 // UiA7dfeaf0c12c says "User messages"
 // in the language the app shows.
 func UiA7dfeaf0c12c() string {
-	return i18n.Say(func(l string) string { return In(l).UiA7dfeaf0c12c() })
+	return Catalog.Say("ui_a7dfeaf0c12c", nil)
 }
 
 // UiA7dfeaf0c12c says "User messages"
@@ -14079,7 +14283,7 @@ func (msgs Messages) UiA7dfeaf0c12c() string {
 // Ui0650fa2e4dfe says "User message area"
 // in the language the app shows.
 func Ui0650fa2e4dfe() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0650fa2e4dfe() })
+	return Catalog.Say("ui_0650fa2e4dfe", nil)
 }
 
 // Ui0650fa2e4dfe says "User message area"
@@ -14091,7 +14295,7 @@ func (msgs Messages) Ui0650fa2e4dfe() string {
 // Ui91808ceb09f1 says "User message operations"
 // in the language the app shows.
 func Ui91808ceb09f1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui91808ceb09f1() })
+	return Catalog.Say("ui_91808ceb09f1", nil)
 }
 
 // Ui91808ceb09f1 says "User message operations"
@@ -14103,7 +14307,7 @@ func (msgs Messages) Ui91808ceb09f1() string {
 // UiE1da6a10ac02 says "User level"
 // in the language the app shows.
 func UiE1da6a10ac02() string {
-	return i18n.Say(func(l string) string { return In(l).UiE1da6a10ac02() })
+	return Catalog.Say("ui_e1da6a10ac02", nil)
 }
 
 // UiE1da6a10ac02 says "User level"
@@ -14115,7 +14319,7 @@ func (msgs Messages) UiE1da6a10ac02() string {
 // Ui88fb027d2c69 says "Open with system application"
 // in the language the app shows.
 func Ui88fb027d2c69() string {
-	return i18n.Say(func(l string) string { return In(l).Ui88fb027d2c69() })
+	return Catalog.Say("ui_88fb027d2c69", nil)
 }
 
 // Ui88fb027d2c69 says "Open with system application"
@@ -14127,7 +14331,7 @@ func (msgs Messages) Ui88fb027d2c69() string {
 // UiB4ddf0c64f19 says "Description of use"
 // in the language the app shows.
 func UiB4ddf0c64f19() string {
-	return i18n.Say(func(l string) string { return In(l).UiB4ddf0c64f19() })
+	return Catalog.Say("ui_b4ddf0c64f19", nil)
 }
 
 // UiB4ddf0c64f19 says "Description of use"
@@ -14139,7 +14343,7 @@ func (msgs Messages) UiB4ddf0c64f19() string {
 // Ui755af298d7e0 says "Purpose description required"
 // in the language the app shows.
 func Ui755af298d7e0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui755af298d7e0() })
+	return Catalog.Say("ui_755af298d7e0", nil)
 }
 
 // Ui755af298d7e0 says "Purpose description required"
@@ -14151,7 +14355,7 @@ func (msgs Messages) Ui755af298d7e0() string {
 // UiA96599373e64 says "Usage Overview"
 // in the language the app shows.
 func UiA96599373e64() string {
-	return i18n.Say(func(l string) string { return In(l).UiA96599373e64() })
+	return Catalog.Say("ui_a96599373e64", nil)
 }
 
 // UiA96599373e64 says "Usage Overview"
@@ -14163,7 +14367,7 @@ func (msgs Messages) UiA96599373e64() string {
 // UiA3a88f479956 says "Usage statistics have been refreshed"
 // in the language the app shows.
 func UiA3a88f479956() string {
-	return i18n.Say(func(l string) string { return In(l).UiA3a88f479956() })
+	return Catalog.Say("ui_a3a88f479956", nil)
 }
 
 // UiA3a88f479956 says "Usage statistics have been refreshed"
@@ -14175,7 +14379,7 @@ func (msgs Messages) UiA3a88f479956() string {
 // UiCfa2507248e7 says "Image quality enhancement: Off"
 // in the language the app shows.
 func UiCfa2507248e7() string {
-	return i18n.Say(func(l string) string { return In(l).UiCfa2507248e7() })
+	return Catalog.Say("ui_cfa2507248e7", nil)
 }
 
 // UiCfa2507248e7 says "Image quality enhancement: Off"
@@ -14187,7 +14391,7 @@ func (msgs Messages) UiCfa2507248e7() string {
 // Ui531ccb042ba7 says "Image quality enhancement: On"
 // in the language the app shows.
 func Ui531ccb042ba7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui531ccb042ba7() })
+	return Catalog.Say("ui_531ccb042ba7", nil)
 }
 
 // Ui531ccb042ba7 says "Image quality enhancement: On"
@@ -14199,7 +14403,7 @@ func (msgs Messages) Ui531ccb042ba7() string {
 // UiC2f22d05ceeb says "The interface has been deleted, but the model context synchronization failed:"
 // in the language the app shows.
 func UiC2f22d05ceeb() string {
-	return i18n.Say(func(l string) string { return In(l).UiC2f22d05ceeb() })
+	return Catalog.Say("ui_c2f22d05ceeb", nil)
 }
 
 // UiC2f22d05ceeb says "The interface has been deleted, but the model context synchronization failed:"
@@ -14211,7 +14415,7 @@ func (msgs Messages) UiC2f22d05ceeb() string {
 // Ui3d13868593ae says "Language"
 // in the language the app shows.
 func Ui3d13868593ae() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3d13868593ae() })
+	return Catalog.Say("ui_3d13868593ae", nil)
 }
 
 // Ui3d13868593ae says "Language"
@@ -14223,7 +14427,7 @@ func (msgs Messages) Ui3d13868593ae() string {
 // Ui42dce70f9904 says "Leave blank for automatic detection"
 // in the language the app shows.
 func Ui42dce70f9904() string {
-	return i18n.Say(func(l string) string { return In(l).Ui42dce70f9904() })
+	return Catalog.Say("ui_42dce70f9904", nil)
 }
 
 // Ui42dce70f9904 says "Leave blank for automatic detection"
@@ -14235,7 +14439,7 @@ func (msgs Messages) Ui42dce70f9904() string {
 // UiE8f10cbe331f says "Leave blank for automatic detection; for example, C:\\Program Files\\Git\\bin\\bash.exe."
 // in the language the app shows.
 func UiE8f10cbe331f() string {
-	return i18n.Say(func(l string) string { return In(l).UiE8f10cbe331f() })
+	return Catalog.Say("ui_e8f10cbe331f", nil)
 }
 
 // UiE8f10cbe331f says "Leave blank for automatic detection; for example, C:\\Program Files\\Git\\bin\\bash.exe."
@@ -14247,7 +14451,7 @@ func (msgs Messages) UiE8f10cbe331f() string {
 // Ui463e340c3c10 says "Login canceled"
 // in the language the app shows.
 func Ui463e340c3c10() string {
-	return i18n.Say(func(l string) string { return In(l).Ui463e340c3c10() })
+	return Catalog.Say("ui_463e340c3c10", nil)
 }
 
 // Ui463e340c3c10 says "Login canceled"
@@ -14259,7 +14463,7 @@ func (msgs Messages) Ui463e340c3c10() string {
 // UiE800e1f5789e says "Login successful, getting model"
 // in the language the app shows.
 func UiE800e1f5789e() string {
-	return i18n.Say(func(l string) string { return In(l).UiE800e1f5789e() })
+	return Catalog.Say("ui_e800e1f5789e", nil)
 }
 
 // UiE800e1f5789e says "Login successful, getting model"
@@ -14271,7 +14475,7 @@ func (msgs Messages) UiE800e1f5789e() string {
 // UiCcd434bc8eb2 says "Ally is automatically started when logging into the system and is enabled by default for new users."
 // in the language the app shows.
 func UiCcd434bc8eb2() string {
-	return i18n.Say(func(l string) string { return In(l).UiCcd434bc8eb2() })
+	return Catalog.Say("ui_ccd434bc8eb2", nil)
 }
 
 // UiCcd434bc8eb2 says "Ally is automatically started when logging into the system and is enabled by default for new users."
@@ -14283,7 +14487,7 @@ func (msgs Messages) UiCcd434bc8eb2() string {
 // UiDaf127d10f23 says "Bailian multimodal-generation (non-real-time)"
 // in the language the app shows.
 func UiDaf127d10f23() string {
-	return i18n.Say(func(l string) string { return In(l).UiDaf127d10f23() })
+	return Catalog.Say("ui_daf127d10f23", nil)
 }
 
 // UiDaf127d10f23 says "Bailian multimodal-generation (non-real-time)"
@@ -14295,7 +14499,7 @@ func (msgs Messages) UiDaf127d10f23() string {
 // Ui52daa71ebc31 says "Directory"
 // in the language the app shows.
 func Ui52daa71ebc31() string {
-	return i18n.Say(func(l string) string { return In(l).Ui52daa71ebc31() })
+	return Catalog.Say("ui_52daa71ebc31", nil)
 }
 
 // Ui52daa71ebc31 says "Directory"
@@ -14307,7 +14511,7 @@ func (msgs Messages) Ui52daa71ebc31() string {
 // Ui77fa57e99556 says "Directory is empty"
 // in the language the app shows.
 func Ui77fa57e99556() string {
-	return i18n.Say(func(l string) string { return In(l).Ui77fa57e99556() })
+	return Catalog.Say("ui_77fa57e99556", nil)
 }
 
 // Ui77fa57e99556 says "Directory is empty"
@@ -14319,7 +14523,7 @@ func (msgs Messages) Ui77fa57e99556() string {
 // Ui512af7bd9c82 says "Directory has been refreshed"
 // in the language the app shows.
 func Ui512af7bd9c82() string {
-	return i18n.Say(func(l string) string { return In(l).Ui512af7bd9c82() })
+	return Catalog.Say("ui_512af7bd9c82", nil)
 }
 
 // Ui512af7bd9c82 says "Directory has been refreshed"
@@ -14331,7 +14535,7 @@ func (msgs Messages) Ui512af7bd9c82() string {
 // Ui56b3f9347909 says "Number of directories"
 // in the language the app shows.
 func Ui56b3f9347909() string {
-	return i18n.Say(func(l string) string { return In(l).Ui56b3f9347909() })
+	return Catalog.Say("ui_56b3f9347909", nil)
 }
 
 // Ui56b3f9347909 says "Number of directories"
@@ -14343,7 +14547,7 @@ func (msgs Messages) Ui56b3f9347909() string {
 // Ui89472821c2cf says "Directory Statistics"
 // in the language the app shows.
 func Ui89472821c2cf() string {
-	return i18n.Say(func(l string) string { return In(l).Ui89472821c2cf() })
+	return Catalog.Say("ui_89472821c2cf", nil)
 }
 
 // Ui89472821c2cf says "Directory Statistics"
@@ -14355,7 +14559,7 @@ func (msgs Messages) Ui89472821c2cf() string {
 // UiFd5176b56d3b says "The directory is too large, only the first 1000 items are displayed."
 // in the language the app shows.
 func UiFd5176b56d3b() string {
-	return i18n.Say(func(l string) string { return In(l).UiFd5176b56d3b() })
+	return Catalog.Say("ui_fd5176b56d3b", nil)
 }
 
 // UiFd5176b56d3b says "The directory is too large, only the first 1000 items are displayed."
@@ -14367,7 +14571,7 @@ func (msgs Messages) UiFd5176b56d3b() string {
 // Ui57060c88a36b says "Target"
 // in the language the app shows.
 func Ui57060c88a36b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui57060c88a36b() })
+	return Catalog.Say("ui_57060c88a36b", nil)
 }
 
 // Ui57060c88a36b says "Target"
@@ -14379,7 +14583,7 @@ func (msgs Messages) Ui57060c88a36b() string {
 // Ui6de73326096b says "The target session has been closed and the transcription result has not been inserted."
 // in the language the app shows.
 func Ui6de73326096b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6de73326096b() })
+	return Catalog.Say("ui_6de73326096b", nil)
 }
 
 // Ui6de73326096b says "The target session has been closed and the transcription result has not been inserted."
@@ -14391,7 +14595,7 @@ func (msgs Messages) Ui6de73326096b() string {
 // UiB466828ebb8f says "The target is the source file itself and cannot be overwritten in place."
 // in the language the app shows.
 func UiB466828ebb8f() string {
-	return i18n.Say(func(l string) string { return In(l).UiB466828ebb8f() })
+	return Catalog.Say("ui_b466828ebb8f", nil)
 }
 
 // UiB466828ebb8f says "The target is the source file itself and cannot be overwritten in place."
@@ -14403,7 +14607,7 @@ func (msgs Messages) UiB466828ebb8f() string {
 // UiD0d79267cdb9 says "Press the button directly to cancel Esc."
 // in the language the app shows.
 func UiD0d79267cdb9() string {
-	return i18n.Say(func(l string) string { return In(l).UiD0d79267cdb9() })
+	return Catalog.Say("ui_d0d79267cdb9", nil)
 }
 
 // UiD0d79267cdb9 says "Press the button directly to cancel Esc."
@@ -14415,7 +14619,7 @@ func (msgs Messages) UiD0d79267cdb9() string {
 // Ui9f6ecdf3a54d says "Directly call model completion"
 // in the language the app shows.
 func Ui9f6ecdf3a54d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9f6ecdf3a54d() })
+	return Catalog.Say("ui_9f6ecdf3a54d", nil)
 }
 
 // Ui9f6ecdf3a54d says "Directly call model completion"
@@ -14427,7 +14631,7 @@ func (msgs Messages) Ui9f6ecdf3a54d() string {
 // Ui89bf5aeae158 says "phase"
 // in the language the app shows.
 func Ui89bf5aeae158() string {
-	return i18n.Say(func(l string) string { return In(l).Ui89bf5aeae158() })
+	return Catalog.Say("ui_89bf5aeae158", nil)
 }
 
 // Ui89bf5aeae158 says "phase"
@@ -14439,7 +14643,7 @@ func (msgs Messages) Ui89bf5aeae158() string {
 // UiCae04331b977 says "Relative path"
 // in the language the app shows.
 func UiCae04331b977() string {
-	return i18n.Say(func(l string) string { return In(l).UiCae04331b977() })
+	return Catalog.Say("ui_cae04331b977", nil)
 }
 
 // UiCae04331b977 says "Relative path"
@@ -14451,7 +14655,7 @@ func (msgs Messages) UiCae04331b977() string {
 // UiDabf99db899e says "Silicon-based flow (OpenAI format)"
 // in the language the app shows.
 func UiDabf99db899e() string {
-	return i18n.Say(func(l string) string { return In(l).UiDabf99db899e() })
+	return Catalog.Say("ui_dabf99db899e", nil)
 }
 
 // UiDabf99db899e says "Silicon-based flow (OpenAI format)"
@@ -14463,7 +14667,7 @@ func (msgs Messages) UiDabf99db899e() string {
 // Ui357af24bee32 says "Confirm deletion"
 // in the language the app shows.
 func Ui357af24bee32() string {
-	return i18n.Say(func(l string) string { return In(l).Ui357af24bee32() })
+	return Catalog.Say("ui_357af24bee32", nil)
 }
 
 // Ui357af24bee32 says "Confirm deletion"
@@ -14475,7 +14679,7 @@ func (msgs Messages) Ui357af24bee32() string {
 // UiA3ea3c17b401 says "Confirm deletion"
 // in the language the app shows.
 func UiA3ea3c17b401() string {
-	return i18n.Say(func(l string) string { return In(l).UiA3ea3c17b401() })
+	return Catalog.Say("ui_a3ea3c17b401", nil)
 }
 
 // UiA3ea3c17b401 says "Confirm deletion"
@@ -14487,7 +14691,7 @@ func (msgs Messages) UiA3ea3c17b401() string {
 // Ui6c56541a087a says "Save when leaving the setting page; API settings need to be saved separately."
 // in the language the app shows.
 func Ui6c56541a087a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6c56541a087a() })
+	return Catalog.Say("ui_6c56541a087a", nil)
 }
 
 // Ui6c56541a087a says "Save when leaving the setting page; API settings need to be saved separately."
@@ -14499,7 +14703,7 @@ func (msgs Messages) Ui6c56541a087a() string {
 // Ui9f46b6e64fa5 says "Private key passphrase (optional)"
 // in the language the app shows.
 func Ui9f46b6e64fa5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9f46b6e64fa5() })
+	return Catalog.Say("ui_9f46b6e64fa5", nil)
 }
 
 // Ui9f46b6e64fa5 says "Private key passphrase (optional)"
@@ -14511,7 +14715,7 @@ func (msgs Messages) Ui9f46b6e64fa5() string {
 // Ui5108bde065ec says "Private key file"
 // in the language the app shows.
 func Ui5108bde065ec() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5108bde065ec() })
+	return Catalog.Say("ui_5108bde065ec", nil)
 }
 
 // Ui5108bde065ec says "Private key file"
@@ -14523,7 +14727,7 @@ func (msgs Messages) Ui5108bde065ec() string {
 // Ui366ed8217c44 says "Private key path"
 // in the language the app shows.
 func Ui366ed8217c44() string {
-	return i18n.Say(func(l string) string { return In(l).Ui366ed8217c44() })
+	return Catalog.Say("ui_366ed8217c44", nil)
 }
 
 // Ui366ed8217c44 says "Private key path"
@@ -14535,7 +14739,7 @@ func (msgs Messages) Ui366ed8217c44() string {
 // Ui76d7b7320734 says "Remove "
 // in the language the app shows.
 func Ui76d7b7320734() string {
-	return i18n.Say(func(l string) string { return In(l).Ui76d7b7320734() })
+	return Catalog.Say("ui_76d7b7320734", nil)
 }
 
 // Ui76d7b7320734 says "Remove "
@@ -14547,7 +14751,7 @@ func (msgs Messages) Ui76d7b7320734() string {
 // Ui1f93ccacd470 says "Remove key"
 // in the language the app shows.
 func Ui1f93ccacd470() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1f93ccacd470() })
+	return Catalog.Say("ui_1f93ccacd470", nil)
 }
 
 // Ui1f93ccacd470 says "Remove key"
@@ -14559,7 +14763,7 @@ func (msgs Messages) Ui1f93ccacd470() string {
 // Ui9d2ca261281a says "Later"
 // in the language the app shows.
 func Ui9d2ca261281a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9d2ca261281a() })
+	return Catalog.Say("ui_9d2ca261281a", nil)
 }
 
 // Ui9d2ca261281a says "Later"
@@ -14571,7 +14775,7 @@ func (msgs Messages) Ui9d2ca261281a() string {
 // UiBd9f81dd53fd says "Transcribe %[1]d items later"
 // in the language the app shows.
 func UiBd9f81dd53fd() string {
-	return i18n.Say(func(l string) string { return In(l).UiBd9f81dd53fd() })
+	return Catalog.Say("ui_bd9f81dd53fd", nil)
 }
 
 // UiBd9f81dd53fd says "Transcribe %[1]d items later"
@@ -14583,7 +14787,7 @@ func (msgs Messages) UiBd9f81dd53fd() string {
 // Ui9d4517cfa35d says "Space: play/pause; ← →: switch media of the same directory and type; pictures switch every 5 seconds"
 // in the language the app shows.
 func Ui9d4517cfa35d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9d4517cfa35d() })
+	return Catalog.Say("ui_9d4517cfa35d", nil)
 }
 
 // Ui9d4517cfa35d says "Space: play/pause; ← →: switch media of the same directory and type; pictures switch every 5 seconds"
@@ -14595,7 +14799,7 @@ func (msgs Messages) Ui9d4517cfa35d() string {
 // UiDae661d17c2d says "Idle"
 // in the language the app shows.
 func UiDae661d17c2d() string {
-	return i18n.Say(func(l string) string { return In(l).UiDae661d17c2d() })
+	return Catalog.Say("ui_dae661d17c2d", nil)
 }
 
 // UiDae661d17c2d says "Idle"
@@ -14607,7 +14811,7 @@ func (msgs Messages) UiDae661d17c2d() string {
 // Ui46da91191f0a says "Occasionally display local phrases when idle; right-click to greet your pet immediately."
 // in the language the app shows.
 func Ui46da91191f0a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui46da91191f0a() })
+	return Catalog.Say("ui_46da91191f0a", nil)
 }
 
 // Ui46da91191f0a says "Occasionally display local phrases when idle; right-click to greet your pet immediately."
@@ -14619,7 +14823,7 @@ func (msgs Messages) Ui46da91191f0a() string {
 // Ui37d23612f78a says "Restart update immediately"
 // in the language the app shows.
 func Ui37d23612f78a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui37d23612f78a() })
+	return Catalog.Say("ui_37d23612f78a", nil)
 }
 
 // Ui37d23612f78a says "Restart update immediately"
@@ -14631,7 +14835,7 @@ func (msgs Messages) Ui37d23612f78a() string {
 // UiE71ac32b544b says "Port"
 // in the language the app shows.
 func UiE71ac32b544b() string {
-	return i18n.Say(func(l string) string { return In(l).UiE71ac32b544b() })
+	return Catalog.Say("ui_e71ac32b544b", nil)
 }
 
 // UiE71ac32b544b says "Port"
@@ -14643,7 +14847,7 @@ func (msgs Messages) UiE71ac32b544b() string {
 // UiDa821109cb66 says "Port must be an integer from 1 to 65535"
 // in the language the app shows.
 func UiDa821109cb66() string {
-	return i18n.Say(func(l string) string { return In(l).UiDa821109cb66() })
+	return Catalog.Say("ui_da821109cb66", nil)
 }
 
 // UiDa821109cb66 says "Port must be an integer from 1 to 65535"
@@ -14655,7 +14859,7 @@ func (msgs Messages) UiDa821109cb66() string {
 // Ui5d6e9bb0e6b6 says "The port needs to be an integer between 1024-65535"
 // in the language the app shows.
 func Ui5d6e9bb0e6b6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5d6e9bb0e6b6() })
+	return Catalog.Say("ui_5d6e9bb0e6b6", nil)
 }
 
 // Ui5d6e9bb0e6b6 says "The port needs to be an integer between 1024-65535"
@@ -14667,7 +14871,7 @@ func (msgs Messages) Ui5d6e9bb0e6b6() string {
 // Ui150b15569591 says "The %[1]d/%[2]d Key failed"
 // in the language the app shows.
 func Ui150b15569591() string {
-	return i18n.Say(func(l string) string { return In(l).Ui150b15569591() })
+	return Catalog.Say("ui_150b15569591", nil)
 }
 
 // Ui150b15569591 says "The %[1]d/%[2]d Key failed"
@@ -14679,7 +14883,7 @@ func (msgs Messages) Ui150b15569591() string {
 // Ui251bc40e7027 says "Waiting"
 // in the language the app shows.
 func Ui251bc40e7027() string {
-	return i18n.Say(func(l string) string { return In(l).Ui251bc40e7027() })
+	return Catalog.Say("ui_251bc40e7027", nil)
 }
 
 // Ui251bc40e7027 says "Waiting"
@@ -14691,7 +14895,7 @@ func (msgs Messages) Ui251bc40e7027() string {
 // Ui26c8cfcbf763 says "Waiting"
 // in the language the app shows.
 func Ui26c8cfcbf763() string {
-	return i18n.Say(func(l string) string { return In(l).Ui26c8cfcbf763() })
+	return Catalog.Say("ui_26c8cfcbf763", nil)
 }
 
 // Ui26c8cfcbf763 says "Waiting"
@@ -14703,7 +14907,7 @@ func (msgs Messages) Ui26c8cfcbf763() string {
 // UiE9db8814f49e says "Waiting for your answer"
 // in the language the app shows.
 func UiE9db8814f49e() string {
-	return i18n.Say(func(l string) string { return In(l).UiE9db8814f49e() })
+	return Catalog.Say("ui_e9db8814f49e", nil)
 }
 
 // UiE9db8814f49e says "Waiting for your answer"
@@ -14715,7 +14919,7 @@ func (msgs Messages) UiE9db8814f49e() string {
 // Ui7d3c6cc5b7f8 says "Timeout waiting for save, not exited yet: %[1]w"
 // in the language the app shows.
 func Ui7d3c6cc5b7f8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7d3c6cc5b7f8() })
+	return Catalog.Say("ui_7d3c6cc5b7f8", nil)
 }
 
 // Ui7d3c6cc5b7f8 says "Timeout waiting for save, not exited yet: %[1]w"
@@ -14727,7 +14931,7 @@ func (msgs Messages) Ui7d3c6cc5b7f8() string {
 // Ui79209170acff says "Waiting for authorization"
 // in the language the app shows.
 func Ui79209170acff() string {
-	return i18n.Say(func(l string) string { return In(l).Ui79209170acff() })
+	return Catalog.Say("ui_79209170acff", nil)
 }
 
 // Ui79209170acff says "Waiting for authorization"
@@ -14739,7 +14943,7 @@ func (msgs Messages) Ui79209170acff() string {
 // Ui97bef7230869 says "Maximum time to wait for summary generation; 30–3600 seconds, default 180 seconds."
 // in the language the app shows.
 func Ui97bef7230869() string {
-	return i18n.Say(func(l string) string { return In(l).Ui97bef7230869() })
+	return Catalog.Say("ui_97bef7230869", nil)
 }
 
 // Ui97bef7230869 says "Maximum time to wait for summary generation; 30–3600 seconds, default 180 seconds."
@@ -14751,7 +14955,7 @@ func (msgs Messages) Ui97bef7230869() string {
 // Ui28275eff0e3f says "Replies"
 // in the language the app shows.
 func Ui28275eff0e3f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui28275eff0e3f() })
+	return Catalog.Say("ui_28275eff0e3f", nil)
 }
 
 // Ui28275eff0e3f says "Replies"
@@ -14763,7 +14967,7 @@ func (msgs Messages) Ui28275eff0e3f() string {
 // UiA3e5246fe60a says "Manage MCP Service"
 // in the language the app shows.
 func UiA3e5246fe60a() string {
-	return i18n.Say(func(l string) string { return In(l).UiA3e5246fe60a() })
+	return Catalog.Say("ui_a3e5246fe60a", nil)
 }
 
 // UiA3e5246fe60a says "Manage MCP Service"
@@ -14775,7 +14979,7 @@ func (msgs Messages) UiA3e5246fe60a() string {
 // UiC99114a06308 says "Manage SSH"
 // in the language the app shows.
 func UiC99114a06308() string {
-	return i18n.Say(func(l string) string { return In(l).UiC99114a06308() })
+	return Catalog.Say("ui_c99114a06308", nil)
 }
 
 // UiC99114a06308 says "Manage SSH"
@@ -14787,7 +14991,7 @@ func (msgs Messages) UiC99114a06308() string {
 // Ui9a752cd63e36 says "Manage built-in tools"
 // in the language the app shows.
 func Ui9a752cd63e36() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9a752cd63e36() })
+	return Catalog.Say("ui_9a752cd63e36", nil)
 }
 
 // Ui9a752cd63e36 says "Manage built-in tools"
@@ -14799,7 +15003,7 @@ func (msgs Messages) Ui9a752cd63e36() string {
 // Ui318e6dd291c3 says "Manage skills"
 // in the language the app shows.
 func Ui318e6dd291c3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui318e6dd291c3() })
+	return Catalog.Say("ui_318e6dd291c3", nil)
 }
 
 // Ui318e6dd291c3 says "Manage skills"
@@ -14811,7 +15015,7 @@ func (msgs Messages) Ui318e6dd291c3() string {
 // UiDf31805bd8f6 says "Manage models"
 // in the language the app shows.
 func UiDf31805bd8f6() string {
-	return i18n.Say(func(l string) string { return In(l).UiDf31805bd8f6() })
+	return Catalog.Say("ui_df31805bd8f6", nil)
 }
 
 // UiDf31805bd8f6 says "Manage models"
@@ -14823,7 +15027,7 @@ func (msgs Messages) UiDf31805bd8f6() string {
 // Ui0d12cbd6562b says "Category"
 // in the language the app shows.
 func Ui0d12cbd6562b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0d12cbd6562b() })
+	return Catalog.Say("ui_0d12cbd6562b", nil)
 }
 
 // Ui0d12cbd6562b says "Category"
@@ -14835,7 +15039,7 @@ func (msgs Messages) Ui0d12cbd6562b() string {
 // UiBa40014ff496 says "Type"
 // in the language the app shows.
 func UiBa40014ff496() string {
-	return i18n.Say(func(l string) string { return In(l).UiBa40014ff496() })
+	return Catalog.Say("ui_ba40014ff496", nil)
 }
 
 // UiBa40014ff496 says "Type"
@@ -14847,7 +15051,7 @@ func (msgs Messages) UiBa40014ff496() string {
 // Ui60541282f4b1 says "Paste files"
 // in the language the app shows.
 func Ui60541282f4b1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui60541282f4b1() })
+	return Catalog.Say("ui_60541282f4b1", nil)
 }
 
 // Ui60541282f4b1 says "Paste files"
@@ -14859,7 +15063,7 @@ func (msgs Messages) Ui60541282f4b1() string {
 // UiEadbb8949480 says "System proxy: "
 // in the language the app shows.
 func UiEadbb8949480() string {
-	return i18n.Say(func(l string) string { return In(l).UiEadbb8949480() })
+	return Catalog.Say("ui_eadbb8949480", nil)
 }
 
 // UiEadbb8949480 says "System proxy: "
@@ -14871,7 +15075,7 @@ func (msgs Messages) UiEadbb8949480() string {
 // Ui1d61e68bd6c0 says "System application opens"
 // in the language the app shows.
 func Ui1d61e68bd6c0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1d61e68bd6c0() })
+	return Catalog.Say("ui_1d61e68bd6c0", nil)
 }
 
 // Ui1d61e68bd6c0 says "System application opens"
@@ -14883,7 +15087,7 @@ func (msgs Messages) Ui1d61e68bd6c0() string {
 // Ui54d80b9be246 says "System opens"
 // in the language the app shows.
 func Ui54d80b9be246() string {
-	return i18n.Say(func(l string) string { return In(l).Ui54d80b9be246() })
+	return Catalog.Say("ui_54d80b9be246", nil)
 }
 
 // Ui54d80b9be246 says "System opens"
@@ -14895,7 +15099,7 @@ func (msgs Messages) Ui54d80b9be246() string {
 // Ui88bad40fbeba says "The system root directory cannot be used as a workspace, please select a specific project directory"
 // in the language the app shows.
 func Ui88bad40fbeba() string {
-	return i18n.Say(func(l string) string { return In(l).Ui88bad40fbeba() })
+	return Catalog.Say("ui_88bad40fbeba", nil)
 }
 
 // Ui88bad40fbeba says "The system root directory cannot be used as a workspace, please select a specific project directory"
@@ -14907,7 +15111,7 @@ func (msgs Messages) Ui88bad40fbeba() string {
 // UiB186f6e47a7d says "The system root directory cannot be used as a workspace: the entire disk will become the writable range of the Agent.…"
 // in the language the app shows.
 func UiB186f6e47a7d() string {
-	return i18n.Say(func(l string) string { return In(l).UiB186f6e47a7d() })
+	return Catalog.Say("ui_b186f6e47a7d", nil)
 }
 
 // UiB186f6e47a7d says "The system root directory cannot be used as a workspace: the entire disk will become the writable range of the Agent.…"
@@ -14919,7 +15123,7 @@ func (msgs Messages) UiB186f6e47a7d() string {
 // UiC83037e66873 says "System default device"
 // in the language the app shows.
 func UiC83037e66873() string {
-	return i18n.Say(func(l string) string { return In(l).UiC83037e66873() })
+	return Catalog.Say("ui_c83037e66873", nil)
 }
 
 // UiC83037e66873 says "System default device"
@@ -14931,7 +15135,7 @@ func (msgs Messages) UiC83037e66873() string {
 // Ui9196162a230e says "Indexing…"
 // in the language the app shows.
 func Ui9196162a230e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9196162a230e() })
+	return Catalog.Say("ui_9196162a230e", nil)
 }
 
 // Ui9196162a230e says "Indexing…"
@@ -14943,7 +15147,7 @@ func (msgs Messages) Ui9196162a230e() string {
 // Ui2a2e1b4f300f says "Violet"
 // in the language the app shows.
 func Ui2a2e1b4f300f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2a2e1b4f300f() })
+	return Catalog.Say("ui_2a2e1b4f300f", nil)
 }
 
 // Ui2a2e1b4f300f says "Violet"
@@ -14955,7 +15159,7 @@ func (msgs Messages) Ui2a2e1b4f300f() string {
 // Ui8954f8ea80d7 says "Average output speed within the cumulative model request time, including the first token wait, excluding tool executi…"
 // in the language the app shows.
 func Ui8954f8ea80d7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8954f8ea80d7() })
+	return Catalog.Say("ui_8954f8ea80d7", nil)
 }
 
 // Ui8954f8ea80d7 says "Average output speed within the cumulative model request time, including the first token wait, excluding tool executi…"
@@ -14967,7 +15171,7 @@ func (msgs Messages) Ui8954f8ea80d7() string {
 // Ui071ccc87fd5f says "Cumulative input %[1]s / output %[2]s"
 // in the language the app shows.
 func Ui071ccc87fd5f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui071ccc87fd5f() })
+	return Catalog.Say("ui_071ccc87fd5f", nil)
 }
 
 // Ui071ccc87fd5f says "Cumulative input %[1]s / output %[2]s"
@@ -14979,7 +15183,7 @@ func (msgs Messages) Ui071ccc87fd5f() string {
 // Ui0eb7ee7e38ef says "Red"
 // in the language the app shows.
 func Ui0eb7ee7e38ef() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0eb7ee7e38ef() })
+	return Catalog.Say("ui_0eb7ee7e38ef", nil)
 }
 
 // Ui0eb7ee7e38ef says "Red"
@@ -14991,7 +15195,7 @@ func (msgs Messages) Ui0eb7ee7e38ef() string {
 // UiF88f9ed02169 says "Directory statistics"
 // in the language the app shows.
 func UiF88f9ed02169() string {
-	return i18n.Say(func(l string) string { return In(l).UiF88f9ed02169() })
+	return Catalog.Say("ui_f88f9ed02169", nil)
 }
 
 // UiF88f9ed02169 says "Directory statistics"
@@ -15003,7 +15207,7 @@ func (msgs Messages) UiF88f9ed02169() string {
 // Ui7c9691192f1b says "Continue"
 // in the language the app shows.
 func Ui7c9691192f1b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7c9691192f1b() })
+	return Catalog.Say("ui_7c9691192f1b", nil)
 }
 
 // Ui7c9691192f1b says "Continue"
@@ -15015,7 +15219,7 @@ func (msgs Messages) Ui7c9691192f1b() string {
 // UiAb36512fe503 says "Continue to close"
 // in the language the app shows.
 func UiAb36512fe503() string {
-	return i18n.Say(func(l string) string { return In(l).UiAb36512fe503() })
+	return Catalog.Say("ui_ab36512fe503", nil)
 }
 
 // UiAb36512fe503 says "Continue to close"
@@ -15027,7 +15231,7 @@ func (msgs Messages) UiAb36512fe503() string {
 // Ui6f3c90a6a586 says "Cache %[1]d%%"
 // in the language the app shows.
 func Ui6f3c90a6a586() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6f3c90a6a586() })
+	return Catalog.Say("ui_6f3c90a6a586", nil)
 }
 
 // Ui6f3c90a6a586 says "Cache %[1]d%%"
@@ -15039,7 +15243,7 @@ func (msgs Messages) Ui6f3c90a6a586() string {
 // Ui6078a681a306 says "Cache write"
 // in the language the app shows.
 func Ui6078a681a306() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6078a681a306() })
+	return Catalog.Say("ui_6078a681a306", nil)
 }
 
 // Ui6078a681a306 says "Cache write"
@@ -15051,7 +15255,7 @@ func (msgs Messages) Ui6078a681a306() string {
 // Ui698ae0907a5b says "cache hit"
 // in the language the app shows.
 func Ui698ae0907a5b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui698ae0907a5b() })
+	return Catalog.Say("ui_698ae0907a5b", nil)
 }
 
 // Ui698ae0907a5b says "cache hit"
@@ -15063,7 +15267,7 @@ func (msgs Messages) Ui698ae0907a5b() string {
 // Ui13b61c5f697b says "Cache hit rate"
 // in the language the app shows.
 func Ui13b61c5f697b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui13b61c5f697b() })
+	return Catalog.Say("ui_13b61c5f697b", nil)
 }
 
 // Ui13b61c5f697b says "Cache hit rate"
@@ -15075,7 +15279,7 @@ func (msgs Messages) Ui13b61c5f697b() string {
 // Ui051836569928 says "Edit"
 // in the language the app shows.
 func Ui051836569928() string {
-	return i18n.Say(func(l string) string { return In(l).Ui051836569928() })
+	return Catalog.Say("ui_051836569928", nil)
 }
 
 // Ui051836569928 says "Edit"
@@ -15087,7 +15291,7 @@ func (msgs Messages) Ui051836569928() string {
 // UiDf3c2e28372d says "Edit MCP Service"
 // in the language the app shows.
 func UiDf3c2e28372d() string {
-	return i18n.Say(func(l string) string { return In(l).UiDf3c2e28372d() })
+	return Catalog.Say("ui_df3c2e28372d", nil)
 }
 
 // UiDf3c2e28372d says "Edit MCP Service"
@@ -15099,7 +15303,7 @@ func (msgs Messages) UiDf3c2e28372d() string {
 // UiC2dbfaa8add6 says "Edit SSH server"
 // in the language the app shows.
 func UiC2dbfaa8add6() string {
-	return i18n.Say(func(l string) string { return In(l).UiC2dbfaa8add6() })
+	return Catalog.Say("ui_c2dbfaa8add6", nil)
 }
 
 // UiC2dbfaa8add6 says "Edit SSH server"
@@ -15111,7 +15315,7 @@ func (msgs Messages) UiC2dbfaa8add6() string {
 // Ui9393fa8872d2 says "Edit pictures"
 // in the language the app shows.
 func Ui9393fa8872d2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9393fa8872d2() })
+	return Catalog.Say("ui_9393fa8872d2", nil)
 }
 
 // Ui9393fa8872d2 says "Edit pictures"
@@ -15123,7 +15327,7 @@ func (msgs Messages) Ui9393fa8872d2() string {
 // Ui60ed26534627 says "Edit file"
 // in the language the app shows.
 func Ui60ed26534627() string {
-	return i18n.Say(func(l string) string { return In(l).Ui60ed26534627() })
+	return Catalog.Say("ui_60ed26534627", nil)
 }
 
 // Ui60ed26534627 says "Edit file"
@@ -15135,7 +15339,7 @@ func (msgs Messages) Ui60ed26534627() string {
 // UiC7ea2c9bc431 says "Edit model"
 // in the language the app shows.
 func UiC7ea2c9bc431() string {
-	return i18n.Say(func(l string) string { return In(l).UiC7ea2c9bc431() })
+	return Catalog.Say("ui_c7ea2c9bc431", nil)
 }
 
 // UiC7ea2c9bc431 says "Edit model"
@@ -15147,7 +15351,7 @@ func (msgs Messages) UiC7ea2c9bc431() string {
 // UiBd230225f135 says "Edit source code"
 // in the language the app shows.
 func UiBd230225f135() string {
-	return i18n.Say(func(l string) string { return In(l).UiBd230225f135() })
+	return Catalog.Say("ui_bd230225f135", nil)
 }
 
 // UiBd230225f135 says "Edit source code"
@@ -15159,7 +15363,7 @@ func (msgs Messages) UiBd230225f135() string {
 // Ui3d0025e39db8 says "Edit image model"
 // in the language the app shows.
 func Ui3d0025e39db8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3d0025e39db8() })
+	return Catalog.Say("ui_3d0025e39db8", nil)
 }
 
 // Ui3d0025e39db8 says "Edit image model"
@@ -15171,7 +15375,7 @@ func (msgs Messages) Ui3d0025e39db8() string {
 // Ui587cd504dec1 says "Edit voice model"
 // in the language the app shows.
 func Ui587cd504dec1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui587cd504dec1() })
+	return Catalog.Say("ui_587cd504dec1", nil)
 }
 
 // Ui587cd504dec1 says "Edit voice model"
@@ -15183,7 +15387,7 @@ func (msgs Messages) Ui587cd504dec1() string {
 // Ui7973233a17b8 says "Missing session or command identifier"
 // in the language the app shows.
 func Ui7973233a17b8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7973233a17b8() })
+	return Catalog.Say("ui_7973233a17b8", nil)
 }
 
 // Ui7973233a17b8 says "Missing session or command identifier"
@@ -15195,7 +15399,7 @@ func (msgs Messages) Ui7973233a17b8() string {
 // Ui97b31b5d63f5 says "Network"
 // in the language the app shows.
 func Ui97b31b5d63f5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui97b31b5d63f5() })
+	return Catalog.Say("ui_97b31b5d63f5", nil)
 }
 
 // Ui97b31b5d63f5 says "Network"
@@ -15207,7 +15411,7 @@ func (msgs Messages) Ui97b31b5d63f5() string {
 // UiEf7c68a91bd4 says "Network proxy"
 // in the language the app shows.
 func UiEf7c68a91bd4() string {
-	return i18n.Say(func(l string) string { return In(l).UiEf7c68a91bd4() })
+	return Catalog.Say("ui_ef7c68a91bd4", nil)
 }
 
 // UiEf7c68a91bd4 says "Network proxy"
@@ -15219,7 +15423,7 @@ func (msgs Messages) UiEf7c68a91bd4() string {
 // UiFe58bf2bd71f says "Listed %[1]d times"
 // in the language the app shows.
 func UiFe58bf2bd71f() string {
-	return i18n.Say(func(l string) string { return In(l).UiFe58bf2bd71f() })
+	return Catalog.Say("ui_fe58bf2bd71f", nil)
 }
 
 // UiFe58bf2bd71f says "Listed %[1]d times"
@@ -15231,7 +15435,7 @@ func (msgs Messages) UiFe58bf2bd71f() string {
 // UiD38661d97dcd says "Chat scroll area"
 // in the language the app shows.
 func UiD38661d97dcd() string {
-	return i18n.Say(func(l string) string { return In(l).UiD38661d97dcd() })
+	return Catalog.Say("ui_d38661d97dcd", nil)
 }
 
 // UiD38661d97dcd says "Chat scroll area"
@@ -15243,7 +15447,7 @@ func (msgs Messages) UiD38661d97dcd() string {
 // Ui36887d9b2ad3 says "Background picture"
 // in the language the app shows.
 func Ui36887d9b2ad3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui36887d9b2ad3() })
+	return Catalog.Say("ui_36887d9b2ad3", nil)
 }
 
 // Ui36887d9b2ad3 says "Background picture"
@@ -15255,7 +15459,7 @@ func (msgs Messages) Ui36887d9b2ad3() string {
 // Ui61a64f977955 says "Background image transparency"
 // in the language the app shows.
 func Ui61a64f977955() string {
-	return i18n.Say(func(l string) string { return In(l).Ui61a64f977955() })
+	return Catalog.Say("ui_61a64f977955", nil)
 }
 
 // Ui61a64f977955 says "Background image transparency"
@@ -15267,7 +15471,7 @@ func (msgs Messages) Ui61a64f977955() string {
 // Ui7eb336e42cb5 says "Automatic"
 // in the language the app shows.
 func Ui7eb336e42cb5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7eb336e42cb5() })
+	return Catalog.Say("ui_7eb336e42cb5", nil)
 }
 
 // Ui7eb336e42cb5 says "Automatic"
@@ -15279,7 +15483,7 @@ func (msgs Messages) Ui7eb336e42cb5() string {
 // Ui8fe879911685 says "Automatic code verification"
 // in the language the app shows.
 func Ui8fe879911685() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8fe879911685() })
+	return Catalog.Say("ui_8fe879911685", nil)
 }
 
 // Ui8fe879911685 says "Automatic code verification"
@@ -15291,7 +15495,7 @@ func (msgs Messages) Ui8fe879911685() string {
 // Ui00985f40c0c9 says "Automatically send session-id"
 // in the language the app shows.
 func Ui00985f40c0c9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui00985f40c0c9() })
+	return Catalog.Say("ui_00985f40c0c9", nil)
 }
 
 // Ui00985f40c0c9 says "Automatically send session-id"
@@ -15303,7 +15507,7 @@ func (msgs Messages) Ui00985f40c0c9() string {
 // Ui4b97f04212b2 says "Automatically send x-session-id"
 // in the language the app shows.
 func Ui4b97f04212b2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4b97f04212b2() })
+	return Catalog.Say("ui_4b97f04212b2", nil)
 }
 
 // Ui4b97f04212b2 says "Automatically send x-session-id"
@@ -15315,7 +15519,7 @@ func (msgs Messages) Ui4b97f04212b2() string {
 // Ui736cff237d7d says "Automatic update"
 // in the language the app shows.
 func Ui736cff237d7d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui736cff237d7d() })
+	return Catalog.Say("ui_736cff237d7d", nil)
 }
 
 // Ui736cff237d7d says "Automatic update"
@@ -15327,7 +15531,7 @@ func (msgs Messages) Ui736cff237d7d() string {
 // UiF3eadae6f8e5 says "Automatic verification failed"
 // in the language the app shows.
 func UiF3eadae6f8e5() string {
-	return i18n.Say(func(l string) string { return In(l).UiF3eadae6f8e5() })
+	return Catalog.Say("ui_f3eadae6f8e5", nil)
 }
 
 // UiF3eadae6f8e5 says "Automatic verification failed"
@@ -15339,7 +15543,7 @@ func (msgs Messages) UiF3eadae6f8e5() string {
 // Ui891de39f74ff says "Automatic verification failed (file has been written):"
 // in the language the app shows.
 func Ui891de39f74ff() string {
-	return i18n.Say(func(l string) string { return In(l).Ui891de39f74ff() })
+	return Catalog.Say("ui_891de39f74ff", nil)
 }
 
 // Ui891de39f74ff says "Automatic verification failed (file has been written):"
@@ -15351,7 +15555,7 @@ func (msgs Messages) Ui891de39f74ff() string {
 // Ui3b89fd6b0ced says "Automatic detection"
 // in the language the app shows.
 func Ui3b89fd6b0ced() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3b89fd6b0ced() })
+	return Catalog.Say("ui_3b89fd6b0ced", nil)
 }
 
 // Ui3b89fd6b0ced says "Automatic detection"
@@ -15363,7 +15567,7 @@ func (msgs Messages) Ui3b89fd6b0ced() string {
 // UiA7897cd57595 says "Custom API Key authentication requires a valid Header name"
 // in the language the app shows.
 func UiA7897cd57595() string {
-	return i18n.Say(func(l string) string { return In(l).UiA7897cd57595() })
+	return Catalog.Say("ui_a7897cd57595", nil)
 }
 
 // UiA7897cd57595 says "Custom API Key authentication requires a valid Header name"
@@ -15375,7 +15579,7 @@ func (msgs Messages) UiA7897cd57595() string {
 // Ui78a0d55e998e says "Customized HTTP Header is invalid"
 // in the language the app shows.
 func Ui78a0d55e998e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui78a0d55e998e() })
+	return Catalog.Say("ui_78a0d55e998e", nil)
 }
 
 // Ui78a0d55e998e says "Customized HTTP Header is invalid"
@@ -15387,7 +15591,7 @@ func (msgs Messages) Ui78a0d55e998e() string {
 // UiF85fbf9caef7 says "Custom multipart upload"
 // in the language the app shows.
 func UiF85fbf9caef7() string {
-	return i18n.Say(func(l string) string { return In(l).UiF85fbf9caef7() })
+	return Catalog.Say("ui_f85fbf9caef7", nil)
 }
 
 // UiF85fbf9caef7 says "Custom multipart upload"
@@ -15399,7 +15603,7 @@ func (msgs Messages) UiF85fbf9caef7() string {
 // Ui50f6ec0b5a9a says "Custom answer"
 // in the language the app shows.
 func Ui50f6ec0b5a9a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui50f6ec0b5a9a() })
+	return Catalog.Say("ui_50f6ec0b5a9a", nil)
 }
 
 // Ui50f6ec0b5a9a says "Custom answer"
@@ -15411,7 +15615,7 @@ func (msgs Messages) Ui50f6ec0b5a9a() string {
 // Ui2c109fe2e209 says "Custom prompt"
 // in the language the app shows.
 func Ui2c109fe2e209() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2c109fe2e209() })
+	return Catalog.Say("ui_2c109fe2e209", nil)
 }
 
 // Ui2c109fe2e209 says "Custom prompt"
@@ -15423,7 +15627,7 @@ func (msgs Messages) Ui2c109fe2e209() string {
 // Ui5ed44e20b74b says "Custom form fields are invalid"
 // in the language the app shows.
 func Ui5ed44e20b74b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5ed44e20b74b() })
+	return Catalog.Say("ui_5ed44e20b74b", nil)
 }
 
 // Ui5ed44e20b74b says "Custom form fields are invalid"
@@ -15435,7 +15639,7 @@ func (msgs Messages) Ui5ed44e20b74b() string {
 // UiF3f7f9ecdd8d says "Custom request header"
 // in the language the app shows.
 func UiF3f7f9ecdd8d() string {
-	return i18n.Say(func(l string) string { return In(l).UiF3f7f9ecdd8d() })
+	return Catalog.Say("ui_f3f7f9ecdd8d", nil)
 }
 
 // UiF3f7f9ecdd8d says "Custom request header"
@@ -15447,7 +15651,7 @@ func (msgs Messages) UiF3f7f9ecdd8d() string {
 // Ui7d92507aba1e says "Custom request header must be a string-to-string JSON object"
 // in the language the app shows.
 func Ui7d92507aba1e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7d92507aba1e() })
+	return Catalog.Say("ui_7d92507aba1e", nil)
 }
 
 // Ui7d92507aba1e says "Custom request header must be a string-to-string JSON object"
@@ -15459,7 +15663,7 @@ func (msgs Messages) Ui7d92507aba1e() string {
 // UiE5b1ae88e140 says "Custom request header (JSON)"
 // in the language the app shows.
 func UiE5b1ae88e140() string {
-	return i18n.Say(func(l string) string { return In(l).UiE5b1ae88e140() })
+	return Catalog.Say("ui_e5b1ae88e140", nil)
 }
 
 // UiE5b1ae88e140 says "Custom request header (JSON)"
@@ -15471,7 +15675,7 @@ func (msgs Messages) UiE5b1ae88e140() string {
 // UiCb1e0e22c7de says "Custom configuration"
 // in the language the app shows.
 func UiCb1e0e22c7de() string {
-	return i18n.Say(func(l string) string { return In(l).UiCb1e0e22c7de() })
+	return Catalog.Say("ui_cb1e0e22c7de", nil)
 }
 
 // UiCb1e0e22c7de says "Custom configuration"
@@ -15483,7 +15687,7 @@ func (msgs Messages) UiCb1e0e22c7de() string {
 // Ui4c7363bd75d5 says "Free and open source desktop AI programming assistant."
 // in the language the app shows.
 func Ui4c7363bd75d5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4c7363bd75d5() })
+	return Catalog.Say("ui_4c7363bd75d5", nil)
 }
 
 // Ui4c7363bd75d5 says "Free and open source desktop AI programming assistant."
@@ -15495,7 +15699,7 @@ func (msgs Messages) Ui4c7363bd75d5() string {
 // Ui74100a5f30a9 says "Choose at least one side"
 // in the language the app shows.
 func Ui74100a5f30a9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui74100a5f30a9() })
+	return Catalog.Say("ui_74100a5f30a9", nil)
 }
 
 // Ui74100a5f30a9 says "Choose at least one side"
@@ -15507,7 +15711,7 @@ func (msgs Messages) Ui74100a5f30a9() string {
 // Ui87c5bf84640d says "The more obvious the color, the higher the dosage."
 // in the language the app shows.
 func Ui87c5bf84640d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui87c5bf84640d() })
+	return Catalog.Say("ui_87c5bf84640d", nil)
 }
 
 // Ui87c5bf84640d says "The more obvious the color, the higher the dosage."
@@ -15519,7 +15723,7 @@ func (msgs Messages) Ui87c5bf84640d() string {
 // UiE928f00455bd says "Range 1024–65535; click Save after making changes."
 // in the language the app shows.
 func UiE928f00455bd() string {
-	return i18n.Say(func(l string) string { return In(l).UiE928f00455bd() })
+	return Catalog.Say("ui_e928f00455bd", nil)
 }
 
 // UiE928f00455bd says "Range 1024–65535; click Save after making changes."
@@ -15531,7 +15735,7 @@ func (msgs Messages) UiE928f00455bd() string {
 // Ui67035e6b7f82 says "Blue"
 // in the language the app shows.
 func Ui67035e6b7f82() string {
-	return i18n.Say(func(l string) string { return In(l).Ui67035e6b7f82() })
+	return Catalog.Say("ui_67035e6b7f82", nil)
 }
 
 // Ui67035e6b7f82 says "Blue"
@@ -15543,7 +15747,7 @@ func (msgs Messages) Ui67035e6b7f82() string {
 // Ui1aa92577b442 says "It feels so good to be touched~"
 // in the language the app shows.
 func Ui1aa92577b442() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1aa92577b442() })
+	return Catalog.Say("ui_1aa92577b442", nil)
 }
 
 // Ui1aa92577b442 says "It feels so good to be touched~"
@@ -15555,7 +15759,7 @@ func (msgs Messages) Ui1aa92577b442() string {
 // UiD20b28f6ae67 says "Do you want to take a break and stretch?"
 // in the language the app shows.
 func UiD20b28f6ae67() string {
-	return i18n.Say(func(l string) string { return In(l).UiD20b28f6ae67() })
+	return Catalog.Say("ui_d20b28f6ae67", nil)
 }
 
 // UiD20b28f6ae67 says "Do you want to take a break and stretch?"
@@ -15567,7 +15771,7 @@ func (msgs Messages) UiD20b28f6ae67() string {
 // Ui90e884b960e8 says "Failed to parse HTML preview: %[1]w"
 // in the language the app shows.
 func Ui90e884b960e8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui90e884b960e8() })
+	return Catalog.Say("ui_90e884b960e8", nil)
 }
 
 // Ui90e884b960e8 says "Failed to parse HTML preview: %[1]w"
@@ -15579,7 +15783,7 @@ func (msgs Messages) Ui90e884b960e8() string {
 // UiD9e316968bc2 says "Parse the JSON file to confirm that the structure is legal."
 // in the language the app shows.
 func UiD9e316968bc2() string {
-	return i18n.Say(func(l string) string { return In(l).UiD9e316968bc2() })
+	return Catalog.Say("ui_d9e316968bc2", nil)
 }
 
 // UiD9e316968bc2 says "Parse the JSON file to confirm that the structure is legal."
@@ -15591,7 +15795,7 @@ func (msgs Messages) UiD9e316968bc2() string {
 // UiE022152ad999 says "Parse the XML file to confirm that the structure is legal."
 // in the language the app shows.
 func UiE022152ad999() string {
-	return i18n.Say(func(l string) string { return In(l).UiE022152ad999() })
+	return Catalog.Say("ui_e022152ad999", nil)
 }
 
 // UiE022152ad999 says "Parse the XML file to confirm that the structure is legal."
@@ -15603,7 +15807,7 @@ func (msgs Messages) UiE022152ad999() string {
 // Ui51ad7f4d3c05 says "Parse the YAML file to confirm that the structure is legal."
 // in the language the app shows.
 func Ui51ad7f4d3c05() string {
-	return i18n.Say(func(l string) string { return In(l).Ui51ad7f4d3c05() })
+	return Catalog.Say("ui_51ad7f4d3c05", nil)
 }
 
 // Ui51ad7f4d3c05 says "Parse the YAML file to confirm that the structure is legal."
@@ -15615,7 +15819,7 @@ func (msgs Messages) Ui51ad7f4d3c05() string {
 // Ui0f6b1949b093 says "Plan"
 // in the language the app shows.
 func Ui0f6b1949b093() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0f6b1949b093() })
+	return Catalog.Say("ui_0f6b1949b093", nil)
 }
 
 // Ui0f6b1949b093 says "Plan"
@@ -15627,7 +15831,7 @@ func (msgs Messages) Ui0f6b1949b093() string {
 // UiB61129b1fbb2 says "Planning tasks"
 // in the language the app shows.
 func UiB61129b1fbb2() string {
-	return i18n.Say(func(l string) string { return In(l).UiB61129b1fbb2() })
+	return Catalog.Say("ui_b61129b1fbb2", nil)
 }
 
 // UiB61129b1fbb2 says "Planning tasks"
@@ -15639,7 +15843,7 @@ func (msgs Messages) UiB61129b1fbb2() string {
 // Ui1283ddbf6956 says "Calculator"
 // in the language the app shows.
 func Ui1283ddbf6956() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1283ddbf6956() })
+	return Catalog.Say("ui_1283ddbf6956", nil)
 }
 
 // Ui1283ddbf6956 says "Calculator"
@@ -15651,7 +15855,7 @@ func (msgs Messages) Ui1283ddbf6956() string {
 // UiD2dd32713020 says "Calculate checksum"
 // in the language the app shows.
 func UiD2dd32713020() string {
-	return i18n.Say(func(l string) string { return In(l).UiD2dd32713020() })
+	return Catalog.Say("ui_d2dd32713020", nil)
 }
 
 // UiD2dd32713020 says "Calculate checksum"
@@ -15663,7 +15867,7 @@ func (msgs Messages) UiD2dd32713020() string {
 // UiD1ff8f98bc3f says "Authentication method"
 // in the language the app shows.
 func UiD1ff8f98bc3f() string {
-	return i18n.Say(func(l string) string { return In(l).UiD1ff8f98bc3f() })
+	return Catalog.Say("ui_d1ff8f98bc3f", nil)
 }
 
 // UiD1ff8f98bc3f says "Authentication method"
@@ -15675,7 +15879,7 @@ func (msgs Messages) UiD1ff8f98bc3f() string {
 // UiBb969dba722f says "Remember this conversation in long-term memory"
 // in the language the app shows.
 func UiBb969dba722f() string {
-	return i18n.Say(func(l string) string { return In(l).UiBb969dba722f() })
+	return Catalog.Say("ui_bb969dba722f", nil)
 }
 
 // UiBb969dba722f says "Remember this conversation in long-term memory"
@@ -15687,7 +15891,7 @@ func (msgs Messages) UiBb969dba722f() string {
 // UiE98585fd8359 says "Record lessons"
 // in the language the app shows.
 func UiE98585fd8359() string {
-	return i18n.Say(func(l string) string { return In(l).UiE98585fd8359() })
+	return Catalog.Say("ui_e98585fd8359", nil)
 }
 
 // UiE98585fd8359 says "Record lessons"
@@ -15699,7 +15903,7 @@ func (msgs Messages) UiE98585fd8359() string {
 // UiDf3d58c7d84b says "Settings"
 // in the language the app shows.
 func UiDf3d58c7d84b() string {
-	return i18n.Say(func(l string) string { return In(l).UiDf3d58c7d84b() })
+	return Catalog.Say("ui_df3d58c7d84b", nil)
 }
 
 // UiDf3d58c7d84b says "Settings"
@@ -15711,7 +15915,7 @@ func (msgs Messages) UiDf3d58c7d84b() string {
 // UiBd03c0aad701 says "Settings saved"
 // in the language the app shows.
 func UiBd03c0aad701() string {
-	return i18n.Say(func(l string) string { return In(l).UiBd03c0aad701() })
+	return Catalog.Say("ui_bd03c0aad701", nil)
 }
 
 // UiBd03c0aad701 says "Settings saved"
@@ -15723,7 +15927,7 @@ func (msgs Messages) UiBd03c0aad701() string {
 // Ui71fb8ae998dc says "Recognition results"
 // in the language the app shows.
 func Ui71fb8ae998dc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui71fb8ae998dc() })
+	return Catalog.Say("ui_71fb8ae998dc", nil)
 }
 
 // Ui71fb8ae998dc says "Recognition results"
@@ -15735,7 +15939,7 @@ func (msgs Messages) Ui71fb8ae998dc() string {
 // Ui6946d1c557e3 says "There is already a picture model with the same name under this supplier"
 // in the language the app shows.
 func Ui6946d1c557e3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6946d1c557e3() })
+	return Catalog.Say("ui_6946d1c557e3", nil)
 }
 
 // Ui6946d1c557e3 says "There is already a picture model with the same name under this supplier"
@@ -15747,7 +15951,7 @@ func (msgs Messages) Ui6946d1c557e3() string {
 // Ui290793c17ddb says "There is no data for this range yet."
 // in the language the app shows.
 func Ui290793c17ddb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui290793c17ddb() })
+	return Catalog.Say("ui_290793c17ddb", nil)
 }
 
 // Ui290793c17ddb says "There is no data for this range yet."
@@ -15759,7 +15963,7 @@ func (msgs Messages) Ui290793c17ddb() string {
 // Ui3f42966f692d says "This nickname is already used by another server"
 // in the language the app shows.
 func Ui3f42966f692d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3f42966f692d() })
+	return Catalog.Say("ui_3f42966f692d", nil)
 }
 
 // Ui3f42966f692d says "This nickname is already used by another server"
@@ -15771,7 +15975,7 @@ func (msgs Messages) Ui3f42966f692d() string {
 // UiAa44f9015e1f says "This service does not list speech models (may only expose dialogue models); please fill in the model name manually, o…"
 // in the language the app shows.
 func UiAa44f9015e1f() string {
-	return i18n.Say(func(l string) string { return In(l).UiAa44f9015e1f() })
+	return Catalog.Say("ui_aa44f9015e1f", nil)
 }
 
 // UiAa44f9015e1f says "This service does not list speech models (may only expose dialogue models); please fill in the model name manually, o…"
@@ -15783,7 +15987,7 @@ func (msgs Messages) UiAa44f9015e1f() string {
 // Ui183be37e9ec9 says "This source has no skills yet"
 // in the language the app shows.
 func Ui183be37e9ec9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui183be37e9ec9() })
+	return Catalog.Say("ui_183be37e9ec9", nil)
 }
 
 // Ui183be37e9ec9 says "This source has no skills yet"
@@ -15795,7 +15999,7 @@ func (msgs Messages) Ui183be37e9ec9() string {
 // Ui336236dc1920 says "The model and account already exist"
 // in the language the app shows.
 func Ui336236dc1920() string {
-	return i18n.Say(func(l string) string { return In(l).Ui336236dc1920() })
+	return Catalog.Say("ui_336236dc1920", nil)
 }
 
 // Ui336236dc1920 says "The model and account already exist"
@@ -15807,7 +16011,7 @@ func (msgs Messages) Ui336236dc1920() string {
 // UiAf530a082ffd says "This model is speech synthesis (TTS) and does not support transliteration yet."
 // in the language the app shows.
 func UiAf530a082ffd() string {
-	return i18n.Say(func(l string) string { return In(l).UiAf530a082ffd() })
+	return Catalog.Say("ui_af530a082ffd", nil)
 }
 
 // UiAf530a082ffd says "This model is speech synthesis (TTS) and does not support transliteration yet."
@@ -15819,7 +16023,7 @@ func (msgs Messages) UiAf530a082ffd() string {
 // Ui13de47a661d0 says "This directory is the current main workspace"
 // in the language the app shows.
 func Ui13de47a661d0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui13de47a661d0() })
+	return Catalog.Say("ui_13de47a661d0", nil)
 }
 
 // Ui13de47a661d0 says "This directory is the current main workspace"
@@ -15831,7 +16035,7 @@ func (msgs Messages) Ui13de47a661d0() string {
 // Ui70f1b26612a9 says "The directory is already in the attached workspace"
 // in the language the app shows.
 func Ui70f1b26612a9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui70f1b26612a9() })
+	return Catalog.Say("ui_70f1b26612a9", nil)
 }
 
 // Ui70f1b26612a9 says "The directory is already in the attached workspace"
@@ -15843,7 +16047,7 @@ func (msgs Messages) Ui70f1b26612a9() string {
 // UiD260b27dda4d says "This account has not authorized the package call"
 // in the language the app shows.
 func UiD260b27dda4d() string {
-	return i18n.Say(func(l string) string { return In(l).UiD260b27dda4d() })
+	return Catalog.Say("ui_d260b27dda4d", nil)
 }
 
 // UiD260b27dda4d says "This account has not authorized the package call"
@@ -15855,7 +16059,7 @@ func (msgs Messages) UiD260b27dda4d() string {
 // Ui9e7115edf7b0 says "No available models were returned for this account"
 // in the language the app shows.
 func Ui9e7115edf7b0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9e7115edf7b0() })
+	return Catalog.Say("ui_9e7115edf7b0", nil)
 }
 
 // Ui9e7115edf7b0 says "No available models were returned for this account"
@@ -15867,7 +16071,7 @@ func (msgs Messages) Ui9e7115edf7b0() string {
 // Ui979a332955c8 says "Details"
 // in the language the app shows.
 func Ui979a332955c8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui979a332955c8() })
+	return Catalog.Say("ui_979a332955c8", nil)
 }
 
 // Ui979a332955c8 says "Details"
@@ -15879,7 +16083,7 @@ func (msgs Messages) Ui979a332955c8() string {
 // Ui0121bfd560ba says "Language changes take effect immediately. Chat content, code and model responses keep their original text."
 // in the language the app shows.
 func Ui0121bfd560ba() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0121bfd560ba() })
+	return Catalog.Say("ui_0121bfd560ba", nil)
 }
 
 // Ui0121bfd560ba says "Language changes take effect immediately. Chat content, code and model responses keep their original text."
@@ -15891,7 +16095,7 @@ func (msgs Messages) Ui0121bfd560ba() string {
 // Ui07032db2d3c8 says "The speech synthesis model needs to fill in the model name"
 // in the language the app shows.
 func Ui07032db2d3c8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui07032db2d3c8() })
+	return Catalog.Say("ui_07032db2d3c8", nil)
 }
 
 // Ui07032db2d3c8 says "The speech synthesis model needs to fill in the model name"
@@ -15903,7 +16107,7 @@ func (msgs Messages) Ui07032db2d3c8() string {
 // Ui0f3dfb3632a7 says "Voice recording has reached the 20 second limit"
 // in the language the app shows.
 func Ui0f3dfb3632a7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0f3dfb3632a7() })
+	return Catalog.Say("ui_0f3dfb3632a7", nil)
 }
 
 // Ui0f3dfb3632a7 says "Voice recording has reached the 20 second limit"
@@ -15915,7 +16119,7 @@ func (msgs Messages) Ui0f3dfb3632a7() string {
 // UiDabe2e2dfdf3 says "Voice recording warm-up failed:"
 // in the language the app shows.
 func UiDabe2e2dfdf3() string {
-	return i18n.Say(func(l string) string { return In(l).UiDabe2e2dfdf3() })
+	return Catalog.Say("ui_dabe2e2dfdf3", nil)
 }
 
 // UiDabe2e2dfdf3 says "Voice recording warm-up failed:"
@@ -15927,7 +16131,7 @@ func (msgs Messages) UiDabe2e2dfdf3() string {
 // Ui2c91d115a8e0 says "Voice shortcut key failed to start:"
 // in the language the app shows.
 func Ui2c91d115a8e0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2c91d115a8e0() })
+	return Catalog.Say("ui_2c91d115a8e0", nil)
 }
 
 // Ui2c91d115a8e0 says "Voice shortcut key failed to start:"
@@ -15939,7 +16143,7 @@ func (msgs Messages) Ui2c91d115a8e0() string {
 // Ui689964cb4561 says "Voice shortcut keys currently only support Windows desktop version"
 // in the language the app shows.
 func Ui689964cb4561() string {
-	return i18n.Say(func(l string) string { return In(l).Ui689964cb4561() })
+	return Catalog.Say("ui_689964cb4561", nil)
 }
 
 // Ui689964cb4561 says "Voice shortcut keys currently only support Windows desktop version"
@@ -15951,7 +16155,7 @@ func (msgs Messages) Ui689964cb4561() string {
 // Ui7368cee4ec4d says "Voice service test response exceeds 64 KiB"
 // in the language the app shows.
 func Ui7368cee4ec4d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7368cee4ec4d() })
+	return Catalog.Say("ui_7368cee4ec4d", nil)
 }
 
 // Ui7368cee4ec4d says "Voice service test response exceeds 64 KiB"
@@ -15963,7 +16167,7 @@ func (msgs Messages) Ui7368cee4ec4d() string {
 // Ui5962fe5ce8b0 says "The speech service returned an HTML page instead of a transcribed result, please check the Endpoint and network proxy"
 // in the language the app shows.
 func Ui5962fe5ce8b0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5962fe5ce8b0() })
+	return Catalog.Say("ui_5962fe5ce8b0", nil)
 }
 
 // Ui5962fe5ce8b0 says "The speech service returned an HTML page instead of a transcribed result, please check the Endpoint and network proxy"
@@ -15975,7 +16179,7 @@ func (msgs Messages) Ui5962fe5ce8b0() string {
 // UiA2a567f1c050 says "Speech models"
 // in the language the app shows.
 func UiA2a567f1c050() string {
-	return i18n.Say(func(l string) string { return In(l).UiA2a567f1c050() })
+	return Catalog.Say("ui_a2a567f1c050", nil)
 }
 
 // UiA2a567f1c050 says "Speech models"
@@ -15987,7 +16191,7 @@ func (msgs Messages) UiA2a567f1c050() string {
 // Ui1380701b2100 says "Voice model ID must be filled in and cannot be repeated"
 // in the language the app shows.
 func Ui1380701b2100() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1380701b2100() })
+	return Catalog.Say("ui_1380701b2100", nil)
 }
 
 // Ui1380701b2100 says "Voice model ID must be filled in and cannot be repeated"
@@ -15999,7 +16203,7 @@ func (msgs Messages) Ui1380701b2100() string {
 // Ui05da104a7b07 says "Voice model has been saved"
 // in the language the app shows.
 func Ui05da104a7b07() string {
-	return i18n.Say(func(l string) string { return In(l).Ui05da104a7b07() })
+	return Catalog.Say("ui_05da104a7b07", nil)
 }
 
 // Ui05da104a7b07 says "Voice model has been saved"
@@ -16011,7 +16215,7 @@ func (msgs Messages) Ui05da104a7b07() string {
 // Ui8881ca4aaaad says "Voice model has been deleted"
 // in the language the app shows.
 func Ui8881ca4aaaad() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8881ca4aaaad() })
+	return Catalog.Say("ui_8881ca4aaaad", nil)
 }
 
 // Ui8881ca4aaaad says "Voice model has been deleted"
@@ -16023,7 +16227,7 @@ func (msgs Messages) Ui8881ca4aaaad() string {
 // Ui6e0e7d81cbae says "Voice model configuration ID cannot be empty"
 // in the language the app shows.
 func Ui6e0e7d81cbae() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6e0e7d81cbae() })
+	return Catalog.Say("ui_6e0e7d81cbae", nil)
 }
 
 // Ui6e0e7d81cbae says "Voice model configuration ID cannot be empty"
@@ -16035,7 +16239,7 @@ func (msgs Messages) Ui6e0e7d81cbae() string {
 // Ui7f7acceeed14 says "Voice model configuration ID already exists"
 // in the language the app shows.
 func Ui7f7acceeed14() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7f7acceeed14() })
+	return Catalog.Say("ui_7f7acceeed14", nil)
 }
 
 // Ui7f7acceeed14 says "Voice model configuration ID already exists"
@@ -16047,7 +16251,7 @@ func (msgs Messages) Ui7f7acceeed14() string {
 // UiD179d7378369 says "Voice transcription failed:"
 // in the language the app shows.
 func UiD179d7378369() string {
-	return i18n.Say(func(l string) string { return In(l).UiD179d7378369() })
+	return Catalog.Say("ui_d179d7378369", nil)
 }
 
 // UiD179d7378369 says "Voice transcription failed:"
@@ -16059,7 +16263,7 @@ func (msgs Messages) UiD179d7378369() string {
 // UiFef5c54f7d60 says "Voice Transcription Test"
 // in the language the app shows.
 func UiFef5c54f7d60() string {
-	return i18n.Say(func(l string) string { return In(l).UiFef5c54f7d60() })
+	return Catalog.Say("ui_fef5c54f7d60", nil)
 }
 
 // UiFef5c54f7d60 says "Voice Transcription Test"
@@ -16071,7 +16275,7 @@ func (msgs Messages) UiFef5c54f7d60() string {
 // Ui2fdc91e671fd says "Voice input"
 // in the language the app shows.
 func Ui2fdc91e671fd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2fdc91e671fd() })
+	return Catalog.Say("ui_2fdc91e671fd", nil)
 }
 
 // Ui2fdc91e671fd says "Voice input"
@@ -16083,7 +16287,7 @@ func (msgs Messages) Ui2fdc91e671fd() string {
 // Ui06c81cb6daf9 says "Voice input is initializing..."
 // in the language the app shows.
 func Ui06c81cb6daf9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui06c81cb6daf9() })
+	return Catalog.Say("ui_06c81cb6daf9", nil)
 }
 
 // Ui06c81cb6daf9 says "Voice input is initializing..."
@@ -16095,7 +16299,7 @@ func (msgs Messages) Ui06c81cb6daf9() string {
 // UiAdbcb93700c8 says "Voice input device selection currently only supports Windows desktop version"
 // in the language the app shows.
 func UiAdbcb93700c8() string {
-	return i18n.Say(func(l string) string { return In(l).UiAdbcb93700c8() })
+	return Catalog.Say("ui_adbcb93700c8", nil)
 }
 
 // UiAdbcb93700c8 says "Voice input device selection currently only supports Windows desktop version"
@@ -16107,7 +16311,7 @@ func (msgs Messages) UiAdbcb93700c8() string {
 // Ui3399c35d9673 says "Speak in human language"
 // in the language the app shows.
 func Ui3399c35d9673() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3399c35d9673() })
+	return Catalog.Say("ui_3399c35d9673", nil)
 }
 
 // Ui3399c35d9673 says "Speak in human language"
@@ -16119,7 +16323,7 @@ func (msgs Messages) Ui3399c35d9673() string {
 // Ui4262c45dc797 says "Description"
 // in the language the app shows.
 func Ui4262c45dc797() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4262c45dc797() })
+	return Catalog.Say("ui_4262c45dc797", nil)
 }
 
 // Ui4262c45dc797 says "Description"
@@ -16131,7 +16335,7 @@ func (msgs Messages) Ui4262c45dc797() string {
 // Ui955f83c2f4f5 says "Please send or remove the attachment to be sent before installing the update"
 // in the language the app shows.
 func Ui955f83c2f4f5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui955f83c2f4f5() })
+	return Catalog.Say("ui_955f83c2f4f5", nil)
 }
 
 // Ui955f83c2f4f5 says "Please send or remove the attachment to be sent before installing the update"
@@ -16143,7 +16347,7 @@ func (msgs Messages) Ui955f83c2f4f5() string {
 // UiA6b4550420c0 says "Please add the ASR model to the model page first"
 // in the language the app shows.
 func UiA6b4550420c0() string {
-	return i18n.Say(func(l string) string { return In(l).UiA6b4550420c0() })
+	return Catalog.Say("ui_a6b4550420c0", nil)
 }
 
 // UiA6b4550420c0 says "Please add the ASR model to the model page first"
@@ -16155,7 +16359,7 @@ func (msgs Messages) UiA6b4550420c0() string {
 // Ui03d9cc8321d5 says "Please configure and select the model on the model page first"
 // in the language the app shows.
 func Ui03d9cc8321d5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui03d9cc8321d5() })
+	return Catalog.Say("ui_03d9cc8321d5", nil)
 }
 
 // Ui03d9cc8321d5 says "Please configure and select the model on the model page first"
@@ -16167,7 +16371,7 @@ func (msgs Messages) Ui03d9cc8321d5() string {
 // Ui3cadca600491 says "Please fill in the valid port and Token first"
 // in the language the app shows.
 func Ui3cadca600491() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3cadca600491() })
+	return Catalog.Say("ui_3cadca600491", nil)
 }
 
 // Ui3cadca600491 says "Please fill in the valid port and Token first"
@@ -16179,7 +16383,7 @@ func (msgs Messages) Ui3cadca600491() string {
 // Ui107315c372b9 says "Please add a speech recognition (ASR) model first, and then enable voice input"
 // in the language the app shows.
 func Ui107315c372b9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui107315c372b9() })
+	return Catalog.Say("ui_107315c372b9", nil)
 }
 
 // Ui107315c372b9 says "Please add a speech recognition (ASR) model first, and then enable voice input"
@@ -16191,7 +16395,7 @@ func (msgs Messages) Ui107315c372b9() string {
 // Ui57424fb4f36c says "Please select the authorized ChatGPT account and model first"
 // in the language the app shows.
 func Ui57424fb4f36c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui57424fb4f36c() })
+	return Catalog.Say("ui_57424fb4f36c", nil)
 }
 
 // Ui57424fb4f36c says "Please select the authorized ChatGPT account and model first"
@@ -16203,7 +16407,7 @@ func (msgs Messages) Ui57424fb4f36c() string {
 // Ui080cbb0deee8 says "Please select a valid voice model first"
 // in the language the app shows.
 func Ui080cbb0deee8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui080cbb0deee8() })
+	return Catalog.Say("ui_080cbb0deee8", nil)
 }
 
 // Ui080cbb0deee8 says "Please select a valid voice model first"
@@ -16215,7 +16419,7 @@ func (msgs Messages) Ui080cbb0deee8() string {
 // Ui7100c28334f0 says "Please analyze this project and generate or update AGENTS.md."
 // in the language the app shows.
 func Ui7100c28334f0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7100c28334f0() })
+	return Catalog.Say("ui_7100c28334f0", nil)
 }
 
 // Ui7100c28334f0 says "Please analyze this project and generate or update AGENTS.md."
@@ -16227,7 +16431,7 @@ func (msgs Messages) Ui7100c28334f0() string {
 // Ui2d801d6f0f84 says "Please refresh and select the models available for this account"
 // in the language the app shows.
 func Ui2d801d6f0f84() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2d801d6f0f84() })
+	return Catalog.Say("ui_2d801d6f0f84", nil)
 }
 
 // Ui2d801d6f0f84 says "Please refresh and select the models available for this account"
@@ -16239,7 +16443,7 @@ func (msgs Messages) Ui2d801d6f0f84() string {
 // UiF1712487928a says "Please trim the LESSONS.md index and merge duplicate lesson details in .ally/lessons/ as needed."
 // in the language the app shows.
 func UiF1712487928a() string {
-	return i18n.Say(func(l string) string { return In(l).UiF1712487928a() })
+	return Catalog.Say("ui_f1712487928a", nil)
 }
 
 // UiF1712487928a says "Please trim the LESSONS.md index and merge duplicate lesson details in .ally/lessons/ as needed."
@@ -16251,7 +16455,7 @@ func (msgs Messages) UiF1712487928a() string {
 // UiDc92b19af598 says "Please complete the authorization in the browser..."
 // in the language the app shows.
 func UiDc92b19af598() string {
-	return i18n.Say(func(l string) string { return In(l).UiDc92b19af598() })
+	return Catalog.Say("ui_dc92b19af598", nil)
 }
 
 // UiDc92b19af598 says "Please complete the authorization in the browser..."
@@ -16263,7 +16467,7 @@ func (msgs Messages) UiDc92b19af598() string {
 // UiCdcb25a9c7ef says "Please fill in supplier, model ID and valid API address"
 // in the language the app shows.
 func UiCdcb25a9c7ef() string {
-	return i18n.Say(func(l string) string { return In(l).UiCdcb25a9c7ef() })
+	return Catalog.Say("ui_cdcb25a9c7ef", nil)
 }
 
 // UiCdcb25a9c7ef says "Please fill in supplier, model ID and valid API address"
@@ -16275,7 +16479,7 @@ func (msgs Messages) UiCdcb25a9c7ef() string {
 // Ui665e30b7a6bc says "Please fill in the password or use other authentication methods."
 // in the language the app shows.
 func Ui665e30b7a6bc() string {
-	return i18n.Say(func(l string) string { return In(l).Ui665e30b7a6bc() })
+	return Catalog.Say("ui_665e30b7a6bc", nil)
 }
 
 // Ui665e30b7a6bc says "Please fill in the password or use other authentication methods."
@@ -16287,7 +16491,7 @@ func (msgs Messages) Ui665e30b7a6bc() string {
 // Ui9f9ff2aef28a says "Please fill in the skill name"
 // in the language the app shows.
 func Ui9f9ff2aef28a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9f9ff2aef28a() })
+	return Catalog.Say("ui_9f9ff2aef28a", nil)
 }
 
 // Ui9f9ff2aef28a says "Please fill in the skill name"
@@ -16299,7 +16503,7 @@ func (msgs Messages) Ui9f9ff2aef28a() string {
 // UiD501174ba363 says "Please fill in the description (the skill list uses it to explain when this skill should be used)"
 // in the language the app shows.
 func UiD501174ba363() string {
-	return i18n.Say(func(l string) string { return In(l).UiD501174ba363() })
+	return Catalog.Say("ui_d501174ba363", nil)
 }
 
 // UiD501174ba363 says "Please fill in the description (the skill list uses it to explain when this skill should be used)"
@@ -16311,7 +16515,7 @@ func (msgs Messages) UiD501174ba363() string {
 // UiE32590b39838 says "Please fill in the service name"
 // in the language the app shows.
 func UiE32590b39838() string {
-	return i18n.Say(func(l string) string { return In(l).UiE32590b39838() })
+	return Catalog.Say("ui_e32590b39838", nil)
 }
 
 // UiE32590b39838 says "Please fill in the service name"
@@ -16323,7 +16527,7 @@ func (msgs Messages) UiE32590b39838() string {
 // Ui5cba6c2ad9a2 says "Please fill in the model ID and API address"
 // in the language the app shows.
 func Ui5cba6c2ad9a2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5cba6c2ad9a2() })
+	return Catalog.Say("ui_5cba6c2ad9a2", nil)
 }
 
 // Ui5cba6c2ad9a2 says "Please fill in the model ID and API address"
@@ -16335,7 +16539,7 @@ func (msgs Messages) Ui5cba6c2ad9a2() string {
 // Ui8034359a80e3 says "Please fill in the private key path"
 // in the language the app shows.
 func Ui8034359a80e3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8034359a80e3() })
+	return Catalog.Say("ui_8034359a80e3", nil)
 }
 
 // Ui8034359a80e3 says "Please fill in the private key path"
@@ -16347,7 +16551,7 @@ func (msgs Messages) Ui8034359a80e3() string {
 // Ui52b4c3ce596e says "Please review recent changes to the current workspace and point out real defects and regression risks."
 // in the language the app shows.
 func Ui52b4c3ce596e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui52b4c3ce596e() })
+	return Catalog.Say("ui_52b4c3ce596e", nil)
 }
 
 // Ui52b4c3ce596e says "Please review recent changes to the current workspace and point out real defects and regression risks."
@@ -16359,7 +16563,7 @@ func (msgs Messages) Ui52b4c3ce596e() string {
 // UiEeaab7e6c471 says "Please summarize reusable lessons from this round and maintain the LESSONS.md index and the corresponding details in …"
 // in the language the app shows.
 func UiEeaab7e6c471() string {
-	return i18n.Say(func(l string) string { return In(l).UiEeaab7e6c471() })
+	return Catalog.Say("ui_eeaab7e6c471", nil)
 }
 
 // UiEeaab7e6c471 says "Please summarize reusable lessons from this round and maintain the LESSONS.md index and the corresponding details in …"
@@ -16371,7 +16575,7 @@ func (msgs Messages) UiEeaab7e6c471() string {
 // Ui4e40816c2ffa says "Please summarize reusable lessons from this conversation and maintain the LESSONS.md index and the corresponding deta…"
 // in the language the app shows.
 func Ui4e40816c2ffa() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4e40816c2ffa() })
+	return Catalog.Say("ui_4e40816c2ffa", nil)
 }
 
 // Ui4e40816c2ffa says "Please summarize reusable lessons from this conversation and maintain the LESSONS.md index and the corresponding deta…"
@@ -16383,7 +16587,7 @@ func (msgs Messages) Ui4e40816c2ffa() string {
 // Ui6335282e4e0d says "Please organize the newly added data in sources/ into the database and update the index."
 // in the language the app shows.
 func Ui6335282e4e0d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6335282e4e0d() })
+	return Catalog.Say("ui_6335282e4e0d", nil)
 }
 
 // Ui6335282e4e0d says "Please organize the newly added data in sources/ into the database and update the index."
@@ -16395,7 +16599,7 @@ func (msgs Messages) Ui6335282e4e0d() string {
 // Ui0303e156cc22 says "Please write the project facts, agreements and pitfalls worth remembering in this conversation into the project memor…"
 // in the language the app shows.
 func Ui0303e156cc22() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0303e156cc22() })
+	return Catalog.Say("ui_0303e156cc22", nil)
 }
 
 // Ui0303e156cc22 says "Please write the project facts, agreements and pitfalls worth remembering in this conversation into the project memor…"
@@ -16407,7 +16611,7 @@ func (msgs Messages) Ui0303e156cc22() string {
 // Ui16db358a9bca says "Please press the shortcut key combination..."
 // in the language the app shows.
 func Ui16db358a9bca() string {
-	return i18n.Say(func(l string) string { return In(l).Ui16db358a9bca() })
+	return Catalog.Say("ui_16db358a9bca", nil)
 }
 
 // Ui16db358a9bca says "Please press the shortcut key combination..."
@@ -16419,7 +16623,7 @@ func (msgs Messages) Ui16db358a9bca() string {
 // Ui62b14278dee7 says "Please update CODEGRAPH.md to make the navigation consistent with the current code."
 // in the language the app shows.
 func Ui62b14278dee7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui62b14278dee7() })
+	return Catalog.Say("ui_62b14278dee7", nil)
 }
 
 // Ui62b14278dee7 says "Please update CODEGRAPH.md to make the navigation consistent with the current code."
@@ -16431,7 +16635,7 @@ func (msgs Messages) Ui62b14278dee7() string {
 // UiF7ec303f7625 says "Please check the changes and submit them, then push them to the remote end."
 // in the language the app shows.
 func UiF7ec303f7625() string {
-	return i18n.Say(func(l string) string { return In(l).UiF7ec303f7625() })
+	return Catalog.Say("ui_f7ec303f7625", nil)
 }
 
 // UiF7ec303f7625 says "Please check the changes and submit them, then push them to the remote end."
@@ -16443,7 +16647,7 @@ func (msgs Messages) UiF7ec303f7625() string {
 // Ui33c77e2b7943 says "Request and Execution"
 // in the language the app shows.
 func Ui33c77e2b7943() string {
-	return i18n.Say(func(l string) string { return In(l).Ui33c77e2b7943() })
+	return Catalog.Say("ui_33c77e2b7943", nil)
 }
 
 // Ui33c77e2b7943 says "Request and Execution"
@@ -16455,7 +16659,7 @@ func (msgs Messages) Ui33c77e2b7943() string {
 // UiCea1aafe9416 says "Request header"
 // in the language the app shows.
 func UiCea1aafe9416() string {
-	return i18n.Say(func(l string) string { return In(l).UiCea1aafe9416() })
+	return Catalog.Say("ui_cea1aafe9416", nil)
 }
 
 // UiCea1aafe9416 says "Request header"
@@ -16467,7 +16671,7 @@ func (msgs Messages) UiCea1aafe9416() string {
 // Ui5d11170a0903 says "The request header uses Authorization: Bearer <Token>; it will be automatically generated if left blank and saved."
 // in the language the app shows.
 func Ui5d11170a0903() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5d11170a0903() })
+	return Catalog.Say("ui_5d11170a0903", nil)
 }
 
 // Ui5d11170a0903 says "The request header uses Authorization: Bearer <Token>; it will be automatically generated if left blank and saved."
@@ -16479,7 +16683,7 @@ func (msgs Messages) Ui5d11170a0903() string {
 // Ui2193e762e0b4 says "The request header must be a JSON string object:"
 // in the language the app shows.
 func Ui2193e762e0b4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2193e762e0b4() })
+	return Catalog.Say("ui_2193e762e0b4", nil)
 }
 
 // Ui2193e762e0b4 says "The request header must be a JSON string object:"
@@ -16491,7 +16695,7 @@ func (msgs Messages) Ui2193e762e0b4() string {
 // Ui1269c53343b4 says "The request was successful, but the model did not recognize the text."
 // in the language the app shows.
 func Ui1269c53343b4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1269c53343b4() })
+	return Catalog.Say("ui_1269c53343b4", nil)
 }
 
 // Ui1269c53343b4 says "The request was successful, but the model did not recognize the text."
@@ -16503,7 +16707,7 @@ func (msgs Messages) Ui1269c53343b4() string {
 // Ui057d234e1c19 says "Request retrying (%[1]d/%[2]d)…"
 // in the language the app shows.
 func Ui057d234e1c19() string {
-	return i18n.Say(func(l string) string { return In(l).Ui057d234e1c19() })
+	return Catalog.Say("ui_057d234e1c19", nil)
 }
 
 // Ui057d234e1c19 says "Request retrying (%[1]d/%[2]d)…"
@@ -16515,7 +16719,7 @@ func (msgs Messages) Ui057d234e1c19() string {
 // Ui5776f85a995c says "Please fill in at least one API Key"
 // in the language the app shows.
 func Ui5776f85a995c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5776f85a995c() })
+	return Catalog.Say("ui_5776f85a995c", nil)
 }
 
 // Ui5776f85a995c says "Please fill in at least one API Key"
@@ -16527,7 +16731,7 @@ func (msgs Messages) Ui5776f85a995c() string {
 // Ui372ed8d78a3b says "Please speak human language: get rid of clichés and jargon, and speak directly to the conclusion and reasons."
 // in the language the app shows.
 func Ui372ed8d78a3b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui372ed8d78a3b() })
+	return Catalog.Say("ui_372ed8d78a3b", nil)
 }
 
 // Ui372ed8d78a3b says "Please speak human language: get rid of clichés and jargon, and speak directly to the conclusion and reasons."
@@ -16539,7 +16743,7 @@ func (msgs Messages) Ui372ed8d78a3b() string {
 // Ui60120ff05f5c says "Enter "
 // in the language the app shows.
 func Ui60120ff05f5c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui60120ff05f5c() })
+	return Catalog.Say("ui_60120ff05f5c", nil)
 }
 
 // Ui60120ff05f5c says "Enter "
@@ -16551,7 +16755,7 @@ func (msgs Messages) Ui60120ff05f5c() string {
 // Ui06008667e207 says "Please enter a valid HTTP, HTTPS or SOCKS5 proxy address; it will automatically take effect after being filled in com…"
 // in the language the app shows.
 func Ui06008667e207() string {
-	return i18n.Say(func(l string) string { return In(l).Ui06008667e207() })
+	return Catalog.Say("ui_06008667e207", nil)
 }
 
 // Ui06008667e207 says "Please enter a valid HTTP, HTTPS or SOCKS5 proxy address; it will automatically take effect after being filled in com…"
@@ -16563,7 +16767,7 @@ func (msgs Messages) Ui06008667e207() string {
 // Ui78a02c6511ef says "Please select the speech model configuration file exported by Ally"
 // in the language the app shows.
 func Ui78a02c6511ef() string {
-	return i18n.Say(func(l string) string { return In(l).Ui78a02c6511ef() })
+	return Catalog.Say("ui_78a02c6511ef", nil)
 }
 
 // Ui78a02c6511ef says "Please select the speech model configuration file exported by Ally"
@@ -16575,7 +16779,7 @@ func (msgs Messages) Ui78a02c6511ef() string {
 // UiEd243bf05906 says "Please select the original exported image model file"
 // in the language the app shows.
 func UiEd243bf05906() string {
-	return i18n.Say(func(l string) string { return In(l).UiEd243bf05906() })
+	return Catalog.Say("ui_ed243bf05906", nil)
 }
 
 // UiEd243bf05906 says "Please select the original exported image model file"
@@ -16587,7 +16791,7 @@ func (msgs Messages) UiEd243bf05906() string {
 // UiFa26c7c93c6c says "Please select a supported image protocol"
 // in the language the app shows.
 func UiFa26c7c93c6c() string {
-	return i18n.Say(func(l string) string { return In(l).UiFa26c7c93c6c() })
+	return Catalog.Say("ui_fa26c7c93c6c", nil)
 }
 
 // UiFa26c7c93c6c says "Please select a supported image protocol"
@@ -16599,7 +16803,7 @@ func (msgs Messages) UiFa26c7c93c6c() string {
 // Ui02b7573c0f62 says "Please select a file instead of a directory"
 // in the language the app shows.
 func Ui02b7573c0f62() string {
-	return i18n.Say(func(l string) string { return In(l).Ui02b7573c0f62() })
+	return Catalog.Say("ui_02b7573c0f62", nil)
 }
 
 // Ui02b7573c0f62 says "Please select a file instead of a directory"
@@ -16611,7 +16815,7 @@ func (msgs Messages) Ui02b7573c0f62() string {
 // Ui5a1147624444 says "Please select a normal file"
 // in the language the app shows.
 func Ui5a1147624444() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5a1147624444() })
+	return Catalog.Say("ui_5a1147624444", nil)
 }
 
 // Ui5a1147624444 says "Please select a normal file"
@@ -16623,7 +16827,7 @@ func (msgs Messages) Ui5a1147624444() string {
 // UiBb3129ed2ccb says "Read %[1]d times"
 // in the language the app shows.
 func UiBb3129ed2ccb() string {
-	return i18n.Say(func(l string) string { return In(l).UiBb3129ed2ccb() })
+	return Catalog.Say("ui_bb3129ed2ccb", nil)
 }
 
 // UiBb3129ed2ccb says "Read %[1]d times"
@@ -16635,7 +16839,7 @@ func (msgs Messages) UiBb3129ed2ccb() string {
 // Ui0e74b5b61d3a says "Failed to read MCP configuration:"
 // in the language the app shows.
 func Ui0e74b5b61d3a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0e74b5b61d3a() })
+	return Catalog.Say("ui_0e74b5b61d3a", nil)
 }
 
 // Ui0e74b5b61d3a says "Failed to read MCP configuration:"
@@ -16647,7 +16851,7 @@ func (msgs Messages) Ui0e74b5b61d3a() string {
 // Ui93c0fd96e124 says "Read session messages"
 // in the language the app shows.
 func Ui93c0fd96e124() string {
-	return i18n.Say(func(l string) string { return In(l).Ui93c0fd96e124() })
+	return Catalog.Say("ui_93c0fd96e124", nil)
 }
 
 // Ui93c0fd96e124 says "Read session messages"
@@ -16659,7 +16863,7 @@ func (msgs Messages) Ui93c0fd96e124() string {
 // Ui350b938810f5 says "Read group "
 // in the language the app shows.
 func Ui350b938810f5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui350b938810f5() })
+	return Catalog.Say("ui_350b938810f5", nil)
 }
 
 // Ui350b938810f5 says "Read group "
@@ -16671,7 +16875,7 @@ func (msgs Messages) Ui350b938810f5() string {
 // Ui18458d215823 says "Failed to read clipboard:"
 // in the language the app shows.
 func Ui18458d215823() string {
-	return i18n.Say(func(l string) string { return In(l).Ui18458d215823() })
+	return Catalog.Say("ui_18458d215823", nil)
 }
 
 // Ui18458d215823 says "Failed to read clipboard:"
@@ -16683,7 +16887,7 @@ func (msgs Messages) Ui18458d215823() string {
 // Ui75bf4d5cd632 says "Failed to read skill status:"
 // in the language the app shows.
 func Ui75bf4d5cd632() string {
-	return i18n.Say(func(l string) string { return In(l).Ui75bf4d5cd632() })
+	return Catalog.Say("ui_75bf4d5cd632", nil)
 }
 
 // Ui75bf4d5cd632 says "Failed to read skill status:"
@@ -16695,7 +16899,7 @@ func (msgs Messages) Ui75bf4d5cd632() string {
 // Ui407dd16f938f says "Reading files"
 // in the language the app shows.
 func Ui407dd16f938f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui407dd16f938f() })
+	return Catalog.Say("ui_407dd16f938f", nil)
 }
 
 // Ui407dd16f938f says "Reading files"
@@ -16707,7 +16911,7 @@ func (msgs Messages) Ui407dd16f938f() string {
 // Ui7fa33708b129 says "Failed to read file information:"
 // in the language the app shows.
 func Ui7fa33708b129() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7fa33708b129() })
+	return Catalog.Say("ui_7fa33708b129", nil)
 }
 
 // Ui7fa33708b129 says "Failed to read file information:"
@@ -16719,7 +16923,7 @@ func (msgs Messages) Ui7fa33708b129() string {
 // UiD93c0eb0c1c8 says "Failed to read service log:"
 // in the language the app shows.
 func UiD93c0eb0c1c8() string {
-	return i18n.Say(func(l string) string { return In(l).UiD93c0eb0c1c8() })
+	return Catalog.Say("ui_d93c0eb0c1c8", nil)
 }
 
 // UiD93c0eb0c1c8 says "Failed to read service log:"
@@ -16731,7 +16935,7 @@ func (msgs Messages) UiD93c0eb0c1c8() string {
 // Ui625194eea8ed says "Failed to read configuration:"
 // in the language the app shows.
 func Ui625194eea8ed() string {
-	return i18n.Say(func(l string) string { return In(l).Ui625194eea8ed() })
+	return Catalog.Say("ui_625194eea8ed", nil)
 }
 
 // Ui625194eea8ed says "Failed to read configuration:"
@@ -16743,7 +16947,7 @@ func (msgs Messages) Ui625194eea8ed() string {
 // UiB979acb7c70a says "Scheduling"
 // in the language the app shows.
 func UiB979acb7c70a() string {
-	return i18n.Say(func(l string) string { return In(l).UiB979acb7c70a() })
+	return Catalog.Say("ui_b979acb7c70a", nil)
 }
 
 // UiB979acb7c70a says "Scheduling"
@@ -16755,7 +16959,7 @@ func (msgs Messages) UiB979acb7c70a() string {
 // UiA4d760d6f922 says "Scheduling unknown"
 // in the language the app shows.
 func UiA4d760d6f922() string {
-	return i18n.Say(func(l string) string { return In(l).UiA4d760d6f922() })
+	return Catalog.Say("ui_a4d760d6f922", nil)
 }
 
 // UiA4d760d6f922 says "Scheduling unknown"
@@ -16767,7 +16971,7 @@ func (msgs Messages) UiA4d760d6f922() string {
 // Ui6a7cfc4c0620 says "Thank you for staying with me today."
 // in the language the app shows.
 func Ui6a7cfc4c0620() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6a7cfc4c0620() })
+	return Catalog.Say("ui_6a7cfc4c0620", nil)
 }
 
 // Ui6a7cfc4c0620 says "Thank you for staying with me today."
@@ -16779,7 +16983,7 @@ func (msgs Messages) Ui6a7cfc4c0620() string {
 // Ui1f20d2e4d21d says "Elephant"
 // in the language the app shows.
 func Ui1f20d2e4d21d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1f20d2e4d21d() })
+	return Catalog.Say("ui_1f20d2e4d21d", nil)
 }
 
 // Ui1f20d2e4d21d says "Elephant"
@@ -16791,7 +16995,7 @@ func (msgs Messages) Ui1f20d2e4d21d() string {
 // Ui6e9f3047b506 says "Account has been logged out"
 // in the language the app shows.
 func Ui6e9f3047b506() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6e9f3047b506() })
+	return Catalog.Say("ui_6e9f3047b506", nil)
 }
 
 // Ui6e9f3047b506 says "Account has been logged out"
@@ -16803,7 +17007,7 @@ func (msgs Messages) Ui6e9f3047b506() string {
 // Ui4e0294a5c7f7 says "Data storage"
 // in the language the app shows.
 func Ui4e0294a5c7f7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4e0294a5c7f7() })
+	return Catalog.Say("ui_4e0294a5c7f7", nil)
 }
 
 // Ui4e0294a5c7f7 says "Data storage"
@@ -16815,7 +17019,7 @@ func (msgs Messages) Ui4e0294a5c7f7() string {
 // UiF3af4967a48a says "Resource tree has been refreshed"
 // in the language the app shows.
 func UiF3af4967a48a() string {
-	return i18n.Say(func(l string) string { return In(l).UiF3af4967a48a() })
+	return Catalog.Say("ui_f3af4967a48a", nil)
 }
 
 // UiF3af4967a48a says "Resource tree has been refreshed"
@@ -16827,7 +17031,7 @@ func (msgs Messages) UiF3af4967a48a() string {
 // UiE512cf016f96 says "Timeout"
 // in the language the app shows.
 func UiE512cf016f96() string {
-	return i18n.Say(func(l string) string { return In(l).UiE512cf016f96() })
+	return Catalog.Say("ui_e512cf016f96", nil)
 }
 
 // UiE512cf016f96 says "Timeout"
@@ -16839,7 +17043,7 @@ func (msgs Messages) UiE512cf016f96() string {
 // UiAa1ac895be30 says "Timeout should be 1–180 seconds"
 // in the language the app shows.
 func UiAa1ac895be30() string {
-	return i18n.Say(func(l string) string { return In(l).UiAa1ac895be30() })
+	return Catalog.Say("ui_aa1ac895be30", nil)
 }
 
 // UiAa1ac895be30 says "Timeout should be 1–180 seconds"
@@ -16851,7 +17055,7 @@ func (msgs Messages) UiAa1ac895be30() string {
 // Ui1031ae01e992 says "Timeout seconds"
 // in the language the app shows.
 func Ui1031ae01e992() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1031ae01e992() })
+	return Catalog.Say("ui_1031ae01e992", nil)
 }
 
 // Ui1031ae01e992 says "Timeout seconds"
@@ -16863,7 +17067,7 @@ func (msgs Messages) Ui1031ae01e992() string {
 // Ui5497f7666dc1 says "Timeout and transfer to background"
 // in the language the app shows.
 func Ui5497f7666dc1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5497f7666dc1() })
+	return Catalog.Say("ui_5497f7666dc1", nil)
 }
 
 // Ui5497f7666dc1 says "Timeout and transfer to background"
@@ -16875,7 +17079,7 @@ func (msgs Messages) Ui5497f7666dc1() string {
 // UiA470c8b9c684 says "Set an absolute token threshold. When it reaches or exceeds the model context window, compaction triggers at 95%% of …"
 // in the language the app shows.
 func UiA470c8b9c684() string {
-	return i18n.Say(func(l string) string { return In(l).UiA470c8b9c684() })
+	return Catalog.Say("ui_a470c8b9c684", nil)
 }
 
 // UiA470c8b9c684 says "Set an absolute token threshold. When it reaches or exceeds the model context window, compaction triggers at 95%% of …"
@@ -16887,7 +17091,7 @@ func (msgs Messages) UiA470c8b9c684() string {
 // UiCb7e94a8ea31 says "Follow the welcome page image; drag the body to adjust the position, click on the head to touch it, and right-click t…"
 // in the language the app shows.
 func UiCb7e94a8ea31() string {
-	return i18n.Say(func(l string) string { return In(l).UiCb7e94a8ea31() })
+	return Catalog.Say("ui_cb7e94a8ea31", nil)
 }
 
 // UiCb7e94a8ea31 says "Follow the welcome page image; drag the body to adjust the position, click on the head to touch it, and right-click t…"
@@ -16899,7 +17103,7 @@ func (msgs Messages) UiCb7e94a8ea31() string {
 // Ui217cfe7db1e3 says "System default"
 // in the language the app shows.
 func Ui217cfe7db1e3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui217cfe7db1e3() })
+	return Catalog.Say("ui_217cfe7db1e3", nil)
 }
 
 // Ui217cfe7db1e3 says "System default"
@@ -16911,7 +17115,7 @@ func (msgs Messages) Ui217cfe7db1e3() string {
 // UiA8dde53e5749 says "Use system proxy"
 // in the language the app shows.
 func UiA8dde53e5749() string {
-	return i18n.Say(func(l string) string { return In(l).UiA8dde53e5749() })
+	return Catalog.Say("ui_a8dde53e5749", nil)
 }
 
 // UiA8dde53e5749 says "Use system proxy"
@@ -16923,7 +17127,7 @@ func (msgs Messages) UiA8dde53e5749() string {
 // UiAaa89e7c9277 says "Follow the system default, or fix a microphone."
 // in the language the app shows.
 func UiAaa89e7c9277() string {
-	return i18n.Say(func(l string) string { return In(l).UiAaa89e7c9277() })
+	return Catalog.Say("ui_aaa89e7c9277", nil)
 }
 
 // UiAaa89e7c9277 says "Follow the system default, or fix a microphone."
@@ -16935,7 +17139,7 @@ func (msgs Messages) UiAaa89e7c9277() string {
 // Ui77e1ea5c5688 says "Path"
 // in the language the app shows.
 func Ui77e1ea5c5688() string {
-	return i18n.Say(func(l string) string { return In(l).Ui77e1ea5c5688() })
+	return Catalog.Say("ui_77e1ea5c5688", nil)
 }
 
 // Ui77e1ea5c5688 says "Path"
@@ -16947,7 +17151,7 @@ func (msgs Messages) Ui77e1ea5c5688() string {
 // UiDe0be3f2b5c6 says "Expand the path first and then parse the symbolic link to avoid crossing the boundary by using the link."
 // in the language the app shows.
 func UiDe0be3f2b5c6() string {
-	return i18n.Say(func(l string) string { return In(l).UiDe0be3f2b5c6() })
+	return Catalog.Say("ui_de0be3f2b5c6", nil)
 }
 
 // UiDe0be3f2b5c6 says "Expand the path first and then parse the symbolic link to avoid crossing the boundary by using the link."
@@ -16959,7 +17163,7 @@ func (msgs Messages) UiDe0be3f2b5c6() string {
 // Ui18060b781964 says "Jump to the previous question"
 // in the language the app shows.
 func Ui18060b781964() string {
-	return i18n.Say(func(l string) string { return In(l).Ui18060b781964() })
+	return Catalog.Say("ui_18060b781964", nil)
 }
 
 // Ui18060b781964 says "Jump to the previous question"
@@ -16971,7 +17175,7 @@ func (msgs Messages) Ui18060b781964() string {
 // UiAc134aa4c071 says "Skip this version"
 // in the language the app shows.
 func UiAc134aa4c071() string {
-	return i18n.Say(func(l string) string { return In(l).UiAc134aa4c071() })
+	return Catalog.Say("ui_ac134aa4c071", nil)
 }
 
 // UiAc134aa4c071 says "Skip this version"
@@ -16983,7 +17187,7 @@ func (msgs Messages) UiAc134aa4c071() string {
 // UiB1f8107ec816 says "Car"
 // in the language the app shows.
 func UiB1f8107ec816() string {
-	return i18n.Say(func(l string) string { return In(l).UiB1f8107ec816() })
+	return Catalog.Say("ui_b1f8107ec816", nil)
 }
 
 // UiB1f8107ec816 says "Car"
@@ -16995,7 +17199,7 @@ func (msgs Messages) UiB1f8107ec816() string {
 // Ui499743898305 says "Transcription failed:"
 // in the language the app shows.
 func Ui499743898305() string {
-	return i18n.Say(func(l string) string { return In(l).Ui499743898305() })
+	return Catalog.Say("ui_499743898305", nil)
 }
 
 // Ui499743898305 says "Transcription failed:"
@@ -17007,7 +17211,7 @@ func (msgs Messages) Ui499743898305() string {
 // Ui4ac4e8c4436a says "Transcription completed"
 // in the language the app shows.
 func Ui4ac4e8c4436a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4ac4e8c4436a() })
+	return Catalog.Say("ui_4ac4e8c4436a", nil)
 }
 
 // Ui4ac4e8c4436a says "Transcription completed"
@@ -17019,7 +17223,7 @@ func (msgs Messages) Ui4ac4e8c4436a() string {
 // Ui651f27447015 says "Software update"
 // in the language the app shows.
 func Ui651f27447015() string {
-	return i18n.Say(func(l string) string { return In(l).Ui651f27447015() })
+	return Catalog.Say("ui_651f27447015", nil)
 }
 
 // Ui651f27447015 says "Software update"
@@ -17031,7 +17235,7 @@ func (msgs Messages) Ui651f27447015() string {
 // Ui053bec589e46 says "Slightly lighten and sharpen, only affecting the preview"
 // in the language the app shows.
 func Ui053bec589e46() string {
-	return i18n.Say(func(l string) string { return In(l).Ui053bec589e46() })
+	return Catalog.Say("ui_053bec589e46", nil)
 }
 
 // Ui053bec589e46 says "Slightly lighten and sharpen, only affecting the preview"
@@ -17043,7 +17247,7 @@ func (msgs Messages) Ui053bec589e46() string {
 // Ui0a89ad696a76 says "Helper text"
 // in the language the app shows.
 func Ui0a89ad696a76() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0a89ad696a76() })
+	return Catalog.Say("ui_0a89ad696a76", nil)
 }
 
 // Ui0a89ad696a76 says "Helper text"
@@ -17055,7 +17259,7 @@ func (msgs Messages) Ui0a89ad696a76() string {
 // Ui2087c777c06f says "Input"
 // in the language the app shows.
 func Ui2087c777c06f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2087c777c06f() })
+	return Catalog.Say("ui_2087c777c06f", nil)
 }
 
 // Ui2087c777c06f says "Input"
@@ -17067,7 +17271,7 @@ func (msgs Messages) Ui2087c777c06f() string {
 // Ui4cff745c5898 says "Enter your answer"
 // in the language the app shows.
 func Ui4cff745c5898() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4cff745c5898() })
+	return Catalog.Say("ui_4cff745c5898", nil)
 }
 
 // Ui4cff745c5898 says "Enter your answer"
@@ -17079,7 +17283,7 @@ func (msgs Messages) Ui4cff745c5898() string {
 // UiD35b1a720b16 says "Enter a number or select a common value"
 // in the language the app shows.
 func UiD35b1a720b16() string {
-	return i18n.Say(func(l string) string { return In(l).UiD35b1a720b16() })
+	return Catalog.Say("ui_d35b1a720b16", nil)
 }
 
 // UiD35b1a720b16 says "Enter a number or select a common value"
@@ -17091,7 +17295,7 @@ func (msgs Messages) UiD35b1a720b16() string {
 // UiDb0245f9f1cf says "Enter the file name and press Enter to search. Clear and press Enter to restore."
 // in the language the app shows.
 func UiDb0245f9f1cf() string {
-	return i18n.Say(func(l string) string { return In(l).UiDb0245f9f1cf() })
+	return Catalog.Say("ui_db0245f9f1cf", nil)
 }
 
 // UiDb0245f9f1cf says "Enter the file name and press Enter to search. Clear and press Enter to restore."
@@ -17103,7 +17307,7 @@ func (msgs Messages) UiDb0245f9f1cf() string {
 // Ui0efc7d43cfba says "Enter the file name and press Enter to search; clear and press Enter to restore the directory tree"
 // in the language the app shows.
 func Ui0efc7d43cfba() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0efc7d43cfba() })
+	return Catalog.Say("ui_0efc7d43cfba", nil)
 }
 
 // Ui0efc7d43cfba says "Enter the file name and press Enter to search; clear and press Enter to restore the directory tree"
@@ -17115,7 +17319,7 @@ func (msgs Messages) Ui0efc7d43cfba() string {
 // Ui2808943c29f3 says "Input message, Enter send, Ctrl+Enter line feed, Esc interrupt, / select command, @ reference file"
 // in the language the app shows.
 func Ui2808943c29f3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2808943c29f3() })
+	return Catalog.Say("ui_2808943c29f3", nil)
 }
 
 // Ui2808943c29f3 says "Input message, Enter send, Ctrl+Enter line feed, Esc interrupt, / select command, @ reference file"
@@ -17127,7 +17331,7 @@ func (msgs Messages) Ui2808943c29f3() string {
 // Ui10ca179a0200 says "Input devices"
 // in the language the app shows.
 func Ui10ca179a0200() string {
-	return i18n.Say(func(l string) string { return In(l).Ui10ca179a0200() })
+	return Catalog.Say("ui_10ca179a0200", nil)
 }
 
 // Ui10ca179a0200 says "Input devices"
@@ -17139,7 +17343,7 @@ func (msgs Messages) Ui10ca179a0200() string {
 // UiFb04addb4c26 says "Output"
 // in the language the app shows.
 func UiFb04addb4c26() string {
-	return i18n.Say(func(l string) string { return In(l).UiFb04addb4c26() })
+	return Catalog.Say("ui_fb04addb4c26", nil)
 }
 
 // UiFb04addb4c26 says "Output"
@@ -17151,7 +17355,7 @@ func (msgs Messages) UiFb04addb4c26() string {
 // UiAf79f3361f7d says "Output size"
 // in the language the app shows.
 func UiAf79f3361f7d() string {
-	return i18n.Say(func(l string) string { return In(l).UiAf79f3361f7d() })
+	return Catalog.Say("ui_af79f3361f7d", nil)
 }
 
 // UiAf79f3361f7d says "Output size"
@@ -17163,7 +17367,7 @@ func (msgs Messages) UiAf79f3361f7d() string {
 // Ui61ad6ed68680 says "Output buffering"
 // in the language the app shows.
 func Ui61ad6ed68680() string {
-	return i18n.Say(func(l string) string { return In(l).Ui61ad6ed68680() })
+	return Catalog.Say("ui_61ad6ed68680", nil)
 }
 
 // Ui61ad6ed68680 says "Output buffering"
@@ -17175,7 +17379,7 @@ func (msgs Messages) Ui61ad6ed68680() string {
 // Ui2337b7e0ab7e says "Run %[1]d times"
 // in the language the app shows.
 func Ui2337b7e0ab7e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2337b7e0ab7e() })
+	return Catalog.Say("ui_2337b7e0ab7e", nil)
 }
 
 // Ui2337b7e0ab7e says "Run %[1]d times"
@@ -17187,7 +17391,7 @@ func (msgs Messages) Ui2337b7e0ab7e() string {
 // Ui1f0eb99b7ed0 says "Running"
 // in the language the app shows.
 func Ui1f0eb99b7ed0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1f0eb99b7ed0() })
+	return Catalog.Say("ui_1f0eb99b7ed0", nil)
 }
 
 // Ui1f0eb99b7ed0 says "Running"
@@ -17199,7 +17403,7 @@ func (msgs Messages) Ui1f0eb99b7ed0() string {
 // Ui32584e6fc82f says "Running\n"
 // in the language the app shows.
 func Ui32584e6fc82f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui32584e6fc82f() })
+	return Catalog.Say("ui_32584e6fc82f", nil)
 }
 
 // Ui32584e6fc82f says "Running\n"
@@ -17211,7 +17415,7 @@ func (msgs Messages) Ui32584e6fc82f() string {
 // Ui2c193383eca9 says "Running %[1]d"
 // in the language the app shows.
 func Ui2c193383eca9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2c193383eca9() })
+	return Catalog.Say("ui_2c193383eca9", nil)
 }
 
 // Ui2c193383eca9 says "Running %[1]d"
@@ -17223,7 +17427,7 @@ func (msgs Messages) Ui2c193383eca9() string {
 // Ui311d93ba7765 says "Running %[1]d / %[2]d"
 // in the language the app shows.
 func Ui311d93ba7765() string {
-	return i18n.Say(func(l string) string { return In(l).Ui311d93ba7765() })
+	return Catalog.Say("ui_311d93ba7765", nil)
 }
 
 // Ui311d93ba7765 says "Running %[1]d / %[2]d"
@@ -17235,7 +17439,7 @@ func (msgs Messages) Ui311d93ba7765() string {
 // Ui52ec77f6ec1a says "Running %[1]d · The task will be saved persistently and will continue to run after restarting Ally"
 // in the language the app shows.
 func Ui52ec77f6ec1a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui52ec77f6ec1a() })
+	return Catalog.Say("ui_52ec77f6ec1a", nil)
 }
 
 // Ui52ec77f6ec1a says "Running %[1]d · The task will be saved persistently and will continue to run after restarting Ally"
@@ -17247,7 +17451,7 @@ func (msgs Messages) Ui52ec77f6ec1a() string {
 // UiE1b8d2750ab2 says "Lock during operation: the switch will not take effect until the end of this round"
 // in the language the app shows.
 func UiE1b8d2750ab2() string {
-	return i18n.Say(func(l string) string { return In(l).UiE1b8d2750ab2() })
+	return Catalog.Say("ui_e1b8d2750ab2", nil)
 }
 
 // UiE1b8d2750ab2 says "Lock during operation: the switch will not take effect until the end of this round"
@@ -17259,7 +17463,7 @@ func (msgs Messages) UiE1b8d2750ab2() string {
 // Ui7e53786684a1 says "Failed to run"
 // in the language the app shows.
 func Ui7e53786684a1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7e53786684a1() })
+	return Catalog.Say("ui_7e53786684a1", nil)
 }
 
 // Ui7e53786684a1 says "Failed to run"
@@ -17271,7 +17475,7 @@ func (msgs Messages) Ui7e53786684a1() string {
 // UiBcac7966dcbd says "Operating environment and request identification"
 // in the language the app shows.
 func UiBcac7966dcbd() string {
-	return i18n.Say(func(l string) string { return In(l).UiBcac7966dcbd() })
+	return Catalog.Say("ui_bcac7966dcbd", nil)
 }
 
 // UiBcac7966dcbd says "Operating environment and request identification"
@@ -17283,7 +17487,7 @@ func (msgs Messages) UiBcac7966dcbd() string {
 // UiAb69e308c093 says "There is no data in the past 30 days."
 // in the language the app shows.
 func UiAb69e308c093() string {
-	return i18n.Say(func(l string) string { return In(l).UiAb69e308c093() })
+	return Catalog.Say("ui_ab69e308c093", nil)
 }
 
 // UiAb69e308c093 says "There is no data in the past 30 days."
@@ -17295,7 +17499,7 @@ func (msgs Messages) UiAb69e308c093() string {
 // Ui1ba3f5a4c2f3 says "Usage in the past 30 days"
 // in the language the app shows.
 func Ui1ba3f5a4c2f3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1ba3f5a4c2f3() })
+	return Catalog.Say("ui_1ba3f5a4c2f3", nil)
 }
 
 // Ui1ba3f5a4c2f3 says "Usage in the past 30 days"
@@ -17307,7 +17511,7 @@ func (msgs Messages) Ui1ba3f5a4c2f3() string {
 // Ui423bc5ae784b says "Last 7 days"
 // in the language the app shows.
 func Ui423bc5ae784b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui423bc5ae784b() })
+	return Catalog.Say("ui_423bc5ae784b", nil)
 }
 
 // Ui423bc5ae784b says "Last 7 days"
@@ -17319,7 +17523,7 @@ func (msgs Messages) Ui423bc5ae784b() string {
 // Ui66ec9b91a384 says "Usage chart in the past 30 days"
 // in the language the app shows.
 func Ui66ec9b91a384() string {
-	return i18n.Say(func(l string) string { return In(l).Ui66ec9b91a384() })
+	return Catalog.Say("ui_66ec9b91a384", nil)
 }
 
 // Ui66ec9b91a384 says "Usage chart in the past 30 days"
@@ -17331,7 +17535,7 @@ func (msgs Messages) Ui66ec9b91a384() string {
 // Ui5333a0515f10 says "Return to plug-in management and re-enable it."
 // in the language the app shows.
 func Ui5333a0515f10() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5333a0515f10() })
+	return Catalog.Say("ui_5333a0515f10", nil)
 }
 
 // Ui5333a0515f10 says "Return to plug-in management and re-enable it."
@@ -17343,7 +17547,7 @@ func (msgs Messages) Ui5333a0515f10() string {
 // Ui2672678247ee says "There are %[1]d tasks that have ended, please check the conversation or task page."
 // in the language the app shows.
 func Ui2672678247ee() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2672678247ee() })
+	return Catalog.Say("ui_2672678247ee", nil)
 }
 
 // Ui2672678247ee says "There are %[1]d tasks that have ended, please check the conversation or task page."
@@ -17355,7 +17559,7 @@ func (msgs Messages) Ui2672678247ee() string {
 // Ui6c5e17bc9823 says "No sessions yet"
 // in the language the app shows.
 func Ui6c5e17bc9823() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6c5e17bc9823() })
+	return Catalog.Say("ui_6c5e17bc9823", nil)
 }
 
 // Ui6c5e17bc9823 says "No sessions yet"
@@ -17367,7 +17571,7 @@ func (msgs Messages) Ui6c5e17bc9823() string {
 // Ui6c5cb60e9248 says "There is no server for this group yet"
 // in the language the app shows.
 func Ui6c5cb60e9248() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6c5cb60e9248() })
+	return Catalog.Say("ui_6c5cb60e9248", nil)
 }
 
 // Ui6c5cb60e9248 says "There is no server for this group yet"
@@ -17379,7 +17583,7 @@ func (msgs Messages) Ui6c5cb60e9248() string {
 // Ui237c05a56cee says "How do you want the model to do this skill? Write the main text (Markdown)."
 // in the language the app shows.
 func Ui237c05a56cee() string {
-	return i18n.Say(func(l string) string { return In(l).Ui237c05a56cee() })
+	return Catalog.Say("ui_237c05a56cee", nil)
 }
 
 // Ui237c05a56cee says "How do you want the model to do this skill? Write the main text (Markdown)."
@@ -17391,7 +17595,7 @@ func (msgs Messages) Ui237c05a56cee() string {
 // UiF8b6fcc0dc11 says "This model is no longer in the model configuration, and the thinking intensity has not changed."
 // in the language the app shows.
 func UiF8b6fcc0dc11() string {
-	return i18n.Say(func(l string) string { return In(l).UiF8b6fcc0dc11() })
+	return Catalog.Say("ui_f8b6fcc0dc11", nil)
 }
 
 // UiF8b6fcc0dc11 says "This model is no longer in the model configuration, and the thinking intensity has not changed."
@@ -17403,7 +17607,7 @@ func (msgs Messages) UiF8b6fcc0dc11() string {
 // UiD55e51c1d52d says "This is the dialogue model configuration file. Please switch to the \"Dialogue Model\" category to import."
 // in the language the app shows.
 func UiD55e51c1d52d() string {
-	return i18n.Say(func(l string) string { return In(l).UiD55e51c1d52d() })
+	return Catalog.Say("ui_d55e51c1d52d", nil)
 }
 
 // UiD55e51c1d52d says "This is the dialogue model configuration file. Please switch to the \"Dialogue Model\" category to import."
@@ -17415,7 +17619,7 @@ func (msgs Messages) UiD55e51c1d52d() string {
 // Ui32959e352f68 says "This is a raw image model configuration file. Please switch to the \"Image Model\" category to import."
 // in the language the app shows.
 func Ui32959e352f68() string {
-	return i18n.Say(func(l string) string { return In(l).Ui32959e352f68() })
+	return Catalog.Say("ui_32959e352f68", nil)
 }
 
 // Ui32959e352f68 says "This is a raw image model configuration file. Please switch to the \"Image Model\" category to import."
@@ -17427,7 +17631,7 @@ func (msgs Messages) Ui32959e352f68() string {
 // Ui9951fd809b63 says "Remote transmission"
 // in the language the app shows.
 func Ui9951fd809b63() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9951fd809b63() })
+	return Catalog.Say("ui_9951fd809b63", nil)
 }
 
 // Ui9951fd809b63 says "Remote transmission"
@@ -17439,7 +17643,7 @@ func (msgs Messages) Ui9951fd809b63() string {
 // UiA8957d1f5949 says "Remote creation"
 // in the language the app shows.
 func UiA8957d1f5949() string {
-	return i18n.Say(func(l string) string { return In(l).UiA8957d1f5949() })
+	return Catalog.Say("ui_a8957d1f5949", nil)
 }
 
 // UiA8957d1f5949 says "Remote creation"
@@ -17451,7 +17655,7 @@ func (msgs Messages) UiA8957d1f5949() string {
 // UiB2f769a533de says "Remote deletion"
 // in the language the app shows.
 func UiB2f769a533de() string {
-	return i18n.Say(func(l string) string { return In(l).UiB2f769a533de() })
+	return Catalog.Say("ui_b2f769a533de", nil)
 }
 
 // UiB2f769a533de says "Remote deletion"
@@ -17463,7 +17667,7 @@ func (msgs Messages) UiB2f769a533de() string {
 // Ui2585a8e9cef6 says "Remote command"
 // in the language the app shows.
 func Ui2585a8e9cef6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2585a8e9cef6() })
+	return Catalog.Say("ui_2585a8e9cef6", nil)
 }
 
 // Ui2585a8e9cef6 says "Remote command"
@@ -17475,7 +17679,7 @@ func (msgs Messages) Ui2585a8e9cef6() string {
 // Ui931634dfc980 says "Remote editing"
 // in the language the app shows.
 func Ui931634dfc980() string {
-	return i18n.Say(func(l string) string { return In(l).Ui931634dfc980() })
+	return Catalog.Say("ui_931634dfc980", nil)
 }
 
 // Ui931634dfc980 says "Remote editing"
@@ -17487,7 +17691,7 @@ func (msgs Messages) Ui931634dfc980() string {
 // Ui6f983a7fb5df says "Remote reading"
 // in the language the app shows.
 func Ui6f983a7fb5df() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6f983a7fb5df() })
+	return Catalog.Say("ui_6f983a7fb5df", nil)
 }
 
 // Ui6f983a7fb5df says "Remote reading"
@@ -17499,7 +17703,7 @@ func (msgs Messages) Ui6f983a7fb5df() string {
 // Ui21d364969583 says "Remote SSH writing requires three checks and a pop-up window for confirmation."
 // in the language the app shows.
 func Ui21d364969583() string {
-	return i18n.Say(func(l string) string { return In(l).Ui21d364969583() })
+	return Catalog.Say("ui_21d364969583", nil)
 }
 
 // Ui21d364969583 says "Remote SSH writing requires three checks and a pop-up window for confirmation."
@@ -17511,7 +17715,7 @@ func (msgs Messages) Ui21d364969583() string {
 // UiA4df6ede8dcb says "Remote path"
 // in the language the app shows.
 func UiA4df6ede8dcb() string {
-	return i18n.Say(func(l string) string { return In(l).UiA4df6ede8dcb() })
+	return Catalog.Say("ui_a4df6ede8dcb", nil)
 }
 
 // UiA4df6ede8dcb says "Remote path"
@@ -17523,7 +17727,7 @@ func (msgs Messages) UiA4df6ede8dcb() string {
 // UiA898478be181 says "Connecting"
 // in the language the app shows.
 func UiA898478be181() string {
-	return i18n.Say(func(l string) string { return In(l).UiA898478be181() })
+	return Catalog.Say("ui_a898478be181", nil)
 }
 
 // UiA898478be181 says "Connecting"
@@ -17535,7 +17739,7 @@ func (msgs Messages) UiA898478be181() string {
 // UiE8a19ac97c9f says "The connection parameters have been modified, please retest the Endpoint."
 // in the language the app shows.
 func UiE8a19ac97c9f() string {
-	return i18n.Say(func(l string) string { return In(l).UiE8a19ac97c9f() })
+	return Catalog.Say("ui_e8a19ac97c9f", nil)
 }
 
 // UiE8a19ac97c9f says "The connection parameters have been modified, please retest the Endpoint."
@@ -17547,7 +17751,7 @@ func (msgs Messages) UiE8a19ac97c9f() string {
 // Ui89c4766afc85 says "Connection failed"
 // in the language the app shows.
 func Ui89c4766afc85() string {
-	return i18n.Say(func(l string) string { return In(l).Ui89c4766afc85() })
+	return Catalog.Say("ui_89c4766afc85", nil)
 }
 
 // Ui89c4766afc85 says "Connection failed"
@@ -17559,7 +17763,7 @@ func (msgs Messages) Ui89c4766afc85() string {
 // Ui9a6b8ca1d523 says "Connection failed:"
 // in the language the app shows.
 func Ui9a6b8ca1d523() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9a6b8ca1d523() })
+	return Catalog.Say("ui_9a6b8ca1d523", nil)
 }
 
 // Ui9a6b8ca1d523 says "Connection failed:"
@@ -17571,7 +17775,7 @@ func (msgs Messages) Ui9a6b8ca1d523() string {
 // UiDeepseekBalance says "Balance"
 // in the language the app shows.
 func UiDeepseekBalance() string {
-	return i18n.Say(func(l string) string { return In(l).UiDeepseekBalance() })
+	return Catalog.Say("ui_deepseek_balance", nil)
 }
 
 // UiDeepseekBalance says "Balance"
@@ -17583,7 +17787,7 @@ func (msgs Messages) UiDeepseekBalance() string {
 // UiDeepseekBalanceFailed says "Failed to read the balance:"
 // in the language the app shows.
 func UiDeepseekBalanceFailed() string {
-	return i18n.Say(func(l string) string { return In(l).UiDeepseekBalanceFailed() })
+	return Catalog.Say("ui_deepseek_balance_failed", nil)
 }
 
 // UiDeepseekBalanceFailed says "Failed to read the balance:"
@@ -17595,7 +17799,7 @@ func (msgs Messages) UiDeepseekBalanceFailed() string {
 // Ui4a19cb8a31d7 says "Connection successful"
 // in the language the app shows.
 func Ui4a19cb8a31d7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4a19cb8a31d7() })
+	return Catalog.Say("ui_4a19cb8a31d7", nil)
 }
 
 // Ui4a19cb8a31d7 says "Connection successful"
@@ -17607,7 +17811,7 @@ func (msgs Messages) Ui4a19cb8a31d7() string {
 // UiA4bcbe915c3b says "Connection successful · HTTP %[1]d"
 // in the language the app shows.
 func UiA4bcbe915c3b() string {
-	return i18n.Say(func(l string) string { return In(l).UiA4bcbe915c3b() })
+	return Catalog.Say("ui_a4bcbe915c3b", nil)
 }
 
 // UiA4bcbe915c3b says "Connection successful · HTTP %[1]d"
@@ -17619,7 +17823,7 @@ func (msgs Messages) UiA4bcbe915c3b() string {
 // Ui53c4708f3028 says "After the connection is successful, the tools discovered by the service will be listed here."
 // in the language the app shows.
 func Ui53c4708f3028() string {
-	return i18n.Say(func(l string) string { return In(l).Ui53c4708f3028() })
+	return Catalog.Say("ui_53c4708f3028", nil)
 }
 
 // Ui53c4708f3028 says "After the connection is successful, the tools discovered by the service will be listed here."
@@ -17631,7 +17835,7 @@ func (msgs Messages) Ui53c4708f3028() string {
 // UiAa806239b565 says "Failed %[1]d times in succession"
 // in the language the app shows.
 func UiAa806239b565() string {
-	return i18n.Say(func(l string) string { return In(l).UiAa806239b565() })
+	return Catalog.Say("ui_aa806239b565", nil)
 }
 
 // UiAa806239b565 says "Failed %[1]d times in succession"
@@ -17643,7 +17847,7 @@ func (msgs Messages) UiAa806239b565() string {
 // Ui53d39ee65389 says "Failed to append:"
 // in the language the app shows.
 func Ui53d39ee65389() string {
-	return i18n.Say(func(l string) string { return In(l).Ui53d39ee65389() })
+	return Catalog.Say("ui_53d39ee65389", nil)
 }
 
 // Ui53d39ee65389 says "Failed to append:"
@@ -17655,7 +17859,7 @@ func (msgs Messages) Ui53d39ee65389() string {
 // Ui527b607b192d says "Exit Ally"
 // in the language the app shows.
 func Ui527b607b192d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui527b607b192d() })
+	return Catalog.Say("ui_527b607b192d", nil)
 }
 
 // Ui527b607b192d says "Exit Ally"
@@ -17667,7 +17871,7 @@ func (msgs Messages) Ui527b607b192d() string {
 // UiDfedc9d3b716 says "Exiting will discard these changes."
 // in the language the app shows.
 func UiDfedc9d3b716() string {
-	return i18n.Say(func(l string) string { return In(l).UiDfedc9d3b716() })
+	return Catalog.Say("ui_dfedc9d3b716", nil)
 }
 
 // UiDfedc9d3b716 says "Exiting will discard these changes."
@@ -17679,7 +17883,7 @@ func (msgs Messages) UiDfedc9d3b716() string {
 // UiB0d269c8707c says "Exit the application"
 // in the language the app shows.
 func UiB0d269c8707c() string {
-	return i18n.Say(func(l string) string { return In(l).UiB0d269c8707c() })
+	return Catalog.Say("ui_b0d269c8707c", nil)
 }
 
 // UiB0d269c8707c says "Exit the application"
@@ -17691,7 +17895,7 @@ func (msgs Messages) UiB0d269c8707c() string {
 // Ui0a67f363af79 says "Exit code"
 // in the language the app shows.
 func Ui0a67f363af79() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0a67f363af79() })
+	return Catalog.Say("ui_0a67f363af79", nil)
 }
 
 // Ui0a67f363af79 says "Exit code"
@@ -17703,7 +17907,7 @@ func (msgs Messages) Ui0a67f363af79() string {
 // UiE76774368ccf says "Log out of account"
 // in the language the app shows.
 func UiE76774368ccf() string {
-	return i18n.Say(func(l string) string { return In(l).UiE76774368ccf() })
+	return Catalog.Say("ui_e76774368ccf", nil)
 }
 
 // UiE76774368ccf says "Log out of account"
@@ -17715,7 +17919,7 @@ func (msgs Messages) UiE76774368ccf() string {
 // Ui1c331767f030 says "Select SSH private key"
 // in the language the app shows.
 func Ui1c331767f030() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1c331767f030() })
+	return Catalog.Say("ui_1c331767f030", nil)
 }
 
 // Ui1c331767f030 says "Select SSH private key"
@@ -17727,7 +17931,7 @@ func (msgs Messages) Ui1c331767f030() string {
 // UiE545f9cf0922 says "Select a file to view diff."
 // in the language the app shows.
 func UiE545f9cf0922() string {
-	return i18n.Say(func(l string) string { return In(l).UiE545f9cf0922() })
+	return Catalog.Say("ui_e545f9cf0922", nil)
 }
 
 // UiE545f9cf0922 says "Select a file to view diff."
@@ -17739,7 +17943,7 @@ func (msgs Messages) UiE545f9cf0922() string {
 // Ui59117c420e34 says "Select reference picture"
 // in the language the app shows.
 func Ui59117c420e34() string {
-	return i18n.Say(func(l string) string { return In(l).Ui59117c420e34() })
+	return Catalog.Say("ui_59117c420e34", nil)
 }
 
 // Ui59117c420e34 says "Select reference picture"
@@ -17751,7 +17955,7 @@ func (msgs Messages) Ui59117c420e34() string {
 // Ui9ad12a1ab4f6 says "Select picture"
 // in the language the app shows.
 func Ui9ad12a1ab4f6() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9ad12a1ab4f6() })
+	return Catalog.Say("ui_9ad12a1ab4f6", nil)
 }
 
 // Ui9ad12a1ab4f6 says "Select picture"
@@ -17763,7 +17967,7 @@ func (msgs Messages) Ui9ad12a1ab4f6() string {
 // UiE4fbf188b1b2 says "Choose appearance and accent colors; Qinghe light matches the website."
 // in the language the app shows.
 func UiE4fbf188b1b2() string {
-	return i18n.Say(func(l string) string { return In(l).UiE4fbf188b1b2() })
+	return Catalog.Say("ui_e4fbf188b1b2", nil)
 }
 
 // UiE4fbf188b1b2 says "Choose appearance and accent colors; Qinghe light matches the website."
@@ -17775,7 +17979,7 @@ func (msgs Messages) UiE4fbf188b1b2() string {
 // UiD968e59859b1 says "Select or create a workspace to start a conversation"
 // in the language the app shows.
 func UiD968e59859b1() string {
-	return i18n.Say(func(l string) string { return In(l).UiD968e59859b1() })
+	return Catalog.Say("ui_d968e59859b1", nil)
 }
 
 // UiD968e59859b1 says "Select or create a workspace to start a conversation"
@@ -17787,7 +17991,7 @@ func (msgs Messages) UiD968e59859b1() string {
 // UiEc358abc5ab1 says "Select or enter"
 // in the language the app shows.
 func UiEc358abc5ab1() string {
-	return i18n.Say(func(l string) string { return In(l).UiEc358abc5ab1() })
+	return Catalog.Say("ui_ec358abc5ab1", nil)
 }
 
 // UiEc358abc5ab1 says "Select or enter"
@@ -17799,7 +18003,7 @@ func (msgs Messages) UiEc358abc5ab1() string {
 // Ui5ce62246f9f3 says "Select or enter a group"
 // in the language the app shows.
 func Ui5ce62246f9f3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5ce62246f9f3() })
+	return Catalog.Say("ui_5ce62246f9f3", nil)
 }
 
 // Ui5ce62246f9f3 says "Select or enter a group"
@@ -17811,7 +18015,7 @@ func (msgs Messages) Ui5ce62246f9f3() string {
 // Ui713dcca24b35 says "Select the plug-in zip package"
 // in the language the app shows.
 func Ui713dcca24b35() string {
-	return i18n.Say(func(l string) string { return In(l).Ui713dcca24b35() })
+	return Catalog.Say("ui_713dcca24b35", nil)
 }
 
 // Ui713dcca24b35 says "Select the plug-in zip package"
@@ -17823,7 +18027,7 @@ func (msgs Messages) Ui713dcca24b35() string {
 // UiB6ec26643d63 says "Select plugin package (.zip)"
 // in the language the app shows.
 func UiB6ec26643d63() string {
-	return i18n.Say(func(l string) string { return In(l).UiB6ec26643d63() })
+	return Catalog.Say("ui_b6ec26643d63", nil)
 }
 
 // UiB6ec26643d63 says "Select plugin package (.zip)"
@@ -17835,7 +18039,7 @@ func (msgs Messages) UiB6ec26643d63() string {
 // Ui822fb37dba29 says "Select file"
 // in the language the app shows.
 func Ui822fb37dba29() string {
-	return i18n.Say(func(l string) string { return In(l).Ui822fb37dba29() })
+	return Catalog.Say("ui_822fb37dba29", nil)
 }
 
 // Ui822fb37dba29 says "Select file"
@@ -17847,7 +18051,7 @@ func (msgs Messages) Ui822fb37dba29() string {
 // Ui1afed6a81a25 says "Select model"
 // in the language the app shows.
 func Ui1afed6a81a25() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1afed6a81a25() })
+	return Catalog.Say("ui_1afed6a81a25", nil)
 }
 
 // Ui1afed6a81a25 says "Select model"
@@ -17859,7 +18063,7 @@ func (msgs Messages) Ui1afed6a81a25() string {
 // Ui4955d9557768 says "Select welcome page image"
 // in the language the app shows.
 func Ui4955d9557768() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4955d9557768() })
+	return Catalog.Say("ui_4955d9557768", nil)
 }
 
 // Ui4955d9557768 says "Select welcome page image"
@@ -17871,7 +18075,7 @@ func (msgs Messages) Ui4955d9557768() string {
 // Ui857efe829a2f says "Choose dark, light, or automatically switch according to local time."
 // in the language the app shows.
 func Ui857efe829a2f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui857efe829a2f() })
+	return Catalog.Say("ui_857efe829a2f", nil)
 }
 
 // Ui857efe829a2f says "Choose dark, light, or automatically switch according to local time."
@@ -17883,7 +18087,7 @@ func (msgs Messages) Ui857efe829a2f() string {
 // UiE5fe24ca742f says "Select directory"
 // in the language the app shows.
 func UiE5fe24ca742f() string {
-	return i18n.Say(func(l string) string { return In(l).UiE5fe24ca742f() })
+	return Catalog.Say("ui_e5fe24ca742f", nil)
 }
 
 // UiE5fe24ca742f says "Select directory"
@@ -17895,7 +18099,7 @@ func (msgs Messages) UiE5fe24ca742f() string {
 // Ui1a250edaa622 says "Select background image"
 // in the language the app shows.
 func Ui1a250edaa622() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1a250edaa622() })
+	return Catalog.Say("ui_1a250edaa622", nil)
 }
 
 // Ui1a250edaa622 says "Select background image"
@@ -17907,7 +18111,7 @@ func (msgs Messages) Ui1a250edaa622() string {
 // Ui7a20a6ecc51d says "Select the transcription model and microphone, press and hold the shortcut key to speak, release it and fill in the i…"
 // in the language the app shows.
 func Ui7a20a6ecc51d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7a20a6ecc51d() })
+	return Catalog.Say("ui_7a20a6ecc51d", nil)
 }
 
 // Ui7a20a6ecc51d says "Select the transcription model and microphone, press and hold the shortcut key to speak, release it and fill in the i…"
@@ -17919,7 +18123,7 @@ func (msgs Messages) Ui7a20a6ecc51d() string {
 // Ui835b700e028c says "General"
 // in the language the app shows.
 func Ui835b700e028c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui835b700e028c() })
+	return Catalog.Say("ui_835b700e028c", nil)
 }
 
 // Ui835b700e028c says "General"
@@ -17931,7 +18135,7 @@ func (msgs Messages) Ui835b700e028c() string {
 // Ui332486c8f0d3 says "The deployment type must be local or api"
 // in the language the app shows.
 func Ui332486c8f0d3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui332486c8f0d3() })
+	return Catalog.Say("ui_332486c8f0d3", nil)
 }
 
 // Ui332486c8f0d3 says "The deployment type must be local or api"
@@ -17943,7 +18147,7 @@ func (msgs Messages) Ui332486c8f0d3() string {
 // Ui4948c3915bca says "The configuration is being saved, please update later."
 // in the language the app shows.
 func Ui4948c3915bca() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4948c3915bca() })
+	return Catalog.Say("ui_4948c3915bca", nil)
 }
 
 // Ui4948c3915bca says "The configuration is being saved, please update later."
@@ -17955,7 +18159,7 @@ func (msgs Messages) Ui4948c3915bca() string {
 // Ui2ae75e168123 says "Colors"
 // in the language the app shows.
 func Ui2ae75e168123() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2ae75e168123() })
+	return Catalog.Say("ui_2ae75e168123", nil)
 }
 
 // Ui2ae75e168123 says "Colors"
@@ -17967,7 +18171,7 @@ func (msgs Messages) Ui2ae75e168123() string {
 // Ui0d0cbac2eee5 says "Rename"
 // in the language the app shows.
 func Ui0d0cbac2eee5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0d0cbac2eee5() })
+	return Catalog.Say("ui_0d0cbac2eee5", nil)
 }
 
 // Ui0d0cbac2eee5 says "Rename"
@@ -17979,7 +18183,7 @@ func (msgs Messages) Ui0d0cbac2eee5() string {
 // Ui7bdd5ce1e298 says "Reload"
 // in the language the app shows.
 func Ui7bdd5ce1e298() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7bdd5ce1e298() })
+	return Catalog.Say("ui_7bdd5ce1e298", nil)
 }
 
 // Ui7bdd5ce1e298 says "Reload"
@@ -17991,7 +18195,7 @@ func (msgs Messages) Ui7bdd5ce1e298() string {
 // Ui4a2c818bac8b says "Regenerate Token"
 // in the language the app shows.
 func Ui4a2c818bac8b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4a2c818bac8b() })
+	return Catalog.Say("ui_4a2c818bac8b", nil)
 }
 
 // Ui4a2c818bac8b says "Regenerate Token"
@@ -18003,7 +18207,7 @@ func (msgs Messages) Ui4a2c818bac8b() string {
 // Ui957244cdb9f2 says "Log in again"
 // in the language the app shows.
 func Ui957244cdb9f2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui957244cdb9f2() })
+	return Catalog.Say("ui_957244cdb9f2", nil)
 }
 
 // Ui957244cdb9f2 says "Log in again"
@@ -18015,7 +18219,7 @@ func (msgs Messages) Ui957244cdb9f2() string {
 // UiB8784c8dd563 says "Retry"
 // in the language the app shows.
 func UiB8784c8dd563() string {
-	return i18n.Say(func(l string) string { return In(l).UiB8784c8dd563() })
+	return Catalog.Say("ui_b8784c8dd563", nil)
 }
 
 // UiB8784c8dd563 says "Retry"
@@ -18027,7 +18231,7 @@ func (msgs Messages) UiB8784c8dd563() string {
 // Ui8b8939282d7a says "Retrying %[1]d/%[2]d: %[3]s"
 // in the language the app shows.
 func Ui8b8939282d7a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8b8939282d7a() })
+	return Catalog.Say("ui_8b8939282d7a", nil)
 }
 
 // Ui8b8939282d7a says "Retrying %[1]d/%[2]d: %[3]s"
@@ -18039,7 +18243,7 @@ func (msgs Messages) Ui8b8939282d7a() string {
 // Ui0b484155ac5a says "Retry preview"
 // in the language the app shows.
 func Ui0b484155ac5a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0b484155ac5a() })
+	return Catalog.Say("ui_0b484155ac5a", nil)
 }
 
 // Ui0b484155ac5a says "Retry preview"
@@ -18051,7 +18255,7 @@ func (msgs Messages) Ui0b484155ac5a() string {
 // UiC4107ce95666 says "Authentication Header or value is invalid"
 // in the language the app shows.
 func UiC4107ce95666() string {
-	return i18n.Say(func(l string) string { return In(l).UiC4107ce95666() })
+	return Catalog.Say("ui_c4107ce95666", nil)
 }
 
 // UiC4107ce95666 says "Authentication Header or value is invalid"
@@ -18063,7 +18267,7 @@ func (msgs Messages) UiC4107ce95666() string {
 // UiC1459ec864d5 says "Link target"
 // in the language the app shows.
 func UiC1459ec864d5() string {
-	return i18n.Say(func(l string) string { return In(l).UiC1459ec864d5() })
+	return Catalog.Say("ui_c1459ec864d5", nil)
 }
 
 // UiC1459ec864d5 says "Link target"
@@ -18075,7 +18279,7 @@ func (msgs Messages) UiC1459ec864d5() string {
 // Ui6fcd5ede0e5f says "Talking in leisure time"
 // in the language the app shows.
 func Ui6fcd5ede0e5f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6fcd5ede0e5f() })
+	return Catalog.Say("ui_6fcd5ede0e5f", nil)
 }
 
 // Ui6fcd5ede0e5f says "Talking in leisure time"
@@ -18087,7 +18291,7 @@ func (msgs Messages) Ui6fcd5ede0e5f() string {
 // Ui3432881850ac says "Reading font size"
 // in the language the app shows.
 func Ui3432881850ac() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3432881850ac() })
+	return Catalog.Say("ui_3432881850ac", nil)
 }
 
 // Ui3432881850ac says "Reading font size"
@@ -18099,7 +18303,7 @@ func (msgs Messages) Ui3432881850ac() string {
 // Ui5a61a426999a says "Hinder"
 // in the language the app shows.
 func Ui5a61a426999a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5a61a426999a() })
+	return Catalog.Say("ui_5a61a426999a", nil)
 }
 
 // Ui5a61a426999a says "Hinder"
@@ -18111,7 +18315,7 @@ func (msgs Messages) Ui5a61a426999a() string {
 // UiD747d6f5125b says "Alibaba Cloud Bailian"
 // in the language the app shows.
 func UiD747d6f5125b() string {
-	return i18n.Say(func(l string) string { return In(l).UiD747d6f5125b() })
+	return Catalog.Say("ui_d747d6f5125b", nil)
 }
 
 // UiD747d6f5125b says "Alibaba Cloud Bailian"
@@ -18123,7 +18327,7 @@ func (msgs Messages) UiD747d6f5125b() string {
 // Ui1fdc1d76099c says "The attachment is still being prepared, please drag it in again later."
 // in the language the app shows.
 func Ui1fdc1d76099c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1fdc1d76099c() })
+	return Catalog.Say("ui_1fdc1d76099c", nil)
 }
 
 // Ui1fdc1d76099c says "The attachment is still being prepared, please drag it in again later."
@@ -18135,7 +18339,7 @@ func (msgs Messages) Ui1fdc1d76099c() string {
 // Ui02cb40dadfa7 says "The attachment is still being prepared, please re-paste the picture later."
 // in the language the app shows.
 func Ui02cb40dadfa7() string {
-	return i18n.Say(func(l string) string { return In(l).Ui02cb40dadfa7() })
+	return Catalog.Say("ui_02cb40dadfa7", nil)
 }
 
 // Ui02cb40dadfa7 says "The attachment is still being prepared, please re-paste the picture later."
@@ -18147,7 +18351,7 @@ func (msgs Messages) Ui02cb40dadfa7() string {
 // UiBfa49584f7b6 says "Attachment:"
 // in the language the app shows.
 func UiBfa49584f7b6() string {
-	return i18n.Say(func(l string) string { return In(l).UiBfa49584f7b6() })
+	return Catalog.Say("ui_bfa49584f7b6", nil)
 }
 
 // UiBfa49584f7b6 says "Attachment:"
@@ -18159,7 +18363,7 @@ func (msgs Messages) UiBfa49584f7b6() string {
 // Ui54f010ca212d says "Additional workspace menu"
 // in the language the app shows.
 func Ui54f010ca212d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui54f010ca212d() })
+	return Catalog.Say("ui_54f010ca212d", nil)
 }
 
 // Ui54f010ca212d says "Additional workspace menu"
@@ -18171,7 +18375,7 @@ func (msgs Messages) Ui54f010ca212d() string {
 // Ui58685c87c446 says "Additional directories"
 // in the language the app shows.
 func Ui58685c87c446() string {
-	return i18n.Say(func(l string) string { return In(l).Ui58685c87c446() })
+	return Catalog.Say("ui_58685c87c446", nil)
 }
 
 // Ui58685c87c446 says "Additional directories"
@@ -18183,7 +18387,7 @@ func (msgs Messages) Ui58685c87c446() string {
 // Ui77638867690d says "Additional directories (%[1]d): Allow writing to other workspaces after adding."
 // in the language the app shows.
 func Ui77638867690d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui77638867690d() })
+	return Catalog.Say("ui_77638867690d", nil)
 }
 
 // Ui77638867690d says "Additional directories (%[1]d): Allow writing to other workspaces after adding."
@@ -18195,7 +18399,7 @@ func (msgs Messages) Ui77638867690d() string {
 // UiC458de1c63c8 says "Additional directory: Session-level additional workspace, which allows writing to other workspaces after being added."
 // in the language the app shows.
 func UiC458de1c63c8() string {
-	return i18n.Say(func(l string) string { return In(l).UiC458de1c63c8() })
+	return Catalog.Say("ui_c458de1c63c8", nil)
 }
 
 // UiC458de1c63c8 says "Additional directory: Session-level additional workspace, which allows writing to other workspaces after being added."
@@ -18207,7 +18411,7 @@ func (msgs Messages) UiC458de1c63c8() string {
 // UiC53010f8fa09 says "Built-in with Ally"
 // in the language the app shows.
 func UiC53010f8fa09() string {
-	return i18n.Say(func(l string) string { return In(l).UiC53010f8fa09() })
+	return Catalog.Say("ui_c53010f8fa09", nil)
 }
 
 // UiC53010f8fa09 says "Built-in with Ally"
@@ -18219,7 +18423,7 @@ func (msgs Messages) UiC53010f8fa09() string {
 // Ui59d24c416565 says "Shuffle"
 // in the language the app shows.
 func Ui59d24c416565() string {
-	return i18n.Say(func(l string) string { return In(l).Ui59d24c416565() })
+	return Catalog.Say("ui_59d24c416565", nil)
 }
 
 // Ui59d24c416565 says "Shuffle"
@@ -18231,7 +18435,7 @@ func (msgs Messages) Ui59d24c416565() string {
 // Ui26766f309528 says "Sent with every API request for this model, can override Authorization / User-Agent; transport layer headers are igno…"
 // in the language the app shows.
 func Ui26766f309528() string {
-	return i18n.Say(func(l string) string { return In(l).Ui26766f309528() })
+	return Catalog.Say("ui_26766f309528", nil)
 }
 
 // Ui26766f309528 says "Sent with every API request for this model, can override Authorization / User-Agent; transport layer headers are igno…"
@@ -18243,7 +18447,7 @@ func (msgs Messages) Ui26766f309528() string {
 // UiAa082c3fa1a4 says "Hide "
 // in the language the app shows.
 func UiAa082c3fa1a4() string {
-	return i18n.Say(func(l string) string { return In(l).UiAa082c3fa1a4() })
+	return Catalog.Say("ui_aa082c3fa1a4", nil)
 }
 
 // UiAa082c3fa1a4 says "Hide "
@@ -18255,7 +18459,7 @@ func (msgs Messages) UiAa082c3fa1a4() string {
 // Ui182c237c42ac says "Hide to system tray"
 // in the language the app shows.
 func Ui182c237c42ac() string {
-	return i18n.Say(func(l string) string { return In(l).Ui182c237c42ac() })
+	return Catalog.Say("ui_182c237c42ac", nil)
 }
 
 // Ui182c237c42ac says "Hide to system tray"
@@ -18267,7 +18471,7 @@ func (msgs Messages) Ui182c237c42ac() string {
 // Ui12f3c1bb5629 says "After hiding, the left menu will no longer display this entry; Agent and settings will always be retained."
 // in the language the app shows.
 func Ui12f3c1bb5629() string {
-	return i18n.Say(func(l string) string { return In(l).Ui12f3c1bb5629() })
+	return Catalog.Say("ui_12f3c1bb5629", nil)
 }
 
 // Ui12f3c1bb5629 says "After hiding, the left menu will no longer display this entry; Agent and settings will always be retained."
@@ -18279,7 +18483,7 @@ func (msgs Messages) Ui12f3c1bb5629() string {
 // UiC5ea2e8a9f07 says "Qinghe"
 // in the language the app shows.
 func UiC5ea2e8a9f07() string {
-	return i18n.Say(func(l string) string { return In(l).UiC5ea2e8a9f07() })
+	return Catalog.Say("ui_c5ea2e8a9f07", nil)
 }
 
 // UiC5ea2e8a9f07 says "Qinghe"
@@ -18291,7 +18495,7 @@ func (msgs Messages) UiC5ea2e8a9f07() string {
 // UiPaletteTeal says "Celadon"
 // in the language the app shows.
 func UiPaletteTeal() string {
-	return i18n.Say(func(l string) string { return In(l).UiPaletteTeal() })
+	return Catalog.Say("ui_palette_teal", nil)
 }
 
 // UiPaletteTeal says "Celadon"
@@ -18303,7 +18507,7 @@ func (msgs Messages) UiPaletteTeal() string {
 // UiPaletteRose says "Rose"
 // in the language the app shows.
 func UiPaletteRose() string {
-	return i18n.Say(func(l string) string { return In(l).UiPaletteRose() })
+	return Catalog.Say("ui_palette_rose", nil)
 }
 
 // UiPaletteRose says "Rose"
@@ -18315,7 +18519,7 @@ func (msgs Messages) UiPaletteRose() string {
 // UiPaletteIndigo says "Indigo"
 // in the language the app shows.
 func UiPaletteIndigo() string {
-	return i18n.Say(func(l string) string { return In(l).UiPaletteIndigo() })
+	return Catalog.Say("ui_palette_indigo", nil)
 }
 
 // UiPaletteIndigo says "Indigo"
@@ -18327,7 +18531,7 @@ func (msgs Messages) UiPaletteIndigo() string {
 // UiPaletteChoose says "Choose a color palette."
 // in the language the app shows.
 func UiPaletteChoose() string {
-	return i18n.Say(func(l string) string { return In(l).UiPaletteChoose() })
+	return Catalog.Say("ui_palette_choose", nil)
 }
 
 // UiPaletteChoose says "Choose a color palette."
@@ -18339,7 +18543,7 @@ func (msgs Messages) UiPaletteChoose() string {
 // UiPaletteNative says "Native"
 // in the language the app shows.
 func UiPaletteNative() string {
-	return i18n.Say(func(l string) string { return In(l).UiPaletteNative() })
+	return Catalog.Say("ui_palette_native", nil)
 }
 
 // UiPaletteNative says "Native"
@@ -18351,7 +18555,7 @@ func (msgs Messages) UiPaletteNative() string {
 // UiPaletteKhaki says "Warm Khaki"
 // in the language the app shows.
 func UiPaletteKhaki() string {
-	return i18n.Say(func(l string) string { return In(l).UiPaletteKhaki() })
+	return Catalog.Say("ui_palette_khaki", nil)
 }
 
 // UiPaletteKhaki says "Warm Khaki"
@@ -18363,7 +18567,7 @@ func (msgs Messages) UiPaletteKhaki() string {
 // Ui2e007fe83346 says "Native uses a neutral accent on the same base colors as other accents; Qinghe light keeps its own palette."
 // in the language the app shows.
 func Ui2e007fe83346() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2e007fe83346() })
+	return Catalog.Say("ui_2e007fe83346", nil)
 }
 
 // Ui2e007fe83346 says "Native uses a neutral accent on the same base colors as other accents; Qinghe light keeps its own palette."
@@ -18375,7 +18579,7 @@ func (msgs Messages) Ui2e007fe83346() string {
 // Ui1491279e6bbb says "Non-real-time"
 // in the language the app shows.
 func Ui1491279e6bbb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1491279e6bbb() })
+	return Catalog.Say("ui_1491279e6bbb", nil)
 }
 
 // Ui1491279e6bbb says "Non-real-time"
@@ -18387,7 +18591,7 @@ func (msgs Messages) Ui1491279e6bbb() string {
 // Ui7ef85f88be36 says "The audio file field name cannot be empty"
 // in the language the app shows.
 func Ui7ef85f88be36() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7ef85f88be36() })
+	return Catalog.Say("ui_7ef85f88be36", nil)
 }
 
 // Ui7ef85f88be36 says "The audio file field name cannot be empty"
@@ -18399,7 +18603,7 @@ func (msgs Messages) Ui7ef85f88be36() string {
 // UiE75737c1ab90 says "Page does not exist"
 // in the language the app shows.
 func UiE75737c1ab90() string {
-	return i18n.Say(func(l string) string { return In(l).UiE75737c1ab90() })
+	return Catalog.Say("ui_e75737c1ab90", nil)
 }
 
 // UiE75737c1ab90 says "Page does not exist"
@@ -18411,7 +18615,7 @@ func (msgs Messages) UiE75737c1ab90() string {
 // Ui95ccd632f494 says "Page health check unresponsive"
 // in the language the app shows.
 func Ui95ccd632f494() string {
-	return i18n.Say(func(l string) string { return In(l).Ui95ccd632f494() })
+	return Catalog.Say("ui_95ccd632f494", nil)
 }
 
 // Ui95ccd632f494 says "Page health check unresponsive"
@@ -18423,7 +18627,7 @@ func (msgs Messages) Ui95ccd632f494() string {
 // Ui27ad1faab1cd says "Page loading failed:"
 // in the language the app shows.
 func Ui27ad1faab1cd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui27ad1faab1cd() })
+	return Catalog.Say("ui_27ad1faab1cd", nil)
 }
 
 // Ui27ad1faab1cd says "Page loading failed:"
@@ -18435,7 +18639,7 @@ func (msgs Messages) Ui27ad1faab1cd() string {
 // Ui8a2edc794dc3 says "Page has been destroyed"
 // in the language the app shows.
 func Ui8a2edc794dc3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8a2edc794dc3() })
+	return Catalog.Say("ui_8a2edc794dc3", nil)
 }
 
 // Ui8a2edc794dc3 says "Page has been destroyed"
@@ -18447,7 +18651,7 @@ func (msgs Messages) Ui8a2edc794dc3() string {
 // UiD2a49197898a says "Page visible and hidden"
 // in the language the app shows.
 func UiD2a49197898a() string {
-	return i18n.Say(func(l string) string { return In(l).UiD2a49197898a() })
+	return Catalog.Say("ui_d2a49197898a", nil)
 }
 
 // UiD2a49197898a says "Page visible and hidden"
@@ -18459,7 +18663,7 @@ func (msgs Messages) UiD2a49197898a() string {
 // Ui7e2b197c81d1 says "The page process has exited:"
 // in the language the app shows.
 func Ui7e2b197c81d1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7e2b197c81d1() })
+	return Catalog.Say("ui_7e2b197c81d1", nil)
 }
 
 // Ui7e2b197c81d1 says "The page process has exited:"
@@ -18471,7 +18675,7 @@ func (msgs Messages) Ui7e2b197c81d1() string {
 // Ui79f326be4409 says "Projects"
 // in the language the app shows.
 func Ui79f326be4409() string {
-	return i18n.Say(func(l string) string { return In(l).Ui79f326be4409() })
+	return Catalog.Say("ui_79f326be4409", nil)
 }
 
 // Ui79f326be4409 says "Projects"
@@ -18483,7 +18687,7 @@ func (msgs Messages) Ui79f326be4409() string {
 // Ui0cadb49096a3 says "Project homepage"
 // in the language the app shows.
 func Ui0cadb49096a3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0cadb49096a3() })
+	return Catalog.Say("ui_0cadb49096a3", nil)
 }
 
 // Ui0cadb49096a3 says "Project homepage"
@@ -18495,7 +18699,7 @@ func (msgs Messages) Ui0cadb49096a3() string {
 // Ui390f7ad24019 says "Project level"
 // in the language the app shows.
 func Ui390f7ad24019() string {
-	return i18n.Say(func(l string) string { return In(l).Ui390f7ad24019() })
+	return Catalog.Say("ui_390f7ad24019", nil)
 }
 
 // Ui390f7ad24019 says "Project level"
@@ -18507,7 +18711,7 @@ func (msgs Messages) Ui390f7ad24019() string {
 // Ui9cc739c7c20f says "Repeat all"
 // in the language the app shows.
 func Ui9cc739c7c20f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9cc739c7c20f() })
+	return Catalog.Say("ui_9cc739c7c20f", nil)
 }
 
 // Ui9cc739c7c20f says "Repeat all"
@@ -18519,7 +18723,7 @@ func (msgs Messages) Ui9cc739c7c20f() string {
 // Ui13d61fea9f17 says "Preview"
 // in the language the app shows.
 func Ui13d61fea9f17() string {
-	return i18n.Say(func(l string) string { return In(l).Ui13d61fea9f17() })
+	return Catalog.Say("ui_13d61fea9f17", nil)
 }
 
 // Ui13d61fea9f17 says "Preview"
@@ -18531,7 +18735,7 @@ func (msgs Messages) Ui13d61fea9f17() string {
 // Ui327710f1751d says "Preview not available: %[1]w, please try again"
 // in the language the app shows.
 func Ui327710f1751d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui327710f1751d() })
+	return Catalog.Say("ui_327710f1751d", nil)
 }
 
 // Ui327710f1751d says "Preview not available: %[1]w, please try again"
@@ -18543,7 +18747,7 @@ func (msgs Messages) Ui327710f1751d() string {
 // Ui613754106135 says "Preview health check unresponsive"
 // in the language the app shows.
 func Ui613754106135() string {
-	return i18n.Say(func(l string) string { return In(l).Ui613754106135() })
+	return Catalog.Say("ui_613754106135", nil)
 }
 
 // Ui613754106135 says "Preview health check unresponsive"
@@ -18555,7 +18759,7 @@ func (msgs Messages) Ui613754106135() string {
 // Ui3f4261f2021b says "The preview content has been truncated. You can use \"System Open\" to view the complete document."
 // in the language the app shows.
 func Ui3f4261f2021b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3f4261f2021b() })
+	return Catalog.Say("ui_3f4261f2021b", nil)
 }
 
 // Ui3f4261f2021b says "The preview content has been truncated. You can use \"System Open\" to view the complete document."
@@ -18567,7 +18771,7 @@ func (msgs Messages) Ui3f4261f2021b() string {
 // UiC901a7bf7264 says "The preview content exceeds the size limit"
 // in the language the app shows.
 func UiC901a7bf7264() string {
-	return i18n.Say(func(l string) string { return In(l).UiC901a7bf7264() })
+	return Catalog.Say("ui_c901a7bf7264", nil)
 }
 
 // UiC901a7bf7264 says "The preview content exceeds the size limit"
@@ -18579,7 +18783,7 @@ func (msgs Messages) UiC901a7bf7264() string {
 // Ui4e8e1f4c6af8 says "Preview loading failed: %[1]s"
 // in the language the app shows.
 func Ui4e8e1f4c6af8() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4e8e1f4c6af8() })
+	return Catalog.Say("ui_4e8e1f4c6af8", nil)
 }
 
 // Ui4e8e1f4c6af8 says "Preview loading failed: %[1]s"
@@ -18591,7 +18795,7 @@ func (msgs Messages) Ui4e8e1f4c6af8() string {
 // Ui4b50ca0e9585 says "Preview loading timeout, please try again"
 // in the language the app shows.
 func Ui4b50ca0e9585() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4b50ca0e9585() })
+	return Catalog.Say("ui_4b50ca0e9585", nil)
 }
 
 // Ui4b50ca0e9585 says "Preview loading timeout, please try again"
@@ -18603,7 +18807,7 @@ func (msgs Messages) Ui4b50ca0e9585() string {
 // Ui246dda8d973a says "Preview not created WebView"
 // in the language the app shows.
 func Ui246dda8d973a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui246dda8d973a() })
+	return Catalog.Say("ui_246dda8d973a", nil)
 }
 
 // Ui246dda8d973a says "Preview not created WebView"
@@ -18615,7 +18819,7 @@ func (msgs Messages) Ui246dda8d973a() string {
 // Ui1dc6d79ef095 says "Preview type does not support media control"
 // in the language the app shows.
 func Ui1dc6d79ef095() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1dc6d79ef095() })
+	return Catalog.Say("ui_1dc6d79ef095", nil)
 }
 
 // Ui1dc6d79ef095 says "Preview type does not support media control"
@@ -18627,7 +18831,7 @@ func (msgs Messages) Ui1dc6d79ef095() string {
 // Ui2dfda4bdc4b3 says "The preview process has exited: %[1]s, please try again"
 // in the language the app shows.
 func Ui2dfda4bdc4b3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2dfda4bdc4b3() })
+	return Catalog.Say("ui_2dfda4bdc4b3", nil)
 }
 
 // Ui2dfda4bdc4b3 says "The preview process has exited: %[1]s, please try again"
@@ -18639,7 +18843,7 @@ func (msgs Messages) Ui2dfda4bdc4b3() string {
 // UiEdfd70b48403 says "Risk Level"
 // in the language the app shows.
 func UiEdfd70b48403() string {
-	return i18n.Say(func(l string) string { return In(l).UiEdfd70b48403() })
+	return Catalog.Say("ui_edfd70b48403", nil)
 }
 
 // UiEdfd70b48403 says "Risk Level"
@@ -18651,7 +18855,7 @@ func (msgs Messages) UiEdfd70b48403() string {
 // Ui5db5d58bbdef says "Risk Level"
 // in the language the app shows.
 func Ui5db5d58bbdef() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5db5d58bbdef() })
+	return Catalog.Say("ui_5db5d58bbdef", nil)
 }
 
 // Ui5db5d58bbdef says "Risk Level"
@@ -18663,7 +18867,7 @@ func (msgs Messages) Ui5db5d58bbdef() string {
 // UiEd2071023031 says "The first character must be a letter or number. Only letters, numbers, dots, dashes and underscores are allowed. It c…"
 // in the language the app shows.
 func UiEd2071023031() string {
-	return i18n.Say(func(l string) string { return In(l).UiEd2071023031() })
+	return Catalog.Say("ui_ed2071023031", nil)
 }
 
 // UiEd2071023031 says "The first character must be a letter or number. Only letters, numbers, dots, dashes and underscores are allowed. It c…"
@@ -18675,7 +18879,7 @@ func (msgs Messages) UiEd2071023031() string {
 // UiA25ee73c98d1 says "Horse"
 // in the language the app shows.
 func UiA25ee73c98d1() string {
-	return i18n.Say(func(l string) string { return In(l).UiA25ee73c98d1() })
+	return Catalog.Say("ui_a25ee73c98d1", nil)
 }
 
 // UiA25ee73c98d1 says "Horse"
@@ -18687,7 +18891,7 @@ func (msgs Messages) UiA25ee73c98d1() string {
 // UiB1c27820fec2 says "High"
 // in the language the app shows.
 func UiB1c27820fec2() string {
-	return i18n.Say(func(l string) string { return In(l).UiB1c27820fec2() })
+	return Catalog.Say("ui_b1c27820fec2", nil)
 }
 
 // UiB1c27820fec2 says "High"
@@ -18699,7 +18903,7 @@ func (msgs Messages) UiB1c27820fec2() string {
 // Ui968dd036cbb1 says "Height"
 // in the language the app shows.
 func Ui968dd036cbb1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui968dd036cbb1() })
+	return Catalog.Say("ui_968dd036cbb1", nil)
 }
 
 // Ui968dd036cbb1 says "Height"
@@ -18711,7 +18915,7 @@ func (msgs Messages) Ui968dd036cbb1() string {
 // UiD6e61888b078 says "Advanced"
 // in the language the app shows.
 func UiD6e61888b078() string {
-	return i18n.Say(func(l string) string { return In(l).UiD6e61888b078() })
+	return Catalog.Say("ui_d6e61888b078", nil)
 }
 
 // UiD6e61888b078 says "Advanced"
@@ -18723,7 +18927,7 @@ func (msgs Messages) UiD6e61888b078() string {
 // Ui44455611b910 says "Advanced Settings"
 // in the language the app shows.
 func Ui44455611b910() string {
-	return i18n.Say(func(l string) string { return In(l).Ui44455611b910() })
+	return Catalog.Say("ui_44455611b910", nil)
 }
 
 // Ui44455611b910 says "Advanced Settings"
@@ -18735,7 +18939,7 @@ func (msgs Messages) Ui44455611b910() string {
 // Ui96c1f68473fe says "High risk"
 // in the language the app shows.
 func Ui96c1f68473fe() string {
-	return i18n.Say(func(l string) string { return In(l).Ui96c1f68473fe() })
+	return Catalog.Say("ui_96c1f68473fe", nil)
 }
 
 // Ui96c1f68473fe says "High risk"
@@ -18747,7 +18951,7 @@ func (msgs Messages) Ui96c1f68473fe() string {
 // Ui2606077383aa says "Magic ModelScope"
 // in the language the app shows.
 func Ui2606077383aa() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2606077383aa() })
+	return Catalog.Say("ui_2606077383aa", nil)
 }
 
 // Ui2606077383aa says "Magic ModelScope"
@@ -18759,7 +18963,7 @@ func (msgs Messages) Ui2606077383aa() string {
 // Ui2a27633c20c5 says "The microphone returned an invalid audio format"
 // in the language the app shows.
 func Ui2a27633c20c5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2a27633c20c5() })
+	return Catalog.Say("ui_2a27633c20c5", nil)
 }
 
 // Ui2a27633c20c5 says "The microphone returned an invalid audio format"
@@ -18771,7 +18975,7 @@ func (msgs Messages) Ui2a27633c20c5() string {
 // Ui23e9cd176501 says "Microphone audio format is not supported"
 // in the language the app shows.
 func Ui23e9cd176501() string {
-	return i18n.Say(func(l string) string { return In(l).Ui23e9cd176501() })
+	return Catalog.Say("ui_23e9cd176501", nil)
 }
 
 // Ui23e9cd176501 says "Microphone audio format is not supported"
@@ -18783,7 +18987,7 @@ func (msgs Messages) Ui23e9cd176501() string {
 // Ui59650f41f74b says "black"
 // in the language the app shows.
 func Ui59650f41f74b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui59650f41f74b() })
+	return Catalog.Say("ui_59650f41f74b", nil)
 }
 
 // Ui59650f41f74b says "black"
@@ -18795,7 +18999,7 @@ func (msgs Messages) Ui59650f41f74b() string {
 // Ui4456d15772be says "Blackboard · Receive %[1]d / Send %[2]d"
 // in the language the app shows.
 func Ui4456d15772be() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4456d15772be() })
+	return Catalog.Say("ui_4456d15772be", nil)
 }
 
 // Ui4456d15772be says "Blackboard · Receive %[1]d / Send %[2]d"
@@ -18807,7 +19011,7 @@ func (msgs Messages) Ui4456d15772be() string {
 // Ui351bd130dacf says "Default is 80, long tasks can be set to 100; range 20–200. Float the input box to view the counting method, which w…"
 // in the language the app shows.
 func Ui351bd130dacf() string {
-	return i18n.Say(func(l string) string { return In(l).Ui351bd130dacf() })
+	return Catalog.Say("ui_351bd130dacf", nil)
 }
 
 // Ui351bd130dacf says "Default is 80, long tasks can be set to 100; range 20–200. Float the input box to view the counting method, which w…"
@@ -18819,7 +19023,7 @@ func (msgs Messages) Ui351bd130dacf() string {
 // UiB224d33346ee says "Default image model"
 // in the language the app shows.
 func UiB224d33346ee() string {
-	return i18n.Say(func(l string) string { return In(l).UiB224d33346ee() })
+	return Catalog.Say("ui_b224d33346ee", nil)
 }
 
 // UiB224d33346ee says "Default image model"
@@ -18831,7 +19035,7 @@ func (msgs Messages) UiB224d33346ee() string {
 // Ui5ca0d5ce0255 says "Default editing model"
 // in the language the app shows.
 func Ui5ca0d5ce0255() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5ca0d5ce0255() })
+	return Catalog.Say("ui_5ca0d5ce0255", nil)
 }
 
 // Ui5ca0d5ce0255 says "Default editing model"
@@ -18843,7 +19047,7 @@ func (msgs Messages) Ui5ca0d5ce0255() string {
 // Ui7f9b2a77b687 says "(deactivated)"
 // in the language the app shows.
 func Ui7f9b2a77b687() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7f9b2a77b687() })
+	return Catalog.Say("ui_7f9b2a77b687", nil)
 }
 
 // Ui7f9b2a77b687 says "(deactivated)"
@@ -18855,7 +19059,7 @@ func (msgs Messages) Ui7f9b2a77b687() string {
 // UiD70b366403e3 says "(local estimate)"
 // in the language the app shows.
 func UiD70b366403e3() string {
-	return i18n.Say(func(l string) string { return In(l).UiD70b366403e3() })
+	return Catalog.Say("ui_d70b366403e3", nil)
 }
 
 // UiD70b366403e3 says "(local estimate)"
@@ -18867,7 +19071,7 @@ func (msgs Messages) UiD70b366403e3() string {
 // Ui8aec6a70fd07 says "(Results are limited, please narrow the range)"
 // in the language the app shows.
 func Ui8aec6a70fd07() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8aec6a70fd07() })
+	return Catalog.Say("ui_8aec6a70fd07", nil)
 }
 
 // Ui8aec6a70fd07 says "(Results are limited, please narrow the range)"
@@ -18879,7 +19083,7 @@ func (msgs Messages) Ui8aec6a70fd07() string {
 // Ui29fc2a6fc77d says "＋ Add Key"
 // in the language the app shows.
 func Ui29fc2a6fc77d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui29fc2a6fc77d() })
+	return Catalog.Say("ui_29fc2a6fc77d", nil)
 }
 
 // Ui29fc2a6fc77d says "＋ Add Key"
@@ -18891,7 +19095,7 @@ func (msgs Messages) Ui29fc2a6fc77d() string {
 // UiE0de2a791582 says "+ Add workspace"
 // in the language the app shows.
 func UiE0de2a791582() string {
-	return i18n.Say(func(l string) string { return In(l).UiE0de2a791582() })
+	return Catalog.Say("ui_e0de2a791582", nil)
 }
 
 // UiE0de2a791582 says "+ Add workspace"
@@ -18903,7 +19107,7 @@ func (msgs Messages) UiE0de2a791582() string {
 // Ui8cf25907281e says "+ Add directory"
 // in the language the app shows.
 func Ui8cf25907281e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8cf25907281e() })
+	return Catalog.Say("ui_8cf25907281e", nil)
 }
 
 // Ui8cf25907281e says "+ Add directory"
@@ -18915,7 +19119,7 @@ func (msgs Messages) Ui8cf25907281e() string {
 // Ui13755ea2a167 says ", but it is not available:"
 // in the language the app shows.
 func Ui13755ea2a167() string {
-	return i18n.Say(func(l string) string { return In(l).Ui13755ea2a167() })
+	return Catalog.Say("ui_13755ea2a167", nil)
 }
 
 // Ui13755ea2a167 says ", but it is not available:"
@@ -18927,7 +19131,7 @@ func (msgs Messages) Ui13755ea2a167() string {
 // Ui1f8170f97622 says ", failed %[1]d:"
 // in the language the app shows.
 func Ui1f8170f97622() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1f8170f97622() })
+	return Catalog.Say("ui_1f8170f97622", nil)
 }
 
 // Ui1f8170f97622 says ", failed %[1]d:"
@@ -18939,7 +19143,7 @@ func (msgs Messages) Ui1f8170f97622() string {
 // Ui1c21d1fdd424 says ", click automatic update"
 // in the language the app shows.
 func Ui1c21d1fdd424() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1c21d1fdd424() })
+	return Catalog.Say("ui_1c21d1fdd424", nil)
 }
 
 // Ui1c21d1fdd424 says ", click automatic update"
@@ -18951,7 +19155,7 @@ func (msgs Messages) Ui1c21d1fdd424() string {
 // Ui1b49a3558c81 says ", time taken "
 // in the language the app shows.
 func Ui1b49a3558c81() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1b49a3558c81() })
+	return Catalog.Say("ui_1b49a3558c81", nil)
 }
 
 // Ui1b49a3558c81 says ", time taken "
@@ -18963,7 +19167,7 @@ func (msgs Messages) Ui1b49a3558c81() string {
 // Ui723e565f04d3 says "This page is not an image preview"
 // in the language the app shows.
 func Ui723e565f04d3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui723e565f04d3() })
+	return Catalog.Say("ui_723e565f04d3", nil)
 }
 
 // Ui723e565f04d3 says "This page is not an image preview"
@@ -18975,7 +19179,7 @@ func (msgs Messages) Ui723e565f04d3() string {
 // UiB829c7d3b648 says "Image loading timed out"
 // in the language the app shows.
 func UiB829c7d3b648() string {
-	return i18n.Say(func(l string) string { return In(l).UiB829c7d3b648() })
+	return Catalog.Say("ui_b829c7d3b648", nil)
 }
 
 // UiB829c7d3b648 says "Image loading timed out"
@@ -18987,7 +19191,7 @@ func (msgs Messages) UiB829c7d3b648() string {
 // Ui0300fc04c4b9 says "Cannot decode the image"
 // in the language the app shows.
 func Ui0300fc04c4b9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0300fc04c4b9() })
+	return Catalog.Say("ui_0300fc04c4b9", nil)
 }
 
 // Ui0300fc04c4b9 says "Cannot decode the image"
@@ -18999,7 +19203,7 @@ func (msgs Messages) Ui0300fc04c4b9() string {
 // UiE86ea3f280d9 says "Ungrouped"
 // in the language the app shows.
 func UiE86ea3f280d9() string {
-	return i18n.Say(func(l string) string { return In(l).UiE86ea3f280d9() })
+	return Catalog.Say("ui_e86ea3f280d9", nil)
 }
 
 // UiE86ea3f280d9 says "Ungrouped"
@@ -19011,7 +19215,7 @@ func (msgs Messages) UiE86ea3f280d9() string {
 // Ui7454dba95bcb says "Closing the window"
 // in the language the app shows.
 func Ui7454dba95bcb() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7454dba95bcb() })
+	return Catalog.Say("ui_7454dba95bcb", nil)
 }
 
 // Ui7454dba95bcb says "Closing the window"
@@ -19023,7 +19227,7 @@ func (msgs Messages) Ui7454dba95bcb() string {
 // Ui206ebd365104 says "Minimize to the system tray"
 // in the language the app shows.
 func Ui206ebd365104() string {
-	return i18n.Say(func(l string) string { return In(l).Ui206ebd365104() })
+	return Catalog.Say("ui_206ebd365104", nil)
 }
 
 // Ui206ebd365104 says "Minimize to the system tray"
@@ -19035,7 +19239,7 @@ func (msgs Messages) Ui206ebd365104() string {
 // Ui8b8b2bd99229 says "The app keeps running in the background and a left click on the tray icon restores the window; turn this off and the …"
 // in the language the app shows.
 func Ui8b8b2bd99229() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8b8b2bd99229() })
+	return Catalog.Say("ui_8b8b2bd99229", nil)
 }
 
 // Ui8b8b2bd99229 says "The app keeps running in the background and a left click on the tray icon restores the window; turn this off and the …"
@@ -19047,7 +19251,7 @@ func (msgs Messages) Ui8b8b2bd99229() string {
 // UiF8bd2f597ff4 says "The system tray is unavailable here, so the close button always quits."
 // in the language the app shows.
 func UiF8bd2f597ff4() string {
-	return i18n.Say(func(l string) string { return In(l).UiF8bd2f597ff4() })
+	return Catalog.Say("ui_f8bd2f597ff4", nil)
 }
 
 // UiF8bd2f597ff4 says "The system tray is unavailable here, so the close button always quits."
@@ -19059,7 +19263,7 @@ func (msgs Messages) UiF8bd2f597ff4() string {
 // UiEe29b783df7d says "What the close button in the title bar does; while the app runs in the tray, clicking its icon reopens the window."
 // in the language the app shows.
 func UiEe29b783df7d() string {
-	return i18n.Say(func(l string) string { return In(l).UiEe29b783df7d() })
+	return Catalog.Say("ui_ee29b783df7d", nil)
 }
 
 // UiEe29b783df7d says "What the close button in the title bar does; while the app runs in the tray, clicking its icon reopens the window."
@@ -19071,7 +19275,7 @@ func (msgs Messages) UiEe29b783df7d() string {
 // UiBedf40f1b245 says "Keep the code tidy"
 // in the language the app shows.
 func UiBedf40f1b245() string {
-	return i18n.Say(func(l string) string { return In(l).UiBedf40f1b245() })
+	return Catalog.Say("ui_bedf40f1b245", nil)
 }
 
 // UiBedf40f1b245 says "Keep the code tidy"
@@ -19083,7 +19287,7 @@ func (msgs Messages) UiBedf40f1b245() string {
 // Ui642481fdcde2 says "Please tidy up this round's changes: remove debug leftovers, dead code and redundant comments, and keep naming and st…"
 // in the language the app shows.
 func Ui642481fdcde2() string {
-	return i18n.Say(func(l string) string { return In(l).Ui642481fdcde2() })
+	return Catalog.Say("ui_642481fdcde2", nil)
 }
 
 // Ui642481fdcde2 says "Please tidy up this round's changes: remove debug leftovers, dead code and redundant comments, and keep naming and st…"
@@ -19095,7 +19299,7 @@ func (msgs Messages) Ui642481fdcde2() string {
 // Ui3f7b2c9a10d4 says "Context"
 // in the language the app shows.
 func Ui3f7b2c9a10d4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3f7b2c9a10d4() })
+	return Catalog.Say("ui_3f7b2c9a10d4", nil)
 }
 
 // Ui3f7b2c9a10d4 says "Context"
@@ -19107,7 +19311,7 @@ func (msgs Messages) Ui3f7b2c9a10d4() string {
 // UiF5b32cd1b31c says "Context loading"
 // in the language the app shows.
 func UiF5b32cd1b31c() string {
-	return i18n.Say(func(l string) string { return In(l).UiF5b32cd1b31c() })
+	return Catalog.Say("ui_f5b32cd1b31c", nil)
 }
 
 // UiF5b32cd1b31c says "Context loading"
@@ -19119,7 +19323,7 @@ func (msgs Messages) UiF5b32cd1b31c() string {
 // Ui82a7a88893b1 says "On by default. Saved when you leave Settings; applies to new sessions only. Turning an automatic source off does not …"
 // in the language the app shows.
 func Ui82a7a88893b1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui82a7a88893b1() })
+	return Catalog.Say("ui_82a7a88893b1", nil)
 }
 
 // Ui82a7a88893b1 says "On by default. Saved when you leave Settings; applies to new sessions only. Turning an automatic source off does not …"
@@ -19128,22 +19332,178 @@ func (msgs Messages) Ui82a7a88893b1() string {
 	return Catalog.Format(msgs.locale, "ui_82a7a88893b1", nil)
 }
 
-// Ui22108be21ef4 says "The built-in system rules and platform environment always load. MCP connections and tool permissions are managed on t…"
+// Ui22108be21ef4 says "MCP connections and tool permissions are managed on the MCP page."
 // in the language the app shows.
 func Ui22108be21ef4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui22108be21ef4() })
+	return Catalog.Say("ui_22108be21ef4", nil)
 }
 
-// Ui22108be21ef4 says "The built-in system rules and platform environment always load. MCP connections and tool permissions are managed on t…"
+// Ui22108be21ef4 says "MCP connections and tool permissions are managed on the MCP page."
 // in the language of msgs.
 func (msgs Messages) Ui22108be21ef4() string {
 	return Catalog.Format(msgs.locale, "ui_22108be21ef4", nil)
 }
 
+// UiContextBuiltinSystemPromptNote says "When off, Ally omits its built-in system prompt and runtime environment. Tool permissions are unchanged."
+// in the language the app shows.
+func UiContextBuiltinSystemPromptNote() string {
+	return Catalog.Say("ui_context_builtin_system_prompt_note", nil)
+}
+
+// UiContextBuiltinSystemPromptNote says "When off, Ally omits its built-in system prompt and runtime environment. Tool permissions are unchanged."
+// in the language of msgs.
+func (msgs Messages) UiContextBuiltinSystemPromptNote() string {
+	return Catalog.Format(msgs.locale, "ui_context_builtin_system_prompt_note", nil)
+}
+
+// UiBuiltinToolExec says "Run MCP tool"
+// in the language the app shows.
+func UiBuiltinToolExec() string {
+	return Catalog.Say("ui_builtin_tool_exec", nil)
+}
+
+// UiBuiltinToolExec says "Run MCP tool"
+// in the language of msgs.
+func (msgs Messages) UiBuiltinToolExec() string {
+	return Catalog.Format(msgs.locale, "ui_builtin_tool_exec", nil)
+}
+
+// UiBuiltinToolSearch says "Find MCP tools"
+// in the language the app shows.
+func UiBuiltinToolSearch() string {
+	return Catalog.Say("ui_builtin_tool_search", nil)
+}
+
+// UiBuiltinToolSearch says "Find MCP tools"
+// in the language of msgs.
+func (msgs Messages) UiBuiltinToolSearch() string {
+	return Catalog.Format(msgs.locale, "ui_builtin_tool_search", nil)
+}
+
+// UiBuiltinToolSearchDependency says "Enable Run MCP tool first."
+// in the language the app shows.
+func UiBuiltinToolSearchDependency() string {
+	return Catalog.Say("ui_builtin_tool_search_dependency", nil)
+}
+
+// UiBuiltinToolSearchDependency says "Enable Run MCP tool first."
+// in the language of msgs.
+func (msgs Messages) UiBuiltinToolSearchDependency() string {
+	return Catalog.Format(msgs.locale, "ui_builtin_tool_search_dependency", nil)
+}
+
+// UiSubagentToolsTitle says "Subagent tools"
+// in the language the app shows.
+func UiSubagentToolsTitle() string {
+	return Catalog.Say("ui_subagent_tools_title", nil)
+}
+
+// UiSubagentToolsTitle says "Subagent tools"
+// in the language of msgs.
+func (msgs Messages) UiSubagentToolsTitle() string {
+	return Catalog.Format(msgs.locale, "ui_subagent_tools_title", nil)
+}
+
+// UiSubagentToolsNote says "Applies only to new conversations and does not change the main chat tools. Existing permissions still apply to file a…"
+// in the language the app shows.
+func UiSubagentToolsNote() string {
+	return Catalog.Say("ui_subagent_tools_note", nil)
+}
+
+// UiSubagentToolsNote says "Applies only to new conversations and does not change the main chat tools. Existing permissions still apply to file a…"
+// in the language of msgs.
+func (msgs Messages) UiSubagentToolsNote() string {
+	return Catalog.Format(msgs.locale, "ui_subagent_tools_note", nil)
+}
+
+// UiSubagentToolsDisclosure says "Subagent tool switches"
+// in the language the app shows.
+func UiSubagentToolsDisclosure() string {
+	return Catalog.Say("ui_subagent_tools_disclosure", nil)
+}
+
+// UiSubagentToolsDisclosure says "Subagent tool switches"
+// in the language of msgs.
+func (msgs Messages) UiSubagentToolsDisclosure() string {
+	return Catalog.Format(msgs.locale, "ui_subagent_tools_disclosure", nil)
+}
+
+// UiSubagentToolFixedOff says "Unavailable to subagents"
+// in the language the app shows.
+func UiSubagentToolFixedOff() string {
+	return Catalog.Say("ui_subagent_tool_fixed_off", nil)
+}
+
+// UiSubagentToolFixedOff says "Unavailable to subagents"
+// in the language of msgs.
+func (msgs Messages) UiSubagentToolFixedOff() string {
+	return Catalog.Format(msgs.locale, "ui_subagent_tool_fixed_off", nil)
+}
+
+// UiSubagentToolGlobalOff says "Disabled in built-in tools"
+// in the language the app shows.
+func UiSubagentToolGlobalOff() string {
+	return Catalog.Say("ui_subagent_tool_global_off", nil)
+}
+
+// UiSubagentToolGlobalOff says "Disabled in built-in tools"
+// in the language of msgs.
+func (msgs Messages) UiSubagentToolGlobalOff() string {
+	return Catalog.Format(msgs.locale, "ui_subagent_tool_global_off", nil)
+}
+
+// UiSubagentToolListReadOff says "Enable the built-in Read files tool first."
+// in the language the app shows.
+func UiSubagentToolListReadOff() string {
+	return Catalog.Say("ui_subagent_tool_list_read_off", nil)
+}
+
+// UiSubagentToolListReadOff says "Enable the built-in Read files tool first."
+// in the language of msgs.
+func (msgs Messages) UiSubagentToolListReadOff() string {
+	return Catalog.Format(msgs.locale, "ui_subagent_tool_list_read_off", nil)
+}
+
+// UiBuiltinToolMicroCompact says "Micro-compaction"
+// in the language the app shows.
+func UiBuiltinToolMicroCompact() string {
+	return Catalog.Say("ui_builtin_tool_micro_compact", nil)
+}
+
+// UiBuiltinToolMicroCompact says "Micro-compaction"
+// in the language of msgs.
+func (msgs Messages) UiBuiltinToolMicroCompact() string {
+	return Catalog.Format(msgs.locale, "ui_builtin_tool_micro_compact", nil)
+}
+
+// UiBuiltinToolFetch says "Network request"
+// in the language the app shows.
+func UiBuiltinToolFetch() string {
+	return Catalog.Say("ui_builtin_tool_fetch", nil)
+}
+
+// UiBuiltinToolFetch says "Network request"
+// in the language of msgs.
+func (msgs Messages) UiBuiltinToolFetch() string {
+	return Catalog.Format(msgs.locale, "ui_builtin_tool_fetch", nil)
+}
+
+// UiBuiltinToolSshServers says "List SSH servers"
+// in the language the app shows.
+func UiBuiltinToolSshServers() string {
+	return Catalog.Say("ui_builtin_tool_ssh_servers", nil)
+}
+
+// UiBuiltinToolSshServers says "List SSH servers"
+// in the language of msgs.
+func (msgs Messages) UiBuiltinToolSshServers() string {
+	return Catalog.Format(msgs.locale, "ui_builtin_tool_ssh_servers", nil)
+}
+
 // UiA566ee8c0e8c says "Built-in tool schemas"
 // in the language the app shows.
 func UiA566ee8c0e8c() string {
-	return i18n.Say(func(l string) string { return In(l).UiA566ee8c0e8c() })
+	return Catalog.Say("ui_a566ee8c0e8c", nil)
 }
 
 // UiA566ee8c0e8c says "Built-in tool schemas"
@@ -19152,13 +19512,13 @@ func (msgs Messages) UiA566ee8c0e8c() string {
 	return Catalog.Format(msgs.locale, "ui_a566ee8c0e8c", nil)
 }
 
-// Ui064fc30658fd says "Each tool has its own switch, applied to new sessions; the core file and command tools always stay available."
+// Ui064fc30658fd says "Toggle built-in tools individually or all at once. Changes apply to new sessions only."
 // in the language the app shows.
 func Ui064fc30658fd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui064fc30658fd() })
+	return Catalog.Say("ui_064fc30658fd", nil)
 }
 
-// Ui064fc30658fd says "Each tool has its own switch, applied to new sessions; the core file and command tools always stay available."
+// Ui064fc30658fd says "Toggle built-in tools individually or all at once. Changes apply to new sessions only."
 // in the language of msgs.
 func (msgs Messages) Ui064fc30658fd() string {
 	return Catalog.Format(msgs.locale, "ui_064fc30658fd", nil)
@@ -19167,7 +19527,7 @@ func (msgs Messages) Ui064fc30658fd() string {
 // Ui01450bb11d92 says "Built-in tool switches"
 // in the language the app shows.
 func Ui01450bb11d92() string {
-	return i18n.Say(func(l string) string { return In(l).Ui01450bb11d92() })
+	return Catalog.Say("ui_01450bb11d92", nil)
 }
 
 // Ui01450bb11d92 says "Built-in tool switches"
@@ -19179,7 +19539,7 @@ func (msgs Messages) Ui01450bb11d92() string {
 // Ui3524e0300912 says "Preloaded context"
 // in the language the app shows.
 func Ui3524e0300912() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3524e0300912() })
+	return Catalog.Say("ui_3524e0300912", nil)
 }
 
 // Ui3524e0300912 says "Preloaded context"
@@ -19191,7 +19551,7 @@ func (msgs Messages) Ui3524e0300912() string {
 // Ui0d80d2dcbbea says "Tool Schema · Built-in"
 // in the language the app shows.
 func Ui0d80d2dcbbea() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0d80d2dcbbea() })
+	return Catalog.Say("ui_0d80d2dcbbea", nil)
 }
 
 // Ui0d80d2dcbbea says "Tool Schema · Built-in"
@@ -19203,7 +19563,7 @@ func (msgs Messages) Ui0d80d2dcbbea() string {
 // Ui70a988a36d38 says "Built-in tools"
 // in the language the app shows.
 func Ui70a988a36d38() string {
-	return i18n.Say(func(l string) string { return In(l).Ui70a988a36d38() })
+	return Catalog.Say("ui_70a988a36d38", nil)
 }
 
 // Ui70a988a36d38 says "Built-in tools"
@@ -19215,7 +19575,7 @@ func (msgs Messages) Ui70a988a36d38() string {
 // Ui35b369ca203e says "MCP tool pool"
 // in the language the app shows.
 func Ui35b369ca203e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui35b369ca203e() })
+	return Catalog.Say("ui_35b369ca203e", nil)
 }
 
 // Ui35b369ca203e says "MCP tool pool"
@@ -19227,7 +19587,7 @@ func (msgs Messages) Ui35b369ca203e() string {
 // Ui161eae47d936 says "Built-in system prompt and runtime environment"
 // in the language the app shows.
 func Ui161eae47d936() string {
-	return i18n.Say(func(l string) string { return In(l).Ui161eae47d936() })
+	return Catalog.Say("ui_161eae47d936", nil)
 }
 
 // Ui161eae47d936 says "Built-in system prompt and runtime environment"
@@ -19239,7 +19599,7 @@ func (msgs Messages) Ui161eae47d936() string {
 // Ui6c3b38c96491 says "User / workspace / subdirectory instructions"
 // in the language the app shows.
 func Ui6c3b38c96491() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6c3b38c96491() })
+	return Catalog.Say("ui_6c3b38c96491", nil)
 }
 
 // Ui6c3b38c96491 says "User / workspace / subdirectory instructions"
@@ -19251,7 +19611,7 @@ func (msgs Messages) Ui6c3b38c96491() string {
 // Ui6d3c5314fc07 says "User profile"
 // in the language the app shows.
 func Ui6d3c5314fc07() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6d3c5314fc07() })
+	return Catalog.Say("ui_6d3c5314fc07", nil)
 }
 
 // Ui6d3c5314fc07 says "User profile"
@@ -19263,7 +19623,7 @@ func (msgs Messages) Ui6d3c5314fc07() string {
 // Ui7e34747ac01f says "Memory index"
 // in the language the app shows.
 func Ui7e34747ac01f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7e34747ac01f() })
+	return Catalog.Say("ui_7e34747ac01f", nil)
 }
 
 // Ui7e34747ac01f says "Memory index"
@@ -19275,7 +19635,7 @@ func (msgs Messages) Ui7e34747ac01f() string {
 // Ui74dd39840264 says "Project lessons"
 // in the language the app shows.
 func Ui74dd39840264() string {
-	return i18n.Say(func(l string) string { return In(l).Ui74dd39840264() })
+	return Catalog.Say("ui_74dd39840264", nil)
 }
 
 // Ui74dd39840264 says "Project lessons"
@@ -19287,7 +19647,7 @@ func (msgs Messages) Ui74dd39840264() string {
 // Ui91b63415d251 says "Code graph"
 // in the language the app shows.
 func Ui91b63415d251() string {
-	return i18n.Say(func(l string) string { return In(l).Ui91b63415d251() })
+	return Catalog.Say("ui_91b63415d251", nil)
 }
 
 // Ui91b63415d251 says "Code graph"
@@ -19299,7 +19659,7 @@ func (msgs Messages) Ui91b63415d251() string {
 // Ui35a7c0c04f3b says "Skill listing"
 // in the language the app shows.
 func Ui35a7c0c04f3b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui35a7c0c04f3b() })
+	return Catalog.Say("ui_35a7c0c04f3b", nil)
 }
 
 // Ui35a7c0c04f3b says "Skill listing"
@@ -19311,7 +19671,7 @@ func (msgs Messages) Ui35a7c0c04f3b() string {
 // Ui6a0d6197d57f says "User-level instructions"
 // in the language the app shows.
 func Ui6a0d6197d57f() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6a0d6197d57f() })
+	return Catalog.Say("ui_6a0d6197d57f", nil)
 }
 
 // Ui6a0d6197d57f says "User-level instructions"
@@ -19323,7 +19683,7 @@ func (msgs Messages) Ui6a0d6197d57f() string {
 // Ui55c287abe8b0 says "Loads ~/.agents/AGENTS.md."
 // in the language the app shows.
 func Ui55c287abe8b0() string {
-	return i18n.Say(func(l string) string { return In(l).Ui55c287abe8b0() })
+	return Catalog.Say("ui_55c287abe8b0", nil)
 }
 
 // Ui55c287abe8b0 says "Loads ~/.agents/AGENTS.md."
@@ -19335,7 +19695,7 @@ func (msgs Messages) Ui55c287abe8b0() string {
 // Ui2b39e2215dcd says "Workspace root instructions"
 // in the language the app shows.
 func Ui2b39e2215dcd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui2b39e2215dcd() })
+	return Catalog.Say("ui_2b39e2215dcd", nil)
 }
 
 // Ui2b39e2215dcd says "Workspace root instructions"
@@ -19347,7 +19707,7 @@ func (msgs Messages) Ui2b39e2215dcd() string {
 // Ui139d8091ba24 says "Loads the root AGENTS.md, falling back to CLAUDE.md."
 // in the language the app shows.
 func Ui139d8091ba24() string {
-	return i18n.Say(func(l string) string { return In(l).Ui139d8091ba24() })
+	return Catalog.Say("ui_139d8091ba24", nil)
 }
 
 // Ui139d8091ba24 says "Loads the root AGENTS.md, falling back to CLAUDE.md."
@@ -19359,7 +19719,7 @@ func (msgs Messages) Ui139d8091ba24() string {
 // Ui6f8578af0463 says "Subdirectory instructions"
 // in the language the app shows.
 func Ui6f8578af0463() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6f8578af0463() })
+	return Catalog.Say("ui_6f8578af0463", nil)
 }
 
 // Ui6f8578af0463 says "Subdirectory instructions"
@@ -19371,7 +19731,7 @@ func (msgs Messages) Ui6f8578af0463() string {
 // UiFe62b7d2c194 says "Loads AGENTS.md from first-level, non-hidden subdirectories."
 // in the language the app shows.
 func UiFe62b7d2c194() string {
-	return i18n.Say(func(l string) string { return In(l).UiFe62b7d2c194() })
+	return Catalog.Say("ui_fe62b7d2c194", nil)
 }
 
 // UiFe62b7d2c194 says "Loads AGENTS.md from first-level, non-hidden subdirectories."
@@ -19383,7 +19743,7 @@ func (msgs Messages) UiFe62b7d2c194() string {
 // UiD6a8e731d9fe says "Loads cross-project preferences from USER.md."
 // in the language the app shows.
 func UiD6a8e731d9fe() string {
-	return i18n.Say(func(l string) string { return In(l).UiD6a8e731d9fe() })
+	return Catalog.Say("ui_d6a8e731d9fe", nil)
 }
 
 // UiD6a8e731d9fe says "Loads cross-project preferences from USER.md."
@@ -19395,7 +19755,7 @@ func (msgs Messages) UiD6a8e731d9fe() string {
 // Ui9fb0efec3d92 says "Loads memory paths and descriptions; bodies are still read on demand."
 // in the language the app shows.
 func Ui9fb0efec3d92() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9fb0efec3d92() })
+	return Catalog.Say("ui_9fb0efec3d92", nil)
 }
 
 // Ui9fb0efec3d92 says "Loads memory paths and descriptions; bodies are still read on demand."
@@ -19407,7 +19767,7 @@ func (msgs Messages) Ui9fb0efec3d92() string {
 // UiC027a88ed131 says "Loads recent LESSONS.md index entries. Lesson details are read on demand."
 // in the language the app shows.
 func UiC027a88ed131() string {
-	return i18n.Say(func(l string) string { return In(l).UiC027a88ed131() })
+	return Catalog.Say("ui_c027a88ed131", nil)
 }
 
 // UiC027a88ed131 says "Loads recent LESSONS.md index entries. Lesson details are read on demand."
@@ -19419,7 +19779,7 @@ func (msgs Messages) UiC027a88ed131() string {
 // UiD180747b980a says "Loads project navigation from CODEGRAPH.md."
 // in the language the app shows.
 func UiD180747b980a() string {
-	return i18n.Say(func(l string) string { return In(l).UiD180747b980a() })
+	return Catalog.Say("ui_d180747b980a", nil)
 }
 
 // UiD180747b980a says "Loads project navigation from CODEGRAPH.md."
@@ -19431,7 +19791,7 @@ func (msgs Messages) UiD180747b980a() string {
 // UiA7e3eddc5bf6 says "Loads the custom prompt from Settings."
 // in the language the app shows.
 func UiA7e3eddc5bf6() string {
-	return i18n.Say(func(l string) string { return In(l).UiA7e3eddc5bf6() })
+	return Catalog.Say("ui_a7e3eddc5bf6", nil)
 }
 
 // UiA7e3eddc5bf6 says "Loads the custom prompt from Settings."
@@ -19443,7 +19803,7 @@ func (msgs Messages) UiA7e3eddc5bf6() string {
 // Ui4fb47346640a says "Loads metadata for enabled skills; bodies load on demand."
 // in the language the app shows.
 func Ui4fb47346640a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4fb47346640a() })
+	return Catalog.Say("ui_4fb47346640a", nil)
 }
 
 // Ui4fb47346640a says "Loads metadata for enabled skills; bodies load on demand."
@@ -19455,7 +19815,7 @@ func (msgs Messages) Ui4fb47346640a() string {
 // Ui4ccf58316761 says "Workspace structure"
 // in the language the app shows.
 func Ui4ccf58316761() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4ccf58316761() })
+	return Catalog.Say("ui_4ccf58316761", nil)
 }
 
 // Ui4ccf58316761 says "Workspace structure"
@@ -19467,7 +19827,7 @@ func (msgs Messages) Ui4ccf58316761() string {
 // Ui27af972b8ace says "Loads only the workspace root path and its subdirectories."
 // in the language the app shows.
 func Ui27af972b8ace() string {
-	return i18n.Say(func(l string) string { return In(l).Ui27af972b8ace() })
+	return Catalog.Say("ui_27af972b8ace", nil)
 }
 
 // Ui27af972b8ace says "Loads only the workspace root path and its subdirectories."
@@ -19479,7 +19839,7 @@ func (msgs Messages) Ui27af972b8ace() string {
 // Ui0bb8334dea47 says "Supports stdio / SSE / Streamable HTTP; server settings save automatically, and tool switches only affect new session…"
 // in the language the app shows.
 func Ui0bb8334dea47() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0bb8334dea47() })
+	return Catalog.Say("ui_0bb8334dea47", nil)
 }
 
 // Ui0bb8334dea47 says "Supports stdio / SSE / Streamable HTTP; server settings save automatically, and tool switches only affect new session…"
@@ -19491,7 +19851,7 @@ func (msgs Messages) Ui0bb8334dea47() string {
 // Ui470a1c8b86c5 says "Turn off \"%[1]s\"?"
 // in the language the app shows.
 func Ui470a1c8b86c5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui470a1c8b86c5() })
+	return Catalog.Say("ui_470a1c8b86c5", nil)
 }
 
 // Ui470a1c8b86c5 says "Turn off \"%[1]s\"?"
@@ -19503,7 +19863,7 @@ func (msgs Messages) Ui470a1c8b86c5() string {
 // Ui8b32ac380877 says "This applies to new sessions only; existing conversations keep what they started with. Those sessions lose this autom…"
 // in the language the app shows.
 func Ui8b32ac380877() string {
-	return i18n.Say(func(l string) string { return In(l).Ui8b32ac380877() })
+	return Catalog.Say("ui_8b32ac380877", nil)
 }
 
 // Ui8b32ac380877 says "This applies to new sessions only; existing conversations keep what they started with. Those sessions lose this autom…"
@@ -19515,7 +19875,7 @@ func (msgs Messages) Ui8b32ac380877() string {
 // Ui5e7c85092474 says "Turn off anyway"
 // in the language the app shows.
 func Ui5e7c85092474() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5e7c85092474() })
+	return Catalog.Say("ui_5e7c85092474", nil)
 }
 
 // Ui5e7c85092474 says "Turn off anyway"
@@ -19527,7 +19887,7 @@ func (msgs Messages) Ui5e7c85092474() string {
 // UiC0168f40c2ea says "Headless mode"
 // in the language the app shows.
 func UiC0168f40c2ea() string {
-	return i18n.Say(func(l string) string { return In(l).UiC0168f40c2ea() })
+	return Catalog.Say("ui_c0168f40c2ea", nil)
 }
 
 // UiC0168f40c2ea says "Headless mode"
@@ -19539,7 +19899,7 @@ func (msgs Messages) UiC0168f40c2ea() string {
 // UiCfeba4e6f179 says "The same program opens a window by default. Put --headless first to run on a server without a desktop."
 // in the language the app shows.
 func UiCfeba4e6f179() string {
-	return i18n.Say(func(l string) string { return In(l).UiCfeba4e6f179() })
+	return Catalog.Say("ui_cfeba4e6f179", nil)
 }
 
 // UiCfeba4e6f179 says "The same program opens a window by default. Put --headless first to run on a server without a desktop."
@@ -19551,7 +19911,7 @@ func (msgs Messages) UiCfeba4e6f179() string {
 // UiF1c04f162615 says "Headless mode always enables the API, regardless of the desktop API toggle, without changing desktop settings."
 // in the language the app shows.
 func UiF1c04f162615() string {
-	return i18n.Say(func(l string) string { return In(l).UiF1c04f162615() })
+	return Catalog.Say("ui_f1c04f162615", nil)
 }
 
 // UiF1c04f162615 says "Headless mode always enables the API, regardless of the desktop API toggle, without changing desktop settings."
@@ -19563,7 +19923,7 @@ func (msgs Messages) UiF1c04f162615() string {
 // Ui6bc9b6e4a431 says "Copy these steps to a text editor, then quit Ally from the tray or menu. Only one instance can use a data directory a…"
 // in the language the app shows.
 func Ui6bc9b6e4a431() string {
-	return i18n.Say(func(l string) string { return In(l).Ui6bc9b6e4a431() })
+	return Catalog.Say("ui_6bc9b6e4a431", nil)
 }
 
 // Ui6bc9b6e4a431 says "Copy these steps to a text editor, then quit Ally from the tray or menu. Only one instance can use a data directory a…"
@@ -19575,7 +19935,7 @@ func (msgs Messages) Ui6bc9b6e4a431() string {
 // Ui62a65d22f2b4 says "Ports and remote connections"
 // in the language the app shows.
 func Ui62a65d22f2b4() string {
-	return i18n.Say(func(l string) string { return In(l).Ui62a65d22f2b4() })
+	return Catalog.Say("ui_62a65d22f2b4", nil)
 }
 
 // Ui62a65d22f2b4 says "Ports and remote connections"
@@ -19587,7 +19947,7 @@ func (msgs Messages) Ui62a65d22f2b4() string {
 // UiBdc3266345a9 says "Listens on 127.0.0.1:47821 by default. Use --port and --host to change the port and listen address. Exits if the port…"
 // in the language the app shows.
 func UiBdc3266345a9() string {
-	return i18n.Say(func(l string) string { return In(l).UiBdc3266345a9() })
+	return Catalog.Say("ui_bdc3266345a9", nil)
 }
 
 // UiBdc3266345a9 says "Listens on 127.0.0.1:47821 by default. Use --port and --host to change the port and listen address. Exits if the port…"
@@ -19599,7 +19959,7 @@ func (msgs Messages) UiBdc3266345a9() string {
 // Ui3c80948faf5e says "Linux server example"
 // in the language the app shows.
 func Ui3c80948faf5e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3c80948faf5e() })
+	return Catalog.Say("ui_3c80948faf5e", nil)
 }
 
 // Ui3c80948faf5e says "Linux server example"
@@ -19611,7 +19971,7 @@ func (msgs Messages) Ui3c80948faf5e() string {
 // Ui4e9c3266aa4e says "Once listening, the terminal prints API and event stream URLs. Remote clients must replace 0.0.0.0 or :: with the ser…"
 // in the language the app shows.
 func Ui4e9c3266aa4e() string {
-	return i18n.Say(func(l string) string { return In(l).Ui4e9c3266aa4e() })
+	return Catalog.Say("ui_4e9c3266aa4e", nil)
 }
 
 // Ui4e9c3266aa4e says "Once listening, the terminal prints API and event stream URLs. Remote clients must replace 0.0.0.0 or :: with the ser…"
@@ -19623,7 +19983,7 @@ func (msgs Messages) Ui4e9c3266aa4e() string {
 // Ui20c4ffa8dca1 says "--workspace is optional; --data-dir selects the data directory. Desktop and headless instances cannot share a data di…"
 // in the language the app shows.
 func Ui20c4ffa8dca1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui20c4ffa8dca1() })
+	return Catalog.Say("ui_20c4ffa8dca1", nil)
 }
 
 // Ui20c4ffa8dca1 says "--workspace is optional; --data-dir selects the data directory. Desktop and headless instances cannot share a data di…"
@@ -19635,7 +19995,7 @@ func (msgs Messages) Ui20c4ffa8dca1() string {
 // UiFd05bb8aa4cc says "Token and client connections"
 // in the language the app shows.
 func UiFd05bb8aa4cc() string {
-	return i18n.Say(func(l string) string { return In(l).UiFd05bb8aa4cc() })
+	return Catalog.Say("ui_fd05bb8aa4cc", nil)
 }
 
 // UiFd05bb8aa4cc says "Token and client connections"
@@ -19647,7 +20007,7 @@ func (msgs Messages) UiFd05bb8aa4cc() string {
 // UiD17b4e6a83f9 says "Ally reuses the token in api.json or creates one if missing. --token-file expects a plain text token, not api.json. F…"
 // in the language the app shows.
 func UiD17b4e6a83f9() string {
-	return i18n.Say(func(l string) string { return In(l).UiD17b4e6a83f9() })
+	return Catalog.Say("ui_d17b4e6a83f9", nil)
 }
 
 // UiD17b4e6a83f9 says "Ally reuses the token in api.json or creates one if missing. --token-file expects a plain text token, not api.json. F…"
@@ -19659,7 +20019,7 @@ func (msgs Messages) UiD17b4e6a83f9() string {
 // UiA3c9d5f17e60 says "Every business and event endpoint requires it; for remote access use an HTTPS reverse proxy or an SSH tunnel."
 // in the language the app shows.
 func UiA3c9d5f17e60() string {
-	return i18n.Say(func(l string) string { return In(l).UiA3c9d5f17e60() })
+	return Catalog.Say("ui_a3c9d5f17e60", nil)
 }
 
 // UiA3c9d5f17e60 says "Every business and event endpoint requires it; for remote access use an HTTPS reverse proxy or an SSH tunnel."
@@ -19671,7 +20031,7 @@ func (msgs Messages) UiA3c9d5f17e60() string {
 // Ui52e8b7c4106d says "Endpoint list, request examples and how the event stream works."
 // in the language the app shows.
 func Ui52e8b7c4106d() string {
-	return i18n.Say(func(l string) string { return In(l).Ui52e8b7c4106d() })
+	return Catalog.Say("ui_52e8b7c4106d", nil)
 }
 
 // Ui52e8b7c4106d says "Endpoint list, request examples and how the event stream works."
@@ -19683,7 +20043,7 @@ func (msgs Messages) Ui52e8b7c4106d() string {
 // UiB9f0a2c7e318 says "Open docs"
 // in the language the app shows.
 func UiB9f0a2c7e318() string {
-	return i18n.Say(func(l string) string { return In(l).UiB9f0a2c7e318() })
+	return Catalog.Say("ui_b9f0a2c7e318", nil)
 }
 
 // UiB9f0a2c7e318 says "Open docs"
@@ -19695,7 +20055,7 @@ func (msgs Messages) UiB9f0a2c7e318() string {
 // UiF01773c64512 says "2. Open a second terminal of the same type and check the connection"
 // in the language the app shows.
 func UiF01773c64512() string {
-	return i18n.Say(func(l string) string { return In(l).UiF01773c64512() })
+	return Catalog.Say("ui_f01773c64512", nil)
 }
 
 // UiF01773c64512 says "2. Open a second terminal of the same type and check the connection"
@@ -19707,7 +20067,7 @@ func (msgs Messages) UiF01773c64512() string {
 // Ui30ba2de6813c says "Configure a model through the API before first use. Use the same API to create sessions, send messages and retrieve r…"
 // in the language the app shows.
 func Ui30ba2de6813c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui30ba2de6813c() })
+	return Catalog.Say("ui_30ba2de6813c", nil)
 }
 
 // Ui30ba2de6813c says "Configure a model through the API before first use. Use the same API to create sessions, send messages and retrieve r…"
@@ -19719,7 +20079,7 @@ func (msgs Messages) Ui30ba2de6813c() string {
 // Ui1031952cfc4c says "Shutdown and recovery"
 // in the language the app shows.
 func Ui1031952cfc4c() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1031952cfc4c() })
+	return Catalog.Say("ui_1031952cfc4c", nil)
 }
 
 // Ui1031952cfc4c says "Shutdown and recovery"
@@ -19731,7 +20091,7 @@ func (msgs Messages) Ui1031952cfc4c() string {
 // UiFaf2b31cceaf says "You can also press Ctrl+C in the first terminal. Wait for the process to exit before reopening the desktop app."
 // in the language the app shows.
 func UiFaf2b31cceaf() string {
-	return i18n.Say(func(l string) string { return In(l).UiFaf2b31cceaf() })
+	return Catalog.Say("ui_faf2b31cceaf", nil)
 }
 
 // UiFaf2b31cceaf says "You can also press Ctrl+C in the first terminal. Wait for the process to exit before reopening the desktop app."
@@ -19743,7 +20103,7 @@ func (msgs Messages) UiFaf2b31cceaf() string {
 // UiC2a5d0196c4d says "3. When finished, stop the service in the second terminal"
 // in the language the app shows.
 func UiC2a5d0196c4d() string {
-	return i18n.Say(func(l string) string { return In(l).UiC2a5d0196c4d() })
+	return Catalog.Say("ui_c2a5d0196c4d", nil)
 }
 
 // UiC2a5d0196c4d says "3. When finished, stop the service in the second terminal"
@@ -19755,7 +20115,7 @@ func (msgs Messages) UiC2a5d0196c4d() string {
 // UiE6409b1d7fa2 says "History and configuration survive a restart; interrupted chat tasks are not replayed automatically."
 // in the language the app shows.
 func UiE6409b1d7fa2() string {
-	return i18n.Say(func(l string) string { return In(l).UiE6409b1d7fa2() })
+	return Catalog.Say("ui_e6409b1d7fa2", nil)
 }
 
 // UiE6409b1d7fa2 says "History and configuration survive a restart; interrupted chat tasks are not replayed automatically."
@@ -19767,7 +20127,7 @@ func (msgs Messages) UiE6409b1d7fa2() string {
 // Ui3db48ab99778 says "Show all startup options"
 // in the language the app shows.
 func Ui3db48ab99778() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3db48ab99778() })
+	return Catalog.Say("ui_3db48ab99778", nil)
 }
 
 // Ui3db48ab99778 says "Show all startup options"
@@ -19779,7 +20139,7 @@ func (msgs Messages) Ui3db48ab99778() string {
 // UiEa5e72963290 says "Session status"
 // in the language the app shows.
 func UiEa5e72963290() string {
-	return i18n.Say(func(l string) string { return In(l).UiEa5e72963290() })
+	return Catalog.Say("ui_ea5e72963290", nil)
 }
 
 // UiEa5e72963290 says "Session status"
@@ -19791,7 +20151,7 @@ func (msgs Messages) UiEa5e72963290() string {
 // Ui40759665c9a1 says "Task result"
 // in the language the app shows.
 func Ui40759665c9a1() string {
-	return i18n.Say(func(l string) string { return In(l).Ui40759665c9a1() })
+	return Catalog.Say("ui_40759665c9a1", nil)
 }
 
 // Ui40759665c9a1 says "Task result"
@@ -19803,7 +20163,7 @@ func (msgs Messages) Ui40759665c9a1() string {
 // Ui41b4a78a1e6b says "Session plan"
 // in the language the app shows.
 func Ui41b4a78a1e6b() string {
-	return i18n.Say(func(l string) string { return In(l).Ui41b4a78a1e6b() })
+	return Catalog.Say("ui_41b4a78a1e6b", nil)
 }
 
 // Ui41b4a78a1e6b says "Session plan"
@@ -19815,7 +20175,7 @@ func (msgs Messages) Ui41b4a78a1e6b() string {
 // Ui90f68b00f019 says "Pending questions"
 // in the language the app shows.
 func Ui90f68b00f019() string {
-	return i18n.Say(func(l string) string { return In(l).Ui90f68b00f019() })
+	return Catalog.Say("ui_90f68b00f019", nil)
 }
 
 // Ui90f68b00f019 says "Pending questions"
@@ -19827,7 +20187,7 @@ func (msgs Messages) Ui90f68b00f019() string {
 // UiE0ccb9e99ae1 says "Answer questions"
 // in the language the app shows.
 func UiE0ccb9e99ae1() string {
-	return i18n.Say(func(l string) string { return In(l).UiE0ccb9e99ae1() })
+	return Catalog.Say("ui_e0ccb9e99ae1", nil)
 }
 
 // UiE0ccb9e99ae1 says "Answer questions"
@@ -19839,7 +20199,7 @@ func (msgs Messages) UiE0ccb9e99ae1() string {
 // UiF22f14e910e3 says "Fast compaction"
 // in the language the app shows.
 func UiF22f14e910e3() string {
-	return i18n.Say(func(l string) string { return In(l).UiF22f14e910e3() })
+	return Catalog.Say("ui_f22f14e910e3", nil)
 }
 
 // UiF22f14e910e3 says "Fast compaction"
@@ -19851,7 +20211,7 @@ func (msgs Messages) UiF22f14e910e3() string {
 // Ui06d7b2e31d30 says "Context usage"
 // in the language the app shows.
 func Ui06d7b2e31d30() string {
-	return i18n.Say(func(l string) string { return In(l).Ui06d7b2e31d30() })
+	return Catalog.Say("ui_06d7b2e31d30", nil)
 }
 
 // Ui06d7b2e31d30 says "Context usage"
@@ -19863,7 +20223,7 @@ func (msgs Messages) Ui06d7b2e31d30() string {
 // Ui68891ab35cab says "Reconnect"
 // in the language the app shows.
 func Ui68891ab35cab() string {
-	return i18n.Say(func(l string) string { return In(l).Ui68891ab35cab() })
+	return Catalog.Say("ui_68891ab35cab", nil)
 }
 
 // Ui68891ab35cab says "Reconnect"
@@ -19875,7 +20235,7 @@ func (msgs Messages) Ui68891ab35cab() string {
 // UiB3e7383cb255 says "Skill content"
 // in the language the app shows.
 func UiB3e7383cb255() string {
-	return i18n.Say(func(l string) string { return In(l).UiB3e7383cb255() })
+	return Catalog.Say("ui_b3e7383cb255", nil)
 }
 
 // UiB3e7383cb255 says "Skill content"
@@ -19887,7 +20247,7 @@ func (msgs Messages) UiB3e7383cb255() string {
 // Ui9b9488132f45 says "Disable skill"
 // in the language the app shows.
 func Ui9b9488132f45() string {
-	return i18n.Say(func(l string) string { return In(l).Ui9b9488132f45() })
+	return Catalog.Say("ui_9b9488132f45", nil)
 }
 
 // Ui9b9488132f45 says "Disable skill"
@@ -19899,7 +20259,7 @@ func (msgs Messages) Ui9b9488132f45() string {
 // UiC8550237ba70 says "Save settings"
 // in the language the app shows.
 func UiC8550237ba70() string {
-	return i18n.Say(func(l string) string { return In(l).UiC8550237ba70() })
+	return Catalog.Say("ui_c8550237ba70", nil)
 }
 
 // UiC8550237ba70 says "Save settings"
@@ -19911,7 +20271,7 @@ func (msgs Messages) UiC8550237ba70() string {
 // Ui3989fb69a52a says "Token statistics"
 // in the language the app shows.
 func Ui3989fb69a52a() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3989fb69a52a() })
+	return Catalog.Say("ui_3989fb69a52a", nil)
 }
 
 // Ui3989fb69a52a says "Token statistics"
@@ -19923,7 +20283,7 @@ func (msgs Messages) Ui3989fb69a52a() string {
 // Ui56e68c23c863 says "SSH servers"
 // in the language the app shows.
 func Ui56e68c23c863() string {
-	return i18n.Say(func(l string) string { return In(l).Ui56e68c23c863() })
+	return Catalog.Say("ui_56e68c23c863", nil)
 }
 
 // Ui56e68c23c863 says "SSH servers"
@@ -19935,7 +20295,7 @@ func (msgs Messages) Ui56e68c23c863() string {
 // Ui5cd0696d4bb9 says "Save server"
 // in the language the app shows.
 func Ui5cd0696d4bb9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5cd0696d4bb9() })
+	return Catalog.Say("ui_5cd0696d4bb9", nil)
 }
 
 // Ui5cd0696d4bb9 says "Save server"
@@ -19947,7 +20307,7 @@ func (msgs Messages) Ui5cd0696d4bb9() string {
 // Ui1ac280036582 says "Workspace authorization"
 // in the language the app shows.
 func Ui1ac280036582() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1ac280036582() })
+	return Catalog.Say("ui_1ac280036582", nil)
 }
 
 // Ui1ac280036582 says "Workspace authorization"
@@ -19959,7 +20319,7 @@ func (msgs Messages) Ui1ac280036582() string {
 // Ui18b7312022cd says "Start service"
 // in the language the app shows.
 func Ui18b7312022cd() string {
-	return i18n.Say(func(l string) string { return In(l).Ui18b7312022cd() })
+	return Catalog.Say("ui_18b7312022cd", nil)
 }
 
 // Ui18b7312022cd says "Start service"
@@ -19971,7 +20331,7 @@ func (msgs Messages) Ui18b7312022cd() string {
 // Ui46705301c2d5 says "Service details"
 // in the language the app shows.
 func Ui46705301c2d5() string {
-	return i18n.Say(func(l string) string { return In(l).Ui46705301c2d5() })
+	return Catalog.Say("ui_46705301c2d5", nil)
 }
 
 // Ui46705301c2d5 says "Service details"
@@ -19983,7 +20343,7 @@ func (msgs Messages) Ui46705301c2d5() string {
 // Ui0a723dbbf6a9 says "Restart service"
 // in the language the app shows.
 func Ui0a723dbbf6a9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui0a723dbbf6a9() })
+	return Catalog.Say("ui_0a723dbbf6a9", nil)
 }
 
 // Ui0a723dbbf6a9 says "Restart service"
@@ -19995,7 +20355,7 @@ func (msgs Messages) Ui0a723dbbf6a9() string {
 // UiD3416e367c51 says "Service output"
 // in the language the app shows.
 func UiD3416e367c51() string {
-	return i18n.Say(func(l string) string { return In(l).UiD3416e367c51() })
+	return Catalog.Say("ui_d3416e367c51", nil)
 }
 
 // UiD3416e367c51 says "Service output"
@@ -20007,7 +20367,7 @@ func (msgs Messages) UiD3416e367c51() string {
 // UiD2ff17f44817 says "Create task"
 // in the language the app shows.
 func UiD2ff17f44817() string {
-	return i18n.Say(func(l string) string { return In(l).UiD2ff17f44817() })
+	return Catalog.Say("ui_d2ff17f44817", nil)
 }
 
 // UiD2ff17f44817 says "Create task"
@@ -20019,7 +20379,7 @@ func (msgs Messages) UiD2ff17f44817() string {
 // Ui56b3909705f3 says "Task details"
 // in the language the app shows.
 func Ui56b3909705f3() string {
-	return i18n.Say(func(l string) string { return In(l).Ui56b3909705f3() })
+	return Catalog.Say("ui_56b3909705f3", nil)
 }
 
 // Ui56b3909705f3 says "Task details"
@@ -20031,7 +20391,7 @@ func (msgs Messages) Ui56b3909705f3() string {
 // Ui7304e809e016 says "%s will be removed from the history. This workspace has no saved conversations."
 // in the language the app shows.
 func Ui7304e809e016() string {
-	return i18n.Say(func(l string) string { return In(l).Ui7304e809e016() })
+	return Catalog.Say("ui_7304e809e016", nil)
 }
 
 // Ui7304e809e016 says "%s will be removed from the history. This workspace has no saved conversations."
@@ -20043,7 +20403,7 @@ func (msgs Messages) Ui7304e809e016() string {
 // UiContextMcpCatalog says "MCP tool catalog"
 // in the language the app shows.
 func UiContextMcpCatalog() string {
-	return i18n.Say(func(l string) string { return In(l).UiContextMcpCatalog() })
+	return Catalog.Say("ui_context_mcp_catalog", nil)
 }
 
 // UiContextMcpCatalog says "MCP tool catalog"
@@ -20055,7 +20415,7 @@ func (msgs Messages) UiContextMcpCatalog() string {
 // UiContextMcpCatalogNote says "Load the MCP tool catalog; full definitions are queried on demand. Connections and tool execution permissions are unc…"
 // in the language the app shows.
 func UiContextMcpCatalogNote() string {
-	return i18n.Say(func(l string) string { return In(l).UiContextMcpCatalogNote() })
+	return Catalog.Say("ui_context_mcp_catalog_note", nil)
 }
 
 // UiContextMcpCatalogNote says "Load the MCP tool catalog; full definitions are queried on demand. Connections and tool execution permissions are unc…"
@@ -20067,7 +20427,7 @@ func (msgs Messages) UiContextMcpCatalogNote() string {
 // UiContextWorkspaceHandoff says "Previous conversation handoff"
 // in the language the app shows.
 func UiContextWorkspaceHandoff() string {
-	return i18n.Say(func(l string) string { return In(l).UiContextWorkspaceHandoff() })
+	return Catalog.Say("ui_context_workspace_handoff", nil)
 }
 
 // UiContextWorkspaceHandoff says "Previous conversation handoff"
@@ -20079,7 +20439,7 @@ func (msgs Messages) UiContextWorkspaceHandoff() string {
 // UiContextWorkspaceHandoffNote says "A new conversation references the previous completed question and answer from the same workspace until its first succ…"
 // in the language the app shows.
 func UiContextWorkspaceHandoffNote() string {
-	return i18n.Say(func(l string) string { return In(l).UiContextWorkspaceHandoffNote() })
+	return Catalog.Say("ui_context_workspace_handoff_note", nil)
 }
 
 // UiContextWorkspaceHandoffNote says "A new conversation references the previous completed question and answer from the same workspace until its first succ…"
@@ -20091,7 +20451,7 @@ func (msgs Messages) UiContextWorkspaceHandoffNote() string {
 // UiContextBudgetNote says "Automatic context is limited to %d KiB in total. Exceeding it reports an error rather than silently dropping project …"
 // in the language the app shows.
 func UiContextBudgetNote() string {
-	return i18n.Say(func(l string) string { return In(l).UiContextBudgetNote() })
+	return Catalog.Say("ui_context_budget_note", nil)
 }
 
 // UiContextBudgetNote says "Automatic context is limited to %d KiB in total. Exceeding it reports an error rather than silently dropping project …"
@@ -20103,7 +20463,7 @@ func (msgs Messages) UiContextBudgetNote() string {
 // UiContextBudgetError says "Automatic context exceeds %d KiB; no model request was sent. Shorten project instructions, custom instructions or cat…"
 // in the language the app shows.
 func UiContextBudgetError() string {
-	return i18n.Say(func(l string) string { return In(l).UiContextBudgetError() })
+	return Catalog.Say("ui_context_budget_error", nil)
 }
 
 // UiContextBudgetError says "Automatic context exceeds %d KiB; no model request was sent. Shorten project instructions, custom instructions or cat…"
@@ -20115,7 +20475,7 @@ func (msgs Messages) UiContextBudgetError() string {
 // UiContextToolCalls says "Calls"
 // in the language the app shows.
 func UiContextToolCalls() string {
-	return i18n.Say(func(l string) string { return In(l).UiContextToolCalls() })
+	return Catalog.Say("ui_context_tool_calls", nil)
 }
 
 // UiContextToolCalls says "Calls"
@@ -20127,7 +20487,7 @@ func (msgs Messages) UiContextToolCalls() string {
 // UiContextToolCallTokens says "Call"
 // in the language the app shows.
 func UiContextToolCallTokens() string {
-	return i18n.Say(func(l string) string { return In(l).UiContextToolCallTokens() })
+	return Catalog.Say("ui_context_tool_call_tokens", nil)
 }
 
 // UiContextToolCallTokens says "Call"
@@ -20139,7 +20499,7 @@ func (msgs Messages) UiContextToolCallTokens() string {
 // UiContextToolResultTokens says "Result"
 // in the language the app shows.
 func UiContextToolResultTokens() string {
-	return i18n.Say(func(l string) string { return In(l).UiContextToolResultTokens() })
+	return Catalog.Say("ui_context_tool_result_tokens", nil)
 }
 
 // UiContextToolResultTokens says "Result"
@@ -20151,7 +20511,7 @@ func (msgs Messages) UiContextToolResultTokens() string {
 // UiContextUnknownTool says "Unknown tool"
 // in the language the app shows.
 func UiContextUnknownTool() string {
-	return i18n.Say(func(l string) string { return In(l).UiContextUnknownTool() })
+	return Catalog.Say("ui_context_unknown_tool", nil)
 }
 
 // UiContextUnknownTool says "Unknown tool"
@@ -20163,7 +20523,7 @@ func (msgs Messages) UiContextUnknownTool() string {
 // UiContextToolUsageNote says "Current context estimates; calls include arguments and count toward AI replies"
 // in the language the app shows.
 func UiContextToolUsageNote() string {
-	return i18n.Say(func(l string) string { return In(l).UiContextToolUsageNote() })
+	return Catalog.Say("ui_context_tool_usage_note", nil)
 }
 
 // UiContextToolUsageNote says "Current context estimates; calls include arguments and count toward AI replies"
@@ -20175,7 +20535,7 @@ func (msgs Messages) UiContextToolUsageNote() string {
 // Ui3af3c2e081f9 says "Use upstream default (omit output limit)"
 // in the language the app shows.
 func Ui3af3c2e081f9() string {
-	return i18n.Say(func(l string) string { return In(l).Ui3af3c2e081f9() })
+	return Catalog.Say("ui_3af3c2e081f9", nil)
 }
 
 // Ui3af3c2e081f9 says "Use upstream default (omit output limit)"
@@ -20187,7 +20547,7 @@ func (msgs Messages) Ui3af3c2e081f9() string {
 // UiAgentModelMain says "Main agent"
 // in the language the app shows.
 func UiAgentModelMain() string {
-	return i18n.Say(func(l string) string { return In(l).UiAgentModelMain() })
+	return Catalog.Say("ui_agent_model_main", nil)
 }
 
 // UiAgentModelMain says "Main agent"
@@ -20199,7 +20559,7 @@ func (msgs Messages) UiAgentModelMain() string {
 // UiAgentModelFollow says "Follow main agent"
 // in the language the app shows.
 func UiAgentModelFollow() string {
-	return i18n.Say(func(l string) string { return In(l).UiAgentModelFollow() })
+	return Catalog.Say("ui_agent_model_follow", nil)
 }
 
 // UiAgentModelFollow says "Follow main agent"
@@ -20211,7 +20571,7 @@ func (msgs Messages) UiAgentModelFollow() string {
 // UiAgentModelMissing says "The subagent model is no longer available. Select another model or follow the main agent."
 // in the language the app shows.
 func UiAgentModelMissing() string {
-	return i18n.Say(func(l string) string { return In(l).UiAgentModelMissing() })
+	return Catalog.Say("ui_agent_model_missing", nil)
 }
 
 // UiAgentModelMissing says "The subagent model is no longer available. Select another model or follow the main agent."
@@ -20223,7 +20583,7 @@ func (msgs Messages) UiAgentModelMissing() string {
 // UiAgentModelReasoning says "Subagent reasoning effort"
 // in the language the app shows.
 func UiAgentModelReasoning() string {
-	return i18n.Say(func(l string) string { return In(l).UiAgentModelReasoning() })
+	return Catalog.Say("ui_agent_model_reasoning", nil)
 }
 
 // UiAgentModelReasoning says "Subagent reasoning effort"
@@ -20235,7 +20595,7 @@ func (msgs Messages) UiAgentModelReasoning() string {
 // Ui1032c313fd28 says "Split editor"
 // in the language the app shows.
 func Ui1032c313fd28() string {
-	return i18n.Say(func(l string) string { return In(l).Ui1032c313fd28() })
+	return Catalog.Say("ui_1032c313fd28", nil)
 }
 
 // Ui1032c313fd28 says "Split editor"
@@ -20247,7 +20607,7 @@ func (msgs Messages) Ui1032c313fd28() string {
 // UiE9bca1f6e8df says "Close editor group"
 // in the language the app shows.
 func UiE9bca1f6e8df() string {
-	return i18n.Say(func(l string) string { return In(l).UiE9bca1f6e8df() })
+	return Catalog.Say("ui_e9bca1f6e8df", nil)
 }
 
 // UiE9bca1f6e8df says "Close editor group"
@@ -20259,7 +20619,7 @@ func (msgs Messages) UiE9bca1f6e8df() string {
 // Ui5c877c274f87 says "Choose a file to start editing"
 // in the language the app shows.
 func Ui5c877c274f87() string {
-	return i18n.Say(func(l string) string { return In(l).Ui5c877c274f87() })
+	return Catalog.Say("ui_5c877c274f87", nil)
 }
 
 // Ui5c877c274f87 says "Choose a file to start editing"
@@ -20271,7 +20631,7 @@ func (msgs Messages) Ui5c877c274f87() string {
 // Ui859532e5a650 says "Only one embedded preview can be shown per workspace; select this editor group to view it."
 // in the language the app shows.
 func Ui859532e5a650() string {
-	return i18n.Say(func(l string) string { return In(l).Ui859532e5a650() })
+	return Catalog.Say("ui_859532e5a650", nil)
 }
 
 // Ui859532e5a650 says "Only one embedded preview can be shown per workspace; select this editor group to view it."
@@ -20283,7 +20643,7 @@ func (msgs Messages) Ui859532e5a650() string {
 // UiEditorLayout says "Layout"
 // in the language the app shows.
 func UiEditorLayout() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorLayout() })
+	return Catalog.Say("ui_editor_layout", nil)
 }
 
 // UiEditorLayout says "Layout"
@@ -20295,7 +20655,7 @@ func (msgs Messages) UiEditorLayout() string {
 // UiEditorLayoutTip says "Editor layout"
 // in the language the app shows.
 func UiEditorLayoutTip() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorLayoutTip() })
+	return Catalog.Say("ui_editor_layout_tip", nil)
 }
 
 // UiEditorLayoutTip says "Editor layout"
@@ -20307,7 +20667,7 @@ func (msgs Messages) UiEditorLayoutTip() string {
 // UiEditorFullwidth says "Full-width editor"
 // in the language the app shows.
 func UiEditorFullwidth() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorFullwidth() })
+	return Catalog.Say("ui_editor_fullwidth", nil)
 }
 
 // UiEditorFullwidth says "Full-width editor"
@@ -20319,7 +20679,7 @@ func (msgs Messages) UiEditorFullwidth() string {
 // UiEditorChatSplit says "Chat and editor side by side"
 // in the language the app shows.
 func UiEditorChatSplit() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorChatSplit() })
+	return Catalog.Say("ui_editor_chat_split", nil)
 }
 
 // UiEditorChatSplit says "Chat and editor side by side"
@@ -20331,7 +20691,7 @@ func (msgs Messages) UiEditorChatSplit() string {
 // UiEditorReturn says "Return to editor"
 // in the language the app shows.
 func UiEditorReturn() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorReturn() })
+	return Catalog.Say("ui_editor_return", nil)
 }
 
 // UiEditorReturn says "Return to editor"
@@ -20343,7 +20703,7 @@ func (msgs Messages) UiEditorReturn() string {
 // UiEditorChatOnly says "Show chat only"
 // in the language the app shows.
 func UiEditorChatOnly() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorChatOnly() })
+	return Catalog.Say("ui_editor_chat_only", nil)
 }
 
 // UiEditorChatOnly says "Show chat only"
@@ -20355,7 +20715,7 @@ func (msgs Messages) UiEditorChatOnly() string {
 // UiEditorChatToggle says "Toggle conversation view"
 // in the language the app shows.
 func UiEditorChatToggle() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorChatToggle() })
+	return Catalog.Say("ui_editor_chat_toggle", nil)
 }
 
 // UiEditorChatToggle says "Toggle conversation view"
@@ -20367,7 +20727,7 @@ func (msgs Messages) UiEditorChatToggle() string {
 // UiEditorSplitTrigger says "Split"
 // in the language the app shows.
 func UiEditorSplitTrigger() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorSplitTrigger() })
+	return Catalog.Say("ui_editor_split_trigger", nil)
 }
 
 // UiEditorSplitTrigger says "Split"
@@ -20379,7 +20739,7 @@ func (msgs Messages) UiEditorSplitTrigger() string {
 // UiEditorSplitLeft says "Split Left"
 // in the language the app shows.
 func UiEditorSplitLeft() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorSplitLeft() })
+	return Catalog.Say("ui_editor_split_left", nil)
 }
 
 // UiEditorSplitLeft says "Split Left"
@@ -20391,7 +20751,7 @@ func (msgs Messages) UiEditorSplitLeft() string {
 // UiEditorSplitRight says "Split Right"
 // in the language the app shows.
 func UiEditorSplitRight() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorSplitRight() })
+	return Catalog.Say("ui_editor_split_right", nil)
 }
 
 // UiEditorSplitRight says "Split Right"
@@ -20403,7 +20763,7 @@ func (msgs Messages) UiEditorSplitRight() string {
 // UiEditorSplitUp says "Split Up"
 // in the language the app shows.
 func UiEditorSplitUp() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorSplitUp() })
+	return Catalog.Say("ui_editor_split_up", nil)
 }
 
 // UiEditorSplitUp says "Split Up"
@@ -20415,7 +20775,7 @@ func (msgs Messages) UiEditorSplitUp() string {
 // UiEditorSplitDown says "Split Down"
 // in the language the app shows.
 func UiEditorSplitDown() string {
-	return i18n.Say(func(l string) string { return In(l).UiEditorSplitDown() })
+	return Catalog.Say("ui_editor_split_down", nil)
 }
 
 // UiEditorSplitDown says "Split Down"

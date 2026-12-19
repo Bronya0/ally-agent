@@ -2,9 +2,11 @@
 package app
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -115,38 +117,93 @@ func (a *App) snapshotOpeningText(e *SessionIndexEntry, workspace string) string
 	if _, err := os.Stat(a.apiRunPath(e.ID)); !os.IsNotExist(err) {
 		return ""
 	}
-	f, err := os.Open(a.sessionSnapshotPath(e.ID))
+	path := a.sessionSnapshotPath(e.ID)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		path = a.legacySessionSnapshotPath(e.ID)
+	}
+	text, hasRef := boundedOpeningText(path, e, workspace, false)
+	if hasRef {
+		// Only a referenced opening row needs the model text table. Keep
+		// the same fixed read cap; ordinary rows recover without this pass.
+		text, _ = boundedOpeningText(path, e, workspace, true)
+	}
+	return text
+}
+
+func boundedOpeningText(path string, e *SessionIndexEntry, workspace string, hydrate bool) (string, bool) {
+	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	defer f.Close()
 	r, err := gzip.NewReader(io.LimitReader(f, openingSnapshotBytes))
 	if err != nil {
-		return ""
+		return "", false
 	}
 	defer r.Close()
 	d := json.NewDecoder(io.LimitReader(r, openingSnapshotBytes))
 	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
-		return ""
+		return "", false
 	}
-	// SessionSnapshot writes identity before messages. Fail closed for
-	// unknown layouts, stale indexes, or a header larger than the budget.
+	return openingSnapshotTextFields(d, e, workspace, hydrate)
+}
+
+func openingSnapshotTextFields(d *json.Decoder, e *SessionIndexEntry, workspace string, hydrate bool) (string, bool) {
 	var id, root string
 	for d.More() {
 		key, err := d.Token()
 		if err != nil {
-			return ""
+			return "", false
 		}
 		switch key {
+		case "storageVersion":
+			var version int
+			if d.Decode(&version) != nil || version != sessionRecordVersion {
+				return "", false
+			}
+			if hydrate {
+				return canonicalOpeningText(d, e, workspace), false
+			}
+		case "snapshot":
+			if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
+				return "", false
+			}
+			return openingSnapshotTextFields(d, e, workspace, false)
 		case "id":
 			err = d.Decode(&id)
 		case "workspace":
 			err = d.Decode(&root)
 		case "messages":
 			if id != e.ID || filepath.Clean(root) != workspace {
-				return ""
+				return "", false
 			}
-			return firstOpeningText(d, e.FirstPrompt)
+			return openingTextRow(d, e.FirstPrompt)
+		default:
+			var skip json.RawMessage
+			err = d.Decode(&skip)
+		}
+		if err != nil {
+			return "", false
+		}
+	}
+	return "", false
+}
+
+func canonicalOpeningText(d *json.Decoder, entry *SessionIndexEntry, workspace string) string {
+	// The same decoder limits both legacy and canonical reads. Never inflate
+	// a large container just to offer an opening suggestion.
+	var record diskSessionRecord
+	record.Version = sessionRecordVersion
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return ""
+		}
+		switch key {
+		case "snapshot":
+			err = d.Decode(&record.Snapshot)
+		case "history":
+			err = d.Decode(&record.History)
 		default:
 			var skip json.RawMessage
 			err = d.Decode(&skip)
@@ -155,31 +212,49 @@ func (a *App) snapshotOpeningText(e *SessionIndexEntry, workspace string) string
 			return ""
 		}
 	}
-	return ""
+	if token, err := d.Token(); err != nil || token != json.Delim('}') {
+		return ""
+	}
+	snapshot, err := record.presentation()
+	if err != nil || snapshot.ID != entry.ID || filepath.Clean(snapshot.Workspace) != workspace {
+		return ""
+	}
+	messages, err := json.Marshal(snapshot.Messages)
+	if err != nil {
+		return ""
+	}
+	text, _ := openingTextRow(json.NewDecoder(bytes.NewReader(messages)), entry.FirstPrompt)
+	return text
 }
 
-func firstOpeningText(d *json.Decoder, preview string) string {
+func openingTextRow(d *json.Decoder, preview string) (string, bool) {
 	if tok, err := d.Token(); err != nil || tok != json.Delim('[') {
-		return ""
+		return "", false
 	}
 	for d.More() {
 		var row struct {
 			Role, Name, Content string
 			Attachments         []json.RawMessage
 			TranscriptSummary   bool
+			HistoryRef          int `json:"_allyHistoryTextV1"`
 		}
 		if d.Decode(&row) != nil || row.TranscriptSummary {
-			return ""
+			return "", false
 		}
 		if row.Role == "system" || row.Role == "notice" {
 			continue
 		}
-		text := strings.TrimSpace(row.Content)
-		if row.Role != "user" || row.Name == requestContextMessageName || len(row.Attachments) > 0 ||
-			!eligibleOpeningText(text) || normalizeSessionIndexPreview(text) != preview {
-			return ""
+		if row.Role != "user" || row.Name == requestContextMessageName || len(row.Attachments) > 0 {
+			return "", false
 		}
-		return text
+		text := strings.TrimSpace(row.Content)
+		if row.HistoryRef > 0 && text == "" {
+			return "", true
+		}
+		if !eligibleOpeningText(text) || normalizeSessionIndexPreview(text) != preview {
+			return "", false
+		}
+		return text, false
 	}
-	return ""
+	return "", false
 }

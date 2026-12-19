@@ -2,23 +2,13 @@
 package desktop
 
 import (
-	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	"fmt"
 	"sort"
 	"strconv"
 	"time"
-
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 )
-
-const subagentBlackboardSemantics = "收：已进入模型上下文的唯一消息；发：发布成功，不表示对方已接收。"
-
-func subagentBlackboardRetention() string {
-	return fmt.Sprintf(locales.Text("序号仅在本轮有效；仅保留最近 %d 条，计数为累计值；正文为预览。"), backend.MaxSubagentBlackboardEvents)
-}
 
 func subagentBlackboardEntry(raw map[string]any) map[string]any {
 	direction := str(raw, "direction")
@@ -122,9 +112,6 @@ func applySubagentBlackboard(row, payload map[string]any) {
 	for _, key := range [...]string{"blackboardSent", "blackboardReceived"} {
 		row[key] = max(int(num(row, key)), int(num(payload, key)))
 	}
-	if name := str(payload, "name"); name != "" {
-		row["subagentName"] = name
-	}
 	if raw, ok := payload["blackboardEvent"].(map[string]any); ok {
 		entries, _ := row["blackboardEvents"].([]any)
 		row["blackboardEvents"] = append(entries, raw)
@@ -161,90 +148,4 @@ func (a *desktop) hasSubagentConversation(t *conversation, sid string) bool {
 		}
 	}
 	return false
-}
-
-func toggleSubagentDetail(t *conversation, id string, blackboard bool) {
-	key, other := "sub-"+id, "sub-blackboard-"+id
-	if blackboard {
-		key, other = other, key
-	}
-	state := t.uiState().ToolOpen
-	state[key], state[other] = !state[key], false
-	for i, m := range t.Messages {
-		if str(m, "subId") == id {
-			t.refreshTranscriptStructure(i)
-			break
-		}
-	}
-}
-
-func (a *desktop) subagentBlackboardButton(t *conversation, row map[string]any) {
-	label := str(row, "_blackboardLabel")
-	if label == "" {
-		return
-	}
-	id := str(row, "subId")
-	open := t.uiState().ToolOpen["sub-blackboard-"+id]
-	button, _ := buttonParts("sub-blackboard-button-"+id, "", btnSecondary, true, "")
-	button.Label(locales.Text("子代理黑板 ") + id).OnClick(func() { toggleSubagentDetail(t, id, true) }).Children(func() {
-		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-
-			ui.Text(label).Style(s.FontSize(uikit.ButtonFontSmall), s.TextColor(a.secondaryInk()))
-			caret := "chevron"
-			if open {
-				caret = "chevrondown"
-			}
-			iconGlyph(caret, sizeCaretInline).Style(s.NoShrink(true))
-		})
-	})
-	uikit.Tooltip(button, locales.Text(subagentBlackboardSemantics))
-}
-
-func (a *desktop) subagentBlackboardDetails(t *conversation, row map[string]any) {
-	if str(row, "_blackboardLabel") == "" {
-		return
-	}
-	id := str(row, "subId")
-	open := t.uiState().ToolOpen["sub-blackboard-"+id]
-
-	uikit.RevealStill(open, func() {
-		if !open {
-			return
-		}
-		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapInline)).Children(func() {
-
-			ui.Text(locales.Text(subagentBlackboardSemantics)).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
-
-			ui.Text(subagentBlackboardRetention()).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
-			ui.ScrollView().Key("sub-blackboard-body-"+id).Style(s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(280), s.NoShrink(true)).Label(locales.Text("子代理黑板记录 ") + id).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapInline)).Children(func() {
-					entries, _ := row["blackboardEvents"].([]any)
-
-					for _, raw := range entries {
-						entry, ok := raw.(map[string]any)
-						if !ok {
-							continue
-						}
-						ui.Column().Key(str(entry, "_blackboardKey")).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(8, 10), s.Gap(4), s.Background(s.Palette.Background), s.Radius(radiusSmall)).Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Gap(gapInline), s.Wrap(true)).Children(func() {
-
-								ui.Text(str(entry, "_blackboardHeading")).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
-								ui.Spacer()
-
-								ui.Text(str(entry, "_blackboardTime")).Style(s.Font(monoFamily), s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
-							})
-
-							ui.Text(str(entry, "_blackboardRoute")).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
-							ui.Text(str(entry, "body")).Style(s.FontSize(fsSmall), s.LineHeight(1.5)).Selectable()
-							if boolOf(entry, "truncated") {
-
-								ui.Text(locales.Text("正文已截断，仅显示预览")).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
-							}
-						})
-					}
-				})
-			})
-		})
-	}).Key("sub-blackboard-reveal-" + id)
-
 }

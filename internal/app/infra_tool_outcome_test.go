@@ -20,6 +20,8 @@ func TestToolOutcomeUnifiesBusinessStatus(t *testing.T) {
 		{"http failure", toolResult{OK: true, Data: HTTPRequestToolResult{Status: 404}}, toolFailed},
 		{"partial read", toolResult{OK: true, Data: BatchReadResult{Files: []BatchReadResultItem{{Path: "a"}}, Missing: []ReadPathStatus{{Path: "b"}}}}, toolPartial},
 		{"all missing", toolResult{OK: true, Data: BatchReadResult{Missing: []ReadPathStatus{{Path: "b"}}}}, toolFailed},
+		{"subagent accepted", toolResult{OK: true, Data: AgentDelegateResult{Status: "queued"}}, toolSucceeded},
+		{"subagent result read", toolResult{OK: true, Data: AgentDelegateResult{Status: "cancelled", Action: "result"}}, toolSucceeded},
 		{"subagent exhausted", toolResult{OK: true, Data: AgentDelegateResult{Status: "completed", StopReason: "step_limit"}}, toolPartial},
 		{"subagent failed", toolResult{OK: true, Data: AgentDelegateResult{Status: "failed"}}, toolFailed},
 		{"typed nil", toolResult{OK: true, Data: (*BatchReadResult)(nil)}, toolUnknown},

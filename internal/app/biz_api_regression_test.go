@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -86,6 +87,35 @@ func TestAPIContextSettingsPreserveChoicesAndValidateInput(t *testing.T) {
 	rec, _ = apiRequest(t, h, "PUT", "/api/v1/context/settings", "", `{"customPrompt":"late"}`)
 	if rec.Code != 503 {
 		t.Fatal("shutdown accepted config mutation")
+	}
+}
+
+func TestAPIContextSettingsSubagentToolsAreIndependent(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	h := a.apiMux()
+	const path = "/api/v1/context/settings"
+	rec, payload := apiRequest(t, h, http.MethodGet, path, "", "")
+	if data := apiRequireOK(t, rec, payload); !reflect.DeepEqual(data["subagentDisabledTools"], []any{}) {
+		t.Fatalf("expected independent empty child preferences, got %v", data)
+	}
+	for _, invalid := range []string{
+		`{"subagentDisabledTools":null}`,
+		`{"subagentDisabledTools":["unknown"]}`,
+		`{"subagentDisabledTools":[null]}`,
+	} {
+		if rec, _ := apiRequest(t, h, http.MethodPut, path, "", invalid); rec.Code != http.StatusBadRequest {
+			t.Fatalf("accepted %s: %s", invalid, rec.Body)
+		}
+	}
+	rec, payload = apiRequest(t, h, http.MethodPut, path, "", `{"disabledTools":["delete"],"subagentDisabledTools":[" Read ","read","subagent"]}`)
+	data := apiRequireOK(t, rec, payload)
+	if !reflect.DeepEqual(data["disabledTools"], []any{"delete"}) || !reflect.DeepEqual(data["subagentDisabledTools"], []any{"read"}) {
+		t.Fatalf("incorrect effective preferences: %v", data)
+	}
+	rec, payload = apiRequest(t, h, http.MethodPut, path, "", `{"subagentDisabledTools":[]}`)
+	data = apiRequireOK(t, rec, payload)
+	if !reflect.DeepEqual(data["disabledTools"], []any{"delete"}) || !reflect.DeepEqual(data["subagentDisabledTools"], []any{}) {
+		t.Fatalf("clearing child preferences modified main preferences: %v", data)
 	}
 }
 

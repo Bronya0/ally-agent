@@ -330,6 +330,7 @@ type chatUI struct {
 	pickers             *ui.Signal[uint64]
 	plan                viewData[planPanelData]
 	planOpen            viewValue[bool]
+	agents              agentPanel
 
 	attachmentRevision *ui.Signal[uint64]
 
@@ -345,8 +346,9 @@ type chatUI struct {
 	timelineRows     chatRowsKey
 	// transcriptRows is the frame's ownership view. The transcript sets it for
 	// the duration of one render so a card does not rebuild it per child.
-	transcriptRows *transcriptRows
-	ThinkingBytes  int
+	transcriptRows                     *transcriptRows
+	ThinkingBytes                      int
+	WaitingChildren, ParentInterrupted bool
 	// Stream grows the row that is streaming: see appendStreamChunk.
 	Stream *streamAccumulator
 }

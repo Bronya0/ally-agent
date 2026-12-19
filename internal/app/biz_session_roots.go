@@ -46,7 +46,7 @@ func (a *App) SaveSessionExtraRoots(sessionID string, roots []string) error {
 	roots = normalizeExtraRoots(roots)
 	a.sessionMu.Lock()
 	defer a.sessionMu.Unlock()
-	snapshot, err := readCompressedSessionSnapshot(a.sessionSnapshotPath(sessionID))
+	snapshot, err := a.readSessionSnapshot(sessionID)
 	if err == nil {
 		snapshot = normalizeSessionSnapshot(snapshot, sessionID)
 		snapshot.ExtraRoots = roots

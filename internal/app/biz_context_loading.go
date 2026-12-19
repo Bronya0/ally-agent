@@ -54,15 +54,11 @@ func (a *App) DraftContextBreakdown(id, workspace string) (ContextBreakdown, boo
 		return ContextBreakdown{}, false
 	}
 	if id != "" {
-		var paths []string
-		if a.historiesDir != "" {
-			paths = append(paths, a.historyDiskPaths(id)...)
+		if exists, err := a.storedSessionHistoryExists(id); exists || err != nil {
+			return ContextBreakdown{}, false
 		}
 		if a.sessionsDir != "" {
-			paths = append(paths, a.apiRunPath(id))
-		}
-		for _, path := range paths {
-			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Stat(a.apiRunPath(id)); !errors.Is(err, os.ErrNotExist) {
 				return ContextBreakdown{}, false
 			}
 		}
@@ -71,7 +67,7 @@ func (a *App) DraftContextBreakdown(id, workspace string) (ContextBreakdown, boo
 	return result, !a.SessionContextStarted(id)
 }
 
-type contextSettingsSnapshot struct{ disabledContext, disabledTools []string }
+type contextSettingsSnapshot struct{ disabledContext, disabledTools, subagentDisabledTools []string }
 
 // Keep choices across prompt refresh/compaction; release them with the session.
 // Preview callers must never create a snapshot.
@@ -86,13 +82,18 @@ func (a *App) contextSettingsForSession(sid string, cfg ConfigState, freeze bool
 		if !freeze {
 			return cfg
 		}
-		snapshot = contextSettingsSnapshot{slices.Clone(cfg.DisabledContext), slices.Clone(cfg.DisabledTools)}
+		snapshot = contextSettingsSnapshot{
+			disabledContext:       slices.Clone(cfg.DisabledContext),
+			disabledTools:         slices.Clone(cfg.DisabledTools),
+			subagentDisabledTools: slices.Clone(cfg.SubagentDisabledTools),
+		}
 		if a.sessionContextSettings == nil {
 			a.sessionContextSettings = map[string]contextSettingsSnapshot{}
 		}
 		a.sessionContextSettings[sid] = snapshot
 	}
 	cfg.DisabledContext, cfg.DisabledTools = slices.Clone(snapshot.disabledContext), slices.Clone(snapshot.disabledTools)
+	cfg.SubagentDisabledTools = slices.Clone(snapshot.subagentDisabledTools)
 	return cfg
 }
 

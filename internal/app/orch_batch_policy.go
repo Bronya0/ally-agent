@@ -201,6 +201,10 @@ type fileMutationTarget struct{ key, display string }
 // below compares against the canonical lowercase tool names. The result is a set:
 // one path, one target (see dedupeMutationTargets).
 func fileMutationTargets(cfg ConfigState, name, arguments string) []fileMutationTarget {
+	return fileMutationTargetsWithRemoteKey(cfg, name, arguments, remoteMutationKey)
+}
+
+func fileMutationTargetsWithRemoteKey(cfg ConfigState, name, arguments string, remoteKey func(alias, remotePath string) string) []fileMutationTarget {
 	name = normalizeToolName(name)
 	if name == "fetch" || name == "http_request" {
 		var args map[string]json.RawMessage
@@ -238,7 +242,7 @@ func fileMutationTargets(cfg ConfigState, name, arguments string) []fileMutation
 				target := strings.TrimSpace(transArgs.Alias)
 				cleanPath := path.Clean(strings.ReplaceAll(strings.TrimSpace(file.RemotePath), "\\", "/"))
 				if cleanPath != "" && cleanPath != "." {
-					targets = append(targets, fileMutationTarget{key: remoteMutationKey(target, cleanPath), display: target + " · " + cleanPath})
+					targets = append(targets, fileMutationTarget{key: remoteKey(target, cleanPath), display: target + " · " + cleanPath})
 				}
 			case "download":
 				if target, ok := localMutationTarget(cfg, file.LocalPath); ok {
@@ -278,7 +282,7 @@ func fileMutationTargets(cfg ConfigState, name, arguments string) []fileMutation
 		target := strings.TrimSpace(args.Alias)
 		for _, p := range paths {
 			cleanPath := path.Clean(strings.ReplaceAll(strings.TrimSpace(p), "\\", "/"))
-			targets = append(targets, fileMutationTarget{remoteMutationKey(target, cleanPath), target + " · " + cleanPath})
+			targets = append(targets, fileMutationTarget{remoteKey(target, cleanPath), target + " · " + cleanPath})
 		}
 		return dedupeMutationTargets(targets)
 	}
@@ -314,15 +318,19 @@ func dedupeMutationTargets(targets []fileMutationTarget) []fileMutationTarget {
 // 内部的重复/包含归一（planDeleteExecution）共用它，所以两个判据认的是同一个身份。
 func remoteMutationKey(target, remotePath string) string {
 	server := strings.TrimSpace(target)
+	if rt, err := parseRemoteTarget(server); err == nil {
+		server = sshCredentialKey(rt.Host, rt.Port)
+	}
+	return remoteMutationKeyForServer(server, remotePath)
+}
+
+func remoteMutationKeyForServer(server, remotePath string) string {
 	cleanPath, err := validateRemotePath(remotePath, true)
 	if err != nil {
 		cleanPath = path.Clean(strings.TrimSpace(remotePath))
 	}
 	if windowsRemotePath(cleanPath) {
 		cleanPath = strings.ToLower(cleanPath)
-	}
-	if rt, err := parseRemoteTarget(server); err == nil {
-		server = sshCredentialKey(rt.Host, rt.Port)
 	}
 	return "remote:" + server + ":" + cleanPath
 }

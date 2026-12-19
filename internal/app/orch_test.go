@@ -743,6 +743,9 @@ func TestWaitToolSchemaAndCancellation(t *testing.T) {
 	if waitTool == nil {
 		t.Fatal("wait tool schema not found")
 	}
+	if !strings.Contains(waitTool.Description, "Never use this tool to wait for subagents") {
+		t.Fatal("wait must direct the main agent to automatic subagent updates")
+	}
 	params, ok := waitTool.Parameters.(map[string]any)
 	if !ok {
 		t.Fatalf("unexpected wait parameters type %T", waitTool.Parameters)

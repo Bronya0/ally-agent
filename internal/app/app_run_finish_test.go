@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -99,11 +98,10 @@ func TestAPIHistoryWriteFailureIsReported(t *testing.T) {
 	if err := a.SaveSessionIndex(SessionIndexEntry{ID: sessionID, Workspace: a.config.Workspace}); err != nil {
 		t.Fatal(err)
 	}
-	blocked := filepath.Join(t.TempDir(), "ordinary-file")
-	if err := os.WriteFile(blocked, []byte("not a directory"), 0600); err != nil {
+	blocked := a.sessionSnapshotPath(sessionID)
+	if err := os.MkdirAll(blocked, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	a.historiesDir = blocked
 	registerApiRun(t, a, runID, sessionID)
 	a.finishRun(runFinish{ctx: context.Background(), runID: runID, sessionID: sessionID, workspace: a.config.Workspace, started: time.Now(), syncIndex: true}, []openai.ChatCompletionMessage{
 		{Role: "user", Content: "durable task"},

@@ -304,6 +304,9 @@ func planModelWindow(total, current int) (start, end int) {
 }
 
 func renderSubagentResultForModel(r AgentDelegateResult) string {
+	if r.Status == "queued" && r.Action == "" {
+		return "// subagent | id=" + r.AgentID + " | queued"
+	}
 	header := fmt.Sprintf("// subagent | id=%s | status=%s | steps=%d", strconv.Quote(r.AgentID), strconv.Quote(r.Status), r.Steps)
 	header += " | role=" + strconv.Quote(r.Role)
 	if r.StopReason != "" {
@@ -319,7 +322,21 @@ func renderSubagentResultForModel(r AgentDelegateResult) string {
 	for _, v := range r.FilesEdited {
 		body += "\nedited: " + v
 	}
+	if r.MaxSteps > 0 {
+		header += " | " + subagentStatsLine(r)
+	}
 	return modelResultBody(header, body)
+}
+
+func subagentStatsLine(r AgentDelegateResult) string {
+	window := "unknown"
+	if r.ContextWindow > 0 {
+		window = runStatusTokenCount(r.ContextWindow)
+	}
+	return fmt.Sprintf("role=%q steps=%d/%d context=%s/%s tokens input=%s output=%s tokens elapsed=%s latestTool=%q purpose=%q",
+		r.Role, r.Steps, r.MaxSteps, runStatusTokenCount(r.ContextTokens), window,
+		runStatusTokenCount(r.InputTokens), runStatusTokenCount(r.OutputTokens), runStatusDuration(r.DurationMS),
+		r.LatestToolName, r.LatestToolPurpose)
 }
 
 func renderGrepResultForModel(r GrepResult) string {

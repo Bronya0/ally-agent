@@ -73,7 +73,7 @@ func functionTool(name, desc string, params map[string]any) openai.Tool {  // :4
 3. **入参门禁放宽与按需取用**：针对多 action 工具（如 `service`、`scheduled_task`、`ssh_cluster`），顶层仅强制要求基础 action 字段（`required: ["action"]`）。调用时若携带了当前 action 不需要但在 properties 中有声明的冗余参数，后端自动忽略而不拒绝；仅当当前 action 真正需要的必选参数缺失或互斥参数冲突时，才在执行层返回针对性报错。
 4. **strict schema 递归规范化**（`enforceStrictSchema` → `normalizeSchemaNode`）。遍历 `properties` / `items` 等，给每个 `type: object` 补 `additionalProperties: false` 与 `properties: {}`，确保在 OpenAI strict 模式下行为确定。
 
-主会话首次请求固定内置工具集合。子代理和定时任务按各自获得的工具集合执行。MCP 启停与刷新保持协议工具声明稳定。管理器分页读取服务端的原始工具定义，连接恢复或收到列表变更通知后按服务器更新。
+主会话首次请求固定内置工具集合。子代理和定时任务按各自获得的工具集合执行。交互式子代理额外受「子代理工具」设置限制：`ask` 只向主代理转交问题，`skill` 按冻结清单加载；不开放嵌套派活、父会话计划或共享后台服务。主代理不要调用 `wait` 等子代理，宿主会转交需要处理的更新。MCP 启停与刷新保持协议工具声明稳定。管理器分页读取服务端的原始工具定义，连接恢复或收到列表变更通知后按服务器更新。
 
 MCP 目录按服务器和工具名排序。「上下文加载 → MCP 工具清单」开启且 ToolExec 可用时，目录随请求放在前置 `user` 的 `mcp-tools` 子块，不进入聊天历史。会话内复用同一快照，成功压缩后重建。关闭清单不停止连接、不改变工具权限；目录和系统前缀共用自动加载总预算，超限拒发而不静默隐藏工具。用 `ToolSearch({"query":["github.search_repositories","mysql.list_tables"]})` 按需取完整定义。每项是精确 `server_id.tool_name` 或服务器 ID，后者展开该服务器已启用工具；按请求顺序分页，每页最多 20 项、64KiB JSON，`nextOffset` 非零时用相同 query 和该 offset 继续。单个超大定义返回明确错误，不截断 Schema。页面只复制本页定义；查询读取当前本地注册表，不固定跨页版本。没有模糊匹配，不确定名字就看目录。已知参数时可以直接用 `ToolExec({"name":"mysql.list_tables","arguments":{}})`。执行时检查目标是否仍可用，并按当前服务端 InputSchema 校验。工具名区分大小写，服务器 ID 中的点转义为 `%2E`。
 

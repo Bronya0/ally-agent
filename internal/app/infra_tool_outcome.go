@@ -80,6 +80,10 @@ func httpToolOutcome(status int) toolOutcomeState {
 	return toolFailed
 }
 func (r AgentDelegateResult) toolOutcome() toolOutcomeState {
+	// A successful handoff or query is independent of the child's outcome.
+	if r.Action != "" || r.Status == "queued" || r.Status == "waiting" || r.Status == "running" {
+		return toolSucceeded
+	}
 	if r.Status == "failed" {
 		return toolFailed
 	}

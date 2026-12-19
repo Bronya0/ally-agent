@@ -197,16 +197,7 @@ func (a *App) ResetWorkspaceTokenUsage(workspace string) {
 // produced. The dashboard follows the same rule (see recordTokenStats), so the two
 // totals never disagree.
 func (a *App) recordWorkspaceTokenUsage(workspace string, usage *modelUsage, fallbackOutput int) {
-	input := 0
-	output := fallbackOutput
-	if usage != nil {
-		if usage.PromptTokens > 0 {
-			input = usage.PromptTokens
-		}
-		if usage.CompletionTokens > 0 {
-			output = usage.CompletionTokens
-		}
-	}
+	input, output := llmTokenCounts(usage, fallbackOutput)
 	if input <= 0 && output <= 0 {
 		return
 	}

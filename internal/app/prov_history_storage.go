@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -31,12 +32,21 @@ func newModelHistoryCodec() *modelHistoryCodec {
 const maxProtectedModelStateBytes = 16 * 1024 * 1024
 const protectedModelStateField = "ally_model_state_v1"
 
+// protectedModelState is the legacy v1 encrypted full-history format.
 type protectedModelState struct {
 	Version   int                                     `json:"version"`
 	Session   string                                  `json:"session"`
 	DiskHash  string                                  `json:"disk_hash"`
 	History   []openai.ChatCompletionMessage          `json:"history"`
 	Responses map[string]map[string][]json.RawMessage `json:"responses"`
+}
+
+type protectedModelOverlay struct {
+	Version   int                                        `json:"version"`
+	Session   string                                     `json:"session"`
+	DiskHash  string                                     `json:"disk_hash"`
+	Reasoning map[int]string                             `json:"reasoning,omitempty"`
+	Responses map[string]map[int][]protectedResponseItem `json:"responses,omitempty"`
 }
 
 func modelHistoryHash(messages []openai.ChatCompletionMessage) string {
@@ -95,9 +105,9 @@ func (a *App) modelHistoryPayloadForStorage(sessionID string, disk, history []op
 	if len(disk) == 0 {
 		return disk
 	}
-	sealed := a.protectedModelHistoryForStorage(sessionID, disk, history, replayOffset)
-	statuses, metadata := a.toolHistoryForStorage(sessionID, history)
 	projected, origins := sanitizeHistoryMessagesWithOrigins(history, historyProfileDisk)
+	sealed := a.protectedModelHistoryForStorage(sessionID, disk, history, projected, origins, replayOffset)
+	statuses, metadata := a.toolHistoryForStorage(sessionID, history)
 	task = projectHistoryTask(task, history, projected, origins)
 	if len(sealed) == 0 && len(statuses) == 0 && len(metadata) == 0 && task == nil {
 		return disk
@@ -110,67 +120,81 @@ func (a *App) modelHistoryPayloadForStorage(sessionID string, disk, history []op
 	return rows
 }
 
-func (a *App) protectedModelHistoryForStorage(sessionID string, disk, history []openai.ChatCompletionMessage, replayOffset int) []byte {
+func (a *App) protectedModelHistoryForStorage(sessionID string, disk, history, projected []openai.ChatCompletionMessage, origins []int, replayOffset int) []byte {
 	if len(disk) == 0 || a.modelHistoryCodec == nil || a.reasoningStash == nil {
 		return nil
 	}
-	original := history
-	history, origins := sanitizeHistoryMessagesWithOrigins(original, historyProfileProtected)
-	prefix := reasoningStashScope(openAIResponsesPromptCacheKey(sessionID)) + "\x1f"
-	// Rebase untouched turns from live-history ordinals to stored ordinals.
-	// Replaying a rewritten turn would resurrect calls removed by hygiene.
-	sourceOrdinals := make([]int, len(original))
-	ordinal := 0
-	for i, m := range original {
+	if !reflect.DeepEqual(projected, disk) {
+		return nil
+	}
+	prefix := protectedReplayScopePrefix(sessionID)
+	state := protectedModelOverlay{Version: 2, Session: sessionID}
+
+	// Rebase untouched assistant turns by origin, not by text or call ID:
+	// multiple turns may have identical visible content and reused call IDs.
+	sourceOrdinals, ordinal := make([]int, len(history)), 0
+	for i, m := range history {
 		sourceOrdinals[i] = ordinal
 		if m.Role == openai.ChatMessageRoleAssistant {
 			ordinal++
 		}
 	}
-	valid := map[string]string{}
-	ordinal = 0
-	for i, m := range history {
+	valid := make(map[string]int)
+	for i, m := range disk {
 		if m.Role != openai.ChatMessageRoleAssistant {
 			continue
 		}
 		sourceIndex := origins[i]
-		if responsesMessageKey(0, original[sourceIndex]) == responsesMessageKey(0, m) {
-			valid[responsesMessageKey(sourceOrdinals[sourceIndex]+replayOffset, original[sourceIndex])] = responsesMessageKey(ordinal, m)
+		source := history[sourceIndex]
+		if responsesMessageKey(0, source) != responsesMessageKey(0, m) {
+			continue
 		}
-		ordinal++
+		valid[responsesMessageKey(sourceOrdinals[sourceIndex]+replayOffset, source)] = i
+		if source.ReasoningContent != "" {
+			if state.Reasoning == nil {
+				state.Reasoning = make(map[int]string)
+			}
+			state.Reasoning[i] = source.ReasoningContent
+		}
 	}
-	scopes := make(map[string]map[string][]json.RawMessage)
+
+	// Take immutable snapshots under the stash lock, and project the native
+	// payload outside it; no storage mutation may block other provider calls.
+	type taggedOutput struct {
+		scope  string
+		index  int
+		output []json.RawMessage
+	}
+	var native []taggedOutput
 	a.reasoningStash.mu.Lock()
 	for key, entry := range a.reasoningStash.entries {
 		if !strings.HasPrefix(key, prefix) || entry.payload == nil {
 			continue
 		}
 		for messageKey, output := range entry.payload.responsesNative {
-			storedKey, ok := valid[messageKey]
-			if !ok {
-				continue
+			if index, ok := valid[messageKey]; ok {
+				native = append(native, taggedOutput{key, index, output})
 			}
-			if scopes[key] == nil {
-				scopes[key] = make(map[string][]json.RawMessage)
-			}
-			scopes[key][storedKey] = output
 		}
 	}
 	a.reasoningStash.mu.Unlock()
-	// A locally compacted session also needs its retained tail after restart,
-	// including on Chat/Anthropic where no native Responses items exist. Reuse
-	// the same bounded, protected payload; never introduce a plaintext fallback.
-	fastCompacted := false
-	for _, m := range history {
-		if isFastCompactHistory(m) || strings.HasPrefix(m.Content, fastCompactToolMarker) || strings.HasPrefix(m.Content, fastCompactAssistantMarker) || strings.Contains(m.Content, fastCompactReasoningMarker) {
-			fastCompacted = true
-			break
+	for _, turn := range native {
+		if items := projectProtectedResponses(turn.output, disk[turn.index]); len(items) != 0 {
+			if state.Responses == nil {
+				state.Responses = make(map[string]map[int][]protectedResponseItem)
+			}
+			if state.Responses[turn.scope] == nil {
+				state.Responses[turn.scope] = make(map[int][]protectedResponseItem)
+			}
+			state.Responses[turn.scope][turn.index] = items
 		}
 	}
-	if len(scopes) == 0 && !fastCompacted {
-		return nil
+	if len(state.Responses) == 0 {
+		if len(state.Reasoning) == 0 || !protectedHistoryHasCompaction(disk) {
+			return nil
+		}
 	}
-	state := protectedModelState{Version: 1, Session: sessionID, DiskHash: modelHistoryHash(disk), History: history, Responses: scopes}
+	state.DiskHash = modelHistoryHash(disk)
 	raw, err := json.Marshal(state)
 	if err != nil {
 		log.Print("model replay persistence unavailable: state serialization failed")
@@ -188,6 +212,18 @@ func (a *App) protectedModelHistoryForStorage(sessionID string, disk, history []
 		return nil
 	}
 	return sealed
+}
+
+// Do not newly persist ordinary past reasoning for sessions which previously
+// had no protected replay payload. Compaction markers still live on disk.
+func protectedHistoryHasCompaction(history []openai.ChatCompletionMessage) bool {
+	for _, m := range history {
+		if isFastCompactHistory(m) || strings.HasPrefix(m.Content, fastCompactToolMarker) ||
+			strings.HasPrefix(m.Content, fastCompactAssistantMarker) || strings.Contains(m.Content, fastCompactReasoningMarker) {
+			return true
+		}
+	}
+	return false
 }
 
 // Decrypt before taking App.mu; publishing the returned closure only after the
@@ -211,21 +247,85 @@ func (a *App) modelHistoryPayloadFromStorage(sessionID string, raw []byte, disk 
 	if err != nil || len(plain) > maxProtectedModelStateBytes {
 		return disk, nil
 	}
-	var state protectedModelState
-	if json.Unmarshal(plain, &state) != nil || state.Version != 1 || state.Session != sessionID || state.DiskHash != modelHistoryHash(disk) {
+	var header struct{ Version int }
+	if json.Unmarshal(plain, &header) != nil {
 		return disk, nil
 	}
-	// Apply the current persistence policy to older protected snapshots too,
-	// so their raw observations cannot be resurrected into a restarted session.
+	switch header.Version {
+	case 1:
+		return a.legacyProtectedModelHistory(sessionID, plain, disk)
+	case 2:
+		return a.restoreProtectedModelOverlay(sessionID, plain, disk)
+	default:
+		return disk, nil
+	}
+}
+
+func protectedReplayScopePrefix(sessionID string) string {
+	return reasoningStashScope(openAIResponsesPromptCacheKey(sessionID)) + "\x1f"
+}
+
+func (a *App) restoreProtectedModelOverlay(sessionID string, plain []byte, disk []openai.ChatCompletionMessage) ([]openai.ChatCompletionMessage, func()) {
+	var state protectedModelOverlay
+	if json.Unmarshal(plain, &state) != nil || state.Session != sessionID || state.DiskHash != modelHistoryHash(disk) {
+		return disk, nil
+	}
+	history := disk
+	if len(state.Reasoning) != 0 {
+		history = append([]openai.ChatCompletionMessage(nil), disk...)
+		for i, reasoning := range state.Reasoning {
+			if i < 0 || i >= len(history) || history[i].Role != openai.ChatMessageRoleAssistant {
+				return disk, nil
+			}
+			history[i].ReasoningContent = reasoning
+		}
+	}
+	keys, ordinal := make(map[int]string), 0
+	for i, m := range disk {
+		if m.Role == openai.ChatMessageRoleAssistant {
+			keys[i] = responsesMessageKey(ordinal, m)
+			ordinal++
+		}
+	}
+	prefix := protectedReplayScopePrefix(sessionID)
+	responses := make(map[string]map[string][]json.RawMessage)
+	for scope, turns := range state.Responses {
+		if !strings.HasPrefix(scope, prefix) {
+			continue
+		}
+		for index, patch := range turns {
+			key, ok := keys[index]
+			if !ok {
+				continue
+			}
+			if output := restoreProtectedResponses(patch, disk[index]); len(output) != 0 {
+				if responses[scope] == nil {
+					responses[scope] = make(map[string][]json.RawMessage)
+				}
+				responses[scope][key] = output
+			}
+		}
+	}
+	return history, a.publishProtectedReplay(responses, prefix)
+}
+
+// Old protected snapshots may contain raw observations. Apply the current
+// legacy profile and validate the projected disk history before restoring them.
+func (a *App) legacyProtectedModelHistory(sessionID string, plain []byte, disk []openai.ChatCompletionMessage) ([]openai.ChatCompletionMessage, func()) {
+	var state protectedModelState
+	if json.Unmarshal(plain, &state) != nil || state.Session != sessionID || state.DiskHash != modelHistoryHash(disk) {
+		return disk, nil
+	}
 	history := sanitizeHistoryMessagesFor(state.History, historyProfileProtected)
-	// The protected model history must be the very history represented by
-	// this disk profile; no restored payload can substitute another session.
 	if modelHistoryHash(sanitizeHistoryMessagesForDisk(history)) != state.DiskHash {
 		return disk, nil
 	}
-	prefix := reasoningStashScope(openAIResponsesPromptCacheKey(sessionID)) + "\x1f"
-	return history, func() {
-		for scope, turns := range state.Responses {
+	return history, a.publishProtectedReplay(state.Responses, protectedReplayScopePrefix(sessionID))
+}
+
+func (a *App) publishProtectedReplay(responses map[string]map[string][]json.RawMessage, prefix string) func() {
+	return func() {
+		for scope, turns := range responses {
 			if !strings.HasPrefix(scope, prefix) {
 				continue
 			}

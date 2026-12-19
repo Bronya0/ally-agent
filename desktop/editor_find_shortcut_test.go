@@ -107,6 +107,10 @@ func TestRetainedWindowRoutesEditorAndChatShortcutsAfterSelection(t *testing.T) 
 	if conv.CancelRequested || conv.uiState().Search.Open.Peek() {
 		t.Error("Escape should close transcript search without canceling the run")
 	}
+	tt.KeyRepeat(0, ui.KeyEscape)
+	if conv.CancelRequested {
+		t.Fatal("holding Escape must not fall through into a run interrupt")
+	}
 	tt.Key(0, ui.KeyEscape)
 	if !conv.CancelRequested {
 		t.Error("a second Escape should cancel the run")

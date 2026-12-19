@@ -283,11 +283,12 @@ func TestServerAndToolSearchShowEmptyState(t *testing.T) {
 	a := &desktop{mcpText: `{"mcpServers":{"server":{"command":"node"}}}`, toolInventory: []backend.ToolDefinitionSummary{{Name: "read", Protected: true}}}
 	a.mcpF.Search.Set("not-a-match")
 	a.builtinToolSearch = "not-a-match"
+	a.contextToolsOpen = true
 	for _, tc := range []struct {
 		name string
 		draw func()
 		want string
-	}{{"servers", a.mcpServerList, "无匹配结果"}, {"builtins", a.builtinToolsGrid, "没有匹配的工具"}} {
+	}{{"servers", a.mcpServerList, "无匹配结果"}, {"builtins", a.settingsBuiltinTools, "没有匹配的工具"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()

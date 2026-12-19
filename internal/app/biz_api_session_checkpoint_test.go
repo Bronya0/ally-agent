@@ -2,6 +2,7 @@
 package app
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,14 +23,28 @@ func TestAPISessionHistoryCheckpointPresence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newIsolatedChatTestApp(t)
 			const sid = "snapshot"
-			if err := a.SaveSession(SessionSnapshot{
+			snapshot := SessionSnapshot{
 				ID: sid,
 				Messages: []map[string]any{
 					{"role": "assistant", "content": "saved UI reply", "done": true},
 				},
 				ContextTokens: 12,
-			}); err != nil {
-				t.Fatal(err)
+			}
+			if tc.checkpoint == "empty" {
+				if err := a.SaveSession(snapshot); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				// A v0 session may have a usable UI snapshot but a missing
+				// or unreadable history sidecar. Keep testing this fallback
+				// without asking a v1 writer to create a v0 fixture.
+				raw, err := json.Marshal(snapshot)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := writeCompressedJSONAtomic(a.sessionSnapshotPath(sid), raw); err != nil {
+					t.Fatal(err)
+				}
 			}
 			switch tc.checkpoint {
 			case "corrupt":

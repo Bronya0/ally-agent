@@ -13,7 +13,7 @@ func TestAPISendMessageRoutesSubagentModel(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			handler, a, token := newApiTestHandler(t)
 			delegate := subagentToolCallReply("subagent", `{"task":"Review the plan","role":"reviewer","maxSteps":1}`)
-			main := newSubagentReportHarness(t, delegate, subagentTextReply("child follows main"), subagentTextReply("main finished"))
+			main := newRoutedReportHarness(t, subagentTextReply("child follows main"), delegate, subagentTextReply("main finished"), subagentTextReply("main finished"))
 			child := newSubagentReportHarness(t, subagentTextReply("child finished"))
 			mainModel := ModelConfig{ProviderName: "main", Model: "gpt-5.1", BaseURL: main.server.URL, APIKey: "main-key", ReasoningEffort: "low"}
 			childModel := ModelConfig{ProviderName: "child", Model: "gpt-5.2", BaseURL: child.server.URL, APIKey: "child-key", ReasoningEffort: "high"}
@@ -52,6 +52,14 @@ func TestAPISendMessageRoutesSubagentModel(t *testing.T) {
 			wantMain, wantChild := 3, 0
 			if mode == "explicit" {
 				wantMain, wantChild = 2, 1
+			}
+			// An immediate result can share the first post-spawn request.
+			// Otherwise the parent gets one more turn to review it.
+			if !requestContainsChildReport(t, mainRequests[len(mainRequests)-1]) {
+				t.Fatal("parent did not receive child outcome")
+			}
+			if len(mainRequests) == wantMain+1 {
+				wantMain++
 			}
 			if len(mainRequests) != wantMain || len(childRequests) != wantChild {
 				t.Fatalf("requests (main, child) = (%d, %d), want (%d, %d)", len(mainRequests), len(childRequests), wantMain, wantChild)

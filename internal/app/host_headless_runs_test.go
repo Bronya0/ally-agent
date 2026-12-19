@@ -2,11 +2,14 @@
 package app
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -430,6 +433,87 @@ func TestHeadlessRunIdempotency(t *testing.T) {
 	c.call("DELETE", p, "", 200)
 	if rec := submit(p, "job"); rec.Code != 404 {
 		t.Fatal(rec.Body.String())
+	}
+}
+
+func TestHeadlessUnifiedSessionKeepsResultsAndReceiptsAfterRestart(t *testing.T) {
+	var calls atomic.Int32
+	const reply = "unified checkpoint reply"
+	c := newRunTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, subagentTextReply(reply))
+	})
+	path := c.newSession()
+	sid := strings.TrimPrefix(path, "sessions/")
+	submit := func(h http.Handler, message string) (*httptest.ResponseRecorder, map[string]any) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/"+path+"/messages", strings.NewReader(fmt.Sprintf(`{"message":%q}`, message)))
+		req.Header.Set("Authorization", "Bearer test")
+		req.Header.Set("Idempotency-Key", "unified-1")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var payload map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		return rec, payload
+	}
+	const input = "unified checkpoint input"
+	rec, payload := submit(c.h, input)
+	id := apiRequireOK(t, rec, payload)["runId"].(string)
+	if got := c.poll(path, id, "done"); got["result"] != reply {
+		t.Fatalf("initial result: %v", got)
+	}
+	c.call(http.MethodPost, path+"/release", "", 200)
+
+	for _, old := range c.a.historyDiskPaths(sid) {
+		if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("duplicate model history file %s: %v", old, err)
+		}
+	}
+	file, err := os.Open(c.a.sessionSnapshotPath(sid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := gzip.NewReader(file)
+	if err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	var physical struct {
+		StorageVersion int             `json:"storageVersion"`
+		History        json.RawMessage `json:"history"`
+	}
+	err = json.NewDecoder(in).Decode(&physical)
+	in.Close()
+	file.Close()
+	if err != nil || physical.StorageVersion != 1 || !strings.Contains(string(physical.History), reply) {
+		t.Fatalf("missing versioned checkpoint or its model history: version=%d err=%v", physical.StorageVersion, err)
+	}
+
+	a := newApiTestApp(t)
+	a.sessionsDir, a.historiesDir = c.a.sessionsDir, c.a.historiesDir
+	after := runTestClient{t, a, a.headlessHandler("test", c.sink), c.sink}
+	if got := after.call(http.MethodGet, path+"/result?runId="+id, "", 200); got["status"] != "done" || got["result"] != reply {
+		t.Fatalf("result after restart: %v", got)
+	}
+	messages := after.call(http.MethodGet, path+"/messages", "", 200)["messages"].([]any)
+	var haveUser, haveReply bool
+	for _, row := range messages {
+		msg := row.(map[string]any)
+		haveUser = haveUser || msg["role"] == "user" && msg["content"] == input
+		haveReply = haveReply || msg["role"] == "assistant" && msg["content"] == reply
+	}
+	if !haveUser || !haveReply {
+		t.Fatalf("history after restart: %v", messages)
+	}
+	rec, payload = submit(after.h, input)
+	if replay := apiRequireOK(t, rec, payload); replay["runId"] != id || replay["queued"] != false {
+		t.Fatalf("receipt after restart: %v", replay)
+	}
+	if rec, _ := submit(after.h, "changed"); rec.Code != http.StatusConflict || calls.Load() != 1 {
+		t.Fatalf("changed replay: status=%d provider calls=%d", rec.Code, calls.Load())
 	}
 }
 

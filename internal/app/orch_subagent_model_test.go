@@ -4,16 +4,27 @@ package app
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
+
+func requestContainsChildReport(t *testing.T, req subagentReportRequest) bool {
+	t.Helper()
+	for _, m := range req.Messages {
+		if strings.Contains(m.Content, "child follows main") || strings.Contains(m.Content, "child finished") {
+			return true
+		}
+	}
+	return false
+}
 
 func TestSubagentModelChatRouting(t *testing.T) {
 	for _, mode := range []string{"follow", "independent", "removed"} {
 		t.Run(mode, func(t *testing.T) {
 			a := newIsolatedChatTestApp(t)
 			delegate := subagentToolCallReply("subagent", `{"task":"Inspect the plan","role":"reviewer","maxSteps":1}`)
-			main := newSubagentReportHarness(t, delegate, subagentTextReply("main finished"), subagentTextReply("main finished"))
+			main := newRoutedReportHarness(t, subagentTextReply("child follows main"), delegate, subagentTextReply("main finished"), subagentTextReply("main finished"))
 			child := newSubagentReportHarness(t, subagentTextReply("child finished"))
 			cfg := subagentReportBaseConfig(main.server.URL, a.config.Workspace)
 			cfg.Model, cfg.ProviderName, cfg.ReasoningEffort = "gpt-5.1", "primary", "low"
@@ -26,9 +37,6 @@ func TestSubagentModelChatRouting(t *testing.T) {
 			}
 			if mode == "removed" {
 				cfg.Models[0].ProviderName = "different"
-			}
-			if mode == "follow" {
-				main.script[1] = subagentTextReply("child follows main")
 			}
 			recorder := &compactRecorder{done: make(chan struct{})}
 			a.events = recorder
@@ -50,6 +58,14 @@ func TestSubagentModelChatRouting(t *testing.T) {
 				wantChild = 1
 			}
 			mainRequests, childRequests := main.recorded(), child.recorded()
+			// An immediate result can share the first post-spawn request.
+			// Otherwise the parent gets one more turn to review it.
+			if mode != "removed" && !requestContainsChildReport(t, mainRequests[len(mainRequests)-1]) {
+				t.Fatal("parent did not receive child outcome")
+			}
+			if len(mainRequests) == wantMain+1 && mode != "removed" {
+				wantMain++
+			}
 			if len(mainRequests) != wantMain || len(childRequests) != wantChild {
 				t.Fatalf("requests (main, child) = (%d, %d), want (%d, %d)", len(mainRequests), len(childRequests), wantMain, wantChild)
 			}

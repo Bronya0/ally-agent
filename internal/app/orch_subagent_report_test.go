@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -46,6 +47,14 @@ type subagentReportHarness struct {
 
 func newSubagentReportHarness(t *testing.T, replies ...string) *subagentReportHarness {
 	t.Helper()
+	return newRoutedReportHarness(t, "", replies...)
+}
+
+// Chat and child requests may arrive in either order. Separate their scripts
+// by the model-visible delegation capability, even if both use the same URL.
+func newRoutedReportHarness(t *testing.T, childReply string, replies ...string) *subagentReportHarness {
+	t.Helper()
+	mainIndex := 0
 	h := &subagentReportHarness{script: replies}
 	h.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req subagentReportRequest
@@ -55,14 +64,15 @@ func newSubagentReportHarness(t *testing.T, replies ...string) *subagentReportHa
 		}
 		req.Authorization = r.Header.Get("Authorization")
 		h.mu.Lock()
-		index := len(h.sent)
 		h.sent = append(h.sent, req)
-		h.mu.Unlock()
-
 		reply := subagentTextReply("unscripted reply")
-		if index < len(h.script) {
-			reply = h.script[index]
+		if childReply != "" && !slices.ContainsFunc(req.Tools, func(t openai.Tool) bool { return t.Function != nil && t.Function.Name == "subagent" }) {
+			reply = childReply
+		} else if mainIndex < len(h.script) {
+			reply = h.script[mainIndex]
+			mainIndex++
 		}
+		h.mu.Unlock()
 		if reply == overflowLengthError {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
@@ -255,10 +265,10 @@ func TestSubagentBudgetExhaustionNeverRunsDiscardedToolCalls(t *testing.T) {
 	tools := []openai.Tool{subagentReportTool("calculate"), subagentReportTool("create")}
 
 	result, err := app.executeDelegate(context.Background(), cfg, "session-1", AgentDelegateRequest{
-		Task:         "write marker.txt",
-		CleanContext: true,
-		MaxSteps:     1,
-		tools:        tools,
+		Task: "write marker.txt",
+
+		MaxSteps: 1,
+		tools:    tools,
 	})
 	if err != nil {
 		t.Fatalf("executeDelegate() error = %v", err)

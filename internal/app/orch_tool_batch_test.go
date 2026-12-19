@@ -352,7 +352,7 @@ func TestAgentLoopsKeepPeersWhenACallFails(t *testing.T) {
 			cfg := subagentReportBaseConfig(harness.server.URL, workspace)
 			if child {
 				_, err := a.executeDelegate(context.Background(), cfg, "batch-child", AgentDelegateRequest{
-					Task: "exercise one batch", CleanContext: true, MaxSteps: 3,
+					Task: "exercise one batch", MaxSteps: 3,
 					tools: []openai.Tool{subagentReportTool("create"), subagentReportTool("calculate")},
 				})
 				if err != nil {

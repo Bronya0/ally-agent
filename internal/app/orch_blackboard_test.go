@@ -117,7 +117,7 @@ func TestSubagentBlackboardHistorySurvivesToolsAndForcedReport(t *testing.T) {
 		t.Fatal("publication failed")
 	}
 	result, err := a.executeDelegate(ctx, cfg, "audit", AgentDelegateRequest{
-		Task: "calculate and report", CleanContext: true, MaxSteps: 2,
+		Task: "calculate and report", MaxSteps: 2,
 		tools: []openai.Tool{subagentReportTool("calculate")},
 	})
 	if err != nil || result.Summary != "report" || result.StopReason != "step_limit" {
@@ -166,7 +166,7 @@ func TestSubagentBlackboardProtocolOnlyRequiresReport(t *testing.T) {
 				t.Fatal(err)
 			}
 			result, err := a.executeDelegate(ctx, cfg, "audit", AgentDelegateRequest{
-				Task: "work and report", CleanContext: true, MaxSteps: budget,
+				Task: "work and report", MaxSteps: budget,
 				tools: []openai.Tool{subagentReportTool("calculate")},
 			})
 			if err != nil || result.Status != "completed" || result.Summary != "actual report" {
@@ -200,7 +200,7 @@ func TestSubagentBlackboardMissingReportRecoveryIsBounded(t *testing.T) {
 	defer closeBoard()
 	cfg := subagentReportBaseConfig(h.server.URL, t.TempDir())
 	result, err := a.executeDelegate(ctx, cfg, "audit", AgentDelegateRequest{
-		Task: "work and report", CleanContext: true, MaxSteps: 2,
+		Task: "work and report", MaxSteps: 2,
 		tools: []openai.Tool{subagentReportTool("calculate")},
 	})
 	if err != nil || result.Status == "completed" || result.Error == "" || result.StopReason != "step_limit" {
@@ -276,11 +276,11 @@ func TestSubagentBlackboardDisplayIsBoundedIsolatedAndDetached(t *testing.T) {
 func TestChatBlackboardSkippedDelegateDoesNotLeavePeer(t *testing.T) {
 	redirectAppStateDir(t)
 	first := sseChatToolCallChunk("blocked", "ask", `{"questions":[{"question":"继续吗？","options":[{"label":"是","description":"继续"},{"label":"否","description":"停下"}]}]}`) +
-		sseChatToolCallChunk("skipped", "subagent", `{"name":"worker","role":"tester","task":"inspect","cleanContext":true,"maxSteps":2}`) +
+		sseChatToolCallChunk("skipped", "subagent", `{"name":"worker","role":"tester","task":"inspect","maxSteps":2}`) +
 		sseChatFinishChunk("tool_calls") + sseDone
-	h := newSubagentReportHarness(t, first,
-		subagentToolCallReply("subagent", `{"name":"worker","description":"superseded-label","model":"unwanted-override","role":"tester","task":"inspect","cleanContext":true,"maxSteps":2}`),
-		subagentTextReply("child report"), subagentTextReply("parent report"),
+	h := newRoutedReportHarness(t, subagentTextReply("child report"), first,
+		subagentToolCallReply("subagent", `{"name":"worker","description":"superseded-label","model":"unwanted-override","role":"tester","task":"inspect","maxSteps":2}`),
+		subagentTextReply("parent report"), subagentTextReply("parent report"),
 	)
 	a := newIsolatedChatTestApp(t)
 	a.stats = nil
@@ -291,15 +291,17 @@ func TestChatBlackboardSkippedDelegateDoesNotLeavePeer(t *testing.T) {
 		t.Fatalf("skipped delegate was started or could not retry: %+v", runs)
 	}
 	requests := h.recorded()
-	if len(requests) != 4 {
-		t.Fatalf("requests=%d, want 4", len(requests))
+	if len(requests) != 4 && len(requests) != 5 {
+		t.Fatalf("requests=%d", len(requests))
 	}
-	if requests[2].Model != cfg.Model {
-		t.Fatalf("delegate took a model override: %q", requests[2].Model)
+	for _, req := range requests {
+		if req.Model != cfg.Model {
+			t.Fatalf("delegate took a model override: %q", req.Model)
+		}
 	}
 	var reported bool
-	for _, message := range requests[3].Messages {
-		if message.Role != openai.ChatMessageRoleTool || !strings.Contains(message.Content, "child report") {
+	for _, message := range requests[len(requests)-1].Messages {
+		if message.Role != openai.ChatMessageRoleUser || !strings.Contains(message.Content, "child report") {
 			continue
 		}
 		reported = true

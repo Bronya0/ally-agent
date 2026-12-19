@@ -260,7 +260,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 ### `POST /api/v1/sessions/{id}/cancel` — 终止会话当前运行
 
-推荐 `?runId=...`，只取消对应任务，已结束或 ID 不符返回 409。省略时等同界面按 ESC，也可取消手动压缩。响应 `data.wasRunning` 表示是否发出取消，取消聊天时还返回 `runId`，取消压缩另带 `compacting=true`。取消是异步的，继续轮询至空闲；空闲时幂等 no-op，不存在返回 404。
+推荐 `?runId=...`，只取消对应任务，已结束或 ID 不符返回 409。省略时取消当前整轮或手动压缩。HTTP 取消整轮时也会停掉本轮子代理，不采用桌面 ESC 先停主代理的交互。响应 `data.wasRunning` 表示是否发出取消，取消聊天时还返回 `runId`，取消压缩另带 `compacting=true`。取消是异步的，继续轮询至空闲；空闲时幂等 no-op，不存在返回 404。
 
 ### `POST /api/v1/sessions/{id}/compact` — 压缩会话历史
 
@@ -403,7 +403,11 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 ### `GET /api/v1/subagents` — 查询子代理运行状态
 
-返回 `data.count` 和 `data.subagents[]`。每项包含 `id`、`description`、`profile`、`status`、`steps` 和 `startTime`。可选字段包括 `sessionId`、`name`、`role`、`model`、`providerName`、`reasoningEffort`、`independentModel`、`stopReason`、`summary`、`filesRead`、`filesEdited`、`error`、`totalTokens` 和 `toolCalls`。可通过 `sessionId` 在客户端筛选。
+返回 `data.count` 和 `data.subagents[]`。每项包含 `id`、`description`、`profile`、`status`、`steps` 和 `startTime`。可选字段包括 `sessionId`、`name`、`role`、`model`、`providerName`、`reasoningEffort`、`independentModel`、`stopReason`、`summary`、`filesRead`、`filesEdited`、`error`、`totalTokens` 和 `toolCalls`。可通过 `sessionId` 在客户端筛选。此接口只读；当前没有单独取消或控制子代理的 HTTP 接口。
+
+聊天子代理的 `status` 包括 `queued`、`running`、`waiting`、`completed`、`failed`、`cancelled` 和 `timed_out`。结合 `stopReason` 判断是否达到步数上限。`task` 给出任务，`filesEdited` 为实际改动。失败或取消时仍可包含部分成果。`progress`、`latestTool` 和 `blocker` 分别记录进展、最近的工具和卡点。`latestToolName` 与 `latestToolPurpose` 将最近一次实际工具调用和用途分开。`steps` / `maxSteps` 表示已用和可用步数，`contextTokens` / `contextWindow` 表示当前上下文用量和已知窗口上限，`durationMs` 是耗时。模型窗口未知时不显示上限。
+
+`exchange` 提供最近 16 条主子通信。每条有 `seq`、`kind`、`text` 和 `received`。派活消息使用顶层 `task`。接收方模型返回有效响应后，`received` 才变为 true。
 
 ### `GET /api/v1/workspace` — 查询工作区配置
 
@@ -496,12 +500,12 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 
 ### `GET /api/v1/context/settings` — 查询自动加载选择
 
-返回 `options[]`（`id`、`label`、`description`、`enabled`）、`disabledContext`、`disabledTools`、`customPrompt`，以及下表中的自动压缩设置。
+返回 `options[]`（`id`、`label`、`description`、`enabled`）、`disabledContext`、`disabledTools`、`subagentDisabledTools`、`customPrompt`，以及下表中的自动压缩设置。
 不返回模型密钥、SSH 凭据或完整系统提示词。
 
 ### `PUT /api/v1/context/settings` — 修改上下文设置
 
-请求可选字段包括 `disabledContext: string[]`、`disabledTools: string[]`、`customPrompt: string`，以及以下自动压缩设置。GET 查询、PUT 修改：
+请求可选字段包括 `disabledContext: string[]`、`disabledTools: string[]`、`subagentDisabledTools: string[]`、`customPrompt: string`，以及以下自动压缩设置。GET 查询、PUT 修改：
 
 | 字段 | 可选值 / 范围 | 说明 |
 |------|---------------|------|
@@ -515,7 +519,7 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 
 更新时至少提供一个可编辑字段。成功后返回与 GET 相同结构的新设置。
 未提供字段保留；显式 `[]` 清空禁用项，空字符串清空自定义提示词，`null` 和未知字段/名称返回 400。GET 返回的只读 `options` 可以原样回传，保存时忽略，不计入至少一个可编辑字段的要求。
-包括文件与命令工具在内的所有内置工具均可禁用，复用现有规范化规则。
+包括文件与命令工具在内的所有内置工具均可禁用，复用现有规范化规则。`subagentDisabledTools` 为子代理额外禁用的内置工具；主工具列表已禁用的项无法在子代理中启用，固定不可用的项不存入额外禁用列表。
 这些设置在 Ally 实例内共享，不按客户端、工作区或会话分别配置。选择对新会话生效，现有会话保持首次请求的选择，压缩重建也沿用该选择；快照在内存中，释放后清理。
 
 将 `builtin_system_prompt` 加入 `disabledContext` 可关掉主会话的 Ally 内置系统提示词与运行环境。默认开启；不改变工具 Schema、执行权限或其他上下文加载项的配置。

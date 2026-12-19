@@ -9,7 +9,6 @@ package app
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -82,6 +81,8 @@ type SessionSnapshot struct {
 	ContextTokens int              `json:"contextTokens,omitempty"`
 	HasSnapshot   bool             `json:"hasSnapshot"`
 	Messages      []map[string]any `json:"messages"`
+	// Display-only child reports detached from the transcript by compaction.
+	DetachedSubagents []map[string]any `json:"detachedSubagents,omitempty"`
 }
 
 // ListSessionIndex is the startup fast path: no directory scans or snapshot
@@ -172,8 +173,10 @@ func (a *App) reconcileSessionEntries(ctx context.Context, entries []SessionInde
 		}
 		if index, exists := entryIndexes[sessionID]; exists {
 			if !entries[index].HasSnapshot {
-				entries[index].HasSnapshot = true
-				changed = true
+				if record, err := a.readSessionRecord(sessionID); err == nil && record.Snapshot != nil {
+					entries[index].HasSnapshot = true
+					changed = true
+				}
 			}
 			continue
 		}
@@ -211,7 +214,7 @@ func (a *App) reconcileSessionEntries(ctx context.Context, entries []SessionInde
 			continue
 		}
 		if entry.HasSnapshot {
-			snapshot, snapshotErr := readCompressedSessionSnapshot(a.sessionSnapshotPath(entry.ID))
+			snapshot, snapshotErr := a.readSessionSnapshot(entry.ID)
 			if snapshotErr != nil {
 				continue
 			}
@@ -259,7 +262,7 @@ func isTranscriptContext(m openai.ChatCompletionMessage) bool {
 		return true
 	}
 	id, _, ok := parseTurnNotice(m)
-	return ok && (id == "run-status" || id == extraRootsTurnNotice.id)
+	return ok && (id == "run-status" || id == delegateNoticeID || id == extraRootsTurnNotice.id)
 }
 
 func isCancelledTurnMarker(m openai.ChatCompletionMessage) bool {
@@ -287,7 +290,7 @@ func (a *App) LoadSession(sessionID string) (SessionSnapshot, error) {
 
 func (a *App) loadSessionLocked(sessionID string) (SessionSnapshot, error) {
 	if path := a.sessionSnapshotPath(sessionID); path != "" {
-		if snapshot, err := readCompressedSessionSnapshot(path); err == nil {
+		if snapshot, err := a.readSessionSnapshot(sessionID); err == nil {
 			snapshot.HasSnapshot = true
 			// Ordinary sessions keep the snapshot-only fast path. Model history
 			// is needed for recovery only when this session has saved images.
@@ -351,10 +354,9 @@ func (a *App) loadSessionLocked(sessionID string) (SessionSnapshot, error) {
 		}
 	}
 	snapshot = normalizeSessionSnapshot(snapshot, sessionID)
-	snapshot.HasSnapshot = true
-	if err := a.saveSessionLocked(snapshot); err != nil {
-		snapshot.HasSnapshot = false
-	}
+	// History-only legacy sessions are recovered on demand without turning
+	// a load into a migration or changing who owns the next snapshot save.
+	snapshot.HasSnapshot = false
 	return snapshot, nil
 }
 
@@ -461,12 +463,14 @@ func (a *App) saveSessionLocked(snapshot SessionSnapshot) error {
 // metadata-only changes.
 func (a *App) writeSessionSnapshotLocked(snapshot SessionSnapshot) error {
 	snapshot.HasSnapshot = true
-	encoded, err := marshalSessionSnapshot(snapshot, maxSessionSnapshotJSONBytes)
+	record, err := a.loadSessionRecordForSave(snapshot.ID)
 	if err != nil {
 		return err
 	}
-
-	if err := writeCompressedJSONAtomic(a.sessionSnapshotPath(snapshot.ID), encoded); err != nil {
+	if err := record.setPresentation(snapshot); err != nil {
+		return err
+	}
+	if err := writeDiskSessionRecord(a.sessionSnapshotPath(snapshot.ID), record); err != nil {
 		return err
 	}
 	return a.upsertSessionIndexLocked(sessionIndexEntryFromSnapshot(snapshot))
@@ -542,21 +546,28 @@ func (a *App) RenameSession(sessionID, title string) error {
 		return os.ErrNotExist
 	}
 	path := a.sessionSnapshotPath(sessionID)
-	var oldSnapshot, newSnapshot []byte
-	hasSnapshot := false
-	if oldSnapshot, err = os.ReadFile(path); err == nil {
-		hasSnapshot = true
-		snapshot, readErr := readCompressedSessionSnapshot(path)
-		if readErr != nil {
-			return readErr
-		}
+	var newSnapshot []byte
+	oldSnapshot, err := os.ReadFile(path)
+	hasSnapshot := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	record, readErr := a.loadSessionRecordForSave(sessionID)
+	if readErr != nil {
+		return readErr
+	}
+	snapshot, readErr := record.presentation()
+	if readErr == nil {
 		snapshot.Title = title
-		newSnapshot, err = marshalSessionSnapshot(snapshot, maxSessionSnapshotJSONBytes)
+		if err := record.setPresentation(snapshot); err != nil {
+			return err
+		}
+		newSnapshot, err = marshalDiskSessionRecord(record)
 		if err != nil {
 			return err
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+	} else if !errors.Is(readErr, os.ErrNotExist) {
+		return readErr
 	}
 	indexPath := a.sessionIndexPath()
 	oldIndex, indexErr := os.ReadFile(indexPath)
@@ -570,7 +581,7 @@ func (a *App) RenameSession(sessionID, title string) error {
 }
 
 func commitSessionRename(snapshotPath string, newSnapshot, oldSnapshot []byte, hasSnapshot bool, indexPath string, oldIndex []byte, hasIndex bool, writeIndex func() error) error {
-	if hasSnapshot {
+	if len(newSnapshot) != 0 {
 		if err := writeCompressedJSONAtomic(snapshotPath, newSnapshot); err != nil {
 			return err
 		}
@@ -585,6 +596,8 @@ func commitSessionRename(snapshotPath string, newSnapshot, oldSnapshot []byte, h
 func rollbackSessionRenameFiles(snapshotPath string, oldSnapshot []byte, hasSnapshot bool, indexPath string, oldIndex []byte, hasIndex bool) {
 	if hasSnapshot {
 		_ = writeAtomicBytes(snapshotPath, oldSnapshot, 0o600)
+	} else {
+		_ = os.Remove(snapshotPath)
 	}
 	if hasIndex {
 		_ = writeAtomicBytes(indexPath, oldIndex, 0o600)
@@ -648,7 +661,7 @@ func (a *App) deleteSessionRecords(sessionID string) error {
 		return err
 	}
 	a.sessionIndexRevision++
-	if path := a.sessionSnapshotPath(sessionID); path != "" {
+	for _, path := range []string{a.sessionSnapshotPath(sessionID), a.legacySessionSnapshotPath(sessionID)} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -670,7 +683,7 @@ func (a *App) sessionSnapshotPath(sessionID string) string {
 	if a.sessionsDir == "" {
 		return ""
 	}
-	return filepath.Join(a.sessionsDir, url.PathEscape(strings.TrimSpace(sessionID))+".json.gz")
+	return filepath.Join(a.sessionsDir, "records", url.PathEscape(strings.TrimSpace(sessionID))+".json.gz")
 }
 
 func (a *App) sessionIndexPath() string {
@@ -1090,15 +1103,23 @@ func stringValue(value any) string {
 }
 
 func (a *App) diskSnapshotSessionIDs() []string {
-	return diskSessionIDs(a.sessionsDir, ".json.gz")
+	if a.sessionsDir == "" {
+		return nil
+	}
+	ids := append(diskSessionIDs(filepath.Join(a.sessionsDir, "records"), ".json.gz"), diskSessionIDs(a.sessionsDir, ".json.gz")...)
+	sort.Strings(ids)
+	return slices.Compact(ids)
 }
 
 func (a *App) snapshotIndexEntry(sessionID string) SessionIndexEntry {
-	if snapshot, err := readCompressedSessionSnapshot(a.sessionSnapshotPath(sessionID)); err == nil {
-		entry := sessionIndexEntryFromSnapshot(snapshot)
-		entry.ID = sessionID
-		entry.HasSnapshot = true
-		return entry
+	if record, err := a.readSessionRecord(sessionID); err == nil {
+		if snapshot, err := record.presentation(); err == nil {
+			entry := sessionIndexEntryFromSnapshot(snapshot)
+			entry.ID = sessionID
+			entry.HasSnapshot = true
+			return entry
+		}
+		return a.legacySessionIndexEntry(sessionID)
 	}
 	entry := SessionIndexEntry{ID: sessionID, Title: "Session", HasSnapshot: true}
 	if stat, err := os.Stat(a.sessionSnapshotPath(sessionID)); err == nil {
@@ -1109,7 +1130,7 @@ func (a *App) snapshotIndexEntry(sessionID string) SessionIndexEntry {
 }
 
 func (a *App) diskHistorySessionIDs() []string {
-	// An upgraded session can have both a compressed and a legacy record.
+	// An upgraded session can have both compressed and legacy history.
 	return slices.Compact(diskSessionIDs(a.historiesDir, ".json.gz", ".json"))
 }
 
@@ -1159,12 +1180,9 @@ func (a *App) legacySessionIndexEntry(sessionID string) SessionIndexEntry {
 		}
 		entry.ContextTokens = estimateTokensFromMessages(history)
 	}
-	if stat, err := os.Stat(a.historyDiskPaths(sessionID)[0]); err == nil {
-		entry.CreatedAt = stat.ModTime().UnixMilli()
-		entry.UpdatedAt = stat.ModTime().UnixMilli()
-	} else if stat, err := os.Stat(a.historyDiskPaths(sessionID)[1]); err == nil {
-		entry.CreatedAt = stat.ModTime().UnixMilli()
-		entry.UpdatedAt = stat.ModTime().UnixMilli()
+	if modified := a.sessionHistoryModTime(sessionID); !modified.IsZero() {
+		entry.CreatedAt = modified.UnixMilli()
+		entry.UpdatedAt = entry.CreatedAt
 	}
 	return normalizeSessionIndexEntry(entry)
 }
@@ -1212,36 +1230,11 @@ func legacySessionMessageRow(entry fastCompactEntry) map[string]any {
 }
 
 func readCompressedSessionSnapshot(path string) (SessionSnapshot, error) {
-	file, err := os.Open(path)
+	record, err := readDiskSessionRecord(path)
 	if err != nil {
 		return SessionSnapshot{}, err
 	}
-	defer file.Close()
-	reader, err := gzip.NewReader(file)
-	if err != nil {
-		return SessionSnapshot{}, err
-	}
-	defer reader.Close()
-	var data []byte
-	if hint := gzipUncompressedSizeHint(file); hint > 0 {
-		// 按 gzip 尾部记录的长度预留容量：io.ReadAll 从 512 字节起翻倍扩容，
-		// 一份几 MB 的快照要重排好几次，垃圾量是最终大小的两三倍。
-		buf := bytes.NewBuffer(make([]byte, 0, hint+1))
-		if _, err := buf.ReadFrom(io.LimitReader(reader, maxSessionSnapshotJSONBytes+1)); err != nil {
-			return SessionSnapshot{}, err
-		}
-		data = buf.Bytes()
-	} else if data, err = io.ReadAll(io.LimitReader(reader, maxSessionSnapshotJSONBytes+1)); err != nil {
-		return SessionSnapshot{}, err
-	}
-	if len(data) > maxSessionSnapshotJSONBytes {
-		return SessionSnapshot{}, fmt.Errorf("session snapshot exceeds %d bytes", maxSessionSnapshotJSONBytes)
-	}
-	var snapshot SessionSnapshot
-	if err := json.Unmarshal(data, &snapshot); err != nil {
-		return SessionSnapshot{}, err
-	}
-	return snapshot, nil
+	return record.presentation()
 }
 
 // gzipUncompressedSizeHint reads the ISIZE trailer: the uncompressed length
@@ -1278,14 +1271,6 @@ func writeCompressedJSONAtomic(path string, data []byte) error {
 
 // ── Saved history persistence ─────────────────────────────────
 
-func (a *App) historyDiskPaths(sessionID string) []string {
-	safeName := url.PathEscape(sessionID)
-	return []string{
-		filepath.Join(a.historiesDir, safeName+".json.gz"),
-		filepath.Join(a.historiesDir, safeName+".json"),
-	}
-}
-
 func (a *App) saveHistory(sessionID string, messages []openai.ChatCompletionMessage) error {
 	if sessionID == "" {
 		return nil
@@ -1319,7 +1304,7 @@ func (a *App) saveHistory(sessionID string, messages []openai.ChatCompletionMess
 	a.publishHistoryLocked(sessionID, inMemory, task, breakdown)
 	a.mu.Unlock()
 
-	if a.historiesDir == "" {
+	if a.sessionsDir == "" {
 		return nil
 	}
 	disk := sanitizeHistoryMessagesForDisk(inMemory)
@@ -1337,15 +1322,28 @@ func (a *App) publishHistoryLocked(sessionID string, history []openai.ChatComple
 }
 
 func (a *App) writeSessionHistory(sessionID string, payload any) error {
-	paths := a.historyDiskPaths(sessionID)
-	if err := writeCompressedHistoryPayload(paths[0], payload); err != nil {
-		log.Printf("saveHistory: failed to write %s: %v", paths[0], err)
+	history, err := json.Marshal(payload)
+	if err != nil {
 		return err
 	}
-	if err := os.Remove(paths[1]); err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.Printf("saveHistory: failed to remove legacy %s: %v", paths[1], err)
+	a.sessionMu.Lock()
+	defer a.sessionMu.Unlock()
+	record, err := a.loadSessionRecordForSave(sessionID)
+	if err != nil {
+		return err
 	}
-	return nil
+	snapshot, snapshotErr := record.presentation()
+	record.History = history
+	record.HistoryUpdatedAt = time.Now().UnixMilli()
+	if snapshotErr == nil {
+		if err := record.setPresentation(snapshot); err != nil {
+			return err
+		}
+	} else if !errors.Is(snapshotErr, os.ErrNotExist) {
+		return snapshotErr
+	}
+	record.Version = sessionRecordVersion
+	return writeDiskSessionRecord(a.sessionSnapshotPath(sessionID), record)
 }
 
 // countToolMessages detects tool results removed by history repair, which
@@ -1380,12 +1378,6 @@ func (a *App) restoreSavedHistoryBreakdown(sessionID string) {
 		a.liveBreakdown = map[string]ContextBreakdown{}
 	}
 	a.liveBreakdown[sessionID] = breakdown
-}
-
-func writeCompressedHistoryPayload(diskPath string, payload any) error {
-	return writeGzipFileAtomic(diskPath, ".history-*.tmp", func(w io.Writer) error {
-		return json.NewEncoder(w).Encode(payload)
-	})
 }
 
 // A per-session load ticket and revision. Release drops the ticket, so an
@@ -1507,44 +1499,23 @@ func (a *App) readHistoryFromDisk(sessionID string) ([]openai.ChatCompletionMess
 }
 
 func (a *App) readHistoryFromDiskWithPresence(sessionID string) ([]openai.ChatCompletionMessage, func(), bool) {
-	if a.historiesDir == "" {
+	record, err := readDiskSessionRecord(a.sessionSnapshotPath(sessionID))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		// Do not replay a stale legacy history if the canonical file is damaged.
 		return nil, nil, false
 	}
-	paths := a.historyDiskPaths(sessionID)
+	data := record.History
+	if len(data) == 0 {
+		data, _ = a.readLegacySessionHistory(sessionID)
+	}
+	if len(data) == 0 {
+		return nil, nil, false
+	}
 	var messages []openai.ChatCompletionMessage
-	loaded := false
-	var restoreReplay func()
-	for index, diskPath := range paths {
-		file, err := os.Open(diskPath)
-		if err != nil {
-			continue
-		}
-		var source io.Reader = file
-		var zr *gzip.Reader
-		if index == 0 {
-			zr, err = gzip.NewReader(file)
-			if err != nil {
-				_ = file.Close()
-				continue
-			}
-			source = zr
-		}
-		data, readErr := io.ReadAll(source)
-		if zr != nil {
-			_ = zr.Close()
-		}
-		_ = file.Close()
-		data = bytesTrimUTF8BOM(data)
-		if readErr != nil || json.Unmarshal(data, &messages) != nil {
-			continue
-		}
-		messages, restoreReplay = a.modelHistoryFromStorage(sessionID, data, messages)
-		loaded = true
-		break
-	}
-	if !loaded {
+	if json.Unmarshal(data, &messages) != nil {
 		return nil, nil, false
 	}
+	messages, restoreReplay := a.modelHistoryFromStorage(sessionID, data, messages)
 	return sanitizeHistoryMessages(messages), restoreReplay, true
 }
 

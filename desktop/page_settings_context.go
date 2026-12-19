@@ -70,44 +70,144 @@ func (a *desktop) settingsContextLoading() {
 	a.viewRegion("settings-context-sources", a.settingsContextSources)
 	a.settingsContextCompact()
 	a.settingsBuiltinTools()
+	a.settingsSubagentTools()
+}
+
+type builtinToolSettings struct {
+	prefix, title, note, disclosure string
+	open                            *bool
+	query                           *string
+	child                           bool
 }
 
 func (a *desktop) settingsBuiltinTools() {
-	title := locales.Text("内置工具 Schema")
-	note := locales.Text("所有内置工具均可单独开关，也可一键切换；仅新会话生效。")
-	uikit.FormCardWithAction("settings-context-tools", title, note, func() {
-		a.viewRegion("settings-builtin-master", func() {
+	a.settingsToolScope(builtinToolSettings{
+		prefix: "builtin", title: locales.Text("内置工具 Schema"),
+		note:       locales.Text("所有内置工具均可单独开关，也可一键切换；仅新会话生效。"),
+		disclosure: locales.Text("内置工具开关"), open: &a.contextToolsOpen, query: &a.builtinToolSearch,
+	})
+}
+
+func (a *desktop) settingsSubagentTools() {
+	a.settingsToolScope(builtinToolSettings{
+		prefix: "subagent", title: locales.Text("子代理工具"),
+		note:       locales.Text("仅对新会话生效，不改变主对话工具。文件和命令仍遵循现有权限设置。"),
+		disclosure: locales.Text("子代理工具开关"), open: &a.contextSubagentToolsOpen, query: &a.subagentToolSearch,
+		child: true,
+	})
+}
+
+func (a *desktop) settingsToolScope(scope builtinToolSettings) {
+	master := "settings-" + scope.prefix + "-master"
+	grid := "settings-" + scope.prefix + "-grid"
+	cardKey := "settings-" + scope.prefix + "-tools-card"
+	if !scope.child {
+		cardKey = "settings-context-tools"
+	}
+	uikit.FormCardWithAction(cardKey, scope.title, scope.note, func() {
+		a.viewRegion(master, func() {
+			tools := a.settingsToolInventory(scope.child)
 			available, enabled := false, false
-			for _, tool := range a.toolInventory {
-				if !isBuiltinToolEntry(tool) || tool.AvailabilityReason != "" {
+			for _, tool := range tools {
+				if !isBuiltinToolEntry(tool) || !a.toolSettingAvailable(tool, scope.child) {
 					continue
 				}
 				available = true
-				enabled = enabled || a.builtinToolEnabled(tool)
+				enabled = enabled || a.toolSettingEnabled(tool, scope.child)
 			}
-			uikit.SwitchWithOptions(&enabled, title, uikit.SwitchOptions{Disabled: !available}).
-				Key("builtin-all").Description(note).OnChange(func() {
-				disabled := a.configDraft.DisabledTools
-				for _, tool := range a.toolInventory {
-					if isBuiltinToolEntry(tool) && (!enabled || tool.AvailabilityReason == "") {
-						disabled = toggledBuiltinTool(disabled, tool.Name, enabled)
+			uikit.SwitchWithOptions(&enabled, scope.title, uikit.SwitchOptions{Disabled: !available}).
+				Key(scope.prefix + "-all").Description(scope.note).OnChange(func() {
+				field := a.toolSettingDisabledList(scope.child)
+				disabled := *field
+				for _, tool := range tools {
+					if !isBuiltinToolEntry(tool) {
+						continue
 					}
+					if scope.child && !a.toolSettingAvailable(tool, true) || !scope.child && enabled && tool.AvailabilityReason != "" {
+						continue
+					}
+					disabled = toggledBuiltinTool(disabled, tool.Name, enabled)
 				}
-				a.configDraft.DisabledTools = disabled
-				a.touchUI("settings-builtin-master")
-				a.touchUI("settings-builtin-grid")
+				*field = disabled
+				a.refreshToolSettings(scope.child)
 			})
 		})
 	}, func() {
-		open, commit := uikit.Bind(&a.contextToolsOpen)
-		ui.Collapsible(locales.Text("内置工具开关"), open, func() {
-
-			uikit.Input(&a.builtinToolSearch).Placeholder(locales.Text("搜索")).Key("settings-builtin-search").Style(style.Width(style.Fill)).
-				OnChange(func() { a.touchUI("settings-builtin-grid") })
-			a.viewRegion("settings-builtin-grid", a.builtinToolsGrid)
-		}).Key("settings-builtin-tools").OnChange(commit).
+		open, commit := uikit.Bind(scope.open)
+		ui.Collapsible(scope.disclosure, open, func() {
+			uikit.Input(scope.query).Placeholder(locales.Text("搜索")).Key("settings-" + scope.prefix + "-search").Style(style.Width(style.Fill)).
+				OnChange(func() { a.touchUI(grid) })
+			a.viewRegion(grid, func() { a.settingsToolsGrid(scope) })
+		}).Key("settings-" + scope.prefix + "-tools").OnChange(commit).
 			Style(style.Width(style.Fill))
 	}, a.secondaryInk()).Style(style.MaxWidth(settingsMaxWidth))
+}
+
+func (a *desktop) settingsToolInventory(child bool) []backend.ToolDefinitionSummary {
+	tools := a.toolInventory
+	if child && len(tools) > 0 && !slices.ContainsFunc(tools, func(t backend.ToolDefinitionSummary) bool {
+		return isBuiltinToolEntry(t) && toolshared.NormalizeName(t.Name) == "list_files"
+	}) {
+		// Directory inspection is declared only for children, not in ListTools.
+		tools = append(slices.Clone(tools), backend.ToolDefinitionSummary{Name: "list_files", Source: "built-in"})
+	}
+	return tools
+}
+
+func (a *desktop) toolSettingDisabledList(child bool) *[]string {
+	if child {
+		return &a.configDraft.SubagentDisabledTools
+	}
+	return &a.configDraft.DisabledTools
+}
+
+func (a *desktop) toolSettingAvailable(tool backend.ToolDefinitionSummary, child bool) bool {
+	if child {
+		return a.subagentToolBlockReason(tool) == ""
+	}
+	return tool.AvailabilityReason == ""
+}
+
+func (a *desktop) toolSettingEnabled(tool backend.ToolDefinitionSummary, child bool) bool {
+	if child {
+		return a.subagentToolSwitchReason(tool) == "" && !slices.ContainsFunc(a.configDraft.SubagentDisabledTools, builtinNameMatches(tool.Name))
+	}
+	return a.builtinToolEnabled(tool)
+}
+
+func (a *desktop) subagentToolBlockReason(tool backend.ToolDefinitionSummary) string {
+	if backend.SubagentToolFixedDisabled(tool.Name) {
+		return locales.Text("子代理不可使用此工具")
+	}
+	if tool.AvailabilityReason != "" {
+		return locales.Text(tool.AvailabilityReason)
+	}
+	if toolshared.NormalizeName(tool.Name) == "list_files" && slices.ContainsFunc(a.configDraft.DisabledTools, builtinNameMatches("read")) {
+		return locales.Text("先启用内置的「读取文件」。")
+	}
+	if a.builtinToolDependencyBlocked(tool) || slices.ContainsFunc(a.configDraft.DisabledTools, builtinNameMatches(tool.Name)) {
+		return locales.Text("内置工具中已关闭")
+	}
+	return ""
+}
+
+func (a *desktop) subagentToolSwitchReason(tool backend.ToolDefinitionSummary) string {
+	if reason := a.subagentToolBlockReason(tool); reason != "" {
+		return reason
+	}
+	if toolshared.NormalizeName(tool.Name) == "toolsearch" && slices.ContainsFunc(a.configDraft.SubagentDisabledTools, builtinNameMatches("ToolExec")) {
+		return locales.Text("先启用「执行 MCP 工具」。")
+	}
+	return ""
+}
+
+func (a *desktop) refreshToolSettings(child bool) {
+	if !child {
+		a.touchUI("settings-builtin-master")
+		a.touchUI("settings-builtin-grid")
+	}
+	a.touchUI("settings-subagent-master")
+	a.touchUI("settings-subagent-grid")
 }
 
 // settingsContextCompact is the trimming half of the context tab: when history
@@ -229,9 +329,9 @@ func builtinToolKeyFor(inventory []backend.ToolDefinitionSummary, query string) 
 }
 
 // builtinToolListsFor filters and sorts the inventory once per key.
-func (a *desktop) builtinToolListsFor(key builtinToolKey) []backend.ToolDefinitionSummary {
+func builtinToolListsFor(inventory []backend.ToolDefinitionSummary, key builtinToolKey) []backend.ToolDefinitionSummary {
 	var tools []backend.ToolDefinitionSummary
-	for _, tool := range a.toolInventory {
+	for _, tool := range inventory {
 		if !isBuiltinToolEntry(tool) {
 			continue
 		}
@@ -244,33 +344,57 @@ func (a *desktop) builtinToolListsFor(key builtinToolKey) []backend.ToolDefiniti
 	return tools
 }
 
-func (a *desktop) builtinToolsGrid() {
+func (a *desktop) settingsToolsGrid(scope builtinToolSettings) {
 	// The column repeats the page's own gap and carries the grid's memo: the
 	// built-in list is filtered and sorted once per change, not once per repaint.
-	holder := ui.Column().Key("builtin-tools-list").Style(style.Gap(gapInline))
-	query := strings.ToLower(strings.TrimSpace(a.builtinToolSearch))
-	tools := new(memoOf[builtinToolKey, []backend.ToolDefinitionSummary]).get(builtinToolKeyFor(a.toolInventory, query), a.builtinToolListsFor)
+	holder := ui.Column().Key(scope.prefix + "-tools-list").Style(style.Gap(gapInline))
+	query := strings.ToLower(strings.TrimSpace(*scope.query))
+	inventory := a.settingsToolInventory(scope.child)
+	tools := new(memoOf[builtinToolKey, []backend.ToolDefinitionSummary]).get(builtinToolKeyFor(inventory, query), func(key builtinToolKey) []backend.ToolDefinitionSummary {
+		return builtinToolListsFor(inventory, key)
+	})
 	holder.Children(func() {
 		render := func(tool backend.ToolDefinitionSummary) {
-			rowCard("builtin-"+tool.Name, func() {
+			rowCard(scope.prefix+"-"+tool.Name, func() {
 				ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
 					uikit.Tooltip(ui.Text(builtinToolLabel(tool.Name)).Style(style.FontSize(fsSmall), style.FontWeight(style.Bold)), tool.Name)
 					ui.Spacer()
-					enabled := a.builtinToolEnabled(tool)
-					blocked := a.builtinToolDependencyBlocked(tool)
-					switchControl := uikit.SwitchWithOptions(&enabled, "", uikit.SwitchOptions{Disabled: blocked}).
-						Key("builtin-switch-" + tool.Name).Label(tool.Name).OnChange(func() { a.setBuiltinToolEnabled(tool, enabled) })
-					if blocked {
-						uikit.Tooltip(switchControl, locales.Text("先启用「执行 MCP 工具」。"))
+					enabled := a.toolSettingEnabled(tool, scope.child)
+					label, reason := tool.Name, ""
+					if scope.child {
+						label = scope.title + " · " + tool.Name
+						reason = a.subagentToolSwitchReason(tool)
+					} else if a.builtinToolDependencyBlocked(tool) {
+						reason = locales.Text("先启用「执行 MCP 工具」。")
+					}
+					switchControl := uikit.SwitchWithOptions(&enabled, "", uikit.SwitchOptions{Disabled: reason != ""}).
+						Key(scope.prefix + "-switch-" + tool.Name).Label(label).OnChange(func() {
+						if scope.child {
+							if a.subagentToolSwitchReason(tool) == "" {
+								field := a.toolSettingDisabledList(true)
+								*field = toggledBuiltinTool(*field, tool.Name, enabled)
+								a.refreshToolSettings(true)
+							}
+							return
+						}
+						a.setBuiltinToolEnabled(tool, enabled)
+					})
+					if reason != "" {
+						uikit.Tooltip(switchControl, reason)
 					}
 				})
 				ui.Row().Style(style.Gap(gapInline), style.Align(style.Center)).Children(func() {
 					neutralChip(tool.Name)
+					if scope.child {
+						if reason := a.subagentToolSwitchReason(tool); reason != "" {
+							ui.Text(reason).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0))
+						}
+					}
 				})
 			})
 		}
 
-		ui.Box().Key("builtin-rest").Style(style.Columns(style.Repeat(3, style.Fr(1))), style.Gap(gapField)).Children(func() {
+		ui.Box().Key(scope.prefix+"-rest").Style(style.Columns(style.Repeat(3, style.Fr(1))), style.Gap(gapField)).Children(func() {
 			for _, tool := range tools {
 				render(tool)
 			}
@@ -336,6 +460,5 @@ func (a *desktop) setBuiltinToolEnabled(tool backend.ToolDefinitionSummary, enab
 		return
 	}
 	a.configDraft.DisabledTools = toggledBuiltinTool(a.configDraft.DisabledTools, tool.Name, enabled)
-	a.touchUI("settings-builtin-master")
-	a.touchUI("settings-builtin-grid")
+	a.refreshToolSettings(false)
 }

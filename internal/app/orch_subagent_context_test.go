@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
@@ -20,13 +21,13 @@ func TestSubagentWorkspaceContext(t *testing.T) {
 	writeTestFile(t, workspace, "CODEGRAPH.md", "# Code Graph\n\n- entry: internal/main.go\n")
 	writeTestFile(t, workspace, "source-dir/workspace-file.go", "package source\n")
 	for _, tc := range []struct {
-		name       string
-		clean      bool
-		disableMap bool
-		restricted bool
+		name         string
+		disableGraph bool
+		disableMap   bool
+		restricted   bool
 	}{
 		{name: "default"},
-		{name: "clean", clean: true},
+		{name: "graph disabled", disableGraph: true},
 		{name: "map disabled", disableMap: true},
 		{name: "without ToolExec", restricted: true},
 	} {
@@ -44,7 +45,10 @@ func TestSubagentWorkspaceContext(t *testing.T) {
 			if tc.disableMap {
 				cfg.DisabledContext = []string{"workspace_map"}
 			}
-			req := AgentDelegateRequest{Task: "fixture delegated task", Role: "fixture-reviewer", CleanContext: tc.clean, MaxSteps: 2}
+			if tc.disableGraph {
+				cfg.DisabledContext = []string{"code_graph"}
+			}
+			req := AgentDelegateRequest{Task: "fixture delegated task", Role: "fixture-reviewer", MaxSteps: 2}
 			if tc.restricted {
 				req.tools = []openai.Tool{rawFunctionTool("read", "", nil)}
 			}
@@ -80,11 +84,11 @@ func TestSubagentWorkspaceContext(t *testing.T) {
 				mustNotContain(t, prompt, data)
 			}
 			mustNotContain(t, prompt, "workspace-file.go")
-			if got, want := strings.Contains(prompt, "source-dir/"), !tc.clean && !tc.disableMap; got != want {
+			if got, want := strings.Contains(prompt, "source-dir/"), !tc.disableMap; got != want {
 				t.Fatalf("directory presence = %t, want %t", got, want)
 			}
-			if got := strings.Contains(prompt, "internal/main.go"); got == tc.clean {
-				t.Fatalf("code graph presence = %t for cleanContext = %t", got, tc.clean)
+			if got := strings.Contains(prompt, "internal/main.go"); got == tc.disableGraph {
+				t.Fatalf("code graph presence = %t for disableGraph = %t", got, tc.disableGraph)
 			}
 		})
 	}
@@ -117,5 +121,29 @@ func TestSubagentTracksRemoteFilesByTarget(t *testing.T) {
 	want := []string{"one :: a.go", "two :: a.go"}
 	if !reflect.DeepEqual(reads, want) || !reflect.DeepEqual(edits, want) {
 		t.Fatalf("reads=%v edits=%v", reads, edits)
+	}
+}
+
+func TestSubagentUsesFrozenParentBackgroundWithoutChatHistory(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	cfg := ConfigState{Workspace: t.TempDir(), CustomPrompt: "original parent rules"}
+	writeTestFile(t, cfg.Workspace, "AGENTS.md", "original instruction")
+	parent := a.buildSessionPrefixMessages("parent", cfg, nil)
+	if len(parent) != 2 {
+		t.Fatalf("unexpected parent prefix: %#v", parent)
+	}
+	a.saveHistory("parent", []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "private conversation text"}})
+	cfg.CustomPrompt = "later changed settings"
+	writeTestFile(t, cfg.Workspace, "AGENTS.md", "later changed instruction")
+	ctx := context.WithValue(t.Context(), delegateGroupKey{}, newDelegateGroup())
+	got := a.subagentPrefix(ctx, cfg, "parent", "worker rules")
+	if len(got) != 2 || got[0].Content != "worker rules" {
+		t.Fatalf("worker did not keep its own rules: %#v", got)
+	}
+	for _, want := range []string{"original parent rules", "original instruction"} {
+		mustContain(t, got[1].Content, want)
+	}
+	for _, avoid := range []string{"later changed", "private conversation text"} {
+		mustNotContain(t, got[1].Content, avoid)
 	}
 }

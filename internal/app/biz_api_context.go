@@ -145,7 +145,11 @@ func (a *App) apiHandleContextSettings(w http.ResponseWriter, r *http.Request) {
 		options = append(options, map[string]any{"id": option.ID, "label": option.Label, "description": option.Description, "enabled": cfg.ContextEnabled(option.ID)})
 	}
 	apiWriteOK(w, map[string]any{
-		"options": options, "disabledContext": append([]string{}, cfg.DisabledContext...), "disabledTools": append([]string{}, cfg.DisabledTools...), "customPrompt": cfg.CustomPrompt,
+		"options":                options,
+		"disabledContext":        append([]string{}, cfg.DisabledContext...),
+		"disabledTools":          append([]string{}, cfg.DisabledTools...),
+		"subagentDisabledTools":  append([]string{}, cfg.SubagentDisabledTools...),
+		"customPrompt":           cfg.CustomPrompt,
 		"autoCompactMethod":      normalizeAutoCompactMethod(cfg.AutoCompactMethod),
 		"compactThresholdMode":   normalizeCompactThresholdMode(cfg.CompactThresholdMode),
 		"compactThreshold":       clampCompactThreshold(cfg.CompactThreshold),
@@ -178,6 +182,7 @@ var apiContextSettings = map[string]apiContextSetting{
 	"disabledContext": contextSettingField(func(cfg *ConfigState) *[]string { return &cfg.DisabledContext },
 		func(values []string) []string { return append([]string{}, values...) }),
 	"disabledTools":          contextSettingField(func(cfg *ConfigState) *[]string { return &cfg.DisabledTools }, toolshared.SanitizeDisabledTools),
+	"subagentDisabledTools":  contextSettingField(func(cfg *ConfigState) *[]string { return &cfg.SubagentDisabledTools }, sanitizeSubagentDisabledTools),
 	"customPrompt":           contextSettingField(func(cfg *ConfigState) *string { return &cfg.CustomPrompt }, nil),
 	"autoCompactMethod":      contextSettingField(func(cfg *ConfigState) *string { return &cfg.AutoCompactMethod }, nil),
 	"compactThresholdMode":   contextSettingField(func(cfg *ConfigState) *string { return &cfg.CompactThresholdMode }, nil),
@@ -243,10 +248,12 @@ func (a *App) apiHandlePutContextSettings(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	for _, name := range patch.DisabledTools {
-		if !toolshared.IsBuiltinTool(toolshared.NormalizeName(name)) {
-			apiWriteError(w, http.StatusBadRequest, "unknown built-in tool: "+name)
-			return
+	for _, list := range [][]string{patch.DisabledTools, patch.SubagentDisabledTools} {
+		for _, name := range list {
+			if !toolshared.IsBuiltinTool(toolshared.NormalizeName(name)) {
+				apiWriteError(w, http.StatusBadRequest, "unknown built-in tool: "+name)
+				return
+			}
 		}
 	}
 	err := a.commitConfig(func(cfg *ConfigState) error {

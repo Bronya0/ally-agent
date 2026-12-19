@@ -53,7 +53,7 @@ var toolTable = map[string]toolDescriptor{
 	mcpSearchToolKind:    {"ToolSearch", false, false},
 	mcpExecToolKind:      {"MCP", false, false},
 	"ask":                {"Ask", true, false},
-	"subagent":           {"Subagent", true, false},
+	"subagent":           {"Subagent", false, false},
 	"ssh_cluster":        {"Cluster List", true, false},
 	"service":            {"Service", true, false},
 	"scheduled_task":     {"Scheduled Task", true, true},
@@ -776,7 +776,11 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	} else {
 		switch name {
 		case "subagent":
-			summary = ""
+			result := toolResult(m)
+			if action == "" {
+				action = str(result, "action")
+			}
+			operation, summary = subagentToolReceipt(t, args, result, action)
 		case "ssh_cluster":
 			summary = ""
 		case "remote_transfer":
@@ -861,9 +865,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			row.OnClick(func() { a.openToolFile(t, filePath) })
 		}
 		row.Hidden(name == "suggest").Children(func() {
-			if name != "subagent" {
-				toolStatusGutter(state)
-			}
+			toolStatusGutter(state)
 
 			if isSSH {
 
@@ -878,6 +880,9 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				uikit.Tooltip(label, operation)
 			} else {
 				color := p.accent
+				if name == "subagent" {
+					iconGlyph("chat", 13).Style(style.TextColor(a.secondaryInk()), style.NoShrink(true))
+				}
 				if name == "micro_compact" {
 
 					disclosureIcon("purify", color)
@@ -1022,6 +1027,23 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				}
 			}
 
+			if name == "subagent" && !isMCP && (state == "error" || state == "cancelled") {
+				text, color := locales.Text("失败"), style.Palette.Danger
+				if state == "cancelled" {
+					text, color = locales.Text("已取消"), a.secondaryInk()
+				}
+				label := ui.Text(text).Style(style.FontSize(fsAux), style.TextColor(color), style.NoShrink(true))
+				reason := str(result, "error")
+				if reason == "" {
+					reason = str(m, "error")
+				}
+				if reason == "" {
+					reason = str(m, "body")
+				}
+				if reason != "" {
+					uikit.Tooltip(label, reason)
+				}
+			}
 			if purpose != "" {
 				// The facts stay on the left; the reason hangs at the row's right edge,
 				// where it can be skipped without breaking the sentence before it.
@@ -1038,8 +1060,8 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				uikit.Tooltip(label, purpose)
 			}
 		})
-		if isMCP || name == mcpSearchToolKind {
-			return // Result payloads stay in model context.
+		if isMCP || name == mcpSearchToolKind || name == "subagent" {
+			return // Only the operation line belongs in chat.
 		}
 
 		if expandable {
@@ -1073,32 +1095,6 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 		body.Children(func() {
 
 			switch {
-			case name == "subagent":
-				// The card that says what ran is the sub-agent's own, so it comes
-				// first: a cancelled or failed call still draws the runs it
-				// spawned, and only a call that never spawned one falls back to
-				// the plain notice.
-				rows := t.uiState().transcriptRows
-				if rows == nil {
-					rows = newTranscriptRows(t)
-				}
-				children := rows.childrenOf(str(m, "toolCallId"))
-				task := str(args, "task")
-				for _, n := range children {
-					a.subagentRow(t, n, t.Messages[n], task)
-				}
-				if len(children) == 0 {
-					a.subagentCardLine("subagent-task", task)
-					if summary := str(result, "summary"); open && summary != "" {
-						fieldNote(summary, a.secondaryInk())
-					}
-					switch state {
-					case "cancelled":
-						cancelledResult(a.secondaryInk())
-					case "error":
-						toolErrorNotice(m, result)
-					}
-				}
 			case state == "cancelled" && !toolResultBody(result):
 				cancelledResult(a.secondaryInk())
 			case state == "error" && !toolCardKeepsOwnBody(name, result):
@@ -1643,6 +1639,16 @@ func toolArgSummary(name string, args map[string]any) string {
 // normalizeToolMessage runs at ingestion, replacing the wire JSON with its
 // decoded value. Keep one representation rather than a raw string plus a cache.
 func normalizeToolMessage(m map[string]any) {
+	if toolKind(toolMessageName(m)) == "subagent" && !isMCPDisplayTool(m) {
+		// A retired wait receipt remains in stored history, but does not
+		// belong in the visible transcript. Derive once at ingestion.
+		raw := str(m, "args")
+		if strings.Contains(raw, "wait") && str(parseToolArgs(raw), "action") == "wait" {
+			m["legacySubagentWait"] = true
+		} else if raw != "" {
+			delete(m, "legacySubagentWait")
+		}
+	}
 	raw, ok := m["result"].(string)
 	if !ok {
 		if result, exists := m["result"].(map[string]any); exists {
@@ -2211,182 +2217,38 @@ func toolErrorNotice(m, result map[string]any) {
 	})
 }
 
-func (a *desktop) subagentCardLine(key, text string) {
-	if text == "" {
-		return
-	}
-
-	label := ui.Text(text).Key(key).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.Width(style.Fill), style.MinWidth(0))
-	uikit.Tooltip(label, text)
-}
-
-func (a *desktop) subagentRow(t *conversation, index int, m map[string]any, task string) {
-	if task == "" {
-		// Older rows can have a description but no original tool arguments.
-		task = str(m, "description")
-	}
-	status := strings.ToLower(str(m, "status"))
-	if status == "completed" {
-		status = "success"
-	}
-	if status == "failed" {
-		status = "error"
-	}
-	// A running sub-agent may already carry a tool error; that is its own
-	// business and it keeps going, so only a finished run can read as failed.
-	if str(m, "error") != "" && status != "running" {
-		status = "error"
-	} else if status == "success" && str(m, "stopReason") == "step_limit" {
-		status = "partial"
-	}
-	role := str(m, "subagentRole")
-	if role == "" {
-		role = locales.Text("子代理")
-	}
-	tone := toneColor(status, a.secondaryInk())
-	label := status
-	switch status {
-	case "running":
-		label = locales.Text("运行中")
-	case "success":
-		label = locales.Text("已完成")
-	case "partial":
-		label = locales.Text("步数已耗尽")
-	case "error":
-		label = locales.Text("失败")
-	case "pending":
-		label = locales.Text("等待中")
-	}
-	if status == "running" && boolOf(m, "compacting") {
-		label = locales.Text("正在压缩对话上下文…")
-	}
-	subID := str(m, "subId")
-	model, independent := str(m, "model"), boolOf(m, "independentModel")
-	var modelText string
-	if model != "" {
-		modelText = chatModelMenuLabel(modelLabel(str(m, "providerName"), model))
-	}
-	// The card hangs off the tool call that spawned it, so it carries the same
-	// "├─"/"└─" junction the grouped tool rows spell out; the card gives up that
-	// width instead of running edge to edge like the header above it.
-	prefix := "└─"
-	parentID := str(m, "parentToolCallId")
-	if index+1 < len(t.Messages) {
-		next := t.Messages[index+1]
-		if str(next, "role") == "subagent" && str(next, "parentToolCallId") == parentID {
-			prefix = "├─"
+// A subagent call uses the normal tool header for its receipt. Runtime
+// progress, detailed reports and instructions belong to the composer panel.
+func subagentToolReceipt(t *conversation, args, result map[string]any, action string) (operation, summary string) {
+	operation = "Subagent"
+	if action == "" || action == "spawn" {
+		summary = str(args, "role")
+		if summary == "" {
+			summary = str(result, "role")
 		}
+		if summary == "" {
+			summary = short(str(args, "task"), 72)
+		}
+		return operation + " · Spawn", summary
 	}
-	ui.Row().Key("sub-line-"+subID).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(0, 0, 0, toolTreeInset), style.Gap(gapTight)).Children(func() {
-		// The junction sits on the card's title line, like the one in a tool
-		// group sits on its first text line.
-		ui.Box().Style(style.NoShrink(true), style.AlignSelf(style.Start), style.Padding(0)).Children(func() {
-
-			ui.Text(prefix).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
-		})
-		ui.Column().Key("sub-card-"+subID).Style(style.Grow(1), style.MinWidth(0), style.Padding(10, 12), style.Gap(gapInline), style.BorderWidth(1), style.BorderColor(style.Palette.
-			Border), style.Background(style.Palette.
-			Surface), style.Radius(radiusCard)).Children(func() {
-			ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-				// Main's SubagentInlineCard status dot: 6px, running blinks
-				// 1<->0.3 on a 1.2s ease-in-out loop in the accent tone;
-				// finished states are static dots in their own tones.
-				dot := status
-				if dot != "running" && dot != "success" && dot != "partial" && dot != "error" {
-					dot = "pending"
-				}
-
-				if dot == "running" {
-					runningToolStatusDot(6)
-				} else {
-
-					ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(pillDotColor(pillToneOf(status))))
-				}
-				ui.Text(role).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
-				ui.Spacer()
-
-				ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(tone))
-				ms := int64(num(m, "durationMs"))
-				if started := int64(num(m, "startTime")); status == "running" && started > 0 {
-					now := secondClock()
-					toolDurationLabel(func() string { return fmtDur(now().UnixMilli() - started) }, a.secondaryInk())
-				} else if ms > 0 {
-
-					ui.Text(fmtDur(ms)).Style(style.Font(monoFamily), style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
-				}
-			})
-			if independent && model != "" {
-				a.subagentCardLine("subagent-model-"+subID, modelText)
-			}
-			a.subagentCardLine("subagent-task-"+subID, task)
-			a.subagentCardLine("subagent-latest-tool-"+subID, str(m, "latestTool"))
-			ui.Row().Style(style.Gap(gapInline), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				if steps := int(num(m, "steps")); steps > 0 {
-					label := fmt.Sprintf(locales.Text("%d 步"), steps)
-					if limit := int(num(m, "maxSteps")); limit > 0 {
-						label = fmt.Sprintf(locales.Text("%d/%d 步"), steps, limit)
-					}
-					neutralChip(label)
-				}
-				if ctxTokens := int(num(m, "contextTokens")); ctxTokens > 0 {
-					neutralChip(locales.Text("上下文 ") + fmtK(ctxTokens))
-				}
-				hit, miss := int(num(m, "cacheHitTokens")), int(num(m, "cacheMissTokens"))
-				if hit+miss > 0 {
-					neutralChip(fmt.Sprintf(locales.Text("缓存 %d%%"), hit*100/(hit+miss)))
-				}
-				in, out := int(num(m, "inputTokens")), int(num(m, "outputTokens"))
-				if in+out > 0 {
-					neutralChip(fmt.Sprintf("↑%s ↓%s", fmtK(in), fmtK(out)))
-				}
-				ui.Spacer()
-				summary, errText := str(m, "summary"), str(m, "error")
-				// The run's model is known from the moment it spawns, so it says
-				// nothing about a report; only a finished run has one to show.
-				hasReport := (status != "running" && summary != "") || errText != ""
-				a.subagentBlackboardButton(t, m)
-				open := t.uiState().ToolOpen["sub-"+subID]
-				reportButton, _ := buttonParts("sub-report-"+subID, "", btnSecondary, true, "")
-				reportButton.Label(locales.Text("子代理报告 ") + subID).Disabled(!hasReport).OnClick(func() {
-					toggleSubagentDetail(t, subID, false)
-					a.holdTranscriptPlace()
-				})
-				reportButton.Children(func() {
-					ui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
-						disclosureIcon("file", a.secondaryInk())
-						ui.Text(locales.Text("报告")).Style(style.FontSize(uikit.ButtonFontSmall))
-						caret := "chevron"
-						if open {
-							caret = "chevrondown"
-						}
-						iconGlyph(caret, sizeCaretInline).Style(style.NoShrink(true))
-					})
-				})
-			})
-			a.subagentBlackboardDetails(t, m)
-
-			uikit.RevealStill(t.uiState().ToolOpen["sub-"+subID], func() {
-				if !t.uiState().ToolOpen["sub-"+subID] {
-					return
-				}
-				if model != "" {
-					details := modelText
-					if level := str(m, "reasoningEffort"); level != "" {
-						details += " · " + locales.Text("思考强度") + " " + level
-					}
-					a.subagentCardLine("subagent-model-details-"+subID, details)
-				}
-				if errText := str(m, "error"); errText != "" {
-					notice("error", errText, a.secondaryInk())
-				}
-
-				if summary := str(m, "summary"); summary != "" {
-					ui.ScrollView().Key("sub-report-body-"+subID).Style(style.Width(style.Fill), style.Height(240), style.NoShrink(true)).Children(func() { ui.Text(summary).Style(style.FontSize(fsSmall), style.LineHeight(1.6)).Selectable() })
-				}
-			}).Key("sub-report-reveal")
-
-		})
-	})
+	switch action {
+	case "send":
+		operation += " · Send"
+	case "status":
+		operation += " · Status"
+	case "result":
+		operation += " · Result"
+	case "cancel":
+		operation += " · Cancel"
+	}
+	id := str(args, "id")
+	if id == "" {
+		id = str(result, "agentId")
+	}
+	if item := t.uiState().agents.item(id); item != nil {
+		return operation, agentRole(item.data.peek())
+	}
+	return operation, str(result, "role")
 }
 
 // ---- Small string helpers used by cards ---------------------------------

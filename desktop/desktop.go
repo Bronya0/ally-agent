@@ -43,7 +43,7 @@ type conversation struct {
 	startSequence                                     uint64
 	deletingHistory                                   bool
 	trayOutcome                                       string
-	CancelRequested                                   bool
+	CancelRequested, hardCancelRequested              bool
 	Created                                           int64
 	SnapshotQueued                                    bool
 	ExtraRoots                                        []string
@@ -100,45 +100,47 @@ type workspaceFile struct {
 }
 
 type desktop struct {
-	contextToolsOpen      bool
-	builtinToolSearch     string
-	memoryDiagnosticBusy  bool
-	pluginHost            *pluginhost.Host
-	pluginThemePalette    pluginhost.Palette
-	pluginTheme           pluginhost.Theme
-	pluginThemeReady      bool
-	pluginSyncKey         pluginHostSyncKey
-	pluginSyncReady       bool
-	pluginsRevision       uint64
-	pluginIndex           memoOf[uint64, pluginModeIndex]
-	previews              previewPool
-	mermaidFullscreen     *mermaidFullscreen
-	mermaidThemes         map[string]bool
-	previewRequests       []previewRequest
-	previewTimer          *time.Timer
-	previewTimerDeadline  time.Time
-	previewGeneration     uint64
-	memoryReleasedAt      time.Time
-	customAvatar          *ui.Bitmap
-	customAvatarAvailable bool
-	customAvatarBusy      bool
-	avatarChoice          *ui.Signal[string]
-	avatarStyle           string
-	avatarPoses           map[string]*ui.Bitmap
-	avatarLoadID          uint64
-	pet                   petRuntime
-	configSaveTail        chan struct{}
-	pendingSubagentModel  *subagentModelWrite
-	writeFailures         windowWriteFailures
-	prefsSaveTail         chan struct{}
-	prefsLoadErr          error // Do not persist fallback preferences over an unread file.
-	prefsGeometryTimer    *time.Timer
-	prefsPending          bool
-	committingSettings    bool
-	lastCompletionNotice  time.Time
-	completionNotices     map[string]bool
-	completionNoticeOrder []string
-	focus                 *ui.Signal[string]
+	contextToolsOpen         bool
+	contextSubagentToolsOpen bool
+	builtinToolSearch        string
+	subagentToolSearch       string
+	memoryDiagnosticBusy     bool
+	pluginHost               *pluginhost.Host
+	pluginThemePalette       pluginhost.Palette
+	pluginTheme              pluginhost.Theme
+	pluginThemeReady         bool
+	pluginSyncKey            pluginHostSyncKey
+	pluginSyncReady          bool
+	pluginsRevision          uint64
+	pluginIndex              memoOf[uint64, pluginModeIndex]
+	previews                 previewPool
+	mermaidFullscreen        *mermaidFullscreen
+	mermaidThemes            map[string]bool
+	previewRequests          []previewRequest
+	previewTimer             *time.Timer
+	previewTimerDeadline     time.Time
+	previewGeneration        uint64
+	memoryReleasedAt         time.Time
+	customAvatar             *ui.Bitmap
+	customAvatarAvailable    bool
+	customAvatarBusy         bool
+	avatarChoice             *ui.Signal[string]
+	avatarStyle              string
+	avatarPoses              map[string]*ui.Bitmap
+	avatarLoadID             uint64
+	pet                      petRuntime
+	configSaveTail           chan struct{}
+	pendingSubagentModel     *subagentModelWrite
+	writeFailures            windowWriteFailures
+	prefsSaveTail            chan struct{}
+	prefsLoadErr             error // Do not persist fallback preferences over an unread file.
+	prefsGeometryTimer       *time.Timer
+	prefsPending             bool
+	committingSettings       bool
+	lastCompletionNotice     time.Time
+	completionNotices        map[string]bool
+	completionNoticeOrder    []string
+	focus                    *ui.Signal[string]
 
 	notifications []queuedNotice
 	noticeReady   *ui.Signal[uint64]
@@ -1089,10 +1091,7 @@ func (a *desktop) finishChatStart(t *conversation, sequence uint64, id string, e
 		return
 	}
 	t.RunID = id
-	if t.CancelRequested {
-		t.CancelRequested = false
-		a.job(func() error { return a.core.CancelRun(id) })
-	}
+	a.dispatchPendingConversationCancel(t)
 }
 
 func snapshot(t *conversation) backend.SessionSnapshot {
@@ -1170,7 +1169,19 @@ func snapshotForPersistence(t *conversation) (backend.SessionSnapshot, error) {
 			}
 		}
 	}
-	return backend.SessionSnapshot{ID: t.ID, Title: t.Title, Draft: t.Draft, Workspace: t.Workspace, ExtraRoots: slices.Clone(t.ExtraRoots), CreatedAt: t.Created, UpdatedAt: time.Now().UnixMilli(), ContextTokens: t.ContextTokens, HasSnapshot: true, Messages: msgs}, nil
+	var detached []map[string]any
+	if t.UI != nil {
+		for _, row := range t.UI.agents.detachedRows(t.Messages) {
+			clone, err := cloneSnapshotJSONValue(row, 0, make(map[snapshotCloneVisit]struct{}))
+			if err != nil {
+				return backend.SessionSnapshot{ID: t.ID}, fmt.Errorf("snapshot subagent %s: %w", str(row, "subId"), err)
+			}
+			data := clone.(map[string]any)
+			delete(data, "_edits")
+			detached = append(detached, data)
+		}
+	}
+	return backend.SessionSnapshot{ID: t.ID, Title: t.Title, Draft: t.Draft, Workspace: t.Workspace, ExtraRoots: slices.Clone(t.ExtraRoots), CreatedAt: t.Created, UpdatedAt: time.Now().UnixMilli(), ContextTokens: t.ContextTokens, HasSnapshot: true, Messages: msgs, DetachedSubagents: detached}, nil
 }
 
 const maxSnapshotCloneDepth = 10_000
@@ -1461,6 +1472,7 @@ func (a *desktop) conversationFromSnapshot(s backend.SessionSnapshot) *conversat
 	t.setDraft(s.Draft)
 	t.SnapshotQueued = true
 	t.snapshotHadDraft = s.Draft != ""
+	t.uiState().agents.restore(t.Messages, s.DetachedSubagents, true)
 	return t
 }
 

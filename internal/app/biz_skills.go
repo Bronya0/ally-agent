@@ -416,6 +416,10 @@ func (a *App) handleSkillToolCall(cfg ConfigState, sessionID, skillName, skillAr
 	if !frozen {
 		skills = a.listCachedSkillsForConfig(cfg)
 	}
+	return a.loadSkillFromDefinitions(skills, skillName, skillArgs)
+}
+
+func (a *App) loadSkillFromDefinitions(skills []SkillDefinition, skillName, skillArgs string) (map[string]any, error) {
 	for _, sk := range skills {
 		if strings.EqualFold(sk.Name, skillName) {
 			content, err := readSkillContent(sk)

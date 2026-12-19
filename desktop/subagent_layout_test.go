@@ -2,108 +2,130 @@
 package desktop
 
 import (
-	"fmt"
+	"slices"
 	"testing"
+	"time"
 
+	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// TestSubagentRowsLeaveNoBlankBand: a sub-agent row draws inside its parent's
-// tool card, so it must not claim a row of its own either. An empty row still
-// cost the transcript column its gap, and a batch of sub-agents left a blank
-// band as tall as the batch between the last card and the next row.
-func TestSubagentRowsLeaveNoBlankBand(t *testing.T) {
-	const task = "检查后端并发请求的取消和资源释放，并报告可复现的问题。\n从服务入口追踪到数据访问层，最后列出尚未验证的风险。"
-	parent := map[string]any{
-		"role": "tool_call", "name": "subagent", "toolCallId": "call_sub",
-		"status": "success", "args": fmt.Sprintf(`{"task":%q,"description":"审计测试"}`, task), "result": map[string]any{},
+func TestSubagentReceiptsKeepDetailedReportsOutOfRestoredAndLiveChat(t *testing.T) {
+	messages := []map[string]any{
+		{"role": "user", "content": "visible prompt"},
+		{"role": "tool_call", "name": "subagent", "toolCallId": "spawn", "status": "success", "args": "{\"task\":\"hidden spawn detail\",\"role\":\"Restored reviewer\"}"},
+		{"role": "subagent", "subId": "A", "parentToolCallId": "spawn", "status": "completed", "description": "Restored agent", "steps": 3, "maxSteps": 40, "summary": "Restored report", "writeFiles": []any{"obsolete grant.txt"}},
+		{"role": "tool_call", "toolName": "subagent", "toolCallId": "status", "args": "{\"action\":\"status\",\"id\":\"A\"}", "status": "error", "error": "hidden former status error"},
+		{"role": "tool_call", "name": "subagent", "toolCallId": "wait", "args": "{\"action\":\"wait\",\"id\":\"A\"}", "status": "error", "error": "hidden former wait error"},
+		{"role": "tool_call", "name": "read", "toolCallId": "read", "status": "success", "args": "{\"path\":\"a.go\"}", "result": map[string]any{"content": "x"}},
+		{"role": "assistant", "content": "visible reply"},
 	}
-	child := func(index int) map[string]any {
-		return map[string]any{
-			"role": "subagent", "subId": fmt.Sprintf("s%d", index), "parentToolCallId": "call_sub",
-			"subagentRole": "测试审计员", "status": "completed", "description": "审计测试",
-			"steps": index, "maxSteps": 10, "durationMs": 1000, "summary": "报告",
+	a := &desktop{prefs: defaultPrefs()}
+	chat := a.conversationFromSnapshot(backend.SessionSnapshot{ID: "chat", Workspace: t.TempDir(), Messages: messages})
+	a.tabs = []*conversation{chat}
+	for _, message := range chat.Messages {
+		if isToolRecord(message) {
+			normalizeToolMessage(message) // Same ingestion as finishSessionOpen.
 		}
 	}
-	read := map[string]any{
-		"role": "tool_call", "name": "read", "toolCallId": "call_read",
-		"status": "success", "args": `{"path":"a.go"}`, "result": map[string]any{"content": "x"},
-	}
-
-	messages := []map[string]any{parent}
-	for i := 1; i <= 8; i++ {
-		messages = append(messages, child(i))
-	}
-	messages = append(messages, read)
-
-	a := &desktop{prefs: defaultPrefs()}
-	conv := &conversation{ID: "subagent-band", Messages: messages}
 	tt := ui.NewTester(func() {
-		c := ui.Current()
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		ui.Column().Style(s.Width(s.Fill), s.Padding(24)).Children(func() {
-			rows := newTranscriptRows(conv)
-			for i := range conv.Messages {
-				a.messageRow(conv, i, rows)
-			}
+		ui.Current().SetTheme(a.theme())
+		ui.Current().DisableAnimations()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.chatMessages(chat, 0)
+			a.composer(chat)
 		})
-	}, 700, 2400)
+	}, 780, 760)
+	defer tt.Close()
+	if got := chat.blockStarts(); !slices.Equal(got, []int{0, 1, 3, 5, 6, 7}) {
+		t.Fatalf("delegate record opened an empty feed row: %v", got)
+	}
+	if len(chat.Messages) != 7 || len(list(chat.Messages[2], "writeFiles")) != 1 {
+		t.Fatal("filtering changed the stored transcript")
+	}
+	panel := locales.Text("子代理")
+	reply, okReply := tt.Find("visible reply")
+	header, okHeader := tt.Find(panel)
+	input, okInput := tt.Find(locales.Text("消息输入框"))
+	if !okReply || !okHeader || !okInput || !(reply.Y < header.Y && header.Y+header.H <= input.Y) {
+		t.Fatalf("status card is not between history and composer: reply=%v header=%v input=%v", reply, header, input)
+	}
+	for _, want := range []string{"读取文件", "Subagent · Spawn", "Restored reviewer", "Subagent · Status", "失败"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing compact tool receipt %q: %v", want, tt.Texts())
+		}
+	}
+	for _, bad := range []string{"hidden spawn detail", "hidden former status error", "hidden former wait error", "Restored agent", "Restored report"} {
+		if tt.HasText(bad) {
+			t.Fatalf("collapsed status card leaked %q into the main feed: %v", bad, tt.Texts())
+		}
+	}
+	a.applyEvent("tool:start", map[string]any{"sessionId": chat.ID, "toolCallId": "live", "name": "subagent", "args": "{\"task\":\"hidden live spawn\",\"role\":\"Live reviewer\"}"})
+	a.applyEvent("sub:spawn", map[string]any{"sessionId": chat.ID, "toolCallId": "live", "id": "B", "role": "Reviewer", "task": "Live agent", "status": "running"})
+	a.applyEvent("sub:tool:start", map[string]any{"sessionId": chat.ID, "toolCallId": "b-read", "id": "B", "name": "read", "purpose": "hidden child activity"})
+	// Wait for the newly started batch to finish opening before clicking its rows.
+	tt.Advance(time.Second)
+	if got := chat.blockStarts(); !slices.Equal(got, []int{0, 1, 3, 5, 6, 7, 9}) {
+		t.Fatalf("live delegate record opened an empty feed row: %v", got)
+	}
+	if !tt.HasText("Live reviewer") {
+		t.Fatalf("live launch receipt missing: %v", tt.Texts())
+	}
+	latestTool, hasTool := tt.Find(describeTool("read").label + " · hidden child activity")
+	cardHeader, hasHeader := tt.Find(panel)
+	if tt.HasText("hidden live spawn") || !hasTool || !hasHeader || latestTool.Y < cardHeader.Y+cardHeader.H {
+		t.Fatalf("live child detail is not confined to the status card: %v", tt.Texts())
+	}
+	for _, target := range []string{locales.Text("子代理详情") + " A", locales.Text("结果")} {
+		if err := tt.Click(target); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	for _, want := range []string{"Restored report", "3/40 步"} {
+		if !tt.HasText(want) {
+			t.Fatalf("status card lost %q: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("obsolete grant.txt") {
+		t.Fatal("obsolete grant was exposed in the current status card")
+	}
+	if !tt.HasText(describeTool("read").label + " · hidden child activity") {
+		t.Fatal("another child's compact summary lost its latest tool")
+	}
+	if err := tt.Click(locales.Text("子代理详情") + " B"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
-	tt.Frame()
-
-	if _, ok := tt.Find(task); !ok {
-		t.Fatal("sub-agent card did not receive the full task from its parent call")
-	}
-
-	last, ok := tt.Find("8/10 步")
-	if !ok {
-		t.Fatalf("last sub-agent card missing: %v", tt.Texts())
-	}
-	next, ok := tt.Find("读取文件")
-	if !ok {
-		t.Fatalf("row after the sub-agents missing: %v", tt.Texts())
-	}
-	// Card padding (10) plus the transcript gap (10), with room for rounding.
-	if gap := next.Y - (last.Y + last.H); gap > 30 {
-		t.Fatalf("sub-agent rows left a %.1fpx blank band before the next row", gap)
+	if !tt.HasText(describeTool("read").label+" · hidden child activity") || tt.HasText("Restored report") {
+		t.Fatalf("live details did not replace restored details: %v", tt.Texts())
 	}
 }
 
-// A cancelled run leaves its parent's call in error. What ran is still the
-// sub-agent card, not the raw "context canceled" text alone.
-func TestSubagentCardSurvivesParentCallError(t *testing.T) {
-	const task = "检查取消路径"
-	parent := map[string]any{
-		"role": "tool_call", "name": "subagent", "toolCallId": "call_cancel",
-		"status": "error", "args": fmt.Sprintf(`{"task":%q}`, task),
-		"body": "context canceled", "error": "context canceled",
+func TestSubagentReceiptsNameOperationsWithoutDetails(t *testing.T) {
+	chat := &conversation{ID: "chat"}
+	chat.uiState().agents.publish(map[string]any{"subId": "worker", "subagentRole": "Reviewer", "subagentName": "agent-1", "status": "completed"})
+	for _, tc := range []struct{ action, label string }{
+		{"send", "Send"}, {"status", "Status"}, {"result", "Result"}, {"cancel", "Cancel"},
+	} {
+		operation, summary := subagentToolReceipt(chat, map[string]any{"id": "worker", "task": "raw instruction"}, map[string]any{"summary": "raw result"}, tc.action)
+		if operation != "Subagent · "+tc.label || summary != "Reviewer" {
+			t.Fatalf("%s: unexpected receipt %q %q", tc.action, operation, summary)
+		}
 	}
-	child := map[string]any{
-		"role": "subagent", "subId": "c1", "parentToolCallId": "call_cancel",
-		"status": "failed", "error": "cancelled", "description": task,
-		"steps": 3, "maxSteps": 40, "durationMs": 1000,
+}
+
+func TestSubagentReceiptDoesNotExposeInternalID(t *testing.T) {
+	tab := &conversation{}
+	args := map[string]any{"id": "f4f67b0d7ace193c"}
+	_, summary := subagentToolReceipt(tab, args, map[string]any{"role": "Reviewer"}, "result")
+	if summary != "Reviewer" {
+		t.Fatalf("summary = %q, want role from archived result", summary)
 	}
-	a := &desktop{prefs: defaultPrefs()}
-	conv := &conversation{ID: "subagent-cancel", Messages: []map[string]any{parent, child}}
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		ui.Column().Style(s.Width(s.Fill), s.Padding(24)).Children(func() {
-			rows := newTranscriptRows(conv)
-			for i := range conv.Messages {
-				a.messageRow(conv, i, rows)
-			}
-		})
-	}, 700, 900)
-	tt.Frame()
-	tt.Frame()
-	if !tt.HasText(task) {
-		t.Fatalf("the cancelled run lost its card: %v", tt.Texts())
-	}
-	if !tt.HasText("3/40 步") {
-		t.Fatalf("the cancelled run lost its progress: %v", tt.Texts())
+	_, summary = subagentToolReceipt(tab, args, nil, "cancel")
+	if summary != "" {
+		t.Fatalf("unknown worker exposes an internal ID in summary: %q", summary)
 	}
 }

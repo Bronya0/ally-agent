@@ -221,7 +221,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" "$BASE/sessions/$SESSION/release"
 
 首次使用请先配置模型。调用 `GET /models`，保存目标条目的 `modelId`，以后每次下任务直接传 `{"message":"检查构建","modelId":"m_11d0be98fc634201"}`（替换为实际 ID）。重启、排序和编辑配置都不会改变 ID。删除重建会产生新 ID。
 
-省略 `modelId` 时使用最近使用模型。子代理默认跟随主代理，单独选择时传 `subagentModelId`。详见[发送消息接口](api.md#post-apiv1sessionsidmessages--给会话发送消息)。
+省略 `modelId` 时使用最近使用模型。子代理默认跟随主代理，单独选择时传 `subagentModelId`。详见[发送消息接口](api.md#post-apiv1sessionsidmessages--给会话发送消息)。可用 `GET /api/v1/subagents` 查询运行记录；没有单独的 HTTP 派活、发消息或取消子代理接口。HTTP 取消会话任务仍会停掉该轮及所属子代理，不使用桌面 Esc 的两层规则。
 
 MCP 可通过 `PUT /api/v1/mcp/servers/{name}` 新增或替换单个服务器，或通过 `DELETE /api/v1/mcp/servers/{name}` 删除；原 `PUT /api/v1/mcp/config` 仍用于整份替换。业务扩展无需重新编译 Ally。
 未选择默认工作区时，MCP 仍会加载用户配置；stdio 子进程的默认工作目录是独立的空临时目录，退出时清理。

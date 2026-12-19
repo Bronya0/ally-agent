@@ -751,7 +751,7 @@ func TestDiskProfileKeepsToolPairing(t *testing.T) {
 	}
 }
 
-func TestLegacyHistoryIsMaterializedAsSnapshotOnce(t *testing.T) {
+func TestLegacyHistoryOnlyLoadDoesNotMigrate(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedTestApp(t)
 	if err := a.ensureInitialized(); err != nil {
@@ -760,23 +760,22 @@ func TestLegacyHistoryIsMaterializedAsSnapshotOnce(t *testing.T) {
 	const id = "legacy-migrate-on-read"
 	history := []openai.ChatCompletionMessage{{Role: "user", Content: "keep my question"}, {Role: "assistant", Content: "keep my answer"}}
 	path := a.historyDiskPaths(id)[0]
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := writeCompressedHistoryPayload(path, history); err != nil {
 		t.Fatal(err)
 	}
 	first, err := a.LoadSession(id)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || first.HasSnapshot || len(first.Messages) != 2 {
+		t.Fatalf("legacy history did not load: %+v %v", first, err)
 	}
-	disk, err := readCompressedSessionSnapshot(a.sessionSnapshotPath(id))
-	if err != nil || !disk.HasSnapshot || len(disk.Messages) != 2 {
-		t.Fatalf("snapshot not saved: %+v %v", disk, err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(a.sessionSnapshotPath(id)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy read wrote a canonical snapshot: %v", err)
 	}
 	reopened := newAppState(a.AppDataDir())
 	second, err := reopened.LoadSession(id)
-	if err != nil || !second.HasSnapshot || len(second.Messages) != len(first.Messages) || second.Messages[1]["content"] != "keep my answer" {
+	if err != nil || second.HasSnapshot || len(second.Messages) != len(first.Messages) || second.Messages[1]["content"] != "keep my answer" {
 		t.Fatalf("reopened legacy session: %+v %v", second, err)
 	}
 }

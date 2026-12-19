@@ -2,7 +2,6 @@
 package app
 
 import (
-	"compress/gzip"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -12,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -100,21 +98,14 @@ func TestResponsesNativeReplayAndProtectedRestart(t *testing.T) {
 		}
 	}
 	sid := "protocol-session"
-	a.saveHistory(sid, history)
-	f, err := os.Open(a.historyDiskPaths(sid)[0])
+	if err := a.saveHistory(sid, history); err != nil {
+		t.Fatal(err)
+	}
+	record, err := readDiskSessionRecord(a.sessionSnapshotPath(sid))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	zr, err := gzip.NewReader(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer zr.Close()
-	raw, err := io.ReadAll(zr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := record.History
 	if strings.Contains(string(raw), "private-tool-result-sentinel") || strings.Contains(string(raw), "opaque-state-1") {
 		t.Fatal("protected model state leaked in plaintext")
 	}
@@ -124,6 +115,7 @@ func TestResponsesNativeReplayAndProtectedRestart(t *testing.T) {
 	}
 	b := newIsolatedChatTestApp(t)
 	b.historiesDir = a.historiesDir
+	b.sessionsDir = a.sessionsDir
 	b.modelHistoryCodec = &modelHistoryCodec{protector: protector}
 	restored, _, _ := b.sessionHistorySnapshot(sid)
 	if restored[2].Content != toolResultPlaceholder {

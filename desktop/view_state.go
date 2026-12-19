@@ -168,7 +168,7 @@ func (a *desktop) setConversationBusy(t *conversation, busy bool) {
 	if !busy {
 		// A rejected StartChat never emits a terminal event. Its pending Esc
 		// must expire here too, not cancel the next accepted run.
-		t.CancelRequested = false
+		t.CancelRequested, t.hardCancelRequested = false, false
 	}
 	if t.Busy == busy {
 		return

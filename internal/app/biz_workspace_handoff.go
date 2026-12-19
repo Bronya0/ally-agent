@@ -88,7 +88,7 @@ func workspaceHandoffMarkerPaths(sessionsDir, root string) (path, legacyPath str
 // beginWorkspaceHandoff returns the pair this session sends with every request.
 func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID string, fresh bool) (string, string) {
 	workspace := pathutil.NormalizeWorkspacePath(cfg.Workspace)
-	if req.SessionID == "" || a.sessionsDir == "" || a.historiesDir == "" || workspace == "" {
+	if req.SessionID == "" || a.sessionsDir == "" || workspace == "" {
 		return "", ""
 	}
 	root, err := filepath.Abs(workspace)
@@ -175,12 +175,8 @@ func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID stri
 // sessionHistoryPresent reports whether a session's saved history still exists.
 // Deletion removes those files while holding sessionMu.
 func (a *App) sessionHistoryPresent(sessionID string) bool {
-	for _, path := range a.historyDiskPaths(sessionID) {
-		if _, err := os.Stat(path); err == nil {
-			return true
-		}
-	}
-	return false
+	exists, _ := a.storedSessionHistoryExists(sessionID)
+	return exists
 }
 
 type sessionHandoffRecord struct {
@@ -306,12 +302,8 @@ func (a *App) hasWorkspaceHandoffHistory(sessionID string) bool {
 	if hasLive {
 		return true
 	}
-	for _, path := range a.historyDiskPaths(sessionID) {
-		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-			return true
-		}
-	}
-	return false
+	exists, err := a.storedSessionHistoryExists(sessionID)
+	return exists || err != nil
 }
 
 func (a *App) finishWorkspaceHandoff(f runFinish) {

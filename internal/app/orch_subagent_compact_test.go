@@ -31,7 +31,7 @@ func TestSubagentCompactionKeepsReusedCallIDsSeparateOnScreen(t *testing.T) {
 	cfg := subagentReportBaseConfig(h.server.URL, t.TempDir())
 	cfg.LLMRetries = 1
 	_, err := a.executeDelegate(t.Context(), cfg, "parent", AgentDelegateRequest{
-		Task: "test", CleanContext: true, MaxSteps: 3, tools: []openai.Tool{subagentReportTool("calculate")},
+		Task: "test", MaxSteps: 3, tools: []openai.Tool{subagentReportTool("calculate")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestSubagentCompactsAndContinuesWithoutResettingBudget(t *testing.T) {
 			cfg.LLMRetries = 1
 			cfg.CompactThresholdMode, cfg.CompactThresholdTokens = CompactThresholdModeTokens, 50_000
 			tools := []openai.Tool{subagentReportTool("create")}
-			result, err := a.executeDelegate(t.Context(), cfg, parentID, AgentDelegateRequest{Task: task, CleanContext: true, MaxSteps: tc.budget, tools: tools})
+			result, err := a.executeDelegate(t.Context(), cfg, parentID, AgentDelegateRequest{Task: task, MaxSteps: tc.budget, tools: tools})
 			if err != nil || result == nil || result.Status != "completed" || result.Steps != tc.steps || result.StopReason != tc.stop || result.Summary != report {
 				t.Fatalf("result=%+v err=%v; want %d steps, stop=%q, the scripted final report", result, err, tc.steps, tc.stop)
 			}

@@ -14,6 +14,7 @@ func TestTruncateSessionHistoryBasic(t *testing.T) {
 	t.Parallel()
 	app := newIsolatedTestApp(t)
 	app.initialized = true
+	app.sessionsDir = t.TempDir()
 	app.historiesDir = t.TempDir()
 
 	sessionID := "trunc-basic"
@@ -57,6 +58,7 @@ func TestTruncateSessionHistoryContentMismatch(t *testing.T) {
 	t.Parallel()
 	app := newIsolatedTestApp(t)
 	app.initialized = true
+	app.sessionsDir = t.TempDir()
 	app.historiesDir = t.TempDir()
 
 	sessionID := "trunc-mismatch"
@@ -239,6 +241,7 @@ func TestTruncateSessionHistoryBacksUpToolTurn(t *testing.T) {
 	t.Parallel()
 	app := newIsolatedTestApp(t)
 	app.initialized = true
+	app.sessionsDir = t.TempDir()
 	app.historiesDir = t.TempDir()
 
 	sessionID := "trunc-tool"
@@ -284,6 +287,7 @@ func TestTruncateSessionHistoryKeepsRoundBeforeAToolResult(t *testing.T) {
 	t.Parallel()
 	app := newIsolatedTestApp(t)
 	app.initialized = true
+	app.sessionsDir = t.TempDir()
 	app.historiesDir = t.TempDir()
 
 	sessionID := "trunc-after-tool"
@@ -322,6 +326,7 @@ func TestTruncateSessionHistoryKeepsRoundBeforeAToolResult(t *testing.T) {
 func TestTruncateSessionHistoryWriteFailureKeepsHistory(t *testing.T) {
 	app := newIsolatedTestApp(t)
 	app.initialized = true
+	app.sessionsDir = t.TempDir()
 	app.historiesDir = t.TempDir()
 	const id = "trunc-failed-write"
 	if err := app.saveHistory(id, []openai.ChatCompletionMessage{
@@ -329,11 +334,11 @@ func TestTruncateSessionHistoryWriteFailureKeepsHistory(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	blocked := filepath.Join(app.historiesDir, "not-a-directory")
+	blocked := filepath.Join(app.sessionsDir, "not-a-directory")
 	if err := os.WriteFile(blocked, []byte("block writes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	app.historiesDir = blocked
+	app.sessionsDir = blocked
 	if _, err := app.TruncateSessionHistory(TruncateSessionHistoryRequest{SessionID: id, ExpectedContent: "Keep this on error"}); err == nil {
 		t.Fatal("a failed rewrite was reported as a success")
 	}
