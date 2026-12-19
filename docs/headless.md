@@ -185,7 +185,7 @@ ally-native.exe --headless --host 127.0.0.1 --port 49000 --data-dir "C:\Users\Al
 
 ## 下任务、查看过程和结果
 
-完整业务接口见 [API 文档](api.md)。下面使用 Bash：
+从空数据目录接入模型、自定义工具和实时事件，请先看 [API 最小接入实践](api.md#最小接入实践)。下面是已有配置后的简版流程，使用 Bash：
 
 ```bash
 BASE=http://127.0.0.1:47821/api/v1

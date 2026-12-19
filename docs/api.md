@@ -9,6 +9,173 @@ Ally 提供一组本地 HTTP API，供 Ally 插件、脚本、IDE 与自动化�
 
 桌面模式服务首次默认关闭，由 **设置 → API** 页开启；端口、Token 与开关保存到 `~/.ally_agent/api.json`，重启 Ally 自动恢复已启用的服务。默认端口 `47821`，仅监听 `127.0.0.1`。端口冲突等启动失败会记录日志，设置页显示实际未运行状态；正常退出不会清除启用偏好。
 
+## 最小接入实践
+
+目标：把 Ally 当作宿主应用的无头服务。跑一轮实际的工作区任务，验证文件创建、读取、编辑和命令执行。需要接入外部工具时，再按需注册自定义 MCP。本节不使用 Ask、子代理或定时任务。只示范接口契约，不要求任何指定的 HTTP 客户端。
+
+### 1. 启动并验证服务
+
+以独立数据目录启动，避免覆盖桌面版设置。Windows 可执行文件名为 `ally-native.exe`，其他平台入口见 [无头运行](headless.md)。
+
+```text
+ally-native --headless --host 127.0.0.1 --port 49000 --data-dir .ally-mvp
+```
+
+后续请求均以 `http://127.0.0.1:49000/api/v1` 为前缀，带 `Authorization: Bearer <token>`。首次 Token 从数据目录的 `api.json` 读取，也可在启动时用 `--token-file` 指定。先调用 `GET /health`，确认 `data.status` 为 `ok`。
+
+### 2. 配置模型
+
+`POST /models`：
+
+```json
+{
+  "model": {
+    "providerName": "本地模型",
+    "apiFormat": "openai_chat",
+    "baseUrl": "http://127.0.0.1:1234/v1",
+    "model": "<支持工具调用的上游模型名称>",
+    "contextWindow": 512000,
+    "maxTokens": 131072,
+    "reasoningEffort": "auto",
+    "tokenParam": "auto",
+    "visionCapable": false
+  }
+}
+```
+
+本例显式填写 `contextWindow`（上下文总窗口）和 `maxTokens`（输出上限）；此处配置 512K 上下文（512000 Token）和 128K 输出上限（131072 Token），上游模型必须支持所填数值。文本任务设 `visionCapable: false`，思考档位和输出参数选 `auto`。保存响应的 `data.modelId`。已有模型从 `GET /models` 取对应 ID，不用重建或设置全局默认。上下文窗口、输出上限、思考、视觉等见[模型完整字段](#post-apiv1models--新建或更新模型配置)。上游需要凭据时在 `model.apiKey` 中传入，它和 Ally 的 Bearer Token 不是同一个。
+
+### 3. 配置工具与自定义上下文
+
+`PUT /context/settings`：
+
+```json
+{
+  "disabledContext": [
+    "user_instructions",
+    "subdirectory_instructions",
+    "user_profile",
+    "skills",
+    "memory_index",
+    "project_lessons",
+    "code_graph",
+    "workspace_handoff"
+  ],
+  "disabledTools": [
+    "ask",
+    "subagent",
+    "scheduled_task",
+    "service",
+    "ssh_cluster",
+    "remote_read",
+    "remote_edit",
+    "remote_create_file",
+    "remote_delete_path",
+    "remote_run_command",
+    "remote_transfer"
+  ],
+  "subagentDisabledTools": [],
+  "customPrompt": "只修改工作区中的 ally-mvp.txt。用文件工具写入和编辑，只运行任务指定的校验命令。",
+  "autoCompactMethod": "recent",
+  "compactThresholdMode": "ratio",
+  "compactThreshold": 0.65,
+  "compactTimeoutSeconds": 180
+}
+```
+
+**这条示例要保留的上下文：** `builtin_system_prompt` 提供 Ally 的系统规则与运行环境，`custom_prompt` 让上面的任务约束生效。接入 MCP 时还要保留 `mcp_catalog`、`ToolExec` 和 `ToolSearch`，让模型能发现并调用 MCP 工具。示例还保留工作区结构和根目录项目指令，有对应内容才加载。
+
+压缩示例在达到窗口的 65% 时优先用本地快速压缩；若改用绝对阈值，将 `compactThresholdMode` 改为 `tokens`，同时设置 `compactThresholdTokens`，例如 24000。
+
+本例关闭 Ask、子代理、定时任务、后台服务和全部 SSH/SFTP 内置工具。普通工作区工具（包括 `read`、`create`、`edit`、`command` 和 `delete`）保持可用。其他内置工具名可从 `GET /tools` 的 `source: "built-in"` 条目查询。接口没有按次白名单；禁用列表是实例级、整表替换，对新会话生效。在已有实例上改之前先 `GET /context/settings`，避免覆盖原设置。要调整自动加载项，用同一接口的 `disabledContext`。提示词不是权限边界，演示请用隔离的实例和空工作区。
+
+### 4. 按需注册自定义 MCP（可跳过）
+
+不需要自定义工具时，直接进入第 5 步，无需启动或注册 MCP 服务。需要接入时，调用 `PUT /mcp/servers/mvp`：
+
+```json
+{
+  "config": {
+    "command": "C:/Python311/python.exe",
+    "args": ["C:/demo/ally_mvp_mcp.py"],
+    "enabled": true
+  }
+}
+```
+
+路径是 **Ally 服务端**的绝对路径。可使用仓库的 [MCP 示例](examples/ally_mvp_mcp.py)，也可替换成自己的 MCP 服务。配置返回 `applied: true` 后，用 `GET /mcp` 确认服务为 `connected`、工具列表出现 `project_info`。模型侧通过 `ToolSearch` / `ToolExec` 使用 `mvp.project_info`。
+
+### 5. 创建会话、订阅事件、开始任务
+
+`POST /sessions`，指定服务端已存在的空目录，保存 `data.id` 为会话 ID：
+
+```json
+{"title": "Ally API MVP", "workspace": "C:/demo/empty-workspace", "extraRoots": []}
+```
+
+建议先连接 `GET /events`（SSE），然后调用 `POST /sessions/{id}/messages`。宿主给每项新任务分配唯一的 `Idempotency-Key`；网络超时后用原键、原请求体重试。
+
+```json
+{
+  "modelId": "<data.modelId>",
+  "message": "用 create 新建 ally-mvp.txt，分别写入 Ally API MVP、demo 和 status=pending 三行。用 read 读取后，用 edit 把状态改成 status=verified。最后用 command 执行 rg -x status=verified ally-mvp.txt，报告结果。",
+  "timeoutSeconds": 120,
+  "askTimeoutSeconds": 0
+}
+```
+
+如果执行了第 4 步，可把任务中的前一句换成：先调用 `mvp.project_info` 取得项目名和环境，再用 `create` 把这两个值与 `status=pending` 分三行写入 `ally-mvp.txt`。后面的读取、编辑和命令校验保持不变。
+
+保存 `data.runId`。SSE 是实例级流，按事件的 `payload.sessionId` 分流，有 `runId` 的事件再匹配当前轮。可观察 `run:start`、`run:stream`、`tool:result`、`run:done` 和 `run:error`。断线后用 `Last-Event-ID` 续传；收到 `stream:reset` 重新查状态，不重发任务。
+
+### 6. 确认结果
+
+- `GET /sessions/{id}` 看会话当前状态；`GET /sessions/{id}/result?runId={runId}` 确认这一轮的状态和结果。仍为 `running` 或 `compacting` 时继续查，`done` 后保存 `data.result`；其他终态检查 `data.error`。遇到 `interrupted` 先核对实际效果，不自动重派。
+- 本例应在工作区得到 `ally-mvp.txt`，内含 `Ally API MVP`、`demo` 和一行 `status=verified`，并在命令工具结果中确认退出码为 0。此校验需要服务端可执行 `rg`，也可以换成现场已有的等效命令。
+
+## 进阶示例：开启 Ask 和子代理
+
+先用 `GET /context/settings` 读取当前设置，从 `disabledTools` 移除 `ask` 和 `subagent`，再用 `PUT /context/settings` 写回修改后的列表。保留其他禁用项，**新建会话**。
+
+`POST /sessions/{id}/messages`：
+
+```json
+{
+  "modelId": "<data.modelId>",
+  "message": "先用 ask 问我输出中文还是英文。拿到答案后，让子代理读取工作区中第 5 步生成的 ally-mvp.txt，再按所选语言汇总。",
+  "timeoutSeconds": 180,
+  "askTimeoutSeconds": 120
+}
+```
+
+1. **面向用户提问。** 收到 `ask:ready` 或发现 `waitingForAnswer: true`，调用 `GET /sessions/{id}/questions`，从 `data.questions[]` 取匹配原 `runId` 的那批，展示 `request.questions`。
+2. **提交用户选项。** 向 `POST /sessions/{id}/answers` 传真实的批次、题目和选项 ID。例子只含一题，多题每题答一次。看到 `data.submitted: true` 后继续跟踪原 `runId`，不要用普通消息回答，也不要重发任务。若返回 404，重新查询待答列表和任务状态，问题可能已过期或已被回答。
+
+```json
+{
+  "askId": "<返回的 askId>",
+  "answers": [
+    {"questionId": "<题目 id>", "selectedOptionIds": ["<用户选中的选项 id>"]}
+  ]
+}
+```
+
+3. **观察子代理。** 通过 `sub:spawn` / `sub:state` 或 `GET /subagents`（客户端按 `sessionId` 筛选）观察。子代理由主代理派发，HTTP 没有单独控制接口。子代理内部提问会以 `sub:state` 报告给宿主，子代理状态变为 `waiting`；事件可带内部 `askId`、`questions` 和 `deadlineAt`。内部问题**不能**直接发给 `/answers`，也不出现在会话的 `GET /questions` 中。只有主代理另行调用会话级 `ask` 时，客户端才会收到面向用户的 `ask:ready`。单个子代理完成不代表整轮结束，最终仍查询原 `/result?runId=...`。子代理默认跟随主模型，可选传 `subagentModelId`；另外配置了 `subagentDisabledTools` 时，确保没有禁用本例所需的 `read`。若想改用子代理调用 MCP，先按第 4 步接入，并保留对应的 MCP 工具入口。
+
+## 配置接口与生效范围
+
+| 要配置的内容 | 接口 | 生效范围 |
+|---|---|---|
+| 上游模型、输入窗口、最大输出、图片、思考档位、认证 | `GET /models`、`POST /models` | 模型预设。修改同一个 `modelId`，后续启动的任务使用新配置。 |
+| 未指明模型时用哪个 | `POST /models/activate` | 实例默认项。多客户端可在每轮显式传 `modelId`，不用争抢默认项。 |
+| 上下文加载、自定义提示词、工具禁用、自动压缩 | `GET /context/settings`、`PUT /context/settings` | 实例配置；禁用列表在会话首次执行时冻结，详见[上下文与统计](#上下文与统计)。 |
+| 代理、请求头开关、重试、工具并发、写入校验 | `GET /settings`、`PUT /settings` | 实例运行设置。不是某个模型的采样参数，也不是会话并发上限。 |
+| 自定义 MCP 连接、命令、认证、工具过滤 | `GET /mcp`、`PUT /mcp/servers/{name}` | 实例共享；同名条目整条替换。 |
+| 主工作区及附加目录 | `POST /sessions`；用 `GET /sessions/{id}` 确认 | 会话设置；`GET /workspace` 查询实例默认值，不是修改接口。 |
+| 主模型、子代理模型、任务与 Ask 超时 | `POST /sessions/{id}/messages` | 新启动的这一轮。不会写回模型预设。 |
+| 只做文本生成时的系统指令 | `POST /ai/complete` 的 `system` | 单次纯模型调用；无会话、工作区或工具。 |
+| 监听地址、端口、数据目录、Bearer Token、无头任务并发上限 | [无头启动参数](headless.md#启动参数) | 启动时配置，无运行时 HTTP 修改接口。 |
+
 ## 接口范围
 
 桌面 API 与无头模式复用同一份业务路由。接口设置页从实际路由清单读取，
@@ -17,7 +184,7 @@ Ally 提供一组本地 HTTP API，供 Ally 插件、脚本、IDE 与自动化�
 
 所有需要解析请求体的业务操作使用 JSON 对象；`null`、数组和多份连续 JSON 返回 400。
 更新接口区分未提供和显式空集合，避免用脱敏 GET 响应覆盖掉凭据。
-字段名按文档书写；大小写不符或文档未列出的字段返回 400，不会被静默忽略。
+业务请求体字段按文档书写，通常拒绝错误大小写及未知字段。MCP 配置是保留扩展字段的原始配置格式；未支持的扩展字段不代表运行时会使用。
 
 ## 基础信息
 
@@ -33,7 +200,7 @@ HTTP 状态码语义：
 | 状态码 | 含义 |
 |--------|------|
 | 200 | 成功 |
-| 400 | 参数缺失/非法，或模型配置不完整（如未配置模型、API Key） |
+| 400 | 参数缺失/非法，或模型配置不完整（如未选择模型、OAuth 未指定已授权账号） |
 | 401 | 鉴权失败（token 缺失或错误） |
 | 404 | 资源不存在（会话、模型、技能或服务等） |
 | 429 | 无头服务达到 `--max-runs` 上限。新任务未接收，可退避重试。 |
@@ -88,32 +255,6 @@ Invoke-RestMethod -Uri "http://127.0.0.1:47821/api/v1/health" -Headers @{ Author
 
 查询参数按文档大小写传入，每项只传一次。支持查询参数的会话和 SSH 接口会拒绝未知、重复或编码错误的参数。`runId` 非空，最多 256 字节。时间戳默认使用 Unix 毫秒，调度表达式和事件时间另有说明。
 
-## 典型调用流程
-
-外部工具最常用的闭环：创建会话 → 发消息 → 轮询状态 → 取结果。
-
-```bash
-TOKEN="Authorization: Bearer <token>"
-BASE="http://127.0.0.1:47821/api/v1"
-
-# 1. 创建会话（也可以直接对已有会话发消息，跳过此步）
-SID=$(curl -s -H "$TOKEN" -H "Content-Type: application/json" \
-  -d '{"title":"重构任务"}' "$BASE/sessions" | jq -r .data.id)
-
-# 2. 新任务带上业务方生成的唯一键。请求超时后用同一键、同一内容重试。
-RUN=$(curl -fsS -H "$TOKEN" -H "Content-Type: application/json" -H 'Idempotency-Key: refactor-001' \
-  -d '{"message":"把 utils.js 重构成 TypeScript","timeoutSeconds":900}' \
-  "$BASE/sessions/$SID/messages" | jq -r .data.runId)
-
-# 3. 轮询本次任务。waitingForAnswer=true 时查询 /questions 并 POST /answers。
-curl -s -H "$TOKEN" "$BASE/sessions/$SID/result?runId=$RUN"
-
-# 4. 确认结束后可释放内存，保留历史与最近一次任务结果。
-curl -s -X POST -H "$TOKEN" "$BASE/sessions/$SID/release"
-```
-
----
-
 ## 会话
 
 ### `GET /api/v1/sessions` — 查询会话列表
@@ -151,7 +292,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 |------|------|------|------|
 | `title` | string | 否 | 缺省用工作区目录名 |
 | `workspace` | string | 否 | 缺省用当前运行工作区（包括无头 --workspace） |
-| `extraRoots` | string[] | 否 | 会话附加工作区，发送时与主工作区一起生效 |
+| `extraRoots` | string[] | 否 | 会话附加工作区；省略时为空，不继承实例默认附加根。使用服务端已存在的绝对目录，无效目录不能作为工具根。 |
 
 响应 `data`：`{ "id": "...", "title": "...", "workspace": "...", "extraRoots": [], "createdAt": 1756500000000 }`
 
@@ -224,7 +365,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 |------|------|------|------|
 | `message` | string | 是* | 消息文本，运行中默认排队追加 |
 | `timeoutSeconds` | int | 否 | 本轮执行总时限 1–86400 秒，包括工具和等待时间。无头默认 3600 秒，超时取消执行并报告 `E_RUN_TIMEOUT`。 |
-| `askTimeoutSeconds` | int | 否 | 每批 `ask` 的等待秒数 0–86400。无头默认 300，0 立即结束本轮并报告 `E_ASK_TIMEOUT`。 |
+| `askTimeoutSeconds` | int | 否 | 每批 `ask` 的等待秒数 0–86400。无头默认 300，0 表示主代理若真正发起会话 Ask，则立即结束本轮并报告 `E_ASK_TIMEOUT`。 |
 | `attachments` | array | 否 | 空闲和运行中均接收；每项 `{name,id?,type?,size?,kind?,dataUrl?,imageRef?,text?,filePath?,truncated?,error?}`，kind 为 image/text/file，图片使用 data URL |
 | `modelId` | string | 否 | 本轮主代理的模型配置 ID，省略时使用最近使用模型 |
 | `subagentModelId` | string | 否 | 本轮子代理的模型配置 ID，使用该条目配置的思考强度。省略时跟随本轮主代理 |
@@ -254,7 +395,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 运行已进入收尾时拒绝追加并返回 409，客户端可等待会话空闲后重试。取消或失败时尚未处理的已接受消息仍保留在历史中；历史或会话索引写入失败会以 `status:"error"` 和错误说明报告，已有回答仍可读取。
 
-新回合的工作区与附加根目录取自该会话，不随用户当前打开的工作区变化。运行中可同时追加文本与附件，在下一步边界注入；压缩中不能启动新回合。会话必须先创建，不存在返回 404。
+新回合的工作区与附加根目录取自该会话，不随用户当前打开的工作区变化。此请求只接受上表字段，不能传入 `workspace`、`extraRoots`、`system`、`customPrompt` 或工具开关。运行中可同时追加文本与附件，在下一步边界注入；压缩中不能启动新回合。会话必须先创建，不存在返回 404。
 
 主代理配置不完整、消息为空或模型 ID 为空、类型错误时返回 400。指定的模型不存在时返回 404，不会回退到默认模型。运行中指定模型或追加消息失败（如队列满）时返回 409。
 
@@ -288,11 +429,11 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 ### `POST /api/v1/ai/complete` — 生成文本
 
-请求 `{ "prompt": "待处理文本", "system": "可选系统指令", "modelId": "m_11d0be98fc634201" }`。`prompt` 必填且不能全为空白，prompt / system 各限 64 KiB。`modelId` 可选，省略时使用最近使用模型，找不到指定模型时返回 404。
+请求 `{ "prompt": "待处理文本", "system": "可选系统指令", "modelId": "m_11d0be98fc634201" }`。`prompt` 必填且不能全为空白，prompt / system 各限 64 KiB。`modelId` 可选，省略时使用最近使用模型，找不到指定模型时返回 404。 显式传空、`null` 或数字 ID 返回 400。不接受逐请求的 `maxTokens`、`temperature`、历史消息、工具声明等字段。
 
 复用 Ally 已配置模型的三协议适配、密钥池、代理、自定义请求头和思考档位；不创建会话、不注入工作区提示词、不运行工具、不改全局模型选择。同步等待完成，最长 120 秒，客户端断连或 Ally 退出会取消该请求，互不影响其它调用。
 
-响应 `data`：`{ "reply": "生成文本", "promptTokens": 12, "completionTokens": 3, "totalTokens": 15 }`。用量来自供应商回报，未回报时为 0。配置不完整返回 400，模型请求失败返回 502，超时返回 504。该接口不是 OpenAI 兼容转发端点；需要 Agent / 多轮历史时使用会话接口。
+响应 `data`：`{ "reply": "生成文本", "promptTokens": 12, "completionTokens": 3, "totalTokens": 15 }`。用量来自供应商回报，未回报时为 0；`totalTokens` 为输入和输出之和。配置不完整返回 400，模型请求失败返回 502，超时返回 504。该接口不是 OpenAI 兼容转发端点；需要 Agent / 多轮历史时使用会话接口。
 
 ## 模型
 
@@ -309,6 +450,8 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 |------|------|
 | `active` | 本地 HTTP API 默认使用的模型配置，字段与 `models[]` 相同。未选定时 `active.modelId` 为空字符串 |
 | `models[]` | 每个条目的 `modelId` 是 Ally 分配的稳定 ID，`model` 是发给供应商的模型名称 |
+| `count` | 模型配置数，即 `models.length`。 |
+| 条目公开字段 | `modelId`、`authType`、`oauthAccountId`、`displayName`、`visionCapable`、`providerName`、`apiFormat`、`baseUrl`、`model`、`maxTokens`、`contextWindow`、`reasoningTag`、`reasoningEffort`、`tokenParam`，以及下两行的凭据摘要。 |
 | `models[].hasApiKey` / `apiKeyCount` | 密钥配置状态（**响应永不回传密钥明文**） |
 | `models[].customHeaderNames` | 该条目自定义请求头的键名列表（**只回传键名，永不回传值**，值可能携带网关凭据） |
 
@@ -323,23 +466,47 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 | `modelId` | string | 否 | 顶层提供时更新指定条目，找不到返回 404。省略则新增，由 Ally 分配 ID |
 | `model` | object | 是 | 模型配置，字段见下 |
 
-`model` 对象字段（对应 `ModelConfig`）：
+`model` 对象中的可写字段如下。更新只覆盖传入字段；例如只调上下文窗口，发送 `{"modelId":"m_11d0be98fc634201","model":{"contextWindow":512000}}`。
 
-| 字段 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| `model` | string | 新建时必填 | 供应商的模型名称，如 `gpt-4o`、`claude-sonnet-4` |
-| `providerName` | string | 否 | 供应商标签 |
-| `apiFormat` | string | 否 | `openai_chat` / `openai_responses` / `anthropic_messages`（兼容别名 `chat`、`responses`、`anthropic`，自动归一化） |
-| `baseUrl` | string | 否 | 缺省按 apiFormat 取默认值 |
-| `apiKey` | string | 否 | 密钥；多 key 用 `apiKeys` 数组（首个优先） |
-| `apiKeys` | string[] | 否 | 密钥池 |
-| `maxTokens` / `contextWindow` | int | 否 | 输出上限 / 上下文窗口 |
-| `reasoningTag` / `reasoningEffort` / `tokenParam` | string | 否 | 推理内容标签 / 思考强度（`auto`/`off`/`low`/`medium`/`high`/`xhigh`/`max`；`off` 表示关闭思考，`auto` 交给供应商决定）/ token 参数风格（`auto`/`max_tokens`/`max_completion_tokens`/`omit`；`omit` 在 OpenAI Chat 和 Responses 协议中不发送输出上限） |
-| `customHeaders` | object | 否 | 自定义请求头（`{"X-Api-Version": "2023-06-01"}`），随该模型每个 API 请求发送；可覆盖 Authorization/User-Agent，Host/Content-Length 等传输层头部会被丢弃，最多 32 条 |
+| 字段 | 类型 | 含义 / 默认 |
+|---|---|---|
+| `model` | string | 上游模型名称，新建必填。它不是 Ally 的 `modelId`。 |
+| `displayName` | string | Ally 中显示的名称，不改上游模型名。 |
+| `providerName` | string | 供应商标签。 |
+| `apiFormat` | string | `openai_chat`（缺省）、`openai_responses`、`anthropic_messages`。也接受 `chat`、`responses`、`anthropic` 等兼容别名；未识别值归一为 `openai_chat`。 |
+| `baseUrl` | string | 上游 API 根地址。留空时分别使用 `https://api.deepseek.com`、`https://api.openai.com/v1`、`https://api.anthropic.com`，以协议为准；配置读取仍可能为空。接本地模型或网关建议显式传入。 |
+| `apiKey` | string | 单密钥。提交此字段会替换原密钥池。 |
+| `apiKeys` | string[] | 有序密钥池，优先用首项；两字段都传时以此为准。空数组或 `null` 清空密钥池。 |
+| `maxTokens` | int | **输出**上限，不是上下文窗口。未配置或不为正时，模型请求的回退值为 131072；是否发送上限取决于协议和 `tokenParam`。建议填上游实际支持的值。 |
+| `contextWindow` | int | **上下文总窗口**（Token），影响 Ally 的上下文用量判断和比例压缩阈值，不会改变供应商模型的原生窗口。填模型实际支持的值；留为 0 不声明窗口（ChatGPT OAuth 运行时回退到 512000）。 |
+| `visionCapable` | boolean / null | `true` 表示支持图片；`false` 会把图片降级为文字占位；`null` 或未配置表示未知，保留图片输入。 |
+| `reasoningTag` | string | OpenAI Chat 适配器解析正文里的自定义推理标签，例如 `think` 对应 `<think>…</think>`；缺省 `reasoning_content` 时不启用这种自定义标记解析。不用于选档或开启思考。 |
+| `reasoningEffort` | string | `auto`、`off`、`low`、`medium`、`high`、`xhigh`、`max`。空值或未识别值归一为 `auto`，不主动指定档位；`off` 表示关闭思考，能否生效取决于上游协议及模型。 |
+| `tokenParam` | string | `auto`（缺省）、`max_tokens`、`max_completion_tokens`、`omit`。决定如何发送输出上限；`omit` 只使 OpenAI Chat / Responses 不发送上限，Anthropic 仍会发送。 |
+| `customHeaders` | object | 字符串到字符串的映射，最多 32 项。提交整个映射，不按单个 header 合并；`{}` 清空。可覆盖 Authorization / User-Agent；Host / Content-Length 等由 HTTP 传输层管理，不会采用。 |
+| `authType` | string | 普通供应商省略或留空；`chatgpt_oauth` 引用 Ally 中已授权的 ChatGPT 账号。 |
+| `oauthAccountId` | string | `chatgpt_oauth` 调用所需的已授权账号 ID，不是 OAuth Token。授权流程不由此 API 发起。 |
 
-更新按字段合并：未提供的字段（含密钥与自定义请求头）保留。显式空字符串或空集合可清空；提供 `apiKey` 会替换原密钥池，提供 `apiKeys` 会替换单密钥。保留显式 `max_tokens` / `max_completion_tokens` / `auto` 选择，不因编辑自动改写。配置字段名按文档大小写书写（如 `apiKey`，不能写成 `APIKey`）；错误大小写返回 400，避免密钥合并歧义；`GET` 返回的只读字段（`modelId`、`hasApiKey`、`apiKeyCount`、`customHeaderNames`）可以原样回传、写回时忽略，其余未知字段返回 400。同一供应商、同一模型名称下，`baseUrl`（忽略首尾空格和路径末尾斜杠，协议和主机名不区分大小写，路径区分大小写）不同的条目视为不同来源，可以同时存在；供应商、模型名称、`baseUrl` 和 OAuth 账号都相同的重复身份返回 409。响应 `data`：`{ "modelId": "m_11d0be98fc634201" }`。
+包括窗口、输出上限和思考设置的典型配置：
 
-例如，只修改某个模型的输出上限可发送 `{"modelId":"m_11d0be98fc634201","model":{"maxTokens":8192}}`。
+```json
+{
+  "model": {
+    "displayName": "本地工作模型",
+    "providerName": "本地模型",
+    "apiFormat": "openai_chat",
+    "baseUrl": "http://127.0.0.1:1234/v1",
+    "model": "<上游模型名>",
+    "contextWindow": 512000,
+    "maxTokens": 131072,
+    "visionCapable": false,
+    "reasoningEffort": "auto",
+    "tokenParam": "auto"
+  }
+}
+```
+
+返回 `data.modelId`。顶层 `modelId` 是唯一更新标识，缺省为新增；空字符串、`null` 和数字 ID 返回 400。内层 `modelId` 和只读字段 `hasApiKey`、`apiKeyCount`、`customHeaderNames` 会忽略，方便用列表项回填。省略密钥或自定义头就保留原值。字段区分大小写，未知字段返回 400。重复配置身份（供应商、模型名、规范化地址及 OAuth 账号）返回 409。
 
 ### `POST /api/v1/models/activate` — 设置最近使用模型
 
@@ -379,6 +546,42 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 - 两个接口只更改同名条目，保留其他服务器和顶层字段，并增量应用配置。成功返回 `{"name":"my-tool","applied":true}`；连接仍在后台建立，请通过 `GET /api/v1/mcp` 确认 `connected` 和工具清单。请求格式错误返回 400；保存或应用失败返回 500，应用失败时配置可能已保存，可重试。
 - 旧的 `PUT /api/v1/mcp/config` 保持兼容，仍会整份覆盖。多个客户端分别管理不同服务器时，请统一使用新接口，避免拿陈旧副本覆盖新修改。
 
+#### MCP 单个服务器的配置字段
+
+`PUT /mcp/servers/{name}` 的 `config` 是下表对象；`PUT /mcp/config` 的 `config` 则是包含 `mcpServers` 映射的**完整 JSON 字符串**。两种接口最终使用同一份服务器选项。
+
+| 字段 | 类型 | 含义 / 默认 |
+|---|---|---|
+| `transport` | string | `stdio`、`streamable-http`、`sse`；`http` / `rest` 是 `streamable-http` 的别名。缺省先按 `command` 推断 stdio，否则按 `url` 推断 streamable-http。 |
+| `command` | string | stdio 必填，服务端可执行文件；与 `args` 分开，不是整段 shell 命令。 |
+| `args` | string[] | stdio 进程参数列表。 |
+| `env` | object | stdio 进程额外的环境键值，可放该进程需要的凭据；无需给宿主预设环境变量。 |
+| `cwd` | string | stdio 工作目录。绝对路径原样使用，不展开 `~`；相对路径按 Ally 的默认工作区解析。留空取默认工作区，未指定默认工作区时使用实例专用的临时目录，不跟随某轮会话的 `workspace`。 |
+| `url` | string | streamable-http / SSE 地址，网络传输必填。 |
+| `headers` | object | 网络传输的 HTTP 请求头，字符串键值。 |
+| `enabled` | boolean | 缺省为 `true`；`false` 不启用该服务器。 |
+| `disabledTools` | string[] | 此服务器额外禁用的工具，使用对端**原始工具名**，不加 `mcp__` 或 `server.`。新发现的工具默认启用；这不是白名单。与全局内置工具同名的配置字段作用不同。 |
+| `startupTimeoutSec` | number | 启动、握手及列工具阶段的超时设置，单位秒，默认 30。 |
+| `toolTimeoutSec` | number | 单次工具调用超时，单位秒，默认 300。两个超时字段均支持小数，非正值采用默认值，最高 43200 秒。 |
+
+已注册的网络 MCP 示例：
+
+```json
+{
+  "config": {
+    "transport": "streamable-http",
+    "url": "https://mcp.example.com/mcp",
+    "headers": {"Authorization": "Bearer <MCP 服务自己的 Token>"},
+    "enabled": true,
+    "disabledTools": ["internal_diagnostics"],
+    "startupTimeoutSec": 20,
+    "toolTimeoutSec": 45
+  }
+}
+```
+
+`GET /mcp` 的 `data.config` 是**未脱敏**的配置原文，可能含 headers / env 凭据，不应写入日志或直接透传给前端。若只隐藏目录，不要关闭服务器；使用 `disabledContext` 的 `mcp_catalog`。若要禁止模型通过 MCP 执行，可禁用内置 `ToolExec` 或关闭对应 MCP 服务器。
+
 ## Skill
 
 ### `GET /api/v1/skills` — 查询 skill 列表
@@ -399,19 +602,19 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 ### `GET /api/v1/tools` — 查询工具清单
 
-返回 `data.count` 和 `data.tools[]`，每项包含 `{name,description,source,server?,enabled,protected,availabilityReason?}`。`protected` 保留作兼容字段，目前为 false，`availabilityReason` 说明不可用原因，`source` 为 `built-in` 或 `mcp`（MCP 条目带 `server` 名，`name` 保留原有 `mcp__...` 清单标识，模型调用使用目录里的 `server_id.tool_name`）；`enabled=false` 表示当前配置下未启用该工具，已禁用的内置工具和 MCP 工具在清单中仍可见。关闭 `ToolExec` 后，MCP 工具在此清单中显示 `enabled:false`，不会改动服务器自身的开关；查找 MCP 工具依赖执行 MCP 工具。网络请求与抓取网页共享禁用项，读取到的规范 ID 为 `fetch`。
+返回 `data.count` 和 `data.tools[]`，每项包含 `{name,description,source,server?,enabled,protected,availabilityReason?}`。`protected` 保留作兼容字段，目前为 false，`availabilityReason` 说明不可用原因，`source` 为 `built-in` 或 `mcp`（MCP 条目带 `server` 名，`name` 保留原有 `mcp__...` 清单标识，模型调用使用目录里的 `server_id.tool_name`）；`enabled=false` 表示当前配置下未启用该工具，已禁用的内置工具，以及启用的 MCP 服务器中被单独禁用的已发现工具，在清单中仍可见；禁用整台 MCP 服务器则不列出其工具。关闭 `ToolExec` 后，MCP 工具在此清单中显示 `enabled:false`，不会改动服务器自身的开关；查找 MCP 工具依赖执行 MCP 工具。网络请求与抓取网页共享禁用项，读取到的规范 ID 为 `fetch`。
 
 ### `GET /api/v1/subagents` — 查询子代理运行状态
 
-返回 `data.count` 和 `data.subagents[]`。每项包含 `id`、`description`、`profile`、`status`、`steps` 和 `startTime`。可选字段包括 `sessionId`、`name`、`role`、`model`、`providerName`、`reasoningEffort`、`independentModel`、`stopReason`、`summary`、`filesRead`、`filesEdited`、`error`、`totalTokens` 和 `toolCalls`。可通过 `sessionId` 在客户端筛选。此接口返回当前 Ally 进程保留的运行状态，重启后不能用它查询历史子代理。此接口只读；当前没有单独取消或控制子代理的 HTTP 接口。
+返回 `data.count` 和 `data.subagents[]`。每项包含 `id`、`description`、`profile`、`status`、`steps`、`startTime` 和 `durationMs`。可选字段包括 `sessionId`、`name`、`role`、`model`、`providerName`、`reasoningEffort`、`independentModel`、`stopReason`、`summary`、`filesRead`、`filesEdited`、`error`、`totalTokens` 和 `toolCalls`。可通过 `sessionId` 在客户端筛选。此接口返回当前 Ally 进程保留的运行状态，重启后不能用它查询历史子代理。此接口只读；当前没有单独取消或控制子代理的 HTTP 接口。
 
-聊天子代理的 `status` 包括 `queued`、`running`、`waiting`、`completed`、`failed`、`cancelled` 和 `timed_out`。结合 `stopReason` 判断是否达到步数上限。`task` 给出任务，`filesEdited` 为实际改动。失败或取消时仍可包含部分成果。`progress`、`latestTool` 和 `blocker` 分别记录进展、最近的工具和卡点。`latestToolName` 与 `latestToolPurpose` 将最近一次实际工具调用和用途分开。`steps` / `maxSteps` 表示已用和可用步数，`contextTokens` / `contextWindow` 表示当前上下文用量和已知窗口上限，`durationMs` 是耗时。模型窗口未知时不显示上限。
+聊天子代理的 `status` 包括 `queued`、`running`、`waiting`、`completed`、`failed`、`cancelled` 和 `timed_out`。结合 `stopReason` 判断是否达到步数上限。`task` 给出任务，`filesEdited` 为实际改动。失败或取消时仍可包含部分成果。`progress`、`latestTool` 和 `blocker` 分别记录进展、最近的工具和卡点。`latestToolName` 与 `latestToolPurpose` 将最近一次实际工具调用和用途分开。`steps` / `maxSteps` 表示已用和可用步数，`contextTokens` / `contextWindow` 表示当前上下文用量和已知窗口上限，`durationMs` 是耗时。模型窗口未知时不显示上限。`inputTokens`、`outputTokens`、`totalTokens` 是整次运行的累计用量；`cacheHitTokens`、`cacheMissTokens` 是供应商报告的缓存用量。黑板通信计数和最近事件可见于 `blackboardSent`、`blackboardReceived` 和 `blackboardEvents`。
 
 `exchange` 提供最近 16 条主子通信。每条有 `seq`、`kind`、`text` 和 `received`。派活消息使用顶层 `task`。接收方模型返回有效响应后，`received` 才变为 true。
 
 ### `GET /api/v1/workspace` — 查询工作区配置
 
-响应 `data`：`{ "workspace": "F:/work/demo", "extraRoots": [...] }`（脱敏，不含任何密钥）。
+响应 `data`：`{ "workspace": "F:/work/demo", "extraRoots": [...] }`，表示实例默认工作区和实例配置的附加根，不是当前某个会话的工作区。无头 `--workspace` 只覆盖进程默认工作区，不写回。会话实际值用 `GET /sessions/{id}`。
 
 ---
 
@@ -489,10 +692,10 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 | 字段 | 含义 |
 |------|------|
 | `proxyMode`、`proxyUrl`、`proxyNoProxy` | 代理模式 `off` / `system` / `manual`、代理地址和例外地址。变更复用现有代理连接刷新及 MCP 重连流程。 |
-| `userAgent` | 出站请求的 User-Agent；空字符串使用默认值。 |
-| `sendSessionIdHeader`、`sendXSessionIdHeader` | 是否发送对应的会话亲和请求头，布尔值。 |
+| `userAgent` | 出站请求的 User-Agent；空字符串使用默认值，不接受换行。 |
+| `sendSessionIdHeader`、`sendXSessionIdHeader` | 是否发送 `Session-Id` / `X-Session-Id` 会话亲和请求头，均为布尔值，默认开启。 |
 | `llmRetries` | 模型请求重试次数，0 表示不重试，默认 6 次，范围 0–10。 |
-| `toolConcurrency` | 单次工具批次的并发上限，范围 1–16；不限制并发会话数。 |
+| `toolConcurrency` | 单次工具批次的并发上限，范围 1–16，默认 4；不限制并发会话数。 |
 | `autoValidationPython`、`autoValidationGo`、`autoValidationJavaScript`、`autoValidationTypeScript`、`autoValidationVue`、`autoValidationJava`、`autoValidationJson`、`autoValidationYaml`、`autoValidationXml` | 各语言文件写入后的自动校验开关，布尔值。 |
 | `autoUpdate` | 桌面端自动下载更新的偏好，布尔值。无头模式不运行桌面更新检查或自动安装流程。 |
 
@@ -505,30 +708,75 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 
 ### `PUT /api/v1/context/settings` — 修改上下文设置
 
-请求可选字段包括 `disabledContext: string[]`、`disabledTools: string[]`、`subagentDisabledTools: string[]`、`customPrompt: string`，以及以下自动压缩设置。GET 查询、PUT 修改：
+请求接受下列 **9 个可写字段**。成功返回与 GET 同结构的设置。
 
-| 字段 | 可选值 / 范围 | 说明 |
-|------|---------------|------|
-| `autoCompactMethod` | `recent` / `summary` | 达到阈值时优先本地快速压缩或使用模型总结；默认 `recent`。快速压缩效果不足时回退总结；供应商上下文溢出恢复使用总结。 |
-| `compactThresholdMode` | `ratio` / `tokens` | 按模型上下文窗口比例或固定 Token 数触发。 |
-| `compactThreshold` | 0.2–0.95 | 比例阈值，仅 `ratio` 模式生效。 |
-| `compactThresholdTokens` | 1–10000000 | Token 阈值，仅 `tokens` 模式生效；默认 300000。 |
-| `compactTimeoutSeconds` | 30–3600 | 模型总结压缩超时秒数；默认 180。 |
+| 字段 | 类型 / 可选值 | 含义 / 默认 |
+|---|---|---|
+| `disabledContext` | string[] | 不自动加载的来源 ID，见下表；默认 `[]`。 |
+| `disabledTools` | string[] | 禁用的内置工具；从 `GET /tools` 取 `source:"built-in"` 的规范名，默认 `[]`。包含文件、命令与 `ToolSearch` / `ToolExec`。不接受 MCP 工具名。 |
+| `subagentDisabledTools` | string[] | 子代理额外禁用的内置工具，默认 `[]`。不能重新启用全局禁用或固定不可用的工具；固定不可用项不会存入列表。 |
+| `customPrompt` | string | 实例级自定义指令；默认空。只有 `custom_prompt` 来源启用时才注入，不是工具权限。 |
+| `autoCompactMethod` | `recent` / `summary` | 达到阈值时优先本地快速压缩或使用模型总结；默认 `recent`。快速压缩不够时回退总结；上游溢出恢复使用总结。 |
+| `compactThresholdMode` | `ratio` / `tokens` | 按模型上下文窗口比例或固定 Token 数触发，默认 `ratio`。 |
+| `compactThreshold` | number，0.2–0.95 | 仅 `ratio` 模式生效，默认 0.60。填写 0.60 表示 60%，不是 60。 |
+| `compactThresholdTokens` | int，1–10000000 | 仅 `tokens` 模式生效，默认 300000。 |
+| `compactTimeoutSeconds` | int，30–3600 | 模型总结压缩超时，默认 180 秒。 |
 
-例如 `{"autoCompactMethod":"summary","compactThresholdMode":"tokens","compactThresholdTokens":120000,"compactTimeoutSeconds":240}`。未提供的压缩字段保留原值，非法值返回 400；两个阈值分别保存，切换模式不会清除另一个。自动压缩配置用于后续启动的回合，运行中的回合继续使用启动时的配置。
+```json
+{
+  "disabledContext": ["memory_index", "workspace_handoff"],
+  "disabledTools": ["ask", "subagent"],
+  "subagentDisabledTools": ["command"],
+  "customPrompt": "用中文简要汇报实际改动与验证结果。",
+  "autoCompactMethod": "recent",
+  "compactThresholdMode": "ratio",
+  "compactThreshold": 0.65,
+  "compactThresholdTokens": 24000,
+  "compactTimeoutSeconds": 180
+}
+```
 
-更新时至少提供一个可编辑字段。成功后返回与 GET 相同结构的新设置。
-未提供字段保留；显式 `[]` 清空禁用项，空字符串清空自定义提示词，`null` 和未知字段/名称返回 400。GET 返回的只读 `options` 可以原样回传，保存时忽略，不计入至少一个可编辑字段的要求。
-包括文件与命令工具在内的所有内置工具均可禁用，复用现有规范化规则。`subagentDisabledTools` 为子代理额外禁用的内置工具；主工具列表已禁用的项无法在子代理中启用，固定不可用的项不存入额外禁用列表。
-这些设置在 Ally 实例内共享，不按客户端、工作区或会话分别配置。选择对新会话生效，现有会话保持首次请求的选择，压缩重建也沿用该选择；快照在内存中，释放后清理。
+PUT 至少提供一个可写字段。未提供的字段保留；三个数组是**整表替换**，`[]` 清空禁用项，`customPrompt: ""` 清空文字。可写字段的 `null`、未知字段和未知来源 / 工具名返回 400。GET 的 `options` 是只读元数据，回传时忽略。两种压缩阈值分别存储，切换模式不清除另一项。比例模式在模型窗口未知时按 1000000 Token 计算；固定阈值达到或超过已知的模型窗口时，触发阈值改为该窗口的 95%（至少 1 Token）。没有单独关闭自动压缩的 HTTP 开关。
 
-将 `builtin_system_prompt` 加入 `disabledContext` 可关掉主会话的 Ally 内置系统提示词与运行环境。默认开启；不改变工具 Schema、执行权限或其他上下文加载项的配置。
+#### `disabledContext` 支持的来源 ID
+
+这些来源默认都未被禁用。GET 返回的 `options[].enabled` 是配置开关，不代表文件已存在或当前模型请求实际注入了该项。
+
+| ID | 自动加载内容和前提 |
+|---|---|
+| `builtin_system_prompt` | 主会话内置规则和运行环境。关闭它不改变工具声明、权限或其他来源。 |
+| `user_instructions` | 有工作区时读取用户级 `~/.agents/AGENTS.md`，兼容小写文件名。 |
+| `project_instructions` | 工作区根指令，支持 `AGENTS.md`、`CLAUDE.md` 及小写文件名。 |
+| `subdirectory_instructions` | 工作区下一级非隐藏子目录的指令。 |
+| `custom_prompt` | 来自 `customPrompt` 的自定义指令；禁用注入不会清掉已存文字。 |
+| `user_profile` | 数据目录 `USER.md` 中的跨项目偏好。 |
+| `skills` | 已启用技能的索引；主会话需启用 `skill`，正文按需读取。 |
+| `mcp_catalog` | 已发现的 MCP 工具目录；需启用 `ToolExec`。完整定义按需查询，关闭目录不会断开 MCP 或授权/禁用工具。 |
+| `workspace_map` | 工作区根路径及子目录结构。 |
+| `memory_index` | 记忆文件的路径和简述，不自动加载正文。 |
+| `project_lessons` | `LESSONS.md` 近期条目的索引，正文按需读取。 |
+| `code_graph` | `CODEGRAPH.md` 中的项目导航。 |
+| `workspace_handoff` | 桌面等非 HTTP 新会话可从同一工作区接续最近一次符合条件的问答，直到首次成功压缩；HTTP 任务不加载此交接。 |
+
+**生效时机：** 三个禁用列表在会话首次构建请求时冻结，压缩重建仍沿用；释放会话内存才清掉该快照。修改 `customPrompt` 不会替换当前已构建的前缀，后续按新配置重建前缀时才读取新文字。自动压缩设置用于后续启动的任务，运行中沿用启动时配置。要立即验证更改，用新会话。
+
+会话接口不接受逐请求的 `system`、`customPrompt`、`disabledTools` 或上下文来源覆盖。自动上下文整体有 256 KiB 字节预算，和模型的 Token 窗口是两回事；设置保存成功不代表任意工作区的合并上下文都能发送。超出时会报错、不会静默丢弃指令。HTTP 不提供专门读写自动加载源文件或导出完整系统提示词的接口；`GET /sessions/{id}/context` 查看用量构成。
 
 ### `GET /api/v1/sessions/{id}/context` — 查询会话上下文统计
 
-返回 `ContextBreakdown`，含总量、系统提示词、工具、消息、测量值和分类估算。
-`mcpCatalog` 是会话上下文中已注入的 MCP 目录 Token 估算，按需查询的 Schema 计入 `toolResults`。旧字段 `mcpToolSchemas` 保留为 0。查询不提前冻结配置。
-`workspaceHandoff` 是本会话可发送的上次会话交接 Token 估算，计入 `estimated`。首轮捕获的交接在同一主工作区且预算足够时发送。成功压缩并保存改写后的历史、删除来源会话或因上下文溢出丢弃交接后，该字段省略。
+返回 `data` 为会话下一次请求的上下文用量，而非累计账单；查询不会提前冻结配置。
+
+| 字段 | 含义 |
+|---|---|
+| `total` / `estimated` | 权威总量 / 分项文本估算合计。无供应商测量值时两者相同；有测量值时 `total` 为 `measuredTokens + trailingTokens`，分项不一定与它相加相等。 |
+| `measuredTokens` / `measuredMessages` / `trailingTokens` | 分别为供应商最近一次测得的输入加输出 Token、覆盖的会话消息数、测量后新增部分的估算；可省略。 |
+| `systemPrompt` / `systemPromptParts` | 系统前缀估算及可选分类明细 `[{label,tokens}]`。 |
+| `toolSchemas` / `toolSchemaParts` | 内置工具声明估算及可选明细 `[{label,tokens}]`。 |
+| `mcpCatalog` / `mcpToolSchemas` | MCP 目录估算，后者为兼容保留的 0；按需查询的 Schema 计入 `toolResults`。 |
+| `workspaceHandoff` | 工作区会话交接的估算，可能省略。 |
+| `userMessages` / `assistantMsgs` / `toolResults` / `reasoning` | 用户消息、助手消息、工具结果和推理内容的估算。 |
+| `toolUsage` | 可选的按工具拆分的用量统计。 |
+`workspaceHandoff` 是已记录的工作区交接 Token 估算，计入 `estimated`。仅非 HTTP 对话首轮会捕获交接，在同一主工作区且预算足够时发送；由桌面发起的会话可能在此接口显示已记录的交接，但 HTTP 任务本身不加载它。成功压缩并保存改写后的历史、删除来源会话或因上下文溢出丢弃交接后，该字段省略。
 不存在返回 404。
 
 ### `GET /api/v1/sessions/{id}/usage` — 查询会话和任务用量
@@ -546,7 +794,7 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 
 ### `GET /api/v1/stats/tokens` — 查询 Token 统计
 
-直接返回 Token 统计页面使用的数据：`summaryToday`、`summary7Days`、`summaryMonth`、`daily`（最近 30 天）、`monthDaily`、`workspaceWeek`、`workspaceMonth`、`modelWeek` 和 `modelMonth`。`summary7Days` 是含今天的最近 7 天；`workspaceWeek` 和 `modelWeek` 按本周（周一至今）统计。统计模块未初始化返回 503。
+返回 Token 统计页面使用的数据，包含 `ok: true`、`summaryToday`、`summary7Days`、`summaryMonth`、`daily`（最近 30 天）、`monthDaily`、`workspaceWeek`、`workspaceMonth`、`modelWeek` 和 `modelMonth`。`summary7Days` 是含今天的最近 7 天；`workspaceWeek` 和 `modelWeek` 按本周（周一至今）统计。统计模块未初始化返回 503。
 
 ## 技能刷新与 MCP 重连
 
@@ -591,6 +839,18 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 请求 `{ "allowed":["节点ID"] }`，授权管理只接受稳定 ID。返回与 GET 相同的 `{workspace,allowed}`，可原样回传。请求体中的 `workspace` 为只读字段，以 URL 查询参数指定的工作区为准。
 显式 `[]` 撤销全部；缺字段、`null`、未知节点或无效工作区返回 400，不会清空旧授权。
 改别名不影响授权，删除节点清理其授权；复用桌面和远端工具使用的同一存储。
+
+## 无头专用接口
+
+下列接口只在 `--headless` 的服务端口提供，使用与业务 API 相同的 Bearer Token：
+
+| 方法和路径 | 请求及响应 |
+|---|---|
+| `GET /api/v1/events` | SSE。支持 `Last-Event-ID`，也可传 `since`（包含式序号）和 `instance`。普通事件的 `data:` 为 `{name,payload,seq,instance,ts}`；`stream:reset` 是例外，无事件 ID，数据为 `{instance,resyncRequired:true,reason}`。心跳是 SSE 注释，不是业务事件。 |
+| `GET /api/v1/events/poll` | 同样可传 `since`、`instance`；直接返回 `{events,next,instance,resyncRequired}`，不包 `ok/data`。 |
+| `POST /api/v1/shutdown` | 空请求体或 `{}`；`data.shuttingDown: true` 表示已开始关闭，宿主应再等进程退出。 |
+
+详见[事件协议与断线恢复](headless.md#事件协议与断线恢复)及[退出与恢复](headless.md#退出与恢复)。生成图片的 `/generated-images/…` 资源地址不在 `/api/v1` 下，但也要携带 Bearer Token。
 
 ## 状态读取与接口边界
 
