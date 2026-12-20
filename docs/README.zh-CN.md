@@ -22,14 +22,15 @@ Ally Agent 是一款轻量的原生桌面 AI 编程助手，使用 Go 与 [MyGo]
 ## 界面预览
 
 <p align="center">
-  <a href="imgs/desktop-themes/light-blue.webp"><img src="imgs/desktop-themes/light-blue.webp" width="44%" alt="Ally: 浅色 · 蓝色点缀"></a> &nbsp;
-  <a href="imgs/desktop-themes/light-amber.webp"><img src="imgs/desktop-themes/light-amber.webp" width="44%" alt="Ally: 浅色 · 琥珀点缀"></a>
+  <a href="imgs/desktop-preview.webp"><img src="imgs/desktop-preview.webp" width="100%" alt="Ally 界面：深色工作区与浅色首页"></a>
 </p>
 
-<p align="center">
-  <a href="imgs/desktop-themes/dark-blue.webp"><img src="imgs/desktop-themes/dark-blue.webp" width="44%" alt="Ally: 深色 · 蓝色点缀"></a> &nbsp;
-  <a href="imgs/desktop-themes/dark-amber.webp"><img src="imgs/desktop-themes/dark-amber.webp" width="44%" alt="Ally: 深色 · 琥珀点缀"></a>
-</p>
+<details>
+<summary>查看四种主题原图</summary>
+
+[浅色 · 蓝色](imgs/desktop-themes/light-blue.webp) · [浅色 · 琥珀](imgs/desktop-themes/light-amber.webp) · [深色 · 蓝色](imgs/desktop-themes/dark-blue.webp) · [深色 · 琥珀](imgs/desktop-themes/dark-amber.webp)
+
+</details>
 
 ## 主要功能
 

@@ -22,14 +22,15 @@ Ally Agent は、Go と [MyGo](https://github.com/egoist/mygo) で作られた�
 ## 画面プレビュー
 
 <p align="center">
-  <a href="imgs/desktop-themes/light-blue.webp"><img src="imgs/desktop-themes/light-blue.webp" width="44%" alt="Ally: ライト・ブルー"></a> &nbsp;
-  <a href="imgs/desktop-themes/light-amber.webp"><img src="imgs/desktop-themes/light-amber.webp" width="44%" alt="Ally: ライト・アンバー"></a>
+  <a href="imgs/desktop-preview.webp"><img src="imgs/desktop-preview.webp" width="100%" alt="Ally の画面：ダークの作業画面とライトのホーム画面"></a>
 </p>
 
-<p align="center">
-  <a href="imgs/desktop-themes/dark-blue.webp"><img src="imgs/desktop-themes/dark-blue.webp" width="44%" alt="Ally: ダーク・ブルー"></a> &nbsp;
-  <a href="imgs/desktop-themes/dark-amber.webp"><img src="imgs/desktop-themes/dark-amber.webp" width="44%" alt="Ally: ダーク・アンバー"></a>
-</p>
+<details>
+<summary>4 種類のテーマの原寸画像を見る</summary>
+
+[ライト・ブルー](imgs/desktop-themes/light-blue.webp) · [ライト・アンバー](imgs/desktop-themes/light-amber.webp) · [ダーク・ブルー](imgs/desktop-themes/dark-blue.webp) · [ダーク・アンバー](imgs/desktop-themes/dark-amber.webp)
+
+</details>
 
 ## 主な機能
 

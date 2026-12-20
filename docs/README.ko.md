@@ -22,14 +22,15 @@ Ally Agent는 Go와 [MyGo](https://github.com/egoist/mygo)로 만든 가벼운 �
 ## 화면 미리보기
 
 <p align="center">
-  <a href="imgs/desktop-themes/light-blue.webp"><img src="imgs/desktop-themes/light-blue.webp" width="44%" alt="Ally: 라이트 모드 · 블루"></a> &nbsp;
-  <a href="imgs/desktop-themes/light-amber.webp"><img src="imgs/desktop-themes/light-amber.webp" width="44%" alt="Ally: 라이트 모드 · 앰버"></a>
+  <a href="imgs/desktop-preview.webp"><img src="imgs/desktop-preview.webp" width="100%" alt="Ally 화면: 다크 작업 공간과 라이트 시작 화면"></a>
 </p>
 
-<p align="center">
-  <a href="imgs/desktop-themes/dark-blue.webp"><img src="imgs/desktop-themes/dark-blue.webp" width="44%" alt="Ally: 다크 모드 · 블루"></a> &nbsp;
-  <a href="imgs/desktop-themes/dark-amber.webp"><img src="imgs/desktop-themes/dark-amber.webp" width="44%" alt="Ally: 다크 모드 · 앰버"></a>
-</p>
+<details>
+<summary>테마 4종 원본 스크린샷 보기</summary>
+
+[라이트 · 블루](imgs/desktop-themes/light-blue.webp) · [라이트 · 앰버](imgs/desktop-themes/light-amber.webp) · [다크 · 블루](imgs/desktop-themes/dark-blue.webp) · [다크 · 앰버](imgs/desktop-themes/dark-amber.webp)
+
+</details>
 
 ## 주요 기능
 

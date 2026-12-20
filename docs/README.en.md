@@ -22,14 +22,15 @@ Download a Windows, macOS or Linux package from [GitHub Releases](https://github
 ## Desktop preview
 
 <p align="center">
-  <a href="imgs/desktop-themes/light-blue.webp"><img src="imgs/desktop-themes/light-blue.webp" width="44%" alt="Ally: Light mode, blue accent"></a> &nbsp;
-  <a href="imgs/desktop-themes/light-amber.webp"><img src="imgs/desktop-themes/light-amber.webp" width="44%" alt="Ally: Light mode, amber accent"></a>
+  <a href="imgs/desktop-preview.webp"><img src="imgs/desktop-preview.webp" width="100%" alt="Ally desktop: dark workspace and light welcome screen"></a>
 </p>
 
-<p align="center">
-  <a href="imgs/desktop-themes/dark-blue.webp"><img src="imgs/desktop-themes/dark-blue.webp" width="44%" alt="Ally: Dark mode, blue accent"></a> &nbsp;
-  <a href="imgs/desktop-themes/dark-amber.webp"><img src="imgs/desktop-themes/dark-amber.webp" width="44%" alt="Ally: Dark mode, amber accent"></a>
-</p>
+<details>
+<summary>View the four original theme screenshots</summary>
+
+[Light · Blue](imgs/desktop-themes/light-blue.webp) · [Light · Amber](imgs/desktop-themes/light-amber.webp) · [Dark · Blue](imgs/desktop-themes/dark-blue.webp) · [Dark · Amber](imgs/desktop-themes/dark-amber.webp)
+
+</details>
 
 ## Features
 
