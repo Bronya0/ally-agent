@@ -3,8 +3,14 @@ package desktop
 import (
 	"errors"
 	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	backend "ally-dev/internal/app"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -96,5 +102,68 @@ func TestAttachmentDeduplicatesOnlyCurrentSource(t *testing.T) {
 	a.completeAttachmentImage(c, "image", old, nil, nil, nil)
 	if c.AttachmentImages["image"] != fresh || c.AttachmentImageJobs != 0 || len(c.attachmentDecodes) != 0 {
 		t.Fatal("stale completion replaced the image or retained a job")
+	}
+}
+
+func TestAttachmentThumbnailRestoresWithoutOriginal(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "ALLY_DATA_DIR"} {
+		t.Setenv(key, home)
+	}
+	a := &desktop{core: backend.NewApp()}
+	sessionKey := strings.Repeat("a", 64)
+	imageKey := strings.Repeat("b", 32)
+	dir := filepath.Join(a.core.AppDataDir(), "generated-images", sessionKey)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(dir, imageKey)
+	if err := os.WriteFile(base+".json", []byte(`{"mime":"image/png"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A colored and a transparent region catch a restore that loses pixels or
+	// flattens alpha rather than keeping the original thumbnail.
+	pic := image.NewNRGBA(image.Rect(0, 0, 128, 64))
+	ink := color.NRGBA{R: 210, G: 52, B: 81, A: 255}
+	for y := range 64 {
+		for x := range 64 {
+			pic.SetNRGBA(x, y, ink)
+		}
+	}
+	original := base + ".png"
+	f, err := os.Create(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encodeErr := png.Encode(f, pic)
+	if err := errors.Join(encodeErr, f.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	ref := "image:" + sessionKey + "/" + imageKey
+	bitmap, restore, err := a.decodeAttachmentBitmap(ref, "", 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, h := bitmap.Size(); w != 64 || h != 32 {
+		t.Fatalf("thumbnail size = %dx%d, want 64x32", w, h)
+	}
+	bitmap.ReleasePixelsWith(restore)
+	if err := os.Rename(original, original+".offline"); err != nil {
+		t.Fatal(err)
+	}
+
+	restored, err := restore()
+	if err != nil {
+		t.Fatalf("restoring a cached thumbnail opened the unavailable original: %v", err)
+	}
+	if got := restored.Bounds().Size(); got != (image.Point{X: 64, Y: 32}) {
+		t.Fatalf("restored size = %v, want (64, 32)", got)
+	}
+	if got := color.NRGBAModel.Convert(restored.At(16, 16)); got != ink {
+		t.Fatalf("restored pixel = %v, want %v", got, ink)
+	}
+	if _, _, _, alpha := restored.At(48, 16).RGBA(); alpha != 0 {
+		t.Fatalf("restored transparent region has alpha %d", alpha)
 	}
 }

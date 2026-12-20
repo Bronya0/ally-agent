@@ -1246,6 +1246,7 @@ func (a *desktop) publishSSHState(servers []backend.SSHServerNode, allowed map[s
 		allowed = make(map[string][]string)
 	}
 	f := &a.sshF
+	authWasReady := f.AuthReady
 	if ids, loaded := allowed[f.AuthWorkspace]; f.AuthOpen.Peek() && loaded {
 		draft := make(map[string]bool, len(ids))
 		for _, id := range ids {
@@ -1272,7 +1273,12 @@ func (a *desktop) publishSSHState(servers []backend.SSHServerNode, allowed map[s
 	a.sshServers, a.sshAllowed = servers, allowed
 	a.touchUI("ssh-nodes")
 	a.touchUI("ssh-export")
-	a.touchUI("ssh-auth")
+	if authWasReady != f.AuthReady {
+		a.touchUI("ssh-auth") // Replace the loading panel with the form.
+	} else if f.AuthOpen.Peek() && f.AuthReady {
+		// An open form only needs new rows; keep its search field and focus.
+		a.touchUI("ssh-auth-results")
+	}
 	a.touchUI("ssh-grants")
 }
 

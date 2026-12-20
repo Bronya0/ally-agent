@@ -994,17 +994,14 @@ func (a *desktop) inject(t *conversation, text string) bool {
 	return true
 }
 
-// chatConfig resolves the model a Tab selected into a request config. A
-// compaction sends the same overlay a chat request does: the backend cannot read
-// Tab state, and a session restored from disk has no frozen record yet, so
-// without it a summary request would go to whatever endpoint ran last.
+// chatConfig carries only the Tab's choices. The backend combines them with
+// current saved settings before freezing a new session's context and tools.
+// Summary compaction also needs this model overlay for a restored session.
 func (a *desktop) chatConfig(t *conversation) (backend.ConfigState, bool) {
-	cfg := a.config
-	cfg.Workspace = t.Workspace
 	// Always send the session's list, including an explicit empty list. A new
 	// run publishes this config as its live roots and must not erase UI grants.
-	cfg.ExtraRoots = append([]string{}, t.ExtraRoots...)
-	model, found := modelEntryForRef(cfg, t.ModelRef, t.Model)
+	cfg := backend.ConfigState{Workspace: t.Workspace, ExtraRoots: append([]string{}, t.ExtraRoots...)}
+	model, found := modelEntryForRef(a.config, t.ModelRef, t.Model)
 	if !found {
 		return cfg, false
 	}
@@ -1060,8 +1057,6 @@ func (a *desktop) send(t *conversation, text string) bool {
 	t.Status = locales.Text("正在连接模型…")
 	followLatest(t)
 	a.persist(t)
-	// Resolve the subagent against the backend model list, not this window's possibly older copy.
-	cfg.Models = nil
 	req := backend.ChatRequest{SessionID: t.ID, Message: text, Attachments: attachments, Config: cfg, SubagentModel: t.SubagentModel}
 	t.startSequence++
 	sequence := t.startSequence

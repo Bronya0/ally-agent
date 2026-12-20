@@ -281,56 +281,65 @@ func (a *desktop) fileEditor(file *workspaceFile, scope editorScope, group int) 
 			a.workspaceMediaShortcuts(file, scope, group)
 		}
 		ui.Row().Style(s.Height(fileEditorToolbarHeight), s.NoShrink(true), s.Padding(fileEditorToolbarInset, padRow), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			name := func() string {
-				if file.modified() {
-					return file.Path + " ●"
-				}
-				return file.Path
-			}
-			uikit.Tooltip(ui.Text(name).Key(toolbarKey+"-name").Style(s.FontSize(fsSmall), s.Grow(1), s.SingleLine(true), s.MinWidth(0)), file.Path)
-			if kind.hasMediaPlayer() {
-				a.workspaceMediaToolbar(file, scope, group)
-			}
-			if kind == workspaceFileMarkdown && !editorShown(file) && file.PreviewError == "" {
-				contentsSlot = ui.Row().Key(toolbarKey + "-contents").Style(s.NoShrink(true))
-				if find != nil {
-					flat(locales.Text("搜索")).Key(toolbarKey + "-find").OnClick(func() {
-						a.selectEditorDocument(scope, file.Path, group, false)
-						a.openMarkdownFind(scope, group, file)
-					})
-				}
-			}
-			if kind.hasMarkupToggle() && !file.loadFailed {
-				label := locales.Text("预览")
-				if file.MarkupPreview {
-					label = locales.Text("编辑源码")
-				}
-				flat(label).Key(toolbarKey + "-markup").OnClick(func() {
-					if !a.workspaceFileCurrent(scope, file) {
-						return
+			// When the pane is narrow, let the actions scroll without taking
+			// the editor's close button out of reach.
+			lane := horizontalScroller(ui.NewScrollState()).Key(toolbarKey+"-actions").Scrollbars(false).
+				Style(s.Basis(0), s.Grow(1), s.MinWidth(0), s.Height(uikit.ControlHeight))
+			size := lane.Size()
+			lane.Children(func() {
+				ui.Row().Style(s.MinWidth(func() float32 { return size.Get().Width }), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+					name := func() string {
+						if file.modified() {
+							return file.Path + " ●"
+						}
+						return file.Path
 					}
-					a.selectEditorDocument(scope, file.Path, group, false)
-					a.toggleWorkspaceFileMarkupPreview(scope, group, file)
+					uikit.Tooltip(ui.Text(name).Key(toolbarKey+"-name").Style(s.FontSize(fsSmall), s.Basis(0), s.Grow(1), s.SingleLine(true), s.MinWidth(0)), file.Path)
+					if kind.hasMediaPlayer() {
+						a.workspaceMediaToolbar(file, scope, group)
+					}
+					if kind == workspaceFileMarkdown && !editorShown(file) && file.PreviewError == "" {
+						contentsSlot = ui.Row().Key(toolbarKey + "-contents").Style(s.NoShrink(true))
+						if find != nil {
+							flat(locales.Text("搜索")).Key(toolbarKey + "-find").OnClick(func() {
+								a.selectEditorDocument(scope, file.Path, group, false)
+								a.openMarkdownFind(scope, group, file)
+							})
+						}
+					}
+					if kind.hasMarkupToggle() && !file.loadFailed {
+						label := locales.Text("预览")
+						if file.MarkupPreview {
+							label = locales.Text("编辑源码")
+						}
+						flat(label).Key(toolbarKey + "-markup").OnClick(func() {
+							if !a.workspaceFileCurrent(scope, file) {
+								return
+							}
+							a.selectEditorDocument(scope, file.Path, group, false)
+							a.toggleWorkspaceFileMarkupPreview(scope, group, file)
+						})
+					}
+					flat(locales.Text("刷新")).Key(toolbarKey + "-refresh").Disabled(file.Saving.Get).OnClick(func() {
+						a.refreshWorkspaceFile(scope, file, group)
+					})
+					busyButtonWhen(locales.Text("保存"), btnSecondary, file.Saving.Get, func() bool {
+						return kind.isPreviewOnly() || !file.modified()
+					}).Key(toolbarKey + "-save").OnClick(func() {
+						if !a.workspaceFileCurrent(scope, file) || file.Editor == nil || file.Editor.Buffer == nil {
+							return
+						}
+						a.selectEditorDocument(scope, file.Path, group, false)
+						a.saveWorkspaceFile(scope, file)
+					})
+					flat(locales.Text("系统打开")).Key(toolbarKey + "-system-open").OnClick(func() {
+						if a.isCurrentEditorScope(scope) && a.workspaceFileCurrent(scope, file) {
+							a.openSystemFile(file.Path)
+						}
+					})
 				})
-			}
-			flat(locales.Text("刷新")).Key(toolbarKey + "-refresh").Disabled(file.Saving.Get).OnClick(func() {
-				a.refreshWorkspaceFile(scope, file, group)
 			})
-			busyButtonWhen(locales.Text("保存"), btnSecondary, file.Saving.Get, func() bool {
-				return kind.isPreviewOnly() || !file.modified()
-			}).Key(toolbarKey + "-save").OnClick(func() {
-				if !a.workspaceFileCurrent(scope, file) || file.Editor == nil || file.Editor.Buffer == nil {
-					return
-				}
-				a.selectEditorDocument(scope, file.Path, group, false)
-				a.saveWorkspaceFile(scope, file)
-			})
-			flat(locales.Text("系统打开")).Key(toolbarKey + "-system-open").OnClick(func() {
-				if a.isCurrentEditorScope(scope) && a.workspaceFileCurrent(scope, file) {
-					a.openSystemFile(file.Path)
-				}
-			})
-			iconAction(fmt.Sprintf("editor-close-%s-%d", scope.key(), group), locales.Text("关闭编辑器"), "close", 24, func() { a.closeEditorTab(scope, file.Path, group) })
+			iconAction(fmt.Sprintf("editor-close-%s-%d", scope.key(), group), locales.Text("关闭编辑器"), "close", 24, func() { a.closeEditorTab(scope, file.Path, group) }).Style(s.NoShrink(true))
 		})
 
 		if file.PreviewError != "" {

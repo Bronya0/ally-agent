@@ -12960,6 +12960,18 @@ func (msgs Messages) UiA40bacb5064e() string {
 	return Catalog.Format(msgs.locale, "ui_a40bacb5064e", nil)
 }
 
+// UiA410452649b3 says "Type a message"
+// in the language the app shows.
+func UiA410452649b3() string {
+	return Catalog.Say("ui_a410452649b3", nil)
+}
+
+// UiA410452649b3 says "Type a message"
+// in the language of msgs.
+func (msgs Messages) UiA410452649b3() string {
+	return Catalog.Format(msgs.locale, "ui_a410452649b3", nil)
+}
+
 // UiDd4859d64393 says "Loading charts…"
 // in the language the app shows.
 func UiDd4859d64393() string {

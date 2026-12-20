@@ -158,3 +158,54 @@ func TestSSHAuthSearchFiltersWithinAllowedGroup(t *testing.T) {
 		t.Fatalf("unexpected filtered servers: %v", tt.Texts())
 	}
 }
+
+func TestSSHAuthRefreshKeepsFilteringAndGrantDraft(t *testing.T) {
+	const label = "搜索服务器"
+	root := t.TempDir()
+	compass := backend.SSHServerNode{ID: "compass", Alias: "compass", Host: "first.example.invalid", Username: "user", Port: 22}
+	atlas := backend.SSHServerNode{ID: "atlas", Alias: "atlas", Host: "atlas.example.invalid", Username: "user", Port: 22}
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs()}
+	a.sshF.AuthWorkspace = root
+	a.sshF.AuthOpen.Set(true)
+	tt := ui.NewTester(a.view, 1000, 760)
+	t.Cleanup(tt.Close)
+	if !tt.HasExactText("正在读取工作区授权…") {
+		t.Fatal("an unopened grant snapshot should show the loading panel")
+	}
+	a.publishSSHState([]backend.SSHServerNode{compass, atlas}, map[string][]string{root: {compass.ID}})
+	tt.Frame()
+	if !a.sshF.AuthReady || !tt.HasExactText(compass.Alias) {
+		t.Fatal("the initial snapshot did not replace loading with the available servers")
+	}
+	if err := tt.Click(compass.Alias); err != nil {
+		t.Fatal(err)
+	}
+	if a.sshF.AuthDraft[compass.ID] {
+		t.Fatal("fixture could not stage a local revocation")
+	}
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range "com" {
+		tt.Type(string(key))
+		tt.Frame()
+	}
+	renamed := compass
+	renamed.Alias = "compass-new"
+	renamed.Host = "latest.example.invalid"
+	a.publishSSHState([]backend.SSHServerNode{renamed, atlas}, map[string][]string{root: {compass.ID, atlas.ID}})
+	tt.Frame()
+	for _, key := range "pass" {
+		tt.Type(string(key))
+		tt.Frame()
+	}
+	if a.sshF.AuthSearch.Peek() != "compass" || !tt.Focused(label) {
+		t.Fatalf("refresh interrupted typing: query=%q focused=%t", a.sshF.AuthSearch.Peek(), tt.Focused(label))
+	}
+	if !tt.HasExactText(renamed.Alias) || tt.HasExactText(compass.Alias) || tt.HasExactText(atlas.Alias) {
+		t.Fatal("refreshed server results did not follow the current search")
+	}
+	if a.sshF.AuthDraft[compass.ID] || !a.sshF.AuthDraft[atlas.ID] {
+		t.Fatal("refresh should retain the draft revocation while incorporating unrelated new grants")
+	}
+}

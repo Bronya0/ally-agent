@@ -1056,6 +1056,7 @@ var sourceKeys = map[string]string{
 	"管理 MCP 服务":  "ui_a3e5246fe60a",
 	"确认删除":       "ui_a3ea3c17b401",
 	"正在加载 diff…": "ui_a40bacb5064e",
+	"输入消息":       "ui_a410452649b3",
 	"按 token 数设置；若达到模型上下文窗口上限，会提前按窗口的 95%% 触发。范围 1–10,000,000，默认 300,000 tokens。": "ui_a470c8b9c684",
 	"来源":                 "ui_a488e93d69cc",
 	"连接成功 · HTTP %d":     "ui_a4bcbe915c3b",

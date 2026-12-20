@@ -209,9 +209,10 @@ func (a *App) ExportSessionContext(sessionID string, cfg ConfigState) (string, e
 	if err := a.ensureInitialized(); err != nil {
 		return "", err
 	}
-	// The window's model list may lag the backend; a request resolves models
-	// from the backend copy too (see desktop send).
-	cfg.Models = nil
+	// As with StartChat, the window supplies tab-specific choices and the
+	// backend supplies the saved defaults. No credentials are needed here.
+	cfg = a.effectiveConfig(cfg)
+	cfg.APIKey, cfg.APIKeys = "", nil
 	cfg = a.contextSettingsForSession(sessionID, cfg, false)
 	preload := a.sessionContextForPreview(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
 	prefix := sessionPrefixMessages(preload, a.peekSessionWorkspaceMap(sessionID, cfg))

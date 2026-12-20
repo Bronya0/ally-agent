@@ -706,31 +706,21 @@ func resetTranscriptTail(t *conversation, index int) {
 // ---- Welcome -------------------------------------------------------------
 
 func (a *desktop) homeChatTitle() {
-	row := ui.Row().Key("home-chat-title").Style(style.MinWidth(0), style.Align(style.Center), style.Justify(style.Center))
+	row := ui.Row().Key("home-chat-title").Style(style.Width(style.Fill), style.MinWidth(0),
+		style.Padding(0, composerSideInset, gapTight), style.Gap(gapField), style.Align(style.Center))
 	size := row.Size()
-	row.Style(style.Dynamic(func() style.Attr {
-		// Keep the headline centered on wide panes; on narrow ones give it
-		// the spare space between the mascot and the smaller tools button.
-		width := size.Get().Width
-		if a.welcomeAvatarHidden.Get() {
-			return style.Padding(0, 68, gapField, 68)
-		}
-		left := min(float32(124), max(float32(68), width*0.29))
-		right := left
-		if width < 520 {
-			right = 68
-		}
-		return style.Padding(0, right, gapField, left)
-	})).Children(func() {
+	row.Children(func() {
+		ui.Show(func() bool { return !a.welcomeAvatarHidden.Get() }, func() {
+			a.welcomeAvatar(72).Style(style.Opacity(0.78), style.Blur(0.5),
+				style.Hover(style.Opacity(1), style.Blur(0)), style.FocusVisible(style.Opacity(1), style.Blur(0)))
+		})
 		ui.Text(locales.Text("Ally 今天有什么能帮你的？")).Style(style.MinWidth(0), style.FontWeight(600),
 			style.FontSize(func() float32 {
 				if size.Get().Width < 520 {
 					return 20
 				}
 				return fsDisplay
-			}), style.TextAlign(style.Center))
-		ui.Row().Style(style.Position(style.Absolute), style.Right(20), style.Top(0), style.Bottom(gapField),
-			style.Align(style.Center)).Children(a.welcomeCapabilities)
+			}))
 	})
 }
 

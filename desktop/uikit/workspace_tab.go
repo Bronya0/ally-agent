@@ -15,16 +15,16 @@ func WorkspaceTabOn(row ui.Element, label, tip string, active, busy, canClose fu
 
 // WorkspaceTabLabelOn accepts a reactive label without remounting the tab.
 func WorkspaceTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, active, busy, canClose func() bool, closeIcon *ui.SVG, close func(), secondary ...s.Color) ui.Element {
-	return workspaceTabLabelOn(row, label, tip, active, busy, canClose, closeIcon, close, secondary...)
+	return workspaceTabLabelOn(row, label, tip, true, active, busy, canClose, closeIcon, close, secondary...)
 }
 
 // FileTabLabelOn uses the same restrained selection as workspace tabs.
 func FileTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, active func() bool, closeIcon *ui.SVG, close func(), secondary ...s.Color) ui.Element {
-	return workspaceTabLabelOn(row, label, tip, active, func() bool { return false }, func() bool { return true }, closeIcon, close, secondary...).
+	return workspaceTabLabelOn(row, label, tip, false, active, func() bool { return false }, func() bool { return true }, closeIcon, close, secondary...).
 		Role(ui.RoleTab).AccessSelected(active)
 }
 
-func workspaceTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, active, busy, canClose func() bool, closeIcon *ui.SVG, close func(), secondary ...s.Color) ui.Element {
+func workspaceTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, windowTab bool, active, busy, canClose func() bool, closeIcon *ui.SVG, close func(), secondary ...s.Color) ui.Element {
 	c := ui.Current()
 	hover := ui.NewSignal(false)
 	row.Group().Label(label).Style(s.Height(44), s.NoShrink(true), s.MinWidth(64), s.MaxWidth(220),
@@ -41,7 +41,14 @@ func workspaceTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, 
 				s.Radius(10, 10, 0, 0), s.Background(s.Palette.Background))
 		})
 		ui.Show(func() bool { return !active() }, func() {
-			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Right(0), s.Top(14), s.Width(1), s.Height(16), s.Background(s.Palette.Border))
+			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Right(0), s.Width(1), s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				if windowTab && !t.Dark {
+					// Match the active tab's top inset and stop at the header baseline.
+					return s.Of(s.Top(6), s.Bottom(1), s.Background(t.Border.Mix(t.Text, 0.15)))
+				}
+				return s.Of(s.Top(14), s.Height(16), s.Background(t.Border))
+			}))
 			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(4), s.Right(4), s.Top(6), s.Bottom(6),
 				s.Radius(8), s.Background(s.Transparent), ColorTransition(), s.Dynamic(func() s.Attr {
 					t := c.Theme()

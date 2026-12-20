@@ -165,3 +165,29 @@
 2026-12-13 | menu | medium | 菜单搜索打不了字 → AttachTo 隔离首字母跳转 | desktop/composer.go | .ally/lessons/menu-search-typeahead.md
 2026-12-16 | menu | medium | SelectionColor重置RowStyle→先SelectionColor | desktop/composer.go | .ally/lessons/list-row.md
 [editor-tab-owner] 2026-12-19 高危 文件视图按目录绑定会串 Tab；用稳定槽位，异步回调校验分屏仍存活。@desktop/editor_scope.go
+
+[session-tab-reuse] 2026-12-19 高危 无消息不等于空标签：草稿或待发附件尚无历史，复用会丢内容；普通切 Tab 保留视图，显式打开会话才切到聊天。@desktop/desktop.go
+
+[mention-enter] 2026-12-19 中危 @ 文件搜索未返回时 Enter 落到发送会误发草稿；加载期拦截，切词清旧结果，补全后空格结束检索。@desktop/composer.go
+
+[session-delete-order] 2026-12-19 高危 先删主记录再删旧快照，旧文件删失败会让历史复活；先删旧快照，失败保留主记录。@internal/app/biz_sessions.go
+
+[session-opening-prefix] 2026-12-19 中危 开场白全换引用后轻量扫描看不到候选；只在快照前缀保留有界的首条合格用户消息。@internal/app/biz_session_projection.go
+
+[esc-scope] 2026-12-19 高危 非聊天页 Esc 不应取消后台会话；聊天中先停主代理，释放再按才停子代理，长按不算第二次。@desktop/chat_polish.go
+
+[file-toolbar-width] 2026-12-20 中危 分屏工具栏靠整行挤压会盖住分隔线、裁掉操作；保留边距，操作区内部横滚，关闭键固定。@desktop/page_explorer.go
+
+[subagent-notice] 2026-12-20 中危 等主轮结束才画子代理通知会颠倒原因与回复；请求开始逐个显示，确认时原位更新，失败清临时行。@desktop/events.go
+
+[subagent-compact-owner] 2026-12-20 高危 子代理微压缩不能复用主会话历史的写入入口；只替换子代理历史，保留任务和步数。@internal/app/orch_subagent_compact.go
+
+[light-header-palette] 2026-12-20 中危 浅色顶栏统一成近白会抹平配色、选中 Tab 难辨；按主题混色，浅色工作区分隔线延到下沿，不改暗色。@desktop/theme.go
+
+[composer-search-focus] 2026-12-20 中危 输入首字后到达的 Git/上下文统计不是搜索结果；底栏整段重建会卸载弹层，保留触发器，只刷新统计。@desktop/composer.go
+
+[ssh-search-focus] 2026-12-20 中危 SSH 授权弹窗后台刷新不能重建搜索框和草稿；弹窗就绪后只换结果区，保留焦点与未保存授权。@desktop/events.go
+
+[attachment-pixel-restore] 2026-12-20 中危 回滚到旧图片时像素恢复若读原图并缩放会卡 UI；后台预编码缩略图，回调只解码缩略图。@desktop/attachments.go
+
+[desktop-config-overlay] 2026-12-20 高危 整份窗口缓存随请求发出会覆盖 API 新设置；只传 Tab 专属字段，后端用当前保存值，并保留旧会话冻结配置。@desktop/desktop.go

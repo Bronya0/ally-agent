@@ -42,6 +42,7 @@ func (t *conversation) homeComposer() bool {
 const (
 	homeComposerMaxHeight float32 = 276
 	homeComposerRadius    float32 = 14
+	composerSideInset             = 20
 )
 
 // Keep the empty-home layout roomy only when the user expands the window.
@@ -49,7 +50,7 @@ func (a *desktop) homeComposerSize() ui.Size {
 	if a.windowExpanded.Get() {
 		return ui.Size{Width: 900, Height: 140}
 	}
-	return ui.Size{Width: 800, Height: 120}
+	return ui.Size{Width: 800, Height: 80}
 }
 
 // composer is the input area: menus, attachments, run status, the editor and
@@ -60,7 +61,7 @@ func (a *desktop) composer(t *conversation) {
 	p := a.currentPalette()
 	home := ui.NewMemo(t.homeComposer)
 	windowSize := c.Size()
-	box := ui.Column().Key("composer").Style(style.NoShrink(true), style.Gap(gapInline)).Style(style.Padding(6, 20, 8))
+	box := ui.Column().Key("composer").Style(style.NoShrink(true), style.Gap(gapInline)).Style(style.Padding(6, composerSideInset, 8))
 	box.Children(func() {
 		activity := t.activityValue()
 		statusOpen := func() bool { return activity.Get().showStatus() }
@@ -111,12 +112,16 @@ func (a *desktop) composer(t *conversation) {
 			}
 			return style.Attr{}
 		}))
-		cardSize := card.Size()
 		card.Children(func() {
 			inputRow := ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End))
 			inputRow.Children(func() {
 				draft := t.draftValue()
-				input = ui.TextAreaBase(draft).Placeholder(locales.Text(composerHint)).Lines(1, 24)
+				input = ui.TextAreaBase(draft).Placeholder(func() string {
+					if home.Get() {
+						return locales.Text("输入消息")
+					}
+					return locales.Text(composerHint)
+				}).Lines(1, 24)
 				input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).
 					Style(style.Padding(ui.Untrack(c.Theme).Space(1.5), ui.Untrack(c.Theme).Space(2.5)),
 						style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Grow(1), uikit.ColorTransition(),
@@ -130,6 +135,12 @@ func (a *desktop) composer(t *conversation) {
 							return style.Of(style.MinHeight(58), style.MaxHeight(576), style.Radius(radiusControl), style.Background(p.bg),
 								style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Focused(style.BorderColor(p.line.Mix(p.accent, 0.35))))
 						})).Disabled(a.closing)
+				uikit.Tooltip(input.Element, func() string {
+					if home.Get() && draft.Get() == "" {
+						return locales.Text(composerHint)
+					}
+					return ""
+				})
 				over := ui.NewSignal(false)
 				input.OnFileDrop(func(paths []string) { a.dropAttachments(t, paths) }).OnFileDragOver(over.Set).
 					Style(style.Dynamic(func() style.Attr {
@@ -154,29 +165,13 @@ func (a *desktop) composer(t *conversation) {
 			pendingAttachments(true)
 			ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
 			a.composerInfoBar(t)
-			ui.Show(func() bool { return home.Get() && !a.welcomeAvatarHidden.Get() }, func() {
-				const avatarSize float32 = 128
-				// Keep the mascot large in a normal chat pane. It only scales
-				// down in a narrow split, without moving the card or text.
-				a.welcomeAvatar(avatarSize).Style(style.Position(style.Absolute), style.Left(padCard),
-					style.Opacity(0.72), style.Blur(0.5),
-					style.Hover(style.Opacity(1), style.Blur(0)),
-					style.FocusVisible(style.Opacity(1), style.Blur(0)),
-					style.Dynamic(func() style.Attr {
-						size := avatarSize
-						if width := cardSize.Get().Width; width > 0 {
-							size = min(avatarSize, max(48, width*0.24))
-						}
-						return style.Of(style.Width(size), style.Height(size), style.Top(8-size))
-					}))
-			})
 		})
 		if a.core != nil && t.Workspace != "" {
 			ui.Show(home.Get, func() {
 				// The editable card only follows its own height. Loading or
 				// hiding suggestions doesn't change where the user is typing.
 				ui.Column().Key("composer-opening-prompts").Style(style.Position(style.Absolute),
-					style.Top(style.Percent(100)), style.Left(20), style.Right(20)).Children(func() {
+					style.Top(style.Percent(100)), style.Left(composerSideInset), style.Right(composerSideInset)).Children(func() {
 					a.workspacePrompts(t, a.core.WorkspaceOpeningSuggestions, func(text string) {
 						// IME preedit can still be live while the bound draft is empty.
 						if input != nil && !input.Composing() && a.send(t, text) {
@@ -1072,9 +1067,7 @@ func (a *desktop) composerInfoBar(t *conversation) {
 				actions, badges := ui.Row().Style(group), ui.Row().Style(group)
 				badgeSize := badges.Size()
 				actions.Children(func() {
-					ui.DynamicOn(t.footerValue().Get, func(uint64) {
-						a.composerInfoBarActions(t, func() float32 { return width() - badgeSize.Get().Width - composerBarGap })
-					})
+					a.composerInfoBarActions(t, func() float32 { return width() - badgeSize.Get().Width - composerBarGap })
 				})
 				badges.Children(func() {
 					ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBarBadges(t, width) })
@@ -1096,11 +1089,14 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 		iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
 			a.toggleSessionsMenu(t)
 		}).KeepFocus().Style(style.TextColor(a.currentPalette().muted))
+		ui.Show(t.homeComposer, a.welcomeCapabilities)
 	})
 	suffix.Children(func() {
-		a.reasoningSelector(t)
-		a.workspaceButton(t)
-		a.extraRootsButton(t)
+		ui.DynamicOn(t.footerValue().Get, func(uint64) {
+			a.reasoningSelector(t)
+			a.workspaceButton(t)
+			a.extraRootsButton(t)
+		})
 		mutedIconAction("composer-terminal", locales.Text("在终端中打开工作区"), "terminal", 26, func() {
 			req := backend.WorkspacePathRequest{Workspace: t.Workspace}
 			a.job(func() error { return a.core.OpenWorkspaceTerminalAt(req) })
@@ -1118,16 +1114,23 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 
 func (a *desktop) composerInfoBarBadges(t *conversation, width func() float32) {
 	ui.DynamicOn(func() taskCounts { return a.tasksF.data.signal().Get().counts() }, func(counts taskCounts) {
-		footerBadge("footer-services", "S", fmt.Sprint(counts.services), style.Hex("#6486d8"), fmt.Sprintf(locales.Text("后台服务 · 运行中 %d"), counts.services), func() {
+		ink := a.secondaryInk()
+		tone := func(count int, active style.Color) style.Color {
+			if count == 0 {
+				return ink
+			}
+			return active
+		}
+		footerBadge("footer-services", "S", fmt.Sprint(counts.services), tone(counts.services, style.Hex("#6486d8")), fmt.Sprintf(locales.Text("后台服务 · 运行中 %d"), counts.services), func() {
 			a.tasksF.tab.Set(0)
 			a.taskPopup.Set(true)
 			a.loadTaskCenter()
-		}, a.secondaryInk())
-		footerBadge("footer-scheduled", "C", fmt.Sprint(counts.scheduled), style.Hex("#b49143"), fmt.Sprintf(locales.Text("定时任务 · 运行中 %d"), counts.scheduled), func() {
+		}, ink)
+		footerBadge("footer-scheduled", "C", fmt.Sprint(counts.scheduled), tone(counts.scheduled, style.Hex("#b49143")), fmt.Sprintf(locales.Text("定时任务 · 运行中 %d"), counts.scheduled), func() {
 			a.tasksF.tab.Set(1)
 			a.taskPopup.Set(true)
 			a.loadTaskCenter()
-		}, a.secondaryInk())
+		}, ink)
 	})
 	a.viewRegion("ssh-grants", func() { a.sshChip(t) })
 	a.gitButton(t, width)
@@ -1144,27 +1147,36 @@ func (a *desktop) modelSelector(t *conversation) ui.Element {
 		return m
 	}
 	current := ui.NewSignal(selectionNow())
+	open := ui.NewSignal(false)
 	refresh := func() { current.Set(selectionNow()) }
-	return uikit.MenuButtonSignal(nil, uikit.MenuOptions{Width: 340, MaxHeight: modelMenuMaxHeight, NoScroll: true}, func(b ui.Element) {
+	footer := t.footerValue()
+	// Context and Git refresh this footer asynchronously. Follow the value
+	// without rebuilding the trigger that owns the menu and its search input.
+	ui.Watch(footer.Get, func(_, _ uint64) {
+		refresh()
+		if t.Busy {
+			open.Set(false)
+		}
+	})
+	busy := func() bool { footer.Get(); return t.Busy }
+	return uikit.MenuButtonSignal(open, uikit.MenuOptions{Width: 340, MaxHeight: modelMenuMaxHeight, NoScroll: true}, func(b ui.Element) {
 		ink := a.secondaryInk()
 		label := func() string { return current.Get().main }
-		b.Label(label).Disabled(t.Busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
-			style.TextColor(ink), style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)), style.Cursor(style.CursorPointer)).Children(func() {
+		b.Label(label).Disabled(busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
+			style.TextColor(ink), style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)),
+			style.Cursor(style.CursorPointer), style.When(busy, style.Cursor(style.CursorDefault))).Children(func() {
 			ui.Text(label).Style(style.FontSize(fsBody), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).Unselectable()
 			ui.Show(func() bool { return current.Get().child != "" }, func() {
 				ui.Text("↳").Style(style.FontSize(fsSmall), style.TextColor(style.Palette.Accent), style.NoShrink(true))
 			})
 		})
-		if t.Busy {
-			b.Style(style.Cursor(style.CursorDefault))
-		}
 		uikit.Tooltip(b, func() string {
 			m := current.Get()
 			tip := locales.Text("切换模型") + " · " + m.main
 			if m.child != "" {
 				tip = locales.Text("主代理") + " · " + m.main + "\n" + locales.Text("子代理") + " · " + m.child
 			}
-			if t.Busy {
+			if busy() {
 				locked := locales.Text("运行中锁定：本轮结束后切换才生效")
 				if m.child != "" {
 					locked += "\n" + tip

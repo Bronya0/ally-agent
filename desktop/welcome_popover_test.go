@@ -3,20 +3,23 @@ package desktop
 import (
 	"testing"
 
+	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestWelcomeToolsShareOnePopover(t *testing.T) {
-	conv := &conversation{ID: "welcome-switch"}
-	a := &desktop{page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}, mcpSummary: "4", builtinToolCount: 37}
+	model := backend.ModelConfig{ProviderName: "Work", Model: "a-long-model-name-for-the-narrow-toolbar"}
+	conv := &conversation{ID: "welcome-switch", Workspace: t.TempDir(), Model: modelOption(model), ModelRef: modelIdentityPtr(model), Reasoning: "high"}
+	a := &desktop{page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}, mcpSummary: "4", builtinToolCount: 37,
+		config: backend.ConfigState{Models: []backend.ModelConfig{model}}}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.chatColumn(c.Size().Get().Width) })
-	}, 480, 620)
+	}, 320, 620)
 	t.Cleanup(tt.Close)
 	click := func(label string) {
 		t.Helper()
@@ -28,6 +31,17 @@ func TestWelcomeToolsShareOnePopover(t *testing.T) {
 		_, ok := tt.Find(locales.Text(label))
 		return ok
 	}
+	tools, ok := tt.AccessByRole(ui.RoleButton, locales.Text("工具"))
+	if !ok || tools.Offscreen {
+		t.Fatal("tools cannot be reached at the start of the composer toolbar")
+	}
+	// Tools should travel with the existing controls when the footer scrolls,
+	// instead of floating independently above the message field.
+	tt.Scroll(tools.Bounds.Center(), 2000, 0)
+	if item, found := tt.AccessByRole(ui.RoleButton, locales.Text("工具")); found && !item.Offscreen {
+		t.Fatal("tools stayed behind when the composer toolbar scrolled")
+	}
+	tt.Scroll(tools.Bounds.Center(), -2000, 0)
 	click("工具")
 	click("MCP 工具池")
 	if !visible("管理 MCP 服务") {

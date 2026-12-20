@@ -429,18 +429,22 @@ const tabWheelStep = 3
 // offset lands in the frame after the one that asked for it.
 var tabPan = ui.Animation{Duration: time.Millisecond}
 
-// tabScroller scrolls the tab strip sideways. MyGo turns the wheel on the axis
-// its notches point at, so a strip that scrolls only sideways ignored the wheel
-// unless Shift was held. The tracked offset turns the plain wheel sideways here,
-// and hands the wheel on to the page once the strip has nowhere left to go.
-// ScrollbarInsets keeps the thumb below its clipped parent.
+// ScrollbarInsets keeps the tab strip's thumb below its clipped parent.
 func tabScroller(s *tabStrip) ui.Element {
-	e := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).ScrollbarInsets(style.Pad(0, 0, -20, 0))
-	if s == nil {
+	var st *ui.ScrollState
+	if s != nil {
+		st = s.scrollState()
+	}
+	return horizontalScroller(st).ScrollbarInsets(style.Pad(0, 0, -20, 0))
+}
+
+// horizontalScroller turns a plain wheel sideways, and hands it back to
+// the parent once the lane has nowhere left to go.
+func horizontalScroller(st *ui.ScrollState) ui.Element {
+	e := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX))
+	if st == nil {
 		return e
 	}
-	st := s.scrollState()
-
 	return e.TrackScroll(st).OnScroll(func(ev ui.ScrollEvent) bool {
 		// A strip that fits, and one at either end, leaves the wheel to the
 		// page around it.

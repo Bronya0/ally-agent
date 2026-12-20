@@ -5,8 +5,79 @@ import (
 	"testing"
 
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestComposerModelSearchKeepsTypingThroughFooterRefreshAndEmptyResults(t *testing.T) {
+	for _, tab := range []string{"主代理", "子代理"} {
+		t.Run(tab, func(t *testing.T) {
+			models := []backend.ModelConfig{
+				{ProviderName: "Anthropic", Model: "sonnet"},
+				{ProviderName: "DeepSeek", Model: "deepseek-chat"},
+				{ProviderName: "OpenAI", Model: "gpt-5"},
+			}
+			conv := &conversation{ID: "model-query", Workspace: t.TempDir(), Model: modelOption(models[0]), ModelRef: modelIdentityPtr(models[0])}
+			a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}, config: backend.ConfigState{Models: models}}
+			tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.view() }, 1100, 670)
+			t.Cleanup(tt.Close)
+			click := func(label string) {
+				t.Helper()
+				if err := tt.Click(locales.Text(label)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			click(a.modelLabelWithSource(conv.Model, conv.ModelRef))
+			if tab == "子代理" {
+				click(tab)
+			}
+			const search = "搜索模型或供应商"
+			click(search)
+			check := func(want string) {
+				t.Helper()
+				field, ok := tt.AccessByRole(ui.RoleTextField, locales.Text(search))
+				if !ok || !tt.Focused(locales.Text(search)) || field.Value != want {
+					t.Fatalf("search lost focus or text: found=%t focused=%t value=%q, want %q", ok, field.Focused, field.Value, want)
+				}
+			}
+			typeKey := func(key ui.Key, letter, text string) {
+				t.Helper()
+				tt.Key(0, key)
+				tt.Type(letter)
+				tt.Frame()
+				check(text)
+			}
+			typeKey(ui.KeyD, "d", "d")
+			if !tt.HasText("DeepSeek") || tt.HasText("OpenAI") {
+				t.Fatal("model results did not respond to the first keystroke")
+			}
+			// The draft context estimate and Git status publish footer data
+			// asynchronously while the model menu can already be open.
+			conv.publishFooter()
+			tt.Frame()
+			check("d")
+			typeKey(ui.KeyE, "e", "de")
+			typeKey(ui.KeyZ, "z", "dez")
+			if tt.HasText("DeepSeek") {
+				t.Fatal("zero matches still showed the previous provider")
+			}
+			tt.Key(0, ui.KeyBackspace)
+			check("de")
+			if !tt.HasText("DeepSeek") {
+				t.Fatal("backspace did not restore the matching provider")
+			}
+			a.setConversationBusy(conv, true)
+			tt.Frame()
+			if _, ok := tt.Find(locales.Text(search)); ok {
+				t.Fatal("a running conversation kept its model picker open")
+			}
+			trigger, ok := tt.AccessByRole(ui.RoleMenuButton, a.modelLabelWithSource(conv.Model, conv.ModelRef))
+			if !ok || !trigger.Disabled {
+				t.Fatal("a running conversation did not lock model selection")
+			}
+		})
+	}
+}
 
 func TestModelMenuSearchRefreshesChangedMetadata(t *testing.T) {
 	a := &desktop{config: backend.ConfigState{Models: []backend.ModelConfig{

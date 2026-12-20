@@ -12,6 +12,7 @@ import (
 	"image/color"
 	_ "image/gif"
 	"image/jpeg"
+	"image/png"
 	"io"
 	"math"
 	"mime"
@@ -1034,23 +1035,25 @@ func (a *desktop) completeAttachmentImage(t *conversation, id string, version ui
 	a.releaseAttachmentPixels(t, id, bitmap, restore)
 }
 
-// decodeAttachmentBitmap reads the picture behind an attachment and decodes it
-// with its longer edge at most limit. The bitmap is made of those pixels, with
-// a restore that decodes the picture again, so a shown bitmap can drop the CPU
-// copies once they have shown without a PNG round trip to keep them.
+// decodeAttachmentBitmap runs on the thumbnail worker. Keep a lossless copy
+// of the resized image for pixel restoration: MyGo can call restore inside a
+// paint, after dropping the GPU texture. It must never reopen the original
+// file, decode its full-size bytes or rescale it there.
 func (a *desktop) decodeAttachmentBitmap(ref, dataURL string, limit int) (*ui.Bitmap, func() (image.Image, error), error) {
 	img, err := a.decodeAttachmentImage(ref, dataURL)
 	if err != nil {
 		return nil, nil, err
 	}
-	restore := func() (image.Image, error) {
-		img, err := a.decodeAttachmentImage(ref, dataURL)
-		if err != nil {
-			return nil, err
-		}
-		return resizeImage(img, limit), nil
+	thumbnail := resizeImage(img, limit)
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, thumbnail); err != nil {
+		return nil, nil, err
 	}
-	return ui.NewBitmap(resizeImage(img, limit)), restore, nil
+	data := encoded.Bytes()
+	restore := func() (image.Image, error) {
+		return png.Decode(bytes.NewReader(data))
+	}
+	return ui.NewBitmap(thumbnail), restore, nil
 }
 
 func (a *desktop) decodeAttachmentImage(ref, dataURL string) (image.Image, error) {
@@ -1098,8 +1101,7 @@ func (a *desktop) decodeAttachmentImage(ref, dataURL string) (image.Image, error
 const attachmentPixelReleaseDelay = 500 * time.Millisecond
 
 // releaseAttachmentPixels drops the CPU pixels of a shown preview once the
-// texture holds the picture, and has its restore decode the picture again if a
-// renderer asks.
+// texture holds the picture. Restoration decodes the cached thumbnail only.
 func (a *desktop) releaseAttachmentPixels(t *conversation, id string, bm *ui.Bitmap, restore func() (image.Image, error)) {
 	if a.win == nil {
 		return
