@@ -10,7 +10,7 @@ import (
 )
 
 // 资源卡把短的元信息压成一行标签。这条守的是两件事：端口、用户、风险级别不再各占
-// 一行（同一 y），以及和标题重复的值不被画第二遍（host 通常就是别名）。
+// 一行且按顺序排列，以及和标题重复的值不被画第二遍（host 通常就是别名）。
 // 一处放松都会让卡片重新变高，或者多出一行重复内容。
 func TestResourceCardPutsShortFieldsOnOneLine(t *testing.T) {
 	a := &desktop{prefs: defaultPrefs()}
@@ -29,6 +29,7 @@ func TestResourceCardPutsShortFieldsOnOneLine(t *testing.T) {
 			a.toolResourceCards("k", "ssh_cluster", result, false)
 		})
 	}, 700, 220)
+	t.Cleanup(tt.Close)
 
 	port, okPort := tt.Find("端口 5432")
 	user, okUser := tt.Find("用户 deploy")
@@ -36,8 +37,13 @@ func TestResourceCardPutsShortFieldsOnOneLine(t *testing.T) {
 	if !okPort || !okUser || !okRisk {
 		t.Fatalf("short fields missing from the card: port=%v user=%v risk=%v in %v", okPort, okUser, okRisk, tt.Texts())
 	}
-	if port.Y != user.Y || user.Y != risk.Y {
-		t.Fatalf("port, user and risk must share one row: port.y=%v user.y=%v risk.y=%v", port.Y, user.Y, risk.Y)
+	// Native text metrics can differ by a fraction of a DIP between labels
+	// on the same row. Guard the row and ordering, not bit-identical coordinates.
+	portY, userY, riskY := port.Center().Y, user.Center().Y, risk.Center().Y
+	const rowTolerance = 0.5
+	if max(portY, userY, riskY)-min(portY, userY, riskY) > rowTolerance ||
+		port.X+port.W > user.X || user.X+user.W > risk.X {
+		t.Fatalf("port, user and risk must share one row in that order: port=%v user=%v risk=%v", port, user, risk)
 	}
 
 	// host 等于别名，只该由标题画一次。
