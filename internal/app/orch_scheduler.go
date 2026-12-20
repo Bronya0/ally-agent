@@ -1191,10 +1191,14 @@ func modelConfigForTask(cfg ConfigState, task ScheduledTask) (ConfigState, bool)
 
 func (a *App) scheduledTaskTools(cfg ConfigState) []openai.Tool {
 	all := a.buildToolsForConfig(cfg)
-	filtered := make([]openai.Tool, 0, len(all)-1)
+	filtered := make([]openai.Tool, 0, len(all))
 	for _, tool := range all {
-		if tool.Function != nil && (tool.Function.Name == "scheduled_task" || tool.Function.Name == "ask") {
-			continue
+		if tool.Function != nil {
+			switch tool.Function.Name {
+			case "scheduled_task", "ask", "subagent":
+				// A scheduled worker cannot relay questions or delegate work.
+				continue
+			}
 		}
 		filtered = append(filtered, tool)
 	}

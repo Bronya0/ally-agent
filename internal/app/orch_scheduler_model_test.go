@@ -9,6 +9,10 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -158,5 +162,48 @@ func TestQueuedScheduledTaskKeepsCancelOrTimeoutStatus(t *testing.T) {
 				t.Fatalf("queued task ended as %q (running=%v, error=%q), want %q", task.LastStatus, task.Running, task.LastError, want)
 			}
 		})
+	}
+}
+
+func TestScheduledTaskModelDoesNotReceiveDelegationTools(t *testing.T) {
+	app := newIsolatedChatTestApp(t)
+	app.ctx = context.Background()
+	root := t.TempDir()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req subagentReportRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		hasCommand := false
+		for _, tool := range req.Tools {
+			switch name := tool.Function.Name; name {
+			case "command":
+				hasCommand = true
+			case "ask", "scheduled_task", "subagent":
+				t.Errorf("scheduled model received unavailable tool %q", name)
+			}
+		}
+		if !hasCommand {
+			t.Error("scheduled model did not receive command")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, subagentTextReply("scheduled report"))
+	}))
+	defer server.Close()
+
+	app.config = ConfigState{Workspace: root, Models: []ModelConfig{
+		{ModelID: "test-id", ProviderName: "test", Model: "test-model", APIFormat: apiFormatOpenAIChat, BaseURL: server.URL},
+	}}
+	task := ScheduledTask{ID: "task", Workspace: root, Instruction: "inspect", ModelID: "test-id", TimeoutSeconds: 10, MaxSteps: 2, Running: true}
+	manager := &scheduledTaskManager{
+		app: app, path: filepath.Join(root, "tasks.json"), tasks: map[string]*ScheduledTask{task.ID: &task},
+		cancels: make(map[string]context.CancelFunc), runSem: make(chan struct{}, 1),
+	}
+	manager.runSem <- struct{}{}
+	manager.run(task)
+	if task.LastStatus != "completed" || task.LastSummary != "scheduled report" {
+		t.Fatalf("scheduled task = %q, summary = %q, error = %q", task.LastStatus, task.LastSummary, task.LastError)
 	}
 }

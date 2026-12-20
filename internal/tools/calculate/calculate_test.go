@@ -27,6 +27,17 @@ func TestEvaluateRejectsDeepNestingWithoutCrashing(t *testing.T) {
 	}
 }
 
+func TestEvaluateExpressionLimitUsesTrimmedBytes(t *testing.T) {
+	withinLimit := strings.Repeat(" ", MaxExpressionBytes) + "1"
+	if _, err := Evaluate(Request{Expression: withinLimit}); err != nil {
+		t.Fatalf("surrounding whitespace must not count against the input limit: %v", err)
+	}
+	overLimit := `"` + strings.Repeat("界", MaxExpressionBytes/3) + `"`
+	if _, err := Evaluate(Request{Expression: overLimit}); err == nil || !strings.Contains(err.Error(), "UTF-8 bytes") {
+		t.Fatalf("expected a byte-limit error for a multibyte expression, got %v", err)
+	}
+}
+
 func TestEvaluateBasicExpressions(t *testing.T) {
 	tests := []struct {
 		expr     string

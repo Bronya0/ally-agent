@@ -35,6 +35,22 @@ func TestSubagentPromptDoesNotAdvertiseBlockedTools(t *testing.T) {
 	}
 }
 
+func TestMainPromptSeparatesChildUpdatesFromForegroundWait(t *testing.T) {
+	prompt := buildMainSystemPrompt()
+	for _, rule := range []string{
+		"Do not wait or poll for subagents",
+		"Ally delivers their questions and results",
+		"For other foreground conditions that need a delay before checking, use `wait` only when available",
+	} {
+		if !strings.Contains(prompt, rule) {
+			t.Errorf("missing wait policy: %q", rule)
+		}
+	}
+	if strings.Contains(prompt, "use it for active asynchronous work") {
+		t.Error("the generic wait rule must not invite waiting for subagents")
+	}
+}
+
 // TestSkillListingTruncationIsRuneSafe guards the metadata caps: cutting a CJK
 // description at a byte boundary would ship invalid UTF-8 into the system
 // prompt (JSON-encoded as U+FFFD on the wire).

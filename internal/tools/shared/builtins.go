@@ -16,6 +16,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"ally-dev/internal/tools/calculate"
 	"ally-dev/internal/tools/imagegen"
 	"ally-dev/internal/tools/screenshot"
 )
@@ -285,7 +286,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"command"},
 		}),
-		functionTool("service", "Manage background processes owned by the current workspace. Sessions and sub-agents in the same workspace share services; operations cannot access other workspaces. The active service limit is global, and model calls require a workspace. stop force-kills the owned process tree without a grace period. On a stop error, check the service status and retry if it is still listed as running. restart stops the service and starts the same command again, returning a new service ID; the old record remains available for logs.", map[string]any{
+		functionTool("service", "Manage background processes owned by the current workspace. Main sessions in the same workspace share services; interactive chat subagents cannot call this tool. Operations cannot access other workspaces. The active service limit is global, and model calls require a workspace. stop force-kills the owned process tree without a grace period. On a stop error, check the service status and retry if it is still listed as running. restart stops the service and starts the same command again, returning a new service ID; the old record remains available for logs.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"includeFinished": map[string]any{"type": "boolean", "description": "For action=list: include finished services (default false)."},
@@ -468,7 +469,7 @@ func chatToolsUncached() []openai.Tool {
 		functionTool("calculate", fmt.Sprintf("Evaluate a deterministic math or logical expression using expr syntax (e.g. 144 + 2**3, sqrt(16), sin(pi/2), sum([1,2,3]), 10 > 5 ? 100 : 200); `^` means the same as `**`. There is no integer-division operator: `/` yields a fraction, and comments are rejected, so write floor(13 / 5) or 13 / 5. Integer +, -, *, negation, abs and sum report overflow instead of silently wrapping (maximum signed integer: %d). Decimal operands use approximate floating-point arithmetic; they do not guarantee exact large integers or monetary values. Use an arbitrary-precision calculator when exact results exceed the supported integer range.", maxCalculateExactInteger), map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"expression": map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Expression to evaluate (supports arithmetic, math functions, logic, ternary, and array aggregations)."},
+				"expression": map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": fmt.Sprintf("Expression to evaluate, at most %d UTF-8 bytes after trimming surrounding whitespace.", calculate.MaxExpressionBytes)},
 			},
 			"required": []string{"expression"},
 		}),
@@ -479,7 +480,7 @@ func chatToolsUncached() []openai.Tool {
 					"type":        "string",
 					"minLength":   1,
 					"maxLength":   MaxRenderHTMLCharacters,
-					"description": "Self-contained HTML snippet with inline CSS and JavaScript.",
+					"description": "Nonblank, self-contained HTML snippet with inline CSS and JavaScript.",
 				},
 				"title": map[string]any{
 					"type":        "string",
@@ -489,7 +490,7 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"html"},
 		}),
-		functionTool("plan", "Maintain the session's user-visible progress plan for multi-step work. A call carries at most one of steps and finish; omit both to read the current plan. See their parameter descriptions for how to start or update it.", map[string]any{
+		functionTool("plan", "Maintain the session's user-visible progress plan for multi-step work. A call carries at most one of steps and finish; omit both to read the current plan. At most one plan write per response.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"steps": map[string]any{
@@ -508,11 +509,12 @@ func chatToolsUncached() []openai.Tool {
 				},
 			},
 		}),
-		functionTool("micro_compact", "Replace spent tool results with a one-line conclusion to free context. Use it when earlier results are no longer useful. You can batch it with independent tool calls. Use the `id=…` at the end of a result's first line, up to "+fmt.Sprint(MicrocompactMaxTrims)+" entries per call; duplicates are skipped. Keep conclusions concise to avoid truncated output. A successful clear resets the quota; a failed call can be retried immediately. The provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. Cleanup is available once the tool-result quota is met. An id that matches nothing is skipped and reported; the ids that do match are still cleared. The conclusion is the only thing that survives, so it must carry what later steps still need: a vague one costs you the result.", map[string]any{
+		functionTool("micro_compact", "Replace spent tool results with a one-line conclusion to free context. Use it when earlier results are no longer useful. Call at most once per response. You can batch it with independent tool calls. Use the `id=…` at the end of a result's first line, up to "+fmt.Sprint(MicrocompactMaxTrims)+" entries per call; duplicates are skipped. Keep conclusions concise to avoid truncated output. A successful clear resets the quota; a failed call can be retried immediately. The provider cache breaks at the earliest cleared result. Clearing every result of a turn also drops that turn's reasoning and call arguments. Cleared results are gone — re-run the tool if you need them. Cleanup is available once the tool-result quota is met. An id that matches nothing is skipped and reported; the ids that do match are still cleared. The conclusion is the only thing that survives, so it must carry what later steps still need: a vague one costs you the result.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"trims": map[string]any{
 					"type":     "array",
+					"minItems": 1,
 					"maxItems": MicrocompactMaxTrims,
 					"items": map[string]any{
 						"type": "object",
@@ -531,14 +533,14 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"trims"},
 		}),
-		functionTool("subagent", fmt.Sprintf("Spawn (default) asynchronously with task and role; optional maxSteps defaults to %d. Child sees no chat history. Child inherits enabled tools allowed by its settings. Use task to define disjoint responsibilities; write preconditions and workspace permissions still apply. Use only the id returned by spawn for send, status, and cancel. In user-facing replies refer to children by role or task, not internal IDs. Do not call wait or poll for subagents. Continue independent work, or finish your reply if none remains; Ally resumes you when a child update is ready to deliver. Resolve questions from context when possible; use ask only for missing user decisions, then send the relevant answer to the originating child. Cancel work you no longer need.", DefaultDelegateStepBudget), map[string]any{
+		functionTool("subagent", fmt.Sprintf("Spawn (default) asynchronously with task and role; optional maxSteps defaults to %d. Child sees no chat history. Child inherits enabled tools allowed by its settings. Use task to define disjoint responsibilities; write preconditions and workspace permissions still apply. Use only the id returned by spawn for send, status, and cancel. In user-facing replies refer to children by role or task unless the user asks for an ID. Do not call wait or poll for subagents. Continue independent work, or finish your reply if none remains; Ally resumes you when a child update is ready to deliver. Resolve questions from context when possible; use ask only for missing user decisions, then send the relevant answer to the originating child. Cancel work you no longer need.", DefaultDelegateStepBudget), map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"action":   map[string]any{"type": "string", "enum": []string{"spawn", "status", "send", "cancel"}},
-				"id":       map[string]any{"type": "string"},
-				"task":     map[string]any{"type": "string", "minLength": 1},
-				"role":     map[string]any{"type": "string", "minLength": 1, "maxLength": 80},
-				"maxSteps": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxDelegateStepBudget},
+				"action":   map[string]any{"type": "string", "enum": []string{"spawn", "status", "send", "cancel"}, "description": "spawn (default) requires task and role, without id. status reads the child's current state, send queues a follow-up or answers its question, and cancel requests cancellation."},
+				"id":       map[string]any{"type": "string", "description": "Child ID returned by spawn. Required for status, send, and cancel; omit for spawn."},
+				"task":     map[string]any{"type": "string", "minLength": 1, "description": "For spawn: a self-contained assignment. For send: a follow-up of 1–1024 characters, or, to answer a child question, a JSON string using the child's original IDs, e.g. `{\"askId\":\"a1.2\",\"answers\":[{\"questionId\":\"q1\",\"selectedOptionIds\":[\"o2\"]}]}`. Include an answer for every question; use customText for free text."},
+				"role":     map[string]any{"type": "string", "minLength": 1, "maxLength": 80, "description": "Short user-facing role label, required for spawn."},
+				"maxSteps": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxDelegateStepBudget, "description": "Optional step budget for spawn."},
 			},
 		}),
 		functionTool("skill", "Invoke a registered skill from the current skill listing. Use when the user wants to call a skill, or when you need instructions for a specific task covered by a skill.", map[string]any{

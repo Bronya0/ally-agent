@@ -20,6 +20,9 @@ import (
 	"github.com/expr-lang/expr/vm/runtime"
 )
 
+// MaxExpressionBytes bounds the UTF-8 input after trimming surrounding whitespace.
+const MaxExpressionBytes = 4096
+
 type Request struct {
 	Expression string `json:"expression"`
 }
@@ -77,8 +80,8 @@ func Evaluate(req Request) (Result, error) {
 	if raw == "" {
 		return Result{}, errors.New("expression is required")
 	}
-	if len(raw) > 4096 {
-		return Result{}, errors.New("expression exceeds maximum length (4096 chars)")
+	if len(raw) > MaxExpressionBytes {
+		return Result{}, fmt.Errorf("expression exceeds maximum length (%d UTF-8 bytes)", MaxExpressionBytes)
 	}
 	// Reject comment syntax before compiling, so that a python-style `13 // 5`
 	// can never come back as a valid answer of 13.

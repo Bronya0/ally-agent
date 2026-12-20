@@ -343,7 +343,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 2. `GET /api/v1/sessions/{id}/questions`，选出同一个 `runId` 的问题，展示给用户。
 3. `POST /api/v1/sessions/{id}/answers` 提交该批问题的 `askId` 和每题答案，再继续查询原 `runId`。不要用普通消息代替回答，也不要重发任务。
 
-无头模式默认每批等待 300 秒，仍受本轮总时限约束。无人值守且遇到提问应直接失败时，在发送消息时传 `"askTimeoutSeconds": 0`；本轮会以 `E_ASK_TIMEOUT` 结束。`POST /api/v1/tasks` 创建的定时任务不提供 `ask` 工具。
+无头模式默认每批等待 300 秒，仍受本轮总时限约束。无人值守且遇到提问应直接失败时，在发送消息时传 `"askTimeoutSeconds": 0`；本轮会以 `E_ASK_TIMEOUT` 结束。`POST /api/v1/tasks` 创建的 LLM 定时任务不提供 `ask`、`subagent` 或 `scheduled_task`；普通会话不受这项限制。
 
 ### `GET /api/v1/sessions/{id}/questions` — 查询待回答的问题
 

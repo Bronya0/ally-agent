@@ -197,6 +197,36 @@ func TestServiceSchemaExposesTheStopAndReadTuning(t *testing.T) {
 	}
 }
 
+func TestMicrocompactSchemaRejectsEmptyBatchButLeavesEntriesRecoverable(t *testing.T) {
+	schema, _ := builtinSchemaForTest(t, "micro_compact")
+	if violations := schemautil.ValidateArgs(schema, []byte(`{"trims":[]}`)); len(violations) == 0 {
+		t.Fatal("micro_compact must reject an empty batch")
+	}
+	// The handler skips unusable entries instead of losing valid trims with
+	// them. The schema should validate the envelope without blocking that.
+	args := []byte(`{"trims":[{},{"id":"r1","reason":"go test passed"}]}`)
+	if violations := schemautil.ValidateArgs(schema, args); len(violations) != 0 {
+		t.Fatalf("schema rejected a partially usable batch: %v", violations)
+	}
+}
+
+func TestSubagentSchemaKeepsSpawnAndSendContractsDistinct(t *testing.T) {
+	schema, _ := builtinSchemaForTest(t, "subagent")
+	props := schemaObjectForTest(t, schema["properties"])
+	description, _ := schemaObjectForTest(t, props["task"])["description"].(string)
+	for _, token := range []string{"1–1024", "JSON string", "askId", "questionId", "selectedOptionIds", "customText"} {
+		if !strings.Contains(description, token) {
+			t.Errorf("subagent task description must explain %q", token)
+		}
+	}
+	// The 1024-character limit only applies to ordinary send calls; it
+	// must not stop a longer initial assignment at the schema gate.
+	args := []byte(`{"task":"` + strings.Repeat("x", 1025) + `","role":"Reviewer"}`)
+	if violations := schemautil.ValidateArgs(schema, args); len(violations) != 0 {
+		t.Fatalf("schema rejected spawn with a long assignment: %v", violations)
+	}
+}
+
 func builtinSchemaForTest(t *testing.T, name string) (map[string]any, string) {
 	t.Helper()
 	for _, tool := range Builtins() {
