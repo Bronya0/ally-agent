@@ -600,6 +600,11 @@ func (a *App) microcompactNotice(sessionID string, messages []openai.ChatComplet
 	state := a.historyCacheStateLocked(sessionID)
 	noticeAfter := state.microcompactNoticeAfter
 	a.mu.Unlock()
+	return microcompactAvailableNotice(messages, noticeAfter)
+}
+
+// Shared policy; each history owner holds its own reminder cursor.
+func microcompactAvailableNotice(messages []openai.ChatCompletionMessage, noticeAfter string) (string, string) {
 	count, newest := microcompactRecentResults(messages, noticeAfter)
 	if count < microcompactQuota {
 		return "", ""

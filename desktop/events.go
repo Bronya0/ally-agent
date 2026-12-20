@@ -123,21 +123,47 @@ func pendingDelegateNotice(m map[string]any) bool {
 	return str(m, "role") == "notice" && boolOf(m, "delegatePending")
 }
 
-func (t *conversation) pendingDelegateNoticeIndex() int {
-	if attempt := t.uiState().attempt; attempt != nil && attempt.first < len(t.Messages) &&
-		pendingDelegateNotice(t.Messages[attempt.first]) {
-		return attempt.first
+func (t *conversation) pendingDelegateNoticeRange() (start, end int) {
+	if attempt := t.uiState().attempt; attempt != nil {
+		start = attempt.first
+		end = start
+		for end < len(t.Messages) && pendingDelegateNotice(t.Messages[end]) {
+			end++
+		}
 	}
-	return -1
+	return start, end
 }
 
 func (a *desktop) removePendingDelegateNotice(t *conversation) {
-	if i := t.pendingDelegateNoticeIndex(); i >= 0 {
-		t.Messages = slices.Delete(t.Messages, i, i+1)
+	if start, end := t.pendingDelegateNoticeRange(); start < end {
+		t.Messages = slices.Delete(t.Messages, start, end)
 		invalidateChatSearch(t)
-		resetTranscriptTail(t, i)
+		resetTranscriptTail(t, start)
 		a.refreshRewrittenSearch(t)
 	}
+}
+
+func delegateNoticeText(update map[string]any) string {
+	role := strings.Join(strings.Fields(str(update, "role")), " ")
+	if role == "" {
+		role = locales.Text("子代理")
+	}
+	var label string
+	switch str(update, "status") {
+	case "completed":
+		label = locales.Text("%s 已完成")
+	case "failed":
+		label = locales.Text("%s 失败")
+	case "cancelled":
+		label = locales.Text("%s 已取消")
+	case "timed_out":
+		label = locales.Text("%s 超时")
+	case "waiting":
+		label = locales.Text("%s 有问题待确认")
+	default:
+		return ""
+	}
+	return fmt.Sprintf(label, role)
 }
 
 func (a *desktop) discardResponse(t *conversation, runID string) {
@@ -315,20 +341,26 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		t.finishChatBody()
 		ui.Stream = nil
 		ui.attempt = &responseAttempt{runID: str(p, "runId"), first: len(t.Messages)}
-		if count := int(num(p, "delegateUpdatePendingCount")); count > 0 && t.Busy {
+		if !t.Busy {
+			break
+		}
+		for _, raw := range list(p, "delegateUpdates") {
+			m, _ := raw.(map[string]any)
+			text := delegateNoticeText(m)
+			if text == "" {
+				continue
+			}
 			invalidateChatSearch(t)
 			t.Messages = append(t.Messages, map[string]any{
-				"role": "notice", "tone": "subagent", "delegatePending": true,
-				"content": fmt.Sprintf(locales.Text("正在向主代理转交 %d 条子代理更新"), count),
+				"role": "notice", "tone": "subagent", "delegatePending": true, "content": text,
 			})
 		}
 	case "run:delegate_received":
-		if count, i := int(num(p, "delegateUpdateCount")), t.pendingDelegateNoticeIndex(); count > 0 && t.Busy && i >= 0 {
-			row := t.Messages[i]
-			delete(row, "delegatePending")
-			row["content"] = fmt.Sprintf(locales.Text("已向主代理转交 %d 条子代理更新"), count)
-			invalidateChatSearch(t)
-			t.markHistory()
+		if t.Busy && num(p, "delegateUpdateCount") > 0 {
+			start, end := t.pendingDelegateNoticeRange()
+			for i := start; i < end; i++ {
+				delete(t.Messages[i], "delegatePending")
+			}
 		}
 	case "run:attachment":
 		a.recordAttachmentReference(t, p)

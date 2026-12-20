@@ -165,7 +165,7 @@ func (a *desktop) messageBody(t *conversation, i int, m map[string]any, role str
 			ink := a.secondaryInk()
 			ui.Row().Style(style.Align(style.Center), style.Gap(gapField)).Children(func() {
 				iconGlyph("chat", 14).Style(style.NoShrink(true), style.TextColor(ink))
-				ui.Text(str(m, "content")).Style(style.FontSize(fsSmall), style.TextColor(ink))
+				ui.Text(str(m, "content")).Style(style.FontSize(fsSmall), style.TextColor(ink), style.MinWidth(0), style.Grow(1), style.SingleLine(true)).TooltipTruncated()
 			})
 			return
 		}

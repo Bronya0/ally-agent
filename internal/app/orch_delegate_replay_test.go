@@ -24,7 +24,10 @@ func TestSubagentUndeliveredReportReplaysOnNextChat(t *testing.T) {
 			childDone <- struct{}{}
 		case "run:attempt":
 			if p, ok := payload.(map[string]any); ok && p["delegateUpdatePendingCount"] == 1 {
-				pending.Add(1)
+				rows, _ := p["delegateUpdates"].([]map[string]any)
+				if len(rows) == 1 && rows[0]["role"] == "review" && rows[0]["status"] == "completed" && rows[0]["id"] != "" {
+					pending.Add(1)
+				}
 			}
 		case "run:delegate_received":
 			confirmations.Add(1)

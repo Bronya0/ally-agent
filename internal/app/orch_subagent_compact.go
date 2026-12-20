@@ -13,14 +13,15 @@ import (
 // task and budget are pinned verbatim, as are the delegate's own instructions
 // and tool grants; only its accumulated work history is replaced.
 type subagentCompaction struct {
-	initial       []openai.ChatCompletionMessage
-	taskStart     int
-	prefixTokens  int
-	catalogTokens int
-	breakdown     liveBreakdownAccumulator
-	anchor        contextAnchor
-	failures      int
-	recovered     bool // one overflow recovery per logical turn, including retries
+	initial                 []openai.ChatCompletionMessage
+	taskStart               int
+	prefixTokens            int
+	catalogTokens           int
+	breakdown               liveBreakdownAccumulator
+	anchor                  contextAnchor
+	failures                int
+	recovered               bool // one overflow recovery per logical turn, including retries
+	microcompactNoticeAfter string
 }
 
 func newSubagentCompaction(initial []openai.ChatCompletionMessage, taskStart int, tools []openai.Tool) *subagentCompaction {
@@ -63,14 +64,28 @@ func (c *subagentCompaction) prepareTurn(a *App, ctx context.Context, cfg Config
 
 func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigState, run *SubagentRun, messages *[]openai.ChatCompletionMessage, instructions []openai.ChatCompletionMessage, tools []openai.Tool, resumeNotice string, step, budget int) (*modelStreamResult, bool, error) {
 	ctx = withModelRetryBudget(ctx, cfg)
+	canMicrocompact := toolsContainBuiltin(tools, microcompactName)
 	for {
 		emitted := false
 		var partial []string
 		// The first valid response acknowledges these exact instructions.
 		// Keep them out of history until then so overflow cannot summarize them.
 		request := append(*messages, instructions...)
-		a.publishSubagentContext(run, c.tokens(request))
-		resp, err := a.streamModelResponse(ctx, cfg, cfg.Model, request, tools, func(event modelStreamEvent) {
+		wire := request
+		used := c.tokens(request)
+		noticeAfter := ""
+		if canMicrocompact {
+			if notice, after := microcompactAvailableNotice(request, c.microcompactNoticeAfter); notice != "" {
+				hint := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice}
+				wire = append(wire, hint)
+				// The history accumulator only caches durable/accepted
+				// messages, never this temporary extra request message.
+				used += estimateMessageBodyTokens(hint)
+				noticeAfter = after
+			}
+		}
+		a.publishSubagentContext(run, used)
+		resp, err := a.streamModelResponse(ctx, cfg, cfg.Model, wire, tools, func(event modelStreamEvent) {
 			// Only public text becomes a partial report if the stream breaks.
 			if event.ContentDelta != "" {
 				partial = append(partial, event.ContentDelta)
@@ -89,7 +104,11 @@ func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigS
 		if !hasModelRetry(ctx) || !shouldRecoverContextOverflow(err, emitted, c.recovered) {
 			if err == nil && resp != nil && modelResponseStopError(cfg, resp) == nil && emptyModelResponseError(resp) == nil {
 				*messages = request
-				if resp.Usage != nil && resp.Usage.PromptTokens > 0 {
+				if noticeAfter != "" {
+					// A reminder is transient, so the provider's measurement
+					// for this request must not anchor the saved prefix.
+					c.microcompactNoticeAfter = noticeAfter
+				} else if resp.Usage != nil && resp.Usage.PromptTokens > 0 {
 					c.anchor = contextAnchor{covered: conversationMessageCount(request), tokens: resp.Usage.PromptTokens}
 				}
 			}
@@ -126,6 +145,7 @@ func (c *subagentCompaction) compact(a *App, ctx context.Context, cfg ConfigStat
 	}
 
 	c.failures = 0
+	c.microcompactNoticeAfter = ""
 	c.anchor = contextAnchor{}
 	a.reasoningStash.clearScope(reasoningReplayScope(cfg))
 	next := append(cloneChatMessages(c.initial), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: summary})

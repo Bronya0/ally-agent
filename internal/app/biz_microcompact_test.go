@@ -990,7 +990,9 @@ func TestMicrocompactLegacyNameFollowsInjectedAvailability(t *testing.T) {
 	}{
 		{"existing", enabled, true},
 		{"fresh", withBuiltinToolAvailability(t.Context(), a.buildToolsForConfig(cfg)), false},
-		{"child", withBuiltinToolAvailability(enabled, a.subagentTools(ConfigState{})), false},
+		{"child_default", withBuiltinToolAvailability(enabled, a.subagentTools(ConfigState{})), true},
+		{"child_disabled", withBuiltinToolAvailability(enabled, a.subagentTools(ConfigState{SubagentDisabledTools: []string{microcompactName}})), false},
+		{"child_global_disabled", withBuiltinToolAvailability(enabled, a.subagentTools(cfg)), false},
 		{"stateless", t.Context(), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

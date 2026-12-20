@@ -217,6 +217,7 @@ func (a *App) delegateLoop(ctx context.Context, cfg ConfigState, req AgentDelega
 		tools = a.subagentTools(cfg)
 	}
 	ctx = withBuiltinToolAvailability(ctx, tools)
+	canMicrocompact := toolsContainBuiltin(tools, microcompactName)
 	ctx = a.withDelegateSkillScope(ctx, cfg, sessionID)
 	messages := a.subagentPrefix(ctx, cfg, sessionID, system)
 	taskStart := len(messages)
@@ -417,12 +418,15 @@ func (a *App) delegateLoop(ctx context.Context, cfg ConfigState, req AgentDelega
 		// soon as each tool finishes, instead of waiting for the slowest tool in
 		// the batch. run.ToolCalls is guarded by subRunsMu and a.emit is
 		// concurrency-safe, so this is safe to call from multiple goroutines.
-		emitSubOutcome := func(idx int) {
+		emitSubOutcome := func(idx int, receipt string) {
 			o := subOutcomes[idx]
 			row := rows[idx]
 			summary := o.result.Error
 			if o.result.OK {
-				summary = toolResultSummary(o.name, &o.result)
+				summary = receipt
+				if summary == "" {
+					summary = toolResultSummary(o.name, &o.result)
+				}
 			}
 			a.subRunsMu.Lock()
 			run.finishToolCall(row, o.result.outcome().displayStatus(), summary, o.duration, dispatched[idx])
@@ -456,18 +460,47 @@ func (a *App) delegateLoop(ctx context.Context, cfg ConfigState, req AgentDelega
 				result: r, modelJSON: modelJSON, duration: duration,
 			}
 
-			emitSubOutcome(idx)
+			// The worker publishes its own final cleanup receipt after its
+			// whole batch is available. Invalid calls are reported normally.
+			if !isMicrocompactTool(c.Function.Name) || !r.OK {
+				emitSubOutcome(idx, "")
+			}
 		}
 		a.executeToolBatch(ctx, cfg, assistantMessage.ToolCalls, toolConflicts, executeSubCall, publishSubCall)
 		deliveredAskSeq = askCall.answerSeq
 
-		// Keep model-facing tool messages in call order. UI events have already
-		// been emitted as each call completed.
-		for _, o := range subOutcomes {
+		// Keep results in call order. Short IDs address only this child's
+		// history; a successful cleanup never touches the parent's session.
+		nextOrdinal, cleanup := 0, -1
+		if canMicrocompact {
+			nextOrdinal = microcompactNextOrdinal(messages)
+		}
+		for i, o := range subOutcomes {
+			content := o.modelJSON
+			if isMicrocompactTool(o.name) {
+				if o.result.OK {
+					cleanup = i
+				}
+			} else if canMicrocompact {
+				content = toolResultContentForModel(content, microcompactMintID(o.name, nextOrdinal))
+				nextOrdinal++
+			}
 			messages = append(messages, openai.ChatCompletionMessage{
-				Role: openai.ChatMessageRoleTool, ToolCallID: o.callID, Content: o.modelJSON,
+				Role: openai.ChatMessageRoleTool, ToolCallID: o.callID, Content: content,
 			})
 			a.reasoningStash.recordToolStatus(reasoningReplayScope(cfg), messages[len(messages)-1], o.result)
+		}
+		if cleanup >= 0 {
+			var applied microcompactApplyResult
+			messages, applied = a.applyMicrocompact(messages, assistantMessage.ToolCalls[cleanup:cleanup+1])
+			replayScope := reasoningReplayScope(cfg)
+			a.reasoningStash.rewriteToolStatuses(replayScope, applied.statusEdits, true)
+			if len(applied.dropped) != 0 {
+				a.reasoningStash.dropTurns(replayScope, applied.dropped)
+			}
+			compaction.anchor = contextAnchor{}
+			compaction.breakdown.reset(nil)
+			emitSubOutcome(cleanup, applied.receipt)
 		}
 		// Inject images read by this sub-agent tool batch into multimodal model
 		// context, same contract as the main loop.
@@ -851,10 +884,6 @@ var subagentBlockedTools = map[string]bool{
 	"subagent":       true,
 	"plan":           true,
 	"scheduled_task": true,
-	// microcompact rewrites the parent chat's live history; a sub-agent has no
-	// such history to edit and its loop never applies the queued trims.
-	"micro_compact": true,
-	"microcompact":  true,
 	// These address the visible user or the main session's chat UI. A sub-agent
 	// has neither: the call would either do something the user cannot see or
 	// speak past the parent that owns the conversation.

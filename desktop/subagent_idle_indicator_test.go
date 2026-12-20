@@ -38,16 +38,22 @@ func TestSubagentDeliveryNoticeRequiresConfirmationAfterRetry(t *testing.T) {
 		fields["sessionId"], fields["runId"] = tab.ID, tab.RunID
 		app.applyEvent(event, fields)
 	}
-	const pending = "delegateUpdatePendingCount"
-	apply("run:attempt", map[string]any{pending: 2})
+	updates := []map[string]any{{"id": "a1", "role": "build-auditor", "status": "completed"},
+		{"id": "a2", "role": "docs-auditor", "status": "failed"},
+		{"id": "a3", "role": "test-auditor", "status": "waiting"}}
+	apply("run:attempt", map[string]any{"delegateUpdates": updates})
 	apply("run:stream", map[string]any{"content": "discard me"})
 	apply("run:retry", map[string]any{"discardCurrentResponse": true})
 	if len(tab.Messages) != 0 {
 		t.Fatalf("retry left a stale delivery notice or reply: %#v", tab.Messages)
 	}
-	apply("run:attempt", map[string]any{pending: 2})
+	apply("run:attempt", map[string]any{"delegateUpdates": updates})
 	apply("run:stream", map[string]any{"content": "child results are in"})
-	if len(tab.Messages) != 2 || !boolOf(tab.Messages[0], "delegatePending") || str(tab.Messages[1], "content") != "child results are in" {
+	if len(tab.Messages) != 4 || !boolOf(tab.Messages[0], "delegatePending") ||
+		str(tab.Messages[0], "content") != delegateNoticeText(updates[0]) ||
+		str(tab.Messages[1], "content") != delegateNoticeText(updates[1]) ||
+		str(tab.Messages[2], "content") != delegateNoticeText(updates[2]) ||
+		str(tab.Messages[3], "content") != "child results are in" {
 		t.Fatalf("pending notice wasn't visible ahead of streaming: %#v", tab.Messages)
 	}
 	if saved := snapshot(tab); len(saved.Messages) != 1 || str(saved.Messages[0], "content") != "child results are in" {
@@ -57,12 +63,13 @@ func TestSubagentDeliveryNoticeRequiresConfirmationAfterRetry(t *testing.T) {
 	if !boolOf(tab.Messages[0], "delegatePending") {
 		t.Fatal("stale confirmation changed the current attempt")
 	}
-	apply("run:delegate_received", map[string]any{"delegateUpdateCount": 2})
-	if len(tab.Messages) != 2 || str(tab.Messages[0], "tone") != "subagent" ||
-		boolOf(tab.Messages[0], "delegatePending") || str(tab.Messages[1], "content") != "child results are in" {
+	apply("run:delegate_received", map[string]any{"delegateUpdateCount": 3})
+	if len(tab.Messages) != 4 || str(tab.Messages[0], "tone") != "subagent" ||
+		boolOf(tab.Messages[0], "delegatePending") || boolOf(tab.Messages[1], "delegatePending") ||
+		boolOf(tab.Messages[2], "delegatePending") || str(tab.Messages[3], "content") != "child results are in" {
 		t.Fatalf("confirmation didn't update the notice in place: %#v", tab.Messages)
 	}
-	if saved := snapshot(tab); len(saved.Messages) != 2 || str(saved.Messages[0], "tone") != "subagent" {
+	if saved := snapshot(tab); len(saved.Messages) != 4 || str(saved.Messages[0], "tone") != "subagent" {
 		t.Fatalf("confirmed notice wasn't saved with its reply: %#v", saved.Messages)
 	}
 }
@@ -76,7 +83,7 @@ func TestSubagentDeliveryNoticeIsRemovedOnCancellation(t *testing.T) {
 		p["sessionId"], p["runId"] = tab.ID, tab.RunID
 		a.applyEvent(event, p)
 	}
-	apply("run:attempt", map[string]any{"delegateUpdatePendingCount": 2})
+	apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{{"role": "Build", "status": "completed"}, {"role": "Review", "status": "completed"}}})
 	apply("run:stream", map[string]any{"content": "partial reply"})
 	apply("run:error", map[string]any{"status": "cancelled"})
 	if len(tab.Messages) != 1 || str(tab.Messages[0], "content") != "partial reply" {
@@ -98,7 +105,7 @@ func TestWaitingForChildrenKeepsStatsWithEachReply(t *testing.T) {
 		a.applyEvent(event, fields)
 	}
 	reply := func(content string, tokens int) {
-		apply("run:attempt", map[string]any{"delegateUpdatePendingCount": 1})
+		apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{{"role": "Build", "status": "completed"}}})
 		apply("run:stream", map[string]any{"content": content})
 		apply("run:delegate_received", map[string]any{"delegateUpdateCount": 1})
 		apply("run:waiting_children", map[string]any{
@@ -111,7 +118,7 @@ func TestWaitingForChildrenKeepsStatsWithEachReply(t *testing.T) {
 		t.Fatal("publishing reply stats ended the active run")
 	}
 	reply("Second update", 200)
-	apply("run:attempt", map[string]any{"delegateUpdatePendingCount": 1})
+	apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{{"role": "Build", "status": "completed"}}})
 	apply("run:stream", map[string]any{"content": "Final answer"})
 	apply("run:delegate_received", map[string]any{"delegateUpdateCount": 1})
 	apply("run:done", map[string]any{"inputTokens": 300})

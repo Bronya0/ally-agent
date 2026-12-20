@@ -2610,6 +2610,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			attempt := map[string]any{"runId": runID, "sessionId": sessionID}
 			if len(updates) > 0 {
 				attempt["delegateUpdatePendingCount"] = len(updates)
+				attempt["delegateUpdates"] = a.delegateUpdatePreviews(updates)
 			}
 			a.emit("run:attempt", attempt)
 			onModelEvent := func(event modelStreamEvent) {

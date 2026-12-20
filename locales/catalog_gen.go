@@ -216,28 +216,64 @@ func (msgs Messages) UiAgentWaiting() string {
 	return Catalog.Format(msgs.locale, "ui_agent_waiting", nil)
 }
 
-// UiAgentUpdatesForwarding says "Forwarding subagent updates to the main agent (%d)…"
+// UiAgentNoticeFinished says "%s finished"
 // in the language the app shows.
-func UiAgentUpdatesForwarding() string {
-	return Catalog.Say("ui_agent_updates_forwarding", nil)
+func UiAgentNoticeFinished() string {
+	return Catalog.Say("ui_agent_notice_finished", nil)
 }
 
-// UiAgentUpdatesForwarding says "Forwarding subagent updates to the main agent (%d)…"
+// UiAgentNoticeFinished says "%s finished"
 // in the language of msgs.
-func (msgs Messages) UiAgentUpdatesForwarding() string {
-	return Catalog.Format(msgs.locale, "ui_agent_updates_forwarding", nil)
+func (msgs Messages) UiAgentNoticeFinished() string {
+	return Catalog.Format(msgs.locale, "ui_agent_notice_finished", nil)
 }
 
-// UiAgentUpdatesForwarded says "Forwarded subagent updates to the main agent (%d)"
+// UiAgentNoticeFailed says "%s failed"
 // in the language the app shows.
-func UiAgentUpdatesForwarded() string {
-	return Catalog.Say("ui_agent_updates_forwarded", nil)
+func UiAgentNoticeFailed() string {
+	return Catalog.Say("ui_agent_notice_failed", nil)
 }
 
-// UiAgentUpdatesForwarded says "Forwarded subagent updates to the main agent (%d)"
+// UiAgentNoticeFailed says "%s failed"
 // in the language of msgs.
-func (msgs Messages) UiAgentUpdatesForwarded() string {
-	return Catalog.Format(msgs.locale, "ui_agent_updates_forwarded", nil)
+func (msgs Messages) UiAgentNoticeFailed() string {
+	return Catalog.Format(msgs.locale, "ui_agent_notice_failed", nil)
+}
+
+// UiAgentNoticeCancelled says "%s cancelled"
+// in the language the app shows.
+func UiAgentNoticeCancelled() string {
+	return Catalog.Say("ui_agent_notice_cancelled", nil)
+}
+
+// UiAgentNoticeCancelled says "%s cancelled"
+// in the language of msgs.
+func (msgs Messages) UiAgentNoticeCancelled() string {
+	return Catalog.Format(msgs.locale, "ui_agent_notice_cancelled", nil)
+}
+
+// UiAgentNoticeTimedOut says "%s timed out"
+// in the language the app shows.
+func UiAgentNoticeTimedOut() string {
+	return Catalog.Say("ui_agent_notice_timed_out", nil)
+}
+
+// UiAgentNoticeTimedOut says "%s timed out"
+// in the language of msgs.
+func (msgs Messages) UiAgentNoticeTimedOut() string {
+	return Catalog.Format(msgs.locale, "ui_agent_notice_timed_out", nil)
+}
+
+// UiAgentNoticeQuestion says "%s has a question"
+// in the language the app shows.
+func UiAgentNoticeQuestion() string {
+	return Catalog.Say("ui_agent_notice_question", nil)
+}
+
+// UiAgentNoticeQuestion says "%s has a question"
+// in the language of msgs.
+func (msgs Messages) UiAgentNoticeQuestion() string {
+	return Catalog.Format(msgs.locale, "ui_agent_notice_question", nil)
 }
 
 // UiAgentSummary says "Summary sent"
