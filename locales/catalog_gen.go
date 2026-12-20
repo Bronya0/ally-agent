@@ -216,6 +216,18 @@ func (msgs Messages) UiAgentWaiting() string {
 	return Catalog.Format(msgs.locale, "ui_agent_waiting", nil)
 }
 
+// UiAgentUpdatesForwarding says "Forwarding subagent updates to the main agent (%d)…"
+// in the language the app shows.
+func UiAgentUpdatesForwarding() string {
+	return Catalog.Say("ui_agent_updates_forwarding", nil)
+}
+
+// UiAgentUpdatesForwarding says "Forwarding subagent updates to the main agent (%d)…"
+// in the language of msgs.
+func (msgs Messages) UiAgentUpdatesForwarding() string {
+	return Catalog.Format(msgs.locale, "ui_agent_updates_forwarding", nil)
+}
+
 // UiAgentUpdatesForwarded says "Forwarded subagent updates to the main agent (%d)"
 // in the language the app shows.
 func UiAgentUpdatesForwarded() string {

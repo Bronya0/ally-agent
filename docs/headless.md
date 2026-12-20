@@ -271,7 +271,9 @@ MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔�
 
 子代理更新的转交通知从 `run:attempt` 移到了 `run:delegate_received`。
 旧客户端应改从新事件的 payload 读取 `sessionId`、`runId` 和 `delegateUpdateCount`。
-新事件只在主代理对这批更新返回有效模型响应后发出。请求发起或重试本身不代表收到。
+新事件只在主代理对这批更新返回有效模型响应后发出。`run:attempt` 可带
+`delegateUpdatePendingCount`，用于在回复开始前显示待转交的数量，不是接收回执。
+请求失败或重试时应清除该次请求的待转交提示，直到新请求发出。
 这条通知不表示子代理或整轮任务已经完成。
 
 SSE 消息示例：

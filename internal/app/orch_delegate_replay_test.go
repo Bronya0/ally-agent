@@ -17,11 +17,15 @@ func TestSubagentUndeliveredReportReplaysOnNextChat(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	childDone := make(chan struct{}, 1)
 	parentDone := make(chan string, 8)
-	var confirmations atomic.Int32
-	a.events = nativeEventSink{send: func(name string, _ any) {
+	var pending, confirmations atomic.Int32
+	a.events = nativeEventSink{send: func(name string, payload any) {
 		switch name {
 		case "sub:done":
 			childDone <- struct{}{}
+		case "run:attempt":
+			if p, ok := payload.(map[string]any); ok && p["delegateUpdatePendingCount"] == 1 {
+				pending.Add(1)
+			}
 		case "run:delegate_received":
 			confirmations.Add(1)
 		case "run:done", "run:error":
@@ -106,8 +110,8 @@ func TestSubagentUndeliveredReportReplaysOnNextChat(t *testing.T) {
 	}
 
 	run(sessionID, "first parent request", "run:error")
-	if reportReceipt() || confirmations.Load() != 0 {
-		t.Fatal("a rejected model turn acknowledged the child report")
+	if pending.Load() == 0 || reportReceipt() || confirmations.Load() != 0 {
+		t.Fatal("a rejected model turn must announce the pending update without confirming receipt")
 	}
 	run("other-session", "unrelated session", "run:done")
 	run(sessionID, "retry same session", "run:done")

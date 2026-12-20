@@ -1162,6 +1162,7 @@ func snapshotForPersistence(t *conversation) (backend.SessionSnapshot, error) {
 			}
 		}
 	}
+	msgs = slices.DeleteFunc(msgs, pendingDelegateNotice)
 	// Stored image references are durable; avoid copying large base64 payloads
 	// into every snapshot once the backend confirms the image was saved.
 	for _, m := range msgs {

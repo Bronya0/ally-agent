@@ -119,6 +119,27 @@ func (t *conversation) startsAssistantRow() bool {
 	return str(last, "role") != "assistant" || str(last, "toolCallId") != "" || boolOf(last, transcriptSummaryFlag)
 }
 
+func pendingDelegateNotice(m map[string]any) bool {
+	return str(m, "role") == "notice" && boolOf(m, "delegatePending")
+}
+
+func (t *conversation) pendingDelegateNoticeIndex() int {
+	if attempt := t.uiState().attempt; attempt != nil && attempt.first < len(t.Messages) &&
+		pendingDelegateNotice(t.Messages[attempt.first]) {
+		return attempt.first
+	}
+	return -1
+}
+
+func (a *desktop) removePendingDelegateNotice(t *conversation) {
+	if i := t.pendingDelegateNoticeIndex(); i >= 0 {
+		t.Messages = slices.Delete(t.Messages, i, i+1)
+		invalidateChatSearch(t)
+		resetTranscriptTail(t, i)
+		a.refreshRewrittenSearch(t)
+	}
+}
+
 func (a *desktop) discardResponse(t *conversation, runID string) {
 	st := t.uiState()
 	attempt := st.attempt
@@ -132,6 +153,7 @@ func (a *desktop) discardResponse(t *conversation, runID string) {
 	kept := t.Messages[:attempt.first]
 	for offset, m := range t.Messages[attempt.first:] {
 		switch {
+		case pendingDelegateNotice(m): // The retry will show a new pending notice.
 		case str(m, "role") == "assistant" && !boolOf(m, transcriptSummaryFlag) && !boolOf(m, compactPreviewFlag):
 			for _, att := range messageAttachmentList(m) {
 				id := str(att, "id")
@@ -256,6 +278,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			ui.setPlan(steps)
 		}
 	case "run:start":
+		a.removePendingDelegateNotice(t)
 		ui.WaitingChildren, ui.ParentInterrupted = false, false
 		ui.attempt = nil
 		t.trayOutcome = ""
@@ -287,19 +310,25 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		}
 		ui.CompactNote = ""
 	case "run:attempt":
+		a.removePendingDelegateNotice(t)
 		ui.WaitingChildren, ui.ParentInterrupted = false, false
 		t.finishChatBody()
 		ui.Stream = nil
 		ui.attempt = &responseAttempt{runID: str(p, "runId"), first: len(t.Messages)}
-	case "run:delegate_received":
-		if count := int(num(p, "delegateUpdateCount")); count > 0 && t.Busy {
-			t.finishChatBody()
-			ui.Stream = nil
+		if count := int(num(p, "delegateUpdatePendingCount")); count > 0 && t.Busy {
 			invalidateChatSearch(t)
 			t.Messages = append(t.Messages, map[string]any{
-				"role": "notice", "tone": "subagent",
-				"content": fmt.Sprintf(locales.Text("已向主代理转交 %d 条子代理更新"), count),
+				"role": "notice", "tone": "subagent", "delegatePending": true,
+				"content": fmt.Sprintf(locales.Text("正在向主代理转交 %d 条子代理更新"), count),
 			})
+		}
+	case "run:delegate_received":
+		if count, i := int(num(p, "delegateUpdateCount")), t.pendingDelegateNoticeIndex(); count > 0 && t.Busy && i >= 0 {
+			row := t.Messages[i]
+			delete(row, "delegatePending")
+			row["content"] = fmt.Sprintf(locales.Text("已向主代理转交 %d 条子代理更新"), count)
+			invalidateChatSearch(t)
+			t.markHistory()
 		}
 	case "run:attachment":
 		a.recordAttachmentReference(t, p)
@@ -355,6 +384,8 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	case "run:retry":
 		if boolOf(p, "discardCurrentResponse") {
 			a.discardResponse(t, str(p, "runId"))
+		} else {
+			a.removePendingDelegateNotice(t)
 		}
 		ui.ThinkingBytes = 0
 		ui.Retry = &retryInfo{
@@ -419,6 +450,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			dropCompactPreview(t)
 		}
 	case "run:compacted":
+		a.removePendingDelegateNotice(t)
 		ui.ThinkingBytes = 0
 		ui.CompactBusy = false
 		ui.CompactThinking = 0
@@ -467,6 +499,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.ThinkingBytes = 0
 		t.Status = locales.Text("已注入新消息，继续执行…")
 	case "run:done", "run:error":
+		a.removePendingDelegateNotice(t)
 		ui.WaitingChildren, ui.ParentInterrupted = false, false
 		ui.attempt = nil
 		ui.AutoCompactInputs = nil

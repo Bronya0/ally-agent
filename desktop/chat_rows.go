@@ -22,6 +22,7 @@ const askRow = math.MaxInt32
 type chatRow struct {
 	message int
 	epoch   uint64 // indices are stable within one history, not across replacement
+	pending bool   // pending delegate notice changes its text on confirmation
 }
 
 // chatRowsKey identifies one answer to "which rows does the transcript draw":
@@ -133,7 +134,8 @@ func (t *conversation) rowOfMessage(i int) int {
 type transcriptTimeline = chatview.Timeline[chatRow, chatRow]
 
 func (t *conversation) chatRowAt(index int) chatRow {
-	return chatRow{message: index, epoch: t.historyEpoch}
+	return chatRow{message: index, epoch: t.historyEpoch,
+		pending: index >= 0 && index < len(t.Messages) && pendingDelegateNotice(t.Messages[index])}
 }
 
 func (t *conversation) chatRowsKey(st *chatUI) chatRowsKey {

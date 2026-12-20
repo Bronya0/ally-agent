@@ -14,6 +14,7 @@
   "ui_agent_receipt_note": "Received means the model responded. Verification is separate.",
   "ui_agent_main_interrupted": "Main agent interrupted. Press Esc again to stop subagents.",
   "ui_agent_waiting": "Waiting for subagents. You can keep chatting.",
+  "ui_agent_updates_forwarding": "Forwarding subagent updates to the main agent (%d)…",
   "ui_agent_updates_forwarded": "Forwarded subagent updates to the main agent (%d)",
   "ui_agent_summary": "Summary sent",
   "ui_agent_dispatch": "Assignment",

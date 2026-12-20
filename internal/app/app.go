@@ -2607,7 +2607,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 			// Delimit retries from earlier completed model steps. The
 			// transcript can now discard exactly this attempt's live rows.
-			a.emit("run:attempt", map[string]any{"runId": runID, "sessionId": sessionID})
+			attempt := map[string]any{"runId": runID, "sessionId": sessionID}
+			if len(updates) > 0 {
+				attempt["delegateUpdatePendingCount"] = len(updates)
+			}
+			a.emit("run:attempt", attempt)
 			onModelEvent := func(event modelStreamEvent) {
 				if event.ContentDelta != "" {
 					partialReply = append(partialReply, event.ContentDelta)
