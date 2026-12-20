@@ -40,12 +40,12 @@ func awaitChildTest[T any](t *testing.T, ch <-chan T) T {
 func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	rec := &compactRecorder{done: make(chan struct{})}
-	pause := make(chan struct{}, 4)
+	pause := make(chan map[string]any, 4)
 	cancelled := make(chan struct{}, 1)
 	a.events = nativeEventSink{send: func(name string, payload any) {
 		rec.Emit(name, payload)
 		if name == "run:waiting_children" {
-			pause <- struct{}{}
+			pause <- payload.(map[string]any)
 		}
 		if m, ok := payload.(map[string]any); name == "sub:error" && ok && m["status"] == "cancelled" {
 			cancelled <- struct{}{}
@@ -125,14 +125,24 @@ func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 	if got := awaitChildTest(t, turns); !strings.Contains(got, "queued") {
 		t.Fatalf("missing spawn receipt: %q", got)
 	}
-	awaitChildTest(t, pause)
+	firstPause := awaitChildTest(t, pause)
+	firstRequests, _ := firstPause["modelRequests"].(int)
+	duration, hasDuration := firstPause["durationMs"].(int64)
+	output, _ := firstPause["outputTokens"].(int)
+	if _, err := time.Parse(time.RFC3339, fmt.Sprint(firstPause["completedAt"])); err != nil ||
+		firstRequests < 2 || !hasDuration || duration < 0 || output <= 0 {
+		t.Fatalf("wait event missing parent reply timing or usage: %#v", firstPause)
+	}
 	if err := a.InjectRunMessage(id, "still there?"); err != nil {
 		t.Fatal(err)
 	}
 	if got := awaitChildTest(t, turns); got != "still there?" {
 		t.Fatalf("parent did not take user input: %q", got)
 	}
-	awaitChildTest(t, pause)
+	next := awaitChildTest(t, pause)
+	if requests, _ := next["modelRequests"].(int); requests <= firstRequests {
+		t.Fatalf("follow-up reply did not publish updated usage: %#v", next)
+	}
 	var writer, reader string
 	for _, r := range a.GetSubagents() {
 		if r.Role == "writer" {
@@ -157,8 +167,8 @@ func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 	if err != nil || status.Status != "running" {
 		t.Fatalf("sibling stopped: %+v %v", status, err)
 	}
-	result, err := a.controlDelegate("parallel", AgentDelegateRequest{Action: "result", ID: writer})
-	if err != nil || result.Status != "cancelled" || len(result.FilesEdited) != 1 || result.FilesEdited[0] != "kept.txt" {
+	result, err := a.controlDelegate("parallel", AgentDelegateRequest{Action: "status", ID: writer})
+	if err != nil || result.Status != "cancelled" {
 		t.Fatalf("partial result lost: %+v %v", result, err)
 	}
 	if b, err := os.ReadFile(filepath.Join(cfg.Workspace, "kept.txt")); err != nil || string(b) != "made" {
@@ -166,22 +176,18 @@ func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 	}
 	release <- struct{}{}
 	if got := awaitChildTest(t, turns); !strings.Contains(got, reader+" \"completed") || !strings.Contains(got, writer+" \"cancelled") ||
-		!strings.Contains(got, "partial finding") || strings.Count(got, "细") > 320 {
-		t.Fatalf("expected both compact reports: %q", got)
+		!strings.Contains(got, "partial finding") || strings.Count(got, "细") != 600 {
+		t.Fatalf("expected both complete reports: %q", got)
 	}
 	awaitChildTest(t, rec.done)
 	if rec.endStatus() != "run:done" || len(turns) != 0 || len(a.subSem) != 0 {
 		t.Fatalf("unexpected extra turns or slots: %v %d %d", rec.errorEvents(), len(turns), len(a.subSem))
 	}
-	full, err := a.controlDelegate("parallel", AgentDelegateRequest{Action: "result", ID: reader})
-	if err != nil || strings.Count(full.Summary, "细") != 600 {
-		t.Fatal("full report not available on demand")
-	}
 }
 
-func TestSubagentQuestionGuidanceAndOwnership(t *testing.T) {
+func TestSubagentGuidanceSurvivesOverflowAndCannotReachRetiredChild(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
-	h := newSubagentReportHarness(t, subagentTextReply("NEED_INPUT: which file?"),
+	h := newSubagentReportHarness(t, subagentToolCallReply("list_files", `{"path":"."}`),
 		overflowLengthError, subagentTextReply("checkpoint"),
 		subagentToolCallReply("create", `{"path":"one.txt","content":"guided"}`), subagentTextReply("checked"))
 	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
@@ -189,25 +195,25 @@ func TestSubagentQuestionGuidanceAndOwnership(t *testing.T) {
 	g := newDelegateGroup()
 	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), delegateGroupKey{}, g))
 	defer func() { cancel(); g.workers.Wait() }()
-	req := AgentDelegateRequest{Task: "ask which file to create, then create it", Role: "writer", MaxSteps: 4}
-	r, err := a.executeDelegate(ctx, cfg, "s", req)
-	if err != nil {
+	var sent string
+	a.events = nativeEventSink{send: func(name string, payload any) {
+		event, ok := payload.(map[string]any)
+		if !ok || name != "sub:tool:result" || event["name"] != "list_files" {
+			return
+		}
+		sent = fmt.Sprintf(`{"action":"send","id":%q,"task":"use one.txt"}`, event["id"])
+		if res := a.executeTool(ctx, cfg, "s", "subagent", []byte(sent)); !res.OK {
+			t.Errorf("send: %+v", res)
+		}
+	}}
+	req := AgentDelegateRequest{Task: "inspect the folder and create the requested file", Role: "writer", MaxSteps: 4}
+	if _, err := a.executeDelegate(ctx, cfg, "s", req); err != nil {
 		t.Fatal(err)
-	}
-	awaitChildTest(t, g.wake)
-	updates := a.takeDelegateUpdates(g)
-	if len(updates) != 1 || !strings.Contains(updates[0].text, "which file?") {
-		t.Fatalf("blocker missing: %v", updates)
-	}
-	a.confirmDelegateUpdates(updates)
-	send := fmt.Sprintf(`{"action":"send","id":%q,"task":"use one.txt"}`, r.AgentID)
-	if res := a.executeTool(ctx, cfg, "s", "subagent", []byte(send)); !res.OK {
-		t.Fatalf("send: %+v", res)
 	}
 	awaitChildTest(t, g.wake)
 	g.workers.Wait()
 	got := a.GetSubagents()[0]
-	if got.Status != "completed" || got.Blocker != "" || len(got.Exchange) != 4 || !got.Exchange[0].Received || !got.Exchange[1].Received || !got.Exchange[2].Received || got.Exchange[3].Received {
+	if got.Status != "completed" || got.Blocker != "" || len(got.Exchange) != 3 || !got.Exchange[0].Received || !got.Exchange[1].Received || got.Exchange[2].Received {
 		t.Fatalf("bad receipt states: %+v", got)
 	}
 	requests := h.recorded()
@@ -219,7 +225,7 @@ func TestSubagentQuestionGuidanceAndOwnership(t *testing.T) {
 	if contents, err := os.ReadFile(filepath.Join(cfg.Workspace, "one.txt")); err != nil || string(contents) != "guided" {
 		t.Fatalf("guided write missing: %s, %v", contents, err)
 	}
-	if res := a.executeTool(ctx, cfg, "s", "subagent", []byte(send)); res.OK {
+	if res := a.executeTool(ctx, cfg, "s", "subagent", []byte(sent)); res.OK {
 		t.Fatal("retired child accepted an instruction")
 	}
 }
@@ -228,7 +234,7 @@ func TestSubagentFailedTurnRetainsWritesAndUnconfirmedInstruction(t *testing.T) 
 	a := newIsolatedChatTestApp(t)
 	h := newSubagentReportHarness(t,
 		sseChatChunk("one change")+subagentToolCallReply("create", `{"path":"kept.txt","content":"made"}`),
-		subagentTextReply("NEED_INPUT: proceed?"),
+		subagentToolCallReply("ask", delegateTestAskRequest("q1", "Proceed?", "yes", "Continue", "no", "Stop")),
 		sseChatChunk("invalid")+sseChatFinishChunk("content_filter")+sseDone)
 	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
 	g := newDelegateGroup()
@@ -243,23 +249,23 @@ func TestSubagentFailedTurnRetainsWritesAndUnconfirmedInstruction(t *testing.T) 
 	if len(question) != 1 || !isTranscriptContext(delegateUpdateMessage(question)) {
 		t.Fatal("blocker counted as a user prompt")
 	}
-	if _, err := a.controlDelegate("s", AgentDelegateRequest{Action: "send", ID: r.AgentID, Task: "verify"}); err != nil {
+	if _, err := a.controlDelegate("s", AgentDelegateRequest{Action: "send", ID: r.AgentID, Task: delegateTestAnswer(question[0].askID, "verify")}); err != nil {
 		t.Fatal(err)
 	}
 	awaitChildTest(t, g.wake)
 	g.workers.Wait()
 	got := a.GetSubagents()[0]
-	if got.Status != "failed" || got.Summary != "one change" || len(got.FilesEdited) != 1 || got.FilesEdited[0] != "kept.txt" || got.Error == "" {
+	if got.Status != "failed" || got.Summary != "one change" || got.Error == "" {
 		t.Fatalf("lost partial work: %+v", got)
 	}
-	if len(got.Exchange) != 4 || got.Exchange[2].Kind != "instruction" || got.Exchange[2].Received {
+	if len(got.Exchange) != 4 || got.Exchange[2].Kind != "answer" || got.Exchange[2].Received {
 		t.Fatalf("rejected turn acknowledged a message: %+v", got.Exchange)
 	}
 }
 
 func TestSubagentCancelWhileQueuedAndWaiting(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
-	h := newSubagentReportHarness(t, subagentTextReply("NEED_INPUT: file?"))
+	h := newSubagentReportHarness(t, subagentToolCallReply("ask", delegateTestAskRequest("q1", "file?", "one", "first", "two", "second")))
 	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
 	g := newDelegateGroup()
 	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), delegateGroupKey{}, g))
@@ -331,10 +337,10 @@ func TestSubagentWaitBatchesReportsAndWakesForInput(t *testing.T) {
 			a.subRunsMu.Unlock()
 		}
 	}}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g) || waits != 1 || len(a.drainPendingInputs("r")) != 1 {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) || waits != 1 || len(a.drainPendingInputs("r")) != 1 {
 		t.Fatal("a partial report ended the wait, or injected input was lost")
 	}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g) || waits != 2 {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) || waits != 2 {
 		t.Fatal("did not wait for the remaining required child")
 	}
 	if got := a.takeDelegateUpdates(g); len(got) != 2 || got[0].text != "first result" || got[1].text != "second result" {
@@ -346,6 +352,7 @@ func TestSubagentWaitWakesForRequiredQuestion(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	g := newDelegateGroup()
 	question := &SubagentRun{ID: "question", Status: "waiting", control: &delegateControl{group: g}}
+	question.control.ask = &pendingDelegateAsk{id: "question.1", ctx: t.Context()}
 	question.notifyParent("question", "which file?")
 	running := &SubagentRun{ID: "runner", Status: "running", control: &delegateControl{group: g}}
 	a.subRuns[question.ID], a.subRuns[running.ID] = question, running
@@ -354,7 +361,7 @@ func TestSubagentWaitWakesForRequiredQuestion(t *testing.T) {
 			t.Fatal("parked despite an unanswered question from a required child")
 		}
 	}}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g) {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) {
 		t.Fatal("question did not request a parent turn")
 	}
 }
@@ -364,11 +371,11 @@ func TestSubagentWaitOnlyHoldsAnsweredBlocker(t *testing.T) {
 	g := newDelegateGroup()
 	r := &SubagentRun{ID: "worker", Status: "waiting", control: &delegateControl{group: g}}
 	a.subRuns[r.ID] = r
-	if a.awaitDelegateUpdate(t.Context(), "r", g) {
+	if a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) {
 		t.Fatal("previously delivered question without guidance held the parent open")
 	}
 
-	r.control.inbox = []DelegateMessage{{Kind: "instruction", Text: "use the current file"}}
+	r.control.ask = &pendingDelegateAsk{done: true}
 	announced := false
 	a.events = nativeEventSink{send: func(name string, _ any) {
 		if name != "run:waiting_children" {
@@ -381,7 +388,7 @@ func TestSubagentWaitOnlyHoldsAnsweredBlocker(t *testing.T) {
 		r.control = nil
 		a.subRunsMu.Unlock()
 	}}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g) || !announced {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) || !announced {
 		t.Fatal("a required child with queued guidance did not hold the parent open")
 	}
 }

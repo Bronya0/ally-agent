@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"ally-dev/desktop/uikit"
@@ -49,7 +48,6 @@ func (p *agentPanel) publish(row map[string]any) {
 	// Only the display projection survives transcript compaction. These
 	// slices are replaced as a unit on each event, never changed in place.
 	copy := maps.Clone(row)
-	copy["_edits"] = agentPaths(row, "filesEdited")
 	delete(copy, "toolCalls")
 	active := agentActive(str(copy, "status"))
 	created := int64(num(copy, "startTime"))
@@ -110,16 +108,6 @@ func (p *agentPanel) updateActivity(wasActive, active bool) {
 			p.open.Set(false)
 		}
 	}
-}
-
-func agentPaths(row map[string]any, field string) string {
-	var paths []string
-	for _, raw := range list(row, field) {
-		if path, ok := raw.(string); ok {
-			paths = append(paths, path)
-		}
-	}
-	return strings.Join(paths, "\n")
 }
 
 // detachedRows returns oldest first (storage and restore order). Retain only
@@ -518,12 +506,11 @@ func (a *desktop) agentDetail(m map[string]any, tab int) {
 		if status != "success" {
 			title, tone = locales.Text("部分成果"), s.Palette.Warning
 		}
-		report, err, edits := str(m, "summary"), agentError(m), str(m, "_edits")
-		if report == "" && err == "" && edits == "" {
+		report, err := str(m, "summary"), agentError(m)
+		if report == "" && err == "" {
 			fieldNote(label, ink)
 		}
 		agentDetailSection(title, report, tone, s.Palette.Background)
 		section(locales.Text("错误"), err)
-		section(locales.Text("已改动文件"), edits)
 	}
 }

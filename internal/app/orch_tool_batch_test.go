@@ -406,10 +406,5 @@ func TestBatchUsesDeclaredMutationPaths(t *testing.T) {
 	if len(conflicts) != 1 || toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
 		t.Errorf("only the declared path must conflict: %v", conflicts)
 	}
-	var reads, edits []string
-	trackFileFromToolResult(first.Function.Name, first.Function.Arguments, &toolResult{OK: true},
-		&reads, &edits, map[string]bool{}, map[string]bool{})
-	if !reflect.DeepEqual(edits, []string{"actual.txt"}) {
-		t.Errorf("subagent report uses undeclared path: %v", edits)
-	}
+
 }

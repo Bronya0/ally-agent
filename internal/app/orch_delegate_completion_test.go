@@ -23,7 +23,7 @@ func TestSubagentWaitingChildCanBeReleasedAfterItsQuestion(t *testing.T) {
 			}
 		}
 	}}
-	worker := newSubagentReportHarness(t, subagentTextReply("NEED_INPUT: optional details?"))
+	worker := newSubagentReportHarness(t, subagentToolCallReply("ask", delegateTestAskRequest("q1", "Optional details?", "yes", "Continue", "no", "Stop")))
 	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req subagentReportRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -35,7 +35,7 @@ func TestSubagentWaitingChildCanBeReleasedAfterItsQuestion(t *testing.T) {
 			fmt.Fprint(w, subagentToolCallReply("subagent", `{"task":"remaining research","role":"optional","maxSteps":3}`))
 			return
 		}
-		if requestHasMessage(req, "user", "optional details?") {
+		if requestHasMessage(req, "user", "Optional details?") {
 			fmt.Fprint(w, subagentTextReply("The requested work is done; no additional input is needed."))
 			return
 		}
@@ -67,18 +67,23 @@ func TestSubagentWaitingChildCanBeReleasedAfterItsQuestion(t *testing.T) {
 	}
 }
 
-func TestSubagentWaitActionRemoved(t *testing.T) {
+func TestSubagentRetiredActionsRejected(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	a.subRuns["child"] = &SubagentRun{ID: "child", SessionID: "s", Status: "completed"}
 	if got, err := a.controlDelegate("s", AgentDelegateRequest{Action: "status", ID: "child"}); err != nil || got.Status != "completed" {
 		t.Fatalf("status must remain available: %+v, %v", got, err)
 	}
+	if _, err := a.controlDelegate("s", AgentDelegateRequest{Action: "result", ID: "child"}); err == nil {
+		t.Fatal("retired result action was accepted")
+	}
 	if _, err := a.controlDelegate("s", AgentDelegateRequest{Action: "wait", ID: "child"}); err == nil {
 		t.Fatal("retired wait action was accepted")
 	}
-	req := []byte("{\"action\":\"wait\",\"id\":\"child\"}")
-	if got := a.executeTool(t.Context(), ConfigState{}, "s", "subagent", req); got.OK || got.ErrorCode != "E_BAD_ARGS" {
-		t.Fatalf("tool still accepts wait: %+v", got)
+	for _, action := range []string{"wait", "result"} {
+		req := []byte(`{"action":"` + action + `","id":"child"}`)
+		if got := a.executeTool(t.Context(), ConfigState{}, "s", "subagent", req); got.OK || got.ErrorCode != "E_BAD_ARGS" {
+			t.Fatalf("tool still accepts %s: %+v", action, got)
+		}
 	}
 }
 

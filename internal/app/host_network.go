@@ -220,11 +220,16 @@ func (s *networkEventSink) Emit(name string, payload any) {
 			RunID      string `json:"runId,omitempty"`
 			ToolCallID string `json:"toolCallId,omitempty"`
 			AskID      string `json:"askId,omitempty"`
+			ChildID    string `json:"id,omitempty"`
+			Status     string `json:"status,omitempty"`
 			Truncated  bool   `json:"truncated"`
 			Size       int    `json:"size"`
 		}
 		_ = json.Unmarshal(raw, &identity)
-		for _, id := range []*string{&identity.SessionID, &identity.RunID, &identity.ToolCallID, &identity.AskID} {
+		if name != "sub:done" && name != "sub:error" {
+			identity.ChildID, identity.Status = "", ""
+		}
+		for _, id := range []*string{&identity.SessionID, &identity.RunID, &identity.ToolCallID, &identity.AskID, &identity.ChildID, &identity.Status} {
 			if len(*id) > 1024 {
 				*id = "" // An oversized identifier must not defeat the payload bound.
 			}

@@ -1471,24 +1471,23 @@ type AgentDelegateRequest struct {
 }
 
 type AgentDelegateResult struct {
-	Action            string   `json:"action,omitempty"`
-	AgentID           string   `json:"agentId"`
-	Role              string   `json:"role"`
-	Status            string   `json:"status"`
-	StopReason        string   `json:"stopReason,omitempty"`
-	Steps             int      `json:"steps"`
-	MaxSteps          int      `json:"maxSteps,omitempty"`
-	InputTokens       int      `json:"inputTokens"`
-	OutputTokens      int      `json:"outputTokens"`
-	ContextTokens     int      `json:"contextTokens,omitempty"`
-	ContextWindow     int      `json:"contextWindow,omitempty"`
-	LatestToolName    string   `json:"latestToolName,omitempty"`
-	LatestToolPurpose string   `json:"latestToolPurpose,omitempty"`
-	DurationMS        int64    `json:"durationMs"`
-	Summary           string   `json:"summary"`
-	FilesRead         []string `json:"filesRead,omitempty"`
-	FilesEdited       []string `json:"filesEdited,omitempty"`
-	Error             string   `json:"error,omitempty"`
+	statusDetails     string // model-facing status only
+	Action            string `json:"action,omitempty"`
+	AgentID           string `json:"agentId"`
+	Role              string `json:"role"`
+	Status            string `json:"status"`
+	StopReason        string `json:"stopReason,omitempty"`
+	Steps             int    `json:"steps"`
+	MaxSteps          int    `json:"maxSteps,omitempty"`
+	InputTokens       int    `json:"inputTokens"`
+	OutputTokens      int    `json:"outputTokens"`
+	ContextTokens     int    `json:"contextTokens,omitempty"`
+	ContextWindow     int    `json:"contextWindow,omitempty"`
+	LatestToolName    string `json:"latestToolName,omitempty"`
+	LatestToolPurpose string `json:"latestToolPurpose,omitempty"`
+	DurationMS        int64  `json:"durationMs"`
+	Summary           string `json:"summary"`
+	Error             string `json:"error,omitempty"`
 }
 
 // SubagentRun tracks a running/complete sub-agent instance.
@@ -1507,32 +1506,25 @@ type SubagentRun struct {
 	Exchange         []DelegateMessage `json:"exchange,omitempty"`
 	exchangeRevision int
 
-	ID                                       string                    `json:"id"`
-	Name                                     string                    `json:"name,omitempty"`
-	SessionID                                string                    `json:"sessionId,omitempty"`
-	Description                              string                    `json:"description"`
-	Profile                                  string                    `json:"profile"`
-	Model                                    string                    `json:"model,omitempty"`
-	ProviderName                             string                    `json:"providerName,omitempty"`
-	ReasoningEffort                          string                    `json:"reasoningEffort,omitempty"`
-	IndependentModel                         bool                      `json:"independentModel,omitempty"`
-	Role                                     string                    `json:"role,omitempty"`
-	Status                                   string                    `json:"status"`
-	StopReason                               string                    `json:"stopReason,omitempty"`
-	Steps                                    int                       `json:"steps"`
-	Summary                                  string                    `json:"summary,omitempty"`
-	FilesRead                                []string                  `json:"filesRead,omitempty"`
-	FilesEdited                              []string                  `json:"filesEdited,omitempty"`
-	Error                                    string                    `json:"error,omitempty"`
-	ToolCalls                                []SubToolEvent            `json:"toolCalls,omitempty"`
-	BlackboardSent                           int                       `json:"blackboardSent,omitempty"`
-	BlackboardReceived                       int                       `json:"blackboardReceived,omitempty"`
-	BlackboardEvents                         []SubagentBlackboardEvent `json:"blackboardEvents,omitempty"`
-	blackboardSentSeq, blackboardReceivedSeq int64
-	StartTime                                int64 `json:"startTime"`
-	InputTokens                              int   `json:"inputTokens,omitempty"`
-	OutputTokens                             int   `json:"outputTokens,omitempty"`
-	TotalTokens                              int   `json:"totalTokens,omitempty"`
+	ID               string         `json:"id"`
+	SessionID        string         `json:"sessionId,omitempty"`
+	Description      string         `json:"description"`
+	Profile          string         `json:"profile"`
+	Model            string         `json:"model,omitempty"`
+	ProviderName     string         `json:"providerName,omitempty"`
+	ReasoningEffort  string         `json:"reasoningEffort,omitempty"`
+	IndependentModel bool           `json:"independentModel,omitempty"`
+	Role             string         `json:"role,omitempty"`
+	Status           string         `json:"status"`
+	StopReason       string         `json:"stopReason,omitempty"`
+	Steps            int            `json:"steps"`
+	Summary          string         `json:"summary,omitempty"`
+	Error            string         `json:"error,omitempty"`
+	ToolCalls        []SubToolEvent `json:"toolCalls,omitempty"`
+	StartTime        int64          `json:"startTime"`
+	InputTokens      int            `json:"inputTokens,omitempty"`
+	OutputTokens     int            `json:"outputTokens,omitempty"`
+	TotalTokens      int            `json:"totalTokens,omitempty"`
 	// CacheHitTokens/CacheMissTokens accumulate the provider-reported prompt-cache
 	// split across the run's steps, so the inline card can show the same hit rate
 	// the parent run's stats line shows. CacheWriteTokens stays out: it is already
@@ -1544,23 +1536,6 @@ type SubagentRun struct {
 	ContextTokens int `json:"contextTokens,omitempty"`
 }
 
-const MaxSubagentBlackboardEvents = 32
-
-// SubagentBlackboardEvent is a bounded display preview, not model context.
-// Received means a successful model turn consumed the delivery; sent only means
-// publication succeeded, even if the destination is queued or never starts.
-type SubagentBlackboardEvent struct {
-	Direction string `json:"direction"`
-	Seq       int64  `json:"seq"`
-	From      string `json:"from"`
-	To        string `json:"to"`
-	Type      string `json:"type"`
-	ReplyTo   int64  `json:"replyTo,omitempty"`
-	Body      string `json:"body"`
-	At        int64  `json:"at"`
-	Truncated bool   `json:"truncated,omitempty"`
-}
-
 // SubToolEvent records a single tool invocation inside a sub-agent.
 type SubToolEvent struct {
 	ToolCallID string `json:"toolCallId"`
@@ -1569,6 +1544,11 @@ type SubToolEvent struct {
 	Status     string `json:"status"` // running, success, error
 	Summary    string `json:"summary,omitempty"`
 	DurationMS int64  `json:"durationMs,omitempty"`
+
+	// Model-facing progress metadata, not part of the desktop/HTTP JSON.
+	turn    int
+	purpose string
+	prose   string
 }
 
 func (a *App) ensureInitialized() error {
@@ -2308,7 +2288,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	_, sessionStarted := a.sessionContextSettings[req.SessionID]
 	a.mu.Unlock()
 	cfg = a.contextSettingsForSession(req.SessionID, cfg, true)
-	ctx, closeBlackboard := newRunBlackboard(ctx)
 	ctx, stopDelegates := context.WithCancel(ctx)
 	group := newDelegateGroup()
 	if req.apiRun == nil {
@@ -2360,7 +2339,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		}
 		stopDelegates()
 		group.workers.Wait()
-		closeBlackboard()
 		a.mu.Lock()
 		delete(a.delegateWakes, runID)
 		a.mu.Unlock()
@@ -2563,7 +2541,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			requestTrigger = "plan_check"
 		}
 
-		delegateNoticeCount := len(updates)
 		var modelResp *modelStreamResult
 		var toolProgress *toolCallProgressTracker
 		toolBatchID := fmt.Sprintf("%d", step)
@@ -2630,14 +2607,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 			// Delimit retries from earlier completed model steps. The
 			// transcript can now discard exactly this attempt's live rows.
-			attempt := map[string]any{"runId": runID, "sessionId": sessionID}
-			if delegateNoticeCount > 0 {
-				// Explain the next parent response once, before its first streamed
-				// event. Retries carry the same updates, not a new UI notice.
-				attempt["delegateUpdateCount"] = delegateNoticeCount
-				delegateNoticeCount = 0
-			}
-			a.emit("run:attempt", attempt)
+			a.emit("run:attempt", map[string]any{"runId": runID, "sessionId": sessionID})
 			onModelEvent := func(event modelStreamEvent) {
 				if event.ContentDelta != "" {
 					partialReply = append(partialReply, event.ContentDelta)
@@ -2821,6 +2791,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		if len(updates) > 0 {
 			messages = append(messages, updateMessage)
 			a.confirmDelegateUpdates(updates)
+			a.emit("run:delegate_received", map[string]any{
+				"runId": runID, "sessionId": sessionID, "delegateUpdateCount": len(updates),
+			})
 		}
 		if len(toolCalls) == 0 {
 			if content != "" {
@@ -2852,7 +2825,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				}
 			}
 			// finishRun saves this history, then emits run:done.
-			if a.awaitDelegateUpdate(ctx, runID, group) || !a.closeRunInputIfEmpty(runID) {
+			if a.awaitDelegateUpdate(ctx, runID, group, startTime) || !a.closeRunInputIfEmpty(runID) {
 				continue
 			}
 			completeRun(content)
@@ -2893,7 +2866,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// effect in the next run.
 		toolCfg := a.cfgWithLiveExtraRoots(sessionID, cfg)
 		toolConflicts := detectToolBatchConflicts(toolCfg, toolCalls)
-		blackboardNames, toolConflicts := a.reserveBlackboardDelegates(ctx, toolCfg, toolCalls, toolConflicts)
 
 		// emitOutcome pushes a single tool's result/error to the frontend as
 		// soon as that tool finishes, instead of waiting for the whole batch.
@@ -2919,11 +2891,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				runID: runID, sessionID: sessionID, toolBatchID: toolBatchID,
 				toolCallIndex: idx, toolCallID: c.ID, toolName: c.Function.Name, toolArgs: c.Function.Arguments,
 			})
-			toolCtx = withBlackboardReservation(toolCtx, blackboardNames[idx])
 			return a.executeTool(toolCtx, toolCfg, sessionID, c.Function.Name, []byte(c.Function.Arguments))
 		}
 		publishCall := func(idx int, c openai.ToolCall, r toolResult, duration int64) {
-			releaseBlackboardReservation(ctx, blackboardNames[idx])
 			rj, _ := json.Marshal(r)
 			fullJSON := string(rj)
 			o := toolOutcome{index: idx, callID: c.ID, name: c.Function.Name, result: r, json: fullJSON, modelJSON: compactToolResultForModel(c.Function.Name, r, fullJSON), duration: duration}
@@ -3058,7 +3028,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				continue
 			}
 			// finishRun saves this history, then emits run:done.
-			if a.awaitDelegateUpdate(ctx, runID, group) || !a.closeRunInputIfEmpty(runID) {
+			if a.awaitDelegateUpdate(ctx, runID, group, startTime) || !a.closeRunInputIfEmpty(runID) {
 				continue
 			}
 			completeRun(content)

@@ -43,7 +43,7 @@ func TestSubagentShortIDsAppearInReceiptAndKeepOwnership(t *testing.T) {
 	a.subRuns[legacy] = &SubagentRun{ID: legacy, SessionID: session, Status: "completed"}
 	a.subRunsMu.Unlock()
 	for _, id := range append(ids, legacy) {
-		if result, err := a.controlDelegate(session, AgentDelegateRequest{Action: "result", ID: id}); err != nil || result.AgentID != id || result.Status != "completed" {
+		if result, err := a.controlDelegate(session, AgentDelegateRequest{Action: "status", ID: id}); err != nil || result.AgentID != id || result.Status != "completed" {
 			t.Fatalf("owning session could not resolve %s: %+v %v", id, result, err)
 		}
 		if _, err := a.controlDelegate("other-session", AgentDelegateRequest{Action: "status", ID: id}); err == nil {

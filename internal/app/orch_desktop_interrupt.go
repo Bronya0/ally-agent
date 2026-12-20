@@ -89,7 +89,7 @@ func (a *App) waitAfterDesktopParentInterrupt(ctx context.Context, runID, sessio
 	}
 }
 
-// A child inherits tool/Blackboard/usage values but never the main phase's
+// A child inherits tool and usage values but never the main phase's
 // cancellation. WithCancel attaches to the outer run's own cancellation key.
 type delegateWorkerContext struct {
 	context.Context

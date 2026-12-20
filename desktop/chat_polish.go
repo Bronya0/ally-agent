@@ -334,6 +334,6 @@ func restoreRoundStats(t *conversation) {
 		if ms := int64(num(msg, "roundDoneAt")); completed == "" && ms > 0 {
 			completed = time.UnixMilli(ms).Format(time.RFC3339)
 		}
-		st.Round[i] = &roundStat{CompletedAt: completed, LegacyTime: str(msg, "completedAtText"), DurationMS: int64(num(raw, "durationMs")), ModelDurationMS: int64(num(raw, "modelDurationMs")), InputTokens: int(num(raw, "inputTokens")), OutputTokens: int(num(raw, "outputTokens")), CacheHit: int(num(raw, "cacheHit")), CacheMiss: int(num(raw, "cacheMiss")), Done: true}
+		st.Round[i] = &roundStat{CompletedAt: completed, LegacyTime: str(msg, "completedAtText"), DurationMS: int64(num(raw, "durationMs")), ModelDurationMS: int64(num(raw, "modelDurationMs")), InputTokens: int(num(raw, "inputTokens")), OutputTokens: int(num(raw, "outputTokens")), CacheHit: int(num(raw, "cacheHit")), CacheMiss: int(num(raw, "cacheMiss")), Done: true, AtReply: boolOf(raw, "atReply")}
 	}
 }

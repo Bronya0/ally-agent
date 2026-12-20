@@ -531,10 +531,10 @@ func chatToolsUncached() []openai.Tool {
 			},
 			"required": []string{"trims"},
 		}),
-		functionTool("subagent", fmt.Sprintf("Spawn (default) asynchronously with task and role; optional maxSteps defaults to %d. Child sees no chat history. Child inherits enabled tools allowed by its settings. Use task to define disjoint responsibilities; write preconditions and workspace permissions still apply. Use only the id returned by spawn for send, status, result, and cancel. In user-facing replies refer to children by role or task, not internal IDs. Do not call wait or poll for subagents. Continue independent work, or finish your reply if none remains; Ally resumes you when a child update is ready to deliver. Resolve questions from context when possible; use ask only for missing user decisions, then send the relevant answer to the originating child. Cancel work you no longer need.", DefaultDelegateStepBudget), map[string]any{
+		functionTool("subagent", fmt.Sprintf("Spawn (default) asynchronously with task and role; optional maxSteps defaults to %d. Child sees no chat history. Child inherits enabled tools allowed by its settings. Use task to define disjoint responsibilities; write preconditions and workspace permissions still apply. Use only the id returned by spawn for send, status, and cancel. In user-facing replies refer to children by role or task, not internal IDs. Do not call wait or poll for subagents. Continue independent work, or finish your reply if none remains; Ally resumes you when a child update is ready to deliver. Resolve questions from context when possible; use ask only for missing user decisions, then send the relevant answer to the originating child. Cancel work you no longer need.", DefaultDelegateStepBudget), map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"action":   map[string]any{"type": "string", "enum": []string{"spawn", "status", "send", "result", "cancel"}},
+				"action":   map[string]any{"type": "string", "enum": []string{"spawn", "status", "send", "cancel"}},
 				"id":       map[string]any{"type": "string"},
 				"task":     map[string]any{"type": "string", "minLength": 1},
 				"role":     map[string]any{"type": "string", "minLength": 1, "maxLength": 80},

@@ -256,3 +256,46 @@ func TestToolFragmentChangesWithoutRemountingRows(t *testing.T) {
 		t.Fatalf("remounted tool did not use current result: %q", tt.Texts())
 	}
 }
+
+func TestFollowLatestIncludesReplyQueuedBeforeLayout(t *testing.T) {
+	feed := newTestTimeline()
+	feed.SetRows(integers(80))
+	replyHeight := ui.NewSignal(float32(180))
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			feed.Mount(func(i int, _ ui.ListRow) {
+				switch i {
+				case 80:
+					ui.Text("Follow-up").Style(s.Height(32))
+				case 81:
+					ui.Text("Subagent update").Style(s.Height(32))
+				case 82:
+					ui.Box().Style(s.Height(replyHeight))
+				default:
+					ui.Text(fmt.Sprint(i)).Style(s.Height(32))
+				}
+			}).Style(s.Grow(1), s.Width(s.Fill))
+			ui.Button("Send").OnClick(func() {
+				feed.SetRows(integers(81))
+				feed.FollowLatest()
+				// The delivery notice and first reply chunk are published
+				// before the native list lays out the sent message.
+				feed.SetRows(integers(82))
+				feed.SetRows(integers(83))
+			})
+		})
+	}, 340, 210)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	if !feed.View().AtEnd() {
+		t.Fatal("send stopped at the prompt and left the queued reply below the viewport")
+	}
+	replyHeight.Set(300)
+	tt.Frame()
+	if !feed.View().AtEnd() {
+		t.Fatal("stream growth lost the end after sending")
+	}
+}

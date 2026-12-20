@@ -100,8 +100,8 @@ func TestSubagentPanelKeepsChatAndRoutesReceipts(t *testing.T) {
 	}
 	click(panel)
 	click(locales.Text("结果"))
-	if !tt.HasText("B report") || !tt.HasText("changed.txt") || tt.HasText("guide B") || !tt.HasText("Cancel") || chat.Draft != "draft more" {
-		t.Fatalf("lost result, edits or cancellation, or mixed message content: %v", tt.Texts())
+	if !tt.HasText("B report") || tt.HasText("changed.txt") || tt.HasText("guide B") || !tt.HasText("Cancel") || chat.Draft != "draft more" {
+		t.Fatalf("lost result or cancellation, or displayed legacy file data: %v", tt.Texts())
 	}
 	event("exchange", "B", map[string]any{"revision": 4, "exchange": []any{map[string]any{"kind": "report", "text": "result received", "received": true}}})
 	if !projected.open.Peek() {
@@ -164,10 +164,13 @@ func TestSubagentPanelRestoresReportDetachedByCompaction(t *testing.T) {
 		}
 		tt.Advance(time.Second)
 	}
-	for _, want := range []string{"Full detached report", "changed.txt", "12.5k/64.0k", "4/10 步", "2s", describeTool("read").label + " · confirm saved output"} {
+	for _, want := range []string{"Full detached report", "12.5k/64.0k", "4/10 步", "2s", describeTool("read").label + " · confirm saved output"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q after reopen: %v", want, tt.Texts())
 		}
+	}
+	if tt.HasText("changed.txt") {
+		t.Fatal("legacy file data should not be shown after reopening")
 	}
 	exchange := list(panel.item("A").data.peek(), "exchange")
 	if len(exchange) != 1 || str(exchange[0].(map[string]any), "text") != "Short detached receipt" || tt.HasText("Short detached receipt") {
@@ -248,10 +251,9 @@ func TestSubagentPanelOneLineLiveToolMetrics(t *testing.T) {
 	purpose := "Compare " + strings.Repeat("the visible preview against the requested layout. ", 6)
 	event("tool:start", map[string]any{
 		"toolCallId": "actual", "name": "command", "purpose": purpose,
-		"blackboardSent": 0, "blackboardReceived": 0,
 	})
 	if !tt.HasText("Review") || tt.HasText("agent-1") || tt.HasText("Review · command") || str(chat.uiState().agents.item("A").data.peek(), "subagentName") != "agent-1" {
-		t.Fatalf("tool start replaced blackboard identity: %v", tt.Texts())
+		t.Fatalf("tool start replaced agent identity: %v", tt.Texts())
 	}
 	event("metrics", map[string]any{
 		"contextTokens": 12000, "steps": 3, "inputTokens": 98765, "outputTokens": 87654,

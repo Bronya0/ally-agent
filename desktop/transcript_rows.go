@@ -132,6 +132,10 @@ func (r *transcriptRows) roundStatsIndex(index int) int {
 		end = r.users[next]
 	}
 	for i := end - 1; i >= index; i-- {
+		m := r.t.Messages[i]
+		if str(m, "role") == "notice" && str(m, "tone") == "subagent" {
+			continue
+		}
 		if r.kindAt(i) != rowSkipped {
 			return i
 		}

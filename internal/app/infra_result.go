@@ -304,6 +304,24 @@ func planModelWindow(total, current int) (start, end int) {
 }
 
 func renderSubagentResultForModel(r AgentDelegateResult) string {
+	if r.Action == "status" {
+		header := fmt.Sprintf("// subagent | id=%q | role=%q | status=%s", r.AgentID, r.Role, r.Status)
+		if r.StopReason != "" {
+			header += " | stop-reason=" + strconv.Quote(r.StopReason)
+		}
+		header += fmt.Sprintf(" | steps=%d", r.Steps)
+		if r.MaxSteps > 0 {
+			header += fmt.Sprintf("/%d", r.MaxSteps)
+		}
+		window := "unknown"
+		if r.ContextWindow > 0 {
+			window = runStatusTokenCount(r.ContextWindow)
+		}
+		header += fmt.Sprintf(" | elapsed=%s | context=%s/%s | input=%s | output=%s",
+			runStatusDuration(r.DurationMS), runStatusTokenCount(r.ContextTokens), window,
+			runStatusTokenCount(r.InputTokens), runStatusTokenCount(r.OutputTokens))
+		return modelResultBody(header, r.statusDetails)
+	}
 	if r.Status == "queued" && r.Action == "" {
 		return "// subagent | id=" + r.AgentID + " | queued"
 	}
@@ -315,12 +333,6 @@ func renderSubagentResultForModel(r AgentDelegateResult) string {
 	body := r.Summary
 	if r.Error != "" {
 		body += "\nError: " + r.Error
-	}
-	for _, v := range r.FilesRead {
-		body += "\nread: " + v
-	}
-	for _, v := range r.FilesEdited {
-		body += "\nedited: " + v
 	}
 	if r.MaxSteps > 0 {
 		header += " | " + subagentStatsLine(r)

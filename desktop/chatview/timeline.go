@@ -8,7 +8,6 @@ package chatview
 import (
 	"slices"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -74,10 +73,10 @@ func (t *Timeline[T, K]) View() *ui.ListElement[T, K] { return t.view }
 
 func (t *Timeline[T, K]) FollowLatest() {
 	t.following = true
-	if last := len(t.rows.Peek()) - 1; t.view != nil && last >= 0 {
-		// An append and this jump can share an event. ScrollToEnd would
-		// capture the list's old count before its rows binding settles.
-		t.view.ScrollTo(last, style.End)
+	if t.view != nil {
+		// Let layout resolve the end after all pending row updates.
+		// A row index captured here can become an interior row by layout.
+		t.view.FollowEnd()
 	}
 }
 

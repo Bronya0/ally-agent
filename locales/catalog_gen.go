@@ -7056,30 +7056,6 @@ func (msgs Messages) UiA8dffc38ca3c() string {
 	return Catalog.Format(msgs.locale, "ui_a8dffc38ca3c", nil)
 }
 
-// Ui6d46656998bf says "Subagent Blackboard "
-// in the language the app shows.
-func Ui6d46656998bf() string {
-	return Catalog.Say("ui_6d46656998bf", nil)
-}
-
-// Ui6d46656998bf says "Subagent Blackboard "
-// in the language of msgs.
-func (msgs Messages) Ui6d46656998bf() string {
-	return Catalog.Format(msgs.locale, "ui_6d46656998bf", nil)
-}
-
-// UiAcbc99c6e589 says "Subagent Blackboard Record "
-// in the language the app shows.
-func UiAcbc99c6e589() string {
-	return Catalog.Say("ui_acbc99c6e589", nil)
-}
-
-// UiAcbc99c6e589 says "Subagent Blackboard Record "
-// in the language of msgs.
-func (msgs Messages) UiAcbc99c6e589() string {
-	return Catalog.Format(msgs.locale, "ui_acbc99c6e589", nil)
-}
-
 // Ui0ab204deaedd says "Number of subdirectories"
 // in the language the app shows.
 func Ui0ab204deaedd() string {
@@ -18994,18 +18970,6 @@ func Ui59650f41f74b() string {
 // in the language of msgs.
 func (msgs Messages) Ui59650f41f74b() string {
 	return Catalog.Format(msgs.locale, "ui_59650f41f74b", nil)
-}
-
-// Ui4456d15772be says "Blackboard · Receive %[1]d / Send %[2]d"
-// in the language the app shows.
-func Ui4456d15772be() string {
-	return Catalog.Say("ui_4456d15772be", nil)
-}
-
-// Ui4456d15772be says "Blackboard · Receive %[1]d / Send %[2]d"
-// in the language of msgs.
-func (msgs Messages) Ui4456d15772be() string {
-	return Catalog.Format(msgs.locale, "ui_4456d15772be", nil)
 }
 
 // Ui351bd130dacf says "Default is 80, long tasks can be set to 100; range 20–200. Float the input box to view the counting method, which w…"

@@ -252,6 +252,7 @@ type roundStat struct {
 	CacheHit        int
 	CacheMiss       int
 	Done            bool
+	AtReply         bool // Keep the footer here if the run resumes after waiting for children.
 }
 
 // retryInfo drives the retry banner above the composer.

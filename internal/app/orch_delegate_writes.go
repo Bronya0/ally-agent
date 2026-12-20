@@ -21,24 +21,13 @@ func (a *App) registerDelegate(ctx context.Context, r *SubagentRun) (context.Con
 	if g != nil && g.active >= 16 {
 		return ctx, errors.New("too many pending child tasks")
 	}
-	// Claim a peer identity only after admission succeeds. A rejected
-	// assignment must leave its batch reservation releasable.
-	ctx, name, identityErr := startBlackboardDelegate(ctx)
-	if identityErr != nil {
-		return ctx, codedToolError("E_BAD_ARGS", identityErr)
-	}
-	r.Name = name
-	if participant, ok := currentBlackboardParticipant(ctx); ok {
-		participant.subID = r.ID
-		ctx = context.WithValue(ctx, blackboardParticipantContextKey{}, participant)
-	}
 	if g != nil {
 		if g.workerLifetime != nil {
 			ctx = delegateWorkerContext{g.workerLifetime, context.WithoutCancel(ctx)}
 		}
 		child, cancel := context.WithCancel(ctx)
 		r.addMessage("assignment", "")
-		r.control = &delegateControl{group: g, cancel: cancel, resume: make(chan struct{}, 1)}
+		r.control = &delegateControl{group: g, cancel: cancel}
 		ctx = child
 		g.active++
 	}

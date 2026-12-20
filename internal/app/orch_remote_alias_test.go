@@ -102,18 +102,3 @@ func TestRemoteAliasResolvesOpaqueNicknameAndAuthorization(t *testing.T) {
 		t.Fatal("alias bypassed workspace authorization")
 	}
 }
-
-func TestRemoteAliasSubagentFileSummary(t *testing.T) {
-	for _, key := range []string{"alias"} {
-		var reads, edits []string
-		seenReads, seenEdits := map[string]bool{}, map[string]bool{}
-		args := `{"` + key + `":"dev","path":"/srv/a"}`
-		trackFileFromToolResult("remote_read", args, &toolResult{OK: true, Data: BatchReadResult{Files: []BatchReadResultItem{{Path: "/srv/a"}}}}, &reads, &edits, seenReads, seenEdits)
-		for _, name := range []string{"remote_edit", "remote_create_file"} {
-			trackFileFromToolResult(name, args, &toolResult{OK: true}, &reads, &edits, seenReads, seenEdits)
-		}
-		if !reflect.DeepEqual(reads, []string{"dev :: /srv/a"}) || !reflect.DeepEqual(edits, reads) {
-			t.Fatalf("%s: reads=%v edits=%v", key, reads, edits)
-		}
-	}
-}

@@ -95,7 +95,10 @@ func (t *conversation) placeRoundStats(st *chatUI) []int {
 		if stat == nil || !stat.Done {
 			continue
 		}
-		target := transcript.roundStatsIndex(index)
+		target := index
+		if !stat.AtReply {
+			target = transcript.roundStatsIndex(index)
+		}
 		if target < 0 {
 			continue
 		}

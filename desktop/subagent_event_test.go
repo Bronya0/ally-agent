@@ -2,39 +2,9 @@
 package desktop
 
 import (
-	backend "ally-dev/internal/app"
 	"strings"
 	"testing"
 )
-
-func TestSubagentTerminalSnapshotOnlyUpdatesItsOwnRun(t *testing.T) {
-	conv := &conversation{ID: "session"}
-	a := &desktop{tabs: []*conversation{conv}}
-	for _, id := range []string{"A", "B"} {
-		a.applySubagentEvent("sub:spawn", map[string]any{"sessionId": conv.ID, "id": id})
-	}
-	a.applySubagentEvent("sub:step", map[string]any{"sessionId": conv.ID, "id": "A", "step": 1})
-	if num(conv.Messages[0], "steps") != 1 {
-		t.Fatal("the running card lost its progress")
-	}
-	a.applySubagentEvent("sub:done", map[string]any{"sessionId": conv.ID, "id": "A", "steps": 2, "summary": "A"})
-	if num(conv.Messages[0], "steps") != 2 {
-		t.Fatal("the final report turn was not counted before the snapshot arrived")
-	}
-	// A's refresh captured B in flight, but reaches the UI after B's report.
-	runs := []*backend.SubagentRun{
-		{SessionID: conv.ID, ID: "A", Status: "completed", Steps: 2, Summary: "full A", BlackboardSent: 1},
-		{SessionID: conv.ID, ID: "B", Status: "running"},
-	}
-	a.applySubagentEvent("sub:done", map[string]any{"sessionId": conv.ID, "id": "B", "steps": 3, "summary": "full B"})
-	a.applySubagentSnapshot(conv, conv.ID, "A", runs)
-	if row := conv.Messages[0]; str(row, "summary") != "full A" || num(row, "blackboardSent") != 1 {
-		t.Fatalf("the requested report was not merged: %#v", row)
-	}
-	if row := conv.Messages[1]; str(row, "status") != "success" || str(row, "summary") != "full B" || num(row, "steps") != 3 {
-		t.Fatalf("a late sibling snapshot overwrote a finished run: %#v", row)
-	}
-}
 
 // A tool error inside a sub-agent is the sub-agent's own business: it sees the
 // failure, works around it and keeps going. Copying that message onto the run
@@ -58,13 +28,8 @@ func TestSubagentToolFailureDoesNotFailTheRun(t *testing.T) {
 	if got := str(row, "error"); got != "" {
 		t.Fatalf("tool error leaked onto the run row: %q", got)
 	}
-	tools, _ := row["toolCalls"].([]any)
-	if len(tools) != 1 {
-		t.Fatalf("tool entry missing: %#v", row["toolCalls"])
-	}
-	entry, _ := tools[0].(map[string]any)
-	if got := str(entry, "error"); got != "boom" {
-		t.Fatalf("the tool entry lost its own error: %q", got)
+	if _, exists := row["toolCalls"]; exists {
+		t.Fatal("desktop should not duplicate subagent tool records")
 	}
 	a.applySubagentEvent("sub:done", map[string]any{"id": "sub-1", "sessionId": "sess", "status": "completed", "summary": "done"})
 	if got := str(conv.Messages[0], "status"); got != "success" {

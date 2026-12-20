@@ -127,13 +127,17 @@ func trayTabStatus(tab *conversation) (string, string) {
 		if str(m, "role") != "assistant" {
 			continue
 		}
-		if str(m, "status") == "cancelled" {
+		outcome := str(m, "runOutcome")
+		if outcome == "cancelled" || str(m, "status") == "cancelled" {
 			return "close", locales.Text("已取消")
 		}
 		if m["error"] == true {
 			return "alert", locales.Text("失败")
 		}
-		if num(m, "roundDoneAt") > 0 {
+		// Older waiting-child snapshots stamped roundDoneAt on an interim
+		// reply too. Only a separate terminal outcome resolves that ambiguity.
+		stats, _ := m["roundStats"].(map[string]any)
+		if outcome == "done" || (num(m, "roundDoneAt") > 0 && !boolOf(stats, "atReply")) {
 			return "check", locales.Text("已完成")
 		}
 		break

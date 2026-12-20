@@ -409,6 +409,54 @@ func TestNetworkEventSinkTruncatesLargePayloadToValidJSON(t *testing.T) {
 	}
 }
 
+func TestNetworkEventSinkKeepsLargeSubagentTerminalIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		event, status string
+		err           error
+	}{
+		{"sub:done", "completed", nil},
+		{"sub:error", "failed", errors.New("worker failed")},
+	} {
+		t.Run(tc.event, func(t *testing.T) {
+			s, err := newNetworkEventSink("127.0.0.1:0", "", 8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := &App{events: s}
+			g := newDelegateGroup()
+			g.active = 1
+			r := &SubagentRun{ID: "a1", SessionID: "parent", control: &delegateControl{group: g}}
+			// The full report appears twice (summary and exchange) on the original event.
+			report := strings.Repeat("review detail ", 2600)
+			_, _ = a.finishDelegate(t.Context(), r, &AgentDelegateResult{Status: tc.status, Summary: report}, tc.err)
+
+			// Poll and SSE both consume the same serialized event ring.
+			res := httptest.NewRecorder()
+			s.handlePoll(res, httptest.NewRequest(http.MethodGet, "/poll?since=0", nil))
+			var body struct {
+				Events []networkEvent `json:"events"`
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || res.Code != http.StatusOK {
+				t.Fatalf("poll status=%d, error=%v", res.Code, err)
+			}
+			if len(body.Events) != 1 || body.Events[0].Name != tc.event {
+				t.Fatalf("unexpected event list: %+v", body.Events)
+			}
+			payload := body.Events[0].Payload
+			var got map[string]any
+			if err := json.Unmarshal(payload, &got); err != nil || len(payload) > maxNetworkPayloadBytes {
+				t.Fatalf("invalid or oversized event: length=%d, error=%v", len(payload), err)
+			}
+			if got["truncated"] != true || got["id"] != "a1" || got["sessionId"] != "parent" || got["status"] != tc.status {
+				t.Fatalf("terminal event lost its child identity: %v", got)
+			}
+			if got["summary"] != nil || got["exchange"] != nil || r.Summary != report {
+				t.Fatal("network truncation must omit large fields without losing the stored report")
+			}
+		})
+	}
+}
+
 // 空 ring 时连接，首个实时事件（seq 0）不能被去重逻辑误删。
 func TestNetworkEventSinkSSEFirstLiveEventNotDropped(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

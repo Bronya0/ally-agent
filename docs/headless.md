@@ -251,6 +251,12 @@ MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔�
 `details.outputFileIncomplete` 表示日志不完整。若错误预览使事件超过大小上限，
 事件可省略 `error` 并标记 `truncated: true`，仍保留可容纳的日志元数据。
 
+子代理结束事件 `sub:done` 或 `sub:error` 超过大小上限时，省略报告正文并标记
+`truncated: true`；`sessionId`、子代理 `id` 和 `status` 仍可用。如果
+`sub:exchange` 等其他子代理事件被截断，则可能不含子代理 `id`。需要完整报告或通信状态时，
+调用 `GET /api/v1/subagents`，在返回列表中按 `sessionId` 和 `id` 匹配记录。
+此接口只返回当前进程保留的结果。
+
 `run:stream` 的 `content` 是回答正文增量，`reasoning` 是供应商返回的思考文本增量，
 `reasoningLen` 是该批思考文本的 UTF-8 字节数。字段可能省略；客户端分别按事件顺序
 拼接增量。只有供应商实际提供可读思考内容时才有 `reasoning`，不保证每个模型都返回。
@@ -262,6 +268,11 @@ MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔�
 若最终取消或出错而不再重试，已收到的最后一段正文仍可从会话历史读取；
 任务状态仍为取消或错误，尚未形成完整调用的工具不会执行。
 若供应商已交付正式图片，Ally 不会因随后断流而自动重跑生成；仅有预览时仍按正常规则重试。
+
+子代理更新的转交通知从 `run:attempt` 移到了 `run:delegate_received`。
+旧客户端应改从新事件的 payload 读取 `sessionId`、`runId` 和 `delegateUpdateCount`。
+新事件只在主代理对这批更新返回有效模型响应后发出。请求发起或重试本身不代表收到。
+这条通知不表示子代理或整轮任务已经完成。
 
 SSE 消息示例：
 

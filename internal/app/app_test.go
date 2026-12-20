@@ -1444,8 +1444,6 @@ func TestGetSubagentsReturnsSnapshot(t *testing.T) {
 		ID:          "sub-1",
 		Description: "test",
 		Status:      "running",
-		FilesRead:   []string{"a.go"},
-		FilesEdited: []string{"b.go"},
 		ToolCalls: []SubToolEvent{{
 			ToolCallID: "tool-1",
 			Name:       "read_file",
@@ -1458,19 +1456,11 @@ func TestGetSubagentsReturnsSnapshot(t *testing.T) {
 		t.Fatalf("expected one sub-agent, got %d", len(got))
 	}
 	got[0].Status = "mutated"
-	got[0].FilesRead[0] = "mutated-read"
-	got[0].FilesEdited[0] = "mutated-edit"
 	got[0].ToolCalls[0].Status = "mutated-tool"
 
 	stored := app.subRuns["sub-1"]
 	if stored.Status != "running" {
 		t.Fatalf("expected stored status to remain running, got %q", stored.Status)
-	}
-	if stored.FilesRead[0] != "a.go" {
-		t.Fatalf("expected stored filesRead to remain unchanged, got %q", stored.FilesRead[0])
-	}
-	if stored.FilesEdited[0] != "b.go" {
-		t.Fatalf("expected stored filesEdited to remain unchanged, got %q", stored.FilesEdited[0])
 	}
 	if stored.ToolCalls[0].Status != "success" {
 		t.Fatalf("expected stored tool call status to remain success, got %q", stored.ToolCalls[0].Status)

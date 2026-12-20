@@ -65,31 +65,30 @@ func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigS
 	ctx = withModelRetryBudget(ctx, cfg)
 	for {
 		emitted := false
-		var partial strings.Builder
+		var partial []string
 		// The first valid response acknowledges these exact instructions.
 		// Keep them out of history until then so overflow cannot summarize them.
 		request := append(*messages, instructions...)
 		a.publishSubagentContext(run, c.tokens(request))
-		resp, err := a.streamSubagentModelResponse(ctx, cfg, cfg.Model, &request, tools, func(event modelStreamEvent) {
-			// Keep only bounded public text if the stream breaks. Reasoning
-			// and incomplete tool calls never become a partial report.
-			if event.ContentDelta != "" && partial.Len() < 2048 {
-				partial.WriteString(utf8Prefix(event.ContentDelta, 2048-partial.Len()))
+		resp, err := a.streamModelResponse(ctx, cfg, cfg.Model, request, tools, func(event modelStreamEvent) {
+			// Only public text becomes a partial report if the stream breaks.
+			if event.ContentDelta != "" {
+				partial = append(partial, event.ContentDelta)
 			}
 			if event.ContentDelta != "" || event.ReasoningDelta != "" || len(event.ToolCalls) > 0 || event.Image != nil {
 				emitted = true
 			}
 		})
-		if err != nil && partial.Len() > 0 {
-			if text := strings.TrimSpace(partial.String()); text != "" {
+		if err != nil && len(partial) > 0 {
+			if text := strings.TrimSpace(strings.Join(partial, "")); text != "" {
 				a.subRunsMu.Lock()
-				run.Progress = truncateRunes(text, 512)
+				run.Progress = text
 				a.subRunsMu.Unlock()
 			}
 		}
 		if !hasModelRetry(ctx) || !shouldRecoverContextOverflow(err, emitted, c.recovered) {
 			if err == nil && resp != nil && modelResponseStopError(cfg, resp) == nil && emptyModelResponseError(resp) == nil {
-				*messages = request // Includes any acknowledged blackboard entries.
+				*messages = request
 				if resp.Usage != nil && resp.Usage.PromptTokens > 0 {
 					c.anchor = contextAnchor{covered: conversationMessageCount(request), tokens: resp.Usage.PromptTokens}
 				}

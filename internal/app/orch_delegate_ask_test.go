@@ -35,20 +35,20 @@ func TestSubagentQuestionsUseMainAskAndIsolateAnswers(t *testing.T) {
 		output := ""
 		switch {
 		case strings.Contains(which, "inspect storage details"):
-			if !requestHasMessage(req, "user", "[Parent] ") {
-				output = "NEED_INPUT: Which storage scope?"
-				break
+			if !requestHasMessage(req, "tool", "custom=true") {
+				fmt.Fprint(w, subagentToolCallReply("ask", delegateTestAskRequest("q1", "Which storage scope?", "local", "Local", "remote", "Remote")))
+				return
 			}
-			if !requestHasMessage(req, "user", "[Parent] local only") || requestHasMessage(req, "user", "confirmed-style") {
+			if !requestHasMessage(req, "tool", "local only") || requestHasMessage(req, "tool", "confirmed-style") {
 				t.Error("A did not receive its own answer")
 			}
 			output = "storage checked"
 		case strings.Contains(which, "inspect style details"):
-			if !requestHasMessage(req, "user", "[Parent] ") {
-				output = "NEED_INPUT: Which style?"
-				break
+			if !requestHasMessage(req, "tool", "custom=true") {
+				fmt.Fprint(w, subagentToolCallReply("ask", delegateTestAskRequest("q1", "Which style?", "small", "Small", "large", "Large")))
+				return
 			}
-			if !requestHasMessage(req, "user", "[Parent] confirmed-style") || requestHasMessage(req, "user", "local only") {
+			if !requestHasMessage(req, "tool", "confirmed-style") || requestHasMessage(req, "tool", "local only") {
 				t.Error("B did not receive its own answer")
 			}
 			output = "style checked"
@@ -87,7 +87,7 @@ func TestSubagentQuestionsUseMainAskAndIsolateAnswers(t *testing.T) {
 			ids[child.Role] = child.ID
 		}
 		if requestHasMessage(req, "user", ids["storage"]+" question role=") && storageAnswered.CompareAndSwap(false, true) {
-			fmt.Fprint(w, subagentToolCallReply("subagent", string(mustDelegateTestJSON(map[string]any{"action": "send", "id": ids["storage"], "task": "local only"}))))
+			fmt.Fprint(w, subagentToolCallReply("subagent", string(mustDelegateTestJSON(map[string]any{"action": "send", "id": ids["storage"], "task": delegateTestAnswer(delegateTestAskID(req, ids["storage"]), "local only")}))))
 			return
 		}
 		if requestHasMessage(req, "user", ids["style"]+" question role=") && styleAsked.CompareAndSwap(false, true) {
@@ -98,7 +98,7 @@ func TestSubagentQuestionsUseMainAskAndIsolateAnswers(t *testing.T) {
 			return
 		}
 		if requestHasMessage(req, "tool", "confirmed-style") && styleAnswered.CompareAndSwap(false, true) {
-			fmt.Fprint(w, subagentToolCallReply("subagent", string(mustDelegateTestJSON(map[string]any{"action": "send", "id": ids["style"], "task": "confirmed-style"}))))
+			fmt.Fprint(w, subagentToolCallReply("subagent", string(mustDelegateTestJSON(map[string]any{"action": "send", "id": ids["style"], "task": delegateTestAnswer(delegateTestAskID(req, ids["style"]), "confirmed-style")}))))
 			return
 		}
 		fmt.Fprint(w, subagentTextReply("ready"))
@@ -141,16 +141,99 @@ func TestSubagentQuestionsFilterObsoleteBlockersBeforeDelivery(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	g := newDelegateGroup()
 	cancel := func() {}
-	stale := &SubagentRun{ID: "stale", SessionID: "s", Status: "waiting", control: &delegateControl{group: g, cancel: cancel, resume: make(chan struct{}, 1)}}
-	live := &SubagentRun{ID: "live", SessionID: "s", Status: "waiting", control: &delegateControl{group: g}}
+	stale := &SubagentRun{ID: "stale", SessionID: "s", Status: "waiting", control: &delegateControl{group: g, cancel: cancel, ask: &pendingDelegateAsk{id: "stale.1", ctx: t.Context(), ready: make(chan struct{}), request: AskRequest{Questions: []AskQuestion{{ID: "q1", Question: "obsolete question"}}}}}}
+	live := &SubagentRun{ID: "live", SessionID: "s", Status: "waiting", control: &delegateControl{group: g, ask: &pendingDelegateAsk{id: "live.1", ctx: t.Context()}}}
 	stale.notifyParent("question", "obsolete question")
 	live.notifyParent("question", "live question")
 	a.subRuns[stale.ID] = stale
-	if _, err := a.controlDelegate("s", AgentDelegateRequest{ID: "stale", Action: "send", Task: "already resolved"}); err != nil {
+	if _, err := a.controlDelegate("s", AgentDelegateRequest{ID: "stale", Action: "send", Task: delegateTestAnswer("stale.1", "already resolved")}); err != nil {
 		t.Fatal(err)
 	}
 	updates := a.takeDelegateUpdates(g)
 	if len(updates) != 1 || updates[0].run.ID != "live" || strings.Contains(delegateUpdateMessage(updates).Content, "obsolete question") {
 		t.Fatalf("delivered outdated blocker: %+v", updates)
+	}
+}
+
+func delegateTestAnswer(askID, text string) string {
+	b, _ := json.Marshal(delegateAskAnswer{AskID: askID, Answers: []AskSubmittedAnswer{{QuestionID: "q1", CustomText: text}}})
+	return string(b)
+}
+
+func delegateTestAskID(req subagentReportRequest, childID string) string {
+	for _, m := range req.Messages {
+		for _, line := range strings.Split(m.Content, "\n") {
+			var id, role, body string
+			if n, _ := fmt.Sscanf(line, "%s question role=%q %q", &id, &role, &body); n == 3 && id == childID {
+				var notice struct {
+					AskID string `json:"askId"`
+				}
+				if json.Unmarshal([]byte(body), &notice) == nil {
+					return notice.AskID
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func TestSubagentAskDisabledDeliversBlockerAsReport(t *testing.T) {
+	for _, report := range []string{
+		"Could not continue: the destination is unspecified.",
+		"NEED_INPUT: the destination is unspecified.",
+	} {
+		t.Run(report, func(t *testing.T) {
+			a := newIsolatedChatTestApp(t)
+			rec := &compactRecorder{done: make(chan struct{})}
+			var waiting atomic.Bool
+			a.events = nativeEventSink{send: func(name string, payload any) {
+				rec.Emit(name, payload)
+				if m, ok := payload.(map[string]any); name == "sub:state" && ok && m["status"] == "waiting" {
+					waiting.Store(true)
+				}
+			}}
+			h := newRoutedReportHarness(t, subagentTextReply(report),
+				subagentToolCallReply("subagent", `{"task":"check the destination","role":"reviewer","maxSteps":3}`),
+				subagentTextReply("I noted the blocker."),
+				subagentTextReply("I received the report."),
+			)
+			cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
+			cfg.SubagentDisabledTools = []string{"ask"}
+			id, err := a.StartChat(ChatRequest{SessionID: "blocker", Message: "Check the destination", Config: cfg})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.CancelRun(id)
+			awaitChildTest(t, rec.done)
+			children := a.GetSubagents()
+			if waiting.Load() || rec.endStatus() != "run:done" || len(children) != 1 || children[0].Status != "completed" || children[0].Summary != report {
+				t.Fatalf("plain final text paused or was lost: %v %+v", rec.endStatus(), children)
+			}
+			for _, note := range children[0].Exchange {
+				if note.Kind == "question" {
+					t.Fatal("plain final text became a question")
+				}
+			}
+			requests := h.recorded()
+			parentReceived, sawChild := false, false
+			for _, req := range requests {
+				parentReceived = parentReceived || requestHasMessage(req, "user", "report="+report)
+				if !requestHasMessage(req, "system", "Complete only the assigned task for the parent") {
+					continue
+				}
+				sawChild = true
+				for _, tool := range req.Tools {
+					if tool.Function != nil && tool.Function.Name == "ask" {
+						t.Fatal("child received the disabled ask tool")
+					}
+				}
+			}
+			if !sawChild {
+				t.Fatal("no child request was recorded")
+			}
+			if !parentReceived {
+				t.Fatal("parent did not receive the child's plain-text report")
+			}
+		})
 	}
 }

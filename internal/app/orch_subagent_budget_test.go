@@ -12,7 +12,7 @@ type childDeliveryRecorder struct {
 }
 
 func (r *childDeliveryRecorder) Emit(name string, payload any) {
-	if name == "run:attempt" {
+	if name == "run:delegate_received" {
 		if fields, ok := payload.(map[string]any); ok {
 			if count, ok := fields["delegateUpdateCount"].(int); ok {
 				r.noticeCounts = append(r.noticeCounts, count)
@@ -41,7 +41,7 @@ func TestSubagentSpawnDefaultsToFortySteps(t *testing.T) {
 		t.Fatalf("parent chat failed: %v", events.errorEvents())
 	}
 	if len(events.noticeCounts) != 1 || events.noticeCounts[0] != 1 {
-		t.Fatalf("expected one UI notice for the parent request carrying the child result: %v", events.noticeCounts)
+		t.Fatalf("expected one UI notice for the confirmed child result: %v", events.noticeCounts)
 	}
 	children := a.GetSubagents()
 	if len(children) != 1 || children[0].MaxSteps != 40 || children[0].Status != "completed" {

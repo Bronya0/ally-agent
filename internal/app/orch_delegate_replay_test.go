@@ -17,15 +17,19 @@ func TestSubagentUndeliveredReportReplaysOnNextChat(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	childDone := make(chan struct{}, 1)
 	parentDone := make(chan string, 8)
+	var confirmations atomic.Int32
 	a.events = nativeEventSink{send: func(name string, _ any) {
 		switch name {
 		case "sub:done":
 			childDone <- struct{}{}
+		case "run:delegate_received":
+			confirmations.Add(1)
 		case "run:done", "run:error":
 			parentDone <- name
 		}
 	}}
-	const evidence = "retained child evidence"
+	// Exceed both historical caps and verify the tail reaches the parent on replay.
+	evidence := "retained child evidence " + strings.Repeat("review detail ", 2500) + "完整结论"
 	const sessionID = "same-session"
 	var retryReports, laterReports, foreignReports atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -102,17 +106,19 @@ func TestSubagentUndeliveredReportReplaysOnNextChat(t *testing.T) {
 	}
 
 	run(sessionID, "first parent request", "run:error")
-	if reportReceipt() {
+	if reportReceipt() || confirmations.Load() != 0 {
 		t.Fatal("a rejected model turn acknowledged the child report")
 	}
 	run("other-session", "unrelated session", "run:done")
 	run(sessionID, "retry same session", "run:done")
-	if retryReports.Load() != 1 || foreignReports.Load() != 0 || !reportReceipt() {
-		t.Fatalf("same-session notices=%d other-session notices=%d acknowledged=%t", retryReports.Load(), foreignReports.Load(), reportReceipt())
+	if retryReports.Load() != 1 || foreignReports.Load() != 0 || !reportReceipt() || confirmations.Load() != 1 {
+		t.Fatalf("same-session notices=%d other-session notices=%d acknowledged=%t confirmations=%d",
+			retryReports.Load(), foreignReports.Load(), reportReceipt(), confirmations.Load())
 	}
 	run(sessionID, "third parent request", "run:done")
-	if laterReports.Load() != 1 {
-		t.Fatalf("wanted only the acknowledged notice in history, got %d", laterReports.Load())
+	if laterReports.Load() != 1 || confirmations.Load() != 1 {
+		t.Fatalf("wanted only the acknowledged notice in history, got %d reports and %d confirmations",
+			laterReports.Load(), confirmations.Load())
 	}
 	if len(a.GetSubagents()) != 1 {
 		t.Fatal("report delivery started another worker")
@@ -129,7 +135,7 @@ func TestSubagentReplayFiltersQuestionsAndFinalizationCancellation(t *testing.T)
 	a.subRuns[finished.ID] = finished
 
 	a.suppressDelegateCancellationReports(old)
-	cancelled := &SubagentRun{ID: "cancelled", SessionID: "parent", Status: "cancelled", control: &delegateControl{group: old}, FilesEdited: []string{"partial.txt"}}
+	cancelled := &SubagentRun{ID: "cancelled", SessionID: "parent", Status: "cancelled", control: &delegateControl{group: old}}
 	cancelled.notifyParent("report", "automatic cancellation")
 	cancelled.control = nil
 	a.subRuns[cancelled.ID] = cancelled
@@ -151,7 +157,7 @@ func TestSubagentReplayFiltersQuestionsAndFinalizationCancellation(t *testing.T)
 	if more := a.takeDelegateUpdatesForSession(current, "parent"); len(more) != 0 {
 		t.Fatalf("resent in the same parent run: %+v", more)
 	}
-	if len(cancelled.FilesEdited) != 1 || len(old.pending) != 2 {
+	if len(old.pending) != 2 {
 		t.Fatalf("suppression destroyed partial work or queued a synthetic report: %+v", cancelled)
 	}
 }

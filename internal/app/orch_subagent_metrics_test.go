@@ -57,6 +57,9 @@ func TestSubagentRunMetricsReachParentModel(t *testing.T) {
 				t.Fatalf("expected one child: %+v", children)
 			}
 			got := children[0]
+			if len(got.ToolCalls) != 1 || got.ToolCalls[0].Name != "calculate" || got.ToolCalls[0].Status != "success" {
+				t.Fatalf("backend lost the worker's tool record: %+v", got.ToolCalls)
+			}
 			if got.Status != tc.status || got.ContextWindow != 64_000 || got.ContextTokens <= 0 ||
 				got.Steps != tc.steps || got.MaxSteps != 7 || got.LatestToolName != "calculate" || got.LatestToolPurpose != "verify total" ||
 				got.DurationMS < 0 || got.Role != "review" {
@@ -82,10 +85,10 @@ func TestSubagentRunMetricsReachParentModel(t *testing.T) {
 					t.Fatalf("parent did not get %q in %+q", field, line)
 				}
 			}
-			if strings.Count(line, "结") > 320 || strings.Contains(line, "context=0/") {
-				t.Fatalf("free text was unbounded or estimate was lost: %+q", line)
+			if _, report, ok := strings.Cut(line, " | report="); !ok || report != got.Summary || strings.Contains(line, "context=0/") {
+				t.Fatalf("parent report differs from the child result or lacks a context estimate: %+q", line)
 			}
-			res, err := a.controlDelegate("metrics", AgentDelegateRequest{Action: "result", ID: got.ID})
+			res, err := a.controlDelegate("metrics", AgentDelegateRequest{Action: "status", ID: got.ID})
 			if err != nil || res.ContextTokens != got.ContextTokens || res.DurationMS != got.DurationMS || res.MaxSteps != got.MaxSteps {
 				t.Fatalf("result query metrics mismatch: %+v err=%v", res, err)
 			}

@@ -1457,7 +1457,6 @@ func (a *desktop) finishSessionOpen(sequence uint64, s backend.SessionSnapshot, 
 			retainSnapshotToolSummary(message)
 		}
 		retainCreateDisplayPreview(message)
-		normalizeSubagentBlackboard(message)
 	}
 	restoreRoundStats(t)
 	a.showSession(t)
