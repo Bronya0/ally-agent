@@ -35,6 +35,9 @@ func TestWelcomeToolsShareOnePopover(t *testing.T) {
 	if !ok || tools.Offscreen {
 		t.Fatal("tools cannot be reached at the start of the composer toolbar")
 	}
+	if tools.Bounds.W > 27 || tools.Bounds.W < 25 {
+		t.Fatalf("tools trigger must fit in one 26-DIP icon slot, got width %v", tools.Bounds.W)
+	}
 	// Tools should travel with the existing controls when the footer scrolls,
 	// instead of floating independently above the message field.
 	tt.Scroll(tools.Bounds.Center(), 2000, 0)

@@ -710,10 +710,7 @@ func (a *desktop) homeChatTitle() {
 		style.Padding(0, composerSideInset, gapTight), style.Gap(gapField), style.Align(style.Center))
 	size := row.Size()
 	row.Children(func() {
-		ui.Show(func() bool { return !a.welcomeAvatarHidden.Get() }, func() {
-			a.welcomeAvatar(72).Style(style.Opacity(0.78), style.Blur(0.5),
-				style.Hover(style.Opacity(1), style.Blur(0)), style.FocusVisible(style.Opacity(1), style.Blur(0)))
-		})
+		ui.Show(func() bool { return !a.welcomeAvatarHidden.Get() }, func() { a.welcomeAvatar(72) })
 		ui.Text(locales.Text("Ally 今天有什么能帮你的？")).Style(style.MinWidth(0), style.FontWeight(600),
 			style.FontSize(func() float32 {
 				if size.Get().Width < 520 {
@@ -751,7 +748,7 @@ func (a *desktop) welcomeView(t *conversation) {
 	})
 }
 
-func (a *desktop) welcomeAvatar(size float32) ui.Element {
+func (a *desktop) welcomeAvatar(size float32) {
 	img := ui.ButtonBase().Key("welcome-avatar").Label(locales.Text("欢迎页头像")).
 		Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(radiusCard),
 			style.Cursor(style.CursorPointer))
@@ -770,7 +767,6 @@ func (a *desktop) welcomeAvatar(size float32) ui.Element {
 			a.patAvatar(time.Now())
 		}
 	})
-	return img
 }
 
 func (a *desktop) welcomeWorkspace(t *conversation) {
@@ -789,13 +785,9 @@ func (a *desktop) welcomeWorkspace(t *conversation) {
 
 func (a *desktop) welcomeCapabilities() {
 	open := ui.NewSignal(false)
-	anchor, text := uikit.Button("welcome-capabilities", locales.Text("工具"), uikit.ButtonGhost, true, nil)
-	text.Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
-	anchor.Style(style.AlignSelf(style.Center), style.Padding(0, gapField), style.Gap(gapTight), style.Radius(radiusControl)).
-		Children(func() {
-			iconGlyph("chevrondown", sizeCaretInline).Style(style.TextColor(a.secondaryInk()))
-		})
-	anchor.OnClick(func() { open.Set(!open.Peek()) })
+	anchor := mutedIconAction("welcome-capabilities", locales.Text("工具"), "toolbox", 26, func() {
+		open.Set(!open.Peek())
+	}).Style(style.AlignSelf(style.Center), style.NoShrink(true))
 	ui.Watch(anchor.InView(ui.InViewOptions{}).Get, func(in, prev bool) {
 		if !in && prev {
 			open.Set(false)

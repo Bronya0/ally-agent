@@ -468,6 +468,7 @@ var iconPaths = map[string]string{
 	"restore":     `<rect x="4" y="7" width="12" height="12" rx="1"/><path d="M8 7V4h12v12h-4"/>`,
 	"send":        `<path d="m4 13 8-8 8 8M12 5v16"/>`,
 	"attachment":  `<path d="M8 12l6-6a4 4 0 0 1 6 6l-8 8a6 6 0 0 1-8-8l8-8M7 15l8-8"/>`,
+	"toolbox":     `<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18M9 13v2m6-2v2"/>`,
 	"terminal":    `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>`,
 	"purify":      `<path stroke-width="2" d="M8.5 5.5c-1.5 3-6 6.6-6 10a6 6 0 0 0 12 0c0-3.4-4.5-7-6-10z"/><path fill="currentColor" stroke="none" d="M18 1.5Q18.7 5.3 22.5 6Q18.7 6.7 18 10.5Q17.3 6.7 13.5 6Q17.3 5.3 18 1.5z"/>`,
 	"trash":       `<path d="M4 7h16M9 7V4h6v3m-8 0 1 14h8l1-14M10 11v6m4-6v6"/>`,
