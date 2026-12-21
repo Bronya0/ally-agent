@@ -104,9 +104,15 @@ func TestRetryDiscardNeedsBoundaryAndRetiresPreviewImage(t *testing.T) {
 		t.Fatal("preview was attached to the previous answer")
 	}
 	version := conv.beginThumbnail("preview", "ref", "")
+	cancel := conv.attachmentDecodes["preview"].cancel
 	a.applyEvent("run:retry", discard)
 	if len(conv.Messages) != 1 || str(conv.Messages[0], "content") != "saved response" || conv.AttachmentImageVersions["preview"] == version || len(conv.attachmentDecodes) != 0 {
 		t.Fatal("discard did not retire the preview and its decode")
+	}
+	select {
+	case <-cancel:
+	default:
+		t.Fatal("discard left old thumbnail waiting to decode")
 	}
 }
 

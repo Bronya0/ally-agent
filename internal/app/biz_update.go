@@ -393,6 +393,15 @@ func (a *App) downloadUpdateFrom(ctx context.Context, client *http.Client, asset
 
 // extractZip extracts a ZIP file to destDir, with Zip Slip protection.
 func extractZip(zipPath, destDir string) error {
+	return extractZipContext(context.Background(), zipPath, destDir)
+}
+
+// extractZipContext lets the download's Cancel action stop an in-progress
+// compressed entry, not merely wait until all staged bytes have been written.
+func extractZipContext(ctx context.Context, zipPath, destDir string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return fmt.Errorf("open zip: %w", err)
@@ -410,18 +419,33 @@ func extractZip(zipPath, destDir string) error {
 	}
 	var extractedBytes uint64
 	for _, f := range r.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if f.UncompressedSize64 > maxUpdateExtractBytes || extractedBytes > maxUpdateExtractBytes-f.UncompressedSize64 {
 			return fmt.Errorf("zip expands beyond %d bytes", maxUpdateExtractBytes)
 		}
 		extractedBytes += f.UncompressedSize64
-		if err := extractZipEntry(f, absDest); err != nil {
+		if err := extractZipEntry(ctx, f, absDest); err != nil {
 			return err
 		}
 	}
-	return nil
+	return ctx.Err()
 }
 
-func extractZipEntry(f *zip.File, absDest string) error {
+type updateContextReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r updateContextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
+}
+
+func extractZipEntry(ctx context.Context, f *zip.File, absDest string) error {
 	name := filepath.FromSlash(f.Name)
 	if name == "." || filepath.IsAbs(name) || filepath.VolumeName(name) != "" {
 		return fmt.Errorf("zip entry has an absolute path: %s", f.Name)
@@ -462,7 +486,7 @@ func extractZipEntry(f *zip.File, absDest string) error {
 		return err
 	}
 	defer out.Close()
-	_, err = io.Copy(out, io.LimitReader(rc, maxUpdateExtractBytes+1))
+	_, err = io.Copy(out, io.LimitReader(updateContextReader{ctx, rc}, maxUpdateExtractBytes+1))
 	if err != nil {
 		return err
 	}
@@ -600,21 +624,31 @@ func (a *App) DownloadUpdate(tag string) UpdateDownloadResult {
 	if cancelled() {
 		return UpdateDownloadResult{Error: "cancelled"}
 	}
-	if err := saveUpdateReceipt(archivePath, asset.Tag, asset.Name); err != nil {
+	if err := saveUpdateReceiptContext(dlCtx, archivePath, asset.Tag, asset.Name); err != nil {
+		if cancelled() {
+			return UpdateDownloadResult{Error: "cancelled"}
+		}
 		_ = removeAllWithinBase(updateBaseDir(), versionDir)
 		return UpdateDownloadResult{Error: err.Error()}
+	}
+	if cancelled() {
+		return UpdateDownloadResult{Error: "cancelled"}
 	}
 
 	if goruntime.GOOS == "darwin" {
 		// macOS: no extraction. Validate the DMG and report ready; the actual
 		// mount and bundle validation happen at apply time.
 		if err := validateStagedDMG(archivePath); err != nil {
+			if cancelled() {
+				return UpdateDownloadResult{Error: "cancelled"}
+			}
 			msg := fmt.Sprintf("invalid staged dmg: %v", err)
 			a.emit("update:error", map[string]any{"stage": "verify", "error": msg})
 			_ = removeAllWithinBase(updateBaseDir(), versionDir)
 			return UpdateDownloadResult{Error: msg}
 		}
-		if cancelled() {
+		if !a.commitUpdateDownload(dlCtx) {
+			cancelled()
 			return UpdateDownloadResult{Error: "cancelled"}
 		}
 		a.emit("update:ready", map[string]any{
@@ -633,7 +667,10 @@ func (a *App) DownloadUpdate(tag string) UpdateDownloadResult {
 		"version": asset.Tag,
 		"percent": 0,
 	})
-	if err := extractZip(archivePath, stagedDir); err != nil {
+	if err := extractZipContext(dlCtx, archivePath, stagedDir); err != nil {
+		if cancelled() {
+			return UpdateDownloadResult{Error: "cancelled"}
+		}
 		msg := fmt.Sprintf("extract: %v", err)
 		a.emit("update:error", map[string]any{"stage": "extract", "error": msg})
 		_ = removeAllWithinBase(updateBaseDir(), versionDir)
@@ -648,12 +685,16 @@ func (a *App) DownloadUpdate(tag string) UpdateDownloadResult {
 	// Verify the staged Ally.exe before declaring ready.
 	stagedExe := filepath.Join(stagedDir, "Ally.exe")
 	if err := validateStagedExecutable(stagedExe); err != nil {
+		if cancelled() {
+			return UpdateDownloadResult{Error: "cancelled"}
+		}
 		msg := fmt.Sprintf("invalid staged executable: %v", err)
 		a.emit("update:error", map[string]any{"stage": "verify", "error": msg})
 		_ = removeAllWithinBase(updateBaseDir(), versionDir)
 		return UpdateDownloadResult{Error: msg}
 	}
-	if cancelled() {
+	if !a.commitUpdateDownload(dlCtx) {
+		cancelled()
 		return UpdateDownloadResult{Error: "cancelled"}
 	}
 

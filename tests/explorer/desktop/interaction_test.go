@@ -34,14 +34,15 @@ func explorerInteraction(t *testing.T) (*desktop, *ui.Tester) {
 		"src":  {{Path: "src/app.go", Name: "app.go"}, {Path: "src/main.go", Name: "main.go"}},
 		"docs": {{Path: "docs/a.md", Name: "a.md"}},
 	}
-	a.fileOutline.Open.Add("src")
+	a.expandedFiles().Add("src")
 	a.reindexFileTree()
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() { a.fileTree() })
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() { a.viewRegion("file-tree", a.fileTree) })
 	}, 320, 420)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	return a, tt
 }
@@ -54,7 +55,7 @@ func clickRow(t *testing.T, tt *ui.Tester, label string) {
 	if !ok {
 		t.Fatalf("missing row %q", label)
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(row.Center())
 	tt.Frame()
 	if err := tt.Click(label); err != nil {
 		t.Fatal(err)
@@ -67,7 +68,7 @@ func TestOnDemandExplorerTreeInteraction(t *testing.T) {
 
 	// Clicking a closed directory expands it, and the tree is on it afterwards.
 	clickRow(t, tt, "docs")
-	if !a.fileOutline.Open.Has("docs") {
+	if !a.expandedFiles().Has("docs") {
 		t.Fatal("a click did not expand the directory")
 	}
 	if got := a.fileChosenPath(); got != "docs" {
@@ -96,12 +97,12 @@ func TestOnDemandExplorerTreeInteraction(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if a.fileOutline.Open.Has("src") {
+	if a.expandedFiles().Has("src") {
 		t.Fatal("Enter did not close the directory")
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if !a.fileOutline.Open.Has("src") {
+	if !a.expandedFiles().Has("src") {
 		t.Fatal("Enter did not open the directory")
 	}
 
@@ -118,13 +119,13 @@ func TestOnDemandExplorerTreeInteraction(t *testing.T) {
 		t.Fatalf("copied files = %v, %v; want %s", files, err, want)
 	}
 
-	// A directory the tree is on copies nothing.
+	// Folder copy is now supported as well.
 	tt.Key(0, ui.KeyHome)
 	tt.Frame()
 	tt.SetClipboard("kept")
 	tt.Key(ui.Cmd, ui.KeyC)
-	if tt.Clipboard() != "kept" {
-		t.Fatal("Ctrl+C copied a directory")
+	if files, err := tt.ClipboardData().Files(); err != nil || len(files) != 1 || files[0] != filepath.Join(a.current().Workspace, "src") {
+		t.Fatalf("copied directory = %v, %v", files, err)
 	}
 }
 
@@ -141,7 +142,7 @@ func TestOnDemandExplorerTreeLazyLoadsOpenedOnly(t *testing.T) {
 	a.fileChildren = map[string][]backend.FileEntry{
 		"src": {{Path: "src/app.go", Name: "app.go"}},
 	}
-	a.fileOutline.Open.Add("src")
+	a.expandedFiles().Add("src")
 	a.reindexFileTree()
 	if kids := a.fileTreeKids("docs"); kids == nil || len(kids) != 0 {
 		t.Fatalf("a directory waiting for its listing lost its arrow: %v", kids)
@@ -159,7 +160,7 @@ func TestOnDemandExplorerTreeLazyLoadsOpenedOnly(t *testing.T) {
 	if _, loaded := a.fileIndex.kids["docs"]; loaded {
 		t.Fatal("the listing arrived without a backend")
 	}
-	if !a.fileOutline.Open.Has("docs") {
+	if !a.expandedFiles().Has("docs") {
 		t.Fatal("the directory did not open")
 	}
 }

@@ -97,3 +97,15 @@ func TestAPICompactReportsShutdownAfterAdmission(t *testing.T) {
 		t.Fatalf("compact after shutdown: got %d (%s)", rec.Code, rec.Body.String())
 	}
 }
+
+func TestAPICreateSessionReturnsSavedTitle(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	h := a.apiMux()
+	rec, payload := apiRequest(t, h, http.MethodPost, "/api/v1/sessions", "", `{"title":"  New   session  "}`)
+	created := apiRequireOK(t, rec, payload)
+	rec, payload = apiRequest(t, h, http.MethodGet, "/api/v1/sessions/"+created["id"].(string), "", "")
+	stored := apiRequireOK(t, rec, payload)
+	if created["title"] != stored["title"] || stored["title"] != "New session" {
+		t.Fatalf("POST title %q differs from saved title %q", created["title"], stored["title"])
+	}
+}

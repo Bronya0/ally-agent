@@ -95,7 +95,13 @@ func TrayMenu(open *ui.Signal[bool], label string, entries []TrayMenuEntry, onCh
 			height++
 		}
 		if len(e.Children) > 0 {
-			childHeight = max(childHeight, 2*(trayMenuPadY+trayMenuBorder)+float32(min(len(e.Children), 8))*rowHeight)
+			childrenHeight := 2*(trayMenuPadY+trayMenuBorder) + float32(min(len(e.Children), 8))*rowHeight
+			for j, child := range e.Children[:min(len(e.Children), 8)] {
+				if j > 0 && child.SeparatorBefore {
+					childrenHeight++
+				}
+			}
+			childHeight = max(childHeight, childrenHeight)
 		}
 	}
 	childWidth := trayMenuSubmenuWidth(entries)
@@ -138,6 +144,9 @@ func TrayMenu(open *ui.Signal[bool], label string, entries []TrayMenuEntry, onCh
 				sub.Popup(func(panel ui.Element) {
 					panelStyle(panel, childWidth)
 					for j, child := range e.Children {
+						if j > 0 && child.SeparatorBefore {
+							sub.Separator().Style(s.Height(1), s.NoShrink(true))
+						}
 						trayMenuRow(sub.Item(), child, rowHeight).OnClick(func() {
 							if onChoose != nil {
 								onChoose(start + j)

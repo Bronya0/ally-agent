@@ -535,9 +535,9 @@ func normalizeSettingsConfig(cfg backend.ConfigState) backend.ConfigState {
 }
 
 type modelListFetch struct {
-	busy   bool
-	note   string
-	models []string
+	busy, failed bool
+	note         string
+	models       []string
 }
 
 type modelBalanceView struct {

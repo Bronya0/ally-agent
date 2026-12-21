@@ -131,9 +131,7 @@ func (a *desktop) messageRow(t *conversation, i int, rows *transcriptRows) {
 		return
 	}
 	role := str(m, "role")
-	row := ui.Column().Key(t.transcriptKey("message", i)).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(10))
-	showStats := hoverOrFocus(row)
-	row.Children(func() {
+	uikit.TranscriptRow(t.transcriptKey("message", i), func(showStats func() bool) {
 		switch kind {
 		case rowReadGroup, rowCommandGroup:
 			a.toolActivityGroupCard(t, i)
@@ -211,59 +209,37 @@ func (a *desktop) markdownOptions(t *conversation, i int) *markdown.Options {
 }
 
 func (a *desktop) userMessage(t *conversation, i int, m map[string]any) {
-	c := ui.Current()
+	services := ui.Current()
 	content := str(m, "content")
-	p := a.currentPalette()
-
-	services := c
-	message := ui.Column().Key(t.transcriptKey("user-bubble", i)).Label(locales.Text("用户消息区域")).Style(style.AlignSelf(style.End), style.Align(style.End), style.MaxWidth(style.Percent(85)), style.MinWidth(0), style.Gap(gapTight))
-	message.Children(func() {
-		background := p.accent.Alpha(0.10)
-		if p.dark {
-			background = userBubbleDark
-		}
-
-		ui.Column().Key("bubble").Label(locales.Text("用户消息")).Selectable().CopyData(markdown.CopyData).Style(style.MinWidth(0), style.MaxWidth(style.Percent(100)), style.Padding(10, 16), style.Radius(16), style.Background(background)).Children(func() {
-			ui.Column().Style(style.MinWidth(0), style.Gap(gapInline)).Children(func() {
-
-				if str(m, "skill") != "" || str(m, "skillArgs") != "" {
-					ui.Row().Style(style.Align(style.Center), style.Gap(gapInline)).Children(func() {
-						if skill := str(m, "skill"); skill != "" {
-							accentChip("/" + skill)
-						}
-						if args := str(m, "skillArgs"); args != "" && args != content {
-
-							ui.Text(args).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
-						}
-					})
+	activity := t.activityValue()
+	uikit.MessageBubble(uikit.MessageBubbleOptions{
+		Key:   t.transcriptKey("user-bubble", i),
+		Label: locales.Text("用户消息区域"), BodyLabel: locales.Text("用户消息"), ActionsLabel: locales.Text("用户消息操作"),
+		DarkBackground: userBubbleDark,
+		ConfigureBody:  func(panel ui.Element) { panel.CopyData(markdown.CopyData) },
+	}, func() {
+		if str(m, "skill") != "" || str(m, "skillArgs") != "" {
+			ui.Row().Style(style.Align(style.Center), style.Gap(gapInline)).Children(func() {
+				if skill := str(m, "skill"); skill != "" {
+					accentChip("/" + skill)
 				}
-				a.collapsiblePrompt(t, i, content)
-				a.messageAttachments(t, m)
+				if args := str(m, "skillArgs"); args != "" && args != content {
+					ui.Text(args).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+				}
 			})
-		})
-		// Keep the action row in the hover area and reserve its space so moving
-		// from the bubble to a button neither hides it nor shifts the transcript.
-
-		show := hoverOrFocus(message)
-		opacity := func() float32 {
-			if show() {
-				return 1
-			}
-			return 0
 		}
-		activity := t.activityValue()
-		actions := ui.Row().Key("actions").Label(locales.Text("用户消息操作")).Style(style.Height(26), style.Gap(gapTight), style.NoShrink(true))
-		// IgnoreInput keeps an unseen button out of the pointer's way while a
-		// screen reader can still reach it, which Disabled takes away.
-		uikit.HoverFade(actions, opacity).Children(func() {
-			mutedIconAction("copy", locales.Text("复制提问"), "copy", 26, func() {
-				services.WriteClipboard(content)
-				services.Toast(locales.Text("已复制"))
-			}).IgnoreInput(func() bool { return !show() }).Style(style.NoShrink(true))
-			dangerIconAction("delete", locales.Text("删除该提问及之后"), "trash", 26, func() {
-				a.requestDeleteUserMessage(t, i)
-			}).IgnoreInput(func() bool { return !show() }).Disabled(func() bool { return activity.Get().busy }).Style(style.NoShrink(true))
-		})
+		a.collapsiblePrompt(t, i, content)
+		a.messageAttachments(t, m)
+	}, func(hidden func() bool) {
+		// IgnoreInput keeps unseen buttons out of the pointer's way while
+		// preserving keyboard and accessibility actions.
+		mutedIconAction("copy", locales.Text("复制提问"), "copy", 26, func() {
+			services.WriteClipboard(content)
+			services.Toast(locales.Text("已复制"))
+		}).IgnoreInput(hidden).Style(style.NoShrink(true))
+		dangerIconAction("delete", locales.Text("删除该提问及之后"), "trash", 26, func() {
+			a.requestDeleteUserMessage(t, i)
+		}).IgnoreInput(hidden).Disabled(func() bool { return activity.Get().busy }).Style(style.NoShrink(true))
 	})
 }
 
@@ -431,19 +407,10 @@ func (a *desktop) roundStatsIfAny(t *conversation, i int, show func() bool) {
 func (a *desktop) roundStatsRow(t *conversation, i int, stat *roundStat, show func() bool) {
 	c := ui.Current()
 	modelSeconds := float64(stat.ModelDurationMS) / 1000
-	row := ui.Row().Key(t.transcriptKey("round-stats", i)).Style(style.Width(style.Fill), style.Height(heightRow+2), style.Gap(gapInline+1), style.Align(style.Center))
-	// Fade in without changing the message's height or removing the anchor
-	// when the pointer leaves the message for an open menu.
-	if show == nil {
-		show = hoverOrFocus(row)
-	}
-	uikit.HoverFade(row, func() float32 {
-		if show() {
-			return 1
-		}
-		return 0
-	})
-	row.Children(func() {
+	// Fade in without changing the message's height or removing menu anchors.
+	uikit.HoverFooter(uikit.HoverFooterOptions{
+		Key: t.transcriptKey("round-stats", i), Height: heightRow + 2, Gap: gapInline + 1, Fill: true, Show: show,
+	}, func() {
 
 		uikit.Tooltip(ui.Text(fmtDur(stat.DurationMS)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), locales.Text("本轮耗时"))
 
@@ -922,68 +889,28 @@ func (st *chatUI) setPlan(steps []backend.PlanStep) {
 	st.plan.set(next)
 }
 
-func chatStatusPanelLayout() style.Attr {
-	return style.Of(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), ui.Animate(&ui.Transition{Animation: ui.Smooth}))
-}
-
-// Keep the panel content mounted while its height transitions, including on close.
-func chatStatusPanelBody(open func() bool, build func()) {
-	closed := func() bool { return !open() }
-	ui.Column().Style(chatStatusPanelLayout(), style.Collapse(closed)).AccessHidden(closed).Children(build)
-}
-
-func chatStatusPanelChevron(open func() bool) {
-	turn := ui.AnimateTo(func() float32 {
-		if open() {
-			return 0
-		}
-		return -90
-	}, ui.Animation{Duration: uikit.DisclosureDuration, Ease: ui.EaseOut})
-	iconGlyph("chevrondown", sizeCaretBlock).Style(style.NoShrink(true), style.Rotate(turn.Get))
-}
-
 func (a *desktop) planPanel(t *conversation) {
 	st := t.uiState()
-	empty := func() bool { return len(st.plan.get().steps) == 0 }
-	layout := chatStatusPanelLayout()
-	// Keep both boxes mounted so the plan can animate in and its steps can
-	// update while either box is moving.
-	ui.Column().Key("plan-"+t.ID).Style(
-		layout, style.Collapse(empty), style.Overflow(style.ClipY),
-		style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(radiusCard), style.Background(style.Palette.Surface),
-	).AccessHidden(empty).Children(func() {
-		a.planPanelHeader(st)
-		chatStatusPanelBody(st.planOpen.Get, func() {
-			ui.ScrollView().Style(style.MaxHeight(150), style.Gap(gapInline), style.Padding(0, 6, 4)).Children(func() {
-				st.plan.show(func(plan planPanelData) {
-					// Toggling the panel leaves the reader's scroll position alone.
-					follow := st.planOpen.Peek()
-					for i, step := range plan.steps {
-						row := a.planStepRow(i, step)
-						if follow && i == plan.current {
-							row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
-						}
+	uikit.CollapsibleCard(uikit.CollapsibleCardOptions{
+		Key: "plan-" + t.ID, Title: "plan", Open: st.planOpen.signal(),
+		Hidden: func() bool { return len(st.plan.get().steps) == 0 },
+		Ink:    a.secondaryInk(), Chevron: iconImage("chevrondown"),
+		Subtitle: func() string {
+			plan := st.plan.get()
+			return fmt.Sprintf("%d/%d", plan.done, len(plan.steps))
+		},
+	}, func() {
+		ui.ScrollView().Style(style.MaxHeight(150), style.Gap(gapInline), style.Padding(0, 6, 4)).Children(func() {
+			st.plan.show(func(plan planPanelData) {
+				// Toggling the panel leaves the reader's scroll position alone.
+				follow := st.planOpen.Peek()
+				for i, step := range plan.steps {
+					row := a.planStepRow(i, step)
+					if follow && i == plan.current {
+						row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
 					}
-				})
+				}
 			})
-		})
-	})
-}
-
-func (a *desktop) planPanelHeader(st *chatUI) {
-	ink := a.secondaryInk()
-	ui.CollapsibleBase(st.planOpen.signal()).Trigger.Style(
-		style.Width(style.Fill), style.Height(30), style.Padding(0, 10), style.Cursor(style.CursorPointer),
-	).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapField)).Children(func() {
-			ui.Text("plan").Style(style.FontSize(fsSmall), style.FontWeight(style.Bold), style.TextColor(ink))
-			ui.Text(func() string {
-				plan := st.plan.get()
-				return fmt.Sprintf("%d/%d", plan.done, len(plan.steps))
-			}).Style(style.FontSize(fsTiny), style.TextColor(ink))
-			ui.Spacer()
-
-			chatStatusPanelChevron(st.planOpen.Get)
 		})
 	})
 }

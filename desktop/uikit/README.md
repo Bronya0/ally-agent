@@ -6,7 +6,9 @@ using that project's module path.
 It depends on MyGo and, on Windows, `golang.org/x/sys/windows`; it does not
 import Ally packages. The gallery is a repository-specific example and its
 imports must be adjusted if copied to another module.
-It contains no Ally state, filesystem access, goroutines, fonts or business logic.
+It contains no Ally state or business logic. Do not import host packages or
+store application services in the kit; lifecycle and resource acquisition stay
+with the application. Platform-specific tray operations are isolated here.
 Use the host's `ui.Theme` to supply typography and semantic colors.
 Built-in palettes are available through `BuiltinThemes()` and
 `BuiltinTheme(ThemeBlue, dark)`. `BuiltinThemeColors` exposes the corresponding
@@ -20,9 +22,9 @@ The left column shows MyGo controls and the right column shows uikit examples.
 The gallery's theme selector offers the Ally accent colors and a warm khaki
 palette in both light and dark appearance. It changes both columns together
 and does not save app preferences.
-Matched sections share a scrolling page but keep independent input state. At
-the bottom, native layout primitives without kit wrappers appear only on the
-left. The gallery is a development tool and is not part of the main application.
+Both columns share a scrolling page but keep independent control state,
+including when the theme changes. The gallery is a development tool and is not
+part of the main application.
 Its version-specific component inventory and demonstration gaps are listed in
 [_gallery/COVERAGE.md](_gallery/COVERAGE.md).
 
@@ -55,19 +57,69 @@ Button takes a ButtonVariant (secondary, primary, danger, ghost) and returns its
 element too, for the few call sites whose label colour is not the button's own.
 IconButton takes an IconTone and a *ui.SVG: the kit does not know an app's icon table,
 so the caller resolves names to images. WarningInk and FaintInk fill the two tones
-ui.Theme does not carry. IconButton's size is both the pressable square and the icon
-box (IconGlyphScale); IconButtonSized takes them separately, for the compact rows whose
-close button needs a ≥22 DIP hit area but must keep its small glyph.
+ui.Theme does not carry. `IconButton` derives the glyph from the requested visual
+size (`IconGlyphScale`) and guarantees at least `IconButtonMinHit` (22 DIP) for
+the pressable square. `IconButtonSized` and `IconButtonOn` allow callers to set
+the hit area and glyph independently when the layout requires it.
 
 ControlHeight, Radius, the Font and Gap scales and the RadiusCard / RadiusSmall pair
 are shared sizing tokens; components take padding and radius as arguments rather than
 baking one page's spacing into them. Choice rows use a subtle accent fill plus a check
-for selection; hover and keyboard highlight use the surface hover color. CompactSelect
+for selection; hover and keyboard highlight use the surface hover color. CompactMenu
 uses the same popup with a quiet 28-DIP toolbar trigger; its locked argument prevents
 opening or changing the value without dimming or moving the trigger. Tabs set
 pointer cursors on each interactive item and label.
 
 工作区标签使用 WorkspaceTab，页面内 Tabs 使用 tabs.go 的两套独立样式。
+
+## Composite components
+
+These helpers implement the shared surface, spacing, visual hierarchy and
+interaction boundaries. Use configuration fields and content callbacks instead
+of repeating card, border, scrollbar, hover or caption styles in a page.
+
+| Component | Responsibility | Caller owns |
+| --- | --- | --- |
+| `FormDialogPanel`, `DialogBody`, `DialogTitle`, `DialogActions` | Bounded form body, fixed title / action area | Open signal, labels, controls, actions |
+| `FormField`, `RequiredFormField`, `FormGrid` | Native caption association, stretch and column layout | Draft, validation and stable keys |
+| `FilterBar`, `ListItemHeader`, `ListItemCard`, `CardGrid`, `WrapGrid`, `GridCard` | Management toolbar, title/metadata/actions, card layout | Query signal, list data, actions and column choice |
+| `MenuFixedGroup`, `MenuScrollingRows`, `HorizontalScroller`, `ScrollableTabStrip`, `ScrollToolbar`, `PaneToolbar`, `PaneBar`, `PanelPage`, `PageScroll` | Bounded scroll, wheel handoff, fixed actions, clipping | Caller-owned scroll / gesture state and contents |
+| `CollapsibleCard` | Shared framed disclosure with mounted body and motion | Open/hidden signal and body content |
+| `FindBar`, `FindExcerpt` | Search control, flags, count, previous/next and close shortcuts | Search results, focus integration, navigation callbacks |
+| `NavItem`, `CaptionButton`, `NavRailToggle`, `RowActions`, `HoverAction`, `QuietTree`, `IndentedTreeRow` | Native navigation and tree row presentation | Current selection, icons, item identity and action callbacks |
+| `ChoiceChipOn`, `SelectionRow`, `ChoiceCard`, `StatusDot`, `StatusInk`, `IndicatorInk`, `FooterBadge` | Consistent state / selection presentation | Tone mapping, label, value, enabled state |
+| `EllipsisText`, `PropertyRow`, `PropertySection`, `AttachmentChip`, `CompactNotice`, `CodePreview` | Bounded content display, tooltip, optional actions | Text/image and its resource lifetime |
+| `MetricCard`, `MetricValue`, `MetricPair`, `MetricProgress`, `LegendSwatch`, `StackedBars`, `CalendarHeatmap`, `Donut` | Dashboard typography, reusable charts and legend layout | Calculated metrics, formatting, time range |
+| `AdaptiveInputCard`, `AdaptiveTextAreaChrome`, `BoundedContent`, `ChipLane` | Framed/inline editor chrome and bounded auxiliary content; keep input mounted during mode switches | Bound native text area, heights, drop callback and draft state |
+| `MessageBubble`, `TranscriptRow`, `HoverFooter`, `SuggestionChip` | Selectable message surface, stable action area and hover/focus reveal | Message content, labels, optional actions |
+| `PickerPopover`, `PickerHeader`, `PickerList` | Bounded native popover and virtualized selectable rows | Anchor and signal, item keys, callbacks and matching |
+| `ActivityHeader`, `ActivityBranchHeader`, `ActivityTitle`, `ActivitySummary`, `ActivityStatus`, `PulsingStatusDot`, `PathDetailRow`, `CompactDetailRow`, `DiffRow` | Compact hierarchical event rows, status marks and selectable detail presentation | Event data, formatting, expanded states and labels |
+| `TitleBar`, `NavigationRail`, `SidebarSectionHeader`, `DocumentTabsBar`, `PreviewHeader`, `ToolPane` | Native window and pane layout, insets, navigation slots and section actions | Window/route/workspace state, logo, native actions and page contents |
+| `TitleText`, `TitleRole`, `SupportingText`, `CodeText`, `CommandValue`, `FieldGroup`, `RequiredFieldGroup` | Semantic text hierarchy, literal code and compound input shells | Text, platform font, actions, control state and validation |
+
+For example, a management row and a form grid can be composed without custom
+visual styles:
+
+```go
+uikit.ListItemCard("item", uikit.ListHeaderOptions{
+    Title: "Project",
+    Metadata: func() { uikit.ColorTag("Ready", uikit.TagOptions{Tone: uikit.Success}) },
+    Actions: func() { uikit.Action("Edit", uikit.ActionOptions{}).OnClick(edit) },
+}, func() { uikit.FieldNote(description) })
+
+uikit.FormGrid("fields", func() {
+    uikit.FormField("name", "Name", func() ui.Element { return uikit.Input(&draft.Name).Element })
+    uikit.FormField("group", "Group", func() ui.Element { return uikit.Input(&draft.Group).Element })
+})
+```
+
+The gallery includes a configured search toolbar, list card, disclosure card
+and form dialog; it is an example, not a comprehensive widget catalog. The
+component package and its tests do not import the host; a separate Go module
+can copy the top-level `uikit/*.go` files and use the tested MyGo dependency
+versions. `TestPortableImports` checks all source files, including inactive
+platform variants, for forbidden host-package dependencies. The optional gallery needs its `ally-dev/desktop/uikit` import path
+adjusted to the new module.
 
 ### Ownership and styling
 
@@ -84,7 +136,9 @@ pointer cursors on each interactive item and label.
 - Use palette tokens and adaptive colors in styles; compute blends in a
   theme-aware style binding (or in `Draw` with `p.Theme()`). `Checked` is the
   selected appearance; hover cannot replace its selected fill. Don't use a
-  layout rebuild to update a color.
+  layout rebuild to update a color. Keep the window's theme object stable until
+  the actual theme changes; setting a new theme pointer every build invalidates
+  text styles and repaint even if its colors are unchanged.
 - Mount dialog/popover owners outside frequently replaced list/content regions.
   Drive visibility with the native signal. `Dialog` provides one opaque
   chrome layer; put any dynamic content inside it, not around it. Short-lived
@@ -98,7 +152,7 @@ an intrinsic compact slot for numbers and switches. `InlineField` keeps a
 caption/control pair together in a wrapping toolbar. Both use native label
 association and keep the control under the same parent when wrapping.
 
-`Input`, `Area` and `InputChrome` share visible borders, hover and focus colors.
+`SelectSignal` and `ComboboxSignal` accept an owner-controlled signal and a configuration struct, so external updates do not require remounting the control. Legacy pointer/value helpers remain compatible. `Input`, `Area` and `InputChrome` share visible borders, hover and focus colors.
 `InputStatus`, `AreaStatus`, `ComboboxFieldStatus` and `InputChromeStatus` accept
 normal, warning or error borders in either theme. Validation remains with the
 caller, which supplies the explanatory text and clears the status after correction.
@@ -138,7 +192,7 @@ input and accessibility; SearchField applies the shared input chrome.
 `extra_controls.go` provides kit entry points for the remaining common input,
 navigation, feedback and data controls, including Autocomplete, TokenField,
 date/time inputs, Calendar, ColorPicker, RangeSlider, Rating, Breadcrumbs,
-Sidebar, Accordion, FindBar, List, GridView, Table, Tree and OutlineTable.
+Sidebar, Accordion, List, GridView, Table and Tree.
 Autocomplete and TokenField receive input chrome; other adapters use kit
 typography where appropriate and otherwise retain MyGo's theme-driven native
 look. These are not all individually restyled to match Naive UI. Lists and
@@ -150,7 +204,7 @@ viewer, rich-text editor and chart plot. The host owns their persistent state,
 options and resource lifetimes. These adapters preserve MyGo's theme and native
 behavior rather than replacing editor rendering. Image, icon, link, buffered text
 inputs, video, modal and popover adapters are in `extra_controls.go`; WebView is
-only a host for an existing view and does not change Ally's preview restrictions.
+only a host for an existing view; creation and disposal belong to the application.
 Basic layout primitives and `Base` parts remain directly available from `ui`.
 
 
@@ -192,36 +246,18 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 - 一个元素、一个动画 key 每帧只设置一个目标。先计算目标颜色，再调用 AnimateColor，避免目标互相覆盖。
 - 使用稳定的 `.Key(id)`；动画状态交给 MyGo，Element 只由挂载期所有者保存，不创建后台动画线程或手工 sleep。
 - 显隐退出期间保留稳定父容器；退出快照不能接收点击或焦点。通知使用原生 ToastViewportBase 管理生命周期。
-- 尊重系统 Preferences.ReduceMotion，原生动画 API 自动立即完成，不强制播放。
+- 尊重系统 Preferences.ReduceMotion，原生动画 API 自动立即完成；自绘持续动画在 Draw 回调读取 Painter.ReduceMotion()，不在挂载期缓存偏好，实时切换时停止或恢复请求帧。
 - 复杂代码编辑器、diff 和长列表保持滚动、输入即时响应，不强制对内容重排添加高度动画。
 - 长清单或占据剩余空间的滚动区可用 `FadeReveal`：用只重绘的淡入淡出代替逐帧高度重排，关闭时立即停止交互，动效结束后释放内容；减少动态效果时立即收起。
 - 验证至少覆盖过渡中间帧、最终状态、减少动态效果，以及加载期间按钮位置／尺寸不变。
 
 回归测试：`motion_test.go`、`message_animation_test.go`、宿主的 `skill_card_layout_test.go`。
 
-### 小尺寸动画的像素取整案例
-
-2026-10-30：运行状态三线动画在请求 60 FPS 时仍有轻微停顿感。柱高在 9～16 DIP 之间按连续余弦曲线变化，但 MyGo v0.7.3 的 `Painter.Fill` 会将边缘对齐整数物理像素。相邻帧的小数变化被舍去，视觉上变成“保持几帧，再跳一个像素”；曲线在最高／最低附近减速时更明显。循环首尾连续，并非重置跳变。
-
-- 修复：保留原有曲线、1300ms 周期、208ms 错峰和固定布局，改用 `ui.Path + Painter.FillPath` 绘制圆角轮廓，请求 30 FPS。该版本路径绘制按四分之一物理像素量化，配合抗锯齿，比整数边缘能表现更细微的变化；并非无限精度。
-- 排查顺序：先检查坐标量化与抗锯齿，再检查曲线端点速度、循环衔接和实际帧间隔；提高 FPS 无法消除整数坐标造成的阶梯。
-- 验证：`desktop/thinking_motion_test.go` 覆盖整数取整后边缘相同的两个高度仍产生不同像素覆盖，以及 ReduceMotion 下静止且不持续请求帧。用户运行新版后确认卡顿感已修复；静态截图不能单独证明动画流畅。
-- 实现入口：`desktop/composer.go` 的 `runSpinner`、`drawThinkingBar`；周期与错峰集中在 `motion.go`。只请求重绘，不为动画重建布局或创建后台定时线程。30 FPS 是该动画的请求值，窗口实际绘制频率仍由 MyGo 和其他动效共同决定。
-
-### 全局结果提示策略
-
-应用自定义右键菜单统一使用 `uikit.ContextMenu(anchor, build)`，内部复用 MyGo `PopoverMenu` 的文字测量、布局、键盘导航和关闭行为，避免 Windows 原生 owner-draw 菜单测量不足裁切末字。菜单挂在覆盖目标区域的视口，行菜单优先；检查长中文、快捷键、大字号和窗口边缘。组件自带系统菜单不由此入口接管。不得为应用菜单问题直接修改 MyGo 依赖源码。
-
-- 设置页内部切换分区及偏好即时写入静默成功，只在离开整个设置页后提示一次实际保存结果；失败即时提示。
-- 查看／打开文件等导航操作不提示成功，失败才提示。
-- 手动点击刷新，在异步结果返回且仍有效后提示成功或失败；页面进入、后台同步及变更后的自动重新加载不提示成功。
-- 通过 UI 线程的通知队列发送结果，不在发起异步操作时提前报成功。
-
 浅色主题强调色须由宿主提供独立配色，不能把深色主题的浅强调色直接与灰色正文混合，否则会失去色相。文字／图标强调色与浅色背景、白色面板对比至少 4.5:1；主操作与开关、选中项共享强调色。普通操作保留中性色，避免整页所有按钮都变成主操作。
 
-Tooltip 必须使用 `uikit.Tooltip(c, anchor, text)` 或侧栏的 `RightTooltip`，不要直接调用 Element.Tooltip 绕过公共动效。统一 180ms 淡入淡出，保留原生 600ms 悬停延迟、键盘焦点和点击／Esc 关闭行为；右侧菜单提示保持右侧定位。公共入口提前挂载原生 overlay 父容器，保证第一个提示也有入场动画、最后一个提示有退场动画。
+Tooltip 必须使用 `uikit.Tooltip(anchor, text)` 或侧栏的 `RightTooltip`，不要直接调用 Element.Tooltip 绕过公共动效。统一 180ms 淡入淡出，保留原生 600ms 悬停延迟、键盘焦点和点击／Esc 关闭行为；右侧菜单提示保持右侧定位。公共入口提前挂载原生 overlay 父容器，保证第一个提示也有入场动画、最后一个提示有退场动画。
 
-需要指定方向时，使用 `TooltipWithPlacement(c, anchor, text, TooltipBottom)`；可选 `TooltipTop`、`TooltipBottom`、`TooltipLeft`、`TooltipRight`。方向为优先位置，空间不足时由 MyGo 自动避让。`Tooltip` 和 `RightTooltip` 分别保持原有上方、右侧行为。
+需要指定方向时，使用 `TooltipWithPlacement(anchor, text, TooltipBottom)`；可选 `TooltipTop`、`TooltipBottom`、`TooltipLeft`、`TooltipRight`。方向为优先位置，空间不足时由 MyGo 自动避让。`Tooltip` 和 `RightTooltip` 分别保持原有上方、右侧行为。
 
 菜单和浮层里的行不要用不加方向的 `Tooltip`：默认提示画在锚点行上方，正好盖住上一行，被 hover 的行还带底色，看起来像两行同时选中。行内放不下的完整文字用 `MenuItemOptions.Subtitle`，确需提示时显式给方向（`TooltipRight`），并先确认那一侧没有要点的按钮。
 
@@ -231,9 +267,7 @@ Tooltip 必须使用 `uikit.Tooltip(c, anchor, text)` 或侧栏的 `RightTooltip
 - 动态菜单用 `.Key(id)`；`open` 为 nil 时由控件持有，旧 `*bool` 只接收菜单事件，宿主主动开关用 `MenuButtonSignal`。不要再给菜单触发器挂 OnClick 手工切换开关，也不要给普通菜单项写关闭回调。触发器最终 Disabled 会关闭菜单，锁定外观可用 DimDisabled(false)。
 - 选中项保留淡底色与强调色字重，不画前置勾；未选中的悬停和键盘高亮用 SurfaceHover。副标题、尾部文本、图标与危险操作颜色在 `MenuItemOptions` 配置，次要文字显式接收宿主色，不借用占位色 TextMuted。
 - `MenuOptions` 保留固定宽度、窗口限宽、高度上限、At/Self 对齐和间距；`MenuRow` 给自绘的 Git 状态行等内容提供同一份外观。信息面板仍用 PopoverBase，但其外观可复用 MenuPanel/MenuItemOn，不把信息列表变成可选菜单项。
-- 菜单里要固定的表头或底栏用 `NoScroll` 关掉面板整块滚动，固定分组用 `menuFixedGroup`，中间的列表用 `menuScrollingRows(窗口百分比, 高度上限, 固定分组高度)`。sticky 分组仍然让面板自己滚，滚动条会跨过表头与底栏，看起来像放错了位置：滚动条要始终属于它实际滚动的那个列表。
-- MyGo v0.8.1 的 MenuBase 子菜单在 Esc 后离开并回到同一点时漏掉重新展开；模型菜单暂用局部 `HoverMenus` 管悬停归属，子菜单继续使用 ContextMenuBase。仅这一处使用兼容层，不修改依赖。框架修复后，经同点重入、跨供应商、最近使用、键盘选择回归再换回 SubmenuItem/Submenu。
-- HoverMenus 与 MenuParts 归当前弹出内容；Element 仅在有效挂载内使用。模型元数据与悬停状态挂在弹出内容上，关闭即随内容释放；不保存模型凭据。
+- 菜单里要固定的表头或底栏用 `NoScroll` 关掉面板整块滚动，固定分组用 `MenuFixedGroup`，中间的列表用 `MenuScrollingRows(窗口百分比, 高度上限, 固定分组高度)`。sticky 分组仍然让面板自己滚，滚动条会跨过表头与底栏，看起来像放错了位置：滚动条要始终属于它实际滚动的那个列表。
 - Windows/macOS 托盘右键菜单用 `TrayMenu` + 按需 `NewFlyout` 自绘，保持中性浅色外观；Windows 以本次右键的鼠标位置为锚点，优先对齐菜单面板左下角（不含阴影），在鼠标所在显示器边缘翻边或避让；FitContent/DPI 尺寸变化后保持同一锚点。macOS 仍按托盘图标居中弹出并由平台避让。基础尺寸为 140 DIP 宽、28 DIP 行高、12 DIP 字号和 16 DIP 图标；显示 DPI 由平台缩放，系统大字体仍参与文字测量与 FitContent。圆角、边框、阴影只画一层，复用 ContextMenuBase 的导航与关闭。Linux AppIndicator 保留可靠系统菜单入口。左键仍唤回主窗口，不全局切换 SetMenuPresentation；桌宠菜单及组件自带菜单不变。
 
 ## 可复用托盘菜单
@@ -282,37 +316,13 @@ uikit.TabsWithOptions(&state.Provider,
 - 选中用原生 `Checked` 样式，与 `Hover` 分开；鼠标停在刚选中的项上时仍显示选中色。
 - 一级和二级使用不同强调方式，不叠加两条下划线或两层完整底框。
 - 标签字重固定，切换时不改变文字测量宽度；仅颜色／底色／底边平滑变化。
-- 页面水平溢出使用宿主现有 tabScroller，不换行挤压内容区。
+- 页面水平溢出使用 `HorizontalScroller` 与调用方持有的滚动状态，不换行挤压内容区。
 - 当前页面统一采用 C；窗口顶端的工作区标签保持独立样式。
 
-状态色分为文字色与指示灯填充色。文字／图标使用 Theme.Success、Warning、Danger（浅色模式深一些以保证可读性）；小圆点由宿主 pillDotColor 提供清晰填充色，停用态使用浅灰。不要再在页面里调用固定深色模式常量充当状态文字色；不能把深色文字色直接用于浅色模式的小状态灯。Git 增删、工具结果、计划完成、子代理、更新标记均遵循此规则。
+## 标题栏标签与窗口控件
 
-资源树用原生 `Tree.SelectionColor` 设置 18% 主题色浅底，聚焦和未聚焦时使用同一种选中色，保留选择语义、方向键和焦点环。文件内容预览优先原生 List / Table 的虚拟化，不为 Office 文档创建 WebView；仅保留一个有界文档预览，关闭时清空文档数据与列表状态。
+`WorkspaceTabOn`、`WorkspaceTabLabelOn` 和 `FileTabLabelOn` 提供独立的标题栏标签外观；页面内 Tabs 保留 A/C 变体。标题栏标签常规尺寸为 44 DIP 高、64–220 DIP 宽，活跃和悬停背景只改变绘制，不改变命中区和文字布局。关闭动作、标签文字、是否可关闭及提示由调用方提供。
 
-## 标题栏工作区标签：填满式标签
+主题色、状态色、图标按钮和 Tooltip 统一走组件入口。文本对比和状态灯填充是不同的视觉语义，不以固定深色模式色值绘制浅色主题。Tooltip 身份绑定锚点，正文更新不重播动画，且不抢锚点悬停。
 
-`WorkspaceTab` 默认高 44 DIP，顶部留 6 DIP；活跃项使用 Theme.Background，与正文、左侧菜单、右侧资源管理器严格共用底色，顶部两角保留圆角，左右两侧平直并填满自身宽度、与下方衔接，底部不再外扩成弧脚，取消强调色下划线。非活跃项融入淡主题色标题栏，悬停显示圆角背景，右侧显示短分隔线。状态点和关闭按钮始终占据固定槽位，活跃项的关闭按钮常显，非活跃项在悬停或键盘焦点进入时显示；运行中的标签不可关闭。标题字重固定、底边始终预留空间，切换时文字不移动。标题只保留工作区目录名，悬停时 Tooltip 给出完整路径（运行中的标签在路径上一行标「运行中」），同名目录不会认错。页面内 Tabs 继续使用 C 紧凑分段，互不影响。
-
-Tooltip 身份绑定锚点自身的 Local 轻量标记，不用提示文字作为 identity；文字更新不得重播入场动画。提示正文 Unselectable + PassThrough，不抢锚点悬停。Painter.AnimationFrameRate 用于思考等持续装饰动画，不用 Context.Invalidate/Loop 反复重建整页。纯 reasoning token 事件只更新底部计数，不碰正文位置；跟随由听众滚轮意图和列表末尾决定。
-
-工作区标签宽度按名称自然测量（最小 64、最大 220 DIP），不等分剩余空间；只给溢出名称截断，短名称不占固定 100 DIP。顶栏历史菜单每次新建会话／标签，不复用已打开的同路径标签；历史项身份按完整路径区分，同名目录用 Tooltip 展示路径。菜单右边缘对齐触发按钮并向左展开，历史列表滚动，取消旧系统菜单 16 项截断。
-
-标题栏工作区标签无外部横向间隔，命中区填满 44 DIP 标题栏；活跃底色与悬停背景只改变绘制，不改变命中区和文字布局。关闭按钮继续固定槽位、悬停／聚焦显隐。
-
-深色 Tertiary 普通按钮文字采用 TextMuted 向 Text 混合 55%，中性底色使用正文色 8.5% 透明度，避免工具栏按钮像禁用态；浅色普通按钮保持原配色。Card 内 Quaternary 仍然静止透明。底部附加工作区菜单使用原生 MenuBase，对齐触发器上边、菜单下边，并保留 6 DIP 间距，不使用跟随鼠标向下展开的系统菜单。
-
-页面 C Tabs 的一级、二级选中态均跟随 Theme.Accent，统一使用 18% 主题色浅底和主题色文字；不能以中性 Surface/Text 覆盖一级选中态。深浅主题及切换强调色时都应即时更新，未选中项保持中性。
-
-窗口最小化／最大化／关闭按钮必须铺满宿主标题栏高度（宽 46 DIP，最小高 44 DIP），常态绘制宿主传入的不透明 header 背景色，与标题栏共用 palette.headerColor()，不使用透明底色淡出到原生背板。边框／内边距为零，图标与底色同步过渡；关闭悬停为系统红色。普通内容区 Quaternary 按钮仍保持透明，不套用窗口按钮规则。
-
-终端工具的标题命令与回显正文采用独立文字层级：浅色命令行使用 Text 向 TextMuted 混合 30%，回显使用 TextMuted 向 Background 混合 12%；两者对背景对比均至少 4.5:1。深色沿用原配色。折叠／展开、本地／远程命令和服务回显共用此规则；文件代码与 diff 不随终端配色改变。高亮缓存 key 包含基础文字色，避免命令与回显共用缓存后串色。
-
-命令输出（本地与远程）的正文左缘与命令标题动词对齐，折叠／展开均不添加额外左缩进。输出字号为 fsTool - 1（当前 14 DIP，对应标题 15 DIP），与文件代码字号独立；create 的既有轻微缩进不受影响。
-
-标题栏分隔线必须在不透明背景之后绘制：窗口控制按钮用 DrawOver 在底部补画 1 DIP Theme.Border；工作区标签使用独立曲线背景，活跃标签底部不画分隔线。不能只在父容器背景层画线，否则子控件悬停底色会遮住底线。完整标题栏回归需覆盖窗口控制按钮的上下边界及逐像素底线连续性。
-
-启动期间沿用正式窗口标题栏／侧栏和主题背景，不另建品牌 Splash、转圈或闪烁动画；初始化完成后直接填入正文。宿主在创建窗口前读取主题偏好，首帧与原生窗口底色一致。后台初始化保持异步，失败以静态错误信息显示，不留永久加载动画。
-
-思考状态的三条波形线以 Painter.AnimationFrameRate(60) 绘制连续、错峰的余弦波，不保留每轮静止等待段；固定 15×16 DIP 布局，不用 Loop/Invalidate 逐帧重建视图。系统 ReduceMotion 开启时显示静态标记，不继续请求动画帧。
-
-框架升级的自动回归与原生手测项见 [MyGo 升级回归](../../docs/testing.md#mygo-升级回归)。
+Ally 特有的标题栏、工作区历史、终端、通知与启动策略见宿主仓库的 [应用界面约定](../../docs/native-ui-host.md)（复制组件包到其他项目不需要该文档）。

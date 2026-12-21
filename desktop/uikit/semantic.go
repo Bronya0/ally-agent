@@ -60,8 +60,8 @@ type ActionOptions struct {
 	Small, Round, Circle, Disabled, Loading bool
 	// Optional bindings for a mounted action; loading also disables activation.
 	LoadingWhen, DisabledWhen func() bool
-	// LoadingOverlay is retained for callers; loading always preserves the
-	// button's layout and centers the spinner.
+	// Deprecated: loading always preserves the button's layout and centers
+	// the spinner. This field is retained for source compatibility.
 	LoadingOverlay bool
 	Selected       bool
 	Icon           *ui.SVG
@@ -115,9 +115,9 @@ func actionPalette(t *ui.Theme, o ActionOptions) actionColors {
 
 func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.Element) {
 	c := ui.Current()
-	h := float32(34)
+	h := ButtonHeight
 	if o.Small {
-		h = 28
+		h = ButtonHeightSmall
 	}
 	r := float32(3)
 	if o.Round || o.Circle {
@@ -251,7 +251,7 @@ func Radios[T comparable](selected *T, options []RadioOption[T], buttons bool) u
 				continue
 			}
 			ui.RadioBase(value, o.Value).Key(o.Value).Disabled(o.Disabled).OnChange(changed).Label(o.Label).Style(
-				s.Cursor(s.CursorPointer), s.Align(s.Center), s.Height(34), s.Padding(0, 14), s.BorderWidth(1),
+				s.Cursor(s.CursorPointer), s.Align(s.Center), s.Height(ControlHeight), s.Padding(0, 14), s.BorderWidth(1),
 				s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Transparent), s.TextColor(s.Palette.Text),
 				s.Hover(s.TextColor(s.Palette.Accent)), s.Checked(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)), ColorTransition(),
 			).Children(func() { ui.Text(o.Label).Style(s.FontSize(FontBody), s.SingleLine(true)).Unselectable() })

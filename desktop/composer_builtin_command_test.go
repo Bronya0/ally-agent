@@ -77,3 +77,36 @@ func TestTypedSkillIsStillSent(t *testing.T) {
 		t.Fatal("text without the slash is not a command")
 	}
 }
+
+func TestRejectedSlashSendKeepsDraftForRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name, draft string
+		click       bool
+	}{
+		{"enter from picker", "/review", false},
+		{"typed command without picker", "/review ", false},
+		{"click from picker", "/review", true},
+		{"skill from picker", "/review-nav", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conv := &conversation{ID: "retry-slash", Workspace: t.TempDir(), PendingAttachments: []backend.AttachmentInput{{Name: "keep.txt"}}}
+			a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}, skills: []backend.SkillDefinition{{Name: "review-nav"}}}
+			tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.composer(conv) }, 800, 500)
+			t.Cleanup(tt.Close)
+			if err := tt.Click("消息输入框"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type(tc.draft)
+			if tc.click {
+				if err := tt.Click("/review"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				tt.Key(0, ui.KeyEnter)
+			}
+			if conv.Draft != tc.draft || conv.draftValue().Peek() != tc.draft || len(conv.Messages) != 0 || len(conv.PendingAttachments) != 1 {
+				t.Fatalf("rejected command consumed input: draft=%q native=%q messages=%d attachment=%d", conv.Draft, conv.draftValue().Peek(), len(conv.Messages), len(conv.PendingAttachments))
+			}
+		})
+	}
+}

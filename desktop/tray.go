@@ -100,7 +100,7 @@ func (a *desktop) releaseHiddenWindowResources() {
 	a.hideFilePreview()
 	a.closeImagePreview()
 	a.syncPluginHostVisibility(true)
-	seen := make(map[*conversation]struct{}, len(a.tabs)+len(a.openSessions))
+	seen := make(map[*conversation]struct{}, len(a.tabs)+len(a.openSessions)+len(a.attachmentImageJobSessions))
 	release := func(t *conversation) {
 		if t == nil {
 			return
@@ -115,6 +115,9 @@ func (a *desktop) releaseHiddenWindowResources() {
 		release(t)
 	}
 	for _, t := range a.openSessions {
+		release(t)
+	}
+	for t := range a.attachmentImageJobSessions {
 		release(t)
 	}
 }

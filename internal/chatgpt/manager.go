@@ -238,7 +238,9 @@ func (m *Manager) Login(ctx context.Context, client *http.Client, id string, con
 	case <-ctx.Done():
 		return Account{}, errors.New("ChatGPT sign-in cancelled or timed out")
 	}
-	_ = server.Close()
+	// The callback sends its result before HTTP finishes writing the browser's
+	// confirmation page. Close the listener but let that handler finish.
+	_ = server.Shutdown(ctx)
 	if result.err != nil {
 		return Account{}, result.err
 	}

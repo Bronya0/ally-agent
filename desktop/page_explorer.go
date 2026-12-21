@@ -38,12 +38,12 @@ func editorShown(file *workspaceFile) bool {
 
 // Give all controls breathing room between the tab strip and toolbar dividers.
 const (
-	fileEditorToolbarInset  = 3
-	fileEditorToolbarHeight = uikit.ControlHeight + 2*fileEditorToolbarInset
+	fileEditorToolbarInset  = uikit.PaneToolbarInset
+	fileEditorToolbarHeight = uikit.PaneToolbarHeight
 )
 
 // editorTabStripHeight is the document tab row above one editor group.
-const editorTabStripHeight = 36
+const editorTabStripHeight = uikit.DocumentTabsHeight
 
 // fileNeedsWebView reports whether showing the file needs the workspace's one
 // embedded preview slot. Markdown draws in the window, so several panes can show
@@ -107,7 +107,7 @@ func (a *desktop) editorGroupView(scope editorScope, group int) {
 			}
 			clear(pane.TabBounds)
 			drop := ui.NewSignal("")
-			ui.Row().Style(s.Height(editorTabStripHeight), s.NoShrink(true), s.Padding(0, padRow), s.Gap(gapInline), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(border)).Children(func() {
+			uikit.DocumentTabsBar(border, func() {
 				tabScroller(strip).Style(s.Grow(1), s.MinWidth(0), s.Height(35)).Children(func() {
 					tabElements := make([]ui.Element, 0, len(pane.Tabs))
 					ui.Row().Style(s.Height(35), s.Gap(gapTight), s.Align(s.Center)).Children(func() {
@@ -280,65 +280,57 @@ func (a *desktop) fileEditor(file *workspaceFile, scope editorScope, group int) 
 		if kind.hasMediaPlayer() && a.editorGroupIndex(scope) == group {
 			a.workspaceMediaShortcuts(file, scope, group)
 		}
-		ui.Row().Style(s.Height(fileEditorToolbarHeight), s.NoShrink(true), s.Padding(fileEditorToolbarInset, padRow), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			// When the pane is narrow, let the actions scroll without taking
-			// the editor's close button out of reach.
-			lane := horizontalScroller(ui.NewScrollState()).Key(toolbarKey+"-actions").Scrollbars(false).
-				Style(s.Basis(0), s.Grow(1), s.MinWidth(0), s.Height(uikit.ControlHeight))
-			size := lane.Size()
-			lane.Children(func() {
-				ui.Row().Style(s.MinWidth(func() float32 { return size.Get().Width }), s.NoShrink(true), s.Align(s.Center)).Children(func() {
-					name := func() string {
-						if file.modified() {
-							return file.Path + " ●"
-						}
-						return file.Path
-					}
-					uikit.Tooltip(ui.Text(name).Key(toolbarKey+"-name").Style(s.FontSize(fsSmall), s.Basis(0), s.Grow(1), s.SingleLine(true), s.MinWidth(0)), file.Path)
-					if kind.hasMediaPlayer() {
-						a.workspaceMediaToolbar(file, scope, group)
-					}
-					if kind == workspaceFileMarkdown && !editorShown(file) && file.PreviewError == "" {
-						contentsSlot = ui.Row().Key(toolbarKey + "-contents").Style(s.NoShrink(true))
-						if find != nil {
-							flat(locales.Text("搜索")).Key(toolbarKey + "-find").OnClick(func() {
-								a.selectEditorDocument(scope, file.Path, group, false)
-								a.openMarkdownFind(scope, group, file)
-							})
-						}
-					}
-					if kind.hasMarkupToggle() && !file.loadFailed {
-						label := locales.Text("预览")
-						if file.MarkupPreview {
-							label = locales.Text("编辑源码")
-						}
-						flat(label).Key(toolbarKey + "-markup").OnClick(func() {
-							if !a.workspaceFileCurrent(scope, file) {
-								return
-							}
-							a.selectEditorDocument(scope, file.Path, group, false)
-							a.toggleWorkspaceFileMarkupPreview(scope, group, file)
-						})
-					}
-					flat(locales.Text("刷新")).Key(toolbarKey + "-refresh").Disabled(file.Saving.Get).OnClick(func() {
-						a.refreshWorkspaceFile(scope, file, group)
-					})
-					busyButtonWhen(locales.Text("保存"), btnSecondary, file.Saving.Get, func() bool {
-						return kind.isPreviewOnly() || !file.modified()
-					}).Key(toolbarKey + "-save").OnClick(func() {
-						if !a.workspaceFileCurrent(scope, file) || file.Editor == nil || file.Editor.Buffer == nil {
-							return
-						}
+		uikit.PaneToolbar(toolbarKey+"-actions", ui.NewScrollState(), func() {
+			name := func() string {
+				if file.modified() {
+					return file.Path + " ●"
+				}
+				return file.Path
+			}
+			uikit.PaneToolbarTitle(toolbarKey+"-name", name, file.Path)
+			if kind.hasMediaPlayer() {
+				a.workspaceMediaToolbar(file, scope, group)
+			}
+			if kind == workspaceFileMarkdown && !editorShown(file) && file.PreviewError == "" {
+				contentsSlot = ui.Row().Key(toolbarKey + "-contents").Style(s.NoShrink(true))
+				if find != nil {
+					flat(locales.Text("搜索")).Key(toolbarKey + "-find").OnClick(func() {
 						a.selectEditorDocument(scope, file.Path, group, false)
-						a.saveWorkspaceFile(scope, file)
+						a.openMarkdownFind(scope, group, file)
 					})
-					flat(locales.Text("系统打开")).Key(toolbarKey + "-system-open").OnClick(func() {
-						if a.isCurrentEditorScope(scope) && a.workspaceFileCurrent(scope, file) {
-							a.openSystemFile(file.Path)
-						}
-					})
+				}
+			}
+			if kind.hasMarkupToggle() && !file.loadFailed {
+				label := locales.Text("预览")
+				if file.MarkupPreview {
+					label = locales.Text("编辑源码")
+				}
+				flat(label).Key(toolbarKey + "-markup").OnClick(func() {
+					if !a.workspaceFileCurrent(scope, file) {
+						return
+					}
+					a.selectEditorDocument(scope, file.Path, group, false)
+					a.toggleWorkspaceFileMarkupPreview(scope, group, file)
 				})
+			}
+			flat(locales.Text("刷新")).Key(toolbarKey + "-refresh").Disabled(file.Saving.Get).OnClick(func() {
+				a.refreshWorkspaceFile(scope, file, group)
 			})
+			busyButtonWhen(locales.Text("保存"), btnSecondary, file.Saving.Get, func() bool {
+				return kind.isPreviewOnly() || !file.modified()
+			}).Key(toolbarKey + "-save").OnClick(func() {
+				if !a.workspaceFileCurrent(scope, file) || file.Editor == nil || file.Editor.Buffer == nil {
+					return
+				}
+				a.selectEditorDocument(scope, file.Path, group, false)
+				a.saveWorkspaceFile(scope, file)
+			})
+			flat(locales.Text("系统打开")).Key(toolbarKey + "-system-open").OnClick(func() {
+				if a.isCurrentEditorScope(scope) && a.workspaceFileCurrent(scope, file) {
+					a.openSystemFile(file.Path)
+				}
+			})
+		}, func() {
 			iconAction(fmt.Sprintf("editor-close-%s-%d", scope.key(), group), locales.Text("关闭编辑器"), "close", 24, func() { a.closeEditorTab(scope, file.Path, group) }).Style(s.NoShrink(true))
 		})
 
@@ -409,12 +401,12 @@ func (a *desktop) fileTree() {
 	// and neither a row menu nor the blank-area menu ever sees RightClicked.
 	// Split owns the width and separator. A fixed width here would leave the
 	// toolbar outside the pane when the user drags the divider inwards.
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.NoShrink(true), s.Background(colChrome(a))).Unselectable().Children(func() {
+	uikit.ToolPane(colChrome(a), func() {
 
 		services := c
 		ui.Shortcut( // TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 			ui.Cmd, ui.KeyV, func() { a.pasteFiles(services, "") })
-		ui.Row().Style(s.Height(34), s.Padding(0, padRow), s.Gap(3), s.Align(s.Center), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		uikit.PaneBar(uikit.PaneBarOptions{Height: 34, PadX: padRow, Gap: 3, AlignCenter: true, BottomBorder: true}, func() {
 
 			search := uikit.Input(&a.filesF.Search.Input).Placeholder("").OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
 				Label(locales.Text("搜索工作区文件")).Style(s.Height(26)).Style(s.Padding(0, 6)).Style(s.FontSize(fsSmall)).Style(s.Grow(1))
@@ -447,13 +439,10 @@ func (a *desktop) fileTree() {
 		area := ui.Column().Key("explorer-tree-"+a.fileRoot).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(3, 0))
 		area.Children(func() {
 			expanded, chosen := a.expandedFiles(), a.selectedFileValue()
-			tree := ui.Tree(a.fileIndex.roots, func(path string) string { return path }, a.fileTreeKids, func(path string, row ui.TreeRow) { a.fileTreeRow(path, row, p) }).
-				Expanded(expanded).Select(chosen).RowHeight(23).Prefix(func(ui.TreeRow) {}).
+			tree := uikit.QuietTree(a.fileIndex.roots, func(path string) string { return path }, a.fileTreeKids, func(path string, row ui.TreeRow) { a.fileTreeRow(path, row, p) }, 23, p.accent).
+				Expanded(expanded).Select(chosen).Prefix(func(ui.TreeRow) {}).
 				RowLabel(func(path string) string { return a.fileIndex.nodes[path].name }).OnActivate(func(path string) { a.activateFileRow(services, path) }).
-				Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Label(locales.Text("工作区文件列表"))
-			// Configure the native selection itself; a child painted over the
-			// default accent arrives too late on the frame that takes focus.
-			tree.SelectionColor(selectionFill(p.accent))
+				Label(locales.Text("工作区文件列表"))
 			tree.TrackScroll(a.fileScroll).
 				OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyFileChosen(services) }).
 				OnShortcut(ui.Cmd, ui.KeyX, func() { a.cutExplorerFile(services, a.fileChosenPath()) }).
@@ -510,7 +499,7 @@ func (a *desktop) fileTree() {
 			})
 		}).Key("explorer-help-reveal")
 
-		ui.Row().Style(s.Height(26), s.BorderColor(s.Palette.Border), s.Padding(0, padRow), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		uikit.PaneBar(uikit.PaneBarOptions{Height: 26, PadX: padRow, TopBorder: true}, func() {
 			uikit.IconButton("explorer-open", locales.Text("在文件管理器中打开工作区"), iconImage("folderopen"), 22, uikit.IconQuiet, func() {
 				if t := a.current(); t != nil {
 					p := t.Workspace
@@ -680,65 +669,16 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 		return
 	}
 
-	entry, services, t := node.entry, c, ui.Untrack(c.Theme)
+	entry, services := node.entry, c
 	expanded := a.expandedFiles()
 	hidden := strings.HasPrefix(entry.Name, ".")
-	ink := func() s.Color {
-		if !p.dark {
-			return s.Palette.Text
-		}
-		if item.Selected() {
-			if hidden {
-				return s.Palette.Text
-			}
-			return p.muted.Mix(p.text, 0.40)
-		}
-		if hidden {
-			return s.Hex("#cccccc")
-		}
-		return p.muted.Mix(p.text, 0.25)
-	}
-
-	// Hover and selection paint on the tree row itself so both share the same
-	// full-width shape. The inner content row only carries the indent.
-	item.Element().Style(s.When(func() bool { return !item.Selected() }, s.Hover(s.Background(s.Palette.SurfaceHover))), uikit.ColorTransition())
-	row := ui.Row().Style(s.Width(s.Fill), s.Height(23), s.Gap(t.Space(0.5)), s.Align(s.Center),
-		s.PaddingStart(t.Space(1+4*float32(node.depth))), s.PaddingEnd(t.Space(2)))
-	row.Style(s.When(func() bool {
-		cut := a.filesF.Cut.Get()
-		return cut != nil && cut.path == path && a.current() != nil && a.current().Workspace == cut.root
-	}, s.Opacity(0.5)))
-	// The arrow keeps the muted ink of every other row: the chosen row is
-	// only tinted, so there is no accent for the accent text to sit on.
-	arrowInk := s.Palette.TextMuted
-	row.Children(func() {
-
-		arrow := func(open bool) func() {
-			return func() {
-				box := ui.Box().Style(s.Width(t.Space(4)), s.Height(t.Space(4)), s.NoShrink(true))
-				box.Draw(func(painter *ui.Painter, r ui.Rect) {
-					var chevron ui.Path
-					if open {
-						chevron.MoveTo(r.X+r.W/4, r.Y+r.H*3/8).LineTo(r.X+r.W/2, r.Y+r.H*5/8).LineTo(r.X+r.W*3/4, r.Y+r.H*3/8)
-					} else {
-						chevron.MoveTo(r.X+r.W*3/8, r.Y+r.H/4).LineTo(r.X+r.W*5/8, r.Y+r.H/2).LineTo(r.X+r.W*3/8, r.Y+r.H*3/4)
-					}
-					painter.StrokePath(&chevron, 1.5, arrowInk)
-				})
-			}
-		}
-		if entry.Dir {
-			// The row follows its own key of the expanded set: Show rebuilds the
-			// arrow when that directory opens or closes, rather than painting a
-			// choice a Draw cannot follow.
-			ui.Show(func() bool { return expanded.Has(path) }, arrow(true), arrow(false))
-		} else {
-			ui.Box().Style(s.Width(t.Space(4)), s.Height(t.Space(4)), s.NoShrink(true))
-		}
-		text := ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.TextColor(ink)).TooltipTruncated()
-		if hidden {
-			text.Style(s.Opacity(0.55))
-		}
+	row := uikit.IndentedTreeRow(item, node.name, uikit.IndentedTreeRowOptions{
+		Depth: node.depth, Branch: entry.Dir, Expanded: func() bool { return expanded.Has(path) },
+		Height: 23, DimLabel: hidden, Ink: uikit.TreeLabelInk(p.dark, hidden, item.Selected, p.muted, p.text),
+		DimRow: func() bool {
+			cut := a.filesF.Cut.Get()
+			return cut != nil && cut.path == path && a.current() != nil && a.current().Workspace == cut.root
+		},
 	})
 	// The interactive row content takes the click, so sync its choice with
 	// the tree before opening; keyboard navigation continues from that row.
@@ -889,16 +829,9 @@ func (a *desktop) submitFilePrompt() {
 		a.closeFilePrompt()
 		return
 	}
-	if f.Rename {
-		for _, scope := range a.editorScopesInWorkspace(workspace) {
-			for _, open := range a.editorDocuments(scope) {
-				if workspacePathContains(path, open.Path) && (open.Saving.Peek() ||
-					(open.Editor != nil && open.Editor.Buffer != nil && open.Editor.Buffer.Modified())) {
-					f.PromptErr.Set(locales.Text("请先保存此文件的修改，再重命名。"))
-					return
-				}
-			}
-		}
+	if f.Rename && a.editorPathWritePending(workspace, path) != nil {
+		f.PromptErr.Set(locales.Text("请先保存此文件的修改，再重命名。"))
+		return
 	}
 	full := name
 	if f.NewParent != "" {
@@ -953,9 +886,81 @@ func (a *desktop) finishFilePrompt(generation uint64, err error) bool {
 	return true
 }
 
+// editorPathWritePending detects dirty or saving buffers in every independent
+// editor tab viewing the physical path, including a directory's descendants.
+func (a *desktop) editorPathWritePending(workspace, path string) *workspaceFile {
+	// Two different workspace roots can refer to the same on-disk file
+	// (e.g. a monorepo and one of its subprojects). Compare absolute,
+	// segment-aware paths rather than only roots or relative file names.
+	target, err := filepath.Abs(filepath.Join(workspace, filepath.FromSlash(path)))
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	check := func(scope editorScope) *workspaceFile {
+		key := scope.key()
+		if seen[key] || scope.root == "" {
+			return nil
+		}
+		seen[key] = true
+		blocked := func(file *workspaceFile) bool {
+			if file == nil || !(file.Saving.Peek() || file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Modified()) {
+				return false
+			}
+			actual, err := filepath.Abs(filepath.Join(scope.root, filepath.FromSlash(file.Path)))
+			return err == nil && workspacePathContains(target, actual)
+		}
+		for _, file := range a.editorDocumentsByTab[key] {
+			if blocked(file) {
+				return file
+			}
+		}
+		if file := a.workspaceFiles[key]; blocked(file) {
+			return file
+		}
+		return nil
+	}
+	for _, tab := range a.tabs {
+		if file := check(editorScopeForTab(tab)); file != nil {
+			return file
+		}
+	}
+	// Standalone editor views use a workspace-root key instead of a tab
+	// ID; preserve their protection without creating temporary editor maps.
+	for key := range a.editorDocumentsByTab {
+		if !strings.HasPrefix(key, editorTabKeyPrefix) {
+			if file := check(editorScopeForKey(key)); file != nil {
+				return file
+			}
+		}
+	}
+	for key := range a.workspaceFiles {
+		if !strings.HasPrefix(key, editorTabKeyPrefix) {
+			if file := check(editorScopeForKey(key)); file != nil {
+				return file
+			}
+		}
+	}
+	return nil
+}
+
+func (a *desktop) canDeleteExplorerPath(workspace, path string) bool {
+	if file := a.editorPathWritePending(workspace, path); file != nil {
+		// Do not delete the disk file only to ask about discarding its editor
+		// afterwards. Cancelling that later prompt cannot restore the file.
+		message := locales.Text("存在未保存的文件修改")
+		if file.Saving.Peek() {
+			message = locales.Text("文件正在保存，请稍后关闭")
+		}
+		a.notify(message + "：" + file.Path)
+		return false
+	}
+	return true
+}
+
 func (a *desktop) deleteFileEntry(entry backend.FileEntry) {
 	t := a.current()
-	if t == nil {
+	if t == nil || !a.canDeleteExplorerPath(t.Workspace, entry.Path) {
 		return
 	}
 	kind := locales.Text("文件")
@@ -964,11 +969,23 @@ func (a *desktop) deleteFileEntry(entry backend.FileEntry) {
 	}
 	detail := locales.Text("确定删除") + kind + "「" + entry.Name + locales.Text("」吗？此操作不可恢复。")
 	workspace := t.Workspace
-	a.confirmAction(locales.Text("确认删除"), detail, func() error {
-		return a.core.DeletePath(backend.DeletePathRequest{Workspace: workspace, Paths: []string{entry.Path}, Recursive: entry.Dir})
-	}, func() {
-		a.explorerPathChanged(workspace, entry.Path)
-		a.notifySuccess(locales.Text("已删除") + kind + "「" + entry.Name + "」")
+	// The native dialog is asynchronous. Recheck on the UI thread after
+	// confirmation, before starting a destructive filesystem operation.
+	a.confirmAction(locales.Text("确认删除"), detail, nil, func() {
+		if a.closing || !a.canDeleteExplorerPath(workspace, entry.Path) {
+			return
+		}
+		go func() {
+			err := a.core.DeletePath(backend.DeletePathRequest{Workspace: workspace, Paths: []string{entry.Path}, Recursive: entry.Dir})
+			a.win.Update(func() {
+				if err != nil {
+					a.notifyError(err.Error())
+					return
+				}
+				a.explorerPathChanged(workspace, entry.Path)
+				a.notifySuccess(locales.Text("已删除") + kind + "「" + entry.Name + "」")
+			})
+		}()
 	})
 }
 
@@ -1454,25 +1471,20 @@ func (a *desktop) fileInfoContent() {
 
 func (a *desktop) fileInfoSection(title string, rows [][2]string) {
 	c := ui.Current()
-	ui.Column().Style(s.Gap(3)).Children(func() {
-
-		ui.Text(strings.ToUpper(title)).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
-		divider()
+	uikit.PropertySection(strings.ToUpper(title), func() {
 		for _, row := range rows {
 			if row[1] == "" {
 				continue
 			}
 			row := row
-			ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
-				ui.Box().Style(s.Width(96)).Children(func() { fieldLabel(row[0]) })
-				uikit.Tooltip(ui.Text(row[1]).Style(s.Font(monoFamily), s.FontSize(fsTiny), s.Grow(1), s.SingleLine(true)).Selectable(), row[1])
+			uikit.PropertyRow(row[0], row[1], uikit.PropertyRowOptions{Monospace: monoFamily, Action: func() {
 				iconAction("copy-"+title+row[0], locales.Text("复制"), "copy", 18, func() {
 					c.WriteClipboard(row[1])
 					c.Toast(locales.Text("已复制"))
 				})
-			})
+			}})
 		}
-	})
+	}, a.secondaryInk())
 }
 
 // ---- Git diff ------------------------------------------------------------
@@ -1647,9 +1659,15 @@ type gitTreeNode struct {
 
 func buildGitTree(files []backend.GitDiffFile) []*gitTreeNode {
 	root := &gitTreeNode{index: -1}
+	// Index directory prefixes once. Wide trees previously scanned every
+	// preceding sibling for each new directory, making a large Git dialog
+	// quadratic even before its virtual rows had a chance to render.
+	dirs := make(map[string]*gitTreeNode)
 	for index, file := range files {
-		parts := strings.Split(filepath.ToSlash(file.Path), "/")
+		path := filepath.ToSlash(file.Path)
+		parts := strings.Split(path, "/")
 		node := root
+		prefixEnd := 0
 		for n, name := range parts {
 			// A deleted file and a new folder can have the same name.
 			if n == len(parts)-1 {
@@ -1658,16 +1676,13 @@ func buildGitTree(files []backend.GitDiffFile) []*gitTreeNode {
 				})
 				break
 			}
-			path := "dir:" + strings.Join(parts[:n+1], "/")
-			var child *gitTreeNode
-			for _, existing := range node.children {
-				if existing.path == path {
-					child = existing
-					break
-				}
-			}
+			prefixEnd += len(name)
+			prefix := path[:prefixEnd]
+			prefixEnd++ // separator before the next part
+			child := dirs[prefix]
 			if child == nil {
-				child = &gitTreeNode{name: name, path: path, index: -1}
+				child = &gitTreeNode{name: name, path: "dir:" + prefix, index: -1}
+				dirs[prefix] = child
 				node.children = append(node.children, child)
 			}
 			node = child
@@ -1709,8 +1724,8 @@ func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile,
 	expanded := ui.NewSet(openPaths...)
 	// The Git tree picks files the quiet way the file tree does; the default
 	// accent fill is loud beside the diff.
-	ui.Tree(nodes, func(node *gitTreeNode) string { return node.path }, func(node *gitTreeNode) []*gitTreeNode { return node.children }, func(node *gitTreeNode, row ui.TreeRow) {
-		rowEl := row.Element().OnClick(func() {
+	uikit.QuietTree(nodes, func(node *gitTreeNode) string { return node.path }, func(node *gitTreeNode) []*gitTreeNode { return node.children }, func(node *gitTreeNode, row ui.TreeRow) {
+		rowEl := uikit.QuietTreeRow(row).OnClick(func() {
 			if node.index < 0 {
 				row.Toggle()
 			} else {
@@ -1719,19 +1734,17 @@ func (a *desktop) gitTreeRows(nodes []*gitTreeNode, files []backend.GitDiffFile,
 		})
 		// Paint the text color explicitly before and after selection so the
 		// color transition never animates from an unset (transparent) value.
-		rowEl.Style(s.TextColor(s.Palette.Text), s.When(func() bool { return !row.Selected() }, s.Hover(s.Background(s.Palette.SurfaceHover))), uikit.ColorTransition())
-		ui.Text(node.name).Style(s.FontSize(fsSmall), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).TooltipTruncated()
-		ui.Text(node.status).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
+		rowEl.Style(s.TextColor(s.Palette.Text))
+		uikit.CompactTreeLabel(node.name)
+		uikit.TreeMetadata(node.status, a.secondaryInk())
 		if node.index >= 0 {
 			file := files[node.index]
 			if file.Added > 0 {
-				ui.Textf("+%d", file.Added).Style(s.FontSize(fsTiny), s.TextColor(s.Palette.Success))
+				uikit.TreeMetadata(fmt.Sprintf("+%d", file.Added), s.Palette.Success)
 			}
 			if file.Deleted > 0 {
-				ui.Textf("-%d", file.Deleted).Style(s.FontSize(fsTiny), s.TextColor(s.Palette.Danger))
+				uikit.TreeMetadata(fmt.Sprintf("-%d", file.Deleted), s.Palette.Danger)
 			}
 		}
-	}).Expanded(expanded).Select(choice).RowLabel(func(node *gitTreeNode) string { return node.name }).RowHeight(25).
-		SelectionColor(selectionFill(s.Palette.Accent)).
-		Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Key("git-tree")
+	}, 25, s.Palette.Accent).Expanded(expanded).Select(choice).RowLabel(func(node *gitTreeNode) string { return node.name }).Key("git-tree")
 }

@@ -23,86 +23,42 @@ func surfaceFill() s.Color { return s.Palette.Surface }
 // Composer pickers share native dismissal and track the width and position of
 // the row they belong to, without changing transcript layout.
 func (a *desktop) composerPopover(anchor ui.Element, open *surfaceState, label string, height float32, revision *ui.Signal[uint64], build func(ui.Element), onDismiss ...func()) {
-	ui.PopoverBase(anchor, open.signal(onDismiss...), func(panel ui.Element) {
-		uikit.MenuPanel(panel, uikit.MenuOptions{MaxHeight: height, MaxHeightPercent: 85, NoScroll: true})
-		panel.Label(label).KeepFocus().Style(s.Direction(s.Vertical), s.Padding(0), s.Gap(gapTight), s.Height(height), s.MaxWidth(s.Percent(100)), s.Overflow(s.Clip), uikit.PopupTransition())
+	uikit.PickerPopover(anchor, open.signal(onDismiss...), label, height, func(panel ui.Element) {
 		ui.DynamicOn(revision.Get, func(uint64) { build(panel) })
-	}, ui.Placement{Side: ui.SideTop, Align: s.Center, Offset: 6, MatchWidth: true})
+	})
 }
 
 // ---- Badges --------------------------------------------------------------
 
-// pillTone is the semantic colour of a badge or status pill.
-type pillTone int
+// Ally maps domain states to the kit's generic semantic tones; the kit owns
+// badge and indicator presentation.
+type pillTone = uikit.Tone
 
 const (
-	pillNeutral pillTone = iota
-	pillAccent
-	pillOK
-	pillWarn
-	pillDanger
-	pillInfo
+	pillNeutral = uikit.Default
+	pillAccent  = uikit.Primary
+	pillOK      = uikit.Success
+	pillWarn    = uikit.Warning
+	pillDanger  = uikit.Error
+	pillInfo    = uikit.Info
 )
 
-// pillColor resolves a tone against the active theme.
 func pillColor(tone pillTone, ink ...s.Color) s.Color {
-	switch tone {
-	case pillAccent:
-		return s.Palette.Accent
-	case pillOK:
-		return toneColor("ok", ink...)
-	case pillWarn:
-		return toneColor("warn", ink...)
-	case pillDanger:
-		return toneColor("error", ink...)
-	case pillInfo:
-		return toneColor("info", ink...)
+	if tone == pillInfo {
+		return uikit.SecondaryInk(ink) // Keep the existing neutral info text.
 	}
-	return uikit.SecondaryInk(ink)
+	return uikit.StatusInk(tone, ink...)
 }
 
-// pill is the single badge: a capsule tinted from its tone, so statuses read
-// the same on every page.
 func pill(text string, tone pillTone) ui.Element {
-	semantic := uikit.Default
-	switch tone {
-	case pillAccent:
-		semantic = uikit.Primary
-	case pillOK:
-		semantic = uikit.Success
-	case pillWarn:
-		semantic = uikit.Warning
-	case pillDanger:
-		semantic = uikit.Error
-	case pillInfo:
-		semantic = uikit.Info
-	}
-	return uikit.ColorTag(text, uikit.TagOptions{Tone: semantic, Small: true, Round: true, Borderless: true})
+	return uikit.ColorTag(text, uikit.TagOptions{Tone: tone, Small: true, Round: true, Borderless: true})
 }
 
-// pillDot is the tiny state dot used next to a pill or a row label.
-func pillDot(tone pillTone) ui.Element {
+func pillDot(tone pillTone) ui.Element { return uikit.StatusDot(pillDotColor(tone), 7) }
 
-	return ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4), s.Background(pillDotColor(tone)))
-}
-
-// Indicators are small solid marks, not text: keep light-mode fills clear
-// instead of reusing the deeper ink required for readable status labels.
 func pillDotColor(tone pillTone) s.Color {
-	c := ui.Current()
-	if ui.Untrack(c.Theme).Dark {
+	if tone == pillInfo && ui.Untrack(ui.Current().Theme).Dark {
 		return pillColor(tone)
 	}
-	switch tone {
-	case pillOK:
-		return s.Hex("#25a66b")
-	case pillWarn:
-		return s.Hex("#dfa029")
-	case pillDanger:
-		return s.Hex("#df5656")
-	case pillAccent, pillInfo:
-		return s.Palette.Accent
-	default:
-		return s.Hex("#aab0bb")
-	}
+	return uikit.IndicatorInk(tone)
 }

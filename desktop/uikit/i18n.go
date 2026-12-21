@@ -1,6 +1,10 @@
 package uikit
 
-import "github.com/egoist/mygo/ui"
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // UI kit messages remain independent of Ally and never translate caller data.
 // Keep value IDs separate from labels so a language switch cannot change a value.
@@ -25,8 +29,9 @@ func kitText(source string) string {
 		return source
 	}
 	index := 0
-	switch c.Locale() {
-	case "zh-Hans":
+	language, _, _ := strings.Cut(c.Locale(), "-")
+	switch strings.ToLower(language) {
+	case "zh":
 		index = 1
 	case "ja":
 		index = 2

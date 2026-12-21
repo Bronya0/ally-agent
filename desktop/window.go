@@ -16,6 +16,10 @@ import (
 // sub-view is a method so a page can be read (and ported) on its own.
 func (a *desktop) view() {
 	c := ui.Current()
+	bar := c.TitleBar()
+	// Native traffic lights and their inset can change in full screen. Refresh
+	// only the header, leaving the active page and its editor state mounted.
+	ui.Watch(bar.Get, func(_, _ ui.TitleBar) { a.touchUI("header") })
 	a.route = ui.NewSignal(a.routeSnapshot())
 	a.viewTabs = viewData[[]*conversation]{value: ui.NewSignalFunc(slices.Clone(a.tabs), nil)}
 	a.viewPrefs = a.viewPrefsSnapshot()
@@ -23,7 +27,7 @@ func (a *desktop) view() {
 	ui.Watch(a.viewRevision("theme").Get, func(_, _ uint64) { c.SetTheme(a.theme()) })
 	ui.Show(func() bool { return a.route.Get().ready }, a.globalShortcuts)
 	a.mountNotices()
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Selectable().Children(func() {
+	uikit.WindowSurface(func() {
 		a.viewRegion("header", a.headerBar)
 		content := func() {
 			ui.Column().Key("page-content").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
@@ -79,7 +83,6 @@ func (a *desktop) view() {
 	a.sessionRenameDialog()
 	a.viewRegion("image-preview", a.imagePreviewDialog)
 	ui.Show(a.petals.Get, a.petalsOverlay)
-	bar := c.TitleBar()
 	fileRevision := a.viewRevision("active-file")
 	uikit.Messages(func() float32 {
 		top := max(headerBarHeight, bar.Get().Height)
@@ -139,25 +142,11 @@ func (a *desktop) pageContent(width float32) {
 func (a *desktop) panelPage(title, subtitle string, headerActions func(), body func()) {
 	fixed := a.page == "models" || a.page == "mcp" || a.page == "skills" || a.page == "ssh" || a.page == "tasks" || a.page == "settings" || a.page == "plugins"
 
-	if fixed {
-
-		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(gapSection)).Style(s.Padding(padPage, padPage, padPage+8)).Children(func() {
-			if title != "" {
-				pageHeader(title, subtitle, headerActions)
-			}
-			body()
-		})
-		return
+	o := uikit.PanelPageOptions{Title: title, Subtitle: subtitle, HeaderActions: headerActions, Fixed: fixed}
+	if !fixed {
+		o.Scroll = a.pageScrollState(pagePane{})
 	}
-	a.pageScroller(pagePane{}).Children(func() {
-
-		ui.Column().Style(s.Padding(padPage, padPage, padPage+8)).Style(s.Gap(gapSection)).Children(func() {
-			if title != "" {
-				pageHeader(title, subtitle, headerActions)
-			}
-			body()
-		})
-	})
+	uikit.PanelPage(o, body)
 }
 
 // pagePane identifies the current list or form within a management page.
@@ -168,12 +157,16 @@ type pagePane struct {
 	tab            int
 }
 
-func (a *desktop) pageScroller(pane pagePane) ui.Element {
+func (a *desktop) pageScrollState(pane pagePane) *ui.ScrollState {
 	if a.pageScroll == nil || a.pagePane != pane {
 		a.pagePane = pane
 		a.pageScroll = ui.NewScrollState()
 	}
-	return ui.ScrollView().TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0))
+	return a.pageScroll
+}
+
+func (a *desktop) pageScroller(pane pagePane) ui.Element {
+	return uikit.PageScroll(a.pageScrollState(pane))
 }
 
 // chatPage hosts the conversation, optional explorer tree and one or more editor groups.

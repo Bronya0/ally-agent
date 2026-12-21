@@ -146,12 +146,7 @@ func liveDisclosure(key, label string, kind disclosureKind, open *ui.Signal[bool
 }
 
 func disclosureButton(b ui.Element, label string, kind disclosureKind, icon func()) ui.Element {
-	if kind == disclosureCard {
-		b = uikit.ActionOn(b, label, uikit.ActionOptions{Style: uikit.Quaternary, Small: true})
-	} else {
-		b, _ = uikit.ButtonOn(b, label, uikit.ButtonSecondary, false, nil, uikit.ActionOptions{})
-	}
-	return b.Children(icon)
+	return uikit.DisclosureActionOn(b, label, kind == disclosureCard, icon)
 }
 
 func primary(s string) ui.Element {
@@ -189,46 +184,14 @@ func choiceChip(key, text string, selected bool, tone style.Color, toneInk bool)
 }
 
 func choiceChipOn(el ui.Element, key, text string, tone style.Color, toneInk bool) ui.Element {
-	return el.Key(key).Label(text).Style(style.Height(heightControl), style.Padding(0, 8), style.Gap(gapTight),
-		style.Radius(radiusControl), style.Cursor(style.CursorPointer), uikit.ChoiceColors(tone)).Children(func() {
-		if toneInk {
-			ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(tone))
-		}
-		ui.Text(text).Style(style.FontSize(fsSmall), style.SingleLine(true)).Unselectable()
-	})
+	return uikit.ChoiceChipOn(el, key, text, tone, toneInk)
 }
 
 // selectionRow is the vertical-list form of the selected look: accent tint,
 // accent ink, bold label and a reserved accent rail, so the text never shifts
 // when the choice changes. Used by the settings rail and any other one-of-N list.
 func selectionRow(key any, text string, selected bool, ink ...style.Color) ui.Element {
-	text = locales.Text(text)
-
-	b := ui.ButtonBase().Key(key).Style(style.Width(style.Fill), style.Height(heightControl+2), style.Padding(0, 8), style.Justify(style.Start), style.Radius(radiusControl), style.Cursor(style.CursorPointer)).Label(text)
-	fill, color := style.Transparent, uikit.SecondaryInk(ink)
-
-	switch {
-	case selected:
-		fill, color = selectionFill(style.Palette.Accent), style.Palette.Accent
-	default:
-		b.Style(style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))
-	}
-
-	b.Style(style.Background(fadeColor(b, "row-fill", fill))).Style(style.TextColor(color))
-	return b.Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Gap(gapField), style.Align(style.Center)).Children(func() {
-			rail := ui.Box().Style(style.Width(3), style.Height(13), style.NoShrink(true), style.Radius(2))
-			if selected {
-
-				rail.Style(style.Background(color))
-			}
-			glyph := ui.Text(text).Style(style.FontSize(fsSmall), style.TextColor(color), style.SingleLine(true))
-			if selected {
-
-				glyph.Style(style.FontWeight(600))
-			}
-		})
-	})
+	return uikit.SelectionRow(key, locales.Text(text), selected, ink...)
 }
 
 func iconButton(id, tip, name string, fn func()) ui.Element {
@@ -258,10 +221,7 @@ func railNavigationButton(id, label, iconName string, expanded, active bool, tra
 }
 
 func railToggleButton(id, tip, name string, fn func(), ink ...style.Color) ui.Element {
-	b := uikit.Tooltip(ui.ButtonBase().Key(id).Style(style.Width(heightRailItemCollapsed), style.Height(heightRailItemCollapsed), style.AlignSelf(style.Center), style.Align(style.Center), style.Justify(style.Center), style.Radius(radiusRailBadge)).
-		Label(tip), tip).Style(style.TextColor(uikit.SecondaryInk(ink))).Style(style.Cursor(style.CursorPointer)).OnClick(fn)
-	b.Style(style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)))
-	return b.Children(func() { iconGlyph(name, sizeRailToggleIcon).Style(style.NoShrink(true)) })
+	return uikit.NavRailToggle(id, tip, iconImage(name), fn, ink...)
 }
 
 func iconGlyph(name string, size float32) ui.Element {
@@ -284,20 +244,10 @@ func iconGlyph(name string, size float32) ui.Element {
 // across the header and footer, so the bar ends up beside the whole surface
 // instead of the list it moves. The still groups and the scrolling rows share
 // the panel's own padding, so neither needs a negative margin.
-func menuFixedGroup() ui.Element {
-	return ui.Column().Style(style.Width(style.Fill), style.NoShrink(true))
-}
+func menuFixedGroup() ui.Element { return uikit.MenuFixedGroup() }
 
-// menuScrollingRows is the list between a menu's still groups. Its height is
-// the panel's own cap (max DIPs, or percent of the window) minus the groups.
 func menuScrollingRows(percent, limit, chrome float32) ui.Element {
-	return ui.ScrollView().Style(style.Width(style.Fill), style.MinHeight(0), style.MaxHeight(func() float32 {
-		h := limit
-		if win := ui.Current().Size().Get().Height * percent / 100; win < h {
-			h = win
-		}
-		return max(120, h-chrome)
-	}))
+	return uikit.MenuScrollingRows(percent, limit, chrome)
 }
 
 func card(key any, build func()) ui.Element {
@@ -372,18 +322,16 @@ func fieldLabelRequired(s string) { uikit.FieldLabelRequired(s) }
 // the label carries the kit's required marker and still names the control, so a
 // click focuses it and assistive technology reads the same name.
 func fieldRowRequired(id, name string, value *string) {
-	ui.Column().Key("field-"+id).Style(style.Gap(gapTight), style.JustifySelf(style.Stretch), style.AlignSelf(style.Stretch), style.MinWidth(0), style.NoShrink(true)).Children(func() {
-		label := uikit.FieldLabelRequired(name)
-		uikit.Input(value).Placeholder(fieldExample(id, name)).Style(style.Width(style.Fill)).Style(style.MinWidth(0)).Style(style.FontSize(fsBody)).LabelledBy(label)
+	uikit.RequiredFormField("field-"+id, name, func() ui.Element {
+		return uikit.Input(value).Placeholder(fieldExample(id, name)).Style(style.MinWidth(0), style.FontSize(fsBody))
 	})
 }
 
 // fieldRowRequiredPassword is fieldRowRequired for a secret the form cannot be
 // saved without.
 func fieldRowRequiredPassword(id, name string, value *string) {
-	ui.Column().Key("field-"+id).Style(style.Gap(gapTight), style.JustifySelf(style.Stretch), style.AlignSelf(style.Stretch), style.MinWidth(0), style.NoShrink(true)).Children(func() {
-		label := uikit.FieldLabelRequired(name)
-		uikit.PasswordInput(id, name, value, fieldExample(id, name)).Style(style.Width(style.Fill)).LabelledBy(label)
+	uikit.RequiredFormField("field-"+id, name, func() ui.Element {
+		return uikit.PasswordInput(id, name, value, fieldExample(id, name))
 	})
 }
 
@@ -391,14 +339,12 @@ func fieldRowRequiredPassword(id, name string, value *string) {
 // control for assistive technology and focuses it when clicked, which a hand
 // written Text above the input never did.
 func fieldRow(id, name string, value *string, password bool) {
-	ui.Field(name, func() {
+	uikit.FormField("field-"+id, name, func() ui.Element {
 		if password {
-			uikit.PasswordInput(id, name, value, fieldExample(id, name)).Style(style.Width(style.Fill))
-		} else {
-			uikit.Input(value).Placeholder(fieldExample(id, name)).Style(style.Width(style.Fill)).Style(style.MinWidth(0)).Style(style.FontSize(fsBody))
+			return uikit.PasswordInput(id, name, value, fieldExample(id, name))
 		}
-	}).Key("field-"+id).
-		Style(style.JustifySelf(style.Stretch), style.AlignSelf(style.Stretch), style.MinWidth(0), style.NoShrink(true))
+		return uikit.Input(value).Placeholder(fieldExample(id, name)).Style(style.MinWidth(0), style.FontSize(fsBody))
+	})
 }
 
 func textField(id, placeholder, name string, value *string) ui.Element {
@@ -420,50 +366,18 @@ type tabStrip struct {
 	reorderFrom string
 }
 
-// tabWheelStep scales a wheel's notches along a strip: a notch moves a page
-// down by a few lines, while a strip is as long as it has tabs, so 1:1
-// crawls. A touchpad's pixels go as they come.
-const tabWheelStep = 3
-
-// tabPan is how a drag moves the strip: a drag follows the pointer, so the
-// offset lands in the frame after the one that asked for it.
-var tabPan = ui.Animation{Duration: time.Millisecond}
-
 // ScrollbarInsets keeps the tab strip's thumb below its clipped parent.
 func tabScroller(s *tabStrip) ui.Element {
 	var st *ui.ScrollState
 	if s != nil {
 		st = s.scrollState()
 	}
-	return horizontalScroller(st).ScrollbarInsets(style.Pad(0, 0, -20, 0))
+	return uikit.TabScroller(st)
 }
 
 // horizontalScroller turns a plain wheel sideways, and hands it back to
 // the parent once the lane has nowhere left to go.
-func horizontalScroller(st *ui.ScrollState) ui.Element {
-	e := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX))
-	if st == nil {
-		return e
-	}
-	return e.TrackScroll(st).OnScroll(func(ev ui.ScrollEvent) bool {
-		// A strip that fits, and one at either end, leaves the wheel to the
-		// page around it.
-
-		if ev.DY == 0 || ev.DX != 0 || ev.Mods&ui.Shift != 0 || st.MaxX() <= 0 {
-			return false
-		}
-		step := ev.DY
-		if !ev.Precise {
-			step *= tabWheelStep
-		}
-		to := max(float32(0), min(st.X()+step, st.MaxX()))
-		if to == st.X() {
-			return false
-		}
-		st.ScrollTo(to, st.Y(), ui.Smooth)
-		return true
-	})
-}
+func horizontalScroller(st *ui.ScrollState) ui.Element { return uikit.HorizontalScroller(st) }
 
 // tabStripOf is the strip known by id. It lives on the desktop so two strips,
 // or two windows in a test, never share a place.
@@ -486,13 +400,7 @@ func (a *desktop) tabStripOf(id string) *tabStrip {
 // pan moves the strip with the press dragging it, when it has somewhere to go:
 // a strip that fits stays put whatever the pointer does.
 func (s *tabStrip) pan() {
-	defer func() { s.gesture.DX, s.gesture.DY = 0, 0 }()
-	if s.scrollState().MaxX() <= 0 || s.gesture.DX == 0 {
-		return
-	}
-	// The tabs follow the pointer: it moves right, they show earlier.
-	st := s.scrollState()
-	st.ScrollTo(st.X()-s.gesture.DX, st.Y(), tabPan)
+	uikit.PanTabStrip(s.scrollState(), &s.gesture)
 }
 
 func (a *desktop) scrollTabs(id string, selected *int, changed func(), labels ...string) {
@@ -512,10 +420,7 @@ func (a *desktop) scrollTabsStyle(id string, selected *int, o uikit.TabOptions, 
 
 func (a *desktop) scrollTabStrip(id string, build func(*uikit.TabGesture)) {
 	strip := a.tabStripOf(id)
-	strip.gesture.OnMove = strip.pan
-	ui.Box().Key(id).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
-		tabScroller(strip).Style(style.Width(style.Fill)).Children(func() { build(&strip.gesture) })
-	})
+	uikit.ScrollableTabStrip(id, strip.scrollState(), &strip.gesture, build)
 }
 
 // segmentedInk is segmented with the palette's secondary-text tone.
@@ -551,15 +456,7 @@ func statusTone(status string) string {
 }
 
 func toneColor(status string, ink ...style.Color) style.Color {
-	switch statusTone(status) {
-	case "ok":
-		return style.Palette.Success
-	case "warn":
-		return style.Palette.Warning
-	case "error":
-		return style.Palette.Danger
-	}
-	return uikit.SecondaryInk(ink)
+	return uikit.StatusInk(pillToneOf(status), ink...)
 }
 
 func statusDot(status string) ui.Element {
@@ -589,12 +486,7 @@ func (a *desktop) modalCard(open *surfaceState, width float32, build func(), onD
 	uikit.Dialog(open.signal(onDismiss...), width, func(ui.Element) { modalBody(build) })
 }
 
-func modalBody(build func()) {
-	size := ui.Current().Size()
-	ui.ScrollView().Style(style.MaxHeight(func() float32 { return max(120, size.Get().Height-92) })).Children(func() {
-		ui.Column().Style(style.Gap(gapSection)).Selectable().Children(build)
-	})
-}
+func modalBody(build func()) { uikit.DialogBody(build) }
 
 // formDialog pins the title and actions while only the form body scrolls.
 func (a *desktop) formDialog(open *surfaceState, width, preferredHeight float32, title, subtitle string, body, actions func(), onClose ...func()) {
@@ -611,52 +503,19 @@ func (a *desktop) formSurface(open *surfaceState, width float32, build func(ui.E
 }
 
 func formPanel(panel ui.Element, preferredHeight float32, title, subtitle string, close, body, actions func()) {
-	size := ui.Current().Size()
-	panel.Label(title).Style(style.Height(func() float32 {
-		h := size.Get().Height
-		return min(max(preferredHeight, h*0.65), max(240, h*0.88))
-	}))
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Selectable().Children(func() {
-		ui.Row().Style(style.NoShrink(true), style.Gap(gapField), style.Align(style.Center), style.Padding(8, 8, 10)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-				ui.Text(title).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
-				if subtitle != "" {
-					fieldNote(subtitle)
-				}
-			})
-			iconAction("dialog-close", locales.Text("关闭"), "close", 24, close)
-		})
-		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapSection), style.Padding(0, 8, 10)).Children(body)
-		})
-		ui.Row().Style(style.NoShrink(true), style.Gap(gapField), style.Justify(style.End), style.Padding(10, 8, 8)).Children(actions)
-	})
+	uikit.FormDialogPanel(panel, uikit.FormDialogOptions{
+		PreferredHeight: preferredHeight, Title: title, Subtitle: subtitle,
+		CloseLabel: locales.Text("关闭"), CloseIcon: iconImage("close"), OnClose: close,
+	}, body, actions)
 }
 
-func modalTitle(title, subtitle string) {
-	ui.Row().Style(style.Align(style.Center)).Children(func() {
-		ui.Column().Style(style.Gap(2)).Children(func() {
-			ui.Text(title).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
-			if subtitle != "" {
-				fieldNote(subtitle)
-			}
-		})
-		ui.Spacer()
-	})
-}
+func modalTitle(title, subtitle string) { uikit.DialogTitle(title, subtitle) }
 
-func modalActions(build func()) {
-	ui.Row().Style(style.Gap(gapField), style.Justify(style.End)).Children(build)
-}
+func modalActions(build func()) { uikit.DialogActions(build) }
 
 // ---- Composite layout helpers -------------------------------------------
 
-func kv(key, value string, ink ...style.Color) {
-	ui.Row().Style(style.Gap(gapField)).Children(func() {
-		ui.Box().Style(style.Width(96)).Children(func() { ui.Text(key).Style(style.FontSize(fsSmall), style.TextColor(uikit.SecondaryInk(ink))) })
-		ui.Text(value).Style(style.FontSize(fsSmall)).Selectable()
-	})
-}
+func kv(key, value string, ink ...style.Color) { uikit.KeyValueRow(key, value, 96, ink...) }
 
 // codeBlock renders read-only monospaced content with an optional line cap.
 // The 150px collapsed cap mirrors main's .tool-body so collapsed previews
@@ -734,19 +593,7 @@ func windowAction(id, tip, icon string, background style.Color, action func(), i
 }
 
 func footerBadge(id, name, value string, color style.Color, tip string, action func(), ink ...style.Color) ui.Element {
-	c := ui.Current()
-	b := uikit.Tooltip(ui.ButtonBase().Key(id).Style(style.Height(22), style.Padding(1, 6), style.Radius(11)).Label(tip), tip).Style(style.Cursor(style.CursorPointer)).OnClick(action)
-	b.Style(style.Background(surfaceFill()), style.Hover(style.Background(style.Palette.SurfaceHover)))
-	b.Children(func() {
-		ui.Row().Style(style.Gap(gapTight)).Children(func() {
-
-			ui.Box().Style(style.Padding(1, 4), style.Radius(6), style.Background(ui.Untrack(c.Theme).Surface.Mix(color, 0.18))).Children(func() {
-				ui.Text(name).Style(style.FontSize(fsTiny), style.FontWeight(style.Bold), style.TextColor(color))
-			})
-			ui.Text(value).Style(style.FontSize(fsTiny), style.FontWeight(style.Bold), style.TextColor(uikit.SecondaryInk(ink)))
-		})
-	})
-	return b
+	return uikit.FooterBadge(id, name, value, color, tip, action, ink...)
 }
 
 func (a *desktop) linkMenu(key string, links [][2]string) {
@@ -815,11 +662,7 @@ func transcriptAction(key, label string, icons ...string) ui.Element {
 }
 
 // Hover-dependent descendants use the parent's native hover and focus state.
-func hoverOrFocus(el ui.Element) func() bool {
-	hover := ui.NewSignal(false)
-	el.OnHover(hover.Set)
-	return func() bool { return hover.Get() || el.FocusWithin() }
-}
+func hoverOrFocus(el ui.Element) func() bool { return uikit.HoverOrFocus(el) }
 
 func secondClock() func() time.Time { return secondClockWhile(nil) }
 

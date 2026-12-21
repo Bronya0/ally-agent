@@ -123,3 +123,62 @@ func TestUnifiedSessionOneBodyAndNoRawToolOutput(t *testing.T) {
 		t.Fatal("disk projection stripped live tool results")
 	}
 }
+
+func TestUnifiedSessionPreservesGeneratedSuggestionsAndHTMLPreview(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	id := "generated-display"
+	html := "<p>" + strings.Repeat("中文演示", 8000) + "</p>"
+	rawArgs, err := json.Marshal(map[string]any{"html": html, "title": "演示"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rawArgs) <= 64*1024 {
+		t.Fatal("fixture must exceed generic argument byte limit")
+	}
+	// Generated presentation content remains useful after restart. A similarly
+	// large raw observation must still be omitted.
+	snap := SessionSnapshot{ID: id, Messages: []map[string]any{
+		{"role": "tool_call", "name": "suggest", "status": "success", "toolCallId": "s1", "args": `{"items":["Maybe test"]}`, "result": map[string]any{"ok": true, "data": map[string]any{"items": []string{"Run tests", "检查结果"}}}},
+		{"role": "tool_call", "name": "render_html", "status": "success", "toolCallId": "h1", "args": string(rawArgs), "result": map[string]any{"ok": true, "data": map[string]any{"accepted": true, "length": 32007}}},
+		{"role": "tool_call", "name": "read", "status": "success", "toolCallId": "r1", "args": strings.Repeat("x", 70000), "result": map[string]any{"output": "raw-observation"}},
+	}}
+	if err := a.SaveSession(snap); err != nil {
+		t.Fatal(err)
+	}
+	fresh := newIsolatedChatTestApp(t)
+	fresh.sessionsDir, fresh.historiesDir = a.sessionsDir, a.historiesDir
+	restored, err := fresh.LoadSession(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(restored.Messages) != 3 {
+		t.Fatalf("rows lost: %d", len(restored.Messages))
+	}
+	suggestions := restored.Messages[0]["result"].(map[string]any)["items"]
+	if !reflect.DeepEqual(suggestions, []any{"Run tests", "检查结果"}) {
+		t.Errorf("generated choices lost: %#v", suggestions)
+	}
+	restoredArgs, _ := restored.Messages[1]["args"].(string)
+	var rendered struct {
+		HTML  string `json:"html"`
+		Title string `json:"title"`
+	}
+	if err := json.Unmarshal([]byte(restoredArgs), &rendered); err != nil || rendered.HTML != html || rendered.Title != "演示" {
+		t.Errorf("HTML preview not preserved: args size=%d err=%v", len(restoredArgs), err)
+	}
+	if restored.Messages[2]["args"] != nil || restored.Messages[2]["result"].(map[string]any)["output"] != nil {
+		t.Fatal("raw read data persisted")
+	}
+	// Saving a reopened session uses JSON-decoded slices and flattened receipt
+	// fields rather than the original tool's in-memory data map.
+	if err := fresh.SaveSession(restored); err != nil {
+		t.Fatal(err)
+	}
+	resaved, err := fresh.LoadSession(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(resaved.Messages, restored.Messages) {
+		t.Fatal("re-saving the loaded receipt changed its presentation")
+	}
+}

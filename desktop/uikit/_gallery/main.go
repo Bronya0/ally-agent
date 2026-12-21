@@ -22,6 +22,12 @@ type gallery struct {
 	dialog              *ui.Signal[bool]
 	scroll              *ui.ScrollState
 	editor              *editor.State
+	query               *ui.Signal[string]
+	panelOpen           *ui.Signal[bool]
+	formName            string
+	theme               *ui.Theme
+	themeDark           bool
+	themeAccent         string
 }
 
 var galleryAccentOptions = func() []uikit.Option {
@@ -37,17 +43,23 @@ func galleryTheme(dark bool, accent string) *ui.Theme {
 	return uikit.BuiltinTheme(uikit.ThemeID(accent), dark)
 }
 
+func (g *gallery) applyTheme() {
+	if g.theme == nil || g.themeDark != g.dark || g.themeAccent != g.accent {
+		g.theme = galleryTheme(g.dark, g.accent)
+		g.themeDark, g.themeAccent = g.dark, g.accent
+	}
+	ui.Current().SetTheme(g.theme)
+}
+
 func (g *gallery) view() {
-	c := ui.Current()
-	applyTheme := func() { c.SetTheme(galleryTheme(g.dark, g.accent)) }
-	applyTheme()
+	g.applyTheme()
 	action := func() { uikit.Message(uikit.Success, "操作完成", 2*time.Second) }
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12), s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("Ally UI Kit").Style(s.FontSize(uikit.FontPageTitle), s.FontWeight(s.Bold))
 			ui.Spacer()
-			uikit.SelectField(&g.accent, galleryAccentOptions).Label("主题").Style(s.Width(120)).OnChange(applyTheme)
-			uikit.Switch(&g.dark, "深色主题").OnChange(applyTheme)
+			uikit.SelectField(&g.accent, galleryAccentOptions).Label("主题").Style(s.Width(120)).OnChange(g.applyTheme)
+			uikit.Switch(&g.dark, "深色主题").OnChange(g.applyTheme)
 		})
 		ui.ScrollView().TrackScroll(g.scroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Box().Style(s.Width(s.Fill), s.Columns(s.Tracks(s.Fr(1), s.Fr(1))), s.Gap(16)).Children(func() {
@@ -63,20 +75,21 @@ func (g *gallery) view() {
 					uikit.Action("打开对话框", uikit.ActionOptions{}).OnClick(func() { g.dialog.Set(true) })
 					uikit.Markdown("## Markdown\n\n原生 **选择** 与代码：`fmt.Println`。", nil)
 					uikit.CodeEditor(g.editor).Style(s.Height(300), s.Width(s.Fill))
+					g.compositeSamples()
 				})
 			})
 		})
 	})
-	ui.Dialog(g.dialog, func(panel ui.Element) {
-		uikit.DialogPanel(panel.Style(uikit.PopupTransition()), 360)
-		uikit.SectionTitle("对话框")
-		uikit.Action("关闭", uikit.ActionOptions{}).OnClick(func() { g.dialog.Set(false) })
+	uikit.Dialog(g.dialog, 420, func(panel ui.Element) {
+		uikit.FormDialogPanel(panel, uikit.FormDialogOptions{Title: "对话框", Subtitle: "固定标题与底栏", PreferredHeight: 360}, func() {
+			uikit.FormField("example-field", "名称", func() ui.Element { return uikit.Input(&g.formName).Element })
+		}, func() { uikit.Action("关闭", uikit.ActionOptions{}).OnClick(func() { g.dialog.Set(false) }) })
 	})
 	uikit.Messages()
 }
 
 func newGallery() *gallery {
-	return &gallery{accent: string(uikit.ThemeBlue), dialog: ui.NewSignal(false), scroll: ui.NewScrollState(), editor: &editor.State{Buffer: editor.NewBuffer("package main\n\nfunc main() {}\n")}}
+	return &gallery{accent: string(uikit.ThemeBlue), native: newNativeGallery(), query: ui.NewSignal(""), panelOpen: ui.NewSignal(true), dialog: ui.NewSignal(false), scroll: ui.NewScrollState(), editor: &editor.State{Buffer: editor.NewBuffer("package main\n\nfunc main() {}\n")}}
 }
 
 func main() {

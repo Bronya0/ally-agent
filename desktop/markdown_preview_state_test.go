@@ -153,3 +153,44 @@ func TestMarkdownPreviewSizeBoundary(t *testing.T) {
 		})
 	}
 }
+
+func BenchmarkOversizeMarkdownPreview(b *testing.B) {
+	file := &workspaceFile{Path: "big.md", MarkupPreview: true, Editor: &editor.State{Buffer: editor.NewBuffer(strings.Repeat("line\n", (2<<20)/5))}}
+	a := &desktop{prefs: defaultPrefs()}
+	position := ui.NewScrollState()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		// Mount a new rejected preview. The buffer represents an already-open
+		// editor; cost of loading the file itself is deliberately excluded.
+		file.mdSourceBuffer = nil
+		file.mdSourceText = ""
+		tt := ui.NewTester(func() { a.markdownFilePreviewView(file, "big", position) }, 800, 600)
+		tt.Close()
+	}
+}
+
+func TestOversizeMarkdownPreviewDropsStaleSourceWithoutCopying(t *testing.T) {
+	file := &workspaceFile{Path: "oversize.md", MarkupPreview: true, Editor: &editor.State{Buffer: editor.NewBuffer("# Old")}}
+	if markdownPreviewSource(file) == "" {
+		t.Fatal("initial source absent")
+	}
+	file.Editor.Buffer.Set(strings.Repeat("x", maxMarkdownPreviewBytes+1))
+	a := &desktop{prefs: defaultPrefs()}
+	tt := ui.NewTester(func() {
+		if a.markdownFilePreviewView(file, "oversize", ui.NewScrollState()) != nil {
+			t.Error("oversize file mounted a Markdown renderer")
+		}
+	}, 800, 600)
+	t.Cleanup(tt.Close)
+	if file.mdSourceBuffer != nil || file.mdSourceText != "" || file.mdSourceVersion != 0 {
+		t.Fatal("rejected file retained a materialized Markdown source")
+	}
+	if !tt.HasText(fmt.Sprintf(locales.Text("Markdown 预览超过 %d KiB 限制，可用“系统打开”查看全文。"), maxMarkdownPreviewBytes>>10)) {
+		t.Fatal("missing preview limit warning")
+	}
+	file.Editor.Buffer.Set("# Small again")
+	if got := markdownPreviewSource(file); got != "# Small again" {
+		t.Fatalf("shrunken buffer did not restore preview source: %q", got)
+	}
+}

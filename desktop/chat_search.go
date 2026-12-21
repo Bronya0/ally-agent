@@ -6,6 +6,7 @@ import (
 	"ally-dev/locales"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -464,6 +465,24 @@ func chatSearchScanMessage(m map[string]any, index int, s *chatSearch, budget in
 	if len(source) == 0 {
 		return out, true
 	}
+	// A plain paragraph has no formatting delimiters or unsupported
+	// objects. Its searchable byte ranges already are source byte ranges;
+	// there is nothing to parse, map or retain. The renderer can still
+	// project the particular matching block on demand.
+	if text, plain := chatSearchPlainParagraph(source); plain {
+		spans, limited := chatSearchSpansBounded(text, s, re, chatSearchMaxMatches-len(out))
+		s.candidateTruncated = limited
+		for _, span := range spans {
+			if !utf8.RuneStart(text[span[0]]) || (span[1] < len(text) && !utf8.RuneStart(text[span[1]])) {
+				continue
+			}
+			out = append(out, chatSearchMatch{Message: index, Start: span[0], End: span[1]})
+		}
+		if len(out) >= chatSearchMaxMatches {
+			return out, false
+		}
+		return out, truncated || limited
+	}
 	entry, cached := s.markdownCache[index]
 	if !cached || entry.source != source {
 		entry = chatSearchMarkdownCacheEntry{source: source, projection: chatSearchMarkdownText(source)}
@@ -476,7 +495,19 @@ func chatSearchScanMessage(m map[string]any, index int, s *chatSearch, budget in
 	spans, limited := chatSearchSpansBounded(projection.text, s, re, chatSearchMaxMatches-len(out))
 	s.candidateTruncated = limited
 	s.highlightSkipped = s.highlightSkipped || projection.incomplete
+	if len(spans) == 0 {
+		return out, truncated || limited
+	}
 	mapped := make([]chatSearchMatch, 0, len(spans))
+	// Only code and a possibly truncated terminal table affect whether
+	// a projected hit can be highlighted. Ordinary paragraphs must not
+	// be revisited for every match.
+	var restricted []int
+	for i, block := range projection.blocks {
+		if hasCodeSearchRun(block) || (truncated && block.tableCell && block.tableTail) {
+			restricted = append(restricted, i)
+		}
+	}
 	codeHits := make(map[int]int)
 	for _, span := range spans {
 		start, end, ok := chatSearchMarkdownSourceRange(projection, span[0], span[1])
@@ -485,7 +516,8 @@ func chatSearchScanMessage(m map[string]any, index int, s *chatSearch, budget in
 		}
 		match := chatSearchMatch{Message: index, Start: start, End: end}
 		mapped = append(mapped, match)
-		for blockIndex, block := range projection.blocks {
+		for _, blockIndex := range restricted {
+			block := projection.blocks[blockIndex]
 			if !hasCodeSearchRun(block) || block.start >= end || block.end <= start {
 				continue
 			}
@@ -494,7 +526,8 @@ func chatSearchScanMessage(m map[string]any, index int, s *chatSearch, budget in
 	}
 	for _, match := range mapped {
 		highlightable := true
-		for blockIndex, block := range projection.blocks {
+		for _, blockIndex := range restricted {
+			block := projection.blocks[blockIndex]
 			intersects := block.start < match.End && block.end > match.Start
 			if hasCodeSearchRun(block) && intersects && codeHits[blockIndex] > chatSearchCodeMaxSpans {
 				highlightable = false
@@ -607,6 +640,14 @@ func chatSearchSpansBounded(text string, s *chatSearch, re *regexp.Regexp, limit
 }
 
 func chatSearchFoldRune(r rune) rune {
+	// The canonical simple-fold representative of ASCII letters is
+	// uppercase (including K/K and S/ſ). Other ASCII runes fold to themselves.
+	if r < utf8.RuneSelf {
+		if 'a' <= r && r <= 'z' {
+			return r - ('a' - 'A')
+		}
+		return r
+	}
 	canonical := r
 	for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
 		canonical = min(canonical, next)
@@ -704,86 +745,43 @@ func (a *desktop) chatSearchStatus(t *conversation) string {
 
 // chatSearchBar draws the bar above the transcript.
 func (a *desktop) chatSearchBar(t *conversation) {
-	c := ui.Current()
 	s := &t.uiState().Search
-	th := ui.Untrack(c.Theme)
-
-	bar := ui.Row().Key(t.ID+"-search-bar").Label(locales.Text("对话查找")).Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(th.Space(1)), mygostyle.Wrap(true), mygostyle.Padding(th.Space(1.5)), mygostyle.Background(mygostyle.Palette.
-		Surface), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.
-		Border), mygostyle.Radius(th.Radius), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: 0, Color: mygostyle.RGBA(0, 0, 0, 0.18)}), mygostyle.NoShrink(true))
-	bar.Children(func() {
-
-		query, commit := uikit.Bind(&s.Query)
-		field := ui.TextInputBase(query).Placeholder(locales.Text("在对话中查找"))
-		field.Key(t.ID+"-search-query").
-			Style(mygostyle.Width(th.Space(50)), mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.MinWidth(80), mygostyle.Padding(th.Space(1), th.Space(2)), mygostyle.Background(mygostyle.Palette.
-				Background), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.
-				Border), mygostyle.Radius(th.Radius-2), mygostyle.FontSize(th.FontSize-1)).
-			Label(locales.Text("在对话中查找")).FocusBind(a.focusValue(), t.ID+"-search-query")
-		field.OnTextKey(func(k ui.TextKey) bool {
-			switch k.Key {
-			case ui.KeyEscape:
-				a.closeChatSearch(t)
-				return true
-			case ui.KeyEnter:
-				delta := 1
-				if k.Mods&ui.Shift != 0 {
-					delta = -1
+	query, commit := uikit.Bind(&s.Query)
+	refresh := func() {
+		s.Current = 0
+		s.frameKey = ""
+		a.updateChatSearch(t, true)
+	}
+	flag := func(on *bool, label, tip string) uikit.FindFlag {
+		value, commit := uikit.Bind(on)
+		return uikit.FindFlag{Label: label, Hint: tip, Value: value, OnChange: func() { commit(); refresh() }}
+	}
+	uikit.FindBar(uikit.FindBarOptions{
+		Key: t.ID + "-search-bar", QueryKey: t.ID + "-search-query",
+		Label: locales.Text("对话查找"), Placeholder: locales.Text("在对话中查找"),
+		Query: query, Ink: a.secondaryInk(),
+		ConfigureInput: func(field *ui.TextInputElement) { field.FocusBind(a.focusValue(), t.ID+"-search-query") },
+		OnChange:       func() { commit(); refresh() },
+		Flags: []uikit.FindFlag{
+			flag(&s.MatchCase, "Aa", locales.Text("区分大小写")),
+			flag(&s.WholeWord, "ab", locales.Text("全词匹配")),
+			flag(&s.Regexp, ".*", locales.Text("使用正则表达式")),
+		},
+		Status:  func() string { s.changedValue().Get(); return a.chatSearchStatus(t) },
+		PrevKey: t.ID + "-search-prev", PrevLabel: locales.Text("上一个匹配"), PrevIcon: iconImage("arrowup"),
+		NextKey: t.ID + "-search-next", NextLabel: locales.Text("下一个匹配"), NextIcon: iconImage("arrowdown"),
+		CloseKey: t.ID + "-search-close", CloseLabel: locales.Text("关闭查找（Esc）"), CloseIcon: iconImage("close"),
+		OnStep: func(delta int) { a.chatSearchStep(t, delta) }, OnClose: func() { a.closeChatSearch(t) },
+		Suffix: func() {
+			ui.DynamicOn(s.changedValue().Get, func(uint64) {
+				if hit, ok := a.chatSearchCurrent(t); ok && hit.Message >= 0 && hit.Message < len(t.Messages) {
+					before, match, after := chatSearchExcerpt(messageDisplayContent(t.Messages[hit.Message]), hit.Start, hit.End)
+					if match != "" {
+						uikit.FindExcerpt(nil, before, match, after, false, a.secondaryInk())
+					}
 				}
-				a.chatSearchStep(t, delta)
-				return true
-			}
-			return false
-		})
-
-		field.OnChange(func() {
-			commit()
-			s.Current = 0
-			s.frameKey = ""
-			a.updateChatSearch(t, true)
-		})
-		toggle := func(on *bool, label, tip string) {
-
-			value, commit := uikit.Bind(on)
-			b := ui.ToggleBase(value).Style(mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.Padding(th.Space(0.5), th.Space(1.5)), mygostyle.Radius(th.Radius-2), mygostyle.MinWidth(0)).Label(tip).Tooltip(tip).KeepFocus()
-			b.Style(mygostyle.TextColor(a.secondaryInk()), mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)), mygostyle.Dynamic(func() mygostyle.Attr {
-				if value.Get() {
-					return mygostyle.Of(mygostyle.Background(mygostyle.Palette.Accent.Alpha(0.2)), mygostyle.TextColor(mygostyle.Palette.Accent))
-				}
-				return mygostyle.Attr{}
-			}))
-			b.Children(func() { ui.Text(label).Style(mygostyle.FontSize(th.FontSize - 1)) })
-
-			b.OnChange(func() {
-				commit()
-				s.Current = 0
-				s.frameKey = ""
-				a.updateChatSearch(t, true)
 			})
-		}
-		toggle(&s.MatchCase, "Aa", locales.Text("区分大小写"))
-		toggle(&s.WholeWord, "ab", locales.Text("全词匹配"))
-		toggle(&s.Regexp, ".*", locales.Text("使用正则表达式"))
-
-		ui.Text(func() string { s.changedValue().Get(); return a.chatSearchStatus(t) }).Style(mygostyle.FontSize(th.FontSize-2), mygostyle.TextColor(a.secondaryInk()), mygostyle.FontFeatures("tnum"), mygostyle.MinWidth(th.Space(16))).Role(ui.RoleStatus)
-		mutedIconAction(t.ID+"-search-prev", locales.Text("上一个匹配"), "arrowup", 24, func() { a.chatSearchStep(t, -1) }).Style(mygostyle.NoShrink(true))
-		mutedIconAction(t.ID+"-search-next", locales.Text("下一个匹配"), "arrowdown", 24, func() { a.chatSearchStep(t, 1) }).Style(mygostyle.NoShrink(true))
-		mutedIconAction(t.ID+"-search-close", locales.Text("关闭查找（Esc）"), "close", 24, func() { a.closeChatSearch(t) }).Style(mygostyle.NoShrink(true))
-
-		ui.DynamicOn(s.changedValue().Get, func(uint64) {
-			if hit, ok := a.chatSearchCurrent(t); ok && hit.Message >= 0 && hit.Message < len(t.Messages) {
-				before, match, after := chatSearchExcerpt(messageDisplayContent(t.Messages[hit.Message]), hit.Start, hit.End)
-				if match != "" {
-
-					ui.RichText(func() {
-						ui.Text(before)
-						ui.Text(match).Style(mygostyle.Background(mygostyle.Palette.Accent), mygostyle.TextColor(mygostyle.Palette.Background), mygostyle.Radius(3))
-						ui.Text(after)
-					}).
-						Style(mygostyle.FontSize(th.FontSize-2), mygostyle.TextColor(a.secondaryInk()), mygostyle.MaxWidth(mygostyle.Percent(100)))
-				}
-			}
-		})
+		},
 	})
 }
 
@@ -898,7 +896,21 @@ func chatSearchBlockProjection(doc *parser.Document, index, message int, s *chat
 func chatSearchBlockProjectionFor(doc *parser.Document, index, message int, s *chatSearch) (chatSearchMarkdownBlock, bool) {
 	block := doc.Block(index)
 	if entry, ok := s.markdownCache[message]; ok {
-		for _, candidate := range entry.projection.blocks {
+		projection := entry.projection
+		candidates := projection.blocks
+		if projection.sourceSorted {
+			// A long Markdown reply invokes this hook once for each block.
+			// Most parser documents keep source order, allowing a range lookup
+			// without revisiting every preceding paragraph.
+			at := sort.Search(len(candidates), func(i int) bool {
+				return candidates[i].start >= block.Start
+			})
+			candidates = candidates[at:]
+		}
+		for _, candidate := range candidates {
+			if projection.sourceSorted && candidate.start > block.Start {
+				break
+			}
 			if candidate.start == block.Start && candidate.end == block.End {
 				return candidate, true
 			}
@@ -916,7 +928,7 @@ func chatSearchMarkdownBlockSpans(projection chatSearchMarkdownBlock, message in
 	var spans [][2]int
 	var sources []int
 	for _, hit := range matches {
-		if hit.Message != message {
+		if hit.Message != message || hit.Start >= projection.end || hit.End <= projection.start {
 			continue
 		}
 		visibleStart, visibleEnd := -1, -1

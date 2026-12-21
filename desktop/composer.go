@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -41,7 +42,6 @@ func (t *conversation) homeComposer() bool {
 
 const (
 	homeComposerMaxHeight float32 = 276
-	homeComposerRadius    float32 = 14
 	composerSideInset             = 20
 )
 
@@ -58,7 +58,6 @@ func (a *desktop) homeComposerSize() ui.Size {
 func (a *desktop) composer(t *conversation) {
 	c := ui.Current()
 	st := t.uiState()
-	p := a.currentPalette()
 	home := ui.NewMemo(t.homeComposer)
 	windowSize := c.Size()
 	box := ui.Column().Key("composer").Style(style.NoShrink(true), style.Gap(gapInline)).Style(style.Padding(6, composerSideInset, 8))
@@ -91,8 +90,7 @@ func (a *desktop) composer(t *conversation) {
 				}
 				if inCard {
 					// Keep long, wrapped batches from displacing the whole composer.
-					ui.ScrollView().Key("home-pending-attachments").Style(style.Width(style.Fill), style.MinWidth(0),
-						style.MaxHeight(120), style.NoShrink(true)).Children(func() { a.pendingAttachmentRow(t) })
+					uikit.BoundedContent("home-pending-attachments", 120, func() { a.pendingAttachmentRow(t) })
 					return
 				}
 				a.pendingAttachmentRow(t)
@@ -104,14 +102,7 @@ func (a *desktop) composer(t *conversation) {
 		}
 
 		var input *ui.TextAreaElement
-		card := ui.Column().Key("composer-card").Style(style.Gap(gapInline), uikit.ColorTransition(), style.Dynamic(func() style.Attr {
-			if home.Get() {
-				return style.Of(style.Padding(0, gapInline, gapInline), style.Radius(homeComposerRadius),
-					style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
-					style.FocusWithin(style.BorderColor(p.line.Mix(p.accent, 0.32))))
-			}
-			return style.Attr{}
-		}))
+		card := uikit.AdaptiveInputCard("composer-card", home.Get)
 		card.Children(func() {
 			inputRow := ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End))
 			inputRow.Children(func() {
@@ -122,33 +113,22 @@ func (a *desktop) composer(t *conversation) {
 					}
 					return locales.Text(composerHint)
 				}).Lines(1, 24)
-				input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).
-					Style(style.Padding(ui.Untrack(c.Theme).Space(1.5), ui.Untrack(c.Theme).Space(2.5)),
-						style.FontSize(fsBody), style.TextColor(style.Palette.Text), style.MinWidth(0), style.Grow(1), uikit.ColorTransition(),
-						style.Dynamic(func() style.Attr {
-							if home.Get() {
-								height := a.homeComposerSize().Height
-								return style.Of(style.MinHeight(height),
-									style.MaxHeight(max(height, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))),
-									style.Padding(gapSection, padCard), style.Background(style.Transparent), style.BorderWidth(0))
-							}
-							return style.Of(style.MinHeight(58), style.MaxHeight(576), style.Radius(radiusControl), style.Background(p.bg),
-								style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Focused(style.BorderColor(p.line.Mix(p.accent, 0.35))))
-						})).Disabled(a.closing)
+				input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).Disabled(a.closing)
+				uikit.AdaptiveTextAreaChrome(input, uikit.AdaptiveTextAreaOptions{
+					Integrated: home.Get, InlineMinHeight: 58, InlineMaxHeight: 576,
+					IntegratedHeight: func() (float32, float32) {
+						height := a.homeComposerSize().Height
+						return height, max(height, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))
+					},
+					OnFileDrop: func(paths []string) { a.dropAttachments(t, paths) },
+				})
 				uikit.Tooltip(input.Element, func() string {
 					if home.Get() && draft.Get() == "" {
 						return locales.Text(composerHint)
 					}
 					return ""
 				})
-				over := ui.NewSignal(false)
-				input.OnFileDrop(func(paths []string) { a.dropAttachments(t, paths) }).OnFileDragOver(over.Set).
-					Style(style.Dynamic(func() style.Attr {
-						if over.Get() {
-							return style.Of(style.BorderWidth(1), style.BorderColor(p.accent))
-						}
-						return style.Attr{}
-					}))
+
 				if st.caretChange == nil {
 					st.caretChange = ui.NewSignal(uint64(0))
 				}
@@ -385,10 +365,11 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 			// the same words coming from a suggestion button stay a message, and a
 			// skill is left alone since the backend reads its arguments.
 			if cmd := a.builtinCommandFor(t, k.Text()); cmd != nil {
-				a.runCommand(t, cmd)
-				k.SetText("")
-				st.CmdOpen.Set(false)
-				t.closeMentionSearch()
+				if a.runCommand(t, cmd) {
+					k.SetText("")
+					st.CmdOpen.Set(false)
+					t.closeMentionSearch()
+				}
 				return true
 			}
 			if a.send(t, k.Text()) {
@@ -554,25 +535,22 @@ type slashCommand struct {
 	Label  string
 	Desc   string
 	Skill  string
+	Prompt string // model request; consumes draft only after send succeeds
 	Action func()
 }
 
 func (a *desktop) builtinCommands(t *conversation) []slashCommand {
 	return []slashCommand{
-		{"new", locales.Text("新建会话，清空上下文"), "", func() { a.newSession() }},
-		{"skills", locales.Text("查看可用技能"), "", func() { a.changePage("skills") }},
-		{"sessions", locales.Text("查看/切换历史会话"), "", func() { a.openSessionsMenu(t) }},
-		{"init", locales.Text("分析项目并生成 AGENTS.md"), "", func() { a.send(t, locales.Text("请分析这个项目，生成或更新 AGENTS.md。")) }},
-		{"note", locales.Text("保存长期记忆"), "", func() { a.send(t, projectMemoryPrompt) }},
-		{"lesson", locales.Text("总结易踩坑并更新 LESSONS.md"), "", func() {
-			a.send(t, locales.Text("请总结这次对话中值得复用的教训，维护 LESSONS.md 索引和 .ally/lessons/ 中对应的正文。"))
-		}},
-		{"review", locales.Text("审查当前改动"), "", func() {
-			a.send(t, locales.Text("请审查当前工作区最近的改动，指出真实缺陷与回归风险。"))
-		}},
-		{"compact", locales.Text("压缩上下文（调用模型总结）"), "", func() { a.compact(t, false) }},
-		{"compact-fast", locales.Text("本地裁剪上下文，不调模型"), "", func() { a.compact(t, true) }},
-		{"push", locales.Text("提交并推送"), "", func() { a.send(t, locales.Text("请检查改动并提交，然后推送到远端。")) }},
+		{Label: "new", Desc: locales.Text("新建会话，清空上下文"), Action: func() { a.newSession() }},
+		{Label: "skills", Desc: locales.Text("查看可用技能"), Action: func() { a.changePage("skills") }},
+		{Label: "sessions", Desc: locales.Text("查看/切换历史会话"), Action: func() { a.openSessionsMenu(t) }},
+		{Label: "init", Desc: locales.Text("分析项目并生成 AGENTS.md"), Prompt: locales.Text("请分析这个项目，生成或更新 AGENTS.md。")},
+		{Label: "note", Desc: locales.Text("保存长期记忆"), Prompt: projectMemoryPrompt},
+		{Label: "lesson", Desc: locales.Text("总结易踩坑并更新 LESSONS.md"), Prompt: locales.Text("请总结这次对话中值得复用的教训，维护 LESSONS.md 索引和 .ally/lessons/ 中对应的正文。")},
+		{Label: "review", Desc: locales.Text("审查当前改动"), Prompt: locales.Text("请审查当前工作区最近的改动，指出真实缺陷与回归风险。")},
+		{Label: "compact", Desc: locales.Text("压缩上下文（调用模型总结）"), Action: func() { a.compact(t, false) }},
+		{Label: "compact-fast", Desc: locales.Text("本地裁剪上下文，不调模型"), Action: func() { a.compact(t, true) }},
+		{Label: "push", Desc: locales.Text("提交并推送"), Prompt: locales.Text("请检查改动并提交，然后推送到远端。")},
 	}
 }
 
@@ -661,18 +639,29 @@ func (a *desktop) builtinCommandFor(t *conversation, text string) *slashCommand 
 	return nil
 }
 
-func (a *desktop) runCommand(t *conversation, cmd *slashCommand) {
+func (a *desktop) runCommand(t *conversation, cmd *slashCommand) bool {
 	defer a.publishComposerPickers(t)
 	st := t.uiState()
-	st.CmdOpen.Set(false)
-	t.setDraft("")
 	if cmd.Action != nil {
+		// Local commands consume their command text before navigation;
+		// /new must not retain the old tab merely for its command draft.
+		st.CmdOpen.Set(false)
+		t.setDraft("")
 		cmd.Action()
-		return
+		return true
 	}
+	text := cmd.Prompt
 	if cmd.Skill != "" {
-		a.send(t, "/"+cmd.Skill+" ")
+		text = "/" + cmd.Skill + " "
 	}
+	// Unlike navigation, these commands send a real message. Admission can
+	// fail while attachments load, the model is missing, or the run starts.
+	// Preserve the command and its picker so the user can simply retry.
+	if text == "" || !a.send(t, text) {
+		return false
+	}
+	st.CmdOpen.Set(false)
+	return true
 }
 
 func commandListKey(cmd slashCommand) string {
@@ -697,14 +686,10 @@ func (a *desktop) commandMenu(t *conversation, anchor ui.Element) {
 		}
 		p := a.currentPalette()
 
-		ui.Row().Style(style.Padding(gapInline, padCard), style.Gap(gapField)).Children(func() {
-
-			ui.Textf(locales.Text("指令 %d · 技能 %d"), builtin, skills).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
-			ui.Spacer()
-			fieldNote(locales.Text("↑↓ 选择 · Enter 执行 · Tab 补全"), a.secondaryInk())
-		})
+		uikit.PickerHeader(fmt.Sprintf(locales.Text("指令 %d · 技能 %d"), builtin, skills),
+			locales.Text("↑↓ 选择 · Enter 执行 · Tab 补全"), false, a.secondaryInk(), nil)
 		if len(items) == 0 {
-			ui.Column().Style(style.Padding(0, 4, 4)).Children(func() {
+			uikit.PickerEmpty(func() {
 				fieldNote(locales.Text("无匹配指令"), a.secondaryInk())
 			})
 			return
@@ -714,20 +699,16 @@ func (a *desktop) commandMenu(t *conversation, anchor ui.Element) {
 			idx = 0
 		}
 		sel := ui.NewSignal(commandListKey(items[idx]))
-		list := ui.List(items, commandListKey, func(item slashCommand, row ui.ListRow) {
+		list := uikit.PickerList(items, commandListKey, func(item slashCommand, row ui.ListRow) {
 			row.Element().OnClick(func() {
 				a.runCommand(t, &item)
 			})
 			ui.Text("/"+item.Label).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(p.accent))
 			ui.Text(item.Desc).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-		}).Select(sel).KeepFocus().
-			RowHeight(26).
-			SelectionColor(selectionFill(p.accent)).
-			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, 10), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
-			RowLabel(func(item slashCommand) string { return "/" + item.Label }).
-			Label(locales.Text("指令列表")).
-			Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
-		list.Key("commands-list")
+		}, uikit.PickerListOptions[slashCommand, string]{
+			Key: "commands-list", Label: locales.Text("指令列表"), RowHeight: 26, RowPadding: 10,
+			Selected: sel, RowLabel: func(item slashCommand) string { return "/" + item.Label },
+		})
 		ui.Effect(func() { list.ScrollTo(idx, 0) })
 	})
 }
@@ -736,16 +717,10 @@ func (a *desktop) mentionMenu(t *conversation, anchor ui.Element) {
 	st := t.uiState()
 	a.composerPopover(anchor, &st.Mention.Open, locales.Text("文件引用面板"), 240, t.pickerValue(), func(panel ui.Element) {
 
-		ui.Row().Style(style.Padding(gapInline, padCard)).Children(func() {
-
-			ui.Text(locales.Text("@ 文件和目录")).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
-			ui.Spacer()
-
-			ui.Text(st.Mention.Meta).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
-		})
+		uikit.PickerHeader(locales.Text("@ 文件和目录"), st.Mention.Meta, true, a.secondaryInk(), nil)
 		entries := st.Mention.Entries
 		if len(entries) == 0 {
-			ui.Column().Style(style.Padding(0, 4, 4)).Children(func() {
+			uikit.PickerEmpty(func() {
 				if st.Mention.Loading {
 					busyRow(locales.Text("正在搜索…"), a.secondaryInk())
 				} else {
@@ -758,9 +733,8 @@ func (a *desktop) mentionMenu(t *conversation, anchor ui.Element) {
 		if idx < 0 || idx >= len(entries) {
 			idx = 0
 		}
-		p := a.currentPalette()
 		sel := ui.NewSignal(entries[idx].Path)
-		list := ui.List(entries, func(entry backend.WorkspacePathEntry) string { return entry.Path }, func(entry backend.WorkspacePathEntry, row ui.ListRow) {
+		list := uikit.PickerList(entries, func(entry backend.WorkspacePathEntry) string { return entry.Path }, func(entry backend.WorkspacePathEntry, row ui.ListRow) {
 			i := row.Index()
 			row.Element().OnClick(func() {
 				st.Mention.Index = i
@@ -772,14 +746,10 @@ func (a *desktop) mentionMenu(t *conversation, anchor ui.Element) {
 			}
 			ui.Text(mark).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
 			ui.Text(entry.Path).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.SingleLine(true))
-		}).Select(sel).KeepFocus().
-			RowHeight(24).
-			SelectionColor(selectionFill(p.accent)).
-			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, 10), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
-			RowLabel(func(entry backend.WorkspacePathEntry) string { return entry.Path }).
-			Label(locales.Text("文件引用列表")).
-			Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
-		list.Key("mentions-list")
+		}, uikit.PickerListOptions[backend.WorkspacePathEntry, string]{
+			Key: "mentions-list", Label: locales.Text("文件引用列表"), RowHeight: 24, RowPadding: 10,
+			Selected: sel, RowLabel: func(entry backend.WorkspacePathEntry) string { return entry.Path },
+		})
 		ui.Effect(func() { list.ScrollTo(idx, 0) })
 	}, func() { t.closeMentionSearch() })
 }
@@ -833,15 +803,11 @@ func (a *desktop) sessionsMenu(t *conversation, anchor ui.Element) {
 		st.SessionsIndex = max(0, min(st.SessionsIndex, len(sessions)-1))
 		p := a.currentPalette()
 
-		ui.Row().Style(style.Padding(gapInline, padCard), style.Align(style.Center)).Children(func() {
-
-			ui.Textf(locales.Text("会话 (%d)"), total).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
-			ui.Spacer()
-			fieldNote(locales.Text("↑↓ 选择 · Enter 打开"), a.secondaryInk())
+		uikit.PickerHeader(fmt.Sprintf(locales.Text("会话 (%d)"), total), locales.Text("↑↓ 选择 · Enter 打开"), false, a.secondaryInk(), func() {
 			iconAction("sess-close", locales.Text("关闭"), "close", 20, func() { st.SessionsOpen.Set(false) })
 		})
 		if len(sessions) == 0 {
-			ui.Column().Style(style.Padding(0, 4, 4)).Children(func() {
+			uikit.PickerEmpty(func() {
 				fieldNote(locales.Text("当前工作区暂无历史会话"), a.secondaryInk())
 				other := 0
 				for _, s := range a.sessions {
@@ -857,7 +823,7 @@ func (a *desktop) sessionsMenu(t *conversation, anchor ui.Element) {
 		}
 		idx := st.SessionsIndex
 		sel := ui.NewSignal(sessions[idx].ID)
-		list := ui.List(sessions, func(s backend.SessionIndexEntry) string { return s.ID }, func(s backend.SessionIndexEntry, row ui.ListRow) {
+		list := uikit.PickerList(sessions, func(s backend.SessionIndexEntry) string { return s.ID }, func(s backend.SessionIndexEntry, row ui.ListRow) {
 			i := row.Index()
 			busy := sessionBusyID(a, s.ID) != ""
 			selected := i == st.SessionsIndex
@@ -906,19 +872,15 @@ func (a *desktop) sessionsMenu(t *conversation, anchor ui.Element) {
 				st.SessionsOpen.Set(false)
 				a.chooseSession(s.ID)
 			})
-		}).Select(sel).KeepFocus().
-			RowHeight(28).
-			SelectionColor(selectionFill(p.accent)).
-			RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gapField), style.Padding(0, padRow), style.Radius(radiusSmall), style.Hover(style.Background(style.Palette.SurfaceHover)))).
-			RowLabel(func(s backend.SessionIndexEntry) string {
+		}, uikit.PickerListOptions[backend.SessionIndexEntry, string]{
+			Key: "sessions-list", Label: locales.Text("历史会话列表"), RowHeight: 28, RowPadding: padRow,
+			Selected: sel, RowLabel: func(s backend.SessionIndexEntry) string {
 				if s.Title != "" {
 					return s.Title
 				}
 				return locales.Text("会话")
-			}).
-			Label(locales.Text("历史会话列表")).
-			Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
-		list.Key("sessions-list")
+			},
+		})
 		ui.Effect(func() { list.ScrollTo(idx, 0) })
 	})
 }
@@ -988,8 +950,8 @@ func (a *desktop) runSpinner() {
 
 func statusWave(color style.Color) {
 	var path ui.Path
-	reduced := uikit.StillMotion()
 	ui.Box().Style(style.Width(15), style.Height(16)).Draw(func(p *ui.Painter, r ui.Rect) {
+		reduced := p.ReduceMotion()
 		if !reduced {
 			p.AnimationFrameRate(30)
 		}
@@ -1049,31 +1011,13 @@ const composerBarGap float32 = 2
 func (a *desktop) composerInfoBar(t *conversation) {
 	// The meter never scrolls with the tools. Keep the same mounted input
 	// and toolbar when resizing; the lane scrolls only if its controls don't fit.
-	footer := ui.Row().Key("composer-footer").Style(style.Width(style.Fill), style.MinWidth(0),
-		style.NoShrink(true), style.Gap(composerBarGap), style.Align(style.Start))
-	footer.Children(func() {
-		lane := ui.ScrollView().Key("composer-tools").Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX),
-			style.Basis(0), style.Grow(1), style.MinWidth(0), style.MinHeight(uikit.ButtonHeightSmall), style.Align(style.Center)).
-			Scrollbars(false)
-		size := lane.Size()
-		width := func() float32 { return size.Get().Width }
-		lane.Children(func() {
-			// ScrollX measures its content at natural width. Give the inner
-			// row at least the viewport width so spare space pushes the
-			// badges right without preventing genuine overflow from scrolling.
-			ui.Row().Style(style.MinWidth(width), style.NoShrink(true), style.Gap(composerBarGap),
-				style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-				group := style.Of(style.NoShrink(true), style.Gap(composerBarGap), style.Align(style.Center))
-				actions, badges := ui.Row().Style(group), ui.Row().Style(group)
-				badgeSize := badges.Size()
-				actions.Children(func() {
-					a.composerInfoBarActions(t, func() float32 { return width() - badgeSize.Get().Width - composerBarGap })
-				})
-				badges.Children(func() {
-					ui.DynamicOn(t.footerValue().Get, func(uint64) { a.composerInfoBarBadges(t, width) })
-				})
-			})
-		})
+	footer := uikit.ScrollToolbar(uikit.ScrollToolbarOptions{
+		Key: "composer-footer", LaneKey: "composer-tools", Gap: composerBarGap, MinLaneHeight: uikit.ButtonHeightSmall,
+	}, func(available func() float32) {
+		a.composerInfoBarActions(t, available)
+	}, func(width func() float32) {
+		a.composerInfoBarBadges(t, width)
+	}, func() {
 		a.contextUsage(t)
 	})
 	// The history list remains pane-wide, but opens immediately above the
@@ -1092,8 +1036,32 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 		ui.Show(t.homeComposer, a.welcomeCapabilities)
 	})
 	suffix.Children(func() {
-		ui.DynamicOn(t.footerValue().Get, func(uint64) {
-			a.reasoningSelector(t)
+		// Context estimates and Git refreshes publish footer revisions, but
+		// neither changes these controls. Rebuild only the selector whose
+		// inputs changed, so an unrelated refresh cannot dismiss its popup.
+		footer := t.footerValue()
+		type reasoningState struct {
+			level string
+			busy  bool
+		}
+		ui.DynamicOn(func() reasoningState {
+			footer.Get()
+			level := t.Reasoning
+			if level == "" {
+				level = "auto"
+			}
+			return reasoningState{level, t.Busy}
+		}, func(reasoningState) { a.reasoningSelector(t) })
+		type workspaceState struct {
+			path  string
+			roots []string
+		}
+		workspace := ui.NewMemoFunc(func() workspaceState {
+			footer.Get()
+			return workspaceState{t.Workspace, t.ExtraRoots}
+		}, func(a, b workspaceState) bool { return a.path == b.path && slices.Equal(a.roots, b.roots) })
+		ui.Dynamic(func() {
+			workspace.Get()
 			a.workspaceButton(t)
 			a.extraRootsButton(t)
 		})
@@ -1132,8 +1100,24 @@ func (a *desktop) composerInfoBarBadges(t *conversation, width func() float32) {
 			a.loadTaskCenter()
 		}, ink)
 	})
-	a.viewRegion("ssh-grants", func() { a.sshChip(t) })
-	a.gitButton(t, width)
+	footer := t.footerValue()
+	ui.DynamicOn(func() string { footer.Get(); return t.Workspace }, func(string) {
+		a.viewRegion("ssh-grants", func() { a.sshChip(t) })
+	})
+	// A repository chooser owns a native popup. Only changes to the Git
+	// snapshot should replace it, not context estimates or task counts.
+	type gitState struct {
+		loaded bool
+		status backend.GitStatus
+	}
+	git := ui.NewMemoFunc(func() gitState {
+		footer.Get()
+		st := t.uiState()
+		return gitState{st.GitLoaded, st.Git}
+	}, func(a, b gitState) bool {
+		return a.loaded == b.loaded && reflect.DeepEqual(a.status, b.status)
+	})
+	ui.Dynamic(func() { git.Get(); a.gitButton(t, width) })
 }
 
 func (a *desktop) modelSelector(t *conversation) ui.Element {
@@ -1905,11 +1889,8 @@ func gitRepoStatusTag(key, symbol string, count int, tone uikit.Tone) {
 }
 
 func gitRepoStatusChip(label string, tone uikit.Tone) {
-	color := uikit.ToneColor(tone)
+	uikit.ColorTag(label, uikit.TagOptions{Tone: tone, Compact: true, Borderless: true})
 
-	ui.Row().Style(style.Height(18), style.Padding(0, 5), style.Align(style.Center), style.Radius(radiusSmall), style.Background(color.Alpha(0.08))).Children(func() {
-		ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(color), style.SingleLine(true))
-	})
 }
 
 // Leave room for both schema rows and expanded prompt parts before scrolling.

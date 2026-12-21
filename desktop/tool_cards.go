@@ -604,7 +604,7 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 	if prefix == " " {
 		inset = 16
 	} // Nested command under its purpose.
-	button := ui.ButtonBase().Key(key+"-group-row").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Padding(1, 8, 1, inset), style.Gap(gapInline), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Label(locales.Text("命令结果 ") + key + " " + toolStatusLabel(state) + " " + short(command, 120))
+	button := uikit.ActivityBranchHeader(key+"-group-row", locales.Text("命令结果 ")+key+" "+toolStatusLabel(state)+" "+short(command, 120), inset, 8, gapInline)
 	// Same cache as toolCard: an expanded group redraws every frame, so the
 	// arguments must not be decoded again on each one.
 	args := entry.args
@@ -855,11 +855,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	// Tool rows mirror main's .rich-tool-card: transparent, borderless, with a
 	// hanging status icon; the row itself carries the 6px rhythm below.
 	container.Children(func() {
-		row := ui.ButtonBase().Key(key+"-header").Style(style.Width(style.Fill), style.Height(24), style.Gap(gapTight), style.Align(style.Center), style.Justify(style.Start), style.MinWidth(0)).Label(locales.Text("工具详情 ") + key)
-		if expandable || filePath != "" {
-
-			row.Style(style.Cursor(style.CursorPointer))
-		}
+		row := uikit.ActivityHeader(key+"-header", locales.Text("工具详情 ")+key, expandable || filePath != "")
 		if filePath != "" {
 			uikit.Tooltip(row, locales.Text("在编辑器打开 ")+filePath)
 			row.OnClick(func() { a.openToolFile(t, filePath) })
@@ -869,15 +865,14 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 
 			if isSSH {
 
-				ui.Text("SSH").Key(key+"-ssh").Style(style.FontSize(fsTool), style.TextColor(p.accent), style.NoShrink(true), style.LineHeight(1.4), style.NoWrap(true))
+				uikit.ActivityTitle("SSH", p.accent).Key(key + "-ssh")
 			}
 
 			if isMCP {
 
-				ui.Text("MCP").Style(style.FontSize(fsTool), style.TextColor(p.accent), style.NoShrink(true), style.LineHeight(1.4), style.NoWrap(true))
+				uikit.ActivityTitle("MCP", p.accent)
 
-				label := ui.Text(operation).Key(key+"-mcp-tool").Style(style.FontSize(fsTool), style.TextColor(p.accent), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
-				uikit.Tooltip(label, operation)
+				uikit.ActivitySummary(operation, operation, p.accent).Key(key + "-mcp-tool")
 			} else {
 				color := p.accent
 				if name == "subagent" {
@@ -891,7 +886,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					color = style.Palette.Danger
 				}
 
-				ui.Text(operation).Style(style.FontSize(fsTool), style.TextColor(color), style.NoShrink(true), style.LineHeight(1.4), style.NoWrap(true))
+				uikit.ActivityTitle(operation, color)
 			}
 			if summary != "" {
 
@@ -905,8 +900,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 
 						ui.Text("(").Style(style.FontSize(fsTool), style.TextColor(color), style.NoShrink(true))
 
-						label := ui.Text(summary).Key(key+"-summary").Style(style.FontSize(fsTool), style.TextColor(color), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
-						uikit.Tooltip(label, summary)
+						uikit.ActivitySummary(summary, summary, color).Key(key + "-summary")
 
 						ui.Text(")").Style(style.FontSize(fsTool), style.TextColor(color), style.NoShrink(true))
 					})
@@ -920,8 +914,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 						color = color.Mix(ui.Untrack(c.Theme).Text, 0.4)
 					}
 
-					label := ui.Text(text).Key(key+"-summary").Style(style.FontSize(fsTool), style.TextColor(color), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
-					uikit.Tooltip(label, toolSummaryTip(name, summary, m))
+					uikit.ActivitySummary(text, toolSummaryTip(name, summary, m), color).Key(key + "-summary")
 				}
 			}
 
@@ -940,7 +933,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				}
 				if size := int64(num(result, "bytes")); size > 0 {
 
-					ui.Text(fmtBytes(size)).Style(style.FontSize(fsAux), style.TextColor(a.secondaryInk()), style.NoShrink(true), style.NoWrap(true))
+					uikit.ActivityMetadata(fmtBytes(size), fsAux, a.secondaryInk())
 				}
 			}
 
@@ -987,7 +980,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				}
 				if size := int64(num(result, "bytesRead")); size > 0 {
 
-					ui.Text(fmtBytes(size)).Style(style.FontSize(fsAux), style.TextColor(a.secondaryInk()), style.NoShrink(true), style.NoWrap(true))
+					uikit.ActivityMetadata(fmtBytes(size), fsAux, a.secondaryInk())
 				}
 			}
 			chips := toolChips(name, state, args, result)
@@ -1023,7 +1016,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			if desc.showTiming && name != "command" && !isSSH {
 				if ms := toolDuration(m, result); ms > 0 || state == "success" || state == "error" || state == "cancelled" {
 
-					ui.Text(fmtDur(ms)).Style(style.FontSize(fsTool-2), style.TextColor(a.secondaryInk()), style.NoShrink(true), style.NoWrap(true))
+					uikit.ActivityMetadata(fmtDur(ms), fsTool-2, a.secondaryInk())
 				}
 			}
 
@@ -1052,12 +1045,11 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				// every card shows it the same way, and at that size it has to be able
 				// to give way instead of pushing past the row's end.
 
-				label := ui.Text(purpose).Key(key+"-purpose").Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+				label := uikit.ActivitySummary(purpose, purpose, a.secondaryInk()).Key(key + "-purpose")
 				if isMCP {
 
 					label.Style(style.MaxWidth(style.Percent(45)))
 				}
-				uikit.Tooltip(label, purpose)
 			}
 		})
 		if isMCP || name == mcpSearchToolKind || name == "subagent" {
@@ -1236,19 +1228,6 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	})
 }
 
-// easeInOut is the cubic ease-in-out main's tool-svg-blink runs under:
-// slow at both ends, so the dot dwells at full and dim instead of sweeping
-// past them.
-func easeInOut(t float32) float32 {
-	if t < 0.5 {
-		return 4 * t * t * t
-	}
-	u := 2 - 2*t
-	return 1 - u*u*u/2
-}
-
-const toolStatusDot = 6
-
 func toolStatusLabel(state string) string {
 	switch state {
 	case "success":
@@ -1263,50 +1242,23 @@ func toolStatusLabel(state string) string {
 	return locales.Text("等待中")
 }
 
+func runningToolStatusDot(size float32) { uikit.PulsingStatusDot(style.Palette.Accent, size) }
+
 func toolStatusGutter(state string) {
-	ui.Box().Style(style.Position(style.Absolute), style.Left(-16), style.Top(0), style.Width(16), style.Height(style.Percent(100)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-		toolStatusIcon(state)
-	})
+	uikit.ActivityGutter(func() { toolStatusIcon(state) })
 }
 
 func toolStatusIcon(state string) {
-	label := toolStatusLabel(state)
-	mark := ui.Box().Style(style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center)).Label(label).Children(func() {
-		switch state {
-		case "running":
-			runningToolStatusDot(toolStatusDot)
-		default:
-			tone := pillNeutral
-			switch state {
-			case "success":
-				tone = pillOK
-			case "error":
-				tone = pillDanger
-			}
-			ui.Box().Style(style.Width(toolStatusDot), style.Height(toolStatusDot), style.Radius(toolStatusDot/2), style.Background(pillDotColor(tone)))
-		}
-	})
-	uikit.Tooltip(mark, label)
-}
-
-// Paint only the status dot, without animating its retained layout node.
-// Reduced motion keeps the dot steady.
-func runningToolStatusDot(size float32) {
-	color := style.Palette.Accent
-	still := uikit.StillMotion()
-	ui.Box().Style(style.Width(size), style.Height(size)).Draw(func(p *ui.Painter, r ui.Rect) {
-		level := float32(0.75)
-		if !still {
-			p.AnimationFrameRate(30)
-			ms := float64(p.Now().UnixMilli()%1200) / 1200
-			tri := ms * 2
-			if tri > 1 {
-				tri = 2 - tri
-			}
-			level = 0.3 + 0.7*easeInOut(float32(tri))
-		}
-		p.Fill(r, color.Alpha(level), size/2)
-	})
+	tone := pillNeutral
+	switch state {
+	case "success":
+		tone = pillOK
+	case "error":
+		tone = pillDanger
+	case "running":
+		tone = pillAccent
+	}
+	uikit.ActivityStatus(toolStatusLabel(state), pillDotColor(tone), state == "running")
 }
 
 func parseToolArgs(raw string) map[string]any {
@@ -1988,11 +1940,11 @@ func (a *desktop) toolTransferBody(result map[string]any) {
 				uikit.Tooltip(label, path)
 				if size := int64(num(file, "totalBytes")); size > 0 && boolOf(file, "ok") {
 
-					ui.Text(fmtBytes(size)).Style(style.FontSize(fsTiny), style.TextColor(ink), style.NoShrink(true), style.NoWrap(true))
+					uikit.ActivityMetadata(fmtBytes(size), fsTiny, ink)
 				}
 				status, color := transferFileStatus(file)
 
-				ui.Text("· "+status).Style(style.FontSize(fsTiny), style.TextColor(color), style.NoShrink(true), style.NoWrap(true))
+				uikit.ActivityMetadata("· "+status, fsTiny, color)
 			})
 			if message := str(file, "error"); message != "" {
 				uikit.ErrorText(message)
@@ -2042,7 +1994,7 @@ func (a *desktop) toolListBody(index int, result map[string]any) {
 				ui.Text(path).Style(style.Font(monoFamily), style.FontSize(fsSmall))
 				if size := int64(num(m, "size")); size > 0 && !boolOf(m, "dir") {
 
-					ui.Text(fmtBytes(size)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.NoShrink(true), style.NoWrap(true))
+					uikit.ActivityMetadata(fmtBytes(size), fsTiny, a.secondaryInk())
 				}
 			})
 		}
@@ -2212,9 +2164,7 @@ func toolErrorNotice(m, result map[string]any) {
 		errText = reason
 	}
 	// Keep diagnostics in context; the visible error is one ellipsized line.
-	ui.Row().Style(style.Width(style.Fill), style.Padding(4, 9), style.Gap(gapField), style.Radius(6), style.Background(style.RGBA(239, 68, 68, 0.08)), style.BorderWidth(1), style.BorderColor(style.RGBA(239, 68, 68, 0.2))).Children(func() {
-		uikit.ErrorText(errText).Style(style.FontSize(fsAux))
-	})
+	uikit.CompactNotice(uikit.NoticeDanger, errText)
 }
 
 // A subagent call uses the normal tool header for its receipt. Runtime
@@ -2296,5 +2246,5 @@ func isFoldableCommand(m map[string]any) bool {
 }
 
 func toolDurationLabel[V ui.StringValue](value V, ink style.Color) {
-	ui.Text(value).Style(style.FontSize(fsTool-2), style.TextColor(ink), style.NoShrink(true), style.NoWrap(true))
+	uikit.ActivityMetadata(value, fsTool-2, ink)
 }

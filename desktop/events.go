@@ -185,7 +185,7 @@ func (a *desktop) discardResponse(t *conversation, runID string) {
 				id := str(att, "id")
 				if boolOf(att, "generated") && t.AttachmentImageVersions[id] != 0 {
 					t.AttachmentImageVersions[id]++ // Ignore a late thumbnail decode.
-					delete(t.attachmentDecodes, id)
+					t.cancelAttachmentDecode(id)
 					delete(t.AttachmentImages, id)
 				}
 			}

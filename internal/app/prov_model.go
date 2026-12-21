@@ -867,7 +867,7 @@ func (a *App) streamModelTextWithUsage(ctx context.Context, cfg ConfigState, mod
 		return "", nil, err
 	}
 	if err := modelResponseStopError(next, result); err != nil {
-		if result != nil && subagentUsageRun(ctx) != nil {
+		if result != nil {
 			// A rejected summary can still have billable usage. Unlike
 			// transport failures, the adapter returned a nominal response.
 			a.recordModelResultUsage(ctx, model, next.Workspace, result)

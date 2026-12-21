@@ -3443,3 +3443,26 @@ data: {"type":"message_stop"}
 		})
 	}
 }
+
+// A terminal max-output limit rejects compaction but does not undo billable
+// prompt and output tokens. The usage meter must still include that attempt.
+func TestRejectedTextCompactionRecordsUsage(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	a.stats = newStatsRecorder("")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.output_text.delta","delta":"incomplete summary"}`))
+		fmt.Fprint(w, responsesSSEEvent(`{"type":"response.incomplete","response":{"id":"r1","incomplete_details":{"reason":"max_output_tokens"},"usage":{"input_tokens":32,"output_tokens":9}}}`))
+	}))
+	defer server.Close()
+	cfg := responsesStreamTestCfg(server.URL)
+	cfg.Model, cfg.Workspace = "limited-summary-model", a.config.Workspace
+	_, _, err := a.summarizeCompactHistory(t.Context(), cfg, "", []legacyopenai.ChatCompletionMessage{{Role: legacyopenai.ChatMessageRoleUser, Content: "task"}}, nil)
+	if err == nil || !strings.Contains(err.Error(), "Max Tokens") {
+		t.Fatalf("incomplete summary accepted: %v", err)
+	}
+	usage := a.GetTokenStats().SummaryToday
+	if usage.InputTokens != 32 || usage.OutputTokens != 9 || usage.Requests != 1 {
+		t.Fatalf("rejected summary usage was not counted once: %+v", usage)
+	}
+}

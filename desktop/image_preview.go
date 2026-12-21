@@ -189,11 +189,9 @@ func (a *desktop) imagePreviewDialog() {
 		ui.DialogBase(p.Open.signal(a.closeImagePreview), func(backdrop, panel ui.Element) {
 			uikit.DialogBackdrop(backdrop)
 
-			panel.Style(s.Width(panelW)).Style(s.Height(panelH)).Style(s.MaxWidth(max(240, w-16))).Style(s.MaxHeight(max(180, h-16))).
-				Style(s.Padding(padding)).Style(s.Gap(gapField)).Style(s.Radius(radiusCard)).Style(s.Background(s.Palette.Surface)).
-				Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 30, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)}))
-			ui.Row().Style(s.NoShrink(true), s.Height(imagePreviewHeader), s.Gap(gapField), s.Align(s.Center)).Children(func() {
-				ui.Text(p.name).Style(s.FontSize(fsBody), s.TextColor(s.Palette.Text), s.SingleLine(true), s.MinWidth(0), s.Grow(1))
+			uikit.DialogChrome(panel, padding)
+			panel.Style(s.Width(panelW), s.Height(panelH), s.MaxWidth(max(240, w-16)), s.MaxHeight(max(180, h-16)), s.Gap(gapField))
+			uikit.PreviewHeader(p.name, imagePreviewHeader, func() {
 				if p.width > 0 && p.height > 0 {
 					fieldNote(p.sizeLabel, a.secondaryInk())
 				}

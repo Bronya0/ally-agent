@@ -42,8 +42,9 @@ const (
 	FormControlWidth float32 = 320
 	FormLabelBasis   float32 = 260
 
-	RadiusCard  float32 = 8
-	RadiusSmall float32 = 5
+	RadiusCard           float32 = 8
+	RadiusSmall          float32 = 5
+	CompactControlRadius float32 = 7
 )
 
 var (
@@ -97,7 +98,7 @@ func SecondaryInkOf(t *ui.Theme, secondary ...style.Color) style.Color {
 
 // SectionTitle 是小节标题：比正文小一号但加粗。
 func SectionTitle(s string) ui.Element {
-	return ui.Text(s).Style(style.FontSize(FontSection), style.FontWeight(style.Bold))
+	return TitleText(s, TitleSection)
 }
 
 // ---- 骨架 ----------------------------------------------------------------
@@ -308,7 +309,7 @@ func InlineError(id, message string) {
 		return
 	}
 
-	ErrorText(message)
+	ErrorText(message).Key(id)
 }
 
 // ---- 统计块 --------------------------------------------------------------
@@ -331,5 +332,16 @@ func KV(key, value string, ink ...style.Color) {
 
 		ui.Text(key).Style(style.FontSize(FontSmall), style.TextColor(SecondaryInk(ink)))
 		ui.Text(value).Style(style.FontSize(FontSmall))
+	})
+}
+
+// KeyValueRow is a selectable value next to a fixed-width label. Use the
+// ordinary KV for an intrinsic label.
+func KeyValueRow(key, value string, labelWidth float32, ink ...style.Color) {
+	ui.Row().Style(style.Gap(GapField)).Children(func() {
+		ui.Box().Style(style.Width(labelWidth)).Children(func() {
+			ui.Text(key).Style(style.FontSize(FontSmall), style.TextColor(SecondaryInk(ink)))
+		})
+		ui.Text(value).Style(style.FontSize(FontSmall)).Selectable()
 	})
 }

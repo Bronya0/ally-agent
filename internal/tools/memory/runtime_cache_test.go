@@ -70,3 +70,40 @@ func TestMemoryFrontmatterNeedsWholeDelimiterLines(t *testing.T) {
 		t.Errorf("lost header or changed body: desc %q, body %q", desc, body)
 	}
 }
+
+func TestIndexCacheInvalidatesNestedMemoryChanges(t *testing.T) {
+	root := t.TempDir()
+	nested := filepath.Join(root, "project")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Make the timestamps deterministic on filesystems with coarse resolution.
+	old := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(nested, old, old); err != nil {
+		t.Fatal(err)
+	}
+	rt := cacheTestRuntime(root)
+	cache := &indexCache{}
+	result, err := List(rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.Store(result, rt)
+	if _, ok := cache.Lookup(rt); !ok {
+		t.Fatal("cache missed unchanged directory")
+	}
+	if err := os.WriteFile(filepath.Join(nested, "new.md"), []byte("---\ndescription: nested memory\n---\nbody"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.Lookup(rt); ok {
+		t.Fatal("cache accepted stale index after memory added to an existing subdirectory")
+	}
+	result, err = List(rt)
+	if err != nil || len(result.Memories) != 1 || result.Memories[0].Description != "nested memory" {
+		t.Fatalf("unexpected new memory: %+v, %v", result, err)
+	}
+	cache.Store(result, rt)
+	if _, ok := cache.Lookup(rt); !ok {
+		t.Fatal("cache missed refreshed directory")
+	}
+}

@@ -354,19 +354,23 @@ func markdownPreviewSource(file *workspaceFile) string {
 // A markdown preview draws in the window: no web view, no HTML round trip, so
 // it keeps the app theme and works where WebView2 is missing.
 func (a *desktop) markdownFilePreviewView(file *workspaceFile, suffix string, position *ui.ScrollState) *markdown.ViewElement {
-	scroll := ui.ScrollView().Key("file-preview-markdown-"+suffix).TrackScroll(position).
-		Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
-	source := markdownPreviewSource(file)
-
-	if len(source) > maxMarkdownPreviewBytes {
+	// The editor can contain up to 16 MiB, but the Markdown renderer is
+	// capped at 512 KiB. Reject by buffer length before materializing a copy,
+	// and discard any old cached source if an edit crossed the limit.
+	if file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Len() > maxMarkdownPreviewBytes {
+		file.mdSourceBuffer = nil
+		file.mdSourceVersion = 0
+		file.mdSourceText = ""
 		ui.Box().Key("file-preview-markdown-limit-"+suffix).Style(s.Grow(1), s.MinHeight(0), s.Padding(padPage), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			fieldNote(fmt.Sprintf(locales.Text("Markdown 预览超过 %d KiB 限制，可用“系统打开”查看全文。"), maxMarkdownPreviewBytes>>10), a.secondaryInk())
 		})
 		return nil
 	}
+	source := markdownPreviewSource(file)
 	a.configureReadingMarkdownOnce(file)
 	var view *markdown.ViewElement
-	scroll.Children(func() {
+	ui.ScrollView().Key("file-preview-markdown-"+suffix).TrackScroll(position).
+		Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(padPage)).Children(func() {
 			view = markdown.View(source, file.MD)
 			view.Key("file-preview-markdown-body-"+suffix).Style(s.Width(s.Fill), s.MinWidth(0))

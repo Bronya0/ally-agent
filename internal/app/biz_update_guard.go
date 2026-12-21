@@ -2,6 +2,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -55,4 +56,18 @@ func (a *App) ConfirmUpdateStartup() {
 	if a.ctx != nil {
 		scheduleUpdateBackupCleanup(a.ctx)
 	}
+}
+
+// A ready receipt and an accepted cancellation cannot both win. Leave the
+// operation reserved until DownloadUpdate unwinds, but stop accepting Cancel
+// as soon as ready is committed.
+func (a *App) commitUpdateDownload(ctx context.Context) bool {
+	a.updateMu.Lock()
+	defer a.updateMu.Unlock()
+	if ctx.Err() != nil {
+		return false
+	}
+	a.updateOperation = "staged"
+	a.updateCancel = nil
+	return true
 }

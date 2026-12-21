@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -33,6 +34,38 @@ type chatSearchMarkdown struct {
 	text       string
 	blocks     []chatSearchMarkdownBlock
 	incomplete bool
+	// sourceSorted is verified as the visible projection is appended. The
+	// parser may expose a reordered source block, so keep a fallback for
+	// those documents instead of assuming source order.
+	sourceSorted bool
+}
+
+// chatSearchPlainParagraph recognizes a deliberately small subset of
+// Markdown whose visible projection is exactly the original single line,
+// excluding trailing spaces. Anything that could introduce a block, inline
+// formatting, a link, an entity, or transformed whitespace uses the parser.
+// This keeps cold searches of many short plain messages from constructing
+// and retaining a heavyweight Markdown projection for every nonmatching row.
+func chatSearchPlainParagraph(src string) (string, bool) {
+	first, _ := utf8.DecodeRuneInString(src)
+	if !unicode.IsLetter(first) {
+		return "", false
+	}
+	for i, r := range src {
+		// Keep every case variant of a bare WWW. link on the parser path.
+		if r == '.' && i >= 3 && strings.EqualFold(src[i-3:i], "www") {
+			return "", false
+		}
+		switch {
+		case 'a' <= r && r <= 'z', 'A' <= r && r <= 'Z', '0' <= r && r <= '9':
+		case r == ' ', r == '-', r == '.', r == ',', r == '!', r == '?', r == ';', r == ':':
+		case r == '。', r == '，', r == '！', r == '？', r == '；', r == '：', r == '、':
+		case r >= utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r)):
+		default:
+			return "", false
+		}
+	}
+	return strings.TrimRight(src, " "), true
 }
 
 // chatSearchMarkdownText projects only text that the regular Markdown renderer
@@ -57,7 +90,7 @@ func chatSearchMarkdownText(src string) chatSearchMarkdown {
 		}
 		tableSearchable[i] = searchable
 	}
-	out := chatSearchMarkdown{}
+	out := chatSearchMarkdown{sourceSorted: true}
 	var text strings.Builder
 	for i := 1; i < doc.Len(); i++ {
 		b := doc.Block(i)
@@ -103,6 +136,9 @@ func chatSearchMarkdownText(src string) chatSearchMarkdown {
 		}
 		block.visibleStart = text.Len()
 		text.WriteString(block.text)
+		if n := len(out.blocks); n > 0 && out.blocks[n-1].start > block.start {
+			out.sourceSorted = false
+		}
 		out.blocks = append(out.blocks, block)
 	}
 	out.text = text.String()
@@ -265,12 +301,25 @@ func chatSearchMarkdownSourceRange(p chatSearchMarkdown, start, end int) (int, i
 		return 0, 0, false
 	}
 	sourceStart, sourceEnd := -1, -1
-	for _, b := range p.blocks {
-		for _, r := range b.runs {
+	// The projected blocks and runs are appended in visible-text order.
+	// Locate the first overlapping block and run rather than walking the
+	// whole document for every match in a long answer.
+	first := sort.Search(len(p.blocks), func(i int) bool {
+		b := p.blocks[i]
+		return b.visibleStart+len(b.text) > start
+	})
+	for _, b := range p.blocks[first:] {
+		if b.visibleStart >= end {
+			break
+		}
+		at := sort.Search(len(b.runs), func(i int) bool {
+			return b.visibleStart+b.runs[i].visibleEnd > start
+		})
+		for _, r := range b.runs[at:] {
 			r.visibleStart += b.visibleStart
 			r.visibleEnd += b.visibleStart
-			if r.visibleStart >= end || r.visibleEnd <= start {
-				continue
+			if r.visibleStart >= end {
+				break
 			}
 			// Exact visible/source runs may be sliced to the matching subsection;
 			// synthesized whitespace maps to its complete source token.

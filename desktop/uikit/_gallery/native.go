@@ -5,17 +5,27 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type nativeGallery struct{ text string }
+type nativeGallery struct {
+	text     *ui.Signal[string]
+	selected *ui.Signal[int]
+	enabled  *ui.Signal[bool]
+	progress *ui.Signal[float64]
+}
+
+func newNativeGallery() nativeGallery {
+	return nativeGallery{
+		text: ui.NewSignal(""), selected: ui.NewSignal(0),
+		enabled: ui.NewSignal(false), progress: ui.NewSignal(0.5),
+	}
+}
 
 func (n *nativeGallery) view(action func()) {
 	ui.Text("MyGo 原生").Style(s.FontSize(20), s.FontWeight(s.Bold))
 	ui.Button("原生主要操作").OnClick(action)
-	text := ui.NewSignal(n.text)
-	ui.TextInput(text).Placeholder("输入任意文本").OnChange(func() { n.text = text.Peek() }).Label("原生输入").Style(s.Width(s.Fill))
-	selected := ui.NewSignal(0)
-	ui.Tabs(selected, "常规", "高级")
-	ui.Checkbox(ui.NewSignal(false), "启用示例")
-	ui.Slider(ui.NewSignal(0.5), 0, 1)
+	ui.TextInput(n.text).Placeholder("输入任意文本").Label("原生输入").Style(s.Width(s.Fill))
+	ui.Tabs(n.selected, "常规", "高级")
+	ui.Checkbox(n.enabled, "启用示例")
+	ui.Slider(n.progress, 0, 1)
 	rows := make([]int, 32)
 	for i := range rows {
 		rows[i] = i

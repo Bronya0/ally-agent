@@ -620,24 +620,9 @@ func buildUserProfilePromptPart(filePath string) string {
 	return promptBlock("user-profile", "lower-than-core", strings.TrimSpace(b.String()))
 }
 
-// memoryIndexCache memoizes the result of listMemories() across the process
-// lifetime. The index is rebuilt from disk on every chat step and every
-// getContextBreakdown call (which the context popover polls); for the typical
-// case — memories don't change during a run — this means the same WalkDir +
-// N×readTextFile was being repeated multiple times per second.
-//
-// Invalidation is explicit: the removed memory_write tool used to invalidate
-// the cache after a successful write so the next buildMemoryIndexContext
-// re-reads from disk. With memory now written through the regular read/edit
-// tools (the ~/.ally_agent whitelist), the directory-mtime check below still
-// catches file adds/removes; in-place content edits are picked up on the next
-// directory change or process restart, which is acceptable for the index.
-// As a safety net for external edits made outside Ally (e.g. user edits a
-// memory file in their editor), the cache also re-checks the directory mtime
-// on each lookup; if the directory mtime advanced, the cache is treated as
-// stale and a fresh WalkDir is performed. (Note: directory mtime advances on
-// file add/remove, not on in-place edits.)
-//
-// Concurrent access is guarded by a mutex; the read path takes a brief lock
-// to swap in the cached pointer, the write path takes the lock to invalidate.
-// The cached MemoryListResult itself is never mutated after construction.
+// memoryIndexCache memoizes the directory listing across calls to the prompt
+// builder. It checks the mtime of every directory encountered by the original
+// walk, including nested and empty directories, to catch additions, removals,
+// and replacements without rereading every memory file each time. In-place
+// external edits that do not change directory timestamps are picked up on the
+// next explicit invalidation, directory change, or process restart.

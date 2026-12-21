@@ -126,3 +126,38 @@ func TestGitTreeSeparatesSameNameChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestComposerGitRepoPopupSurvivesUnrelatedFooterRefresh(t *testing.T) {
+	conv := &conversation{ID: "git-footer", Workspace: t.TempDir(), Model: "provider / model"}
+	state := conv.uiState()
+	state.FooterLoaded, state.GitLoaded = true, true
+	state.Git = backend.GitStatus{IsMultiRepo: true, Repos: []backend.GitRepoItem{{Name: "first-repo", Path: "first", Branch: "main"}, {Name: "second-repo", Path: "second", Branch: "dev"}}}
+	a := &desktop{prefs: defaultPrefs()}
+	tt := ui.NewTester(func() { ui.Current().SetTheme(a.theme()); ui.Current().DisableAnimations(); a.composer(conv) }, 1200, 600)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("查看 Git 改动 · 2 repos"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("first-repo") || !tt.HasText("second-repo") {
+		t.Fatalf("repository chooser did not open: %v", tt.Texts())
+	}
+	conv.publishFooter()
+	tt.Frame()
+	if !tt.HasText("first-repo") {
+		t.Fatal("an unrelated footer refresh dismissed Git repository chooser")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tt.HasText("first-repo") {
+		t.Fatal("Escape did not dismiss open Git popup")
+	}
+	state.Git = backend.GitStatus{IsMultiRepo: true, Repos: []backend.GitRepoItem{{Name: "new-repo", Path: "new", Branch: "changed"}, {Name: "second-repo", Path: "second", Branch: "dev"}}}
+	conv.publishFooter()
+	tt.Frame()
+	if err := tt.Click("查看 Git 改动 · 2 repos"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("new-repo") || tt.HasText("first-repo") {
+		t.Fatal("changed repository list was not rendered")
+	}
+}

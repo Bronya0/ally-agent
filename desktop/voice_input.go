@@ -651,7 +651,7 @@ func (a *desktop) voiceLevelMeter(accent s.Color) {
 		if level := a.voiceInput.levelValue(); level > 0 {
 			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * level, H: r.H}, accent, r.H)
 		}
-		if !uikit.StillMotion() {
+		if !p.ReduceMotion() {
 			p.AnimationFrameRate(30)
 		}
 	})

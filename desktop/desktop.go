@@ -301,7 +301,7 @@ type desktop struct {
 	sessionDeleting    map[string]bool
 	workspaceVisitsRev uint64
 	wsRootsMemo        memoOf[workspaceHistoryKey, []string]
-	wsSessionMemo      memoOf[workspaceSessionKey, []backend.SessionIndexEntry]
+	wsSessionMemo      memoOf[uint64, *workspaceSessionIndex]
 	// hiddenWorkspaces keeps a deleted workspace out of the history while a tab
 	// still shows it: activating that tab re-registers the visit, so deleting the
 	// history of the workspace in use looked like it had not worked. Adding the
@@ -808,6 +808,13 @@ func (a *desktop) rememberSession(t *conversation) {
 	releaseCommandDetails(t)
 	if a.openSessions == nil {
 		a.openSessions = map[string]*conversation{}
+	}
+	// A closed, never-sent draft otherwise has no history entry. Publish
+	// its first snapshot so the user can reopen it during this session,
+	// not just after the quit-time save. Existing snapshots already have
+	// a history entry and remain in openSessions with any newer draft.
+	if a.core != nil && !t.Busy && len(t.Messages) == 0 && t.Draft != "" && !t.SnapshotQueued {
+		a.persist(t)
 	}
 	if !t.Busy && len(t.PendingAttachments) == 0 {
 		t.MD = nil
@@ -1393,6 +1400,11 @@ func (a *desktop) openSession(id string) {
 		}
 	}
 	if t := a.openSessions[id]; t != nil {
+		if a.cachedSessionNeedsTempWorkspace(t) {
+			a.pendingSessionOpenID = id
+			a.restoreSessionTempWorkspace(sequence, backend.SessionSnapshot{}, t)
+			return
+		}
 		a.showSession(t)
 		return
 	}
@@ -1408,7 +1420,7 @@ func (a *desktop) openSession(id string) {
 		// missing project to a different directory.
 		if err == nil && (s.Workspace == "" || tempWorkspace(s.Workspace)) {
 			if info, statErr := os.Stat(s.Workspace); statErr != nil || !info.IsDir() {
-				a.win.Update(func() { a.restoreSessionTempWorkspace(sequence, s) })
+				a.win.Update(func() { a.restoreSessionTempWorkspace(sequence, s, nil) })
 				return
 			}
 		}
@@ -1416,21 +1428,60 @@ func (a *desktop) openSession(id string) {
 	}()
 }
 
-func (a *desktop) restoreSessionTempWorkspace(sequence uint64, s backend.SessionSnapshot) {
-	if !a.ownsSessionNavigation(sequence) {
+// A cached temporary session can outlive the directory owned by its tabs.
+// Closing the last such tab also schedules asynchronous deletion: do not
+// reopen that same root even before the deletion has actually completed.
+func (a *desktop) cachedSessionNeedsTempWorkspace(t *conversation) bool {
+	if t.Workspace == "" {
+		return true
+	}
+	if !tempWorkspace(t.Workspace) {
+		return false
+	}
+	for _, tab := range a.tabs {
+		if sameWorkspace(tab.Workspace, t.Workspace) {
+			info, err := os.Stat(t.Workspace)
+			return err != nil || !info.IsDir()
+		}
+	}
+	return true
+}
+
+func (a *desktop) restoreSessionTempWorkspace(sequence uint64, s backend.SessionSnapshot, cached *conversation) {
+	if !a.ownsSessionNavigation(sequence) || a.win == nil || a.core == nil {
 		return
 	}
 	go func() {
 		root, err := a.core.CreateTempWorkspace()
-		a.win.Update(func() {
-			if !a.ownsSessionNavigation(sequence) {
-				a.discardUnopenedTempWorkspace(root)
-				return
-			}
-			s.Workspace = root
-			a.finishSessionOpen(sequence, s, err)
-		})
+		a.win.Update(func() { a.finishRestoredSessionTempWorkspace(sequence, s, cached, root, err) })
 	}()
+}
+
+// Both cold and cached sessions use the same navigation ownership and cleanup
+// lifecycle. The cached instance must survive; its unsent attachments and
+// newer draft do not necessarily exist in the persisted snapshot.
+func (a *desktop) finishRestoredSessionTempWorkspace(sequence uint64, s backend.SessionSnapshot, cached *conversation, root string, err error) {
+	if !a.ownsSessionNavigation(sequence) {
+		a.discardUnopenedTempWorkspace(root)
+		return
+	}
+	if cached == nil {
+		s.Workspace = root
+		a.finishSessionOpen(sequence, s, err)
+		return
+	}
+	a.pendingSessionOpenID = ""
+	if err != nil {
+		a.notifyError(err.Error())
+		return
+	}
+	cached.Workspace = root
+	a.showSession(cached)
+	// Update an existing history entry to the replacement root. No attachment
+	// persistence policy changes; pending attachments stay on the cached tab.
+	if cached.SnapshotQueued {
+		a.persist(cached)
+	}
 }
 
 func (a *desktop) finishSessionOpen(sequence uint64, s backend.SessionSnapshot, err error) {

@@ -19,10 +19,6 @@ type modeItem struct {
 	id, label, icon string
 }
 
-// railModeGap is the distance between two rail entries, shared by both states:
-// with one row pitch the entries keep their heights when the rail collapses.
-const railModeGap float32 = 2
-
 // railTreeIndent steps a session row in under its workspace's name: the same
 // column a page's label takes, so the tree and the page list share one grid.
 const railTreeIndent float32 = sizeRailIcon + 10
@@ -128,11 +124,8 @@ func (a *desktop) rail() {
 
 	if !a.prefs.RailExpanded {
 
-		rail := ui.Column().Style(style.Width(widthRailCollapsed), style.NoShrink(true), style.Background(p.chromeColor()), style.BorderColor(p.line), style.Padding(4, railPadH), style.Gap(railModeGap), style.Align(style.Center), style.BorderWidth(0, 1, 0, 0))
-		rail.Children(func() {
-			ui.ScrollView().Key("rail-modes").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(railModeGap)).Children(func() { a.railModes(false) })
-			})
+		uikit.NavigationRail(false, widthRailCollapsed, p.chromeColor(), p.line, func() {
+			uikit.NavigationRailModes("rail-modes", func() { a.railModes(false) })
 
 			railToggleButton("rail-open", locales.Text("展开侧边栏（显示菜单名）"), "expand", func() {
 				a.prefs.RailExpanded = true
@@ -147,8 +140,7 @@ func (a *desktop) rail() {
 func (a *desktop) railBody() {
 	p := a.currentPalette()
 	// Split owns the width and separator, including while the rail is resized.
-	rail := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.NoShrink(true), style.Background(p.chromeColor()), style.Padding(4, 6), style.Gap(railModeGap))
-	rail.Children(func() {
+	uikit.NavigationRail(true, widthRailCollapsed, p.chromeColor(), p.line, func() {
 		a.railModes(true)
 		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Gap(gapInline)).Children(func() {
 			a.viewRegion("rail-workspaces", a.railWorkspaces)
@@ -360,7 +352,7 @@ func (a *desktop) railWorkspaces() {
 	p := a.currentPalette()
 	// A little air between the page list and the tree: they are different kinds
 	// of thing, and the gap is what says so.
-	ui.Column().Key("rail-workspaces").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(24), style.Margin(10, 0, 0, 0)).Children(func() {
+	uikit.NavigationSection("rail-workspaces", func() {
 		a.railSectionHeader("rail-ws", locales.Text("工作区"), a.prefs.RailWorkspaceOpen, locales.Text("添加工作区"), func() {
 			a.prefs.RailWorkspaceOpen = !a.prefs.RailWorkspaceOpen
 			if !a.prefs.RailWorkspaceOpen {
@@ -382,7 +374,7 @@ func (a *desktop) railWorkspaces() {
 			return
 		}
 
-		ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Style(style.Padding(3, 0, 0)).Children(func() {
+		uikit.SidebarSectionBody(func() {
 			a.railSearchField("rail-ws-search", locales.Text("工作区或会话"), &a.railWSSearch)
 			ui.Dynamic(func() {
 				a.viewRevision("rail-workspace-tree").Get()
@@ -598,13 +590,7 @@ func (a *desktop) revealRailGroup(root string) {
 // railTreeLabelInk keeps dark-mode history at the rail's secondary ink level,
 // with a small lift for the current workspace and session.
 func railTreeLabelInk(p palette, active bool) style.Color {
-	if !p.dark {
-		return p.text
-	}
-	if active {
-		return p.muted.Mix(p.text, 0.30)
-	}
-	return p.muted
+	return uikit.SidebarRowInk(p.dark, active, p.muted, p.text)
 }
 
 // railWorkspaceGroupRow draws a workspace's own row: a folder and the name, the
@@ -615,33 +601,16 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 	if t := a.current(); t != nil && sameWorkspace(t.Workspace, row) {
 		active = true
 	}
-	el := ui.Row().Key("rail-ws-"+row).Style(style.Height(railSessionRowHeight), style.Radius(radiusControl), style.Padding(0, railContentInset()), style.Gap(gapInline), style.Align(style.Center))
-	// Only the open session below has a selection fill. The current workspace
-	// is identified by its label.
-	el.Style(style.Background(style.Transparent), style.Hover(style.Background(p.hover)))
-	uikit.RightTooltip(el, row)
+	// The active group is emphasized in text; its child owns the selection fill.
+	el := uikit.SidebarRow("rail-ws-"+row, railSessionRowHeight, 0, false, p.hover, row)
 	el.Children(func() {
-		btn := ui.ButtonBase().Key("rail-ws-btn-"+row).Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Gap(10), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Label(workspaceLabel(row))
-		btn.OnClick(func() { a.toggleRailGroup(row) })
-		btn.Children(func() {
-			// A folder, open or shut, says both "this is a workspace" and whether its
-			// sessions are showing: the row no longer needs a triangle beside it.
+		uikit.SidebarRowButton("rail-ws-btn-"+row, workspaceLabel(row), true, 10, func() { a.toggleRailGroup(row) }, func() {
 			folder := "folder"
 			if group.open {
 				folder = "folderopen"
 			}
-			// The icon takes the navigation's column, so every name in the rail
-			// starts on one line whatever it belongs to.
-			ui.Box().Style(style.Width(sizeRailIcon), style.Height(sizeRailIcon), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-
-				iconGlyph(folder, sizeRailIcon).Style(style.TextColor(a.secondaryInk()))
-			})
-
-			name := ui.Text(workspaceLabel(row)).Style(style.FontSize(fontRailLabel), style.TextColor(railTreeLabelInk(p, active)), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
-			if active {
-
-				name.Style(style.FontWeight(600))
-			}
+			uikit.SidebarRowIcon(iconImage(folder), a.secondaryInk())
+			uikit.SidebarRowLabel(workspaceLabel(row), railTreeLabelInk(p, active), active, false)
 		})
 		railRowActions(el, p, railSessionRowHeight, func(show func() bool) {
 			open := tightIconAction("rail-ws-new-"+row, locales.Text("新建会话"), "plus", 18, func() {
@@ -660,29 +629,16 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 // placed absolutely, so a hidden action costs the title no width: the name uses
 // the whole row, and the actions cover its end only while the pointer is there.
 func railRowActions(row ui.Element, p palette, height float32, build func(show func() bool)) {
-	bar := ui.Row().Style(style.Position(style.Absolute), style.Right(railContentInset()-2), style.Top((height-22)/2), style.Height(22), style.Radius(4), style.Padding(0, 2), style.Gap(2), style.Align(style.Center))
-	// A row has one OnHover handler. Its chrome and all actions share it.
-	show := hoverOrFocus(row)
-	bar.Style(style.Background(func() style.Color {
-		if show() {
-			return p.hover
-		}
-		return style.Transparent
-	}))
-	bar.Children(func() { build(show) })
+	uikit.RowActions(row, height, railContentInset()-2, p.hover, build)
 }
 
 // railTemporaryWorkspaceRow offers a fresh sandbox: its sessions live and die
 // with the tabs, so it never holds a tree of its own.
 func (a *desktop) railTemporaryWorkspaceRow(p palette) {
 	label := locales.Text("临时")
-	row := ui.Row().Key("rail-ws-temporary").Style(style.Height(railSessionRowHeight), style.Radius(radiusControl), style.Padding(0, railContentInset()), style.Gap(gapInline), style.Align(style.Center))
-	row.Style(style.Background(style.Transparent), style.Hover(style.Background(p.hover)))
-	uikit.RightTooltip(row, locales.Text("在系统临时目录创建沙箱，随标签页关闭自动删除"))
+	row := uikit.SidebarRow("rail-ws-temporary", railSessionRowHeight, 0, false, p.hover, locales.Text("在系统临时目录创建沙箱，随标签页关闭自动删除"))
 	row.Children(func() {
-		btn := ui.ButtonBase().Key("rail-ws-temporary-btn").Style(style.Grow(1), style.Height(28), style.Gap(10), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Label(label)
-		btn.OnClick(func() { a.openWorkspaceEntry("") })
-		btn.Children(func() {
+		uikit.SidebarRowButton("rail-ws-temporary-btn", label, false, 10, func() { a.openWorkspaceEntry("") }, func() {
 
 			iconGlyph("folderopen", sizeRailIcon).Style(style.NoShrink(true), style.TextColor(a.secondaryInk()))
 
@@ -759,42 +715,17 @@ func (a *desktop) workspaceSessionIDs(root string) []string {
 func (a *desktop) railSessionRow(t *conversation, entry backend.SessionIndexEntry, p palette) {
 	busy := entry.ID == sessionBusyID(a, entry.ID)
 	active := t != nil && t.ID == entry.ID
-	// The indent steps the row in under its workspace's name; the end keeps only
-	// the rail's own inset, so a title uses the row rather than stopping at a
-	// mirror of the indent that nothing draws in.
-	row := ui.Row().Style(style.Height(railSessionRowHeight), style.Radius(radiusControl), style.Padding(0, railContentInset(), 0, railContentInset()+railTreeIndent), style.Align(style.Center), style.Gap(gapInline))
-	fill := style.Transparent
-
-	if active {
-		// One selected pill, the same tint the page list gives its entry.
-		fill = style.Palette.Accent.Alpha(0.09)
-	} else {
-		row.Style(style.Hover(style.Background(p.hover)))
-	}
-
-	row.Style(style.Background(fadeColor(row, "fill", fill)))
 	title := entry.Title
 	if title == "" {
 		title = locales.Text("会话")
 	}
-	uikit.RightTooltip(row, fmt.Sprintf(locales.Text("%s\n%s · %d 条"), title, fmtTime(entry.UpdatedAt), entry.MessageCount))
+	row := uikit.SidebarRow(nil, railSessionRowHeight, railTreeIndent, active, p.hover,
+		fmt.Sprintf(locales.Text("%s\n%s · %d 条"), title, fmtTime(entry.UpdatedAt), entry.MessageCount))
 	row.Children(func() {
-		btn := ui.ButtonBase().Key("rail-sess-btn-"+entry.ID).Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Label(title)
-		btn.OnClick(func() { a.openSession(entry.ID) })
-		btn.Children(func() {
-			// FillWidth 把按钮的内容宽真正交给标题：不填满时 Text 拿不到一个确定的宽度，
-			// 省略号比可用空间提前许多就落下了。标题吃掉余量，运行状态灯就落在行尾：
-			// 每个会话的灯都在同一列，而不是跟着标题长短跑。
+		uikit.SidebarRowButton("rail-sess-btn-"+entry.ID, title, true, 0, func() { a.openSession(entry.ID) }, func() {
 			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(5), style.Align(style.Center)).Children(func() {
-
-				titleText := ui.Text(title).Style(style.FontSize(fontRailLabel), style.TextColor(railTreeLabelInk(p, active)), style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.Grow(1))
-				if active {
-
-					titleText.Style(style.FontWeight(600))
-				}
-
+				uikit.SidebarRowLabel(title, railTreeLabelInk(p, active), active, true)
 				if busy {
-
 					ui.Box().Style(style.Width(5), style.Height(5), style.NoShrink(true), style.Radius(3), style.Background(p.accent))
 				}
 			})
@@ -825,26 +756,46 @@ func sessionBusyID(a *desktop, id string) string {
 	return ""
 }
 
-type workspaceSessionKey struct {
-	revision  uint64
-	workspace string
+// workspaceSessionIndex derives the sorted groups once per session revision.
+// A rail with many workspaces used to evict its single-workspace memo for
+// each group, repeating path normalization and scanning the full list.
+type workspaceSessionIndex struct {
+	groups   map[string][]backend.SessionIndexEntry
+	all      []backend.SessionIndexEntry
+	allReady bool
+}
+
+func sortSessionEntries(entries []backend.SessionIndexEntry) {
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].UpdatedAt > entries[j].UpdatedAt })
 }
 
 // workspaceSessionEntries shares the full sorted index with search and menus.
-// Filtering and sorting run only when the workspace or session index changes.
+// An empty workspace still means all sessions, not the unnamed group.
 func (a *desktop) workspaceSessionEntries(workspace string) []backend.SessionIndexEntry {
-	return a.wsSessionMemo.get(workspaceSessionKey{a.sessRev, workspace}, func(key workspaceSessionKey) []backend.SessionIndexEntry {
-		var entries []backend.SessionIndexEntry
+	index := a.wsSessionMemo.get(a.sessRev, func(uint64) *workspaceSessionIndex {
+		index := &workspaceSessionIndex{groups: make(map[string][]backend.SessionIndexEntry)}
 		for _, entry := range a.sessions {
-			if key.workspace == "" || sameWorkspace(entry.Workspace, key.workspace) {
-				entries = append(entries, entry)
+			// Keep empty workspace distinct from literal "." as in sameWorkspace.
+			if entry.Workspace == "" {
+				continue
 			}
+			key := workspaceKey(entry.Workspace)
+			index.groups[key] = append(index.groups[key], entry)
 		}
-		sort.SliceStable(entries, func(i, j int) bool {
-			return entries[i].UpdatedAt > entries[j].UpdatedAt
-		})
-		return entries
+		for _, entries := range index.groups {
+			sortSessionEntries(entries)
+		}
+		return index
 	})
+	if workspace != "" {
+		return index.groups[workspaceKey(workspace)]
+	}
+	if !index.allReady {
+		index.all = append([]backend.SessionIndexEntry(nil), a.sessions...)
+		sortSessionEntries(index.all)
+		index.allReady = true
+	}
+	return index.all
 }
 
 // Pickers keep their short list; the rail searches and virtualizes the full index.
@@ -856,7 +807,6 @@ func (a *desktop) workspaceSessions(workspace string) ([]backend.SessionIndexEnt
 // petalsOverlay draws a light decorative layer after the original welcome
 // effect: a handful of drifting sakura petals. It runs only while enabled.
 func (a *desktop) petalsOverlay() {
-	still := uikit.StillMotion()
 	ui.Overlay(func() {
 		box := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).PassThrough(true)
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -865,7 +815,7 @@ func (a *desktop) petalsOverlay() {
 			// chat full of messages paid for on every petal of every frame.
 			// With reduced motion they rest in one still arrangement.
 			ms := 0.0
-			if !still {
+			if !p.ReduceMotion() {
 				p.AnimationFrameRate(30)
 				ms = float64(p.Now().UnixMilli())
 			}
@@ -887,35 +837,18 @@ func (a *desktop) petalsOverlay() {
 // name it folds; at the row's end it read as one more action. The add action is a
 // sibling, so it never toggles the section.
 func (a *desktop) railSectionHeader(id, label string, open bool, tip string, toggle, add func(), searchOpen bool, search func()) {
-	ui.Row().Key(id+"-header").Style(style.Width(style.Fill), style.Height(heightRailItem)).Children(func() {
-		btn := ui.ButtonBase().Key(id+"-toggle").Style(style.Grow(1), style.MinWidth(0), style.Height(heightControl+4), style.Padding(0, railContentInset()), style.Gap(6), style.Justify(style.Start), style.Radius(radiusControl), style.Cursor(style.CursorPointer)).Label(label)
-		btn.OnClick(toggle)
-		fill := style.Transparent
-
-		btn.Style(style.Hover(style.Background(style.Palette.SurfaceHover)))
-
-		btn.Style(style.Background(fadeColor(btn, "fill", fill)))
-		btn.Children(func() {
-
-			ui.Text(label).Style(style.FontSize(fontRailLabel), style.TextColor(a.secondaryInk()), style.SingleLine(true))
-			arrow := "chevron"
-			if open {
-				arrow = "chevrondown"
-			}
-
-			iconGlyph(arrow, sizeCaretInline).Style(style.NoShrink(true), style.TextColor(a.secondaryInk()))
-		})
+	arrow := "chevron"
+	if open {
+		arrow = "chevrondown"
+	}
+	uikit.SidebarSectionHeader(id, label, railContentInset(), iconImage(arrow), toggle, func() {
 		tone := uikit.IconQuiet
 		if searchOpen {
 			tone = uikit.IconAccentOn
 		}
 		uikit.IconButtonSized(id+"-search", locales.Text("搜索")+" · "+label, iconImage("search"), 22, 20*uikit.IconGlyphScale, tone, search, a.secondaryInk()).Style(style.NoShrink(true))
-		uikit.IconButtonSized(id+"-add", tip, iconImage("plus"), 22, 20*uikit.IconGlyphScale, uikit.IconQuiet, add, a.secondaryInk()).Style(style.NoShrink(
-
-			// railSearchState is one section's filter: whether its box shows, what was
-			// typed, and whether the box still needs the keyboard focus.
-			true))
-	})
+		uikit.IconButtonSized(id+"-add", tip, iconImage("plus"), 22, 20*uikit.IconGlyphScale, uikit.IconQuiet, add, a.secondaryInk()).Style(style.NoShrink(true))
+	}, a.secondaryInk())
 }
 
 type railSearchState struct {
@@ -980,15 +913,7 @@ func (a *desktop) sessionsMatching(workspace, query string, entries []backend.Se
 
 // Reserve the close slot while hidden; revealing it cannot move the title.
 func railHoverAction(button ui.Element, show func() bool, disabled bool) {
-	opacity := func() float32 {
-		if show() {
-			return 1
-		}
-		return 0
-	}
-
-	button.Style(style.NoShrink(true)).Disabled(func() bool { return disabled || !show() })
-	uikit.HoverFade(button, opacity)
+	uikit.HoverAction(button, show, disabled)
 }
 
 var topNavigationIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="M4 6.5h16M4 12h11M4 17.5h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`))

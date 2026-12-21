@@ -149,9 +149,9 @@ func (a *desktop) pluginsPageBody() {
 	c := ui.Current()
 
 	services := c
-	ui.Row().Style(s.Gap(gapField), s.Align(s.Center), s.Wrap(true)).Children(func() {
+	uikit.FilterBar(uikit.FilterBarOptions{}, func() {
 		fieldNote(fmt.Sprintf(locales.Text("%d 个已安装"), len(a.plugins)), a.secondaryInk())
-		ui.Spacer()
+	}, func() {
 		uikit.Tooltip(flat(locales.Text("开发教程")), locales.Text("在浏览器打开插件开发文档")).OnClick(func() {
 			services.OpenURL("https://github.com/Bronya0/ally-agent/blob/main/docs/plugin-system.md")
 		})
@@ -211,42 +211,40 @@ func (a *desktop) pluginEmptyState() {
 
 func (a *desktop) pluginRow(p backend.PluginInfo) {
 	name := pluginName(p)
-	rowCard("plugin-row-"+p.ID, func() {
-		ui.Row().Style(s.Gap(gapField), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			ui.Text(name).Style(s.FontSize(fsBody), s.FontWeight(s.Bold))
-			version := p.ID
-			if p.Version != "" {
-				version += "@" + p.Version
-			}
-			fieldNote(version, a.secondaryInk())
-			switch {
-			case !p.Valid:
-				statusBadge(locales.Text("不可用"), "error")
-			case !p.Enabled:
-				statusBadge(locales.Text("已禁用"), "idle")
-			}
-			ui.Spacer()
-			enabled := p.Enabled
+	uikit.ListItemCard("plugin-row-"+p.ID, uikit.ListHeaderOptions{Title: name, Metadata: func() {
+		version := p.ID
+		if p.Version != "" {
+			version += "@" + p.Version
+		}
+		fieldNote(version, a.secondaryInk())
+		switch {
+		case !p.Valid:
+			statusBadge(locales.Text("不可用"), "error")
+		case !p.Enabled:
+			statusBadge(locales.Text("已禁用"), "idle")
+		}
+	}, Actions: func() {
+		enabled := p.Enabled
 
-			uikit.Switch(&enabled, "").Key("plugin-switch-" + p.ID).Disabled(a.pluginsF.Busy || !p.Valid).Label(name).OnChange(func() { a.setPluginEnabled(p, enabled) })
-			p := p
-			disclosureMenu("plugin-export-button-"+p.ID, locales.Text("导出"), disclosureCard, 210, a.pluginsF.Busy, func(m *ui.MenuParts) {
-				uikit.MenuItem(m, "package", locales.Text("导出（只含包本体）"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
-					a.exportPlugin(p, false)
-				})
-				uikit.MenuItem(m, "data", locales.Text("导出（连插件数据一起）"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
-					a.exportPlugin(p, true)
-				})
+		uikit.Switch(&enabled, "").Key("plugin-switch-" + p.ID).Disabled(a.pluginsF.Busy || !p.Valid).Label(name).OnChange(func() { a.setPluginEnabled(p, enabled) })
+		p := p
+		disclosureMenu("plugin-export-button-"+p.ID, locales.Text("导出"), disclosureCard, 210, a.pluginsF.Busy, func(m *ui.MenuParts) {
+			uikit.MenuItem(m, "package", locales.Text("导出（只含包本体）"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
+				a.exportPlugin(p, false)
 			})
-			cardDanger(locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() {
-				a.pluginsF.DeleteID = p.ID
-				a.pluginsF.Purge = false
-				a.pluginsF.DeleteOpen.Set(true)
+			uikit.MenuItem(m, "data", locales.Text("导出（连插件数据一起）"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() {
+				a.exportPlugin(p, true)
 			})
 		})
+		cardDanger(locales.Text("删除")).Disabled(a.pluginsF.Busy).OnClick(func() {
+			a.pluginsF.DeleteID = p.ID
+			a.pluginsF.Purge = false
+			a.pluginsF.DeleteOpen.Set(true)
+		})
+	}}, func() {
 		if p.Description != "" {
 
-			uikit.Tooltip(ui.Text(p.Description).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.SingleLine(true)), p.Description)
+			uikit.EllipsisText(p.Description, uikit.EllipsisOptions{Size: fsSmall, Ink: []s.Color{a.secondaryInk()}})
 		} else {
 			fieldNote(locales.Text("无描述"), a.secondaryInk())
 		}
@@ -263,7 +261,7 @@ func (a *desktop) pluginRow(p backend.PluginInfo) {
 		}
 		fieldNote(locales.Text("权限：网络 ")+hosts+locales.Text(" ｜ 工作区 ")+workspace, a.secondaryInk())
 
-		uikit.Tooltip(ui.Text(p.Dir).Style(s.Font(monoFamily), s.FontSize(fsTiny), s.TextColor(a.secondaryInk()), s.SingleLine(true)), p.Dir)
+		uikit.EllipsisText(p.Dir, uikit.EllipsisOptions{Size: fsTiny, Font: monoFamily, Ink: []s.Color{a.secondaryInk()}})
 		if p.LoadError != "" {
 			inlineError("plugin-error-"+p.ID, p.LoadError)
 		}

@@ -53,11 +53,9 @@ func (a *desktop) skillsPageBody() {
 	if a.skillsF.ToggleBusy == nil {
 		a.skillsF.ToggleBusy = map[string]bool{}
 	}
-	ui.Row().Style(style.Gap(gapField), style.Align(style.Center), style.Wrap(true)).Children(func() {
-
-		uikit.InputSignal(a.skillsF.Search.signal()).Placeholder(locales.Text("搜索")).Key("skill-search").Label(locales.Text("搜索技能")).Style(style.Width(200))
+	uikit.FilterBar(uikit.FilterBarOptions{Search: a.skillsF.Search.signal(), SearchKey: "skill-search", SearchLabel: locales.Text("搜索技能"), Placeholder: locales.Text("搜索")}, func() {
 		list = new(indexedMemo[skillListKey, skillList])
-		ui.Spacer()
+	}, func() {
 		flat(locales.Text("刷新")).OnClick(func() { a.loadSkills(true) })
 		a.linkMenu("skills-market", [][2]string{{locales.Text("魔搭 ModelScope"), "https://modelscope.cn"}, {"OpenAgentSkill", "https://openagentskill.com"}, {"skills.sh Trending", "https://skills.sh"}})
 		primary(locales.Text("添加")).Disabled(a.skillsF.AddBusy.Get).OnClick(func() { a.openSkillDialog() })
@@ -123,7 +121,7 @@ func (a *desktop) skillsPageBody() {
 						ui.Row().Style(style.Gap(gapSection), style.Align(style.Center)).Children(func() {
 							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 								ui.Row().Style(style.Gap(gapInline), style.Align(style.Center)).Children(func() {
-									ui.Text(s.Name).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
+									uikit.ListItemTitle(s.Name)
 									neutralChip(skillSourceLabel(s.Source))
 								})
 								desc := s.Description
@@ -134,17 +132,17 @@ func (a *desktop) skillsPageBody() {
 									desc = locales.Text("无描述")
 								}
 
-								uikit.Tooltip(ui.Text(desc).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.SingleLine(true)), desc)
+								uikit.EllipsisText(desc, uikit.EllipsisOptions{Size: fsSmall, Ink: []style.Color{a.secondaryInk()}})
 								path := s.Path
 								if path == "" {
 									path = s.Dir
 								}
 								if sourceKey(s.Source) == "builtin" {
 
-									uikit.Tooltip(ui.Text(locales.Text("随 Ally 内置")).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.SingleLine(true)), locales.Text("内置技能随应用发布"))
+									uikit.EllipsisText(locales.Text("随 Ally 内置"), uikit.EllipsisOptions{Size: fsTiny, Ink: []style.Color{a.secondaryInk()}, Tooltip: locales.Text("内置技能随应用发布")})
 								} else if path != "" {
 
-									link := uikit.Tooltip(ui.Text(path).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.SingleLine(true)), locales.Text("点击在文件管理器中打开: ")+path)
+									link := uikit.EllipsisText(path, uikit.EllipsisOptions{Size: fsTiny, Ink: []style.Color{a.secondaryInk()}, Tooltip: locales.Text("点击在文件管理器中打开: ") + path})
 									link.Style(style.Cursor(style.CursorPointer))
 									link.OnClick(func() {
 										a.job(func() error { return a.core.OpenPathInFileManager(path) })

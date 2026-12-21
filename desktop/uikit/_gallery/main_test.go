@@ -37,15 +37,37 @@ func TestComparisonInputsHaveIndependentValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("native")
-	if g.native.text != "native" || g.text != "" {
-		t.Fatalf("native input changed the wrong state: native=%q kit=%q", g.native.text, g.text)
+	if g.native.text.Peek() != "native" || g.text != "" {
+		t.Fatalf("native input changed the wrong state: native=%q kit=%q", g.native.text.Peek(), g.text)
 	}
 	if err := tt.Click("输入"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("kit")
-	if g.native.text != "native" || g.text != "kit" {
-		t.Fatalf("kit input changed the wrong state: native=%q kit=%q", g.native.text, g.text)
+	if g.native.text.Peek() != "native" || g.text != "kit" {
+		t.Fatalf("kit input changed the wrong state: native=%q kit=%q", g.native.text.Peek(), g.text)
+	}
+}
+
+func TestNativeComparisonRetainsSelectionAfterGalleryUpdate(t *testing.T) {
+	g := newGallery()
+	tt := ui.NewTester(g.view, 1200, 1000)
+	t.Cleanup(tt.Close)
+	// The first of the matching controls is on the native side.
+	if err := tt.Click("高级"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("启用示例"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("深色主题"); err != nil {
+		t.Fatal(err)
+	}
+	if g.native.selected.Peek() != 1 || !g.native.enabled.Peek() || g.selected != 0 || g.enabled {
+		t.Fatal("gallery update lost native control state or changed the kit controls")
+	}
+	if tab, ok := tt.AccessByRole(ui.RoleTab, "高级"); !ok || !tab.Selected {
+		t.Fatal("native tab no longer displays its selected state after the update")
 	}
 }
 
@@ -74,5 +96,36 @@ func TestGalleryPagePalettes(t *testing.T) {
 		if !dark.Dark || dark.Background == light.Background || dark.Accent == light.Accent {
 			t.Fatalf("%s does not switch to its dark palette", p.Name)
 		}
+	}
+}
+
+func TestGalleryCompositeControls(t *testing.T) {
+	g := newGallery()
+	tt := ui.NewTester(func() { ui.Column().Children(g.compositeSamples) }, 520, 500)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("组件搜索"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("example")
+	if g.query.Get() != "example" {
+		t.Fatalf("filter field did not update host state: %q", g.query.Get())
+	}
+	if err := tt.Click("清空"); err != nil {
+		t.Fatal(err)
+	}
+	if g.query.Get() != "" {
+		t.Fatal("clear action did not update host state")
+	}
+	if err := tt.Click("折叠示例"); err != nil {
+		t.Fatal(err)
+	}
+	if g.panelOpen.Get() {
+		t.Fatal("disclosure did not update host state")
+	}
+	if err := tt.Click("详情"); err != nil {
+		t.Fatal(err)
+	}
+	if !g.panelOpen.Get() {
+		t.Fatal("card action did not reopen the disclosure")
 	}
 }

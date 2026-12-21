@@ -167,3 +167,69 @@ func TestModelSelectorRemainsLockedDuringRun(t *testing.T) {
 		t.Fatal("the model menu stayed locked after the run ended")
 	}
 }
+
+func TestComposerReasoningPopupSurvivesUnrelatedFooterRefresh(t *testing.T) {
+	conv := &conversation{ID: "reasoning-refresh", Workspace: t.TempDir(), Model: "provider / model", Reasoning: "high"}
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
+	tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.view() }, 1100, 670)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("思考强度"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("medium") {
+		t.Fatal("reasoning popup did not open")
+	}
+	conv.publishFooter()
+	tt.Frame()
+	if !tt.HasText("medium") {
+		t.Fatal("unrelated footer update closed reasoning popup")
+	}
+	if err := tt.Click("medium"); err != nil {
+		t.Fatal(err)
+	}
+	if conv.Reasoning != "medium" {
+		t.Fatalf("choice did not apply, got %q", conv.Reasoning)
+	}
+	if err := tt.Click("思考强度"); err != nil {
+		t.Fatal(err)
+	}
+	a.setConversationBusy(conv, true)
+	tt.Frame()
+	if tt.HasText("max") {
+		t.Fatal("run start did not close menu")
+	}
+}
+
+func TestComposerExtraRootsPopupFollowsOnlyRootChanges(t *testing.T) {
+	conv := &conversation{ID: "roots-refresh", Workspace: t.TempDir(), ExtraRoots: []string{"/fixture/first-root"}, Model: "provider / model"}
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
+	tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.view() }, 1100, 670)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("附加目录"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("📁 first-root") {
+		t.Fatal("roots popup did not open")
+	}
+	tt.Key(0, ui.KeyHome)
+	conv.publishFooter()
+	tt.Frame()
+	if !tt.HasText("📁 first-root") {
+		t.Fatal("unrelated footer dismissed roots popup")
+	}
+	// Keyboard focus stays with the mounted menu; a single Escape dismisses it.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tt.HasText("📁 first-root") {
+		t.Fatal("roots menu did not dismiss")
+	}
+	conv.ExtraRoots = []string{"/fixture/second-root"}
+	conv.publishFooter()
+	tt.Frame()
+	if err := tt.Click("附加目录"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("📁 second-root") || tt.HasText("📁 first-root") {
+		t.Fatal("updated root list was not reflected")
+	}
+}

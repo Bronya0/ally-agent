@@ -25,16 +25,14 @@ func (a *desktop) voiceModelsSection() {
 		}
 		count++
 		idx, m := i, m
-		rowCard("voice-model-"+m.ID, func() {
-			ui.Row().Style(style.Gap(gapInline), style.Align(style.Center), style.Wrap(true)).Children(func() {
-				ui.Text(voiceModelLabel(m)).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
-				neutralChip(backend.VoiceKindLabel(m.Kind))
-				neutralChip(backend.VoiceDeploymentLabel(m.Deployment))
-				neutralChip(backend.VoiceProtocolLabel(m.Protocol))
-				ui.Spacer()
-				cardFlat(locales.Text("编辑")).Disabled(s.busy.Get).OnClick(func() { s.open(idx) })
-				cardDanger(locales.Text("删除")).Disabled(s.busy.Get).OnClick(func() { a.deleteVoiceModel(m) })
-			})
+		uikit.ListItemCard("voice-model-"+m.ID, uikit.ListHeaderOptions{Title: voiceModelLabel(m), Compact: true, Metadata: func() {
+			neutralChip(backend.VoiceKindLabel(m.Kind))
+			neutralChip(backend.VoiceDeploymentLabel(m.Deployment))
+			neutralChip(backend.VoiceProtocolLabel(m.Protocol))
+		}, Actions: func() {
+			cardFlat(locales.Text("编辑")).Disabled(s.busy.Get).OnClick(func() { s.open(idx) })
+			cardDanger(locales.Text("删除")).Disabled(s.busy.Get).OnClick(func() { a.deleteVoiceModel(m) })
+		}}, func() {
 			lines := s.rowLines(m)
 			fieldNote(lines.providerLine, a.secondaryInk())
 			if lines.modelLine != "" {
@@ -100,12 +98,12 @@ func (a *desktop) voiceModelFields(s *voiceModelsState) {
 	a.viewRegion("voice-shape", func() {
 		protocol, _ := backend.VoiceProtocolSpec(s.draft.Protocol)
 		ui.Row().Key("voice-kind-row").Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
-			ui.Text(locales.Text("类别")).Style(style.FontSize(fsBody))
+			uikit.Label(locales.Text("类别"))
 			neutralChip(backend.VoiceKindLabel(s.draft.Kind))
 		})
 		if preset, ok := backend.VoiceProviderPresetSpec(s.preset); ok && len(preset.Modes) > 0 {
 			ui.Row().Key("voice-preset-modes").Style(style.Gap(gapInline), style.Align(style.Center), style.Wrap(true)).Children(func() {
-				ui.Text(locales.Text("模式")).Style(style.FontSize(fsBody))
+				uikit.Label(locales.Text("模式"))
 				for _, mode := range preset.Modes {
 					choiceButton("voice-preset-mode-"+mode.ID, locales.Text(mode.Label), s.presetMode == mode.ID, style.Palette.Accent).OnClick(func() {
 						if s.presetMode == mode.ID {
@@ -130,8 +128,8 @@ func (a *desktop) voiceModelFields(s *voiceModelsState) {
 		})
 		if s.draft.Endpoint != "" && !s.endpointEditing {
 			ui.Row().Key("voice-endpoint-readonly").Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
-				ui.Text("Endpoint").Style(style.FontSize(fsBody))
-				ui.Text(s.draft.Endpoint).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Grow(1)).Selectable()
+				uikit.Label("Endpoint")
+				uikit.Muted(s.draft.Endpoint, fsTiny, a.secondaryInk()).Style(style.Grow(1)).Selectable()
 				cardFlat(locales.Text("修改")).OnClick(func() {
 					s.endpointEditing = true
 					a.touchUI("voice-shape")
@@ -139,12 +137,11 @@ func (a *desktop) voiceModelFields(s *voiceModelsState) {
 			})
 		} else {
 			ui.Field("Endpoint", func() {
-				uikit.TextField(&s.draft.Endpoint, fieldExample("voice-endpoint", "Endpoint")).OnChange(s.updateEndpointShape)
+				uikit.TextField(&s.draft.Endpoint, fieldExample("voice-endpoint", "Endpoint")).OnChange(s.connectionFieldsChanged)
 			}).Key("voice-endpoint")
 		}
 		if protocol.Uses(backend.VoiceFieldModel) {
-			ui.Column().Style(style.Gap(gapTight)).Children(func() {
-				fieldLabel(locales.Text("模型名"))
+			uikit.FieldGroup(locales.Text("模型名"), func() {
 				ui.Row().Key("voice-model-row").Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
 					uikit.ComboboxFieldOptions(s.draft.Model, s.modelOptions, locales.Text("模型名"), locales.Text("拉取或手填模型名"), func(value string) {
 						s.draft.Model = value
@@ -161,7 +158,7 @@ func (a *desktop) voiceModelFields(s *voiceModelsState) {
 		}
 		if protocol.Uses(backend.VoiceFieldAPIKey) {
 			ui.Field("API Key", func() {
-				uikit.PasswordInput("voice-api-key", "API Key", &s.draft.APIKey, fieldExample("voice-api-key", "API Key")).Style(style.Width(style.Fill)).OnChange(s.updateEndpointShape)
+				uikit.PasswordInput("voice-api-key", "API Key", &s.draft.APIKey, fieldExample("voice-api-key", "API Key")).Style(style.Width(style.Fill)).OnChange(s.connectionFieldsChanged)
 			}).Key("voice-api-key")
 		}
 	})

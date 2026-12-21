@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"maps"
 	"strings"
+	"unicode/utf8"
 
+	toolshared "ally-dev/internal/tools/shared"
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -138,8 +140,23 @@ func sessionToolDisplayReceipt(row map[string]any) map[string]any {
 	} else {
 		out["body"] = utf8Prefix(body, 4096)
 	}
+	name := strings.TrimSpace(stringValue(row["name"]))
+	if name == "" {
+		name = strings.TrimSpace(stringValue(row["toolName"]))
+	}
 	if args, ok := out["args"].(string); ok && len(args) > 64*1024 {
-		delete(out, "args")
+		// The generated HTML is the presentation itself, not an external
+		// observation. The tool's character limit can legitimately exceed the
+		// generic byte cap (for example a Chinese document).
+		if strings.EqualFold(name, "render_html") {
+			if bounded := sessionRenderHTMLArgs(args); bounded != "" {
+				out["args"] = bounded
+			} else {
+				delete(out, "args")
+			}
+		} else {
+			delete(out, "args")
+		}
 	}
 	if problem, ok := out["error"].(string); ok {
 		out["error"] = utf8Prefix(problem, 1024)
@@ -175,12 +192,30 @@ func sessionToolDisplayReceipt(row map[string]any) map[string]any {
 		}
 		receipt[key] = items
 	}
+	if strings.EqualFold(name, "suggest") {
+		// Suggestions are generated user actions, not stale tool data. Keep
+		// the same bounded, normalized items the tool actually returned.
+		source := result
+		if data, ok := result["data"].(map[string]any); ok {
+			source = data
+		}
+		var items []string
+		switch raw := source["items"].(type) {
+		case []string:
+			items = raw
+		case []any:
+			for _, value := range raw {
+				if item, ok := value.(string); ok {
+					items = append(items, item)
+				}
+			}
+		}
+		if normalized, _ := normalizeSuggestItems(items); len(normalized) > 0 {
+			receipt["items"] = normalized
+		}
+	}
 	// A user's answer is not a stale observation. Keep small resolved answer
 	// records, without raw attached images, in the display receipt.
-	name := strings.TrimSpace(stringValue(row["name"]))
-	if name == "" {
-		name = strings.TrimSpace(stringValue(row["toolName"]))
-	}
 	if strings.EqualFold(name, "ask") {
 		if source, ok := result["data"].(map[string]any); ok {
 			result = source
@@ -195,6 +230,30 @@ func sessionToolDisplayReceipt(row map[string]any) map[string]any {
 	receipt["resultOmitted"] = true
 	out["result"] = receipt
 	return out
+}
+
+// Decode only the generated presentation fields, enforcing the tool's own
+// limits instead of retaining an arbitrarily large raw argument envelope.
+func sessionRenderHTMLArgs(raw string) string {
+	// Even escaped supplementary Unicode characters take at most 12 bytes
+	// each in JSON. Bound the input before unmarshalling an oversized receipt.
+	if len(raw) > 12*(toolshared.MaxRenderHTMLCharacters+toolshared.MaxRenderHTMLTitleChars)+4096 {
+		return ""
+	}
+	var args struct {
+		HTML  string `json:"html"`
+		Title string `json:"title,omitempty"`
+	}
+	if json.Unmarshal([]byte(raw), &args) != nil || strings.TrimSpace(args.HTML) == "" ||
+		utf8.RuneCountInString(args.HTML) > toolshared.MaxRenderHTMLCharacters ||
+		utf8.RuneCountInString(args.Title) > toolshared.MaxRenderHTMLTitleChars {
+		return ""
+	}
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
 }
 
 func sessionToolScalars(row map[string]any) map[string]any {

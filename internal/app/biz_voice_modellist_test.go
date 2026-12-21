@@ -257,6 +257,24 @@ func TestFetchVoiceModelListReturnsEmptyWithoutSpeechModels(t *testing.T) {
 	}
 }
 
+func TestFetchVoiceModelListEmptyAfterUnsupportedFilters(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[{"id":"qwen-plus"}]}`)
+	}))
+	t.Cleanup(server.Close)
+	app := newIsolatedTestApp(t)
+	models, err := app.FetchVoiceModelList(VoiceModelConfig{
+		Endpoint: server.URL + "/v1/audio/transcriptions", AuthMode: "none",
+	}, false)
+	if err != nil || len(models) != 0 {
+		t.Fatalf("successful unfiltered catalogue with no speech models should be empty, got %v, %v", models, err)
+	}
+}
+
 func TestVoiceModelListHintExplainsFailures(t *testing.T) {
 	refused := voiceModelListHint("http://127.0.0.1:8786/v1", errors.New(`Get "http://127.0.0.1:8786/v1/models": dial tcp 127.0.0.1:8786: connectex: No connection could be made because the target machine actively refused it.`))
 	if !strings.Contains(refused.Error(), "没有服务在监听") {

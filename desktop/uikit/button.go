@@ -9,9 +9,9 @@ package uikit
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	// ButtonVariant 是按钮的语气。
 )
 
+// ButtonVariant 是按钮的语气。
 type ButtonVariant int
 
 const (
@@ -33,13 +33,6 @@ const (
 	ButtonFontSmall           = FontTiny
 	ButtonPadX        float32 = 12
 	ButtonPadXSmall   float32 = 8
-)
-
-// 主按钮是描边而非实心，重量就落在文字上：这些把主题色往正文色提一档，
-// 深浅两套主题下对比度都对（往白色混在浅色主题上会糊）。
-const (
-	primaryInkMix      float32 = 0.14
-	primaryInkHoverMix float32 = 0.30
 )
 
 // Button 是带字按钮的唯一工厂。第二个返回值是标签元素，给那些标签颜色不
@@ -103,7 +96,7 @@ const IconGlyphScale float32 = 0.62
 // IconButton 是唯一无字方块按钮工厂：和 Button 同一套圆角、悬停渐变和
 // 图标缩放比例，尺寸由调用方定。
 func IconButton(id, tip string, icon *ui.SVG, size float32, tone IconTone, fn func(), ink ...s.Color) ui.Element {
-	return IconButtonSized(id, tip, icon, size, size*IconGlyphScale, tone, fn, ink...)
+	return IconButtonSized(id, tip, icon, max(size, IconButtonMinHit), size*IconGlyphScale, tone, fn, ink...)
 }
 
 // IconButtonSized 把命中方块和画出来的图标分开传：紧凑工具条上的关闭按钮要有
@@ -136,4 +129,34 @@ func IconButtonOn(trigger ui.Element, tip string, icon *ui.SVG, size, glyph floa
 		b.Children(func() { ui.Icon(icon).Style(s.Width(glyph), s.Height(glyph)) })
 	}
 	return b
+}
+
+// IconButtonMinHit is the default minimum target for small icon actions. A
+// caller needing a genuinely tight action can use IconButtonSized directly.
+const IconButtonMinHit float32 = 22
+
+// AddIconButtonOn styles a bare accent glyph on an existing framework-owned
+// trigger (for example an add menu). Its glyph remains separate from its hit area.
+func AddIconButtonOn(trigger ui.Element, label string, icon *ui.SVG, size float32) ui.Element {
+	b := Tooltip(trigger.Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center),
+		s.Radius(CompactControlRadius)).Label(label), label).Style(s.Cursor(s.CursorPointer))
+	b.Style(s.Background(s.Transparent), s.TextColor(s.Palette.Accent), s.Hover(s.TextColor(s.Palette.AccentHover)), s.Disabled(s.Opacity(0.45)))
+	if icon != nil {
+		b.Children(func() { ui.Icon(icon).Style(s.Width(size*0.6), s.Height(size*0.6)) })
+	}
+	return b
+}
+
+// DisclosureActionOn keeps one label and a trailing state glyph on the native
+// trigger. The glyph builder may observe a disclosure's open signal.
+func DisclosureActionOn(trigger ui.Element, label string, quiet bool, glyph func()) ui.Element {
+	if quiet {
+		trigger = ActionOn(trigger, label, ActionOptions{Style: Quaternary, Small: true})
+	} else {
+		trigger, _ = ButtonOn(trigger, label, ButtonSecondary, false, nil, ActionOptions{})
+	}
+	if glyph != nil {
+		trigger.Children(glyph)
+	}
+	return trigger
 }

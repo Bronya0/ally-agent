@@ -103,10 +103,20 @@ func (a *App) fetchModelListQuery(baseUrl, apiKey string, customHeaders map[stri
 		return nil, fmt.Errorf("unexpected response format from GET %s", modelsURL)
 	}
 	models := make([]string, 0, len(payload.Data))
+	// Compatible gateways may repeat IDs across upstream catalogs. Present a
+	// single choice per exact ID while keeping the provider's order and case;
+	// the model combobox uses each ID as the native row key.
+	seen := make(map[string]struct{}, len(payload.Data))
 	for _, item := range payload.Data {
-		if id := strings.TrimSpace(item.ID); id != "" {
-			models = append(models, id)
+		id := strings.TrimSpace(item.ID)
+		if id == "" {
+			continue
 		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		models = append(models, id)
 	}
 	return models, nil
 }

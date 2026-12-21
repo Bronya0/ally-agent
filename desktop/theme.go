@@ -24,7 +24,7 @@ import (
 // motionFade is the shared hover and focus colour transition. Borders and fills
 // snap by default, which reads as a jolt the instant one lights up; every
 // interactive surface fades the same way instead.
-const motionFade = 140 * time.Millisecond
+const motionFade = uikit.HoverDuration
 
 // fadeColor animates a hover/focus colour on e. It needs a stable element key:
 // an element rebuilt without one smooths nothing, because the animation state
@@ -51,18 +51,18 @@ const (
 	gapPage       float32 = 18
 	padRow                = uikit.PadRow
 	padCard               = uikit.PadCard
-	padPage       float32 = 22
+	padPage               = uikit.PagePadding
 
-	radiusCard            = uikit.RadiusCard
-	radiusControl float32 = 7
-	radiusSmall           = uikit.RadiusSmall
+	radiusCard    = uikit.RadiusCard
+	radiusControl = uikit.CompactControlRadius
+	radiusSmall   = uikit.RadiusSmall
 
-	heightHeader   float32 = 44
-	heightRail     float32 = 44
-	heightControl  float32 = 28
+	heightHeader           = uikit.CaptionHeight
+	heightRail             = uikit.CaptionHeight
+	heightControl          = uikit.ButtonHeightSmall
 	heightRow      float32 = 26
 	heightTabRow   float32 = 32
-	heightRailItem float32 = 30
+	heightRailItem         = uikit.NavRowHeight
 	// widthRailCollapsed holds the selected square on the same left edge as an
 	// expanded row, so the tinted block does not step sideways when the rail
 	// collapses: 45 - 1 border - 4 padding leaves 40, and (40-32)/2 = 4 puts the
@@ -74,13 +74,13 @@ const (
 	// heightRailItemCollapsed is the side of a collapsed entry: a square badge,
 	// not a row. It stays smaller than the expanded row on purpose, so the badge
 	// keeps the collapsed rail 45 wide and its icon on the same column.
-	heightRailItemCollapsed float32 = 32
+	heightRailItemCollapsed = uikit.NavBadgeSize
 	// Both states draw the same 20, centred in a square as tall as a row: the icon
 	// keeps its size (a 20 glyph in a 32 square reads as a badge, not a speck) and
 	// its height, so collapsing only turns the row into that square.
-	sizeRailIcon          float32 = 19
-	sizeRailIconCollapsed float32 = 20
-	sizeRailToggleIcon    float32 = 16
+	sizeRailIcon          = uikit.NavIconSize
+	sizeRailIconCollapsed = uikit.NavCollapsedIconSize
+	sizeRailToggleIcon    = uikit.NavToggleIconSize
 	// 折叠三角按角色分档，同一个角色里不再出现第二个尺寸：
 	// sizeCaretGroupCard 是工具组卡标题栏（与 15 级摘要图标同高），sizeCaretRow 是
 	// 卡内的命令行，sizeCaretInline 是弹层和侧栏的紧凑行，sizeCaretBlock 是内容区块头
@@ -91,11 +91,11 @@ const (
 	sizeCaretBlock     float32 = 13
 	// fontRailLabel 是侧栏自己的字号：比正文小一点，又比 13 好读；其余字号一律取
 	// uikit 的 Font*。
-	fontRailLabel float32 = 13.5
+	fontRailLabel = uikit.NavFontSize
 	// logoFontSize fits the collapsed rail's whole 45 wide column, and leaves room
 	// beside the 12 DIP inset of an expanded rail at its minimum width.
 	logoFontSize    float32 = 16
-	radiusRailBadge float32 = 6
+	radiusRailBadge         = uikit.NavBadgeRadius
 	widthModalWide  float32 = 760
 	widthModal      float32 = 580
 	widthModalSmall float32 = 460

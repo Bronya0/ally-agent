@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -207,5 +208,142 @@ func TestChatSearchMarkdownProjectionMapsSoftBreak(t *testing.T) {
 	gotStart, gotEnd, ok := chatSearchMarkdownSourceRange(p, start, start+len("alpha beta"))
 	if !ok || src[gotStart:gotEnd] != src {
 		t.Fatalf("cross-break range = [%d:%d] (%q), ok=%v", gotStart, gotEnd, src[gotStart:gotEnd], ok)
+	}
+}
+
+// Binary range lookup must match the old full traversal, including visible
+// separators with no source token, partial formatting runs and multibyte text.
+func TestChatSearchIndexedMarkdownRangeMatchesLinearTraversal(t *testing.T) {
+	src := "# 标题 **bold**\n\nFirst *emphasized* paragraph\nsoft break\n\n" +
+		"```go\nfoo\nbar\n```\n\n| One | Two |\n| --- | --- |\n| 中 | [link](https://example.com) |\n"
+	p := chatSearchMarkdownText(src)
+	for start := range p.text {
+		for end := start + 1; end <= len(p.text); end++ {
+			if end < len(p.text) && !utf8.RuneStart(p.text[end]) {
+				continue
+			}
+			wantStart, wantEnd, wantOK := -1, -1, false
+			for _, b := range p.blocks {
+				for _, r := range b.runs {
+					vs, ve := b.visibleStart+r.visibleStart, b.visibleStart+r.visibleEnd
+					left, right := max(start, vs), min(end, ve)
+					if left >= right {
+						continue
+					}
+					rs, re := r.sourceStart, r.sourceEnd
+					if ve-vs == re-rs {
+						rs, re = rs+left-vs, rs+right-vs
+					}
+					if wantStart < 0 || rs < wantStart {
+						wantStart = rs
+					}
+					wantEnd = max(wantEnd, re)
+				}
+			}
+			wantOK = wantStart >= 0 && wantEnd > wantStart
+			gotStart, gotEnd, gotOK := chatSearchMarkdownSourceRange(p, start, end)
+			if gotOK != wantOK || gotStart != wantStart || gotEnd != wantEnd {
+				t.Fatalf("visible [%d:%d] %q: got %d,%d,%v; want %d,%d,%v", start, end, p.text[start:end], gotStart, gotEnd, gotOK, wantStart, wantEnd, wantOK)
+			}
+		}
+	}
+}
+
+func TestChatSearchBlockLookupHandlesReorderedProjection(t *testing.T) {
+	source := "first paragraph\n\nsecond paragraph\n\nthird paragraph"
+	doc := parser.Parse(source)
+	p := chatSearchMarkdownText(source)
+	if !p.sourceSorted {
+		t.Fatal("ordinary paragraphs should use indexed lookup")
+	}
+	s := &chatSearch{markdownCache: map[int]chatSearchMarkdownCacheEntry{0: {source: source, projection: p}}}
+	for _, sorted := range []bool{true, false} {
+		if !sorted {
+			slices.Reverse(p.blocks)
+			p.sourceSorted = false
+			s.markdownCache[0] = chatSearchMarkdownCacheEntry{source: source, projection: p}
+		}
+		for i := 1; i < doc.Len(); i++ {
+			got, ok := chatSearchBlockProjectionFor(doc, i, 0, s)
+			want, wantOK := chatSearchMarkdownInlineBlock(doc, i)
+			if ok != wantOK || got.text != want.text {
+				t.Fatalf("sorted=%v block=%d: got %q, want %q", sorted, i, got.text, want.text)
+			}
+		}
+	}
+}
+
+func TestChatSearchPlainParagraphMatchesParserProjection(t *testing.T) {
+	plain := []string{
+		"record-123 plain text    ", "Hello, World! Is this plain? Yes.", "A: B; C -- D", "A... B --- C",
+		"你好，世界！明天见。", "Été α β K ſ 123", "a\u0301 b", "Alpha beta",
+	}
+	for _, src := range plain {
+		text, ok := chatSearchPlainParagraph(src)
+		p := chatSearchMarkdownText(src)
+		if !ok || p.incomplete || p.text != text {
+			t.Fatalf("%q: plain=%q/%v parser=%q incomplete=%v", src, text, ok, p.text, p.incomplete)
+		}
+		for _, query := range []chatSearchQueryOptions{
+			{query: "a"}, {query: "K"}, {query: "é"}, {query: "世界"}, {query: "beta", wholeWord: true},
+			{query: "^[[:alpha:]]+", regexp: true, matchCase: true}, {query: "\\s+", regexp: true},
+			{query: "text", matchCase: true, wholeWord: true},
+		} {
+			s := &chatSearch{Query: query.query, MatchCase: query.matchCase, WholeWord: query.wholeWord, Regexp: query.regexp}
+			re, err := s.chatSearchPattern()
+			if err != nil {
+				t.Fatal(err)
+			}
+			spans, limited := chatSearchSpansBounded(p.text, s, re, chatSearchMaxMatches)
+			var want []chatSearchMatch
+			for _, span := range spans {
+				start, end, ok := chatSearchMarkdownSourceRange(p, span[0], span[1])
+				if ok {
+					want = append(want, chatSearchMatch{Message: 0, Start: start, End: end})
+				}
+			}
+			got, truncated := chatSearchScanMessage(searchMessage("assistant", src), 0, s, len(src), nil)
+			if !slices.Equal(got, want) || truncated != limited || s.highlightSkipped || len(s.markdownCache) != 0 {
+				t.Fatalf("plain %q query=%+v: got=%v want=%v truncated=%v", src, query, got, want, truncated)
+			}
+		}
+	}
+	for _, src := range []string{
+		"# heading", "- list", "  indented", "1. list", "hello **bold**", "hello\nworld",
+		"hello [link](https://example.com)", "hello www.example.com", "hello WWW.example.com", "hello WwW.example.com", "hello &amp;",
+		"hello ![image](asset.png)", "hello $math$", "hello\tworld",
+	} {
+		if _, ok := chatSearchPlainParagraph(src); ok {
+			t.Fatalf("Markdown/whitespace syntax incorrectly took fast path: %q", src)
+		}
+	}
+}
+
+func TestChatSearchPlainParagraphRespectsUTF8Budget(t *testing.T) {
+	src := "Alpha 中文 needle  "
+	for budget := range len(src) + 1 {
+		if budget == 0 {
+			continue
+		}
+		prefix := src[:budget]
+		for !utf8.ValidString(prefix) {
+			prefix = prefix[:len(prefix)-1]
+		}
+		p := chatSearchMarkdownText(prefix)
+		for _, query := range []string{"Alpha", "中", "中文", "needle", "文 needle", "中文 "} {
+			s := &chatSearch{Query: query, MatchCase: true}
+			spans := chatSearchSpans(p.text, s, nil, chatSearchMaxMatches)
+			var want []chatSearchMatch
+			for _, span := range spans {
+				start, end, ok := chatSearchMarkdownSourceRange(p, span[0], span[1])
+				if ok {
+					want = append(want, chatSearchMatch{Start: start, End: end})
+				}
+			}
+			got, truncated := chatSearchScanMessage(searchMessage("assistant", src), 0, s, budget, nil)
+			if !slices.Equal(got, want) || truncated != (budget < len(src)) {
+				t.Fatalf("budget=%d query=%q: got=%v want=%v truncated=%v", budget, query, got, want, truncated)
+			}
+		}
 	}
 }

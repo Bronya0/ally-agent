@@ -360,33 +360,37 @@ func (a *desktop) fetchVoiceModelList() {
 	go func() {
 		models, err := a.core.FetchVoiceModelList(draft, all)
 		a.win.Update(func() {
-			if s.fetchEpoch != epoch || !s.formOpen.Peek() {
-				return
-			}
-			next := s.fetch.peek()
-			next.busy = false
-			defer func() { s.fetch.set(next) }()
-			if voiceEndpointShape(s.requestDraft()) != voiceEndpointShape(draft) {
-				next.note = ""
-				return
-			}
-			if err != nil {
-				next.note = locales.Text("拉取模型列表失败：") + err.Error()
-				return
-			}
-			if len(models) == 0 {
-				next.note = locales.Text("该服务没有列出语音模型（可能只暴露对话模型）；请手动填写模型名，或勾选「全部」看完整列表。")
-				return
-			}
-			next.models = models
-			s.fetchEpoch++
-			if all {
-				next.note = fmt.Sprintf(locales.Text("已获取全部 %d 个模型，也可以直接输入模型名。"), len(models))
-			} else {
-				next.note = fmt.Sprintf(locales.Text("已获取 %d 个语音模型；需要看全部模型请勾选「全部」。"), len(models))
-			}
+			s.finishModelFetch(epoch, draft, all, models, err)
 		})
 	}()
+}
+
+func (s *voiceModelsState) finishModelFetch(epoch int, draft backend.VoiceModelConfig, all bool, models []string, err error) {
+	if s.fetchEpoch != epoch || !s.formOpen.Peek() {
+		return
+	}
+	next := s.fetch.peek()
+	next.busy = false
+	defer func() { s.fetch.set(next) }()
+	if voiceCatalogShape(s.requestDraft()) != voiceCatalogShape(draft) {
+		next.note = ""
+		return
+	}
+	if err != nil {
+		next.note = locales.Text("拉取模型列表失败：") + err.Error()
+		return
+	}
+	if len(models) == 0 {
+		next.note = locales.Text("该服务没有列出语音模型（可能只暴露对话模型）；请手动填写模型名，或勾选「全部」看完整列表。")
+		return
+	}
+	next.models = models
+	s.fetchEpoch++
+	if all {
+		next.note = fmt.Sprintf(locales.Text("已获取全部 %d 个模型，也可以直接输入模型名。"), len(models))
+	} else {
+		next.note = fmt.Sprintf(locales.Text("已获取 %d 个语音模型；需要看全部模型请勾选「全部」。"), len(models))
+	}
 }
 
 func (a *desktop) saveVoiceModels() {
@@ -425,6 +429,11 @@ func (a *desktop) testVoiceEndpoint() {
 		result, err := a.core.TestNativeVoiceEndpoint(draft)
 		a.win.Update(func() {
 			if s.editEpoch != epoch || !s.formOpen.Peek() {
+				return
+			}
+			if shape != voiceEndpointShape(s.requestDraft()) {
+				// Do not report the previous connection's probe as current.
+				s.endpoint.Set(voiceEndpointView{})
 				return
 			}
 			if err != nil {
@@ -492,6 +501,14 @@ func voiceEndpointShape(draft backend.VoiceModelConfig) endpointShape {
 	}
 }
 
+// Listing models depends on the service route and authentication, not the
+// model which the user happens to be typing while the directory is loading.
+func voiceCatalogShape(draft backend.VoiceModelConfig) endpointShape {
+	shape := voiceEndpointShape(draft)
+	shape.model = ""
+	return shape
+}
+
 type voiceEndpointView struct {
 	passed        endpointShape
 	note          string
@@ -500,6 +517,13 @@ type voiceEndpointView struct {
 
 func (s *voiceModelsState) updateEndpointShape() {
 	s.currentEndpoint.Set(voiceEndpointShape(s.requestDraft()))
+}
+
+// Changing the connection invalidates any fetched model catalog while model
+// name typing itself only invalidates the endpoint verification.
+func (s *voiceModelsState) connectionFieldsChanged() {
+	s.updateEndpointShape()
+	s.resetModelFetch()
 }
 
 func (s *voiceModelsState) resetEndpointCheck() {

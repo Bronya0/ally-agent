@@ -736,7 +736,7 @@ func (a *App) apiHandleCreateSession(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UnixMilli()
 	entry := SessionSnapshot{
 		ID:         newID(),
-		Title:      body.Title,
+		Title:      normalizeSessionIndexTitle(body.Title),
 		Workspace:  body.Workspace,
 		ExtraRoots: normalizeExtraRoots(body.ExtraRoots),
 		CreatedAt:  now,

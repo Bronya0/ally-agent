@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 var performanceSnapshotSink backend.SessionSnapshot
@@ -296,5 +297,54 @@ func BenchmarkPerformanceToolsProgressEvent(b *testing.B) {
 				a.applyToolEvent(conv, "tool:update", payload)
 			}
 		})
+	}
+}
+
+// BenchmarkPerformanceSearchLongMarkdown measures a warm-cache query edited on
+// a long assistant reply, with frequent hits intermixed among paragraphs.
+func BenchmarkPerformanceSearchLongMarkdown(b *testing.B) {
+	var content strings.Builder
+	for i := range performanceOptions(b).Sizes[1] {
+		if i%25 == 0 {
+			content.WriteString("A **needle** within the paragraph.\n\n")
+		} else {
+			content.WriteString("An ordinary paragraph with a little **formatting**.\n\n")
+		}
+	}
+	conv := searchTranscript(searchMessage("assistant", content.String()))
+	s := &chatSearch{Query: "needle", MatchCase: true}
+	first := chatSearchCompute(conv, s)
+	if len(first) != 400 {
+		b.Fatalf("matches=%d", len(first))
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if got := chatSearchCompute(conv, s); len(got) != len(first) {
+			b.Fatal(len(got))
+		}
+	}
+}
+
+// BenchmarkPerformanceSearchLongMarkdownHighlight measures the per-block projection
+// lookups used by the Markdown renderer when the message has active hits.
+func BenchmarkPerformanceSearchLongMarkdownHighlight(b *testing.B) {
+	content := strings.Repeat("A **needle** within the paragraph.\n\nAn ordinary paragraph with a little **formatting**.\n\n", performanceOptions(b).Sizes[1]/4)
+	conv := searchTranscript(searchMessage("assistant", content))
+	s := &chatSearch{Query: "needle", MatchCase: true}
+	s.cache = chatSearchCompute(conv, s)
+	doc := parser.Parse(content)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		marked := 0
+		for i := 1; i < doc.Len(); i++ {
+			if _, _, _, _, _, ok := chatSearchBlockProjection(doc, i, 0, s); ok {
+				marked++
+			}
+		}
+		if marked != len(s.cache) {
+			b.Fatalf("marked=%d hits=%d", marked, len(s.cache))
+		}
 	}
 }

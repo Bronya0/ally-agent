@@ -343,6 +343,10 @@ func (a *App) FetchVoiceModelList(model VoiceModelConfig, includeAll bool) ([]st
 			}
 			continue
 		}
+		// A successful fallback supersedes errors for unsupported filter
+		// shapes. If the plain catalogue contains no speech models, return
+		// an empty picker, not the error from an earlier rejected filter.
+		lastErr = nil
 		if speech := filterVoiceModels(models, listFilter, model.Protocol); len(speech) > 0 {
 			return speech, nil
 		}

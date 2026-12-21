@@ -131,7 +131,7 @@
 [md-options-maps] 2026-11-06 高危 给会话加并列 map 只随 MD 初始化就写：新建会话已建 MD，nil map 写入首帧 panic 崩进程。@desktop/page_chat.go
 
 2026-11-05 中危 stream-builder 消息存 Builder.String() 后勿 Reset 复用，旧文字会被就地改写。@desktop/events.go
-2026-11-05 中危 IconButton 的 size 同时决定方块和图标(0.62)，补命中区必放大图标；用 IconButtonSized。@desktop/uikit
+2026-11-05 中危 IconButton 的 size 同时决定方块和图标(0.62)，补命中区会连带放大图标；默认工厂现在保证 ≥22 DIP 命中区且不放大原图标，显式紧凑尺寸用 IconButtonSized。@desktop/uikit
 2026-11-07 中危 menu-reentry MyGo 0.10.0 仍漏“Esc 后经空白折返再入”的子菜单重开；兼容层不能删。@desktop/uikit
 2026-11-07 中危 menu-lock MenuBase 在样式前判 Disabled；必须按触发器最终禁用态关菜单，否则运行中仍能选模型。@desktop/uikit
 2026-11-07 中危 preview-reuse 换页须换 token，事件和异步命令都校验；Reset 清旧正文，否则误操作新文件。@desktop/workspace_media.go
@@ -191,3 +191,53 @@
 [attachment-pixel-restore] 2026-12-20 中危 回滚到旧图片时像素恢复若读原图并缩放会卡 UI；后台预编码缩略图，回调只解码缩略图。@desktop/attachments.go
 
 [desktop-config-overlay] 2026-12-20 高危 整份窗口缓存随请求发出会覆盖 API 新设置；只传 Tab 专属字段，后端用当前保存值，并保留旧会话冻结配置。@desktop/desktop.go
+
+[uikit-popup-overflow] 2026-12-21 中危 自定义 Select/Combobox 弹层仅 MaxHeight 不会裁剪子项；共享 Popup 必须设 Overflow(Scroll)，测试长清单、上下弹出、滚动选择及窄窗口。@desktop/uikit/overlay.go
+
+[paint-motion-preference] 2026-12-21 中危 自绘持续动画在挂载时缓存 ReduceMotion 会忽略运行中的系统偏好变化；Draw 中使用 Painter.ReduceMotion()，验证切换时动画停/恢复。@desktop/uikit/activity_rows.go
+
+[uikit-theme-resolve] 2026-12-21 中危 Palette 是主题颜色标记，直接 Mix 会按黑色混合；先 Theme.Resolve，在动态样式或 Draw 中按当前主题计算。不要为颜色变化重建可选文本（会丢选区）。@desktop/uikit/dashboard_charts.go
+
+[native-title-inset] 2026-12-21 中危 标题栏 inset 会随原生窗口状态改变；动态绑定高度和内边距，只刷新宿主 header，不卸载正文。macOS 全屏 inset 清零不表示需自绘窗口控制。@desktop/uikit/shell_chrome.go
+
+[tab-pan-release] 2026-12-21 中危 拖动结束必须清 Panning，Released 单独保留至下次按下以抑制误选，不能把已结束手势当作仍在拖动。@desktop/uikit/tabs.go
+
+[retained-scroll-benchmark] 2026-12-21 中危 保留式 UI 空闲帧可能零分配，仅测 Tick 不能证明虚拟化；轮换滚动窗口并验证末行可达、首行释放，比较活动分配。@tests/explorer/desktop/scale_test.go
+
+[choice-selector] 2026-12-21 中危 每个下拉选项订阅完整文本会导致输入一次刷新所有选中样式；用原生 keyed Selector 只通知旧值和新值。@desktop/uikit/controls.go
+
+[tree-prefix-access] 2026-12-21 中危 自定义 Tree Prefix 替换默认箭头后，原生行可能不报告展开状态；给目录行绑定真实 Expanded，保留父子层级和键盘行为。@desktop/uikit/tree_chrome.go
+
+[workspace-index] 2026-12-21 中危 多工作区逐个筛会话会反复扫描全表并规范化路径；按 session revision 一次分组、稳定排序，保持空 workspace 与同路径语义。@desktop/rail.go
+
+[agent-status-summary] 2026-12-21 中危 子代理卡头只依赖状态分组，不应订阅每条代理完整进度数据；身份变化或状态分组变化才使摘要重新计算。@desktop/subagent_panel.go
+
+[composer-footer-scope] 2026-12-21 中危 上下文和 Git 统计刷新不应卸载无关思考强度、工作区和附加目录菜单；以实际控件输入区分结构更新。@desktop/composer.go
+
+[attachment-cancel-queue] 2026-12-21 中危 仅拒绝迟到图片结果仍会让失效任务占用解码槽；隐藏、驱逐、替换、重试和退出要取消等待任务，同时保留 generation 与 job 计数直至收尾。@desktop/attachments.go
+
+[preview-size-before-copy] 2026-12-21 中危 超限 Markdown 预览必须先查 Buffer.Len() 再决定是否复制源，并清掉旧的源缓存，否则拒绝预览仍分配完整文件。@desktop/workspace_preview.go
+
+[search-projection-range] 2026-12-21 中危 长消息每个命中或每个渲染块线性扫描整篇 Markdown 会退化为二次开销；按可见区间定位，源序必须经检查，不确定则回退。纯文本快路径只接受可证明与解析器等价的小子集。@desktop/chat_search_markdown.go
+
+[model-list-identity] 2026-12-21 中危 聚合中转的模型目录可能重复返回 ID；拉取后按去空白的完整 ID 去重、保留大小写及首次顺序，否则原生下拉出现重复键。@internal/app/biz_modellist.go
+
+[voice-list-fallback] 2026-12-21 中危 语音模型目录的筛选参数可能不受支持；普通目录请求成功时要清先前筛选错误，没匹配的语音模型应返回空列表而不是旧 HTTP 错误。@internal/app/biz_voice.go
+
+[snapshot-renderable-results] 2026-12-21 中危 工具结果投影不能无差别裁剪：suggest 的标准化 items 和符合工具上限的 render_html 生成内容是重开后的界面数据；读/命令等普通原始结果仍舍弃。验证首次保存、重新加载及再次保存。@internal/app/biz_session_projection.go
+
+[producer-form-binding] 2026-12-21 中危 切换模型供应商要刷新依赖输入框，而不是只改普通 draft 字段；连接参数变更使目录及 Endpoint 检测失效，异步回包按版本拒绝旧结果。复合密码输入的 Changed 必须在原生值写回之后传播。@desktop/page_models.go
+
+[command-draft-admission] 2026-12-21 高危 模型类斜杠指令和技能触发并不等于成功发送；先检查 run admission，失败保留输入与附件，本地纯导航指令仍可清空。@desktop/composer.go
+
+[editor-delete-preflight] 2026-12-21 高危 删除前检查所有已打开受影响文件是否未保存或保存中，不能先删磁盘再提示用户处理草稿；等待确认期间状态可变，执行前再次检查。@desktop/page_explorer.go
+
+[memory-directory-index] 2026-12-21 中危 全局记忆嵌套目录的新增/删除及原子编辑不会改变最外层目录 mtime；缓存索引追踪已遍历目录的 mtime，避免下一轮一直收到旧清单。@internal/tools/memory/runtime.go
+
+[oauth-callback-response] 2026-12-21 中危 OAuth 回调写出结果后，强制关闭 HTTP server 可能在普通浏览器收到成功页前断开；正常登录回调使用 graceful shutdown 等 handler 返回。@internal/chatgpt/manager.go
+
+[temp-cached-reopen] 2026-12-21 高危 已关闭临时工作区会话也可能留在内存缓存；最后一个 tab 关闭后旧 root 已删或等待异步删除，reopen 必须经新临时目录恢复流程且保留原草稿和附件。实体工作区缺失不重定向。@desktop/desktop.go
+
+[update-cancel-handoff] 2026-12-21 中危 下载后解压和哈希校验也要响应取消；最终 ready 与 Cancel 必须互斥，不能报告取消成功同时保留一份已就绪更新。@internal/app/biz_update.go
+
+[voice-catalog-scope] 2026-12-21 中危 语音模型目录请求不依赖当前手填模型名；连接变化才取消目录结果，模型名变化只应失效 Endpoint 验证。@desktop/voice_models.go

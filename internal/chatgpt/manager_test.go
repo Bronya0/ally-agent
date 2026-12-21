@@ -207,6 +207,41 @@ func (f *authFixture) expire() {
 	}
 }
 
+// The actual browser returns from its launcher before sending the callback.
+// Completing the token exchange must not close the connection beneath it.
+func TestAsyncLoginBrowserReceivesCallbackPage(t *testing.T) {
+	f := fixture(t)
+	browserResult := make(chan error, 1)
+	_, err := f.m.Login(context.Background(), f.s.Client(), "", false, func(raw string) error {
+		go func() {
+			u, _ := url.Parse(raw)
+			q := u.Query()
+			f.nonce = q.Get("nonce")
+			f.challenge = q.Get("code_challenge")
+			f.redirect = q.Get("redirect_uri")
+			callback := url.Values{"code": {"test-code"}, "client_id": {f.clientID}, "state": {q.Get("state")}}
+			resp, err := http.Get(f.redirect + "?" + callback.Encode())
+			if err != nil {
+				browserResult <- err
+				return
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err == nil && (resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "You can return to Ally")) {
+				err = errors.New("missing successful callback page")
+			}
+			browserResult <- err
+		}()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-browserResult; err != nil {
+		t.Fatalf("sign-in completed but the browser did not receive its callback page: %v", err)
+	}
+}
+
 func TestRegistrationRestoreSwitchAndReauthorization(t *testing.T) {
 	f := fixture(t)
 	one := f.login("")

@@ -50,6 +50,10 @@ type ListResult struct {
 	Dir      string       `json:"dir"`
 	Memories []IndexEntry `json:"memories"`
 	Count    int          `json:"count"`
+
+	// Directory timestamps captured while walking, including nested and empty
+	// directories. A file added there does not change the memory root mtime.
+	dirMtimes map[string]time.Time
 }
 
 // indexCache memoizes ListResult across the process so the system prompt
@@ -58,7 +62,6 @@ type ListResult struct {
 type indexCache struct {
 	sync.Mutex
 	result    ListResult
-	dirMtime  time.Time
 	populated bool
 }
 
@@ -77,21 +80,26 @@ func (c *indexCache) Lookup(rt Runtime) (ListResult, bool) {
 	if filepath.ToSlash(dir) != c.result.Dir {
 		return ListResult{}, false
 	}
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() || !info.ModTime().Equal(c.dirMtime) {
-		return ListResult{}, false
+	for path, mtime := range c.result.dirMtimes {
+		if info, err := os.Stat(path); err != nil || !info.IsDir() || !info.ModTime().Equal(mtime) {
+			return ListResult{}, false
+		}
 	}
 	return c.result, true
 }
 
 func (c *indexCache) Store(result ListResult, rt Runtime) {
 	dir := rt.MemoriesDir()
-	mtime := time.Time{}
-	if info, err := os.Stat(dir); err == nil {
-		mtime = info.ModTime()
+	if len(result.dirMtimes) == 0 {
+		// Store can also receive a synthetic listing (e.g. tests).
+		mtime := time.Time{}
+		if info, err := os.Stat(dir); err == nil {
+			mtime = info.ModTime()
+		}
+		result.dirMtimes = map[string]time.Time{dir: mtime}
 	}
 	c.Lock()
 	c.result = result
-	c.dirMtime = mtime
 	c.populated = true
 	c.Unlock()
 }
@@ -114,11 +122,17 @@ func List(rt Runtime) (ListResult, error) {
 		return ListResult{}, err
 	}
 	entries := []IndexEntry{}
+	dirMtimes := map[string]time.Time{}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
 		}
 		if d.IsDir() {
+			mtime := time.Time{}
+			if info, err := d.Info(); err == nil {
+				mtime = info.ModTime()
+			}
+			dirMtimes[path] = mtime
 			return nil
 		}
 		if strings.ToLower(filepath.Ext(path)) != ".md" {
@@ -156,5 +170,5 @@ func List(rt Runtime) (ListResult, error) {
 	sort.Slice(entries, func(i, j int) bool {
 		return strings.ToLower(entries[i].Path) < strings.ToLower(entries[j].Path)
 	})
-	return ListResult{Dir: filepath.ToSlash(dir), Memories: entries, Count: len(entries)}, nil
+	return ListResult{Dir: filepath.ToSlash(dir), Memories: entries, Count: len(entries), dirMtimes: dirMtimes}, nil
 }

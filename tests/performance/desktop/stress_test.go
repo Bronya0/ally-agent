@@ -128,7 +128,8 @@ func TestPerformanceRenderScrollCaches(t *testing.T) {
 	records := slices.Max(cfg.Sizes)
 	conv := performanceTranscript(records, 96)
 	st := conv.uiState()
-	st.Search.Open, st.Search.Query = true, "needle_marker"
+	st.Search.Open.Set(true)
+	st.Search.Query = "needle_marker"
 	a := performanceChatHost(conv)
 	const codeMessage = 1
 	conv.Messages[codeMessage]["content"] = "```go\nvar needle_marker = 1\n```"

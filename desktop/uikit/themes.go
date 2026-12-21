@@ -3,9 +3,9 @@ package uikit
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	// ThemeID identifies a built-in palette independently of display language.
 )
 
+// ThemeID identifies a built-in palette independently of display language.
 type ThemeID string
 
 const (

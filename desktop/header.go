@@ -16,7 +16,7 @@ import (
 
 // headerBarHeight is the height of the window chrome: the header bar, and the
 // title bar the window declares.
-const headerBarHeight = 44
+const headerBarHeight = uikit.CaptionHeight
 
 const headerTrafficLightGap float32 = 12
 
@@ -64,20 +64,10 @@ func (a *desktop) headerBar() {
 		// 侧栏那一列里居中，否则侧栏宽度一变它就跟着漂。
 		logoInset, logoAlign = headerTrafficLightGap, style.Start
 	}
-	tabsStart := bar.Left + leading
-
-	row := ui.Row().Style(style.Height(max(headerBarHeight, bar.Height)), style.NoShrink(true), style.Background(p.headerColor()), style.BorderWidth(0), style.BorderColor(style.Transparent)).Draw(func(painter *ui.Painter, r ui.Rect) {
-		painter.Fill(ui.Rect{X: r.X + tabsStart, Y: r.Y + r.H - 1, W: max(float32(0), r.W-tabsStart), H: 1}, p.line, 0)
-	})
-	if bar.Left > 0 || bar.Right > 0 {
-
-		row.Style(style.Padding(0, bar.Right, 0, bar.Left))
-	}
-	row.Unselectable().DragWindow().Children(func() {
+	uikit.TitleBar(p.headerColor(), p.line, leading, func() {
 		// The leading header column shares the rail's live width, including
 		// its resize divider. Native traffic lights take precedence on macOS.
-
-		ui.Row().Key("header-rail").Label(locales.Text("标题栏侧栏区")).Style(style.Width(leading), style.NoShrink(true), style.Height(style.Fill), style.Padding(0, 0, 0, logoInset), style.Align(style.Center)).Children(func() {
+		uikit.TitleBarLeading("header-rail", locales.Text("标题栏侧栏区"), leading, logoInset, func() {
 			logoWidth := float32(64)
 			if a.prefs.RailExpanded && !a.prefs.TopNavigation {
 				logoWidth = 52
@@ -133,7 +123,7 @@ func (a *desktop) workspaceTabs() {
 	}, func(i, _ int) { selected.Set(i) })
 	canClose := func() bool { return len(a.viewTabs.get()) > 1 }
 	dragging := false
-	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Overflow(style.Clip)).Children(func() {
+	uikit.TitleBarTabs(func() {
 		tabScroller(a.tabStripOf("header-tabs")).Style(style.MinWidth(0), style.Height(style.Fill)).Children(func() {
 			ui.Row().Style(style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 				tabs := ui.TabsBase(selected)
@@ -182,8 +172,6 @@ func (a *desktop) workspaceTabs() {
 				}).Style(style.AlignSelf(style.Center), style.MarginStart(4))
 			})
 		})
-		// Leave the empty part of the header to the window drag handle.
-		ui.Box().DragWindow().Style(style.Grow(1), style.MinWidth(24), style.Height(style.Fill), style.NoShrink(true))
 	})
 }
 
@@ -293,7 +281,7 @@ func (a *desktop) headerActions() {
 	// The header draws these itself unless the system already shows them:
 	// macOS keeps its traffic lights, and its title bar room is never zero.
 
-	if bar := c.TitleBar().Peek(); a.win != nil && bar.Height == 0 && bar.Left == 0 && bar.Right == 0 {
+	if bar := c.TitleBar().Peek(); a.win != nil && runtime.GOOS != "darwin" && bar.Height == 0 && bar.Left == 0 && bar.Right == 0 {
 		windowAction("window-min", locales.Text("最小化"), "min", p.headerColor(), func() { a.win.Minimize() }, a.secondaryInk())
 		windowAction("window-max", locales.Text("最大化"), "max", p.headerColor(), func() {
 			if a.win.IsMaximized() {

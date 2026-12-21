@@ -45,8 +45,8 @@ type TabGesture struct {
 	// Panning reports a press that moved far enough to pan the strip: the
 	// tab it ends on is not chosen.
 	Panning bool
-	// Released reports, in the frame the panning press lets go, that the
-	// tab under it reports a click the strip drops.
+	// Released reports that the last press ended in a pan; it resets on
+	// the next press. Panning itself is true only during an active press.
 	Released bool
 	moved    float32
 	pressed  bool
@@ -77,6 +77,7 @@ func (g *TabGesture) Watch(tab ui.Element) {
 			}
 		case ui.PointerRelease, ui.PointerCancel:
 			g.pressed, g.Released = false, g.Panning
+			g.Panning = false
 			g.DX, g.DY = 0, 0
 		}
 	})

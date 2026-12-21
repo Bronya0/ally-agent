@@ -2,6 +2,8 @@
 package desktop
 
 import (
+	"github.com/egoist/mygo/ui"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,4 +114,38 @@ func TestNextVoiceModelIDSkipsTakenIDs(t *testing.T) {
 	if got := nextVoiceModelID(nil); got != "voice-1" {
 		t.Fatalf("nextVoiceModelID(empty) = %q, want voice-1", got)
 	}
+}
+
+func TestVoiceCatalogReplySurvivesModelTypingButNotConnectionEdit(t *testing.T) {
+	newDraft := func() *voiceModelsState {
+		s := &voiceModelsState{formOpen: ui.NewSignal(true), draft: backend.VoiceModelConfig{
+			Endpoint: "https://fixture.invalid/v1/audio/transcriptions",
+			Protocol: "openai_audio", Model: "first-model", APIKey: "fixture-key",
+		}}
+		s.fetch.set(modelListFetch{busy: true, note: "loading"})
+		return s
+	}
+	t.Run("typing-model-keeps-directory", func(t *testing.T) {
+		s := newDraft()
+		request, epoch := s.requestDraft(), s.fetchEpoch
+		s.draft.Model = "typed-model"
+		s.updateEndpointShape()
+		s.finishModelFetch(epoch, request, false, []string{"catalog-model"}, nil)
+		result := s.fetch.peek()
+		if result.busy || !slices.Equal(result.models, []string{"catalog-model"}) || result.note == "" || s.draft.Model != "typed-model" {
+			t.Fatalf("valid catalogue discarded or typed model overwritten: %+v / %q", result, s.draft.Model)
+		}
+	})
+	t.Run("changing-connection-rejects-old-directory", func(t *testing.T) {
+		s := newDraft()
+		request, epoch := s.requestDraft(), s.fetchEpoch
+		s.draft.Endpoint = "https://new.invalid/v1/audio/transcriptions"
+		s.connectionFieldsChanged()
+		s.fetch.set(modelListFetch{busy: true, note: "loading newer request"})
+		s.finishModelFetch(epoch, request, false, []string{"stale-catalog-model"}, nil)
+		result := s.fetch.peek()
+		if !result.busy || len(result.models) != 0 || result.note != "loading newer request" {
+			t.Fatalf("older connection reply overwrote newer request: %+v", result)
+		}
+	})
 }

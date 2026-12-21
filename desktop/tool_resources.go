@@ -25,22 +25,9 @@ func toolCodeWindow(key, text string, expanded bool, path string, ink ...s.Color
 }
 
 func toolCodeWindowHeight(key, text string, expanded bool, path string, height float32, maximum bool, ink ...s.Color) {
-	body := func() { toolCodeLines(text, path, ink...) }
-	if !expanded {
-		ui.Box().Key(key).Style(s.Width(s.Fill), s.MaxHeight(150), s.Overflow(s.Clip), s.Background(s.Palette.Background), s.Radius(radiusSmall)).Children(body)
-		return
-	}
-	// Long commands keep their row: the expanded window scrolls sideways as well
-	// as down, so the end of a line is reachable instead of cut at the edge.
-	scroll := ui.ScrollView().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Background(s.Palette.Background), s.Radius(radiusSmall), s.Overflow(s.ScrollBoth)).Key(key).Label(locales.Text("工具输出 ") + key)
-	if maximum {
-
-		scroll.Style(s.MaxHeight(height))
-	} else {
-
-		scroll.Style(s.Height(height))
-	}
-	scroll.Children(body)
+	uikit.CodePreview(uikit.CodePreviewOptions{
+		Key: key, Label: locales.Text("工具输出 ") + key, Expanded: expanded, Height: height, Maximum: maximum,
+	}, func() { toolCodeLines(text, path, ink...) })
 }
 
 // toolCodeLines draws the text itself; callers wrap it in the scroll area they want.
@@ -53,7 +40,7 @@ func toolCodeLines(text, path string, ink ...s.Color) {
 		size = terminalOutputSize
 	}
 	spans := codeSpansWithBase(text, path, base)
-	ui.Spans(spans).Style(s.AlignSelf(s.Start), s.TextAlign(s.Start), s.Font(monoFamily), s.FontSize(size), s.NoShrink(true), s.Padding(2, 8, 4, 0), s.NoWrap(true)).Selectable()
+	uikit.CodePreviewLines(spans, monoFamily, size)
 }
 
 type highlightCacheEntry struct {
@@ -367,12 +354,7 @@ func resourceTextLines(item map[string]any, ink ...s.Color) {
 		if k == "error" {
 			color = s.Palette.Danger
 		}
-		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapField), s.Align(s.Center)).Children(func() {
-			// 标签列固定宽，并且不许折行：工作目录、任务内容这类四个字的标签会
-			// 折成两行，把一整张紧凑卡片又拉高一行。
-			ui.Text(label+":").Style(s.Width(64), s.NoShrink(true), s.FontSize(fsTiny), s.TextColor(color), s.NoWrap(true))
-			uikit.Tooltip(ui.Text(value).Style(s.FontSize(fsSmall), s.TextColor(color), s.Grow(1), s.MinWidth(0), s.SingleLine(true)), value)
-		})
+		uikit.CompactDetailRow(label+":", value, 64, color)
 	}
 }
 
@@ -467,25 +449,6 @@ func renderDiffRows(lines []diffVisibleLine) []diffDisplayLine {
 }
 
 // diffColors keeps the established diff palette, independently of status colors.
-func diffColors(t *ui.Theme, changed, removed bool) (s.Color, s.Color) {
-	if !changed {
-		if t.Dark {
-			return s.Transparent, s.Hex("#d4d4d4")
-		}
-		return s.Transparent, s.Hex("#3a3f45")
-	}
-	if removed {
-		if t.Dark {
-			return s.RGBA(232, 84, 84, 0.10), s.Hex("#f0b5b5")
-		}
-		return s.RGBA(220, 38, 38, 0.09), s.Hex("#a33a3a")
-	}
-	if t.Dark {
-		return s.RGBA(78, 200, 126, 0.10), s.Hex("#8fd4b4")
-	}
-	return s.RGBA(22, 163, 74, 0.10), s.Hex("#14683c")
-}
-
 func diffLineLayout(text string, changed bool, number int, numberWidth float32, noWrap bool, ink ...s.Color) {
 	diffLineLayoutTone(text, changed, number, numberWidth, noWrap, false, ink...)
 }
@@ -507,37 +470,7 @@ func diffLineWithMarkers(marker, body string, changed bool, number int, numberWi
 }
 
 func diffLineWithMarkersTone(marker, body string, changed bool, number int, numberWidth float32, noWrap, soften bool, ink ...s.Color) {
-	c := ui.Current()
-	if body == "" {
-		body = " "
-	}
-	label := " "
-	if number > 0 {
-		label = strconv.Itoa(number)
-	}
-	// The row tint depends on the active theme; rebuild only this row when the
-	// theme changes instead of capturing a one-time Window value.
-	ui.DynamicOn(c.Theme, func(theme *ui.Theme) {
-		fill, color := diffColors(theme, changed, strings.Contains(marker, "-"))
-		// 记号独立成列放在行号左边：记号列和行号列宽度固定，上下文行也画一个空格占位，
-		// 所以三列始终对齐；列间留固定间距，记号不再和行号、代码粘在一起。
-		// 三列用同一行高，行高加内边距正好等于最小行高，文字在行底色里上下留白一致；
-		// 折行的长行会让记号和行号居中于整块，代码仍从第一行起排。
-		row := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.MinHeight(22), s.Padding(1, 8), s.Gap(uikit.GapTight), s.Align(s.Center), s.Background(fill))
-		row.Children(func() {
-			ui.Text(marker).Style(s.Width(diffMarkerWidth*float32(len(marker))), s.NoShrink(true), s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(color)).Unselectable()
-			ui.Text(label).Style(s.Width(numberWidth), s.NoShrink(true), s.TextAlign(s.End), s.Font(monoFamily), s.FontSize(fsSmall), s.FixedLineHeight(diffLineHeight), s.TextColor(uikit.SecondaryInk(ink))).Unselectable()
-			bodyColor := color
-			if soften {
-				bodyColor = color.Mix(theme.Background, 0.08)
-			}
-			textStyle := s.Of(s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(bodyColor), s.Grow(1), s.MinWidth(0))
-			if noWrap {
-				textStyle = s.Of(s.Font(monoFamily), s.FontSize(fsDiff), s.FixedLineHeight(diffLineHeight), s.TextColor(bodyColor), s.NoShrink(true), s.NoWrap(true))
-			}
-			ui.Text(body).Style(textStyle).Selectable()
-		})
-	})
+	uikit.DiffRow(marker, body, monoFamily, changed, number, numberWidth, noWrap, soften, ink...)
 }
 
 func toolSourceWindow(key, text, path string, start int, ink ...s.Color) {

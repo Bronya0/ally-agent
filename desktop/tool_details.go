@@ -137,10 +137,7 @@ func toolPathTreeRow(index, count int, text string, color s.Color) {
 		branch = "└─"
 	}
 	ink := color.Mix(ui.Untrack(c.Theme).Text, 0.3)
-	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 0, 0, toolTreeInset), s.Gap(gapTight)).Children(func() {
-		ui.Text(branch).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(ink), s.NoShrink(true))
-		ui.Text(text).Style(s.Font(monoFamily), s.FontSize(fsTool), s.LineHeight(1.4), s.TextColor(ink), s.MinWidth(0), s.SingleLine(true)).Selectable()
-	})
+	uikit.PathDetailRow(branch, text, monoFamily, toolTreeInset, ink)
 }
 
 func toolReadTree(args, result map[string]any, ink s.Color) {

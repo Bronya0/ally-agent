@@ -516,7 +516,7 @@ func (a *desktop) restoreAttachmentImages(t *conversation) {
 	}
 	a.releaseAttachmentImages(t)
 	t.AttachmentImagesNeedReload = false
-	a.loadSessionAttachmentImages(t)
+	a.loadSessionAttachmentImages(t, func(id, ref, dataURL string) { a.loadAttachmentImage(t, id, ref, dataURL) })
 }
 
 func (a *desktop) touchAttachmentImageCache(sessionID string) {
@@ -555,7 +555,7 @@ func (a *desktop) trimAttachmentImageCache() {
 	for _, id := range order {
 		keep[id] = struct{}{}
 	}
-	seen := make(map[*conversation]struct{}, len(a.tabs)+len(a.openSessions))
+	seen := make(map[*conversation]struct{}, len(a.tabs)+len(a.openSessions)+len(a.attachmentImageJobSessions))
 	releaseIfStale := func(t *conversation) {
 		if t == nil || t.AttachmentImages == nil {
 			return
@@ -574,21 +574,27 @@ func (a *desktop) trimAttachmentImageCache() {
 	for _, t := range a.openSessions {
 		releaseIfStale(t)
 	}
+	// A session can be dropped from history before its queued job completes.
+	// The job registry is still an owner until the final callback.
+	for t := range a.attachmentImageJobSessions {
+		releaseIfStale(t)
+	}
 }
 
 func (a *desktop) releaseAttachmentImages(t *conversation) {
 	if t == nil {
 		return
 	}
-	// A live batch may lose results while hidden. Wait for it before rebuilding
-	// the cache, but remember the reload even if the window returns meanwhile.
+	// Stop queued full-size decodes immediately when the cache is evicted.
+	// Keep generation counters until every already-running callback returns;
+	// a reopened tab waits for those jobs before scheduling its fresh batch.
 	t.AttachmentImagesNeedReload = true
-	if t.AttachmentImageJobs > 0 {
-		return
-	}
+	t.cancelAttachmentDecodes()
 	hadThumbnails := len(t.AttachmentImages) != 0
 	t.AttachmentImages = nil
-	t.AttachmentImageVersions = nil
+	if t.AttachmentImageJobs == 0 {
+		t.AttachmentImageVersions = nil
+	}
 	if hadThumbnails {
 		t.publishAttachmentTiles()
 	}
@@ -610,7 +616,7 @@ func (a *desktop) discardAttachmentImagesOnShutdown() {
 		t.AttachmentImages = nil
 		t.PendingAttachmentImages = nil
 		t.AttachmentImageVersions = nil
-		t.attachmentDecodes = nil
+		t.cancelAttachmentDecodes()
 		t.AttachmentImageJobs = 0
 		t.AttachmentImagesNeedReload = false
 	}
@@ -661,21 +667,15 @@ func (a *desktop) finishAttachmentImageJob(t *conversation) {
 	}
 }
 func (a *desktop) pendingAttachmentRow(t *conversation) {
-	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapInline), style.Wrap(true)).Children(func() {
+	uikit.ChipLane(nil, func() {
 		for _, att := range t.PendingAttachments {
-			ui.Row().Key(att.ID).Style(style.Padding(5, 8), style.Gap(7), style.Align(style.Center), style.NoShrink(true),
-				style.MaxWidth(style.Percent(100)), style.Background(style.Palette.Surface), style.BorderWidth(1),
-				style.BorderColor(style.Palette.Border), style.Radius(radiusSmall)).Label(locales.Text("待发送附件 ") + att.Name).Children(func() {
-				if bm := t.PendingAttachmentImages[att.ID]; bm != nil {
-					ui.Image(bm).Fit(ui.Contain).Style(style.Width(36), style.Height(32), style.NoShrink(true))
-				}
-				ui.Column().Style(style.Gap(2), style.MinWidth(0), style.Shrink(1)).Children(func() {
-					uikit.Tooltip(ui.Text(short(att.Name, 18)).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Text), style.SingleLine(true)), att.Name)
-					if att.Error != "" {
-						uikit.Tooltip(ui.Text(short(att.Error, 18)).Style(style.FontSize(fsMicro), style.TextColor(style.Palette.Danger)), att.Error)
-					}
-				})
-				dangerIconAction("attach-remove-"+att.ID, locales.Text("移除 ")+att.Name, "close", 20, func() {
+			uikit.AttachmentChip(uikit.AttachmentChipOptions{
+				Key: att.ID, Label: locales.Text("待发送附件 ") + att.Name,
+				Name: att.Name, DisplayName: short(att.Name, 18),
+				Error: att.Error, DisplayError: short(att.Error, 18),
+				Bitmap:    t.PendingAttachmentImages[att.ID],
+				RemoveKey: "attach-remove-" + att.ID, RemoveLabel: locales.Text("移除 ") + att.Name,
+				RemoveIcon: iconImage("close"), OnRemove: func() {
 					for i, item := range t.PendingAttachments {
 						if item.ID == att.ID {
 							t.PendingAttachments = slices.Delete(t.PendingAttachments, i, i+1)
@@ -684,7 +684,7 @@ func (a *desktop) pendingAttachmentRow(t *conversation) {
 							break
 						}
 					}
-				})
+				},
 			})
 		}
 	})
@@ -921,7 +921,7 @@ func appendAttachment(v any, att map[string]any) []any {
 	items, _ := v.([]any)
 	return append(items, att)
 }
-func (a *desktop) loadSessionAttachmentImages(t *conversation) {
+func (a *desktop) loadSessionAttachmentImages(t *conversation, load func(id, ref, dataURL string)) {
 	imageCount := 0
 	for n := len(t.Messages) - 1; n >= max(0, len(t.Messages)-140); n-- {
 		m := t.Messages[n]
@@ -941,9 +941,10 @@ func (a *desktop) loadSessionAttachmentImages(t *conversation) {
 		}
 		for _, att := range messageAttachmentList(m) {
 			id := str(att, "id")
-			if id != "" && str(att, "kind") == "image" && imageCount < 24 {
+			ref, dataURL := str(att, "imageRef"), str(att, "dataUrl")
+			if id != "" && attachmentHasImage(att) && (ref != "" || dataURL != "") && imageCount < 24 {
 				imageCount++
-				a.loadAttachmentImage(t, id, str(att, "imageRef"), str(att, "dataUrl"))
+				load(id, ref, dataURL)
 			}
 		}
 	}
@@ -952,16 +953,40 @@ func (a *desktop) loadSessionAttachmentImages(t *conversation) {
 // Bound concurrent full-size decodes across conversations during restoration.
 var thumbnailSlots = make(chan struct{}, 2)
 
-type attachmentSource struct{ ref, dataURL string }
+type attachmentSource struct {
+	ref, dataURL string
+	cancel       chan struct{}
+}
+
+// Only the UI thread owns the source map and closes channels. Workers keep
+// their individual channel and never read the mutable conversation maps.
+func (t *conversation) cancelAttachmentDecode(id string) {
+	if source, ok := t.attachmentDecodes[id]; ok {
+		if source.cancel != nil {
+			close(source.cancel)
+		}
+		delete(t.attachmentDecodes, id)
+	}
+}
+
+func (t *conversation) cancelAttachmentDecodes() {
+	for id := range t.attachmentDecodes {
+		t.cancelAttachmentDecode(id)
+	}
+	t.attachmentDecodes = nil
+}
 
 func (t *conversation) beginThumbnail(id, ref, dataURL string) uint64 {
 	if ref != "" {
 		dataURL = ""
 	}
-	source := attachmentSource{ref, dataURL}
-	if current, ok := t.attachmentDecodes[id]; ok && current == source {
-		return 0
+	if current, ok := t.attachmentDecodes[id]; ok {
+		if current.ref == ref && current.dataURL == dataURL {
+			return 0
+		}
+		t.cancelAttachmentDecode(id)
 	}
+	source := attachmentSource{ref: ref, dataURL: dataURL, cancel: make(chan struct{})}
 	if t.attachmentDecodes == nil {
 		t.attachmentDecodes = make(map[string]attachmentSource)
 	}
@@ -980,6 +1005,9 @@ func (a *desktop) loadAttachmentImage(t *conversation, id, ref, dataURL string) 
 		a.releaseAttachmentImages(t)
 		return
 	}
+	if ref != "" {
+		dataURL = ""
+	}
 	version := t.beginThumbnail(id, ref, dataURL)
 	if version == 0 {
 		return
@@ -988,12 +1016,30 @@ func (a *desktop) loadAttachmentImage(t *conversation, id, ref, dataURL string) 
 		a.attachmentImageJobSessions = make(map[*conversation]struct{})
 	}
 	a.attachmentImageJobSessions[t] = struct{}{}
+	cancel := t.attachmentDecodes[id].cancel
+	win := a.win
 	go func() {
-		thumbnailSlots <- struct{}{}
+		if !acquireImagePreviewDecode(thumbnailSlots, cancel) {
+			win.Update(func() { a.finishAttachmentImageJob(t) })
+			return
+		}
 		bitmap, restore, err := a.decodeAttachmentBitmap(ref, dataURL, attachmentThumbEdge)
 		<-thumbnailSlots
-		a.win.Update(func() {
-			a.completeAttachmentImage(t, id, version, bitmap, restore, err)
+		select {
+		case <-cancel:
+			win.Update(func() { a.finishAttachmentImageJob(t) })
+			return // Do not retain a decoded image in a cancelled UI callback.
+		default:
+		}
+		win.Update(func() {
+			// Cancellation can happen after the slot or even after decoding;
+			// neither a released cache nor a replacement should receive it.
+			select {
+			case <-cancel:
+				a.finishAttachmentImageJob(t)
+			default:
+				a.completeAttachmentImage(t, id, version, bitmap, restore, err)
+			}
 		})
 	}()
 }

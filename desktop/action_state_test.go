@@ -5,6 +5,7 @@ import (
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -46,6 +47,46 @@ func TestChatModelFetchUpdatesChoicesWithoutInterruptingDraft(t *testing.T) {
 	}
 	if a.modelDraft.Model != "fixture-end-listed" {
 		t.Fatalf("selected model = %q", a.modelDraft.Model)
+	}
+}
+
+// Reproduce the fetched model list in the actual editor rather than an isolated
+// choice control: the popup must clip to its surface and expose every result.
+func TestChatModelFetchLongDropdownScrollsToLastModel(t *testing.T) {
+	models := make([]string, 26)
+	for i := range models {
+		models[i] = fmt.Sprintf("fetched-model-%02d", i)
+	}
+	a := &desktop{prefs: defaultPrefs(), modelEdit: -1, modelDraft: backend.ModelConfig{
+		AuthType: "api_key", APIFormat: backend.APIFormatOpenAIChat, Model: models[0],
+	}}
+	a.modelForm.Open.Set(true)
+	a.modelForm.fetch.set(modelListFetch{models: models})
+	tt := ui.NewTester(func() { a.chatModelDialog() }, 900, 740)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	clickModelRole(t, tt, ui.RoleComboBox, "Model ID")
+	tt.Advance(time.Second)
+	popup, ok := tt.AccessByRole(ui.RoleList, "")
+	if !ok || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
+		t.Fatal("missing fetched model list")
+	}
+	for _, m := range models {
+		if opt, ok := tt.AccessNamed(m); !ok {
+			t.Fatalf("missing fetched model %q", m)
+		} else if opt.Bounds.W > 0 && opt.Bounds.H > 0 &&
+			(opt.Bounds.Y < popup.Bounds.Y-1 || opt.Bounds.Y+opt.Bounds.H > popup.Bounds.Y+popup.Bounds.H+1) {
+			t.Errorf("fetched model %q escaped popup: option=%+v popup=%+v", m, opt.Bounds, popup.Bounds)
+		}
+	}
+	last := models[len(models)-1]
+	tt.Scroll(popup.Bounds.Center(), 0, 2000)
+	tt.Advance(time.Second)
+	if err := tt.Click(last); err != nil {
+		t.Fatalf("cannot select the final fetched model after scrolling: %v", err)
+	}
+	if a.modelDraft.Model != last || !a.modelForm.Open.Peek() {
+		t.Fatalf("selection must update the draft without closing the dialog: %q", a.modelDraft.Model)
 	}
 }
 

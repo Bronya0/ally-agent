@@ -21,15 +21,12 @@ const sshUngrouped = backend.SSHUngroupedGroup
 
 func (a *desktop) sshPageBody() {
 	ui.Row().Key("ssh-supported-platforms").Style(s.Gap(gapInline), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		ui.Text(locales.Text("支持的远端系统")).Style(s.FontSize(fsSmall), s.FontWeight(s.Bold))
+		uikit.TitleText(locales.Text("支持的远端系统"), uikit.TitleSection)
 		accentChip("Linux")
 		accentChip("macOS")
 		accentChip("Windows")
 	})
-	ui.Row().Style(s.Gap(gapField), s.Align(s.Center), s.Wrap(true)).Children(func() {
-
-		uikit.InputSignal(a.sshF.Search.signal()).Placeholder(locales.Text("搜索")).Key("ssh-search").Label(locales.Text("搜索 SSH 服务器")).Style(s.Width(200))
-		ui.Spacer()
+	uikit.FilterBar(uikit.FilterBarOptions{Search: a.sshF.Search.signal(), SearchKey: "ssh-search", SearchLabel: locales.Text("搜索 SSH 服务器"), Placeholder: locales.Text("搜索")}, nil, func() {
 		flat(locales.Text("导入")).OnClick(func() { a.importSSH() })
 		a.viewRegion("ssh-nodes", func() {
 			flat(locales.Text("导出")).Disabled(len(a.sshServers) == 0).OnClick(a.openSSHExport)
@@ -100,31 +97,31 @@ func (a *desktop) sshResults(groups []string, active, search string) {
 		}
 		shown++
 		node := node
-		rowCard("ssh-"+node.ID, func() {
-			ui.Row().Style(s.Gap(gapField), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				uikit.Tooltip(ui.Text(node.Host).Style(s.Font(monoFamily), s.FontSize(fsBody), s.FontWeight(s.Bold)), fmt.Sprintf("%s@%s:%d", node.Username, node.Host, node.Port))
-				if node.RiskLevel != "" {
-					sshRiskBadge(node.RiskLevel)
-				}
-				neutralChip(node.Username)
-				neutralChip(fmt.Sprintf(":%d", node.Port))
-				if node.Alias != "" {
-					neutralChip(node.Alias)
-				}
-				if node.Status == "pending_approval" {
-					statusBadge(locales.Text("待审批"), "warn")
-				}
-				ui.Spacer()
-				cardFlatBusyWhen(locales.Text("测试"), func() bool { return a.sshF.TestBusy.Get(node.ID) }, nil).OnClick(func() { a.testSSHNode(node) })
-				cardFlat(locales.Text("复制")).OnClick(func() { a.openSSHClone(node) })
-				cardFlat(locales.Text("编辑")).OnClick(func() { a.openSSHEditor(node.ID, node.Group) })
-				cardDanger(locales.Text("删除")).OnClick(func() {
-					a.confirmAction(locales.Text("删除服务器"), node.Alias, func() error { return a.core.DeleteSSHServer(node.ID) }, nil)
-				})
+		uikit.ListItemCard("ssh-"+node.ID, uikit.ListHeaderOptions{TitleContent: func() {
+			uikit.Tooltip(uikit.ListItemTitle(node.Host).Style(s.Font(monoFamily)), fmt.Sprintf("%s@%s:%d", node.Username, node.Host, node.Port))
+		}, Metadata: func() {
+			if node.RiskLevel != "" {
+				sshRiskBadge(node.RiskLevel)
+			}
+			neutralChip(node.Username)
+			neutralChip(fmt.Sprintf(":%d", node.Port))
+			if node.Alias != "" {
+				neutralChip(node.Alias)
+			}
+			if node.Status == "pending_approval" {
+				statusBadge(locales.Text("待审批"), "warn")
+			}
+		}, Actions: func() {
+			cardFlatBusyWhen(locales.Text("测试"), func() bool { return a.sshF.TestBusy.Get(node.ID) }, nil).OnClick(func() { a.testSSHNode(node) })
+			cardFlat(locales.Text("复制")).OnClick(func() { a.openSSHClone(node) })
+			cardFlat(locales.Text("编辑")).OnClick(func() { a.openSSHEditor(node.ID, node.Group) })
+			cardDanger(locales.Text("删除")).OnClick(func() {
+				a.confirmAction(locales.Text("删除服务器"), node.Alias, func() error { return a.core.DeleteSSHServer(node.ID) }, nil)
 			})
+		}}, func() {
 			if node.Description != "" {
 
-				uikit.Tooltip(ui.Text(node.Description).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.SingleLine(true)), node.Description)
+				uikit.EllipsisText(node.Description, uikit.EllipsisOptions{Size: fsSmall, Ink: []s.Color{a.secondaryInk()}})
 			}
 		})
 	}
@@ -283,17 +280,15 @@ func (a *desktop) sshEditorDialog() {
 		fieldLabel(locales.Text("分组"))
 
 		uikit.ComboboxField(a.sshF.GroupInput, sshGroupLabels(a.sshGroups(true)), locales.Text("分组"), locales.Text("选择或输入分组"), func(value string) { a.sshF.GroupInput = value }, a.secondaryInk()).Key("ssh-group").Style(s.Width(s.Fill))
-		ui.Row().Style(s.Gap(gapSection), s.Align(s.Start)).Children(func() {
-			ui.Column().Style(s.Grow(2), s.Basis(0)).Children(func() { fieldRowRequired("ssh-host", locales.Text("主机"), &d.Host) })
-			ui.Column().Style(s.Grow(1), s.Basis(0), s.Gap(gapTight)).Children(func() {
-				fieldLabel(locales.Text("端口"))
+		uikit.FormGrid("ssh-host-port", func() {
+			fieldRowRequired("ssh-host", locales.Text("主机"), &d.Host)
+			uikit.FieldGroup(locales.Text("端口"), func() {
 				uikit.NumberInput("ssh-port", locales.Text("端口"), &a.sshF.Port, 1, 65535, 1)
 			})
-		})
-		ui.Row().Style(s.Gap(gapSection), s.Align(s.Start)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.Basis(0)).Children(func() { fieldRowRequired("ssh-user", locales.Text("用户名"), &d.Username) })
-			ui.Column().Style(s.Grow(1), s.Basis(0), s.Gap(gapTight)).Children(func() {
-				fieldLabel(locales.Text("认证方式"))
+		}, 2, 1)
+		uikit.FormGrid("ssh-user-auth", func() {
+			fieldRowRequired("ssh-user", locales.Text("用户名"), &d.Username)
+			uikit.FieldGroup(locales.Text("认证方式"), func() {
 				authOptions := []uikit.Option{
 					{Value: "agent", Label: locales.Text("本机免密")},
 					{Value: "key", Label: locales.Text("私钥文件")},
@@ -701,7 +696,7 @@ func (a *desktop) sshAuthDialog() {
 	workspace := a.sshF.AuthWorkspace
 	a.modalCard(&a.sshF.AuthOpen, widthModalWide, func() {
 		ui.Row().Style(s.Align(s.Center)).Children(func() {
-			ui.Text(locales.Text("SSH 授权")).Style(s.FontSize(fsDialogTitle), s.FontWeight(s.Bold))
+			uikit.TitleText(locales.Text("SSH 授权"), uikit.TitleDialog)
 			ui.Spacer()
 			flat(locales.Text("管理 SSH")).OnClick(func() {
 				a.commitSSHAuth(workspace)
@@ -816,9 +811,9 @@ func (a *desktop) sshAuthResults(search string, onlyAllowed bool) {
 					ui.Checkbox(value, "").Key("ssh-auth-check-" + node.ID).Label(node.Alias).OnChange(commit)
 					ui.Text(node.Alias).Style(s.FontSize(fsSmall), s.Width(140), s.SingleLine(true))
 
-					ui.Text(node.Username+"@"+node.Host+":"+fmt.Sprint(node.Port)).Style(s.Font(monoFamily), s.FontSize(fsTiny), s.TextColor(a.secondaryInk()), s.Width(200), s.SingleLine(true))
+					uikit.CodeText(node.Username+"@"+node.Host+":"+fmt.Sprint(node.Port), uikit.CodeTextOptions{Font: monoFamily, Compact: true, Muted: true, Ink: []s.Color{a.secondaryInk()}}).Style(s.Width(200), s.SingleLine(true))
 
-					uikit.Tooltip(ui.Text(node.Description).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk())), node.Description).Style(s.SingleLine(true)).Style(s.Grow(1))
+					uikit.EllipsisText(node.Description, uikit.EllipsisOptions{Size: fsTiny, Ink: []s.Color{a.secondaryInk()}}).Style(s.Grow(1))
 					sshRiskBadge(node.RiskLevel)
 				})
 

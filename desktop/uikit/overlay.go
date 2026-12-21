@@ -25,8 +25,13 @@ func DialogBackdrop(backdrop ui.Element) {
 func DialogPanel(panel ui.Element, width float32) {
 	size := ui.Current().Size()
 	panel.Style(s.Width(func() float32 { w := size.Get().Width; return min(max(width, w*0.55), w*0.92) }),
-		s.MaxWidth(func() float32 { return max(200, size.Get().Width-24) }), s.MaxHeight(func() float32 { return max(180, size.Get().Height*0.9) }),
-		s.Padding(14), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8),
+		s.MaxWidth(func() float32 { return max(200, size.Get().Width-24) }), s.MaxHeight(func() float32 { return max(180, size.Get().Height*0.9) }))
+	DialogChrome(panel, 14)
+}
+
+// DialogChrome applies the common surface without imposing dialog dimensions.
+func DialogChrome(panel ui.Element, padding float32) {
+	panel.Style(s.Padding(padding), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(RadiusCard),
 		s.Shadow(s.BoxShadow{Y: 10, Blur: 30, Color: s.RGBA(0, 0, 0, 0.25)}))
 }
 
@@ -38,10 +43,13 @@ func PopupTransition() s.Attr {
 	)
 }
 
+// Popup styles native SelectBase and ComboboxBase lists. Keep the scroll
+// overflow on the same panel as the height limit so options cannot draw or
+// receive pointer input beyond it, and native keyboard reveal still works.
 func Popup(panel ui.Element) {
 	panel.Style(s.Padding(6), s.Gap(2), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(s.Palette.Surface), s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.25)}),
-		s.MaxHeight(320), PopupTransition())
+		s.MaxHeight(320), s.Overflow(s.Scroll), PopupTransition())
 }
 
 type TooltipPlacement uint8

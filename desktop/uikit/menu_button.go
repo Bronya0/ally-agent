@@ -109,16 +109,13 @@ type MenuItemOptions struct {
 }
 
 func MenuItem(m *ui.MenuParts, key any, label string, o MenuItemOptions, ink ...s.Color) ui.Element {
-	var row ui.Element
-	if o.Choice {
-		row = m.Item().Role(ui.RoleMenuItemRadio).Checked(o.Selected)
-	} else {
-		row = m.Item()
-	}
-	return MenuItemOn(row.Key(key), label, o, ink...)
+	return MenuItemOn(m.Item().Key(key), label, o, ink...)
 }
 
 func MenuItemOn(item ui.Element, label string, o MenuItemOptions, ink ...s.Color) ui.Element {
+	if o.Choice {
+		item.Role(ui.RoleMenuItemRadio).Checked(o.Selected)
+	}
 	c := ui.Current()
 	color := s.Palette.Text
 	if o.Danger {

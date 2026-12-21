@@ -73,8 +73,7 @@ func (a *desktop) workspacePrompts(t *conversation, load func(context.Context, s
 }
 
 func workspacePromptRow(items []string, send func(string)) {
-	ui.Row().Key("opening-prompts").Style(style.Width(style.Fill), style.MinWidth(0),
-		style.Gap(gapInline), style.Wrap(true), style.Padding(0, 0, gapTight)).Children(func() {
+	uikit.ChipLane("opening-prompts", func() {
 		var labels []string
 		for i, text := range items[:min(3, len(items))] {
 			// Only the native single-line text layout may shorten the display.
@@ -84,14 +83,7 @@ func workspacePromptRow(items []string, send func(string)) {
 			}
 			labels = append(labels, text)
 			tip := locales.Text("发送消息") + " · " + text
-			b, label := uikit.ButtonWithOptions(i, text, uikit.ButtonSecondary, true, nil, uikit.ActionOptions{Round: true})
-			label.Style(style.FontSize(fsSmall), style.MinWidth(0))
-			b.Label(tip).Style(style.MinWidth(0), style.MaxWidth(style.Percent(100)), style.Padding(0, 12))
-			uikit.Tooltip(b, tip).OnClick(func() {
-				if b.Valid() {
-					send(text)
-				}
-			})
+			uikit.SuggestionChip(i, text, tip, func() { send(text) })
 		}
-	})
+	}).Style(style.Padding(0, 0, gapTight))
 }

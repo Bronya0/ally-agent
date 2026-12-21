@@ -461,8 +461,7 @@ func (a *desktop) sessionHeaderConfirmDialog() {
 	a.modalCard(&a.settings.SessionHeaderConfirmOpen, widthModalSmall, func() {
 		modalTitle(locales.Text("关闭 ")+header+locales.Text(" 请求头？"), "")
 
-		ui.Text(locales.Text("关闭后，OpenCode、GPT（ChatGPT）和 OpenRouter 等服务的会话路由可能受到影响，严重降低缓存命中率，并可能导致请求不稳定或可用性下降。实际影响取决于服务端实现，建议保持开启。")).
-			Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.LineHeight(1.5)).Selectable()
+		uikit.SupportingText(locales.Text("关闭后，OpenCode、GPT（ChatGPT）和 OpenRouter 等服务的会话路由可能受到影响，严重降低缓存命中率，并可能导致请求不稳定或可用性下降。实际影响取决于服务端实现，建议保持开启。"), a.secondaryInk())
 		modalActions(func() {
 			flat(locales.Text("取消")).OnClick(closeDialog)
 			primary(locales.Text("继续关闭")).OnClick(func() {
@@ -916,9 +915,9 @@ func (a *desktop) settingsAPI() {
 					methodColor = s.Palette.Danger
 				}
 				chip(ep[0], methodColor, ui.Untrack(c.Theme).Surface.Mix(methodColor, 0.12)).Style(s.NoShrink(true))
-				ui.Text(ep[1]).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.Grow(1), s.MinWidth(0))
+				uikit.CodeText(ep[1], uikit.CodeTextOptions{Font: monoFamily}).Style(s.Grow(1), s.MinWidth(0))
 
-				ui.Text(locales.Text(ep[2])).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
+				uikit.Muted(locales.Text(ep[2]), fsTiny, a.secondaryInk())
 			})
 		}
 	})
@@ -1123,10 +1122,10 @@ func (a *desktop) settingsAbout() {
 	services := c
 	{
 		card("settings-about", func() {
-			ui.Text(locales.Text("关于 Ally")).Style(s.FontSize(fsHeading), s.FontWeight(s.Bold))
+			uikit.TitleText(locales.Text("关于 Ally"), uikit.TitleHeading)
 			fieldNote(locales.Text("自由、开源的桌面 AI 编程助手。"), a.secondaryInk())
 			divider()
-			ui.Text("GPLv3 only").Style(s.FontSize(fsBody), s.FontWeight(s.Bold))
+			uikit.TitleText("GPLv3 only", uikit.TitleItem)
 			fieldNote(locales.Text("你可以自由使用、研究、修改与分发本软件；衍生作品必须以同一许可开放源代码；本软件不提供任何担保。"), a.secondaryInk())
 			ui.Row().Style(s.Gap(gapField), s.Wrap(true)).Children(func() {
 				settingsAction(locales.Text("查看源代码与许可证")).OnClick(func() { services.OpenURL("https://github.com/Bronya0/ally-agent") })

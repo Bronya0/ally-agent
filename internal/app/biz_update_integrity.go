@@ -2,6 +2,7 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,13 +15,17 @@ import (
 )
 
 func updateFileDigest(path string) (string, error) {
+	return updateFileDigestContext(context.Background(), path)
+}
+
+func updateFileDigestContext(ctx context.Context, path string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer file.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, file); err != nil {
+	if _, err := io.Copy(h, updateContextReader{ctx, file}); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
@@ -50,6 +55,10 @@ func updateHTTPClient(cfg ConfigState, timeout time.Duration) *http.Client {
 // The receipt detects truncation and changes between download and installation.
 // It is local integrity evidence, not an independent publisher signature.
 func saveUpdateReceipt(path, tag, name string) error {
+	return saveUpdateReceiptContext(context.Background(), path, tag, name)
+}
+
+func saveUpdateReceiptContext(ctx context.Context, path, tag, name string) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -57,7 +66,7 @@ func saveUpdateReceipt(path, tag, name string) error {
 	if !info.Mode().IsRegular() {
 		return errors.New("archive is not a regular file")
 	}
-	digest, err := updateFileDigest(path)
+	digest, err := updateFileDigestContext(ctx, path)
 	if err != nil {
 		return err
 	}

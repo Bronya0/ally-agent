@@ -9,7 +9,6 @@ package desktop
 import (
 	"ally-dev/desktop/uikit"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -66,9 +65,8 @@ func buttonParts(key any, label string, kind buttonKind, small bool, icon string
 
 func buttonWithState(label string, kind buttonKind, loading, disabled bool) ui.Element {
 	e, _ := uikit.ButtonWithOptions(nil, label, uikitVariant(kind), false, nil, uikit.ActionOptions{
-		Loading:        loading,
-		LoadingOverlay: true,
-		Disabled:       disabled,
+		Loading:  loading,
+		Disabled: disabled,
 	})
 	return e
 }
@@ -102,14 +100,11 @@ const (
 
 // iconButtonMinHit 是可点图标方块的下限。紧凑行里的删除、关闭按钮按 18、20 DIP
 // 画出来只有一丁点点得中；命中区补到 22，画出来的图标仍是原来的 size*0.62。
-const iconButtonMinHit float32 = 22
+const iconButtonMinHit = uikit.IconButtonMinHit
 
 // iconButtonSized is the only icon-button factory: same hover fill, radius and
 // fade as `button`, at whatever square size the owner needs.
 func iconButtonSized(id, tip, name string, size float32, tone iconTone, fn func()) ui.Element {
-	if size < iconButtonMinHit {
-		return uikit.IconButtonSized(id, tip, iconImage(name), iconButtonMinHit, size*uikit.IconGlyphScale, uikitTone(tone), fn)
-	}
 	return uikit.IconButton(id, tip, iconImage(name), size, uikitTone(tone), fn)
 }
 
@@ -158,13 +153,5 @@ func addButton(id, tip, name string, size float32, fn func()) ui.Element {
 }
 
 func addButtonOn(trigger ui.Element, tip, name string, size float32) ui.Element {
-
-	b := uikit.Tooltip(trigger.Style(s.Width(size), s.Height(size)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Radius(radiusControl)).
-		Label(tip), tip).Style(s.Cursor(s.CursorPointer))
-	ink := s.Palette.Accent
-	b.Style(s.Background(s.Transparent), s.TextColor(ink), s.Hover(s.TextColor(s.Palette.AccentHover)), s.Disabled(s.Opacity(0.45)))
-	return b.Children(func() {
-
-		iconGlyph(name, size*0.6)
-	})
+	return uikit.AddIconButtonOn(trigger, tip, iconImage(name), size)
 }

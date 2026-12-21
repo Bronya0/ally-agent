@@ -3,6 +3,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	backend "ally-dev/internal/app"
 	s "github.com/egoist/mygo/style"
@@ -87,6 +88,7 @@ func TestSettingsCompactThresholdAcceptsPercentInputAndPresets(t *testing.T) {
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Padding(16), s.Gap(gapTight)).Children(func() { a.viewRegion("settings", a.settingsCompactThreshold) })
 	}, 400, 220)
+	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-Hans")
 
 	input, ok := tt.Find("压缩阈值")
@@ -103,6 +105,15 @@ func TestSettingsCompactThresholdAcceptsPercentInputAndPresets(t *testing.T) {
 	if err := tt.Click("展开选项"); err != nil {
 		t.Fatal(err)
 	}
+	// At this intentionally short window height the last presets are
+	// clipped by the dropdown, not drawn across the settings page.
+	tt.Advance(time.Second)
+	popup, ok := tt.AccessByRole(ui.RoleList, "")
+	if !ok || popup.Offscreen {
+		t.Fatal("missing percentage preset popup")
+	}
+	tt.Scroll(popup.Bounds.Center(), 0, 300)
+	tt.Advance(time.Second)
 	if err := tt.Click("80%"); err != nil {
 		t.Fatal(err)
 	}

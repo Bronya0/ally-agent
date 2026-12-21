@@ -143,12 +143,12 @@ func (a *desktop) tasksPageBody() {
 }
 
 func (a *desktop) taskPageView(d taskViewData, sel taskSelection) {
-	ui.Row().Style(style.Gap(gapField), style.Align(style.Center), style.Wrap(true)).Children(func() {
+	uikit.FilterBar(uikit.FilterBarOptions{}, func() {
 		a.taskScopeControl("task-scope", sel)
 		if sel.scope == 0 {
-			uikit.Tooltip(ui.Text(short(sel.workspace, 60)).Style(style.Font(monoFamily), style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.SingleLine(true)), sel.workspace)
+			uikit.EllipsisText(short(sel.workspace, 60), uikit.EllipsisOptions{Size: fsTiny, Font: monoFamily, Ink: []style.Color{a.secondaryInk()}, Tooltip: sel.workspace})
 		}
-		ui.Spacer()
+	}, func() {
 		if d.loading {
 			ui.Spinner().Style(style.Width(13), style.Height(13))
 		}
@@ -202,12 +202,11 @@ func (a *desktop) servicesSection(d taskViewData, scope int, services []backend.
 		service := service
 		rowCard("service-"+service.ID, func() {
 			detailsOpen := a.tasksF.serviceDetail(service.ID)
-			ui.Row().Style(style.Gap(gapField), style.Align(style.Center), style.Wrap(true)).Children(func() {
-				name := service.Name
-				if name == "" {
-					name = service.ID
-				}
-				ui.Text(name).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
+			name := service.Name
+			if name == "" {
+				name = service.ID
+			}
+			uikit.ListItemHeader(uikit.ListHeaderOptions{Title: name, Metadata: func() {
 				statusBadge(serviceStatusLabel(service.Status), service.Status)
 				if service.Promoted {
 					statusBadge(locales.Text("超时转后台"), "warn")
@@ -216,7 +215,7 @@ func (a *desktop) servicesSection(d taskViewData, scope int, services []backend.
 					Style(style.NoShrink(true)).OnClick(func() {
 					detailsOpen.Set(!detailsOpen.Peek())
 				})
-				ui.Spacer()
+			}, Actions: func() {
 				cardFlat(locales.Text("查看完整日志")).OnClick(func() { a.openServiceLog(service) })
 				if service.Status == "running" {
 					label := locales.Text("停止")
@@ -225,7 +224,7 @@ func (a *desktop) servicesSection(d taskViewData, scope int, services []backend.
 					}
 					cardDanger(label).Disabled(d.stopBusy[service.ID]).OnClick(func() { a.stopService(service) })
 				}
-			})
+			}})
 
 			uikit.Reveal(detailsOpen, func() {
 
@@ -248,7 +247,7 @@ func (a *desktop) servicesSection(d taskViewData, scope int, services []backend.
 
 			if service.Description != "" {
 
-				uikit.Tooltip(ui.Text(service.Description).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.SingleLine(true)), service.Description)
+				uikit.EllipsisText(service.Description, uikit.EllipsisOptions{Size: fsSmall, Ink: []style.Color{a.secondaryInk()}})
 			}
 			if scope == 1 && service.Workspace != "" {
 				fieldNote(locales.Text("工作区 · ")+service.Workspace, a.secondaryInk())
@@ -385,31 +384,29 @@ func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.Sc
 
 	for _, task := range tasks {
 		task := task
-		rowCard("task-"+task.ID, func() {
-			ui.Row().Style(style.Gap(gapField), style.Align(style.Center), style.Wrap(true)).Children(func() {
-				ui.Text(task.Name).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
-				status := task.LastStatus
-				if task.Running {
-					status = "running"
-				}
-				statusBadge(taskStatusLabel(status), status)
-				if task.Command != "" {
-					neutralChip(locales.Text("命令"))
-				} else {
-					neutralChip("Agent")
-				}
-				fieldNote(task.ID, a.secondaryInk())
-				ui.Spacer()
-				if task.LastSummary != "" || task.LastError != "" {
-					cardFlat(locales.Text("查看运行结果")).OnClick(func() { a.openTaskLog(task) })
-				}
-				busy := d.deleteBusy[task.ID]
-				label := locales.Text("删除任务")
-				if busy {
-					label = locales.Text("删除中…")
-				}
-				cardDanger(label).Disabled(busy).OnClick(func() { a.deleteTask(task) })
-			})
+		uikit.ListItemCard("task-"+task.ID, uikit.ListHeaderOptions{Title: task.Name, Metadata: func() {
+			status := task.LastStatus
+			if task.Running {
+				status = "running"
+			}
+			statusBadge(taskStatusLabel(status), status)
+			if task.Command != "" {
+				neutralChip(locales.Text("命令"))
+			} else {
+				neutralChip("Agent")
+			}
+			fieldNote(task.ID, a.secondaryInk())
+		}, Actions: func() {
+			if task.LastSummary != "" || task.LastError != "" {
+				cardFlat(locales.Text("查看运行结果")).OnClick(func() { a.openTaskLog(task) })
+			}
+			busy := d.deleteBusy[task.ID]
+			label := locales.Text("删除任务")
+			if busy {
+				label = locales.Text("删除中…")
+			}
+			cardDanger(label).Disabled(busy).OnClick(func() { a.deleteTask(task) })
+		}}, func() {
 			schedule := scheduleText(task.Schedule)
 			next := locales.Text("不再触发")
 			if task.NextRunAt > 0 {
@@ -562,7 +559,7 @@ func (a *desktop) taskLogContent(serviceID string) {
 	}
 	var scroll ui.Element
 	ui.Row().Style(style.Align(style.Center)).Children(func() {
-		ui.Text(func() string { return log.get().title }).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
+		uikit.TitleText(func() string { return log.get().title }, uikit.TitleDialog)
 		ui.Spacer()
 		if serviceID != "" {
 			flat(locales.Text("回到最新")).OnClick(func() {
@@ -649,7 +646,7 @@ func (a *desktop) taskPopupContent(d taskViewData, sel taskSelection) {
 		title = locales.Text("定时任务")
 	}
 	ui.Row().Style(style.Align(style.Center)).Children(func() {
-		ui.Text(title).Style(style.FontSize(fsDialogTitle), style.FontWeight(style.Bold))
+		uikit.TitleText(title, uikit.TitleDialog)
 		ui.Spacer()
 		iconAction("task-popup-close", locales.Text("关闭"), "close", 24, func() { a.taskPopup.Set(false) })
 	})

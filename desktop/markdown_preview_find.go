@@ -10,7 +10,6 @@ import (
 
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -249,30 +248,15 @@ func (a *desktop) markdownFindBar(st *markdownPreviewFind, file *workspaceFile, 
 			}
 			return fmt.Sprintf("%d/%d", min(st.current.Get()+1, n), n)
 		}
-		ui.Row().Key("markdown-find-bar").Style(s.Align(s.Center), s.Gap(4), s.Padding(3, 8), s.Width(s.Fill), s.NoShrink(true)).Children(func() {
-			label := locales.Text("搜索")
-			input := uikit.InputSignal(st.query).Placeholder(label)
-			input.Key("markdown-find-query").Label(label).Style(s.MinWidth(0), s.Grow(1), s.Height(26)).
-				FocusBind(a.focusValue(), markdownFindFocus(scope, group, file))
-			input.OnChange(func() { step(0) }).OnTextKey(func(key ui.TextKey) bool {
-				switch key.Key {
-				case ui.KeyEscape:
-					closeFind()
-				case ui.KeyEnter:
-					if key.Mods&ui.Shift != 0 {
-						step(-1)
-					} else {
-						step(1)
-					}
-				default:
-					return false
-				}
-				return true
-			})
-			ui.Text(count).Style(s.FontSize(fsTiny), s.NoShrink(true))
-			flat("↑").Label(locales.Text("上一个")).KeepFocus().OnClick(func() { step(-1) })
-			flat("↓").Label(locales.Text("下一个")).KeepFocus().OnClick(func() { step(1) })
-			iconAction("markdown-find-close", locales.Text("关闭"), "close", 22, closeFind)
+		uikit.FindBar(uikit.FindBarOptions{
+			Key: "markdown-find-bar", QueryKey: "markdown-find-query",
+			Placeholder: locales.Text("搜索"), Query: st.query, Compact: true, Ink: a.secondaryInk(),
+			ConfigureInput: func(input *ui.TextInputElement) {
+				input.FocusBind(a.focusValue(), markdownFindFocus(scope, group, file))
+			},
+			Status: count, OnChange: func() { step(0) }, OnStep: step, OnClose: closeFind,
+			PrevLabel: locales.Text("上一个"), NextLabel: locales.Text("下一个"),
+			CloseKey: "markdown-find-close", CloseLabel: locales.Text("关闭"), CloseIcon: iconImage("close"),
 		})
 		ui.Dynamic(func() {
 			st.match(source, st.query.Get(), file.MD.Extensions)
@@ -280,11 +264,7 @@ func (a *desktop) markdownFindBar(st *markdownPreviewFind, file *workspaceFile, 
 			if match == "" {
 				return
 			}
-			ui.Spans([]ui.Span{
-				{Text: before},
-				{Text: match, Style: s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.Background))},
-				{Text: after},
-			}).Key("markdown-find-excerpt").Style(s.Width(s.Fill), s.Padding(2, 8, 5, 8), s.FontSize(fsTiny), s.TextColor(a.secondaryInk()))
+			uikit.FindExcerpt("markdown-find-excerpt", before, match, after, true, a.secondaryInk())
 		})
 	})
 }

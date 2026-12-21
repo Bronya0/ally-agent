@@ -19,7 +19,7 @@ func TestOnDemandRailSessionScale(t *testing.T) {
 	smallest := 0.0
 	for _, total := range []int{80, 2000} {
 		a := &desktop{prefs: defaultPrefs(), page: "chat", tabs: []*conversation{{ID: "s0", Workspace: "/work/alpha"}}}
-		a.prefs.RailExpanded, a.prefs.RailSessionsOpen = true, true
+		a.prefs.RailExpanded, a.prefs.RailWorkspaceOpen = true, true
 		for i := range total {
 			a.sessions = append(a.sessions, backend.SessionIndexEntry{
 				ID: fmt.Sprint("s", i), Title: fmt.Sprint("session ", i), Workspace: "/work/alpha", UpdatedAt: 1700000000, MessageCount: 3,
@@ -32,18 +32,29 @@ func TestOnDemandRailSessionScale(t *testing.T) {
 			c.DisableAnimations()
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 				ui.Box().Style(s.Height(heightHeader), s.NoShrink(true))
-				// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep a.prefs.RailWidth in a *ui.Signal and pass it
-				ui.Split(&a.prefs.RailWidth, func() { a.rail() }, func() { ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)) }).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+				ui.Split(ui.NewSignal(a.prefs.RailWidth), func() { a.rail() }, func() { ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)) }).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 			})
 		}, 1000, 850)
+		t.Cleanup(tt.Close)
 		tt.Frame()
-		allocs, perFrame := frameCost(tt)
-		t.Logf("sessions=%d  %.2fms/frame  %.0f allocs/frame", total, float64(perFrame.Microseconds())/1000, allocs)
+		idle, _ := frameCost(tt)
+		state := a.railSessionListState("/work/alpha")
+		if state.MaxY() <= 0 {
+			t.Fatal("session list is not scrollable")
+		}
+		allocs, perFrame := scrollCost(t, tt, state)
+		t.Logf("sessions=%d  %.2fms/jump  %.0f allocs/jump  %.0f idle allocs", total, float64(perFrame.Microseconds())/1000, allocs, idle)
 		if !tt.HasText("session 0") {
 			t.Fatal("the newest session was not built")
 		}
 		if tt.HasText("session 79") {
 			t.Fatal("a session below the fold was built")
+		}
+		state.ScrollTo(0, state.MaxY())
+		tt.Frame()
+		tt.Frame()
+		if !tt.HasText(fmt.Sprint("session ", total-1)) || tt.HasText("session 0") {
+			t.Fatal("scrolling did not reveal the last session and release the first")
 		}
 		if total == 80 {
 			smallest = allocs

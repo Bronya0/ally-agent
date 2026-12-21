@@ -14,19 +14,7 @@ import (
 )
 
 func toolWarning(text string, ink ...s.Color) {
-	c := ui.Current()
-	if strings.TrimSpace(text) == "" {
-		return
-	}
-	full := strings.TrimSpace(text)
-	line := strings.Join(strings.Fields(full), " ")
-	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(5, 10), s.Radius(radiusSmall), s.Background(s.RGBA(217, 164, 65, 0.06))).Children(func() {
-
-		uikit.Tooltip(ui.Text(line).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(fsSmall), s.TextColor(func() s.Color {
-			t := c.Theme()
-			return t.Warning.Mix(uikit.SecondaryInkOf(t, ink...), 0.5)
-		})), full)
-	})
+	uikit.CompactNotice(uikit.NoticeWarn, text, ink...)
 }
 
 type gitDiffLine struct {

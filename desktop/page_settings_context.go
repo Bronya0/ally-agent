@@ -144,12 +144,22 @@ func (a *desktop) settingsToolScope(scope builtinToolSettings) {
 }
 
 func (a *desktop) settingsToolInventory(child bool) []backend.ToolDefinitionSummary {
-	tools := a.toolInventory
-	if child && len(tools) > 0 && !slices.ContainsFunc(tools, func(t backend.ToolDefinitionSummary) bool {
-		return isBuiltinToolEntry(t) && toolshared.NormalizeName(t.Name) == "list_files"
-	}) {
+	// This view manages only built-ins. Do not duplicate large MCP inventories
+	// (especially when inserting the child-only directory inspection tool).
+	tools := make([]backend.ToolDefinitionSummary, 0, 40)
+	hasListFiles := false
+	for _, tool := range a.toolInventory {
+		if !isBuiltinToolEntry(tool) {
+			continue
+		}
+		tools = append(tools, tool)
+		if child && toolshared.NormalizeName(tool.Name) == "list_files" {
+			hasListFiles = true
+		}
+	}
+	if child && len(a.toolInventory) > 0 && !hasListFiles {
 		// Directory inspection is declared only for children, not in ListTools.
-		tools = append(slices.Clone(tools), backend.ToolDefinitionSummary{Name: "list_files", Source: "built-in"})
+		tools = append(tools, backend.ToolDefinitionSummary{Name: "list_files", Source: "built-in"})
 	}
 	return tools
 }
@@ -277,8 +287,7 @@ func (a *desktop) contextLoadingConfirmDialog() {
 	a.modalCard(&a.settings.ContextLoadingConfirmOpen, widthModalSmall, func() {
 		modalTitle(fmt.Sprintf(locales.Text("关闭「%s」？"), label), "")
 
-		ui.Text(locales.Text("关闭只对之后的新会话生效，已有对话保持原样；这些会话会缺少这类自动上下文，模型可能因此忽略项目约定、个人偏好或项目教训。它仍可主动读取对应文件，所以关闭不等于禁止访问。建议只关掉确定用不上的项。")).
-			Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.LineHeight(1.5)).Selectable()
+		uikit.SupportingText(locales.Text("关闭只对之后的新会话生效，已有对话保持原样；这些会话会缺少这类自动上下文，模型可能因此忽略项目约定、个人偏好或项目教训。它仍可主动读取对应文件，所以关闭不等于禁止访问。建议只关掉确定用不上的项。"), a.secondaryInk())
 		modalActions(func() {
 			flat(locales.Text("取消")).OnClick(closeDialog)
 			primary(locales.Text("仍然关闭")).OnClick(func() {
@@ -291,51 +300,16 @@ func (a *desktop) contextLoadingConfirmDialog() {
 	})
 }
 
-// builtinToolKey identifies one filtered, sorted grid: the search text plus a
-// fingerprint of the inventory it was derived from.
-type builtinToolKey struct {
-	query string
-	count int
-	sum   uint64
-}
-
-// builtinToolKeyFor fingerprints the inventory without allocating. The pointer
-// moves and every keystroke repaint the grid, so neither may re-lower and re-sort
-// the whole inventory.
-func builtinToolKeyFor(inventory []backend.ToolDefinitionSummary, query string) builtinToolKey {
-	key := builtinToolKey{query: query, count: len(inventory), sum: 14695981039346656037}
-	mix := func(s string) {
-		for i := 0; i < len(s); i++ {
-			key.sum = (key.sum ^ uint64(s[i])) * 1099511628211
-		}
-		key.sum = (key.sum ^ 0xff) * 1099511628211
-	}
-	for _, tool := range inventory {
-		mix(tool.Name)
-		if query != "" {
-			// Only the search reads the description, so without a query it cannot
-			// make the memo stale and stays out of the fingerprint.
-			mix(tool.Description)
-		}
-		mix(tool.Source)
-		mix(tool.Server)
-		if tool.AvailabilityReason != "" {
-			// The switch reads the reason when it is pressed, so a copy kept from before
-			// the model was configured must not outlive it and refuse the toggle.
-			mix(tool.AvailabilityReason)
-		}
-	}
-	return key
-}
-
-// builtinToolListsFor filters and sorts the inventory once per key.
-func builtinToolListsFor(inventory []backend.ToolDefinitionSummary, key builtinToolKey) []backend.ToolDefinitionSummary {
+// builtinToolListsFor filters and sorts the built-in inventory on a region
+// update. No fingerprint is needed: the region receives fresh data on each
+// inventory/search change.
+func builtinToolListsFor(inventory []backend.ToolDefinitionSummary, query string) []backend.ToolDefinitionSummary {
 	var tools []backend.ToolDefinitionSummary
 	for _, tool := range inventory {
 		if !isBuiltinToolEntry(tool) {
 			continue
 		}
-		if key.query != "" && !strings.Contains(strings.ToLower(builtinToolLabel(tool.Name)+" "+tool.Name+" "+tool.Description), key.query) {
+		if query != "" && !strings.Contains(strings.ToLower(builtinToolLabel(tool.Name)+" "+tool.Name+" "+tool.Description), query) {
 			continue
 		}
 		tools = append(tools, tool)
@@ -345,19 +319,16 @@ func builtinToolListsFor(inventory []backend.ToolDefinitionSummary, key builtinT
 }
 
 func (a *desktop) settingsToolsGrid(scope builtinToolSettings) {
-	// The column repeats the page's own gap and carries the grid's memo: the
-	// built-in list is filtered and sorted once per change, not once per repaint.
+	// The region is rebuilt on inventory or search changes, not per paint.
 	holder := ui.Column().Key(scope.prefix + "-tools-list").Style(style.Gap(gapInline))
 	query := strings.ToLower(strings.TrimSpace(*scope.query))
 	inventory := a.settingsToolInventory(scope.child)
-	tools := new(memoOf[builtinToolKey, []backend.ToolDefinitionSummary]).get(builtinToolKeyFor(inventory, query), func(key builtinToolKey) []backend.ToolDefinitionSummary {
-		return builtinToolListsFor(inventory, key)
-	})
+	tools := builtinToolListsFor(inventory, query)
 	holder.Children(func() {
 		render := func(tool backend.ToolDefinitionSummary) {
 			rowCard(scope.prefix+"-"+tool.Name, func() {
 				ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
-					uikit.Tooltip(ui.Text(builtinToolLabel(tool.Name)).Style(style.FontSize(fsSmall), style.FontWeight(style.Bold)), tool.Name)
+					uikit.Tooltip(uikit.TitleText(builtinToolLabel(tool.Name), uikit.TitleSection), tool.Name)
 					ui.Spacer()
 					enabled := a.toolSettingEnabled(tool, scope.child)
 					label, reason := tool.Name, ""
@@ -394,7 +365,7 @@ func (a *desktop) settingsToolsGrid(scope builtinToolSettings) {
 			})
 		}
 
-		ui.Box().Key(scope.prefix+"-rest").Style(style.Columns(style.Repeat(3, style.Fr(1))), style.Gap(gapField)).Children(func() {
+		uikit.CardGrid(scope.prefix+"-rest", 3, func() {
 			for _, tool := range tools {
 				render(tool)
 			}

@@ -52,9 +52,10 @@ func FadeReveal[V ui.BoolValue](open V, build func()) ui.Element {
 	})
 }
 
+// StillMotion takes a snapshot of the preferred motion setting. A Draw
+// callback should use Painter.ReduceMotion to respond to live changes.
 func StillMotion() bool {
-	c := ui.Current()
-	return c.Preferences().ReduceMotion
+	return ui.Untrack(func() bool { return ui.Current().Preferences().ReduceMotion })
 }
 
 func HoverFade[V s.NumberValue](e ui.Element, opacity V) ui.Element {

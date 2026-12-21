@@ -146,3 +146,20 @@ func TestOpenTrayMenuRefreshKeepsRowsAndActionsTogether(t *testing.T) {
 		t.Fatalf("clicked updated action, ran %q instead", chosen)
 	}
 }
+
+func TestTrayActionRejectsUnavailableRowsAndSubmenuHeaders(t *testing.T) {
+	action := func() {}
+	items := []TrayItem{
+		{Key: "disabled", Disabled: true, OnClick: action},
+		{Key: "submenu", OnClick: action, Children: []TrayItem{{Key: "enabled", OnClick: action}, {Key: "disabled-child", Disabled: true, OnClick: action}}},
+		{Key: "disabled-submenu", Disabled: true, Children: []TrayItem{{Key: "child", OnClick: action}}},
+	}
+	for _, n := range []int{0, 1, 2, 4, 5, -1, 6} {
+		if trayAction(items, n) != nil {
+			t.Fatalf("choice %d should not dispatch", n)
+		}
+	}
+	if trayAction(items, 3) == nil {
+		t.Fatal("enabled child lost action")
+	}
+}

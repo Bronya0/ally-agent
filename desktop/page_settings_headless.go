@@ -109,7 +109,7 @@ func (a *desktop) settingsHeadless() {
 // value rather than as another paragraph of explanation.
 func (a *desktop) headlessFact(key, title, value, note string) {
 	a.settingsRow(key, title, note, settingsControlWidth, func() ui.Element {
-		return ui.Text(value).Style(s.Font(monoFamily), s.FontSize(fsSmall)).Selectable()
+		return uikit.CodeText(value, uikit.CodeTextOptions{Font: monoFamily, Selectable: true})
 	})
 }
 
@@ -120,10 +120,9 @@ func (a *desktop) headlessCommand(key, label, command, note string) {
 	c := ui.Current()
 	ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapField), s.Padding(gapSection, 0, gapSection, 0)).Children(func() {
 
-		ui.Text(label).Style(s.FontSize(fsBody), s.FontWeight(s.Bold))
+		uikit.TitleText(label, uikit.TitleItem)
 		fieldNote(note, a.secondaryInk())
-		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(gapField), s.Padding(4, 8), s.Radius(radiusSmall), s.Background(s.Palette.SurfaceHover)).Children(func() {
-			ui.Text(command).Style(s.Font(monoFamily), s.FontSize(fsTiny), s.Grow(1), s.MinWidth(0)).Selectable()
+		uikit.CommandValue(command, monoFamily, func() {
 			mutedIconAction(key+"-copy", locales.Text("复制"), "copy", 15, func() {
 				c.WriteClipboard(command)
 				c.Toast(locales.Text("已复制"))

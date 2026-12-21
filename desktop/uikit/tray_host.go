@@ -366,12 +366,18 @@ func trayAction(items []TrayItem, choice int) func() {
 		return nil
 	}
 	if choice < len(items) {
-		return items[choice].OnClick
+		if item := items[choice]; !item.Disabled && len(item.Children) == 0 {
+			return item.OnClick
+		}
+		return nil
 	}
 	choice -= len(items)
 	for _, item := range items {
 		if choice < len(item.Children) {
-			return item.Children[choice].OnClick
+			if child := item.Children[choice]; !item.Disabled && !child.Disabled && len(child.Children) == 0 {
+				return child.OnClick
+			}
+			return nil
 		}
 		choice -= len(item.Children)
 	}

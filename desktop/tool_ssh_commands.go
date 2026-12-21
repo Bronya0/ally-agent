@@ -81,7 +81,7 @@ func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRow
 		if group.alias != "" {
 			label += " · " + group.alias
 		}
-		header := ui.ButtonBase().Key(key+"-header").Label(label).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(24), s.Gap(gapTight), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
+		header := uikit.ActivityHeader(key+"-header", label, true)
 		header.Children(func() {
 			toolStatusGutter(state)
 			ui.RichText(func() {
@@ -147,7 +147,7 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, last bool) {
 			branch = "└─"
 		}
 
-		ui.Text(branch).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(ink), s.AlignSelf(s.Start), s.Padding(2, 0), s.NoShrink(true))
+		uikit.BranchMarker(branch, monoFamily, ink).Style(s.AlignSelf(s.Start), s.Padding(2, 0))
 		ui.Column().Key(key+"-body").Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			button := ui.ButtonBase().Key(key+"-details").Label(locales.Text("命令结果 ")+toolCardKey(t, index, m)).
 				Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(1, 0), s.Gap(gapInline), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))

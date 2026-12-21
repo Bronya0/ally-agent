@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"errors"
+	"os"
 	"testing"
 
 	backend "ally-dev/internal/app"
@@ -219,5 +220,120 @@ func TestDeletingOnlyThePendingSessionRetiresItsOpen(t *testing.T) {
 	a.openSession("cold") // clicking a stale history row during deletion must do nothing
 	if a.current().ID != "blank" || len(a.tabs) != 1 || a.pendingSessionOpenID != "" {
 		t.Fatal("a stale or newly clicked load reopened the deleting session")
+	}
+}
+
+func TestClosingDraftOnlyTabPublishesRecoverableSession(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("ALLY_DATA_DIR", home)
+	workspace := t.TempDir()
+	draft := &conversation{ID: "unsent", Title: "new chat", Workspace: workspace, Draft: "unfinished work"}
+	next := &conversation{ID: "next", Workspace: workspace}
+	a := &desktop{core: backend.NewApp(), page: "chat", tabs: []*conversation{draft, next}, active: 1}
+	a.prefs.RecentWorkspaces = []string{workspace}
+	defer func() {
+		if a.prefsSaveTail != nil {
+			<-a.prefsSaveTail
+		}
+	}()
+	a.detachWorkspaceTab(0)
+	if a.persistTail != nil {
+		<-a.persistTail
+	}
+	if a.current() != next || len(a.tabs) != 1 || a.openSessions[draft.ID] != draft {
+		t.Fatal("fixture did not close the draft tab")
+	}
+	index, err := a.core.ListSessionIndex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	visible := false
+	for _, entry := range index {
+		if entry.ID == draft.ID && entry.HasSnapshot {
+			visible = true
+		}
+	}
+	if !visible {
+		t.Fatal("closed unsent draft has no history entry; it is inaccessible until quitting")
+	}
+	saved, err := a.core.LoadSession(draft.ID)
+	if err != nil || saved.Draft != draft.Draft || len(saved.Messages) != 0 {
+		t.Fatalf("recoverable draft=%q messages=%d err=%v", saved.Draft, len(saved.Messages), err)
+	}
+	previous := a.persistTail
+	a.rememberSession(draft)
+	a.rememberSession(&conversation{ID: "empty", Workspace: workspace})
+	if a.persistTail != previous {
+		t.Fatal("remembering an existing draft or empty tab queued another snapshot")
+	}
+	a.setSessionIndex(index)
+	a.openSession(draft.ID)
+	if a.current() != draft || a.current().Draft != saved.Draft {
+		t.Fatal("selecting the saved history did not restore the original draft")
+	}
+}
+
+func TestClosedTemporaryDraftReopensWithFreshWorkspace(t *testing.T) {
+	for _, removed := range []bool{true, false} {
+		name := "deletion_pending"
+		if removed {
+			name = "deleted"
+		}
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			for _, key := range []string{"HOME", "USERPROFILE", "ALLY_DATA_DIR", "TMPDIR", "TEMP", "TMP"} {
+				t.Setenv(key, home)
+			}
+			core := backend.NewApp()
+			root, err := core.CreateTempWorkspace()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = core.DeleteTempWorkspace(root) }()
+			draft := &conversation{ID: "temp-draft", Workspace: root, Draft: "unfinished"}
+			next := &conversation{ID: "next", Workspace: t.TempDir()}
+			a := &desktop{core: core, page: "chat", tabs: []*conversation{draft, next}, active: 1}
+			a.prefs.RecentWorkspaces = []string{next.Workspace}
+			defer func() {
+				if a.prefsSaveTail != nil {
+					<-a.prefsSaveTail
+				}
+			}()
+			if path := a.detachWorkspaceTab(0); path != root {
+				t.Fatalf("expected last temp root %q, got %q", root, path)
+			}
+			<-a.persistTail
+			if removed {
+				if err := core.DeleteTempWorkspace(root); err != nil {
+					t.Fatal(err)
+				}
+			}
+			draft.PendingAttachments = []backend.AttachmentInput{{Name: "keep.txt"}}
+			a.openSession(draft.ID)
+			if a.current() != next || a.pendingSessionOpenID != draft.ID {
+				t.Fatal("cached draft opened in the retired temporary root instead of requesting a replacement")
+			}
+			// Complete the same background creation the native window would post.
+			// Headless fixtures have no Window.Update dispatch.
+			newRoot, err := core.CreateTempWorkspace()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = core.DeleteTempWorkspace(newRoot) }()
+			a.finishRestoredSessionTempWorkspace(a.sessionNavigationSequence, backend.SessionSnapshot{}, draft, newRoot, nil)
+			if a.current() != draft || draft.Workspace != newRoot || draft.Draft != "unfinished" || len(draft.PendingAttachments) != 1 {
+				t.Fatal("restored draft was replaced or lost pending input")
+			}
+			if info, err := os.Stat(newRoot); err != nil || !info.IsDir() {
+				t.Fatal("reopened root is missing")
+			}
+			<-a.persistTail
+			saved, err := core.LoadSession(draft.ID)
+			if err != nil || saved.Workspace != newRoot || saved.Draft != draft.Draft {
+				t.Fatalf("restored workspace not persisted: %q %v", saved.Workspace, err)
+			}
+		})
 	}
 }

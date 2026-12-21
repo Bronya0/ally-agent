@@ -28,11 +28,8 @@ var chevronDown = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg
 var eyeIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.3 8s2.3-4 6.7-4 6.7 4 6.7 4-2.3 4-6.7 4S1.3 8 1.3 8Z" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`))
 var eyeOffIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.3 8s2.3-4 6.7-4 6.7 4 6.7 4-2.3 4-6.7 4S1.3 8 1.3 8Z M2 2l12 12" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`))
 
-func option(item ui.Element, text string, selected func() bool, ink ...s.Color) {
-	label := text
-	if label == "" {
-		label = kitText("自动")
-	}
+func option(item ui.Element, text string, selected func() bool, emptyLabel string) {
+	label := optionLabel(text, emptyLabel)
 	item.Label(label).Style(s.Height(34), s.Padding(5, 10), s.Radius(6), s.Gap(GapField), s.Align(s.Center),
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.SurfaceHover)),
@@ -43,6 +40,18 @@ func option(item ui.Element, text string, selected func() bool, ink ...s.Color) 
 			s.When(selected, s.FontWeight(600))).Unselectable()
 		ui.Text("✓").Style(s.FontSize(FontTiny), s.TextColor(s.Palette.Accent), s.Opacity(0), s.When(selected, s.Opacity(1))).AccessHidden(true).Unselectable()
 	})
+}
+
+// optionLabel preserves the default auto label and lets a caller supply a
+// domain-appropriate empty choice instead of interpreting its value.
+func optionLabel(text, emptyLabel string) string {
+	if text != "" {
+		return text
+	}
+	if emptyLabel != "" {
+		return emptyLabel
+	}
+	return kitText("自动")
 }
 
 // Option keeps the persisted value separate from its visible label.
@@ -65,8 +74,21 @@ func SelectField(value *string, options []Option, ink ...s.Color) ui.Element {
 
 func SelectFieldStatus(value *string, options []Option, status FieldStatus, ink ...s.Color) ui.Element {
 	selected, commit := Bind(value)
+	return SelectSignal(selected, options, SelectConfig{Status: status, Ink: ink}).OnChange(commit)
+}
+
+// SelectConfig configures the shared field without duplicating popup/input chrome.
+// EmptyLabel defaults to the localized Auto label for legacy callers.
+type SelectConfig struct {
+	Status     FieldStatus
+	EmptyLabel string
+	Ink        []s.Color
+}
+
+// SelectSignal follows an owner-provided value, including external changes.
+func SelectSignal(selected *ui.Signal[string], options []Option, config SelectConfig) ui.Element {
 	sel := ui.SelectBase(selected)
-	b := singleLineFieldChrome(sel.Trigger, status).OnChange(commit).Style(s.Padding(4, 10),
+	b := singleLineFieldChrome(sel.Trigger, config.Status).Style(s.Padding(4, 10),
 		s.Gap(GapField), s.Align(s.Center), s.Cursor(s.CursorPointer))
 	b.Children(func() {
 		ui.Text(func() string {
@@ -77,17 +99,14 @@ func SelectFieldStatus(value *string, options []Option, status FieldStatus, ink 
 					break
 				}
 			}
-			if v == "" {
-				return kitText("自动")
-			}
-			return v
+			return optionLabel(v, config.EmptyLabel)
 		}).Style(s.FontSize(FontBody), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-		ui.Icon(chevronDown).Style(s.Width(13), s.Height(13), s.NoShrink(true), s.TextColor(SecondaryInk(ink)))
+		ui.Icon(chevronDown).Style(s.Width(13), s.Height(13), s.NoShrink(true), s.TextColor(SecondaryInk(config.Ink)))
 	})
 	sel.Popup(func(panel ui.Element) {
 		Popup(panel)
 		for _, o := range options {
-			option(sel.Item(o.Value).Key(o.Value).Disabled(o.Disabled), o.Label, func() bool { return selected.Get() == o.Value }, ink...)
+			option(sel.Item(o.Value).Key(o.Value).Disabled(o.Disabled), o.Label, func() bool { return selected.Get() == o.Value }, config.EmptyLabel)
 		}
 	})
 	return b
@@ -149,15 +168,29 @@ func ComboboxFieldOptions(value string, options func() []string, label, placehol
 }
 
 func comboboxField(value string, choices func() []string, label, placeholder string, status FieldStatus, changed func(string), ink ...s.Color) ui.Element {
-	text := ui.NewSignal(value)
-	root := singleLineFieldChrome(ui.Row(), status).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(0))
+	return ComboboxSignal(ui.NewSignal(value), choices, ComboboxConfig{
+		Label: label, Placeholder: placeholder, Status: status, OnChange: changed, Ink: ink,
+	})
+}
+
+// ComboboxConfig describes an editable choice field; its value and choices
+// can both be changed by the owner without replacing the mounted control.
+type ComboboxConfig struct {
+	Label, Placeholder, EmptyLabel string
+	Status                         FieldStatus
+	OnChange                       func(string)
+	Ink                            []s.Color
+}
+
+func ComboboxSignal(text *ui.Signal[string], choices func() []string, config ComboboxConfig) ui.Element {
+	root := singleLineFieldChrome(ui.Row(), config.Status).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(0))
 	root.Children(func() {
 		cb := ui.ComboboxBase(text)
-		cb.Input.Placeholder(placeholder).OnChange(func() {
-			if changed != nil {
-				changed(text.Peek())
+		cb.Input.Placeholder(config.Placeholder).OnChange(func() {
+			if config.OnChange != nil {
+				config.OnChange(text.Peek())
 			}
-		}).Label(label).Style(s.Height(s.Fill), s.Grow(1), s.MinWidth(0), s.Padding(5, 10), s.FontSize(FontBody),
+		}).Label(config.Label).Style(s.Height(s.Fill), s.Grow(1), s.MinWidth(0), s.Padding(5, 10), s.FontSize(FontBody),
 			s.BorderWidth(0), s.Background(s.Transparent), s.Radius(0), s.TextColor(s.Palette.Text))
 		toggle := Tooltip(ui.ButtonBase().Key("options").KeepFocus().Label(kitText("展开选项")).Style(
 			s.Width(32), s.Height(ControlHeight), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)), kitText("选择或输入"))
@@ -165,13 +198,19 @@ func comboboxField(value string, choices func() []string, label, placeholder str
 			cb.Input.Focus()
 			cb.SetOpen(!ui.Untrack(cb.Open))
 		}).Children(func() {
-			ui.Icon(chevronDown).Style(s.Width(13), s.Height(13), s.TextColor(SecondaryInk(ink)))
+			ui.Icon(chevronDown).Style(s.Width(13), s.Height(13), s.TextColor(SecondaryInk(config.Ink)))
 		})
 		cb.Popup(func(panel ui.Element) {
 			Popup(panel)
+			// Only the old and new choice need to reapply selected ink. Typing
+			// a query should not repaint every retained option in a long list.
+			chosen := ui.NewSelector(text)
 			ui.For(func() []string {
 				query := strings.ToLower(cb.Filter())
-				options := choices()
+				var options []string
+				if choices != nil {
+					options = choices()
+				}
 				if query == "" {
 					return options
 				}
@@ -183,10 +222,10 @@ func comboboxField(value string, choices func() []string, label, placeholder str
 				}
 				return matches
 			}, func(v string) string { return v }, func(v string) {
-				option(cb.Item(v), v, func() bool { return text.Get() == v }, ink...)
+				option(cb.Item(v), v, func() bool { return chosen.Is(v) }, config.EmptyLabel)
 			})
 			cb.Empty(func() {
-				ui.Text(kitText("无匹配选项")).Style(s.Padding(8, 10), s.FontSize(FontSmall), s.TextColor(SecondaryInk(ink))).Unselectable()
+				ui.Text(kitText("无匹配选项")).Style(s.Padding(8, 10), s.FontSize(FontSmall), s.TextColor(SecondaryInk(config.Ink))).Unselectable()
 			})
 		})
 	})
@@ -368,7 +407,12 @@ func passwordInputInk(key, label string, value *string, status FieldStatus, tone
 	root := singleLineFieldChrome(ui.Row().Key(key), status).Style(s.Align(s.Center), s.Gap(0))
 	root.Children(func() {
 		text, commit := Bind(value)
-		input := ui.TextInputBase(text).Password(func() bool { return !visible.Get() }).OnChange(commit)
+		input := ui.TextInputBase(text).Password(func() bool { return !visible.Get() }).OnChange(func() {
+			commit()
+			// The composite's public element must report the inner input's
+			// edits just like other UIKit controls.
+			root.SetChanged()
+		})
 		if len(placeholder) > 0 {
 			input.Placeholder(placeholder[0])
 		}

@@ -53,32 +53,30 @@ func (a *desktop) imageModelsSection() {
 	} else {
 		for _, m := range models {
 			m := m
-			rowCard("image-model-"+imageIdentityKey(m.ProviderName, m.Model), func() {
-				ui.Row().Style(style.Gap(gapInline), style.Align(style.Center), style.Wrap(true)).Children(func() {
-					ui.Text(m.Model).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
-					neutralChip(imageProtocolLabel(m.Protocol))
-					if imageLabel(s.config.GenerateModel) == modelLabel(m.ProviderName, m.Model) {
-						accentChip(locales.Text("默认生图模型"))
-					}
-					if imageLabel(s.config.EditModel) == modelLabel(m.ProviderName, m.Model) {
-						accentChip(locales.Text("默认编辑模型"))
-					}
-					ui.Spacer()
-					cardFlat(locales.Text("编辑")).Disabled(s.busy).OnClick(func() {
-						for i, item := range s.config.Models {
-							if imageIdentityKey(item.ProviderName, item.Model) == imageIdentityKey(m.ProviderName, m.Model) {
-								s.openForm(i)
-								break
-							}
+			uikit.ListItemCard("image-model-"+imageIdentityKey(m.ProviderName, m.Model), uikit.ListHeaderOptions{Title: m.Model, Compact: true, Metadata: func() {
+				neutralChip(imageProtocolLabel(m.Protocol))
+				if imageLabel(s.config.GenerateModel) == modelLabel(m.ProviderName, m.Model) {
+					accentChip(locales.Text("默认生图模型"))
+				}
+				if imageLabel(s.config.EditModel) == modelLabel(m.ProviderName, m.Model) {
+					accentChip(locales.Text("默认编辑模型"))
+				}
+			}, Actions: func() {
+				cardFlat(locales.Text("编辑")).Disabled(s.busy).OnClick(func() {
+					for i, item := range s.config.Models {
+						if imageIdentityKey(item.ProviderName, item.Model) == imageIdentityKey(m.ProviderName, m.Model) {
+							s.openForm(i)
+							break
 						}
-					})
-					cardFlat(locales.Text("测试")).Disabled(s.busy).OnClick(func() {
-						s.openTest(*imageIdentity(m))
-					})
-					cardDanger(locales.Text("删除")).Disabled(s.busy).OnClick(func() {
-						a.deleteImageModel(m)
-					})
+					}
 				})
+				cardFlat(locales.Text("测试")).Disabled(s.busy).OnClick(func() {
+					s.openTest(*imageIdentity(m))
+				})
+				cardDanger(locales.Text("删除")).Disabled(s.busy).OnClick(func() {
+					a.deleteImageModel(m)
+				})
+			}}, func() {
 				fieldNote(m.ProviderName+"  ·  "+m.BaseURL, a.secondaryInk())
 			})
 		}
@@ -137,8 +135,7 @@ func (a *desktop) imageModelDialog() {
 
 func (a *desktop) imageModelFields(s *imageModelsState) {
 	fieldRowRequired("image-provider", locales.Text("供应商名称"), &s.draft.ProviderName)
-	ui.Column().Style(style.Gap(gapTight)).Children(func() {
-		fieldLabelRequired("Model")
+	uikit.RequiredFieldGroup("Model", func() {
 		uikit.Input(&s.draft.Model).Placeholder("gpt-image-2 / grok-imagine-image / image-01").Key("image-model-id").Label("Model").Style(style.Width(style.Fill)).OnChange(func() {
 			if inferred := inferImageProtocolView(s.draft.Model); s.draft.Protocol == "" && inferred != "" {
 				s.draft.Protocol = inferred
@@ -147,8 +144,7 @@ func (a *desktop) imageModelFields(s *imageModelsState) {
 		})
 	})
 	a.viewRegion("image-protocol-choice", func() {
-		ui.Column().Style(style.Gap(gapTight)).Children(func() {
-			fieldLabelRequired(locales.Text("生图协议"))
+		uikit.RequiredFieldGroup(locales.Text("生图协议"), func() {
 			protocols := make([]uikit.Option, len(imageProtocolViews))
 			for i, item := range imageProtocolViews {
 				protocols[i] = item.option

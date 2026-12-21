@@ -146,18 +146,13 @@ func (a *desktop) askQuestion(t *conversation, ask *askForm, q *askQuestionDraft
 	ui.Column().Key(q.ID).Style(style.Gap(gapInline), style.Width(style.Fill)).Children(func() {
 		ui.Text(q.Question).Style(style.FontSize(fsBody), style.FontWeight(style.Bold))
 		for i, opt := range q.Options {
-			checked := q.checked[i]
-			card := ui.Column().Key(opt.ID).Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(gapTight), style.Radius(radiusSmall), style.BorderWidth(1), style.BorderColor(surfaceBorder()), style.Cursor(style.CursorPointer), style.Hover(style.Background(style.Palette.SurfaceHover)))
-			card.OnClick(func() { checked.Update(func(on bool) bool { return !on }) }).Children(func() {
-				ui.Row().Style(style.Align(style.Center), style.Gap(gapInline)).Children(func() {
-					ui.Checkbox(checked, opt.Label).Style(style.FontSize(fsBody))
-					if opt.Recommended {
-						accentChip(locales.Text("推荐"))
-					}
-				})
-				if opt.Description != "" {
-					ui.Text(opt.Description).Style(style.PaddingStart(22), style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
-				}
+			var badge func()
+			if opt.Recommended {
+				badge = func() { accentChip(locales.Text("推荐")) }
+			}
+			uikit.ChoiceCard(uikit.ChoiceCardOptions{
+				Key: opt.ID, Label: opt.Label, Description: opt.Description, Checked: q.checked[i],
+				Ink: a.secondaryInk(), Badge: badge,
 			})
 		}
 		hint := locales.Text("自定义回复")
@@ -176,16 +171,14 @@ func (a *desktop) askQuestion(t *conversation, ask *askForm, q *askQuestionDraft
 		})
 		ui.Row().Style(style.Gap(gapInline), style.Wrap(true)).Children(func() {
 			ui.For(q.images, func(item askImage) string { return item.input.ID }, func(item askImage) {
-				ui.Row().Style(style.Align(style.Center), style.Gap(gapInline)).Children(func() {
-					if item.bitmap != nil {
-						ui.Image(item.bitmap).Fit(ui.Contain).Style(style.Width(36), style.Height(32), style.NoShrink(true))
-					}
-					ui.Text(item.input.Name).Style(style.FontSize(fsSmall))
-					dangerIconAction("ask-remove-"+item.input.ID, locales.Text("移除图片"), "close", 20, func() {
+				uikit.AttachmentChip(uikit.AttachmentChipOptions{
+					Plain: true, Name: item.input.Name, Bitmap: item.bitmap,
+					RemoveKey: "ask-remove-" + item.input.ID, RemoveLabel: locales.Text("移除图片"), RemoveIcon: iconImage("close"),
+					OnRemove: func() {
 						q.images.Update(func(images []askImage) []askImage {
 							return slices.DeleteFunc(slices.Clone(images), func(img askImage) bool { return img.input.ID == item.input.ID })
 						})
-					})
+					},
 				})
 			})
 		})

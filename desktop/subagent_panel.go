@@ -19,8 +19,10 @@ type agentPanel struct {
 	open     viewValue[bool]
 	selected viewValue[string]
 	items    viewData[[]*agentPanelItem]
-	active   int
-	scroll   *ui.ScrollState
+	// Counts depend on item identity and status, not per-agent progress.
+	statusRevision viewValue[uint64]
+	active         int
+	scroll         *ui.ScrollState
 }
 
 type agentPanelItem struct {
@@ -52,8 +54,13 @@ func (p *agentPanel) publish(row map[string]any) {
 	active := agentActive(str(copy, "status"))
 	created := int64(num(copy, "startTime"))
 	if item := p.item(id); item != nil {
-		wasActive := agentActive(str(item.data.peek(), "status"))
+		previous := item.data.peek()
+		wasActive := agentActive(str(previous, "status"))
+		statusChanged := agentCountBucket(previous) != agentCountBucket(copy)
 		item.data.set(copy)
+		if statusChanged {
+			p.statusRevision.Set(p.statusRevision.Peek() + 1)
+		}
 		if item.created == 0 && created > 0 {
 			item.created = created
 			p.items.set(newestAgentItems(slices.Clone(p.items.peek())))
@@ -208,7 +215,7 @@ func agentStatusDot(status string) {
 	if status == "cancelled" {
 		status = "idle"
 	}
-	ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(pillDotColor(pillToneOf(status))))
+	uikit.StatusDot(pillDotColor(pillToneOf(status)), 6)
 }
 
 func agentError(m map[string]any) string {
@@ -236,21 +243,26 @@ const (
 	agentCountSize
 )
 
+func agentCountBucket(row map[string]any) agentCount {
+	status, _ := agentStatus(row)
+	switch status {
+	case "running", "pending":
+		return agentCountActive
+	case "waiting":
+		return agentCountWaiting
+	case "success", "partial":
+		return agentCountFinished
+	case "cancelled":
+		return agentCountCancelled
+	default:
+		return agentCountFailed
+	}
+}
+
 func (p *agentPanel) counts() (counts [agentCountSize]int) {
+	p.statusRevision.Get()
 	for _, item := range p.items.get() {
-		status, _ := agentStatus(item.data.get())
-		switch status {
-		case "running", "pending":
-			counts[agentCountActive]++
-		case "waiting":
-			counts[agentCountWaiting]++
-		case "success", "partial":
-			counts[agentCountFinished]++
-		case "cancelled":
-			counts[agentCountCancelled]++
-		default:
-			counts[agentCountFailed]++
-		}
+		counts[agentCountBucket(item.data.peek())]++
 	}
 	return counts
 }
@@ -258,7 +270,7 @@ func (p *agentPanel) counts() (counts [agentCountSize]int) {
 func agentCountLabel(counts func() [agentCountSize]int, bucket agentCount, tone pillTone, label string) {
 	ui.Show(func() bool { return counts()[bucket] > 0 }, func() {
 		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(pillDotColor(tone)))
+			uikit.StatusDot(pillDotColor(tone), 6)
 			ink := pillColor(tone)
 			if tone == pillNeutral {
 				ink = s.Palette.Text
@@ -276,45 +288,35 @@ func agentListHeightCap(windowHeight float32) float32 {
 
 func (a *desktop) subagentPanel(t *conversation) {
 	p := &t.uiState().agents
-	empty := func() bool { return len(p.items.get()) == 0 }
 	size := ui.Current().Size()
-	ink := a.secondaryInk()
 	counts := ui.NewMemo(p.counts)
-	ui.Column().Key(t.ID+"-agents").Style(
-		chatStatusPanelLayout(), s.Collapse(empty), s.Overflow(s.ClipY),
-		s.Radius(radiusCard), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-	).AccessHidden(empty).Children(func() {
-		ui.CollapsibleBase(p.open.signal()).Trigger.Label(locales.Text("子代理")).Style(
-			s.Height(30), s.Width(s.Fill), s.Padding(0, 10), s.Cursor(s.CursorPointer),
-		).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(gapField), s.Align(s.Center)).Children(func() {
-				iconGlyph("chat", 14).Style(s.NoShrink(true), s.TextColor(ink))
-				ui.Text(locales.Text("子代理")).Style(s.FontSize(fsSmall), s.FontWeight(s.Bold), s.TextColor(ink))
-				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.ClipX), s.Gap(9), s.Align(s.Center)).Children(func() {
-					agentCountLabel(counts.Get, agentCountActive, pillAccent, "Running")
-					agentCountLabel(counts.Get, agentCountFailed, pillDanger, "Fail")
-					agentCountLabel(counts.Get, agentCountFinished, pillOK, "Finish")
-					agentCountLabel(counts.Get, agentCountWaiting, pillWarn, "Waiting")
-					agentCountLabel(counts.Get, agentCountCancelled, pillNeutral, "Cancel")
-				})
-				chatStatusPanelChevron(p.open.Get)
+	uikit.CollapsibleCard(uikit.CollapsibleCardOptions{
+		Key: t.ID + "-agents", Title: locales.Text("子代理"), Open: p.open.signal(),
+		Hidden: func() bool { return len(p.items.get()) == 0 },
+		Icon:   iconImage("chat"), Chevron: iconImage("chevrondown"), Ink: a.secondaryInk(),
+		HeaderExtras: func() {
+			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.ClipX), s.Gap(9), s.Align(s.Center)).Children(func() {
+				agentCountLabel(counts.Get, agentCountActive, pillAccent, "Running")
+				agentCountLabel(counts.Get, agentCountFailed, pillDanger, "Fail")
+				agentCountLabel(counts.Get, agentCountFinished, pillOK, "Finish")
+				agentCountLabel(counts.Get, agentCountWaiting, pillWarn, "Waiting")
+				agentCountLabel(counts.Get, agentCountCancelled, pillNeutral, "Cancel")
 			})
+		},
+	}, func() {
+		// Keep the rows mounted for collapse without ticking a closed or idle panel.
+		now := secondClockWhile(func() bool {
+			v := counts.Get()
+			return p.open.Get() && (v[agentCountActive]+v[agentCountWaiting] > 0)
 		})
-		chatStatusPanelBody(p.open.Get, func() {
-			// Keep the rows mounted for collapse without ticking a closed or idle panel.
-			now := secondClockWhile(func() bool {
-				v := counts.Get()
-				return p.open.Get() && (v[agentCountActive]+v[agentCountWaiting] > 0)
-			})
-			if p.scroll == nil {
-				p.scroll = ui.NewScrollState()
-			}
-			ui.ScrollView().Key("agent-feed").TrackScroll(p.scroll).Style(
-				s.MaxHeight(func() float32 { return agentListHeightCap(size.Get().Height) }), s.NoShrink(true), s.Width(s.Fill), s.Padding(0, 6, 4),
-			).Children(func() {
-				ui.For(p.items.get, func(item *agentPanelItem) string { return item.id }, func(item *agentPanelItem) {
-					a.agentPanelRow(t, item, now)
-				})
+		if p.scroll == nil {
+			p.scroll = ui.NewScrollState()
+		}
+		ui.ScrollView().Key("agent-feed").TrackScroll(p.scroll).Style(
+			s.MaxHeight(func() float32 { return agentListHeightCap(size.Get().Height) }), s.NoShrink(true), s.Width(s.Fill), s.Padding(0, 6, 4),
+		).Children(func() {
+			ui.For(p.items.get, func(item *agentPanelItem) string { return item.id }, func(item *agentPanelItem) {
+				a.agentPanelRow(t, item, now)
 			})
 		})
 	})
