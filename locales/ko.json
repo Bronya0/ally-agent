@@ -1920,5 +1920,6 @@
   "ui_editor_split_left": "왼쪽으로 분할",
   "ui_editor_split_right": "오른쪽으로 분할",
   "ui_editor_split_up": "위쪽으로 분할",
-  "ui_editor_split_down": "아래쪽으로 분할"
+  "ui_editor_split_down": "아래쪽으로 분할",
+  "ui_064978e97ba": "드래그하여 Key %d 순서 변경"
 }

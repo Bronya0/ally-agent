@@ -76,6 +76,8 @@ Ally Agent 是一款轻量的原生桌面 AI 编程助手，使用 Go 与 [MyGo]
 3. 打开「模型」页，添加模型服务，填写模型名称、API 地址和 API Key，或选择 ChatGPT 登录。
 4. 在聊天输入框下方选择模型，发送你的任务。需要远程开发时，先添加 SSH 节点，再在当前工作区勾选授权。
 
+**系统要求：** 当前 macOS 版需要 macOS 13 Ventura 或更新版本（Intel 和 Apple Silicon 均适用）。macOS 12 Monterey 不受支持。
+
 Windows 发行包为 ZIP，解压后运行 `Ally.exe`。macOS 发行包为 DMG，将 `Ally.app` 拖入「应用程序」后打开。应用使用免费的 ad-hoc 签名且未做公证；如果首次打开时被系统拦截，确认下载来源可信后，在「系统设置 → 隐私与安全性」中选择「仍要打开」。Linux 提供 x64 和 ARM64 压缩包，当前需要手动下载和替换版本。
 
 Ally Agent 沿用原有的 `~/.ally_agent` 配置和会话数据。新版每个会话只保存一份精简记录，旧格式仍可读取，打开时不改写旧文件。

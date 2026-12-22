@@ -1,4 +1,4 @@
-"""运行：python -m unittest discover -s ally-md2other -p 'test_*.py' -v"""
+"""运行：python -m unittest discover -s internal/builtin_skills/tests -p 'test_*.py' -v"""
 
 import io
 import os
@@ -16,6 +16,7 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
 from docx.oxml.ns import qn
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "ally-md2other"))
 import md2docx as md
 
 
@@ -107,10 +108,55 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(styles['c'], 'List Bullet 3')
         self.assertEqual(styles['d'], 'List Bullet 3')
         # 内置样式只到第三层，更深的层级必须自己给缩进，否则会挤在同一位置。
-        self.assertIsNone(doc.paragraphs[1].paragraph_format.left_indent)
+        self.assertGreater(doc.paragraphs[1].paragraph_format.left_indent,
+                           doc.paragraphs[0].paragraph_format.left_indent)
         self.assertIsNotNone(doc.paragraphs[2].paragraph_format.left_indent)
         self.assertGreater(doc.paragraphs[3].paragraph_format.left_indent,
                            doc.paragraphs[2].paragraph_format.left_indent)
+
+    def test_loose_list_keeps_parent_numbering_and_child_levels(self):
+        source = ('4. first\n\n   1. child\n\n   1. child two\n'
+                  '\n1. second\n\n1. third\n\noutside')
+        blocks, notes = md.parse_md(source)
+        self.assertEqual(blocks[0], ('ordered_list', [
+            (0, 4, 'first'), (1, 1, 'child'), (1, 2, 'child two'),
+            (0, 5, 'second'), (0, 6, 'third')]))
+        self.assertEqual(blocks[1], ('text', 'outside'))
+        doc = roundtrip(md.build_docx(blocks, notes))
+        self.assertEqual([p.text for p in doc.paragraphs],
+                         ['4. first', '1. child', '2. child two',
+                          '5. second', '6. third', 'outside'])
+        blocks, _ = md.parse_md('- parent\n\n  - child\n\n- sibling')
+        self.assertEqual([item[0] for item in blocks[0][1]], [0, 1, 0])
+
+    def test_list_contained_fence_preserves_code_and_blocks(self):
+        fence = chr(96) * 3
+        for blank in ('', '\n'):
+            source = ('1. install  \n   continued\n' + blank
+                      + f'    {fence}bash\n    echo ok\n      - preserve\n'
+                      + f'\n    {fence}\n\n   details\n\n1. verify')
+            blocks, notes = md.parse_md(source)
+            self.assertEqual(blocks, [
+                ('ordered_list', [(0, 1, 'install<br>continued')]),
+                ('list_content', 0, [('code', 'echo ok\n  - preserve\n', 'bash'),
+                                     ('text', 'details')]),
+                ('ordered_list', [(0, 2, 'verify')]),
+            ])
+            doc = roundtrip(md.build_docx(blocks, notes))
+            self.assertEqual(doc.tables[0].cell(0, 0).paragraphs[1].text,
+                             'echo ok\n  - preserve\n')
+            self.assertIsNotNone(doc.tables[0]._tbl.tblPr.find(qn('w:tblInd')))
+            details = next(p for p in doc.paragraphs if p.text == 'details')
+            self.assertGreater(details.paragraph_format.left_indent, 0)
+            self.assertEqual(doc.paragraphs[-1].text, '2. verify')
+            self.assertEqual(doc.paragraphs[0].text, '1. install\ncontinued')
+
+    def test_parent_continuation_after_nested_list_keeps_indent(self):
+        blocks, notes = md.parse_md('- parent\n  - child\n\n  parent details\n\n- next')
+        doc = md.build_docx(blocks, notes)
+        self.assertEqual([p.text for p in doc.paragraphs],
+                         ['parent', 'child', 'parent details', 'next'])
+        self.assertEqual(doc.paragraphs[2].paragraph_format.left_indent, md.Cm(1.27))
 
     def test_blockquote_keeps_inner_lists_and_nesting(self):
         blocks, _ = md.parse_md('> 引用正文\n>\n> - 甲\n> - 乙\n> 1. 丙\n>\n> > 内层引用')
@@ -242,6 +288,23 @@ class DocumentTests(unittest.TestCase):
         self.assertTrue(run.font.strike)
         self.assertIsNone(next(r for r in p.runs if r.text == '**code**').bold)
 
+    def test_nested_bold_and_italic_delimiters(self):
+        cases = [
+            ('**重点 *特别说明***', '重点 特别说明', '特别说明'),
+            ('*outer **inner***', 'outer inner', 'inner'),
+            ('*outer **inner** after*', 'outer inner after', 'inner'),
+            ('__outer _inner___', 'outer inner', 'inner'),
+            ('_outer __inner__ after_', 'outer inner after', 'inner'),
+        ]
+        for source, expected, inner in cases:
+            with self.subTest(source=source):
+                p = Document().add_paragraph()
+                md.add_inline_runs(p, source)
+                self.assertEqual(p.text, expected)
+                run = next(r for r in p.runs if r.text == inner)
+                self.assertTrue(run.bold)
+                self.assertTrue(run.italic)
+
     def test_links_keep_relationship_target_and_label_formatting(self):
         doc = md.build_docx([('text', '[**site**](https://example.com/a(b) "Title")')], {})
         p = roundtrip(doc).paragraphs[0]
@@ -254,6 +317,31 @@ class DocumentTests(unittest.TestCase):
         p = doc.paragraphs[0]
         self.assertEqual(p.text, '见 https://example.com/x 说明')
         self.assertEqual(p.hyperlinks[0].url, 'https://example.com/x')
+
+    def test_default_report_typography_follows_gbt9704(self):
+        doc = roundtrip(md.build_docx(*md.parse_md('# 标题\n\n正文\n\n## 第一层\n\n### 第二层\n\n#### 第三层'),
+                                     with_cover=False, with_footer=True))
+        section = doc.sections[0]
+        self.assertAlmostEqual(section.page_width.cm, 21, places=2)
+        self.assertAlmostEqual(section.page_height.cm, 29.7, places=2)
+        for actual, expected in ((section.top_margin, 3.7), (section.bottom_margin, 3.5),
+                                 (section.left_margin, 2.8), (section.right_margin, 2.6)):
+            self.assertAlmostEqual(actual.cm, expected, places=2)
+        expectations = [
+            ('标题', md.FONT_NAME_TITLE_CN, 22), ('正文', md.FONT_NAME_BODY_CN, 16),
+            ('第一层', md.FONT_NAME_SECTION_CN, 16), ('第二层', md.FONT_NAME_QUOTE_CN, 16),
+            ('第三层', md.FONT_NAME_BODY_CN, 16),
+        ]
+        for label, font, size in expectations:
+            p = next(p for p in doc.paragraphs if p.text == label)
+            run = p.runs[0]
+            self.assertEqual(run._element.xpath('./w:rPr/w:rFonts/@w:eastAsia'), [font])
+            self.assertEqual(run.font.size.pt, size)
+            self.assertEqual(str(run.font.color.rgb), '000000')
+        body = next(p for p in doc.paragraphs if p.text == '正文')
+        self.assertEqual(body.paragraph_format.line_spacing.pt, 28)
+        self.assertEqual(body.paragraph_format.first_line_indent.pt, 32)
+        self.assertEqual(section.footer.paragraphs[0].runs[0].font.size.pt, 14)
 
     def test_numbering_is_per_document_and_supports_six_levels(self):
         docs = [md.build_docx([('heading', n, f'Level {n}') for n in range(1, 7)], {},
@@ -272,7 +360,7 @@ class DocumentTests(unittest.TestCase):
                 self.assertEqual(abstract.findall(qn('w:lvl'))[level].find(qn('w:pStyle')).get(qn('w:val')),
                                  paragraph.style.style_id)
                 self.assertEqual([el.tag for el in num_pr], [qn('w:ilvl'), qn('w:numId')])
-            self.assertEqual(str(doc.paragraphs[4].runs[0].font.color.rgb), '808080')
+            self.assertEqual(str(doc.paragraphs[4].runs[0].font.color.rgb), '000000')
 
     def test_manual_numbering_without_spaces_and_year_titles(self):
         for title in ('一、概述', '（一）概述', '1.概述', '1.1 概述', '第一章概述', '1、概述'):
@@ -322,16 +410,73 @@ class DocumentTests(unittest.TestCase):
         docs = [md.build_docx([('table', ['**name**', 'details'], [['a', 'x' * 100]])], {})
                 for _ in range(2)]
         for doc in docs:
-            self.assertTrue(any(p.text.startswith('表1 ') for p in doc.paragraphs))
+            self.assertTrue(any(p.text == '表1' for p in doc.paragraphs))
             table = doc.tables[0]
             self.assertGreater(table.columns[1].width, table.columns[0].width)
             self.assertEqual(table.rows[1].cells[1].width, table.columns[1].width)
             self.assertEqual(table.cell(0, 0).text, 'name')
+            self.assertTrue(table.rows[0]._tr.xpath('./w:trPr/w:tblHeader'))
+            self.assertTrue(table.rows[1]._tr.xpath('./w:trPr/w:cantSplit'))
+
+    def test_table_long_text_keeps_readable_columns_and_images(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            make_png(root / 'pic.png', width=300, height=100)
+            doc = roundtrip(md.build_docx(
+                [('table', ['图', '说明'], [['![图](pic.png)', '说明内容' * 100]])],
+                {}, base_dir=root))
+            table = doc.tables[0]
+            self.assertGreaterEqual(table.columns[0].width.cm, 1.49)
+            self.assertGreaterEqual(table.columns[1].width.cm, 1.49)
+            self.assertEqual(len(doc.inline_shapes), 1)
+            self.assertGreater(doc.inline_shapes[0].width, 0)
+            self.assertLessEqual(doc.inline_shapes[0].width, table.cell(1, 0).width)
+            self.assertEqual(table.cell(1, 1).text, '说明内容' * 100)
+            self.assertIn('图1 图', [p.text for p in table.cell(1, 0).paragraphs])
+        available = int(md.Cm(14.66))
+        widths = md._column_widths(['列'] * 16, [['长文本' * 200] * 16], available)
+        self.assertEqual(sum(widths), available)
+        self.assertTrue(all(w > 0 for w in widths))
+
+    def test_internal_links_target_actual_word_bookmarks(self):
+        source = '[安装](#安装) [编码](#%E5%AE%89%E8%A3%85) [第二](#安装-1) [API](#api-说明)\n\n## 安装\n\n## 安装\n\n## **API** 说明'
+        doc = roundtrip(md.build_docx(*md.parse_md(source)))
+        starts = doc.element.xpath('//w:bookmarkStart')
+        ends = doc.element.xpath('//w:bookmarkEnd')
+        names = [node.get(qn('w:name')) for node in starts]
+        self.assertEqual(len(names), 3)
+        self.assertEqual(len(set(names)), 3)
+        self.assertEqual([node.get(qn('w:id')) for node in starts],
+                         [node.get(qn('w:id')) for node in ends])
+        self.assertEqual(doc.element.xpath('//w:hyperlink/@w:anchor'),
+                         [names[0], names[0], names[1], names[2]])
+        self.assertEqual(doc.paragraphs[1].text, '安装')
+        self.assertEqual(doc.paragraphs[3].text, 'API 说明')
+        with patch('sys.stderr', new=io.StringIO()) as warning:
+            missing = md.build_docx(*md.parse_md('[找不到](#missing)'))
+        self.assertEqual(missing.paragraphs[0].text, '找不到')
+        self.assertEqual(missing.element.xpath('//w:hyperlink'), [])
+        self.assertIn('未找到内部链接目标', warning.getvalue())
+
+    def test_cover_header_plain_title_and_date_heading_numbering(self):
+        source = '# **系统** `API` [手册](https://example.com)\n\n## 2026.12 发布'
+        doc = roundtrip(md.build_docx(*md.parse_md(source), with_cover=True,
+                                     with_header=True, with_numbering=True))
+        self.assertIn('系统 API 手册', [p.text for p in doc.paragraphs])
+        self.assertNotIn('**系统**', '\n'.join(p.text for p in doc.paragraphs))
+        self.assertEqual(doc.sections[0].header.paragraphs[0].text, '系统 API 手册')
+        self.assertEqual(doc.settings.element.find(qn('w:updateFields')).get(qn('w:val')), 'true')
+        heading = next(p for p in doc.paragraphs if p.text == '2026.12 发布' and p.style.name == 'Heading 2')
+        self.assertIsNotNone(heading._p.pPr.numPr)
+        self.assertFalse(md._detect_existing_numbering([('heading', 1, '2026.12.22更新')]))
+        self.assertTrue(md._detect_existing_numbering([('heading', 1, '**1.1 概述**')]))
 
     def test_code_block_preserves_blank_lines_without_hidden_characters(self):
         code = '  start\n\n\tend\n'
         doc = roundtrip(md.build_docx([('code', code, 'python')], {}))
         self.assertEqual(doc.tables[0].cell(0, 0).paragraphs[1].text, code)
+        self.assertTrue(doc.tables[0].cell(0, 0).paragraphs[0].paragraph_format.keep_with_next)
+        self.assertTrue(doc.tables[0].rows[0]._tr.xpath('./w:trPr/w:cantSplit'))
 
     def test_cover_header_footer_and_footnotes_can_be_saved(self):
         doc = roundtrip(md.build_docx([('heading', 1, 'Title'), ('text', 'text[^a-b]')],
@@ -340,6 +485,8 @@ class DocumentTests(unittest.TestCase):
         self.assertTrue(doc.sections[0].different_first_page_header_footer)
         self.assertEqual(doc.sections[0].header.paragraphs[0].text, 'Title')
         self.assertTrue(any('TOC ' in text for text in doc.element.xpath('//w:instrText/text()')))
+        self.assertIn('md_heading_1', doc.element.xpath('//w:hyperlink/@w:anchor'))
+        self.assertNotIn('更新域 生成目录', ''.join(p.text for p in doc.paragraphs))
         self.assertTrue(any(p.text == '[a-b] note' for p in doc.paragraphs))
 
 
@@ -397,12 +544,43 @@ class CliAndPdfTests(unittest.TestCase):
                     Path(output).write_bytes(b'partial')
                 raise OSError('disk full')
 
-            with patch.object(sys, 'argv', ['md2docx', str(source)]), \
+            with patch.object(sys, 'argv', ['md2docx', str(source), '--overwrite']), \
                     patch('docx.document.Document.save', side_effect=interrupted), \
                     patch('sys.stderr', new=io.StringIO()):
                 self.assertEqual(md.main(), 1)
             self.assertEqual(output.read_bytes(), b'original')
             self.assertCountEqual(Path(directory).iterdir(), [source, output])
+
+    def test_existing_outputs_require_overwrite_and_preserve_previous_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'report.md'
+            source.write_text('new content', encoding='utf-8')
+            output = source.with_suffix('.docx')
+            old_pdf = source.with_suffix('.pdf')
+            output.write_bytes(b'original docx')
+            old_pdf.write_bytes(b'original pdf')
+            self.assertNotEqual(self.run_cli(source).returncode, 0)
+            self.assertEqual(output.read_bytes(), b'original docx')
+            self.assertEqual(old_pdf.read_bytes(), b'original pdf')
+            output.unlink()
+            self.assertNotEqual(self.run_cli(source, '--pdf').returncode, 0)
+            self.assertFalse(output.exists())
+            self.assertEqual(old_pdf.read_bytes(), b'original pdf')
+            self.assertEqual(self.run_cli(source, '--overwrite').returncode, 0)
+            self.assertEqual(Document(output).paragraphs[0].text, 'new content')
+            self.assertEqual(old_pdf.read_bytes(), b'original pdf')
+
+    def test_publish_output_no_clobber_during_concurrent_creation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pending, target = root / 'staged', root / 'target'
+            pending.write_bytes(b'complete')
+            target.write_bytes(b'other writer')
+            with self.assertRaises(FileExistsError):
+                md._publish_output(pending, target, False)
+            self.assertEqual(target.read_bytes(), b'other writer')
+            self.assertEqual(pending.read_bytes(), b'complete')
 
     def test_pdf_failure_causes_nonzero_cli_status(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -439,8 +617,10 @@ class CliAndPdfTests(unittest.TestCase):
                 package = types.ModuleType('win32com')
                 package.client = client
                 with patch.dict(sys.modules, {'win32com': package, 'win32com.client': client}), \
+                        patch.object(md.sys, 'platform', 'win32'), \
+                        patch.object(md, '_find_soffice', return_value=None), \
                         patch('sys.stderr', new=io.StringIO()), patch('sys.stdout', new=io.StringIO()):
-                    success = md._convert_to_pdf(str(source))
+                    success = md._convert_to_pdf(str(source), overwrite=True)
                 self.assertEqual(success, failure is None)
                 self.assertEqual(target.read_bytes(), pdf if success else b'original')
                 app.Quit.assert_called_once()
@@ -448,6 +628,129 @@ class CliAndPdfTests(unittest.TestCase):
                     document.Close.assert_called_once_with(False)
                 if failure in ('open', 'fields'):
                     document.ExportAsFixedFormat.assert_not_called()
+
+    def test_libreoffice_isolated_profile_success_and_failures(self):
+        valid = b'%PDF-1.7\n%%EOF\n'
+        for failure in ('process', 'missing', 'malformed', 'truncated', 'timeout', None):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / '文档 name.docx'
+                target = source.with_suffix('.pdf')
+                target.write_bytes(b'old')
+                process = Mock()
+                process.__enter__ = Mock(return_value=process)
+                process.__exit__ = Mock(return_value=False)
+                process.pid = 123
+
+                def launch(command, **kwargs):
+                    staging = Path(command[command.index('--outdir') + 1])
+                    self.assertEqual(command[-1], str(source))
+                    self.assertIn('--headless', command)
+                    self.assertIn('pdf:writer_pdf_Export', command)
+                    self.assertIn('-env:UserInstallation=' + (staging / 'profile').as_uri(), command)
+                    self.assertTrue(kwargs['start_new_session'])
+                    self.assertEqual(kwargs['stderr'], subprocess.STDOUT)
+                    if failure not in ('missing', 'timeout'):
+                        content = {'malformed': b'not PDF', 'truncated': b'%PDF-1.7'}.get(failure, valid)
+                        (staging / target.name).write_bytes(content)
+                    return process
+
+                if failure == 'timeout':
+                    process.wait.side_effect = [subprocess.TimeoutExpired('soffice', 120), -9]
+                else:
+                    process.wait.return_value = 1 if failure == 'process' else 0
+                with patch.object(md.sys, 'platform', 'darwin'), \
+                        patch.object(md, '_find_soffice', return_value='/mock/soffice'), \
+                        patch.object(md.subprocess, 'Popen', side_effect=launch), \
+                        patch.object(md.os, 'killpg') as killpg, \
+                        patch('sys.stderr', new=io.StringIO()), patch('sys.stdout', new=io.StringIO()):
+                    self.assertEqual(md._convert_to_pdf(source, overwrite=True), failure is None)
+                self.assertEqual(target.read_bytes(), valid if failure is None else b'old')
+                self.assertCountEqual(root.iterdir(), [target])
+                process.wait.assert_any_call(timeout=120)
+                if failure == 'timeout':
+                    killpg.assert_called_once_with(process.pid, md.signal.SIGKILL)
+                else:
+                    killpg.assert_not_called()
+
+    def test_libreoffice_reuses_system_fontconfig_without_overriding_user_choice(self):
+        with patch.object(md.sys, 'platform', 'darwin'), \
+                patch.dict(md.os.environ, {}, clear=True), \
+                patch.object(Path, 'is_file', lambda path: str(path) == '/opt/homebrew/etc/fonts/fonts.conf'):
+            env = md._libreoffice_env()
+            self.assertEqual(env['FONTCONFIG_FILE'], '/opt/homebrew/etc/fonts/fonts.conf')
+            self.assertEqual(env['FONTCONFIG_PATH'], '/opt/homebrew/etc/fonts')
+            self.assertNotIn('FONTCONFIG_FILE', md.os.environ)
+            with patch.dict(md.os.environ, {'FONTCONFIG_FILE': '/custom/fonts.conf'}):
+                self.assertEqual(md._libreoffice_env(), {'FONTCONFIG_FILE': '/custom/fonts.conf'})
+
+    def test_pdf_refuses_overwrite_before_running_backend(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'input.docx'
+            target = source.with_suffix('.pdf')
+            target.write_bytes(b'old')
+            with patch.object(md, '_find_soffice') as find, patch('sys.stderr', new=io.StringIO()):
+                self.assertFalse(md._convert_to_pdf(source))
+            find.assert_not_called()
+            self.assertEqual(target.read_bytes(), b'old')
+
+    def test_pdf_publish_race_does_not_replace_other_output(self):
+        valid = b'%PDF-1.7\n%%EOF\n'
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'input.docx'
+            target = source.with_suffix('.pdf')
+
+            def export(path, staging, soffice):
+                pending = staging / 'fresh.pdf'
+                pending.write_bytes(valid)
+                target.write_bytes(b'created concurrently')
+                return pending
+
+            with patch.object(md.sys, 'platform', 'darwin'), \
+                    patch.object(md, '_find_soffice', return_value='/mock/soffice'), \
+                    patch.object(md, '_export_libreoffice_pdf', side_effect=export), \
+                    patch('sys.stderr', new=io.StringIO()):
+                self.assertFalse(md._convert_to_pdf(source))
+            self.assertEqual(target.read_bytes(), b'created concurrently')
+
+    def test_windows_prefers_wps_then_falls_back_to_libreoffice(self):
+        valid = b'%PDF-1.7\n%%EOF\n'
+        for wps_fails in (True, False):
+            with self.subTest(wps_fails=wps_fails), tempfile.TemporaryDirectory() as directory:
+                source = Path(directory) / 'input.docx'
+
+                def wps(path, pending):
+                    if wps_fails:
+                        pending.write_bytes(b'part')
+                        raise RuntimeError('WPS 不可用')
+                    pending.write_bytes(valid)
+
+                def lo(path, staging, soffice):
+                    self.assertFalse((staging / 'output.pdf').exists())
+                    pending = staging / 'input.pdf'
+                    pending.write_bytes(valid)
+                    return pending
+
+                with patch.object(md.sys, 'platform', 'win32'), \
+                        patch.object(md, '_find_soffice', return_value='/mock/soffice'), \
+                        patch.object(md, '_export_wps_pdf', side_effect=wps) as export_wps, \
+                        patch.object(md, '_export_libreoffice_pdf', side_effect=lo) as export_lo, \
+                        patch('sys.stderr', new=io.StringIO()), patch('sys.stdout', new=io.StringIO()):
+                    self.assertTrue(md._convert_to_pdf(source))
+                export_wps.assert_called_once()
+                self.assertEqual(export_lo.call_count, int(wps_fails))
+                self.assertEqual(source.with_suffix('.pdf').read_bytes(), valid)
+
+    def test_pdf_missing_converter_is_clear(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'input.docx'
+            stderr = io.StringIO()
+            with patch.object(md.sys, 'platform', 'darwin'), \
+                    patch.object(md, '_find_soffice', return_value=None), \
+                    patch('sys.stderr', new=stderr):
+                self.assertFalse(md._convert_to_pdf(source))
+            self.assertIn('未找到 LibreOffice', stderr.getvalue())
+            self.assertFalse(source.with_suffix('.pdf').exists())
 
 
 if __name__ == '__main__':

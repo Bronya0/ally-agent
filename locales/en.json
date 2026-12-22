@@ -1920,5 +1920,6 @@
   "ui_editor_split_left": "Split Left",
   "ui_editor_split_right": "Split Right",
   "ui_editor_split_up": "Split Up",
-  "ui_editor_split_down": "Split Down"
+  "ui_editor_split_down": "Split Down",
+  "ui_064978e97ba": "Drag to reorder Key %d"
 }

@@ -72,7 +72,7 @@ func searchWorkspacePathHits(ctx context.Context, root, query string, opts works
 	if opts.limit <= 0 {
 		opts.limit = explorerSearchMaxResults
 	}
-	normalized := strings.TrimSpace(strings.ReplaceAll(query, "\\", "/"))
+	normalized := strings.TrimSpace(filepath.ToSlash(query))
 	if normalized == "" {
 		if !opts.includeDirs {
 			return workspaceSearchOutcome{}, nil
@@ -107,7 +107,8 @@ func workspaceFDArgs(showHidden, includeDirs bool) []string {
 		args = append(args, "--hidden")
 	}
 	for _, dir := range workspaceVCSMetadataDirs {
-		args = append(args, "--exclude", dir, "--exclude", dir+"/*", "--exclude", dir+"/**")
+		pattern := workspaceFDCaseFoldDir(dir)
+		args = append(args, "--exclude", pattern, "--exclude", pattern+"/*", "--exclude", pattern+"/**")
 	}
 	for _, dir := range grep.ExcludedDirs() {
 		args = append(args, "--exclude", workspaceFDCaseFoldDir(dir)+"/")
@@ -183,47 +184,28 @@ func searchWorkspaceTopLevel(ctx context.Context, root, fd string, opts workspac
 }
 
 type workspaceSuggestCollector struct {
-	query     workspaceSuggestQuery
-	limit     int
-	top       workspaceSuggestHeap
-	seenFiles map[string]struct{}
-	seenDirs  map[string]struct{}
-	matched   int
-	budget    int
-	truncated bool
+	query   workspaceSuggestQuery
+	limit   int
+	top     workspaceSuggestHeap
+	matched int
 }
 
 func newWorkspaceSuggestCollector(query workspaceSuggestQuery, limit int) *workspaceSuggestCollector {
-	return &workspaceSuggestCollector{
-		query:     query,
-		limit:     limit,
-		seenFiles: map[string]struct{}{},
-		seenDirs:  map[string]struct{}{},
-		budget:    query.matchBudget(),
-	}
+	return &workspaceSuggestCollector{query: query, limit: limit}
 }
 
-// push evaluates and keeps one candidate; it returns false once the short
-// query match budget is exhausted so the stream stops early.
+// fd emits each relative path once for a single root. Rank the entire stream
+// (or the prefix available before cancellation/deadline) and retain only top-k.
+// Stopping at k arbitrary matches can discard later exact or prefix hits.
 func (c *workspaceSuggestCollector) push(rel string, dir bool) bool {
 	if rel == "" {
 		return true
 	}
-	seen := c.seenFiles
-	if dir {
-		seen = c.seenDirs
-	}
-	if _, ok := seen[rel]; ok {
-		return true
-	}
-	seen[rel] = struct{}{}
 	candidate, ok := evaluateWorkspaceSuggestCandidate(rel, dir, c.query)
 	if !ok {
 		return true
 	}
 	c.matched++
-	// The root is the worst kept result. Replace it only for a strictly
-	// better match, keeping the same bounded top-k and tie behavior.
 	switch {
 	case len(c.top) < c.limit:
 		heap.Push(&c.top, candidate)
@@ -231,17 +213,13 @@ func (c *workspaceSuggestCollector) push(rel string, dir bool) bool {
 		c.top[0] = candidate
 		heap.Fix(&c.top, 0)
 	}
-	if c.budget > 0 && c.matched >= c.budget {
-		c.truncated = true
-		return false
-	}
 	return true
 }
 
 func (c *workspaceSuggestCollector) outcome(source string, streamTruncated bool) workspaceSearchOutcome {
 	outcome := workspaceSearchOutcome{
 		matched:   c.matched,
-		truncated: c.truncated || streamTruncated || c.matched > c.limit,
+		truncated: streamTruncated || c.matched > c.limit,
 		source:    source,
 	}
 	ranked := slices.Clone(c.top)
@@ -292,24 +270,19 @@ func workspaceFDCaseFoldDir(dir string) string {
 }
 
 func normalizeExplorerSearchPath(path string) (string, bool) {
-	return strings.CutSuffix(strings.TrimPrefix(strings.ReplaceAll(path, "\\", "/"), "./"), "/")
+	return strings.CutSuffix(strings.TrimPrefix(filepath.ToSlash(path), "./"), "/")
 }
 
 var workspaceVCSMetadataDirs = []string{".git", ".jj", ".svn", ".hg", ".bzr"}
 
 func isWorkspaceVCSMetadataDir(name string) bool {
 	for _, dir := range workspaceVCSMetadataDirs {
-		if name == dir {
+		if strings.EqualFold(name, dir) {
 			return true
 		}
 	}
 	return false
 }
-
-const (
-	workspaceSuggestShortQueryMaxChars    = 2
-	workspaceSuggestShortQueryMatchBudget = 1000
-)
 
 type workspaceSuggestQuery struct {
 	nameQuery    string
@@ -338,24 +311,6 @@ func newWorkspaceSuggestQuery(raw string, showHidden bool) (workspaceSuggestQuer
 }
 
 func (q workspaceSuggestQuery) pathMode() bool { return len(q.pathSegments) > 0 }
-
-func (q workspaceSuggestQuery) queryCharCount() int {
-	if q.pathMode() {
-		n := 0
-		for _, seg := range q.pathSegments {
-			n += utf8.RuneCountInString(seg)
-		}
-		return n
-	}
-	return utf8.RuneCountInString(q.nameQuery)
-}
-
-func (q workspaceSuggestQuery) matchBudget() int {
-	if q.queryCharCount() <= workspaceSuggestShortQueryMaxChars {
-		return workspaceSuggestShortQueryMatchBudget
-	}
-	return 0
-}
 
 // workspaceSuggestMatch mirrors Kimi's suggest candidate match: tier 3 is an
 // exact match, 2 a prefix on the final segment/name, 1 a plain subsequence.
@@ -613,8 +568,13 @@ func fdSubsequenceSegment(segment, gap string) string {
 // false positives from matching the absolute path are discarded afterward.
 func workspaceFDPattern(q workspaceSuggestQuery) (pattern string, fullPath bool) {
 	if q.pathMode() {
-		gap := `[^/\\]*`
-		nextSegment := `[^/\\]*[/\\](?:[^/\\]*[/\\])*[^/\\]*`
+		// In a POSIX path, backslash belongs to the filename; only slash
+		// separates segments. Windows accepts both separator spellings.
+		gap, separator := `[^/]*`, `/`
+		if filepath.Separator == '\\' {
+			gap, separator = `[^/\\]*`, `[/\\]`
+		}
+		nextSegment := gap + separator + "(?:" + gap + separator + ")*" + gap
 		parts := make([]string, 0, len(q.pathSegments))
 		for _, seg := range q.pathSegments {
 			parts = append(parts, fdSubsequenceSegment(seg, gap))

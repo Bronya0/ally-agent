@@ -76,6 +76,8 @@ Download a Windows, macOS or Linux package from [GitHub Releases](https://github
 3. Open **Models**, add a provider and enter the model name, API URL and API Key, or sign in with ChatGPT.
 4. Select a model below the chat composer and send your task. For remote development, add an SSH node and authorize it in the current workspace.
 
+**System requirements:** The current macOS release requires macOS 13 Ventura or later on both Intel and Apple Silicon. macOS 12 Monterey is not supported.
+
 On Windows, extract the ZIP and run `Ally.exe`. On macOS, open the DMG and drag `Ally.app` into Applications. The app uses ad-hoc signing and is not notarized; if macOS blocks the first launch, verify the download source and choose **Open Anyway** in **System Settings → Privacy & Security**. Linux packages are available for x64 and ARM64 and currently require manual downloads and replacement.
 
 Ally Agent retains the existing `~/.ally_agent` configuration and can still read old sessions. New saves use one compact record per session; opening an old session does not rewrite it.

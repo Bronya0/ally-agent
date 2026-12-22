@@ -241,3 +241,7 @@
 [update-cancel-handoff] 2026-12-21 中危 下载后解压和哈希校验也要响应取消；最终 ready 与 Cancel 必须互斥，不能报告取消成功同时保留一份已就绪更新。@internal/app/biz_update.go
 
 [voice-catalog-scope] 2026-12-21 中危 语音模型目录请求不依赖当前手填模型名；连接变化才取消目录结果，模型名变化只应失效 Endpoint 验证。@desktop/voice_models.go
+
+[fd-search-native-path-and-ranking] 2026-12-22 中危 fd 输出路径必须按原生平台规范化；POSIX 的反斜杠可属于文件名，直接替换为斜杠会合并不同文件。短词不能在前 1000 个无序命中后提前终止，应在超时前以有界 top-k 处理完整候选流。fd 目录排除需测试任意深度、大小写及 .gitignore 覆盖，VCS 元数据也不区分大小写。@internal/app/host_explorer_search.go
+
+[credential-reorder-binding] 2026-12-22 中危 可编辑的 Key 列表增删或调序会改变 slice 元素地址和行身份；结构变更后重绑输入，拖拽只传不含密钥的 owner/generation/index，第一优先级变更使模型目录失效。@desktop/page_models.go

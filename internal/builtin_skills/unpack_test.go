@@ -31,6 +31,9 @@ func TestUnpackWritesSupportFilesOnly(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dest, "SKILL.md")); err != nil {
 		t.Fatalf("unpacked dir is not self-contained: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(dest, "test_md2docx.py")); !os.IsNotExist(err) {
+		t.Fatalf("development test was bundled: %v", err)
+	}
 
 	if wrote, err := Unpack("ally-anydoc", filepath.Join(dir, "ally-anydoc")); wrote || err != nil {
 		t.Fatalf("a skill with only SKILL.md must stay embedded: wrote=%v err=%v", wrote, err)

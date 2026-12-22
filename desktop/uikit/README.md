@@ -326,3 +326,9 @@ uikit.TabsWithOptions(&state.Provider,
 主题色、状态色、图标按钮和 Tooltip 统一走组件入口。文本对比和状态灯填充是不同的视觉语义，不以固定深色模式色值绘制浅色主题。Tooltip 身份绑定锚点，正文更新不重播动画，且不抢锚点悬停。
 
 Ally 特有的标题栏、工作区历史、终端、通知与启动策略见宿主仓库的 [应用界面约定](../../docs/native-ui-host.md)（复制组件包到其他项目不需要该文档）。
+
+`DragHandle` is a compact native in-window drag grip for editable lists.
+Pass an opaque row token instead of row data, and attach native `OnDrop`
+and `OnDragOver` to the destination row. The host owns validation, order
+updates, and rebinding after a structural edit; the grip never drags the
+row contents or native/system clipboard data.

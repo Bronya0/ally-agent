@@ -1920,5 +1920,6 @@
   "ui_editor_split_left": "左に分割",
   "ui_editor_split_right": "右に分割",
   "ui_editor_split_up": "上に分割",
-  "ui_editor_split_down": "下に分割"
+  "ui_editor_split_down": "下に分割",
+  "ui_064978e97ba": "ドラッグして Key %d を並べ替え"
 }

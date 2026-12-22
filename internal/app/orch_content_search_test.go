@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -552,5 +553,151 @@ func TestWorkspaceMentionBoundedRankingMatchesFullResults(t *testing.T) {
 		if got != full.Entries[i] {
 			t.Fatalf("rank %d: got %+v, want %+v", i, got, full.Entries[i])
 		}
+	}
+}
+
+func TestExplorerFDSearchPreservesNativeBackslashes(t *testing.T) {
+	if os.PathSeparator == '\\' {
+		t.Skip("backslash is a separator on Windows")
+	}
+	useBundledFDFixture(t)
+	a := newApiTestApp(t)
+	root := t.TempDir()
+	for _, path := range []string{"docs\\work/notes.md", "docs/work/notes.md"} {
+		p := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(path), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, query := range []string{"notes.md", "docswork/notes.md", "docs\\work/notes.md"} {
+		got, err := a.SearchExplorerFiles(t.Context(), root, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if query == "notes.md" {
+			want = 2
+		}
+		if len(got.Entries) != want {
+			t.Errorf("%q: got %+v, want %d distinct matches", query, got.Entries, want)
+		}
+		for _, entry := range got.Entries {
+			body, err := os.ReadFile(filepath.Join(root, entry.Path))
+			if err != nil || string(body) != entry.Path || entry.Dir {
+				t.Errorf("%q: incorrect path %+v: %q, %v", query, entry, body, err)
+			}
+		}
+		if query != "notes.md" && len(got.Entries) == 1 && got.Entries[0].Path != "docs\\work/notes.md" {
+			t.Errorf("%q: incorrect native path %q", query, got.Entries[0].Path)
+		}
+	}
+}
+
+func TestWorkspaceShortQueryRanksLateExactMatch(t *testing.T) {
+	q, _ := newWorkspaceSuggestQuery("ab", true)
+	c := newWorkspaceSuggestCollector(q, explorerSearchMaxResults)
+	for i := range 2000 {
+		if !c.push(fmt.Sprintf("sub/xxa%04db.go", i), false) {
+			t.Fatalf("search stopped after %d candidates, before best matches", i+1)
+		}
+	}
+	c.push("ab", false)
+	got := c.outcome("fd", false)
+	if len(got.hits) != explorerSearchMaxResults || got.matched != 2001 || !got.truncated || got.hits[0].Path != "ab" {
+		t.Fatalf("late exact match lost: matched=%d, top=%+v, truncated=%t", got.matched, got.hits[0], got.truncated)
+	}
+}
+
+func TestExplorerFDShortQueryRanksAcrossResultLimit(t *testing.T) {
+	useBundledFDFixture(t)
+	a := newApiTestApp(t)
+	root := t.TempDir()
+	for i := range 1200 {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("xxa%04db.go", i)), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "ab"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := a.SearchExplorerFiles(t.Context(), root, "ab")
+	if err != nil || !result.Truncated || len(result.Entries) != explorerSearchMaxResults || result.Entries[0].Path != "ab" {
+		t.Fatalf("real fd short query: count=%d truncated=%t err=%v", len(result.Entries), result.Truncated, err)
+	}
+	suggest, err := a.SearchWorkspacePaths(WorkspacePathSearchRequest{Workspace: root, Query: "@ab", Limit: 30})
+	if err != nil || !suggest.Truncated || suggest.Total != 1201 || len(suggest.Entries) != 30 || suggest.Entries[0].Path != "ab" {
+		t.Fatalf("real fd mention: %+v, %v", suggest, err)
+	}
+}
+
+func BenchmarkWorkspaceShortQueryCollector100k(b *testing.B) {
+	paths := make([]string, 100000)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("src/xxa%06db.go", i)
+	}
+	q, _ := newWorkspaceSuggestQuery("ab", true)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		c := newWorkspaceSuggestCollector(q, explorerSearchMaxResults)
+		for _, path := range paths {
+			c.push(path, false)
+		}
+		c.push("ab", false)
+		outcome := c.outcome("fd", false)
+		if len(outcome.hits) != explorerSearchMaxResults || outcome.matched != len(paths)+1 || outcome.hits[0].Path != "ab" {
+			b.Fatal("incomplete ranking")
+		}
+	}
+}
+
+func TestExplorerFDPrunesSharedExcludedDirectories(t *testing.T) {
+	useBundledFDFixture(t)
+	a := newApiTestApp(t)
+	root := t.TempDir()
+	write := func(path, body string) {
+		t.Helper()
+		abs := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(abs), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const filename = "probe_needle.txt"
+	allowed := map[string]bool{
+		"src/" + filename:                    true,
+		".hidden/" + filename:                true,
+		"src/node_modules_notes/" + filename: true,
+	}
+	for path := range allowed {
+		write(path, "")
+	}
+	write(".gitignore", "gitignored/\n*.generated\n!node_modules/\n")
+	write("gitignored/"+filename, "")
+	write("src/probe_needle.generated", "")
+	write("src/.gitignore", "nestedignored/\n")
+	write("src/nestedignored/"+filename, "")
+	for _, dir := range append(grep.ExcludedDirs(), workspaceVCSMetadataDirs...) {
+		write(dir+"/"+filename, "")
+		write("src/"+dir+"/"+filename, "")
+		write("other/"+strings.ToUpper(dir)+"/"+filename, "")
+	}
+	result, err := a.SearchExplorerFiles(t.Context(), root, "probe_needle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range result.Entries {
+		if !allowed[entry.Path] {
+			t.Errorf("fd returned excluded or ignored path %q", entry.Path)
+		}
+		delete(allowed, entry.Path)
+	}
+	if len(allowed) != 0 {
+		t.Fatalf("ordinary project files were incorrectly excluded: %v", allowed)
 	}
 }

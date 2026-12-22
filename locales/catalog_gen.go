@@ -20807,3 +20807,15 @@ func UiEditorSplitDown() string {
 func (msgs Messages) UiEditorSplitDown() string {
 	return Catalog.Format(msgs.locale, "ui_editor_split_down", nil)
 }
+
+// Ui064978e97ba says "Drag to reorder Key %d"
+// in the language the app shows.
+func Ui064978e97ba() string {
+	return Catalog.Say("ui_064978e97ba", nil)
+}
+
+// Ui064978e97ba says "Drag to reorder Key %d"
+// in the language of msgs.
+func (msgs Messages) Ui064978e97ba() string {
+	return Catalog.Format(msgs.locale, "ui_064978e97ba", nil)
+}

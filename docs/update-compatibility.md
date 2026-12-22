@@ -13,6 +13,8 @@ CI 只把 plist/程序版本写成 `1.27.0`，资产名保留 tag 的 `v`，与�
 | Linux x64 | Ally-v1.28.0-linux-x64.tar.gz | 单一顶层目录内的 Ally |
 | Linux ARM64 | Ally-v1.28.0-linux-arm64.tar.gz | 同上 |
 
+当前 Go 1.27 与 MyGo 的最低 macOS 版本为 13 Ventura，Intel、Apple Silicon 及 Universal 包均适用。macOS 12 Monterey 不受支持；仅修改 Info.plist 不会改变程序的实际最低系统要求。参见 [Go 1.27 发行说明](https://go.dev/doc/go1.27#darwin)。
+
 macOS 的 Bundle ID 保持 `io.github.bronya0.ally`，CFBundleExecutable 保持 `Ally`，
 CFBundleShortVersionString / CFBundleVersion 与请求的稳定版 tag 去掉 v 后一致。
 旧 main 客户端会校验这些字段。改成 Ally Native.app 或新 Bundle ID 会导致拒绝安装。

@@ -566,14 +566,61 @@ func (a *desktop) chatModelFields() {
 	}
 }
 
+type modelKeyDrag struct {
+	owner             *int
+	generation, index int
+}
+
 // modelKeyFields shares the per-editor key rows without sharing draft data,
 // changing region identity, or reusing an input after its index is removed.
 func (a *desktop) modelKeyFields(kind, removePrefix, label string, keys *[]string, epoch *int, firstChanged ...func()) {
 	region := kind + "-model-keys"
 	fieldLabel("API Keys")
 	a.viewRegion(region, func() {
+		generation := *epoch
 		for i := range *keys {
-			ui.Row().Key(fmt.Sprintf("%s-key-%d-%d", kind, *epoch, i)).Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+			valid := func(d modelKeyDrag) bool {
+				return d.owner == epoch && d.generation == generation && generation == *epoch &&
+					d.index >= 0 && d.index < len(*keys) && d.index != i && i < len(*keys)
+			}
+			move := func(from, to int) {
+				if from == to || from < 0 || to < 0 || from >= len(*keys) || to >= len(*keys) || generation != *epoch {
+					return
+				}
+				first := (*keys)[0]
+				value := (*keys)[from]
+				if from < to {
+					copy((*keys)[from:to], (*keys)[from+1:to+1])
+				} else {
+					copy((*keys)[to+1:from+1], (*keys)[to:from])
+				}
+				(*keys)[to] = value
+				if first != (*keys)[0] && len(firstChanged) > 0 {
+					firstChanged[0]()
+				}
+				(*epoch)++
+				a.touchUI(region)
+			}
+			over := ui.NewSignal(false)
+			row := ui.Row().Key(fmt.Sprintf("%s-key-%d-%d", kind, generation, i)).Style(style.Gap(gapTight), style.Align(style.Center))
+			if len(*keys) > 1 {
+				row.Style(style.Radius(4), style.Background(func() style.Color {
+					if over.Get() {
+						return style.Palette.Accent.Alpha(0.14)
+					}
+					return style.Transparent
+				})).OnDrop(func(d modelKeyDrag, _ ui.Point) {
+					if valid(d) {
+						move(d.index, i)
+					}
+				}).OnDragOver(func(d modelKeyDrag, active bool) { over.Set(active && valid(d)) })
+			}
+			row.Children(func() {
+				if len(*keys) > 1 {
+					uikit.DragHandle("reorder", fmt.Sprintf(locales.Text("拖动排序 Key %d"), i+1), modelKeyDrag{epoch, generation, i}, a.secondaryInk()).
+						OnShortcut(0, ui.KeyUp, func() { move(i, i-1) }).
+						OnShortcut(0, ui.KeyDown, func() { move(i, i+1) })
+				}
 				ui.Text(fmt.Sprint(i+1)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Width(14))
 				password := uikit.PasswordInputInk("password", fmt.Sprintf(label, i+1), &(*keys)[i], a.secondaryInk()).Style(style.Grow(1))
 				if i == 0 && len(firstChanged) > 0 {
@@ -594,6 +641,8 @@ func (a *desktop) modelKeyFields(kind, removePrefix, label string, keys *[]strin
 	})
 	flat(locales.Text("＋ 添加 Key")).OnClick(func() {
 		*keys = append(*keys, "")
+		// A slice append may change element addresses; remount the bound inputs.
+		(*epoch)++
 		a.touchUI(region)
 	})
 	fieldNote(locales.Text("可留空（本地推理无需鉴权）。多个 Key 按顺序故障切换，只在尚未开始输出时切换。"), a.secondaryInk())

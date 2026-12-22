@@ -1920,5 +1920,6 @@
   "ui_editor_split_left": "向左拆分",
   "ui_editor_split_right": "向右拆分",
   "ui_editor_split_up": "向上拆分",
-  "ui_editor_split_down": "向下拆分"
+  "ui_editor_split_down": "向下拆分",
+  "ui_064978e97ba": "拖动排序 Key %d"
 }
