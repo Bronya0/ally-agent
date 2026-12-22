@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"image/color"
 	"testing"
 
 	"ally-dev/desktop/uikit"
@@ -59,5 +60,43 @@ func TestDeletingBackgroundSessionUpdatesMountedHeader(t *testing.T) {
 	}
 	if a.current() != active || active.mountedChatList() != list {
 		t.Fatal("deleting a background session changed the active conversation")
+	}
+}
+
+// Active workspace tabs, the empty homepage and the transcript should be one
+// continuous window surface, not separately blended approximations.
+func TestActiveWorkspaceTabMatchesChatSurface(t *testing.T) {
+	for _, appearance := range []string{"light", "dark"} {
+		t.Run(appearance, func(t *testing.T) {
+			active := &conversation{ID: "surface", Workspace: t.TempDir()}
+			a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{active}}
+			a.prefs.Appearance = appearance
+			a.prefs.Palette = paletteAmber
+			tt := ui.NewTester(a.view, 1000, 600)
+			t.Cleanup(tt.Close)
+			tab, ok := tt.Find(locales.Text("工作区标签 ") + active.ID)
+			if !ok {
+				t.Fatal("active workspace tab not laid out")
+			}
+			sample := func(x, y float32) color.Color {
+				img := tt.Image()
+				return img.At(int(x*float32(img.Bounds().Dx())/1000), int(y*float32(img.Bounds().Dy())/600))
+			}
+			check := func(where string) {
+				t.Helper()
+				p := a.currentPalette().bg
+				want := color.RGBA{R: p.R, G: p.G, B: p.B, A: p.A}
+				tabColor := sample(tab.X+10, tab.Y+tab.H-4)
+				bodyColor := sample(tab.X+10, tab.Y+tab.H+12)
+				if tabColor != want || bodyColor != want {
+					t.Errorf("%s surface mismatch: tab=%v body=%v want=%v (tab bounds %v)", where, tabColor, bodyColor, want, tab)
+				}
+			}
+			check("home")
+			active.Messages = []map[string]any{{"role": "user", "content": "A message"}}
+			active.publishChatRows()
+			tt.Frame()
+			check("transcript")
+		})
 	}
 }

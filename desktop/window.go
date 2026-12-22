@@ -312,9 +312,6 @@ func (a *desktop) chatColumn(width float32) {
 			a.activateChatContent(a.editorStates[editorScopeForTab(t).key()], true)
 		}
 	})
-	if p := a.currentPalette(); !p.dark {
-		chatView.Style(s.When(t.homeComposer, s.Background(p.homeBackground())))
-	}
 	chatView.Children(func() {
 		a.chatMessages(t, width)
 		// Keep the composer in one retained subtree. Only this slot's flex

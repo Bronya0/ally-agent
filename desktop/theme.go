@@ -172,10 +172,6 @@ func (p palette) chromeColor() style.Color {
 	return p.bg
 }
 
-func (p palette) homeBackground() style.Color {
-	return p.bg.Mix(p.panel, 0.55)
-}
-
 func (p palette) headerColor() style.Color {
 	if p.dark {
 		// One fixed neutral charcoal for every dark palette. Keep it distinct
