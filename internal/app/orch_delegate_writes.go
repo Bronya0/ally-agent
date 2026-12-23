@@ -18,9 +18,6 @@ func (a *App) registerDelegate(ctx context.Context, r *SubagentRun) (context.Con
 	if err := ctx.Err(); err != nil {
 		return ctx, err
 	}
-	if g != nil && g.active >= 16 {
-		return ctx, errors.New("too many pending child tasks")
-	}
 	if g != nil {
 		if g.workerLifetime != nil {
 			ctx = delegateWorkerContext{g.workerLifetime, context.WithoutCancel(ctx)}

@@ -291,9 +291,9 @@ type App struct {
 	delegateUnreceived map[string]*SubagentRun // pruned records with unacknowledged reports, guarded by subRunsMu
 	subRunsMu          sync.Mutex
 	subagentIDs        subagentIDSequence
-	delegateWrites     map[string]int // in-flight structured file writes, guarded by subRunsMu
-	subSem             chan struct{}  // concurrency limiter (cap 4)
-	fileOpsMu          sync.Mutex     // serializes write ops (edit, create, delete) to prevent lost updates
+	delegateWrites     map[string]int   // in-flight structured file writes, guarded by subRunsMu
+	subSlots           subagentSlotPool // Shared by chat children and delegated model tasks.
+	fileOpsMu          sync.Mutex       // serializes write ops (edit, create, delete) to prevent lost updates
 
 	gitDiffMu     sync.Mutex
 	gitDiffCancel context.CancelFunc
@@ -415,7 +415,7 @@ func newAppState(dataDir string) *App {
 		compactingCancels:  map[string]context.CancelFunc{},
 		compactFailures:    map[string]int{},
 		histories:          map[string][]openai.ChatCompletionMessage{},
-		fileReadSlots:      make(chan struct{}, maxToolConcurrency),
+		fileReadSlots:      make(chan struct{}, maxConcurrentFileReads),
 		contextLocks:       map[string]*sessionContextLock{},
 		plans:              map[string][]PlanStep{},
 		planRevisions:      map[string]int64{},
@@ -433,7 +433,6 @@ func newAppState(dataDir string) *App {
 		sshClusters:         map[string]SSHServerNode{},
 		sshWorkspaceAllowed: map[string]map[string]bool{},
 		subRuns:             map[string]*SubagentRun{},
-		subSem:              make(chan struct{}, 4),
 		gitStatusCache:      map[string]gitStatusCacheEntry{},
 		gitStatusInFlight:   map[string]chan struct{}{},
 		gitStatusEpoch:      map[string]uint64{},
@@ -595,9 +594,10 @@ type ConfigState struct {
 	// sanitizer drops them. The frontend filters the sider menu and bounces
 	// an open page that gets hidden back to a visible one; no other
 	// behavior keys off this list.
-	HiddenModes     []string `json:"hiddenModes,omitempty"`
-	LLMRetries      int      `json:"llmRetries"`
-	ToolConcurrency int      `json:"toolConcurrency"`
+	HiddenModes         []string `json:"hiddenModes,omitempty"`
+	LLMRetries          int      `json:"llmRetries"`
+	ToolConcurrency     int      `json:"toolConcurrency"`
+	SubagentConcurrency int      `json:"subagentConcurrency"`
 	// AutoValidation* are nil for legacy configs (treated as disabled).
 	// Post-write checks only run for languages the user explicitly enabled
 	// in Settings.
@@ -1596,6 +1596,7 @@ func (a *App) ensureInitialized() error {
 	a.disabledSkills = normalizeSkillNameList(a.config.DisabledSkills)
 	a.config.DisabledSkills = cloneStringSlice(a.disabledSkills)
 	_ = a.loadSSHClusters()
+	a.subSlots.setLimit(a.config.SubagentConcurrency)
 	a.initialized = true
 	return nil
 }
@@ -2560,8 +2561,10 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		for {
 			// Rebuild transient notices from the current history after any recovery.
 			// Keep valid updates through retries; never resend an obsolete Ask.
+			var moreDelegateUpdates bool
 			if len(updates) != 0 {
 				updates = a.currentDelegateUpdates(updates)
+				updates, moreDelegateUpdates = a.batchDelegateUpdates(group, updates, cfg.ContextWindow, bd.Total)
 			}
 			attemptCtx := retryCtx
 			if slices.ContainsFunc(updates, func(u delegateUpdate) bool { return u.kind == "question" }) {
@@ -2575,6 +2578,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				requestMessages = append(make([]openai.ChatCompletionMessage, 0, len(messages)+3), messages...)
 				if len(updates) > 0 {
 					updateMessage = delegateUpdateMessage(updates)
+					if moreDelegateUpdates {
+						updateMessage.Content += "\nThis is a partial batch; more child updates remain queued for delivery."
+					}
 					requestMessages = append(requestMessages, updateMessage)
 				}
 				if stepPlanCheck != nil {

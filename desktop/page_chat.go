@@ -161,6 +161,9 @@ func (a *desktop) messageBody(t *conversation, i int, m map[string]any, role str
 		if tone == "subagent" {
 			content := str(m, "content")
 			uikit.ActivityHeader(t.transcriptKey("delegate-notice", i), "Subagent · "+content, false).Children(func() {
+				if status, label := delegateNoticeState(m); status != "" {
+					uikit.ActivityGutter(func() { uikit.ActivityStatus(label, pillDotColor(agentDotTone(status)), false) })
+				}
 				uikit.ActivityTitle("Subagent ·", a.currentPalette().accent)
 				uikit.ActivitySummary(content, content, a.secondaryInk())
 			})

@@ -180,8 +180,8 @@ func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 		t.Fatalf("expected both complete reports: %q", got)
 	}
 	awaitChildTest(t, rec.done)
-	if rec.endStatus() != "run:done" || len(turns) != 0 || len(a.subSem) != 0 {
-		t.Fatalf("unexpected extra turns or slots: %v %d %d", rec.errorEvents(), len(turns), len(a.subSem))
+	if rec.endStatus() != "run:done" || len(turns) != 0 || slotsInUse(a) != 0 {
+		t.Fatalf("unexpected extra turns or slots: %v %d %d", rec.errorEvents(), len(turns), slotsInUse(a))
 	}
 }
 
@@ -277,12 +277,14 @@ func TestSubagentCancelWhileQueuedAndWaiting(t *testing.T) {
 	}
 	awaitChildTest(t, g.wake)
 	a.takeDelegateUpdates(g)
-	for range cap(a.subSem) {
-		select {
-		case a.subSem <- struct{}{}:
-		default:
-			t.Fatal("waiting child held an execution slot")
+	if used := slotsInUse(a); used != 0 {
+		t.Fatalf("waiting child held an execution slot: %d", used)
+	}
+	for range DefaultSubagentConcurrency {
+		if err := a.acquireSubagentSlot(t.Context()); err != nil {
+			t.Fatal(err)
 		}
+		defer a.releaseSubagentSlot()
 	}
 	second, err := a.executeDelegate(ctx, cfg, "s", req)
 	if err != nil {
@@ -298,7 +300,7 @@ func TestSubagentCancelWhileQueuedAndWaiting(t *testing.T) {
 	}
 	cancel()
 	g.workers.Wait()
-	if len(h.recorded()) != 1 || len(a.subSem) != cap(a.subSem) {
+	if len(h.recorded()) != 1 || slotsInUse(a) != DefaultSubagentConcurrency {
 		t.Fatal("cancelled child started or released another owner's slot")
 	}
 	for _, r := range a.GetSubagents() {
@@ -458,7 +460,7 @@ func TestCancelledChildDoesNotEnterAvailableSlot(t *testing.T) {
 			if err := a.startDelegateSlot(ctx, r); err != context.Canceled {
 				t.Fatalf("start returned %v", err)
 			}
-			if r.Status != status || r.control.slot || len(a.subSem) != 0 {
+			if r.Status != status || r.control.slot || slotsInUse(a) != 0 {
 				t.Fatalf("cancelled child changed status or kept a slot: %+v", r)
 			}
 		}

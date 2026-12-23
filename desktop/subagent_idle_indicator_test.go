@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package desktop
 
-import "testing"
+import (
+	"testing"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 func TestComposerHidesRunIndicatorWhileWaitingForChildren(t *testing.T) {
 	tab := &conversation{ID: "session", RunID: "current", Busy: true}
@@ -172,5 +177,59 @@ func TestSubagentDeliveryNoticeSurvivesAdapterRetry(t *testing.T) {
 		str(saved.Messages[0], "tone") != "subagent" || pendingDelegateNotice(saved.Messages[0]) ||
 		str(saved.Messages[1], "content") != "review received" {
 		t.Fatalf("confirmed notice wasn't saved with the response: %#v", saved.Messages)
+	}
+}
+
+func TestSubagentDeliveryNoticeStatusSurvivesReload(t *testing.T) {
+	a, _ := desktopExtraRootsTestApp(t)
+	tab := &conversation{ID: "notice-status", Workspace: t.TempDir(), RunID: "current", Busy: true,
+		Messages: []map[string]any{{"role": "notice", "tone": "subagent", "content": "legacy · Done"}}}
+	a.tabs = []*conversation{tab}
+	apply := func(event string, fields map[string]any) {
+		fields["sessionId"], fields["runId"] = tab.ID, tab.RunID
+		a.applyEvent(event, fields)
+	}
+	apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{
+		{"role": "review", "status": "completed", "stopReason": "step_limit"},
+		{"role": "build", "status": "waiting"},
+	}})
+	apply("run:delegate_received", map[string]any{"delegateUpdateCount": 2})
+	if err := a.core.SaveSession(snapshot(tab)); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := a.core.LoadSession(tab.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := a.conversationFromSnapshot(saved)
+	if len(restored.Messages) != 3 {
+		t.Fatalf("notice history lost: %#v", restored.Messages)
+	}
+	if status, label := delegateNoticeState(restored.Messages[0]); status != "" || label != "" {
+		t.Fatal("legacy text-only notice acquired a guessed status")
+	}
+	if status, label := delegateNoticeState(restored.Messages[1]); status != "partial" || label != "Limit" || agentDotTone(status) != pillWarn {
+		t.Fatalf("lost restored limit: %q %q", status, label)
+	}
+	if status, label := delegateNoticeState(restored.Messages[2]); status != "waiting" || label != "Wait" || agentDotTone(status) != pillWarn {
+		t.Fatalf("lost restored waiting state: %q %q", status, label)
+	}
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(a.theme())
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16, 0, 0, 16)).Children(func() {
+			for i, m := range restored.Messages {
+				a.messageBody(restored, i, m, "notice")
+			}
+		})
+	}, 640, 140)
+	defer tt.Close()
+	tt.Frame()
+	for _, label := range []string{"Limit", "Wait"} {
+		if _, ok := tt.AccessNamed(label); !ok {
+			t.Fatalf("restored status dot missing accessible state %q: %v", label, tt.Texts())
+		}
+	}
+	if _, ok := tt.AccessNamed("Done"); ok {
+		t.Fatal("legacy notice unexpectedly drew a guessed dot")
 	}
 }

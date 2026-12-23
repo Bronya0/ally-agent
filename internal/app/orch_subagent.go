@@ -809,19 +809,6 @@ func (a *App) pruneSubagentRecords() {
 	}
 }
 
-func (a *App) acquireSubagentSlot(ctx context.Context) error {
-	select {
-	case a.subSem <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (a *App) releaseSubagentSlot() {
-	<-a.subSem
-}
-
 func chatDelegatePrompt() string {
 	return promptBlock("system-rules", "core", priorityOrderDeclaration()+"\n"+
 		"Complete only the assigned task for the parent. Use only declared tools. Stay within the task scope described by the parent. Use file tools for changes. Use command for inspection, tests, and builds, not to evade file checks. Do not start persistent work. If blocked by a missing decision, use ask when available; it goes only to the parent. If ask is unavailable, stop and explain the blocker, the decision needed, and any completed work in your final report. Do not guess. Follow parent updates. Never contact the user. Report concise findings, evidence, changes, checks and gaps.\n"+

@@ -4,6 +4,7 @@ package desktop
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
@@ -84,7 +85,9 @@ func (c *activityCard) set(tab activityTab, present, active bool) {
 func (a *desktop) activityPanel(t *conversation) {
 	st := t.uiState()
 	card := st.card
-	counts := ui.NewMemo(st.agents.counts)
+	overview := ui.NewMemo(st.agents.counts)
+	counts := func() [agentCountSize]int { return overview.Get().total }
+	secondary := a.secondaryInk()
 	label := func(tab activityTab) string {
 		if tab == activityPlan {
 			return "Plan"
@@ -97,7 +100,7 @@ func (a *desktop) activityPanel(t *conversation) {
 		DisclosureLabel: locales.Text("展开/收起活动"),
 		OnSelect:        func() { card.manual = true },
 		Header: func(tab activityTab, width func() float32) {
-			compact := func() bool { w := width(); return w > 0 && w < 340 }
+			compact := func() bool { w := width(); return w > 0 && w < 650 }
 			ui.Text(label(tab)).Style(s.FontSize(fsSmall), s.FontWeight(s.Bold), s.SingleLine(true), s.NoShrink(true))
 			if tab == activityPlan {
 				ui.Text(func() string {
@@ -107,28 +110,39 @@ func (a *desktop) activityPanel(t *conversation) {
 			} else {
 				ui.Row().Style(s.MinWidth(0), s.Overflow(s.ClipX), s.Gap(9), s.Align(s.Center)).Children(func() {
 					ui.DynamicOn(compact, func(narrow bool) {
-						agentCountLabel(counts.Get, agentCountWaiting, pillWarn, "Wait")
-						agentCountLabel(counts.Get, agentCountActive, pillAccent, "Run")
+						compactLive := func() bool {
+							v := counts()
+							return narrow && v[agentCountQueued] > 0 && v[agentCountRunning]+v[agentCountWaiting] > 0
+						}
+						ui.Show(compactLive, func() {
+							summary := func() string { return agentCountsSummary(counts()) }
+							uikit.Tooltip(ui.Text(func() string { return compactAgentLiveCounts(counts()) }).Label(summary).Style(
+								s.FontSize(fsTiny), s.FontWeight(s.Regular), s.TextColor(s.Palette.Text), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)), summary)
+						})
+						ui.Show(func() bool { return !compactLive() }, func() {
+							agentCountLabel(overview.Get, agentCountWaiting, secondary)
+							agentCountLabel(overview.Get, agentCountRunning, secondary)
+							agentCountLabel(overview.Get, agentCountQueued, secondary)
+						})
 						// On a narrow chat reserve room for the plan progress and
 						// actionable children. History remains in the agent list.
 						ui.Show(func() bool {
-							v := counts.Get()
-							return !narrow || v[agentCountActive]+v[agentCountWaiting] == 0
+							v := counts()
+							return !narrow || v[agentCountRunning]+v[agentCountWaiting]+v[agentCountQueued] == 0
 						}, func() {
-							if narrow {
-								summary := func() string {
-									v := counts.Get()
-									return fmt.Sprintf("%d Fail · %d Done · %d Cancel", v[agentCountFailed], v[agentCountFinished], v[agentCountCancelled])
-								}
+							aggregate := func() bool { return narrow && agentTerminalTypes(counts()) > 1 }
+							ui.Show(aggregate, func() {
+								summary := func() string { return agentTerminalSummary(counts()) }
 								uikit.Tooltip(ui.Text(func() string {
-									v := counts.Get()
-									return fmt.Sprintf("%d Ended", v[agentCountFailed]+v[agentCountFinished]+v[agentCountCancelled])
-								}).Label(summary).Style(s.FontSize(fsSmall), s.FontWeight(s.Bold), s.SingleLine(true), s.NoShrink(true)), summary)
-								return
-							}
-							agentCountLabel(counts.Get, agentCountFailed, pillDanger, "Fail")
-							agentCountLabel(counts.Get, agentCountFinished, pillOK, "Done")
-							agentCountLabel(counts.Get, agentCountCancelled, pillNeutral, "Cancel")
+									return fmt.Sprintf("%d Ended", agentTerminalCount(counts()))
+								}).Label(summary).Style(s.FontSize(fsTiny), s.FontWeight(s.Regular), s.TextColor(secondary), s.SingleLine(true), s.NoShrink(true),
+									s.When(func() bool { return agentTerminalCount(overview.Get().current) > 0 }, s.TextColor(s.Palette.Text))), summary)
+							})
+							ui.Show(func() bool { return !aggregate() }, func() {
+								for _, bucket := range agentTerminalBuckets {
+									agentCountLabel(overview.Get, bucket, secondary)
+								}
+							})
 						})
 					})
 				})
@@ -138,7 +152,56 @@ func (a *desktop) activityPanel(t *conversation) {
 		if tab == activityPlan {
 			a.planPanelBody(t)
 		} else {
-			a.subagentPanelBody(t, counts.Get)
+			a.subagentPanelBody(t, counts)
 		}
 	})
+}
+
+// A small header keeps Run, Queue and Wait distinct without making the Plan tab
+// or disclosure unreachable. The tooltip preserves the full words and totals.
+func compactAgentLiveCounts(v [agentCountSize]int) string {
+	parts := make([]string, 0, 3)
+	for _, item := range []struct {
+		bucket agentCount
+		label  string
+	}{{agentCountRunning, "R"}, {agentCountQueued, "Q"}, {agentCountWaiting, "W"}} {
+		if n := v[item.bucket]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d%s", n, item.label))
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+func agentTerminalCount(v [agentCountSize]int) int {
+	return v[agentCountFailed] + v[agentCountTimeout] + v[agentCountLimit] + v[agentCountFinished] + v[agentCountCancelled]
+}
+
+var agentTerminalBuckets = [...]agentCount{agentCountFailed, agentCountTimeout, agentCountLimit, agentCountFinished, agentCountCancelled}
+
+func agentTerminalTypes(v [agentCountSize]int) int {
+	n := 0
+	for _, bucket := range agentTerminalBuckets {
+		if v[bucket] > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+func agentTerminalSummary(v [agentCountSize]int) string {
+	parts := make([]string, 0, 5)
+	for _, bucket := range agentTerminalBuckets {
+		if n := v[bucket]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, agentCountLabels[bucket].label))
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+func agentCountsSummary(v [agentCountSize]int) string {
+	live := fmt.Sprintf("%d Run · %d Queue · %d Wait", v[agentCountRunning], v[agentCountQueued], v[agentCountWaiting])
+	if terminal := agentTerminalSummary(v); terminal != "" {
+		return live + " · " + terminal
+	}
+	return live
 }

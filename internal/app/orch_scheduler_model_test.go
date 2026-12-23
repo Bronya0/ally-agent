@@ -149,8 +149,12 @@ func TestQueuedScheduledTaskKeepsCancelOrTimeoutStatus(t *testing.T) {
 			a.config = ConfigState{Workspace: root, Models: []ModelConfig{
 				{ModelID: "test-id", ProviderName: "test", Model: "test-model", APIFormat: apiFormatOpenAIChat},
 			}}
-			a.subSem = make(chan struct{}, 1)
-			a.subSem <- struct{}{} // Keep the task in the wait path without starting a model.
+			a.subSlots.setLimit(1)
+			// Keep the task in the wait path without starting a model.
+			if err := a.acquireSubagentSlot(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			defer a.releaseSubagentSlot()
 			task := ScheduledTask{ID: "task", Workspace: root, Instruction: "queued", ModelID: "test-id", TimeoutSeconds: 10, Running: true}
 			m := &scheduledTaskManager{
 				app: a, path: filepath.Join(root, "tasks.json"), tasks: map[string]*ScheduledTask{task.ID: &task},

@@ -112,6 +112,17 @@ func TestActivityPanelSharesDisclosureAndKeepsBothTabs(t *testing.T) {
 	if !card.open.Peek() || !tt.HasText("New batch") {
 		t.Fatal("new activity did not open its tab")
 	}
+	event("sub:done", map[string]any{"id": "B", "status": "completed", "stopReason": "step_limit"})
+	event("sub:spawn", map[string]any{"id": "C", "status": "queued"})
+	event("sub:done", map[string]any{"id": "C", "status": "timed_out", "stopReason": "step_limit", "error": "no final report"})
+	for _, label := range []string{"1 Done", "1 Limit", "1 Timeout"} {
+		if !tt.HasText(label) {
+			t.Fatalf("missing separate terminal status %q: %v", label, tt.Texts())
+		}
+	}
+	if tt.HasText("2 Done") || tt.HasText("1 Fail") {
+		t.Fatalf("terminal statuses were miscounted: %v", tt.Texts())
+	}
 	waitExtraRootsWrites(t, a)
 	if other.uiState().card.open.Peek() || len(other.uiState().card.tabs()) != 0 {
 		t.Fatal("activity leaked into another conversation")
@@ -154,7 +165,7 @@ func TestActivityPanelNarrowKeepsLiveStatusVisible(t *testing.T) {
 	chat := &conversation{ID: "narrow"}
 	st := chat.uiState()
 	st.setPlan([]backend.PlanStep{{Title: "step", Status: "in_progress"}}, true)
-	for i, status := range []string{"running", "error", "completed", "waiting", "cancelled"} {
+	for i, status := range []string{"running", "error", "completed", "waiting", "cancelled", "timed_out", "partial"} {
 		st.agents.publish(map[string]any{"subId": string(rune('a' + i)), "status": status})
 	}
 	tt := ui.NewTester(func() {
@@ -174,15 +185,32 @@ func TestActivityPanelNarrowKeepsLiveStatusVisible(t *testing.T) {
 			t.Fatalf("narrow header clipped %q: rect=%+v, toggle=%+v", label, r, toggle)
 		}
 	}
+	st.agents.publish(map[string]any{"subId": "queued", "status": "queued"})
+	tt.Advance(time.Second)
+	for _, label := range []string{"0/1", "1R · 1Q · 1W", "1 Run · 1 Queue · 1 Wait · 1 Fail · 1 Timeout · 1 Limit · 1 Done · 1 Cancel"} {
+		r, found := tt.Find(label)
+		if !found || r.W <= 0 || r.X+r.W > toggle.X {
+			t.Fatalf("queued header clipped %q: rect=%+v, toggle=%+v", label, r, toggle)
+		}
+	}
 	st.setPlan([]backend.PlanStep{{Title: "step", Status: "done"}}, true)
-	for _, id := range []string{"a", "d"} {
+	for _, id := range []string{"a", "d", "queued"} {
 		st.agents.publish(map[string]any{"subId": id, "status": "completed"})
 	}
 	tt.Advance(time.Second)
-	for _, label := range []string{"1/1", "5 Ended", "1 Fail · 3 Done · 1 Cancel"} {
+	for _, label := range []string{"1/1", "8 Ended", "1 Fail · 1 Timeout · 1 Limit · 4 Done · 1 Cancel"} {
 		r, found := tt.Find(label)
 		if !found || r.W <= 0 || r.X+r.W > toggle.X {
 			t.Fatalf("terminal header clipped %q: rect=%+v", label, r)
 		}
+	}
+	// A narrow all-Done card can show the real terminal state rather than
+	// the generic mixed-status total.
+	for _, id := range []string{"b", "e", "f", "g"} {
+		st.agents.publish(map[string]any{"subId": id, "status": "completed"})
+	}
+	tt.Advance(time.Second)
+	if !tt.HasText("8 Done") || tt.HasText("8 Ended") {
+		t.Fatalf("single terminal status should remain explicit: %v", tt.Texts())
 	}
 }

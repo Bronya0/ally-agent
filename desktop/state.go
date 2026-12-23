@@ -418,6 +418,7 @@ type settingsForm struct {
 	Tab                   string
 	Retries               float64
 	Concurrency           float64
+	SubagentConcurrency   float64
 	CompactTimeout        float64
 	Threshold             float64
 	ThresholdPercentInput string
@@ -474,6 +475,7 @@ func (a *desktop) syncSettingsForm() {
 	f.Tab = a.settingsTab
 	f.Retries = float64(cfg.LLMRetries)
 	f.Concurrency = float64(cfg.ToolConcurrency)
+	f.SubagentConcurrency = float64(cfg.SubagentConcurrency)
 	f.AllowPrivate = boolValue(cfg.AllowPrivateNetwork)
 	f.AutoUpdate = boolValue(cfg.AutoUpdate)
 	f.Autostart = a.autostartValue
@@ -509,6 +511,9 @@ func clampView(v, def float64) float64 {
 // shows. Both the input mirrors and the dirty check treat unset values as
 // the same defaults, without changing the raw draft on load.
 func normalizeSettingsConfig(cfg backend.ConfigState) backend.ConfigState {
+	if cfg.SubagentConcurrency <= 0 {
+		cfg.SubagentConcurrency = backend.DefaultSubagentConcurrency
+	}
 	if cfg.AllowPrivateNetwork == nil {
 		cfg.AllowPrivateNetwork = boolPtr(false)
 	}

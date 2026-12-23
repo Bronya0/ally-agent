@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -225,6 +226,53 @@ func (a *App) takeDelegateUpdatesForSession(g *delegateGroup, sessionID string) 
 		return cmp.Or(cmp.Compare(x.run.StartTime, y.run.StartTime), cmp.Compare(x.run.ID, y.run.ID), cmp.Compare(x.seq, y.seq))
 	})
 	return append(replay, updates...)
+}
+
+// Keep a burst of child reports within one main-model request's context
+// headroom, not a fixed child count. Questions get priority; deferred reports
+// retain their full text and receipt identity. An individual oversized update
+// is still delivered intact so the normal overflow recovery can handle it.
+func (a *App) batchDelegateUpdates(g *delegateGroup, updates []delegateUpdate, window, used int) ([]delegateUpdate, bool) {
+	if len(updates) == 0 {
+		return updates, false
+	}
+	budget := 32000 // conservative batch when the model window is unknown
+	if window > 0 {
+		budget = window - used - window/10
+	}
+	// Reserve 10% of a known window for response/estimation error, plus
+	// the notice framing and structured Ask instructions.
+	budget = max(1, budget-512)
+	slices.SortStableFunc(updates, func(x, y delegateUpdate) int {
+		if x.kind == "question" && y.kind != "question" {
+			return -1
+		}
+		if y.kind == "question" && x.kind != "question" {
+			return 1
+		}
+		return 0
+	})
+	keep := 0
+	for _, u := range updates {
+		cost := estimateTokensFromText(strconv.Quote(u.text)) + estimateTokensFromText(u.run.ID) + 8
+		if u.kind == "question" {
+			cost += estimateTokensFromText(strconv.Quote(u.run.Role))
+		}
+		if keep > 0 && cost > budget {
+			break
+		}
+		budget -= cost
+		keep++
+	}
+	a.subRunsMu.Lock()
+	if keep < len(updates) {
+		// The parent is the only consumer. Preserve deferred order ahead of
+		// reports published by workers while this snapshot was being built.
+		g.pending = slices.Concat(updates[keep:], g.pending)
+	}
+	more := len(g.pending) > 0
+	a.subRunsMu.Unlock()
+	return updates[:keep], more
 }
 
 // A retry may outlive a question: a child can be cancelled or its Ask can

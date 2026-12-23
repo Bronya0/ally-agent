@@ -36,6 +36,30 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// UiGlobalSubagentConcurrencyNote says "All conversations and scheduled model tasks share execution slots. Excess tasks are queued, range 1–1000, default 4."
+// in the language the app shows.
+func UiGlobalSubagentConcurrencyNote() string {
+	return Catalog.Say("ui_global_subagent_concurrency_note", nil)
+}
+
+// UiGlobalSubagentConcurrencyNote says "All conversations and scheduled model tasks share execution slots. Excess tasks are queued, range 1–1000, default 4."
+// in the language of msgs.
+func (msgs Messages) UiGlobalSubagentConcurrencyNote() string {
+	return Catalog.Format(msgs.locale, "ui_global_subagent_concurrency_note", nil)
+}
+
+// UiGlobalSubagentConcurrency says "Global subagent concurrency"
+// in the language the app shows.
+func UiGlobalSubagentConcurrency() string {
+	return Catalog.Say("ui_global_subagent_concurrency", nil)
+}
+
+// UiGlobalSubagentConcurrency says "Global subagent concurrency"
+// in the language of msgs.
+func (msgs Messages) UiGlobalSubagentConcurrency() string {
+	return Catalog.Format(msgs.locale, "ui_global_subagent_concurrency", nil)
+}
+
 // UiAgentQueued says "Queued"
 // in the language the app shows.
 func UiAgentQueued() string {
@@ -5868,13 +5892,13 @@ func (msgs Messages) Ui96192d4c74ae() string {
 	return Catalog.Format(msgs.locale, "ui_96192d4c74ae", nil)
 }
 
-// Ui33fa6c76d15c says "Number of tools executed simultaneously, range 1–16, default 4."
+// Ui33fa6c76d15c says "Maximum concurrent tools in each batch per agent, range 1–128, default 4."
 // in the language the app shows.
 func Ui33fa6c76d15c() string {
 	return Catalog.Say("ui_33fa6c76d15c", nil)
 }
 
-// Ui33fa6c76d15c says "Number of tools executed simultaneously, range 1–16, default 4."
+// Ui33fa6c76d15c says "Maximum concurrent tools in each batch per agent, range 1–128, default 4."
 // in the language of msgs.
 func (msgs Messages) Ui33fa6c76d15c() string {
 	return Catalog.Format(msgs.locale, "ui_33fa6c76d15c", nil)
@@ -8076,13 +8100,13 @@ func (msgs Messages) Ui279fbaf25966() string {
 	return Catalog.Format(msgs.locale, "ui_279fbaf25966", nil)
 }
 
-// UiA04fdd69a58f says "Tool execution concurrency"
+// UiA04fdd69a58f says "Per-agent tool concurrency"
 // in the language the app shows.
 func UiA04fdd69a58f() string {
 	return Catalog.Say("ui_a04fdd69a58f", nil)
 }
 
-// UiA04fdd69a58f says "Tool execution concurrency"
+// UiA04fdd69a58f says "Per-agent tool concurrency"
 // in the language of msgs.
 func (msgs Messages) UiA04fdd69a58f() string {
 	return Catalog.Format(msgs.locale, "ui_a04fdd69a58f", nil)
@@ -10080,13 +10104,13 @@ func (msgs Messages) Ui77ff2042727b() string {
 	return Catalog.Format(msgs.locale, "ui_77ff2042727b", nil)
 }
 
-// UiEb2f6c73ca6b says "Control retries after failed requests and the number of tools running simultaneously."
+// UiEb2f6c73ca6b says "Control retries after failed requests, tool concurrency per agent, and global subagent concurrency."
 // in the language the app shows.
 func UiEb2f6c73ca6b() string {
 	return Catalog.Say("ui_eb2f6c73ca6b", nil)
 }
 
-// UiEb2f6c73ca6b says "Control retries after failed requests and the number of tools running simultaneously."
+// UiEb2f6c73ca6b says "Control retries after failed requests, tool concurrency per agent, and global subagent concurrency."
 // in the language of msgs.
 func (msgs Messages) UiEb2f6c73ca6b() string {
 	return Catalog.Format(msgs.locale, "ui_eb2f6c73ca6b", nil)

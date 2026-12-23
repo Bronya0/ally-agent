@@ -89,6 +89,7 @@ func normalizeStoredConfig(cfg ConfigState) ConfigState {
 		cfg.GitBashPath = resolveGitBashPath(cfg.GitBashPath)
 	}
 	cfg.ToolConcurrency = clampToolConcurrency(cfg.ToolConcurrency)
+	cfg.SubagentConcurrency = clampSubagentConcurrency(cfg.SubagentConcurrency)
 	cfg.ProxyMode = normalizeProxyMode(cfg.ProxyMode)
 	cfg.ProxyURL = strings.TrimSpace(cfg.ProxyURL)
 	cfg.ProxyNoProxy = strings.TrimSpace(cfg.ProxyNoProxy)
@@ -291,6 +292,9 @@ func settingsConfig(base, req ConfigState) ConfigState {
 	}
 	if req.ToolConcurrency != 0 {
 		cfg.ToolConcurrency = req.ToolConcurrency
+	}
+	if req.SubagentConcurrency != 0 {
+		cfg.SubagentConcurrency = req.SubagentConcurrency
 	}
 	cfg.LLMRetries = req.LLMRetries
 	if req.CompactThreshold != 0 {

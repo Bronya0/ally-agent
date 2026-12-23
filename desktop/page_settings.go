@@ -144,6 +144,7 @@ func (a *desktop) settingsConfigDraft() backend.ConfigState {
 	}
 	cfg.LLMRetries = int(a.settings.Retries)
 	cfg.ToolConcurrency = int(a.settings.Concurrency)
+	cfg.SubagentConcurrency = int(a.settings.SubagentConcurrency)
 	allow := a.settings.AllowPrivate
 	cfg.AllowPrivateNetwork = &allow
 	autoUpdate := a.settings.AutoUpdate
@@ -346,12 +347,15 @@ func (a *desktop) settingsGeneralContent(selected int) {
 				a.touchUI("workspace-prompts")
 			})
 		})
-		a.settingsCard("settings-execution", locales.Text("请求与执行"), locales.Text("控制请求失败后的重试，以及同时运行的工具数量。"), func() {
+		a.settingsCard("settings-execution", locales.Text("请求与执行"), locales.Text("控制请求失败后的重试、单代理工具并发及全局子代理并发。"), func() {
 			a.settingsRow("llm-retries-row", locales.Text("LLM 请求重试次数"), locales.Text("0 表示不重试；默认 6 次，最多 10 次。"), settingsNumberWidth, func() ui.Element {
 				return uikit.NumberInput("llm-retries", locales.Text("LLM 请求重试次数"), &a.settings.Retries, 0, 10, 1, a.secondaryInk())
 			})
-			a.settingsRow("tool-concurrency-row", locales.Text("工具执行并发度"), locales.Text("同时执行的工具数，范围 1–16，默认 4。"), settingsNumberWidth, func() ui.Element {
-				return uikit.NumberInput("tool-concurrency", locales.Text("工具执行并发度"), &a.settings.Concurrency, 1, 16, 1, a.secondaryInk())
+			a.settingsRow("tool-concurrency-row", locales.Text("单代理工具执行并发度"), locales.Text("单个代理每批工具的并发上限，范围 1–128，默认 4。"), settingsNumberWidth, func() ui.Element {
+				return uikit.NumberInput("tool-concurrency", locales.Text("单代理工具执行并发度"), &a.settings.Concurrency, backend.MinToolConcurrency, backend.MaxToolConcurrency, 1, a.secondaryInk())
+			})
+			a.settingsRow("subagent-concurrency-row", locales.Text("全局子代理执行并发度"), locales.Text("所有会话与模型定时任务共用执行槽；超出时排队，范围 1–1000，默认 4。"), settingsNumberWidth, func() ui.Element {
+				return uikit.NumberInput("subagent-concurrency", locales.Text("全局子代理执行并发度"), &a.settings.SubagentConcurrency, backend.MinSubagentConcurrency, backend.MaxSubagentConcurrency, 1, a.secondaryInk())
 			})
 		})
 		a.settingsCard("settings-session-headers", locales.Text("会话请求头"), locales.Text("保存后对后续任务生效；手动配置的同名请求头不受影响。"), func() {

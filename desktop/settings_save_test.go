@@ -62,6 +62,15 @@ func TestSettingsPageStagesControlsAndCommitsFinalValues(t *testing.T) {
 		tt.Type(text)
 		tt.Frame()
 	}
+	for _, input := range []struct{ label, value string }{
+		{"单代理工具执行并发度", "128"}, {"全局子代理执行并发度", "1000"},
+	} {
+		r = settingsControlBounds(t, tt, ui.RoleGroup, input.label)
+		tt.ClickAt(ui.Point{X: r.X + 10, Y: r.Y + r.H/2})
+		tt.Key(ui.Cmd, ui.KeyA)
+		tt.Type(input.value)
+		tt.Frame()
+	}
 	a.configDraft.CustomPrompt = "final prompt"
 	a.settings.BgOpacity = 0
 	a.selectAppearance("light")
@@ -92,7 +101,7 @@ func TestSettingsPageStagesControlsAndCommitsFinalValues(t *testing.T) {
 	// The leave entry must capture final numeric input. The headless fixture has
 	// no native window, so persist that same captured plan explicitly below.
 	a.commitSettingsOnLeave()
-	if a.configDraft.LLMRetries != 0 {
+	if a.configDraft.LLMRetries != 0 || a.configDraft.ToolConcurrency != 128 || a.configDraft.SubagentConcurrency != 1000 {
 		t.Fatal("leaving settings did not capture final numeric input")
 	}
 	plan := a.prepareSettingsCommit()
@@ -119,7 +128,7 @@ func TestSettingsPageStagesControlsAndCommitsFinalValues(t *testing.T) {
 	if err := json.Unmarshal(data, &disk); err != nil {
 		t.Fatal(err)
 	}
-	if loaded.LLMRetries != 0 || disk.LLMRetries != 0 || disk.CustomPrompt != "final prompt" || disk.BackgroundOpacity != 0 ||
+	if loaded.LLMRetries != 0 || loaded.ToolConcurrency != 128 || loaded.SubagentConcurrency != 1000 || disk.LLMRetries != 0 || disk.ToolConcurrency != 128 || disk.SubagentConcurrency != 1000 || disk.CustomPrompt != "final prompt" || disk.BackgroundOpacity != 0 ||
 		!boolValue(disk.AutoValidationGo) || !reflect.DeepEqual(disk.HiddenModes, []string{"skills"}) {
 		t.Fatalf("final control values did not reach disk: %+v", disk)
 	}
@@ -132,7 +141,7 @@ func TestSettingsPageStagesControlsAndCommitsFinalValues(t *testing.T) {
 	}
 	// The next visit must show the committed zero and final values.
 	a.beginSettings()
-	if a.settings.Retries != 0 || a.settings.BgOpacity != 0 || !a.settings.Validation["Go"] {
+	if a.settings.Retries != 0 || a.settings.Concurrency != 128 || a.settings.SubagentConcurrency != 1000 || a.settings.BgOpacity != 0 || !a.settings.Validation["Go"] {
 		t.Fatal("reopening settings lost committed values")
 	}
 }
@@ -409,7 +418,7 @@ func TestSettingsNextCommitRetriesEditsAfterEarlierFailure(t *testing.T) {
 // miss settingsConfigDraft's conversion back to persisted configuration.
 func TestSettingsFormScalarMirrorsReachConfig(t *testing.T) {
 	mirrors := map[string]string{
-		"Retries": "LLMRetries", "Concurrency": "ToolConcurrency", "CompactTimeout": "CompactTimeoutSeconds",
+		"Retries": "LLMRetries", "Concurrency": "ToolConcurrency", "SubagentConcurrency": "SubagentConcurrency", "CompactTimeout": "CompactTimeoutSeconds",
 		"Threshold": "CompactThreshold", "ThresholdTokens": "CompactThresholdTokens",
 		"FontMessage": "MessageFontSize", "FontCode": "CodeFontSize", "FontTool": "ToolFontSize",
 		"FontSub": "SubFontSize", "FontAux": "AuxFontSize", "BgOpacity": "BackgroundOpacity",

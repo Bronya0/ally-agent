@@ -76,13 +76,14 @@ func TestSubagentTerminalCardAndDeliveryAgree(t *testing.T) {
 	tests := []struct {
 		name, event, status, reason, err, wantCard, wantLabel string
 		bucket                                                agentCount
+		tone                                                  pillTone
 	}{
-		{"completed", "sub:done", "completed", "", "", "success", "Done", agentCountFinished},
-		{"step limit report", "sub:done", "completed", "step_limit", "", "partial", "Limit", agentCountFinished},
-		{"step limit no report", "sub:done", "timed_out", "step_limit", "no report", "timed_out", "Timeout", agentCountFailed},
-		{"timeout error", "sub:error", "timed_out", "", "deadline", "timed_out", "Timeout", agentCountFailed},
-		{"failed", "sub:error", "failed", "", "error", "error", "Fail", agentCountFailed},
-		{"cancelled", "sub:error", "cancelled", "", "cancelled", "cancelled", "Cancel", agentCountCancelled},
+		{"completed", "sub:done", "completed", "", "", "success", "Done", agentCountFinished, pillOK},
+		{"step limit report", "sub:done", "completed", "step_limit", "", "partial", "Limit", agentCountLimit, pillWarn},
+		{"step limit no report", "sub:done", "timed_out", "step_limit", "no report", "timed_out", "Timeout", agentCountTimeout, pillDanger},
+		{"timeout error", "sub:error", "timed_out", "", "deadline", "timed_out", "Timeout", agentCountTimeout, pillDanger},
+		{"failed", "sub:error", "failed", "", "error", "error", "Fail", agentCountFailed, pillDanger},
+		{"cancelled", "sub:error", "cancelled", "", "cancelled", "cancelled", "Cancel", agentCountCancelled, pillNeutral},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -99,7 +100,7 @@ func TestSubagentTerminalCardAndDeliveryAgree(t *testing.T) {
 				t.Fatal("missing terminal card")
 			}
 			row := item.data.peek()
-			_, label := agentStatus(row)
+			status, label := agentStatus(row)
 			if str(row, "status") != tt.wantCard || label != tt.wantLabel || agentCountBucket(row) != tt.bucket {
 				t.Fatalf("terminal status=%q label=%q bucket=%v", str(row, "status"), label, agentCountBucket(row))
 			}
@@ -107,7 +108,8 @@ func TestSubagentTerminalCardAndDeliveryAgree(t *testing.T) {
 				{"id": "a1", "role": "review", "status": tt.status, "stopReason": tt.reason},
 			}})
 			notice := tab.Messages[len(tab.Messages)-1]
-			if !pendingDelegateNotice(notice) || str(notice, "content") != "review · "+label {
+			noticeStatus, noticeLabel := delegateNoticeState(notice)
+			if !pendingDelegateNotice(notice) || str(notice, "content") != "review · "+label || noticeStatus != status || noticeLabel != label || agentDotTone(noticeStatus) != tt.tone {
 				t.Fatalf("notice disagrees with the card: %#v (label=%q)", notice, label)
 			}
 		})

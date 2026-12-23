@@ -665,8 +665,11 @@ func TestSaveConfigClearsCustomPrompt(t *testing.T) {
 func TestAgentDelegateSemaphoreRespectsCancelledContext(t *testing.T) {
 	redirectAppStateDir(t)
 	app := newModelTestApp(t)
-	for i := 0; i < cap(app.subSem); i++ {
-		app.subSem <- struct{}{}
+	for range DefaultSubagentConcurrency {
+		if err := app.acquireSubagentSlot(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer app.releaseSubagentSlot()
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

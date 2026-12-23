@@ -20,6 +20,7 @@ type apiRuntimeSettings struct {
 	SendXSessionIDHeader     *bool   `json:"sendXSessionIdHeader,omitempty"`
 	LLMRetries               *int    `json:"llmRetries,omitempty"`
 	ToolConcurrency          *int    `json:"toolConcurrency,omitempty"`
+	SubagentConcurrency      *int    `json:"subagentConcurrency,omitempty"`
 	AutoValidationPython     *bool   `json:"autoValidationPython,omitempty"`
 	AutoValidationGo         *bool   `json:"autoValidationGo,omitempty"`
 	AutoValidationJavaScript *bool   `json:"autoValidationJavaScript,omitempty"`
@@ -41,7 +42,7 @@ func (a *App) apiHandleGetSettings(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{
 		"proxyMode": normalizeProxyMode(cfg.ProxyMode), "proxyNoProxy": cfg.ProxyNoProxy, "userAgent": cfg.UserAgent,
 		"sendSessionIdHeader": boolDefault(cfg.SendSessionIDHeader, true), "sendXSessionIdHeader": boolDefault(cfg.SendXSessionIDHeader, true),
-		"llmRetries": cfg.LLMRetries, "toolConcurrency": clampToolConcurrency(cfg.ToolConcurrency), "autoUpdate": cfg.autoUpdateEnabled(),
+		"llmRetries": cfg.LLMRetries, "toolConcurrency": clampToolConcurrency(cfg.ToolConcurrency), "subagentConcurrency": clampSubagentConcurrency(cfg.SubagentConcurrency), "autoUpdate": cfg.autoUpdateEnabled(),
 	}
 	for _, binding := range validationPreferenceBindings {
 		out[binding.key] = validationEnabled(*binding.configField(&cfg))
@@ -97,8 +98,12 @@ func (a *App) apiHandlePutSettings(w http.ResponseWriter, r *http.Request) {
 		apiWriteError(w, 400, "llmRetries must be between 0 and 10")
 		return
 	}
-	if req.ToolConcurrency != nil && (*req.ToolConcurrency < minToolConcurrency || *req.ToolConcurrency > maxToolConcurrency) {
-		apiWriteError(w, 400, "toolConcurrency must be between 1 and 16")
+	if req.ToolConcurrency != nil && (*req.ToolConcurrency < MinToolConcurrency || *req.ToolConcurrency > MaxToolConcurrency) {
+		apiWriteError(w, 400, fmt.Sprintf("toolConcurrency must be between %d and %d", MinToolConcurrency, MaxToolConcurrency))
+		return
+	}
+	if req.SubagentConcurrency != nil && (*req.SubagentConcurrency < MinSubagentConcurrency || *req.SubagentConcurrency > MaxSubagentConcurrency) {
+		apiWriteError(w, 400, fmt.Sprintf("subagentConcurrency must be between %d and %d", MinSubagentConcurrency, MaxSubagentConcurrency))
 		return
 	}
 	if req.UserAgent != nil && strings.ContainsAny(*req.UserAgent, "\r\n") {
@@ -130,6 +135,9 @@ func (a *App) apiHandlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.ToolConcurrency != nil {
 			c.ToolConcurrency = *req.ToolConcurrency
+		}
+		if req.SubagentConcurrency != nil {
+			c.SubagentConcurrency = *req.SubagentConcurrency
 		}
 		if req.AutoUpdate != nil {
 			c.AutoUpdate = req.AutoUpdate

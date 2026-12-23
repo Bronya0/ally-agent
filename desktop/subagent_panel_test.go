@@ -320,6 +320,88 @@ func TestSubagentPanelUsesCreationOrderAcrossStatuses(t *testing.T) {
 	assertOrder("newest", "pending-identity", "tie", "middle", "old")
 }
 
+func TestSubagentPanelHistoryFollowsParentRun(t *testing.T) {
+	chat := &conversation{ID: "chat"}
+	a := &desktop{prefs: defaultPrefs(), tabs: []*conversation{chat}, sessionDeleting: map[string]bool{chat.ID: true}}
+	panel := &chat.uiState().agents
+	event := func(name string, fields map[string]any) {
+		fields["sessionId"] = chat.ID
+		a.applyEvent(name, fields)
+	}
+	check := func(wantAll, wantCurrent [agentCountSize]int) {
+		t.Helper()
+		if all, current := panel.counts().total, panel.counts().current; all != wantAll || current != wantCurrent {
+			t.Fatalf("all %v, current %v, want %v and %v", all, current, wantAll, wantCurrent)
+		}
+	}
+	event("run:start", map[string]any{"runId": "first"})
+	event("sub:spawn", map[string]any{"id": "old", "runId": "first"})
+	event("sub:done", map[string]any{"id": "old", "summary": "old report"})
+	event("run:done", map[string]any{"runId": "first"})
+	check([agentCountSize]int{0, 0, 1}, [agentCountSize]int{0, 0, 1}) // last run remains vivid
+
+	event("run:start", map[string]any{"runId": "second"})
+	event("sub:spawn", map[string]any{"id": "lingering", "runId": "first"})
+	event("sub:spawn", map[string]any{"id": "new", "runId": "second"})
+	event("sub:done", map[string]any{"id": "new", "summary": "new report"})
+	check([agentCountSize]int{1, 0, 2}, [agentCountSize]int{1, 0, 1}) // earlier active child stays vivid
+	event("sub:error", map[string]any{"id": "lingering", "status": "failed"})
+	check([agentCountSize]int{0, 0, 2, 1}, [agentCountSize]int{0, 0, 1})
+	if row := panel.item("old").data.peek(); !agentHistorical(row, panel.lastRun.Peek()) || str(row, "summary") != "old report" {
+		t.Fatalf("old row missing or not historical: %v", row)
+	}
+	panel.restore(chat.Messages, nil, false) // compaction rebuilds the panel
+	check([agentCountSize]int{0, 0, 2, 1}, [agentCountSize]int{0, 0, 1})
+	panel.restore(chat.Messages, nil, true) // closed/reopened history
+	check([agentCountSize]int{0, 0, 2, 1}, [agentCountSize]int{})
+}
+
+func TestSubagentPanelKeepsLargeCurrentRunAndCapsOnlyHistory(t *testing.T) {
+	var p agentPanel
+	p.beginRun("first")
+	add := func(parent string, i int, status string) {
+		p.publish(map[string]any{"role": "subagent", "subId": fmt.Sprintf("%s-%d", parent, i), "status": status, "startTime": i, "parentRunId": parent})
+	}
+	for i := 1; i <= 65; i++ {
+		add("first", i, "completed")
+	}
+	add("first", 66, "running")
+	p.beginRun("second")
+	for i := 1; i <= 200; i++ {
+		add("second", i, "queued")
+	}
+	if counts := p.counts().total; counts[agentCountQueued] != 200 || counts[agentCountRunning] != 1 || counts[agentCountFinished] != 50 || p.item("first-66") == nil {
+		t.Fatalf("queue or old active child lost: %v", counts)
+	}
+	for i := 1; i <= 200; i++ {
+		add("second", i, "running")
+		add("second", i, "completed")
+	}
+	if counts := p.counts().total; counts[agentCountFinished] != 250 || counts[agentCountQueued] != 0 || counts[agentCountRunning] != 1 || len(p.items.peek()) != 251 {
+		t.Fatalf("current finishes were evicted or miscounted: %v", counts)
+	}
+	detached := p.detachedRows(nil)
+	p.restore(nil, detached, false)
+	if counts := p.counts().total; counts[agentCountFinished] != 250 || counts[agentCountRunning] != 1 ||
+		p.counts().current[agentCountFinished] != 200 {
+		t.Fatalf("compaction lost current-run counts: %v", counts)
+	}
+	var reopened agentPanel
+	reopened.restore(nil, detached, true)
+	if counts := reopened.counts().total; counts[agentCountFinished]+counts[agentCountCancelled] != 50 ||
+		counts[agentCountRunning] != 0 || reopened.counts().current != ([agentCountSize]int{}) {
+		t.Fatalf("reopened history should have only 50 muted terminal records: %v", counts)
+	}
+	p.beginRun("third")
+	if counts := p.counts().total; counts[agentCountFinished] != 50 || counts[agentCountRunning] != 1 || len(p.items.peek()) != 51 {
+		t.Fatalf("old history not bounded: %v", counts)
+	}
+	add("first", 66, "completed")
+	if counts := p.counts().total; counts[agentCountFinished] != 50 || counts[agentCountRunning] != 0 || len(p.items.peek()) != 50 {
+		t.Fatalf("old active settling broke history bound: %v", counts)
+	}
+}
+
 func TestSubagentPanelAdaptsToRowsAndSeparatelyScrollsLongDetail(t *testing.T) {
 	chat := &conversation{ID: "chat"}
 	a := &desktop{prefs: defaultPrefs(), tabs: []*conversation{chat}}

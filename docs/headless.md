@@ -125,6 +125,7 @@ start "" /b /wait .\ally-native.exe --headless --port 47821 --data-dir "D:\AllyD
 - 监听参数优先级：命令行 > 指定的 JSON 文件 > `ALLY_SERVER_HOST` /
   `ALLY_SERVER_PORT` 环境变量（兼容旧 `WAILS_SERVER_HOST` / `WAILS_SERVER_PORT`） > 默认值（127.0.0.1:47821）。
 - `--max-runs 16` 或 JSON 的 `maxRuns` 限制同时运行的会话任务数，默认 0 不限。等待答题也占名额，满载时新任务返回 429。这个上限不覆盖直接模型补全、定时任务或子代理并行调用。
+- 委派模型执行并发与会话数分别控制：通过 `PUT /api/v1/settings` 设置 `subagentConcurrency`（默认 4，范围 1–1000），超出执行容量的子代理排队，不限制待处理数量。模型定时任务也共用执行槽；降低并发不取消已经开始的任务。`toolConcurrency`（默认 4，范围 1–128）控制单代理每批工具及批量读取的并发数，文件读取仍有独立的实例级 IO 限流。两个字段均为实例持久化设置，而非 `--config` 启动参数。
 - `--workspace` 可省略：保留已有配置的工作区；创建会话时可以指定各自的服务器工作区。
 - 数据目录默认 `~/.ally_agent`，也可用 `ALLY_DATA_DIR`；`--data-dir` 优先。
 - 认证可用 `--token` / JSON 的 `token`，或 `--token-file` / `tokenFile`，
@@ -280,6 +281,7 @@ MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔�
 客户端可在回复前逐条展示，不包含报告正文，也不是接收回执。
 `run:delegate_received` 只在主代理对这批更新返回有效模型响应后发出，
 payload 包含 `sessionId`、`runId` 和 `delegateUpdateCount`。
+大量报告按主模型估算上下文余量一次投递或分批，待回答的提问优先。每批独立确认，保留完整报告，尚未确认的更新仍按原规则补投。
 收到带 `discardCurrentResponse: true` 的重试、下一次 `run:attempt` 或最终取消/错误时，
 清除上一请求尚未确认的提示；无 discard 标记的底层重试（含切换 Key）沿用本次待确认提示。
 若重试期间子代理提问已失效，Ally 会重建请求并发出新的 `run:attempt`。

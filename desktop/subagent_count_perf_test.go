@@ -9,19 +9,21 @@ import (
 
 func TestAgentPanelCountsIgnoreProgress(t *testing.T) {
 	var p agentPanel
-	row := map[string]any{"subId": "first", "status": "running"}
+	p.beginRun("run1")
+	row := map[string]any{"subId": "first", "status": "running", "parentRunId": "run1"}
 	p.publish(row)
 	computations := 0
 	tt := ui.NewTester(func() {
-		counts := ui.NewMemo(func() [agentCountSize]int {
+		counts := ui.NewMemo(func() agentCounts {
 			computations++
 			return p.counts()
 		})
-		ui.Text(func() string { return fmt.Sprint(counts.Get()) })
+		ui.Text(func() string { return fmt.Sprint(counts.Get().total) })
+		ui.Text(func() string { return "current: " + fmt.Sprint(counts.Get().current) })
 	}, 240, 80)
 	t.Cleanup(tt.Close)
 	tt.Frame()
-	if !tt.HasText("[1 0 0 0 0]") {
+	if !tt.HasText("[1 0 0 0 0 0 0 0]") {
 		t.Fatal("initial count did not mount")
 	}
 	before := computations
@@ -36,19 +38,26 @@ func TestAgentPanelCountsIgnoreProgress(t *testing.T) {
 	row["status"] = "waiting"
 	p.publish(row)
 	tt.Frame()
-	if !tt.HasText("[0 1 0 0 0]") {
+	if !tt.HasText("[0 1 0 0 0 0 0 0]") {
 		t.Fatal("waiting status did not update the summary")
 	}
-	p.publish(map[string]any{"subId": "second", "status": "completed"})
+	p.publish(map[string]any{"subId": "second", "status": "completed", "parentRunId": "run1"})
 	tt.Frame()
-	if !tt.HasText("[0 1 1 0 0]") {
+	if !tt.HasText("[0 1 1 0 0 0 0 0]") || !tt.HasText("current: [0 1 1 0 0 0 0 0]") {
 		t.Fatal("a new terminal child did not update the summary")
 	}
 	row["error"] = "cancelled"
 	p.publish(row)
 	tt.Frame()
-	if !tt.HasText("[0 0 1 0 1]") {
+	if !tt.HasText("[0 0 1 0 1 0 0 0]") {
 		t.Fatal("cancelled error did not update the displayed status bucket")
+	}
+	row["status"] = "failed"
+	p.publish(row)
+	p.beginRun("run2")
+	tt.Frame()
+	if !tt.HasText("[0 0 1 0 1 0 0 0]") || !tt.HasText("current: [0 0 0 0 0 0 0 0]") {
+		t.Fatal("new run did not update current counts while retaining total counts")
 	}
 }
 
@@ -63,7 +72,7 @@ func BenchmarkAgentPanelProgressSummary(b *testing.B) {
 			}
 			tt := ui.NewTester(func() {
 				counts := ui.NewMemo(p.counts)
-				ui.Text(func() string { return fmt.Sprint(counts.Get()[agentCountActive]) })
+				ui.Text(func() string { return fmt.Sprint(counts.Get().total[agentCountRunning]) })
 			}, 240, 80)
 			defer tt.Close()
 			tt.Frame()

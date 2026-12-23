@@ -303,7 +303,7 @@ func (a *App) batchReadGroup(ctx context.Context, cfg ConfigState, pending []Rea
 	}()
 	a.mu.Lock()
 	if a.fileReadSlots == nil {
-		a.fileReadSlots = make(chan struct{}, maxToolConcurrency)
+		a.fileReadSlots = make(chan struct{}, maxConcurrentFileReads)
 	}
 	slots := a.fileReadSlots
 	a.mu.Unlock()

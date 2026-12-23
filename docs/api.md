@@ -169,7 +169,7 @@ ally-native --headless --host 127.0.0.1 --port 49000 --data-dir .ally-mvp
 | 上游模型、输入窗口、最大输出、图片、思考档位、认证 | `GET /models`、`POST /models` | 模型预设。修改同一个 `modelId`，后续启动的任务使用新配置。 |
 | 未指明模型时用哪个 | `POST /models/activate` | 实例默认项。多客户端可在每轮显式传 `modelId`，不用争抢默认项。 |
 | 上下文加载、自定义提示词、工具禁用、自动压缩 | `GET /context/settings`、`PUT /context/settings` | 实例配置；禁用列表在会话首次执行时冻结，详见[上下文与统计](#上下文与统计)。 |
-| 代理、请求头开关、重试、工具并发、写入校验 | `GET /settings`、`PUT /settings` | 实例运行设置。不是某个模型的采样参数，也不是会话并发上限。 |
+| 代理、请求头开关、重试、工具/子代理并发、写入校验 | `GET /settings`、`PUT /settings` | 实例运行设置。不是某个模型的采样参数，也不是会话并发上限。 |
 | 自定义 MCP 连接、命令、认证、工具过滤 | `GET /mcp`、`PUT /mcp/servers/{name}` | 实例共享；同名条目整条替换。 |
 | 主工作区及附加目录 | `POST /sessions`；用 `GET /sessions/{id}` 确认 | 会话设置；`GET /workspace` 查询实例默认值，不是修改接口。 |
 | 主模型、子代理模型、任务与 Ask 超时 | `POST /sessions/{id}/messages` | 新启动的这一轮。不会写回模型预设。 |
@@ -699,7 +699,8 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 | `userAgent` | 出站请求的 User-Agent；空字符串使用默认值，不接受换行。 |
 | `sendSessionIdHeader`、`sendXSessionIdHeader` | 是否发送 `Session-Id` / `X-Session-Id` 会话亲和请求头，均为布尔值，默认开启。 |
 | `llmRetries` | 模型请求重试次数，0 表示不重试，默认 6 次，范围 0–10。 |
-| `toolConcurrency` | 单次工具批次的并发上限，范围 1–16，默认 4；不限制并发会话数。 |
+| `toolConcurrency` | 单个模型响应内工具批次及批量读取的并发上限，范围 1–128，默认 4；不限制整个实例的并发会话数。文件读取仍有独立的实例级 IO 限流。 |
+| `subagentConcurrency` | 全实例委派模型执行槽数量，范围 1–1000，默认 4；聊天子代理、专用委派模型任务和模型定时任务共用。待处理任务数量不限，超出可用槽时排队；修改即时生效，缩小时不取消已启动任务。 |
 | `autoValidationPython`、`autoValidationGo`、`autoValidationJavaScript`、`autoValidationTypeScript`、`autoValidationVue`、`autoValidationJava`、`autoValidationJson`、`autoValidationYaml`、`autoValidationXml` | 各语言文件写入后的自动校验开关，布尔值。 |
 | `autoUpdate` | 桌面端自动下载更新的偏好，布尔值。无头模式不运行桌面更新检查或自动安装流程。 |
 

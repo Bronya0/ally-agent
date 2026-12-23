@@ -143,18 +143,27 @@ func (a *desktop) removePendingDelegateNotice(t *conversation) {
 	}
 }
 
+// Delivery notices carry the same structured terminal/waiting status as the
+// child update. Older snapshots lack it; never infer a status from role text.
+func delegateNoticeState(update map[string]any) (status, label string) {
+	switch str(update, "status") {
+	case "completed", "failed", "cancelled", "timed_out", "waiting":
+		return agentStatus(update)
+	default:
+		return "", ""
+	}
+}
+
 func delegateNoticeText(update map[string]any) string {
+	_, label := delegateNoticeState(update)
+	if label == "" {
+		return ""
+	}
 	role := strings.Join(strings.Fields(str(update, "role")), " ")
 	if role == "" {
 		role = locales.Text("子代理")
 	}
-	switch str(update, "status") {
-	case "completed", "failed", "cancelled", "timed_out", "waiting":
-		_, label := agentStatus(update)
-		return role + " · " + label
-	default:
-		return ""
-	}
+	return role + " · " + label
 }
 
 func (a *desktop) discardResponse(t *conversation, runID string) {
@@ -314,6 +323,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			ui.supersededRunIDs = append(ids, t.RunID)
 		}
 		t.RunID = id
+		ui.agents.beginRun(id)
 		a.setConversationBusy(t, true)
 		t.Status = locales.Text("正在连接模型…")
 		if a.dispatchPendingConversationCancel(t) {
@@ -344,6 +354,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			invalidateChatSearch(t)
 			t.Messages = append(t.Messages, map[string]any{
 				"role": "notice", "tone": "subagent", "delegatePending": true, "content": text,
+				"status": str(m, "status"), "stopReason": str(m, "stopReason"),
 			})
 		}
 	case "run:delegate_received":
@@ -1021,6 +1032,9 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	}
 	switch name {
 	case "sub:spawn":
+		if runID := str(p, "runId"); runID != "" {
+			row["parentRunId"] = runID
+		}
 		row["subagentName"] = str(p, "name")
 		if str(p, "status") == "" {
 			row["status"] = "running"

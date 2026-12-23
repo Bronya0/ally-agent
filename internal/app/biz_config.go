@@ -36,23 +36,29 @@ import (
 )
 
 const (
-	defaultToolConcurrency = 4
-	minToolConcurrency     = 1
-	maxToolConcurrency     = 16
+	DefaultToolConcurrency = 4
+	MinToolConcurrency     = 1
+	MaxToolConcurrency     = 128
+	// File reads have a separate, instance-wide IO guard.
+	maxConcurrentFileReads     = 16
+	DefaultSubagentConcurrency = 4
+	MinSubagentConcurrency     = 1
+	MaxSubagentConcurrency     = 1000
 )
 
 // Zero is an absent legacy value; all execution paths enforce these bounds.
 func clampToolConcurrency(value int) int {
 	if value == 0 {
-		return defaultToolConcurrency
+		return DefaultToolConcurrency
 	}
-	if value < minToolConcurrency {
-		return minToolConcurrency
+	return min(MaxToolConcurrency, max(MinToolConcurrency, value))
+}
+
+func clampSubagentConcurrency(value int) int {
+	if value == 0 {
+		return DefaultSubagentConcurrency
 	}
-	if value > maxToolConcurrency {
-		return maxToolConcurrency
-	}
-	return value
+	return min(MaxSubagentConcurrency, max(MinSubagentConcurrency, value))
 }
 
 // ── Config state ─────────────────────────────────────────────
@@ -67,7 +73,8 @@ func defaultConfigState() ConfigState {
 	// 的占位显示由 utils/config.mjs 的 placeholderModel 提供，不进配置。
 	cfg := ConfigState{
 		LLMRetries:             defaultLLMRetries,
-		ToolConcurrency:        defaultToolConcurrency,
+		ToolConcurrency:        DefaultToolConcurrency,
+		SubagentConcurrency:    DefaultSubagentConcurrency,
 		AllowPrivateNetwork:    boolPtr(true),
 		SendSessionIDHeader:    boolPtr(true),
 		SendXSessionIDHeader:   boolPtr(true),
@@ -132,6 +139,7 @@ func readConfigFile(path string) (ConfigState, error) {
 		return ConfigState{}, err
 	}
 	loaded.ToolConcurrency = clampToolConcurrency(loaded.ToolConcurrency)
+	loaded.SubagentConcurrency = clampSubagentConcurrency(loaded.SubagentConcurrency)
 	return loaded, nil
 }
 
@@ -299,6 +307,7 @@ func (a *App) commitConfig(mutate func(*ConfigState) error) error {
 	a.mu.Lock()
 	contextChanged = contextInputsChanged(a.config, cfg)
 	a.config = cloneConfig(cfg)
+	a.subSlots.setLimit(cfg.SubagentConcurrency)
 	a.disabledSkills = cloneStringSlice(cfg.DisabledSkills)
 	a.mu.Unlock()
 	return nil
