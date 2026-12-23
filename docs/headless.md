@@ -246,6 +246,11 @@ MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔�
 `tool:error`、`run:done`、`run:error`。按 payload 的 `sessionId` /
 `runId` 在客户端分流；这是全实例事件流。
 
+`run:waiting_children`（主代理正常回复后等待子代理）、`run:done`、`run:error` 的
+`payload.steps` 是本轮主代理累计有效模型步骤数（含最终正常回复）。一次并行工具批次
+仍算一个模型步骤；失败重试、切换 Key、压缩请求及子代理工作不计入。等待后继续运行
+时累计而非清零；`modelRequests` 仍是供应商请求次数，不能代替步数。主代理不设固定步数上限，API 配置的运行超时及取消机制仍然有效。
+
 `ToolExec` 的超长错误在 `tool:error`（子代理为 `sub:tool:error`）中提供 `details`。
 成功保留日志时，`details.outputFilePath` 是 Ally 本机工作区中的日志路径，不是下载 URL；
 `details.outputFileIncomplete` 表示日志不完整。若错误预览使事件超过大小上限，

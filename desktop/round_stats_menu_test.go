@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -96,19 +97,22 @@ func TestRoundStatsCompletionTimeFromLiveEventAndSavedHistory(t *testing.T) {
 		Messages: []map[string]any{{"role": "user", "content": "question"}, {"role": "assistant", "content": "answer"}}}
 	a.tabs = []*conversation{initial}
 	a.applyEvent("run:done", map[string]any{"runId": "r", "sessionId": initial.ID, "completedAt": timestamp,
-		"durationMs": 1500, "inputTokens": 20, "outputTokens": 120})
-	check := func(conv *conversation, want string) {
+		"durationMs": 1500, "inputTokens": 20, "outputTokens": 120, "steps": 3})
+	check := func(conv *conversation, want string, haveSteps bool) {
 		t.Helper()
+		if stat := conv.uiState().Round[1]; (stat.Steps != nil) != haveSteps {
+			t.Fatalf("unexpected step availability: %+v", stat)
+		}
 		tt := ui.NewTester(func() {
 			ui.Current().SetTheme(a.theme())
 			a.roundStatsRow(conv, 1, conv.uiState().Round[1], func() bool { return true })
 		}, 720, 100)
 		defer tt.Close()
-		if !tt.HasExactText(want) || !tt.HasExactText("↑20 ↓120") {
-			t.Fatalf("completion time and token counts must appear together: %v", tt.Texts())
+		if !tt.HasExactText(want) || !tt.HasExactText("↑20 ↓120") || tt.HasExactText(fmt.Sprintf(locales.Text("%d 步"), 3)) != haveSteps {
+			t.Fatalf("completion time, token counts and known steps must appear together: %v", tt.Texts())
 		}
 	}
-	check(initial, "13:24")
+	check(initial, "13:24", true)
 	if err := a.core.SaveSession(snapshot(initial)); err != nil {
 		t.Fatal(err)
 	}
@@ -118,19 +122,19 @@ func TestRoundStatsCompletionTimeFromLiveEventAndSavedHistory(t *testing.T) {
 	}
 	restored := &conversation{ID: saved.ID, Messages: saved.Messages}
 	restoreRoundStats(restored)
-	check(restored, "13:24")
+	check(restored, "13:24", true)
 
 	oldNative := &conversation{ID: "old-native", Messages: []map[string]any{
 		{"role": "user"},
 		{"role": "assistant", "roundDoneAt": int64(1797571496000), "roundStats": map[string]any{"inputTokens": 20, "outputTokens": 120}},
 	}}
 	restoreRoundStats(oldNative)
-	check(oldNative, time.UnixMilli(1797571496000).Format("15:04"))
+	check(oldNative, time.UnixMilli(1797571496000).Format("15:04"), false)
 
 	oldWeb := &conversation{ID: "old-web", Messages: []map[string]any{
 		{"role": "user"},
 		{"role": "assistant", "completedAtText": "09:37", "roundDurationText": "1.5s", "runInputTokens": 20, "runOutputTokens": 120},
 	}}
 	restoreRoundStats(oldWeb)
-	check(oldWeb, "09:37")
+	check(oldWeb, "09:37", false)
 }

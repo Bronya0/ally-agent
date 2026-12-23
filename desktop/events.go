@@ -585,6 +585,7 @@ func (t *conversation) setRoundStats(idx int, p map[string]any, atReply, save bo
 		CompletedAt:     finishedAt.Format(time.RFC3339),
 		DurationMS:      int64(num(p, "durationMs")),
 		ModelDurationMS: int64(num(p, "modelDurationMs")),
+		Steps:           roundStepCount(p),
 		InputTokens:     int(num(p, "inputTokens")),
 		OutputTokens:    int(num(p, "outputTokens")),
 		CacheHit:        int(num(p, "cacheHit")),
@@ -600,11 +601,15 @@ func (t *conversation) setRoundStats(idx int, p map[string]any, atReply, save bo
 		if !atReply {
 			m["roundDoneAt"] = finishedAt.UnixMilli()
 		}
-		m["roundStats"] = map[string]any{
+		stats := map[string]any{
 			"completedAt": stat.CompletedAt, "durationMs": stat.DurationMS, "modelDurationMs": stat.ModelDurationMS,
 			"inputTokens": stat.InputTokens, "outputTokens": stat.OutputTokens, "cacheHit": stat.CacheHit,
 			"cacheMiss": stat.CacheMiss, "atReply": atReply,
 		}
+		if stat.Steps != nil {
+			stats["steps"] = *stat.Steps
+		}
+		m["roundStats"] = stats
 	}
 }
 

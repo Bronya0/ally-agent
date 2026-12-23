@@ -2,6 +2,7 @@
 package app
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
@@ -79,7 +80,7 @@ func TestMainRunSendsCompletedAtWithUsageOnNextRequest(t *testing.T) {
 		}
 	}}
 	a.runChat(t.Context(), "first-run", ChatRequest{SessionID: session, Message: "first question"}, cfg)
-	if done["modelRequests"] != 6 || done["inputTokens"] != 72_000 || done["outputTokens"] != 3_000 || done["cacheHit"] != 54_000 || done["cacheMiss"] != 18_000 {
+	if done["steps"] != 6 || done["modelRequests"] != 6 || done["inputTokens"] != 72_000 || done["outputTokens"] != 3_000 || done["cacheHit"] != 54_000 || done["cacheMiss"] != 18_000 {
 		t.Fatalf("first run usage = %v", done)
 	}
 	completedAt, _ := done["completedAt"].(string)
@@ -93,7 +94,7 @@ func TestMainRunSendsCompletedAtWithUsageOnNextRequest(t *testing.T) {
 	}
 	notice := history[len(history)-1]
 	for _, want := range []string{"completed at " + stamp.Format(runCompletionMinute) + " |", "elapsed " + runStatusDuration(done["durationMs"].(int64)),
-		"model " + runStatusDuration(done["modelDurationMs"].(int64)), "input 72k / output 3k tokens", "cache 54k hit / 18k miss"} {
+		"model " + runStatusDuration(done["modelDurationMs"].(int64)), "steps 6", "input 72k / output 3k tokens", "cache 54k hit / 18k miss"} {
 		if !strings.Contains(notice.Content, want) {
 			t.Fatalf("saved notice did not match terminal event (%q): %q", want, notice.Content)
 		}
@@ -127,6 +128,39 @@ func TestMainRunSendsCompletedAtWithUsageOnNextRequest(t *testing.T) {
 	next := requests[6].Messages
 	if len(next) < 3 || next[len(next)-3].Content != "finished" || next[len(next)-2].Content != notice.Content || next[len(next)-1].Content != "second question" {
 		t.Fatalf("next request did not continue from the previous answer: %+v", next)
+	}
+}
+
+// Retried or rejected requests aren't accepted agent steps.
+func TestMainRunStepAccounting(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stop  string
+		steps int
+		event string
+	}{
+		{"retry", subagentTextReply("finished"), 2, "run:done"},
+		{"length stop", sseChatChunk("partial") + sseChatFinishChunk("length") + sseDone, 1, "run:error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newSubagentReportHarness(t, subagentToolCallReply("unknown_tool", `{}`), sseChatFinishChunk("stop")+sseDone, tc.stop)
+			a := newIsolatedChatTestApp(t)
+			a.stats = nil
+			a.retryWait = func(context.Context, time.Duration) error { return nil }
+			cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
+			cfg.LLMRetries = 1
+			var terminal map[string]any
+			var name string
+			a.events = nativeEventSink{send: func(event string, payload any) {
+				if event == "run:done" || event == "run:error" {
+					name, terminal = event, payload.(map[string]any)
+				}
+			}}
+			a.runChat(t.Context(), "steps-run", ChatRequest{SessionID: "steps", Message: "task"}, cfg)
+			if name != tc.event || terminal["modelRequests"] != 3 || terminal["steps"] != tc.steps {
+				t.Fatalf("terminal %s: %v", name, terminal)
+			}
+		})
 	}
 }
 
@@ -200,8 +234,8 @@ func TestCompletedTurnNoticeUsesReadableUnits(t *testing.T) {
 	finishedAt := time.Date(2026, 12, 18, 13, 24, 56, 0, time.FixedZone("UTC+8", 8*60*60))
 	usage := &modelRunUsageTotals{input: 1_250_000, output: 999, hit: 1_000, miss: 350, calls: 2, unknown: 1,
 		modelDuration: 59*time.Second + 800*time.Millisecond}
-	notice := completedTurnNotice(finishedAt, (time.Hour + 2*time.Minute + 3*time.Second).Milliseconds(), usage)
-	want := "[ally-notice:run-status] snapshot\nPrevious run (no reply needed) | completed at 2026-12-18T13:24+08:00 | elapsed 1h02m03s | model 1m00s | input 1.2m (partial) / output 999 tokens | cache 1k hit / 350 miss"
+	notice := completedTurnNotice(finishedAt, (time.Hour + 2*time.Minute + 3*time.Second).Milliseconds(), 1, usage)
+	want := "[ally-notice:run-status] snapshot\nPrevious run (no reply needed) | completed at 2026-12-18T13:24+08:00 | elapsed 1h02m03s | model 1m00s | steps 1 | input 1.2m (partial) / output 999 tokens | cache 1k hit / 350 miss"
 	if notice.Content != want {
 		t.Fatalf("notice = %q, want %q", notice.Content, want)
 	}

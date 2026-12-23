@@ -247,6 +247,7 @@ type roundStat struct {
 	DurationMS  int64
 	// ModelDurationMS sums provider-call time and excludes local tool execution.
 	ModelDurationMS int64
+	Steps           *int // nil for history saved before step accounting.
 	InputTokens     int
 	OutputTokens    int
 	CacheHit        int

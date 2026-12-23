@@ -854,6 +854,8 @@ PUT 至少提供一个可写字段。未提供的字段保留；三个数组是*
 | `GET /api/v1/events/poll` | 同样可传 `since`、`instance`；直接返回 `{events,next,instance,resyncRequired}`，不包 `ok/data`。 |
 | `POST /api/v1/shutdown` | 空请求体或 `{}`；`data.shuttingDown: true` 表示已开始关闭，宿主应再等进程退出。 |
 
+`run:waiting_children`（正常回复后等待）、`run:done`、`run:error` 的 `payload.steps` 为本轮主代理累计有效模型步骤数，不等于 `modelRequests`，不包括失败重试、压缩或子代理工作。主代理步数只用于统计，不设硬上限；运行超时和取消机制不变。
+
 详见[事件协议与断线恢复](headless.md#事件协议与断线恢复)及[退出与恢复](headless.md#退出与恢复)。生成图片的 `/generated-images/…` 资源地址不在 `/api/v1` 下，但也要携带 Bearer Token。
 
 ## 状态读取与接口边界

@@ -419,6 +419,10 @@ func (a *desktop) roundStatsRow(t *conversation, i int, stat *roundStat, show fu
 			ui.Text(stat.LegacyTime).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
 		}
 
+		if stat.Steps != nil {
+			ui.Textf(locales.Text("%d 步"), *stat.Steps).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+		}
+
 		if hit := stat.CacheHit + stat.CacheMiss; hit > 0 {
 
 			uikit.Tooltip(ui.Textf("cache %.1f%%", float64(stat.CacheHit)*100/float64(hit)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), fmt.Sprintf("cache hit %d / miss %d", stat.CacheHit, stat.CacheMiss))

@@ -31,7 +31,7 @@ func appendRunStatus(messages []openai.ChatCompletionMessage, step, used int, cf
 
 // An immutable tail notice gives the next request the previous run's
 // timing and usage without rewriting the cached prefix or the visible answer.
-func completedTurnNotice(finishedAt time.Time, durationMS int64, usage *modelRunUsageTotals) openai.ChatCompletionMessage {
+func completedTurnNotice(finishedAt time.Time, durationMS int64, steps int, usage *modelRunUsageTotals) openai.ChatCompletionMessage {
 	input := runStatusTokenCount(usage.input)
 	if usage.unknown == usage.calls {
 		input = "unknown"
@@ -42,8 +42,8 @@ func completedTurnNotice(finishedAt time.Time, durationMS int64, usage *modelRun
 	if usage.hit+usage.miss > 0 {
 		cache = fmt.Sprintf("%s hit / %s miss", runStatusTokenCount(usage.hit), runStatusTokenCount(usage.miss))
 	}
-	text := fmt.Sprintf("Previous run (no reply needed) | completed at %s | elapsed %s | model %s | input %s / output %s tokens | cache %s",
-		finishedAt.Format(runCompletionMinute), runStatusDuration(durationMS), runStatusDuration(usage.modelDuration.Milliseconds()), input, runStatusTokenCount(usage.output), cache)
+	text := fmt.Sprintf("Previous run (no reply needed) | completed at %s | elapsed %s | model %s | steps %d | input %s / output %s tokens | cache %s",
+		finishedAt.Format(runCompletionMinute), runStatusDuration(durationMS), runStatusDuration(usage.modelDuration.Milliseconds()), steps, input, runStatusTokenCount(usage.output), cache)
 	return openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: turnNoticeMarker("run-status") + "snapshot\n" + text}
 }
 

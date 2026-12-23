@@ -130,7 +130,7 @@ func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 	duration, hasDuration := firstPause["durationMs"].(int64)
 	output, _ := firstPause["outputTokens"].(int)
 	if _, err := time.Parse(time.RFC3339, fmt.Sprint(firstPause["completedAt"])); err != nil ||
-		firstRequests < 2 || !hasDuration || duration < 0 || output <= 0 {
+		firstRequests < 2 || firstPause["steps"] != 2 || !hasDuration || duration < 0 || output <= 0 {
 		t.Fatalf("wait event missing parent reply timing or usage: %#v", firstPause)
 	}
 	if err := a.InjectRunMessage(id, "still there?"); err != nil {
@@ -140,7 +140,7 @@ func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 		t.Fatalf("parent did not take user input: %q", got)
 	}
 	next := awaitChildTest(t, pause)
-	if requests, _ := next["modelRequests"].(int); requests <= firstRequests {
+	if requests, _ := next["modelRequests"].(int); requests <= firstRequests || next["steps"] != 3 {
 		t.Fatalf("follow-up reply did not publish updated usage: %#v", next)
 	}
 	var writer, reader string
@@ -337,10 +337,10 @@ func TestSubagentWaitBatchesReportsAndWakesForInput(t *testing.T) {
 			a.subRunsMu.Unlock()
 		}
 	}}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) || waits != 1 || len(a.drainPendingInputs("r")) != 1 {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now(), 0) || waits != 1 || len(a.drainPendingInputs("r")) != 1 {
 		t.Fatal("a partial report ended the wait, or injected input was lost")
 	}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) || waits != 2 {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now(), 0) || waits != 2 {
 		t.Fatal("did not wait for the remaining required child")
 	}
 	if got := a.takeDelegateUpdates(g); len(got) != 2 || got[0].text != "first result" || got[1].text != "second result" {
@@ -361,7 +361,7 @@ func TestSubagentWaitWakesForRequiredQuestion(t *testing.T) {
 			t.Fatal("parked despite an unanswered question from a required child")
 		}
 	}}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now(), 0) {
 		t.Fatal("question did not request a parent turn")
 	}
 }
@@ -371,7 +371,7 @@ func TestSubagentWaitOnlyHoldsAnsweredBlocker(t *testing.T) {
 	g := newDelegateGroup()
 	r := &SubagentRun{ID: "worker", Status: "waiting", control: &delegateControl{group: g}}
 	a.subRuns[r.ID] = r
-	if a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) {
+	if a.awaitDelegateUpdate(t.Context(), "r", g, time.Now(), 0) {
 		t.Fatal("previously delivered question without guidance held the parent open")
 	}
 
@@ -388,7 +388,7 @@ func TestSubagentWaitOnlyHoldsAnsweredBlocker(t *testing.T) {
 		r.control = nil
 		a.subRunsMu.Unlock()
 	}}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) || !announced {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now(), 0) || !announced {
 		t.Fatal("a required child with queued guidance did not hold the parent open")
 	}
 }

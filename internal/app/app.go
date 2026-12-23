@@ -68,7 +68,6 @@ const (
 	// previews in grep lines mode (on top of the per-line 500-char cap from
 	// the grep tool), so worst-case minified hits cannot flood model context.
 	maxModelGrepTextBytes = 32 * 1024
-	maxAgentSteps         = 9999
 	// runInputBufferSize is the per-run capacity of the injected-message queue
 	// (InjectRunMessage). The buffered channel plus non-blocking drain keeps
 	// injection off the chat hot path; a full queue fails the call instead of
@@ -1800,6 +1799,7 @@ type runFinish struct {
 	workspace string
 	started   time.Time
 	syncIndex bool
+	steps     int // Accepted main-agent model turns, excluding retries and compaction.
 
 	handoffPath     string
 	handoffQuestion string
@@ -1833,7 +1833,7 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 	durationMS := finishedAt.Sub(f.started).Milliseconds()
 	usage := snapshotRunModelUsage(f.ctx)
 	if outcome.kind == "done" && usage != nil && usage.calls > 0 {
-		messages = append(messages, completedTurnNotice(finishedAt, durationMS, usage))
+		messages = append(messages, completedTurnNotice(finishedAt, durationMS, f.steps, usage))
 	}
 	// History: the final version on success, the checkpoint save otherwise.
 	var historyErr, indexErr error
@@ -1910,6 +1910,7 @@ func (a *App) emitRunEnd(f runFinish, outcome runOutcome, finishedAt time.Time, 
 	payload["sessionId"] = f.sessionID
 	payload["workspace"] = f.workspace
 	payload["durationMs"] = durationMS
+	payload["steps"] = f.steps
 	payload["completedAt"] = finishedAt.Format(time.RFC3339)
 	if outcome.message != "" {
 		payload["error"] = outcome.message
@@ -2313,7 +2314,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	ctx, stopParent := a.desktopParentContext(ctx, runID)
 	defer stopParent()
 	// end records how this run finished (see runOutcome). Interrupted runs
-	// (ESC/cancel, provider errors, stop reasons, step limits) fall through to
+	// (ESC/cancel, provider errors, stop reasons) fall through to
 	// the same checkpoint save, so work completed before the interruption
 	// survives into the next request.
 	var messages []openai.ChatCompletionMessage
@@ -2470,7 +2471,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		end = runOutcome{kind: "done"}
 	}
 
-	for step := 0; step < maxAgentSteps; step++ {
+	for {
 		sanitizedThisStep := false
 		overflowCompacted := false
 		select {
@@ -2547,7 +2548,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 
 		var modelResp *modelStreamResult
 		var toolProgress *toolCallProgressTracker
-		toolBatchID := fmt.Sprintf("%d", step)
+		toolBatchID := fmt.Sprintf("%d", finish.steps)
 		var err error
 		// 一步内的适配器重试、换 key、上下文恢复和整轮重试共用预算。
 		maxTurnRetries := effectiveLLMRetries(cfg)
@@ -2814,6 +2815,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			end = runOutcome{kind: "error", message: stopErr.Error(), extra: map[string]any{"stopReason": modelResp.StopReason}}
 			return
 		}
+		finish.steps++
 		if len(updates) > 0 {
 			messages = append(messages, updateMessage)
 			a.confirmDelegateUpdates(updates)
@@ -2851,7 +2853,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				}
 			}
 			// finishRun saves this history, then emits run:done.
-			if a.awaitDelegateUpdate(ctx, runID, group, startTime) || !a.closeRunInputIfEmpty(runID) {
+			if a.awaitDelegateUpdate(ctx, runID, group, startTime, finish.steps) || !a.closeRunInputIfEmpty(runID) {
 				continue
 			}
 			completeRun(content)
@@ -3054,15 +3056,13 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				continue
 			}
 			// finishRun saves this history, then emits run:done.
-			if a.awaitDelegateUpdate(ctx, runID, group, startTime) || !a.closeRunInputIfEmpty(runID) {
+			if a.awaitDelegateUpdate(ctx, runID, group, startTime, finish.steps) || !a.closeRunInputIfEmpty(runID) {
 				continue
 			}
 			completeRun(content)
 			return
 		}
 	}
-	end = runOutcome{kind: "error", message: "达到最大 agent 步数，已停止"}
-	return
 }
 
 // Static tool schemas live in internal/tools/shared. These wrappers keep the

@@ -221,7 +221,7 @@ func TestRunChatRecoversFromContextTooLong(t *testing.T) {
 	httpServer := httptest.NewServer(server.handler())
 	defer httpServer.Close()
 
-	_, recorder := runOverflowSession(t, httpServer.URL, "overflow-recovery")
+	app, recorder := runOverflowSession(t, httpServer.URL, "overflow-recovery")
 	if got := recorder.endStatus(); got != "run:done" {
 		t.Fatalf("run ended with %q, want run:done (errors: %v)", got, recorder.errorEvents())
 	}
@@ -233,6 +233,10 @@ func TestRunChatRecoversFromContextTooLong(t *testing.T) {
 	}
 	if got := server.rejected.Load(); got == 0 {
 		t.Fatal("the raw over-window history must be rejected at least once")
+	}
+	history := app.loadSessionHistoryCopy("overflow-recovery")
+	if len(history) == 0 || !isRunStatusNotice(history[len(history)-1]) || !strings.Contains(history[len(history)-1].Content, "steps 1 |") {
+		t.Fatalf("compaction and retries must not count as main agent steps: %+v", history)
 	}
 	events := recorder.compactedEvents()
 	if len(events) != 1 || !strings.Contains(events[0], `"reason":"overflow"`) {

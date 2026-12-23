@@ -322,6 +322,15 @@ func restoreRoundStats(t *conversation) {
 		if ms := int64(num(msg, "roundDoneAt")); completed == "" && ms > 0 {
 			completed = time.UnixMilli(ms).Format(time.RFC3339)
 		}
-		st.Round[i] = &roundStat{CompletedAt: completed, LegacyTime: str(msg, "completedAtText"), DurationMS: int64(num(raw, "durationMs")), ModelDurationMS: int64(num(raw, "modelDurationMs")), InputTokens: int(num(raw, "inputTokens")), OutputTokens: int(num(raw, "outputTokens")), CacheHit: int(num(raw, "cacheHit")), CacheMiss: int(num(raw, "cacheMiss")), Done: true, AtReply: boolOf(raw, "atReply")}
+		st.Round[i] = &roundStat{CompletedAt: completed, LegacyTime: str(msg, "completedAtText"), DurationMS: int64(num(raw, "durationMs")), ModelDurationMS: int64(num(raw, "modelDurationMs")), Steps: roundStepCount(raw), InputTokens: int(num(raw, "inputTokens")), OutputTokens: int(num(raw, "outputTokens")), CacheHit: int(num(raw, "cacheHit")), CacheMiss: int(num(raw, "cacheMiss")), Done: true, AtReply: boolOf(raw, "atReply")}
 	}
+}
+
+// Old snapshots have no step count; don't turn an unknown count into zero.
+func roundStepCount(raw map[string]any) *int {
+	if raw["steps"] == nil {
+		return nil
+	}
+	n := int(num(raw, "steps"))
+	return &n
 }

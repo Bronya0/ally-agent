@@ -503,7 +503,7 @@ func TestSuccessfulHistoryRewriteRearmsCompaction(t *testing.T) {
 
 // TestCompactRunHistoryBreakerStopsRepeatFailures pins the threshold tier's
 // circuit breaker. The threshold is re-evaluated at the top of every agent step
-// (maxAgentSteps), so a persistent failure used to pay for a fresh long-context
+// so a persistent failure used to pay for a fresh long-context
 // summary request on every remaining step of the same run; ZCode stops auto
 // compaction after MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES. The failing answer here
 // is a summary the provider cut off at the token limit, which must never replace

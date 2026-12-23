@@ -111,7 +111,7 @@ func TestWaitingForChildrenKeepsStatsWithEachReply(t *testing.T) {
 		apply("run:delegate_received", map[string]any{"delegateUpdateCount": 1})
 		apply("run:waiting_children", map[string]any{
 			"completedAt": "2026-12-20T12:55:39+08:00", "durationMs": 1500,
-			"inputTokens": tokens, "outputTokens": 20,
+			"inputTokens": tokens, "outputTokens": 20, "steps": tokens/100 + 1,
 		})
 	}
 	reply("First update", 100)
@@ -122,7 +122,7 @@ func TestWaitingForChildrenKeepsStatsWithEachReply(t *testing.T) {
 	apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{{"role": "Build", "status": "completed"}}})
 	apply("run:stream", map[string]any{"content": "Final answer"})
 	apply("run:delegate_received", map[string]any{"delegateUpdateCount": 1})
-	apply("run:done", map[string]any{"inputTokens": 300})
+	apply("run:done", map[string]any{"inputTokens": 300, "steps": 4})
 
 	check := func(conv *conversation) {
 		t.Helper()
@@ -130,7 +130,7 @@ func TestWaitingForChildrenKeepsStatsWithEachReply(t *testing.T) {
 		st := conv.uiState()
 		for i, index := range []int{1, 3, 5} {
 			placed, ok := st.RoundAt[index]
-			if stat := st.Round[index]; stat == nil || stat.InputTokens != (i+1)*100 || !ok || placed != index {
+			if stat := st.Round[index]; stat == nil || stat.InputTokens != (i+1)*100 || stat.Steps == nil || *stat.Steps != i+2 || !ok || placed != index {
 				t.Fatalf("reply %d lost its stats: stat=%+v, placement=%v", index, stat, st.RoundAt)
 			}
 		}

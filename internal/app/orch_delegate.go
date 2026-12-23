@@ -49,7 +49,7 @@ func signalDelegate(ch chan struct{}) {
 // The host parks only when the parent is otherwise ready to finish. Batch
 // required completions, but let new user input and questions interrupt the
 // wait. Blocked children without guidance cannot keep a run alive forever.
-func (a *App) awaitDelegateUpdate(ctx context.Context, runID string, g *delegateGroup, started time.Time) bool {
+func (a *App) awaitDelegateUpdate(ctx context.Context, runID string, g *delegateGroup, started time.Time, steps int) bool {
 	announced := false
 	defer a.setDesktopParentParked(runID, false)
 	for {
@@ -89,7 +89,7 @@ func (a *App) awaitDelegateUpdate(ctx context.Context, runID string, g *delegate
 			now := time.Now()
 			payload := map[string]any{
 				"sessionId": sid, "runId": runID,
-				"completedAt": now.Format(time.RFC3339), "durationMs": now.Sub(started).Milliseconds(),
+				"completedAt": now.Format(time.RFC3339), "durationMs": now.Sub(started).Milliseconds(), "steps": steps,
 			}
 			snapshotRunModelUsage(ctx).publish(payload)
 			a.emit("run:waiting_children", payload)
