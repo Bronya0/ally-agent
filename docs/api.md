@@ -606,7 +606,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 ### `GET /api/v1/subagents` — 查询子代理运行状态
 
-返回 `data.count` 和 `data.subagents[]`。每项包含 `id`、`description`、`profile`、`status`、`steps`、`startTime` 和 `durationMs`。可选字段包括 `sessionId`、`role`、`model`、`providerName`、`reasoningEffort`、`independentModel`、`stopReason`、`summary`、`error`、`totalTokens` 和 `toolCalls`。可通过 `sessionId` 在客户端筛选。此接口返回当前 Ally 进程保留的运行状态，重启后不能用它查询历史子代理。此接口只读；当前没有单独取消或控制子代理的 HTTP 接口。
+返回 `data.count` 和 `data.subagents[]`。每项包含 `id`、`description`、`profile`、`status`、`steps`、`startTime` 和 `durationMs`。可选字段包括 `sessionId`、`role`、`model`、`providerName`、`reasoningEffort`、`independentModel`、`stopReason`、`summary`、`error`、`totalTokens` 和 `toolCalls`。可通过 `sessionId` 在客户端筛选。此接口返回当前 Ally 进程保留的运行状态（全局最多 50 个结束记录），重启后不能用它查询历史子代理。展示淘汰不影响未确认报告在当前实例同会话内的补投。此接口只读；当前没有单独取消或控制子代理的 HTTP 接口。
 
 聊天子代理的 `status` 包括 `queued`、`running`、`waiting`、`completed`、`failed`、`cancelled` 和 `timed_out`。结合 `stopReason` 判断是否达到步数上限。`task` 给出任务。失败或取消时仍可包含部分成果。`progress`、`latestTool` 和 `blocker` 分别记录进展、最近的工具和卡点。`latestToolName` 与 `latestToolPurpose` 将最近一次实际工具调用和用途分开。`steps` / `maxSteps` 表示已用和可用步数，`contextTokens` / `contextWindow` 表示当前上下文用量和已知窗口上限，`durationMs` 是耗时。模型窗口未知时不显示上限。`inputTokens`、`outputTokens`、`totalTokens` 是整次运行的累计用量；`cacheHitTokens`、`cacheMissTokens` 是供应商报告的缓存用量。
 

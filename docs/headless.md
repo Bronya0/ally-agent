@@ -269,13 +269,16 @@ MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔�
 任务状态仍为取消或错误，尚未形成完整调用的工具不会执行。
 若供应商已交付正式图片，Ally 不会因随后断流而自动重跑生成；仅有预览时仍按正常规则重试。
 
-子代理更新的转交通知从 `run:attempt` 移到了 `run:delegate_received`。
-旧客户端应改从新事件的 payload 读取 `sessionId`、`runId` 和 `delegateUpdateCount`。
-新事件只在主代理对这批更新返回有效模型响应后发出。`run:attempt` 可带
+子代理更新的预览与接收回执分两步：`run:attempt` 可带
 `delegateUpdatePendingCount` 和 `delegateUpdates`，其中 `delegateUpdates` 列出本批更新
-对应的子代理 `id`、`role` 和 `status`，可在回复前逐条展示，不包含报告正文，也不是接收回执。
-请求失败或重试时应清除该次请求的待转交提示，直到新请求发出。
-这条通知不表示子代理或整轮任务已经完成。
+对应的子代理 `id`、`role`、`status`，结束报告如有停止原因还带 `stopReason`。
+客户端可在回复前逐条展示，不包含报告正文，也不是接收回执。
+`run:delegate_received` 只在主代理对这批更新返回有效模型响应后发出，
+payload 包含 `sessionId`、`runId` 和 `delegateUpdateCount`。
+收到带 `discardCurrentResponse: true` 的重试、下一次 `run:attempt` 或最终取消/错误时，
+清除上一请求尚未确认的提示；无 discard 标记的底层重试（含切换 Key）沿用本次待确认提示。
+若重试期间子代理提问已失效，Ally 会重建请求并发出新的 `run:attempt`。
+接收回执不表示子代理成果已通过验收或整轮任务已经完成。
 
 SSE 消息示例：
 

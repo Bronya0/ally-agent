@@ -357,7 +357,7 @@ func (e *upstreamError) Unwrap() error { return e.inner }
 // 控制流的取消/超时(context.Canceled/DeadlineExceeded，用户主动停止不是上游
 // 故障)一律原样返回。
 func markUpstreamError(err error) error {
-	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errModelRetryInputChanged) {
 		return err
 	}
 	var marked *upstreamError
@@ -414,6 +414,20 @@ func retryHTTPStatus(err error) int {
 type modelRetryBudget struct{ max, used int }
 type modelRetryBudgetKey struct{}
 type modelRetryRecoveryKey struct{}
+
+// Only the parent chat supplies a guard, for transient input that may expire
+// during provider retry. The caller rebuilds the prompt without resetting
+// the shared retry budget or throwing away any immutable report.
+type modelRetryInputGuardKey struct{}
+
+var errModelRetryInputChanged = errors.New("transient model input expired")
+
+func checkModelRetryInput(ctx context.Context) error {
+	if current, _ := ctx.Value(modelRetryInputGuardKey{}).(func() bool); current != nil && !current() {
+		return errModelRetryInputChanged
+	}
+	return nil
+}
 
 func deferRetryForRecovery(ctx context.Context, err error) bool {
 	repairHistory, enabled := ctx.Value(modelRetryRecoveryKey{}).(func() bool)
@@ -679,10 +693,16 @@ func (a *App) waitLLMRetry(ctx context.Context, delay time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	var err error
 	if a.retryWait != nil {
-		return a.retryWait(ctx, delay)
+		err = a.retryWait(ctx, delay)
+	} else {
+		err = waitRetryTimer(ctx, delay)
 	}
-	return waitRetryTimer(ctx, delay)
+	if err != nil {
+		return err
+	}
+	return checkModelRetryInput(ctx)
 }
 
 func waitRetryTimer(ctx context.Context, delay time.Duration) error {
@@ -905,6 +925,9 @@ func (a *App) streamModelTextWithUsage(ctx context.Context, cfg ConfigState, mod
 
 func (a *App) streamModelResponse(ctx context.Context, cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, onEvent func(modelStreamEvent)) (*modelStreamResult, error) {
 	ctx = withModelRetryBudget(ctx, cfg)
+	if err := checkModelRetryInput(ctx); err != nil {
+		return nil, err
+	}
 	if err := validateAutomaticContext(messages); err != nil {
 		return nil, err
 	}
@@ -944,7 +967,9 @@ func (a *App) streamModelResponseInner(ctx context.Context, cfg ConfigState, mod
 		cfg.chatGPTManager = a.chatGPTManager()
 		result, err := a.streamOpenAIResponses(ctx, cfg, model, messages, tools, onEvent)
 		if err != nil {
-			cfg.chatGPTManager.RecordError(cfg.OAuthAccountID, err)
+			if !errors.Is(err, errModelRetryInputChanged) {
+				cfg.chatGPTManager.RecordError(cfg.OAuthAccountID, err)
+			}
 			err = markUpstreamError(err)
 		}
 		return result, err
@@ -1023,6 +1048,9 @@ func (a *App) streamModelResponseInner(ctx context.Context, cfg ConfigState, mod
 				// 探测,失败立即返回真实的服务端错误,不把用户困在等待里。
 				break
 			}
+		}
+		if err := checkModelRetryInput(ctx); err != nil {
+			return nil, err
 		}
 		callCfg := cfg
 		callCfg.APIKey = key

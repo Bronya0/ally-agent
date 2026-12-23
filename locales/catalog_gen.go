@@ -216,66 +216,6 @@ func (msgs Messages) UiAgentWaiting() string {
 	return Catalog.Format(msgs.locale, "ui_agent_waiting", nil)
 }
 
-// UiAgentNoticeFinished says "%s finished"
-// in the language the app shows.
-func UiAgentNoticeFinished() string {
-	return Catalog.Say("ui_agent_notice_finished", nil)
-}
-
-// UiAgentNoticeFinished says "%s finished"
-// in the language of msgs.
-func (msgs Messages) UiAgentNoticeFinished() string {
-	return Catalog.Format(msgs.locale, "ui_agent_notice_finished", nil)
-}
-
-// UiAgentNoticeFailed says "%s failed"
-// in the language the app shows.
-func UiAgentNoticeFailed() string {
-	return Catalog.Say("ui_agent_notice_failed", nil)
-}
-
-// UiAgentNoticeFailed says "%s failed"
-// in the language of msgs.
-func (msgs Messages) UiAgentNoticeFailed() string {
-	return Catalog.Format(msgs.locale, "ui_agent_notice_failed", nil)
-}
-
-// UiAgentNoticeCancelled says "%s cancelled"
-// in the language the app shows.
-func UiAgentNoticeCancelled() string {
-	return Catalog.Say("ui_agent_notice_cancelled", nil)
-}
-
-// UiAgentNoticeCancelled says "%s cancelled"
-// in the language of msgs.
-func (msgs Messages) UiAgentNoticeCancelled() string {
-	return Catalog.Format(msgs.locale, "ui_agent_notice_cancelled", nil)
-}
-
-// UiAgentNoticeTimedOut says "%s timed out"
-// in the language the app shows.
-func UiAgentNoticeTimedOut() string {
-	return Catalog.Say("ui_agent_notice_timed_out", nil)
-}
-
-// UiAgentNoticeTimedOut says "%s timed out"
-// in the language of msgs.
-func (msgs Messages) UiAgentNoticeTimedOut() string {
-	return Catalog.Format(msgs.locale, "ui_agent_notice_timed_out", nil)
-}
-
-// UiAgentNoticeQuestion says "%s has a question"
-// in the language the app shows.
-func UiAgentNoticeQuestion() string {
-	return Catalog.Say("ui_agent_notice_question", nil)
-}
-
-// UiAgentNoticeQuestion says "%s has a question"
-// in the language of msgs.
-func (msgs Messages) UiAgentNoticeQuestion() string {
-	return Catalog.Format(msgs.locale, "ui_agent_notice_question", nil)
-}
-
 // UiAgentSummary says "Summary sent"
 // in the language the app shows.
 func UiAgentSummary() string {

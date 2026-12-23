@@ -71,3 +71,45 @@ func TestSubagentLatestActivityTracksStartsNotOutcomes(t *testing.T) {
 		t.Fatalf("compaction did not clear the live state and update context: %#v", row)
 	}
 }
+
+func TestSubagentTerminalCardAndDeliveryAgree(t *testing.T) {
+	tests := []struct {
+		name, event, status, reason, err, wantCard, wantLabel string
+		bucket                                                agentCount
+	}{
+		{"completed", "sub:done", "completed", "", "", "success", "Done", agentCountFinished},
+		{"step limit report", "sub:done", "completed", "step_limit", "", "partial", "Limit", agentCountFinished},
+		{"step limit no report", "sub:done", "timed_out", "step_limit", "no report", "timed_out", "Timeout", agentCountFailed},
+		{"timeout error", "sub:error", "timed_out", "", "deadline", "timed_out", "Timeout", agentCountFailed},
+		{"failed", "sub:error", "failed", "", "error", "error", "Fail", agentCountFailed},
+		{"cancelled", "sub:error", "cancelled", "", "cancelled", "cancelled", "Cancel", agentCountCancelled},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tab := &conversation{ID: "session", RunID: "current", Busy: true}
+			a := &desktop{tabs: []*conversation{tab}}
+			apply := func(event string, fields map[string]any) {
+				fields["sessionId"], fields["runId"] = tab.ID, tab.RunID
+				a.applyEvent(event, fields)
+			}
+			apply("sub:spawn", map[string]any{"id": "a1", "role": "review"})
+			apply(tt.event, map[string]any{"id": "a1", "role": "review", "status": tt.status, "stopReason": tt.reason, "error": tt.err})
+			item := tab.uiState().agents.item("a1")
+			if item == nil {
+				t.Fatal("missing terminal card")
+			}
+			row := item.data.peek()
+			_, label := agentStatus(row)
+			if str(row, "status") != tt.wantCard || label != tt.wantLabel || agentCountBucket(row) != tt.bucket {
+				t.Fatalf("terminal status=%q label=%q bucket=%v", str(row, "status"), label, agentCountBucket(row))
+			}
+			apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{
+				{"id": "a1", "role": "review", "status": tt.status, "stopReason": tt.reason},
+			}})
+			notice := tab.Messages[len(tab.Messages)-1]
+			if !pendingDelegateNotice(notice) || str(notice, "content") != "review · "+label {
+				t.Fatalf("notice disagrees with the card: %#v (label=%q)", notice, label)
+			}
+		})
+	}
+}

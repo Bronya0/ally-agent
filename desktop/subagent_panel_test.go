@@ -66,7 +66,7 @@ func TestSubagentPanelKeepsChatAndRoutesReceipts(t *testing.T) {
 	if projected.card.open.Peek() || showsB {
 		t.Fatal("an active child update reopened a manually folded card")
 	}
-	if !tt.HasText("1 Waiting") || !tt.HasText("1 Running") {
+	if !tt.HasText("1 Wait") || !tt.HasText("1 Run") {
 		t.Fatalf("collapsed header lost counts: %v", tt.Texts())
 	}
 	click(panel)
@@ -203,9 +203,9 @@ func TestSubagentPanelScrollKeepsComposerSlotStable(t *testing.T) {
 	}, 750, 630)
 	defer tt.Close()
 	header, hasHeader := tt.Find(locales.Text("子代理"))
-	running, hasRunning := tt.Find("1 Running")
+	running, hasRunning := tt.Find("1 Run")
 	failed, hasFailed := tt.Find("1 Fail")
-	finished, hasFinished := tt.Find("10 Finish")
+	finished, hasFinished := tt.Find("10 Done")
 	if !hasHeader || !hasRunning || !hasFailed || !hasFinished ||
 		!(header.X < running.X && running.X < failed.X && failed.X < finished.X && finished.X < 260) {
 		t.Fatalf("counts must be grouped after the title: %v %v %v %v", header, running, failed, finished)
@@ -262,7 +262,7 @@ func TestSubagentPanelOneLineLiveToolMetrics(t *testing.T) {
 	tt.Advance(2 * time.Second)
 	tt.Frame()
 	tool := describeTool("command").label + " · " + purpose
-	rows := []string{"Running", "Review", tool, "2s", "12.0k/128.0k", "3/20 步"}
+	rows := []string{"Run", "Review", tool, "2s", "12.0k/128.0k", "3/20 步"}
 	var lastX, line float32
 	for i, want := range rows {
 		r, ok := tt.Find(want)

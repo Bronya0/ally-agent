@@ -2,6 +2,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestSubagentQuestionsUseMainAskAndIsolateAnswers(t *testing.T) {
@@ -233,6 +235,79 @@ func TestSubagentAskDisabledDeliversBlockerAsReport(t *testing.T) {
 			}
 			if !parentReceived {
 				t.Fatal("parent did not receive the child's plain-text report")
+			}
+		})
+	}
+}
+
+// The retry guard must run after backoff, not only when the failure first
+// arrives. A user can cancel a waiting child while a provider is cooling down.
+func TestSubagentRetryDropsCancelledQuestion(t *testing.T) {
+	for _, keys := range [][]string{{"first"}, {"first", "second"}} {
+		t.Run(fmt.Sprintf("%d keys", len(keys)), func(t *testing.T) {
+			a := newIsolatedChatTestApp(t)
+			rec := &compactRecorder{done: make(chan struct{})}
+			childDone := make(chan struct{}, 1)
+			a.events = nativeEventSink{send: func(name string, payload any) {
+				rec.Emit(name, payload)
+				if name == "sub:error" {
+					childDone <- struct{}{}
+				}
+			}}
+			worker := newSubagentReportHarness(t, subagentToolCallReply("ask",
+				delegateTestAskRequest("q1", "Need decision?", "yes", "Yes", "no", "No")))
+			var questions atomic.Int32
+			var reportSeen atomic.Bool
+			main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req subagentReportRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				switch {
+				case !requestHasMessage(req, "tool", "queued"):
+					fmt.Fprint(w, subagentToolCallReply("subagent", `{"task":"check","role":"review","maxSteps":3}`))
+					return
+				case requestHasMessage(req, "user", "Need decision?") && questions.Add(1) == 1:
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusTooManyRequests)
+					fmt.Fprint(w, `{"error":{"message":"rate limited"}}`)
+					return
+				}
+				if requestHasMessage(req, "user", "cancelled | role=") {
+					reportSeen.Store(true)
+				}
+				fmt.Fprint(w, subagentTextReply("reply"))
+			}))
+			defer main.Close()
+			a.retryWait = func(ctx context.Context, _ time.Duration) error {
+				for _, child := range a.GetSubagents() {
+					if child.Status == "waiting" {
+						if err := a.CancelSubagent("retry-ask", child.ID); err != nil {
+							return err
+						}
+						select {
+						case <-childDone:
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					}
+				}
+				return ctx.Err()
+			}
+			cfg := subagentReportBaseConfig(main.URL, a.config.Workspace)
+			cfg.APIKeys, cfg.LLMRetries = keys, 1
+			model := ModelConfig{Model: "worker", ProviderName: "local", BaseURL: worker.server.URL, APIKey: "test", APIFormat: apiFormatOpenAIChat}
+			cfg.Models = []ModelConfig{model}
+			id, err := a.StartChat(ChatRequest{SessionID: "retry-ask", Message: "start", Config: cfg, SubagentModel: &SubagentModelSelection{Model: identityOfModel(model)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.CancelRun(id)
+			awaitChildTest(t, rec.done)
+			if questions.Load() != 1 || !reportSeen.Load() || rec.endStatus() != "run:done" {
+				t.Fatalf("questions=%d cancellation report=%v terminal=%s", questions.Load(), reportSeen.Load(), rec.endStatus())
 			}
 		})
 	}

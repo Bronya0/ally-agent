@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -287,12 +288,13 @@ type App struct {
 	sshWorkspaceAllowedMu sync.RWMutex
 	sshWorkspaceAllowed   map[string]map[string]bool // workspace -> node ID -> allowed
 
-	subRuns        map[string]*SubagentRun // subId → run
-	subRunsMu      sync.Mutex
-	subagentIDs    subagentIDSequence
-	delegateWrites map[string]int // in-flight structured file writes, guarded by subRunsMu
-	subSem         chan struct{}  // concurrency limiter (cap 4)
-	fileOpsMu      sync.Mutex     // serializes write ops (edit, create, delete) to prevent lost updates
+	subRuns            map[string]*SubagentRun // subId → run
+	delegateUnreceived map[string]*SubagentRun // pruned records with unacknowledged reports, guarded by subRunsMu
+	subRunsMu          sync.Mutex
+	subagentIDs        subagentIDSequence
+	delegateWrites     map[string]int // in-flight structured file writes, guarded by subRunsMu
+	subSem             chan struct{}  // concurrency limiter (cap 4)
+	fileOpsMu          sync.Mutex     // serializes write ops (edit, create, delete) to prevent lost updates
 
 	gitDiffMu     sync.Mutex
 	gitDiffCancel context.CancelFunc
@@ -2120,6 +2122,11 @@ func (a *App) releaseSessionIfIdle(sessionID string, deleteHistory bool, observe
 			delete(a.subRuns, id)
 		}
 	}
+	for id, run := range a.delegateUnreceived {
+		if run.SessionID == sessionID {
+			delete(a.delegateUnreceived, id)
+		}
+	}
 	a.subRunsMu.Unlock()
 
 	if deleteHistory {
@@ -2528,9 +2535,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// batch that actually reached the parent, never child tool traffic.
 		updates := a.takeDelegateUpdatesForSession(group, sessionID)
 		var updateMessage openai.ChatCompletionMessage
-		if len(updates) > 0 {
-			updateMessage = delegateUpdateMessage(updates)
-		}
 		requestTrigger := "agent_step"
 		if planChecked {
 			requestTrigger = "plan_check_followup"
@@ -2554,12 +2558,22 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		})
 		for {
 			// Rebuild transient notices from the current history after any recovery.
-			// Keep them through retries, but never append them to saved messages.
+			// Keep valid updates through retries; never resend an obsolete Ask.
+			if len(updates) != 0 {
+				updates = a.currentDelegateUpdates(updates)
+			}
+			attemptCtx := retryCtx
+			if slices.ContainsFunc(updates, func(u delegateUpdate) bool { return u.kind == "question" }) {
+				attemptCtx = context.WithValue(retryCtx, modelRetryInputGuardKey{}, func() bool {
+					return a.delegateQuestionsCurrent(updates)
+				})
+			}
 			requestMessages := messages
 			notice, noticeAfter := a.microcompactNotice(sessionID, messages, tools)
 			if len(updates) > 0 || stepPlanCheck != nil || notice != "" {
 				requestMessages = append(make([]openai.ChatCompletionMessage, 0, len(messages)+3), messages...)
 				if len(updates) > 0 {
+					updateMessage = delegateUpdateMessage(updates)
 					requestMessages = append(requestMessages, updateMessage)
 				}
 				if stepPlanCheck != nil {
@@ -2650,8 +2664,15 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 			func() {
 				defer streamDeltas.finish()
-				modelResp, err = a.streamModelResponse(perfReason(retryCtx, requestTrigger), cfg, cfg.Model, wireMessages, tools, onModelEvent)
+				modelResp, err = a.streamModelResponse(perfReason(attemptCtx, requestTrigger), cfg, cfg.Model, wireMessages, tools, onModelEvent)
 			}()
+			if errors.Is(err, errModelRetryInputChanged) {
+				// A provider retry already spent its retry allowance. Rebuild
+				// this same attempt with live questions and any new reports.
+				updates = append(a.currentDelegateUpdates(updates), a.takeDelegateUpdatesForSession(group, sessionID)...)
+				requestTrigger = "turn_retry"
+				continue
+			}
 			// Provider-declared terminal failures (for example finish_reason=length)
 			// are reported below with their usage intact. Only a nominally valid
 			// response with no visible output enters the transient retry path.

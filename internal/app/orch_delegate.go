@@ -158,12 +158,22 @@ func (r *SubagentRun) exchangeEvent() map[string]any {
 	return map[string]any{"sessionId": r.SessionID, "id": r.ID, "exchange": slices.Clone(r.Exchange), "revision": r.exchangeRevision}
 }
 
+// Call under subRunsMu. Display retention must not discard an unacknowledged report.
+func hasUnreceivedDelegateReport(r *SubagentRun) bool {
+	return slices.ContainsFunc(r.Exchange, func(m DelegateMessage) bool {
+		return m.Kind == "report" && !m.Received
+	})
+}
+
 func (a *App) confirmDelegateMessage(r *SubagentRun, seq int) {
 	a.subRunsMu.Lock()
 	for i := range r.Exchange {
 		if r.Exchange[i].Seq == seq && !r.Exchange[i].Received {
 			r.Exchange[i].Received = true
 			r.exchangeRevision++
+			if a.delegateUnreceived[r.ID] == r && !hasUnreceivedDelegateReport(r) {
+				delete(a.delegateUnreceived, r.ID)
+			}
 			event := r.exchangeEvent()
 			a.subRunsMu.Unlock()
 			a.emit("sub:exchange", event)
@@ -190,29 +200,49 @@ func (a *App) takeDelegateUpdatesForSession(g *delegateGroup, sessionID string) 
 	g.replayScanned = true
 
 	// A prior parent run can fail or finish before acknowledging a report.
-	// Both delivery and replay use the same bounded exchange record. Never
-	// replay questions: their waiting worker belonged to the prior run.
+	// Replay uses the same exchange record even after its display entry is
+	// pruned. Never replay questions: their worker belonged to the prior run.
 	var replay []delegateUpdate
-	for _, r := range a.subRuns {
-		if r == nil || r.SessionID != sessionID || r.control != nil {
-			continue
-		}
-		for _, m := range r.Exchange {
-			if m.Kind != "report" || m.Received {
+	for _, records := range []map[string]*SubagentRun{a.subRuns, a.delegateUnreceived} {
+		for _, r := range records {
+			if r == nil || r.SessionID != sessionID || r.control != nil {
 				continue
 			}
-			if slices.ContainsFunc(updates, func(u delegateUpdate) bool {
-				return u.run.ID == r.ID && u.seq == m.Seq
-			}) {
-				continue
+			for _, m := range r.Exchange {
+				if m.Kind != "report" || m.Received {
+					continue
+				}
+				if slices.ContainsFunc(updates, func(u delegateUpdate) bool {
+					return u.run.ID == r.ID && u.seq == m.Seq
+				}) {
+					continue
+				}
+				replay = append(replay, delegateUpdate{run: r, seq: m.Seq, kind: m.Kind, text: m.Text})
 			}
-			replay = append(replay, delegateUpdate{run: r, seq: m.Seq, kind: m.Kind, text: m.Text})
 		}
 	}
 	slices.SortFunc(replay, func(x, y delegateUpdate) int {
 		return cmp.Or(cmp.Compare(x.run.StartTime, y.run.StartTime), cmp.Compare(x.run.ID, y.run.ID), cmp.Compare(x.seq, y.seq))
 	})
 	return append(replay, updates...)
+}
+
+// A retry may outlive a question: a child can be cancelled or its Ask can
+// expire while the parent is waiting on a provider. Reports are immutable.
+func (a *App) currentDelegateUpdates(updates []delegateUpdate) []delegateUpdate {
+	a.subRunsMu.Lock()
+	defer a.subRunsMu.Unlock()
+	return slices.DeleteFunc(updates, func(u delegateUpdate) bool {
+		return u.kind == "question" && !u.awaitingAnswer()
+	})
+}
+
+func (a *App) delegateQuestionsCurrent(updates []delegateUpdate) bool {
+	a.subRunsMu.Lock()
+	defer a.subRunsMu.Unlock()
+	return !slices.ContainsFunc(updates, func(u delegateUpdate) bool {
+		return u.kind == "question" && !u.awaitingAnswer()
+	})
 }
 
 func (a *App) suppressDelegateCancellationReports(g *delegateGroup) {
@@ -233,7 +263,11 @@ func (a *App) delegateUpdatePreviews(updates []delegateUpdate) []map[string]any 
 		if u.kind == "question" {
 			status = "waiting"
 		}
-		rows = append(rows, map[string]any{"id": u.run.ID, "role": u.run.Role, "status": status})
+		row := map[string]any{"id": u.run.ID, "role": u.run.Role, "status": status}
+		if u.kind != "question" && u.run.StopReason != "" {
+			row["stopReason"] = u.run.StopReason
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }

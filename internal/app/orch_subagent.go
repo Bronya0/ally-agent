@@ -795,6 +795,16 @@ func (a *App) pruneSubagentRecords() {
 	}
 	sort.Slice(finished, func(i, j int) bool { return finished[i].started < finished[j].started })
 	for _, item := range finished[:len(finished)-maxFinishedSubagents] {
+		r := a.subRuns[item.id]
+		if hasUnreceivedDelegateReport(r) {
+			if a.delegateUnreceived == nil {
+				a.delegateUnreceived = make(map[string]*SubagentRun)
+			}
+			// Keep one shared exchange record until delivery or session release,
+			// but discard the display-only tool log.
+			r.ToolCalls = nil
+			a.delegateUnreceived[item.id] = r
+		}
 		delete(a.subRuns, item.id)
 	}
 }

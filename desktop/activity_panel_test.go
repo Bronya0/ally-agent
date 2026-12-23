@@ -65,7 +65,7 @@ func TestActivityPanelSharesDisclosureAndKeepsBothTabs(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleDisclosure, toggle); !ok {
 		t.Fatal("missing shared disclosure")
 	}
-	if !tt.HasText("0/2") || !tt.HasText("1 Running") {
+	if !tt.HasText("0/2") || !tt.HasText("1 Run") {
 		t.Fatalf("missing activity summaries: %v", tt.Texts())
 	}
 	if err := tt.Focus("Plan"); err != nil {
@@ -81,12 +81,12 @@ func TestActivityPanelSharesDisclosureAndKeepsBothTabs(t *testing.T) {
 		t.Fatal("plan completion collapsed an active child")
 	}
 	expectBody(true, false) // Explicit selection remains respected.
-	if !tt.HasText("2/2") || !tt.HasText("1 Running") {
+	if !tt.HasText("2/2") || !tt.HasText("1 Run") {
 		t.Fatal("inactive tab header lost status")
 	}
 	click(toggle)
 	agent("state", "waiting")
-	if card.open.Peek() || !tt.HasText("1 Waiting") {
+	if card.open.Peek() || !tt.HasText("1 Wait") {
 		t.Fatal("progress reopened a manually closed panel or lost status")
 	}
 	click(locales.Text("子代理")) // A collapsed tab opens directly.
@@ -95,11 +95,11 @@ func TestActivityPanelSharesDisclosureAndKeepsBothTabs(t *testing.T) {
 	steps[1].Status = "pending"
 	plan()
 	event("run:done", map[string]any{"runId": "main"})
-	if !card.open.Peek() || !tt.HasText("1 Waiting") {
+	if !card.open.Peek() || !tt.HasText("1 Wait") {
 		t.Fatal("parent completion hid an active child")
 	}
 	agent("done", "completed")
-	if card.open.Peek() || !tt.HasText("1 Finish") {
+	if card.open.Peek() || !tt.HasText("1 Done") {
 		t.Fatal("all-terminal batch did not collapse the common card")
 	}
 	click("Plan")
@@ -168,7 +168,7 @@ func TestActivityPanelNarrowKeepsLiveStatusVisible(t *testing.T) {
 	if !ok {
 		t.Fatal("missing collapse button")
 	}
-	for _, label := range []string{"0/1", "1 Wait", "1 Run", "1 Waiting", "1 Running"} {
+	for _, label := range []string{"0/1", "1 Wait", "1 Run"} {
 		r, found := tt.Find(label)
 		if !found || r.W <= 0 || r.X+r.W > toggle.X {
 			t.Fatalf("narrow header clipped %q: rect=%+v, toggle=%+v", label, r, toggle)
@@ -179,7 +179,7 @@ func TestActivityPanelNarrowKeepsLiveStatusVisible(t *testing.T) {
 		st.agents.publish(map[string]any{"subId": id, "status": "completed"})
 	}
 	tt.Advance(time.Second)
-	for _, label := range []string{"1/1", "5 Ended", "1 Fail · 3 Finish · 1 Cancel"} {
+	for _, label := range []string{"1/1", "5 Ended", "1 Fail · 3 Done · 1 Cancel"} {
 		r, found := tt.Find(label)
 		if !found || r.W <= 0 || r.X+r.W > toggle.X {
 			t.Fatalf("terminal header clipped %q: rect=%+v", label, r)

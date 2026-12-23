@@ -84,6 +84,7 @@ func TestSubagentDeliveryNoticeIsRemovedOnCancellation(t *testing.T) {
 		a.applyEvent(event, p)
 	}
 	apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{{"role": "Build", "status": "completed"}, {"role": "Review", "status": "completed"}}})
+	apply("run:retry", map[string]any{"attempt": 1, "maxAttempts": 2})
 	apply("run:stream", map[string]any{"content": "partial reply"})
 	apply("run:error", map[string]any{"status": "cancelled"})
 	if len(tab.Messages) != 1 || str(tab.Messages[0], "content") != "partial reply" {
@@ -143,4 +144,33 @@ func TestWaitingForChildrenKeepsStatsWithEachReply(t *testing.T) {
 	reopened := a.conversationFromSnapshot(saved)
 	restoreRoundStats(reopened)
 	check(reopened)
+}
+
+func TestSubagentDeliveryNoticeSurvivesAdapterRetry(t *testing.T) {
+	tab := &conversation{ID: "session", RunID: "current", Busy: true}
+	a := &desktop{tabs: []*conversation{tab}}
+	apply := func(event string, fields map[string]any) {
+		fields["sessionId"], fields["runId"] = tab.ID, tab.RunID
+		a.applyEvent(event, fields)
+	}
+
+	apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{
+		{"id": "a1", "role": "review", "status": "completed"},
+	}})
+	apply("run:retry", map[string]any{"attempt": 1, "maxAttempts": 2, "httpStatus": 429, "keyIndex": 1})
+	if len(tab.Messages) != 1 || !pendingDelegateNotice(tab.Messages[0]) {
+		t.Fatalf("adapter retry discarded an in-flight notice: %#v", tab.Messages)
+	}
+	if saved := snapshot(tab); len(saved.Messages) != 0 {
+		t.Fatalf("retry saved an unconfirmed notice: %#v", saved.Messages)
+	}
+
+	// The adapter succeeds without another run:attempt.
+	apply("run:stream", map[string]any{"content": "review received"})
+	apply("run:delegate_received", map[string]any{"delegateUpdateCount": 1})
+	if saved := snapshot(tab); len(saved.Messages) != 2 ||
+		str(saved.Messages[0], "tone") != "subagent" || pendingDelegateNotice(saved.Messages[0]) ||
+		str(saved.Messages[1], "content") != "review received" {
+		t.Fatalf("confirmed notice wasn't saved with the response: %#v", saved.Messages)
+	}
 }

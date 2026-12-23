@@ -148,22 +148,13 @@ func delegateNoticeText(update map[string]any) string {
 	if role == "" {
 		role = locales.Text("子代理")
 	}
-	var label string
 	switch str(update, "status") {
-	case "completed":
-		label = locales.Text("%s 已完成")
-	case "failed":
-		label = locales.Text("%s 失败")
-	case "cancelled":
-		label = locales.Text("%s 已取消")
-	case "timed_out":
-		label = locales.Text("%s 超时")
-	case "waiting":
-		label = locales.Text("%s 有问题待确认")
+	case "completed", "failed", "cancelled", "timed_out", "waiting":
+		_, label := agentStatus(update)
+		return role + " · " + label
 	default:
 		return ""
 	}
-	return fmt.Sprintf(label, role)
 }
 
 func (a *desktop) discardResponse(t *conversation, runID string) {
@@ -414,10 +405,11 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			}
 		}
 	case "run:retry":
+		// An adapter retry/key switch continues the same response attempt.
+		// Keep its pending delivery notices until the model acknowledges them;
+		// a replacement attempt or terminal event removes unconfirmed notices.
 		if boolOf(p, "discardCurrentResponse") {
 			a.discardResponse(t, str(p, "runId"))
-		} else {
-			a.removePendingDelegateNotice(t)
 		}
 		ui.ThinkingBytes = 0
 		ui.Retry = &retryInfo{
@@ -1035,7 +1027,9 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	case "sub:done":
 		delete(row, "compacting")
 		row["status"] = "success"
-		if stop := str(p, "stopReason"); strings.Contains(strings.ToLower(stop), "limit") {
+		if str(p, "status") == "timed_out" {
+			row["status"] = "timed_out"
+		} else if stop := str(p, "stopReason"); strings.Contains(strings.ToLower(stop), "limit") {
 			row["status"] = "partial"
 		}
 		// Only a terminal event may put an error on the row; a clean finish also
@@ -1050,6 +1044,8 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 		row["status"] = "error"
 		if str(p, "status") == "cancelled" || str(p, "error") == "cancelled" {
 			row["status"] = "cancelled"
+		} else if str(p, "status") == "timed_out" {
+			row["status"] = "timed_out"
 		}
 		if e := str(p, "error"); e != "" {
 			row["error"] = e

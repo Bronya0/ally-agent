@@ -875,9 +875,6 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				uikit.ActivitySummary(operation, operation, p.accent).Key(key + "-mcp-tool")
 			} else {
 				color := p.accent
-				if name == "subagent" {
-					iconGlyph("chat", 13).Style(style.TextColor(a.secondaryInk()), style.NoShrink(true))
-				}
 				if name == "micro_compact" {
 
 					disclosureIcon("purify", color)

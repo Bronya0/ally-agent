@@ -178,20 +178,22 @@ func agentStatus(m map[string]any) (string, string) {
 	case "queued", "pending":
 		return "pending", "Queue"
 	case "waiting":
-		return "waiting", "Waiting"
+		return "waiting", "Wait"
 	case "cancelled", "canceled":
 		return "cancelled", "Cancel"
 	case "running":
 		if boolOf(m, "compacting") {
-			return status, "Compacting…"
+			return status, "Compact…"
 		}
-		return status, "Running"
+		return status, "Run"
+	case "timed_out":
+		return "error", "Timeout"
 	case "success", "completed", "partial":
 		if str(m, "error") == "" {
 			if status == "partial" || str(m, "stopReason") == "step_limit" {
-				return "partial", "Step limit"
+				return "partial", "Limit"
 			}
-			return "success", "Finish"
+			return "success", "Done"
 		}
 	}
 	return "error", "Fail"
@@ -264,22 +266,16 @@ func (p *agentPanel) counts() (counts [agentCountSize]int) {
 	return counts
 }
 
-func agentCountLabel(counts func() [agentCountSize]int, bucket agentCount, tone pillTone, label string, compact bool, short string) {
+func agentCountLabel(counts func() [agentCountSize]int, bucket agentCount, tone pillTone, label string) {
 	ui.Show(func() bool { return counts()[bucket] > 0 }, func() {
 		row := ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true))
-		display := label
-		if compact && short != label {
-			full := func() string { return fmt.Sprintf("%d %s", counts()[bucket], label) }
-			uikit.Tooltip(row.Label(full), full)
-			display = short
-		}
 		row.Children(func() {
 			uikit.StatusDot(pillDotColor(tone), 6)
 			ink := pillColor(tone)
 			if tone == pillNeutral {
 				ink = s.Palette.Text
 			}
-			ui.Text(func() string { return fmt.Sprintf("%d %s", counts()[bucket], display) }).Style(
+			ui.Text(func() string { return fmt.Sprintf("%d %s", counts()[bucket], label) }).Style(
 				s.FontSize(fsSmall), s.FontWeight(s.Bold), s.TextColor(ink), s.SingleLine(true),
 			)
 		})

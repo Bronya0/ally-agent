@@ -41,7 +41,7 @@ func TestSubagentTaskOnlyShowsAnActiveBlocker(t *testing.T) {
 		}
 	}
 	t.Run("waiting", func(t *testing.T) {
-		check(t, chat, false, true, "Waiting")
+		check(t, chat, false, true, "Wait")
 	})
 	waiting := snapshot(chat)
 	t.Run("reopened", func(t *testing.T) {

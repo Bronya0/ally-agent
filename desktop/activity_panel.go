@@ -98,11 +98,6 @@ func (a *desktop) activityPanel(t *conversation) {
 		OnSelect:        func() { card.manual = true },
 		Header: func(tab activityTab, width func() float32) {
 			compact := func() bool { w := width(); return w > 0 && w < 340 }
-			if tab == activityAgents {
-				ui.Show(func() bool { return !compact() }, func() {
-					ui.Icon(iconImage("chat")).Style(s.Width(14), s.Height(14), s.NoShrink(true))
-				})
-			}
 			ui.Text(label(tab)).Style(s.FontSize(fsSmall), s.FontWeight(s.Bold), s.SingleLine(true), s.NoShrink(true))
 			if tab == activityPlan {
 				ui.Text(func() string {
@@ -112,8 +107,8 @@ func (a *desktop) activityPanel(t *conversation) {
 			} else {
 				ui.Row().Style(s.MinWidth(0), s.Overflow(s.ClipX), s.Gap(9), s.Align(s.Center)).Children(func() {
 					ui.DynamicOn(compact, func(narrow bool) {
-						agentCountLabel(counts.Get, agentCountWaiting, pillWarn, "Waiting", narrow, "Wait")
-						agentCountLabel(counts.Get, agentCountActive, pillAccent, "Running", narrow, "Run")
+						agentCountLabel(counts.Get, agentCountWaiting, pillWarn, "Wait")
+						agentCountLabel(counts.Get, agentCountActive, pillAccent, "Run")
 						// On a narrow chat reserve room for the plan progress and
 						// actionable children. History remains in the agent list.
 						ui.Show(func() bool {
@@ -123,7 +118,7 @@ func (a *desktop) activityPanel(t *conversation) {
 							if narrow {
 								summary := func() string {
 									v := counts.Get()
-									return fmt.Sprintf("%d Fail · %d Finish · %d Cancel", v[agentCountFailed], v[agentCountFinished], v[agentCountCancelled])
+									return fmt.Sprintf("%d Fail · %d Done · %d Cancel", v[agentCountFailed], v[agentCountFinished], v[agentCountCancelled])
 								}
 								uikit.Tooltip(ui.Text(func() string {
 									v := counts.Get()
@@ -131,9 +126,9 @@ func (a *desktop) activityPanel(t *conversation) {
 								}).Label(summary).Style(s.FontSize(fsSmall), s.FontWeight(s.Bold), s.SingleLine(true), s.NoShrink(true)), summary)
 								return
 							}
-							agentCountLabel(counts.Get, agentCountFailed, pillDanger, "Fail", false, "")
-							agentCountLabel(counts.Get, agentCountFinished, pillOK, "Finish", false, "")
-							agentCountLabel(counts.Get, agentCountCancelled, pillNeutral, "Cancel", false, "")
+							agentCountLabel(counts.Get, agentCountFailed, pillDanger, "Fail")
+							agentCountLabel(counts.Get, agentCountFinished, pillOK, "Done")
+							agentCountLabel(counts.Get, agentCountCancelled, pillNeutral, "Cancel")
 						})
 					})
 				})
