@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"ally-dev/internal/previewdiag"
 	"ally-dev/locales"
 	"context"
 	"fmt"
@@ -220,6 +221,7 @@ type previewBrowser interface {
 	EvalContext(context.Context, string) (any, error)
 	OnDidFailLoad(func(*mygo.LoadError)) func()
 	OnRenderProcessGone(func(string)) func()
+	OnConsoleMessage(func(mygo.ConsoleMessage)) func()
 	LoadURL(string) error
 	Destroy()
 	IsDestroyed() bool
@@ -236,6 +238,9 @@ func (b nativePreviewBrowser) OnDidFailLoad(fn func(*mygo.LoadError)) func() {
 func (b nativePreviewBrowser) OnRenderProcessGone(fn func(string)) func() {
 	return b.Page().OnRenderProcessGone(fn)
 }
+func (b nativePreviewBrowser) OnConsoleMessage(fn func(mygo.ConsoleMessage)) func() {
+	return b.Page().OnConsoleMessage(fn)
+}
 func (b nativePreviewBrowser) LoadURL(raw string) error { return b.Page().LoadURL(raw) }
 
 type nativePreview struct {
@@ -246,6 +251,7 @@ type nativePreview struct {
 	update        func(func())
 	offTitle      func()
 	offMedia      func()
+	offConsole    func()
 	offFailure    []func()
 	probeCancel   context.CancelFunc
 	onFailure     func(error)
@@ -262,10 +268,12 @@ func (p *nativePreview) Status() (bool, error) { return p.state.ready, p.state.e
 func (p *nativePreview) LoadFile(path string) error {
 	p.retireContent()
 	p.state.begin()
+	raw := (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")}).String()
+	p.watchConsole("file", raw)
 	if err := p.view.Page().LoadFile(path); err != nil {
+		p.stopConsole()
 		return err
 	}
-	raw := (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")}).String()
 	p.watchPage(raw, true)
 	return nil
 }
@@ -282,12 +290,24 @@ func (p *nativePreview) loadOfficeDocument(source string) error {
 	p.retireContent()
 	p.state.begin()
 	p.documentURL = storePreviewDocument(source)
+	p.watchConsole("office", p.documentURL)
 	if err := p.browser.LoadURL(p.documentURL); err != nil {
 		p.retireContent()
 		return err
 	}
 	p.watchPage(p.documentURL, true)
 	return nil
+}
+
+func (p *nativePreview) watchConsole(kind, expectedURL string) {
+	p.offConsole = previewdiag.Watch(kind, expectedURL, false, p.browser.OnConsoleMessage)
+}
+
+func (p *nativePreview) stopConsole() {
+	if p.offConsole != nil {
+		p.offConsole()
+		p.offConsole = nil
+	}
 }
 
 func (p *nativePreview) watchPage(expectedURL string, readyOnProbe bool) {
@@ -355,6 +375,7 @@ func (p *nativePreview) failContent(generation uint64, err error, broken bool) {
 	}
 }
 func (p *nativePreview) retireContent() {
+	p.stopConsole()
 	if p.probeCancel != nil {
 		p.probeCancel()
 		p.probeCancel = nil
@@ -421,6 +442,11 @@ func (p *nativePreview) Load(req previewRequest) {
 		document = toolHTMLDocument(req.Source)
 	}
 	p.documentURL = storePreviewDocument(previewReadyDocument(document, token, req.Kind == "mermaid"))
+	kind := "html"
+	if req.Kind == "mermaid" {
+		kind = "mermaid"
+	}
+	p.watchConsole(kind, p.documentURL)
 	if err := p.browser.LoadURL(p.documentURL); err != nil {
 		p.failContent(generation, err, false)
 		return

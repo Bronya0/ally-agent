@@ -4,6 +4,7 @@
 package pluginhost
 
 import (
+	"ally-dev/internal/previewdiag"
 	"ally-dev/locales"
 	"context"
 	"errors"
@@ -149,7 +150,12 @@ func (h *Host) newPage(info backend.PluginInfo, workspace string, state Theme) (
 	if runtime.GOOS == "windows" {
 		pageOptions.Autoplay = mygo.AutoplayAllow
 	}
-	p.view, err = h.win.NewWebView(mygo.WebViewOptions{URL: p.url + "/", BackgroundColor: state.Tokens["--ally-surface-content"], Page: pageOptions})
+	initialURL := p.url + "/"
+	// In an explicit diagnostic run, subscribe before the plugin starts.
+	if previewdiag.Enabled() {
+		initialURL = "about:blank"
+	}
+	p.view, err = h.win.NewWebView(mygo.WebViewOptions{URL: initialURL, BackgroundColor: state.Tokens["--ally-surface-content"], Page: pageOptions})
 	if err != nil {
 		p.closeResources()
 		return nil, err
@@ -157,6 +163,13 @@ func (h *Host) newPage(info backend.PluginInfo, workspace string, state Theme) (
 	p.surface = nativePluginSurface{p.view}
 	p.off = append(p.off, p.view.Page().OnWillNavigate(func(e *mygo.NavigateEvent) { e.PreventDefault() }))
 	p.view.Page().SetWindowOpenHandler(func(mygo.WindowOpenRequest) *mygo.WindowOptions { return nil })
+	if initialURL == "about:blank" {
+		p.watchConsole()
+		if err := p.view.Page().LoadURL(p.url + "/"); err != nil {
+			p.closeResources()
+			return nil, err
+		}
+	}
 	return p, nil
 }
 
@@ -165,6 +178,7 @@ type pluginSurface interface {
 	EvalContext(context.Context, string) (any, error)
 	OnDidFailLoad(func(*mygo.LoadError)) func()
 	OnRenderProcessGone(func(string)) func()
+	OnConsoleMessage(func(mygo.ConsoleMessage)) func()
 	IsDestroyed() bool
 	Destroy()
 }
@@ -178,6 +192,21 @@ func (s nativePluginSurface) OnDidFailLoad(fn func(*mygo.LoadError)) func() {
 }
 func (s nativePluginSurface) OnRenderProcessGone(fn func(string)) func() {
 	return s.Page().OnRenderProcessGone(fn)
+}
+
+func (s nativePluginSurface) OnConsoleMessage(fn func(mygo.ConsoleMessage)) func() {
+	return s.Page().OnConsoleMessage(fn)
+}
+
+func (p *page) watchConsole() {
+	p.offConsole = previewdiag.Watch("plugin", p.url+"/", true, p.surface.OnConsoleMessage)
+}
+
+func (p *page) stopConsole() {
+	if p.offConsole != nil {
+		p.offConsole()
+		p.offConsole = nil
+	}
 }
 
 func (p *page) stopServer() {
@@ -195,6 +224,7 @@ func (p *page) stopServer() {
 	}
 }
 func (p *page) destroyView() {
+	p.stopConsole()
 	for _, off := range p.off {
 		off()
 	}
@@ -264,6 +294,7 @@ func (h *Host) destroyPage(p *page) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	p.retireCancel = cancel
 	p.mu.Unlock()
+	p.stopConsole() // A retiring realm must not report late diagnostics.
 	if h.retiring == nil {
 		h.retiring = make(map[string]*page)
 	}

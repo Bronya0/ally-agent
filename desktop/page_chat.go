@@ -56,8 +56,7 @@ func (a *desktop) chatMessages(t *conversation, _ float32) {
 			})
 		})
 		ui.Column().Key(t.ID+"-plan-slot").Style(style.Width(style.Fill), style.MaxWidth(chatMaxWidth), style.AlignSelf(style.Center), style.NoShrink(true), style.Padding(0, 20)).Children(func() {
-			a.planPanel(t)
-			a.subagentPanel(t)
+			a.activityPanel(t)
 		})
 	})
 }
@@ -873,8 +872,9 @@ type planPanelData struct {
 	done, current int
 }
 
-func (st *chatUI) setPlan(steps []backend.PlanStep) {
+func (st *chatUI) setPlan(steps []backend.PlanStep, live bool) {
 	if slices.Equal(st.plan.peek().steps, steps) {
+		st.card.set(activityPlan, len(steps) > 0, live && len(steps) > 0 && st.plan.peek().current >= 0)
 		return
 	}
 	next := planPanelData{steps: steps, current: -1}
@@ -885,32 +885,26 @@ func (st *chatUI) setPlan(steps []backend.PlanStep) {
 			next.current = i
 		}
 	}
-	st.planOpen.Set(len(steps) == 0 || next.current >= 0)
 	st.plan.set(next)
+	st.card.set(activityPlan, len(steps) > 0, live && next.current >= 0)
 }
 
-func (a *desktop) planPanel(t *conversation) {
+func (a *desktop) planPanelBody(t *conversation) {
 	st := t.uiState()
-	uikit.CollapsibleCard(uikit.CollapsibleCardOptions{
-		Key: "plan-" + t.ID, Title: "plan", Open: st.planOpen.signal(),
-		Hidden: func() bool { return len(st.plan.get().steps) == 0 },
-		Ink:    a.secondaryInk(), Chevron: iconImage("chevrondown"),
-		Subtitle: func() string {
-			plan := st.plan.get()
-			return fmt.Sprintf("%d/%d", plan.done, len(plan.steps))
-		},
-	}, func() {
-		ui.ScrollView().Style(style.MaxHeight(150), style.Gap(gapInline), style.Padding(0, 6, 4)).Children(func() {
-			st.plan.show(func(plan planPanelData) {
-				// Toggling the panel leaves the reader's scroll position alone.
-				follow := st.planOpen.Peek()
-				for i, step := range plan.steps {
-					row := a.planStepRow(i, step)
-					if follow && i == plan.current {
-						row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
-					}
+	if st.planScroll == nil {
+		st.planScroll = ui.NewScrollState()
+	}
+	ui.ScrollView().TrackScroll(st.planScroll).Style(style.MaxHeight(150), style.Gap(gapInline), style.Padding(0, 6, 4)).Children(func() {
+		st.plan.show(func(plan planPanelData) {
+			// Returning to the tab should not reset the reader's own scroll.
+			follow := st.card.open.Peek() && !slices.Equal(st.planSeen, plan.steps)
+			st.planSeen = plan.steps
+			for i, step := range plan.steps {
+				row := a.planStepRow(i, step)
+				if follow && i == plan.current {
+					row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
 				}
-			})
+			}
 		})
 	})
 }

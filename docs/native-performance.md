@@ -119,8 +119,16 @@
 - 历史会话与底部选择面板使用原生浮层覆盖正文，再次点击入口关闭，不把面板放进正常布局挤压聊天区域；入口见 [composer.go](../desktop/composer.go)。
 - 聊天滚动容器占满正文，只有内容在内部限宽居中，避免大窗口滚动条跑到页面中间；入口见 [page_chat.go](../desktop/page_chat.go)。
 - 滚轮和触控板由 MyGo 原生列表处理。列表用 `.FollowEnd().FollowAnimation(ui.Smooth)` 平滑跟随流式增长；上翻历史时停止跟随，系统减少动态效果时直接跟随。发送、追加消息和「回到最新」统一恢复原生列表的末尾跟随，由布局阶段根据最新数据确定末行。同一帧追加的子代理转交通知和回复也会一起纳入。
-- 消息内的展开（工具卡 Show more、diff、提问）用 `HoldPlace()` 保持视口。子代理卡片在消息列表之外，和 Plan 共用开合动画；列表和详情分别设高度上限并独立滚动。入口见 [page_chat.go](../desktop/page_chat.go)、[chat_rows.go](../desktop/chat_rows.go) 与 [subagent_panel.go](../desktop/subagent_panel.go)。
+- 消息内的展开（工具卡 Show more、diff、提问）用 `HoldPlace()` 保持视口。Plan 与子代理共用消息列表之外的单一标签卡与展开状态；各页独立滚动，非活动页不挂载。入口见 [page_chat.go](../desktop/page_chat.go)、[chat_rows.go](../desktop/chat_rows.go) 与 [subagent_panel.go](../desktop/subagent_panel.go)。
 - 最近工作区由访问记录维护并按最近访问展示，当前最多记录 100 个；不能用字母排序或扫描结果冒充最近访问；入口见 [workspace_history.go](../desktop/workspace_history.go)。
+
+### WebView 控制台诊断（MyGo beta.15+）
+
+默认关闭。仅排查预览脚本问题时，显式设置 `ALLY_PREVIEW_CONSOLE=1` 后从终端启动 Ally（开发检出目录可执行 `ALLY_PREVIEW_CONSOLE=1 go run .`；Windows PowerShell 可执行 `$env:ALLY_PREVIEW_CONSOLE = '1'; go run .`，结束后使用 `Remove-Item Env:ALLY_PREVIEW_CONSOLE`）。正常启动不安装 console listener、不新增导航或记录；取消该环境变量并重启即可关闭。
+
+- 诊断输出只写本地终端 stderr（不走持久错误日志、会话历史或模型/API 事件），如 `preview console [mermaid #1] error TypeError line=42 column=9`。记录警告/错误级别、已知异常类型或粗粒度原因、行列号、当前加载的临时编号；**不记录任意消息文本、路径/URL、脚本堆栈和页面数据**。每次加载最多 16 条加省略提示；进程队列最多 64 条，满时丢弃，不阻塞 UI。
+- 工具 HTML、Mermaid、Office 的独立临时协议 URL、直接文件 URL 和插件的独立本地源可采集；无法确认来源（包括普通 `LoadHTML` 使用的 `about:blank` 页面、无 URL 的 Eval、跨源脚本及无匹配的迟到事件）跳过，避免复用槽位时串日志。该 API 不包含内核自身的 CSP/网络加载日志、iframe/worker 消息。预览的真实加载失败继续走现有状态机，console.error 不等于加载失败。
+- 每个 WebView 使用自己的 Page listener；退役、复用和销毁前解除订阅，插件调试模式在初始页面加载前安装监听。未捕获异常仅用于开发期诊断，不改变脚本权限或安全策略。入口见 [previewdiag](../internal/previewdiag/console.go)。
 
 ## 常驻引用、列表与其他页面
 

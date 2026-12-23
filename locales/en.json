@@ -1921,5 +1921,6 @@
   "ui_editor_split_right": "Split Right",
   "ui_editor_split_up": "Split Up",
   "ui_editor_split_down": "Split Down",
-  "ui_064978e97ba": "Drag to reorder Key %d"
+  "ui_064978e97ba": "Drag to reorder Key %d",
+  "ui_activity_card_toggle": "Toggle activity details"
 }

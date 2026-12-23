@@ -17,6 +17,8 @@ type fakePreviewBrowser struct {
 	eval                   func(context.Context, string) (any, error)
 	fail                   func(*mygo.LoadError)
 	gone                   func(string)
+	console                func(mygo.ConsoleMessage)
+	consoleDetached        int
 	destroys, unsubscribed int
 	url                    string
 }
@@ -34,6 +36,10 @@ func (b *fakePreviewBrowser) OnDidFailLoad(fn func(*mygo.LoadError)) func() {
 func (b *fakePreviewBrowser) OnRenderProcessGone(fn func(string)) func() {
 	b.gone = fn
 	return func() { b.unsubscribed++; b.gone = nil }
+}
+func (b *fakePreviewBrowser) OnConsoleMessage(fn func(mygo.ConsoleMessage)) func() {
+	b.console = fn
+	return func() { b.consoleDetached++; b.console = nil }
 }
 func (b *fakePreviewBrowser) LoadURL(raw string) error { b.url = raw; return nil }
 func (b *fakePreviewBrowser) Destroy()                 { b.destroys++ }
@@ -266,5 +272,41 @@ func TestPluginSyncIncludesWindowVisibility(t *testing.T) {
 	a.syncPluginHostVisibility(false)
 	if a.pluginSyncKey != visible {
 		t.Fatal("restore did not return to visible state")
+	}
+}
+
+func TestPreviewConsoleFollowsContentLifetime(t *testing.T) {
+	b := &fakePreviewBrowser{}
+	p, _ := queuedPreview(t, b)
+	t.Setenv("ALLY_PREVIEW_CONSOLE", "")
+	first := previewRequest{Key: "first", Kind: "html", Source: "<p>first</p>"}
+	p.Load(first)
+	if b.console != nil || b.consoleDetached != 0 {
+		t.Fatal("normal load subscribed to the console")
+	}
+	t.Setenv("ALLY_PREVIEW_CONSOLE", "1")
+	p.Load(first)
+	if b.console == nil || p.offConsole == nil {
+		t.Fatal("diagnostic load did not install a listener")
+	}
+	old := b.console
+	oldURL := p.documentURL
+	// Model-authored JS errors are diagnostics, not OS load failures.
+	old(mygo.ConsoleMessage{Level: mygo.ConsoleError, URL: oldURL, Text: "Uncaught TypeError: private"})
+	if p.state.err != nil || p.IsDestroyed() {
+		t.Fatal("console error changed preview status")
+	}
+	p.Load(previewRequest{Key: "second", Kind: "html", Source: "<p>second</p>"})
+	if b.console == nil || b.consoleDetached != 1 || oldURL == p.documentURL {
+		t.Fatal("reused slot kept its previous console listener or URL")
+	}
+	old(mygo.ConsoleMessage{Level: mygo.ConsoleError, URL: oldURL, Text: "Uncaught TypeError: stale"})
+	p.Reset()
+	if b.console != nil || b.consoleDetached != 2 || p.offConsole != nil {
+		t.Fatal("reset retained a console listener")
+	}
+	p.Destroy()
+	if b.consoleDetached != 2 {
+		t.Fatal("destroy detached an already retired console")
 	}
 }

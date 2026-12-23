@@ -21,7 +21,7 @@ func TestSubagentStopButtonUsesDangerInkBeforeHover(t *testing.T) {
 			tt := ui.NewTester(func() {
 				ui.Current().DisableAnimations()
 				ui.Current().SetTheme(a.theme())
-				a.subagentPanel(chat)
+				a.activityPanel(chat)
 			}, 780, 320)
 			defer tt.Close()
 			hint := locales.Text("取消子代理，保留已完成的改动") + " · Reviewer"

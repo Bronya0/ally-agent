@@ -53,17 +53,17 @@ func TestSubagentPanelKeepsChatAndRoutesReceipts(t *testing.T) {
 	if !tt.Focused(input) || chat.Draft != "draft more" {
 		t.Fatalf("progress displaced the composer: %q", chat.Draft)
 	}
-	panel := locales.Text("子代理")
+	panel := locales.Text("展开/收起活动")
 	projected := &chat.uiState().agents
 	_, showsA := tt.Find(locales.Text("子代理详情") + " A")
 	_, showsB := tt.Find(locales.Text("子代理详情") + " B")
-	if !projected.open.Peek() || !showsA || !showsB {
+	if !projected.card.open.Peek() || !showsA || !showsB {
 		t.Fatalf("active children did not auto-expand the card: %v", tt.Texts())
 	}
 	click(panel)
 	event("state", "B", map[string]any{"status": "running", "progress": "working"})
 	_, showsB = tt.AccessNamed(locales.Text("子代理详情") + " B")
-	if projected.open.Peek() || showsB {
+	if projected.card.open.Peek() || showsB {
 		t.Fatal("an active child update reopened a manually folded card")
 	}
 	if !tt.HasText("1 Waiting") || !tt.HasText("1 Running") {
@@ -91,11 +91,11 @@ func TestSubagentPanelKeepsChatAndRoutesReceipts(t *testing.T) {
 		t.Fatalf("messages unexpectedly appeared in the panel: %v", tt.Texts())
 	}
 	event("error", "A", map[string]any{"status": "cancelled", "error": "cancelled"})
-	if !projected.open.Peek() {
+	if !projected.card.open.Peek() {
 		t.Fatal("a partial finish folded the card while another child was active")
 	}
 	event("done", "B", map[string]any{"status": "completed", "summary": "B report", "filesEdited": []any{"changed.txt"}})
-	if projected.open.Peek() || tt.HasText("B report") {
+	if projected.card.open.Peek() || tt.HasText("B report") {
 		t.Fatalf("last terminal child did not fold the card: %v", tt.Texts())
 	}
 	click(panel)
@@ -104,13 +104,13 @@ func TestSubagentPanelKeepsChatAndRoutesReceipts(t *testing.T) {
 		t.Fatalf("lost result or cancellation, or displayed legacy file data: %v", tt.Texts())
 	}
 	event("exchange", "B", map[string]any{"revision": 4, "exchange": []any{map[string]any{"kind": "report", "text": "result received", "received": true}}})
-	if !projected.open.Peek() {
+	if !projected.card.open.Peek() {
 		t.Fatal("a late terminal receipt folded a manually expanded card")
 	}
 	click(panel)
 	event("spawn", "C", map[string]any{"role": "Verify", "task": "new batch", "status": "queued"})
 	_, showsC := tt.Find(locales.Text("子代理详情") + " C")
-	if !projected.open.Peek() || !showsC {
+	if !projected.card.open.Peek() || !showsC {
 		t.Fatal("first queued child of a new batch did not expand the card")
 	}
 }
@@ -149,13 +149,13 @@ func TestSubagentPanelRestoresReportDetachedByCompaction(t *testing.T) {
 	}
 	reopened := a.conversationFromSnapshot(decoded)
 	panel := &reopened.uiState().agents
-	if len(panel.items.peek()) != 2 || panel.items.peek()[0].id != "B" || panel.open.Peek() {
+	if len(panel.items.peek()) != 2 || panel.items.peek()[0].id != "B" || panel.card.open.Peek() {
 		t.Fatalf("want both reports in newest-first order without expanding the card")
 	}
 	tt := ui.NewTester(func() {
 		ui.Current().DisableAnimations()
 		ui.Current().SetTheme(a.theme())
-		a.subagentPanel(reopened)
+		a.activityPanel(reopened)
 	}, 780, 650)
 	defer tt.Close()
 	for _, target := range []string{locales.Text("子代理"), locales.Text("子代理详情") + " A", locales.Text("结果")} {
@@ -197,7 +197,7 @@ func TestSubagentPanelScrollKeepsComposerSlotStable(t *testing.T) {
 		ui.Current().SetTheme(a.theme())
 		ui.Current().DisableAnimations()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			a.subagentPanel(chat)
+			a.activityPanel(chat)
 			ui.Text("composer slot")
 		})
 	}, 750, 630)
@@ -239,7 +239,7 @@ func TestSubagentPanelOneLineLiveToolMetrics(t *testing.T) {
 		c.DisableAnimations()
 		c.SetTheme(a.theme())
 		started = c.Now().UnixMilli()
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.subagentPanel(chat) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.activityPanel(chat) })
 	}, 470, 610)
 	defer tt.Close()
 	event := func(name string, p map[string]any) {
@@ -335,7 +335,7 @@ func TestSubagentPanelAdaptsToRowsAndSeparatelyScrollsLongDetail(t *testing.T) {
 		ui.Current().DisableAnimations()
 		ui.Current().SetTheme(a.theme())
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			a.subagentPanel(chat)
+			a.activityPanel(chat)
 			ui.Text("composer slot")
 		})
 	}, 750, 680)

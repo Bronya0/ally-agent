@@ -63,7 +63,7 @@ func (a *desktop) view() {
 			sidebar := func() { a.viewRegion("rail", a.rail) }
 			if a.prefs.RailExpanded {
 				width, commit := uikit.Bind(&a.prefs.RailWidth)
-				ui.Split(width, sidebar, content).Limits(ui.SplitLimits{FirstMin: 160, FirstMax: 360}).Key("rail-split").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).OnChange(func() {
+				ui.Split(width, sidebar, content).Handle(uikit.SplitHandleWidth).Limits(ui.SplitLimits{FirstMin: 160, FirstMax: 360}).Key("rail-split").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).OnChange(func() {
 					commit()
 					a.scheduleGeometryPrefsSave()
 					a.touchUI("header")
@@ -234,11 +234,11 @@ func (a *desktop) editorLayoutNodeView(scope editorScope, node *editorLayoutNode
 	size, commit := uikit.Bind(&node.SplitSize)
 	vertical := node.Direction == splitDown || node.Direction == splitUp
 	if vertical {
-		ui.SplitVertical(size, first, second).Limits(ui.SplitLimits{FirstMin: 180, FirstMax: 1200}).Key(key).
+		ui.SplitVertical(size, first, second).Handle(uikit.SplitHandleWidth).Limits(ui.SplitLimits{FirstMin: 180, FirstMax: 1200}).Key(key).
 			Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).OnChange(commit)
 		return
 	}
-	ui.Split(size, first, second).Limits(ui.SplitLimits{FirstMin: 220, FirstMax: 1400}).Key(key).
+	ui.Split(size, first, second).Handle(uikit.SplitHandleWidth).Limits(ui.SplitLimits{FirstMin: 220, FirstMax: 1400}).Key(key).
 		Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).OnChange(commit)
 }
 
@@ -282,7 +282,7 @@ func (a *desktop) chatPage(width float32) {
 						chatWidth, commitChat := uikit.Bind(&state.ChatWidth)
 						ui.Split(chatWidth, func() {
 							ui.Column().Key("chat-pane").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(chat)
-						}, editorArea).Limits(ui.SplitLimits{FirstMin: 320, FirstMax: 1000}).Key("chat-file-split").
+						}, editorArea).Handle(uikit.SplitHandleWidth).Limits(ui.SplitLimits{FirstMin: 320, FirstMax: 1000}).Key("chat-file-split").
 							Style(s.Width(s.Fill), s.Height(s.Fill)).OnChange(commitChat)
 						return
 					}
@@ -293,7 +293,7 @@ func (a *desktop) chatPage(width float32) {
 					editorArea()
 				})
 			})
-		}).Limits(ui.SplitLimits{FirstMin: 150, FirstMax: 600}).Key("explorer-split").
+		}).Handle(uikit.SplitHandleWidth).Limits(ui.SplitLimits{FirstMin: 150, FirstMax: 600}).Key("explorer-split").
 			Style(s.Width(s.Fill), s.Height(s.Fill)).OnChange(func() {
 			commit()
 			a.scheduleGeometryPrefsSave()

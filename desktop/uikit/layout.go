@@ -1,8 +1,6 @@
 package uikit
 
 import (
-	"time"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -28,6 +26,21 @@ func MenuScrollingRows(percent, limit, chrome float32) ui.Element {
 
 const wheelHorizontalStep = 3
 
+// SplitHandleWidth widens the native divider's hit area without widening its
+// visible 1 DIP separator. The extra room is only two DIPs per side above the
+// native 6 DIP handle, so nearby controls stay usable.
+const SplitHandleWidth float32 = 10
+
+// horizontalTarget follows the last requested position while MyGo is still
+// laying out or gliding there. X is the position of the last rendered frame:
+// accumulating new gestures from that would lose input between frames.
+func horizontalTarget(st *ui.ScrollState) (x, y float32) {
+	if x, y, ok := st.Target(); ok {
+		return max(0, min(x, st.MaxX())), y
+	}
+	return st.X(), st.Y()
+}
+
 // HorizontalScroller turns a vertical wheel sideways and lets the enclosing
 // scroll region handle it again at either edge. Touchpad pixels and explicit
 // horizontal/Shift gestures retain the native handling.
@@ -44,11 +57,15 @@ func HorizontalScroller(st *ui.ScrollState) ui.Element {
 		if !ev.Precise {
 			step *= wheelHorizontalStep
 		}
-		to := max(float32(0), min(st.X()+step, st.MaxX()))
-		if to == st.X() {
-			return false
+		x, y := horizontalTarget(st)
+		to := max(float32(0), min(x+step, st.MaxX()))
+		if to == x {
+			// Keep the wheel here until the pending glide reaches the
+			// boundary to within half a DIP. Its subpixel spring tail
+			// must not trap wheel input that belongs to the parent.
+			return st.X() < to-0.5 || st.X() > to+0.5
 		}
-		st.ScrollTo(to, st.Y(), ui.Smooth)
+		st.ScrollTo(to, y, ui.Smooth)
 		return true
 	})
 }
@@ -69,7 +86,8 @@ func PanTabStrip(st *ui.ScrollState, gesture *TabGesture) {
 	if st == nil || st.MaxX() <= 0 || gesture.DX == 0 {
 		return
 	}
-	st.ScrollTo(st.X()-gesture.DX, st.Y(), ui.Animation{Duration: time.Millisecond})
+	x, y := horizontalTarget(st)
+	st.ScrollTo(max(float32(0), min(x-gesture.DX, st.MaxX())), y)
 }
 
 // ScrollableTabStrip composes a clipping viewport around the tab strip; the

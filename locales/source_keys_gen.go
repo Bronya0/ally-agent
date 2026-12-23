@@ -1122,6 +1122,7 @@ var sourceKeys = map[string]string{
 	"用户已取消":         "ui_ac25a3e979bc",
 	"最小化":           "ui_ac29e57a46f4",
 	"子代理":           "ui_acd37b4c796c",
+	"展开/收起活动":       "ui_activity_card_toggle",
 	"语音输入设备选择目前仅支持 Windows 桌面版": "ui_adbcb93700c8",
 	"Vue/TypeScript 语法": "ui_addf3a5d55fd",
 	"无法解析图片模型文件：%w":     "ui_ade2cdfb85ea",

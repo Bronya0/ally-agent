@@ -1921,5 +1921,6 @@
   "ui_editor_split_right": "向右拆分",
   "ui_editor_split_up": "向上拆分",
   "ui_editor_split_down": "向下拆分",
-  "ui_064978e97ba": "拖动排序 Key %d"
+  "ui_064978e97ba": "拖动排序 Key %d",
+  "ui_activity_card_toggle": "展开/收起活动"
 }

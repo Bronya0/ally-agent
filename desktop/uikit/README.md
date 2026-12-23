@@ -85,6 +85,7 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 | `FilterBar`, `ListItemHeader`, `ListItemCard`, `CardGrid`, `WrapGrid`, `GridCard` | Management toolbar, title/metadata/actions, card layout | Query signal, list data, actions and column choice |
 | `MenuFixedGroup`, `MenuScrollingRows`, `HorizontalScroller`, `ScrollableTabStrip`, `ScrollToolbar`, `PaneToolbar`, `PaneBar`, `PanelPage`, `PageScroll` | Bounded scroll, wheel handoff, fixed actions, clipping | Caller-owned scroll / gesture state and contents |
 | `CollapsibleCard` | Shared framed disclosure with mounted body and motion | Open/hidden signal and body content |
+| `TabbedCard` | Framed tab list with separate shared disclosure | Stable tab keys, selected index, open signal, header and body slots |
 | `FindBar`, `FindExcerpt` | Search control, flags, count, previous/next and close shortcuts | Search results, focus integration, navigation callbacks |
 | `NavItem`, `CaptionButton`, `NavRailToggle`, `RowActions`, `HoverAction`, `QuietTree`, `IndentedTreeRow` | Native navigation and tree row presentation | Current selection, icons, item identity and action callbacks |
 | `ChoiceChipOn`, `SelectionRow`, `ChoiceCard`, `StatusDot`, `StatusInk`, `IndicatorInk`, `FooterBadge` | Consistent state / selection presentation | Tone mapping, label, value, enabled state |
@@ -316,12 +317,12 @@ uikit.TabsWithOptions(&state.Provider,
 - 选中用原生 `Checked` 样式，与 `Hover` 分开；鼠标停在刚选中的项上时仍显示选中色。
 - 一级和二级使用不同强调方式，不叠加两条下划线或两层完整底框。
 - 标签字重固定，切换时不改变文字测量宽度；仅颜色／底色／底边平滑变化。
-- 页面水平溢出使用 `HorizontalScroller` 与调用方持有的滚动状态，不换行挤压内容区。
+- 页面水平溢出使用 `HorizontalScroller` 与调用方持有的滚动状态，不换行挤压内容区。滚轮与标签平移使用 MyGo `ScrollState.Target()` 累加尚未到达的目标位置，保留原生横向/Shift 滚动；到达边缘后将纵向滚轮交还外围滚动容器。
 - 当前页面统一采用 C；窗口顶端的工作区标签保持独立样式。
 
 ## 标题栏标签与窗口控件
 
-`WorkspaceTabOn`、`WorkspaceTabLabelOn` 和 `FileTabLabelOn` 提供独立的标题栏标签外观；页面内 Tabs 保留 A/C 变体。标题栏标签常规尺寸为 44 DIP 高、64–220 DIP 宽，活跃和悬停背景只改变绘制，不改变命中区和文字布局。关闭动作、标签文字、是否可关闭及提示由调用方提供。
+`WorkspaceTabOn`、`WorkspaceTabLabelOn` 和 `FileTabLabelOn` 提供独立的标题栏标签外观；页面内 Tabs 保留 A/C 变体。标题栏标签常规尺寸为 44 DIP 高、64–220 DIP 宽，活跃和悬停背景只改变绘制，不改变命中区和文字布局。关闭动作、标签文字、是否可关闭及提示由调用方提供。工作区原生拖拽采用 8 DIP 启动距离和不透明主题拖影，文件标签仍保留其自有交互。分栏统一使用 `SplitHandleWidth`（10 DIP 命中范围），不增加 1 DIP 分隔线的视觉厚度或改变面板布局。
 
 主题色、状态色、图标按钮和 Tooltip 统一走组件入口。文本对比和状态灯填充是不同的视觉语义，不以固定深色模式色值绘制浅色主题。Tooltip 身份绑定锚点，正文更新不重播动画，且不抢锚点悬停。
 

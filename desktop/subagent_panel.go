@@ -16,7 +16,7 @@ import (
 // Tabs own their panel independently of the mounted transcript and its
 // virtual rows. A summary rewrite can retire an inline card mid-flight.
 type agentPanel struct {
-	open     viewValue[bool]
+	card     *activityCard
 	selected viewValue[string]
 	items    viewData[[]*agentPanelItem]
 	// Counts depend on item identity and status, not per-agent progress.
@@ -97,23 +97,18 @@ func newestAgentItems(items []*agentPanelItem) []*agentPanelItem {
 	return items
 }
 
-// Only the edges of a batch change the disclosure: progress, another queued
-// child and partial completion must leave a manual toggle alone.
+// A progress event or another child in the same batch must not reopen the
+// card. Only update the combined activity state when its projection changes.
 func (p *agentPanel) updateActivity(wasActive, active bool) {
-	if wasActive == active {
-		return
+	if wasActive != active {
+		if active {
+			p.active++
+		} else {
+			p.active--
+		}
 	}
-	first := p.active == 0
-	if active {
-		p.active++
-		if first {
-			p.open.Set(true)
-		}
-	} else {
-		p.active--
-		if p.active == 0 {
-			p.open.Set(false)
-		}
+	if p.card != nil {
+		p.card.set(activityAgents, len(p.items.peek()) > 0, p.active > 0)
 	}
 }
 
@@ -143,7 +138,8 @@ func (p *agentPanel) detachedRows(messages []map[string]any) []map[string]any {
 func (p *agentPanel) restore(messages, detached []map[string]any, reopened bool) {
 	p.items.set(nil)
 	p.selected.Set("")
-	hadActive := p.active > 0
+	card := p.card
+	p.card = nil // Rebuild the projection without replaying historical batch edges.
 	p.active = 0
 	if p.scroll != nil {
 		p.scroll.ScrollTo(0, 0)
@@ -159,8 +155,9 @@ func (p *agentPanel) restore(messages, detached []map[string]any, reopened bool)
 			p.publish(row)
 		}
 	}
-	if reopened || hadActive && p.active == 0 {
-		p.open.Set(false)
+	p.card = card
+	if card != nil {
+		card.set(activityAgents, len(p.items.peek()) > 0, p.active > 0)
 	}
 }
 
@@ -267,15 +264,22 @@ func (p *agentPanel) counts() (counts [agentCountSize]int) {
 	return counts
 }
 
-func agentCountLabel(counts func() [agentCountSize]int, bucket agentCount, tone pillTone, label string) {
+func agentCountLabel(counts func() [agentCountSize]int, bucket agentCount, tone pillTone, label string, compact bool, short string) {
 	ui.Show(func() bool { return counts()[bucket] > 0 }, func() {
-		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		row := ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true))
+		display := label
+		if compact && short != label {
+			full := func() string { return fmt.Sprintf("%d %s", counts()[bucket], label) }
+			uikit.Tooltip(row.Label(full), full)
+			display = short
+		}
+		row.Children(func() {
 			uikit.StatusDot(pillDotColor(tone), 6)
 			ink := pillColor(tone)
 			if tone == pillNeutral {
 				ink = s.Palette.Text
 			}
-			ui.Text(func() string { return fmt.Sprintf("%d %s", counts()[bucket], label) }).Style(
+			ui.Text(func() string { return fmt.Sprintf("%d %s", counts()[bucket], display) }).Style(
 				s.FontSize(fsSmall), s.FontWeight(s.Bold), s.TextColor(ink), s.SingleLine(true),
 			)
 		})
@@ -286,38 +290,23 @@ func agentListHeightCap(windowHeight float32) float32 {
 	return min(220, max(96, windowHeight*0.31))
 }
 
-func (a *desktop) subagentPanel(t *conversation) {
+func (a *desktop) subagentPanelBody(t *conversation, counts func() [agentCountSize]int) {
 	p := &t.uiState().agents
 	size := ui.Current().Size()
-	counts := ui.NewMemo(p.counts)
-	uikit.CollapsibleCard(uikit.CollapsibleCardOptions{
-		Key: t.ID + "-agents", Title: locales.Text("子代理"), Open: p.open.signal(),
-		Hidden: func() bool { return len(p.items.get()) == 0 },
-		Icon:   iconImage("chat"), Chevron: iconImage("chevrondown"), Ink: a.secondaryInk(),
-		HeaderExtras: func() {
-			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.ClipX), s.Gap(9), s.Align(s.Center)).Children(func() {
-				agentCountLabel(counts.Get, agentCountActive, pillAccent, "Running")
-				agentCountLabel(counts.Get, agentCountFailed, pillDanger, "Fail")
-				agentCountLabel(counts.Get, agentCountFinished, pillOK, "Finish")
-				agentCountLabel(counts.Get, agentCountWaiting, pillWarn, "Waiting")
-				agentCountLabel(counts.Get, agentCountCancelled, pillNeutral, "Cancel")
-			})
-		},
-	}, func() {
-		// Keep the rows mounted for collapse without ticking a closed or idle panel.
-		now := secondClockWhile(func() bool {
-			v := counts.Get()
-			return p.open.Get() && (v[agentCountActive]+v[agentCountWaiting] > 0)
-		})
-		if p.scroll == nil {
-			p.scroll = ui.NewScrollState()
-		}
-		ui.ScrollView().Key("agent-feed").TrackScroll(p.scroll).Style(
-			s.MaxHeight(func() float32 { return agentListHeightCap(size.Get().Height) }), s.NoShrink(true), s.Width(s.Fill), s.Padding(0, 6, 4),
-		).Children(func() {
-			ui.For(p.items.get, func(item *agentPanelItem) string { return item.id }, func(item *agentPanelItem) {
-				a.agentPanelRow(t, item, now)
-			})
+	// The ticker belongs to the visible agent pane and stops on collapse or
+	// when switching to the plan. The scroll state survives tab switches.
+	now := secondClockWhile(func() bool {
+		v := counts()
+		return p.card.open.Get() && (v[agentCountActive]+v[agentCountWaiting] > 0)
+	})
+	if p.scroll == nil {
+		p.scroll = ui.NewScrollState()
+	}
+	ui.ScrollView().Key("agent-feed").TrackScroll(p.scroll).Style(
+		s.MaxHeight(func() float32 { return agentListHeightCap(size.Get().Height) }), s.NoShrink(true), s.Width(s.Fill), s.Padding(0, 6, 4),
+	).Children(func() {
+		ui.For(p.items.get, func(item *agentPanelItem) string { return item.id }, func(item *agentPanelItem) {
+			a.agentPanelRow(t, item, now)
 		})
 	})
 }

@@ -330,7 +330,9 @@ type chatUI struct {
 	footer              *ui.Signal[uint64]
 	pickers             *ui.Signal[uint64]
 	plan                viewData[planPanelData]
-	planOpen            viewValue[bool]
+	card                *activityCard
+	planScroll          *ui.ScrollState
+	planSeen            []backend.PlanStep
 	agents              agentPanel
 
 	attachmentRevision *ui.Signal[uint64]
@@ -363,7 +365,7 @@ type deletePromptState struct {
 }
 
 func newChatUI() chatUI {
-
+	card := &activityCard{}
 	return chatUI{
 		Round:          map[int]*roundStat{},
 		roundPlacement: ui.NewSignal(chatRowsKey{}),
@@ -371,7 +373,8 @@ func newChatUI() chatUI {
 
 		ToolOpen:  map[string]bool{},
 		GroupOpen: map[string]bool{},
-		planOpen:  newViewValue(true),
+		card:      card,
+		agents:    agentPanel{card: card},
 
 		HistoryIndex: -1,
 	}

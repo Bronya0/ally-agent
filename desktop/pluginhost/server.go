@@ -39,6 +39,7 @@ type page struct {
 	view         *mygo.WebView
 	surface      pluginSurface
 	off          []func()
+	offConsole   func()
 	ctx          context.Context
 	cancel       context.CancelFunc
 	retireCancel context.CancelFunc

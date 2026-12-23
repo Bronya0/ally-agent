@@ -301,7 +301,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	case "plan:update":
 		var steps []backend.PlanStep
 		if raw, err := json.Marshal(p["plan"]); err == nil && json.Unmarshal(raw, &steps) == nil {
-			ui.setPlan(steps)
+			ui.setPlan(steps, true)
 		}
 	case "run:start":
 		a.removePendingDelegateNotice(t)
@@ -545,7 +545,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			}
 		}
 		ui.ThinkingBytes = 0
-		ui.planOpen.Set(false)
+		ui.card.set(activityPlan, len(ui.plan.peek().steps) > 0, false)
 		settleRunningToolMessages(t, str(p, "status"), str(p, "error"))
 		a.setConversationBusy(t, false)
 		t.RunID = ""

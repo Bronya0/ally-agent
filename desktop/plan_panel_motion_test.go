@@ -28,30 +28,30 @@ func TestPlanPanelAnimatesWhilePlanUpdates(t *testing.T) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.chatMessages(conv, 900) })
 	}, 900, 700)
 	tt.Frame()
-	expanded := planTestY(t, tt, "plan")
+	expanded := planTestY(t, tt, "Plan")
 	steps[0].Status, steps[1].Status = "done", "done"
 	updatePlan()
 	tt.Advance(64 * time.Millisecond)
-	closing := planTestY(t, tt, "plan")
+	closing := planTestY(t, tt, "Plan")
 	tt.Advance(time.Second)
-	collapsed := planTestY(t, tt, "plan")
+	collapsed := planTestY(t, tt, "Plan")
 	if !(expanded < closing && closing < collapsed) {
 		t.Fatalf("completed plan should collapse gradually: expanded=%v closing=%v collapsed=%v", expanded, closing, collapsed)
 	}
-	if err := tt.Click("plan"); err != nil {
+	if err := tt.Click("Plan"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(64 * time.Millisecond)
-	opening := planTestY(t, tt, "plan")
+	opening := planTestY(t, tt, "Plan")
 	steps[1].Status = "in_progress"
 	updatePlan()
 	tt.Advance(32 * time.Millisecond)
-	updated := planTestY(t, tt, "plan")
+	updated := planTestY(t, tt, "Plan")
 	if _, ok := tt.Find("1/2"); !ok {
 		t.Fatal("the header count did not follow the plan")
 	}
 	tt.Advance(time.Second)
-	reopened := planTestY(t, tt, "plan")
+	reopened := planTestY(t, tt, "Plan")
 	if !(reopened < updated && updated < opening && opening < collapsed) {
 		t.Fatalf("progress interrupted the expansion: collapsed=%v opening=%v updated=%v reopened=%v", collapsed, opening, updated, reopened)
 	}

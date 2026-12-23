@@ -55,17 +55,15 @@ func TestGitDiffCompletionAndSelectionKeepTheFileTree(t *testing.T) {
 	if !tt.HasText("正在加载 diff") {
 		t.Fatal("the dialog did not show a pending load")
 	}
-	dialogID := func() uint64 {
-		for _, node := range tt.Access().Nodes {
-			if node.Role == ui.RoleDialog {
-				return node.ID
-			}
-		}
-		return 0
+	dialogOpen := func() bool {
+		_, ok := tt.AccessByRole(ui.RoleDialog, "Git 改动")
+		return ok
 	}
-	id := dialogID()
-	if id == 0 {
+	if !dialogOpen() {
 		t.Fatal("the pending diff is not an accessible dialog")
+	}
+	if err := tt.Focus("关闭"); err != nil {
+		t.Fatal(err)
 	}
 	if a.finishGitDiff(1, backend.GitDiffResult{Error: "stale"}) {
 		t.Fatal("an obsolete request overwrote the active diff")
@@ -77,8 +75,8 @@ func TestGitDiffCompletionAndSelectionKeepTheFileTree(t *testing.T) {
 +new entry`},
 	}})
 	tt.Frame()
-	if dialogID() != id {
-		t.Fatal("loading the diff replaced the open dialog")
+	if !dialogOpen() || !tt.Focused("关闭") {
+		t.Fatal("loading the diff dismissed the open dialog or lost keyboard focus")
 	}
 	if tt.HasText("正在加载 diff") || !tt.HasExactText("inside.txt") {
 		t.Fatalf("the result did not replace loading: %v", tt.Texts())
@@ -93,7 +91,7 @@ func TestGitDiffCompletionAndSelectionKeepTheFileTree(t *testing.T) {
 		t.Fatalf("selecting a file did not show its diff or reset the tree: %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.filesF.GitOpen.Peek() || a.filesF.GitGeneration != 3 || dialogID() != 0 {
+	if a.filesF.GitOpen.Peek() || a.filesF.GitGeneration != 3 || dialogOpen() {
 		t.Fatal("Escape did not dismiss the diff and invalidate the request")
 	}
 }

@@ -20819,3 +20819,15 @@ func Ui064978e97ba() string {
 func (msgs Messages) Ui064978e97ba() string {
 	return Catalog.Format(msgs.locale, "ui_064978e97ba", nil)
 }
+
+// UiActivityCardToggle says "Toggle activity details"
+// in the language the app shows.
+func UiActivityCardToggle() string {
+	return Catalog.Say("ui_activity_card_toggle", nil)
+}
+
+// UiActivityCardToggle says "Toggle activity details"
+// in the language of msgs.
+func (msgs Messages) UiActivityCardToggle() string {
+	return Catalog.Format(msgs.locale, "ui_activity_card_toggle", nil)
+}

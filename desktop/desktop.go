@@ -23,6 +23,7 @@ import (
 
 	backend "ally-dev/internal/app"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/protocol"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -365,7 +366,7 @@ func Run() {
 	if menu := appMenu(); menu != nil {
 		mygo.App.SetMenu(menu)
 	}
-	if err := mygo.Protocol.HandleFunc("ally-preview", servePreviewDocument); err != nil {
+	if err := protocol.HandleFunc("ally-preview", servePreviewDocument); err != nil {
 		log.Fatal(err)
 	}
 	a.loadPrefs()
@@ -1555,7 +1556,7 @@ func (a *desktop) showSession(next *conversation) {
 		}
 	}
 	if a.core != nil {
-		next.uiState().setPlan(a.core.GetPlan(next.ID))
+		next.uiState().setPlan(a.core.GetPlan(next.ID), next.Busy)
 	}
 	// A saved session takes over the blank tab of its own workspace: a
 	// conversation with nothing sent yet has nothing to keep, and leaving it
@@ -1941,7 +1942,7 @@ func (f *workspaceFile) modified() bool {
 	if f.Editor == nil || f.Editor.Buffer == nil {
 		return false
 	}
-	f.Saving.Get() // MarkSaved updates the baseline, not the editor version.
+	f.Saving.Get() // MarkSavedAt updates the baseline, not the editor version.
 	f.Editor.Version()
 	return f.Editor.Buffer.Modified()
 }
@@ -1955,6 +1956,12 @@ func (a *desktop) setWorkspaceFileSaving(file *workspaceFile, saving bool) {
 }
 
 func (a *desktop) saveWorkspaceFile(scope editorScope, file *workspaceFile) {
+	if a.win != nil {
+		a.saveWorkspaceFileAsync(scope, file, a.win.Update)
+	}
+}
+
+func (a *desktop) saveWorkspaceFileAsync(scope editorScope, file *workspaceFile, post func(func())) {
 	if file == nil || file.Editor == nil || file.Editor.Buffer == nil || workspaceFileKindForPath(file.Path).isPreviewOnly() || file.Saving.Peek() || !file.Editor.Buffer.Modified() {
 		return
 	}
@@ -1962,21 +1969,27 @@ func (a *desktop) saveWorkspaceFile(scope editorScope, file *workspaceFile) {
 		a.notify(locales.Text("文件正在移动，请稍后保存"))
 		return
 	}
-	text := file.Editor.Buffer.String()
+	buffer := file.Editor.Buffer
+	buffer.EndGroup() // Later edits must form their own undo step.
+	snapshot := buffer.Snapshot()
 	a.setWorkspaceFileSaving(file, true)
-	req := backend.SaveWorkspaceFileRequest{Workspace: scope.root, Path: file.Path, Version: file.Version, Content: text}
+	req := backend.SaveWorkspaceFileRequest{Workspace: scope.root, Path: file.Path, Version: file.Version}
 	go func() {
+		// Snapshots are immutable. Materialize the normalized text off the UI
+		// thread; the backend still preserves the file's encoding and line endings.
+		req.Content = snapshot.String()
 		result, err := a.core.SaveWorkspaceFile(req)
-		a.win.Update(func() {
+		post(func() {
 			defer a.setWorkspaceFileSaving(file, false)
+			if file.Editor == nil || file.Editor.Buffer != buffer {
+				return
+			}
 			if err != nil {
 				a.notifyError(locales.Text("保存失败：") + err.Error())
 				return
 			}
 			file.Version = result.Version
-			if file.Editor.Buffer.String() == text {
-				file.Editor.Buffer.MarkSaved()
-			}
+			buffer.MarkSavedAt(snapshot)
 			a.notify(locales.Text("文件已保存"))
 		})
 	}()
