@@ -249,12 +249,17 @@ func agentRole(m map[string]any) string {
 	return locales.Text("子代理")
 }
 
-func agentStatusDot(status string) {
-	if status == "running" {
-		runningToolStatusDot(6)
-		return
+// Completed and cancelled work recede into the transcript; only live work or
+// a state that needs attention earns a stronger semantic ink.
+func agentQuietStatusInk(status string, ink s.Color) s.Color {
+	switch status {
+	case "success", "cancelled", "":
+		return ink
+	case "running":
+		return s.Palette.Accent
+	default:
+		return pillColor(agentDotTone(status), ink)
 	}
-	uikit.StatusDot(pillDotColor(agentDotTone(status)), 6)
 }
 
 func agentDotTone(status string) pillTone {
@@ -358,16 +363,9 @@ func agentCountLabel(counts func() agentCounts, bucket agentCount, secondary s.C
 	ui.Show(func() bool { return counts().total[bucket] > 0 }, func() {
 		row := ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true))
 		row.Children(func() {
-			ui.DynamicOn(quiet, func(historical bool) {
-				if historical {
-					uikit.StatusDot(pillDotColor(pillNeutral), 6)
-				} else {
-					uikit.StatusDot(pillDotColor(tone), 6)
-				}
-			})
-			ink := pillColor(tone)
-			if tone == pillNeutral {
-				ink = s.Palette.Text
+			ink := secondary
+			if tone != pillNeutral && tone != pillOK {
+				ink = pillColor(tone)
 			}
 			ui.Text(func() string { return fmt.Sprintf("%d %s", counts().total[bucket], label) }).Style(
 				s.FontSize(fsTiny), s.FontWeight(s.Regular), s.TextColor(secondary), s.SingleLine(true),
@@ -470,31 +468,21 @@ func (a *desktop) agentPanelRow(t *conversation, item *agentPanelItem, now func(
 				}
 			}).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
-					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinWidth(0), s.MaxWidth(s.Percent(22)), s.Shrink(1)).Children(func() {
-						ui.Dynamic(func() {
-							if historical() {
-								uikit.StatusDot(pillDotColor(pillNeutral), 6)
-								return
-							}
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinWidth(0), s.MinHeight(16), s.MaxWidth(s.Percent(22)), s.Shrink(1)).Children(func() {
+						ui.Show(func() bool {
 							status, _ := agentStatus(item.data.get())
-							agentStatusDot(status)
-						})
+							return !historical() && status == "running"
+						}, func() { statusWave(s.Palette.Accent) })
 						ui.Text(func() string { _, label := agentStatus(item.data.get()); return label }).Style(s.FontSize(fsTiny), s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.TextColor(func() s.Color {
 							if historical() {
 								return ink
 							}
 							status, _ := agentStatus(item.data.get())
-							switch status {
-							case "running":
-								return s.Palette.Accent
-							case "cancelled":
-								return s.Palette.Text
-							}
-							return toneColor(status, ink)
+							return agentQuietStatusInk(status, ink)
 						}))
 					})
 					title := func() string { return agentRole(item.data.get()) }
-					uikit.Tooltip(ui.Text(title).Style(compactText, s.MaxWidth(s.Percent(24)), s.Shrink(1), s.FontWeight(s.Regular), s.When(func() bool { return !historical() }, s.FontWeight(s.Bold)), s.TextColor(func() s.Color {
+					ui.Text(title).Style(compactText, s.MaxWidth(s.Percent(24)), s.Shrink(1), s.FontWeight(s.Regular), s.When(func() bool { return !historical() }, s.FontWeight(s.Bold)), s.TextColor(func() s.Color {
 						if historical() {
 							return ink
 						}
@@ -502,17 +490,17 @@ func (a *desktop) agentPanelRow(t *conversation, item *agentPanelItem, now func(
 							return ink
 						}
 						return s.Palette.Text
-					})), title)
+					})).TooltipTruncated()
 					latest := func() string { return agentLatestTool(item.data.get()) }
-					uikit.Tooltip(ui.Text(func() string {
+					ui.Text(func() string {
 						if label := latest(); label != "" {
 							return label
 						}
 						return "—"
-					}).Style(compactText, s.Grow(1), s.Shrink(1), s.TextColor(ink)), latest)
+					}).Style(compactText, s.Grow(1), s.Shrink(1), s.TextColor(ink)).TooltipTruncated()
 					elapsed := func() string { return agentElapsed(item.data.get(), now) }
 					metric := s.Of(s.FontSize(fsTiny), s.TextColor(ink), s.SingleLine(true), s.NoShrink(true))
-					uikit.Tooltip(ui.Text(elapsed).Style(metric), locales.Text("本轮耗时"))
+					ui.Text(elapsed).Style(metric)
 					uikit.Tooltip(ui.Text(func() string { return agentContextUsage(item.data.get()) }).Style(metric), locales.Text("上下文窗口"))
 					ui.Text(func() string { return agentSteps(item.data.get()) }).Style(metric)
 

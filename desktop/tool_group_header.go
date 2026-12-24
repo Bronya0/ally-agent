@@ -24,19 +24,19 @@ type toolGroupSummary struct {
 	ptcCount           int
 	status             string
 	mixed, allTrimmed  bool
+	hasError           bool
 }
 
 // The transcript fragment is rebuilt on tool events, not on layout. Read the
 // current group in one pass instead of replaying a second log of those events.
 func summarizeToolGroup(t *conversation, members []int) toolGroupSummary {
-	summary := toolGroupSummary{latestReady: -1, status: "pending", allTrimmed: true}
-	var running, pending, read, command, ptcError, ptcCancelled bool
+	summary := toolGroupSummary{latestReady: -1, status: "success", allTrimmed: true}
+	var read, command bool
 	for pos, index := range members {
 		m := t.Messages[index]
 		state := toolState(m)
-		summary.status = state
-		running = running || state == "running"
-		pending = pending || state == "pending"
+		summary.status = aggregateToolState(summary.status, state)
+		summary.hasError = summary.hasError || state == "error"
 		if toolGroupPreviewReady(m, state) {
 			summary.latestReady = pos
 		}
@@ -45,22 +45,11 @@ func summarizeToolGroup(t *conversation, members []int) toolGroupSummary {
 		switch {
 		case isFoldablePTC(m):
 			summary.ptcCount++
-			ptcError = ptcError || state == "error"
-			ptcCancelled = ptcCancelled || state == "cancelled"
 		case isFoldableCommand(m):
 			command = true
 		default:
 			read = true
 		}
-	}
-	if running {
-		summary.status = "running"
-	} else if pending {
-		summary.status = "pending"
-	} else if ptcError {
-		summary.status = "error"
-	} else if ptcCancelled && summary.status != "error" {
-		summary.status = "cancelled"
 	}
 	summary.mixed = read && command || summary.ptcCount > 0 && (read || command)
 	return summary
@@ -71,12 +60,12 @@ func summarizeToolGroup(t *conversation, members []int) toolGroupSummary {
 // while the row lays out: doing that marked the row dirty again mid-layout, so
 // a header that was full flickered as every tool event rebuilt it.
 func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary toolGroupSummary, entries []toolGroupEntry, open bool) {
-	toolStatusGutter(summary.status)
 	ink := a.secondaryInk()
 	if summary.ptcCount > 0 {
-		ui.Text("PTC").Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true), style.Margin(0, gapInline, 0, 0))
+		// One glyph for the folded PTC sequence, not one per preview.
+		toolIcon("run_code", ink)
+		ui.Text("PTC").Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true), style.Margin(0, gapInline, 0, gapTight))
 	}
-	accent := a.currentPalette().accent
 	caret := "chevron"
 	if open {
 		caret = "chevrondown"
@@ -99,7 +88,8 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 			*layout = toolGroupHeaderLayout{}
 			for pos := summary.latestReady; pos >= 0 && layout.n < len(layout.previews); pos-- {
 				m := t.Messages[members[pos]]
-				if !toolGroupPreviewReady(m, toolState(m)) {
+				state := toolState(m)
+				if !toolGroupPreviewReady(m, state) {
 					continue
 				}
 				category := toolGroupCategory(readGrepGroupName(m))
@@ -119,9 +109,11 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 				if strings.ContainsAny(purpose, "\r\n\u2028\u2029") {
 					purpose = strings.Join(strings.Fields(purpose), " ")
 				}
+				layout.failed[layout.n] = state == "error"
 				layout.previews[layout.n] = ui.Row().Key(pos).Style(style.MinWidth(0), style.Gap(gapTight)).Children(func() {
+					ink := a.toolCallInk(state)
 					if !isFoldablePTC(m) {
-						disclosureIcon(groupToolIcons[category], accent)
+						toolIcon(readGrepGroupName(m), ink)
 					}
 					ui.Text(fmt.Sprintf("%d.", pos+1)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
 					ui.Text(purpose).Style(style.FontSize(fsTool), style.TextColor(ink), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0))
@@ -132,7 +124,17 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 			if summary.allTrimmed {
 				layout.trimmed = neutralChip(locales.Text(fastCompactChip))
 			}
+			// A group is a summary, not an executing step. Keep its visible
+			// header still while live calls run inside it.
+			if summary.status != "running" {
+				layout.status = a.toolStatusIndicator(summary.status)
+			}
 			layout.fit(float32(width))
+			// No extra badge: the existing caret indicates a hidden failure
+			// only when none of the visible previews already marks one.
+			if !open && summary.hasError && !layout.visibleFailure() {
+				layout.caret.Style(style.TextColor(style.Palette.Danger))
+			}
 		})
 	})
 }
@@ -140,11 +142,21 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 // Fit a prefix of the previews, then put the caret after its actual end, not
 // at the end of the width reserved for text. The button owns the full hit area.
 type toolGroupHeaderLayout struct {
-	previews       [toolGroupPreviewLimit]ui.Element
-	sizes          [toolGroupPreviewLimit]ui.Size
-	n              int
-	caret, trimmed ui.Element
-	trimmedSize    ui.Size
+	previews                [toolGroupPreviewLimit]ui.Element
+	sizes                   [toolGroupPreviewLimit]ui.Size
+	failed                  [toolGroupPreviewLimit]bool
+	n                       int
+	caret, trimmed, status  ui.Element
+	trimmedSize, statusSize ui.Size
+}
+
+func (l *toolGroupHeaderLayout) visibleFailure() bool {
+	for _, failed := range l.failed[:l.n] {
+		if failed {
+			return true
+		}
+	}
+	return false
 }
 
 // Before the row is laid out: the width is unknown yet, so assume a wide one.
@@ -166,6 +178,11 @@ func (l *toolGroupHeaderLayout) fit(room float32) {
 	if l.trimmed.Valid() {
 		w, h := l.trimmed.MeasureWithin(room, toolGroupHeaderHeight)
 		l.trimmedSize = ui.Size{Width: w, Height: h}
+		room = max(0, room-w-gapTight)
+	}
+	if l.status.Valid() {
+		w, h := l.status.MeasureWithin(room, toolGroupHeaderHeight)
+		l.statusSize = ui.Size{Width: w, Height: h}
 		room = max(0, room-w-gapTight)
 	}
 	limit := room
@@ -202,8 +219,14 @@ func (l *toolGroupHeaderLayout) Place(_, h float32) {
 		gap = gapInline
 	}
 	l.caret.Place(x, (h-sizeCaretGroupCard)/2, sizeCaretGroupCard, sizeCaretGroupCard)
+	x += sizeCaretGroupCard
 	if l.trimmed.Valid() {
 		size := l.trimmedSize
-		l.trimmed.Place(x+sizeCaretGroupCard+gapTight, (h-size.Height)/2, size.Width, size.Height)
+		l.trimmed.Place(x+gapTight, (h-size.Height)/2, size.Width, size.Height)
+		x += gapTight + size.Width
+	}
+	if l.status.Valid() {
+		size := l.statusSize
+		l.status.Place(x+gapTight, (h-size.Height)/2, size.Width, size.Height)
 	}
 }

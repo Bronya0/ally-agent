@@ -746,8 +746,7 @@ func (a *desktop) railSessionRow(t *conversation, entry backend.SessionIndexEntr
 	if title == "" {
 		title = locales.Text("会话")
 	}
-	row := uikit.SidebarRow(nil, railSessionRowHeight, railTreeIndent, active, p.hover,
-		fmt.Sprintf(locales.Text("%s\n%s · %d 条"), title, fmtTime(entry.UpdatedAt), entry.MessageCount))
+	row := uikit.SidebarRow(nil, railSessionRowHeight, railTreeIndent, active, p.hover, "")
 	row.Children(func() {
 		uikit.SidebarRowButton("rail-sess-btn-"+entry.ID, title, true, 0, func() { a.openSession(entry.ID) }, func() {
 			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(5), style.Align(style.Center)).Children(func() {
@@ -868,13 +867,15 @@ func (a *desktop) railSectionHeader(id, label string, open bool, tip string, tog
 	if open {
 		arrow = "chevrondown"
 	}
-	uikit.SidebarSectionHeader(id, label, railContentInset(), iconImage(arrow), toggle, func() {
+	uikit.SidebarSectionHeader(id, label, railContentInset(), iconImage(arrow), toggle, func(show func() bool) {
 		tone := uikit.IconQuiet
 		if searchOpen {
 			tone = uikit.IconAccentOn
 		}
-		uikit.IconButtonSized(id+"-search", locales.Text("搜索")+" · "+label, iconImage("search"), 22, 20*uikit.IconGlyphScale, tone, search, a.secondaryInk()).Style(style.NoShrink(true))
-		uikit.IconButtonSized(id+"-add", tip, iconImage("plus"), 22, 20*uikit.IconGlyphScale, uikit.IconQuiet, add, a.secondaryInk()).Style(style.NoShrink(true))
+		searchButton := uikit.IconButtonSized(id+"-search", locales.Text("搜索")+" · "+label, iconImage("search"), 22, 20*uikit.IconGlyphScale, tone, search, a.secondaryInk())
+		uikit.HoverAction(searchButton, func() bool { return searchOpen || show() }, false)
+		addButton := uikit.IconButtonSized(id+"-add", tip, iconImage("plus"), 22, 20*uikit.IconGlyphScale, uikit.IconQuiet, add, a.secondaryInk())
+		uikit.HoverAction(addButton, show, false)
 	}, a.secondaryInk())
 }
 

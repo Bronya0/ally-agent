@@ -14,12 +14,12 @@ func nearWidth(got, want float32) bool { return math.Abs(float64(got-want)) <= 2
 
 func TestAdaptiveChatContentWidth(t *testing.T) {
 	for _, row := range []struct{ pane, body float32 }{
-		{320, 704}, // cap never becomes a minimum constraint
-		{600, 704},
-		{1000, 704},
-		{1200, 816},
-		{1440, 979.2},
-		{1920, 980},
+		{320, 736}, // cap never becomes a minimum constraint
+		{600, 736},
+		{1000, 736},
+		{1200, 848},
+		{1440, 1011.2},
+		{1920, 1012},
 	} {
 		if !nearWidth(chatContentWidth(row.pane), row.body) {
 			t.Errorf("pane %.0f: cap %.1f, want %.1f", row.pane, chatContentWidth(row.pane), row.body)
@@ -60,11 +60,10 @@ func TestAdaptiveChatWidthMounted(t *testing.T) {
 		if !ok {
 			t.Fatal("missing transcript group")
 		}
-		wantBody := min(chatContentWidth(pane), pane-2*composerSideInset)
-		wantInput := min(chatContentWidth(pane)+chatComposerExtra, pane-2*composerSideInset)
+		want := min(chatContentWidth(pane), pane-2*composerSideInset)
 		t.Logf("pane %.0f: transcript %.1f at %.1f; composer %.1f at %.1f", pane, group.W, group.X, input.W, input.X)
-		if !nearWidth(group.W, wantBody) || !nearWidth(input.W, wantInput) {
-			t.Errorf("pane %.0f transcript/composer: %v %v, want width %.1f / %.1f", pane, group, input, wantBody, wantInput)
+		if !nearWidth(group.W, want) || !nearWidth(input.W, want) || !nearWidth(group.X, input.X) {
+			t.Errorf("pane %.0f transcript/composer: %v %v, want matching edges and width %.1f", pane, group, input, want)
 		}
 		if !nearWidth(group.Center().X, pane/2) || !nearWidth(input.Center().X, pane/2) {
 			t.Errorf("pane %.0f lost shared center axis: %v / %v", pane, group, input)
@@ -100,7 +99,7 @@ func TestAdaptiveChatHomeWidth(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		b := input()
-		want := min(chatContentWidth(pane)+chatComposerExtra, pane-2*composerSideInset)
+		want := min(chatContentWidth(pane), pane-2*composerSideInset)
 		// Integrated card has its own border and horizontal padding.
 		if !nearWidth(b.W+2*gapInline+2, want) || !nearWidth(b.Center().X, pane/2) {
 			t.Errorf("pane %.0f: home input %v, want outer width %.1f", pane, b, want)
@@ -125,7 +124,7 @@ func TestAdaptiveChatHomeWidth(t *testing.T) {
 }
 
 // The shared Plan/Subagent card lives outside the transcript list, alongside
-// the composer. Its border must line up with the input, not the text column.
+// the composer; it shares the transcript and input's common edges.
 func TestActivityCardSharesComposerWidth(t *testing.T) {
 	conv := &conversation{ID: "activity-width", Workspace: t.TempDir(), Messages: []map[string]any{
 		{"role": "user", "content": "check plan"},

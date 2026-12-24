@@ -41,7 +41,7 @@ func (a *desktop) chatMessages(t *conversation, _ float32, paneWidths ...func() 
 	contentCap := func() float32 { return chatContentWidth(paneWidth()) }
 	// Controls outside the transcript share the composer's outer width,
 	// including the search bar and the combined Plan/Subagent card.
-	controlOuterCap := func() float32 { return chatComposerMaxWidth(paneWidth()) }
+	controlOuterCap := func() float32 { return chatLaneOuterWidth(paneWidth()) }
 	viewport.Children(func() {
 		ui.Show(st.Search.Open.Get, func() {
 			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(controlOuterCap), style.AlignSelf(style.Center), style.NoShrink(true),
@@ -179,12 +179,12 @@ func (a *desktop) messageBody(t *conversation, i int, m map[string]any, role str
 		}
 		if tone == "subagent" {
 			content := str(m, "content")
-			uikit.ActivityHeader(t.transcriptKey("delegate-notice", i), "Subagent · "+content, false).Children(func() {
-				if status, label := delegateNoticeState(m); status != "" {
-					uikit.ActivityGutter(func() { uikit.ActivityStatus(label, pillDotColor(agentDotTone(status)), false) })
-				}
-				uikit.ActivityTitle("Subagent ·", a.currentPalette().accent)
-				uikit.ActivitySummary(content, content, a.secondaryInk())
+			status, label := delegateNoticeState(m)
+			uikit.ActivityHeader(t.transcriptKey("delegate-notice", i), "Subagent · "+content, false).Description(label).Children(func() {
+				ink := a.secondaryInk()
+				toolIcon("subagent", ink)
+				uikit.ActivityTitle("Subagent ·", ink)
+				uikit.ActivitySummary(content, content, agentQuietStatusInk(status, ink))
 			})
 			return
 		}
@@ -437,7 +437,7 @@ func (a *desktop) roundStatsRow(t *conversation, i int, stat *roundStat, show fu
 		Key: t.transcriptKey("round-stats", i), Height: heightRow + 2, Gap: gapInline + 1, Fill: true, Show: show,
 	}, func() {
 
-		uikit.Tooltip(ui.Text(fmtDur(stat.DurationMS)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), locales.Text("本轮耗时"))
+		ui.Text(fmtDur(stat.DurationMS)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
 
 		if completed, err := time.Parse(time.RFC3339, stat.CompletedAt); err == nil {
 			uikit.Tooltip(ui.Text(completed.Format("15:04")).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), stat.CompletedAt)
@@ -755,14 +755,6 @@ func (a *desktop) welcomeAvatar(size float32) {
 		Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(radiusCard),
 			style.Cursor(style.CursorPointer))
 	img.Children(func() { a.avatarDrawing() })
-	hint := locales.Text("点击头像：切换樱花特效")
-	if !a.prefs.Pet.Enabled {
-		hint = locales.Text("点击头像：摸摸头并切换樱花特效")
-	}
-	if a.versionLabel != "" {
-		hint += "\n" + a.versionLabel
-	}
-	uikit.Tooltip(img, hint)
 	img.OnClick(func() {
 		a.togglePetals()
 		if !a.prefs.Pet.Enabled {
@@ -774,15 +766,11 @@ func (a *desktop) welcomeAvatar(size float32) {
 func (a *desktop) welcomeWorkspace(t *conversation) {
 	name := ui.Text(sessionTabLabel(t)).Style(style.MinWidth(0), style.FontSize(fsSmall),
 		style.TextColor(a.secondaryInk()), style.SingleLine(true))
-	details := sessionTabTip(t)
-	if t.Model != "" {
-		details += "\n" + locales.Text("模型") + ": " + strings.ReplaceAll(t.Model, " / ", " · ")
+	if t.Workspace != "" {
+		uikit.Tooltip(name, t.Workspace)
+	} else {
+		name.TooltipTruncated()
 	}
-	bash := a.config.GitBashPath
-	if bash == "" {
-		bash = locales.Text("自动检测")
-	}
-	uikit.Tooltip(name, details+"\nBash: "+bash)
 }
 
 func (a *desktop) welcomeCapabilities(t *conversation) {

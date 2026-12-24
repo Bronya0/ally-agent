@@ -37,6 +37,7 @@ type uiPrefs struct {
 	HideWelcomeAvatar       bool            `json:"hideWelcomeAvatar,omitempty"`
 	Avatar                  string          `json:"avatar"`
 	RecentModels            []string        `json:"recentModels"`
+	LastToolMode            string          `json:"lastToolMode,omitempty"`
 	RecentSubagentModels    []string        `json:"recentSubagentModels,omitempty"`
 	RecentWorkspaces        []string        `json:"recentWorkspaces,omitempty"`
 	DisableWorkspacePrompts bool            `json:"disableWorkspacePrompts,omitempty"`
@@ -62,7 +63,7 @@ type uiPrefs struct {
 }
 
 func defaultPrefs() uiPrefs {
-	return uiPrefs{Appearance: "dark", Palette: defaultPalette, RailWidth: 220, RailWorkspaceOpen: true, Avatar: "whale", TreeWidth: 270, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
+	return uiPrefs{Appearance: "dark", LastToolMode: backend.StandardMode, Palette: defaultPalette, RailWidth: 220, RailWorkspaceOpen: true, Avatar: "whale", TreeWidth: 270, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
 }
 
 var prefsMu sync.Mutex
@@ -138,6 +139,7 @@ func readPrefsFile(path string) (uiPrefs, error) {
 		p.VoiceModifierLeft, p.VoiceModifierRight = true, true
 	}
 	p.Pet.normalize()
+	p.LastToolMode = backend.NormalizeToolMode(p.LastToolMode)
 	p.RecentWorkspaces = workspaceHistoryRoots(p.RecentWorkspaces, nil)
 	if len(p.RecentWorkspaces) > maxRecentWorkspaces {
 		p.RecentWorkspaces = p.RecentWorkspaces[:maxRecentWorkspaces]

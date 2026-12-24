@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package desktop
+
+import (
+	"testing"
+
+	toolshared "ally-dev/internal/tools/shared"
+)
+
+func TestBuiltinToolIcons(t *testing.T) {
+	for _, tool := range toolshared.Builtins() {
+		if tool.Function == nil {
+			continue
+		}
+		name := tool.Function.Name
+		glyph := toolIconName(name)
+		if glyph == "toolbox" || icons[glyph] == nil && originalRailIcons[glyph] == nil {
+			t.Errorf("built-in tool %q has no dedicated glyph: %q", name, glyph)
+		}
+	}
+	for _, names := range [][]string{
+		{"read", "batch_read", "remote_read"},
+		{"command", "bash", "remote_run_command"},
+		{"list", "list_files"},
+		{"toolexec", "mcp__example"},
+		{"micro_compact", "microcompact"},
+	} {
+		for _, name := range names[1:] {
+			if toolIconName(name) != toolIconName(names[0]) {
+				t.Errorf("%q and %q should share a glyph", name, names[0])
+			}
+		}
+	}
+	for _, name := range []string{"run_code", "future_tool"} {
+		glyph := toolIconName(name)
+		if icons[glyph] == nil && originalRailIcons[glyph] == nil {
+			t.Errorf("%q has no glyph: %q", name, glyph)
+		}
+	}
+}

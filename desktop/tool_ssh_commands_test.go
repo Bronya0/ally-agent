@@ -105,14 +105,14 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 			t.Fatalf("default-open tree is missing %q", text)
 		}
 	}
-	statusDots := 0
+	statusLabels := 0
 	for _, text := range tt.Texts() {
 		if text == toolStatusLabel("error") {
-			statusDots++
+			statusLabels++
 		}
 	}
-	if statusDots != 1 {
-		t.Fatalf("only the group header should have an error dot, got %d", statusDots)
+	if statusLabels != 0 {
+		t.Fatalf("failure must not create a separate label, got %d", statusLabels)
 	}
 	for _, text := range []string{"printf ", "OUTPUT-first", "exit 0", "exit 137", toolStatusLabel("success")} {
 		if tt.HasText(text) {
@@ -133,7 +133,10 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 	if tt.HasText(purpose) || tt.HasText("echo second") || tt.HasText("OUTPUT-first") {
 		t.Fatal("collapsed tree still draws its commands")
 	}
-	if _, ok := tt.Find(toolStatusLabel("error")); !ok {
-		t.Fatal("collapsed SSH tree header is missing its status dot")
+	if _, ok := tt.Find(toolStatusLabel("error")); ok {
+		t.Fatal("collapsed SSH tree header shows a redundant failure label")
+	}
+	if header, ok := tt.AccessNamed("SSH Ran 3 commands · one"); !ok || header.Description != toolStatusLabel("error") {
+		t.Fatal("collapsed SSH tree lost its accessible failure state")
 	}
 }

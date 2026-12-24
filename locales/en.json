@@ -1927,7 +1927,7 @@
   "ui_tool_mode_tooltip": "Only this conversation; session tool settings override global defaults.",
   "ui_tool_mode_standard_note": "Conventional tool calls",
   "ui_tool_mode_chat_note": "Chat only, all tools disabled",
-  "ui_tool_mode_ptc_note": "Persistent Python orchestration (no sandbox; Python 3 required)",
+  "ui_tool_mode_ptc_note": "Persistent Python orchestration",
   "ui_tool_mode_python_required": "PTC mode requires local Python 3.",
   "ui_session_tool_settings": "Session tool settings",
   "ui_session_tool_settings_note": "Session settings override global defaults. Chat mode always disables all tools. Dependencies and model capabilities still apply.",

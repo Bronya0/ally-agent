@@ -256,7 +256,7 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 
 浅色主题强调色须由宿主提供独立配色，不能把深色主题的浅强调色直接与灰色正文混合，否则会失去色相。文字／图标强调色与浅色背景、白色面板对比至少 4.5:1；主操作与开关、选中项共享强调色。普通操作保留中性色，避免整页所有按钮都变成主操作。
 
-Tooltip 必须使用 `uikit.Tooltip(anchor, text)` 或侧栏的 `RightTooltip`，不要直接调用 Element.Tooltip 绕过公共动效。统一 180ms 淡入淡出，保留原生 600ms 悬停延迟、键盘焦点和点击／Esc 关闭行为；右侧菜单提示保持右侧定位。公共入口提前挂载原生 overlay 父容器，保证第一个提示也有入场动画、最后一个提示有退场动画。
+有额外信息的 Tooltip 使用 `uikit.Tooltip(anchor, text)` 或侧栏的 `RightTooltip`；重复可见文字的提示改用 MyGo 原生 `TooltipTruncated()`，仅在文字确实被截断时显示。普通提示统一 180ms 淡入淡出，宿主设置 900ms 悬停延迟并关闭连续提示预热，保留键盘焦点和点击／Esc 关闭行为；右侧菜单提示保持右侧定位。公共入口提前挂载原生 overlay 父容器，保证第一个提示也有入场动画、最后一个提示有退场动画。
 
 需要指定方向时，使用 `TooltipWithPlacement(anchor, text, TooltipBottom)`；可选 `TooltipTop`、`TooltipBottom`、`TooltipLeft`、`TooltipRight`。方向为优先位置，空间不足时由 MyGo 自动避让。`Tooltip` 和 `RightTooltip` 分别保持原有上方、右侧行为。
 

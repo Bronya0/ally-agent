@@ -174,6 +174,8 @@ type desktop struct {
 	modelProviderModel            string
 	sshAllowed                    map[string][]string
 	prefs                         uiPrefs
+	toolModeChoice                uint64
+	toolModeRemembered            uint64
 	autoAppearance                autoAppearanceState
 	settings                      settingsForm
 	modelForm                     modelForm
@@ -751,7 +753,7 @@ func (a *desktop) newConversation(workspace string) {
 		a.commitSettingsOnLeave()
 	}
 	t := a.freshConversation(workspace)
-	if len(a.tabs) > 0 {
+	if len(a.tabs) > 0 && a.core != nil && t.ToolMode != backend.ChatMode {
 		a.core.RetryFailedMcpServers()
 	}
 	a.focusValue().Set(t.ID)
@@ -789,7 +791,7 @@ func (a *desktop) discardUnopenedTempWorkspace(root string) {
 }
 
 func (a *desktop) freshConversation(workspace string) *conversation {
-	t := &conversation{ID: uuid.NewString(), Workspace: workspace, Title: locales.Text("新对话"), Created: time.Now().UnixMilli(), MD: map[int]*markdown.Options{}, Expanded: map[int]bool{}}
+	t := &conversation{ID: uuid.NewString(), Workspace: workspace, Title: locales.Text("新对话"), ToolMode: backend.NormalizeToolMode(a.prefs.LastToolMode), Created: time.Now().UnixMilli(), MD: map[int]*markdown.Options{}, Expanded: map[int]bool{}}
 	if a.config.LastUsedModel != nil {
 		for _, model := range a.config.Models {
 			if sameModelIdentity(modelIdentity(model), *a.config.LastUsedModel) {
@@ -867,8 +869,7 @@ func (a *desktop) newSession() {
 	next.Model = t.Model
 	next.ModelRef = modelIdentityCopy(t.ModelRef)
 	next.Reasoning = t.Reasoning
-	next.ToolMode = backend.NormalizeToolMode(t.ToolMode)
-	if next.ToolMode != backend.ChatMode {
+	if a.core != nil && next.ToolMode != backend.ChatMode {
 		a.core.RetryFailedMcpServers()
 	}
 	next.ToolOverrides = maps.Clone(t.ToolOverrides)

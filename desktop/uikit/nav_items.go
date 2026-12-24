@@ -180,7 +180,7 @@ func SidebarRowLabel(label string, ink s.Color, emphasized, fill bool) ui.Elemen
 	if fill {
 		t.Style(s.Grow(1))
 	}
-	return t
+	return t.TooltipTruncated()
 }
 
 func SidebarRowIcon(icon *ui.SVG, ink s.Color) {

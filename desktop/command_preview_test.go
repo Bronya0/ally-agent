@@ -97,7 +97,9 @@ func TestCommandOutputHasNoExtraIndent(t *testing.T) {
 		conv.uiState().CommandDetails = map[string]*commandDetail{"command": {Result: map[string]any{"_text": "OUTMARK"}}}
 		msg := map[string]any{"name": "command", "toolCallId": "command", "status": "success", "args": `{"command":"echo OUTMARK"}`, "result": map[string]any{"stdout": "OUTMARK"}}
 		tt := ui.NewTester(func() { ui.Column().Style(s.Padding(20)).Children(func() { a.toolCard(conv, 0, msg) }) }, 600, 400)
-		heading, ok := tt.Find("Command")
+		// The semantic operation icon is part of the header now. Output aligns
+		// with the whole header's left edge, not its inset text label.
+		heading, ok := tt.Find("工具详情 command")
 		if !ok {
 			t.Fatalf("missing heading: %v", tt.Texts())
 		}

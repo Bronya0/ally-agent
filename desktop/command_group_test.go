@@ -177,7 +177,7 @@ func TestToolGroupSummaryFollowsToolResults(t *testing.T) {
 	a := &desktop{tabs: []*conversation{conv}}
 	check := func(ready int, status string, trimmed bool) {
 		t.Helper()
-		want := toolGroupSummary{count: 3, latestReady: ready, status: status, mixed: true, allTrimmed: trimmed}
+		want := toolGroupSummary{count: 3, latestReady: ready, status: status, mixed: true, allTrimmed: trimmed, hasError: status == "error"}
 		if got := summarizeToolGroup(conv, newTranscriptRows(conv).groupMembers(0)); got != want {
 			t.Fatalf("group summary = %+v, want %+v", got, want)
 		}
@@ -299,5 +299,29 @@ func TestToolGroupRefreshKeepsExpandedRowsStill(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("echo 0") {
 		t.Fatalf("group did not collapse: %v", tt.Texts())
+	}
+}
+
+// A successful later call must not mask a failure in the collapsed group.
+func TestToolGroupRetainsEarlierFailure(t *testing.T) {
+	conv := &conversation{Messages: []map[string]any{
+		groupCommand("failed", "command", "error"),
+		mixedReadTool("read", "main.go"),
+	}}
+	if got := summarizeToolGroup(conv, newTranscriptRows(conv).groupMembers(0)); got.status != "error" || !got.hasError {
+		t.Fatalf("successful final step hid earlier failure: %+v", got)
+	}
+	conv.Messages = append(conv.Messages, groupCommand("running", "command", "running"))
+	if got := summarizeToolGroup(conv, newTranscriptRows(conv).groupMembers(0)); got.status != "running" || !got.hasError {
+		t.Fatalf("live step hid earlier failure: %+v", got)
+	}
+	layout := &toolGroupHeaderLayout{n: 1}
+	layout.failed[1] = true
+	if layout.visibleFailure() {
+		t.Fatal("failure outside visible previews counted as visible")
+	}
+	layout.n = 2
+	if !layout.visibleFailure() {
+		t.Fatal("visible failed preview not recognized")
 	}
 }

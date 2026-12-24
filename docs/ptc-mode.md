@@ -1,6 +1,8 @@
 # Persistent Python PTC (experimental)
 
-The chat composer offers **Standard** (default), **Chat** (no tools) and **PTC**.
+The chat composer offers **Standard** (initial default), **Chat** (no tools) and **PTC**.
+New conversations use the last explicitly and successfully selected mode across
+restarts; existing snapshots and forks retain their own modes.
 The compact toolbar menu and per-session settings are localized. Session tool
 overrides take precedence over the frozen global defaults in both Standard
 and PTC. Chat always disables all tool schemas and execution, removes the MCP

@@ -117,8 +117,8 @@ func TestSidebarSectionHeaderActionsRemainIndependent(t *testing.T) {
 	tt := chineseTester(func() {
 		NavigationRail(true, 45, s.Palette.Background, s.Palette.Border, func() {
 			NavigationSection("section", func() {
-				SidebarSectionHeader("section", "Workspace", NavInset, shellTestIcon, func() { toggles++ }, func() {
-					IconButton("add", "Add", shellTestIcon, 22, IconQuiet, func() { adds++ })
+				SidebarSectionHeader("section", "Workspace", NavInset, shellTestIcon, func() { toggles++ }, func(show func() bool) {
+					HoverAction(IconButton("add", "Add", shellTestIcon, 22, IconQuiet, func() { adds++ }), show, false)
 				})
 			})
 		})

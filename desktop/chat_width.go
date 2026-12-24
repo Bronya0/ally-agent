@@ -1,23 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package desktop
 
-// Conversation width follows its actual pane in logical DIPs, independent of
-// monitor resolution, backing scale, sidebar, explorer or editor split.
+// The body, input and all adjacent controls share one centered content lane,
+// measured in logical DIPs after the sidebar and editor/explorer splits.
 const (
-	chatContentRatio          = 0.68 // DSH defaults to 0.64, 680–920 px.
-	chatContentMin    float32 = 704
-	chatContentMax    float32 = 980
-	chatComposerExtra float32 = 32
+	chatContentRatio         = 0.68
+	chatContentMin   float32 = 736
+	chatContentMax   float32 = 1012
 )
 
-// This is a maximum, not a minimum layout constraint: Fill and the scroller's
-// gutters allow the column to shrink below the cap in a narrow split.
+// Keep the established input width, but no longer inset the transcript from
+// it. This is a maximum only; a narrow pane can shrink below the cap.
 func chatContentWidth(paneWidth float32) float32 {
-	return min(chatContentMax, max(chatContentMin, paneWidth*chatContentRatio))
+	return min(chatContentMax, max(chatContentMin, paneWidth*chatContentRatio+32))
 }
 
-// The input is slightly wider than the body. Its existing outer padding is
-// included here so the actual input surface is body cap + 32 DIPs.
-func chatComposerMaxWidth(paneWidth float32) float32 {
-	return chatContentWidth(paneWidth) + chatComposerExtra + 2*composerSideInset
+// Padded controls use the same actual surface width as the transcript rows.
+func chatLaneOuterWidth(paneWidth float32) float32 {
+	return chatContentWidth(paneWidth) + 2*composerSideInset
 }

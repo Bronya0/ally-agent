@@ -1927,7 +1927,7 @@
   "ui_tool_mode_tooltip": "仅影响当前会话；会话工具配置优先于全局默认。",
   "ui_tool_mode_standard_note": "常规工具调用",
   "ui_tool_mode_chat_note": "纯聊天，禁用所有工具",
-  "ui_tool_mode_ptc_note": "持续 Python 工具编排（无沙箱，需 Python 3）",
+  "ui_tool_mode_ptc_note": "持续 Python 工具编排",
   "ui_tool_mode_python_required": "PTC 模式需要本机 Python 3。",
   "ui_session_tool_settings": "会话工具配置",
   "ui_session_tool_settings_note": "会话配置优先于全局默认；聊天模式始终禁用全部工具。依赖及模型能力限制仍生效。",

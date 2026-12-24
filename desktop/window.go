@@ -321,7 +321,7 @@ func (a *desktop) chatColumn(width float32) {
 		// Keep the composer in one retained subtree. Only this slot's flex
 		// sizing changes as the conversation starts, never the edit control.
 		ui.Column().Key("composer-slot").Style(s.Width(s.Fill), s.AlignSelf(s.Center),
-			s.MaxWidth(func() float32 { return chatComposerMaxWidth(paneWidth()) }), s.Dynamic(func() s.Attr {
+			s.MaxWidth(func() float32 { return chatLaneOuterWidth(paneWidth()) }), s.Dynamic(func() s.Attr {
 				if t.homeComposer() {
 					return s.Of(s.Grow(1), s.MinHeight(0), s.Padding(0, 0, heightHeader), s.Justify(s.Center))
 				}

@@ -230,3 +230,82 @@ func TestEscapeCancelsPendingPTCSendWithoutLosingDraft(t *testing.T) {
 		t.Fatal("cancelled probe sent a stale draft")
 	}
 }
+
+// All genuinely new sessions use the remembered explicit choice; opening
+// an older snapshot does not change its mode or the default for new ones.
+func TestNewConversationRemembersExplicitMode(t *testing.T) {
+	a, _ := desktopExtraRootsTestApp(t)
+	a.prefs = defaultPrefs()
+	a.page = "chat"
+	root := t.TempDir()
+	first := a.freshConversation(root)
+	if first.ToolMode != backend.StandardMode {
+		t.Fatalf("first installation should use Standard, got %s", first.ToolMode)
+	}
+	a.tabs = []*conversation{first}
+	a.selectToolMode(first, backend.ChatMode)
+	<-a.prefsSaveTail
+	waitExtraRootsWrites(t, a)
+	prefs, err := readPrefsFile(a.prefsPath())
+	if err != nil || prefs.LastToolMode != backend.ChatMode {
+		t.Fatalf("mode did not survive restart: %s (%v)", prefs.LastToolMode, err)
+	}
+	reloaded := &desktop{prefs: prefs, page: "chat"}
+	if next := reloaded.freshConversation(t.TempDir()); next.ToolMode != backend.ChatMode {
+		t.Fatalf("new workspace lost the default: %s", next.ToolMode)
+	}
+	old := reloaded.conversationFromSnapshot(backend.SessionSnapshot{ID: "old-standard", Workspace: root})
+	if old.ToolMode != backend.StandardMode || reloaded.prefs.LastToolMode != backend.ChatMode {
+		t.Fatal("opening legacy history changed history or the remembered mode")
+	}
+	old.setDraft("keep the old tab")
+	reloaded.appendWorkspaceTab(old)
+	reloaded.newSession()
+	if reloaded.current() == old || reloaded.current().ToolMode != backend.ChatMode || old.ToolMode != backend.StandardMode {
+		t.Fatal("same-workspace new session did not follow the latest explicit mode")
+	}
+	// An explicit click on an older tab's already-selected Standard option
+	// should also update the default for future sessions.
+	reloaded.selectToolMode(old, backend.StandardMode)
+	if next := reloaded.freshConversation(root); next.ToolMode != backend.StandardMode {
+		t.Fatal("reselecting the current mode did not remember it")
+	}
+}
+
+func TestPTCProbeRemembersOnlyLatestSuccessfulChoice(t *testing.T) {
+	a, _ := desktopExtraRootsTestApp(t)
+	a.prefs = defaultPrefs()
+	a.page = "chat"
+	first := a.freshConversation(t.TempDir())
+	second := a.freshConversation(t.TempDir())
+	a.tabs = []*conversation{first, second}
+	t.Cleanup(func() {
+		if a.prefsSaveTail != nil {
+			<-a.prefsSaveTail
+		}
+		if a.persistTail != nil {
+			waitExtraRootsWrites(t, a)
+		}
+	})
+	a.selectToolMode(first, backend.PTCMode)
+	probe := first.ptcProbe
+	if probe == nil || a.prefs.LastToolMode != backend.StandardMode {
+		t.Fatal("unverified PTC selection changed the default")
+	}
+	a.selectToolMode(second, backend.ChatMode)
+	a.finishPTCProbe(first, probe, nil)
+	if first.ToolMode != backend.PTCMode || a.prefs.LastToolMode != backend.ChatMode {
+		t.Fatal("late successful probe overwrote a newer choice, or did not update its own tab")
+	}
+	a.selectToolMode(second, backend.PTCMode)
+	a.finishPTCProbe(second, second.ptcProbe, backend.ErrPTCUnavailable)
+	if second.ToolMode != backend.ChatMode || a.prefs.LastToolMode != backend.ChatMode {
+		t.Fatal("failed Python probe changed the remembered mode")
+	}
+	a.selectToolMode(first, backend.PTCMode)
+	<-a.prefsSaveTail
+	reloaded := &desktop{prefs: readPrefs(a.prefsPath())}
+	if reloaded.freshConversation(first.Workspace).ToolMode != backend.PTCMode {
+		t.Fatal("valid PTC choice did not survive restart")
+	}
+}

@@ -3,12 +3,14 @@ package app
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"ally-dev/internal/tools/schemautil"
 	openai "github.com/sashabaranov/go-openai"
@@ -190,5 +192,40 @@ print(len(failures),tools.calculate(expression="1+1")["data"]["value"])`)
 print(calc(expression="0")["data"].get("value",0))`)
 	if r.Output != "calculate\n0\n" || len(r.Calls) != 1 || r.SchemaLookups != 1 {
 		t.Fatalf("persistent bound SDK method lost: %+v", r)
+	}
+}
+
+// Cancellation while the model is thinking happens outside execPTC, so
+// previous successful cells must not leave a live namespace for the next run.
+func TestFinishCancelledRunResetsIdlePTC(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	if err := a.PTCAvailable(); err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(a.stopAllPTC)
+	const id, run = "cancelled-ptc", "cancelled-between-cells"
+	cfg := ConfigState{Workspace: t.TempDir()}
+	ctx := ptcTestContext(t.Context())
+	ptcTestRun(t, a, ctx, cfg, id, "x=41")
+	if _, fresh := a.ptcRequestContext(ctx, id, cfg.Workspace); fresh {
+		t.Fatal("successful cell did not retain state")
+	}
+	// Successful run teardown also cancels its delegate context; it must
+	// preserve the namespace even though that context is now cancelled.
+	registerApiRun(t, a, "completed-ptc", id)
+	completeCtx, stopDelegates := context.WithCancel(t.Context())
+	stopDelegates()
+	a.finishRun(runFinish{ctx: completeCtx, sessionID: id, runID: "completed-ptc", workspace: cfg.Workspace, started: time.Now()}, nil, runOutcome{kind: "done"})
+	if got := ptcTestRun(t, a, ctx, cfg, id, "print(x)"); got.StateReset || got.Output != "41\n" {
+		t.Fatalf("successful run reset namespace: %+v", got)
+	}
+	registerApiRun(t, a, run, id)
+	a.finishRun(runFinish{ctx: t.Context(), sessionID: id, runID: run, workspace: cfg.Workspace, started: time.Now()}, nil, runOutcome{kind: "cancelled", message: "cancelled"})
+	next, fresh := a.ptcRequestContext(ctx, id, cfg.Workspace)
+	if !fresh {
+		t.Fatal("cancelled run retained idle interpreter")
+	}
+	if got := ptcTestRun(t, a, next, cfg, id, "print('x' in globals())"); !got.StateReset || got.Output != "False\n" {
+		t.Fatalf("next run inherited cancelled state: %+v", got)
 	}
 }

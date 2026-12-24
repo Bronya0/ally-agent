@@ -870,7 +870,7 @@ func (a *desktop) sessionsMenu(t *conversation, anchor ui.Element) {
 
 				label.Style(style.TextColor(p.accent)).Style(style.FontWeight(600))
 			}
-			uikit.Tooltip(label, title)
+			label.TooltipTruncated()
 			if s.ID == t.ID {
 				accentChip(locales.Text("当前"))
 			}
@@ -1203,7 +1203,7 @@ func (a *desktop) modelSelector(t *conversation, showChevron ...bool) ui.Element
 		b.Label(label).Disabled(busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
 			style.TextColor(ink), style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)),
 			style.Cursor(style.CursorPointer), style.When(busy, style.Cursor(style.CursorDefault))).Children(func() {
-			ui.Text(label).Style(style.FontSize(fsBody), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).Unselectable()
+			ui.Text(label).Style(style.FontSize(fsBody), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).Unselectable().TooltipTruncated()
 			ui.Show(func() bool { return current.Get().child != "" }, func() {
 				ui.Text("↳").Style(style.FontSize(fsSmall), style.TextColor(style.Palette.Accent), style.NoShrink(true))
 			})
@@ -1213,7 +1213,7 @@ func (a *desktop) modelSelector(t *conversation, showChevron ...bool) ui.Element
 		})
 		uikit.Tooltip(b, func() string {
 			m := current.Get()
-			tip := locales.Text("切换模型") + " · " + m.main
+			tip := ""
 			if m.child != "" {
 				tip = locales.Text("主代理") + " · " + m.main + "\n" + locales.Text("子代理") + " · " + m.child
 			}
@@ -1600,11 +1600,11 @@ func (a *desktop) reasoningSelector(t *conversation) {
 		a.rememberReasoning(t, level)
 	}).Key("composer-reasoning").
 		Label(locales.Text("思考强度"))
-	tip := locales.Text("思考强度（需模型支持，不支持的模型请保持 auto）")
 	if t.Busy {
-		tip = locales.Text("运行中锁定：本轮结束后切换才生效")
+		uikit.Tooltip(btn, locales.Text("运行中锁定：本轮结束后切换才生效"))
+	} else {
+		uikit.Tooltip(btn, locales.Text("思考强度"))
 	}
-	uikit.Tooltip(btn, tip)
 }
 
 // rememberReasoning stores the picked level on the model entry the Tab uses.
@@ -1733,10 +1733,7 @@ func (a *desktop) extraRootsButton(t *conversation) {
 	p := a.currentPalette()
 	roots := t.ExtraRoots
 	count := len(roots)
-	tip := locales.Text("附加目录：会话级附加工作区，添加后允许写入其他工作区。")
-	if count > 0 {
-		tip = fmt.Sprintf(locales.Text("附加目录（%d 个）：添加后允许写入其他工作区。"), count)
-	}
+	tip := locales.Text("附加目录")
 	st := t.uiState()
 
 	uikit.MenuButton(&st.ExtraRootsOpen, uikit.MenuOptions{
@@ -1879,10 +1876,10 @@ func (a *desktop) gitButton(t *conversation, width func() float32) {
 	}
 	tip := locales.Text("查看 Git 改动") + " · " + label
 	trigger := func(b ui.Element) {
-		b = uikit.Tooltip(b.Style(style.Height(22), style.MinWidth(0), style.MaxWidth(width)).Style(style.Padding(1, 7)).Style(style.Radius(11)).Style(style.Background(style.Palette.Surface)).Style(style.Cursor(style.CursorPointer)).Label(tip), tip)
+		b = b.Style(style.Height(22), style.MinWidth(0), style.MaxWidth(width)).Style(style.Padding(1, 7)).Style(style.Radius(11)).Style(style.Background(style.Palette.Surface)).Style(style.Cursor(style.CursorPointer)).Label(tip)
 		b.Children(func() {
 			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center), style.MinWidth(0), style.Shrink(1)).Children(func() {
-				ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Accent), style.MaxWidth(104), style.MinWidth(0), style.Shrink(1), style.SingleLine(true))
+				ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Accent), style.MaxWidth(104), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).TooltipTruncated()
 				for _, part := range []struct {
 					value  int
 					symbol string

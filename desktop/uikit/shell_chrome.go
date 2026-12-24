@@ -55,18 +55,26 @@ func NavigationRailModes(key string, build func()) ui.Element {
 }
 
 // SidebarSectionHeader puts an independent toggle to the left of action
-// siblings, so a search/add operation never toggles the section.
-func SidebarSectionHeader(id, label string, inset float32, caret *ui.SVG, toggle func(), actions func(), ink ...s.Color) ui.Element {
-	return ui.Row().Key(id+"-header").Style(s.Width(s.Fill), s.Height(NavRowHeight)).Children(func() {
+// siblings, so a search/add operation never toggles the section. The caret and
+// actions share one hover/focus observer and retain their layout slots.
+func SidebarSectionHeader(id, label string, inset float32, caret *ui.SVG, toggle func(), actions func(show func() bool), ink ...s.Color) ui.Element {
+	row := ui.Row().Key(id+"-header").Style(s.Width(s.Fill), s.Height(NavRowHeight))
+	show := HoverOrFocus(row)
+	return row.Children(func() {
 		color := SecondaryInk(ink)
 		ui.ButtonBase().Key(id+"-toggle").Style(s.Grow(1), s.MinWidth(0), s.Height(ButtonHeightSmall+4), s.Padding(0, inset), s.Gap(6), s.Justify(s.Start), s.Radius(CompactControlRadius), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Background(s.Transparent)).Label(label).OnClick(toggle).Children(func() {
 			ui.Text(label).Style(s.FontSize(NavFontSize), s.TextColor(color), s.SingleLine(true))
 			if caret != nil {
-				ui.Icon(caret).Style(s.Width(10), s.Height(10), s.NoShrink(true), s.TextColor(color))
+				HoverFade(ui.Icon(caret).Style(s.Width(10), s.Height(10), s.NoShrink(true), s.TextColor(color)), func() float32 {
+					if show() {
+						return 1
+					}
+					return 0
+				})
 			}
 		})
 		if actions != nil {
-			actions()
+			actions(show)
 		}
 	})
 }

@@ -20,10 +20,13 @@ func TestMCPShowsToolIdentityStatusAndDuration(t *testing.T) {
 	for _, state := range []string{"success", "error"} {
 		msg := map[string]any{"name": "mcp__example", "toolCallId": "mcp", "status": state, "mcpServer": "example", "mcpTool": "lookup", "durationMs": 12, "error": "HIDDEN_ERROR", "result": map[string]any{"text": "HIDDEN_OUTPUT", "warnings": []any{"HIDDEN_WARNING"}}}
 		tt := compactToolView(&desktop{}, msg)
-		for _, s := range []string{"HIDDEN_OUTPUT", "HIDDEN_ERROR", "HIDDEN_WARNING", "折叠图标"} {
+		for _, s := range []string{"HIDDEN_OUTPUT", "HIDDEN_ERROR", "HIDDEN_WARNING"} {
 			if tt.HasText(s) {
 				t.Fatalf("MCP leaked result: %v", tt.Texts())
 			}
+		}
+		if !tt.HasExactText("折叠图标 plugins") {
+			t.Fatal("MCP lost its operation glyph")
 		}
 		if !tt.HasText("<1s") {
 			t.Fatal("MCP lost timing")
@@ -31,12 +34,13 @@ func TestMCPShowsToolIdentityStatusAndDuration(t *testing.T) {
 		if !tt.HasText("example/lookup") {
 			t.Fatal("MCP lost tool identity")
 		}
-		want := "已完成"
-		if state == "error" {
-			want = "失败"
+		want := toolStatusLabel(state)
+		header, ok := tt.AccessNamed("工具详情 mcp")
+		if !ok || !strings.Contains(header.Description, want) {
+			t.Fatalf("missing accessible state %q: %+v", want, header)
 		}
-		if _, ok := tt.Find(want); !ok {
-			t.Fatalf("missing %s", want)
+		if _, visible := tt.Find(want); visible {
+			t.Fatalf("unexpected status decoration for %q", state)
 		}
 	}
 }
@@ -111,7 +115,7 @@ func TestToolMetadataStaysOnHeader(t *testing.T) {
 		if !ok || size.Y < header.Y || size.Y+size.H > header.Y+header.H {
 			t.Fatalf("%s size outside header: %v header %v", name, size, header)
 		}
-		if !tt.HasText(fmtBytes(2048)) || tt.HasText("宽度:") || tt.HasText("折叠图标") {
+		if !tt.HasText(fmtBytes(2048)) || tt.HasText("宽度:") || !tt.HasExactText("折叠图标 "+toolIconName(name)) {
 			t.Fatalf("image metadata is not compact: %v", tt.Texts())
 		}
 	}

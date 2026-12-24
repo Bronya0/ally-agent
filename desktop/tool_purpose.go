@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var groupToolIcons = [5]string{"book", "search", "list", "terminal", "code"}
 var groupPurposeFallbacks = [5]string{"读取文件", "搜索内容", "列出目录", "执行命令", "PTC"}
 
 func toolGroupCategory(name string) int {
@@ -53,26 +52,23 @@ func toolPurpose(m, args map[string]any) string {
 	return ""
 }
 
-func (a *desktop) toolPurposeText(key, purpose string) {
+func (a *desktop) toolPurposeText(key, purpose string, ink s.Color) {
 	// SingleLine clips to available width; the complete text stays on hover.
 
-	text := ui.Text(purpose).Key(key).Style(s.FontSize(fsTool), s.TextColor(a.secondaryInk()), s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Shrink(1))
-	uikit.Tooltip(text, purpose)
+	text := ui.Text(purpose).Key(key).Style(s.FontSize(fsTool), s.TextColor(ink), s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Shrink(1))
+	text.TooltipTruncated()
 }
 
 func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, number int, open bool) ui.Element {
-	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, toolTreeInset, 0, gapTight)
+	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, toolTreeInset, 0, gapTight).Description(toolStatusLabel(state))
 	button.Children(func() {
 
+		ink := a.toolCallInk(state)
 		uikit.BranchMarker(prefix, monoFamily, a.secondaryInk())
-		if name != "run_code" {
-			disclosureIcon(groupToolIcons[toolGroupCategory(name)], a.secondaryInk())
-		}
-		ui.Text(fmt.Sprintf("%d.", number)).Style(s.FontSize(fsTool), s.TextColor(a.secondaryInk()), s.NoShrink(true))
-		a.toolPurposeText(key+"-text", purpose)
-		if state == "running" || state == "pending" || state == "error" || state == "cancelled" {
-			toolStatusIcon(state)
-		}
+		toolIcon(name, ink)
+		ui.Text(fmt.Sprintf("%d.", number)).Style(s.FontSize(fsTool), s.TextColor(ink), s.NoShrink(true))
+		a.toolPurposeText(key+"-text", purpose, ink)
+		a.toolStatusIndicator(state)
 		caret := "chevron"
 		if open {
 			caret = "chevrondown"
@@ -134,7 +130,7 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 				text += ": " + err
 			}
 
-			uikit.Tooltip(ui.Text(text).Key(fmt.Sprintf("%s-file-%d", key, i)).Style(s.FontSize(fsTool), s.TextColor(a.secondaryInk()), s.Width(s.Fill), s.MinWidth(0), s.SingleLine(true)), text)
+			ui.Text(text).Key(fmt.Sprintf("%s-file-%d", key, i)).Style(s.FontSize(fsTool), s.TextColor(a.secondaryInk()), s.Width(s.Fill), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 		}
 		for i, raw := range missing {
 			file, ok := raw.(map[string]any)
@@ -149,7 +145,7 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 			uikit.ErrorText(text).Key(fmt.Sprintf("%s-missing-%d", key, i)).Style(s.FontSize(fsTool)).Style(s.Width(s.Fill)).Style(s.MinWidth(0))
 		}
 		if len(files) == 0 && entry.title != "" {
-			a.toolPurposeText(key+"-target", entry.title)
+			a.toolPurposeText(key+"-target", entry.title, a.secondaryInk())
 		}
 		if entry.detail != "" {
 			uikit.ErrorText(entry.detail).Style(s.FontSize(fsTool)).Style(s.Width(s.Fill)).Style(s.MinWidth(0))

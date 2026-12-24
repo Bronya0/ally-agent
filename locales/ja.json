@@ -1927,7 +1927,7 @@
   "ui_tool_mode_tooltip": "現在の会話のみに適用。会話のツール設定はグローバル既定値より優先されます。",
   "ui_tool_mode_standard_note": "通常のツール呼び出し",
   "ui_tool_mode_chat_note": "チャットのみ、すべてのツールを無効化",
-  "ui_tool_mode_ptc_note": "持続型 Python ツール実行（サンドボックスなし、Python 3 が必要）",
+  "ui_tool_mode_ptc_note": "持続型 Python ツール実行",
   "ui_tool_mode_python_required": "PTC モードにはローカルの Python 3 が必要です。",
   "ui_session_tool_settings": "会話のツール設定",
   "ui_session_tool_settings_note": "会話設定はグローバル既定値より優先されます。チャットモードは常に全ツールを無効化します。依存関係とモデルの制限は適用されます。",

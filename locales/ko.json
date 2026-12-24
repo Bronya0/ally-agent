@@ -1927,7 +1927,7 @@
   "ui_tool_mode_tooltip": "현재 대화에만 적용되며 대화 도구 설정이 전역 기본값보다 우선합니다.",
   "ui_tool_mode_standard_note": "일반 도구 호출",
   "ui_tool_mode_chat_note": "채팅 전용, 모든 도구 비활성화",
-  "ui_tool_mode_ptc_note": "지속형 Python 도구 실행 (샌드박스 없음, Python 3 필요)",
+  "ui_tool_mode_ptc_note": "지속형 Python 도구 실행",
   "ui_tool_mode_python_required": "PTC 모드에는 로컬 Python 3이 필요합니다.",
   "ui_session_tool_settings": "대화 도구 설정",
   "ui_session_tool_settings_note": "대화 설정이 전역 기본값보다 우선합니다. 채팅 모드는 항상 모든 도구를 비활성화합니다. 종속성 및 모델 제한은 계속 적용됩니다.",

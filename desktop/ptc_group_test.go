@@ -33,7 +33,7 @@ func TestPTCFoldedGroupUsesExistingDisclosureAndLiveRefresh(t *testing.T) {
 	defer tt.Close()
 	const heading = "PTC"
 	label := locales.Text("工具分组 ") + "ptc-fold-ptcgroup-0"
-	if !tt.HasExactText(heading) || tt.HasExactText("PTC · 2") || !tt.HasExactText("1.") || !tt.HasText("inspect changes") || tt.HasText("print(11)") || tt.HasText("selected-output-first") || tt.HasText("fixture-review.go") {
+	if !tt.HasExactText("折叠图标 code") || !tt.HasExactText(heading) || tt.HasExactText("PTC · 2") || !tt.HasExactText("1.") || !tt.HasText("inspect changes") || tt.HasText("print(11)") || tt.HasText("selected-output-first") || tt.HasText("fixture-review.go") {
 		t.Fatalf("PTC group was not initially collapsed: %v", tt.Texts())
 	}
 	if got := conv.blockStarts(); !slices.Equal(got, []int{0, 3}) {
@@ -50,7 +50,7 @@ func TestPTCFoldedGroupUsesExistingDisclosureAndLiveRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("print(11)") || !tt.HasText("selected-output-first") || !tt.HasText("read · succeeded · 8 ms") || !tt.HasText("fixture-review.go") {
+	if !tt.HasText("print(11)") || !tt.HasText("selected-output-first") || !tt.HasExactText("折叠图标 book") || !tt.HasText("read · succeeded · 8 ms") || !tt.HasText("fixture-review.go") {
 		t.Fatalf("expanded PTC cell lost existing script/output/receipt detail: %v", tt.Texts())
 	}
 	a.applyToolEvent(conv, "tool:update", map[string]any{

@@ -1831,6 +1831,7 @@ type runFinish struct {
 // finishRun is the single end-of-run exit: one line per step, in the order the
 // steps depend on each other. Independent steps run concurrently.
 func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, outcome runOutcome) {
+	resetPTC := outcome.kind == "cancelled" || errors.Is(f.ctx.Err(), context.DeadlineExceeded)
 	// Stop admission before checkpointing. Inputs accepted before an error or
 	// cancellation still belong in history, even if the model never saw them.
 	if outcome.kind == "done" && f.handoffReply == "" && len(messages) > 0 {
@@ -1910,6 +1911,13 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 	}
 	if outcome.kind == "error" {
 		a.logAppError("agent run failed", "runId", f.runID, "session", f.sessionID, "error", logHead(outcome.message, 500))
+	}
+	// The user can cancel between cells, while a model request is pending.
+	// Reset any retained Python state before admitting a subsequent run.
+	// The delegate context is also deliberately cancelled after a successful
+	// run, so its generic context.Canceled does not imply user interruption.
+	if resetPTC {
+		a.dropPTC(f.sessionID)
 	}
 	// Headless clients may submit another task from the terminal event.
 	// Publish idle and the result in one critical section before notifying.

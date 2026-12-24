@@ -371,6 +371,10 @@ func (a *desktop) theme() *ui.Theme {
 	t.SurfaceHover = p.hover
 	t.SurfacePressed = p.hover
 	t.Border = p.line
+	// Give each tooltip its own dwell time instead of flashing a chain of
+	// prompts as the pointer moves across the toolbar.
+	t.TooltipDelay = 900 * time.Millisecond
+	t.TooltipWarm = -1
 	t.ScrollbarWidth = 4
 	t.Scrollbar = p.text.Alpha(0.24)
 	t.Accent = p.accent
@@ -477,6 +481,10 @@ var iconPaths = map[string]string{
 	"play":        `<path d="m6 4 14 8-14 8z"/>`,
 	"microphone":  `<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8"/>`,
 	"stop":        `<rect x="6" y="6" width="12" height="12" rx="1"/>`,
+	"fileplus":    `<path d="M6 3h8l4 4v14H6zM14 3v5h4M8.5 14h7M12 10.5v7"/>`,
+	"calculator":  `<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M9 12h.5m5 0h.5M9 17h.5m5 0h.5"/>`,
+	"camera":      `<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M8 6l2-3h4l2 3"/><circle cx="12" cy="13" r="3.5"/>`,
+	"transfer":    `<path d="M3 8h18l-4-4M21 16H3l4 4"/>`,
 	"file":        `<path d="M6 2h8l4 4v16H6zM14 2v5h5"/>`,
 	"code":        `<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>`,
 	"image":       `<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 16-5-5-6 6"/>`,

@@ -29,7 +29,8 @@ func ActivityTitle(text string, ink s.Color) ui.Element {
 	return ui.Text(text).Style(s.FontSize(FontSubtitle), s.TextColor(ink), s.NoShrink(true), s.LineHeight(1.4), s.NoWrap(true))
 }
 func ActivitySummary(text, full string, ink s.Color) ui.Element {
-	return Tooltip(ui.Text(text).Style(s.FontSize(FontSubtitle), s.TextColor(ink), s.LineHeight(1.4), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)), full)
+	label := ui.Text(text).Style(s.FontSize(FontSubtitle), s.TextColor(ink), s.LineHeight(1.4), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+	return OverflowTooltip(label, text, full)
 }
 func ActivityMetadata[V ui.StringValue](text V, size float32, ink s.Color) ui.Element {
 	return ui.Text(text).Style(s.FontSize(size), s.TextColor(ink), s.NoShrink(true), s.NoWrap(true))
@@ -92,6 +93,6 @@ func PathDetailRow(prefix, text, font string, inset float32, ink s.Color) ui.Ele
 func CompactDetailRow(label, value string, width float32, color s.Color) ui.Element {
 	return ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(GapField), s.Align(s.Center)).Children(func() {
 		ActivityMetadata(label, FontTiny, color).Style(s.Width(width))
-		Tooltip(ui.Text(value).Style(s.FontSize(FontSmall), s.TextColor(color), s.Grow(1), s.MinWidth(0), s.SingleLine(true)), value)
+		ui.Text(value).Style(s.FontSize(FontSmall), s.TextColor(color), s.Grow(1), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 	})
 }

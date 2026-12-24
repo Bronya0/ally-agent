@@ -48,6 +48,7 @@ func toolModeIcon(mode string) string {
 // Pending Python checks are bound to one particular conversation and one
 // request. A slow result must not switch modes or consume revised input.
 type ptcProbeRequest struct {
+	choice                   uint64 // manual selection order, not a send probe
 	send                     bool
 	text, draft, model, mode string
 	modelRef                 *backend.ModelIdentity
@@ -56,17 +57,38 @@ type ptcProbeRequest struct {
 
 func (a *desktop) selectToolMode(t *conversation, mode string) {
 	mode = backend.NormalizeToolMode(mode)
-	if a.toolModeLocked(t) || backend.NormalizeToolMode(t.ToolMode) == mode {
+	if a.toolModeLocked(t) {
+		return
+	}
+	a.toolModeChoice++
+	choice := a.toolModeChoice
+	if backend.NormalizeToolMode(t.ToolMode) == mode {
+		// Selecting an already-active mode in an old tab is still an
+		// explicit choice for future conversations.
+		a.rememberToolMode(mode, choice)
 		return
 	}
 	if mode == backend.PTCMode && a.core != nil {
-		a.beginPTCProbe(t, &ptcProbeRequest{mode: backend.NormalizeToolMode(t.ToolMode)})
+		a.beginPTCProbe(t, &ptcProbeRequest{mode: backend.NormalizeToolMode(t.ToolMode), choice: choice})
 		return
 	}
-	a.commitToolMode(t, mode)
+	a.commitToolMode(t, mode, choice)
 }
 
-func (a *desktop) commitToolMode(t *conversation, mode string) {
+func (a *desktop) rememberToolMode(mode string, choice uint64) {
+	// The Python availability probe is asynchronous. Its late success may
+	// switch its own tab but must not overwrite a newer successful choice.
+	if choice <= a.toolModeRemembered {
+		return
+	}
+	a.toolModeRemembered = choice
+	if a.prefs.LastToolMode != mode {
+		a.prefs.LastToolMode = mode
+		a.savePrefs()
+	}
+}
+
+func (a *desktop) commitToolMode(t *conversation, mode string, choice uint64) {
 	if a.toolModeLocked(t) || backend.NormalizeToolMode(t.ToolMode) == mode {
 		return
 	}
@@ -79,6 +101,7 @@ func (a *desktop) commitToolMode(t *conversation, mode string) {
 	t.ToolMode = mode
 	t.toolModeRevision++
 	t.publishFooter()
+	a.rememberToolMode(mode, choice)
 	if a.core != nil {
 		a.persist(t)
 	}
@@ -125,7 +148,7 @@ func (a *desktop) finishPTCProbe(t *conversation, req *ptcProbeRequest, err erro
 		return
 	}
 	if !req.send {
-		a.commitToolMode(t, backend.PTCMode)
+		a.commitToolMode(t, backend.PTCMode, req.choice)
 		return
 	}
 	if t.Draft != req.draft || !slices.Equal(t.PendingAttachments, req.attachments) || t.AttachmentLoading ||
@@ -166,18 +189,23 @@ func (a *desktop) toolModeSelector(t *conversation, compact ...func() bool) {
 				iconGlyph("chevron", 11).Style(style.Rotate(90), style.TextColor(ink), style.NoShrink(true))
 			})
 		})
-		tip := toolModeLabel(mode) + " · " + locales.Text("仅影响当前会话；会话工具配置优先于全局默认。")
-		if t.ptcProbe != nil {
-			tip = locales.Text("正在检查 Python 3…")
-		} else if locked {
-			tip = locales.Text("运行中锁定：本轮结束后切换才生效")
-		}
-		uikit.Tooltip(b, tip)
+		uikit.Tooltip(b, func() string {
+			if t.ptcProbe != nil {
+				return locales.Text("正在检查 Python 3…")
+			}
+			if locked {
+				return locales.Text("运行中锁定：本轮结束后切换才生效")
+			}
+			if !showLabel() {
+				return toolModeLabel(mode)
+			}
+			return ""
+		})
 	}, func(m *ui.MenuParts) {
 		for _, option := range []struct{ mode, note string }{
 			{backend.StandardMode, locales.Text("常规工具调用")},
 			{backend.ChatMode, locales.Text("纯聊天，禁用所有工具")},
-			{backend.PTCMode, locales.Text("持续 Python 工具编排（无沙箱，需 Python 3）")},
+			{backend.PTCMode, locales.Text("持续 Python 工具编排")},
 		} {
 			uikit.MenuItem(m, option.mode, toolModeLabel(option.mode), uikit.MenuItemOptions{
 				Choice: true, Selected: mode == option.mode, Icon: iconImage(toolModeIcon(option.mode)), Subtitle: option.note,

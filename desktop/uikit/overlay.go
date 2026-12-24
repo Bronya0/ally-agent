@@ -65,6 +65,15 @@ func Tooltip[V ui.StringValue](anchor ui.Element, text V) ui.Element {
 	ui.TooltipBase(anchor, text, func(tip ui.Element) { tooltipBody(tip, text) })
 	return anchor
 }
+
+// OverflowTooltip keeps full text available without showing a repeated label.
+func OverflowTooltip(anchor ui.Element, shown, full string) ui.Element {
+	if full == "" || shown == full || shown == "("+full+")" {
+		return anchor.TooltipTruncated()
+	}
+	return Tooltip(anchor, full)
+}
+
 func RightTooltip(anchor ui.Element, text string) ui.Element {
 	return TooltipWithPlacement(anchor, text, TooltipRight)
 }

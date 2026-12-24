@@ -45,23 +45,18 @@ func sshCommandAlias(m map[string]any) string {
 	return ""
 }
 
-func (g sshCommandGroup) status(rows *transcriptRows, index int) string {
-	state := toolState(rows.t.Messages[g.end-1])
-	if state == "running" {
-		return state
-	}
-	for i := index; i < g.end-1; i++ {
+func (g sshCommandGroup) status(rows *transcriptRows, index int) (state string, hasError bool) {
+	state = "success"
+	for i := index; i < g.end; i++ {
 		if _, ok := rows.sshCommands[i]; !ok {
 			continue
 		}
-		switch toolState(rows.t.Messages[i]) {
-		case "running":
-			return "running"
-		case "pending":
-			state = "pending"
-		}
+		m := rows.t.Messages[i]
+		callState := toolState(m)
+		state = aggregateToolState(state, callState)
+		hasError = hasError || callState == "error" || callState == "success" && sshCommandIssue(toolResult(m)) != ""
 	}
-	return state
+	return state, hasError
 }
 
 func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRows) {
@@ -70,7 +65,13 @@ func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRow
 	ink := a.secondaryInk()
 	tree := ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapTight))
 	collapsed := ui.NewSignal(t.uiState().ToolOpen[key+"-closed"])
-	state := group.status(rows, index)
+	state, hasError := group.status(rows, index)
+	headerInk := func() s.Color {
+		if collapsed.Get() && hasError {
+			return s.Palette.Danger
+		}
+		return ink
+	}
 	tree.Children(func() {
 		const prefix = "SSH Ran "
 		countText := "1 command"
@@ -81,19 +82,22 @@ func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRow
 		if group.alias != "" {
 			label += " · " + group.alias
 		}
-		header := uikit.ActivityHeader(key+"-header", label, true)
+		header := uikit.ActivityHeader(key+"-header", label, true).Description(toolStatusLabel(state))
 		header.Children(func() {
-			toolStatusGutter(state)
+			disclosureIcon("ssh", ink)
 			ui.RichText(func() {
-				ui.Text(prefix).Style(s.TextColor(a.currentPalette().accent))
-				ui.Text(countText).Style(s.TextColor(ink))
+				ui.Text(prefix).Style(s.TextColor(headerInk))
+				ui.Text(countText).Style(s.TextColor(headerInk))
 			}).Style(s.FontSize(fsTool), s.LineHeight(1.4), s.NoShrink(true), s.NoWrap(true))
 
 			if group.alias != "" {
 
 				alias := ui.Text(group.alias).Style(s.FontSize(fsTool-2), s.TextColor(ink), s.LineHeight(1.4), s.SingleLine(true), s.MinWidth(0), s.MaxWidth(s.Percent(
 					24)), s.Shrink(1))
-				uikit.Tooltip(alias, group.alias)
+				alias.TooltipTruncated()
+			}
+			if state != "running" {
+				a.toolStatusIndicator(state)
 			}
 		})
 
@@ -141,6 +145,10 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, last bool) {
 	}
 	open := ui.NewSignal(t.uiState().ToolOpen[key])
 	state, result := toolState(m), toolResult(m)
+	callInk := a.toolCallInk(state)
+	if state == "success" && sshCommandIssue(result) != "" {
+		callInk = s.Palette.Danger
+	}
 	row.Children(func() {
 		branch := "├─"
 		if last {
@@ -149,11 +157,11 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, last bool) {
 
 		uikit.BranchMarker(branch, monoFamily, ink).Style(s.AlignSelf(s.Start), s.Padding(2, 0))
 		ui.Column().Key(key+"-body").Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			button := ui.ButtonBase().Key(key+"-details").Label(locales.Text("命令结果 ")+toolCardKey(t, index, m)).
+			button := ui.ButtonBase().Key(key+"-details").Label(locales.Text("命令结果 ")+toolCardKey(t, index, m)).Description(toolStatusLabel(state)).
 				Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(1, 0), s.Gap(gapInline), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
 			button.Children(func() {
-
-				label := ui.Text(summary).Key(key+"-summary").Style(s.Basis(0), s.Grow(1), s.MinWidth(0), s.FontSize(fsTool), s.TextColor(ink), s.LineHeight(1.4))
+				toolIcon("remote_run_command", callInk)
+				label := ui.Text(summary).Key(key+"-summary").Style(s.Basis(0), s.Grow(1), s.MinWidth(0), s.FontSize(fsTool), s.TextColor(callInk), s.LineHeight(1.4))
 				if purpose == "" {
 
 					label.Style(s.Font(monoFamily)).Style(s.FontSize(fsSmall)).Style(s.SingleLine(true))
@@ -224,7 +232,7 @@ func (a *desktop) sshCommandOutcome(m, result map[string]any, state string) {
 	if started, ok := m["startedAt"].(time.Time); ok && state == "running" {
 		now := secondClock()
 		ui.Text(func() string { return fmtDur(max(1, now().Sub(started).Milliseconds())) }).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
-		toolStatusIcon(state)
+		a.toolStatusIndicator(state)
 		return
 	}
 	duration := fmtDur(ms)
@@ -237,6 +245,6 @@ func (a *desktop) sshCommandOutcome(m, result map[string]any, state string) {
 
 	ui.Text(duration).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.NoShrink(true), s.NoWrap(true))
 	if issue == "" && state != "success" {
-		toolStatusIcon(state)
+		a.toolStatusIndicator(state)
 	}
 }
