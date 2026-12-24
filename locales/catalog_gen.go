@@ -20880,13 +20880,13 @@ func (msgs Messages) UiToolModeChatNote() string {
 	return Catalog.Format(msgs.locale, "ui_tool_mode_chat_note", nil)
 }
 
-// UiToolModePtcNote says "Persistent Python orchestration (no sandbox; Python 3 required)"
+// UiToolModePtcNote says "Persistent Python orchestration"
 // in the language the app shows.
 func UiToolModePtcNote() string {
 	return Catalog.Say("ui_tool_mode_ptc_note", nil)
 }
 
-// UiToolModePtcNote says "Persistent Python orchestration (no sandbox; Python 3 required)"
+// UiToolModePtcNote says "Persistent Python orchestration"
 // in the language of msgs.
 func (msgs Messages) UiToolModePtcNote() string {
 	return Catalog.Format(msgs.locale, "ui_tool_mode_ptc_note", nil)
