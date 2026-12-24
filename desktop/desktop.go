@@ -9,8 +9,10 @@ import (
 	"ally-dev/resources"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -34,6 +36,10 @@ import (
 var buildTime string
 
 type conversation struct {
+	ToolMode                                          string
+	ToolOverrides                                     map[string]bool
+	toolModeRevision                                  uint64
+	ptcProbe                                          *ptcProbeRequest
 	editorTabID                                       string // stable top-level slot, independent of conversation ID
 	ID, Workspace, Title, Draft, RunID, Model, Status string
 	ModelRef                                          *backend.ModelIdentity
@@ -44,6 +50,7 @@ type conversation struct {
 	Busy                                              bool
 	startSequence                                     uint64
 	deletingHistory                                   bool
+	forkingHistory                                    bool
 	trayOutcome                                       string
 	CancelRequested, hardCancelRequested              bool
 	Created                                           int64
@@ -308,8 +315,7 @@ type desktop struct {
 	// history of the workspace in use looked like it had not worked. Adding the
 	// workspace again clears the mark, and it lives no longer than the window.
 	hiddenWorkspaces map[string]bool
-	// The rail's tree draws each workspace's sessions through a list of its own, so
-	// a busy workspace scrolls inside while its neighbours keep their place.
+	// Only workspaces explicitly expanded via More own an inner scroll state.
 	railSessionLists map[string]*ui.ScrollState
 	railTreeScroll   *ui.ScrollState
 	railListKey      railListIdentity
@@ -644,7 +650,7 @@ func (a *desktop) prepareWindowClose(proceed, cancel func()) {
 			return false
 		}
 		cancel()
-		a.notify(locales.Text("正在删除历史，请稍后退出"))
+		a.notify(locales.Text("正在处理历史，请稍后退出"))
 		return true
 	}
 	for _, t := range a.tabs {
@@ -806,6 +812,12 @@ func (a *desktop) rememberSession(t *conversation) {
 	if t == nil {
 		return
 	}
+	// Closing/replacing a tab retires any queued Python probe. Reopening
+	// the same cached conversation must not send its old queued draft.
+	if t.ptcProbe != nil {
+		t.ptcProbe = nil
+		t.publishFooter()
+	}
 	releaseCommandDetails(t)
 	if a.openSessions == nil {
 		a.openSessions = map[string]*conversation{}
@@ -852,10 +864,17 @@ func (a *desktop) newSession() {
 		a.commitSettingsOnLeave()
 	}
 	next := a.freshConversation(t.Workspace)
-	a.core.RetryFailedMcpServers()
 	next.Model = t.Model
 	next.ModelRef = modelIdentityCopy(t.ModelRef)
 	next.Reasoning = t.Reasoning
+	next.ToolMode = backend.NormalizeToolMode(t.ToolMode)
+	if next.ToolMode != backend.ChatMode {
+		a.core.RetryFailedMcpServers()
+	}
+	next.ToolOverrides = maps.Clone(t.ToolOverrides)
+	if a.core != nil {
+		_ = a.core.SetSessionToolOverrides(next.ID, next.ToolOverrides)
+	}
 	a.focusValue().Set(next.ID)
 	keepInTabs := t.Busy || t.uiState().CompactBusy || t.hasPendingInput()
 	if keepInTabs {
@@ -1021,11 +1040,21 @@ func (a *desktop) chatConfig(t *conversation) (backend.ConfigState, bool) {
 }
 
 func (a *desktop) send(t *conversation, text string) bool {
+	return a.sendWithPTCAdmission(t, text, false)
+}
+
+// Only a PTC send passes the extra asynchronous Python check. Returning false
+// while the check is pending keeps the native editor/command picker intact.
+func (a *desktop) sendWithPTCAdmission(t *conversation, text string, ptcChecked bool) bool {
 	text = strings.TrimSpace(text)
 	if (text == "" && len(t.PendingAttachments) == 0) || t.AttachmentLoading || !a.ready || a.closing || a.upd.status.peek().installing() || a.upd.status.peek().Applied {
 		return false
 	}
 	if t.deletingHistory || a.sessionDeleting[t.ID] {
+		return false
+	}
+	if t.ptcProbe != nil {
+		a.notify(locales.Text("正在检查 Python 3…"))
 		return false
 	}
 	if t.Busy {
@@ -1044,6 +1073,16 @@ func (a *desktop) send(t *conversation, text string) bool {
 		return false
 	}
 	attachments := append([]backend.AttachmentInput(nil), t.PendingAttachments...)
+	var restore *ptcSendRestore
+	if backend.NormalizeToolMode(t.ToolMode) == backend.PTCMode {
+		if !ptcChecked && a.core != nil {
+			a.beginPTCProbe(t, &ptcProbeRequest{send: true, text: text, draft: t.Draft, mode: backend.PTCMode, model: t.Model, modelRef: modelIdentityCopy(t.ModelRef), attachments: attachments})
+			return false
+		}
+		// StartChat checks Python again at admission. The tiny race between
+		// the two checks must not lose a user's submitted input.
+		restore = &ptcSendRestore{index: len(t.Messages), title: t.Title, draft: t.Draft, text: text, attachments: attachments, images: t.PendingAttachmentImages}
+	}
 	display := text
 	if display == "" && len(attachments) > 0 {
 		display = locales.Text("附件：") + attachments[0].Name
@@ -1065,18 +1104,27 @@ func (a *desktop) send(t *conversation, text string) bool {
 	t.Status = locales.Text("正在连接模型…")
 	followLatest(t)
 	a.persist(t)
-	req := backend.ChatRequest{SessionID: t.ID, Message: text, Attachments: attachments, Config: cfg, SubagentModel: t.SubagentModel}
+	req := backend.ChatRequest{SessionID: t.ID, Message: text, Attachments: attachments, Config: cfg, SubagentModel: t.SubagentModel, ToolMode: t.ToolMode, ToolOverrides: maps.Clone(t.ToolOverrides)}
 	t.startSequence++
 	sequence := t.startSequence
 	go func() {
 		id, err := a.core.StartChat(req)
-		a.win.Update(func() { a.finishChatStart(t, sequence, id, err) })
+		a.win.Update(func() { a.finishChatStart(t, sequence, id, err, restore) })
 	}()
 	return true
 }
 
-func (a *desktop) finishChatStart(t *conversation, sequence uint64, id string, err error) {
-	if err != nil {
+type ptcSendRestore struct {
+	index              int
+	title, draft, text string
+	attachments        []backend.AttachmentInput
+	images             map[string]*ui.Bitmap
+}
+
+func (a *desktop) finishChatStart(t *conversation, sequence uint64, id string, err error, restore ...*ptcSendRestore) {
+	if errors.Is(err, backend.ErrPTCUnavailable) {
+		a.notifyError(locales.Text("PTC 模式需要本机 Python 3。"))
+	} else if err != nil {
 		a.notifyError(err.Error())
 	}
 	// Only an unacknowledged local send owns this callback. An API run can
@@ -1086,6 +1134,53 @@ func (a *desktop) finishChatStart(t *conversation, sequence uint64, id string, e
 	}
 	if err != nil {
 		a.setConversationBusy(t, false)
+		if errors.Is(err, backend.ErrPTCUnavailable) && len(restore) > 0 && restore[0] != nil {
+			saved := restore[0]
+			// Only this pending send owns its optimistic user row. If another
+			// draft was typed, leave it alone and retain the failed prompt as
+			// a visible record rather than overwriting the user's newer text.
+			if t.Draft == "" && saved.index >= 0 && len(t.Messages) == saved.index+1 && str(t.Messages[saved.index], "role") == "user" {
+				t.Messages = t.Messages[:saved.index]
+				t.Title = saved.title
+				draft := saved.draft
+				if draft == "" {
+					draft = saved.text
+				}
+				t.setDraft(draft)
+				for _, att := range saved.attachments {
+					t.cancelAttachmentDecode(att.ID)
+					delete(t.AttachmentImages, att.ID)
+					// Retire any decode result posted before cancellation.
+					if t.AttachmentImageVersions != nil {
+						t.AttachmentImageVersions[att.ID]++
+					}
+				}
+				invalidateChatSearch(t)
+				resetTranscriptTail(t, saved.index)
+				followLatest(t)
+			} else {
+				invalidateChatSearch(t)
+				t.Messages = append(t.Messages, map[string]any{"role": "assistant", "content": locales.Text("PTC 模式需要本机 Python 3。"), "error": true})
+			}
+			// Merge rather than replace any attachments queued while the
+			// rejected admission was pending.
+			t.PendingAttachments = append(slices.Clone(saved.attachments), t.PendingAttachments...)
+			if len(saved.images) > 0 {
+				images := maps.Clone(saved.images)
+				maps.Copy(images, t.PendingAttachmentImages)
+				t.PendingAttachmentImages = images
+			}
+			t.publishActivity()
+			t.Status = locales.Text("PTC 模式需要本机 Python 3。")
+			t.trayOutcome = "error"
+			a.refreshNativeTray()
+			t.publishChatRows()
+			a.persist(t)
+			if a.current() == t {
+				a.focusValue().Set(t.ID)
+			}
+			return
+		}
 		t.trayOutcome = "error"
 		a.refreshNativeTray()
 		t.Status = err.Error()
@@ -1187,7 +1282,7 @@ func snapshotForPersistence(t *conversation) (backend.SessionSnapshot, error) {
 			detached = append(detached, data)
 		}
 	}
-	return backend.SessionSnapshot{ID: t.ID, Title: t.Title, Draft: t.Draft, Workspace: t.Workspace, ExtraRoots: slices.Clone(t.ExtraRoots), CreatedAt: t.Created, UpdatedAt: time.Now().UnixMilli(), ContextTokens: t.ContextTokens, HasSnapshot: true, Messages: msgs, DetachedSubagents: detached}, nil
+	return backend.SessionSnapshot{ID: t.ID, ToolMode: backend.NormalizeToolMode(t.ToolMode), ToolOverrides: maps.Clone(t.ToolOverrides), Title: t.Title, Draft: t.Draft, Workspace: t.Workspace, ExtraRoots: slices.Clone(t.ExtraRoots), CreatedAt: t.Created, UpdatedAt: time.Now().UnixMilli(), ContextTokens: t.ContextTokens, HasSnapshot: true, Messages: msgs, DetachedSubagents: detached}, nil
 }
 
 const maxSnapshotCloneDepth = 10_000
@@ -1514,6 +1609,13 @@ func (a *desktop) conversationFromSnapshot(s backend.SessionSnapshot) *conversat
 	t := a.freshConversation(s.Workspace)
 	t.ID, t.Title, t.Created, t.Messages, t.ContextTokens = s.ID, s.Title, s.CreatedAt, s.Messages, s.ContextTokens
 	t.ExtraRoots = slices.Clone(s.ExtraRoots)
+	t.ToolMode = backend.NormalizeToolMode(s.ToolMode)
+	t.ToolOverrides = backend.NormalizeToolOverrides(s.ToolOverrides)
+	if a.core != nil {
+		if err := a.core.SetSessionToolOverrides(t.ID, t.ToolOverrides); err != nil {
+			log.Printf("restore session tool overrides: %v", err)
+		}
+	}
 	t.setDraft(s.Draft)
 	t.SnapshotQueued = true
 	t.snapshotHadDraft = s.Draft != ""
@@ -1569,7 +1671,9 @@ func (a *desktop) showSession(next *conversation) {
 		return
 	}
 	a.appendWorkspaceTab(next)
-	a.core.RetryFailedMcpServers()
+	if backend.NormalizeToolMode(next.ToolMode) != backend.ChatMode {
+		a.core.RetryFailedMcpServers()
+	}
 	a.refreshNativeTray()
 	a.activateSessionTab(len(a.tabs) - 1)
 }

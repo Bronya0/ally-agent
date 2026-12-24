@@ -125,6 +125,12 @@ func (a *desktop) forgetSessions(ids []string) {
 func (a *desktop) setSessionIndex(list []backend.SessionIndexEntry) {
 	previous := a.sessions
 	a.sessions, a.sessRev = list, a.sessRev+1
+	// A workspace that no longer has hidden sessions loses its inner scroller.
+	for root := range a.railSessionLists {
+		if len(a.workspaceSessionEntries(root)) <= railSessionBlockRows {
+			delete(a.railSessionLists, root)
+		}
+	}
 	a.touchUI("rail-workspace-tree")
 	if t := a.current(); t != nil && len(t.Messages) == 0 && !a.prefs.DisableWorkspacePrompts &&
 		!sameOpeningIndex(t.Workspace, previous, list) {

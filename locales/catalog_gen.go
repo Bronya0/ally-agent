@@ -19500,13 +19500,13 @@ func (msgs Messages) UiA566ee8c0e8c() string {
 	return Catalog.Format(msgs.locale, "ui_a566ee8c0e8c", nil)
 }
 
-// Ui064fc30658fd says "Toggle built-in tools individually or all at once. Changes apply to new sessions only."
+// Ui064fc30658fd says "Global tool defaults apply to new sessions only. Session settings can override them; Chat mode disables all tools onl…"
 // in the language the app shows.
 func Ui064fc30658fd() string {
 	return Catalog.Say("ui_064fc30658fd", nil)
 }
 
-// Ui064fc30658fd says "Toggle built-in tools individually or all at once. Changes apply to new sessions only."
+// Ui064fc30658fd says "Global tool defaults apply to new sessions only. Session settings can override them; Chat mode disables all tools onl…"
 // in the language of msgs.
 func (msgs Messages) Ui064fc30658fd() string {
 	return Catalog.Format(msgs.locale, "ui_064fc30658fd", nil)
@@ -20794,4 +20794,328 @@ func UiActivityCardToggle() string {
 // in the language of msgs.
 func (msgs Messages) UiActivityCardToggle() string {
 	return Catalog.Format(msgs.locale, "ui_activity_card_toggle", nil)
+}
+
+// UiToolModeLabel says "Conversation mode"
+// in the language the app shows.
+func UiToolModeLabel() string {
+	return Catalog.Say("ui_tool_mode_label", nil)
+}
+
+// UiToolModeLabel says "Conversation mode"
+// in the language of msgs.
+func (msgs Messages) UiToolModeLabel() string {
+	return Catalog.Format(msgs.locale, "ui_tool_mode_label", nil)
+}
+
+// UiToolModeStandard says "Standard mode"
+// in the language the app shows.
+func UiToolModeStandard() string {
+	return Catalog.Say("ui_tool_mode_standard", nil)
+}
+
+// UiToolModeStandard says "Standard mode"
+// in the language of msgs.
+func (msgs Messages) UiToolModeStandard() string {
+	return Catalog.Format(msgs.locale, "ui_tool_mode_standard", nil)
+}
+
+// UiToolModeChat says "Chat mode"
+// in the language the app shows.
+func UiToolModeChat() string {
+	return Catalog.Say("ui_tool_mode_chat", nil)
+}
+
+// UiToolModeChat says "Chat mode"
+// in the language of msgs.
+func (msgs Messages) UiToolModeChat() string {
+	return Catalog.Format(msgs.locale, "ui_tool_mode_chat", nil)
+}
+
+// UiToolModePtc says "PTC mode"
+// in the language the app shows.
+func UiToolModePtc() string {
+	return Catalog.Say("ui_tool_mode_ptc", nil)
+}
+
+// UiToolModePtc says "PTC mode"
+// in the language of msgs.
+func (msgs Messages) UiToolModePtc() string {
+	return Catalog.Format(msgs.locale, "ui_tool_mode_ptc", nil)
+}
+
+// UiToolModeTooltip says "Only this conversation; session tool settings override global defaults."
+// in the language the app shows.
+func UiToolModeTooltip() string {
+	return Catalog.Say("ui_tool_mode_tooltip", nil)
+}
+
+// UiToolModeTooltip says "Only this conversation; session tool settings override global defaults."
+// in the language of msgs.
+func (msgs Messages) UiToolModeTooltip() string {
+	return Catalog.Format(msgs.locale, "ui_tool_mode_tooltip", nil)
+}
+
+// UiToolModeStandardNote says "Conventional tool calls"
+// in the language the app shows.
+func UiToolModeStandardNote() string {
+	return Catalog.Say("ui_tool_mode_standard_note", nil)
+}
+
+// UiToolModeStandardNote says "Conventional tool calls"
+// in the language of msgs.
+func (msgs Messages) UiToolModeStandardNote() string {
+	return Catalog.Format(msgs.locale, "ui_tool_mode_standard_note", nil)
+}
+
+// UiToolModeChatNote says "Chat only, all tools disabled"
+// in the language the app shows.
+func UiToolModeChatNote() string {
+	return Catalog.Say("ui_tool_mode_chat_note", nil)
+}
+
+// UiToolModeChatNote says "Chat only, all tools disabled"
+// in the language of msgs.
+func (msgs Messages) UiToolModeChatNote() string {
+	return Catalog.Format(msgs.locale, "ui_tool_mode_chat_note", nil)
+}
+
+// UiToolModePtcNote says "Persistent Python orchestration (no sandbox; Python 3 required)"
+// in the language the app shows.
+func UiToolModePtcNote() string {
+	return Catalog.Say("ui_tool_mode_ptc_note", nil)
+}
+
+// UiToolModePtcNote says "Persistent Python orchestration (no sandbox; Python 3 required)"
+// in the language of msgs.
+func (msgs Messages) UiToolModePtcNote() string {
+	return Catalog.Format(msgs.locale, "ui_tool_mode_ptc_note", nil)
+}
+
+// UiToolModePythonRequired says "PTC mode requires local Python 3."
+// in the language the app shows.
+func UiToolModePythonRequired() string {
+	return Catalog.Say("ui_tool_mode_python_required", nil)
+}
+
+// UiToolModePythonRequired says "PTC mode requires local Python 3."
+// in the language of msgs.
+func (msgs Messages) UiToolModePythonRequired() string {
+	return Catalog.Format(msgs.locale, "ui_tool_mode_python_required", nil)
+}
+
+// UiSessionToolSettings says "Session tool settings"
+// in the language the app shows.
+func UiSessionToolSettings() string {
+	return Catalog.Say("ui_session_tool_settings", nil)
+}
+
+// UiSessionToolSettings says "Session tool settings"
+// in the language of msgs.
+func (msgs Messages) UiSessionToolSettings() string {
+	return Catalog.Format(msgs.locale, "ui_session_tool_settings", nil)
+}
+
+// UiSessionToolSettingsNote says "Session settings override global defaults. Chat mode always disables all tools. Dependencies and model capabilities s…"
+// in the language the app shows.
+func UiSessionToolSettingsNote() string {
+	return Catalog.Say("ui_session_tool_settings_note", nil)
+}
+
+// UiSessionToolSettingsNote says "Session settings override global defaults. Chat mode always disables all tools. Dependencies and model capabilities s…"
+// in the language of msgs.
+func (msgs Messages) UiSessionToolSettingsNote() string {
+	return Catalog.Format(msgs.locale, "ui_session_tool_settings_note", nil)
+}
+
+// UiSessionToolInheritOn says "Inherit global (enabled)"
+// in the language the app shows.
+func UiSessionToolInheritOn() string {
+	return Catalog.Say("ui_session_tool_inherit_on", nil)
+}
+
+// UiSessionToolInheritOn says "Inherit global (enabled)"
+// in the language of msgs.
+func (msgs Messages) UiSessionToolInheritOn() string {
+	return Catalog.Format(msgs.locale, "ui_session_tool_inherit_on", nil)
+}
+
+// UiSessionToolInheritOff says "Inherit global (disabled)"
+// in the language the app shows.
+func UiSessionToolInheritOff() string {
+	return Catalog.Say("ui_session_tool_inherit_off", nil)
+}
+
+// UiSessionToolInheritOff says "Inherit global (disabled)"
+// in the language of msgs.
+func (msgs Messages) UiSessionToolInheritOff() string {
+	return Catalog.Format(msgs.locale, "ui_session_tool_inherit_off", nil)
+}
+
+// UiSessionToolDisable says "Disable"
+// in the language the app shows.
+func UiSessionToolDisable() string {
+	return Catalog.Say("ui_session_tool_disable", nil)
+}
+
+// UiSessionToolDisable says "Disable"
+// in the language of msgs.
+func (msgs Messages) UiSessionToolDisable() string {
+	return Catalog.Format(msgs.locale, "ui_session_tool_disable", nil)
+}
+
+// UiSessionToolInheritAll says "Reset all to global defaults"
+// in the language the app shows.
+func UiSessionToolInheritAll() string {
+	return Catalog.Say("ui_session_tool_inherit_all", nil)
+}
+
+// UiSessionToolInheritAll says "Reset all to global defaults"
+// in the language of msgs.
+func (msgs Messages) UiSessionToolInheritAll() string {
+	return Catalog.Format(msgs.locale, "ui_session_tool_inherit_all", nil)
+}
+
+// UiForkNewChat says "Fork into new chat"
+// in the language the app shows.
+func UiForkNewChat() string {
+	return Catalog.Say("ui_fork_new_chat", nil)
+}
+
+// UiForkNewChat says "Fork into new chat"
+// in the language of msgs.
+func (msgs Messages) UiForkNewChat() string {
+	return Catalog.Format(msgs.locale, "ui_fork_new_chat", nil)
+}
+
+// UiForkInheritedHistory says "Inherited messages above"
+// in the language the app shows.
+func UiForkInheritedHistory() string {
+	return Catalog.Say("ui_fork_inherited_history", nil)
+}
+
+// UiForkInheritedHistory says "Inherited messages above"
+// in the language of msgs.
+func (msgs Messages) UiForkInheritedHistory() string {
+	return Catalog.Format(msgs.locale, "ui_fork_inherited_history", nil)
+}
+
+// UiForkTitleSuffix says "Fork"
+// in the language the app shows.
+func UiForkTitleSuffix() string {
+	return Catalog.Say("ui_fork_title_suffix", nil)
+}
+
+// UiForkTitleSuffix says "Fork"
+// in the language of msgs.
+func (msgs Messages) UiForkTitleSuffix() string {
+	return Catalog.Format(msgs.locale, "ui_fork_title_suffix", nil)
+}
+
+// UiForkReplyChanged says "The conversation changed. Select the reply to fork again."
+// in the language the app shows.
+func UiForkReplyChanged() string {
+	return Catalog.Say("ui_fork_reply_changed", nil)
+}
+
+// UiForkReplyChanged says "The conversation changed. Select the reply to fork again."
+// in the language of msgs.
+func (msgs Messages) UiForkReplyChanged() string {
+	return Catalog.Format(msgs.locale, "ui_fork_reply_changed", nil)
+}
+
+// UiForkSaved says "Chat fork created"
+// in the language the app shows.
+func UiForkSaved() string {
+	return Catalog.Say("ui_fork_saved", nil)
+}
+
+// UiForkSaved says "Chat fork created"
+// in the language of msgs.
+func (msgs Messages) UiForkSaved() string {
+	return Catalog.Format(msgs.locale, "ui_fork_saved", nil)
+}
+
+// UiHistoryOperationQuit says "Processing conversation history. Please exit later."
+// in the language the app shows.
+func UiHistoryOperationQuit() string {
+	return Catalog.Say("ui_history_operation_quit", nil)
+}
+
+// UiHistoryOperationQuit says "Processing conversation history. Please exit later."
+// in the language of msgs.
+func (msgs Messages) UiHistoryOperationQuit() string {
+	return Catalog.Format(msgs.locale, "ui_history_operation_quit", nil)
+}
+
+// UiCapabilitiesGlobalNote says "Global settings below; this session's overrides take precedence."
+// in the language the app shows.
+func UiCapabilitiesGlobalNote() string {
+	return Catalog.Say("ui_capabilities_global_note", nil)
+}
+
+// UiCapabilitiesGlobalNote says "Global settings below; this session's overrides take precedence."
+// in the language of msgs.
+func (msgs Messages) UiCapabilitiesGlobalNote() string {
+	return Catalog.Format(msgs.locale, "ui_capabilities_global_note", nil)
+}
+
+// UiCapabilitiesChatNote says "Chat mode disables all tools for this session. Global settings below."
+// in the language the app shows.
+func UiCapabilitiesChatNote() string {
+	return Catalog.Say("ui_capabilities_chat_note", nil)
+}
+
+// UiCapabilitiesChatNote says "Chat mode disables all tools for this session. Global settings below."
+// in the language of msgs.
+func (msgs Messages) UiCapabilitiesChatNote() string {
+	return Catalog.Format(msgs.locale, "ui_capabilities_chat_note", nil)
+}
+
+// UiPtcProbeCheck says "Checking Python 3…"
+// in the language the app shows.
+func UiPtcProbeCheck() string {
+	return Catalog.Say("ui_ptc_probe_check", nil)
+}
+
+// UiPtcProbeCheck says "Checking Python 3…"
+// in the language of msgs.
+func (msgs Messages) UiPtcProbeCheck() string {
+	return Catalog.Format(msgs.locale, "ui_ptc_probe_check", nil)
+}
+
+// UiPtcProbeInputChanged says "Input or attachments changed. Please send again."
+// in the language the app shows.
+func UiPtcProbeInputChanged() string {
+	return Catalog.Say("ui_ptc_probe_input_changed", nil)
+}
+
+// UiPtcProbeInputChanged says "Input or attachments changed. Please send again."
+// in the language of msgs.
+func (msgs Messages) UiPtcProbeInputChanged() string {
+	return Catalog.Format(msgs.locale, "ui_ptc_probe_input_changed", nil)
+}
+
+// UiRailMoreSessions says "More sessions"
+// in the language the app shows.
+func UiRailMoreSessions() string {
+	return Catalog.Say("ui_rail_more_sessions", nil)
+}
+
+// UiRailMoreSessions says "More sessions"
+// in the language of msgs.
+func (msgs Messages) UiRailMoreSessions() string {
+	return Catalog.Format(msgs.locale, "ui_rail_more_sessions", nil)
+}
+
+// UiRailLessSessions says "Fewer sessions"
+// in the language the app shows.
+func UiRailLessSessions() string {
+	return Catalog.Say("ui_rail_less_sessions", nil)
+}
+
+// UiRailLessSessions says "Fewer sessions"
+// in the language of msgs.
+func (msgs Messages) UiRailLessSessions() string {
+	return Catalog.Format(msgs.locale, "ui_rail_less_sessions", nil)
 }

@@ -45,12 +45,13 @@ const (
 	composerSideInset             = 20
 )
 
-// Keep the empty-home layout roomy only when the user expands the window.
-func (a *desktop) homeComposerSize() ui.Size {
+// The home composer shares the conversation width; only its height changes
+// when the user expands the window.
+func (a *desktop) homeComposerHeight() float32 {
 	if a.windowExpanded.Get() {
-		return ui.Size{Width: 900, Height: 140}
+		return 140
 	}
-	return ui.Size{Width: 800, Height: 80}
+	return 80
 }
 
 // composer is the input area: menus, attachments, run status, the editor and
@@ -117,7 +118,7 @@ func (a *desktop) composer(t *conversation) {
 				uikit.AdaptiveTextAreaChrome(input, uikit.AdaptiveTextAreaOptions{
 					Integrated: home.Get, InlineMinHeight: 58, InlineMaxHeight: 576,
 					IntegratedHeight: func() (float32, float32) {
-						height := a.homeComposerSize().Height
+						height := a.homeComposerHeight()
 						return height, max(height, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))
 					},
 					OnFileDrop: func(paths []string) { a.dropAttachments(t, paths) },
@@ -144,7 +145,10 @@ func (a *desktop) composer(t *conversation) {
 			a.mentionMenu(t, inputRow)
 			pendingAttachments(true)
 			ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
+
+			ui.Show(home.Get, func() { a.homeComposerModel(t) })
 			a.composerInfoBar(t)
+			a.sessionToolDialog(t)
 		})
 		if a.core != nil && t.Workspace != "" {
 			ui.Show(home.Get, func() {
@@ -172,6 +176,16 @@ func (a *desktop) cancelConversation(t *conversation) {
 	defer a.publishComposerPickers(t)
 	defer t.publishActivity()
 
+	if t.ptcProbe != nil {
+		t.ptcProbe = nil
+		t.publishFooter()
+		if !t.Busy {
+			st.CmdOpen.Set(false)
+			t.closeMentionSearch()
+			st.SessionsOpen.Set(false)
+			return
+		}
+	}
 	if st.CmdOpen.Peek() || st.Mention.Open.Peek() || st.SessionsOpen.Peek() {
 		st.CmdOpen.Set(false)
 		t.closeMentionSearch()
@@ -239,6 +253,10 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 		defer a.publishComposerPickers(t)
 		selectionStart, selectionEnd := input.TextSelection()
 		composing := input.Composing()
+		if k.Key == ui.KeyEscape && !composing && t.ptcProbe != nil {
+			a.cancelConversation(t)
+			return true
+		}
 		// Even an empty native text editor consumes word-navigation arrows.
 		// Use the live editor text, not the possibly stale bound draft, and
 		// handle the tab shortcut before the editor takes it.
@@ -1025,33 +1043,67 @@ func (a *desktop) composerInfoBar(t *conversation) {
 	a.sessionsMenu(t, footer)
 }
 
+// These bindings are shared by the home configuration row and inline footer.
+// A context estimate or Git refresh should not dismiss an unrelated menu.
+func (a *desktop) composerModeControl(t *conversation, compact func() bool) {
+	footer := t.footerValue()
+	ui.DynamicOn(func() toolModeSelectorState {
+		footer.Get()
+		t.activityValue().Get()
+		return toolModeSelectorState{backend.NormalizeToolMode(t.ToolMode), a.toolModeLocked(t), len(t.ToolOverrides)}
+	}, func(toolModeSelectorState) { a.toolModeSelector(t, compact) })
+}
+
+func (a *desktop) composerReasoningControl(t *conversation) {
+	footer := t.footerValue()
+	type reasoningState struct {
+		level string
+		busy  bool
+	}
+	ui.DynamicOn(func() reasoningState {
+		footer.Get()
+		level := t.Reasoning
+		if level == "" {
+			level = "auto"
+		}
+		return reasoningState{level, t.Busy}
+	}, func(reasoningState) { a.reasoningSelector(t) })
+}
+
+func (a *desktop) homeComposerModel(t *conversation) {
+	row := ui.Row().Key("home-composer-model").Style(style.Width(style.Fill), style.MinWidth(0),
+		style.NoShrink(true), style.Gap(gapField), style.Align(style.Center), style.Justify(style.End))
+	size := row.Size()
+	row.Children(func() {
+		model := ui.Row().Style(style.MinWidth(0), style.Shrink(1), style.Align(style.Center))
+		reasoning := ui.Row().Style(style.NoShrink(true), style.Align(style.Center))
+		right := reasoning.Size()
+		model.Children(func() {
+			a.modelSelector(t, true).Style(style.NoShrink(false), style.Shrink(1), style.MaxWidth(func() float32 {
+				return max(0, size.Get().Width-right.Get().Width-gapField)
+			}))
+		})
+		reasoning.Children(func() { a.composerReasoningControl(t) })
+	})
+}
+
 func (a *desktop) composerInfoBarActions(t *conversation, available func() float32) {
 	group := style.Of(style.NoShrink(true), style.Gap(composerBarGap), style.Align(style.Center))
 	prefix, model, suffix := ui.Row().Style(group), ui.Row().Style(group), ui.Row().Style(group)
+	inline := func() bool { return !t.homeComposer() }
 	prefix.Children(func() {
 		addButton("composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
 		iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
 			a.toggleSessionsMenu(t)
 		}).KeepFocus().Style(style.TextColor(a.currentPalette().muted))
-		ui.Show(t.homeComposer, a.welcomeCapabilities)
+		ui.Show(inline, func() {
+			a.composerModeControl(t, func() bool { return available() < 850 })
+		})
+		ui.Show(t.homeComposer, func() { a.welcomeCapabilities(t) })
 	})
 	suffix.Children(func() {
-		// Context estimates and Git refreshes publish footer revisions, but
-		// neither changes these controls. Rebuild only the selector whose
-		// inputs changed, so an unrelated refresh cannot dismiss its popup.
+		ui.Show(inline, func() { a.composerReasoningControl(t) })
 		footer := t.footerValue()
-		type reasoningState struct {
-			level string
-			busy  bool
-		}
-		ui.DynamicOn(func() reasoningState {
-			footer.Get()
-			level := t.Reasoning
-			if level == "" {
-				level = "auto"
-			}
-			return reasoningState{level, t.Busy}
-		}, func(reasoningState) { a.reasoningSelector(t) })
 		type workspaceState struct {
 			path  string
 			roots []string
@@ -1072,11 +1124,13 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 	})
 	left, right := prefix.Size(), suffix.Size()
 	model.Children(func() {
-		// Measure only fixed siblings, never the model itself. In a split,
-		// reserve a usable model trigger and let the lane scroll the rest.
-		a.modelSelector(t).Style(style.MaxWidth(func() float32 {
-			return max(96, available()-left.Get().Width-right.Get().Width-2*composerBarGap)
-		}))
+		ui.Show(inline, func() {
+			// Measure only fixed siblings, never the model itself. In a split,
+			// reserve a usable model trigger and let the lane scroll the rest.
+			a.modelSelector(t).Style(style.MaxWidth(func() float32 {
+				return max(96, available()-left.Get().Width-right.Get().Width-2*composerBarGap)
+			}))
+		})
 	})
 }
 
@@ -1120,7 +1174,7 @@ func (a *desktop) composerInfoBarBadges(t *conversation, width func() float32) {
 	ui.Dynamic(func() { git.Get(); a.gitButton(t, width) })
 }
 
-func (a *desktop) modelSelector(t *conversation) ui.Element {
+func (a *desktop) modelSelector(t *conversation, showChevron ...bool) ui.Element {
 	type selection struct{ main, child string }
 	selectionNow := func() selection {
 		m := selection{main: a.modelLabelWithSource(t.Model, t.ModelRef)}
@@ -1153,6 +1207,9 @@ func (a *desktop) modelSelector(t *conversation) ui.Element {
 			ui.Show(func() bool { return current.Get().child != "" }, func() {
 				ui.Text("↳").Style(style.FontSize(fsSmall), style.TextColor(style.Palette.Accent), style.NoShrink(true))
 			})
+			if len(showChevron) > 0 && showChevron[0] {
+				iconGlyph("chevron", 11).Style(style.Rotate(90), style.TextColor(ink), style.NoShrink(true))
+			}
 		})
 		uikit.Tooltip(b, func() string {
 			m := current.Get()

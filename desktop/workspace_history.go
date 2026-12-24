@@ -99,6 +99,7 @@ func (a *desktop) forgetWorkspaceVisit(root string) {
 // looked like it had done nothing.
 func (a *desktop) hideWorkspaceVisit(root string) {
 	if key := workspaceKey(root); key != "" {
+		delete(a.railSessionLists, key)
 		if a.hiddenWorkspaces == nil {
 			a.hiddenWorkspaces = map[string]bool{}
 		}

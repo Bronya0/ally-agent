@@ -368,7 +368,7 @@ func (a *desktop) detachWorkspaceTab(index int) string {
 		return ""
 	}
 	t := a.tabs[index]
-	if t.Busy || (t.UI != nil && t.UI.CompactBusy) {
+	if t.Busy || t.forkingHistory || (t.UI != nil && t.UI.CompactBusy) {
 		return ""
 	}
 	stillOpen := false

@@ -355,8 +355,6 @@ func TestDeletedWorkspaceStaysOutWhileItsTabIsOpen(t *testing.T) {
 	}
 }
 
-// A workspace with more sessions than its window holds lists them all: the window
-// scrolls inside instead of hiding the rest behind a row of its own.
 // Opening a session shows the group it belongs to, even when that workspace was
 // folded shut the last time the tree was used.
 func TestRailOpensTheGroupOfTheOpenSession(t *testing.T) {
@@ -427,5 +425,81 @@ func TestWorkspaceHistoryListsSavedSessionWithEquivalentPathSpelling(t *testing.
 	sessions := a.workspaceSessionEntries(project)
 	if len(sessions) != 1 || sessions[0].ID != "project-chat" {
 		t.Fatalf("saved sessions for restored workspace = %#v", sessions)
+	}
+}
+
+// Wheel events over ordinary four-row histories must move the outer rail. An
+// explicit overflow toggle grants just that workspace its own scroll viewport.
+func TestRailSessionsScrollOnlyAfterMore(t *testing.T) {
+	base := t.TempDir()
+	first, second, third := filepath.Join(base, "first"), filepath.Join(base, "second"), filepath.Join(base, "third")
+	a := &desktop{prefs: defaultPrefs(), page: "chat"}
+	a.prefs.RailWorkspaceOpen = true
+	a.prefs.RecentWorkspaces = []string{first, second, third}
+	a.prefs.RailGroupOpen = map[string]bool{workspaceKey(first): true, workspaceKey(second): true, workspaceKey(third): true}
+	for i, root := range []string{first, second, third} {
+		count := 8
+		if i == 2 {
+			count = 4
+		}
+		for n := 1; n <= count; n++ {
+			id := fmt.Sprintf("%s-%d", workspaceLabel(root), n)
+			a.sessions = append(a.sessions, backend.SessionIndexEntry{ID: id, Title: id, Workspace: root, UpdatedAt: int64(count - n)})
+		}
+	}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(a.theme())
+		c.DisableAnimations()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.railWorkspaces() })
+	}, 250, 330)
+	t.Cleanup(tt.Close)
+	find := func(label string) ui.Rect {
+		t.Helper()
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %q: %v", label, tt.Texts())
+		}
+		return rect
+	}
+	tt.Frame()
+	find("first-4")
+	if tt.HasExactText("first-5") || len(a.railSessionLists) != 0 {
+		t.Fatal("initial workspace is internally scrolling or exposes more than four sessions")
+	}
+	tt.Scroll(find("first-2").Center(), 0, 55)
+	tt.Frame()
+	if a.railTreeScroll.Y() <= 0 {
+		t.Fatal("a wheel gesture over a recent session did not move the outer sidebar")
+	}
+	a.railTreeScroll.ScrollTo(0, 0)
+	tt.Frame()
+	if err := tt.Click(locales.Text("更多会话")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	state := a.railSessionLists[workspaceKey(first)]
+	if state == nil || len(a.railSessionLists) != 1 || state.Y() <= 0 {
+		t.Fatal("More did not reveal older history in one workspace")
+	}
+	oldInner, oldOuter := state.Y(), a.railTreeScroll.Y()
+	tt.Scroll(find("first-6").Center(), 0, -30)
+	tt.Frame()
+	if state.Y() >= oldInner || a.railTreeScroll.Y() != oldOuter {
+		t.Fatalf("explicitly expanded workspace failed to scroll independently: inner %.0f -> %.0f outer %.0f -> %.0f", oldInner, state.Y(), oldOuter, a.railTreeScroll.Y())
+	}
+	if err := tt.Click(locales.Text("收起更多会话")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	find("first-4")
+	if tt.HasExactText("first-5") || len(a.railSessionLists) != 0 {
+		t.Fatal("folding More did not restore the four non-scrollable rows")
+	}
+	tt.Scroll(find("first-2").Center(), 0, 55)
+	tt.Frame()
+	if a.railTreeScroll.Y() <= oldOuter {
+		t.Fatal("collapsed history still swallowed scroll events")
 	}
 }

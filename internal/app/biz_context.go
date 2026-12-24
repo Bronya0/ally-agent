@@ -154,6 +154,7 @@ type ContextBreakdown struct {
 	TrailingTokens int `json:"trailingTokens,omitempty"`
 
 	hasRequestContext bool
+	toolMode          string
 }
 
 // WorkspaceTokenUsage is the cumulative input/output token usage for a workspace.
@@ -168,8 +169,8 @@ type WorkspaceTokenUsage struct {
 // session index: temp sessions have neither before their first run, and
 // the footer polls breakdowns right at tab-switch time — before any request
 // has been made. An empty hint keeps the session-based resolution.
-func (a *App) GetContextBreakdown(sessionID, workspaceHint string) ContextBreakdown {
-	return a.getContextBreakdown(sessionID, workspaceHint)
+func (a *App) GetContextBreakdown(sessionID, workspaceHint string, modes ...string) ContextBreakdown {
+	return a.getContextBreakdown(sessionID, workspaceHint, modes...)
 }
 
 // GetWorkspaceTokenUsage returns cumulative usage for the current app run.
@@ -495,8 +496,17 @@ func (a *App) peekSessionWorkspaceMap(sessionID string, cfg ConfigState) string 
 }
 
 // Both the system rules and automatic user-role context count as preload.
-func (a *App) sessionPrefixBreakdown(sessionID string, cfg ConfigState, allSkills []SkillDefinition) (int, []ContextBreakdownPart, int) {
+func (a *App) sessionPrefixBreakdown(sessionID string, cfg ConfigState, allSkills []SkillDefinition, modes ...string) (int, []ContextBreakdownPart, int) {
 	cfg = a.contextSettingsForSession(sessionID, cfg, false)
+	if len(modes) > 0 && NormalizeToolMode(modes[0]) == ChatMode {
+		if cached, ok := a.frozenChatPrefixStats(sessionID); ok {
+			return cached.system, append([]ContextBreakdownPart(nil), cached.parts...), cached.systemBytes
+		}
+		if allSkills == nil {
+			allSkills = a.listCachedSkillsForConfig(cfg)
+		}
+		return measureSessionPrefix(sessionContextForMode(a.sessionContextForPreview(sessionID, cfg, allSkills), ChatMode), a.peekSessionWorkspaceMap(sessionID, cfg))
+	}
 	if cached, ok := a.frozenPrefixTokenStats(sessionID); ok {
 		return cached.system, append([]ContextBreakdownPart(nil), cached.parts...), cached.systemBytes
 	}
@@ -547,6 +557,7 @@ type sessionRequestPrefix struct {
 	mcpCatalog        *mcpCatalogSnapshot
 	tools             []openai.Tool
 	stats             *frozenPrefixStats
+	chatStats         *frozenPrefixStats // filtered background; independent of tool schemas
 }
 
 // The caller holds App.mu. Preview paths only look up existing snapshots.
@@ -598,15 +609,50 @@ func (a *App) frozenPrefixTokenStats(sessionID string) (frozenPrefixStats, bool)
 	return next, true
 }
 
+// Chat never freezes an empty toolset. Its filtered background can still be
+// measured once for an actual prefix without building native tool schemas.
+func (a *App) frozenChatPrefixStats(sessionID string) (frozenPrefixStats, bool) {
+	a.mu.Lock()
+	prefix := a.sessionRequestPrefixes[sessionID]
+	if prefix == nil || prefix.context == nil || !prefix.workspaceMapReady {
+		a.mu.Unlock()
+		return frozenPrefixStats{}, false
+	}
+	if prefix.chatStats != nil {
+		cached := *prefix.chatStats
+		a.mu.Unlock()
+		return cached, true
+	}
+	preload, workspaceMap := prefix.context, prefix.workspaceMap
+	a.mu.Unlock()
+	var next frozenPrefixStats
+	next.system, next.parts, next.systemBytes = measureSessionPrefix(sessionContextForMode(preload, ChatMode), workspaceMap)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.sessionRequestPrefixes[sessionID] != prefix {
+		return frozenPrefixStats{}, false
+	}
+	prefix.chatStats = &next
+	return next, true
+}
+
 // getContextBreakdown computes token estimates from the real session state.
 // If liveBreakdown is available, it returns a merged view (live messages + current system/tools).
 // workspaceHint (optional, from the UI) overrides the session-based workspace
 // resolution; see GetContextBreakdown.
-func (a *App) getContextBreakdown(sessionID string, workspaceHint string) ContextBreakdown {
+func (a *App) getContextBreakdown(sessionID string, workspaceHint string, modes ...string) ContextBreakdown {
 	result := ContextBreakdown{}
 	var cfg ConfigState
 	var systemBytes int
-	if cached, ok := a.frozenPrefixTokenStats(sessionID); ok {
+	mode := StandardMode
+	explicitMode := len(modes) > 0
+	if explicitMode {
+		mode = NormalizeToolMode(modes[0])
+	}
+	if mode == ChatMode {
+		cfg = a.contextSettingsForSession(sessionID, a.sessionContextConfig(sessionID, workspaceHint), false)
+		result.SystemPrompt, result.SystemPromptParts, systemBytes = a.sessionPrefixBreakdown(sessionID, cfg, nil, ChatMode)
+	} else if cached, ok := a.frozenPrefixTokenStats(sessionID); ok {
 		// Frozen requests do not need config/index/skill resolution on footer reads.
 		result.SystemPrompt = cached.system
 		result.SystemPromptParts = append([]ContextBreakdownPart(nil), cached.parts...)
@@ -629,7 +675,13 @@ func (a *App) getContextBreakdown(sessionID string, workspaceHint string) Contex
 	if !hasLive {
 		live = a.savedHistoryBreakdown(sessionID)
 	}
-	catalog := a.sessionMcpCatalog(context.Background(), sessionID, catalogCfg, false)
+	catalog := mcpCatalogSnapshot{}
+	if !explicitMode || mode != ChatMode {
+		catalog = a.sessionMcpCatalog(context.Background(), sessionID, catalogCfg, false)
+		if mode == PTCMode {
+			catalog = measureMcpCatalog(ptcMcpCatalog(catalog.content))
+		}
+	}
 	result.MCPCatalog = catalog.tokens
 	catalogBytes := 0
 	framingBytes := len(promptBlockGap)
@@ -654,6 +706,40 @@ func (a *App) getContextBreakdown(sessionID string, workspaceHint string) Contex
 				result.WorkspaceHandoff = estimateTokensFromText(handoff)
 			}
 		}
+	}
+	// PTC moves SDK declarations from function schemas into the system
+	// projection. Use its measured live prefix, not the frozen native base.
+	if live.hasRequestContext && (!explicitMode || NormalizeToolMode(live.toolMode) == mode) {
+		result.SystemPrompt = live.SystemPrompt
+		result.SystemPromptParts = append([]ContextBreakdownPart(nil), live.SystemPromptParts...)
+		result.ToolSchemas = live.ToolSchemas
+		result.ToolSchemaParts = append([]ContextBreakdownPart(nil), live.ToolSchemaParts...)
+		result.MCPCatalog = live.MCPCatalog
+	}
+	// Before the next request, show the selected mode, not the last run's
+	// schemas or measured prefix. History remains intact across switches.
+	if explicitMode && (!live.hasRequestContext || NormalizeToolMode(live.toolMode) != mode) {
+		if mode != StandardMode {
+			if cfg.Workspace == "" {
+				cfg = a.contextSettingsForSession(sessionID, a.sessionContextConfig(sessionID, workspaceHint), false)
+			}
+			var base []openai.ChatCompletionMessage
+			if cfg.ContextEnabled(BuiltinSystemContext) {
+				base = []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: mainSystemPrompt}}
+			}
+			var all []openai.Tool
+			if mode != ChatMode {
+				all = a.sessionToolsetForBreakdown(sessionID, cfg)
+			}
+			tools, ctx := toolModePresentation(context.Background(), all, mode)
+			projected := withToolModeSystemPrompt(base, ctx, tools, mode)
+			before, _ := splitLeadingSystemMessage(base)
+			after, _ := splitLeadingSystemMessage(projected)
+			applyModeSystemDelta(&result, mode, estimateTokensFromText(after)-estimateTokensFromText(before))
+			schemas := estimateToolSchemas(tools)
+			result.ToolSchemas, result.ToolSchemaParts = schemas.total, schemas.parts
+		}
+		live.MeasuredTokens, live.MeasuredMessages, live.TrailingTokens = 0, 0, 0
 	}
 	result.UserMessages = live.UserMessages
 	result.AssistantMsgs = live.AssistantMsgs
@@ -1180,7 +1266,7 @@ func clonePlan(list []PlanStep) []PlanStep {
 
 // buildMessages assembles the request with the session's frozen base prefix.
 func (a *App) buildMessages(req ChatRequest, cfg ConfigState, allSkills []SkillDefinition) []openai.ChatCompletionMessage {
-	return a.buildMessagesWithPrefix(req, cfg, a.buildSessionPrefixMessages(req.SessionID, cfg, allSkills))
+	return a.buildMessagesWithPrefix(req, cfg, a.buildSessionPrefixMessages(req.SessionID, cfg, allSkills, req.ToolMode))
 }
 
 func (a *App) buildMessagesWithPrefix(req ChatRequest, cfg ConfigState, prefix []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
@@ -1327,8 +1413,11 @@ func isIncompleteReplyMarker(m openai.ChatCompletionMessage) bool {
 	return m.Role == openai.ChatMessageRoleUser && m.Content == incompleteReplyNotice
 }
 
-func (a *App) buildSessionPrefixMessages(sessionID string, cfg ConfigState, allSkills []SkillDefinition) []openai.ChatCompletionMessage {
+func (a *App) buildSessionPrefixMessages(sessionID string, cfg ConfigState, allSkills []SkillDefinition, modes ...string) []openai.ChatCompletionMessage {
 	preload := a.sessionContextForRequest(sessionID, cfg, allSkills)
+	if len(modes) > 0 {
+		preload = sessionContextForMode(preload, NormalizeToolMode(modes[0]))
+	}
 	return sessionPrefixMessages(preload, a.sessionWorkspaceMap(sessionID, cfg))
 }
 

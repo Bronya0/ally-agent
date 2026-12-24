@@ -205,7 +205,7 @@ type contextMessage struct {
 // ExportSessionContext renders the assembled model context, not the display
 // transcript. It shares message assembly and role projection with requests,
 // before provider-specific formatting and run-only notices.
-func (a *App) ExportSessionContext(sessionID string, cfg ConfigState) (string, error) {
+func (a *App) ExportSessionContext(sessionID string, cfg ConfigState, modes ...string) (string, error) {
 	if err := a.ensureInitialized(); err != nil {
 		return "", err
 	}
@@ -214,10 +214,27 @@ func (a *App) ExportSessionContext(sessionID string, cfg ConfigState) (string, e
 	cfg = a.effectiveConfig(cfg)
 	cfg.APIKey, cfg.APIKeys = "", nil
 	cfg = a.contextSettingsForSession(sessionID, cfg, false)
-	preload := a.sessionContextForPreview(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
+	ctx := context.Background()
+	mode := StandardMode
+	if len(modes) > 0 {
+		mode = NormalizeToolMode(modes[0])
+	}
+	preload := sessionContextForMode(a.sessionContextForPreview(sessionID, cfg, a.listCachedSkillsForConfig(cfg)), mode)
 	prefix := sessionPrefixMessages(preload, a.peekSessionWorkspaceMap(sessionID, cfg))
-	catalog := a.sessionMcpCatalog(context.Background(), sessionID, cfg, false)
-	prefix = withSessionContextBlock(prefix, catalog.content)
+	var direct []openai.Tool
+	if mode != ChatMode {
+		direct = a.sessionToolsetForBreakdown(sessionID, cfg)
+	}
+	direct, ctx = toolModePresentation(ctx, direct, mode)
+	prefix = withToolModeSystemPrompt(prefix, ctx, direct, mode)
+	content := ""
+	if mode != ChatMode {
+		content = a.sessionMcpCatalog(ctx, sessionID, cfg, false).content
+		if mode == PTCMode {
+			content = ptcMcpCatalog(content)
+		}
+	}
+	prefix = withSessionContextBlock(prefix, content)
 	messages := wireRequestMessages(a.buildMessagesWithPrefix(ChatRequest{SessionID: sessionID}, cfg, prefix))
 	out := make([]contextMessage, 0, len(messages))
 	for _, m := range messages {

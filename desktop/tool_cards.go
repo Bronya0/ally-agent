@@ -32,6 +32,7 @@ const (
 )
 
 var toolTable = map[string]toolDescriptor{
+	"run_code":           {"PTC", true, true},
 	"read":               {"Read", false, false},
 	"remote_read":        {"Read", false, false},
 	"edit":               {"Edit", false, false},
@@ -275,7 +276,7 @@ func isFoldableReadTool(m map[string]any) bool {
 	return false
 }
 
-// toolGroupEntry is one tree item in a consecutive read/search/list/command
+// toolGroupEntry is one tree item in a consecutive read/search/list/command/PTC
 // run. Each call has one purpose row; batch files and command output are
 // disclosed only when the user opens that call.
 // The panel is sized by the rows it draws, capped at groupScrollMaxHeight: a
@@ -296,8 +297,12 @@ type toolGroupEntry struct {
 	state   string
 }
 
+func isFoldablePTC(m map[string]any) bool {
+	return readGrepGroupName(m) == "run_code" && !isMCPDisplayTool(m)
+}
+
 func isFoldableToolGroupItem(m map[string]any) bool {
-	return isToolRecord(m) && (isFoldableReadTool(m) || isFoldableCommand(m))
+	return isToolRecord(m) && (isFoldableReadTool(m) || isFoldableCommand(m) || isFoldablePTC(m))
 }
 
 func readGrepGroupName(m map[string]any) string {
@@ -385,7 +390,7 @@ func toolGroupResultSummary(name string, result map[string]any) string {
 }
 
 // toolActivityGroupCard draws one card for a consecutive run of read, grep,
-// list and command calls. The head message decides the wording; entries load
+// list, command and PTC calls. The head message decides the wording; entries load
 // their output only when opened. a11yLabel prefixes the hidden control label
 // so the header stays findable by tests and assistive tooling.
 func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
@@ -397,6 +402,8 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	groupType := "readgroup"
 	if headIsCommand {
 		groupType, baseLabel = "commandgroup", locales.Text("命令分组 ")
+	} else if isFoldablePTC(t.Messages[index]) {
+		groupType, baseLabel = "ptcgroup", locales.Text("工具分组 ")
 	}
 	key := fmt.Sprintf("%s-%s-%d", t.ID, groupType, index)
 	st := t.uiState()
@@ -512,6 +519,8 @@ func (a *desktop) toolGroupEntries(t *conversation, members []int) []toolGroupEn
 		}
 		entry := toolGroupEntry{index: i, number: pos + 1, message: m, name: name, title: title, purpose: toolPurpose(m, args), args: args, state: state}
 		switch name {
+		case "run_code":
+			entry.verb = "PTC"
 		case "grep":
 			entry.verb = "Grep"
 		case "list":
@@ -1483,6 +1492,8 @@ func toolArgSummary(name string, args map[string]any) string {
 		return ""
 	}
 	switch name {
+	case "run_code":
+		return pick("description")
 	case "command", "remote_run_command":
 		return pick("command", "cmd")
 	case "edit", "create", "read", "remote_read", "remote_edit", "remote_create_file":
@@ -1846,6 +1857,33 @@ func (a *desktop) toolBody(t *conversation, index int, name string, args, result
 		return
 	}
 	switch name {
+	case "run_code":
+		if source := str(args, "code"); source != "" {
+			toolCodeWindow(t.roundKey("ptc-source", index), source, true, "", a.secondaryInk())
+		}
+		if output := str(result, "output"); output != "" {
+			toolCodeWindow(t.roundKey("ptc-output", index), output, true, "", a.secondaryInk())
+		}
+		if interpreter := str(result, "interpreter"); interpreter != "" && (interpreter != "succeeded" || str(result, "outcome") != "succeeded") {
+			fieldNote("Python · "+interpreter, a.secondaryInk())
+		}
+		if failure := str(result, "error"); failure != "" {
+			fieldNote(failure, a.secondaryInk())
+		}
+		for _, v := range list(result, "calls") {
+			if row, ok := v.(map[string]any); ok {
+				text := str(row, "name") + " · " + str(row, "outcome") + fmt.Sprintf(" · %d ms", int(num(row, "durationMs")))
+				if failure := str(row, "error"); failure != "" {
+					text += ": " + failure
+				}
+				fieldNote(text, a.secondaryInk())
+				if observed := str(row, "args"); observed != "" && observed != "{}" {
+					// Actual resolved arguments are redacted/bounded by the backend;
+					// show them only inside the existing expanded PTC card.
+					fieldNote(observed, a.secondaryInk())
+				}
+			}
+		}
 	case "command", "remote_run_command":
 		// The transcript is the whole log: joining and stripping it again on every
 		// frame copied the entire output, the biggest text a card holds.

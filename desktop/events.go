@@ -560,6 +560,12 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		// keeping it would hold one extra copy of the whole answer per tab.
 		t.finishChatBody()
 		ui.Stream = nil
+		// Preserve terminal completion separately from display-only round
+		// timing. On cancellation the partial reply remains in the transcript,
+		// and on failure a separate error row follows it.
+		if idx := lastContentIndex(t.Messages); idx >= 0 && str(t.Messages[idx], "role") == "assistant" && t.Messages[idx]["error"] == nil {
+			t.Messages[idx]["runOutcome"] = t.trayOutcome
+		}
 		if name == "run:done" {
 			t.Status = locales.Text("任务完成")
 		} else {
@@ -1117,17 +1123,18 @@ func (a *desktop) loadSessionFooter(t *conversation, draftOnly bool) {
 	}
 	ui.FooterBusy, ui.FooterDirty = true, false
 	sid, workspace := t.ID, t.Workspace
+	mode, revision := t.ToolMode, t.toolModeRevision
 	backend.GoSafe("session footer refresh", func() {
 		var breakdown backend.ContextBreakdown
 		valid := true
 		if draftOnly {
-			breakdown, valid = a.core.DraftContextBreakdown(sid, workspace)
+			breakdown, valid = a.core.DraftContextBreakdown(sid, workspace, mode)
 		} else {
-			breakdown = a.core.GetContextBreakdown(sid, workspace)
+			breakdown = a.core.GetContextBreakdown(sid, workspace, mode)
 		}
 		usage := a.core.GetWorkspaceTokenUsage(workspace)
 		a.win.Update(func() {
-			a.completeSessionFooter(t, sid, workspace, draftOnly, valid, breakdown, usage)
+			a.completeSessionFooter(t, sid, workspace, draftOnly, valid && t.toolModeRevision == revision, breakdown, usage)
 		})
 	}, func() {
 		a.win.Update(func() { ui.FooterBusy = false })

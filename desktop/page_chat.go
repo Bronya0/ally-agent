@@ -19,7 +19,7 @@ import (
 
 // chatMessages is the conversation viewport: history, composer status panels,
 // and the floating jump-to-bottom controls.
-func (a *desktop) chatMessages(t *conversation, _ float32) {
+func (a *desktop) chatMessages(t *conversation, _ float32, paneWidths ...func() float32) {
 	st := t.uiState()
 	feed := t.chatTimeline()
 	home := ui.NewMemo(t.homeComposer)
@@ -29,18 +29,32 @@ func (a *desktop) chatMessages(t *conversation, _ float32) {
 		}
 		return 1
 	}
-	ui.Column().Key(t.ID+"-chat-viewport").Style(style.Grow(grow), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+	viewport := ui.Column().Key(t.ID+"-chat-viewport").Style(style.Grow(grow), style.MinHeight(0), style.Width(style.Fill))
+	// Standalone transcript fixtures also measure their real viewport.
+	var paneWidth func() float32
+	if len(paneWidths) > 0 {
+		paneWidth = paneWidths[0]
+	} else {
+		size := viewport.Size()
+		paneWidth = func() float32 { return size.Get().Width }
+	}
+	contentCap := func() float32 { return chatContentWidth(paneWidth()) }
+	// Controls outside the transcript share the composer's outer width,
+	// including the search bar and the combined Plan/Subagent card.
+	controlOuterCap := func() float32 { return chatComposerMaxWidth(paneWidth()) }
+	viewport.Children(func() {
 		ui.Show(st.Search.Open.Get, func() {
-			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatMaxWidth), style.AlignSelf(style.Center), style.NoShrink(true), style.Padding(0, 20, 8)).Children(func() { a.chatSearchBar(t) })
+			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(controlOuterCap), style.AlignSelf(style.Center), style.NoShrink(true),
+				style.Padding(0, composerSideInset, 8)).Children(func() { a.chatSearchBar(t) })
 		})
-		list := feed.Mount(func(row chatRow, _ ui.ListRow) { a.chatRowView(t, row) })
+		list := feed.Mount(func(row chatRow, _ ui.ListRow) { a.chatRowView(t, row, contentCap) })
 		list.Key(t.ID + "-messages").Label(locales.Text("聊天滚动区域"))
 		list.Style(style.Grow(grow), style.MinHeight(0), style.Width(style.Fill), style.Gap(10),
 			style.Dynamic(func() style.Attr {
 				if home.Get() {
 					return style.Of(style.Height(0), style.Padding(0), style.Overflow(style.Clip))
 				}
-				return style.Padding(18, 20, 14)
+				return style.Padding(18, composerSideInset, 14)
 			})).AccessHidden(home.Get)
 		if st.PendingPrompt {
 			if row := t.rowOfMessage(st.PendingPromptIdx); row >= 0 {
@@ -55,7 +69,8 @@ func (a *desktop) chatMessages(t *conversation, _ float32) {
 				iconAction("chat-jump-down", locales.Text("回到最新"), "arrowdown", 28, feed.FollowLatest)
 			})
 		})
-		ui.Column().Key(t.ID+"-plan-slot").Style(style.Width(style.Fill), style.MaxWidth(chatMaxWidth), style.AlignSelf(style.Center), style.NoShrink(true), style.Padding(0, 20)).Children(func() {
+		ui.Column().Key(t.ID+"-plan-slot").Style(style.Width(style.Fill), style.MaxWidth(controlOuterCap), style.AlignSelf(style.Center), style.NoShrink(true),
+			style.Padding(0, composerSideInset)).Children(func() {
 			a.activityPanel(t)
 		})
 	})
@@ -83,7 +98,7 @@ func (a *desktop) jumpToPreviousPrompt(t *conversation) {
 // chatRowView draws one row of the transcript list: the welcome card, or a
 // message with the statistics of the round it ends. The list spaces, scrolls
 // and recycles the rows, so a row is only capped and centred like the composer.
-func (a *desktop) chatRowView(t *conversation, row chatRow) {
+func (a *desktop) chatRowView(t *conversation, row chatRow, contentCap func() float32) {
 	st := t.uiState()
 	ui.OnCleanup(func() {
 		if row.epoch != t.historyEpoch || row.message == askRow || row.message == welcomeRow {
@@ -95,7 +110,7 @@ func (a *desktop) chatRowView(t *conversation, row chatRow) {
 			t.releaseCommandDetailsForRow(row.message)
 		}
 	})
-	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatContentMaxWidth), style.AlignSelf(style.Center)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(contentCap), style.MinWidth(0), style.AlignSelf(style.Center)).Children(func() {
 		if row.message == welcomeRow {
 			a.welcomeView(t)
 			return
@@ -158,6 +173,10 @@ func (a *desktop) messageBody(t *conversation, i int, m map[string]any, role str
 		a.assistantMessage(t, i, m)
 	case "notice":
 		tone := str(m, "tone")
+		if tone == "fork" && boolOf(m, "forkBoundary") {
+			a.forkBoundaryRow(t, i)
+			return
+		}
 		if tone == "subagent" {
 			content := str(m, "content")
 			uikit.ActivityHeader(t.transcriptKey("delegate-notice", i), "Subagent · "+content, false).Children(func() {
@@ -402,6 +421,10 @@ func (a *desktop) roundStatsIfAny(t *conversation, i int, show func() bool) {
 	}, func(f footer) {
 		if f.stat != nil {
 			a.roundStatsRow(t, f.index, f.stat, show)
+		} else if forkReplyEligible(t, i) {
+			uikit.HoverFooter(uikit.HoverFooterOptions{
+				Key: t.transcriptKey("fork-actions", i), Height: heightRow + 2, Gap: gapInline + 1, Fill: true, Show: show,
+			}, func() { a.forkReplyAction(t, i) })
 		}
 	})
 }
@@ -457,6 +480,9 @@ func (a *desktop) roundStatsRow(t *conversation, i int, stat *roundStat, show fu
 			services.WriteClipboard(messageDisplayContent(t.Messages[i]))
 			c.Toast(locales.Text("已复制最终总结"))
 		})
+		if forkReplyEligible(t, i) {
+			a.forkReplyAction(t, i)
+		}
 		iconMenu(t.roundKey("quick", i), locales.Text("快捷消息"), "list", 22, 180, func(m *ui.MenuParts) {
 			for _, item := range quickMessages {
 				item := item
@@ -465,9 +491,6 @@ func (a *desktop) roundStatsRow(t *conversation, i int, stat *roundStat, show fu
 				})
 			}
 		}, a.secondaryInk())
-		mutedIconAction(t.roundKey("document-conclusions", i), locales.Text("记录项目结论"), "book", 22, func() {
-			a.send(t, locales.Text(projectConclusionsPrompt))
-		})
 	})
 }
 
@@ -502,8 +525,9 @@ func (a *desktop) exportContext(t *conversation) {
 	// The export never carries credentials into a message, and the file is
 	// meant to be shareable, so leave them out of what the backend sees.
 	cfg.APIKey, cfg.APIKeys = "", nil
+	mode := t.ToolMode
 	a.job(func() error {
-		content, err := a.core.ExportSessionContext(t.ID, cfg)
+		content, err := a.core.ExportSessionContext(t.ID, cfg, mode)
 		if err != nil {
 			return err
 		}
@@ -678,19 +702,24 @@ func resetTranscriptTail(t *conversation, index int) {
 
 // ---- Welcome -------------------------------------------------------------
 
-func (a *desktop) homeChatTitle() {
+func (a *desktop) homeChatTitle(t *conversation) {
 	row := ui.Row().Key("home-chat-title").Style(style.Width(style.Fill), style.MinWidth(0),
 		style.Padding(0, composerSideInset, gapTight), style.Gap(gapField), style.Align(style.Center))
 	size := row.Size()
 	row.Children(func() {
 		ui.Show(func() bool { return !a.welcomeAvatarHidden.Get() }, func() { a.welcomeAvatar(72) })
-		ui.Text(locales.Text("Ally 今天有什么能帮你的？")).Style(style.MinWidth(0), style.FontWeight(600),
+		ui.Text(locales.Text("Ally 今天有什么能帮你的？")).Style(style.MinWidth(0), style.Grow(1), style.FontWeight(600),
 			style.FontSize(func() float32 {
 				if size.Get().Width < 520 {
 					return 20
 				}
 				return fsDisplay
 			}))
+		// The mode shares the welcome row's height instead of taking a
+		// separate line and shifting the centered greeting upward.
+		ui.Row().Key("home-composer-mode").Style(style.NoShrink(true), style.AlignSelf(style.End)).Children(func() {
+			a.composerModeControl(t, func() bool { return size.Get().Width < 680 })
+		})
 	})
 }
 
@@ -717,7 +746,7 @@ func (a *desktop) welcomeView(t *conversation) {
 			ui.Text(welcomeGreeting(time.Now().Hour())).Style(style.FontSize(fsDialogTitle), style.FontWeight(600), style.SingleLine(true))
 			a.viewRegion("welcome-summary", func() { a.welcomeWorkspace(t) })
 		})
-		a.welcomeCapabilities()
+		a.welcomeCapabilities(t)
 	})
 }
 
@@ -756,7 +785,7 @@ func (a *desktop) welcomeWorkspace(t *conversation) {
 	uikit.Tooltip(name, details+"\nBash: "+bash)
 }
 
-func (a *desktop) welcomeCapabilities() {
+func (a *desktop) welcomeCapabilities(t *conversation) {
 	open := ui.NewSignal(false)
 	anchor := mutedIconAction("welcome-capabilities", locales.Text("工具"), "toolbox", 26, func() {
 		open.Set(!open.Peek())
@@ -771,6 +800,14 @@ func (a *desktop) welcomeCapabilities() {
 			Width: 288, MaxHeight: 360, MaxHeightPercent: 60,
 		})
 		section := ui.NewSignal("")
+		footer := t.footerValue()
+		ui.Text(func() string {
+			footer.Get()
+			if backend.NormalizeToolMode(t.ToolMode) == backend.ChatMode {
+				return locales.Text("聊天模式已禁用当前会话的全部工具。以下为全局配置。")
+			}
+			return locales.Text("以下为全局配置；当前会话的独立配置优先。")
+		}).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Padding(gapInline, padCard))
 		a.viewRegion("welcome-summary", func() {
 			for _, item := range []struct {
 				id, title, count, action, page string

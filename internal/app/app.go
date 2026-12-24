@@ -165,7 +165,10 @@ type skillListCacheEntry struct {
 
 // App is the Wails-bound application module.
 type App struct {
+	ptcMu                  sync.Mutex
+	ptcWorkers             map[string]*ptcWorker
 	sessionContextSettings map[string]contextSettingsSnapshot
+	sessionToolOverrides   map[string]map[string]bool
 	runtime                runtimeLifecycle
 	stopping               bool // guarded by mu; rejects work during graceful shutdown
 
@@ -723,6 +726,8 @@ type AttachmentInput struct {
 }
 
 type ChatRequest struct {
+	ToolMode      string                  `json:"toolMode,omitempty"`
+	ToolOverrides map[string]bool         `json:"toolOverrides,omitempty"`
 	SessionID     string                  `json:"sessionId"`
 	Message       string                  `json:"message"`
 	Messages      []ChatMessageInput      `json:"messages"`
@@ -1617,6 +1622,12 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 	if a.updateBlocksRuns() {
 		return "", errors.New("an update is being installed; restart before starting another task")
 	}
+	req.ToolMode = NormalizeToolMode(req.ToolMode)
+	if req.ToolMode == PTCMode {
+		if _, err := findPTCPython(context.Background()); err != nil {
+			return "", err
+		}
+	}
 	cfg.APIFormat = normalizeAPIFormat(cfg.APIFormat)
 	if strings.TrimSpace(cfg.Model) == "" {
 		return "", errors.New("model is required")
@@ -1676,6 +1687,13 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 		cancel()
 		return "", errRunLimit
 	}
+	overridesChanged := false
+	if req.ToolOverrides != nil {
+		overridesChanged = a.setSessionToolOverridesLocked(req.SessionID, req.ToolOverrides)
+	}
+	if live, ok := a.liveBreakdown[req.SessionID]; ok && live.hasRequestContext && NormalizeToolMode(live.toolMode) != req.ToolMode {
+		a.invalidateToolModeMeasurementLocked(req.SessionID)
+	}
 	// Count pending disk admissions against the same limit. The API owns
 	// the session reservation until publication. No filesystem IO under mu.
 	a.runs[runID] = cancel
@@ -1727,6 +1745,9 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 		a.stripSessionReasoning(req.SessionID)
 	}
 
+	if req.ToolMode != PTCMode || overridesChanged || modelChanged {
+		a.dropPTC(req.SessionID)
+	}
 	go a.runChat(ctx, runID, req, cfg)
 	return runID, nil
 }
@@ -1837,6 +1858,12 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 		messages = append(messages, completedTurnNotice(finishedAt, durationMS, f.steps, usage))
 	}
 	// History: the final version on success, the checkpoint save otherwise.
+	// The saved history build excludes the request prefix. Retain the actual
+	// mode projection so the idle footer and the next admission can tell which
+	// prefix the last provider measurement describes.
+	a.mu.Lock()
+	lastRequest := a.liveBreakdown[f.sessionID]
+	a.mu.Unlock()
 	var historyErr, indexErr error
 	if outcome.kind == "done" || len(sanitizeHistoryMessages(messages)) > 0 {
 		historyErr = a.saveHistory(f.sessionID, messages)
@@ -1848,6 +1875,18 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 		func() { indexErr = a.syncRunSessionIndex(f.sessionID, f.syncIndex) },
 		func() { a.invalidateGitStatus(f.workspace) },
 	)
+	if lastRequest.hasRequestContext {
+		a.mu.Lock()
+		if live, ok := a.liveBreakdown[f.sessionID]; ok {
+			live.SystemPrompt, live.SystemPromptParts = lastRequest.SystemPrompt, lastRequest.SystemPromptParts
+			live.ToolSchemas, live.ToolSchemaParts = lastRequest.ToolSchemas, lastRequest.ToolSchemaParts
+			live.MCPCatalog, live.WorkspaceHandoff = lastRequest.MCPCatalog, lastRequest.WorkspaceHandoff
+			live.toolMode, live.hasRequestContext = lastRequest.toolMode, true
+			finalizeContextBreakdownTotal(&live)
+			a.liveBreakdown[f.sessionID] = live
+		}
+		a.mu.Unlock()
+	}
 	if err := errors.Join(historyErr, indexErr); err != nil {
 		message := "save session checkpoint: " + err.Error()
 		if outcome.message != "" {
@@ -2105,6 +2144,7 @@ func (a *App) releaseSessionIfIdle(sessionID string, deleteHistory bool, observe
 	delete(a.liveBreakdown, sessionID)
 	delete(a.sessionRequestPrefixes, sessionID)
 	delete(a.sessionContextSettings, sessionID)
+	delete(a.sessionToolOverrides, sessionID)
 	delete(a.sessionWorkspaces, sessionID)
 	delete(a.sessionExtraRoots, sessionID)
 	delete(a.sessionModelConfigs, sessionID)
@@ -2117,6 +2157,7 @@ func (a *App) releaseSessionIfIdle(sessionID string, deleteHistory bool, observe
 	// Provider reasoning artifacts (thinking signatures, encrypted reasoning)
 	// belong to turns that no longer exist once the session is released.
 	a.reasoningStash.clearSession(sessionID)
+	a.dropPTC(sessionID)
 
 	a.subRunsMu.Lock()
 	for id, run := range a.subRuns {
@@ -2292,7 +2333,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	// One redial attempt per turn for MCP servers whose connection was lost.
 	// It is non-blocking and coalesced per server, so a run never waits on a
 	// dial, and a tool call that already failed is never re-sent on its behalf.
-	a.RetryFailedMcpServers()
+	if req.ToolMode != ChatMode {
+		a.RetryFailedMcpServers()
+	}
 	a.mu.Lock()
 	_, sessionStarted := a.sessionContextSettings[req.SessionID]
 	a.mu.Unlock()
@@ -2407,13 +2450,18 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	}
 	// Keep original image parts in the run's history. Each provider request
 	// applies modality filtering without modifying that history.
-	messages = a.assembleMessages(req, cfg, a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg)))
+	messages = a.assembleMessages(req, cfg, a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg), req.ToolMode))
 	a.beginHistoryTask(sessionID, messages)
 	if attachmentErr != nil {
 		end = runOutcome{kind: "error", message: attachmentErr.Error()}
 		return
 	}
-	if err := a.waitForSessionMcp(ctx, runID, sessionID); err != nil {
+	if err := func() error {
+		if req.ToolMode == ChatMode {
+			return ctx.Err()
+		}
+		return a.waitForSessionMcp(ctx, runID, sessionID)
+	}(); err != nil {
 		kind := "error"
 		if ctx.Err() != nil {
 			kind = "cancelled"
@@ -2423,13 +2471,22 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	}
 	// Keep the tool list stable until successful compaction rebuilds the prefix.
 	// Recount the exact list together with its execution availability then.
-	tools := a.buildToolsForSession(sessionID, cfg)
-	ctx = withBuiltinToolAvailability(ctx, tools)
-	var catalogTokens int
+	tools, ctx := a.toolsForRunMode(ctx, sessionID, cfg, req.ToolMode)
+	var catalogTokens, modeSystemDelta int
 	withCatalog := func(prefix []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
-		catalog := a.sessionMcpCatalog(ctx, sessionID, cfg, true)
-		catalogTokens = catalog.tokens
-		return withSessionContextBlock(prefix, catalog.content)
+		before, _ := splitLeadingSystemMessage(prefix)
+		prefix = withToolModeSystemPrompt(prefix, ctx, tools, req.ToolMode)
+		after, _ := splitLeadingSystemMessage(prefix)
+		modeSystemDelta = estimateTokensFromText(after) - estimateTokensFromText(before)
+		content := ""
+		if req.ToolMode != ChatMode {
+			content = a.sessionMcpCatalog(ctx, sessionID, cfg, true).content
+			if req.ToolMode == PTCMode {
+				content = ptcMcpCatalog(content)
+			}
+		}
+		catalogTokens = estimateTokensFromText(content)
+		return withSessionContextBlock(prefix, content)
 	}
 	messages = withCatalog(messages)
 	toolEventMeta := func(name string) map[string]any { return a.toolEventMeta(ctx, name) }
@@ -2452,7 +2509,10 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		b := breakdownAcc.update(msgs)
 		b.ToolSchemas = toolSchemaTokens
 		b.MCPCatalog = catalogTokens
-		b.SystemPrompt, _, _ = a.sessionPrefixBreakdown(sessionID, cfg, nil)
+		b.SystemPrompt, b.SystemPromptParts, _ = a.sessionPrefixBreakdown(sessionID, cfg, nil, req.ToolMode)
+		applyModeSystemDelta(&b, req.ToolMode, modeSystemDelta)
+		b.ToolSchemaParts = estimateToolSchemas(tools).parts
+		b.toolMode = req.ToolMode
 		b.hasRequestContext = true
 		if handoff != "" && automaticContextFits(msgs, sessionContextBlockCost(msgs, handoff)) {
 			b.WorkspaceHandoff = handoffEstimate
@@ -2513,8 +2573,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// rewrite is accepted only when its estimate drops below half;
 			// otherwise it falls back to a full summary before sending the request.
 			if newMessages, payload, compactErr := a.compactRunHistory(ctx, cfg, sessionID, compactReasonThreshold, req, messages, bd.Total); compactErr == nil {
-				tools = a.buildToolsForSession(sessionID, cfg)
-				ctx = withBuiltinToolAvailability(ctx, tools)
+				tools, ctx = a.toolsForRunMode(ctx, sessionID, cfg, req.ToolMode)
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
 				messages = withCatalog(newMessages)
 				a.emit("run:compacted", payload)
@@ -2549,6 +2608,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 
 		var modelResp *modelStreamResult
 		var toolProgress *toolCallProgressTracker
+		// A successful model attempt owns the namespace identity it saw. The
+		// batch must not silently run a stale script in a freshly started worker.
+		stepToolCtx := ctx
 		toolBatchID := fmt.Sprintf("%d", finish.steps)
 		var err error
 		// 一步内的适配器重试、换 key、上下文恢复和整轮重试共用预算。
@@ -2573,9 +2635,14 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				})
 			}
 			requestMessages := messages
+			stepToolCtx = ctx
+			ptcFresh := false
+			if req.ToolMode == PTCMode && toolsContainBuiltin(tools, ptcToolName) {
+				stepToolCtx, ptcFresh = a.ptcRequestContext(ctx, sessionID, cfg.Workspace)
+			}
 			notice, noticeAfter := a.microcompactNotice(sessionID, messages, tools)
-			if len(updates) > 0 || stepPlanCheck != nil || notice != "" {
-				requestMessages = append(make([]openai.ChatCompletionMessage, 0, len(messages)+3), messages...)
+			if len(updates) > 0 || stepPlanCheck != nil || notice != "" || ptcFresh {
+				requestMessages = append(make([]openai.ChatCompletionMessage, 0, len(messages)+4), messages...)
 				if len(updates) > 0 {
 					updateMessage = delegateUpdateMessage(updates)
 					if moreDelegateUpdates {
@@ -2588,6 +2655,9 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				}
 				if notice != "" {
 					requestMessages = append(requestMessages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice})
+				}
+				if ptcFresh {
+					requestMessages = append(requestMessages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: ptcFreshNamespaceNotice})
 				}
 			}
 			emittedEvents := false
@@ -2744,8 +2814,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					end = runOutcome{kind: "error", message: fmt.Sprintf("%v；上下文超出模型窗口且压缩失败(%v)，请删除部分历史或改用窗口更大的模型后重试", err, compactErr)}
 					return
 				}
-				tools = a.buildToolsForSession(sessionID, cfg)
-				ctx = withBuiltinToolAvailability(ctx, tools)
+				tools, ctx = a.toolsForRunMode(ctx, sessionID, cfg, req.ToolMode)
 				retryCtx = context.WithValue(ctx, modelRetryBudgetKey{}, retryCtx.Value(modelRetryBudgetKey{}))
 				retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, nil)
 				toolSchemaTokens = estimateToolSchemaTokens(tools)
@@ -2943,7 +3012,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 			emitOutcome(o)
 		}
-		a.executeToolBatch(ctx, toolCfg, toolCalls, toolConflicts, executeCall, publishCall)
+		a.executeToolBatch(stepToolCtx, toolCfg, toolCalls, toolConflicts, executeCall, publishCall)
 
 		// Did this batch do work the plan does not reflect? A batch that moved the
 		// plan answers that itself; only work done without a plan write leaves
@@ -2952,7 +3021,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			planUnreportedWork = false
 		} else {
 			for _, o := range outcomes {
-				if o.result.OK && toolDidPlanWork(o.name) {
+				if o.result.OK && (toolDidPlanWork(o.name) || ptcDidPlanWork(o.result)) {
 					planUnreportedWork = true
 					break
 				}
@@ -3127,6 +3196,12 @@ func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name 
 	// whitespace. The legacy microcompact spelling shares the canonical tool's
 	// availability and argument checks; it must not bypass a frozen tool list.
 	name = normalizeToolName(name)
+	if chatOnly(ctx) {
+		return toolErrorResult(codedToolError("E_TOOL_DISABLED", errors.New("all tools are disabled in Chat mode")))
+	}
+	if name == ptcToolName {
+		return a.execPTC(ctx, cfg, sessionID, args)
+	}
 	if name == microcompactLegacyName {
 		name = microcompactName
 	}

@@ -36,8 +36,6 @@ func fadeColor(e ui.Element, key string, target style.Color) style.Color {
 // ---- Design tokens -------------------------------------------------------
 
 const (
-	chatMaxWidth         float32 = 1120
-	chatContentMaxWidth  float32 = chatMaxWidth - 40
 	settingsMaxWidth     float32 = 1040
 	settingsControlWidth         = uikit.FormControlWidth
 	settingsNumberWidth  float32 = 200
@@ -482,12 +480,14 @@ var iconPaths = map[string]string{
 	"file":        `<path d="M6 2h8l4 4v16H6zM14 2v5h5"/>`,
 	"code":        `<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>`,
 	"image":       `<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 16-5-5-6 6"/>`,
+	"fork":        `<circle cx="5" cy="12" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m7.2 11 8.6-4.8M7.2 13l8.6 4.8"/>`,
 	"link":        `<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>`,
 	"external":    `<path d="M14 3h7v7M21 3l-9 9M18 14v6H4V6h6"/>`,
 	"search":      `<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>`,
 	"filter":      `<path d="M3 5h18l-7 8v6l-4 2v-8z"/>`,
 	"chevron":     `<path d="m9 6 6 6-6 6"/>`,
 	"chevrondown": `<path d="m6 9 6 6 6-6"/>`,
+	"chevronup":   `<path d="m6 15 6-6 6 6"/>`,
 	"arrowup":     `<path d="M12 19V5m-7 7 7-7 7 7"/>`,
 	"arrowdown":   `<path d="M12 5v14m7-7-7 7-7-7"/>`,
 	"dot":         `<circle cx="12" cy="12" r="4"/>`,
@@ -515,6 +515,8 @@ var icons = func() map[string]*ui.SVG {
 	for k, p := range iconPaths {
 		m[k] = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` + p + `</svg>`))
 	}
+	// Expose the existing speech-bubble glyph separately from the Agent rail icon.
+	m["chat-bubble"] = m["chat"]
 	return m
 }()
 

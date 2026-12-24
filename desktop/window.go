@@ -312,18 +312,22 @@ func (a *desktop) chatColumn(width float32) {
 			a.activateChatContent(a.editorStates[editorScopeForTab(t).key()], true)
 		}
 	})
+	// Read the laid-out chat pane, not the screen or the whole window. A
+	// sidebar or editor split can change this size without remounting chat.
+	paneSize := chatView.Size()
+	paneWidth := func() float32 { return paneSize.Get().Width }
 	chatView.Children(func() {
-		a.chatMessages(t, width)
+		a.chatMessages(t, width, paneWidth)
 		// Keep the composer in one retained subtree. Only this slot's flex
 		// sizing changes as the conversation starts, never the edit control.
-		ui.Column().Key("composer-slot").Style(s.Width(s.Fill), s.AlignSelf(s.Center), s.Dynamic(func() s.Attr {
-			if t.homeComposer() {
-				return s.Of(s.MaxWidth(a.homeComposerSize().Width), s.Grow(1), s.MinHeight(0),
-					s.Padding(0, 0, heightHeader), s.Justify(s.Center))
-			}
-			return s.Of(s.MaxWidth(chatMaxWidth), s.NoShrink(true))
-		})).Children(func() {
-			ui.Show(t.homeComposer, a.homeChatTitle)
+		ui.Column().Key("composer-slot").Style(s.Width(s.Fill), s.AlignSelf(s.Center),
+			s.MaxWidth(func() float32 { return chatComposerMaxWidth(paneWidth()) }), s.Dynamic(func() s.Attr {
+				if t.homeComposer() {
+					return s.Of(s.Grow(1), s.MinHeight(0), s.Padding(0, 0, heightHeader), s.Justify(s.Center))
+				}
+				return s.NoShrink(true)
+			})).Children(func() {
+			ui.Show(t.homeComposer, func() { a.homeChatTitle(t) })
 			a.composer(t)
 		})
 	})

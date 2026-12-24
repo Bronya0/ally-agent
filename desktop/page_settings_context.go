@@ -83,7 +83,7 @@ type builtinToolSettings struct {
 func (a *desktop) settingsBuiltinTools() {
 	a.settingsToolScope(builtinToolSettings{
 		prefix: "builtin", title: locales.Text("内置工具 Schema"),
-		note:       locales.Text("所有内置工具均可单独开关，也可一键切换；仅新会话生效。"),
+		note:       locales.Text("全局默认工具，仅新会话生效。会话可单独覆盖这些开关；聊天模式仅对当前会话禁用全部工具。"),
 		disclosure: locales.Text("内置工具开关"), open: &a.contextToolsOpen, query: &a.builtinToolSearch,
 	})
 }

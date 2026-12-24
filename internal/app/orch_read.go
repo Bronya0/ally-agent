@@ -542,6 +542,11 @@ func collectReadImages(name string, result *toolResult) []readImageCandidate {
 		return nil
 	}
 	switch normalizeToolName(name) {
+	case ptcToolName:
+		if r, ok := result.Data.(ptcResult); ok {
+			return r.Images
+		}
+		return nil
 	case "ask":
 		r, ok := result.Data.(AskResult)
 		if !ok {

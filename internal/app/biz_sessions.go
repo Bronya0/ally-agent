@@ -70,6 +70,8 @@ type SessionIndexEntry struct {
 // to tool cards and generated media that are not part of the model history
 // protocol.
 type SessionSnapshot struct {
+	ToolMode      string           `json:"toolMode,omitempty"`
+	ToolOverrides map[string]bool  `json:"toolOverrides,omitempty"`
 	Draft         string           `json:"draft,omitempty"`
 	ID            string           `json:"id"`
 	Title         string           `json:"title"`
@@ -939,6 +941,12 @@ func normalizeSessionIndexText(value string, limit int) string {
 }
 
 func normalizeSessionSnapshot(snapshot SessionSnapshot, fallbackID string) SessionSnapshot {
+	if snapshot.ToolMode != "" {
+		snapshot.ToolMode = NormalizeToolMode(snapshot.ToolMode)
+	}
+	if snapshot.ToolOverrides != nil {
+		snapshot.ToolOverrides = NormalizeToolOverrides(snapshot.ToolOverrides)
+	}
 	snapshot.ID = strings.TrimSpace(snapshot.ID)
 	if snapshot.ID == "" {
 		snapshot.ID = strings.TrimSpace(fallbackID)
@@ -1054,15 +1062,18 @@ func summarizeSessionMessages(messages []map[string]any) (int, string, string) {
 
 // Index recovery and snapshot recovery must see the same original speakers.
 // Iterate lazily so backfilling a title doesn't build an entire UI snapshot.
-func historyTranscriptEntries(history []openai.ChatCompletionMessage) iter.Seq[fastCompactEntry] {
+func historyTranscriptEntries(history []openai.ChatCompletionMessage, keepInterrupts ...bool) iter.Seq[fastCompactEntry] {
+	skip := func(m openai.ChatCompletionMessage) bool {
+		return isTranscriptContext(m) && !(len(keepInterrupts) > 0 && keepInterrupts[0] && interruptedReplyOutcome(m) != "")
+	}
 	return func(yield func(fastCompactEntry) bool) {
 		for _, m := range history {
-			if isTranscriptContext(m) {
+			if skip(m) {
 				continue
 			}
 			if entries, ok := decodeFastCompactHistory(m); ok {
 				for _, e := range entries {
-					if isTranscriptContext(openai.ChatCompletionMessage{Role: e.Role, Content: e.Content}) {
+					if skip(openai.ChatCompletionMessage{Role: e.Role, Content: e.Content}) {
 						continue
 					}
 					if !yield(e) {
@@ -1191,7 +1202,22 @@ func (a *App) legacySessionIndexEntry(sessionID string) SessionIndexEntry {
 
 func legacySessionSnapshot(sessionID string, history []openai.ChatCompletionMessage) SessionSnapshot {
 	messages := make([]map[string]any, 0, len(history))
-	for entry := range historyTranscriptEntries(history) {
+	for entry := range historyTranscriptEntries(history, true) {
+		if outcome := interruptedReplyOutcome(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}); outcome != "" {
+			// The marker is not a visible user message. Mark the preceding
+			// unfinished reply instead (including a fast-compacted record).
+			for i := len(messages) - 1; i >= 0; i-- {
+				if messages[i]["role"] == "user" {
+					break
+				}
+				if messages[i]["role"] == "assistant" {
+					messages[i]["done"] = false
+					messages[i]["runOutcome"] = outcome
+					break
+				}
+			}
+			continue
+		}
 		if row := legacySessionMessageRow(entry); row != nil {
 			messages = append(messages, row)
 		}
@@ -1621,6 +1647,9 @@ func (a *App) TruncateSessionHistory(req TruncateSessionHistoryRequest) (int, er
 	}); err != nil {
 		return 0, err
 	}
+	// A rewind deletes conversational state, not just its transcript. Drop the
+	// old namespace while the mutation reservation still prevents another run.
+	a.dropPTC(sessionID)
 	a.syncExistingAPIRun(sessionID, sessionRunOutcome{})
 	a.mu.Lock()
 	delete(a.sessionRunOutcomes, sessionID)

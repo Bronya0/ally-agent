@@ -594,6 +594,43 @@ func toolResultSummary(name string, result *toolResult) string {
 // 在表之前处理，其余查表，没登记的工具沿用原始 JSON。
 func compactToolDataForModel(name string, result toolResult, fullJSON string) string {
 	name = normalizeToolName(name)
+	if name == ptcToolName {
+		if r, ok := result.Data.(ptcResult); ok {
+			text := fmt.Sprintf("state_reset=%t; nested calls=%d; parallel batches=%d; schema lookups=%d", r.StateReset, len(r.Calls), r.ParallelBatches, r.SchemaLookups)
+			text += "; interpreter=" + string(r.Interpreter)
+			if r.ImagesOmitted > 0 {
+				text += fmt.Sprintf("; images omitted=%d (cell image budget; read fewer images)", r.ImagesOmitted)
+			}
+			failed := 0
+			for _, receipt := range r.Calls {
+				if receipt.Outcome != toolSucceeded {
+					failed++
+				}
+			}
+			if failed > 0 {
+				text += fmt.Sprintf("; non-successful calls=%d (inspect stored tool results before retrying)", failed)
+				shown := 0
+				for i, receipt := range r.Calls {
+					if receipt.Outcome == toolSucceeded {
+						continue
+					}
+					if shown >= 8 {
+						text += fmt.Sprintf("\n[%d more non-successful calls]", failed-shown)
+						break
+					}
+					text += fmt.Sprintf("\nCall %d %s: %s %s", i+1, receipt.Name, receipt.Outcome, receipt.Error)
+					shown++
+				}
+			}
+			if r.Error != "" {
+				text += "\nError: " + r.Error
+			}
+			if r.Output != "" {
+				text += "\n" + r.Output
+			}
+			return modelFallbackResult(name, nil, text)
+		}
+	}
 	// MCP tool output is third-party text with no producer-side cap; clamp it
 	// to the built-in bound so one runaway server cannot flood model context.
 	if isMcpToolFunctionName(name) || normalizeToolName(name) == mcpExecName {

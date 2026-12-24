@@ -326,7 +326,7 @@ func (a *App) compactRunHistory(ctx context.Context, cfg ConfigState, sessionID,
 			return nil, nil, err
 		}
 		compacted := a.loadSessionHistoryCopy(sessionID)
-		messages := a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
+		messages := a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg), req.ToolMode)
 		messages = append(messages, compacted...)
 		result["sessionId"] = sessionID
 		result["reason"] = reason
@@ -345,7 +345,7 @@ func (a *App) compactRunHistory(ctx context.Context, cfg ConfigState, sessionID,
 	a.mu.Lock()
 	compacted := sanitizeHistoryMessages(a.histories[sessionID])
 	a.mu.Unlock()
-	messages := a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
+	messages := a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg), req.ToolMode)
 	messages = append(messages, compacted...)
 	if strings.TrimSpace(req.Message) != "" || len(req.Attachments) > 0 || len(req.Messages) > 0 {
 		if latest, ok := latestCompactUserInput(h); ok {

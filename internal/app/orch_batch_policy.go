@@ -135,6 +135,7 @@ func detectToolBatchConflicts(cfg ConfigState, calls []openai.ToolCall) map[int]
 		name string
 		code string
 	}{
+		{name: ptcToolName, code: "E_PTC_BATCH_CONFLICT"},
 		{name: "ask", code: "E_ASK_BATCH_CONFLICT"},
 		{name: "suggest", code: "E_SUGGEST_BATCH_CONFLICT"},
 	}

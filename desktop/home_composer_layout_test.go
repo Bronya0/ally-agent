@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -73,8 +74,9 @@ func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 		}
 		return b
 	}
+	tt.Frame()
 	normal := input()
-	if normal.W >= 800 || normal.H >= 130 {
+	if normal.H >= 130 {
 		t.Errorf("the windowed homepage composer is still too large: %v", normal)
 	}
 
@@ -86,8 +88,8 @@ func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 	a.windowExpanded.Set(true)
 	tt.Frame()
 	wide := input()
-	if wide.W < 820 || wide.H < 130 || wide.W <= normal.W || wide.H <= normal.H {
-		t.Errorf("the expanded window did not get the roomy composer: normal=%v expanded=%v", normal, wide)
+	if !nearWidth(wide.W, normal.W) || wide.H < 130 || wide.H <= normal.H {
+		t.Errorf("the expanded window should change only the composer height: normal=%v expanded=%v", normal, wide)
 	}
 	if chat.Draft != "draft before maximizing" || !tt.Focused(label) {
 		t.Fatal("expanding the window lost the draft or input focus")
@@ -99,6 +101,7 @@ func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 	}
 
 	tt.Resize(620, 620)
+	tt.Frame()
 	narrow := input()
 	if narrow.X < 0 || narrow.X+narrow.W > 620.5 || narrow.W >= wide.W {
 		t.Errorf("the homepage must fit smaller windows: wide=%v narrow=%v", wide, narrow)
@@ -109,5 +112,92 @@ func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 	tt.Frame()
 	if transcript := input(); transcript.H >= wide.H {
 		t.Errorf("the transcript composer must not inherit the homepage height: %v", transcript)
+	}
+}
+
+// Home mode is above the card, while model and reasoning have their own
+// row inside. All three return to the compact footer after the first turn.
+func TestHomeComposerConfigurationMovesToFooter(t *testing.T) {
+	conv := &conversation{ID: "home-config", Workspace: t.TempDir(), Model: "provider / model", Reasoning: "high"}
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(a.theme())
+		ui.Current().DisableAnimations()
+		a.chatColumn(1100)
+	}, 1100, 720)
+	t.Cleanup(tt.Close)
+	find := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok || r.W <= 0 || r.H <= 0 {
+			t.Fatalf("missing control %q (%v)", label, r)
+		}
+		return r
+	}
+	modeLabel, modelLabel, reasonLabel, inputLabel := locales.Text("对话模式"), "provider · model", locales.Text("思考强度"), locales.Text("消息输入框")
+	checkHome := func() {
+		t.Helper()
+		input := find(inputLabel)
+		mode, model, reason := find(modeLabel), find(modelLabel), find(reasonLabel)
+		footer := find(locales.Text("新建会话"))
+		if mode.Y+mode.H > input.Y || model.Y < input.Y+input.H || reason.Y < input.Y+input.H ||
+			model.X >= reason.X || !nearWidth(reason.X+reason.W, input.X+input.W) ||
+			model.Y+model.H > footer.Y || reason.Y+reason.H > footer.Y {
+			t.Fatalf("expected mode above the card and model/reasoning on their own row before the footer: mode %v model %v reasoning %v input %v footer %v", mode, model, reason, input, footer)
+		}
+	}
+	tt.Frame()
+	tt.Frame()
+	checkHome()
+	avatar, mode := find(locales.Text("欢迎页头像")), find(modeLabel)
+	if mode.Y < avatar.Y || mode.Y+mode.H > avatar.Y+avatar.H+2 {
+		t.Fatalf("mode must share the greeting row without pushing it upwards: avatar %v mode %v", avatar, mode)
+	}
+	if err := tt.Click(modeLabel); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(locales.Text("聊天模式")); err != nil {
+		t.Fatal(err)
+	}
+	if conv.ToolMode != backend.ChatMode {
+		t.Fatalf("mode not applied: %q", conv.ToolMode)
+	}
+	if err := tt.Click(reasonLabel); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("medium"); err != nil {
+		t.Fatal(err)
+	}
+	if conv.Reasoning != "medium" {
+		t.Fatalf("reasoning not applied: %q", conv.Reasoning)
+	}
+	if err := tt.Click(modelLabel); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText(locales.Text("搜索模型或供应商")) {
+		t.Fatal("home model menu did not open")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if err := tt.Click(inputLabel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("draft stays")
+	tt.Resize(320, 720)
+	tt.Frame()
+	tt.Frame()
+	checkHome()
+	conv.Messages = []map[string]any{{"role": "user", "content": "first turn"}}
+	conv.publishChatRows()
+	tt.Resize(1100, 720)
+	tt.Frame()
+	tt.Frame()
+	input := find(inputLabel)
+	for _, label := range []string{modeLabel, modelLabel, reasonLabel} {
+		if r := find(label); r.Y < input.Y+input.H {
+			t.Fatalf("%q did not move back below input: %v / %v", label, r, input)
+		}
+	}
+	if conv.Draft != "draft stays" || !tt.Focused(inputLabel) || conv.ToolMode != backend.ChatMode || conv.Reasoning != "medium" {
+		t.Fatal("moving the controls changed the draft, focus, or conversation configuration")
 	}
 }

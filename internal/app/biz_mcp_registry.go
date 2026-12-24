@@ -479,6 +479,9 @@ func mcpCatalogContent(catalog, exampleID string, canSearch bool) string {
 // mcpCatalogFor uses the run's injected tool permissions when available.
 // Looking up the live listing doesn't open connections or send MCP requests.
 func (a *App) mcpCatalogFor(ctx context.Context, cfg ConfigState) string {
+	if bound, ok := ctx.Value(ptcBindingsKey{}).([]openai.Tool); ok && !builtinToolDisabled(ctx, cfg, ptcToolName) {
+		ctx = withBuiltinToolAvailability(ctx, bound)
+	}
 	if !cfg.ContextEnabled("mcp_catalog") || builtinToolDisabled(ctx, cfg, mcpExecName) {
 		return ""
 	}

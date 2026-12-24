@@ -81,12 +81,15 @@ func TestRoundStatsMenuAnswersWithoutAHoveredRow(t *testing.T) {
 	tester.Frame()
 	tester.MoveTo(ui.Point{X: 80, Y: 12})
 	tester.Frame()
+	if _, ok := tester.Find(locales.Text("记录项目结论")); ok {
+		t.Fatal("project conclusions still has a standalone action")
+	}
 	if err := tester.Click(locales.Text("快捷消息")); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if !tester.HasText(locales.Text("保持代码整洁")) {
-		t.Fatalf("the footer stayed inert: %v", tester.Texts())
+	if !tester.HasText(locales.Text("保持代码整洁")) || !tester.HasText(locales.Text("记录项目结论")) {
+		t.Fatalf("the quick-message menu is missing actions: %v", tester.Texts())
 	}
 }
 

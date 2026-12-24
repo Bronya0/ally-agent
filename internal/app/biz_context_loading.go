@@ -2,7 +2,9 @@
 package app
 
 import (
+	toolshared "ally-dev/internal/tools/shared"
 	"errors"
+	"maps"
 	"os"
 	"slices"
 )
@@ -49,7 +51,7 @@ func (a *App) SessionContextStarted(id string) bool {
 
 // DraftContextBreakdown is only for settings-driven refreshes. A prior run
 // that was released, truncated or restored can still have no visible rows.
-func (a *App) DraftContextBreakdown(id, workspace string) (ContextBreakdown, bool) {
+func (a *App) DraftContextBreakdown(id, workspace string, modes ...string) (ContextBreakdown, bool) {
 	if a.SessionContextStarted(id) {
 		return ContextBreakdown{}, false
 	}
@@ -63,7 +65,7 @@ func (a *App) DraftContextBreakdown(id, workspace string) (ContextBreakdown, boo
 			}
 		}
 	}
-	result := a.getContextBreakdown(id, workspace)
+	result := a.getContextBreakdown(id, workspace, modes...)
 	return result, !a.SessionContextStarted(id)
 }
 
@@ -80,6 +82,7 @@ func (a *App) contextSettingsForSession(sid string, cfg ConfigState, freeze bool
 	snapshot, exists := a.sessionContextSettings[sid]
 	if !exists {
 		if !freeze {
+			cfg.DisabledTools = applySessionToolOverrides(cfg.DisabledTools, a.sessionToolOverrides[sid])
 			return cfg
 		}
 		snapshot = contextSettingsSnapshot{
@@ -92,7 +95,8 @@ func (a *App) contextSettingsForSession(sid string, cfg ConfigState, freeze bool
 		}
 		a.sessionContextSettings[sid] = snapshot
 	}
-	cfg.DisabledContext, cfg.DisabledTools = slices.Clone(snapshot.disabledContext), slices.Clone(snapshot.disabledTools)
+	cfg.DisabledContext = slices.Clone(snapshot.disabledContext)
+	cfg.DisabledTools = applySessionToolOverrides(snapshot.disabledTools, a.sessionToolOverrides[sid])
 	cfg.SubagentDisabledTools = slices.Clone(snapshot.subagentDisabledTools)
 	return cfg
 }
@@ -102,4 +106,100 @@ func optionalContext(cfg ConfigState, id string, load func() string) string {
 		return ""
 	}
 	return load()
+}
+
+// A session override is tri-state: absent inherits the frozen global default,
+// true explicitly enables, and false explicitly disables the built-in.
+func applySessionToolOverrides(base []string, overrides map[string]bool) []string {
+	if len(overrides) == 0 {
+		return slices.Clone(base)
+	}
+	off := make(map[string]bool, len(base))
+	for _, name := range base {
+		off[toolshared.BuiltinDisableKey(name)] = true
+	}
+	for name, enabled := range overrides {
+		if enabled {
+			delete(off, name)
+		} else {
+			off[name] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(off))
+}
+
+func NormalizeToolOverrides(overrides map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(overrides))
+	// Sort aliases for deterministic normalization of legacy or imported data.
+	for _, name := range slices.Sorted(maps.Keys(overrides)) {
+		key := toolshared.BuiltinDisableKey(name)
+		if toolshared.IsBuiltinTool(key) {
+			out[key] = overrides[name]
+		}
+	}
+	return out
+}
+
+// SessionToolDefaults returns the underlying defaults, without overrides, for
+// the per-conversation settings dialog. It never freezes a draft session.
+func (a *App) SessionToolDefaults(sid string) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if saved, ok := a.sessionContextSettings[sid]; ok {
+		return slices.Clone(saved.disabledTools)
+	}
+	return slices.Clone(a.config.DisabledTools)
+}
+
+func (a *App) invalidateToolModeMeasurementLocked(sid string) {
+	delete(a.contextAnchors, sid)
+	a.invalidateSessionContextLockLocked(sid)
+	if live, ok := a.liveBreakdown[sid]; ok {
+		live.MeasuredTokens, live.MeasuredMessages, live.TrailingTokens = 0, 0, 0
+		live.hasRequestContext = false
+		finalizeContextBreakdownTotal(&live)
+		a.liveBreakdown[sid] = live
+	}
+}
+
+func (a *App) setSessionToolOverridesLocked(sid string, overrides map[string]bool) bool {
+	if sid == "" {
+		return false
+	}
+	overrides = NormalizeToolOverrides(overrides)
+	if maps.Equal(a.sessionToolOverrides[sid], overrides) {
+		return false
+	}
+	if a.sessionToolOverrides == nil {
+		a.sessionToolOverrides = make(map[string]map[string]bool)
+	}
+	if len(overrides) == 0 {
+		delete(a.sessionToolOverrides, sid)
+	} else {
+		a.sessionToolOverrides[sid] = overrides
+	}
+	// Explicit session configuration change: refresh the schema/catalog and
+	// skill listing together, without replacing the frozen global defaults.
+	delete(a.sessionRequestPrefixes, sid)
+	a.invalidateToolModeMeasurementLocked(sid)
+	return true
+}
+
+// SetSessionToolOverrides changes only the selected idle conversation.
+func (a *App) SetSessionToolOverrides(sid string, overrides map[string]bool) error {
+	a.mu.Lock()
+	if _, changing := a.sessionMutations[sid]; changing || a.activeRunForSession(sid) != "" {
+		a.mu.Unlock()
+		return errSessionBusy
+	}
+	if _, compacting := a.compactingSessions[sid]; compacting {
+		a.mu.Unlock()
+		return errSessionCompacting
+	}
+	changed := a.setSessionToolOverridesLocked(sid, overrides)
+	if changed {
+		a.dropPTC(sid)
+	}
+	a.mu.Unlock()
+	return nil
 }

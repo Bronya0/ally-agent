@@ -21,6 +21,7 @@ func toolGroupPreviewReady(m map[string]any, state string) bool {
 // list: latestReady is the newest member whose preview arguments arrived.
 type toolGroupSummary struct {
 	count, latestReady int
+	ptcCount           int
 	status             string
 	mixed, allTrimmed  bool
 }
@@ -29,7 +30,7 @@ type toolGroupSummary struct {
 // current group in one pass instead of replaying a second log of those events.
 func summarizeToolGroup(t *conversation, members []int) toolGroupSummary {
 	summary := toolGroupSummary{latestReady: -1, status: "pending", allTrimmed: true}
-	var running, pending, read, command bool
+	var running, pending, read, command, ptcError, ptcCancelled bool
 	for pos, index := range members {
 		m := t.Messages[index]
 		state := toolState(m)
@@ -41,9 +42,14 @@ func summarizeToolGroup(t *conversation, members []int) toolGroupSummary {
 		}
 		summary.count++
 		summary.allTrimmed = summary.allTrimmed && boolOf(m, "fastCompacted")
-		if isFoldableCommand(m) {
+		switch {
+		case isFoldablePTC(m):
+			summary.ptcCount++
+			ptcError = ptcError || state == "error"
+			ptcCancelled = ptcCancelled || state == "cancelled"
+		case isFoldableCommand(m):
 			command = true
-		} else {
+		default:
 			read = true
 		}
 	}
@@ -51,8 +57,12 @@ func summarizeToolGroup(t *conversation, members []int) toolGroupSummary {
 		summary.status = "running"
 	} else if pending {
 		summary.status = "pending"
+	} else if ptcError {
+		summary.status = "error"
+	} else if ptcCancelled && summary.status != "error" {
+		summary.status = "cancelled"
 	}
-	summary.mixed = read && command
+	summary.mixed = read && command || summary.ptcCount > 0 && (read || command)
 	return summary
 }
 
@@ -63,6 +73,9 @@ func summarizeToolGroup(t *conversation, members []int) toolGroupSummary {
 func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary toolGroupSummary, entries []toolGroupEntry, open bool) {
 	toolStatusGutter(summary.status)
 	ink := a.secondaryInk()
+	if summary.ptcCount > 0 {
+		ui.Text("PTC").Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true), style.Margin(0, gapInline, 0, 0))
+	}
 	accent := a.currentPalette().accent
 	caret := "chevron"
 	if open {
@@ -107,7 +120,9 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 					purpose = strings.Join(strings.Fields(purpose), " ")
 				}
 				layout.previews[layout.n] = ui.Row().Key(pos).Style(style.MinWidth(0), style.Gap(gapTight)).Children(func() {
-					disclosureIcon(groupToolIcons[category], accent)
+					if !isFoldablePTC(m) {
+						disclosureIcon(groupToolIcons[category], accent)
+					}
 					ui.Text(fmt.Sprintf("%d.", pos+1)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
 					ui.Text(purpose).Style(style.FontSize(fsTool), style.TextColor(ink), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0))
 				})

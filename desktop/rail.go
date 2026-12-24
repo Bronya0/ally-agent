@@ -23,13 +23,12 @@ type modeItem struct {
 // column a page's label takes, so the tree and the page list share one grid.
 const railTreeIndent float32 = sizeRailIcon + 10
 
-// railSessionRowHeight is one session row in the rail, and railSessionBlockRows
-// is how many of them one workspace shows before its list scrolls.
-// is how much of the tree one workspace's list may take before it scrolls on its
-// own: less than half, so a busy workspace keeps its neighbours on screen.
+// Every opened workspace shows at most four recent rows. Only an explicit
+// More action enables a nested scroll list of the same height.
 const (
 	railSessionRowHeight float32 = 30
 	railSessionBlockRows         = 4
+	railSessionMoreSize  float32 = 22
 )
 
 // railMenuMinWidth keeps a group's popup from shrinking to the width of its
@@ -379,12 +378,16 @@ func (a *desktop) railWorkspaces() {
 			ui.Dynamic(func() {
 				a.viewRevision("rail-workspace-tree").Get()
 				key := a.railTreeKey()
-				// A new visit order or query starts at the top. Folding a
-				// workspace keeps both the tree and its neighbours in place.
+				// A new visit order or query starts the outer tree at the top.
+				// Reordering workspaces must not collapse an intentionally
+				// expanded group when the user opens an older conversation.
 				identity := railListIdentity{visits: key.visits, query: key.query}
 				if a.railTreeScroll == nil || a.railListKey != identity {
 					a.railTreeScroll = ui.NewScrollState()
-					a.railSessionLists, a.railListKey = nil, identity
+					if a.railListKey.query != identity.query {
+						a.railSessionLists = nil
+					}
+					a.railListKey = identity
 				}
 				ui.ScrollView().Key("workspace-tree").TrackScroll(a.railTreeScroll).
 					Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Label(locales.Text("工作区会话")).
@@ -497,32 +500,41 @@ func (a *desktop) railTreeContent(key railTreeKey, p palette) {
 	})
 }
 
-// railSessions draws one workspace's sessions as a list of their own: it holds
-// four rows and scrolls inside for the rest, and the wheel carries on to the tree
-// at its end, so the rail still reads as one column. A fixed window is what keeps
-// one busy workspace from pushing its neighbours out of sight.
+// A collapsed history renders ordinary rows, not a List or ScrollView: mouse
+// and trackpad scrolling belong exclusively to the outer workspace tree.
+// The optional virtual list retains the four-row footprint.
 func (a *desktop) railSessions(group railGroup, p palette) {
 	t := a.current()
-
-	ui.List(group.sessions, func(session backend.SessionIndexEntry) string { return session.ID }, func(session backend.SessionIndexEntry, _ ui.ListRow) {
-		a.railSessionRow(t, session, p)
-	}).RowHeight(railSessionRowHeight).TrackScroll(a.railSessionListState(group.root)).Key("rail-sessions-"+workspaceKey(group.root)).
-		Style(style.Width(style.Fill), style.MinHeight(0), style.MaxHeight(railSessionBlockHeight())).Label(workspaceLabel(group.root))
+	key := workspaceKey(group.root)
+	if state := a.railSessionLists[key]; state != nil && len(group.sessions) > railSessionBlockRows {
+		ui.List(group.sessions, func(session backend.SessionIndexEntry) string { return session.ID }, func(session backend.SessionIndexEntry, _ ui.ListRow) {
+			a.railSessionRow(t, session, p)
+		}).RowHeight(railSessionRowHeight).TrackScroll(state).Key("rail-sessions-"+key).
+			Style(style.Width(style.Fill), style.MinHeight(0), style.MaxHeight(railSessionBlockHeight())).Label(workspaceLabel(group.root))
+		return
+	}
+	for _, session := range group.sessions[:min(len(group.sessions), railSessionBlockRows)] {
+		ui.Column().Key("rail-recent-session-"+session.ID).Style(style.Width(style.Fill), style.NoShrink(true)).Children(func() {
+			a.railSessionRow(t, session, p)
+		})
+	}
 }
 
-// railSessionListState keeps one workspace's sessions where the reader left them,
-// so folding a neighbour open does not send the list back to its start.
-func (a *desktop) railSessionListState(root string) *ui.ScrollState {
+// A scroll state exists only after More was clicked. Jump to the first hidden
+// row so the button immediately reveals older history; scrolling back is free.
+func (a *desktop) toggleRailSessionMore(root string) {
 	key := workspaceKey(root)
-	if a.railSessionLists == nil {
-		a.railSessionLists = map[string]*ui.ScrollState{}
-	}
-	state, ok := a.railSessionLists[key]
-	if !ok {
-		state = ui.NewScrollState()
+	if a.railSessionLists[key] != nil {
+		delete(a.railSessionLists, key)
+	} else {
+		if a.railSessionLists == nil {
+			a.railSessionLists = map[string]*ui.ScrollState{}
+		}
+		state := ui.NewScrollState()
+		state.ScrollTo(0, railSessionBlockHeight())
 		a.railSessionLists[key] = state
 	}
-	return state
+	a.touchUI("rail-workspace-tree")
 }
 
 // railSessionBlockHeight is the window one workspace's sessions get: four rows,
@@ -562,6 +574,9 @@ func (a *desktop) setRailGroupOpen(root string, open bool) {
 		a.prefs.RailGroupOpen = map[string]bool{}
 	}
 	a.prefs.RailGroupOpen[key] = open
+	if !open {
+		delete(a.railSessionLists, key)
+	}
 	defer a.touchUI("rail-workspace-tree")
 	if len(a.prefs.RailGroupOpen) > maxRecentWorkspaces {
 		kept := make(map[string]bool, len(a.prefs.RailGroupOpen))
@@ -612,7 +627,19 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 			uikit.SidebarRowIcon(iconImage(folder), a.secondaryInk())
 			uikit.SidebarRowLabel(workspaceLabel(row), railTreeLabelInk(p, active), active, false)
 		})
-		railRowActions(el, p, railSessionRowHeight, func(show func() bool) {
+		actionInset := railContentInset() - 2
+		if group.open && len(group.sessions) > railSessionBlockRows {
+			label, icon := locales.Text("更多会话"), "chevrondown"
+			if a.railSessionLists[workspaceKey(row)] != nil {
+				label, icon = locales.Text("收起更多会话"), "chevronup"
+			}
+			uikit.IconButtonSized("rail-ws-more-"+row, label, iconImage(icon), railSessionMoreSize, 14, uikit.IconQuiet,
+				func() { a.toggleRailSessionMore(row) }, a.secondaryInk()).Style(style.NoShrink(true))
+			// Keep the permanent overflow toggle at the end of the workspace
+			// header, without adding a row or letting hover actions cover it.
+			actionInset += railSessionMoreSize + gapInline
+		}
+		uikit.RowActions(el, railSessionRowHeight, actionInset, p.hover, func(show func() bool) {
 			open := tightIconAction("rail-ws-new-"+row, locales.Text("新建会话"), "plus", 18, func() {
 				a.openWorkspaceEntry(row)
 			})

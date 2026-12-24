@@ -21,7 +21,7 @@ const (
 	// rowReadGroup: the message heads a run of read/grep/list/command calls
 	// that starts with a read-like tool.
 	rowReadGroup
-	// rowCommandGroup: the same mixed tool run when it starts with a command.
+	// rowCommandGroup: the same mixed tool run when it starts with a command or PTC cell.
 	rowCommandGroup
 	// rowSSHCommandGroup: consecutive SSH commands targeting one node.
 	rowSSHCommandGroup
@@ -295,7 +295,7 @@ func (r *transcriptRows) kindAt(i int) rowKind {
 		switch {
 		case isFoldableReadTool(m):
 			return rowReadGroup
-		case isFoldableCommand(m):
+		case isFoldableCommand(m), isFoldablePTC(m):
 			return rowCommandGroup
 		}
 		return rowPlain

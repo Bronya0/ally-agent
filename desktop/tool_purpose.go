@@ -11,8 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var groupToolIcons = [4]string{"book", "search", "list", "terminal"}
-var groupPurposeFallbacks = [4]string{"读取文件", "搜索内容", "列出目录", "执行命令"}
+var groupToolIcons = [5]string{"book", "search", "list", "terminal", "code"}
+var groupPurposeFallbacks = [5]string{"读取文件", "搜索内容", "列出目录", "执行命令", "PTC"}
 
 func toolGroupCategory(name string) int {
 	switch name {
@@ -22,6 +22,8 @@ func toolGroupCategory(name string) int {
 		return 2
 	case "command":
 		return 3
+	case "run_code":
+		return 4
 	default:
 		return 0
 	}
@@ -38,8 +40,17 @@ func toolPurpose(m, args map[string]any) string {
 			return ""
 		}
 		field = "purpose"
+		if isFoldablePTC(m) {
+			field = "description"
+		}
 	}
-	return strings.TrimSpace(str(args, field))
+	if purpose := strings.TrimSpace(str(args, field)); purpose != "" {
+		return purpose
+	}
+	if isFoldablePTC(m) && boolOf(m, "fastCompacted") {
+		return strings.TrimSpace(str(m, "title"))
+	}
+	return ""
 }
 
 func (a *desktop) toolPurposeText(key, purpose string) {
@@ -54,7 +65,9 @@ func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string
 	button.Children(func() {
 
 		uikit.BranchMarker(prefix, monoFamily, a.secondaryInk())
-		disclosureIcon(groupToolIcons[toolGroupCategory(name)], a.secondaryInk())
+		if name != "run_code" {
+			disclosureIcon(groupToolIcons[toolGroupCategory(name)], a.secondaryInk())
+		}
 		ui.Text(fmt.Sprintf("%d.", number)).Style(s.FontSize(fsTool), s.TextColor(a.secondaryInk()), s.NoShrink(true))
 		a.toolPurposeText(key+"-text", purpose)
 		if state == "running" || state == "pending" || state == "error" || state == "cancelled" {
@@ -96,6 +109,12 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 			toolGroupCompactedChip(entry.message)
 		}
 		result := toolResult(entry.message)
+		if entry.name == "run_code" {
+			// The existing expanded PTC card already owns its script, output,
+			// and nested receipts. Reuse it inside the shared tool group.
+			a.toolBody(t, entry.index, entry.name, entry.args, result, entry.message)
+			return
+		}
 		files := list(result, "files")
 		missing := list(result, "missing")
 		if len(files) == 0 && len(missing) == 0 {

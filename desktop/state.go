@@ -310,6 +310,9 @@ type chatUI struct {
 	ToolSchemaPartsOpen bool
 	ToolUsageOpen       bool
 	ExtraRootsOpen      bool
+	ToolSettingsOpen    surfaceState
+	ToolOverrideDraft   map[string]bool
+	ToolDefaults        []string
 	Retry               *retryInfo
 	attempt             *responseAttempt
 	supersededRunIDs    []string // Recent runs whose terminal events may still be queued.
