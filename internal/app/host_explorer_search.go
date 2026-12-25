@@ -59,9 +59,20 @@ func (a *App) SearchExplorerFiles(ctx context.Context, workspace, query string) 
 		limit:       explorerSearchMaxResults,
 	})
 	result := ListFilesResult{Truncated: outcome.truncated}
+	// Only stat the bounded result set, not every candidate fd scans.
+	// Lstat preserves link identity and never follows its target; stale
+	// entries that vanished or became directories are no longer file hits.
 	for _, hit := range outcome.hits {
-		result.Entries = append(result.Entries, FileEntry{Path: hit.Path, Name: hit.Name, Dir: hit.Dir})
+		info, statErr := os.Lstat(filepath.Join(root, filepath.FromSlash(hit.Path)))
+		if statErr != nil || info.IsDir() {
+			continue
+		}
+		result.Entries = append(result.Entries, FileEntry{
+			Path: hit.Path, Name: hit.Name, Size: info.Size(),
+			ModTime: info.ModTime().Format(time.RFC3339), Symlink: info.Mode()&os.ModeSymlink != 0,
+		})
 	}
+	result.Count = len(result.Entries)
 	return result, err
 }
 

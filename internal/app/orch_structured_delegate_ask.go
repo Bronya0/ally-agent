@@ -68,7 +68,7 @@ func answerDelegateAsk(r *SubagentRun, text string) (DelegateMessage, error) {
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&reply) != nil || decoder.Decode(new(any)) != io.EOF {
-		return badAnswer("send task must contain one JSON answer with askId and answers")
+		return badAnswer("send requires an answer object with askId and answers")
 	}
 	if reply.AskID != ask.id {
 		return badAnswer("askId does not match this child's pending ask")

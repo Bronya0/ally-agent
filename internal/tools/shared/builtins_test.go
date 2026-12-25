@@ -198,7 +198,7 @@ func TestServiceSchemaExposesTheStopAndReadTuning(t *testing.T) {
 }
 
 func TestMicrocompactSchemaRejectsEmptyBatchButLeavesEntriesRecoverable(t *testing.T) {
-	schema, _ := builtinSchemaForTest(t, "micro_compact")
+	schema, _ := BuiltinSchema("micro_compact")
 	if violations := schemautil.ValidateArgs(schema, []byte(`{"trims":[]}`)); len(violations) == 0 {
 		t.Fatal("micro_compact must reject an empty batch")
 	}
@@ -208,16 +208,19 @@ func TestMicrocompactSchemaRejectsEmptyBatchButLeavesEntriesRecoverable(t *testi
 	if violations := schemautil.ValidateArgs(schema, args); len(violations) != 0 {
 		t.Fatalf("schema rejected a partially usable batch: %v", violations)
 	}
+	model, _ := builtinSchemaForTest(t, "micro_compact")
+	for _, entry := range []string{`{"id":"c1"}`, `{"reason":"passed"}`} {
+		if len(schemautil.ValidateArgs(model, []byte(`{"trims":[`+entry+`]}`))) == 0 {
+			t.Fatalf("model schema accepted incomplete entry %s", entry)
+		}
+	}
 }
 
 func TestSubagentSchemaKeepsSpawnAndSendContractsDistinct(t *testing.T) {
 	schema, _ := builtinSchemaForTest(t, "subagent")
-	props := schemaObjectForTest(t, schema["properties"])
-	description, _ := schemaObjectForTest(t, props["task"])["description"].(string)
-	for _, token := range []string{"1–1024", "JSON string", "askId", "questionId", "selectedOptionIds", "customText"} {
-		if !strings.Contains(description, token) {
-			t.Errorf("subagent task description must explain %q", token)
-		}
+	send := []byte(`{"action":"send","id":"child","answer":{"askId":"a1","answers":[{"questionId":"q1","selectedOptionIds":["o2"]},{"questionId":"q2","customText":"details"}]}}`)
+	if violations := schemautil.ValidateArgs(schema, send); len(violations) != 0 {
+		t.Fatalf("schema rejected a structured reply: %v", violations)
 	}
 	// The 1024-character limit only applies to ordinary send calls; it
 	// must not stop a longer initial assignment at the schema gate.

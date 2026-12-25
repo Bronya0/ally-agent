@@ -1469,10 +1469,11 @@ type AgentDelegateRequest struct {
 	Action string `json:"action,omitempty"`
 	ID     string `json:"id,omitempty"`
 
-	Task        string `json:"task"`
-	Role        string `json:"role"`
-	MaxSteps    int    `json:"maxSteps,omitempty"`
-	description string // Internal label for scheduled runs.
+	Task        string           `json:"task"`
+	Answer      *json.RawMessage `json:"answer,omitempty"`
+	Role        string           `json:"role"`
+	MaxSteps    int              `json:"maxSteps,omitempty"`
+	description string           // Internal label for scheduled runs.
 	tools       []openai.Tool
 }
 

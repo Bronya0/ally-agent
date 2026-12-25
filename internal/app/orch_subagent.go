@@ -137,7 +137,6 @@ func (a *App) executeDelegate(ctx context.Context, cfg ConfigState, sessionID st
 	g := delegateGroupFrom(ctx)
 	if g != nil {
 		run.Status = "queued"
-		req.tools = chatDelegateTools(cfg)
 	}
 	ctx, err = a.registerDelegate(ctx, run)
 	if err != nil {
@@ -208,14 +207,11 @@ func (a *App) runDelegate(ctx context.Context, cfg ConfigState, req AgentDelegat
 
 func (a *App) delegateLoop(ctx context.Context, cfg ConfigState, req AgentDelegateRequest, run *SubagentRun) (*AgentDelegateResult, error) {
 	subID, sessionID, model, budget := run.ID, run.SessionID, run.Model, req.MaxSteps
-	system := subagentSystemPrompt()
-	if run.control != nil {
-		system = chatDelegatePrompt()
-	}
 	tools := req.tools
-	if tools == nil && run.control == nil {
-		tools = a.subagentTools(cfg)
+	if tools == nil || run.control != nil {
+		tools = subagentTools(cfg, run.control != nil)
 	}
+	system := subagentSystemPrompt(tools)
 	ctx = withBuiltinToolAvailability(ctx, tools)
 	canMicrocompact := toolsContainBuiltin(tools, microcompactName)
 	ctx = a.withDelegateSkillScope(ctx, cfg, sessionID)
@@ -809,33 +805,38 @@ func (a *App) pruneSubagentRecords() {
 	}
 }
 
-func chatDelegatePrompt() string {
-	return promptBlock("system-rules", "core", priorityOrderDeclaration()+"\n"+
-		"Complete only the assigned task for the parent. Use only declared tools. Stay within the task scope described by the parent. Use file tools for changes. Use command for inspection, tests, and builds, not to evade file checks. Do not start persistent work. If blocked by a missing decision, use ask when available; it goes only to the parent. If ask is unavailable, stop and explain the blocker, the decision needed, and any completed work in your final report. Do not guess. Follow parent updates. Never contact the user. Report concise findings, evidence, changes, checks and gaps.\n"+
-		sharedCodingGuidelines()+sharedSafetyBoundaries())
-}
-
-func subagentSystemPrompt() string {
-	prompt := priorityOrderDeclaration() + "\n" +
-		"You are an Ally sub-agent. Complete the delegated task and report to the parent.\n\n" +
-		"# Tool Use\n\n" +
-		sharedToolUseRules() +
-		sharedRemoteAccessRules() +
-		sharedBatchStrategy() +
-		"# Command\n\n" +
-		sharedCommandRules(false) +
-		"# Coding Guidelines\n\n" +
-		sharedCodingGuidelines() + "\n" +
-		"# Safety\n\n" +
-		sharedSafetyBoundaries() +
-		"- Do not ask the user questions; report missing decisions or authorization to the parent.\n" +
-		"- Do not call `subagent`; nested delegation is unsupported.\n" +
-		"- Do not write the global user profile or memories; report durable facts to the parent.\n" +
-		"- Use network tools only when the delegated task explicitly needs external information.\n\n" +
-		"# Output\n\n" +
-		sharedOutputStyleRules() +
-		"- Return a concise final report: findings/evidence, changes, verification and anything incomplete or blocked. Never imply unfinished work is complete.\n\n"
-	return promptBlock("system-rules", "core", strings.TrimSpace(prompt))
+// 子代理共用一套规则，避免不同入口的编辑、授权和记忆边界各自演化。
+// 操作指引跟随本轮实际下发的工具（包括定时任务传入的清单）。例如没有 ask 时，
+// 子代理应在报告里说明缺少的决定，等待父代理答复只适用于已有提问通道的调用。
+func subagentSystemPrompt(tools []openai.Tool) string {
+	enabled := func(name string) bool { return toolsContainBuiltin(tools, name) }
+	var b strings.Builder
+	b.WriteString(priorityOrderDeclaration() + "\nYou are an Ally sub-agent. Complete only the assigned task and follow parent updates. Never contact the user directly.\n")
+	if enabled("ask") {
+		b.WriteString("Use `ask` for missing decisions. Only the parent receives your questions.\n")
+	} else {
+		b.WriteString("Report missing decisions or authorization in your final report.\n")
+	}
+	b.WriteString("Leave global profile and memory updates to the parent. Use the network only when the assignment needs it.\n\n")
+	b.WriteString(sharedToolUseRules() + sharedBatchStrategy())
+	if enabled("skill") {
+		b.WriteString(skillUseRule + "- Use the returned dir for references.\n")
+	}
+	if enabled("read") {
+		b.WriteString("- Batch needed file ranges in one `read` call.\n")
+	}
+	if enabled("command") {
+		b.WriteString(sharedCommandRules())
+	}
+	if !enabled("service") {
+		b.WriteString("- Do not start persistent work.\n")
+	}
+	if enabled("ssh_cluster") {
+		b.WriteString(sharedRemoteAccessRules())
+	}
+	b.WriteString("\n# Coding Guidelines\n\n" + sharedCodingGuidelines() + "\n# Safety\n\n" + sharedSafetyBoundaries())
+	b.WriteString("\nReport concise findings, evidence, changes, checks and unresolved issues. Distinguish verified results from assumptions.")
+	return promptBlock("system-rules", "core", b.String())
 }
 
 // Use the parent's frozen preload, not its conversation. Standalone
@@ -872,36 +873,8 @@ func (a *App) subagentPrefix(ctx context.Context, cfg ConfigState, sessionID, sy
 	return sessionPrefixMessages(preload, workspaceMap)
 }
 
-// subagentBlockedTools lists parent-owned or user-interaction tools that
-// sub-agents never receive. It is the single source shared by the
-// subagentTools filter and the prompt drift guard test
-// (biz_prompt_guard_test.go): the sub-agent system prompt must not reference
-// any of these outside an explicit prohibition line.
+// Parent-owned operations and visible UI are unavailable to subagents.
 var subagentBlockedTools = map[string]bool{
-	"subagent":       true,
-	"plan":           true,
-	"scheduled_task": true,
-	// These address the visible user or the main session's chat UI. A sub-agent
-	// has neither: the call would either do something the user cannot see or
-	// speak past the parent that owns the conversation.
-	"suggest":     true,
-	"render_html": true,
-	"screenshot":  true,
-}
-
-// subagentTools returns tools available to sub-agents, excluding parent-owned
-// session state and tools that require interaction with the visible user.
-func (a *App) subagentTools(cfg ConfigState) []openai.Tool {
-	all := a.buildToolsForConfig(cfg)
-	filtered := make([]openai.Tool, 0, len(all))
-	for _, t := range all {
-		if t.Function != nil {
-			name := normalizeToolName(t.Function.Name)
-			if SubagentToolFixedDisabled(name) || name == "ask" || name == "skill" {
-				continue // Only interactive delegates have an ask relay and a frozen skill scope.
-			}
-		}
-		filtered = append(filtered, t)
-	}
-	return filterSubagentPreferences(filtered, cfg)
+	"subagent": true, "plan": true, "scheduled_task": true, "service": true,
+	"suggest": true, "render_html": true, "screenshot": true,
 }

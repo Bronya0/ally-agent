@@ -46,6 +46,19 @@ func TestExplorerSearchTreeAndReset(t *testing.T) {
 	}
 }
 
+func TestExplorerSearchTreeKeepsLinkMetadataOnLeaf(t *testing.T) {
+	roots, children, _ := explorerSearchTree([]backend.FileEntry{
+		{Path: "src/link.txt", Symlink: true, Size: 15, ModTime: "link-date"},
+	})
+	if len(roots) != 1 || !roots[0].Dir || roots[0].Symlink || roots[0].Size != 0 || roots[0].ModTime != "" {
+		t.Fatalf("synthetic parent inherited link metadata: %+v", roots)
+	}
+	leaf := children["src"]
+	if len(leaf) != 1 || leaf[0].Dir || !leaf[0].Symlink || leaf[0].Size != 15 || leaf[0].ModTime != "link-date" {
+		t.Fatalf("link metadata lost: %+v", leaf)
+	}
+}
+
 func TestExplorerSearchTypingAndPanelReopen(t *testing.T) {
 	a := &desktop{explorer: true, prefs: defaultPrefs(), files: []backend.FileEntry{{Path: "normal.txt", Name: "normal.txt"}}}
 	a.reindexFileTree()

@@ -1238,7 +1238,7 @@ func TestSubagentToolsExcludeInteractiveToolsAndIncludeMCP(t *testing.T) {
 			Schema: map[string]any{"type": "object", "properties": map[string]any{}},
 		}},
 	}
-	tools := app.subagentTools(ConfigState{})
+	tools := subagentTools(ConfigState{}, false)
 	available := map[string]bool{"ToolSearch": false, "ToolExec": false, "edit": false, "command": false, "fetch": false}
 	for _, tool := range tools {
 		if tool.Function == nil {

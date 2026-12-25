@@ -135,7 +135,13 @@ func TestStructuredDelegateAskUsesSameToolCallAndOnlyParentPopup(t *testing.T) {
 					qid, oid = "q1", "o2"
 				}
 				answer, _ := json.Marshal(delegateAskAnswer{AskID: notice.askID, Answers: []AskSubmittedAnswer{{QuestionID: qid, SelectedOptionIDs: []string{oid}}}})
-				calls.WriteString(sseChatToolCallChunk("send-"+role, "subagent", string(mustDelegateTestJSON(map[string]any{"action": "send", "id": notice.id, "task": string(answer)}))))
+				args := map[string]any{"action": "send", "id": notice.id}
+				if role == "storage" {
+					args["answer"] = json.RawMessage(answer)
+				} else {
+					args["task"] = string(answer) // Legacy double-encoded answer.
+				}
+				calls.WriteString(sseChatToolCallChunk("send-"+role, "subagent", string(mustDelegateTestJSON(args))))
 			}
 			fmt.Fprint(w, calls.String()+sseChatFinishChunk("tool_calls")+sseDone)
 			return

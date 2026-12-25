@@ -10,6 +10,17 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
+// 模型容易照抄示例。只给嵌套或转义容易出错的调用留示例，并随 purpose 一起注入，
+// 让示例符合最终下发的必填字段。执行器仍容忍缺少用途，避免展示信息阻断实际操作。
+var builtinToolExamples = map[string]string{
+	"edit":            `{"purpose":"Return the error","path":"app.go","changes":[{"oldText":"if err != nil {\n\treturn nil\n}","newText":"if err != nil {\n\treturn err\n}"}]}`,
+	"remote_edit":     `{"purpose":"Fix the port","alias":"dev","path":"/srv/app/config.yml","changes":[{"oldText":"port: 80\n","newText":"port: 8080\n"}]}`,
+	"read":            `{"purpose":"Check startup","files":[{"path":"main.go","startLine":10,"endLine":40},{"path":"app.log","tailLines":20}]}`,
+	"remote_transfer": `{"purpose":"Download log","alias":"dev","action":"download","files":[{"remotePath":"/var/log/app.log","localPath":".tmp/app.log"}]}`,
+	"ask":             `{"purpose":"Choose storage","questions":[{"question":"Which database?","options":[{"label":"SQLite","description":"Local file","recommended":true},{"label":"PostgreSQL","description":"Shared server"}]}]}`,
+	"micro_compact":   `{"purpose":"Keep test result","trims":[{"id":"c1","reason":"go test ./api passed after fixing the timeout"}]}`,
+}
+
 // Inject once at the model boundary. Tool DTOs and nested batch items keep their
 // original contracts. MCP schemas may already have a business field named purpose.
 func withToolPurposes(tools []openai.Tool) []openai.Tool {
@@ -28,11 +39,14 @@ func withToolPurposes(tools []openai.Tool) []openai.Tool {
 		}
 		property := map[string]any{
 			"type":        "string",
-			"description": "Brief purpose of this call in the user's language (under 30 characters).",
+			"description": "Purpose in the user's language, under 30 characters.",
 		}
 		addPurposeProperty(schema, field, property)
 		schema["required"] = append(schemautil.StringSlice(schema["required"]), field)
 		schema[schemautil.PurposeFieldKey] = field
+		if example := builtinToolExamples[fn.Name]; field == "purpose" && example != "" {
+			fn.Description += " Example: " + example
+		}
 		fn.Parameters = schema
 	}
 	return out

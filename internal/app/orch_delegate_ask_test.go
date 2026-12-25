@@ -93,8 +93,8 @@ func TestSubagentQuestionsUseMainAskAndIsolateAnswers(t *testing.T) {
 			return
 		}
 		if requestHasMessage(req, "user", ids["style"]+" question role=") && styleAsked.CompareAndSwap(false, true) {
-			if !requestHasMessage(req, "user", "Only when user input is required") {
-				t.Error("missing host question-routing guidance")
+			if !toolsContainBuiltin(req.Tools, "ask") || delegateTestAskID(req, ids["style"]) == "" {
+				t.Error("parent cannot route the child question")
 			}
 			fmt.Fprint(w, subagentToolCallReply("ask", runTestAskArgs))
 			return
@@ -220,7 +220,7 @@ func TestSubagentAskDisabledDeliversBlockerAsReport(t *testing.T) {
 			parentReceived, sawChild := false, false
 			for _, req := range requests {
 				parentReceived = parentReceived || requestHasMessage(req, "user", "report="+report)
-				if !requestHasMessage(req, "system", "Complete only the assigned task for the parent") {
+				if toolsContainBuiltin(req.Tools, "subagent") {
 					continue
 				}
 				sawChild = true

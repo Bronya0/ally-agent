@@ -17292,18 +17292,6 @@ func (msgs Messages) UiD35b1a720b16() string {
 	return Catalog.Format(msgs.locale, "ui_d35b1a720b16", nil)
 }
 
-// UiDb0245f9f1cf says "Enter the file name and press Enter to search. Clear and press Enter to restore."
-// in the language the app shows.
-func UiDb0245f9f1cf() string {
-	return Catalog.Say("ui_db0245f9f1cf", nil)
-}
-
-// UiDb0245f9f1cf says "Enter the file name and press Enter to search. Clear and press Enter to restore."
-// in the language of msgs.
-func (msgs Messages) UiDb0245f9f1cf() string {
-	return Catalog.Format(msgs.locale, "ui_db0245f9f1cf", nil)
-}
-
 // Ui0efc7d43cfba says "Enter the file name and press Enter to search; clear and press Enter to restore the directory tree"
 // in the language the app shows.
 func Ui0efc7d43cfba() string {

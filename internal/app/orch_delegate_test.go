@@ -399,7 +399,7 @@ func TestSubagentToolsFollowConfiguredPermissions(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	cfg := ConfigState{Workspace: t.TempDir()}
 	writeTestFile(t, cfg.Workspace, "evidence.txt", "ok")
-	tools := chatDelegateTools(cfg)
+	tools := subagentTools(cfg, true)
 	ctx := withBuiltinToolAvailability(t.Context(), tools)
 	for _, name := range []string{"read", "list_files", "calculate", "command", "web_fetch", "toolsearch", "toolexec", "edit", "create", "delete", "remote_edit", "remote_transfer"} {
 		if builtinToolDisabled(ctx, cfg, name) {
@@ -418,7 +418,7 @@ func TestSubagentToolsFollowConfiguredPermissions(t *testing.T) {
 	}
 	cfg.DisabledTools = []string{"fetch", "create", "read"}
 	cfg.SubagentDisabledTools = []string{"command", "ToolExec"}
-	ctx = withBuiltinToolAvailability(t.Context(), chatDelegateTools(cfg))
+	ctx = withBuiltinToolAvailability(t.Context(), subagentTools(cfg, true))
 	for _, name := range []string{"web_fetch", "list_files", "create", "read", "fetch", "toolexec", "toolsearch", "command"} {
 		if !builtinToolDisabled(ctx, cfg, name) {
 			t.Fatalf("unexpected %s", name)

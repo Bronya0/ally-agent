@@ -92,13 +92,9 @@ func TestSubagentSchemaOnlyExposesCurrentArguments(t *testing.T) {
 		if tool.Function == nil || tool.Function.Name != "subagent" {
 			continue
 		}
-		if !strings.Contains(tool.Function.Description, "Do not call wait or poll for subagents") ||
-			!strings.Contains(tool.Function.Description, "finish your reply if none remains") {
-			t.Fatal("the schema must tell the main agent to let the host deliver subagent updates")
-		}
 		schema := tool.Function.Parameters.(map[string]any)
 		fields := schema["properties"].(map[string]any)
-		for _, name := range []string{"action", "id", "task", "role", "maxSteps"} {
+		for _, name := range []string{"action", "id", "task", "answer", "role", "maxSteps"} {
 			if _, ok := fields[name]; !ok {
 				t.Fatalf("missing subagent argument %s", name)
 			}

@@ -50,13 +50,13 @@ const (
 	microcompactTurnMarker = "[trimmed tool calls]"
 	// microcompactQuota is the shared tool-result threshold for both cleanup
 	// and its per-request reminder.
-	microcompactQuota = 40
+	microcompactQuota = toolshared.MicrocompactQuota
 	// microcompactMaxTrims bounds the input array in one call.
 	microcompactMaxTrims = toolshared.MicrocompactMaxTrims
 	// microcompactMaxReason bounds one conclusion. A longer reason is cut rather
 	// than dropped: refusing the entry would waste the clear the model just paid a
 	// call for, and the head of a summary is the part worth keeping.
-	microcompactMaxReason = 300
+	microcompactMaxReason = toolshared.MicrocompactMaxReason
 	// microcompactNoticeLimit is how many results the hint names. A turn that
 	// can fold is listed whole or not at all, so the biggest one may overrun
 	// this; the limit then only bounds the rows that stand alone.

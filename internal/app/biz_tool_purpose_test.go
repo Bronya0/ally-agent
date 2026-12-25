@@ -16,6 +16,20 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
+func TestBuiltinExamplesMatchModelSchemas(t *testing.T) {
+	tools := modelToolSchemaProjection(withToolPurposes(chatTools()))
+	for name, example := range builtinToolExamples {
+		i := slices.IndexFunc(tools, func(tool openai.Tool) bool { return tool.Function.Name == name })
+		if i < 0 || !json.Valid([]byte(example)) {
+			t.Fatalf("invalid tool or example for %s", name)
+		}
+		schema := tools[i].Function.Parameters.(map[string]any)
+		if violations := schemautil.ValidateArgs(schema, []byte(example)); len(violations) != 0 {
+			t.Errorf("%s example: %v", name, violations)
+		}
+	}
+}
+
 func TestPurposeContractIsTopLevelAndDetached(t *testing.T) {
 	a := &App{}
 	original := chatTools()

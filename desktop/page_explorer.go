@@ -408,9 +408,8 @@ func (a *desktop) fileTree() {
 			ui.Cmd, ui.KeyV, func() { a.pasteFiles(services, "") })
 		uikit.PaneBar(uikit.PaneBarOptions{Height: 34, PadX: padRow, Gap: 3, AlignCenter: true, BottomBorder: true}, func() {
 
-			search := uikit.Input(&a.filesF.Search.Input).Placeholder("").OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
+			uikit.Input(&a.filesF.Search.Input).Placeholder("").OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
 				Label(locales.Text("搜索工作区文件")).Style(s.Height(26)).Style(s.Padding(0, 6)).Style(s.FontSize(fsSmall)).Style(s.Grow(1))
-			uikit.Tooltip(search, locales.Text("输入文件名后回车搜索，清空后回车还原"))
 			uikit.IconButton("explorer-refresh", locales.Text("刷新"), iconImage("refresh"), 22, uikit.IconQuiet, func() { a.searchFiles(a.filesF.Search.Input) }, ink)
 			if t := a.current(); t != nil {
 				state := a.editorState(editorScopeForTab(t))

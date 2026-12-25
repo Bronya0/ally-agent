@@ -33,7 +33,7 @@ func TestGrepToolIsRemoved(t *testing.T) {
 	for _, tools := range [][]openai.Tool{
 		toolshared.Builtins(),
 		a.buildToolsForSession("search", a.config),
-		a.subagentTools(a.config),
+		subagentTools(a.config, false),
 	} {
 		for _, tool := range tools {
 			if tool.Function != nil && tool.Function.Name == "grep" {
@@ -245,6 +245,30 @@ func TestExplorerSearchLiteralFileNames(t *testing.T) {
 	result, err := a.SearchExplorerFiles(t.Context(), root, "-a[1].zip")
 	if err != nil || len(result.Entries) != 1 || result.Entries[0].Path != ".hidden/-A[1].ZIP" {
 		t.Fatalf("matches = %+v, %v", result, err)
+	}
+}
+
+func TestExplorerFDSearchPreservesSymlinkMetadata(t *testing.T) {
+	useBundledFDFixture(t)
+	a := newApiTestApp(t)
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "src"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "src", "needle.txt"), []byte("content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("needle.txt", filepath.Join(root, "src", "needle-link.txt")); err != nil {
+		t.Skipf("file symlink unavailable: %v", err)
+	}
+	got, err := a.SearchExplorerFiles(t.Context(), root, "needle")
+	if err != nil || len(got.Entries) != 2 || got.Count != 2 {
+		t.Fatalf("search entries = %+v, %v", got, err)
+	}
+	for _, e := range got.Entries {
+		if e.Dir || e.Symlink != (e.Name == "needle-link.txt") {
+			t.Fatalf("incorrect link metadata: %+v", e)
+		}
 	}
 }
 
