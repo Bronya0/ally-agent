@@ -33,17 +33,16 @@ type uiPrefs struct {
 	// RailGroupOpen remembers which workspaces show their sessions in the rail's
 	// tree. A workspace without an entry follows the current one: only the
 	// workspace in use is open, so a long history stays a short list.
-	RailGroupOpen           map[string]bool `json:"railGroupOpen,omitempty"`
-	HideWelcomeAvatar       bool            `json:"hideWelcomeAvatar,omitempty"`
-	Avatar                  string          `json:"avatar"`
-	RecentModels            []string        `json:"recentModels"`
-	LastToolMode            string          `json:"lastToolMode,omitempty"`
-	RecentSubagentModels    []string        `json:"recentSubagentModels,omitempty"`
-	RecentWorkspaces        []string        `json:"recentWorkspaces,omitempty"`
-	DisableWorkspacePrompts bool            `json:"disableWorkspacePrompts,omitempty"`
-	TreeWidth               float32         `json:"treeWidth"`
-	SeenReleaseNotes        string          `json:"seenReleaseNotes"`
-	DismissedUpdateTag      string          `json:"dismissedUpdateTag"`
+	RailGroupOpen        map[string]bool `json:"railGroupOpen,omitempty"`
+	HideWelcomeAvatar    bool            `json:"hideWelcomeAvatar,omitempty"`
+	Avatar               string          `json:"avatar"`
+	RecentModels         []string        `json:"recentModels"`
+	LastToolMode         string          `json:"lastToolMode,omitempty"`
+	RecentSubagentModels []string        `json:"recentSubagentModels,omitempty"`
+	RecentWorkspaces     []string        `json:"recentWorkspaces,omitempty"`
+	TreeWidth            float32         `json:"treeWidth"`
+	SeenReleaseNotes     string          `json:"seenReleaseNotes"`
+	DismissedUpdateTag   string          `json:"dismissedUpdateTag"`
 	// AutostartInitialized gates the one-time default, not the current OS state.
 	AutostartInitialized bool   `json:"autostartInitialized"`
 	VoiceInputEnabled    bool   `json:"voiceInputEnabled,omitempty"`

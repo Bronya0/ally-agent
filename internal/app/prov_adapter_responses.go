@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptrace"
 	"slices"
 	"strings"
 
@@ -59,7 +58,6 @@ func (a *App) streamOpenAIResponses(ctx context.Context, cfg ConfigState, model 
 			break
 		}
 		wait := llmRetryDelayForError(retryNum, err)
-		notePerfRetry(ctx, err, wait)
 		emitLLMRetryEvent(onEvent, retryNum, retryMax, err, wait)
 		if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {
 			return nil, waitErr
@@ -77,11 +75,6 @@ func (a *App) streamOpenAIResponses(ctx context.Context, cfg ConfigState, model 
 // 返回值报告本次尝试是否已产出输出(文本/推理/工具调用/图片任一非空),
 // 调用方据此判定适配器内重试是否安全(无输出则重试不会造成重复)。
 func (a *App) openAIResponsesStreamAttempt(ctx context.Context, cfg ConfigState, body legacyopenai.CreateResponseRequest, onEvent func(modelStreamEvent)) (result *modelStreamResult, emitted bool, err error) {
-	diagnostic := beginPerfAttempt(ctx, cfg, string(body.Model))
-	defer func() { diagnostic.finish(err) }()
-	if diagnostic != nil {
-		ctx = context.WithValue(ctx, perfAttemptKey{}, diagnostic)
-	}
 	stream, err := newOpenAIResponsesSSEStream(ctx, cfg, body)
 	if err != nil {
 		noteRunModelUsage(ctx, nil, nil)
@@ -93,7 +86,6 @@ func (a *App) openAIResponsesStreamAttempt(ctx context.Context, cfg ConfigState,
 			a.recordLLMUsageContext(ctx, string(body.Model), cfg.Workspace, stream.observedUsage, 0)
 		}
 	}()
-	stream.diagnostic = diagnostic
 	return a.consumeOpenAIResponsesStream(cfg, body, stream, onEvent)
 }
 
@@ -152,7 +144,6 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 
 	for stream.Next() {
 		event, rawEvent, err := stream.Event()
-		stream.diagnostic.event(string(event.Type), rawEvent)
 		if err != nil {
 			if cfg.AuthType != authChatGPTOAuth && isIncompleteStreamJSON(err) && len(toolCalls) == 0 && (assistant.Len() > 0 || reasoning.Len() > 0) {
 				break
@@ -614,7 +605,6 @@ type openAIResponsesSSEStream struct {
 	tail          *idleTimeoutReader
 	callIDs       *toolcall.CallIDFoundry
 	observedUsage *modelUsage
-	diagnostic    *perfAttempt
 	authorization string // only used to redact error events; never exposed
 	requestID     string
 	decoder       *responsesSSEDecoder
@@ -700,11 +690,6 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 	if err != nil {
 		return nil, err
 	}
-	diagnostic, _ := ctx.Value(perfAttemptKey{}).(*perfAttempt)
-	if diagnostic != nil {
-		diagnostic.request(cfg, requestBody)
-		req = req.WithContext(httptrace.WithClientTrace(req.Context(), diagnostic.trace()))
-	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	if apiKey := strings.TrimSpace(cfg.APIKey); apiKey != "" {
@@ -718,6 +703,7 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 
 	clientCopy := *client
 	client = &clientCopy
+	restrictProviderRedirects(client)
 	client.Transport = &retryAfterCaptureTransport{base: client.Transport}
 	var resp *http.Response
 	if cfg.AuthType == authChatGPTOAuth {
@@ -731,12 +717,7 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 	if err != nil {
 		return nil, err
 	}
-	if diagnostic != nil {
-		diagnostic.run.mu.Lock()
-		diagnostic.row["request_id"] = resp.Header.Get("x-request-id")
-		diagnostic.row["http_status"] = resp.StatusCode
-		diagnostic.run.mu.Unlock()
-	}
+	resp.Body = modelResponseBody(resp, defaultStreamIdleTimeout)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		defer resp.Body.Close()
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxToolOutput))
@@ -762,7 +743,6 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 		}
 		return nil, failure
 	}
-	resp.Body = newIdleTimeoutReader(resp.Body, defaultStreamIdleTimeout)
 	decoder := newResponsesSSEDecoder(resp)
 	if decoder == nil {
 		resp.Body.Close()

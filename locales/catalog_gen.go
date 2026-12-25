@@ -288,30 +288,6 @@ func (msgs Messages) UiAllyHomeGreeting() string {
 	return Catalog.Format(msgs.locale, "ui_ally_home_greeting", nil)
 }
 
-// UiWorkspaceOpeningPromptsNote says "Suggestions use the first messages of previous chats in this workspace only. Click a suggestion to send it."
-// in the language the app shows.
-func UiWorkspaceOpeningPromptsNote() string {
-	return Catalog.Say("ui_workspace_opening_prompts_note", nil)
-}
-
-// UiWorkspaceOpeningPromptsNote says "Suggestions use the first messages of previous chats in this workspace only. Click a suggestion to send it."
-// in the language of msgs.
-func (msgs Messages) UiWorkspaceOpeningPromptsNote() string {
-	return Catalog.Format(msgs.locale, "ui_workspace_opening_prompts_note", nil)
-}
-
-// UiWorkspaceOpeningPrompts says "Show frequent openers"
-// in the language the app shows.
-func UiWorkspaceOpeningPrompts() string {
-	return Catalog.Say("ui_workspace_opening_prompts", nil)
-}
-
-// UiWorkspaceOpeningPrompts says "Show frequent openers"
-// in the language of msgs.
-func (msgs Messages) UiWorkspaceOpeningPrompts() string {
-	return Catalog.Format(msgs.locale, "ui_workspace_opening_prompts", nil)
-}
-
 // UiChatHomeTitle says "Chat home"
 // in the language the app shows.
 func UiChatHomeTitle() string {

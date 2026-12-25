@@ -90,16 +90,3 @@ func HoverFooter(o HoverFooterOptions, build func()) ui.Element {
 		return 0
 	}).Children(build)
 }
-
-// SuggestionChip exposes the full label through its tooltip and activation
-// while letting native single-line layout shorten it to the available width.
-func SuggestionChip(key any, label, tip string, action func()) ui.Element {
-	b, text := ButtonWithOptions(key, label, ButtonGhost, true, nil, ActionOptions{Round: true})
-	text.Style(s.FontSize(FontSmall), s.TextColor(SecondaryInk(nil)), s.MinWidth(0))
-	b.Label(tip).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Padding(0, ButtonPadXSmall))
-	return Tooltip(b, tip).OnClick(func() {
-		if b.Valid() && action != nil {
-			action()
-		}
-	})
-}

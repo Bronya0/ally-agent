@@ -592,7 +592,7 @@ INFORMATION BUDGET:
 	if compactionMaxTokens <= 0 {
 		compactionMaxTokens = defaultMaxTokensForAPIFormat(cfg.APIFormat)
 	}
-	summary, usage, err := a.streamModelTextWithUsage(perfReason(ctx, "compaction"), cfg, cfg.Model, compactionMessages, compactionMaxTokens, onDelta)
+	summary, usage, err := a.streamModelTextWithUsage(ctx, cfg, cfg.Model, compactionMessages, compactionMaxTokens, onDelta)
 	if err != nil {
 		// The model and endpoint belong in the error: the transport error only
 		// names the URL, which is exactly what the user cannot map back to a

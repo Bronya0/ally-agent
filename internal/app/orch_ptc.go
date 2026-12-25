@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -48,8 +49,14 @@ var ErrPTCUnavailable = errors.New("Persistent PTC requires Python 3; select Sta
 var errPTCStateReset = errors.New("PTC environment changed after this model step began; no script ran. Recreate variables and verify earlier effects before repeating work")
 
 // PTC uses the user's existing Python; it is deliberately not an OS sandbox.
+// Probe the actual worker handshake: --version alone also succeeds for shell
+// shims that cannot forward the multi-line -c program on Windows.
 func findPTCPython(ctx context.Context) (string, error) {
-	for _, name := range []string{"python3", "python"} {
+	names := []string{"python3", "python"}
+	if runtime.GOOS == "windows" {
+		names = []string{"python.exe", "python3.exe"}
+	}
+	for _, name := range names {
 		exe, err := exec.LookPath(name)
 		if err != nil || shouldSkipPythonExecutable(exe) {
 			continue
@@ -59,12 +66,17 @@ func findPTCPython(ctx context.Context) (string, error) {
 			continue
 		}
 		probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		cmd := exec.CommandContext(probeCtx, exe, "--version")
-		hideCommandWindow(cmd)
-		out, err := cmd.CombinedOutput()
+		cmd := exec.CommandContext(probeCtx, exe, "-I", "-u", "-c", ptcProgram)
+		configurePTCPythonCommand(cmd)
+		cmd.Stdin = strings.NewReader("")
+		out, err := cmd.Output()
 		cancel()
-		if err == nil && strings.HasPrefix(parsePythonVersion(string(out)), "3.") {
+		var ready struct{ Type string }
+		if err == nil && json.Unmarshal(out, &ready) == nil && ready.Type == "ready" {
 			return exe, nil
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
 		}
 	}
 	return "", ErrPTCUnavailable
@@ -283,13 +295,7 @@ func (w *ptcWorker) receive(v any) error {
 	return decoder.Decode(v)
 }
 
-func startPTCWorker(ctx context.Context, workspace string) (*ptcWorker, error) {
-	exe, err := findPTCPython(ctx)
-	if err != nil {
-		return nil, err
-	}
-	cmd := exec.Command(exe, "-I", "-u", "-c", ptcProgram)
-	cmd.Dir = workspace
+func configurePTCPythonCommand(cmd *exec.Cmd) {
 	cmd.Env = []string{}
 	// Avoid passing model credentials through environment variables. This is not
 	// a sandbox: the explicitly opted-in worker still has normal user rights.
@@ -299,6 +305,16 @@ func startPTCWorker(ctx context.Context, workspace string) (*ptcWorker, error) {
 		}
 	}
 	hideCommandWindow(cmd)
+}
+
+func startPTCWorker(ctx context.Context, workspace string) (*ptcWorker, error) {
+	exe, err := findPTCPython(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(exe, "-I", "-u", "-c", ptcProgram)
+	cmd.Dir = workspace
+	configurePTCPythonCommand(cmd)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

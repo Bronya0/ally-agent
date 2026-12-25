@@ -1754,8 +1754,6 @@ var sourceKeys = map[string]string{
 	"PTC 模式需要本机 Python 3。": "ui_tool_mode_python_required",
 	"标准模式":                 "ui_tool_mode_standard",
 	"常规工具调用":               "ui_tool_mode_standard_note",
-	"仅影响当前会话；会话工具配置优先于全局默认。":      "ui_tool_mode_tooltip",
-	"请等待当前任务完成":                   "ui_wait_current_task",
-	"显示常用开场":                      "ui_workspace_opening_prompts",
-	"仅根据当前工作区以往对话的首句生成建议。点击才会发送。": "ui_workspace_opening_prompts_note",
+	"仅影响当前会话；会话工具配置优先于全局默认。": "ui_tool_mode_tooltip",
+	"请等待当前任务完成":              "ui_wait_current_task",
 }

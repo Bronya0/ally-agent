@@ -553,7 +553,7 @@ func (a *App) TestNativeVoiceEndpoint(model VoiceModelConfig) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	client := proxyHTTPClient(cfg, true, 8*time.Second)
+	client := providerHTTPClient(cfg, true, 8*time.Second)
 	probe := func(method string) (int, string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
@@ -779,7 +779,7 @@ func (a *App) doVoiceRequest(cfg ConfigState, model VoiceModelConfig, method, en
 		req.Header[name] = append([]string(nil), values...)
 	}
 	applyVoiceAuth(req, model)
-	resp, err := proxyHTTPClient(cfg, true, timeout).Do(req)
+	resp, err := providerHTTPClient(cfg, true, timeout).Do(req)
 	if err != nil {
 		return voiceReply{}, fmt.Errorf("请求语音服务失败：%w", err)
 	}

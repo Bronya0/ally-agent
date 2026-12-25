@@ -21,7 +21,7 @@ func TestPTCRejectsAStaleCellBeforeExecuting(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	cfg := ConfigState{Workspace: t.TempDir()}
 	ctx := ptcTestContext(t.Context())
 	id := "stale-cell"
@@ -57,7 +57,7 @@ func TestPTCNestedReadImageIsAttachedNotSerialized(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	cfg := ConfigState{Workspace: t.TempDir()}
 	if err := os.WriteFile(filepath.Join(cfg.Workspace, "image.png"), []byte("\x89PNG\r\n\x1a\nmock"), 0600); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestPTCParallelLanesAndOrderedMutation(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	cfg := ConfigState{Workspace: t.TempDir(), ToolConcurrency: 4}
 	r := ptcTestRun(t, a, ptcTestContext(t.Context()), cfg, "ordered", `a,b=tools.parallel([('create',{'path':'ordered.txt','content':'ready'}),('read',{'files':[{'path':'ordered.txt'}]})]); print(a['outcome'],b['outcome']); print(b['data']['files'][0]['content'])`)
 	if !strings.Contains(r.Output, "ready") || r.ParallelBatches != 0 || r.toolOutcome() != toolSucceeded {
@@ -129,7 +129,7 @@ func TestPTCAggregateFailureAndDeadlines(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	r := ptcTestRun(t, a, ctx, cfg, "failure", `ok=tools.calculate(expression="1+1"); bad=tools.call("not_available",{}); print(ok["outcome"],bad["outcome"])`)
 	if r.Interpreter != toolSucceeded || r.toolOutcome() != toolPartial || len(r.Calls) != 2 || r.Calls[1].ErrorCode != "E_TOOL_DISABLED" {
 		t.Fatalf("nested failure hidden: %+v", r)
@@ -172,7 +172,7 @@ func TestPTCRejectsConcurrentSDKButRetainsBoundMethods(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	cfg := ConfigState{Workspace: t.TempDir()}
 	ctx := ptcTestContext(t.Context())
 	id := "threaded"
@@ -202,7 +202,7 @@ func TestFinishCancelledRunResetsIdlePTC(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	const id, run = "cancelled-ptc", "cancelled-between-cells"
 	cfg := ConfigState{Workspace: t.TempDir()}
 	ctx := ptcTestContext(t.Context())

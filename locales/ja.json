@@ -20,8 +20,6 @@
   "ui_agent_dispatch": "タスクの割り当て",
   "ui_show_welcome_avatar": "ウェルカム画面のアバターを表示",
   "ui_ally_home_greeting": "今日、Ally に何ができますか？",
-  "ui_workspace_opening_prompts_note": "このワークスペース内の過去のチャットの最初のメッセージだけを使います。候補をクリックすると送信します。",
-  "ui_workspace_opening_prompts": "よく使う最初のメッセージを表示",
   "ui_chat_home_title": "チャットのホーム",
   "ui_wait_current_task": "現在のタスクが完了するまでお待ちください",
   "ui_mermaid_fullscreen": "全画面",

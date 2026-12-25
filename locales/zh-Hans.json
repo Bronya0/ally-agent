@@ -20,8 +20,6 @@
   "ui_agent_dispatch": "任务下发",
   "ui_show_welcome_avatar": "显示欢迎页形象",
   "ui_ally_home_greeting": "Ally 今天有什么能帮你的？",
-  "ui_workspace_opening_prompts_note": "仅根据当前工作区以往对话的首句生成建议。点击才会发送。",
-  "ui_workspace_opening_prompts": "显示常用开场",
   "ui_chat_home_title": "对话首页",
   "ui_wait_current_task": "请等待当前任务完成",
   "ui_mermaid_fullscreen": "全屏",

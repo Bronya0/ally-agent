@@ -647,7 +647,7 @@ func cardDanger(s string) ui.Element {
 
 // disclosureIcon uses a stable slot before folding labels, without changing on hover.
 func disclosureIcon(name string, ink style.Color) {
-	iconGlyph(name, 15).Style(style.NoShrink(true), style.TextColor(ink)).Unselectable().PassThrough(true).Label(locales.Text("折叠图标 ") + name)
+	ui.Icon(compactToolIcons[name]).Style(style.Width(compactToolIconSize), style.Height(compactToolIconSize), style.NoShrink(true), style.TextColor(ink)).Unselectable().PassThrough(true).Label(locales.Text("折叠图标 ") + name)
 }
 
 // Transcript navigation stays subordinate to the conversation content.

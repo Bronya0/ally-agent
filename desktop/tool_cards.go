@@ -61,12 +61,12 @@ var toolTable = map[string]toolDescriptor{
 	"scheduled_task":     {"Scheduled Task", true, true, "clock"},
 	"remote_transfer":    {"Transfer", false, true, "transfer"},
 	"screenshot":         {"Screenshot", true, false, "camera"},
-	"render_html":        {"Render", true, true, "code"},
-	"suggest":            {"Suggestions", true, false, "wand"},
-	"wait":               {"Wait", false, true, "clock"},
+	"render_html":        {"Render", true, true, "browser"},
+	"suggest":            {"Suggestions", true, false, "spark"},
+	"wait":               {"Wait", false, true, "hourglass"},
 	"image_generate":     {"Image Generation", true, true, "image"},
 	"image_edit":         {"Image Edit", true, true, "image"},
-	"micro_compact":      {"MicroCompact", false, false, "purify"},
+	"micro_compact":      {"MicroCompact", false, false, "compress"},
 }
 
 // Keep the server identity consistent across independent SSH cards.

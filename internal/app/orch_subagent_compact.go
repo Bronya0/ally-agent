@@ -123,7 +123,6 @@ func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigS
 		if runStatusDue(step) {
 			*messages = appendRunStatus(*messages, step, c.tokens(*messages), cfg, budget-step, budget)
 		}
-		ctx = perfReason(ctx, "overflow_recovery")
 	}
 }
 

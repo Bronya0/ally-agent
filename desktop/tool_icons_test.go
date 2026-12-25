@@ -14,7 +14,7 @@ func TestBuiltinToolIcons(t *testing.T) {
 		}
 		name := tool.Function.Name
 		glyph := toolIconName(name)
-		if glyph == "toolbox" || icons[glyph] == nil && originalRailIcons[glyph] == nil {
+		if glyph == "toolbox" || compactToolIcons[glyph] == nil {
 			t.Errorf("built-in tool %q has no dedicated glyph: %q", name, glyph)
 		}
 	}
@@ -31,9 +31,12 @@ func TestBuiltinToolIcons(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"run_code", "future_tool"} {
+	if compactToolIcons["ssh"] == nil {
+		t.Fatal("missing SSH group glyph")
+	}
+	for _, name := range []string{"run_code", "future_tool", "remote_run_command"} {
 		glyph := toolIconName(name)
-		if icons[glyph] == nil && originalRailIcons[glyph] == nil {
+		if compactToolIcons[glyph] == nil {
 			t.Errorf("%q has no glyph: %q", name, glyph)
 		}
 	}

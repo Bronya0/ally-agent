@@ -62,7 +62,7 @@ func TestAdaptiveChatWidthMounted(t *testing.T) {
 		}
 		want := min(chatContentWidth(pane), pane-2*composerSideInset)
 		t.Logf("pane %.0f: transcript %.1f at %.1f; composer %.1f at %.1f", pane, group.W, group.X, input.W, input.X)
-		if !nearWidth(group.W, want) || !nearWidth(input.W, want) || !nearWidth(group.X, input.X) {
+		if !nearWidth(group.W, want) || !nearWidth(input.W+2*gapInline+2, want) || !nearWidth(group.X+gapInline+1, input.X) {
 			t.Errorf("pane %.0f transcript/composer: %v %v, want matching edges and width %.1f", pane, group, input, want)
 		}
 		if !nearWidth(group.Center().X, pane/2) || !nearWidth(input.Center().X, pane/2) {
@@ -75,7 +75,7 @@ func TestAdaptiveChatWidthMounted(t *testing.T) {
 }
 
 // The welcome card and transcript composer share the same outer width. The
-// home text area is inset within its integrated card, unlike the inline one.
+// text area is inset within the shared integrated card in both states.
 func TestAdaptiveChatHomeWidth(t *testing.T) {
 	conv := &conversation{ID: "home-width-test", Workspace: t.TempDir()}
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
@@ -115,7 +115,7 @@ func TestAdaptiveChatHomeWidth(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	inline := input()
-	if !nearWidth(home.W+2*gapInline+2, inline.W) || !nearWidth(home.Center().X, inline.Center().X) {
+	if !nearWidth(home.W, inline.W) || !nearWidth(home.Center().X, inline.Center().X) {
 		t.Errorf("the composer changed outer width when leaving home: %v / %v", home, inline)
 	}
 	if conv.Draft != "keep the draft" || !tt.Focused(label) {
@@ -147,7 +147,7 @@ func TestActivityCardSharesComposerWidth(t *testing.T) {
 			t.Fatal("missing input or activity card")
 		}
 		// The tab panel is inside the card's one-DIP border.
-		if !nearWidth(card.Bounds.W+2, input.W) || !nearWidth(card.Bounds.Center().X, input.Center().X) {
+		if !nearWidth(card.Bounds.W, input.W+2*gapInline) || !nearWidth(card.Bounds.Center().X, input.Center().X) {
 			t.Errorf("pane %.0f: card %v must align with input %v", pane, card.Bounds, input)
 		}
 	}

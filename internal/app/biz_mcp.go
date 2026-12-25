@@ -786,7 +786,8 @@ func (m *McpManager) newMcpClient(ctx context.Context, name string, cfg McpServe
 		// 私网许可与 http_request / web_fetch 同一个开关：关掉 allowPrivateNetwork
 		// 时 MCP 服务端也不该能把请求打到 localhost / 内网（旧实现写死放行，等于
 		// 绕过用户刚关掉的那道 SSRF 围栏）。
-		httpClient := proxyHTTPClient(networkCfg, allowPrivate, 0)
+		httpClient := proxyHTTPClientWithHeaderTimeout(networkCfg, allowPrivate, 0, 0)
+		restrictProviderRedirects(httpClient)
 		mcpClient, err = client.NewSSEMCPClient(cfg.URL, client.WithHeaders(cfg.Headers), client.WithHTTPClient(httpClient))
 		if err != nil {
 			return nil, fmt.Errorf("sse client failed: %w", err)
@@ -802,10 +803,12 @@ func (m *McpManager) newMcpClient(ctx context.Context, name string, cfg McpServe
 		// （mcpToolCallTimeout），握手与 tools/list 各有 initCtx/toolsCtx 上限，
 		// 都不依赖这里。WithHTTPTimeout 与 WithHTTPBasicClient 不能并用——后者
 		// 直接替换 client，会把前者的赋值整个丢掉。
+		httpClient := proxyHTTPClientWithHeaderTimeout(networkCfg, allowPrivate, 0, 0)
+		restrictProviderRedirects(httpClient)
 		mcpClient, err = client.NewStreamableHttpClient(
 			cfg.URL,
 			transport.WithHTTPHeaders(cfg.Headers),
-			transport.WithHTTPBasicClient(proxyHTTPClient(networkCfg, allowPrivate, 0)),
+			transport.WithHTTPBasicClient(httpClient),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("http client failed: %w", err)

@@ -69,7 +69,7 @@ func TestPTCRewindDropsWorkerAndNotifiesBeforeFirstCell(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	cfg := a.config
 	id := "rewind-cell-state"
 	// Seed history and actual interpreter data in the turn that will be deleted.
@@ -164,7 +164,7 @@ func TestPTCMainLoopImagesAndExpiredCell(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	cfg := a.config
 	cfg.Workspace = t.TempDir()
 	id := "ptc-image-and-expiry"

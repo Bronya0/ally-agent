@@ -4,7 +4,11 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -14,6 +18,33 @@ import (
 	"time"
 )
 
+// Stop and reap the interpreter before testing.TempDir cleanup: Windows
+// cannot remove a workspace while the worker still holds it as its cwd.
+func stopPTCTestWorkers(t *testing.T, a *App) {
+	t.Helper()
+	a.ptcMu.Lock()
+	workers := make([]*ptcWorker, 0, len(a.ptcWorkers))
+	for _, w := range a.ptcWorkers {
+		workers = append(workers, w)
+	}
+	a.ptcMu.Unlock()
+	a.stopAllPTC()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for _, w := range workers {
+		select {
+		case <-w.done:
+		case <-deadline.C:
+			t.Error("PTC worker did not exit during test cleanup")
+			return
+		}
+	}
+	a.ptcMu.Lock()
+	defer a.ptcMu.Unlock()
+	if len(a.ptcWorkers) != 0 {
+		t.Error("PTC cleanup left a live worker")
+	}
+}
 func ptcTestContext(ctx context.Context) context.Context {
 	_, ctx = ptcPresentation(ctx, chatTools(), true)
 	return ctx
@@ -31,12 +62,51 @@ func ptcTestRun(t *testing.T, a *App, ctx context.Context, cfg ConfigState, id, 
 	}
 	return v
 }
+func TestPTCProbeRejectsVersionOnlyLauncher(t *testing.T) {
+	dir := t.TempDir()
+	name, script := "python3", "#!/bin/sh\nprintf 'Python 3.11.7\\n'\n"
+	if runtime.GOOS == "windows" {
+		name, script = "python3.cmd", "@echo off\r\necho Python 3.11.7\r\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	if exe, err := findPTCPython(t.Context()); !errors.Is(err, ErrPTCUnavailable) {
+		t.Fatalf("version-only launcher admitted as PTC worker: %q, %v", exe, err)
+	}
+}
+
+func TestPTCWindowsPrefersExecutableOverShim(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows launcher regression")
+	}
+	real, err := findPTCPython(t.Context())
+	if err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "python3.cmd"), []byte("@echo off\r\necho Python 3.11.7\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+filepath.Dir(real))
+	exe, err := findPTCPython(t.Context())
+	if err != nil || !strings.EqualFold(exe, real) {
+		t.Fatalf("expected executable %q, got %q: %v", real, exe, err)
+	}
+	a := &App{}
+	defer stopPTCTestWorkers(t, a)
+	r := ptcTestRun(t, a, ptcTestContext(t.Context()), ConfigState{Workspace: t.TempDir()}, "shim", "print(123)")
+	if r.Output != "123\n" || r.Error != "" {
+		t.Fatalf("worker handshake/output failed: %+v", r)
+	}
+}
 func TestPTCPersistentAndIsolatedSessions(t *testing.T) {
 	a := &App{}
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	ctx := ptcTestContext(t.Context())
 	cfg := ConfigState{Workspace: t.TempDir()}
 	r := ptcTestRun(t, a, ctx, cfg, "one", "x=41\nprint(x)")
@@ -62,7 +132,7 @@ func TestPTCBindingAndOutput(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	ctx := ptcTestContext(t.Context())
 	cfg := ConfigState{Workspace: t.TempDir()}
 	r := ptcTestRun(t, a, ctx, cfg, "one", `r=tools.call("not_a_real_tool", {})
@@ -80,7 +150,7 @@ func TestPTCCancellationClearsState(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	ctx := ptcTestContext(t.Context())
 	cfg := ConfigState{Workspace: t.TempDir()}
 	ptcTestRun(t, a, ctx, cfg, "one", "x=1")
@@ -128,7 +198,7 @@ func TestPTCParallelRealTools(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	cfg := ConfigState{Workspace: t.TempDir(), ToolConcurrency: 2}
 	r := ptcTestRun(t, a, ptcTestContext(t.Context()), cfg, "real", `results = tools.parallel([("calculate", {"expression":"1+2"}), {"name":"calculate","args":{"expression":"3*4"}}])
 print([r["data"]["value"] for r in results])`)
@@ -142,7 +212,7 @@ func TestPTCChatThroughMainLoop(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	recorder := &compactRecorder{done: make(chan struct{})}
 	a.events = nativeEventSink{send: recorder.Emit}
 	srv := &planCheckServer{script: func(round int, request string) string {
@@ -247,7 +317,7 @@ func TestPTCDiscoveryUsesFrozenBindings(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	all := chatTools()
 	var enabled []openai.Tool
 	var want ptcDefinition
@@ -311,7 +381,7 @@ func TestPTCInvalidBatchAndUTF8Output(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(a.stopAllPTC)
+	defer stopPTCTestWorkers(t, a)
 	ctx := ptcTestContext(t.Context())
 	cfg := ConfigState{Workspace: t.TempDir()}
 	r := ptcTestRun(t, a, ctx, cfg, "unicode", `x = "中文"

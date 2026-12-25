@@ -44,6 +44,31 @@ func TestForkReplyActionAndExactRequest(t *testing.T) {
 	}
 }
 
+func TestForkActionFollowsMovedRoundFooter(t *testing.T) {
+	a := &desktop{}
+	tab := &conversation{ID: "source", Messages: []map[string]any{
+		{"role": "user", "content": "question"},
+		{"role": "assistant", "content": "answer", "runOutcome": "done", "roundStats": map[string]any{"inputTokens": 23}},
+		{"role": "tool_call", "name": "suggest", "toolCallId": "suggestion"},
+	}}
+	restoreRoundStats(tab)
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(a.theme())
+		ui.Current().DisableAnimations()
+		a.chatMessages(tab, 740)
+	}, 740, 480)
+	defer tt.Close()
+	count := 0
+	for _, node := range tt.AccessAll() {
+		if node.Name == locales.Text("在新对话中分支") {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected one fork action on the round footer, got %d", count)
+	}
+}
+
 func TestForkTemporaryWorkspaceStaysUntilLastTab(t *testing.T) {
 	// The fork carries the same workspace and gets an independent tab slot.
 	root := t.TempDir() + "/ally-temp-fork"

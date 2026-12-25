@@ -949,9 +949,6 @@ func (a *App) streamModelResponse(ctx context.Context, cfg ConfigState, model st
 }
 
 func (a *App) streamModelResponseInner(ctx context.Context, cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, onEvent func(modelStreamEvent)) (*modelStreamResult, error) {
-	ctx, finishPerf := beginPerfRun(ctx, "")
-	defer finishPerf()
-	ctx = perfModelContext(ctx)
 	cfg.APIFormat = normalizeAPIFormat(cfg.APIFormat)
 	if strings.TrimSpace(model) == "" {
 		model = cfg.Model

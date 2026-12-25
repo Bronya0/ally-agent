@@ -237,6 +237,7 @@ func TestSelectChatModelKeepsFiveRecentModels(t *testing.T) {
 	models := make([]backend.ModelConfig, maxRecentModels+2)
 	for i := range models {
 		models[i] = backend.ModelConfig{ProviderName: "provider", Model: fmt.Sprintf("model-%d", i)}
+		a.config.Models = models[:i+1]
 		a.selectChatModel(conv, models[i])
 	}
 

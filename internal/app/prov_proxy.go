@@ -73,11 +73,16 @@ func normalizeProxyMode(value string) string {
 	}
 }
 
-func (a *App) DetectSystemProxy() ProxyStatus {
+func detectSystemProxyStatus() ProxyStatus {
 	status := detectPlatformProxy()
 	if !status.Enabled && status.PACURL == "" && !status.PACUnsupported {
 		status = detectEnvironmentProxy()
 	}
+	return status
+}
+
+func (a *App) DetectSystemProxy() ProxyStatus {
+	status := detectSystemProxyStatus()
 	status.Mode = proxyModeSystem
 	return sanitizeProxyStatus(status)
 }
@@ -134,11 +139,7 @@ func resolveProxy(cfg ConfigState) resolvedProxy {
 		status.HTTPSProxy = proxyURL
 		status.NoProxy = cfg.ProxyNoProxy
 	case proxyModeSystem:
-		status = detectPlatformProxy()
-		if !status.Enabled && status.PACURL == "" && !status.PACUnsupported {
-			status = detectEnvironmentProxy()
-		}
-		return resolveDetectedSystemProxy(status, cfg.ProxyNoProxy)
+		return resolveDetectedSystemProxy(detectSystemProxyStatus(), cfg.ProxyNoProxy)
 	}
 	return resolvedProxy{status: status}
 }
@@ -195,14 +196,22 @@ func proxyMatcher(resolved resolvedProxy) func(*url.URL) (*url.URL, error) {
 }
 
 func proxyHTTPClient(cfg ConfigState, allowPrivate bool, timeout time.Duration) *http.Client {
-	var transport http.RoundTripper = proxyHTTPTransport(cfg, allowPrivate)
+	return proxyHTTPClientWithHeaderTimeout(cfg, allowPrivate, timeout, defaultStreamIdleTimeout)
+}
+
+// MCP owns its handshake and per-call deadlines (including response headers).
+// Its persistent GET stream must not inherit the model's header budget.
+func proxyHTTPClientWithHeaderTimeout(cfg ConfigState, allowPrivate bool, timeout, headerTimeout time.Duration) *http.Client {
+	var transport http.RoundTripper
 	if normalizeProxyMode(cfg.ProxyMode) == proxyModeSystem {
 		// MCP and other long-lived clients must pick up refreshed system settings
 		// too. Each request selects one immutable routing/guard snapshot.
 		networkConfig := ConfigState{ProxyMode: proxyModeSystem, ProxyNoProxy: cfg.ProxyNoProxy}
 		transport = &refreshingProxyTransport{current: func() *http.Transport {
-			return proxyHTTPTransport(networkConfig, allowPrivate)
+			return proxyHTTPTransportWithHeaderTimeout(networkConfig, allowPrivate, headerTimeout)
 		}}
+	} else {
+		transport = proxyHTTPTransportWithHeaderTimeout(cfg, allowPrivate, headerTimeout)
 	}
 	return &http.Client{Transport: transport, Timeout: timeout}
 }
@@ -219,11 +228,36 @@ func (t *refreshingProxyTransport) CloseIdleConnections() {
 	t.current().CloseIdleConnections()
 }
 
+// Credential-bearing API requests may follow same-origin redirects, but not
+// cross-origin redirects. In particular SDK transports must not reattach
+// custom credentials to a redirected request.
+func restrictProviderRedirects(client *http.Client) {
+	previous := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if len(via) > 0 && !sameHTTPOrigin(via[0].URL, req.URL) {
+			return errors.New("refusing cross-origin provider redirect; configure the final endpoint directly")
+		}
+		if previous != nil {
+			return previous(req, via)
+		}
+		return nil
+	}
+}
+
+func providerHTTPClient(cfg ConfigState, allowPrivate bool, timeout time.Duration) *http.Client {
+	client := proxyHTTPClient(cfg, allowPrivate, timeout)
+	restrictProviderRedirects(client)
+	return client
+}
+
 // modelHTTPClient returns the HTTP client used for model API requests: the
 // shared proxy-aware transport with model headers applied after SDK defaults.
 // Model-specific headers take precedence over the global User-Agent.
 func modelHTTPClient(cfg ConfigState, allowPrivate bool, timeout time.Duration) *http.Client {
-	base := proxyHTTPClient(cfg, allowPrivate, timeout)
+	base := providerHTTPClient(cfg, allowPrivate, timeout)
 	var rt http.RoundTripper = &modelHeadersTransport{base: base.Transport, headers: modelRequestHeaders(cfg)}
 	rt = &streamIdleTimeoutTransport{base: rt, timeout: defaultStreamIdleTimeout}
 	rt = &retryAfterCaptureTransport{base: rt}
@@ -298,14 +332,16 @@ func (t *retryAfterCaptureTransport) RoundTrip(req *http.Request) (*http.Respons
 const defaultStreamIdleTimeout = 180 * time.Second
 
 const (
+	modelErrorBodyTimeout   = 15 * time.Second
 	completedSSETailTimeout = 50 * time.Millisecond
 	maxCompletedSSETail     = 32 << 10
 )
 
 var errStreamIdleTimeout = errors.New("stream stalled: no data received within timeout")
 
-// streamIdleTimeoutTransport wraps text/event-stream response bodies with an
-// idleTimeoutReader so stalled streams that stop sending chunks unblock and trigger retries.
+// A streaming model call can return a mislabeled stream or an error response.
+// Success bodies get a sliding idle budget; unsuccessful bodies get a shorter
+// absolute budget so even slow-dripping error pages cannot stall a run.
 type streamIdleTimeoutTransport struct {
 	base    http.RoundTripper
 	timeout time.Duration
@@ -320,16 +356,22 @@ func (t *streamIdleTimeoutTransport) RoundTrip(req *http.Request) (*http.Respons
 	if err != nil || resp == nil || resp.Body == nil {
 		return resp, err
 	}
-	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
-		resp.Body = newIdleTimeoutReader(resp.Body, t.timeout)
-	}
+	resp.Body = modelResponseBody(resp, t.timeout)
 	return resp, nil
+}
+
+func modelResponseBody(resp *http.Response, idle time.Duration) io.ReadCloser {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return newTimedBodyReader(resp.Body, modelErrorBodyTimeout, false)
+	}
+	return newIdleTimeoutReader(resp.Body, idle)
 }
 
 type idleTimeoutReader struct {
 	rc        io.ReadCloser
 	timeout   time.Duration
 	timer     *time.Timer
+	deadline  time.Time
 	mu        sync.Mutex
 	closed    bool
 	timedOut  bool
@@ -337,20 +379,33 @@ type idleTimeoutReader struct {
 }
 
 func newIdleTimeoutReader(rc io.ReadCloser, timeout time.Duration) io.ReadCloser {
+	return newTimedBodyReader(rc, timeout, true)
+}
+
+func newTimedBodyReader(rc io.ReadCloser, timeout time.Duration, sliding bool) io.ReadCloser {
 	if timeout <= 0 || rc == nil {
 		return rc
 	}
-	r := &idleTimeoutReader{
-		rc:      rc,
-		timeout: timeout,
+	r := &idleTimeoutReader{rc: rc, deadline: time.Now().Add(timeout)}
+	if sliding {
+		r.timeout = timeout
 	}
+	r.mu.Lock() // Publish the timer before its callback can acquire the lock.
 	r.timer = time.AfterFunc(timeout, r.onTimeout)
+	r.mu.Unlock()
 	return r
 }
 
 func (r *idleTimeoutReader) onTimeout() {
 	r.mu.Lock()
-	if r.closed || r.readEnded {
+	if r.closed || r.readEnded || r.timedOut {
+		r.mu.Unlock()
+		return
+	}
+	// An already-dispatched callback may acquire the lock after a successful
+	// read extended the deadline. Honor the active deadline, not the old timer.
+	if remaining := time.Until(r.deadline); remaining > 0 {
+		r.timer.Reset(remaining)
 		r.mu.Unlock()
 		return
 	}
@@ -369,7 +424,8 @@ func (r *idleTimeoutReader) Read(p []byte) (int, error) {
 	if err != nil {
 		r.readEnded = true
 		r.timer.Stop()
-	} else if !r.closed && r.timeout > 0 {
+	} else if !r.closed && r.timeout > 0 && n > 0 {
+		r.deadline = time.Now().Add(r.timeout)
 		r.timer.Reset(r.timeout)
 	}
 	return n, err
@@ -400,6 +456,7 @@ func (r *idleTimeoutReader) drainCompletedTail() {
 		return
 	}
 	r.timeout = 0 // Don't extend the deadline as more tail bytes arrive.
+	r.deadline = time.Now().Add(completedSSETailTimeout)
 	r.timer.Reset(completedSSETailTimeout)
 	r.mu.Unlock()
 	_, _ = io.Copy(io.Discard, io.LimitReader(r, maxCompletedSSETail))
@@ -462,49 +519,108 @@ type proxyTransportEntry struct {
 
 var proxyTransportCache = struct {
 	sync.Mutex
-	entries map[proxyTransportKey]proxyTransportEntry
+	entries    map[proxyTransportKey]proxyTransportEntry
+	generation uint64
 }{entries: map[proxyTransportKey]proxyTransportEntry{}}
 
+type systemProxySnapshot struct {
+	sync.Mutex
+	status     ProxyStatus
+	checked    time.Time
+	generation uint64
+}
+
+var systemProxyCache systemProxySnapshot
+
+// Coalesce platform detection across transport keys. macOS may invoke scutil,
+// so this lock must never be acquired while the transport pool is locked.
+func (s *systemProxySnapshot) get(generation uint64, detect func() ProxyStatus) (ProxyStatus, time.Time) {
+	s.Lock()
+	defer s.Unlock()
+	// An obsolete waiter cannot replace a snapshot from a newer config generation.
+	if generation >= s.generation && (s.generation != generation || s.checked.IsZero() || time.Since(s.checked) >= systemProxyRefreshInterval) {
+		s.status = detect()
+		s.checked = time.Now()
+		s.generation = generation
+	}
+	return s.status, s.checked
+}
+
 type proxyTransportKey struct {
-	mode         string
-	proxyURL     string
-	proxyNoProxy string
-	allowPrivate bool
+	mode          string
+	proxyURL      string
+	proxyNoProxy  string
+	allowPrivate  bool
+	headerTimeout time.Duration
 }
 
 func proxyHTTPTransport(cfg ConfigState, allowPrivate bool) *http.Transport {
-	key := proxyTransportKey{normalizeProxyMode(cfg.ProxyMode), strings.TrimSpace(cfg.ProxyURL), strings.TrimSpace(cfg.ProxyNoProxy), allowPrivate}
-	proxyTransportCache.Lock()
-	defer proxyTransportCache.Unlock()
-	now := time.Now()
-	entry, exists := proxyTransportCache.entries[key]
-	if exists && (key.mode != proxyModeSystem || now.Sub(entry.checked) < systemProxyRefreshInterval) {
-		entry.used = now
-		proxyTransportCache.entries[key] = entry
-		return entry.transport
-	}
-	resolved := resolveProxy(cfg)
-	if exists && entry.resolved == resolved {
-		entry.checked, entry.used = now, now
-		proxyTransportCache.entries[key] = entry
-		return entry.transport
-	}
-	if exists {
-		entry.transport.CloseIdleConnections()
-	} else if len(proxyTransportCache.entries) >= maxProxyTransports {
-		var oldest proxyTransportKey
-		var oldestTime time.Time
-		for k, e := range proxyTransportCache.entries {
-			if oldestTime.IsZero() || e.used.Before(oldestTime) {
-				oldest, oldestTime = k, e.used
-			}
+	return proxyHTTPTransportWithHeaderTimeout(cfg, allowPrivate, defaultStreamIdleTimeout)
+}
+
+func proxyHTTPTransportWithHeaderTimeout(cfg ConfigState, allowPrivate bool, headerTimeout time.Duration) *http.Transport {
+	key := proxyTransportKey{normalizeProxyMode(cfg.ProxyMode), strings.TrimSpace(cfg.ProxyURL), strings.TrimSpace(cfg.ProxyNoProxy), allowPrivate, headerTimeout}
+	for {
+		proxyTransportCache.Lock()
+		now := time.Now()
+		entry, exists := proxyTransportCache.entries[key]
+		if exists && (key.mode != proxyModeSystem || now.Sub(entry.checked) < systemProxyRefreshInterval) {
+			entry.used = now
+			proxyTransportCache.entries[key] = entry
+			proxyTransportCache.Unlock()
+			return entry.transport
 		}
-		proxyTransportCache.entries[oldest].transport.CloseIdleConnections()
-		delete(proxyTransportCache.entries, oldest)
+		generation := proxyTransportCache.generation
+		proxyTransportCache.Unlock()
+
+		var resolved resolvedProxy
+		checked := time.Now()
+		if key.mode == proxyModeSystem {
+			status, at := systemProxyCache.get(generation, detectSystemProxyStatus)
+			checked = at
+			resolved = resolveDetectedSystemProxy(status, cfg.ProxyNoProxy)
+		} else {
+			resolved = resolveProxy(cfg)
+		}
+
+		proxyTransportCache.Lock()
+		if generation != proxyTransportCache.generation {
+			proxyTransportCache.Unlock()
+			continue // A configuration save invalidated the snapshot during detection.
+		}
+		now = time.Now()
+		entry, exists = proxyTransportCache.entries[key]
+		if exists && (entry.checked.After(checked) || entry.resolved == resolved) {
+			if checked.After(entry.checked) {
+				entry.checked = checked
+			}
+			entry.used = now
+			proxyTransportCache.entries[key] = entry
+			proxyTransportCache.Unlock()
+			return entry.transport
+		}
+		var retired *http.Transport
+		if exists {
+			retired = entry.transport
+		} else if len(proxyTransportCache.entries) >= maxProxyTransports {
+			var oldest proxyTransportKey
+			var oldestTime time.Time
+			for k, e := range proxyTransportCache.entries {
+				if oldestTime.IsZero() || e.used.Before(oldestTime) {
+					oldest, oldestTime = k, e.used
+				}
+			}
+			retired = proxyTransportCache.entries[oldest].transport
+			delete(proxyTransportCache.entries, oldest)
+		}
+		transport := newResolvedProxyHTTPTransportWithHeaderTimeout(resolved, allowPrivate, headerTimeout)
+		proxyTransportCache.entries[key] = proxyTransportEntry{transport, checked, now, resolved}
+		proxyTransportCache.Unlock()
+		if retired != nil {
+			retired.CloseIdleConnections()
+		}
+		return transport
 	}
-	transport := newResolvedProxyHTTPTransport(resolved, allowPrivate)
-	proxyTransportCache.entries[key] = proxyTransportEntry{transport, now, now, resolved}
-	return transport
 }
 
 // invalidateProxyTransportCache closes and drops every cached *http.Transport.
@@ -517,6 +633,7 @@ func invalidateProxyTransportCache() {
 	proxyTransportCache.Lock()
 	old := proxyTransportCache.entries
 	proxyTransportCache.entries = map[proxyTransportKey]proxyTransportEntry{}
+	proxyTransportCache.generation++
 	proxyTransportCache.Unlock()
 	for _, t := range old {
 		t.transport.CloseIdleConnections()
@@ -528,6 +645,10 @@ func newProxyHTTPTransport(cfg ConfigState, allowPrivate bool) *http.Transport {
 }
 
 func newResolvedProxyHTTPTransport(resolved resolvedProxy, allowPrivate bool) *http.Transport {
+	return newResolvedProxyHTTPTransportWithHeaderTimeout(resolved, allowPrivate, defaultStreamIdleTimeout)
+}
+
+func newResolvedProxyHTTPTransportWithHeaderTimeout(resolved resolvedProxy, allowPrivate bool, headerTimeout time.Duration) *http.Transport {
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	match := proxyMatcher(resolved)
 	transport := &http.Transport{
@@ -538,7 +659,7 @@ func newResolvedProxyHTTPTransport(resolved resolvedProxy, allowPrivate bool) *h
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: time.Second,
-		ResponseHeaderTimeout: defaultStreamIdleTimeout,
+		ResponseHeaderTimeout: headerTimeout,
 	}
 	// Apply the private-network guard on every dial path, including the
 	// NO_PROXY direct-connection path when a proxy is configured. Without

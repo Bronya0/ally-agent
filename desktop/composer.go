@@ -79,48 +79,41 @@ func (a *desktop) composer(t *conversation) {
 		).AccessHidden(func() bool { return !statusOpen() }).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, gapInline)).Children(func() { a.composerStatusRow(t) })
 		})
-		pendingAttachments := func(inCard bool) {
+		pendingAttachments := func(onHome bool) {
 			ui.DynamicOn(func() int {
-				if home.Get() != inCard {
+				if home.Get() != onHome {
 					return 0
 				}
 				return activity.Get().attachments
 			}, func(n int) {
-				if n == 0 {
-					return
+				if n > 0 {
+					uikit.BoundedContent("pending-attachments", 120, func() { a.pendingAttachmentRow(t) })
 				}
-				if inCard {
-					// Keep long, wrapped batches from displacing the whole composer.
-					uikit.BoundedContent("home-pending-attachments", 120, func() { a.pendingAttachmentRow(t) })
-					return
-				}
-				a.pendingAttachmentRow(t)
 			})
 		}
-		pendingAttachments(false)
 		if a.prefs.VoiceInputEnabled {
 			a.viewRegion("voice-status", a.voiceStatusRow)
 		}
 
 		var input *ui.TextAreaElement
 		fileHover := ui.NewSignal(false)
-		card := uikit.AdaptiveInputCard("composer-card", home.Get, fileHover.Get)
+		ui.Show(home.Get, func() { a.homeChatTitle(t) })
+		integrated := func() bool { return true }
+		card := uikit.AdaptiveInputCard("composer-card", integrated, fileHover.Get)
 		card.Children(func() {
-			ui.Show(home.Get, func() { a.homeChatTitle(t) })
-			uikit.AdaptiveInputBody(home.Get).Children(func() {
+			uikit.AdaptiveInputBody(integrated).Children(func() {
+				pendingAttachments(false)
 				inputRow := ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End))
 				inputRow.Children(func() {
 					draft := t.draftValue()
-					input = ui.TextAreaBase(draft).Placeholder(func() string {
-						if home.Get() {
-							return locales.Text("输入消息")
-						}
-						return locales.Text(composerHint)
-					}).Lines(1, 24)
+					input = ui.TextAreaBase(draft).Placeholder(locales.Text("输入消息")).Lines(1, 24)
 					input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).Disabled(a.closing)
 					uikit.AdaptiveTextAreaChrome(input, uikit.AdaptiveTextAreaOptions{
-						Integrated: home.Get, InlineMinHeight: 58, InlineMaxHeight: 576,
+						Integrated: integrated, InlineMinHeight: 58, InlineMaxHeight: 576,
 						IntegratedHeight: func() (float32, float32) {
+							if !home.Get() {
+								return 58, max(58, min(576, windowSize.Get().Height*0.42))
+							}
 							height := a.homeComposerHeight()
 							return height, max(height, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))
 						},
@@ -155,21 +148,6 @@ func (a *desktop) composer(t *conversation) {
 				a.sessionToolDialog(t)
 			})
 		})
-		if a.core != nil && t.Workspace != "" {
-			ui.Show(home.Get, func() {
-				// The editable card only follows its own height. Loading or
-				// hiding suggestions doesn't change where the user is typing.
-				ui.Column().Key("composer-opening-prompts").Style(style.Position(style.Absolute),
-					style.Top(style.Percent(100)), style.Left(composerSideInset), style.Right(composerSideInset)).Children(func() {
-					a.workspacePrompts(t, a.core.WorkspaceOpeningSuggestions, func(text string) {
-						// IME preedit can still be live while the bound draft is empty.
-						if input != nil && !input.Composing() && a.send(t, text) {
-							a.focusValue().Set(t.ID)
-						}
-					})
-				})
-			})
-		}
 	})
 }
 
@@ -384,9 +362,7 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 			}
 			// A built-in command typed by hand runs here rather than going to the
 			// model: only the menu path ever executed one, so "/sessions" and Enter
-			// used to arrive as plain text. It is taken at this entry point only, so
-			// the same words coming from a suggestion button stay a message, and a
-			// skill is left alone since the backend reads its arguments.
+			// used to arrive as plain text. Skills are left to the backend.
 			if cmd := a.builtinCommandFor(t, k.Text()); cmd != nil {
 				if a.runCommand(t, cmd) {
 					k.SetText("")
@@ -1048,7 +1024,6 @@ func (a *desktop) composerInfoBar(t *conversation) {
 	a.sessionsMenu(t, footer)
 }
 
-// These bindings are shared by the home configuration row and inline footer.
 // A context estimate or Git refresh should not dismiss an unrelated menu.
 func (a *desktop) composerModeControl(t *conversation, compact func() bool) {
 	footer := t.footerValue()
@@ -1101,9 +1076,6 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 		iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
 			a.toggleSessionsMenu(t)
 		}).KeepFocus().Style(style.TextColor(a.currentPalette().muted))
-		ui.Show(inline, func() {
-			a.composerModeControl(t, func() bool { return available() < 850 })
-		})
 		ui.Show(t.homeComposer, func() { a.welcomeCapabilities(t) })
 	})
 	suffix.Children(func() {
@@ -1126,13 +1098,15 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 			req := backend.WorkspacePathRequest{Workspace: t.Workspace}
 			a.job(func() error { return a.core.OpenWorkspaceTerminalAt(req) })
 		})
+		ui.Show(t.homeComposer, func() {
+			a.composerModeControl(t, func() bool { return available() < 300 })
+		})
 	})
 	left, right := prefix.Size(), suffix.Size()
 	model.Children(func() {
 		ui.Show(inline, func() {
-			// Measure only fixed siblings, never the model itself. In a split,
-			// reserve a usable model trigger and let the lane scroll the rest.
-			a.modelSelector(t).Style(style.MaxWidth(func() float32 {
+			// Reserve room for the fixed siblings before shrinking the model name.
+			a.modelSelector(t, true).Style(style.MaxWidth(func() float32 {
 				return max(96, available()-left.Get().Width-right.Get().Width-2*composerBarGap)
 			}))
 		})
@@ -1515,7 +1489,7 @@ func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 	id := modelIdentity(model)
 	a.config.LastUsedModel = &id
 	a.touchUI("welcome-summary")
-	a.prefs.RecentModels = rememberRecentModel(a.prefs.RecentModels, modelKey(model))
+	a.prefs.RecentModels = rememberRecentModel(a.config.Models, a.prefs.RecentModels, modelKey(model))
 	a.savePrefs()
 	if a.core == nil || a.win == nil {
 		return
@@ -1578,9 +1552,9 @@ func normalizeRecentModels(models []backend.ModelConfig, recent []string) []stri
 	return result
 }
 
-func rememberRecentModel(previous []string, option string) []string {
+func rememberRecentModel(models []backend.ModelConfig, previous []string, option string) []string {
 	recent := []string{option}
-	for _, old := range previous {
+	for _, old := range normalizeRecentModels(models, previous) {
 		if len(recent) == maxRecentModels {
 			break
 		}

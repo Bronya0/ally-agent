@@ -2359,8 +2359,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	a.delegateWakes[runID] = group.wake
 	a.mu.Unlock()
 	ctx = withModelRunUsage(ctx)
-	ctx, finishPerf := beginPerfRun(ctx, runID)
-	defer finishPerf()
 	sessionID := req.SessionID
 	cfg.responsesPromptCacheKey = openAIResponsesPromptCacheKey(sessionID)
 	outerCtx := ctx
@@ -2605,15 +2603,8 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// batch that actually reached the parent, never child tool traffic.
 		updates := a.takeDelegateUpdatesForSession(group, sessionID)
 		var updateMessage openai.ChatCompletionMessage
-		requestTrigger := "agent_step"
-		if planChecked {
-			requestTrigger = "plan_check_followup"
-		}
 		stepPlanCheck := planCheckRequest
 		planCheckRequest = nil
-		if stepPlanCheck != nil {
-			requestTrigger = "plan_check"
-		}
 
 		var modelResp *modelStreamResult
 		var toolProgress *toolCallProgressTracker
@@ -2750,13 +2741,12 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 			func() {
 				defer streamDeltas.finish()
-				modelResp, err = a.streamModelResponse(perfReason(attemptCtx, requestTrigger), cfg, cfg.Model, wireMessages, tools, onModelEvent)
+				modelResp, err = a.streamModelResponse(attemptCtx, cfg, cfg.Model, wireMessages, tools, onModelEvent)
 			}()
 			if errors.Is(err, errModelRetryInputChanged) {
 				// A provider retry already spent its retry allowance. Rebuild
 				// this same attempt with live questions and any new reports.
 				updates = append(a.currentDelegateUpdates(updates), a.takeDelegateUpdatesForSession(group, sessionID)...)
-				requestTrigger = "turn_retry"
 				continue
 			}
 			// Provider-declared terminal failures (for example finish_reason=length)
@@ -2780,7 +2770,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				if isAnthropicSignatureRejectionError(err) {
 					takeModelRetry(retryCtx)
 					retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, nil)
-					requestTrigger = "signature_recovery"
 					a.reasoningStash.clearReasoningScope(reasoningReplayScope(cfg))
 					messages = stripReasoningContent(messages)
 					bd = syncBreakdown(messages, true)
@@ -2797,7 +2786,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				if changed {
 					takeModelRetry(retryCtx)
 					retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, nil)
-					requestTrigger = "history_recovery"
 					messages = repaired
 					bd = syncBreakdown(messages, true)
 					a.emit("run:retry", map[string]any{
@@ -2817,7 +2805,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			if hasModelRetry(retryCtx) && shouldRecoverContextOverflow(err, emittedEvents, overflowCompacted) {
 				takeModelRetry(retryCtx)
 				overflowCompacted = true
-				requestTrigger = "overflow_recovery"
 				newMessages, payload, compactErr := a.compactRunHistory(ctx, cfg, sessionID, compactReasonOverflow, req, messages, bd.Total)
 				if compactErr != nil {
 					end = runOutcome{kind: "error", message: fmt.Sprintf("%v；上下文超出模型窗口且压缩失败(%v)，请删除部分历史或改用窗口更大的模型后重试", err, compactErr)}
@@ -2852,8 +2839,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 			retryNum, _, _ := takeModelRetry(retryCtx)
 			wait := llmRetryDelayForError(retryNum, err)
-			notePerfRetry(ctx, err, wait)
-			requestTrigger = "turn_retry"
 			a.emit("run:retry", map[string]any{
 				"runId": runID, "sessionId": sessionID, "attempt": retryNum,
 				"maxAttempts": maxTurnRetries, "error": err.Error(), "httpStatus": retryHTTPStatus(err), "waitMs": wait,
@@ -3180,8 +3165,6 @@ func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name 
 	// against this call's workspace. Scheduled tasks have no session meta, so
 	// the context is the only place that carries it.
 	ctx = withToolWorkspace(ctx, cfg.Workspace)
-	finishPerfTool := startPerfTool(ctx, name, args)
-	defer finishPerfTool()
 	// Registered before the panic guard so it runs after it: a panic becomes a
 	// normal error result, and this record then carries it like any other failure.
 	defer func() {

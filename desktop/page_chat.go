@@ -411,17 +411,20 @@ func (a *desktop) roundStatsIfAny(t *conversation, i int, show func() bool) {
 	type footer struct {
 		index int
 		stat  *roundStat
+		fork  bool
 	}
 	ui.DynamicOn(func() footer {
 		st.roundPlacement.Get()
 		if idx, ok := st.RoundAt[i]; ok {
 			return footer{index: idx, stat: st.Round[idx]}
 		}
-		return footer{}
+		// A completed round may place its footer on a later suggestion row.
+		// Only replies without round statistics need a standalone fork action.
+		return footer{fork: st.Round[i] == nil && forkReplyEligible(t, i)}
 	}, func(f footer) {
 		if f.stat != nil {
 			a.roundStatsRow(t, f.index, f.stat, show)
-		} else if forkReplyEligible(t, i) {
+		} else if f.fork {
 			uikit.HoverFooter(uikit.HoverFooterOptions{
 				Key: t.transcriptKey("fork-actions", i), Height: heightRow + 2, Gap: gapInline + 1, Fill: true, Show: show,
 			}, func() { a.forkReplyAction(t, i) })
@@ -714,7 +717,7 @@ func (a *desktop) homeChatTitle(t *conversation) {
 		default:
 			return uikit.HeaderOrbits
 		}
-	})
+	}).Style(style.Height(48), style.Padding(0), style.Margin(0, 0, gapSection))
 	size := row.Size()
 	row.Children(func() {
 		ui.Show(func() bool { return !a.welcomeAvatarHidden.Get() }, func() { a.welcomeAvatar(48) })
@@ -725,11 +728,6 @@ func (a *desktop) homeChatTitle(t *conversation) {
 				}
 				return fsStat
 			}))
-		// The mode shares the welcome row's height instead of taking a
-		// separate line and shifting the centered greeting upward.
-		ui.Row().Key("home-composer-mode").Style(style.NoShrink(true), style.MaxWidth(style.Percent(40)), style.AlignSelf(style.Center)).Children(func() {
-			a.composerModeControl(t, func() bool { return size.Get().Width < 680 })
-		})
 	})
 }
 
@@ -756,7 +754,10 @@ func (a *desktop) welcomeView(t *conversation) {
 			ui.Text(welcomeGreeting(time.Now().Hour())).Style(style.FontSize(fsDialogTitle), style.FontWeight(600), style.SingleLine(true))
 			a.viewRegion("welcome-summary", func() { a.welcomeWorkspace(t) })
 		})
-		a.welcomeCapabilities(t)
+		ui.Row().Style(style.NoShrink(true), style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+			a.composerModeControl(t, func() bool { return true })
+			a.welcomeCapabilities(t)
+		})
 	})
 }
 

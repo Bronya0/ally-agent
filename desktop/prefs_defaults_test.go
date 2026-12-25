@@ -233,25 +233,3 @@ func TestCloseButtonQuitsWithoutATrayOrAnOptOut(t *testing.T) {
 		t.Fatal("tray plus the default preference must hide")
 	}
 }
-
-func TestWorkspacePromptsPreferenceDefaultsOnAndPersists(t *testing.T) {
-	a := settingsSaveFixture(t)
-	a.page = "chat"
-	if got := readPrefs(a.prefsPath()); got.DisableWorkspacePrompts {
-		t.Fatal("workspace prompts should be enabled by default")
-	}
-	a.prefs.DisableWorkspacePrompts = true
-	if err := <-a.savePrefs(); err != nil {
-		t.Fatal(err)
-	}
-	if got := readPrefs(a.prefsPath()); !got.DisableWorkspacePrompts {
-		t.Fatal("opt-out was lost on reload")
-	}
-	a.prefs.DisableWorkspacePrompts = false
-	if err := <-a.savePrefs(); err != nil {
-		t.Fatal(err)
-	}
-	if got := readPrefs(a.prefsPath()); got.DisableWorkspacePrompts {
-		t.Fatal("opt-in was lost on reload")
-	}
-}

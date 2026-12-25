@@ -175,7 +175,11 @@ func (a *desktop) toolModeSelector(t *conversation, compact ...func() bool) {
 	locked := a.toolModeLocked(t)
 	ink := a.secondaryInk()
 	label := locales.Text("对话模式")
-	uikit.MenuButton(nil, uikit.MenuOptions{Width: 258, MaxHeight: 330, Placement: ui.Placement{Side: ui.SideTop, Offset: 6}}, func(b ui.Element) {
+	placement := ui.Placement{Side: ui.SideTop, Offset: 6}
+	if !t.homeComposer() {
+		placement.Side, placement.Align = ui.SideBottom, style.End
+	}
+	uikit.MenuButton(nil, uikit.MenuOptions{Width: 258, MaxHeight: 330, Placement: placement}, func(b ui.Element) {
 		b.Key("composer-tool-mode").Label(label).Description(toolModeLabel(mode)).Disabled(locked).DimDisabled(false).Style(
 			style.Height(uikit.ButtonHeightSmall), style.Padding(1, 5), style.Gap(5), style.Align(style.Center),
 			style.MinWidth(0), style.Radius(radiusSmall), style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)), style.TextColor(ink))

@@ -76,7 +76,7 @@ func (a *App) QueryModelBalance(model ModelConfig) ([]ModelBalance, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	client := proxyHTTPClient(cfg, false, 15*time.Second)
+	client := providerHTTPClient(cfg, false, 15*time.Second)
 	return fetchDeepSeekBalance(ctx, client, cfg, endpoint, strings.TrimSpace(pool[0]))
 }
 

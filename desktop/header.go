@@ -315,9 +315,6 @@ func sessionTabLabel(tab *conversation) string {
 	if tab == nil {
 		return workspaceLabel("")
 	}
-	if tempWorkspace(tab.Workspace) {
-		return locales.Text("临时工作区")
-	}
 	return workspaceLabel(tab.Workspace)
 }
 

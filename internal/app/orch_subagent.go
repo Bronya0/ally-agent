@@ -200,8 +200,6 @@ func (a *App) runDelegate(ctx context.Context, cfg ConfigState, req AgentDelegat
 		}
 	}
 	ctx = withSubagentUsage(withModelRunUsage(ctx), run)
-	ctx, finishPerf := beginPerfRun(ctx, run.ID)
-	defer finishPerf()
 	return a.delegateLoop(ctx, cfg, req, run)
 }
 
@@ -271,13 +269,9 @@ func (a *App) delegateLoop(ctx context.Context, cfg ConfigState, req AgentDelega
 		retryCtx := withModelRetryBudget(ctx, cfg)
 		var modelResp *modelStreamResult
 		var err error
-		for attempt := 0; ; attempt++ {
-			reason := "subagent_step"
-			if attempt > 0 {
-				reason = "turn_retry"
-			}
+		for {
 			var emitted bool
-			modelResp, emitted, err = compaction.streamTurn(a, perfReason(retryCtx, reason), cfg, run, &messages, instructions, tools, notice, step, budget)
+			modelResp, emitted, err = compaction.streamTurn(a, retryCtx, cfg, run, &messages, instructions, tools, notice, step, budget)
 			terminal := false
 			if err == nil {
 				if stopErr := modelResponseStopError(cfg, modelResp); stopErr != nil {
@@ -300,7 +294,6 @@ func (a *App) delegateLoop(ctx context.Context, cfg ConfigState, req AgentDelega
 			if !terminal && hasModelRetry(retryCtx) && retryModelTurn(err, emitted) {
 				retryNum, _, _ := takeModelRetry(retryCtx)
 				wait := llmRetryDelayForError(retryNum, err)
-				notePerfRetry(ctx, err, wait)
 				if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {
 					return nil, waitErr
 				}
@@ -610,7 +603,7 @@ func (a *App) forceSubagentFinalReport(ctx context.Context, cfg ConfigState, mes
 	var lastText string
 	for attempt := 0; attempt < maxForcedReportTurns; attempt++ {
 		compaction.prepareTurn(a, ctx, cfg, run, &messages, notice)
-		resp, _, err := compaction.streamTurn(a, perfReason(ctx, "subagent_final_report"), cfg, run, &messages, nil, tools, notice, 0, 0)
+		resp, _, err := compaction.streamTurn(a, ctx, cfg, run, &messages, nil, tools, notice, 0, 0)
 		if err != nil {
 			return lastText, err
 		}

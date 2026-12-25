@@ -123,7 +123,6 @@ func (a *desktop) forgetSessions(ids []string) {
 
 // setSessionIndex publishes the same index to history lookups and the mounted tree.
 func (a *desktop) setSessionIndex(list []backend.SessionIndexEntry) {
-	previous := a.sessions
 	a.sessions, a.sessRev = list, a.sessRev+1
 	// A workspace that no longer has hidden sessions loses its inner scroller.
 	for root := range a.railSessionLists {
@@ -132,10 +131,6 @@ func (a *desktop) setSessionIndex(list []backend.SessionIndexEntry) {
 		}
 	}
 	a.touchUI("rail-workspace-tree")
-	if t := a.current(); t != nil && len(t.Messages) == 0 && !a.prefs.DisableWorkspacePrompts &&
-		!sameOpeningIndex(t.Workspace, previous, list) {
-		a.touchUI("workspace-prompts")
-	}
 	if t := a.current(); t != nil && t.UI != nil && t.UI.SessionsOpen.Peek() {
 		a.publishComposerPickers(t)
 	}

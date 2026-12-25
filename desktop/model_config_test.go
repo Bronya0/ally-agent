@@ -409,3 +409,13 @@ func TestImageModelEditorReordersCredentialPriority(t *testing.T) {
 		t.Fatal("saved image model did not restore reordered keys")
 	}
 }
+
+func TestRememberRecentModelCanonicalizesLegacyLabels(t *testing.T) {
+	first := backend.ModelConfig{ModelID: "a", ProviderName: "provider", Model: "alpha"}
+	second := backend.ModelConfig{ModelID: "b", ProviderName: "provider", Model: "beta"}
+	models := []backend.ModelConfig{first, second}
+	got := rememberRecentModel(models, []string{modelOption(first), "a", modelOption(second), "b"}, "a")
+	if !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("recent models = %v; expected one entry per model identity", got)
+	}
+}
