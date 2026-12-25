@@ -327,7 +327,6 @@ func (a *desktop) chatColumn(width float32) {
 				}
 				return s.NoShrink(true)
 			})).Children(func() {
-			ui.Show(t.homeComposer, func() { a.homeChatTitle(t) })
 			a.composer(t)
 		})
 	})

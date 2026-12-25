@@ -11,6 +11,10 @@ import (
 const ControlHeight float32 = 34
 const Radius float32 = 8
 
+// Match MyGo's own threshold: small popups can measure every option's width;
+// larger ones only mount the visible rows.
+const virtualOptionThreshold = 50
+
 // SelectedTint is shared by option rows and choice controls. SelectedStroke
 // remains available for surfaces that need an explicit accent boundary.
 const (
@@ -30,14 +34,14 @@ var eyeOffIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg"
 
 func option(item ui.Element, text string, selected func() bool, emptyLabel string) {
 	label := optionLabel(text, emptyLabel)
-	item.Label(label).Style(s.Height(34), s.Padding(5, 10), s.Radius(6), s.Gap(GapField), s.Align(s.Center),
+	item.Label(label).Style(s.Height(ControlHeight), s.Padding(5, 10), s.Radius(6), s.Gap(GapField), s.Align(s.Center),
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.SurfaceHover)),
 		s.Checked(s.Background(s.Palette.SurfaceHover)), ColorTransition(),
 		s.When(selected, s.Background(SelectedFill(s.Palette.Accent)), s.TextColor(s.Palette.Accent)))
 	item.Children(func() {
 		ui.Text(label).Style(s.FontSize(FontBody), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
-			s.When(selected, s.FontWeight(600))).Unselectable()
+			s.When(selected, s.FontWeight(600))).Unselectable().TooltipTruncated()
 		ui.Text("✓").Style(s.FontSize(FontTiny), s.TextColor(s.Palette.Accent), s.Opacity(0), s.When(selected, s.Opacity(1))).AccessHidden(true).Unselectable()
 	})
 }
@@ -105,6 +109,23 @@ func SelectSignal(selected *ui.Signal[string], options []Option, config SelectCo
 	})
 	sel.Popup(func(panel ui.Element) {
 		Popup(panel)
+		if len(options) > virtualOptionThreshold {
+			// The native list owns scrolling, keyboard reveal and activation.
+			panel.Style(s.Overflow(s.Clip))
+			values := make([]string, 0, len(options))
+			byValue := make(map[string]Option, len(options))
+			for _, o := range options {
+				values = append(values, o.Value)
+				byValue[o.Value] = o
+			}
+			chosen := ui.NewSelector(selected)
+			sel.Items(values, func(v string, item ui.Element) {
+				option(item, byValue[v].Label, func() bool { return chosen.Is(v) }, config.EmptyLabel)
+			}).RowHeight(ControlHeight).ItemLabel(func(v string) string {
+				return optionLabel(byValue[v].Label, config.EmptyLabel)
+			}).ItemDisabled(func(v string) bool { return byValue[v].Disabled }).Style(s.Gap(2))
+			return
+		}
 		for _, o := range options {
 			option(sel.Item(o.Value).Key(o.Value).Disabled(o.Disabled), o.Label, func() bool { return selected.Get() == o.Value }, config.EmptyLabel)
 		}
@@ -205,7 +226,7 @@ func ComboboxSignal(text *ui.Signal[string], choices func() []string, config Com
 			// Only the old and new choice need to reapply selected ink. Typing
 			// a query should not repaint every retained option in a long list.
 			chosen := ui.NewSelector(text)
-			ui.For(func() []string {
+			matches := ui.NewMemoFunc(func() []string {
 				query := strings.ToLower(cb.Filter())
 				var options []string
 				if choices != nil {
@@ -221,8 +242,31 @@ func ComboboxSignal(text *ui.Signal[string], choices func() []string, config Com
 					}
 				}
 				return matches
-			}, func(v string) string { return v }, func(v string) {
-				option(cb.Item(v), v, func() bool { return chosen.Is(v) }, config.EmptyLabel)
+			}, nil)
+			// Once a popup becomes virtual, keep it virtual until dismissed.
+			// Filtering must not repeatedly switch list implementations.
+			long := false
+			virtual := ui.NewMemo(func() bool {
+				if len(matches.Get()) > virtualOptionThreshold {
+					long = true
+				}
+				return long
+			})
+			panel.Style(s.Overflow(func() s.OverflowMode {
+				if virtual.Get() {
+					return s.Clip
+				}
+				return s.Scroll
+			}))
+			fill := func(v string, item ui.Element) {
+				option(item, v, func() bool { return chosen.Is(v) }, config.EmptyLabel)
+			}
+			ui.Show(virtual.Get, func() {
+				cb.Items(matches, fill).RowHeight(ControlHeight).ItemLabel(func(v string) string {
+					return optionLabel(v, config.EmptyLabel)
+				}).Style(s.Gap(2))
+			}, func() {
+				ui.For(matches, func(v string) string { return v }, func(v string) { fill(v, cb.Item(v)) })
 			})
 			cb.Empty(func() {
 				ui.Text(kitText("无匹配选项")).Style(s.Padding(8, 10), s.FontSize(FontSmall), s.TextColor(SecondaryInk(config.Ink))).Unselectable()

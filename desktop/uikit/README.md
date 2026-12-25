@@ -91,8 +91,8 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 | `ChoiceChipOn`, `SelectionRow`, `ChoiceCard`, `StatusDot`, `StatusInk`, `IndicatorInk`, `FooterBadge` | Consistent state / selection presentation | Tone mapping, label, value, enabled state |
 | `EllipsisText`, `PropertyRow`, `PropertySection`, `AttachmentChip`, `CompactNotice`, `CodePreview` | Bounded content display, tooltip, optional actions | Text/image and its resource lifetime |
 | `MetricCard`, `MetricValue`, `MetricPair`, `MetricProgress`, `LegendSwatch`, `StackedBars`, `CalendarHeatmap`, `Donut` | Dashboard typography, reusable charts and legend layout | Calculated metrics, formatting, time range |
-| `AdaptiveInputCard`, `AdaptiveTextAreaChrome`, `BoundedContent`, `ChipLane` | Framed/inline editor chrome and bounded auxiliary content; keep input mounted during mode switches | Bound native text area, heights, drop callback and draft state |
-| `MessageBubble`, `TranscriptRow`, `HoverFooter`, `SuggestionChip` | Selectable message surface, stable action area and hover/focus reveal | Message content, labels, optional actions |
+| `AdaptiveInputCard`, `AdaptiveInputHeader`, `AdaptiveInputBody`, `AdaptiveTextAreaChrome`, `BoundedContent`, `ChipLane` | Framed/inline editor chrome, optional transparent header with reactive themed decorative motif; bounded auxiliary content; keep input mounted during mode switches | Bound native text area, heights, header content/motif, drop callback, shared file hover signal and draft state |
+| `MessageBubble`, `TranscriptRow`, `HoverFooter`, `SuggestionChip` | Selectable message surface, stable action area, hover/focus reveal and quiet opening suggestions | Message content, labels, optional actions |
 | `PickerPopover`, `PickerHeader`, `PickerList` | Bounded native popover and virtualized selectable rows | Anchor and signal, item keys, callbacks and matching |
 | `ActivityHeader`, `ActivityBranchHeader`, `ActivityTitle`, `ActivitySummary`, `ActivityStatus`, `PulsingStatusDot`, `PathDetailRow`, `CompactDetailRow`, `DiffRow` | Compact hierarchical event rows, status marks and selectable detail presentation | Event data, formatting, expanded states and labels |
 | `TitleBar`, `NavigationRail`, `SidebarSectionHeader`, `DocumentTabsBar`, `PreviewHeader`, `ToolPane` | Native window and pane layout, insets, navigation slots and section actions | Window/route/workspace state, logo, native actions and page contents |
@@ -175,11 +175,21 @@ control inside that cell.
 Prefer MyGo components before composing a replacement. Select and editable
 Combobox use `SelectBase` / `ComboboxBase`; Tabs use `TabsBase`; input fields use
 MyGo text inputs. This package styles their parts and preserves their native
-keyboard navigation, focus, popup dismissal and value binding. Use MyGo's
-`ui.ScrollView` for overflow rather than implementing wheel handling.
+keyboard navigation, focus, popup dismissal and value binding. Select and editable
+combobox popups with more than 50 matching options use the native virtual
+option list. Its rows own scrolling; the outer popup does not scroll.
+Short popups retain intrinsic option sizing; truncated labels reveal their full
+text on hover. Use MyGo's
+`ui.ScrollView` for other overflow rather than implementing wheel handling.
 `SelectField` supports per-option `Disabled`; editable comboboxes show an empty
 result hint while still allowing a custom value. Popup entry/exit motion stays on
 the framework-owned panel, with pointer and keyboard activation tested during entry.
+
+For file-drop feedback, share a hover signal between `AdaptiveInputCard` and
+`AdaptiveTextAreaOptions.FileHover`. The native textarea is the sole drop target;
+passive drag hover changes the outer card border in integrated mode or the textarea
+border in inline mode without changing layout or accepting drops over the footer.
+The integrated card does not change border color on keyboard focus.
 
 PasswordInput combines a native text input and a visibility button. NumberInput
 is a thin wrapper around MyGo's NumberInput: numeric editing,

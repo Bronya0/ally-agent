@@ -76,7 +76,7 @@ func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 	}
 	tt.Frame()
 	normal := input()
-	if normal.H >= 130 {
+	if normal.H >= 80 {
 		t.Errorf("the windowed homepage composer is still too large: %v", normal)
 	}
 
@@ -88,7 +88,7 @@ func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 	a.windowExpanded.Set(true)
 	tt.Frame()
 	wide := input()
-	if !nearWidth(wide.W, normal.W) || wide.H < 130 || wide.H <= normal.H {
+	if !nearWidth(wide.W, normal.W) || wide.H > 100 || wide.H <= normal.H {
 		t.Errorf("the expanded window should change only the composer height: normal=%v expanded=%v", normal, wide)
 	}
 	if chat.Draft != "draft before maximizing" || !tt.Focused(label) {
@@ -115,8 +115,8 @@ func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 	}
 }
 
-// Home mode is above the card, while model and reasoning have their own
-// row inside. All three return to the compact footer after the first turn.
+// Home mode shares the greeting band above the input, while model and
+// reasoning have their own row inside. All three return to the compact footer after the first turn.
 func TestHomeComposerConfigurationMovesToFooter(t *testing.T) {
 	conv := &conversation{ID: "home-config", Workspace: t.TempDir(), Model: "provider / model", Reasoning: "high"}
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
@@ -143,7 +143,7 @@ func TestHomeComposerConfigurationMovesToFooter(t *testing.T) {
 		if mode.Y+mode.H > input.Y || model.Y < input.Y+input.H || reason.Y < input.Y+input.H ||
 			model.X >= reason.X || !nearWidth(reason.X+reason.W, input.X+input.W) ||
 			model.Y+model.H > footer.Y || reason.Y+reason.H > footer.Y {
-			t.Fatalf("expected mode above the card and model/reasoning on their own row before the footer: mode %v model %v reasoning %v input %v footer %v", mode, model, reason, input, footer)
+			t.Fatalf("expected mode in greeting band and model/reasoning on their own row before the footer: mode %v model %v reasoning %v input %v footer %v", mode, model, reason, input, footer)
 		}
 	}
 	tt.Frame()

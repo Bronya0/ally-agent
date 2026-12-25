@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"strings"
 	"testing"
 
 	"ally-dev/desktop/uikit"
@@ -70,7 +71,7 @@ func TestGitDiffCompletionAndSelectionKeepTheFileTree(t *testing.T) {
 	}
 	a.finishGitDiff(2, backend.GitDiffResult{IsRepo: true, Files: []backend.GitDiffFile{
 		{Path: "folder/inside.txt", Status: "M"},
-		{Path: "changed.txt", Status: "M", Diff: `@@ -1 +1 @@
+		{Path: "changed.txt", Status: "M", Diff: `@@ -41 +83 @@
 -old entry
 +new entry`},
 	}})
@@ -87,12 +88,45 @@ func TestGitDiffCompletionAndSelectionKeepTheFileTree(t *testing.T) {
 	if err := tt.Click("changed.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("new entry") || tt.HasExactText("inside.txt") {
-		t.Fatalf("selecting a file did not show its diff or reset the tree: %v", tt.Texts())
+	added, ok := tt.AccessByRole(ui.RoleInsertion, "new entry")
+	if !ok || !strings.Contains(added.Description, "83") || tt.HasExactText("inside.txt") {
+		t.Fatalf("selecting a file did not show its diff or reset the tree: %+v / %v", added, tt.Texts())
+	}
+	if removed, ok := tt.AccessByRole(ui.RoleDeletion, "old entry"); !ok || !strings.Contains(removed.Description, "41") {
+		t.Fatalf("deleted line lost its original line number: %+v", removed)
+	}
+	if field, ok := tt.AccessByRole(ui.RoleTextField, "New text"); !ok || !field.ReadOnly {
+		t.Fatalf("diff text is not read-only: %+v", field)
+	}
+	if err := tt.Focus("New text"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("should not edit")
+	if _, ok := tt.AccessByRole(ui.RoleInsertion, "new entry"); !ok {
+		t.Fatal("typing changed a read-only diff")
+	}
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "Find"); !ok {
+		t.Fatalf("native find bar did not open: %v", tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("new entry")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("1 of 1") {
+		t.Fatalf("find should match the changed text: %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if _, open := tt.AccessByRole(ui.RoleGroup, "Find"); open || !dialogOpen() {
+		t.Fatal("Escape must close Find without dismissing the diff dialog")
+	}
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatal(err)
+	}
 	if a.filesF.GitOpen.Peek() || a.filesF.GitGeneration != 3 || dialogOpen() {
-		t.Fatal("Escape did not dismiss the diff and invalidate the request")
+		t.Fatal("Close did not dismiss the diff and invalidate the request")
 	}
 }
 
@@ -119,7 +153,8 @@ func TestGitTreeSeparatesSameNameChanges(t *testing.T) {
 	for i, want := range []string{"original", "replacement"} {
 		a.gitDiffChoice().Set(tree[i+2].path)
 		tt.Frame()
-		if !tt.HasText(want) || !tt.HasExactText("intro") {
+		role := []ui.AccessRole{ui.RoleDeletion, ui.RoleInsertion}[i]
+		if _, ok := tt.AccessByRole(role, want); !ok || !tt.HasExactText("intro") {
 			t.Fatalf("missing %q or directory contents: %v", want, tt.Texts())
 		}
 	}

@@ -703,21 +703,31 @@ func resetTranscriptTail(t *conversation, index int) {
 // ---- Welcome -------------------------------------------------------------
 
 func (a *desktop) homeChatTitle(t *conversation) {
-	row := ui.Row().Key("home-chat-title").Style(style.Width(style.Fill), style.MinWidth(0),
-		style.Padding(0, composerSideInset, gapTight), style.Gap(gapField), style.Align(style.Center))
+	footer := t.footerValue()
+	row := uikit.AdaptiveInputHeader("home-chat-title", func() uikit.InputHeaderMotif {
+		footer.Get()
+		switch backend.NormalizeToolMode(t.ToolMode) {
+		case backend.ChatMode:
+			return uikit.HeaderBubbles
+		case backend.PTCMode:
+			return uikit.HeaderCode
+		default:
+			return uikit.HeaderOrbits
+		}
+	})
 	size := row.Size()
 	row.Children(func() {
-		ui.Show(func() bool { return !a.welcomeAvatarHidden.Get() }, func() { a.welcomeAvatar(72) })
-		ui.Text(locales.Text("Ally 今天有什么能帮你的？")).Style(style.MinWidth(0), style.Grow(1), style.FontWeight(600),
+		ui.Show(func() bool { return !a.welcomeAvatarHidden.Get() }, func() { a.welcomeAvatar(48) })
+		ui.Text(locales.Text("Ally 今天有什么能帮你的？")).Style(style.MinWidth(0), style.Grow(1), style.MaxLines(2), style.FontWeight(600),
 			style.FontSize(func() float32 {
 				if size.Get().Width < 520 {
-					return 20
+					return fsHeading
 				}
-				return fsDisplay
+				return fsStat
 			}))
 		// The mode shares the welcome row's height instead of taking a
 		// separate line and shifting the centered greeting upward.
-		ui.Row().Key("home-composer-mode").Style(style.NoShrink(true), style.AlignSelf(style.End)).Children(func() {
+		ui.Row().Key("home-composer-mode").Style(style.NoShrink(true), style.MaxWidth(style.Percent(40)), style.AlignSelf(style.Center)).Children(func() {
 			a.composerModeControl(t, func() bool { return size.Get().Width < 680 })
 		})
 	})

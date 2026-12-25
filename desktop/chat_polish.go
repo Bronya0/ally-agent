@@ -3,6 +3,7 @@ package desktop
 
 import (
 	"ally-dev/desktop/uikit"
+	backend "ally-dev/internal/app"
 	"ally-dev/internal/tools/git"
 	"strconv"
 	"strings"
@@ -25,19 +26,63 @@ type gitDiffLine struct {
 	hunk    bool
 }
 
-type gitUnifiedDiffMemo struct {
-	source string
-	ready  bool
-	lines  []gitDiffLine
-}
-
-func (m *gitUnifiedDiffMemo) get(diff string) []gitDiffLine {
-	if !m.ready || m.source != diff {
-		m.source, m.ready = diff, true
-		m.lines = parseGitUnifiedDiff(diff)
-
+// gitPatchState delegates complete single-file patches to the native editor.
+// Staged and unstaged sections may be concatenated for one path; a combined
+// merge diff, multiple sections, or a truncated patch cannot be shown faithfully
+// by SetPatch. Keep the raw-row renderer for these.
+func gitPatchState(file backend.GitDiffFile) (*editor.DiffState, string) {
+	if file.Binary || file.Truncated {
+		return nil, ""
 	}
-	return m.lines
+	patches, err := editor.ParsePatch(file.Diff)
+	if err != nil || len(patches) != 1 || patches[0].Binary || len(patches[0].Hunks) == 0 {
+		return nil, ""
+	}
+	patch := patches[0]
+	// ParsePatch ignores unfamiliar lines outside a hunk. Require every line
+	// from the first hunk to be covered, so extra or combined hunks cannot vanish.
+	body, first := strings.TrimSuffix(file.Diff, "\n"), -1
+	if strings.HasPrefix(body, "@@ ") {
+		first = 0
+	} else if i := strings.Index(body, "\n@@ "); i >= 0 {
+		first = i + 1
+	}
+	if first < 0 || strings.Contains(body[:first], "@@@ ") ||
+		strings.HasPrefix(body, "diff --cc ") || strings.HasPrefix(body, "diff --combined ") {
+		return nil, ""
+	}
+	n := 0
+	for _, h := range patch.Hunks {
+		if h.OldStart < 0 || h.NewStart < 0 || h.OldLines < 0 || h.NewLines < 0 {
+			return nil, ""
+		}
+		for _, line := range h.Lines {
+			if strings.HasPrefix(line, "\\") && strings.TrimSuffix(line, "\r") != "\\ No newline at end of file" {
+				return nil, ""
+			}
+		}
+		n += len(h.Lines) + 1
+	}
+	if n != strings.Count(body[first:], "\n")+1 {
+		return nil, ""
+	}
+	if patch.OldName == "" && patch.NewName == "" {
+		patch.NewName = file.Path
+	}
+	state := &editor.DiffState{
+		Layout: editor.DiffUnified, Indicators: editor.DiffClassic,
+		Font: editor.Font{Family: monoFamily, Size: fsSmall},
+	}
+	state.SetPatch(patch)
+	// Keep the rename/mode metadata the existing viewer showed, including
+	// new and deleted file modes. Only the native editor owns the hunk body.
+	var meta []string
+	if first > 0 {
+		for _, line := range parseGitUnifiedDiff(body[:first-1]) {
+			meta = append(meta, line.text)
+		}
+	}
+	return state, strings.Join(meta, "\n")
 }
 
 func parseGitUnifiedDiff(diff string) []gitDiffLine {
@@ -104,8 +149,7 @@ func parseGitUnifiedDiff(diff string) []gitDiffLine {
 const gitDiffInitialLines = 400
 
 func gitUnifiedDiff(diff string, ink ...s.Color) {
-	memo := new(gitUnifiedDiffMemo)
-	lines := memo.get(diff)
+	lines := parseGitUnifiedDiff(diff)
 	maxNumber := 0
 	for _, line := range lines {
 		maxNumber = max(maxNumber, line.number)

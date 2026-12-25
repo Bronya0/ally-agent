@@ -49,9 +49,9 @@ const (
 // when the user expands the window.
 func (a *desktop) homeComposerHeight() float32 {
 	if a.windowExpanded.Get() {
-		return 140
+		return 88
 	}
-	return 80
+	return 64
 }
 
 // composer is the input area: menus, attachments, run status, the editor and
@@ -103,52 +103,57 @@ func (a *desktop) composer(t *conversation) {
 		}
 
 		var input *ui.TextAreaElement
-		card := uikit.AdaptiveInputCard("composer-card", home.Get)
+		fileHover := ui.NewSignal(false)
+		card := uikit.AdaptiveInputCard("composer-card", home.Get, fileHover.Get)
 		card.Children(func() {
-			inputRow := ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End))
-			inputRow.Children(func() {
-				draft := t.draftValue()
-				input = ui.TextAreaBase(draft).Placeholder(func() string {
-					if home.Get() {
-						return locales.Text("输入消息")
-					}
-					return locales.Text(composerHint)
-				}).Lines(1, 24)
-				input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).Disabled(a.closing)
-				uikit.AdaptiveTextAreaChrome(input, uikit.AdaptiveTextAreaOptions{
-					Integrated: home.Get, InlineMinHeight: 58, InlineMaxHeight: 576,
-					IntegratedHeight: func() (float32, float32) {
-						height := a.homeComposerHeight()
-						return height, max(height, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))
-					},
-					OnFileDrop: func(paths []string) { a.dropAttachments(t, paths) },
-				})
-				uikit.Tooltip(input.Element, func() string {
-					if home.Get() && draft.Get() == "" {
+			ui.Show(home.Get, func() { a.homeChatTitle(t) })
+			uikit.AdaptiveInputBody(home.Get).Children(func() {
+				inputRow := ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End))
+				inputRow.Children(func() {
+					draft := t.draftValue()
+					input = ui.TextAreaBase(draft).Placeholder(func() string {
+						if home.Get() {
+							return locales.Text("输入消息")
+						}
 						return locales.Text(composerHint)
-					}
-					return ""
-				})
+					}).Lines(1, 24)
+					input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).Disabled(a.closing)
+					uikit.AdaptiveTextAreaChrome(input, uikit.AdaptiveTextAreaOptions{
+						Integrated: home.Get, InlineMinHeight: 58, InlineMaxHeight: 576,
+						IntegratedHeight: func() (float32, float32) {
+							height := a.homeComposerHeight()
+							return height, max(height, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))
+						},
+						OnFileDrop: func(paths []string) { a.dropAttachments(t, paths) },
+						FileHover:  fileHover,
+					})
+					uikit.Tooltip(input.Element, func() string {
+						if home.Get() && draft.Get() == "" {
+							return locales.Text(composerHint)
+						}
+						return ""
+					})
 
-				if st.caretChange == nil {
-					st.caretChange = ui.NewSignal(uint64(0))
-				}
-				ui.Watch(st.caretChange.Get, func(_, _ uint64) {
-					if st.RestoreCaret {
-						input.SetTextSelection(st.DraftCaret, st.DraftCaret)
-						st.RestoreCaret = false
+					if st.caretChange == nil {
+						st.caretChange = ui.NewSignal(uint64(0))
 					}
+					ui.Watch(st.caretChange.Get, func(_, _ uint64) {
+						if st.RestoreCaret {
+							input.SetTextSelection(st.DraftCaret, st.DraftCaret)
+							st.RestoreCaret = false
+						}
+					})
+					a.composerKeys(t, input)
 				})
-				a.composerKeys(t, input)
+				a.commandMenu(t, inputRow)
+				a.mentionMenu(t, inputRow)
+				pendingAttachments(true)
+				ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
+
+				ui.Show(home.Get, func() { a.homeComposerModel(t) })
+				a.composerInfoBar(t)
+				a.sessionToolDialog(t)
 			})
-			a.commandMenu(t, inputRow)
-			a.mentionMenu(t, inputRow)
-			pendingAttachments(true)
-			ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
-
-			ui.Show(home.Get, func() { a.homeComposerModel(t) })
-			a.composerInfoBar(t)
-			a.sessionToolDialog(t)
 		})
 		if a.core != nil && t.Workspace != "" {
 			ui.Show(home.Get, func() {

@@ -43,9 +43,9 @@ func PopupTransition() s.Attr {
 	)
 }
 
-// Popup styles native SelectBase and ComboboxBase lists. Keep the scroll
-// overflow on the same panel as the height limit so options cannot draw or
-// receive pointer input beyond it, and native keyboard reveal still works.
+// Popup styles native SelectBase and ComboboxBase lists. Ordinary options
+// scroll on the bounded panel. Native virtual Items own their scrolling,
+// so their callers override the panel's overflow with Clip.
 func Popup(panel ui.Element) {
 	panel.Style(s.Padding(6), s.Gap(2), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(s.Palette.Surface), s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.25)}),

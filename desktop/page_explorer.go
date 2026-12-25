@@ -1624,7 +1624,16 @@ func (a *desktop) gitDiffFile(files []backend.GitDiffFile, key string) {
 				fieldNote(locales.Text("无文本 diff。"), a.secondaryInk())
 				return
 			}
-			gitUnifiedDiff(file.Diff, a.secondaryInk())
+			if state, metadata := gitPatchState(file); state != nil {
+				if metadata != "" {
+					ui.Text(metadata).Style(s.Width(s.Fill), s.Font(monoFamily), s.FontSize(fsSmall),
+						s.TextColor(a.secondaryInk())).Selectable()
+				}
+				uikit.DiffViewer(state).Key("git-native-diff").Label("Git diff").
+					Style(s.Width(s.Fill), s.MinWidth(0), s.Grow(1), s.MinHeight(0))
+			} else {
+				gitUnifiedDiff(file.Diff, a.secondaryInk())
+			}
 		})
 		return
 	}
