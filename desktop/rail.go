@@ -602,10 +602,10 @@ func (a *desktop) revealRailGroup(root string) {
 	a.setRailGroupOpen(root, true)
 }
 
-// railTreeLabelInk keeps dark-mode history at the rail's secondary ink level,
-// with a small lift for the current workspace and session.
-func railTreeLabelInk(p palette, active bool) style.Color {
-	return uikit.SidebarRowInk(p.dark, active, p.muted, p.text)
+// The selected session uses its background and the current workspace uses
+// its folder icon for emphasis. Tree labels keep one color and weight.
+func railTreeLabelInk(p palette) style.Color {
+	return uikit.SidebarRowInk(p.dark, p.muted, p.text)
 }
 
 // railWorkspaceGroupRow draws a workspace's own row: a folder and the name, the
@@ -616,7 +616,7 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 	if t := a.current(); t != nil && sameWorkspace(t.Workspace, row) {
 		active = true
 	}
-	// The active group is emphasized in text; its child owns the selection fill.
+	// The active group is indicated by its folder; its child owns the selection fill.
 	el := uikit.SidebarRow("rail-ws-"+row, railSessionRowHeight, 0, false, p.hover, row)
 	el.Children(func() {
 		uikit.SidebarRowButton("rail-ws-btn-"+row, workspaceLabel(row), true, 10, func() { a.toggleRailGroup(row) }, func() {
@@ -629,7 +629,7 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 				folderInk = p.accent
 			}
 			uikit.SidebarRowIcon(iconImage(folder), folderInk)
-			uikit.SidebarRowLabel(workspaceLabel(row), railTreeLabelInk(p, active), active, false)
+			uikit.SidebarRowLabel(workspaceLabel(row), railTreeLabelInk(p), false)
 		})
 		actionInset := railContentInset() - 2
 		if group.open && len(group.sessions) > railSessionBlockRows {
@@ -754,7 +754,7 @@ func (a *desktop) railSessionRow(t *conversation, entry backend.SessionIndexEntr
 	row.Children(func() {
 		uikit.SidebarRowButton("rail-sess-btn-"+entry.ID, title, true, 0, func() { a.openSession(entry.ID) }, func() {
 			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(5), style.Align(style.Center)).Children(func() {
-				uikit.SidebarRowLabel(title, railTreeLabelInk(p, active), active, true)
+				uikit.SidebarRowLabel(title, railTreeLabelInk(p), true)
 				if busy {
 					ui.Box().Style(style.Width(5), style.Height(5), style.NoShrink(true), style.Radius(3), style.Background(p.accent))
 				}

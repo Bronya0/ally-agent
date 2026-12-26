@@ -37,7 +37,7 @@ func diffColors(changed, removed bool) (s.Color, s.Color) {
 
 // DiffRow renders one already-parsed line with aligned marker and number
 // columns. Parsing, line folding, and viewport ownership stay with the caller.
-func DiffRow(marker, body, font string, changed bool, number int, numberWidth float32, noWrap, soften bool, ink ...s.Color) {
+func DiffRow(marker, body, font string, changed bool, number int, numberWidth float32, noWrap bool, ink ...s.Color) {
 	if body == "" {
 		body = " "
 	}
@@ -48,20 +48,10 @@ func DiffRow(marker, body, font string, changed bool, number int, numberWidth fl
 	// Keep text and selection mounted across theme changes. Only the affected
 	// paints depend on theme; layout and the parsed text are unchanged.
 	fill, color := diffColors(changed, strings.Contains(marker, "-"))
-	bodyInk := s.TextColor(color)
-	if soften {
-		// The background may be customized by the host, so only this
-		// variant actually needs a live theme calculation.
-		c := ui.Current()
-		bodyInk = s.TextColor(func() s.Color {
-			t := c.Theme()
-			return t.Resolve(color).Mix(t.Background, 0.08)
-		})
-	}
 	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.MinHeight(22), s.Padding(1, 8), s.Gap(GapTight), s.Align(s.Center), s.Background(fill)).Children(func() {
 		ui.Text(marker).Style(s.Width(diffMarkerWidth*float32(len(marker))), s.NoShrink(true), s.Font(font), s.FontSize(diffFontSize), s.FixedLineHeight(diffLineHeight), s.TextColor(color)).Unselectable()
 		ui.Text(label).Style(s.Width(numberWidth), s.NoShrink(true), s.TextAlign(s.End), s.Font(font), s.FontSize(FontSmall), s.FixedLineHeight(diffLineHeight), s.TextColor(SecondaryInk(ink))).Unselectable()
-		text := ui.Text(body).Style(s.Font(font), s.FontSize(diffFontSize), s.FixedLineHeight(diffLineHeight), bodyInk).Selectable()
+		text := ui.Text(body).Style(s.Font(font), s.FontSize(diffFontSize), s.FixedLineHeight(diffLineHeight), s.TextColor(color)).Selectable()
 		if noWrap {
 			text.Style(s.NoShrink(true), s.NoWrap(true))
 		} else {

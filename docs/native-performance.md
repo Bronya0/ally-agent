@@ -101,7 +101,7 @@
 
 ## 工作区、文件预览与界面状态
 
-- Git 改动详情优先使用原生 `editor.DiffView` 的只读单文件补丁视图，状态随当前文件视图挂载；合并格式、多段补丁、截断或无法解析的内容保留原有分批文本展示，不影响工具卡片中的紧凑 diff。
+- Git 改动详情优先使用原生 `editor.DiffView` 的只读单文件补丁视图，状态随当前文件视图挂载；合并格式、多段补丁、截断或无法解析的内容保留原有分批文本展示。聊天中的 edit / remote_edit 也复用原生 DiffView，短补丁自适应高度，长补丁使用限高的原生纵向滚动视口，DiffView 自适应内容并负责横向滚动；聊天预览隐藏 hunk 头并关闭叠加的行内变色，保留行级红绿差异及语法高亮；历史省略上下文按实际行号转换为多个 hunk，无法可靠还原的采样或截断文本复用通用代码预览。状态随工具卡片挂载，不保存全局 diff 状态，也不读取当前文件来重建历史差异。
 - 普通文件树按工作区保留展开、已加载子目录和滚动状态，同目录的 Tab 共用普通树；临时搜索不覆盖普通树，切换或关闭 Tab 时清理，不能转到同目录的另一个 Tab。入口见 [explorer_state.go](../desktop/explorer_state.go)。
 - 文件树用 `ui.Outline` 只建可见行，`children` 只查已加载的路径，展开目录的读取由 `Open` 集合的变化触发：Outline 每帧问所有可见行（含未展开的目录），在 `children` 里读盘会预读整屏目录；入口见 [page_explorer.go](../desktop/page_explorer.go) 的 `loadOpenedFileDirs`。
 - 路径归一化和“路径到条目”的索引在目录列表到达时建一次，行渲染只查表；目录列表写入 `files` / `fileChildren` 时必须调用 `reindexFileTree`。

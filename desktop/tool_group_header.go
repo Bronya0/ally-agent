@@ -63,8 +63,8 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 	ink := a.secondaryInk()
 	if summary.ptcCount > 0 {
 		// One glyph for the folded PTC sequence, not one per preview.
-		toolIcon("run_code", ink)
-		ui.Text("PTC").Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true), style.Margin(0, gapInline, 0, gapTight))
+		toolIcon("run_code", a.toolTitleInk())
+		ui.Text("PTC").Style(style.FontSize(fsTool), style.TextColor(a.toolTitleInk()), style.NoShrink(true), style.Margin(0, gapInline, 0, gapTight))
 	}
 	caret := "chevron"
 	if open {
@@ -111,12 +111,16 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 				}
 				layout.failed[layout.n] = state == "error"
 				layout.previews[layout.n] = ui.Row().Key(pos).Style(style.MinWidth(0), style.Gap(gapTight)).Children(func() {
-					ink := a.toolCallInk(state)
-					if !isFoldablePTC(m) {
-						toolIcon(readGrepGroupName(m), ink)
+					if !isFoldablePTC(m) || state == "error" {
+						toolIcon(readGrepGroupName(m), a.toolCallIconInk(readGrepGroupName(m), state))
 					}
 					ui.Text(fmt.Sprintf("%d.", pos+1)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
 					ui.Text(purpose).Style(style.FontSize(fsTool), style.TextColor(ink), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0))
+					if !open {
+						if elapsed := toolElapsedText(readGrepGroupName(m), false, toolDuration(m, toolResult(m))); elapsed != "" {
+							toolDurationLabel(elapsed, ink)
+						}
+					}
 				})
 				layout.n++
 			}

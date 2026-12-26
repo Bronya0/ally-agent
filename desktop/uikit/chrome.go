@@ -331,11 +331,14 @@ func Notice(tone NoticeTone, message string, ink ...style.Color) {
 
 // ErrorText is the shared one-line error presentation. Normalize only this
 // display string; callers retain the original diagnostics and model context.
-func ErrorText(message string) ui.Element {
+func ErrorText(message string, ink ...style.Color) ui.Element {
 	c := ui.Current()
+	color := style.Palette.Danger
+	if len(ink) > 0 {
+		color = ink[0]
+	}
 	shown := strings.Join(strings.Fields(message), " ")
-	text := ui.Text(shown).Style(style.FontSize(FontSmall), style.TextColor(style.Palette.
-		Danger), style.Width(style.Fill), style.MinWidth(0), style.SingleLine(true)).Selectable()
+	text := ui.Text(shown).Style(style.FontSize(FontSmall), style.TextColor(color), style.Width(style.Fill), style.MinWidth(0), style.SingleLine(true)).Selectable()
 	OverflowTooltip(text, shown, message)
 	ContextMenu(text, func(menu *ui.Menu) {
 		menu.Item(kitText("复制错误全文")).OnClick(func() {

@@ -13,41 +13,12 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-func TestDiffMemoReplacesRowsAndResetsExpansion(t *testing.T) {
-	var memo diffMemo
-	memo.display("-old\n+new")
-	memo.extra = 120
-	lines := memo.display("-before\n+after")
-	if len(lines) != 2 || lines[1].text != "+after" || !lines[1].changed || memo.extra != 0 {
-		t.Fatalf("stale diff: %+v extra=%d", lines, memo.extra)
-	}
-}
-
-// Collapsing a card must drop the rows it had shown, or every later collapse
-// keeps the expanded node count.
-func TestDiffExpansionResetsWhenCardCollapses(t *testing.T) {
-	var memo diffMemo
-	if memo.limit(true) != 12 {
-		t.Fatal("compact limit")
-	}
-	memo.extra = 120
-	if memo.limit(true) != 132 {
-		t.Fatal("show more lost")
-	}
-	if memo.limit(false) != 120 || memo.extra != 0 {
-		t.Fatal("opening card must reset expansion")
-	}
-	memo.extra = 240
-	if memo.limit(true) != 12 || memo.extra != 0 {
-		t.Fatal("collapsing card must reset expansion")
-	}
-}
-
 func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 	conv := &conversation{ID: "edit", Workspace: t.TempDir()}
 	file := &workspaceFile{Path: "edited.go", Editor: &editor.State{Buffer: editor.NewBuffer("package edited")}}
 	a := &desktop{tabs: []*conversation{conv}, prefs: defaultPrefs(), workspaceFiles: map[string]*workspaceFile{workspaceKey(conv.Workspace): file}}
 	var diff strings.Builder
+	diff.WriteString("@@ -0,0 +1,30 @@\n")
 	fmt.Fprintf(&diff, "+%s\n", strings.Repeat("x", 250))
 	for i := 1; i < 30; i++ {
 		fmt.Fprintf(&diff, "+change-%02d\n", i)
@@ -60,29 +31,30 @@ func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 		c.DisableAnimations()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.chatMessages(conv, 0) })
 	}, 900, 1000)
-	if tt.HasText("change-29") {
-		t.Fatal("diff initially rendered beyond its compact range")
+	initial := scrollAnchor(t, tt, "Edit diff").H
+	if initial > 280 || initial < 200 {
+		t.Fatalf("unexpected compact diff height: %v", initial)
 	}
-	if err := tt.Click("Show more 18 lines"); err != nil {
+	if err := tt.Click("Expand diff"); err != nil {
 		t.Fatalf("%v; texts=%v", err, tt.Texts())
 	}
-	if !tt.HasText("change-29") {
-		t.Fatal("diff expansion stopped working")
+	expanded := scrollAnchor(t, tt, "Edit diff").H
+	if expanded <= initial || expanded > 530 {
+		t.Fatalf("diff expansion height %v -> %v", initial, expanded)
 	}
 	if err := tt.Click("工具详情 edit-call"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.explorer || a.activeFile() != file || len(conv.uiState().ToolOpen) != 0 || !tt.HasText("change-29") {
+	if !a.explorer || a.activeFile() != file || len(conv.uiState().ToolOpen) != 0 || scrollAnchor(t, tt, "Edit diff").H != expanded {
 		t.Fatal("header did not open the retained editor independently of diff expansion")
 	}
 	conv.mountedChatList().ScrollToEnd()
 	tt.Frame()
-	// Scrolling a long line sideways must leave the collapse action reachable.
 	tt.Scroll(scrollAnchor(t, tt, "Edit diff").Center(), 400, 0)
 	if err := tt.Click("Show less"); err != nil {
 		t.Fatal(err)
 	}
-	if tt.HasText("change-29") {
+	if scrollAnchor(t, tt, "Edit diff").H != initial {
 		t.Fatal("diff collapse stopped working")
 	}
 	// An old frame's callback must not interpret its relative path in a new tab.
@@ -92,6 +64,36 @@ func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 	a.openToolFile(conv, "edited.go")
 	if a.explorer || a.activeFile() != nil {
 		t.Fatal("queued file navigation changed a different workspace")
+	}
+}
+
+// A short native preview must fit its actual code rows, not the chat viewport.
+func TestEditShortDiffFitsContent(t *testing.T) {
+	conv := &conversation{ID: "short-edit", Workspace: t.TempDir()}
+	a := &desktop{tabs: []*conversation{conv}, prefs: defaultPrefs()}
+	conv.Messages = []map[string]any{{
+		"name": "edit", "toolCallId": "short-edit", "status": "success",
+		"args":   `{"files":[{"path":"main.go"}]}`,
+		"result": map[string]any{"path": "main.go", "diff": "@@ -11,2 +11,3 @@\n \n+// main starts the program.\n func main() {"},
+	}}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(a.theme())
+		c.DisableAnimations()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.chatMessages(conv, 0) })
+	}, 1000, 760)
+	defer tt.Close()
+	h := scrollAnchor(t, tt, "Edit diff").H
+	if h < 55 || h > 70 {
+		t.Fatalf("three-line diff occupies %v DIPs, want compact 55-70 without header", h)
+	}
+	for _, label := range tt.Texts() {
+		if strings.HasPrefix(label, "@@ ") {
+			t.Fatalf("chat diff exposes redundant header: %q", label)
+		}
+	}
+	if tt.HasText("Expand diff") {
+		t.Fatal("short diff should not need expansion")
 	}
 }
 
@@ -166,17 +168,33 @@ func TestDiffShowsRealLineNumbersAcrossOmittedContext(t *testing.T) {
 	updated = append(updated, old[2:]...)
 	updated[90] = "changed"
 	diff, _, _ := edit.GenerateEditDiffPreviewWithCounts(strings.Join(old, "\n"), strings.Join(updated, "\n"), 1<<20)
-	rows := new(diffMemo).display(diff)
+	patch, ok := editPatch("example.go", diff)
+	if !ok || len(patch.Hunks) < 2 {
+		t.Fatalf("folded preview was not converted: %s", diff)
+	}
 	want := map[string]int{"+inserted": 3, "-line 90": 90, "+changed": 91}
-	for _, row := range rows {
-		if strings.Contains(row.text, "unchanged lines") {
-			t.Fatalf("omitted context is displayed as code: %+v", row)
-		}
-		if number, ok := want[row.text]; ok {
-			if row.number != number {
-				t.Fatalf("%q has line number %d, want %d", row.text, row.number, number)
+	for _, h := range patch.Hunks {
+		old, next := h.OldStart, h.NewStart
+		for _, line := range h.Lines {
+			if strings.Contains(line, "unchanged lines") {
+				t.Fatalf("omitted context is displayed as code: %s", line)
 			}
-			delete(want, row.text)
+			number := old
+			if line[0] == '+' {
+				number = next
+			}
+			if expected, ok := want[line]; ok {
+				if number != expected {
+					t.Fatalf("%q has line number %d, want %d", line, number, expected)
+				}
+				delete(want, line)
+			}
+			if line[0] != '+' {
+				old++
+			}
+			if line[0] != '-' {
+				next++
+			}
 		}
 	}
 	if len(want) != 0 {

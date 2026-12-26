@@ -43,8 +43,8 @@ func TestActivityHeaderKeepsMetadataAndClickWithinNarrowWidth(t *testing.T) {
 func TestDiffRowKeepsBodyColumnAligned(t *testing.T) {
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
-			DiffRow("+", "first code", "monospace", true, 8, 24, false, false)
-			DiffRow("-", "second code", "monospace", true, 99, 24, false, true)
+			DiffRow("+", "first code", "monospace", true, 8, 24, false)
+			DiffRow("-", "second code", "monospace", true, 99, 24, false)
 		})
 	}, 320, 100)
 	t.Cleanup(tt.Close)
@@ -105,7 +105,7 @@ func TestDiffRowThemeChangeKeepsTextSelection(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c = ui.Current()
 		c.SetTheme(ui.LightTheme())
-		DiffRow("+", "selected text", "monospace", true, 1, 24, false, false)
+		DiffRow("+", "selected text", "monospace", true, 1, 24, false)
 	}, 300, 120)
 	t.Cleanup(tt.Close)
 	tt.Frame()
@@ -129,8 +129,7 @@ func TestDiffRowThemeChangeKeepsTextSelection(t *testing.T) {
 }
 
 // Fixed light/dark tokens must match the original exact diff colors, not
-// the host's semantic status colors. The softened body still uses the
-// actual theme background and the native token resolved on that theme.
+// the host's semantic status colors.
 func TestDiffRowAdaptiveColors(t *testing.T) {
 	for _, theme := range []*ui.Theme{ui.LightTheme(), ui.DarkTheme()} {
 		for _, variant := range []struct {

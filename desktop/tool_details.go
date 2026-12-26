@@ -111,7 +111,6 @@ func toolDeleteTree(args, result map[string]any, state string, ink ...s.Color) {
 			}
 			if reported && row["ok"] == false {
 				suffix = " · failed"
-				color = s.Palette.Danger
 				// The row stays short; what went wrong is worth its own line.
 				if message := str(row, "error"); message != "" {
 					failures = append(failures, path+" · "+message)
@@ -126,7 +125,7 @@ func toolDeleteTree(args, result map[string]any, state string, ink ...s.Color) {
 		toolPathTreeRow(n, len(rows), path+suffix, color)
 	}
 	for _, message := range failures {
-		notice("error", message, ink...)
+		uikit.ErrorText(message, uikit.SecondaryInk(ink))
 	}
 }
 
@@ -169,17 +168,15 @@ func toolReadTree(args, result map[string]any, ink s.Color) {
 		if !ok {
 			continue
 		}
-		text, color := str(file, "path"), ink
+		text := str(file, "path")
 		if reason := str(file, "error"); reason != "" {
 			text += " · " + reason
-			color = s.Palette.Danger
 		} else if n >= len(files) {
 			text += " · " + str(file, "errorCode")
-			color = s.Palette.Danger
 		} else if summary := toolGroupReadSummary(file); summary != "" {
 			text += " · " + summary
 		}
-		toolPathTreeRow(n, count, text, color)
+		toolPathTreeRow(n, count, text, ink)
 	}
 }
 
@@ -244,6 +241,20 @@ func toolDuration(m, result map[string]any) int64 {
 		}
 	}
 	return ms
+}
+
+// toolElapsedText is the single policy for visible tool timings. Calls that
+// cross an execution/network boundary retain even fast measured durations;
+// routine local work only calls attention to delays of at least one second.
+// Ask can include human waiting rather than tool execution.
+func toolElapsedText(name string, mcp bool, ms int64) string {
+	if ms <= 0 || (!mcp && toolKind(name) == "ask") {
+		return ""
+	}
+	if mcp || describeTool(name).showFastTiming || ms >= 1000 {
+		return fmtDur(ms)
+	}
+	return ""
 }
 
 // 资源卡右上角的状态阀：表里没有的值原样显示，所以新增状态不会变成空白，

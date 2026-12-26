@@ -9,6 +9,7 @@ import (
 	"ally-dev/internal/app"
 )
 
+// main 是程序入口：--headless 走无头模式，否则启动桌面窗口。
 func main() {
 	args, headless, err := app.SplitHeadlessArgs(os.Args[1:])
 	if err != nil {
@@ -18,5 +19,6 @@ func main() {
 	if headless {
 		os.Exit(app.RunHeadless(args))
 	}
+	// 启动桌面主循环
 	desktop.Run()
 }

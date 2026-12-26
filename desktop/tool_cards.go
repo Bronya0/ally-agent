@@ -19,10 +19,10 @@ import (
 
 // toolDescriptor defines a stable operation label and the card's disclosure and timing behavior.
 type toolDescriptor struct {
-	label      string
-	expandable bool
-	showTiming bool
-	icon       string
+	label          string
+	expandable     bool
+	showFastTiming bool
+	icon           string
 }
 
 const (
@@ -35,13 +35,13 @@ const (
 var toolTable = map[string]toolDescriptor{
 	"run_code":           {"PTC", true, true, "code"},
 	"read":               {"Read", false, false, "book"},
-	"remote_read":        {"Read", false, false, "book"},
+	"remote_read":        {"Read", false, true, "book"},
 	"edit":               {"Edit", false, false, "edit"},
-	"remote_edit":        {"Edit", false, false, "edit"},
+	"remote_edit":        {"Edit", false, true, "edit"},
 	"create":             {"Create", false, false, "fileplus"},
-	"remote_create_file": {"Create", false, false, "fileplus"},
+	"remote_create_file": {"Create", false, true, "fileplus"},
 	"delete":             {"Delete", true, false, "trash"},
-	"remote_delete_path": {"Delete", true, false, "trash"},
+	"remote_delete_path": {"Delete", true, true, "trash"},
 	"command":            {"Command", true, true, "terminal"},
 	"remote_run_command": {"Command", true, true, "terminal"},
 	"grep":               {"Grep", false, false, "search"},
@@ -53,15 +53,15 @@ var toolTable = map[string]toolDescriptor{
 	"plan":               {"Plan", false, false, "tasks"},
 	"skill":              {"Load Skill", false, false, "skills"},
 	mcpSearchToolKind:    {"ToolSearch", false, false, "search"},
-	mcpExecToolKind:      {"MCP", false, false, "plugins"},
+	mcpExecToolKind:      {"MCP", false, true, "plugins"},
 	"ask":                {"Ask", true, false, "chat-bubble"},
 	"subagent":           {"Subagent", false, false, "robot"},
 	"ssh_cluster":        {"Cluster List", true, false, "server"},
 	"service":            {"Service", true, false, "server"},
-	"scheduled_task":     {"Scheduled Task", true, true, "clock"},
+	"scheduled_task":     {"Scheduled Task", true, false, "clock"},
 	"remote_transfer":    {"Transfer", false, true, "transfer"},
 	"screenshot":         {"Screenshot", true, false, "camera"},
-	"render_html":        {"Render", true, true, "browser"},
+	"render_html":        {"Render", true, false, "browser"},
 	"suggest":            {"Suggestions", true, false, "spark"},
 	"wait":               {"Wait", false, true, "hourglass"},
 	"image_generate":     {"Image Generation", true, true, "image"},
@@ -594,7 +594,11 @@ func (a *desktop) toolGroupCommandEntry(t *conversation, entry toolGroupEntry, p
 	}
 	key := toolCardKey(t, entry.index, entry.message)
 	open := t.uiState().ToolOpen[key+"-purpose"]
-	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, entry.number, open).OnClick(func() {
+	timing := ""
+	if !open {
+		timing = toolElapsedText(entry.name, false, toolDuration(entry.message, toolResult(entry.message)))
+	}
+	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, timing, entry.number, open).OnClick(func() {
 		defer t.refreshTranscriptStructure(entry.index)
 		t.uiState().ToolOpen[key+"-purpose"] = !open
 		a.holdTranscriptPlace()
@@ -614,10 +618,10 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 	state := entry.state
 	result := toolResult(m)
 	open := t.uiState().ToolOpen[key]
-	ink := a.toolCallInk(state)
-	metadataInk := ink
+	ink := a.secondaryInk()
+	iconInk := a.toolCallIconInk(entry.name, state)
 	if result["exitCode"] != nil && num(result, "exitCode") != 0 {
-		metadataInk = style.Palette.Danger
+		iconInk = style.Palette.Danger
 	}
 	command := entry.title
 	if command == "" {
@@ -636,7 +640,7 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 		ui.Text(prefix).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
 		commandRow := ui.Row().Key(key+"-group-command-text").Style(style.Grow(1), style.MinWidth(0), style.Gap(gapInline), style.Align(style.Center))
 		commandRow.Children(func() {
-			toolIcon(entry.name, ink)
+			toolIcon(entry.name, iconInk)
 			if prefix != " " {
 				ui.Text(fmt.Sprintf("%d.", entry.number)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
 			}
@@ -657,14 +661,14 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 			if boolOf(result, "promotedToService") {
 				resultParts = append(resultParts, locales.Text("已转后台服务"))
 			}
-			if ms := toolDuration(m, result); ms > 0 {
-				resultParts = append(resultParts, fmtDur(ms))
+			if elapsed := toolElapsedText(entry.name, false, toolDuration(m, result)); elapsed != "" {
+				resultParts = append(resultParts, elapsed)
 			}
 			if len(resultParts) > 0 {
 				suffix := "(" + strings.Join(resultParts, "  ") + ")"
 
 				text := short(suffix, 72)
-				label := ui.Text(text).Style(style.FontSize(fsTool), style.TextColor(metadataInk), style.SingleLine(true), style.NoShrink(true))
+				label := ui.Text(text).Style(style.FontSize(fsTool), style.TextColor(ink), style.SingleLine(true), style.NoShrink(true))
 				uikit.OverflowTooltip(label, text, suffix)
 			}
 		})
@@ -874,9 +878,6 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 		}
 	}
 	expandable := desc.expandable && !isMCP && name != "screenshot" && name != "image_generate" && name != "image_edit"
-	if isMCP {
-		desc.showTiming = true
-	}
 	key := str(m, "toolCallId")
 	if key == "" {
 		key = fmt.Sprintf("%s-%d", t.ID, index)
@@ -887,7 +888,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 		reason = toolDiagnostic(m, result)
 	}
 	// Activity rows share the transcript's left edge. Success is implicit;
-	// failures use the existing text and glyph, rather than an extra badge.
+	// failures tint only the existing tool glyph, not the surrounding text.
 	container.Children(func() {
 		row := uikit.ActivityHeader(key+"-header", locales.Text("工具详情 ")+key, expandable || filePath != "").Description(toolStatusLabel(state))
 		tip := ""
@@ -905,24 +906,25 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			uikit.Tooltip(row, tip)
 		}
 		row.Hidden(name == "suggest").Children(func() {
-			ink := a.toolCallInk(state)
+			ink := a.secondaryInk()
 			iconName := name
 			if isMCP {
 				iconName = mcpExecToolKind
 			}
-			toolIcon(iconName, ink)
+			titleInk := a.toolNameInk(iconName)
+			toolIcon(iconName, a.toolCallIconInk(iconName, state))
 			if isSSH {
 
-				uikit.ActivityTitle("SSH", ink).Key(key + "-ssh")
+				uikit.ActivityTitle("SSH", a.toolTitleInk()).Key(key + "-ssh")
 			}
 
 			if isMCP {
 
-				uikit.ActivityTitle("MCP", ink)
+				uikit.ActivityTitle("MCP", titleInk)
 
-				uikit.ActivitySummary(operation, operation, ink).Key(key + "-mcp-tool")
+				uikit.ActivitySummary(operation, operation, titleInk).Key(key + "-mcp-tool")
 			} else {
-				uikit.ActivityTitle(operation, ink)
+				uikit.ActivityTitle(operation, titleInk)
 			}
 			if summary != "" {
 
@@ -945,12 +947,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					if name != "ask" && summaryTakesParens(name) {
 						text = "(" + text + ")"
 					}
-					color := ink
-					if state != "error" && (name == "edit" || name == "create" || name == "delete" || name == "remote_edit" || name == "remote_create_file" || name == "remote_delete_path") {
-						color = color.Mix(ui.Untrack(c.Theme).Text, 0.4)
-					}
-
-					uikit.ActivitySummary(text, toolSummaryTip(name, summary, m), color).Key(key + "-summary")
+					uikit.ActivitySummary(text, toolSummaryTip(name, summary, m), ink).Key(key + "-summary")
 				}
 			}
 
@@ -985,18 +982,6 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				}
 				if boolOf(result, "promotedToService") {
 					neutralChip(locales.Text("已转后台服务"))
-				}
-			}
-			// SSH timings follow the server alias; local command timing follows
-			// its exit status. Completed calls keep the reported duration.
-
-			if name == "command" || isSSH {
-				ms := toolDuration(m, result)
-				if started, ok := m["startedAt"].(time.Time); isSSH && state == "running" && ok {
-					now := secondClock()
-					toolDurationLabel(func() string { return fmtDur(max(1, now().Sub(started).Milliseconds())) }, ink)
-				} else if ms > 0 || state == "success" || state == "error" || state == "cancelled" {
-					toolDurationLabel(fmtDur(ms), ink)
 				}
 			}
 			if name == "wait" && state == "running" {
@@ -1047,13 +1032,13 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					neutralChip(locales.Text(fastCompactChip))
 				}
 			}
-			// Command and SSH durations are already beside their metadata.
-
-			if desc.showTiming && name != "command" && !isSSH {
-				if ms := toolDuration(m, result); ms > 0 || state == "success" || state == "error" || state == "cancelled" {
-
-					uikit.ActivityMetadata(fmtDur(ms), fsTool-2, ink)
-				}
+			// Real remote operations keep their live timer. Local catalog
+			// queries (including ssh_cluster) do not start one.
+			if started, ok := m["startedAt"].(time.Time); isSSH && desc.showFastTiming && state == "running" && ok {
+				now := secondClock()
+				toolDurationLabel(func() string { return fmtDur(max(1, now().Sub(started).Milliseconds())) }, ink)
+			} else if elapsed := toolElapsedText(name, isMCP, toolDuration(m, result)); elapsed != "" {
+				toolDurationLabel(elapsed, ink)
 			}
 
 			a.toolStatusIndicator(state, reason)
@@ -1110,12 +1095,12 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			case state == "cancelled" && !toolResultBody(result):
 				cancelledResult(a.secondaryInk())
 			case state == "error" && !toolCardKeepsOwnBody(name, result):
-				toolErrorNotice(m, result)
+				a.toolErrorNotice(m, result)
 			case (name == "edit" || name == "remote_edit") && len(list(result, "files")) > 0:
 				for n, item := range list(result, "files") {
 					if file, ok := item.(map[string]any); ok {
+						path := str(file, "path")
 						if len(list(result, "files")) > 1 {
-							path := str(file, "path")
 							if name == "edit" && path != "" {
 								transcriptAction(fmt.Sprintf("%s-file-%d-open", key, n), path).OnClick(func() { a.openToolFile(t, path) })
 							} else {
@@ -1123,7 +1108,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 								ui.Text(path).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
 							}
 						}
-						a.diffBlock(fmt.Sprintf("%s-file-%d", key, n), str(file, "diff"), true)
+						a.diffBlock(fmt.Sprintf("%s-file-%d", key, n), path, str(file, "diff"))
 					}
 				}
 			case name == "remote_read":
@@ -1136,7 +1121,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					if reason == "" {
 						reason = str(m, "body")
 					}
-					notice("error", reason, a.secondaryInk())
+					uikit.ErrorText(reason, a.secondaryInk())
 				}
 			case name == "delete" || name == "remote_delete_path":
 				toolDeleteTree(args, result, state, a.secondaryInk())
@@ -1145,10 +1130,10 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					if reason == "" {
 						reason = str(result, "error")
 					}
-					notice("error", reason, a.secondaryInk())
+					uikit.ErrorText(reason, a.secondaryInk())
 				}
 			case (name == "edit" || name == "remote_edit") && str(result, "diff") != "":
-				a.diffBlock(key+"-diff", str(result, "diff"), true)
+				a.diffBlock(key+"-diff", toolFilePath(args, result), str(result, "diff"))
 			case name == "create" || name == "remote_create_file":
 				content := str(args, "content")
 				if content == "" {
@@ -1262,12 +1247,22 @@ func toolStatusLabel(state string) string {
 	return locales.Text("等待中")
 }
 
-// A failure belongs to the call itself, never to an additional badge.
-func (a *desktop) toolCallInk(state string) style.Color {
+// Deletion is destructive regardless of its outcome. Other operations follow
+// the theme accent, while failure changes only their existing tool glyph.
+func (a *desktop) toolNameInk(name string) style.Color {
+	switch toolKind(name) {
+	case "delete", "remote_delete_path":
+		return style.Palette.Danger
+	default:
+		return a.toolTitleInk()
+	}
+}
+
+func (a *desktop) toolCallIconInk(name, state string) style.Color {
 	if state == "error" {
 		return style.Palette.Danger
 	}
-	return a.secondaryInk()
+	return a.toolNameInk(name)
 }
 
 // Success and failure take no separate space; the row carries its status
@@ -1920,14 +1915,16 @@ func (a *desktop) toolBody(t *conversation, index int, name string, args, result
 		}
 		for _, v := range list(result, "calls") {
 			if row, ok := v.(map[string]any); ok {
-				text := str(row, "name") + " · " + str(row, "outcome") + fmt.Sprintf(" · %d ms", int(num(row, "durationMs")))
+				text := str(row, "outcome") + fmt.Sprintf(" · %d ms", int(num(row, "durationMs")))
 				if failure := str(row, "error"); failure != "" {
 					text += ": " + failure
 				}
 				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapTight), style.Align(style.Start)).Children(func() {
-					ink := a.toolCallInk(toolState(row))
-					toolIcon(str(row, "name"), ink)
-					ui.Text(text).Style(style.FontSize(fsSmall), style.TextColor(ink), style.LineHeight(1.45), style.Grow(1), style.MinWidth(0))
+					toolIcon(str(row, "name"), a.toolCallIconInk(str(row, "name"), toolState(row)))
+					ui.RichText(func() {
+						ui.Text(str(row, "name")).Style(style.TextColor(a.toolNameInk(str(row, "name"))))
+						ui.Text(" · " + text).Style(style.TextColor(a.secondaryInk()))
+					}).Style(style.FontSize(fsSmall), style.LineHeight(1.45), style.Grow(1), style.MinWidth(0))
 				})
 				if observed := str(row, "args"); observed != "" && observed != "{}" {
 					// Actual resolved arguments are redacted/bounded by the backend;
@@ -2002,7 +1999,7 @@ func (a *desktop) toolTransferBody(result map[string]any) {
 	}
 	if len(files) == 0 {
 		if message := str(result, "error"); message != "" {
-			uikit.ErrorText(message)
+			uikit.ErrorText(message, a.secondaryInk())
 			return
 		}
 		fieldNote(resultText(result), a.secondaryInk())
@@ -2029,12 +2026,11 @@ func (a *desktop) toolTransferBody(result map[string]any) {
 
 					uikit.ActivityMetadata(fmtBytes(size), fsTiny, ink)
 				}
-				status, color := transferFileStatus(file)
-
+				status, color := transferFileStatus(file, a.secondaryInk())
 				uikit.ActivityMetadata("· "+status, fsTiny, color)
 			})
 			if message := str(file, "error"); message != "" {
-				uikit.ErrorText(message)
+				uikit.ErrorText(message, a.secondaryInk())
 			}
 		})
 	}
@@ -2042,17 +2038,18 @@ func (a *desktop) toolTransferBody(result map[string]any) {
 
 // transferFileStatus keeps every outcome on the row it belongs to: a mapping
 // that ran is "ok", one that never ran says so instead of reading like a
-// failure, and only a real failure takes the danger color. The words are the
+// failure. The failed mapping stays muted because the tool icon carries the
+// status color. The words are the
 // result fields the tool itself writes, so a card never disagrees with the
 // payload behind it.
-func transferFileStatus(file map[string]any) (string, style.Color) {
+func transferFileStatus(file map[string]any, ink style.Color) (string, style.Color) {
 	switch {
 	case boolOf(file, "ok"):
 		return "ok", style.Palette.Success
 	case boolOf(file, "skipped"):
 		return "skipped", style.Palette.TextMuted
 	default:
-		return "failed", style.Palette.Danger
+		return "failed", ink
 	}
 }
 
@@ -2088,138 +2085,6 @@ func (a *desktop) toolListBody(index int, result map[string]any) {
 	})
 }
 
-// diffBlock scrolls long lines horizontally while keeping the actions below the viewport.
-func (a *desktop) diffBlock(key, diff string, compact bool) {
-	memo := new(diffMemo)
-	lines := memo.display(diff)
-	maxNumber := 0
-	for _, line := range lines {
-		maxNumber = max(maxNumber, line.number)
-	}
-	numberWidth := ui.ShapeText(strconv.Itoa(maxNumber), style.Of(style.Font(monoFamily), style.FontSize(fsSmall)), 0).Width
-	initial := memo.limit(compact)
-	limit := ui.NewSignal(initial)
-	ui.Column().Key(key).Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true)).Children(func() {
-		scroll := ui.ScrollView().Key(key+"-scroll").Label("Edit diff").Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), style.Overflow(style.ScrollX), style.Padding(0, 0, 6, 0))
-		viewport := scroll.Size()
-		scroll.Children(func() {
-			// Horizontal scrolling leaves width unbounded. Fill the viewport at minimum.
-			content := ui.Column().Style(style.MinWidth(func() float32 { return viewport.Get().Width }), style.NoShrink(true))
-			content.Children(func() {
-				ui.DynamicOn(limit.Get, func(n int) {
-					for _, line := range lines[:min(len(lines), n)] {
-						if line.metadata {
-							ui.Text(line.text).Style(style.NoShrink(true), style.NoWrap(true), style.Padding(3, 8), style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk())).Selectable()
-						} else {
-							editDiffLineLayout(line.text, line.changed, line.number, numberWidth, true, a.secondaryInk())
-						}
-					}
-				})
-			})
-		})
-		ui.DynamicOn(limit.Get, func(n int) {
-			if remaining := len(lines) - n; remaining > 0 {
-				transcriptAction(key+"-more", fmt.Sprintf("Show more %d lines", remaining)).OnClick(func() { a.holdTranscriptPlace(); limit.Set(n + 120) })
-			}
-			if n > initial {
-				transcriptAction(key+"-less", "Show less").OnClick(func() { a.holdTranscriptPlace(); limit.Set(initial) })
-			}
-		})
-	})
-}
-
-// diffVisibleLine is one rendered diff row, or a collapsed gap of unchanged
-// rows summarized by its count.
-type diffVisibleLine struct {
-	text     string
-	gap      int
-	metadata bool
-}
-
-// diffVisibleLines mirrors main's DiffView clustering: changed rows show with 3
-// context lines around them and the gaps between windows collapse into one row
-// that stands for the rows left out. File headers (---/+++) and hunk headers
-// (@@) are always kept so the gaps between windows stay separated; the card
-// then drops the headers themselves. limit trims a diff that has no changes at
-// all; limit <= 0 keeps every row.
-func diffVisibleLines(lines []string, limit int, full bool) []diffVisibleLine {
-	metadata := make([]bool, len(lines))
-	inHunk := false
-	for i, line := range lines {
-		switch {
-		case strings.HasPrefix(line, "diff --git "):
-			inHunk, metadata[i] = false, true
-		case isHunkHeader(line):
-			inHunk, metadata[i] = true, true
-		case line == `\ No newline at end of file`:
-			metadata[i] = true
-		default:
-			// Inside a hunk, leading ---/+++ belongs to the changed text.
-			metadata[i] = !inHunk && (strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "+++ "))
-		}
-	}
-	record := func(i int) diffVisibleLine {
-		return diffVisibleLine{text: lines[i], gap: foldedDiffLineCount(lines[i]), metadata: metadata[i]}
-	}
-	if full || (limit > 0 && len(lines) <= limit) {
-		out := make([]diffVisibleLine, 0, len(lines))
-		for i := range lines {
-			out = append(out, record(i))
-		}
-		return out
-	}
-	const context = 5
-	keep := make([]bool, len(lines))
-	changed := 0
-	for i, l := range lines {
-		if metadata[i] {
-			keep[i] = true
-			continue
-		}
-		if strings.HasPrefix(l, "+") || strings.HasPrefix(l, "-") {
-			changed++
-			for j := i - context; j <= i+context; j++ {
-				if j >= 0 && j < len(lines) {
-					keep[j] = true
-				}
-			}
-		}
-	}
-	if changed == 0 {
-		n := len(lines)
-		if limit > 0 && limit < n {
-			n = limit
-		}
-		out := make([]diffVisibleLine, 0, n)
-		for i := 0; i < n; i++ {
-			out = append(out, record(i))
-		}
-		return out
-	}
-	var out []diffVisibleLine
-	gap := 0
-	flush := func() {
-		if gap > 0 {
-			out = append(out, diffVisibleLine{gap: gap})
-			gap = 0
-		}
-	}
-	for i, l := range lines {
-		if !keep[i] {
-			if folded := foldedDiffLineCount(l); folded > 0 {
-				gap += folded
-			} else {
-				gap++
-			}
-			continue
-		}
-		flush()
-		out = append(out, record(i))
-	}
-	flush()
-	return out
-}
-
 func (a *desktop) exportHTML(name, html string) {
 	a.job(func() error {
 		path, err := a.core.ExportTextFile(name, html, "HTML", "*.html")
@@ -2247,8 +2112,8 @@ func toolDiagnostic(m, result map[string]any) string {
 	return ""
 }
 
-func toolErrorNotice(m, result map[string]any) {
-	uikit.ErrorText(toolDiagnostic(m, result)).Style(style.FontSize(fsSmall))
+func (a *desktop) toolErrorNotice(m, result map[string]any) {
+	uikit.ErrorText(toolDiagnostic(m, result), a.secondaryInk()).Style(style.FontSize(fsSmall))
 }
 
 // A subagent call uses the normal tool header for its receipt. Runtime

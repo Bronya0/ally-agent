@@ -59,15 +59,18 @@ func (a *desktop) toolPurposeText(key, purpose string, ink s.Color) {
 	text.TooltipTruncated()
 }
 
-func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, number int, open bool) ui.Element {
+func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state, elapsed string, number int, open bool) ui.Element {
 	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, toolTreeInset, 0, gapTight).Description(toolStatusLabel(state))
 	button.Children(func() {
 
-		ink := a.toolCallInk(state)
+		ink := a.secondaryInk()
 		uikit.BranchMarker(prefix, monoFamily, a.secondaryInk())
-		toolIcon(name, ink)
+		toolIcon(name, a.toolCallIconInk(name, state))
 		ui.Text(fmt.Sprintf("%d.", number)).Style(s.FontSize(fsTool), s.TextColor(ink), s.NoShrink(true))
 		a.toolPurposeText(key+"-text", purpose, ink)
+		if elapsed != "" {
+			toolDurationLabel(elapsed, ink)
+		}
 		a.toolStatusIndicator(state)
 		caret := "chevron"
 		if open {
@@ -92,7 +95,7 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 	if title == "" {
 		title = entry.verb
 	}
-	a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, entry.number, open).OnClick(func() {
+	a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, toolElapsedText(entry.name, false, toolDuration(entry.message, toolResult(entry.message))), entry.number, open).OnClick(func() {
 		t.uiState().ToolOpen[key] = !open
 		a.holdTranscriptPlace()
 		t.refreshTranscriptStructure(entry.index)
@@ -142,13 +145,13 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 				text += ": " + err
 			}
 
-			uikit.ErrorText(text).Key(fmt.Sprintf("%s-missing-%d", key, i)).Style(s.FontSize(fsTool)).Style(s.Width(s.Fill)).Style(s.MinWidth(0))
+			uikit.ErrorText(text, a.secondaryInk()).Key(fmt.Sprintf("%s-missing-%d", key, i)).Style(s.FontSize(fsTool)).Style(s.Width(s.Fill)).Style(s.MinWidth(0))
 		}
 		if len(files) == 0 && entry.title != "" {
 			a.toolPurposeText(key+"-target", entry.title, a.secondaryInk())
 		}
 		if entry.detail != "" {
-			uikit.ErrorText(entry.detail).Style(s.FontSize(fsTool)).Style(s.Width(s.Fill)).Style(s.MinWidth(0))
+			uikit.ErrorText(entry.detail, a.secondaryInk()).Style(s.FontSize(fsTool)).Style(s.Width(s.Fill)).Style(s.MinWidth(0))
 		}
 	})
 }

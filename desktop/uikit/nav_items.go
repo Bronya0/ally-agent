@@ -48,7 +48,7 @@ func NavItemOn(b ui.Element, label string, o NavItemOptions) ui.Element {
 	fill, color := s.Transparent, navLabelInk
 	iconColor := SecondaryInk(o.Secondary)
 	if o.Active {
-		fill, color, iconColor = s.Palette.Accent.Alpha(0.14), s.Palette.Text, s.Palette.Accent
+		fill, iconColor = s.Palette.Accent.Alpha(0.14), s.Palette.Accent
 	} else {
 		b.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 	}
@@ -67,10 +67,7 @@ func NavItemOn(b ui.Element, label string, o NavItemOptions) ui.Element {
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, NavInset), s.Gap(GapField), s.Align(s.Center)).Children(func() {
 			glyph(NavIconSize)
-			text := ui.Text(label).Style(s.FontSize(NavFontSize), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).TooltipTruncated()
-			if o.Active {
-				text.Style(s.FontWeight(600))
-			}
+			ui.Text(label).Style(s.FontSize(NavFontSize), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).TooltipTruncated()
 			if o.Trailing != nil {
 				o.Trailing()
 			}
@@ -179,11 +176,8 @@ func SidebarRowButton(key, label string, minimumWidth bool, gap float32, action 
 	return b.Children(content)
 }
 
-func SidebarRowLabel(label string, ink s.Color, emphasized, fill bool) ui.Element {
+func SidebarRowLabel(label string, ink s.Color, fill bool) ui.Element {
 	t := ui.Text(label).Style(s.FontSize(FontSmall), s.TextColor(ink), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-	if emphasized {
-		t.Style(s.FontWeight(600))
-	}
 	if fill {
 		t.Style(s.Grow(1))
 	}
@@ -198,11 +192,8 @@ func SidebarRowIcon(icon *ui.SVG, ink s.Color) {
 	})
 }
 
-func SidebarRowInk(dark, emphasized bool, muted, text s.Color) s.Color {
+func SidebarRowInk(dark bool, muted, text s.Color) s.Color {
 	if !dark {
-		return text
-	}
-	if emphasized {
 		return text
 	}
 	return muted

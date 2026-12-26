@@ -131,7 +131,12 @@ const (
 // It stays at the palette's muted while Theme.TextMuted carries the fainter
 // placeholder tone, so pass it down to leaf helpers that only see the context.
 func (a *desktop) secondaryInk() style.Color { return a.currentPalette().muted }
-func colChrome(a *desktop) style.Color       { return a.currentPalette().chromeColor() }
+
+// Tool names use the existing appearance-aware accent; parameters, purposes
+// and timing remain secondary. Destructive and failed states use semantic ink.
+func (a *desktop) toolTitleInk() style.Color { return a.currentPalette().accent }
+
+func colChrome(a *desktop) style.Color { return a.currentPalette().chromeColor() }
 
 func colDanger() style.Color { return errCol }
 

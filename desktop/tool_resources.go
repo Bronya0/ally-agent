@@ -379,98 +379,17 @@ func resourceDetailLine(item map[string]any, ink ...s.Color) {
 	ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(fsTiny), s.TextColor(uikit.SecondaryInk(ink)), s.SingleLine(true))
 }
 
-type diffDisplayLine struct {
-	text     string
-	number   int
-	changed  bool
-	metadata bool
-}
-
-// isHunkHeader reports a unified-diff hunk line ("@@ -90,7 +90,7 @@"), which
-// the card drops: every row already carries its own number, so the header only
-// repeats bookkeeping the reader cannot use.
-func isHunkHeader(text string) bool {
-	return strings.HasPrefix(text, "@@ -") && strings.Contains(text, " +")
-}
-
-// foldedDiffLineCount recognizes the edit preview's omitted context marker.
-func foldedDiffLineCount(line string) int {
-	const prefix, suffix = " … ", " unchanged lines …"
-	if !strings.HasPrefix(line, prefix) || !strings.HasSuffix(line, suffix) {
-		return 0
-	}
-	n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(line, prefix), suffix))
-	if err != nil || n <= 0 {
-		return 0
-	}
-	return n
-}
-
-// renderDiffRows keeps original diff order. Removed and added rows advance
-// only their own side; hidden gaps still advance both displayed line numbers.
-func renderDiffRows(lines []diffVisibleLine) []diffDisplayLine {
-	rows := make([]diffDisplayLine, 0, len(lines))
-	oldLine, newLine := 0, 0
-	for _, line := range lines {
-		if line.gap > 0 {
-			oldLine += line.gap
-			newLine += line.gap
-			continue
-		}
-		if isHunkHeader(line.text) {
-			fields := strings.Fields(line.text)
-			if len(fields) >= 3 {
-				oldStart, _, _ := strings.Cut(strings.TrimPrefix(fields[1], "-"), ",")
-				newStart, _, _ := strings.Cut(strings.TrimPrefix(fields[2], "+"), ",")
-				oldLine, _ = strconv.Atoi(oldStart)
-				newLine, _ = strconv.Atoi(newStart)
-			}
-			continue
-		}
-		row := diffDisplayLine{text: strings.ReplaceAll(line.text, "\t", "    "), metadata: line.metadata}
-		if !line.metadata {
-			removed, added := strings.HasPrefix(line.text, "-"), strings.HasPrefix(line.text, "+")
-			row.changed = removed || added
-			if added {
-				row.number = max(0, newLine)
-			} else {
-				row.number = max(0, oldLine)
-			}
-			if oldLine > 0 && !added {
-				oldLine++
-			}
-			if newLine > 0 && !removed {
-				newLine++
-			}
-		}
-		rows = append(rows, row)
-	}
-	return rows
-}
-
-// diffColors keeps the established diff palette, independently of status colors.
+// diffLineLayout is used only for Git patches the native viewer cannot represent.
 func diffLineLayout(text string, changed bool, number int, numberWidth float32, noWrap bool, ink ...s.Color) {
-	diffLineLayoutTone(text, changed, number, numberWidth, noWrap, false, ink...)
-}
-
-func editDiffLineLayout(text string, changed bool, number int, numberWidth float32, noWrap bool, ink ...s.Color) {
-	diffLineLayoutTone(text, changed, number, numberWidth, noWrap, true, ink...)
-}
-
-func diffLineLayoutTone(text string, changed bool, number int, numberWidth float32, noWrap, soften bool, ink ...s.Color) {
 	marker, body := " ", text
 	if text != "" && (text[0] == '+' || text[0] == '-' || text[0] == ' ') {
 		marker, body = text[:1], text[1:]
 	}
-	diffLineWithMarkersTone(marker, body, changed, number, numberWidth, noWrap, soften, ink...)
+	diffLineWithMarkers(marker, body, changed, number, numberWidth, noWrap, ink...)
 }
 
 func diffLineWithMarkers(marker, body string, changed bool, number int, numberWidth float32, noWrap bool, ink ...s.Color) {
-	diffLineWithMarkersTone(marker, body, changed, number, numberWidth, noWrap, false, ink...)
-}
-
-func diffLineWithMarkersTone(marker, body string, changed bool, number int, numberWidth float32, noWrap, soften bool, ink ...s.Color) {
-	uikit.DiffRow(marker, body, monoFamily, changed, number, numberWidth, noWrap, soften, ink...)
+	uikit.DiffRow(marker, body, monoFamily, changed, number, numberWidth, noWrap, ink...)
 }
 
 func toolSourceWindow(key, text, path string, start int, ink ...s.Color) {

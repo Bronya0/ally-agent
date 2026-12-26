@@ -34,14 +34,35 @@ func gitPatchState(file backend.GitDiffFile) (*editor.DiffState, string) {
 	if file.Binary || file.Truncated {
 		return nil, ""
 	}
-	patches, err := editor.ParsePatch(file.Diff)
-	if err != nil || len(patches) != 1 || patches[0].Binary || len(patches[0].Hunks) == 0 {
+	patch, first, ok := completeDiffPatch(file.Diff)
+	if !ok {
 		return nil, ""
+	}
+	if patch.OldName == "" && patch.NewName == "" {
+		patch.NewName = file.Path
+	}
+	state := nativePatchState(patch)
+	// Keep the rename/mode metadata the existing viewer showed, including
+	// new and deleted file modes. Only the native editor owns the hunk body.
+	var meta []string
+	if first > 0 {
+		for _, line := range parseGitUnifiedDiff(file.Diff[:first-1]) {
+			meta = append(meta, line.text)
+		}
+	}
+	return state, strings.Join(meta, "\n")
+}
+
+// completeDiffPatch validates that no hunk content will be silently dropped.
+func completeDiffPatch(source string) (editor.FilePatch, int, bool) {
+	patches, err := editor.ParsePatch(source)
+	if err != nil || len(patches) != 1 || patches[0].Binary || len(patches[0].Hunks) == 0 {
+		return editor.FilePatch{}, 0, false
 	}
 	patch := patches[0]
 	// ParsePatch ignores unfamiliar lines outside a hunk. Require every line
 	// from the first hunk to be covered, so extra or combined hunks cannot vanish.
-	body, first := strings.TrimSuffix(file.Diff, "\n"), -1
+	body, first := strings.TrimSuffix(source, "\n"), -1
 	if strings.HasPrefix(body, "@@ ") {
 		first = 0
 	} else if i := strings.Index(body, "\n@@ "); i >= 0 {
@@ -49,40 +70,33 @@ func gitPatchState(file backend.GitDiffFile) (*editor.DiffState, string) {
 	}
 	if first < 0 || strings.Contains(body[:first], "@@@ ") ||
 		strings.HasPrefix(body, "diff --cc ") || strings.HasPrefix(body, "diff --combined ") {
-		return nil, ""
+		return editor.FilePatch{}, 0, false
 	}
 	n := 0
 	for _, h := range patch.Hunks {
 		if h.OldStart < 0 || h.NewStart < 0 || h.OldLines < 0 || h.NewLines < 0 {
-			return nil, ""
+			return editor.FilePatch{}, 0, false
 		}
 		for _, line := range h.Lines {
 			if strings.HasPrefix(line, "\\") && strings.TrimSuffix(line, "\r") != "\\ No newline at end of file" {
-				return nil, ""
+				return editor.FilePatch{}, 0, false
 			}
 		}
 		n += len(h.Lines) + 1
 	}
 	if n != strings.Count(body[first:], "\n")+1 {
-		return nil, ""
+		return editor.FilePatch{}, 0, false
 	}
-	if patch.OldName == "" && patch.NewName == "" {
-		patch.NewName = file.Path
-	}
+	return patch, first, true
+}
+
+func nativePatchState(patch editor.FilePatch) *editor.DiffState {
 	state := &editor.DiffState{
 		Layout: editor.DiffUnified, Indicators: editor.DiffClassic,
 		Font: editor.Font{Family: monoFamily, Size: fsSmall},
 	}
 	state.SetPatch(patch)
-	// Keep the rename/mode metadata the existing viewer showed, including
-	// new and deleted file modes. Only the native editor owns the hunk body.
-	var meta []string
-	if first > 0 {
-		for _, line := range parseGitUnifiedDiff(body[:first-1]) {
-			meta = append(meta, line.text)
-		}
-	}
-	return state, strings.Join(meta, "\n")
+	return state
 }
 
 func parseGitUnifiedDiff(diff string) []gitDiffLine {
