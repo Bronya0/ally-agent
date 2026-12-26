@@ -52,11 +52,12 @@ func toolPurpose(m, args map[string]any) string {
 	return ""
 }
 
-func (a *desktop) toolPurposeText(key, purpose string, ink s.Color) {
+func (a *desktop) toolPurposeText(key, purpose string, ink s.Color) ui.Element {
 	// SingleLine clips to available width; the complete text stays on hover.
 
 	text := ui.Text(purpose).Key(key).Style(s.FontSize(fsTool), s.TextColor(ink), s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Shrink(1))
 	text.TooltipTruncated()
+	return text
 }
 
 func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, timing func(), number int, open bool) ui.Element {
@@ -67,7 +68,7 @@ func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string
 		uikit.BranchMarker(prefix, monoFamily, a.secondaryInk())
 		toolIcon(name, a.toolCallIconInk(name, state))
 		ui.Text(fmt.Sprintf("%d.", number)).Style(s.FontSize(fsTool), s.TextColor(ink), s.NoShrink(true))
-		a.toolPurposeText(key+"-text", purpose, ink)
+		a.toolPurposeText(key+"-text", purpose, ink).Style(s.Grow(0))
 		if timing != nil {
 			timing()
 		}

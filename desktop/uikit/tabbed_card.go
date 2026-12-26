@@ -45,7 +45,8 @@ func TabbedCard[K comparable](o TabbedCardOptions[K], body func(K)) ui.Element {
 					// TabsBase handles arrow navigation. A click on the already
 					// selected tab must open a closed card too.
 					tabs.Tab().Label(o.Label(tab)).Style(s.MinWidth(0), s.Height(26), s.Padding(0, 8), s.Gap(GapField),
-						s.Align(s.Center), s.Radius(RadiusSmall), s.Cursor(s.CursorPointer), ChoiceColors(s.Palette.Accent, o.Ink)).
+						s.Align(s.Center), s.Radius(RadiusSmall), s.Cursor(s.CursorPointer), s.TextColor(o.Ink),
+						s.Hover(s.TextColor(s.Palette.Text)), s.Checked(s.TextColor(s.Palette.Accent)), ColorTransition()).
 						OnClick(func() {
 							if i := slices.Index(o.Tabs(), tab); i >= 0 {
 								o.Selected.Set(i)

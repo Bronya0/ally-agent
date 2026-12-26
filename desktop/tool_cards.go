@@ -247,7 +247,9 @@ func toolState(m map[string]any) string {
 			}
 		}
 		return "success"
-	case state == "tool:start" || state == "tool:update" || status == "running":
+	case status == "pending":
+		return "pending"
+	case state == "tool:start" || state == "tool:update" || state == "tool:execute" || status == "running":
 		return "running"
 	}
 	return "pending"
@@ -490,8 +492,8 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 					}
 				})
 			})
-			if remaining := len(members) - shown; remaining > 0 {
-				transcriptAction(key+"-more", fmt.Sprintf("Show more (%d)", remaining)).OnClick(func() {
+			if len(members) > shown {
+				transcriptAction(key+"-more", "Show more").OnClick(func() {
 					st.setToolGroupExtra(key, extra()+100)
 					t.refreshTranscriptStructure(index)
 					a.holdTranscriptPlace()

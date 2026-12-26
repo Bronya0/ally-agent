@@ -36,7 +36,7 @@ func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 	if initial > 280 || initial < 200 {
 		t.Fatalf("unexpected compact diff height: %v", initial)
 	}
-	if err := tt.Click("Show more 18 lines"); err != nil {
+	if err := tt.Click("Show more"); err != nil {
 		t.Fatalf("%v; texts=%v", err, tt.Texts())
 	}
 	expanded := scrollAnchor(t, tt, "Edit diff").H
@@ -203,6 +203,21 @@ func TestDiffShowsRealLineNumbersAcrossOmittedContext(t *testing.T) {
 	}
 }
 
+func TestEditOmittedContextHasVisibleSeparator(t *testing.T) {
+	a := &desktop{}
+	// A pure insertion changes the new-side offset; the gap is still 95 lines.
+	source := "@@ -4,0 +5,1 @@\n+insert\n@@ -100,1 +101,1 @@ second\n-old\n+new"
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		ui.Column().Style(s.Width(s.Fill)).Children(func() { a.diffBlock("gap", "test.go", source) })
+	}, 800, 300)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	if !tt.HasText("95 unchanged lines") || tt.HasText("@@") {
+		t.Fatalf("expected a context gap without patch headers: %v", tt.Texts())
+	}
+}
+
 func TestEditPreviewWheelScrollsOuterTranscript(t *testing.T) {
 	for _, malformed := range []bool{false, true} {
 		var b strings.Builder
@@ -341,7 +356,28 @@ func TestEditPreviewCapAndFullDialog(t *testing.T) {
 			if _, ok := tt.Find("Full edit diff"); ok {
 				t.Fatal("full viewer mounted eagerly")
 			}
-			if err := tt.Click("View full diff"); err != nil {
+			if err := tt.Click("Show more"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			st.ScrollTo(0, st.MaxY())
+			tt.Frame()
+			if _, ok := tt.Find("Full edit diff"); ok {
+				t.Fatal("first expansion opened the full viewer early")
+			}
+			if err := tt.Click("Show more"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			st.ScrollTo(0, st.MaxY())
+			tt.Frame()
+			if _, ok := tt.Find("Full edit diff"); ok {
+				t.Fatal("second expansion opened the full viewer early")
+			}
+			if h := scrollAnchor(t, tt, "Edit diff").H; h > 2700 {
+				t.Fatalf("inline preview exceeded height budget: %v", h)
+			}
+			if err := tt.Click("Show more"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
@@ -356,24 +392,6 @@ func TestEditPreviewCapAndFullDialog(t *testing.T) {
 			tt.Frame()
 			if _, ok := tt.Find("Full edit diff"); ok {
 				t.Fatal("closed viewer retained")
-			}
-			if err := tt.Click("Show more 60 lines"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Frame()
-			st.ScrollTo(0, st.MaxY())
-			tt.Frame()
-			if err := tt.Click("Show more 48 lines"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Frame()
-			st.ScrollTo(0, st.MaxY())
-			tt.Frame()
-			if tt.HasText("Show more") || !tt.HasText("View full diff") {
-				t.Fatalf("inline cap did not stop expansion: %v", tt.Texts())
-			}
-			if h := scrollAnchor(t, tt, "Edit diff").H; h > 2700 {
-				t.Fatalf("inline preview exceeded height budget: %v", h)
 			}
 			if err := tt.Click("Show less"); err != nil {
 				t.Fatal(err)

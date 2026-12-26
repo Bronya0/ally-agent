@@ -397,7 +397,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			ui.ThinkingBytes += n
 			t.Status = locales.Text("正在思考…")
 		}
-	case "tool:start", "tool:update", "tool:result", "tool:error":
+	case "tool:start", "tool:update", "tool:execute", "tool:result", "tool:error":
 		if name == "tool:start" {
 			t.finishChatBody()
 		}
@@ -637,7 +637,12 @@ func (t *conversation) setRoundStats(idx int, p map[string]any, atReply, save bo
 
 func settleRunningToolMessages(t *conversation, status, reason string) {
 	for index, call := range t.Messages {
-		if str(call, "role") != "tool_call" || toolState(call) != "running" {
+		if str(call, "role") != "tool_call" {
+			continue
+		}
+		state := toolState(call)
+		queued := state == "pending" && str(call, "status") == "pending" && str(call, "toolState") != ""
+		if state != "running" && !queued {
 			continue
 		}
 		if readGrepGroupName(call) == "remote_run_command" && sshCommandAwaitingArgs(call) {
@@ -651,10 +656,14 @@ func settleRunningToolMessages(t *conversation, status, reason string) {
 				call["durationMs"] = elapsed
 			}
 		}
-		call["status"], call["toolState"] = "success", "tool:result"
-		if status == "error" || status == "cancelled" {
+		// A run ending is not proof that an individual call succeeded. A missing
+		// receipt remains unknown rather than being turned into a fake result.
+		if status == "cancelled" || status == "error" {
 			call["status"], call["error"] = status, reason
+		} else {
+			call["status"], call["outcome"], call["error"] = "error", "unknown", locales.Text("当前上下文暂不可用")
 		}
+		call["toolState"] = "tool:error"
 		t.refreshTranscriptTool(index, -1)
 	}
 }
@@ -727,8 +736,11 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	if index >= 0 {
 		m = t.Messages[index]
 	}
-	if name == "tool:update" && m != nil && (str(m, "status") == "success" || str(m, "status") == "error") {
-		return // a delayed progress event must not overwrite completed arguments/results
+	if m != nil && (name == "tool:start" || name == "tool:update" || name == "tool:execute") {
+		switch toolState(m) {
+		case "success", "error", "cancelled":
+			return // a late nonterminal event cannot reopen a completed call
+		}
 	}
 	previousOwner := t.mountedToolOwner(index)
 	if m == nil {
@@ -781,7 +793,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	t.uiState().ThinkingBytes = 0
 	m["toolState"] = name
 	if name == "tool:result" || name == "tool:error" {
-		if started, ok := m["startedAt"].(time.Time); ok && num(m, "durationMs") == 0 {
+		if started, ok := m["startedAt"].(time.Time); ok && p["durationMs"] == nil && num(m, "durationMs") == 0 {
 			m["durationMs"] = time.Since(started).Milliseconds()
 		}
 	}
@@ -797,10 +809,25 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		m["body"] = p["error"]
 	}
 	if name == "tool:start" {
-		m["startedAt"] = time.Now()
+		if boolOf(p, "streaming") {
+			// Generated arguments are visible immediately, but the tool has not
+			// yet acquired a worker. Do not start its elapsed timer early.
+			m["status"] = "pending"
+		} else {
+			m["startedAt"] = time.Now() // older event producers
+			m["status"] = "running"
+		}
+	}
+	if name == "tool:execute" {
+		delete(m, "argsStreaming")
+		if ms := int64(num(p, "startedAtMs")); ms > 0 {
+			m["startedAt"] = time.UnixMilli(ms)
+		} else {
+			m["startedAt"] = time.Now()
+		}
 		m["status"] = "running"
 	}
-	if name == "tool:update" && m["status"] != "success" && m["status"] != "error" {
+	if name == "tool:update" && m["status"] != "pending" {
 		m["status"] = "running"
 	}
 	normalizeToolMessage(m)

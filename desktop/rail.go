@@ -631,19 +631,7 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 			uikit.SidebarRowIcon(iconImage(folder), folderInk)
 			uikit.SidebarRowLabel(workspaceLabel(row), railTreeLabelInk(p), false)
 		})
-		actionInset := railContentInset() - 2
-		if group.open && len(group.sessions) > railSessionBlockRows {
-			label, icon := locales.Text("更多会话"), "chevrondown"
-			if a.railSessionLists[workspaceKey(row)] != nil {
-				label, icon = locales.Text("收起更多会话"), "chevronup"
-			}
-			uikit.IconButtonSized("rail-ws-more-"+row, label, iconImage(icon), railSessionMoreSize, 14, uikit.IconQuiet,
-				func() { a.toggleRailSessionMore(row) }, a.secondaryInk()).Style(style.NoShrink(true))
-			// Keep the permanent overflow toggle at the end of the workspace
-			// header, without adding a row or letting hover actions cover it.
-			actionInset += railSessionMoreSize + gapInline
-		}
-		uikit.RowActions(el, railSessionRowHeight, actionInset, p.hover, func(show func() bool) {
+		railRowActions(el, p, railSessionRowHeight, func(show func() bool) {
 			open := tightIconAction("rail-ws-new-"+row, locales.Text("新建会话"), "plus", 18, func() {
 				a.openWorkspaceEntry(row)
 			})
@@ -652,6 +640,15 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 				a.removeWorkspaceHistory(row)
 			})
 			railHoverAction(del, show, false)
+			if group.open && len(group.sessions) > railSessionBlockRows {
+				label, icon := locales.Text("更多会话"), "chevrondown"
+				if a.railSessionLists[workspaceKey(row)] != nil {
+					label, icon = locales.Text("收起更多会话"), "chevronup"
+				}
+				more := uikit.IconButtonSized("rail-ws-more-"+row, label, iconImage(icon), railSessionMoreSize, 14, uikit.IconQuiet,
+					func() { a.toggleRailSessionMore(row) }, a.secondaryInk())
+				railHoverAction(more, show, false)
+			}
 		})
 	})
 }

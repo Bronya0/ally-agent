@@ -2943,72 +2943,10 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		})
 		a.recordContextAnchor(sessionID, messages, modelResp.Usage)
 
-		// Batch scheduling is shared with sub-agents; results stay in call order.
-		type toolOutcome struct {
-			index     int
-			callID    string
-			name      string
-			result    toolResult
-			json      string
-			modelJSON string
-			duration  int64
-		}
-
-		// The plan revision before the batch runs: a batch that moved the plan is
-		// current again by definition, which is what clears the flag below.
+		// Keep the model history in call order while each tool publishes its
+		// result independently through the UI event sink.
 		batchPlanRevision := a.planRevisionFor(sessionID)
-		totalCalls := len(toolCalls)
-		outcomes := make([]toolOutcome, totalCalls)
-		// Tools run against the session's live extra roots: cfg is a start-of-run
-		// snapshot, so a directory the user added (or removed) while the run was
-		// paused would otherwise be judged against the old list and only take
-		// effect in the next run.
-		toolCfg := a.cfgWithLiveExtraRoots(sessionID, cfg)
-		toolConflicts := detectToolBatchConflicts(toolCfg, toolCalls)
-
-		// emitOutcome pushes a single tool's result/error to the frontend as
-		// soon as that tool finishes, instead of waiting for the whole batch.
-		// The Wails emit chain is concurrency-safe (notifyLock + windowthread
-		// serialization) and the frontend locates cards by
-		// runId:toolBatchId:toolCallIndex, so out-of-order emits land
-		// correctly. messages append stays ordered below.
-		emitOutcome := func(o toolOutcome) {
-			payload := mergeToolEventMeta(map[string]any{
-				"runId": runID, "sessionId": sessionID, "toolBatchId": toolBatchID,
-				"toolCallIndex": o.index, "toolCallId": o.callID, "name": o.name, "durationMs": o.duration,
-			}, mcpExecEventMeta(o.name, toolCalls[o.index].Function.Arguments))
-			if o.result.OK {
-				payload["result"] = o.json
-				a.emit("tool:result", payload)
-			} else {
-				a.emitToolError("tool:error", payload, o.result)
-			}
-		}
-
-		executeCall := func(callCtx context.Context, idx int, c openai.ToolCall) toolResult {
-			toolCtx := context.WithValue(callCtx, toolExecutionMetaContextKey{}, toolExecutionMeta{
-				runID: runID, sessionID: sessionID, toolBatchID: toolBatchID,
-				toolCallIndex: idx, toolCallID: c.ID, toolName: c.Function.Name, toolArgs: c.Function.Arguments,
-			})
-			return a.executeTool(toolCtx, toolCfg, sessionID, c.Function.Name, []byte(c.Function.Arguments))
-		}
-		publishCall := func(idx int, c openai.ToolCall, r toolResult, duration int64) {
-			rj, _ := json.Marshal(r)
-			fullJSON := string(rj)
-			o := toolOutcome{index: idx, callID: c.ID, name: c.Function.Name, result: r, json: fullJSON, modelJSON: compactToolResultForModel(c.Function.Name, r, fullJSON), duration: duration}
-			if name := normalizeToolName(c.Function.Name); name == "command" || name == "bash" {
-				a.rememberCommandContext(sessionID, c.ID, o.modelJSON)
-			}
-			outcomes[idx] = o
-			// A successful microcompact is applied right after the batch appends
-			// its results; emitting now would show a placeholder that means
-			// nothing to the user. Its card appears with the real receipt.
-			if isMicrocompactTool(c.Function.Name) && r.OK {
-				return
-			}
-			emitOutcome(o)
-		}
-		a.executeToolBatch(stepToolCtx, toolCfg, toolCalls, toolConflicts, executeCall, publishCall)
+		outcomes := a.executeMainToolBatch(stepToolCtx, cfg, runID, sessionID, toolBatchID, toolCalls)
 
 		// Did this batch do work the plan does not reflect? A batch that moved the
 		// plan answers that itself; only work done without a plan write leaves
@@ -3081,7 +3019,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				}
 				outcomes[i].json = microcompactApplied.receipt
 				outcomes[i].modelJSON = microcompactApplied.receipt
-				emitOutcome(outcomes[i])
+				a.emitMainToolOutcome(runID, sessionID, toolBatchID, toolCalls[outcomes[i].index].Function.Arguments, outcomes[i])
 			}
 			if len(microcompactApplied.dropped) > 0 {
 				// The collapsed turns left the history: their signatures and

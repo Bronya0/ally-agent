@@ -170,6 +170,65 @@ func patchPreviewRows(p editor.FilePatch) int {
 	return rows
 }
 
+// patchGapLabels maps native hunk headers to the context omitted between
+// adjacent displayed hunks. A zero-count side starts after its named line.
+func patchGapLabels(p editor.FilePatch) map[string]string {
+	labels := make(map[string]string, max(0, len(p.Hunks)-1))
+	start := func(line, count int) int {
+		if count == 0 {
+			return line
+		}
+		return line - 1
+	}
+	for i := 1; i < len(p.Hunks); i++ {
+		prev, h := p.Hunks[i-1], p.Hunks[i]
+		oldGap := start(h.OldStart, h.OldLines) - start(prev.OldStart, prev.OldLines) - prev.OldLines
+		newGap := start(h.NewStart, h.NewLines) - start(prev.NewStart, prev.NewLines) - prev.NewLines
+		header := fmt.Sprintf("@@ -%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines)
+		if h.Section != "" {
+			header += " " + h.Section
+		}
+		label := "…"
+		if oldGap == newGap && oldGap > 0 {
+			label = fmt.Sprintf("… %d unchanged lines …", oldGap)
+			if oldGap == 1 {
+				label = "… 1 unchanged line …"
+			}
+		}
+		labels[header] = label
+	}
+	return labels
+}
+
+// Chat diffs are supporting material, not the main reading surface. Keep
+// native syntax hues and diff markers, but soften the bright foreground in dark
+// appearance. Light syntax inks are already dark enough for small text.
+func chatEditDiffTheme(window *ui.Theme) *editor.Theme {
+	theme := editor.DefaultTheme(window)
+	if window.Dark {
+		theme.Text = theme.Text.Mix(theme.Background, 0.16)
+		for kind := range theme.Tokens {
+			color := theme.Tokens[kind].Color
+			if color.A != 0 && kind != int(editor.TokenComment) && kind != int(editor.TokenInvalid) {
+				theme.Tokens[kind].Color = color.Mix(theme.Background, 0.12)
+			}
+		}
+	} else {
+		theme.Text = theme.Text.Mix(theme.Background, 0.08)
+	}
+	return theme
+}
+
+// Keep a retained native viewer in sync when the system or Ally theme changes.
+func bindChatDiffTheme(theme **editor.Theme, refresh func()) {
+	ui.Watch(ui.Current().Theme, func(current, previous *ui.Theme) {
+		*theme = chatEditDiffTheme(current)
+		if previous != nil {
+			refresh()
+		}
+	})
+}
+
 func (a *desktop) diffBlock(key, path, source string) {
 	if source == "" {
 		return
@@ -191,6 +250,7 @@ func (a *desktop) diffBlock(key, path, source string) {
 			if ok {
 				preview := previewPatch(patch, n)
 				state := nativePatchState(preview)
+				bindChatDiffTheme(&state.Theme, state.Refresh)
 				state.NoInvisibleCharacters = true
 				state.Inline = editor.DiffInlineNone
 				// FitContent clips its own rendered rows to the old visible range
@@ -208,9 +268,14 @@ func (a *desktop) diffBlock(key, path, source string) {
 					// enough to make the inner editor consume the vertical wheel.
 					return float32(math.Ceil(float64(lineHeight)*float64(visibleRows) + nativePatchHeaderHeight*float64(len(preview.Hunks))))
 				}
+				gaps := patchGapLabels(preview)
 				state.RenderSeparator = func(el ui.Element, separator *editor.DiffSeparator) {
 					if separator.Header != "" {
 						el.Role(ui.RoleNone).Label("").PassThrough(true)
+						if label := gaps[separator.Header]; label != "" {
+							el.Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 12))
+							ui.Text(label).Style(s.FontSize(fsTiny), s.TextColor(a.secondaryInk()), s.SingleLine(true)).Unselectable().PassThrough(true)
+						}
 						return
 					}
 					editor.DefaultSeparator(el, separator)
@@ -227,15 +292,18 @@ func (a *desktop) diffBlock(key, path, source string) {
 			}
 			if n < inlineEnd || n > compactEditDiffRows || rows > inlineEnd {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(gapField), s.Wrap(true)).Children(func() {
-					if n < inlineEnd {
-						next := min(inlineEnd, n+moreEditDiffRows)
-						transcriptAction(key+"-more", fmt.Sprintf("Show more %d lines", next-n)).OnClick(func() { a.holdTranscriptPlace(); limit.Set(next) })
+					if n < rows {
+						transcriptAction(key+"-more", "Show more").OnClick(func() {
+							a.holdTranscriptPlace()
+							if n < inlineEnd {
+								limit.Set(min(inlineEnd, n+moreEditDiffRows))
+							} else {
+								full.Set(true)
+							}
+						})
 					}
 					if n > compactEditDiffRows {
 						transcriptAction(key+"-less", "Show less").OnClick(func() { a.holdTranscriptPlace(); limit.Set(compactEditDiffRows) })
-					}
-					if rows > inlineEnd {
-						transcriptAction(key+"-full", "View full diff").OnClick(func() { a.holdTranscriptPlace(); full.Set(true) })
 					}
 				})
 			}
@@ -259,6 +327,7 @@ func editFullDiffDialog(open *ui.Signal[bool], path, source string, patch editor
 			})
 			if valid {
 				state := nativePatchState(patch)
+				bindChatDiffTheme(&state.Theme, state.Refresh)
 				state.Inline = editor.DiffInlineNone
 				state.NoInvisibleCharacters = true
 				uikit.DiffViewer(state).Label("Full edit diff").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
@@ -266,6 +335,7 @@ func editFullDiffDialog(open *ui.Signal[bool], path, source string, patch editor
 				buffer := editor.NewBuffer(source)
 				buffer.SetLanguage(editor.LanguageFor("preview.diff"))
 				state := &editor.State{Buffer: buffer, ReadOnly: true, Font: editor.Font{Family: monoFamily, Size: fsSmall}, NoScrollPastEnd: true}
+				bindChatDiffTheme(&state.Theme, state.Refresh)
 				uikit.CodeEditor(state).Label("Full edit diff").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 			}
 		})

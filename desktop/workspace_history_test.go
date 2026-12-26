@@ -474,7 +474,16 @@ func TestRailSessionsScrollOnlyAfterMore(t *testing.T) {
 	}
 	a.railTreeScroll.ScrollTo(0, 0)
 	tt.Frame()
-	if err := tt.Click(locales.Text("更多会话")); err != nil {
+	moreLabel := locales.Text("更多会话")
+	if more, ok := tt.AccessByRole(ui.RoleButton, moreLabel); !ok || !more.Disabled {
+		t.Fatal("More must be inactive outside the workspace row")
+	}
+	tt.MoveTo(find(workspaceLabel(first)).Center())
+	tt.Frame()
+	if more, ok := tt.AccessByRole(ui.RoleButton, moreLabel); !ok || more.Disabled {
+		t.Fatal("hovering the workspace did not reveal More")
+	}
+	if err := tt.Click(moreLabel); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -489,6 +498,8 @@ func TestRailSessionsScrollOnlyAfterMore(t *testing.T) {
 	if state.Y() >= oldInner || a.railTreeScroll.Y() != oldOuter {
 		t.Fatalf("explicitly expanded workspace failed to scroll independently: inner %.0f -> %.0f outer %.0f -> %.0f", oldInner, state.Y(), oldOuter, a.railTreeScroll.Y())
 	}
+	tt.MoveTo(find(workspaceLabel(first)).Center())
+	tt.Frame()
 	if err := tt.Click(locales.Text("收起更多会话")); err != nil {
 		t.Fatal(err)
 	}

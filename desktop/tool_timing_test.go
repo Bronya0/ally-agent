@@ -249,3 +249,62 @@ func TestInterruptedExpandedCommandStopsTimerWithoutFakeLoad(t *testing.T) {
 		})
 	}
 }
+
+// Complete a later call while its earlier peer is still running. The mounted
+// grouped rows must show each result and freeze only the completed timer.
+func TestParallelToolResultsRefreshIndividually(t *testing.T) {
+	conv := &conversation{ID: "parallel-live", Busy: true, RunID: "run"}
+	a := &desktop{tabs: []*conversation{conv}}
+	a.applyEvent("run:attempt", map[string]any{"sessionId": conv.ID, "runId": "run"})
+	emit := func(event string, i int, fields map[string]any) {
+		p := map[string]any{"sessionId": conv.ID, "runId": "run", "toolBatchId": "batch", "toolCallIndex": i, "toolCallId": []string{"slow", "fast", "read"}[i], "name": []string{"command", "command", "read"}[i]}
+		for k, v := range fields {
+			p[k] = v
+		}
+		a.applyEvent(event, p)
+	}
+	emit("tool:start", 0, map[string]any{"args": `{"command":"slow command","purpose":"slow purpose"}`, "streaming": true})
+	emit("tool:start", 1, map[string]any{"args": `{"command":"fast command","purpose":"fast purpose"}`, "streaming": true})
+	emit("tool:start", 2, map[string]any{"args": `{"files":[{"path":"read.txt"}],"purpose":"fast read"}`, "streaming": true})
+	st := conv.uiState()
+	st.ToolOpen["parallel-live-commandgroup-0"] = true
+	st.ToolOpen["read"] = true
+	var initial time.Time
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		initial = ui.Current().Now()
+		a.chatMessages(conv, 800)
+	}, 800, 600)
+	t.Cleanup(tt.Close)
+	tt.Advance(2 * time.Second)
+	for _, m := range conv.Messages {
+		if toolState(m) != "pending" || m["startedAt"] != nil {
+			t.Fatalf("queued tool started early: %v", m)
+		}
+	}
+	if tt.HasExactText("2s") {
+		t.Fatal("queued time counted as execution")
+	}
+	for _, i := range []int{0, 1, 2} {
+		emit("tool:execute", i, map[string]any{"startedAtMs": initial.Add(2 * time.Second).UnixMilli()})
+	}
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	emit("tool:result", 1, map[string]any{"durationMs": 1000, "result": map[string]any{"ok": true, "outcome": "succeeded", "data": map[string]any{"exitCode": 0}}})
+	emit("tool:update", 1, map[string]any{"argsStreaming": false, "streaming": true})
+	emit("tool:execute", 1, map[string]any{"startedAtMs": initial.Add(4 * time.Second).UnixMilli()})
+	emit("tool:result", 2, map[string]any{"durationMs": 100, "result": map[string]any{"ok": true, "outcome": "succeeded", "data": map[string]any{"files": []any{map[string]any{"path": "read.txt", "startLine": 1, "endLine": 2}}}}})
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	if toolState(conv.Messages[0]) != "running" || toolState(conv.Messages[1]) != "success" || toolState(conv.Messages[2]) != "success" {
+		t.Fatalf("wrong individual states: %v", conv.Messages)
+	}
+	for id, state := range map[string]string{"slow": "running", "fast": "success"} {
+		if row, ok := tt.AccessNamed("工具目的 " + id + "-purpose"); !ok || row.Description != toolStatusLabel(state) {
+			t.Fatalf("mounted row %s has wrong status: %+v", id, row)
+		}
+	}
+	if !tt.HasExactText("1s") || !tt.HasExactText("4s") || !tt.HasText("read.txt") {
+		t.Fatalf("individual completion not shown while peer runs: %v", tt.Texts())
+	}
+}

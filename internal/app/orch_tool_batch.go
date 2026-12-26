@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"time"
@@ -63,8 +64,73 @@ func (a *App) executeToolBatch(ctx context.Context, cfg ConfigState, calls []ope
 			}
 			started := time.Now()
 			results[index] = execute(ctx, index, calls[index])
-			durations[index] = time.Since(started).Milliseconds()
+			durations[index] = max(1, time.Since(started).Milliseconds()) // executed sub-millisecond calls are not missing timings
 		}(index)
 	}
 	wg.Wait()
+}
+
+// A model response is an ordered batch for the next model request, not a
+// single UI event. This outcome belongs to one tool call only.
+type toolOutcome struct {
+	index           int
+	callID, name    string
+	result          toolResult
+	json, modelJSON string
+	duration        int64
+}
+
+func (a *App) emitMainToolOutcome(runID, sessionID, batchID, args string, o toolOutcome) {
+	payload := mergeToolEventMeta(map[string]any{
+		"runId": runID, "sessionId": sessionID, "toolBatchId": batchID,
+		"toolCallIndex": o.index, "toolCallId": o.callID, "name": o.name, "durationMs": o.duration,
+	}, mcpExecEventMeta(o.name, args))
+	if o.result.OK {
+		payload["result"] = o.json
+		a.emit("tool:result", payload)
+	} else {
+		a.emitToolError("tool:error", payload, o.result)
+	}
+}
+
+// The main agent's actual per-call event path. Ordinary UI results are sent
+// before model-only projection work and before any batch join. Command
+// details must first register their bounded projection so a reader can open
+// the result immediately. Successful microcompact is the only exception:
+// its receipt is materialized after the live history rewrite in runChat.
+func (a *App) executeMainToolBatch(ctx context.Context, cfg ConfigState, runID, sessionID, batchID string, calls []openai.ToolCall) []toolOutcome {
+	toolCfg := a.cfgWithLiveExtraRoots(sessionID, cfg)
+	conflicts := detectToolBatchConflicts(toolCfg, calls)
+	outcomes := make([]toolOutcome, len(calls))
+	execute := func(callCtx context.Context, idx int, c openai.ToolCall) toolResult {
+		// Streamed names/arguments are previews. This event means a worker
+		// slot was actually acquired for this call.
+		a.emit("tool:execute", map[string]any{
+			"runId": runID, "sessionId": sessionID, "toolBatchId": batchID,
+			"toolCallIndex": idx, "toolCallId": c.ID, "name": c.Function.Name, "startedAtMs": time.Now().UnixMilli(),
+		})
+		toolCtx := context.WithValue(callCtx, toolExecutionMetaContextKey{}, toolExecutionMeta{
+			runID: runID, sessionID: sessionID, toolBatchID: batchID,
+			toolCallIndex: idx, toolCallID: c.ID, toolName: c.Function.Name, toolArgs: c.Function.Arguments,
+		})
+		return a.executeTool(toolCtx, toolCfg, sessionID, c.Function.Name, []byte(c.Function.Arguments))
+	}
+	publish := func(idx int, c openai.ToolCall, r toolResult, duration int64) {
+		raw, _ := json.Marshal(r)
+		o := toolOutcome{index: idx, callID: c.ID, name: c.Function.Name, result: r, json: string(raw), duration: duration}
+		command := normalizeToolName(c.Function.Name) == "command" || normalizeToolName(c.Function.Name) == "bash"
+		if command {
+			o.modelJSON = compactToolResultForModel(c.Function.Name, r, o.json)
+			a.rememberCommandContext(sessionID, c.ID, o.modelJSON)
+		}
+		if !isMicrocompactTool(c.Function.Name) || !r.OK {
+			a.emitMainToolOutcome(runID, sessionID, batchID, c.Function.Arguments, o)
+		}
+		if !command {
+			o.modelJSON = compactToolResultForModel(c.Function.Name, r, o.json)
+		}
+		outcomes[idx] = o
+	}
+	a.executeToolBatch(ctx, toolCfg, calls, conflicts, execute, publish)
+	return outcomes
 }

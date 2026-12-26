@@ -472,12 +472,12 @@ func (a *desktop) agentPanelRow(t *conversation, item *agentPanelItem, now func(
 						ui.Show(func() bool {
 							status, _ := agentStatus(item.data.get())
 							return !historical() && status == "running"
-						}, func() { statusWave(s.Palette.Accent) })
+						}, func() { a.planMark("in_progress") })
 						ui.Text(func() string { _, label := agentStatus(item.data.get()); return label }).Style(s.FontSize(fsTiny), s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.TextColor(func() s.Color {
-							if historical() {
+							status, _ := agentStatus(item.data.get())
+							if historical() || status == "running" {
 								return ink
 							}
-							status, _ := agentStatus(item.data.get())
 							return agentQuietStatusInk(status, ink)
 						}))
 					})

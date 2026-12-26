@@ -196,8 +196,8 @@ func gitUnifiedDiff(diff string, ink ...s.Color) {
 			})
 		})
 		ui.DynamicOn(limit.Get, func(n int) {
-			if remaining := len(lines) - n; remaining > 0 {
-				transcriptAction("git-diff-more", "Show more "+strconv.Itoa(remaining)+" lines").OnClick(func() { limit.Set(n + gitDiffInitialLines) })
+			if len(lines) > n {
+				transcriptAction("git-diff-more", "Show more").OnClick(func() { limit.Set(n + gitDiffInitialLines) })
 			}
 		})
 	})

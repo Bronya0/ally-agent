@@ -167,7 +167,7 @@ type toolResult struct {                       // infra_result.go:19
 }
 ```
 
-- **UI 通道**：结果进入 `tool:result` / `tool:error`，桌面在事件入口保留卡片所需的有界元数据。敏感凭据不进入 `ssh_cluster` 的模型摘要。
+- **UI 通道**：`tool:start` / `tool:update` 即时展示流式参数，`tool:execute` 在对应调用获得并发执行槽时发出，携带实际开始时间 `startedAtMs`；每个调用各自通过 `tool:result` / `tool:error` 结算，无须等并行同伴。桌面在事件入口保留卡片所需的有界元数据。敏感凭据不进入 `ssh_cluster` 的模型摘要。
 - **模型通道**：`compactToolResultForModel`（`infra_result.go`）产出 `role=tool` 消息的 `Content`。
 
 `ok` 保留处理函数是否报错的兼容含义；`outcome` 表达操作结果：`succeeded`、`failed`、`partial`、`unknown`、`cancelled`、`skipped`。结构化业务失败（如 HTTP 404、命令非零退出、部分读失败）不再视为成功。批次调度、历史状态和桌面卡片共用该结论。
