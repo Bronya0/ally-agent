@@ -52,12 +52,12 @@ var builtinThemes = [...]builtinTheme{
 	{ThemeChoice{ThemeCodex, "柔彩"}, s.Hex("#365dcc"), s.Hex("#8da5df")},
 }
 
-var builtinLightColors = ThemeColors{s.Hex("#f5f6f8"), s.Hex("#ffffff"), s.Hex("#eef0f5"), s.Hex("#d9dce3"), s.Hex("#24262d"), s.Hex("#535b68"), s.Hex("#8b929e"), s.Color{}, s.Hex("#ffffff")}
-var builtinDarkColors = ThemeColors{s.Hex("#1b1b1b"), s.Hex("#212122"), s.Hex("#2b2b2e"), s.Hex("#303031"), s.Hex("#cccccc"), s.Hex("#909093"), s.Hex("#5d5d62"), s.Color{}, s.Hex("#15171d")}
-var khakiLightColors = ThemeColors{s.Hex("#f5f2ec"), s.Hex("#fffdfa"), s.Hex("#eee9e0"), s.Hex("#ded7ca"), s.Hex("#302d28"), s.Hex("#6e675d"), s.Hex("#867e73"), s.Color{}, s.Hex("#ffffff")}
-var khakiDarkColors = ThemeColors{s.Hex("#1c1a17"), s.Hex("#26231f"), s.Hex("#302c26"), s.Hex("#474137"), s.Hex("#e8e2d8"), s.Hex("#ada497"), s.Hex("#8e867b"), s.Color{}, s.Hex("#211d18")}
+var builtinLightColors = ThemeColors{s.Hex("#f8f9fb"), s.Hex("#ffffff"), s.Hex("#eff2f6"), s.Hex("#dfe3ea"), s.Hex("#232934"), s.Hex("#596374"), s.Hex("#697381"), s.Color{}, s.Hex("#ffffff")}
+var builtinDarkColors = ThemeColors{s.Hex("#191a1c"), s.Hex("#212225"), s.Hex("#2b2d31"), s.Hex("#323439"), s.Hex("#dedfe3"), s.Hex("#a1a5af"), s.Hex("#8f949f"), s.Color{}, s.Hex("#15171d")}
+var khakiLightColors = ThemeColors{s.Hex("#f5f2ec"), s.Hex("#fffdfa"), s.Hex("#eee9e0"), s.Hex("#ded7ca"), s.Hex("#302d28"), s.Hex("#6e675d"), s.Hex("#756d61"), s.Color{}, s.Hex("#ffffff")}
+var khakiDarkColors = ThemeColors{s.Hex("#1c1a17"), s.Hex("#26231f"), s.Hex("#302c26"), s.Hex("#474137"), s.Hex("#e8e2d8"), s.Hex("#ada497"), s.Hex("#9a9286"), s.Color{}, s.Hex("#211d18")}
 
-var codexDarkColors = ThemeColors{s.Hex("#171717"), s.Hex("#1d1d1d"), s.Hex("#292929"), s.Hex("#414141"), s.Hex("#cccccc"), s.Hex("#999999"), s.Hex("#686868"), s.Color{}, s.Hex("#171717")}
+var codexDarkColors = ThemeColors{s.Hex("#171717"), s.Hex("#1d1d1d"), s.Hex("#292929"), s.Hex("#414141"), s.Hex("#cccccc"), s.Hex("#999999"), s.Hex("#929292"), s.Color{}, s.Hex("#171717")}
 
 // BuiltinThemes returns the available themes in display order as a new slice.
 func BuiltinThemes() []ThemeChoice {

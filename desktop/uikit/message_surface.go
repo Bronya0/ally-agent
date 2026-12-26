@@ -25,7 +25,7 @@ func MessageBubble(o MessageBubbleOptions, body func(), actions func(hidden func
 	}
 	message := ui.Column().Key(o.Key).Label(o.Label).Style(s.AlignSelf(s.End), s.Align(s.End), s.MaxWidth(s.Percent(o.MaxWidthPercent)), s.MinWidth(0), s.Gap(GapTight))
 	return message.Children(func() {
-		bubble := ui.Column().Key("bubble").Label(o.BodyLabel).Selectable().Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Padding(10, 16), s.Radius(16),
+		bubble := ui.Column().Key("bubble").Label(o.BodyLabel).Selectable().Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Padding(PadCard, PadList), s.Radius(RadiusLarge),
 			s.Background(func() s.Color {
 				t := c.Theme()
 				if !t.Dark {

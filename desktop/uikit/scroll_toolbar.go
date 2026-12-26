@@ -21,23 +21,23 @@ func ScrollToolbar(o ScrollToolbarOptions, first, second func(width func() float
 	return ui.Row().Key(o.Key).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Gap(o.Gap), s.Align(s.Start)).
 		Children(func() {
 			lane := HorizontalScroller(o.Scroll).Key(o.LaneKey).Style(s.Basis(0), s.Grow(1), s.MinWidth(0), s.MinHeight(o.MinLaneHeight), s.Align(s.Center)).Scrollbars(false)
-			size := lane.Size()
-			width := func() float32 { return size.Get().Width }
 			lane.Children(func() {
+				width := LayoutWidth()
 				// When the groups fit, fill the viewport; when they do not,
 				// preserve their natural widths so horizontal scrolling works.
-				ui.Row().Style(s.MinWidth(width), s.NoShrink(true), s.Gap(o.Gap), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.MinWidth(s.Fill), s.NoShrink(true), s.Gap(o.Gap), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
 					group := s.Of(s.NoShrink(true), s.Gap(o.Gap), s.Align(s.Center))
 					left, right := ui.Row().Style(group), ui.Row().Style(group)
-					rightSize := right.Size()
-					left.Children(func() {
-						if first != nil {
-							first(func() float32 { return max(0, width()-rightSize.Get().Width-o.Gap) })
-						}
-					})
+					var rightWidth func() float32
 					right.Children(func() {
+						rightWidth = LayoutWidth()
 						if second != nil {
 							second(width)
+						}
+					})
+					left.Children(func() {
+						if first != nil {
+							first(func() float32 { return max(0, width()-rightWidth()-o.Gap) })
 						}
 					})
 				})

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	backend "ally-dev/internal/app"
+	"ally-dev/locales"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -22,7 +23,7 @@ func TestOnDemandRailSessionScale(t *testing.T) {
 		a.prefs.RailExpanded, a.prefs.RailWorkspaceOpen = true, true
 		for i := range total {
 			a.sessions = append(a.sessions, backend.SessionIndexEntry{
-				ID: fmt.Sprint("s", i), Title: fmt.Sprint("session ", i), Workspace: "/work/alpha", UpdatedAt: 1700000000, MessageCount: 3,
+				ID: fmt.Sprint("s", i), Title: fmt.Sprint("session ", i), Workspace: "/work/alpha", UpdatedAt: int64(total - i), MessageCount: 3,
 			})
 		}
 		a.sessRev = 1
@@ -37,11 +38,15 @@ func TestOnDemandRailSessionScale(t *testing.T) {
 		}, 1000, 850)
 		t.Cleanup(tt.Close)
 		tt.Frame()
-		idle, _ := frameCost(tt)
-		state := a.railSessionListState("/work/alpha")
-		if state.MaxY() <= 0 {
+		if err := tt.Click(locales.Text("更多会话")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		state := a.railSessionLists[workspaceKey("/work/alpha")]
+		if state == nil || state.MaxY() <= 0 {
 			t.Fatal("session list is not scrollable")
 		}
+		idle, _ := frameCost(tt)
 		allocs, perFrame := scrollCost(t, tt, state)
 		t.Logf("sessions=%d  %.2fms/jump  %.0f allocs/jump  %.0f idle allocs", total, float64(perFrame.Microseconds())/1000, allocs, idle)
 		if !tt.HasText("session 0") {

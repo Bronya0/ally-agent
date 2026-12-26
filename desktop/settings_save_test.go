@@ -575,7 +575,7 @@ func TestSettingsRailKeepsShortCaptionsMappedToFullSections(t *testing.T) {
 	for _, section := range []struct{ rail, id, heading string }{
 		{"安全", "安全围栏", "安全围栏机制"},
 		{"版本", "版本亮点", "版本亮点"},
-		{"支持开源 ☕", "支持开源", "在 GitHub 点个 Star"},
+		{"支持开源", "支持开源", "在 GitHub 点个 Star"},
 	} {
 		if err := tt.Click(section.rail); err != nil {
 			t.Fatal(err)

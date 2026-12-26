@@ -12,6 +12,58 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// Side panes keep their preferred DIPs across resize. Native Split applies
+// the transient limits, without overwriting the saved widths or remounting
+// the chat, file tree or sidebar. Header and rail use the same width rule.
+const (
+	railDefaultWidth       float32 = 208
+	railMinWidth           float32 = 160
+	railMaxWidth           float32 = 360
+	treeDefaultWidth       float32 = 248
+	treeMinWidth           float32 = 150
+	treeComfortWidth       float32 = 200
+	treeMaxWidth           float32 = 600
+	workspaceMinWidth      float32 = 500
+	chatEditorDefaultWidth float32 = 620
+)
+
+func (a *desktop) railPaneLimits(room float32) ui.SplitLimits {
+	route := a.route.Get()
+	reserved := workspaceMinWidth + paneDividerWidth
+	if route.ready && route.page == "chat" && route.explorer && route.conversation != nil && route.fullscreen == nil {
+		reserved += treeComfortWidth + paneDividerWidth
+	}
+	return ui.SplitLimits{FirstMin: railMinWidth, FirstMax: max(railMinWidth, min(railMaxWidth, room-reserved))}
+}
+
+func (a *desktop) railVisibleWidth(room, preferred float32) float32 {
+	l := a.railPaneLimits(room)
+	return min(max(preferred, l.FirstMin), l.FirstMax)
+}
+
+func explorerPaneLimits(room float32) ui.SplitLimits {
+	// Give the conversation/editor the majority of the interior. The
+	// tree can still be wide on large displays, and restores on resize.
+	return ui.SplitLimits{FirstMin: treeMinWidth, FirstMax: max(treeMinWidth,
+		min(treeMaxWidth, room*0.4, room-workspaceMinWidth-paneDividerWidth))}
+}
+
+func chatEditorPaneLimits(room float32) ui.SplitLimits {
+	// In a compact window the chat and editor must both remain usable.
+	// Let their minima scale down together instead of squeezing the
+	// editor to MyGo's bare 40-DIP minimum or overflowing the pane.
+	rest := max(float32(0), room-paneDividerWidth)
+	editorMin := min(float32(280), rest*0.42)
+	return ui.SplitLimits{FirstMin: min(float32(320), rest-editorMin), FirstMax: 1000, SecondMin: editorMin}
+}
+
+// Editor subgroups use a symmetric minimum that can fit the actual pane,
+// not the whole window. The native split still keeps its own 40-DIP edge.
+func editorGroupPaneLimits(room, minimum, maximum float32) ui.SplitLimits {
+	minimum = min(minimum, max(0, room-paneDividerWidth)/2)
+	return ui.SplitLimits{FirstMin: minimum, FirstMax: maximum, SecondMin: minimum}
+}
+
 // view composes the window: header, mode rail and the active page. Every
 // sub-view is a method so a page can be read (and ported) on its own.
 func (a *desktop) view() {
@@ -27,8 +79,9 @@ func (a *desktop) view() {
 	ui.Watch(a.viewRevision("theme").Get, func(_, _ uint64) { c.SetTheme(a.theme()) })
 	ui.Show(func() bool { return a.route.Get().ready }, a.globalShortcuts)
 	a.mountNotices()
+	railWidth, commitRail := uikit.Bind(&a.prefs.RailWidth)
 	uikit.WindowSurface(func() {
-		a.viewRegion("header", a.headerBar)
+		a.viewRegion("header", func() { a.headerBar(railWidth.Get) })
 		content := func() {
 			ui.Column().Key("page-content").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
 				ui.DynamicOn(a.route.Get, func(route desktopRoute) {
@@ -62,11 +115,9 @@ func (a *desktop) view() {
 			}
 			sidebar := func() { a.viewRegion("rail", a.rail) }
 			if a.prefs.RailExpanded {
-				width, commit := uikit.Bind(&a.prefs.RailWidth)
-				ui.Split(width, sidebar, content).Handle(uikit.SplitHandleWidth).Limits(ui.SplitLimits{FirstMin: 160, FirstMax: 360}).Key("rail-split").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).OnChange(func() {
-					commit()
+				ui.Split(railWidth, sidebar, content).Handle(uikit.SplitHandleWidth).LimitsFunc(a.railPaneLimits).Reset(railDefaultWidth).Label(locales.Text("导航侧栏宽度")).Key("rail-split").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).OnChange(func() {
+					commitRail()
 					a.scheduleGeometryPrefsSave()
-					a.touchUI("header")
 				})
 			} else {
 				ui.Row().Key("collapsed-layout").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() { sidebar(); content() })
@@ -116,19 +167,19 @@ func (a *desktop) pageContent(width float32) {
 	case a.page == "settings":
 		a.panelPage(locales.Text("设置"), locales.Text("离开设置页面时保存；API 设置需单独保存。"), nil, a.settingsPageBody)
 	case a.page == "models":
-		a.panelPage(locales.Text("模型"), locales.Text("按 Provider 管理对话模型与生图模型"), nil, a.modelsPageBody)
+		a.panelPage(locales.Text("模型"), "", a.modelPageActions, a.modelsPageBody)
 	case a.page == "mcp":
-		a.panelPage(locales.Text("MCP 工具池"), "", nil, a.mcpPageBody)
+		a.panelPage(locales.Text("MCP 工具池"), locales.Text("支持 stdio、SSE 和 Streamable HTTP。配置自动保存，工具目录在新会话中更新。"), a.mcpPageActions, a.mcpPageBody)
 	case a.page == "skills":
-		a.panelPage(locales.Text("技能"), "", func() { a.skillSourcesHelp() }, a.skillsPageBody)
+		a.panelPage(locales.Text("技能"), "", a.skillsPageActions, a.skillsPageBody)
 	case a.page == "ssh":
 		a.panelPage(locales.Text("SSH 授权"),
-			locales.Text("添加服务器后，在对话底部勾选授权，模型即可使用 Ally 的 SSH 工具；密钥等凭据由 Ally 管理，不会传给模型。"),
-			nil, a.sshPageBody)
+			locales.Text("在对话底部勾选服务器即可授权当前工作区。支持 Linux、macOS 和 Windows，密钥由 Ally 保管。"),
+			a.sshPageActions, a.sshPageBody)
 	case a.page == "plugins":
-		a.panelPage(locales.Text("插件"), "", nil, a.pluginsPageBody)
+		a.panelPage(locales.Text("插件"), "", a.pluginPageActions, a.pluginsPageBody)
 	case a.page == "tasks":
-		a.panelPage(locales.Text("任务"), "", nil, a.tasksPageBody)
+		a.panelPage(locales.Text("任务"), "", a.taskPageActions, a.tasksPageBody)
 	case a.page == "stats":
 		a.panelPage("Token", "", nil, a.statsPageBody)
 	default:
@@ -136,13 +187,19 @@ func (a *desktop) pageContent(width float32) {
 	}
 }
 
-// panelPage is the standard full-height page shell: optional title header plus
-// a padded, scrollable body. Pages own their own toolbars so search fields and
-// action buttons stay next to the content they act on.
+// Keep page actions above the filters and the scrolling results.
 func (a *desktop) panelPage(title, subtitle string, headerActions func(), body func()) {
 	fixed := a.page == "models" || a.page == "mcp" || a.page == "skills" || a.page == "ssh" || a.page == "tasks" || a.page == "settings" || a.page == "plugins"
 
-	o := uikit.PanelPageOptions{Title: title, Subtitle: subtitle, HeaderActions: headerActions, Fixed: fixed}
+	o := uikit.PanelPageOptions{Title: title, Subtitle: subtitle, Icon: iconImage(a.page), HeaderActions: headerActions, Fixed: fixed}
+	switch a.page {
+	case "skills":
+		o.Accessory = a.skillSourcesHelp
+	case "plugins":
+		o.Accessory = a.pluginCount
+	case "mcp":
+		o.Accessory = func() { a.viewRegion("mcp-content", a.mcpPoolChip) }
+	}
 	if !fixed {
 		o.Scroll = a.pageScrollState(pagePane{})
 	}
@@ -234,11 +291,11 @@ func (a *desktop) editorLayoutNodeView(scope editorScope, node *editorLayoutNode
 	size, commit := uikit.Bind(&node.SplitSize)
 	vertical := node.Direction == splitDown || node.Direction == splitUp
 	if vertical {
-		ui.SplitVertical(size, first, second).Handle(uikit.SplitHandleWidth).Limits(ui.SplitLimits{FirstMin: 180, FirstMax: 1200}).Key(key).
+		ui.SplitVertical(size, first, second).Handle(uikit.SplitHandleWidth).LimitsFunc(func(room float32) ui.SplitLimits { return editorGroupPaneLimits(room, 180, 1200) }).Key(key).
 			Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).OnChange(commit)
 		return
 	}
-	ui.Split(size, first, second).Handle(uikit.SplitHandleWidth).Limits(ui.SplitLimits{FirstMin: 220, FirstMax: 1400}).Key(key).
+	ui.Split(size, first, second).Handle(uikit.SplitHandleWidth).LimitsFunc(func(room float32) ui.SplitLimits { return editorGroupPaneLimits(room, 220, 1400) }).Key(key).
 		Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).OnChange(commit)
 }
 
@@ -249,8 +306,8 @@ func (a *desktop) chatPage(width float32) {
 		chat()
 		return
 	}
-	if a.prefs.TreeWidth < 150 || a.prefs.TreeWidth > 600 {
-		a.prefs.TreeWidth = 270
+	if a.prefs.TreeWidth < treeMinWidth || a.prefs.TreeWidth > treeMaxWidth {
+		a.prefs.TreeWidth = treeDefaultWidth
 	}
 	scope := editorScopeForTab(t)
 	// Split sizes its first pane. RTL places the explorer on the right; restore
@@ -282,7 +339,7 @@ func (a *desktop) chatPage(width float32) {
 						chatWidth, commitChat := uikit.Bind(&state.ChatWidth)
 						ui.Split(chatWidth, func() {
 							ui.Column().Key("chat-pane").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(chat)
-						}, editorArea).Handle(uikit.SplitHandleWidth).Limits(ui.SplitLimits{FirstMin: 320, FirstMax: 1000}).Key("chat-file-split").
+						}, editorArea).Handle(uikit.SplitHandleWidth).LimitsFunc(chatEditorPaneLimits).Reset(chatEditorDefaultWidth).Label(locales.Text("对话与编辑器宽度")).Key("chat-file-split").
 							Style(s.Width(s.Fill), s.Height(s.Fill)).OnChange(commitChat)
 						return
 					}
@@ -293,7 +350,7 @@ func (a *desktop) chatPage(width float32) {
 					editorArea()
 				})
 			})
-		}).Handle(uikit.SplitHandleWidth).Limits(ui.SplitLimits{FirstMin: 150, FirstMax: 600}).Key("explorer-split").
+		}).Handle(uikit.SplitHandleWidth).LimitsFunc(explorerPaneLimits).Reset(treeDefaultWidth).Label(locales.Text("文件栏宽度")).Key("explorer-split").
 			Style(s.Width(s.Fill), s.Height(s.Fill)).OnChange(func() {
 			commit()
 			a.scheduleGeometryPrefsSave()
@@ -314,9 +371,8 @@ func (a *desktop) chatColumn(width float32) {
 	})
 	// Read the laid-out chat pane, not the screen or the whole window. A
 	// sidebar or editor split can change this size without remounting chat.
-	paneSize := chatView.Size()
-	paneWidth := func() float32 { return paneSize.Get().Width }
 	chatView.Children(func() {
+		paneWidth := uikit.LayoutWidth()
 		a.chatMessages(t, width, paneWidth)
 		// Keep the composer in one retained subtree. Only this slot's flex
 		// sizing changes as the conversation starts, never the edit control.

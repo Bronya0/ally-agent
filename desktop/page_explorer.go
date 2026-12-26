@@ -406,10 +406,10 @@ func (a *desktop) fileTree() {
 		services := c
 		ui.Shortcut( // TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 			ui.Cmd, ui.KeyV, func() { a.pasteFiles(services, "") })
-		uikit.PaneBar(uikit.PaneBarOptions{Height: 34, PadX: padRow, Gap: 3, AlignCenter: true, BottomBorder: true}, func() {
+		uikit.PaneBar(uikit.PaneBarOptions{Height: 42, PadX: padRow, Gap: 3, AlignCenter: true, BottomBorder: true}, func() {
 
-			uikit.Input(&a.filesF.Search.Input).Placeholder("").OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
-				Label(locales.Text("搜索工作区文件")).Style(s.Height(26)).Style(s.Padding(0, 6)).Style(s.FontSize(fsSmall)).Style(s.Grow(1))
+			uikit.SearchField(&a.filesF.Search.Input).Placeholder(locales.Text("搜索")).OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
+				Label(locales.Text("搜索工作区文件")).Style(s.Height(28), s.FontSize(fsSmall), s.MinWidth(0), s.Grow(1))
 			uikit.IconButton("explorer-refresh", locales.Text("刷新"), iconImage("refresh"), 22, uikit.IconQuiet, func() { a.searchFiles(a.filesF.Search.Input) }, ink)
 			if t := a.current(); t != nil {
 				state := a.editorState(editorScopeForTab(t))
@@ -538,6 +538,29 @@ func newFileTreeEntry(entry backend.FileEntry) fileTreeEntry {
 		name += " →"
 	}
 	return fileTreeEntry{entry: entry, path: path, name: name, depth: strings.Count(path, "/")}
+}
+
+// Classify only rows that Outline mounts. All glyphs come from the shared
+// SVG table; the index needs neither a per-file icon nor another cache.
+func fileTreeIcon(entry backend.FileEntry, path string) *ui.SVG {
+	if entry.Dir {
+		return iconImage("folder")
+	}
+	if entry.Symlink {
+		return iconImage("link")
+	}
+	switch workspaceFileKindForPath(path) {
+	case workspaceFileImage, workspaceFileSVG:
+		return iconImage("image")
+	case workspaceFileMarkdown:
+		return iconImage("book")
+	case workspaceFileHTML:
+		return iconImage("code")
+	case workspaceFileVideo, workspaceFileAudio:
+		return iconImage("play")
+	default:
+		return iconImage("file")
+	}
 }
 
 // explorerIndex is what the tree asks for without touching a listing: the paths
@@ -672,7 +695,7 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 	expanded := a.expandedFiles()
 	hidden := strings.HasPrefix(entry.Name, ".")
 	row := uikit.IndentedTreeRow(item, node.name, uikit.IndentedTreeRowOptions{
-		Depth: node.depth, Branch: entry.Dir, Expanded: func() bool { return expanded.Has(path) },
+		Depth: node.depth, Icon: fileTreeIcon(entry, path), Branch: entry.Dir, Expanded: func() bool { return expanded.Has(path) },
 		Height: 23, DimLabel: hidden, Ink: uikit.TreeLabelInk(p.dark, hidden, item.Selected, p.muted, p.text),
 		DimRow: func() bool {
 			cut := a.filesF.Cut.Get()

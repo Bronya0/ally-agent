@@ -58,11 +58,11 @@ element too, for the few call sites whose label colour is not the button's own.
 IconButton takes an IconTone and a *ui.SVG: the kit does not know an app's icon table,
 so the caller resolves names to images. WarningInk and FaintInk fill the two tones
 ui.Theme does not carry. `IconButton` derives the glyph from the requested visual
-size (`IconGlyphScale`) and guarantees at least `IconButtonMinHit` (22 DIP) for
+size (`IconGlyphScale`) and guarantees at least `IconButtonMinHit` (24 DIP) for
 the pressable square. `IconButtonSized` and `IconButtonOn` allow callers to set
 the hit area and glyph independently when the layout requires it.
 
-ControlHeight, Radius, the Font and Gap scales and the RadiusCard / RadiusSmall pair
+ControlHeight, Radius, the Font and Gap scales and the RadiusLarge / RadiusCard / RadiusSmall scale
 are shared sizing tokens; components take padding and radius as arguments rather than
 baking one page's spacing into them. Choice rows use a subtle accent fill plus a check
 for selection; hover and keyboard highlight use the surface hover color. CompactMenu
@@ -71,6 +71,49 @@ opening or changing the value without dimming or moving the trigger. Tabs set
 pointer cursors on each interactive item and label.
 
 工作区标签使用 WorkspaceTab，页面内 Tabs 使用 tabs.go 的两套独立样式。
+
+## Desktop visual standards
+
+Follow [Apple HIG](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos),
+[Windows Fluent](https://learn.microsoft.com/en-us/windows/apps/design/basics/content-basics),
+[Carbon spacing](https://www.carbondesignsystem.com/building-blocks/foundations/spacing/overview)
+and [Nielsen usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/)
+as design guidance. Use [WCAG 2.2](https://www.w3.org/TR/WCAG22/) contrast and target-size
+criteria as desktop design targets, not a claim of web accessibility conformance.
+
+- Hierarchy: body 14 DIP; dense list/supporting text 13; metadata 12; title 18,
+  page heading 22, display 28. Reserve 11 for tiny title-bar captions, not
+  essential information. Host chat prose uses 16 by default. Use weight and
+  spacing before adding colors or decorations.
+- Spacing: use 4/8/12/16/24 DIP for groups, 6/10 for compact inner alignment;
+  use shared 6/12/16 radii for controls, cards and large message/input surfaces.
+  Keep trees, tabs and toolbars dense rather than expanding all controls.
+- Appearance: neutral reading surfaces; separate secondary ink from placeholder
+  ink, with ordinary readable text targeting at least 4.5:1 against its surface.
+  Essential icons and focus/selection cues target 3:1. Use accent for actions,
+  selection and links, semantic colors for status; don't convey state by
+  decoration alone. Check both light and dark, including tinted hover fills.
+- Interaction: normal icon hit areas at least 24 DIP; keep the glyph size
+  independent. Tight existing rows may use explicit smaller targets with
+  sufficient surrounding space. Keep high-frequency actions visible,
+  uncommon actions contextual, and native keyboard focus visible without
+  highlighting the entire composer. Hover must not shift layout.
+- Tooltip: provide missing information, not echo the visible label; use native
+  truncation handling for clipped values. Preserve meaningful details and
+  accessible labels for icon-only actions.
+- Distinguish initial loading, empty collections, empty search results and errors.
+  Give the user a short next action for an empty result; never show 'no data'
+  during an initial load. Keep destructive actions directly reachable, but
+  confirm irreversible removal through the host's existing confirmation flow.
+  Provide extra context for compact metadata through a label/tooltip, and
+  preserve the full name of a truncated tag.
+- Localize fixed UI and accessibility labels, not user paths, model IDs or
+  response content. Check translated long labels and device scaling, and let
+  native text composition own candidate keys before any app-level picker.
+- Avoid extra layers, custom scroll/focus machinery, per-item assets and
+  continuous decorative animation. Reuse native controls, shared SVGs and
+  mounted state. Review the existing Gallery, narrow windows, long labels,
+  keyboard flow, light/dark themes and the relevant layout/performance tests.
 
 ## Composite components
 
@@ -83,7 +126,7 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 | `FormDialogPanel`, `DialogBody`, `DialogTitle`, `DialogActions` | Bounded form body, fixed title / action area | Open signal, labels, controls, actions |
 | `FormField`, `RequiredFormField`, `FormGrid` | Native caption association, stretch and column layout | Draft, validation and stable keys |
 | `FilterBar`, `ListItemHeader`, `ListItemCard`, `CardGrid`, `WrapGrid`, `GridCard` | Management toolbar, title/metadata/actions, card layout | Query signal, list data, actions and column choice |
-| `MenuFixedGroup`, `MenuScrollingRows`, `HorizontalScroller`, `ScrollableTabStrip`, `ScrollToolbar`, `PaneToolbar`, `PaneBar`, `PanelPage`, `PageScroll` | Bounded scroll, wheel handoff, fixed actions, clipping | Caller-owned scroll / gesture state and contents |
+| `MenuFixedGroup`, `MenuScrollingRows`, `HorizontalScroller`, `ScrollableTabStrip`, `ScrollTabs`, `ScrollTabsSignal`, `ScrollToolbar`, `PaneToolbar`, `PaneBar`, `PanelPage`, `PageScroll` | Bounded scroll, wheel handoff, fixed actions, clipping | Caller-owned scroll / gesture state and contents |
 | `CollapsibleCard` | Shared framed disclosure with mounted body and motion | Open/hidden signal and body content |
 | `TabbedCard` | Framed tab list with separate shared disclosure | Stable tab keys, selected index, open signal, header and body slots |
 | `FindBar`, `FindExcerpt` | Search control, flags, count, previous/next and close shortcuts | Search results, focus integration, navigation callbacks |
@@ -97,6 +140,22 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 | `ActivityHeader`, `ActivityBranchHeader`, `ActivityTitle`, `ActivitySummary`, `ActivityStatus`, `PulsingStatusDot`, `PathDetailRow`, `CompactDetailRow`, `DiffRow` | Compact hierarchical event rows, status marks and selectable detail presentation | Event data, formatting, expanded states and labels |
 | `TitleBar`, `NavigationRail`, `SidebarSectionHeader`, `DocumentTabsBar`, `PreviewHeader`, `ToolPane` | Native window and pane layout, insets, navigation slots and section actions | Window/route/workspace state, logo, native actions and page contents |
 | `TitleText`, `TitleRole`, `SupportingText`, `CodeText`, `CommandValue`, `FieldGroup`, `RequiredFieldGroup` | Semantic text hierarchy, literal code and compound input shells | Text, platform font, actions, control state and validation |
+
+`PanelPage` centers management content up to 1024 DIP wide. Use `Icon` and
+`Accessory` for the heading and `HeaderActions` for page actions. Use `Secondary`
+with the `Primary` tone for an add action in the header and `Quaternary`
+for adjacent commands. Reserve solid `ButtonPrimary` for confirmation.
+Inactive `NavItem` labels use a softer foreground in dark mode.
+`FilterBarOptions.Tabs`
+shares the filter row with search. Use `SummaryRow` with compact `ColorTag` metadata for
+aligned list details, and `EmptyPanel` for an empty list with optional actions.
+Use `CaptionBadge` in the heading accessory for a short count.
+
+`LayoutWidth()` reads a constrained parent's width during native layout. Use
+it inside the parent's children for first-frame sizing or breakpoints that
+would visibly jump with a previous-frame `Element.Size()`. Keep the parent's
+width independent of the result. `ScrollToolbar` uses it to reserve room for
+the trailing group before painting the leading controls.
 
 For example, a management row and a form grid can be composed without custom
 visual styles:

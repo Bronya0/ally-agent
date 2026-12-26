@@ -22,7 +22,7 @@ const headerTrafficLightGap float32 = 12
 
 // headerBar is the 44px window chrome: wordmark, workspace tabs, workspace
 // management, explorer toggle, update entry and the window buttons.
-func (a *desktop) headerBar() {
+func (a *desktop) headerBar(preferred func() float32) {
 	c := ui.Current()
 	p := a.currentPalette()
 	// macOS draws the traffic lights over the content of a hidden title bar.
@@ -30,25 +30,20 @@ func (a *desktop) headerBar() {
 	// strip beside them; the bar is zero elsewhere and in full screen.
 
 	bar := c.TitleBar().Peek()
-	railWidth := widthRailCollapsed
-	railSpan := railWidth
-	if a.prefs.RailExpanded && !a.prefs.TopNavigation {
-		railWidth = a.prefs.RailWidth
-		railSpan = railWidth + railDividerWidth
-	}
-	if a.prefs.TopNavigation {
-		railSpan = 80
-	}
-	minLeading := widthRailCollapsed
-	if bar.Left > 0 {
-		minLeading += headerTrafficLightGap
-	}
-	leading := max(minLeading, railSpan-bar.Left)
-	if a.prefs.TopNavigation {
-		leading = 80
+	expanded, top := a.prefs.RailExpanded, a.prefs.TopNavigation
+	leading := func() float32 {
+		minLeading := widthRailCollapsed
 		if bar.Left > 0 {
-			leading += headerTrafficLightGap
+			minLeading += headerTrafficLightGap
 		}
+		if top {
+			return 80 + minLeading - widthRailCollapsed
+		}
+		span := widthRailCollapsed
+		if expanded {
+			span = a.railVisibleWidth(c.Size().Get().Width, preferred()) + paneDividerWidth
+		}
+		return max(minLeading, span-bar.Left)
 	}
 	// The wordmark starts on the icon column when the rail is open, and is centred
 	// in the 45 wide collapsed rail, where a left-aligned mark would read as
@@ -70,13 +65,13 @@ func (a *desktop) headerBar() {
 		uikit.TitleBarLeading("header-rail", locales.Text("标题栏侧栏区"), leading, logoInset, func() {
 			logoWidth := float32(64)
 			if a.prefs.RailExpanded && !a.prefs.TopNavigation {
-				logoWidth = 52
+				logoWidth = 40
 			}
 			if a.prefs.TopNavigation {
 				logoWidth = 45
 			}
 
-			wordmark := ui.Column().Label(locales.Text("应用 Logo")).Style(style.Width(min(logoWidth, leading-logoInset)), style.Height(style.Fill), style.Justify(style.Center), style.Align(logoAlign)).Children(func() {
+			wordmark := ui.Column().Label(locales.Text("应用 Logo")).Style(style.Width(func() float32 { return max(0, min(logoWidth, leading()-logoInset)) }), style.Height(style.Fill), style.Justify(style.Center), style.Align(logoAlign)).Children(func() {
 				colors := [4]style.Color{
 					wordmarkGradientColor(p, 0.14),
 					wordmarkGradientColor(p, 0.43),
@@ -99,10 +94,10 @@ func (a *desktop) headerBar() {
 			})
 			if a.prefs.RailExpanded && !a.prefs.TopNavigation && a.version != "" {
 				version := "v" + strings.TrimPrefix(a.version, "v")
-				ui.ButtonBase().Key("header-version").Label(version).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Padding(4, 0, 0, 0), style.Justify(style.Start), style.Cursor(style.CursorPointer)).OnClick(func() {
+				ui.ButtonBase().Key("header-version").Label(version).Style(style.MinWidth(0), style.NoShrink(false), style.Margin(2, 0, 0, 0), style.Cursor(style.CursorPointer)).OnClick(func() {
 					c.OpenURL("https://github.com/Bronya0/ally-agent")
 				}).Children(func() {
-					ui.Text(version).Style(style.MinWidth(0), style.Grow(1), style.SingleLine(true), style.FontSize(fsTiny), style.TextColor(a.secondaryInk())).TooltipTruncated()
+					uikit.CaptionBadge(version, a.secondaryInk()).Style(style.Padding(1, uikit.GapInline))
 				})
 			}
 			if a.prefs.TopNavigation {
@@ -252,7 +247,7 @@ func (a *desktop) headerActions() {
 
 	pageOK := a.page == "chat" || strings.HasPrefix(a.page, "plugin:")
 	// The explorer toggle carries the theme colour even while it is off: a muted
-	// glyph made the header's folder read as decoration. Off is half accent, on is
+	// glyph made the header's folder read as decoration. Off is a softer accent, on is
 	// the full accent, so the state reads from the stroke alone — no fill behind it.
 	tone := iconAccent
 	if a.explorer {

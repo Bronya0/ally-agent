@@ -36,6 +36,7 @@ func TestPluginDeleteConfirmationOpensAndCancels(t *testing.T) {
 		a.view()
 	}, 1000, 620)
 	t.Cleanup(tt.Close)
+
 	if err := tt.Click(locales.Text("删除")); err != nil {
 		t.Fatal(err)
 	}

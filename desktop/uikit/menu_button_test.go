@@ -154,3 +154,48 @@ func TestMenuButtonExternalOpenAndStableItemIdentity(t *testing.T) {
 		t.Fatal("external close did not remove the menu")
 	}
 }
+
+func TestMenuItemLongSubtitleHasTooltipOnlyWhenClipped(t *testing.T) {
+	const subtitle = "Provider model with a relatively long identifier"
+	width := ui.NewSignal(float32(360))
+	selected := 0
+	tt := chineseTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(32), s.Align(s.Start)).Children(func() {
+			MenuItemOn(ui.ButtonBase().Key("row"), "Model", MenuItemOptions{Subtitle: subtitle, Trailing: "high"}).
+				Style(s.Width(width.Get)).OnClick(func() { selected++ })
+		})
+	}, 440, 220)
+	t.Cleanup(tt.Close)
+	count := func() int {
+		n := 0
+		for _, text := range tt.Texts() {
+			if text == subtitle {
+				n++
+			}
+		}
+		return n
+	}
+	point := func() ui.Point {
+		r, ok := tt.Find(subtitle)
+		if !ok {
+			t.Fatal("missing subtitle")
+		}
+		return r.Center()
+	}
+	tt.MoveTo(point())
+	tt.Advance(time.Second)
+	if count() != 1 {
+		t.Fatal("fitting subtitle has redundant tooltip")
+	}
+	tt.MoveTo(ui.Point{X: 420, Y: 200})
+	width.Set(160)
+	tt.Frame()
+	tt.MoveTo(point())
+	tt.Advance(time.Second)
+	if count() != 2 {
+		t.Fatal("clipped subtitle has no tooltip")
+	}
+	if err := tt.Click("Model"); err != nil || selected != 1 {
+		t.Fatalf("tooltip interfered with selection: %v (%d)", err, selected)
+	}
+}

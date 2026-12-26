@@ -5,6 +5,21 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// LayoutWidth reports the parent width during layout, before the frame is
+// painted. Use inside a width-constrained container when a descendant needs
+// that width on its first frame. The observer takes no space in the flow.
+func LayoutWidth() func() float32 {
+	width := ui.NewSignal(float32(0))
+	ui.Box().Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(0), s.Left(0), s.Top(0)).
+		PassThrough(true).AccessHidden(true).Placer(widthObserver{width})
+	return width.Get
+}
+
+type widthObserver struct{ width *ui.Signal[float32] }
+
+func (widthObserver) ContentSize() (float32, float32) { return 0, 0 }
+func (o widthObserver) Place(w, _ float32)            { o.width.Set(w) }
+
 // MenuFixedGroup puts headers or actions outside the menu's scrolling rows.
 func MenuFixedGroup() ui.Element {
 	return ui.Column().Style(s.Width(s.Fill), s.NoShrink(true))
@@ -92,11 +107,11 @@ func PanTabStrip(st *ui.ScrollState, gesture *TabGesture) {
 
 // ScrollableTabStrip composes a clipping viewport around the tab strip; the
 // supplied gesture remains owned by its host.
-func ScrollableTabStrip(key any, st *ui.ScrollState, gesture *TabGesture, build func(*TabGesture)) {
+func ScrollableTabStrip(key any, st *ui.ScrollState, gesture *TabGesture, build func(*TabGesture)) ui.Element {
 	if gesture != nil {
 		gesture.OnMove = func() { PanTabStrip(st, gesture) }
 	}
-	ui.Box().Key(key).Style(s.Width(s.Fill), s.Overflow(s.Clip)).Children(func() {
+	return ui.Box().Key(key).Style(s.Width(s.Fill), s.Overflow(s.Clip)).Children(func() {
 		TabScroller(st).Style(s.Width(s.Fill)).Children(func() { build(gesture) })
 	})
 }

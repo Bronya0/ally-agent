@@ -147,3 +147,32 @@ func TestTabCompletedCommandRemainsClickable(t *testing.T) {
 		t.Fatal("Escape should close the session picker and retain input focus")
 	}
 }
+
+func TestMentionPickerDoesNotAcceptIMECompositionKeys(t *testing.T) {
+	conv := &conversation{ID: "mention-ime", Draft: "查看 @ma"}
+	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
+	tt := ui.NewTester(func() { a.composer(conv) }, 800, 400)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("消息输入框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnd)
+	m := &conv.uiState().Mention
+	m.Entries = []backend.WorkspacePathEntry{{Path: "src/main.go"}, {Path: "src/mapper.go"}}
+	m.Open.Set(true)
+	a.publishComposerPickers(conv)
+	tt.Frame()
+	tt.Compose("文", 1)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	// Modified chords reach the native text editor; its OnTextKey
+	// contract must still not dispatch a composing key to the picker.
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	if m.Index != 0 || !m.Open.Peek() || conv.Draft != "查看 @ma" || len(conv.Messages) != 0 {
+		t.Fatalf("IME candidate navigation accepted a mention or sent the draft: %q / %d", conv.Draft, m.Index)
+	}
+	tt.Type("文件")
+	if conv.Draft != "查看 @ma文件" {
+		t.Fatalf("committing composition lost text: %q", conv.Draft)
+	}
+}

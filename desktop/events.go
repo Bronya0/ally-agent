@@ -226,6 +226,11 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		a.applyMCPStatus(p)
 		a.invalidateDraftFooters()
 		return
+	case backend.SkillScanChangedEvent:
+		if a.core != nil && a.win != nil && a.ready {
+			a.loadSkills()
+		}
+		return
 	case backend.ContextChangedEvent:
 		a.invalidateDraftFooters()
 		return

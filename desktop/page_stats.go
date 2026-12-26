@@ -53,7 +53,7 @@ func (a *desktop) statsPageBody() {
 	}
 	empty := a.stats.SummaryMonth.TotalTokens == 0 && a.stats.Summary7Days.TotalTokens == 0 && a.stats.SummaryToday.TotalTokens == 0
 	if empty {
-		emptyState(locales.Text("暂无用量数据"), locales.Text("开始对话后，这里会显示 token 用量与缓存命中率。"), a.secondaryInk())
+		uikit.EmptyPanel(iconImage("stats"), locales.Text("暂无用量数据"), locales.Text("开始对话后，这里会显示 token 用量与缓存命中率。"), nil)
 		return
 	}
 	uikit.WrapGrid("stats-overview", func() {

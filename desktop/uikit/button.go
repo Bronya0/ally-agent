@@ -17,7 +17,7 @@ type ButtonVariant int
 const (
 	// ButtonSecondary 兼容旧调用：中性次次要按钮。
 	ButtonSecondary ButtonVariant = iota
-	// ButtonPrimary 使用主题色次要按钮。
+	// ButtonPrimary 使用主题色实底按钮。
 	ButtonPrimary
 	// ButtonDanger 使用危险色次要按钮。
 	ButtonDanger
@@ -61,7 +61,7 @@ func ButtonOn(trigger ui.Element, label string, variant ButtonVariant, small boo
 	o.Icon = icon
 	switch variant {
 	case ButtonPrimary:
-		o.Style = Secondary
+		o.Style = Solid
 		o.Tone = Primary
 	case ButtonDanger:
 		o.Style = Secondary
@@ -83,7 +83,7 @@ const (
 	IconNormal
 	// IconDanger 静止淡，悬停转红。
 	IconDanger
-	// IconAccent 静止半主题色，悬停满主题色。
+	// IconAccent 静止使用较轻但清晰的主题色，悬停满主题色。
 	IconAccent
 	// IconAccentOn 静止就是满主题色：同一个控件的"已开启"。
 	IconAccentOn
@@ -100,7 +100,7 @@ func IconButton(id, tip string, icon *ui.SVG, size float32, tone IconTone, fn fu
 }
 
 // IconButtonSized 把命中方块和画出来的图标分开传：紧凑工具条上的关闭按钮要有
-// ≥22 DIP 的命中区，图标却仍该是原来的 11 DIP。
+// ≥24 DIP 的命中区，图标却仍该是原来的 11 DIP。
 func IconButtonSized(id, tip string, icon *ui.SVG, size, glyph float32, tone IconTone, fn func(), ink ...s.Color) ui.Element {
 	return IconButtonOn(ui.ButtonBase().Key(id).OnClick(fn), tip, icon, size, glyph, tone, ink...)
 }
@@ -117,14 +117,14 @@ func IconButtonOn(trigger ui.Element, tip string, icon *ui.SVG, size, glyph floa
 		color, hoverColor = muted, s.Palette.Danger
 		hoverFill = s.Palette.Danger.Alpha(0.14)
 	case IconAccent:
-		color, hoverColor, hoverFill = s.Palette.Accent.Alpha(0.55), s.Palette.Accent, s.Transparent
+		color, hoverColor, hoverFill = s.Palette.Accent.Alpha(0.78), s.Palette.Accent, s.Transparent
 	case IconAccentOn:
 		color, hoverColor, hoverFill = s.Palette.Accent, s.Palette.AccentHover, s.Transparent
 	}
 
 	b := Tooltip(trigger.Style(s.Width(size), s.Height(size)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Radius(RadiusSmall)).Label(tip), tip).Style(s.Cursor(s.CursorPointer))
 
-	b.Style(s.Background(fill), s.TextColor(color), s.Hover(s.Background(hoverFill), s.TextColor(hoverColor)), ColorTransition())
+	b.Style(s.Background(fill), s.TextColor(color), s.Hover(s.Background(hoverFill), s.TextColor(hoverColor)), s.Pressed(s.Background(hoverFill), s.TextColor(hoverColor)), ColorTransition())
 	if icon != nil {
 		b.Children(func() { ui.Icon(icon).Style(s.Width(glyph), s.Height(glyph)) })
 	}
@@ -133,7 +133,7 @@ func IconButtonOn(trigger ui.Element, tip string, icon *ui.SVG, size, glyph floa
 
 // IconButtonMinHit is the default minimum target for small icon actions. A
 // caller needing a genuinely tight action can use IconButtonSized directly.
-const IconButtonMinHit float32 = 22
+const IconButtonMinHit float32 = 24
 
 // AddIconButtonOn styles a bare accent glyph on an existing framework-owned
 // trigger (for example an add menu). Its glyph remains separate from its hit area.

@@ -187,13 +187,6 @@ func choiceChipOn(el ui.Element, key, text string, tone style.Color, toneInk boo
 	return uikit.ChoiceChipOn(el, key, text, tone, toneInk)
 }
 
-// selectionRow is the vertical-list form of the selected look: accent tint,
-// accent ink, bold label and a reserved accent rail, so the text never shifts
-// when the choice changes. Used by the settings rail and any other one-of-N list.
-func selectionRow(key any, text string, selected bool, ink ...style.Color) ui.Element {
-	return uikit.SelectionRow(key, locales.Text(text), selected, ink...)
-}
-
 func iconButton(id, tip, name string, fn func()) ui.Element {
 	return iconButtonSized(id, tip, name, 30, iconNormal, fn)
 }
@@ -272,7 +265,7 @@ func (a *desktop) settingsSwitch(key, title, note string, value *bool) ui.Elemen
 // rowCard is the hover-highlighted list row the original used for plugins,
 // skills, SSH nodes and model cards.
 func rowCard(key any, build func()) ui.Element {
-	return uikit.RowCard(key, padRow, radiusCard, build)
+	return uikit.ListRow(key, build)
 }
 
 func divider() { uikit.Divider() }
@@ -407,20 +400,14 @@ func (a *desktop) scrollTabs(id string, selected *int, changed func(), labels ..
 	a.scrollTabsStyle(id, selected, uikit.TabOptions{Style: uikit.DefaultTabStyle}, changed, labels...)
 }
 
-func (a *desktop) scrollSubTabs(id string, selected *int, changed func(), labels ...string) {
-	a.scrollTabsStyle(id, selected, uikit.TabOptions{Style: uikit.DefaultTabStyle, Secondary: true}, changed, labels...)
-}
-
 func (a *desktop) scrollTabsStyle(id string, selected *int, o uikit.TabOptions, changed func(), labels ...string) {
-	a.scrollTabStrip(id, func(gesture *uikit.TabGesture) {
-		o.Gesture = gesture
-		uikit.TabsWithOptions(selected, o, labels...).Key("tabs").OnChange(changed)
-	})
+	strip := a.tabStripOf(id)
+	uikit.ScrollTabs(id, strip.scrollState(), &strip.gesture, selected, o, changed, labels...)
 }
 
-func (a *desktop) scrollTabStrip(id string, build func(*uikit.TabGesture)) {
+func (a *desktop) scrollSignalTabs(id string, selected *ui.Signal[int], o uikit.TabOptions, changed func(), labels ...string) {
 	strip := a.tabStripOf(id)
-	uikit.ScrollableTabStrip(id, strip.scrollState(), &strip.gesture, build)
+	uikit.ScrollTabsSignal(id, strip.scrollState(), &strip.gesture, selected, o, changed, labels...)
 }
 
 // segmentedInk is segmented with the palette's secondary-text tone.
@@ -633,6 +620,16 @@ func fieldExample(id, name string) string {
 	default:
 		return locales.Text("请输入") + name
 	}
+}
+
+func addEntryButton() ui.Element {
+	return uikit.Action(locales.Text("添加"), uikit.ActionOptions{
+		Style: uikit.Secondary, Tone: uikit.Primary, Icon: iconImage("plus"),
+	}).Key("add-entry")
+}
+
+func pageAction(label, icon string) ui.Element {
+	return button(nil, label, btnGhost, false, icon)
 }
 
 // Card actions stay quiet until hover, selection or keyboard interaction.

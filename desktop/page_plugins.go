@@ -145,29 +145,36 @@ func pluginName(p backend.PluginInfo) string {
 	return p.ID
 }
 
-func (a *desktop) pluginsPageBody() {
-	c := ui.Current()
+func (a *desktop) pluginPageActions() {
+	services := ui.Current()
 
-	services := c
-	uikit.FilterBar(uikit.FilterBarOptions{}, func() {
-		fieldNote(fmt.Sprintf(locales.Text("%d 个已安装"), len(a.plugins)), a.secondaryInk())
-	}, func() {
-		uikit.Tooltip(flat(locales.Text("开发教程")), locales.Text("在浏览器打开插件开发文档")).OnClick(func() {
-			services.OpenURL("https://github.com/Bronya0/ally-agent/blob/main/docs/plugin-system.md")
-		})
-		flat(locales.Text("刷新")).Disabled(a.pluginsF.Busy).OnClick(func() { a.refreshPlugins(true) })
-		uikit.Tooltip(flat(locales.Text("从目录安装")).Disabled(a.pluginsF.Busy), locales.Text("从本机任意位置的插件源码目录安装")).OnClick(func() { a.importPlugin(true) })
-		uikit.Tooltip(primary(locales.Text("添加")).Disabled(a.pluginsF.Busy), locales.Text("选择插件 zip 包")).OnClick(func() { a.importPlugin(false) })
+	uikit.Tooltip(pageAction(locales.Text("开发教程"), "book"), locales.Text("在浏览器打开插件开发文档")).OnClick(func() {
+		services.OpenURL("https://github.com/Bronya0/ally-agent/blob/main/docs/plugin-system.md")
 	})
+	pageAction(locales.Text("刷新"), "refresh").Disabled(a.pluginsF.Busy).OnClick(func() { a.refreshPlugins(true) })
+	uikit.Tooltip(flat(locales.Text("从目录安装")).Disabled(a.pluginsF.Busy), locales.Text("从本机任意位置的插件源码目录安装")).OnClick(func() { a.importPlugin(true) })
+	uikit.Tooltip(addEntryButton().Disabled(a.pluginsF.Busy), locales.Text("选择插件 zip 包")).OnClick(func() { a.importPlugin(false) })
+}
+
+func (a *desktop) pluginCount() {
+	if len(a.plugins) > 0 {
+		uikit.CaptionBadge(fmt.Sprintf(locales.Text("%d 个已安装"), len(a.plugins)))
+	}
+}
+
+func (a *desktop) pluginsPageBody() {
 	if a.pluginsF.Busy {
 		busyRow(locales.Text("正在处理插件…"), a.secondaryInk())
+		if len(a.plugins) == 0 {
+			return
+		}
 	}
 	if len(a.plugins) == 0 {
 		a.pluginEmptyState()
 		return
 	}
 	a.pageScroller(pagePane{}).Children(func() {
-		ui.Column().Style(s.Gap(gapField)).Children(func() {
+		ui.Column().Style(s.Gap(uikit.GapList)).Children(func() {
 			for _, p := range a.plugins {
 				p := p
 				a.pluginRow(p)
@@ -177,36 +184,10 @@ func (a *desktop) pluginsPageBody() {
 	a.pluginDeleteDialog()
 }
 
-// pluginEmptyState is the page body until the first plugin: one centred block
-// under the toolbar, no panel around it.
 func (a *desktop) pluginEmptyState() {
-	ui.Column().Key("plugin-empty").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(gapField)).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			// One radial wash behind the copy, centred on the block, so the empty
-			// page has depth without an edge to it.
-			side := min(max(r.W, r.H), float32(720))
-			glow := ui.Rect{X: r.X + (r.W-side)/2, Y: r.Y + (r.H-side)/2 - 24, W: side, H: side}
-			p.FillRadialGradient(glow, ui.RadialGradient{
-				Center: ui.Point{X: 0.5, Y: 0.5},
-				Radius: side / 2,
-				Stops: []ui.GradientStop{
-					{Color: s.Palette.Accent.Alpha(0.13), At: 0},
-					{Color: s.Palette.Accent.Alpha(0), At: 1},
-				},
-				Oklab: true,
-			}, 0)
-		}).Children(func() {
-		ui.Text("PLUGIN · SDK v1").Style(s.Font(monoFamily), s.FontSize(fsMicro), s.LetterSpacing(1.6), s.TextColor(s.Palette.
-			Accent))
-		ui.Text(locales.Text("把 Ally 变成你自己的控制台")).Style(s.FontSize(fsDisplay), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.LineHeight(1.3))
-
-		ui.Text(locales.Text("三分钟定制自己想要的页面，比如公司 OA、BUG 管理页面、工时计划表等等。")).
-			Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.TextAlign(s.Center), s.LineHeight(1.7), s.MaxWidth(560))
-		ui.Box().Style(s.Margin(gapField, 0)).Children(func() {
-			uikit.Link(locales.Text("开发教程")+"  →",
-				"https://github.com/Bronya0/ally-agent/blob/main/docs/plugin-system.md").Style(s.FontSize(fsBody))
-		})
-	})
+	uikit.EmptyPanel(iconImage("package"), locales.Text("安装第一个插件"), locales.Text("从 ZIP 包或本机目录安装插件，给 Ally 添加自己的页面。"), func() {
+		uikit.Link(locales.Text("开发教程")+"  →", "https://github.com/Bronya0/ally-agent/blob/main/docs/plugin-system.md").Style(s.FontSize(fsBody))
+	}).Key("plugin-empty")
 }
 
 func (a *desktop) pluginRow(p backend.PluginInfo) {

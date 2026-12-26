@@ -60,12 +60,12 @@ func IndicatorInk(tone Tone) s.Color {
 // values represent or how they are calculated.
 func FooterBadge(id, name, value string, color s.Color, tip string, action func(), ink ...s.Color) ui.Element {
 	c := ui.Current()
-	b := Tooltip(ui.ButtonBase().Key(id).Style(s.Height(22), s.Padding(1, 4), s.Radius(11)).Label(tip), tip).
+	b := Tooltip(ui.ButtonBase().Key(id).Style(s.Height(24), s.Padding(1, GapTight), s.Radius(RadiusSmall)).Label(tip), tip).
 		Style(s.Cursor(s.CursorPointer)).OnClick(action)
 	b.Style(s.Background(s.Palette.Surface), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	b.Children(func() {
-		ui.Row().Style(s.Gap(GapTight)).Children(func() {
-			ui.Box().Style(s.Padding(1, 4), s.Radius(6), s.Background(func() s.Color {
+		ui.Row().Style(s.Gap(GapTight), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Padding(1, GapTight), s.Radius(RadiusSmall), s.Background(func() s.Color {
 				theme := c.Theme()
 				return theme.Resolve(s.Palette.Surface).Mix(theme.Resolve(color), 0.18)
 			})).Children(func() {

@@ -8,21 +8,27 @@ import (
 // TitleBar reserves the native controls' insets and paints the bottom edge
 // only under the tab/action area. The leading brand/rail content and native
 // tab implementation remain the caller's, including drag/reorder state.
-func TitleBar(background, border s.Color, leadingWidth float32, build func()) ui.Element {
+func TitleBar(background, border s.Color, leadingWidth func() float32, build func()) ui.Element {
 	bar := ui.Current().TitleBar()
 	row := ui.Row().Style(s.NoShrink(true), s.Background(background), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Dynamic(func() s.Attr {
 		b := bar.Get()
 		return s.Of(s.Height(max(CaptionHeight, b.Height)), s.Padding(0, b.Right, 0, b.Left))
 	})).Draw(func(p *ui.Painter, r ui.Rect) {
-		tabsStart := bar.Peek().Left + leadingWidth
+		tabsStart := bar.Peek().Left + leadingWidth()
 		p.Fill(ui.Rect{X: r.X + tabsStart, Y: r.Y + r.H - 1, W: max(float32(0), r.W-tabsStart), H: 1}, border, 0)
 	})
 	return row.Unselectable().DragWindow().Children(build)
 }
 
 // TitleBarLeading is the non-shrinking slot aligned to the adjacent side rail.
-func TitleBarLeading(key, label string, width, inset float32, build func()) ui.Element {
+func TitleBarLeading(key, label string, width func() float32, inset float32, build func()) ui.Element {
 	return ui.Row().Key(key).Label(label).Style(s.Width(width), s.NoShrink(true), s.Height(s.Fill), s.Padding(0, 0, 0, inset), s.Align(s.Center)).Children(build)
+}
+
+// CaptionBadge keeps a short version or environment label next to the wordmark.
+func CaptionBadge(label string, ink ...s.Color) ui.Element {
+	return ui.Text(label).Style(s.MinWidth(0), s.SingleLine(true), s.FontSize(FontCaption), s.FontWeight(500),
+		s.TextColor(SecondaryInk(ink)), s.Background(s.Palette.Text.Alpha(0.065)), s.Padding(2, GapInline), s.Radius(RadiusSmall)).TooltipTruncated()
 }
 
 // TitleBarTabs reserves an empty draggable region after tabs and their actions.
@@ -40,9 +46,9 @@ const NavModeGap float32 = 2
 func NavigationRail(expanded bool, compactWidth float32, background, border s.Color, build func()) ui.Element {
 	rail := ui.Column().Style(s.NoShrink(true), s.Background(background))
 	if expanded {
-		rail.Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(4, NavInset), s.Gap(NavModeGap))
+		rail.Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10, NavInset, GapInline), s.Gap(NavModeGap))
 	} else {
-		rail.Style(s.Width(compactWidth), s.BorderColor(border), s.Padding(4, 2), s.Gap(NavModeGap), s.Align(s.Center), s.BorderWidth(0, 1, 0, 0))
+		rail.Style(s.Width(compactWidth), s.BorderColor(border), s.Padding(10, 2, GapInline), s.Gap(NavModeGap), s.Align(s.Center), s.BorderWidth(0, 1, 0, 0))
 	}
 	return rail.Children(build)
 }
@@ -63,7 +69,7 @@ func SidebarSectionHeader(id, label string, inset float32, caret *ui.SVG, toggle
 	return row.Children(func() {
 		color := SecondaryInk(ink)
 		ui.ButtonBase().Key(id+"-toggle").Style(s.Grow(1), s.MinWidth(0), s.Height(ButtonHeightSmall+4), s.Padding(0, inset), s.Gap(6), s.Justify(s.Start), s.Radius(CompactControlRadius), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Background(s.Transparent)).Label(label).OnClick(toggle).Children(func() {
-			ui.Text(label).Style(s.FontSize(NavFontSize), s.TextColor(color), s.SingleLine(true))
+			ui.Text(label).Style(s.FontSize(FontTiny), s.FontWeight(600), s.TextColor(color), s.SingleLine(true))
 			if caret != nil {
 				HoverFade(ui.Icon(caret).Style(s.Width(10), s.Height(10), s.NoShrink(true), s.TextColor(color)), func() float32 {
 					if show() {
@@ -81,7 +87,7 @@ func SidebarSectionHeader(id, label string, inset float32, caret *ui.SVG, toggle
 
 // NavigationSection fills the remaining navigation space below primary entries.
 func NavigationSection(key string, build func()) ui.Element {
-	return ui.Column().Key(key).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(24), s.Margin(10, 0, 0, 0)).Children(build)
+	return ui.Column().Key(key).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(24), s.Margin(GapSection, 0, 0), s.Padding(GapField, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)).Children(build)
 }
 
 // SidebarSectionBody is the flexible body of an expanded side-rail section.

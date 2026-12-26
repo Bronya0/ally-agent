@@ -51,18 +51,6 @@ var skillScanDirs = []string{
 	filepath.Join(".codex", "skills"),
 }
 
-// userSkillScanDirs lists user-level skill roots (under the home directory).
-// Ally-native path scanned first so it wins on name conflicts; the Claude
-// Code and Codex conventions are scanned as fallbacks.
-var userSkillScanDirs = []struct {
-	path   string
-	source string
-}{
-	{agentsSkillsSubdir, "user"},
-	{filepath.Join(".claude", "skills"), "user"},
-	{filepath.Join(".codex", "skills"), "user"},
-}
-
 func (a *App) ListSkills() ([]SkillDefinition, error) {
 	return a.listSkillsForWorkspace("")
 }
@@ -91,13 +79,23 @@ func (a *App) listSkillsForConfig(cfg ConfigState) ([]SkillDefinition, error) {
 	// If the configured workspace no longer exists, still scan user-level
 	// skills so the app remains usable and the user can add a new workspace.
 	root, _ := workspaceRoot(cfg)
-	return a.cachedSkillsForRoot(root, scanAvailableSkills), nil
+	scan := skillScanConfigFrom(cfg)
+	if len(scan.DisabledRules) == 0 && len(scan.ExtraDirs) == 0 {
+		return a.cachedSkillsForRoot(root, scanAvailableSkills), nil
+	}
+	key, _ := json.Marshal(scan)
+	return a.cachedSkillsForRoot(root, func(root string) []SkillDefinition {
+		return scanSkillRoots(root, make(map[string]string), scan)
+	}, string(key)), nil
 }
 
 // Concurrent callers share a cold scan. An invalidation during the scan makes
 // its result obsolete, so neither the scanner nor its waiters publish it.
-func (a *App) cachedSkillsForRoot(root string, scan func(string) []SkillDefinition) []SkillDefinition {
+func (a *App) cachedSkillsForRoot(root string, scan func(string) []SkillDefinition, scope ...string) []SkillDefinition {
 	cacheKey := skillListCacheKey(root)
+	if len(scope) > 0 {
+		cacheKey += "\x00" + scope[0]
+	}
 	for {
 		a.skillCacheMu.Lock()
 		if cached, ok := a.skillCache[cacheKey]; ok && time.Since(cached.generatedAt) < skillListCacheTTL {
@@ -136,26 +134,33 @@ func (a *App) cachedSkillsForRoot(root string, scan func(string) []SkillDefiniti
 }
 
 func scanAvailableSkills(root string) []SkillDefinition {
-	return scanSkillRoots(root, make(map[string]string))
+	return scanSkillRoots(root, make(map[string]string), SkillScanConfig{})
 }
 
 // reservedDirs includes valid directories whose declared name was already
 // seen. They still participate in precedence even though they aren't listed.
-func scanSkillRoots(root string, reservedDirs map[string]string) []SkillDefinition {
+func scanSkillRoots(root string, reservedDirs map[string]string, scan SkillScanConfig) []SkillDefinition {
 	skills := []SkillDefinition{}
 	seen := map[string]bool{}
 
 	// Project skills (the same relative roots under <workspace>)
 	if root != "" {
 		for _, sub := range skillScanDirs {
-			scanSkillDir(filepath.Join(root, sub), "project", &skills, seen, reservedDirs)
+			if scan.Enabled(skillScanRuleID(sub)) {
+				scanSkillDir(filepath.Join(root, sub), "project", &skills, seen, reservedDirs)
+			}
 		}
 	}
 	// User skills (~/.agents/skills/, ~/.claude/skills/, ~/.codex/skills/)
 	if homeDir, err := os.UserHomeDir(); err == nil {
-		for _, d := range userSkillScanDirs {
-			scanSkillDir(filepath.Join(homeDir, d.path), d.source, &skills, seen, reservedDirs)
+		for _, sub := range skillScanDirs {
+			if scan.Enabled(skillScanRuleID(sub)) {
+				scanSkillDir(filepath.Join(homeDir, sub), "user", &skills, seen, reservedDirs)
+			}
 		}
+	}
+	for _, dir := range scan.ExtraDirs {
+		scanSkillDir(dir, "extra", &skills, seen, reservedDirs)
 	}
 	// Built-in skills (embedded). Added last so user/project skills with the
 	// same name win via the seen-map dedup, matching buildSkillListingMeta's
@@ -258,8 +263,9 @@ func (a *App) ActivateSkillForWorkspace(name, workspace string) (string, error) 
 }
 
 type SkillState struct {
-	Skills []SkillDefinition `json:"skills"`
-	Active []string          `json:"active"`
+	Skills     []SkillDefinition `json:"skills"`
+	Active     []string          `json:"active"`
+	ScanConfig SkillScanConfig   `json:"scanConfig"`
 }
 
 // GetSkillState returns the list and its enabled names from one scan/snapshot.
@@ -273,7 +279,11 @@ func (a *App) SkillStateForWorkspace(workspace string, refresh bool) (SkillState
 	if refresh {
 		a.clearSkillListCache()
 	}
-	skills, err := a.listSkillsForWorkspace(workspace)
+	cfg, err := a.skillConfigForWorkspace(workspace)
+	if err != nil {
+		return SkillState{}, err
+	}
+	skills, err := a.listSkillsForConfig(cfg)
 	if err != nil {
 		return SkillState{}, err
 	}
@@ -284,7 +294,7 @@ func (a *App) SkillStateForWorkspace(workspace string, refresh bool) (SkillState
 	for _, sk := range a.enabledSkillsFrom(skills) {
 		active = append(active, sk.Name)
 	}
-	return SkillState{Skills: skills, Active: active}, nil
+	return SkillState{Skills: skills, Active: active, ScanConfig: skillScanConfigFrom(cfg)}, nil
 }
 
 // RefreshSkillState bypasses the listing TTL for an explicit user refresh.
@@ -802,6 +812,13 @@ func (a *App) saveSkill(ctx context.Context, draft SkillDraft, projectRoot ...st
 		}
 	}
 
+	scan, err := a.GetSkillScanConfig()
+	if err != nil {
+		return "", err
+	}
+	if !scan.Enabled("agents") {
+		return "", errors.New("enable the .agents/skills scan rule before creating a skill")
+	}
 	root, err := a.skillWriteRoot(draft.Target, projectRoot...)
 	if err != nil {
 		return "", err
@@ -928,7 +945,7 @@ func (a *App) checkSkillConflict(name string, projectRoot ...string) error {
 	}
 	root, _ := workspaceRoot(cfg)
 	reservedDirs := make(map[string]string)
-	for _, sk := range scanSkillRoots(root, reservedDirs) {
+	for _, sk := range scanSkillRoots(root, reservedDirs, skillScanConfigFrom(cfg)) {
 		if strings.EqualFold(sk.Name, name) {
 			return fmt.Errorf("skill %q already exists in the %s scope: %s", name, sk.Source, skillDisplayDir(sk))
 		}

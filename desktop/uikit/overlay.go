@@ -47,7 +47,7 @@ func PopupTransition() s.Attr {
 // scroll on the bounded panel. Native virtual Items own their scrolling,
 // so their callers override the panel's overflow with Clip.
 func Popup(panel ui.Element) {
-	panel.Style(s.Padding(6), s.Gap(2), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	panel.Style(s.Padding(GapInline), s.Gap(2), s.Radius(RadiusCard), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(s.Palette.Surface), s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.25)}),
 		s.MaxHeight(320), s.Overflow(s.Scroll), PopupTransition())
 }
@@ -79,7 +79,7 @@ func RightTooltip(anchor ui.Element, text string) ui.Element {
 }
 
 func tooltipStyle() s.Attr {
-	return s.Of(s.MaxWidth(320), s.Padding(5, 9), s.Radius(4),
+	return s.Of(s.MaxWidth(320), s.Padding(GapTight, GapField), s.Radius(RadiusSmall),
 		s.Background(s.LightDark(s.Hex("#27272b"), s.Hex("#ededf0"))),
 		s.TextColor(s.LightDark(s.Hex("#f4f4f5"), s.Hex("#27272b"))),
 		s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: s.RGBA(0, 0, 0, 0.18)}),

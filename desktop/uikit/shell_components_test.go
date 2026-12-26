@@ -142,8 +142,8 @@ func TestTitleBarKeepsLeadingWidthAndControlsReachable(t *testing.T) {
 	hits := 0
 	tt := chineseTester(func() {
 		WindowSurface(func() {
-			TitleBar(s.Palette.Background, s.Palette.Border, 100, func() {
-				TitleBarLeading("leading", "Brand", 100, 6, func() { ui.Text("Brand") })
+			TitleBar(s.Palette.Background, s.Palette.Border, func() float32 { return 100 }, func() {
+				TitleBarLeading("leading", "Brand", func() float32 { return 100 }, 6, func() { ui.Text("Brand") })
 				TitleBarTabs(func() {
 					ui.ButtonBase().Label("Tab").Style(s.Width(70), s.Height(s.Fill)).OnClick(func() { hits++ }).Children(func() { ui.Text("Tab") })
 				})
@@ -175,9 +175,9 @@ func TestTitleBarTracksNativeInsetsWithoutRemountingContents(t *testing.T) {
 	mounts := 0
 	tt := chineseTester(func() {
 		WindowSurface(func() {
-			TitleBar(s.Palette.Background, s.Palette.Border, 100, func() {
+			TitleBar(s.Palette.Background, s.Palette.Border, func() float32 { return 100 }, func() {
 				mounts++
-				TitleBarLeading("leading", "Brand", 100, 6, func() { ui.Text("Brand") })
+				TitleBarLeading("leading", "Brand", func() float32 { return 100 }, 6, func() { ui.Text("Brand") })
 				TitleBarTabs(func() {
 					ui.ButtonBase().Label("Tab").Style(s.Width(70), s.Height(s.Fill)).Children(func() { ui.Text("Tab") })
 				})
@@ -256,4 +256,27 @@ func TestIndentedTreeRowExposesNativeExpansionState(t *testing.T) {
 	expanded.Delete("folder")
 	tt.Frame()
 	check(false)
+}
+
+func TestSidebarSectionHeaderKeyboardRevealsActions(t *testing.T) {
+	adds, toggles := 0, 0
+	tt := chineseTester(func() {
+		SidebarSectionHeader("section", "Workspace", NavInset, shellTestIcon, func() { toggles++ }, func(show func() bool) {
+			HoverAction(IconButton("add", "Add", shellTestIcon, 22, IconQuiet, func() { adds++ }), show, false)
+		})
+	}, 210, 120)
+	t.Cleanup(tt.Close)
+	tt.MoveTo(ui.Point{X: 205, Y: 100})
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("Workspace") {
+		t.Fatal("workspace heading not keyboard focusable")
+	}
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("Add") {
+		t.Fatal("hidden action not revealed by keyboard focus")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if adds != 1 || toggles != 0 {
+		t.Fatalf("keyboard action returned %d/%d", adds, toggles)
+	}
 }

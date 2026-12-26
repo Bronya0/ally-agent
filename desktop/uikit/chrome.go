@@ -17,19 +17,19 @@ import (
 // 字号只有这一份：desktop/theme.go 的 fs* 都指向这里。
 const (
 	FontDisplay     float32 = 28
-	FontStat        float32 = 22
-	FontPageTitle   float32 = 20
-	FontHeadline    float32 = 19
+	FontStat                = FontPageTitle
+	FontPageTitle   float32 = 22
+	FontHeadline            = FontHeading
 	FontHeading     float32 = 18
-	FontDialogTitle float32 = 17
+	FontDialogTitle         = FontHeading
 	FontGlyph       float32 = 16
 	FontSubtitle    float32 = 15
 	FontBody        float32 = 14
-	FontSection     float32 = 13
+	FontSection             = FontBody
 	FontSmall       float32 = 13
 	FontTiny        float32 = 12
 	FontCaption     float32 = 11
-	FontMicro       float32 = 10
+	FontMicro               = FontTiny
 
 	GapTight   float32 = 4
 	GapInline  float32 = 6
@@ -38,23 +38,25 @@ const (
 	PadRow     float32 = 8
 	PadCard    float32 = 10
 	PadForm    float32 = 20
+	PadList    float32 = 16
+	GapList    float32 = 10
 
 	FormControlWidth float32 = 320
 	FormLabelBasis   float32 = 260
 
-	RadiusCard           float32 = 8
-	RadiusSmall          float32 = 5
-	CompactControlRadius float32 = 7
+	RadiusLarge          float32 = 16
+	RadiusCard           float32 = 12
+	RadiusSmall          float32 = 6
+	CompactControlRadius         = RadiusSmall
 )
 
 var (
-	warningInk   = style.LightDark(style.Hex("#9b6218"), style.Hex("#d9a441"))
 	faintInk     = style.LightDark(style.Hex("#8b929e"), style.Hex("#6f6f74"))
-	secondaryInk = style.LightDark(style.Hex("#535b68"), style.Hex("#909093"))
+	secondaryInk = style.LightDark(builtinLightColors.Secondary, builtinDarkColors.Secondary)
 )
 
 // WarningInk returns the kit's warning color resolved for a concrete theme.
-func WarningInk(t *ui.Theme) style.Color { return t.Resolve(warningInk) }
+func WarningInk(t *ui.Theme) style.Color { return ToneColorForTheme(t, Warning) }
 
 // FaintInk returns the quieter ink for a concrete theme.
 func FaintInk(t *ui.Theme) style.Color { return t.Resolve(faintInk) }
@@ -96,7 +98,7 @@ func SecondaryInkOf(t *ui.Theme, secondary ...style.Color) style.Color {
 	return t.Resolve(SecondaryInk(secondary))
 }
 
-// SectionTitle 是小节标题：比正文小一号但加粗。
+// SectionTitle 是小节标题：正文同级字号，加粗区分。
 func SectionTitle(s string) ui.Element {
 	return TitleText(s, TitleSection)
 }
@@ -155,7 +157,14 @@ func FormRow(key any, title, note string, controlWidth float32, build func() ui.
 			caption = ui.Text(title).Style(style.FontSize(FontBody), style.FontWeight(500), style.AlignSelf(style.Start))
 			FieldNote(note, ink...)
 		})
-		ui.Column().Key("control").Style(style.Width(controlWidth), style.MaxWidth(style.Percent(100)), style.MinWidth(0), style.NoShrink(true), style.Align(style.End)).Children(func() {
+		width := LayoutWidth()
+		ui.Column().Key("control").Style(style.Width(controlWidth), style.MaxWidth(style.Percent(100)), style.MinWidth(0), style.NoShrink(true),
+			style.Dynamic(func() style.Attr {
+				if width() < FormLabelBasis+2*GapSection+controlWidth {
+					return style.Align(style.Start)
+				}
+				return style.Align(style.End)
+			})).Children(func() {
 			control = build()
 		})
 	})
@@ -197,22 +206,41 @@ func SelectableRow(key any, selected bool, height, padding, radius float32, buil
 
 // ---- 页头与小节 ----------------------------------------------------------
 
-// PageHeader 是页面顶部：标题、可选的副标题，右边一组操作，下方一条分隔线。
+// PageHeader places actions beside the title, wrapping on narrow panels.
 func PageHeader(title, subtitle string, actions func()) {
-	ui.Row().Style(style.Gap(GapSection), style.Align(style.Center)).Children(func() {
-		ui.Column().Style(style.Gap(2)).Children(func() {
-			ui.Text(title).Style(style.FontSize(FontPageTitle), style.FontWeight(style.Bold))
-			if subtitle != "" {
-				Muted(subtitle, FontSmall)
+	pageHeading(PanelPageOptions{Title: title, Subtitle: subtitle, HeaderActions: actions})
+}
+
+func pageHeading(o PanelPageOptions) {
+	ui.Column().Style(style.Gap(GapField), style.NoShrink(true)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(GapField)).Children(func() {
+			// Keep short titles intact. Move actions to the next line before
+			// squeezing a heading and its count down to one glyph per line.
+			ui.Row().Style(style.MaxWidth(style.Percent(100)), style.NoShrink(true), style.Gap(GapField), style.Align(style.Center)).Children(func() {
+				if o.Icon != nil {
+					IconTile(o.Icon, 38)
+				}
+				ui.Text(o.Title).Style(style.FontSize(FontPageTitle), style.FontWeight(600))
+				if o.Accessory != nil {
+					o.Accessory()
+				}
+			})
+			if o.HeaderActions != nil {
+				ui.Row().Style(style.MaxWidth(style.Percent(100)), style.Wrap(true), style.Align(style.Center), style.Gap(GapField)).Children(o.HeaderActions)
 			}
 		})
-		ui.Spacer()
-
-		if actions != nil {
-			ui.Row().Style(style.Gap(GapField), style.Align(style.Center)).Children(actions)
+		if o.Subtitle != "" {
+			Muted(o.Subtitle, FontSmall).Style(style.LineHeight(1.5))
 		}
 	})
-	Divider()
+}
+
+// IconTile uses the host glyph and theme accent for a section or empty state.
+func IconTile(icon *ui.SVG, side float32) ui.Element {
+	return ui.Box().Style(style.NoShrink(true), style.Width(side), style.Height(side), style.Radius(side*0.29),
+		style.Align(style.Center), style.Justify(style.Center), style.Background(style.Palette.Accent.Alpha(0.11))).Children(func() {
+		ui.Icon(icon).Style(style.Width(side*0.56), style.Height(side*0.56), style.TextColor(style.Palette.Accent))
+	})
 }
 
 // SectionHeader 是小节标题，右边一组操作。
@@ -227,14 +255,27 @@ func SectionHeader(title string, actions func()) {
 	})
 }
 
-// EmptyState 是一整块空白区域里的居中提示。
+// EmptyState keeps compact empty content suitable for dialogs and side panes.
 func EmptyState(title, detail string, ink ...style.Color) {
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(GapInline)).Children(func() {
+	EmptyPanel(nil, title, detail, nil, ink...)
+}
 
-		ui.Text(title).Style(style.FontSize(FontSubtitle), style.TextColor(SecondaryInk(ink)))
+// EmptyPanel can fill a fixed page or sit inside a scrolling collection.
+func EmptyPanel(icon *ui.SVG, title, detail string, actions func(), ink ...style.Color) ui.Element {
+	panel := ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(GapField))
+	if icon != nil {
+		panel.Style(style.Padding(32, GapSection), style.MinHeight(244))
+	}
+	return panel.Children(func() {
+		if icon != nil {
+			IconTile(icon, 52).Style(style.Margin(0, 0, GapField))
+		}
+		ui.Text(title).Style(style.FontSize(FontSubtitle), style.FontWeight(600), style.TextAlign(style.Center), style.MaxWidth(style.Percent(100)))
 		if detail != "" {
-
-			ui.Text(detail).Style(style.FontSize(FontSmall), style.TextColor(faintInk))
+			Muted(detail, FontSmall, ink...).Style(style.TextAlign(style.Center), style.MaxWidth(440), style.LineHeight(1.55))
+		}
+		if actions != nil {
+			ui.Row().Style(style.Gap(GapField), style.Margin(GapField, 0, 0), style.MaxWidth(style.Percent(100)), style.Wrap(true), style.Justify(style.Center)).Children(actions)
 		}
 	})
 }
@@ -273,7 +314,7 @@ func Notice(tone NoticeTone, message string, ink ...style.Color) {
 	case NoticeOK:
 		fg, fill = style.Palette.Success, style.Palette.Success.Alpha(0.10)
 	case NoticeWarn:
-		fg, fill = warningInk, warningInk.Alpha(0.10)
+		fg, fill = warningTone, warningTone.Alpha(0.10)
 	case NoticeDanger:
 		fg, fill = style.Palette.Danger, style.Palette.Danger.Alpha(0.10)
 	}
@@ -292,9 +333,10 @@ func Notice(tone NoticeTone, message string, ink ...style.Color) {
 // display string; callers retain the original diagnostics and model context.
 func ErrorText(message string) ui.Element {
 	c := ui.Current()
-	text := ui.Text(strings.Join(strings.Fields(message), " ")).Style(style.FontSize(FontSmall), style.TextColor(style.Palette.
+	shown := strings.Join(strings.Fields(message), " ")
+	text := ui.Text(shown).Style(style.FontSize(FontSmall), style.TextColor(style.Palette.
 		Danger), style.Width(style.Fill), style.MinWidth(0), style.SingleLine(true)).Selectable()
-	Tooltip(text, message)
+	OverflowTooltip(text, shown, message)
 	ContextMenu(text, func(menu *ui.Menu) {
 		menu.Item(kitText("复制错误全文")).OnClick(func() {
 			c.WriteClipboard(message)

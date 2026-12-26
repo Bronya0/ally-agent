@@ -23,8 +23,8 @@ func FormDialogPanel(panel ui.Element, o FormDialogOptions, body, actions func()
 		return min(max(o.PreferredHeight, h*0.65), max(240, h*0.88))
 	}))
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Selectable().Children(func() {
-		ui.Row().Style(s.NoShrink(true), s.Gap(GapField), s.Align(s.Center), s.Padding(8, 8, 10)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+		ui.Row().Style(s.NoShrink(true), s.Gap(GapField), s.Align(s.Center), s.Padding(6, 8, PadList)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(GapTight)).Children(func() {
 				ui.Text(o.Title).Style(s.FontSize(FontDialogTitle), s.FontWeight(s.Bold))
 				if o.Subtitle != "" {
 					FieldNote(o.Subtitle)
@@ -32,7 +32,7 @@ func FormDialogPanel(panel ui.Element, o FormDialogOptions, body, actions func()
 			})
 			if o.OnClose != nil {
 				if o.CloseIcon != nil {
-					IconButton("dialog-close", o.CloseLabel, o.CloseIcon, 24, IconNormal, o.OnClose)
+					IconButton("dialog-close", o.CloseLabel, o.CloseIcon, 28, IconQuiet, o.OnClose)
 				} else {
 					Action(o.CloseLabel, ActionOptions{Style: Quaternary, Small: true}).Key("dialog-close").OnClick(o.OnClose)
 				}
@@ -41,7 +41,7 @@ func FormDialogPanel(panel ui.Element, o FormDialogOptions, body, actions func()
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(GapSection), s.Padding(0, 8, 10)).Children(body)
 		})
-		ui.Row().Style(s.NoShrink(true), s.Gap(GapField), s.Justify(s.End), s.Padding(10, 8, 8)).Children(actions)
+		ui.Row().Style(s.NoShrink(true), s.Gap(GapField), s.Justify(s.End), s.Padding(GapSection, 8, 6), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border), s.Wrap(true)).Children(actions)
 	})
 }
 
@@ -66,7 +66,7 @@ func DialogTitle(title, subtitle string) {
 }
 
 func DialogActions(build func()) {
-	ui.Row().Style(s.Gap(GapField), s.Justify(s.End)).Children(build)
+	ui.Row().Style(s.Width(s.Fill), s.Gap(GapField), s.Justify(s.End), s.Wrap(true)).Children(build)
 }
 
 // FormField wraps a control in a keyed native field with a clickable caption.

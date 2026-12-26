@@ -27,6 +27,8 @@ func cloneConfig(cfg ConfigState) ConfigState {
 		cfg.Models[i].VisionCapable = cloneConfigPointer(cfg.Models[i].VisionCapable)
 	}
 	cfg.DisabledSkills = slices.Clone(cfg.DisabledSkills)
+	cfg.SkillScanDisabledRules = slices.Clone(cfg.SkillScanDisabledRules)
+	cfg.SkillScanExtraDirs = slices.Clone(cfg.SkillScanExtraDirs)
 	cfg.DisabledTools = slices.Clone(cfg.DisabledTools)
 	cfg.SubagentDisabledTools = slices.Clone(cfg.SubagentDisabledTools)
 	cfg.DisabledContext = slices.Clone(cfg.DisabledContext)
@@ -103,6 +105,9 @@ func normalizeStoredConfig(cfg ConfigState) ConfigState {
 	cfg.CompactTimeoutSeconds = clampCompactTimeoutSeconds(cfg.CompactTimeoutSeconds)
 	applyConfigFontSizes(&cfg, nil)
 	cfg.DisabledSkills = normalizeSkillNameList(cfg.DisabledSkills)
+	scan := skillScanConfigFrom(cfg)
+	cfg.SkillScanDisabledRules = scan.DisabledRules
+	cfg.SkillScanExtraDirs = scan.ExtraDirs
 	seen := make(map[string]bool, len(cfg.Models))
 	reserved := make(map[string]bool, len(cfg.Models))
 	for _, model := range cfg.Models {

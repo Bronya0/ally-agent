@@ -105,6 +105,7 @@
 - 普通文件树按工作区保留展开、已加载子目录和滚动状态，同目录的 Tab 共用普通树；临时搜索不覆盖普通树，切换或关闭 Tab 时清理，不能转到同目录的另一个 Tab。入口见 [explorer_state.go](../desktop/explorer_state.go)。
 - 文件树用 `ui.Outline` 只建可见行，`children` 只查已加载的路径，展开目录的读取由 `Open` 集合的变化触发：Outline 每帧问所有可见行（含未展开的目录），在 `children` 里读盘会预读整屏目录；入口见 [page_explorer.go](../desktop/page_explorer.go) 的 `loadOpenedFileDirs`。
 - 路径归一化和“路径到条目”的索引在目录列表到达时建一次，行渲染只查表；目录列表写入 `files` / `fileChildren` 时必须调用 `reindexFileTree`。
+- 文件类型图标仅在 Outline 挂载可见行时依据扩展名选择共享 SVG；不在文件索引逐项存图标、不解析文件内容、不单独创建位图缓存。
 - 关闭工作区最后一个 tab 时释放目录树并清理当前别名引用，防止关闭后又把旧树写回缓存；迟到加载结果继续使用既有 epoch 检查。
 - 文件列表、缓冲区、分屏、查找和预览以顶层 Tab 的稳定槽位为归属；同目录可打开同一个文件的独立副本，磁盘写入仍走已有版本校验。在原 Tab 更换会话不换槽位，另开 Tab 分配新槽位。异步文件读取绑定槽位和发起分屏，关闭后取消且拒绝迟到结果。回归见 [editor_tab_isolation_test.go](../desktop/editor_tab_isolation_test.go)。
 - 每个打开的顶层 Tab 最多保留一个文件预览 WebView，图片或音频切换复用实例，视频走原生播放器。离开 Tab 暂停该 Tab 的媒体播放，已有非 Office 页面可保留。入口见 [workspace_preview.go](../desktop/workspace_preview.go)。

@@ -5928,13 +5928,13 @@ func (msgs Messages) Ui6b76017847b1() string {
 	return Catalog.Format(msgs.locale, "ui_6b76017847b1", nil)
 }
 
-// Ui7f9803f76bc4 says "Background service (%[1]d/%[2]d)"
+// Ui7f9803f76bc4 says "Background services (%[1]d/%[2]d)"
 // in the language the app shows.
 func Ui7f9803f76bc4() string {
 	return Catalog.Say("ui_7f9803f76bc4", nil)
 }
 
-// Ui7f9803f76bc4 says "Background service (%[1]d/%[2]d)"
+// Ui7f9803f76bc4 says "Background services (%[1]d/%[2]d)"
 // in the language of msgs.
 func (msgs Messages) Ui7f9803f76bc4() string {
 	return Catalog.Format(msgs.locale, "ui_7f9803f76bc4", nil)
@@ -8844,13 +8844,13 @@ func (msgs Messages) Ui49b41ba21172() string {
 	return Catalog.Format(msgs.locale, "ui_49b41ba21172", nil)
 }
 
-// Ui63c73c4730f4 says "Application"
+// Ui63c73c4730f4 says "App"
 // in the language the app shows.
 func Ui63c73c4730f4() string {
 	return Catalog.Say("ui_63c73c4730f4", nil)
 }
 
-// Ui63c73c4730f4 says "Application"
+// Ui63c73c4730f4 says "App"
 // in the language of msgs.
 func (msgs Messages) Ui63c73c4730f4() string {
 	return Catalog.Format(msgs.locale, "ui_63c73c4730f4", nil)
@@ -9756,13 +9756,13 @@ func (msgs Messages) Ui8903bd65c280() string {
 	return Catalog.Format(msgs.locale, "ui_8903bd65c280", nil)
 }
 
-// Ui292aa24fa0cb says "Skill scan directory\n\nProject level (current workspace)\n<workspace>/.agents/skills/\n<workspace>/.claude/skills/\n<work…"
+// Ui292aa24fa0cb says "Skill scan directories\n\nProject (current workspace)\n<workspace>/.agents/skills/\n<workspace>/.claude/skills/\n<workspac…"
 // in the language the app shows.
 func Ui292aa24fa0cb() string {
 	return Catalog.Say("ui_292aa24fa0cb", nil)
 }
 
-// Ui292aa24fa0cb says "Skill scan directory\n\nProject level (current workspace)\n<workspace>/.agents/skills/\n<workspace>/.claude/skills/\n<work…"
+// Ui292aa24fa0cb says "Skill scan directories\n\nProject (current workspace)\n<workspace>/.agents/skills/\n<workspace>/.claude/skills/\n<workspac…"
 // in the language of msgs.
 func (msgs Messages) Ui292aa24fa0cb() string {
 	return Catalog.Format(msgs.locale, "ui_292aa24fa0cb", nil)
@@ -10188,13 +10188,13 @@ func (msgs Messages) UiA4e7e797575a() string {
 	return Catalog.Format(msgs.locale, "ui_a4e7e797575a", nil)
 }
 
-// Ui4b47dbae97ba says "Prompt words"
+// Ui4b47dbae97ba says "Prompt"
 // in the language the app shows.
 func Ui4b47dbae97ba() string {
 	return Catalog.Say("ui_4b47dbae97ba", nil)
 }
 
-// Ui4b47dbae97ba says "Prompt words"
+// Ui4b47dbae97ba says "Prompt"
 // in the language of msgs.
 func (msgs Messages) Ui4b47dbae97ba() string {
 	return Catalog.Format(msgs.locale, "ui_4b47dbae97ba", nil)
@@ -10500,13 +10500,13 @@ func (msgs Messages) Ui93a8734cce30() string {
 	return Catalog.Format(msgs.locale, "ui_93a8734cce30", nil)
 }
 
-// Ui7e2299398b19 says "Search model or supplier"
+// Ui7e2299398b19 says "Search models or providers"
 // in the language the app shows.
 func Ui7e2299398b19() string {
 	return Catalog.Say("ui_7e2299398b19", nil)
 }
 
-// Ui7e2299398b19 says "Search model or supplier"
+// Ui7e2299398b19 says "Search models or providers"
 // in the language of msgs.
 func (msgs Messages) Ui7e2299398b19() string {
 	return Catalog.Format(msgs.locale, "ui_7e2299398b19", nil)
@@ -12156,13 +12156,13 @@ func (msgs Messages) Ui0eeecd26f2ba() string {
 	return Catalog.Format(msgs.locale, "ui_0eeecd26f2ba", nil)
 }
 
-// UiD8a68611ae2a says "This machine is password-free"
+// UiD8a68611ae2a says "Local key / SSH agent"
 // in the language the app shows.
 func UiD8a68611ae2a() string {
 	return Catalog.Say("ui_d8a68611ae2a", nil)
 }
 
-// UiD8a68611ae2a says "This machine is password-free"
+// UiD8a68611ae2a says "Local key / SSH agent"
 // in the language of msgs.
 func (msgs Messages) UiD8a68611ae2a() string {
 	return Catalog.Format(msgs.locale, "ui_d8a68611ae2a", nil)
@@ -12624,13 +12624,13 @@ func (msgs Messages) Ui3bfbf21e2f00() string {
 	return Catalog.Format(msgs.locale, "ui_3bfbf21e2f00", nil)
 }
 
-// UiC98e118e0a43 says "Model"
+// UiC98e118e0a43 says "Models"
 // in the language the app shows.
 func UiC98e118e0a43() string {
 	return Catalog.Say("ui_c98e118e0a43", nil)
 }
 
-// UiC98e118e0a43 says "Model"
+// UiC98e118e0a43 says "Models"
 // in the language of msgs.
 func (msgs Messages) UiC98e118e0a43() string {
 	return Catalog.Format(msgs.locale, "ui_c98e118e0a43", nil)
@@ -17280,18 +17280,6 @@ func (msgs Messages) Ui0efc7d43cfba() string {
 	return Catalog.Format(msgs.locale, "ui_0efc7d43cfba", nil)
 }
 
-// Ui2808943c29f3 says "Input message, Enter send, Ctrl+Enter line feed, Esc interrupt, / select command, @ reference file"
-// in the language the app shows.
-func Ui2808943c29f3() string {
-	return Catalog.Say("ui_2808943c29f3", nil)
-}
-
-// Ui2808943c29f3 says "Input message, Enter send, Ctrl+Enter line feed, Esc interrupt, / select command, @ reference file"
-// in the language of msgs.
-func (msgs Messages) Ui2808943c29f3() string {
-	return Catalog.Format(msgs.locale, "ui_2808943c29f3", nil)
-}
-
 // Ui10ca179a0200 says "Input devices"
 // in the language the app shows.
 func Ui10ca179a0200() string {
@@ -21082,4 +21070,820 @@ func UiRailLessSessions() string {
 // in the language of msgs.
 func (msgs Messages) UiRailLessSessions() string {
 	return Catalog.Format(msgs.locale, "ui_rail_less_sessions", nil)
+}
+
+// UiSshOverview says "Select servers below the chat to grant this workspace access. Ally manages your keys and supports Linux, macOS and Wi…"
+// in the language the app shows.
+func UiSshOverview() string {
+	return Catalog.Say("ui_ssh_overview", nil)
+}
+
+// UiSshOverview says "Select servers below the chat to grant this workspace access. Ally manages your keys and supports Linux, macOS and Wi…"
+// in the language of msgs.
+func (msgs Messages) UiSshOverview() string {
+	return Catalog.Format(msgs.locale, "ui_ssh_overview", nil)
+}
+
+// UiMcpOverview says "Supports stdio, SSE and Streamable HTTP. Changes save automatically. New chats use the updated tool catalog."
+// in the language the app shows.
+func UiMcpOverview() string {
+	return Catalog.Say("ui_mcp_overview", nil)
+}
+
+// UiMcpOverview says "Supports stdio, SSE and Streamable HTTP. Changes save automatically. New chats use the updated tool catalog."
+// in the language of msgs.
+func (msgs Messages) UiMcpOverview() string {
+	return Catalog.Format(msgs.locale, "ui_mcp_overview", nil)
+}
+
+// UiFirstPlugin says "Install your first plugin"
+// in the language the app shows.
+func UiFirstPlugin() string {
+	return Catalog.Say("ui_first_plugin", nil)
+}
+
+// UiFirstPlugin says "Install your first plugin"
+// in the language of msgs.
+func (msgs Messages) UiFirstPlugin() string {
+	return Catalog.Format(msgs.locale, "ui_first_plugin", nil)
+}
+
+// UiInstallPluginHelp says "Install a plugin from a ZIP file or local folder to add your own page to Ally."
+// in the language the app shows.
+func UiInstallPluginHelp() string {
+	return Catalog.Say("ui_install_plugin_help", nil)
+}
+
+// UiInstallPluginHelp says "Install a plugin from a ZIP file or local folder to add your own page to Ally."
+// in the language of msgs.
+func (msgs Messages) UiInstallPluginHelp() string {
+	return Catalog.Format(msgs.locale, "ui_install_plugin_help", nil)
+}
+
+// UiServicesEmptyHelp says "Ask Ally to start a development server in the background. Its status and logs will appear here."
+// in the language the app shows.
+func UiServicesEmptyHelp() string {
+	return Catalog.Say("ui_services_empty_help", nil)
+}
+
+// UiServicesEmptyHelp says "Ask Ally to start a development server in the background. Its status and logs will appear here."
+// in the language of msgs.
+func (msgs Messages) UiServicesEmptyHelp() string {
+	return Catalog.Format(msgs.locale, "ui_services_empty_help", nil)
+}
+
+// UiTasksEmptyHelp says "Tell Ally what to run and when in a chat. Track progress and results here."
+// in the language the app shows.
+func UiTasksEmptyHelp() string {
+	return Catalog.Say("ui_tasks_empty_help", nil)
+}
+
+// UiTasksEmptyHelp says "Tell Ally what to run and when in a chat. Track progress and results here."
+// in the language of msgs.
+func (msgs Messages) UiTasksEmptyHelp() string {
+	return Catalog.Format(msgs.locale, "ui_tasks_empty_help", nil)
+}
+
+// UiReviewCode says "Code"
+// in the language the app shows.
+func UiReviewCode() string {
+	return Catalog.Say("ui_review_code", nil)
+}
+
+// UiReviewCode says "Code"
+// in the language of msgs.
+func (msgs Messages) UiReviewCode() string {
+	return Catalog.Format(msgs.locale, "ui_review_code", nil)
+}
+
+// UiReviewLoading says "Loading…"
+// in the language the app shows.
+func UiReviewLoading() string {
+	return Catalog.Say("ui_review_loading", nil)
+}
+
+// UiReviewLoading says "Loading…"
+// in the language of msgs.
+func (msgs Messages) UiReviewLoading() string {
+	return Catalog.Format(msgs.locale, "ui_review_loading", nil)
+}
+
+// UiReviewMoveSaving says "File is moving. Save again when it finishes."
+// in the language the app shows.
+func UiReviewMoveSaving() string {
+	return Catalog.Say("ui_review_move_saving", nil)
+}
+
+// UiReviewMoveSaving says "File is moving. Save again when it finishes."
+// in the language of msgs.
+func (msgs Messages) UiReviewMoveSaving() string {
+	return Catalog.Format(msgs.locale, "ui_review_move_saving", nil)
+}
+
+// UiReviewSaveMoving says "File is being saved. Move it when saving finishes."
+// in the language the app shows.
+func UiReviewSaveMoving() string {
+	return Catalog.Say("ui_review_save_moving", nil)
+}
+
+// UiReviewSaveMoving says "File is being saved. Move it when saving finishes."
+// in the language of msgs.
+func (msgs Messages) UiReviewSaveMoving() string {
+	return Catalog.Format(msgs.locale, "ui_review_save_moving", nil)
+}
+
+// UiReviewMoveFailed says "Move failed: "
+// in the language the app shows.
+func UiReviewMoveFailed() string {
+	return Catalog.Say("ui_review_move_failed", nil)
+}
+
+// UiReviewMoveFailed says "Move failed: "
+// in the language of msgs.
+func (msgs Messages) UiReviewMoveFailed() string {
+	return Catalog.Format(msgs.locale, "ui_review_move_failed", nil)
+}
+
+// UiReviewMovedTo says "Moved to "
+// in the language the app shows.
+func UiReviewMovedTo() string {
+	return Catalog.Say("ui_review_moved_to", nil)
+}
+
+// UiReviewMovedTo says "Moved to "
+// in the language of msgs.
+func (msgs Messages) UiReviewMovedTo() string {
+	return Catalog.Format(msgs.locale, "ui_review_moved_to", nil)
+}
+
+// UiReviewPreviewSize says "Preview size"
+// in the language the app shows.
+func UiReviewPreviewSize() string {
+	return Catalog.Say("ui_review_preview_size", nil)
+}
+
+// UiReviewPreviewSize says "Preview size"
+// in the language of msgs.
+func (msgs Messages) UiReviewPreviewSize() string {
+	return Catalog.Format(msgs.locale, "ui_review_preview_size", nil)
+}
+
+// UiReviewCustomReply says "Custom reply"
+// in the language the app shows.
+func UiReviewCustomReply() string {
+	return Catalog.Say("ui_review_custom_reply", nil)
+}
+
+// UiReviewCustomReply says "Custom reply"
+// in the language of msgs.
+func (msgs Messages) UiReviewCustomReply() string {
+	return Catalog.Format(msgs.locale, "ui_review_custom_reply", nil)
+}
+
+// UiReviewRemoveImage says "Remove image"
+// in the language the app shows.
+func UiReviewRemoveImage() string {
+	return Catalog.Say("ui_review_remove_image", nil)
+}
+
+// UiReviewRemoveImage says "Remove image"
+// in the language of msgs.
+func (msgs Messages) UiReviewRemoveImage() string {
+	return Catalog.Format(msgs.locale, "ui_review_remove_image", nil)
+}
+
+// UiReviewTrimmedCalls says "Cleared %d tool calls"
+// in the language the app shows.
+func UiReviewTrimmedCalls() string {
+	return Catalog.Say("ui_review_trimmed_calls", nil)
+}
+
+// UiReviewTrimmedCalls says "Cleared %d tool calls"
+// in the language of msgs.
+func (msgs Messages) UiReviewTrimmedCalls() string {
+	return Catalog.Format(msgs.locale, "ui_review_trimmed_calls", nil)
+}
+
+// UiReviewFileTab says "File tab "
+// in the language the app shows.
+func UiReviewFileTab() string {
+	return Catalog.Say("ui_review_file_tab", nil)
+}
+
+// UiReviewFileTab says "File tab "
+// in the language of msgs.
+func (msgs Messages) UiReviewFileTab() string {
+	return Catalog.Format(msgs.locale, "ui_review_file_tab", nil)
+}
+
+// UiReviewEditorOnly says "Editor only"
+// in the language the app shows.
+func UiReviewEditorOnly() string {
+	return Catalog.Say("ui_review_editor_only", nil)
+}
+
+// UiReviewEditorOnly says "Editor only"
+// in the language of msgs.
+func (msgs Messages) UiReviewEditorOnly() string {
+	return Catalog.Format(msgs.locale, "ui_review_editor_only", nil)
+}
+
+// UiReviewFileFolderCopy says "Copy, cut, and paste files or folders. Duplicate names are numbered automatically."
+// in the language the app shows.
+func UiReviewFileFolderCopy() string {
+	return Catalog.Say("ui_review_file_folder_copy", nil)
+}
+
+// UiReviewFileFolderCopy says "Copy, cut, and paste files or folders. Duplicate names are numbered automatically."
+// in the language of msgs.
+func (msgs Messages) UiReviewFileFolderCopy() string {
+	return Catalog.Format(msgs.locale, "ui_review_file_folder_copy", nil)
+}
+
+// UiReviewCutShortcuts says "Ctrl+C copy, Ctrl+X cut, Ctrl+V paste, Esc cancel cut"
+// in the language the app shows.
+func UiReviewCutShortcuts() string {
+	return Catalog.Say("ui_review_cut_shortcuts", nil)
+}
+
+// UiReviewCutShortcuts says "Ctrl+C copy, Ctrl+X cut, Ctrl+V paste, Esc cancel cut"
+// in the language of msgs.
+func (msgs Messages) UiReviewCutShortcuts() string {
+	return Catalog.Format(msgs.locale, "ui_review_cut_shortcuts", nil)
+}
+
+// UiReviewCopyFolder says "Copy folder"
+// in the language the app shows.
+func UiReviewCopyFolder() string {
+	return Catalog.Say("ui_review_copy_folder", nil)
+}
+
+// UiReviewCopyFolder says "Copy folder"
+// in the language of msgs.
+func (msgs Messages) UiReviewCopyFolder() string {
+	return Catalog.Format(msgs.locale, "ui_review_copy_folder", nil)
+}
+
+// UiReviewSaveBeforeRename says "Save changes to this file before renaming it."
+// in the language the app shows.
+func UiReviewSaveBeforeRename() string {
+	return Catalog.Say("ui_review_save_before_rename", nil)
+}
+
+// UiReviewSaveBeforeRename says "Save changes to this file before renaming it."
+// in the language of msgs.
+func (msgs Messages) UiReviewSaveBeforeRename() string {
+	return Catalog.Format(msgs.locale, "ui_review_save_before_rename", nil)
+}
+
+// UiReviewCutWorkspace says "Cut is only supported within the same workspace"
+// in the language the app shows.
+func UiReviewCutWorkspace() string {
+	return Catalog.Say("ui_review_cut_workspace", nil)
+}
+
+// UiReviewCutWorkspace says "Cut is only supported within the same workspace"
+// in the language of msgs.
+func (msgs Messages) UiReviewCutWorkspace() string {
+	return Catalog.Format(msgs.locale, "ui_review_cut_workspace", nil)
+}
+
+// UiReviewSelectDiff says "Select a file to view changes."
+// in the language the app shows.
+func UiReviewSelectDiff() string {
+	return Catalog.Say("ui_review_select_diff", nil)
+}
+
+// UiReviewSelectDiff says "Select a file to view changes."
+// in the language of msgs.
+func (msgs Messages) UiReviewSelectDiff() string {
+	return Catalog.Format(msgs.locale, "ui_review_select_diff", nil)
+}
+
+// UiReviewStartCommand says "Enter the startup command"
+// in the language the app shows.
+func UiReviewStartCommand() string {
+	return Catalog.Say("ui_review_start_command", nil)
+}
+
+// UiReviewStartCommand says "Enter the startup command"
+// in the language of msgs.
+func (msgs Messages) UiReviewStartCommand() string {
+	return Catalog.Format(msgs.locale, "ui_review_start_command", nil)
+}
+
+// UiReviewMcpUrl says "Enter a valid MCP URL (http:// or https://)"
+// in the language the app shows.
+func UiReviewMcpUrl() string {
+	return Catalog.Say("ui_review_mcp_url", nil)
+}
+
+// UiReviewMcpUrl says "Enter a valid MCP URL (http:// or https://)"
+// in the language of msgs.
+func (msgs Messages) UiReviewMcpUrl() string {
+	return Catalog.Format(msgs.locale, "ui_review_mcp_url", nil)
+}
+
+// UiReviewNav says "Navigation"
+// in the language the app shows.
+func UiReviewNav() string {
+	return Catalog.Say("ui_review_nav", nil)
+}
+
+// UiReviewNav says "Navigation"
+// in the language of msgs.
+func (msgs Messages) UiReviewNav() string {
+	return Catalog.Format(msgs.locale, "ui_review_nav", nil)
+}
+
+// UiReviewNavNote says "The sidebar stays on the left. Top menu hides it; open the menu using the button next to the logo."
+// in the language the app shows.
+func UiReviewNavNote() string {
+	return Catalog.Say("ui_review_nav_note", nil)
+}
+
+// UiReviewNavNote says "The sidebar stays on the left. Top menu hides it; open the menu using the button next to the logo."
+// in the language of msgs.
+func (msgs Messages) UiReviewNavNote() string {
+	return Catalog.Format(msgs.locale, "ui_review_nav_note", nil)
+}
+
+// UiReviewSidebar says "Sidebar"
+// in the language the app shows.
+func UiReviewSidebar() string {
+	return Catalog.Say("ui_review_sidebar", nil)
+}
+
+// UiReviewSidebar says "Sidebar"
+// in the language of msgs.
+func (msgs Messages) UiReviewSidebar() string {
+	return Catalog.Format(msgs.locale, "ui_review_sidebar", nil)
+}
+
+// UiReviewSshAgentNote says "Use the local default private key or SSH agent; ~/.ssh/config is not read."
+// in the language the app shows.
+func UiReviewSshAgentNote() string {
+	return Catalog.Say("ui_review_ssh_agent_note", nil)
+}
+
+// UiReviewSshAgentNote says "Use the local default private key or SSH agent; ~/.ssh/config is not read."
+// in the language of msgs.
+func (msgs Messages) UiReviewSshAgentNote() string {
+	return Catalog.Format(msgs.locale, "ui_review_ssh_agent_note", nil)
+}
+
+// UiReviewWorkspaceOrSession says "Workspace or conversation"
+// in the language the app shows.
+func UiReviewWorkspaceOrSession() string {
+	return Catalog.Say("ui_review_workspace_or_session", nil)
+}
+
+// UiReviewWorkspaceOrSession says "Workspace or conversation"
+// in the language of msgs.
+func (msgs Messages) UiReviewWorkspaceOrSession() string {
+	return Catalog.Format(msgs.locale, "ui_review_workspace_or_session", nil)
+}
+
+// UiReviewWorkspaceSessions says "Workspace conversations"
+// in the language the app shows.
+func UiReviewWorkspaceSessions() string {
+	return Catalog.Say("ui_review_workspace_sessions", nil)
+}
+
+// UiReviewWorkspaceSessions says "Workspace conversations"
+// in the language of msgs.
+func (msgs Messages) UiReviewWorkspaceSessions() string {
+	return Catalog.Format(msgs.locale, "ui_review_workspace_sessions", nil)
+}
+
+// UiReviewNavMenu says "Navigation menu"
+// in the language the app shows.
+func UiReviewNavMenu() string {
+	return Catalog.Say("ui_review_nav_menu", nil)
+}
+
+// UiReviewNavMenu says "Navigation menu"
+// in the language of msgs.
+func (msgs Messages) UiReviewNavMenu() string {
+	return Catalog.Format(msgs.locale, "ui_review_nav_menu", nil)
+}
+
+// UiReviewError says "Error"
+// in the language the app shows.
+func UiReviewError() string {
+	return Catalog.Say("ui_review_error", nil)
+}
+
+// UiReviewError says "Error"
+// in the language of msgs.
+func (msgs Messages) UiReviewError() string {
+	return Catalog.Format(msgs.locale, "ui_review_error", nil)
+}
+
+// UiReviewCleared says "Cleared"
+// in the language the app shows.
+func UiReviewCleared() string {
+	return Catalog.Say("ui_review_cleared", nil)
+}
+
+// UiReviewCleared says "Cleared"
+// in the language of msgs.
+func (msgs Messages) UiReviewCleared() string {
+	return Catalog.Format(msgs.locale, "ui_review_cleared", nil)
+}
+
+// UiReviewImageCount says "%d images"
+// in the language the app shows.
+func UiReviewImageCount() string {
+	return Catalog.Say("ui_review_image_count", nil)
+}
+
+// UiReviewImageCount says "%d images"
+// in the language of msgs.
+func (msgs Messages) UiReviewImageCount() string {
+	return Catalog.Format(msgs.locale, "ui_review_image_count", nil)
+}
+
+// UiReviewToolPurpose says "Tool purpose: "
+// in the language the app shows.
+func UiReviewToolPurpose() string {
+	return Catalog.Say("ui_review_tool_purpose", nil)
+}
+
+// UiReviewToolPurpose says "Tool purpose: "
+// in the language of msgs.
+func (msgs Messages) UiReviewToolPurpose() string {
+	return Catalog.Format(msgs.locale, "ui_review_tool_purpose", nil)
+}
+
+// UiReviewRemoteExit says "Remote exit unconfirmed"
+// in the language the app shows.
+func UiReviewRemoteExit() string {
+	return Catalog.Say("ui_review_remote_exit", nil)
+}
+
+// UiReviewRemoteExit says "Remote exit unconfirmed"
+// in the language of msgs.
+func (msgs Messages) UiReviewRemoteExit() string {
+	return Catalog.Format(msgs.locale, "ui_review_remote_exit", nil)
+}
+
+// UiReviewVideoBack says "Back 10 seconds"
+// in the language the app shows.
+func UiReviewVideoBack() string {
+	return Catalog.Say("ui_review_video_back", nil)
+}
+
+// UiReviewVideoBack says "Back 10 seconds"
+// in the language of msgs.
+func (msgs Messages) UiReviewVideoBack() string {
+	return Catalog.Format(msgs.locale, "ui_review_video_back", nil)
+}
+
+// UiReviewVideoForward says "Forward 10 seconds"
+// in the language the app shows.
+func UiReviewVideoForward() string {
+	return Catalog.Say("ui_review_video_forward", nil)
+}
+
+// UiReviewVideoForward says "Forward 10 seconds"
+// in the language of msgs.
+func (msgs Messages) UiReviewVideoForward() string {
+	return Catalog.Format(msgs.locale, "ui_review_video_forward", nil)
+}
+
+// UiReviewVideoMute says "Mute"
+// in the language the app shows.
+func UiReviewVideoMute() string {
+	return Catalog.Say("ui_review_video_mute", nil)
+}
+
+// UiReviewVideoMute says "Mute"
+// in the language of msgs.
+func (msgs Messages) UiReviewVideoMute() string {
+	return Catalog.Format(msgs.locale, "ui_review_video_mute", nil)
+}
+
+// UiReviewVideoUnmute says "Unmute"
+// in the language the app shows.
+func UiReviewVideoUnmute() string {
+	return Catalog.Say("ui_review_video_unmute", nil)
+}
+
+// UiReviewVideoUnmute says "Unmute"
+// in the language of msgs.
+func (msgs Messages) UiReviewVideoUnmute() string {
+	return Catalog.Format(msgs.locale, "ui_review_video_unmute", nil)
+}
+
+// UiReviewCapabilities says "Capabilities"
+// in the language the app shows.
+func UiReviewCapabilities() string {
+	return Catalog.Say("ui_review_capabilities", nil)
+}
+
+// UiReviewCapabilities says "Capabilities"
+// in the language of msgs.
+func (msgs Messages) UiReviewCapabilities() string {
+	return Catalog.Format(msgs.locale, "ui_review_capabilities", nil)
+}
+
+// UiReviewSearchEmpty says "Clear the search to show all results."
+// in the language the app shows.
+func UiReviewSearchEmpty() string {
+	return Catalog.Say("ui_review_search_empty", nil)
+}
+
+// UiReviewSearchEmpty says "Clear the search to show all results."
+// in the language of msgs.
+func (msgs Messages) UiReviewSearchEmpty() string {
+	return Catalog.Format(msgs.locale, "ui_review_search_empty", nil)
+}
+
+// UiReviewVoiceEmpty says "Click Add to create your first voice model."
+// in the language the app shows.
+func UiReviewVoiceEmpty() string {
+	return Catalog.Say("ui_review_voice_empty", nil)
+}
+
+// UiReviewVoiceEmpty says "Click Add to create your first voice model."
+// in the language of msgs.
+func (msgs Messages) UiReviewVoiceEmpty() string {
+	return Catalog.Format(msgs.locale, "ui_review_voice_empty", nil)
+}
+
+// UiReviewRailSplit says "Navigation sidebar width"
+// in the language the app shows.
+func UiReviewRailSplit() string {
+	return Catalog.Say("ui_review_rail_split", nil)
+}
+
+// UiReviewRailSplit says "Navigation sidebar width"
+// in the language of msgs.
+func (msgs Messages) UiReviewRailSplit() string {
+	return Catalog.Format(msgs.locale, "ui_review_rail_split", nil)
+}
+
+// UiReviewTreeSplit says "File explorer width"
+// in the language the app shows.
+func UiReviewTreeSplit() string {
+	return Catalog.Say("ui_review_tree_split", nil)
+}
+
+// UiReviewTreeSplit says "File explorer width"
+// in the language of msgs.
+func (msgs Messages) UiReviewTreeSplit() string {
+	return Catalog.Format(msgs.locale, "ui_review_tree_split", nil)
+}
+
+// UiReviewChatEditorSplit says "Chat and editor width"
+// in the language the app shows.
+func UiReviewChatEditorSplit() string {
+	return Catalog.Say("ui_review_chat_editor_split", nil)
+}
+
+// UiReviewChatEditorSplit says "Chat and editor width"
+// in the language of msgs.
+func (msgs Messages) UiReviewChatEditorSplit() string {
+	return Catalog.Format(msgs.locale, "ui_review_chat_editor_split", nil)
+}
+
+// UiReviewOutputLimit says "Output limit"
+// in the language the app shows.
+func UiReviewOutputLimit() string {
+	return Catalog.Say("ui_review_output_limit", nil)
+}
+
+// UiReviewOutputLimit says "Output limit"
+// in the language of msgs.
+func (msgs Messages) UiReviewOutputLimit() string {
+	return Catalog.Format(msgs.locale, "ui_review_output_limit", nil)
+}
+
+// UiC8e3263f6f90 says "ASR · Speech recognition"
+// in the language the app shows.
+func UiC8e3263f6f90() string {
+	return Catalog.Say("ui_c8e3263f6f90", nil)
+}
+
+// UiC8e3263f6f90 says "ASR · Speech recognition"
+// in the language of msgs.
+func (msgs Messages) UiC8e3263f6f90() string {
+	return Catalog.Format(msgs.locale, "ui_c8e3263f6f90", nil)
+}
+
+// Ui655e78367f66 says "TTS · Speech synthesis"
+// in the language the app shows.
+func Ui655e78367f66() string {
+	return Catalog.Say("ui_655e78367f66", nil)
+}
+
+// Ui655e78367f66 says "TTS · Speech synthesis"
+// in the language of msgs.
+func (msgs Messages) Ui655e78367f66() string {
+	return Catalog.Format(msgs.locale, "ui_655e78367f66", nil)
+}
+
+// Ui0e6bb027dff6 says "Local inference"
+// in the language the app shows.
+func Ui0e6bb027dff6() string {
+	return Catalog.Say("ui_0e6bb027dff6", nil)
+}
+
+// Ui0e6bb027dff6 says "Local inference"
+// in the language of msgs.
+func (msgs Messages) Ui0e6bb027dff6() string {
+	return Catalog.Format(msgs.locale, "ui_0e6bb027dff6", nil)
+}
+
+// UiA2272792db82 says "Cloud API"
+// in the language the app shows.
+func UiA2272792db82() string {
+	return Catalog.Say("ui_a2272792db82", nil)
+}
+
+// UiA2272792db82 says "Cloud API"
+// in the language of msgs.
+func (msgs Messages) UiA2272792db82() string {
+	return Catalog.Format(msgs.locale, "ui_a2272792db82", nil)
+}
+
+// Ui89b3a5c5ff7e says "Scan directories"
+// in the language the app shows.
+func Ui89b3a5c5ff7e() string {
+	return Catalog.Say("ui_89b3a5c5ff7e", nil)
+}
+
+// Ui89b3a5c5ff7e says "Scan directories"
+// in the language of msgs.
+func (msgs Messages) Ui89b3a5c5ff7e() string {
+	return Catalog.Format(msgs.locale, "ui_89b3a5c5ff7e", nil)
+}
+
+// UiFb3afb0a0da2 says "Skill scan directories"
+// in the language the app shows.
+func UiFb3afb0a0da2() string {
+	return Catalog.Say("ui_fb3afb0a0da2", nil)
+}
+
+// UiFb3afb0a0da2 says "Skill scan directories"
+// in the language of msgs.
+func (msgs Messages) UiFb3afb0a0da2() string {
+	return Catalog.Format(msgs.locale, "ui_fb3afb0a0da2", nil)
+}
+
+// Ui028de5bf0abf says "Global settings. Scan results apply to new conversations."
+// in the language the app shows.
+func Ui028de5bf0abf() string {
+	return Catalog.Say("ui_028de5bf0abf", nil)
+}
+
+// Ui028de5bf0abf says "Global settings. Scan results apply to new conversations."
+// in the language of msgs.
+func (msgs Messages) Ui028de5bf0abf() string {
+	return Catalog.Format(msgs.locale, "ui_028de5bf0abf", nil)
+}
+
+// UiF477d60bdc9e says "Default scan rules"
+// in the language the app shows.
+func UiF477d60bdc9e() string {
+	return Catalog.Say("ui_f477d60bdc9e", nil)
+}
+
+// UiF477d60bdc9e says "Default scan rules"
+// in the language of msgs.
+func (msgs Messages) UiF477d60bdc9e() string {
+	return Catalog.Format(msgs.locale, "ui_f477d60bdc9e", nil)
+}
+
+// Ui01e467e51535 says "Each rule applies to the current workspace and your home directory. Disabling a rule does not delete files."
+// in the language the app shows.
+func Ui01e467e51535() string {
+	return Catalog.Say("ui_01e467e51535", nil)
+}
+
+// Ui01e467e51535 says "Each rule applies to the current workspace and your home directory. Disabling a rule does not delete files."
+// in the language of msgs.
+func (msgs Messages) Ui01e467e51535() string {
+	return Catalog.Format(msgs.locale, "ui_01e467e51535", nil)
+}
+
+// UiCb757270a499 says "Additional scan directories"
+// in the language the app shows.
+func UiCb757270a499() string {
+	return Catalog.Say("ui_cb757270a499", nil)
+}
+
+// UiCb757270a499 says "Additional scan directories"
+// in the language of msgs.
+func (msgs Messages) UiCb757270a499() string {
+	return Catalog.Format(msgs.locale, "ui_cb757270a499", nil)
+}
+
+// Ui03593a6ad053 says "Add directory"
+// in the language the app shows.
+func Ui03593a6ad053() string {
+	return Catalog.Say("ui_03593a6ad053", nil)
+}
+
+// Ui03593a6ad053 says "Add directory"
+// in the language of msgs.
+func (msgs Messages) Ui03593a6ad053() string {
+	return Catalog.Format(msgs.locale, "ui_03593a6ad053", nil)
+}
+
+// Ui9a0380835fee says "Scan <skill name>/SKILL.md in each directory. Removing a directory only stops scanning it; files are preserved."
+// in the language the app shows.
+func Ui9a0380835fee() string {
+	return Catalog.Say("ui_9a0380835fee", nil)
+}
+
+// Ui9a0380835fee says "Scan <skill name>/SKILL.md in each directory. Removing a directory only stops scanning it; files are preserved."
+// in the language of msgs.
+func (msgs Messages) Ui9a0380835fee() string {
+	return Catalog.Format(msgs.locale, "ui_9a0380835fee", nil)
+}
+
+// Ui0be18d02c71c says "No additional scan directories"
+// in the language the app shows.
+func Ui0be18d02c71c() string {
+	return Catalog.Say("ui_0be18d02c71c", nil)
+}
+
+// Ui0be18d02c71c says "No additional scan directories"
+// in the language of msgs.
+func (msgs Messages) Ui0be18d02c71c() string {
+	return Catalog.Format(msgs.locale, "ui_0be18d02c71c", nil)
+}
+
+// UiC8c68ae7bc80 says "Name precedence: project > user > additional > built-in. Within a scope, rules and directories are scanned in order."
+// in the language the app shows.
+func UiC8c68ae7bc80() string {
+	return Catalog.Say("ui_c8c68ae7bc80", nil)
+}
+
+// UiC8c68ae7bc80 says "Name precedence: project > user > additional > built-in. Within a scope, rules and directories are scanned in order."
+// in the language of msgs.
+func (msgs Messages) UiC8c68ae7bc80() string {
+	return Catalog.Format(msgs.locale, "ui_c8c68ae7bc80", nil)
+}
+
+// UiB5cc88e931f1 says "Additional"
+// in the language the app shows.
+func UiB5cc88e931f1() string {
+	return Catalog.Say("ui_b5cc88e931f1", nil)
+}
+
+// UiB5cc88e931f1 says "Additional"
+// in the language of msgs.
+func (msgs Messages) UiB5cc88e931f1() string {
+	return Catalog.Format(msgs.locale, "ui_b5cc88e931f1", nil)
+}
+
+// Ui76ae906b269d says "Configure skill sources in Scan directories; use <skill name>/SKILL.md."
+// in the language the app shows.
+func Ui76ae906b269d() string {
+	return Catalog.Say("ui_76ae906b269d", nil)
+}
+
+// Ui76ae906b269d says "Configure skill sources in Scan directories; use <skill name>/SKILL.md."
+// in the language of msgs.
+func (msgs Messages) Ui76ae906b269d() string {
+	return Catalog.Format(msgs.locale, "ui_76ae906b269d", nil)
+}
+
+// UiF449f4150ce3 says "Skill scan settings"
+// in the language the app shows.
+func UiF449f4150ce3() string {
+	return Catalog.Say("ui_f449f4150ce3", nil)
+}
+
+// UiF449f4150ce3 says "Skill scan settings"
+// in the language of msgs.
+func (msgs Messages) UiF449f4150ce3() string {
+	return Catalog.Format(msgs.locale, "ui_f449f4150ce3", nil)
+}
+
+// UiC1e85fc449aa says "Update skill scan settings"
+// in the language the app shows.
+func UiC1e85fc449aa() string {
+	return Catalog.Say("ui_c1e85fc449aa", nil)
+}
+
+// UiC1e85fc449aa says "Update skill scan settings"
+// in the language of msgs.
+func (msgs Messages) UiC1e85fc449aa() string {
+	return Catalog.Format(msgs.locale, "ui_c1e85fc449aa", nil)
+}
+
+// Ui2749d03c7b32 says "Enable the .agents/skills scan rule before creating a skill."
+// in the language the app shows.
+func Ui2749d03c7b32() string {
+	return Catalog.Say("ui_2749d03c7b32", nil)
+}
+
+// Ui2749d03c7b32 says "Enable the .agents/skills scan rule before creating a skill."
+// in the language of msgs.
+func (msgs Messages) Ui2749d03c7b32() string {
+	return Catalog.Format(msgs.locale, "ui_2749d03c7b32", nil)
 }

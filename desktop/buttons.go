@@ -94,7 +94,7 @@ const (
 	iconQuiet    iconTone = iota // muted at rest, text on hover
 	iconNormal                   // text at rest
 	iconDanger                   // muted at rest, danger on hover
-	iconAccent                   // half accent at rest, full accent on hover: a control whose meaning is the accent
+	iconAccent                   // softer accent at rest, full accent on hover: a control whose meaning is the accent
 	iconAccentOn                 // full accent at rest: the same control, engaged
 )
 

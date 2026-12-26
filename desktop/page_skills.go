@@ -5,6 +5,7 @@ import (
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -26,12 +27,13 @@ const skillSourcesHelpText = `技能扫描目录
 ~/.claude/skills/
 ~/.codex/skills/
 
-内置技能随 Ally 发布，不来自上述目录。
+点击“扫描目录”可启停上述三条规则，并添加多个额外扫描目录。
+内置技能随 Ally 发布，不受扫描规则影响。
 
-同名优先级：项目 > 用户 > 内置。
+同名优先级：项目 > 用户 > 额外 > 内置。
 同级优先级：.agents > .claude > .codex。
 目录结构：<技能名>/SKILL.md。
-新建只写 .agents/skills；另外两个目录只读兼容。`
+新建只写 .agents/skills；其他目录只扫描，不写入。`
 
 func (a *desktop) skillSourcesHelp() {
 	badge := ui.Box().Key("skills-source-help").Style(style.Width(22), style.Height(22), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Focusable().Label(locales.Text("技能来源帮助"))
@@ -40,75 +42,80 @@ func (a *desktop) skillSourcesHelp() {
 		iconGlyph("info", 15).Style(style.TextColor(a.secondaryInk()))
 	})
 	uikit.Tooltip(badge, locales.Text(skillSourcesHelpText))
-}
-
-var skillSources = []struct{ id, label string }{
-	{"builtin", "内置"},
-	{"project", "项目"},
-	{"user", "用户"},
-}
-
-func (a *desktop) skillsPageBody() {
-	var list *indexedMemo[skillListKey, skillList]
-	if a.skillsF.ToggleBusy == nil {
-		a.skillsF.ToggleBusy = map[string]bool{}
-	}
-	uikit.FilterBar(uikit.FilterBarOptions{Search: a.skillsF.Search.signal(), SearchKey: "skill-search", SearchLabel: locales.Text("搜索技能"), Placeholder: locales.Text("搜索")}, func() {
-		list = new(indexedMemo[skillListKey, skillList])
-	}, func() {
-		flat(locales.Text("刷新")).OnClick(func() { a.loadSkills(true) })
-		a.linkMenu("skills-market", [][2]string{{locales.Text("魔搭 ModelScope"), "https://modelscope.cn"}, {"OpenAgentSkill", "https://openagentskill.com"}, {"skills.sh Trending", "https://skills.sh"}})
-		primary(locales.Text("添加")).Disabled(a.skillsF.AddBusy.Get).OnClick(func() { a.openSkillDialog() })
-	})
-	ui.Dynamic(func() {
-		a.viewRevision("skill-results").Get()
-		query, source := a.skillsF.Search.Get(), a.skillsF.Source.Get()
+	a.viewRegion("skill-results", func() {
 		enabled := 0
 		for _, s := range a.skills {
 			if !a.skillDisabled(s.Name) {
 				enabled++
 			}
 		}
-		fieldNote(fmt.Sprintf(locales.Text("%d 个已启用 · %d 个可用"), enabled, len(a.skills)), a.secondaryInk())
-		data := list.get(len(a.skills), query,
+		if len(a.skills) > 0 {
+			uikit.CaptionBadge(fmt.Sprintf(locales.Text("%d 个已启用 · %d 个可用"), enabled, len(a.skills)))
+		}
+	})
+}
+
+var skillSources = []struct{ id, label string }{
+	{"builtin", "内置"},
+	{"project", "项目"},
+	{"user", "用户"},
+	{"extra", "额外目录"},
+}
+
+func (a *desktop) skillsPageActions() {
+	pageAction(locales.Text("扫描目录"), "settings").OnClick(a.openSkillScanDialog)
+	pageAction(locales.Text("刷新"), "refresh").OnClick(func() { a.loadSkills(true) })
+	a.linkMenu("skills-market", [][2]string{{locales.Text("魔搭 ModelScope"), "https://modelscope.cn"}, {"OpenAgentSkill", "https://openagentskill.com"}, {"skills.sh Trending", "https://skills.sh"}})
+	addEntryButton().Disabled(a.skillsF.AddBusy.Get).OnClick(func() { a.openSkillDialog() })
+}
+
+func (a *desktop) skillsPageBody() {
+	var list indexedMemo[skillListKey, skillList]
+	if a.skillsF.ToggleBusy == nil {
+		a.skillsF.ToggleBusy = map[string]bool{}
+	}
+	filteredSkills := ui.NewMemoFunc(func() skillList {
+		a.viewRevision("skill-results").Get()
+		query := a.skillsF.Search.Get()
+		return list.get(len(a.skills), query,
 			func(i int) skillListKey { return skillListKeyFor(a.skills[i]) },
 			func() skillList { return buildSkillList(a.skills, query) })
-		filtered := data.indices
-		active := ""
-		if len(a.skills) > 0 {
-			labels, ids := data.labels, data.sources
-			if len(ids) > 0 {
-				index := 0
-				for i, id := range ids {
-					if id == source {
-						index = i
-					}
-				}
-				if index >= len(ids) {
-					index = 0
-				}
-				a.scrollTabs("skills-source", &index, func() {
-					a.skillsF.Source.Set(ids[index])
-				}, labels...)
-				active = ids[index]
-				filtered = data.groups[active]
+	}, nil)
+	sourceIndex := func(data skillList) int { return max(0, slices.Index(data.sources, a.skillsF.Source.Get())) }
+	uikit.FilterBar(uikit.FilterBarOptions{Search: a.skillsF.Search.signal(), SearchKey: "skill-search", SearchLabel: locales.Text("搜索技能"), Placeholder: locales.Text("搜索技能"), Tabs: func() {
+		ui.Dynamic(func() {
+			data := filteredSkills.Get()
+			if len(data.sources) == 0 {
+				return
 			}
+			index := sourceIndex(data)
+			a.scrollTabs("skills-source", &index, func() { a.skillsF.Source.Set(data.sources[index]) }, data.labels...)
+		})
+	}}, nil, nil)
+	ui.Dynamic(func() {
+		query := a.skillsF.Search.Get()
+		data := filteredSkills.Get()
+		filtered, active := data.indices, ""
+		if len(data.sources) > 0 {
+			active = data.sources[sourceIndex(data)]
+			filtered = data.groups[active]
 		}
+
 		a.pageScroller(pagePane{section: active, query: query}).Children(func() {
-			ui.Column().Style(style.Gap(gapInline)).Children(func() {
+			ui.Column().Style(style.Gap(uikit.GapList)).Children(func() {
 				if a.skillsF.Loading && len(a.skills) == 0 {
 					busyRow(locales.Text("正在读取技能…"), a.secondaryInk())
 					return
 				}
 				if len(a.skills) == 0 {
-					emptyState(locales.Text("暂无可用技能"), locales.Text("把 SKILL.md 放进 ~/.agents/skills 或项目的 .agents/skills。"), a.secondaryInk())
+					uikit.EmptyPanel(iconImage("skills"), locales.Text("暂无可用技能"), locales.Text("通过“扫描目录”配置技能来源，目录结构为 <技能名>/SKILL.md。"), nil)
 					return
 				}
 				if len(filtered) == 0 {
 					if strings.TrimSpace(query) != "" {
-						emptyState(locales.Text("无匹配结果"), "", a.secondaryInk())
+						uikit.EmptyPanel(iconImage("search"), locales.Text("无匹配结果"), locales.Text("清空搜索框可查看全部结果。"), nil)
 					} else {
-						emptyState(locales.Text("该来源暂无技能"), "", a.secondaryInk())
+						uikit.EmptyPanel(iconImage("skills"), locales.Text("该来源暂无技能"), "", nil)
 					}
 					return
 				}
@@ -119,10 +126,12 @@ func (a *desktop) skillsPageBody() {
 					enabled := !disabled
 					rowCard("skill-"+s.Name, func() {
 						ui.Row().Style(style.Gap(gapSection), style.Align(style.Center)).Children(func() {
-							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapTight)).Children(func() {
 								ui.Row().Style(style.Gap(gapInline), style.Align(style.Center)).Children(func() {
 									uikit.ListItemTitle(s.Name)
-									neutralChip(skillSourceLabel(s.Source))
+									if sourceKey(s.Source) != active {
+										neutralChip(skillSourceLabel(s.Source))
+									}
 								})
 								desc := s.Description
 								if desc == "" {
@@ -157,6 +166,7 @@ func (a *desktop) skillsPageBody() {
 			})
 		})
 	})
+	a.skillScanDialog()
 	a.skillDialog()
 	a.skillViewer()
 }
@@ -169,6 +179,8 @@ func sourceKey(source string) string {
 		return "project"
 	case "user":
 		return "user"
+	case "extra":
+		return "extra"
 	}
 	return "other"
 }
@@ -219,6 +231,8 @@ func skillSourceLabel(source string) string {
 		return locales.Text("项目")
 	case "user":
 		return locales.Text("用户")
+	case "extra":
+		return locales.Text("额外目录")
 	}
 	return locales.Text("其他")
 }
@@ -266,6 +280,7 @@ func (a *desktop) toggleSkill(name string, enabled bool) {
 
 func (a *desktop) publishSkillState(state backend.SkillState) {
 	a.skills = state.Skills
+	a.skillsF.ScanAgentsDisabled.Set(!state.ScanConfig.Enabled("agents"))
 	a.skillsF.Active = make(map[string]bool, len(state.Active))
 	for _, name := range state.Active {
 		a.skillsF.Active[name] = true
@@ -318,6 +333,11 @@ func (a *desktop) loadSkills(manual ...bool) {
 }
 
 func (a *desktop) openSkillDialog() {
+	if a.skillsF.ScanAgentsDisabled.Peek() {
+		a.notify(locales.Text("新建技能需要先启用 .agents/skills 扫描规则。"))
+		a.openSkillScanDialog()
+		return
+	}
 	if a.skillsF.AddBusy.Peek() {
 		return
 	}

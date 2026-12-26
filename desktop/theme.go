@@ -36,7 +36,7 @@ func fadeColor(e ui.Element, key string, target style.Color) style.Color {
 // ---- Design tokens -------------------------------------------------------
 
 const (
-	settingsMaxWidth     float32 = 1040
+	settingsMaxWidth             = uikit.PageWidth
 	settingsControlWidth         = uikit.FormControlWidth
 	settingsNumberWidth  float32 = 200
 	// 间距与圆角刻度也只有一份，在 uikit 的 Gap*/Pad*/Radius*；这里只是别名。
@@ -46,7 +46,7 @@ const (
 	gapInline             = uikit.GapInline
 	gapField              = uikit.GapField
 	gapSection            = uikit.GapSection
-	gapPage       float32 = 18
+	gapPage               = uikit.PageGap
 	padRow                = uikit.PadRow
 	padCard               = uikit.PadCard
 	padPage               = uikit.PagePadding
@@ -66,7 +66,7 @@ const (
 	// collapses: 45 - 1 border - 4 padding leaves 40, and (40-32)/2 = 4 puts the
 	// square at 2 + 4 = 6, exactly where the expanded row starts.
 	widthRailCollapsed float32 = 45
-	railDividerWidth   float32 = 1
+	paneDividerWidth   float32 = 1
 	// railPadH is the collapsed rail's horizontal padding.
 	railPadH float32 = 2
 	// heightRailItemCollapsed is the side of a collapsed entry: a square badge,
@@ -175,7 +175,7 @@ func (p palette) headerColor() style.Color {
 		// One fixed neutral charcoal for every dark palette. Keep it distinct
 		// from the background-filled active workspace tab, and keep window
 		// controls on the same surface.
-		return style.Hex("#353535")
+		return style.Hex("#28282a")
 	}
 	if p.header.A != 0 {
 		return p.header
@@ -184,7 +184,7 @@ func (p palette) headerColor() style.Color {
 	if base.A == 0 {
 		base = p.panel
 	}
-	return base.Mix(p.accent, 0.18)
+	return base.Mix(p.accent, 0.08)
 }
 
 // Resting edges — cards, chips, inputs, buttons, popups — are the palette line
@@ -430,7 +430,7 @@ var (
 	faint          = style.Hex("#6f6f74")
 	okColor        = style.Hex("#4ec87e")
 	warnCol        = style.Hex("#d9a441")
-	errCol         = style.Hex("#e85454")
+	errCol         = style.Hex("#f07878")
 )
 
 // ---- Icons ---------------------------------------------------------------

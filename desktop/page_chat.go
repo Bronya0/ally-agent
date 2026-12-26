@@ -440,31 +440,31 @@ func (a *desktop) roundStatsRow(t *conversation, i int, stat *roundStat, show fu
 		Key: t.transcriptKey("round-stats", i), Height: heightRow + 2, Gap: gapInline + 1, Fill: true, Show: show,
 	}, func() {
 
-		ui.Text(fmtDur(stat.DurationMS)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+		ui.Text(fmtDur(stat.DurationMS)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 
 		if completed, err := time.Parse(time.RFC3339, stat.CompletedAt); err == nil {
-			uikit.Tooltip(ui.Text(completed.Format("15:04")).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), stat.CompletedAt)
+			uikit.Tooltip(ui.Text(completed.Format("15:04")).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk())), stat.CompletedAt)
 		} else if stat.LegacyTime != "" {
-			ui.Text(stat.LegacyTime).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+			ui.Text(stat.LegacyTime).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 		}
 
 		if stat.Steps != nil {
-			ui.Textf(locales.Text("%d 步"), *stat.Steps).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+			ui.Textf(locales.Text("%d 步"), *stat.Steps).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 		}
 
 		if hit := stat.CacheHit + stat.CacheMiss; hit > 0 {
 
-			uikit.Tooltip(ui.Textf("cache %.1f%%", float64(stat.CacheHit)*100/float64(hit)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), fmt.Sprintf("cache hit %d / miss %d", stat.CacheHit, stat.CacheMiss))
+			uikit.Tooltip(ui.Textf("cache %.1f%%", float64(stat.CacheHit)*100/float64(hit)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk())), fmt.Sprintf("cache hit %d / miss %d", stat.CacheHit, stat.CacheMiss))
 		}
 
 		if stat.InputTokens > 0 || stat.OutputTokens > 0 {
 
-			uikit.Tooltip(ui.Textf("↑%s ↓%s", fmtK(stat.InputTokens), fmtK(stat.OutputTokens)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), fmt.Sprintf("input %d / output %d tokens", stat.InputTokens, stat.OutputTokens))
+			uikit.Tooltip(ui.Textf("↑%s ↓%s", fmtK(stat.InputTokens), fmtK(stat.OutputTokens)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk())), fmt.Sprintf("input %d / output %d tokens", stat.InputTokens, stat.OutputTokens))
 		}
 
 		if modelSeconds > 0 && stat.OutputTokens > 0 {
 
-			uikit.Tooltip(ui.Textf("%d token/s", int(float64(stat.OutputTokens)/modelSeconds)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk())), locales.Text("累计模型请求耗时内的平均输出速度，包含首 token 等待，不含工具执行时间"))
+			uikit.Tooltip(ui.Textf("%d token/s", int(float64(stat.OutputTokens)/modelSeconds)).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk())), locales.Text("累计模型请求耗时内的平均输出速度，包含首 token 等待，不含工具执行时间"))
 		}
 
 		services := c
@@ -718,12 +718,12 @@ func (a *desktop) homeChatTitle(t *conversation) {
 			return uikit.HeaderOrbits
 		}
 	}).Style(style.Height(48), style.Padding(0), style.Margin(0, 0, gapSection))
-	size := row.Size()
 	row.Children(func() {
+		width := uikit.LayoutWidth()
 		ui.Show(func() bool { return !a.welcomeAvatarHidden.Get() }, func() { a.welcomeAvatar(48) })
 		ui.Text(locales.Text("Ally 今天有什么能帮你的？")).Style(style.MinWidth(0), style.Grow(1), style.MaxLines(2), style.FontWeight(600),
 			style.FontSize(func() float32 {
-				if size.Get().Width < 520 {
+				if width() < 520 {
 					return fsHeading
 				}
 				return fsStat

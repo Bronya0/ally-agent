@@ -208,24 +208,22 @@ func (data *mcpListData) matches(name string, status map[string]any, query strin
 	return strings.Contains(haystack, query)
 }
 
+func (a *desktop) mcpPageActions() {
+	pageAction(locales.Text("导入"), "download").Disabled(a.mcpF.blocked).OnClick(a.importMCP)
+	a.viewRegion("mcp-content", func() {
+		pageAction(locales.Text("导出"), "upload").Disabled(len(a.mcpServerNames) == 0).OnClick(a.exportMCP)
+	})
+	pageAction(locales.Text("刷新"), "refresh").Disabled(a.mcpF.blocked).OnClick(func() { a.refreshMCPAll(true) })
+	a.linkMenu("mcp-market", [][2]string{{locales.Text("魔搭 ModelScope"), "https://modelscope.cn/mcp"}, {locales.Text("火山引擎 Volcengine"), "https://www.volcengine.com/mcp"}, {"Glama", "https://glama.ai/mcp/servers"}, {"PulseMCP", "https://www.pulsemcp.com"}})
+	addEntryButton().Disabled(a.mcpF.blocked).OnClick(func() { a.openMCPEditor("") })
+}
+
 func (a *desktop) mcpPageBody() {
 	if a.mcpF.ToolOpen == nil {
 		a.mcpF.ToolOpen = map[string]bool{}
 	}
-	uikit.FilterBar(uikit.FilterBarOptions{Search: a.mcpF.Search.signal(), SearchKey: "mcp-search", SearchLabel: locales.Text("搜索 MCP"), Placeholder: locales.Text("搜索")}, nil, func() {
-		flat(locales.Text("导入")).Disabled(a.mcpF.blocked).OnClick(a.importMCP)
-		a.viewRegion("mcp-content", func() {
-			flat(locales.Text("导出")).Disabled(len(a.mcpServerNames) == 0).OnClick(a.exportMCP)
-		})
-		flat(locales.Text("刷新")).Disabled(a.mcpF.blocked).OnClick(func() { a.refreshMCPAll(true) })
-		a.linkMenu("mcp-market", [][2]string{{locales.Text("魔搭 ModelScope"), "https://modelscope.cn/mcp"}, {locales.Text("火山引擎 Volcengine"), "https://www.volcengine.com/mcp"}, {"Glama", "https://glama.ai/mcp/servers"}, {"PulseMCP", "https://www.pulsemcp.com"}})
-		primary(locales.Text("添加")).Disabled(a.mcpF.blocked).OnClick(func() { a.openMCPEditor("") })
-	})
+	uikit.FilterBar(uikit.FilterBarOptions{Search: a.mcpF.Search.signal(), SearchKey: "mcp-search", SearchLabel: locales.Text("搜索 MCP"), Placeholder: locales.Text("搜索 MCP")}, nil, nil)
 
-	uikit.Muted(locales.Text("支持 stdio / SSE / Streamable HTTP；服务器配置自动保存，工具开关只影响新会话。大量工具只注入元数据，通过ToolSearch按需发现，不会膨胀上下文。"), fsTiny, a.secondaryInk())
-	ui.Row().Key("mcp-pool-overview").Children(func() {
-		a.viewRegion("mcp-content", a.mcpPoolChip)
-	})
 	a.pageScroller(pagePane{}).Children(func() {
 		ui.Column().Style(s.Gap(gapInline)).Children(func() { a.viewRegion("mcp-content", a.mcpServerList) })
 	})
@@ -233,7 +231,7 @@ func (a *desktop) mcpPageBody() {
 }
 
 func (a *desktop) mcpServerList() {
-	holder := ui.Column().Key("mcp-server-list").Style(s.Width(s.Fill), s.Gap(gapInline))
+	holder := ui.Column().Key("mcp-server-list").Style(s.Width(s.Fill), s.Gap(uikit.GapList))
 	data := prepareMCPList(a.mcpText)
 	holder.Children(func() { ui.DynamicOn(a.mcpF.Search.Get, func(string) { a.renderMCPServerList(&data) }) })
 }
@@ -290,7 +288,7 @@ func (a *desktop) renderMCPServerList(data *mcpListData) {
 						}
 						stateText := mcpStatusText(str(status, "status"))
 
-						uikit.Tooltip(ui.Text(stateText).Style(s.FontSize(fsSmall), s.TextColor(toneColor(str(status, "status"), a.secondaryInk()))), str(status, "error"))
+						ui.Text(stateText).Style(s.FontSize(fsSmall), s.TextColor(toneColor(str(status, "status"), a.secondaryInk())))
 						enabled := entry.Enabled == nil || *entry.Enabled
 
 						uikit.Switch(&enabled, "").Key("mcp-enabled-" + name).Label(locales.Text("启用 ") + name).Disabled(a.mcpF.blocked).OnChange(func() {
@@ -301,9 +299,7 @@ func (a *desktop) renderMCPServerList(data *mcpListData) {
 						})
 						cardFlat(locales.Text("编辑")).Disabled(a.mcpF.blocked).OnClick(func() { a.openMCPEditor(name) })
 						cardDanger(locales.Text("删除")).Disabled(a.mcpF.blocked).OnClick(func() {
-							doc := editDoc()
-							delete(doc.Servers, name)
-							a.saveMCPDoc(doc)
+							a.confirmMCPDeletion(name)
 						})
 					}})
 					if errText := str(status, "error"); errText != "" {
@@ -327,11 +323,34 @@ func (a *desktop) renderMCPServerList(data *mcpListData) {
 	}
 	if shown == 0 {
 		if len(names) == 0 {
-			emptyState(locales.Text("暂无 MCP 服务"), locales.Text("点击“添加”创建第一个服务。"), a.secondaryInk())
+			uikit.EmptyPanel(iconImage("mcp"), locales.Text("暂无 MCP 服务"), locales.Text("点击“添加”创建第一个服务。"), nil)
 		} else {
-			emptyState(locales.Text("无匹配结果"), "", a.secondaryInk())
+			uikit.EmptyPanel(iconImage("search"), locales.Text("无匹配结果"), locales.Text("清空搜索框可查看全部结果。"), nil)
 		}
 	}
+}
+
+// Deleting a server removes its credentials and tool preferences. Reuse the
+// native confirmation and keep the edit base captured at the click, so the
+// existing merge transaction detects an edit during the confirmation.
+func (a *desktop) confirmMCPDeletion(name string) {
+	base := a.mcpText
+	doc, err := parseMCPConfig(base)
+	if err != nil {
+		a.notifyError(locales.Text("读取 MCP 配置失败：") + err.Error())
+		return
+	}
+	if _, exists := doc.Servers[name]; !exists {
+		return
+	}
+	delete(doc.Servers, name)
+	a.confirmAction(locales.Text("删除服务器"), "MCP · "+name, nil, func() {
+		if a.mcpF.blocked() {
+			a.notify(locales.Text("正在处理…"))
+			return
+		}
+		a.saveMCPDoc(doc, mcpSaveOptions{baseRaw: base, onSuccess: func() { delete(a.mcpF.ToolOpen, name) }})
+	})
 }
 
 func (a *desktop) setMCPServers(servers []map[string]any) {

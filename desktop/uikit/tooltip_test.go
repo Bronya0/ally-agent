@@ -70,40 +70,51 @@ func TestTooltipDoesNotStealHoverInShortWindow(t *testing.T) {
 
 // A fitting summary provides no new information in a tooltip; the same
 // summary must remain readable when the available width clips it.
-func TestActivitySummaryTooltipOnlyWhenClipped(t *testing.T) {
-	const label = "A longer tool description"
-	width := ui.NewSignal(float32(240))
-	tt := chineseTester(func() {
-		ui.Column().Style(s.Padding(40), s.Align(s.Start)).Children(func() {
-			ActivitySummary(label, label, s.Palette.Text).Style(s.Width(width.Get))
-		})
-	}, 400, 180)
-	defer tt.Close()
-	r, ok := tt.Find(label)
-	if !ok {
-		t.Fatal("missing summary")
-	}
-	count := func() int {
-		n := 0
-		for _, text := range tt.Texts() {
-			if text == label {
-				n++
+func TestRepeatedTextTooltipOnlyWhenClipped(t *testing.T) {
+	for _, render := range []struct {
+		name string
+		text func(string) ui.Element
+	}{
+		{"activity", func(label string) ui.Element { return ActivitySummary(label, label, s.Palette.Text) }},
+		{"metadata", func(label string) ui.Element { return EllipsisText(label, EllipsisOptions{}) }},
+		{"tag", func(label string) ui.Element { return ColorTag(label, TagOptions{Small: true}) }},
+	} {
+		t.Run(render.name, func(t *testing.T) {
+			const label = "A longer tool description"
+			width := ui.NewSignal(float32(240))
+			tt := chineseTester(func() {
+				ui.Column().Style(s.Padding(40), s.Align(s.Start)).Children(func() {
+					render.text(label).Style(s.Width(width.Get))
+				})
+			}, 400, 180)
+			defer tt.Close()
+			r, ok := tt.Find(label)
+			if !ok {
+				t.Fatal("missing summary")
 			}
-		}
-		return n
-	}
-	tt.MoveTo(r.Center())
-	tt.Advance(time.Second)
-	if count() != 1 {
-		t.Fatal("complete summary shows redundant tooltip")
-	}
-	tt.MoveTo(ui.Point{X: 390, Y: 170})
-	width.Set(65)
-	tt.Frame()
-	r, _ = tt.Find(label)
-	tt.MoveTo(r.Center())
-	tt.Advance(time.Second)
-	if count() != 2 {
-		t.Fatal("clipped summary lost its full-text tooltip")
+			count := func() int {
+				n := 0
+				for _, text := range tt.Texts() {
+					if text == label {
+						n++
+					}
+				}
+				return n
+			}
+			tt.MoveTo(r.Center())
+			tt.Advance(time.Second)
+			if count() != 1 {
+				t.Fatal("complete summary shows redundant tooltip")
+			}
+			tt.MoveTo(ui.Point{X: 390, Y: 170})
+			width.Set(65)
+			tt.Frame()
+			r, _ = tt.Find(label)
+			tt.MoveTo(r.Center())
+			tt.Advance(time.Second)
+			if count() != 2 {
+				t.Fatal("clipped summary lost its full-text tooltip")
+			}
+		})
 	}
 }

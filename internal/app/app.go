@@ -574,9 +574,11 @@ type ConfigState struct {
 	// 模型/发送时写回，或由 /api/v1/models/activate 写入；身份在 models[] 里找不到
 	// （未配置 / 预设已删）等价于"没有模型"。计划任务的 LLM 委托不用它：任务在创建
 	// 时把自己的模型身份存进任务记录（见 ScheduledTask.Model）。
-	LastUsedModel     *ModelIdentity          `json:"lastUsedModel,omitempty"`
-	LastSubagentModel *SubagentModelSelection `json:"lastSubagentModel,omitempty"`
-	DisabledSkills    []string                `json:"disabledSkills,omitempty"`
+	LastUsedModel          *ModelIdentity          `json:"lastUsedModel,omitempty"`
+	LastSubagentModel      *SubagentModelSelection `json:"lastSubagentModel,omitempty"`
+	DisabledSkills         []string                `json:"disabledSkills,omitempty"`
+	SkillScanDisabledRules []string                `json:"skillScanDisabledRules,omitempty"`
+	SkillScanExtraDirs     []string                `json:"skillScanExtraDirs,omitempty"`
 	// DisabledTools lists built-in tools the user turned off in Settings →
 	// General → Context loading. Disabled names are dropped from the tool
 	// schemas injected for NEW sessions (the session prefix freezes a session's

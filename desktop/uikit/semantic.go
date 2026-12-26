@@ -21,10 +21,11 @@ const (
 )
 
 var (
-	infoTone    = s.LightDark(s.Hex("#4869c8"), s.Hex("#8da8f0"))
-	successTone = s.LightDark(s.Hex("#127b56"), s.Hex("#72c9a5"))
-	warningTone = s.LightDark(s.Hex("#9b6218"), s.Hex("#dfb36d"))
-	errorTone   = s.LightDark(s.Hex("#be405f"), s.Hex("#ed96ab"))
+	infoTone      = s.LightDark(s.Hex("#3153aa"), s.Hex("#95b0f5"))
+	successTone   = s.LightDark(s.Hex("#0e6345"), s.Hex("#72c9a5"))
+	warningTone   = s.LightDark(s.Hex("#80500f"), s.Hex("#dfb36d"))
+	errorTone     = s.LightDark(s.Hex("#9b2c47"), s.Hex("#ed96ab"))
+	statusMarkInk = s.LightDark(s.Hex("#ffffff"), s.Hex("#171717"))
 )
 
 func ToneColor(tone Tone) s.Color {
@@ -52,6 +53,7 @@ const (
 	Tertiary
 	Ghost
 	Quaternary // Text at rest, soft fill on hover or selection.
+	Solid      // Filled primary action with matching foreground.
 )
 
 type ActionOptions struct {
@@ -86,8 +88,11 @@ func actionParts(label string, o ActionOptions) (ui.Element, ui.Element) {
 type actionColors struct{ ink, fill, edge, hover, pressed s.Color }
 
 func actionPalette(t *ui.Theme, o ActionOptions) actionColors {
+	if o.Style == Solid {
+		return actionColors{t.AccentText, t.Accent, s.Transparent, t.AccentHover, t.AccentPressed}
+	}
 	ink := ToneColorForTheme(t, o.Tone)
-	fill, edge := ink.Alpha(0.13), s.Transparent
+	fill, edge := ink.Alpha(0.10), s.Transparent
 	if o.Tone == Default || o.Style == Tertiary {
 		fill = neutralActionFill(t)
 	}
@@ -102,11 +107,18 @@ func actionPalette(t *ui.Theme, o ActionOptions) actionColors {
 	}
 	if o.Style == Quaternary {
 		fill, edge = s.Transparent, s.Transparent
+		if o.Tone == Default && !o.Selected {
+			ink = SecondaryInkOf(t).Mix(t.Text, 0.42)
+		}
 	}
 	if o.Selected {
 		fill = ink.Alpha(0.14)
 	}
 	hover, pressed := ink.Alpha(0.18), ink.Alpha(0.24)
+	if o.Tone != Default {
+		// Tinted interaction states must not wash out their semantic text.
+		hover, pressed = ink.Alpha(0.12), ink.Alpha(0.16)
+	}
 	if o.Tone == Primary {
 		ink = accentText(t, ink)
 	}
@@ -119,7 +131,10 @@ func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.
 	if o.Small {
 		h = ButtonHeightSmall
 	}
-	r := float32(3)
+	r, padding, font := Radius, ButtonPadX, FontSmall
+	if o.Small {
+		r, padding = RadiusSmall, ButtonPadXSmall
+	}
 	if o.Round || o.Circle {
 		r = h / 2
 	}
@@ -133,14 +148,18 @@ func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.
 		b.Disabled(o.Disabled || o.Loading)
 	}
 	b.Style(s.AlignSelf(s.Start), s.NoShrink(true),
-		s.Cursor(s.CursorPointer), s.Height(h), s.Padding(0, 14), s.Gap(7), s.Radius(r),
+		s.Cursor(s.CursorPointer), s.Height(h), s.Padding(0, padding), s.Gap(GapInline), s.Radius(r),
 		s.BorderWidth(1), ColorTransition(), s.Dynamic(func() s.Attr {
 			p := colors.Get()
 			base := s.Of(s.BorderColor(p.edge), s.Background(p.fill), s.TextColor(p.ink))
 			if disabled() {
 				return base
 			}
-			return s.Of(base, s.Hover(s.Background(p.hover)), s.Pressed(s.Background(p.pressed)))
+			hover := s.Background(p.hover)
+			if o.Style == Quaternary && o.Tone == Default {
+				hover = s.Of(hover, s.TextColor(s.Palette.Text))
+			}
+			return s.Of(base, s.Hover(hover), s.Pressed(s.Background(p.pressed)))
 		}))
 	if o.Circle {
 		b.Style(s.Width(h), s.Padding(0))
@@ -162,7 +181,10 @@ func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.
 			ui.Icon(o.Icon).Style(s.Width(16), s.Height(16), opacity)
 		}
 		if label != "" && !o.Circle {
-			text = ui.Text(label).Style(s.FontSize(FontBody), s.SingleLine(true), opacity).Unselectable()
+			text = ui.Text(label).Style(s.FontSize(font), s.SingleLine(true), opacity).Unselectable()
+			if o.Style == Solid {
+				text.Style(s.FontWeight(600))
+			}
 		}
 		spinner := func() {
 			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -197,7 +219,7 @@ func ColorTag(label string, o TagOptions) ui.Element {
 	if o.Compact {
 		h = 18
 	}
-	r := float32(3)
+	r := RadiusSmall
 	if o.Round {
 		r = h / 2
 	}
@@ -213,22 +235,25 @@ func ColorTag(label string, o TagOptions) ui.Element {
 	return colorTag(label, o, textInk, fill, edge, h, r)
 }
 func colorTag(label string, o TagOptions, textInk s.Attr, fill, edge s.Color, h, r float32) ui.Element {
-	pad, font := float32(7), FontSmall
-	if o.Compact {
-		pad, font = 5, FontCaption
+	pad, font := GapField, FontSmall
+	if o.Small {
+		font = FontTiny
 	}
-	e := ui.Row().Style(s.Height(h), s.Padding(0, pad), s.Gap(5), s.Align(s.Center), s.Radius(r), s.Background(fill)).Disabled(o.Disabled)
+	if o.Compact {
+		pad, font = GapInline, FontTiny
+	}
+	e := ui.Row().Style(s.Height(h), s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Padding(0, pad), s.Gap(GapTight), s.Align(s.Center), s.Radius(r), s.Background(fill)).Disabled(o.Disabled)
 	if !o.Borderless {
 
 		e.Style(s.BorderWidth(1), s.BorderColor(edge))
 	}
 	return e.Children(func() {
 		if o.Icon != nil {
-			ui.Icon(o.Icon).Style(s.Width(14), s.Height(14), textInk)
+			ui.Icon(o.Icon).Style(s.Width(14), s.Height(14), s.NoShrink(true), textInk)
 		}
-		ui.Text(label).Style(s.FontSize(font), textInk, s.SingleLine(true))
+		ui.Text(label).Style(s.FontSize(font), textInk, s.SingleLine(true), s.MinWidth(0), s.Shrink(1)).TooltipTruncated()
 		if o.OnClose != nil {
-			ui.ButtonBase().Key("close").Style(s.Width(16), s.Height(16), s.Cursor(s.CursorPointer)).Label(kitText("移除 ") + label).OnClick(o.OnClose).Children(func() { ui.Text("×").Style(textInk) })
+			ui.ButtonBase().Key("close").Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Cursor(s.CursorPointer)).Label(kitText("移除 ") + label).OnClick(o.OnClose).Children(func() { ui.Text("×").Style(textInk) })
 		}
 	})
 }
@@ -365,7 +390,7 @@ func Messages(topInset ...func() float32) {
 					return
 				}
 				ui.Box().Style(s.Width(18), s.Height(18), s.NoShrink(true), s.Radius(9), s.Align(s.Center), s.Justify(s.Center),
-					s.Background(ToneColor(tone))).Children(func() { ui.Text(mark).Style(s.FontSize(FontTiny), s.TextColor(s.Hex("#ffffff"))) })
+					s.Background(ToneColor(tone))).Children(func() { ui.Text(mark).Style(s.FontSize(FontTiny), s.TextColor(statusMarkInk)) })
 			}
 			if card {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {

@@ -279,9 +279,12 @@ func persistConfigFile(path string, cfg ConfigState) error {
 // write leaves both the published config and its derived mirrors unchanged.
 func (a *App) commitConfig(mutate func(*ConfigState) error) error {
 	a.configWriteMu.Lock()
-	contextChanged := false
+	contextChanged, scanChanged := false, false
 	defer func() {
 		a.configWriteMu.Unlock()
+		if scanChanged {
+			a.emit(SkillScanChangedEvent, nil)
+		}
 		if contextChanged {
 			a.emitContextChange()
 		}
@@ -305,11 +308,15 @@ func (a *App) commitConfig(mutate func(*ConfigState) error) error {
 		return err
 	}
 	a.mu.Lock()
-	contextChanged = contextInputsChanged(a.config, cfg)
+	scanChanged = !slices.Equal(a.config.SkillScanDisabledRules, cfg.SkillScanDisabledRules) || !slices.Equal(a.config.SkillScanExtraDirs, cfg.SkillScanExtraDirs)
+	contextChanged = scanChanged || contextInputsChanged(a.config, cfg)
 	a.config = cloneConfig(cfg)
 	a.subSlots.setLimit(cfg.SubagentConcurrency)
 	a.disabledSkills = cloneStringSlice(cfg.DisabledSkills)
 	a.mu.Unlock()
+	if scanChanged {
+		a.clearSkillListCache()
+	}
 	return nil
 }
 

@@ -588,6 +588,16 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 响应包含 `data.count` 和 `data.skills[]`：`{ name, description, source, type, whenToUse, enabled }`，`source` 取值 `project` / `user` / `builtin`。
 
+### `GET /api/v1/settings/skill-scan`、`PUT /api/v1/settings/skill-scan` — 技能扫描配置
+
+GET 返回 `disabledRules` 与 `extraDirs` 两个数组。PUT 替换完整扫描配置，两个数组必须显式提供；空数组分别恢复全部默认规则和清空额外目录，未知规则、相对路径、null 或未知字段返回 400。
+
+```json
+{"disabledRules":["claude","codex"],"extraDirs":["/opt/shared/skills","/home/user/custom-skills"]}
+```
+
+默认规则 `agents`、`claude`、`codex` 分别对应工作区和用户主目录下的 `.agents/skills`、`.claude/skills`、`.codex/skills`，旧配置默认全部启用。额外路径为本机绝对路径，每个目录包含 `<skill>/SKILL.md`，按数组顺序扫描；不可访问目录不阻断其他来源。扫描规则不影响内置技能。优先级：项目 > 用户 > 额外 > 内置，同一级默认规则按 agents、claude、codex 顺序。列表接口中额外目录的 `source` 为 `extra`。关闭规则或移除目录不删除文件，不开启任何额外工作区写权限。保存后技能列表立即更新，新会话使用新规则，已冻结的会话保持原技能快照。
+
 ### `GET /api/v1/skills/{name}` — 读取 skill 内容
 
 路径参数：`name`（大小写不敏感）。返回 `data.{name,description,source,content}`，其中 `content` 为 SKILL.md 正文。不存在返回 404。

@@ -20,10 +20,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// composerHint is what an empty composer shows. MyGo paints it in the theme's
-// TextMuted, which this app now sets to the faint placeholder tone: an empty
-// box says where to type without competing with the conversation above it.
-const composerHint = "输入消息，Enter 发送，Ctrl+Enter 换行，Esc 中断，/ 选择指令，@ 引用文件"
 const maxRecentModels = 5
 
 // The model menu holds its sections, search and footer still: only the rows
@@ -120,13 +116,6 @@ func (a *desktop) composer(t *conversation) {
 						OnFileDrop: func(paths []string) { a.dropAttachments(t, paths) },
 						FileHover:  fileHover,
 					})
-					uikit.Tooltip(input.Element, func() string {
-						if home.Get() && draft.Get() == "" {
-							return locales.Text(composerHint)
-						}
-						return ""
-					})
-
 					if st.caretChange == nil {
 						st.caretChange = ui.NewSignal(uint64(0))
 					}
@@ -997,7 +986,7 @@ func (a *desktop) retryBanner(info *retryInfo) {
 		errText = fmt.Sprintf("%d %s", info.HTTPStatus, errText)
 	}
 	msg := fmt.Sprintf(locales.Text("重试中 %d/%d：%s"), info.Attempt, info.MaxAttempts, errText)
-	uikit.Tooltip(ui.Text(msg).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Warning), style.Basis(0), style.Grow(1), style.MinWidth(0), style.SingleLine(true)), msg)
+	ui.Text(msg).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Warning), style.Basis(0), style.Grow(1), style.MinWidth(0), style.SingleLine(true)).TooltipTruncated()
 
 	if info.TotalKeys > 1 {
 
@@ -1053,17 +1042,10 @@ func (a *desktop) composerReasoningControl(t *conversation) {
 func (a *desktop) homeComposerModel(t *conversation) {
 	row := ui.Row().Key("home-composer-model").Style(style.Width(style.Fill), style.MinWidth(0),
 		style.NoShrink(true), style.Gap(gapField), style.Align(style.Center), style.Justify(style.End))
-	size := row.Size()
 	row.Children(func() {
-		model := ui.Row().Style(style.MinWidth(0), style.Shrink(1), style.Align(style.Center))
-		reasoning := ui.Row().Style(style.NoShrink(true), style.Align(style.Center))
-		right := reasoning.Size()
-		model.Children(func() {
-			a.modelSelector(t, true).Style(style.NoShrink(false), style.Shrink(1), style.MaxWidth(func() float32 {
-				return max(0, size.Get().Width-right.Get().Width-gapField)
-			}))
-		})
-		reasoning.Children(func() { a.composerReasoningControl(t) })
+		// Let the native row shrink only the model name around the fixed selector.
+		a.modelSelector(t, true).Style(style.NoShrink(false), style.Shrink(1))
+		a.composerReasoningControl(t)
 	})
 }
 
@@ -1071,7 +1053,9 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 	group := style.Of(style.NoShrink(true), style.Gap(composerBarGap), style.Align(style.Center))
 	prefix, model, suffix := ui.Row().Style(group), ui.Row().Style(group), ui.Row().Style(group)
 	inline := func() bool { return !t.homeComposer() }
+	var left, right func() float32
 	prefix.Children(func() {
+		left = uikit.LayoutWidth()
 		addButton("composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
 		iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
 			a.toggleSessionsMenu(t)
@@ -1079,6 +1063,7 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 		ui.Show(t.homeComposer, func() { a.welcomeCapabilities(t) })
 	})
 	suffix.Children(func() {
+		right = uikit.LayoutWidth()
 		ui.Show(inline, func() { a.composerReasoningControl(t) })
 		footer := t.footerValue()
 		type workspaceState struct {
@@ -1102,12 +1087,11 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 			a.composerModeControl(t, func() bool { return available() < 300 })
 		})
 	})
-	left, right := prefix.Size(), suffix.Size()
 	model.Children(func() {
 		ui.Show(inline, func() {
 			// Reserve room for the fixed siblings before shrinking the model name.
 			a.modelSelector(t, true).Style(style.MaxWidth(func() float32 {
-				return max(96, available()-left.Get().Width-right.Get().Width-2*composerBarGap)
+				return max(96, available()-left()-right()-2*composerBarGap)
 			}))
 		})
 	})
@@ -1858,7 +1842,9 @@ func (a *desktop) gitButton(t *conversation, width func() float32) {
 		b = b.Style(style.Height(22), style.MinWidth(0), style.MaxWidth(width)).Style(style.Padding(1, 7)).Style(style.Radius(11)).Style(style.Background(style.Palette.Surface)).Style(style.Cursor(style.CursorPointer)).Label(tip)
 		b.Children(func() {
 			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center), style.MinWidth(0), style.Shrink(1)).Children(func() {
-				ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Accent), style.MaxWidth(104), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).TooltipTruncated()
+				// Leave space for the model and change counts on crowded toolbars.
+				branchWidth := func() float32 { return min(104, max(64, width()*0.1)) }
+				ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Accent), style.MaxWidth(branchWidth), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).TooltipTruncated()
 				for _, part := range []struct {
 					value  int
 					symbol string

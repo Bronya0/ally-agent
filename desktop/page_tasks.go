@@ -136,6 +136,13 @@ func (a *desktop) taskScopeControl(id string, sel taskSelection) {
 		Label(current).Disabled(sel.workspace == "").Style(style.Cursor(style.CursorPointer))
 }
 
+func (a *desktop) taskPageActions() {
+	ui.DynamicOn(a.taskSelection, func(sel taskSelection) {
+		a.taskScopeControl("task-scope", sel)
+	})
+	pageAction(locales.Text("刷新"), "refresh").OnClick(func() { a.loadTaskCenter(true) })
+}
+
 func (a *desktop) tasksPageBody() {
 	ui.DynamicOn(a.taskSelection, func(sel taskSelection) {
 		a.tasksF.data.show(func(d taskViewData) { a.taskPageView(d, sel) })
@@ -143,32 +150,42 @@ func (a *desktop) tasksPageBody() {
 }
 
 func (a *desktop) taskPageView(d taskViewData, sel taskSelection) {
-	uikit.FilterBar(uikit.FilterBarOptions{}, func() {
-		a.taskScopeControl("task-scope", sel)
-		if sel.scope == 0 {
-			uikit.EllipsisText(short(sel.workspace, 60), uikit.EllipsisOptions{Size: fsTiny, Font: monoFamily, Ink: []style.Color{a.secondaryInk()}, Tooltip: sel.workspace})
-		}
-	}, func() {
-		if d.loading {
-			ui.Spinner().Style(style.Width(13), style.Height(13))
-		}
-		flat(locales.Text("刷新")).OnClick(func() { a.loadTaskCenter(true) })
-	})
 	// The counts and sections must use the same workspace filter.
 	services := d.filteredServices(sel)
 	tasks := d.filteredTasks(sel)
 	counts := (taskViewData{services: services, tasks: tasks}).counts()
-	a.scrollTabStrip("tasks-tabs", func(gesture *uikit.TabGesture) {
-		uikit.TabsSignal(a.tasksF.tab.signal(), uikit.TabOptions{Style: uikit.DefaultTabStyle, Gesture: gesture},
+	empty := (sel.tab == 0 && len(services) == 0) || (sel.tab != 0 && len(tasks) == 0)
+	uikit.FilterBar(uikit.FilterBarOptions{Tabs: func() {
+
+		a.scrollSignalTabs("tasks-tabs", a.tasksF.tab.signal(), uikit.TabOptions{Style: uikit.DefaultTabStyle}, nil,
 			fmt.Sprintf(locales.Text("后台服务 (%d/%d)"), counts.services, len(services)),
-			fmt.Sprintf(locales.Text("定时任务 (%d/%d)"), counts.scheduled, len(tasks))).Key("tabs")
+			fmt.Sprintf(locales.Text("定时任务 (%d/%d)"), counts.scheduled, len(tasks)))
+	}}, nil, func() {
+		if d.loading && !empty {
+			ui.Spinner().Style(style.Width(14), style.Height(14)).Label(locales.Text("正在加载…"))
+		}
+		if sel.scope == 0 {
+			uikit.EllipsisText(locales.Text("工作区")+"  ·  "+workspaceLabel(sel.workspace), uikit.EllipsisOptions{Tooltip: sel.workspace}).Style(style.MaxWidth(210))
+		}
 	})
+	if d.loading && empty {
+		busyRow(locales.Text("正在加载…"), a.secondaryInk())
+		return
+	}
+	if sel.tab == 0 && len(services) == 0 {
+		uikit.EmptyPanel(iconImage("terminal"), locales.Text("暂无后台服务"), locales.Text("让 Ally 在后台启动开发服务器，运行状态和日志会显示在这里。"), nil)
+		return
+	}
+	if sel.tab != 0 && len(tasks) == 0 {
+		uikit.EmptyPanel(iconImage("clock"), locales.Text("暂无定时任务"), locales.Text("在对话里告诉 Ally 何时执行什么任务，就能在这里查看进度和结果。"), nil)
+		return
+	}
 	scope := ""
 	if sel.scope == 0 {
 		scope = sel.workspace
 	}
 	a.pageScroller(pagePane{section: scope, tab: sel.tab}).Children(func() {
-		ui.Column().Style(style.Gap(gapInline)).Children(func() {
+		ui.Column().Style(style.Gap(uikit.GapList)).Children(func() {
 			if sel.tab == 0 {
 				a.servicesSection(d, sel.scope, services)
 			} else {

@@ -33,7 +33,7 @@ const (
 
 // railMenuMinWidth keeps a group's popup from shrinking to the width of its
 // longest label: it hugs the entries, no wider.
-const railMenuMinWidth float32 = 132
+const railMenuMinWidth float32 = 162
 
 var baseModes = []modeItem{
 	{"chat", "Agent", "chat"},
@@ -624,7 +624,11 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 			if group.open {
 				folder = "folderopen"
 			}
-			uikit.SidebarRowIcon(iconImage(folder), a.secondaryInk())
+			folderInk := p.muted
+			if active {
+				folderInk = p.accent
+			}
+			uikit.SidebarRowIcon(iconImage(folder), folderInk)
 			uikit.SidebarRowLabel(workspaceLabel(row), railTreeLabelInk(p, active), active, false)
 		})
 		actionInset := railContentInset() - 2

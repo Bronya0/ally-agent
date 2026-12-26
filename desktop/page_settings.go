@@ -20,19 +20,19 @@ import (
 // One navigation entry owns the persistent section ID, its rail caption and
 // the corresponding renderer. The tabbed pages supply their own viewport.
 var settingsSections = [...]struct {
-	id, caption string
-	tabbed      bool
-	body        func(*desktop)
+	id, caption, icon string
+	tabbed            bool
+	body              func(*desktop)
 }{
-	{"通用", "", true, (*desktop).settingsGeneral},
-	{"高级", "", true, (*desktop).settingsAdvanced},
-	{"网络", "", false, func(a *desktop) { a.viewRegion("settings-network", a.settingsNetwork) }},
-	{"API", "", false, (*desktop).settingsAPI},
-	{"无头模式", "", false, (*desktop).settingsHeadless},
-	{"安全围栏", "安全", false, (*desktop).settingsFence},
-	{"版本亮点", "版本", false, (*desktop).settingsReleaseNotes},
-	{"支持开源", "", false, (*desktop).settingsDonate},
-	{"关于", "", false, (*desktop).settingsAbout},
+	{"通用", "", "settings", true, (*desktop).settingsGeneral},
+	{"高级", "", "toolbox", true, (*desktop).settingsAdvanced},
+	{"网络", "", "network", false, func(a *desktop) { a.viewRegion("settings-network", a.settingsNetwork) }},
+	{"API", "", "code", false, (*desktop).settingsAPI},
+	{"无头模式", "", "terminal", false, (*desktop).settingsHeadless},
+	{"安全围栏", "安全", "shield", false, (*desktop).settingsFence},
+	{"版本亮点", "版本", "history", false, (*desktop).settingsReleaseNotes},
+	{"支持开源", "", "star", false, (*desktop).settingsDonate},
+	{"关于", "", "info", false, (*desktop).settingsAbout},
 }
 
 // settingsGeneralSections 是「通用」分区标签的源文案。下标只在这里决定：
@@ -77,19 +77,21 @@ func (a *desktop) settingsPageBody() {
 		a.settings.Tab = "通用"
 	}
 	a.settingsTab = a.settings.Tab
-	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(gapSection), s.Align(s.Stretch), s.Justify(s.Start)).Children(func() {
-		ui.Column().Style(s.Width(140), s.NoShrink(true), s.Gap(3), s.Justify(s.Start)).Children(func() {
-			for _, section := range settingsSections {
-				label := section.caption
-				if label == "" {
-					label = section.id
+	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(gapPage), s.Align(s.Stretch), s.Justify(s.Start)).Children(func() {
+		// Keep the secondary navigation compact when the main rail is open.
+		// It shares the same truncation and keyboard semantics as the main rail.
+		width := uikit.LayoutWidth()
+		ui.ScrollView().Style(s.Width(func() float32 { return max(112, min(144, width()*0.20)) }), s.NoShrink(true), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(uikit.NavModeGap)).Children(func() {
+				for _, section := range settingsSections {
+					label := section.caption
+					if label == "" {
+						label = section.id
+					}
+					navItem("settings-"+section.id, locales.Text(label), section.icon, true, a.settings.Tab == section.id, nil, a.secondaryInk()).
+						OnClick(func() { a.selectSettingsSection(section.id) })
 				}
-				if section.id == "支持开源" {
-					label = locales.Text(label) + " ☕"
-				}
-				selectionRow("settings-"+section.id, label, a.settings.Tab == section.id, a.secondaryInk()).
-					OnClick(func() { a.selectSettingsSection(section.id) })
-			}
+			})
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Justify(s.Start)).Children(func() {
 			a.updateSettingsNote()
@@ -194,7 +196,7 @@ func (a *desktop) settingsGeneralContent(selected int) {
 	}
 	if selected == 0 {
 		a.languageSetting()
-		a.settingsCard("settings-appearance", locales.Text("主题与配色"), locales.Text("选择深色、浅色，或按本地时间自动切换。"), func() {
+		a.settingsCard("settings-appearance", locales.Text("主题与配色"), "", func() {
 			note := locales.Text("选择深色、浅色，或按本地时间自动切换。")
 			if a.prefs.Appearance == "auto" {
 				note = locales.Text("07:00–17:59 浅色，18:00–06:59 深色。")
@@ -224,7 +226,7 @@ func (a *desktop) settingsGeneralContent(selected int) {
 					a.savePrefs()
 				})
 			}
-			a.settingsRow("accent-row", locales.Text("配色"), locales.Text("选择你喜欢的配色。"), settingsControlWidth, func() ui.Element {
+			a.settingsRow("accent-row", locales.Text("配色"), "", settingsControlWidth, func() ui.Element {
 
 				return uikit.OptionGroup().Key("accent-options").Children(func() {
 					// Retired presets still resolve to blue without changing stored IDs.

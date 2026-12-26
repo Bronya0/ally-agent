@@ -2,6 +2,7 @@ package uikit
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,5 +81,24 @@ func TestCompactNoticePreservesErrorAndNormalizesWarning(t *testing.T) {
 	t.Cleanup(tt.Close)
 	if !tt.HasText("a warning with details") || !tt.HasText("fixture error") {
 		t.Fatal("warning or error not displayed")
+	}
+}
+
+func TestPlainAttachmentLongNameKeepsRemoveReachable(t *testing.T) {
+	removed := 0
+	name := strings.Repeat("very-long-attachment-name-", 12) + ".png"
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
+			AttachmentChip(AttachmentChipOptions{Key: "file", Name: name, Plain: true,
+				RemoveKey: "remove", RemoveLabel: "Remove attachment", OnRemove: func() { removed++ }})
+		})
+	}, 320, 240)
+	t.Cleanup(tt.Close)
+	item, ok := tt.AccessNamed("Remove attachment")
+	if !ok || item.Offscreen || item.Bounds.X < 0 || item.Bounds.X+item.Bounds.W > 321 || item.Bounds.Y+item.Bounds.H > 241 {
+		t.Fatalf("remove outside parent: %+v", item)
+	}
+	if err := tt.Click("Remove attachment"); err != nil || removed != 1 {
+		t.Fatalf("remove unreachable: %v, count=%d", err, removed)
 	}
 }

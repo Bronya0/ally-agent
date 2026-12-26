@@ -42,8 +42,6 @@ func TestAdaptiveChatWidthMounted(t *testing.T) {
 	t.Cleanup(tt.Close)
 	inputLabel := locales.Text("消息输入框")
 	groupLabel := locales.Text("工具分组 ") + "width-test-ptcgroup-0"
-	// Size readers publish following layout. Give them a frame before measuring.
-	tt.Frame()
 	if err := tt.Click(inputLabel); err != nil {
 		t.Fatal(err)
 	}
@@ -94,10 +92,9 @@ func TestAdaptiveChatHomeWidth(t *testing.T) {
 		}
 		return b
 	}
+	// Resize renders one frame. Waiting for a second hid the initial width jump.
 	for _, pane := range []float32{1600, 1200, 800, 320, 1200} {
 		tt.Resize(pane, 720)
-		tt.Frame()
-		tt.Frame()
 		b := input()
 		want := min(chatContentWidth(pane), pane-2*composerSideInset)
 		// Integrated card has its own border and horizontal padding.

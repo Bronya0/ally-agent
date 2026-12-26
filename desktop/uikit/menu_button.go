@@ -73,7 +73,8 @@ func MenuPanel(panel ui.Element, o MenuOptions) {
 		overflow = s.ClipY
 	}
 	panel.Style(s.MaxWidth(s.Percent(90)), s.MaxHeight(height), s.Padding(MenuPanelPadding), s.Overflow(overflow),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(RadiusCard))
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(RadiusCard),
+		s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.22)}))
 	if o.Width > 0 {
 		panel.Style(s.Width(o.Width))
 	}
@@ -97,8 +98,8 @@ func MenuRow(item ui.Element, label string, selected bool) ui.Element {
 		fill = SelectedFill(s.Palette.Accent)
 		hover = fill
 	}
-	return item.Label(label).Style(s.Width(s.Fill), s.NoShrink(true), s.MinHeight(28), s.MinWidth(0),
-		s.Padding(4, 8), s.Gap(GapField), s.Align(s.Center), s.Radius(RadiusSmall), s.Background(fill),
+	return item.Label(label).Style(s.Width(s.Fill), s.NoShrink(true), s.MinHeight(31), s.MinWidth(0),
+		s.Padding(5, 9), s.Gap(GapField), s.Align(s.Center), s.Radius(RadiusSmall), s.Background(fill),
 		s.Hover(s.Background(hover)), s.Focused(s.Background(hover)), ColorTransition())
 }
 
@@ -135,13 +136,13 @@ func MenuItemOn(item ui.Element, label string, o MenuItemOptions, ink ...s.Color
 			ui.Icon(o.Icon).Style(s.Width(15), s.Height(15), s.NoShrink(true))
 		}
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Text(label).Style(s.FontSize(FontBody), s.FontWeight(weight), s.SingleLine(true)).Unselectable()
+			ui.Text(label).Style(s.FontSize(FontSmall), s.FontWeight(weight), s.SingleLine(true), s.MinWidth(0)).Unselectable().TooltipTruncated()
 			if o.Subtitle != "" {
-				ui.Text(o.Subtitle).Style(s.FontSize(FontTiny), s.TextColor(SecondaryInk(ink)), s.SingleLine(true)).Unselectable()
+				ui.Text(o.Subtitle).Style(s.FontSize(FontTiny), s.TextColor(SecondaryInk(ink)), s.SingleLine(true), s.MinWidth(0)).Unselectable().TooltipTruncated()
 			}
 		})
 		if o.Trailing != "" {
-			ui.Text(o.Trailing).Style(s.FontSize(FontTiny), s.TextColor(SecondaryInk(ink)), s.SingleLine(true)).Unselectable()
+			ui.Text(o.Trailing).Style(s.FontSize(FontTiny), s.TextColor(SecondaryInk(ink)), s.SingleLine(true), s.MinWidth(0)).Unselectable().TooltipTruncated()
 		}
 	})
 }

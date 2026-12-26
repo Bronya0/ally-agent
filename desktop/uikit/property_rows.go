@@ -25,7 +25,7 @@ func PropertyRow(label, value string, o PropertyRowOptions) ui.Element {
 		if o.Monospace != "" {
 			text.Style(s.Font(o.Monospace))
 		}
-		Tooltip(text, value)
+		text.TooltipTruncated()
 		if o.Action != nil {
 			o.Action()
 		}

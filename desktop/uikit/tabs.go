@@ -106,6 +106,31 @@ func TabsSignal(selected *ui.Signal[int], o TabOptions, labels ...string) ui.Ele
 	return tabsSignal(selected, o, SecondaryInk(nil), labels...)
 }
 
+// ScrollTabs keeps tab visuals and horizontal strip behavior in UIKit. The
+// host owns the stable ScrollState and TabGesture used by this strip.
+func ScrollTabs(key any, st *ui.ScrollState, gesture *TabGesture, selected *int, o TabOptions, changed func(), labels ...string) ui.Element {
+	value, commit := Bind(selected)
+	return ScrollTabsSignal(key, st, gesture, value, o, func() {
+		commit()
+		if changed != nil {
+			changed()
+		}
+	}, labels...)
+}
+
+// ScrollTabsSignal is the signal-bound counterpart for selections that stay
+// mounted while their surrounding data changes.
+func ScrollTabsSignal(key any, st *ui.ScrollState, gesture *TabGesture, selected *ui.Signal[int], o TabOptions, changed func(), labels ...string) ui.Element {
+	o.Gesture = gesture
+	return ScrollableTabStrip(key, st, gesture, func(*TabGesture) {
+		tabs := TabsSignal(selected, o, labels...)
+		if changed != nil {
+			tabs.OnChange(changed)
+		}
+		tabs.Key("tabs")
+	})
+}
+
 func tabsSignal(v *ui.Signal[int], o TabOptions, secondary s.Color, labels ...string) ui.Element {
 	if o.Style == TabNative {
 		return ui.Tabs(v, labels...).Element
@@ -113,7 +138,7 @@ func tabsSignal(v *ui.Signal[int], o TabOptions, secondary s.Color, labels ...st
 	parts := ui.TabsBase(v)
 	track := parts.List.Style(s.AlignSelf(s.Start), s.NoShrink(true))
 	if o.Style == TabSegmented && !o.Secondary {
-		track.Style(s.Padding(3), s.Gap(2), s.Radius(7), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface))
+		track.Style(s.Padding(3), s.Gap(2), s.Radius(Radius), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface))
 	} else if o.Style == TabLine && !o.Secondary {
 		track.Style(s.Gap(14), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
 	} else {
@@ -122,7 +147,7 @@ func tabsSignal(v *ui.Signal[int], o TabOptions, secondary s.Color, labels ...st
 	var chrome s.Attr
 	switch {
 	case o.Style == TabSegmented:
-		chrome = s.Of(s.Radius(4), ChoiceColors(s.Palette.Accent, secondary))
+		chrome = s.Of(s.Radius(RadiusSmall), ChoiceColors(s.Palette.Accent, secondary))
 	case o.Secondary:
 		chrome = s.Of(s.Radius(0), s.Padding(0, 3), s.TextColor(secondary), s.Hover(s.TextColor(s.Palette.Text)),
 			s.Checked(s.TextColor(s.Palette.Accent)), ColorTransition())

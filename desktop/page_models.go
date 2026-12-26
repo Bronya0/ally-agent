@@ -6,6 +6,7 @@ import (
 	"ally-dev/locales"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -103,39 +104,43 @@ func (a *desktop) activeModelTab() int {
 	return a.modelTab.Peek()
 }
 
-// modelsPageBody keeps the toolbar, primary tabs and editor owners outside
-// list/config refreshes. Only a change of tab mounts another editor set.
+func (a *desktop) modelPageActions() {
+	tab := a.modelTabSelection()
+	pageAction(locales.Text("导入"), "download").OnClick(a.importModels)
+	ui.DynamicOn(tab.Get, func(tab int) {
+		a.viewRegion("models", func() {
+			hasModels := len(a.config.Models) > 0
+			switch tab {
+			case modelTabImage:
+				hasModels = a.config.ImageGeneration != nil && len(a.config.ImageGeneration.Models) > 0
+			case modelTabVoice:
+				hasModels = len(a.config.VoiceModels) > 0
+			}
+			pageAction(locales.Text("导出"), "upload").Disabled(!hasModels).OnClick(a.exportModels)
+		})
+	})
+	addEntryButton().OnClick(a.addModel)
+}
+
+// The provider and list share a filtered index. Keep the search input, tabs
+// and dialog owners outside the results so updates preserve focus and drafts.
 func (a *desktop) modelsPageBody() {
 	tab := a.modelTabSelection()
-	uikit.FilterBar(uikit.FilterBarOptions{Search: a.modelSearch.signal(), SearchKey: "model-search", SearchLabel: locales.Text("搜索模型"), Placeholder: locales.Text("搜索")}, nil, func() {
-		flat(locales.Text("导入")).OnClick(a.importModels)
-		ui.DynamicOn(tab.Get, func(tab int) {
-			a.viewRegion("models", func() {
-				hasModels := len(a.config.Models) > 0
-				switch tab {
-				case modelTabImage:
-					hasModels = a.config.ImageGeneration != nil && len(a.config.ImageGeneration.Models) > 0
-				case modelTabVoice:
-					hasModels = len(a.config.VoiceModels) > 0
+	uikit.FilterBar(uikit.FilterBarOptions{
+		Search: a.modelSearch.signal(), SearchKey: "model-search", SearchLabel: locales.Text("搜索模型"), Placeholder: locales.Text("搜索模型或供应商"),
+		Tabs: func() {
+			a.scrollSignalTabs("models-tabs", tab, uikit.TabOptions{Style: uikit.DefaultTabStyle}, func() {
+				if tab.Peek() != modelTabVoice {
+					a.cancelVoiceRecording()
 				}
-				flat(locales.Text("导出")).Disabled(!hasModels).OnClick(a.exportModels)
-			})
-		})
-		primary(locales.Text("添加")).OnClick(a.addModel)
-	})
-	a.scrollTabStrip("models-tabs", func(gesture *uikit.TabGesture) {
-		uikit.TabsSignal(tab, uikit.TabOptions{Style: uikit.DefaultTabStyle, Gesture: gesture},
-			locales.Text("对话模型"), locales.Text("图片模型"), locales.Text("语音模型")).Key("tabs").OnChange(func() {
-			if tab.Peek() != modelTabVoice {
-				a.cancelVoiceRecording()
-			}
-			if tab.Peek() == modelTabChat {
-				a.openChatModelEditorIfNeeded()
-			} else {
-				a.cancelOAuthWhenLeaving()
-			}
-		})
-	})
+				if tab.Peek() == modelTabChat {
+					a.openChatModelEditorIfNeeded()
+				} else {
+					a.cancelOAuthWhenLeaving()
+				}
+			}, locales.Text("对话模型"), locales.Text("图片模型"), locales.Text("语音模型"))
+		},
+	}, nil, nil)
 	ui.DynamicOn(tab.Get, a.modelResults)
 	ui.DynamicOn(tab.Get, func(tab int) {
 		switch tab {
@@ -170,7 +175,7 @@ func (a *desktop) addModel() {
 		a.editModel(-1)
 		list := buildChatModelList(a.config.Models, a.modelSearch.Peek(), a.recentChatModels())
 		if len(list.providers) > 0 {
-			a.modelDraft.ProviderName = list.providers[list.providerIndex(a.modelProvider.Peek())]
+			a.modelDraft.ProviderName = list.provider(a.modelProvider.Peek())
 		}
 		a.modelForm.Open.Set(true)
 	}
@@ -188,7 +193,33 @@ func (a *desktop) recentChatModels() []string {
 }
 
 func (a *desktop) modelResults(tab int) {
-	var list indexedMemo[chatModelListKey, chatModelList]
+	var filtered func() chatModelList
+	if tab == modelTabChat {
+		var index indexedMemo[chatModelListKey, chatModelList]
+		list := ui.NewMemoFunc(func() chatModelList {
+			a.viewRevision("models").Get()
+			a.viewRevision("model-results").Get()
+			query := a.modelSearch.Get()
+			recent := a.recentChatModels()
+			return index.get(len(a.config.Models), query+"\x00"+strings.Join(recent, "\x00"),
+				func(i int) chatModelListKey { return chatModelListKeyFor(a.config.Models[i]) },
+				func() chatModelList { return buildChatModelList(a.config.Models, query, recent) })
+		}, nil)
+		filtered = list.Get
+		// A refresh of model details need not rebuild the provider strip.
+		// The shared index is scoped to this tab, not the whole model page.
+		providers := ui.NewMemoFunc(func() []string { return list.Get().providers }, slices.Equal)
+		ui.Dynamic(func() {
+			order := providers.Get()
+			if len(order) == 0 {
+				return
+			}
+			selected := max(0, slices.Index(order, a.modelProvider.Peek()))
+			a.scrollTabsStyle("models-providers", &selected, uikit.TabOptions{Style: uikit.DefaultTabStyle, Secondary: true}, func() {
+				a.modelProvider.Set(order[selected])
+			}, order...)
+		})
+	}
 	ui.Dynamic(func() {
 		a.viewRevision("models").Get()
 		a.viewRevision("model-results").Get()
@@ -196,14 +227,12 @@ func (a *desktop) modelResults(tab int) {
 		var chatModels chatModelList
 		provider := ""
 		if tab == modelTabChat {
-			recent := a.recentChatModels()
-			chatModels = list.get(len(a.config.Models), query+"\x00"+strings.Join(recent, "\x00"),
-				func(i int) chatModelListKey { return chatModelListKeyFor(a.config.Models[i]) },
-				func() chatModelList { return buildChatModelList(a.config.Models, query, recent) })
-			provider = a.chatModelProviderTabs(chatModels, a.modelProvider.Get())
+			chatModels = filtered()
+			provider = chatModels.provider(a.modelProvider.Get())
 		}
+
 		a.pageScroller(pagePane{section: provider, query: query, tab: tab}).Children(func() {
-			ui.Column().Style(style.Gap(gapInline)).Children(func() {
+			ui.Column().Style(style.Gap(uikit.GapList)).Children(func() {
 				switch tab {
 				case modelTabImage:
 					a.imageModelsSection()
@@ -223,38 +252,21 @@ func (a *desktop) openChatModelEditorIfNeeded() {
 	}
 }
 
-func (list chatModelList) providerIndex(selected string) int {
-	for i, name := range list.providers {
-		if name == selected {
-			return i
-		}
-	}
-	return 0
-}
-
-func (a *desktop) chatModelProviderTabs(list chatModelList, selected string) string {
-	order := list.providers
-	if len(order) == 0 {
+// A search may hide the last choice. Only a user selection replaces it.
+func (list chatModelList) provider(selected string) string {
+	if len(list.providers) == 0 {
 		return selected
 	}
-	providerIndex := list.providerIndex(selected)
-	// The search box filters the list, so the provider the user picked can drop out of
-	// order. Falling back to the first match here is display only: writing it back into
-	// a.modelProvider would silently replace the user's choice for good, and clearing the
-	// search could not restore it. Only a real tab click owns the selection.
-	a.scrollSubTabs("models-providers", &providerIndex, func() {
-		a.modelProvider.Set(order[providerIndex])
-	}, order...)
-	return order[providerIndex]
+	return list.providers[max(0, slices.Index(list.providers, selected))]
 }
 
 func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int, provider string) {
 	if len(indices) == 0 {
 		if len(models) > 0 {
-			emptyState(locales.Text("没有匹配的模型"), locales.Text("清空上方搜索框可查看全部模型。"), a.secondaryInk())
+			uikit.EmptyPanel(iconImage("search"), locales.Text("没有匹配的模型"), locales.Text("清空上方搜索框可查看全部模型。"), nil)
 			return
 		}
-		emptyState(locales.Text("尚未配置对话模型"), locales.Text("点击“添加”创建第一个模型。"), a.secondaryInk())
+		uikit.EmptyPanel(iconImage("models"), locales.Text("尚未配置对话模型"), locales.Text("点击“添加”创建第一个模型。"), nil)
 		return
 	}
 
@@ -269,7 +281,7 @@ func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int,
 		if name != provider {
 			continue
 		}
-		uikit.ListItemCard("chat-model-"+modelKey(m), uikit.ListHeaderOptions{Title: modelTitle(m), Compact: true, Metadata: func() {
+		uikit.SummaryRow("chat-model-"+modelKey(m), uikit.ListHeaderOptions{Title: modelTitle(m), Compact: true, Metadata: func() {
 			neutralChip(apiFormatLabel(m.APIFormat))
 			if m.DisplayName != "" && m.DisplayName != m.Model {
 				neutralChip(m.Model)
@@ -280,6 +292,7 @@ func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int,
 				id := modelIdentity(m)
 				cardFlatBusyWhen(locales.Text("余额"), func() bool { return a.modelForm.entryBalance.Get(id).request != 0 }, a.modelSaving.Get).OnClick(func() { a.queryModelBalance(m) })
 			}
+
 			cardFlat(locales.Text("复制")).Disabled(a.modelSaving.Get).OnClick(func() { a.cloneModel(index) })
 			cardFlat(locales.Text("编辑")).Disabled(a.modelSaving.Get).OnClick(func() {
 				for i, item := range a.config.Models {
@@ -292,29 +305,31 @@ func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int,
 			})
 			cardDanger(locales.Text("删除")).Disabled(a.modelSaving.Get).OnClick(func() { a.deleteModel(m) })
 		}}, func() {
-			ui.Row().Style(style.Gap(gapSection)).Children(func() {
-				fieldNote(fmt.Sprintf("max %s · context %s", dashZero(m.MaxTokens), dashZero(m.ContextWindow)), a.secondaryInk())
-			})
 			base := m.BaseURL
 			if base == "" {
 				base = locales.Text("未配置 Base URL")
 			}
-			fieldNote(base, a.secondaryInk())
+			uikit.EllipsisText(base, uikit.EllipsisOptions{Selectable: true, Size: fsTiny})
+
 			ui.DynamicOn(func() string { return a.modelForm.entryBalance.Get(modelIdentity(m)).amount }, func(balance string) {
 				if balance == "" {
 					return
 				}
-				fieldNote(locales.Text("余额")+" "+balance, a.secondaryInk())
+				fieldNote(locales.Text("余额") + " " + balance)
 			})
+		}, func() {
+			context, output := modelTokenLimit(m.ContextWindow), modelTokenLimit(m.MaxTokens)
+			detail := locales.Text("上下文窗口") + " " + context + " / " + locales.Text("输出上限") + " " + output
+			uikit.Tooltip(neutralChip(context+" / "+output).Label(detail), detail)
 		})
 	}
 }
 
-func dashZero(v int) string {
+func modelTokenLimit(v int) string {
 	if v <= 0 {
 		return "-"
 	}
-	return fmt.Sprint(v)
+	return strings.ToLower(statsNumber(float64(v)))
 }
 
 func apiFormatLabel(format string) string {

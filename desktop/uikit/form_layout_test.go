@@ -52,9 +52,9 @@ func TestFormRowUsesAvailableWidth(t *testing.T) {
 }
 
 func TestFormRowKeepsFocusAndTextAcrossWrap(t *testing.T) {
-	width, value := float32(900), ""
+	width, value := ui.NewSignal(float32(900)), ""
 	tt := chineseTester(func() {
-		ui.Column().Style(s.Width(width)).Children(func() {
+		ui.Column().Style(s.Width(width.Get)).Children(func() {
 			FormCard("card", "Preferences", "", func() {
 				FormRow("field", "Editable", "", FormControlWidth, func() ui.Element {
 
@@ -68,7 +68,7 @@ func TestFormRowKeepsFocusAndTextAcrossWrap(t *testing.T) {
 	}
 	tt.Type("agent ")
 	for _, next := range []float32{360, 900, 580} {
-		width = next
+		width.Set(next)
 		tt.Frame()
 		input, ok := tt.AccessByRole(ui.RoleTextField, "Editable")
 		if !ok || !input.Focused || value != "agent " {
@@ -100,5 +100,30 @@ func TestFormRowLabelTogglesOnlyItsSwitch(t *testing.T) {
 	}
 	if !first || second {
 		t.Fatal("second label activation changed the wrong switch")
+	}
+}
+
+func TestFormRowStackedShortActionAlignsWithCaption(t *testing.T) {
+	width := ui.NewSignal(float32(900))
+	hits := 0
+	tt := chineseTester(func() {
+		ui.Column().Style(s.Width(width.Get)).Children(func() {
+			FormCard("card", "Preferences", "", func() {
+				FormRow("field", "Appearance", "Choose the theme.", FormControlWidth, func() ui.Element {
+					return Action("Choose", ActionOptions{}).OnClick(func() { hits++ })
+				})
+			})
+		})
+	}, 1000, 400)
+	t.Cleanup(tt.Close)
+	width.Set(480)
+	tt.Frame()
+	caption, captionOK := tt.Find("Appearance")
+	action, actionOK := tt.Find("Choose")
+	if !captionOK || !actionOK || action.Y <= caption.Y || action.X < caption.X-1 || action.X > caption.X+GapField {
+		t.Fatalf("stacked action detached from its explanation: caption=%v action=%v", caption, action)
+	}
+	if err := tt.Click("Choose"); err != nil || hits != 1 {
+		t.Fatalf("stacked action not reachable: %v / %d", err, hits)
 	}
 }

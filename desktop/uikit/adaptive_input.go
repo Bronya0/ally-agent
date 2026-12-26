@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	adaptiveInputRadius       float32 = 16
+	adaptiveInputRadius               = RadiusLarge
 	adaptiveInputHeaderHeight float32 = 68 // keeps the footer steady while the greeting responds to width
 )
 

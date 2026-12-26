@@ -62,7 +62,7 @@ type uiPrefs struct {
 }
 
 func defaultPrefs() uiPrefs {
-	return uiPrefs{Appearance: "dark", LastToolMode: backend.StandardMode, Palette: defaultPalette, RailWidth: 220, RailWorkspaceOpen: true, Avatar: "whale", TreeWidth: 270, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
+	return uiPrefs{Appearance: "dark", LastToolMode: backend.StandardMode, Palette: defaultPalette, RailWidth: railDefaultWidth, RailWorkspaceOpen: true, Avatar: "whale", TreeWidth: treeDefaultWidth, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
 }
 
 var prefsMu sync.Mutex
@@ -114,11 +114,11 @@ func readPrefsFile(path string) (uiPrefs, error) {
 		p.AutostartInitialized = true
 		return p, nil
 	}
-	if p.RailWidth < 160 || p.RailWidth > 360 {
-		p.RailWidth = 220
+	if p.RailWidth < railMinWidth || p.RailWidth > railMaxWidth {
+		p.RailWidth = railDefaultWidth
 	}
-	if p.TreeWidth < 150 || p.TreeWidth > 600 {
-		p.TreeWidth = 270
+	if p.TreeWidth < treeMinWidth || p.TreeWidth > treeMaxWidth {
+		p.TreeWidth = treeDefaultWidth
 	}
 	if p.Avatar == "image" {
 		p.Avatar = "glm"
@@ -612,24 +612,26 @@ type mcpForm struct {
 
 // skillsForm is the skills page + add-skill dialog state.
 type skillsForm struct {
-	Search         viewValue[string]
-	Source         viewValue[string]
-	Active         map[string]bool
-	Loading        bool
-	LoadRevision   uint64
-	ToggleBusy     map[string]bool
-	AddOpen        surfaceState
-	AddTarget      string
-	AddWorkspace   string
-	AddName        string
-	AddDesc        string
-	AddWhen        string
-	AddContent     string
-	AddBusy        viewValue[bool]
-	ViewOpen       surfaceState
-	view           viewData[skillDocument]
-	ViewRequestSeq uint64
-	ViewMD         *markdown.Options
+	Scan               skillScanEditor
+	ScanAgentsDisabled viewValue[bool]
+	Search             viewValue[string]
+	Source             viewValue[string]
+	Active             map[string]bool
+	Loading            bool
+	LoadRevision       uint64
+	ToggleBusy         map[string]bool
+	AddOpen            surfaceState
+	AddTarget          string
+	AddWorkspace       string
+	AddName            string
+	AddDesc            string
+	AddWhen            string
+	AddContent         string
+	AddBusy            viewValue[bool]
+	ViewOpen           surfaceState
+	view               viewData[skillDocument]
+	ViewRequestSeq     uint64
+	ViewMD             *markdown.Options
 }
 
 // sshForm is the SSH cluster page + editor dialog state.
