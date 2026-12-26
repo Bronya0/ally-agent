@@ -243,6 +243,12 @@ func toolDuration(m, result map[string]any) int64 {
 	return ms
 }
 
+// Long-running tools that expose sub-second receipts also show live elapsed
+// time. Wait already has a remaining-time countdown; MCP targets are opaque.
+func toolShowsLiveElapsed(name string, mcp bool) bool {
+	return mcp || toolKind(name) != "wait" && describeTool(name).showFastTiming
+}
+
 // toolElapsedText is the single policy for visible tool timings. Calls that
 // cross an execution/network boundary retain even fast measured durations;
 // routine local work only calls attention to delays of at least one second.

@@ -113,9 +113,27 @@ func (a *desktop) loadCommandDetail(t *conversation, index int, key string) {
 }
 
 func (a *desktop) commandDetailView(t *conversation, index int, key string, args, m map[string]any) {
+	// The command is still executing; no stored result exists to load yet.
+	state := toolState(m)
+	if state == "running" || state == "pending" {
+		return
+	}
 	detail := t.uiState().CommandDetails[key]
-
-	if detail == nil || detail.Loading {
+	if detail == nil {
+		// A run can terminate before the command sends a result event.
+		// In that case there is no in-flight result retrieval to animate.
+		switch state {
+		case "cancelled":
+			cancelledResult(a.secondaryInk())
+		case "error":
+			a.toolErrorNotice(m, toolResult(m))
+		default:
+			fieldNote(locales.Text("当前上下文暂不可用"), a.secondaryInk())
+			flat(locales.Text("重试")).OnClick(func() { a.loadCommandDetail(t, index, key); t.refreshTranscriptTool(index, -1) })
+		}
+		return
+	}
+	if detail.Loading {
 		ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 

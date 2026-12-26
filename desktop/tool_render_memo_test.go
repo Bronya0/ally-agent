@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"ally-dev/internal/tools/edit"
 
@@ -35,11 +36,11 @@ func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 	if initial > 280 || initial < 200 {
 		t.Fatalf("unexpected compact diff height: %v", initial)
 	}
-	if err := tt.Click("Expand diff"); err != nil {
+	if err := tt.Click("Show more 18 lines"); err != nil {
 		t.Fatalf("%v; texts=%v", err, tt.Texts())
 	}
 	expanded := scrollAnchor(t, tt, "Edit diff").H
-	if expanded <= initial || expanded > 530 {
+	if expanded <= initial || expanded > 700 {
 		t.Fatalf("diff expansion height %v -> %v", initial, expanded)
 	}
 	if err := tt.Click("工具详情 edit-call"); err != nil {
@@ -92,7 +93,7 @@ func TestEditShortDiffFitsContent(t *testing.T) {
 			t.Fatalf("chat diff exposes redundant header: %q", label)
 		}
 	}
-	if tt.HasText("Expand diff") {
+	if tt.HasText("Show more") {
 		t.Fatal("short diff should not need expansion")
 	}
 }
@@ -199,5 +200,188 @@ func TestDiffShowsRealLineNumbersAcrossOmittedContext(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing diff rows: %v", want)
+	}
+}
+
+func TestEditPreviewWheelScrollsOuterTranscript(t *testing.T) {
+	for _, malformed := range []bool{false, true} {
+		var b strings.Builder
+		b.WriteString("@@ -0,0 +1,100 @@\n")
+		for i := 0; i < 100; i++ {
+			fmt.Fprintf(&b, "+line-%03d\n", i)
+		}
+		if malformed {
+			b.WriteString("[diff truncated]\n")
+		}
+		a := &desktop{}
+		state := ui.NewScrollState()
+		tt := ui.NewTester(func() {
+			ui.Current().DisableAnimations()
+			ui.ScrollView().TrackScroll(state).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
+					a.diffBlock("edit-wheel", "example.txt", strings.TrimSuffix(b.String(), "\n"))
+					ui.Box().Style(s.Height(1000), s.NoShrink(true))
+				})
+			})
+		}, 700, 400)
+		before := state.Y()
+		tt.Scroll(scrollAnchor(t, tt, "Edit diff").Center(), 0, 100)
+		if state.Y() <= before {
+			t.Errorf("vertical wheel trapped by diff (raw=%t)", malformed)
+		}
+		tt.Close()
+	}
+}
+
+// A full-height preview must not acquire even a one-pixel vertical range on
+// other patch shapes (pure deletion, no newline, separated hunks).
+func TestEditPreviewWheelPassesThroughPatchShapes(t *testing.T) {
+	for _, source := range []string{
+		"@@ -1,2 +0,0 @@\n-old a\n-old b",
+		"@@ -1,1 +1,1 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file",
+		"@@ -1,2 +1,2 @@\n-old\n+new\n context\n@@ -100,1 +100,1 @@\n-last-old\n+last-new",
+	} {
+		for _, scale := range []float32{1, 1.25, 1.5} {
+			a := &desktop{}
+			st := ui.NewScrollState()
+			tt := ui.NewTester(func() {
+				ui.Current().DisableAnimations()
+				ui.ScrollView().TrackScroll(st).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() { a.diffBlock("patch", "main.go", source); ui.Box().Style(s.Height(1000), s.NoShrink(true)) })
+				})
+			}, 700, 400)
+			tt.SetScale(scale)
+			tt.Frame()
+			r := scrollAnchor(t, tt, "Edit diff")
+			before := st.Y()
+			tt.Scroll(r.Center(), 0, 100)
+			if st.Y() <= before {
+				t.Errorf("wheel trapped scale=%v patch=%q", scale, source)
+			}
+			tt.Close()
+		}
+	}
+}
+
+// A streaming tool result arrives while the transcript follows the bottom.
+// Test real painted pixels during the glide, not merely completed layout.
+func TestEditDiffPaintsAllVisibleRowsDuringFollow(t *testing.T) {
+	for _, scale := range []float32{1, 1.25, 1.5} {
+		t.Run(fmt.Sprint(scale), func(t *testing.T) {
+			a := &desktop{prefs: defaultPrefs()}
+			a.prefs.Appearance = "dark"
+			conv := &conversation{ID: "paint-edit", Busy: true, Workspace: t.TempDir()}
+			a.tabs = []*conversation{conv}
+			for i := 0; i < 15; i++ {
+				conv.Messages = append(conv.Messages, map[string]any{"role": "assistant", "content": fmt.Sprintf("prior message %d", i)})
+			}
+			tt := ui.NewTester(func() {
+				ui.Current().SetTheme(a.theme())
+				ui.Column().Style(s.Height(s.Fill), s.Width(s.Fill)).Children(func() { a.chatMessages(conv, 0) })
+			}, 900, 420)
+			defer tt.Close()
+			tt.SetScale(scale)
+			tt.Advance(time.Second)
+			a.applyToolEvent(conv, "tool:start", map[string]any{"name": "edit", "toolCallId": "paint", "args": `{"files":[{"path":"notrail.txt"}]}`})
+			tt.Frame()
+			tt.Advance(time.Second)
+			a.applyToolEvent(conv, "tool:result", map[string]any{"name": "edit", "toolCallId": "paint", "result": map[string]any{"files": []any{map[string]any{"path": "notrail.txt", "diff": "@@ -1,3 +1,5 @@\n+zero 0\n first a\n middle b\n last c\n+new d"}}}})
+			tt.Frame()
+			checked := 0
+			for _, dt := range []time.Duration{16 * time.Millisecond, 32 * time.Millisecond, 64 * time.Millisecond, 128 * time.Millisecond, 256 * time.Millisecond} {
+				tt.Advance(dt)
+				img := tt.Image()
+				r, ok := tt.Find("Edit diff")
+				if !ok || r.Y < 0 || (r.Y+r.H)*scale > float32(img.Bounds().Dy()) {
+					continue
+				}
+				// The first and last inserted rows have green backgrounds separated by
+				// three neutral context rows. The center column contains no glyphs.
+				x := int((r.X + r.W/2) * scale)
+				bands := 0
+				prev := false
+				for y := int(r.Y * scale); y < int((r.Y+r.H)*scale); y++ {
+					red, g, blue, _ := img.At(x, y).RGBA()
+					green := g > red+1500 && g > blue+700
+					if green && !prev {
+						bands++
+					}
+					prev = green
+				}
+				checked++
+				if bands != 2 {
+					t.Fatalf("visible patch painted %d of 2 inserted rows during follow, scale=%v rect=%+v", bands, scale, r)
+				}
+			}
+			if checked == 0 {
+				t.Fatal("fixture never exposed the whole patch during the glide")
+			}
+		})
+	}
+}
+
+func TestEditPreviewCapAndFullDialog(t *testing.T) {
+	for _, raw := range []bool{false, true} {
+		t.Run(fmt.Sprint(raw), func(t *testing.T) {
+			var b strings.Builder
+			b.WriteString("@@ -0,0 +1,200 @@\n")
+			for i := 0; i < 200; i++ {
+				fmt.Fprintf(&b, "+line-%03d\n", i)
+			}
+			if raw {
+				b.WriteString("[diff truncated]\n")
+			}
+			a := &desktop{}
+			st := ui.NewScrollState()
+			tt := ui.NewTester(func() {
+				ui.Current().DisableAnimations()
+				ui.ScrollView().TrackScroll(st).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.diffBlock("cap", "large.go", strings.TrimSuffix(b.String(), "\n")) })
+			}, 1000, 680)
+			defer tt.Close()
+			if _, ok := tt.Find("Full edit diff"); ok {
+				t.Fatal("full viewer mounted eagerly")
+			}
+			if err := tt.Click("View full diff"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			dialog := scrollAnchor(t, tt, "Full edit diff")
+			if dialog.H < 100 || dialog.H > 680 {
+				t.Fatalf("unbounded dialog: %+v", dialog)
+			}
+			tt.Scroll(dialog.Center(), 0, 1000)
+			if err := tt.Click("关闭"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if _, ok := tt.Find("Full edit diff"); ok {
+				t.Fatal("closed viewer retained")
+			}
+			if err := tt.Click("Show more 60 lines"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			st.ScrollTo(0, st.MaxY())
+			tt.Frame()
+			if err := tt.Click("Show more 48 lines"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			st.ScrollTo(0, st.MaxY())
+			tt.Frame()
+			if tt.HasText("Show more") || !tt.HasText("View full diff") {
+				t.Fatalf("inline cap did not stop expansion: %v", tt.Texts())
+			}
+			if h := scrollAnchor(t, tt, "Edit diff").H; h > 2700 {
+				t.Fatalf("inline preview exceeded height budget: %v", h)
+			}
+			if err := tt.Click("Show less"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if h := scrollAnchor(t, tt, "Edit diff").H; h > 300 {
+				t.Fatalf("collapse retained expanded rows: %v", h)
+			}
+		})
 	}
 }

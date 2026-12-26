@@ -59,7 +59,7 @@ func (a *desktop) toolPurposeText(key, purpose string, ink s.Color) {
 	text.TooltipTruncated()
 }
 
-func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state, elapsed string, number int, open bool) ui.Element {
+func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, timing func(), number int, open bool) ui.Element {
 	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, toolTreeInset, 0, gapTight).Description(toolStatusLabel(state))
 	button.Children(func() {
 
@@ -68,8 +68,8 @@ func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state, elaps
 		toolIcon(name, a.toolCallIconInk(name, state))
 		ui.Text(fmt.Sprintf("%d.", number)).Style(s.FontSize(fsTool), s.TextColor(ink), s.NoShrink(true))
 		a.toolPurposeText(key+"-text", purpose, ink)
-		if elapsed != "" {
-			toolDurationLabel(elapsed, ink)
+		if timing != nil {
+			timing()
 		}
 		a.toolStatusIndicator(state)
 		caret := "chevron"
@@ -95,7 +95,9 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 	if title == "" {
 		title = entry.verb
 	}
-	a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, toolElapsedText(entry.name, false, toolDuration(entry.message, toolResult(entry.message))), entry.number, open).OnClick(func() {
+	a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, func() {
+		renderToolElapsed(entry.name, entry.message, toolResult(entry.message), entry.state, false, a.secondaryInk())
+	}, entry.number, open).OnClick(func() {
 		t.uiState().ToolOpen[key] = !open
 		a.holdTranscriptPlace()
 		t.refreshTranscriptStructure(entry.index)

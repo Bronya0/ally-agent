@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package desktop
 
-import "testing"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"testing"
+	"time"
+)
 
 func TestToolElapsedPolicy(t *testing.T) {
 	for _, name := range []string{"command", "bash", "remote_read", "remote_edit", "remote_create_file", "remote_delete_path", "remote_run_command", "remote_transfer", "fetch", "http_request", "web_fetch", "run_code", "toolexec", "mcp__lookup", "image_generate", "image_edit", "wait"} {
@@ -44,6 +49,202 @@ func TestToolHeaderUsesElapsedPolicy(t *testing.T) {
 				}
 			} else if !tt.HasExactText(tc.want) {
 				t.Fatalf("missing %s: %v", tc.want, tt.Texts())
+			}
+		})
+	}
+}
+
+func TestCommandLiveTimeOnlyInExpandedGroup(t *testing.T) {
+	for _, name := range []string{"command", "remote_run_command"} {
+		t.Run(name, func(t *testing.T) {
+			a := &desktop{}
+			msg := groupCommand("timer", name, "running")
+			msg["args"] = `{"alias":"dev","purpose":"timer probe","command":"echo timer"}`
+			msg["result"] = map[string]any{}
+			conv := &conversation{ID: "live-time", Messages: []map[string]any{msg}}
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				c.DisableAnimations()
+				if msg["startedAt"] == nil {
+					msg["startedAt"] = c.Now()
+				}
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.chatMessages(conv, 0) })
+			}, 800, 600)
+			defer tt.Close()
+			header := "命令分组 live-time-commandgroup-0"
+			if name == "remote_run_command" {
+				header = "SSH Ran 1 command · dev"
+				if err := tt.Click(header); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tt.Advance(2 * time.Second)
+			if tt.HasExactText("2s") || tt.HasExactText("<1s") {
+				t.Fatal("folded group shows live timer")
+			}
+			if err := tt.Click(header); err != nil {
+				t.Fatal(err)
+			}
+			if !tt.HasExactText("2s") {
+				t.Fatalf("expanded command timer did not use actual start: %v", tt.Texts())
+			}
+			if name == "command" {
+				if err := tt.Click("工具目的 timer-purpose"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if err := tt.Click("命令结果 timer 运行中 echo timer"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if tt.HasText("正在读取上下文结果") {
+					t.Fatal("running command pretends to load a completed result")
+				}
+			} else {
+				if err := tt.Click("命令结果 timer"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tt.Advance(2 * time.Second)
+			timers := 0
+			for _, text := range tt.Texts() {
+				if text == "4s" {
+					timers++
+				}
+			}
+			if timers != 1 {
+				t.Fatalf("expected one updating timer, got %d: %v", timers, tt.Texts())
+			}
+			a.applyToolEvent(conv, "tool:result", map[string]any{"toolCallId": "timer", "name": name, "durationMs": 4100, "result": map[string]any{"exitCode": 0}})
+			tt.Frame()
+			tt.Advance(3 * time.Second)
+			if !tt.HasExactText("4s") || tt.HasExactText("7s") {
+				t.Fatalf("completed timer did not freeze at receipt: %v", tt.Texts())
+			}
+			if err := tt.Click(header); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if tt.HasExactText("4s") {
+				t.Fatal("collapsed group displays elapsed time")
+			}
+		})
+	}
+}
+
+func TestLongRunningToolsUseUnifiedLiveTiming(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		live bool
+	}{
+		{"fetch", true}, {"http_request", true}, {"web_fetch", true}, {"toolexec", true}, {"mcp__lookup", true}, {"image_generate", true}, {"image_edit", true}, {"remote_transfer", true}, {"remote_read", true}, {"read", false}, {"edit", false}, {"create", false}, {"calculate", false}, {"grep", false}, {"service", false}, {"scheduled_task", false}, {"ssh_cluster", false}, {"wait", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if toolShowsLiveElapsed(tc.name, false) != tc.live {
+				t.Fatal("live rule differs")
+			}
+			a := &desktop{}
+			m := map[string]any{"name": tc.name, "toolCallId": "timer", "status": "running", "args": `{"seconds":10}`}
+			conv := &conversation{ID: "live"}
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				if m["startedAt"] == nil {
+					m["startedAt"] = c.Now()
+				}
+				a.toolCard(conv, 0, m)
+			}, 800, 400)
+			defer tt.Close()
+			tt.Advance(2 * time.Second)
+			if tt.HasExactText("2s") != tc.live {
+				t.Fatalf("unexpected live elapsed: %v", tt.Texts())
+			}
+			if tc.name == "wait" && !tt.HasText("8s") {
+				t.Fatalf("wait lost countdown: %v", tt.Texts())
+			}
+			tt.Advance(2 * time.Second)
+			if tt.HasExactText("4s") != tc.live {
+				t.Fatalf("unexpected second tick: %v", tt.Texts())
+			}
+		})
+	}
+	if !toolShowsLiveElapsed("opaque-target", true) {
+		t.Fatal("MCP envelope must always show timing")
+	}
+}
+
+func TestPTCLiveTimeOnlyInExpandedGroup(t *testing.T) {
+	a := &desktop{}
+	m := ptcGroupCell("ptc", "timer cell", "print(1)", "running")
+	m["result"] = map[string]any{}
+	conv := &conversation{ID: "ptc-timer", Messages: []map[string]any{m}}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.DisableAnimations()
+		if m["startedAt"] == nil {
+			m["startedAt"] = c.Now()
+		}
+		a.chatMessages(conv, 800)
+	}, 800, 600)
+	defer tt.Close()
+	tt.Advance(2 * time.Second)
+	if tt.HasExactText("2s") {
+		t.Fatal("folded PTC has timer")
+	}
+	const header = "工具分组 ptc-timer-ptcgroup-0"
+	if err := tt.Click(header); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasExactText("2s") {
+		t.Fatalf("PTC timer missing: %v", tt.Texts())
+	}
+	tt.Advance(2 * time.Second)
+	if !tt.HasExactText("4s") {
+		t.Fatal("PTC timer not updating")
+	}
+	a.applyToolEvent(conv, "tool:result", map[string]any{"name": "run_code", "toolCallId": "ptc", "durationMs": 4100, "result": map[string]any{"output": "done"}})
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	if !tt.HasExactText("4s") || tt.HasExactText("6s") {
+		t.Fatal("PTC timer did not stop on completed receipt")
+	}
+	if err := tt.Click(header); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasExactText("4s") {
+		t.Fatal("collapsed PTC kept timer")
+	}
+}
+
+func TestInterruptedExpandedCommandStopsTimerWithoutFakeLoad(t *testing.T) {
+	for _, state := range []string{"cancelled", "error"} {
+		t.Run(state, func(t *testing.T) {
+			a := &desktop{}
+			m := groupCommand("interrupted", "command", "running")
+			m["result"] = map[string]any{}
+			m["startedAt"] = time.Now().Add(-5 * time.Second)
+			conv := &conversation{ID: "interrupted", Messages: []map[string]any{m}}
+			st := conv.uiState()
+			st.ToolOpen["interrupted-commandgroup-0"] = true
+			st.ToolOpen["interrupted"] = true
+			tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.chatMessages(conv, 0) }, 800, 600)
+			defer tt.Close()
+			settleRunningToolMessages(conv, state, "stopped")
+			tt.Frame()
+			if toolDuration(m, toolResult(m)) < 5000 {
+				t.Fatalf("terminal event lost elapsed duration: %v", m)
+			}
+			if tt.HasText("正在读取上下文结果") {
+				t.Fatal("interrupted command without receipt shows endless loading")
+			}
+			elapsed := toolElapsedText("command", false, toolDuration(m, toolResult(m)))
+			if !tt.HasExactText(elapsed) {
+				t.Fatalf("missing frozen timer: %v", tt.Texts())
+			}
+			tt.Advance(3 * time.Second)
+			if !tt.HasExactText(elapsed) {
+				t.Fatal("timer changed after interruption")
 			}
 		})
 	}

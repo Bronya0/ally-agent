@@ -594,11 +594,11 @@ func (a *desktop) toolGroupCommandEntry(t *conversation, entry toolGroupEntry, p
 	}
 	key := toolCardKey(t, entry.index, entry.message)
 	open := t.uiState().ToolOpen[key+"-purpose"]
-	timing := ""
-	if !open {
-		timing = toolElapsedText(entry.name, false, toolDuration(entry.message, toolResult(entry.message)))
-	}
-	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, timing, entry.number, open).OnClick(func() {
+	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, func() {
+		if !open {
+			renderToolElapsed(entry.name, entry.message, toolResult(entry.message), entry.state, false, a.secondaryInk())
+		}
+	}, entry.number, open).OnClick(func() {
 		defer t.refreshTranscriptStructure(entry.index)
 		t.uiState().ToolOpen[key+"-purpose"] = !open
 		a.holdTranscriptPlace()
@@ -661,9 +661,6 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 			if boolOf(result, "promotedToService") {
 				resultParts = append(resultParts, locales.Text("已转后台服务"))
 			}
-			if elapsed := toolElapsedText(entry.name, false, toolDuration(m, result)); elapsed != "" {
-				resultParts = append(resultParts, elapsed)
-			}
 			if len(resultParts) > 0 {
 				suffix := "(" + strings.Join(resultParts, "  ") + ")"
 
@@ -671,6 +668,7 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 				label := ui.Text(text).Style(style.FontSize(fsTool), style.TextColor(ink), style.SingleLine(true), style.NoShrink(true))
 				uikit.OverflowTooltip(label, text, suffix)
 			}
+			renderToolElapsed(entry.name, m, result, state, false, ink)
 		})
 		a.toolStatusIndicator(state)
 		caret := "chevron"
@@ -1032,14 +1030,9 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					neutralChip(locales.Text(fastCompactChip))
 				}
 			}
-			// Real remote operations keep their live timer. Local catalog
-			// queries (including ssh_cluster) do not start one.
-			if started, ok := m["startedAt"].(time.Time); isSSH && desc.showFastTiming && state == "running" && ok {
-				now := secondClock()
-				toolDurationLabel(func() string { return fmtDur(max(1, now().Sub(started).Milliseconds())) }, ink)
-			} else if elapsed := toolElapsedText(name, isMCP, toolDuration(m, result)); elapsed != "" {
-				toolDurationLabel(elapsed, ink)
-			}
+			// Long-running operations share one timing policy; the collapsed
+			// group summary never owns an elapsed timer.
+			renderToolElapsed(name, m, result, state, isMCP, ink)
 
 			a.toolStatusIndicator(state, reason)
 			if purpose != "" {
@@ -1265,21 +1258,14 @@ func (a *desktop) toolCallIconInk(name, state string) style.Color {
 	return a.toolNameInk(name)
 }
 
-// Success and failure take no separate space; the row carries its status
-// through color and its accessible description. Live and waiting calls retain
-// their existing indicators.
+// Normal execution takes no separate status badge. The composer owns the
+// run animation; long-running rows have live elapsed time and accessible state.
 func (a *desktop) toolStatusIndicator(state string, reasons ...string) ui.Element {
-	if state == "success" || state == "error" {
+	if state == "success" || state == "error" || state == "running" {
 		return ui.Element{}
 	}
 	label := toolStatusLabel(state)
 	ink := a.secondaryInk()
-	if state == "running" {
-		wave := ui.Row().Label(label).Style(style.NoShrink(true), style.Align(style.Center))
-		wave.Children(func() { statusWave(style.Palette.Accent) })
-		uikit.Tooltip(wave, label)
-		return wave
-	}
 	text := ui.Text(label).Style(style.FontSize(fsAux), style.TextColor(ink), style.NoShrink(true), style.SingleLine(true))
 	if len(reasons) > 0 && reasons[0] != "" {
 		uikit.Tooltip(text, reasons[0])
@@ -2196,4 +2182,19 @@ func isFoldableCommand(m map[string]any) bool {
 
 func toolDurationLabel[V ui.StringValue](value V, ink style.Color) {
 	uikit.ActivityMetadata(value, fsTool-2, ink)
+}
+
+// Only a mounted individual row owns a one-second clock. Completed calls use
+// their measured receipt; collapsing or completing the row releases the clock.
+func renderToolElapsed(name string, m, result map[string]any, state string, mcp bool, ink style.Color) {
+	if state == "running" || state == "pending" {
+		if started, ok := m["startedAt"].(time.Time); state == "running" && toolShowsLiveElapsed(name, mcp) && ok && !started.IsZero() {
+			now := secondClock()
+			toolDurationLabel(func() string { return fmtDur(max(1, now().Sub(started).Milliseconds())) }, ink)
+		}
+		return
+	}
+	if elapsed := toolElapsedText(name, mcp, toolDuration(m, result)); elapsed != "" {
+		toolDurationLabel(elapsed, ink)
+	}
 }

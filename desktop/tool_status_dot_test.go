@@ -32,7 +32,7 @@ func TestRemoteEditKeepsOperationLabelAndReportsState(t *testing.T) {
 				t.Fatalf("state no longer accessible: %+v", header)
 			}
 			_, hasIndicator := tt.Find(tc.label)
-			if hasIndicator != (tc.status == "running" || tc.status == "cancelled") {
+			if hasIndicator != (tc.status == "cancelled") {
 				t.Fatalf("unexpected visible status indicator for %s: %v", tc.status, tt.Texts())
 			}
 			if tc.status == "error" && !tt.HasText("E_MULTI_MATCH") {

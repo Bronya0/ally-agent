@@ -644,6 +644,13 @@ func settleRunningToolMessages(t *conversation, status, reason string) {
 			delete(call, "argsStreaming")
 			t.markHistoryAt(index)
 		}
+		// No individual receipt arrived. Freeze the elapsed frontend time
+		// at this terminal event rather than losing the visible running timer.
+		if started, ok := call["startedAt"].(time.Time); ok && !started.IsZero() && toolDuration(call, toolResult(call)) == 0 {
+			if elapsed := time.Since(started).Milliseconds(); elapsed > 0 {
+				call["durationMs"] = elapsed
+			}
+		}
 		call["status"], call["toolState"] = "success", "tool:result"
 		if status == "error" || status == "cancelled" {
 			call["status"], call["error"] = status, reason

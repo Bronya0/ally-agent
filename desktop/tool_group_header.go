@@ -116,11 +116,6 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 					}
 					ui.Text(fmt.Sprintf("%d.", pos+1)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
 					ui.Text(purpose).Style(style.FontSize(fsTool), style.TextColor(ink), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0))
-					if !open {
-						if elapsed := toolElapsedText(readGrepGroupName(m), false, toolDuration(m, toolResult(m))); elapsed != "" {
-							toolDurationLabel(elapsed, ink)
-						}
-					}
 				})
 				layout.n++
 			}

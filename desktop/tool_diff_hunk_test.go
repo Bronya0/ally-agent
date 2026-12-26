@@ -54,3 +54,22 @@ func TestToolDiffNativeAndRawFallback(t *testing.T) {
 		t.Fatalf("lost real context: %+v", patch)
 	}
 }
+
+func TestEditPreviewPrefixPreservesHunksAndCounts(t *testing.T) {
+	p, ok := editPatch("main.go", "@@ -10,2 +10,2 @@\n-old\n\\ No newline at end of file\n+new\n context\n@@ -200,1 +200,1 @@\n-last-old\n+last-new")
+	if !ok {
+		t.Fatal("fixture patch invalid")
+	}
+	small := previewPatch(p, 1)
+	if len(small.Hunks) != 1 || small.Hunks[0].OldStart != 10 || small.Hunks[0].OldLines != 1 || small.Hunks[0].NewStart != 9 || small.Hunks[0].NewLines != 0 || !slices.Equal(small.Hunks[0].Lines, []string{"-old", `\ No newline at end of file`}) {
+		t.Fatalf("incorrect first prefix: %+v", small.Hunks)
+	}
+	more := previewPatch(p, 4)
+	if len(more.Hunks) != 2 || more.Hunks[1].OldStart != 200 || more.Hunks[1].OldLines != 1 || more.Hunks[1].NewLines != 0 {
+		t.Fatalf("incorrect cross-hunk prefix: %+v", more.Hunks)
+	}
+	full := previewPatch(p, patchPreviewRows(p))
+	if len(full.Hunks) != 2 || !slices.Equal(full.Hunks[1].Lines, p.Hunks[1].Lines) || p.Hunks[0].OldLines != 2 || p.Hunks[0].NewLines != 2 || len(p.Hunks[0].Lines) != 4 {
+		t.Fatal("preview mutated the source patch")
+	}
+}

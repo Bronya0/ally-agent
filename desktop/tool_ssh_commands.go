@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
@@ -228,16 +227,7 @@ func (a *desktop) sshCommandOutcome(m, result map[string]any, state string) {
 	if issue != "" {
 		ui.Text(issue).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.NoShrink(true), s.NoWrap(true))
 	}
-	ms := toolDuration(m, result)
-	if started, ok := m["startedAt"].(time.Time); ok && state == "running" {
-		now := secondClock()
-		ui.Text(func() string { return fmtDur(max(1, now().Sub(started).Milliseconds())) }).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
-		a.toolStatusIndicator(state)
-		return
-	}
-	if duration := toolElapsedText("remote_run_command", false, ms); duration != "" {
-		ui.Text(duration).Style(s.Font(monoFamily), s.FontSize(fsSmall), s.TextColor(a.secondaryInk()), s.NoShrink(true), s.NoWrap(true))
-	}
+	renderToolElapsed("remote_run_command", m, result, state, false, a.secondaryInk())
 	if issue == "" && state != "success" {
 		a.toolStatusIndicator(state)
 	}

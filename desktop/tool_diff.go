@@ -3,7 +3,9 @@ package desktop
 
 import (
 	"ally-dev/desktop/uikit"
+	"ally-dev/locales"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -98,73 +100,174 @@ func foldedDiffLineCount(line string) int {
 	return n
 }
 
-// Keep long previews bounded; fit-content DiffView owns horizontal scrolling,
-// line numbers, syntax colors and changed-line backgrounds. Raw output reuses the
-// standard code preview instead of maintaining another diff renderer.
+// Mount only the visible prefix of a long patch; the transcript owns vertical
+// scrolling. A native DiffView handles syntax and horizontal scrolling but
+// never receives undisclosed lines.
 const (
-	compactEditDiffRows = 12
-	// MyGo v1.0.0-beta.16 reserves a 32 DIP block for every patch header,
-	// even if RenderSeparator omits its content. Trim only the leading
-	// block in the enclosing viewport. Between hunks, the space denotes
-	// a discontinuity rather than suggesting contiguous source lines.
+	compactEditDiffRows   = 12
+	moreEditDiffRows      = 60
+	maxInlineEditDiffRows = 120
+	// MyGo beta.16 reserves a 32 DIP block for each patch header even when
+	// RenderSeparator omits its content. Trim only the leading block.
 	nativePatchHeaderHeight = 32
 )
+
+// previewPatch takes a prefix of the displayed rows, leaving the original
+// patch immutable. Recount partial hunks so native line numbers stay exact.
+// Keep newline notes attached to their preceding line.
+func previewPatch(p editor.FilePatch, limit int) editor.FilePatch {
+	out := p
+	out.Hunks = nil
+	for _, h := range p.Hunks {
+		if limit <= 0 {
+			break
+		}
+		cut, oldLines, newLines := 0, 0, 0
+		for _, line := range h.Lines {
+			if strings.HasPrefix(line, "\\") {
+				cut++
+				continue
+			}
+			if limit <= 0 {
+				break
+			}
+			limit--
+			cut++
+			if line[0] != '+' {
+				oldLines++
+			}
+			if line[0] != '-' {
+				newLines++
+			}
+		}
+		if cut == 0 {
+			continue
+		}
+		if cut < len(h.Lines) {
+			if oldLines == 0 && h.OldLines > 0 {
+				h.OldStart--
+			}
+			if newLines == 0 && h.NewLines > 0 {
+				h.NewStart--
+			}
+			h.Lines = h.Lines[:cut]
+			h.OldLines, h.NewLines = oldLines, newLines
+		}
+		out.Hunks = append(out.Hunks, h)
+	}
+	return out
+}
+
+func patchPreviewRows(p editor.FilePatch) int {
+	rows := 0
+	for _, h := range p.Hunks {
+		for _, line := range h.Lines {
+			if !strings.HasPrefix(line, "\\") {
+				rows++
+			}
+		}
+	}
+	return rows
+}
 
 func (a *desktop) diffBlock(key, path, source string) {
 	if source == "" {
 		return
 	}
 	patch, ok := editPatch(path, source)
-	rows := strings.Count(strings.TrimSuffix(source, "\n"), "\n") + 1
+	var raw []string
+	rows := 0
 	if ok {
-		rows = 0
-		for _, h := range patch.Hunks {
-			rows += len(h.Lines) + 1
-		}
+		rows = patchPreviewRows(patch)
+	} else {
+		raw = strings.Split(strings.TrimSuffix(source, "\n"), "\n")
+		rows = len(raw)
 	}
-	expanded := ui.NewSignal(false)
-	height := func() float32 {
-		if expanded.Get() {
-			return min(520, float32(rows+2)*20)
-		}
-		return 260
-	}
+	inlineEnd := min(rows, maxInlineEditDiffRows)
+	limit := ui.NewSignal(min(rows, compactEditDiffRows))
+	full := ui.NewSignal(false)
 	ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)).Children(func() {
-		if ok {
-			state := nativePatchState(patch)
-			state.NoInvisibleCharacters = true
-			state.Inline = editor.DiffInlineNone
-			state.FitContent = true
-			state.RenderSeparator = func(el ui.Element, separator *editor.DiffSeparator) {
-				if separator.Header != "" {
-					el.Role(ui.RoleNone).Label("").PassThrough(true)
-					return
+		ui.DynamicOn(limit.Get, func(n int) {
+			if ok {
+				preview := previewPatch(patch, n)
+				state := nativePatchState(preview)
+				state.NoInvisibleCharacters = true
+				state.Inline = editor.DiffInlineNone
+				// FitContent clips its own rendered rows to the old visible range
+				// during a smooth-follow animation in a virtual transcript. A
+				// fixed, full-height bounded preview paints all disclosed rows in
+				// the first frame. The outer list alone clips and scrolls them.
+				state.LineHeight = 1.5
+				scale := ui.Current().Scale()
+				visibleRows := patchPreviewRows(preview)
+				height := func() float32 {
+					k := max(scale.Get(), 0.01)
+					lineHeight := float32(math.Round(float64(state.Font.Size*state.LineHeight*k))) / k
+					// Match the editor's float64 accumulation. At fractional DPI,
+					// a float32 sum can round down by a few millionths of a DIP,
+					// enough to make the inner editor consume the vertical wheel.
+					return float32(math.Ceil(float64(lineHeight)*float64(visibleRows) + nativePatchHeaderHeight*float64(len(preview.Hunks))))
 				}
-				editor.DefaultSeparator(el, separator)
-			}
-			body := func() {
-				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Overflow(s.Clip)).Children(func() {
-					uikit.DiffViewer(state).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.MarginTop(-nativePatchHeaderHeight))
+				state.RenderSeparator = func(el ui.Element, separator *editor.DiffSeparator) {
+					if separator.Header != "" {
+						el.Role(ui.RoleNone).Label("").PassThrough(true)
+						return
+					}
+					editor.DefaultSeparator(el, separator)
+				}
+				ui.Column().Key(key+"-scroll").Label("Edit diff").Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Overflow(s.Clip)).Children(func() {
+					uikit.DiffViewer(state).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Height(height), s.MarginTop(-nativePatchHeaderHeight))
+				})
+			} else {
+				// Keep sampled/truncated receipts as original text. Horizontal
+				// gestures remain native; ordinary vertical wheel passes through.
+				ui.ScrollView().Key(key+"-scroll").Label("Edit diff").Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Direction(s.Horizontal), s.Overflow(s.ScrollX)).Children(func() {
+					toolCodeLines(strings.Join(raw[:n], "\n"), "preview.diff", a.secondaryInk())
 				})
 			}
-			if rows > compactEditDiffRows {
-				ui.ScrollView().Key(key+"-scroll").Label("Edit diff").Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Height(height), s.Overflow(s.Scroll)).Children(body)
-			} else {
-				ui.Column().Key(key+"-scroll").Label("Edit diff").Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)).Children(body)
+			if n < inlineEnd || n > compactEditDiffRows || rows > inlineEnd {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(gapField), s.Wrap(true)).Children(func() {
+					if n < inlineEnd {
+						next := min(inlineEnd, n+moreEditDiffRows)
+						transcriptAction(key+"-more", fmt.Sprintf("Show more %d lines", next-n)).OnClick(func() { a.holdTranscriptPlace(); limit.Set(next) })
+					}
+					if n > compactEditDiffRows {
+						transcriptAction(key+"-less", "Show less").OnClick(func() { a.holdTranscriptPlace(); limit.Set(compactEditDiffRows) })
+					}
+					if rows > inlineEnd {
+						transcriptAction(key+"-full", "View full diff").OnClick(func() { a.holdTranscriptPlace(); full.Set(true) })
+					}
+				})
 			}
-		} else {
-			// No synthetic line numbers or omitted sample diagnostics.
-			uikit.CodePreview(uikit.CodePreviewOptions{Key: key + "-scroll", Label: "Edit diff", Expanded: true, Height: 260, Maximum: true},
-				func() { toolCodeLines(source, "preview.diff", a.secondaryInk()) }).Style(s.MaxHeight(height))
+		})
+		if rows > inlineEnd {
+			editFullDiffDialog(full, path, source, patch, ok)
 		}
-		if rows > compactEditDiffRows {
-			ui.DynamicOn(expanded.Get, func(open bool) {
-				label := "Expand diff"
-				if open {
-					label = "Show less"
-				}
-				transcriptAction(key+"-size", label).OnClick(func() { a.holdTranscriptPlace(); expanded.Set(!open) })
+	})
+}
+
+// The full saved receipt mounts only while the dialog is open. Native editor
+// scrolling is appropriate in this dedicated viewport, not the chat list.
+func editFullDiffDialog(open *ui.Signal[bool], path, source string, patch editor.FilePatch, valid bool) {
+	size := ui.Current().Size()
+	uikit.Dialog(open, widthModalWide, func(panel ui.Element) {
+		panel.Label("Full diff").Style(s.Width(func() float32 { return size.Get().Width * 0.9 }), s.Height(func() float32 { return size.Get().Height * 0.85 }))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(gapField)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(gapField)).Children(func() {
+				ui.Text(path).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Font(monoFamily), s.FontSize(fsTool)).TooltipTruncated()
+				iconAction("edit-full-diff-close", locales.Text("关闭"), "close", 24, func() { open.Set(false) })
 			})
-		}
+			if valid {
+				state := nativePatchState(patch)
+				state.Inline = editor.DiffInlineNone
+				state.NoInvisibleCharacters = true
+				uikit.DiffViewer(state).Label("Full edit diff").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+			} else {
+				buffer := editor.NewBuffer(source)
+				buffer.SetLanguage(editor.LanguageFor("preview.diff"))
+				state := &editor.State{Buffer: buffer, ReadOnly: true, Font: editor.Font{Family: monoFamily, Size: fsSmall}, NoScrollPastEnd: true}
+				uikit.CodeEditor(state).Label("Full edit diff").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+			}
+		})
 	})
 }
