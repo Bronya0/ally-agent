@@ -208,8 +208,6 @@ func (f *tasksForm) serviceDetail(id string) *ui.Signal[bool] {
 }
 
 func (a *desktop) servicesSection(d taskViewData, scope int, services []backend.ServiceInfo) {
-	running := (taskViewData{services: services}).counts().services
-	fieldNote(fmt.Sprintf(locales.Text("运行中 %d"), running), a.secondaryInk())
 	if len(services) == 0 {
 		emptyState(locales.Text("暂无后台服务"), locales.Text("模型通过 service 工具启动的后台进程会出现在这里。"), a.secondaryInk())
 		return
@@ -392,8 +390,7 @@ func serviceMeta(service backend.ServiceInfo) string {
 }
 
 func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.ScheduledTask) {
-	running := (taskViewData{tasks: tasks}).counts().scheduled
-	fieldNote(fmt.Sprintf(locales.Text("运行中 %d · 任务会持久保存，重新启动 Ally 后继续运行"), running), a.secondaryInk())
+	fieldNote(locales.Text("任务会持久保存，重新启动 Ally 后继续运行"), a.secondaryInk())
 	if len(tasks) == 0 {
 		emptyState(locales.Text("暂无定时任务"), locales.Text("可以让模型通过 scheduled_task 工具创建。"), a.secondaryInk())
 		return

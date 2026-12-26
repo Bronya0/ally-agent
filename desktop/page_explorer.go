@@ -287,7 +287,7 @@ func (a *desktop) fileEditor(file *workspaceFile, scope editorScope, group int) 
 				}
 				return file.Path
 			}
-			uikit.PaneToolbarTitle(toolbarKey+"-name", name, file.Path)
+			uikit.PaneToolbarTitle(toolbarKey+"-name", name)
 			if kind.hasMediaPlayer() {
 				a.workspaceMediaToolbar(file, scope, group)
 			}
@@ -407,8 +407,7 @@ func (a *desktop) fileTree() {
 		ui.Shortcut( // TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 			ui.Cmd, ui.KeyV, func() { a.pasteFiles(services, "") })
 		uikit.PaneBar(uikit.PaneBarOptions{Height: 42, PadX: padRow, Gap: 3, AlignCenter: true, BottomBorder: true}, func() {
-
-			uikit.SearchField(&a.filesF.Search.Input).Placeholder(locales.Text("搜索")).OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
+			uikit.SearchField(&a.filesF.Search.Input).Placeholder("").OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
 				Label(locales.Text("搜索工作区文件")).Style(s.Height(28), s.FontSize(fsSmall), s.MinWidth(0), s.Grow(1))
 			uikit.IconButton("explorer-refresh", locales.Text("刷新"), iconImage("refresh"), 22, uikit.IconQuiet, func() { a.searchFiles(a.filesF.Search.Input) }, ink)
 			if t := a.current(); t != nil {

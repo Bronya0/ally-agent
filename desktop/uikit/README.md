@@ -392,7 +392,7 @@ uikit.TabsWithOptions(&state.Provider,
 
 ## 标题栏标签与窗口控件
 
-`WorkspaceTabOn`、`WorkspaceTabLabelOn` 和 `FileTabLabelOn` 提供独立的标题栏标签外观；页面内 Tabs 保留 A/C 变体。标题栏标签常规尺寸为 44 DIP 高、64–220 DIP 宽，活跃和悬停背景只改变绘制，不改变命中区和文字布局。关闭动作、标签文字、是否可关闭及提示由调用方提供。工作区原生拖拽采用 8 DIP 启动距离和不透明主题拖影，文件标签仍保留其自有交互。分栏统一使用 `SplitHandleWidth`（10 DIP 命中范围），不增加 1 DIP 分隔线的视觉厚度或改变面板布局。
+`WorkspaceTabOn`、`WorkspaceTabLabelOn` 和 `FileTabLabelOn` 提供独立的标题栏标签外观；页面内 Tabs 保留 A/C 变体。标题栏标签常规尺寸为 40 DIP 高、64–220 DIP 宽，活跃和悬停背景只改变绘制，不改变命中区和文字布局。关闭动作、标签文字、是否可关闭及提示由调用方提供。工作区原生拖拽采用 8 DIP 启动距离和不透明主题拖影，文件标签仍保留其自有交互。分栏统一使用 `SplitHandleWidth`（10 DIP 命中范围），不增加 1 DIP 分隔线的视觉厚度或改变面板布局。
 
 主题色、状态色、图标按钮和 Tooltip 统一走组件入口。文本对比和状态灯填充是不同的视觉语义，不以固定深色模式色值绘制浅色主题。Tooltip 身份绑定锚点，正文更新不重播动画，且不抢锚点悬停。
 

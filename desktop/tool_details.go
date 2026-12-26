@@ -54,7 +54,7 @@ func (a *desktop) attachToolImage(t *conversation, m map[string]any) {
 	}
 	id := str(m, "toolCallId") + "-image"
 	if len(messageAttachmentList(m)) == 0 {
-		m["attachments"] = []any{map[string]any{"id": id, "name": map[bool]string{true: locales.Text("截图"), false: locales.Text("生成的图片")}[name == "screenshot"], "kind": "image", "generated": name != "screenshot", "imageRef": ref, "dataUrl": url, "type": str(data, "mime")}}
+		m["attachments"] = []any{map[string]any{"id": id, "name": map[bool]string{true: locales.Text("截图"), false: locales.Text("生成的图片")}[name == "screenshot"], "kind": "image", "generated": name != "screenshot", "toolImage": true, "imageRef": ref, "dataUrl": url, "type": str(data, "mime")}}
 		// A row that only carried a tool call now draws an image: it may open a
 		// history block where it did not before.
 		t.markHistory()

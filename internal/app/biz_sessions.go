@@ -1678,9 +1678,6 @@ func (a *App) TruncateSessionHistory(req TruncateSessionHistoryRequest) (int, er
 	}); err != nil {
 		return 0, err
 	}
-	// A rewind deletes conversational state, not just its transcript. Drop the
-	// old namespace while the mutation reservation still prevents another run.
-	a.dropPTC(sessionID)
 	a.syncExistingAPIRun(sessionID, sessionRunOutcome{})
 	a.mu.Lock()
 	delete(a.sessionRunOutcomes, sessionID)

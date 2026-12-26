@@ -18,7 +18,7 @@ func TestPaneToolbarClipsActionsButKeepsCloseFixed(t *testing.T) {
 		ui.Current().DisableAnimations()
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			PaneToolbar("lane", state, func() {
-				PaneToolbarTitle("title", "Long title", "Long title")
+				PaneToolbarTitle("title", "Long title")
 				for i := range 7 {
 					i := i
 					ui.ButtonBase().Key(i).Label(fmt.Sprintf("action%v", i)).Style(s.Width(72), s.Height(28), s.NoShrink(true)).

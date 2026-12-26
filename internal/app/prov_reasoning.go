@@ -853,14 +853,20 @@ func (t *chatRequestRewriteTransport) RoundTrip(req *http.Request) (*http.Respon
 		return base.RoundTrip(req)
 	}
 	if !t.skipRewrite {
-		body, err := readChatRewriteBody(req.Body)
+		buf := rewriteBufferPool.Get().(*bytes.Buffer)
+		buf.Reset()
+		body, err := readChatRewriteBody(req.Body, buf)
 		_ = req.Body.Close()
 		if err != nil {
+			releaseRewriteBuffer(buf)
 			return nil, err
 		}
 		rewritten := body
 		if patched, ok := patchChatRequestFields(body, t.reasoningKey, t.turnDetails, t.promptCacheKey, t.pinStore, t.stopThinking); ok {
 			rewritten = patched
+			// The patched body is a fresh buffer; the parsed source is no longer
+			// referenced and can be reused by the next request.
+			releaseRewriteBuffer(buf)
 		}
 		// Restore a replayable body: the SDK may retry the request object, so
 		// GetBody must yield the rewritten bytes every time — otherwise net/http
@@ -883,18 +889,30 @@ func (t *chatRequestRewriteTransport) RoundTrip(req *http.Request) (*http.Respon
 	return resp, nil
 }
 
+const rewriteBufferPoolLimit = 8 << 20
+
+var rewriteBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+func releaseRewriteBuffer(buf *bytes.Buffer) {
+	if buf.Cap() > rewriteBufferPoolLimit {
+		return
+	}
+	buf.Reset()
+	rewriteBufferPool.Put(buf)
+}
+
 // The SDK's in-memory request body can write its bytes in one pass. Keep the
 // usual read path for other bodies, including those with unspecified length.
-func readChatRewriteBody(body io.Reader) ([]byte, error) {
+func readChatRewriteBody(body io.Reader, dst *bytes.Buffer) ([]byte, error) {
 	if source, ok := body.(io.WriterTo); ok {
-		var dst bytes.Buffer
-		_, err := source.WriteTo(&dst)
+		_, err := source.WriteTo(dst)
 		if err == io.EOF {
 			err = nil
 		}
 		return dst.Bytes(), err
 	}
-	return io.ReadAll(body)
+	_, err := io.Copy(dst, body)
+	return dst.Bytes(), err
 }
 
 // chatRequestRewriteNeeded reports whether any chatRequestRewriteTransport

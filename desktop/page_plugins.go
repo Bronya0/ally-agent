@@ -148,7 +148,7 @@ func pluginName(p backend.PluginInfo) string {
 func (a *desktop) pluginPageActions() {
 	services := ui.Current()
 
-	uikit.Tooltip(pageAction(locales.Text("开发教程"), "book"), locales.Text("在浏览器打开插件开发文档")).OnClick(func() {
+	pageAction(locales.Text("开发教程"), "book").OnClick(func() {
 		services.OpenURL("https://github.com/Bronya0/ally-agent/blob/main/docs/plugin-system.md")
 	})
 	pageAction(locales.Text("刷新"), "refresh").Disabled(a.pluginsF.Busy).OnClick(func() { a.refreshPlugins(true) })
@@ -185,9 +185,7 @@ func (a *desktop) pluginsPageBody() {
 }
 
 func (a *desktop) pluginEmptyState() {
-	uikit.EmptyPanel(iconImage("package"), locales.Text("安装第一个插件"), locales.Text("从 ZIP 包或本机目录安装插件，给 Ally 添加自己的页面。"), func() {
-		uikit.Link(locales.Text("开发教程")+"  →", "https://github.com/Bronya0/ally-agent/blob/main/docs/plugin-system.md").Style(s.FontSize(fsBody))
-	}).Key("plugin-empty")
+	uikit.EmptyPanel(iconImage("package"), locales.Text("安装第一个插件"), locales.Text("从 ZIP 包或本机目录安装插件，给 Ally 添加自己的页面。"), nil).Key("plugin-empty")
 }
 
 func (a *desktop) pluginRow(p backend.PluginInfo) {
@@ -198,11 +196,8 @@ func (a *desktop) pluginRow(p backend.PluginInfo) {
 			version += "@" + p.Version
 		}
 		fieldNote(version, a.secondaryInk())
-		switch {
-		case !p.Valid:
+		if !p.Valid {
 			statusBadge(locales.Text("不可用"), "error")
-		case !p.Enabled:
-			statusBadge(locales.Text("已禁用"), "idle")
 		}
 	}, Actions: func() {
 		enabled := p.Enabled

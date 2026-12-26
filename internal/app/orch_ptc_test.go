@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -18,33 +19,6 @@ import (
 	"time"
 )
 
-// Stop and reap the interpreter before testing.TempDir cleanup: Windows
-// cannot remove a workspace while the worker still holds it as its cwd.
-func stopPTCTestWorkers(t *testing.T, a *App) {
-	t.Helper()
-	a.ptcMu.Lock()
-	workers := make([]*ptcWorker, 0, len(a.ptcWorkers))
-	for _, w := range a.ptcWorkers {
-		workers = append(workers, w)
-	}
-	a.ptcMu.Unlock()
-	a.stopAllPTC()
-	deadline := time.NewTimer(5 * time.Second)
-	defer deadline.Stop()
-	for _, w := range workers {
-		select {
-		case <-w.done:
-		case <-deadline.C:
-			t.Error("PTC worker did not exit during test cleanup")
-			return
-		}
-	}
-	a.ptcMu.Lock()
-	defer a.ptcMu.Unlock()
-	if len(a.ptcWorkers) != 0 {
-		t.Error("PTC cleanup left a live worker")
-	}
-}
 func ptcTestContext(ctx context.Context) context.Context {
 	_, ctx = ptcPresentation(ctx, chatTools(), true)
 	return ctx
@@ -95,44 +69,38 @@ func TestPTCWindowsPrefersExecutableOverShim(t *testing.T) {
 		t.Fatalf("expected executable %q, got %q: %v", real, exe, err)
 	}
 	a := &App{}
-	defer stopPTCTestWorkers(t, a)
 	r := ptcTestRun(t, a, ptcTestContext(t.Context()), ConfigState{Workspace: t.TempDir()}, "shim", "print(123)")
 	if r.Output != "123\n" || r.Error != "" {
 		t.Fatalf("worker handshake/output failed: %+v", r)
 	}
 }
-func TestPTCPersistentAndIsolatedSessions(t *testing.T) {
+func TestPTCIsolatesEveryCall(t *testing.T) {
 	a := &App{}
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	ctx := ptcTestContext(t.Context())
 	cfg := ConfigState{Workspace: t.TempDir()}
-	r := ptcTestRun(t, a, ctx, cfg, "one", "x=41\nprint(x)")
-	if !r.StateReset || r.Output != "41\n" || r.Error != "" {
-		t.Fatalf("first: %+v", r)
+	r := ptcTestRun(t, a, ctx, cfg, "one", "import builtins, os; builtins.saved = 41; x = saved; print(x+1, os.getpid())")
+	value, rawPID, _ := strings.Cut(strings.TrimSpace(r.Output), " ")
+	pid, err := strconv.Atoi(rawPID)
+	if value != "42" || err != nil || pid <= 0 || r.Error != "" {
+		t.Fatalf("state unavailable within call: %+v", r)
 	}
-	r = ptcTestRun(t, a, ctx, cfg, "one", "x+=1\nprint(x)")
-	if r.StateReset || r.Output != "42\n" || r.Error != "" {
-		t.Fatalf("second: %+v", r)
+	if isProcessAlive(pid) {
+		t.Fatalf("PTC process %d still running after return", pid)
 	}
-	r = ptcTestRun(t, a, ctx, cfg, "two", "print('x' in globals())")
-	if r.Output != "False\n" || !r.StateReset {
-		t.Fatalf("isolation: %+v", r)
-	}
-	a.dropPTC("one")
-	r = ptcTestRun(t, a, ctx, cfg, "one", "print('x' in globals())")
-	if r.Output != "False\n" || !r.StateReset {
-		t.Fatalf("reset: %+v", r)
+	r = ptcTestRun(t, a, ctx, cfg, "one", "import builtins; print('x' in globals(), hasattr(builtins, 'saved'))")
+	if r.Output != "False False\n" || r.Error != "" {
+		t.Fatalf("call inherited interpreter state: %+v", r)
 	}
 }
+
 func TestPTCBindingAndOutput(t *testing.T) {
 	a := &App{}
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	ctx := ptcTestContext(t.Context())
 	cfg := ConfigState{Workspace: t.TempDir()}
 	r := ptcTestRun(t, a, ctx, cfg, "one", `r=tools.call("not_a_real_tool", {})
@@ -150,18 +118,16 @@ func TestPTCCancellationClearsState(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	ctx := ptcTestContext(t.Context())
 	cfg := ConfigState{Workspace: t.TempDir()}
-	ptcTestRun(t, a, ctx, cfg, "one", "x=1")
-	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	short, cancel := context.WithTimeout(ctx, 350*time.Millisecond)
 	defer cancel()
-	r := ptcTestRun(t, a, short, cfg, "one", "while True: pass")
-	if r.Error == "" {
-		t.Fatal("expected cancellation")
+	r := ptcTestRun(t, a, short, cfg, "one", "x = 1\nwhile True: pass")
+	if r.Error == "" || r.Interpreter != toolCancelled {
+		t.Fatalf("expected cancellation: %+v", r)
 	}
 	r = ptcTestRun(t, a, ctx, cfg, "one", "print('x' in globals())")
-	if !r.StateReset || r.Output != "False\n" {
+	if r.Output != "False\n" {
 		t.Fatalf("reset: %+v", r)
 	}
 }
@@ -198,7 +164,6 @@ func TestPTCParallelRealTools(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	cfg := ConfigState{Workspace: t.TempDir(), ToolConcurrency: 2}
 	r := ptcTestRun(t, a, ptcTestContext(t.Context()), cfg, "real", `results = tools.parallel([("calculate", {"expression":"1+2"}), {"name":"calculate","args":{"expression":"3*4"}}])
 print([r["data"]["value"] for r in results])`)
@@ -212,7 +177,6 @@ func TestPTCChatThroughMainLoop(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	recorder := &compactRecorder{done: make(chan struct{})}
 	a.events = nativeEventSink{send: recorder.Emit}
 	srv := &planCheckServer{script: func(round int, request string) string {
@@ -245,13 +209,19 @@ func TestPTCChatThroughMainLoop(t *testing.T) {
 			return sseChatToolCallChunk("ptc1", ptcToolName, `{"code":"schema = tools.describe('calculate')[0]; a, b = tools.parallel([('calculate', {'expression':'40'}), ('calculate', {'expression':'2'})]); x = a['data']['value'] + b['data']['value']; print(x)","description":"discover and batch calculations"}`) + sseChatFinishChunk("tool_calls") + sseDone
 		}
 		if round == 2 {
-			if !strings.Contains(request, "state_reset=true") || !strings.Contains(request, "42") || !strings.Contains(request, "parallel batches=1; schema lookups=1") {
+			if !strings.Contains(request, "42") || !strings.Contains(request, "parallel batches=1; schema lookups=1") {
 				t.Error("missing PTC output")
 			}
-			return sseChatToolCallChunk("ptc2", ptcToolName, `{"code":"print(x+1)","description":"reuse variable"}`) + sseChatFinishChunk("tool_calls") + sseDone
+			return sseChatToolCallChunk("ptc2", ptcToolName, `{"code":"print(42+1 if 'x' not in globals() else 0)","description":"compute independently"}`) + sseChatFinishChunk("tool_calls") + sseDone
 		}
-		if !strings.Contains(request, "43") {
-			t.Error("missing retained value")
+		var secondOutput string
+		for _, m := range req.Messages {
+			if m.Role == openai.ChatMessageRoleTool && m.ToolCallID == "ptc2" {
+				secondOutput = m.Content
+			}
+		}
+		if !strings.Contains(secondOutput, "43") {
+			t.Error("missing independent calculation")
 		}
 		return sseChatChunk("done") + sseChatFinishChunk("stop") + sseDone
 	}}
@@ -317,7 +287,6 @@ func TestPTCDiscoveryUsesFrozenBindings(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	all := chatTools()
 	var enabled []openai.Tool
 	var want ptcDefinition
@@ -344,13 +313,13 @@ inspect(definition)`)
 	}
 	for _, name := range []string{"ask", "command", "unknown"} {
 		r = ptcTestRun(t, a, ctx, cfg, "discover", fmt.Sprintf("tools.describe(%q)", name))
-		if r.StateReset || !strings.Contains(r.Error, "unavailable PTC binding") || len(r.Calls) != 0 {
-			t.Fatalf("disabled/direct tool exposed or worker reset: %+v", r)
+		if !strings.Contains(r.Error, "unavailable PTC binding") || len(r.Calls) != 0 {
+			t.Fatalf("disabled/direct tool exposed: %+v", r)
 		}
 	}
-	r = ptcTestRun(t, a, ctx, cfg, "discover", `print(definition["name"])`)
-	if r.StateReset || r.Error != "" || r.Output != "remote_read\n" {
-		t.Fatalf("schema did not persist: %+v", r)
+	r = ptcTestRun(t, a, ctx, cfg, "discover", `print(tools.describe("remote_read")[0]["name"])`)
+	if r.Error != "" || r.Output != "remote_read\n" {
+		t.Fatalf("frozen binding unavailable in new call: %+v", r)
 	}
 }
 
@@ -381,7 +350,6 @@ func TestPTCInvalidBatchAndUTF8Output(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	ctx := ptcTestContext(t.Context())
 	cfg := ConfigState{Workspace: t.TempDir()}
 	r := ptcTestRun(t, a, ctx, cfg, "unicode", `x = "中文"
@@ -389,10 +357,10 @@ tools.parallel([("calculate", {"expression":"2+2"}), ("calculate", [])])`)
 	if r.Error == "" || len(r.Calls) != 0 || r.ParallelBatches != 0 {
 		t.Fatalf("malformed batch must not execute peers: %+v", r)
 	}
-	r = ptcTestRun(t, a, ctx, cfg, "unicode", `print(x)
+	r = ptcTestRun(t, a, ctx, cfg, "unicode", `print("中文" if "x" not in globals() else "retained")
 print("你好" * 10000)`)
-	if r.Error != "" || r.StateReset || !utf8.ValidString(r.Output) || len(r.Output) > 12*1024 ||
+	if r.Error != "" || !utf8.ValidString(r.Output) || len(r.Output) > 12*1024 ||
 		!strings.HasPrefix(r.Output, "中文\n你好") || !strings.HasSuffix(r.Output, "[output truncated]") {
-		t.Fatalf("bad UTF-8 output: bytes=%d reset=%v error=%q", len(r.Output), r.StateReset, r.Error)
+		t.Fatalf("bad UTF-8 output: bytes=%d error=%q", len(r.Output), r.Error)
 	}
 }

@@ -66,7 +66,7 @@ var toolTable = map[string]toolDescriptor{
 	"wait":               {"Wait", false, true, "hourglass"},
 	"image_generate":     {"Image Generation", true, true, "image"},
 	"image_edit":         {"Image Edit", true, true, "image"},
-	"micro_compact":      {"MicroCompact", false, false, "compress"},
+	"micro_compact":      {"MicroCompact", false, false, "purify"},
 }
 
 // Keep the server identity consistent across independent SSH cards.

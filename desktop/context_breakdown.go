@@ -84,7 +84,7 @@ func contextToolName(name string, ink s.Color) {
 	if name == "unknown" {
 		name = locales.Text("未知工具")
 	}
-	uikit.Tooltip(ui.Text(name).Style(s.FontSize(fsTiny), s.TextColor(ink), s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0)), name)
+	ui.Text(name).Style(s.FontSize(fsTiny), s.TextColor(ink), s.SingleLine(true), s.Grow(1), s.Basis(0), s.MinWidth(0)).TooltipTruncated()
 }
 
 func contextToolNumber(text string, width float32, ink s.Color) ui.Element {

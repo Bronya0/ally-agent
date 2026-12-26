@@ -782,6 +782,12 @@ func (t *conversation) publishAttachmentTiles() {
 	}
 }
 
+// attachmentIsToolImage reports images produced by tools, including rows saved
+// before the explicit mark existed.
+func attachmentIsToolImage(att map[string]any) bool {
+	return boolOf(att, "toolImage") || boolOf(att, "generated") || strings.HasSuffix(str(att, "id"), "-image")
+}
+
 type attachmentTileState struct {
 	bitmap   *ui.Bitmap
 	ref, err string
@@ -817,6 +823,9 @@ func (a *desktop) messageAttachmentTile(t *conversation, att map[string]any, lon
 				w, h := bm.Size()
 				dw, dh := fitBox(float32(w), float32(h), maxW, maxH)
 				tip := fmt.Sprintf("%s\n%d×%d", name, w, h) + locales.Text(" · 点击放大")
+				if attachmentIsToolImage(att) {
+					tip = fmt.Sprintf("%d×%d", w, h) + locales.Text(" · 点击放大")
+				}
 
 				uikit.Tooltip(ui.Image(bm).Fit(ui.Contain).Style(style.Width(dw), style.Height(dh), style.MaxWidth(style.Percent(100)), style.Cursor(style.CursorPointer)), tip).
 					OnClick(func() { a.openImagePreview(t, att) })
@@ -831,8 +840,9 @@ func (a *desktop) messageAttachmentTile(t *conversation, att map[string]any, lon
 				})
 			}
 			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
-
-				uikit.Tooltip(ui.Text(short(name, 18)).Style(style.FontSize(fsAux), style.TextColor(a.secondaryInk())), name)
+				if !attachmentIsToolImage(att) {
+					uikit.Tooltip(ui.Text(short(name, 18)).Style(style.FontSize(fsAux), style.TextColor(a.secondaryInk())), name)
+				}
 				if !state.hasImage {
 					if size := int64(num(att, "size")); size > 0 {
 						fieldNote(fmtBytes(size), a.secondaryInk())
@@ -900,7 +910,7 @@ func (a *desktop) recordGeneratedImage(t *conversation, p map[string]any) {
 		}
 	}
 	if att == nil {
-		att = map[string]any{"id": id, "name": locales.Text("生成的图片"), "kind": "image", "generated": true}
+		att = map[string]any{"id": id, "name": locales.Text("生成的图片"), "kind": "image", "generated": true, "toolImage": true}
 		m["attachments"] = appendAttachment(m["attachments"], att)
 		// The row draws an image now, where a text-only row may draw nothing.
 		t.markHistory()

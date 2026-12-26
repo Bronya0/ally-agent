@@ -3,61 +3,22 @@ package app
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"ally-dev/internal/tools/schemautil"
 	openai "github.com/sashabaranov/go-openai"
 )
-
-func TestPTCRejectsAStaleCellBeforeExecuting(t *testing.T) {
-	a := NewApp()
-	if err := a.PTCAvailable(); err != nil {
-		t.Skip(err)
-	}
-	defer stopPTCTestWorkers(t, a)
-	cfg := ConfigState{Workspace: t.TempDir()}
-	ctx := ptcTestContext(t.Context())
-	id := "stale-cell"
-	fresh, reset := a.ptcRequestContext(ctx, id, cfg.Workspace)
-	if !reset {
-		t.Fatal("fresh state missing notice")
-	}
-	ptcTestRun(t, a, fresh, cfg, id, "x=41")
-	previous, reset := a.ptcRequestContext(ctx, id, cfg.Workspace)
-	if reset {
-		t.Fatal("live worker incorrectly reset")
-	}
-	a.dropPTC(id)
-	payload, _ := json.Marshal(map[string]string{"code": "tools.create(path='unexpected.txt',content='bad')", "description": "stale script"})
-	r := a.execPTC(previous, cfg, id, payload)
-	if r.OK || r.ErrorCode != "E_PTC_STATE_RESET" {
-		t.Fatalf("stale program not rejected: %+v", r)
-	}
-	if _, err := os.Stat(filepath.Join(cfg.Workspace, "unexpected.txt")); !os.IsNotExist(err) {
-		t.Fatalf("stale program acted: %v", err)
-	}
-	fresh, reset = a.ptcRequestContext(ctx, id, cfg.Workspace)
-	if !reset {
-		t.Fatal("fresh notice after reset missing")
-	}
-	if got := ptcTestRun(t, a, fresh, cfg, id, "print('x' in globals())"); got.Output != "False\n" || !got.StateReset {
-		t.Fatalf("fresh state: %+v", got)
-	}
-}
 
 func TestPTCNestedReadImageIsAttachedNotSerialized(t *testing.T) {
 	a := NewApp()
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	cfg := ConfigState{Workspace: t.TempDir()}
 	if err := os.WriteFile(filepath.Join(cfg.Workspace, "image.png"), []byte("\x89PNG\r\n\x1a\nmock"), 0600); err != nil {
 		t.Fatal(err)
@@ -89,7 +50,6 @@ func TestPTCParallelLanesAndOrderedMutation(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	cfg := ConfigState{Workspace: t.TempDir(), ToolConcurrency: 4}
 	r := ptcTestRun(t, a, ptcTestContext(t.Context()), cfg, "ordered", `a,b=tools.parallel([('create',{'path':'ordered.txt','content':'ready'}),('read',{'files':[{'path':'ordered.txt'}]})]); print(a['outcome'],b['outcome']); print(b['data']['files'][0]['content'])`)
 	if !strings.Contains(r.Output, "ready") || r.ParallelBatches != 0 || r.toolOutcome() != toolSucceeded {
@@ -129,7 +89,6 @@ func TestPTCAggregateFailureAndDeadlines(t *testing.T) {
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	r := ptcTestRun(t, a, ctx, cfg, "failure", `ok=tools.calculate(expression="1+1"); bad=tools.call("not_available",{}); print(ok["outcome"],bad["outcome"])`)
 	if r.Interpreter != toolSucceeded || r.toolOutcome() != toolPartial || len(r.Calls) != 2 || r.Calls[1].ErrorCode != "E_TOOL_DISABLED" {
 		t.Fatalf("nested failure hidden: %+v", r)
@@ -167,65 +126,23 @@ func TestPTCPurposeAndOutputSchema(t *testing.T) {
 	}
 }
 
-func TestPTCRejectsConcurrentSDKButRetainsBoundMethods(t *testing.T) {
+func TestPTCRejectsConcurrentSDK(t *testing.T) {
 	a := NewApp()
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	cfg := ConfigState{Workspace: t.TempDir()}
 	ctx := ptcTestContext(t.Context())
 	id := "threaded"
 	r := ptcTestRun(t, a, ctx, cfg, id, `import threading
-old_tools=tools
 calc=tools.calculate
 failures=[]
 def worker():
     try: tools.calculate(expression="1+1")
     except RuntimeError as exc: failures.append(str(exc))
 t=threading.Thread(target=worker); t.start(); t.join()
-print(len(failures),tools.calculate(expression="1+1")["data"]["value"])`)
+print(len(failures),calc(expression="1+1")["data"]["value"])`)
 	if r.Output != "1 2\n" || len(r.Calls) != 1 {
 		t.Fatalf("concurrent SDK call interleaved: %+v", r)
-	}
-	r = ptcTestRun(t, a, ctx, cfg, id, `print(old_tools.describe("calculate")[0]["name"])
-print(calc(expression="0")["data"].get("value",0))`)
-	if r.Output != "calculate\n0\n" || len(r.Calls) != 1 || r.SchemaLookups != 1 {
-		t.Fatalf("persistent bound SDK method lost: %+v", r)
-	}
-}
-
-// Cancellation while the model is thinking happens outside execPTC, so
-// previous successful cells must not leave a live namespace for the next run.
-func TestFinishCancelledRunResetsIdlePTC(t *testing.T) {
-	a := newIsolatedChatTestApp(t)
-	if err := a.PTCAvailable(); err != nil {
-		t.Skip(err)
-	}
-	defer stopPTCTestWorkers(t, a)
-	const id, run = "cancelled-ptc", "cancelled-between-cells"
-	cfg := ConfigState{Workspace: t.TempDir()}
-	ctx := ptcTestContext(t.Context())
-	ptcTestRun(t, a, ctx, cfg, id, "x=41")
-	if _, fresh := a.ptcRequestContext(ctx, id, cfg.Workspace); fresh {
-		t.Fatal("successful cell did not retain state")
-	}
-	// Successful run teardown also cancels its delegate context; it must
-	// preserve the namespace even though that context is now cancelled.
-	registerApiRun(t, a, "completed-ptc", id)
-	completeCtx, stopDelegates := context.WithCancel(t.Context())
-	stopDelegates()
-	a.finishRun(runFinish{ctx: completeCtx, sessionID: id, runID: "completed-ptc", workspace: cfg.Workspace, started: time.Now()}, nil, runOutcome{kind: "done"})
-	if got := ptcTestRun(t, a, ctx, cfg, id, "print(x)"); got.StateReset || got.Output != "41\n" {
-		t.Fatalf("successful run reset namespace: %+v", got)
-	}
-	registerApiRun(t, a, run, id)
-	a.finishRun(runFinish{ctx: t.Context(), sessionID: id, runID: run, workspace: cfg.Workspace, started: time.Now()}, nil, runOutcome{kind: "cancelled", message: "cancelled"})
-	next, fresh := a.ptcRequestContext(ctx, id, cfg.Workspace)
-	if !fresh {
-		t.Fatal("cancelled run retained idle interpreter")
-	}
-	if got := ptcTestRun(t, a, next, cfg, id, "print('x' in globals())"); !got.StateReset || got.Output != "False\n" {
-		t.Fatalf("next run inherited cancelled state: %+v", got)
 	}
 }

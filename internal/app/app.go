@@ -165,8 +165,6 @@ type skillListCacheEntry struct {
 
 // App is the Wails-bound application module.
 type App struct {
-	ptcMu                  sync.Mutex
-	ptcWorkers             map[string]*ptcWorker
 	sessionContextSettings map[string]contextSettingsSnapshot
 	sessionToolOverrides   map[string]map[string]bool
 	runtime                runtimeLifecycle
@@ -1626,8 +1624,10 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 		return "", errors.New("an update is being installed; restart before starting another task")
 	}
 	req.ToolMode = NormalizeToolMode(req.ToolMode)
+	var ptcPython string
 	if req.ToolMode == PTCMode {
-		if _, err := findPTCPython(context.Background()); err != nil {
+		var err error
+		if ptcPython, err = findPTCPython(context.Background()); err != nil {
 			return "", err
 		}
 	}
@@ -1690,9 +1690,8 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 		cancel()
 		return "", errRunLimit
 	}
-	overridesChanged := false
 	if req.ToolOverrides != nil {
-		overridesChanged = a.setSessionToolOverridesLocked(req.SessionID, req.ToolOverrides)
+		a.setSessionToolOverridesLocked(req.SessionID, req.ToolOverrides)
 	}
 	if live, ok := a.liveBreakdown[req.SessionID]; ok && live.hasRequestContext && NormalizeToolMode(live.toolMode) != req.ToolMode {
 		a.invalidateToolModeMeasurementLocked(req.SessionID)
@@ -1748,8 +1747,8 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 		a.stripSessionReasoning(req.SessionID)
 	}
 
-	if req.ToolMode != PTCMode || overridesChanged || modelChanged {
-		a.dropPTC(req.SessionID)
+	if ptcPython != "" {
+		ctx = context.WithValue(ctx, ptcPythonKey{}, ptcPython)
 	}
 	go a.runChat(ctx, runID, req, cfg)
 	return runID, nil
@@ -1834,7 +1833,6 @@ type runFinish struct {
 // finishRun is the single end-of-run exit: one line per step, in the order the
 // steps depend on each other. Independent steps run concurrently.
 func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, outcome runOutcome) {
-	resetPTC := outcome.kind == "cancelled" || errors.Is(f.ctx.Err(), context.DeadlineExceeded)
 	// Stop admission before checkpointing. Inputs accepted before an error or
 	// cancellation still belong in history, even if the model never saw them.
 	if outcome.kind == "done" && f.handoffReply == "" && len(messages) > 0 {
@@ -1914,13 +1912,6 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 	}
 	if outcome.kind == "error" {
 		a.logAppError("agent run failed", "runId", f.runID, "session", f.sessionID, "error", logHead(outcome.message, 500))
-	}
-	// The user can cancel between cells, while a model request is pending.
-	// Reset any retained Python state before admitting a subsequent run.
-	// The delegate context is also deliberately cancelled after a successful
-	// run, so its generic context.Canceled does not imply user interruption.
-	if resetPTC {
-		a.dropPTC(f.sessionID)
 	}
 	// Headless clients may submit another task from the terminal event.
 	// Publish idle and the result in one critical section before notifying.
@@ -2168,7 +2159,6 @@ func (a *App) releaseSessionIfIdle(sessionID string, deleteHistory bool, observe
 	// Provider reasoning artifacts (thinking signatures, encrypted reasoning)
 	// belong to turns that no longer exist once the session is released.
 	a.reasoningStash.clearSession(sessionID)
-	a.dropPTC(sessionID)
 
 	a.subRunsMu.Lock()
 	for id, run := range a.subRuns {
@@ -2610,9 +2600,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 
 		var modelResp *modelStreamResult
 		var toolProgress *toolCallProgressTracker
-		// A successful model attempt owns the namespace identity it saw. The
-		// batch must not silently run a stale script in a freshly started worker.
-		stepToolCtx := ctx
 		toolBatchID := fmt.Sprintf("%d", finish.steps)
 		var err error
 		// 一步内的适配器重试、换 key、上下文恢复和整轮重试共用预算。
@@ -2637,13 +2624,8 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				})
 			}
 			requestMessages := messages
-			stepToolCtx = ctx
-			ptcFresh := false
-			if req.ToolMode == PTCMode && toolsContainBuiltin(tools, ptcToolName) {
-				stepToolCtx, ptcFresh = a.ptcRequestContext(ctx, sessionID, cfg.Workspace)
-			}
 			notice, noticeAfter := a.microcompactNotice(sessionID, messages, tools)
-			if len(updates) > 0 || stepPlanCheck != nil || notice != "" || ptcFresh {
+			if len(updates) > 0 || stepPlanCheck != nil || notice != "" {
 				requestMessages = append(make([]openai.ChatCompletionMessage, 0, len(messages)+4), messages...)
 				if len(updates) > 0 {
 					updateMessage = delegateUpdateMessage(updates)
@@ -2657,9 +2639,6 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				}
 				if notice != "" {
 					requestMessages = append(requestMessages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice})
-				}
-				if ptcFresh {
-					requestMessages = append(requestMessages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: ptcFreshNamespaceNotice})
 				}
 			}
 			emittedEvents := false
@@ -2946,7 +2925,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// Keep the model history in call order while each tool publishes its
 		// result independently through the UI event sink.
 		batchPlanRevision := a.planRevisionFor(sessionID)
-		outcomes := a.executeMainToolBatch(stepToolCtx, cfg, runID, sessionID, toolBatchID, toolCalls)
+		outcomes := a.executeMainToolBatch(ctx, cfg, runID, sessionID, toolBatchID, toolCalls)
 
 		// Did this batch do work the plan does not reflect? A batch that moved the
 		// plan answers that itself; only work done without a plan write leaves

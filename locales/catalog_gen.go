@@ -9996,13 +9996,13 @@ func (msgs Messages) Ui2a80c82ef0c8() string {
 	return Catalog.Format(msgs.locale, "ui_2a80c82ef0c8", nil)
 }
 
-// Ui0f5b0144e4db says "Limit the range by text type and save it when leaving the settings page."
+// Ui0f5b0144e4db says "Ranges vary by text type."
 // in the language the app shows.
 func Ui0f5b0144e4db() string {
 	return Catalog.Say("ui_0f5b0144e4db", nil)
 }
 
-// Ui0f5b0144e4db says "Limit the range by text type and save it when leaving the settings page."
+// Ui0f5b0144e4db says "Ranges vary by text type."
 // in the language of msgs.
 func (msgs Messages) Ui0f5b0144e4db() string {
 	return Catalog.Format(msgs.locale, "ui_0f5b0144e4db", nil)
@@ -17388,13 +17388,13 @@ func (msgs Messages) Ui311d93ba7765() string {
 	return Catalog.Format(msgs.locale, "ui_311d93ba7765", nil)
 }
 
-// Ui52ec77f6ec1a says "Running %[1]d · The task will be saved persistently and will continue to run after restarting Ally"
+// Ui52ec77f6ec1a says "Tasks are saved and resume when Ally restarts."
 // in the language the app shows.
 func Ui52ec77f6ec1a() string {
 	return Catalog.Say("ui_52ec77f6ec1a", nil)
 }
 
-// Ui52ec77f6ec1a says "Running %[1]d · The task will be saved persistently and will continue to run after restarting Ally"
+// Ui52ec77f6ec1a says "Tasks are saved and resume when Ally restarts."
 // in the language of msgs.
 func (msgs Messages) Ui52ec77f6ec1a() string {
 	return Catalog.Format(msgs.locale, "ui_52ec77f6ec1a", nil)
@@ -20832,13 +20832,25 @@ func (msgs Messages) UiToolModeChatNote() string {
 	return Catalog.Format(msgs.locale, "ui_tool_mode_chat_note", nil)
 }
 
-// UiToolModePtcNote says "Persistent Python orchestration"
+// UiToolImagePreview says "Image preview"
+// in the language the app shows.
+func UiToolImagePreview() string {
+	return Catalog.Say("ui_tool_image_preview", nil)
+}
+
+// UiToolImagePreview says "Image preview"
+// in the language of msgs.
+func (msgs Messages) UiToolImagePreview() string {
+	return Catalog.Format(msgs.locale, "ui_tool_image_preview", nil)
+}
+
+// UiToolModePtcNote says "Run Python in a fresh process for each call"
 // in the language the app shows.
 func UiToolModePtcNote() string {
 	return Catalog.Say("ui_tool_mode_ptc_note", nil)
 }
 
-// UiToolModePtcNote says "Persistent Python orchestration"
+// UiToolModePtcNote says "Run Python in a fresh process for each call"
 // in the language of msgs.
 func (msgs Messages) UiToolModePtcNote() string {
 	return Catalog.Format(msgs.locale, "ui_tool_mode_ptc_note", nil)

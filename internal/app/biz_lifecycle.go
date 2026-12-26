@@ -197,7 +197,6 @@ func (a *App) stopRuntime(timeout time.Duration) error {
 	for _, cancel := range cancels {
 		cancel()
 	}
-	a.stopAllPTC()
 	deadline, stopDeadline := context.WithTimeout(context.Background(), timeout)
 	defer stopDeadline()
 	end, _ := deadline.Deadline()

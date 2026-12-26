@@ -33,8 +33,8 @@ func PaneToolbar(key string, state *ui.ScrollState, actions, fixedRight func()) 
 
 // PaneToolbarTitle has a known flexible width; actions retain their native
 // sizes, and full text is available without affecting the lane's geometry.
-func PaneToolbarTitle[V ui.StringValue](key string, label V, tip string) ui.Element {
-	return Tooltip(ui.Text(label).Key(key).Style(s.FontSize(FontSmall), s.Basis(0), s.Grow(1), s.SingleLine(true), s.MinWidth(0)), tip)
+func PaneToolbarTitle[V ui.StringValue](key string, label V) ui.Element {
+	return ui.Text(label).Key(key).Style(s.FontSize(FontSmall), s.Basis(0), s.Grow(1), s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
 }
 
 type PaneBarOptions struct {

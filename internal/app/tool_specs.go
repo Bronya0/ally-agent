@@ -596,7 +596,7 @@ func compactToolDataForModel(name string, result toolResult, fullJSON string) st
 	name = normalizeToolName(name)
 	if name == ptcToolName {
 		if r, ok := result.Data.(ptcResult); ok {
-			text := fmt.Sprintf("state_reset=%t; nested calls=%d; parallel batches=%d; schema lookups=%d", r.StateReset, len(r.Calls), r.ParallelBatches, r.SchemaLookups)
+			text := fmt.Sprintf("nested calls=%d; parallel batches=%d; schema lookups=%d", len(r.Calls), r.ParallelBatches, r.SchemaLookups)
 			text += "; interpreter=" + string(r.Interpreter)
 			if r.ImagesOmitted > 0 {
 				text += fmt.Sprintf("; images omitted=%d (cell image budget; read fewer images)", r.ImagesOmitted)
@@ -608,7 +608,7 @@ func compactToolDataForModel(name string, result toolResult, fullJSON string) st
 				}
 			}
 			if failed > 0 {
-				text += fmt.Sprintf("; non-successful calls=%d (inspect stored tool results before retrying)", failed)
+				text += fmt.Sprintf("; non-successful calls=%d (verify effects before retrying)", failed)
 				shown := 0
 				for i, receipt := range r.Calls {
 					if receipt.Outcome == toolSucceeded {

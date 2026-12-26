@@ -492,7 +492,7 @@ func (a *desktop) saveSkill() {
 func skillCardActions(name, _ string, enabled *bool, busy bool, view func(), toggle func(bool)) ui.Element {
 	return ui.Row().Style(style.NoShrink(true), style.Gap(gapSection), style.Align(style.Center)).Children(func() {
 
-		uikit.Tooltip(cardFlat(locales.Text("查看")), locales.Text("查看 SKILL.md 内容")).OnClick(view)
+		cardFlat(locales.Text("查看")).OnClick(view)
 
 		uikit.SwitchWithOptions(enabled, name, uikit.SwitchOptions{Loading: busy}).Key("enabled").OnChange(func() { toggle(*enabled) })
 	})

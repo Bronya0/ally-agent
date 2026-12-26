@@ -298,7 +298,7 @@ func (a *desktop) settingsGeneralContent(selected int) {
 				return uikit.Slider(&a.settings.BgOpacity, 0, 1).Key("bg-opacity").Label(locales.Text("背景图透明度")).Style(s.Width(s.Fill))
 			})
 		})
-		a.settingsCard("settings-fonts", locales.Text("阅读字号"), locales.Text("按文字类型限制范围，离开设置页面时保存。"), func() {
+		a.settingsCard("settings-fonts", locales.Text("阅读字号"), locales.Text("按文字类型限制范围。"), func() {
 			ui.Row().Key("font-grid").Style(s.Wrap(true), s.Gap(gapPage), s.Padding(gapField, 0, gapField, 0), s.Align(s.Start)).Children(func() {
 
 				for index, item := range []struct {

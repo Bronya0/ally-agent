@@ -16,7 +16,7 @@ const (
 	NavInset             float32 = 6
 	NavFontSize                  = FontBody
 	NavToggleIconSize    float32 = 16
-	CaptionHeight                = 44
+	CaptionHeight                = 40
 )
 
 var navLabelInk = s.LightDark(s.Palette.Text, s.Palette.Text.Alpha(0.89))

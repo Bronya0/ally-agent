@@ -32,7 +32,7 @@ func FileTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, activ
 func workspaceTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, active, busy, canClose func() bool, closeIcon *ui.SVG, close func(), secondary ...s.Color) ui.Element {
 	c := ui.Current()
 	hover := ui.NewSignal(false)
-	row.Group().Label(label).Style(s.Height(44), s.NoShrink(true), s.MinWidth(64), s.MaxWidth(220),
+	row.Group().Label(label).Style(s.Height(CaptionHeight), s.NoShrink(true), s.MinWidth(64), s.MaxWidth(220),
 		s.Padding(0, GapSection), s.Gap(5), s.Align(s.Center), s.Cursor(s.CursorPointer)).OnHover(hover.Set)
 	Tooltip(row, func() string {
 		if busy() {

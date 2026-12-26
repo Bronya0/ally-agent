@@ -64,71 +64,6 @@ func TestChatModeProjectsToolOnlyBackgroundAndMeter(t *testing.T) {
 	check(a.buildSessionPrefixMessages(id, cfg, nil, PTCMode), true)
 }
 
-func TestPTCRewindDropsWorkerAndNotifiesBeforeFirstCell(t *testing.T) {
-	a := newIsolatedChatTestApp(t)
-	if err := a.PTCAvailable(); err != nil {
-		t.Skip(err)
-	}
-	defer stopPTCTestWorkers(t, a)
-	cfg := a.config
-	id := "rewind-cell-state"
-	// Seed history and actual interpreter data in the turn that will be deleted.
-	if err := a.saveHistory(id, []openai.ChatCompletionMessage{{Role: "user", Content: "first"}, {Role: "assistant", Content: "first answer"}, {Role: "user", Content: "delete me"}, {Role: "assistant", Content: "deleted answer"}}); err != nil {
-		t.Fatal(err)
-	}
-	ctx := ptcTestContext(t.Context())
-	ptcTestRun(t, a, ctx, cfg, id, `deleted_turn_value = 42`)
-	if _, err := a.TruncateSessionHistory(TruncateSessionHistoryRequest{SessionID: id, UserMessageIndex: 1, ExpectedContent: "delete me"}); err != nil {
-		t.Fatal(err)
-	}
-	r := ptcTestRun(t, a, ctx, cfg, id, `print("deleted_turn_value" in globals())`)
-	if !r.StateReset || r.Output != "False\n" {
-		t.Fatalf("rewind retained deleted-turn PTC data: %+v", r)
-	}
-	a.dropPTC(id)
-	recorder := &compactRecorder{done: make(chan struct{})}
-	a.events = nativeEventSink{send: recorder.Emit}
-	srv := &planCheckServer{script: func(round int, request string) string {
-		fresh := strings.Contains(request, "The Python namespace is fresh")
-		if round == 1 {
-			if !fresh {
-				t.Error("model received no pre-execution namespace notice")
-			}
-			return sseChatToolCallChunk("ptc-new", ptcToolName, `{"code":"x=2;print(x)","description":"initialize new state"}`) + sseChatFinishChunk("tool_calls") + sseDone
-		}
-		if round == 2 {
-			if fresh {
-				t.Error("fresh-state notice leaked after successful call")
-			}
-			return sseChatToolCallChunk("ptc-next", ptcToolName, `{"code":"print(x+1)","description":"reuse state"}`) + sseChatFinishChunk("tool_calls") + sseDone
-		}
-		if !strings.Contains(request, "state_reset=false") || !strings.Contains(request, "3") {
-			t.Error("expected retained state")
-		}
-		return sseChatChunk("done") + sseChatFinishChunk("stop") + sseDone
-	}}
-	server := httptest.NewServer(srv.handler())
-	defer server.Close()
-	cfg.APIFormat = apiFormatOpenAIChat
-	cfg.BaseURL, cfg.Model, cfg.APIKeys, cfg.MaxTokens = server.URL+"/v1", "test-model", []string{"test-key"}, 128
-	if _, err := a.StartChat(ChatRequest{SessionID: id, Message: "new turn", Config: cfg, ToolMode: PTCMode}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-recorder.done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("run timed out")
-	}
-	if recorder.endStatus() != "run:done" || srv.count() != 3 {
-		t.Fatalf("status=%s rounds=%d errors=%v", recorder.endStatus(), srv.count(), recorder.errorEvents())
-	}
-	for _, m := range a.loadSessionHistoryCopy(id) {
-		if strings.Contains(m.Content, "The Python namespace is fresh") {
-			t.Fatal("transient reset notice entered history")
-		}
-	}
-}
-
 func TestForkRejectsInterruptedReplyAndLegacyRecovery(t *testing.T) {
 	for _, marker := range []openai.ChatCompletionMessage{cancelledTurnMarker(), incompleteReplyMarker()} {
 		t.Run(interruptedReplyOutcome(marker), func(t *testing.T) {
@@ -157,17 +92,15 @@ func TestForkRejectsInterruptedReplyAndLegacyRecovery(t *testing.T) {
 	}
 }
 
-// Both routes preserve the native multimodal wire input, and an idle expiry
-// between inference and execution refuses a mutating script before any writes.
-func TestPTCMainLoopImagesAndExpiredCell(t *testing.T) {
+// Both routes preserve the native multimodal wire input.
+func TestPTCMainLoopImages(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	if err := a.PTCAvailable(); err != nil {
 		t.Skip(err)
 	}
-	defer stopPTCTestWorkers(t, a)
 	cfg := a.config
 	cfg.Workspace = t.TempDir()
-	id := "ptc-image-and-expiry"
+	id := "ptc-image"
 	data := imageTestPNG(t)
 	dataURL := generatedImageDataURL(data, "image/png")
 	filePath := filepath.Join(cfg.Workspace, "fixture.png")
@@ -192,29 +125,16 @@ func TestPTCMainLoopImagesAndExpiredCell(t *testing.T) {
 				}
 			}
 		}
-		switch round {
-		case 1:
+		if round == 1 {
 			if images != 1 {
 				t.Errorf("user image not supplied natively: %d", images)
 			}
-			return sseChatToolCallChunk("ptc-read", ptcToolName, `{"code":"r=tools.read(files=[{'path':'fixture.png'}]); print(r['outcome']); x=1","description":"read image"}`) + sseChatFinishChunk("tool_calls") + sseDone
-		case 2:
-			if images != 2 {
-				t.Errorf("nested read image did not reach native model inputs: %d", images)
-			}
-			if strings.Contains(request, "The Python namespace is fresh") {
-				t.Error("unexpected first-cell state notice")
-			}
-			// Simulate the idle timer expiring after the provider has received
-			// the old-state request, but before it returns the next cell.
-			a.dropPTC(id)
-			return sseChatToolCallChunk("stale-cell", ptcToolName, `{"code":"tools.create(path='must-not-exist.txt',content='unexpected'); print(x)","description":"stale mutation"}`) + sseChatFinishChunk("tool_calls") + sseDone
-		default:
-			if !strings.Contains(request, "E_PTC_STATE_RESET") || !strings.Contains(request, "The Python namespace is fresh") {
-				t.Error("expiry was not reported before retry")
-			}
-			return sseChatChunk("done") + sseChatFinishChunk("stop") + sseDone
+			return sseChatToolCallChunk("ptc-read", ptcToolName, `{"code":"r=tools.read(files=[{'path':'fixture.png'}]); print(r['outcome'])","description":"read image"}`) + sseChatFinishChunk("tool_calls") + sseDone
 		}
+		if images != 2 {
+			t.Errorf("nested read image did not reach native model inputs: %d", images)
+		}
+		return sseChatChunk("done") + sseChatFinishChunk("stop") + sseDone
 	}}
 	server := httptest.NewServer(srv.handler())
 	defer server.Close()
@@ -228,10 +148,7 @@ func TestPTCMainLoopImagesAndExpiredCell(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("run timed out")
 	}
-	if recorder.endStatus() != "run:done" || srv.count() != 3 {
+	if recorder.endStatus() != "run:done" || srv.count() != 2 {
 		t.Fatalf("status=%s rounds=%d errors=%v", recorder.endStatus(), srv.count(), recorder.errorEvents())
-	}
-	if _, err := os.Stat(filepath.Join(cfg.Workspace, "must-not-exist.txt")); !os.IsNotExist(err) {
-		t.Fatalf("expired script performed a mutation: %v", err)
 	}
 }

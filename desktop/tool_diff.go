@@ -275,6 +275,11 @@ func chatEditDiffTheme(window *ui.Theme) *editor.Theme {
 	theme := editor.DefaultTheme(window)
 	if window.Dark {
 		theme.Text = theme.Text.Mix(theme.Background, 0.16)
+		// Diff gutter numbers use the change colors directly, not Text or a
+		// token, so soften them together or they stay brighter than the code.
+		theme.Added = theme.Added.Mix(theme.Background, 0.16)
+		theme.Deleted = theme.Deleted.Mix(theme.Background, 0.16)
+		theme.Modified = theme.Modified.Mix(theme.Background, 0.16)
 		for kind := range theme.Tokens {
 			color := theme.Tokens[kind].Color
 			if color.A != 0 && kind != int(editor.TokenComment) && kind != int(editor.TokenInvalid) {

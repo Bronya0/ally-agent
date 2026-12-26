@@ -1,4 +1,4 @@
-"""Ally's persistent Python cell worker. This is NOT a security sandbox."""
+"""Ally's single-use Python worker. This is NOT a security sandbox."""
 import contextlib
 import io
 import json
@@ -110,24 +110,21 @@ def inspect(*values):
         print(json.dumps(value, ensure_ascii=False, default=str))
 
 
-# The bridge itself is session-stable: saved functions or bound methods can
-# call the current cell's tool allowlist through the same SDK object.
-sdk = Tools()
-namespace = {"__name__": "__ally_ptc__", "inspect": inspect}
 send({"type": "ready"})
-while True:
+try:
+    request = receive()
+except EOFError:
+    sys.exit(0)  # Interpreter availability probe.
+namespace = {"__name__": "__ally_ptc__", "tools": Tools(), "inspect": inspect}
+capture = Output()
+error = ""
+in_cell = True
+with contextlib.redirect_stdout(capture), contextlib.redirect_stderr(capture):
     try:
-        request = receive()
-    except EOFError:
-        break
-    in_cell = True
-    namespace.update({"tools": sdk, "inspect": inspect})
-    capture = Output()
-    error = ""
-    with contextlib.redirect_stdout(capture), contextlib.redirect_stderr(capture):
-        try:
-            exec(compile(request["code"], "<ally-ptc>", "exec"), namespace, namespace)
-        except BaseException:
-            error = traceback.format_exc(limit=5).encode("utf-8", errors="replace")[-LIMIT:].decode("utf-8", errors="ignore")
-    in_cell = False
-    send({"type": "done", "output": capture.result(), "error": error})
+        exec(compile(request["code"], "<ally-ptc>", "exec"), namespace, namespace)
+    except BaseException:
+        error = traceback.format_exc(limit=5).encode("utf-8", errors="replace")[-LIMIT:].decode("utf-8", errors="ignore")
+in_cell = False
+send({"type": "done", "output": capture.result(), "error": error})
+# Keep stdout open until the host has read the final frame and closes stdin.
+wire_in.read(1)

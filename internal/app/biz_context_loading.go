@@ -162,13 +162,13 @@ func (a *App) invalidateToolModeMeasurementLocked(sid string) {
 	}
 }
 
-func (a *App) setSessionToolOverridesLocked(sid string, overrides map[string]bool) bool {
+func (a *App) setSessionToolOverridesLocked(sid string, overrides map[string]bool) {
 	if sid == "" {
-		return false
+		return
 	}
 	overrides = NormalizeToolOverrides(overrides)
 	if maps.Equal(a.sessionToolOverrides[sid], overrides) {
-		return false
+		return
 	}
 	if a.sessionToolOverrides == nil {
 		a.sessionToolOverrides = make(map[string]map[string]bool)
@@ -182,7 +182,6 @@ func (a *App) setSessionToolOverridesLocked(sid string, overrides map[string]boo
 	// skill listing together, without replacing the frozen global defaults.
 	delete(a.sessionRequestPrefixes, sid)
 	a.invalidateToolModeMeasurementLocked(sid)
-	return true
 }
 
 // SetSessionToolOverrides changes only the selected idle conversation.
@@ -196,10 +195,7 @@ func (a *App) SetSessionToolOverrides(sid string, overrides map[string]bool) err
 		a.mu.Unlock()
 		return errSessionCompacting
 	}
-	changed := a.setSessionToolOverridesLocked(sid, overrides)
-	if changed {
-		a.dropPTC(sid)
-	}
+	a.setSessionToolOverridesLocked(sid, overrides)
 	a.mu.Unlock()
 	return nil
 }

@@ -281,7 +281,7 @@ func (a *desktop) renderMCPServerList(data *mcpListData) {
 						}
 						if len(tools) > 0 {
 							label := fmt.Sprintf(locales.Text("工具 %d/%d"), enabledCount, len(tools))
-							btn := uikit.Tooltip(cardFlat(label), locales.Text("勾选的工具注入模型上下文，取消勾选即停用；对端新增工具默认启用；下一会话生效。"))
+							btn := cardFlat(label)
 							btn.OnClick(func() { toolOpen.Set(!toolOpen.Peek()); a.mcpF.ToolOpen[name] = toolOpen.Peek() })
 						} else if count := int(num(status, "toolCount")); count > 0 {
 							fieldNote(fmt.Sprintf(locales.Text("%d 个工具"), count), a.secondaryInk())
@@ -377,7 +377,6 @@ func (a *desktop) mcpPoolLabel() string {
 func (a *desktop) mcpPoolChip() {
 	label := a.mcpPoolLabel()
 	chip := accentChip(label).Key("mcp-pool-chip").Style(s.Cursor(s.CursorPointer)).Label(locales.Text("MCP 工具池") + " " + label)
-	uikit.Tooltip(chip, locales.Text("勾选的工具注入模型上下文，取消勾选即停用；对端新增工具默认启用；下一会话生效，不触发重连。"))
 
 	chip.OnClick(func() {
 		a.mcpF.PoolOpen.Set(!a.mcpF.PoolOpen.Peek())

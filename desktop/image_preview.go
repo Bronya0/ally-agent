@@ -61,6 +61,9 @@ func (a *desktop) openImagePreview(t *conversation, att map[string]any) {
 	}
 	a.closeImagePreview()
 	p := &imagePreview{Open: openedSurface(), conversation: t, id: str(att, "id"), name: str(att, "name"), cancel: make(chan struct{})}
+	if attachmentIsToolImage(att) {
+		p.name = locales.Text("图片预览")
+	}
 	if p.name == "" {
 		p.name = locales.Text("图片")
 	}

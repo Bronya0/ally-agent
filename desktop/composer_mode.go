@@ -93,7 +93,7 @@ func (a *desktop) commitToolMode(t *conversation, mode string, choice uint64) {
 		return
 	}
 	if a.core != nil {
-		if err := a.core.ResetPTC(t.ID); err != nil {
+		if err := a.core.PrepareToolModeChange(t.ID); err != nil {
 			a.notifyError(err.Error())
 			return
 		}
@@ -209,7 +209,7 @@ func (a *desktop) toolModeSelector(t *conversation, compact ...func() bool) {
 		for _, option := range []struct{ mode, note string }{
 			{backend.StandardMode, locales.Text("常规工具调用")},
 			{backend.ChatMode, locales.Text("纯聊天，禁用所有工具")},
-			{backend.PTCMode, locales.Text("持续 Python 工具编排")},
+			{backend.PTCMode, locales.Text("每次调用独立运行 Python")},
 		} {
 			uikit.MenuItem(m, option.mode, toolModeLabel(option.mode), uikit.MenuItemOptions{
 				Choice: true, Selected: mode == option.mode, Icon: iconImage(toolModeIcon(option.mode)), Subtitle: option.note,

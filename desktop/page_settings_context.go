@@ -328,7 +328,7 @@ func (a *desktop) settingsToolsGrid(scope builtinToolSettings) {
 		render := func(tool backend.ToolDefinitionSummary) {
 			rowCard(scope.prefix+"-"+tool.Name, func() {
 				ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
-					uikit.Tooltip(uikit.TitleText(builtinToolLabel(tool.Name), uikit.TitleSection), tool.Name)
+					uikit.TitleText(builtinToolLabel(tool.Name), uikit.TitleSection)
 					ui.Spacer()
 					enabled := a.toolSettingEnabled(tool, scope.child)
 					label, reason := tool.Name, ""

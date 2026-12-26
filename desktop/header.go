@@ -88,7 +88,7 @@ func (a *desktop) headerBar(preferred func() float32) {
 			// The wordmark is the app's home entry, matching the first rail item:
 			// it returns to the Agent page from wherever the user is.
 
-			uikit.Tooltip(wordmark.Style(style.Cursor(style.CursorPointer)), locales.Text("点击 logo：回到 Agent 页面"))
+			wordmark.Style(style.Cursor(style.CursorPointer))
 			wordmark.OnClick(func() {
 				a.changePage("chat")
 			})
