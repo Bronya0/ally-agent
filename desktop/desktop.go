@@ -2105,7 +2105,8 @@ func (a *desktop) loadWorkspaceInputHistory(t *conversation) {
 	if a.core == nil || a.win == nil {
 		return
 	}
-	entries, _ := a.workspaceSessions(t.Workspace)
+	workspace := t.Workspace
+	entries, _ := a.workspaceSessions(workspace)
 	if len(entries) > 30 {
 		entries = entries[:30]
 	}
@@ -2113,15 +2114,9 @@ func (a *desktop) loadWorkspaceInputHistory(t *conversation) {
 		var groups [][]string
 		total := 0
 		for _, entry := range entries {
-			snap, err := a.core.LoadSession(entry.ID)
+			prompts, err := a.core.LoadSessionPrompts(entry.ID, 200-total)
 			if err != nil {
 				continue
-			}
-			var prompts []string
-			for _, m := range snap.Messages {
-				if str(m, "role") == "user" && strings.TrimSpace(str(m, "content")) != "" {
-					prompts = append(prompts, str(m, "content"))
-				}
 			}
 			groups = append(groups, prompts)
 			total += len(prompts)
@@ -2136,6 +2131,10 @@ func (a *desktop) loadWorkspaceInputHistory(t *conversation) {
 		if len(history) > 200 {
 			history = history[len(history)-200:]
 		}
-		a.win.Update(func() { t.uiState().WorkspaceHistory = history })
+		a.win.Update(func() {
+			if sameWorkspace(t.Workspace, workspace) {
+				t.uiState().WorkspaceHistory = history
+			}
+		})
 	}()
 }

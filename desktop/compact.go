@@ -23,7 +23,7 @@ const (
 	// preview apart from a real answer when the compaction ends.
 	compactPreviewFlag = "compactPreview"
 	// fastCompactChip labels a tool card reduced to purpose/result metadata.
-	fastCompactChip = "已快速压缩"
+	fastCompactChip = "Compacted"
 	// transcriptSummaryFlag marks the single row a full-summary compaction left in
 	// place of the conversation, so the next stream delta does not grow into it.
 	transcriptSummaryFlag = "transcriptSummary"
@@ -213,6 +213,7 @@ func replaceTranscript(t *conversation, summary string) {
 	st.PromptOpen = map[int]bool{}
 
 	st.ToolOpen = map[string]bool{}
+	st.toolActivityStarted = nil
 	st.toolExtra = nil
 	st.groupScroll = nil
 	st.CommandDetails = nil

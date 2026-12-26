@@ -13,6 +13,10 @@ const (
 	OverlayDuration    = 180 * time.Millisecond
 	DisclosureDuration = 200 * time.Millisecond
 	ThinkingCycle      = 1300 * time.Millisecond
+	ActivityShineSweep = 2000 * time.Millisecond
+	ActivityShineCycle = 3000 * time.Millisecond
+	ActivityShineDelay = 1000 * time.Millisecond
+	ActivityShineFade  = 180 * time.Millisecond
 	ThinkingStagger    = 208 * time.Millisecond
 	TabReorderDuration = 190 * time.Millisecond
 )

@@ -46,7 +46,10 @@ func sessionSharedTexts(payload json.RawMessage) []sessionSharedText {
 }
 
 func projectSessionSnapshotForStorage(snapshot SessionSnapshot, historyPayload json.RawMessage) SessionSnapshot {
-	texts := sessionSharedTexts(historyPayload)
+	return projectSessionSnapshotWithTexts(snapshot, sessionSharedTexts(historyPayload))
+}
+
+func projectSessionSnapshotWithTexts(snapshot SessionSnapshot, texts []sessionSharedText) SessionSnapshot {
 	refs := make(map[sessionSharedText]int, len(texts))
 	for i, text := range texts {
 		if _, found := refs[text]; !found {
@@ -82,6 +85,10 @@ func projectSessionSnapshotForStorage(snapshot SessionSnapshot, historyPayload j
 }
 
 func restoreSessionSnapshotFromStorage(snapshot SessionSnapshot, historyPayload json.RawMessage) SessionSnapshot {
+	return restoreSessionSnapshotWithTexts(snapshot, func() []sessionSharedText { return sessionSharedTexts(historyPayload) })
+}
+
+func restoreSessionSnapshotWithTexts(snapshot SessionSnapshot, loadTexts func() []sessionSharedText) SessionSnapshot {
 	var texts []sessionSharedText
 	var out []map[string]any
 	for i, row := range snapshot.Messages {
@@ -91,7 +98,7 @@ func restoreSessionSnapshotFromStorage(snapshot SessionSnapshot, historyPayload 
 		}
 		if out == nil {
 			out = append([]map[string]any(nil), snapshot.Messages...)
-			texts = sessionSharedTexts(historyPayload)
+			texts = loadTexts()
 		}
 		ref := 0
 		switch value := raw.(type) {

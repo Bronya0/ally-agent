@@ -219,13 +219,13 @@ func TestEditOmittedContextHasVisibleSeparator(t *testing.T) {
 }
 
 func TestEditPreviewWheelScrollsOuterTranscript(t *testing.T) {
-	for _, malformed := range []bool{false, true} {
+	for _, truncated := range []bool{false, true} {
 		var b strings.Builder
 		b.WriteString("@@ -0,0 +1,100 @@\n")
 		for i := 0; i < 100; i++ {
 			fmt.Fprintf(&b, "+line-%03d\n", i)
 		}
-		if malformed {
+		if truncated {
 			b.WriteString("[diff truncated]\n")
 		}
 		a := &desktop{}
@@ -242,7 +242,7 @@ func TestEditPreviewWheelScrollsOuterTranscript(t *testing.T) {
 		before := state.Y()
 		tt.Scroll(scrollAnchor(t, tt, "Edit diff").Center(), 0, 100)
 		if state.Y() <= before {
-			t.Errorf("vertical wheel trapped by diff (raw=%t)", malformed)
+			t.Errorf("vertical wheel trapped by diff (truncated=%t)", truncated)
 		}
 		tt.Close()
 	}
@@ -336,14 +336,14 @@ func TestEditDiffPaintsAllVisibleRowsDuringFollow(t *testing.T) {
 }
 
 func TestEditPreviewCapAndFullDialog(t *testing.T) {
-	for _, raw := range []bool{false, true} {
-		t.Run(fmt.Sprint(raw), func(t *testing.T) {
+	for _, truncated := range []bool{false, true} {
+		t.Run(fmt.Sprint(truncated), func(t *testing.T) {
 			var b strings.Builder
 			b.WriteString("@@ -0,0 +1,200 @@\n")
 			for i := 0; i < 200; i++ {
 				fmt.Fprintf(&b, "+line-%03d\n", i)
 			}
-			if raw {
+			if truncated {
 				b.WriteString("[diff truncated]\n")
 			}
 			a := &desktop{}

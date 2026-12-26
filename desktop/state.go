@@ -293,6 +293,7 @@ type chatUI struct {
 	PendingPrompt       bool
 	PendingPromptIdx    int
 	ToolOpen            map[string]bool
+	toolActivityStarted map[int]time.Time
 	toolExtra           map[string]int
 	groupScroll         map[string]*ui.ScrollState
 	toolGroupWidth      int // Last positive width; a hint for a newly mounted header only.

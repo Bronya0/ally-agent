@@ -285,6 +285,9 @@ func TestParallelToolResultsRefreshIndividually(t *testing.T) {
 	if tt.HasExactText("2s") {
 		t.Fatal("queued time counted as execution")
 	}
+	if tt.HasExactText(toolStatusLabel("pending")) {
+		t.Fatal("queued tools should not display an extra status label")
+	}
 	for _, i := range []int{0, 1, 2} {
 		emit("tool:execute", i, map[string]any{"startedAtMs": initial.Add(2 * time.Second).UnixMilli()})
 	}
@@ -298,6 +301,9 @@ func TestParallelToolResultsRefreshIndividually(t *testing.T) {
 	tt.Advance(2 * time.Second)
 	if toolState(conv.Messages[0]) != "running" || toolState(conv.Messages[1]) != "success" || toolState(conv.Messages[2]) != "success" {
 		t.Fatalf("wrong individual states: %v", conv.Messages)
+	}
+	if timers := conv.uiState().toolActivityStarted; len(timers) != 1 || timers[0].IsZero() {
+		t.Fatalf("expected only the running peer to retain its timer: %v", timers)
 	}
 	for id, state := range map[string]string{"slow": "running", "fast": "success"} {
 		if row, ok := tt.AccessNamed("工具目的 " + id + "-purpose"); !ok || row.Description != toolStatusLabel(state) {

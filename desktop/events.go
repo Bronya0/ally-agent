@@ -173,6 +173,7 @@ func (a *desktop) discardResponse(t *conversation, runID string) {
 		return // No proven boundary: never guess which earlier answer to delete.
 	}
 	st.attempt = nil
+	clear(st.toolActivityStarted)
 	if attempt.first >= len(t.Messages) {
 		return
 	}
@@ -636,6 +637,7 @@ func (t *conversation) setRoundStats(idx int, p map[string]any, atReply, save bo
 }
 
 func settleRunningToolMessages(t *conversation, status, reason string) {
+	defer clear(t.uiState().toolActivityStarted)
 	for index, call := range t.Messages {
 		if str(call, "role") != "tool_call" {
 			continue
@@ -757,6 +759,17 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		m["toolCallId"] = id
 		t.resetTranscriptLookup()
 		t.markHistoryAt(index)
+	}
+	activity := t.uiState()
+	if name == "tool:start" || name == "tool:update" || name == "tool:execute" {
+		if activity.toolActivityStarted == nil {
+			activity.toolActivityStarted = make(map[int]time.Time)
+		}
+		if activity.toolActivityStarted[index].IsZero() {
+			activity.toolActivityStarted[index] = time.Now()
+		}
+	} else if name == "tool:result" || name == "tool:error" {
+		delete(activity.toolActivityStarted, index)
 	}
 	// Tool kind, SSH target and sub-agent identity can arrive after the
 	// transcript has already decided which rows open a block.

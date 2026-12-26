@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -84,34 +86,111 @@ func readSessionHeaderField(d *json.Decoder, name string, value any) error {
 	return d.Decode(value)
 }
 
-func readDiskSessionRecord(path string) (diskSessionRecord, error) {
+func readDiskSessionJSON(path string) ([]byte, error) {
 	if path == "" {
-		return diskSessionRecord{}, os.ErrNotExist
+		return nil, os.ErrNotExist
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return diskSessionRecord{}, err
+		return nil, err
 	}
 	defer file.Close()
 	reader, err := gzip.NewReader(file)
 	if err != nil {
-		return diskSessionRecord{}, err
+		return nil, err
 	}
 	defer reader.Close()
 	var data []byte
 	if hint := gzipUncompressedSizeHint(file); hint > 0 {
 		buf := bytes.NewBuffer(make([]byte, 0, hint+1))
 		if _, err := buf.ReadFrom(io.LimitReader(reader, maxSessionRecordJSONBytes+1)); err != nil {
-			return diskSessionRecord{}, err
+			return nil, err
 		}
 		data = buf.Bytes()
 	} else if data, err = io.ReadAll(io.LimitReader(reader, maxSessionRecordJSONBytes+1)); err != nil {
-		return diskSessionRecord{}, err
+		return nil, err
 	}
 	if len(data) > maxSessionRecordJSONBytes {
-		return diskSessionRecord{}, fmt.Errorf("session record exceeds %d bytes", maxSessionRecordJSONBytes)
+		return nil, fmt.Errorf("session record exceeds %d bytes", maxSessionRecordJSONBytes)
+	}
+	return data, nil
+}
+
+func readDiskSessionRecord(path string) (diskSessionRecord, error) {
+	data, err := readDiskSessionJSON(path)
+	if err != nil {
+		return diskSessionRecord{}, err
 	}
 	return decodeDiskSessionRecord(data)
+}
+
+// Input recall needs only visible user prompts, not tool receipts, detached
+// subagents, image restoration, or a complete presentation snapshot.
+// Version 1 shares user/assistant texts with the provider history, so restore
+// references using the same text table as the full presentation loader.
+type sessionPromptRow struct {
+	Role    string `json:"role,case:strict"`
+	Content string `json:"content,case:strict"`
+	Ref     int    `json:"_allyHistoryTextV1,case:strict"`
+}
+
+type sessionPromptSnapshot struct {
+	Messages []sessionPromptRow `json:"messages"`
+}
+
+func readDiskSessionPrompts(path string, limit int) ([]string, error) {
+	data, err := readDiskSessionJSON(path)
+	if err != nil {
+		return nil, err
+	}
+	// Use the existing size-hinted, bounded inflate buffer. Decode only the
+	// prompt fields; never build transcript maps or restore media.
+
+	var record struct {
+		Version               *int                   `json:"storageVersion"`
+		Snapshot              *sessionPromptSnapshot `json:"snapshot"`
+		History               json.RawMessage        `json:"history"`
+		sessionPromptSnapshot                        // untagged legacy snapshot
+	}
+	if err := json.Unmarshal(data, &record); err != nil {
+		return nil, err
+	}
+	rows := record.Messages
+	if record.Version != nil {
+		if *record.Version != sessionRecordVersion {
+			return nil, fmt.Errorf("unsupported session record version %d", *record.Version)
+		}
+		if record.Snapshot == nil {
+			return nil, errors.New("session record is missing snapshot")
+		}
+		rows = record.Snapshot.Messages
+	} else if len(data) > maxSessionSnapshotJSONBytes {
+		return nil, fmt.Errorf("session snapshot exceeds %d bytes", maxSessionSnapshotJSONBytes)
+	}
+	var texts []sessionSharedText
+	loadedTexts := false
+	prompts := make([]string, 0, min(len(rows), limit))
+	for i := len(rows) - 1; i >= 0 && len(prompts) < limit; i-- {
+		row := rows[i]
+		if row.Role != "user" {
+			continue
+		}
+		content := row.Content
+		if record.Version != nil && row.Ref > 0 {
+			if !loadedTexts {
+				texts = sessionSharedTexts(record.History)
+				loadedTexts = true
+			}
+			if row.Ref <= len(texts) && texts[row.Ref-1].role == row.Role {
+				content = texts[row.Ref-1].text
+			}
+		}
+		if strings.TrimSpace(content) != "" {
+			prompts = append(prompts, content)
+		}
+	}
+	slices.Reverse(prompts)
+	return prompts, nil
 }
 
 func decodeDiskSessionRecord(data []byte) (diskSessionRecord, error) {
@@ -179,11 +258,12 @@ func (record *diskSessionRecord) setPresentation(snapshot SessionSnapshot) error
 }
 
 func (record *diskSessionRecord) setPresentationWithLimit(snapshot SessionSnapshot, maxBytes int) error {
-	projected := projectSessionSnapshotForStorage(snapshot, record.History)
+	texts := sessionSharedTexts(record.History)
+	projected := projectSessionSnapshotWithTexts(snapshot, texts)
 	// An allowed UI snapshot must still fit after compaction replaces or
 	// removes model history. Cap logical rows, not just their current refs.
 	// Validate after stale tool bodies have been discarded by projection.
-	logical := restoreSessionSnapshotFromStorage(projected, record.History)
+	logical := restoreSessionSnapshotWithTexts(projected, func() []sessionSharedText { return texts })
 	if _, err := marshalSessionSnapshot(logical, maxBytes); err != nil {
 		return err
 	}

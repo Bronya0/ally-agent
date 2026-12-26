@@ -129,7 +129,17 @@ func RowActions(row ui.Element, height, right float32, fill s.Color, build func(
 // HoverAction disables invisible controls as well as fading them; an invisible
 // action must not intercept pointer or keyboard activation.
 func HoverAction(button ui.Element, show func() bool, disabled bool) {
-	button.Style(s.NoShrink(true)).Disabled(func() bool { return disabled || !show() })
+	if disabled {
+		HoverActionWhen(button, show, func() bool { return true })
+	} else {
+		HoverActionWhen(button, show, nil)
+	}
+}
+
+// HoverActionWhen also observes a row-local disabled state without remounting
+// the controls. nil means the action is enabled whenever visible.
+func HoverActionWhen(button ui.Element, show, disabled func() bool) {
+	button.Style(s.NoShrink(true)).Disabled(func() bool { return !show() || disabled != nil && disabled() })
 	HoverFade(button, func() float32 {
 		if show() {
 			return 1

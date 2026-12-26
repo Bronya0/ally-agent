@@ -1,6 +1,7 @@
 package uikit
 
 import (
+	"bytes"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/color"
@@ -150,5 +151,51 @@ func TestDiffRowAdaptiveColors(t *testing.T) {
 				t.Fatalf("%s dark=%t resolved %v, want %v", variant.name, theme.Dark, got, want)
 			}
 		}
+	}
+}
+
+// The sweep must be visible but stop immediately with motion reduction or completion.
+func TestActivityShineStopsWithMotionOrCompletion(t *testing.T) {
+	var active *ui.Signal[bool]
+	tt := ui.NewTester(func() {
+		active = ui.NewSignal(true)
+		start := ui.Current().Now()
+		ui.Row().Children(func() {
+			ui.DynamicOn(active.Get, func(on bool) {
+				ActivityLiveTitle("Executing tool", s.Palette.Accent, on, start)
+			})
+		})
+	}, 300, 60)
+	t.Cleanup(tt.Close)
+	pixels := func() []byte { return bytes.Clone(tt.Image().Pix) }
+	tt.SetReduceMotion(true)
+	tt.Frame()
+	still := pixels()
+	tt.Advance(700 * time.Millisecond)
+	if !bytes.Equal(still, pixels()) {
+		t.Fatal("reduced motion still animates text")
+	}
+	tt.SetReduceMotion(false)
+	tt.Frame()
+	moving := false
+	for i := 0; i < 4; i++ {
+		tt.Advance(420 * time.Millisecond)
+		if !bytes.Equal(still, pixels()) {
+			moving = true
+			break
+		}
+	}
+	if !moving {
+		t.Fatal("running text never changed color")
+	}
+	active.Set(false)
+	tt.Frame()
+	finished := pixels()
+	tt.Advance(time.Second)
+	if !bytes.Equal(finished, pixels()) {
+		t.Fatal("completed title continues animating")
+	}
+	if !bytes.Equal(still, finished) {
+		t.Fatal("running text in reduced motion differs from the native static label")
 	}
 }

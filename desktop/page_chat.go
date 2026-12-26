@@ -690,6 +690,11 @@ func resetTranscriptTail(t *conversation, index int) {
 	// Old Markdown options and expansion flags must not follow reused indices.
 	t.MD = nil
 	st := t.uiState()
+	for i := range st.toolActivityStarted {
+		if i >= index {
+			delete(st.toolActivityStarted, i)
+		}
+	}
 	for i := range st.PromptOpen {
 		if i >= index {
 			delete(st.PromptOpen, i)

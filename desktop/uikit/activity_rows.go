@@ -1,6 +1,9 @@
 package uikit
 
 import (
+	"math"
+	"time"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -26,10 +29,75 @@ func ActivityBranchHeader(key any, label string, inset, trailing, gap float32) u
 // ActivityTitle displays a non-wrapping event name; ActivitySummary clips the
 // detail to its available space and exposes the full content on hover.
 func ActivityTitle(text string, ink s.Color) ui.Element {
-	return ui.Text(text).Style(s.FontSize(FontSubtitle), s.TextColor(ink), s.NoShrink(true), s.LineHeight(1.4), s.NoWrap(true))
+	return ActivityLiveTitle(text, ink, false, time.Time{})
+}
+
+// ActivityLiveTitle keeps the operation label's layout and accessibility intact.
+func ActivityLiveTitle(text string, ink s.Color, active bool, start time.Time) ui.Element {
+	return ActivityLiveText(text, ink, active, s.Of(s.FontSize(FontSubtitle), s.NoShrink(true), s.LineHeight(1.4), s.NoWrap(true)), start)
+}
+
+// ActivityLiveText sweeps a gentle highlight across the actual glyphs. It uses
+// the native text layout for size/accessibility and paints only while visible.
+func ActivityLiveText(text string, ink s.Color, active bool, attrs s.Attr, start time.Time) ui.Element {
+	label := ui.Text(text).Style(attrs, s.TextColor(ink))
+	if !active || text == "" || start.IsZero() {
+		return label
+	}
+	return label.Style(s.TextColor(s.Transparent)).Draw(func(p *ui.Painter, r ui.Rect) {
+		if r.W <= 0 || r.H <= 0 {
+			return
+		}
+		layout := p.ShapeText(text, attrs, r.W)
+		base := p.Theme().Resolve(ink)
+		if p.ReduceMotion() {
+			p.Text(layout, r.X, r.Y, base)
+			return
+		}
+		elapsed := p.Now().Sub(start) - ActivityShineDelay
+		if elapsed < 0 {
+			p.Text(layout, r.X, r.Y, base)
+			p.RepaintAfter(-elapsed)
+			return
+		}
+		strength := min(1, float32(elapsed)/float32(ActivityShineFade))
+		position := elapsed % ActivityShineCycle
+		if position >= ActivityShineSweep {
+			p.Text(layout, r.X, r.Y, base)
+			p.RepaintAfter(ActivityShineCycle - position)
+			return
+		}
+		p.AnimationFrameRate(24)
+		phase := float32(position) / float32(ActivityShineSweep)
+		shine := s.RGB(25, 25, 25)
+		if p.Theme().Dark {
+			shine = s.RGB(255, 255, 255)
+		}
+		width := max(layout.Width, 1)
+		margin := float32(0.48) + r.H*0.25/width
+		const slices = 4
+		for slice := range slices {
+			y0 := r.Y + r.H*float32(slice)/slices
+			y1 := r.Y + r.H*float32(slice+1)/slices
+			center := phase*(1+2*margin) - margin + (0.5-(float32(slice)+0.5)/slices)*r.H*0.5/width
+			p.Clip(ui.Rect{X: r.X, Y: y0, W: r.W, H: y1 - y0}, 0, func() {
+				p.TextColored(layout, r.X, r.Y, base, func(i int) (s.Color, bool) {
+					x, _, _ := layout.Caret(i)
+					next, _, _ := layout.Caret(i + 1)
+					distance := float32(math.Abs(float64((x+next)/2/width - center)))
+					distance /= 0.48
+					level := max(0, 1-distance*distance)
+					return base.Mix(shine, level*0.85*strength), true
+				})
+			})
+		}
+	})
 }
 func ActivitySummary(text, full string, ink s.Color) ui.Element {
-	label := ui.Text(text).Style(s.FontSize(FontSubtitle), s.TextColor(ink), s.LineHeight(1.4), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+	return ActivityLiveSummary(text, full, ink, false, time.Time{})
+}
+func ActivityLiveSummary(text, full string, ink s.Color, active bool, start time.Time) ui.Element {
+	label := ActivityLiveText(text, ink, active, s.Of(s.FontSize(FontSubtitle), s.LineHeight(1.4), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)), start)
 	return OverflowTooltip(label, text, full)
 }
 func ActivityMetadata[V ui.StringValue](text V, size float32, ink s.Color) ui.Element {

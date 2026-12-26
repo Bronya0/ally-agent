@@ -21887,3 +21887,27 @@ func Ui2749d03c7b32() string {
 func (msgs Messages) Ui2749d03c7b32() string {
 	return Catalog.Format(msgs.locale, "ui_2749d03c7b32", nil)
 }
+
+// UiEditDiffSample says "Sampled preview (not a line-by-line diff)"
+// in the language the app shows.
+func UiEditDiffSample() string {
+	return Catalog.Say("ui_edit_diff_sample", nil)
+}
+
+// UiEditDiffSample says "Sampled preview (not a line-by-line diff)"
+// in the language of msgs.
+func (msgs Messages) UiEditDiffSample() string {
+	return Catalog.Format(msgs.locale, "ui_edit_diff_sample", nil)
+}
+
+// UiEditDiffUnavailable says "Change preview unavailable"
+// in the language the app shows.
+func UiEditDiffUnavailable() string {
+	return Catalog.Say("ui_edit_diff_unavailable", nil)
+}
+
+// UiEditDiffUnavailable says "Change preview unavailable"
+// in the language of msgs.
+func (msgs Messages) UiEditDiffUnavailable() string {
+	return Catalog.Format(msgs.locale, "ui_edit_diff_unavailable", nil)
+}

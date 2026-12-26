@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -288,6 +289,50 @@ func (a *App) LoadSession(sessionID string) (SessionSnapshot, error) {
 	a.sessionMu.Lock()
 	defer a.sessionMu.Unlock()
 	return a.loadSessionLocked(sessionID)
+}
+
+// LoadSessionPrompts returns the newest visible user inputs, in transcript
+// order. Use the reduced disk projection for ordinary records and keep the
+// existing recovery path for history-only records and odd field types.
+func (a *App) LoadSessionPrompts(sessionID string, limit int) ([]string, error) {
+	if err := a.ensureInitialized(); err != nil {
+		return nil, err
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return nil, errors.New("session id is required")
+	}
+	limit = min(max(limit, 0), 200)
+	if limit == 0 {
+		return nil, nil
+	}
+	a.sessionMu.Lock()
+	defer a.sessionMu.Unlock()
+	if path := a.sessionSnapshotPath(sessionID); path != "" {
+		prompts, err := readDiskSessionPrompts(path, limit)
+		if errors.Is(err, os.ErrNotExist) {
+			prompts, err = readDiskSessionPrompts(a.legacySessionSnapshotPath(sessionID), limit)
+		}
+		if err == nil {
+			return prompts, nil
+		}
+	}
+	// Compatibility: LoadSession has the complete historical recovery and
+	// validation rules. Do not risk losing inputs from older records.
+	snapshot, err := a.loadSessionLocked(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	prompts := make([]string, 0, min(len(snapshot.Messages), limit))
+	for i := len(snapshot.Messages) - 1; i >= 0 && len(prompts) < limit; i-- {
+		row := snapshot.Messages[i]
+		text, _ := row["content"].(string)
+		if row["role"] == "user" && strings.TrimSpace(text) != "" {
+			prompts = append(prompts, text)
+		}
+	}
+	slices.Reverse(prompts)
+	return prompts, nil
 }
 
 func (a *App) loadSessionLocked(sessionID string) (SessionSnapshot, error) {
@@ -842,33 +887,19 @@ func (a *App) writeNormalizedSessionIndexLocked(entries []SessionIndexEntry) err
 	return nil
 }
 
-// sessionIndexEncoder reuses one buffer and encoder for index writes.
-// MarshalIndent allocates the compact bytes and then a second indented copy,
-// and the index is rewritten for every session save.
-type sessionIndexEncoder struct {
-	buf *bytes.Buffer
-	enc *json.Encoder
-}
+// Reuse one encoding buffer for compact JSON. This eliminates the pretty
+// printer's extra full-index serialization without changing the disk format
+// or the existing atomic replacement semantics.
+var sessionIndexBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
-var sessionIndexEncoderPool = sync.Pool{New: func() any {
-	buf := new(bytes.Buffer)
-	enc := json.NewEncoder(buf)
-	enc.SetIndent("", "  ")
-	return &sessionIndexEncoder{buf: buf, enc: enc}
-}}
-
-// writeSessionIndexFile writes the indented index atomically. The pooled
-// buffer is only released after the file is written, so no other goroutine can
-// reuse it while the bytes are still in flight.
 func writeSessionIndexFile(path string, entries []SessionIndexEntry) error {
-	encoder := sessionIndexEncoderPool.Get().(*sessionIndexEncoder)
-	defer sessionIndexEncoderPool.Put(encoder)
-	encoder.buf.Reset()
-	if err := encoder.enc.Encode(entries); err != nil {
+	buf := sessionIndexBufferPool.Get().(*bytes.Buffer)
+	defer sessionIndexBufferPool.Put(buf)
+	buf.Reset()
+	if err := jsonv2.MarshalWrite(buf, &entries, json.DefaultOptionsV1()); err != nil {
 		return err
 	}
-	// Encoder appends a trailing newline that MarshalIndent does not write.
-	return writeAtomicBytes(path, bytes.TrimSuffix(encoder.buf.Bytes(), []byte{'\n'}), 0o600)
+	return writeAtomicBytes(path, buf.Bytes(), 0o600)
 }
 
 func normalizeSessionIndexEntries(entries []SessionIndexEntry) []SessionIndexEntry {

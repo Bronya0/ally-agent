@@ -73,6 +73,33 @@ func TestFooterPrefixPreviewFreezeAndRefresh(t *testing.T) {
 	}
 }
 
+func TestFooterReusesMatchingLiveRequestProjection(t *testing.T) {
+	app := footerStatsTestApp(t)
+	const sid = "live-footer-projection"
+	app.buildSessionPrefixMessages(sid, app.config, nil)
+	app.sessionWorkspaceMap(sid, app.config)
+	app.buildToolsForSession(sid, app.config)
+	prefix := app.sessionRequestPrefixes[sid]
+	app.mu.Lock()
+	app.liveBreakdown[sid] = ContextBreakdown{
+		SystemPrompt: 9000, ToolSchemas: 2000, UserMessages: 1000,
+		SystemPromptParts: []ContextBreakdownPart{{Label: "measured", Tokens: 9000}},
+		hasRequestContext: true, toolMode: StandardMode,
+	}
+	app.mu.Unlock()
+	got := app.getContextBreakdown(sid, app.config.Workspace, StandardMode)
+	if got.SystemPrompt != 9000 || got.ToolSchemas != 2000 || got.UserMessages != 1000 || prefix.stats != nil {
+		t.Fatalf("matching measured context was re-estimated: %+v", got)
+	}
+	got.SystemPromptParts[0].Tokens = -1
+	if next := app.getContextBreakdown(sid, app.config.Workspace, StandardMode); next.SystemPromptParts[0].Tokens != 9000 {
+		t.Fatal("footer caller mutated the live request projection")
+	}
+	if next := app.getContextBreakdown(sid, app.config.Workspace, ChatMode); next.ToolSchemas != 0 || prefix.chatStats == nil {
+		t.Fatal("changed mode reused the old tool schema estimate")
+	}
+}
+
 func TestFooterSavedHistoryCacheTracksRewriteAndAnchor(t *testing.T) {
 	app := footerStatsTestApp(t)
 	const sid = "footer-history-cache"

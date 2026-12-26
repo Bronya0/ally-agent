@@ -741,7 +741,7 @@ func (a *desktop) workspaceSessionIDs(root string) []string {
 // already resolved, so a row pays no lookup of its own. Sessions sit one step
 // right of their workspace's row: the tree reads by indentation alone.
 func (a *desktop) railSessionRow(t *conversation, entry backend.SessionIndexEntry, p palette) {
-	busy := entry.ID == sessionBusyID(a, entry.ID)
+	busy := a.railSessionBusy(entry.ID)
 	active := t != nil && t.ID == entry.ID
 	title := entry.Title
 	if title == "" {
@@ -752,8 +752,10 @@ func (a *desktop) railSessionRow(t *conversation, entry backend.SessionIndexEntr
 		uikit.SidebarRowButton("rail-sess-btn-"+entry.ID, title, true, 0, func() { a.openSession(entry.ID) }, func() {
 			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(5), style.Align(style.Center)).Children(func() {
 				uikit.SidebarRowLabel(title, railTreeLabelInk(p), true)
-				if busy {
-					ui.Box().Style(style.Width(5), style.Height(5), style.NoShrink(true), style.Radius(3), style.Background(p.accent))
+				if busy != nil {
+					ui.Show(busy, func() {
+						ui.Box().Style(style.Width(5), style.Height(5), style.NoShrink(true), style.Radius(3), style.Background(p.accent))
+					})
 				}
 			})
 		})
@@ -762,13 +764,51 @@ func (a *desktop) railSessionRow(t *conversation, entry backend.SessionIndexEntr
 			rename := tightIconAction("rail-sess-rename-"+entry.ID, locales.Text("重命名会话"), "edit", 18, func() {
 				a.openSessionRename(entry.ID, title)
 			})
-			railHoverAction(rename, show, busy)
+			uikit.HoverActionWhen(rename, show, busy)
 			del := tightDangerIconAction("rail-sess-del-"+entry.ID, locales.Text("删除会话"), "close", 18, func() {
 				a.deleteSession(entry.ID, title)
 			})
-			railHoverAction(del, show, busy)
+			uikit.HoverActionWhen(del, show, busy)
 		})
 	})
+}
+
+// railSessionBusy binds only the live session's busy bit, not each streamed
+// token or the entire workspace index. Opening/selecting a different session
+// already rebuilds the route; history-only rows need no live binding.
+func (a *desktop) railSessionBusy(id string) func() bool {
+	for _, t := range a.tabs {
+		if t.ID == id {
+			activity := t.activityValue()
+			return ui.NewMemo(func() bool { return activity.Get().busy }).Get
+		}
+	}
+	if t := a.openSessions[id]; t != nil {
+		activity := t.activityValue()
+		return ui.NewMemo(func() bool { return activity.Get().busy }).Get
+	}
+	return nil
+}
+
+// sameRailSessionRows compares the visible projection of two indexes. The
+// backend supplies newest-first order; an unsorted caller is conservatively
+// treated as changed if timestamps differ, since the rail sorts per workspace.
+func sameRailSessionRows(old, next []backend.SessionIndexEntry) bool {
+	if len(old) != len(next) {
+		return false
+	}
+	timesEqual, ordered := true, true
+	for i, entry := range old {
+		other := next[i]
+		if entry.ID != other.ID || entry.Workspace != other.Workspace || entry.Title != other.Title {
+			return false
+		}
+		timesEqual = timesEqual && entry.UpdatedAt == other.UpdatedAt
+		if i > 0 && (old[i-1].UpdatedAt < entry.UpdatedAt || next[i-1].UpdatedAt < other.UpdatedAt) {
+			ordered = false
+		}
+	}
+	return timesEqual || ordered
 }
 
 func sessionBusyID(a *desktop, id string) string {

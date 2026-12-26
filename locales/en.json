@@ -2010,5 +2010,7 @@
   "ui_76ae906b269d": "Configure skill sources in Scan directories; use <skill name>/SKILL.md.",
   "ui_f449f4150ce3": "Skill scan settings",
   "ui_c1e85fc449aa": "Update skill scan settings",
-  "ui_2749d03c7b32": "Enable the .agents/skills scan rule before creating a skill."
+  "ui_2749d03c7b32": "Enable the .agents/skills scan rule before creating a skill.",
+  "ui_edit_diff_sample": "Sampled preview (not a line-by-line diff)",
+  "ui_edit_diff_unavailable": "Change preview unavailable"
 }

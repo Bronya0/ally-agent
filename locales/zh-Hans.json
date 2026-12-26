@@ -2010,5 +2010,7 @@
   "ui_76ae906b269d": "通过“扫描目录”配置技能来源，目录结构为 <技能名>/SKILL.md。",
   "ui_f449f4150ce3": "技能扫描配置",
   "ui_c1e85fc449aa": "更新技能扫描配置",
-  "ui_2749d03c7b32": "新建技能需要先启用 .agents/skills 扫描规则。"
+  "ui_2749d03c7b32": "新建技能需要先启用 .agents/skills 扫描规则。",
+  "ui_edit_diff_sample": "采样预览（非逐行对比）",
+  "ui_edit_diff_unavailable": "无法预览改动"
 }

@@ -1584,6 +1584,8 @@ var sourceKeys = map[string]string{
 	"文件正在保存，请稍后退出":                    "ui_ed9bb8614735",
 	" 已下载完成":                          "ui_eda33e69933b",
 	"风险等级":                            "ui_edfd70b48403",
+	"采样预览（非逐行对比）":                     "ui_edit_diff_sample",
+	"无法预览改动":                          "ui_edit_diff_unavailable",
 	"只显示会话":                           "ui_editor_chat_only",
 	"会话与编辑器并排":                        "ui_editor_chat_split",
 	"切换对话显示":                          "ui_editor_chat_toggle",

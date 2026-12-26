@@ -2499,7 +2499,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	}
 	messages = withCatalog(messages)
 	toolEventMeta := func(name string) map[string]any { return a.toolEventMeta(ctx, name) }
-	toolSchemaTokens := estimateToolSchemaTokens(tools)
+	toolSchemaEstimate := estimateToolSchemas(tools)
 	breakdownAcc := newLiveBreakdownAccumulator(messages)
 
 	a.syncCommandContext(sessionID, messages)
@@ -2516,11 +2516,11 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 		}
 		b := breakdownAcc.update(msgs)
-		b.ToolSchemas = toolSchemaTokens
+		b.ToolSchemas = toolSchemaEstimate.total
 		b.MCPCatalog = catalogTokens
 		b.SystemPrompt, b.SystemPromptParts, _ = a.sessionPrefixBreakdown(sessionID, cfg, nil, req.ToolMode)
 		applyModeSystemDelta(&b, req.ToolMode, modeSystemDelta)
-		b.ToolSchemaParts = estimateToolSchemas(tools).parts
+		b.ToolSchemaParts = toolSchemaEstimate.parts
 		b.toolMode = req.ToolMode
 		b.hasRequestContext = true
 		if handoff != "" && automaticContextFits(msgs, sessionContextBlockCost(msgs, handoff)) {
@@ -2583,7 +2583,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			// otherwise it falls back to a full summary before sending the request.
 			if newMessages, payload, compactErr := a.compactRunHistory(ctx, cfg, sessionID, compactReasonThreshold, req, messages, bd.Total); compactErr == nil {
 				tools, ctx = a.toolsForRunMode(ctx, sessionID, cfg, req.ToolMode)
-				toolSchemaTokens = estimateToolSchemaTokens(tools)
+				toolSchemaEstimate = estimateToolSchemas(tools)
 				messages = withCatalog(newMessages)
 				a.emit("run:compacted", payload)
 				if !appendInputsQueuedDuringCompaction() {
@@ -2815,7 +2815,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 				tools, ctx = a.toolsForRunMode(ctx, sessionID, cfg, req.ToolMode)
 				retryCtx = context.WithValue(ctx, modelRetryBudgetKey{}, retryCtx.Value(modelRetryBudgetKey{}))
 				retryCtx = context.WithValue(retryCtx, modelRetryRecoveryKey{}, nil)
-				toolSchemaTokens = estimateToolSchemaTokens(tools)
+				toolSchemaEstimate = estimateToolSchemas(tools)
 				messages = withCatalog(newMessages)
 				a.emit("run:compacted", payload)
 				if !appendInputsQueuedDuringCompaction() {

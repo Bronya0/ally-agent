@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -115,13 +116,13 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 						toolIcon(readGrepGroupName(m), a.toolCallIconInk(readGrepGroupName(m), state))
 					}
 					ui.Text(fmt.Sprintf("%d.", pos+1)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
-					ui.Text(purpose).Style(style.FontSize(fsTool), style.TextColor(ink), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0))
+					uikit.ActivityLiveText(purpose, ink, toolActivityActive(state) && !open, style.Of(style.FontSize(fsTool), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0)), t.uiState().toolActivityStarted[members[pos]])
 				})
 				layout.n++
 			}
 			layout.caret = iconGlyph(caret, sizeCaretGroupCard).Style(style.TextColor(ink))
 			if summary.allTrimmed {
-				layout.trimmed = neutralChip(locales.Text(fastCompactChip))
+				layout.trimmed = neutralChip(fastCompactChip)
 			}
 			// A group is a summary, not an executing step. Keep its visible
 			// header still while live calls run inside it.

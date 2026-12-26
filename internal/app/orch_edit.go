@@ -99,7 +99,7 @@ func (a *App) editFiles(ctx context.Context, cfg ConfigState, files []FileTextEd
 		}
 		beforeHash := read.HashBytes(before)
 		text, ending, _ := normalizeText(before)
-		applied, replacements, err := edit.ApplyBatchTextChanges(text, toEditChanges(file.Changes))
+		applied, replacements, err := edit.ApplyFileTextChanges(text, before, toEditChanges(file.Changes))
 		if err != nil {
 			err = fmt.Errorf("file %d (%s): %w", i+1, file.Path, err)
 			return MultiEditResult{}, withEditFileError(file.Path, err)
@@ -107,7 +107,7 @@ func (a *App) editFiles(ctx context.Context, cfg ConfigState, files []FileTextEd
 		after, afterHash := rawBefore, beforeHash
 		if applied.Content != text {
 			var decodedAfter []byte
-			after, decodedAfter, err = read.EncodeLikeWithDecoded(rawBefore, applied.Content)
+			after, decodedAfter, err = applied.EncodeLike(rawBefore)
 			if err != nil {
 				return MultiEditResult{}, withEditFileError(file.Path, err)
 			}

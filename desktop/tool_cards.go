@@ -198,6 +198,11 @@ func toolActionLabel(base, state string) string {
 	switch state {
 	case "running":
 		return running
+	case "pending":
+		if base == "Edit" {
+			return running
+		}
+		return base
 	case "success":
 		return done
 	case "error":
@@ -205,6 +210,10 @@ func toolActionLabel(base, state string) string {
 	default:
 		return base
 	}
+}
+
+func toolActivityActive(state string) bool {
+	return state == "pending" || state == "running"
 }
 
 func toolState(m map[string]any) string {
@@ -583,7 +592,7 @@ func (a *desktop) toolGroupEntries(t *conversation, members []int) []toolGroupEn
 // replaced by a local trim, and keeps the excerpt it was replaced with on hover:
 // the group row no longer draws that body anywhere else.
 func toolGroupCompactedChip(m map[string]any) {
-	chip := neutralChip(locales.Text(fastCompactChip))
+	chip := neutralChip(fastCompactChip)
 	if body := str(m, "body"); body != "" {
 		uikit.Tooltip(chip, body)
 	}
@@ -596,7 +605,7 @@ func (a *desktop) toolGroupCommandEntry(t *conversation, entry toolGroupEntry, p
 	}
 	key := toolCardKey(t, entry.index, entry.message)
 	open := t.uiState().ToolOpen[key+"-purpose"]
-	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, func() {
+	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, t.uiState().toolActivityStarted[entry.index], func() {
 		if !open {
 			renderToolElapsed(entry.name, entry.message, toolResult(entry.message), entry.state, false, a.secondaryInk())
 		}
@@ -648,7 +657,7 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 			}
 
 			text := short(command, 120)
-			label := ui.Text(text).Style(style.Font(monoFamily), style.FontSize(fsTool), style.TextColor(ink), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+			label := uikit.ActivityLiveText(text, ink, toolActivityActive(state) && prefix != " ", style.Of(style.Font(monoFamily), style.FontSize(fsTool), style.SingleLine(true), style.MinWidth(0), style.Grow(1), style.Shrink(1)), t.uiState().toolActivityStarted[entry.index])
 			uikit.OverflowTooltip(label, text, command)
 			if boolOf(m, "fastCompacted") {
 				toolGroupCompactedChip(m)
@@ -918,13 +927,11 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				uikit.ActivityTitle("SSH", a.toolTitleInk()).Key(key + "-ssh")
 			}
 
-			if isMCP {
-
+			if isMCP && operation != "MCP" {
 				uikit.ActivityTitle("MCP", titleInk)
-
-				uikit.ActivitySummary(operation, operation, titleInk).Key(key + "-mcp-tool")
+				uikit.ActivityLiveSummary(operation, operation, titleInk, toolActivityActive(state), t.uiState().toolActivityStarted[index]).Key(key + "-mcp-tool")
 			} else {
-				uikit.ActivityTitle(operation, titleInk)
+				uikit.ActivityLiveTitle(operation, titleInk, toolActivityActive(state), t.uiState().toolActivityStarted[index])
 			}
 			if summary != "" {
 
@@ -1029,7 +1036,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				if name == "remote_read" {
 					toolGroupCompactedChip(m)
 				} else {
-					neutralChip(locales.Text(fastCompactChip))
+					neutralChip(fastCompactChip)
 				}
 			}
 			// Long-running operations share one timing policy; the collapsed
@@ -1041,11 +1048,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				// The facts stay on the left; the reason hangs at the row's right edge,
 				// where it can be skipped without breaking the sentence before it.
 				ui.Box().Style(style.Grow(1), style.MinWidth(12))
-				// The reason reads at the size and ink of a folded group's description:
-				// every card shows it the same way, and at that size it has to be able
-				// to give way instead of pushing past the row's end.
-
-				label := uikit.ActivitySummary(purpose, purpose, ink).Key(key + "-purpose")
+				label := uikit.ActivitySummary(purpose, purpose, ink).Key(key + "-purpose").Style(style.FontSize(fsSmall))
 				if isMCP {
 
 					label.Style(style.MaxWidth(style.Percent(45)))
@@ -1260,10 +1263,10 @@ func (a *desktop) toolCallIconInk(name, state string) style.Color {
 	return a.toolNameInk(name)
 }
 
-// Normal execution takes no separate status badge. The composer owns the
-// run animation; long-running rows have live elapsed time and accessible state.
+// Only cancellation needs a visible status label. Queued and running calls
+// keep their accessible state; long-running rows show elapsed time once started.
 func (a *desktop) toolStatusIndicator(state string, reasons ...string) ui.Element {
-	if state == "success" || state == "error" || state == "running" {
+	if state != "cancelled" {
 		return ui.Element{}
 	}
 	label := toolStatusLabel(state)

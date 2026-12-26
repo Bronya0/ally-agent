@@ -160,11 +160,11 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, last bool) {
 				Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(1, 0), s.Gap(gapInline), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
 			button.Children(func() {
 				toolIcon("remote_run_command", callInk)
-				label := ui.Text(summary).Key(key+"-summary").Style(s.Basis(0), s.Grow(1), s.MinWidth(0), s.FontSize(fsTool), s.TextColor(ink), s.LineHeight(1.4))
+				attrs := s.Of(s.Basis(0), s.Grow(1), s.MinWidth(0), s.FontSize(fsTool), s.LineHeight(1.4))
 				if purpose == "" {
-
-					label.Style(s.Font(monoFamily)).Style(s.FontSize(fsSmall)).Style(s.SingleLine(true))
+					attrs = s.Of(attrs, s.Font(monoFamily), s.FontSize(fsSmall), s.SingleLine(true))
 				}
+				uikit.ActivityLiveText(summary, ink, toolActivityActive(state), attrs, t.uiState().toolActivityStarted[index]).Key(key + "-summary")
 				a.sshCommandOutcome(m, result, state)
 			})
 

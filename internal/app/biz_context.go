@@ -649,25 +649,10 @@ func (a *App) getContextBreakdown(sessionID string, workspaceHint string, modes 
 	if explicitMode {
 		mode = NormalizeToolMode(modes[0])
 	}
-	if mode == ChatMode {
-		cfg = a.contextSettingsForSession(sessionID, a.sessionContextConfig(sessionID, workspaceHint), false)
-		result.SystemPrompt, result.SystemPromptParts, systemBytes = a.sessionPrefixBreakdown(sessionID, cfg, nil, ChatMode)
-	} else if cached, ok := a.frozenPrefixTokenStats(sessionID); ok {
-		// Frozen requests do not need config/index/skill resolution on footer reads.
-		result.SystemPrompt = cached.system
-		result.SystemPromptParts = append([]ContextBreakdownPart(nil), cached.parts...)
-		result.ToolSchemas = cached.tools
-		result.ToolSchemaParts = append([]ContextBreakdownPart(nil), cached.toolParts...)
-		systemBytes = cached.systemBytes
-	} else {
-		cfg = a.contextSettingsForSession(sessionID, a.sessionContextConfig(sessionID, workspaceHint), false)
-		result.SystemPrompt, result.SystemPromptParts, systemBytes = a.sessionPrefixBreakdown(sessionID, cfg, nil)
-		schemas := estimateToolSchemas(a.sessionToolsetForBreakdown(sessionID, cfg))
-		result.ToolSchemas = schemas.total
-		result.ToolSchemaParts = append([]ContextBreakdownPart(nil), schemas.parts...)
-	}
 
-	// The catalog belongs to the request prefix, not saved or live chat data.
+	// Read the last request projection first: when its mode still matches,
+	// the footer must not build current project instructions just to replace
+	// them with the measured prefix below.
 	a.mu.Lock()
 	live, hasLive := a.liveBreakdown[sessionID]
 	catalogCfg := ConfigState{DisabledTools: a.config.DisabledTools, DisabledContext: a.config.DisabledContext}
@@ -675,8 +660,28 @@ func (a *App) getContextBreakdown(sessionID string, workspaceHint string, modes 
 	if !hasLive {
 		live = a.savedHistoryBreakdown(sessionID)
 	}
+	matchingRequest := live.hasRequestContext && (!explicitMode || NormalizeToolMode(live.toolMode) == mode)
+	if !matchingRequest {
+		if mode == ChatMode {
+			cfg = a.contextSettingsForSession(sessionID, a.sessionContextConfig(sessionID, workspaceHint), false)
+			result.SystemPrompt, result.SystemPromptParts, systemBytes = a.sessionPrefixBreakdown(sessionID, cfg, nil, ChatMode)
+		} else if cached, ok := a.frozenPrefixTokenStats(sessionID); ok {
+			// Frozen requests do not need config/index/skill resolution on footer reads.
+			result.SystemPrompt = cached.system
+			result.SystemPromptParts = append([]ContextBreakdownPart(nil), cached.parts...)
+			result.ToolSchemas = cached.tools
+			result.ToolSchemaParts = append([]ContextBreakdownPart(nil), cached.toolParts...)
+			systemBytes = cached.systemBytes
+		} else {
+			cfg = a.contextSettingsForSession(sessionID, a.sessionContextConfig(sessionID, workspaceHint), false)
+			result.SystemPrompt, result.SystemPromptParts, systemBytes = a.sessionPrefixBreakdown(sessionID, cfg, nil)
+			schemas := estimateToolSchemas(a.sessionToolsetForBreakdown(sessionID, cfg))
+			result.ToolSchemas = schemas.total
+			result.ToolSchemaParts = append([]ContextBreakdownPart(nil), schemas.parts...)
+		}
+	}
 	catalog := mcpCatalogSnapshot{}
-	if !explicitMode || mode != ChatMode {
+	if !matchingRequest && (!explicitMode || mode != ChatMode) {
 		catalog = a.sessionMcpCatalog(context.Background(), sessionID, catalogCfg, false)
 		if mode == PTCMode {
 			catalog = measureMcpCatalog(ptcMcpCatalog(catalog.content))
@@ -709,7 +714,7 @@ func (a *App) getContextBreakdown(sessionID string, workspaceHint string, modes 
 	}
 	// PTC moves SDK declarations from function schemas into the system
 	// projection. Use its measured live prefix, not the frozen native base.
-	if live.hasRequestContext && (!explicitMode || NormalizeToolMode(live.toolMode) == mode) {
+	if matchingRequest {
 		result.SystemPrompt = live.SystemPrompt
 		result.SystemPromptParts = append([]ContextBreakdownPart(nil), live.SystemPromptParts...)
 		result.ToolSchemas = live.ToolSchemas

@@ -4,6 +4,7 @@ package desktop
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
@@ -60,7 +61,7 @@ func (a *desktop) toolPurposeText(key, purpose string, ink s.Color) ui.Element {
 	return text
 }
 
-func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, timing func(), number int, open bool) ui.Element {
+func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, started time.Time, timing func(), number int, open bool) ui.Element {
 	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, toolTreeInset, 0, gapTight).Description(toolStatusLabel(state))
 	button.Children(func() {
 
@@ -68,7 +69,7 @@ func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string
 		uikit.BranchMarker(prefix, monoFamily, a.secondaryInk())
 		toolIcon(name, a.toolCallIconInk(name, state))
 		ui.Text(fmt.Sprintf("%d.", number)).Style(s.FontSize(fsTool), s.TextColor(ink), s.NoShrink(true))
-		a.toolPurposeText(key+"-text", purpose, ink).Style(s.Grow(0))
+		uikit.ActivityLiveText(purpose, ink, toolActivityActive(state), s.Of(s.FontSize(fsTool), s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Shrink(1)), started).Key(key + "-text").TooltipTruncated()
 		if timing != nil {
 			timing()
 		}
@@ -96,7 +97,7 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 	if title == "" {
 		title = entry.verb
 	}
-	a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, func() {
+	a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, t.uiState().toolActivityStarted[entry.index], func() {
 		renderToolElapsed(entry.name, entry.message, toolResult(entry.message), entry.state, false, a.secondaryInk())
 	}, entry.number, open).OnClick(func() {
 		t.uiState().ToolOpen[key] = !open

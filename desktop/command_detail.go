@@ -129,7 +129,6 @@ func (a *desktop) commandDetailView(t *conversation, index int, key string, args
 			a.toolErrorNotice(m, toolResult(m))
 		default:
 			fieldNote(locales.Text("当前上下文暂不可用"), a.secondaryInk())
-			flat(locales.Text("重试")).OnClick(func() { a.loadCommandDetail(t, index, key); t.refreshTranscriptTool(index, -1) })
 		}
 		return
 	}
@@ -145,7 +144,6 @@ func (a *desktop) commandDetailView(t *conversation, index int, key string, args
 	if detail.Error != "" {
 
 		ui.Text(detail.Error).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
-		flat(locales.Text("重试")).OnClick(func() { delete(t.uiState().CommandDetails, key); a.loadCommandDetail(t, index, key) })
 		return
 	}
 	a.toolBody(t, index, "command", args, detail.Result, m)
