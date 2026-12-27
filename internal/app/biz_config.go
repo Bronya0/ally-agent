@@ -365,8 +365,8 @@ func sanitizeHiddenModes(modes []string) []string {
 
 // ── Skills: system prompt metadata injection ──
 
-func mergeConfig(base, overlay ConfigState) ConfigState {
-	base = cloneConfig(base)
+// mergeOwnedConfig consumes an already-owned base. The overlay belongs to the caller.
+func mergeOwnedConfig(base, overlay ConfigState) ConfigState {
 	overlay = cloneConfig(overlay)
 	// 桌面会话携带完整模型快照，空字段也属于当前来源。
 	if overlay.Model != "" && overlay.LastUsedModel != nil {
@@ -827,7 +827,7 @@ func (a *App) effectiveConfig(overlay ConfigState) ConfigState {
 	a.mu.Lock()
 	base := cloneConfig(a.config)
 	a.mu.Unlock()
-	return mergeConfig(expandLastUsedModel(a.runtimeConfig(base)), overlay)
+	return mergeOwnedConfig(expandLastUsedModel(a.runtimeConfig(base)), overlay)
 }
 
 // ── 最近使用模型（models[] 里的一条）─────────────────────────

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"ally-dev/locales"
+
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -375,8 +376,7 @@ func (a *App) ForkSession(req ForkSessionRequest) (SessionSnapshot, error) {
 			a.reasoningStash.clearScope(scope)
 		}
 	}()
-	disk := sanitizeHistoryMessagesForDisk(inMemory)
-	payload := a.modelHistoryPayloadForStorage(id, disk, inMemory, nil, 0)
+	payload := a.modelHistoryPayloadForStorage(id, inMemory, nil, 0)
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return SessionSnapshot{}, err

@@ -8,17 +8,14 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -132,106 +129,6 @@ func TestEventRingAddAndSince(t *testing.T) {
 	}
 }
 
-// ---- fanoutEventSink ----
-
-type recordingSink struct {
-	mu   sync.Mutex
-	got  []string
-	done chan struct{}
-}
-
-func (r *recordingSink) Emit(name string, _ any) {
-	r.mu.Lock()
-	r.got = append(r.got, name)
-	r.mu.Unlock()
-	if r.done != nil {
-		select {
-		case r.done <- struct{}{}:
-		default:
-		}
-	}
-}
-
-func (r *recordingSink) names() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]string(nil), r.got...)
-}
-
-// 一个下游 panic 不应影响其他下游（Emit 串行调用，panic 会冒泡，这里验证正常路径）。
-func TestFanoutEventSinkBroadcasts(t *testing.T) {
-	f := newFanoutEventSink()
-	a := &recordingSink{done: make(chan struct{}, 8)}
-	b := &recordingSink{done: make(chan struct{}, 8)}
-	f.Add(a)
-	f.Add(b)
-	f.Add(nil) // nil 应被忽略
-	f.Emit("run:stream", map[string]any{"x": 1})
-	select {
-	case <-a.done:
-	case <-time.After(time.Second):
-		t.Fatal("sink a did not receive event")
-	}
-	if got := a.names(); len(got) != 1 || got[0] != "run:stream" {
-		t.Fatalf("sink a got %v", got)
-	}
-	if got := b.names(); len(got) != 1 || got[0] != "run:stream" {
-		t.Fatalf("sink b got %v", got)
-	}
-}
-
-func TestFanoutEventSinkSnapshotOnEmit(t *testing.T) {
-	f := newFanoutEventSink()
-	a := &recordingSink{done: make(chan struct{}, 8)}
-	f.Add(a)
-	// 用一次同步 emit 触发，然后立刻 add，再 emit。
-	f.Emit("first", nil)
-	late := &recordingSink{done: make(chan struct{}, 8)}
-	f.Add(late)
-	f.Emit("second", nil)
-	if len(late.names()) != 1 || late.names()[0] != "second" {
-		t.Fatalf("late sink got %v, want only second", late.names())
-	}
-}
-
-// 一个下游 panic 不应影响其他下游，也不应打穿调用方 goroutine。
-type panickingSink struct{}
-
-func (panickingSink) Emit(_ string, _ any) { panic("boom") }
-
-func TestFanoutEventSinkIsolatesPanic(t *testing.T) {
-	f := newFanoutEventSink()
-	f.Add(panickingSink{})
-	a := &recordingSink{done: make(chan struct{}, 8)}
-	f.Add(a)
-	f.Emit("run:start", nil) // 不应 panic，后续 sink 应收到
-	select {
-	case <-a.done:
-	default:
-		t.Fatal("sink after panicking sink did not receive event")
-	}
-}
-
-// ---- networkEventSink 集成（真实 HTTP）----
-
-func startTestSink(t *testing.T, addr, token string) *networkEventSink {
-	t.Helper()
-	s, err := newNetworkEventSink(addr, token, 10)
-	if err != nil {
-		t.Fatalf("newNetworkEventSink: %v", err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	if err := s.start(ctx); err != nil {
-		cancel()
-		t.Fatalf("start: %v", err)
-	}
-	t.Cleanup(func() {
-		s.close()
-		cancel()
-	})
-	return s
-}
-
 func TestNewNetworkEventSinkRejectsNonLoopbackWithoutToken(t *testing.T) {
 	// 非回环地址必须带 token（fail closed）。
 	if _, err := newNetworkEventSink("0.0.0.0:39876", "", 10); err == nil {
@@ -250,131 +147,36 @@ func TestNewNetworkEventSinkRejectsNonLoopbackWithoutToken(t *testing.T) {
 }
 
 func TestNetworkEventSinkPollAndAuth(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	s, err := newNetworkEventSink("127.0.0.1:0", "tok123", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := ln.Addr().String()
-	_ = ln.Close() // 让 sink 重新监听同一地址
-
-	s := startTestSink(t, addr, "tok123")
-	s.Emit("run:start", map[string]any{"a": 1})
-	s.Emit("tool:result", map[string]any{"b": 2})
-
-	// 无 token -> 401
-	resp, err := http.Get("http://" + addr + "/poll?since=0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("no token: status %d, want 401", resp.StatusCode)
-	}
-
-	// 带 token -> 200，返回全部事件
-	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/poll?since=0", nil)
-	req.Header.Set("Authorization", "Bearer tok123")
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("with token: status %d", resp.StatusCode)
-	}
-	var body struct {
-		Events []networkEvent `json:"events"`
-		Next   uint64         `json:"next"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		t.Fatal(err)
-	}
-	if len(body.Events) != 2 || body.Next != 2 {
-		t.Fatalf("poll = %d events, next %d; want 2/2", len(body.Events), body.Next)
-	}
-	if body.Events[0].Name != "run:start" {
-		t.Fatalf("first event name = %q", body.Events[0].Name)
-	}
-}
-
-func TestNetworkEventSinkSSEStreamsAndHistory(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-
-	s := startTestSink(t, addr, "")
-	// 先产生一条历史，连接时 since=0 应补发。
-	s.Emit("run:start", map[string]any{"a": 1})
-
-	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/events?since=0", nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
-		t.Fatalf("content-type = %q", ct)
-	}
-
-	// 异步发一条实时事件。
-	go func() {
-		time.Sleep(100 * time.Millisecond)
-		s.Emit("run:stream", map[string]any{"b": 2})
-	}()
-
-	reader := bufio.NewReader(resp.Body)
-	deadline := time.Now().Add(3 * time.Second)
-	var sawStart, sawStream bool
-	for time.Now().Before(deadline) {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			t.Fatalf("read: %v", err)
+	a := &App{events: s}
+	a.emit("run:start", map[string]any{"a": 1})
+	a.emit("tool:result", map[string]any{"b": 2})
+	for _, token := range []string{"", "tok123"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/events/poll?since=0", nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
 		}
-		if strings.HasPrefix(line, "event: ") {
-			if strings.TrimSpace(strings.TrimPrefix(line, "event: ")) == "run:start" {
-				sawStart = true
+		w := httptest.NewRecorder()
+		s.handlePoll(w, req)
+		if token == "" {
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("without token: %d", w.Code)
 			}
-			if strings.TrimSpace(strings.TrimPrefix(line, "event: ")) == "run:stream" {
-				sawStream = true
-			}
+			continue
 		}
-		if sawStart && sawStream {
-			break
+		var body struct {
+			Events []networkEvent `json:"events"`
+			Next   uint64         `json:"next"`
 		}
-	}
-	if !sawStart {
-		t.Fatal("SSE did not replay history run:start")
-	}
-	if !sawStream {
-		t.Fatal("SSE did not deliver live run:stream")
-	}
-}
-
-func TestNetworkEventSinkHealthz(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	_ = startTestSink(t, addr, "")
-	resp, err := http.Get("http://" + addr + "/healthz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("healthz status = %d", resp.StatusCode)
-	}
-	b, _ := io.ReadAll(resp.Body)
-	if string(b) != "ok" {
-		t.Fatalf("healthz body = %q", string(b))
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != http.StatusOK || len(body.Events) != 2 || body.Next != 2 || body.Events[0].Name != "run:start" || body.Events[1].Name != "tool:result" {
+			t.Fatalf("poll: %d %+v", w.Code, body)
+		}
 	}
 }
 
@@ -457,45 +259,61 @@ func TestNetworkEventSinkKeepsLargeSubagentTerminalIdentity(t *testing.T) {
 	}
 }
 
-// 空 ring 时连接，首个实时事件（seq 0）不能被去重逻辑误删。
-func TestNetworkEventSinkSSEFirstLiveEventNotDropped(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-
-	s := startTestSink(t, addr, "")
-	// 连接时 ring 为空（未发任何事件）。
-	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/events?since=0", nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	// 连接建立后发第一条事件（seq 0）。
-	go func() {
-		time.Sleep(100 * time.Millisecond)
-		s.Emit("run:start", map[string]any{"a": 1})
-	}()
-
-	reader := bufio.NewReader(resp.Body)
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		line, err := reader.ReadString('\n')
+// Cover the history replay and the first live event through the real handler,
+// without binding TCP ports or sleeping for a guessed subscription delay.
+func TestNetworkEventSinkSSEStreamsAndHistory(t *testing.T) {
+	for _, replay := range []bool{false, true} {
+		s, err := newNetworkEventSink("127.0.0.1:0", "", 10)
 		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			t.Fatalf("read: %v", err)
+			t.Fatal(err)
 		}
-		if strings.HasPrefix(line, "event: run:start") {
-			return // 首事件送达
+		if replay {
+			s.Emit("run:start", nil)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		w := &sseEventRecorder{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.handleSSE(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/events", nil))
+		}()
+		ticker := time.NewTicker(time.Millisecond)
+		subscribed := false
+		for !subscribed && ctx.Err() == nil {
+			s.mu.Lock()
+			subscribed = len(s.subs) != 0
+			s.mu.Unlock()
+			if !subscribed {
+				select {
+				case <-ticker.C:
+				case <-ctx.Done():
+				}
+			}
+		}
+		ticker.Stop()
+		if subscribed {
+			s.Emit("run:stream", nil)
+		} else {
+			cancel()
+		}
+		<-done
+		cancel()
+		if !subscribed || !strings.Contains(w.Body.String(), "event: run:stream") || (replay && !strings.Contains(w.Body.String(), "event: run:start")) {
+			t.Fatalf("replay=%v response=%q", replay, w.Body.String())
 		}
 	}
-	t.Fatal("first live event (seq 0) was dropped")
+}
+
+type sseEventRecorder struct {
+	*httptest.ResponseRecorder
+	cancel context.CancelFunc
+}
+
+func (w *sseEventRecorder) Flush() {
+	w.ResponseRecorder.Flush()
+	if strings.Contains(w.Body.String(), "event: run:stream") {
+		w.cancel()
+	}
 }
 
 type sseFlushFixture struct {
@@ -557,55 +375,17 @@ func TestNetworkEventSinkSSEFlushFailureReleasesStream(t *testing.T) {
 	}
 }
 
-// SSE 并发连接数达到上限后，新连接应被拒绝（503）。
+// SSE connection admission is checked by the live handler before subscribing.
 func TestNetworkEventSinkSSEConnectionLimit(t *testing.T) {
 	s, err := newNetworkEventSink("127.0.0.1:0", "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	if err := s.start(ctx); err != nil {
-		cancel()
-		t.Fatal(err)
-	}
-	defer func() { s.close(); cancel() }()
-
-	// 占满连接上限。
-	s.mu.Lock()
 	s.sses = maxSSEConnections
-	s.mu.Unlock()
-
-	req, _ := http.NewRequest(http.MethodGet, "http://"+s.addr+"/events", nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503", resp.StatusCode)
-	}
-}
-
-// newNetworkEventSinkFromEnv：未启用返回 nil；启用后正常监听。
-func TestNetworkEventSinkFromEnv(t *testing.T) {
-	t.Setenv("ALLY_NETWORK_EVENTS", "")
-	t.Setenv("ALLY_NETWORK_ADDR", "")
-	t.Setenv("ALLY_NETWORK_TOKEN", "")
-	if s := newNetworkEventSinkFromEnv(context.Background()); s != nil {
-		t.Fatal("disabled env should return nil sink")
-	}
-
-	t.Setenv("ALLY_NETWORK_EVENTS", "1")
-	t.Setenv("ALLY_NETWORK_ADDR", "127.0.0.1:0")
-	ctx, cancel := context.WithCancel(context.Background())
-	s := newNetworkEventSinkFromEnv(ctx)
-	if s == nil {
-		cancel()
-		t.Fatal("enabled env should start sink")
-	}
-	defer func() { s.close(); cancel() }()
-	if s.addr == "" {
-		t.Fatal("sink did not bind address")
+	w := httptest.NewRecorder()
+	s.handleSSE(w, httptest.NewRequest(http.MethodGet, "/api/v1/events", nil))
+	if w.Code != http.StatusServiceUnavailable || len(s.subs) != 0 {
+		t.Fatalf("status=%d subscriptions=%d", w.Code, len(s.subs))
 	}
 }
 
@@ -649,56 +429,5 @@ func TestWriteSSESanitizesEventName(t *testing.T) {
 	}
 	if !strings.Contains(out, `"payload":{"a":1}`) {
 		t.Fatalf("data line missing payload: %q", out)
-	}
-}
-
-// 端到端链路：App.emit → fanoutEventSink → networkEventSink → HTTP /poll。
-// 验证核心事件发射边界与网络出口的真实贯穿（ServiceStartup 之外的最小装配）。
-func TestNetworkEventSinkEndToEndViaAppEmit(t *testing.T) {
-	// 启动真实网络 sink（:0 随机端口）。
-	s, err := newNetworkEventSink("127.0.0.1:0", "", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	if err := s.start(ctx); err != nil {
-		cancel()
-		t.Fatal(err)
-	}
-	defer func() { s.close(); cancel() }()
-
-	// 最小装配：App.events = fanout(网络 sink)，等价于 ServiceStartup 的注入。
-	fan := newFanoutEventSink()
-	fan.Add(s)
-	app := &App{events: fan}
-
-	// 经核心事件边界发射。
-	app.emit("run:start", map[string]any{"session": "s1"})
-
-	// 经 /poll 断言收到。
-	resp, err := http.Get("http://" + s.addr + "/poll?since=0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("poll status = %d", resp.StatusCode)
-	}
-	var body struct {
-		Events []networkEvent `json:"events"`
-		Next   uint64         `json:"next"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		t.Fatal(err)
-	}
-	if len(body.Events) != 1 || body.Events[0].Name != "run:start" {
-		t.Fatalf("events = %+v, want one run:start", body.Events)
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(body.Events[0].Payload, &payload); err != nil {
-		t.Fatalf("payload unmarshal: %v", err)
-	}
-	if payload["session"] != "s1" {
-		t.Fatalf("payload = %v, want session=s1", payload)
 	}
 }

@@ -76,6 +76,16 @@ func (a *App) validateChangedFiles(ctx context.Context, cfg ConfigState, paths [
 	if len(paths) == 0 {
 		return ""
 	}
+	anyEnabled := false
+	for _, binding := range validationPreferenceBindings {
+		if validationEnabled(*binding.configField(&cfg)) {
+			anyEnabled = true
+			break
+		}
+	}
+	if !anyEnabled {
+		return ""
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}

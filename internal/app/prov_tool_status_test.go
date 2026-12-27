@@ -70,7 +70,7 @@ func TestToolStatusSurvivesStorageAndCompaction(t *testing.T) {
 		t.Fatal("reused call ID inherited a previous result status")
 	}
 	disk := sanitizeHistoryMessagesForDisk(history)
-	payload := a.modelHistoryForStorage("status", disk, history)
+	payload := a.modelHistoryForStorage("status", history)
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)

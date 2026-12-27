@@ -503,7 +503,7 @@ func (a *App) SaveSession(snapshot SessionSnapshot) error {
 
 // saveSessionLocked persists a normalized snapshot while sessionMu is held.
 func (a *App) saveSessionLocked(snapshot SessionSnapshot) error {
-	return a.writeSessionSnapshotLocked(a.sessionSnapshotForStorage(snapshot))
+	return a.writeSessionSnapshotLocked(snapshot)
 }
 
 // writeSessionSnapshotLocked preserves the stored conversation as-is for
@@ -1366,8 +1366,7 @@ func (a *App) saveHistory(sessionID string, messages []openai.ChatCompletionMess
 	if a.sessionsDir == "" {
 		return nil
 	}
-	disk := sanitizeHistoryMessagesForDisk(inMemory)
-	return a.writeSessionHistory(sessionID, a.modelHistoryForStorage(sessionID, disk, inMemory))
+	return a.writeSessionHistory(sessionID, a.modelHistoryForStorage(sessionID, inMemory))
 }
 
 func (a *App) publishHistoryLocked(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, breakdown ContextBreakdown) {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	backend "ally-dev/internal/app"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -199,14 +200,6 @@ func mutedIconAction(id, tip, name string, size float32, fn func()) ui.Element {
 	return iconButtonSized(id, tip, name, size, iconQuiet, fn)
 }
 
-func railIcon(name string, size float32) ui.Element {
-
-	if icon := originalRailIcons[name]; icon != nil {
-		return ui.Icon(icon).Style(style.Width(size), style.Height(size), style.NoShrink(true))
-	}
-	return iconGlyph(name, size).Style(style.NoShrink(true))
-}
-
 // railNavigationButton keeps the collapsed icon slot separate from the
 // expanded label row, matching main's 20px glyph and centered 34px badge.
 func railNavigationButton(id, label, iconName string, expanded, active bool, trailing func(), ink ...style.Color) ui.Element {
@@ -269,10 +262,6 @@ func rowCard(key any, build func()) ui.Element {
 }
 
 func divider() { uikit.Divider() }
-
-func pageHeader(title, subtitle string, actions func()) {
-	uikit.PageHeader(title, subtitle, actions)
-}
 
 func emptyState(title, detail string, ink ...style.Color) {
 	uikit.EmptyState(title, detail, ink...)
@@ -367,10 +356,6 @@ func tabScroller(s *tabStrip) ui.Element {
 	}
 	return uikit.TabScroller(st)
 }
-
-// horizontalScroller turns a plain wheel sideways, and hands it back to
-// the parent once the lane has nowhere left to go.
-func horizontalScroller(st *ui.ScrollState) ui.Element { return uikit.HorizontalScroller(st) }
 
 // tabStripOf is the strip known by id. It lives on the desktop so two strips,
 // or two windows in a test, never share a place.

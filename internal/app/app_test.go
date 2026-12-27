@@ -27,6 +27,7 @@ import (
 	"time"
 
 	toolshared "ally-dev/internal/tools/shared"
+
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -1891,4 +1892,9 @@ func TestCleanAppliedUpdateDirsKeepsOnlyCurrentTag(t *testing.T) {
 			t.Errorf("expected stale tag directory %q to be removed", tag)
 		}
 	}
+}
+
+// Tests provide ordinary config values; the runtime takes ownership before merging.
+func mergeConfig(base, overlay ConfigState) ConfigState {
+	return mergeOwnedConfig(cloneConfig(base), overlay)
 }

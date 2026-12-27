@@ -8,11 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"reflect"
 	"strings"
 	"sync"
 
 	"ally-dev/internal/chatgpt"
+
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -83,32 +83,31 @@ func (m storedModelHistoryMessage) MarshalJSON() ([]byte, error) {
 	return append(append(message[:len(message)-1], ','), metadata[1:]...), nil
 }
 
-func (a *App) modelHistoryForStorage(sessionID string, disk, history []openai.ChatCompletionMessage) any {
-	if len(disk) == 0 {
-		return disk
+func (a *App) modelHistoryForStorage(sessionID string, history []openai.ChatCompletionMessage) any {
+	if len(history) == 0 {
+		return history
 	}
 	task := a.historyTaskFor(sessionID, history)
 	replayOffset := 0
 	if candidate, err := a.projectFastCompactHistory(context.Background(), sessionID, history); err == nil && candidate.messageChange {
 		replayOffset = candidate.replayOffset(history)
 		history = candidate.history
-		disk = sanitizeHistoryMessagesForDisk(history)
 		if task != nil {
 			task.Start = candidate.tailStart
 		}
 	}
-	return a.modelHistoryPayloadForStorage(sessionID, disk, history, task, replayOffset)
+	return a.modelHistoryPayloadForStorage(sessionID, history, task, replayOffset)
 }
 
 // replayOffset maps the rewritten tail to the still-live Responses ordinals.
-func (a *App) modelHistoryPayloadForStorage(sessionID string, disk, history []openai.ChatCompletionMessage, task *historyTaskBoundary, replayOffset int) any {
+func (a *App) modelHistoryPayloadForStorage(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, replayOffset int) any {
+	disk, origins := sanitizeHistoryMessagesWithOrigins(history, historyProfileDisk)
 	if len(disk) == 0 {
 		return disk
 	}
-	projected, origins := sanitizeHistoryMessagesWithOrigins(history, historyProfileDisk)
-	sealed := a.protectedModelHistoryForStorage(sessionID, disk, history, projected, origins, replayOffset)
+	sealed := a.protectedModelHistoryForStorage(sessionID, disk, history, origins, replayOffset)
 	statuses, metadata := a.toolHistoryForStorage(sessionID, history)
-	task = projectHistoryTask(task, history, projected, origins)
+	task = projectHistoryTask(task, history, disk, origins)
 	if len(sealed) == 0 && len(statuses) == 0 && len(metadata) == 0 && task == nil {
 		return disk
 	}
@@ -120,11 +119,8 @@ func (a *App) modelHistoryPayloadForStorage(sessionID string, disk, history []op
 	return rows
 }
 
-func (a *App) protectedModelHistoryForStorage(sessionID string, disk, history, projected []openai.ChatCompletionMessage, origins []int, replayOffset int) []byte {
+func (a *App) protectedModelHistoryForStorage(sessionID string, disk, history []openai.ChatCompletionMessage, origins []int, replayOffset int) []byte {
 	if len(disk) == 0 || a.modelHistoryCodec == nil || a.reasoningStash == nil {
-		return nil
-	}
-	if !reflect.DeepEqual(projected, disk) {
 		return nil
 	}
 	prefix := protectedReplayScopePrefix(sessionID)

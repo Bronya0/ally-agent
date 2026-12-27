@@ -2,30 +2,21 @@
 package app
 
 import (
-	"context"
 	"maps"
 
 	openai "github.com/sashabaranov/go-openai"
 )
 
-// Only the disk copy is changed. Snapshot saves can happen while a main task
-// runs; its native calls/reports remain untouched, as does the live UI evidence.
-func (a *App) sessionSnapshotForStorage(snapshot SessionSnapshot) SessionSnapshot {
-	if len(snapshot.Messages) == 0 {
-		return snapshot
-	}
-	history := a.loadSessionHistoryCopy(snapshot.ID)
-	if len(history) == 0 {
-		return snapshot
-	}
-	candidate, err := a.projectFastCompactHistory(context.Background(), snapshot.ID, history)
-	if err != nil {
+// The canonical disk history has already projected completed turns. Reuse that
+// same checkpoint rather than recompacting the live model history during a UI save.
+func projectArchivedToolRows(snapshot SessionSnapshot, history []openai.ChatCompletionMessage) SessionSnapshot {
+	if len(snapshot.Messages) == 0 || len(history) == 0 {
 		return snapshot
 	}
 	edits := map[string]map[int]fastCompactEntry{}
 	occurrences := map[string]int{}
-	for i := len(candidate.history) - 1; i >= 0; i-- {
-		m := candidate.history[i]
+	for i := len(history) - 1; i >= 0; i-- {
+		m := history[i]
 		if m.Role == openai.ChatMessageRoleTool {
 			occurrences[m.ToolCallID]++
 		}
@@ -46,6 +37,23 @@ func (a *App) sessionSnapshotForStorage(snapshot SessionSnapshot) SessionSnapsho
 	if len(edits) == 0 {
 		return snapshot
 	}
+	// If the UI is ahead of or behind the model checkpoint, an ID reused in a
+	// later turn must not accidentally inherit an old archived tool receipt.
+	uiCounts := map[string]int{}
+	for _, row := range snapshot.Messages {
+		if row["role"] == "tool_call" {
+			id, _ := row["toolCallId"].(string)
+			uiCounts[id]++
+		}
+	}
+	for id := range edits {
+		if id == "" || uiCounts[id] != occurrences[id] {
+			delete(edits, id)
+		}
+	}
+	if len(edits) == 0 {
+		return snapshot
+	}
 	rows := append([]map[string]any(nil), snapshot.Messages...)
 	clear(occurrences)
 	for i := len(rows) - 1; i >= 0; i-- {
@@ -56,7 +64,7 @@ func (a *App) sessionSnapshotForStorage(snapshot SessionSnapshot) SessionSnapsho
 		id, _ := row["toolCallId"].(string)
 		occurrences[id]++
 		entry, ok := edits[id][occurrences[id]]
-		if !ok {
+		if !ok || (entry.Name != "" && row["name"] != nil && row["name"] != entry.Name) {
 			continue
 		}
 		copy := maps.Clone(row)

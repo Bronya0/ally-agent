@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	openai "github.com/sashabaranov/go-openai"
 )
 
 func TestSessionSnapshotWriterHonorsReaderLimit(t *testing.T) {
@@ -81,8 +83,7 @@ func TestSessionStorageProjectsDiskWithoutChangingLiveHistoryOrReplay(t *testing
 	if !reflect.DeepEqual(a.loadSessionHistoryCopy(sid), history) || len(a.reasoningStash.get(key).responsesNative) != 2 {
 		t.Fatal("disk save changed live context/replay")
 	}
-	disk := sanitizeHistoryMessagesForDisk(history)
-	raw, err := json.Marshal(a.modelHistoryForStorage(sid, disk, history))
+	raw, err := json.Marshal(a.modelHistoryForStorage(sid, history))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,9 @@ func TestSessionSnapshotStorageOnlyTrimsOldToolRows(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedChatTestApp(t)
 	a.modelHistoryCodec = nil
-	a.saveHistory("snapshot", fastCompactFixture())
+	if err := a.saveHistory("snapshot", fastCompactFixture()); err != nil {
+		t.Fatal(err)
+	}
 	snapshot := SessionSnapshot{ID: "snapshot", Draft: "unsent draft", Messages: []map[string]any{
 		{"role": "user", "content": "requirements"},
 		{"role": "assistant", "content": "complete answer"},
@@ -145,7 +148,11 @@ func TestSessionSnapshotStorageOnlyTrimsOldToolRows(t *testing.T) {
 		{"role": "tool_call", "toolCallId": "call-5", "name": "read", "status": "success", "args": "recent args", "result": map[string]any{"output": "recent output"}},
 	}}
 	before, _ := json.Marshal(snapshot)
-	stored := a.sessionSnapshotForStorage(snapshot)
+	record, err := a.readSessionRecord(snapshot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := projectArchivedToolRows(snapshot, sessionHistoryMessages(record.History))
 	after, _ := json.Marshal(snapshot)
 	if string(before) != string(after) || stored.Draft != snapshot.Draft || !reflect.DeepEqual(stored.Messages[3], snapshot.Messages[3]) {
 		t.Fatal("storage projection changed its source, draft or current tool")
@@ -163,5 +170,15 @@ func TestSessionSnapshotStorageOnlyTrimsOldToolRows(t *testing.T) {
 	}
 	if restored.Messages[2]["args"] != nil || restored.Messages[3]["args"] != "recent args" || restored.Messages[3]["result"].(map[string]any)["output"] != nil || restored.Draft != snapshot.Draft {
 		t.Fatal("snapshot save did not use the shared projection")
+	}
+}
+
+func TestArchivedToolProjectionDoesNotTrimReusedIDFromNewerSnapshot(t *testing.T) {
+	history := []openai.ChatCompletionMessage{encodeFastCompactHistory([]fastCompactEntry{{Role: "tool_call", ToolCallID: "reused", Name: "read", Content: "old"}})}
+	latest := map[string]any{"role": "tool_call", "toolCallId": "reused", "name": "read", "args": "new args"}
+	snapshot := SessionSnapshot{Messages: []map[string]any{{"role": "tool_call", "toolCallId": "reused", "name": "read", "args": "old args"}, latest}}
+	got := projectArchivedToolRows(snapshot, history)
+	if !reflect.DeepEqual(got.Messages, snapshot.Messages) || got.Messages[1]["args"] != "new args" {
+		t.Fatal("stale checkpoint compacted reused ID")
 	}
 }

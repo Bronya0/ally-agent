@@ -429,8 +429,7 @@ func (a *App) saveRewrittenHistory(sessionID string, history []openai.ChatComple
 	inMemory, origins := sanitizeHistoryMessagesWithOrigins(history, historyProfileMemory)
 	task = projectHistoryTask(task, history, inMemory, origins)
 	if a.sessionsDir != "" {
-		disk := sanitizeHistoryMessagesForDisk(inMemory)
-		payload := a.modelHistoryPayloadForStorage(sessionID, disk, inMemory, task, replayOffset)
+		payload := a.modelHistoryPayloadForStorage(sessionID, inMemory, task, replayOffset)
 		if err := a.writeSessionHistory(sessionID, payload); err != nil {
 			return fmt.Errorf("save rewritten history: %w", err)
 		}

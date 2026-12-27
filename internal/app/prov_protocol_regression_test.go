@@ -545,7 +545,7 @@ func TestProtectedHistoryFailureFallsBackWithoutPlaintextState(t *testing.T) {
 	history := []openai.ChatCompletionMessage{{Role: "user", Content: "task"}, {Role: "assistant", Content: "done"}}
 	a.reasoningStash.appendResponses(reasoningReplayKey(cfg, cfg.Model), responsesMessageKey(0, history[1]), []json.RawMessage{json.RawMessage(`{"type":"reasoning","id":"rs_1","encrypted_content":"opaque","summary":[]}`), json.RawMessage(`{"type":"message","id":"msg_1","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"done"}]}`)})
 	disk := sanitizeHistoryMessagesForDisk(history)
-	raw, err := json.Marshal(a.modelHistoryForStorage("protocol-session", disk, history))
+	raw, err := json.Marshal(a.modelHistoryForStorage("protocol-session", history))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -686,7 +686,7 @@ func TestProtectedHistoryOmitsImagesAndTransientToolResults(t *testing.T) {
 	a.captureResponsesOutput(cfg, cfg.Model, history[:1], &modelStreamResult{StopReason: "stop", ToolCalls: []openai.ToolCall{call}, responsesOutput: []json.RawMessage{json.RawMessage(`{"type":"function_call","id":"fc_image","call_id":"call_image","name":"read","arguments":"{}"}`)}})
 	a.reasoningStash.recordToolStatus(openAIResponsesPromptCacheKey("protocol-session"), history[2], toolResult{OK: false})
 	disk := sanitizeHistoryMessagesForDisk(history)
-	raw, err := json.Marshal(a.modelHistoryForStorage("protocol-session", disk, history))
+	raw, err := json.Marshal(a.modelHistoryForStorage("protocol-session", history))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -906,7 +906,7 @@ func TestProtectedReplayRebasesOnlyUnchangedTurns(t *testing.T) {
 			// old key could otherwise attach msg_last to this later answer.
 			appendAnswer("msg_tail")
 			disk := sanitizeHistoryMessagesForDisk(history)
-			raw, err := json.Marshal(a.modelHistoryForStorage("protocol-session", disk, history))
+			raw, err := json.Marshal(a.modelHistoryForStorage("protocol-session", history))
 			if err != nil {
 				t.Fatal(err)
 			}

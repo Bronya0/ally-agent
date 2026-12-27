@@ -52,7 +52,7 @@ func TestProtectedModelOverlayStoresOnlyReplayDeltas(t *testing.T) {
 	scope := reasoningReplayKey(cfg, cfg.Model)
 	a.reasoningStash.appendResponses(scope, responsesMessageKey(0, history[1]), native)
 	disk := sanitizeHistoryMessagesForDisk(history)
-	raw, err := json.Marshal(a.modelHistoryForStorage(sid, disk, history))
+	raw, err := json.Marshal(a.modelHistoryForStorage(sid, history))
 	if err != nil {
 		t.Fatal(err)
 	}

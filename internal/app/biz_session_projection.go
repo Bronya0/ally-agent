@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	toolshared "ally-dev/internal/tools/shared"
+
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -22,12 +23,23 @@ type sessionSharedText struct {
 // They share bytes, not message identities: repeated prompts still have their
 // own UI rows, attachments, timing and position. A body that differs is kept
 // as a UI-only row; never guess an alignment by index between the two views.
-func sessionSharedTexts(payload json.RawMessage) []sessionSharedText {
+func sessionHistoryMessages(payload json.RawMessage) []openai.ChatCompletionMessage {
 	if len(payload) == 0 {
 		return nil
 	}
 	var messages []openai.ChatCompletionMessage
 	if json.Unmarshal(payload, &messages) != nil {
+		return nil
+	}
+	return messages
+}
+
+func sessionSharedTexts(payload json.RawMessage) []sessionSharedText {
+	return sessionSharedTextsFromMessages(sessionHistoryMessages(payload))
+}
+
+func sessionSharedTextsFromMessages(messages []openai.ChatCompletionMessage) []sessionSharedText {
+	if len(messages) == 0 {
 		return nil
 	}
 	texts := make([]sessionSharedText, 0, len(messages))

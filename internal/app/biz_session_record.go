@@ -258,8 +258,9 @@ func (record *diskSessionRecord) setPresentation(snapshot SessionSnapshot) error
 }
 
 func (record *diskSessionRecord) setPresentationWithLimit(snapshot SessionSnapshot, maxBytes int) error {
-	texts := sessionSharedTexts(record.History)
-	projected := projectSessionSnapshotWithTexts(snapshot, texts)
+	history := sessionHistoryMessages(record.History)
+	texts := sessionSharedTextsFromMessages(history)
+	projected := projectSessionSnapshotWithTexts(projectArchivedToolRows(snapshot, history), texts)
 	// An allowed UI snapshot must still fit after compaction replaces or
 	// removes model history. Cap logical rows, not just their current refs.
 	// Validate after stale tool bodies have been discarded by projection.

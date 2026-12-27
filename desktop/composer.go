@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	backend "ally-dev/internal/app"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -918,16 +919,6 @@ func (a *desktop) composerStatusRow(t *conversation) {
 			})
 		})
 	})
-}
-
-// thinkingTokensLine draws the one "Thinking N tokens" line shared by the
-// compacting and busy states, so both keep a single font size.
-func (a *desktop) thinkingTokensLine(count int) {
-	if count <= 0 {
-		return
-	}
-
-	ui.Textf("Thinking %s tokens", fmtK(count)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.SingleLine(true))
 }
 
 // runSpinner draws a continuous, staggered wave in a fixed 15x16 box.

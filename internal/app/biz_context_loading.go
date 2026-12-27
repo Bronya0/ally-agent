@@ -101,13 +101,6 @@ func (a *App) contextSettingsForSession(sid string, cfg ConfigState, freeze bool
 	return cfg
 }
 
-func optionalContext(cfg ConfigState, id string, load func() string) string {
-	if !cfg.ContextEnabled(id) {
-		return ""
-	}
-	return load()
-}
-
 // A session override is tri-state: absent inherits the frozen global default,
 // true explicitly enables, and false explicitly disables the built-in.
 func applySessionToolOverrides(base []string, overrides map[string]bool) []string {

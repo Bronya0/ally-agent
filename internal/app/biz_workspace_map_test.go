@@ -359,3 +359,38 @@ func TestListFilesChecksSymlinkTargetScope(t *testing.T) {
 		t.Fatalf("symlinked workspace must remain listable: %+v, %v", got, err)
 	}
 }
+
+func TestWorkspaceMapAndListFilesShareNestedIgnoreRules(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, ".git/info/exclude", "/private/\n")
+	writeTestFile(t, root, "private/file.txt", "x")
+	writeTestFile(t, root, "src/.gitignore", "/build/\n")
+	writeTestFile(t, root, "src/.rgignore", "generated/\n")
+	writeTestFile(t, root, "src/build/ignored.go", "x")
+	writeTestFile(t, root, "src/generated/ignored.go", "x")
+	writeTestFile(t, root, "src/visible/keep.go", "x")
+	tree := buildWorkspaceMapContext(root)
+	app := newIsolatedTestApp(t)
+	cfg := ConfigState{Workspace: root}
+	listing, err := app.listFilesWithConfig(cfg, ListFilesRequest{MaxDepth: 4, ModelFacing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, e := range listing.Entries {
+		paths = append(paths, e.Path)
+	}
+	listed := strings.Join(paths, "\n")
+	for _, excluded := range []string{"private", "build", "generated"} {
+		if strings.Contains(tree, excluded) || strings.Contains(listed, excluded) {
+			t.Fatalf("ignored directory %q: tree=%q list=%q", excluded, tree, listed)
+		}
+	}
+	if !strings.Contains(tree, "visible/") || !strings.Contains(listed, "src/visible/keep.go") {
+		t.Fatalf("visible directory lost: %q %q", tree, listed)
+	}
+	explicit, err := app.listFilesWithConfig(cfg, ListFilesRequest{Path: "src/build", ModelFacing: true})
+	if err != nil || len(explicit.Entries) != 1 || explicit.Entries[0].Name != "ignored.go" {
+		t.Fatalf("explicit ignored subtree: %+v %v", explicit, err)
+	}
+}

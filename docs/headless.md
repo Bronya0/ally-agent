@@ -308,8 +308,7 @@ data: {"name":"run:start","payload":{"sessionId":"...","runId":"..."},"seq":12,"
   Bearer header，可用支持流式读取的 fetch 客户端。
 - 消息和事件里出现的产物地址（`/generated-images/...`）同样要带 Bearer，
   浏览器直接打开会 401；用带 Token 的请求下载。
-- 该协议也兼容已有的独立网络事件服务 `/events`、`/poll`；桌面环境变量
-  `ALLY_NETWORK_EVENTS` 行为保留，无头不另外开启该监听器。
+- 事件只通过同端口无头 API 的 `/api/v1/events` 和 `/api/v1/events/poll` 提供。
 
 ## 退出与恢复
 
