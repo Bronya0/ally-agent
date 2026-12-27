@@ -158,17 +158,20 @@ func TestBatchRetainsExclusiveConflict(t *testing.T) {
 func TestBatchCancellationDoesNotStartTools(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	var count atomic.Int32
+	var published atomic.Int32
 	a := &App{}
 	a.executeToolBatch(ctx, ConfigState{}, []openai.ToolCall{newToolCall("command", `{}`)}, nil,
-		func(context.Context, int, openai.ToolCall) toolResult { count.Add(1); return toolResult{OK: true} },
-		func(_ int, _ openai.ToolCall, r toolResult, _ int64) {
-			if r.ErrorCode != "E_CANCELLED" {
-				t.Errorf("unexpected cancellation: %+v", r)
+		func(context.Context, int, openai.ToolCall) toolResult {
+			t.Error("cancelled batch started a tool")
+			return toolResult{}
+		}, func(i int, _ openai.ToolCall, r toolResult, _ int64) {
+			published.Add(1)
+			if i != 0 || r.OK || r.ErrorCode != "E_CANCELLED" {
+				t.Errorf("unexpected cancellation at %d: %+v", i, r)
 			}
 		})
-	if count.Load() != 0 {
-		t.Fatal("cancelled batch started a tool")
+	if got := published.Load(); got != 1 {
+		t.Fatalf("published %d cancellation results, want 1", got)
 	}
 }
 
@@ -218,7 +221,7 @@ func TestBatchPublishesValidatedEditBeforePeerFinishes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cfg := ConfigState{Workspace: t.TempDir(), ToolConcurrency: 2, AutoValidationJSON: boolPtr(true)}
-	writeToolTestFile(t, cfg.Workspace, "a.json", `{"status":"old"}`)
+	writeTestFile(t, cfg.Workspace, "a.json", `{"status":"old"}`)
 	calls := []openai.ToolCall{
 		newToolCall("edit", `{"path":"a.json","changes":[{"oldText":"old","newText":"new"}]}`),
 		newToolCall("remote_run_command", `{}`),

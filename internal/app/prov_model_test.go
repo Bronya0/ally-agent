@@ -535,25 +535,23 @@ func TestMergeToolCallDeltasDedupesResentNames(t *testing.T) {
 }
 
 func TestMergeToolCallDeltasSeparatesSameIndexDifferentIDs(t *testing.T) {
-	// 同一 Index、两个不同 ID 但工具名都不在已知集合（两个不同的 MCP 工具）：
-	// 拼接名恰好仍带 mcp__ 前缀，旧启发式会误判为“渐进式分片”而把两个调用
-	// 的参数拼在一起；不同的非空 ID 是两个调用的直接证据，必须拆分。
-	var toolCalls []legacyopenai.ToolCall
-	index := 0
-	mergeToolCallDeltas(&toolCalls, []legacyopenai.ToolCall{
-		{Index: &index, ID: "call_m1", Type: legacyopenai.ToolTypeFunction, Function: legacyopenai.FunctionCall{Name: "mcp__fs__read_file", Arguments: `{"path":"a"`}},
-	})
-	mergeToolCallDeltas(&toolCalls, []legacyopenai.ToolCall{
-		{Index: &index, ID: "call_m2", Type: legacyopenai.ToolTypeFunction, Function: legacyopenai.FunctionCall{Name: "mcp__fs__write_file", Arguments: `{"path":"b"}`}},
-	})
-	if len(toolCalls) != 2 {
-		t.Fatalf("expected 2 separate tool calls, got %d: %#v", len(toolCalls), toolCalls)
-	}
-	if toolCalls[0].Function.Name != "mcp__fs__read_file" || toolCalls[0].Function.Arguments != `{"path":"a"` {
-		t.Fatalf("first call must keep its name and args: %#v", toolCalls[0])
-	}
-	if toolCalls[1].Function.Name != "mcp__fs__write_file" || toolCalls[1].ID != "call_m2" {
-		t.Fatalf("second call must be appended with its own id: %#v", toolCalls[1])
+	// Relays can reuse an index even before the first call's arguments are complete.
+	for _, tc := range []struct{ first, args, second, nextArgs string }{
+		{"mcp__fs__read_file", `{"path":"a"`, "mcp__fs__write_file", `{"path":"b"}`},
+		{"read", `{"files":[{"path":"a.txt"}]}`, "list_files", `{}`},
+	} {
+		var got []legacyopenai.ToolCall
+		index := 0
+		for _, call := range []legacyopenai.ToolCall{
+			{Index: &index, ID: "call_a", Type: legacyopenai.ToolTypeFunction, Function: legacyopenai.FunctionCall{Name: tc.first, Arguments: tc.args}},
+			{Index: &index, ID: "call_b", Type: legacyopenai.ToolTypeFunction, Function: legacyopenai.FunctionCall{Name: tc.second, Arguments: tc.nextArgs}},
+		} {
+			mergeToolCallDeltas(&got, []legacyopenai.ToolCall{call})
+		}
+		if len(got) != 2 || got[0].ID != "call_a" || got[0].Function.Name != tc.first || got[0].Function.Arguments != tc.args ||
+			got[1].ID != "call_b" || got[1].Function.Name != tc.second || got[1].Function.Arguments != tc.nextArgs {
+			t.Errorf("%s and %s lost their separate identities or arguments: %#v", tc.first, tc.second, got)
+		}
 	}
 }
 
@@ -567,30 +565,6 @@ func TestMergeToolCallDeltasAppendsProgressiveNameChunks(t *testing.T) {
 	toolCalls = acc.merge([]legacyopenai.ToolCall{{Index: &index, Function: legacyopenai.FunctionCall{Name: "request"}}})
 	if toolCalls[0].Function.Name != "http_request" {
 		t.Fatalf("progressive name chunks must append, got %q", toolCalls[0].Function.Name)
-	}
-}
-
-func TestMergeToolCallDeltasSeparatesDifferentToolNames(t *testing.T) {
-	// The exact relay pattern that produced "readlist_files": two different
-	// tool calls sent with the same Index (or both without Index). Appending
-	// the second name to the first produced a garbage name that failed
-	// dispatch and poisoned the session.
-	var toolCalls []legacyopenai.ToolCall
-	index := 0
-	mergeToolCallDeltas(&toolCalls, []legacyopenai.ToolCall{
-		{Index: &index, ID: "call_a", Type: legacyopenai.ToolTypeFunction, Function: legacyopenai.FunctionCall{Name: "read", Arguments: `{"files":[{"path":"a.txt"}]}`}},
-	})
-	mergeToolCallDeltas(&toolCalls, []legacyopenai.ToolCall{
-		{Index: &index, ID: "call_b", Type: legacyopenai.ToolTypeFunction, Function: legacyopenai.FunctionCall{Name: "list_files", Arguments: `{}`}},
-	})
-	if len(toolCalls) != 2 {
-		t.Fatalf("expected 2 separate tool calls, got %d: %#v", len(toolCalls), toolCalls)
-	}
-	if toolCalls[0].Function.Name != "read" || toolCalls[0].ID != "call_a" {
-		t.Fatalf("first call must keep its name and id: %#v", toolCalls[0])
-	}
-	if toolCalls[1].Function.Name != "list_files" || toolCalls[1].ID != "call_b" {
-		t.Fatalf("second call must be separate: %#v", toolCalls[1])
 	}
 }
 

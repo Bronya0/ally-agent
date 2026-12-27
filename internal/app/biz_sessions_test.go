@@ -17,8 +17,6 @@ import (
 	"strings"
 	"testing"
 
-	"ally-dev/internal/tools/toolcall"
-
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -424,95 +422,33 @@ func TestLegacyFetchHistoryReplayedWithCurrentTools(t *testing.T) {
 	}
 }
 
-func TestHistoryLoadDropsUnknownToolCallNames(t *testing.T) {
+func TestHistoryLoadDropsInvalidToolPairsButKeepsPrompt(t *testing.T) {
 	t.Parallel()
 	app := newIsolatedTestApp(t)
 	app.initialized = true
 	app.sessionsDir = t.TempDir()
 	app.historiesDir = t.TempDir()
-	const sessionID = "concatenated-name"
-
-	// What the same-Index merge bug persisted: "read" + "list_files" was
-	// concatenated into "readlist_files", which is not a known tool.
-	poisoned := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleUser, Content: "go"},
-		{
-			Role: openai.ChatMessageRoleAssistant,
-			ToolCalls: []openai.ToolCall{{
-				ID:   "call_concat",
-				Type: openai.ToolTypeFunction,
-				Function: openai.FunctionCall{
-					Name:      "readlist_files",
-					Arguments: `{"files":[{"path":"a.txt"}]}`,
-				},
-			}},
-		},
-		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_concat", Content: "unknown tool: readlist_files"},
-	}
-	paths := app.historyDiskPaths(sessionID)
-	if err := writeCompressedHistoryPayload(paths[0], poisoned); err != nil {
-		t.Fatalf("writeCompressedHistoryPayload() error = %v", err)
-	}
-
-	loaded := app.loadSessionHistoryCopy(sessionID)
-	// The unknown tool_call and its orphan tool result must both be gone.
-	for _, m := range loaded {
-		if m.Role == openai.ChatMessageRoleAssistant {
-			for _, call := range m.ToolCalls {
-				if call.Function.Name == "readlist_files" {
-					t.Fatalf("unknown tool name must be dropped on load: %#v", call)
-				}
+	for _, tc := range []struct{ id, name, args, result string }{
+		{"concatenated-name", "readlist_files", `{"files":[{"path":"a.txt"}]}`, "unknown tool: readlist_files"},
+		{"truncated-mcp", "mcp__web__global_search", `{"allyTruncatedArguments":true}`, "MCP call failed: query参数必须提供"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			history := []openai.ChatCompletionMessage{
+				{Role: openai.ChatMessageRoleUser, Content: "run " + tc.name},
+				{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{{
+					ID: "call_1", Type: openai.ToolTypeFunction,
+					Function: openai.FunctionCall{Name: tc.name, Arguments: tc.args},
+				}}},
+				{Role: openai.ChatMessageRoleTool, ToolCallID: "call_1", Content: tc.result},
 			}
-		}
-		if m.Role == openai.ChatMessageRoleTool && m.ToolCallID == "call_concat" {
-			t.Fatalf("orphan tool result for dropped call must be removed: %#v", m)
-		}
-	}
-}
-
-func TestHistoryLoadDropsTruncatedArgsMarker(t *testing.T) {
-	t.Parallel()
-	app := newIsolatedTestApp(t)
-	app.initialized = true
-	app.sessionsDir = t.TempDir()
-	app.historiesDir = t.TempDir()
-	const sessionID = "truncated-mcp"
-
-	// What a truncated MCP tool call persisted: normalizeToolCalls replaced
-	// the cut-off arguments with {"allyTruncatedArguments":true}, the MCP
-	// server returned an error, and the pair poisoned the session.
-	poisoned := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleUser, Content: "search the web"},
-		{
-			Role: openai.ChatMessageRoleAssistant,
-			ToolCalls: []openai.ToolCall{{
-				ID:   "call_trunc",
-				Type: openai.ToolTypeFunction,
-				Function: openai.FunctionCall{
-					Name:      "mcp__web__global_search",
-					Arguments: `{"allyTruncatedArguments":true}`,
-				},
-			}},
-		},
-		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_trunc", Content: "MCP call failed: query参数必须提供"},
-	}
-	paths := app.historyDiskPaths(sessionID)
-	if err := writeCompressedHistoryPayload(paths[0], poisoned); err != nil {
-		t.Fatalf("writeCompressedHistoryPayload() error = %v", err)
-	}
-
-	loaded := app.loadSessionHistoryCopy(sessionID)
-	for _, m := range loaded {
-		if m.Role == openai.ChatMessageRoleAssistant {
-			for _, call := range m.ToolCalls {
-				if toolcall.IsTruncatedArguments(call.Function.Arguments) {
-					t.Fatalf("truncated-args marker must be dropped on load: %#v", call)
-				}
+			if err := writeCompressedHistoryPayload(app.historyDiskPaths(tc.id)[0], history); err != nil {
+				t.Fatal(err)
 			}
-		}
-		if m.Role == openai.ChatMessageRoleTool && m.ToolCallID == "call_trunc" {
-			t.Fatalf("orphan tool result for truncated call must be removed: %#v", m)
-		}
+			got := app.loadSessionHistoryCopy(tc.id)
+			if len(got) != 1 || got[0].Role != openai.ChatMessageRoleUser || got[0].Content != history[0].Content || len(got[0].ToolCalls) != 0 {
+				t.Fatalf("expected only the original prompt after recovery, got %#v", got)
+			}
+		})
 	}
 }
 

@@ -139,7 +139,7 @@ func TestSessionPrefixBreakdownCoversRequestPrefix(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	root := t.TempDir()
-	writeToolTestFile(t, root, "main.go", "package main\n")
+	writeTestFile(t, root, "main.go", "package main\n")
 	app := NewApp()
 	app.initialized = true
 	app.config = ConfigState{Workspace: root}

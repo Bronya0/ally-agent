@@ -167,27 +167,14 @@ func TestNativeAttachmentModelRoundTrip(t *testing.T) {
 }
 
 func TestNativeImageConfigPreservesUnrelatedSettings(t *testing.T) {
-	home := redirectAppStateDir(t)
-	t.Setenv("ALLY_DATA_DIR", home)
-	a := NewApp()
-	if err := a.StartNative(context.Background(), func(string, any) {}); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := a.ShutdownNative(); err != nil {
-			t.Error(err)
-		}
-	})
-	cfg, err := a.GetConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := configTransactionApp(t)
+	cfg := a.config
 	cfg.CustomPrompt = "keep this setting"
-	if err = a.SaveConfig(cfg); err != nil {
+	if err := a.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 	images := ImageGenerationConfig{Enabled: true, Models: []ImageModelConfig{{ProviderName: "p", Model: "m", Protocol: "openai-images", BaseURL: "https://example.com", APIKeys: []string{"secret"}}}}
-	if err = a.SaveNativeImageConfig(images); err != nil {
+	if err := a.SaveNativeImageConfig(images); err != nil {
 		t.Fatal(err)
 	}
 	images.Models[0].APIKeys[0] = "mutated"
@@ -200,27 +187,33 @@ func TestNativeImageConfigPreservesUnrelatedSettings(t *testing.T) {
 	}
 }
 
-func TestNativeVoiceConfigPreservesUnrelatedSettingsAndTestsMultipart(t *testing.T) {
-	home := redirectAppStateDir(t)
-	t.Setenv("ALLY_DATA_DIR", home)
-	a := NewApp()
-	if err := a.StartNative(context.Background(), func(string, any) {}); err != nil {
+func TestNativeVoiceConfigPreservesUnrelatedSettings(t *testing.T) {
+	a := configTransactionApp(t)
+	cfg := a.config
+	cfg.CustomPrompt = "preserve voice unrelated"
+	if err := a.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := a.ShutdownNative(); err != nil {
-			t.Error(err)
-		}
-	})
-	cfg, err := a.GetConfig()
+	model := multipartVoiceModel("https://example.invalid/audio")
+	if err := a.SaveNativeVoiceModels([]VoiceModelConfig{model}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.GetConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.CustomPrompt = "preserve voice unrelated"
-	if err = a.SaveConfig(cfg); err != nil {
-		t.Fatal(err)
+	if got.CustomPrompt != cfg.CustomPrompt || len(got.VoiceModels) != 1 || got.VoiceModels[0].APIKey != model.APIKey {
+		t.Fatal("voice save lost unrelated settings or model config")
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+}
+
+func multipartVoiceModel(endpoint string) VoiceModelConfig {
+	return VoiceModelConfig{ID: "v1", Name: "local", Deployment: "local", Protocol: "multipart", Endpoint: endpoint, Model: "tiny", Language: "zh", FileField: "audio", APIKey: "secret", AuthMode: "bearer", AuthPrefix: "Bearer ", ExtraFields: map[string]string{"custom": "value"}}
+}
+
+func TestOfflineVoiceForm(t *testing.T) {
+	a := configTransactionApp(t)
+	endpoint := offlineEndpoint(t, &a.config, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer secret" {
 			t.Errorf("request headers: %v", r.Header)
 		}
@@ -239,60 +232,36 @@ func TestNativeVoiceConfigPreservesUnrelatedSettingsAndTestsMultipart(t *testing
 		defer f.Close()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"text":"ok"}`))
-	}))
-	defer server.Close()
-	model := VoiceModelConfig{ID: "v1", Name: "local", Deployment: "local", Protocol: "multipart", Endpoint: server.URL, Model: "tiny", Language: "zh", FileField: "audio", APIKey: "secret", AuthMode: "bearer", AuthPrefix: "Bearer ", ExtraFields: map[string]string{"custom": "value"}}
-	if _, err := a.TestNativeVoiceModelAudio(model, makeSilenceWAV(4000, 16000)); err != nil {
-		t.Fatal(err)
+	})
+	model := multipartVoiceModel(endpoint)
+	if text, err := a.TestNativeVoiceModelAudio(model, makeSilenceWAV(4000, 16000)); err != nil || text != "ok" {
+		t.Fatalf("transcription = %q, err = %v", text, err)
 	}
 	if _, err := a.TestNativeVoiceModelAudio(model, []byte("not a wav")); err == nil {
 		t.Fatal("accepted malformed recording WAV")
 	}
-	if err := a.SaveNativeVoiceModels([]VoiceModelConfig{model}); err != nil {
-		t.Fatal(err)
-	}
-	got, err := a.GetConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.CustomPrompt != "preserve voice unrelated" || len(got.VoiceModels) != 1 || got.VoiceModels[0].APIKey != "secret" {
-		t.Fatal("voice save lost unrelated settings or model config")
-	}
 }
 
 func TestNativeModelsKeepOAuthAccountsSeparate(t *testing.T) {
-	home := redirectAppStateDir(t)
-	t.Setenv("ALLY_DATA_DIR", home)
-	a := NewApp()
-	if err := a.StartNative(context.Background(), func(string, any) {}); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := a.ShutdownNative(); err != nil {
-			t.Error(err)
-		}
-	})
-	cfg, err := a.GetConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := configTransactionApp(t)
+	cfg := a.config
 	cfg.CustomPrompt = "preserve me"
-	if err = a.SaveConfig(cfg); err != nil {
+	if err := a.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 	first := ModelConfig{AuthType: "chatgpt_oauth", ProviderName: "ChatGPT Official", Model: "same-model", OAuthAccountID: "account-1", APIFormat: "openai_responses"}
 	second := first
 	second.OAuthAccountID = "account-2"
-	if err = a.SaveNativeModel(first, nil); err != nil {
+	if err := a.SaveNativeModel(first, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = a.SaveNativeModel(second, nil); err != nil {
+	if err := a.SaveNativeModel(second, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = a.SelectNativeModel(identityOfModel(second)); err != nil {
+	if err := a.SelectNativeModel(identityOfModel(second)); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = a.GetConfig()
+	cfg, err := a.GetConfig()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,6 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -21,8 +20,8 @@ import (
 )
 
 // microcompact replaces spent tool work with a one-line conclusion. The model
-// decides what is spent; the harness only enforces the quota and keeps the
-// tool_call/tool_result pairing intact.
+// decides what is spent; the harness keeps the tool_call/tool_result pairing
+// intact.
 //
 // Clearing every result of one assistant turn collapses that turn: its
 // reasoning, its call arguments and its results all leave the context, and the
@@ -48,19 +47,16 @@ const (
 	microcompactMarkerSuffix = "]"
 	// microcompactTurnMarker opens the conclusion block a collapsed turn leaves behind.
 	microcompactTurnMarker = "[trimmed tool calls]"
-	// microcompactQuota is the shared tool-result threshold for both cleanup
-	// and its per-request reminder.
-	microcompactQuota = toolshared.MicrocompactQuota
+	// microcompactNoticeThreshold is the tool-result threshold for reminders.
+	microcompactNoticeThreshold = toolshared.MicrocompactNoticeThreshold
 	// microcompactMaxTrims bounds the input array in one call.
 	microcompactMaxTrims = toolshared.MicrocompactMaxTrims
 	// microcompactMaxReason bounds one conclusion. A longer reason is cut rather
 	// than dropped: refusing the entry would waste the clear the model just paid a
 	// call for, and the head of a summary is the part worth keeping.
 	microcompactMaxReason = toolshared.MicrocompactMaxReason
-	// microcompactNoticeLimit is how many results the hint names. A turn that
-	// can fold is listed whole or not at all, so the biggest one may overrun
-	// this; the limit then only bounds the rows that stand alone.
-	microcompactNoticeLimit = 20
+	// microcompactNoticeLimit bounds the IDs listed in a reminder.
+	microcompactNoticeLimit = microcompactMaxTrims
 	// microcompactPurposeLimit bounds the purpose the hint repeats. The schemas
 	// already ask for under 30 characters; this only stops a call that ignored
 	// that from stretching the line.
@@ -138,10 +134,9 @@ func microcompactCost(m openai.ChatCompletionMessage) int {
 // is the tool's first letter plus a base-36 ordinal, so it stays readable
 // ("r1", "c2", "e3") and the ordinal keeps it unique across the history.
 //
-// The ordinal is derived from the history instead of a persisted counter:
-// max+1 is always above every id the model can still see, and an id that left
-// the history (collapse, auto-compaction) may be handed out again without
-// ambiguity, because nothing that survives can still be addressed by it.
+// Cleanup also retains the highest issued ordinal in its receipt. A model
+// can still see the IDs in previous cleanup calls, even after their results
+// disappear, so those addresses must not be issued again.
 
 // microcompactIDPrefix is the leading letter of a short id: the first letter of
 // the tool name, or "x" when the name has none.
@@ -181,15 +176,32 @@ func microcompactIDOrdinal(id string) (int, bool) {
 	return int(n), true
 }
 
-// microcompactNextOrdinal continues past the short ids still in history.
+// microcompactIssuedOrdinal reads the address or the high-water mark of a
+// cleanup receipt. The latter is not itself a clearable address.
+func microcompactIssuedOrdinal(content string) int {
+	if isSuccessfulMicrocompactReceipt(content) {
+		if value, ok := microcompactHeaderField(content, "ordinal="); ok {
+			if n, err := strconv.Atoi(value); err == nil && n > 0 {
+				return n
+			}
+		}
+		return 0
+	}
+	n, _ := microcompactIDOrdinal(microcompactShortID(content))
+	return n
+}
+
+// Continue past live, cleared and fast-archived results without a second
+// persistence mechanism.
 func microcompactNextOrdinal(messages []openai.ChatCompletionMessage) int {
 	highest := 0
 	for _, m := range messages {
-		if m.Role != openai.ChatMessageRoleTool {
-			continue
-		}
-		if n, ok := microcompactIDOrdinal(microcompactShortID(m.Content)); ok && n > highest {
-			highest = n
+		if m.Role == openai.ChatMessageRoleTool {
+			highest = max(highest, microcompactIssuedOrdinal(m.Content))
+		} else if entries, ok := decodeFastCompactHistory(m); ok {
+			for _, entry := range entries {
+				highest = max(highest, entry.MicrocompactOrdinal)
+			}
 		}
 	}
 	return highest + 1
@@ -309,7 +321,7 @@ func isSuccessfulMicrocompactReceipt(content string) bool {
 	return err == nil && cleared > 0
 }
 
-func countsForMicrocompactQuota(content string) bool {
+func countsForMicrocompactNotice(content string) bool {
 	return !strings.HasPrefix(content, microcompactReceiptPrefix) && microcompactShortID(content) != ""
 }
 
@@ -341,7 +353,7 @@ func microcompactRecentResults(messages []openai.ChatCompletionMessage, noticeAf
 		if isSuccessfulMicrocompactReceipt(m.Content) {
 			return count - batchCount, newest
 		}
-		if !countsForMicrocompactQuota(m.Content) {
+		if !countsForMicrocompactNotice(m.Content) {
 			continue
 		}
 		if noticeAfter != "" && m.ToolCallID == noticeAfter {
@@ -357,7 +369,7 @@ func microcompactRecentResults(messages []openai.ChatCompletionMessage, noticeAf
 }
 
 func isMicrocompactCandidate(m openai.ChatCompletionMessage) bool {
-	if m.Role != openai.ChatMessageRoleTool || m.ToolCallID == "" || !countsForMicrocompactQuota(m.Content) {
+	if m.Role != openai.ChatMessageRoleTool || m.ToolCallID == "" || !countsForMicrocompactNotice(m.Content) {
 		return false
 	}
 	// A disk placeholder exposes an ID but carries no original output to clear.
@@ -376,16 +388,15 @@ func toolsContainBuiltin(tools []openai.Tool, name string) bool {
 	return false
 }
 
-// microcompactCandidate is one clearable result the hint can name. callID ties it
-// back to its turn; turn is the 1-based foldable group it is listed under, and 0
-// when its turn cannot fold and the row stands alone.
+// microcompactCandidate is one clearable result and its displayed turn.
 type microcompactCandidate struct {
-	id      string
-	callID  string
-	tool    string
-	purpose string
-	tokens  int
-	turn    int
+	id       string
+	callID   string
+	tool     string
+	purpose  string
+	tokens   int
+	turn     int
+	foldable bool
 }
 
 // microcompactTurnGroup is one turn's clearable rows. foldable says whether
@@ -393,7 +404,6 @@ type microcompactCandidate struct {
 // may only promise a fold applyMicrocompact will perform.
 type microcompactTurnGroup struct {
 	rows     []microcompactCandidate
-	total    int
 	foldable bool
 }
 
@@ -418,17 +428,9 @@ func microcompactCallPurpose(arguments string) string {
 	return purpose
 }
 
-// microcompactCandidates returns the largest clearable results, biggest turn
-// first. A model that has to scan the whole history for ids does not act; a
-// short list it can copy from does.
-//
-// The size is what clearing the result actually frees, not what its own body
-// weighs. Collapsing a turn also drops that turn's reasoning and call
-// arguments, so a 50-token result behind an 8000-token thinking block has to
-// rank by the block — otherwise the most profitable clear in the history never
-// reaches the list, and the model can never ask for it. The turn's overhead is
-// split across the results of that turn still clearable, so one turn is not
-// counted once per result.
+// microcompactCandidates returns clearable results newest first. A foldable turn
+// is listed whole or skipped if it does not fit. Its estimated savings include
+// reasoning and call arguments, shared across its clearable results.
 //
 // A turn is listed as one foldable group only when naming every row of it in a
 // single call really collapses it; otherwise its rows are listed alone and no
@@ -508,46 +510,21 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 				}
 			}
 		}
-		for _, row := range group.rows {
-			group.total += row.tokens
-		}
-		sort.SliceStable(group.rows, func(a, b int) bool { return group.rows[a].tokens > group.rows[b].tokens })
 		groups = append(groups, group)
 	}
 
-	sort.SliceStable(groups, func(i, j int) bool { return groups[i].total > groups[j].total })
 	out := make([]microcompactCandidate, 0, limit)
 	turn := 0
-	// Foldable turns first: they are the only rows that pay for a turn's
-	// reasoning, and a large unfoldable group must not crowd them out of the
-	// list. A turn folds only when every row it still has is named in one call,
-	// so it is listed whole or not at all — a list that stops in the middle of a
-	// turn offers rows that pay nothing while hiding the rest. The biggest turn
-	// is always listed: skipping it because it alone overruns the limit would
-	// hide the most profitable clear in the history.
-	for _, group := range groups {
-		if !group.foldable {
-			continue
-		}
-		if len(out) > 0 && len(out)+len(group.rows) > limit {
+	for i := len(groups) - 1; i >= 0 && len(out) < limit; i-- {
+		group := groups[i]
+		if group.foldable && len(out)+len(group.rows) > limit {
 			continue
 		}
 		turn++
-		for _, row := range group.rows {
+		for j := len(group.rows) - 1; j >= 0 && len(out) < limit; j-- {
+			row := group.rows[j]
 			row.turn = turn
-			out = append(out, row)
-		}
-	}
-	// Single rows carry no fold to protect, so they simply fill what is left,
-	// biggest first.
-	for _, group := range groups {
-		if group.foldable {
-			continue
-		}
-		for _, row := range group.rows {
-			if len(out) >= limit {
-				break
-			}
+			row.foldable = group.foldable
 			out = append(out, row)
 		}
 	}
@@ -606,7 +583,7 @@ func (a *App) microcompactNotice(sessionID string, messages []openai.ChatComplet
 // Shared policy; each history owner holds its own reminder cursor.
 func microcompactAvailableNotice(messages []openai.ChatCompletionMessage, noticeAfter string) (string, string) {
 	count, newest := microcompactRecentResults(messages, noticeAfter)
-	if count < microcompactQuota {
+	if count < microcompactNoticeThreshold {
 		return "", ""
 	}
 	candidates, clearable := microcompactCandidates(messages, microcompactNoticeLimit)
@@ -628,47 +605,15 @@ func (a *App) recordMicrocompactNotice(sessionID, after string) {
 func formatMicrocompactNotice(candidates []microcompactCandidate, clearable int) string {
 	var b strings.Builder
 	b.WriteString(turnNoticeMarker(microcompactName) + "available\n")
-	b.WriteString("Decide whether any of these tool results are no longer useful. Keep anything you may still need. If cleanup is worthwhile, call " + microcompactName + " with the spent results and a short conclusion for each. You can batch it with independent tool calls. Otherwise, proceed with the user's task.\n")
-	fmt.Fprintf(&b, "Send at most %d entries per call; duplicates are skipped. Keep conclusions concise to avoid truncated output. A successful clear resets the quota.\n", microcompactMaxTrims)
-	b.WriteString("A Turn block lists every clearable row of one assistant turn: name all of them in one call and that turn folds, freeing its reasoning too; naming only some of them folds nothing. Because a fold also drops that turn's reasoning, each conclusion must keep what the reasoning established: the result, the failed attempts, and the pitfalls, not just the command that ran. Rows under \"Single results\" belong to turns that cannot fold, so clearing one frees only that result.\n")
-	if clearable > len(candidates) {
-		fmt.Fprintf(&b, "Clearable now: top %d of %d. Foldable turns first, then single results, biggest first in each (a turn's size includes the reasoning its fold frees):\n", len(candidates), clearable)
-	} else {
-		b.WriteString("Clearable now. Foldable turns first, then single results, biggest first in each (a turn's size includes the reasoning its fold frees):\n")
-	}
-	singles := make([]microcompactCandidate, 0, len(candidates))
-	for i := 0; i < len(candidates); {
-		turn := candidates[i].turn
-		if turn == 0 {
-			singles = append(singles, candidates[i])
-			i++
-			continue
-		}
-		end := i
-		sum := 0
-		for end < len(candidates) && candidates[end].turn == turn {
-			sum += candidates[end].tokens
-			end++
-		}
-		// Every foldable turn gets a header, including a turn of one row: the
-		// header is what tells the model which rows have to be named together,
-		// and a row printed without one would read as a member of the turn above.
-		rows := end - i
-		noun := "rows"
-		if rows == 1 {
-			noun = "row"
-		}
-		fmt.Fprintf(&b, "Turn %d: %d %s, %s\n", turn, rows, noun, compactTokenCount(sum))
-		for _, c := range candidates[i:end] {
-			b.WriteString(microcompactRowLine(c, "  "))
-		}
-		i = end
-	}
-	if len(singles) > 0 {
-		b.WriteString("Single results (their turn cannot fold; clearing one frees only that result):\n")
-		for _, c := range singles {
-			b.WriteString(microcompactRowLine(c, ""))
-		}
+	b.WriteString("建议调用 micro_compact：压缩过时过程，释放上下文。\n\n要求：\n")
+	b.WriteString("1. 判断哪些结果已不再需要原文，优先压缩能明显释放上下文的结果。每条结论应保留后续工作可能用到的关键发现、处理结果、失败记录或注意事项，便于理解和继续使用。\n")
+	b.WriteString("2. 保留仍有重要价值的原始结果，例如后续还需查阅的 read、grep、command 结果。不要为了压缩而丢失必要信息。\n")
+	b.WriteString("3. turn 数字相同的结果属于同一轮。一次提交该轮列出的全部 ID，可以折叠整轮，同时移除该轮工具调用参数和思维链；只提交部分 ID 时，仅压缩对应结果。标记 fold=0 的轮次无法整轮折叠，只能压缩结果。\n")
+	fmt.Fprintf(&b, "4. 每次调用最多提交 %d 个 ID，不限于以下列表，也可提交上下文中其他已知且仍可压缩的结果 ID。可以只选择部分结果，也可以暂不压缩。\n", microcompactMaxTrims)
+	b.WriteString("\n调用示例：\nmicro_compact({\n  \"purpose\": \"压缩已处理结果\",\n  \"trims\": [\n    {\"id\": \"<结果ID>\", \"reason\": \"<需要保留的结论>\"}\n  ]\n})\n\n")
+	fmt.Fprintf(&b, "可压缩的工具结果（从近到远，最多 %d 条；列出 %d 条，共 %d 条）：\n", microcompactNoticeLimit, len(candidates), clearable)
+	for _, c := range candidates {
+		b.WriteString(microcompactRowLine(c))
 	}
 	return b.String()
 }
@@ -676,8 +621,11 @@ func formatMicrocompactNotice(candidates []microcompactCandidate, clearable int)
 // microcompactRowLine writes one row of the hint. The line never carries the
 // command, the path or the output — only what the model needs to name the
 // result and decide whether clearing it is worth a call.
-func microcompactRowLine(c microcompactCandidate, indent string) string {
-	line := fmt.Sprintf("%s- id=%s tool=%s size=%s", indent, c.id, c.tool, compactTokenCount(c.tokens))
+func microcompactRowLine(c microcompactCandidate) string {
+	line := fmt.Sprintf("id=%s tool=%s size=%s turn=%d", c.id, c.tool, compactTokenCount(c.tokens), c.turn)
+	if !c.foldable {
+		line += " fold=0"
+	}
 	if c.purpose != "" {
 		line += " purpose=" + c.purpose
 	}
@@ -834,11 +782,6 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	if len(raw) == 0 {
 		return receipt(microcompactReceipt(`cleared=0 | note="nothing to clear"`))
 	}
-	if since, _ := microcompactRecentResults(messages, ""); since < microcompactQuota {
-		return receipt(microcompactReceipt(fmt.Sprintf(
-			`cleared=0 | note="nothing cleared: %d of %d results since the last clear, %d more needed"`,
-			since, microcompactQuota, microcompactQuota-since)))
-	}
 
 	valid, dropped, clipped := microcompactValidTrims(raw)
 	if len(valid) == 0 {
@@ -964,6 +907,8 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		}
 	}
 
+	// Capture the high-water mark before replacing any IDs.
+	ordinal := microcompactNextOrdinal(messages) - 1
 	cleared := 0
 	freed := 0
 	for i, lines := range collapse {
@@ -1027,7 +972,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	if len(clipped) > 0 {
 		fields += " | clipped=" + strconv.Itoa(len(clipped))
 	}
-	applied.receipt = microcompactReceipt(fields)
+	applied.receipt = microcompactReceipt(fields + " | ordinal=" + strconv.Itoa(ordinal))
 	writeReceipt(out, applied.receipt)
 	return out, applied
 }

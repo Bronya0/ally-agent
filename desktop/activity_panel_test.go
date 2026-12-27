@@ -74,6 +74,14 @@ func TestActivityPanelSharesDisclosureAndKeepsBothTabs(t *testing.T) {
 	tt.Key(0, ui.KeyRight)
 	tt.Advance(time.Second)
 	expectBody(false, true)
+	stop := locales.Text("取消子代理，保留已完成的改动") + " · Agent alpha"
+	if err := tt.Hover(stop); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if !tt.HasText(stop) {
+		t.Fatal("active agent has no cancellation hint")
+	}
 	click("Plan")
 	steps[0].Status, steps[1].Status = "done", "done"
 	plan()

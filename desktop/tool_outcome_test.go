@@ -73,36 +73,25 @@ func TestCancelledCallWithDataKeepsItsCard(t *testing.T) {
 	}
 }
 
-// Empty collections are not data either: a cancelled edit that brought no
-// diff still gets the notice, not a blank card.
-func TestCancelledCallWithEmptyPayloadShowsTheNotice(t *testing.T) {
-	a := &desktop{prefs: defaultPrefs()}
-	conv := &conversation{ID: "cancel-empty-edit", Messages: []map[string]any{{
-		"role": "tool_call", "name": "edit", "toolCallId": "edit-empty",
-		"status": "success", "toolState": "tool:result",
-		"args":   `{"path":"a.go","oldText":"a","newText":"b"}`,
-		"result": map[string]any{"outcome": "cancelled", "files": []any{}, "diff": ""},
-	}}}
-	tt := renderToolCards(a, conv)
-	defer tt.Close()
-	if !tt.HasText(locales.Text("用户已取消")) {
-		t.Fatalf("an empty cancellation lost its notice: %v", tt.Texts())
-	}
-}
-
-// Without data there is no card to draw, so the notice stands in for it.
 func TestCancelledCallWithoutDataShowsTheNotice(t *testing.T) {
-	a := &desktop{prefs: defaultPrefs()}
-	conv := &conversation{ID: "cancel-empty", Messages: []map[string]any{{
-		"role": "tool_call", "name": "fetch", "toolCallId": "fetch-1",
-		"status": "success", "toolState": "tool:result",
-		"args":   `{"url":"https://example.com"}`,
-		"result": map[string]any{"outcome": "cancelled"},
-	}}}
-	tt := renderToolCards(a, conv)
-	defer tt.Close()
-	if !tt.HasText(locales.Text("用户已取消")) {
-		t.Fatalf("an empty cancellation lost its notice: %v", tt.Texts())
+	for _, tc := range []struct {
+		name, args string
+		result     map[string]any
+	}{
+		{"edit", `{"path":"a.go","changes":[{"oldText":"a","newText":"b"}]}`, map[string]any{"outcome": "cancelled", "files": []any{}, "diff": ""}},
+		{"fetch", `{"url":"https://example.com"}`, map[string]any{"outcome": "cancelled"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conv := &conversation{ID: "cancel-empty", Messages: []map[string]any{{
+				"role": "tool_call", "name": tc.name, "toolCallId": "cancelled",
+				"status": "success", "toolState": "tool:result", "args": tc.args, "result": tc.result,
+			}}}
+			tt := renderToolCards(&desktop{prefs: defaultPrefs()}, conv)
+			t.Cleanup(tt.Close)
+			if !tt.HasText(locales.Text("用户已取消")) {
+				t.Fatalf("an empty cancellation lost its notice: %v", tt.Texts())
+			}
+		})
 	}
 }
 

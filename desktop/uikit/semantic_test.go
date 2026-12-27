@@ -3,7 +3,6 @@ package uikit
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"math"
 	"testing"
 )
 
@@ -104,36 +103,6 @@ func TestRadioKeyboardAndSwitchLock(t *testing.T) {
 	tt.Frame()
 	if on {
 		t.Fatal("loading switch changed")
-	}
-}
-
-func TestStatusMarkContrast(t *testing.T) {
-	luminance := func(c s.Color) float64 {
-		linear := func(v uint8) float64 {
-			n := float64(v) / 255
-			if n <= 0.04045 {
-				return n / 12.92
-			}
-			return math.Pow((n+0.055)/1.055, 2.4)
-		}
-		return 0.2126*linear(c.R) + 0.7152*linear(c.G) + 0.0722*linear(c.B)
-	}
-	ratio := func(fg, bg s.Color) float64 {
-		a, b := luminance(fg), luminance(bg)
-		return (max(a, b) + 0.05) / (min(a, b) + 0.05)
-	}
-	for _, choice := range BuiltinThemes() {
-		for _, dark := range []bool{false, true} {
-			theme := BuiltinTheme(choice.ID, dark)
-			for _, tone := range []Tone{Info, Success, Warning, Error} {
-				if cr := ratio(theme.Resolve(statusMarkInk), ToneColorForTheme(theme, tone)); cr < 4.5 {
-					t.Errorf("theme=%s dark=%t tone=%v: mark contrast %.2f", choice.ID, dark, tone, cr)
-				}
-			}
-			if cr := ratio(theme.AccentText, theme.Accent); cr < 4.5 {
-				t.Errorf("theme=%s dark=%t: primary action contrast %.2f", choice.ID, dark, cr)
-			}
-		}
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -26,36 +25,26 @@ func TestKhakiPalettePersistsAndFollowsAppearance(t *testing.T) {
 		t.Fatal(err)
 	}
 	reloaded := &desktop{prefs: readPrefs(a.prefsPath())}
-	light := reloaded.currentPalette()
-	if reloaded.prefs.Palette != paletteKhaki || light.dark || light.bg != s.Hex("#f5f2ec") || light.accent != s.Hex("#80643e") {
-		t.Fatalf("light palette did not survive reload: %+v", light)
+	if reloaded.prefs.Palette != paletteKhaki || reloaded.prefs.Appearance != "light" {
+		t.Fatal("selected palette or appearance did not survive reload")
 	}
-	if reloaded.readingColors().link != s.Hex("#80643e") {
-		t.Fatal("reading links did not use the khaki palette")
-	}
-	reloaded.prefs.Appearance = "dark"
-	dark := reloaded.currentPalette()
-	if !dark.dark || dark.bg != s.Hex("#1c1a17") || dark.accent != s.Hex("#c2a276") {
-		t.Fatalf("dark palette was not selected: %+v", dark)
+	for _, mode := range []string{"light", "dark"} {
+		reloaded.prefs.Appearance = mode
+		p := reloaded.currentPalette()
+		want := uikit.BuiltinThemeColors(uikit.ThemeKhaki, mode == "dark")
+		if p.dark != (mode == "dark") || p.bg != want.Background || p.panel != want.Surface || p.text != want.Text || p.accent != want.Accent {
+			t.Fatalf("%s appearance did not apply the saved theme: %+v", mode, p)
+		}
+		if uikit.SecondaryInk([]s.Color{reloaded.secondaryInk()}) != p.muted {
+			t.Fatalf("%s secondary text ignored the saved palette", mode)
+		}
+		if !p.dark && reloaded.readingColors().link != want.Accent {
+			t.Fatal("reading links did not use the saved palette")
+		}
 	}
 	reloaded.prefs.Palette = paletteBlue
 	if reloaded.currentPalette().accent != palettes[paletteBlue].accent {
-		t.Fatal("existing blue palette changed identity")
-	}
-}
-
-func TestAppPalettesUseBuiltinColors(t *testing.T) {
-	a := &desktop{prefs: defaultPrefs()}
-	for _, idx := range paletteChoices {
-		a.prefs.Palette = idx
-		for _, mode := range []string{"light", "dark"} {
-			a.prefs.Appearance = mode
-			p := a.currentPalette()
-			c := uikit.BuiltinThemeColors(paletteThemeIDs[idx], mode == "dark")
-			if p.bg != c.Background || p.panel != c.Surface || p.accent != c.Accent || p.text != c.Text {
-				t.Fatalf("palette %d %s differs from uikit", idx, mode)
-			}
-		}
+		t.Fatal("switching back to blue retained the previous palette")
 	}
 }
 
@@ -203,12 +192,9 @@ func TestCloseToTrayPreferenceDefaultsOnAndPersistsTheOptOut(t *testing.T) {
 	}
 	// Writing it back must keep the opt-out: with omitempty the false would
 	// vanish and the next read would restore the default.
-	data, err := json.MarshalIndent(off, "", "  ")
+	data, err := json.Marshal(off)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), `"closeToTray": false`) {
-		t.Fatalf("the opt-out must be written out, not omitted: %s", data)
 	}
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)

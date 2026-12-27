@@ -230,6 +230,7 @@ func (a *App) delegateLoop(ctx context.Context, cfg ConfigState, req AgentDelega
 	// lifetime; retain the adapter's IDs in the model history and replay ledger.
 	eventIDs := toolcall.NewCallIDFoundry()
 	step, deliveredAskSeq := 0, 0
+	nextOrdinal := microcompactNextOrdinal(messages)
 	for step < budget {
 		select {
 		case <-ctx.Done():
@@ -460,10 +461,7 @@ func (a *App) delegateLoop(ctx context.Context, cfg ConfigState, req AgentDelega
 
 		// Keep results in call order. Short IDs address only this child's
 		// history; a successful cleanup never touches the parent's session.
-		nextOrdinal, cleanup := 0, -1
-		if canMicrocompact {
-			nextOrdinal = microcompactNextOrdinal(messages)
-		}
+		cleanup := -1
 		for i, o := range subOutcomes {
 			content := o.modelJSON
 			if isMicrocompactTool(o.name) {

@@ -28,9 +28,9 @@ const (
 	MaxWaitSeconds           = 3600
 	MaxScheduledTaskListRows = 50
 	// MicrocompactMaxTrims bounds the input array in one call.
-	MicrocompactMaxTrims  = 40
-	MicrocompactQuota     = 40
-	MicrocompactMaxReason = 300
+	MicrocompactMaxTrims        = 40
+	MicrocompactNoticeThreshold = 40
+	MicrocompactMaxReason       = 300
 	// MaxReadRangeLines bounds the read tool's per-file line range.
 	MaxReadRangeLines = 10000
 	MaxReadLineChars  = 2000
@@ -509,7 +509,7 @@ func chatToolsUncached(forModel bool) []openai.Tool {
 				},
 			},
 		}),
-		functionTool("micro_compact", fmt.Sprintf("Replace spent results with conclusions after %d ordinary results with short IDs since the last successful cleanup. If below quota, continue working until eligible. One call per response, alongside independent calls if useful. Duplicate or unknown IDs are skipped. Clearing an entire turn also removes its arguments and reasoning. Keep evidence you still need.", MicrocompactQuota), map[string]any{
+		functionTool("micro_compact", "Replace spent results with conclusions. One call per response, alongside independent calls if useful. Duplicate or unknown IDs are skipped. Clearing an entire turn also removes its arguments and reasoning. Keep evidence you still need.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"trims": map[string]any{"type": "array", "minItems": 1, "maxItems": MicrocompactMaxTrims, "items": trim},

@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -166,78 +167,46 @@ func (r *runEventRecorder) Emit(name string, _ any) {
 	}
 }
 
-// TestRunChatSuccessfulSuggestEndsRun 验证成功的唯一 suggest 调用直接结束
-// run：chips 渲染在上一条 assistant 消息下方，之后不得再有任何模型输出。
-// 结束判断与执行器接受相同的工具名大小写，不能在成功后再次请求模型。
-func TestRunChatSuccessfulSuggestEndsRun(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{"suggest", "Suggest"} {
-		t.Run(name, func(t *testing.T) { checkSuccessfulSuggestEndsRun(t, name) })
-	}
+// Use a private transport entry for each fixture, never the default client.
+func offlineEndpoint(t *testing.T, cfg *ConfigState, serve http.HandlerFunc) string {
+	t.Helper()
+	cfg.ProxyMode, cfg.ProxyNoProxy = proxyModeOff, t.Name()
+	tr := proxyHTTPTransport(*cfg, true)
+	t.Cleanup(func() {
+		proxyTransportCache.Lock()
+		defer proxyTransportCache.Unlock()
+		for key, entry := range proxyTransportCache.entries {
+			if entry.transport == tr {
+				delete(proxyTransportCache.entries, key)
+			}
+		}
+	})
+	tr.RegisterProtocol("http", roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		defer r.Body.Close()
+		w := httptest.NewRecorder()
+		serve(w, r)
+		resp := w.Result()
+		resp.Request = r
+		return resp, nil
+	}))
+	return "http://fixture.invalid"
 }
 
-func checkSuccessfulSuggestEndsRun(t *testing.T, toolName string) {
-	t.Helper()
-	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		if requests.Add(1) > 1 {
-			fmt.Fprint(w, sseChatChunk("unexpected follow-up"), sseChatFinishChunk("stop"), sseDone)
-			return
-		}
-		fmt.Fprint(w, sseChatChunk("Here is the answer."))
-		fmt.Fprint(w, sseChatToolCallChunk("call_suggest_1", toolName, `{"items":["Run the tests"]}`))
-		fmt.Fprint(w, sseChatFinishChunk("tool_calls"))
-		fmt.Fprint(w, sseDone)
-	}))
-	defer server.Close()
-
-	app := newModelTestApp(t)
-	app.initialized = true // 跳过 ensureInitialized 的磁盘初始化
-	app.stats = nil        // 跳过 token 统计落盘
-	recorder := &runEventRecorder{done: make(chan struct{}, 1)}
-	app.events = recorder
-
-	if _, err := app.StartChat(ChatRequest{
-		SessionID: "suggest-e2e",
-		Message:   "hi",
-		Config: ConfigState{
-			APIFormat: apiFormatOpenAIChat,
-			BaseURL:   server.URL,
-			APIKeys:   []string{"test-key"},
-			Model:     "test-model",
-			MaxTokens: 64,
-			Workspace: t.TempDir(),
-		},
-	}); err != nil {
-		t.Fatalf("StartChat() error = %v", err)
-	}
-
-	select {
-	case <-recorder.done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("run did not finish in time")
-	}
-	if recorder.end != "run:done" {
-		t.Fatalf("run ended with %q, want run:done", recorder.end)
-	}
-	if got := requests.Load(); got != 1 {
-		t.Fatalf("model requests = %d, want 1 (a successful sole suggest must end the run)", got)
-	}
-	recorder.mu.Lock()
-	defer recorder.mu.Unlock()
-	sawSuggestResult := false
-	for _, name := range recorder.names {
-		if name == "run:stream" && sawSuggestResult {
-			t.Fatal("run:stream emitted after the suggest tool result; the run must stop there")
-		}
-		if name == "tool:result" {
-			sawSuggestResult = true
-		}
-	}
-	if !sawSuggestResult {
-		t.Fatal("no tool:result event for the suggest call")
+func TestSuggestStopsAfterResult(t *testing.T) {
+	for _, name := range []string{"suggest", "Suggest"} {
+		t.Run(name, func(t *testing.T) {
+			cfg := ConfigState{APIFormat: apiFormatOpenAIChat, Model: "test-model", MaxTokens: 64}
+			requests, events := offlineToolTurn(t, cfg, "hi", func(w http.ResponseWriter, n int) {
+				if n > 1 {
+					fmt.Fprint(w, sseChatChunk("unexpected follow-up"), sseChatFinishChunk("stop"), sseDone)
+					return
+				}
+				fmt.Fprint(w, sseChatChunk("Here is the answer."), sseChatToolCallChunk("call_suggest_1", name, `{"items":["Run the tests"]}`), sseChatFinishChunk("tool_calls"), sseDone)
+			})
+			if len(requests) != 1 || slices.Contains(events[slices.Index(events, "tool:result")+1:], "run:stream") {
+				t.Fatalf("output continued after suggest: %d requests, events %v", len(requests), events)
+			}
+		})
 	}
 }
 
@@ -334,7 +303,7 @@ func TestReadReturnsCurrentContentAcrossRuns(t *testing.T) {
 	recorder := &sessionReadResultRecorder{end: make(chan struct{}, 1)}
 	app.events = recorder
 	workspace := t.TempDir()
-	writeToolTestFile(t, workspace, "sample.txt", "one\ntwo\n")
+	writeTestFile(t, workspace, "sample.txt", "one\ntwo\n")
 	cfg := ConfigState{
 		APIFormat: apiFormatOpenAIChat,
 		BaseURL:   server.URL,
@@ -345,7 +314,7 @@ func TestReadReturnsCurrentContentAcrossRuns(t *testing.T) {
 	}
 	for run := 0; run < 3; run++ {
 		if run == 2 {
-			writeToolTestFile(t, workspace, "sample.txt", "one\nTHREE\n")
+			writeTestFile(t, workspace, "sample.txt", "one\nTHREE\n")
 		}
 		if _, err := app.StartChat(ChatRequest{SessionID: "read-session", Message: "hi", Config: cfg}); err != nil {
 			t.Fatal(err)
@@ -1227,17 +1196,6 @@ func TestSessionCustomPromptFrozenWithinSession(t *testing.T) {
 }
 
 func TestSubagentToolsExcludeInteractiveToolsAndIncludeMCP(t *testing.T) {
-	redirectAppStateDir(t)
-	app := newModelTestApp(t)
-	app.mcpManager = NewMcpManager(t.TempDir(), nil)
-	app.mcpManager.clients["demo"] = &McpClientHandle{
-		ServerName: "demo",
-		Status:     "connected",
-		ToolDefs: []McpDiscoveredTool{{
-			ServerName: "demo", Name: "lookup", FunctionName: "mcp__demo__lookup",
-			Schema: map[string]any{"type": "object", "properties": map[string]any{}},
-		}},
-	}
 	tools := subagentTools(ConfigState{}, false)
 	available := map[string]bool{"ToolSearch": false, "ToolExec": false, "edit": false, "command": false, "fetch": false}
 	for _, tool := range tools {

@@ -28,7 +28,7 @@ func TestAutoValidationDataFormats(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := validationSandbox(t)
-			writeToolTestFile(t, root, tc.name, tc.source)
+			writeTestFile(t, root, tc.name, tc.source)
 			a := &App{}
 			cfg := ConfigState{Workspace: root}
 			if got := a.validateChangedFiles(context.Background(), cfg, []string{tc.name}); got != "" {
@@ -107,12 +107,12 @@ func TestDataValidationConfigRoundTrip(t *testing.T) {
 
 func TestDataValidationSkipsUnsupportedFormats(t *testing.T) {
 	root := validationSandbox(t)
-	writeToolTestFile(t, root, "chart/Chart.yaml", "name: example")
-	writeToolTestFile(t, root, "chart/templates/deploy.yaml", "value: {{ .Values.name }}")
-	writeToolTestFile(t, root, "templates/broken.yaml", "value: [broken")
-	writeToolTestFile(t, root, "custom.xml", "<!DOCTYPE r [<!ENTITY x SYSTEM 'file:///missing'>]><r>&x;</r>")
-	writeToolTestFile(t, root, "unknown.xml", "<?xml version=\"1.0\" encoding=\"unsupported-charset\"?><root/>")
-	writeToolTestFile(t, root, "utf16.xml", string([]byte{0xff, 0xfe, '<', 0, 'r', 0, '/', 0, '>', 0}))
+	writeTestFile(t, root, "chart/Chart.yaml", "name: example")
+	writeTestFile(t, root, "chart/templates/deploy.yaml", "value: {{ .Values.name }}")
+	writeTestFile(t, root, "templates/broken.yaml", "value: [broken")
+	writeTestFile(t, root, "custom.xml", "<!DOCTYPE r [<!ENTITY x SYSTEM 'file:///missing'>]><r>&x;</r>")
+	writeTestFile(t, root, "unknown.xml", "<?xml version=\"1.0\" encoding=\"unsupported-charset\"?><root/>")
+	writeTestFile(t, root, "utf16.xml", string([]byte{0xff, 0xfe, '<', 0, 'r', 0, '/', 0, '>', 0}))
 	enabled := true
 	a := &App{}
 	cfg := ConfigState{Workspace: root, AutoValidationYAML: &enabled, AutoValidationXML: &enabled}
@@ -143,14 +143,14 @@ func TestJSONCWellKnownVSCodeFiles(t *testing.T) {
 	a := &App{}
 	cfg := ConfigState{Workspace: root, AutoValidationJSON: &enabled}
 	for _, path := range []string{".vscode/settings.json", ".vscode/launch.json", ".vscode/tasks.json", ".vscode/extensions.json"} {
-		writeToolTestFile(t, root, path, `{ // comment
+		writeTestFile(t, root, path, `{ // comment
  "x": 1,
 }`)
 		if got := a.validateChangedFiles(context.Background(), cfg, []string{path}); !strings.Contains(got, "自动校验跳过") {
 			t.Fatalf("JSONC %s: %s", path, got)
 		}
 	}
-	writeToolTestFile(t, root, "other/settings.json", `{ // comment
+	writeTestFile(t, root, "other/settings.json", `{ // comment
 }`)
 	if got := a.validateChangedFiles(context.Background(), cfg, []string{"other/settings.json"}); !strings.Contains(got, "自动校验失败") {
 		t.Fatalf("ordinary JSON ignored: %s", got)

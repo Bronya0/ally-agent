@@ -60,11 +60,11 @@ func TestValidationPythonDoesNotImportWorkspaceModules(t *testing.T) {
 	if _, _, ok := findPythonCommand(); !ok {
 		t.Skip("Python unavailable")
 	}
-	writeToolTestFile(t, root, "py_compile.py", "raise RuntimeError('WORKSPACE_MODULE_EXECUTED')\n")
-	writeToolTestFile(t, root, "sitecustomize.py", "raise RuntimeError('WORKSPACE_MODULE_EXECUTED')\n")
+	writeTestFile(t, root, "py_compile.py", "raise RuntimeError('WORKSPACE_MODULE_EXECUTED')\n")
+	writeTestFile(t, root, "sitecustomize.py", "raise RuntimeError('WORKSPACE_MODULE_EXECUTED')\n")
 	t.Setenv("PYTHONPATH", root)
-	writeToolTestFile(t, root, "good.py", "value = 1\n")
-	writeToolTestFile(t, root, "bad.py", "def broken(:\n pass\n")
+	writeTestFile(t, root, "good.py", "value = 1\n")
+	writeTestFile(t, root, "bad.py", "def broken(:\n pass\n")
 	for _, tc := range []struct {
 		path   string
 		passed bool
@@ -85,7 +85,7 @@ func TestValidationJSONReportsLineAndColumn(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := validationSandbox(t)
-			writeToolTestFile(t, root, "bad.json", tc.source)
+			writeTestFile(t, root, "bad.json", tc.source)
 			r := validateJSONFiles(context.Background(), collectValidationFiles([]string{root}, []string{"bad.json"}))
 			if r.passed || r.skipped || !strings.Contains(r.detail, "bad.json:"+tc.location+":") || !strings.Contains(r.detail, tc.message) {
 				t.Fatalf("missing JSON diagnostic location: %+v", r)
@@ -106,8 +106,8 @@ func TestValidationPythonProjectMinimum(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := validationSandbox(t)
-			writeToolTestFile(t, root, ".python-version", tc.versionFile)
-			writeToolTestFile(t, root, "pyproject.toml", tc.project)
+			writeTestFile(t, root, ".python-version", tc.versionFile)
+			writeTestFile(t, root, "pyproject.toml", tc.project)
 			if got := pythonValidationMinimum(root, []validationFile{{abs: filepath.Join(root, "nested", "source.py")}}); got != tc.want {
 				t.Fatalf("minimum = %s, want %s", got, tc.want)
 			}
@@ -122,8 +122,8 @@ func TestValidationPythonSkipsOlderInterpreter(t *testing.T) {
 		t.Skip("Python unavailable")
 	}
 	// A future language level must be skipped before attempting compilation.
-	writeToolTestFile(t, root, ".python-version", "99.0\n")
-	writeToolTestFile(t, root, "new_syntax.py", "type X = int\n")
+	writeTestFile(t, root, ".python-version", "99.0\n")
+	writeTestFile(t, root, "new_syntax.py", "type X = int\n")
 	r := validatePythonFiles(context.Background(), root, collectValidationFiles([]string{root}, []string{"new_syntax.py"}))
 	if !r.skipped || r.passed || !strings.Contains(r.detail, "低于项目要求 99.0") {
 		t.Fatalf("outdated interpreter reported syntax failure: %+v", r)
@@ -136,12 +136,12 @@ func TestValidationJavaScriptBatchParsesWithoutExecuting(t *testing.T) {
 		t.Skip("Node unavailable")
 	}
 	marker := filepath.Join(root, "preload.marker")
-	writeToolTestFile(t, root, "preload.cjs", "require('node:fs').writeFileSync("+strconv.Quote(marker)+",'executed');\n")
+	writeTestFile(t, root, "preload.cjs", "require('node:fs').writeFileSync("+strconv.Quote(marker)+",'executed');\n")
 	t.Setenv("NODE_OPTIONS", "--require="+strconv.Quote(filepath.Join(root, "preload.cjs")))
-	writeToolTestFile(t, root, "good.cjs", "throw new Error('SOURCE_EXECUTED'); return;\n")
-	writeToolTestFile(t, root, "good.mjs", "import item from './missing.mjs'; await item; throw new Error('SOURCE_EXECUTED');\n")
-	writeToolTestFile(t, root, "module.js", "export const item = await Promise.resolve(1);\n")
-	writeToolTestFile(t, root, "bad.cjs", "const value = ; // outside a module\n")
+	writeTestFile(t, root, "good.cjs", "throw new Error('SOURCE_EXECUTED'); return;\n")
+	writeTestFile(t, root, "good.mjs", "import item from './missing.mjs'; await item; throw new Error('SOURCE_EXECUTED');\n")
+	writeTestFile(t, root, "module.js", "export const item = await Promise.resolve(1);\n")
+	writeTestFile(t, root, "bad.cjs", "const value = ; // outside a module\n")
 	valid := []string{"good.cjs", "good.mjs", "module.js"}
 	r := validateJavaScriptFiles(context.Background(), collectValidationFiles([]string{root}, valid))
 	if !r.passed {
@@ -164,7 +164,7 @@ func TestValidationJavaIgnoresInjectedLocale(t *testing.T) {
 		t.Skipf("javac unavailable: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	t.Setenv("JAVA_TOOL_OPTIONS", "-Duser.language=zh -Duser.country=CN")
-	writeToolTestFile(t, root, "Broken.java", "public class Broken { void method( { }\n")
+	writeTestFile(t, root, "Broken.java", "public class Broken { void method( { }\n")
 	r := validateJavaFiles(context.Background(), collectValidationFiles([]string{root}, []string{"Broken.java"}))
 	if r.passed || r.skipped || !strings.Contains(r.detail, "Broken.java") {
 		t.Fatalf("lost syntax error: %+v", r)
@@ -174,7 +174,7 @@ func TestValidationJavaIgnoresInjectedLocale(t *testing.T) {
 func TestBatchValidationChecksSuccessfulWritesWhenPeerFails(t *testing.T) {
 	t.Parallel()
 	root := validationSandbox(t)
-	writeToolTestFile(t, root, "second.json", "{}\n")
+	writeTestFile(t, root, "second.json", "{}\n")
 	calls := []openai.ToolCall{
 		{Function: openai.FunctionCall{Name: "create", Arguments: `{"path":"first.json","content":"{broken","overwrite":false}`}},
 		{Function: openai.FunctionCall{Name: "create", Arguments: `{"path":"second.json","content":"{}\n","overwrite":false}`}},
@@ -202,15 +202,15 @@ func TestValidationTypeScriptUsesParserWithoutProjectBuild(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node unavailable")
 	}
-	writeToolTestFile(t, root, "node_modules/typescript/lib/typescript.js", `
+	writeTestFile(t, root, "node_modules/typescript/lib/typescript.js", `
 exports.ScriptKind = { TS: 1, TSX: 2, JS: 3, JSX: 4 };
 exports.ScriptTarget = { Latest: 99 };
 exports.createSourceFile = (file, source) => ({parseDiagnostics: source.includes('BROKEN') ? [{messageText:'bad syntax', start:0}] : [], getLineAndCharacterOfPosition: () => ({line:0,character:0})});
 exports.flattenDiagnosticMessageText = text => text;
 `)
-	writeToolTestFile(t, root, "good.ts", "const value: number = 1;\n")
-	writeToolTestFile(t, root, "bad.ts", "BROKEN\n")
-	writeToolTestFile(t, root, "bad-too.ts", "BROKEN\n")
+	writeTestFile(t, root, "good.ts", "const value: number = 1;\n")
+	writeTestFile(t, root, "bad.ts", "BROKEN\n")
+	writeTestFile(t, root, "bad-too.ts", "BROKEN\n")
 	for _, tc := range []struct {
 		path   string
 		passed bool
@@ -230,8 +230,8 @@ func TestValidationIgnoresOnlyGeneratedPathsInsideWorkspace(t *testing.T) {
 	t.Parallel()
 	base := validationSandbox(t)
 	root := filepath.Join(base, "build")
-	writeToolTestFile(t, root, "source.json", "{}")
-	writeToolTestFile(t, root, "dist/output.json", "{}")
+	writeTestFile(t, root, "source.json", "{}")
+	writeTestFile(t, root, "dist/output.json", "{}")
 	files := collectValidationFiles([]string{root}, []string{"source.json", "dist/output.json"})
 	if len(files) != 1 || files[0].display != "source.json" {
 		t.Fatalf("workspace name excluded source: %+v", files)

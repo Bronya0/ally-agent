@@ -27,7 +27,7 @@
 - [ ] CTX-01 项目 `AGENTS.md`、代码图谱、项目教训和工作区图谱的发现、预算、来源标注和工作区切换；只读当前项目允许的文件，旧会话按提示词快照规则处理。
 - [ ] CTX-02 上下文详情面板的提示词分段、工具/技能/MCP、历史消息、图片与 token 用量；显示值与请求输入同源，刷新和压缩后不显示过期快照。
 
-自动化入口：`desktop/chat_restore_scroll_test.go`、`desktop/page_chat_window_test.go`、`desktop/composer_hint_test.go`、`desktop/composer_context_test.go`、`internal/app/biz_sessions_truncate_test.go`、`internal/app/app_plan_check_test.go`、`internal/app/orch_subagent_context_test.go`、`internal/app/orch_subagent_report_test.go`、`internal/app/biz_prompt_user_profile_test.go`、`internal/app/biz_prompt_lessons_test.go`、`internal/app/biz_project_context_test.go`、`internal/app/app_freeze_regression_test.go`。
+自动化入口：`desktop/chat_restore_scroll_test.go`、`desktop/page_chat_window_test.go`、`desktop/prefs_defaults_test.go`、`desktop/composer_context_test.go`、`internal/app/biz_sessions_truncate_test.go`、`internal/app/app_plan_check_test.go`、`internal/app/orch_subagent_context_test.go`、`internal/app/orch_subagent_report_test.go`、`internal/app/biz_prompt_user_profile_test.go`、`internal/app/biz_prompt_lessons_test.go`、`internal/app/biz_project_context_test.go`、`internal/app/app_freeze_regression_test.go`。
 
 ## 工作区与开发工具
 

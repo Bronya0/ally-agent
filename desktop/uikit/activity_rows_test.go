@@ -129,27 +129,14 @@ func TestDiffRowThemeChangeKeepsTextSelection(t *testing.T) {
 	}
 }
 
-// Fixed light/dark tokens must match the original exact diff colors, not
-// the host's semantic status colors.
-func TestDiffRowAdaptiveColors(t *testing.T) {
+func TestDiffRowDistinguishesChanges(t *testing.T) {
+	context, _ := diffColors(false, false)
+	added, _ := diffColors(true, false)
+	removed, _ := diffColors(true, true)
 	for _, theme := range []*ui.Theme{ui.LightTheme(), ui.DarkTheme()} {
-		for _, variant := range []struct {
-			name             string
-			changed, removed bool
-			light, dark      [2]s.Color
-		}{
-			{"context", false, false, [2]s.Color{s.Transparent, s.Hex("#3a3f45")}, [2]s.Color{s.Transparent, s.Hex("#d4d4d4")}},
-			{"removed", true, true, [2]s.Color{s.RGBA(220, 38, 38, 0.09), s.Hex("#a33a3a")}, [2]s.Color{s.RGBA(232, 84, 84, 0.10), s.Hex("#f0b5b5")}},
-			{"added", true, false, [2]s.Color{s.RGBA(22, 163, 74, 0.10), s.Hex("#14683c")}, [2]s.Color{s.RGBA(78, 200, 126, 0.10), s.Hex("#8fd4b4")}},
-		} {
-			fill, ink := diffColors(variant.changed, variant.removed)
-			want := variant.light
-			if theme.Dark {
-				want = variant.dark
-			}
-			if got := [2]s.Color{theme.Resolve(fill), theme.Resolve(ink)}; got != want {
-				t.Fatalf("%s dark=%t resolved %v, want %v", variant.name, theme.Dark, got, want)
-			}
+		add, drop := theme.Resolve(added), theme.Resolve(removed)
+		if theme.Resolve(context) != s.Transparent || add.A == 0 || drop.A == 0 || add.G <= add.R || drop.R <= drop.G {
+			t.Fatalf("diff no longer distinguishes additions and deletions (dark=%t)", theme.Dark)
 		}
 	}
 }

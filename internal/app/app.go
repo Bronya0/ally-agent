@@ -2488,6 +2488,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		return withSessionContextBlock(prefix, content)
 	}
 	messages = withCatalog(messages)
+	nextOrdinal := microcompactNextOrdinal(messages)
 	toolEventMeta := func(name string) map[string]any { return a.toolEventMeta(ctx, name) }
 	toolSchemaEstimate := estimateToolSchemas(tools)
 	breakdownAcc := newLiveBreakdownAccumulator(messages)
@@ -2947,11 +2948,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		// (memory only; the disk copy flattens them in saveHistory), so the
 		// model keeps seeing images it read and the prefix stays stable.
 		//
-		// Each result carries the short id microcompact addresses it by. The
-		// ordinal continues past every id the model can still see, so a result
-		// that left the history may be handed the same id again without
-		// ambiguity.
-		nextOrdinal := microcompactNextOrdinal(messages)
+		// Keep IDs increasing even if the live history was compacted this run.
 		for _, o := range outcomes {
 			content := o.modelJSON
 			if !isMicrocompactTool(o.name) {
@@ -3129,7 +3126,7 @@ func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name 
 	// 截断错误，让模型重新调用。
 	if toolcall.IsTruncatedArguments(string(args)) {
 		if name == microcompactName {
-			return toolErrorResult(codedToolError("E_TRUNCATED_ARGS", fmt.Errorf("micro_compact arguments were truncated; retry now with fewer items and concise conclusions; a failed call does not reset the cleanup quota")))
+			return toolErrorResult(codedToolError("E_TRUNCATED_ARGS", fmt.Errorf("micro_compact arguments were truncated; retry now with fewer items and concise conclusions")))
 		}
 		return toolErrorResult(codedToolError("E_TRUNCATED_ARGS",
 			fmt.Errorf("tool arguments were truncated during streaming; please re-send the call with complete parameters (merge small changes, split large edits into separate calls)")))

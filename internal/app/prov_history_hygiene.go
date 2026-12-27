@@ -10,6 +10,7 @@ package app
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 
 	toolshared "ally-dev/internal/tools/shared"
@@ -239,9 +240,13 @@ func repairDanglingToolCallsWithOrigins(messages []openai.ChatCompletionMessage,
 				// read/command output does not.
 				switch {
 				case isSuccessfulMicrocompactReceipt(m.Content):
-					// Only the count is needed to retain the quota boundary.
+					// Keep the reminder boundary and the last issued short ID.
+					ordinal := microcompactIssuedOrdinal(m.Content)
 					count, _, _ := strings.Cut(strings.TrimPrefix(m.Content, microcompactReceiptPrefix), " | ")
 					m.Content = microcompactReceiptPrefix + count
+					if ordinal > 0 {
+						m.Content += " | ordinal=" + strconv.Itoa(ordinal)
+					}
 				case strings.HasPrefix(m.Content, fastCompactToolMarker), isTrimmedResult(m), isGeneratedImageHistory(m.Content):
 				default:
 					m.Content = toolResultContentForModel(toolResultPlaceholder, microcompactShortID(m.Content))

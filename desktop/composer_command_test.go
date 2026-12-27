@@ -65,19 +65,7 @@ func TestTabCompletionAddsSpaceOnlyForSkills(t *testing.T) {
 }
 
 func TestTabCompletionMovesCaretToEnd(t *testing.T) {
-	conv := &conversation{ID: "cmd-tab-caret"}
-	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	tester := ui.NewTester(func() {
-		c := ui.Current()
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		a.composer(conv)
-	}, 800, 400)
-	if err := tester.Click("消息输入框"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Type("/session")
-	tester.Key(0, ui.KeyTab)
+	tester, conv := completeSessionsCommand(t, "")
 	tester.Type(" x")
 	if got, want := conv.Draft, "/sessions x"; got != want {
 		t.Fatalf("typing after Tab completion produced %q, want %q", got, want)
@@ -85,28 +73,15 @@ func TestTabCompletionMovesCaretToEnd(t *testing.T) {
 }
 
 func TestTabCompletedCommandRunsOnEnterWithoutSpace(t *testing.T) {
-	workspace := t.TempDir()
-	conv := &conversation{ID: "cmd-tab-enter", Workspace: workspace}
-	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	tester := ui.NewTester(func() {
-		c := ui.Current()
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		a.composer(conv)
-	}, 800, 400)
-	if err := tester.Click("消息输入框"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Type("/session")
-	tester.Key(0, ui.KeyTab)
+	tester, conv := completeSessionsCommand(t, t.TempDir())
 	tester.Key(0, ui.KeyEnter)
 	if !conv.uiState().SessionsOpen.Peek() {
 		t.Fatal("Enter after Tab completion did not run /sessions")
 	}
 }
 
-func TestTabCompletedCommandRemainsClickable(t *testing.T) {
-	workspace := t.TempDir()
+func completeSessionsCommand(t *testing.T, workspace string) (*ui.Tester, *conversation) {
+	t.Helper()
 	conv := &conversation{ID: "cmd-tab", Workspace: workspace}
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
 	tester := ui.NewTester(func() {
@@ -115,6 +90,7 @@ func TestTabCompletedCommandRemainsClickable(t *testing.T) {
 		c.DisableAnimations()
 		a.composer(conv)
 	}, 800, 400)
+	t.Cleanup(tester.Close)
 	if err := tester.Click("消息输入框"); err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +108,11 @@ func TestTabCompletedCommandRemainsClickable(t *testing.T) {
 	if got, want := conv.uiState().DraftCaret, len([]rune(conv.Draft)); got != want {
 		t.Fatalf("caret index = %d, want end of completed command (%d)", got, want)
 	}
+	return tester, conv
+}
+
+func TestTabCompletedCommandRemainsClickable(t *testing.T) {
+	tester, conv := completeSessionsCommand(t, t.TempDir())
 	if err := tester.Click("/sessions"); err != nil {
 		t.Fatal(err)
 	}
