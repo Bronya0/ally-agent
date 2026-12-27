@@ -66,7 +66,7 @@ return runID, nil                          // 立刻返回，前端靠事件推�
 messages = a.buildSessionPrefixMessages(...)          // 一条固定 system + 自动加载的 user 资料
 messages = append(messages, a.loadSessionHistoryCopy(sessionID)...)
 messages = appendUserMessageWithAttachments(messages, req.Message, req.Attachments)
-return downgradeUnsupportedImages(messages, cfg)      // 不支持图片的模型 → 文字占位
+return messages                                      // 图片按原始多模态内容发送
 ```
 
 - **自动加载资料按会话冻结**：记忆索引、`AGENTS.md`、`CODEGRAPH.md`、工作区地图等不进入 `system`。请求前缀复用快照，成功压缩后才按原加载开关重建；统计预览不创建快照。

@@ -70,7 +70,7 @@ flowchart LR
 |---|---|
 | `PromptTokens` | 归一后的输入总量 |
 | `CacheHitTokens` | 供应商报告的缓存读取量 |
-| `CacheMissTokens` | 未命中的输入量，包含归一后计入此项的缓存写入量 |
+| `CacheMissTokens` | 未命中的输入量，包含归一后计入此项的缓存写入量；未报告缓存计数的请求不推算为未命中，也不参与命中率分母 |
 | `CacheWriteTokens` | 缓存写入量，作为独立观测指标；不是第三份输入 |
 | `CompletionTokens` | 输出总量 |
 | `ReasoningTokens` | 输出总量中的思考子集，不能重复相加 |
@@ -83,7 +83,7 @@ Anthropic 原始 `input_tokens` 不含缓存读取/写入部分，适配器将 `
 CacheHitRate = Σ CacheHitTokens / Σ (CacheHitTokens + CacheMissTokens)
 ```
 
-消息页脚展示本次 run 的命中率，当前前端向下取整为整数百分比；0% 单独看可能包含极低命中率。排查时同时查看 hit / miss 原始数值，区分“明确报告零命中”和“没有获得缓存遥测”。不能把缓存写入量再次加入分母，也不能把 API 现金价格直接换算为订阅额度百分比。
+消息页脚展示本次 run 的命中率，当前前端向下取整为整数百分比；无缓存遥测则展示 —，不是 0%；0% 单独看可能包含极低命中率。排查时同时查看 hit / miss 原始数值，区分“明确报告零命中”和“没有获得缓存遥测”。不能把缓存写入量再次加入分母，也不能把 API 现金价格直接换算为订阅额度百分比。
 
 ## 5. 排查顺序
 
