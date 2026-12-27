@@ -1,0 +1,73 @@
+name: One-time Actions history cleanup
+
+on:
+  push:
+    branches: [automation/actions-cleanup-20261228]
+    paths: ['.github/workflows/actions-cleanup-once.yml']
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Remove old completed Pages and Native UI runs only
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.error
+          repo = os.environ['GITHUB_REPOSITORY']
+          if repo.lower() != 'bronya0/ally-agent':
+              raise SystemExit('Unexpected repository')
+          base = 'https://api.github.com/repos/' + repo
+          headers = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+          def api(path, method='GET'):
+              for attempt in range(5):
+                  try:
+                      with urllib.request.urlopen(urllib.request.Request(base + path, headers=headers, method=method), timeout=30) as response:
+                          return json.load(response) if method == 'GET' else response.status
+                  except urllib.error.HTTPError as exc:
+                      if method == 'DELETE' and exc.code == 404:
+                          return 404
+                      message = exc.read().decode('utf-8', 'replace')
+                      limited = exc.code == 429 or (exc.code == 403 and ('rate limit' in message.lower() or exc.headers.get('Retry-After')))
+                      if not limited or attempt == 4:
+                          raise RuntimeError(f'{method} {path}: HTTP {exc.code}: {message[:300]}') from None
+                      delay = max(60 * 2**attempt, int(exc.headers.get('Retry-After') or 0))
+                      if exc.headers.get('X-RateLimit-Remaining') == '0':
+                          delay = max(delay, int(exc.headers.get('X-RateLimit-Reset') or 0) - int(time.time()) + 5)
+                      print(f'Rate limited; pausing {delay}s', flush=True)
+                      time.sleep(delay)
+          candidates = []
+          for workflow, label in [(319677089, 'Pages'), (446469546, 'Native UI')]:
+              rows = []
+              for page in range(1, 12):
+                  batch = api(f'/actions/workflows/{workflow}/runs?per_page=100&page={page}')['workflow_runs']
+                  rows.extend(batch)
+                  if len(batch) < 100:
+                      break
+              if any(row['workflow_id'] != workflow for row in rows):
+                  raise RuntimeError('Unexpected workflow ID')
+              rows.sort(key=lambda row: (row['created_at'], row['id']), reverse=True)
+              old = [row['id'] for row in rows[10:] if row['status'] == 'completed']
+              print(f'{label}: {len(rows)} runs, retaining latest 10 and any unfinished runs; deleting {len(old)}', flush=True)
+              candidates.extend((workflow, run) for run in old)
+          deleted = 0
+          started = time.monotonic()
+          for i, (workflow, run) in enumerate(candidates):
+              if i == 440:
+                  pause = max(0, 3605 - (time.monotonic() - started))
+                  print(f'Pausing {int(pause)}s to stay under GitHub hourly mutation guidance', flush=True)
+                  time.sleep(pause)
+              status = api(f'/actions/runs/{run}', 'DELETE')
+              deleted += status == 204
+              if (i + 1) % 25 == 0 or i + 1 == len(candidates):
+                  print(f'Processed {i+1}/{len(candidates)}; deleted {deleted}', flush=True)
+              time.sleep(1.2)
+          print(f'Completed: deleted {deleted}/{len(candidates)} selected runs', flush=True)
+          PY
