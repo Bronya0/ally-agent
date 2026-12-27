@@ -261,7 +261,7 @@ func modelHTTPClient(cfg ConfigState, allowPrivate bool, timeout time.Duration) 
 	var rt http.RoundTripper = &modelHeadersTransport{base: base.Transport, headers: modelRequestHeaders(cfg)}
 	rt = &streamIdleTimeoutTransport{base: rt, timeout: defaultStreamIdleTimeout}
 	rt = &retryAfterCaptureTransport{base: rt}
-	base.Transport = rt
+	base.Transport = withModelBodyOverrides(rt, cfg.CustomBody)
 	return base
 }
 

@@ -528,17 +528,15 @@ func TestCancelRunKeepsSessionRegisteredUntilRunExits(t *testing.T) {
 	}
 }
 
-func TestMergeConfigNormalizesModelReasoningTags(t *testing.T) {
-	got := mergeConfig(ConfigState{}, ConfigState{
-		Models: []ModelConfig{{Model: "test-model"}},
-	})
-	// 顶层模型字段是派生值：没有可展开的模型时应保持空，mergeConfig 不再凭空补
-	// 默认值（调用方据此报 "model is required"）。
-	if got.ReasoningTag != "" {
-		t.Fatalf("expected empty top-level reasoning tag, got %q", got.ReasoningTag)
+func TestOldModelReasoningTagIsIgnored(t *testing.T) {
+	var old ConfigState
+	if err := json.Unmarshal([]byte(`{"reasoningTag":"reasoning_content","models":[{"model":"legacy","reasoningTag":"think","maxTokens":1234}]}`), &old); err != nil {
+		t.Fatal(err)
 	}
-	if len(got.Models) != 1 || got.Models[0].ReasoningTag != defaultReasoningTag {
-		t.Fatalf("expected saved model reasoning tag to default to %q, got %#v", defaultReasoningTag, got.Models)
+	got := mergeConfig(ConfigState{}, old)
+	data, err := json.Marshal(got)
+	if err != nil || len(got.Models) != 1 || got.Models[0].Model != "legacy" || got.Models[0].MaxTokens != 1234 || strings.Contains(string(data), "reasoningTag") {
+		t.Fatal("retired model field affected old configuration")
 	}
 }
 
@@ -903,54 +901,45 @@ func TestToolCallProgressTrackerThrottlesLargeUpdates(t *testing.T) {
 	}
 }
 
-// TestDowngradeUnsupportedImages locks the image-input gate: only an explicit
-// false downgrades images (pi: transform-messages.ts:35-63, gated on
-// model.input). "unknown" (nil) and true both send the images unchanged, so a
-// custom model with no catalog data keeps today's behaviour instead of being
-// guessed at.
-func TestDowngradeUnsupportedImages(t *testing.T) {
-	imagePart := openai.ChatMessagePart{
-		Type:     openai.ChatMessagePartTypeImageURL,
-		ImageURL: &openai.ChatMessageImageURL{URL: "data:image/png;base64,AAA"},
+// Legacy non-vision flags must not silently remove the user's image. The
+// actual upstream rejection is surfaced instead of generating a text-only answer.
+func TestLegacyVisionFlagPreservesImageAndUpstreamError(t *testing.T) {
+	var cfg ConfigState
+	if err := json.Unmarshal([]byte(`{"visionCapable":false,"apiFormat":"openai_chat","model":"text-only","maxTokens":64,"apiKey":"test"}`), &cfg); err != nil {
+		t.Fatal(err)
 	}
-	textPart := openai.ChatMessagePart{Type: openai.ChatMessagePartTypeText, Text: "look at this"}
-	withImage := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleUser, Content: "hi"},
-		{Role: openai.ChatMessageRoleUser, MultiContent: []openai.ChatMessagePart{textPart, imagePart}},
-	}
-	yes, no := true, false
-
-	for _, tc := range []struct {
-		name string
-		cfg  ConfigState
-	}{
-		{"unknown capability keeps images", ConfigState{}},
-		{"vision model keeps images", ConfigState{VisionCapable: &yes}},
-	} {
-		got := downgradeUnsupportedImages(withImage, tc.cfg)
-		if len(got[1].MultiContent) != 2 || got[1].MultiContent[1].Type != openai.ChatMessagePartTypeImageURL {
-			t.Fatalf("%s: %#v", tc.name, got[1].MultiContent)
+	const image = "data:image/png;base64,AA=="
+	calls := 0
+	cfg.BaseURL = offlineEndpoint(t, &cfg, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body struct {
+			Messages []struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
 		}
-	}
-
-	got := downgradeUnsupportedImages(withImage, ConfigState{VisionCapable: &no})
-	if len(got) != 2 || got[0].Content != "hi" {
-		t.Fatalf("non-image messages must pass through: %#v", got)
-	}
-	parts := got[1].MultiContent
-	if len(parts) != 2 {
-		t.Fatalf("expected text + placeholder, got %#v", parts)
-	}
-	if parts[0].Text != "look at this" {
-		t.Fatalf("text parts must keep their order, got %#v", parts)
-	}
-	if parts[1].Type != openai.ChatMessagePartTypeText || !strings.Contains(parts[1].Text, "image omitted") {
-		t.Fatalf("the image must become a text placeholder, got %#v", parts[1])
-	}
-	// The caller's messages must not be mutated: the same in-memory history is
-	// re-sent when the user switches back to a vision model.
-	if len(withImage[1].MultiContent) != 2 || withImage[1].MultiContent[1].Type != openai.ChatMessagePartTypeImageURL {
-		t.Fatalf("input must not be mutated: %#v", withImage[1].MultiContent)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		} else if len(body.Messages) != 1 {
+			t.Errorf("unexpected messages: %v", body.Messages)
+		} else {
+			var parts []openai.ChatMessagePart
+			if err := json.Unmarshal(body.Messages[0].Content, &parts); err != nil || len(parts) != 2 ||
+				parts[1].Type != openai.ChatMessagePartTypeImageURL || parts[1].ImageURL == nil || parts[1].ImageURL.URL != image {
+				t.Errorf("original image did not reach upstream: %s (%v)", body.Messages[0].Content, err)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"error":{"message":"model does not support image inputs","type":"invalid_request_error"}}`)
+	})
+	a := newModelTestApp(t)
+	messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, MultiContent: []openai.ChatMessagePart{
+		{Type: openai.ChatMessagePartTypeText, Text: "look at this"},
+		{Type: openai.ChatMessagePartTypeImageURL, ImageURL: &openai.ChatMessageImageURL{URL: image}},
+	}}}
+	_, err := a.streamModelResponse(context.Background(), cfg, cfg.Model, messages, nil, nil)
+	if calls != 1 || err == nil || !strings.Contains(err.Error(), "model does not support image inputs") {
+		t.Fatalf("expected the upstream error, got calls=%d err=%v", calls, err)
 	}
 }
 

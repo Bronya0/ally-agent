@@ -10,7 +10,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
-func consumeChatStreamCompatFixture(t *testing.T, frames, tag string) (*modelStreamResult, bool, error, []modelStreamEvent) {
+func consumeChatStreamCompatFixture(t *testing.T, frames string) (*modelStreamResult, bool, error, []modelStreamEvent) {
 	t.Helper()
 	watcher := &sseDoneWatcher{}
 	sdk := openai.DefaultConfig("mock-key")
@@ -20,7 +20,7 @@ func consumeChatStreamCompatFixture(t *testing.T, frames, tag string) (*modelStr
 		streamDone:  watcher,
 		skipRewrite: true,
 	}}}
-	cfg := ConfigState{APIFormat: apiFormatOpenAIChat, BaseURL: sdk.BaseURL, Model: "gpt-4o", ReasoningTag: tag}
+	cfg := ConfigState{APIFormat: apiFormatOpenAIChat, BaseURL: sdk.BaseURL, Model: "gpt-4o"}
 	a := &App{reasoningStash: newReasoningStash()}
 	var events []modelStreamEvent
 	result, emitted, err := a.openAIChatStreamAttempt(t.Context(), cfg, openai.NewClientWithConfig(sdk),
@@ -43,7 +43,7 @@ func TestChatStreamCompatRejectsExplicitProviderErrors(t *testing.T) {
 		{"bare failed choice", sseChatFinishChunk("error"), "finish_reason=error", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result, emitted, err, events := consumeChatStreamCompatFixture(t, sseChatChunk("partial")+tc.frames+sseDone, "")
+			result, emitted, err, events := consumeChatStreamCompatFixture(t, sseChatChunk("partial")+tc.frames+sseDone)
 			if result != nil || !emitted || err == nil || !strings.Contains(err.Error(), tc.wantError) {
 				t.Fatalf("result=%+v emitted=%t err=%v; want streamed partial output followed by error %q", result, emitted, err, tc.wantError)
 			}
@@ -60,18 +60,16 @@ func TestChatStreamCompatRejectsExplicitProviderErrors(t *testing.T) {
 func TestChatStreamCompatKeepsRefusalAndReasoning(t *testing.T) {
 	const refused = `data: {"choices":[{"delta":{"refusal":"I can't help with that."}}]}`
 	for _, tc := range []struct {
-		name, tag, frames, content, reasoning string
+		name, frames, content, reasoning string
 	}{
-		{"refusal only", "reasoning", refused + "\n\n", "I can't help with that.", ""},
-		{"structured reasoning with named tag", "reasoning",
-			`data: {"choices":[{"delta":{"reasoning":"thinking","content":"answer"}}]}` + "\n\n", "answer", "thinking"},
-		{"legacy split inline tag still works", "reasoning",
-			sseChatChunk("<reason") + sseChatChunk("ing>thinking</reas") + sseChatChunk("oning>answer"), "answer", "thinking"},
-		{"structured wins over inline copy", "reasoning",
-			`data: {"choices":[{"delta":{"reasoning_content":"thinking","reasoning":"alias","content":"<reasoning>thinking</reasoning>answer"}}]}` + "\n\n", "answer", "thinking"},
+		{"refusal only", refused + "\n\n", "I can't help with that.", ""},
+		{"structured reasoning", `data: {"choices":[{"delta":{"reasoning":"thinking","content":"answer"}}]}` + "\n\n", "answer", "thinking"},
+		{"literal tag in body", sseChatChunk("example: <think>literal</think>"), "example: <think>literal</think>", ""},
+		{"leading split inline tag", sseChatChunk("<th") + sseChatChunk("ink>thinking</thi") + sseChatChunk("nk>answer"), "answer", "thinking"},
+		{"structured reasoning preserves literal content", `data: {"choices":[{"delta":{"reasoning_content":"thinking","reasoning":"alias","content":"<think>example</think>"}}]}` + "\n\n", "<think>example</think>", "thinking"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result, emitted, err, events := consumeChatStreamCompatFixture(t, tc.frames+sseChatFinishChunk("stop")+sseDone, tc.tag)
+			result, emitted, err, events := consumeChatStreamCompatFixture(t, tc.frames+sseChatFinishChunk("stop")+sseDone)
 			if err != nil || !emitted || result == nil || result.Content != tc.content || result.Reasoning != tc.reasoning {
 				t.Fatalf("result=%+v emitted=%t err=%v; want %q / %q", result, emitted, err, tc.content, tc.reasoning)
 			}
@@ -94,20 +92,20 @@ func TestChatStreamCompatMultilineAndLegacyFraming(t *testing.T) {
 	noBlank := `data: {"choices":[{"delta":{"content":" and "}}]}` + "\n" +
 		`data: {"choices":[{"delta":{"content":"` + large + `"}}]}` + "\n"
 	t.Run("short and long lines with no blank separators; DONE without newline", func(t *testing.T) {
-		result, _, err, _ := consumeChatStreamCompatFixture(t, multi+noBlank+"data:[DONE]", "")
+		result, _, err, _ := consumeChatStreamCompatFixture(t, multi+noBlank+"data:[DONE]")
 		if err != nil || result == nil || result.Content != "multiline and "+large {
 			t.Fatalf("mixed single/multiline framing failed: result is nil=%t err=%v", result == nil, err)
 		}
 	})
 	t.Run("final usage after finish", func(t *testing.T) {
 		usageFrame := "data: {\"choices\":[],\ndata: \"usage\":{\"prompt_tokens\":8,\"completion_tokens\":2,\"total_tokens\":10}}\n\n"
-		result, _, err, _ := consumeChatStreamCompatFixture(t, multi+sseChatFinishChunk("stop")+usageFrame+sseDone, "")
+		result, _, err, _ := consumeChatStreamCompatFixture(t, multi+sseChatFinishChunk("stop")+usageFrame+sseDone)
 		if err != nil || result == nil || result.Content != "multiline" || result.Usage == nil || result.Usage.TotalTokens != 10 {
 			t.Fatalf("trailing usage lost: result=%+v err=%v", result, err)
 		}
 	})
 	t.Run("bad multiline does not turn into a completed turn", func(t *testing.T) {
-		result, _, err, _ := consumeChatStreamCompatFixture(t, sseChatChunk("partial")+"data: {\"choices\":[\n\n"+sseDone, "")
+		result, _, err, _ := consumeChatStreamCompatFixture(t, sseChatChunk("partial")+"data: {\"choices\":[\n\n"+sseDone)
 		if err == nil || result != nil {
 			t.Fatalf("broken multiline accepted: result=%+v err=%v", result, err)
 		}
@@ -118,7 +116,7 @@ func TestChatStreamCompatIgnoresEmptyErrorPlaceholders(t *testing.T) {
 	for _, placeholder := range []string{"null", `""`, "{}"} {
 		t.Run(placeholder, func(t *testing.T) {
 			frames := `data: {"error":` + placeholder + `,"choices":[{"delta":{"content":"ok"}}]}` + "\n\n"
-			result, _, err, _ := consumeChatStreamCompatFixture(t, frames+sseChatFinishChunk("custom_done")+sseDone, "")
+			result, _, err, _ := consumeChatStreamCompatFixture(t, frames+sseChatFinishChunk("custom_done")+sseDone)
 			if err != nil || result == nil || result.Content != "ok" || modelResponseStopError(ConfigState{APIFormat: apiFormatOpenAIChat}, result) != nil {
 				t.Fatalf("healthy chunk with empty error field was rejected: result=%+v err=%v", result, err)
 			}
@@ -128,20 +126,20 @@ func TestChatStreamCompatIgnoresEmptyErrorPlaceholders(t *testing.T) {
 
 func TestChatStreamCompatFinalObjectWithoutNewline(t *testing.T) {
 	done := `data: {"choices":[{"delta":{"content":"!"},"finish_reason":"stop"}]}`
-	result, _, err, _ := consumeChatStreamCompatFixture(t, sseChatChunk("hello")+done, "")
+	result, _, err, _ := consumeChatStreamCompatFixture(t, sseChatChunk("hello")+done)
 	if err != nil || result == nil || result.Content != "hello!" || result.StopReason != "stop" {
 		t.Fatalf("final answer or finish reason lost: %+v, %v", result, err)
 	}
 	usage := `data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":2,"total_tokens":10}}`
-	result, _, err, _ = consumeChatStreamCompatFixture(t, done+"\n\n"+usage, "")
+	result, _, err, _ = consumeChatStreamCompatFixture(t, done+"\n\n"+usage)
 	if err != nil || result == nil || result.Usage == nil || result.Usage.TotalTokens != 10 {
 		t.Fatalf("final usage lost: %+v, %v", result, err)
 	}
 	failure := `data: {"error":{"code":429,"message":"busy"}}`
-	if _, _, err, _ := consumeChatStreamCompatFixture(t, done+"\n\n"+failure, ""); retryHTTPStatus(err) != 429 {
+	if _, _, err, _ := consumeChatStreamCompatFixture(t, done+"\n\n"+failure); retryHTTPStatus(err) != 429 {
 		t.Fatalf("explicit final error ignored: %v", err)
 	}
-	if _, _, err, _ := consumeChatStreamCompatFixture(t, strings.TrimSpace(sseChatChunk("unfinished")), ""); err == nil {
+	if _, _, err, _ := consumeChatStreamCompatFixture(t, strings.TrimSpace(sseChatChunk("unfinished"))); err == nil {
 		t.Fatal("a final line is not itself a completion signal")
 	}
 }

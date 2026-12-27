@@ -1271,11 +1271,7 @@ func clonePlan(list []PlanStep) []PlanStep {
 
 // buildMessages assembles the request with the session's frozen base prefix.
 func (a *App) buildMessages(req ChatRequest, cfg ConfigState, allSkills []SkillDefinition) []openai.ChatCompletionMessage {
-	return a.buildMessagesWithPrefix(req, cfg, a.buildSessionPrefixMessages(req.SessionID, cfg, allSkills, req.ToolMode))
-}
-
-func (a *App) buildMessagesWithPrefix(req ChatRequest, cfg ConfigState, prefix []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
-	return downgradeUnsupportedImages(a.assembleMessages(req, cfg, prefix), cfg)
+	return a.assembleMessages(req, cfg, a.buildSessionPrefixMessages(req.SessionID, cfg, allSkills, req.ToolMode))
 }
 
 func (a *App) assembleMessages(req ChatRequest, cfg ConfigState, messages []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
@@ -1315,79 +1311,6 @@ func (a *App) assembleMessages(req ChatRequest, cfg ConfigState, messages []open
 		messages = appendUserMessageWithAttachments(messages, req.Message, req.Attachments)
 	}
 	return a.withTurnNotices(req.SessionID, cfg, history, messages, turnStart)
-}
-
-// nonVisionImagePlaceholder is what an image becomes when the model cannot take
-// image input. pi uses the same wording (transform-messages.ts:12-13): telling
-// the model that an image was omitted beats dropping it silently, because the
-// model can then say it cannot see the image instead of guessing at it.
-//
-// pi also carries a tool-result variant ("tool image omitted"); Ally has no
-// second case to cover: images only ever ride on user messages
-// (readImageInjectionMessage builds a user turn).
-const nonVisionImagePlaceholder = "(image omitted: model does not support images)"
-
-// downgradeUnsupportedImages replaces image parts with a text placeholder when
-// the model is known to reject image input. VisionCapable == nil means "unknown"
-// and keeps the images untouched: guessing from the model id would be wrong on
-// exactly the relay/custom endpoints where it matters, so the flag comes from the
-// model catalog (pi gates this on model.input, transform-messages.ts:35-63).
-//
-// The downgrade runs at the request boundary rather than at injection time, so
-// switching back to a vision model restores the images — the in-memory history
-// still holds them.
-func downgradeUnsupportedImages(messages []openai.ChatCompletionMessage, cfg ConfigState) []openai.ChatCompletionMessage {
-	if cfg.VisionCapable == nil || *cfg.VisionCapable || len(messages) == 0 {
-		return messages
-	}
-	var out []openai.ChatCompletionMessage
-	for i := range messages {
-		if !hasImagePart(messages[i].MultiContent) {
-			continue
-		}
-		if out == nil {
-			// Copy on first hit: the common case (a vision model, or no images at
-			// all) must not pay for a full history clone.
-			out = cloneChatMessages(messages)
-		}
-		out[i].MultiContent = replaceImagePartsWithPlaceholder(out[i].MultiContent)
-	}
-	if out == nil {
-		return messages
-	}
-	return out
-}
-
-func hasImagePart(parts []openai.ChatMessagePart) bool {
-	for _, part := range parts {
-		if part.Type == openai.ChatMessagePartTypeImageURL {
-			return true
-		}
-	}
-	return false
-}
-
-// replaceImagePartsWithPlaceholder keeps the text parts in order and represents
-// the omitted images with one placeholder part, so the message keeps a valid
-// non-empty shape for a text-only model.
-func replaceImagePartsWithPlaceholder(parts []openai.ChatMessagePart) []openai.ChatMessagePart {
-	out := make([]openai.ChatMessagePart, 0, len(parts)+1)
-	omitted := 0
-	for _, part := range parts {
-		if part.Type == openai.ChatMessagePartTypeImageURL {
-			omitted++
-			continue
-		}
-		out = append(out, part)
-	}
-	if omitted == 0 {
-		return parts
-	}
-	label := nonVisionImagePlaceholder
-	if omitted > 1 {
-		label = fmt.Sprintf("%s x%d", nonVisionImagePlaceholder, omitted)
-	}
-	return append(out, openai.ChatMessagePart{Type: openai.ChatMessagePartTypeText, Text: label})
 }
 
 // cancelledTurnMarker returns the user-role control message recorded when the

@@ -91,13 +91,13 @@ func TestNativeAttachmentModelRoundTrip(t *testing.T) {
 	home := redirectAppStateDir(t)
 	t.Setenv("ALLY_DATA_DIR", home)
 	requests := make(chan string, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cfg := ConfigState{Workspace: t.TempDir(), ProviderName: "test", Model: "mock", APIFormat: "openai", APIKey: "test", MaxTokens: 128, ImageGeneration: &ImageGenerationConfig{Enabled: true}}
+	cfg.BaseURL = offlineEndpoint(t, &cfg, func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		requests <- string(body)
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, "data: {\"id\":\"test\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {\"id\":\"test\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-	}))
-	defer server.Close()
+	})
 	events := make(chan struct {
 		name string
 		data map[string]any
@@ -126,7 +126,7 @@ func TestNativeAttachmentModelRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes.Bytes())
-	_, err := a.StartChat(ChatRequest{SessionID: "native-image", Message: "inspect", Attachments: []AttachmentInput{{ID: "img1", Name: "image.png", Kind: "image", Type: "image/png", DataURL: dataURL}, {ID: "text1", Name: "note.txt", Kind: "text", Text: "attachment test marker"}}, Config: ConfigState{Workspace: t.TempDir(), ProviderName: "test", Model: "mock", APIFormat: "openai", BaseURL: server.URL, APIKey: "test", MaxTokens: 128, ImageGeneration: &ImageGenerationConfig{Enabled: true}}})
+	_, err := a.StartChat(ChatRequest{SessionID: "native-image", Message: "inspect", Attachments: []AttachmentInput{{ID: "img1", Name: "image.png", Kind: "image", Type: "image/png", DataURL: dataURL}, {ID: "text1", Name: "note.txt", Kind: "text", Text: "attachment test marker"}}, Config: cfg})
 	if err != nil {
 		t.Fatal(err)
 	}

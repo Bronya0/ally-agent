@@ -22,6 +22,8 @@ type modelNumberPreset struct {
 	value int
 }
 
+const maxModelOutputTokens = 10_000_000
+
 var modelMaxTokenPresets = []modelNumberPreset{
 	{label: "32K", value: 32_000},
 	{label: "64K", value: 64_000},
@@ -76,12 +78,6 @@ func applyCatalogModel(a *desktop, model modelCatalogModel) {
 		a.modelContextWindow = float64(model.ContextWindow)
 		a.modelForm.ContextInput = modelNumberInputText(model.ContextWindow, modelContextWindowPresets)
 	}
-	if model.ReasoningTag != "" {
-		a.modelDraft.ReasoningTag = model.ReasoningTag
-	} else if a.modelDraft.ReasoningTag == "" {
-		a.modelDraft.ReasoningTag = "reasoning_content"
-	}
-	a.modelDraft.VisionCapable = model.VisionCapable
 }
 
 const (
@@ -479,6 +475,7 @@ func (a *desktop) chatModelFields() {
 				a.modelDraft.ProviderName = provider.Name
 				a.modelDraft.BaseURL = provider.BaseURL
 				a.modelDraft.APIFormat = provider.APIFormat
+				a.reconcileTokenField()
 				model := findCatalogModel(provider, a.modelDraft.Model)
 				if model == nil && len(provider.Models) > 0 {
 					model = &provider.Models[0]
@@ -529,7 +526,7 @@ func (a *desktop) chatModelFields() {
 				uikit.FieldGroup(locales.Text("接口格式"), func() {
 
 					apiFormatSelect(&a.modelDraft.APIFormat, a.secondaryInk()).Label(locales.Text("接口格式")).Style(style.Width(style.Fill)).
-						OnChange(func() { a.invalidateModelFetch(); a.touchUI("model-provider-fields") })
+						OnChange(func() { a.reconcileTokenField(); a.invalidateModelFetch(); a.touchUI("model-provider-fields") })
 				})
 				uikit.RequiredFieldGroup("Model", func() {
 					ui.Row().Style(style.Gap(gapField)).Children(func() {
@@ -554,27 +551,12 @@ func (a *desktop) chatModelFields() {
 			a.modelKeyFields("chat", "remove-key-", "API Key %d", &a.modelKeys, &a.modelForm.KeyEpoch, a.invalidateModelFetch)
 			uikit.FormGrid("model-parameters", func() {
 				uikit.FieldGroup("Max Tokens", func() {
-					if err := modelNumberCombobox("max-tokens", "Max Tokens", &a.modelForm.MaxTokensInput, &a.modelMaxTokens, modelMaxTokenPresets, 2_000_000, a.secondaryInk()); err != nil {
+					if err := modelNumberCombobox("max-tokens", "Max Tokens", &a.modelForm.MaxTokensInput, &a.modelMaxTokens, modelMaxTokenPresets, maxModelOutputTokens, a.secondaryInk()); err != nil {
 						inlineError("max-tokens-error", err.Error())
 					}
 				})
-				uikit.FieldGroup(locales.Text("推理标签"), func() {
-					uikit.ComboboxField(a.modelDraft.ReasoningTag, []string{"reasoning_content", "reasoning", "think", "thinking", "thought", "reason"}, locales.Text("推理标签"), "", func(value string) { a.modelDraft.ReasoningTag = value }, a.secondaryInk()).Key("reasoning-tag").Style(style.Width(style.Fill))
-				})
-			})
-			if a.modelDraft.APIFormat == backend.APIFormatOpenAIChat || a.modelDraft.APIFormat == backend.APIFormatOpenAIResponses {
-				fieldLabel(locales.Text("Token 参数"))
-				options := []uikit.Option{{Value: "auto", Label: "auto"}, {Value: "omit", Label: locales.Text("由上游决定（不发送输出上限）")}}
-				if a.modelDraft.APIFormat == backend.APIFormatOpenAIChat {
-					options = append(options, uikit.Option{Value: "max_tokens", Label: "max_tokens"}, uikit.Option{Value: "max_completion_tokens", Label: "max_completion_tokens"})
-				} else if a.modelDraft.TokenParam == "max_tokens" || a.modelDraft.TokenParam == "max_completion_tokens" {
-					options = append(options, uikit.Option{Value: a.modelDraft.TokenParam, Label: a.modelDraft.TokenParam})
-				}
-				uikit.SelectField(&a.modelDraft.TokenParam, options, a.secondaryInk()).Key("token-param").Label(locales.Text("Token 参数")).Style(style.Width(style.Fill))
-			}
-			uikit.FormGrid("model-effort-context", func() {
 				a.modelReasoningContextFields("context-window")
-			})
+			}, 1, 1, 1)
 			a.modelHeaderFields("model", "custom-headers", &a.modelForm.AdvancedOpen, &a.modelHeaders, 90,
 				"随该模型每个 API 请求发送，可覆盖 Authorization / User-Agent；传输层头会被忽略。", a.invalidateModelFetch)
 		})
@@ -694,6 +676,21 @@ func (a *desktop) modelHeaderFields(kind, fieldKey string, open *bool, headers *
 					input.OnChange(changed[0])
 				}
 				fieldNote(locales.Text(note), a.secondaryInk())
+				if kind == "model" {
+					if a.modelDraft.APIFormat != backend.APIFormatAnthropicMessages {
+						label := locales.Text("输出上限字段")
+						uikit.FieldGroup(label, func() {
+							options := []uikit.Option{{Value: "", Label: "Auto"}, {Value: "omit", Label: locales.Text("不发送")}}
+							if a.modelDraft.APIFormat != backend.APIFormatOpenAIResponses {
+								options = append(options, uikit.Option{Value: "max_tokens", Label: "max_tokens"}, uikit.Option{Value: "max_completion_tokens", Label: "max_completion_tokens"})
+							}
+							uikit.SelectField(&a.modelDraft.TokenField, options, a.secondaryInk()).Key("token-field").Label(label).Style(style.Width(style.Fill))
+						})
+					}
+					fieldLabel(locales.Text("自定义请求体（JSON）"))
+					textArea("custom-body", locales.Text("自定义请求体"), `{"reasoning_effort": "high"}`, &a.modelBody, 90)
+					fieldNote(locales.Text("覆盖自动请求参数；null 删除字段。留空不修改，消息及工具等核心字段不可覆盖。"), a.secondaryInk())
+				}
 			})
 		}).Key(key + "-details")
 	})

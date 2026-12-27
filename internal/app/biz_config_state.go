@@ -20,11 +20,12 @@ func cloneConfig(cfg ConfigState) ConfigState {
 	cfg.APIKeys = slices.Clone(cfg.APIKeys)
 	cfg.ExtraRoots = slices.Clone(cfg.ExtraRoots)
 	cfg.CustomHeaders = maps.Clone(cfg.CustomHeaders)
+	cfg.CustomBody = cloneCustomBody(cfg.CustomBody)
 	cfg.Models = slices.Clone(cfg.Models)
 	for i := range cfg.Models {
 		cfg.Models[i].APIKeys = slices.Clone(cfg.Models[i].APIKeys)
 		cfg.Models[i].CustomHeaders = maps.Clone(cfg.Models[i].CustomHeaders)
-		cfg.Models[i].VisionCapable = cloneConfigPointer(cfg.Models[i].VisionCapable)
+		cfg.Models[i].CustomBody = cloneCustomBody(cfg.Models[i].CustomBody)
 	}
 	cfg.DisabledSkills = slices.Clone(cfg.DisabledSkills)
 	cfg.SkillScanDisabledRules = slices.Clone(cfg.SkillScanDisabledRules)
@@ -35,7 +36,6 @@ func cloneConfig(cfg ConfigState) ConfigState {
 	cfg.DisabledPlugins = slices.Clone(cfg.DisabledPlugins)
 	cfg.HiddenModes = slices.Clone(cfg.HiddenModes)
 	cfg.SkippedUpdates = slices.Clone(cfg.SkippedUpdates)
-	cfg.VisionCapable = cloneConfigPointer(cfg.VisionCapable)
 	cfg.LastUsedModel = cloneConfigPointer(cfg.LastUsedModel)
 	cfg.LastSubagentModel = cloneConfigPointer(cfg.LastSubagentModel)
 	cfg.AllowPrivateNetwork = cloneConfigPointer(cfg.AllowPrivateNetwork)
@@ -178,34 +178,24 @@ func clampFontSize(v, def, min, max float64) float64 {
 // Called only on owned model entries by stored and request normalization.
 func normalizeModelEntry(model ModelConfig) ModelConfig {
 	model.APIFormat = normalizeAPIFormat(model.APIFormat)
-	model.TokenParam = normalizeTokenParam(model.TokenParam)
-	model.ReasoningTag = normalizeReasoningTag(model.ReasoningTag)
 	model.ReasoningEffort = normalizeReasoningEffort(model.ReasoningEffort)
 	model.CustomHeaders = normalizeCustomHeaders(model.CustomHeaders)
+	model.TokenField = normalizeTokenField(model.TokenField)
 	syncModelAPIKeyFields(&model)
 	return model
 }
 
-// NormalizeImportedModel converts old file values before normal configuration handling.
+// NormalizeImportedModel applies the same normalization as saved models.
 func NormalizeImportedModel(model ModelConfig) ModelConfig {
-	model.TokenParam = importedTokenParam(model.TokenParam)
 	return normalizeModelEntry(model)
 }
 
-func importedTokenParam(value string) string {
-	switch separatorToUnderscoreReplacer.Replace(strings.ToLower(strings.TrimSpace(value))) {
-	case tokenParamOmit:
-		return tokenParamOmit
-	case "max_completion_token", "completion_tokens", "completion", tokenParamMaxCompletionTokens:
-		return tokenParamMaxCompletionTokens
-	case "max_token", "tokens", "legacy", tokenParamMaxTokens:
-		return tokenParamMaxTokens
-	default:
-		return tokenParamAuto
-	}
-}
-
 func validateStoredConfig(cfg ConfigState) error {
+	for _, model := range cfg.Models {
+		if err := ValidateModelOverrides(model); err != nil {
+			return err
+		}
+	}
 	if cfg.ProxyMode == proxyModeManual && normalizeProxyURL(cfg.ProxyURL, "http") == "" {
 		return errors.New("manual proxy URL must be a valid http://, https://, or socks5:// URL")
 	}
@@ -216,7 +206,6 @@ func validateStoredConfig(cfg ConfigState) error {
 // from explicit JSON zero, false, and empty values.
 func loadedConfig(loaded ConfigState) ConfigState {
 	loaded = cloneConfig(loaded)
-	loaded.TokenParam = importedTokenParam(loaded.TokenParam)
 	for i := range loaded.Models {
 		loaded.Models[i] = NormalizeImportedModel(loaded.Models[i])
 	}

@@ -16,23 +16,40 @@ func apiModelsTestHandler(a *App) http.Handler { return a.apiMux() }
 
 func TestAPIModelsPatchPreservesRedactedAndOmittedFields(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
-	vision := false
 	original := normalizeModelEntry(ModelConfig{
 		ProviderName: "p", Model: "m", DisplayName: "Friendly", APIKey: "secret-first",
 		APIKeys: []string{"secret-first", "secret-second"}, BaseURL: "https://example.test/v1",
-		MaxTokens: 1234, ContextWindow: 98765, TokenParam: "max_tokens", ReasoningTag: "think",
-		ReasoningEffort: "high", VisionCapable: &vision, CustomHeaders: map[string]string{"X-Gateway": "secret-header"},
+		MaxTokens: 1234, ContextWindow: 98765,
+		ReasoningEffort: "high", TokenField: "max_completion_tokens", CustomBody: map[string]json.RawMessage{"gateway_token": json.RawMessage(`"secret-body"`)}, CustomHeaders: map[string]string{"X-Gateway": "secret-header"},
 	})
 	a.config.Models = []ModelConfig{original}
 	h := apiModelsTestHandler(a)
 	rec, payload := apiRequest(t, h, "GET", "/api/v1/models", "", "")
 	data := apiRequireOK(t, rec, payload)
-	for _, secret := range []string{"secret-first", "secret-second", "secret-header"} {
+	for _, secret := range []string{"secret-first", "secret-second", "secret-header", "secret-body"} {
 		if strings.Contains(rec.Body.String(), secret) {
 			t.Fatal("model summary leaked a secret")
 		}
 	}
 	entry := data["models"].([]any)[0].(map[string]any)
+	if _, exists := entry["reasoningTag"]; exists {
+		t.Fatal("retired setting still returned")
+	}
+	entry["reasoningTag"] = "think" // old clients can send retired keys
+	if _, exists := entry["tokenParam"]; exists {
+		t.Fatal("retired tokenParam still returned")
+	}
+	entry["tokenParam"] = "omit"
+	if _, exists := entry["visionCapable"]; exists {
+		t.Fatal("retired visionCapable still returned")
+	}
+	entry["visionCapable"] = false
+	if _, exists := entry["customBody"]; exists {
+		t.Fatal("body value leaked")
+	}
+	if entry["tokenField"] != "max_completion_tokens" {
+		t.Fatal("missing token override")
+	}
 	entry["displayName"] = "Renamed"
 	body, err := json.Marshal(map[string]any{"modelId": entry["modelId"], "model": entry})
 	if err != nil {
@@ -45,12 +62,12 @@ func TestAPIModelsPatchPreservesRedactedAndOmittedFields(t *testing.T) {
 	if !reflect.DeepEqual(a.config.Models[0], original) {
 		t.Fatal("redacted round trip changed omitted fields or credentials")
 	}
-	for _, tokenParam := range []string{"max_completion_tokens", "auto", "max_tokens", "omit"} {
-		body, _ := json.Marshal(map[string]any{"modelId": entry["modelId"], "model": map[string]any{"tokenParam": tokenParam, "maxTokens": 0, "visionCapable": false}})
+	{
+		body, _ := json.Marshal(map[string]any{"modelId": entry["modelId"], "model": map[string]any{"tokenParam": "max_completion_tokens", "maxTokens": 0, "visionCapable": false}})
 		rec, payload = apiRequest(t, h, "POST", "/api/v1/models", "", string(body))
 		apiRequireOK(t, rec, payload)
 		model := a.config.Models[0]
-		if model.TokenParam != tokenParam || model.MaxTokens != 0 || model.VisionCapable == nil || *model.VisionCapable {
+		if model.MaxTokens != 0 {
 			t.Fatal("explicit model fields lost")
 		}
 	}

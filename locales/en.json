@@ -180,7 +180,6 @@
   "ui_394abce4fd8b": "SSH connectivity test failed:",
   "ui_824811a560c0": "SSH connectivity test passed",
   "ui_9b48013dbc72": "SVG preview exceeds 2 MB limit",
-  "ui_d5f64e9e5d4c": "Token Parameters",
   "ui_7de8c200996c": "Token Copied",
   "ui_addf3a5d55fd": "Vue/TypeScript syntax",
   "ui_95b75c44ddb6": "append(s []T, values ...T) []T\nAppend elements to the slice and return the possibly expanded slice.",
@@ -838,7 +837,6 @@
   "ui_2f0ce59c23cc": "The interface does not return any model",
   "ui_77ff2042727b": "Interface format",
   "ui_eb2f6c73ca6b": "Control retries after failed requests, tool concurrency per agent, and global subagent concurrency.",
-  "ui_04fa392807f4": "Inference Tags",
   "ui_1452deafc6d9": "Recommended",
   "ui_fface19a7683": "Enter a JSON string array to preserve spaces and commas in arguments. Leave blank for no arguments.",
   "ui_dc2ba467fc7a": "Description",
@@ -1893,7 +1891,6 @@
   "ui_context_tool_result_tokens": "Result",
   "ui_context_unknown_tool": "Unknown tool",
   "ui_context_tool_usage_note": "Current context estimates; calls include arguments and count toward AI replies",
-  "ui_3af3c2e081f9": "Use upstream default (omit output limit)",
   "ui_agent_model_main": "Main agent",
   "ui_agent_model_follow": "Follow main agent",
   "ui_agent_model_missing": "The subagent model is no longer available. Select another model or follow the main agent.",
@@ -2013,5 +2010,11 @@
   "ui_c1e85fc449aa": "Update skill scan settings",
   "ui_2749d03c7b32": "Enable the .agents/skills scan rule before creating a skill.",
   "ui_edit_diff_sample": "Sampled preview (not a line-by-line diff)",
-  "ui_edit_diff_unavailable": "Change preview unavailable"
+  "ui_edit_diff_unavailable": "Change preview unavailable",
+  "ui_c4a0d9856b1a": "Output limit field",
+  "ui_b7321d609dcf": "Omit",
+  "ui_e910775e3236": "Custom request body (JSON)",
+  "ui_daf4c5d2e949": "Custom request body",
+  "ui_0ce2f04ac59d": "Custom request body must be a JSON object",
+  "ui_cf2794a1e573": "Override automatic parameters; null removes a field. Leave blank to keep defaults. Core message and tool fields are protected."
 }

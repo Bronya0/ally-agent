@@ -416,9 +416,6 @@ func mergeConfig(base, overlay ConfigState) ConfigState {
 	if overlay.ContextWindow != 0 {
 		base.ContextWindow = overlay.ContextWindow
 	}
-	if overlay.TokenParam != "" {
-		base.TokenParam = overlay.TokenParam
-	}
 	if overlay.CustomPrompt != "" {
 		base.CustomPrompt = overlay.CustomPrompt
 	}
@@ -433,15 +430,6 @@ func mergeConfig(base, overlay ConfigState) ConfigState {
 	}
 	if overlay.ProxyNoProxy != "" {
 		base.ProxyNoProxy = overlay.ProxyNoProxy
-	}
-	if overlay.ReasoningTag != "" {
-		base.ReasoningTag = overlay.ReasoningTag
-	}
-	// VisionCapable 是三态指针：nil 表示 overlay 未提供该字段并保留 base 的
-	// 当前值，true/false 才是显式设置（否则每个不携带该字段的旧版前端都会把
-	// 已知的视觉能力抹成“未知”）。
-	if overlay.VisionCapable != nil {
-		base.VisionCapable = overlay.VisionCapable
 	}
 	if overlay.ReasoningEffort != "" {
 		base.ReasoningEffort = overlay.ReasoningEffort
@@ -458,6 +446,12 @@ func mergeConfig(base, overlay ConfigState) ConfigState {
 	// CustomHeaders: non-nil overlay replaces the whole map (an explicitly
 	// empty map clears the headers); nil means "field absent" and keeps the
 	// current value, so legacy round-trips never drop a configured header.
+	if overlay.TokenField != "" {
+		base.TokenField = normalizeTokenField(overlay.TokenField)
+	}
+	if overlay.CustomBody != nil {
+		base.CustomBody = cloneCustomBody(overlay.CustomBody)
+	}
 	if overlay.CustomHeaders != nil {
 		base.CustomHeaders = normalizeCustomHeaders(overlay.CustomHeaders)
 	}
@@ -554,9 +548,6 @@ func mergeConfig(base, overlay ConfigState) ConfigState {
 	}
 	// 空值保持为空：base 的模型字段是请求级派生值，没有可展开的模型时就该
 	// 缺席（调用方据此报 "model is required"），不能在这里补默认值。
-	if base.ReasoningTag != "" {
-		base.ReasoningTag = normalizeReasoningTag(base.ReasoningTag)
-	}
 	if base.ReasoningEffort != "" {
 		base.ReasoningEffort = normalizeReasoningEffort(base.ReasoningEffort)
 	}
@@ -568,14 +559,6 @@ func mergeConfig(base, overlay ConfigState) ConfigState {
 	}
 	normalizeModelAuth(&base)
 	return base
-}
-
-func normalizeReasoningTag(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return defaultReasoningTag
-	}
-	return value
 }
 
 // normalizeAPIKeys 归一化 key 池:去除空白、空项并按出现顺序去重。
@@ -700,6 +683,8 @@ func syncModelAPIKeyFields(m *ModelConfig) {
 		m.APIKey = ""
 		m.APIKeys = nil
 		m.CustomHeaders = nil
+		m.TokenField = ""
+		m.CustomBody = nil
 		m.BaseURL = "https://api.openai.com/v1"
 		m.APIFormat = apiFormatOpenAIResponses
 		return
@@ -924,14 +909,10 @@ func modelEntryFromLegacyFields(legacy ConfigState) ModelConfig {
 		Model:           strings.TrimSpace(legacy.Model),
 		MaxTokens:       legacy.MaxTokens,
 		ContextWindow:   legacy.ContextWindow,
-		TokenParam:      normalizeTokenParam(legacy.TokenParam),
 		CustomHeaders:   normalizeCustomHeaders(legacy.CustomHeaders),
-		ReasoningTag:    normalizeReasoningTag(legacy.ReasoningTag),
+		TokenField:      normalizeTokenField(legacy.TokenField),
+		CustomBody:      cloneCustomBody(legacy.CustomBody),
 		ReasoningEffort: normalizeReasoningEffort(legacy.ReasoningEffort),
-	}
-	if legacy.VisionCapable != nil {
-		vision := *legacy.VisionCapable
-		entry.VisionCapable = &vision
 	}
 	syncModelAPIKeyFields(&entry)
 	return entry
@@ -1185,10 +1166,9 @@ func applyModelEntry(cfg *ConfigState, m ModelConfig) {
 	if m.ContextWindow > 0 {
 		cfg.ContextWindow = m.ContextWindow
 	}
-	cfg.TokenParam = m.TokenParam
 	cfg.CustomHeaders = normalizeCustomHeaders(m.CustomHeaders)
-	cfg.ReasoningTag = normalizeReasoningTag(m.ReasoningTag)
-	cfg.VisionCapable = m.VisionCapable
+	cfg.TokenField = normalizeTokenField(m.TokenField)
+	cfg.CustomBody = cloneCustomBody(m.CustomBody)
 	cfg.ReasoningEffort = normalizeReasoningEffort(m.ReasoningEffort)
 	syncAPIKeyFields(cfg)
 }
@@ -1235,10 +1215,9 @@ func stripModelFields(cfg *ConfigState) {
 	cfg.Model = ""
 	cfg.MaxTokens = 0
 	cfg.ContextWindow = 0
-	cfg.TokenParam = ""
 	cfg.CustomHeaders = nil
-	cfg.ReasoningTag = ""
-	cfg.VisionCapable = nil
+	cfg.TokenField = ""
+	cfg.CustomBody = nil
 	cfg.ReasoningEffort = ""
 }
 

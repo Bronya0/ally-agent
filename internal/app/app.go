@@ -39,7 +39,7 @@ import (
 
 const (
 	appName = "Ally"
-	// Provider defaults (defaultBaseURL / defaultReasoningTag) live in
+	// Provider defaults (defaultBaseURL / defaultChatReasoningKey) live in
 	// prov_model.go with the rest of the endpoint and reasoning dialect
 	// configuration. The model itself has no default: it always comes from the
 	// models[] entries.
@@ -481,20 +481,6 @@ type ModelConfig struct {
 	Model         string   `json:"model"`
 	MaxTokens     int      `json:"maxTokens"`
 	ContextWindow int      `json:"contextWindow"`
-	ReasoningTag  string   `json:"reasoningTag,omitempty"`
-	// VisionCapable reports whether the model accepts image input. Tri-state on
-	// purpose: nil ("unknown") keeps today's behaviour and sends images as-is;
-	// false downgrades them to a text placeholder before the request is built
-	// (pi: transform-messages.ts downgradeUnsupportedImages, gated on
-	// model.input). The model catalog fills it where the provider declares its
-	// input modalities.
-	VisionCapable *bool `json:"visionCapable,omitempty"`
-	// TokenParam selects which token-limit field the OpenAI Chat adapter
-	// sends: "auto"/"max_tokens" -> max_tokens (broadest compatibility),
-	// "max_completion_tokens" -> max_completion_tokens (official OpenAI
-	// o-series / newer GPT models that reject the legacy field). "omit" lets
-	// Chat and Responses use the upstream default. Anthropic always sends a limit.
-	TokenParam string `json:"tokenParam,omitempty"`
 	// ReasoningEffort selects the thinking-strength level sent to the
 	// provider: "" / "auto" sends nothing and keeps the provider default;
 	// otherwise "low"/"medium"/"high"/"xhigh"/"max" is sent unchanged
@@ -509,7 +495,9 @@ type ModelConfig struct {
 	// override Authorization / User-Agent; transport-managed headers (Host,
 	// Content-Length, ...) are dropped by normalizeCustomHeaders. Activating
 	// the entry mirrors the map to ConfigState.CustomHeaders.
-	CustomHeaders map[string]string `json:"customHeaders,omitempty"`
+	CustomHeaders map[string]string          `json:"customHeaders,omitempty"`
+	TokenField    string                     `json:"tokenField,omitempty"`
+	CustomBody    map[string]json.RawMessage `json:"customBody,omitempty"`
 }
 
 type ConfigState struct {
@@ -536,7 +524,6 @@ type ConfigState struct {
 	ExtraRoots    []string `json:"extraRoots,omitempty"`
 	MaxTokens     int      `json:"maxTokens,omitempty"`
 	ContextWindow int      `json:"contextWindow,omitempty"`
-	TokenParam    string   `json:"tokenParam,omitempty"`
 	CustomPrompt  string   `json:"customPrompt"`
 	// AllowPrivateNetwork is a pointer only so the load path can tell an explicit
 	// false (the user turned the SSRF guard off) from a field a legacy config.json
@@ -552,16 +539,14 @@ type ConfigState struct {
 	// Nil keeps automatic session-affinity headers enabled for legacy configs.
 	SendSessionIDHeader  *bool  `json:"sendSessionIdHeader,omitempty"`
 	SendXSessionIDHeader *bool  `json:"sendXSessionIdHeader,omitempty"`
-	ReasoningTag         string `json:"reasoningTag,omitempty"`
-	// VisionCapable mirrors ModelConfig.VisionCapable for the effective request
-	// config; see that field for the tri-state contract.
-	VisionCapable   *bool  `json:"visionCapable,omitempty"`
-	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	ReasoningEffort      string `json:"reasoningEffort,omitempty"`
 	// CustomHeaders mirrors the active model entry's extra HTTP headers
 	// (see ModelConfig.CustomHeaders); SwitchModel keeps the two in sync.
-	CustomHeaders   map[string]string      `json:"customHeaders,omitempty"`
-	Models          []ModelConfig          `json:"models,omitempty"`
-	ImageGeneration *ImageGenerationConfig `json:"imageGeneration,omitempty"`
+	TokenField      string                     `json:"tokenField,omitempty"`
+	CustomBody      map[string]json.RawMessage `json:"customBody,omitempty"`
+	CustomHeaders   map[string]string          `json:"customHeaders,omitempty"`
+	Models          []ModelConfig              `json:"models,omitempty"`
+	ImageGeneration *ImageGenerationConfig     `json:"imageGeneration,omitempty"`
 	// VoiceModels is a separate registry for speech-to-text providers. It is not
 	// mixed into chat/image models: each entry can target a local OpenAI-compatible
 	// ASR server or a remote multipart transcription API.
@@ -1578,14 +1563,7 @@ func (a *App) ensureInitialized() error {
 		var loaded ConfigState
 		if loaded, err = readConfigFile(loadPath); err == nil {
 			a.config = loadedConfig(loaded)
-			tokenParamsMigrated := false
-			for i, model := range loaded.Models {
-				if model.TokenParam != a.config.Models[i].TokenParam {
-					tokenParamsMigrated = true
-					break
-				}
-			}
-			if tokenParamsMigrated || loaded.Model != "" || loaded.APIKey != "" || len(loaded.APIKeys) > 0 {
+			if loaded.Model != "" || loaded.APIKey != "" || len(loaded.APIKeys) > 0 {
 				if err := persistConfigFile(a.configPath, a.config); err != nil {
 					return fmt.Errorf("migrate model configuration: %w", err)
 				}
@@ -2208,9 +2186,8 @@ type sessionModelConfig struct {
 	maxTokens       int
 	contextWindow   int
 	customHeaders   map[string]string
-	tokenParam      string
-	reasoningTag    string
-	visionCapable   *bool
+	tokenField      string
+	customBody      map[string]json.RawMessage
 }
 
 // sessionModelConfigFrom snapshots the model-facing fields of cfg. Values are
@@ -2230,9 +2207,8 @@ func sessionModelConfigFrom(cfg ConfigState) sessionModelConfig {
 		maxTokens:       cfg.MaxTokens,
 		contextWindow:   cfg.ContextWindow,
 		customHeaders:   normalizeCustomHeaders(cfg.CustomHeaders),
-		tokenParam:      cfg.TokenParam,
-		reasoningTag:    cfg.ReasoningTag,
-		visionCapable:   cfg.VisionCapable,
+		tokenField:      normalizeTokenField(cfg.TokenField),
+		customBody:      cloneCustomBody(cfg.CustomBody),
 	}
 }
 
@@ -2256,10 +2232,9 @@ func (m sessionModelConfig) apply(base ConfigState) ConfigState {
 	out.MaxTokens = m.maxTokens
 	out.ContextWindow = m.contextWindow
 	out.CustomHeaders = m.customHeaders
-	out.TokenParam = m.tokenParam
-	out.ReasoningTag = m.reasoningTag
+	out.TokenField = m.tokenField
+	out.CustomBody = cloneCustomBody(m.customBody)
 	out.ReasoningEffort = m.reasoningEffort
-	out.VisionCapable = m.visionCapable
 	return out
 }
 

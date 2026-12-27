@@ -82,7 +82,7 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 	// uses the provider default (no explicit ttl).
 	markAnthropicPromptCacheBreakpoints(&params, cfg)
 	// Thinking configuration comes from the endpoint-family table
-	// (anthropicThinkingFamilies): Claude's adaptive models take
+	// (vendorProtocolRules): Claude's adaptive models take
 	// output_config.effort, Claude 3.7 / 4.5 the documented budget_tokens shape
 	// (output_config.effort on 3.7 causes a 400), and the Anthropic-compatible
 	// endpoints (DeepSeek, Kimi, 千问, MiniMax) whichever of the two they document.
@@ -342,10 +342,6 @@ const (
 // The zero value means "no row matched", which configureAnthropicThinking reads as
 // "use the Claude budget fallback".
 type anthropicThinkingFamily struct {
-	// name labels the row; the tests name an offending row with it.
-	name string
-	// matches reports whether a model id belongs to this family.
-	matches func(model string) bool
 	// shape is the thinking block this endpoint documents.
 	shape anthropicThinkingShape
 	// switchOnly is true when the family documents the thinking switch but not the
@@ -354,131 +350,19 @@ type anthropicThinkingFamily struct {
 	// alone — written by anthropicEnabledThinking itself, because the SDK tags
 	// budget_tokens as required and the typed param can never produce that shape.
 	switchOnly bool
-	// effort maps a canonical level onto this family's output_config.effort value,
-	// or returns "" when the level must not be sent at all. An undocumented row carries
-	// none: there is no field for it to fill.
-	effort func(model, level string) string
+	// vendorEffort uses the same effort enum as the OpenAI-compatible API.
+	vendorEffort bool
 }
 
-// anthropicEffortVerbatim passes a canonical level through unchanged: the family
-// accepts every level we can produce, so there is nothing to translate.
-func anthropicEffortVerbatim(_, level string) string { return level }
-
-// anthropicEffortFromVendorTable resolves the level through the shared vendor
-// table (reasoningEffortFamilies) — the same one the Chat and Responses wires use.
-// These vendors document the same enum on their Anthropic-compatible endpoint as on
-// their OpenAI-compatible one, so the accepted levels, the documented translations
-// (medium→high, …) and the out-of-range clamp are already written down there;
-// repeating them here would be a second source of truth that can drift.
-func anthropicEffortFromVendorTable(model, level string) string {
-	return reasoningEffortForModel(model, level)
-}
-
-// anthropicThinkingFamilies is the per-endpoint-family table for extended thinking,
-// most specific row first. A model that matches no row keeps the Claude budget
-// shape (the fallback at the end of configureAnthropicThinking), because an
-// unrecognized id on an Anthropic-protocol entry is most likely a relay serving a
-// Claude model.
-//
-// Reading the spelling from this table instead of from the model id alone is what
-// keeps a chosen level from being dropped: 智谱 / DeepSeek / Kimi / 千问 all serve an
-// Anthropic-compatible endpoint, but they carry the level in output_config.effort —
-// DeepSeek ignores budget_tokens outright, 千问 marks it deprecated, Kimi K3 refuses
-// the thinking parameter entirely. Sending them budget_tokens only left the level
-// out of the request: the provider ran its own default (usually the slowest and most
-// expensive one) while the UI kept showing the selection.
-var anthropicThinkingFamilies = []anthropicThinkingFamily{
-	{
-		// Claude 4.6+/5: adaptive thinking, the level in output_config.effort.
-		name:    "claude-adaptive",
-		matches: isAnthropicAdaptiveThinkingModel,
-		shape:   anthropicShapeAdaptive,
-		effort:  anthropicEffortVerbatim,
-	},
-	{
-		// MiniMax documents thinking.type as `disabled` / `adaptive` only, so the
-		// `enabled` + budget_tokens form is rejected there, and it carries the full
-		// low/medium/high/xhigh/max effort enum. display is undocumented for it and
-		// therefore left unset.
-		name:    "minimax",
-		matches: vendorModelPrefix("minimax"),
-		shape:   anthropicShapeAdaptive,
-		effort:  anthropicEffortVerbatim,
-	},
-	{
-		// DeepSeek documents thinking (the endpoint accepts the block but ignores
-		// budget_tokens) and carries the strength in output_config.effort
-		// (low/high/max). display is not documented.
-		name:    "deepseek",
-		matches: vendorModelPrefix("deepseek"),
-		shape:   anthropicShapeEnabled,
-		effort:  anthropicEffortFromVendorTable,
-	},
-	{
-		// Kimi / Moonshot：这个 Messages 端点只服务它当前的推理模型（doc Kimi §4 的 model
-		// enum 只有一个型号），那代模型始终推理、不接受 thinking 参数，所以只写
-		// output_config.effort（low/high/max，见 reasoningEffortFamilies 的 moonshot 行）。
-		// 按厂商（而不是型号）判：端点自己已经把可服务的模型限定在当前一代。
-		name:    "moonshot",
-		matches: vendorModelPrefix("kimi", "moonshot"),
-		shape:   anthropicShapeNone,
-		effort:  anthropicEffortFromVendorTable,
-	},
-	{
-		// 千问 documents thinking {type: "enabled"/"disabled"} and the full
-		// output_config.effort enum, so the level goes out verbatim; display is not
-		// documented. budget_tokens 有写但已标"即将废弃，新接入建议改用 output_config.effort"，
-		// 所以开关照发、预算不发（switchOnly）：文档没要求两者同时出现，而继续发一个它宣告要
-		// 移除的字段，只会在它真移除的那天换回 400。
-		name:       "qwen",
-		matches:    vendorModelPrefix("qwen"),
-		shape:      anthropicShapeEnabled,
-		switchOnly: true,
-		effort:     anthropicEffortVerbatim,
-	},
-	{
-		// 智谱 serves three protocols from one host（Chat / Responses / Anthropic，
-		// docs/provider-api-fields.md 智谱 §12.4）and carries the thinking strength in
-		// reasoning_effort / output_config.effort; budget_tokens is not a 智谱 field
-		// anywhere. Its own Anthropic page publishes no field-level list, so the request
-		// keeps the documented thinking block and adds the level in the one field the
-		// vendor does document — the Claude fallback left the level out of the body
-		// entirely and let 智谱 run its own default (max). The row is keyed on the vendor,
-		// so every generation carries the level; an older one whose docs predate the field
-		// receives a key it does not declare — the trade the effort table spells out.
-		// display is not a 智谱 field either. budget_tokens 留在块里：文档对它这个端点没给
-		// 字段清单，而这条线是 Claude 形状的端点 —— Anthropic 自家 schema 把 budget_tokens 标成
-		// 必填（SDK 的 api:"required"），这个端点的用途正是让 Claude 形状的客户端接进来，所以
-		// 「按 Anthropic schema 校验」比「严格拒绝未知字段」更可能；删掉它只在后者那种端点上更
-		// 安全，留着则在前者那种端点上更安全（一个对方不认识的键换来的是整个请求 400）。
-		name:    "zhipu",
-		matches: vendorModelPrefix("glm"),
-		shape:   anthropicShapeEnabled,
-		effort:  anthropicEffortFromVendorTable,
-	},
-	{
-		// MiMo documents no thinking configuration on either wire: its Messages parameter
-		// table is model / messages / max_tokens / system / temperature / top_p / stream /
-		// stop_sequences and its §6 states that no reasoning_effort / thinking /
-		// enable_thinking field exists on the site (it does document reasoning_content on
-		// the response side, which needs no request field). Writing a block or an
-		// output_config there would only add keys the endpoint never declared.
-		name:    "mimo",
-		matches: vendorModelPrefix("mimo"),
-		shape:   anthropicShapeUndocumented,
-	},
-}
-
-// anthropicThinkingFamilyFor returns the family row classifying this model. The zero
-// value means no row matched, which configureAnthropicThinking reads as "use the
-// Claude budget fallback".
-func anthropicThinkingFamilyFor(model string) anthropicThinkingFamily {
-	for _, family := range anthropicThinkingFamilies {
-		if family.matches != nil && family.matches(model) {
-			return family
-		}
+func (f anthropicThinkingFamily) effortValue(model, level string) string {
+	if f.vendorEffort {
+		return reasoningEffortForModel(model, level)
 	}
-	return anthropicThinkingFamily{}
+	return level
+}
+
+func anthropicThinkingFamilyFor(model string) anthropicThinkingFamily {
+	return vendorProtocolForModel(model).anthropic
 }
 
 // anthropicAdaptiveMajor / anthropicAdaptiveMinor 是第一个支持 adaptive thinking 的 Claude
@@ -491,7 +375,7 @@ const (
 
 // isAnthropicAdaptiveThinkingModel reports whether this id names a Claude generation whose
 // extended thinking is the adaptive shape. It is the "claude-adaptive" row of
-// anthropicThinkingFamilies, i.e. which Claude ids skip the budget fallback.
+// vendorProtocolRules, i.e. which Claude ids skip the budget fallback.
 //
 // 判据读的是版本号（anthropicAdaptiveMajor/Minor），而不是一张型号清单：清单只回答「写它那天
 // 已经存在的模型」，Anthropic 的下一代就会落进 budget 兜底、直接 400 —— 而那恰好是丢掉手写形
@@ -629,7 +513,7 @@ func configureAnthropicThinking(params *anthropic.MessageNewParams, model, rawEf
 	case anthropicShapeAdaptive:
 		adaptiveParam := &anthropic.ThinkingConfigAdaptiveParam{Type: "adaptive"}
 		params.Thinking = anthropic.ThinkingConfigParamUnion{OfAdaptive: adaptiveParam}
-		params.OutputConfig = anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffort(family.effort(model, effort))}
+		params.OutputConfig = anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffort(family.effortValue(model, effort))}
 		return true
 	case anthropicShapeEnabled, anthropicShapeNone:
 		// Both carry the level in output_config.effort. An empty value means the vendor
@@ -640,10 +524,7 @@ func configureAnthropicThinking(params *anthropic.MessageNewParams, model, rawEf
 		// declares are two separate questions (智谱 takes its vendor row on every
 		// generation, so its block always comes with the level; Kimi has no block to fall
 		// back on, so an empty value means nothing is sent at all).
-		value := ""
-		if family.effort != nil {
-			value = family.effort(model, effort)
-		}
+		value := family.effortValue(model, effort)
 		if value != "" {
 			params.OutputConfig = anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffort(value)}
 		} else if family.shape == anthropicShapeNone {
@@ -654,7 +535,7 @@ func configureAnthropicThinking(params *anthropic.MessageNewParams, model, rawEf
 		}
 		thinking, ok := anthropicEnabledThinking(effort, maxTokens, family.switchOnly)
 		if !ok {
-			log.Printf("[llm] max_tokens=%d is too small for %s extended thinking; leaving thinking unset", maxTokens, family.name)
+			log.Printf("[llm] max_tokens=%d is too small for %s extended thinking; leaving thinking unset", maxTokens, model)
 			return false
 		}
 		params.Thinking = thinking
@@ -1021,6 +902,7 @@ func anthropicInputSchema(schema map[string]any) anthropic.ToolInputSchemaParam 
 // because a Go zero value cannot distinguish "0 tokens" from "field absent".
 type anthropicUsageState struct {
 	seen          bool
+	cacheReported bool
 	input         int64
 	output        int64
 	cacheRead     int64
@@ -1036,6 +918,7 @@ func (s *anthropicUsageState) mergeStart(usage anthropic.Usage) {
 	s.output = usage.OutputTokens
 	s.cacheRead = usage.CacheReadInputTokens
 	s.cacheCreation = usage.CacheCreationInputTokens
+	s.cacheReported = usage.JSON.CacheReadInputTokens.Valid() || usage.JSON.CacheCreationInputTokens.Valid() || s.cacheRead > 0 || s.cacheCreation > 0
 }
 
 func (s *anthropicUsageState) mergeDelta(usage anthropic.MessageDeltaUsage) {
@@ -1050,9 +933,11 @@ func (s *anthropicUsageState) mergeDelta(usage anthropic.MessageDeltaUsage) {
 		s.input = usage.InputTokens
 	}
 	if usage.JSON.CacheReadInputTokens.Valid() {
+		s.cacheReported = true
 		s.cacheRead = usage.CacheReadInputTokens
 	}
 	if usage.JSON.CacheCreationInputTokens.Valid() {
+		s.cacheReported = true
 		s.cacheCreation = usage.CacheCreationInputTokens
 	}
 }
@@ -1065,11 +950,11 @@ func (s *anthropicUsageState) modelUsage() *modelUsage {
 	if input <= 0 && s.output <= 0 {
 		return nil
 	}
-	return &modelUsage{
-		PromptTokens:     int(input),
-		CompletionTokens: int(s.output),
-		CacheHitTokens:   int(s.cacheRead),
-		CacheMissTokens:  int(s.input + s.cacheCreation),
-		CacheWriteTokens: int(s.cacheCreation),
+	result := &modelUsage{PromptTokens: int(input), CompletionTokens: int(s.output)}
+	if s.cacheReported {
+		result.CacheHitTokens = int(s.cacheRead)
+		result.CacheMissTokens = int(s.input + s.cacheCreation)
+		result.CacheWriteTokens = int(s.cacheCreation)
 	}
+	return result
 }

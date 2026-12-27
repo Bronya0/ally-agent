@@ -2196,18 +2196,6 @@ func (msgs Messages) Ui9b48013dbc72() string {
 	return Catalog.Format(msgs.locale, "ui_9b48013dbc72", nil)
 }
 
-// UiD5f64e9e5d4c says "Token Parameters"
-// in the language the app shows.
-func UiD5f64e9e5d4c() string {
-	return Catalog.Say("ui_d5f64e9e5d4c", nil)
-}
-
-// UiD5f64e9e5d4c says "Token Parameters"
-// in the language of msgs.
-func (msgs Messages) UiD5f64e9e5d4c() string {
-	return Catalog.Format(msgs.locale, "ui_d5f64e9e5d4c", nil)
-}
-
 // Ui7de8c200996c says "Token Copied"
 // in the language the app shows.
 func Ui7de8c200996c() string {
@@ -10090,18 +10078,6 @@ func UiEb2f6c73ca6b() string {
 // in the language of msgs.
 func (msgs Messages) UiEb2f6c73ca6b() string {
 	return Catalog.Format(msgs.locale, "ui_eb2f6c73ca6b", nil)
-}
-
-// Ui04fa392807f4 says "Inference Tags"
-// in the language the app shows.
-func Ui04fa392807f4() string {
-	return Catalog.Say("ui_04fa392807f4", nil)
-}
-
-// Ui04fa392807f4 says "Inference Tags"
-// in the language of msgs.
-func (msgs Messages) Ui04fa392807f4() string {
-	return Catalog.Format(msgs.locale, "ui_04fa392807f4", nil)
 }
 
 // Ui1452deafc6d9 says "Recommended"
@@ -20472,18 +20448,6 @@ func (msgs Messages) UiContextToolUsageNote() string {
 	return Catalog.Format(msgs.locale, "ui_context_tool_usage_note", nil)
 }
 
-// Ui3af3c2e081f9 says "Use upstream default (omit output limit)"
-// in the language the app shows.
-func Ui3af3c2e081f9() string {
-	return Catalog.Say("ui_3af3c2e081f9", nil)
-}
-
-// Ui3af3c2e081f9 says "Use upstream default (omit output limit)"
-// in the language of msgs.
-func (msgs Messages) Ui3af3c2e081f9() string {
-	return Catalog.Format(msgs.locale, "ui_3af3c2e081f9", nil)
-}
-
 // UiAgentModelMain says "Main agent"
 // in the language the app shows.
 func UiAgentModelMain() string {
@@ -21922,4 +21886,76 @@ func UiEditDiffUnavailable() string {
 // in the language of msgs.
 func (msgs Messages) UiEditDiffUnavailable() string {
 	return Catalog.Format(msgs.locale, "ui_edit_diff_unavailable", nil)
+}
+
+// UiC4a0d9856b1a says "Output limit field"
+// in the language the app shows.
+func UiC4a0d9856b1a() string {
+	return Catalog.Say("ui_c4a0d9856b1a", nil)
+}
+
+// UiC4a0d9856b1a says "Output limit field"
+// in the language of msgs.
+func (msgs Messages) UiC4a0d9856b1a() string {
+	return Catalog.Format(msgs.locale, "ui_c4a0d9856b1a", nil)
+}
+
+// UiB7321d609dcf says "Omit"
+// in the language the app shows.
+func UiB7321d609dcf() string {
+	return Catalog.Say("ui_b7321d609dcf", nil)
+}
+
+// UiB7321d609dcf says "Omit"
+// in the language of msgs.
+func (msgs Messages) UiB7321d609dcf() string {
+	return Catalog.Format(msgs.locale, "ui_b7321d609dcf", nil)
+}
+
+// UiE910775e3236 says "Custom request body (JSON)"
+// in the language the app shows.
+func UiE910775e3236() string {
+	return Catalog.Say("ui_e910775e3236", nil)
+}
+
+// UiE910775e3236 says "Custom request body (JSON)"
+// in the language of msgs.
+func (msgs Messages) UiE910775e3236() string {
+	return Catalog.Format(msgs.locale, "ui_e910775e3236", nil)
+}
+
+// UiDaf4c5d2e949 says "Custom request body"
+// in the language the app shows.
+func UiDaf4c5d2e949() string {
+	return Catalog.Say("ui_daf4c5d2e949", nil)
+}
+
+// UiDaf4c5d2e949 says "Custom request body"
+// in the language of msgs.
+func (msgs Messages) UiDaf4c5d2e949() string {
+	return Catalog.Format(msgs.locale, "ui_daf4c5d2e949", nil)
+}
+
+// Ui0ce2f04ac59d says "Custom request body must be a JSON object"
+// in the language the app shows.
+func Ui0ce2f04ac59d() string {
+	return Catalog.Say("ui_0ce2f04ac59d", nil)
+}
+
+// Ui0ce2f04ac59d says "Custom request body must be a JSON object"
+// in the language of msgs.
+func (msgs Messages) Ui0ce2f04ac59d() string {
+	return Catalog.Format(msgs.locale, "ui_0ce2f04ac59d", nil)
+}
+
+// UiCf2794a1e573 says "Override automatic parameters; null removes a field. Leave blank to keep defaults. Core message and tool fields are p…"
+// in the language the app shows.
+func UiCf2794a1e573() string {
+	return Catalog.Say("ui_cf2794a1e573", nil)
+}
+
+// UiCf2794a1e573 says "Override automatic parameters; null removes a field. Leave blank to keep defaults. Core message and tool fields are p…"
+// in the language of msgs.
+func (msgs Messages) UiCf2794a1e573() string {
+	return Catalog.Format(msgs.locale, "ui_cf2794a1e573", nil)
 }

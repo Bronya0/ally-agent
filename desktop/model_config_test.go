@@ -49,18 +49,42 @@ func TestModelEditorDeepSeekDefaultOnlyForNewModels(t *testing.T) {
 	}
 }
 
-func TestModelEditorPreservesExplicitTokenParameter(t *testing.T) {
-	for _, param := range []string{"auto", "max_tokens", "max_completion_tokens", "omit"} {
-		model := backend.ModelConfig{ProviderName: "custom", Model: "gpt-5", BaseURL: "https://example.invalid/v1", TokenParam: param, MaxTokens: 8192, ContextWindow: 128000}
-		a := &desktop{config: backend.ConfigState{Models: []backend.ModelConfig{model}}}
-		a.editModel(0)
-		got, err := a.preparedModelDraft()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.TokenParam != param || got.MaxTokens != model.MaxTokens || got.ContextWindow != model.ContextWindow {
-			t.Fatalf("editing changed request parameters: %+v", got)
-		}
+func TestModelEditorPreservesOutputAndContextLimits(t *testing.T) {
+	model := backend.ModelConfig{ProviderName: "custom", Model: "gpt-5", BaseURL: "https://example.invalid/v1", MaxTokens: 4194304, ContextWindow: 4194304}
+	a := &desktop{config: backend.ConfigState{Models: []backend.ModelConfig{model}}}
+	a.editModel(0)
+	got, err := a.preparedModelDraft()
+	if err != nil || got.MaxTokens != model.MaxTokens || got.ContextWindow != model.ContextWindow {
+		t.Fatalf("editing changed request parameters: %+v %v", got, err)
+	}
+}
+
+func TestNewModelDefaultsToAutoEffort(t *testing.T) {
+	a := &desktop{}
+	a.addModel()
+	got, err := a.preparedModelDraft()
+	if err != nil || got.ReasoningEffort != "auto" {
+		t.Fatalf("new model effort = %q, err = %v", got.ReasoningEffort, err)
+	}
+	a.modelDraft.ReasoningEffort = "max"
+	got, err = a.preparedModelDraft()
+	if err != nil || got.ReasoningEffort != "max" {
+		t.Fatalf("explicit model effort = %q, err = %v", got.ReasoningEffort, err)
+	}
+}
+
+func TestModelEditorAdvancedOverrides(t *testing.T) {
+	a := &desktop{}
+	a.addModel()
+	a.modelDraft.TokenField = "max_completion_tokens"
+	a.modelBody = `{"reasoning_effort":"ultra","stream_options":null}`
+	got, err := a.preparedModelDraft()
+	if err != nil || got.TokenField != "max_completion_tokens" || string(got.CustomBody["stream_options"]) != "null" {
+		t.Fatalf("advanced draft lost: %v %v", got.CustomBody, err)
+	}
+	a.modelBody = `{"messages":[]}`
+	if _, err := a.preparedModelDraft(); err == nil {
+		t.Fatal("protected field accepted")
 	}
 }
 

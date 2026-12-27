@@ -311,9 +311,8 @@ func TestStreamModelResponseSingleKeyNoFailover(t *testing.T) {
 
 // TestStreamOpenAIChatPreservesMaxReasoningEffort verifies that the selected
 // max level reaches the OpenAI-compatible request body unchanged for a model that
-// accepts the parameter. The effort is written only for a target whose vendor
-// declares the field — see reasoningEffortFamilies — because an endpoint rejects
-// an effort its model does not accept.
+// accepts the parameter. Explicit levels also pass through for unknown aliases;
+// known unsupported models still omit the field.
 func TestStreamOpenAIChatPreservesMaxReasoningEffort(t *testing.T) {
 	t.Parallel()
 	var request map[string]any

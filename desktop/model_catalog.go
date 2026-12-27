@@ -33,8 +33,6 @@ type modelCatalogModel struct {
 	Name          string `json:"name"`
 	ContextWindow int    `json:"contextWindow"`
 	MaxTokens     int    `json:"maxTokens"`
-	ReasoningTag  string `json:"reasoningTag"`
-	VisionCapable *bool  `json:"visionCapable"`
 }
 
 var (

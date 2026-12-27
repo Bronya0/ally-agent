@@ -235,7 +235,7 @@ func (a *App) ExportSessionContext(sessionID string, cfg ConfigState, modes ...s
 		}
 	}
 	prefix = withSessionContextBlock(prefix, content)
-	messages := wireRequestMessages(a.buildMessagesWithPrefix(ChatRequest{SessionID: sessionID}, cfg, prefix))
+	messages := wireRequestMessages(a.assembleMessages(ChatRequest{SessionID: sessionID}, cfg, prefix))
 	out := make([]contextMessage, 0, len(messages))
 	for _, m := range messages {
 		var content any = m.Content

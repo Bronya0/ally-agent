@@ -323,6 +323,16 @@ func TestModelUsageFromResponsesEventSupportsCompatibleCacheFields(t *testing.T)
 			want: modelUsage{PromptTokens: 1000, CompletionTokens: 8},
 		},
 		{
+			name: "write-only detail",
+			raw:  `{"usage":{"prompt_tokens":309,"completion_tokens":82,"total_tokens":391,"prompt_tokens_details":{"cache_write_tokens":256}}}`,
+			want: modelUsage{PromptTokens: 309, CompletionTokens: 82, TotalTokens: 391, CacheMissTokens: 309, CacheWriteTokens: 256},
+		},
+		{
+			name: "top-level read and creation aliases",
+			raw:  `{"usage":{"prompt_tokens":1000,"completion_tokens":8,"cache_read_input_tokens":800,"cache_created_input_tokens":100}}`,
+			want: modelUsage{PromptTokens: 1000, CompletionTokens: 8, CacheHitTokens: 800, CacheMissTokens: 200, CacheWriteTokens: 100},
+		},
+		{
 			name: "top level cache counters",
 			raw:  `{"response":{"usage":{"input_tokens":700,"prompt_cache_hit_tokens":500,"prompt_cache_miss_tokens":200,"output_tokens":6}}}`,
 			want: modelUsage{PromptTokens: 700, CompletionTokens: 6, CacheHitTokens: 500, CacheMissTokens: 200},
@@ -1006,7 +1016,7 @@ func marshalResponsesRequest(t *testing.T, body any) map[string]any {
 // the provider hashes must not drift between requests.
 func TestPatchChatRequestFieldsAddsPromptCacheKey(t *testing.T) {
 	body := []byte(`{"model":"gpt-5.5","messages":[{"role":"user","content":"hi"}]}`)
-	patched, changed := patchChatRequestFields(body, "", nil, "ally:key", true, reasoningStopThinkingNone)
+	patched, changed := patchChatRequestFields(body, "", nil, "ally:key", true, reasoningStopThinkingNone, chatRequestExtras{})
 	if !changed {
 		t.Fatal("expected the cache key to be patched in")
 	}
@@ -1017,13 +1027,13 @@ func TestPatchChatRequestFieldsAddsPromptCacheKey(t *testing.T) {
 	if string(payload["prompt_cache_key"]) != `"ally:key"` || string(payload["store"]) != "false" {
 		t.Fatalf("patched body = %s, want prompt_cache_key + store:false", patched)
 	}
-	if again, changed := patchChatRequestFields(patched, "", nil, "ally:key", true, reasoningStopThinkingNone); changed {
+	if again, changed := patchChatRequestFields(patched, "", nil, "ally:key", true, reasoningStopThinkingNone, chatRequestExtras{}); changed {
 		t.Fatalf("second pass must be a no-op, got %s", again)
 	}
 
 	// A vendor that documents prompt_cache_key on its Chat wire gets the routing key
 	// without the official store pin (see promptCachePinStore).
-	vendorOnly, changed := patchChatRequestFields(body, "", nil, "ally:key", false, reasoningStopThinkingNone)
+	vendorOnly, changed := patchChatRequestFields(body, "", nil, "ally:key", false, reasoningStopThinkingNone, chatRequestExtras{})
 	if !changed {
 		t.Fatal("expected the vendor request to gain prompt_cache_key")
 	}
@@ -1038,59 +1048,49 @@ func TestPatchChatRequestFieldsAddsPromptCacheKey(t *testing.T) {
 		t.Fatalf("a compatible endpoint must not receive store: %s", vendorOnly)
 	}
 }
-func TestOpenAIChatTokenParamAndToolChoice(t *testing.T) {
-	// 1. Auto-detection of o-series models
-	if !shouldUseMaxCompletionTokens("auto", "o1") {
-		t.Fatalf("expected o1 to use max_completion_tokens under auto")
+func TestCatalogChatTokenFieldUsesExactEndpoint(t *testing.T) {
+	if field, known := catalogChatTokenField("https://API.DEEPSEEK.COM/"); !known || field != tokenParamMaxTokens {
+		t.Fatalf("DeepSeek catalog: field=%q known=%v", field, known)
 	}
-	if !shouldUseMaxCompletionTokens("auto", "o3-mini") {
-		t.Fatalf("expected o3-mini to use max_completion_tokens under auto")
+	if field, known := catalogChatTokenField("https://dashscope-intl.aliyuncs.com/compatible-mode/v1"); !known || field != "" {
+		t.Fatalf("Alibaba V2 default: field=%q known=%v", field, known)
 	}
-	if !shouldUseMaxCompletionTokens("auto", "gpt-5-codex") {
-		t.Fatalf("expected gpt-5 to use max_completion_tokens under auto")
+	for _, endpoint := range []string{"https://api.deepseek.com.example", "https://api.deepseek.com/other"} {
+		if _, known := catalogChatTokenField(endpoint); known {
+			t.Fatalf("unmatched route %s inherited vendor catalog", endpoint)
+		}
 	}
-	if shouldUseMaxCompletionTokens("auto", "gpt-4o") {
-		t.Fatalf("expected gpt-4o to use max_tokens under auto")
-	}
-	if shouldUseMaxCompletionTokens("auto", "deepseek-chat") {
-		t.Fatalf("expected deepseek-chat to use max_tokens under auto")
-	}
-	// MiMo's parameter table lists max_completion_tokens alone (default 1024), so a
-	// request carrying the legacy field would leave the cap at the provider's own
-	// default instead of the configured value.
-	if !shouldUseMaxCompletionTokens("auto", "mimo-v2.5-pro") {
-		t.Fatalf("expected MiMo to use max_completion_tokens under auto")
-	}
-	if shouldUseMaxCompletionTokens("max_tokens", "mimo-v2.5-pro") {
-		t.Fatalf("expected an explicit max_tokens choice to override the MiMo default")
-	}
+}
 
-	// 1b. The version decides, not a pinned generation: every o-digit run and every GPT
-	// generation from 5 on (gpt-6-astra is already in the catalog) takes the new field,
-	// while a version boundary is still required and provider prefixes / region tags are
-	// stripped first.
-	for _, model := range []string{
-		"o2", "o5-mini", "o10", "gpt-5.1", "gpt-5-nano", "gpt-6", "gpt-6-astra", "gpt-50",
-		"openai/o3-mini", "azure/gpt-5.1", "gpt-5.1@eu", "O4-MINI",
+func TestOpenAIChatTokenField(t *testing.T) {
+	for _, tc := range []struct {
+		model, base string
+		want        bool
+	}{
+		{"o3-mini", "https://relay.example/v1", true},
+		{"openai/gpt-6-astra@eu", "https://relay.example/v1", true},
+		{"gpt-4o", "https://relay.example/v1", true},
+		{"gpt-4o", "https://api.openai.com/v1", true},
+		{"deepseek-v4-pro", "https://api.deepseek.com", false},
+		{"glm-5.3", "https://api.z.ai/api/paas/v4", false},
+		{"kimi-k3", "https://api.moonshot.ai/v1", true},
+		{"qwen3.8-max", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", true},
+		// The same DeepSeek family takes the modern field on Alibaba's endpoint.
+		{"deepseek-v4-pro-0813", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", true},
+		{"step-5", "https://api.stepfun.com/v1", false},
+		{"kimi-k3", "https://relay.example/v1", true},
+		{"MiniMax-M4", "https://relay.example/v1", true},
+		{"mimo-v2.6", "https://relay.example/v1", true},
+		{"qwen3-max", "https://relay.example/v1", true},
+		{"unknown", "https://relay.example/v1", false},
+		{"moonshotai/Kimi-K2.7-Code", "https://api.siliconflow.cn/v1", false},
+		{"glm-5.3", "https://tokenhub.tencentmaas.com/v1", true},
+		{"unknown", "https://api.openai.com.example/v1", false},
 	} {
-		if !shouldUseMaxCompletionTokens("auto", model) {
-			t.Fatalf("expected %q to use max_completion_tokens under auto", model)
+		cfg := ConfigState{APIFormat: apiFormatOpenAIChat, BaseURL: tc.base}
+		if got := shouldUseMaxCompletionTokens(cfg, tc.model); got != tc.want {
+			t.Errorf("%s %s: max_completion_tokens=%v want %v", tc.model, tc.base, got, tc.want)
 		}
-	}
-	// A family prefix without a version boundary, and a GPT generation before 5 (which
-	// rejects both the effort field and max_completion_tokens).
-	for _, model := range []string{"gpt-5x", "o1preview", "o3as", "gpt-4o", "gpt-4.1", "gpt-oss-120b"} {
-		if shouldUseMaxCompletionTokens("auto", model) {
-			t.Fatalf("expected %q to use max_tokens under auto", model)
-		}
-	}
-
-	// 2. User overrides take precedence
-	if shouldUseMaxCompletionTokens("max_tokens", "o1") {
-		t.Fatalf("expected explicit max_tokens to override o1 auto-detection")
-	}
-	if !shouldUseMaxCompletionTokens("max_completion_tokens", "gpt-4o") {
-		t.Fatalf("expected explicit max_completion_tokens to override gpt-4o auto-detection")
 	}
 }
 
@@ -1288,7 +1288,6 @@ func TestChatAdapterTurnsThinkingOffOnCompatibleEndpoint(t *testing.T) {
 				BaseURL:         server.URL,
 				APIKeys:         []string{"test-key"},
 				ReasoningEffort: reasoningEffortOff,
-				ReasoningTag:    defaultReasoningTag,
 			}
 			messages := []legacyopenai.ChatCompletionMessage{
 				{Role: legacyopenai.ChatMessageRoleUser, Content: "hi"},
@@ -1333,7 +1332,6 @@ func TestOpenAIResponsesRequestTurnsThinkingOff(t *testing.T) {
 		BaseURL:         defaultOpenAIResponsesURL,
 		MaxTokens:       64,
 		ReasoningEffort: reasoningEffortOff,
-		ReasoningTag:    defaultReasoningTag,
 	}
 	messages := []legacyopenai.ChatCompletionMessage{{Role: legacyopenai.ChatMessageRoleUser, Content: "hi"}}
 	body := buildOpenAIResponsesRequest(cfg, "gpt-5.5", messages, nil, nil)
@@ -2063,25 +2061,18 @@ func TestAnthropicThinkingFamiliesCarryTheLevelWhereTheEndpointDocumentsIt(t *te
 // budget shape, and a row without an effort resolver drops the level — both look like
 // a working request on the wire.
 func TestAnthropicThinkingFamiliesStayUsable(t *testing.T) {
-	for _, family := range anthropicThinkingFamilies {
-		if strings.TrimSpace(family.name) == "" || family.matches == nil {
-			t.Fatalf("row %+v must carry a name and a matcher", family)
+	for _, vendor := range vendorProtocolRules {
+		family := vendor.anthropic
+		if family.shape == "" {
+			continue
 		}
 		switch family.shape {
 		case anthropicShapeAdaptive, anthropicShapeEnabled, anthropicShapeNone, anthropicShapeUndocumented:
 		default:
-			t.Fatalf("row %q declares shape %q, which is none of the documented shapes", family.name, family.shape)
+			t.Fatalf("row %q declares shape %q, which is none of the documented shapes", vendor.name, family.shape)
 		}
-		// A row whose endpoint documents no thinking configuration has no field for the
-		// level to travel in, so it must not carry a resolver nobody would ever call.
-		if family.shape == anthropicShapeUndocumented {
-			if family.effort != nil {
-				t.Fatalf("row %q writes nothing, so an effort resolver would never run", family.name)
-			}
-			continue
-		}
-		if family.effort == nil {
-			t.Fatalf("row %q must carry an effort resolver", family.name)
+		if family.shape == anthropicShapeUndocumented && family.vendorEffort {
+			t.Fatalf("row %q declares effort on a protocol without thinking configuration", vendor.name)
 		}
 	}
 }
@@ -2167,7 +2158,14 @@ func TestAnthropicRequestCarriesTheVendorEffortField(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var mu sync.Mutex
 			var bodies []string
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cfg := ConfigState{
+				APIFormat:       apiFormatAnthropicMessages,
+				APIKey:          "test-key",
+				APIKeys:         []string{"test-key"},
+				MaxTokens:       8192,
+				ReasoningEffort: tc.level,
+			}
+			cfg.BaseURL = offlineEndpoint(t, &cfg, func(w http.ResponseWriter, r *http.Request) {
 				raw, _ := io.ReadAll(r.Body)
 				mu.Lock()
 				bodies = append(bodies, string(raw))
@@ -2181,17 +2179,8 @@ func TestAnthropicRequestCarriesTheVendorEffortField(t *testing.T) {
 				event("content_block_stop", `{"type":"content_block_stop","index":0}`)
 				event("message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`)
 				event("message_stop", `{"type":"message_stop"}`)
-			}))
-			defer server.Close()
+			})
 
-			cfg := ConfigState{
-				APIFormat:       apiFormatAnthropicMessages,
-				BaseURL:         server.URL,
-				APIKey:          "test-key",
-				APIKeys:         []string{"test-key"},
-				MaxTokens:       8192,
-				ReasoningEffort: tc.level,
-			}
 			messages := []legacyopenai.ChatCompletionMessage{{Role: legacyopenai.ChatMessageRoleUser, Content: "hi"}}
 			if _, err := newModelTestApp(t).streamModelResponse(context.Background(), cfg, tc.model, messages, nil, nil); err != nil {
 				t.Fatalf("streamModelResponse() error = %v", err)
@@ -2457,6 +2446,15 @@ func TestBuildOpenAIResponsesRequestOmitsSummaryPreservesEffort(t *testing.T) {
 // value, and nothing is ever added (kimi anthropic.ts:872-888; pi
 // anthropic-messages.ts:716-743).
 func TestAnthropicUsageStateMergesByPresence(t *testing.T) {
+	var unknown anthropic.Usage
+	if err := json.Unmarshal([]byte(`{"input_tokens":10,"output_tokens":2}`), &unknown); err != nil {
+		t.Fatal(err)
+	}
+	var unreported anthropicUsageState
+	unreported.mergeStart(unknown)
+	if got := unreported.modelUsage(); got == nil || got.PromptTokens != 10 || got.CacheMissTokens != 0 {
+		t.Fatalf("missing cache telemetry: %+v", got)
+	}
 	s := &anthropicUsageState{}
 	var start anthropic.Usage
 	if err := json.Unmarshal([]byte(`{"input_tokens":10,"output_tokens":2,"cache_creation_input_tokens":4}`), &start); err != nil {
@@ -2527,7 +2525,7 @@ func TestConfigureAnthropicThinkingOmitsDisplayAndKeepsAnswerRoom(t *testing.T) 
 
 // TestReasoningEffortForModel pins the per-vendor translation: a level the vendor
 // declares goes out verbatim, a level it does not declare goes through the translation
-// its docs state, and a model of no known vendor keeps the request free of the field.
+// its docs state, and unknown aliases preserve an explicit selection.
 //
 // Rows are keyed on the vendor, so the cases below span generations on purpose: every id
 // of a known vendor takes that vendor's row, whether or not the generation's own docs
@@ -2538,10 +2536,7 @@ func TestConfigureAnthropicThinkingOmitsDisplayAndKeepsAnswerRoom(t *testing.T) 
 // picked was never in the request body and the provider ran its own default
 // (DeepSeek high, GLM max, Kimi max) while the UI kept showing the selection.
 //
-// The classification reads the model name and nothing else. Every other candidate
-// is a config field that is populated for every request — the reasoning tag
-// defaults to defaultReasoningTag for every model entry — so reading one as a
-// capability declaration would make the gate unconditionally true.
+// Classification does not use response parsing as a model capability hint.
 func TestReasoningEffortForModel(t *testing.T) {
 	cases := []struct{ name, model, level, want string }{
 		{"deepseek passes a declared level through", "deepseek-flash", reasoningEffortLow, reasoningEffortLow},
@@ -2582,8 +2577,14 @@ func TestReasoningEffortForModel(t *testing.T) {
 		{"a GPT generation after the pinned ones takes the same row", "gpt-6-astra", reasoningEffortHigh, reasoningEffortHigh},
 		{"a region tag does not change the model", "gpt-5.1@eu", reasoningEffortMedium, reasoningEffortMedium},
 		{"a region tag does not change the vendor", "glm-5.2@eu", reasoningEffortMedium, reasoningEffortHigh},
-		{"a plain chat model of an unknown vendor declares nothing", "gpt-4o", reasoningEffortMax, ""},
-		{"a gateway model of no known vendor declares nothing", "some-unknown-model", reasoningEffortMax, ""},
+		{"a known non-reasoning model omits the field", "gpt-4o", reasoningEffortMax, ""},
+		{"an unknown alias passes the explicit level", "some-unknown-model", reasoningEffortMax, reasoningEffortMax},
+		{"Gemini accepts low", "gemini-4-hydrogen-high", reasoningEffortLow, reasoningEffortLow},
+		{"Gemini Hydrogen accepts xhigh", "gemini-4-hydrogen-high", reasoningEffortXHigh, reasoningEffortXHigh},
+		{"Gemini Helium provider alias accepts xhigh", "google/gemini-4-helium", reasoningEffortXHigh, reasoningEffortXHigh},
+		{"Gemini Carbon clamps xhigh", "gemini-4-carbon", reasoningEffortXHigh, reasoningEffortHigh},
+		{"Gemini off uses low", "gemini-4-hydrogen", reasoningEffortOff, reasoningEffortLow},
+		{"MiMo has no documented effort field", "mimo-v2", reasoningEffortHigh, ""},
 		{"auto leaves the decision to the provider", "deepseek-flash", reasoningEffortAuto, ""},
 		{"a misspelled level normalizes to auto and sends nothing", "deepseek-flash", "highh", ""},
 	}
@@ -2613,34 +2614,30 @@ func TestReasoningEffortFamiliesStayUsable(t *testing.T) {
 		reasoningEffortLow, reasoningEffortMedium, reasoningEffortHigh,
 		reasoningEffortXHigh, reasoningEffortMax,
 	}
-	for _, family := range reasoningEffortFamilies {
-		if family.matches == nil {
-			t.Errorf("family %q has no match rule", family.name)
-			continue
-		}
+	for _, vendor := range vendorProtocolRules {
+		family := vendor.effort
 		if len(family.accepts) == 0 {
-			t.Errorf("family %q declares no accepted level", family.name)
 			continue
 		}
 		for i, level := range family.accepts {
 			if reasoningEffortRank(level) == 0 {
-				t.Errorf("family %q declares unknown level %q", family.name, level)
+				t.Errorf("family %q declares unknown level %q", vendor.name, level)
 			}
 			if i > 0 && reasoningEffortRank(family.accepts[i-1]) >= reasoningEffortRank(level) {
-				t.Errorf("family %q declares levels out of order: %v", family.name, family.accepts)
+				t.Errorf("family %q declares levels out of order: %v", vendor.name, family.accepts)
 			}
 		}
 		for level, target := range family.alias {
 			if reasoningEffortRank(level) == 0 {
-				t.Errorf("family %q translates an unknown level %q", family.name, level)
+				t.Errorf("family %q translates an unknown level %q", vendor.name, level)
 			}
 			if !declared(family, target) {
-				t.Errorf("family %q translates %q to %q, which it does not accept", family.name, level, target)
+				t.Errorf("family %q translates %q to %q, which it does not accept", vendor.name, level, target)
 			}
 		}
 		for _, level := range uiLevels {
 			if got := family.wireValue(level); !declared(family, got) {
-				t.Errorf("family %q maps %q to %q, which it does not accept", family.name, level, got)
+				t.Errorf("family %q maps %q to %q, which it does not accept", vendor.name, level, got)
 			}
 		}
 	}
@@ -2653,8 +2650,6 @@ func TestReasoningEffortFamiliesStayUsable(t *testing.T) {
 func TestReasoningEffortFamilyWireValueHandlesUnlistedLevels(t *testing.T) {
 	t.Run("a level above the range clamps onto its highest value", func(t *testing.T) {
 		row := reasoningEffortFamily{
-			name:    "synthetic",
-			matches: func(string) bool { return true },
 			accepts: []string{reasoningEffortLow, reasoningEffortHigh},
 			alias:   map[string]string{reasoningEffortMedium: reasoningEffortHigh},
 		}
@@ -2674,8 +2669,6 @@ func TestReasoningEffortFamilyWireValueHandlesUnlistedLevels(t *testing.T) {
 
 	t.Run("an undocumented level inside the range sends nothing", func(t *testing.T) {
 		row := reasoningEffortFamily{
-			name:    "synthetic-gap",
-			matches: func(string) bool { return true },
 			accepts: []string{reasoningEffortLow, reasoningEffortHigh, reasoningEffortMax},
 		}
 		if got := row.wireValue(reasoningEffortMedium); got != "" {
@@ -2685,15 +2678,14 @@ func TestReasoningEffortFamilyWireValueHandlesUnlistedLevels(t *testing.T) {
 }
 
 // TestChatAdapterSendsEffortPerVendor drives the table end to end: the shipped
-// default effort is "max", and each vendor now receives exactly what it declares —
-// the parameter for DeepSeek / 智谱 GLM-5.3 / Kimi K3 / OpenAI reasoning models,
-// and nothing at all for a vendor that does not declare the field (the official
-// endpoints reject an effort value the target model does not accept).
+// default effort is "max"; known vendors get their documented mapping, and
+// unknown aliases pass the selected value through.
 func TestChatAdapterSendsEffortPerVendor(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
 	var bodies []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cfg := ConfigState{APIFormat: apiFormatOpenAIChat, APIKeys: []string{"test-key"}, ReasoningEffort: "max"}
+	cfg.BaseURL = offlineEndpoint(t, &cfg, func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		mu.Lock()
 		bodies = append(bodies, string(raw))
@@ -2703,25 +2695,10 @@ func TestChatAdapterSendsEffortPerVendor(t *testing.T) {
 		fmt.Fprint(w, "data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\n")
 		fmt.Fprint(w, "data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
 		fmt.Fprint(w, "data: [DONE]\n\n")
-	}))
-	defer server.Close()
-
-	cfg := ConfigState{
-		APIFormat:       apiFormatOpenAIChat,
-		BaseURL:         server.URL,
-		APIKeys:         []string{"test-key"},
-		ReasoningEffort: "max",
-		// The shipped shape: normalizeReasoningTag gives every model entry a tag, so a
-		// gate that read the tag as a capability declaration would let the parameter
-		// through for every model.
-		ReasoningTag: defaultReasoningTag,
-	}
+	})
 	cases := []struct{ model, want string }{
 		{"gpt-4o", ""},
-		// A model of no known vendor keeps the field out: a value the vendor never
-		// declared can only come back as a 400, while leaving it out keeps the
-		// provider's own default.
-		{"some-unknown-model", ""},
+		{"some-unknown-model", `"reasoning_effort":"max"`},
 		// The table is keyed on the vendor, not on a version, so every generation of a
 		// known vendor takes its row — including the ones whose docs predate the field
 		// (they ignore or reject it, which is the price of a table that survives the
@@ -2758,7 +2735,7 @@ func TestChatAdapterSendsEffortPerVendor(t *testing.T) {
 
 // TestOpenAIResponsesEffortFollowsVendorTable: the Responses wire carries the
 // vendor-resolved level (DeepSeek's documented medium→high here), omits the
-// summary request, and keeps reasoning unset for a model of no known vendor.
+// summary request, and passes explicit levels through for unknown aliases.
 func TestOpenAIResponsesEffortFollowsVendorTable(t *testing.T) {
 	messages := []legacyopenai.ChatCompletionMessage{{Role: legacyopenai.ChatMessageRoleUser, Content: "hi"}}
 	cfg := ConfigState{
@@ -2778,8 +2755,8 @@ func TestOpenAIResponsesEffortFollowsVendorTable(t *testing.T) {
 
 	cfg.ReasoningEffort = reasoningEffortMax
 	body = buildOpenAIResponsesRequest(cfg, "some-unknown-model", messages, nil, nil)
-	if body.Reasoning != nil && (body.Reasoning.Effort != "" || body.Reasoning.Summary != "") {
-		t.Fatalf("reasoning = %+v, want unset for a model of no known vendor", body.Reasoning)
+	if body.Reasoning == nil || body.Reasoning.Effort != reasoningEffortMax || body.Reasoning.Summary != "" {
+		t.Fatalf("reasoning = %+v, want max without summary for an unknown alias", body.Reasoning)
 	}
 }
 
@@ -2919,7 +2896,7 @@ func TestPromptCacheKeyFollowsTheVendorTable(t *testing.T) {
 	// with no counterpart on a compatible platform's Chat wire (patchChatRequestFields
 	// takes the flag from promptCachePinStore).
 	body := []byte(`{"model":"m","messages":[{"role":"user","content":"q"}]}`)
-	patched, changed := patchChatRequestFields(body, "", nil, key, true, reasoningStopThinkingNone)
+	patched, changed := patchChatRequestFields(body, "", nil, key, true, reasoningStopThinkingNone, chatRequestExtras{})
 	if !changed {
 		t.Fatal("expected the official request to gain prompt_cache_key and store")
 	}
@@ -2930,7 +2907,7 @@ func TestPromptCacheKeyFollowsTheVendorTable(t *testing.T) {
 	if string(payload["prompt_cache_key"]) != `"ally:abc"` || string(payload["store"]) != "false" {
 		t.Fatalf("patched body = %s, want prompt_cache_key + store:false", patched)
 	}
-	if untouched, _ := patchChatRequestFields(body, "", nil, "", false, reasoningStopThinkingNone); string(untouched) != string(body) {
+	if untouched, _ := patchChatRequestFields(body, "", nil, "", false, reasoningStopThinkingNone, chatRequestExtras{}); string(untouched) != string(body) {
 		t.Fatalf("a relay body must stay byte-identical: %s", untouched)
 	}
 }
@@ -3234,8 +3211,8 @@ func TestReasoningWireForAdapter(t *testing.T) {
 			compatible, apiFormatOpenAIChat, "kimi-k3", reasoningEffortXHigh, reasoningWirePlan{Effort: reasoningEffortMax},
 		},
 		{
-			"a model of no known vendor sends nothing",
-			compatible, apiFormatOpenAIChat, "some-unknown-model", reasoningEffortHigh, reasoningWirePlan{},
+			"an unknown alias sends the selected effort",
+			compatible, apiFormatOpenAIChat, "some-unknown-model", reasoningEffortHigh, reasoningWirePlan{Effort: reasoningEffortHigh},
 		},
 		{
 			// 千问's Chat field takes low/medium/xhigh only: high is translated and a
@@ -3264,6 +3241,8 @@ func TestReasoningWireForAdapter(t *testing.T) {
 			"a level above the row's narrow set clamps onto its top level",
 			compatible, apiFormatOpenAIResponses, "glm-5.2", reasoningEffortXHigh, reasoningWirePlan{Effort: reasoningEffortMax},
 		},
+		{"unknown Responses alias", compatible, apiFormatOpenAIResponses, "relay-alias", reasoningEffortMedium, reasoningWirePlan{Effort: reasoningEffortMedium}},
+		{"unknown Chat off uses standard effort", compatible, apiFormatOpenAIChat, "relay-alias", reasoningEffortOff, reasoningWirePlan{Effort: reasoningEffortOffWireValue}},
 		{"max passes through", official, apiFormatOpenAIChat, "gpt-5.5", reasoningEffortMax, reasoningWirePlan{Effort: reasoningEffortMax}},
 	}
 	for _, c := range cases {
@@ -3290,7 +3269,7 @@ func TestPromptCacheKeyRestoredOnOfficialModels(t *testing.T) {
 					}
 				} else {
 					body := []byte(`{"messages":[{"role":"user","content":"hi"}]}`)
-					patched, _ := patchChatRequestFields(body, "", nil, got, promptCachePinStore(cfg), reasoningStopThinkingNone)
+					patched, _ := patchChatRequestFields(body, "", nil, got, promptCachePinStore(cfg), reasoningStopThinkingNone, chatRequestExtras{})
 					var wire map[string]any
 					if err := json.Unmarshal(patched, &wire); err != nil {
 						t.Fatal(err)
@@ -3298,7 +3277,7 @@ func TestPromptCacheKeyRestoredOnOfficialModels(t *testing.T) {
 					if wire["prompt_cache_key"] != key || wire["store"] != false {
 						t.Fatalf("wrong cache key or storage behavior: %s", patched)
 					}
-					if again, changed := patchChatRequestFields(patched, "", nil, got, true, reasoningStopThinkingNone); changed || string(again) != string(patched) {
+					if again, changed := patchChatRequestFields(patched, "", nil, got, true, reasoningStopThinkingNone, chatRequestExtras{}); changed || string(again) != string(patched) {
 						t.Fatal("request rewrite must remain idempotent")
 					}
 				}
@@ -3438,5 +3417,29 @@ func TestRejectedTextCompactionRecordsUsage(t *testing.T) {
 	usage := a.GetTokenStats().SummaryToday
 	if usage.InputTokens != 32 || usage.OutputTokens != 9 || usage.Requests != 1 {
 		t.Fatalf("rejected summary usage was not counted once: %+v", usage)
+	}
+}
+
+func TestChatCacheTelemetryPresence(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw        string
+		hit, miss, write int
+	}{
+		{"absent", `{"usage":{"prompt_tokens":1000,"completion_tokens":10}}`, 0, 0, 0},
+		{"empty detail", `{"usage":{"prompt_tokens":1000,"completion_tokens":10,"prompt_tokens_details":{}}}`, 0, 0, 0},
+		{"actual zero", `{"usage":{"prompt_tokens":1000,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":0}}}`, 0, 1000, 0},
+		{"write only", `{"usage":{"prompt_tokens":1000,"completion_tokens":10,"prompt_tokens_details":{"cache_write_tokens":256}}}`, 0, 1000, 256},
+		{"aliases", `{"usage":{"prompt_tokens":1000,"completion_tokens":10,"cache_read_input_tokens":800,"cache_created_input_tokens":100}}`, 800, 200, 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var chunk chatStreamChunk
+			if err := json.Unmarshal([]byte(tc.raw), &chunk); err != nil {
+				t.Fatal(err)
+			}
+			got := modelUsageFromLegacy(chunk.Usage, []byte(tc.raw))
+			if got == nil || got.PromptTokens != 1000 || got.CompletionTokens != 10 || got.CacheHitTokens != tc.hit || got.CacheMissTokens != tc.miss || got.CacheWriteTokens != tc.write {
+				t.Fatalf("usage = %+v, want hit/miss/write %d/%d/%d", got, tc.hit, tc.miss, tc.write)
+			}
+		})
 	}
 }

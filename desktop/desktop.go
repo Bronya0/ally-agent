@@ -266,7 +266,7 @@ type desktop struct {
 	modelSaving                                         viewValue[bool]
 	modelSelectionRevision                              uint64
 	modelKeys                                           []string
-	modelHeaders                                        string
+	modelHeaders, modelBody                             string
 	modelAuthChoice                                     string
 	modelMaxTokens, modelContextWindow                  float64
 	modelPrevious                                       *backend.ModelIdentity

@@ -104,7 +104,7 @@ func TestSSHGroupEditorTypingAndSelection(t *testing.T) {
 }
 
 func TestLanguageChangePreservesModelDraft(t *testing.T) {
-	a := &desktop{config: backend.ConfigState{Models: []backend.ModelConfig{{ProviderName: "自定义名字", Model: "my-model", BaseURL: "https://example.invalid/v1", TokenParam: "max_completion_tokens", MaxTokens: 8192, ContextWindow: 128000}}}}
+	a := &desktop{config: backend.ConfigState{Models: []backend.ModelConfig{{ProviderName: "自定义名字", Model: "my-model", BaseURL: "https://example.invalid/v1", MaxTokens: 8192, ContextWindow: 128000}}}}
 	a.editModel(0)
 	a.modelKeys = []string{"unsaved-key"}
 	for _, tag := range []string{"en", "zh-Hans", "ja", "ko"} {
@@ -117,7 +117,7 @@ func TestLanguageChangePreservesModelDraft(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.ProviderName != "自定义名字" || got.APIKey != "unsaved-key" || got.TokenParam != "max_completion_tokens" || got.MaxTokens != 8192 || got.ContextWindow != 128000 {
+			if got.ProviderName != "自定义名字" || got.APIKey != "unsaved-key" || got.MaxTokens != 8192 || got.ContextWindow != 128000 {
 				t.Fatalf("language change changed model draft: %+v", got)
 			}
 		})
