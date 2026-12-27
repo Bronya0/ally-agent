@@ -116,7 +116,11 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 						toolIcon(readGrepGroupName(m), a.toolCallIconInk(readGrepGroupName(m), state))
 					}
 					ui.Text(fmt.Sprintf("%d.", pos+1)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
-					uikit.ActivityLiveText(purpose, ink, toolActivityActive(state) && !open, style.Of(style.FontSize(fsTool), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0)), t.uiState().toolActivityStarted[members[pos]])
+					var shine uikit.ActivityShine
+					if !open {
+						shine = t.uiState().toolShine(members[pos], state)
+					}
+					uikit.ActivityLiveText(purpose, ink, shine, style.Of(style.FontSize(fsTool), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0)))
 				})
 				layout.n++
 			}

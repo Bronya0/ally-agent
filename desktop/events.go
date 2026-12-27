@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	"encoding/json"
@@ -136,9 +137,16 @@ func (t *conversation) pendingDelegateNoticeRange() (start, end int) {
 
 func (a *desktop) removePendingDelegateNotice(t *conversation) {
 	if start, end := t.pendingDelegateNoticeRange(); start < end {
+		st := t.uiState()
+		shines := maps.Clone(st.toolShines)
 		t.Messages = slices.Delete(t.Messages, start, end)
 		invalidateChatSearch(t)
 		resetTranscriptTail(t, start)
+		for index, shine := range shines {
+			if index >= end {
+				st.toolShines[index-(end-start)] = shine
+			}
+		}
 		a.refreshRewrittenSearch(t)
 	}
 }
@@ -173,7 +181,7 @@ func (a *desktop) discardResponse(t *conversation, runID string) {
 		return // No proven boundary: never guess which earlier answer to delete.
 	}
 	st.attempt = nil
-	clear(st.toolActivityStarted)
+	clear(st.toolShines)
 	if attempt.first >= len(t.Messages) {
 		return
 	}
@@ -636,8 +644,20 @@ func (t *conversation) setRoundStats(idx int, p map[string]any, atReply, save bo
 	}
 }
 
+func (st *chatUI) finishToolShine(index int, now time.Time) {
+	shine := st.toolShines[index].Finish(now)
+	if shine.Start.IsZero() {
+		delete(st.toolShines, index)
+	} else {
+		st.toolShines[index] = shine
+	}
+}
+
 func settleRunningToolMessages(t *conversation, status, reason string) {
-	defer clear(t.uiState().toolActivityStarted)
+	st, now := t.uiState(), time.Now()
+	for index := range st.toolShines {
+		st.finishToolShine(index, now)
+	}
 	for index, call := range t.Messages {
 		if str(call, "role") != "tool_call" {
 			continue
@@ -760,16 +780,23 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		t.resetTranscriptLookup()
 		t.markHistoryAt(index)
 	}
-	activity := t.uiState()
+	activity, now := t.uiState(), time.Now()
+	// Reclaim completed sweeps on activity, without a timer per finished tool.
+	if !now.Before(activity.shineCleanup) {
+		maps.DeleteFunc(activity.toolShines, func(_ int, shine uikit.ActivityShine) bool {
+			return !shine.Active(now)
+		})
+		activity.shineCleanup = now.Add(uikit.ActivityShineSweep)
+	}
 	if name == "tool:start" || name == "tool:update" || name == "tool:execute" {
-		if activity.toolActivityStarted == nil {
-			activity.toolActivityStarted = make(map[int]time.Time)
+		if activity.toolShines == nil {
+			activity.toolShines = make(map[int]uikit.ActivityShine)
 		}
-		if activity.toolActivityStarted[index].IsZero() {
-			activity.toolActivityStarted[index] = time.Now()
+		if activity.toolShines[index].Start.IsZero() {
+			activity.toolShines[index] = uikit.ActivityShine{Start: now}
 		}
 	} else if name == "tool:result" || name == "tool:error" {
-		delete(activity.toolActivityStarted, index)
+		activity.finishToolShine(index, now)
 	}
 	// Tool kind, SSH target and sub-agent identity can arrive after the
 	// transcript has already decided which rows open a block.

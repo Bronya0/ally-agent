@@ -154,7 +154,29 @@ func TestDiffRowAdaptiveColors(t *testing.T) {
 	}
 }
 
-// The sweep must be visible but stop immediately with motion reduction or completion.
+func TestActivityShineCompletionFinishesCurrentSweep(t *testing.T) {
+	start := time.Now()
+	end := start.Add(ActivityShineDelay + ActivityShineSweep/2)
+	shine := (ActivityShine{Start: start}).Finish(end)
+	if !shine.Active(end) || !shine.Active(end.Add(ActivityShineSweep/2-time.Millisecond)) {
+		t.Fatal("completion stopped the current sweep early")
+	}
+	if shine.Active(end.Add(ActivityShineSweep/2 + time.Millisecond)) {
+		t.Fatal("completion started or crossed into another sweep")
+	}
+	if shine.Start != start || shine.Until != start.Add(ActivityShineDelay+ActivityShineSweep) {
+		t.Fatalf("sweep position reset after completion: %v", shine)
+	}
+	for _, elapsed := range []time.Duration{-time.Millisecond, ActivityShineSweep + time.Millisecond} {
+		end := start.Add(ActivityShineDelay + elapsed)
+		completed := (ActivityShine{Start: start}).Finish(end)
+		if completed.Active(end) {
+			t.Fatal("completion during delay or pause remained animated")
+		}
+	}
+}
+
+// Reduced motion stops immediately; completion lets the current sweep finish.
 func TestActivityShineStopsWithMotionOrCompletion(t *testing.T) {
 	var active *ui.Signal[bool]
 	tt := ui.NewTester(func() {
@@ -162,7 +184,11 @@ func TestActivityShineStopsWithMotionOrCompletion(t *testing.T) {
 		start := ui.Current().Now()
 		ui.Row().Children(func() {
 			ui.DynamicOn(active.Get, func(on bool) {
-				ActivityLiveTitle("Executing tool", s.Palette.Accent, on, start)
+				shine := ActivityShine{Start: start}
+				if !on {
+					shine = shine.Finish(ui.Current().Now())
+				}
+				ActivityLiveTitle("Executing tool", s.Palette.Accent, shine)
 			})
 		})
 	}, 300, 60)
@@ -190,8 +216,13 @@ func TestActivityShineStopsWithMotionOrCompletion(t *testing.T) {
 	}
 	active.Set(false)
 	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	if bytes.Equal(still, pixels()) {
+		t.Fatal("completion cut the sweep off early")
+	}
+	tt.Advance(ActivityShineSweep)
 	finished := pixels()
-	tt.Advance(time.Second)
+	tt.Advance(ActivityShineCycle - ActivityShineSweep)
 	if !bytes.Equal(finished, pixels()) {
 		t.Fatal("completed title continues animating")
 	}

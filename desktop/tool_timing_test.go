@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"ally-dev/desktop/uikit"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"testing"
@@ -250,6 +251,25 @@ func TestInterruptedExpandedCommandStopsTimerWithoutFakeLoad(t *testing.T) {
 	}
 }
 
+func TestToolShineSurvivesRunCompletion(t *testing.T) {
+	conv := &conversation{}
+	st := conv.uiState()
+	now := time.Now()
+	start := now.Add(-2 * time.Second)
+	st.toolShines = map[int]uikit.ActivityShine{0: {Start: start}, 1: {Start: start}, 2: {Start: now}}
+	st.finishToolShine(0, now)
+	settleRunningToolMessages(conv, "cancelled", "")
+	if got := st.toolShine(0, "success"); got.Start != start || got.Until != start.Add(uikit.ActivityShineDelay+uikit.ActivityShineSweep) {
+		t.Fatalf("run completion reset an existing sweep: %v", got)
+	}
+	if got := st.toolShine(1, "cancelled"); got.Start != start || got.Until.IsZero() {
+		t.Fatalf("cancelled tool lost its sweep: %v", got)
+	}
+	if _, ok := st.toolShines[2]; ok {
+		t.Fatal("short tool retained an animation")
+	}
+}
+
 // Complete a later call while its earlier peer is still running. The mounted
 // grouped rows must show each result and freeze only the completed timer.
 func TestParallelToolResultsRefreshIndividually(t *testing.T) {
@@ -302,8 +322,8 @@ func TestParallelToolResultsRefreshIndividually(t *testing.T) {
 	if toolState(conv.Messages[0]) != "running" || toolState(conv.Messages[1]) != "success" || toolState(conv.Messages[2]) != "success" {
 		t.Fatalf("wrong individual states: %v", conv.Messages)
 	}
-	if timers := conv.uiState().toolActivityStarted; len(timers) != 1 || timers[0].IsZero() {
-		t.Fatalf("expected only the running peer to retain its timer: %v", timers)
+	if timer := conv.uiState().toolShines[0]; timer.Start.IsZero() || !timer.Until.IsZero() {
+		t.Fatalf("running peer lost its timer: %v", timer)
 	}
 	for id, state := range map[string]string{"slow": "running", "fast": "success"} {
 		if row, ok := tt.AccessNamed("工具目的 " + id + "-purpose"); !ok || row.Description != toolStatusLabel(state) {

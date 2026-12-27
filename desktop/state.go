@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
 	"ally-dev/internal/tools/read"
 	"ally-dev/locales"
@@ -293,7 +294,8 @@ type chatUI struct {
 	PendingPrompt       bool
 	PendingPromptIdx    int
 	ToolOpen            map[string]bool
-	toolActivityStarted map[int]time.Time
+	toolShines          map[int]uikit.ActivityShine
+	shineCleanup        time.Time
 	toolExtra           map[string]int
 	groupScroll         map[string]*ui.ScrollState
 	toolGroupWidth      int // Last positive width; a hint for a newly mounted header only.

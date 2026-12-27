@@ -164,7 +164,7 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, last bool) {
 				if purpose == "" {
 					attrs = s.Of(attrs, s.Font(monoFamily), s.FontSize(fsSmall), s.SingleLine(true))
 				}
-				uikit.ActivityLiveText(summary, ink, toolActivityActive(state), attrs, t.uiState().toolActivityStarted[index]).Key(key + "-summary")
+				uikit.ActivityLiveText(summary, ink, t.uiState().toolShine(index, state), attrs).Key(key + "-summary")
 				a.sshCommandOutcome(m, result, state)
 			})
 

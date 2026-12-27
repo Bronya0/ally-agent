@@ -212,8 +212,12 @@ func toolActionLabel(base, state string) string {
 	}
 }
 
-func toolActivityActive(state string) bool {
-	return state == "pending" || state == "running"
+func (st *chatUI) toolShine(index int, state string) uikit.ActivityShine {
+	shine := st.toolShines[index]
+	if shine.Until.IsZero() && state != "pending" && state != "running" {
+		return uikit.ActivityShine{}
+	}
+	return shine
 }
 
 func toolState(m map[string]any) string {
@@ -605,7 +609,7 @@ func (a *desktop) toolGroupCommandEntry(t *conversation, entry toolGroupEntry, p
 	}
 	key := toolCardKey(t, entry.index, entry.message)
 	open := t.uiState().ToolOpen[key+"-purpose"]
-	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, t.uiState().toolActivityStarted[entry.index], func() {
+	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, t.uiState().toolShine(entry.index, entry.state), func() {
 		if !open {
 			renderToolElapsed(entry.name, entry.message, toolResult(entry.message), entry.state, false, a.secondaryInk())
 		}
@@ -657,7 +661,11 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 			}
 
 			text := short(command, 120)
-			label := uikit.ActivityLiveText(text, ink, toolActivityActive(state) && prefix != " ", style.Of(style.Font(monoFamily), style.FontSize(fsTool), style.SingleLine(true), style.MinWidth(0), style.Grow(1), style.Shrink(1)), t.uiState().toolActivityStarted[entry.index])
+			var shine uikit.ActivityShine
+			if prefix != " " {
+				shine = t.uiState().toolShine(entry.index, state)
+			}
+			label := uikit.ActivityLiveText(text, ink, shine, style.Of(style.Font(monoFamily), style.FontSize(fsTool), style.SingleLine(true), style.MinWidth(0), style.Grow(1), style.Shrink(1)))
 			uikit.OverflowTooltip(label, text, command)
 			if boolOf(m, "fastCompacted") {
 				toolGroupCompactedChip(m)
@@ -929,9 +937,9 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 
 			if isMCP && operation != "MCP" {
 				uikit.ActivityTitle("MCP", titleInk)
-				uikit.ActivityLiveSummary(operation, operation, titleInk, toolActivityActive(state), t.uiState().toolActivityStarted[index]).Key(key + "-mcp-tool")
+				uikit.ActivityLiveSummary(operation, operation, titleInk, t.uiState().toolShine(index, state)).Key(key + "-mcp-tool")
 			} else {
-				uikit.ActivityLiveTitle(operation, titleInk, toolActivityActive(state), t.uiState().toolActivityStarted[index])
+				uikit.ActivityLiveTitle(operation, titleInk, t.uiState().toolShine(index, state))
 			}
 			if summary != "" {
 

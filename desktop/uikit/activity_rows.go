@@ -26,22 +26,49 @@ func ActivityBranchHeader(key any, label string, inset, trailing, gap float32) u
 	return ActivityHeader(key, label, true).Style(s.Padding(1, trailing, 1, inset), s.Gap(gap))
 }
 
+// ActivityShine preserves a sweep across replacement of a running row by its result.
+// A zero Start is static; a zero Until means the tool is still running.
+type ActivityShine struct {
+	Start, Until time.Time
+}
+
+// Finish retains only a sweep already underway, through its final frame.
+func (a ActivityShine) Finish(now time.Time) ActivityShine {
+	if a.Start.IsZero() || !a.Until.IsZero() {
+		return a
+	}
+	elapsed := now.Sub(a.Start) - ActivityShineDelay
+	if elapsed < 0 {
+		return ActivityShine{}
+	}
+	phase := elapsed % ActivityShineCycle
+	if phase >= ActivityShineSweep {
+		return ActivityShine{}
+	}
+	a.Until = now.Add(ActivityShineSweep - phase)
+	return a
+}
+
+func (a ActivityShine) Active(now time.Time) bool {
+	return !a.Start.IsZero() && (a.Until.IsZero() || now.Before(a.Until))
+}
+
 // ActivityTitle displays a non-wrapping event name; ActivitySummary clips the
 // detail to its available space and exposes the full content on hover.
 func ActivityTitle(text string, ink s.Color) ui.Element {
-	return ActivityLiveTitle(text, ink, false, time.Time{})
+	return ActivityLiveTitle(text, ink, ActivityShine{})
 }
 
 // ActivityLiveTitle keeps the operation label's layout and accessibility intact.
-func ActivityLiveTitle(text string, ink s.Color, active bool, start time.Time) ui.Element {
-	return ActivityLiveText(text, ink, active, s.Of(s.FontSize(FontSubtitle), s.NoShrink(true), s.LineHeight(1.4), s.NoWrap(true)), start)
+func ActivityLiveTitle(text string, ink s.Color, shine ActivityShine) ui.Element {
+	return ActivityLiveText(text, ink, shine, s.Of(s.FontSize(FontSubtitle), s.NoShrink(true), s.LineHeight(1.4), s.NoWrap(true)))
 }
 
 // ActivityLiveText sweeps a gentle highlight across the actual glyphs. It uses
 // the native text layout for size/accessibility and paints only while visible.
-func ActivityLiveText(text string, ink s.Color, active bool, attrs s.Attr, start time.Time) ui.Element {
+func ActivityLiveText(text string, ink s.Color, shine ActivityShine, attrs s.Attr) ui.Element {
 	label := ui.Text(text).Style(attrs, s.TextColor(ink))
-	if !active || text == "" || start.IsZero() {
+	if text == "" || !shine.Active(ui.Current().Now()) {
 		return label
 	}
 	return label.Style(s.TextColor(s.Transparent)).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -54,13 +81,17 @@ func ActivityLiveText(text string, ink s.Color, active bool, attrs s.Attr, start
 			p.Text(layout, r.X, r.Y, base)
 			return
 		}
-		elapsed := p.Now().Sub(start) - ActivityShineDelay
+		now := p.Now()
+		if !shine.Active(now) {
+			p.Text(layout, r.X, r.Y, base)
+			return
+		}
+		elapsed := now.Sub(shine.Start) - ActivityShineDelay
 		if elapsed < 0 {
 			p.Text(layout, r.X, r.Y, base)
 			p.RepaintAfter(-elapsed)
 			return
 		}
-		strength := min(1, float32(elapsed)/float32(ActivityShineFade))
 		position := elapsed % ActivityShineCycle
 		if position >= ActivityShineSweep {
 			p.Text(layout, r.X, r.Y, base)
@@ -68,10 +99,11 @@ func ActivityLiveText(text string, ink s.Color, active bool, attrs s.Attr, start
 			return
 		}
 		p.AnimationFrameRate(24)
+		strength := min(1, float32(elapsed)/float32(ActivityShineFade))
 		phase := float32(position) / float32(ActivityShineSweep)
-		shine := s.RGB(25, 25, 25)
+		highlight := s.RGB(25, 25, 25)
 		if p.Theme().Dark {
-			shine = s.RGB(255, 255, 255)
+			highlight = s.RGB(255, 255, 255)
 		}
 		width := max(layout.Width, 1)
 		margin := float32(0.48) + r.H*0.25/width
@@ -87,17 +119,17 @@ func ActivityLiveText(text string, ink s.Color, active bool, attrs s.Attr, start
 					distance := float32(math.Abs(float64((x+next)/2/width - center)))
 					distance /= 0.48
 					level := max(0, 1-distance*distance)
-					return base.Mix(shine, level*0.85*strength), true
+					return base.Mix(highlight, level*0.85*strength), true
 				})
 			})
 		}
 	})
 }
 func ActivitySummary(text, full string, ink s.Color) ui.Element {
-	return ActivityLiveSummary(text, full, ink, false, time.Time{})
+	return ActivityLiveSummary(text, full, ink, ActivityShine{})
 }
-func ActivityLiveSummary(text, full string, ink s.Color, active bool, start time.Time) ui.Element {
-	label := ActivityLiveText(text, ink, active, s.Of(s.FontSize(FontSubtitle), s.LineHeight(1.4), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)), start)
+func ActivityLiveSummary(text, full string, ink s.Color, shine ActivityShine) ui.Element {
+	label := ActivityLiveText(text, ink, shine, s.Of(s.FontSize(FontSubtitle), s.LineHeight(1.4), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)))
 	return OverflowTooltip(label, text, full)
 }
 func ActivityMetadata[V ui.StringValue](text V, size float32, ink s.Color) ui.Element {
