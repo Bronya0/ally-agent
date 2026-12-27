@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -30,18 +29,11 @@ func decodeCustomAvatar(data []byte) (*ui.Bitmap, error) {
 	if info.Width <= 0 || info.Height <= 0 || int64(info.Width)*int64(info.Height) > 16000000 {
 		return nil, fmt.Errorf("%s", locales.Text("图片尺寸过大"))
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
+	bitmap, err := ui.DecodeBitmapScaled(data, customAvatarDisplaySize)
 	if err != nil {
 		return nil, fmt.Errorf(locales.Text("无法读取图片：%w"), err)
 	}
-	// Resize first; orientation only rotates the bounded display image.
-	img = resizeImage(img, customAvatarDisplaySize)
-	img = orientAvatar(img, avatarEXIFOrientation(data))
-	var display bytes.Buffer
-	if err := png.Encode(&display, img); err != nil {
-		return nil, err
-	}
-	return ui.DecodeBitmap(display.Bytes())
+	return bitmap, nil
 }
 
 func (a *desktop) loadCustomAvatar() *ui.Bitmap {

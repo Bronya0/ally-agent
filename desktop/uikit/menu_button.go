@@ -92,15 +92,25 @@ func MenuPanel(panel ui.Element, o MenuOptions) {
 	}
 }
 
+func menuHighlight() s.Attr {
+	return s.Of(s.Background(s.Palette.MenuHighlight), s.TextColor(s.Palette.MenuHighlightText))
+}
+
 func MenuRow(item ui.Element, label string, selected bool) ui.Element {
-	fill, hover := s.Transparent, s.Palette.SurfaceHover
+	return menuRow(item, label, selected, false)
+}
+
+func menuRow(item ui.Element, label string, selected, danger bool) ui.Element {
+	fill, hover := s.Transparent, menuHighlight()
 	if selected {
 		fill = SelectedFill(s.Palette.Accent)
-		hover = fill
+		hover = s.Background(fill)
+	} else if danger {
+		hover = s.Background(s.Palette.MenuHighlight)
 	}
 	return item.Label(label).Style(s.Width(s.Fill), s.NoShrink(true), s.MinHeight(31), s.MinWidth(0),
 		s.Padding(5, 9), s.Gap(GapField), s.Align(s.Center), s.Radius(RadiusSmall), s.Background(fill),
-		s.Hover(s.Background(hover)), s.Focused(s.Background(hover)), ColorTransition())
+		s.Hover(hover), s.Focused(hover), ColorTransition())
 }
 
 type MenuItemOptions struct {
@@ -130,7 +140,7 @@ func MenuItemOn(item ui.Element, label string, o MenuItemOptions, ink ...s.Color
 	if o.Selected {
 		weight = s.Semibold
 	}
-	return MenuRow(item, label, o.Selected).Disabled(o.Disabled).Description(joinMenuDescription(o.Subtitle, o.Trailing)).
+	return menuRow(item, label, o.Selected, o.Danger).Disabled(o.Disabled).Description(joinMenuDescription(o.Subtitle, o.Trailing)).
 		Style(s.Cursor(s.CursorPointer), inkAttr).Children(func() {
 		if o.Icon != nil {
 			ui.Icon(o.Icon).Style(s.Width(15), s.Height(15), s.NoShrink(true))

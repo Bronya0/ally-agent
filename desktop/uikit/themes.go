@@ -115,5 +115,12 @@ func BuiltinTheme(id ThemeID, dark bool) *ui.Theme {
 	t = t.WithAccent(c.Accent)
 	t.Background, t.Surface, t.SurfaceHover, t.SurfacePressed = c.Background, c.Surface, c.Hover, c.Hover
 	t.Border, t.Text, t.TextMuted, t.AccentText = c.Border, c.Text, c.Placeholder, c.AccentText
+	ApplyMenuHighlight(t)
 	return t
+}
+
+// ApplyMenuHighlight gives drawn menus the same neutral highlight as UIKit
+// options. Call after assigning the theme's surface and text colors.
+func ApplyMenuHighlight(t *ui.Theme) {
+	t.MenuHighlight, t.MenuHighlightText = t.SurfaceHover, t.Text
 }

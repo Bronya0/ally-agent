@@ -5,16 +5,12 @@ import (
 	"testing"
 )
 
-// A drag is complete on release, even when the native tab avoids selecting
-// it. The owner must not retain an active pan after a completed gesture.
-func TestTabGestureEndsAfterRelease(t *testing.T) {
+func TestScrollableTabsDragThenClick(t *testing.T) {
 	selected := ui.NewSignal(0)
-	gesture := &TabGesture{}
-	moves := 0
-	gesture.OnMove = func() { moves++ }
+	st := ui.NewScrollState()
 	tt := ui.NewTester(func() {
-		TabsSignal(selected, TabOptions{Style: DefaultTabStyle, Gesture: gesture}, "First", "Second", "Third")
-	}, 480, 140)
+		ScrollTabsSignal("strip", st, selected, TabOptions{Style: DefaultTabStyle}, nil, "First", "Second", "Third", "Fourth", "Fifth")
+	}, 185, 100)
 	t.Cleanup(tt.Close)
 	tt.Frame()
 	tab, ok := tt.Find("Second")
@@ -23,22 +19,25 @@ func TestTabGestureEndsAfterRelease(t *testing.T) {
 	}
 	from := tab.Center()
 	to := from
-	to.X += 40
+	to.X -= 40
 	tt.Drag(from, to)
-	if moves == 0 {
-		t.Fatal("pan callback was not reached")
+	tt.Frame()
+	if st.X() <= 0 || selected.Peek() != 0 {
+		t.Fatalf("drag: scroll=%v max=%v selected=%v", st.X(), st.MaxX(), selected.Peek())
 	}
-	if gesture.Panning || !gesture.Released {
-		t.Fatalf("completed pan remains active: %+v", gesture)
+	before := st.X()
+	tt.FingerDown(to)
+	tt.FingerMove(from)
+	tt.FingerUp(from)
+	tt.Frame()
+	if st.X() >= before || selected.Peek() != 0 {
+		t.Fatalf("touch drag: scroll=%v selected=%v", st.X(), selected.Peek())
 	}
-	if selected.Peek() != 0 {
-		t.Fatalf("drag selected another tab: %v", selected.Peek())
-	}
-	if err := tt.Click("Third"); err != nil {
+	if err := tt.Click("Second"); err != nil {
 		t.Fatal(err)
 	}
-	if selected.Peek() != 2 || gesture.Released || gesture.Panning {
-		t.Fatalf("new click did not reset pan and select: %+v", gesture)
+	if selected.Peek() != 1 {
+		t.Fatal("click after drag did not select tab")
 	}
 }
 

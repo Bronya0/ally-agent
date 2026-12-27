@@ -54,6 +54,7 @@ func TrayMenuTheme(font string) *ui.Theme {
 	t.SurfacePressed = s.Hex("#e4e4e4")
 	t.Border = s.Hex("#e6e6e6")
 	t.Text = s.Hex("#181d27")
+	ApplyMenuHighlight(t)
 	t.Font = font
 	t.FontSize = FontTiny
 	return t
@@ -174,8 +175,8 @@ func trayMenuRow(row ui.Element, entry TrayMenuEntry, height float32) ui.Element
 
 	row.Style(s.Width(s.Fill)).Style(s.Height(height)).Style(s.NoShrink(true)).Style(s.Padding(0, trayMenuRowPad)).
 		Style(s.Gap(trayMenuIconGap)).Style(s.Radius(RadiusSmall)).Label(label).Disabled(entry.Disabled)
-	row.Style(s.TextColor(s.Palette.Text), s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)),
-		s.Focused(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)), ColorTransition()).Children(func() {
+	row.Style(s.TextColor(s.Palette.Text), s.Background(s.Transparent), s.Hover(menuHighlight()),
+		s.Focused(menuHighlight()), s.Pressed(s.Background(s.Palette.SurfacePressed)), ColorTransition()).Children(func() {
 		switch {
 		case entry.StatusColor.A > 0:
 			ui.Box().Style(s.Width(trayMenuIconSize), s.Height(trayMenuIconSize), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {

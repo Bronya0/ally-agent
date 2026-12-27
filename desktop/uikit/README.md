@@ -126,7 +126,7 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 | `FormDialogPanel`, `DialogBody`, `DialogTitle`, `DialogActions` | Bounded form body, fixed title / action area | Open signal, labels, controls, actions |
 | `FormField`, `RequiredFormField`, `FormGrid` | Native caption association, stretch and column layout | Draft, validation and stable keys |
 | `FilterBar`, `ListItemHeader`, `ListItemCard`, `CardGrid`, `WrapGrid`, `GridCard` | Management toolbar, title/metadata/actions, card layout | Query signal, list data, actions and column choice |
-| `MenuFixedGroup`, `MenuScrollingRows`, `HorizontalScroller`, `ScrollableTabStrip`, `ScrollTabs`, `ScrollTabsSignal`, `ScrollToolbar`, `PaneToolbar`, `PaneBar`, `PanelPage`, `PageScroll` | Bounded scroll, wheel handoff, fixed actions, clipping | Caller-owned scroll / gesture state and contents |
+| `MenuFixedGroup`, `MenuScrollingRows`, `HorizontalScroller`, `ScrollableTabStrip`, `ScrollTabs`, `ScrollTabsSignal`, `ScrollToolbar`, `PaneToolbar`, `PaneBar`, `PanelPage`, `PageScroll` | Bounded scroll, wheel handoff, fixed actions, clipping | Caller-owned scroll state and contents |
 | `CollapsibleCard` | Shared framed disclosure with mounted body and motion | Open/hidden signal and body content |
 | `TabbedCard` | Framed tab list with separate shared disclosure | Stable tab keys, selected index, open signal, header and body slots |
 | `FindBar`, `FindExcerpt` | Search control, flags, count, previous/next and close shortcuts | Search results, focus integration, navigation callbacks |
@@ -336,7 +336,7 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 
 - 普通操作、链接、工作区历史、附加目录、插件分组和 Git 仓库菜单统一走 `MenuButton`，内部使用 MyGo `MenuBase`；`MenuItem` 负责统一外观，框架负责键盘导航、选择后关闭、焦点归还和滚动。
 - 动态菜单用 `.Key(id)`；`open` 为 nil 时由控件持有，旧 `*bool` 只接收菜单事件，宿主主动开关用 `MenuButtonSignal`。不要再给菜单触发器挂 OnClick 手工切换开关，也不要给普通菜单项写关闭回调。触发器最终 Disabled 会关闭菜单，锁定外观可用 DimDisabled(false)。
-- 选中项保留淡底色与强调色字重，不画前置勾；未选中的悬停和键盘高亮用 SurfaceHover。副标题、尾部文本、图标与危险操作颜色在 `MenuItemOptions` 配置，次要文字显式接收宿主色，不借用占位色 TextMuted。
+- 选中项保留淡底色与强调色字重，不画前置勾；菜单、Select 和 Combobox 的高亮使用 MyGo 的 MenuHighlight。宿主设好 SurfaceHover 与 Text 后调用 ApplyMenuHighlight，让框架绘制的菜单与 UIKit 使用相同的中性底色和正文色，独立于 Accent。副标题、尾部文本、图标与危险操作颜色在 `MenuItemOptions` 配置，次要文字显式接收宿主色，不借用占位色 TextMuted。
 - `MenuOptions` 保留固定宽度、窗口限宽、高度上限、At/Self 对齐和间距；`MenuRow` 给自绘的 Git 状态行等内容提供同一份外观。信息面板仍用 PopoverBase，但其外观可复用 MenuPanel/MenuItemOn，不把信息列表变成可选菜单项。
 - 菜单里要固定的表头或底栏用 `NoScroll` 关掉面板整块滚动，固定分组用 `MenuFixedGroup`，中间的列表用 `MenuScrollingRows(窗口百分比, 高度上限, 固定分组高度)`。sticky 分组仍然让面板自己滚，滚动条会跨过表头与底栏，看起来像放错了位置：滚动条要始终属于它实际滚动的那个列表。
 - Windows/macOS 托盘右键菜单用 `TrayMenu` + 按需 `NewFlyout` 自绘，保持中性浅色外观；Windows 以本次右键的鼠标位置为锚点，优先对齐菜单面板左下角（不含阴影），在鼠标所在显示器边缘翻边或避让；FitContent/DPI 尺寸变化后保持同一锚点。macOS 仍按托盘图标居中弹出并由平台避让。基础尺寸为 140 DIP 宽、28 DIP 行高、12 DIP 字号和 16 DIP 图标；显示 DPI 由平台缩放，系统大字体仍参与文字测量与 FitContent。圆角、边框、阴影只画一层，复用 ContextMenuBase 的导航与关闭。Linux AppIndicator 保留可靠系统菜单入口。左键仍唤回主窗口，不全局切换 SetMenuPresentation；桌宠菜单及组件自带菜单不变。
@@ -371,7 +371,7 @@ mygo.App.WhenReady(func() {
 
 `TabsWithOptions(&state.Tab, TabOptions{Style: TabNative}, labels...)` 保留
 MyGo 原生外观。框架允许通过 `Choice(i)` 配置单个标签，但原生选中下划线仍由组件绘制。
-需要底色代替下划线、或需要 `TabOptions.Gesture` 拖动平移时，使用 A / C 的 `TabsBase`。
+需要底色代替下划线时使用 A / C 的 `TabsBase`。横向拖动使用 `ScrollTabs` 或 `ScrollTabsSignal`，宿主只保留 ScrollState，MyGo 通过父容器的 DragAxis 区分点击与拖动。
 
 ```go
 // A：笔直细线一级导航；二级只以文字色强调。

@@ -353,7 +353,7 @@ func textArea(id, name, placeholder string, value *string, height float32) ui.El
 // tabStrip keeps where a strip is scrolled and the gesture for drag-to-pan tabs.
 type tabStrip struct {
 	scroll      *ui.ScrollState
-	gesture     uikit.TabGesture
+	panning     bool
 	pressID     string
 	positions   []tabPosition
 	reorderFrom string
@@ -375,7 +375,7 @@ func horizontalScroller(st *ui.ScrollState) ui.Element { return uikit.Horizontal
 // tabStripOf is the strip known by id. It lives on the desktop so two strips,
 // or two windows in a test, never share a place.
 func (s *tabStrip) dragActive() bool {
-	return s != nil && (s.reorderFrom != "" || s.gesture.Panning)
+	return s != nil && (s.reorderFrom != "" || s.panning)
 }
 
 func (a *desktop) tabStripOf(id string) *tabStrip {
@@ -390,24 +390,18 @@ func (a *desktop) tabStripOf(id string) *tabStrip {
 	return s
 }
 
-// pan moves the strip with the press dragging it, when it has somewhere to go:
-// a strip that fits stays put whatever the pointer does.
-func (s *tabStrip) pan() {
-	uikit.PanTabStrip(s.scrollState(), &s.gesture)
-}
-
 func (a *desktop) scrollTabs(id string, selected *int, changed func(), labels ...string) {
 	a.scrollTabsStyle(id, selected, uikit.TabOptions{Style: uikit.DefaultTabStyle}, changed, labels...)
 }
 
 func (a *desktop) scrollTabsStyle(id string, selected *int, o uikit.TabOptions, changed func(), labels ...string) {
 	strip := a.tabStripOf(id)
-	uikit.ScrollTabs(id, strip.scrollState(), &strip.gesture, selected, o, changed, labels...)
+	uikit.ScrollTabs(id, strip.scrollState(), selected, o, changed, labels...)
 }
 
 func (a *desktop) scrollSignalTabs(id string, selected *ui.Signal[int], o uikit.TabOptions, changed func(), labels ...string) {
 	strip := a.tabStripOf(id)
-	uikit.ScrollTabsSignal(id, strip.scrollState(), &strip.gesture, selected, o, changed, labels...)
+	uikit.ScrollTabsSignal(id, strip.scrollState(), selected, o, changed, labels...)
 }
 
 // segmentedInk is segmented with the palette's secondary-text tone.

@@ -91,27 +91,28 @@ func TabScroller(st *ui.ScrollState) ui.Element {
 	return HorizontalScroller(st).ScrollbarInsets(s.Pad(0, 0, -20, 0))
 }
 
-// PanTabStrip follows the drag immediately and consumes the accumulated delta.
-// The owner retains the gesture and scroll state with the strip.
-func PanTabStrip(st *ui.ScrollState, gesture *TabGesture) {
-	if gesture == nil {
-		return
-	}
-	defer func() { gesture.DX, gesture.DY = 0, 0 }()
-	if st == nil || st.MaxX() <= 0 || gesture.DX == 0 {
-		return
-	}
-	x, y := horizontalTarget(st)
-	st.ScrollTo(max(float32(0), min(x-gesture.DX, st.MaxX())), y)
-}
-
-// ScrollableTabStrip composes a clipping viewport around the tab strip; the
-// supplied gesture remains owned by its host.
-func ScrollableTabStrip(key any, st *ui.ScrollState, gesture *TabGesture, build func(*TabGesture)) ui.Element {
-	if gesture != nil {
-		gesture.OnMove = func() { PanTabStrip(st, gesture) }
-	}
+// ScrollableTabStrip lets MyGo arbitrate clicks on tabs and horizontal drags
+// on their parent. Only the scroll offset belongs to the caller.
+func ScrollableTabStrip(key any, st *ui.ScrollState, build func()) ui.Element {
 	return ui.Box().Key(key).Style(s.Width(s.Fill), s.Overflow(s.Clip)).Children(func() {
-		TabScroller(st).Style(s.Width(s.Fill)).Children(func() { build(gesture) })
+		strip := TabScroller(st).Style(s.Width(s.Fill))
+		if st != nil {
+			var last float32
+			strip.DragAxis(s.Horizontal).OnPointer(func(ev ui.PointerEvent) {
+				if ev.Button != 0 {
+					return
+				}
+				switch ev.Kind {
+				case ui.PointerPress:
+					last = ev.Window.X
+				case ui.PointerMove:
+					dx := ev.Window.X - last
+					last = ev.Window.X
+					x, y := horizontalTarget(st)
+					st.ScrollTo(max(float32(0), min(x-dx, st.MaxX())), y)
+				}
+			})
+		}
+		strip.Children(build)
 	})
 }

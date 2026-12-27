@@ -34,10 +34,10 @@ var eyeOffIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg"
 
 func option(item ui.Element, text string, selected func() bool, emptyLabel string) {
 	label := optionLabel(text, emptyLabel)
+	highlight := menuHighlight()
 	item.Label(label).Style(s.Height(ControlHeight), s.Padding(5, 10), s.Radius(6), s.Gap(GapField), s.Align(s.Center),
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(s.Palette.Text),
-		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.SurfaceHover)),
-		s.Checked(s.Background(s.Palette.SurfaceHover)), ColorTransition(),
+		s.Hover(highlight), s.Focused(highlight), s.Checked(highlight), ColorTransition(),
 		s.When(selected, s.Background(SelectedFill(s.Palette.Accent)), s.TextColor(s.Palette.Accent)))
 	item.Children(func() {
 		ui.Text(label).Style(s.FontSize(FontBody), s.SingleLine(true), s.Grow(1), s.MinWidth(0),

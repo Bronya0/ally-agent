@@ -399,6 +399,7 @@ func (a *desktop) theme() *ui.Theme {
 	}
 	t.AccentText = p.accentText
 	t.Text = p.text
+	uikit.ApplyMenuHighlight(t)
 	// TextMuted carries the placeholder tone: MyGo paints empty inputs in it.
 	// Secondary text keeps muted through secondaryInk, passed down from the
 	// palette by the caller.

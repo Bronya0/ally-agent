@@ -125,7 +125,7 @@ func (a *desktop) editorGroupView(scope editorScope, group int) {
 								return name
 							}
 							el := ui.Row().OnClick(func() {
-								if strip.gesture.Panning {
+								if strip.panning {
 									return
 								}
 								a.selectEditorDocument(scope, file.Path, group, false)
@@ -162,7 +162,7 @@ func (a *desktop) editorGroupView(scope editorScope, group int) {
 								case ui.PointerPress:
 									strip.pressID = documentID
 									pane.DragMode, pane.DragOrigin, pane.DragInsertion = 0, ev.Window, -1
-									strip.gesture.Panning = false
+									strip.panning = false
 								case ui.PointerMove:
 									if strip.pressID != documentID {
 										return
@@ -174,7 +174,7 @@ func (a *desktop) editorGroupView(scope editorScope, group int) {
 										return
 									}
 									if pane.DragMode == 1 {
-										strip.gesture.Panning = true
+										strip.panning = true
 									}
 									if pane.DragMode == 2 && previousMode != 2 {
 										state.PaneDrag = editorPaneDrag{Active: true, Source: group, FilePath: file.Path}
@@ -203,7 +203,7 @@ func (a *desktop) editorGroupView(scope editorScope, group int) {
 									}
 									strip.pressID = ""
 									drop.Set("")
-									strip.gesture.Panning = false
+									strip.panning = false
 									switch {
 									case pane.DragMode == 2 && state.PaneDrag.Active:
 										if ev.Kind == ui.PointerRelease {

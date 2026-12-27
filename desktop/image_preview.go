@@ -9,7 +9,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"golang.org/x/image/draw"
 )
 
 const (
@@ -119,11 +118,11 @@ func (a *desktop) decodePreviewCopy(p *imagePreview, ref, dataURL string) {
 }
 
 func (a *desktop) decodeImagePreviewBitmap(ref, dataURL string, limit int) (*ui.Bitmap, error) {
-	img, err := a.decodeAttachmentImage(ref, dataURL)
+	data, err := a.readAttachmentImage(ref, dataURL)
 	if err != nil {
 		return nil, err
 	}
-	return ui.NewBitmap(resizeImageWithScaler(img, limit, draw.ApproxBiLinear)), nil
+	return ui.DecodeBitmapScaled(data, limit)
 }
 
 // A cancelled waiter must not keep a slot, even when cancellation races with

@@ -68,25 +68,6 @@ func TestHorizontalScrollerAccumulatesWheelDuringAnimation(t *testing.T) {
 	}
 }
 
-func TestPanTabStripAccumulatesBeforeFrame(t *testing.T) {
-	tt, st, _ := horizontalScrollTester(t)
-	g := &TabGesture{DX: -25}
-	PanTabStrip(st, g)
-	if g.DX != 0 {
-		t.Fatal("consumed delta retained")
-	}
-	g.DX = -35
-	PanTabStrip(st, g)
-	x, _, ok := st.Target()
-	if !ok || x != 60 {
-		t.Fatalf("pan should accumulate -25 and -35, got target %v (%v)", x, ok)
-	}
-	tt.Advance(time.Second)
-	if math.Abs(float64(st.X()-60)) > 0.5 {
-		t.Fatalf("landed at %v", st.X())
-	}
-}
-
 func TestHorizontalScrollerLeavesHorizontalAndShiftWheelNative(t *testing.T) {
 	st := ui.NewScrollState()
 	tt := chineseTester(func() {
