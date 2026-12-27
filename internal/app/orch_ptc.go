@@ -352,7 +352,7 @@ func (a *App) PrepareToolModeChange(session string) error {
 	if a.activeRunForSession(session) != "" {
 		return errSessionBusy
 	}
-	if _, compacting := a.compactingSessions[session]; compacting {
+	if _, compacting := a.compactingCancels[session]; compacting {
 		return errSessionCompacting
 	}
 	a.invalidateToolModeMeasurementLocked(session)

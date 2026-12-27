@@ -15,8 +15,8 @@ func (cfg ConfigState) Clone() ConfigState { return cloneConfig(cfg) }
 
 // cloneConfig owns mutable values; runtime service dependencies remain shared.
 func cloneConfig(cfg ConfigState) ConfigState {
-	cfg.ImageGeneration = cloneImageConfig(cfg.ImageGeneration)
-	cfg.VoiceModels = cloneVoiceModels(cfg.VoiceModels)
+	cfg.ImageGeneration = CloneImageConfig(cfg.ImageGeneration)
+	cfg.VoiceModels = CloneVoiceModels(cfg.VoiceModels)
 	cfg.APIKeys = slices.Clone(cfg.APIKeys)
 	cfg.ExtraRoots = slices.Clone(cfg.ExtraRoots)
 	cfg.CustomHeaders = maps.Clone(cfg.CustomHeaders)
@@ -96,7 +96,6 @@ func normalizeStoredConfig(cfg ConfigState) ConfigState {
 	cfg.ProxyURL = strings.TrimSpace(cfg.ProxyURL)
 	cfg.ProxyNoProxy = strings.TrimSpace(cfg.ProxyNoProxy)
 	cfg.UserAgent = strings.TrimSpace(cfg.UserAgent)
-	cfg.GitHubToken = strings.TrimSpace(cfg.GitHubToken)
 	cfg.BackgroundOpacity = clampBackgroundOpacity(cfg.BackgroundOpacity)
 	cfg.AutoCompactMethod = normalizeAutoCompactMethod(cfg.AutoCompactMethod)
 	cfg.CompactThreshold = clampCompactThreshold(cfg.CompactThreshold)
@@ -224,12 +223,12 @@ func loadedConfig(loaded ConfigState) ConfigState {
 	return persistableConfig(cfg)
 }
 
-// Settings accept editable fields only, excluding request model fields and
-// ExtraRoots. Background filenames belong to the picker. Nil collections and
+// applyOwnedSettingsConfig consumes two private snapshots, applying editable
+// fields only. The transaction normalizes the final value before publication.
+// Excludes request model fields and ExtraRoots; background filenames belong to
+// the picker. Nil collections and
 // pointers preserve compatibility with callers that omit newer fields.
-func settingsConfig(base, req ConfigState) ConfigState {
-	cfg := cloneConfig(base)
-	req = cloneConfig(req)
+func applyOwnedSettingsConfig(cfg, req ConfigState) ConfigState {
 	if req.ImageGeneration != nil {
 		cfg.ImageGeneration = req.ImageGeneration
 	}
@@ -237,7 +236,6 @@ func settingsConfig(base, req ConfigState) ConfigState {
 		cfg.VoiceModels = req.VoiceModels
 	}
 	cfg.CustomPrompt = req.CustomPrompt
-	cfg.GitHubToken = req.GitHubToken
 	cfg.GitBashPath = req.GitBashPath
 	cfg.ProxyMode = req.ProxyMode
 	cfg.ProxyURL = req.ProxyURL
@@ -315,15 +313,14 @@ func settingsConfig(base, req ConfigState) ConfigState {
 			cfg.LastUsedModel = identity
 		}
 	}
-	return normalizeStoredConfig(cfg)
+	return cfg
 }
 
 // Apply only edits made since the page was opened. Unchanged fields retain
 // the latest committed value, including registries modified by other pages.
-func settingsConfigChanges(current, baseline, draft ConfigState) ConfigState {
-	baseline = normalizeStoredConfig(cloneConfig(baseline))
-	edited := settingsConfig(baseline, draft)
-	result := cloneConfig(current)
+func applyOwnedSettingsChanges(result, baseline, draft ConfigState) ConfigState {
+	baseline = normalizeStoredConfig(baseline)
+	edited := normalizeStoredConfig(applyOwnedSettingsConfig(cloneConfig(baseline), draft))
 	before, after := reflect.ValueOf(baseline), reflect.ValueOf(edited)
 	dest := reflect.ValueOf(&result).Elem()
 	for i := 0; i < dest.NumField(); i++ {

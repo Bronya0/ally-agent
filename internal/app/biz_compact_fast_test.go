@@ -608,7 +608,7 @@ func TestFastCompactGuardsAndCancellation(t *testing.T) {
 	if _, err := a.FastCompactSession("running"); !errors.Is(err, errSessionRunning) {
 		t.Fatalf("active run error: %v", err)
 	}
-	a.compactingSessions["busy"] = struct{}{}
+	a.compactingCancels["busy"] = func() {}
 	if _, err := a.FastCompactSession("busy"); !errors.Is(err, errSessionCompacting) {
 		t.Fatalf("concurrent compact error: %v", err)
 	}

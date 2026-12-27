@@ -184,7 +184,7 @@ func (a *App) SetSessionToolOverrides(sid string, overrides map[string]bool) err
 		a.mu.Unlock()
 		return errSessionBusy
 	}
-	if _, compacting := a.compactingSessions[sid]; compacting {
+	if _, compacting := a.compactingCancels[sid]; compacting {
 		a.mu.Unlock()
 		return errSessionCompacting
 	}

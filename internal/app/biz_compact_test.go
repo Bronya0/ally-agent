@@ -47,8 +47,8 @@ func (r *compactEventRecorder) payloads(name string) []string {
 // every later binding call hang). The maps must be initialized eagerly.
 func TestNewAppInitializesCompactionMaps(t *testing.T) {
 	app := NewApp()
-	if app.compactingSessions == nil || app.compactingCancels == nil {
-		t.Fatal("NewApp() must initialize compactingSessions and compactingCancels")
+	if app.compactingCancels == nil {
+		t.Fatal("NewApp() must initialize compactingCancels")
 	}
 	if app.sessionModelConfigs == nil {
 		t.Fatal("NewApp() must initialize sessionModelConfigs")
@@ -62,7 +62,7 @@ func TestNewAppInitializesCompactionMaps(t *testing.T) {
 
 // TestCompactSessionCleansUpCompactionState drives the manual compaction
 // entry point so its in-flight state is always cleaned up: the call fails its
-// validation before any summary request, and compactingSessions must not keep
+// validation before any summary request, and compactingCancels must not keep
 // the session.
 func TestCompactSessionCleansUpCompactionState(t *testing.T) {
 	app := newIsolatedChatTestApp(t)
@@ -462,12 +462,10 @@ func TestLatestCompactUserInputSkipsGeneratedUserMessages(t *testing.T) {
 func TestUpdateStopsAndRejectsManualCompaction(t *testing.T) {
 	a := newModelTestApp(t)
 	const sessionID = "compacting"
-	a.compactingSessions[sessionID] = struct{}{}
 	cancelled := false
 	a.compactingCancels[sessionID] = func() {
 		cancelled = true
 		a.mu.Lock()
-		delete(a.compactingSessions, sessionID)
 		delete(a.compactingCancels, sessionID)
 		a.mu.Unlock()
 	}

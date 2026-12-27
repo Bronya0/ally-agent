@@ -387,7 +387,7 @@ func cloneStringSlice(values []string) []string {
 
 func (a *App) enabledSkillsFrom(skills []SkillDefinition) []SkillDefinition {
 	a.mu.Lock()
-	disabled := append([]string(nil), a.disabledSkills...)
+	disabled := append([]string(nil), a.config.DisabledSkills...)
 	a.mu.Unlock()
 	if len(disabled) == 0 {
 		return skills

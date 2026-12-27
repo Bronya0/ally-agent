@@ -133,8 +133,8 @@ func TestConfigFailedWriteDoesNotPublish(t *testing.T) {
 		t.Fatal("expected disk error")
 	}
 	after, _ := a.GetConfig()
-	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(a.disabledSkills, before.DisabledSkills) {
-		t.Fatal("failed save changed active config or mirrors")
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("failed save changed active config")
 	}
 }
 
@@ -171,6 +171,10 @@ func TestConfigPendingTransactionKeepsReadersAvailable(t *testing.T) {
 // Seed every exported field, including newly added reference fields, so a new
 // slice/map/pointer omitted from cloneConfig cannot silently introduce aliasing.
 func seedConfigValue(v reflect.Value) {
+	if v.Type() == reflect.TypeFor[json.RawMessage]() {
+		v.Set(reflect.ValueOf(json.RawMessage(`"original"`)))
+		return
+	}
 	switch v.Kind() {
 	case reflect.Struct:
 		for i := 0; i < v.NumField(); i++ {
@@ -198,6 +202,10 @@ func seedConfigValue(v reflect.Value) {
 }
 
 func mutateConfigReferences(v reflect.Value) {
+	if v.Type() == reflect.TypeFor[json.RawMessage]() {
+		v.Index(1).SetUint('x')
+		return
+	}
 	switch v.Kind() {
 	case reflect.Struct:
 		for i := 0; i < v.NumField(); i++ {
@@ -215,7 +223,10 @@ func mutateConfigReferences(v reflect.Value) {
 		}
 	case reflect.Map:
 		for _, key := range v.MapKeys() {
-			v.SetMapIndex(key, reflect.ValueOf("changed"))
+			value := reflect.New(v.Type().Elem()).Elem()
+			value.Set(v.MapIndex(key))
+			mutateConfigReferences(value)
+			v.SetMapIndex(key, value)
 		}
 	case reflect.String:
 		v.SetString("changed")
@@ -227,20 +238,66 @@ func mutateConfigReferences(v reflect.Value) {
 func TestConfigSnapshotsOwnAllMutableFields(t *testing.T) {
 	a := configTransactionApp(t)
 	seedConfigValue(reflect.ValueOf(&a.config).Elem())
-	before, _ := json.Marshal(a.config)
+	before, err := json.Marshal(a.config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	snapshot, err := a.GetConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
 	mutateConfigReferences(reflect.ValueOf(&snapshot).Elem())
-	after, _ := json.Marshal(a.config)
+	after, err := json.Marshal(a.config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if string(before) != string(after) {
 		t.Fatal("GetConfig returned aliased state")
 	}
 	_ = a.effectiveConfig(ConfigState{})
-	after, _ = json.Marshal(a.config)
+	after, err = json.Marshal(a.config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if string(before) != string(after) {
 		t.Fatal("request normalization changed stored state")
+	}
+}
+
+func TestConfigCommitOwnsInputAndMutatorValues(t *testing.T) {
+	a := configTransactionApp(t)
+	req, err := a.GetConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Models = []ModelConfig{{
+		ProviderName: "test", Model: "model",
+		CustomHeaders: map[string]string{"X-Test": "original"},
+		CustomBody:    map[string]json.RawMessage{"temperature": json.RawMessage("0.5")},
+	}}
+	req.DisabledSkills = []string{"original"}
+	if err := a.SaveConfig(req); err != nil {
+		t.Fatal(err)
+	}
+	req.Models[0].CustomHeaders["X-Test"] = "changed"
+	req.Models[0].CustomBody["temperature"][2] = '9'
+	req.DisabledSkills[0] = "changed"
+	body := map[string]json.RawMessage{"temperature": json.RawMessage("0.7")}
+	if err := a.commitConfig(func(cfg *ConfigState) error {
+		cfg.Models[0].CustomBody = body
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body["temperature"][2] = '9'
+	got, err := a.GetConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Models[0].CustomHeaders["X-Test"] != "original" ||
+		string(got.Models[0].CustomBody["temperature"]) != "0.7" ||
+		!reflect.DeepEqual(got.DisabledSkills, []string{"original"}) {
+		t.Fatal("committed config aliases a caller or mutator")
 	}
 }
 
@@ -248,7 +305,7 @@ func TestConfigDiskRoundTripPreservesExplicitValues(t *testing.T) {
 	a := configTransactionApp(t)
 	cfg, _ := a.GetConfig()
 	cfg.BackgroundOpacity = 0
-	cfg.CustomPrompt, cfg.GitHubToken = "", ""
+	cfg.CustomPrompt = ""
 	cfg.AutoUpdate, cfg.AllowPrivateNetwork = boolPtr(false), boolPtr(false)
 	cfg.SendSessionIDHeader, cfg.SendXSessionIDHeader = boolPtr(false), boolPtr(false)
 	cfg.Models = []ModelConfig{}

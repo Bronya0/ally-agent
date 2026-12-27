@@ -1608,7 +1608,7 @@ func (a *App) TruncateSessionHistory(req TruncateSessionHistoryRequest) (int, er
 	// Reserve the entire rewrite so a concurrent run or compaction cannot
 	// restore the deleted turns or publish an inconsistent result.
 	a.mu.Lock()
-	if _, compacting := a.compactingSessions[sessionID]; compacting {
+	if _, compacting := a.compactingCancels[sessionID]; compacting {
 		a.mu.Unlock()
 		return 0, codedToolError("E_SESSION_COMPACTING", errors.New("session is compacting; retry the deletion after the compaction finishes"))
 	}

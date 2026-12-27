@@ -754,34 +754,13 @@ func isDirWritable(dir string) error {
 // an error if some runs are still alive after the timeout, so the caller can
 // abort the update instead of replacing an EXE while a run is still unwinding.
 func (a *App) stopAllRuns() error {
-	a.mu.Lock()
-	cancels := make([]context.CancelFunc, 0, len(a.runs)+len(a.compactingCancels))
-	for _, cancel := range a.runs {
-		cancels = append(cancels, cancel)
+	a.cancelActiveRuns(false)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if remaining := a.waitActiveRuns(ctx); remaining != 0 {
+		return fmt.Errorf("timed out waiting for %d running task(s) to stop", remaining)
 	}
-	for _, cancel := range a.compactingCancels {
-		cancels = append(cancels, cancel)
-	}
-	a.mu.Unlock()
-	for _, cancel := range cancels {
-		cancel()
-	}
-	// Wait up to 10 seconds for runs to unwind. Spec requires "all chats,
-	// background services and commands are stopped" before renaming Ally.exe.
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		a.mu.Lock()
-		remaining := len(a.runs) + len(a.compactingSessions)
-		a.mu.Unlock()
-		if remaining == 0 {
-			return nil
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	a.mu.Lock()
-	remaining := len(a.runs) + len(a.compactingSessions)
-	a.mu.Unlock()
-	return fmt.Errorf("timed out waiting for %d running task(s) to stop", remaining)
+	return nil
 }
 
 // stagedFileSet returns the list of files inside stagedDir that should be

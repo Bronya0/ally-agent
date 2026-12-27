@@ -175,7 +175,7 @@ func (a *App) ForkSession(req ForkSessionRequest) (SessionSnapshot, error) {
 		return SessionSnapshot{}, errors.New("source session is required")
 	}
 	a.mu.Lock()
-	_, compacting := a.compactingSessions[source]
+	_, compacting := a.compactingCancels[source]
 	if compacting || a.activeRunForSession(source) != "" || !a.beginSessionMutationLocked(source, false) {
 		a.mu.Unlock()
 		return SessionSnapshot{}, errSessionBusy

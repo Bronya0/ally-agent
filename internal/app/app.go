@@ -163,7 +163,7 @@ type skillListCacheEntry struct {
 	generatedAt time.Time
 }
 
-// App is the Wails-bound application module.
+// App is the shared application module.
 type App struct {
 	sessionContextSettings map[string]contextSettingsSnapshot
 	sessionToolOverrides   map[string]map[string]bool
@@ -174,10 +174,8 @@ type App struct {
 	ctx     context.Context
 	events  eventSink
 
-	// wails is the desktop host adapter injected by SetApp/SetWindow; nil in
-	// tests and headless embeddings. Concrete Wails v3 types live only in
-	// host_desktop.go so core Agent code never imports the Wails runtime.
-	wails *wailsAppHandle
+	// SetNativeWindow supplies the optional desktop window.
+	window *nativeWindow
 
 	configWriteMu sync.Mutex // serializes config transactions; acquire before mu
 	mu            sync.Mutex
@@ -198,14 +196,8 @@ type App struct {
 	// completes, and they are persisted with the rest of the run history.
 	runInputs     map[string]chan runInput
 	delegateWakes map[string]chan struct{}
-	// compactingSessions holds the session IDs with a compaction LLM call in
-	// flight. Compaction is a session-scoped operation, so the composer run
-	// indicator and the /compact guard must be keyed per session instead of
-	// being process-global state.
-	compactingSessions map[string]struct{}
-	// compactingCancels holds the cancel function of each in-flight manual
-	// compaction so ESC (CancelCompaction) can abort the summary LLM call
-	// instead of waiting out the full timeout.
+	// compactingCancels is the active manual compaction registry, keyed by session.
+	// Presence guards conflicting history mutations; its value cancels the operation.
 	compactingCancels map[string]context.CancelFunc
 	// compactFailures counts consecutive failed compaction attempts per session.
 	// The threshold tier is re-evaluated at the top of every agent step, so
@@ -223,9 +215,9 @@ type App struct {
 	sessionIndexRevision uint64 // guarded by sessionMu; rejects stale background repairs
 	sessionIndexCache    *sessionIndexCache
 	initialized          bool
-	disabledSkills       []string
-	mcpManager           *McpManager
-	mcpConfigMu          sync.Mutex // serializes MCP config read/merge/write transactions
+
+	mcpManager  *McpManager
+	mcpConfigMu sync.Mutex // serializes MCP config read/merge/write transactions
 	// mcpRestartMu 串行化 MCP 全量重启（RestartMcpServers）：网络配置变更可能
 	// 从后台连发两次，无互斥时第二次会把第一次还在 StartAll 里的新 manager
 	// Shutdown 掉——commit 核对虽能自愈，整轮拨号却白跑。重启耗时可达分钟级，
@@ -406,20 +398,19 @@ func NewApp() *App {
 
 func newAppState(dataDir string) *App {
 	a := &App{
-		dataDir:            dataDir,
-		chatGPT:            chatgpt.New(filepath.Join(dataDir, "chatgpt"), chatgpt.NewSystemProtector()),
-		runs:               map[string]context.CancelFunc{},
-		runSessions:        map[string]string{},
-		runInputs:          map[string]chan runInput{},
-		delegateWakes:      map[string]chan struct{}{},
-		compactingSessions: map[string]struct{}{},
-		compactingCancels:  map[string]context.CancelFunc{},
-		compactFailures:    map[string]int{},
-		histories:          map[string][]openai.ChatCompletionMessage{},
-		fileReadSlots:      make(chan struct{}, maxConcurrentFileReads),
-		contextLocks:       map[string]*sessionContextLock{},
-		plans:              map[string][]PlanStep{},
-		planRevisions:      map[string]int64{},
+		dataDir:           dataDir,
+		chatGPT:           chatgpt.New(filepath.Join(dataDir, "chatgpt"), chatgpt.NewSystemProtector()),
+		runs:              map[string]context.CancelFunc{},
+		runSessions:       map[string]string{},
+		runInputs:         map[string]chan runInput{},
+		delegateWakes:     map[string]chan struct{}{},
+		compactingCancels: map[string]context.CancelFunc{},
+		compactFailures:   map[string]int{},
+		histories:         map[string][]openai.ChatCompletionMessage{},
+		fileReadSlots:     make(chan struct{}, maxConcurrentFileReads),
+		contextLocks:      map[string]*sessionContextLock{},
+		plans:             map[string][]PlanStep{},
+		planRevisions:     map[string]int64{},
 		// sessionWorkspaces 记录每个会话 run 实际使用的 workspace（见
 		// StartChat 的写入点）：临时工作区会话在首次 run 完成前没有会话索引
 		// 条目，sessionContextConfig 若只回退 a.config 会把上下文统计算到
@@ -605,9 +596,6 @@ type ConfigState struct {
 	// SkippedUpdates records release tags the user chose to skip. They are
 	// excluded from automatic download until the user clears them.
 	SkippedUpdates []string `json:"skippedUpdates,omitempty"`
-	// GitHubToken is retained for compatibility with existing configurations.
-	// Self-updates use Atom and release download URLs without API authentication.
-	GitHubToken string `json:"githubToken,omitempty"`
 	// BackgroundImage is the filename of the user-uploaded chat background
 	// image stored under ~/.ally_agent/. Empty means no custom background.
 	// The actual bytes live on disk so config.json stays small; the frontend
@@ -1577,8 +1565,7 @@ func (a *App) ensureInitialized() error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		a.configLoadErr = err
 	}
-	a.disabledSkills = normalizeSkillNameList(a.config.DisabledSkills)
-	a.config.DisabledSkills = cloneStringSlice(a.disabledSkills)
+	a.config.DisabledSkills = normalizeSkillNameList(a.config.DisabledSkills)
 	_ = a.loadSSHClusters()
 	a.subSlots.setLimit(a.config.SubagentConcurrency)
 	a.initialized = true
@@ -1658,7 +1645,7 @@ func (a *App) startChatWithConfig(req ChatRequest, cfg ConfigState, subagent *su
 		cancel()
 		return "", errSessionBusy
 	}
-	if _, compacting := a.compactingSessions[req.SessionID]; compacting {
+	if _, compacting := a.compactingCancels[req.SessionID]; compacting {
 		a.mu.Unlock()
 		cancel()
 		return "", errSessionCompacting
@@ -2103,7 +2090,7 @@ func (a *App) releaseSessionIfIdle(sessionID string, deleteHistory bool, observe
 	// A compaction in flight is about to saveHistory: releasing the session
 	// underneath it would drop the summary on the floor and could write into
 	// a freshly-created session reusing the same id.
-	if _, compacting := a.compactingSessions[sessionID]; compacting {
+	if _, compacting := a.compactingCancels[sessionID]; compacting {
 		a.mu.Unlock()
 		return errSessionCompacting
 	}

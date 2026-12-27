@@ -310,9 +310,9 @@ func (a *App) commitConfig(mutate func(*ConfigState) error) error {
 	a.mu.Lock()
 	scanChanged = !slices.Equal(a.config.SkillScanDisabledRules, cfg.SkillScanDisabledRules) || !slices.Equal(a.config.SkillScanExtraDirs, cfg.SkillScanExtraDirs)
 	contextChanged = scanChanged || contextInputsChanged(a.config, cfg)
-	a.config = cloneConfig(cfg)
+	// persistableConfig already detached the normalized result from the mutator.
+	a.config = cfg
 	a.subSlots.setLimit(cfg.SubagentConcurrency)
-	a.disabledSkills = cloneStringSlice(cfg.DisabledSkills)
 	a.mu.Unlock()
 	if scanChanged {
 		a.clearSkillListCache()
@@ -408,7 +408,7 @@ func mergeOwnedConfig(base, overlay ConfigState) ConfigState {
 	// 不写入 ~/.ally_agent/config.json，因为 a.config.ExtraRoots 始终为 nil（仅在
 	// 每次 StartChat 时通过 effectiveConfig 透传到 cfg）。
 	if overlay.ExtraRoots != nil {
-		base.ExtraRoots = cloneStringSlice(overlay.ExtraRoots)
+		base.ExtraRoots = overlay.ExtraRoots
 	}
 	if overlay.MaxTokens != 0 {
 		base.MaxTokens = overlay.MaxTokens
@@ -450,7 +450,7 @@ func mergeOwnedConfig(base, overlay ConfigState) ConfigState {
 		base.TokenField = normalizeTokenField(overlay.TokenField)
 	}
 	if overlay.CustomBody != nil {
-		base.CustomBody = cloneCustomBody(overlay.CustomBody)
+		base.CustomBody = overlay.CustomBody
 	}
 	if overlay.CustomHeaders != nil {
 		base.CustomHeaders = normalizeCustomHeaders(overlay.CustomHeaders)
@@ -471,7 +471,7 @@ func mergeOwnedConfig(base, overlay ConfigState) ConfigState {
 		base.SubagentDisabledTools = sanitizeSubagentDisabledTools(overlay.SubagentDisabledTools)
 	}
 	if overlay.DisabledContext != nil {
-		base.DisabledContext = cloneStringSlice(overlay.DisabledContext)
+		base.DisabledContext = overlay.DisabledContext
 	}
 	// DisabledPlugins：non-nil overlay 整体替换（含空切片表示“插件全部启用”）；
 	// nil 表示字段没携带，保留 base——否则一次旧前端保存就会把禁用名单洗掉。
@@ -492,13 +492,7 @@ func mergeOwnedConfig(base, overlay ConfigState) ConfigState {
 		base.AutoUpdate = overlay.AutoUpdate
 	}
 	if overlay.SkippedUpdates != nil {
-		base.SkippedUpdates = cloneStringSlice(overlay.SkippedUpdates)
-	}
-	// GitHubToken 也走“非空 overlay 胜”的常规口径（与 UserAgent 同）：空 overlay 表示
-	// 字段没携带，保留 base，避免旧配置中的 token 在读取或合并时被抹掉；
-	// 清空只能经 SaveConfig 的显式写入（那里无条件采信请求值，含空串）。
-	if strings.TrimSpace(overlay.GitHubToken) != "" {
-		base.GitHubToken = strings.TrimSpace(overlay.GitHubToken)
+		base.SkippedUpdates = overlay.SkippedUpdates
 	}
 	// Background image filename is stored verbatim (it is set by
 	// SaveBackgroundImage, not by SaveConfig overlay from the frontend).
@@ -726,7 +720,7 @@ func (a *App) GetConfig() (ConfigState, error) {
 func (a *App) SaveConfig(req ConfigState) error {
 	req = cloneConfig(req)
 	return a.saveSettingsConfig(func(current *ConfigState) error {
-		*current = settingsConfig(*current, req)
+		*current = applyOwnedSettingsConfig(*current, req)
 		return nil
 	})
 }
@@ -737,16 +731,16 @@ func (a *App) saveSettingsConfig(update func(*ConfigState) error) error {
 	if err := a.ensureInitialized(); err != nil {
 		return err
 	}
-	var cfg ConfigState
+	var gitBashPath string
 	var proxyChanged, allowPrivateChanged bool
 	if err := a.commitConfig(func(next *ConfigState) error {
 		before := *next
 		if err := update(next); err != nil {
 			return err
 		}
-		proxyChanged = normalizeProxyMode(before.ProxyMode) != next.ProxyMode || strings.TrimSpace(before.ProxyURL) != next.ProxyURL || strings.TrimSpace(before.ProxyNoProxy) != next.ProxyNoProxy
+		proxyChanged = normalizeProxyMode(before.ProxyMode) != normalizeProxyMode(next.ProxyMode) || strings.TrimSpace(before.ProxyURL) != strings.TrimSpace(next.ProxyURL) || strings.TrimSpace(before.ProxyNoProxy) != strings.TrimSpace(next.ProxyNoProxy)
 		allowPrivateChanged = before.allowPrivateNetworkEnabled() != next.allowPrivateNetworkEnabled()
-		cfg = cloneConfig(*next)
+		gitBashPath = next.GitBashPath
 		return nil
 	}); err != nil {
 		return err
@@ -774,8 +768,8 @@ func (a *App) saveSettingsConfig(update func(*ConfigState) error) error {
 	}
 
 	// Validate gitBashPath on Windows: if set but invalid, warn the user.
-	if goruntime.GOOS == "windows" && cfg.GitBashPath != "" {
-		if info, err := os.Stat(cfg.GitBashPath); err != nil || info.IsDir() {
+	if goruntime.GOOS == "windows" && gitBashPath != "" {
+		if info, err := os.Stat(resolveGitBashPath(gitBashPath)); err != nil || info.IsDir() {
 			a.emit("config:warning", map[string]any{
 				"field":   "gitBashPath",
 				"message": "The configured Git Bash path does not exist or is a directory. command will fall back to auto-detection or PowerShell.",

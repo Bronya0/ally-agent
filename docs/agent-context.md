@@ -157,8 +157,8 @@ if 本轮有用户消息 { messages = append(messages, 当前用户回合) }   /
 
 ### 6.3 并发与取消
 
-- 同 session 只允许一个压缩（`compactingSessions`），且**run 期间禁止压缩**（`activeRunForSession` 非空直接 `errSessionRunning`）——否则两次 `saveHistory` 会交错（`biz_compact.go:157-166`）。
-- `compactingSessions` / `compactingCancels` 在持锁前做 **nil 懒加载兜底**，注释写明：持锁写 nil map 的 panic 会逃逸在 cleanup defer 注册之前，互斥锁永久锁死、整个应用后续调用全部死锁。
+- 同 session 只允许一个压缩（`compactingCancels`），且**run 期间禁止压缩**（`activeRunForSession` 非空直接 `errSessionRunning`）——否则两次 `saveHistory` 会交错（`biz_compact.go:157-166`）。
+- `compactingCancels` 统一记录手动压缩会话及其取消函数，由 App 初始化并在持锁状态下增删。
 - `CancelCompaction`（`:100`）让 ESC 不必等完压缩超时。
 
 ## 七、统计线：`biz_stats.go`

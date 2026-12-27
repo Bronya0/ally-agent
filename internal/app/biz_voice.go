@@ -56,7 +56,8 @@ type VoiceModelConfig struct {
 	TimeoutSeconds int               `json:"timeoutSeconds,omitempty"`
 }
 
-func cloneVoiceModels(in []VoiceModelConfig) []VoiceModelConfig {
+// CloneVoiceModels returns a private copy of the model registry and its maps.
+func CloneVoiceModels(in []VoiceModelConfig) []VoiceModelConfig {
 	if in == nil {
 		return nil
 	}
@@ -70,7 +71,7 @@ func cloneVoiceModels(in []VoiceModelConfig) []VoiceModelConfig {
 }
 
 func normalizeVoiceModels(in []VoiceModelConfig) []VoiceModelConfig {
-	out := cloneVoiceModels(in)
+	out := CloneVoiceModels(in)
 	seen := make(map[string]bool, len(out))
 	clean := out[:0]
 	for _, m := range out {

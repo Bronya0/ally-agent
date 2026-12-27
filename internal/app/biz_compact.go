@@ -101,7 +101,7 @@ func clampCompactTimeoutSeconds(v int) int {
 // for the given session.
 func (a *App) compactSessionRunning(sessionID string) bool {
 	a.mu.Lock()
-	_, running := a.compactingSessions[sessionID]
+	_, running := a.compactingCancels[sessionID]
 	a.mu.Unlock()
 	return running
 }
@@ -231,19 +231,17 @@ func (a *App) compactSessionWithMode(parent context.Context, sessionID, instruct
 	// compactions on the same session would interleave saveHistory calls and
 	// pay for the LLM request twice. Guard at the session level so other
 	// sessions compact independently.
-	if _, running := a.compactingSessions[sessionID]; running {
+	if _, running := a.compactingCancels[sessionID]; running {
 		a.mu.Unlock()
 		return nil, errSessionCompacting
 	}
 	// The summary LLM call runs on a cancellable child of the app context so
 	// CancelCompaction (ESC) can abort it mid-flight.
 	ctx, cancel := context.WithCancel(parent)
-	a.compactingSessions[sessionID] = struct{}{}
 	a.compactingCancels[sessionID] = cancel
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
-		delete(a.compactingSessions, sessionID)
 		delete(a.compactingCancels, sessionID)
 		a.mu.Unlock()
 		cancel()

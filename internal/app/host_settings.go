@@ -59,7 +59,7 @@ func (a *App) SaveNativeSettings(req NativeSettingsRequest) error {
 		}
 	}()
 	if err := a.saveSettingsConfig(func(current *ConfigState) error {
-		cfg := settingsConfigChanges(*current, req.Base, req.Draft)
+		cfg := applyOwnedSettingsChanges(*current, req.Base, req.Draft)
 		if req.BackgroundPath != nil {
 			cfg.BackgroundImage = name
 		}

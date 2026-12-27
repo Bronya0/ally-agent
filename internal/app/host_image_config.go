@@ -8,6 +8,6 @@ func (a *App) SaveNativeImageConfig(images ImageGenerationConfig) error {
 	if err := a.ensureInitialized(); err != nil {
 		return err
 	}
-	snapshot := cloneImageConfig(&images)
+	snapshot := CloneImageConfig(&images)
 	return a.commitConfig(func(cfg *ConfigState) error { cfg.ImageGeneration = snapshot; return nil })
 }

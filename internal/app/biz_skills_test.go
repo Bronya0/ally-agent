@@ -110,7 +110,7 @@ func TestGetSkillStateReturnsOneListingAndItsEnabledNames(t *testing.T) {
 	t.Parallel()
 	app := newApiTestApp(t)
 	writeSkillTestFile(t, app.config.Workspace, ".agents/skills/custom/SKILL.md", "---\nname: custom\n---\nbody")
-	app.disabledSkills = []string{"CUSTOM"}
+	app.config.DisabledSkills = []string{"CUSTOM"}
 	state, err := app.GetSkillState()
 	if err != nil {
 		t.Fatal(err)

@@ -1898,3 +1898,8 @@ func TestCleanAppliedUpdateDirsKeepsOnlyCurrentTag(t *testing.T) {
 func mergeConfig(base, overlay ConfigState) ConfigState {
 	return mergeOwnedConfig(cloneConfig(base), overlay)
 }
+
+// Use private inputs as the real config transaction does.
+func settingsConfig(base, req ConfigState) ConfigState {
+	return normalizeStoredConfig(applyOwnedSettingsConfig(cloneConfig(base), cloneConfig(req)))
+}

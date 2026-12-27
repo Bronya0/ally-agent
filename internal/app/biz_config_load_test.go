@@ -517,8 +517,8 @@ func TestLegacySelectionFollowsEditAndDelete(t *testing.T) {
 	}
 }
 
-// Legacy tokens remain intact even though self-updates no longer call the API.
-func TestGitHubTokenSurvivesReloadAndMerge(t *testing.T) {
+// A legacy unused token is ignored and no longer written back.
+func TestRetiredGitHubTokenIsIgnored(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -535,11 +535,18 @@ func TestGitHubTokenSurvivesReloadAndMerge(t *testing.T) {
 	if err := app.ensureInitialized(); err != nil {
 		t.Fatal(err)
 	}
-	if app.config.GitHubToken != "ghp_secret" {
-		t.Fatalf("the persisted token must survive the load, got %q", app.config.GitHubToken)
+	if app.config.Workspace != "/tmp/x" {
+		t.Fatalf("legacy config did not load: %q", app.config.Workspace)
 	}
-	if got := app.effectiveConfigSafe().GitHubToken; got != "ghp_secret" {
-		t.Fatalf("the effective config must preserve the legacy token, got %q", got)
+	if err := app.updateConfigAndPersist(func(cfg *ConfigState) { cfg.CustomPrompt = "saved" }); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "githubToken") || strings.Contains(string(raw), "ghp_secret") {
+		t.Fatal("retired token was written back")
 	}
 }
 

@@ -11,22 +11,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/egoist/mygo"
-	openai "github.com/sashabaranov/go-openai"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo"
+	openai "github.com/sashabaranov/go-openai"
 )
 
-// The legacy field name is retained so Agent core code stays unchanged.
-type wailsAppHandle struct {
-	app    *mygo.Application
-	window *mygo.Window
-}
+// Keep the MyGo type at the native host boundary.
+type nativeWindow = mygo.Window
 
-func (a *App) SetNativeWindow(w *mygo.Window) { a.wails = &wailsAppHandle{app: mygo.App, window: w} }
+func (a *App) SetNativeWindow(w *mygo.Window) { a.window = w }
 
 type nativeEventSink struct{ send func(string, any) }
 
@@ -52,9 +50,9 @@ func (a *App) StartNative(ctx context.Context, send func(string, any)) error {
 func (a *App) ShutdownNative() error { return a.stopRuntime(20 * time.Second) }
 func (a *App) quitApp()              { mygo.App.Quit() }
 func (a *App) showMainWindow() {
-	if a.wails != nil && a.wails.window != nil {
-		a.wails.window.Show()
-		a.wails.window.Focus()
+	if a.window != nil {
+		a.window.Show()
+		a.window.Focus()
 	}
 }
 func (a *App) ShowMainWindow() { a.showMainWindow() }
