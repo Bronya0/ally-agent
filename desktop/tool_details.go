@@ -201,7 +201,7 @@ func toolAskSummary(key string, args, result map[string]any) {
 					}
 					if boolOf(selection, "custom") {
 						// Typed text is not an offered choice, so it takes no ✓.
-						ui.Text(str(selection, "label")).Style(s.FontSize(fsSmall)).Selectable()
+						ui.Text(str(selection, "label")).Style(s.FontSize(fsSmall), s.TextColor(s.Palette.Success)).Selectable()
 						continue
 					}
 					ui.Row().Style(s.Gap(gapInline)).Children(func() {
