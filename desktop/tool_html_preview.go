@@ -2,11 +2,14 @@
 package desktop
 
 import (
-	"ally-dev/resources"
 	"encoding/base64"
-
 	"strings"
 	"sync"
+
+	"ally-dev/locales"
+	"ally-dev/resources"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // toolHTMLPrefix is everything toolHTMLDocument puts before the caller's HTML:
@@ -29,13 +32,20 @@ func toolHTMLDocument(html string) string {
 
 // toolHTMLView takes the arguments the caller already decoded: this runs inside
 // the render pass, where decoding the same JSON again would repeat every frame.
-func (a *desktop) toolHTMLView(t *conversation, m map[string]any, args map[string]any) {
+func (a *desktop) toolHTMLView(t *conversation, key string, args, result map[string]any) {
 	html := str(args, "html")
 	if html == "" {
-		html = str(toolResult(m), "html")
+		html = str(result, "html")
+	}
+	if html == "" {
+		html = str(result, "source")
 	}
 	if html == "" {
 		return
 	}
-	a.previewView(previewRequest{Key: t.ID + ":" + str(m, "toolCallId"), Kind: "html", Source: html})
+	a.previewView(previewRequest{Key: t.ID + ":" + key, Kind: "html", Source: html})
+	ui.Row().Style(style.Gap(gapField)).Children(func() {
+		flat(locales.Text("导出 HTML")).OnClick(func() { a.exportHTML("preview.html", html) })
+		flat(locales.Text("在浏览器打开")).OnClick(func() { a.openHTMLPreview(t.Workspace, html) })
+	})
 }

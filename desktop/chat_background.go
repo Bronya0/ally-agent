@@ -2,13 +2,10 @@
 package desktop
 
 import (
-	"bytes"
-	"image"
-	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
+	backend "ally-dev/internal/app"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -24,18 +21,8 @@ func loadChatBackground(dir, name string) *ui.Bitmap {
 	if name == "" || filepath.Base(name) != name || !strings.HasPrefix(name, "background.") {
 		return nil
 	}
-	const maxBytes = 12 * 1024 * 1024
-	f, err := os.Open(filepath.Join(dir, name))
+	data, _, err := backend.ReadBackgroundImageData(filepath.Join(dir, name))
 	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
-	if err != nil || len(data) > maxBytes {
-		return nil
-	}
-	info, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || info.Width <= 0 || info.Height <= 0 || int64(info.Width)*int64(info.Height) > 64000000 {
 		return nil
 	}
 	bitmap, _ := ui.DecodeBitmapScaled(data, 2048)

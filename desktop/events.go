@@ -775,9 +775,10 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		index = len(t.Messages) - 1
 	} else if id != "" && id != str(m, "toolCallId") {
 		old := toolCardKey(t, index, m)
-		if st := t.uiState(); st.ToolOpen[old] {
-			st.ToolOpen[id] = true
-			delete(st.ToolOpen, old)
+		toggles := t.uiState().ToolOpen
+		if open, set := toggles[old]; set {
+			toggles[id] = open
+			delete(toggles, old)
 		}
 		m["toolCallId"] = id
 		t.resetTranscriptLookup()

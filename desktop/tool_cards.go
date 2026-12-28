@@ -822,17 +822,18 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	if name == "edit" || name == "remote_edit" || name == "create" || name == "remote_create_file" || name == "delete" || name == "remote_delete_path" {
 		operation = toolActionLabel(operation, state)
 	}
-	container := ui.Column().Key("tool-"+toolCardKey(t, index, m)).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2))
-	key := str(m, "toolCallId")
-	if key == "" {
-		key = fmt.Sprintf("%s-%d", t.ID, index)
-	}
+	key := toolCardKey(t, index, m)
+	container := ui.Column().Key("tool-"+key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2))
 	expandable := desc.expandable && !isMCPDisplayTool(m) && name != "screenshot" && name != "image_generate" && name != "image_edit"
 	if name == "micro_compact" && strings.TrimSpace(str(m, "args")) == "" {
 		expandable = false
 	}
-	open := expandable && t.uiState().ToolOpen[key]
-	args := toolCardArgs(name, m, open)
+	open, toggled := t.uiState().ToolOpen[key]
+	if !toggled {
+		open = name == "render_html"
+	}
+	open = expandable && open
+	args := toolCardArgs(name, m, open && (name != "render_html" || state == "success"))
 	var summary string
 	switch name {
 	case mcpSearchToolKind:
@@ -1032,7 +1033,13 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					if name != "ask" && summaryTakesParens(name) {
 						text = "(" + text + ")"
 					}
-					uikit.ActivitySummary(text, toolSummaryTip(name, summary, m), ink).Key(key + "-summary")
+					summaryInk := ink
+					if name == "edit" || name == "remote_edit" {
+						if p := a.currentPalette(); p.dark {
+							summaryInk = ink.Mix(p.text, 0.30)
+						}
+					}
+					uikit.ActivitySummary(text, toolSummaryTip(name, summary, m), summaryInk).Key(key + "-summary")
 				}
 			}
 
@@ -1194,10 +1201,13 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			case state == "error" && !toolCardKeepsOwnBody(name, result):
 				a.toolErrorNotice(m, result)
 			case (name == "edit" || name == "remote_edit") && len(list(result, "files")) > 0:
-				for n, item := range list(result, "files") {
+				files := list(result, "files")
+				for n, item := range files {
 					if file, ok := item.(map[string]any); ok {
 						path := str(file, "path")
-						if len(list(result, "files")) > 1 {
+						changeCount := len(list(args, "changes"))
+						if len(files) > 1 {
+							changeCount = 0 // Legacy multi-file calls have no per-file count here.
 							if name == "edit" && path != "" {
 								transcriptAction(fmt.Sprintf("%s-file-%d-open", key, n), path).OnClick(func() { a.openToolFile(t, path) })
 							} else {
@@ -1205,7 +1215,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 								ui.Text(path).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
 							}
 						}
-						a.diffBlock(fmt.Sprintf("%s-file-%d", key, n), path, str(file, "diff"))
+						a.diffBlock(fmt.Sprintf("%s-file-%d", key, n), path, str(file, "diff"), changeCount)
 					}
 				}
 			case name == "remote_read":
@@ -1230,7 +1240,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					uikit.ErrorText(reason, a.secondaryInk())
 				}
 			case (name == "edit" || name == "remote_edit") && str(result, "diff") != "":
-				a.diffBlock(key+"-diff", toolFilePath(args, result), str(result, "diff"))
+				a.diffBlock(key+"-diff", toolFilePath(args, result), str(result, "diff"), len(list(args, "changes")))
 			case name == "create" || name == "remote_create_file":
 				content := str(args, "content")
 				if content == "" {
@@ -1272,24 +1282,11 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			case name == "fetch" || name == "http_request" || name == "web_fetch":
 				// Network tool summaries stay on the header line.
 			case name == "render_html":
-				html := str(args, "html")
 				if state == "running" || state == "pending" {
-					// 工具还没回，没有结果就没有可载入的页面；把已经到达的 HTML 尾部显示
-					// 出来，让人看见页面在长，而不是只看到一个等着点的空按钮。
-					if strings.TrimSpace(html) == "" {
-
-						ui.Text(locales.Text("正在生成页面…")).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
-					} else {
-						toolCodeWindow(key+"-html-stream", tailLines(html, 18), true, "preview.html", a.secondaryInk())
-					}
-					break
+					ui.Text(locales.Text("正在生成页面…")).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+				} else if state == "success" {
+					a.toolHTMLView(t, key, args, result)
 				}
-				a.toolHTMLView(t, m, args)
-				ui.Row().Style(style.Gap(gapField)).Children(func() {
-					flat(locales.Text("导出 HTML")).OnClick(func() { a.exportHTML("preview.html", html) })
-					flat(locales.Text("在浏览器打开")).OnClick(func() { a.openHTMLPreview(t.Workspace, html) })
-				})
-				toolCodeWindow(key+"-html-source", html, true, "preview.html", a.secondaryInk())
 
 			case name == "image_generate" || name == "image_edit" || name == "screenshot":
 				// Metadata belongs to the title; captured/generated images remain below.
@@ -1465,10 +1462,6 @@ func parseToolArgs(raw string) map[string]any {
 				}
 				var value any
 				if err := dec.Decode(&value); err != nil {
-					// 流式参数会在某个字符串中间断掉，断在哪个字段都可能：把已经到达的
-					// 那一段交出去，而不是整个字段丢掉。以前这里只认 content，于是
-					// render_html 的 html 字段永远取不到前缀，卡片只能显示一个空按钮，
-					// 直到工具跑完才突然出现成品。
 					if err == io.ErrUnexpectedEOF || err == io.EOF {
 						rest := strings.TrimSpace(raw[dec.InputOffset():])
 						rest = strings.TrimSpace(strings.TrimPrefix(rest, ":"))
@@ -2024,18 +2017,6 @@ func (a *desktop) toolBody(t *conversation, index int, name string, args, result
 		})
 	case "list":
 		a.toolListBody(index, result)
-	case "render_html":
-		html := str(args, "html")
-		if html == "" {
-			html = str(result, "source")
-		}
-		codeBlock(t.roundKey("tool-html", index), html, 150, a.secondaryInk())
-		ui.Row().Style(style.Gap(gapField)).Children(func() {
-			flat(locales.Text("导出 HTML")).OnClick(func() {
-				a.exportHTML(fmt.Sprintf("render-%d.html", index), html)
-			})
-			flat(locales.Text("在浏览器打开")).OnClick(func() { a.openHTMLPreview(t.Workspace, html) })
-		})
 	case "ask":
 
 		if qs := list(result, "questions"); len(qs) > 0 {

@@ -24,7 +24,7 @@ func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 	for i := 1; i < 30; i++ {
 		fmt.Fprintf(&diff, "+change-%02d\n", i)
 	}
-	msg := map[string]any{"name": "edit", "toolCallId": "edit-call", "status": "success", "args": `{"files":[{"path":"edited.go"}]}`, "result": map[string]any{"diff": strings.TrimSuffix(diff.String(), "\n")}}
+	msg := map[string]any{"name": "edit", "toolCallId": "edit-call", "status": "success", "args": `{"path":"edited.go","changes":[{"oldText":"package edited","newText":"// added\npackage edited"}]}`, "result": map[string]any{"diff": strings.TrimSuffix(diff.String(), "\n")}}
 	conv.Messages = []map[string]any{msg}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -36,7 +36,7 @@ func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 	if initial > 130 || initial < 115 {
 		t.Fatalf("unexpected compact diff height: %v", initial)
 	}
-	if err := tt.Click("Show more"); err != nil {
+	if err := tt.Click("Show 1 change"); err != nil {
 		t.Fatalf("%v; texts=%v", err, tt.Texts())
 	}
 	expanded := scrollAnchor(t, tt, "Edit diff").H
@@ -75,7 +75,7 @@ func TestEditShortDiffFitsContent(t *testing.T) {
 	conv.Messages = []map[string]any{{
 		"name": "edit", "toolCallId": "short-edit", "status": "success",
 		"args":   `{"files":[{"path":"main.go"}]}`,
-		"result": map[string]any{"path": "main.go", "diff": "@@ -11,2 +11,3 @@\n \n+// main starts the program.\n func main() {"},
+		"result": map[string]any{"path": "main.go", "diff": "@@ -11,4 +11,5 @@\n \n+// main starts the program.\n func main() {\n     run()\n }"},
 	}}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -92,9 +92,9 @@ func TestEditShortDiffFitsContent(t *testing.T) {
 		if strings.HasPrefix(label, "@@ ") {
 			t.Fatalf("chat diff exposes redundant header: %q", label)
 		}
-	}
-	if tt.HasText("Show more") {
-		t.Fatal("short diff should not need expansion")
+		if strings.HasPrefix(label, "Show ") {
+			t.Fatal("short diff should not need expansion")
+		}
 	}
 }
 
@@ -203,18 +203,18 @@ func TestDiffShowsRealLineNumbersAcrossOmittedContext(t *testing.T) {
 	}
 }
 
-func TestEditOmittedContextHasVisibleSeparator(t *testing.T) {
+func TestEditOmittedContextNeedsNoExpansion(t *testing.T) {
 	a := &desktop{}
-	// A pure insertion changes the new-side offset; the gap is still 95 lines.
-	source := "@@ -4,0 +5,1 @@\n+insert\n@@ -100,1 +101,1 @@ second\n-old\n+new"
+	// Six rows fill the preview; only unchanged context follows.
+	source := "@@ -4,0 +5,1 @@\n+insert\n@@ -100,5 +101,5 @@ second\n before\n-old\n-removed\n+new\n+added\n after\n trailing"
 	tt := ui.NewTester(func() {
 		ui.Current().DisableAnimations()
-		ui.Column().Style(s.Width(s.Fill)).Children(func() { a.diffBlock("gap", "test.go", source) })
+		ui.Column().Style(s.Width(s.Fill)).Children(func() { a.diffBlock("gap", "test.go", source, 2) })
 	}, 800, 300)
 	t.Cleanup(tt.Close)
 	tt.Frame()
-	if !tt.HasText("95 unchanged lines") || tt.HasText("@@") {
-		t.Fatalf("expected a context gap without patch headers: %v", tt.Texts())
+	if !tt.HasText("insert") || !tt.HasText("added") || tt.HasText("unchanged lines") || tt.HasText("@@") || tt.HasText("Show ") {
+		t.Fatalf("expected both edits without a gap label or expansion: %v", tt.Texts())
 	}
 }
 
@@ -234,7 +234,7 @@ func TestEditPreviewWheelScrollsOuterTranscript(t *testing.T) {
 			ui.Current().DisableAnimations()
 			ui.ScrollView().TrackScroll(state).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
-					a.diffBlock("edit-wheel", "example.txt", strings.TrimSuffix(b.String(), "\n"))
+					a.diffBlock("edit-wheel", "example.txt", strings.TrimSuffix(b.String(), "\n"), 0)
 					ui.Box().Style(s.Height(1000), s.NoShrink(true))
 				})
 			})
@@ -262,7 +262,7 @@ func TestEditPreviewWheelPassesThroughPatchShapes(t *testing.T) {
 			tt := ui.NewTester(func() {
 				ui.Current().DisableAnimations()
 				ui.ScrollView().TrackScroll(st).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() { a.diffBlock("patch", "main.go", source); ui.Box().Style(s.Height(1000), s.NoShrink(true)) })
+					ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() { a.diffBlock("patch", "main.go", source, 0); ui.Box().Style(s.Height(1000), s.NoShrink(true)) })
 				})
 			}, 700, 400)
 			tt.SetScale(scale)
@@ -350,14 +350,15 @@ func TestEditDiffExpandsOnceAndScrollsInside(t *testing.T) {
 			st := ui.NewScrollState()
 			tt := ui.NewTester(func() {
 				ui.Current().DisableAnimations()
-				ui.ScrollView().TrackScroll(st).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.diffBlock("cap", "large.go", strings.TrimSuffix(b.String(), "\n")) })
+				ui.ScrollView().TrackScroll(st).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.diffBlock("cap", "large.go", strings.TrimSuffix(b.String(), "\n"), 2) })
 			}, 1000, 680)
 			defer tt.Close()
-			if err := tt.Click("Show more"); err != nil {
+			const expand = "Show 2 changes"
+			if err := tt.Click(expand); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if tt.HasText("Show more") || !tt.HasText("Show less") || st.MaxY() > 0 {
+			if tt.HasText(expand) || !tt.HasText("Show less") || st.MaxY() > 0 {
 				t.Fatal("expected a single bounded expansion")
 			}
 			viewport := scrollAnchor(t, tt, "Edit diff")
@@ -371,7 +372,7 @@ func TestEditDiffExpandsOnceAndScrollsInside(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if !tt.HasText("Show more") || tt.HasText("line-199") {
+			if !tt.HasText(expand) || tt.HasText("line-199") {
 				t.Fatal("expanded rows retained")
 			}
 		})

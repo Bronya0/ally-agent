@@ -178,11 +178,12 @@ type App struct {
 	// SetNativeWindow supplies the optional desktop window.
 	window *nativeWindow
 
-	configWriteMu sync.Mutex // serializes config transactions; acquire before mu
-	mu            sync.Mutex
-	config        ConfigState
-	configPath    string
-	configLoadErr error // guarded by mu; defaults must not replace a config we could not load
+	configWriteMu  sync.Mutex // serializes config transactions; acquire before mu
+	mu             sync.Mutex
+	config         ConfigState
+	configPath     string
+	configLoadErr  error // guarded by mu; defaults must not replace a config we could not load
+	configFallback bool  // no settings loaded or committed yet, even after a successful quarantine
 	// pluginMu 串行化插件的安装/删除/启停。安装不是原子操作（挪旧版本到 .old → 新内容
 	// rename 上位），两条导入并发跑时第二次会先 RemoveAll 掉第一次刚挪过去的备份、随后
 	// rename 失败滚进回滚分支——只有串行能把这一串变成原子的。持锁期间只调不会再拿
@@ -1547,11 +1548,13 @@ func (a *App) ensureInitialized() error {
 	os.MkdirAll(a.memoriesDir(), 0755)
 
 	a.config = defaultConfigState()
+	a.configFallback = true
 	a.configLoadErr = nil
 	if loadPath, err := resolveConfigLoadPath(a.configPath); err == nil {
 		var loaded ConfigState
 		if loaded, err = readConfigFile(loadPath); err == nil {
 			a.config = loadedConfig(loaded)
+			a.configFallback = false
 			if loaded.Model != "" || loaded.APIKey != "" || len(loaded.APIKeys) > 0 {
 				if err := persistConfigFile(a.configPath, a.config); err != nil {
 					return fmt.Errorf("migrate model configuration: %w", err)

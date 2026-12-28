@@ -89,7 +89,7 @@ func (a *App) SelectBackgroundImage() (string, error) {
 	if e != nil || p == "" {
 		return p, e
 	}
-	return a.saveBackgroundImageFromFile(p)
+	return a.saveBackgroundImageFromFile(p, nil)
 }
 func (a *App) SelectBackgroundImagePath() (string, error) {
 	return a.selectFile(locales.Text("选择背景图片"))

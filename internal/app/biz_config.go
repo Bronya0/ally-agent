@@ -312,6 +312,7 @@ func (a *App) commitConfig(mutate func(*ConfigState) error) error {
 	contextChanged = scanChanged || contextInputsChanged(a.config, cfg)
 	// persistableConfig already detached the normalized result from the mutator.
 	a.config = cfg
+	a.configFallback = false
 	a.subSlots.setLimit(cfg.SubagentConcurrency)
 	a.mu.Unlock()
 	if scanChanged {

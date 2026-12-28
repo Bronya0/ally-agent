@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	diffMarkerWidth float32 = 10
-	diffFontSize    float32 = 13.5
-	DiffLineHeight  float32 = 20
+	diffMarkerWidth    float32 = 10
+	diffFontSize       float32 = 13.5
+	summaryTextOpacity         = 0.92
+	DiffLineHeight     float32 = 20
 )
 
 // Fixed colors are adaptive native theme tokens, created once. A large
@@ -60,35 +61,32 @@ func DiffRow(marker, body, font string, changed bool, number int, numberWidth fl
 	})
 }
 
-// DiffSummaryRow keeps syntax colors out of both chat diff states. Only
-// the sign and a faint wash encode the change; the gutter stays neutral.
+// DiffSummaryRow shares DiffRow's colors in both chat diff states.
+// Sampled previews hide the line numbers by passing zero width.
 func DiffSummaryRow(line, font string, number int, width float32) {
 	if line == "" {
 		return
 	}
-	fill, mark := s.Transparent, s.Palette.TextMuted
-	ink := s.Palette.TextMuted
 	role := ui.RoleNone
+	opacity := float32(summaryTextOpacity)
 	switch line[0] {
 	case '+':
-		fill, mark, ink, role = summaryAdded, s.Palette.Success, diffContextInk, ui.RoleInsertion
+		role = ui.RoleInsertion
 	case '-':
-		fill, mark, ink, role = summaryRemoved, s.Palette.Danger, diffContextInk, ui.RoleDeletion
+		role = ui.RoleDeletion
+	default:
+		opacity = 0.70
 	}
+	fill, ink := diffColors(role != ui.RoleNone, role == ui.RoleDeletion)
 	body := line[1:]
 	ui.Row().Style(s.Width(s.Fill), s.Height(DiffLineHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(8), s.Background(fill)).Children(func() {
-		if number > 0 {
+		if width > 0 && number > 0 {
 			ui.Text(strconv.Itoa(number)).Style(s.Width(width), s.TextAlign(s.End), s.Font(font), s.FontSize(FontSmall), s.TextColor(s.Palette.TextMuted), s.NoShrink(true)).Unselectable()
 		}
-		ui.Text(line[:1]).Style(s.Width(diffMarkerWidth), s.Font(font), s.FontSize(diffFontSize), s.TextColor(mark), s.NoShrink(true)).Unselectable()
-		text := ui.Text(body).Style(s.Font(font), s.FontSize(diffFontSize), s.TextColor(ink), s.NoShrink(true), s.NoWrap(true), s.FixedLineHeight(DiffLineHeight)).Selectable()
+		ui.Text(line[:1]).Style(s.Width(diffMarkerWidth), s.Font(font), s.FontSize(diffFontSize), s.TextColor(ink), s.Opacity(summaryTextOpacity), s.NoShrink(true)).Unselectable()
+		text := ui.Text(body).Style(s.Font(font), s.FontSize(diffFontSize), s.TextColor(ink), s.Opacity(opacity), s.NoShrink(true), s.NoWrap(true), s.FixedLineHeight(DiffLineHeight)).Selectable()
 		if role != ui.RoleNone {
 			text.Role(role).Label(body)
 		}
 	})
 }
-
-var (
-	summaryAdded   = s.LightDark(s.RGBA(22, 163, 74, 0.055), s.RGBA(78, 200, 126, 0.085))
-	summaryRemoved = s.LightDark(s.RGBA(220, 38, 38, 0.05), s.RGBA(232, 84, 84, 0.085))
-)

@@ -68,14 +68,14 @@ func TestSampledEditDiffUsesNativePreview(t *testing.T) {
 	source, removed, added := edit.GenerateEditDiffPreviewWithCounts(old, newText, 16<<10)
 	patch, note, ok := sampledEditPatch("example.txt", source)
 	if !ok || removed != 1 || added != 1 || strings.Contains(note, "−1 +1") || note == "" ||
-		patchPreviewRows(patch) != 2 || len(source) > 512 {
+		len(patch.Hunks) != 1 || len(patch.Hunks[0].Lines) != 2 || len(source) > 512 {
 		t.Fatalf("sample must be bounded and report one changed line per side: %q, %d/%d", note, removed, added)
 	}
 	a := &desktop{}
 	tt := ui.NewTester(func() {
 		ui.Current().DisableAnimations()
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
-			a.diffBlock("sample", "example.txt", source)
+			a.diffBlock("sample", "example.txt", source, 0)
 		})
 	}, 900, 300)
 	t.Cleanup(tt.Close)
@@ -101,7 +101,7 @@ func TestSampledEditDiffKeepsActualTotalsAndTruncation(t *testing.T) {
 		}
 	}
 	p, note, ok := sampledEditPatch("sample.txt", "@@ -1,99 +1,99 @@\n-old\n+new\n[diff truncated: omitted remaining diff output]")
-	if !ok || note == "" || patchPreviewRows(p) != 2 || strings.Contains(note, "+99") {
+	if !ok || note == "" || len(p.Hunks) != 1 || len(p.Hunks[0].Lines) != 2 || strings.Contains(note, "+99") {
 		t.Fatalf("truncated preview invented counts: %q %+v", note, p.Hunks)
 	}
 }
@@ -109,7 +109,7 @@ func TestSampledEditDiffKeepsActualTotalsAndTruncation(t *testing.T) {
 func TestMalformedEditDiffShowsNoteOnly(t *testing.T) {
 	a := &desktop{}
 	tt := ui.NewTester(func() {
-		a.diffBlock("malformed", "main.go", "@@ malformed @@\n+unparsed text")
+		a.diffBlock("malformed", "main.go", "@@ malformed @@\n+unparsed text", 0)
 	}, 700, 300)
 	t.Cleanup(tt.Close)
 	if !tt.HasText(locales.Text("无法预览改动")) || tt.HasText("@@") || tt.HasText("+unparsed text") || tt.HasText("Edit diff") {
@@ -122,17 +122,20 @@ func TestEditSummaryKeepsOneContextLineAndRealNumbers(t *testing.T) {
 	if !ok {
 		t.Fatal("invalid test patch")
 	}
-	lines := editDiffLines(patch, false)
+	lines, hiddenChanges := editDiffLines(patch, false)
+	if hiddenChanges {
+		t.Fatal("only unchanged context was hidden")
+	}
 	n := len(lines)
 	if n != 5 {
 		t.Fatalf("got %d summary lines", n)
 	}
-	for i, want := range []editSummaryLine{{" before", 250, 0}, {"-old a", 251, 0}, {"-old b", 252, 0}, {"+new", 251, 0}, {" after", 252, 0}} {
+	for i, want := range []editSummaryLine{{" before", 250}, {"-old a", 251}, {"-old b", 252}, {"+new", 251}, {" after", 252}} {
 		if lines[i] != want {
 			t.Fatalf("row %d: %+v, want %+v", i, lines[i], want)
 		}
 	}
-	if full := editDiffLines(patch, true); len(full) != 8 || full[0].line != " first" || full[7].line != " last" {
+	if full, _ := editDiffLines(patch, true); len(full) != 8 || full[0].line != " first" || !slices.Equal(full[2:7], lines) || full[7].line != " last" || full[7].number != 253 {
 		t.Fatal("summary altered full patch")
 	}
 }

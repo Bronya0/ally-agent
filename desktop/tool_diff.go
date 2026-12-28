@@ -172,76 +172,56 @@ const (
 	expandedEditDiffRows = 15
 )
 
-func patchPreviewRows(p editor.FilePatch) int {
-	rows := 0
-	for _, h := range p.Hunks {
-		for _, line := range h.Lines {
-			if !strings.HasPrefix(line, "\\") {
-				rows++
-			}
-		}
-	}
-	return rows
-}
-
 type editSummaryLine struct {
-	line        string
-	number, gap int
+	line   string
+	number int
 }
 
-// Keep one adjacent context line on either side of each change. Advance both
-// source cursors through hidden context, but never count a newline note.
-func editDiffLines(p editor.FilePatch, expanded bool) (out []editSummaryLine) {
-	lastOld := 0
+// Deletions use original line numbers; other rows use saved line numbers.
+// Hidden context advances both counters, but newline notes advance neither.
+func editDiffLines(p editor.FilePatch, expanded bool) (out []editSummaryLine, hiddenChanges bool) {
 	for _, h := range p.Hunks {
 		old, next := h.OldStart, h.NewStart
-		if h.OldLines == 0 {
-			old++
-		}
-		if h.NewLines == 0 {
-			next++
-		}
 		changed := false
 		for i, line := range h.Lines {
 			if strings.HasPrefix(line, "\\") {
 				continue
 			}
+			if !expanded && len(out) == compactEditDiffRows {
+				if line[0] == '+' || line[0] == '-' {
+					return out, true
+				}
+				continue
+			}
 			nextChanged := i+1 < len(h.Lines) && (strings.HasPrefix(h.Lines[i+1], "+") || strings.HasPrefix(h.Lines[i+1], "-"))
 			show := expanded || line[0] != ' ' || changed || nextChanged
 			changed = line[0] != ' '
-			if show {
-				number := next
-				if line[0] == '-' {
-					number = old
-				}
-				gap := 0
-				if len(out) > 0 {
-					gap = max(0, old-lastOld)
-				}
-				out = append(out, editSummaryLine{line, number, gap})
-				if !expanded && len(out) == compactEditDiffRows {
-					return
-				}
+			number := next
+			if line[0] == '-' {
+				number = old
+			} else {
+				next++
 			}
 			if line[0] != '+' {
 				old++
 			}
-			if line[0] != '-' {
-				next++
-			}
 			if show {
-				lastOld = old
+				out = append(out, editSummaryLine{line, number})
 			}
 		}
 	}
-	return
+	return out, false
 }
 
-func (a *desktop) editDiffView(key string, patch editor.FilePatch, note string, expanded bool) int {
-	lines := editDiffLines(patch, expanded)
-	width := float32(32)
-	for _, row := range lines {
-		width = max(width, float32(len(strconv.Itoa(row.number))*8+6))
+func (a *desktop) editDiffView(key string, patch editor.FilePatch, note string, expanded bool) bool {
+	lines, hiddenChanges := editDiffLines(patch, expanded)
+	var width float32
+	if note == "" {
+		var largest int
+		for _, row := range lines {
+			largest = max(largest, row.number)
+		}
+		width = max(32, float32(len(strconv.Itoa(largest))*8+6))
 	}
 	box := ui.ScrollView().Label("Edit diff").Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true))
 	if expanded {
@@ -256,24 +236,14 @@ func (a *desktop) editDiffView(key string, patch editor.FilePatch, note string, 
 	box.Children(func() {
 		ui.Column().Style(s.MinWidth(func() float32 { return size.Get().Width }), s.NoShrink(true)).Children(func() {
 			for _, row := range lines {
-				if row.gap > 0 && note == "" {
-					label := fmt.Sprintf("… %d unchanged lines …", row.gap)
-					if row.gap == 1 {
-						label = "… 1 unchanged line …"
-					}
-					fieldNote(label, a.secondaryInk())
-				}
-				if note != "" {
-					row.number = 0
-				}
 				uikit.DiffSummaryRow(row.line, monoFamily, row.number, width)
 			}
 		})
 	})
-	return len(lines)
+	return hiddenChanges
 }
 
-func (a *desktop) diffBlock(key, path, source string) {
+func (a *desktop) diffBlock(key, path, source string, changeCount int) {
 	if source == "" {
 		return
 	}
@@ -286,17 +256,19 @@ func (a *desktop) diffBlock(key, path, source string) {
 		fieldNote(locales.Text("无法预览改动"), a.secondaryInk())
 		return
 	}
-	rows := patchPreviewRows(patch)
 	expanded := ui.NewSignal(false)
 	ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)).Children(func() {
 		ui.DynamicOn(expanded.Get, func(open bool) {
-			shown := a.editDiffView(key, patch, sampleNote, open)
-			if !open && shown >= rows {
-				return
-			}
-			id, label := "-more", "Show more"
-			if open {
-				id, label = "-less", "Show less"
+			hiddenChanges := a.editDiffView(key, patch, sampleNote, open)
+			id, label := "-less", "Show less"
+			if !open {
+				if !hiddenChanges {
+					return
+				}
+				id, label = "-more", "Show more"
+				if changeCount > 0 {
+					label = "Show " + countLabel(changeCount, "change")
+				}
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 				transcriptAction(key+id, label).OnClick(func() {

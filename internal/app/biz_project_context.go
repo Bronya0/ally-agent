@@ -12,11 +12,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -208,32 +211,53 @@ func buildCodeGraphPromptPart(workspace string) string {
 	return promptBlock("code-graph", "reference-only", "Reference navigation map; verify current source before editing.\n\n"+cg)
 }
 
-// saveBackgroundImageFromFile reads the user-selected file, validates size
-// and image type, writes it to ~/.ally_agent/background.<ext>, purges stale
-// variants, and persists the filename in ConfigState.BackgroundImage.
-// Returns the stored filename. Called by SelectBackgroundImage after the
-// dialog returns a path; separated so the heavy I/O lives in the
-// project-context module alongside other ~/.ally_agent file handling.
-func (a *App) saveBackgroundImageFromFile(srcPath string) (string, error) {
-	data, ext, err := readBackgroundImageFromFile(srcPath)
-	if err != nil {
-		return "", err
+// An empty path clears the background. Decode before taking the config lock,
+// then publish a fresh file and the form changes in one settings transaction.
+func (a *App) saveBackgroundImageFromFile(srcPath string, update func(*ConfigState)) (string, error) {
+	dir := a.AppDataDir()
+	var name, dest string
+	var data []byte
+	if srcPath != "" {
+		var ext string
+		var err error
+		data, ext, err = ReadBackgroundImageData(srcPath)
+		if err != nil {
+			return "", err
+		}
+		// A readable header alone doesn't guarantee the replacement will display.
+		if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+			return "", fmt.Errorf("cannot decode background image: %w", err)
+		}
+		name = "background." + uuid.NewString() + "." + ext
+		dest = filepath.Join(dir, name)
 	}
-	filename := "background." + ext
-	dest := filepath.Join(appDataDir(), filename)
-	if err := os.WriteFile(dest, data, 0o600); err != nil {
-		return "", fmt.Errorf("write background image failed: %w", err)
-	}
-	purgeStaleBackgroundFiles(appDataDir(), filename)
-	if err := a.updateConfigAndPersist(func(cfg *ConfigState) {
-		cfg.BackgroundImage = filename
+	if err := a.saveSettingsConfig(func(cfg *ConfigState) error {
+		if update != nil {
+			update(cfg)
+		}
+		cfg.BackgroundImage = name
+		if dest != "" {
+			return writeAtomicBytes(dest, data, 0600)
+		}
+		return nil
 	}); err != nil {
+		if dest != "" {
+			_ = os.Remove(dest)
+		}
 		return "", err
 	}
-	return filename, nil
+	// Another save may have won after commit. Keep its image, not ours.
+	a.configWriteMu.Lock()
+	a.mu.Lock()
+	keep := a.config.BackgroundImage
+	a.mu.Unlock()
+	purgeStaleBackgroundFiles(dir, keep)
+	a.configWriteMu.Unlock()
+	return name, nil
 }
 
-func readBackgroundImageFromFile(srcPath string) ([]byte, string, error) {
+// ReadBackgroundImageData applies the same byte and pixel limits on save and display.
+func ReadBackgroundImageData(srcPath string) ([]byte, string, error) {
 	file, err := os.Open(srcPath)
 	if err != nil {
 		return nil, "", fmt.Errorf("read selected image failed: %w", err)
@@ -249,19 +273,15 @@ func readBackgroundImageFromFile(srcPath string) ([]byte, string, error) {
 	if len(data) > backgroundImageMaxBytes {
 		return nil, "", fmt.Errorf("image too large: %d bytes (max %d)", len(data), backgroundImageMaxBytes)
 	}
-	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(srcPath), "."))
-	mime := imageExtToMIME(ext)
-	if mime == "" {
-		// Unknown extension: sniff from the first 512 bytes.
-		sniff := data
-		if len(sniff) > 512 {
-			sniff = sniff[:512]
-		}
-		mime = http.DetectContentType(sniff)
-		if !strings.HasPrefix(mime, "image/") {
-			return nil, "", fmt.Errorf("selected file is not an image (detected %s)", mime)
-		}
-		ext = mimeToImageExt(mime)
+	info, ext, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || imageExtToMIME(ext) == "" {
+		return nil, "", errors.New("invalid or unsupported background image")
+	}
+	if info.Width <= 0 || info.Height <= 0 || info.Width > 64_000_000/info.Height {
+		return nil, "", errors.New("invalid background image dimensions (max 64 megapixels)")
+	}
+	if ext == "jpeg" {
+		ext = "jpg"
 	}
 	return data, ext, nil
 }
@@ -269,21 +289,8 @@ func readBackgroundImageFromFile(srcPath string) ([]byte, string, error) {
 // ClearBackgroundImage removes the stored background image file and clears
 // the ConfigState.BackgroundImage field. Safe to call when no image is set.
 func (a *App) ClearBackgroundImage() error {
-	if err := a.ensureInitialized(); err != nil {
-		return err
-	}
-	a.mu.Lock()
-	current := a.config.BackgroundImage
-	a.mu.Unlock()
-	if err := a.updateConfigAndPersist(func(cfg *ConfigState) {
-		cfg.BackgroundImage = ""
-	}); err != nil {
-		return err
-	}
-	if current != "" {
-		_ = os.Remove(filepath.Join(appDataDir(), current))
-	}
-	return nil
+	_, err := a.saveBackgroundImageFromFile("", nil)
+	return err
 }
 
 // GetBackgroundImageURL returns the stored background image as a data URL
@@ -302,7 +309,7 @@ func (a *App) GetBackgroundImageURL() (string, error) {
 	if name == "" {
 		return "", nil
 	}
-	full := filepath.Join(appDataDir(), name)
+	full := filepath.Join(a.AppDataDir(), name)
 	data, err := os.ReadFile(full)
 	if err != nil {
 		// File missing after a manual delete: silently clear so the UI falls
@@ -368,25 +375,5 @@ func imageExtToMIME(ext string) string {
 		return "image/bmp"
 	default:
 		return ""
-	}
-}
-
-// mimeToImageExt maps a sniffed image MIME type back to a file extension
-// for storage. Falls back to "png" for unknown image subtypes since the
-// sniff is only used when the user-selected extension was unrecognized.
-func mimeToImageExt(mime string) string {
-	switch mime {
-	case "image/png":
-		return "png"
-	case "image/jpeg":
-		return "jpg"
-	case "image/webp":
-		return "webp"
-	case "image/gif":
-		return "gif"
-	case "image/bmp":
-		return "bmp"
-	default:
-		return "png"
 	}
 }

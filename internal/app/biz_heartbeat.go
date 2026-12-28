@@ -159,6 +159,10 @@ func (a *App) SaveHeartbeat(minutes int, keys []string) error {
 	defer h.mu.Unlock()
 	next := heartbeatFile{Minutes: minutes}
 	a.mu.Lock()
+	if a.configLoadErr != nil || (a.configFallback && len(h.state.Rows) > 0) {
+		a.mu.Unlock()
+		return errors.New("settings were not loaded; restore or save model settings before changing heartbeat")
+	}
 	for _, m := range a.config.Models {
 		key := m.HeartbeatKey()
 		if slices.Contains(keys, key) {
@@ -225,6 +229,13 @@ func (a *App) startHeartbeat(ctx context.Context) {
 }
 
 func (a *App) heartbeatRound(parent context.Context) time.Duration {
+	// Fallback settings are not evidence that monitored models were deleted.
+	a.mu.Lock()
+	fallback := a.configFallback
+	a.mu.Unlock()
+	if fallback {
+		return 0
+	}
 	h := &a.heartbeat
 	h.mu.Lock()
 	if len(h.state.Rows) == 0 {

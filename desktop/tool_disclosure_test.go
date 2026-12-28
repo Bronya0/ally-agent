@@ -37,6 +37,12 @@ func TestToolDetailOnlyMountedWhileOpen(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				if tc.name == "render_html" {
+					if strings.Contains(strings.Join(tt.Texts(), " "), tc.detail) || len(a.previewRequests) != 1-step%2 {
+						t.Fatalf("step %d: previews=%d texts=%v", step, len(a.previewRequests), tt.Texts())
+					}
+					continue
+				}
 				if strings.Contains(strings.Join(tt.Texts(), " "), tc.detail) != (step == 1) {
 					t.Fatalf("step %d: %v", step, tt.Texts())
 				}

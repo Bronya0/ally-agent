@@ -2,6 +2,7 @@
 package app
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -139,7 +140,8 @@ func TestNativeSettingsBackgroundChangesCommitWithForm(t *testing.T) {
 	}
 	base, _ := a.GetConfig()
 	source := filepath.Join(t.TempDir(), "picked.png")
-	if err := os.WriteFile(source, []byte("new-image"), 0600); err != nil {
+	png := imageTestPNG(t)
+	if err := os.WriteFile(source, png, 0600); err != nil {
 		t.Fatal(err)
 	}
 	draft := cloneConfig(base)
@@ -163,7 +165,7 @@ func TestNativeSettingsBackgroundChangesCommitWithForm(t *testing.T) {
 	if stored.BackgroundImage == "background.png" || stored.BackgroundImage == "" {
 		t.Fatal("new image was not committed")
 	}
-	if data, err := os.ReadFile(filepath.Join(filepath.Dir(a.configPath), stored.BackgroundImage)); err != nil || string(data) != "new-image" {
+	if data, err := os.ReadFile(filepath.Join(filepath.Dir(a.configPath), stored.BackgroundImage)); err != nil || !bytes.Equal(data, png) {
 		t.Fatal("committed image is missing")
 	}
 	clear := ""
