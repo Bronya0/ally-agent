@@ -533,6 +533,33 @@ func (a *desktop) applyChatModelDeletion(cfg backend.ConfigState, id backend.Mod
 	a.publishModelConfig(cfg)
 }
 
+func (a *desktop) applyDeletedModels(cfg backend.ConfigState, deleted []backend.ModelConfig) {
+	for _, model := range deleted {
+		a.applyChatModelDeletion(cfg, modelIdentity(model), modelOption(model))
+	}
+	a.reconcileModelEditorAfterDeletion(cfg)
+}
+
+func (a *desktop) reconcileModelEditorAfterDeletion(cfg backend.ConfigState) {
+	if a.modelPrevious == nil {
+		return
+	}
+	index := -1
+	for i, model := range cfg.Models {
+		if sameModelIdentity(modelIdentity(model), *a.modelPrevious) {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		a.modelEdit = -1
+		a.modelPrevious = nil
+		a.modelBaseline = nil
+		return
+	}
+	a.modelEdit = index
+}
+
 func (a *desktop) publishModelConfig(cfg backend.ConfigState) {
 	a.config = cfg
 	a.touchUI("models")

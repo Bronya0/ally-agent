@@ -134,6 +134,24 @@ func (a *desktop) loadOAuthAccounts() {
 	}()
 }
 
+func (v *oauthView) finishDeletion(id string, accounts []chatgpt.Account, reloadErr error, result chatgpt.LogoutResult) {
+	if reloadErr == nil {
+		v.accounts = accounts
+	} else {
+		kept := make([]chatgpt.Account, 0, len(v.accounts))
+		for _, account := range v.accounts {
+			if account.ID != id {
+				kept = append(kept, account)
+			}
+		}
+		v.accounts = kept
+	}
+	v.notice = locales.Text("账号已删除")
+	if !result.RemoteRevoked {
+		v.notice = locales.Text("本地账号已删除，远程授权未撤销")
+	}
+}
+
 func (o oauthView) account(id string) *chatgpt.Account {
 	for i := range o.accounts {
 		if o.accounts[i].ID == id {
@@ -258,10 +276,18 @@ func (a *desktop) logoutOAuth() {
 	epoch := o.epoch
 	o.change(func(v *oauthView) { v.loggingOut, v.loading, v.models = true, false, nil })
 	go func() {
-		result, err := a.core.LogoutChatGPT(id)
+		result, logoutErr := a.core.LogoutChatGPT(id)
 		var accounts []chatgpt.Account
-		if err == nil {
-			accounts, err = a.core.GetChatGPTAccounts()
+		var reloadErr error
+		var removedModels []backend.ModelConfig
+		var nextConfig backend.ConfigState
+		var cleanupErr error
+		if logoutErr == nil {
+			removedModels, cleanupErr = a.core.DeleteChatGPTAccountModels(id)
+			if cleanupErr == nil && len(removedModels) > 0 {
+				nextConfig, cleanupErr = a.core.GetConfig()
+			}
+			accounts, reloadErr = a.core.GetChatGPTAccounts()
 		}
 		a.win.Update(func() {
 			if a.oauth != o || o.epoch != epoch || a.closing {
@@ -269,14 +295,15 @@ func (a *desktop) logoutOAuth() {
 			}
 			o.change(func(v *oauthView) {
 				v.loggingOut = false
-				if err != nil {
-					v.notice = err.Error()
+				if logoutErr != nil {
+					v.notice = logoutErr.Error()
 					return
 				}
-				v.accounts = accounts
-				v.notice = locales.Text("账号已删除")
-				if !result.RemoteRevoked {
-					v.notice = locales.Text("本地账号已删除，远程授权未撤销")
+				v.finishDeletion(id, accounts, reloadErr, result)
+				if cleanupErr != nil {
+					v.notice = cleanupErr.Error()
+				} else if len(removedModels) > 0 {
+					a.applyDeletedModels(nextConfig, removedModels)
 				}
 				if v.account(id) == nil {
 					a.modelDraft.OAuthAccountID = ""

@@ -495,6 +495,19 @@ func TestLogoutRemovesAccountRegistration(t *testing.T) {
 	}
 }
 
+func TestLogoutUnknownAccountClearsPausedState(t *testing.T) {
+	f := fixture(t)
+	if _, err := f.m.Logout(context.Background(), f.s.Client(), "missing-account"); err == nil {
+		t.Fatal("deleting a missing account succeeded")
+	}
+	f.m.mu.Lock()
+	_, paused := f.m.paused["missing-account"]
+	f.m.mu.Unlock()
+	if paused {
+		t.Fatal("missing account left a paused credential entry")
+	}
+}
+
 func TestLogoutStorageFailureStillStopsLocalUse(t *testing.T) {
 	f := fixture(t)
 	a := f.login("")

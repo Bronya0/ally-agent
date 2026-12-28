@@ -32,6 +32,7 @@ const requestedScopes = "openid profile email offline_access resource.invoke cha
 
 var errSession = errors.New("ChatGPT sign-in required")
 var errPermission = errors.New("ChatGPT plan permission required")
+var errAccountNotFound = errors.New("ChatGPT account registration not found")
 
 // IsPermanent prevents runtime retries from looping on a signed-out account,
 // missing consent or a terminal refresh error. Network/5xx failures retain their
@@ -155,7 +156,7 @@ func (m *Manager) Login(ctx context.Context, client *http.Client, id string, con
 		if id != "" {
 			c := find(v, id)
 			if c == nil {
-				return false, errors.New("ChatGPT account registration not found")
+				return false, errAccountNotFound
 			}
 			original = *c
 		}
@@ -461,7 +462,7 @@ func (m *Manager) Logout(ctx context.Context, client *http.Client, id string) (L
 			}
 		}
 		if idx < 0 {
-			return false, errors.New("ChatGPT account registration not found")
+			return false, errAccountNotFound
 		}
 		c := v.Accounts[idx]
 		if c.Refresh != "" {
@@ -500,11 +501,13 @@ func (m *Manager) Logout(ctx context.Context, client *http.Client, id string) (L
 	})
 	if err != nil {
 		result.LocalCleared = false
-	} else {
-		m.mu.Lock()
-		delete(m.paused, id)
-		m.mu.Unlock()
+		if !errors.Is(err, errAccountNotFound) {
+			return result, err
+		}
 	}
+	m.mu.Lock()
+	delete(m.paused, id)
+	m.mu.Unlock()
 	return result, err
 }
 func validEndpoint(endpoint, issuer string) bool {
