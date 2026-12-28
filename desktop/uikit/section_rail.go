@@ -35,6 +35,7 @@ func SectionRail[T comparable](o SectionRailOptions[T]) {
 	hover := ui.NewSignal(-1)
 	hot := ui.NewSelector(hover)
 	scroll := ui.NewScrollState()
+	glide := ShortGlide()
 	markers := ui.List(o.Items, func(item T) T { return item }, func(item T, row ui.ListRow) {
 		button := ui.ButtonBase().Label(o.Text(item)).KeepFocus().OnClick(func() { o.Jump(item) }).Style(
 			s.Width(sectionWidth), s.Height(sectionStep), s.Justify(s.Center), s.Align(s.Start), s.Cursor(s.CursorPointer))
@@ -46,7 +47,7 @@ func SectionRail[T comparable](o SectionRailOptions[T]) {
 			}
 		})
 		button.Children(func() {
-			ui.Box().PassThrough(true).Style(s.Width(8), s.Height(2), s.Radius(1), s.Background(s.Palette.Text), s.Opacity(func() float32 {
+			brightness := func() float32 {
 				switch {
 				case hot.Is(row.Index()):
 					return 1
@@ -55,20 +56,29 @@ func SectionRail[T comparable](o SectionRailOptions[T]) {
 				default:
 					return 0.3
 				}
-			}))
+			}
+			ui.Box().PassThrough(true).Style(s.Width(8), s.Height(2), s.Radius(1), s.Background(s.Palette.Text), s.Opacity(brightness))
 		})
 	}).Label(o.Label).RowHeight(sectionStep).RowStyle(s.Of(s.Padding(0), s.Background(s.Transparent))).Style(
-		s.Position(s.Absolute), s.Left(sectionLeft), s.Top(top), s.Width(sectionWidth), s.Height(height.Get))
+		s.Position(s.Absolute), s.Left(sectionLeft), s.Top(top), s.Width(sectionWidth), s.Height(height.Get),
+		ui.Animate(&ui.Transition{Animation: glide, Position: true}))
 	markers.Key(o.Key).Scrollbars(false).TrackScroll(scroll).KeepFocus()
 	// Follow only document changes, not the user's independent rail scrolling.
 	type target struct {
 		index  int
 		height float32
 	}
-	ui.Watch(func() target { return target{current.Get(), height.Get()} }, func(to, _ target) {
+	ui.Watch(func() target { return target{current.Get(), height.Get()} }, func(to, prev target) {
 		at, y := float32(to.index*sectionStep), scroll.Y()
-		if to.index >= 0 && (at < y || at+sectionStep > y+to.height) {
+		if to.index < 0 || (at >= y && at+sectionStep <= y+to.height) {
+			return
+		}
+		// Open history at its current section. Once mounted, move only
+		// enough to reveal the new mark instead of jumping half a page.
+		if prev.height == 0 || at < y-to.height || at+sectionStep > y+2*to.height {
 			markers.ScrollTo(to.index, s.Center)
+		} else {
+			markers.ScrollTo(to.index, 0, glide)
 		}
 	})
 	ui.Show(func() bool { return hover.Get() >= 0 && hover.Get() < len(o.Items()) }, func() {

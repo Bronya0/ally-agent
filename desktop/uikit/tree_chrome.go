@@ -16,7 +16,7 @@ func QuietTree[T any, K comparable, V ui.ListValue[T]](roots V, key func(T) K, c
 // QuietTreeRow paints hover on the native row only when not selected, keeping
 // the selection and hover fill aligned over the whole row.
 func QuietTreeRow(item ui.TreeRow) ui.Element {
-	return item.Element().Style(s.When(func() bool { return !item.Selected() }, s.Hover(s.Background(s.Palette.SurfaceHover))), ColorTransition())
+	return item.Element().Style(s.When(func() bool { return !item.Selected() }, s.Hover(s.Background(s.Palette.SurfaceHover))))
 }
 
 type IndentedTreeRowOptions struct {

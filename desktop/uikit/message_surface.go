@@ -67,7 +67,7 @@ type HoverFooterOptions struct {
 	Show        func() bool
 }
 
-// HoverFooter fades affordances without removing their layout space. The
+// HoverFooter hides affordances without removing their layout space. The
 // caller decides whether an individual hidden affordance should accept input.
 func HoverFooter(o HoverFooterOptions, build func()) ui.Element {
 	row := ui.Row().Key(o.Key).Style(s.Height(o.Height), s.Gap(o.Gap))
@@ -83,10 +83,5 @@ func HoverFooter(o HoverFooterOptions, build func()) ui.Element {
 	if show == nil {
 		show = HoverOrFocus(row)
 	}
-	return HoverFade(row, func() float32 {
-		if show() {
-			return 1
-		}
-		return 0
-	}).Children(build)
+	return HoverVisibility(row, show).Children(build)
 }

@@ -87,11 +87,11 @@ func tabsSignal(v *ui.Signal[int], o TabOptions, secondary s.Color, labels ...st
 		chrome = s.Of(s.Radius(RadiusSmall), ChoiceColors(s.Palette.Accent, secondary))
 	case o.Secondary:
 		chrome = s.Of(s.Radius(0), s.Padding(0, 3), s.TextColor(secondary), s.Hover(s.TextColor(s.Palette.Text)),
-			s.Checked(s.TextColor(s.Palette.Accent)), ColorTransition())
+			s.Checked(s.TextColor(s.Palette.Accent)))
 	default:
 		chrome = s.Of(s.Radius(0), s.Height(36), s.Padding(0, 4), s.TextColor(secondary), s.Hover(s.TextColor(s.Palette.Text)),
 			s.BorderWidth(0, 0, 2, 0), s.BorderColor(s.Transparent),
-			s.Checked(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)), ColorTransition())
+			s.Checked(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)))
 	}
 	return track.Children(func() {
 		for _, label := range labels {

@@ -193,7 +193,9 @@ func TextAreaBuffer(value *ui.TextBuffer) ui.Element {
 func TextAreaBufferStatus(value *ui.TextBuffer, status FieldStatus) ui.Element {
 	return InputChromeStatus(ui.TextAreaBuffer(value).Element, status)
 }
-func Modal(open *ui.Signal[bool], build func(ui.Element)) { ui.Dialog(open, build) }
+func Modal(open *ui.Signal[bool], build func(ui.Element)) {
+	ui.Dialog(open, func(panel ui.Element) { build(panel.Style(FadeInOut())) })
+}
 func Popover(anchor ui.Element, open *ui.Signal[bool], build func(ui.Element)) {
 	ui.Popover(anchor, open, build)
 }

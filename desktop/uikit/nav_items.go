@@ -57,7 +57,7 @@ func NavItemOn(b ui.Element, label string, o NavItemOptions) ui.Element {
 			ui.Icon(o.Icon).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.TextColor(iconColor))
 		}
 	}
-	b.Style(s.Background(fill), s.TextColor(color), ColorTransition())
+	b.Style(s.Background(fill), s.TextColor(color))
 	return b.Children(func() {
 		if !o.Expanded {
 			ui.Row().Style(s.Width(NavBadgeSize), s.Height(NavBadgeSize), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(NavBadgeRadius)).Children(func() {
@@ -95,7 +95,7 @@ func CaptionButton(id, tip string, icon *ui.SVG, background s.Color, close bool,
 	if close {
 		fill, color = s.Hex("#e81123"), s.Hex("#ffffff")
 	}
-	b.Style(s.Background(background), s.TextColor(SecondaryInk(ink)), s.Hover(s.Background(fill), s.TextColor(color)), ColorTransition()).DrawOver(func(p *ui.Painter, r ui.Rect) {
+	b.Style(s.Background(background), s.TextColor(SecondaryInk(ink)), s.Hover(s.Background(fill), s.TextColor(color))).DrawOver(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, s.Palette.Border, 0)
 	})
 	return b.Children(func() {
@@ -126,7 +126,7 @@ func RowActions(row ui.Element, height, right float32, fill s.Color, build func(
 	bar.Children(func() { build(show) })
 }
 
-// HoverAction disables invisible controls as well as fading them; an invisible
+// HoverAction disables invisible controls as well as hiding them; an invisible
 // action must not intercept pointer or keyboard activation.
 func HoverAction(button ui.Element, show func() bool, disabled bool) {
 	if disabled {
@@ -140,12 +140,7 @@ func HoverAction(button ui.Element, show func() bool, disabled bool) {
 // the controls. nil means the action is enabled whenever visible.
 func HoverActionWhen(button ui.Element, show, disabled func() bool) {
 	button.Style(s.NoShrink(true)).Disabled(func() bool { return !show() || disabled != nil && disabled() })
-	HoverFade(button, func() float32 {
-		if show() {
-			return 1
-		}
-		return 0
-	})
+	HoverVisibility(button, show)
 }
 
 // SidebarRow is the dense list-row surface used beneath navigation groups.
@@ -194,9 +189,9 @@ func SidebarRowLabel(label string, ink s.Color, fill bool) ui.Element {
 	return t.TooltipTruncated()
 }
 
-func SidebarRowIcon(icon *ui.SVG, ink s.Color) {
+func SidebarRowIcon[V ui.SVGValue](icon V, ink s.Color) {
 	ui.Box().Style(s.Width(NavIconSize), s.Height(NavIconSize), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		if icon != nil {
+		if svg, static := any(icon).(*ui.SVG); !static || svg != nil {
 			ui.Icon(icon).Style(s.Width(NavIconSize), s.Height(NavIconSize), s.TextColor(ink))
 		}
 	})

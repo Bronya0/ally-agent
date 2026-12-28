@@ -7,7 +7,7 @@ import (
 
 // Dialog adds Ally's chrome to the headless native dialog. Keep it mounted;
 // callers can update its content without re-opening the layer or losing focus.
-// Dialogs stay opaque; only short-lived menus and popups use PopupTransition.
+// Only the panel gets a transition; MyGo synchronizes its backdrop.
 func Dialog(open *ui.Signal[bool], width float32, build func(ui.Element)) {
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		DialogBackdrop(backdrop)
@@ -21,7 +21,7 @@ func DialogBackdrop(backdrop ui.Element) {
 	backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.48)))
 }
 
-// DialogPanel styles the surface; the caller chooses whether it animates.
+// DialogPanel sizes the shared dialog surface to fit the window.
 func DialogPanel(panel ui.Element, width float32) {
 	size := ui.Current().Size()
 	panel.Style(s.Width(func() float32 { w := size.Get().Width; return min(max(width, w*0.55), w*0.92) }),
@@ -32,10 +32,10 @@ func DialogPanel(panel ui.Element, width float32) {
 // DialogChrome applies the common surface without imposing dialog dimensions.
 func DialogChrome(panel ui.Element, padding float32) {
 	panel.Style(s.Padding(padding), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(RadiusCard),
-		s.Shadow(s.BoxShadow{Y: 10, Blur: 30, Color: s.RGBA(0, 0, 0, 0.25)}))
+		s.Shadow(s.BoxShadow{Y: 10, Blur: 30, Color: s.RGBA(0, 0, 0, 0.25)}), FadeInOut())
 }
 
-// PopupTransition applies the same motion to menus, dialogs and popovers.
+// PopupTransition adds a small translation to menus and popovers.
 func PopupTransition() s.Attr {
 	return s.Of(
 		s.Enter(s.Opacity(0), s.Y(6)), s.Exit(s.Opacity(0), s.Y(4)),

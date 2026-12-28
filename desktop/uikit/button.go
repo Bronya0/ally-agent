@@ -93,7 +93,7 @@ const (
 // 用 IconButtonSized 把这个比例套在原尺寸上，图标才不会被连带放大。
 const IconGlyphScale float32 = 0.62
 
-// IconButton 是唯一无字方块按钮工厂：和 Button 同一套圆角、悬停渐变和
+// IconButton 是唯一无字方块按钮工厂：和 Button 同一套圆角、悬停反馈和
 // 图标缩放比例，尺寸由调用方定。
 func IconButton(id, tip string, icon *ui.SVG, size float32, tone IconTone, fn func(), ink ...s.Color) ui.Element {
 	return IconButtonSized(id, tip, icon, max(size, IconButtonMinHit), size*IconGlyphScale, tone, fn, ink...)
@@ -107,6 +107,16 @@ func IconButtonSized(id, tip string, icon *ui.SVG, size, glyph float32, tone Ico
 
 // IconButtonOn draws the same glyph and chrome on a MenuBase trigger.
 func IconButtonOn(trigger ui.Element, tip string, icon *ui.SVG, size, glyph float32, tone IconTone, ink ...s.Color) ui.Element {
+	b := Tooltip(trigger.Style(s.Width(size), s.Height(size)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Radius(RadiusSmall)).Label(tip), tip).Style(s.Cursor(s.CursorPointer))
+	b.Style(IconButtonTone(tone, ink...))
+	if icon != nil {
+		b.Children(func() { ui.Icon(icon).Style(s.Width(glyph), s.Height(glyph)) })
+	}
+	return b
+}
+
+// IconButtonTone lets a retained toggle change its emphasis without losing focus.
+func IconButtonTone(tone IconTone, ink ...s.Color) s.Attr {
 	muted := SecondaryInk(ink)
 	color, hoverColor := muted, s.Palette.Text
 	fill, hoverFill := s.Transparent, s.Palette.SurfaceHover
@@ -121,14 +131,7 @@ func IconButtonOn(trigger ui.Element, tip string, icon *ui.SVG, size, glyph floa
 	case IconAccentOn:
 		color, hoverColor, hoverFill = s.Palette.Accent, s.Palette.AccentHover, s.Transparent
 	}
-
-	b := Tooltip(trigger.Style(s.Width(size), s.Height(size)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Radius(RadiusSmall)).Label(tip), tip).Style(s.Cursor(s.CursorPointer))
-
-	b.Style(s.Background(fill), s.TextColor(color), s.Hover(s.Background(hoverFill), s.TextColor(hoverColor)), s.Pressed(s.Background(hoverFill), s.TextColor(hoverColor)), ColorTransition())
-	if icon != nil {
-		b.Children(func() { ui.Icon(icon).Style(s.Width(glyph), s.Height(glyph)) })
-	}
-	return b
+	return s.Of(s.Background(fill), s.TextColor(color), s.Hover(s.Background(hoverFill), s.TextColor(hoverColor)), s.Pressed(s.Background(hoverFill), s.TextColor(hoverColor)))
 }
 
 // IconButtonMinHit is the default minimum target for small icon actions. A

@@ -110,7 +110,7 @@ func menuRow(item ui.Element, label string, selected, danger bool) ui.Element {
 	}
 	return item.Label(label).Style(s.Width(s.Fill), s.NoShrink(true), s.MinHeight(31), s.MinWidth(0),
 		s.Padding(5, 9), s.Gap(GapField), s.Align(s.Center), s.Radius(RadiusSmall), s.Background(fill),
-		s.Hover(hover), s.Focused(hover), ColorTransition())
+		s.Hover(hover), s.Focused(hover))
 }
 
 type MenuItemOptions struct {

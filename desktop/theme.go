@@ -19,20 +19,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// ---- Motion --------------------------------------------------------------
-
-// motionFade is the shared hover and focus colour transition. Borders and fills
-// snap by default, which reads as a jolt the instant one lights up; every
-// interactive surface fades the same way instead.
-const motionFade = uikit.HoverDuration
-
-// fadeColor animates a hover/focus colour on e. It needs a stable element key:
-// an element rebuilt without one smooths nothing, because the animation state
-// lives on the node, which is why interactive widgets are created with c.Key.
-func fadeColor(e ui.Element, key string, target style.Color) style.Color {
-	return target
-}
-
 // ---- Design tokens -------------------------------------------------------
 
 const (

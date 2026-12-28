@@ -219,7 +219,7 @@ func (a *desktop) imageModelTestDialog() {
 	// Native DialogFor uses the current test as both identity and open state.
 	// Dismissal drops the input images and results from the page state.
 	ui.DialogFor(s.test, func(t *imageModelTest, panel ui.Element) {
-		panel.Label(locales.Text("测试")).Style(style.Width(widthModalWide), style.MaxWidth(style.Percent(92)))
+		panel.Label(locales.Text("测试")).Style(style.Width(widthModalWide), style.MaxWidth(style.Percent(92)), uikit.FadeInOut())
 		modalBody(func() {
 			modalTitle(locales.Text("测试"), modelLabel(t.model.ProviderName, t.model.Model))
 			prompt := ui.TextArea(t.prompt).Placeholder(locales.Text("描述要生成或编辑的图片…"))

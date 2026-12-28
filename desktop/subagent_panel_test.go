@@ -278,12 +278,19 @@ func TestSubagentPanelOneLineLiveToolMetrics(t *testing.T) {
 	if !tt.HasText("3.5k/128.0k") || !tt.HasText("4/20 步") || !tt.HasText(tool) {
 		t.Fatalf("new context measurement or latest tool not retained: %v", tt.Texts())
 	}
+	stop, ok := tt.Find(locales.Text("取消子代理，保留已完成的改动") + " · Review")
+	if !ok {
+		t.Fatal("missing stop button")
+	}
 	event("done", map[string]any{"summary": "result", "durationMs": 64550, "steps": 5, "contextTokens": 4200})
 	if err := tt.Click(locales.Text("子代理")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(4 * time.Second)
 	tt.Frame()
+	if details, ok := tt.Find(locales.Text("子代理详情") + " A"); !ok || details.X+details.W > stop.X {
+		t.Error("completed task moved the detail action into the stop button slot")
+	}
 	for _, want := range []string{"1m05s", "4.2k/128.0k", "5/20 步", tool} {
 		if !tt.HasText(want) {
 			t.Fatalf("terminal metrics did not freeze: missing %q in %v", want, tt.Texts())

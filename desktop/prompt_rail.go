@@ -7,11 +7,10 @@ import (
 
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (t *conversation) promptRail(viewport, plan ui.Element, list *ui.ListElement[chatRow, chatRow], contentCap func() float32) {
+func (t *conversation) promptRail(viewport, plan ui.Element, list *ui.ListElement[chatRow, chatRow], contentCap func() float32, jump func(int)) {
 	feed := t.chatTimeline()
 	pane, area, footer := viewport.Size(), list.Size(), plan.Size()
 	ui.Show(func() bool {
@@ -49,7 +48,7 @@ func (t *conversation) promptRail(viewport, plan ui.Element, list *ui.ListElemen
 					},
 					Jump: func(i int) {
 						if valid(i) {
-							list.ScrollTo(t.rowOfMessage(i), style.Start)
+							jump(i)
 						}
 					},
 				})

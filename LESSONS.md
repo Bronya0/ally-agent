@@ -260,3 +260,4 @@
 [delegate-report-batch] 2026-12-23 高危 等待大量子代理结束后不能将所有完整报告无界拼接为一次主模型请求；仅超出估算上下文余量才分批，待回答提问优先，未确认报告保留原身份与全文，重试或跨轮补投不重复确认。@internal/app/orch_delegate.go
 
 2026-12-29 | chat | medium | 取消压缩移除中间摘要后提问跳错 → 重建行索引 | desktop/compact.go | .ally/lessons/compact-row-shift.md
+2026-12-29 | rail | low | 工作区折叠后悬停图标闪烁 → 保留标题与文件夹行，只更新列表 | desktop/rail.go | .ally/lessons/rail-hover.md

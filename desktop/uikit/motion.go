@@ -56,17 +56,39 @@ func FadeReveal[V ui.BoolValue](open V, build func()) ui.Element {
 	})
 }
 
+// FadeIn keeps a newly inserted panel at its final size from the first
+// frame. Removing it is immediate so it never paints over reflowed text.
+func FadeIn() s.Attr {
+	return s.Of(s.Enter(s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ShortGlide(), Opacity: true}))
+}
+
+// FadeInOut is for overlays. On a dialog panel MyGo also fades the backdrop.
+func FadeInOut() s.Attr {
+	return s.Of(FadeIn(), s.Exit(s.Opacity(0)))
+}
+
+// ShortGlide is for local movement, not restoring a view or seeking history.
+func ShortGlide() ui.Animation {
+	return ui.Animation{Duration: OverlayDuration, Ease: ui.EaseOut}
+}
+
+func DisclosureTurn() s.Attr {
+	return ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: DisclosureDuration, Ease: ui.EaseOut}, Pose: true})
+}
+
 // StillMotion takes a snapshot of the preferred motion setting. A Draw
 // callback should use Painter.ReduceMotion to respond to live changes.
 func StillMotion() bool {
 	return ui.Untrack(func() bool { return ui.Current().Preferences().ReduceMotion })
 }
 
-func HoverFade[V s.NumberValue](e ui.Element, opacity V) ui.Element {
-	return e.Style(s.Opacity(opacity), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: HoverDuration, Ease: ui.EaseInOut}, Opacity: true}))
-}
-
-// ColorTransition fades color changes without moving or resizing the control.
-func ColorTransition() s.Attr {
-	return ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: HoverDuration, Ease: ui.EaseInOut}, Colors: true})
+// HoverVisibility keeps the slot mounted. A row rebuilt under a stationary
+// pointer must not replay an entrance transition as hover is restored.
+func HoverVisibility(e ui.Element, show func() bool) ui.Element {
+	return e.Style(s.Opacity(func() float32 {
+		if show() {
+			return 1
+		}
+		return 0
+	}))
 }

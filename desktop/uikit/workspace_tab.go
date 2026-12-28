@@ -47,7 +47,7 @@ func workspaceTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, 
 		})
 		ui.Show(func() bool { return !active() }, func() {
 			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(4), s.Right(4), s.Top(6), s.Bottom(6),
-				s.Radius(8), s.Background(s.Transparent), ColorTransition(), s.Dynamic(func() s.Attr {
+				s.Radius(8), s.Background(s.Transparent), s.Dynamic(func() s.Attr {
 					t := c.Theme()
 					weight := float32(0.28)
 					if t.Dark {
@@ -56,7 +56,7 @@ func workspaceTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, 
 					return s.GroupHover(s.Background(t.Surface.Mix(t.Accent, weight)))
 				}))
 		})
-		ui.Box().Key("status").PassThrough(true).Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), ColorTransition(), s.Dynamic(func() s.Attr {
+		ui.Box().Key("status").PassThrough(true).Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), s.Dynamic(func() s.Attr {
 			if busy() {
 				return s.Background(s.Palette.Accent)
 			}
@@ -69,14 +69,11 @@ func workspaceTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, 
 					return s.TextColor(s.Palette.Text)
 				}
 				return s.TextColor(ink)
-			}), s.GroupHover(s.TextColor(s.Palette.Text)), ColorTransition()).Unselectable()
+			}), s.GroupHover(s.TextColor(s.Palette.Text))).Unselectable()
 		end := IconButtonSized("close", kitText("关闭标签"), closeIcon, 22, 20*IconGlyphScale, IconQuiet, close, ink).
 			Style(s.NoShrink(true)).Disabled(func() bool { return !canClose() || busy() })
-		HoverFade(end, func() float32 {
-			if canClose() && (active() || hover.Get() || row.FocusWithin()) {
-				return 1
-			}
-			return 0
+		HoverVisibility(end, func() bool {
+			return canClose() && (active() || hover.Get() || row.FocusWithin())
 		})
 	})
 	return row

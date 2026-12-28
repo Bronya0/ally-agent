@@ -19,7 +19,10 @@ theme. Each call to `BuiltinTheme` returns an independent `*ui.Theme`.
 mount it when the gutter covers `SectionRailInset`; it never reserves space.
 Supply stable keys, the current section index, bounded plain-text previews
 and a jump callback. Markers keep a fixed width; hover and current state
-change opacity only. The rail scrolls independently on long documents.
+change opacity only. The rail slides as it grows around its center. At its
+height limit it scrolls just enough to reveal the current mark. Both use
+180ms native motion; opening history places the rail immediately. Manual
+rail scrolling remains independent of the document.
 
 Run `go run ./desktop/uikit/_gallery` from the Ally repository to inspect the
 standalone gallery in light and dark themes. On Windows, build a GUI executable
@@ -206,8 +209,8 @@ adjusted to the new module.
   the actual theme changes; setting a new theme pointer every build invalidates
   text styles and repaint even if its colors are unchanged.
 - Mount dialog/popover owners outside frequently replaced list/content regions.
-  Drive visibility with the native signal. `Dialog` provides one opaque
-  chrome layer; put any dynamic content inside it, not around it. Short-lived
+  Drive visibility with the native signal. `DialogChrome` applies `FadeInOut`
+  to the panel; MyGo fades the backdrop with it. Keep dynamic content inside. Short-lived
   menus can use `PopupTransition` on the panel only. Use `TrackScroll` on the
   native scroll view when switching view fragments must preserve its position.
 
@@ -308,18 +311,22 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 
 | 场景 | 行为 | 时长 |
 | --- | --- | --- |
-| 按钮、图标按钮、选项、单选、Tab、Card 行 | 悬停、按下、选中时底色／文字／边框柔和变色 | 140ms |
-| 输入框 | 聚焦边框、底色过渡；文字输入、选区和光标即时响应 | 140ms |
+| 按钮、图标按钮、选项、单选、Tab、Card 行、提问短线 | 悬停、按下、选中时立即更新底色、文字、边框和亮度 | 即时 |
+| 侧栏分组标题、树行 | 折叠只更新图标和下级列表，保留标题和操作按钮；可选操作预留位置，避免删除键移动 | 即时 |
+| 悬停操作、标签关闭键、消息操作栏 | `HoverVisibility` 原位显隐，刷新时不从透明重播；隐藏按钮用 `HoverAction` 同步禁用 | 即时 |
+| 输入框 | 聚焦边框、底色、文字输入、选区和光标即时响应 | 即时 |
 | 开关 | 复用 MyGo 原生滑块位移和底色渐变，不叠加第二层位移 | 原生 140ms |
 | 短时下拉浮层 | 面板淡入淡出，最多 4–6 DIP 位移，不弹跳 | 180ms |
-| 对话框和持续更新的面板 | 不透明底板；数据显示变化不重播入场动画 | 即时 |
+| 应用内模态框 | 面板和遮罩同步淡入淡出，不位移、不缩放；内容更新不重播。原生警告框和系统对话框沿用平台行为 | 180ms |
 | 全局悬浮通知 | 淡入淡出、4 DIP 位移，连续通知的位置平滑过渡 | 180ms |
-| 折叠内容 | 优先原生 Collapsible；已有自定义触发器使用 Reveal 平滑高度并裁剪内容 | 200ms |
+| 折叠内容 | 小面板可用 Reveal；虚拟列表、长内容不做高度过渡，箭头可用 DisclosureTurn 转向 | 200ms |
+| 搜索栏、详情面板 | FadeIn 首帧即占最终尺寸，移除不覆盖回流内容；绝对定位的悬浮按钮可同时淡出 | 180ms |
+| 主动短距离导航 | ShortGlide 只用于已知一屏内的滚动；跨屏跳转、未测量目标、恢复和精确查找直接定位 | 180ms |
 
 - 只给状态变化添加过渡，不给静态文字、正常输入、流式输出每个 token 加动画。
 - 悬停和按下不得改变按钮尺寸、字重、内边距或文字位置；不使用放大、弹跳或循环闪烁。
 - 布局需要稳定：按钮／开关不参与压缩，加载占用固定空间；不在相邻按钮之间临时插入加载图标。
-- 一个元素、一个动画 key 每帧只设置一个目标。先计算目标颜色，再调用 AnimateColor，避免目标互相覆盖。
+- 一个元素、一个动画 key 每帧只设置一个目标。控件显隐可淡入淡出，不用透明度渐变模拟悬停和选中变色。
 - 使用稳定的 `.Key(id)`；动画状态交给 MyGo，Element 只由挂载期所有者保存，不创建后台动画线程或手工 sleep。
 - 显隐退出期间保留稳定父容器；退出快照不能接收点击或焦点。通知使用原生 ToastViewportBase 管理生命周期。
 - 尊重系统 Preferences.ReduceMotion，原生动画 API 自动立即完成；自绘持续动画在 Draw 回调读取 Painter.ReduceMotion()，不在挂载期缓存偏好，实时切换时停止或恢复请求帧。

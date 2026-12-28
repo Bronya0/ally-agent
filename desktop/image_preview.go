@@ -2,9 +2,9 @@
 package desktop
 
 import (
-	"ally-dev/desktop/uikit"
 	"fmt"
 
+	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
 
 	s "github.com/egoist/mygo/style"
@@ -26,30 +26,21 @@ const (
 // conversation's cached bitmap until this preview's own copy lands, and that
 // copy alone is what closing releases.
 type imagePreview struct {
-	Open surfaceState
-	// conversation and id locate the picture; the transcript's copy paints the
-	// panel until the copy below arrives.
+	Open         surfaceState
 	conversation *conversation
-	id, name     string
-	// bitmap is the copy this preview decoded for itself. Nothing else draws it,
-	// so closing releases its pixels.
-	bitmap *ui.Bitmap
-	cancel chan struct{}
-	// sizeLabel is the pixel size shown beside the name, rebuilt only when it
-	// changes: the panel renders it every frame.
-	sizeLabel     string
-	width, height int
-	err           string
+	name         string
+	cancel       chan struct{}
+	content      viewValue[previewContent]
 }
 
-// setSize records the size of the copy the panel draws, which is the transcript's
-// until the preview's own has decoded.
-func (p *imagePreview) setSize(w, h int) {
-	if p.width == w && p.height == h && p.sizeLabel != "" {
-		return
-	}
-	p.width, p.height = w, h
-	p.sizeLabel = fmt.Sprintf("%s %d×%d", locales.Text("预览尺寸"), w, h)
+type previewContent struct {
+	bitmap         *ui.Bitmap
+	sizeLabel, err string
+}
+
+func (p *imagePreview) showBitmap(bitmap *ui.Bitmap) {
+	w, h := bitmap.Size()
+	p.content.Set(previewContent{bitmap: bitmap, sizeLabel: fmt.Sprintf("%s %d×%d", locales.Text("预览尺寸"), w, h)})
 }
 
 // openImagePreview shows a message picture over the window.
@@ -59,7 +50,7 @@ func (a *desktop) openImagePreview(t *conversation, att map[string]any) {
 		return
 	}
 	a.closeImagePreview()
-	p := &imagePreview{Open: openedSurface(), conversation: t, id: str(att, "id"), name: str(att, "name"), cancel: make(chan struct{})}
+	p := &imagePreview{Open: openedSurface(), conversation: t, name: str(att, "name"), cancel: make(chan struct{})}
 	if attachmentIsToolImage(att) {
 		p.name = locales.Text("图片预览")
 	}
@@ -67,8 +58,8 @@ func (a *desktop) openImagePreview(t *conversation, att map[string]any) {
 		p.name = locales.Text("图片")
 	}
 	// Reuse a cached thumbnail while the preview decodes its own copy.
-	if bm := t.AttachmentImages[p.id]; bm != nil {
-		p.setSize(bm.Size())
+	if bm := t.AttachmentImages[str(att, "id")]; bm != nil {
+		p.showBitmap(bm)
 	}
 	a.imagePreview = p
 	a.decodePreviewCopy(p, str(att, "imageRef"), str(att, "dataUrl"))
@@ -101,18 +92,17 @@ func (a *desktop) decodePreviewCopy(p *imagePreview, ref, dataURL string) {
 		}
 		win.Update(func() {
 			defer func() { <-slot }()
-			defer a.touchUI("image-preview")
 			// A closed or replaced preview must not keep the decoded bitmap.
 			if a.closing || a.imagePreview != p || !p.Open.Peek() {
 				return
 			}
 			if err != nil {
-				p.err = err.Error()
+				if p.content.Peek().bitmap == nil {
+					p.content.Set(previewContent{err: err.Error()})
+				}
 				return
 			}
-			p.err = ""
-			p.bitmap = bitmap
-			p.setSize(bitmap.Size())
+			p.showBitmap(bitmap)
 		})
 	}()
 }
@@ -157,14 +147,13 @@ func (a *desktop) closeImagePreview() {
 		p.cancel = nil
 	}
 	// MyGo retains the painted scene for the exit transition.
-	p.bitmap = nil
+	p.content.Set(previewContent{})
 }
 
 // imagePreviewDialog draws the viewer. It closes itself when the picture it
 // shows is no longer on screen, so a hidden window or another conversation never
 // keeps a full-size copy resident.
 func (a *desktop) imagePreviewDialog() {
-	c := ui.Current()
 	p := a.imagePreview
 	if p == nil {
 		return
@@ -173,44 +162,40 @@ func (a *desktop) imagePreviewDialog() {
 		a.closeImagePreview()
 		return
 	}
-	bitmap := p.bitmap
-	if bitmap == nil && p.conversation != nil {
-		bitmap = p.conversation.AttachmentImages[p.id]
+	// Resize and decode update the mounted panel, never its entrance transition.
+	const padding float32 = 12
+	size := ui.Current().Size()
+	panelSize := func() (float32, float32) {
+		sz := size.Get()
+		return max(240, sz.Width-imagePreviewMargin*2), max(180, sz.Height-imagePreviewMargin*2)
 	}
-	if bitmap != nil {
-		p.setSize(bitmap.Size())
-	}
-
-	// The viewer follows the window: its panel is sized from the content size as
-	// it is now, and again whenever that changes.
-	ui.DynamicOn(c.Size().Get, func(size ui.Size) {
-		w, h := size.Width, size.Height
-		panelW, panelH := max(240, w-imagePreviewMargin*2), max(180, h-imagePreviewMargin*2)
-		const padding float32 = 12
-
-		ui.DialogBase(p.Open.signal(a.closeImagePreview), func(backdrop, panel ui.Element) {
-			uikit.DialogBackdrop(backdrop)
-
-			uikit.DialogChrome(panel, padding)
-			panel.Style(s.Width(panelW), s.Height(panelH), s.MaxWidth(max(240, w-16)), s.MaxHeight(max(180, h-16)), s.Gap(gapField))
-			uikit.PreviewHeader(p.name, imagePreviewHeader, func() {
-				if p.width > 0 && p.height > 0 {
-					fieldNote(p.sizeLabel, a.secondaryInk())
+	ui.DialogBase(p.Open.signal(a.closeImagePreview), func(backdrop, panel ui.Element) {
+		uikit.DialogBackdrop(backdrop)
+		uikit.DialogChrome(panel, padding)
+		panel.Style(s.Gap(gapField), s.Dynamic(func() s.Attr {
+			w, h := panelSize()
+			return s.Of(s.Width(w), s.Height(h), s.MaxWidth(w), s.MaxHeight(h))
+		}))
+		uikit.PreviewHeader(p.name, imagePreviewHeader, func() {
+			ui.Dynamic(func() {
+				if label := p.content.Get().sizeLabel; label != "" {
+					fieldNote(label, a.secondaryInk())
 				}
-				iconAction("image-preview-close", locales.Text("关闭"), "close", 24, func() { a.closeImagePreview() })
 			})
-			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-
+			iconAction("image-preview-close", locales.Text("关闭"), "close", 24, a.closeImagePreview)
+		})
+		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.DynamicOn(p.content.Get, func(content previewContent) {
 				switch {
-				case bitmap != nil:
-					// At most the picture's own pixels. Enlarging a small screenshot to
-					// the window is what read as blurry, and no copy carries more detail
-					// than the one decoded here.
-					dw, dh := fitBox(float32(p.width), float32(p.height), panelW-2*padding, panelH-2*padding-imagePreviewHeader-gapField)
-
-					ui.Image(bitmap).Fit(ui.Contain).Style(s.Width(dw), s.Height(dh))
-				case p.err != "":
-					fieldNote(p.err, s.Palette.Danger)
+				case content.bitmap != nil:
+					w, h := content.bitmap.Size()
+					ui.Image(content.bitmap).Fit(ui.Contain).Style(s.Dynamic(func() s.Attr {
+						panelW, panelH := panelSize()
+						dw, dh := fitBox(float32(w), float32(h), panelW-2*padding, panelH-2*padding-imagePreviewHeader-gapField)
+						return s.Of(s.Width(dw), s.Height(dh))
+					}))
+				case content.err != "":
+					fieldNote(content.err, s.Palette.Danger)
 				default:
 					fieldNote("Loading image…", a.secondaryInk())
 				}

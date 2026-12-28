@@ -14,7 +14,7 @@ const (
 // between a framed, integrated input and a loose inline input.
 func AdaptiveInputCard(key any, integrated, fileHover func() bool) ui.Element {
 	c := ui.Current()
-	return ui.Column().Key(key).Style(ColorTransition(), s.Dynamic(func() s.Attr {
+	return ui.Column().Key(key).Style(s.Dynamic(func() s.Attr {
 		if integrated == nil || !integrated() {
 			return s.Attr{}
 		}
@@ -136,7 +136,7 @@ func AdaptiveTextAreaChrome(input *ui.TextAreaElement, o AdaptiveTextAreaOptions
 	}
 	th := ui.Untrack(c.Theme)
 	input.Style(s.Padding(th.Space(1.5), th.Space(2.5)),
-		s.FontSize(FontBody), s.TextColor(s.Palette.Text), s.MinWidth(0), s.Grow(1), ColorTransition(),
+		s.FontSize(FontBody), s.TextColor(s.Palette.Text), s.MinWidth(0), s.Grow(1),
 		s.Dynamic(func() s.Attr {
 			if o.Integrated != nil && o.Integrated() {
 				minimum, maximum := o.InlineMinHeight, o.InlineMaxHeight

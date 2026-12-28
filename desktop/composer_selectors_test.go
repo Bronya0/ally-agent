@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"testing"
 
+	"ally-dev/desktop/uikit"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -20,28 +22,42 @@ func TestComposerSelectorsKeepAppearanceWhileBusy(t *testing.T) {
 				tester := ui.NewTester(func() {
 					c := ui.Current()
 					c.SetTheme(a.theme())
-					c.DisableAnimations()
 					ui.Row().Style(s.Padding(12), s.Gap(2)).Children(func() {
 						a.modelSelector(conv)
 						a.reasoningSelector(conv)
 					})
 				}, 480, 96)
+				t.Cleanup(tester.Close)
 				if hover != "" {
 					r, ok := tester.Find(hover)
 					if !ok {
 						t.Fatalf("missing selector %q: %v", hover, tester.Texts())
 					}
-					tester.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+					plain := append([]byte(nil), tester.Image().Pix...)
+					tester.MoveTo(r.Center())
+					tester.Frame()
+					first := append([]byte(nil), tester.Image().Pix...)
+					if hover == "provider · model" && bytes.Equal(plain, first) {
+						t.Fatal("model selector did not respond on the first hover frame")
+					}
+					tester.Advance(uikit.HoverDuration)
+					if !bytes.Equal(first, tester.Image().Pix) {
+						t.Fatal("selector continued fading after hover")
+					}
 				}
 				idle := append([]byte(nil), tester.Image().Pix...)
-				conv.Busy = true
+				a.setConversationBusy(conv, true)
 				for frame := 0; frame < 3; frame++ {
 					tester.Frame()
 					if !bytes.Equal(idle, tester.Image().Pix) {
 						t.Fatalf("selector appearance changed while busy on frame %d", frame)
 					}
 				}
-				conv.Busy = false
+				tester.Advance(uikit.HoverDuration)
+				if !bytes.Equal(idle, tester.Image().Pix) {
+					t.Fatal("selector faded while locked")
+				}
+				a.setConversationBusy(conv, false)
 				tester.Frame()
 				if !bytes.Equal(idle, tester.Image().Pix) {
 					t.Fatal("selector appearance changed after the run ended")

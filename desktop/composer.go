@@ -920,7 +920,7 @@ func (a *desktop) composerStatusRow(t *conversation) {
 						return text
 					}
 					return "Thinking " + fmtK(tokenCount()) + " tokens"
-				}).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.MinWidth(0), style.SingleLine(true))
+				}).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.Grow(1), style.Basis(0), style.MinWidth(0), style.SingleLine(true)).TruncateStart()
 			})
 		})
 	})
@@ -1156,11 +1156,12 @@ func (a *desktop) modelSelector(t *conversation, showChevron ...bool) ui.Element
 		}
 	})
 	busy := func() bool { footer.Get(); return t.Busy }
+	// The trigger loses hover when locked. Keep its fill on the stable menu row.
 	return uikit.MenuButtonSignal(open, uikit.MenuOptions{Width: 340, MaxHeight: modelMenuMaxHeight, NoScroll: true}, func(b ui.Element) {
 		ink := a.secondaryInk()
 		label := func() string { return current.Get().main }
 		b.Label(label).Disabled(busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
-			style.TextColor(ink), style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)),
+			style.TextColor(ink), style.Background(style.Transparent),
 			style.Cursor(style.CursorPointer), style.When(busy, style.Cursor(style.CursorDefault))).Children(func() {
 			ui.Text(label).Style(style.FontSize(fsBody), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).Unselectable().TooltipTruncated()
 			ui.Show(func() bool { return current.Get().child != "" }, func() {
@@ -1314,7 +1315,8 @@ func (a *desktop) modelSelector(t *conversation, showChevron ...bool) ui.Element
 			divider()
 			uikit.MenuItem(m, "manage", locales.Text("管理模型"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() { a.changePage("models") })
 		})
-	}).Key("composer-model").Style(style.Shrink(1))
+	}).Key("composer-model").Style(style.Shrink(1), style.Radius(3), style.Background(style.Transparent),
+		style.Hover(style.Background(style.Palette.SurfaceHover)))
 }
 
 func subagentModelOption(model *backend.SubagentModelSelection, entries []modelMenuEntry) string {
@@ -1701,15 +1703,13 @@ func (a *desktop) extraRootsButton(t *conversation) {
 	}, func(b ui.Element) {
 
 		b = uikit.Tooltip(b.Style(style.Height(26)).Style(style.MinWidth(26)).Style(style.Padding(0, 3)).Style(style.Gap(2)).Style(style.Radius(radiusSmall)).Style(style.Align(style.Center), style.Justify(style.Center)).Label(locales.Text("附加目录")), tip).Style(style.Cursor(style.CursorPointer))
-		color, fill := p.muted, style.Transparent
+		color := p.muted
 		if count > 0 || st.ExtraRootsOpen {
 			color = p.accent
 		}
 
-		b.Style(style.Hover(style.Background(p.hover)))
-		color = fadeColor(b, "icon-ink", color)
-
-		b.Style(style.Background(fadeColor(b, "fill", fill))).Style(style.TextColor(color)).Children(func() {
+		b.Style(style.Background(style.Transparent), style.Hover(style.Background(p.hover)),
+			style.TextColor(color)).Children(func() {
 
 			iconGlyph("grid", 16).Style(style.TextColor(color))
 
@@ -1952,7 +1952,7 @@ func (a *desktop) contextUsage(t *conversation) {
 	meter := ui.NewMemo(func() contextMeter { footer.Get(); return a.contextMeter(t) })
 	label := locales.Text("上下文占用（点击查看明细）")
 	btn := ui.ButtonBase().Key("context-meter").Label(label).Style(style.Height(uikit.ButtonHeightSmall), style.Padding(1, 6),
-		style.NoShrink(true), style.Radius(radiusSmall), style.Cursor(style.CursorPointer), style.Hover(style.Background(style.Palette.SurfaceHover)), uikit.ColorTransition())
+		style.NoShrink(true), style.Radius(radiusSmall), style.Cursor(style.CursorPointer), style.Hover(style.Background(style.Palette.SurfaceHover)))
 	btn.Children(func() {
 		ui.Text(func() string { return meter.Get().label }).Style(style.FontSize(fsBody), style.SingleLine(true),
 			style.TextColor(func() style.Color { return meter.Get().color })).Unselectable()
@@ -2072,7 +2072,7 @@ func contextCompactButton(key, label string, primary, disabled bool, tip string,
 		action()
 	})
 	b.Children(func() {
-		ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(color), style.SingleLine(true), style.MinWidth(0), style.TextAlign(style.Center))
+		ui.Text(label).Style(style.FontSize(fsTiny), style.SingleLine(true), style.MinWidth(0), style.TextAlign(style.Center))
 	})
 }
 
@@ -2086,10 +2086,8 @@ func contextPart(name string, tokens int, ink ...style.Color) {
 
 // contextPartFold is a breakdown row whose sections fold away: the total stays on
 // the parent line, so a closed group hides detail and no number. It follows the
-// model menu's group row — a keyed ButtonBase whose chevron sits at the trailing
-// edge, after the value — and the chevron is chosen per state instead of rotated,
-// so both keep the same optical weight. The chevron's gutter is what the row's own
-// number gives up, which is why only this line sits short of the column below it.
+// model menu's group row: the trailing chevron turns in a fixed slot after
+// the value, without moving the label or number.
 func contextPartFold(key, name string, tokens int, open *ui.Signal[bool], changed func(bool), ink ...style.Color) {
 	// The 1px of vertical padding is the hover band: without it the fill hugs the
 	// glyphs. Horizontal padding stays 0 so the name keeps the column's left edge.
@@ -2101,7 +2099,7 @@ func contextPartFold(key, name string, tokens int, open *ui.Signal[bool], change
 			ui.Text(name).Style(style.FontSize(fsSmall), style.TextColor(mut), style.SingleLine(true))
 			ui.Spacer()
 			ui.Text(tokenUnits(tokens)).Style(style.FontSize(fsSmall))
-			iconGlyph("chevron", sizeCaretInline).Style(style.TextColor(mut), style.NoShrink(true), style.Rotate(func() float32 {
+			iconGlyph("chevron", sizeCaretInline).Style(style.TextColor(mut), style.NoShrink(true), uikit.DisclosureTurn(), style.Rotate(func() float32 {
 				if open.Get() {
 					return 90
 				}

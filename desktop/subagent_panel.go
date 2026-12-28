@@ -507,11 +507,14 @@ func (a *desktop) agentPanelRow(t *conversation, item *agentPanelItem, now func(
 					disclosureArrow(expanded)
 				})
 			})
-			ui.Show(active, func() {
-				uikit.IconButton("cancel-"+item.id, locales.Text("取消子代理，保留已完成的改动")+" · "+agentRole(item.data.peek()), iconImage("stop"), 26, uikit.IconDanger, func() {
-					sid, id := t.ID, item.id
-					a.job(func() error { return a.core.CancelSubagent(sid, id) })
-				}, s.Palette.Danger)
+			// Completion must not move the details target under a pending stop click.
+			ui.Box().Style(s.Width(26), s.NoShrink(true)).Children(func() {
+				ui.Show(active, func() {
+					uikit.IconButton("cancel-"+item.id, locales.Text("取消子代理，保留已完成的改动")+" · "+agentRole(item.data.peek()), iconImage("stop"), 26, uikit.IconDanger, func() {
+						sid, id := t.ID, item.id
+						a.job(func() error { return a.core.CancelSubagent(sid, id) })
+					}, s.Palette.Danger)
+				})
 			})
 		})
 		ui.Show(expanded, func() { a.agentDetailTabs(item) })
@@ -526,7 +529,7 @@ const (
 
 func (a *desktop) agentDetailTabs(item *agentPanelItem) {
 	size := ui.Current().Size()
-	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), uikit.FadeIn()).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 14, 2, 23)).Children(func() {
 			uikit.TabsSignal(item.detailTab.signal(), uikit.TabOptions{Style: uikit.TabSegmented, Secondary: true},
 				locales.Text("任务"), locales.Text("结果"))

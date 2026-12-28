@@ -46,21 +46,22 @@ func (a *desktop) updateThinkingPreview(st *chatUI, p map[string]any) {
 		st.thinkingPreview = ""
 		return
 	}
-	const keep = 48
-	text := st.thinkingPreview + delta
-	start := len(text)
-	for i := 0; i < keep && start > 0; i++ {
-		_, n := utf8.DecodeLastRuneInString(text[:start])
-		start -= n
-	}
+	// Bound the retained tail, not the visible line. MyGo clips the start
+	// to the actual available width, including after a resize.
+	const maxBytes = 512
 	line := strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || unicode.IsControl(r) {
 			return ' '
 		}
 		return r
-	}, text[start:])
-	if start > 0 {
-		line = "…" + line
+	}, delta)
+	text := st.thinkingPreview + line
+	if len(text) > maxBytes {
+		start := len(text) - maxBytes
+		for start < len(text) && !utf8.RuneStart(text[start]) {
+			start++
+		}
+		text = text[start:]
 	}
-	st.thinkingPreview = line
+	st.thinkingPreview = text
 }

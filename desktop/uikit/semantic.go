@@ -149,7 +149,7 @@ func actionPartsOn(b ui.Element, label string, o ActionOptions) (ui.Element, ui.
 	}
 	b.Style(s.AlignSelf(s.Start), s.NoShrink(true),
 		s.Cursor(s.CursorPointer), s.Height(h), s.Padding(0, padding), s.Gap(GapInline), s.Radius(r),
-		s.BorderWidth(1), ColorTransition(), s.Dynamic(func() s.Attr {
+		s.BorderWidth(1), s.Dynamic(func() s.Attr {
 			p := colors.Get()
 			base := s.Of(s.BorderColor(p.edge), s.Background(p.fill), s.TextColor(p.ink))
 			if disabled() {
@@ -278,7 +278,7 @@ func Radios[T comparable](selected *T, options []RadioOption[T], buttons bool) u
 			ui.RadioBase(value, o.Value).Key(o.Value).Disabled(o.Disabled).OnChange(changed).Label(o.Label).Style(
 				s.Cursor(s.CursorPointer), s.Align(s.Center), s.Height(ControlHeight), s.Padding(0, 14), s.BorderWidth(1),
 				s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Transparent), s.TextColor(s.Palette.Text),
-				s.Hover(s.TextColor(s.Palette.Accent)), s.Checked(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)), ColorTransition(),
+				s.Hover(s.TextColor(s.Palette.Accent)), s.Checked(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)),
 			).Children(func() { ui.Text(o.Label).Style(s.FontSize(FontBody), s.SingleLine(true)).Unselectable() })
 		}
 	}).Style(s.Direction(s.Horizontal), s.Wrap(true))

@@ -2,12 +2,14 @@ package desktop
 
 import (
 	"bytes"
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 	"image"
 	"strings"
 	"testing"
 	"time"
+
+	"ally-dev/locales"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestCommandTooltipStableDuringThinking(t *testing.T) {
@@ -134,6 +136,44 @@ func TestThinkingTokenCountFollowsModelPhases(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestThinkingPreviewUsesAvailableLine(t *testing.T) {
+	conv := &conversation{ID: "preview", Busy: true, Workspace: t.TempDir(), Messages: []map[string]any{{"role": "user", "content": "test"}}}
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
+	a.prefs.ShowThinking = true
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(a.theme())
+		ui.Current().DisableAnimations()
+		a.chatColumn(1200)
+	}, 1200, 720)
+	defer tt.Close()
+	appendPreview := func(text string) {
+		a.applyEvent("run:delta", map[string]any{"sessionId": conv.ID, "reasoningLen": len(text), "reasoningPreview": text})
+		tt.Frame()
+	}
+	line := strings.Repeat("project ", 12) + "status"
+	appendPreview(line)
+	if !tt.HasExactText(line) {
+		t.Errorf("wide preview cut short: %v", tt.Texts())
+	}
+	input, ok := tt.Find(locales.Text("消息输入框"))
+	if !ok {
+		t.Fatal("missing message input")
+	}
+	for range 8 {
+		appendPreview("\n" + strings.Repeat("检查", 30) + "最新")
+	}
+	tail := conv.uiState().thinkingPreview
+	if strings.ContainsAny(tail, "\r\n") || !strings.HasSuffix(tail, "最新") || len(tail) > 512 || strings.ContainsRune(tail, '�') {
+		t.Fatalf("expected bounded single-line tail, got %q", tail)
+	}
+	if r, ok := tt.Find(tail); !ok || r.H > composerStatusRowHeight || r.W < input.W*0.9 || r.X+r.W < input.X+input.W {
+		t.Fatalf("preview did not fill one line: %v, input %v", r, input)
+	}
+	if after, ok := tt.Find(locales.Text("消息输入框")); !ok || after != input {
+		t.Fatal("streaming preview displaced the input")
 	}
 }
 

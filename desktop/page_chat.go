@@ -45,9 +45,32 @@ func (a *desktop) chatMessages(t *conversation, _ float32, paneWidths ...func() 
 	viewport.Children(func() {
 		ui.Show(st.Search.Open.Get, func() {
 			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(controlOuterCap), style.AlignSelf(style.Center), style.NoShrink(true),
-				style.Padding(0, composerSideInset, 8)).Children(func() { a.chatSearchBar(t) })
+				style.Padding(0, composerSideInset, 8), uikit.FadeIn()).Children(func() { a.chatSearchBar(t) })
 		})
-		list := feed.Mount(func(row chatRow, _ ui.ListRow) { a.chatRowView(t, row, contentCap) })
+		// Row count is not a distance: a single answer can span many screens.
+		// Keep only the prompt anchors mounted in this particular viewport.
+		anchors := make(map[chatRow]ui.Element)
+		list := feed.Mount(func(row chatRow, slot ui.ListRow) {
+			if i := row.message; i >= 0 && i < len(t.Messages) && str(t.Messages[i], "role") == "user" {
+				anchors[row] = slot.Element()
+				ui.OnCleanup(func() { delete(anchors, row) })
+			}
+			a.chatRowView(t, row, contentCap)
+		})
+		jump := func(i int) {
+			row := t.rowOfMessage(i)
+			if row < 0 {
+				return
+			}
+			if anchor, ok := anchors[t.chatRowAt(i)]; ok {
+				view, target := list.Bounds(), anchor.Bounds()
+				if dy := target.Y - view.Y; target.H > 0 && dy >= -view.H && dy < view.H {
+					list.ScrollTo(row, style.Start, uikit.ShortGlide())
+					return
+				}
+			}
+			list.ScrollTo(row, style.Start)
+		}
 		list.Key(t.ID + "-messages").Label(locales.Text("聊天滚动区域"))
 		list.Style(style.Grow(grow), style.MinHeight(0), style.Width(style.Fill), style.Gap(10),
 			style.Dynamic(func() style.Attr {
@@ -64,8 +87,9 @@ func (a *desktop) chatMessages(t *conversation, _ float32, paneWidths ...func() 
 			}
 		}
 		ui.Show(func() bool { return !home.Get() && !list.AtEnd() }, func() {
-			ui.Column().Style(style.Position(style.Absolute), style.Right(18), style.Bottom(12), style.Gap(gapTight)).Children(func() {
-				iconAction("chat-jump-up", locales.Text("跳到上一条提问"), "arrowup", 28, func() { a.jumpToPreviousPrompt(t) })
+			ui.Column().Style(style.Position(style.Absolute), style.Right(18), style.Bottom(12), style.Gap(gapTight),
+				uikit.FadeInOut()).Children(func() {
+				iconAction("chat-jump-up", locales.Text("跳到上一条提问"), "arrowup", 28, func() { t.jumpToPreviousPrompt(jump) })
 				iconAction("chat-jump-down", locales.Text("回到最新"), "arrowdown", 28, feed.FollowLatest)
 			})
 		})
@@ -75,19 +99,13 @@ func (a *desktop) chatMessages(t *conversation, _ float32, paneWidths ...func() 
 		})
 		if a.prefs.ShowPromptRail {
 			ui.Show(func() bool { return !home.Get() }, func() {
-				t.promptRail(viewport, plan, list, contentCap)
+				t.promptRail(viewport, plan, list, contentCap, jump)
 			})
 		}
 	})
 }
 
-// jumpToPreviousPrompt uses the collection's visible range and the existing
-// ordered prompt index. It doesn't keep a handle for each historical prompt.
-func (a *desktop) jumpToPreviousPrompt(t *conversation) {
-	list := t.mountedChatList()
-	if list == nil {
-		return
-	}
+func (t *conversation) jumpToPreviousPrompt(jump func(int)) {
 	first, ok := t.chatTimeline().FirstVisible()
 	if !ok {
 		return
@@ -95,7 +113,7 @@ func (a *desktop) jumpToPreviousPrompt(t *conversation) {
 	prompts := t.cachedTranscriptRows().users
 	i, _ := slices.BinarySearch(prompts, first.message)
 	if i > 0 {
-		list.ScrollTo(t.rowOfMessage(prompts[i-1]), style.Start)
+		jump(prompts[i-1])
 	}
 }
 

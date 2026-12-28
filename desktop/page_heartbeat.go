@@ -26,7 +26,7 @@ type heartbeatDialogState struct {
 	saving   viewValue[bool]
 	interval string
 	choices  []heartbeatChoice
-	health   map[string]backend.HeartbeatHealth
+	health   viewData[map[string]backend.HeartbeatHealth]
 }
 
 func (a *desktop) openHeartbeat() {
@@ -36,7 +36,7 @@ func (a *desktop) openHeartbeat() {
 	}
 	minutes, health := a.core.HeartbeatSnapshot()
 	h.interval = strconv.Itoa(minutes)
-	h.health = health
+	h.health.set(health)
 	h.choices = make([]heartbeatChoice, 0, len(health))
 	if len(health) > 0 {
 		for _, m := range a.config.Models {
@@ -66,7 +66,7 @@ func heartbeatModel(m backend.ModelConfig, key string) heartbeatChoice {
 func (h *heartbeatDialogState) sortChoices() {
 	for i := range h.choices {
 		c := &h.choices[i]
-		v := h.health[c.key]
+		v := h.health.peek()[c.key]
 		switch {
 		case v.Total == 0:
 			c.rank = 2
@@ -92,13 +92,13 @@ func (a *desktop) closeHeartbeat() {
 	h := &a.heartbeat
 	h.open.Set(false)
 	h.choices = nil
-	h.health = nil
+	h.health.set(nil)
 }
 
 func (a *desktop) refreshHeartbeat() {
 	if a.heartbeat.open.Peek() {
-		_, a.heartbeat.health = a.core.HeartbeatSnapshot()
-		a.touchUI("heartbeat")
+		_, health := a.core.HeartbeatSnapshot()
+		a.heartbeat.health.set(health)
 	}
 }
 
@@ -284,19 +284,28 @@ func (a *desktop) heartbeatRow(c heartbeatChoice, remove func()) {
 				}
 			})
 			ui.Column().Style(s.Basis(320), s.Grow(2), s.MinWidth(0), s.Gap(5)).Children(func() {
-				a.viewRegion("heartbeat", func() {
-					health := h.health[c.key]
+				current := func() backend.HeartbeatHealth { return h.health.get()[c.key] }
+				heartbeatChart(current)
+				ui.Text(func() string {
+					health := current()
 					if health.Total == 0 {
-						fieldNote(locales.Text("等待首次探测"))
-						return
+						return locales.Text("等待首次探测")
 					}
-					heartbeatChart(&health)
-					color, status := s.Palette.Danger, locales.Text("失败")
+					status := locales.Text("失败")
 					if health.OK {
-						color, status = s.Palette.Success, locales.Text("可用")
+						status = locales.Text("可用")
 					}
-					fieldNote(fmt.Sprintf("%.1f%%  ·  %d/%d     %s  %s  %d ms", 100*float64(health.Good)/float64(health.Total), health.Good, health.Total, time.Unix(health.Last, 0).Format("01-02 15:04"), status, health.Millis), color)
-				})
+					return fmt.Sprintf("%.1f%%  ·  %d/%d     %s  %s  %d ms", 100*float64(health.Good)/float64(health.Total), health.Good, health.Total, time.Unix(health.Last, 0).Format("01-02 15:04"), status, health.Millis)
+				}).Style(s.FontSize(fsSmall), s.LineHeight(1.45), s.SingleLine(true), s.TextColor(func() s.Color {
+					health := current()
+					if health.Total == 0 {
+						return a.secondaryInk()
+					}
+					if health.OK {
+						return s.Palette.Success
+					}
+					return s.Palette.Danger
+				})).TooltipTruncated()
 			})
 			uikit.IconButton("remove-"+c.key, locales.Text("移除 ")+label, iconImage("close"), 28, uikit.IconDanger, remove).Disabled(h.saving.Get)
 		})
@@ -304,12 +313,18 @@ func (a *desktop) heartbeatRow(c heartbeatChoice, remove func()) {
 }
 
 // One draw node per series, independent of the number of observations.
-func heartbeatChart(h *backend.HeartbeatHealth) {
+func heartbeatChart(current func() backend.HeartbeatHealth) {
 	box := ui.Box().Style(s.Width(s.Fill), s.Height(18)).Label(locales.Text("近 72 小时 · 每格 1 小时 · 右侧最新"))
+	ui.Watch(current, func(next, prev backend.HeartbeatHealth) {
+		if next.Hours != prev.Hours {
+			box.Repaint()
+		}
+	})
 	hover := ui.NewSignal(-1)
 	box.OnPointerMove(func(x, _ float32) {
 		if w := box.Bounds().W; w > 0 {
-			hover.Set(min(len(h.Hours)-1, max(0, int(x*float32(len(h.Hours))/w))))
+			count := len(current().Hours)
+			hover.Set(min(count-1, max(0, int(x*float32(count)/w))))
 		}
 	}).OnHover(func(in bool) {
 		if !in {
@@ -318,7 +333,8 @@ func heartbeatChart(h *backend.HeartbeatHealth) {
 	})
 	uikit.Tooltip(box, func() string {
 		i := hover.Get()
-		if i < 0 {
+		h := current()
+		if i < 0 || h.AsOf == 0 {
 			return locales.Text("近 72 小时 · 每格 1 小时 · 右侧最新")
 		}
 		end := time.Unix(h.AsOf, 0).Add(-time.Duration(len(h.Hours)-1-i) * time.Hour)
@@ -335,6 +351,7 @@ func heartbeatChart(h *backend.HeartbeatHealth) {
 		return start.Format("01-02 15:04") + " – " + end.Format("01-02 15:04") + " · " + status
 	}).TooltipFollowsPointer()
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		h := current()
 		step := r.W / float32(len(h.Hours))
 		for i, b := range h.Hours {
 			color := s.Palette.Border

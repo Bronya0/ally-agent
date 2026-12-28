@@ -328,10 +328,8 @@ type desktop struct {
 	// rebuilt rows, and the scan of the sessions runs once per query.
 	railWSSearch   railSearchState
 	railSessFilter memoOf[railSessionFilterKey, []backend.SessionIndexEntry]
-	// railTreeMemo rebuilds the tree only when its inputs change;
-	// railGroupsRev counts the user folding one workspace open or shut.
-	railTreeMemo  memoOf[railTreeKey, railTree]
-	railGroupsRev uint64
+	// Folder disclosure is local to each mounted group, not a tree input.
+	railTreeMemo memoOf[railTreeKey, railTree]
 
 	// The rail shows at most one flyout. A clicked group stays pinned; otherwise
 	// its hover target carries forward to the next build unless dismissed.

@@ -177,10 +177,18 @@ func TestRailTreeKeepsVisitOrderAndFilters(t *testing.T) {
 	if got := workspaceRows(); !reflect.DeepEqual(got, []string{zeta, alpha}) {
 		t.Fatalf("tree order=%v, want the last visit first", got)
 	}
+	a.prefs.RailGroupOpen = map[string]bool{workspaceKey(zeta): false}
+	a.sessions = []backend.SessionIndexEntry{{ID: "z1", Workspace: zeta, Title: "result"}}
+	a.sessRev++
 	a.railWSSearch = railSearchState{open: true, query: newViewValue("ZET")}
 	groups := a.railGroups(a.railTreeKey()).groups
-	if len(groups) != 1 || !sameWorkspace(groups[0].root, zeta) || !groups[0].open {
+	if len(groups) != 1 || !sameWorkspace(groups[0].root, zeta) {
 		t.Fatalf("filtered groups=%v", groups)
+	}
+	tt := ui.NewTester(a.railWorkspaces, 250, 330)
+	defer tt.Close()
+	if !tt.HasExactText("result") || a.railGroupOpen(zeta) {
+		t.Fatal("search must reveal matching sessions without changing the saved fold state")
 	}
 }
 
@@ -431,6 +439,104 @@ func TestWorkspaceHistoryListsSavedSessionWithEquivalentPathSpelling(t *testing.
 	sessions := a.workspaceSessionEntries(project)
 	if len(sessions) != 1 || sessions[0].ID != "project-chat" {
 		t.Fatalf("saved sessions for restored workspace = %#v", sessions)
+	}
+}
+
+func TestRailFoldKeepsHoveredActions(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "project")
+	for _, section := range []bool{true, false} {
+		label, action := workspaceLabel(root), locales.Text(workspaceDeleteHint)
+		if section {
+			label, action = locales.Text("工作区"), locales.Text("添加工作区")
+		}
+		t.Run(label, func(t *testing.T) {
+			a := &desktop{prefs: defaultPrefs()}
+			a.prefs.RecentWorkspaces = []string{root}
+			a.prefs.RailGroupOpen = map[string]bool{workspaceKey(root): true}
+			for i := range railSessionBlockRows + 1 {
+				id := fmt.Sprintf("chat-%d", i)
+				a.sessions = append(a.sessions, backend.SessionIndexEntry{ID: id, Workspace: root, Title: id})
+			}
+			tt := ui.NewTester(a.railBody, 250, 640)
+			defer tt.Close()
+			if err := tt.Hover(label); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(200 * time.Millisecond)
+			target, ok := tt.Find(action)
+			if !ok || tt.Animating() {
+				t.Fatal("hover did not settle")
+			}
+			for range 2 {
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				if button, ok := tt.AccessByRole(ui.RoleButton, action); !ok || button.Disabled || tt.Animating() {
+					t.Error("fold hid the hovered action or replayed its transition")
+				}
+				if current, ok := tt.Find(action); !ok || !current.Contains(target.Center()) {
+					t.Error("fold moved the action away from its previous click target")
+				}
+				tt.Advance(200 * time.Millisecond)
+			}
+		})
+	}
+}
+
+func TestRailSessionCountKeepsWorkspaceActions(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{prefs: defaultPrefs()}
+	a.prefs.RecentWorkspaces = []string{root}
+	a.prefs.RailGroupOpen = map[string]bool{workspaceKey(root): true}
+	var sessions []backend.SessionIndexEntry
+	for i := range railSessionBlockRows + 1 {
+		id := fmt.Sprintf("chat-%d", i)
+		sessions = append(sessions, backend.SessionIndexEntry{ID: id, Workspace: root, Title: id})
+	}
+	a.setSessionIndex(sessions[:railSessionBlockRows])
+	tt := ui.NewTester(a.railWorkspaces, 250, 330)
+	defer tt.Close()
+	if err := tt.Hover(workspaceLabel(root)); err != nil {
+		t.Fatal(err)
+	}
+	label := locales.Text(workspaceDeleteHint)
+	before, ok := tt.Find(label)
+	if !ok {
+		t.Fatal("missing delete action")
+	}
+	for _, count := range []int{len(sessions), railSessionBlockRows} {
+		a.setSessionIndex(sessions[:count])
+		tt.Frame()
+		if after, ok := tt.Find(label); !ok || !after.Contains(before.Center()) {
+			t.Fatalf("session count %d moved the delete click target", count)
+		}
+		if _, shown := tt.Find(locales.Text("更多会话")); shown != (count > railSessionBlockRows) {
+			t.Fatalf("unexpected More visibility at %d sessions", count)
+		}
+	}
+}
+
+func TestRailMoreGlidesOneBlock(t *testing.T) {
+	root := t.TempDir()
+	a := &desktop{prefs: defaultPrefs()}
+	a.prefs.RailWorkspaceOpen = true
+	a.prefs.RecentWorkspaces = []string{root}
+	a.prefs.RailGroupOpen = map[string]bool{workspaceKey(root): true}
+	for n := range 2 * railSessionBlockRows {
+		id := fmt.Sprintf("session-%d", n)
+		a.sessions = append(a.sessions, backend.SessionIndexEntry{ID: id, Title: id, Workspace: root, UpdatedAt: int64(100 - n)})
+	}
+	tt := ui.NewTester(func() { a.railWorkspaces() }, 250, 330)
+	defer tt.Close()
+	tt.Frame()
+	a.toggleRailSessionMore(root)
+	tt.Frame()
+	state := a.railSessionLists[workspaceKey(root)]
+	tt.Advance(50 * time.Millisecond)
+	mid := state.Y()
+	tt.Advance(time.Second)
+	if mid <= 0 || mid >= state.Y() || state.MaxY()-state.Y() >= railSessionRowHeight || !tt.HasExactText("session-7") {
+		t.Fatalf("expected a glide to older sessions, got %v → %v (max %v)", mid, state.Y(), state.MaxY())
 	}
 }
 

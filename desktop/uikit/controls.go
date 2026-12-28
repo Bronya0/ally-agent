@@ -37,7 +37,7 @@ func option(item ui.Element, text string, selected func() bool, emptyLabel strin
 	highlight := menuHighlight()
 	item.Label(label).Style(s.Height(ControlHeight), s.Padding(5, 10), s.Radius(6), s.Gap(GapField), s.Align(s.Center),
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(s.Palette.Text),
-		s.Hover(highlight), s.Focused(highlight), s.Checked(highlight), ColorTransition(),
+		s.Hover(highlight), s.Focused(highlight), s.Checked(highlight),
 		s.When(selected, s.Background(SelectedFill(s.Palette.Accent)), s.TextColor(s.Palette.Accent)))
 	item.Children(func() {
 		ui.Text(label).Style(s.FontSize(FontBody), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
@@ -295,7 +295,7 @@ func ChoiceColors(tone s.Color, secondary ...s.Color) s.Attr {
 		s.Dynamic(func() s.Attr {
 			t := c.Theme()
 			return s.Checked(s.Background(SelectedFill(tone)), s.TextColor(accentText(t, t.Resolve(tone))))
-		}), ColorTransition())
+		}))
 }
 
 func OptionChrome(e ui.Element, selected bool, tone s.Color, secondary ...s.Color) s.Color {
@@ -377,7 +377,7 @@ func InputChrome(e ui.Element) ui.Element { return InputChromeStatus(e, FieldNor
 func InputChromeStatus(e ui.Element, status FieldStatus) ui.Element {
 	c := ui.Current()
 	return e.Style(s.MinWidth(0), s.BorderWidth(1), s.Background(s.Palette.Background),
-		s.Radius(Radius), s.FontSize(FontBody), s.TextColor(s.Palette.Text), ColorTransition(),
+		s.Radius(Radius), s.FontSize(FontBody), s.TextColor(s.Palette.Text),
 		s.Dynamic(func() s.Attr {
 			t := c.Theme()
 			border, hover, focus := t.Border.Mix(t.Text, 0.065), t.Border.Mix(t.Text, 0.23), t.Accent

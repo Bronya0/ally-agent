@@ -9,8 +9,43 @@ import (
 	"testing"
 	"time"
 
+	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
+	"github.com/egoist/mygo/ui"
 )
+
+func TestImagePreviewUpdatesWithoutReopening(t *testing.T) {
+	conv := &conversation{}
+	a := &desktop{page: "chat", tabs: []*conversation{conv}}
+	tt := ui.NewTester(func() { a.viewRegion("image-preview", a.imagePreviewDialog) }, 640, 400)
+	defer tt.Close()
+	tt.Frame()
+	p := &imagePreview{conversation: conv, Open: openedSurface(), name: "preview.png"}
+	a.imagePreview = p
+	a.touchUI("image-preview")
+	tt.Frame()
+	tt.Advance(uikit.OverlayDuration / 2)
+	if !tt.Animating() {
+		t.Fatal("preview did not fade in")
+	}
+	tt.Advance(uikit.OverlayDuration)
+	p.showBitmap(ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 64, 48))))
+	tt.Frame()
+	if _, ok := tt.Find(p.content.Peek().sizeLabel); !ok || tt.Animating() {
+		t.Fatal("decoded picture should update the mounted preview immediately")
+	}
+	tt.Resize(520, 360)
+	tt.Frame()
+	if _, ok := tt.Find(p.name); !ok || tt.Animating() {
+		t.Fatal("resize should not reopen the preview")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Advance(uikit.OverlayDuration / 2)
+	if a.imagePreview != nil || p.content.Peek().bitmap != nil || !tt.Animating() {
+		t.Fatal("Escape should release preview ownership before the fade completes")
+	}
+}
 
 func TestImageDecodeBudgetAccountsFor16BitPixels(t *testing.T) {
 	cfg := image.Config{Width: 4096, Height: 4096, ColorModel: color.NRGBA64Model}

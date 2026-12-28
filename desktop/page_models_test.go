@@ -262,24 +262,24 @@ func TestHeartbeatDialogChoices(t *testing.T) {
 	if a.heartbeat.interval != "30" {
 		t.Fatal("interval not committed")
 	}
-	a.heartbeat.health[a.heartbeat.choices[0].key] = backend.HeartbeatHealth{Good: 3, Total: 4, OK: true, Millis: 250}
-	a.touchUI("heartbeat")
+	a.heartbeat.health.set(map[string]backend.HeartbeatHealth{a.heartbeat.choices[0].key: {Good: 3, Total: 4, OK: true, Millis: 250}})
 	tt.Frame()
 	if !strings.Contains(strings.Join(tt.Texts(), " "), "75.0%") || len(a.heartbeat.choices) != 1 {
 		t.Fatalf("refresh lost health or draft: %v", tt.Texts())
 	}
 	clickModelControl(t, tt, "取消")
-	if a.heartbeat.choices != nil || a.heartbeat.health != nil {
+	if a.heartbeat.choices != nil || a.heartbeat.health.peek() != nil {
 		t.Fatal("dialog retained data")
 	}
 }
 
 func TestHeartbeatAvailabilityOrder(t *testing.T) {
-	h := heartbeatDialogState{health: map[string]backend.HeartbeatHealth{
-		"ok": {Total: 2, Good: 1, OK: true}, "failed": {Total: 5, Good: 4}, "pending": {}, "down": {Total: 1},
-	}, choices: []heartbeatChoice{
+	h := heartbeatDialogState{choices: []heartbeatChoice{
 		{provider: "A", key: "down"}, {provider: "Z", key: "pending"}, {provider: "Z", key: "failed"}, {provider: "Z", key: "ok"},
 	}}
+	h.health.set(map[string]backend.HeartbeatHealth{
+		"ok": {Total: 2, Good: 1, OK: true}, "failed": {Total: 5, Good: 4}, "pending": {}, "down": {Total: 1},
+	})
 	h.sortChoices()
 	for i, key := range []string{"ok", "down", "failed", "pending"} {
 		if got := h.choices[i].key; got != key {
@@ -288,10 +288,46 @@ func TestHeartbeatAvailabilityOrder(t *testing.T) {
 	}
 }
 
+func TestHeartbeatRefreshKeepsTargets(t *testing.T) {
+	a := &desktop{}
+	choice := heartbeatChoice{key: "one", provider: "P", label: "M"}
+	tt := ui.NewTester(func() { a.heartbeatRow(choice, func() {}) }, 760, 160)
+	defer tt.Close()
+	remove := locales.Text("移除 ") + "P · M"
+	before, ok := tt.Find(remove)
+	if !ok {
+		t.Fatal("missing remove button")
+	}
+	h := backend.HeartbeatHealth{Total: 1, Good: 1, OK: true, AsOf: time.Date(2026, 12, 28, 0, 15, 0, 0, time.Local).Unix()}
+	refresh := func() {
+		a.heartbeat.health.set(map[string]backend.HeartbeatHealth{choice.key: h})
+		tt.Frame()
+	}
+	refresh()
+	if after, ok := tt.Find(remove); !ok || before.Center() != after.Center() {
+		t.Error("first result moved the remove button")
+	}
+	chart, ok := tt.Find(locales.Text("近 72 小时 · 每格 1 小时 · 右侧最新"))
+	if !ok {
+		t.Fatal("missing chart")
+	}
+	tt.MoveTo(ui.Point{X: chart.X + chart.W - 1, Y: chart.Center().Y})
+	tt.Advance(time.Second)
+	if !tt.HasText("12-27 23:15") {
+		t.Fatal("no initial hover detail")
+	}
+	h.AsOf += 3600
+	h.Hours[71] = backend.HeartbeatAvailable
+	refresh()
+	if !tt.HasText("12-28 01:15 · " + locales.Text("可用")) {
+		t.Fatalf("refresh lost the hovered hour: %v", tt.Texts())
+	}
+}
+
 func TestHeartbeatHover(t *testing.T) {
 	h := backend.HeartbeatHealth{AsOf: time.Date(2026, 12, 28, 0, 15, 0, 0, time.Local).Unix()}
 	h.Hours[71] = backend.HeartbeatAvailable
-	tt := ui.NewTester(func() { heartbeatChart(&h) }, 640, 140)
+	tt := ui.NewTester(func() { heartbeatChart(func() backend.HeartbeatHealth { return h }) }, 640, 140)
 	t.Cleanup(tt.Close)
 	r, ok := tt.Find(locales.Text("近 72 小时 · 每格 1 小时 · 右侧最新"))
 	if !ok {

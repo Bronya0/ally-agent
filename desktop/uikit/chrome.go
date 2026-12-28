@@ -118,7 +118,7 @@ func Card(key any, padding, radius float32, build func()) ui.Element {
 
 func cardSurface(key any, padding, radius, gap float32) ui.Element {
 	return ui.Column().Key(key).Style(style.Padding(padding), style.Gap(gap), style.Radius(radius),
-		style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), ColorTransition())
+		style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 }
 
 // FormCard groups related settings without inheriting the compact spacing of
@@ -194,7 +194,7 @@ func HoverRow(e ui.Element, selected bool) ui.Element {
 	if selected {
 		fill = style.Palette.SurfaceHover
 	}
-	return e.Style(style.Background(fill), style.Hover(style.Background(style.Palette.SurfaceHover)), ColorTransition())
+	return e.Style(style.Background(fill), style.Hover(style.Background(style.Palette.SurfaceHover)))
 }
 
 // SelectableRow 是带悬停和选中态的单行。

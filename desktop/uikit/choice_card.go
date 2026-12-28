@@ -19,7 +19,7 @@ type ChoiceCardOptions struct {
 func ChoiceCard(o ChoiceCardOptions) ui.Element {
 	card := ui.Column().Key(o.Key).Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(GapTight),
 		s.Radius(RadiusSmall), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)), ColorTransition())
+		s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	return card.OnClick(func() { o.Checked.Update(func(on bool) bool { return !on }) }).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(GapInline)).Children(func() {
 			ui.Checkbox(o.Checked, o.Label).Style(s.FontSize(FontBody))
