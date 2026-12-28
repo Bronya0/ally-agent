@@ -6,35 +6,33 @@ import (
 	"ally-dev/locales"
 	"reflect"
 	"slices"
-
-	"github.com/egoist/mygo"
 )
 
-// confirmAction runs a destructive operation after a native confirmation
-// dialog. Everything that deletes user data goes through here so the wording
-// and the button order stay consistent. The title is the dialog's main
-// instruction; the caption keeps the system's own name, because passing the same
-// text there showed one sentence twice on Windows.
 func (a *desktop) confirmAction(title, detail string, run func() error, after func()) {
-	go func() {
-		result, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageWarning, Message: title, Detail: detail, Buttons: []string{locales.Text("取消"), locales.Text("删除")}, CancelButton: 0, DestructiveButtons: []int{1}})
+	a.confirmation.Ask(a.win, "", title, detail, locales.Text("取消"), locales.Text("删除"), func(ok bool, err error) {
 		if err != nil {
-			a.fail(err)
+			a.notifyError(err.Error())
 			return
 		}
-		if result.Button != 1 {
+		if !ok {
 			return
 		}
-		if run != nil {
-			if err = run(); err != nil {
+		if run == nil {
+			if after != nil {
+				after()
+			}
+			return
+		}
+		go func() {
+			if err := run(); err != nil {
 				a.fail(err)
 				return
 			}
-		}
-		if after != nil {
-			a.win.Update(after)
-		}
-	}()
+			if after != nil {
+				a.win.Update(after)
+			}
+		}()
+	})
 }
 
 func (a *desktop) deleteSession(id, label string) {

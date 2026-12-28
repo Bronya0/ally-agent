@@ -33,7 +33,7 @@ func TestEditHeaderOpensEditorWithoutResettingDiffExpansion(t *testing.T) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.chatMessages(conv, 0) })
 	}, 900, 1000)
 	initial := scrollAnchor(t, tt, "Edit diff").H
-	if initial > 280 || initial < 200 {
+	if initial > 130 || initial < 115 {
 		t.Fatalf("unexpected compact diff height: %v", initial)
 	}
 	if err := tt.Click("Show more"); err != nil {
@@ -311,7 +311,7 @@ func TestEditDiffPaintsAllVisibleRowsDuringFollow(t *testing.T) {
 					continue
 				}
 				// The first and last inserted rows have green backgrounds separated by
-				// three neutral context rows. The center column contains no glyphs.
+				// two context rows and a gap label. The center column contains no glyphs.
 				x := int((r.X + r.W/2) * scale)
 				bands := 0
 				prev := false
@@ -335,7 +335,7 @@ func TestEditDiffPaintsAllVisibleRowsDuringFollow(t *testing.T) {
 	}
 }
 
-func TestEditPreviewCapAndFullDialog(t *testing.T) {
+func TestEditDiffExpandsOnceAndScrollsInside(t *testing.T) {
 	for _, truncated := range []bool{false, true} {
 		t.Run(fmt.Sprint(truncated), func(t *testing.T) {
 			var b strings.Builder
@@ -353,52 +353,26 @@ func TestEditPreviewCapAndFullDialog(t *testing.T) {
 				ui.ScrollView().TrackScroll(st).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.diffBlock("cap", "large.go", strings.TrimSuffix(b.String(), "\n")) })
 			}, 1000, 680)
 			defer tt.Close()
-			if _, ok := tt.Find("Full edit diff"); ok {
-				t.Fatal("full viewer mounted eagerly")
-			}
 			if err := tt.Click("Show more"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			st.ScrollTo(0, st.MaxY())
+			if tt.HasText("Show more") || !tt.HasText("Show less") || st.MaxY() > 0 {
+				t.Fatal("expected a single bounded expansion")
+			}
+			viewport := scrollAnchor(t, tt, "Edit diff")
+			tt.Scroll(viewport.Center(), 0, 5000)
 			tt.Frame()
-			if _, ok := tt.Find("Full edit diff"); ok {
-				t.Fatal("first expansion opened the full viewer early")
-			}
-			if err := tt.Click("Show more"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Frame()
-			st.ScrollTo(0, st.MaxY())
-			tt.Frame()
-			if _, ok := tt.Find("Full edit diff"); ok {
-				t.Fatal("second expansion opened the full viewer early")
-			}
-			if h := scrollAnchor(t, tt, "Edit diff").H; h > 2700 {
-				t.Fatalf("inline preview exceeded height budget: %v", h)
-			}
-			if err := tt.Click("Show more"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Frame()
-			dialog := scrollAnchor(t, tt, "Full edit diff")
-			if dialog.H < 100 || dialog.H > 680 {
-				t.Fatalf("unbounded dialog: %+v", dialog)
-			}
-			tt.Scroll(dialog.Center(), 0, 1000)
-			if err := tt.Click("关闭"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Frame()
-			if _, ok := tt.Find("Full edit diff"); ok {
-				t.Fatal("closed viewer retained")
+			last, ok := tt.Find("line-199")
+			if !ok || last.Y < viewport.Y || last.Y >= viewport.Y+viewport.H {
+				t.Fatalf("last row unreachable: %v in %v", last, viewport)
 			}
 			if err := tt.Click("Show less"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if h := scrollAnchor(t, tt, "Edit diff").H; h > 300 {
-				t.Fatalf("collapse retained expanded rows: %v", h)
+			if !tt.HasText("Show more") || tt.HasText("line-199") {
+				t.Fatal("expanded rows retained")
 			}
 		})
 	}

@@ -277,25 +277,27 @@ func (a *desktop) settingsGeneralContent(selected int) {
 			})
 		})
 		a.petSettings()
-		a.settingsCard("settings-background", locales.Text("对话背景图"), locales.Text("淡色铺在对话区背景，建议不超过 12 MB。"), func() {
-			state := locales.Text("未设置背景图")
-			if a.configDraft.BackgroundImage != "" {
-				state = locales.Text("已设置：") + a.configDraft.BackgroundImage
-			}
-			a.settingsRow("background-image-row", locales.Text("背景图片"), state, settingsControlWidth, func() ui.Element {
-				return ui.Row().Style(s.Wrap(true), s.Gap(gapField)).Children(func() {
-					name := locales.Text("选择图片")
-					if a.configDraft.BackgroundImage != "" {
-						name = locales.Text("更换图片")
-					}
-					settingsAction(name).OnClick(func() { a.selectBackgroundImage() })
-					if a.configDraft.BackgroundImage != "" {
-						settingsAction(locales.Text("清除背景图"), uikit.Error).OnClick(func() { a.clearBackgroundImage() })
-					}
+		a.viewRegion("settings-background", func() {
+			a.settingsCard("settings-background", locales.Text("应用背景图"), locales.Text("应用页面共享背景图，建议不超过 12 MB。"), func() {
+				state := locales.Text("未设置背景图")
+				if a.configDraft.BackgroundImage != "" {
+					state = locales.Text("已设置：") + a.configDraft.BackgroundImage
+				}
+				a.settingsRow("background-image-row", locales.Text("背景图片"), state, settingsControlWidth, func() ui.Element {
+					return ui.Row().Style(s.Wrap(true), s.Gap(gapField)).Children(func() {
+						name := locales.Text("选择图片")
+						if a.configDraft.BackgroundImage != "" {
+							name = locales.Text("更换图片")
+						}
+						settingsAction(name).OnClick(func() { a.selectBackgroundImage() })
+						if a.configDraft.BackgroundImage != "" {
+							settingsAction(locales.Text("清除背景图"), uikit.Error).OnClick(func() { a.clearBackgroundImage() })
+						}
+					})
 				})
-			})
-			a.settingsRow("background-opacity-row", locales.Text("背景图透明度"), fmt.Sprintf(locales.Text("当前 %.0f%%，越大越明显。"), a.settings.BgOpacity*100), settingsControlWidth, func() ui.Element {
-				return uikit.Slider(&a.settings.BgOpacity, 0, 1).Key("bg-opacity").Label(locales.Text("背景图透明度")).Style(s.Width(s.Fill))
+				a.settingsRow("background-opacity-row", locales.Text("背景图透明度"), "", settingsControlWidth, func() ui.Element {
+					return uikit.SliderWithValue(&a.settings.BgOpacity, 0, 1, locales.Text("背景图透明度"), func(value float64) string { return fmt.Sprintf("%.0f%%", value*100) }).Key("bg-opacity").Style(s.Width(s.Fill))
+				})
 			})
 		})
 		a.settingsCard("settings-fonts", locales.Text("阅读字号"), locales.Text("按文字类型限制范围。"), func() {

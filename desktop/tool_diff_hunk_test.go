@@ -60,25 +60,6 @@ func TestToolDiffNativeRejectsIncompletePatch(t *testing.T) {
 	}
 }
 
-func TestEditPreviewPrefixPreservesHunksAndCounts(t *testing.T) {
-	p, ok := editPatch("main.go", "@@ -10,2 +10,2 @@\n-old\n\\ No newline at end of file\n+new\n context\n@@ -200,1 +200,1 @@\n-last-old\n+last-new")
-	if !ok {
-		t.Fatal("fixture patch invalid")
-	}
-	small := previewPatch(p, 1)
-	if len(small.Hunks) != 1 || small.Hunks[0].OldStart != 10 || small.Hunks[0].OldLines != 1 || small.Hunks[0].NewStart != 9 || small.Hunks[0].NewLines != 0 || !slices.Equal(small.Hunks[0].Lines, []string{"-old", `\ No newline at end of file`}) {
-		t.Fatalf("incorrect first prefix: %+v", small.Hunks)
-	}
-	more := previewPatch(p, 4)
-	if len(more.Hunks) != 2 || more.Hunks[1].OldStart != 200 || more.Hunks[1].OldLines != 1 || more.Hunks[1].NewLines != 0 {
-		t.Fatalf("incorrect cross-hunk prefix: %+v", more.Hunks)
-	}
-	full := previewPatch(p, patchPreviewRows(p))
-	if len(full.Hunks) != 2 || !slices.Equal(full.Hunks[1].Lines, p.Hunks[1].Lines) || p.Hunks[0].OldLines != 2 || p.Hunks[0].NewLines != 2 || len(p.Hunks[0].Lines) != 4 {
-		t.Fatal("preview mutated the source patch")
-	}
-}
-
 func TestSampledEditDiffUsesNativePreview(t *testing.T) {
 	// Same size-based sampling branch as the multi-megabyte single-line
 	// edit, with a much smaller test allocation.
@@ -133,5 +114,25 @@ func TestMalformedEditDiffShowsNoteOnly(t *testing.T) {
 	t.Cleanup(tt.Close)
 	if !tt.HasText(locales.Text("无法预览改动")) || tt.HasText("@@") || tt.HasText("+unparsed text") || tt.HasText("Edit diff") {
 		t.Fatalf("unrecognized receipt must show a note without a raw renderer: %v", tt.Texts())
+	}
+}
+
+func TestEditSummaryKeepsOneContextLineAndRealNumbers(t *testing.T) {
+	patch, ok := editPatch("test.py", "@@ -248,7 +248,6 @@\n first\n second\n before\n-old a\n-old b\n+new\n after\n last")
+	if !ok {
+		t.Fatal("invalid test patch")
+	}
+	lines := editDiffLines(patch, false)
+	n := len(lines)
+	if n != 5 {
+		t.Fatalf("got %d summary lines", n)
+	}
+	for i, want := range []editSummaryLine{{" before", 250, 0}, {"-old a", 251, 0}, {"-old b", 252, 0}, {"+new", 251, 0}, {" after", 252, 0}} {
+		if lines[i] != want {
+			t.Fatalf("row %d: %+v, want %+v", i, lines[i], want)
+		}
+	}
+	if full := editDiffLines(patch, true); len(full) != 8 || full[0].line != " first" || full[7].line != " last" {
+		t.Fatal("summary altered full patch")
 	}
 }

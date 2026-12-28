@@ -109,6 +109,7 @@ type workspaceFile struct {
 }
 
 type desktop struct {
+	confirmation             uikit.Confirmation
 	contextToolsOpen         bool
 	contextSubagentToolsOpen bool
 	builtinToolSearch        string
@@ -130,6 +131,7 @@ type desktop struct {
 	previewTimerDeadline     time.Time
 	previewGeneration        uint64
 	memoryReleasedAt         time.Time
+	chatBackground           viewValue[chatBackgroundView]
 	customAvatar             *ui.Bitmap
 	customAvatarAvailable    bool
 	customAvatarBusy         bool
@@ -178,6 +180,7 @@ type desktop struct {
 	toolModeRemembered            uint64
 	autoAppearance                autoAppearanceState
 	settings                      settingsForm
+	heartbeat                     heartbeatDialogState
 	modelForm                     modelForm
 	mcpF                          mcpForm
 	skillsF                       skillsForm
@@ -552,6 +555,7 @@ func Run() {
 				plugins, pluginErr := a.core.ListPlugins()
 				a.win.Update(func() {
 					a.config = cfg
+					a.syncChatBackground()
 					a.prefs.RecentModels = normalizeRecentModels(cfg.Models, a.prefs.RecentModels)
 					a.prefs.RecentSubagentModels = normalizeRecentModels(cfg.Models, a.prefs.RecentSubagentModels)
 					a.configDraft = cfg.Clone()
@@ -675,21 +679,16 @@ func (a *desktop) prepareWindowClose(proceed, cancel func()) {
 	}
 	for _, file := range files {
 		if file.Editor != nil && file.Editor.Buffer.Modified() {
-			go func() {
-				result, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageWarning, Title: locales.Text("未保存的文件"), Message: locales.Text("存在未保存的文件修改"), Detail: locales.Text("退出会放弃这些修改。"), Buttons: []string{locales.Text("取消"), locales.Text("放弃并退出")}, CancelButton: 0, DestructiveButtons: []int{1}})
-				a.win.Update(func() {
-					if err != nil {
-						a.notifyError(err.Error())
-						cancel()
-						return
-					}
-					if result.Button != 1 {
-						cancel()
-						return
-					}
-					proceed()
-				})
-			}()
+			a.confirmation.Ask(a.win, locales.Text("未保存的文件"), locales.Text("存在未保存的文件修改"), locales.Text("退出会放弃这些修改。"), locales.Text("取消"), locales.Text("放弃并退出"), func(ok bool, err error) {
+				if err != nil {
+					a.notifyError(err.Error())
+				}
+				if !ok {
+					cancel()
+					return
+				}
+				proceed()
+			})
 			return
 		}
 	}
@@ -1997,22 +1996,19 @@ func (a *desktop) confirmDiscardFile(scope editorScope, file *workspaceFile, act
 		return
 	}
 	file.discardPending = true
-	go func() {
-		result, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageWarning, Title: locales.Text("未保存的文件"), Message: locales.Text("放弃对 ") + file.Path + locales.Text(" 的修改？"), Buttons: []string{locales.Text("取消"), locales.Text("放弃修改")}, CancelButton: 0, DestructiveButtons: []int{1}})
-		a.win.Update(func() {
-			file.discardPending = false
-			if !a.workspaceFileCurrent(scope, file) {
-				return
-			}
-			if err != nil {
-				a.notifyError(err.Error())
-				return
-			}
-			if result.Button == 1 {
-				action()
-			}
-		})
-	}()
+	a.confirmation.Ask(a.win, locales.Text("未保存的文件"), locales.Text("放弃对 ")+file.Path+locales.Text(" 的修改？"), "", locales.Text("取消"), locales.Text("放弃修改"), func(ok bool, err error) {
+		file.discardPending = false
+		if !a.workspaceFileCurrent(scope, file) {
+			return
+		}
+		if err != nil {
+			a.notifyError(err.Error())
+			return
+		}
+		if ok {
+			action()
+		}
+	})
 }
 
 // refreshWorkspaceFile ignores presses still queued for a replaced or closed

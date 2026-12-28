@@ -10,6 +10,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -73,7 +74,11 @@ type microcompactTrim struct {
 }
 
 type microcompactArgs struct {
-	Trims []microcompactTrim `json:"trims"`
+	Trims []struct {
+		IDs    []string `json:"ids"`
+		ID     string   `json:"id"` // Legacy calls.
+		Reason string   `json:"reason"`
+	} `json:"trims"`
 }
 
 // isMicrocompactTool reports whether a call name is this tool under either
@@ -608,9 +613,9 @@ func formatMicrocompactNotice(candidates []microcompactCandidate, clearable int)
 	b.WriteString("建议调用 micro_compact：压缩过时过程，释放上下文。\n\n要求：\n")
 	b.WriteString("1. 判断哪些结果已不再需要原文，优先压缩能明显释放上下文的结果。每条结论应保留后续工作可能用到的关键发现、处理结果、失败记录或注意事项，便于理解和继续使用。\n")
 	b.WriteString("2. 保留仍有重要价值的原始结果，例如后续还需查阅的 read、grep、command 结果。不要为了压缩而丢失必要信息。\n")
-	b.WriteString("3. turn 数字相同的结果属于同一轮。一次提交该轮列出的全部 ID，可以折叠整轮，同时移除该轮工具调用参数和思维链；只提交部分 ID 时，仅压缩对应结果。标记 fold=0 的轮次无法整轮折叠，只能压缩结果。\n")
+	b.WriteString("3. turn 数字相同的结果属于同一轮。结论相同的 ID 放入同一个 ids 数组，结论不同则分组。一次提交该轮列出的全部 ID，可以折叠整轮，同时移除该轮工具调用参数和思维链；只提交部分 ID 时，仅压缩对应结果。标记 fold=0 的轮次无法整轮折叠，只能压缩结果。\n")
 	fmt.Fprintf(&b, "4. 每次调用最多提交 %d 个 ID，不限于以下列表，也可提交上下文中其他已知且仍可压缩的结果 ID。可以只选择部分结果，也可以暂不压缩。\n", microcompactMaxTrims)
-	b.WriteString("\n调用示例：\nmicro_compact({\n  \"purpose\": \"压缩已处理结果\",\n  \"trims\": [\n    {\"id\": \"<结果ID>\", \"reason\": \"<需要保留的结论>\"}\n  ]\n})\n\n")
+	b.WriteString("\n调用示例：\nmicro_compact({\n  \"purpose\": \"压缩已处理结果\",\n  \"trims\": [\n    {\"ids\": [\"<结果ID1>\", \"<结果ID2>\"], \"reason\": \"<需要保留的结论>\"}\n  ]\n})\n\n")
 	fmt.Fprintf(&b, "可压缩的工具结果（从近到远，最多 %d 条；列出 %d 条，共 %d 条）：\n", microcompactNoticeLimit, len(candidates), clearable)
 	for _, c := range candidates {
 		b.WriteString(microcompactRowLine(c))
@@ -672,23 +677,42 @@ func microcompactUnknownNote(ids []string, total int) string {
 	return note
 }
 
-// execMicrocompact only validates the request shape. The history it has to edit
-// is the run's live message slice, which the executor cannot see; the run loop
-// applies the queued trims right after the batch's results are appended and
-// rewrites this call's result with the real receipt.
-func execMicrocompact(a *App, call toolCall) (any, []string, error) {
+// Normalize once at the input boundary. Events and history keep their per-call IDs.
+func decodeMicrocompact(name string, raw []byte) ([]microcompactTrim, []string, error) {
 	var req microcompactArgs
-	err, warnings := decodeToolArguments(call.name, call.args, &req)
+	err, warnings := decodeToolArguments(name, raw, &req)
 	if err != nil {
 		return nil, warnings, err
 	}
 	if len(req.Trims) == 0 {
 		return nil, warnings, codedToolError("E_MICROCOMPACT_EMPTY", fmt.Errorf("trims is empty; pass at least one id to clear"))
 	}
-	if len(req.Trims) > microcompactMaxTrims {
-		return nil, warnings, codedToolError("E_MICROCOMPACT_TOO_MANY", fmt.Errorf("%d trims exceeds the %d limit", len(req.Trims), microcompactMaxTrims))
+	var trims []microcompactTrim
+	for _, group := range req.Trims {
+		ids := group.IDs
+		if ids == nil {
+			ids = []string{group.ID}
+		}
+		if len(trims)+len(ids) > microcompactMaxTrims {
+			return nil, warnings, codedToolError("E_MICROCOMPACT_TOO_MANY", fmt.Errorf("at most %d IDs across all groups", microcompactMaxTrims))
+		}
+		for _, id := range ids {
+			trims = append(trims, microcompactTrim{ID: id, Reason: group.Reason})
+		}
 	}
-	valid, dropped, clipped := microcompactValidTrims(req.Trims)
+	return trims, warnings, nil
+}
+
+// execMicrocompact only validates the request shape. The history it has to edit
+// is the run's live message slice, which the executor cannot see; the run loop
+// applies the queued trims right after the batch's results are appended and
+// rewrites this call's result with the real receipt.
+func execMicrocompact(a *App, call toolCall) (any, []string, error) {
+	trims, warnings, err := decodeMicrocompact(call.name, call.args)
+	if err != nil {
+		return nil, warnings, err
+	}
+	valid, dropped, clipped := microcompactValidTrims(trims)
 	if len(valid) == 0 {
 		return nil, warnings, codedToolError("E_MICROCOMPACT_EMPTY", fmt.Errorf("no usable trim: %s", strings.Join(dropped, "; ")))
 	}
@@ -750,10 +774,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		// Read the payload with the decoder the executor ran: a stringified trims
 		// array is repaired there and queued, so it has to apply here too instead
 		// of reporting "nothing to clear" behind a queued result.
-		var args microcompactArgs
-		if err, _ := decodeToolArguments(c.Function.Name, []byte(c.Function.Arguments), &args); err == nil {
-			raw = args.Trims
-		}
+		raw, _, _ = decodeMicrocompact(c.Function.Name, []byte(c.Function.Arguments))
 	}
 	if myCallID == "" {
 		return messages, applied
@@ -858,6 +879,8 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 			continue
 		}
 		lines := make([]string, 0, len(m.ToolCalls))
+		// Only merge within a fully folded turn. Live results still need their own receipts.
+		toolsByReason := make(map[string][]string)
 		ids := make([]string, 0, len(m.ToolCalls))
 		spent := true
 		touched := false
@@ -886,11 +909,22 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 				spent = false
 				break
 			}
-			lines = append(lines, "- "+normalizeToolName(call.Function.Name)+": "+microcompactOneLine(reason))
+			reason = microcompactOneLine(reason)
+			name := normalizeToolName(call.Function.Name)
+			names := toolsByReason[reason]
+			if len(names) == 0 {
+				lines = append(lines, reason)
+			}
+			if !slices.Contains(names, name) {
+				toolsByReason[reason] = append(names, name)
+			}
 			ids = append(ids, id)
 		}
 		if !spent || !touched {
 			continue
+		}
+		for j, reason := range lines {
+			lines[j] = "- " + strings.Join(toolsByReason[reason], ", ") + ": " + reason
 		}
 		collapse[i] = lines
 		collapseIDs[i] = ids

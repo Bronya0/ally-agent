@@ -9,6 +9,7 @@ import (
 	"ally-dev/locales"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/tidwall/gjson"
 )
 
 var groupPurposeFallbacks = [5]string{"读取文件", "搜索内容", "列出目录", "执行命令", "PTC"}
@@ -43,7 +44,15 @@ func toolPurpose(m, args map[string]any) string {
 			field = "description"
 		}
 	}
-	if purpose := strings.TrimSpace(str(args, field)); purpose != "" {
+	// Folded groups and large cards can read a single header field without
+	// decoding scripts, file arrays or micro_compact reasons.
+	purpose := str(args, field)
+	if args == nil {
+		if v := gjson.Get(str(m, "args"), gjson.Escape(field)); v.Type == gjson.String {
+			purpose = v.Str
+		}
+	}
+	if purpose := strings.TrimSpace(purpose); purpose != "" {
 		return purpose
 	}
 	if isFoldablePTC(m) && boolOf(m, "fastCompacted") {
@@ -61,13 +70,25 @@ func (a *desktop) toolPurposeText(key, purpose string, ink s.Color) ui.Element {
 }
 
 func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, shine uikit.ActivityShine, timing func(), number int, open bool) ui.Element {
-	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, toolTreeInset, 0, gapTight).Description(toolStatusLabel(state))
+	inset := toolTreeInset
+	if prefix == "" {
+		inset = 0
+	}
+	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, inset, 0, gapTight).Description(toolStatusLabel(state))
 	button.Children(func() {
-
 		ink := a.secondaryInk()
-		uikit.BranchMarker(prefix, monoFamily, a.secondaryInk())
-		toolIcon(name, a.toolCallIconInk(name, state))
-		ui.Text(fmt.Sprintf("%d.", number)).Style(s.FontSize(fsTool), s.TextColor(ink), s.NoShrink(true))
+		if prefix == "" {
+			toolIcon(name, a.toolCallIconInk(name, state))
+			verb := toolTable[name].label
+			if verb == "" {
+				verb = "Read"
+			}
+			uikit.ActivityTitle(verb, a.toolTitleInk())
+		} else {
+			uikit.BranchMarker(prefix, monoFamily, ink)
+			toolIcon(name, branchIconInk(ink, state == "error"))
+			ui.Text(fmt.Sprintf("%d.", number)).Style(s.FontSize(fsTool), s.TextColor(ink), s.NoShrink(true))
+		}
 		uikit.ActivityLiveText(purpose, ink, shine, s.Of(s.FontSize(fsTool), s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Shrink(1))).Key(key + "-text").TooltipTruncated()
 		if timing != nil {
 			timing()
@@ -93,7 +114,7 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 			title += " (" + entry.summary + ")"
 		}
 	}
-	if title == "" {
+	if title == "" && prefix != "" {
 		title = entry.verb
 	}
 	a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, t.uiState().toolShine(entry.index, entry.state), func() {
@@ -106,7 +127,11 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 	if !open {
 		return
 	}
-	ui.Column().Key(key+"-read-details").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 8, 0, 38), s.Gap(2)).Children(func() {
+	inset := float32(38)
+	if prefix == "" {
+		inset = 0
+	}
+	ui.Column().Key(key+"-read-details").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 8, 0, inset), s.Gap(2)).Children(func() {
 		if boolOf(entry.message, "fastCompacted") {
 			toolGroupCompactedChip(entry.message)
 		}

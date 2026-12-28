@@ -63,7 +63,7 @@ func TestLocalReadSearchListChipsAreEmpty(t *testing.T) {
 
 func TestCommandGroupCollapseReleasesChildResults(t *testing.T) {
 	a := &desktop{}
-	conv := &conversation{ID: "release", Messages: []map[string]any{groupCommand("child", "command", "success")}}
+	conv := &conversation{ID: "release", Messages: []map[string]any{groupCommand("child", "command", "success"), groupCommand("peer", "command", "success")}}
 	st := conv.uiState()
 	st.ToolOpen["release-commandgroup-0"] = true
 	st.ToolOpen["child"] = true

@@ -245,3 +245,46 @@ func TestAttachmentChipSupportsOptionalDisplayErrorAndRemoveIcon(t *testing.T) {
 		t.Fatalf("remove action: %v (%d)", err, calls)
 	}
 }
+
+func TestDisclosureBodiesMountOnlyWhenVisible(t *testing.T) {
+	open, hidden := ui.NewSignal(false), ui.NewSignal(false)
+	selected := ui.NewSignal(0)
+	var builds, live [3]int
+	body := func(i int) {
+		builds[i]++
+		live[i]++
+		ui.OnCleanup(func() { live[i]-- })
+		ui.Text("pane")
+	}
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		ui.Column().Children(func() {
+			CollapsibleCard(CollapsibleCardOptions{Title: "Details", Open: open, Hidden: hidden.Get}, func() { body(0) })
+			TabbedCard(TabbedCardOptions[int]{Open: open, Selected: selected, Tabs: func() []int { return []int{1, 2} }, Label: func(i int) string { return []string{"", "A", "B"}[i] }, Header: func(int, func() float32) {}}, body)
+		})
+	}, 400, 300)
+	t.Cleanup(tt.Close)
+	check := func(want [3]int) {
+		t.Helper()
+		tt.Frame()
+		if live != want {
+			t.Fatalf("mounted %v, want %v; builds %v", live, want, builds)
+		}
+	}
+	check([3]int{})
+	if builds != [3]int{} {
+		t.Fatalf("built before opening: %v", builds)
+	}
+	open.Set(true)
+	check([3]int{1, 1, 0})
+	selected.Set(1)
+	hidden.Set(true)
+	check([3]int{0, 0, 1})
+	open.Set(false)
+	check([3]int{})
+	selected.Set(0)
+	check([3]int{})
+	if builds != [3]int{1, 1, 1} {
+		t.Fatalf("unexpected rebuilds: %v", builds)
+	}
+}

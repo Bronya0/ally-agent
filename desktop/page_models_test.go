@@ -4,6 +4,7 @@ package desktop
 import (
 	"strings"
 	"testing"
+	"time"
 
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
@@ -46,7 +47,9 @@ func TestModelProviderFilterRestoresSelectionAndClonesVisibleRow(t *testing.T) {
 	if a.modelSearch.Peek() != "" || !tt.Focused(locales.Text("搜索模型")) || !tt.HasExactText("b-chat") || tt.HasExactText("a-chat") {
 		t.Fatal("clearing the query lost focus or the previously selected provider")
 	}
-	if !tt.HasExactText("1m / 384k") {
+	out, hasOut := tt.Find("384k")
+	ctx, hasCtx := tt.Find("1m")
+	if !hasOut || !hasCtx || out.X >= ctx.X || !tt.HasExactText("384k") || !tt.HasExactText("1m") {
 		t.Fatal("model token tags are missing")
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, locales.Text("删除")); !ok {
@@ -204,5 +207,104 @@ func TestImageModelSearchByProtocol(t *testing.T) {
 	a.modelSearch.Set(" xAI ")
 	if got := a.filteredImageModels(s); len(got) != 1 || got[0].Model != "first" {
 		t.Fatalf("unexpected protocol matches: %v", got)
+	}
+}
+
+func TestHeartbeatDialogChoices(t *testing.T) {
+	a := &desktop{core: &backend.App{}, ready: true, page: "models", prefs: defaultPrefs(), config: backend.ConfigState{Models: []backend.ModelConfig{
+		{ProviderName: "Atlas", Model: "shared"}, {ProviderName: "Beacon", Model: "shared", DisplayName: "Other", BaseURL: "https://b.example"},
+	}}}
+	tt := ui.NewTester(a.view, 960, 680)
+	t.Cleanup(tt.Close)
+	clickModelControl(t, tt, "心跳探测")
+	if !tt.HasExactText("10 min") || tt.HasExactText("Other (shared)") || len(a.heartbeat.choices) != 0 {
+		t.Fatalf("unexpected initial list: %v", tt.Texts())
+	}
+	clickModelControl(t, tt, "添加模型")
+	clickModelControl(t, tt, "shared")
+	clickModelRole(t, tt, ui.RoleTab, "Beacon")
+	clickModelControl(t, tt, "搜索模型或供应商")
+	tt.Type("ATLAS")
+	if box, ok := tt.AccessByRole(ui.RoleCheckBox, "shared"); !ok || !box.Checked || tt.HasExactText("Other (shared)") {
+		t.Fatalf("matching group not restored: %v", tt.Texts())
+	}
+	if _, visible := tt.AccessByRole(ui.RoleTab, "Beacon"); visible {
+		t.Fatalf("group search: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	if !tt.HasExactText("Other (shared)") {
+		t.Fatal("clearing search did not restore Beacon")
+	}
+	tt.Type("BEACON shared B.EXAMPLE")
+	if !tt.HasExactText("Other (shared)") {
+		t.Fatalf("search: %v", tt.Texts())
+	}
+	clickModelControl(t, tt, "Other (shared)")
+	clickModelControl(t, tt, "添加")
+	if len(a.heartbeat.choices) != 2 || !tt.HasExactText("Atlas · shared") || !tt.HasExactText("Beacon · Other (shared)") {
+		t.Fatalf("selection: %v", tt.Texts())
+	}
+	clickModelControl(t, tt, locales.Text("移除 ")+"Beacon · Other (shared)")
+	if len(a.heartbeat.choices) != 1 || tt.HasExactText("Beacon · Other (shared)") {
+		t.Fatal("remove failed")
+	}
+	clickModelControl(t, tt, "添加模型")
+	if _, duplicate := tt.AccessByRole(ui.RoleCheckBox, "shared"); duplicate || !tt.HasExactText("Other (shared)") {
+		t.Fatal("missing removed candidate")
+	}
+	clickModelControl(t, tt, "Other (shared)")
+	clickModelControl(t, tt, "取消")
+	if len(a.heartbeat.choices) != 1 {
+		t.Fatal("canceled draft applied")
+	}
+	clickModelControl(t, tt, "10 min")
+	clickModelControl(t, tt, "30 min")
+	if a.heartbeat.interval != "30" {
+		t.Fatal("interval not committed")
+	}
+	a.heartbeat.health[a.heartbeat.choices[0].key] = backend.HeartbeatHealth{Good: 3, Total: 4, OK: true, Millis: 250}
+	a.touchUI("heartbeat")
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), " "), "75.0%") || len(a.heartbeat.choices) != 1 {
+		t.Fatalf("refresh lost health or draft: %v", tt.Texts())
+	}
+	clickModelControl(t, tt, "取消")
+	if a.heartbeat.choices != nil || a.heartbeat.health != nil {
+		t.Fatal("dialog retained data")
+	}
+}
+
+func TestHeartbeatAvailabilityOrder(t *testing.T) {
+	h := heartbeatDialogState{health: map[string]backend.HeartbeatHealth{
+		"ok": {Total: 2, Good: 1, OK: true}, "failed": {Total: 5, Good: 4}, "pending": {}, "down": {Total: 1},
+	}, choices: []heartbeatChoice{
+		{provider: "A", key: "down"}, {provider: "Z", key: "pending"}, {provider: "Z", key: "failed"}, {provider: "Z", key: "ok"},
+	}}
+	h.sortChoices()
+	for i, key := range []string{"ok", "down", "failed", "pending"} {
+		if got := h.choices[i].key; got != key {
+			t.Fatalf("position %d: got %s, want %s", i, got, key)
+		}
+	}
+}
+
+func TestHeartbeatHover(t *testing.T) {
+	h := backend.HeartbeatHealth{AsOf: time.Date(2026, 12, 28, 0, 15, 0, 0, time.Local).Unix()}
+	h.Hours[71] = backend.HeartbeatAvailable
+	tt := ui.NewTester(func() { heartbeatChart(&h) }, 640, 140)
+	t.Cleanup(tt.Close)
+	r, ok := tt.Find(locales.Text("近 72 小时 · 每格 1 小时 · 右侧最新"))
+	if !ok {
+		t.Fatal("missing chart")
+	}
+	for _, tc := range []struct {
+		x    float32
+		want string
+	}{{r.X + r.W - 1, "12-27 23:15 – 12-28 00:15 · " + locales.Text("可用")}, {r.X + 1, "12-25 00:15 – 12-25 01:15 · " + locales.Text("无数据")}} {
+		tt.MoveTo(ui.Point{X: tc.x, Y: r.Center().Y})
+		tt.Advance(700 * time.Millisecond)
+		if _, found := tt.Find(tc.want); !found {
+			t.Fatalf("want %s got %v", tc.want, tt.Texts())
+		}
 	}
 }

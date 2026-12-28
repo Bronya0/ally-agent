@@ -181,17 +181,19 @@ func DeclaredNames() []string {
 }
 
 func chatToolsUncached(forModel bool) []openai.Tool {
-	// 模型侧明确要求每项都有 id 和 reason，减少空条目。执行侧由处理器逐项跳过无效项，
+	// 模型侧明确要求每项都有 ids 和 reason，减少空条目。执行侧由处理器逐项跳过无效项，
 	// 否则一个漏填字段就会让 Schema 校验拒绝整批，连有效结论也无法保留。
 	trim := map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"id":     map[string]any{"type": "string", "description": "Copy the short id= value from the first line of the result."},
+			"ids":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": MicrocompactMaxTrims, "description": fmt.Sprintf("Group short result IDs sharing one conclusion. At most %d IDs total across all groups.", MicrocompactMaxTrims)},
 			"reason": map[string]any{"type": "string", "description": fmt.Sprintf("One-line conclusion to keep, including relevant paths, key values, failures or verified outcomes. Not a reason for deleting. Cut after %d characters.", MicrocompactMaxReason)},
 		},
 	}
 	if forModel {
-		trim["required"] = []string{"id", "reason"}
+		trim["required"] = []string{"ids", "reason"}
+	} else {
+		trim["properties"].(map[string]any)["id"] = map[string]any{"type": "string"} // Legacy calls.
 	}
 
 	return []openai.Tool{

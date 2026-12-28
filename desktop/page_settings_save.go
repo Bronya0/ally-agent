@@ -170,6 +170,7 @@ func (a *desktop) applySettingsSave(plan settingsCommit, result settingsSaveResu
 		toolsChanged := !reflect.DeepEqual(a.config.DisabledTools, result.config.DisabledTools)
 		proxyChanged := a.config.ProxyMode != result.config.ProxyMode
 		a.config = *result.config
+		a.syncChatBackground()
 		if proxyChanged {
 			a.refreshNativeTray()
 		}
@@ -261,6 +262,7 @@ func (a *desktop) applySettingsLoad(sequence uint64, previous chan struct{}, cfg
 	pending := a.settingsPendingEdits() || a.settingsInFlight != nil
 	autostartEdited := a.settings.Autostart != a.autostartValue || a.settingsInFlight != nil
 	a.config = cfg
+	a.syncChatBackground()
 	a.autostartValue = autostart
 	if !autostartEdited {
 		a.settings.Autostart = autostart

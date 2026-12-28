@@ -73,6 +73,15 @@ func Slider(value *float64, lo, hi float64) ui.Element {
 	return ui.Slider(sig, lo, hi).OnChange(commit)
 }
 
+// SliderWithValue adds an optional, live formatted readout beside the native slider.
+func SliderWithValue(value *float64, lo, hi float64, label string, format func(float64) string) ui.Element {
+	return ui.Row().Style(s.MinWidth(0), s.Align(s.Center), s.Gap(GapInline)).Children(func() {
+		sig, commit := Bind(value)
+		ui.Slider(sig, lo, hi).Key("slider").Label(label).Style(s.Grow(1)).OnChange(commit)
+		ui.Text(func() string { return format(sig.Get()) }).Style(s.MinWidth(40), s.NoShrink(true), s.TextAlign(s.End), s.FontSize(FontSmall), s.TextColor(s.Palette.TextMuted))
+	})
+}
+
 func Progress(value float64) ui.Element { return ui.ProgressBar(value) }
 
 func StepSlider(value *float64, lo, hi, step float64) ui.Element {

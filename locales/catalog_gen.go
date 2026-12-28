@@ -36,6 +36,114 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// UiHeartbeatTitle says "Heartbeat"
+// in the language the app shows.
+func UiHeartbeatTitle() string {
+	return Catalog.Say("ui_heartbeat_title", nil)
+}
+
+// UiHeartbeatTitle says "Heartbeat"
+// in the language of msgs.
+func (msgs Messages) UiHeartbeatTitle() string {
+	return Catalog.Format(msgs.locale, "ui_heartbeat_title", nil)
+}
+
+// UiHeartbeatInterval says "Interval"
+// in the language the app shows.
+func UiHeartbeatInterval() string {
+	return Catalog.Say("ui_heartbeat_interval", nil)
+}
+
+// UiHeartbeatInterval says "Interval"
+// in the language of msgs.
+func (msgs Messages) UiHeartbeatInterval() string {
+	return Catalog.Format(msgs.locale, "ui_heartbeat_interval", nil)
+}
+
+// UiHeartbeatNote says "Checks run while Ally is running and may incur charges. Removing a model and saving clears its history."
+// in the language the app shows.
+func UiHeartbeatNote() string {
+	return Catalog.Say("ui_heartbeat_note", nil)
+}
+
+// UiHeartbeatNote says "Checks run while Ally is running and may incur charges. Removing a model and saving clears its history."
+// in the language of msgs.
+func (msgs Messages) UiHeartbeatNote() string {
+	return Catalog.Format(msgs.locale, "ui_heartbeat_note", nil)
+}
+
+// UiHeartbeatNoneAdded says "No models added for monitoring yet"
+// in the language the app shows.
+func UiHeartbeatNoneAdded() string {
+	return Catalog.Say("ui_heartbeat_none_added", nil)
+}
+
+// UiHeartbeatNoneAdded says "No models added for monitoring yet"
+// in the language of msgs.
+func (msgs Messages) UiHeartbeatNoneAdded() string {
+	return Catalog.Format(msgs.locale, "ui_heartbeat_none_added", nil)
+}
+
+// UiHeartbeatLegend says "Last 72 hours · 1 hour per bar · newest on right"
+// in the language the app shows.
+func UiHeartbeatLegend() string {
+	return Catalog.Say("ui_heartbeat_legend", nil)
+}
+
+// UiHeartbeatLegend says "Last 72 hours · 1 hour per bar · newest on right"
+// in the language of msgs.
+func (msgs Messages) UiHeartbeatLegend() string {
+	return Catalog.Format(msgs.locale, "ui_heartbeat_legend", nil)
+}
+
+// UiHeartbeatOk says "Available"
+// in the language the app shows.
+func UiHeartbeatOk() string {
+	return Catalog.Say("ui_heartbeat_ok", nil)
+}
+
+// UiHeartbeatOk says "Available"
+// in the language of msgs.
+func (msgs Messages) UiHeartbeatOk() string {
+	return Catalog.Format(msgs.locale, "ui_heartbeat_ok", nil)
+}
+
+// UiHeartbeatMixed says "Partial failure"
+// in the language the app shows.
+func UiHeartbeatMixed() string {
+	return Catalog.Say("ui_heartbeat_mixed", nil)
+}
+
+// UiHeartbeatMixed says "Partial failure"
+// in the language of msgs.
+func (msgs Messages) UiHeartbeatMixed() string {
+	return Catalog.Format(msgs.locale, "ui_heartbeat_mixed", nil)
+}
+
+// UiHeartbeatEmpty says "No data"
+// in the language the app shows.
+func UiHeartbeatEmpty() string {
+	return Catalog.Say("ui_heartbeat_empty", nil)
+}
+
+// UiHeartbeatEmpty says "No data"
+// in the language of msgs.
+func (msgs Messages) UiHeartbeatEmpty() string {
+	return Catalog.Format(msgs.locale, "ui_heartbeat_empty", nil)
+}
+
+// UiHeartbeatPending says "Awaiting first check"
+// in the language the app shows.
+func UiHeartbeatPending() string {
+	return Catalog.Say("ui_heartbeat_pending", nil)
+}
+
+// UiHeartbeatPending says "Awaiting first check"
+// in the language of msgs.
+func (msgs Messages) UiHeartbeatPending() string {
+	return Catalog.Format(msgs.locale, "ui_heartbeat_pending", nil)
+}
+
 // UiGlobalSubagentConcurrencyNote says "All conversations and scheduled model tasks share execution slots. Excess tasks are queued, range 1–1000, default 4."
 // in the language the app shows.
 func UiGlobalSubagentConcurrencyNote() string {
@@ -7380,13 +7488,13 @@ func (msgs Messages) UiEb399b119559() string {
 	return Catalog.Format(msgs.locale, "ui_eb399b119559", nil)
 }
 
-// Ui3bfd658b3bc9 says "Chat background"
+// Ui3bfd658b3bc9 says "App background"
 // in the language the app shows.
 func Ui3bfd658b3bc9() string {
 	return Catalog.Say("ui_3bfd658b3bc9", nil)
 }
 
-// Ui3bfd658b3bc9 says "Chat background"
+// Ui3bfd658b3bc9 says "App background"
 // in the language of msgs.
 func (msgs Messages) Ui3bfd658b3bc9() string {
 	return Catalog.Format(msgs.locale, "ui_3bfd658b3bc9", nil)
@@ -13680,13 +13788,13 @@ func (msgs Messages) Ui1817f0f80020() string {
 	return Catalog.Format(msgs.locale, "ui_1817f0f80020", nil)
 }
 
-// Ui0de27ac355c8 says "Light color is used in the background of the conversation area. It is recommended not to exceed 12 MB."
+// Ui0de27ac355c8 says "Shared background across app pages. Recommended size: up to 12 MB."
 // in the language the app shows.
 func Ui0de27ac355c8() string {
 	return Catalog.Say("ui_0de27ac355c8", nil)
 }
 
-// Ui0de27ac355c8 says "Light color is used in the background of the conversation area. It is recommended not to exceed 12 MB."
+// Ui0de27ac355c8 says "Shared background across app pages. Recommended size: up to 12 MB."
 // in the language of msgs.
 func (msgs Messages) Ui0de27ac355c8() string {
 	return Catalog.Format(msgs.locale, "ui_0de27ac355c8", nil)

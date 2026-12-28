@@ -14,7 +14,7 @@ func groupCommand(id, name, status string) map[string]any {
 }
 
 func TestLocalCommandGroupPreservesCardsOnExpansion(t *testing.T) {
-	for _, count := range []int{1, 3} {
+	for _, count := range []int{2, 3} {
 		a := &desktop{}
 		conv := &conversation{ID: "commands"}
 		for i := 0; i < count; i++ {
@@ -67,7 +67,7 @@ func TestCommandGroupsStopAtRemoteAndProse(t *testing.T) {
 		}, 700, 600)
 		n := 0
 		for _, s := range tt.Texts() {
-			if s == "执行命令" {
+			if s == "Command" {
 				n++
 			}
 		}
@@ -105,15 +105,13 @@ func TestCommandGroupStaysCollapsedThroughoutExecution(t *testing.T) {
 			t.Fatalf("command escaped its collapsed group: %v", tt.Texts())
 		}
 	}
-	check("")
-	for _, state := range []string{"running", "success", "error", "cancelled"} {
+	for _, state := range []string{"pending", "running", "success", "error", "cancelled"} {
 		msg["status"] = state
 		conv.refreshTranscriptTool(0, -1)
 		tt.Frame()
-		if state == "running" {
-			check("")
-		} else {
-			check("执行命令")
+		_, direct := tt.Find("命令结果 live")
+		if !direct || tt.HasText("OUTPUT-") || tt.HasText("echo live") != (state != "running" && state != "pending") {
+			t.Fatalf("single command changed disclosure during %s: %v", state, tt.Texts())
 		}
 	}
 	conv.Messages = append(conv.Messages, groupCommand("next", "Bash", "running"))
@@ -122,7 +120,7 @@ func TestCommandGroupStaysCollapsedThroughoutExecution(t *testing.T) {
 	tt.Frame()
 	check("执行命令")
 	// A live group can be expanded through its visible fallback description.
-	if err := tt.Click("执行命令"); err != nil {
+	if err := tt.Click("命令分组 lifecycle-commandgroup-0"); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.HasText("echo next") {

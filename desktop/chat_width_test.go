@@ -41,7 +41,7 @@ func TestAdaptiveChatWidthMounted(t *testing.T) {
 	}, 1600, 720)
 	t.Cleanup(tt.Close)
 	inputLabel := locales.Text("消息输入框")
-	groupLabel := locales.Text("工具分组 ") + "width-test-ptcgroup-0"
+	groupLabel := locales.Text("工具目的 ") + "width-cell"
 	if err := tt.Click(inputLabel); err != nil {
 		t.Fatal(err)
 	}

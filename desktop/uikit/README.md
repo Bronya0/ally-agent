@@ -123,12 +123,12 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 
 | Component | Responsibility | Caller owns |
 | --- | --- | --- |
-| `FormDialogPanel`, `DialogBody`, `DialogTitle`, `DialogActions` | Bounded form body, fixed title / action area | Open signal, labels, controls, actions |
+| `FormDialogPanel`, `DialogBody`, `DialogTitle`, `DialogActions` | Bounded form body with optional scroll state, fixed title / toolbar / actions | Open signal, labels, controls, actions |
 | `FormField`, `RequiredFormField`, `FormGrid` | Native caption association, stretch and column layout | Draft, validation and stable keys |
 | `FilterBar`, `ListItemHeader`, `ListItemCard`, `CardGrid`, `WrapGrid`, `GridCard` | Management toolbar, title/metadata/actions, card layout | Query signal, list data, actions and column choice |
 | `MenuFixedGroup`, `MenuScrollingRows`, `HorizontalScroller`, `ScrollableTabStrip`, `ScrollTabs`, `ScrollTabsSignal`, `ScrollToolbar`, `PaneToolbar`, `PaneBar`, `PanelPage`, `PageScroll` | Bounded scroll, wheel handoff, fixed actions, clipping | Caller-owned scroll state and contents |
-| `CollapsibleCard` | Shared framed disclosure with mounted body and motion | Open/hidden signal and body content |
-| `TabbedCard` | Framed tab list with separate shared disclosure | Stable tab keys, selected index, open signal, header and body slots |
+| `CollapsibleCard` | Framed disclosure that mounts its body only while open and visible | Open/hidden signal and body content |
+| `TabbedCard` | Framed tabs that mount only the selected pane while open | Stable tab keys, selected index, open signal, header and body slots |
 | `FindBar`, `FindExcerpt` | Search control, flags, count, previous/next and close shortcuts | Search results, focus integration, navigation callbacks |
 | `NavItem`, `CaptionButton`, `NavRailToggle`, `RowActions`, `HoverAction`, `QuietTree`, `IndentedTreeRow` | Native navigation and tree row presentation | Current selection, icons, item identity and action callbacks |
 | `ChoiceChipOn`, `SelectionRow`, `ChoiceCard`, `StatusDot`, `StatusInk`, `IndicatorInk`, `FooterBadge` | Consistent state / selection presentation | Tone mapping, label, value, enabled state |
@@ -137,7 +137,7 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 | `AdaptiveInputCard`, `AdaptiveInputHeader`, `AdaptiveInputBody`, `AdaptiveTextAreaChrome`, `BoundedContent`, `ChipLane` | Framed/inline editor chrome, optional transparent header with reactive themed decorative motif; bounded auxiliary content; keep input mounted during mode switches | Bound native text area, heights, header content/motif, drop callback, shared file hover signal and draft state |
 | `MessageBubble`, `TranscriptRow`, `HoverFooter` | Selectable message surface, stable action area and hover/focus reveal | Message content, labels, optional actions |
 | `PickerPopover`, `PickerHeader`, `PickerList` | Bounded native popover and virtualized selectable rows | Anchor and signal, item keys, callbacks and matching |
-| `ActivityHeader`, `ActivityBranchHeader`, `ActivityTitle`, `ActivitySummary`, `ActivityLiveTitle`, `ActivityLiveSummary`, `ActivityLiveText`, `ActivityStatus`, `PulsingStatusDot`, `PathDetailRow`, `CompactDetailRow`, `DiffRow` | Compact hierarchical event rows, status marks and selectable detail presentation | Event data, formatting, expanded states and labels |
+| `ActivityHeader`, `ActivityBranchHeader`, `ActivityTitle`, `ActivitySummary`, `ActivityLiveTitle`, `ActivityLiveSummary`, `ActivityLiveText`, `ActivityStatus`, `PulsingStatusDot`, `PathDetailRow`, `CompactDetailRow`, `DiffRow`, `DiffSummaryRow` | Plain diff rows use DiffLineHeight for both compact and expanded chat diffs. Compact hierarchical event rows, status marks and selectable detail presentation | Event data, formatting, expanded states and labels |
 | `TitleBar`, `NavigationRail`, `SidebarSectionHeader`, `DocumentTabsBar`, `PreviewHeader`, `ToolPane` | Native window and pane layout, insets, navigation slots and section actions | Window/route/workspace state, logo, native actions and page contents |
 | `TitleText`, `TitleRole`, `SupportingText`, `CodeText`, `CommandValue`, `FieldGroup`, `RequiredFieldGroup` | Semantic text hierarchy, literal code and compound input shells | Text, platform font, actions, control state and validation |
 
@@ -257,7 +257,7 @@ Use the standard inner layout; do not reimplement it to stretch the input.
 
 Checkbox and CheckboxState retain MyGo's selection and mixed-state semantics
 with kit typography. Slider and Progress retain MyGo's native drawing, keyboard
-input and accessibility; SearchField applies the shared input chrome.
+input and accessibility; SliderWithValue adds a live formatted readout. SearchField applies the shared input chrome.
 
 `extra_controls.go` provides kit entry points for the remaining common input,
 navigation, feedback and data controls, including Autocomplete, TokenField,
@@ -403,3 +403,5 @@ Pass an opaque row token instead of row data, and attach native `OnDrop`
 and `OnDragOver` to the destination row. The host owns validation, order
 updates, and rebinding after a structural edit; the grip never drags the
 row contents or native/system clipboard data.
+
+- Mount one `Confirmation` per window and call `Ask` on the UI thread. Windows uses AlertDialog with cancellation as default. Other hosts use system dialogs.

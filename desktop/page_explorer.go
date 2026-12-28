@@ -401,14 +401,14 @@ func (a *desktop) fileTree() {
 	// and neither a row menu nor the blank-area menu ever sees RightClicked.
 	// Split owns the width and separator. A fixed width here would leave the
 	// toolbar outside the pane when the user drags the divider inwards.
-	uikit.ToolPane(colChrome(a), func() {
+	uikit.ToolPane(s.Transparent, func() {
 
 		services := c
 		ui.Shortcut( // TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 			ui.Cmd, ui.KeyV, func() { a.pasteFiles(services, "") })
 		uikit.PaneBar(uikit.PaneBarOptions{Height: 42, PadX: padRow, Gap: 3, AlignCenter: true, BottomBorder: true}, func() {
 			uikit.SearchField(&a.filesF.Search.Input).Placeholder("").OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
-				Label(locales.Text("搜索工作区文件")).Style(s.Height(28), s.FontSize(fsSmall), s.MinWidth(0), s.Grow(1))
+				Label(locales.Text("搜索工作区文件")).Style(s.Height(28), s.FontSize(fsSmall), s.MinWidth(0), s.Grow(1), s.Background(s.Transparent))
 			uikit.IconButton("explorer-refresh", locales.Text("刷新"), iconImage("refresh"), 22, uikit.IconQuiet, func() { a.searchFiles(a.filesF.Search.Input) }, ink)
 			if t := a.current(); t != nil {
 				state := a.editorState(editorScopeForTab(t))

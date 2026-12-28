@@ -6,6 +6,7 @@ import (
 	backend "ally-dev/internal/app"
 	toolshared "ally-dev/internal/tools/shared"
 	"ally-dev/locales"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/tidwall/gjson"
 )
 
 // toolDescriptor defines a stable operation label and the card's disclosure and timing behavior.
@@ -46,15 +48,15 @@ var toolTable = map[string]toolDescriptor{
 	"remote_run_command": {"Command", true, true, "terminal"},
 	"grep":               {"Grep", false, false, "search"},
 	"list":               {"List", true, false, "list"},
-	"fetch":              {"Fetch", true, true, "globe"},
-	"http_request":       {"Fetch", true, true, "globe"},
-	"web_fetch":          {"Web Fetch", true, true, "globe"},
+	"fetch":              {"Fetch", false, true, "globe"},
+	"http_request":       {"Fetch", false, true, "globe"},
+	"web_fetch":          {"Web Fetch", false, true, "globe"},
 	"calculate":          {"Calculate", false, false, "calculator"},
 	"plan":               {"Plan", false, false, "tasks"},
 	"skill":              {"Load Skill", false, false, "skills"},
 	mcpSearchToolKind:    {"ToolSearch", false, false, "search"},
 	mcpExecToolKind:      {"MCP", false, true, "plugins"},
-	"ask":                {"Ask", true, false, "chat-bubble"},
+	"ask":                {"Ask", false, false, "chat-bubble"},
 	"subagent":           {"Subagent", false, false, "robot"},
 	"ssh_cluster":        {"Cluster List", true, false, "server"},
 	"service":            {"Service", true, false, "server"},
@@ -62,11 +64,11 @@ var toolTable = map[string]toolDescriptor{
 	"remote_transfer":    {"Transfer", false, true, "transfer"},
 	"screenshot":         {"Screenshot", true, false, "camera"},
 	"render_html":        {"Render", true, false, "browser"},
-	"suggest":            {"Suggestions", true, false, "spark"},
+	"suggest":            {"Suggestions", false, false, "spark"},
 	"wait":               {"Wait", false, true, "hourglass"},
 	"image_generate":     {"Image Generation", true, true, "image"},
 	"image_edit":         {"Image Edit", true, true, "image"},
-	"micro_compact":      {"MicroCompact", false, false, "purify"},
+	"micro_compact":      {"MicroCompact", true, false, "purify"},
 }
 
 // Keep the server identity consistent across independent SSH cards.
@@ -134,6 +136,14 @@ func toolIconName(name string) string {
 	return describeTool(name).icon
 }
 
+// Nested tools share the row text color. Reserve the accent for the parent.
+func branchIconInk(ink style.Color, failed bool) style.Color {
+	if failed {
+		return style.Palette.Danger
+	}
+	return ink
+}
+
 func toolIcon(name string, ink style.Color) {
 	disclosureIcon(toolIconName(name), ink)
 }
@@ -182,6 +192,12 @@ func toolActionLabel(base, state string) string {
 		running, done = "Creating", "Created"
 	case "Delete":
 		running, done = "Deleting", "Deleted"
+	case "Run":
+		running, done = "Running", "Ran"
+	case "Upload":
+		running, done = "Uploading", "Uploaded"
+	case "Download":
+		running, done = "Downloading", "Downloaded"
 	case "Start":
 		running, done = "Starting", "Started"
 	case "Stop":
@@ -196,13 +212,8 @@ func toolActionLabel(base, state string) string {
 		return base
 	}
 	switch state {
-	case "running":
+	case "pending", "running":
 		return running
-	case "pending":
-		if base == "Edit" {
-			return running
-		}
-		return base
 	case "success":
 		return done
 	case "error":
@@ -425,6 +436,19 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	if index < 0 || index >= len(t.Messages) || !isFoldableToolGroupItem(t.Messages[index]) {
 		return
 	}
+	members := t.cachedTranscriptRows().groupMembers(index)
+	if len(members) == 1 {
+		entry := a.toolGroupEntries(t, members)[0]
+		if !toolGroupPreviewReady(entry.message, entry.state) {
+			entry.purpose, entry.title, entry.summary = "", "", ""
+		}
+		if entry.name == "command" {
+			a.toolGroupCommandDetail(t, entry, "")
+		} else {
+			a.toolGroupReadEntry(t, entry, "")
+		}
+		return
+	}
 	headIsCommand := isFoldableCommand(t.Messages[index])
 	baseLabel := locales.Text("读取分组 ")
 	groupType := "readgroup"
@@ -435,14 +459,17 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	}
 	key := fmt.Sprintf("%s-%s-%d", t.ID, groupType, index)
 	st := t.uiState()
-	open := st.ToolOpen[key]
+	open, remembered := st.ToolOpen[key]
+	if !remembered {
+		// When the second call joins, keep a detail the user already opened.
+		open = st.ToolOpen[toolCardKey(t, index, t.Messages[index])]
+	}
 	extra := func() int { return st.toolExtra[key] }
 	if !open {
 		st.setToolGroupExtra(key, 0)
 		st.releasePanelScroll(key)
 	}
 
-	members := t.cachedTranscriptRows().groupMembers(index)
 	summary := summarizeToolGroup(t, members)
 	rowLabel := baseLabel + key
 	if summary.mixed {
@@ -472,7 +499,7 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	container := ui.Column().Key("tool-"+key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2))
 
 	container.Children(func() {
-		row := ui.ButtonBase().Key(key+"-header").Label(rowLabel).Description(toolStatusLabel(summary.status)).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Justify(style.Start), style.Cursor(style.CursorPointer))
+		row := ui.ButtonBase().Group().Key(key+"-header").Label(rowLabel).Description(toolStatusLabel(summary.status)).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Justify(style.Start), style.Cursor(style.CursorPointer))
 		row.Children(func() {
 			a.toolGroupHeaderContent(t, members, summary, entries, open)
 		})
@@ -534,8 +561,27 @@ func (a *desktop) toolGroupEntries(t *conversation, members []int) []toolGroupEn
 		m := t.Messages[i]
 		name := readGrepGroupName(m)
 		state := toolState(m)
-		args := parseToolArgs(str(m, "args"))
+		key := toolCardKey(t, i, m)
+		if name == "command" && state == "success" {
+			result := toolResult(m)
+			if num(result, "exitCode") != 0 || boolOf(result, "timedOut") {
+				state = "error"
+			}
+		}
+		if name == "command" && !t.uiState().ToolOpen[key+"-purpose"] && !t.uiState().ToolOpen[key] {
+			// The purpose row can be opened separately from its command text.
+			if purpose := toolPurpose(m, nil); purpose != "" {
+				entries = append(entries, toolGroupEntry{index: i, number: pos + 1, message: m, name: name, verb: "Command", purpose: purpose, state: state})
+				continue
+			}
+		}
+		args := toolCardArgs(name, m, t.uiState().ToolOpen[key])
 		title := toolArgSummary(name, args)
+		if name == "read" && title == "" && !t.uiState().ToolOpen[key] {
+			if n := gjson.Get(str(m, "args"), "paths.#").Int(); n > 0 {
+				title = fmt.Sprintf("%d paths", n)
+			}
+		}
 		if title == "" {
 			// A trimmed card's arguments are gone; its stored title is all that is
 			// left to name it.
@@ -608,7 +654,7 @@ func (a *desktop) toolGroupCommandEntry(t *conversation, entry toolGroupEntry, p
 		return
 	}
 	key := toolCardKey(t, entry.index, entry.message)
-	open := t.uiState().ToolOpen[key+"-purpose"]
+	open := t.uiState().ToolOpen[key+"-purpose"] || t.uiState().ToolOpen[key]
 	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, t.uiState().toolShine(entry.index, entry.state), func() {
 		if !open {
 			renderToolElapsed(entry.name, entry.message, toolResult(entry.message), entry.state, false, a.secondaryInk())
@@ -634,39 +680,57 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 	result := toolResult(m)
 	open := t.uiState().ToolOpen[key]
 	ink := a.secondaryInk()
-	iconInk := a.toolCallIconInk(entry.name, state)
-	if result["exitCode"] != nil && num(result, "exitCode") != 0 {
-		iconInk = style.Palette.Danger
-	}
+	iconInk := branchIconInk(ink, state == "error")
 	command := entry.title
 	if command == "" {
 		command = locales.Text("命令")
 	}
 	inset := toolTreeInset
-	if prefix == " " {
-		inset = 16
-	} // Nested command under its purpose.
-	button := uikit.ActivityBranchHeader(key+"-group-row", locales.Text("命令结果 ")+key+" "+toolStatusLabel(state)+" "+short(command, 120), inset, 8, gapInline)
-	// Same cache as toolCard: an expanded group redraws every frame, so the
-	// arguments must not be decoded again on each one.
-	args := entry.args
+	switch prefix {
+	case "":
+		inset = 0
+	case " ":
+		inset = 16 // Nested command under its purpose.
+	}
+	label := locales.Text("命令结果 ") + key
+	if prefix != "" {
+		label += " " + toolStatusLabel(state) + " " + short(command, 120)
+	}
+	button := uikit.ActivityBranchHeader(key+"-group-row", label, inset, 8, gapInline)
 	button.Children(func() {
 
-		ui.Text(prefix).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+		if prefix != "" {
+			ui.Text(prefix).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+		}
 		commandRow := ui.Row().Key(key+"-group-command-text").Style(style.Grow(1), style.MinWidth(0), style.Gap(gapInline), style.Align(style.Center))
 		commandRow.Children(func() {
-			toolIcon(entry.name, iconInk)
-			if prefix != " " {
-				ui.Text(fmt.Sprintf("%d.", entry.number)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
+			if prefix == "" {
+				toolIcon(entry.name, a.toolCallIconInk(entry.name, state))
+				uikit.ActivityTitle("Command", a.toolTitleInk())
+			} else {
+				toolIcon(entry.name, iconInk)
+				if prefix != " " {
+					ui.Text(fmt.Sprintf("%d.", entry.number)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
+				}
 			}
 
-			text := short(command, 120)
+			display := command
+			attrs := style.Of(style.Font(monoFamily), style.FontSize(fsTool))
+			if prefix == "" {
+				if entry.purpose != "" {
+					display = entry.purpose
+					attrs = style.FontSize(fsTool)
+				} else if entry.title == "" {
+					display = ""
+				}
+			}
+			text := short(display, 120)
 			var shine uikit.ActivityShine
 			if prefix != " " {
 				shine = t.uiState().toolShine(entry.index, state)
 			}
-			label := uikit.ActivityLiveText(text, ink, shine, style.Of(style.Font(monoFamily), style.FontSize(fsTool), style.SingleLine(true), style.MinWidth(0), style.Grow(1), style.Shrink(1)))
-			uikit.OverflowTooltip(label, text, command)
+			label := uikit.ActivityLiveText(text, ink, shine, style.Of(attrs, style.SingleLine(true), style.MinWidth(0), style.Grow(1), style.Shrink(1)))
+			uikit.OverflowTooltip(label, text, display)
 			if boolOf(m, "fastCompacted") {
 				toolGroupCompactedChip(m)
 			}
@@ -713,7 +777,10 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 
 			ui.Text(" ").Style(style.Padding(0, 8, 0, inset), style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
 			ui.Column().Key(key+"-group-output").Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(0, 8, 0, 0)).Children(func() {
-				a.commandDetailView(t, entry.index, key, args, m)
+				if prefix == "" && entry.purpose != "" && entry.title != "" {
+					toolCodeWindowHeight(key+"-source", entry.title, true, "command.sh", 100, true, ink)
+				}
+				a.commandDetailView(t, entry.index, key, entry.args, m)
 			})
 		})
 	}
@@ -748,19 +815,24 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	desc := describeTool(name)
 	operation := desc.label
 	if name == "remote_run_command" {
-		operation = "Run"
-		if state == "success" {
-			operation = "Ran"
-		}
+		operation = toolActionLabel("Run", state)
 	}
 	// micro_compact keeps its plain name: the card counts what it cleared, and
 	// the status mark already says whether the call is still running.
-	if name == "edit" || name == "remote_edit" || name == "create" || name == "remote_create_file" {
+	if name == "edit" || name == "remote_edit" || name == "create" || name == "remote_create_file" || name == "delete" || name == "remote_delete_path" {
 		operation = toolActionLabel(operation, state)
 	}
 	container := ui.Column().Key("tool-"+toolCardKey(t, index, m)).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2))
-	parsed := new(argsMemo)
-	args := parsed.get(str(m, "args"), parseToolArgs)
+	key := str(m, "toolCallId")
+	if key == "" {
+		key = fmt.Sprintf("%s-%d", t.ID, index)
+	}
+	expandable := desc.expandable && !isMCPDisplayTool(m) && name != "screenshot" && name != "image_generate" && name != "image_edit"
+	if name == "micro_compact" && strings.TrimSpace(str(m, "args")) == "" {
+		expandable = false
+	}
+	open := expandable && t.uiState().ToolOpen[key]
+	args := toolCardArgs(name, m, open)
 	var summary string
 	switch name {
 	case mcpSearchToolKind:
@@ -838,9 +910,9 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 		case "remote_transfer":
 			switch str(args, "action") {
 			case "upload":
-				operation = "Upload"
+				operation = toolActionLabel("Upload", state)
 			case "download":
-				operation = "Download"
+				operation = toolActionLabel("Download", state)
 			}
 		}
 	}
@@ -859,6 +931,10 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	if name == "delete" || name == "remote_delete_path" {
 		if counted := deleteBatchSummary(result); counted != "" {
 			summary = counted
+		} else if !open {
+			if n := gjson.Get(str(m, "args"), "paths.#").Int(); n > 0 {
+				summary = countLabel(int(n), "path")
+			}
 		}
 	}
 	if name == "ask" && !isMCP {
@@ -894,12 +970,6 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			summary = ""
 		}
 	}
-	expandable := desc.expandable && !isMCP && name != "screenshot" && name != "image_generate" && name != "image_edit"
-	key := str(m, "toolCallId")
-	if key == "" {
-		key = fmt.Sprintf("%s-%d", t.ID, index)
-	}
-	open := expandable && t.uiState().ToolOpen[key]
 	reason := ""
 	if state == "error" || state == "cancelled" {
 		reason = toolDiagnostic(m, result)
@@ -1056,11 +1126,10 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				// The facts stay on the left; the reason hangs at the row's right edge,
 				// where it can be skipped without breaking the sentence before it.
 				ui.Box().Style(style.Grow(1), style.MinWidth(12))
-				label := uikit.ActivitySummary(purpose, purpose, ink).Key(key + "-purpose").Style(style.FontSize(fsSmall))
-				if isMCP {
-
-					label.Style(style.MaxWidth(style.Percent(45)))
-				}
+				// Reserve the explanation up to its cap; long paths consume only
+				// the remaining width instead of shrinking both texts together.
+				uikit.ActivitySummary(purpose, purpose, ink).Key(key+"-purpose").
+					Style(style.FontSize(fsSmall), style.MaxWidth(style.Percent(45)), style.NoShrink(true))
 			}
 		})
 		if isMCP || name == mcpSearchToolKind || name == "subagent" {
@@ -1088,6 +1157,18 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			}
 			return
 		}
+		// A closed disclosure owns only its header and lightweight diagnostics.
+		// In particular, do not construct previews, lists or WebViews here.
+		if !open && (expandable || name == "micro_compact") {
+			if state == "error" && reason != "" {
+				a.toolErrorNotice(m, result)
+			}
+			if state == "cancelled" {
+				cancelledResult(a.secondaryInk())
+			}
+			a.toolFootnotes(t, m, result)
+			return
+		}
 		body := ui.Column().Key(key+"-body").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapTight))
 		inset := float32(0)
 		if name == "create" || name == "remote_create_file" {
@@ -1096,6 +1177,16 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 
 		body.Style(style.Padding(0, 0, 0, inset))
 		body.Children(func() {
+			// Keep the receipt in the header. Show the original request even
+			// when it failed or some of its IDs were skipped.
+			if name == "micro_compact" {
+				raw := str(m, "args")
+				var formatted bytes.Buffer
+				if json.Indent(&formatted, []byte(raw), "", "  ") == nil {
+					raw = formatted.String()
+				}
+				toolCodeWindowHeight(key+"-args", raw, true, "args.json", 300, true, a.secondaryInk())
+			}
 
 			switch {
 			case state == "cancelled" && !toolResultBody(result):
@@ -1175,7 +1266,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					}
 				})
 			case name == "service" || name == "scheduled_task" || name == "ssh_cluster":
-				a.toolResourceCards(key, name, result, open)
+				a.toolResourceCards(key, name, result)
 			case name == "remote_transfer":
 				a.toolTransferBody(result)
 			case name == "fetch" || name == "http_request" || name == "web_fetch":
@@ -1198,9 +1289,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					flat(locales.Text("导出 HTML")).OnClick(func() { a.exportHTML("preview.html", html) })
 					flat(locales.Text("在浏览器打开")).OnClick(func() { a.openHTMLPreview(t.Workspace, html) })
 				})
-				if open {
-					toolCodeWindow(key+"-html-source", html, true, "preview.html", a.secondaryInk())
-				}
+				toolCodeWindow(key+"-html-source", html, true, "preview.html", a.secondaryInk())
 
 			case name == "image_generate" || name == "image_edit" || name == "screenshot":
 				// Metadata belongs to the title; captured/generated images remain below.
@@ -1215,28 +1304,24 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				}
 			case name == "plan":
 				// The shared plan panel below the timeline owns the steps.
-			case expandable && !open:
-				lines := 4
-				if isCommandKind(name) {
-					// A command's detail is the tail of its output; one line says what
-					// it printed, and expanding the card still shows all of it.
-					lines = 1
-				}
-				if preview := toolPreview(name, args, result, lines); preview != "" {
-					toolCodeWindow(key+"-preview", preview, false, "", a.secondaryInk())
-				}
-			case expandable && open:
+			case name == "micro_compact":
+				// The header already summarizes the receipt.
+			case open:
 				a.toolBody(t, index, name, args, result, m)
 			}
 		})
-		a.messageAttachments(t, m)
-		for _, warning := range list(result, "warnings") {
-			toolWarning(fmt.Sprint(warning), a.secondaryInk())
-		}
-		if validation := str(result, "validation"); strings.HasPrefix(validation, "自动校验失败") {
-			toolWarning(strings.TrimSpace(strings.TrimPrefix(validation, "自动校验失败（文件已写入）：")), a.secondaryInk())
-		}
+		a.toolFootnotes(t, m, result)
 	})
+}
+
+func (a *desktop) toolFootnotes(t *conversation, m, result map[string]any) {
+	a.messageAttachments(t, m)
+	for _, warning := range list(result, "warnings") {
+		toolWarning(fmt.Sprint(warning), a.secondaryInk())
+	}
+	if validation := str(result, "validation"); strings.HasPrefix(validation, "自动校验失败") {
+		toolWarning(strings.TrimSpace(strings.TrimPrefix(validation, "自动校验失败（文件已写入）：")), a.secondaryInk())
+	}
 }
 
 func toolStatusLabel(state string) string {
@@ -1307,6 +1392,56 @@ func aggregateToolState(current, next string) string {
 		return next
 	}
 	return current
+}
+
+// Read only the scalar fields the header actually shows. Large arrays, scripts,
+// HTML and request bodies stay in the original event string until expanded.
+func toolCardArgs(name string, m map[string]any, open bool) map[string]any {
+	raw := str(m, "args")
+	if name == "micro_compact" {
+		return nil // The expanded detail formats the original JSON directly.
+	}
+	if open {
+		switch name {
+		case "render_html", "run_code", "read", "batch_read", "delete", "remote_delete_path":
+			return parseToolArgs(raw)
+		}
+	}
+	var fields []string
+	switch name {
+	case "render_html":
+		fields = []string{"title"}
+	case "service", "scheduled_task":
+		fields = []string{"action", "name", "id"}
+	case "ssh_cluster":
+		return nil
+	case "delete", "remote_delete_path":
+		fields = []string{"alias", "target", "path", "file_path", "file"}
+	case "command", "remote_run_command":
+		fields = []string{"command", "cmd", "alias", "target"}
+	case "read", "batch_read", "grep":
+		fields = []string{"path", "file_path", "file", "pattern"}
+	case "run_code":
+		fields = []string{"description"}
+	case "fetch", "http_request", "web_fetch":
+		fields = []string{"method", "url"}
+	case "list":
+		fields = []string{"path"}
+	default:
+		return parseToolArgs(raw)
+	}
+	args := make(map[string]any, len(fields)+1)
+	for _, key := range fields {
+		if v := gjson.Get(raw, key); v.Type == gjson.String {
+			args[key] = v.Str
+		}
+	}
+	if field := str(m, "purposeField"); field != "" {
+		args[field] = toolPurpose(m, nil)
+	} else if name != "run_code" {
+		args["purpose"] = toolPurpose(m, nil)
+	}
+	return args
 }
 
 func parseToolArgs(raw string) map[string]any {
@@ -1394,7 +1529,18 @@ func microcompactSummary(m, args map[string]any) string {
 		if _, partial := args["_raw"]; partial {
 			return ""
 		}
-		if n := len(list(args, "trims")); n > 0 {
+		n := len(list(args, "trims"))
+		if raw := str(m, "args"); args == nil && !boolOf(m, "argsStreaming") && gjson.Valid(raw) {
+			gjson.Get(raw, "trims").ForEach(func(_, group gjson.Result) bool {
+				if ids := group.Get("ids"); ids.IsArray() {
+					n += int(ids.Get("#").Int())
+				} else {
+					n++
+				}
+				return true
+			})
+		}
+		if n > 0 {
 			return fmt.Sprintf("%d items", n)
 		}
 		return ""
@@ -1766,37 +1912,6 @@ func commandOutput(result map[string]any) string {
 	return commandOutputFromKey(commandKey(result))
 }
 
-// Walk the original fields from the end, without copying a potentially large
-// command transcript just to display its last few nonblank lines.
-func commandResultPreview(result map[string]any, lines int) string {
-	if lines <= 0 {
-		return ""
-	}
-	key := commandKey(result)
-	kept := make([]string, 0, lines)
-	for _, part := range [...]string{key.raw, key.text, key.stderr, key.stdout, key.output} {
-		for part != "" && len(kept) < lines {
-			index := strings.LastIndexByte(part, '\n')
-			row := part[index+1:]
-			row = strings.Join(strings.FieldsFunc(row, func(r rune) bool { return r == ' ' || r == '\t' || r == '\r' || r == '\f' || r == '\v' }), " ")
-			if row != "" {
-				kept = append(kept, row)
-			}
-			if index < 0 {
-				break
-			}
-			part = part[:index]
-		}
-		if len(kept) >= lines {
-			break
-		}
-	}
-	for i, j := 0, len(kept)-1; i < j; i, j = i+1, j-1 {
-		kept[i], kept[j] = kept[j], kept[i]
-	}
-	return strings.Join(kept, "\n")
-}
-
 // stripBlankLines drops empty and whitespace-only lines. Shell output arrives
 // padded with blank lines that make the transcript look ragged; main's terminal
 // view trims them the same way.
@@ -1852,44 +1967,6 @@ func toolChips(name, state string, args, result map[string]any) []string {
 	return chips
 }
 
-// toolPreview returns the collapsed preview body for a card.
-func toolPreview(name string, args, result map[string]any, lines int) string {
-	switch name {
-	case "command", "remote_run_command":
-		return commandResultPreview(result, lines)
-	case "list":
-		var entries []string
-		for _, item := range list(result, "entries") {
-			if m, ok := item.(map[string]any); ok {
-				entries = append(entries, str(m, "path"))
-			} else {
-				entries = append(entries, fmt.Sprint(item))
-			}
-		}
-		if len(entries) == 0 {
-			return tailLines(resultText(result), lines)
-		}
-		return strings.Join(head(entries, 8), "\n")
-	case "render_html":
-		if html := str(args, "html"); html != "" {
-			return tailLines(html, lines)
-		}
-		return tailLines(str(result, "source"), lines)
-	case "delete", "remote_delete_path":
-		var paths []string
-		for _, item := range list(result, "results") {
-			if m, ok := item.(map[string]any); ok {
-				paths = append(paths, str(m, "path"))
-			}
-		}
-		if len(paths) == 0 {
-			return ""
-		}
-		return strings.Join(paths, "\n")
-	}
-	return tailLines(resultText(result), lines)
-}
-
 // toolBody renders the expanded detail of a card with a disclosure toggle. Edit
 // and create cards never expand; they draw their diff and tail preview inline,
 // so they have no branch here.
@@ -1919,9 +1996,10 @@ func (a *desktop) toolBody(t *conversation, index int, name string, args, result
 					text += ": " + failure
 				}
 				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapTight), style.Align(style.Start)).Children(func() {
-					toolIcon(str(row, "name"), a.toolCallIconInk(str(row, "name"), toolState(row)))
+					state := toolState(row)
+					toolIcon(str(row, "name"), branchIconInk(a.secondaryInk(), state == "error" || state == "pending" && str(row, "error") != ""))
 					ui.RichText(func() {
-						ui.Text(str(row, "name")).Style(style.TextColor(a.toolNameInk(str(row, "name"))))
+						ui.Text(str(row, "name")).Style(style.TextColor(a.secondaryInk()))
 						ui.Text(" · " + text).Style(style.TextColor(a.secondaryInk()))
 					}).Style(style.FontSize(fsSmall), style.LineHeight(1.45), style.Grow(1), style.MinWidth(0))
 				})
@@ -2019,7 +2097,7 @@ func (a *desktop) toolTransferBody(result map[string]any) {
 
 				ui.Text(prefix).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(ink), style.NoShrink(true))
 
-				label := ui.Text(path).Style(style.Font(monoFamily), style.FontSize(fsTool), style.LineHeight(1.4), style.TextColor(ink), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+				label := ui.Text(path).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.LineHeight(1.3), style.TextColor(ink), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 				label.TooltipTruncated()
 				if size := int64(num(file, "totalBytes")); size > 0 && boolOf(file, "ok") {
 
@@ -2035,20 +2113,15 @@ func (a *desktop) toolTransferBody(result map[string]any) {
 	}
 }
 
-// transferFileStatus keeps every outcome on the row it belongs to: a mapping
-// that ran is "ok", one that never ran says so instead of reading like a
-// failure. The failed mapping stays muted because the tool icon carries the
-// status color. The words are the
-// result fields the tool itself writes, so a card never disagrees with the
-// payload behind it.
+// Only a failed mapping needs color. Skipped files did not run.
 func transferFileStatus(file map[string]any, ink style.Color) (string, style.Color) {
 	switch {
 	case boolOf(file, "ok"):
-		return "ok", style.Palette.Success
+		return "ok", ink
 	case boolOf(file, "skipped"):
 		return "skipped", style.Palette.TextMuted
 	default:
-		return "failed", ink
+		return "failed", style.Palette.Danger
 	}
 }
 

@@ -130,7 +130,6 @@ func TestPurposeStreamingUsesChangedArguments(t *testing.T) {
 	msg := groupCommand("live", "command", "running")
 	msg["args"] = `{"purpose":"读取`
 	conv := &conversation{ID: "stream", Messages: []map[string]any{msg}}
-	conv.uiState().ToolOpen["stream-commandgroup-0"] = true
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.DisableAnimations()

@@ -108,22 +108,26 @@ func (a *desktop) view() {
 				})
 			})
 		}
-		a.viewRegion("shell", func() {
-			if a.prefs.TopNavigation {
-				content()
-				return
-			}
-			sidebar := func() { a.viewRegion("rail", a.rail) }
-			if a.prefs.RailExpanded {
-				ui.Split(railWidth, sidebar, content).Handle(uikit.SplitHandleWidth).LimitsFunc(a.railPaneLimits).Reset(railDefaultWidth).Label(locales.Text("导航侧栏宽度")).Key("rail-split").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).OnChange(func() {
-					commitRail()
-					a.scheduleGeometryPrefsSave()
-				})
-			} else {
-				ui.Row().Key("collapsed-layout").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() { sidebar(); content() })
-			}
+		ui.Column().Key("workspace-shell").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			a.chatBackgroundLayer()
+			a.viewRegion("shell", func() {
+				if a.prefs.TopNavigation {
+					content()
+					return
+				}
+				sidebar := func() { a.viewRegion("rail", a.rail) }
+				if a.prefs.RailExpanded {
+					ui.Split(railWidth, sidebar, content).Handle(uikit.SplitHandleWidth).LimitsFunc(a.railPaneLimits).Reset(railDefaultWidth).Label(locales.Text("导航侧栏宽度")).Key("rail-split").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).OnChange(func() {
+						commitRail()
+						a.scheduleGeometryPrefsSave()
+					})
+				} else {
+					ui.Row().Key("collapsed-layout").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() { sidebar(); content() })
+				}
+			})
 		})
 	})
+	a.confirmation.Mount()
 	a.gitDiffDialog()
 	a.taskPopupDialog()
 	a.taskLogDialog()

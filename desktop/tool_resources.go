@@ -162,7 +162,7 @@ func buildCodeSpans(text, path string, base s.Color) []ui.Span {
 
 var toolFieldLabels = map[string]string{"action": "操作", "localPath": "本地路径", "remotePath": "远端路径", "files": "文件", "dirs": "目录", "bytes": "大小", "command": "命令", "cwd": "工作目录", "pid": "PID", "schedule": "调度", "nextRunAt": "下次执行", "prompt": "任务", "host": "主机", "port": "端口", "user": "用户", "description": "说明", "id": "ID", "instruction": "任务内容", "username": "用户", "fileCount": "文件", "dirCount": "目录", "totalBytes": "大小", "target": "目标", "alias": "服务器", "riskLevel": "风险级别", "timeoutSeconds": "超时秒数", "outputBytes": "输出大小", "exitCode": "退出码", "model": "模型", "width": "宽度", "height": "高度", "error": "失败原因"}
 
-func (a *desktop) toolResourceCards(key, kind string, result map[string]any, open bool) {
+func (a *desktop) toolResourceCards(key, kind string, result map[string]any) {
 	collection := map[string]string{"service": "services", "scheduled_task": "tasks", "ssh_cluster": "servers"}[kind]
 	items, isList := result[collection].([]any)
 	if kind == "service" {
@@ -170,10 +170,7 @@ func (a *desktop) toolResourceCards(key, kind string, result map[string]any, ope
 			fieldNote(fmt.Sprintf(locales.Text("运行中 %d / %d"), int(num(result, "activeCount")), max), a.secondaryInk())
 		}
 		if output, ok := result["output"].(string); ok {
-			if !open {
-				output = tailLines(output, 6)
-			}
-			toolCodeWindow(key+"-output", output, open, "", a.secondaryInk())
+			toolCodeWindow(key+"-output", output, true, "", a.secondaryInk())
 			return
 		}
 	}
@@ -194,25 +191,6 @@ func (a *desktop) toolResourceCards(key, kind string, result map[string]any, ope
 		fieldNote(locales.Text("暂无记录"), a.secondaryInk())
 		return
 	}
-	// A stopped service keeps its full card only when the tool card is open:
-	// a list that asked for finished services would otherwise fill the chat
-	// with one card per dead process.
-	type resourceEntry struct {
-		index int
-		item  any
-	}
-	shown := make([]resourceEntry, 0, len(items))
-	hidden := 0
-	for n, raw := range items {
-		if kind == "service" && !open {
-			item, ok := raw.(map[string]any)
-			if ok && !serviceIsActive(str(item, "status")) {
-				hidden++
-				continue
-			}
-		}
-		shown = append(shown, resourceEntry{index: n, item: raw})
-	}
 	var cards ui.Element
 
 	if kind == "ssh_cluster" && isList {
@@ -223,8 +201,7 @@ func (a *desktop) toolResourceCards(key, kind string, result map[string]any, ope
 
 	cards.Style(s.Width(s.Fill)).Style(s.MinWidth(0)).Style(s.Gap(gapField)).Children(func() {
 
-		for _, entry := range shown {
-			n, raw := entry.index, entry.item
+		for n, raw := range items {
 			item, ok := raw.(map[string]any)
 			if !ok {
 				continue
@@ -258,15 +235,7 @@ func (a *desktop) toolResourceCards(key, kind string, result map[string]any, ope
 				resourceDetailLine(item, a.secondaryInk())
 			})
 		}
-		if hidden > 0 {
-			fieldNote(fmt.Sprintf(locales.Text("另有 %d 个已停止的服务，展开卡片查看"), hidden), a.secondaryInk())
-		}
 	})
-}
-
-// serviceIsActive reports a service the card shows without expanding it.
-func serviceIsActive(status string) bool {
-	return status == "running" || status == "starting"
 }
 
 // 资源卡把工具的字段分三类画，而不是一个字段一行：短值排成一行标签，长文本压成

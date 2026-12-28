@@ -228,6 +228,9 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	}
 
 	switch name {
+	case "heartbeat:update":
+		a.refreshHeartbeat()
+		return
 	case "service:update":
 		a.applyServiceUpdate(p)
 		return

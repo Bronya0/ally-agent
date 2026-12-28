@@ -209,7 +209,10 @@ func TestMicrocompactSchemaRejectsEmptyBatchButLeavesEntriesRecoverable(t *testi
 		t.Fatalf("schema rejected a partially usable batch: %v", violations)
 	}
 	model, _ := builtinSchemaForTest(t, "micro_compact")
-	for _, entry := range []string{`{"id":"c1"}`, `{"reason":"passed"}`} {
+	if violations := schemautil.ValidateArgs(model, []byte(`{"trims":[{"ids":["r1","c2"],"reason":"passed"}]}`)); len(violations) > 0 {
+		t.Fatal(violations)
+	}
+	for _, entry := range []string{`{"ids":["c1"]}`, `{"reason":"passed"}`, `{"id":"c1","reason":"legacy"}`, `{"ids":[],"reason":"empty"}`} {
 		if len(schemautil.ValidateArgs(model, []byte(`{"trims":[`+entry+`]}`))) == 0 {
 			t.Fatalf("model schema accepted incomplete entry %s", entry)
 		}

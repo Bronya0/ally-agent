@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	openai "github.com/sashabaranov/go-openai"
+)
+
+const heartbeatHours = 72
+const heartbeatLimit = heartbeatHours * 60 / 5
+
+func HeartbeatIntervals() [5]int { return [5]int{5, 10, 15, 30, 60} }
+
+// Include the endpoint even if editing the preset kept its ID. Never persist
+// credentials, URLs, upstream errors or generated content in the monitor.
+func (m ModelConfig) HeartbeatKey() string {
+	id := m.Identity()
+	sum := sha256.Sum256([]byte(m.ModelID + "\x00" + id.ProviderName + "\x00" + id.Model + "\x00" + id.BaseURL + "\x00" + id.OAuthAccountID))
+	return hex.EncodeToString(sum[:16])
+}
+
+type heartbeatSeries struct {
+	Key string
+	// Unix seconds, negative on failure. Keep the sorted slice in place.
+	Samples []int64
+	Millis  int
+}
+
+type heartbeatFile struct {
+	Minutes int
+	Rows    []heartbeatSeries
+}
+
+type heartbeatMonitor struct {
+	mu     sync.Mutex
+	state  heartbeatFile
+	wake   chan struct{}
+	cancel context.CancelFunc
+}
+
+func sampleTime(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func (s *heartbeatSeries) prune(now int64) bool {
+	old := len(s.Samples)
+	first := 0
+	for first < old && sampleTime(s.Samples[first]) <= now-heartbeatHours*3600 {
+		first++
+	}
+	if old-first > heartbeatLimit {
+		first = old - heartbeatLimit
+	}
+	if first > 0 {
+		s.Samples = s.Samples[:copy(s.Samples, s.Samples[first:])]
+	}
+	for len(s.Samples) > 0 && sampleTime(s.Samples[len(s.Samples)-1]) > now {
+		s.Samples = s.Samples[:len(s.Samples)-1]
+	}
+	if len(s.Samples) == 0 {
+		s.Millis = 0
+	}
+	return old != len(s.Samples)
+}
+
+func (s *heartbeatSeries) record(now int64, ok bool, ms int) {
+	s.prune(now)
+	if len(s.Samples) >= heartbeatLimit {
+		s.Samples = s.Samples[:copy(s.Samples, s.Samples[1:])]
+	}
+	if !ok {
+		now = -now
+	}
+	s.Samples = append(s.Samples, now)
+	s.Millis = ms
+}
+
+// One byte per hour keeps the entire chart inline in the snapshot map.
+type HeartbeatHour uint8
+
+const (
+	HeartbeatAvailable HeartbeatHour = 1 << iota
+	HeartbeatFailed
+	HeartbeatMixed = HeartbeatAvailable | HeartbeatFailed
+)
+
+type HeartbeatHealth struct {
+	Hours               [heartbeatHours]HeartbeatHour
+	Good, Total, Millis int
+	Last, AsOf          int64
+	OK                  bool
+}
+
+func (s *heartbeatSeries) health(now int64) HeartbeatHealth {
+	h := HeartbeatHealth{AsOf: now}
+	for _, v := range s.Samples {
+		age := now - sampleTime(v)
+		if age < 0 || age >= heartbeatHours*3600 {
+			continue
+		}
+		b := &h.Hours[heartbeatHours-1-age/3600]
+		h.Total++
+		if v > 0 {
+			*b |= HeartbeatAvailable
+			h.Good++
+		} else {
+			*b |= HeartbeatFailed
+		}
+		h.Last, h.OK, h.Millis = sampleTime(v), v > 0, s.Millis
+	}
+	return h
+}
+
+// The desktop only requests this projection while the dialog is open.
+func (a *App) HeartbeatSnapshot() (int, map[string]HeartbeatHealth) {
+	h := &a.heartbeat
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	result := make(map[string]HeartbeatHealth, len(h.state.Rows))
+	now := time.Now().Unix()
+	for i := range h.state.Rows {
+		s := &h.state.Rows[i]
+		result[s.Key] = s.health(now)
+	}
+	minutes := h.state.Minutes
+	if minutes == 0 {
+		minutes = 10
+	}
+	return minutes, result
+}
+
+func (a *App) writeHeartbeat(state heartbeatFile) error {
+	return writeFileAtomic(filepath.Join(a.dataDir, "heartbeat.json"), ".heartbeat-*.tmp", 0600, func(f *os.File) error {
+		return json.NewEncoder(f).Encode(state)
+	})
+}
+
+func (a *App) SaveHeartbeat(minutes int, keys []string) error {
+	intervals := HeartbeatIntervals()
+	if !slices.Contains(intervals[:], minutes) {
+		return errors.New("invalid heartbeat interval")
+	}
+	h := &a.heartbeat
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	next := heartbeatFile{Minutes: minutes}
+	a.mu.Lock()
+	for _, m := range a.config.Models {
+		key := m.HeartbeatKey()
+		if slices.Contains(keys, key) {
+			next.Rows = append(next.Rows, heartbeatSeries{Key: key})
+		}
+	}
+	a.mu.Unlock()
+	if len(next.Rows) != len(keys) {
+		return errors.New("model list changed")
+	}
+	for i := range next.Rows {
+		for _, old := range h.state.Rows {
+			if old.Key == next.Rows[i].Key {
+				next.Rows[i] = old
+				break
+			}
+		}
+	}
+	if err := a.writeHeartbeat(next); err != nil {
+		return err
+	}
+	h.state = next
+	if h.cancel != nil {
+		h.cancel()
+	}
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (a *App) loadHeartbeat() {
+	h := &a.heartbeat
+	h.wake = make(chan struct{}, 1)
+	var state heartbeatFile
+	data, err := os.ReadFile(filepath.Join(a.dataDir, "heartbeat.json"))
+	intervals := HeartbeatIntervals()
+	if err == nil && json.Unmarshal(data, &state) == nil && slices.Contains(intervals[:], state.Minutes) {
+		h.state = state
+	}
+}
+
+func (a *App) startHeartbeat(ctx context.Context) {
+	a.loadHeartbeat()
+	h := &a.heartbeat
+	a.runtime.background.Add(1)
+	go func() {
+		defer a.runtime.background.Done()
+		for ctx.Err() == nil {
+			delay := a.heartbeatRound(ctx)
+			var tick <-chan time.Time
+			if delay > 0 {
+				tick = time.After(delay)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-h.wake:
+			case <-tick:
+			}
+		}
+	}()
+}
+
+func (a *App) heartbeatRound(parent context.Context) time.Duration {
+	h := &a.heartbeat
+	h.mu.Lock()
+	if len(h.state.Rows) == 0 {
+		h.mu.Unlock()
+		return 0
+	}
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	h.cancel = cancel
+	interval := time.Duration(h.state.Minutes) * time.Minute
+	now := time.Now().Unix()
+	dirty := false
+	for i := range h.state.Rows {
+		dirty = h.state.Rows[i].prune(now) || dirty
+	}
+	h.mu.Unlock()
+
+	// One configuration snapshot per round, one request at a time.
+	base := a.effectiveConfig(ConfigState{})
+	models := make(map[string]int, len(base.Models))
+	for i, m := range base.Models {
+		models[m.HeartbeatKey()] = i
+	}
+	h.mu.Lock()
+	defer func() {
+		h.mu.Unlock()
+		if dirty && ctx.Err() == nil {
+			a.emit("heartbeat:update", nil)
+		}
+	}()
+	if ctx.Err() != nil {
+		return 0
+	}
+	rows := h.state.Rows
+	h.state.Rows = slices.DeleteFunc(rows, func(s heartbeatSeries) bool { _, ok := models[s.Key]; return !ok })
+	dirty = dirty || len(rows) != len(h.state.Rows)
+	next := time.Now().Add(interval)
+	for i := range h.state.Rows {
+		s := &h.state.Rows[i]
+		if n := len(s.Samples); n > 0 {
+			if due := time.Unix(sampleTime(s.Samples[n-1]), 0).Add(interval); time.Now().Before(due) {
+				if due.Before(next) {
+					next = due
+				}
+				continue
+			}
+		}
+		index := models[s.Key]
+		h.mu.Unlock()
+		// Earlier requests can take seconds. Skip a removed or retargeted entry
+		// and pick up rotated credentials before sending the next request.
+		a.mu.Lock()
+		var m ModelConfig
+		if index < len(a.config.Models) {
+			m = a.config.Models[index]
+		}
+		a.mu.Unlock()
+		current := m.HeartbeatKey() == s.Key
+		start := time.Now()
+		ok := current && ctx.Err() == nil && a.probeHeartbeat(ctx, modelEntryConfig(base, m))
+		h.mu.Lock()
+		// SaveHeartbeat can replace the entire slice while the lock is released.
+		// Check cancellation before using either the old row or the next index.
+		if ctx.Err() != nil {
+			return 0
+		}
+		if !current {
+			continue
+		}
+		s.record(start.Unix(), ok, int(time.Since(start).Milliseconds()))
+		dirty = true
+	}
+	if dirty {
+		if err := a.writeHeartbeat(h.state); err != nil {
+			a.logAppError("heartbeat save failed", "error", err.Error())
+		}
+	}
+	if len(h.state.Rows) == 0 {
+		return 0
+	}
+	return max(time.Second, time.Until(next))
+}
+
+func (a *App) probeHeartbeat(parent context.Context, cfg ConfigState) bool {
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+	defer cancel()
+	cfg.LLMRetries = 0
+	cfg.noAdapterRetry = true
+	cfg.MaxTokens = 16
+	received := false
+	result, err := a.streamModelResponse(ctx, cfg, cfg.Model, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Reply OK"}}, nil, func(e modelStreamEvent) {
+		if strings.TrimSpace(e.ContentDelta) != "" || strings.TrimSpace(e.ReasoningDelta) != "" {
+			received = true
+			cancel()
+		}
+	})
+	return received || (err == nil && result != nil && (strings.TrimSpace(result.Content) != "" || strings.TrimSpace(result.Reasoning) != ""))
+}

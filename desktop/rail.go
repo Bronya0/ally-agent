@@ -123,7 +123,7 @@ func (a *desktop) rail() {
 
 	if !a.prefs.RailExpanded {
 
-		uikit.NavigationRail(false, widthRailCollapsed, p.chromeColor(), p.line, func() {
+		uikit.NavigationRail(false, widthRailCollapsed, style.Transparent, p.line, func() {
 			uikit.NavigationRailModes("rail-modes", func() { a.railModes(false) })
 
 			railToggleButton("rail-open", locales.Text("展开侧边栏（显示菜单名）"), "expand", func() {
@@ -139,7 +139,7 @@ func (a *desktop) rail() {
 func (a *desktop) railBody() {
 	p := a.currentPalette()
 	// Split owns the width and separator, including while the rail is resized.
-	uikit.NavigationRail(true, widthRailCollapsed, p.chromeColor(), p.line, func() {
+	uikit.NavigationRail(true, widthRailCollapsed, style.Transparent, p.line, func() {
 		a.railModes(true)
 		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Gap(gapInline)).Children(func() {
 			a.viewRegion("rail-workspaces", a.railWorkspaces)

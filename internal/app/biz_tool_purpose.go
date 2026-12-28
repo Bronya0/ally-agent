@@ -18,7 +18,7 @@ var builtinToolExamples = map[string]string{
 	"read":            `{"purpose":"Check startup","files":[{"path":"main.go","startLine":10,"endLine":40},{"path":"app.log","tailLines":20}]}`,
 	"remote_transfer": `{"purpose":"Download log","alias":"dev","action":"download","files":[{"remotePath":"/var/log/app.log","localPath":".tmp/app.log"}]}`,
 	"ask":             `{"purpose":"Choose storage","questions":[{"question":"Which database?","options":[{"label":"SQLite","description":"Local file","recommended":true},{"label":"PostgreSQL","description":"Shared server"}]}]}`,
-	"micro_compact":   `{"purpose":"Keep test result","trims":[{"id":"c1","reason":"go test ./api passed after fixing the timeout"}]}`,
+	"micro_compact":   `{"purpose":"Keep test result","trims":[{"ids":["c1"],"reason":"go test ./api passed after fixing the timeout"}]}`,
 }
 
 // Inject once at the model boundary. Tool DTOs and nested batch items keep their

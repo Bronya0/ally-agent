@@ -9,15 +9,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestCommandPreviewMatchesPreLineWithoutChangingExpandedOutput(t *testing.T) {
+func TestExpandedCommandOutputPreservesIndentation(t *testing.T) {
 	original := "    first    column\r\n\tsecond\t\tcolumn\r\n\r\n        third line"
 	result := map[string]any{"stdout": original}
-	for _, kind := range []string{"command", "remote_run_command"} {
-		got := toolPreview(kind, nil, result, 4)
-		if got != "first column\nsecond column\nthird line" {
-			t.Fatalf("%s preview not flush left: %q", kind, got)
-		}
-	}
 	if got := commandOutput(result); got != original {
 		t.Fatal("preview modified original tool output")
 	}

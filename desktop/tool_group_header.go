@@ -56,6 +56,18 @@ func summarizeToolGroup(t *conversation, members []int) toolGroupSummary {
 	return summary
 }
 
+func (a *desktop) groupHeaderIcon(name, state string, open bool) {
+	if open || state == "error" || state == "running" || state == "pending" {
+		toolIcon(name, a.toolCallIconInk(name, state))
+		return
+	}
+	ink := a.secondaryInk()
+	if state == "cancelled" {
+		ink = style.Palette.TextMuted
+	}
+	disclosureIcon(toolIconName(name), ink).Style(style.GroupHover(style.TextColor(a.toolTitleInk())))
+}
+
 // A folded header fits its previews when it is built, from the width the row
 // measured last time, and shows exactly those. Nothing is hidden or removed
 // while the row lays out: doing that marked the row dirty again mid-layout, so
@@ -64,7 +76,7 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 	ink := a.secondaryInk()
 	if summary.ptcCount > 0 {
 		// One glyph for the folded PTC sequence, not one per preview.
-		toolIcon("run_code", a.toolTitleInk())
+		a.groupHeaderIcon("run_code", summary.status, open)
 		ui.Text("PTC").Style(style.FontSize(fsTool), style.TextColor(a.toolTitleInk()), style.NoShrink(true), style.Margin(0, gapInline, 0, gapTight))
 	}
 	caret := "chevron"
@@ -100,9 +112,6 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 				}
 				if purpose == "" {
 					purpose = toolPurpose(m, nil)
-					if purpose == "" {
-						purpose = toolPurpose(m, parseToolArgs(str(m, "args")))
-					}
 				}
 				if purpose == "" {
 					purpose = locales.Text(groupPurposeFallbacks[category])
@@ -113,7 +122,7 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 				layout.failed[layout.n] = state == "error"
 				layout.previews[layout.n] = ui.Row().Key(pos).Style(style.MinWidth(0), style.Gap(gapTight)).Children(func() {
 					if !isFoldablePTC(m) || state == "error" {
-						toolIcon(readGrepGroupName(m), a.toolCallIconInk(readGrepGroupName(m), state))
+						a.groupHeaderIcon(readGrepGroupName(m), state, open)
 					}
 					ui.Text(fmt.Sprintf("%d.", pos+1)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
 					var shine uikit.ActivityShine

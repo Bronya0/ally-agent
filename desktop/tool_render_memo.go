@@ -72,7 +72,6 @@ func (m *indexedMemo[K, V]) get(count int, query string, keyAt func(int) K, deri
 // The memos the tool cards and source windows keep, named after the value they
 // hold so a call site says what it caches.
 type (
-	argsMemo = memoOf[string, map[string]any]
 	textMemo = memoOf[string, string]
 	lineMemo = memoOf[lineKey, string]
 )

@@ -22,8 +22,8 @@ type TabbedCardOptions[K comparable] struct {
 	Ink             s.Color
 }
 
-// TabbedCard keeps the selected pane mounted during disclosure animation.
-// Selecting a tab opens the card; the separate chevron is the only toggle.
+// TabbedCard mounts only the selected pane while open. Selecting a tab opens
+// the card. The rest of the header toggles it.
 func TabbedCard[K comparable](o TabbedCardOptions[K], body func(K)) ui.Element {
 	hidden := func() bool { return len(o.Tabs()) == 0 }
 	card := ui.Column().Key(o.Key).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true),
@@ -40,7 +40,7 @@ func TabbedCard[K comparable](o TabbedCardOptions[K], body func(K)) ui.Element {
 				}
 			}
 			tabs := ui.TabsBase(o.Selected)
-			tabs.List.Style(s.Gap(GapTight), s.Grow(1), s.MinWidth(0), s.Overflow(s.ClipX)).OnChange(choose).Children(func() {
+			tabs.List.Style(s.Gap(GapTight), s.Shrink(1), s.MinWidth(0), s.Overflow(s.ClipX)).OnChange(choose).Children(func() {
 				ui.For(o.Tabs, func(tab K) K { return tab }, func(tab K) {
 					// TabsBase handles arrow navigation. A click on the already
 					// selected tab must open a closed card too.
@@ -57,8 +57,8 @@ func TabbedCard[K comparable](o TabbedCardOptions[K], body func(K)) ui.Element {
 					})
 				})
 			})
-			ui.CollapsibleBase(o.Open).Trigger.Label(o.DisclosureLabel).Style(s.Width(26), s.Height(26), s.NoShrink(true),
-				s.Align(s.Center), s.Justify(s.Center), s.Radius(RadiusSmall), s.Cursor(s.CursorPointer),
+			ui.CollapsibleBase(o.Open).Trigger.Label(o.DisclosureLabel).Style(s.MinWidth(26), s.Grow(1), s.Height(30), s.NoShrink(true),
+				s.Align(s.Center), s.Justify(s.End), s.Padding(0, 6.5), s.Radius(RadiusSmall), s.Cursor(s.CursorPointer),
 				s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() {
 				if o.Chevron != nil {
 					turn := ui.AnimateTo(func() float32 {
@@ -71,23 +71,23 @@ func TabbedCard[K comparable](o TabbedCardOptions[K], body func(K)) ui.Element {
 				}
 			})
 		})
-		closed := func() bool { return !o.Open.Get() }
-		ui.Column().Role(ui.RoleTabPanel).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true),
-			ui.Animate(&ui.Transition{Animation: ui.Smooth}), s.Collapse(closed)).AccessHidden(closed).Children(func() {
-			type choice struct {
-				tab K
-				ok  bool
-			}
-			ui.DynamicOn(func() choice {
-				tabs, i := o.Tabs(), o.Selected.Get()
-				if i >= 0 && i < len(tabs) {
-					return choice{tabs[i], true}
+		ui.Show(func() bool { return o.Open.Get() && !hidden() }, func() {
+			ui.Column().Role(ui.RoleTabPanel).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)), ui.Animate(&ui.Transition{Animation: ui.Smooth})).Children(func() {
+				type choice struct {
+					tab K
+					ok  bool
 				}
-				return choice{}
-			}, func(c choice) {
-				if c.ok {
-					body(c.tab)
-				}
+				ui.DynamicOn(func() choice {
+					tabs, i := o.Tabs(), o.Selected.Get()
+					if i >= 0 && i < len(tabs) {
+						return choice{tabs[i], true}
+					}
+					return choice{}
+				}, func(c choice) {
+					if c.ok {
+						body(c.tab)
+					}
+				})
 			})
 		})
 	})

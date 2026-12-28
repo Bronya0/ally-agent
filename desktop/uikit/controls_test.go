@@ -53,7 +53,7 @@ func TestNativeControlsKeepInputBehavior(t *testing.T) {
 
 			SearchField(&query).Label("查找").Style(s.Width(200))
 
-			Slider(&level, 0, 1).Label("强度").Style(s.Width(200))
+			SliderWithValue(&level, 0, 1, "强度", func(value float64) string { return fmt.Sprintf("%.0f%%", value*100) }).Style(s.Width(200))
 
 			Progress(level).Label("进度").Style(s.Width(200))
 		})
@@ -78,6 +78,9 @@ func TestNativeControlsKeepInputBehavior(t *testing.T) {
 	tt.Key(0, ui.KeyRight)
 	if level <= old {
 		t.Fatalf("slider keyboard did not increase: %v -> %v", old, level)
+	}
+	if !tt.HasText(fmt.Sprintf("%.0f%%", level*100)) {
+		t.Fatal("slider value readout did not update")
 	}
 	if _, ok := tt.AccessByRole(ui.RoleProgress, "进度"); !ok {
 		t.Fatal("progress accessibility role missing")

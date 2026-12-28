@@ -126,7 +126,7 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 	if !tt.HasText("printf end") || !tt.HasText("OUTPUT-first") {
 		t.Fatalf("expanded command details: %v", tt.Texts())
 	}
-	if err := tt.Click("SSH Ran 3 commands · one"); err != nil {
+	if err := tt.Click("SSH Ran · one"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -136,7 +136,7 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 	if _, ok := tt.Find(toolStatusLabel("error")); ok {
 		t.Fatal("collapsed SSH tree header shows a redundant failure label")
 	}
-	if header, ok := tt.AccessNamed("SSH Ran 3 commands · one"); !ok || header.Description != toolStatusLabel("error") {
+	if header, ok := tt.AccessNamed("SSH Ran · one"); !ok || header.Description != toolStatusLabel("error") {
 		t.Fatal("collapsed SSH tree lost its accessible failure state")
 	}
 }

@@ -136,8 +136,6 @@ func (a *desktop) secondaryInk() style.Color { return a.currentPalette().muted }
 // and timing remain secondary. Destructive and failed states use semantic ink.
 func (a *desktop) toolTitleInk() style.Color { return a.currentPalette().accent }
 
-func colChrome(a *desktop) style.Color { return a.currentPalette().chromeColor() }
-
 func colDanger() style.Color { return errCol }
 
 // ---- Selection -----------------------------------------------------------
@@ -490,7 +488,7 @@ var iconPaths = map[string]string{
 	"fileplus":    `<path d="M6 3h8l4 4v14H6zM14 3v5h4M8.5 14h7M12 10.5v7"/>`,
 	"calculator":  `<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M9 12h.5m5 0h.5M9 17h.5m5 0h.5"/>`,
 	"camera":      `<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M8 6l2-3h4l2 3"/><circle cx="12" cy="13" r="3.5"/>`,
-	"transfer":    `<path d="M3 8h18l-4-4M21 16H3l4 4"/>`,
+	"transfer":    `<path d="M8 21V3l-4 4M16 3v18l4-4"/>`,
 	"file":        `<path d="M6 2h8l4 4v16H6zM14 2v5h5"/>`,
 	"code":        `<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>`,
 	"image":       `<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 16-5-5-6 6"/>`,

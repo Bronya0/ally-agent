@@ -1216,3 +1216,26 @@ func TestTrimmedTurnBlockSplitsCollapsedTurn(t *testing.T) {
 		t.Fatalf("marker-only block = %q %#v %v", text, conclusions, collapsed)
 	}
 }
+
+func TestMicrocompactGroupedIDs(t *testing.T) {
+	messages, calls := microcompactPairHistory(microcompactNoticeThreshold / 2)
+	calls[0].Function.Arguments = `{"trims":[{"ids":["r1","c2"],"reason":"checked together"},{"ids":["r3"],"reason":"separate"}]}`
+	got, applied := (&App{}).applyMicrocompact(messages, calls)
+	if len(applied.trimmed) != 3 || applied.collapse != 1 || !strings.Contains(got[0].Content, "read, command: checked together") || strings.Count(got[0].Content, "checked together") != 1 || applied.trimmed[2].Reason != "separate" {
+		t.Fatalf("grouped result: %q %v", got[0].Content, applied)
+	}
+}
+
+func TestMicrocompactGroupedLimitAndLegacy(t *testing.T) {
+	raw := []byte(`{"trims":[{"ids":["r1","r2"],"reason":"one"},{"id":"c3","reason":"old"}]}`)
+	trims, _, err := decodeMicrocompact(microcompactName, raw)
+	if err != nil || len(trims) != 3 || trims[2].ID != "c3" {
+		t.Fatalf("mixed history: %v %v", trims, err)
+	}
+	batch := strings.Repeat(`"r1",`, microcompactMaxTrims-1) + `"r2"`
+	for _, input := range []string{`{"trims":[{"ids":[` + batch + `],"reason":"a"},{"ids":["r3"],"reason":"b"}]}`, `{"trims":[{"ids":{},"reason":"bad"}]}`, `{"trims":[`} {
+		if got, _, err := decodeMicrocompact(microcompactName, []byte(input)); err == nil || len(got) != 0 {
+			t.Fatalf("accepted invalid input: %v", got)
+		}
+	}
+}

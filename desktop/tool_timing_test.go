@@ -62,7 +62,9 @@ func TestCommandLiveTimeOnlyInExpandedGroup(t *testing.T) {
 			msg := groupCommand("timer", name, "running")
 			msg["args"] = `{"alias":"dev","purpose":"timer probe","command":"echo timer"}`
 			msg["result"] = map[string]any{}
-			conv := &conversation{ID: "live-time", Messages: []map[string]any{msg}}
+			peer := groupCommand("peer", name, "success")
+			peer["args"] = `{"alias":"dev","purpose":"peer","command":"echo peer"}`
+			conv := &conversation{ID: "live-time", Messages: []map[string]any{msg, peer}}
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.DisableAnimations()
@@ -74,7 +76,7 @@ func TestCommandLiveTimeOnlyInExpandedGroup(t *testing.T) {
 			defer tt.Close()
 			header := "命令分组 live-time-commandgroup-0"
 			if name == "remote_run_command" {
-				header = "SSH Ran 1 command · dev"
+				header = "SSH Running · dev"
 				if err := tt.Click(header); err != nil {
 					t.Fatal(err)
 				}
@@ -121,6 +123,9 @@ func TestCommandLiveTimeOnlyInExpandedGroup(t *testing.T) {
 			tt.Advance(3 * time.Second)
 			if !tt.HasExactText("4s") || tt.HasExactText("7s") {
 				t.Fatalf("completed timer did not freeze at receipt: %v", tt.Texts())
+			}
+			if name == "remote_run_command" {
+				header = "SSH Ran · dev"
 			}
 			if err := tt.Click(header); err != nil {
 				t.Fatal(err)
@@ -177,7 +182,7 @@ func TestPTCLiveTimeOnlyInExpandedGroup(t *testing.T) {
 	a := &desktop{}
 	m := ptcGroupCell("ptc", "timer cell", "print(1)", "running")
 	m["result"] = map[string]any{}
-	conv := &conversation{ID: "ptc-timer", Messages: []map[string]any{m}}
+	conv := &conversation{ID: "ptc-timer", Messages: []map[string]any{m, ptcGroupCell("peer", "peer cell", "print(2)", "success")}}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.DisableAnimations()
@@ -227,7 +232,6 @@ func TestInterruptedExpandedCommandStopsTimerWithoutFakeLoad(t *testing.T) {
 			m["startedAt"] = time.Now().Add(-5 * time.Second)
 			conv := &conversation{ID: "interrupted", Messages: []map[string]any{m}}
 			st := conv.uiState()
-			st.ToolOpen["interrupted-commandgroup-0"] = true
 			st.ToolOpen["interrupted"] = true
 			tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.chatMessages(conv, 0) }, 800, 600)
 			defer tt.Close()

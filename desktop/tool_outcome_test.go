@@ -145,6 +145,7 @@ func TestDeleteRequestPathsDoNotClaimSuccess(t *testing.T) {
 					"toolCallId": "delete-one", "name": name, "args": `{"paths":["keep.txt"]}`,
 					"error": "permission refused",
 				})
+				conv.uiState().ToolOpen["delete-one"] = true
 				tt := renderToolCards(a, conv)
 				defer tt.Close()
 				if tt.HasText("keep.txt · ok") || !tt.HasText("keep.txt") {
@@ -168,6 +169,7 @@ func TestPartialDeleteKeepsActualPerPathOutcomes(t *testing.T) {
 			map[string]any{"path": "keep.txt", "ok": false, "error": "permission refused"},
 		}},
 	}}}
+	conv.uiState().ToolOpen["delete-mixed"] = true
 	tt := renderToolCards(a, conv)
 	defer tt.Close()
 	for _, text := range []string{"removed.txt · ok", "already-absent.txt · absent", "keep.txt · failed", "keep.txt · permission refused"} {

@@ -18,8 +18,8 @@ type CollapsibleCardOptions struct {
 	HeaderExtras  func()
 }
 
-// CollapsibleCard keeps the body mounted while its height transitions. The
-// caller owns content, state, and any scroll view in the body.
+// CollapsibleCard mounts the body only while visible and open. The caller
+// owns any state that should survive closing the card.
 func CollapsibleCard(o CollapsibleCardOptions, body func()) ui.Element {
 	hidden := o.Hidden
 	if hidden == nil {
@@ -56,7 +56,6 @@ func CollapsibleCard(o CollapsibleCardOptions, body func()) ui.Element {
 					}
 				})
 			})
-		closed := func() bool { return !o.Open.Get() }
-		ui.Column().Style(layout, s.Collapse(closed)).AccessHidden(closed).Children(body)
+		RevealStill(func() bool { return o.Open.Get() && !hidden() }, body)
 	})
 }

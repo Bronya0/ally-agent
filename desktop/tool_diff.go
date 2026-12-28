@@ -5,7 +5,6 @@ import (
 	"ally-dev/desktop/uikit"
 	"ally-dev/locales"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
@@ -87,7 +86,7 @@ func editPatch(path, source string) (editor.FilePatch, bool) {
 }
 
 // sampledEditPatch displays a bounded receipt as samples, not as a complete
-// patch. The native viewer gets only disclosed lines and no source numbers;
+// patch. The viewer gets only disclosed lines and no source numbers;
 // the counts on the span marker come from the original edit, not its preview.
 func sampledEditPatch(path, source string) (editor.FilePatch, string, bool) {
 	header, body, ok := strings.Cut(strings.TrimSuffix(source, "\n"), "\n")
@@ -168,63 +167,10 @@ func foldedDiffLineCount(line string) int {
 	return n
 }
 
-// Mount only the visible prefix of a long patch; the transcript owns vertical
-// scrolling. A native DiffView handles syntax and horizontal scrolling but
-// never receives undisclosed lines.
 const (
-	compactEditDiffRows   = 12
-	moreEditDiffRows      = 60
-	maxInlineEditDiffRows = 120
-	// MyGo beta.16 reserves a 32 DIP block for each patch header even when
-	// RenderSeparator omits its content. Trim only the leading block.
-	nativePatchHeaderHeight = 32
+	compactEditDiffRows  = 6
+	expandedEditDiffRows = 15
 )
-
-// previewPatch takes a prefix of the displayed rows, leaving the original
-// patch immutable. Recount partial hunks so native line numbers stay exact.
-// Keep newline notes attached to their preceding line.
-func previewPatch(p editor.FilePatch, limit int) editor.FilePatch {
-	out := p
-	out.Hunks = nil
-	for _, h := range p.Hunks {
-		if limit <= 0 {
-			break
-		}
-		cut, oldLines, newLines := 0, 0, 0
-		for _, line := range h.Lines {
-			if strings.HasPrefix(line, "\\") {
-				cut++
-				continue
-			}
-			if limit <= 0 {
-				break
-			}
-			limit--
-			cut++
-			if line[0] != '+' {
-				oldLines++
-			}
-			if line[0] != '-' {
-				newLines++
-			}
-		}
-		if cut == 0 {
-			continue
-		}
-		if cut < len(h.Lines) {
-			if oldLines == 0 && h.OldLines > 0 {
-				h.OldStart--
-			}
-			if newLines == 0 && h.NewLines > 0 {
-				h.NewStart--
-			}
-			h.Lines = h.Lines[:cut]
-			h.OldLines, h.NewLines = oldLines, newLines
-		}
-		out.Hunks = append(out.Hunks, h)
-	}
-	return out
-}
 
 func patchPreviewRows(p editor.FilePatch) int {
 	rows := 0
@@ -238,83 +184,93 @@ func patchPreviewRows(p editor.FilePatch) int {
 	return rows
 }
 
-// patchGapLabels maps native hunk headers to the context omitted between
-// adjacent displayed hunks. A zero-count side starts after its named line.
-func patchGapLabels(p editor.FilePatch) map[string]string {
-	labels := make(map[string]string, max(0, len(p.Hunks)-1))
-	start := func(line, count int) int {
-		if count == 0 {
-			return line
-		}
-		return line - 1
-	}
-	for i := 1; i < len(p.Hunks); i++ {
-		prev, h := p.Hunks[i-1], p.Hunks[i]
-		oldGap := start(h.OldStart, h.OldLines) - start(prev.OldStart, prev.OldLines) - prev.OldLines
-		newGap := start(h.NewStart, h.NewLines) - start(prev.NewStart, prev.NewLines) - prev.NewLines
-		header := fmt.Sprintf("@@ -%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines)
-		if h.Section != "" {
-			header += " " + h.Section
-		}
-		label := "…"
-		if oldGap == newGap && oldGap > 0 {
-			label = fmt.Sprintf("… %d unchanged lines …", oldGap)
-			if oldGap == 1 {
-				label = "… 1 unchanged line …"
-			}
-		}
-		labels[header] = label
-	}
-	return labels
+type editSummaryLine struct {
+	line        string
+	number, gap int
 }
 
-// Chat diffs are supporting material, not the main reading surface. Keep
-// native syntax hues and diff markers, but soften the bright foreground in dark
-// appearance. Light syntax inks are already dark enough for small text.
-func chatEditDiffTheme(window *ui.Theme) *editor.Theme {
-	theme := editor.DefaultTheme(window)
-	if window.Dark {
-		theme.Text = theme.Text.Mix(theme.Background, 0.16)
-		// Diff gutter numbers use the change colors directly, not Text or a
-		// token, so soften them together or they stay brighter than the code.
-		theme.Added = theme.Added.Mix(theme.Background, 0.16)
-		theme.Deleted = theme.Deleted.Mix(theme.Background, 0.16)
-		theme.Modified = theme.Modified.Mix(theme.Background, 0.16)
-		for kind := range theme.Tokens {
-			color := theme.Tokens[kind].Color
-			if color.A != 0 && kind != int(editor.TokenComment) && kind != int(editor.TokenInvalid) {
-				theme.Tokens[kind].Color = color.Mix(theme.Background, 0.12)
+// Keep one adjacent context line on either side of each change. Advance both
+// source cursors through hidden context, but never count a newline note.
+func editDiffLines(p editor.FilePatch, expanded bool) (out []editSummaryLine) {
+	lastOld := 0
+	for _, h := range p.Hunks {
+		old, next := h.OldStart, h.NewStart
+		if h.OldLines == 0 {
+			old++
+		}
+		if h.NewLines == 0 {
+			next++
+		}
+		changed := false
+		for i, line := range h.Lines {
+			if strings.HasPrefix(line, "\\") {
+				continue
+			}
+			nextChanged := i+1 < len(h.Lines) && (strings.HasPrefix(h.Lines[i+1], "+") || strings.HasPrefix(h.Lines[i+1], "-"))
+			show := expanded || line[0] != ' ' || changed || nextChanged
+			changed = line[0] != ' '
+			if show {
+				number := next
+				if line[0] == '-' {
+					number = old
+				}
+				gap := 0
+				if len(out) > 0 {
+					gap = max(0, old-lastOld)
+				}
+				out = append(out, editSummaryLine{line, number, gap})
+				if !expanded && len(out) == compactEditDiffRows {
+					return
+				}
+			}
+			if line[0] != '+' {
+				old++
+			}
+			if line[0] != '-' {
+				next++
+			}
+			if show {
+				lastOld = old
 			}
 		}
+	}
+	return
+}
+
+func (a *desktop) editDiffView(key string, patch editor.FilePatch, note string, expanded bool) int {
+	lines := editDiffLines(patch, expanded)
+	width := float32(32)
+	for _, row := range lines {
+		width = max(width, float32(len(strconv.Itoa(row.number))*8+6))
+	}
+	box := ui.ScrollView().Label("Edit diff").Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true))
+	if expanded {
+		box.Key(key+"-expanded").Style(s.Overflow(s.ScrollBoth), s.MaxHeight(expandedEditDiffRows*uikit.DiffLineHeight))
 	} else {
-		theme.Text = theme.Text.Mix(theme.Background, 0.08)
+		box.Key(key + "-summary").Style(s.Overflow(s.ScrollX))
 	}
-	return theme
-}
-
-// Keep a retained native viewer in sync when the system or Ally theme changes.
-func bindChatDiffTheme(theme **editor.Theme, refresh func()) {
-	ui.Watch(ui.Current().Theme, func(current, previous *ui.Theme) {
-		*theme = chatEditDiffTheme(current)
-		if previous != nil {
-			refresh()
-		}
-	})
-}
-
-func chatPatchSeparators(p editor.FilePatch, ink s.Color) func(ui.Element, *editor.DiffSeparator) {
-	gaps := patchGapLabels(p)
-	return func(el ui.Element, separator *editor.DiffSeparator) {
-		if separator.Header != "" {
-			el.Role(ui.RoleNone).Label("").PassThrough(true)
-			if label := gaps[separator.Header]; label != "" {
-				el.Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 12))
-				ui.Text(label).Style(s.FontSize(fsTiny), s.TextColor(ink), s.SingleLine(true)).Unselectable().PassThrough(true)
+	if note != "" {
+		uikit.Tooltip(box, note)
+	}
+	size := box.Size()
+	box.Children(func() {
+		ui.Column().Style(s.MinWidth(func() float32 { return size.Get().Width }), s.NoShrink(true)).Children(func() {
+			for _, row := range lines {
+				if row.gap > 0 && note == "" {
+					label := fmt.Sprintf("… %d unchanged lines …", row.gap)
+					if row.gap == 1 {
+						label = "… 1 unchanged line …"
+					}
+					fieldNote(label, a.secondaryInk())
+				}
+				if note != "" {
+					row.number = 0
+				}
+				uikit.DiffSummaryRow(row.line, monoFamily, row.number, width)
 			}
-			return
-		}
-		editor.DefaultSeparator(el, separator)
-	}
+		})
+	})
+	return len(lines)
 }
 
 func (a *desktop) diffBlock(key, path, source string) {
@@ -331,87 +287,23 @@ func (a *desktop) diffBlock(key, path, source string) {
 		return
 	}
 	rows := patchPreviewRows(patch)
-	inlineEnd := min(rows, maxInlineEditDiffRows)
-	limit := ui.NewSignal(min(rows, compactEditDiffRows))
-	full := ui.NewSignal(false)
+	expanded := ui.NewSignal(false)
 	ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)).Children(func() {
-		ui.DynamicOn(limit.Get, func(n int) {
-			preview := previewPatch(patch, n)
-			state := nativePatchState(preview)
-			bindChatDiffTheme(&state.Theme, state.Refresh)
-			state.NoInvisibleCharacters = true
-			state.NoLineNumbers = sampleNote != ""
-			state.Inline = editor.DiffInlineNone
-			// FitContent clips its own rendered rows to the old visible range
-			// during a smooth-follow animation in a virtual transcript. A
-			// fixed, full-height bounded preview paints all disclosed rows in
-			// the first frame. The outer list alone clips and scrolls them.
-			state.LineHeight = 1.5
-			scale := ui.Current().Scale()
-			visibleRows := patchPreviewRows(preview)
-			height := func() float32 {
-				k := max(scale.Get(), 0.01)
-				lineHeight := float32(math.Round(float64(state.Font.Size*state.LineHeight*k))) / k
-				// Match the editor's float64 accumulation. At fractional DPI,
-				// a float32 sum can round down by a few millionths of a DIP,
-				// enough to make the inner editor consume the vertical wheel.
-				return float32(math.Ceil(float64(lineHeight)*float64(visibleRows) + nativePatchHeaderHeight*float64(len(preview.Hunks))))
+		ui.DynamicOn(expanded.Get, func(open bool) {
+			shown := a.editDiffView(key, patch, sampleNote, open)
+			if !open && shown >= rows {
+				return
 			}
-			state.RenderSeparator = chatPatchSeparators(preview, a.secondaryInk())
-			box := ui.Column().Key(key+"-scroll").Label("Edit diff").Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Overflow(s.Clip))
-			if sampleNote != "" {
-				uikit.Tooltip(box, sampleNote)
+			id, label := "-more", "Show more"
+			if open {
+				id, label = "-less", "Show less"
 			}
-			box.Children(func() {
-				uikit.DiffViewer(state).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Height(height), s.MarginTop(-nativePatchHeaderHeight))
-			})
-			if n < inlineEnd || n > compactEditDiffRows || rows > inlineEnd {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(gapField), s.Wrap(true)).Children(func() {
-					if n < rows {
-						transcriptAction(key+"-more", "Show more").OnClick(func() {
-							a.holdTranscriptPlace()
-							if n < inlineEnd {
-								limit.Set(min(inlineEnd, n+moreEditDiffRows))
-							} else {
-								full.Set(true)
-							}
-						})
-					}
-					if n > compactEditDiffRows {
-						transcriptAction(key+"-less", "Show less").OnClick(func() { a.holdTranscriptPlace(); limit.Set(compactEditDiffRows) })
-					}
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				transcriptAction(key+id, label).OnClick(func() {
+					a.holdTranscriptPlace()
+					expanded.Set(!open)
 				})
-			}
-		})
-		if rows > inlineEnd {
-			editFullDiffDialog(full, path, patch, sampleNote)
-		}
-	})
-}
-
-// The full saved receipt mounts only while the dialog is open. Native editor
-// scrolling is appropriate in this dedicated viewport, not the chat list.
-func editFullDiffDialog(open *ui.Signal[bool], path string, patch editor.FilePatch, sampleNote string) {
-	size := ui.Current().Size()
-	uikit.Dialog(open, widthModalWide, func(panel ui.Element) {
-		panel.Label("Full diff").Style(s.Width(func() float32 { return size.Get().Width * 0.9 }), s.Height(func() float32 { return size.Get().Height * 0.85 }))
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(gapField)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(gapField)).Children(func() {
-				ui.Text(path).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Font(monoFamily), s.FontSize(fsTool)).TooltipTruncated()
-				iconAction("edit-full-diff-close", locales.Text("关闭"), "close", 24, func() { open.Set(false) })
 			})
-			state := nativePatchState(patch)
-			bindChatDiffTheme(&state.Theme, state.Refresh)
-			state.Inline = editor.DiffInlineNone
-			state.NoInvisibleCharacters = true
-			if sampleNote != "" {
-				state.NoLineNumbers = true
-				state.RenderSeparator = chatPatchSeparators(patch, uikit.SecondaryInk(nil))
-			}
-			viewer := uikit.DiffViewer(state).Label("Full edit diff").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
-			if sampleNote != "" {
-				uikit.Tooltip(viewer, sampleNote)
-			}
 		})
 	})
 }

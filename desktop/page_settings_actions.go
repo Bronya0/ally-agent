@@ -25,6 +25,7 @@ func initializeAutostart(host autostartHost, initialized bool) (bool, bool, erro
 }
 
 func (a *desktop) selectBackgroundImage() {
+	sequence := a.settingsLoadSequence
 	go func() {
 		path, err := a.core.SelectBackgroundImagePath()
 		if err != nil {
@@ -35,8 +36,12 @@ func (a *desktop) selectBackgroundImage() {
 			return
 		}
 		a.win.Update(func() {
+			if sequence != a.settingsLoadSequence || a.closing {
+				return
+			}
 			a.configDraft.BackgroundImage = filepath.Base(path)
 			a.settings.BackgroundPath = &path
+			a.touchUI("settings-background")
 		})
 	}()
 }
@@ -46,4 +51,5 @@ func (a *desktop) clearBackgroundImage() {
 	a.settings.BgOpacity = 0.15
 	path := ""
 	a.settings.BackgroundPath = &path
+	a.touchUI("settings-background")
 }

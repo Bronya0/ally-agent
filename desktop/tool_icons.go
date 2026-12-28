@@ -25,7 +25,7 @@ var compactToolIcons = func() map[string]*ui.SVG {
 		"robot":       `<rect x="2.5" y="5" width="11" height="8" rx="2"/><path d="M8 2.5V5M5.5 9h.1M10.5 9h.1"/>`,
 		"server":      `<rect x="2" y="2.5" width="12" height="4" rx="1.25"/><rect x="2" y="9.5" width="12" height="4" rx="1.25"/><path d="M5 4.5h.1M5 11.5h.1"/>`,
 		"clock":       `<circle cx="8" cy="8" r="5.75"/><path d="M8 4.5V8l2.5 1.5"/>`,
-		"transfer":    `<path d="M2.5 5h11m-3-3 3 3-3 3M13.5 11h-11m3-3-3 3 3 3"/>`,
+		"transfer":    `<path d="M5 13.5v-11m-3 3 3-3 3 3M11 2.5v11m-3-3 3 3 3-3"/>`,
 		"camera":      `<path d="M2 5h3l1-2h4l1 2h3v8H2z"/><circle cx="8" cy="9" r="2.25"/>`,
 		"browser":     `<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6.5h12"/>`,
 		"spark":       `<path d="M8 2 9.75 6.25 14 8l-4.25 1.75L8 14l-1.75-4.25L2 8l4.25-1.75z"/>`,

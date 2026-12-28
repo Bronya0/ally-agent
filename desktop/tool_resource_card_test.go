@@ -26,7 +26,7 @@ func TestResourceCardPutsShortFieldsOnOneLine(t *testing.T) {
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
-			a.toolResourceCards("k", "ssh_cluster", result, false)
+			a.toolResourceCards("k", "ssh_cluster", result)
 		})
 	}, 700, 220)
 	t.Cleanup(tt.Close)
@@ -72,7 +72,7 @@ func TestSSHServerCardsScrollInsideToolResult(t *testing.T) {
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
 		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
-			a.toolResourceCards("list", "ssh_cluster", map[string]any{"servers": servers}, false)
+			a.toolResourceCards("list", "ssh_cluster", map[string]any{"servers": servers})
 			ui.Text("Next message")
 		})
 	}, 700, 420)

@@ -71,6 +71,7 @@ func (a *App) startRuntime(ctx context.Context) error {
 		}
 		return err
 	}
+	a.startHeartbeat(ctx)
 	// Warm the one-time POSIX login-shell PATH probe without delaying the UI.
 	// command/service wait on the same sync.Once if needed.
 	go warmCommandEnvironment()

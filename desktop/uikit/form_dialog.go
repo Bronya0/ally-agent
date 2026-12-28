@@ -12,6 +12,8 @@ type FormDialogOptions struct {
 	Title, Subtitle, CloseLabel string
 	CloseIcon                   *ui.SVG
 	OnClose                     func()
+	Toolbar                     func()
+	Scroll                      *ui.ScrollState
 }
 
 // FormDialogPanel pins the title and actions while only the body scrolls.
@@ -38,7 +40,14 @@ func FormDialogPanel(panel ui.Element, o FormDialogOptions, body, actions func()
 				}
 			}
 		})
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		if o.Toolbar != nil {
+			ui.Column().Style(s.NoShrink(true), s.Gap(GapField), s.Padding(0, 8, GapField)).Children(o.Toolbar)
+		}
+		scroll := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0))
+		if o.Scroll != nil {
+			scroll.TrackScroll(o.Scroll)
+		}
+		scroll.Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(GapSection), s.Padding(0, 8, 10)).Children(body)
 		})
 		ui.Row().Style(s.NoShrink(true), s.Gap(GapField), s.Justify(s.End), s.Padding(GapSection, 8, 6), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border), s.Wrap(true)).Children(actions)

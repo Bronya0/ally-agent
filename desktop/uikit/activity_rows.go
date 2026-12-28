@@ -1,7 +1,6 @@
 package uikit
 
 import (
-	"math"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -101,28 +100,19 @@ func ActivityLiveText(text string, ink s.Color, shine ActivityShine, attrs s.Att
 		p.AnimationFrameRate(24)
 		strength := min(1, float32(elapsed)/float32(ActivityShineFade))
 		phase := float32(position) / float32(ActivityShineSweep)
-		highlight := s.RGB(25, 25, 25)
-		if p.Theme().Dark {
-			highlight = s.RGB(255, 255, 255)
-		}
-		width := max(layout.Width, 1)
-		margin := float32(0.48) + r.H*0.25/width
-		const slices = 4
-		for slice := range slices {
-			y0 := r.Y + r.H*float32(slice)/slices
-			y1 := r.Y + r.H*float32(slice+1)/slices
-			center := phase*(1+2*margin) - margin + (0.5-(float32(slice)+0.5)/slices)*r.H*0.5/width
-			p.Clip(ui.Rect{X: r.X, Y: y0, W: r.W, H: y1 - y0}, 0, func() {
-				p.TextColored(layout, r.X, r.Y, base, func(i int) (s.Color, bool) {
-					x, _, _ := layout.Caret(i)
-					next, _, _ := layout.Caret(i + 1)
-					distance := float32(math.Abs(float64((x+next)/2/width - center)))
-					distance /= 0.48
-					level := max(0, 1-distance*distance)
-					return base.Mix(highlight, level*0.85*strength), true
-				})
+		highlight := s.RGB(255, 255, 255)
+		const halfWidth float32 = 24 // 48 DIP-wide highlight, independent of text length.
+		width := max(1, min(layout.Width, r.W))
+		center := phase*(width+2*halfWidth) - halfWidth
+		p.Clip(r, 0, func() {
+			p.TextColored(layout, r.X, r.Y, base, func(i int) (s.Color, bool) {
+				x, _, _ := layout.Caret(i)
+				next, _, _ := layout.Caret(i + 1)
+				distance := ((x+next)/2 - center) / halfWidth
+				level := max(0, 1-distance*distance)
+				return base.Mix(highlight, level*0.85*strength), true
 			})
-		}
+		})
 	})
 }
 func ActivitySummary(text, full string, ink s.Color) ui.Element {

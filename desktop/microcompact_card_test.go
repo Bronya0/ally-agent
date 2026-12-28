@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package desktop
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"ally-dev/locales"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // The receipt counts what was actually replaced, which is not always what the
 // model asked for, so a finished card reads it instead of the arguments. The
-// header carries the receipt's numbers because the card no longer expands.
+// header keeps the receipt counts even when the request is expanded.
 func TestMicrocompactSummaryReadsTheReceipt(t *testing.T) {
 	cases := []struct {
 		name string
@@ -41,6 +48,11 @@ func TestMicrocompactSummaryReadsTheReceipt(t *testing.T) {
 			want: "2 items · freed 2k",
 		},
 		{
+			name: "a running call counts IDs across groups",
+			m:    map[string]any{"args": `{"trims":[{"ids":["r1","c2"],"reason":"done"},{"ids":["r3"],"reason":"other"}]}`},
+			want: "3 items",
+		},
+		{
 			name: "a running call counts its own request",
 			args: map[string]any{"trims": []any{1, 2, 3}},
 			want: "3 items",
@@ -60,9 +72,7 @@ func TestMicrocompactSummaryReadsTheReceipt(t *testing.T) {
 		if tc.m == nil {
 			tc.m = map[string]any{}
 		}
-		if tc.args == nil {
-			tc.args = map[string]any{}
-		}
+
 		if got := microcompactSummary(tc.m, tc.args); got != tc.want {
 			t.Fatalf("%s: summary = %q, want %q", tc.name, got, tc.want)
 		}
@@ -87,5 +97,43 @@ func TestMicrocompactCardUsesResultEventReceipt(t *testing.T) {
 	}
 	if tip := toolSummaryTip("micro_compact", summary, m); tip != receipt {
 		t.Fatalf("tooltip = %q, want receipt %q", tip, receipt)
+	}
+}
+
+func TestMicrocompactCardTogglesOriginalArguments(t *testing.T) {
+	for _, name := range []string{"micro_compact", "microcompact"} {
+		t.Run(name, func(t *testing.T) {
+			conv := &conversation{ID: "compact"}
+			a := &desktop{tabs: []*conversation{conv}, prefs: defaultPrefs()}
+			const raw = `{"trims":[{"id":"r1","reason":"已验证接口"},{"id":"r2","reason":"保留结论"}]}`
+			a.applyToolEvent(conv, "tool:start", map[string]any{"name": name, "toolCallId": "mc", "args": raw})
+			a.applyToolEvent(conv, "tool:result", map[string]any{"name": name, "toolCallId": "mc", "result": "// micro_compact | cleared=1 | freed=1024 | unknown=1"})
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				c.SetTheme(a.theme())
+				c.DisableAnimations()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.chatMessages(conv, 0) })
+			}, 800, 600)
+			defer tt.Close()
+			for i := 0; i < 3; i++ {
+				if i > 0 {
+					if err := tt.Click("工具详情 mc"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tt.HasExactText(locales.Text("参数")) {
+					t.Fatal("unexpected heading above microcompact JSON")
+				}
+				text := strings.Join(tt.Texts(), " ")
+				for _, part := range []string{"trims", "r1", "已验证接口", "r2", "保留结论"} {
+					if strings.Contains(text, part) != (i == 1) {
+						t.Fatalf("step %d: %s", i, text)
+					}
+				}
+				if !strings.Contains(text, "1 unknown") || str(conv.Messages[0], "args") != raw {
+					t.Fatalf("receipt or request changed: %s", text)
+				}
+			}
+		})
 	}
 }

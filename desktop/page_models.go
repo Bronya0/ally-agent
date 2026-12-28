@@ -102,6 +102,11 @@ func (a *desktop) activeModelTab() int {
 
 func (a *desktop) modelPageActions() {
 	tab := a.modelTabSelection()
+	ui.DynamicOn(tab.Get, func(tab int) {
+		if tab == modelTabChat {
+			pageAction(locales.Text("心跳探测"), "stats").OnClick(a.openHeartbeat)
+		}
+	})
 	pageAction(locales.Text("导入"), "download").OnClick(a.importModels)
 	ui.DynamicOn(tab.Get, func(tab int) {
 		a.viewRegion("models", func() {
@@ -148,6 +153,7 @@ func (a *desktop) modelsPageBody() {
 			a.imageModelTestDialog()
 		default:
 			a.chatModelDialog()
+			a.heartbeatDialog()
 		}
 	})
 }
@@ -204,17 +210,7 @@ func (a *desktop) modelResults(tab int) {
 		filtered = list.Get
 		// A refresh of model details need not rebuild the provider strip.
 		// The shared index is scoped to this tab, not the whole model page.
-		providers := ui.NewMemoFunc(func() []string { return list.Get().providers }, slices.Equal)
-		ui.Dynamic(func() {
-			order := providers.Get()
-			if len(order) == 0 {
-				return
-			}
-			selected := max(0, slices.Index(order, a.modelProvider.Peek()))
-			a.scrollTabsStyle("models-providers", &selected, uikit.TabOptions{Style: uikit.DefaultTabStyle, Secondary: true}, func() {
-				a.modelProvider.Set(order[selected])
-			}, order...)
-		})
+		modelProviderTabs("models-providers", a.tabStripOf("models-providers").scrollState(), filtered, a.modelProvider.signal(), nil)
 	}
 	ui.Dynamic(func() {
 		a.viewRevision("models").Get()
@@ -246,6 +242,23 @@ func (a *desktop) openChatModelEditorIfNeeded() {
 	if a.modelForm.Open.Peek() && a.modelDraft.AuthType == "chatgpt_oauth" && a.oauth != nil {
 		a.loadOAuthAccounts()
 	}
+}
+
+func modelProviderTabs(id string, scroll *ui.ScrollState, list func() chatModelList, provider *ui.Signal[string], changed func()) {
+	providers := ui.NewMemoFunc(func() []string { return list().providers }, slices.Equal)
+	ui.Dynamic(func() {
+		order := providers.Get()
+		if len(order) == 0 {
+			return
+		}
+		selected := max(0, slices.Index(order, provider.Peek()))
+		uikit.ScrollTabs(id, scroll, &selected, uikit.TabOptions{Style: uikit.DefaultTabStyle, Secondary: true}, func() {
+			provider.Set(order[selected])
+			if changed != nil {
+				changed()
+			}
+		}, order...)
+	})
 }
 
 // A search may hide the last choice. Only a user selection replaces it.
@@ -315,8 +328,10 @@ func (a *desktop) chatModelsSection(models []backend.ModelConfig, indices []int,
 			})
 		}, func() {
 			context, output := modelTokenLimit(m.ContextWindow), modelTokenLimit(m.MaxTokens)
-			detail := locales.Text("上下文窗口") + " " + context + " / " + locales.Text("输出上限") + " " + output
-			uikit.Tooltip(neutralChip(context+" / "+output).Label(detail), detail)
+			outLabel := locales.Text("输出上限") + " " + output
+			ctxLabel := locales.Text("上下文窗口") + " " + context
+			uikit.Tooltip(neutralChip(output).Label(outLabel), outLabel)
+			uikit.Tooltip(neutralChip(context).Label(ctxLabel), ctxLabel)
 		})
 	}
 }
@@ -364,15 +379,21 @@ type chatModelList struct {
 
 func buildChatModelList(models []backend.ModelConfig, search string, recent []string) chatModelList {
 	query := strings.ToLower(strings.TrimSpace(search))
+	return matchingChatModels(models, recent, func(i int) bool {
+		return query == "" || strings.Contains(chatModelSearchText(models[i]), query)
+	})
+}
+
+func chatModelSearchText(m backend.ModelConfig) string {
+	return strings.ToLower(m.ProviderName + " " + m.DisplayName + " " + m.Model + " " + m.BaseURL)
+}
+
+func matchingChatModels(models []backend.ModelConfig, recent []string, matches func(int) bool) chatModelList {
 	var out chatModelList
-	for i, m := range models {
-		if query != "" {
-			haystack := strings.ToLower(m.ProviderName + " " + m.DisplayName + " " + m.Model + " " + m.BaseURL)
-			if !strings.Contains(haystack, query) {
-				continue
-			}
+	for i := range models {
+		if matches(i) {
+			out.indices = append(out.indices, i)
 		}
-		out.indices = append(out.indices, i)
 	}
 	sort.SliceStable(out.indices, func(i, j int) bool { return models[out.indices[i]].Model < models[out.indices[j]].Model })
 	seen := map[string]bool{}

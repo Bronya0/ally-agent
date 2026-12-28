@@ -56,3 +56,23 @@ func TestToolErrorIsSingleLineWithoutChangingContext(t *testing.T) {
 		t.Fatal("error presentation changed the tool message or model context")
 	}
 }
+
+func TestToolBranchColors(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	ink := a.secondaryInk()
+	if branchIconInk(ink, false) != ink || branchIconInk(ink, true) != s.Palette.Danger {
+		t.Fatal("unexpected child icon colors")
+	}
+	for _, tc := range []struct {
+		file map[string]any
+		want s.Color
+	}{
+		{map[string]any{"ok": true}, ink},
+		{map[string]any{"skipped": true}, s.Palette.TextMuted},
+		{map[string]any{"ok": false}, s.Palette.Danger},
+	} {
+		if _, got := transferFileStatus(tc.file, ink); got != tc.want {
+			t.Fatalf("wrong status color for %v", tc.file)
+		}
+	}
+}

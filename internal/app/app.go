@@ -165,6 +165,7 @@ type skillListCacheEntry struct {
 
 // App is the shared application module.
 type App struct {
+	heartbeat              heartbeatMonitor
 	sessionContextSettings map[string]contextSettingsSnapshot
 	sessionToolOverrides   map[string]map[string]bool
 	runtime                runtimeLifecycle

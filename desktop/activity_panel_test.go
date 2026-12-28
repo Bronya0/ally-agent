@@ -92,6 +92,16 @@ func TestActivityPanelSharesDisclosureAndKeepsBothTabs(t *testing.T) {
 	if !tt.HasText("2/2") || !tt.HasText("1 Run") {
 		t.Fatal("inactive tab header lost status")
 	}
+	disclosure, _ := tt.AccessByRole(ui.RoleDisclosure, toggle)
+	blank := ui.Point{X: 560, Y: disclosure.Bounds.Center().Y}
+	for _, want := range []bool{false, true} {
+		tt.ClickAt(blank)
+		tt.Advance(time.Second)
+		if card.open.Peek() != want {
+			t.Fatalf("blank header click did not toggle activity to %v", want)
+		}
+	}
+	expectBody(true, false)
 	click(toggle)
 	agent("state", "waiting")
 	if card.open.Peek() || !tt.HasText("1 Wait") {
