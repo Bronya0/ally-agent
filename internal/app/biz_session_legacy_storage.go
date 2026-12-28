@@ -97,13 +97,6 @@ func (a *App) legacySessionHistoryModTime(id string) int64 {
 	return 0
 }
 
-// Legacy writer is a fixture helper; live writes always target the canonical record.
-func writeCompressedHistoryPayload(diskPath string, payload any) error {
-	return writeGzipFileAtomic(diskPath, ".history-*.tmp", func(w io.Writer) error {
-		return json.NewEncoder(w).Encode(payload)
-	})
-}
-
 func (a *App) legacySessionHistoryExists(id string) (bool, error) {
 	if a.historiesDir == "" {
 		return false, nil

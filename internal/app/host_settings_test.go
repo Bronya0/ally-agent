@@ -129,6 +129,22 @@ func TestNativeSettingsFailedSaveCanRetry(t *testing.T) {
 	}
 }
 
+func TestNativeBackgroundKeepsUnrelatedFiles(t *testing.T) {
+	a := configTransactionApp(t)
+	base, _ := a.GetConfig()
+	source := filepath.Join(a.AppDataDir(), "background.original.png")
+	png := imageTestPNG(t)
+	if err := os.WriteFile(source, png, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SaveNativeSettings(NativeSettingsRequest{Base: base, Draft: base, BackgroundPath: &source}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(source); err != nil || !bytes.Equal(data, png) {
+		t.Fatal("saving the background removed or changed the original file")
+	}
+}
+
 func TestNativeSettingsBackgroundChangesCommitWithForm(t *testing.T) {
 	a := configTransactionApp(t)
 	old := filepath.Join(filepath.Dir(a.configPath), "background.png")

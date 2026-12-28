@@ -563,16 +563,6 @@ func validLoadedStatsRecord(record statsRecord, dateStr string) bool {
 		record.Requests > 0 && record.Requests <= statsMaxRequestsPerRecord
 }
 
-// recordLLMUsage is the single accounting entry point for one LLM call: the chat
-// loop, sub-agent runs and compaction all go through it, so the footer's running
-// total and the token dashboard are fed from the same event. A route that fed only
-// one of the two sinks (sub-agents fed the dashboard only, compaction the footer
-// only) made the two totals irreconcilable for the same workspace, and the user
-// had no way to tell which one was right.
-func (a *App) recordLLMUsage(model, workspace string, usage *modelUsage, fallbackOutput int) {
-	a.recordLLMUsageContext(context.Background(), model, workspace, usage, fallbackOutput)
-}
-
 type usageIdentityKey struct{}
 type usageIdentity struct{ sessionID, runID string }
 
@@ -580,6 +570,7 @@ func withUsageIdentity(ctx context.Context, sessionID, runID string) context.Con
 	return context.WithValue(ctx, usageIdentityKey{}, usageIdentity{sessionID, runID})
 }
 
+// Chat, sub-agents and compaction feed both the footer and dashboard from one event.
 func (a *App) recordLLMUsageContext(ctx context.Context, model, workspace string, usage *modelUsage, fallbackOutput int) {
 	if run := subagentUsageRun(ctx); run != nil {
 		a.accumulateSubagentTokenUsage(run, usage, fallbackOutput)
@@ -610,18 +601,7 @@ func (a *App) recordModelResultUsage(ctx context.Context, model, workspace strin
 	a.recordLLMUsageContext(ctx, model, workspace, result.Usage, fallbackOutput)
 }
 
-// recordTokenStats is a fire-and-forget hook called after each LLM step. It never
-// blocks the caller.
-//
-// It counts the same prompt usage as the workspace running total (see
-// recordWorkspaceTokenUsage) and for the same reason: an estimated request size
-// would invent input tokens for a call whose cost is unknown, while the output
-// estimate is the text the model actually produced. A turn with no prompt usage
-// therefore contributes output only.
-func (a *App) recordTokenStats(model, workspace string, usage *modelUsage, fallbackOutput int) {
-	a.recordTokenStatsForIdentity(model, workspace, usage, fallbackOutput, usageIdentity{})
-}
-
+// Record provider input only; when usage is missing we can still estimate output.
 func (a *App) recordTokenStatsForIdentity(model, workspace string, usage *modelUsage, fallbackOutput int, identity usageIdentity) {
 	if a.stats == nil {
 		return

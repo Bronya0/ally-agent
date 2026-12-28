@@ -12,12 +12,12 @@ func TestExplorerPathChangeClosesOnlyOriginatingWorkspaceFile(t *testing.T) {
 			root := a.tabs[0].Workspace
 			a.active = 1 // The operation started in A and completed after switching to B.
 			other := a.activeFile()
-			_, pending := a.workspacePreview.beginLoad(a.current().Workspace, "next.jpg")
+			pending, ctx := a.beginEditorFileLoad(editorScopeForTab(a.current()), "next.jpg")
 			a.explorerPathChanged(root, path)
 			if a.workspaceFiles[workspaceKey(root)] != nil || views[0].destroys != 1 {
 				t.Fatal("renamed/deleted path left its document and preview open")
 			}
-			if a.activeFile() != other || views[1].destroys != 0 || a.workspacePreview.pending != pending {
+			if a.activeFile() != other || views[1].destroys != 0 || ctx.Err() != nil || !a.finishEditorFileLoad(pending) {
 				t.Fatal("completion closed or cancelled the other workspace's file")
 			}
 		})
@@ -57,8 +57,7 @@ func TestWorkspacePreviewRetainsEachWorkspaceAndReusesMedia(t *testing.T) {
 	}
 	paths := []string{"one.mp3", "two.jpg"}
 	for i, root := range roots {
-		_, pending := life.beginLoad(root, paths[i])
-		life.finishLoad(pending)
+		life.suspendMounted(root, paths[i])
 		if err := life.mount(workspacePreviewTestKey(root, paths[i]), true, create, func(p workspacePreviewSurface) error {
 			p.LoadHTML(paths[i])
 			return nil
@@ -79,8 +78,7 @@ func TestWorkspacePreviewRetainsEachWorkspaceAndReusesMedia(t *testing.T) {
 			t.Fatal("workspace lost its own surface or document")
 		}
 	}
-	_, pending := life.beginLoad(roots[0], "replacement.jpg")
-	life.finishLoad(pending)
+	life.suspendMounted(roots[0], "replacement.jpg")
 	if err := life.mount(workspacePreviewTestKey(roots[0], "replacement.jpg"), true, create, func(p workspacePreviewSurface) error {
 		p.LoadHTML("replacement.jpg")
 		return nil

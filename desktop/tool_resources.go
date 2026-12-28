@@ -67,9 +67,6 @@ var (
 
 // UI-thread-only bounded cache: repeated streaming frames do not retokenize
 // unchanged previews. The oldest entries go first once the cache is full.
-func codeSpans(text, path string, ink ...s.Color) []ui.Span {
-	return codeSpansWithBase(text, path, uikit.SecondaryInk(ink))
-}
 func codeSpansWithBase(text, path string, base s.Color) []ui.Span {
 	c := ui.Current()
 	for _, entry := range highlightCache {
@@ -361,29 +358,27 @@ func diffLineWithMarkers(marker, body string, changed bool, number int, numberWi
 	uikit.DiffRow(marker, body, monoFamily, changed, number, numberWidth, noWrap, ink...)
 }
 
-func toolSourceWindow(key, text, path string, start int, ink ...s.Color) {
-	body := func() {
-		row := ui.Row().Style(s.Align(s.Start), s.Padding(2, 8, 4, 0), s.Gap(gapSection))
-		gutter := new(lineMemo)
-		row.Children(func() {
-			ui.Text(gutter.get(lineKey{text, start}, lineNumberColumn)).Style(s.Font(monoFamily), s.FontSize(readingCodeSize), s.TextColor(uikit.SecondaryInk(ink)), s.FixedLineHeight(20)).Unselectable()
-			ui.Spans(codeSpans(text, path, ink...)).Style(s.Font(monoFamily), s.FontSize(readingCodeSize), s.FixedLineHeight(20), s.NoWrap(true)).Selectable()
+func toolSourceWindow(key, text string, start int, ink s.Color) {
+	plain := s.Of(s.Font(monoFamily), s.FontSize(readingCodeSize), s.TextColor(ink), s.FixedLineHeight(20), s.NoWrap(true))
+	ui.Box().Key(key).Style(s.Width(s.Fill), s.MaxHeight(150), s.Overflow(s.Clip)).Children(func() {
+		ui.Row().Style(s.Align(s.Start), s.Padding(2, 8, 4, 0), s.Gap(gapSection)).Children(func() {
+			ui.Text(lineNumberColumn(text, start)).Style(plain).Unselectable()
+			ui.Text(text).Style(plain).Selectable()
 		})
-	}
-	ui.Box().Key(key).Style(s.Width(s.Fill), s.MaxHeight(150), s.Overflow(s.Clip)).Children(body)
+	})
 }
 
 // lineNumberColumn builds the number column of a source window: every line of
 // the text, counted up from the first number the window shows.
-func lineNumberColumn(key lineKey) string {
-	count := strings.Count(strings.TrimSuffix(key.text, "\n"), "\n") + 1
+func lineNumberColumn(text string, start int) string {
+	count := strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
 	var b strings.Builder
 	b.Grow(count * 4)
 	for n := 0; n < count; n++ {
 		if n > 0 {
 			b.WriteByte('\n')
 		}
-		b.WriteString(strconv.Itoa(key.start + n))
+		b.WriteString(strconv.Itoa(start + n))
 	}
 	return b.String()
 }

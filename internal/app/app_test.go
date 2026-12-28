@@ -672,8 +672,8 @@ func TestRunStreamDeltaEmitterBatchesRapidDeltas(t *testing.T) {
 			events = append(events, event{name: name, content: payload["content"].(string)})
 		})
 
-		emitter.addContent("你")
-		emitter.addContent("好")
+		emitter.add("你", "")
+		emitter.add("好", "")
 		if len(events) != 1 {
 			t.Fatalf("expected first delta to emit immediately and second to buffer, got %#v", events)
 		}
@@ -718,10 +718,10 @@ func TestRunStreamDeltaEmitterMergesReasoningAndContent(t *testing.T) {
 
 		// The first delta of each part emits immediately (its own window starts
 		// empty); later deltas stay buffered inside their own window.
-		emitter.addReasoning("think")
-		emitter.addContent("a")
-		emitter.addReasoning("more")
-		emitter.addContent("b")
+		emitter.add("", "think")
+		emitter.add("a", "")
+		emitter.add("", "more")
+		emitter.add("b", "")
 		emitter.flush()
 
 		if len(got) != 3 {

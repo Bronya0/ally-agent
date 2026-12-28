@@ -446,8 +446,10 @@ func disabledToolsEqual(a, b []string) bool {
 
 func disabledToolSet(values []string) map[string]bool {
 	set := make(map[string]bool, len(values))
-	for _, name := range normalizeDisabledTools(values) {
-		set[name] = true
+	for _, value := range values {
+		if name := strings.TrimSpace(value); name != "" {
+			set[name] = true
+		}
 	}
 	return set
 }
@@ -1476,7 +1478,9 @@ func closeAll(closing []*client.Client, grace time.Duration) {
 // injection blacklist — the inventory/status layer stays all-visible so the
 // UI can offer toggles for hidden tools.
 func (m *McpManager) GetAllTools() []McpDiscoveredTool {
-	return m.collectTools(false)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.collectToolsLocked(false)
 }
 
 // collectTools 按"配置开了的 server 就注入"收敛：连接是无状态的，注入不能跟着
@@ -1485,14 +1489,17 @@ func (m *McpManager) GetAllTools() []McpDiscoveredTool {
 // （断连不清清单，见 handleConnectionLost）；连接在下一轮对话开头由
 // RetryFailedMcpServers 重拨，调用路径只报错、不重连也不重放。首次连接还没拿到
 // 清单时 ToolDefs 为空，自然无可注入。"disabled" 是用户显式关掉的 server，永不注入。
-func (m *McpManager) collectTools(enabledOnly bool) []McpDiscoveredTool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.collectToolsLocked(enabledOnly)
-}
-
 func (m *McpManager) collectToolsLocked(enabledOnly bool) []McpDiscoveredTool {
+	n := 0
+	for _, handle := range m.clients {
+		if handle.Status != "disabled" {
+			n += len(handle.ToolDefs)
+		}
+	}
 	var all []McpDiscoveredTool
+	if n > 0 && !enabledOnly {
+		all = make([]McpDiscoveredTool, 0, n)
+	}
 	for _, handle := range m.clients {
 		if handle.Status == "disabled" {
 			continue
@@ -1917,12 +1924,17 @@ func (a *App) GetMcpServers() []map[string]any {
 	return manager.GetServerStatuses()
 }
 
-func (a *App) ListTools() []ToolDefinitionSummary {
-	// Keep the full inventory for settings, but derive availability from the
-	// same gates as schema injection (including image model prerequisites).
+// ListBuiltinTools is the desktop inventory. MCP has its own live status list;
+// don't enumerate or retain its schemas and descriptions a second time.
+func (a *App) ListBuiltinTools() []ToolDefinitionSummary {
 	a.mu.Lock()
 	cfg := cloneConfig(a.config)
 	a.mu.Unlock()
+	return builtinToolSummaries(cfg)
+}
+
+// Use the same availability gates as schema injection (including image tools).
+func builtinToolSummaries(cfg ConfigState) []ToolDefinitionSummary {
 	all := chatTools()
 	enabled := make(map[string]bool, len(all))
 	for _, tool := range builtinToolsForConfig(cfg) {
@@ -1947,19 +1959,35 @@ func (a *App) ListTools() []ToolDefinitionSummary {
 			AvailabilityReason: availabilityReason,
 		})
 	}
-	if manager := a.activeMcpManager(); manager != nil {
+	return tools
+}
+
+// Tool definitions and their disabled flags must describe the same revision.
+func (m *McpManager) toolInventory() ([]McpDiscoveredTool, map[string]map[string]bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	disabled := make(map[string]map[string]bool)
+	for name, handle := range m.clients {
+		if len(handle.Config.DisabledTools) != 0 {
+			disabled[name] = disabledToolSet(handle.Config.DisabledTools)
+		}
+	}
+	return m.collectToolsLocked(false), disabled
+}
+
+func (a *App) ListTools() []ToolDefinitionSummary {
+	a.mu.Lock()
+	cfg, manager := cloneConfig(a.config), a.mcpManager
+	a.mu.Unlock()
+	tools := builtinToolSummaries(cfg)
+	if manager != nil {
 		executorEnabled := !builtinToolDisabled(context.Background(), cfg, mcpExecName)
 		reason := ""
 		if !executorEnabled {
 			reason = "ToolExec is disabled"
 		}
-		mcpTools := manager.GetAllTools()
-		sort.Slice(mcpTools, func(i, j int) bool {
-			if mcpTools[i].ServerName == mcpTools[j].ServerName {
-				return mcpTools[i].Name < mcpTools[j].Name
-			}
-			return mcpTools[i].ServerName < mcpTools[j].ServerName
-		})
+		mcpTools, disabled := manager.toolInventory()
+		tools = slices.Grow(tools, len(mcpTools))
 		for _, tool := range mcpTools {
 			name := tool.FunctionName
 			if name == "" {
@@ -1974,7 +2002,7 @@ func (a *App) ListTools() []ToolDefinitionSummary {
 				Description:        description,
 				Source:             "mcp",
 				Server:             tool.ServerName,
-				Enabled:            executorEnabled && !manager.IsToolDisabled(tool.ServerName, tool.Name),
+				Enabled:            executorEnabled && !disabled[tool.ServerName][strings.TrimSpace(tool.Name)],
 				AvailabilityReason: reason,
 			})
 		}

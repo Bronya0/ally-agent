@@ -45,10 +45,19 @@ func (a *App) emitToolError(name string, payload map[string]any, result toolResu
 	a.emit(name, payload)
 }
 
-// The host chooses the event payload: headless clients consume reasoning text,
-// while the desktop only needs its length and avoids buffering the text.
+// SetNativeThinkingPreview applies to active streams too. Only the native
+// sink may subscribe to a bounded preview; headless payloads are unchanged.
+func (a *App) SetNativeThinkingPreview(enabled bool) { a.thinkingPreview.Store(enabled) }
+
+func (a *App) withThinkingPreview(e *textDeltaCoalescer) *textDeltaCoalescer {
+	if _, native := a.events.(nativeEventSink); native {
+		e.previewEnabled = a.thinkingPreview.Load
+	}
+	return e
+}
+
 func (a *App) runStreamEmitter(runID, sessionID string) *textDeltaCoalescer {
 	emitter := newRunStreamDeltaEmitter(runID, sessionID, a.emitMap())
 	_, emitter.includeReasoning = a.events.(*networkEventSink)
-	return emitter
+	return a.withThinkingPreview(emitter)
 }

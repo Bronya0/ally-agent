@@ -219,10 +219,16 @@ func TestWorkspaceMenuIncludesEmptyOpenedWorkspaceAndUpdatesOrder(t *testing.T) 
 		t.Fatal("workspace menu did not display empty workspaces in visit order")
 	}
 	// A later session-index refresh must not override explicit visit order.
-	a.sessions = []backend.SessionIndexEntry{{Workspace: second, UpdatedAt: time.Now().UnixMilli()}}
-	a.sessRev++
+	a.setSessionIndex([]backend.SessionIndexEntry{{Workspace: second, UpdatedAt: time.Now().UnixMilli()}})
 	if !reflect.DeepEqual(a.workspaceHistoryRoots(), []string{first, second}) {
 		t.Fatal("session save overrode workspace visit order")
+	}
+	a.hideWorkspaceVisit(first)
+	tt.Frame()
+	_, removed := tt.Find("打开工作区 " + first)
+	_, remaining := tt.Find("打开工作区 " + second)
+	if removed || !remaining {
+		t.Fatalf("open menu did not follow workspace removal: %v", tt.Texts())
 	}
 }
 

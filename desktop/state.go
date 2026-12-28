@@ -36,6 +36,8 @@ type uiPrefs struct {
 	// workspace in use is open, so a long history stays a short list.
 	RailGroupOpen        map[string]bool `json:"railGroupOpen,omitempty"`
 	HideWelcomeAvatar    bool            `json:"hideWelcomeAvatar,omitempty"`
+	ShowThinking         bool            `json:"showThinking,omitempty"`
+	ShowPromptRail       bool            `json:"showPromptRail"`
 	Avatar               string          `json:"avatar"`
 	RecentModels         []string        `json:"recentModels"`
 	LastToolMode         string          `json:"lastToolMode,omitempty"`
@@ -63,7 +65,7 @@ type uiPrefs struct {
 }
 
 func defaultPrefs() uiPrefs {
-	return uiPrefs{Appearance: "dark", LastToolMode: backend.StandardMode, Palette: defaultPalette, RailWidth: railDefaultWidth, RailWorkspaceOpen: true, Avatar: "whale", TreeWidth: treeDefaultWidth, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
+	return uiPrefs{Appearance: "dark", LastToolMode: backend.StandardMode, Palette: defaultPalette, RailWidth: railDefaultWidth, RailWorkspaceOpen: true, ShowPromptRail: true, Avatar: "whale", TreeWidth: treeDefaultWidth, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
 }
 
 var prefsMu sync.Mutex
@@ -82,6 +84,7 @@ func (a *desktop) prefsPath() string {
 func (a *desktop) loadPrefs() {
 	a.prefs, a.prefsLoadErr = readPrefsFile(a.prefsPath())
 	a.welcomeAvatarHidden.Set(a.prefs.HideWelcomeAvatar)
+	a.syncThinkingPreview()
 	if a.prefsLoadErr != nil {
 		log.Print(a.prefsLoadErr)
 	}
@@ -345,20 +348,18 @@ type chatUI struct {
 
 	attachmentRevision *ui.Signal[uint64]
 
-	DraftValue       *ui.Signal[string]
-	DraftCaret       int
-	caretChange      *ui.Signal[uint64]
-	RestoreCaret     bool
-	PasteImageText   string
-	HistoryIndex     int
-	HistoryDraft     string
-	WorkspaceHistory []string
-	Timeline         *transcriptTimeline
-	timelineRows     chatRowsKey
-	// transcriptRows is the frame's ownership view. The transcript sets it for
-	// the duration of one render so a card does not rebuild it per child.
-	transcriptRows                     *transcriptRows
+	DraftValue                         *ui.Signal[string]
+	DraftCaret                         int
+	caretChange                        *ui.Signal[uint64]
+	RestoreCaret                       bool
+	PasteImageText                     string
+	HistoryIndex                       int
+	HistoryDraft                       string
+	WorkspaceHistory                   []string
+	Timeline                           *transcriptTimeline
+	timelineRows                       chatRowsKey
 	ThinkingBytes                      int
+	thinkingPreview                    string
 	WaitingChildren, ParentInterrupted bool
 	// Stream grows the row that is streaming: see appendStreamChunk.
 	Stream *streamAccumulator

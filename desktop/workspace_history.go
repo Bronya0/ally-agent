@@ -78,37 +78,31 @@ func (a *desktop) rememberWorkspace(root string) {
 	a.savePrefs()
 }
 
-func (a *desktop) forgetWorkspaceVisit(root string) {
+// hideWorkspaceVisit forgets the visit and marks the workspace so the tab still
+// showing it cannot record the visit again. Without the mark, activating that tab
+// put the entry straight back: deleting the history of the workspace in use
+// looked like it had done nothing.
+func (a *desktop) hideWorkspaceVisit(root string) {
+	key := workspaceKey(root)
+	if key == "" || a.hiddenWorkspaces[key] {
+		return
+	}
+	delete(a.railSessionLists, key)
+	if a.hiddenWorkspaces == nil {
+		a.hiddenWorkspaces = map[string]bool{}
+	}
+	a.hiddenWorkspaces[key] = true
 	var roots []string
 	for _, old := range a.prefs.RecentWorkspaces {
 		if !sameWorkspace(old, root) {
 			roots = append(roots, old)
 		}
 	}
-	if len(roots) == len(a.prefs.RecentWorkspaces) {
-		return
+	if len(roots) != len(a.prefs.RecentWorkspaces) {
+		a.prefs.RecentWorkspaces = roots
+		a.savePrefs()
 	}
-	a.prefs.RecentWorkspaces = roots
 	a.publishWorkspaceVisits()
-	a.savePrefs()
-}
-
-// hideWorkspaceVisit forgets the visit and marks the workspace so the tab still
-// showing it cannot record the visit again. Without the mark, activating that tab
-// put the entry straight back: deleting the history of the workspace in use
-// looked like it had done nothing.
-func (a *desktop) hideWorkspaceVisit(root string) {
-	if key := workspaceKey(root); key != "" {
-		delete(a.railSessionLists, key)
-		if a.hiddenWorkspaces == nil {
-			a.hiddenWorkspaces = map[string]bool{}
-		}
-		if !a.hiddenWorkspaces[key] {
-			a.hiddenWorkspaces[key] = true
-			a.publishWorkspaceVisits()
-		}
-	}
-	a.forgetWorkspaceVisit(root)
 }
 
 // showWorkspaceVisit drops that mark when the user adds the workspace again.

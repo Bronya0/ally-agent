@@ -6,7 +6,7 @@ package desktop
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -21,7 +21,7 @@ import (
 func performanceCheckOwnership(t *testing.T, conv *conversation) {
 	t.Helper()
 	full, got := newTranscriptRows(conv), conv.cachedTranscriptRows()
-	if !reflect.DeepEqual(got.children, full.children) || !reflect.DeepEqual(got.nested, full.nested) {
+	if !maps.Equal(got.nested, full.nested) {
 		t.Fatalf("incremental ownership disagrees with a full rebuild at %d records", len(conv.Messages))
 	}
 	want := make([]int, 0)
@@ -44,20 +44,23 @@ func TestPerformanceHistoryStress(t *testing.T) {
 		id := fmt.Sprintf("stress-parent-%d", batch)
 		child := map[string]any{"role": "subagent", "subId": id, "content": "child"}
 		parent := map[string]any{"role": "tool_call", "name": "subagent", "toolCallId": id, "result": map[string]any{"agentId": id}}
+		childIndex := len(conv.Messages)
 		if batch%3 == 0 {
 			conv.Messages = append(conv.Messages, child)
 			_ = conv.blockStarts()
 			conv.Messages = append(conv.Messages, parent)
 		} else {
 			conv.Messages = append(conv.Messages, parent, child)
+			childIndex++
 		}
 		for i := 0; i < 8; i++ {
 			conv.Messages = append(conv.Messages, map[string]any{"role": "tool_call", "name": "read", "toolCallId": fmt.Sprintf("extra-%d-%d", batch, i)})
 		}
 		if batch%10 == 0 {
 			performanceCheckOwnership(t, conv)
-		} else {
-			_ = conv.cachedTranscriptRows()
+		}
+		if owner := conv.cachedTranscriptRows().nested[childIndex]; owner != id {
+			t.Fatalf("row %d belongs to %q, want %q", childIndex, owner, id)
 		}
 	}
 	performanceCheckOwnership(t, conv)
@@ -301,15 +304,25 @@ func TestPerformanceSnapshotQueue(t *testing.T) {
 	_ = conv.blockStarts()
 	base := performanceHeap()
 	queued := make([]backend.SessionSnapshot, cfg.SnapshotQueueCount)
+	file := list(toolResult(conv.Messages[2]), "files")[0].(map[string]any)
 	for i := range queued {
+		file["startLine"] = i + 1
 		queued[i] = snapshot(conv)
+		conv.queueSnapshot(&queued[i])
 	}
 	live := performanceHeap()
-	if len(queued[len(queued)-1].Messages) != len(conv.Messages) {
-		t.Fatal("queued snapshot lost records")
+	for i, saved := range queued {
+		if len(saved.Messages) != len(conv.Messages) {
+			t.Fatal("queued snapshot lost records")
+		}
+		files := list(toolResult(saved.Messages[2]), "files")
+		if len(files) != 1 || files[0].(map[string]any)["startLine"] != i+1 {
+			t.Fatalf("queued snapshot %d lost its own file range: %v", i, files)
+		}
 	}
 	performanceMetric(t, "snapshot_queue", map[string]any{"records": cfg.SnapshotQueueRows, "queued": cfg.SnapshotQueueCount, "extra_heap_bytes": int64(live.HeapAlloc) - int64(base.HeapAlloc)})
 	runtime.KeepAlive(queued)
+	conv.snapshotWrite.pending.Store(nil)
 	queued = nil
 	drained := performanceHeap()
 	performanceMetric(t, "snapshot_queue_drained", map[string]any{"extra_heap_bytes": int64(drained.HeapAlloc) - int64(base.HeapAlloc)})

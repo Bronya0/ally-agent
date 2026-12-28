@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"time"
 	"unicode/utf8"
@@ -117,15 +118,42 @@ const (
 	defaultAuxFontSize  = 12
 )
 
-// effectiveUserAgent returns the User-Agent string to send on outbound HTTP
-// requests. If the user has configured a custom UA in settings, it is used
-// as-is; otherwise the built-in default is returned. The result is never
-// empty, so callers can safely assign it to a request header.
-func effectiveUserAgent(cfg ConfigState) string {
-	if ua := strings.TrimSpace(cfg.UserAgent); ua != "" {
-		return ua
+// Fixed model API presets, in settings order. No local CLI or OS detection.
+var modelUserAgents = [...]struct{ name, value string }{
+	{"Codex CLI", "codex_cli_rs/0.180.0 (Windows 10.0.26100; x86_64) WindowsTerminal"},
+	{"Claude Code", "claude-cli/2.1.112 (external, cli)"},
+	{"OpenCode", "opencode/1.19.6"},
+	{"Pi", "pi/1.12.0 (win32; node/v24.15.0; x64)"},
+	{"Gemini CLI", "GeminiCLI/0.74.1/gemini-2.5-pro (win32; x64; terminal)"},
+	{"Qwen Code", "QwenCode/0.33.1 (win32; x64)"},
+	{"Kimi Code CLI", "KimiCLI/1.52.0"},
+	{"Cline", "Cline/4.1.30"},
+	// Product/version compatibility values, not verified official wire formats.
+	{"GitHub Copilot CLI", "copilot-cli/1.0.129"},
+	{"Cursor Agent", "cursor-agent/2026.12.23-045d656"},
+}
+
+// ModelUserAgentPresets returns the selectable names, excluding the default.
+func ModelUserAgentPresets() []string {
+	names := make([]string, len(modelUserAgents))
+	for i, preset := range modelUserAgents {
+		names[i] = preset.name
 	}
-	return defaultHTTPUA
+	return names
+}
+
+// Expand the preset only on model requests, not in the saved settings.
+func effectiveUserAgent(cfg ConfigState) string {
+	ua := strings.TrimSpace(cfg.UserAgent)
+	if ua == "" {
+		return defaultHTTPUA
+	}
+	for _, preset := range modelUserAgents {
+		if preset.name == ua {
+			return preset.value
+		}
+	}
+	return ua
 }
 
 // clampBackgroundOpacity bounds an explicit value. Missing disk fields receive
@@ -171,9 +199,10 @@ type App struct {
 	runtime                runtimeLifecycle
 	stopping               bool // guarded by mu; rejects work during graceful shutdown
 
-	chatGPT *chatgpt.Manager // guarded by mu; initialized lazily, no credential IO at startup
-	ctx     context.Context
-	events  eventSink
+	chatGPT         *chatgpt.Manager // guarded by mu; initialized lazily, no credential IO at startup
+	ctx             context.Context
+	events          eventSink
+	thinkingPreview atomic.Bool
 
 	// SetNativeWindow supplies the optional desktop window.
 	window *nativeWindow
@@ -183,7 +212,7 @@ type App struct {
 	config         ConfigState
 	configPath     string
 	configLoadErr  error // guarded by mu; defaults must not replace a config we could not load
-	configFallback bool  // no settings loaded or committed yet, even after a successful quarantine
+	configFallback bool  // no settings loaded and no models restored yet; keep heartbeat history
 	// pluginMu 串行化插件的安装/删除/启停。安装不是原子操作（挪旧版本到 .old → 新内容
 	// rename 上位），两条导入并发跑时第二次会先 RemoveAll 掉第一次刚挪过去的备份、随后
 	// rename 失败滚进回滚分支——只有串行能把这一串变成原子的。持锁期间只调不会再拿
@@ -598,10 +627,8 @@ type ConfigState struct {
 	// SkippedUpdates records release tags the user chose to skip. They are
 	// excluded from automatic download until the user clears them.
 	SkippedUpdates []string `json:"skippedUpdates,omitempty"`
-	// BackgroundImage is the filename of the user-uploaded chat background
-	// image stored under ~/.ally_agent/. Empty means no custom background.
-	// The actual bytes live on disk so config.json stays small; the frontend
-	// resolves it to a file:// URL via GetBackgroundImageURL.
+	// BackgroundImage names the image in this instance's data directory.
+	// An empty name disables the custom background.
 	BackgroundImage string `json:"backgroundImage,omitempty"`
 	// BackgroundOpacity controls how strongly the custom background image
 	// shows through the chat area. 0 = invisible, 1 = fully opaque. Clamped
@@ -3670,14 +3697,6 @@ func (a *App) CopyFilesIntoWorkspace(req CopyFilesIntoWorkspaceRequest) (CopyFil
 		a.invalidateGitStatus(cfg.Workspace)
 	}
 	return result, err
-}
-
-// ReadClipboardFiles returns the absolute file/folder paths currently on the
-// system clipboard (Explorer/Finder Ctrl+C), or an empty list when the
-// clipboard holds no file list. Used by the explorer's paste-into-workspace
-// flow; the MyGo adapter lives in host_clipboard.go.
-func (a *App) ReadClipboardFiles() ([]string, error) {
-	return clipboardFiles()
 }
 
 // SwitchModel 把 models[index] 记为"最近使用模型"（HTTP API 的

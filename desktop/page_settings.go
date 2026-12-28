@@ -276,6 +276,13 @@ func (a *desktop) settingsGeneralContent(selected int) {
 				a.viewRegion("settings-custom-avatar", a.settingsCustomAvatarActions)
 			})
 		})
+		a.settingsCard("settings-chat-display", locales.Text("对话行为"), "", func() {
+			a.settingsSwitch("show-prompt-rail", locales.Text("显示提问导航"), locales.Text("悬停预览提问，点击跳转。聊天区左侧空间不足时自动隐藏。"), &a.prefs.ShowPromptRail).OnChange(func() { a.savePrefs() })
+			a.settingsSwitch("show-thinking", locales.Text("显示思维链"), locales.Text("在输入框上方显示模型返回的最近一段思考内容。没有文本时显示 token 数。"), &a.prefs.ShowThinking).OnChange(func() {
+				a.syncThinkingPreview()
+				a.savePrefs()
+			})
+		})
 		a.petSettings()
 		a.viewRegion("settings-background", func() {
 			a.settingsCard("settings-background", locales.Text("应用背景图"), locales.Text("应用页面共享背景图，建议不超过 12 MB。"), func() {
@@ -336,7 +343,7 @@ func (a *desktop) settingsGeneralContent(selected int) {
 				})
 			}
 			a.settingsRow("user-agent-row", "User-Agent", locales.Text("可选预设或自定义；仅用于模型 API 请求，HTTP 工具不受影响。"), settingsControlWidth, func() ui.Element {
-				uaPresets := []string{defaultUserAgentOption, "Codex CLI", "Claude Code", "OpenCode", "Pi"}
+				uaPresets := append([]string{defaultUserAgentOption}, backend.ModelUserAgentPresets()...)
 				return uikit.ComboboxField(a.configDraft.UserAgent, uaPresets, "User-Agent", uaPresets[0], func(value string) { a.configDraft.UserAgent = value }, a.secondaryInk()).Key("user-agent").Style(s.Width(s.Fill))
 			})
 		})

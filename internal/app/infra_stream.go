@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -66,9 +67,8 @@ func (buffers *streamTextBuffers) append(slot int, current, delta string) string
 // 窗口起点是"这个桶上一次真的被发出去"的时刻：被顺手带走的桶也从这一刻重新
 // 计时（见 emitPending），否则一个总被别人带走的桶会永远停在零值窗口上。
 //
-// 桌面只上报思考长度；无头网络事件可选收集正文。计数用 len()（UTF-8 字节数）而不是 rune 数——前端按
-// "计数 / 3"估 token，对 ASCII 正好，对 CJK 也落在合理区间；换成 rune 数会让
-// 中文思考的估算低到三分之一。
+// 思考按 UTF-8 字节数计量。桌面默认只收长度，可选最近一小段预览；
+// 无头网络事件的完整文本仍走独立缓冲。
 type textDeltaCoalescer struct {
 	// Hold mu through emission to serialize timer deliveries with incoming
 	// deltas and with the flush before the caller publishes a boundary event.
@@ -86,6 +86,8 @@ type textDeltaCoalescer struct {
 	reasoning         int
 	reasoningText     strings.Builder
 	includeReasoning  bool
+	previewEnabled    func() bool
+	preview           []byte
 	payload           func(content string, reasoningLen int) map[string]any
 	emit              func(string, map[string]any)
 }
@@ -131,14 +133,6 @@ func newCompactDeltaEmitter(sessionID string, emit func(string, map[string]any))
 	}, emit)
 }
 
-func (e *textDeltaCoalescer) addContent(delta string) {
-	e.add(delta, "")
-}
-
-func (e *textDeltaCoalescer) addReasoning(delta string) {
-	e.add("", delta)
-}
-
 // add 接收一次流式增量（正文与思考可能同时到达），任一个桶到点就发一条合并事件。
 func (e *textDeltaCoalescer) add(contentDelta, reasoningDelta string) {
 	if e == nil || e.emit == nil || (contentDelta == "" && reasoningDelta == "") {
@@ -156,9 +150,29 @@ func (e *textDeltaCoalescer) add(contentDelta, reasoningDelta string) {
 		e.reasoning += len(reasoningDelta)
 		if e.includeReasoning {
 			e.reasoningText.WriteString(reasoningDelta)
+		} else if e.previewEnabled != nil && e.previewEnabled() && e.content.Len() == 0 {
+			e.appendPreview(reasoningDelta)
+		} else {
+			e.preview = nil
 		}
 	}
 	e.emitOrSchedule(time.Now())
+}
+
+// The desktop needs only the tail of one throttle window. Copy into a
+// fixed-size buffer so even a single huge delta cannot pin its source.
+func (e *textDeltaCoalescer) appendPreview(delta string) {
+	const limit = 256
+	if e.preview == nil {
+		e.preview = make([]byte, 0, limit)
+	}
+	if len(delta) >= limit {
+		delta = delta[len(delta)-limit:]
+		e.preview = e.preview[:0]
+	} else if drop := len(e.preview) + len(delta) - limit; drop > 0 {
+		e.preview = e.preview[:copy(e.preview, e.preview[drop:])]
+	}
+	e.preview = append(e.preview, delta...)
 }
 
 // emitOrSchedule runs under mu. Only nonempty buckets can bring a deadline
@@ -264,6 +278,16 @@ func (e *textDeltaCoalescer) emitPending(now time.Time) {
 	if e.includeReasoning && reasoningLen > 0 {
 		payload["reasoning"] = e.reasoningText.String()
 		e.reasoningText.Reset()
+	}
+	if len(e.preview) > 0 {
+		if content == "" && e.previewEnabled() {
+			text := e.preview
+			for len(text) > 0 && !utf8.RuneStart(text[0]) {
+				text = text[1:]
+			}
+			payload["reasoningPreview"] = string(text)
+		}
+		e.preview = e.preview[:0]
 	}
 	e.emit(e.event, payload)
 }

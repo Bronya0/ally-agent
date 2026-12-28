@@ -10,9 +10,9 @@ func TestReselectOpenFileKeepsOtherPendingLoad(t *testing.T) {
 	root := t.TempDir()
 	file := &workspaceFile{Path: "current.go", Editor: &editor.State{Buffer: editor.NewBuffer("package current")}}
 	a := &desktop{tabs: []*conversation{{Workspace: root}}, workspaceFiles: map[string]*workspaceFile{workspaceKey(root): file}}
-	ctx, _ := a.workspacePreview.beginLoad(root, "other.go")
+	pending, ctx := a.beginEditorFileLoad(editorScopeForTab(a.current()), "other.go")
 	a.openFile("current.go", workspaceFileLoadOptions{})
-	if ctx.Err() != nil || a.workspacePreview.pending == nil || a.activeFile() != file {
+	if ctx.Err() != nil || !a.finishEditorFileLoad(pending) || a.activeFile() != file {
 		t.Fatal("opening an existing document cancelled another file's pending load")
 	}
 }

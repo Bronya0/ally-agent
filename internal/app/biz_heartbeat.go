@@ -108,7 +108,8 @@ type HeartbeatHealth struct {
 func (s *heartbeatSeries) health(now int64) HeartbeatHealth {
 	h := HeartbeatHealth{AsOf: now}
 	for _, v := range s.Samples {
-		age := now - sampleTime(v)
+		stamp := sampleTime(v)
+		age := now - stamp
 		if age < 0 || age >= heartbeatHours*3600 {
 			continue
 		}
@@ -120,7 +121,10 @@ func (s *heartbeatSeries) health(now int64) HeartbeatHealth {
 		} else {
 			*b |= HeartbeatFailed
 		}
-		h.Last, h.OK, h.Millis = sampleTime(v), v > 0, s.Millis
+		h.Last, h.OK = stamp, v > 0
+	}
+	if h.Total != 0 {
+		h.Millis = s.Millis
 	}
 	return h
 }
@@ -157,6 +161,16 @@ func (a *App) SaveHeartbeat(minutes int, keys []string) error {
 	h := &a.heartbeat
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// Preserve model order and the first saved history for each selected key.
+	selected := make(map[string]heartbeatSeries, len(keys))
+	for _, key := range keys {
+		selected[key] = heartbeatSeries{Key: key}
+	}
+	for _, old := range slices.Backward(h.state.Rows) {
+		if _, ok := selected[old.Key]; ok {
+			selected[old.Key] = old
+		}
+	}
 	next := heartbeatFile{Minutes: minutes}
 	a.mu.Lock()
 	if a.configLoadErr != nil || (a.configFallback && len(h.state.Rows) > 0) {
@@ -164,22 +178,13 @@ func (a *App) SaveHeartbeat(minutes int, keys []string) error {
 		return errors.New("settings were not loaded; restore or save model settings before changing heartbeat")
 	}
 	for _, m := range a.config.Models {
-		key := m.HeartbeatKey()
-		if slices.Contains(keys, key) {
-			next.Rows = append(next.Rows, heartbeatSeries{Key: key})
+		if row, ok := selected[m.HeartbeatKey()]; ok {
+			next.Rows = append(next.Rows, row)
 		}
 	}
 	a.mu.Unlock()
 	if len(next.Rows) != len(keys) {
 		return errors.New("model list changed")
-	}
-	for i := range next.Rows {
-		for _, old := range h.state.Rows {
-			if old.Key == next.Rows[i].Key {
-				next.Rows[i] = old
-				break
-			}
-		}
 	}
 	if err := a.writeHeartbeat(next); err != nil {
 		return err
@@ -188,15 +193,21 @@ func (a *App) SaveHeartbeat(minutes int, keys []string) error {
 	if h.cancel != nil {
 		h.cancel()
 	}
+	h.wakeLocked()
+	return nil
+}
+
+func (h *heartbeatMonitor) wakeLocked() {
 	select {
 	case h.wake <- struct{}{}:
 	default:
 	}
-	return nil
 }
 
 func (a *App) loadHeartbeat() {
 	h := &a.heartbeat
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.wake = make(chan struct{}, 1)
 	var state heartbeatFile
 	data, err := os.ReadFile(filepath.Join(a.dataDir, "heartbeat.json"))

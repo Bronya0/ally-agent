@@ -1199,12 +1199,8 @@ func marshalPatchedChatRequest(payload map[string]json.RawMessage, messages []ma
 		if i > 0 {
 			out = append(out, ',')
 		}
-		keyJSON, err := json.Marshal(key)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, keyJSON...)
-		out = append(out, ':')
+		out = appendRawJSONKey(out, key)
+		var err error
 		if key == "messages" {
 			out, err = appendRawObjectArray(out, messages)
 			if err != nil {
@@ -1266,11 +1262,30 @@ func rawJSONObjectSize(fields map[string]json.RawMessage) int {
 	return size
 }
 
+// Protocol keys are usually short ASCII identifiers. Keep encoding/json's
+// exact escaping for all other keys, including HTML and invalid UTF-8.
+func appendRawJSONKey(dst []byte, key string) []byte {
+	for i := 0; i < len(key); i++ {
+		c := key[i]
+		if c < ' ' || c >= 0x80 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			quoted, _ := json.Marshal(key)
+			return append(append(dst, quoted...), ':')
+		}
+	}
+	dst = append(dst, '"')
+	dst = append(dst, key...)
+	return append(dst, '"', ':')
+}
+
 func appendRawJSONObject(dst []byte, fields map[string]json.RawMessage) ([]byte, error) {
 	if fields == nil {
 		return append(dst, "null"...), nil
 	}
-	keys := make([]string, 0, len(fields))
+	var common [8]string
+	keys := common[:0]
+	if len(fields) > len(common) {
+		keys = make([]string, 0, len(fields))
+	}
 	for key := range fields {
 		keys = append(keys, key)
 	}
@@ -1280,12 +1295,8 @@ func appendRawJSONObject(dst []byte, fields map[string]json.RawMessage) ([]byte,
 		if i > 0 {
 			dst = append(dst, ',')
 		}
-		keyJSON, err := json.Marshal(key)
-		if err != nil {
-			return nil, err
-		}
-		dst = append(dst, keyJSON...)
-		dst = append(dst, ':')
+		dst = appendRawJSONKey(dst, key)
+		var err error
 		dst, err = appendRawJSONValue(dst, fields[key])
 		if err != nil {
 			return nil, err

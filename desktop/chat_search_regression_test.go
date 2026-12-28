@@ -88,6 +88,10 @@ func TestChatSearchLiteralFoldAndNonOverlappingRanges(t *testing.T) {
 		text, query string
 		want        [][2]int
 	}{
+		// Folding can change the byte length before the hit.
+		{"\u0130x", "x", [][2]int{{2, 3}}},
+		{"\u023ax", "x", [][2]int{{2, 3}}},
+		{"aXa", "xa", [][2]int{{1, 3}}},
 		{"Μ μ µ", "µ", [][2]int{{0, 2}, {3, 5}, {6, 8}}},
 		{"aaaaa", "aa", [][2]int{{0, 2}, {2, 4}}},
 		{"aaab aaaB", "AAAB", [][2]int{{0, 4}, {5, 9}}},

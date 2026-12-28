@@ -550,7 +550,7 @@ func Run() {
 				sessions, _ := a.core.ListSessionIndex()
 				workspace := startupWorkspace(prefs.RecentWorkspaces, sessions, cfg.Workspace)
 				skills, skillErr := a.core.SkillStateForWorkspace(workspace, false)
-				tools := a.core.ListTools()
+				tools := a.core.ListBuiltinTools()
 				servers := a.core.GetMcpServers()
 				plugins, pluginErr := a.core.ListPlugins()
 				a.win.Update(func() {
@@ -1194,11 +1194,6 @@ func (a *desktop) finishChatStart(t *conversation, sequence uint64, id string, e
 	a.dispatchPendingConversationCancel(t)
 }
 
-func snapshot(t *conversation) backend.SessionSnapshot {
-	s, _ := snapshotForPersistence(t)
-	return s
-}
-
 func snapshotForPersistence(t *conversation) (backend.SessionSnapshot, error) {
 	// Detach the JSON-shaped transcript before the asynchronous save. Copying
 	// maps/slices directly avoids encoding and decoding the entire conversation
@@ -1216,16 +1211,10 @@ func snapshotForPersistence(t *conversation) (backend.SessionSnapshot, error) {
 			var detachedResult map[string]any
 			// Drop transient tool output before recursively copying it. This only
 			// mutates the shallow copy; the live transcript remains unchanged.
-			name := str(message, "name")
-			if name == "" {
-				name = str(message, "toolName")
-			}
-			if toolshared.OmitToolResultOnDisk(name) || isMCPDisplayTool(message) {
-				messageCopy = make(map[string]any, len(message))
-				for key, value := range message {
-					messageCopy[key] = value
-				}
-				if retainMCPDisplaySummary(messageCopy) || (!isMCPDisplayTool(messageCopy) && retainSnapshotToolSummary(messageCopy)) {
+			mcp := isMCPDisplayTool(message)
+			if mcp || toolshared.OmitToolResultOnDisk(toolMessageName(message)) {
+				messageCopy = maps.Clone(message)
+				if (mcp && retainMCPDisplaySummary(messageCopy)) || (!mcp && retainSnapshotToolSummary(messageCopy)) {
 					// The projection already owns its metadata maps and slices.
 					// Clone the remaining message fields only once.
 					detachedResult = messageCopy["result"].(map[string]any)
@@ -1405,7 +1394,50 @@ func (a *desktop) persistClearedDraft(t *conversation) {
 
 // Every queued write owns its own ticket. Finishing an earlier attempt must
 // not make a newer in-memory edit safe to evict.
-type sessionWriteTicket struct{ durable atomic.Bool }
+type sessionWriteTicket struct {
+	durable atomic.Bool
+	pending atomic.Pointer[backend.SessionSnapshot]
+}
+
+// Only queued writes may share rows. Both snapshots are already detached from
+// the UI, and SaveSession treats the message maps as read-only. Compare the
+// actual projected values: even an old tool row can change during a run.
+func (t *conversation) queueSnapshot(s *backend.SessionSnapshot) *sessionWriteTicket {
+	if t.snapshotWrite != nil {
+		if prior := t.snapshotWrite.pending.Load(); prior != nil {
+			for i, row := range s.Messages[:min(len(s.Messages), len(prior.Messages))] {
+				if snapshotValuesEqual(row, prior.Messages[i]) {
+					s.Messages[i] = prior.Messages[i]
+				}
+			}
+		}
+	}
+	t.snapshotWrite = new(sessionWriteTicket)
+	t.snapshotWrite.pending.Store(s)
+	return t.snapshotWrite
+}
+
+// The snapshot clone already rejected cycles. Preserve nil vs empty containers
+// and signed zero, which have distinct JSON representations.
+func snapshotValuesEqual(x, y any) bool {
+	switch a := x.(type) {
+	case map[string]any:
+		b, ok := y.(map[string]any)
+		return ok && (a == nil) == (b == nil) && maps.EqualFunc(a, b, snapshotValuesEqual)
+	case []any:
+		b, ok := y.([]any)
+		return ok && (a == nil) == (b == nil) && slices.EqualFunc(a, b, snapshotValuesEqual)
+	case float64:
+		b, ok := y.(float64)
+		return ok && math.Float64bits(a) == math.Float64bits(b)
+	case float32:
+		b, ok := y.(float32)
+		return ok && math.Float32bits(a) == math.Float32bits(b)
+	case nil, bool, string, int, int64:
+		return x == y
+	}
+	return false
+}
 
 func (t *sessionWriteTicket) unsaved() bool { return t != nil && !t.durable.Load() }
 
@@ -1420,10 +1452,10 @@ func (a *desktop) persist(t *conversation) {
 	t.SnapshotQueued = true
 	t.snapshotHadDraft = t.Draft != ""
 	s, captureErr := snapshotForPersistence(t)
-	write, roots := new(sessionWriteTicket), t.rootsWrite
-	t.snapshotWrite = write
+	write, roots := t.queueSnapshot(&s), t.rootsWrite
 	id := t.ID
 	a.queueSessionWrite("session:"+id, func() error {
+		defer write.pending.Store(nil)
 		if captureErr != nil {
 			return captureErr
 		}
@@ -1727,7 +1759,6 @@ func (a *desktop) refreshFiles(manual ...bool) {
 	root := t.Workspace
 	a.prepareFileTree(root)
 	epoch := a.fileEpoch
-	a.workspacePreview.cancelLoad("")
 	a.closeFileInfo()
 	if root == "" {
 		return

@@ -131,10 +131,7 @@ func toolDeleteTree(args, result map[string]any, state string, ink ...s.Color) {
 
 func toolPathTreeRow(index, count int, text string, color s.Color) {
 	c := ui.Current()
-	branch := "├─"
-	if index == count-1 {
-		branch = "└─"
-	}
+	branch := uikit.BranchPrefix(index == count-1)
 	ink := color.Mix(ui.Untrack(c.Theme).Text, 0.3)
 	uikit.PathDetailRow(branch, text, monoFamily, toolTreeInset, ink)
 }

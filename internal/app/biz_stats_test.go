@@ -159,7 +159,7 @@ func TestBuildStatsDailyBucketsAcrossDays(t *testing.T) {
 // has always refused to count those.
 func TestRecordTokenStatsWithoutUsageCountsOutputOnly(t *testing.T) {
 	app := NewApp()
-	app.recordTokenStats("model", "/workspace", nil, 30)
+	app.recordTokenStatsForIdentity("model", "/workspace", nil, 30, usageIdentity{})
 	result := app.GetTokenStats()
 	if result.SummaryToday.InputTokens != 0 || result.SummaryToday.OutputTokens != 30 {
 		t.Fatalf("totals = %d/%d, want 0/30", result.SummaryToday.InputTokens, result.SummaryToday.OutputTokens)
@@ -176,7 +176,7 @@ func TestRecordTokenStatsWithoutUsageCountsOutputOnly(t *testing.T) {
 // the same workspace.
 func TestRecordLLMUsageFeedsBothSinks(t *testing.T) {
 	app := NewApp()
-	app.recordLLMUsage("model", "/workspace", &modelUsage{PromptTokens: 100, CompletionTokens: 20}, 0)
+	app.recordLLMUsageContext(context.Background(), "model", "/workspace", &modelUsage{PromptTokens: 100, CompletionTokens: 20}, 0)
 
 	if got := app.GetWorkspaceTokenUsage("/workspace"); got.InputTokens != 100 || got.OutputTokens != 20 {
 		t.Fatalf("workspace total = %#v, want 100/20", got)

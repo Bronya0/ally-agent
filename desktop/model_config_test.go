@@ -153,7 +153,7 @@ func TestModelIdentityIncludesSourceBaseURL(t *testing.T) {
 	if a.BaseURL != "https://a.example/v1" || !sameModelIdentity(a, same) || sameModelIdentity(a, b) {
 		t.Fatalf("identity = %#v vs %#v", a, b)
 	}
-	if !sameModelSource(a, b) {
+	if !a.SameSource(b) {
 		t.Fatal("same provider/model/account must share source fields")
 	}
 }

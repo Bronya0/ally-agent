@@ -18,7 +18,7 @@ func TestAPISessionUsageByRunAndPersistence(t *testing.T) {
 	a.recordLLMUsageContext(withUsageIdentity(context.Background(), "s1", "r2"), "m", a.config.Workspace, usage, 0)
 	a.recordLLMUsageContext(withUsageIdentity(context.Background(), "s2", "r1"), "m", a.config.Workspace, usage, 0)
 	a.recordLLMUsageContext(withUsageIdentity(context.Background(), "s1", ""), "m", a.config.Workspace, usage, 0)
-	a.recordLLMUsage("m", a.config.Workspace, usage, 0) // legacy/unattributed
+	a.recordLLMUsageContext(context.Background(), "m", a.config.Workspace, usage, 0) // legacy/unattributed
 	h := a.apiMux()
 	check := func() {
 		t.Helper()

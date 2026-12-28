@@ -31,7 +31,7 @@ func TestReadPreviewBudgetKeepsBatchBoundedAndContinuationEditable(t *testing.T)
 		}
 		req.Files = append(req.Files, BatchReadFileRequest{Path: name})
 	}
-	result, err := a.batchReadFilesWithConfig(a.config, req)
+	result, err := a.batchReadFilesWithContext(t.Context(), a.config, req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestReadPreviewBudgetKeepsBatchBoundedAndContinuationEditable(t *testing.T)
 	if err != nil || remote.Content != first.Content {
 		t.Fatalf("local/remote previews must agree: err=%v local=%d remote=%d", err, len(first.Content), len(remote.Content))
 	}
-	next, err := a.batchReadFilesWithConfig(a.config, BatchReadRequest{Files: []BatchReadFileRequest{{Path: req.Files[0].Path, StartLine: first.NextStartLine}}})
+	next, err := a.batchReadFilesWithContext(t.Context(), a.config, BatchReadRequest{Files: []BatchReadFileRequest{{Path: req.Files[0].Path, StartLine: first.NextStartLine}}})
 	if err != nil {
 		t.Fatal(err)
 	}

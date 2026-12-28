@@ -372,6 +372,54 @@ func (msgs Messages) UiAgentDispatch() string {
 	return Catalog.Format(msgs.locale, "ui_agent_dispatch", nil)
 }
 
+// UiShowPromptRail says "Show prompt navigation"
+// in the language the app shows.
+func UiShowPromptRail() string {
+	return Catalog.Say("ui_show_prompt_rail", nil)
+}
+
+// UiShowPromptRail says "Show prompt navigation"
+// in the language of msgs.
+func (msgs Messages) UiShowPromptRail() string {
+	return Catalog.Format(msgs.locale, "ui_show_prompt_rail", nil)
+}
+
+// UiShowPromptRailNote says "Hover to preview a prompt and click to jump to it. Hides when there’s not enough space to the left of the chat."
+// in the language the app shows.
+func UiShowPromptRailNote() string {
+	return Catalog.Say("ui_show_prompt_rail_note", nil)
+}
+
+// UiShowPromptRailNote says "Hover to preview a prompt and click to jump to it. Hides when there’s not enough space to the left of the chat."
+// in the language of msgs.
+func (msgs Messages) UiShowPromptRailNote() string {
+	return Catalog.Format(msgs.locale, "ui_show_prompt_rail_note", nil)
+}
+
+// UiShowThinking says "Show reasoning"
+// in the language the app shows.
+func UiShowThinking() string {
+	return Catalog.Say("ui_show_thinking", nil)
+}
+
+// UiShowThinking says "Show reasoning"
+// in the language of msgs.
+func (msgs Messages) UiShowThinking() string {
+	return Catalog.Format(msgs.locale, "ui_show_thinking", nil)
+}
+
+// UiShowThinkingNote says "Show the latest reasoning text returned by the model above the input box. Show the token count when no text is availa…"
+// in the language the app shows.
+func UiShowThinkingNote() string {
+	return Catalog.Say("ui_show_thinking_note", nil)
+}
+
+// UiShowThinkingNote says "Show the latest reasoning text returned by the model above the input box. Show the token count when no text is availa…"
+// in the language of msgs.
+func (msgs Messages) UiShowThinkingNote() string {
+	return Catalog.Format(msgs.locale, "ui_show_thinking_note", nil)
+}
+
 // UiShowWelcomeAvatar says "Show welcome avatar"
 // in the language the app shows.
 func UiShowWelcomeAvatar() string {

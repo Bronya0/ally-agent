@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 
 	backend "ally-dev/internal/app"
@@ -1693,22 +1692,23 @@ func buildGitTree(files []backend.GitDiffFile) []*gitTreeNode {
 	// preceding sibling for each new directory, making a large Git dialog
 	// quadratic even before its virtual rows had a chance to render.
 	dirs := make(map[string]*gitTreeNode)
+	leaves := make([]gitTreeNode, len(files))
 	for index, file := range files {
 		path := filepath.ToSlash(file.Path)
-		parts := strings.Split(path, "/")
 		node := root
-		prefixEnd := 0
-		for n, name := range parts {
-			// A deleted file and a new folder can have the same name.
-			if n == len(parts)-1 {
-				node.children = append(node.children, &gitTreeNode{
+		rest := path
+		for {
+			name, tail, found := strings.Cut(rest, "/")
+			if !found {
+				// A deleted file and a new folder can have the same name.
+				leaves[index] = gitTreeNode{
 					name: name, path: gitDiffFileKey(files, index), index: index, status: gitStatusLetter(file.Status),
-				})
+				}
+				node.children = append(node.children, &leaves[index])
 				break
 			}
-			prefixEnd += len(name)
-			prefix := path[:prefixEnd]
-			prefixEnd++ // separator before the next part
+			rest = tail
+			prefix := path[:len(path)-len(rest)-1]
 			child := dirs[prefix]
 			if child == nil {
 				child = &gitTreeNode{name: name, path: "dir:" + prefix, index: -1}
@@ -1720,15 +1720,19 @@ func buildGitTree(files []backend.GitDiffFile) []*gitTreeNode {
 	}
 	var order func(*gitTreeNode)
 	order = func(n *gitTreeNode) {
-		sort.SliceStable(n.children, func(i, j int) bool {
-			a, b := n.children[i], n.children[j]
-			if (a.index < 0) != (b.index < 0) {
-				return a.index < 0
+		slices.SortStableFunc(n.children, func(a, b *gitTreeNode) int {
+			switch {
+			case a.index < 0 && b.index >= 0:
+				return -1
+			case a.index >= 0 && b.index < 0:
+				return 1
 			}
-			return a.name < b.name
+			return strings.Compare(a.name, b.name)
 		})
 		for _, child := range n.children {
-			order(child)
+			if child.index < 0 {
+				order(child)
+			}
 			if n.status == "" {
 				n.status = child.status
 			} else if n.status != child.status {

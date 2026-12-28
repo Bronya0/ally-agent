@@ -67,14 +67,7 @@ func (m *indexedMemo[K, V]) get(count int, query string, keyAt func(int) K, deri
 	return m.value
 }
 
-// memoAt attaches a memo to e under name, so it lives as long as e does.
-
-// The memos the tool cards and source windows keep, named after the value they
-// hold so a call site says what it caches.
-type (
-	textMemo = memoOf[string, string]
-	lineMemo = memoOf[lineKey, string]
-)
+type textMemo = memoOf[string, string]
 
 const createPreviewLines = 6
 
@@ -87,13 +80,6 @@ type createPreview struct {
 }
 
 type createPreviewMemo = memoOf[string, createPreview]
-
-// lineKey addresses the number column of a source window: the text it numbers
-// and the first number it starts at.
-type lineKey struct {
-	text  string
-	start int
-}
 
 type commandOutputKey struct{ output, stdout, stderr, text, raw string }
 

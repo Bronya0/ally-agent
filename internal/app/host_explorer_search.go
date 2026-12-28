@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"ally-dev/internal/tools/grep"
@@ -219,7 +220,12 @@ func (c *workspaceSuggestCollector) push(rel string, dir bool) bool {
 	c.matched++
 	switch {
 	case len(c.top) < c.limit:
-		heap.Push(&c.top, candidate)
+		// Until the limit is reached all matches qualify. Heapify once
+		// instead of boxing each candidate and sifting it up separately.
+		c.top = append(c.top, candidate)
+		if len(c.top) == c.limit {
+			heap.Init(&c.top)
+		}
 	case len(c.top) > 0 && compareWorkspaceSuggestCandidates(c.top[0], candidate) > 0:
 		c.top[0] = candidate
 		heap.Fix(&c.top, 0)
@@ -233,12 +239,14 @@ func (c *workspaceSuggestCollector) outcome(source string, streamTruncated bool)
 		truncated: streamTruncated || c.matched > c.limit,
 		source:    source,
 	}
+	if len(c.top) == 0 {
+		return outcome
+	}
 	ranked := slices.Clone(c.top)
-	sort.Slice(ranked, func(i, j int) bool {
-		return compareWorkspaceSuggestCandidates(ranked[i], ranked[j]) < 0
-	})
-	for _, candidate := range ranked {
-		outcome.hits = append(outcome.hits, candidate.Hit)
+	slices.SortFunc(ranked, compareWorkspaceSuggestCandidates)
+	outcome.hits = make([]workspaceSearchHit, len(ranked))
+	for i := range ranked {
+		outcome.hits[i] = ranked[i].Hit
 	}
 	return outcome
 }
@@ -296,158 +304,59 @@ func isWorkspaceVCSMetadataDir(name string) bool {
 }
 
 type workspaceSuggestQuery struct {
-	nameQuery    string
-	pathSegments []string
-	rawChars     []rune
-	showHidden   bool
+	parts                []workspaceSuggestPart
+	pathMode, showHidden bool
+}
+
+type workspaceSuggestPart struct {
+	lower       string
+	raw, folded []rune
 }
 
 func newWorkspaceSuggestQuery(raw string, showHidden bool) (workspaceSuggestQuery, bool) {
-	lower := strings.ToLower(raw)
-	q := workspaceSuggestQuery{nameQuery: lower, showHidden: showHidden || strings.HasPrefix(lower, ".")}
-	for _, ch := range raw {
-		if ch != '/' {
-			q.rawChars = append(q.rawChars, ch)
-		}
+	q := workspaceSuggestQuery{
+		pathMode:   strings.Contains(raw, "/"),
+		showHidden: showHidden || strings.HasPrefix(raw, "."),
 	}
-	if !strings.Contains(lower, "/") {
-		return q, true
-	}
-	for _, seg := range strings.Split(lower, "/") {
+	for seg := range strings.SplitSeq(raw, "/") {
 		if seg != "" {
-			q.pathSegments = append(q.pathSegments, seg)
+			lower := strings.ToLower(seg)
+			q.parts = append(q.parts, workspaceSuggestPart{lower: lower, raw: []rune(seg), folded: []rune(lower)})
 		}
 	}
-	return q, len(q.pathSegments) > 0
+	return q, !q.pathMode || len(q.parts) != 0
 }
 
-func (q workspaceSuggestQuery) pathMode() bool { return len(q.pathSegments) > 0 }
-
-// workspaceSuggestMatch mirrors Kimi's suggest candidate match: tier 3 is an
-// exact match, 2 a prefix on the final segment/name, 1 a plain subsequence.
-type workspaceSuggestMatch struct {
-	tier      int
-	span      int
-	positions []int
-}
-
-// substringPositions matches the query as one contiguous span in text.
-func substringPositions(text, query []rune) ([]int, bool) {
-	if len(query) == 0 {
-		return nil, true
+// Ranking needs the bounds of the first greedy match in runes, not a list
+// of every position. Compare the original case at those same positions.
+func (p workspaceSuggestPart) match(text string) (start, end int, exactCase bool) {
+	// Dot-prefixed segments must stay contiguous: .go must not match .gitignore.
+	if p.lower[0] == '.' {
+		lower := strings.ToLower(text)
+		at := strings.Index(lower, p.lower)
+		if at < 0 {
+			return 0, 0, false
+		}
+		start = utf8.RuneCountInString(lower[:at])
+		end = start + len(p.folded)
+		return start, end, slices.Equal([]rune(text)[start:end], p.raw)
 	}
-	if len(query) > len(text) {
-		return nil, false
-	}
-	for start := 0; start+len(query) <= len(text); start++ {
-		if slices.Equal(text[start:start+len(query)], query) {
-			positions := make([]int, len(query))
-			for i := range positions {
-				positions[i] = start + i
+	exactCase = true
+	pos, matched := 0, 0
+	for _, ch := range text {
+		if ch == p.folded[matched] || unicode.ToLower(ch) == p.folded[matched] {
+			if matched == 0 {
+				start = pos
 			}
-			return positions, true
-		}
-	}
-	return nil, false
-}
-
-// matchSuggestPositions keeps fuzzy subsequence matching for normal keywords,
-// but dot-prefixed segments (extensions or hidden names) must stay contiguous:
-// otherwise ".go" would match ".gitignore" via one dot, one g and a later o.
-func matchSuggestPositions(text, query []rune, literal bool) ([]int, bool) {
-	if literal {
-		return substringPositions(text, query)
-	}
-	return subsequencePositions(text, query)
-}
-
-func subsequencePositions(text, query []rune) ([]int, bool) {
-	positions := make([]int, 0, len(query))
-	idx := 0
-	for _, ch := range query {
-		rel := slices.Index(text[idx:], ch)
-		if rel < 0 {
-			return nil, false
-		}
-		positions = append(positions, idx+rel)
-		idx += rel + 1
-	}
-	return positions, true
-}
-
-func matchWorkspaceSuggestName(name, queryLower string) *workspaceSuggestMatch {
-	if queryLower == "" {
-		return nil
-	}
-	nameLower := strings.ToLower(name)
-	nameRunes, queryRunes := []rune(nameLower), []rune(queryLower)
-	positions, ok := matchSuggestPositions(nameRunes, queryRunes, strings.HasPrefix(queryLower, "."))
-	if !ok {
-		return nil
-	}
-	tier := 1
-	if nameLower == queryLower {
-		tier = 3
-	} else if len(queryRunes) <= len(nameRunes) && slices.Equal(nameRunes[:len(queryRunes)], queryRunes) {
-		tier = 2
-	}
-	return &workspaceSuggestMatch{
-		tier:      tier,
-		span:      positions[len(positions)-1] - positions[0] + 1,
-		positions: positions,
-	}
-}
-
-func matchWorkspaceSuggestPath(relPath string, querySegments []string) *workspaceSuggestMatch {
-	pathLower := strings.ToLower(relPath)
-	pathSegments := strings.Split(pathLower, "/")
-	offsets := make([]int, len(pathSegments))
-	offset := 0
-	for i, seg := range pathSegments {
-		offsets[i] = offset
-		offset += utf8.RuneCountInString(seg) + 1
-	}
-	var positions []int
-	nextSeg := 0
-	lastSeg := -1
-	lastSegPrefix := false
-	for _, querySeg := range querySegments {
-		queryRunes := []rune(querySeg)
-		literal := strings.HasPrefix(querySeg, ".")
-		matchedSeg := -1
-		var segPositions []int
-		for s := nextSeg; s < len(pathSegments); s++ {
-			pos, ok := matchSuggestPositions([]rune(pathSegments[s]), queryRunes, literal)
-			if ok {
-				matchedSeg = s
-				segPositions = pos
-				break
+			exactCase = exactCase && ch == p.raw[matched]
+			matched++
+			if matched == len(p.folded) {
+				return start, pos + 1, exactCase
 			}
 		}
-		if matchedSeg < 0 {
-			return nil
-		}
-		for _, pos := range segPositions {
-			positions = append(positions, offsets[matchedSeg]+pos)
-		}
-		lastSegPrefix = strings.HasPrefix(pathSegments[matchedSeg], querySeg)
-		lastSeg = matchedSeg
-		nextSeg = matchedSeg + 1
+		pos++
 	}
-	if len(positions) == 0 {
-		return nil
-	}
-	tier := 1
-	if pathLower == strings.Join(querySegments, "/") {
-		tier = 3
-	} else if lastSeg == len(pathSegments)-1 && lastSegPrefix {
-		tier = 2
-	}
-	return &workspaceSuggestMatch{
-		tier:      tier,
-		span:      positions[len(positions)-1] - positions[0] + 1,
-		positions: positions,
-	}
+	return 0, 0, false
 }
 
 type workspaceSuggestCandidate struct {
@@ -460,56 +369,56 @@ type workspaceSuggestCandidate struct {
 }
 
 func evaluateWorkspaceSuggestCandidate(relPath string, dir bool, query workspaceSuggestQuery) (workspaceSuggestCandidate, bool) {
-	segments := strings.Split(relPath, "/")
-	for _, seg := range segments {
-		if isWorkspaceVCSMetadataDir(seg) {
-			return workspaceSuggestCandidate{}, false
-		}
-	}
-	if !query.showHidden {
-		for _, seg := range segments {
-			if strings.HasPrefix(seg, ".") {
-				return workspaceSuggestCandidate{}, false
-			}
-		}
-	}
-	name := segments[len(segments)-1]
-	var match *workspaceSuggestMatch
-	if query.pathMode() {
-		match = matchWorkspaceSuggestPath(relPath, query.pathSegments)
-	} else {
-		match = matchWorkspaceSuggestName(name, query.nameQuery)
-	}
-	if match == nil {
+	if len(query.parts) == 0 {
 		return workspaceSuggestCandidate{}, false
 	}
-	nameLen := utf8.RuneCountInString(name)
-
-	var matchedRunes []rune
-	if query.pathMode() {
-		matchedRunes = []rune(relPath)
-	} else {
-		matchedRunes = []rune(name)
-	}
-	exactCase := len(query.rawChars) == len(match.positions)
-	if exactCase {
-		for i, ch := range query.rawChars {
-			pos := match.positions[i]
-			if pos < 0 || pos >= len(matchedRunes) || matchedRunes[pos] != ch {
-				exactCase = false
-				break
+	// Start at subsequence rank (1). A final-component prefix ranks 2;
+	// rank 3 requires a whole name or a path without any skipped components.
+	c := workspaceSuggestCandidate{tier: 1, exactCase: true}
+	var matched, offset, first int
+	exact := true
+	for rest := relPath; ; {
+		seg, tail, more := strings.Cut(rest, "/")
+		if strings.HasPrefix(seg, ".") && (!query.showHidden || isWorkspaceVCSMetadataDir(seg)) {
+			return workspaceSuggestCandidate{}, false
+		}
+		c.depth++
+		rest = tail
+		if more && !query.pathMode {
+			continue // Name queries only match the last component.
+		}
+		n := utf8.RuneCountInString(seg)
+		if matched < len(query.parts) {
+			part := query.parts[matched]
+			start, end, sameCase := part.match(seg)
+			if end > 0 {
+				if matched == 0 {
+					first = offset + start
+				}
+				matched++
+				c.span = offset + end - first
+				c.exactCase = c.exactCase && sameCase
+				prefix := start == 0 && end == len(part.folded)
+				exact = exact && prefix && end == n
+				if !more && prefix {
+					c.tier = 2
+				}
 			}
 		}
+		if !more {
+			c.Hit = workspaceSearchHit{Path: relPath, Name: seg, Dir: dir}
+			c.nameLen = n
+			break
+		}
+		offset += n + 1
 	}
-
-	return workspaceSuggestCandidate{
-		Hit:       workspaceSearchHit{Path: relPath, Name: name, Dir: dir},
-		tier:      match.tier,
-		exactCase: exactCase,
-		depth:     len(segments),
-		nameLen:   nameLen,
-		span:      match.span,
-	}, true
+	if matched != len(query.parts) {
+		return workspaceSuggestCandidate{}, false
+	}
+	if exact && (!query.pathMode || c.depth == matched) {
+		c.tier = 3
+	}
+	return c, true
 }
 
 // compareWorkspaceSuggestCandidates orders better candidates first, matching
@@ -578,7 +487,7 @@ func fdSubsequenceSegment(segment, gap string) string {
 // fdSubsequenceFilter. The Go evaluator still validates every candidate, so
 // false positives from matching the absolute path are discarded afterward.
 func workspaceFDPattern(q workspaceSuggestQuery) (pattern string, fullPath bool) {
-	if q.pathMode() {
+	if q.pathMode {
 		// In a POSIX path, backslash belongs to the filename; only slash
 		// separates segments. Windows accepts both separator spellings.
 		gap, separator := `[^/]*`, `/`
@@ -586,14 +495,14 @@ func workspaceFDPattern(q workspaceSuggestQuery) (pattern string, fullPath bool)
 			gap, separator = `[^/\\]*`, `[/\\]`
 		}
 		nextSegment := gap + separator + "(?:" + gap + separator + ")*" + gap
-		parts := make([]string, 0, len(q.pathSegments))
-		for _, seg := range q.pathSegments {
-			parts = append(parts, fdSubsequenceSegment(seg, gap))
+		parts := make([]string, 0, len(q.parts))
+		for _, seg := range q.parts {
+			parts = append(parts, fdSubsequenceSegment(seg.lower, gap))
 		}
 		return "(?i)" + strings.Join(parts, nextSegment), true
 	}
-	if q.nameQuery == "" {
+	if len(q.parts) == 0 {
 		return "", false
 	}
-	return "(?i)" + fdSubsequenceSegment(q.nameQuery, ".*"), false
+	return "(?i)" + fdSubsequenceSegment(q.parts[0].lower, ".*"), false
 }

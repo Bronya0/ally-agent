@@ -265,7 +265,7 @@ func (record *diskSessionRecord) setPresentationWithLimit(snapshot SessionSnapsh
 	// removes model history. Cap logical rows, not just their current refs.
 	// Validate after stale tool bodies have been discarded by projection.
 	logical := restoreSessionSnapshotWithTexts(projected, func() []sessionSharedText { return texts })
-	if _, err := marshalSessionSnapshot(logical, maxBytes); err != nil {
+	if err := checkSessionSnapshotSize(logical, maxBytes); err != nil {
 		return err
 	}
 	record.Version = sessionRecordVersion

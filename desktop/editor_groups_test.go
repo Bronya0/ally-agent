@@ -11,6 +11,28 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
+// Test fixtures can create empty panes without simulating a tab drag.
+func (a *desktop) splitEditorGroup(scope editorScope, direction editorSplitDirection) {
+	state := a.editorState(scope)
+	active := a.editorGroupIndex(scope)
+	newGroup := addEditorGroup(state)
+	node := newEditorSplitNode(state, direction, active, newGroup)
+	if !replaceEditorLayoutLeaf(&state.Layout, active, node) {
+		delete(state.Groups, newGroup)
+		return
+	}
+	state.Split = true
+	state.ActiveGroup = newGroup
+	a.touchUI("active-file")
+}
+
+func (a *desktop) showEditorOnly(scope editorScope) {
+	state := a.editorState(scope)
+	state.ChatOnly = false
+	state.ChatVisible = false
+	a.refreshEditorLayout()
+}
+
 func TestEditorGroupsKeepMultipleFileBuffers(t *testing.T) {
 	root := t.TempDir()
 	first := &workspaceFile{Path: "first.go", Editor: &editor.State{Buffer: editor.NewBuffer("package first")}}
@@ -135,22 +157,6 @@ func TestInactiveWebViewPreviewPlaceholderUsesPreviewOwner(t *testing.T) {
 	}
 	if inactiveWebViewPreviewPlaceholder(other, true) {
 		t.Fatal("the active editor should not show an inactive-preview placeholder")
-	}
-}
-
-func TestEditorGroupInteractionSelectsFileOpenTarget(t *testing.T) {
-	state := &workspaceEditorState{
-		Groups:      map[int]*editorGroupState{0: {}, 1: {}},
-		Layout:      &editorLayoutNode{Direction: splitRight, First: &editorLayoutNode{Group: 0}, Second: &editorLayoutNode{Group: 1}},
-		ActiveGroup: 1,
-	}
-	activateEditorGroup(state, 0, false)
-	if state.ActiveGroup != 1 {
-		t.Fatal("a non-interacting group changed the file-open target")
-	}
-	activateEditorGroup(state, 0, true)
-	if state.ActiveGroup != 0 {
-		t.Fatal("interacting with the first editor group did not make it the file-open target")
 	}
 }
 
@@ -818,7 +824,7 @@ func TestEditorLayoutModesCanBeSelected(t *testing.T) {
 	if !state.ChatOnly || state.ChatVisible {
 		t.Fatal("layout toggle did not return to single-pane session view")
 	}
-	activateEditorGroup(state, 0, true)
+	a.selectEditorDocument(editorScope{root: root}, "", 0, false)
 	if state.ChatOnly {
 		t.Fatal("editing in a pane did not select file content as the single-pane target")
 	}

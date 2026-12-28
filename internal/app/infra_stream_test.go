@@ -135,8 +135,8 @@ func TestRunStreamReasoningIsOptional(t *testing.T) {
 				got = append(got, payload)
 			})
 			emitter.includeReasoning = enabled
-			emitter.addReasoning("思考")
-			emitter.addReasoning("继续")
+			emitter.add("", "思考")
+			emitter.add("", "继续")
 			emitter.flush()
 			var combined strings.Builder
 			var length int
@@ -232,17 +232,17 @@ func TestThinkingBucketIsWiderThanContent(t *testing.T) {
 		// 两个窗口都刚被用过：只带思考的增量应该被思考窗口拦住。
 		emitter.reasoningThrottle.force(time.Now())
 		emitter.contentThrottle.force(time.Now().Add(-contentCadence.interval))
-		emitter.addReasoning("x")
+		emitter.add("", "x")
 		if emitted != 0 {
 			t.Fatalf("a thinking-only delta inside the thinking window must be buffered, got %d events", emitted)
 		}
 		// 正文窗口已过：正文增量照常发出，并带回累积的思考计数。
-		emitter.addContent("y")
+		emitter.add("y", "")
 		if emitted != 1 {
 			t.Fatalf("a content delta past the content window must be emitted, got %d events", emitted)
 		}
 		// 再攒一个思考增量，收尾时必须被 flush 清空。
-		emitter.addReasoning("z")
+		emitter.add("", "z")
 		if emitted != 1 {
 			t.Fatalf("a thinking delta inside its window must stay buffered, got %d events", emitted)
 		}
@@ -263,8 +263,8 @@ func TestRunStreamDeltaEmitterPublishesQuietTail(t *testing.T) {
 		defer emitter.finish()
 
 		emitter.add("first", "\u601d")
-		emitter.addReasoning("\u8003") // schedules the longer reasoning window first
-		emitter.addContent(" second")  // the content window brings the deadline forward
+		emitter.add("", "\u8003")  // schedules the longer reasoning window first
+		emitter.add(" second", "") // the content window brings the deadline forward
 		time.Sleep(realtimeInterval - time.Nanosecond)
 		synctest.Wait()
 		if count := len(got); count != 1 {
@@ -300,8 +300,8 @@ func TestCompactDeltaEmitterPublishesQuietReasoning(t *testing.T) {
 
 		defer emitter.finish()
 
-		emitter.addReasoning("\u601d")
-		emitter.addReasoning("\u8003")
+		emitter.add("", "\u601d")
+		emitter.add("", "\u8003")
 		time.Sleep(realtimeInterval)
 		synctest.Wait()
 		if count := len(got); count != 1 {
@@ -330,14 +330,14 @@ func TestRunStreamDeltaEmitterOrdersFlushAndFinish(t *testing.T) {
 			got = append(got, payload["content"].(string))
 		})
 
-		emitter.addContent("first")
-		emitter.addContent("buffered")
+		emitter.add("first", "")
+		emitter.add("buffered", "")
 		emitter.flush()
 		got = append(got, "retry/image/tool")
-		emitter.addContent("tail")
+		emitter.add("tail", "")
 		emitter.finish()
 		got = append(got, "done")
-		emitter.addContent("late")
+		emitter.add("late", "")
 		emitter.finish()
 
 		time.Sleep(progressInterval)

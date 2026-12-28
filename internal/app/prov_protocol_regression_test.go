@@ -493,7 +493,7 @@ func TestAnthropicFailedAttemptsKeepUsage(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				a.recordLLMUsage(cfg.Model, cfg.Workspace, result.Usage, 0)
+				a.recordLLMUsageContext(context.Background(), cfg.Model, cfg.Workspace, result.Usage, 0)
 			} else if err == nil {
 				t.Fatal("truncated response was accepted")
 			}

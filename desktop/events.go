@@ -296,7 +296,10 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			}
 		}
 	}
-	defer t.publishChatRows()
+	// Thinking-only ticks have no transcript changes to publish.
+	if (name != "run:stream" && name != "run:delta" && name != "compact:delta") || str(p, "content") != "" {
+		defer t.publishChatRows()
+	}
 	defer t.publishActivity()
 	if name == "run:context" {
 		a.refreshSessionFooter(t)
@@ -346,7 +349,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		if a.dispatchPendingConversationCancel(t) {
 			t.Status = ""
 		}
-		ui.ThinkingBytes = 0
+		ui.resetThinking()
 		// send already requested the end. Preserve any manual scroll made
 		// before this asynchronous acknowledgement reached the window.
 		if !wasStarting {
@@ -354,6 +357,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		}
 		ui.CompactNote = ""
 	case "run:attempt":
+		ui.resetThinking()
 		a.removePendingDelegateNotice(t)
 		ui.WaitingChildren, ui.ParentInterrupted = false, false
 		t.finishChatBody()
@@ -384,13 +388,13 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	case "run:attachment":
 		a.recordAttachmentReference(t, p)
 	case "run:image":
-		ui.ThinkingBytes = 0
+		ui.resetThinking()
 		a.recordGeneratedImage(t, p)
 	case "run:stream", "run:delta":
 		content := str(p, "content")
 		if content != "" {
 			invalidateChatSearchTail(t)
-			ui.ThinkingBytes = 0
+			ui.resetThinking()
 			// A summary that replaced the transcript is not this run's answer: the
 			// next delta opens a fresh row instead of growing the summary.
 			if t.startsAssistantRow() {
@@ -407,6 +411,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			t.Status = locales.Text("正在回复…")
 		} else if n := int(num(p, "reasoningLen")); n > 0 {
 			ui.ThinkingBytes += n
+			a.updateThinkingPreview(ui, p)
 			t.Status = locales.Text("正在思考…")
 		}
 	case "tool:start", "tool:update", "tool:execute", "tool:result", "tool:error":
@@ -417,7 +422,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	case "tool:trimmed":
 		a.applyToolTrimmed(t, p)
 	case "ask:ready":
-		ui.ThinkingBytes = 0
+		ui.resetThinking()
 		var questions []backend.AskQuestion
 		b, _ := json.Marshal(p["questions"])
 		if id := str(p, "askId"); id != "" && json.Unmarshal(b, &questions) == nil && len(questions) > 0 {
@@ -439,7 +444,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		if boolOf(p, "discardCurrentResponse") {
 			a.discardResponse(t, str(p, "runId"))
 		}
-		ui.ThinkingBytes = 0
+		ui.resetThinking()
 		ui.Retry = &retryInfo{
 			Attempt:     int(num(p, "attempt")),
 			MaxAttempts: int(num(p, "maxAttempts")),
@@ -472,15 +477,15 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.AutoCompactInputs = make([]map[string]any, 0)
 		// The automatic path announces its summary request before running it: this
 		// is a start, not a result. The result arrives as run:compacted.
-		ui.ThinkingBytes = 0
+		ui.resetThinking()
 		ui.CompactBusy = true
-		ui.CompactThinking = 0
+		ui.resetCompactThinking()
 		ui.CompactNote = compactStartNote(p)
 		t.Status = ui.CompactNote
 	case "compact:start":
-		ui.ThinkingBytes = 0
+		ui.resetThinking()
 		ui.CompactBusy = true
-		ui.CompactThinking = 0
+		ui.resetCompactThinking()
 		ui.CompactNote = compactStartNote(p)
 		t.Status = ui.CompactNote
 		// A previous compaction that never closed must not leave its half-written
@@ -490,11 +495,14 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		// The summary streams like a normal answer, so the user watches it being
 		// written instead of a frozen timer.
 		a.compactDelta(t, str(p, "content"), int(num(p, "reasoningLen")))
+		if ui.CompactThinking > 0 {
+			a.updateThinkingPreview(ui, p)
+		}
 	case "compact:done":
 		// A manual request may have one more UI callback that applies its
 		// result. Do not admit a new send or drop the tab in that gap.
 		ui.CompactBusy = ui.compactResultWait
-		ui.CompactThinking = 0
+		ui.resetCompactThinking()
 		ui.CompactNote = ""
 		if ok, _ := p["ok"].(bool); !ok {
 			// A failed or cancelled compaction must not leave its half-written
@@ -503,9 +511,9 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		}
 	case "run:compacted":
 		a.removePendingDelegateNotice(t)
-		ui.ThinkingBytes = 0
+		ui.resetThinking()
 		ui.CompactBusy = false
-		ui.CompactThinking = 0
+		ui.resetCompactThinking()
 		ui.CompactNote = ""
 		if msg := str(p, "error"); msg != "" {
 			ui.AutoCompactInputs = nil
@@ -531,7 +539,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		ui.WaitingChildren, ui.ParentInterrupted = true, boolOf(p, "parentInterrupted")
 		t.finishChatBody()
 		ui.Stream = nil
-		ui.ThinkingBytes = 0
+		ui.resetThinking()
 		if ui.ParentInterrupted {
 			t.Status = locales.Text("主代理已中断，再按 Esc 停止子代理")
 		} else {
@@ -548,7 +556,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			}
 		}
 	case "run:inject":
-		ui.ThinkingBytes = 0
+		ui.resetThinking()
 		t.Status = locales.Text("已注入新消息，继续执行…")
 	case "run:done", "run:error":
 		a.removePendingDelegateNotice(t)
@@ -564,7 +572,8 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 				t.trayOutcome = "error"
 			}
 		}
-		ui.ThinkingBytes = 0
+		ui.resetThinking()
+		ui.resetCompactThinking()
 		ui.card.set(activityPlan, len(ui.plan.peek().steps) > 0, false)
 		settleRunningToolMessages(t, str(p, "status"), str(p, "error"))
 		a.setConversationBusy(t, false)
@@ -834,7 +843,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 			m[k] = v
 		}
 	}
-	t.uiState().ThinkingBytes = 0
+	t.uiState().resetThinking()
 	m["toolState"] = name
 	if name == "tool:result" || name == "tool:error" {
 		if started, ok := m["startedAt"].(time.Time); ok && p["durationMs"] == nil && num(m, "durationMs") == 0 {

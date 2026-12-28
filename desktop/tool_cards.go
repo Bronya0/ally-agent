@@ -518,12 +518,9 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 			// left a blank band under short details. Its offset is tracked per group
 			// so a rebuild after a tool event keeps the rows being read.
 			ui.ScrollView().Key(key+"-entries").TrackScroll(st.panelScroll(key)).Style(style.Width(style.Fill), style.MaxHeight(groupScrollMaxHeight), style.NoShrink(true)).Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+				ui.Column().Style(uikit.ActivityTreeStyle()).Children(func() {
 					for n, entry := range entries {
-						prefix := "├─"
-						if n == len(entries)-1 {
-							prefix = "└─"
-						}
+						prefix := uikit.BranchPrefix(n == len(entries)-1)
 						if entry.name == "command" {
 							a.toolGroupCommandEntry(t, entry, prefix)
 							continue
@@ -699,8 +696,11 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 	button := uikit.ActivityBranchHeader(key+"-group-row", label, inset, 8, gapInline)
 	button.Children(func() {
 
+		attrs := uikit.ActivityDetailStyle()
 		if prefix != "" {
-			ui.Text(prefix).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
+			uikit.BranchMarker(prefix, monoFamily, ink)
+		} else {
+			attrs = style.Of(style.FontSize(fsTool), style.MinWidth(0))
 		}
 		commandRow := ui.Row().Key(key+"-group-command-text").Style(style.Grow(1), style.MinWidth(0), style.Gap(gapInline), style.Align(style.Center))
 		commandRow.Children(func() {
@@ -710,17 +710,17 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 			} else {
 				toolIcon(entry.name, iconInk)
 				if prefix != " " {
-					ui.Text(fmt.Sprintf("%d.", entry.number)).Style(style.FontSize(fsTool), style.TextColor(ink), style.NoShrink(true))
+					ui.Text(fmt.Sprintf("%d.", entry.number)).Style(attrs, style.TextColor(ink), style.NoShrink(true))
 				}
 			}
 
 			display := command
-			attrs := style.Of(style.Font(monoFamily), style.FontSize(fsTool))
-			if prefix == "" {
-				if entry.purpose != "" {
-					display = entry.purpose
-					attrs = style.FontSize(fsTool)
-				} else if entry.title == "" {
+			textStyle := attrs
+			if prefix == "" && entry.purpose != "" {
+				display = entry.purpose
+			} else {
+				textStyle = style.Of(attrs, style.Font(monoFamily))
+				if prefix == "" && entry.title == "" {
 					display = ""
 				}
 			}
@@ -729,7 +729,7 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 			if prefix != " " {
 				shine = t.uiState().toolShine(entry.index, state)
 			}
-			label := uikit.ActivityLiveText(text, ink, shine, style.Of(attrs, style.SingleLine(true), style.MinWidth(0), style.Grow(1), style.Shrink(1)))
+			label := uikit.ActivityLiveText(text, ink, shine, style.Of(textStyle, style.SingleLine(true), style.Grow(1), style.Shrink(1)))
 			uikit.OverflowTooltip(label, text, display)
 			if boolOf(m, "fastCompacted") {
 				toolGroupCompactedChip(m)
@@ -748,7 +748,7 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 				suffix := "(" + strings.Join(resultParts, "  ") + ")"
 
 				text := short(suffix, 72)
-				label := ui.Text(text).Style(style.FontSize(fsTool), style.TextColor(ink), style.SingleLine(true), style.NoShrink(true))
+				label := ui.Text(text).Style(attrs, style.TextColor(ink), style.SingleLine(true), style.NoShrink(true))
 				uikit.OverflowTooltip(label, text, suffix)
 			}
 			renderToolElapsed(entry.name, m, result, state, false, ink)
@@ -819,7 +819,8 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	}
 	// micro_compact keeps its plain name: the card counts what it cleared, and
 	// the status mark already says whether the call is still running.
-	if name == "edit" || name == "remote_edit" || name == "create" || name == "remote_create_file" || name == "delete" || name == "remote_delete_path" {
+	isDelete := name == "delete" || name == "remote_delete_path"
+	if name == "edit" || name == "remote_edit" || name == "create" || name == "remote_create_file" || isDelete {
 		operation = toolActionLabel(operation, state)
 	}
 	key := toolCardKey(t, index, m)
@@ -830,7 +831,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	}
 	open, toggled := t.uiState().ToolOpen[key]
 	if !toggled {
-		open = name == "render_html"
+		open = name == "render_html" || isDelete
 	}
 	open = expandable && open
 	args := toolCardArgs(name, m, open && (name != "render_html" || state == "success"))
@@ -929,7 +930,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			summary += " · 100% · " + fmtBytes(int64(num(result, "totalBytes")))
 		}
 	}
-	if name == "delete" || name == "remote_delete_path" {
+	if isDelete {
 		if counted := deleteBatchSummary(result); counted != "" {
 			summary = counted
 		} else if !open {
@@ -1176,7 +1177,12 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			a.toolFootnotes(t, m, result)
 			return
 		}
-		body := ui.Column().Key(key+"-body").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapTight))
+		body := ui.Column().Key(key + "-body")
+		if isDelete || name == "remote_read" || name == "remote_transfer" {
+			body.Style(uikit.ActivityTreeStyle())
+		} else {
+			body.Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapTight))
+		}
 		inset := float32(0)
 		if name == "create" || name == "remote_create_file" {
 			inset += 4
@@ -1230,7 +1236,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					}
 					uikit.ErrorText(reason, a.secondaryInk())
 				}
-			case name == "delete" || name == "remote_delete_path":
+			case isDelete:
 				toolDeleteTree(args, result, state, a.secondaryInk())
 				if state == "error" {
 					reason := str(m, "error")
@@ -1260,7 +1266,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					// One shape from the first streamed line to the result: a fixed-height
 					// box while the file was still arriving left a short card taller than its
 					// finished form, and finishing pulled everything below it up.
-					toolSourceWindow(key+"-source", content, str(args, "path"), preview.startLine, a.secondaryInk())
+					toolSourceWindow(key+"-source", content, preview.startLine, a.secondaryInk())
 				}
 			case name == "suggest":
 				ui.Row().Style(style.Wrap(true), style.Gap(gapInline)).Children(func() {
@@ -2069,16 +2075,11 @@ func (a *desktop) toolTransferBody(result map[string]any) {
 	for i, file := range files {
 		from, to := transferFilePaths(file, action)
 		path := from + " → " + to
-		prefix := "├─"
-		if i == len(files)-1 {
-			prefix = "└─"
-		}
-		ui.Column().Key(fmt.Sprintf("transfer-file-%d", i)).Style(style.Gap(1)).Children(func() {
+		prefix := uikit.BranchPrefix(i == len(files)-1)
+		ui.Column().Key(fmt.Sprintf("transfer-file-%d", i)).Style(style.Gap(uikit.ActivityTreeGap)).Children(func() {
 			ui.Row().Style(style.Padding(0, 0, 0, toolTreeInset), style.Gap(gapTight), style.Align(style.Center)).Children(func() {
-
-				ui.Text(prefix).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(ink), style.NoShrink(true))
-
-				label := ui.Text(path).Style(style.Font(monoFamily), style.FontSize(fsSmall), style.LineHeight(1.3), style.TextColor(ink), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+				uikit.BranchMarker(prefix, monoFamily, ink)
+				label := ui.Text(path).Style(uikit.ActivityDetailStyle(), style.Font(monoFamily), style.TextColor(ink), style.SingleLine(true), style.Shrink(1))
 				label.TooltipTruncated()
 				if size := int64(num(file, "totalBytes")); size > 0 && boolOf(file, "ok") {
 

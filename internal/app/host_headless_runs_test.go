@@ -220,7 +220,7 @@ func TestHeadlessIndex(t *testing.T) {
 		entries = append(entries, SessionIndexEntry{ID: fmt.Sprintf("newer-%d", i), UpdatedAt: ts, CreatedAt: ts, Workspace: c.a.config.Workspace})
 	}
 	c.a.sessionMu.Lock()
-	err := c.a.writeSessionIndexLocked(entries)
+	err := c.a.writeNormalizedSessionIndexLocked(normalizeSessionIndexEntries(entries))
 	c.a.sessionMu.Unlock()
 	if err != nil {
 		t.Fatal(err)

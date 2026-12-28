@@ -9,17 +9,21 @@ package app
 
 import (
 	"bytes"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 )
 
 const (
@@ -213,7 +217,7 @@ func buildCodeGraphPromptPart(workspace string) string {
 
 // An empty path clears the background. Decode before taking the config lock,
 // then publish a fresh file and the form changes in one settings transaction.
-func (a *App) saveBackgroundImageFromFile(srcPath string, update func(*ConfigState)) (string, error) {
+func (a *App) saveBackgroundImageFromFile(srcPath string, update func(*ConfigState)) error {
 	dir := a.AppDataDir()
 	var name, dest string
 	var data []byte
@@ -222,19 +226,19 @@ func (a *App) saveBackgroundImageFromFile(srcPath string, update func(*ConfigSta
 		var err error
 		data, ext, err = ReadBackgroundImageData(srcPath)
 		if err != nil {
-			return "", err
+			return err
 		}
 		// A readable header alone doesn't guarantee the replacement will display.
 		if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
-			return "", fmt.Errorf("cannot decode background image: %w", err)
+			return fmt.Errorf("cannot decode background image: %w", err)
 		}
 		name = "background." + uuid.NewString() + "." + ext
 		dest = filepath.Join(dir, name)
 	}
+	var previous string
 	if err := a.saveSettingsConfig(func(cfg *ConfigState) error {
-		if update != nil {
-			update(cfg)
-		}
+		previous = cfg.BackgroundImage
+		update(cfg)
 		cfg.BackgroundImage = name
 		if dest != "" {
 			return writeAtomicBytes(dest, data, 0600)
@@ -244,16 +248,14 @@ func (a *App) saveBackgroundImageFromFile(srcPath string, update func(*ConfigSta
 		if dest != "" {
 			_ = os.Remove(dest)
 		}
-		return "", err
+		return err
 	}
-	// Another save may have won after commit. Keep its image, not ours.
-	a.configWriteMu.Lock()
-	a.mu.Lock()
-	keep := a.config.BackgroundImage
-	a.mu.Unlock()
-	purgeStaleBackgroundFiles(dir, keep)
-	a.configWriteMu.Unlock()
-	return name, nil
+	// Each replacement has a fresh name. Retire only the asset this
+	// transaction replaced, never other files with the same prefix.
+	if managedBackgroundName(previous) {
+		_ = os.Remove(filepath.Join(dir, previous))
+	}
+	return nil
 }
 
 // ReadBackgroundImageData applies the same byte and pixel limits on save and display.
@@ -274,7 +276,7 @@ func ReadBackgroundImageData(srcPath string) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("image too large: %d bytes (max %d)", len(data), backgroundImageMaxBytes)
 	}
 	info, ext, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || imageExtToMIME(ext) == "" {
+	if err != nil || !backgroundImageFormat(ext) {
 		return nil, "", errors.New("invalid or unsupported background image")
 	}
 	if info.Width <= 0 || info.Height <= 0 || info.Width > 64_000_000/info.Height {
@@ -286,94 +288,21 @@ func ReadBackgroundImageData(srcPath string) ([]byte, string, error) {
 	return data, ext, nil
 }
 
-// ClearBackgroundImage removes the stored background image file and clears
-// the ConfigState.BackgroundImage field. Safe to call when no image is set.
-func (a *App) ClearBackgroundImage() error {
-	_, err := a.saveBackgroundImageFromFile("", nil)
-	return err
+// Legacy assets used background.<ext>; new ones include a UUID.
+func managedBackgroundName(name string) bool {
+	rest, ok := strings.CutPrefix(name, "background.")
+	if !ok {
+		return false
+	}
+	if id, ext, found := strings.Cut(rest, "."); found {
+		if len(id) != 36 || uuid.Validate(id) != nil {
+			return false
+		}
+		rest = ext
+	}
+	return backgroundImageFormat(rest)
 }
 
-// GetBackgroundImageURL returns the stored background image as a data URL
-// (data:image/<ext>;base64,...) suitable for use directly in CSS
-// background-image. Returns an empty string when no image is configured or
-// the file is missing. Bytes are read on demand so memory is only held
-// transiently; for the 12 MB cap this is a one-shot cost at app startup and
-// at settings save, not per-render.
-func (a *App) GetBackgroundImageURL() (string, error) {
-	if err := a.ensureInitialized(); err != nil {
-		return "", err
-	}
-	a.mu.Lock()
-	name := a.config.BackgroundImage
-	a.mu.Unlock()
-	if name == "" {
-		return "", nil
-	}
-	full := filepath.Join(a.AppDataDir(), name)
-	data, err := os.ReadFile(full)
-	if err != nil {
-		// File missing after a manual delete: silently clear so the UI falls
-		// back to no background rather than showing a broken image.
-		if errors.Is(err, os.ErrNotExist) {
-			err := a.updateConfigAndPersist(func(cfg *ConfigState) {
-				if cfg.BackgroundImage == name {
-					cfg.BackgroundImage = ""
-				}
-			})
-			return "", err
-		}
-		return "", err
-	}
-	mime := imageExtToMIME(strings.ToLower(strings.TrimPrefix(filepath.Ext(name), ".")))
-	if mime == "" {
-		sniff := data
-		if len(sniff) > 512 {
-			sniff = sniff[:512]
-		}
-		mime = http.DetectContentType(sniff)
-	}
-	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
-}
-
-// purgeStaleBackgroundFiles removes any background.<ext> files in dir except
-// the one matching keepName. Called after a new image is written so only the
-// latest variant stays on disk.
-func purgeStaleBackgroundFiles(dir, keepName string) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		n := e.Name()
-		if !strings.HasPrefix(n, "background.") {
-			continue
-		}
-		if n == keepName {
-			continue
-		}
-		_ = os.Remove(filepath.Join(dir, n))
-	}
-}
-
-// imageExtToMIME maps common image extensions to their MIME type. Returns
-// an empty string for unknown extensions so the caller can fall back to
-// content sniffing.
-func imageExtToMIME(ext string) string {
-	switch ext {
-	case "png":
-		return "image/png"
-	case "jpg", "jpeg":
-		return "image/jpeg"
-	case "webp":
-		return "image/webp"
-	case "gif":
-		return "image/gif"
-	case "bmp":
-		return "image/bmp"
-	default:
-		return ""
-	}
+func backgroundImageFormat(ext string) bool {
+	return slices.Contains([]string{"jpeg", "jpg", "png", "webp", "gif", "bmp"}, ext)
 }

@@ -140,16 +140,24 @@ func compactPreviewIndex(t *conversation) int {
 func dropCompactPreview(t *conversation) {
 	invalidateChatSearch(t)
 	kept := t.Messages[:0]
+	firstRemoved := len(t.Messages)
 	for _, m := range t.Messages {
 		if boolOf(m, compactPreviewFlag) {
+			firstRemoved = min(firstRemoved, len(kept))
 			continue
 		}
 		kept = append(kept, m)
 	}
 	clear(t.Messages[len(kept):])
 	t.Messages = kept
-	t.resetTranscriptLookup()
-	t.markHistory()
+	if firstRemoved < len(kept) {
+		// Inputs accepted during compaction moved into the preview's old slots.
+		// Retire their previous row identities even if the prompt count is unchanged.
+		t.resetHistoryIndexes()
+	} else {
+		t.resetTranscriptLookup()
+		t.markHistory()
+	}
 	releaseStaleStream(t)
 }
 
@@ -179,7 +187,7 @@ func (a *desktop) compactDelta(t *conversation, content string, reasoningLen int
 		row["content"] = appendStreamChunk(st, index, before, content)
 		t.publishChatBody(index, false)
 		t.noteStreamGrow(index, before)
-		st.CompactThinking = 0
+		st.resetCompactThinking()
 	}
 }
 
@@ -196,16 +204,10 @@ func compactThinkingTokens(st *chatUI) int {
 // just wrote to the history. Every per-index view cache has to go with it: the
 // old indices describe messages that no longer exist.
 func replaceTranscript(t *conversation, summary string) {
-	t.historyEpoch++
 	invalidateChatSearch(t)
 	t.Messages = []map[string]any{{"role": "assistant", "content": summary, transcriptSummaryFlag: true}}
 	prepareCompactionDisplay(t.Messages[0])
-	t.resetTranscriptLookup()
-	t.MD = nil
-
-	// The row set changed even when the old length was also 1; drop the cached
-	// ownership/block-starts answer instead of reusing it.
-	t.markHistory()
+	t.resetHistoryIndexes()
 	st := t.uiState()
 	st.Stream = nil
 	st.Round = map[int]*roundStat{}

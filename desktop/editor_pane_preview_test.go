@@ -320,13 +320,13 @@ func TestLateOpenInOtherPaneKeepsFocusedPreview(t *testing.T) {
 	right := &workspaceFile{Path: "report.docx", PreviewHTML: "report", Editor: emptyFileEditor()}
 	a.installWorkspaceFile(editorScope{root: root}, right, nil, 1, nil)
 	tt.Frame()
-	if !tt.HasText(right.Path) || a.activeFile() != left || !a.workspacePreviewFileAllowed(editorScope{root: root}, left, 0) ||
+	if !tt.HasText(right.Path) || a.activeFile() != left || state.ActiveGroup != 0 || !a.workspacePreviewFileAllowed(editorScope{root: root}, left, 0) ||
 		!tt.HasText(locales.Text("该工作区一次只能显示一个内嵌预览，请选中此文件组查看。")) {
 		t.Fatal("background read displaced the selected preview instead of showing a placeholder in the other pane")
 	}
-	a.focusEditorGroup(editorScope{root: root}, 1)
+	a.selectEditorDocument(editorScope{root: root}, right.Path, 1, false)
 	tt.Frame()
-	if !a.workspacePreviewFileAllowed(editorScope{root: root}, right, 1) || a.workspacePreviewFileAllowed(editorScope{root: root}, left, 0) {
+	if state.ActiveGroup != 1 || a.activeFile() != right || !a.workspacePreviewFileAllowed(editorScope{root: root}, right, 1) || a.workspacePreviewFileAllowed(editorScope{root: root}, left, 0) {
 		t.Fatal("selecting the newly loaded document did not transfer preview ownership")
 	}
 }

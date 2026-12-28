@@ -144,7 +144,7 @@ func TestMultiEditFileLinkOpensItsOwnPath(t *testing.T) {
 	}}}
 	conv.Messages = []map[string]any{msg}
 	// Choosing an already-open file leaves another path's load independent.
-	ctx, _ := a.workspacePreview.beginLoad(conv.Workspace, "first.go")
+	pending, ctx := a.beginEditorFileLoad(editorScopeForTab(conv), "first.go")
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
@@ -154,7 +154,7 @@ func TestMultiEditFileLinkOpensItsOwnPath(t *testing.T) {
 	if err := tt.Click("second.go"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.explorer || a.activeFile() != file || ctx.Err() != nil || a.workspacePreview.pending == nil || len(conv.uiState().ToolOpen) != 0 {
+	if !a.explorer || a.activeFile() != file || ctx.Err() != nil || !a.finishEditorFileLoad(pending) || len(conv.uiState().ToolOpen) != 0 {
 		t.Fatal("file link did not choose its own editor or preserve the independent load")
 	}
 }

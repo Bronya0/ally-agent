@@ -11,22 +11,35 @@ import (
 	legacyopenai "github.com/sashabaranov/go-openai"
 )
 
+var userAgentCases = []struct {
+	name    string
+	global  string
+	headers map[string]string
+	want    string
+}{
+	{name: "default", want: defaultHTTPUA},
+	{name: "codex", global: "Codex CLI", want: "codex_cli_rs/0.180.0 (Windows 10.0.26100; x86_64) WindowsTerminal"},
+	{name: "claude-code", global: "Claude Code", want: "claude-cli/2.1.112 (external, cli)"},
+	{name: "opencode", global: "OpenCode", want: "opencode/1.19.6"},
+	{name: "pi", global: "Pi", want: "pi/1.12.0 (win32; node/v24.15.0; x64)"},
+	{name: "gemini", global: "Gemini CLI", want: "GeminiCLI/0.74.1/gemini-2.5-pro (win32; x64; terminal)"},
+	{name: "qwen", global: "Qwen Code", want: "QwenCode/0.33.1 (win32; x64)"},
+	{name: "kimi", global: "Kimi Code CLI", want: "KimiCLI/1.52.0"},
+	{name: "cline", global: "Cline", want: "Cline/4.1.30"},
+	{name: "copilot", global: "GitHub Copilot CLI", want: "copilot-cli/1.0.129"},
+	{name: "cursor", global: "Cursor Agent", want: "cursor-agent/2026.12.23-045d656"},
+	{name: "selected", global: "  selected-agent/1.0  ", want: "selected-agent/1.0"},
+	{name: "model-override", global: "selected-agent/1.0", headers: map[string]string{"user-agent": "model-agent/1.0"}, want: "model-agent/1.0"},
+	{name: "preset-override", global: "Gemini CLI", headers: map[string]string{"User-Agent": "model-agent/1.0"}, want: "model-agent/1.0"},
+}
+
 func TestModelUserAgentAcrossProtocols(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
 	t.Setenv("ALLY_DATA_DIR", dir)
 	for _, format := range []string{apiFormatOpenAIChat, apiFormatOpenAIResponses, apiFormatAnthropicMessages} {
-		for _, tc := range []struct {
-			name    string
-			global  string
-			headers map[string]string
-			want    string
-		}{
-			{name: "default", want: defaultHTTPUA},
-			{name: "selected", global: "  selected-agent/1.0  ", want: "selected-agent/1.0"},
-			{name: "model-override", global: "selected-agent/1.0", headers: map[string]string{"user-agent": "model-agent/1.0"}, want: "model-agent/1.0"},
-		} {
+		for _, tc := range userAgentCases {
 			t.Run(format+"/"+tc.name, func(t *testing.T) {
 				received := make(chan string, 8)
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +62,7 @@ func TestModelUserAgentAcrossProtocols(t *testing.T) {
 				}
 				select {
 				case got := <-received:
+					t.Logf("received User-Agent: %s", got)
 					if got != tc.want {
 						t.Fatalf("received User-Agent = %q, want %q", got, tc.want)
 					}
@@ -65,16 +79,7 @@ func TestModelListUserAgent(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
 	t.Setenv("ALLY_DATA_DIR", dir)
-	for _, tc := range []struct {
-		name    string
-		global  string
-		headers map[string]string
-		want    string
-	}{
-		{name: "default", want: defaultHTTPUA},
-		{name: "selected", global: "selected-agent/1.0", want: "selected-agent/1.0"},
-		{name: "model-override", global: "selected-agent/1.0", headers: map[string]string{"User-Agent": "model-agent/1.0"}, want: "model-agent/1.0"},
-	} {
+	for _, tc := range userAgentCases {
 		t.Run(tc.name, func(t *testing.T) {
 			received := make(chan string, 1)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -7,6 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const activityHeaderHeight float32 = 24
+
 // ActivityHeader is the compact, borderless event row. The caller owns the
 // children, status meaning, accessibility label and any disclosure action.
 func ActivityHeader(key any, label string, interactive bool) ui.Element {
@@ -16,13 +18,17 @@ func ActivityHeader(key any, label string, interactive bool) ui.Element {
 	} else {
 		row = ui.Row().Style(s.NoShrink(true))
 	}
-	return row.Key(key).Label(label).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(24), s.Gap(GapTight), s.Align(s.Center), s.Justify(s.Start))
+	return row.Key(key).Label(label).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(activityHeaderHeight), s.Gap(GapTight), s.Align(s.Center), s.Justify(s.Start))
 }
 
-// ActivityBranchHeader adds indentation and a compact padding to a clickable
-// event row. An inset of zero keeps the caller's existing tree alignment.
+// ActivityBranchHeader keeps standalone titles full height. Indented rows
+// leave room for the sibling gap in ActivityTreeStyle instead of padding twice.
 func ActivityBranchHeader(key any, label string, inset, trailing, gap float32) ui.Element {
-	return ActivityHeader(key, label, true).Style(s.Padding(1, trailing, 1, inset), s.Gap(gap))
+	row := ActivityHeader(key, label, true).Style(s.Gap(gap))
+	if inset > 0 {
+		return row.Style(s.Height(activityHeaderHeight-ActivityTreeGap), s.Padding(0, trailing, 0, inset))
+	}
+	return row.Style(s.Padding(1, trailing, 1, inset))
 }
 
 // ActivityShine preserves a sweep across replacement of a running row by its result.
@@ -165,16 +171,37 @@ func PulsingStatusDot(color s.Color, size float32) ui.Element {
 	})
 }
 
+// ActivityTreeGap separates sibling details, not the title or the icons within a row.
+const ActivityTreeGap float32 = 2
+
+// ActivityTreeStyle lays out a full-width list of compact activity details.
+func ActivityTreeStyle() s.Attr {
+	return s.Of(s.Width(s.Fill), s.MinWidth(0), s.Gap(ActivityTreeGap))
+}
+
+// ActivityDetailStyle keeps branch labels and file paths at the same size.
+// Callers choose the font family and whether long text wraps.
+func ActivityDetailStyle() s.Attr {
+	return s.Of(s.FontSize(FontSmall), s.MinWidth(0))
+}
+
+func BranchPrefix(last bool) string {
+	if last {
+		return "└─"
+	}
+	return "├─"
+}
+
 // BranchMarker is the compact monospace connector for a flat tree row.
 func BranchMarker(prefix, font string, ink s.Color) ui.Element {
-	return ui.Text(prefix).Style(s.Font(font), s.FontSize(FontSmall), s.TextColor(ink), s.NoShrink(true))
+	return ui.Text(prefix).Style(ActivityDetailStyle(), s.Font(font), s.TextColor(ink), s.NoShrink(true))
 }
 
 // PathDetailRow renders a selectable one-line detail in a branch hierarchy.
 func PathDetailRow(prefix, text, font string, inset float32, ink s.Color) ui.Element {
 	return ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 0, 0, inset), s.Gap(GapTight)).Children(func() {
 		BranchMarker(prefix, font, ink)
-		ui.Text(text).Style(s.Font(font), s.FontSize(FontSubtitle), s.LineHeight(1.4), s.TextColor(ink), s.MinWidth(0), s.SingleLine(true)).Selectable()
+		ui.Text(text).Style(ActivityDetailStyle(), s.Font(font), s.TextColor(ink), s.SingleLine(true)).Selectable()
 	})
 }
 

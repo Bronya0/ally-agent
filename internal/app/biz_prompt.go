@@ -412,7 +412,7 @@ func capLinesToBudget(lines []string, maxBytes int) (string, int) {
 func buildSkillListingMeta(skills []SkillDefinition) string {
 	type group struct {
 		label  string
-		skills []SkillDefinition
+		skills []int
 	}
 	groups := []group{
 		{"Project", nil},
@@ -421,12 +421,12 @@ func buildSkillListingMeta(skills []SkillDefinition) string {
 		{"Built-in", nil},
 	}
 	scopeMap := map[string]int{"project": 0, "user": 1, "extra": 2, "builtin": 3}
-	for _, sk := range skills {
-		idx, ok := scopeMap[strings.ToLower(sk.Source)]
+	for i := range skills {
+		idx, ok := scopeMap[strings.ToLower(skills[i].Source)]
 		if !ok {
 			idx = 1
 		}
-		groups[idx].skills = append(groups[idx].skills, sk)
+		groups[idx].skills = append(groups[idx].skills, i)
 	}
 
 	// Deduplicate by name: higher-precedence (lower index) wins. Stop building
@@ -435,33 +435,36 @@ func buildSkillListingMeta(skills []SkillDefinition) string {
 	seen := make(map[string]bool)
 	var b strings.Builder
 	for _, g := range groups {
-		if len(g.skills) == 0 {
-			continue
-		}
-		var filtered []SkillDefinition
-		for _, sk := range g.skills {
+		header := false
+		for _, i := range g.skills {
+			sk := &skills[i]
 			name := strings.ToLower(sk.Name)
 			if seen[name] {
 				continue
 			}
 			seen[name] = true
-			filtered = append(filtered, sk)
-		}
-		if len(filtered) == 0 {
-			continue
-		}
-		b.WriteString(fmt.Sprintf("### %s\n", g.label))
-		for _, sk := range filtered {
+			if !header {
+				b.WriteString("### " + g.label + "\n")
+				header = true
+			}
 			if b.Len() > AutomaticContextBudgetBytes {
 				return b.String()
 			}
-			appendAutomaticContextText(&b, fmt.Sprintf("- %s: %s\n", sk.Name, truncateRunes(strings.Join(strings.Fields(sk.Description), " "), skillListingFieldLimit)))
+			appendAutomaticContextText(&b, "- "+sk.Name+": "+skillListingField(sk.Description)+"\n")
 			if sk.WhenToUse != "" {
-				appendAutomaticContextText(&b, fmt.Sprintf("  When to use: %s\n", truncateRunes(strings.Join(strings.Fields(sk.WhenToUse), " "), skillListingFieldLimit)))
+				appendAutomaticContextText(&b, "  When to use: "+skillListingField(sk.WhenToUse)+"\n")
 			}
 		}
 	}
 	return b.String()
+}
+
+func skillListingField(text string) string {
+	prefix, truncated := singleLinePrefix(text, skillListingFieldLimit)
+	if truncated {
+		return prefix + "..."
+	}
+	return prefix
 }
 
 func (a *App) buildMemoryIndexContext() string {

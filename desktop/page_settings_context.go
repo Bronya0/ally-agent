@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -109,20 +108,20 @@ func (a *desktop) settingsToolScope(scope builtinToolSettings) {
 			tools := a.settingsToolInventory(scope.child)
 			available, enabled := false, false
 			for _, tool := range tools {
-				if !isBuiltinToolEntry(tool) || !a.toolSettingAvailable(tool, scope.child) {
+				if !a.toolSettingAvailable(tool, scope.child) {
 					continue
 				}
 				available = true
-				enabled = enabled || a.toolSettingEnabled(tool, scope.child)
+				if a.toolSettingEnabled(tool, scope.child) {
+					enabled = true
+					break
+				}
 			}
 			uikit.SwitchWithOptions(&enabled, scope.title, uikit.SwitchOptions{Disabled: !available}).
 				Key(scope.prefix + "-all").Description(scope.note).OnChange(func() {
 				field := a.toolSettingDisabledList(scope.child)
 				disabled := *field
 				for _, tool := range tools {
-					if !isBuiltinToolEntry(tool) {
-						continue
-					}
 					if scope.child && !a.toolSettingAvailable(tool, true) || !scope.child && enabled && tool.AvailabilityReason != "" {
 						continue
 					}
@@ -148,11 +147,12 @@ func (a *desktop) settingsToolInventory(child bool) []backend.ToolDefinitionSumm
 	// (especially when inserting the child-only directory inspection tool).
 	tools := make([]backend.ToolDefinitionSummary, 0, 40)
 	hasListFiles := false
-	for _, tool := range a.toolInventory {
-		if !isBuiltinToolEntry(tool) {
+	for i := range a.toolInventory {
+		tool := &a.toolInventory[i]
+		if !isBuiltinToolEntry(*tool) {
 			continue
 		}
-		tools = append(tools, tool)
+		tools = append(tools, *tool)
 		if child && toolshared.NormalizeName(tool.Name) == "list_files" {
 			hasListFiles = true
 		}
@@ -304,18 +304,17 @@ func (a *desktop) contextLoadingConfirmDialog() {
 // update. No fingerprint is needed: the region receives fresh data on each
 // inventory/search change.
 func builtinToolListsFor(inventory []backend.ToolDefinitionSummary, query string) []backend.ToolDefinitionSummary {
-	var tools []backend.ToolDefinitionSummary
-	for _, tool := range inventory {
-		if !isBuiltinToolEntry(tool) {
-			continue
-		}
-		if query != "" && !strings.Contains(strings.ToLower(builtinToolLabel(tool.Name)+" "+tool.Name+" "+tool.Description), query) {
-			continue
-		}
-		tools = append(tools, tool)
+	// settingsToolInventory returns an owned slice of built-ins only.
+	if query != "" {
+		inventory = slices.DeleteFunc(inventory, func(tool backend.ToolDefinitionSummary) bool {
+			if strings.Contains(tool.Name, query) {
+				return false
+			}
+			return !strings.Contains(strings.ToLower(builtinToolLabel(tool.Name)+" "+tool.Name+" "+tool.Description), query)
+		})
 	}
-	sort.SliceStable(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
-	return tools
+	slices.SortStableFunc(inventory, func(a, b backend.ToolDefinitionSummary) int { return strings.Compare(a.Name, b.Name) })
+	return inventory
 }
 
 func (a *desktop) settingsToolsGrid(scope builtinToolSettings) {

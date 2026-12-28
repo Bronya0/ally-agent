@@ -54,10 +54,6 @@ func updateHTTPClient(cfg ConfigState, timeout time.Duration) *http.Client {
 
 // The receipt detects truncation and changes between download and installation.
 // It is local integrity evidence, not an independent publisher signature.
-func saveUpdateReceipt(path, tag, name string) error {
-	return saveUpdateReceiptContext(context.Background(), path, tag, name)
-}
-
 func saveUpdateReceiptContext(ctx context.Context, path, tag, name string) error {
 	info, err := os.Lstat(path)
 	if err != nil {

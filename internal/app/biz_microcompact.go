@@ -812,9 +812,9 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 
 	// Index both clearable results and the ones a previous call already cleared,
 	// so a turn can collapse once all of its results have been cleared.
-	clearable := make(map[string]int, len(messages))
-	already := make(map[string]string, len(messages))
 	uses := microcompactResultUses(messages)
+	clearable := make(map[string]int, len(uses))
+	already := make(map[string]string)
 	addresses := microcompactAddresses(messages, uses)
 	for i := range messages {
 		m := messages[i]
@@ -878,12 +878,19 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		if m.FunctionCall != nil || len(m.MultiContent) > 0 {
 			continue
 		}
+		// Most turns are unrelated to this batch. Do not allocate a result
+		// index or assemble summaries unless the turn contains a requested ID.
+		if !slices.ContainsFunc(m.ToolCalls, func(call openai.ToolCall) bool {
+			_, ok := requested[strings.TrimSpace(call.ID)]
+			return ok
+		}) {
+			continue
+		}
 		lines := make([]string, 0, len(m.ToolCalls))
 		// Only merge within a fully folded turn. Live results still need their own receipts.
 		toolsByReason := make(map[string][]string)
 		ids := make([]string, 0, len(m.ToolCalls))
 		spent := true
-		touched := false
 		// The turn's results have to sit right behind it: dropping them is what
 		// keeps the pairing valid once the calls are gone. A result anywhere else
 		// would be left as an orphan the provider rejects.
@@ -898,11 +905,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 				break
 			}
 			reason, asked := requested[id]
-			if asked {
-				if _, now := clearable[id]; now {
-					touched = true
-				}
-			} else {
+			if !asked {
 				reason, asked = already[id]
 			}
 			if !asked {
@@ -920,7 +923,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 			}
 			ids = append(ids, id)
 		}
-		if !spent || !touched {
+		if !spent {
 			continue
 		}
 		for j, reason := range lines {
@@ -935,19 +938,14 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 
 	// The results of a collapsed turn are the tool messages directly behind it.
 	drop := make(map[int]bool)
-	for i := range collapse {
-		for j := i + 1; j < len(messages) && messages[j].Role == openai.ChatMessageRoleTool; j++ {
-			drop[j] = true
-		}
-	}
 
 	// Capture the high-water mark before replacing any IDs.
 	ordinal := microcompactNextOrdinal(messages) - 1
-	cleared := 0
 	freed := 0
 	for i, lines := range collapse {
 		before := microcompactCost(messages[i])
 		for j := i + 1; j < len(messages) && messages[j].Role == openai.ChatMessageRoleTool; j++ {
+			drop[j] = true
 			before += microcompactCost(messages[j])
 		}
 		block := microcompactTurnMarker + "\n" + strings.Join(lines, "\n")
@@ -964,38 +962,31 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		applied.dropped = append(applied.dropped, collapseIDs[i]...)
 	}
 
+	applied.trimmed = accepted
 	for _, trim := range accepted {
 		id := trim.ID
-		reason := requested[id]
 		if covered[id] {
-			cleared++
-			applied.trimmed = append(applied.trimmed, microcompactTrim{ID: id, Reason: reason})
 			continue
 		}
 		idx := clearable[id]
 		before := microcompactCost(messages[idx])
-		replaceResult(&messages[idx], microcompactMarkerPrefix+reason+microcompactMarkerSuffix)
+		replaceResult(&messages[idx], microcompactMarkerPrefix+trim.Reason+microcompactMarkerSuffix)
 		if after := microcompactCost(messages[idx]); before > after {
 			freed += before - after
 		}
-		applied.trimmed = append(applied.trimmed, microcompactTrim{ID: id, Reason: reason})
-		cleared++
 	}
 
-	out = make([]openai.ChatCompletionMessage, 0, len(messages))
+	total := 0
+	out = make([]openai.ChatCompletionMessage, 0, len(messages)-len(drop))
 	for i, m := range messages {
 		if drop[i] {
 			applied.statusEdits[toolStatusIdentity(m)] = ""
 			continue
 		}
 		out = append(out, m)
+		total += microcompactCost(m)
 	}
-
-	total := 0
-	for i := range out {
-		total += microcompactCost(out[i])
-	}
-	fields := fmt.Sprintf("cleared=%d | turns=%d | freed=%d | context=%d", cleared, applied.collapse, freed, total)
+	fields := fmt.Sprintf("cleared=%d | turns=%d | freed=%d | context=%d", len(accepted), applied.collapse, freed, total)
 	if unknownTotal > 0 {
 		fields += " | unknown=" + strconv.Itoa(unknownTotal) + " | note=" + strconv.Quote(
 			"no result matches "+microcompactUnknownNote(unknown, unknownTotal)+"; use the id at the end of a result's first line")

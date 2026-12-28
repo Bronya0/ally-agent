@@ -74,24 +74,7 @@ func chatSearchPlainParagraph(src string) (string, bool) {
 // Code fences remain handled by the existing code-block path.
 func chatSearchMarkdownText(src string) chatSearchMarkdown {
 	doc := parser.Parse(src)
-	tableSearchable := make(map[int]bool)
-	for i := 1; i < doc.Len(); i++ {
-		if doc.Block(i).Kind != parser.Table {
-			continue
-		}
-		searchable := true
-		for row := i + 1; row < doc.Block(i).Next && searchable; row = doc.Block(row).Next {
-			for cell := row + 1; cell < doc.Block(row).Next; cell = doc.Block(cell).Next {
-				if _, ok := chatSearchMarkdownInlineBlock(doc, cell); !ok {
-					searchable = false
-					break
-				}
-			}
-		}
-		tableSearchable[i] = searchable
-	}
 	out := chatSearchMarkdown{sourceSorted: true}
-	var text strings.Builder
 	for i := 1; i < doc.Len(); i++ {
 		b := doc.Block(i)
 		var block chatSearchMarkdownBlock
@@ -102,21 +85,29 @@ func chatSearchMarkdownText(src string) chatSearchMarkdown {
 			if !ok {
 				out.incomplete = true
 			}
-		case parser.TableCell:
-			row := b.Parent
-			if row < 0 || row >= doc.Len() {
-				continue
+		case parser.Table:
+			// A single unsupported cell excludes the whole table. Roll back
+			// its blocks before assigning any visible offsets.
+			base := len(out.blocks)
+			tail := chatSearchMarkdownTableAtTail(doc, i)
+		table:
+			for row := i + 1; row < b.Next; row = doc.Block(row).Next {
+				for cell := row + 1; cell < doc.Block(row).Next; cell = doc.Block(cell).Next {
+					block, ok = chatSearchMarkdownInlineBlock(doc, cell)
+					if !ok {
+						clear(out.blocks[base:])
+						out.blocks = out.blocks[:base]
+						out.incomplete = true
+						break table
+					}
+					if block.text != "" {
+						block.tableCell, block.tableTail = true, tail
+						out.blocks = append(out.blocks, block)
+					}
+				}
 			}
-			table := doc.Block(row).Parent
-			if !tableSearchable[table] {
-				out.incomplete = true
-				continue
-			}
-			block, ok = chatSearchMarkdownInlineBlock(doc, i)
-			if ok {
-				block.tableCell = true
-				block.tableTail = chatSearchMarkdownTableAtTail(doc, table)
-			}
+			i = b.Next - 1
+			continue
 		case parser.CodeBlock:
 			block, ok = chatSearchMarkdownCodeBlock(doc, i)
 			if !ok {
@@ -128,18 +119,32 @@ func chatSearchMarkdownText(src string) chatSearchMarkdown {
 			}
 			continue
 		}
-		if !ok || block.text == "" {
-			continue
+		if ok && block.text != "" {
+			out.blocks = append(out.blocks, block)
 		}
+	}
+	if len(out.blocks) == 1 {
+		out.text = out.blocks[0].text
+		return out
+	}
+	// Blocks and the searchable document share one backing string.
+	size := len(out.blocks)
+	for i := range out.blocks {
+		size += len(out.blocks[i].text)
+	}
+	var text strings.Builder
+	text.Grow(size)
+	for i := range out.blocks {
+		block := &out.blocks[i]
 		if text.Len() > 0 {
 			text.WriteByte('\n')
 		}
 		block.visibleStart = text.Len()
 		text.WriteString(block.text)
-		if n := len(out.blocks); n > 0 && out.blocks[n-1].start > block.start {
+		block.text = text.String()[block.visibleStart:]
+		if i > 0 && out.blocks[i-1].start > block.start {
 			out.sourceSorted = false
 		}
-		out.blocks = append(out.blocks, block)
 	}
 	out.text = text.String()
 	return out
@@ -263,7 +268,7 @@ func chatSearchMarkdownInlineBlock(doc *parser.Document, index int) (chatSearchM
 		end -= size
 	}
 	if lead > 0 || end < len(visible) {
-		trimmed := make([]chatSearchMarkdownRun, 0, len(runs))
+		trimmed := runs[:0]
 		for _, run := range runs {
 			left, right := max(lead, run.visibleStart), min(end, run.visibleEnd)
 			if left >= right {
@@ -276,6 +281,7 @@ func chatSearchMarkdownInlineBlock(doc *parser.Document, index int) (chatSearchM
 			run.visibleStart, run.visibleEnd = left-lead, right-lead
 			trimmed = append(trimmed, run)
 		}
+		clear(runs[len(trimmed):])
 		runs = trimmed
 		visible = visible[lead:end]
 	}
@@ -291,6 +297,57 @@ func appendSearchMarkdownRun(text *strings.Builder, runs *[]chatSearchMarkdownRu
 	style.visibleStart, style.visibleEnd = start, text.Len()
 	style.sourceStart, style.sourceEnd = srcStart, srcEnd
 	*runs = append(*runs, style)
+}
+
+// filterMarkdownHits compacts one message's bounded matches in place. Count
+// against the original set: a multiline hit may belong to more than one block.
+func filterMarkdownHits(hits []chatSearchMatch, blocks []chatSearchMarkdownBlock, size int, truncated bool) int {
+	ordered := true
+	for i := 1; i < len(hits); i++ {
+		if hits[i].Start < hits[i-1].Start || hits[i].End < hits[i-1].End {
+			ordered = false
+			break
+		}
+	}
+	var skip [chatSearchMaxMatches]bool
+	for i := range blocks {
+		b := &blocks[i]
+		tail := truncated && ((b.codeBlock && b.end >= size-2) || (b.tableCell && b.tableTail))
+		if !tail && (!b.codeBlock || len(hits) <= chatSearchCodeMaxSpans) {
+			continue
+		}
+		if ordered {
+			lo := sort.Search(len(hits), func(j int) bool { return hits[j].End > b.start })
+			hi := sort.Search(len(hits), func(j int) bool { return hits[j].Start >= b.end })
+			if tail || hi-lo > chatSearchCodeMaxSpans {
+				for j := lo; j < hi; j++ {
+					skip[j] = true
+				}
+			}
+			continue
+		}
+		// Reordered source ranges cannot be searched by either endpoint.
+		var overlap [chatSearchMaxMatches]int
+		n := 0
+		for j, hit := range hits {
+			if hit.End > b.start && hit.Start < b.end {
+				overlap[n] = j
+				n++
+			}
+		}
+		if tail || n > chatSearchCodeMaxSpans {
+			for _, j := range overlap[:n] {
+				skip[j] = true
+			}
+		}
+	}
+	kept := hits[:0]
+	for i, hit := range hits {
+		if !skip[i] {
+			kept = append(kept, hit)
+		}
+	}
+	return len(kept)
 }
 
 // chatSearchMarkdownSourceRange maps a visible match to the enclosing source

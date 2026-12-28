@@ -42,6 +42,23 @@ func NewTimeline[T comparable, K comparable](rows []T, key func(T) K) *Timeline[
 // call it for changes in which rows draw, not for the content of a row.
 func (t *Timeline[T, K]) SetRows(rows []T) { t.rows.Set(rows) }
 
+// Rows tracks structural changes only. The published descriptors are read-only.
+func (t *Timeline[T, K]) Rows() []T { return t.rows.Get() }
+
+// FirstVisible tracks scrolling as well as changes to row identities. Visible
+// itself only reports the last layout and is not a reactive read.
+func (t *Timeline[T, K]) FirstVisible() (row T, ok bool) {
+	rows := t.Rows()
+	if t.view != nil {
+		t.scroll.Y()
+		first, last := t.view.Visible()
+		if first >= 0 && first < last && first < len(rows) {
+			return rows[first], true
+		}
+	}
+	return row, false
+}
+
 // Empty tracks whether the list currently has any rows.
 func (t *Timeline[T, K]) Empty() bool { return len(t.rows.Get()) == 0 }
 

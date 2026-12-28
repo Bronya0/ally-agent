@@ -27,6 +27,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"ally-dev/internal/tools/pathutil"
 
@@ -154,7 +155,9 @@ func (a *App) commitSessionIndexRepair(revision uint64, entries []SessionIndexEn
 		return false, nil
 	}
 	if changed {
-		return true, a.writeSessionIndexLocked(entries)
+		// Reconciliation returns a normalized list to the caller. Cache only
+		// an independent copy of the portion written to disk.
+		return true, a.writeNormalizedSessionIndexLocked(cloneSessionIndexEntries(entries[:min(len(entries), maxSessionIndexEntries)]))
 	}
 	return true, nil
 }
@@ -351,23 +354,23 @@ func (a *App) loadSessionLocked(sessionID string) (SessionSnapshot, error) {
 	}
 
 	history := a.loadSessionHistoryCopy(sessionID)
+	// Recovery only needs one row. Borrow the immutable cache under sessionMu;
+	// copy its mutable roots before returning them to a caller.
+	entries, _ := a.sessionIndexViewLocked()
+	pos := slices.IndexFunc(entries, func(e SessionIndexEntry) bool { return e.ID == sessionID })
 	if len(history) == 0 {
-		if entries, indexErr := a.readSessionIndexLocked(); indexErr == nil {
-			for _, entry := range entries {
-				if entry.ID != sessionID {
-					continue
-				}
-				return SessionSnapshot{
-					ID:          entry.ID,
-					Title:       entry.Title,
-					Workspace:   entry.Workspace,
-					ExtraRoots:  cloneStringSlice(entry.ExtraRoots),
-					CreatedAt:   entry.CreatedAt,
-					UpdatedAt:   entry.UpdatedAt,
-					HasSnapshot: entry.HasSnapshot,
-					Messages:    []map[string]any{},
-				}, nil
-			}
+		if pos >= 0 {
+			entry := entries[pos]
+			return SessionSnapshot{
+				ID:          entry.ID,
+				Title:       entry.Title,
+				Workspace:   entry.Workspace,
+				ExtraRoots:  cloneStringSlice(entry.ExtraRoots),
+				CreatedAt:   entry.CreatedAt,
+				UpdatedAt:   entry.UpdatedAt,
+				HasSnapshot: entry.HasSnapshot,
+				Messages:    []map[string]any{},
+			}, nil
 		}
 		// A failed lookup must not keep a negative history cache entry per ID.
 		a.mu.Lock()
@@ -380,24 +383,19 @@ func (a *App) loadSessionLocked(sessionID string) (SessionSnapshot, error) {
 	}
 	snapshot := legacySessionSnapshot(sessionID, history)
 	a.restoreGeneratedImageAttachments(&snapshot, history)
-	if entries, indexErr := a.readSessionIndexLocked(); indexErr == nil {
-		for _, entry := range entries {
-			if entry.ID != sessionID {
-				continue
-			}
-			snapshot.Title = entry.Title
-			snapshot.Workspace = entry.Workspace
-			snapshot.ExtraRoots = cloneStringSlice(entry.ExtraRoots)
-			if entry.CreatedAt > 0 {
-				snapshot.CreatedAt = entry.CreatedAt
-			}
-			if entry.UpdatedAt > 0 {
-				snapshot.UpdatedAt = entry.UpdatedAt
-			}
-			if entry.ContextTokens > 0 {
-				snapshot.ContextTokens = entry.ContextTokens
-			}
-			break
+	if pos >= 0 {
+		entry := entries[pos]
+		snapshot.Title = entry.Title
+		snapshot.Workspace = entry.Workspace
+		snapshot.ExtraRoots = entry.ExtraRoots // normalizeSessionSnapshot clones them below
+		if entry.CreatedAt > 0 {
+			snapshot.CreatedAt = entry.CreatedAt
+		}
+		if entry.UpdatedAt > 0 {
+			snapshot.UpdatedAt = entry.UpdatedAt
+		}
+		if entry.ContextTokens > 0 {
+			snapshot.ContextTokens = entry.ContextTokens
 		}
 	}
 	snapshot = normalizeSessionSnapshot(snapshot, sessionID)
@@ -523,16 +521,24 @@ func (a *App) writeSessionSnapshotLocked(snapshot SessionSnapshot) error {
 	return a.upsertSessionIndexLocked(sessionIndexEntryFromSnapshot(snapshot))
 }
 
-// Keep all snapshot writes within the bounds of the snapshot reader.
-func marshalSessionSnapshot(snapshot SessionSnapshot, maxBytes int) ([]byte, error) {
-	encoded, err := json.Marshal(snapshot)
-	if err != nil {
-		return nil, err
+type snapshotByteCount int64
+
+func (n *snapshotByteCount) Write(p []byte) (int, error) {
+	*n += snapshotByteCount(len(p))
+	return len(p), nil
+}
+
+// Only the projected record is written. Check the logical snapshot with
+// encoding/json's wire options without retaining a second full JSON payload.
+func checkSessionSnapshotSize(snapshot SessionSnapshot, maxBytes int) error {
+	var size snapshotByteCount
+	if err := jsonv2.MarshalWrite(&size, &snapshot, json.DefaultOptionsV1()); err != nil {
+		return err
 	}
-	if len(encoded) > maxBytes {
-		return nil, fmt.Errorf("session snapshot exceeds %d bytes", maxBytes)
+	if int64(size) > int64(maxBytes) {
+		return fmt.Errorf("session snapshot exceeds %d bytes", maxBytes)
 	}
-	return encoded, nil
+	return nil
 }
 
 // Both the cache and the incoming entry are normalized. Reuse the sorted rows
@@ -623,7 +629,7 @@ func (a *App) RenameSession(sessionID, title string) error {
 		return indexErr
 	}
 	return commitSessionRename(path, newSnapshot, oldSnapshot, hasSnapshot, indexPath, oldIndex, hasIndex, func() error {
-		return a.writeSessionIndexLocked(entries)
+		return a.writeNormalizedSessionIndexLocked(entries)
 	})
 }
 
@@ -719,13 +725,8 @@ func (a *App) deleteSessionRecords(sessionID string) error {
 	if err != nil {
 		return err
 	}
-	filtered := entries[:0]
-	for _, entry := range entries {
-		if entry.ID != sessionID {
-			filtered = append(filtered, entry)
-		}
-	}
-	return a.writeSessionIndexLocked(filtered)
+	entries = slices.DeleteFunc(entries, func(e SessionIndexEntry) bool { return e.ID == sessionID })
+	return a.writeNormalizedSessionIndexLocked(entries)
 }
 
 func (a *App) sessionSnapshotPath(sessionID string) string {
@@ -765,6 +766,15 @@ type sessionIndexCache struct {
 }
 
 func (a *App) readSessionIndexLocked() ([]SessionIndexEntry, error) {
+	entries, err := a.sessionIndexViewLocked()
+	if err != nil {
+		return nil, err
+	}
+	return cloneSessionIndexEntries(entries), nil
+}
+
+// Read-only and valid only while sessionMu is held.
+func (a *App) sessionIndexViewLocked() ([]SessionIndexEntry, error) {
 	cache, err := a.sessionIndexCacheLocked()
 	if err != nil {
 		return nil, err
@@ -775,7 +785,7 @@ func (a *App) readSessionIndexLocked() ([]SessionIndexEntry, error) {
 	if cache.unreadable != nil {
 		log.Printf("session index %s unreadable (%v); rebuilding from disk", cache.path, cache.unreadable)
 	}
-	return cloneSessionIndexEntries(cache.entries), nil
+	return cache.entries, nil
 }
 
 // sessionIndexCacheLocked returns the parsed index that matches the file on
@@ -862,16 +872,14 @@ func (c *sessionIndexCache) sessionWorkspaceOverrides() map[string]sessionWorksp
 	return c.overrides
 }
 
-func (a *App) writeSessionIndexLocked(entries []SessionIndexEntry) error {
-	return a.writeNormalizedSessionIndexLocked(normalizeSessionIndexEntries(entries))
-}
-
 func (a *App) writeNormalizedSessionIndexLocked(entries []SessionIndexEntry) error {
 	path := a.sessionIndexPath()
 	if path == "" {
 		return nil
 	}
-	entries = pruneSessionIndexEntries(entries)
+	// Both normalization and replacement preserve newest-first order. Only
+	// evict metadata; ListSessions can rediscover older sessions on disk.
+	entries = entries[:min(len(entries), maxSessionIndexEntries)]
 	if err := writeSessionIndexFile(path, entries); err != nil {
 		return err
 	}
@@ -903,24 +911,26 @@ func writeSessionIndexFile(path string, entries []SessionIndexEntry) error {
 }
 
 func normalizeSessionIndexEntries(entries []SessionIndexEntry) []SessionIndexEntry {
-	byID := make(map[string]SessionIndexEntry, len(entries))
+	byID := make(map[string]int, len(entries))
+	result := make([]SessionIndexEntry, 0, len(entries))
 	for _, entry := range entries {
 		entry = normalizeSessionIndexEntry(entry)
 		if entry.ID == "" {
 			continue
 		}
-		previous, exists := byID[entry.ID]
-		if !exists || entry.UpdatedAt >= previous.UpdatedAt {
-			byID[entry.ID] = entry
+		if pos, exists := byID[entry.ID]; exists {
+			if entry.UpdatedAt >= result[pos].UpdatedAt {
+				result[pos] = entry
+			}
+			continue
 		}
-	}
-	result := make([]SessionIndexEntry, 0, len(byID))
-	for _, entry := range byID {
+		byID[entry.ID] = len(result)
 		result = append(result, entry)
 	}
-	sort.SliceStable(result, func(i, j int) bool {
-		return sessionIndexBefore(result[i], result[j])
-	})
+	before := func(i, j int) bool { return sessionIndexBefore(result[i], result[j]) }
+	if !sort.SliceIsSorted(result, before) {
+		sort.SliceStable(result, before)
+	}
 	return result
 }
 
@@ -932,9 +942,8 @@ func normalizeSessionIndexEntry(entry SessionIndexEntry) SessionIndexEntry {
 	// "Project" and "Project " may be different existing directories.
 	entry.Workspace = pathutil.NormalizeWorkspacePath(entry.Workspace)
 	entry.ExtraRoots = cloneStringSlice(entry.ExtraRoots)
-	now := time.Now().UnixMilli()
 	if entry.CreatedAt <= 0 {
-		entry.CreatedAt = now
+		entry.CreatedAt = time.Now().UnixMilli()
 	}
 	if entry.UpdatedAt <= 0 {
 		entry.UpdatedAt = entry.CreatedAt
@@ -963,12 +972,18 @@ func normalizeSessionIndexTitle(title string) string {
 }
 
 func normalizeSessionIndexText(value string, limit int) string {
-	value = strings.Join(strings.Fields(value), " ")
-	runes := []rune(value)
-	if len(runes) > limit {
-		return string(runes[:limit-1]) + "\u2026"
+	prefix, truncated := singleLinePrefix(value, limit)
+	if !truncated {
+		return prefix
 	}
-	return value
+	// Titles count the ellipsis inside the budget. Preserve the previous
+	// rune conversion for malformed input only when truncation occurs.
+	_, size := utf8.DecodeLastRuneInString(prefix)
+	prefix = prefix[:len(prefix)-size]
+	if !utf8.ValidString(prefix) {
+		prefix = string([]rune(prefix))
+	}
+	return prefix + "…"
 }
 
 func normalizeSessionSnapshot(snapshot SessionSnapshot, fallbackID string) SessionSnapshot {
@@ -1008,31 +1023,23 @@ func sessionIndexBefore(a, b SessionIndexEntry) bool {
 
 func replaceSessionIndexEntry(entries []SessionIndexEntry, replacement SessionIndexEntry) []SessionIndexEntry {
 	result := make([]SessionIndexEntry, 0, len(entries)+1)
-	for _, entry := range entries {
-		if entry.ID != replacement.ID {
-			result = append(result, entry)
+	pos := sort.Search(len(entries), func(i int) bool { return sessionIndexBefore(replacement, entries[i]) })
+	// Copy contiguous ranges directly into their final slots, excluding the
+	// old ID on either side of the insertion point. Never modify the cache.
+	appendOthers := func(rows []SessionIndexEntry) {
+		from := 0
+		for i := range rows {
+			if rows[i].ID == replacement.ID {
+				result = append(result, rows[from:i]...)
+				from = i + 1
+			}
 		}
+		result = append(result, rows[from:]...)
 	}
-	pos := sort.Search(len(result), func(i int) bool { return sessionIndexBefore(replacement, result[i]) })
-	result = append(result, SessionIndexEntry{})
-	copy(result[pos+1:], result[pos:])
-	result[pos] = replacement
+	appendOthers(entries[:pos])
+	result = append(result, replacement)
+	appendOthers(entries[pos:])
 	return result
-}
-
-// pruneSessionIndexEntries keeps the index volume-bounded by evicting the
-// oldest entries (lowest UpdatedAt) once the count exceeds
-// maxSessionIndexEntries. Only metadata rows are removed: the corresponding
-// snapshot/history files stay on disk and ListSessions() re-derives entries
-// for them on demand, so eviction is always recoverable.
-func pruneSessionIndexEntries(entries []SessionIndexEntry) []SessionIndexEntry {
-	if len(entries) <= maxSessionIndexEntries {
-		return entries
-	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		return sessionIndexBefore(entries[i], entries[j])
-	})
-	return entries[:maxSessionIndexEntries]
 }
 
 func (snapshot SessionSnapshot) indexMetadata() SessionIndexEntry {
@@ -1286,14 +1293,6 @@ func legacySessionMessageRow(entry fastCompactEntry) map[string]any {
 	default:
 		return nil
 	}
-}
-
-func readCompressedSessionSnapshot(path string) (SessionSnapshot, error) {
-	record, err := readDiskSessionRecord(path)
-	if err != nil {
-		return SessionSnapshot{}, err
-	}
-	return record.presentation()
 }
 
 // gzipUncompressedSizeHint reads the ISIZE trailer: the uncompressed length

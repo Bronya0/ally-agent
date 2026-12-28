@@ -472,7 +472,7 @@ func (a *desktop) chatModelFields() {
 					for _, m := range o.models {
 						options = append(options, m.Slug)
 					}
-					if a.modelDraft.Model != "" && !containsString(options, a.modelDraft.Model) {
+					if a.modelDraft.Model != "" && !slices.Contains(options, a.modelDraft.Model) {
 						options = append(options, a.modelDraft.Model)
 					}
 					uikit.Select(&a.modelDraft.Model, options, a.secondaryInk()).Key("oauth-model").Label(locales.Text("ChatGPT 模型")).Style(style.Width(style.Fill)).Disabled(a.modelSaving.Get).OnChange(func() {

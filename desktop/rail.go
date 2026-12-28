@@ -686,9 +686,7 @@ func (a *desktop) removeWorkspaceHistory(root string) {
 	if len(ids) == 0 {
 		// Nothing saved to delete, but the entry is still the record of having
 		// worked there, so it goes through the same confirmation.
-		a.confirmAction(locales.Text("删除历史记录"), fmt.Sprintf(locales.Text("将从历史中移除 %s。该工作区没有已保存的会话。"), workspaceLabel(root)), func() error {
-			return nil
-		}, func() {
+		a.confirmAction(locales.Text("删除历史记录"), fmt.Sprintf(locales.Text("将从历史中移除 %s。该工作区没有已保存的会话。"), workspaceLabel(root)), nil, func() {
 			a.hideWorkspaceVisit(root)
 		})
 		return

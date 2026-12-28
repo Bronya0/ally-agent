@@ -18,6 +18,7 @@ func TestToolDetailOnlyMountedWhileOpen(t *testing.T) {
 		{"scheduled_task", `{"action":"list"}`, "hidden task", map[string]any{"tasks": []any{map[string]any{"name": "hidden task"}}}},
 		{"ssh_cluster", `{}`, "hidden server", map[string]any{"servers": []any{map[string]any{"alias": "hidden server"}}}},
 		{"delete", `{"paths":["removed.txt"]}`, "removed.txt", map[string]any{"paths": []any{map[string]any{"path": "removed.txt", "ok": true}}}},
+		{"remote_delete_path", `{"paths":["/tmp/removed.txt"]}`, "/tmp/removed.txt", map[string]any{"results": []any{map[string]any{"path": "/tmp/removed.txt", "ok": true}}}},
 		{"render_html", `{"title":"page","html":"<p>hidden html</p>"}`, "hidden html", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -43,10 +44,14 @@ func TestToolDetailOnlyMountedWhileOpen(t *testing.T) {
 					}
 					continue
 				}
-				if strings.Contains(strings.Join(tt.Texts(), " "), tc.detail) != (step == 1) {
+				wantOpen := step == 1
+				if tc.name == "delete" || tc.name == "remote_delete_path" {
+					wantOpen = !wantOpen
+				}
+				if tt.HasText(tc.detail) != wantOpen {
 					t.Fatalf("step %d: %v", step, tt.Texts())
 				}
-				if step != 1 && len(a.previewRequests) > 0 {
+				if !wantOpen && len(a.previewRequests) > 0 {
 					t.Fatal("closed card requested a WebView")
 				}
 			}

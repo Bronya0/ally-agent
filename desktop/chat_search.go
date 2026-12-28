@@ -287,8 +287,7 @@ func chatSearchScanTail(messages []map[string]any, s *chatSearch, last int) ([]c
 	if budget <= 0 {
 		return out, true
 	}
-	matches, truncated := chatSearchScanMessage(messages[last], last, s, budget, out)
-	return matches, truncated
+	return chatSearchScanMessage(messages[last], last, s, budget, out)
 }
 
 type chatSearchQueryOptions struct {
@@ -399,18 +398,6 @@ func (s *chatSearch) chatSearchPattern() (*regexp.Regexp, error) {
 	return s.pattern, s.patternErr
 }
 
-func chatSearchCompute(t *conversation, s *chatSearch) []chatSearchMatch {
-	matches, _ := chatSearchComputeBounded(t, s)
-	return matches
-}
-
-// chatSearchComputeBounded is chatSearchScanAll without the byte accounting, for
-// callers that only want the hits.
-func chatSearchComputeBounded(t *conversation, s *chatSearch) ([]chatSearchMatch, bool) {
-	out, truncated, _, _ := chatSearchScanAll(t.Messages, s)
-	return out, truncated
-}
-
 // chatSearchScanAll scans at most chatSearchMaxBytes on the UI thread and reports
 // the bytes it read before the last message that held text and in total, so a
 // later tail scan can stay inside the same budget. It never splits a message's
@@ -421,7 +408,8 @@ func chatSearchScanAll(messages []map[string]any, s *chatSearch) (out []chatSear
 	if strings.TrimSpace(s.Query) == "" {
 		return nil, false, 0, 0
 	}
-	if _, err := s.chatSearchPattern(); err != nil {
+	re, err := s.chatSearchPattern()
+	if err != nil {
 		return nil, false, 0, 0
 	}
 	for i, m := range messages {
@@ -433,7 +421,7 @@ func chatSearchScanAll(messages []map[string]any, s *chatSearch) (out []chatSear
 		if content == "" {
 			continue
 		}
-		out, truncated = chatSearchScanMessage(m, i, s, chatSearchMaxBytes-total, out)
+		out, truncated = s.scanContent(content, i, re, chatSearchMaxBytes-total, out)
 		total = prefix + min(len(content), chatSearchMaxBytes-prefix)
 		if truncated || len(out) >= chatSearchMaxMatches {
 			return out, truncated, prefix, total
@@ -450,16 +438,31 @@ func chatSearchScanMessage(m map[string]any, index int, s *chatSearch, budget in
 	}
 	source := messageDisplayContent(m)
 	re, err := s.chatSearchPattern()
-	if err != nil || source == "" || budget <= 0 {
+	if err != nil || source == "" {
 		return out, budget <= 0 && source != ""
+	}
+	return s.scanContent(source, index, re, budget, out)
+}
+
+func (s *chatSearch) scanContent(source string, index int, re *regexp.Regexp, budget int, out []chatSearchMatch) ([]chatSearchMatch, bool) {
+	if budget <= 0 {
+		return out, true
 	}
 	truncated := len(source) > budget
 	if truncated {
 		// Parsing only the source that fits keeps both parser work and search work
 		// inside the transcript-wide byte budget.
 		source = source[:budget]
-		for len(source) > 0 && !utf8.ValidString(source) {
-			source = source[:len(source)-1]
+		// Stop at the first invalid byte, including a split final rune.
+		if !utf8.ValidString(source) {
+			for i, r := range source {
+				if r == utf8.RuneError {
+					if _, size := utf8.DecodeRuneInString(source[i:]); size == 1 {
+						source = source[:i]
+						break
+					}
+				}
+			}
 		}
 	}
 	if len(source) == 0 {
@@ -498,66 +501,25 @@ func chatSearchScanMessage(m map[string]any, index int, s *chatSearch, budget in
 	if len(spans) == 0 {
 		return out, truncated || limited
 	}
-	mapped := make([]chatSearchMatch, 0, len(spans))
-	// Only code and a possibly truncated terminal table affect whether
-	// a projected hit can be highlighted. Ordinary paragraphs must not
-	// be revisited for every match.
-	var restricted []int
-	for i, block := range projection.blocks {
-		if hasCodeSearchRun(block) || (truncated && block.tableCell && block.tableTail) {
-			restricted = append(restricted, i)
-		}
-	}
-	codeHits := make(map[int]int)
+	base := len(out)
 	for _, span := range spans {
 		start, end, ok := chatSearchMarkdownSourceRange(projection, span[0], span[1])
 		if !ok {
 			continue
 		}
-		match := chatSearchMatch{Message: index, Start: start, End: end}
-		mapped = append(mapped, match)
-		for _, blockIndex := range restricted {
-			block := projection.blocks[blockIndex]
-			if !hasCodeSearchRun(block) || block.start >= end || block.end <= start {
-				continue
-			}
-			codeHits[blockIndex]++
-		}
+		out = append(out, chatSearchMatch{Message: index, Start: start, End: end})
 	}
-	for _, match := range mapped {
-		highlightable := true
-		for _, blockIndex := range restricted {
-			block := projection.blocks[blockIndex]
-			intersects := block.start < match.End && block.end > match.Start
-			if hasCodeSearchRun(block) && intersects && codeHits[blockIndex] > chatSearchCodeMaxSpans {
-				highlightable = false
-				break
-			}
-			if truncated && intersects && ((block.codeBlock && block.end >= len(source)-2) || (block.tableCell && block.tableTail)) {
-				highlightable = false
-				break
-			}
-		}
-		if !highlightable {
-			s.highlightSkipped = true
-			continue
-		}
-		out = append(out, match)
-		if len(out) >= chatSearchMaxMatches {
-			return out, false
-		}
+	if truncated || len(out)-base > chatSearchCodeMaxSpans {
+		kept := filterMarkdownHits(out[base:], projection.blocks, len(source), truncated)
+		s.highlightSkipped = s.highlightSkipped || base+kept < len(out)
+		out = out[:base+kept]
 	}
-	return out, truncated || limited
+	return out, len(out) < chatSearchMaxMatches && (truncated || limited)
 }
 
-// chatSearchSpans finds the byte ranges of the query in one message. The offsets
+// chatSearchSpansBounded finds the byte ranges of the query in one message. The offsets
 // always address the original text: a lowercased copy changes length for a few
 // runes, which sliced the wrong bytes or even panicked.
-func chatSearchSpans(text string, s *chatSearch, re *regexp.Regexp, limit int) [][2]int {
-	spans, _ := chatSearchSpansBounded(text, s, re, limit)
-	return spans
-}
-
 func chatSearchSpansBounded(text string, s *chatSearch, re *regexp.Regexp, limit int) ([][2]int, bool) {
 	if limit <= 0 {
 		return nil, false
@@ -612,10 +574,13 @@ func chatSearchSpansBounded(text string, s *chatSearch, re *regexp.Regexp, limit
 	// Keep source byte positions in a bounded ring instead of lowercasing text,
 	// which changes byte lengths for some Unicode characters.
 	starts := s.literalStarts
-	matched, count := 0, 0
+	matched, next := 0, 0
 	for at, r := range text {
-		starts[count%len(starts)] = at
-		count++
+		starts[next] = at
+		next++
+		if next == len(starts) {
+			next = 0
+		}
 		r = chatSearchFoldRune(r)
 		for matched > 0 && r != needle[matched] {
 			matched = s.literalPrefix[matched-1]
@@ -624,7 +589,7 @@ func chatSearchSpansBounded(text string, s *chatSearch, re *regexp.Regexp, limit
 			matched++
 		}
 		if matched == len(needle) {
-			start := starts[(count-len(needle))%len(starts)]
+			start := starts[next]
 			_, size := utf8.DecodeRuneInString(text[at:])
 			end := at + size
 			if !s.WholeWord || chatSearchWordBoundary(text, start, end) {
@@ -835,17 +800,6 @@ func (a *desktop) chatSearchMessageMatch(t *conversation, index int) bool {
 	return s.byMessage[index]
 }
 
-// beginChatSearchFrame keys the transcript once for the frame the transcript is
-// about to build: every visible message asks whether it holds a hit, and the key
-// walks all of them.
-func (a *desktop) beginChatSearchFrame(t *conversation) {
-	s := &t.uiState().Search
-	s.frameKey = ""
-	if s.Open.Peek() {
-		a.chatSearchMatches(t)
-	}
-}
-
 // chatSearchBlock overlays search backgrounds on the visible inline runs of
 // paragraph and heading blocks. List markers and quote indentation remain in the
 // native renderer; inline emphasis, code and links are rebuilt as rich text/link
@@ -866,14 +820,6 @@ func (a *desktop) chatSearchBlock(t *conversation, message int) func(doc *parser
 		a.chatSearchMark(t, message, doc.Block(index), text, spans, sources, runs, base)
 		return true
 	}
-}
-
-// chatSearchBlockSpans reports the visible text and matched runs of a paragraph,
-// heading or table cell, with the source offset needed to identify the current
-// match. Code blocks use their own line-based projection.
-func chatSearchBlockSpans(doc *parser.Document, index, message int, s *chatSearch) (string, [][2]int, int, bool) {
-	text, spans, _, _, base, ok := chatSearchBlockProjection(doc, index, message, s)
-	return text, spans, base, ok
 }
 
 func chatSearchBlockProjection(doc *parser.Document, index, message int, s *chatSearch) (string, [][2]int, []int, []chatSearchMarkdownRun, int, bool) {
@@ -918,10 +864,6 @@ func chatSearchBlockProjectionFor(doc *parser.Document, index, message int, s *c
 	}
 	// Direct unit callers may supply matches without passing through the scan.
 	return chatSearchMarkdownInlineBlock(doc, index)
-}
-
-func hasCodeSearchRun(block chatSearchMarkdownBlock) bool {
-	return block.codeBlock
 }
 
 func chatSearchMarkdownBlockSpans(projection chatSearchMarkdownBlock, message int, matches []chatSearchMatch) ([][2]int, []int) {

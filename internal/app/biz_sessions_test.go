@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,12 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 )
+
+func writeCompressedHistoryPayload(diskPath string, payload any) error {
+	return writeGzipFileAtomic(diskPath, ".history-*.tmp", func(w io.Writer) error {
+		return json.NewEncoder(w).Encode(payload)
+	})
+}
 
 func TestRenameSessionPersistsIndexAndSnapshot(t *testing.T) {
 	t.Parallel()

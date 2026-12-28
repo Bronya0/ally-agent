@@ -16,6 +16,7 @@ import (
 	"math"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -179,14 +180,6 @@ func (a *App) GetWorkspaceTokenUsage(workspace string) WorkspaceTokenUsage {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.workspaceTokenUsage[key]
-}
-
-// ResetWorkspaceTokenUsage resets cumulative token usage for a workspace.
-func (a *App) ResetWorkspaceTokenUsage(workspace string) {
-	key := workspaceUsageKey(workspace)
-	a.mu.Lock()
-	delete(a.workspaceTokenUsage, key)
-	a.mu.Unlock()
 }
 
 // recordWorkspaceTokenUsage adds one LLM call to the workspace's running total.
@@ -1052,7 +1045,7 @@ func (a *App) handlePlan(sessionID string, req PlanRequest) (any, error) {
 	// revision counts changes, and the panel already shows this plan. The result
 	// block is what tells the model nothing moved — naming the step the plan is
 	// already on lands here.
-	changed := !planStepsEqual(list, stored)
+	changed := !slices.Equal(list, stored)
 	if changed {
 		a.plans[sid] = list
 		a.planRevisions[sid]++
@@ -1241,21 +1234,6 @@ func firstPlanStepWithTitle(list []PlanStep, title string) int {
 		}
 	}
 	return -1
-}
-
-// planStepsEqual reports whether two plans are the same titles in the same
-// statuses. handlePlan uses it to keep a write that changes nothing from
-// counting as a change.
-func planStepsEqual(a, b []PlanStep) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func clonePlan(list []PlanStep) []PlanStep {

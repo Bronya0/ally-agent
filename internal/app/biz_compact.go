@@ -466,7 +466,7 @@ func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, in
 		"sessionId": sessionID, "tokensBefore": tokensBefore, "messages": len(history),
 		"timeoutMs": int(compactionTimeout(cfg).Milliseconds()),
 	})
-	deltaEmitter := newCompactDeltaEmitter(sessionID, a.emitMap())
+	deltaEmitter := a.withThinkingPreview(newCompactDeltaEmitter(sessionID, a.emitMap()))
 	fullSummary, usage, err := func() (string, *modelUsage, error) {
 		// Remaining coalesced deltas must reach the UI before compact:done.
 		defer deltaEmitter.finish()

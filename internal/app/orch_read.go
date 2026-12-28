@@ -142,10 +142,6 @@ func resolveReadStartLine(startLine, endLine, tailLines int) (int, error) {
 	return -tailLines, nil
 }
 
-func (a *App) batchReadFilesWithConfig(cfg ConfigState, req BatchReadRequest) (*BatchReadResult, error) {
-	return a.batchReadFilesWithContext(context.Background(), cfg, req)
-}
-
 func (a *App) batchReadFilesWithContext(ctx context.Context, cfg ConfigState, req BatchReadRequest) (*BatchReadResult, error) {
 	pending, err := collectPendingBatchReads(req)
 	if err != nil {
@@ -609,14 +605,6 @@ func resolveReadFilePath(cfg ConfigState, requested string) (string, error) {
 }
 
 type readFileSnapshot func(ReadFileRequest) (ReadFileResult, error)
-
-func (a *App) readFileWithConfig(cfg ConfigState, req ReadFileRequest) (ReadFileResult, error) {
-	snapshot, err := a.loadReadFileSnapshot(cfg, req)
-	if err != nil {
-		return ReadFileResult{}, err
-	}
-	return snapshot(req)
-}
 
 func (a *App) loadReadFileSnapshot(cfg ConfigState, req ReadFileRequest) (readFileSnapshot, error) {
 	path, err := resolveReadFilePath(cfg, req.Path)

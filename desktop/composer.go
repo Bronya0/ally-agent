@@ -915,7 +915,12 @@ func (a *desktop) composerStatusRow(t *conversation) {
 				return v.thinkingTokens
 			}
 			ui.Show(func() bool { return mode.retry == nil && (mode.busy || mode.compact) && tokenCount() > 0 }, func() {
-				ui.Text(func() string { return "Thinking " + fmtK(tokenCount()) + " tokens" }).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.SingleLine(true))
+				ui.Text(func() string {
+					if text := value.Get().thinkingPreview; text != "" {
+						return text
+					}
+					return "Thinking " + fmtK(tokenCount()) + " tokens"
+				}).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.MinWidth(0), style.SingleLine(true))
 			})
 		})
 	})
@@ -2113,7 +2118,7 @@ func (a *desktop) compact(t *conversation, fast bool) {
 	}
 	st.CompactBusy, st.compactResultWait = true, true
 	a.refreshNativeTray()
-	st.CompactThinking = 0
+	st.resetCompactThinking()
 	// The summarising model is the Tab's, exactly as a chat request would use it:
 	// the backend cannot read Tab state, and a session restored from disk has no
 	// frozen model of its own yet.
@@ -2140,7 +2145,7 @@ func (a *desktop) compact(t *conversation, fast bool) {
 			if err != nil {
 				st.CompactBusy, st.compactResultWait = false, false
 				a.refreshNativeTray()
-				st.CompactThinking = 0
+				st.resetCompactThinking()
 				st.CompactNote = ""
 				t.publishActivity()
 				a.notify(locales.Text("压缩失败：") + err.Error())
@@ -2159,7 +2164,7 @@ func (a *desktop) finishCompact(t *conversation, result map[string]any, fast boo
 	defer a.refreshNativeTray()
 	st := t.uiState()
 	st.CompactBusy, st.compactResultWait = false, false
-	st.CompactThinking = 0
+	st.resetCompactThinking()
 	st.CompactNote = ""
 	defer t.publishActivity()
 	if fast && !boolOf(result, "changed") {
@@ -2270,7 +2275,7 @@ func (t *conversation) setDraft(text string) {
 type chatActivity struct {
 	busy, waitingChildren, parentInterrupted, compact, attachmentLoading bool
 	retry                                                                *retryInfo
-	compactNote                                                          string
+	compactNote, thinkingPreview                                         string
 	thinkingTokens, compactTokens, attachments                           int
 }
 
@@ -2283,7 +2288,8 @@ func (t *conversation) activitySnapshot() chatActivity {
 	return chatActivity{
 		busy: t.Busy, waitingChildren: st.WaitingChildren, parentInterrupted: st.ParentInterrupted, compact: st.CompactBusy,
 		attachmentLoading: t.AttachmentLoading, retry: st.Retry, compactNote: st.CompactNote,
-		thinkingTokens: (st.ThinkingBytes + 3) / 4, compactTokens: compactThinkingTokens(st), attachments: len(t.PendingAttachments),
+		thinkingPreview: strings.TrimSpace(st.thinkingPreview),
+		thinkingTokens:  (st.ThinkingBytes + 3) / 4, compactTokens: compactThinkingTokens(st), attachments: len(t.PendingAttachments),
 	}
 }
 

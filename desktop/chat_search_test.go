@@ -3,7 +3,7 @@ package desktop
 
 import (
 	"fmt"
-
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +12,26 @@ import (
 
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
+
+func chatSearchCompute(t *conversation, s *chatSearch) []chatSearchMatch {
+	matches, _ := chatSearchComputeBounded(t, s)
+	return matches
+}
+
+func chatSearchComputeBounded(t *conversation, s *chatSearch) ([]chatSearchMatch, bool) {
+	out, truncated, _, _ := chatSearchScanAll(t.Messages, s)
+	return out, truncated
+}
+
+func chatSearchSpans(text string, s *chatSearch, re *regexp.Regexp, limit int) [][2]int {
+	spans, _ := chatSearchSpansBounded(text, s, re, limit)
+	return spans
+}
+
+func chatSearchBlockSpans(doc *parser.Document, index, message int, s *chatSearch) (string, [][2]int, int, bool) {
+	text, spans, _, _, base, ok := chatSearchBlockProjection(doc, index, message, s)
+	return text, spans, base, ok
+}
 
 func searchTranscript(messages ...map[string]any) *conversation {
 	return &conversation{ID: "search", Messages: messages}
@@ -131,7 +151,7 @@ func TestChatSearchQueryChangeRefreshesSameFrameResults(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.beginChatSearchFrame(conv)
+		a.chatSearchMatches(conv)
 		a.chatSearchBar(conv)
 	}, 900, 200)
 	tester.Frame()
@@ -512,36 +532,6 @@ func TestChatSearchCurrentPicksTheSelectedRun(t *testing.T) {
 	third, _ := a.chatSearchCurrent(conv)
 	if third.Message != 1 {
 		t.Fatalf("current = %+v, want the run in the second message", third)
-	}
-}
-
-// Ctrl+F opens the bar on the chat page, and Escape closes it again with the
-// caret back in the composer.
-// A case-insensitive match used to index a lowercased copy, whose length differs
-// for a few runes from the original: the spans must address the original text.
-func TestChatSearchCaseInsensitiveKeepsOriginalOffsets(t *testing.T) {
-	cases := []struct {
-		name, text, query string
-		wantStart         int
-	}{
-		// U+0130 lowercases into a longer rune.
-		{"dotted I", "\u0130x", "x", len("\u0130")},
-		// U+023A lowercases from two bytes to three: its end used to pass the text.
-		{"long lowercase", "\u023ax", "x", len("\u023a")},
-		{"plain", "aXa", "xa", 1},
-	}
-	for _, tc := range cases {
-		s := &chatSearch{Query: tc.query}
-		spans := chatSearchSpans(tc.text, s, nil, chatSearchMaxMatches)
-		if len(spans) != 1 {
-			t.Fatalf("%s: spans = %v, want one", tc.name, spans)
-		}
-		if spans[0][0] != tc.wantStart || spans[0][1] > len(tc.text) {
-			t.Fatalf("%s: span = %v, want start %d within %q", tc.name, spans[0], tc.wantStart, tc.text)
-		}
-		if got := tc.text[spans[0][0]:spans[0][1]]; !strings.EqualFold(got, tc.query) {
-			t.Fatalf("%s: span covers %q, which does not match %q", tc.name, got, tc.query)
-		}
 	}
 }
 

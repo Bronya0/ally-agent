@@ -187,12 +187,6 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 				assistant.WriteString(event.Delta)
 				emitModelStreamEvent(onEvent, modelStreamEvent{ContentDelta: event.Delta})
 			}
-		case "response.output_item.added":
-			if event.Item != nil && event.Item.Type == "function_call" {
-				idx := ensureResponsesToolCall(&toolCalls, toolIndexByOutput, toolIndexByItemID, int64(event.OutputIndex), event.Item.ID)
-				updateToolCallFromResponsesItem(&toolCalls[idx], *event.Item)
-				toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
-			}
 		case "response.function_call_arguments.delta":
 			idx := ensureResponsesToolCall(&toolCalls, toolIndexByOutput, toolIndexByItemID, int64(event.OutputIndex), event.ItemID)
 			args := &toolCalls[idx].Function.Arguments
@@ -211,12 +205,16 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 				toolCalls[idx].Function.Arguments = event.Arguments
 			}
 			toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
-		case "response.output_item.done":
-			if event.Item != nil && event.Item.Type == "function_call" {
+		case "response.output_item.added", "response.output_item.done":
+			if event.Item == nil {
+				break
+			}
+			switch {
+			case event.Item.Type == "function_call":
 				idx := ensureResponsesToolCall(&toolCalls, toolIndexByOutput, toolIndexByItemID, int64(event.OutputIndex), event.Item.ID)
 				updateToolCallFromResponsesItem(&toolCalls[idx], *event.Item)
 				toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
-			} else if event.Item != nil && event.Item.Type == "reasoning" {
+			case event.Type == "response.output_item.done" && event.Item.Type == "reasoning":
 				// Capture the completed reasoning item (its encrypted_content is
 				// only complete at output_item.done) for stateless replay on the
 				// next request of this tool loop. Every documented field is kept so
@@ -225,7 +223,7 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 				if captured, ok := captureResponsesReasoningItem(responsesEventItem(rawEvent)); ok {
 					reasoningItems = append(reasoningItems, captured)
 				}
-			} else if event.Item != nil && event.Item.Type == "image_generation_call" {
+			case event.Type == "response.output_item.done" && event.Item.Type == "image_generation_call":
 				imageCall := responsesEventItem(rawEvent)
 				emitImage(imageCall.ID, imageCall.Result, false)
 			}

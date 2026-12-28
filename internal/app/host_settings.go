@@ -38,8 +38,7 @@ func (a *App) SaveNativeSettings(req NativeSettingsRequest) error {
 		*current = applyOwnedSettingsChanges(*current, req.Base, req.Draft)
 	}
 	if req.BackgroundPath != nil {
-		_, err := a.saveBackgroundImageFromFile(*req.BackgroundPath, apply)
-		return err
+		return a.saveBackgroundImageFromFile(*req.BackgroundPath, apply)
 	}
 	return a.saveSettingsConfig(func(current *ConfigState) error {
 		apply(current)

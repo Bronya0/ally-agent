@@ -325,13 +325,6 @@ func (a *desktop) editorDocument(scope editorScope, path string) *workspaceFile 
 	return nil
 }
 
-func activateEditorGroup(state *workspaceEditorState, group int, interacting bool) {
-	if state != nil && interacting && state.Groups[group] != nil && editorLayoutHasGroup(state.Layout, group) {
-		state.ActiveGroup = group
-		state.ChatOnly = false
-	}
-}
-
 func (a *desktop) activateChatContent(state *workspaceEditorState, interacting bool) {
 	if state == nil || !interacting {
 		return
@@ -804,18 +797,6 @@ func (a *desktop) openLoadedEditorDocument(scope editorScope, path string, group
 	a.selectEditorDocument(scope, path, group, true)
 }
 
-func (a *desktop) focusEditorGroup(scope editorScope, group int) {
-	state := a.editorState(scope)
-	if state.Groups[group] == nil || !editorLayoutHasGroup(state.Layout, group) {
-		return
-	}
-	if path := state.Groups[group].Active; path != "" {
-		a.selectEditorDocument(scope, path, group, false)
-	} else {
-		a.selectEditorDocument(scope, "", group, false)
-	}
-}
-
 func removeEditorLayoutLeaf(node **editorLayoutNode, group int) bool {
 	if *node == nil || (*node).leaf() {
 		return false
@@ -878,13 +859,6 @@ func (a *desktop) cycleExplorerLayout(scope editorScope) {
 	a.toggleChatEditorLayout(scope)
 }
 
-func (a *desktop) showEditorOnly(scope editorScope) {
-	state := a.editorState(scope)
-	state.ChatOnly = false
-	state.ChatVisible = false
-	a.refreshEditorLayout()
-}
-
 func nextEditorLayoutID(state *workspaceEditorState) uint64 {
 	id := state.NextLayoutID
 	if id == 0 {
@@ -935,20 +909,6 @@ func addEditorGroup(state *workspaceEditorState) int {
 	state.NextGroup = group + 1
 	state.Groups[group] = &editorGroupState{}
 	return group
-}
-
-func (a *desktop) splitEditorGroup(scope editorScope, direction editorSplitDirection) {
-	state := a.editorState(scope)
-	active := a.editorGroupIndex(scope)
-	newGroup := addEditorGroup(state)
-	node := newEditorSplitNode(state, direction, active, newGroup)
-	if !replaceEditorLayoutLeaf(&state.Layout, active, node) {
-		delete(state.Groups, newGroup)
-		return
-	}
-	state.Split = true
-	state.ActiveGroup = newGroup
-	a.touchUI("active-file")
 }
 
 func (a *desktop) dockEditorTabToEdge(scope editorScope, source int, path string, direction editorSplitDirection) {

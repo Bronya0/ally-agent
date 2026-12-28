@@ -16,6 +16,14 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
+func (a *App) readFileWithConfig(cfg ConfigState, req ReadFileRequest) (ReadFileResult, error) {
+	snapshot, err := a.loadReadFileSnapshot(cfg, req)
+	if err != nil {
+		return ReadFileResult{}, err
+	}
+	return snapshot(req)
+}
+
 func TestForegroundCommandTimeoutTerminatesWithoutService(t *testing.T) {
 	a := newIsolatedTestApp(t)
 	t.Cleanup(a.stopAllServices)
@@ -263,7 +271,7 @@ func TestEditRollbackPreservesRawUTF16(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(sub, 0700) })
 	}
-	_, err := a.editFilesWithConfig(a.config, []FileTextEdits{{Path: "a.txt", Changes: []TextChange{{OldText: "a", NewText: "A"}}}, {Path: "sub/b.txt", Changes: []TextChange{{OldText: "b", NewText: "B"}}}})
+	_, err := a.editFiles(t.Context(), a.config, []FileTextEdits{{Path: "a.txt", Changes: []TextChange{{OldText: "a", NewText: "A"}}}, {Path: "sub/b.txt", Changes: []TextChange{{OldText: "b", NewText: "B"}}}})
 	if toolErrorCode(err) != "E_EDIT_COMMIT" {
 		t.Fatalf("expected commit refusal: %v", err)
 	}
@@ -297,7 +305,7 @@ func TestReadBatchKeepsExplicitSourceRangesWhole(t *testing.T) {
 		}
 		req.Files = append(req.Files, BatchReadFileRequest{Path: p, StartLine: 1, EndLine: 50})
 	}
-	r, err := a.batchReadFilesWithConfig(a.config, req)
+	r, err := a.batchReadFilesWithContext(t.Context(), a.config, req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +341,7 @@ func TestLargeLogTailLocalAndRemoteShareReadOnlyContract(t *testing.T) {
 func TestMissingReadKeepsNextStepAndCancellationIsBounded(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedToolTestApp(t)
-	r, err := a.batchReadFilesWithConfig(a.config, BatchReadRequest{Files: []BatchReadFileRequest{{Path: "missing.txt"}}})
+	r, err := a.batchReadFilesWithContext(t.Context(), a.config, BatchReadRequest{Files: []BatchReadFileRequest{{Path: "missing.txt"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

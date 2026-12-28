@@ -49,8 +49,7 @@ func TestNativeVideoKeepsWorkspaceWebViewAndReleasesBoth(t *testing.T) {
 	root := t.TempDir()
 	web := &fakeWorkspacePreview{body: "image"}
 	life := workspacePreviewLifecycle{mounted: map[string]*mountedWorkspacePreview{workspaceKey(root): {key: workspacePreviewTestKey(root, "image.jpg"), surface: web, autoplay: true}}}
-	_, pending := life.beginLoad(root, "clip.mp4")
-	life.finishLoad(pending)
+	life.suspendMounted(root, "clip.mp4")
 	video := &nativeVideoPreview{}
 	key := workspacePreviewTestKey(root, "clip.mp4")
 	if err := life.mount(key, true, func() (workspacePreviewSurface, error) { return video, nil }, func(workspacePreviewSurface) error { return nil }); err != nil {
@@ -59,8 +58,7 @@ func TestNativeVideoKeepsWorkspaceWebViewAndReleasesBoth(t *testing.T) {
 	if life.mountedFor(key) != video || web.destroys != 0 {
 		t.Fatal("video replaced the retained workspace WebView")
 	}
-	_, pending = life.beginLoad(root, "next.jpg")
-	life.finishLoad(pending)
+	life.suspendMounted(root, "next.jpg")
 	if life.mountedFor(key) != nil || video.generation != 1 || web.destroys != 0 {
 		t.Fatal("switch did not stop video while retaining WebView")
 	}

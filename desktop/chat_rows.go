@@ -46,19 +46,23 @@ func (t *conversation) chatRows() []chatRow {
 	return st.chatRowsMemo.get(key, func(chatRowsKey) []chatRow {
 		// Published descriptors belong to the native List until the next
 		// publication. Never overwrite the backing array of the prior snapshot.
-		rows := make([]chatRow, 0, min(len(st.chatRowsMemo.value)+1, len(t.Messages)+1))
+		starts := t.blockStarts()
+		rows := make([]chatRow, 0, len(starts)+1) // sentinel covers welcome; allow one Ask row
 		if len(t.Messages) > 0 && !hasWelcomeMessage(t) {
 			rows = append(rows, t.chatRowAt(welcomeRow))
 		}
-		starts := t.blockStarts()
 		for _, index := range starts[:len(starts)-1] {
 			rows = append(rows, t.chatRowAt(index))
 		}
-		for _, target := range t.placeRoundStats(st) {
+		targets := t.placeRoundStats(st)
+		for _, target := range targets {
 			rows = append(rows, t.chatRowAt(target))
 		}
 		if t.pendingAskID() != "" {
 			rows = append(rows, t.chatRowAt(askRow))
+		}
+		if len(targets) == 0 {
+			return rows
 		}
 		slices.SortFunc(rows, func(a, b chatRow) int { return a.message - b.message })
 		return slices.Compact(rows)

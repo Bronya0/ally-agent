@@ -15,6 +15,7 @@ package service
 
 import (
 	"math"
+	"strings"
 	"sync"
 	"unicode/utf8"
 )
@@ -32,6 +33,7 @@ const (
 type RollingBuffer struct {
 	mu        sync.Mutex
 	buf       []byte
+	head      int // oldest byte; nonzero only when storage is full
 	limit     int
 	total     int64
 	truncated bool
@@ -61,13 +63,19 @@ func (b *RollingBuffer) Write(p []byte) (int, error) {
 	keep := b.storageLimit()
 	if len(p) >= keep {
 		b.buf = append(b.buf[:0], p[len(p)-keep:]...)
+		b.head = 0
 		return len(p), nil
 	}
-	if overflow := len(b.buf) - (keep - len(p)); overflow > 0 {
-		copy(b.buf, b.buf[overflow:])
-		b.buf = b.buf[:len(b.buf)-overflow]
+	// Grow lazily, then overwrite only the bytes that leave the window.
+	n := min(keep-len(b.buf), len(p))
+	b.buf = append(b.buf, p[:n]...)
+	if rest := p[n:]; len(rest) > 0 {
+		written := copy(b.buf[b.head:], rest)
+		b.head += written
+		if b.head == keep {
+			b.head = copy(b.buf, rest[written:])
+		}
 	}
-	b.buf = append(b.buf, p...)
 	return len(p), nil
 }
 
@@ -93,11 +101,30 @@ func (b *RollingBuffer) TailSnapshot(limit int) (string, int64, bool) {
 	if limit <= 0 || limit > b.limit {
 		limit = b.limit
 	}
-	start := max(0, len(b.buf)-limit)
-	if start > 0 && start < len(b.buf) && !utf8.RuneStart(b.buf[start]) {
-		start = max(0, start-(utf8.UTFMax-1))
+	n := min(len(b.buf), limit)
+	if n == 0 {
+		return "", b.total, b.truncated
 	}
-	return TailString(string(b.buf[start:]), limit), b.total, b.truncated
+	if n < len(b.buf) && !utf8.RuneStart(b.buf[b.tailStart(n)]) {
+		n += min(utf8.UTFMax-1, len(b.buf)-n)
+	}
+	start := b.tailStart(n)
+	if n <= len(b.buf)-start {
+		return TailString(string(b.buf[start:start+n]), limit), b.total, b.truncated
+	}
+	var tail strings.Builder
+	tail.Grow(n)
+	tail.Write(b.buf[start:])
+	tail.Write(b.buf[:b.head])
+	return TailString(tail.String(), limit), b.total, b.truncated
+}
+
+func (b *RollingBuffer) tailStart(n int) int {
+	start := b.head - n
+	if start < 0 {
+		start += len(b.buf)
+	}
+	return start
 }
 
 // Restore replaces the buffer state with the given output. Used when
@@ -110,6 +137,7 @@ func (b *RollingBuffer) Restore(output []byte, total int64, truncated bool) {
 		truncated = true
 	}
 	b.buf = append(b.buf[:0], output...)
+	b.head = 0
 	b.total = max(total, int64(min(len(output), b.limit)))
 	b.truncated = truncated
 }

@@ -204,9 +204,9 @@ func TestClosingActiveFileClearsPlaybackIntent(t *testing.T) {
 func TestClosingWorkspaceCancelsPendingPreviewAndProperties(t *testing.T) {
 	root := t.TempDir()
 	a := &desktop{}
-	ctx, _ := a.workspacePreview.beginLoad(root, "pending.txt")
+	pending, ctx := a.beginEditorFileLoad(editorScope{root: root}, "pending.txt")
 	a.releaseWorkspaceFile(editorScope{root: root})
-	if ctx.Err() == nil || a.workspacePreview.pending != nil {
+	if ctx.Err() == nil || a.editorFileLoads[pending.key] != nil || a.finishEditorFileLoad(pending) {
 		t.Fatal("pending preview can reappear after closing workspace")
 	}
 	infoCtx, infoCancel := context.WithCancel(context.Background())

@@ -89,8 +89,6 @@ func validateStagedDMG(path string) error {
 	return nil
 }
 
-func validateMacAppBundle(path string) error { return validateMacUpdateBundle(path, "") }
-
 func validateMacUpdateBundle(path, tag string) error {
 	root, err := os.OpenRoot(path)
 	if err != nil {

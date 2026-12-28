@@ -217,49 +217,38 @@ func readSkillContent(sk SkillDefinition) (string, error) {
 	return string(data), nil
 }
 
-func (a *App) GetSkill(name string) (string, error) {
-	return a.GetSkillForWorkspace(name, "")
-}
-
-func (a *App) GetSkillForWorkspace(name, workspace string) (string, error) {
+func (a *App) readWorkspaceSkill(name, workspace string) (SkillDefinition, string, error) {
 	skills, err := a.listSkillsForWorkspace(workspace)
 	if err != nil {
-		return "", err
-	}
-	for _, sk := range skills {
-		if strings.EqualFold(sk.Name, name) {
-			return readSkillContent(sk)
-		}
-	}
-	return "", fmt.Errorf("skill not found: %s", name)
-}
-
-func (a *App) ActivateSkill(name string) (string, error) {
-	return a.ActivateSkillForWorkspace(name, "")
-}
-
-func (a *App) ActivateSkillForWorkspace(name, workspace string) (string, error) {
-	skills, err := a.listSkillsForWorkspace(workspace)
-	if err != nil {
-		return "", err
+		return SkillDefinition{}, "", err
 	}
 	for _, sk := range skills {
 		if strings.EqualFold(sk.Name, name) {
 			content, err := readSkillContent(sk)
-			if err != nil {
-				return "", err
-			}
-			if err := a.enableSkill(sk.Name); err != nil {
-				return "", err
-			}
-			dir, err := a.skillLoadDir(sk)
-			if err != nil {
-				return "", err
-			}
-			return renderSkillLoadedBlock(sk.Name, sk.Source, dir, "", content), nil
+			return sk, content, err
 		}
 	}
-	return "", fmt.Errorf("skill not found: %s", name)
+	return SkillDefinition{}, "", fmt.Errorf("skill not found: %s", name)
+}
+
+func (a *App) GetSkillForWorkspace(name, workspace string) (string, error) {
+	_, content, err := a.readWorkspaceSkill(name, workspace)
+	return content, err
+}
+
+func (a *App) ActivateSkillForWorkspace(name, workspace string) (string, error) {
+	sk, content, err := a.readWorkspaceSkill(name, workspace)
+	if err != nil {
+		return "", err
+	}
+	if err := a.enableSkill(sk.Name); err != nil {
+		return "", err
+	}
+	dir, err := a.skillLoadDir(sk)
+	if err != nil {
+		return "", err
+	}
+	return renderSkillLoadedBlock(sk.Name, sk.Source, dir, "", content), nil
 }
 
 type SkillState struct {
@@ -302,11 +291,6 @@ func (a *App) RefreshSkillState() (SkillState, error) {
 	return a.SkillStateForWorkspace("", true)
 }
 
-func (a *App) GetActiveSkills() []string {
-	state, _ := a.GetSkillState()
-	return state.Active
-}
-
 // listCachedSkillsForConfig resolves enabled skills for the request workspace.
 func (a *App) listCachedSkillsForConfig(cfg ConfigState) []SkillDefinition {
 	skills, err := a.listSkillsForConfig(cfg)
@@ -345,16 +329,6 @@ func (a *App) setDisabledSkillsMutation(mutator func([]string) []string) error {
 	}
 	return a.updateConfigAndPersist(func(cfg *ConfigState) {
 		cfg.DisabledSkills = normalizeSkillNameList(mutator(cfg.DisabledSkills))
-	})
-}
-
-func (a *App) setDisabledSkills(names []string) error {
-	if err := a.ensureInitialized(); err != nil {
-		return err
-	}
-	next := normalizeSkillNameList(names)
-	return a.updateConfigAndPersist(func(cfg *ConfigState) {
-		cfg.DisabledSkills = cloneStringSlice(next)
 	})
 }
 

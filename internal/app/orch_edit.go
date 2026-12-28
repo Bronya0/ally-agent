@@ -53,10 +53,6 @@ func withEditFileError(path string, err error) error {
 // string means "delete this text", which is why the declaration marks newText
 // required and the argument gate refuses a change that leaves it out.
 
-func (a *App) editFilesWithConfig(cfg ConfigState, files []FileTextEdits) (MultiEditResult, error) {
-	return a.editFiles(context.Background(), cfg, files)
-}
-
 // Both model entry points check cancellation after acquiring the write lock.
 // Preparation also rechecks before the first commit; an already-started commit
 // finishes (or rolls back) as one batch rather than stopping halfway through.

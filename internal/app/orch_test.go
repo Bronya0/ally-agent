@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -380,7 +381,7 @@ func TestEditToolSchemaIsBatchChangesOnly(t *testing.T) {
 		}
 	}
 	changeRequired, ok := items["required"].([]string)
-	if !ok || len(changeRequired) != 2 || !containsString(changeRequired, "oldText") || !containsString(changeRequired, "newText") {
+	if !ok || len(changeRequired) != 2 || !slices.Contains(changeRequired, "oldText") || !slices.Contains(changeRequired, "newText") {
 		t.Fatalf("edit change must require oldText and newText: %#v", items["required"])
 	}
 	for _, keyword := range []string{"oneOf", "anyOf", "allOf", "not"} {
@@ -388,15 +389,6 @@ func TestEditToolSchemaIsBatchChangesOnly(t *testing.T) {
 			t.Fatalf("edit change must not declare composite keyword %s: %#v", keyword, items)
 		}
 	}
-}
-
-func containsString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
 }
 
 func TestDetectWriteBatchConflictsSkipsLaterSamePathCalls(t *testing.T) {
@@ -2091,7 +2083,7 @@ func TestReadRejectsOfficeDocumentsWithAnydocGuidance(t *testing.T) {
 	app := newIsolatedTestApp(t)
 	cfg := ConfigState{Workspace: dir}
 
-	result, err := app.batchReadFilesWithConfig(cfg, BatchReadRequest{
+	result, err := app.batchReadFilesWithContext(t.Context(), cfg, BatchReadRequest{
 		Files: []BatchReadFileRequest{
 			{Path: "spec.docx"},
 			{Path: "deck.pptx"},
@@ -2124,7 +2116,7 @@ func TestBatchReadKeepsSamePathWithDifferentEffectiveRanges(t *testing.T) {
 	app := newIsolatedTestApp(t)
 	cfg := ConfigState{Workspace: dir}
 
-	result, err := app.batchReadFilesWithConfig(cfg, BatchReadRequest{
+	result, err := app.batchReadFilesWithContext(t.Context(), cfg, BatchReadRequest{
 		Files: []BatchReadFileRequest{
 			{Path: "sample.txt", EndLine: 1},
 			{Path: "sample.txt", StartLine: 2},
@@ -2223,7 +2215,7 @@ func TestBatchReadSupportsNegativeTailRange(t *testing.T) {
 	}
 
 	app := newIsolatedTestApp(t)
-	result, err := app.batchReadFilesWithConfig(ConfigState{Workspace: dir}, BatchReadRequest{
+	result, err := app.batchReadFilesWithContext(t.Context(), ConfigState{Workspace: dir}, BatchReadRequest{
 		Files: []BatchReadFileRequest{{Path: "sample.txt", StartLine: -2}},
 	})
 	if err != nil {
@@ -2341,7 +2333,7 @@ func TestBatchReadSilentlyFiltersMissingPathsAndDirectories(t *testing.T) {
 	}
 
 	app := newIsolatedTestApp(t)
-	result, err := app.batchReadFilesWithConfig(ConfigState{Workspace: dir}, BatchReadRequest{
+	result, err := app.batchReadFilesWithContext(t.Context(), ConfigState{Workspace: dir}, BatchReadRequest{
 		Files: []BatchReadFileRequest{
 			{Path: "missing.txt"},
 			{Path: "folder"},
@@ -2355,7 +2347,7 @@ func TestBatchReadSilentlyFiltersMissingPathsAndDirectories(t *testing.T) {
 		t.Fatalf("expected only the readable file, got %#v", result)
 	}
 
-	empty, err := app.batchReadFilesWithConfig(ConfigState{Workspace: dir}, BatchReadRequest{
+	empty, err := app.batchReadFilesWithContext(t.Context(), ConfigState{Workspace: dir}, BatchReadRequest{
 		Files: []BatchReadFileRequest{{Path: "missing.txt"}, {Path: "folder"}},
 	})
 	if err != nil {
@@ -2374,7 +2366,7 @@ func TestBatchReadKeepsMeaningfulReadErrors(t *testing.T) {
 	}
 
 	app := newIsolatedTestApp(t)
-	result, err := app.batchReadFilesWithConfig(ConfigState{Workspace: dir}, BatchReadRequest{
+	result, err := app.batchReadFilesWithContext(t.Context(), ConfigState{Workspace: dir}, BatchReadRequest{
 		Files: []BatchReadFileRequest{{Path: "missing.txt"}, {Path: "binary.dat"}},
 	})
 	if err != nil {
@@ -2646,7 +2638,7 @@ func TestExecuteToolEditRollsBackEarlierFilesWhenCommitFails(t *testing.T) {
 		{Path: "a.txt", Changes: []TextChange{{OldText: "alpha", NewText: "ALPHA"}}},
 		{Path: "sub/b.txt", Changes: []TextChange{{OldText: "beta", NewText: "BETA"}}},
 	}
-	_, err := app.editFilesWithConfig(cfg, files)
+	_, err := app.editFiles(t.Context(), cfg, files)
 	if err == nil {
 		t.Fatal("expected commit of b.txt to fail")
 	}

@@ -312,9 +312,19 @@ func (a *App) commitConfig(mutate func(*ConfigState) error) error {
 	contextChanged = scanChanged || contextInputsChanged(a.config, cfg)
 	// persistableConfig already detached the normalized result from the mutator.
 	a.config = cfg
-	a.configFallback = false
+	resumeHeartbeat := a.configFallback && len(cfg.Models) > 0
+	if resumeHeartbeat {
+		a.configFallback = false
+	}
 	a.subSlots.setLimit(cfg.SubagentConcurrency)
 	a.mu.Unlock()
+	if resumeHeartbeat {
+		// A monitor paused at startup has no timer. Never take its lock under a.mu.
+		h := &a.heartbeat
+		h.mu.Lock()
+		h.wakeLocked()
+		h.mu.Unlock()
+	}
 	if scanChanged {
 		a.clearSkillListCache()
 	}
@@ -916,7 +926,7 @@ func modelEntryFromLegacyFields(legacy ConfigState) ModelConfig {
 func (a ModelIdentity) Equal(b ModelIdentity) bool { return sameModelIdentity(a, b) }
 
 func sameModelIdentity(a, b ModelIdentity) bool {
-	if !sameModelSource(a, b) {
+	if !a.SameSource(b) {
 		return false
 	}
 	// OAuth 模型按账号区分，地址固定由协议决定；旧身份不带 baseUrl 也应命中。
@@ -926,10 +936,12 @@ func sameModelIdentity(a, b ModelIdentity) bool {
 	return normalizeIdentityBaseURL(a.BaseURL) == normalizeIdentityBaseURL(b.BaseURL)
 }
 
-// sameModelSource 比较加入 baseUrl 之前的身份字段。历史落盘的最近使用、
+// SameSource 比较加入 baseUrl 之前的身份字段。历史落盘的最近使用、
 // 子代理选择和旧任务只带这三项，回退匹配沿用它们。
-func sameModelSource(a, b ModelIdentity) bool {
-	return strings.EqualFold(strings.TrimSpace(a.ProviderName), strings.TrimSpace(b.ProviderName)) && strings.EqualFold(strings.TrimSpace(a.Model), strings.TrimSpace(b.Model)) && a.OAuthAccountID == b.OAuthAccountID
+func (a ModelIdentity) SameSource(b ModelIdentity) bool {
+	return a.OAuthAccountID == b.OAuthAccountID &&
+		strings.EqualFold(strings.TrimSpace(a.ProviderName), strings.TrimSpace(b.ProviderName)) &&
+		strings.EqualFold(strings.TrimSpace(a.Model), strings.TrimSpace(b.Model))
 }
 
 // legacyModelIDIdentity 固定旧版身份 JSON 的字段，老条目的 modelId 由它哈希
@@ -1048,7 +1060,7 @@ func exactModelIndex(models []ModelConfig, id ModelIdentity) int {
 func legacyModelIndex(models []ModelConfig, id ModelIdentity) (index int, ambiguous bool) {
 	index = -1
 	for i := range models {
-		if !sameModelSource(identityOfModel(models[i]), id) {
+		if !identityOfModel(models[i]).SameSource(id) {
 			continue
 		}
 		if index >= 0 {

@@ -2,13 +2,11 @@
 package desktop
 
 import (
+	"maps"
 	"slices"
 	"testing"
 )
 
-// The list builds a few rows either side of the viewport, so the handles and the
-// derived text of a long conversation stay near the size of the screen, and a
-// retired binding serves the next row instead of being registered again.
 func TestToolEventsRefreshCachedRowOwnership(t *testing.T) {
 	for _, tc := range []struct {
 		name, toolName string
@@ -29,8 +27,8 @@ func TestToolEventsRefreshCachedRowOwnership(t *testing.T) {
 			payload := map[string]any{"name": "subagent", "toolCallId": "parent", "result": tc.result}
 			a.applyToolEvent(conv, "tool:result", payload)
 			rows := conv.cachedTranscriptRows()
-			if rows == before || !slices.Equal(rows.childrenOf("parent"), []int{1}) {
-				t.Fatalf("result did not refresh child ownership: %v", rows.childrenOf("parent"))
+			if rows == before || !maps.Equal(rows.nested, map[int]string{1: "parent"}) {
+				t.Fatalf("result did not refresh child ownership: %v", rows.nested)
 			}
 			if got := conv.blockStarts(); !slices.Equal(got, []int{0, 2}) {
 				t.Fatalf("history still counts child activity as a block: %v", got)
@@ -44,7 +42,7 @@ func TestToolEventsRefreshCachedRowOwnership(t *testing.T) {
 				a.applyToolEvent(conv, "tool:result", map[string]any{
 					"name": "subagent", "toolCallId": "parent", "result": map[string]any{"agentId": "other"},
 				})
-				if got := conv.cachedTranscriptRows().childrenOf("parent"); len(got) != 0 {
+				if got := conv.cachedTranscriptRows().nested; len(got) != 0 {
 					t.Fatalf("changed agent ID retained the old child: %v", got)
 				}
 				if got := conv.blockStarts(); !slices.Equal(got, []int{0, 2}) {
@@ -76,10 +74,8 @@ func TestHistoryAppendMatchesFullOwnershipRebuild(t *testing.T) {
 				t.Fatalf("history %d: row %d changed owner", len(conv.Messages), i)
 			}
 		}
-		for id, children := range full.children {
-			if !slices.Equal(got.childrenOf(id), children) {
-				t.Fatalf("parent %s lost child order", id)
-			}
+		if !maps.Equal(got.nested, full.nested) {
+			t.Fatalf("history %d: row owners %v, full rebuild %v", len(conv.Messages), got.nested, full.nested)
 		}
 	}
 	check() // empty sentinel must not become a duplicate first row
@@ -127,14 +123,14 @@ func TestAppendedSubagentParentOnlyRebuildsWhenItClaimsOldRows(t *testing.T) {
 		map[string]any{"role": "tool_call", "name": "subagent", "toolCallId": "new"},
 		map[string]any{"role": "subagent", "parentToolCallId": "new"})
 	rows := conv.cachedTranscriptRows()
-	if rows != before || !slices.Equal(rows.childrenOf("new"), []int{2}) {
+	if rows != before || !maps.Equal(rows.nested, map[int]string{2: "new"}) {
 		t.Fatal("new parent and child did not extend the existing index")
 	}
 	conv.Messages = append(conv.Messages, map[string]any{"role": "subagent", "subId": "late"})
 	rows = conv.cachedTranscriptRows()
 	conv.Messages = append(conv.Messages, map[string]any{"role": "tool_call", "name": "subagent", "toolCallId": "parent", "result": map[string]any{"agentId": "late"}})
 	got := conv.cachedTranscriptRows()
-	if got == rows || !slices.Equal(got.childrenOf("parent"), []int{3}) {
+	if got == rows || !maps.Equal(got.nested, map[int]string{2: "new", 3: "parent"}) {
 		t.Fatal("late parent did not claim its existing child")
 	}
 }
@@ -170,23 +166,6 @@ func TestRoundFootersFollowSuggestions(t *testing.T) {
 	conv.chatRows()
 	if len(st.RoundAt) != 1 || st.RoundAt[2] != 1 {
 		t.Fatal("deleting suggestions retained a retired footer placement")
-	}
-}
-
-func TestRoundFooterLandsUnderTheTurnsLastRow(t *testing.T) {
-	// A cancelled or silent turn ends on tool records: the statistics belong
-	// under the card that draws them, not under the intermediate answer.
-	conv := &conversation{Messages: []map[string]any{
-		{"role": "user", "content": "question"},
-		{"role": "assistant", "content": "looking into it"},
-		{"role": "tool_call", "name": "command", "toolCallId": "a", "result": map[string]any{"exitCode": 0}},
-		{"role": "tool_call", "name": "read", "toolCallId": "b", "result": map[string]any{"content": "x"}},
-	}}
-	st := conv.uiState()
-	st.Round[1] = &roundStat{Done: true}
-	conv.chatRows()
-	if len(st.RoundAt) != 1 || st.RoundAt[2] != 1 {
-		t.Fatalf("the footer did not follow the turn's last row: %v", st.RoundAt)
 	}
 }
 
@@ -230,6 +209,18 @@ func TestEveryRoundFooterLandsOnARowThatDrawsIt(t *testing.T) {
 			}
 			st.Round[key] = &roundStat{Done: true}
 			rows := conv.chatRows()
+			// A trailing empty answer has no visible row at or after its key.
+			if name == "cancelled on an empty answer" {
+				if key != 3 || len(st.RoundAt) != 0 {
+					t.Fatalf("empty answer attached a footer to an earlier message: %v", st.RoundAt)
+				}
+				return
+			}
+			// The remaining turns end on the plain answer or the tool card.
+			want := min(2, len(messages)-1)
+			if len(st.RoundAt) != 1 || st.RoundAt[want] != 1 {
+				t.Fatalf("expected footer for message 1 at %d, got %v", want, st.RoundAt)
+			}
 			drawn := conv.cachedTranscriptRows()
 			for target := range st.RoundAt {
 				if drawn.kindAt(target) == rowSkipped {
@@ -289,6 +280,8 @@ func TestRowOwnershipDecidesWhoDraws(t *testing.T) {
 		{"role": "notice", "content": "note"},
 		{"role": "unknown"},
 		{"role": "unknown", "content": "text"},
+		{"role": "tool_call", "name": "subagent", "toolCallId": "call-x", "result": map[string]any{"agentId": "agent-7"}},
+		{"role": "subagent", "subId": "agent-7"},
 	}}
 	rows := newTranscriptRows(conv)
 	for _, tc := range []struct {
@@ -311,6 +304,8 @@ func TestRowOwnershipDecidesWhoDraws(t *testing.T) {
 		{12, rowPlain, "a notice draws itself"},
 		{13, rowSkipped, "an unknown role without content draws nothing"},
 		{14, rowPlain, "an unknown role with content still draws"},
+		{15, rowPlain, "the agent card owns the result"},
+		{16, rowSkipped, "child matched by agent id"},
 	} {
 		if got := rows.kindAt(tc.index); got != tc.want {
 			t.Errorf("message %d: kind %v, want %v (%s)", tc.index, got, tc.want, tc.why)
@@ -352,19 +347,9 @@ func TestToolGroupsDoNotCrossSubagentOwnership(t *testing.T) {
 		if got := rows.groupMembers(1); !slices.Equal(got, []int{1}) {
 			t.Fatalf("main group claimed subagent records: %v", got)
 		}
-		if got := rows.childrenOf("parent"); !slices.Equal(got, []int{2}) {
+		if got := rows.nested; !maps.Equal(got, map[int]string{2: "parent"}) {
 			t.Fatalf("parent lost its child: %v", got)
 		}
-	}
-}
-
-func TestSubagentChildIsFoundByAgentIDToo(t *testing.T) {
-	conv := &conversation{Messages: []map[string]any{
-		{"role": "tool_call", "name": "subagent", "toolCallId": "call-x", "result": map[string]any{"agentId": "agent-7"}},
-		{"role": "subagent", "subId": "agent-7"},
-	}}
-	if got := newTranscriptRows(conv).kindAt(1); got != rowSkipped {
-		t.Fatalf("child matched by agent id: kind %v, want skipped", got)
 	}
 }
 

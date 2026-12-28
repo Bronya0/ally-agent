@@ -76,6 +76,38 @@ func TestHeartbeatRound(t *testing.T) {
 	}
 }
 
+func TestHeartbeatResumesAfterRestoringModels(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	a.configFallback = true
+	model := ModelConfig{ModelID: "m_restored", Model: "restored", BaseURL: "http://127.0.0.1:1/v1"}
+	key := model.HeartbeatKey()
+	row := heartbeatSeries{Key: key, Samples: []int64{time.Now().Unix()}}
+	if err := a.writeHeartbeat(heartbeatFile{Minutes: 10, Rows: []heartbeatSeries{row}}); err != nil {
+		t.Fatal(err)
+	}
+	a.loadHeartbeat()
+	if err := a.updateConfigAndPersist(func(cfg *ConfigState) { cfg.CustomPrompt = "test" }); err != nil {
+		t.Fatal(err)
+	}
+	if a.heartbeatRound(t.Context()) != 0 || a.SaveHeartbeat(10, nil) == nil {
+		t.Fatal("missing settings must not discard monitored targets")
+	}
+	if err := a.updateConfigAndPersist(func(cfg *ConfigState) { cfg.Models = []ModelConfig{model} }); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-a.heartbeat.wake:
+	default:
+		t.Fatal("restored models left the heartbeat worker asleep")
+	}
+	if delay := a.heartbeatRound(t.Context()); delay <= 0 {
+		t.Fatal("heartbeat did not resume")
+	}
+	if _, health := a.HeartbeatSnapshot(); health[key].Good != 1 {
+		t.Fatal("lost history while settings were unavailable")
+	}
+}
+
 func TestHeartbeatHistory(t *testing.T) {
 	var s heartbeatSeries
 	now := time.Now().Unix()

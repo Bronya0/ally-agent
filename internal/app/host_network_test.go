@@ -32,7 +32,7 @@ func TestRunStreamEmitterUsesHostPayload(t *testing.T) {
 			a.events = nativeEventSink{send: sink.Emit}
 		}
 		emitter := a.runStreamEmitter("run", "session")
-		emitter.addReasoning("思考")
+		emitter.add("", "思考")
 		emitter.flush()
 		events, _ := sink.ring.since(0)
 		if len(events) != 1 || events[0].Name != "run:stream" {
@@ -52,6 +52,31 @@ func TestRunStreamEmitterUsesHostPayload(t *testing.T) {
 		if headless && (payload.Reasoning == nil || *payload.Reasoning != "思考") || !headless && payload.Reasoning != nil {
 			t.Fatalf("headless=%v: incorrect reasoning payload: %s", headless, events[0].Payload)
 		}
+	}
+}
+
+func TestNativeThinkingPreviewTracksLivePreference(t *testing.T) {
+	var payload map[string]any
+	a := &App{events: nativeEventSink{send: func(_ string, value any) { payload = value.(map[string]any) }}}
+	emitter := a.runStreamEmitter("run", "session")
+	a.SetNativeThinkingPreview(true)
+	text := strings.Repeat("中", 100) + "文"
+	emitter.add("", text)
+	emitter.flush()
+	tail, _ := payload["reasoningPreview"].(string)
+	if tail == "" || !strings.HasSuffix(text, tail) || len(tail) > 256 || payload["reasoningLen"] != len(text) || payload["reasoning"] != nil {
+		t.Fatalf("expected a bounded UTF-8 tail and full byte count, got %v", payload)
+	}
+	emitter.add("answer", text)
+	emitter.flush()
+	if payload["content"] != "answer" || payload["reasoningPreview"] != nil {
+		t.Fatalf("answer retained thinking preview: %v", payload)
+	}
+	a.SetNativeThinkingPreview(false)
+	emitter.add("", "next")
+	emitter.finish()
+	if payload["reasoningPreview"] != nil || payload["reasoningLen"] != len("next") {
+		t.Fatalf("preview remained enabled: %v", payload)
 	}
 }
 

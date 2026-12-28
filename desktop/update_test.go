@@ -29,6 +29,11 @@ func TestOnlyPackagedReleasesCheckAutomatically(t *testing.T) {
 	}
 }
 
+func snapshot(t *conversation) backend.SessionSnapshot {
+	s, _ := snapshotForPersistence(t)
+	return s
+}
+
 func TestSnapshotStoresDraftOutsideModelMessages(t *testing.T) {
 	tab := &conversation{ID: "draft", Draft: "未发送的草稿"}
 	stored := snapshot(tab)

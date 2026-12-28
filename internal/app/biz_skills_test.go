@@ -721,7 +721,7 @@ func TestSkillPanelTracksPinnedProjectAfterSave(t *testing.T) {
 	if state, err := a.SkillStateForWorkspace(active, false); err != nil || !skillNameInList(state.Active, name) {
 		t.Fatalf("skill not enabled after reload: %v", err)
 	}
-	if _, err := a.GetSkill(name); err == nil || a.config.Workspace != global {
+	if _, err := a.GetSkillForWorkspace(name, ""); err == nil || a.config.Workspace != global {
 		t.Fatal("desktop panel changed the global skill workspace")
 	}
 }

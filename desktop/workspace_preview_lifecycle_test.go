@@ -35,14 +35,11 @@ func TestWorkspaceImageSwitchKeepsCommittedFrame(t *testing.T) {
 	first := workspacePreviewTestKey(root, "first.png")
 	life := workspacePreviewLifecycle{mounted: map[string]*mountedWorkspacePreview{workspaceKey(root): {key: first, surface: p, autoplay: true}}}
 	t.Cleanup(life.release)
-	ctx, pending := life.beginLoad(root, "second.png")
+	life.suspendMounted(root, "second.png")
 	if life.mountedFor(first) != nil || life.retainedImageFor(first) != p || p.body != "decoded first frame" || p.resets != 0 {
 		t.Fatal("image switch cleared the committed frame")
 	}
-	_, latest := life.beginLoad(root, "third.webp")
-	if ctx.Err() == nil || life.finishLoad(pending) || !life.finishLoad(latest) {
-		t.Fatal("rapid selection accepted an outdated load")
-	}
+	life.suspendMounted(root, "third.webp")
 	third := workspacePreviewTestKey(root, "third.webp")
 	if life.retainedImageFor(third) != p {
 		t.Fatal("placeholder hid the committed image before replacement")
@@ -70,8 +67,8 @@ func TestWorkspaceImageSwitchToOtherKindStopsRetainedPage(t *testing.T) {
 	first := workspacePreviewTestKey(root, "first.png")
 	life := workspacePreviewLifecycle{mounted: map[string]*mountedWorkspacePreview{workspaceKey(root): {key: first, surface: p, autoplay: true}}}
 	t.Cleanup(life.release)
-	life.beginLoad(root, "second.png")
-	life.beginLoad(root, "video.mp3")
+	life.suspendMounted(root, "second.png")
+	life.suspendMounted(root, "video.mp3")
 	if p.resets != 1 || p.body != "" || life.retainedImageFor(first) != nil {
 		t.Fatal("non-image selection retained an outdated image page")
 	}
@@ -118,8 +115,7 @@ func TestWorkspacePreviewReusesCompatibleFileKinds(t *testing.T) {
 		return &fakeWorkspacePreview{}, nil
 	}
 	for _, path := range []string{"one.mp3", "picture.jpg", "report.pdf", "page.html"} {
-		_, pending := life.beginLoad(root, path)
-		life.finishLoad(pending)
+		life.suspendMounted(root, path)
 		policy := previewAutoplayAllowed(workspaceFileKindForPath(path).hasMediaPlayer())
 		if err := life.mount(workspacePreviewTestKey(root, path), policy, create,
 			func(p workspacePreviewSurface) error { p.LoadHTML(path); return nil }); err != nil {
@@ -155,12 +151,9 @@ func TestWorkspacePreviewReusesSwitchAndRefresh(t *testing.T) {
 		t.Fatal("unchanged file reloaded the page", err)
 	}
 	for _, path := range []string{"second.mp3", "second.mp3"} {
-		ctx, pending := life.beginLoad(root, path)
+		life.suspendMounted(root, path)
 		if len(created) != 1 || created[0].destroys != 0 || created[0].body != "" || life.mountedFor(first) != nil {
 			t.Fatal("switch did not retire content while retaining the native slot")
-		}
-		if !life.finishLoad(pending) || ctx.Err() == nil {
-			t.Fatal("finished load retained its context")
 		}
 		body = path
 		if err := life.mount(workspacePreviewTestKey(root, path), true, create, load); err != nil {
@@ -176,14 +169,14 @@ func TestWorkspacePreviewReusesSwitchAndRefresh(t *testing.T) {
 	}
 }
 
-func TestWorkspacePreviewRapidSwitchKeepsLatestLoad(t *testing.T) {
+func TestWorkspacePreviewRapidSwitchResetsSurfaceOnce(t *testing.T) {
 	root := t.TempDir()
 	p := &fakeWorkspacePreview{}
 	life := workspacePreviewLifecycle{mounted: map[string]*mountedWorkspacePreview{workspaceKey(root): {key: workspacePreviewTestKey(root, "first.mp3"), surface: p, autoplay: true}}}
-	firstCtx, first := life.beginLoad(root, "second.mp3")
-	_, second := life.beginLoad(root, "third.mp3")
-	if firstCtx.Err() == nil || life.finishLoad(first) || !life.finishLoad(second) || p.resets != 1 || p.destroys != 0 {
-		t.Fatal("rapid selection retained a stale load or churned the native slot")
+	life.suspendMounted(root, "second.mp3")
+	life.suspendMounted(root, "third.mp3")
+	if p.resets != 1 || p.destroys != 0 {
+		t.Fatal("rapid selection churned the native slot")
 	}
 	creates := 0
 	if err := life.mount(workspacePreviewTestKey(root, "third.mp3"), true,

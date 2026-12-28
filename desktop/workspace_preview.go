@@ -4,7 +4,6 @@ package desktop
 import (
 	"ally-dev/locales"
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -436,12 +435,6 @@ func markdownContentsMenu(menu *ui.Menu, view *markdown.ViewElement, headings []
 	}
 }
 
-type pendingWorkspaceFileLoad struct {
-	workspace string
-	path      string
-	cancel    context.CancelFunc
-}
-
 type workspacePreviewSurface interface {
 	Native() ui.NativeWebView
 	IsDestroyed() bool
@@ -467,50 +460,12 @@ type scheduledWorkspacePreview struct {
 }
 
 // workspacePreviewLifecycle is the sole owner of file-preview resources.
-// Resource pairs live together so a path/key cannot drift from its canceler or
-// native surface. All methods run on the UI thread except timer callbacks, which
-// publish their state changes through Window.Update.
+// File reads belong to the editor. Preview timers publish their state changes
+// through Window.Update; native surfaces stay on the UI thread.
 type workspacePreviewLifecycle struct {
-	pending   *pendingWorkspaceFileLoad
 	mounted   map[string]*mountedWorkspacePreview
 	videos    map[string]*mountedWorkspacePreview
 	scheduled *scheduledWorkspacePreview
-}
-
-func (l *workspacePreviewLifecycle) beginLoad(workspace, path string) (context.Context, *pendingWorkspaceFileLoad) {
-	l.cancelScheduled()
-	l.cancelLoad("")
-	l.suspendMounted(workspace, path)
-	ctx, cancel := context.WithCancel(context.Background())
-	load := &pendingWorkspaceFileLoad{
-		workspace: workspaceKey(workspace),
-		path:      normalizeExplorerPath(path),
-		cancel:    cancel,
-	}
-	l.pending = load
-	return ctx, load
-}
-
-func (l *workspacePreviewLifecycle) finishLoad(load *pendingWorkspaceFileLoad) bool {
-	if load == nil || l.pending != load {
-		return false
-	}
-	l.pending = nil
-	load.cancel()
-	return true
-}
-
-func (l *workspacePreviewLifecycle) cancelLoad(workspace string) {
-	if l.pending == nil || workspace != "" && l.pending.workspace != workspaceKey(workspace) {
-		return
-	}
-	load := l.pending
-	l.pending = nil
-	load.cancel()
-}
-
-func (l *workspacePreviewLifecycle) loadingWorkspace(workspace string) bool {
-	return l.pending != nil && l.pending.workspace == workspaceKey(workspace)
 }
 
 func (l *workspacePreviewLifecycle) schedule(
@@ -755,12 +710,9 @@ func releasePreviewSlot(entries map[string]*mountedWorkspacePreview, workspace s
 // Closing a tab releases its own slot, including an already reset page.
 // A different tab may still be using the other kind of surface.
 func (l *workspacePreviewLifecycle) releaseDocument(key string, owner bool) bool {
-	workspace, path, _ := strings.Cut(key, "\x00")
+	workspace, _, _ := strings.Cut(key, "\x00")
 	if l.scheduled != nil && l.scheduled.key == key {
 		l.cancelScheduled()
-	}
-	if l.pending != nil && l.pending.workspace == workspace && l.pending.path == path {
-		l.cancelLoad(workspace)
 	}
 	retained := owner && l.retainedImageFor(key) != nil
 	released := retained || l.mountedFor(key) != nil
@@ -780,14 +732,12 @@ func (l *workspacePreviewLifecycle) cancelScheduledWorkspace(workspace string) {
 
 func (l *workspacePreviewLifecycle) releaseWorkspace(workspace string) {
 	key := workspaceKey(workspace)
-	l.cancelLoad(key)
 	l.cancelScheduledWorkspace(key)
 	l.releaseMountedWorkspace(key)
 }
 
 func (l *workspacePreviewLifecycle) release() {
 	l.cancelScheduled()
-	l.cancelLoad("")
 	l.releaseMounted()
 }
 
@@ -817,14 +767,11 @@ func (a *desktop) requestWorkspaceFilePreview(file *workspaceFile, scope editorS
 	if file.PreviewPath == "" && file.PreviewHTML == "" && !file.MarkupPreview {
 		return
 	}
-	if a.workspacePreview.loadingWorkspace(scope.key()) {
-		return
-	}
 	key := workspaceFilePreviewKeyFor(scope, file)
 	if a.workspacePreview.mountedFor(key) != nil {
 		return
 	}
-	autoplay := previewAutoplayAllowed(workspaceFileKindForPath(file.Path).hasMediaPlayer())
+	autoplay := previewAutoplayAllowed(kind.hasMediaPlayer())
 	a.workspacePreview.schedule(a.win.Update, key, autoplay,
 		func() bool {
 			return !a.closing && !a.mainWindowHidden && !a.win.IsMinimized() && a.explorer && !a.filesF.InfoOpen.Peek() && a.page == "chat" &&

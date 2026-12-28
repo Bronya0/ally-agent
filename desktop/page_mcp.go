@@ -199,7 +199,7 @@ func (data *mcpListData) matches(name string, status map[string]any, query strin
 	haystack, ok := data.searchText[name]
 	if !ok {
 		entry := data.doc.Servers[name]
-		haystack = strings.ToLower(name + " " + entry.Command + " " + entry.URL + " " + entry.Transport + " " + mcpToolNames(status) + " " + mcpTransportLabel(entry, status))
+		haystack = mcpSearchText(name, entry, status)
 		if data.searchText == nil {
 			data.searchText = make(map[string]string, len(data.names))
 		}
@@ -462,14 +462,20 @@ func (a *desktop) mcpStatusIndex() map[string]map[string]any {
 	})
 }
 
-func mcpToolNames(status map[string]any) string {
-	var names []string
-	for _, item := range list(status, "tools") {
+func mcpSearchText(name string, entry mcpServerEntry, status map[string]any) string {
+	tools := list(status, "tools")
+	fields := make([]string, 0, len(tools)+6)
+	fields = append(fields, name, entry.Command, entry.URL, entry.Transport)
+	for _, item := range tools {
 		if m, ok := item.(map[string]any); ok {
-			names = append(names, str(m, "name"))
+			fields = append(fields, str(m, "name"))
 		}
 	}
-	return strings.Join(names, " ")
+	if len(fields) == 4 {
+		fields = append(fields, "") // preserve the empty tool-name field
+	}
+	fields = append(fields, mcpTransportLabel(entry, status))
+	return strings.ToLower(strings.Join(fields, " "))
 }
 
 func mcpTransportLabel(entry mcpServerEntry, status map[string]any) string {
@@ -872,7 +878,7 @@ func (a *desktop) refreshMCPInventory() {
 	a.mcpF.ToolRevision++
 	revision := a.mcpF.ToolRevision
 	go func() {
-		tools := a.core.ListTools()
+		tools := a.core.ListBuiltinTools()
 		a.updateRegions([]string{"mcp-content", "settings-builtin-master", "settings-builtin-grid"}, func() {
 			if a.closing || revision != a.mcpF.ToolRevision {
 				return

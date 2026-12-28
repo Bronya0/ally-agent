@@ -116,7 +116,7 @@ func TestNativeModelUpdatesUseLatestConfig(t *testing.T) {
 
 func TestConfigFailedWriteDoesNotPublish(t *testing.T) {
 	a := configTransactionApp(t)
-	if err := a.setDisabledSkills([]string{"original"}); err != nil {
+	if err := a.DeactivateSkill("original"); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := a.GetConfig()

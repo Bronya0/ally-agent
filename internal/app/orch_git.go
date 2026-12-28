@@ -312,9 +312,9 @@ func computeMultiRepoGitStatusWithContext(ctx context.Context, candidates []gitR
 // NUL-delimited field that must be skipped.
 func parseGitStatusV2(out string) GitStatus {
 	st := GitStatus{IsRepo: true}
-	tokens := strings.Split(out, "\x00")
-	for i := 0; i < len(tokens); i++ {
-		token := tokens[i]
+	for out != "" {
+		token, rest, _ := strings.Cut(out, "\x00")
+		out = rest
 		if len(token) == 0 {
 			continue
 		}
@@ -324,7 +324,7 @@ func parseGitStatusV2(out string) GitStatus {
 				st.Branch = branch
 			}
 		case strings.HasPrefix(token, "# branch.ab "):
-			for _, field := range strings.Fields(strings.TrimPrefix(token, "# branch.ab ")) {
+			for field := range strings.FieldsSeq(strings.TrimPrefix(token, "# branch.ab ")) {
 				if len(field) < 2 {
 					continue
 				}
@@ -350,9 +350,7 @@ func parseGitStatusV2(out string) GitStatus {
 		case strings.HasPrefix(token, "2 "):
 			applyGitStatusV2XY(&st, token)
 			// Skip the original path so it isn't mistaken for a new entry.
-			if i+1 < len(tokens) {
-				i++
-			}
+			_, out, _ = strings.Cut(out, "\x00")
 		}
 	}
 	return st

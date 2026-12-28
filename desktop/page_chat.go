@@ -69,10 +69,15 @@ func (a *desktop) chatMessages(t *conversation, _ float32, paneWidths ...func() 
 				iconAction("chat-jump-down", locales.Text("回到最新"), "arrowdown", 28, feed.FollowLatest)
 			})
 		})
-		ui.Column().Key(t.ID+"-plan-slot").Style(style.Width(style.Fill), style.MaxWidth(controlOuterCap), style.AlignSelf(style.Center), style.NoShrink(true),
+		plan := ui.Column().Key(t.ID+"-plan-slot").Style(style.Width(style.Fill), style.MaxWidth(controlOuterCap), style.AlignSelf(style.Center), style.NoShrink(true),
 			style.Padding(0, composerSideInset)).Children(func() {
 			a.activityPanel(t)
 		})
+		if a.prefs.ShowPromptRail {
+			ui.Show(func() bool { return !home.Get() }, func() {
+				t.promptRail(viewport, plan, list, contentCap)
+			})
+		}
 	})
 }
 
@@ -83,13 +88,12 @@ func (a *desktop) jumpToPreviousPrompt(t *conversation) {
 	if list == nil {
 		return
 	}
-	first, _ := list.Visible()
-	rows := t.chatRows()
-	if first < 0 || first >= len(rows) {
+	first, ok := t.chatTimeline().FirstVisible()
+	if !ok {
 		return
 	}
 	prompts := t.cachedTranscriptRows().users
-	i, _ := slices.BinarySearch(prompts, rows[first].message)
+	i, _ := slices.BinarySearch(prompts, first.message)
 	if i > 0 {
 		list.ScrollTo(t.rowOfMessage(prompts[i-1]), style.Start)
 	}
@@ -681,14 +685,11 @@ func resetTranscriptAfterDelete(t *conversation, index int) {
 
 // A retry also replaces a suffix, but should not force a reader back to the end.
 func resetTranscriptTail(t *conversation, index int) {
-	t.historyEpoch++
-	t.resetTranscriptLookup()
-	t.markHistory()
+	t.resetHistoryIndexes()
 	releaseStaleStream(t)
 
 	// The history epoch changed, so recycled rows deliberately skip cleanup.
-	// Old Markdown options and expansion flags must not follow reused indices.
-	t.MD = nil
+	// Old expansion flags must not follow reused indices.
 	st := t.uiState()
 	for i := range st.toolShines {
 		if i >= index {
@@ -989,15 +990,6 @@ func (a *desktop) planMark(status string) ui.Element {
 	}
 
 	return ui.Box().Style(style.Width(9), style.Height(9), style.NoShrink(true), style.Radius(5), style.BorderWidth(1), style.BorderColor(a.secondaryInk()))
-}
-
-func containsString(items []string, v string) bool {
-	for _, item := range items {
-		if item == v {
-			return true
-		}
-	}
-	return false
 }
 
 // Welcome detection shares the append-aware transcript index.

@@ -4,6 +4,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"ally-dev/locales"
@@ -17,6 +18,53 @@ const AutomaticContextBudgetBytes = 256 * 1024
 type automaticContextBudgetError struct{ message string }
 
 func (err *automaticContextBudgetError) Error() string { return err.message }
+
+// singleLinePrefix takes the first limit runes of Join(Fields(value), " ").
+// Count a separator only once another word starts. Copy unchanged runs as
+// bytes so malformed input is preserved and already normalized text is free.
+func singleLinePrefix(value string, limit int) (string, bool) {
+	var b strings.Builder
+	value = strings.TrimLeftFunc(value, unicode.IsSpace)
+	from, space, count := 0, -1, 0
+	prefix := func(end int) string {
+		if b.Len() == 0 {
+			return value[from:end]
+		}
+		b.WriteString(value[from:end])
+		return b.String()
+	}
+	for i, r := range value {
+		if unicode.IsSpace(r) {
+			if space < 0 {
+				space = i
+			}
+			continue
+		}
+		if space >= 0 {
+			if count == limit {
+				return prefix(space), true
+			}
+			if value[space:i] != " " {
+				if b.Len() == 0 {
+					b.Grow(min(len(value), limit*utf8.UTFMax))
+				}
+				b.WriteString(value[from:space])
+				b.WriteByte(' ')
+				from = i
+			}
+			count++
+			space = -1
+		}
+		if count == limit {
+			return prefix(i), true
+		}
+		count++
+	}
+	if space >= 0 {
+		return prefix(space), false
+	}
+	return prefix(len(value)), false
+}
 
 // Keep at most one complete rune beyond the budget. An oversized source stays
 // detectably oversized without allocating its entire body. The request guard

@@ -39,9 +39,6 @@ type transcriptRows struct {
 	agentUses  map[string]bool
 	users      []int
 	welcome    bool
-	// children maps a sub-agent card's call id to the rows it draws, in
-	// transcript order.
-	children map[string][]int
 	// nested marks the sub-agent rows a parent's tool card already draws.
 	nested map[int]string
 	// SSH heads carry the group range. Followers and calls awaiting arguments have a zero group.
@@ -86,17 +83,18 @@ func (r *transcriptRows) addParent(m map[string]any) {
 func (r *transcriptRows) attachTail(start int) {
 	for i := start; i < len(r.t.Messages); i++ {
 		m := r.t.Messages[i]
-		if id := str(m, "parentToolCallId"); id != "" {
+		parent, agent := str(m, "parentToolCallId"), str(m, "subId")
+		if parent != "" {
 			if r.parentUses == nil {
 				r.parentUses = map[string]bool{}
 			}
-			r.parentUses[id] = true
+			r.parentUses[parent] = true
 		}
-		if id := str(m, "subId"); id != "" {
+		if agent != "" {
 			if r.agentUses == nil {
 				r.agentUses = map[string]bool{}
 			}
-			r.agentUses[id] = true
+			r.agentUses[agent] = true
 		}
 		if str(m, "role") == "user" {
 			r.users = append(r.users, i)
@@ -104,19 +102,17 @@ func (r *transcriptRows) attachTail(start int) {
 		if _, ok := m["welcome"]; ok {
 			r.welcome = true
 		}
-		parent := str(m, "parentToolCallId")
 		if !r.cards[parent] {
-			parent = r.agents[str(m, "subId")]
+			parent = r.agents[agent]
 		}
 		if parent == "" {
 			r.attachSSHCommand(i, m)
 			continue
 		}
 		r.sshTail = 0
-		if r.children == nil {
-			r.children, r.nested = map[string][]int{}, map[int]string{}
+		if r.nested == nil {
+			r.nested = map[int]string{}
 		}
-		r.children[parent] = append(r.children[parent], i)
 		r.nested[i] = parent
 	}
 }
@@ -141,14 +137,6 @@ func (r *transcriptRows) roundStatsIndex(index int) int {
 		}
 	}
 	return -1
-}
-
-// childrenOf lists, in transcript order, the rows the card for callID draws.
-func (r *transcriptRows) childrenOf(callID string) []int {
-	if callID == "" {
-		return nil
-	}
-	return r.children[callID]
 }
 
 // isToolRecord reports whether m records a tool call.
@@ -367,6 +355,22 @@ type historyBlocksKey struct {
 // markHistory records that a row changed in place, so the block starts cached
 // for the transcript are worked out again on the next frame.
 func (t *conversation) markHistory() { t.historyRev++ }
+
+// A rewritten transcript may stay hidden indefinitely. Drop both ownership
+// references and the old block backing array without waiting for a redraw.
+func (t *conversation) resetHistoryIndexes() {
+	t.historyEpoch++
+	t.markHistory()
+	t.resetTranscriptLookup()
+	t.historyRows = memoOf[historyKey, *transcriptRows]{}
+	t.historyStarts = memoOf[historyBlocksKey, []int]{}
+	t.MD = nil
+	if t.UI != nil {
+		t.UI.chatRowsMemo = memoOf[chatRowsKey, []chatRow]{}
+		t.UI.roundIndices = memoOf[roundIndexKey, []int]{}
+		t.UI.Search.frameDoc = nil
+	}
+}
 
 // noteStreamGrow records a streamed append that made a row start drawing: a
 // row holding only whitespace draws nothing, so the first real text landing

@@ -21,7 +21,7 @@ func TestNoopEditNeverRewritesMixedLineEndings(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := FileTextEdits{Path: "source.txt", Changes: []TextChange{{OldText: "alpha", NewText: "alpha"}}}
-	local, err := a.editFilesWithConfig(a.config, []FileTextEdits{req})
+	local, err := a.editFiles(t.Context(), a.config, []FileTextEdits{req})
 	if err != nil || len(local.Files) != 1 || local.Files[0].Classification != "noop" ||
 		local.Files[0].AfterSHA256 != local.Files[0].BeforeSHA256 {
 		t.Fatalf("local no-op changed the source: %+v, %v", local, err)
@@ -46,7 +46,7 @@ func TestEditRejectsMergedMixedLineEndings(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := FileTextEdits{Path: "source.txt", Changes: []TextChange{{OldText: "b", NewText: ""}}}
-	if _, err := a.editFilesWithConfig(a.config, []FileTextEdits{req}); err == nil || !strings.Contains(err.Error(), "E_EDIT_ENCODING") {
+	if _, err := a.editFiles(t.Context(), a.config, []FileTextEdits{req}); err == nil || !strings.Contains(err.Error(), "E_EDIT_ENCODING") {
 		t.Fatalf("expected incompatible line endings to be rejected, got %v", err)
 	}
 	if got, err := os.ReadFile(target); err != nil || string(got) != original {
@@ -82,7 +82,7 @@ func TestRealEditPreservesMixedLineEndingsAndHashes(t *testing.T) {
 				t.Fatal(err)
 			}
 			req := FileTextEdits{Path: "mixed.txt", Changes: tc.changes}
-			local, err := a.editFilesWithConfig(a.config, []FileTextEdits{req})
+			local, err := a.editFiles(t.Context(), a.config, []FileTextEdits{req})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +128,7 @@ func TestReadSnapshotSupportsTextDeletion(t *testing.T) {
 	if err := os.WriteFile(target, original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := a.batchReadFilesWithConfig(a.config, BatchReadRequest{Files: []BatchReadFileRequest{{Path: "source.txt", StartLine: 2, EndLine: 2}}})
+	result, err := a.batchReadFilesWithContext(t.Context(), a.config, BatchReadRequest{Files: []BatchReadFileRequest{{Path: "source.txt", StartLine: 2, EndLine: 2}}})
 	if err != nil || len(result.Files) != 1 {
 		t.Fatalf("read failed: %+v %v", result, err)
 	}
@@ -156,7 +156,7 @@ func TestReadSnapshotSupportsTextDeletion(t *testing.T) {
 			t.Fatalf("%s read still returns an edit version: %s", name, raw)
 		}
 	}
-	edited, err := a.editFilesWithConfig(a.config, []FileTextEdits{{Path: "source.txt", Changes: []TextChange{{OldText: "delete me\n", NewText: ""}}}})
+	edited, err := a.editFiles(t.Context(), a.config, []FileTextEdits{{Path: "source.txt", Changes: []TextChange{{OldText: "delete me\n", NewText: ""}}}})
 	if err != nil || edited.Replacements != 1 || len(edited.Files) != 1 {
 		t.Fatalf("text deletion failed: %+v %v", edited, err)
 	}
@@ -207,7 +207,7 @@ func TestEditUncertainCharactersLeaveSourceUntouched(t *testing.T) {
 		{OldText: "keep\nvalue", NewText: "kept\nvalue"},
 		{OldText: "'old'", NewText: "‘new’"},
 	}}
-	_, err := a.editFilesWithConfig(a.config, []FileTextEdits{req})
+	_, err := a.editFiles(t.Context(), a.config, []FileTextEdits{req})
 	if toolErrorCode(err) != "E_NO_MATCH" {
 		t.Fatalf("uncertain local source was accepted: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestEditUncertainCharactersLeaveSourceUntouched(t *testing.T) {
 		t.Fatalf("remote edit bypassed shared source validation: %v", err)
 	}
 	req.Changes[1].OldText = "‘old’"
-	result, err := a.editFilesWithConfig(a.config, []FileTextEdits{req})
+	result, err := a.editFiles(t.Context(), a.config, []FileTextEdits{req})
 	if err != nil || result.Replacements != 2 {
 		t.Fatalf("exact retry failed: %+v %v", result, err)
 	}

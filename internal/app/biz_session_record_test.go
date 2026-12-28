@@ -128,7 +128,7 @@ func TestCanonicalSessionSnapshotLimitIsIndependentOfHistoryRefs(t *testing.T) {
 	snapshot := SessionSnapshot{ID: "limit", Messages: []map[string]any{{"role": "user", "content": text}}}
 	const cap = 1024
 	projected := projectSessionSnapshotForStorage(snapshot, payload)
-	if _, err := marshalSessionSnapshot(projected, cap); err != nil {
+	if err := checkSessionSnapshotSize(projected, cap); err != nil {
 		t.Fatalf("fixture must fit only in projected form: %v", err)
 	}
 	for _, history := range []json.RawMessage{payload, nil} {

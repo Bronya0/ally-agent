@@ -3,7 +3,9 @@ package desktop
 
 import (
 	toolshared "ally-dev/internal/tools/shared"
+	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"maps"
 	"strings"
 	"unicode/utf8"
@@ -90,10 +92,12 @@ func retainCreateDisplayPreview(m map[string]any) {
 	default:
 		return
 	}
-	var args map[string]any
-	if json.Unmarshal([]byte(str(m, "args")), &args) != nil {
-		return // partial or malformed arguments remain available to the old view
+	raw := str(m, "args")
+	// Even replacing every invalid byte with U+FFFD cannot exceed this bound.
+	if len(raw) <= createPreviewMaxBytes/3 {
+		return
 	}
+	args := createPreviewArgs(raw)
 	content := str(args, "content")
 	if len(content) <= createPreviewMaxBytes {
 		return
@@ -118,6 +122,45 @@ func retainCreateDisplayPreview(m map[string]any) {
 	}
 	m["args"] = string(encoded)
 	m["createPreviewStartLine"], m["createPreviewTrimmed"] = start, true
+}
+
+// Large unescaped strings can be borrowed until the bounded preview is
+// encoded. Keep the usual JSON decoder for escaped, duplicate or malformed
+// fields; only elide a validated, unique top-level string.
+func createPreviewArgs(raw string) map[string]any {
+	data := []byte(raw)
+	var args map[string]any
+	if len(raw) > createPreviewMaxBytes && !strings.Contains(raw, `\`) && strings.Count(raw, `"content"`) == 1 {
+		d := jsontext.NewDecoder(bytes.NewBuffer(data))
+		if token, err := d.ReadToken(); err == nil && token.Kind() == '{' {
+			for d.PeekKind() == '"' {
+				key, err := d.ReadToken()
+				if err != nil {
+					break
+				}
+				content := key.String() == "content"
+				value, err := d.ReadValue()
+				if err != nil {
+					break
+				}
+				if content && value.Kind() == '"' && len(value) > createPreviewMaxBytes+2 {
+					end := int(d.InputOffset()) - 1
+					start := end - len(value) + 2
+					// Decode and validate the remaining fields with a placeholder.
+					data = append(data[:start], data[end:]...)
+					if json.Unmarshal(data, &args) != nil {
+						return nil
+					}
+					args["content"] = raw[start:end]
+					return args
+				}
+			}
+		}
+	}
+	if json.Unmarshal(data, &args) != nil {
+		return nil
+	}
+	return args
 }
 
 // Unwrapping merges envelope metadata into data. A projection must detach that

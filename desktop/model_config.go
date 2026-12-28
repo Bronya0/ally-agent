@@ -59,9 +59,6 @@ func modelIdentityPtr(m backend.ModelConfig) *backend.ModelIdentity {
 	id := modelIdentity(m)
 	return &id
 }
-func sameModelSource(a, b backend.ModelIdentity) bool {
-	return strings.EqualFold(strings.TrimSpace(a.ProviderName), strings.TrimSpace(b.ProviderName)) && strings.EqualFold(strings.TrimSpace(a.Model), strings.TrimSpace(b.Model)) && a.OAuthAccountID == b.OAuthAccountID
-}
 func sameModelIdentity(a, b backend.ModelIdentity) bool {
 	return a.Equal(b)
 }
@@ -407,7 +404,7 @@ func (a *desktop) preparedModelDraft() (backend.ModelConfig, error) {
 			return m, fmt.Errorf("%s", locales.Text("该账号尚未授权套餐调用"))
 		}
 		current := backend.ModelIdentity{ProviderName: "ChatGPT Official", Model: m.Model, OAuthAccountID: m.OAuthAccountID}
-		if !available && (a.modelPrevious == nil || !sameModelSource(*a.modelPrevious, current)) {
+		if !available && (a.modelPrevious == nil || !a.modelPrevious.SameSource(current)) {
 			return m, fmt.Errorf("%s", locales.Text("请刷新并选择该账号可用的模型"))
 		}
 		m.ProviderName = "ChatGPT Official"

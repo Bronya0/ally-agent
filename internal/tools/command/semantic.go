@@ -9,6 +9,7 @@ package command
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -478,7 +479,7 @@ func deletionKind(invocation Invocation) int {
 		if len(args) > 0 && args[0] == "rm" {
 			return deletionManaged
 		}
-		if len(args) > 1 && containsString([]string{"container", "image", "volume", "network"}, args[0]) && args[1] == "rm" {
+		if len(args) > 1 && slices.Contains([]string{"container", "image", "volume", "network"}, args[0]) && args[1] == "rm" {
 			return deletionManaged
 		}
 	case "kubectl", "minikube":
@@ -486,7 +487,7 @@ func deletionKind(invocation Invocation) int {
 			return deletionManaged
 		}
 	case "npm", "pnpm":
-		if containsString([]string{"uninstall", "remove"}, firstCommandArg(invocation.Args)) {
+		if slices.Contains([]string{"uninstall", "remove"}, firstCommandArg(invocation.Args)) {
 			return deletionManaged
 		}
 	case "yarn":
@@ -532,15 +533,6 @@ func firstCommandArg(args []string) string {
 		return ""
 	}
 	return values[0]
-}
-
-func containsString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
 }
 
 func invocationRisk(invocation Invocation) *RiskPattern {
@@ -743,7 +735,7 @@ func disclosingOperands(invocation Invocation) []string {
 func credentialFlagValues(args []string, flags []string) map[int]bool {
 	values := map[int]bool{}
 	for i, arg := range args {
-		if i+1 < len(args) && containsString(flags, strings.ToLower(arg)) {
+		if i+1 < len(args) && slices.Contains(flags, strings.ToLower(arg)) {
 			values[i+1] = true
 		}
 	}
@@ -778,7 +770,7 @@ func moveMutationTargets(args []string) []string {
 		// source (rm -t style option values are not operands).
 		targets := append([]string(nil), values...)
 		for _, operand := range positionalArgs(args) {
-			if !containsString(values, operand) {
+			if !slices.Contains(values, operand) {
 				targets = append(targets, operand)
 			}
 		}
@@ -886,7 +878,7 @@ func touchTargets(args []string) []string {
 	result := []string{}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if containsString([]string{"-d", "--date", "-r", "--reference", "-t", "--time"}, strings.ToLower(arg)) {
+		if slices.Contains([]string{"-d", "--date", "-r", "--reference", "-t", "--time"}, strings.ToLower(arg)) {
 			i++
 			continue
 		}

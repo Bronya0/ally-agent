@@ -22,7 +22,7 @@ func updateTestFile(t *testing.T, path, content string) {
 func TestUpdateReceiptDetectsChangesAndCrossVersionReuse(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "archive.zip")
 	updateTestFile(t, path, "downloaded contents")
-	if err := saveUpdateReceipt(path, "v2.0.0", "Ally-v2.0.0-windows-x64.zip"); err != nil {
+	if err := saveUpdateReceiptContext(t.Context(), path, "v2.0.0", "Ally-v2.0.0-windows-x64.zip"); err != nil {
 		t.Fatal(err)
 	}
 	if err := verifyUpdateReceipt(path, "v2.0.0", "Ally-v2.0.0-windows-x64.zip"); err != nil {
@@ -55,7 +55,7 @@ func TestUpdateCheckIgnoresIncompleteStaging(t *testing.T) {
 	}
 	save := func(tag string) {
 		t.Helper()
-		if err := saveUpdateReceipt(updateAssetPath(tag), tag, expectedAssetName(tag)); err != nil {
+		if err := saveUpdateReceiptContext(t.Context(), updateAssetPath(tag), tag, expectedAssetName(tag)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -83,7 +83,7 @@ func TestUpdateCheckDoesNotReadvertiseKnownBadArchive(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		updateTestFile(t, filepath.Join(updateStagedDir(tag), "Ally.exe"), "staged")
 	}
-	if err := saveUpdateReceipt(path, tag, expectedAssetName(tag)); err != nil {
+	if err := saveUpdateReceiptContext(t.Context(), path, tag, expectedAssetName(tag)); err != nil {
 		t.Fatal(err)
 	}
 	updateTestFile(t, path, "changed") // Same size; only apply-time hashing can detect it.
@@ -128,7 +128,7 @@ func TestUpdateRejectsMagicOnlyExecutablesAndDMGs(t *testing.T) {
 	if err := os.WriteFile(exe, data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := validateMacAppBundle(app); err == nil {
+	if err := validateMacUpdateBundle(app, ""); err == nil {
 		t.Fatal("header-only app accepted")
 	}
 }

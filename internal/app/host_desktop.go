@@ -55,7 +55,6 @@ func (a *App) showMainWindow() {
 		a.window.Focus()
 	}
 }
-func (a *App) ShowMainWindow() { a.showMainWindow() }
 func (a *App) SelectDirectory(current string) (string, error) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: locales.Text("选择目录"), DefaultPath: current, Directory: true})
 	if err != nil || len(paths) == 0 {
@@ -83,13 +82,6 @@ func (a *App) selectFile(title string) (string, error) {
 		return "", err
 	}
 	return paths[0], nil
-}
-func (a *App) SelectBackgroundImage() (string, error) {
-	p, e := a.selectFile(locales.Text("选择背景图片"))
-	if e != nil || p == "" {
-		return p, e
-	}
-	return a.saveBackgroundImageFromFile(p, nil)
 }
 func (a *App) SelectBackgroundImagePath() (string, error) {
 	return a.selectFile(locales.Text("选择背景图片"))
@@ -140,34 +132,6 @@ func (a *App) ReadLocalTextFile(path string) (string, error) {
 		return "", err
 	}
 	return string(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))), nil
-}
-
-// ReadWorkspaceMedia returns the bytes of an image inside a workspace so the
-// native explorer can preview it without a web media server.
-func (a *App) ReadWorkspaceMedia(req WorkspacePathRequest) ([]byte, error) {
-	if err := a.ensureInitialized(); err != nil {
-		return nil, err
-	}
-	cfg, err := a.configForWorkspace(req.Workspace)
-	if err != nil {
-		return nil, err
-	}
-	resolved, err := resolveReadPath(cfg, req.Path)
-	if err != nil {
-		return nil, err
-	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		return nil, err
-	}
-	if info.IsDir() {
-		return nil, errors.New("not a file")
-	}
-	const max = 20 << 20
-	if info.Size() > max {
-		return nil, errors.New(locales.Text("图片过大，无法预览（上限 20MB）"))
-	}
-	return os.ReadFile(resolved)
 }
 
 // stampExportName puts a timestamp before the extension so exporting the same
@@ -287,20 +251,6 @@ func writeHTMLPreview(workspace, html string) (string, error) {
 	sum := sha256.Sum256([]byte(html))
 	path := filepath.Join(dir, fmt.Sprintf("ally-preview-%x.html", sum[:6]))
 	return path, os.WriteFile(path, []byte(html), 0600)
-}
-
-func (a *App) OpenWorkspaceInFileManager() error {
-	if err := a.ensureInitialized(); err != nil {
-		return err
-	}
-	a.mu.Lock()
-	cfg := cloneConfig(a.config)
-	a.mu.Unlock()
-	root, err := workspaceRoot(cfg)
-	if err != nil {
-		return err
-	}
-	return openPathInFileManager(root)
 }
 
 func (a *App) OpenWorkspacePathInFileManagerAt(req WorkspacePathRequest) error {

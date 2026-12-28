@@ -18,11 +18,11 @@ func TestSessionSnapshotWriterHonorsReaderLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := marshalSessionSnapshot(short, len(encoded)); err != nil {
+	if err := checkSessionSnapshotSize(short, len(encoded)); err != nil {
 		t.Fatalf("exactly at the limit: %v", err)
 	}
 	short.Title += "-suffix"
-	if _, err := marshalSessionSnapshot(short, len(encoded)); err == nil {
+	if err := checkSessionSnapshotSize(short, len(encoded)); err == nil {
 		t.Fatal("a bigger title would make the stored session unreadable")
 	}
 }

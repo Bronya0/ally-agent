@@ -108,14 +108,10 @@ func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRow
 			a.holdTranscriptPlace()
 		})
 		ui.Show(func() bool { return !collapsed.Get() }, func() {
-			ui.Column().Key(key+"-branches").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 0, 0, toolTreeInset), s.Gap(gapTight)).Children(func() {
+			ui.Column().Key(key+"-branches").Style(uikit.ActivityTreeStyle(), s.Padding(0, 0, 0, toolTreeInset)).Children(func() {
 				for i := index; i < group.end; i++ {
 					if _, ok := rows.sshCommands[i]; ok {
-						prefix := "├─"
-						if i == group.end-1 {
-							prefix = "└─"
-						}
-						a.sshCommandBranch(t, i, prefix, "")
+						a.sshCommandBranch(t, i, uikit.BranchPrefix(i == group.end-1), "")
 					}
 				}
 			})
@@ -156,7 +152,7 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, prefix, alias str
 		if prefix != "" {
 			uikit.BranchMarker(prefix, monoFamily, ink).Style(s.AlignSelf(s.Start), s.Padding(2, 0))
 		}
-		ui.Column().Key(key+"-body").Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+		ui.Column().Key(key+"-body").Style(s.Grow(1), s.MinWidth(0), s.Gap(uikit.ActivityTreeGap)).Children(func() {
 			button := ui.ButtonBase().Key(key+"-details").Label(locales.Text("命令结果 ")+toolCardKey(t, index, m)).Description(toolStatusLabel(state)).
 				Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(1, 0), s.Gap(gapInline), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
 			button.Children(func() {
@@ -171,12 +167,14 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, prefix, alias str
 				} else {
 					toolIcon("remote_run_command", callInk)
 				}
-				attrs := s.Of(s.Basis(0), s.Grow(1), s.MinWidth(0), s.FontSize(fsTool), s.LineHeight(1.4))
+				attrs := s.Of(s.Basis(0), s.Grow(1), uikit.ActivityDetailStyle())
 				if purpose == "" {
-					attrs = s.Of(attrs, s.Font(monoFamily), s.FontSize(fsSmall), s.SingleLine(true))
+					attrs = s.Of(attrs, s.Font(monoFamily), s.SingleLine(true))
+				} else if prefix == "" {
+					attrs = s.Of(attrs, s.FontSize(fsTool), s.SingleLine(true))
 				}
 				if prefix == "" {
-					attrs = s.Of(attrs, s.SingleLine(true))
+					attrs = s.Of(attrs, s.LineHeight(1.4))
 				}
 				uikit.ActivityLiveText(summary, ink, t.uiState().toolShine(index, state), attrs).Key(key + "-summary").TooltipTruncated()
 				a.sshCommandOutcome(m, result, state)

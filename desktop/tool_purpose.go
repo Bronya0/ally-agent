@@ -61,12 +61,8 @@ func toolPurpose(m, args map[string]any) string {
 	return ""
 }
 
-func (a *desktop) toolPurposeText(key, purpose string, ink s.Color) ui.Element {
-	// SingleLine clips to available width; the complete text stays on hover.
-
-	text := ui.Text(purpose).Key(key).Style(s.FontSize(fsTool), s.TextColor(ink), s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Shrink(1))
-	text.TooltipTruncated()
-	return text
+func toolReadDetail(key, text string, ink s.Color) {
+	ui.Text(text).Key(key).Style(uikit.ActivityDetailStyle(), s.TextColor(ink), s.Width(s.Fill), s.SingleLine(true)).TooltipTruncated()
 }
 
 func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, shine uikit.ActivityShine, timing func(), number int, open bool) ui.Element {
@@ -77,7 +73,9 @@ func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string
 	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, inset, 0, gapTight).Description(toolStatusLabel(state))
 	button.Children(func() {
 		ink := a.secondaryInk()
+		attrs := uikit.ActivityDetailStyle()
 		if prefix == "" {
+			attrs = s.Of(s.FontSize(fsTool), s.MinWidth(0))
 			toolIcon(name, a.toolCallIconInk(name, state))
 			verb := toolTable[name].label
 			if verb == "" {
@@ -87,9 +85,9 @@ func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string
 		} else {
 			uikit.BranchMarker(prefix, monoFamily, ink)
 			toolIcon(name, branchIconInk(ink, state == "error"))
-			ui.Text(fmt.Sprintf("%d.", number)).Style(s.FontSize(fsTool), s.TextColor(ink), s.NoShrink(true))
+			ui.Text(fmt.Sprintf("%d.", number)).Style(attrs, s.TextColor(ink), s.NoShrink(true))
 		}
-		uikit.ActivityLiveText(purpose, ink, shine, s.Of(s.FontSize(fsTool), s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Shrink(1))).Key(key + "-text").TooltipTruncated()
+		uikit.ActivityLiveText(purpose, ink, shine, s.Of(attrs, s.SingleLine(true), s.Grow(1), s.Shrink(1))).Key(key + "-text").TooltipTruncated()
 		if timing != nil {
 			timing()
 		}
@@ -131,7 +129,7 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 	if prefix == "" {
 		inset = 0
 	}
-	ui.Column().Key(key+"-read-details").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 8, 0, inset), s.Gap(2)).Children(func() {
+	ui.Column().Key(key+"-read-details").Style(uikit.ActivityTreeStyle(), s.Padding(0, 8, 0, inset)).Children(func() {
 		if boolOf(entry.message, "fastCompacted") {
 			toolGroupCompactedChip(entry.message)
 		}
@@ -161,7 +159,7 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 				text += ": " + err
 			}
 
-			ui.Text(text).Key(fmt.Sprintf("%s-file-%d", key, i)).Style(s.FontSize(fsTool), s.TextColor(a.secondaryInk()), s.Width(s.Fill), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
+			toolReadDetail(fmt.Sprintf("%s-file-%d", key, i), text, a.secondaryInk())
 		}
 		for i, raw := range missing {
 			file, ok := raw.(map[string]any)
@@ -173,13 +171,13 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 				text += ": " + err
 			}
 
-			uikit.ErrorText(text, a.secondaryInk()).Key(fmt.Sprintf("%s-missing-%d", key, i)).Style(s.FontSize(fsTool)).Style(s.Width(s.Fill)).Style(s.MinWidth(0))
+			uikit.ErrorText(text, a.secondaryInk()).Key(fmt.Sprintf("%s-missing-%d", key, i))
 		}
 		if len(files) == 0 && entry.title != "" {
-			a.toolPurposeText(key+"-target", entry.title, a.secondaryInk())
+			toolReadDetail(key+"-target", entry.title, a.secondaryInk())
 		}
 		if entry.detail != "" {
-			uikit.ErrorText(entry.detail, a.secondaryInk()).Style(s.FontSize(fsTool)).Style(s.Width(s.Fill)).Style(s.MinWidth(0))
+			uikit.ErrorText(entry.detail, a.secondaryInk())
 		}
 	})
 }

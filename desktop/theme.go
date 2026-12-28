@@ -614,9 +614,15 @@ func pctOf(v, total int) string {
 // short cuts s to n runes for a one-line label. Cutting is cutRunes', so the
 // common case of a title that already fits copies nothing.
 func short(s string, n int) string {
-	flat := strings.ReplaceAll(strings.ReplaceAll(s, "\n", " "), "\r", "")
-	if cut, truncated := cutRunes(flat, n); truncated {
-		return cut + "…"
+	// Only truncated labels are flattened. A CR does not consume budget.
+	for i, r := range s {
+		if r == '\r' {
+			continue
+		}
+		if n <= 0 {
+			return strings.ReplaceAll(strings.ReplaceAll(s[:i], "\r", ""), "\n", " ") + "…"
+		}
+		n--
 	}
 	return s
 }

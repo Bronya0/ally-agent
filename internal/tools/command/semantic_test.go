@@ -269,7 +269,7 @@ func TestDeletePathTargets(t *testing.T) {
 		{"rm -rf build && rm -rf dist", []string{"build", "dist"}},
 	}
 	for _, tc := range cases {
-		if got := DeletePathTargets(tc.command); !equalStrings(got, tc.want) {
+		if got := DeletePathTargets(tc.command); !slices.Equal(got, tc.want) {
 			t.Fatalf("DeletePathTargets(%q) = %v, want %v", tc.command, got, tc.want)
 		}
 	}
@@ -278,18 +278,6 @@ func TestDeletePathTargets(t *testing.T) {
 			t.Fatalf("DeletePathTargets(%q) = %v, want none: managed tools own their policy", managed, got)
 		}
 	}
-}
-
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // TestDisclosingPathOperandsSeparatesReadingFromUsing: 判定问的是「这条命令会不会把

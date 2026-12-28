@@ -126,7 +126,11 @@ func TestSaveSessionDraftKeepsUnchangedIndex(t *testing.T) {
 	if !os.SameFile(before, after) || a.sessionIndexRevision == revision {
 		t.Fatal("unchanged index was replaced or stale repair was not invalidated")
 	}
-	saved, err := readCompressedSessionSnapshot(a.sessionSnapshotPath(s.ID))
+	record, err := readDiskSessionRecord(a.sessionSnapshotPath(s.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := record.presentation()
 	if err != nil || saved.Draft != s.Draft {
 		t.Fatalf("draft = %q, err = %v", saved.Draft, err)
 	}

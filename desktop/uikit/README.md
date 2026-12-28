@@ -15,6 +15,11 @@ Built-in palettes are available through `BuiltinThemes()` and
 surface, text, placeholder and accent colors for hosts that compose their own
 theme. Each call to `BuiltinTheme` returns an independent `*ui.Theme`.
 
+`SectionRail` overlays a virtualized index in an existing left gutter. Only
+mount it when the gutter covers `SectionRailInset`; it never reserves space.
+Supply stable keys, the current section index, bounded plain-text previews
+and a jump callback. The rail scrolls independently on long documents.
+
 Run `go run ./desktop/uikit/_gallery` from the Ally repository to inspect the
 standalone gallery in light and dark themes. On Windows, build a GUI executable
 with `go build -ldflags="-H=windowsgui" -o dist/uikit-gallery.exe ./desktop/uikit/_gallery`.
@@ -137,7 +142,7 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 | `AdaptiveInputCard`, `AdaptiveInputHeader`, `AdaptiveInputBody`, `AdaptiveTextAreaChrome`, `BoundedContent`, `ChipLane` | Framed/inline editor chrome, optional transparent header with reactive themed decorative motif; bounded auxiliary content; keep input mounted during mode switches | Bound native text area, heights, header content/motif, drop callback, shared file hover signal and draft state |
 | `MessageBubble`, `TranscriptRow`, `HoverFooter` | Selectable message surface, stable action area and hover/focus reveal | Message content, labels, optional actions |
 | `PickerPopover`, `PickerHeader`, `PickerList` | Bounded native popover and virtualized selectable rows | Anchor and signal, item keys, callbacks and matching |
-| `ActivityHeader`, `ActivityBranchHeader`, `ActivityTitle`, `ActivitySummary`, `ActivityLiveTitle`, `ActivityLiveSummary`, `ActivityLiveText`, `ActivityStatus`, `PulsingStatusDot`, `PathDetailRow`, `CompactDetailRow`, `DiffRow`, `DiffSummaryRow` | Compact and expanded chat diffs use DiffLineHeight and DiffRow colors, with subdued context, slightly muted additions and deletions, and neutral line numbers. Deletions use original line numbers, other rows use saved line numbers; zero gutter width hides the gutter for sampled previews. Compact hierarchical event rows, status marks and selectable detail presentation | Event data, formatting, expanded states and labels |
+| `ActivityHeader`, `ActivityBranchHeader`, `ActivityTitle`, `ActivitySummary`, `ActivityLiveTitle`, `ActivityLiveSummary`, `ActivityLiveText`, `ActivityStatus`, `PulsingStatusDot`, `PathDetailRow`, `CompactDetailRow`, `DiffRow`, `DiffSummaryRow` | Compact and expanded chat diffs use DiffLineHeight and DiffRow colors, with subdued context, slightly muted additions and deletions, and neutral line numbers. Deletions use original line numbers, other rows use saved line numbers; zero gutter width hides the gutter for sampled previews. Use `ActivityTreeStyle()` for detail lists, `ActivityDetailStyle()` for compact branch text and `BranchPrefix` with `BranchMarker` for connectors. They share `ActivityTreeGap` and `FontSmall`; titles and inline metadata keep their own sizing. | Event data, formatting, expanded states and labels |
 | `TitleBar`, `NavigationRail`, `SidebarSectionHeader`, `DocumentTabsBar`, `PreviewHeader`, `ToolPane` | Native window and pane layout, insets, navigation slots and section actions | Window/route/workspace state, logo, native actions and page contents |
 | `TitleText`, `TitleRole`, `SupportingText`, `CodeText`, `CommandValue`, `FieldGroup`, `RequiredFieldGroup` | Semantic text hierarchy, literal code and compound input shells | Text, platform font, actions, control state and validation |
 
