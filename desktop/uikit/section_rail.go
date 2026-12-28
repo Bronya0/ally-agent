@@ -57,7 +57,12 @@ func SectionRail[T comparable](o SectionRailOptions[T]) {
 					return 0.3
 				}
 			}
-			ui.Box().PassThrough(true).Style(s.Width(8), s.Height(2), s.Radius(1), s.Background(s.Palette.Text), s.Opacity(brightness))
+			ui.Box().PassThrough(true).Style(s.Width(8), s.Height(2), s.Opacity(brightness)).Draw(func(p *ui.Painter, r ui.Rect) {
+				h := StrokeSize(p, r.H)
+				r.Y += (r.H - h) / 2
+				r.W, r.H = StrokeSize(p, r.W), h
+				p.Fill(r, s.Palette.Text, h/2)
+			})
 		})
 	}).Label(o.Label).RowHeight(sectionStep).RowStyle(s.Of(s.Padding(0), s.Background(s.Transparent))).Style(
 		s.Position(s.Absolute), s.Left(sectionLeft), s.Top(top), s.Width(sectionWidth), s.Height(height.Get),

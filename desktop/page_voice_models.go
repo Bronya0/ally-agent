@@ -236,9 +236,10 @@ func voiceWaveform(s *voiceModelsState, active bool) {
 		}
 		accent, line := p.Theme().Accent, p.Theme().Border
 		mid := r.Y + r.H/2
-		p.Line(r.X+10, mid, r.X+r.W-10, mid, 1, line)
+		p.Line(r.X+10, mid, r.X+r.W-10, mid, uikit.StrokeSize(p, 1), line)
 		gap := float32(3)
 		barWidth := max(float32(2), (r.W-24-float32(voiceWaveBars-1)*gap)/voiceWaveBars)
+		width := uikit.StrokeSize(p, barWidth)
 		filled := s.wave.filled()
 		for i := 0; i < voiceWaveBars; i++ {
 			// Bars grow from the right, so the newest sample is the rightmost one.
@@ -247,8 +248,8 @@ func voiceWaveform(s *voiceModelsState, active bool) {
 				level = 0
 			}
 			h := float32(3) + level*(r.H-18)
-			x := r.X + 12 + float32(i)*(barWidth+gap)
-			p.Fill(ui.Rect{X: x, Y: mid - h/2, W: barWidth, H: h}, accent, barWidth/2)
+			x := r.X + 12 + float32(i)*(barWidth+gap) + (barWidth-width)/2
+			p.Fill(ui.Rect{X: x, Y: mid - h/2, W: width, H: h}, accent, width/2)
 		}
 	})
 }

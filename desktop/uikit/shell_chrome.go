@@ -15,7 +15,9 @@ func TitleBar(background, border s.Color, leadingWidth func() float32, build fun
 		return s.Of(s.Height(max(CaptionHeight, b.Height)), s.Padding(0, b.Right, 0, b.Left))
 	})).Draw(func(p *ui.Painter, r ui.Rect) {
 		tabsStart := bar.Peek().Left + leadingWidth()
-		p.Fill(ui.Rect{X: r.X + tabsStart, Y: r.Y + r.H - 1, W: max(float32(0), r.W-tabsStart), H: 1}, border, 0)
+		r.X += tabsStart
+		r.W = max(0, r.W-tabsStart)
+		bottomRule(p, r, border)
 	})
 	return row.Unselectable().DragWindow().Children(build)
 }

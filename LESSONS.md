@@ -261,3 +261,4 @@
 
 2026-12-29 | chat | medium | 取消压缩移除中间摘要后提问跳错 → 重建行索引 | desktop/compact.go | .ally/lessons/compact-row-shift.md
 2026-12-29 | rail | low | 工作区折叠后悬停图标闪烁 → 保留标题与文件夹行，只更新列表 | desktop/rail.go | .ally/lessons/rail-hover.md
+2026-12-29 | uikit | low | 125% 缩放短线粗细交替 → 绘制前统一物理厚度，保留逻辑步距 | desktop/uikit/chrome.go | .ally/lessons/stroke-scale.md

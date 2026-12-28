@@ -7,6 +7,7 @@ package uikit
 // 设置页需要的留白不一样，把它钉死在组件里只会逼调用点再改回去。
 
 import (
+	"math"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -105,9 +106,28 @@ func SectionTitle(s string) ui.Element {
 
 // ---- 骨架 ----------------------------------------------------------------
 
+// StrokeSize snaps a positive thickness to whole device pixels before MyGo
+// rounds the two edges independently. Use it for paint, not layout or pitch.
+func StrokeSize(p *ui.Painter, dip float32) float32 {
+	scale := p.Scale()
+	return max(1, float32(math.RoundToEven(float64(dip*scale)))) / scale
+}
+
+func bottomRule(p *ui.Painter, r ui.Rect, color style.Color) {
+	h := StrokeSize(p, 1)
+	p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - h, W: r.W, H: h}, color, 0)
+}
+
 // Divider 是卡片之间、工具栏和内容之间的分隔线。
 func Divider() {
-	ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(style.Palette.Border))
+	InlineDivider(style.Palette.Border).Style(style.Width(style.Fill))
+}
+
+// InlineDivider fills the free space beside a label without changing row height.
+func InlineDivider(color style.Color) ui.Element {
+	return ui.Box().Style(style.Height(1)).Draw(func(p *ui.Painter, r ui.Rect) {
+		bottomRule(p, r, color)
+	})
 }
 
 // Card 是统一的卡片：面板底色 + 一条跟分隔线同色的细边 + 卡片圆角。底色和

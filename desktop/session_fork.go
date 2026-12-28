@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 
+	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 
@@ -81,10 +82,10 @@ func (a *desktop) forkReplyAction(t *conversation, index int) {
 func (a *desktop) forkBoundaryRow(t *conversation, index int) {
 	ink := a.secondaryInk()
 	ui.Row().Key(t.transcriptKey("fork-boundary", index)).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapInline+3)).Children(func() {
-		ui.Box().Style(style.Grow(1), style.Height(1), style.Background(a.currentPalette().line))
+		uikit.InlineDivider(a.currentPalette().line).Style(style.Grow(1))
 		iconGlyph("fork", 14).Style(style.TextColor(ink), style.NoShrink(true))
 		ui.Text(locales.Text("以上为继承的历史消息")).Style(style.FontSize(fsSmall), style.TextColor(ink), style.SingleLine(true))
-		ui.Box().Style(style.Grow(1), style.Height(1), style.Background(a.currentPalette().line))
+		uikit.InlineDivider(a.currentPalette().line).Style(style.Grow(1))
 	})
 }
 

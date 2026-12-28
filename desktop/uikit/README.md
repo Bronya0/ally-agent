@@ -18,11 +18,16 @@ theme. Each call to `BuiltinTheme` returns an independent `*ui.Theme`.
 `SectionRail` overlays a virtualized index in an existing left gutter. Only
 mount it when the gutter covers `SectionRailInset`; it never reserves space.
 Supply stable keys, the current section index, bounded plain-text previews
-and a jump callback. Markers keep a fixed width; hover and current state
-change opacity only. The rail slides as it grows around its center. At its
+and a jump callback. Markers keep a fixed width and thickness; hover and
+current state change opacity only. The rail slides as it grows around its center. At its
 height limit it scrolls just enough to reveal the current mark. Both use
 180ms native motion; opening history places the rail immediately. Manual
 rail scrolling remains independent of the document.
+
+Use `StrokeSize` in paint callbacks for repeated lines and bars. Round
+thickness once at the current scale, not the two edges separately. Keep
+layout, hit areas and spacing in logical units to avoid cumulative drift.
+Use `Divider` for full rows and `InlineDivider` with `Grow` beside labels.
 
 Run `go run ./desktop/uikit/_gallery` from the Ally repository to inspect the
 standalone gallery in light and dark themes. On Windows, build a GUI executable

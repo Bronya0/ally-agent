@@ -96,7 +96,7 @@ func CaptionButton(id, tip string, icon *ui.SVG, background s.Color, close bool,
 		fill, color = s.Hex("#e81123"), s.Hex("#ffffff")
 	}
 	b.Style(s.Background(background), s.TextColor(SecondaryInk(ink)), s.Hover(s.Background(fill), s.TextColor(color))).DrawOver(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, s.Palette.Border, 0)
+		bottomRule(p, r, s.Palette.Border)
 	})
 	return b.Children(func() {
 		if icon != nil {
@@ -150,8 +150,9 @@ func SidebarRow(key any, height, indent float32, selected bool, hover s.Color, t
 	row := ui.Row().Style(s.Height(height), s.Radius(NavRowRadius), s.Padding(0, NavInset, 0, NavInset+indent), s.Align(s.Center), s.Gap(GapInline))
 	if indent > 0 {
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
-			x := r.X + NavInset + (NavIconSize-1)/2
-			p.Fill(ui.Rect{X: x, Y: r.Y, W: 1, H: r.H}, s.Palette.Border, 0)
+			w := StrokeSize(p, 1)
+			x := r.X + NavInset + (NavIconSize-w)/2
+			p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: r.H}, s.Palette.Border, 0)
 		})
 	}
 	if key != nil {

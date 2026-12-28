@@ -353,6 +353,14 @@ func heartbeatChart(current func() backend.HeartbeatHealth) {
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		h := current()
 		step := r.W / float32(len(h.Hours))
+		gap := min(float32(1), step/4)
+		width, dayEnd := step-gap, step-2*gap
+		// Leave a pixel between hours even in the shortest rounded cell.
+		scale := p.Scale()
+		if pixels := int(step * scale); pixels >= 2 {
+			width = min(uikit.StrokeSize(p, width), float32(pixels-1)/scale)
+			dayEnd = max(1/scale, width-uikit.StrokeSize(p, gap))
+		}
 		for i, b := range h.Hours {
 			color := s.Palette.Border
 			switch b {
@@ -363,11 +371,11 @@ func heartbeatChart(current func() backend.HeartbeatHealth) {
 			case backend.HeartbeatAvailable:
 				color = s.Palette.Success
 			}
-			gap := min(float32(1), step/4)
+			w := width
 			if i%24 == 23 {
-				gap *= 2
+				w = dayEnd
 			}
-			p.Fill(ui.Rect{X: r.X + float32(i)*step, Y: r.Y, W: step - gap, H: r.H}, color, 1)
+			p.Fill(ui.Rect{X: r.X + float32(i)*step, Y: r.Y, W: w, H: r.H}, color, 1)
 		}
 	})
 }

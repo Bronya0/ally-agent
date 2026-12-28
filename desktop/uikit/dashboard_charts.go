@@ -51,8 +51,9 @@ func StackedBars(o StackedBarOptions) ui.Element {
 		Muted(tick.Label, FontTiny, o.Ink...).Style(s.NoWrap(true))
 	}}, func(area ui.Element) {
 		area.Draw(func(p *ui.Painter, r ui.Rect) {
+			width := StrokeSize(p, 1)
 			for _, tick := range ticks {
-				p.Line(r.X, chart.Y(r, tick.At), r.X+r.W, chart.Y(r, tick.At), 1, s.Palette.Border)
+				p.Line(r.X, chart.Y(r, tick.At), r.X+r.W, chart.Y(r, tick.At), width, s.Palette.Border)
 			}
 		})
 		for i := range o.Categories {
