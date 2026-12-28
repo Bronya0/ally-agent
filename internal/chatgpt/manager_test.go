@@ -470,6 +470,31 @@ func (p failedSaveProtector) Seal([]byte) ([]byte, error) {
 	return nil, errors.New("secure store locked")
 }
 
+func TestLogoutRemovesAccountRegistration(t *testing.T) {
+	f := fixture(t)
+	a := f.login("")
+	result, err := f.m.Logout(context.Background(), f.s.Client(), a.ID)
+	if err != nil || !result.LocalCleared || !result.RemoteRevoked {
+		t.Fatalf("Logout() = %+v, %v", result, err)
+	}
+	accounts, err := f.m.Accounts(context.Background())
+	if err != nil || len(accounts) != 0 {
+		t.Fatalf("accounts after delete = %v, %v", accounts, err)
+	}
+	restored := New(f.m.dir, f.m.protector)
+	accounts, err = restored.Accounts(context.Background())
+	if err != nil || len(accounts) != 0 {
+		t.Fatalf("accounts after reload = %v, %v", accounts, err)
+	}
+	if again := f.login(""); again.ID == "" || !again.SignedIn {
+		t.Fatalf("re-login after delete = %+v", again)
+	}
+	accounts, err = f.m.Accounts(context.Background())
+	if err != nil || len(accounts) != 1 || !accounts[0].SignedIn {
+		t.Fatalf("accounts after re-login = %v, %v", accounts, err)
+	}
+}
+
 func TestLogoutStorageFailureStillStopsLocalUse(t *testing.T) {
 	f := fixture(t)
 	a := f.login("")

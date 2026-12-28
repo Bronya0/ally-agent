@@ -453,10 +453,17 @@ func (m *Manager) Logout(ctx context.Context, client *http.Client, id string) (L
 	m.mu.Unlock()
 	result := LogoutResult{}
 	err := m.withVault(ctx, func(v *vault) (bool, error) {
-		c := find(v, id)
-		if c == nil {
+		idx := -1
+		for i := range v.Accounts {
+			if v.Accounts[i].ID == id {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
 			return false, errors.New("ChatGPT account registration not found")
 		}
+		c := v.Accounts[idx]
 		if c.Refresh != "" {
 			if p, err := m.provider(ctx, client); err == nil {
 				var metadata struct {
@@ -487,12 +494,16 @@ func (m *Manager) Logout(ctx context.Context, client *http.Client, id string) (L
 				}
 			}
 		}
-		c.clear()
+		v.Accounts = append(v.Accounts[:idx], v.Accounts[idx+1:]...)
 		result.LocalCleared = true
 		return true, nil
 	})
 	if err != nil {
 		result.LocalCleared = false
+	} else {
+		m.mu.Lock()
+		delete(m.paused, id)
+		m.mu.Unlock()
 	}
 	return result, err
 }

@@ -20807,3 +20807,39 @@ func UiEditorSplitDown() string {
 func (msgs Messages) UiEditorSplitDown() string {
 	return Catalog.Format(msgs.locale, "ui_editor_split_down", nil)
 }
+
+// UiCd3266d91ae1 says "Delete account"
+// in the language the app shows.
+func UiCd3266d91ae1() string {
+	return Catalog.Say("ui_cd3266d91ae1", nil)
+}
+
+// UiCd3266d91ae1 says "Delete account"
+// in the language of msgs.
+func (msgs Messages) UiCd3266d91ae1() string {
+	return Catalog.Format(msgs.locale, "ui_cd3266d91ae1", nil)
+}
+
+// UiF0df70b14004 says "Account deleted"
+// in the language the app shows.
+func UiF0df70b14004() string {
+	return Catalog.Say("ui_f0df70b14004", nil)
+}
+
+// UiF0df70b14004 says "Account deleted"
+// in the language of msgs.
+func (msgs Messages) UiF0df70b14004() string {
+	return Catalog.Format(msgs.locale, "ui_f0df70b14004", nil)
+}
+
+// UiE8b86f67d0f3 says "Local account deleted, but the remote authorization was not revoked."
+// in the language the app shows.
+func UiE8b86f67d0f3() string {
+	return Catalog.Say("ui_e8b86f67d0f3", nil)
+}
+
+// UiE8b86f67d0f3 says "Local account deleted, but the remote authorization was not revoked."
+// in the language of msgs.
+func (msgs Messages) UiE8b86f67d0f3() string {
+	return Catalog.Format(msgs.locale, "ui_e8b86f67d0f3", nil)
+}

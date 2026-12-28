@@ -1920,5 +1920,8 @@
   "ui_editor_split_left": "左に分割",
   "ui_editor_split_right": "右に分割",
   "ui_editor_split_up": "上に分割",
-  "ui_editor_split_down": "下に分割"
+  "ui_editor_split_down": "下に分割",
+  "ui_cd3266d91ae1": "アカウントを削除",
+  "ui_f0df70b14004": "アカウントを削除しました",
+  "ui_e8b86f67d0f3": "ローカルアカウントは削除されましたが、リモート認証は取り消されていません。"
 }

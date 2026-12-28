@@ -274,9 +274,9 @@ func (a *desktop) logoutOAuth() {
 					return
 				}
 				v.accounts = accounts
-				v.notice = locales.Text("账号已退出")
+				v.notice = locales.Text("账号已删除")
 				if !result.RemoteRevoked {
-					v.notice = locales.Text("本地账号已退出，远程授权未撤销")
+					v.notice = locales.Text("本地账号已删除，远程授权未撤销")
 				}
 				if v.account(id) == nil {
 					a.modelDraft.OAuthAccountID = ""
@@ -330,9 +330,7 @@ func (a *desktop) oauthPanel(o oauthView) {
 				}
 				id := current.ID
 				flat(label).Disabled(o.busy || o.loggingOut).OnClick(func() { a.loginOAuth(id, plan) })
-				if current.SignedIn {
-					flat(locales.Text("退出账号")).Disabled(o.busy || o.loggingOut).OnClick(a.logoutOAuth)
-				}
+				flat(locales.Text("删除账号")).Disabled(o.busy || o.loggingOut).OnClick(a.logoutOAuth)
 				flat(locales.Text("刷新模型")).Disabled(o.busy || o.loading || o.loggingOut || !current.PlanEnabled).OnClick(func() { a.fetchOAuthModels(id) })
 			}
 
